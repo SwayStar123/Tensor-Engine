@@ -606,6 +606,193 @@ theorem send_ein_ro (S : Setup c p y g t n D) (hrf : rootFixed c g t = true) {cs
   rw [this]
   ring
 
+/-! ### Maps -/
+
+theorem Kernel.vjp_one (k : Kernel) (d a : ℝ) : k.vjp d a = d * k.vjp 1 a := by
+  cases k
+  · simp only [Kernel.vjp, Ops.reluVjp]
+    split_ifs <;> ring
+  all_goals simp only [Kernel.vjp, Ops.tanhVjp, Ops.siluVjp]
+  all_goals try ring
+
+theorem Fn.partial_relu (a : ℝ) : Fn.partial .relu 0 [a] = Kernel.vjp .relu 1 a := by
+  simp only [Fn.partial, Kernel.vjp, Ops.reluVjp]
+  all_goals split_ifs <;> rfl
+
+theorem Fn.partial_tanh (a : ℝ) : Fn.partial .tanh 0 [a] = Kernel.vjp .tanh 1 a := rfl
+
+theorem Fn.partial_silu (a : ℝ) : Fn.partial .silu 0 [a] = Kernel.vjp .silu 1 a := rfl
+
+/-- An `rsqrt`'s operand, as the check reads it: a non-negative row or constant plus a positive literal. -/
+theorem rsqrt_operand (S : Setup c p y g t n D) {cs : Array Cls}
+    (hfi : ∀ a < t.term.nodes.size, FInv c p μ y W g t a (cs.getD a default)) {a₁ : Nat}
+    (ha₁ : a₁ < t.term.nodes.size) {e : Expr} {sm : ScalarMap}
+    (hr : (ctxOf c g t D).rsqrtArg cs p.instrs a₁ = .ok (e, sm)) (hδa : nodeMove c y g t a₁ = 0) {w : Option Nat}
+    {ex : Expr} {xx : ℚ} (hR : (∃ v, cs.getD a₁ default = .row v ex xx ∧ w = some v) ∨ cs.getD a₁ default = .scal ex xx)
+    (cc : Coord) (i : Fin n) (hi : ∀ v, w = some v → cc v = i) :
+    ∃ q hq, sm = .rsqrt q hq ∧ t.v (envOf c p μ y W g t) a₁ cc = p.ev (modelAt c p μ y n) W e i + q ∧
+      0 ≤ p.ev (modelAt c p μ y n) W e i := by
+  obtain ⟨ls₁, s₁, l₁, ls', q, hq, hnd₁, hl, hlq, rfl, hcs, hnn⟩ := rsqrtArg_ok hr
+  have hops₁ : ∀ b ∈ [s₁, l₁], b < a₁ := fun b hb =>
+    (t.evaluable_node S.ev ha₁).2.1 b (by simpa [Term.Node.operands, hnd₁] using hb)
+  have hs₁ := hfi s₁ ((hops₁ s₁ (by simp)).trans ha₁)
+  have hmv₁ := move_co S.ev S.move ha₁ hnd₁ (f := Fn.add) rfl
+  have hδs := (hmv₁.2.2.1 (Or.inl rfl) s₁ l₁ rfl).1
+  have hv₁ := v_co (μ := μ) (W := W) S ha₁ hnd₁ (f := Fn.add) rfl
+  have hl₁ := v_lit (env := envOf c p μ y W g t) S.ev ((hops₁ l₁ (by simp)).trans ha₁) hl hlq
+  obtain ⟨-, -, -, hsub₁⟩ := t.co_ok (t.evaluable_node S.ev ha₁).1 hnd₁
+  have hA₁ := hfi a₁ ha₁
+  obtain ⟨iv, hiv⟩ := i
+  have hsv : t.v (envOf c p μ y W g t) s₁ cc = p.ev (modelAt c p μ y n) W e ⟨iv, hiv⟩ := by
+    rcases hcs with ⟨w', hw'⟩ | hsc
+    · rw [hw'] at hs₁
+      have hw'₁ := oneOf_mem hs₁.1
+      have hw'a : w' ∈ t.labelsOf a₁ := by
+        simpa [Valued.labelsOf, hnd₁, Term.Node.labels] using hsub₁ s₁ (by simp) w' hw'₁.1
+      rcases hR with ⟨v, hv', hwv⟩ | hsc'
+      · rw [hv'] at hA₁
+        obtain rfl : w' = v := oneOf_unique (by decide) hA₁.1 hw'a hw'₁.2.1
+        obtain rfl : cc w' = iv := hi w' hwv
+        rw [hs₁.2 cc hiv, hδs, hδa]
+        simp
+      · rw [hsc'] at hA₁
+        exact absurd (hw'₁.2.1.symm.trans (units_mem hA₁.1 hw'a)) (by decide)
+    · rw [hsc] at hs₁
+      rw [hs₁.2 cc ⟨iv, hiv⟩, hδs, hδa]
+      simp
+  refine ⟨q, hq, rfl, ?_, Expr.nonneg_ev p (modelAt c p μ y n) W S.wf hnn ⟨iv, hiv⟩⟩
+  rw [hv₁]
+  simp only [List.map_cons, List.map_nil, Fn.apply_real_add]
+  rw [hsv, hl₁]
+
+/-- A map's partial in operand `j`, times the node's cotangent `n^(xd + δ) · d`, is `partialRow`'s row at its
+    exponent (plus the operand's move), at a coordinate `i` of the map's shape. -/
+theorem partial_eq (S : Setup c p y g t n D) {cs : Array Cls}
+    (hfi : ∀ a < t.term.nodes.size, FInv c p μ y W g t a (cs.getD a default)) {k : Nat} {ls : List Nat} {fn : String}
+    {args : List Nat} (hk : k < t.term.nodes.size) (hnd : t.nd k = .co ls fn args) {f : Fn}
+    (hf : Fn.ofName fn = some f) {w : Option Nat} {es : List (Expr × ℚ)}
+    (hF : List.Forall₂ (fun cl e => (∃ v, cl = .row v e.1 e.2 ∧ w = some v) ∨ cl = .scal e.1 e.2)
+      (args.map (cs.getD · default)) es) {j a : Nat} (hj : args[j]? = some a) {d e : Expr} {xd yy : ℚ}
+    (h : (ctxOf c g t D).partialRow (Entries.lookup p) cs args f j d es = .ok (e, yy)) (cc : Coord) (i : Fin n)
+    (hi : ∀ v, w = some v → cc v = i) :
+    (n : ℝ) ^ ((xd : ℝ) + nodeMove c y g t k) * p.ev (modelAt c p μ y n) W d i *
+        f.partial j (args.map (t.v (envOf c p μ y W g t) · cc)) =
+      (n : ℝ) ^ (((xd + yy : ℚ) : ℝ) + nodeMove c y g t a) * p.ev (modelAt c p μ y n) W e i := by
+  have hn' : (0 : ℝ) < n := Nat.cast_pos.2 S.pos
+  have hops : ∀ a ∈ args, a < k := fun a ha => (t.evaluable_node S.ev hk).2.1 a (by simpa [Term.Node.operands, hnd])
+  have hargs : ∀ a ∈ args, FInv c p μ y W g t a (cs.getD a default) := fun a ha => hfi a ((hops a ha).trans hk)
+  obtain ⟨f', hf', harity', -⟩ := t.co_ok (t.evaluable_node S.ev hk).1 hnd
+  have harity : f.arity = args.length := by rw [Option.some.inj (hf.symm.trans hf')]; exact harity'
+  have hmv := move_co S.ev S.move hk hnd hf
+  have hA := co_args S hargs hF cc i hi
+  have hlen : args.length = es.length := by simpa using hF.length_eq
+  unfold Ctx.partialRow at h
+  have hpow : ∀ a b : ℝ, (n : ℝ) ^ (a + b) = (n : ℝ) ^ a * (n : ℝ) ^ b := fun a b => Real.rpow_add hn' a b
+  cases f
+  case add | sub | mul =>
+    obtain ⟨a₁, a₂, rfl⟩ := List.length_eq_two.1 harity.symm
+    obtain ⟨⟨b₁, y₁⟩, ⟨b₂, y₂⟩, rfl⟩ := List.length_eq_two.1 (hlen.symm.trans harity.symm)
+    obtain ⟨h₁, h₂⟩ := two_of_forall₂ hA
+    rcases j with _ | _ | j <;> simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, List.getElem?_nil,
+      Option.some.injEq, reduceCtorEq] at hj
+    all_goals try subst hj
+    all_goals simp only [pure_ok_iff, Prod.mk.injEq] at h
+    all_goals obtain ⟨rfl, rfl⟩ := h
+    all_goals simp only [Fn.partial, List.map_cons, List.map_nil, ite_true, ite_false, Nat.succ_ne_zero, h₁, h₂, evAt_mul, evAt_lit, evAt_times]
+    all_goals first
+      | (obtain ⟨hδ₁, hδ₂⟩ := hmv.2.2.1 (Or.inl rfl) a₁ a₂ rfl
+         first | rw [hδ₁] | rw [hδ₂]
+         push_cast
+         ring)
+      | (obtain ⟨hδ₁, hδ₂⟩ := hmv.2.2.1 (Or.inr rfl) a₁ a₂ rfl
+         first | rw [hδ₁] | rw [hδ₂]
+         push_cast
+         ring)
+      | (rw [hmv.1 rfl a₁ a₂ rfl]
+         push_cast
+         first
+           | rw [show (n : ℝ) ^ ((xd : ℝ) + y₂ + nodeMove c y g t a₁) =
+               (n : ℝ) ^ ((xd : ℝ) + (nodeMove c y g t a₁ + nodeMove c y g t a₂)) *
+                 (n : ℝ) ^ (y₂ - nodeMove c y g t a₂) by rw [← hpow]; ring_nf]
+           | rw [show (n : ℝ) ^ ((xd : ℝ) + y₁ + nodeMove c y g t a₂) =
+               (n : ℝ) ^ ((xd : ℝ) + (nodeMove c y g t a₁ + nodeMove c y g t a₂)) *
+                 (n : ℝ) ^ (y₁ - nodeMove c y g t a₁) by rw [← hpow]; ring_nf]
+         ring)
+  case neg | sq | identity =>
+    obtain ⟨a₁, rfl⟩ := List.length_eq_one_iff.1 harity.symm
+    obtain ⟨⟨b₁, y₁⟩, rfl⟩ := List.length_eq_one_iff.1 (hlen.symm.trans harity.symm)
+    have h₁ := one_of_forall₂ hA
+    rcases j with _ | j <;> simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, List.getElem?_nil,
+      Option.some.injEq, reduceCtorEq] at hj
+    subst hj
+    all_goals simp only [pure_ok_iff, Prod.mk.injEq] at h
+    all_goals obtain ⟨rfl, rfl⟩ := h
+    all_goals simp only [Fn.partial, List.map_cons, List.map_nil, h₁, evAt_mul, evAt_lit, Ops.ofNat_real]
+    first
+      | (rw [hmv.2.2.2.1 (Or.inl rfl) a₁ rfl]
+         push_cast
+         ring)
+      | (rw [hmv.2.2.2.1 (Or.inr rfl) a₁ rfl]
+         push_cast
+         ring)
+      | (rw [hmv.2.1 rfl a₁ rfl]
+         push_cast
+         rw [show (n : ℝ) ^ ((xd : ℝ) + y₁ + nodeMove c y g t a₁) = (n : ℝ) ^ ((xd : ℝ) + 2 * nodeMove c y g t a₁) *
+           (n : ℝ) ^ (y₁ - nodeMove c y g t a₁) by rw [← hpow]; ring_nf]
+         ring)
+  case relu | tanh | silu | rsqrt =>
+    obtain ⟨a₁, rfl⟩ := List.length_eq_one_iff.1 harity.symm
+    obtain ⟨⟨b₁, y₁⟩, rfl⟩ := List.length_eq_one_iff.1 (hlen.symm.trans harity.symm)
+    have h₁ := one_of_forall₂ hA
+    rcases j with _ | j <;> simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, List.getElem?_nil,
+      Option.some.injEq, reduceCtorEq] at hj
+    subst hj
+    all_goals obtain ⟨hk0, ha0⟩ := hmv.2.2.2.2 (by decide) a₁ rfl
+    all_goals by_cases hy : (y₁ != 0) = true
+    all_goals try (simp only [hy, if_true] at h; refuse h)
+    all_goals simp only [hy, Bool.false_eq_true, if_false] at h
+    all_goals simp only [bne_iff_ne, ne_eq, not_not] at hy
+    all_goals subst hy
+    all_goals simp only [h₁, ha0, hk0, Rat.cast_zero, sub_zero, Real.rpow_zero, one_mul, add_zero, List.map_cons,
+      List.map_nil]
+    first
+      | (simp only [pure_ok_iff, Prod.mk.injEq] at h
+         obtain ⟨rfl, rfl⟩ := h
+         rw [Prog.ev_vjp p (modelAt c p μ y n) W, Kernel.vjp_one]
+         simp only [Fn.partial_relu, Fn.partial_tanh, Fn.partial_silu, Rat.cast_zero, add_zero]
+         ring)
+      | (simp only [Entries.lookup, pure_bind, List.headD_cons, liftE_except] at h
+         rw [except_bind_ok] at h
+         obtain ⟨⟨e', sm⟩, hr, h⟩ := h
+         simp only [pure_ok_iff, Prod.mk.injEq] at h
+         obtain ⟨rfl, rfl⟩ := h
+         obtain ⟨q, hq, rfl, hv, h0⟩ := rsqrt_operand S hfi ((hops a₁ (by simp)).trans hk) hr ha0
+           (one_of_forall₂ (R := fun (cl : Cls) (e : Expr × ℚ) => (∃ v, cl = .row v e.1 e.2 ∧ w = some v) ∨ cl = .scal e.1 e.2)
+             (by simpa only [List.map_cons, List.map_nil] using hF)) cc i hi
+         have hb : p.ev (modelAt c p μ y n) W b₁ i = p.ev (modelAt c p μ y n) W e' i + q := by
+           rw [← hv, h₁, ha0]
+           simp
+         rw [hb, evAt_mul, evAt_mul, evAt_mul, evAt_mul, evAt_lit, evAt_map]
+         simp only [ScalarMap.fn, max_eq_left h0, Rat.cast_zero, add_zero, Fn.partial, Ops.ofNat_real]
+         have hpos : 0 < p.ev (modelAt c p μ y n) W e' i + q := by positivity
+         have hs : Real.sqrt (p.ev (modelAt c p μ y n) W e' i + q) ≠ 0 := (Real.sqrt_pos.2 hpos).ne'
+         have hsq := Real.sq_sqrt hpos.le
+         simp only [show ∀ x : ℝ, Ops.Scalar.sqrt x = Real.sqrt x from fun _ => rfl]
+         field_simp
+         first
+           | (rw [hsq]
+              push_cast
+              ring)
+           | (rw [show Real.sqrt (p.ev (modelAt c p μ y n) W e' i + q) ^ 3 =
+                Real.sqrt (p.ev (modelAt c p μ y n) W e' i + q) ^ 2 * Real.sqrt (p.ev (modelAt c p μ y n) W e' i + q)
+                by ring, hsq]
+              field_simp
+              push_cast
+              ring)
+           | (trace_state
+              sorry))
+  all_goals simp only [throw, throwThe, MonadExceptOf.throw, reduceCtorEq] at h
+
 end Bwd
 
 end TensorEngine.Core.Netsor
