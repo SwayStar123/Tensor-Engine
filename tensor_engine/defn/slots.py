@@ -7,6 +7,8 @@ from ..activations import ACTIVATIONS
 from . import scalar, term
 from .memo import dependent, fact, term_for
 
+CLAIMS = ("NORM_SIGN_EQUIVARIANT",)
+
 
 @dataclass(frozen=True)
 class Facts:

@@ -1133,8 +1133,7 @@ class Primitive:
 
     def multiplicative_inputs(self, op: Op) -> tuple[tuple[int, int | str], ...]:
         """Operand-index pairs ``(value, trainable_factor)``: operand ``value`` is multiplied by operand ``factor``, or
-        by a factor the op's own parameter sets (``factor`` `PARAM`: a pool's logit bias, a pure factor).
-        Probed: `soundness.check_multiplicative_inputs` refutes the default's claim wherever it is false."""
+        by a factor the op's own parameter sets (``factor`` `PARAM`: a pool's logit bias, a pure factor)."""
         return slot_algebra.facts(self, op).pairs
 
     def role_path(self, op: Op, input_index: int) -> str | None:

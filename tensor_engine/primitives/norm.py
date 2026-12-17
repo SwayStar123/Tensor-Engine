@@ -363,7 +363,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
 
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(radial.normalise, 1))
     # LayerNorm's centring (predict, first_step); the slice flips an uncentred norm passes (sign_equivariant)
-    claims = rule_set.claims() + ("CENTRED_MEAN_SQUARE", "NORM_SIGN_EQUIVARIANT")
+    claims = rule_set.claims() + ("CENTRED_MEAN_SQUARE",)
 
     def sum_rule(self, op, d):
         if reason := _centred_share_failure(op, d):
