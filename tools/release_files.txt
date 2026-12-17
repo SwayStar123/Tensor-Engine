@@ -1564,6 +1564,7 @@ formal/TensorEngine/Proofs/Core/NetsorCellLead.lean
 formal/TensorEngine/Proofs/Core/NetsorCompile.lean
 formal/TensorEngine/Proofs/Core/NetsorDenote.lean
 formal/TensorEngine/Proofs/Core/NetsorGain.lean
+formal/TensorEngine/Proofs/Core/NetsorGate.lean
 formal/TensorEngine/Proofs/Core/NetsorLift.lean
 formal/TensorEngine/Proofs/Core/NetsorLimit.lean
 formal/TensorEngine/Proofs/Core/NetsorNorm.lean
@@ -1764,6 +1765,7 @@ formal/TensorEngine/Proofs/DyckTracking/Dichotomy.lean
 formal/TensorEngine/Proofs/DyckTracking/DualHat.lean
 formal/TensorEngine/Proofs/DyckTracking/Failure.lean
 formal/TensorEngine/Proofs/DyckTracking/Family.lean
+formal/TensorEngine/Proofs/DyckTracking/FbCont.lean
 formal/TensorEngine/Proofs/DyckTracking/FbCore.lean
 formal/TensorEngine/Proofs/DyckTracking/FbInduction.lean
 formal/TensorEngine/Proofs/DyckTracking/FbWitness.lean
@@ -1806,6 +1808,7 @@ formal/TensorEngine/Proofs/DyckTracking/Leverage.lean
 formal/TensorEngine/Proofs/DyckTracking/Link.lean
 formal/TensorEngine/Proofs/DyckTracking/LocalEvent.lean
 formal/TensorEngine/Proofs/DyckTracking/LocalGood.lean
+formal/TensorEngine/Proofs/DyckTracking/MapCont.lean
 formal/TensorEngine/Proofs/DyckTracking/Matrices.lean
 formal/TensorEngine/Proofs/DyckTracking/Moment.lean
 formal/TensorEngine/Proofs/DyckTracking/Noise.lean
@@ -1834,6 +1837,7 @@ formal/TensorEngine/Proofs/DyckTracking/Size.lean
 formal/TensorEngine/Proofs/DyckTracking/Skip.lean
 formal/TensorEngine/Proofs/DyckTracking/Smoothing.lean
 formal/TensorEngine/Proofs/DyckTracking/Source.lean
+formal/TensorEngine/Proofs/DyckTracking/SqrtWitness.lean
 formal/TensorEngine/Proofs/DyckTracking/Stability.lean
 formal/TensorEngine/Proofs/DyckTracking/Support.lean
 formal/TensorEngine/Proofs/DyckTracking/Telescope.lean
@@ -4485,6 +4489,7 @@ tensor_engine/defn/key_sum.py
 tensor_engine/defn/keys.py
 tensor_engine/defn/laws.py
 tensor_engine/defn/layout.py
+tensor_engine/defn/lipschitz.py
 tensor_engine/defn/mask.py
 tensor_engine/defn/matrix.py
 tensor_engine/defn/memo.py

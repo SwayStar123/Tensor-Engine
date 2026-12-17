@@ -5,7 +5,6 @@ from dataclasses import replace
 
 from ..objectives import CROSS_ENTROPY
 from ..graph import DENSE, Graph, Tensor
-from ..lipschitz import scaled
 from ..defn import pointwise, term
 from ..defn import rules as exponents
 from .base import Dependence, Primitive, Sums, rescaled
@@ -50,12 +49,6 @@ class Zero(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]
-
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        return scaled(xs[0], 0.0)                     # a constant output
 
     def constants(self, op, step):
         import torch

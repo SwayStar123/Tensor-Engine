@@ -53,7 +53,8 @@ def norm_of(x: torch.Tensor, norm: str, n_features: int) -> torch.Tensor:
     if norm == "keys_l1":
         return x.abs().sum(KEY_AXIS).max()
     flat = x.flatten(x.dim() - n_features) if n_features else x.unsqueeze(-1)
-    return {"rms": lambda: flat.pow(2).mean(-1).sqrt().max(), "max": lambda: flat.abs().max(),
+    # the root after the max: a zero slot's root has an infinite derivative, NaN through the max's zero
+    return {"rms": lambda: flat.pow(2).mean(-1).max().sqrt(), "max": lambda: flat.abs().max(),
             "l1": lambda: flat.abs().sum(-1).max()}[norm]()
 
 

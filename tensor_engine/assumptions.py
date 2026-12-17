@@ -972,6 +972,14 @@ COEFFICIENT_GRADIENT_INDEPENDENCE = Stated(
     "of the noise of the vector it multiplies; in training the two are correlated, which the aligned (training) "
     "reading takes as complete alignment.")
 
+UNCORRELATED_SUMMED_COORDINATES = Stated(
+    "uncorrelated summed coordinates",
+    "At init a coefficient's gradient d = sum_c g_c v_c is read as a sum of independent terms (+count/2): the noise "
+    "of the vector v it multiplies is pairwise uncorrelated across the summed coordinates c, the hypothesis of the "
+    "claims' identities (claims.ATTEND_BACKWARD_PROBS, claims.COEFFICIENT_GRADIENT). A random part the coordinates "
+    "share (a scalar broadcast across them) under a gradient correlated across them reads count instead. Decided "
+    "where v's entries differing along the summed dims have zero cross moments at init (`measurable.uncorrelated_over`).")
+
 SGD_PEAK = Stated(
     "sgd sized by its largest gradient",
     "A step linear in the gradient is sized by its run's peak gradient P (`onset.peak_gradients`, "
@@ -1636,6 +1644,25 @@ UPDATE_INPUT_ALIGNMENT = Stated(
     "given the weights, that the batch average approaches) to have a nonzero width-free limit; where that limit is "
     "zero the exponent depends on how the batch grows with width, and the coefficient is undetermined.",
 )
+
+
+def _row_space_share(op, size, uses: int, degrees) -> float:
+    """`ROW_SPACE_SHARE`'s factor at most: (r / s)^1/2, r = min(R, fan_in, fan_out), s = min(R, fan_in), the rank cap R
+    at most the uses per step."""
+    from .primitives.linear import fan_dims
+    fan_in, fan_out = (math.prod(size(d) for d in dims) for dims in fan_dims(op))
+    return math.sqrt(min(uses, fan_in, fan_out) / min(uses, fan_in))
+
+
+ROW_SPACE_SHARE = Stated(
+    "row-space share",
+    "The update row space contains a width-uniform positive share of the input energy. A flat update has rank "
+    "r = min(R, fan_in, fan_out), R the rank cap (the outer-product terms of the step's gradient: the distinct inputs "
+    "per step), and holds about r / s (or more) of a training input, s the directions the inputs span (at most "
+    "min(R, fan_in)): all of it once r >= s, the asymptote the rules read (claims.FLAT_UPDATE_ACTION's maximum). Since "
+    "s <= min(R, fan_in), r < s means fan_out < s; along an axis growing fan_out from such a base the change rises "
+    "toward the rule by up to sqrt(s / r), which a base tuned there does not see (findings 2026-10-31).",
+    rise=_row_space_share)
 
 COPY_TIE_PAIRING = Stated(
     "tied update read whole",

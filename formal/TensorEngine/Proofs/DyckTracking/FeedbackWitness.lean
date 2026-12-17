@@ -1,4 +1,5 @@
 /- A scalar-feedback usage at L = 1: an RMS-normalised gate fed by one moment scalar, admissible and branched. -/
+import TensorEngine.Proofs.DyckTracking.MapCont
 import TensorEngine.Proofs.DyckTracking.NullSet
 
 open MeasureTheory Set Finset Real
@@ -235,10 +236,12 @@ theorem rms_admissible : Admissible rmsUsage 2 where
       simp [eg, this]
   gate_jet := gate_jet
   moment_jet := moment_jet
-  map_lip ℓ Φ h := nomatch h
+  map_bdd ℓ Φ h := nomatch h
   simple a ha b hb hab := by
     simp only [Set.mem_Iio] at ha hb
     interval_cases a <;> interval_cases b <;> first | rfl | exact absurd hab (by decide)
+
+lemma polyMaps : PolyMaps rmsUsage := fun _ _ h => nomatch h
 
 lemma gate_eq_zero_iff {k : ℕ} (hk : k < 2) (u : Row k) (θ θ' : Row 1) :
     rmsUsage.skeleton.gate k u θ = 0 ↔ rmsUsage.skeleton.gate k u θ' = 0 := by
@@ -265,9 +268,10 @@ theorem rms_dich {R : WithTop ℝ} : Dich rmsUsage 2 R :=
 theorem rms_usage_witness : Admissible rmsUsage 2 ∧ InactiveRadius rmsUsage 2 (fun n => n) (fun _ => 1) ∧
     (∀ ℓ : Fin 1, rmsUsage.skeleton.time ℓ ≤ 2) ∧ (∀ R : ℝ, Dich rmsUsage 2 R) ∧
     (∃ (u θ θ' : Row 1), rmsUsage.skeleton.gate 1 u θ ≠ rmsUsage.skeleton.gate 1 u θ') ∧
-    ∀ {ι : Type} (N : ι → PosProfile Bool) (ρ : ι → ℝ), ∀ k < 2, Branched rmsUsage N ρ k := by
+    (∀ {ι : Type} (N : ι → PosProfile Bool) (ρ : ι → ℝ), ∀ k < 2, Branched rmsUsage N ρ k) ∧
+    PolyMaps rmsUsage ∧ ∀ R, MapsCont rmsUsage 2 R := by
   refine ⟨rms_admissible, rms_inactive, fun _ => Nat.le_succ 1, fun _ => rms_dich, ⟨fun _ => 1, 0, fun _ => 3, ?_⟩,
-    fun N ρ k hk => rms_branched N ρ hk⟩
+    fun N ρ k hk => rms_branched N ρ hk, polyMaps, fun R => polyMaps.mapsCont 2 R⟩
   rw [gate_one, gate_one]
   have h3 : rmsScale 3 = 1 / 2 := by
     rw [rmsScale, show max (3 : ℝ) 0 + 1 = 2 ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]

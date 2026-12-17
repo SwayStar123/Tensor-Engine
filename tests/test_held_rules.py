@@ -27,6 +27,13 @@ def stated(d, name: str):
     return found[0]
 
 
+def clt_writes(monkeypatch):
+    """Read a stack's zero-init writes as a CLT sum over depth (as before `solve._built_writes`): readout_into_stack's
+    merge init then floats on the depth diagonals. Read as shipped (at the stated depth coherence) its joint solve is
+    certified and merge's init depth-free: no grid graph holds a crossed fan on init-independent rays."""
+    monkeypatch.setattr(solve, "_built_writes", lambda *args: {})
+
+
 def crossed(d) -> dict[str, NotMaximal]:
     return {issue.params[0]: issue for issue in d.issues if isinstance(issue, NotMaximal) and "crossed_fans" in issue}
 
@@ -156,7 +163,8 @@ def test_a_crossed_init_whose_shares_oscillate_is_held_and_stated():
     assert "W_router" not in stated(d, "inits held on joint rays").at
 
 
-def test_a_crossed_init_held_on_init_independent_rays_is_stated():
+def test_a_crossed_init_held_on_init_independent_rays_is_stated(monkeypatch):
+    clt_writes(monkeypatch)
     d = derive_for(readout_into_stack(final_norm=True), SGD, init_independent_of=("depth",))
     assert "sigma[merge]: a crossed fan's init, held on the rays along depth" in crossed(d)["merge"]
 

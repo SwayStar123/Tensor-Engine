@@ -360,7 +360,7 @@ theorem coord_update_ne {a : ℕ} (ξ : Fin a → ℝ) {t : Fin a} {i : ℕ} (h 
 /-- A stage's limit row coordinate of the trained tape, as a function of the Gaussian row, has polynomial growth. -/
 theorem Prog.pb_trained_coord (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) {s : ℕ}
     (hsK : s ≤ (p.trained μ).K) (i : ℕ) : PB fun ξ => coord ((p.trained μ).row s ξ) i :=
-  Term.pb_row (S := p.trained μ) h.loss (Tape.phiPB h.loss hnk) hsK (.row i) (fun _ : Fin 0 => (0 : ℝ)) 0
+  Term.pb_row (S := p.trained μ) h.loss (Tape.phiPB h.loss) hsK (.row i) (fun _ : Fin 0 => (0 : ℝ)) 0
 
 /-- A coordinate of a limit row of the trained tape does not read a later row coordinate. -/
 theorem Prog.row_free {s c : ℕ} {t : Fin s} (hct : c < t) (ξ : Fin s → ℝ) (x : ℝ) :
@@ -398,7 +398,7 @@ theorem Prog.seed1_lead (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) (hn
       .mul (.c q) (.sum (.mul (.loss (.mul (.c p.scale) (p.yv μ.dOut 2 1))) (.add (.rowR p.vecs.length) R))) := by
     rw [Prog.exprAt_mul, Prog.exprAt_c, Prog.exprAt]
     simp [addAll, Prog.exprAt_zero, hR]
-  refine ⟨⟨p.vecs.length + r0, hv r0⟩, Lead.of_free (Term.pb_row (S := p.trained μ) h.loss (Tape.phiPB h.loss hnk)
+  refine ⟨⟨p.vecs.length + r0, hv r0⟩, Lead.of_free (Term.pb_row (S := p.trained μ) h.loss (Tape.phiPB h.loss)
     hsK _ _ 0) (lead_sum (fun r : Fin μ.dOut => (⟨p.vecs.length + r, hv r⟩ : Fin s))
       (fun r r' e => Fin.ext (by simpa using congrArg Fin.val e)) (fun r => μ.κ q * L r) r0
       (mul_ne_zero (h.kappa q hq) hr0))
@@ -464,7 +464,7 @@ abbrev Prog.gram1 (p : Prog) (μ : Model) (j : ℕ) : ℝ :=
 theorem Prog.g1_lead (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) {s j : ℕ} (hsK : s ≤ (p.trained μ).K)
     (hj : p.bwdOk j = true) (hjs : p.gS μ.dOut 2 1 j < s) (hP : 0 < p.gram1 μ j) :
     ∃ t : Fin s, Lead t (p.evT μ s (p.exprAt μ.dOut 2 1 (.g j))) := by
-  have hφ := Tape.phiPB h.loss hnk
+  have hφ := Tape.phiPB (t := p.train μ.dOut 2) h.loss
   obtain ⟨hF, hjl, hpos⟩ := Prog.bwd_pivot h j hj
   have hi : p.instrs[j]? = some p.instrs[j] := List.getElem?_eq_getElem hjl
   have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut :=
@@ -490,7 +490,7 @@ theorem Prog.g1_lead (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) {s j :
     · have hs0 : (p.trained μ).pivotStar (p.gStage μ.dOut j) ≠ 0 := by
         rw [(p.train_prefix 2).pivotStar hgK]
         exact hpos.ne'
-      obtain ⟨c, hle, -, hZ⟩ := zG_repeat hφ hga hjs hsK hcls hone hs0 hk0
+      obtain ⟨c, hle, -, -, -, hZ⟩ := zG_repeat hφ hga hjs hsK hcls hone hs0 hk0
       have hc : c ≠ 0 := fun h0 => by
         rw [h0, zero_mul] at hle
         exact absurd hle (not_le.2 hP)
@@ -575,7 +575,7 @@ theorem Prog.cot1_pos (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) (hne 
   | vjp f dy x =>
     simp only [Expr.cot, Bool.and_eq_true] at he
     obtain ⟨t, ht⟩ := p.base1_lead h hnk hne hs hsK hok he.1
-    have hX := Term.pb_row (S := p.trained μ) h.loss (Tape.phiPB h.loss hnk) hsK (p.exprAt μ.dOut 2 1 x)
+    have hX := Term.pb_row (S := p.trained μ) h.loss (Tape.phiPB h.loss) hsK (p.exprAt μ.dOut 2 1 x)
       (fun c : Fin s => pg ((p.trained μ).star s) 4 c c) 0
     have := integral_sq_lead_mul_pos t ht.1 (pb_vjp_one hX f) ht.2 (hgate f dy x rfl) hc
     rw [Prog.exprAt_vjp]
@@ -652,7 +652,7 @@ theorem Prog.step1_sq_pos (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) (
     rw [(p.train_prefix 2).pivotStar hgK]
     exact hpos.ne'
   simp only [coord, hjK, dite_true]
-  exact zG_repeat_sq_pos (Tape.phiPB h.loss hnk) hga hjK le_rfl hcls hone hs0
+  exact zG_repeat_sq_pos (Tape.phiPB h.loss) hga hjK le_rfl hcls hone hs0
     (p.step1_gram_pos h hnk hne hgate j hj) hc
 
 end TensorEngine.Core.Netsor

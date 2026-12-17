@@ -18,7 +18,8 @@ theorem dyck_projected_floor_identity_holds : dyck_projected_floor_identity :=
   fun hs hP hd hn hm h hD s hi hM hη => DyckTracking.projected_floor hs hP hd hn hm h hD s hi hM hη
 
 theorem dyck_population_identity_holds : dyck_population_identity :=
-  fun h _ _ _ _ hk hρ hbr => ⟨DyckTracking.dyck_population h hbr hk hρ, fun _ ht => DyckTracking.dyck_backward h hbr hk ht hρ⟩
+  fun h _ _ _ _ hk hg hρ hbr => ⟨DyckTracking.dyck_population h hg hbr hk hρ,
+    fun _ ht => DyckTracking.dyck_backward h hg hbr hk ht hρ⟩
 
 theorem dyck_reuse_population_identity_holds : dyck_reuse_population_identity :=
   fun h _ _ _ _ hk hz hρ => ⟨DyckTracking.reuse_population h hk hz hρ,
@@ -28,13 +29,13 @@ theorem dyck_source_obstruction_identity_holds : dyck_source_obstruction_identit
   DyckTracking.source_obstruction
 
 theorem dyck_rate_uniform_identity_holds : dyck_rate_uniform_identity :=
-  fun h hI ht a A q e => DyckTracking.dyck_rate_uniform h hI ht a A q e
+  fun h hp hI ht a A q e => DyckTracking.dyck_rate_uniform h hp hI ht a A q e
 
 theorem dyck_rate_subpoly_identity_holds : dyck_rate_subpoly_identity :=
-  fun h hI ht a A q e s => DyckTracking.dyck_rate_subpoly h hI ht a A q e s
+  fun h hp hI ht a A q e s => DyckTracking.dyck_rate_subpoly h hp hI ht a A q e s
 
 theorem dyck_feedback_rate_identity_holds : dyck_feedback_rate_identity :=
-  fun h hd ht c _ hε F hF s => DyckTracking.dyck_feedback_rate h hd ht c hε F hF s
+  fun h hm hd ht c _ hε F hF s => DyckTracking.dyck_feedback_rate h hm hd ht c hε F hF s
 
 theorem vardim_dyck_moment_free_rate_identity_holds : vardim_dyck_moment_free_rate_identity :=
   fun h c f hm hg _ hε s => DyckTracking.vardim_dyck_moment_free_rate h c f hm hg hε s
@@ -78,6 +79,9 @@ theorem dyck_reuse_region_identity_holds : dyck_reuse_region_identity :=
 
 theorem dyck_feedback_witness_identity_holds : dyck_feedback_witness_identity :=
   DyckTracking.rms_usage_witness
+
+theorem dyck_cont_map_witness_identity_holds : dyck_cont_map_witness_identity :=
+  fun c => DyckTracking.sqrt_usage_witness c
 
 theorem dyck_reuse_witness_identity_holds : dyck_reuse_witness_identity :=
   ⟨DyckTracking.li_witness.1, DyckTracking.li_witness.2, DyckTracking.li_fails_witness.1,

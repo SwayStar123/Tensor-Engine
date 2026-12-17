@@ -22,53 +22,51 @@ from tests.test_defn import KINDS
 pytestmark = requires_lean
 PRIMCHECK = "primcheck_term"
 EXCLUDED = {
-    "add_broadcast/W_in+token": "not evaluable: move",
-    "add_outer_positions/a+b": "not evaluable: move",
     "adversarial/norm_channel_and_positions_without_a_layout": "label p2 holds 2 axes",
     "adversarial/norm_middle_position_axes_of_five": "label p2 holds 2 axes",
-    "attention/probs": "not evaluable: pred",
-    "attention_window/scaled_dot_product_attention_mask": "not evaluable: pred",
-    "attention_window/scaled_dot_product_attention_probs": "not evaluable: red",
+    "attention/probs": "not evaluable: masked",
+    "attention_window/scaled_dot_product_attention_mask": "not evaluable: masked",
     "channels/bias": "not evaluable: move",
     "concat": "not evaluable: move",
     "conformance_delta_rule/decay": "not evaluable: co bounded_decay",
     "conformance_depth_push/act0": "not evaluable: co gelu",
     "conformance_depth_push/act1": "not evaluable: co gelu",
-    "conformance_depth_push/probs0": "not evaluable: pred",
-    "conformance_depth_push/probs1": "not evaluable: pred",
+    "conformance_depth_push/probs0": "not evaluable: masked",
+    "conformance_depth_push/probs1": "not evaluable: masked",
+    "conformance_depth_push/read_attn1": "not evaluable: move",
+    "conformance_depth_push/read_mlp0": "not evaluable: move",
+    "conformance_depth_push/read_mlp1": "not evaluable: move",
     "conformance_depth_read/act0": "not evaluable: co gelu",
     "conformance_depth_read/act1": "not evaluable: co gelu",
-    "conformance_depth_read/probs0": "not evaluable: pred",
-    "conformance_depth_read/probs1": "not evaluable: pred",
+    "conformance_depth_read/probs0": "not evaluable: masked",
+    "conformance_depth_read/probs1": "not evaluable: masked",
+    "conformance_depth_read/read_attn1": "not evaluable: move",
+    "conformance_depth_read/read_mlp0": "not evaluable: move",
+    "conformance_depth_read/read_mlp1": "not evaluable: move",
     "conformance_depth_stack/act0": "not evaluable: co gelu",
     "conformance_depth_stack/act1": "not evaluable: co gelu",
-    "conformance_depth_stack/probs0": "not evaluable: pred",
-    "conformance_depth_stack/probs1": "not evaluable: pred",
-    "conformance_feature_reduce/mean": "not evaluable: move",
-    "conformance_feature_reduce/sum": "not evaluable: move",
-    "conformance_feature_softmax/scores": "not evaluable: red",
+    "conformance_depth_stack/probs0": "not evaluable: masked",
+    "conformance_depth_stack/probs1": "not evaluable: masked",
+    "conformance_depth_stack/read_attn1": "not evaluable: move",
+    "conformance_depth_stack/read_mlp0": "not evaluable: move",
+    "conformance_depth_stack/read_mlp1": "not evaluable: move",
     "conformance_feature_softmax/shared_h": "not evaluable: co softplus",
     "conformance_keymask/far": "not evaluable: sel",
     "conformance_keymask/grouped": "not evaluable: sel",
-    "conformance_keymask/near": "not evaluable: pred",
-    "conformance_keymask/probs": "not evaluable: red",
+    "conformance_keymask/near": "not evaluable: masked",
     "conformance_keymask/selector": "not evaluable: pred",
     "conformance_route/scores": "not evaluable: co sqrt_softplus",
     "conformance_route/shared_h": "not evaluable: co softplus",
-    "conformance_score_bias/probs": "not evaluable: pred",
-    "conformance_sink_softmax/probs": "not evaluable: pred",
-    "conformance_spatial_pool/avg_pool": "not evaluable: move",
+    "conformance_scan/cumprod_positions": "not evaluable: red",
+    "conformance_score_bias/probs": "not evaluable: masked",
+    "conformance_sink_softmax/probs": "not evaluable: masked",
     "conformance_spatial_pool/max_pool": "not evaluable: move",
     "conformance_spatial_transform/crop_pad": "not evaluable: move",
-    "conformance_spatial_transform/mean": "not evaluable: move",
-    "conformance_spatial_transform/nearest": "not evaluable: move",
-    "conformance_spatial_transform/roll": "not evaluable: move",
-    "conformance_unfold/mean": "not evaluable: move",
-    "contract_over_two/p": "not evaluable: pred",
-    "contract_over_two/p_single": "not evaluable: pred",
+    "contract_over_two/p": "not evaluable: masked",
+    "contract_over_two/p_single": "not evaluable: masked",
     "coordinatewise/b": "not evaluable: move",
     "deep/act": "not evaluable: co gelu",
-    "deep/probs": "not evaluable: pred",
+    "deep/probs": "not evaluable: masked",
     "delta_rule": "not evaluable: slot",
     "delta_rule_channel_False_False/decay": "not evaluable: co bounded_decay",
     "delta_rule_channel_True_True/decay": "not evaluable: co bounded_decay",
@@ -76,22 +74,20 @@ EXCLUDED = {
     "depth_push": "not evaluable: move",
     "depth_random/act0": "not evaluable: co gelu",
     "depth_random/act1": "not evaluable: co gelu",
-    "depth_random/probs0": "not evaluable: pred",
-    "depth_random/probs1": "not evaluable: pred",
-    "depth_read": "not evaluable: move",
-    "depth_stack": "not evaluable: move",
-    "expand": "not evaluable: move",
+    "depth_random/probs0": "not evaluable: masked",
+    "depth_random/probs1": "not evaluable: masked",
+    "depth_random/read_attn1": "not evaluable: move",
+    "depth_random/read_mlp0": "not evaluable: move",
+    "depth_random/read_mlp1": "not evaluable: move",
+    "depth_stack": "not evaluable: fold",
     "gpt/act0": "not evaluable: co gelu",
     "gpt/act1": "not evaluable: co gelu",
-    "gpt/probs0": "not evaluable: pred",
-    "gpt/probs1": "not evaluable: pred",
-    "group_columns/p": "not evaluable: pred",
-    "group_rows/p": "not evaluable: pred",
-    "head_selection/p": "not evaluable: red",
+    "gpt/probs0": "not evaluable: masked",
+    "gpt/probs1": "not evaluable: masked",
+    "group_columns/p": "not evaluable: masked",
+    "group_rows/p": "not evaluable: masked",
     "head_selection/shown": "not evaluable: sel",
-    "head_selection_one/p": "not evaluable: red",
     "head_selection_one/shown": "not evaluable: sel",
-    "head_selection_over/p": "not evaluable: red",
     "head_selection_over/shown": "not evaluable: sel",
     "hyper_residual": "not evaluable: fold",
     "linear_dim_lead/W": "label p holds 0 axes",
@@ -99,67 +95,41 @@ EXCLUDED = {
     "linear_dim_lead/h": "label p holds 0 axes",
     "loaded_tables/selected": "not evaluable: table",
     "loaded_tables/shift": "not evaluable: table",
-    "modern/k_rope": "not evaluable: pred",
-    "modern/probs": "not evaluable: pred",
-    "modern/q_rope": "not evaluable: pred",
-    "moves/adaptive_avg": "not evaluable: pred",
-    "moves/adaptive_avg_one": "not evaluable: pred",
-    "moves/adaptive_max": "not evaluable: pred",
-    "moves/adaptive_max_one": "not evaluable: pred",
-    "moves/avg": "not evaluable: move",
-    "moves/avg_one": "not evaluable: pred",
-    "moves/divided": "not evaluable: move",
-    "moves/divided_one": "not evaluable: pred",
-    "moves/doubled": "not evaluable: move",
-    "moves/doubled_one": "not evaluable: pred",
-    "moves/fractional": "not evaluable: pred",
-    "moves/fractional_one": "not evaluable: pred",
+    "modern/k_rope": "not evaluable: co pow",
+    "modern/probs": "not evaluable: masked",
+    "modern/q_rope": "not evaluable: co pow",
+    "moves/adaptive_max": "not evaluable: masked",
     "moves/mapped": "not evaluable: table",
     "moves/max": "not evaluable: move",
-    "moves/max_one": "not evaluable: pred",
-    "moves/over_both": "not evaluable: move",
     "moves/padded": "not evaluable: move",
-    "moves/padded_one": "not evaluable: pred",
-    "moves/patch_mean": "not evaluable: move",
-    "moves/rows_mean": "not evaluable: move",
     "norm_gains/a": "not evaluable: co clamp",
     "normalized/act": "not evaluable: co gelu",
-    "normalized/probs": "not evaluable: pred",
-    "parallel_block/k_rope": "not evaluable: pred",
-    "parallel_block/probs": "not evaluable: red",
-    "parallel_block/q_rope": "not evaluable: pred",
-    "parallel_block/window": "not evaluable: pred",
+    "normalized/probs": "not evaluable: masked",
+    "parallel_block/k_rope": "not evaluable: co pow",
+    "parallel_block/q_rope": "not evaluable: co pow",
+    "parallel_block/window": "not evaluable: masked",
     "partial_group/far": "not evaluable: sel",
     "partial_group/grouped": "not evaluable: sel",
-    "partial_group/near": "not evaluable: pred",
-    "partial_group/probs": "not evaluable: red",
+    "partial_group/near": "not evaluable: masked",
     "partial_group/selector": "not evaluable: pred",
-    "per_head/p": "not evaluable: red",
     "pool": "not evaluable: move",
-    "reshape": "not evaluable: move",
     "residual": "not evaluable: fold",
-    "rotary/inverse": "not evaluable: pred",
-    "rotary/loaded": "not evaluable: pred",
-    "rotary/plain": "not evaluable: pred",
-    "rotary/recorded": "not evaluable: pred",
+    "rotary/inverse": "not evaluable: co pow",
+    "rotary/plain": "not evaluable: co pow",
     "route": "not evaluable: sel",
-    "scalar_maps/abs": "not evaluable: co abs",
     "scalar_maps/fixed": "not evaluable: co clamp",
     "scalar_maps/gelu_tanh": "not evaluable: co gelu_tanh",
     "scalar_maps/hardsigmoid": "not evaluable: co hardsigmoid",
     "scalar_maps/hardswish": "not evaluable: co hardswish",
     "scalar_maps/leaky_relu(fixed)": "not evaluable: co leaky_relu@0.125",
     "scalar_maps/relu6": "not evaluable: co relu6",
-    "scalar_maps/sin": "not evaluable: co sin",
     "scale": "not evaluable: table",
-    "scan": "not evaluable: pred",
+    "scans/product": "not evaluable: red",
     "score_bias": "not evaluable: pred",
     "shortconv": "not evaluable: move",
-    "sink_window/p": "not evaluable: red",
     "sink_window/window": "not evaluable: pred",
     "slice_two_positions/W": "label p holds 2 axes",
-    "softmax_all/p": "not evaluable: red",
-    "softmax_one/p": "not evaluable: pred",
+    "softmax_one/p": "not evaluable: masked",
     "stream": "not evaluable: fold",
     "stream_map": "not evaluable: fold",
     "tables/shift": "not evaluable: table",
@@ -167,30 +137,28 @@ EXCLUDED = {
     "traced_batch_norm_2d/bn.weight": "label p2 holds 2 axes",
     "traced_batch_norm_2d/bn2.bias": "label p holds 2 axes",
     "traced_batch_norm_2d/bn2.weight": "label p2 holds 2 axes",
-    "traced_batch_norm_2d/conv.weight": "not evaluable: move",
-    "traced_batch_norm_2d/mid.weight": "not evaluable: move",
     "traced_batch_norm_2d/relu": "label p holds 2 axes",
     "traced_batch_norm_2d/relu_1": "label p holds 2 axes",
-    "traced_gpt/add": "not evaluable: move",
     "traced_gpt/gelu": "not evaluable: co gelu",
     "traced_gpt/gelu_1": "not evaluable: co gelu",
-    "traced_gpt/scaled_dot_product_attention_1_probs": "not evaluable: pred",
-    "traced_gpt/scaled_dot_product_attention_probs": "not evaluable: pred",
+    "traced_gpt/getitem_10": "not evaluable: move",
+    "traced_gpt/getitem_11": "not evaluable: move",
+    "traced_gpt/getitem_12": "not evaluable: move",
+    "traced_gpt/getitem_4": "not evaluable: move",
+    "traced_gpt/getitem_5": "not evaluable: move",
+    "traced_gpt/getitem_6": "not evaluable: move",
+    "traced_gpt/scaled_dot_product_attention_1_probs": "not evaluable: masked",
+    "traced_gpt/scaled_dot_product_attention_probs": "not evaluable: masked",
     "traced_group_norm/bn.bias": "label p holds 2 axes",
     "traced_group_norm/bn.weight": "not evaluable: red",
     "traced_group_norm/bn2.bias": "label p holds 2 axes",
     "traced_group_norm/bn2.weight": "not evaluable: red",
-    "traced_group_norm/conv.weight": "not evaluable: move",
-    "traced_group_norm/mid.weight": "not evaluable: move",
     "traced_group_norm/relu": "label p holds 2 axes",
     "traced_group_norm/relu_1": "label p holds 2 axes",
-    "traced_grouped_conv/conv.weight": "not evaluable: move",
     "traced_l2_over_batch/normalize": "not evaluable: co clamp",
-    "traced_position_first/add": "not evaluable: move",
-    "traced_strided_conv/conv.weight": "not evaluable: move",
-    "transformer/probs0": "not evaluable: pred",
-    "transformer/probs1": "not evaluable: pred",
-    "unfold": "not evaluable: move",
+    "traced_strided_conv/conv.weight": "a label broadcast from a singleton",
+    "transformer/probs0": "not evaluable: masked",
+    "transformer/probs1": "not evaluable: masked",
     "zero": "not evaluable: shape",
 }
 """``case/op`` or a kind none of whose ops is evaluated -> why it is not (`excluded`)."""
@@ -198,6 +166,11 @@ EXCLUDED = {
 ZERO_ROWS = ("adversarial/norm_one_of_two_position_axes", "adversarial/norm_zero_row_of_a_position_axis")
 NOT_EVALUABLE = "error: the term is not evaluable"
 SUPPLIED = ("p", "f", "b")      # `reads._value` of a leaf whose data the environment supplies
+
+
+def _tag(t):
+    """`reads._value` of a node (a leaf's tag does not read label indices)."""
+    return reads._value(t, lambda lab: 0)
 
 
 @dataclass
@@ -254,10 +227,10 @@ def prepare(op, defn, xs, w, ctx, seed=0):
     """The Lean query of an op Lean found evaluable, and the interpreter's values and autograd's cotangents."""
     wire, labels = reads.valued(op, defn)
     first, nodes = _run(op, defn, xs, w, ctx)
-    supplied = [t for t in nodes if reads._value(t) in SUPPLIED]
+    supplied = [t for t in nodes if _tag(t) in SUPPLIED]
     draws = [t for t in nodes if isinstance(t, term.Draw)]
     held = {id(t): _Value(first.value(t).tensor.detach().clone(), first.value(t).axes) for t in (*supplied, *draws)}
-    grads = [t for t in nodes if reads._value(t) in ("p", "f")]
+    grads = [t for t in nodes if _tag(t) in ("p", "f")]
     for t in grads:
         held[id(t)].tensor.requires_grad_()
     leaves = [x.detach().clone().requires_grad_() for x in xs]
@@ -333,7 +306,7 @@ def _corpus_ops():
             defn = of(op).defn(op)
             if defn is not None and f"{name}/{op.output.name}" not in ops:
                 w = None if op.param is None else model.used_parameter(op, layer).detach()
-                ctx = replace(model.ctx, buffer=lambda n, layer=layer: model.fixed_buffer(n, layer))
+                ctx = replace(model.ctx, buffer=lambda n, layer=layer, model=model: model.fixed_buffer(n, layer))
                 ops[f"{name}/{op.output.name}"] = (op, defn, xs, w, ctx)
     for name, make in ADVERSARIAL.items():
         op, xs, w = make()
@@ -443,7 +416,67 @@ def _shared():
     return op, term.Defn(out), xs, w, ctx
 
 
+def _hand(x, build, positions=1):
+    """A term ``build(x, label)`` over the input x (labels b, then ``positions`` position labels, then a feature label
+    per further axis, all of one dim a), on a relu op only for its dims; ``label(name, n)`` makes a position label of
+    extent n (None: inferred)."""
+    g = Graph()
+    a = g.dim("a", base_size=x.shape[-1])
+    dims = (a,) * (x.ndim - 1 - positions)
+    op = g.act(g.input("x", dims, encoding=DENSE), "relu").producer
+    x_ = term.Input((term.B, *term.positions(positions), *term.features(dims)), 0)
+    return op, term.Defn(build(x_, lambda name, n="infer": term.Label(name, term.POSITION, extent=n))), [x], None, \
+        _ctx()
+
+
+def _window(batch):
+    """A reversed, dilated, strided window, zero-padded on both sides."""
+    def build(x, label):
+        b, p, a = x.labels
+        w, k = label("w"), label("k")
+        return term.move((b, w, a, k), term.Aff(p, w, k, lo=2, hi=1, stride=2, dilation=2, kernel=3, reverse=True), x)
+    return _hand(torch.randn(batch, 7, 2, dtype=torch.float64, generator=torch.Generator().manual_seed(8)), build)
+
+
+def _reindexed():
+    """A slice with a negative step, a roll by a negative shift, a radix reshape."""
+    def build(x, label):
+        b, p, a = x.labels
+        s, r, u, v = label("s"), label("r"), label("u", 2), label("v", 2)
+        sliced = term.move((b, s, a), term.Gat(p, s, slice(None, None, -2)), x)
+        rolled = term.move((b, r, a), term.Mod(s, r, shift=-1), sliced)
+        return term.move((b, a, u, v), term.Radix((r,), (u, v)), rolled)
+    return _hand(torch.randn(2, 8, 3, dtype=torch.float64, generator=torch.Generator().manual_seed(9)), build)
+
+
+def _tied():
+    """A max over a repeated dim's second axis with ties (torch's amax splits the cotangent evenly), times
+    where(fixed mask, x, |x|) at zeros of x."""
+    x = torch.randint(-1, 2, (3, 4, 4), generator=torch.Generator().manual_seed(10)).to(torch.float64)
+    assert ((x == x.amax(-1, keepdim=True)).sum(-1) > 1).any() and (x == 0).any()
+
+    def build(x, label):
+        b, a, a1 = x.labels
+        picked = term.co("where", term.pred(("<=", a1, 1)), x, term.co("abs", x))
+        return term.ein(x.labels, term.red("max", (a1,), x), picked)
+    return _hand(x, build, positions=0)
+
+
+def _masked():
+    """x times a mask reading a table at a wrapped negative index, a float32 floor and an `and` of relations."""
+    def build(x, label):
+        b, a = x.labels
+        table = ("table", (3, 1, 4, 1, 5), ("add", a, -2))
+        mask = term.pred(("and", ("<", table, ("floor32", a, 0.7)), ("<=", a, 3)))
+        return term.ein(x.labels, x, mask)
+    return _hand(torch.randn(2, 5, dtype=torch.float64, generator=torch.Generator().manual_seed(11)), build,
+                 positions=0)
+
+
 HAND = {"repeated_operand": _square, "repeated_operand_and_shared_summed_label": _shared,
+        "reversed_dilated_window": lambda: _window(2), "reversed_dilated_window_empty_batch": lambda: _window(0),
+        "negative_slice_negative_roll_radix": _reindexed, "tied_max_where_abs_at_zero": _tied,
+        "table_floor32_and_mask": _masked,
         "empty_batch_linear": lambda: _shipped(*_linear(0, 3, 4, 2)),
         "empty_batch_norm": lambda: _shipped(*_norm(0, 2, 5)),
         "unit_and_prime_extents_linear": lambda: _shipped(*_linear(1, 1, 7, 1, factor=0.25)),
@@ -453,7 +486,17 @@ HAND = {"repeated_operand": _square, "repeated_operand_and_shared_summed_label":
 @pytest.mark.parametrize("name", HAND)
 def test_a_hand_built_case_has_the_interpreters_values_and_autograds_cotangents(name):
     """`Core/TermEval` = `defn/run.py` and torch autograd on a repeated operand, a shared summed label, an empty batch
-    (zero rows: the parameter's cotangent is an empty sum) and extents 1 and 7."""
+    (zero rows: the parameter's cotangent is an empty sum), extents 1 and 7, and the moves', predicates' and max's
+    edge cases."""
     (result,) = evaluate([HAND[name]()])
     assert isinstance(result, Case), result
     compare(result)
+
+
+def test_a_max_over_an_empty_box_is_an_error():
+    """run.py's max over no entry is −∞, which no real is: `primcheck_term` refuses it rather than read a corner."""
+    op, defn, *_ = _tied()
+    wire, labels = reads.valued(op, defn)
+    over = next(t for t in term.walk(defn.out) if isinstance(t, term.Red)).over
+    tokens = [*wire.split(), str(len(labels)), *("0" if lab in over else "2" for lab in labels)]
+    assert run_exe(build_exe(PRIMCHECK), [" ".join(tokens)]) == ["error: a max over an empty box"]

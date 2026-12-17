@@ -382,7 +382,8 @@ TORCH_OPTIM = {
             ({"kind": "adam"},), ({"memory_class": "slow"},), ({"optimizer": None},), ({"optimizer": SGD},)]),
     ),
     "tensor_engine.torch_optim:EngineOptimizer._validate": (
-        *guards(lambda kw: EngineOptimizer([_group(), _group(**kw)]), ({},), [({"eps": None},), ({"betas": (0.9, 0.0)},)]),
+        *guards(lambda kw: EngineOptimizer([_group(), _group(**kw)]), ({},), [
+            ({"eps": None},), ({"betas": (0.9, 0.0)},), ({"eps": -1e-8},), ({"eps": math.nan},)]),
         Plant(lambda: _optimizer(transform=SHAMPOO_BLOCKS.transform), _optimizer, raises=UnsupportedMeasurementError),
     ),
     "tensor_engine.torch_optim:EngineOptimizer._validate_contract": guards(
@@ -578,11 +579,6 @@ def _dropout_first_step(per="coordinate", noted=False):
     return PRIMITIVES["dropout"].first_step(op, [Stat(1.0)], None, sc)
 
 
-def _dropout_predict(noted):
-    op = _dropout_op()
-    return PRIMITIVES["dropout"].predict(op, [(1.0, 0.0)], context(notes={op.inputs[0]: None} if noted else {}))
-
-
 def _dropout_limit(exponent, per):
     from tensor_engine.tp.program import LimitModel
     graph = dropout_mlp(p=0.2, ratio=Mono.of(width=exponent), per=per)
@@ -601,8 +597,6 @@ DROPOUT = {
     "tensor_engine.primitives.dropout:Dropout.first_step": guards(_dropout_first_step, (), [("example",),
                                                                                             ("coordinate", True)],
                                                                   FirstStepRefused),
-    "tensor_engine.primitives.dropout:Dropout.predict": guards(_dropout_predict, (False,), [(True,)],
-                                                               FirstStepRefused),
     "tensor_engine.primitives.dropout:Dropout.limit": guards(_dropout_limit, (0, "coordinate"), [
         (-1, "example"), (Fraction(-1, 4), "coordinate")], LimitRefusal),
     "tensor_engine.primitives.dropout:Dropout.trace": (
