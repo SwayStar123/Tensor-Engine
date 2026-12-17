@@ -136,7 +136,7 @@ theorem Prog.ev_gain {t : ℕ → ℝ} (ht : ∀ q, 0 < t q) (hG : p.Good) {j : 
     have hlt : j < p.instrs.length := lt_of_lt_of_le hj hG.fwd
     obtain ⟨m, sc, e, hk, hm, hb⟩ := hG.instr j hlt
     have hmM : m < p.matrices μ := by
-      simp only [Prog.matrices, Prog.tape]
+      simp only [Prog.matrices]
       omega
     have hnf : ¬ p.forward ≤ j := by omega
     have hdf : decide (p.forward ≤ j) = false := decide_eq_false hnf

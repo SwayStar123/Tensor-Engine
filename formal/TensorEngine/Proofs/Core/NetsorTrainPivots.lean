@@ -304,7 +304,7 @@ theorem Prog.col1_below (hg : p.Good) {q w : ℕ} (hw : w < p.vecs.length) (R : 
     refine ⟨trivial, below_addAll hw' fun s => ⟨rate2_below _, ?_⟩⟩
     obtain rfl : s = 0 := Subsingleton.elim _ _
     exact (p.exprAt_below μ hg (T := 2) 0 r.expr (by norm_num) le_rfl (fun _ => hF) (fun h => by simp at h)
-      (hg.rows r hr) R).mono (p.bnd_le_off hF Nat.zero_lt_one le_rfl fun _ => hF)
+      (hg.rows r hr) R).mono (p.bnd_le_off Nat.zero_lt_one le_rfl fun _ => hF)
 
 /-- A trained forward G-var's step-1 row: its own row coordinate plus a term below it. -/
 theorem Prog.g1_split (hg : p.Good) {j : ℕ} {i b : Instr} (hj : j < p.forward) (hi : p.instrs[j]? = some i)
@@ -326,7 +326,7 @@ theorem Prog.g1_split (hg : p.Good) {j : ℕ} {i b : Instr} (hj : j < p.forward)
   · have hb0 := p.exprAt_below μ hg (T := 2) 0 b.input (sd := true) (by norm_num) hkl (fun _ => hFk)
       (fun h => absurd h (by simp))
       (by simpa [hFk] using hbb) 1
-    refine hb0.mono ((p.bnd_le_off hF Nat.zero_lt_one hkl fun _ => hFk).trans ?_)
+    refine hb0.mono ((p.bnd_le_off Nat.zero_lt_one hkl fun _ => hFk).trans ?_)
     simp only [Prog.gS, one_ne_zero, ite_false]
     omega
   · rw [Prog.exprAt]

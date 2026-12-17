@@ -241,7 +241,7 @@ theorem Prog.slots_le {k : ℕ} (hk : k ≤ p.instrs.length) (hF : p.forward ≤
   unfold Prog.block
   omega
 
-theorem Prog.bnd_le_off (hF : p.forward ≤ p.instrs.length) {s t k : ℕ} {sd : Bool} (hst : s < t)
+theorem Prog.bnd_le_off {s t k : ℕ} {sd : Bool} (hst : s < t)
     (hk : k ≤ p.instrs.length) (hsd : sd = true → p.forward ≤ k) : p.bnd d T s k sd ≤ p.off d T t := by
   unfold Prog.bnd
   split_ifs with h0 h1 h1
@@ -341,7 +341,7 @@ theorem Prog.exprAt_below (hg : p.Good) :
   have hprev : ∀ {s t k' : ℕ} {sd' : Bool} {k : ℕ} {sd : Bool} {e : Expr}, s < t → k' ≤ p.instrs.length →
       (sd' = true → p.forward ≤ k') → (∀ R, (p.exprAt μ.dOut T s e).Below μ.dOut R (p.bnd μ.dOut T s k' sd')) →
       ∀ R, (p.exprAt μ.dOut T s e).Below μ.dOut R (p.bnd μ.dOut T t k sd) := fun hst hk' hsd' h R =>
-    (h R).mono ((p.bnd_le_off hF hst hk' hsd').trans (p.off_le_bnd (by omega)))
+    (h R).mono ((p.bnd_le_off hst hk' hsd').trans (p.off_le_bnd (by omega)))
   refine Prog.exprAt.induct p (motive := fun t e => t < T → ∀ {k : ℕ} {sd : Bool}, k ≤ p.instrs.length →
       (sd = true → p.forward ≤ k) → (sd = false → k ≤ p.forward) → e.Below k p.vecs.length sd →
       ∀ R, (p.exprAt μ.dOut T t e).Below μ.dOut R (p.bnd μ.dOut T t k sd)) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
@@ -792,7 +792,7 @@ theorem Prog.agrees_g (hg : p.Good) (hfu : ∀ k < p.instrs.length, p.firstUse k
     congr 1
     refine Finset.sum_congr rfl fun s _ => ?_
     have hmom := (p.train noZero μ.dOut T).mom_at μ W (p.train_mom μ hg htT s.2 hk)
-      ⟨(p.input_exprAt_below hg (s.2.trans htT) hk ((p.bnd_le_off hF s.2 hkl (fun h => by simpa using h)).trans
+      ⟨(p.input_exprAt_below hg (s.2.trans htT) hk ((p.bnd_le_off s.2 hkl (fun h => by simpa using h)).trans
         (Nat.le_add_right _ _)) 1), p.input_exprAt_below hg htT hk (p.bnd_le_islot ht) 1⟩
     have hs := (hP.2 s s.2).2 _ (hbe.mono hkl le_rfl (fun _ => rfl)) (Prog.plain_instr hP.1 hk).2
     have ho' := (hP.2 s s.2).2 (if i.tr then f.input else b.input) (by
@@ -883,7 +883,7 @@ theorem Prog.train_xmom (hg : p.Good) {t s : ℕ} (htT : t < T) (hst : s < t) (h
       (∑ j, p.ev noZero μ (p.sgd noZero μ W s) p.readout j * p.ev noZero μ (p.sgd noZero μ W t) p.readout j) / n := by
   obtain ⟨M, hx⟩ := p.train_x μ hg htT hst
   have hF := hg.fwd
-  have h1 := p.bnd_le_off hF (d := μ.dOut) (T := T) (k := p.forward) (sd := false) hst hF (fun h => by cases h)
+  have h1 := p.bnd_le_off (d := μ.dOut) (T := T) (k := p.forward) (sd := false) hst hF (fun h => by cases h)
   have h2 : p.yS μ.dOut T t ≤ p.xS μ.dOut T t s := by
     unfold Prog.yS Prog.xS
     rw [ite_eq_right (by omega)]
