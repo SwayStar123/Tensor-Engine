@@ -1,20 +1,13 @@
-"""A term's capture law (`capture.Law`): one walk over the definition, each node by the rule of its instruction.
+"""A term's capture law (`capture.Law`), one rule per instruction (`law`).
 
-Leaves: an input carries its established law; a parameter, multiplier, constant, buffer or predicate is fixed (a
-frame at its scale); a draw is fresh noise. A sum joins its leading summands (`capture.join`; at an unknown scale
-only equal frame or diffuse laws). A product with fixed factors keeps the law (an i.i.d. W at init), with an
-inverted mask averages it, of data factors follows the power-counting product rule. A contraction of one data
-operand with a parameter over features keeps its law, over positions averages it; a data-weighted sum (an `Ein` or
-`Rec` linear in the one operand carrying the output's features) keeps a diffuse law when its weights are even in the
-graph inputs the values are odd in (`provenance.data_parity`), else averages the values' law under
-`JOINT_CAPTURE_INDEPENDENCE`. A radial normalisation (`structure.projection`) renormalises; a feature reduction keeps
-a frame or a diffuse law, a position reduction averages. An activation keeps a frame, keeps a diffuse law when odd and
-gives a mean when homogeneous with a centred mean (`claims.ACT_HOMOGENEOUS_MEAN`) or Gaussian-mean at a Theta(1)
-input; any other function of a mean or diffuse law, and a move that picks positions or a subset of features from a
-mean, is unknown. The operands whose laws the result used are its uses."""
+Leaves: an input carries its law, a parameter, multiplier, constant, buffer or predicate is fixed, a draw is noise.
+Sums join their leading summands (an unattained one, a parameter whose init draw is not at its trained scale, only
+where the law is the same without it); products follow the power-counting rule; a contraction with an i.i.d. drawn
+parameter keeps its law; a data-weighted sum averages its values under `JOINT_CAPTURE_INDEPENDENCE`; a renormalisation
+renormalises; activations, reductions and moves keep what their rule says and give UNKNOWN otherwise."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from ..activations import ACTIVATIONS
 from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw
@@ -35,6 +28,7 @@ class Value:
     stated: tuple = ()
     scale: Mono | None = None
     source: str = DATA
+    attained: bool = True       # False: a parameter that may stay below its trained scale (zero or smaller init)
 
 
 UNKNOWN = Value(U)
@@ -44,7 +38,8 @@ def _data(law: Law, *parts: Value, stated=()) -> Value:
     if law is U:
         return UNKNOWN
     return Value(law, frozenset().union(*(p.uses for p in parts)),
-                 tuple(dict.fromkeys((*(s for p in parts for s in p.stated), *stated))))
+                 tuple(dict.fromkeys((*(s for p in parts for s in p.stated), *stated))),
+                 attained=all(p.attained for p in parts))
 
 
 def law(op, defn, laws, scales) -> Value:
@@ -56,8 +51,7 @@ def law(op, defn, laws, scales) -> Value:
 class _Walk:
     def __init__(self, op, laws, scales):
         self.op, self.laws, self.scales, self.memo = op, laws, scales, {}
-        assumptions = getattr(scales, "assumptions", None)
-        self.joint = assumptions is not None and assumptions.capture_joint_law is JointLaw.INDEPENDENT
+        self.joint = scales.assumptions.capture_joint_law is JointLaw.INDEPENDENT
 
     def value(self, t) -> Value:
         if id(t) not in self.memo:
@@ -69,8 +63,10 @@ class _Walk:
             case term.Input(index=i):
                 return Value(self.laws[i], frozenset({i}), (), self.scales.get(self.op.inputs[i].name))
             case term.Param():
-                params = getattr(self.scales, "params", None) or {}
-                return Value(Law.FRAME, scale=params.get(self.op.param.name), source=FIXED)
+                name = self.op.param.name
+                scale = None if self.scales.params is None else self.scales.params.get(name)
+                return Value(Law.FRAME, scale=scale, source=FIXED,
+                             attained=name in self.scales.attained)
             case term.Fac():
                 return Value(Law.FRAME, scale=factor_scale(self.scales, self.op), source=FIXED)
             case term.Const(value=c):
@@ -115,8 +111,8 @@ class _Walk:
             # a window of positions read as taps: a fixed window of a frame is a frame, a growing one is a context
             fixed = _fixed(ix.kernel)
             return v if v.law is not Law.FRAME or fixed else _data(averaged(v.law), v)
-        if not on_features:
-            return UNKNOWN          # a pick or shift of positions: the law at the picked positions is not derived
+        if not on_features:         # a window reads every position's law; a pick or shift only the picked ones'
+            return v if v.law is Law.FRAME else UNKNOWN
         if isinstance(ix, term.Mod):
             return v                # a permutation of a feature axis
         return v if v.law is not Law.MEAN else UNKNOWN      # a subset of features need not keep the mean
@@ -133,9 +129,10 @@ class _Walk:
         if t.fn == "mul":
             return self._product(t.args, vs)
         if t.fn == "div":
-            if vs[1].source == FIXED:
-                return vs[0]
-            return self._product(t.args, vs) if vs[1].source != DATA or vs[1].law is Law.FRAME else UNKNOWN
+            if vs[1].source in (ZERO, NOISE) or vs[1].source == DATA and vs[1].law is not Law.FRAME:
+                return UNKNOWN
+            inverse = replace(vs[1], scale=None if vs[1].scale is None else -vs[1].scale)
+            return self._product(t.args, [vs[0], inverse])
         if t.fn in ("neg", "identity"):
             return vs[0]
         if any(v.source == NOISE for v in vs):
@@ -169,13 +166,21 @@ class _Walk:
         if any(v.source == NOISE for v in vs):
             return UNKNOWN
         if all(v.source == FIXED for v in vs):
-            return Value(Law.FRAME, scale=_max([v.scale for v in vs]), source=FIXED)
-        scales = [v.scale for v in vs]
-        if None in scales:
+            return Value(Law.FRAME, scale=_max([v.scale for v in vs]), source=FIXED,
+                         attained=all(v.attained for v in vs))
+        if None in (v.scale for v in vs):
             return self._equal(vs)
-        leading = [vs[i] for i in leading_indices(scales)]
+        result = self._leading(vs)
+        kept = [v for v in vs if v.attained]
+        if len(kept) < len(vs) and (not kept or self._leading(kept).law is not result.law):
+            return UNKNOWN          # an unattained parameter may stay below its scale: the law differs without it
+        return result
+
+    @staticmethod
+    def _leading(vs: list[Value]) -> Value:
+        leading = [vs[i] for i in leading_indices([v.scale for v in vs])]
         result = _data(join(*(v.law for v in leading)), *leading)
-        return Value(result.law, result.uses, result.stated, _max([v.scale for v in leading]))
+        return replace(result, scale=_max([v.scale for v in leading]))
 
     @staticmethod
     def _equal(vs: list[Value]) -> Value:
@@ -194,13 +199,14 @@ class _Walk:
         data = [(a, v) for a, v in zip(args, vs) if v.source == DATA]
         fixed = [v for v in vs if v.source == FIXED]
         if not data:
-            return UNKNOWN if noise else Value(Law.FRAME, scale=_total([v.scale for v in fixed]), source=FIXED)
+            return UNKNOWN if noise else Value(Law.FRAME, scale=_total([v.scale for v in fixed]), source=FIXED,
+                                               attained=all(v.attained for v in fixed))
         if len(data) == 1:
             v = data[0][1]
             scale = _total([v.scale, *(f.scale for f in fixed)])
             if noise:       # an independent unit-mean mask: a frame's finite support is not kept
                 return _data(averaged(v.law), v)
-            return Value(v.law, v.uses, v.stated, scale)
+            return Value(v.law, v.uses, v.stated, scale, attained=v.attained and all(f.attained for f in fixed))
         if noise:
             return UNKNOWN
         return self._data_product([a for a, _ in data], [v for _, v in data])
@@ -258,7 +264,10 @@ class _Walk:
         if any(lab.sort != term.FEATURE for lab in summed):
             return _data(averaged(v.law), v)        # a fixed mixing of positions
         if any(isinstance(leaf, term.Param) for a, w in zip(t.args, vs) if w.source == FIXED for leaf in term.walk(a)):
-            return Value(v.law, v.uses, v.stated)   # an i.i.d. W at init carries x's frame or mean
+            name = self.op.param.name
+            if name in self.scales.drawn:
+                return Value(v.law, v.uses, v.stated, attained=name in self.scales.attained)  # i.i.d. W keeps x's law
+            return replace(v, attained=False) if v.law is Law.FRAME else UNKNOWN    # an update-built W: not derived
         return self._red(term.Red(t.labels, "sum", tuple(summed), t.args[vs.index(v)]), v)
 
     def _weighted(self, t, args) -> Value:
@@ -275,24 +284,9 @@ class _Walk:
         data = [w for w in weights if w.source == DATA]
         if not data:
             return _data(averaged(v.law), v)
-        others = [a for a in args if a is not carriers[0]]
-        if v.law is Law.DIFFUSE and self._flips(_inputs(carriers[0]), set().union(*map(_inputs, others))):
-            return v
         if not self.joint:
             return UNKNOWN
         return _data(averaged(v.law), v, stated=(JOINT_CAPTURE_INDEPENDENCE,))
-
-    def _flips(self, values, weights) -> bool:
-        """Whether negating every graph input negates the values and keeps the weights (`provenance.data_parity`), so
-        the weighted sum of a jointly symmetric diffuse law stays symmetric."""
-        from ..provenance import init_provenance
-        p = init_provenance(self.scales.graph)
-
-        def parity(i):
-            return [v for s, v in p.data_parity.get(self.op.inputs[i].name, {}).items() if s in p.inputs]
-        odd = [parity(i) for i in values]
-        return (all(par and set(par) == {-1} and len(par) % 2 for par in odd)
-                and not any(parity(i) for i in weights))
 
 
 def _inputs(t) -> set[int]:

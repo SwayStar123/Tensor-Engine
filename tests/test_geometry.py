@@ -60,6 +60,8 @@ def test_ngpt_scaling_vectors_against_the_paper():
 def test_normalized_stream_capture_uses_derived_steps_and_reports_obligations():
     graph = deep_transformer(stream=PRESETS["ngpt"].stream)
     # attention averages its values' mean only under the joint premise (its logits read those values)
+    default = derive_for(graph, Chain(Orthogonal(rank="one"), "rank_one"), init_independent_of=("depth",))
+    assert default.capture["W_o"].law is Law.UNKNOWN
     d = derive_for(graph, Chain(Orthogonal(rank="one"), "rank_one"), Assumptions(capture_joint_law="independent"),
                    init_independent_of=("depth",))
     assert d.capture["W_o"].law is Law.MEAN

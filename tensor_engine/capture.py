@@ -170,22 +170,34 @@ DEPTH_RESIDUAL_SHARE = Stated(
     "The residual direction has a depth-uniform positive share rho* in every block gradient.")
 
 
+class CaptureScales(dict):
+    """Trained scales by tensor name, with what the capture hooks read besides: ``factors`` (derived multipliers),
+    ``params`` (trained parameter scales; None: not derived), ``attained`` (parameters whose init draw sits at their
+    trained scale), ``drawn`` (parameters drawn i.i.d. and nonzero at init), ``assumptions``, ``graph`` and ``memo``
+    (one term walk per op and input laws, `Primitive.capture_law`)."""
+
+    def __init__(self, scales, graph, factors, params, attained, drawn, assumptions):
+        super().__init__(scales)
+        self.graph, self.factors, self.params, self.assumptions = graph, factors, params, assumptions
+        self.attained, self.drawn, self.memo = attained, drawn, {}
+
+
 def input_laws(graph: Graph, scales: dict[str, Mono], factors: dict[str, Mono] | None = None,
                param_scales: dict[str, Mono] | None = None, assumptions=None,
-               stated: dict[str, tuple[Stated, ...]] | None = None) -> dict[str, Law]:
-    """Propagate input laws through the graph and join a typical stream layer's writes."""
+               stated: dict[str, tuple[Stated, ...]] | None = None,
+               param_inits: dict[str, Mono | None] | None = None) -> dict[str, Law]:
+    """Propagate input laws through the graph and join a typical stream layer's writes (``param_inits``: each
+    parameter's init scale, None where zero; not given: every parameter unattained)."""
     from .graph import DENSE
     from .onset import forward_sweep
     from .param_geometry import is_lookup_input, lookup_ids
     from .primitives import of
+    from .provenance import drawn as is_drawn, zero_at_init
 
     def start(name):
         t = graph.tensors[name]
         return Law.DIFFUSE if t.encoding == DENSE else Law.FRAME if is_lookup_input(t) and not lookup_ids(t).axes \
             else Law.UNKNOWN
-    class CaptureScales(dict):
-        pass
-
     @dataclass(frozen=True)
     class Result:
         law: Law
@@ -203,14 +215,17 @@ def input_laws(graph: Graph, scales: dict[str, Mono], factors: dict[str, Mono] |
                                          *primitive.capture_stated(op, input_laws, capture_scales))))
         return Result(law, premises)
 
-    capture_scales = CaptureScales(scales)
-    capture_scales.factors = factors
-    capture_scales.params = param_scales
     if assumptions is None:
         from .assumptions import Assumptions
         assumptions = Assumptions()
-    capture_scales.assumptions = assumptions
-    capture_scales.graph = graph
+    inits = param_inits or {}
+    trained = param_scales or {}
+    attained = frozenset(name for name, init in inits.items()
+                         if init is not None and name in trained and trained[name].le(init))
+    drawn = frozenset(name for name, p in graph.params.items()
+                      if (inits.get(name) is not None if param_inits is not None else not zero_at_init(p))
+                      and is_drawn(p))
+    capture_scales = CaptureScales(scales, graph, factors, param_scales, attained, drawn, assumptions)
 
     def combine(result, previous, start_op, ops):
         exponents = [capture_scales[start_op.output.name],
@@ -343,7 +358,8 @@ def param_input_laws(d, updates: dict[str, int | None]) -> dict[str, tuple[Law, 
     graph = d.graph
     trained = {t: d.trained(t) for t in graph.tensors}
     law_stated = {}
-    laws = input_laws(graph, trained, d.evaluated_factors, _trained_param_scales(d), d.assumptions, law_stated)
+    laws = input_laws(graph, trained, d.evaluated_factors, _trained_param_scales(d), d.assumptions, law_stated,
+                      {name: d.scales[name].sigma for name in d.params})
     out = {}
     for name, p in graph.params.items():
         if not (p.trainable and p.is_matrix and updates.get(name) is not None):
@@ -357,12 +373,15 @@ def param_input_laws(d, updates: dict[str, int | None]) -> dict[str, tuple[Law, 
 
 def require_input_laws(d, optimizer, laws: dict[str, tuple[Law, tuple[Stated, ...]]]) -> None:
     """Refuse a parameter whose transform needs an input law (`Transform.input_law`) the graph does not derive."""
+    from . import core
     from .param_geometry import param_geometry
     geometry = param_geometry(d.graph)
     for name, (law, premises) in laws.items():
         transform = optimizer.transform_for(d.graph.params[name], geometry[name])
         if transform.input_law not in (None, law):
             why = "; ".join(s.name for s in premises) or "none stated"
+            if not core.available():
+                why = f"{core.UNAVAILABLE.name}: the capture law's product rule needs it"
             raise DerivationError(f"parameter {name!r}: transform {transform} needs a derived {transform.input_law} "
                                   f"input law, the graph gives {law} (the law's premises: {why})")
 

@@ -185,9 +185,13 @@ class RegimeRead:
     desideratum: bool = False
 
 
-def _capture(op: Op, defn, laws: list, scales: dict):
+def _capture(op: Op, defn, laws: list, scales):
+    """One term walk per op and input laws (`capture.CaptureScales.memo`)."""
     from ..defn.capture import law
-    return law(op, defn, laws, scales)
+    key = (op.output.name, tuple(laws))
+    if key not in scales.memo:
+        scales.memo[key] = law(op, defn, laws, scales)
+    return scales.memo[key]
 
 
 def margin_reads(op: Op) -> tuple[RegimeRead, ...]:

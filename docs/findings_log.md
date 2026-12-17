@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-17 — Capture laws derived from the term: three shipped rules claimed a law that does not hold
+
+`Primitive.capture_law` now walks the primitive's term (`defn/capture.py`). Against the shipped per-kind rules:
+attention averaged its values' law with no premise, though logits that read the values can build a mean (the derived
+law needs `JOINT_CAPTURE_INDEPENDENCE`, as pool already did); RMS norm kept MEAN, though renormalisation maps a mean
+to UNKNOWN (2026-10-15); batch norm kept FRAME, though its statistics read the rest of the batch. Act, bias, offset,
+zero and a feature slice on MEAN also kept a mean that can cancel or be dropped. A zero-init bias, or a zero-init
+matrix, no longer counts as a frame or an i.i.d. map (it may stay 0, or be built from updates).
+Cost: in a pre-norm transformer the norm's MEAN input now gives UNKNOWN, so W_q, W_k, W_v and W_up lose rule B
+(mean capture); W_o needs the joint premise for MEAN. Lerp's (FRAME or MEAN, DIFFUSE) mean is lost to the sum rule.
 ## 2026-12-16 — An exactly cancelling sum was read under a noncancellation premise
 
 gpt-certificate audit: in norm((H + (-1)·H) + mean(Q)) the sum H - H is identically zero, yet the engine stated

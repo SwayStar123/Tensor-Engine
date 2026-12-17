@@ -1238,6 +1238,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **Capture law into the verified core.** `defn/capture.py` walks the term in Python; move it into
+  `formal/TensorEngine/Core/` once `capture.Law` has Lean semantics (a trained-state law, not an init fact). Until
+  then add no parity or symmetry reads to it: a premise-free DIFFUSE through attention needs that semantics first.
+- **Lerp's mean is lost to the sum rule.** `a + w (b - a)` reads `a` twice, so (FRAME, DIFFUSE) and (MEAN, DIFFUSE)
+  give UNKNOWN where the shipped rule gave MEAN (hdit skip); a linear-combination rule would recover it.
 - **Non-lazy premises past a width-growing horizon are stated without it.** readout_stack's lr / init / eps / decay
   rest on non-lazy tensors whose change `Orders.first` never reaches at a fixed step (findings_log 2026-12-16); state
   the horizon (steps growing with the width) as a premise of the coefficients that read them, or refute the premise in

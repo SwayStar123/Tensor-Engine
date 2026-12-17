@@ -381,7 +381,7 @@ def test_mlp_down_law(act, glu, law):
         assert population.stated == ()
 
 
-def test_bias_leaves_the_mean_undetermined():
+def test_zero_init_bias_leaves_the_down_projection_law_undetermined():
     d = derive_for(_block("tanh", False, rope=False, bias=True), RANK_ONE)
     assert d.capture["W_down"].law is Law.UNKNOWN
     assert d.capture["W_down"].population.outcome is Outcome.UNDETERMINED
@@ -673,7 +673,8 @@ def test_delta_rule_capture_requires_joint_score_value_independence():
 
 def _term_law(build, joint=False, scales=None):
     """The derived law (`defn.capture`) and premises of ``build(g, x, e, d)``: x a diffuse dense input, e a frame
-    lookup, every scale and parameter scale Theta(1) unless ``scales`` says otherwise."""
+    lookup, every scale and parameter scale Theta(1) unless ``scales`` says otherwise, each init draw at its trained
+    scale unless zero-initialised."""
     g = Graph()
     d = g.dim("d", width=1)
     x = g.input("x", d, encoding="dense")
@@ -681,12 +682,13 @@ def _term_law(build, joint=False, scales=None):
     y = build(g, x, e, d)
     stated = {}
     laws = input_laws(g, {t: Mono() for t in g.tensors} | (scales or {}), {}, {p: Mono() for p in g.params},
-                      Assumptions(capture_joint_law="independent" if joint else "unknown"), stated)
+                      Assumptions(capture_joint_law="independent" if joint else "unknown"), stated,
+                      {name: None if p.zero_init else Mono() for name, p in g.params.items()})
     return laws[y.name], stated[y.name]
 
 
-def _attend(g, x, e, d, query=None):
-    q = g.linear(x if query is None else query, d, "W_q")
+def _attend(g, x, e, d, zero_query=False):
+    q = g.linear(x, d, "W_q", zero_init=zero_query)
     probs = g.softmax(g.contract(q, g.linear(x, d, "W_k"), over=d, name="sc", scale=None), "p")
     return g.attend(probs, g.linear(x, d, "W_v"), "att")
 
@@ -697,11 +699,13 @@ JOINT = (JOINT_CAPTURE_INDEPENDENCE,)
 
 @pytest.mark.parametrize("build, joint, law, stated", [
     (lambda g, x, e, d: g.linear(x, d, "W"), False, D, ()),                    # an i.i.d. W keeps the law
+    (lambda g, x, e, d: g.linear(x, d, "W", zero_init=True), False, U, ()),   # an update-built W reads x back
     (lambda g, x, e, d: g.gain(e, "g", (d,)), False, F, ()),
     (lambda g, x, e, d: g.dropout(e), False, M, ()),                            # a fresh mask averages a frame
     (lambda g, x, e, d: g.add(x, e), False, M, ()),                             # co-leading summands join
     (lambda g, x, e, d: g.add(g.act(x, "relu"), e), False, U, ()),             # two means may cancel
-    (lambda g, x, e, d: g.bias(x, "b"), False, M, ()),                          # a co-leading parameter is a frame
+    (lambda g, x, e, d: g.bias(x, "b", zero_init=False), False, M, ()),        # a co-leading drawn bias is a frame
+    (lambda g, x, e, d: g.bias(x, "b"), False, U, ()),                          # a zero-init bias may stay 0
     (lambda g, x, e, d: g.norm(x, "n"), False, D, ()),
     (lambda g, x, e, d: g.norm(g.act(x, "relu"), "n"), False, U, ()),         # renormalisation loses a mean
     (lambda g, x, e, d: g.norm(e, "n", kind="layer"), False, F, ()),
@@ -713,9 +717,9 @@ JOINT = (JOINT_CAPTURE_INDEPENDENCE,)
     (lambda g, x, e, d: g.mul(x, g.linear(x, d, "W")), False, U, ()),
     (lambda g, x, e, d: g.mul(x, g.linear(x, d, "W")), True, D, JOINT),
     (lambda g, x, e, d: g.zero(x), False, U, ()),
-    (_attend, False, D, ()),                    # weights even in the data the values are odd in
-    (lambda g, x, e, d: _attend(g, x, e, d, query=e), False, U, ()),         # logits odd in x: a mean can form
-    (lambda g, x, e, d: _attend(g, x, e, d, query=e), True, D, JOINT),
+    (_attend, True, D, JOINT),                  # data-weighted values: averaged under the joint premise only
+    # weights even in x at init (a zero query) are not even once trained: no parity read lifts the premise
+    (lambda g, x, e, d: _attend(g, x, e, d, zero_query=True), False, U, ()),
 ])
 def test_term_capture_laws(build, joint, law, stated):
     """Each rule of the term calculus (`defn.capture`) on a one-op graph."""
@@ -908,6 +912,53 @@ def test_normalized_residual_capture_uses_difference_and_learned_step_scale():
 
     with pytest.raises(ValueError, match="derived scale of step"):
         input_laws(g, {name: Mono() for name in g.tensors})
+
+
+@pytest.mark.parametrize("step", [Mono.of(width=-1), Mono()])
+def test_normalized_residual_drops_a_dominated_write_and_its_premises(step):
+    """A write dominated by the stream (step below Theta(1)) is not among the law's uses, so its premises drop; the
+    executed op agrees: a mean write's share of the output vanishes with the width when dominated, not when leading."""
+    from tensor_engine.torch_ops import normalized_residual
+    g = Graph()
+    width = g.dim("width", width=1)
+    x = g.input("x", width, encoding="dense")
+    stream = g.stream(x, "stream", depth=Mono.of(depth=1))
+    write = g.mul(x, g.linear(x, width, "W"), "write_in")             # diffuse under the joint premise only
+    stream = g.residual(stream, write, "write", scale=Mono(), normalized="step")
+    g.loss(stream, CROSS_ENTROPY)
+    stated = {}
+    laws = input_laws(g, {name: Mono() for name in g.tensors}, {}, {"step": step, "W": Mono()},
+                      Assumptions(capture_joint_law="independent"), stated, {"step": step, "W": Mono()})
+    assert laws["write_in"] is Law.DIFFUSE and stated["write_in"] == JOINT
+    assert laws["stream"] is Law.DIFFUSE
+    assert stated["stream"] == (() if step == Mono.of(width=-1) else JOINT)
+
+    torch.manual_seed(0)
+    shares = []
+    for n in (256, 4096):
+        s = torch.randn(2048, n)
+        b = torch.nn.functional.gelu(torch.randn(2048, n))     # a mean-carrying write, E gelu(z) = 0.28
+        alpha = torch.full((n,), 1 / n if step == Mono.of(width=-1) else 0.5)
+        y = normalized_residual(s, b, alpha)
+        shares.append(abs(float(y.mean() / y.square().mean().sqrt())))
+    # dominated: 0.28 / n plus sampling noise below 1e-3; leading: about 0.14 / 0.6
+    assert max(shares) < 0.01 if step == Mono.of(width=-1) else min(shares) > 0.1
+
+
+def test_stream_map_uses_only_the_map_it_executes():
+    """A stream map executes as its input 1 (the map of the stream), so its law and premises are that input's alone."""
+    from tensor_engine.primitives import of
+    g = Graph()
+    d = g.dim("d", width=1)
+    start = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_e"), "stream", depth=Mono.of(depth=1))
+    h = g.stream_map(start, g.norm(start, "post"), "map")
+    g.loss(h, CROSS_ENTROPY)
+    op = h.producer
+    a, b = torch.randn(3, 4), torch.randn(3, 4)
+    assert of(op).defn(op).executes_as([a, b], None, None) is b
+    from tensor_engine.capture import CaptureScales
+    scales = CaptureScales({name: Mono() for name in g.tensors}, g, {}, {}, frozenset(), frozenset(), Assumptions())
+    assert of(op).capture_inputs(op, [Law.DIFFUSE, Law.DIFFUSE], scales) == (1,)
 
 
 def test_normalized_residual_renormalisation_can_destroy_a_mean():
