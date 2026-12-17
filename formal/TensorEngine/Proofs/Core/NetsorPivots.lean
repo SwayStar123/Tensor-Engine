@@ -460,6 +460,12 @@ theorem Prog.denote_own (hU : p.unshared = true) {a c : ℕ} (hc : c < p.vectors
     coord ((p.denote μ).row a ξ) c = (p.denote μ).pivotStar c * coord ξ c :=
   Spec.coord_row _ (fun t ht => Prog.fresh (μ := μ) hU hc t ht) a ξ
 
+/-- A zero initial vector's coordinate of the limit row is 0. -/
+theorem Prog.row_zero (hU : p.unshared = true) {a i : ℕ} (hz : p.zeroVec i = true) (ξ : Fin a → ℝ) :
+    coord ((p.denote μ).row a ξ) i = 0 := by
+  have := p.zeroVec_lt hz
+  rw [p.denote_own hU (by unfold Prog.vectors; omega) ξ, Prog.pivotStar_zero hU hz, zero_mul]
+
 /-- A Gaussian pre-activation read at a row map whose vector and forward coordinates are their pivots times their own
     coordinates is a nonzero linear form of ξ, given positive pivots below. -/
 theorem Prog.lin (hU : p.unshared = true) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {a b : ℕ}

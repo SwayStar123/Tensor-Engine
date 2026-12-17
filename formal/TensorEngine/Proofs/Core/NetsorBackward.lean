@@ -136,7 +136,7 @@ theorem Prog.seed_lead (h : p.Env μ) {s a : ℕ} (hs : p.vectors μ + p.forward
     have h0 : (fun r' : Fin μ.dOut => μ.κ p.scale * coord m (p.yStage μ.dOut r')) = fun _ => 0 := by
       funext r'
       rw [hm r', mul_zero]
-    rw [h0, Prog.coord_zG_vec h.unshared (by simp only [Prog.vectors]; omega) (hv r)]
+    rw [h0, Prog.coord_zG_vec h.unshared (by simp only [Prog.vectors]; omega) (p.zeroVec_ge (by omega)) (hv r)]
   rw [key]
   exact lead_sum (fun r : Fin μ.dOut => (⟨p.vecs.length + r, hv r⟩ : Fin s))
     (fun r r' e => Fin.ext (by simpa using congrArg Fin.val e)) _ r0 hr0

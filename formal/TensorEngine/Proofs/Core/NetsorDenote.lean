@@ -441,6 +441,10 @@ theorem Prog.lower_init (hz : ∀ i, p.zeroVec i = true → u i = 0) :
   | .map f e => by simp [Expr.init, Prog.lower, Term.eval, Prog.lower_init hz e]
   | .g _ | .v _ | .c _ | .seed | .lit _ | .mom _ => by simp [Expr.init]
 
+theorem Prog.rowMap_init {k a : ℕ} {mm : Fin a → ℝ} {uu : Fin k → ℝ} (hz : ∀ i, p.zeroVec i = true → coord uu i = 0)
+    (e : Expr) : p.rowMap μ (e.init p.zeroVec) mm uu = p.rowMap μ e mm uu :=
+  Prog.lower_init μ μ.dOut hz e
+
 end Init
 
 variable {p μ}
