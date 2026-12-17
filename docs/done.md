@@ -1,4 +1,8 @@
 # Done
+- **Sum CLT term premise (2026-12-16).** `summed terms not anticorrelated` (c >= 0 in `equicorrelated_sum`) on the 33
+  attained CLT-term rows (`positivity.sum_term_readings`), decided by `measurable.summed_terms` (`DECIDED_READS`): held
+  where the summed axes are uncorrelated, failed over a gainless layer norm's axis (`Norm.fixed_sums`, exactly 0), else stated. Controls:
+  `experiments/premises/anticorrelated_sum.py`.
 - **Step-1 gradient rows two-sided (2026-12-16).** First-pass gradient and parameter rows are compared with the init
   reading whatever `gradient_scale`, replacing `bounds._init_gradients`'s interval; an unsettled init reading leaves
   every row read off the first gradient undetermined. `module_conformance` loses `gradient_scale`, coverage its
@@ -2941,6 +2945,13 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   at `MAX_KEYS` (a 256-entry bound emptied it every pass); onset's raise bears read on first use; `Unattained` and
   `position_reads` once per scope; an onset recurrence's exact states and `built_parts` once per exact inputs.
   Kimi K3 HyperP 1,453 → 537 s, DeepSeek V4.1 dual 371 → 231, HDiT 25.5 → 15.3, Llama 7.8 → 4.1.
+- `predict` from the term, batch 2 (H3, 2026-12-17): contract, mix, feature_reduce (a CLT over feature labels,
+  `laws._clt`), expand, grouped, hyper_residual derived; allowlist 1,081 -> 1,075. feature_reduce's "no logical slots"
+  refusal goes: the CLT sums independent input coordinates whatever slot names them. Fixed constant tables and means
+  (`laws.Coords`): per-coordinate mean, second moment and a signed centred profile, exact for products with tables
+  (the corpus's `x t / t` 8.56 predicted vs 8.56 measured, was 7.0 vs 3.94); every reader assuming even mean-zero
+  entries, hand `predict`s included, refuses them. The evaluator's refusals are `FirstStepRefused`; mix over pair
+  values now refuses at prediction (operands of different Gram sorts), where the hand rule multiplied their rhos.
 - Theorem 3 maps (R3): `dyck_feedback_rate` holds with scalar maps locally bounded and continuous at their centres
   (`MapsCont`; `fb_rate_cont` over `fb_bad`, `exists_modulus`), witnessed at `x ↦ √|x - c|` (`sqrt_usage_witness`).
 - Engine speed (2026-12-17, O37): a sweep skips its confirming pass where every stream op read its final change;
@@ -2974,3 +2985,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   position_reduce and softmax's overrides deleted (allowlist 1,081 -> 1,073). Fixed: contract declared gradient sums
   of graph inputs the backward pass never forms; position_reduce's table missed its gradient's sum over the rows;
   attend's gradient gains read the input's total gradient, not this use's (a gain below K/2 at parallel_block init).
+- Test memory (2026-12-17, O37): a worker's 7.7 GB was `test_conformance_coverage_replica`'s 32x DeepSeek V4.1 builds
+  kept as cyclic garbage (fx proxies' frame cycle, recursive closures holding the builder's records, torch's graph
+  modules), which no full collection reached past the cached derivation's 2.3M objects. Those cycles gone, a seed's
+  forward freed before the next, and `tests/cached` freezes each fill: `_evidence` 32x peak 7.1 → 4.0 GB.

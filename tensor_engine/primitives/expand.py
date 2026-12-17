@@ -161,9 +161,6 @@ class Expand(BaseValue, Gather, Primitive):
                 out = term.move((*left, axis, *right[1:]), term.Radix((source, copy), (axis,)), out)
         return term.Defn(out, execute, origins=(0,))
 
-    def predict(self, op, xs, ctx):
-        return xs[0]
-
     def first_step(self, op, xs, y, sc):
         from ..step_constants import UNPROJECTED, StepRule, gaussian_read, varies
         copies = sc.ctx.numel(op.output.dims) / sc.ctx.numel(op.inputs[0].dims)

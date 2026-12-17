@@ -178,7 +178,9 @@ class FeatureReduce(Primitive):
 
     def dependence(self, op):
         slots = self._layout_slots(op)
-        return Dependence(along=tuple((0, s[2]) for a in op.attrs["reduce_axes"] if isinstance(s := slots.get(a), tuple)))
+        axes = [slots.get(a) for a in op.attrs["reduce_axes"]]
+        # a reduced axis without a logical slot leaves the sum's axes unknown: none declared
+        return Dependence(along=tuple((0, s[2]) for s in axes) if all(isinstance(s, tuple) for s in axes) else ())
 
     def invariance(self, op, out, copies):
         return [passes(out)]
@@ -239,14 +241,6 @@ class FeatureReduce(Primitive):
         if op.attrs["operation"] == "mean":
             y = term.co("mul", y, term.Const((), scale, scale=ONE))      # the declared count over the executed one
         return term.Defn(y, execute)
-
-    def predict(self, op, xs, ctx):
-        # a CLT sum of n entries (a coherent one is `unpredicted`)
-        over = op.attrs["over"]
-        if len(self.dependence(op).along) != len(over):
-            raise FirstStepRefused(f"{op.output.name}: feature reduction has no logical slots for its CLT sum")
-        n = ctx.numel(over)
-        return xs[0][0] * math.sqrt(n) * ctx.factor(op) * per_count(op, total_size(over).value(ctx.ratios), n), xs[0][1]
 
     def first_step(self, op, xs, y, sc):
         raise FirstStepRefused(f"{op.output.name}: feature reduction requires coordinate covariance statistics")

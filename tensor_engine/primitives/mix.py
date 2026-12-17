@@ -501,12 +501,6 @@ class Mix(BaseValue, Primitive):
             return mix_values(xs[0], x, len(over), ctx.factor(op), pairs=bool(key), n_targets=len(targets))
         return term.Defn(term.co("mul", y, term.Fac()), execute)
 
-    def predict(self, op, xs, ctx):
-        """Orthogonal terms (CLT): sqrt(n) w x; correlations across positions multiply. Terms that share a source
-        (streams that are copies) add coherently, up to sqrt(n) more."""
-        (rw, pw), (rx, px) = xs
-        return rw * rx * math.sqrt(ctx.numel(op.attrs["over"])) * ctx.factor(op), pw * px
-
     def first_step_reads_along(self, op, xs):
         streamed = _streamed(op, xs) and xs[1].along.cov is not None
         return frozenset((1, d.name) for d in op.attrs["over"]) if streamed else frozenset()
