@@ -397,11 +397,11 @@ def send (cs : Array Cls) (n : Nat) (dy : Cot) : m (List (Nat × Cot)) := do
   let fail : m (List (Nat × Cot)) := throw s!"{C.g.out}: a gradient outside the program"
   match dy, C.t.nd n with
   | .zero, _ => pure []
-  | .ro x, .co _ _ args => match args, args.map (cs.getD · default) with
-    | [a, b], [.ro .., .scal e y] | [b, a], [.scal e y, .ro ..] =>
+  | .ro x, .co _ fn args => match Fn.ofName fn, args, args.map (cs.getD · default) with
+    | some .mul, [a, b], [.ro .., .scal e y] | some .mul, [b, a], [.scal e y, .ro ..] =>
       if e.isLit 1 && !C.tracked cs b then pure [(a, .ro (x + y))]
       else throw s!"{C.g.out}: a readout factor that is not a unit leaf"
-    | _, _ => fail
+    | _, _, _ => fail
   | .row _ d xd, .co _ fn args | .scal d xd, .co _ fn args =>
     let some f := Fn.ofName fn | fail
     let (_, es) ← liftE ((shapeOf (args.map (cs.getD · default))).mapError fun m => s!"{C.g.out}: {m}")

@@ -658,10 +658,10 @@ def EinW (ls args : List Nat) (a w : Nat) : Prop :=
       (axAt c g t b = some .fixed ∧ oneOf (axAt c g t) .fixed ls = some b))
 
 /-- What the backward sweep reads of node `k`'s forward compile, its operands' classes `cls`: a contraction's shape;
-    a reduction's labels (a row's width and units, or units). -/
+    a reduction's kind (no max) and labels (a row's width and units, or units). -/
 def Wit (cls : Nat → Cls) (k : Nat) : Prop :=
   (∀ ls args, t.nd k = .ein ls args → ∀ a ∈ args, ∀ w e x, cls a = .row w e x → EinW c g t ls args a w) ∧
-  (∀ ls over a b, t.nd k = .red ls over a b →
+  (∀ ls over a b, t.nd k = .red ls over a b → t.val k ≠ .how .max ∧
     (∀ w e x, cls a = .row w e x → w ∈ over ∧ units (axAt c g t) (over.erase w) = true) ∧
     (∀ e x, cls a = .scal e x → units (axAt c g t) over = true))
 
@@ -1857,7 +1857,7 @@ theorem wit_node (S : Setup c p y g t n D) {fw : List (String × Expr)} {pre : A
       refuse h
     simp only [ctxOf] at hmax
     rw [if_neg hmax] at h
-    refine ⟨fun w e x hcl => ?_, fun e x hcl => ?_⟩ <;> beta_reduce at hcl
+    refine ⟨fun hv => hmax (by simp [Ctx.isMax, hv]), fun w e x hcl => ?_, fun e x hcl => ?_⟩ <;> beta_reduce at hcl
     · rw [hcl] at h
       simp only at h
       by_cases hcond : (over.contains w && units (axOf c g D t) (over.erase w) && units (axOf c g D t) ls) = true

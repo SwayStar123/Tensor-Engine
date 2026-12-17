@@ -180,6 +180,142 @@ theorem foldrM_range_inv {β γ : Type} (P : β → γ → Prop) (F : Nat → β
     subst h2
     exact foldrM_range_inv P F G (hs N (by omega) _ _ _ h0 h1) (fun k hk => hs k (by omega)) h
 
+/-! ### One node's send -/
+
+/-- A zero cotangent sends zeros. -/
+theorem send_zero (env : Env ℝ) (at_ : Nat → Tensor ℝ) (k : Nat) {dy : Tensor ℝ} (hdy : ∀ cc, dy cc = 0) :
+    ∀ x ∈ t.send env at_ k dy, ∀ cc, x.2 cc = 0 := by
+  have hz : ∀ (ls : List Nat) (F : Tensor ℝ) cc, boxSum env.ext ls (fun c => dy c * F c) cc = 0 := fun ls F cc => by
+    rw [Term.boxSum_congr env.ext ls cc (g := fun _ => 0) fun c' _ _ => by simp [hdy c'], Term.boxSum_zero]
+  intro x hx cc
+  unfold Valued.send at hx
+  cases hnd : t.nd k <;> simp only [hnd] at hx
+  all_goals try exact absurd hx List.not_mem_nil
+  case ein ls args =>
+    obtain ⟨⟨a, os⟩, -, rfl⟩ := List.mem_map.1 hx
+    exact hz _ _ cc
+  case co ls fn args =>
+    split at hx
+    · obtain ⟨⟨a, j⟩, -, rfl⟩ := List.mem_map.1 hx
+      exact hz _ _ cc
+    · exact absurd hx List.not_mem_nil
+  case red ls over a b =>
+    split at hx <;> simp only [List.mem_singleton, List.not_mem_nil] at hx
+    all_goals first | (subst hx; simp [hdy]) | skip
+  case move ls es =>
+    rcases es with _ | ⟨⟨a, axes, act⟩, _ | _⟩ <;> simp only [List.mem_singleton, List.not_mem_nil] at hx
+    subst hx
+    refine (Term.boxSum_congr env.ext _ cc (g := fun _ => 0) fun c' _ _ => ?_).trans (Term.boxSum_zero _ _ _)
+    simp only [Term.sendAt, hdy]
+    split <;> simp
+
+theorem rel_zero {P : Nat → Prop} {R : Nat → Cot → Tensor ℝ → Prop} :
+    ∀ {Ls : List (Nat × Tensor ℝ)}, (∀ x ∈ Ls, ∀ cc, x.2 cc = 0) → Rel P R [] Ls
+  | [], _ => .nil
+  | _ :: _, h => .term (fun _ => h _ List.mem_cons_self) (rel_zero fun x hx => h x (List.mem_cons_of_mem _ hx))
+
+/-- A `filterMapM` against a `map`: each kept entry related to the term's, each dropped one zero where `P` holds. -/
+theorem rel_filterMapM {P : Nat → Prop} {R : Nat → Cot → Tensor ℝ → Prop} {ι : Type} (G : ι → Nat × Tensor ℝ)
+    (F : ι → Except Refusal (Option (Nat × Cot))) :
+    ∀ {l : List ι} {out : List (Nat × Cot)}, (∀ i ∈ l, ∀ o, F i = .ok o →
+      (o = none → P (G i).1 → ∀ cc, (G i).2 cc = 0) ∧ ∀ a d, o = some (a, d) → a = (G i).1 ∧ (P a → R a d (G i).2)) →
+      l.filterMapM F = .ok out → Rel P R out (l.map G)
+  | [], out, _, h => by
+    simp only [List.filterMapM_nil, pure_ok_iff] at h
+    subst h
+    exact .nil
+  | i :: l, out, hF, h => by
+    rw [List.filterMapM_cons, except_bind_ok] at h
+    obtain ⟨o, ho, h⟩ := h
+    obtain ⟨h0, h1⟩ := hF i List.mem_cons_self o ho
+    have ih : ∀ {out}, l.filterMapM F = .ok out → Rel P R out (l.map G) := fun h =>
+      rel_filterMapM G F (fun j hj => hF j (List.mem_cons_of_mem _ hj)) h
+    rcases o with _ | ⟨a, d⟩
+    · exact .term (h0 rfl) (ih h)
+    · simp only at h
+      rw [except_bind_ok] at h
+      obtain ⟨rest, hr, h⟩ := h
+      simp only [pure_ok_iff] at h
+      subst h
+      obtain ⟨rfl, hR⟩ := h1 a d rfl
+      exact .pair hR (ih hr)
+
+variable {D : String}
+
+/-- The nodes the compiler's sweep tracks. -/
+abbrev Trk (c : Cert) (g : GOp) (t : Valued) (D : String) (cs : Array Cls) (a : Nat) : Prop :=
+  (ctxOf c g t D).tracked cs a = true
+
+/-- The relation the sweep keeps at a node. -/
+abbrev BRel (c : Cert) (p : Prog) (μ : Model) (y : ℕ → ℝ) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (g : GOp)
+    (t : Valued) (L : Fin μ.dOut → ℝ) (cs : Array Cls) : Nat → Cot → Tensor ℝ → Prop :=
+  fun a d f => BInv c p μ y W g t L a (cs.getD a default) d f
+
+theorem send_red (S : Setup c p y g t n D) {cs : Array Cls} {k a : Nat} {ls over : List Nat} {b : Bool}
+    (hk : k < t.term.nodes.size) (hnd : t.nd k = .red ls over a b) (hw : Wit c g t (cs.getD · default) k)
+    (hfa : FInv c p μ y W g t a (cs.getD a default))
+    {d : Expr} {xd : ℚ} {dyT : Tensor ℝ} (hB : BInv c p μ y W g t L k (cs.getD k default) (.scal d xd) dyT)
+    {out : List (Nat × Cot)} (h : (ctxOf c g t D).send (Entries.lookup p) cs k (.scal d xd) = .ok out) :
+    Rel (Trk c g t D cs) (BRel c p μ y W g t L cs) out
+      (t.send (envOf c p μ y W g t) (t.v (envOf c p μ y W g t)) k dyT) := by
+  obtain ⟨hmax, hrow, hscal⟩ := hw.2 ls over a b hnd
+  obtain ⟨hw', hvk, hnodup, -⟩ := t.red_ok (t.evaluable_node S.ev hk).1 hnd
+  have hδ := move_one S.ev S.move hk (Or.inr ⟨ls, over, b, hnd⟩)
+  have hond : over.Nodup := hnodup.of_append_right
+  set env := envOf c p μ y W g t
+  have hT : t.send env (t.v env) k dyT =
+      [(a, if hw' = .mean then fun cc => dyT cc / (Valued.count env.ext over : ℝ) else dyT)] := by
+    unfold Valued.send
+    rw [hnd]
+    simp only
+    rw [hvk]
+    cases hw' <;> simp_all
+  have hmean : (ctxOf c g t D).isMean k = decide (hw' = .mean) := by
+    simp only [Ctx.isMean, hvk]
+    cases hw' <;> simp_all
+  rw [hT]
+  unfold Ctx.send at h
+  simp only [hnd] at h
+  by_cases ht : Trk c g t D cs a
+  · simp only [Trk] at ht
+    simp only [ht, Bool.not_true, Bool.false_eq_true, if_false] at h
+    split at h
+    · rename_i w e x hcl
+      simp only [pure_ok_iff] at h
+      subst h
+      obtain ⟨hwo, hun⟩ := hrow w e x hcl
+      refine .pair (fun _ => ⟨⟨e, x, hcl⟩, fun cc hc => ?_⟩) .nil
+      have hdy := hB.2 cc ⟨cc w, hc⟩
+      rw [hδ] at hdy
+      rw [hmean]
+      cases hw'
+      · simp only [reduceCtorEq, if_false, decide_false, Bool.false_eq_true]
+        exact hdy
+      · have haxw := (oneOf_mem (show oneOf (axAt c g t) Ax.width (t.labelsOf a) = some w from ?_)).2.1
+        · have hcount := count_row env.ext hond hwo (envOf_ext_width c p μ y W g t haxw) fun l hl hlw =>
+            envOf_ext_unit c p μ y W g t (units_mem hun (List.mem_erase_of_ne hlw |>.2 hl))
+          simp only [if_true, decide_true]
+          rw [hdy, hcount]
+          have hn' : (0 : ℝ) < n := Nat.cast_pos.2 S.pos
+          push_cast
+          rw [show (xd : ℝ) - 1 + nodeMove c y g t a = ((xd : ℝ) + nodeMove c y g t a) - 1 by ring,
+            Real.rpow_sub_one hn'.ne']
+          ring
+        · rw [hcl] at hfa
+          exact hfa.1
+      · exact absurd hvk hmax
+    · rename_i e x hcl
+      simp only [pure_ok_iff] at h
+      subst h
+      have hcount := count_ones env.ext fun l hl => envOf_ext_unit c p μ y W g t (units_mem (hscal e x hcl) hl)
+      refine .pair (fun _ => ⟨⟨e, x, hcl⟩, fun cc i => ?_⟩) .nil
+      cases hw' <;> simp [hcount, hB.2 cc i, hδ]
+    · refuse h
+  · simp only [Trk] at ht
+    simp only [ht, Bool.not_false, ite_true, pure_ok_iff] at h
+    subst h
+    exact .term (fun h' => absurd h' ht) .nil
+
 end Bwd
 
 end TensorEngine.Core.Netsor
