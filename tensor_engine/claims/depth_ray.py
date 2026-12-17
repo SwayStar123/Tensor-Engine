@@ -9,7 +9,7 @@ from __future__ import annotations
 import textwrap
 from fractions import Fraction
 
-from .core import Claim, claim_exports
+from .core import Claim, PROBABILITY, claim_exports
 
 AREA = "DepthRay"
 LEAN_IMPORTS: tuple[str, ...] = (
@@ -258,7 +258,7 @@ PREFIX_MAX_SLACK = Claim(
                "martingale maximal bound delivers. The orthogonal part and the drift are abstract: that the network's prop "
                "innovations form such a submartingale and its drift is small is open."),
     terms=(),
-    lean_identity=f"""∀ {{Ω : Type*}} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] {{n L : ℕ}}
+    lean_identity=f"""{PROBABILITY} {{n L : ℕ}}
     (ℱ : Filtration ℕ (inferInstance : MeasurableSpace Ω)) (ξ b : ℕ → Ω → EuclideanSpace ℝ (Fin n)),
   (∀ l, MemLp (ξ l) 2 volume) → (∀ l, MemLp (b l) 2 volume) → {_ORTH} →
   Submartingale (fun j ω => ‖∑ l ∈ Finset.range j, ξ l ω‖ ^ 2) ℱ volume →

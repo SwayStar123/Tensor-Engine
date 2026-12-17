@@ -37,6 +37,11 @@ def _check(hypotheses: list[fm.Hypothesis] | None, ledger: dict[str, int], liste
     return fm.check_hypotheses(statements, ledger)
 
 
+def _premise_faults(messages: list[str]) -> list[str]:
+    """Only the per-side premise messages: the marker check also fires on an upper claim's lower leaf."""
+    return [m for m in messages if "premise at no read" in m]
+
+
 NOT_CHECKS = {      # defs of `tools/formalization_map.py` the plants' sources reach that decide nothing
     "tools.formalization_map:use_category": "the engine bridge a claim is credited via use, or None",
     "tools.formalization_map:use_category.<locals>.credit": "the best credit of one theorem, or None",
@@ -52,8 +57,8 @@ PLANTS = {
         # `equicorrelated_sum` states the premise only on its attained (lower) side
         Plant(lambda: _check([PREMISE], {}, side="-"), lambda: _check([PREMISE], {})),
         # a condition of an upper credit row serves the upper side only
-        Plant(lambda: _check([UPPER_PREMISE], {}, target=UPPER_THEOREM),
-              lambda: _check([UPPER_PREMISE], {}, side="upper", target=UPPER_THEOREM)),
+        Plant(lambda: _premise_faults(_check([UPPER_PREMISE], {}, target=UPPER_THEOREM)),
+              lambda: _premise_faults(_check([UPPER_PREMISE], {}, side="upper", target=UPPER_THEOREM))),
         Plant(lambda: _check([PREMISE], {"no_such_identity_holds": 1}), lambda: _check([PREMISE], {})),
         Plant(lambda: _check([PREMISE, BUNDLE], {}), lambda: _check([PREMISE, INHABITED], {})),
         Plant(lambda: _check([PREMISE, OTHER_BUNDLE], {}), lambda: _check([PREMISE, DATA_BUNDLE], {})),

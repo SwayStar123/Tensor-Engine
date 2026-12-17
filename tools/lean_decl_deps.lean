@@ -53,8 +53,9 @@
 
    A hypothesis is a `Prop` binder (kind `input`), or a binder that carries or assumes a proof (`bundle@<head>`:
    a type restricting its values, `carriesProof`; a class on a term, `constrainsTerm`; an unused index, `indexBinder`;
-   the head is the type's head constant, - when a type argument carries a proof; an unused index whose type has a
-   `Nonempty` instance is kind `inhabited` instead: it restricts nothing). Kind `base` instead of `input`: a closed lower bound (`c < N`, `c ≤ N`) on the first binder of its
+   the head is the type's head constant, - when a domain or type argument carries a proof; an unused index whose type
+   has a `Nonempty` instance free of local instances is kind `inhabited` instead: it restricts nothing).
+   Kind `base` instead of `input`: a closed lower bound (`c < N`, `c ≤ N`) on the first binder of its
    telescope (the scale) when the conclusions use it only as the base of real powers, a scale every large width
    satisfies. With TE_STATEMENTS_ONLY set
    the dump holds these lines and the `requested-root` ones only (the map decides the groups from them first).
@@ -223,8 +224,9 @@ partial def conclusionHeads (moduleOf : ModuleOf) (preds : Array Name) (fuel : N
       return if left.isEmpty || right.isEmpty then #[] else left ++ right
     let some head := body.getAppFn.constName? | return #[]
     if preds.contains head then return #[head]
-    if fuel == 0 || (projectModule moduleOf head).isNone then return #[]
+    if (projectModule moduleOf head).isNone then return #[]
     let some unfolded ← unfoldDefinition? body | return #[]
+    if fuel == 0 then throwError "out of fuel unfolding {head}"
     conclusionHeads moduleOf preds (fuel - 1) unfolded
 
 /-- Whether a constant's statement concludes an upper bound and no lower one, or the reverse. -/
@@ -387,11 +389,23 @@ def restrictsInput (s : Statement) : Bool :=
 /-- The head constant of a binder's type (after its arguments), - when some type argument carries a proof: a data
     structure over a restricted type restricts that type. -/
 def bundleHead (env : Environment) (moduleOf : ModuleOf) (type : Expr) : MetaM String :=
-  forallTelescope type fun _ body => do
+  forallTelescope type fun xs body => do
     let some head := body.getAppFn.constName? | return "-"
+    for x in xs do
+      let t ← inferType x
+      if (← isProp t) || (← carriesProof env moduleOf t) then return "-"
     for a in body.getAppArgs do
-      if (← inferType (← inferType a)).isSort && (← carriesProof env moduleOf a) then return "-"
+      if (← isType a) && (← carriesProof env moduleOf a) then return "-"
     return head.toString
+
+/-- Whether `Nonempty type` holds with no local instance or hypothesis: the instance term mentions no local of a class
+    or `Prop` type (`[Inhabited ι]` does not make an unused `i : ι` free). -/
+def inhabitedOutright (type : Expr) : MetaM Bool := do
+  let some inst ← synthInstance? (← mkAppM ``Nonempty #[type]) | return false
+  for fv in (collectFVars {} (← instantiateMVars inst)).fvarIds do
+    let t ← inferType (.fvar fv)
+    if (← isProp t) || (← isClass? t).isSome then return false
+  return true
 
 /-- A binder as the dump prints it, open from conclusion ``lo``. -/
 def binderOf (x type : Expr) (lo : Nat) : MetaM Binder := do
@@ -421,7 +435,7 @@ partial def statementOpen (env : Environment) (moduleOf : ModuleOf) (exact sided
         acc := { acc with hypotheses := acc.hypotheses.push { binder with bounded := lowerBounded type } }
       else if ← indexBinder type then
         here := here.push x.fvarId!
-        let inhabited := (← synthInstance? (← mkAppM ``Nonempty #[type])).isSome
+        let inhabited ← inhabitedOutright type
         acc := { acc with indexes := acc.indexes.push { (← binderOf x type acc.conclusions.size) with inhabited },
                           domains := acc.domains.push type }
       else if ← constrainsTerm env moduleOf type <||>

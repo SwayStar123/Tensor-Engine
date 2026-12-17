@@ -556,13 +556,13 @@ _SHAPES = {      # fixture theorem -> (its hypotheses' kinds, its conclusions' h
     "shape_guarded_holds": (["input", "input"], ["Eq", "Eq"]),   # through the definition: x is the scale, not N
     "shape_index": ([], ["Eq"]),                                 # i : Fin n, used: a statement per index
     "shape_index_function": ([], ["Eq"]),                        # a function out of Fin n does not
-    "shape_bundle": (["bundle"], ["Eq"]),                        # a project structure with a proof field
-    "shape_nested": (["bundle"], ["Eq"]),                        # a structure holding one that has a proof field
+    "shape_bundle": (["bundle@TensorEngine.Rules.ShapeBundle"], ["Eq"]),                        # a project structure with a proof field
+    "shape_nested": (["bundle@TensorEngine.Rules.ShapeNested"], ["Eq"]),                        # a structure holding one that has a proof field
     "shape_bundle_proved": ([], ["Eq"]),                         # the same structure, its field proved
-    "shape_subtype": (["bundle"], ["Eq"]),
-    "shape_nnreal": (["bundle"], ["Eq"]),                        # ℝ≥0 unfolds to a Subtype: x ≥ 0
-    "shape_interval": (["bundle"], ["Eq"]),                      # ↥(Set.Ioi 0): N > 0
-    "shape_invertible": (["bundle"], ["Eq"]),                    # [Invertible x]: x ≠ 0
+    "shape_subtype": (["bundle@Subtype"], ["Eq"]),
+    "shape_nnreal": (["bundle@NNReal"], ["Eq"]),                        # ℝ≥0 unfolds to a Subtype: x ≥ 0
+    "shape_interval": (["bundle@Set.Elem"], ["Eq"]),                      # ↥(Set.Ioi 0): N > 0
+    "shape_invertible": (["bundle@Invertible"], ["Eq"]),                    # [Invertible x]: x ≠ 0
     "shape_fintype": ([], ["Eq"]),                               # a class on a type is a domain
     "shape_base_in_domain": (["input"], ["Eq", "Eq"]),           # N also sizes a binder's domain
     "shape_restricted_equation": ([], ["Eq@restricted"]),        # equal only on x > 0
@@ -572,11 +572,11 @@ _SHAPES = {      # fixture theorem -> (its hypotheses' kinds, its conclusions' h
     "shape_existence": ([], ["Exists"]),                         # an existence pins nothing
     "shape_list_real": ([], ["Eq"]),                             # library containers of proof-free types are domains
     "shape_matrix": ([], ["Eq"]),
-    "shape_units": (["bundle"], ["Eq"]),                         # ℝˣ: u ≠ 0
-    "shape_invertible_explicit": (["bundle"], ["Eq"]),           # an explicit Invertible binder, not an instance
-    "shape_invertible_sum": (["bundle"], ["Eq"]),                # on a compound term
-    "shape_nnreal_list": (["bundle"], ["Eq"]),                   # a container of ℝ≥0
-    "shape_nnreal_matrix": (["bundle"], ["Eq"]),
+    "shape_units": (["bundle@Units"], ["Eq"]),                         # ℝˣ: u ≠ 0
+    "shape_invertible_explicit": (["bundle@Invertible"], ["Eq"]),           # an explicit Invertible binder, not an instance
+    "shape_invertible_sum": (["bundle@Invertible"], ["Eq"]),                # on a compound term
+    "shape_nnreal_list": (["bundle@-"], ["Eq"]),                   # a container of ℝ≥0
+    "shape_nnreal_matrix": (["bundle@-"], ["Eq"]),
     "shape_hidden_equivalence": ([], ["Iff@restricted"]),        # an equivalence of propositions hides 1 ≤ N
     "shape_base_not_first": (["input"], ["Eq"]),                 # 0 < x on a variable that is not the scale
     "shape_base_in_conjunct": (["input"], ["Eq", "Eq"]),         # nor the first binder of a later conjunct
@@ -585,17 +585,23 @@ _SHAPES = {      # fixture theorem -> (its hypotheses' kinds, its conclusions' h
     "shape_hidden_units": ([], ["Iff@restricted"]),              # or restricting a binder
     "shape_predicate_equation": ([], ["Eq@restricted"]),         # an equation of predicates
     "shape_set_equation": ([], ["Eq@restricted"]),               # of sets
-    "shape_subtype_class": (["bundle"], ["Eq"]),                 # a class on a term holding a Subtype
-    "shape_parent_class": (["bundle"], ["Eq"]),                  # or extending a class with a proof
+    "shape_subtype_class": (["bundle@TensorEngine.Rules.ShapeInv"], ["Eq"]),                 # a class on a term holding a Subtype
+    "shape_parent_class": (["bundle@TensorEngine.Rules.ShapeParent"], ["Eq"]),                  # or extending a class with a proof
     "shape_type_variable_binder": ([], ["Eq"]),                  # i : ι, used
-    "shape_unused_index": (["bundle"], ["Eq"]),                  # i : Fin n, unused: only assumes 0 < n
-    "shape_nullary_class": (["bundle"], ["Eq"]),                 # a project class holding a proof, no argument
-    "shape_class_on_type": (["bundle"], ["Eq"]),                 # a project class on a type holding one
-    "shape_index_conjunct": (["bundle"], ["Eq", "Eq"]),          # i used in one conjunct only
+    "shape_unused_index": (["bundle@-"], ["Eq"]),                  # i : Fin n, unused: only assumes 0 < n
+    "shape_nullary_class": (["bundle@TensorEngine.Rules.ShapeNullary"], ["Eq"]),                 # a project class holding a proof, no argument
+    "shape_class_on_type": (["bundle@TensorEngine.Rules.ShapeBig"], ["Eq"]),                 # a project class on a type holding one
+    "shape_index_conjunct": (["bundle@-"], ["Eq", "Eq"]),          # i used in one conjunct only
     "shape_hidden_index": ([], ["Iff@restricted"]),              # an unused index inside an equivalence's side
     "shape_units_function_equation": ([], ["Eq@restricted"]),    # a function out of ℝˣ
     "shape_alias_equation": ([], ["Eq@restricted"]),             # predicates behind a type alias
-    "shape_unused_element": (["bundle"], ["Eq"]),                # an unused element: only assumes ι nonempty
+    "shape_unused_element": (["bundle@-"], ["Eq"]),                # an unused element: only assumes ι nonempty
+    "shape_unused_succ_index": (["inhabited"], ["Eq"]),          # i : Fin (n + 1), unused: `Nonempty` holds outright
+    "shape_unused_local_instance": (["bundle@-"], ["Eq"]),         # [Inhabited ι] (_ : ι): inhabited by a binder
+    "shape_measure": (["bundle@MeasureTheory.Measure"], ["Eq"]),                       # a measure on a type: a data structure
+    "shape_measure_nnreal": (["bundle@-"], ["Eq"]),                # a measure on ℝ≥0: the type argument restricts
+    "shape_measure_nnreal_function": (["bundle@-"], ["Eq"]),       # a family of measures indexed by ℝ≥0
+    "shape_measure_proof_function": (["bundle@-"], ["Eq"]),        # a family of measures indexed by a proof
 }
 _NEGATIVE_CONTROLS = (      # each was classified total by an earlier version of the classifier
     "shape_unused_index", "shape_unused_element", "shape_units", "shape_invertible_explicit",
@@ -623,15 +629,32 @@ def fixture_dump(tmp_path_factory):
     demote.write_text(f"{_DEMOTED} {fm.CONDITIONAL}\n", encoding="utf-8")
     build = lake("build", "TensorEngine")
     assert build.returncode == 0, failure(build)
-    subprocess.run(["lake", "env", "lean", str(fm.ROOT / "tools/lean_decl_deps.lean")], cwd=fm.FORMAL, check=True,
-                   capture_output=True, text=True, env=os.environ | {
-                       "TE_ROOTS": str(roots), "TE_OUT": str(dump), "TE_AREAS": str(areas),
-                       "TE_MODEL_ENTRY": " ".join(fm.MODEL_EVALUATOR), "TE_MODEL_ALGEBRA": fm.MODEL_ALGEBRA,
-                       "TE_MODEL_GROUP": fm.MODEL_BRIDGE.replace(" ", "_"), "TE_DEMOTE": str(demote),
-                       "TE_UPPER": " ".join(fm.UPPER_PREDICATES), "TE_LOWER": " ".join(fm.LOWER_PREDICATES),
-                       "TE_ONE_SIDED_GROUP": fm.ONE_SIDED, "TE_EXACT": " ".join(fm.EXACT_HEADS),
-                       "TE_SIDES": " ".join(fm.SIDE_MARKERS)})
-    return dump, probes
+    proc = _dump(roots, areas, dump, demote)
+    assert proc.returncode == 0, proc.stdout[-3000:] + proc.stderr[-3000:]
+    return dump, probes, (roots, areas, demote)
+
+
+def _dump(roots, areas, dump, demote):
+    """One `lean_decl_deps.lean` run."""
+    import os
+    import subprocess
+    return subprocess.run(["lake", "env", "lean", str(fm.ROOT / "tools/lean_decl_deps.lean")], cwd=fm.FORMAL,
+                          capture_output=True, text=True, env=os.environ | {
+                              "TE_ROOTS": str(roots), "TE_OUT": str(dump), "TE_AREAS": str(areas),
+                              "TE_MODEL_ENTRY": " ".join(fm.MODEL_EVALUATOR), "TE_MODEL_ALGEBRA": fm.MODEL_ALGEBRA,
+                              "TE_MODEL_GROUP": fm.MODEL_BRIDGE.replace(" ", "_"), "TE_DEMOTE": str(demote),
+                              "TE_UPPER": " ".join(fm.UPPER_PREDICATES), "TE_LOWER": " ".join(fm.LOWER_PREDICATES),
+                              "TE_ONE_SIDED_GROUP": fm.ONE_SIDED, "TE_EXACT": " ".join(fm.EXACT_HEADS),
+                              "TE_SIDES": " ".join(fm.SIDE_MARKERS)})
+
+
+@requires_lean
+def test_lean_dump_fails_on_a_root_that_exhausts_the_unfolding_fuel(fixture_dump, tmp_path):
+    """An opaque definition would hide its binders, so a root needing more unfoldings than the walker's fuel fails."""
+    roots = tmp_path / "roots.txt"
+    roots.write_text(f"probe {_NAME('fuel_exhausting_root')} -\n", encoding="utf-8")
+    proc = _dump(roots, fixture_dump[2][1], tmp_path / "deps.txt", fixture_dump[2][2])
+    assert proc.returncode != 0 and "out of fuel unfolding TensorEngine.Rules.FuelRoot" in proc.stdout + proc.stderr
 
 
 @pytest.fixture(scope="module")
@@ -681,8 +704,7 @@ def test_lean_dump_finds_one_sided_conclusions(fixture_dump):
 @requires_lean
 def test_lean_dump_reads_hypotheses_and_conclusions_from_the_statement(fixture_dump):
     statements = fm.read_statements(fixture_dump[0])
-    found = {name: ([h.kind.partition("@")[0] for h in statements[_NAME(name)][0]],       # `bundle@<head>`
-                     [c.head for c in statements[_NAME(name)][1]])
+    found = {name: ([h.kind for h in statements[_NAME(name)][0]], [c.head for c in statements[_NAME(name)][1]])
              for name in _SHAPES}
     assert found == _SHAPES
     assert [(h.kind, h.text) for h in statements[_NAME("shape_exponent_bound")][0]] == [("base", "0 < N"),
@@ -709,7 +731,7 @@ def test_lean_dump_names_each_hypothesis_and_the_conclusions_it_scopes(fixture_d
 
 @requires_lean
 def test_lean_dump_classifies_statements_and_credits_theorems_from_their_users(fixture_dump):
-    dump, probes = fixture_dump
+    dump, probes, _ = fixture_dump
     assert fm.read_requested_roots(dump) == probes | {_USER, _READER} | {_NAME(n) for _, n in _CREDIT_ROOTS}
     assert fm.read_model_roots(dump) == {_NAME(n) for n in _ABOUT_MODEL}
     uses = fm.read_uses(dump, {})

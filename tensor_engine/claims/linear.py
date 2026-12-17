@@ -353,7 +353,7 @@ LINEAR_ZERO_INIT_GROWN = Claim(
     ((SignType.sign (a i' * b j) : SignType) : ℝ)
       = ((SignType.sign (a i') : SignType) : ℝ) * ((SignType.sign (b j) : SignType) : ℝ)) ∧
   ∑ j, ((SignType.sign (x j) : SignType) : ℝ) * x j = ∑ j, |x j|) ∧
-∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+""" + PROBABILITY + """
   (T : ℕ) (c : Fin T → ℝ) (μ σ : ℝ) (ξ : Fin T → Ω → ℝ),
   (∀ s, MemLp (ξ s) 2) → (∀ s t, s ≠ t → ∫ ω, ξ s ω * ξ t ω = 0) → (∀ s, ∫ ω, ξ s ω = 0) →
   (∀ s, ∫ ω, (ξ s ω) ^ 2 = σ ^ 2) →

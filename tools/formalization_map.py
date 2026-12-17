@@ -1615,7 +1615,7 @@ def not_total(claim, statements) -> tuple[str, str] | None:
         if not conclusions:
             raise ValueError(f"{theorem}: the dump has no conclusion line (a stale dump)")
         for kind, _, _, text in hypotheses:
-            kind = "bundle" if kind == "inhabited" else kind.partition("@")[0]      # as before the mapped kinds
+            kind = "bundle" if kind == "inhabited" else kind.partition("@")[0]      # the new kinds map back to `bundle`
             if kind != "base" or theorem != claim.scaling_theorem:
                 return HYPOTHESIS_TEXT[kind], text
         for _, head, _ in conclusions:
@@ -1643,8 +1643,8 @@ FACT_TAGS = {               # `hf_<key>`: key -> the function deciding it (`modu
     "correlation_at_most_second_moment": "rules._effective_count",     # refuses K_eff < 1, i.e. c > v
 }
 DATA_TYPES = {              # a bundle's type head -> why it restricts nothing about the engine's inputs
-    "MeasureTheory.Measure": "its only fields are the measure's own countable additivity and its null-set bookkeeping",
-    "MeasurableSpace": "its only fields are the sigma-algebra's closure laws",
+    "MeasureTheory.Measure": "universally bound: every measure is admissible; restrictions come as separate tagged hypotheses",
+    "MeasurableSpace": "universally bound: every sigma-algebra is admissible; restrictions come as separate tagged hypotheses",
 }
 TAG = re.compile(r"(hp|hd|hr|hf)_(.+)")
 LEDGER = ROOT / "tools" / "hypothesis_ledger.txt"
@@ -1667,6 +1667,12 @@ def side_premises(claim) -> dict[str, set[str]]:
             out[side] |= set(conditions)
     out["lower"] |= {p.name for key, row in positivity.READINGS.items() if key[2] == claim.name for p in row}
     return {side: {tag_key(name) for name in names} for side, names in out.items()}
+
+
+def served_sides(claim, theorem: str) -> set[str]:
+    """The sides the credit rows listing a theorem cover (the claim's declared side when none does)."""
+    rows = [kind for kind, _, theorems in credit_rows(claim) if f"TensorEngine.{theorem}" in (t for t, _ in theorems)]
+    return {side for kind in rows or [credit_side(claim)] for side in COVERS[kind]}
 
 
 def leaf_sides(claim, theorem: str, conclusion: Conclusion) -> set[str]:
@@ -1702,10 +1708,11 @@ def check_hypotheses(statements, ledger: dict[str, int]) -> list[str]:
                 out.append(f"{theorem}: not in the dump (a stale dump)")
                 continue
             untagged = []
-            out += [f"{theorem}: conclusion {c.leaf} is marked {c.side}, outside the claim's {credit_side(claim)} side"
-                    for c in shape[1] if c.side in ("upper", "lower") and c.side not in COVERS[credit_side(claim)]]
+            allowed = served_sides(claim, theorem)
+            out += [f"{theorem}: conclusion {c.leaf} is marked {c.side}, outside the sides {sorted(allowed)} its credit "
+                    f"rows cover" for c in shape[1] if c.side in ("upper", "lower") and c.side not in allowed]
             for kind, binder, leaves, text in shape[0]:
-                head = kind.partition("@")[2]
+                head = kind.removeprefix("bundle@") if kind.startswith("bundle@") else None
                 if kind == "inhabited" or kind == "base" and theorem == claim.scaling_theorem:
                     continue
                 if head in DATA_TYPES:

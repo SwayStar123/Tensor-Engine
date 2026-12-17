@@ -147,7 +147,7 @@ RESIDUAL_DEPTH_BOUND = Claim(
                "differ`, `depth-tied blocks`)."),
     terms=((("factor", F(1)), ("depth", F(1, 2)), ("branch", F(1)), ("stream", F(-1))),),
     lean_identity="""
-(∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+(""" + PROBABILITY + """
     (L : ℕ) (c α x0 slo shi : ℝ) (b : Fin L → Ω → ℝ),
     (∀ l, MemLp (b l) 2) →
     (∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0) →
@@ -161,7 +161,7 @@ RESIDUAL_DEPTH_BOUND = Claim(
       (1 / 2 ≤ α →
         ∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2 ≤ x0 ^ 2 + c ^ 2 * shi ^ 2)) ∧
   ∀ (c α x0 slo M : ℝ), α < 1 / 2 → c * slo ≠ 0 → ∃ L0 : ℕ,
-    ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (L : ℕ) (b : Fin L → Ω → ℝ),
+    """ + PROBABILITY + """ (L : ℕ) (b : Fin L → Ω → ℝ),
       (∀ l, MemLp (b l) 2) →
       (∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0) →
       (∀ l, ∫ ω, b l ω = 0) →
@@ -331,7 +331,7 @@ RESIDUAL_MLP_STREAM = Claim(
                "fan_mid/2 + k1 + s1 + fan_in/2 + gain])."),
     terms=(),
     lean_identity="""
-(∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+(""" + PROBABILITY + """
     (n m : ℕ) (a k1 k2 s1 s2 eps γ C : ℝ) (act : ℝ → ℝ) (x0 : Fin n → ℝ)
     (U : ℕ → Ω → Fin m → Fin n → ℝ) (V : ℕ → Ω → Fin n → Fin m → ℝ) (x : ℕ → Ω → Fin n → ℝ),
     0 ≤ eps →
@@ -378,7 +378,7 @@ RESIDUAL_MLP_STREAM = Claim(
           + (L : ℝ) * (a ^ 2 * (k2 ^ 2 * (s2 ^ 2 * ((m : ℝ) * (c / 2 * (k1 ^ 2 * (s1 ^ 2 * ((n : ℝ) * γ ^ 2)))))))))) ∧
   ∀ (n m : ℕ) (k1 k2 s1 s2 γ c c0 α M : ℝ) (x0 : Fin n → ℝ),
     α < 1 / 2 → c0 * k1 * k2 * s1 * s2 * γ * c * (m : ℝ) * (n : ℝ) ≠ 0 → ∃ L0 : ℕ,
-    ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (L : ℕ) (act : ℝ → ℝ)
+    """ + PROBABILITY + """ (L : ℕ) (act : ℝ → ℝ)
       (U : ℕ → Ω → Fin m → Fin n → ℝ) (V : ℕ → Ω → Fin n → Fin m → ℝ) (x : ℕ → Ω → Fin n → ℝ),
       L0 ≤ L →
       Measurable act →
@@ -434,7 +434,7 @@ RESIDUAL_ATTENTION_STREAM = Claim(
                "the norm's output (the attend step read at most [x], its sharp-attention end)."),
     terms=(),
     lean_identity="""
-∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+""" + PROBABILITY + """
     (T n dq d : ℕ) (a kq kk kv ko f sV sO eps γ : ℝ) (x0 : Fin T → Fin n → ℝ)
     (WQ WK : ℕ → Ω → Fin dq → Fin n → ℝ) (WV : ℕ → Ω → Fin d → Fin n → ℝ) (WO : ℕ → Ω → Fin n → Fin d → ℝ)
     (x : ℕ → Ω → Fin T → Fin n → ℝ),
