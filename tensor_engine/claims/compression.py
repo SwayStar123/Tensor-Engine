@@ -26,11 +26,11 @@ functions of their primitive modules), except the hidden diagonal's, which are a
 `Ops.linear`."""
 from __future__ import annotations
 
-from ..assumptions import (GRAM_ACROSS_POSITIONS, SPREAD_ATTENTION_BEYOND_SAMPLE, SPREAD_MEMBERS,
+from ..assumptions import (ATTAINED_ALIGNMENT, GRAM_ACROSS_POSITIONS, SPREAD_ATTENTION_BEYOND_SAMPLE, SPREAD_MEMBERS,
                           SPREAD_MEMBERS_DERIVATIVE, SPREAD_POOLING, SPREAD_POOLING_DERIVATIVE, TYPICAL_MASK_COUNTS,
                           UNCORRELATED_COPY_GRADIENTS)
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
-from .positivity import COMMON_PART, VALUE_CHANGE_READING, several
+from .positivity import COMMON_PART, VALUE_CHANGE_READING, Typed, several
 
 AREA = "Compression"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
@@ -393,12 +393,12 @@ ATTAINS_ENTRIES = {
     ('pool', 'backward', 'block_softmax_weights', 0, 'in0: g'): 'lower: block_softmax_weights',
     **{key: f'conditional: {key[2]} given {reading.name}' for key, reading in READINGS.items()},
     ('pool', 'delta', 'block_softmax_weights', 0, 'dx0+gain'): 'lower: block_softmax_weights',
-    ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+dx1+gain'): 'upper_only: ' + _ALIGNED,
+    ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+dx1+gain'): Typed(ATTAINED_ALIGNMENT, _ALIGNED),
     ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+gain'):
         'upper_only: ' + VALUE_CHANGE_READING,
-    ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+gain+mu'): 'upper_only: ' + _ALIGNED,
-    ('pool', 'delta', 'equicorrelated_sum', 0, 'dx1+gain+x0'): 'upper_only: ' + _ALIGNED,
-    ('pool', 'delta', 'equicorrelated_sum', 0, 'gain+mu+x0'): 'upper_only: ' + _ALIGNED,
+    ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+gain+mu'): Typed(ATTAINED_ALIGNMENT, _ALIGNED),
+    ('pool', 'delta', 'equicorrelated_sum', 0, 'dx1+gain+x0'): Typed(ATTAINED_ALIGNMENT, _ALIGNED),
+    ('pool', 'delta', 'equicorrelated_sum', 0, 'gain+mu+x0'): Typed(ATTAINED_ALIGNMENT, _ALIGNED),
     ('pool', 'delta', 'equicorrelated_sum', 1, 'dx0+dx1+gain'): 'exact',
     ('pool', 'delta', 'equicorrelated_sum', 1, 'dx0+gain'): 'exact',
     ('pool', 'delta', 'equicorrelated_sum', 1, 'dx0+gain+mu'): 'exact',

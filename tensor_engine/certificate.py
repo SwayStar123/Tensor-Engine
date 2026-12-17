@@ -34,7 +34,7 @@ from .desiderata import lazy_along
 from .exponents import Mono, Var
 from .graph import Op
 from .lp import Inexact, Polyhedron, bounding_dual, dual_value
-from .onset import gradient_reach, zero_at_init, zero_init_params
+from .onset import gradient_cuts, gradient_reach, zero_at_init, zero_init_params
 from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw, unknown_value
 from .provenance import limit_square
 from .provenance import local_sources
@@ -184,6 +184,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
     lines = []
     maps, mapped = stream_maps(graph), graph.fixed_inits
     gradients, live_uses = gradient_reach(graph)
+    ignored, cuts = gradient_cuts(graph)
     inputs, own = solve.copy_cut_sites(graph, a)
     losses = {t.name for t in graph.loss_inputs}
     for i, op in enumerate(graph.ops):
@@ -199,11 +200,14 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 "addends": "1" if (primitives.of(op).sums_operands and op.param is None) or primitives.of(op).adds_param
                            else "0",
                 "loss": "1" if op.output.name in losses else "0",
-                "sends": ";".join("0" if stopped or op.output.name not in gradients else "1"
-                                  for stopped in backward_cuts(op)[0]) or "-",
+                **(dict(ign="1" if op.output.name in ignored else "0",
+                        cut=";".join("p" if s == PARAM else str(s) for s in sorted(cuts[op.output.name], key=str)) or "-")
+                   if term_for(primitives.of(op), op) is not None else
+                   dict(sends=";".join("0" if stopped or op.output.name not in gradients else "1"
+                                       for stopped in backward_cuts(op)[0]) or "-",
+                        live="1" if op.output.name in live_uses else "0")),
                 "csum": "1" if op.output.name in inputs else "0",
                 "osum": "1" if op.output.name in own else "0",
-                "live": "1" if op.output.name in live_uses else "0",
                 "law": _law(op, zero_params), "square": "1" if op.param is not None and limit_square(op.param) else "0",
                 "dt": row_term(op),
                 **dict(zip(("lossLaw", "lossDim"), _loss_law(graph, op)))}

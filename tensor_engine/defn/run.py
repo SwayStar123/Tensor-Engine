@@ -44,6 +44,16 @@ def interpret(defn: Defn, op, xs: list, w, ctx, *, seed=None):
     return interp.value(defn.out).tensor
 
 
+def node_value(out: Term, t: Term, op, xs: list, w, ctx):
+    """The value of ``t``, a term over the nodes of ``out`` (outside any `Rec` body), at the op's inputs and
+    parameter."""
+    interp = _Interpreter(op, xs, w, ctx)
+    for leaf in walk(out):
+        if isinstance(leaf, (Input, Param)):
+            interp.value(leaf)
+    return interp.value(t).tensor
+
+
 class _Interpreter:
     def __init__(self, op, xs, w, ctx, env=None, seed=None):
         self.seed = seed

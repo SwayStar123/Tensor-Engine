@@ -308,13 +308,19 @@ class InitStructure:
         for o in graph.ops:
             if o.param is not None:
                 users.setdefault(o.param.name, []).append(o)
-        self._sources: dict[Op, frozenset[str]] = {}
-        for block in roles.blocks(graph).values():
+        # the parameters whose sign flip is a symmetry of the init law: fresh, sign-symmetric draws at every use
+        self.symmetric = frozenset(
+            name for name, uses in users.items() if self.fresh(uses[0].param)
+            and all(sign_symmetric_draw(o) and not primitives.of(o).constant_param for o in uses))
+        blocks = roles.blocks(graph).values()
+        repeated = {o for block in blocks for o in block.ops}
+        # an op outside every repeated block runs once: any symmetric source no repeated op uses flips exactly there
+        once = frozenset(name for name in self.symmetric if not any(o in repeated for o in users[name]))
+        self._sources: dict[Op, frozenset[str]] = dict.fromkeys(graph.ops, once)
+        for block in blocks:
             inside = set(block.ops)
-            sources = frozenset(name for name, uses in users.items()
-                                if all(o in inside for o in uses) and not graph.params[name].depth_tied
-                                and self.fresh(uses[0].param)
-                                and all(sign_symmetric_draw(o) and not primitives.of(o).constant_param for o in uses))
+            sources = frozenset(name for name in self.symmetric if all(o in inside for o in users[name])
+                                and not graph.params[name].depth_tied)
             self._sources.update(dict.fromkeys(block.ops, sources))
         self._met: dict[Op, frozenset[str]] = {}
         self._delta_claims: dict[Op, frozenset[str] | None] = {}
@@ -340,10 +346,10 @@ class InitStructure:
         return not self.zeros[t.name]
 
     def flip_sources(self, op: Op) -> frozenset[str]:
-        """The per-layer random weights of op's repeated block (none outside one): randomly initialised (not zero,
-        constant or pretrained), used only in the block and not shared across depth, so flipping one's sign is an exact
-        symmetry of every layer's init law. Constant-param primitives are excluded even under a random init law:
-        their parity rules need not include the parameter's flip."""
+        """The random weights whose sign flip is an exact symmetry of the init law at every run of op: in a repeated
+        block its per-layer weights (used only in the block, not shared across depth), outside one the weights no
+        repeated op uses. Randomly initialised (not zero, constant or pretrained); constant-param primitives are
+        excluded even under a random init law: their parity rules need not include the parameter's flip."""
         return self._sources.get(op, frozenset())
 
     def renormalised(self, t) -> bool:
@@ -395,16 +401,17 @@ class InitStructure:
         return DECIDED_READS[key][1](self.facts, op) if key in DECIDED_READS else None
 
     def _charging(self, key, o: Op) -> bool:
-        """Whether op ``o`` is of entry ``key``'s kind and role prefix and meets its structural conditions, and for a
-        change entry its change rule reads the entry's claim (`delta_claims`)."""
+        """Whether op ``o`` is of entry ``key``'s kind and role prefix, has the operands its role names
+        (`_names_operands`: a read without its optional partial has no row on it), meets its structural conditions,
+        and for a change entry its change rule reads the entry's claim (`delta_claims`)."""
         return (o.kind == key[0] and key[4].startswith(role_prefix(o))
-                and set(STRUCTURAL.get(key, {})) <= self.met(o)
+                and _names_operands(o, key[4][len(role_prefix(o)):]) and set(STRUCTURAL.get(key, {})) <= self.met(o)
                 and (key[1] != "delta" or key[2] in (self.delta_claims(o) or {key[2]})))
 
     def charged(self) -> dict:
         """Each reading attained entries rest on (`positivity.READINGS`), with the (entry key, op) pairs charging
-        it: ops of the entry's kind and role prefix meeting its structural conditions where the premise is not decided
-        (`DECIDED_READS`), whether or not a result reads the row (conservative)."""
+        it: the ops `_charging` the entry where the premise is not decided (`DECIDED_READS`), whether or not a result
+        reads the row (conservative)."""
         found: dict = {}
         for key, readings in READINGS.items():
             for o in self.graph.ops:

@@ -1805,6 +1805,7 @@ formal/TensorEngine/Proofs/DyckTracking/Leverage.lean
 formal/TensorEngine/Proofs/DyckTracking/Link.lean
 formal/TensorEngine/Proofs/DyckTracking/LocalEvent.lean
 formal/TensorEngine/Proofs/DyckTracking/LocalGood.lean
+formal/TensorEngine/Proofs/DyckTracking/LocalWitness.lean
 formal/TensorEngine/Proofs/DyckTracking/MapCont.lean
 formal/TensorEngine/Proofs/DyckTracking/Matrices.lean
 formal/TensorEngine/Proofs/DyckTracking/Moment.lean
@@ -4504,6 +4505,7 @@ tensor_engine/defn/scalar.py
 tensor_engine/defn/scan.py
 tensor_engine/defn/selection.py
 tensor_engine/defn/structure.py
+tensor_engine/defn/surface.py
 tensor_engine/defn/term.py
 tensor_engine/depth_law.py
 tensor_engine/desiderata.py

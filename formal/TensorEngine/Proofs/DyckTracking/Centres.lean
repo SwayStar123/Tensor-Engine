@@ -36,6 +36,46 @@ lemma centres_compact {k : ℕ} (hb : ∃ B, ∀ i : Region U K R, ‖thetaStar 
   rintro _ ⟨n, hn, rfl⟩
   simpa using hB ⟨n, hn⟩
 
+/-- The closure, over the Dyck region, of the population inputs of the scalar at `ℓ`. -/
+def mapCentres (U : Usage C M L) (K : ℕ) (R : WithTop ℝ) (ℓ : Fin L) : Set (Row ℓ.val) :=
+  closure ((fun n => prior ℓ (thetaStar U n (U.skeleton.time ℓ))) '' DyckRegion U K R)
+
+/-- P484 §0.1: gates and moments have θ-jets on a neighbourhood of the closure of the population scalars at which they
+are read over the Dyck region: the gate of step `k` at those of steps `k` to `K`, the moment at its inputs. -/
+structure LocalJets (U : Usage C M L) (K : ℕ) (R : WithTop ℝ) : Prop where
+  /-- The gate of step `k` is evaluated at the scalars of steps `k` to `K`: the later steps reread it in their tests. -/
+  gates : ∀ k < K, ∃ S ∈ 𝓝ˢ (⋃ j ∈ Finset.Icc k K, centres U K R j), PolyJet S (gate U k)
+  moments : ∀ ℓ ψ, U.skeleton.scalar ℓ = .moment ψ → ∃ S ∈ 𝓝ˢ (mapCentres U K R ℓ), PolyJet S fun u θ => ψ (u, θ)
+
+/-- Gates and moments with polynomial jets on the whole scalar space have local jets on every region. -/
+lemma LocalJets.of_univ (hg : ∀ k < K, PolyJet Set.univ (gate U k))
+    (hm : ∀ ℓ ψ, U.skeleton.scalar ℓ = .moment ψ → PolyJet Set.univ fun u θ => ψ (u, θ)) : LocalJets U K R where
+  gates k hk := ⟨Set.univ, Filter.univ_mem, hg k hk⟩
+  moments ℓ ψ hs := ⟨Set.univ, Filter.univ_mem, hm ℓ ψ hs⟩
+
+omit [Fintype C] [Nonempty C] in
+/-- The jets are local at every population scalar of the region. -/
+lemma LocalJets.jetted (h : LocalJets U K R) : Jetted U K (fun i : Region U K R => i.val) where
+  gates k hk := by
+    obtain ⟨S, hS, hJ⟩ := h.gates k hk
+    exact ⟨S, hJ, fun i j hkj hjK => subset_interior_iff_mem_nhdsSet.2 hS
+      (mem_iUnion₂.2 ⟨j, Finset.mem_Icc.2 ⟨hkj, hjK⟩, subset_centres i.2⟩)⟩
+  moments ℓ ψ hs := by
+    obtain ⟨S, hS, hJ⟩ := h.moments ℓ ψ hs
+    exact ⟨S, hJ, fun i => subset_interior_iff_mem_nhdsSet.2 hS (subset_closure ⟨i.val, i.2, rfl⟩)⟩
+
+omit [Fintype C] [Nonempty C] in
+lemma LocalJets.frozenPoly (h : LocalJets U K R) : FrozenPoly U K (DyckRegion U K R) := fun n hn =>
+  h.jetted.growth ⟨n, hn⟩
+
+omit [Fintype C] [Nonempty C] in
+/-- The gate of step `k` is continuous in the scalars at every centre. -/
+lemma LocalJets.gate_continuousAt (h : LocalJets U K R) {k : ℕ} (hk : k < K) {η : Row L} (hη : η ∈ centres U K R k)
+    (u : Row k) : ContinuousAt (gate U k u) η := by
+  obtain ⟨S, hS, hJ⟩ := h.gates k hk
+  exact hJ.continuousAt (subset_interior_iff_mem_nhdsSet.2 hS
+    (mem_iUnion₂.2 ⟨k, Finset.mem_Icc.2 ⟨le_rfl, hk.le⟩, hη⟩)) u
+
 end Centres
 
 section Floor
@@ -64,8 +104,8 @@ lemma support_min_one_sq (f : Row k → ℝ) : Function.support (fun u => min 1 
 
 /-- The support integral `θ ↦ ∫ min 1 (g u θ)² dμ` of a jointly measurable, continuous-in-`θ` family against a finite
 measure has a positive minimum on a compact set where it is positive. -/
-lemma family_floor (hm : Measurable fun z : Row k × Row L => g z.1 z.2) (hc : ∀ u, Continuous (g u))
-    (μ : Measure (Row k)) [IsFiniteMeasure μ] {Cc : Set (Row L)} (hC : IsCompact Cc)
+lemma family_floor (hm : Measurable fun z : Row k × Row L => g z.1 z.2) {Cc : Set (Row L)}
+    (hc : ∀ u, ContinuousOn (g u) Cc) (μ : Measure (Row k)) [IsFiniteMeasure μ] (hC : IsCompact Cc)
     (hpos : ∀ η ∈ Cc, 0 < ∫ u, min 1 (g u η ^ 2) ∂μ) :
     ∃ δ > 0, ∀ η ∈ Cc, δ ≤ ∫ u, min 1 (g u η ^ 2) ∂μ := by
   have hcont : ContinuousOn (fun η => ∫ u, min 1 (g u η ^ 2) ∂μ) Cc :=
@@ -74,7 +114,9 @@ lemma family_floor (hm : Measurable fun z : Row k × Row L => g z.1 z.2) (hc : �
         rw [Real.norm_of_nonneg (min_one_sq_nonneg _)]
         exact min_le_left _ _)
       (integrable_const 1)
-      (ae_of_all _ fun u => (continuous_const.min ((hc u).pow 2)).continuousOn)
+      (ae_of_all _ fun u => (continuous_min.comp_continuousOn
+        ((continuousOn_const (c := (1 : ℝ))).prodMk ((hc u).pow 2)) :
+          ContinuousOn (fun η => min 1 (g u η ^ 2)) Cc))
   rcases Cc.eq_empty_or_nonempty with rfl | hne
   · exact ⟨1, one_pos, by simp⟩
   obtain ⟨η₀, hη₀, hmin⟩ := hC.exists_isMinOn hne hcont

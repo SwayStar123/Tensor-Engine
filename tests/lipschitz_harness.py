@@ -12,6 +12,7 @@ import math
 import torch
 
 from tensor_engine import ADAM, derive, derive_for, lipschitz as L, parameterize
+from tensor_engine.defn.lipschitz import numerator_rms
 from tensor_engine.primitives import of
 from tensor_engine.torch_model import GraphModel, Shape
 
@@ -108,7 +109,7 @@ class OpCheck:
         constants = (*bound.inputs, bound.size, *bound.also.values(), *(() if bound.weight is None else (bound.weight,)))
         for name in {s for c in constants for s in c.symbols() if s.startswith(L.FLOOR)}:
             # the premise at both points: the smaller normalised-group RMS either meets
-            rms = min(of(self.op).normalised_rms(self.op, [x.detach() for x in p], q, self.ctx).min().item()
+            rms = min(numerator_rms(of(self.op), self.op, [x.detach() for x in p], q, self.ctx).min().item()
                       for p, q in ((xs, w), (xs2, w2)))
             values[name] = 1 / rms if rms > 0 else math.inf
         for name in {s for c in constants for s in c.symbols() if s.startswith(L.SPREAD)}:

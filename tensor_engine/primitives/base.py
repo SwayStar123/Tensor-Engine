@@ -79,6 +79,7 @@ from ..overlap import Carry, Role
 from ..graph import AVERAGED, DENSE, SUMMED, Dim
 from ..defn import contractions, memo, pointwise, term
 from ..defn.memo import term_for
+from ..defn.surface import Surface, trace as traced_call
 from ..index_maps import POSITION_WISE, IndexMap, position_map, unknown
 from ..defn.keys import keys as derived_keys, propagate as propagate_keys
 from ..defn.scalar import affine as affine_term, divisor, jet, lower, scalar, uniform
@@ -1905,11 +1906,6 @@ class Primitive:
         from ..param_geometry import norm_value, use_norm
         return norm_value(use_norm(op), len(op.param.group_dims), w)
 
-    def normalised_rms(self, op: Op, xs: list, w, ctx):
-        """For an op with a `lipschitz.normaliser`: the RMS of every group it normalises, from its inputs' values and its
-        parameter as used (torch), what its premise symbol bounds from below (`lipschitz.measured_floors`)."""
-        raise NotImplementedError(f"{self.kind} normalises nothing")
-
     def spread_heads(self, op: Op) -> dict:
         """Operand index -> the dims indexing the heads it is read per (its `lipschitz.spread` premise); {}: none.
         Top: only the op's own Lipschitz rule reads it."""
@@ -1928,17 +1924,23 @@ class Primitive:
         return Outside(f"{self.kind} {op.output.name!r}: not a NETSOR instruction at init")
 
     # ----- the torch frontend (`frontend.trace`) -----------------------------------------------------------------
+    # the torch function a model calls for it, bound to its builder (`defn.surface`); unset: none
+    surface: Surface
+
     def traced(self) -> tuple:
         """The torch-level functions that trace to this primitive: plain functions a model calls (defined with the
         primitive, torch imported inside them), which the frontend's tracer keeps as single graph nodes (fx
         autowrap) and hands to `trace`. Empty for the primitives the frontend reaches through torch's own ops."""
-        return ()
+        surface = getattr(self, "surface", None)
+        return () if surface is None else (surface.resolve(),)
 
     def trace(self, builder, node, args: list):
         """The frontend's `Value` for a traced call of one of ``traced()`` (``builder``: the frontend's graph
         builder, ``node``: the fx node in the base build, ``args``: its positional arguments' values; keyword
-        arguments are read from ``node.kwargs``)."""
-        raise NotImplementedError(f"{self.kind} traces no torch function")
+        arguments are read from ``node.kwargs``): its `surface` bound to its builder (`defn.surface.trace`)."""
+        if getattr(self, "surface", None) is None:
+            raise NotImplementedError(f"{self.kind} traces no torch function")
+        return traced_call(self, builder, node)
 
     # ----- validation (`tests/test_conformance.py`) --------------------------------------------------------------
     def conformance_case(self):
