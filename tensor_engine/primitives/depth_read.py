@@ -229,12 +229,6 @@ class DepthRead(Primitive):
                      weight_gradient(op, d, use_positions(op, d.graph)))
         return sums
 
-    def state_projection(self, op, i):
-        """The stack, whose start entry carries the state alone; the partial sum too where it is the start's value
-        (one key twice: Euler removes both)."""
-        start = stack_start(op.inputs[0]).inputs[0]
-        return tuple(j for j, t in enumerate(op.inputs) if j == i or t is start), STATE_DIRECTION
-
     def own_stated(self, op, assumptions=None):
         """Conditions behind depth mixing and the query update's action on tested keys."""
         update = (() if assumptions is None else rules.tested_use_stated(

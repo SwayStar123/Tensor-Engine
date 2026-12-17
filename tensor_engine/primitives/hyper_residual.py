@@ -20,10 +20,9 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, 
                         Under, Var, activation_gain, claim, common_part, init_under, present, present_, str_eq)
 from ..rulelang import semantics
 from ..index_maps import position_wise
-from .base import (first_order, ALL, AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, NONNEGATIVE, POSITIVE, Base,
-                   BaseValue, Dependence, DepthShare, KeepsStreamMoment, OwnGains, Primitive, Retention, Sums,
-                   backward_sum, buffers_differ, centred_write, entry_floor, gradient_formed, identical_share,
-                   passes, rescaled, stream_depth_sums)
+from .base import (first_order, ALL, AT_LEAST, EXACT, NONNEGATIVE, POSITIVE, Base,
+                   BaseValue, Dependence, KeepsStreamMoment, OwnGains, Primitive, Retention, Sums,
+                   backward_sum, centred_write, entry_floor, gradient_formed, passes, rescaled, stream_depth_sums)
 from .base import forward_accumulation
 
 FIXED_MIXING = Stated(
@@ -105,7 +104,7 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
     unit_constant = False
     gradient_order = first_order
     equivariant = True                      # permuting the streams permutes M's rows and columns and c with them
-    stream_role = "update"
+    stream_hint = "update"
     assumes = (FIXED_MIXING, PRODUCT_CHANGE_MOMENTS)
 
     rule_set = rulelang.RuleSet(
@@ -146,9 +145,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
 
     def multiplicative_inputs(self, op):
         return ((0, 1), (3, 2))
-
-    def input_composition_depth(self, op, input_index):
-        return op.attrs["depth"] if input_index == 1 else None
 
     @staticmethod
     def hyper_residual(graph: Graph, stream: Tensor, mixing: Tensor, write: Tensor, branch: Tensor, name: str,
@@ -315,42 +311,11 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
                      factor_scale(scales, op) + scales[op.inputs[2].name] + scales[op.inputs[3].name]]
         return join_scaled([laws[0], laws[3]], exponents)  # mixing and write are weights
 
-    def capture_write_scale(self, op, scales):
-        return factor_scale(scales, op) + scales[op.inputs[2].name] + scales[op.inputs[3].name]
-
     def capture_inputs(self, op, laws, scales):
         exponents = [scales[op.inputs[0].name], self.capture_write_scale(op, scales)]
         return tuple((0, 3)[i] for i in leading_indices(exponents))
 
-    def capture_write_inputs(self, op, laws, scales):
-        return (3,)
-
     # ----- theory --------------------------------------------------------------------------------------------------
-    def depth_share(self, op, derivation):
-        """The L writes summed as the rules sum them (`Primitive.depth_rules`): per step coherently (claims.MUL_DELTA,
-        claims.RESIDUAL_DEPTH_SUMS (2)), at init the forward rule's depth bound (claims.HYPER_DEPTH_BOUND: orthogonal
-        across blocks; claims.HYPER_DEPTH_SUM_COHERENT for writes read as one vector, `Assumptions.depth_tied`)."""
-        stream, _, write, branch = op.inputs
-        forward, delta = derivation.forward, derivation.delta
-        dxs = [None, None, delta[write.name], delta[branch.name]]
-        required, changes = self.depth_rules(op, derivation, dxs)
-        one_required, one_changes = self.depth_rules(op, derivation, dxs, one_block=True)
-        change = mono_max(changes) if changes else None
-        each_change = mono_max(one_changes) if one_changes else None
-        (each,) = (t + forward[stream.name] for t in one_required)
-        bound = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
-        (gap,) = required
-        reading = ("coherent: the writes read as one vector in every block (`Assumptions.depth_tied`), "
-                   "claims.HYPER_DEPTH_SUM_COHERENT" if rules.stream_depth_tied(op, derivation.assumptions)
-                   else "a CLT sum: writes orthogonal across blocks, claims.HYPER_DEPTH_BOUND")
-        init = gap + forward[stream.name]
-        if (identical := identical_share(op, derivation)) is not None:
-            init, reading = mono_max([init, identical]), IDENTICAL_PART
-        if (differ := buffers_differ(op, derivation)) is not None:
-            attained = self.depth_share(op, differ)
-            init, reading = attained.init, f"{attained.init_reading}; {BUFFERS_DIFFER}"
-        return DepthShare(stream, (write, branch), each, each_change, init, change, reading, bound)
-
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Centered gradients along the stream axis: the stream's M g is the whole gradient (the executed mixing's rows
         are not normalised, so a copy-constant cotangent reaches the streams unequally); the mixing's source-centered
@@ -390,11 +355,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         # stream and branch: a sum of independent parts (FIXED_MIXING covers the mixing's dependence on the stream and
         # the writes across blocks, not a branch reading this block's stream through no fresh weight)
         return Dependence(((0, 3),), sum=True)
-
-    def deferred_inputs(self, op):
-        # the mixing acts only on the stream's deviation from its mean, which earlier blocks wrote: its block-local
-        # parameters come after this block's write in the unrolled network
-        return (1,)
 
     def own_gains(self, op):
         # the branch written into the stream times its learned write weights

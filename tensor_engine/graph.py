@@ -366,6 +366,8 @@ class Op(Editable):
     own_pairs: Any = None       # a contraction's pair counts before its readers narrowed them (`base.read_pairs`)
     counts: CountContext | None = field(default=None, repr=False)
 
+    stream_role: str | None = None
+
     @property
     def has_copies(self) -> bool:
         """A parameter use whose output is larger than the extent of the parameter it uses (a bias slice is only
@@ -542,7 +544,6 @@ class Graph:
     def downstream_tensors(self, tensors) -> list[Tensor]:
         """``tensors`` and every tensor computed from them, each once; a stream block's update also reaches its stream
         start (whose change accumulates all the blocks') and what reads it."""
-        from .primitives import of
         consumers: dict[int, list[Op]] = {}
         for op in self.ops:
             for t in op.inputs:
@@ -555,7 +556,7 @@ class Graph:
                 continue
             found[id(t)] = t
             todo.extend(op.output for op in consumers.get(id(t), ()))
-            if t.producer is not None and of(t.producer).stream_role == "update":
+            if t.producer is not None and t.producer.stream_role == "update":
                 todo.append(Graph.stream_of(t))
         return list(found.values())
 
@@ -563,8 +564,7 @@ class Graph:
     def stream_of(t: Tensor) -> Tensor:
         """The stream-start tensor that ``t`` is a (typical-layer) view of: the output of a stream-starting op,
         reached through the stream input (input 0) of the ops updating it (`Primitive.stream_role`)."""
-        from .primitives import of
-        role = of(t.producer).stream_role if t.producer is not None else None
+        role = t.producer.stream_role if t.producer is not None else None
         if role == "start":
             return t
         if role == "update":
@@ -710,10 +710,16 @@ class Graph:
         if param is not None and param.init_use is None:
             param.init_use = op
         op.output = self._tensor(name, dims, op)
-        op.output.layout = of(op).output_layout(op)
+        from .defn.fold import role
+        primitive = of(op)
+        definition = term_for(primitive, op)
+        op.stream_role = role(definition)
+        if op.stream_role != primitive.stream_role:
+            raise AssertionError(f"{name}: declared stream role {primitive.stream_role} but term gives {op.stream_role}")
+        op.output.layout = primitive.output_layout(op)
         if op.output.layout is None or any(x.placement is not None for x in inputs):
             from .defn.layout import result_placement
-            op.output.placement = result_placement(op, term_for(of(op), op))
+            op.output.placement = result_placement(op, definition)
         self.ops.append(op)
         read_by(op)
         return op.output

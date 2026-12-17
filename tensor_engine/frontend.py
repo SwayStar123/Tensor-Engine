@@ -5225,7 +5225,7 @@ class _Builder:
         x = self.values[source]
         depth = Mono.of(**{self.stacks[prefix]: 1})
         producer = x.tensor.producer
-        if producer is not None and of(producer).stream_role == "start" and not self._updated(x.tensor):
+        if producer is not None and producer.stream_role == "start" and not self._updated(x.tensor):
             producer.attrs["depth"] = depth
             self.streams[prefix] = x
         else:
@@ -8801,7 +8801,7 @@ class _Builder:
             return x        # an exact no-op, as adding zero (`add_constant`)
         factor = self.factor(*(float(v) for v in cs))
         producer = x.tensor.producer
-        if producer is not None and of(producer).stream_role is not None:
+        if producer is not None and producer.stream_role is not None:
             raise FrontendError(f"{n.name}: a constant times the residual stream (e.g. (x + f(x)) * c) rescales the "
                                 "stream at every block, a depth-dependent scale the engine does not model")
         # Fuse a constant into the op that just produced x when that op's multiplier scales its whole output

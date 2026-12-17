@@ -18,8 +18,7 @@ KEPT_SHARE = 0.5        # the share of its start's mean square a premised stream
 
 def stream_updates(stream: Tensor, graph) -> list:
     """The ops updating ``stream`` (a stream start's output), in graph order."""
-    from . import of
-    return [o for o in graph.ops if of(o).stream_role == "update" and graph.stream_of(o.output) is stream]
+    return [o for o in graph.ops if o.stream_role == "update" and graph.stream_of(o.output) is stream]
 
 
 def spread_bounded(t: Tensor, axis, graph) -> bool:
@@ -33,7 +32,7 @@ def spread_bounded(t: Tensor, axis, graph) -> bool:
     from . import of
     if axis in t.dims and t.dims.index(axis) in copies.exact_axes(graph).get(t.name, frozenset()):
         return True
-    if t.producer is None or of(t.producer).stream_role != "update":
+    if t.producer is None or t.producer.stream_role != "update":
         return False
     stream = graph.stream_of(t)
     return (all(isinstance(of(o), KeepsStreamMoment) and of(o).retains_along(o) is axis
@@ -69,7 +68,7 @@ class Stream(InitRows, BaseValue, Primitive):
     sums_operands = False
     unit_constant = False
     equivariant = True
-    stream_role = "start"
+    stream_hint = "start"
     keeps_writes = False        # a residual stream: each block adds into it
 
     builders = ("stream",)
@@ -131,9 +130,6 @@ class Stream(InitRows, BaseValue, Primitive):
         lower = base.value * math.sqrt(KEPT_SHARE)
         return Base(lower, PREMISED, lower, mean_over=base.mean_over,
                     premises=frozenset(Premise(s.check, s.source, bound) for s in shares))
-
-    def stream_depth(self, op):
-        return op.attrs["depth"]
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # the identity (`rescaling.gauges` ties the start to its block's output)
