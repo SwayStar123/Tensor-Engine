@@ -6,7 +6,7 @@
    checker replaces the forward independence premises there (`restsOn`) by the stated Gaussian init draws; backward, a
    report relabels a marked edge's random backward independence after the solve (`bwdLift`, `relabel`). Soundness and
    the gauge lift: `Proofs/Core/Netsor{Limit,Backward}.lean`. -/
-import TensorEngine.Core.Netsor
+import TensorEngine.Core.NetsorTermCompile
 
 namespace TensorEngine.Core.Netsor
 

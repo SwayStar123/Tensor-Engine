@@ -28,7 +28,6 @@ from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
 from .defn import reads
 from .defn.memo import term_for
-from .defn.netsor_row import row_term
 from .defn.scalar import guarded
 from .defn.structure import op_position_moves
 from .desiderata import lazy_along
@@ -37,7 +36,6 @@ from .graph import Op
 from .lp import Inexact, Polyhedron, bounding_dual, dual_value
 from .onset import gradient_cuts, gradient_reach, zero_at_init, zero_init_params
 from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw, unknown_value
-from .provenance import limit_square
 from .provenance import local_sources
 from .roles import blocks, stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, group, mono, monos, op_fields, param_fields, token, untoken
@@ -218,8 +216,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                         live="1" if op.output.name in live_uses else "0")),
                 "csum": "1" if op.output.name in inputs else "0",
                 "osum": "1" if op.output.name in own else "0",
-                "law": _law(op, zero_params), "square": "1" if op.param is not None and limit_square(op.param) else "0",
-                "dt": row_term(op), **valued_fields(op, enc),
+                "law": _law(op, zero_params), **valued_fields(op, enc),
                 **dict(zip(("lossLaw", "lossDim"), _loss_law(graph, op)))}
         fields = {**head, **op_fields(op, a, enc)}
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))

@@ -1,8 +1,6 @@
-/- What `compileTerm` (`Core/NetsorTermCompile.lean`) produces: a well-formed program (`compileTerm_wf`,
-   `compileTerm_good`) that its own check reads back (`compileTerm_spec`), and the soundness statement it is to meet
-   (`CompileTermSound`, the O34 handoff's §3 shape): each forward row is its op's term's value (`Valued.eval`) at the
-   op's environment (`envOf`), each gradient row the sum over its readers of their terms' `vjpInput`. -/
-import TensorEngine.Core.NetsorTermCompile
+/- The soundness statement `compile` (`Core/NetsorTermCompile.lean`) meets (`CompileSound`, the O34 handoff's §3
+   shape): each forward row is its op's term's value (`Valued.eval`) at the op's environment (`envOf`), each gradient
+   row the sum over its readers of their terms' `vjpInput`. -/
 import TensorEngine.Proofs.Core.NetsorLift
 import TensorEngine.Proofs.Core.TermEval
 
@@ -11,66 +9,6 @@ noncomputable section
 namespace TensorEngine.Core.Netsor
 
 open TensorEngine.Rules Cert
-
-theorem Expr.within_below {gb vb : Nat} {sd : Bool} : ∀ {e : Expr}, e.within gb vb sd = true → e.Below gb vb sd
-  | .g _, h | .mom _, h | .v _, h => by simpa [Expr.within, Expr.Below] using h
-  | .c _, _ | .lit _, _ => trivial
-  | .seed, h => h
-  | .act _ e, h | .map _ e, h => Expr.within_below (e := e) h
-  | .vjp _ a b, h | .add a b, h | .mul a b, h => by
-    simp only [Expr.within, Bool.and_eq_true] at h
-    exact ⟨Expr.within_below h.1, Expr.within_below h.2⟩
-
-/-- `Prog.wf` decides `Prog.Wf`. -/
-theorem Prog.wf_sound {p : Prog} (h : p.wf = true) : p.Wf := by
-  simp only [Prog.wf, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
-  obtain ⟨⟨⟨hf, hi⟩, hr⟩, hrows⟩ := h
-  refine ⟨hf, fun k hk => ⟨p.instrs[k], List.getElem?_eq_getElem hk, ?_⟩, Expr.within_below hr,
-    fun r hm => Expr.within_below (hrows r hm)⟩
-  have := hi (p.instrs[k], k) (List.mem_zipIdx_iff_getElem?.2 (by simp [hk]))
-  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at this
-  refine ⟨Expr.within_below this.1, fun hm => ?_⟩
-  rcases this.2 with h | h
-  · simp [hm] at h
-  · exact h
-
-/-- What a compiled program passed: the initial checks, well-formedness, and its own check (the passes read back from
-    it alone give its rows, readout and base constant). -/
-theorem compileTerm_spec {c : Cert} {p : Prog} (hc : compileTerm c = .ok p) :
-    p.wf = true ∧ (c.ops.map (·.out)).Nodup ∧ sharedParam c = false ∧ ∃ D f bw, widthDim c = some D ∧
-      passes (Entries.lookup p) c D = .ok (f, bw) ∧ termRows f bw = p.rows ∧
-      (f.readout.any fun (_, _, k, e) => k == p.scale && decide (e = p.readout)) = true := by
-  unfold compileTerm at hc
-  simp only [bind, Except.bind, pure, Except.pure] at hc
-  split at hc <;> try contradiction
-  split at hc <;> try contradiction
-  rename_i hnd
-  split at hc <;> try contradiction
-  rename_i hsh
-  split at hc <;> try contradiction
-  split at hc <;> try contradiction
-  rename_i D hD
-  split at hc <;> try contradiction
-  split at hc <;> try contradiction
-  split at hc <;> try contradiction
-  rename_i hck
-  split at hc <;> try contradiction
-  rename_i hwf
-  cases hc
-  refine ⟨by simpa using hwf, by simpa using hnd, by simpa using hsh, D, ?_⟩
-  unfold checks at hck
-  split at hck
-  · rename_i f bw hp
-    simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, decide_eq_true_eq] at hck
-    exact ⟨f, bw, hD, hp, hck.1, hck.2⟩
-  · simp at hck
-
-theorem compileTerm_wf {c : Cert} {p : Prog} (hc : compileTerm c = .ok p) : p.Wf :=
-  Prog.wf_sound (compileTerm_spec hc).1
-
-/-- A plain compiled program is `Good`: the master theorem's tape (`Prog.denote`) applies. -/
-theorem compileTerm_good {c : Cert} {p : Prog} (hc : compileTerm c = .ok p) (hpl : p.plain = true) : p.Good :=
-  (compileTerm_wf hc).good hpl
 
 /-! ### The soundness statement -/
 
@@ -174,15 +112,15 @@ def vjpOf (g : GOp) (u : String) (ρ : ℚ) (i : ℕ) : ℝ := match termOf g wi
 /-- **The term compiler's soundness statement** (O34 handoff §3), at every LP point `y` (x* is `solved c`), width and
     draw, the program run at `modelAt` (its base constants carrying each parameter's gauge move): each forward row is
     its op's term's value at the op's environment at `y`, multi-input ops included; every op is a forward row, the
-    readout `g₀` or its zero bias, and only the latter two are loss ops; the readout's term is the program's readout;
+    readout `g₀` (on the μP gauge) or its zero bias, and only the latter two are loss ops; the readout's term is the program's readout;
     each gradient row is the sum over its readers of their terms' VJPs, seeded at the readout by the loss gradient at
     x*'s normalisation. -/
-def CompileTermSound : Prop :=
+def CompileSound : Prop :=
   ∀ (μ : Model) (y : ℕ → ℝ) (n : ℕ), 0 < n → ∀ W : Idx (p.matrices μ) n → ℝ,
     (∀ g ∈ c.ops, ∀ i : Fin n, (p.rows.any fun r => r.tensor == g.out && !r.backward) = true →
       ∃ t, termOf g = some t ∧
         p.val (modelAt c p μ y n) W g.out false i = t.eval (envOf c p μ y W g t) (outCoord c g t i)) ∧
-    ∃ g₀ q₀, readoutOf c g₀ q₀ ∧ (∀ g ∈ c.ops, Guarded g) ∧
+    ∃ g₀ q₀, readoutOf c g₀ q₀ ∧ gauge c g₀ q₀ = .ok readoutGauge ∧ (∀ g ∈ c.ops, Guarded g) ∧
       (∀ g ∈ c.ops, g = g₀ ∨ (p.rows.any fun r => r.tensor == g.out && !r.backward) = true ∨ ZeroBias g g₀) ∧
       (∀ g ∈ c.ops, g.loss = true → g = g₀ ∨ ZeroBias g g₀) ∧
       (∃ t₀ u₀, termOf g₀ = some t₀ ∧ g₀.ins = [u₀] ∧ ∀ r, yOf c p μ y W g₀ t₀ r =

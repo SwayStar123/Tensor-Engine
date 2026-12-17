@@ -331,7 +331,7 @@ theorem bwdLimitOps_lift {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ
   obtain ⟨g', t', hg', hins', K, hK, hKpos⟩ := bwdLimitOps_gram hc hi μ hκ hI
   obtain rfl : g' = g := Option.some.inj (hg'.symm.trans hg)
   obtain rfl : t' = t := List.singleton_inj.1 (hins'.symm.trans hins)
-  have hG := compile_good c p hc (Prog.unshared_plain hU)
+  have hG := compile_good hc (Prog.unshared_plain hU)
   refine ⟨g', t', hg, hins, r, hfind, fun n => Expr.facK_pos (hcl.pos n) (Prog.gainK_pos p (hcl.pos n)) _, ?_⟩
   set F : ℕ → ℝ := fun n => r.expr.facK (e n) (p.gainK (e n)) with hF
   set S : ∀ n, (Idx (p.matrices μ) n → ℝ) → Fin μ.dOut → ℝ := fun n W k =>
@@ -460,9 +460,9 @@ theorem bwdLimitOps_lift_bounded {c : Cert} {p : Prog} (hc : compile c = .ok p) 
   have hK' := hK
   simp only [Prog.kinkFree, Bool.and_eq_true] at hK'
   have env : p.Env μ :=
-    ⟨hU, hK'.1.1.1, hK'.1.1.2, compile_good c p hc (Prog.unshared_plain hU), hκ, hℓ, Prog.noKink (μ := μ) hU hK hκ, hne _⟩
+    ⟨hU, hK'.1.1.1, hK'.1.1.2, compile_good hc (Prog.unshared_plain hU), hκ, hℓ, Prog.noKink (μ := μ) hU hK hκ, hne _⟩
   refine bwdLimitOps_lift_logits hc hi μ hμ hκ hI hcl fun r => ?_
-  have hG := compile_good c p hc (Prog.unshared_plain hU)
+  have hG := compile_good hc (Prog.unshared_plain hU)
   have key : ∀ (n : ℕ) (W : Idx (p.matrices μ) n → ℝ), κ' n p.scale *
       p.out (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) r =
       (e n p.scale * p.readout.facK (e n) (p.gainK (e n))) * (μ.κ p.scale * p.out μ W r) := fun n W => by

@@ -1271,7 +1271,6 @@
   "tests/test_muon_rank.py": [0.07, 0.01],
   "tests/test_muon_susceptibility.py": [0.0, -0.0],
   "tests/test_netsor.py": [0.06, 0.02],
-  "tests/test_netsor_row.py": [0.0, -0.0],
   "tests/test_nondegeneracy.py": [0.01, -0.0],
   "tests/test_nonfinite_readings.py": [0.04, -0.0],
   "tests/test_norm_eps_dominance.py": [0.14, 0.03],

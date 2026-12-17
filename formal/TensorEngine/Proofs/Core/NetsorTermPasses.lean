@@ -1,4 +1,4 @@
-/- `compileTerm` is sound (`compileTerm_sound`): its forward fold over the ops keeps each op's node invariant
+/- `compile` is sound (`compile_sound`): its forward fold over the ops keeps each op's node invariant
    (`nodes_inv`) at the rows it reads, its backward fold over the ops up to the readout, in reverse, adds each op's
    inputs' cotangents (`sweep_inv`, `input_vjp`) to their gradient rows, each complete before its op is swept (an op
    reads only earlier ops). -/
@@ -1215,9 +1215,9 @@ theorem passes_ok {c : Cert} {p : Prog} {D : String} {f : Fwd} {BW : List (Strin
   · exact Or.inl ho
   · exact Or.inr (by simpa using hl g ⟨hg, hlg⟩ ho)
 
-/-- **The term compiler is sound**: what it accepts meets `CompileTermSound`. -/
-theorem compileTerm_sound {c : Cert} {p : Prog} (hc : compileTerm c = .ok p) : CompileTermSound c p := by
-  obtain ⟨hwf, hnd, hsh, D, f, BW, hD, hp, hr, hk⟩ := compileTerm_spec hc
+/-- **The term compiler is sound**: what it accepts meets `CompileSound`. -/
+theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSound c p := by
+  obtain ⟨hwf, hnd, hsh, -, -, -, D, f, BW, hD, hp, hr, hk⟩ := compile_spec hc
   obtain ⟨hF, r, o, kk, e, hro, hloss, hB⟩ := passes_ok hp
   rw [hro] at hk
   simp only [Option.any_some, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hk
@@ -1239,7 +1239,7 @@ theorem compileTerm_sound {c : Cert} {p : Prog} (hc : compileTerm c = .ok p) : C
     obtain rfl := Option.some.inj (hg₀.symm.trans hg₀')
     exact hz
   refine ⟨fun g hg i hrow => ?_, g₀, q₀, ⟨List.mem_of_getElem? hg₀, hkind, hq, sizeAt_ok c g₀ "pin" hpin,
-    sizeAt_ok c g₀ "pout" hpout⟩, fun g hg => ?_, fun g hg => ?_, fun g hg hl => ?_, ⟨t₀, u₀, ht₀, hins, fun r' => ?_⟩,
+    sizeAt_ok c g₀ "pout" hpout⟩, hgauge, fun g hg => ?_, fun g hg => ?_, fun g hg hl => ?_, ⟨t₀, u₀, ht₀, hins, fun r' => ?_⟩,
     fun u hu i => ?_⟩
   · obtain ⟨k, hk⟩ := List.mem_iff_getElem?.1 hg
     rw [hany] at hrow

@@ -5,9 +5,10 @@
    reads, the selected input or the readout; anything else is refused with a reason. The exponent x tracks the powers
    of n a node's value carries apart from its row (init scales, factors, sums over the width); every row the program
    keeps carries none. The passes run twice: once adding the program's entries as they are met (`Entries.build`), then
-   reading them from the built program alone (`Entries.lookup`), which the proofs read. Trusted op fields besides the
-   term: `law`, `vd` (each term label's size) and those `compile` trusts for the loss. Proofs:
-   `Proofs/Core/NetsorTerm{Sound,Fwd,Bwd}.lean`. -/
+   reading them from the built program alone (`Entries.lookup`), which the proofs read; the program's shape checks
+   (`Prog.shaped`, `Prog.steps`) follow. Trusted op fields besides the term: `law` (a parameter's start: `zero`,
+   `const`, `gaussian` an i.i.d. zero-mean draw, else `undrawn`), `vd` (each term label's size), and `lossLaw`,
+   `lossDim` (`lossLaw`). Proofs: `Proofs/Core/NetsorProg.lean`, `NetsorTerm{Sound,Fwd,Bwd,Passes}.lean`. -/
 import TensorEngine.Core.Netsor
 import TensorEngine.Core.TermEvalApi
 
@@ -587,9 +588,62 @@ def checks (c : Cert) (D : String) (p : Prog) : Bool :=
   | .ok (f, bw) => decide (termRows f bw = p.rows) && f.readout.any fun (_, _, k, e) => k == p.scale && decide (e = p.readout)
   | .error _ => false
 
+/-- `a * b` is a column `κ_q v_i` of a parameter's vector through its own base constant, or the seed through the readout's
+    (`sc`, where `sd`). -/
+def Expr.leafShape (P V : List String) (sc : Nat) (sd : Bool) (a b : Expr) : Bool := match a, b with
+  | .c q, .v i => (V[i]?).any fun x => P.contains x && q == P.idxOf x
+  | .c q, .seed => sd && q == sc
+  | _, _ => false
+
+/-- `e` reads each column and the seed (if `sd`) through its own base constant, over G-vars, maps, sums and products. -/
+def Expr.shape (P V : List String) (sc : Nat) (sd : Bool) : Expr → Bool
+  | .g _ => true
+  | .act _ e => e.shape P V sc sd
+  | .vjp _ d x => d.shape P V sc sd && x.shape P V sc sd
+  | .add a b => a.shape P V sc sd && b.shape P V sc sd
+  | .mul a b => Expr.leafShape P V sc sd a b || (a.shape P V sc sd && b.shape P V sc sd)
+  | _ => false
+
+/-- A plain program's instructions apply one parameter's matrix at its base constant, and its maps are `Expr.shape`. -/
+def Prog.shaped (p : Prog) : Bool :=
+  p.instrs.all (fun i => (p.mats[i.mat]?).any (fun q => p.params.contains q && i.scale == p.params.idxOf q) &&
+    i.input.shape p.params p.vecs p.scale true) &&
+  p.readout.shape p.params p.vecs p.scale true && p.rows.all fun r => r.expr.shape p.params p.vecs p.scale true
+
+/-- Tensor `t`'s first row (its gradient's if `bw`). -/
+def Prog.rowOf (p : Prog) (t : String) (bw : Bool) : Option Expr :=
+  (p.rows.find? fun r => r.tensor == t && r.backward == bw).map (·.expr)
+
+/-- Op `g` (parameter `q`, input `t`) steps along the gradient its rows compute: a square layer with a gradient row applies
+    `q` at its base constant forward to `t`'s row and backward to its output's gradient row; an input layer's or a drawn
+    bias's vector, with a gradient row, writes its output; the readout reads `t`'s row at `q`'s base constant. -/
+def Prog.steps (c : Cert) (p : Prog) (g : GOp) (q t : String) : Bool :=
+  let kind := Protocol.str g.fields "kind" ""
+  let sz := fun key => (size c g key).toOption
+  let use := fun (tr : Bool) (e : Expr) => p.instrs.any fun i => decide (i = Instr.mk (p.mats.idxOf q) tr (p.params.idxOf q) e false)
+  let grad := (p.rowOf g.out true).isSome
+  (!(kind == "linear" && sz "pin" == some 1 && sz "pout" == some 1 && grad) ||
+    p.mats.contains q && (p.rowOf t false).any (use false) && (p.rowOf g.out true).any (use true)) &&
+  (!((kind == "linear" && sz "pin" == some 0 && sz "pout" == some 1 ||
+      kind == "bias" && Protocol.str g.fields "law" "-" == "gaussian") && grad) ||
+    p.vecs.contains q && p.vecOut.lookup q == some g.out) &&
+  (!(kind == "linear" && sz "pin" == some 1 && sz "pout" == some 0) ||
+    p.scale == p.params.idxOf q && decide (p.rowOf t false = some p.readout))
+
+/-- Every single-input op with a parameter `steps`. -/
+def Prog.stepsAll (c : Cert) (p : Prog) : Bool :=
+  c.ops.all fun g => match g.param, g.ins with
+    | some q, [t] => p.steps c g q t
+    | _, _ => true
+
+/-- A compiled program's shape checks: `Prog.shaped` where it is plain, and `Prog.stepsAll`. -/
+def Prog.checkShape (p : Prog) (c : Cert) : Except Refusal Unit := do
+  if p.plain && !p.shaped then throw "a column, seed or matrix off its parameter's base constant"
+  if !p.stepsAll c then throw "a parameter's step is not the gradient its rows compute"
+
 /-- The program of `c`'s init forward and backward passes at its point from its ops' valued terms, or why it is outside
     the class. -/
-def compileTerm (c : Cert) : Except Refusal Prog := do
+def compile (c : Cert) : Except Refusal Prog := do
   if !c.streams.isEmpty then throw "a repeated block (stream)"
   if !decide (c.ops.map (·.out)).Nodup then throw "two ops with one output"
   if sharedParam c then throw "a parameter read by two ops"
@@ -600,6 +654,7 @@ def compileTerm (c : Cert) : Except Refusal Prog := do
   let p := { p with readout := e, scale := k, rows := termRows f bw }
   if !checks c D p then throw "a program its own check does not read back"
   if !p.wf then throw "an ill-formed program"
+  p.checkShape c
   pure p
 
 end TensorEngine.Core.Netsor
