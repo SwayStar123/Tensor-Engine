@@ -1844,23 +1844,24 @@ class Primitive:
             raise NotImplementedError(self.kind)
         return laws.predict(defn.out, op, xs, ctx)
 
-    def constant_param(self, op: Op) -> bool:
+    def constant_param(self, op: Op, *, synthetic=False) -> bool:
         """Whether the stored entries start equal, including an explicit traced constant."""
-        return parameter_law(op) in ("zero", "const")
+        return parameter_law(op, synthetic=synthetic) in ("zero", "const")
 
     def init(self, op: Op, shape: list[int], scale: float, ctx):
         """Draw at the declared use, unless zero or constant. A traced law replaces the base-depth convention."""
         import torch
-        if op.param.zero_init:
+        law = parameter_law(op, synthetic=True)
+        if law == "zero":
             return torch.zeros(shape)
         first = op.param.init_use or op
         start = default_start(first)
-        if start is term.Start.DRAW and op.param.init_law != "const":
-            return draw(first, shape, base_std(first, ctx) * scale, ctx)
         if start is term.Start.INVERSE_DEPTH and op.param.init_law is None:
             scale *= 1 / ctx.base_residuals(first)
-        scale *= start_value(first, ctx)
-        return draw(first, shape, scale, ctx) if op.param.init_law == "normal" else torch.ones(shape) * scale
+        if law == "const":
+            return torch.ones(shape) * (scale * start_value(first, ctx))
+        std = base_std(first, ctx) if start is term.Start.DRAW else start_value(first, ctx)
+        return draw(first, shape, std * scale, ctx)
 
     def base_gain(self, op: Op, ctx) -> float:
         """The base constant that makes the output O(1) for O(1) weights (e.g. a CLT 1/sqrt(base fan-in)): the base
@@ -2830,14 +2831,14 @@ def default_start(op: Op) -> term.Start:
     return next(iter(starts))
 
 
-def parameter_law(op: Op) -> str:
-    """Declared law of the stored parameter, shared by every use (not a law of a parameter map)."""
+def parameter_law(op: Op, *, synthetic=False) -> str:
+    """Stored law shared by every use. GraphModel synthesises placeholders instead of loading external state."""
     p = op.param
-    if p.pretrained is not None:
+    if not synthetic and p.pretrained is not None:
         return "pretrained"
     if p.zero_init:
         return "zero"
-    if p.init_law is not None:
+    if p.init_law is not None and not (synthetic and p.init_law == "rescaled"):
         return p.init_law
     return "normal" if default_start(p.init_use or op) is term.Start.DRAW else "const"
 

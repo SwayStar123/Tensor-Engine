@@ -1384,9 +1384,9 @@ def check_constant_param(site: Site):
         return Skipped("not the use the parameter is initialised at, or a mapped parameter")
     stored = site.model.params[site.model._key(op, site.layer)].detach()
     equal = bool((stored == stored.flatten()[0]).all())
-    if equal != of(op).constant_param(op):
-        return [refute(site, "constant_param", f"declared {of(op).constant_param(op)}, init entries "
-                                               f"{'equal' if equal else 'differ'}")]
+    declared = of(op).constant_param(op, synthetic=True)
+    if equal != declared:
+        return [refute(site, "constant_param", f"declared {declared}, init entries {'equal' if equal else 'differ'}")]
     return []
 
 
