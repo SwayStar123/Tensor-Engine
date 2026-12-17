@@ -106,12 +106,6 @@ class Mul(Primitive):
         a, b = step.constants
         return (a * b).where((a != 0) & (b != 0), 0.0)
 
-    def scalar_function(self, op):
-        return ()
-
-    def jet(self, op, xs):
-        return xs[0] * xs[1]
-
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace

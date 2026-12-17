@@ -2,14 +2,12 @@
 from __future__ import annotations
 
 import math
-from fractions import Fraction
 
 from .. import provenance
 from ..buffers import BufferFamily
 from ..capture import shifted
 from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..graph import Dim, Graph, Tensor, count_value
-from ..uniform_value import ZERO_VALUE
 from ..defn import rules as exponents
 from ..defn import pointwise, term
 from .base import (ConditionalMean, conditional_mean, KEPT, MASKED, RELEASED, SHIFTS,
@@ -89,13 +87,6 @@ class Offset(ConditionalMean, Primitive):
     def exact_quantities(self, op):
         return ("grad", "delta")        # x + c: the same change and gradient, not the same value
 
-    def scalar_function(self, op):
-        return () if "value" in op.attrs else None        # a scalar c, not a table
-
-    def jet(self, op, xs):
-        from ..jets import Jet
-        return xs[0] + Jet.constant(op.attrs["value"])     # the executed float, exactly
-
     def carried(self, op):
         return op.inputs
 
@@ -104,14 +95,6 @@ class Offset(ConditionalMean, Primitive):
 
     def invariance(self, op, out, copies):
         return [passes(out, SHIFTS)]        # (x + s) + c = (x + c) + s: the identity Jacobian passes every shift
-
-    def forward_value(self, op, values, pz):
-        x, c = values[0], op.attrs.get("value")
-        if self.forward_zero(op, [x is not None and x.zero], pz):
-            return ZERO_VALUE
-        if x is None or c is None or op.has_factor or not math.isfinite(float(c)):
-            return None
-        return x.through(lambda t: self.run(op, [t], None, None), x.exact + Fraction(float(c)))      # as `_constant`
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], {})

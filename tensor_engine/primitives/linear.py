@@ -147,7 +147,6 @@ class MatrixUse(Primitive):
     """y = k W x per matrix or member: the rules `Linear` and `Grouped` share."""
     sums = Sums.DECLARED
     equivariant = True
-    output_factor = True
 
     def vanishing_order(self, op, orders, n):
         """A Gaussian matrix's image: given its input x, its rows are independent N(0, |x|^2 sigma^2), so over n of them

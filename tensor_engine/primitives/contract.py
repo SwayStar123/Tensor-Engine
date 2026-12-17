@@ -61,7 +61,6 @@ class Contract(Primitive):
     sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS,)
     contracts_pairs = True
-    output_factor = True
     bilinear_score = True
 
     def index_map(self, op):

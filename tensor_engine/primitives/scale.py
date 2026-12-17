@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import math
-from fractions import Fraction
 
 from ..errors import FirstStepRefused, LimitRefusal
 from ..assumptions import MULTIPLIER_SCALE_BOUNDS, Decided, Decision
@@ -62,7 +61,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     sums_operands = False
     unit_constant = False
     equivariant = True
-    output_factor = True
 
     builders = ("scale",)
 
@@ -180,21 +178,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
         c = step.constants[0]
         out = self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))
         return out.where(_multiplier(self, op, step) != 0, 0.0)
-
-    def scalar_function(self, op):
-        return None if "buffer" in op.attrs or "table_value" in op.attrs else ()
-
-    def scalar_multiplier(self, op):
-        coef = op.attrs.get("base_factor", 1.0)
-        if self.scalar_function(op) != () or not math.isfinite(coef):
-            return None
-        if not coef:
-            return Fraction(0), Mono()     # zero at every shape, regardless of the free multiplier's power
-        return None if op.factor is None else (Fraction(coef), op.factor)
-
-    def jet(self, op, xs):
-        # a fixed factor of no growth times its executed base value, exactly; a derived or growing one has none
-        return xs[0].scaled(op.attrs.get("base_factor", 1.0)) if op.attrs.get("factor") == Mono() else None
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

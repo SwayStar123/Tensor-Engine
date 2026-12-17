@@ -8824,7 +8824,7 @@ class _Builder:
                    and self.values[node.name].tensor is x.tensor}
         external_users = {user for alias in aliases for user in alias.users if user not in aliases}
         single_use = source_node in aliases and external_users == {n}
-        if producer is not None and of(producer).output_factor and producer.has_factor \
+        if producer is not None and producer.has_factor and of(producer).output_factor(producer) \
                 and producer.factor is not None and single_use:
             producer.attrs["factor"] = producer.factor + factor
             producer.attrs["base_factor"] = producer.attrs.get("base_factor", 1.0) * float(cs[0])

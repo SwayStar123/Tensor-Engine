@@ -22,6 +22,7 @@ import TensorEngine.Core.ParityApi
 import TensorEngine.Core.Rank
 import TensorEngine.Core.ReadsApi
 import TensorEngine.Core.ScalarKeysApi
+import TensorEngine.Core.ScalarMap
 import TensorEngine.Core.ScaleApi
 import TensorEngine.Core.SeparableApi
 import TensorEngine.Core.SignLogApi
@@ -56,6 +57,8 @@ def proved : List (String × List String) :=
    ("scalar.jet", ["TensorEngine.Core.Scalar.Sample.jet_sound"]),
    ("scalar.affine", ["TensorEngine.Core.Scalar.affinity_sound", "TensorEngine.Core.Scalar.plain_sound"]),
    ("scalar.flat", ["TensorEngine.Core.Scalar.uniform_sound"]),
+   ("scalar.map", ["TensorEngine.Core.ScalarMap.degree_sound", "TensorEngine.Core.ScalarMap.scalar_sound",
+     "TensorEngine.Core.ScalarMap.multiple_sound"]),
    ("support", ["TensorEngine.Core.Support.check_sound", "TensorEngine.Core.Support.check_average"]),
    ("ties", ["TensorEngine.Core.Ties.tie_invariant", "TensorEngine.Core.Ties.tied_trajectory"]),
    ("structure", ["TensorEngine.Core.Structure.Desc.decide_sound", "TensorEngine.Core.Structure.Spec.deterministic"]),
@@ -107,6 +110,7 @@ def query (request : String) : Except String String :=
     | some "scalar.jet" => ScalarApi.jets.run' tokens.tail
     | some "scalar.affine" => ScalarApi.affinity.run' tokens.tail
     | some "scalar.flat" => ScalarApi.uniform.run' tokens.tail
+    | some "scalar.map" => ScalarMap.run.run' tokens.tail
     | some "quad.cells" => cells.run' tokens.tail
     | some "time.schedule" | some "time.dominant" | some "time.clip" => TimeProgramApi.run.run' tokens
     | some "box.corner" => Box.run.run' tokens

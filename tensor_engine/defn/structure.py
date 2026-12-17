@@ -37,38 +37,6 @@ def activation(out):
     return None
 
 
-@fact
-def scalar(out):
-    if act := activation(out):
-        return act.breakpoints
-    for t in walk(out):
-        if t.labels != out.labels or not (isinstance(t, (Input, Stop)) or _is(t, "mul", "add", "sub", "neg", "sq")):
-            return None
-    return ()
-
-
-def jet(out, xs):
-    if act := activation(out):
-        return xs[out.args[0].index].composed(act.taylor)
-    if scalar(out) is None:
-        return None
-    values = {}
-    for t in walk(out):
-        if isinstance(t, Input):
-            values[t] = xs[t.index]
-        elif isinstance(t, Stop):
-            values[t] = values[t.arg].detached()
-        else:
-            x, *rest = (values[a] for a in t.args)
-            if t.fn in ("mul", "sq"):
-                values[t] = x * (rest[0] if rest else x)
-            elif t.fn == "neg":
-                values[t] = x.scaled(-1)
-            else:
-                values[t] = x + (rest[0] if t.fn == "add" else rest[0].scaled(-1))
-    return values[out]
-
-
 def _degree(out, env):
     """0 independent, 1 homogeneous linear, 2 unknown. For a scan prove a state invariant from the zero start."""
     for t in walk(out, bodies=False):

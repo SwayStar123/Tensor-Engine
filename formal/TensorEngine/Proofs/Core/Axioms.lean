@@ -18,6 +18,7 @@ import TensorEngine.Proofs.Core.ReadsLevels
 import TensorEngine.Proofs.Core.ScalarAffine
 import TensorEngine.Proofs.Core.ScalarFlat
 import TensorEngine.Proofs.Core.ScalarInit
+import TensorEngine.Proofs.Core.ScalarMap
 import TensorEngine.Proofs.Core.ScalarReply
 import TensorEngine.Proofs.Core.ScalarSweep
 import TensorEngine.Proofs.Core.Selection
@@ -63,6 +64,9 @@ namespace TensorEngine.Core
 #print axioms Scalar.Sample.liveSlots_dead
 #print axioms Scalar.multiplicities_sound
 #print axioms Scalar.uniform_sound
+#print axioms ScalarMap.degree_sound
+#print axioms ScalarMap.scalar_sound
+#print axioms ScalarMap.multiple_sound
 #print axioms Scalar.resolve_sound
 #print axioms Scalar.keyReply_sound
 #print axioms Scalar.signals_sound

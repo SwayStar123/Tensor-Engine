@@ -38,7 +38,6 @@ class PositionReduce(Primitive):
     carries_copies = True                   # reduces over positions, alike for every slice of its dims
     claims = ("EQUICORRELATED_SUM",)
     builders = ("position_reduce",)
-    output_factor = True
     assumes = (INDEPENDENT_POSITIONS,)
 
     sums = Sums.DECLARED

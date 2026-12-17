@@ -6,7 +6,6 @@ import math
 from dataclasses import replace
 
 from ..defn.surface import Surface
-
 from ..objectives import CROSS_ENTROPY
 from .. import provenance, rulelang, rules
 from ..capture import Law

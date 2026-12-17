@@ -27,6 +27,7 @@ from tensor_engine.calculus import (H, Chain, Elementwise, Kronecker, MemoryCloc
 from tensor_engine.contract import update_contract
 from tensor_engine.claims import CLAIMS
 from tensor_engine.copies import OpSymmetry
+from tensor_engine.defn.mask import channel, Inverted
 from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError, LimitRefusal, UnlinkedAxes, \
     UnsupportedMeasurementError
 from tensor_engine.exponents import ONE
@@ -589,6 +590,8 @@ def _dropout_limit(exponent, per):
 
 
 DROPOUT = {
+    "tensor_engine.defn.mask:channel": guards(
+        lambda law: channel(PRIMITIVES["dropout"].defn(_dropout_op()).out, law), (Inverted,), [(None,)]),
     "tensor_engine.primitives.dropout:Dropout.dropout": guards(
         lambda kw: Graph().dropout(Graph().input("x", Graph().dim("d")), **kw), ({},), [({"per": "bogus"},),
                                                                                     ({"p": 1.0},)]),

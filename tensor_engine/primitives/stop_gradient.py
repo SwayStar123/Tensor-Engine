@@ -91,12 +91,6 @@ class StopGradient(BaseValue, Primitive):
         return step.constants[0]
 
     # ----- execution -------------------------------------------------------------------------------------------------
-    def scalar_function(self, op):
-        return ()
-
-    def jet(self, op, xs):
-        return xs[0].detached()
-
     limit_masked = True
 
     def limit(self, op, model, xs, layer, name):
