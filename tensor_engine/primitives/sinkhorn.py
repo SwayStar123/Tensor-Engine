@@ -5,6 +5,8 @@ import functools
 import math
 from dataclasses import replace
 
+from ..defn.surface import Surface
+
 from ..objectives import CROSS_ENTROPY
 from .. import provenance, rulelang, rules
 from ..capture import Law
@@ -359,7 +361,7 @@ class Sinkhorn(Primitive):
         return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
-    numeric_args = {"eps": (2, "eps", 1e-6)}
+    surface = Surface("tensor_engine.torch_ops:sinkhorn", tensors=("logits",), numeric=("eps",))
 
     def traced(self):
         from .. import torch_ops

@@ -74,23 +74,20 @@ class Offset(ConditionalMean, Primitive):
         return fixed_alike(op, axis)
 
     def hidden_after(self, op, hidden):
-        value = self.recorded(op)
+        from ..defn.memo import term_for
+        from ..defn.structure import added
+        leaf = added(term_for(self, op).out)
+        value = leaf.recorded if isinstance(leaf, term.Buf) else leaf.value
+        if value is None or callable(value):
+            return None
         if every_entry(value, lambda c: c == 0):
             return KEPT                     # the identity
         if hidden == MASKED:
             return KEPT if every_entry(value, math.isfinite) else None      # -inf + c = -inf (an infinite c: NaN)
         return RELEASED if every_entry(value, lambda c: math.isfinite(c) and c != 0) else None   # 0 + c = c
 
-    @staticmethod
-    def recorded(op):
-        """The offset's recorded constant (NaN when it is a buffer's: its entries are not recorded)."""
-        return op.attrs.get("value", op.attrs.get("table_value", math.nan))
-
     def exact_quantities(self, op):
         return ("grad", "delta")        # x + c: the same change and gradient, not the same value
-
-    def added_table(self, op):
-        return op.attrs.get("table")
 
     def scalar_function(self, op):
         return () if "value" in op.attrs else None        # a scalar c, not a table
@@ -213,14 +210,14 @@ def fixed_table(op, x, floor=None):
     buffer's stated one; a selection's recorded source holds every entry it reads)."""
     if "table_value" in op.attrs and not {"table_selection", "buffer"} & op.attrs.keys():
         table = op.attrs["table_value"]
-        return term.Const(() if isinstance(table, (int, float)) else x.labels, table)
+        return term.Const(() if isinstance(table, (int, float)) else x.labels, table, table=op.attrs.get("table"))
 
     def value(ctx, whole=False):
         import torch
         return _constant(op, torch.empty((), dtype=ctx.dtype), ctx, whole)
 
     return term.Buf(x.labels, value, floor, None if "buffer" in op.attrs else op.attrs.get("table_value"),
-                    whole=lambda ctx: value(ctx, True))
+                    whole=lambda ctx: value(ctx, True), table=op.attrs.get("table"))
 
 
 def slot_rows(shape, features: list[int], values=None) -> int:

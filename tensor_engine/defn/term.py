@@ -206,6 +206,7 @@ class Fac(Term):
 class Const(Term):
     value: object = None        # fixed or ctx -> its value
     like: Input | None = None   # shape only
+    table: str | None = None    # external identifier, even when its values are recorded
 
     def resolve(self, ctx):
         return self.value(ctx) if callable(self.value) else self.value
@@ -218,6 +219,7 @@ class Buf(Term):
     recorded: object = None     # values holding every entry it reads (a runtime selection's source), else None
     moving: bool = False        # updated between training steps (not held fixed like the batch)
     whole: Callable | None = None   # ctx -> values holding every entry it reads at any extent (None: ``value``'s)
+    table: str | None = None
 
 
 @dataclass(frozen=True, eq=False)

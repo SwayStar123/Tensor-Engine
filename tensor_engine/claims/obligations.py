@@ -801,8 +801,8 @@ def draws() -> dict[str, str]:
     `Primitive.noise_channel` of its own: a dropout mask), "param" for a parameter whose init is random unless zero
     (`PARAM_KINDS` without `constant_param`: a matrix applied or a random bias); kinds not listed
     draw nothing."""
-    from ..primitives import PARAM_KINDS, PRIMITIVES, Primitive
-    noisy = {kind for kind, p in PRIMITIVES.items() if type(p).noise_channel is not Primitive.noise_channel}
+    from ..primitives import PARAM_KINDS, PRIMITIVES
+    noisy = {kind for kind, p in PRIMITIVES.items() if hasattr(p, "draw_law")}
     return {kind: "noise" if kind in noisy else "param" for kind, p in sorted(PRIMITIVES.items())
             if kind in noisy or (kind in PARAM_KINDS and not p.constant_param)}
 

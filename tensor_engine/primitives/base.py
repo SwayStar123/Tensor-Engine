@@ -822,10 +822,6 @@ class Primitive:
         Top: the coefficient certificate's backward is then unavailable."""
         return None
 
-    # attribute -> (position, keyword, default) of the traced call's argument holding a numeric constant
-    # `numeric_scales` may move: the frontend reads it through a power law over the probes (`_Builder.numeric`)
-    numeric_args: dict[str, tuple[int, str, float]] = {}    # Top: an op without numeric constants moves none
-
     def numeric_scales(self, op: Op, graph) -> dict[str, tuple[Mono, str]]:
         """Derived scales of numeric attributes, keyed by attribute name.
 
@@ -1040,12 +1036,16 @@ class Primitive:
         Top: the input is held dense, not as ids; only the gather shortcut is lost."""
         return False
 
+    draw_law: type    # the law of its fresh draws, for kind-level claim enumeration
+
     def noise_channel(self, op: Op):
         """The noise channel (`rules.NOISE_CHANNELS`) the op injects a fresh-per-step perturbation into (e.g. a dropout
         mask), or None. Its delta rule gives the injected noise when called in that channel; `solve` sweeps the noise
         channels only for graphs with such a source, so other graphs are untouched.
-        Probed: `soundness.check_noise_channel` refutes the default's claim wherever it is false."""
-        return None
+        """
+        from ..defn.mask import channel
+        defn = term_for(self, op)
+        return channel(defn.out if defn else None, getattr(self, "draw_law", None))
 
     def param_roles(self, op: Op) -> tuple[str, ...]:
         """How the op applies each stored axis of its parameter (`Param.shape` order), from which the parameter's norm
@@ -1239,8 +1239,11 @@ class Primitive:
 
     def added_table(self, op: Op) -> str | None:
         """The fixed table (a buffer's name) the op adds to its input, if any (`frontend`).
-        Probed: `soundness.check_added_table` refutes the default's claim wherever it is false."""
-        return None
+        """
+        from ..defn.structure import added
+        defn = term_for(self, op)
+        leaf = added(defn.out) if defn else None
+        return leaf.table if leaf else None
 
     def scalar_multiplier(self, op: Op):
         """The exact finite scalar coefficient and fixed power multiplying input 0.

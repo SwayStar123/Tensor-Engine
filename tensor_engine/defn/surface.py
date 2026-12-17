@@ -26,6 +26,7 @@ class Surface:
     dims: tuple[tuple[str, int], ...] = ()
     fixed: tuple[tuple[str, Any], ...] = ()
     leading: tuple[str, ...] = ()
+    numeric: tuple[str, ...] = ()    # attributes read through power laws over the probes
 
     def resolve(self):
         module, name = self.function.split(":")
@@ -35,6 +36,15 @@ class Surface:
     def traced(self) -> tuple[str, ...]:
         """The arguments read as traced values: its tensors and its parameter."""
         return self.tensors + (() if self.param is None else self.param[:1])
+
+
+def numeric_args(primitive):
+    """Position, keyword and default of each scalable constant in the executed signature."""
+    surface = getattr(primitive, "surface", None)
+    if not surface or not surface.numeric:
+        return {}
+    params = _signature(surface.resolve()).parameters
+    return {name: (tuple(params).index(name), name, params[name].default) for name in surface.numeric}
 
 
 def trace(primitive, builder, node):

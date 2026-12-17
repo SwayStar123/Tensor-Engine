@@ -23,6 +23,13 @@ def _is(t, *fns):
     return isinstance(t, Co) and t.fn in fns
 
 
+def added(out):
+    """The fixed leaf added to an input, if any."""
+    if _is(out, "add") and any(isinstance(a, Input) for a in out.args):
+        return next((a for a in out.args if isinstance(a, (Const, Buf))), None)
+    return None
+
+
 def activation(out):
     if isinstance(out, Co) and len(out.args) == 1 and isinstance(out.args[0], Input):
         if out.fn.partition("@")[0] in ACTIVATIONS:

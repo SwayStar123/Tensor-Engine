@@ -13,7 +13,11 @@ class Inverted:
     rate: float = 0.            # the drop probability; with ``factor``, its base value at a unit factor
     attention_layout: bool = False
     factor: object = None       # the op whose fused multiplier scales the noise ratio (None: a fixed rate)
+    per: str = "coordinate"
     mean = 1.0      # the samples' expectation (`term.Draw`): a kept entry is divided by the keep probability
+
+    def axes(self, labels):
+        return labels[:1] if self.per == "example" else labels
 
     def dropped(self, ctx):
         if not ctx.training:
@@ -54,9 +58,22 @@ def probability(p0, ratio):
 # mask granularity -> channel
 NOISE_CHANNEL = {"coordinate": rules.Channel.NOISE, "example": rules.Channel.EXAMPLE_NOISE}
 NOISE = StrIn(Str("channel"), tuple(c.value for c in rules.NOISE_CHANNELS))
-# the context's channel is the one the op's own mask injects its noise into (`Dropout.noise_channel`)
+# the context's channel is the one the op's own mask injects its noise into (`Primitive.noise_channel`)
 OWN_CHANNEL = functools.reduce(Or, (And(str_eq(Str("per"), per), str_eq(Str("channel"), channel.value))
                                     for per, channel in NOISE_CHANNEL.items()))
+
+
+def channel(out, law):
+    """Read the actual draws and check the kind's declaration, including the sharing convention."""
+    from .term import Draw, walk
+    draws = [t for t in walk(out) if isinstance(t, Draw)] if out else []
+    if not draws and law is None:
+        return None
+    if not draws or not all(type(t.law) is law and t.labels == t.law.axes(out.labels) for t in draws):
+        raise ValueError("draw law or sharing axes disagree with the definition")
+    result, = {NOISE_CHANNEL[t.law.per] for t in draws}
+    return result
+
 
 def masked(x):
     from .rules import Transfer
