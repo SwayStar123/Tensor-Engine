@@ -190,7 +190,9 @@ class FeatureReduce(Primitive):
 
     def dependence(self, op):
         slots = self._layout_slots(op)
-        return Dependence(along=tuple((0, s[2]) for a in op.attrs["reduce_axes"] if isinstance(s := slots.get(a), tuple)))
+        axes = [slots.get(a) for a in op.attrs["reduce_axes"]]
+        # a reduced axis without a logical slot leaves the sum's axes unknown: none declared
+        return Dependence(along=tuple((0, s[2]) for s in axes) if all(isinstance(s, tuple) for s in axes) else ())
 
     def invariance(self, op, out, copies):
         return [passes(out)]
