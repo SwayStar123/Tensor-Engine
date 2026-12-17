@@ -1702,6 +1702,8 @@ class Primitive:
         defn = term_for(self, op)
         if defn is None:
             raise NotImplementedError(f"onset: no change rule for op kind {self.kind!r}")
+        if not (any(d) or dp or any(isinstance(t, term.Buf) and t.moving for t in term.walk(defn.out))):
+            return False        # nothing it reads moves, whatever its divisors
         if not (self.divisor_nonzero(op, z0) and self.divisor_nonzero(op, z1)):
             return True
         return jet(op, defn, z0, pz0, d, z1, dp).changes

@@ -163,14 +163,15 @@ def Node.operands : Node → List Nat
   | .move _ es => es.map (·.1)
   | _ => []
 
-/-- The labels a `sel` at or below `n` selects along, a recurrence's body included (`fuel` bounds the depth: past it,
-    none; a deeper `sel` is out of reach). -/
-def selsBelow (t : Term) : Nat → Nat → List Nat
-  | 0, _ => []
-  | fuel + 1, n => match node t n with
-    | .sel _ along a => along :: selsBelow t fuel a
-    | .recur _ args _ _ next out => (args ++ [next, out]).flatMap (selsBelow t fuel)
-    | nd => nd.operands.flatMap (selsBelow t fuel)
+/-- The labels a `sel` at or below the roots selects along, a recurrence's body included: one sweep over the nodes, each
+    visited once however many paths reach it. -/
+def selsBelow (t : Term) (roots : List Nat) : List Nat :=
+  let reached := (List.range t.nodes.size).foldr (fun n seen =>
+    if !seen.contains n then seen else match node t n with
+      | .recur _ args _ _ next out => args ++ [next, out] ++ seen
+      | nd => nd.operands ++ seen) roots
+  (List.range t.nodes.size).filterMap fun n =>
+    if reached.contains n then match node t n with | .sel _ along _ => some along | _ => none else none
 
 /-- Nodes reachable from the roots, ignoring any edge blocked by a zero state. -/
 def below (t : Term) (roots : List Nat) (zero : Option Nat := none) : List Nat :=
@@ -291,7 +292,7 @@ structure Arc where
 
 /-- The labels a `sel` below any operand of an instruction selects along, cut for each (entries off the selection may
     be annihilated, read by none; over-approximated, so a cut label is never read whole). -/
-def besides (t : Term) (args : List Nat) : List Nat := args.flatMap (selsBelow t t.nodes.size)
+def besides (t : Term) (args : List Nat) : List Nat := selsBelow t args
 
 def arcs (t : Term) : Node → List Arc
   | .input .. | .slot _ | .leaf _ | .masked | .draw _ | .pred .. | .table .. | .recur .. => []
@@ -411,7 +412,7 @@ def send (t : Term) (body : Body) (h : Hit) : List Hit :=
           live sl b && sameCtx own b.ctx
         {node := a, ctx := c, sel := sel || (!hits.isEmpty && hits.all (·.sel)),
          realized := h.realized && witness && (!time.writes || carried),
-         lag := time.lag lag, cut := h.cut ++ selsBelow t t.nodes.size h.node}
+         lag := time.lag lag, cut := h.cut ++ selsBelow t [h.node]}
   | nd => (arcs t nd).map fun e => e.emit t h
 
 /-- One reverse sweep per body. Only crossing into a nested recurrence spends fuel. -/

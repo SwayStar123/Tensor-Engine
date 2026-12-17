@@ -206,8 +206,13 @@ class Fac(Term):
 class Const(Term):
     value: object = None        # fixed or ctx -> its value
     like: Input | None = None   # shape only
+    # ctx -> the executed value of a fixed ``value`` held to a derived scale (`Primitive.numeric_scales`): a positive
+    # multiple, so its sign is ``value``'s
+    executed: Callable | None = None
 
     def resolve(self, ctx):
+        if self.executed is not None:
+            return self.executed(ctx)
         return self.value(ctx) if callable(self.value) else self.value
 
 
