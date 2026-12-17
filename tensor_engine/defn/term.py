@@ -493,6 +493,8 @@ class Defn:
     # Value contracts, used only when the term derives a position-wise map.
     origins: tuple[int, ...] = ()
     centres: frozenset[int] | None = None
+    tape_layout: bool = False   # lowering converts physical axes to the TP tape layout
+    domain: tuple[Ix, ...] = ()  # index requirements retained after simplifying the value
 
 
 def recurrence(args: tuple[Term, ...], state: tuple[Label, ...], out: tuple[Label, ...], memory: Mono,

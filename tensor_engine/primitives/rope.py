@@ -83,11 +83,6 @@ class Rope(Primitive):
     def traced(self):
         return (rotary,)
 
-    def validate_shape(self, op, ctx) -> None:
-        size = ctx.size(op.attrs["over"])
-        if size % 2:
-            raise ValueError(f"rope {op.output.name!r}: rotary feature dimension must be even, got {size}")
-
     def trace(self, builder, node, args):
         from ..errors import FrontendError
         from ..frontend import Value
@@ -181,11 +176,12 @@ class Rope(Primitive):
 
         labels = term.laid_out(op.inputs[0], term.features(op.inputs[0].dims))
         x = term.Input(labels, 0)
-        if op.attrs.get("position_scale", 1) == 0:
-            return term.Defn(x, execute)
         position = labels[op.attrs.get("position_axis", 1)]
         d = next(lab for lab in reversed(labels) if lab != position)
         half = ("floordiv", d, 2)
+        swap = term.Mod(d, d, shift=half)
+        if op.attrs.get("position_scale", 1) == 0:
+            return term.Defn(x, execute, domain=(swap,))
         pair = term.Label("pair", term.FEATURE, extent=half)
         if "buffer" in op.attrs:
             freq = term.Buf((pair,), lambda ctx: _frequencies(op, ctx))
@@ -200,7 +196,7 @@ class Rope(Primitive):
         sine = term.co("sin", angle)
         first = term.pred(("<", d, ("floordiv", ("size", d), 2)))
         signed = term.co("where", first, term.co("neg", sine), sine)
-        other = term.move(labels, term.Mod(d, d, shift=half), x)
+        other = term.move(labels, swap, x)
         out = term.co("sub" if op.attrs.get("inverse") else "add",
                       term.co("mul", x, term.co("cos", angle)), term.co("mul", other, signed))
         return term.Defn(out, execute)

@@ -174,7 +174,6 @@ class SpatialPool(Primitive):
     sums_operands = False
     unit_constant = False
     first_step_excluded = "spatial pooling requires first-step gradient statistics"
-    tp_layout_transform = True
     carries_copies = True                   # channel by channel: identical channels pool alike
     builders = ("spatial_pool",)
 
@@ -271,7 +270,7 @@ class SpatialPool(Primitive):
                 out = _adaptive(out, i, size, maximum)
         else:
             out = _fixed(out, config, maximum)
-        return term.Defn(out, execute)
+        return term.Defn(out, execute, tape_layout=True)
 
     def predict(self, op, xs, ctx):
         raise FirstStepRefused(f"{op.output.name}: spatial pooling moment statistics are not implemented")

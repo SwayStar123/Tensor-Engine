@@ -551,7 +551,6 @@ class Primitive:
     # output has exactly the physical axes shared by every activation input
     layout_preserving: bool = False     # Top: `output_layout` establishes none
     # TP rule validates and converts a physical layout to its tape layout
-    tp_layout_transform: bool = False   # Top: `tp.program` refuses a noncanonical layout the op does not convert
     sums: Sums | str | None               # stated by every primitive; a str names undeclared sums (they raise)
     # a normalisation of exp-logits: (its count's expression, the inputs its logits read; None: every input)
     normalises: tuple[Any, tuple[int, ...] | None] | None = None    # Probed: `soundness.check_normalises`
@@ -683,10 +682,13 @@ class Primitive:
     def derived_extents(self, op, size) -> dict[str, int]:
         """The extents of the output's dims that the op's execution contract fixes from its inputs' (``size``: a dim's
         extent), by dim name: what `validate_shape` demands where none is declared. Default: none."""
-        return {}
+        from ..defn.extents import sums
+        return {d.name: n for d, n in sums(term_for(self, op), size)}
 
     def validate_shape(self, op, ctx) -> None:
         """Reject an op whose concrete feature dimensions violate its execution contract."""
+        from ..defn.extents import validate
+        validate(op, term_for(self, op), ctx.size)
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         """The assumptions this op's rules make (reported by `Derivation.stated`): `own_stated`, each with its
@@ -1183,7 +1185,9 @@ class Primitive:
 
     def reduction_links(self, op: Op) -> tuple[tuple, ...]:
         """Coordinate links for `ForwardSum.axes`, even where no complete retained-axis map is known."""
-        return self.axis_links(op)
+        from ..defn.reads import reduction_links
+        links = reduction_links(op, term_for(self, op))
+        return self.axis_links(op) if links is None else links
 
     def keeps_entries(self, op: Op) -> bool | None:
         """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to

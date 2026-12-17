@@ -73,7 +73,6 @@ class SpatialTransform(Gather, Primitive):
     sums_operands = False
     unit_constant = False
     first_step_excluded = "spatial transform requires first-step gradient statistics"
-    tp_layout_transform = True
     builders = ("spatial_transform",)
 
     def affine(self, op):
@@ -240,7 +239,7 @@ class SpatialTransform(Gather, Primitive):
                 out = _nearest(out, i, factor)
         else:
             raise ValueError(f"{op.output.name}: unknown spatial transform {transform[0]!r}")
-        return term.Defn(out, execute)
+        return term.Defn(out, execute, tape_layout=True)
 
     def predict(self, op, xs, ctx):
         raise FirstStepRefused(f"{op.output.name}: spatial-transform moment statistics are not implemented")

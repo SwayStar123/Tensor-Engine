@@ -50,7 +50,6 @@ class Scan(Primitive):
     first_step_excluded = "scan requires first-step gradient statistics along its axis"
 
     builders = ("scan",)
-    layout_preserving = True
     carries_copies = True                   # every slice of the other axes is scanned alike
 
     def copy_flow(self, op, copies, shared):

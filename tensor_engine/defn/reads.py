@@ -527,3 +527,22 @@ def slots(op: Op, defn: term.Defn) -> dict[term.Label, list]:
 def axis_links(op: Op, defn: term.Defn) -> list[list]:
     """The slots one label names, where it names more than one."""
     return [g for g in slots(op, defn).values() if len(g) > 1]
+
+
+@dependent
+def reduction_links(op, defn):
+    """Explicit reduction axes bind their attributes even without a complete output placement."""
+    from ..primitives.base import known_feature_axis
+    if defn is None:
+        return None
+    for node in term.walk(defn.out):
+        if isinstance(node, term.Red) and node.axes and isinstance(node.arg, term.Input) and all(
+                lab.attr for lab in node.over):
+            i = node.arg.index
+            x = op.inputs[i]
+            layout = x.physical_layout
+            if layout is None:
+                return ()
+            return tuple((("in", i, k), ("attr", *lab.attr)) for axis, lab in zip(node.axes, node.over, strict=True)
+                         if (k := known_feature_axis(layout, x.dims, axis)) is not None)
+    return None

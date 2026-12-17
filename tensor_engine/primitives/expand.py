@@ -15,6 +15,7 @@ from ..defn import term
 from .. import lineage, rulelang
 from ..along import ALONG_ENTRIES, INDEPENDENT, Along, fixed_size, structured
 from ..assumptions import UNCORRELATED_COPY_GRADIENTS
+from ..defn.extents import check_repeat
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
@@ -130,13 +131,6 @@ class Expand(BaseValue, Gather, Primitive):
         k = {n: copies if n == "l1" else UNIT_BOUND for n in (x.norm, *x.also)}
         return OpBound((x.norm,), (k[x.norm],), k[x.norm] * x.size, x.norm, keys=x.keys,
                        also={n: k[n] * b for n, b in x.also.items()})
-
-    def validate_shape(self, op, ctx) -> None:
-        x = op.inputs[0].dims
-        for j, i in enumerate(op.attrs["sources"]):
-            if i is not None:
-                out = op.output.dims[j]
-                check_repeat(f"expand {op.output.name}", x[i], out, ctx.size(x[i]), ctx.size(out))
 
     def defn(self, op):
         def execute(xs, w, ctx):
@@ -303,14 +297,6 @@ def placed_sources(n_in: int, n_out: int, new: tuple[int, ...]) -> list:
         raise ValueError(f"expand: new axes {new} do not take {n_in} input axes to {n_out}")
     kept = iter(range(n_in))
     return [None if j in new else next(kept) for j in range(n_out)]
-
-
-def check_repeat(where: str, source: Dim, out: Dim, have: int | None, want: int | None) -> None:
-    """Refuse an output dim that is not whole repeats of its source, by exponents and by known extents."""
-    if not source.size.le(out.size):
-        raise ValueError(f"{where}: {out} ({out.size}) grows slower than its source {source} ({source.size})")
-    if None not in (have, want) and want % have:
-        raise ValueError(f"{where}: {out} ({want}) is not a multiple of its source {source}'s size ({have})")
 
 
 def expand_copies(x, sources: tuple, out_dims: tuple, size):
