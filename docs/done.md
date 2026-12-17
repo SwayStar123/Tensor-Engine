@@ -2941,3 +2941,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   at `MAX_KEYS` (a 256-entry bound emptied it every pass); onset's raise bears read on first use; `Unattained` and
   `position_reads` once per scope; an onset recurrence's exact states and `built_parts` once per exact inputs.
   Kimi K3 HyperP 1,453 → 537 s, DeepSeek V4.1 dual 371 → 231, HDiT 25.5 → 15.3, Llama 7.8 → 4.1.
+- Engine speed (2026-12-17, O37): a sweep skips its confirming pass where every stream op read its final change;
+  probes read the rule memo. Byte-identical; Kimi K3 HyperP 511 → 478 s, DeepSeek V4.1 dual 226 → 204.
+- H1 batch 4 (2026-12-17): `lipschitz` derived from the term by one calculus (`defn.lipschitz`, a rule per term node);
+  13 kinds' `lipschitz` and 12 kinds' `lipschitz_layouts` overrides deleted (allowlist 1,121 -> 1,096). Found:
+  shipped `Norm.lipschitz` is unsound near zero (1/sqrt(eps) where the clamp needs 1/eps; todo O8).

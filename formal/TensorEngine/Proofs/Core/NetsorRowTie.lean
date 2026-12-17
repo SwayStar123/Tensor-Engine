@@ -429,7 +429,7 @@ theorem atoms_below {f : ℕ → List ℕ} {gb vb : ℕ} {sd : Bool} :
   | .act _ x, h => atoms_below x h
   | .vjp _ dy _, h => atoms_below dy h.1
   | .mul a b, _ => by cases a <;> cases b <;> rfl
-  | .v _, _ | .c _, _ | .add _ _, _ | .seed, _ => rfl
+  | .v _, _ | .c _, _ | .add _ _, _ | .seed, _ | .lit _, _ | .mom _, _ | .map .., _ => rfl
 
 /-- The gradient rows `rowsOf` lists are the backward lookups. -/
 theorem find?_rowsOf (s : State) (t : String) :
@@ -477,12 +477,17 @@ structure Compiled (c : Cert) (p : Prog) where
   rd : RdDone c r sF g₀
   loss : c.ops.filter (·.loss) = [ℓ]
   lossAt : LossAt c r
+  pm : ∀ i ∈ sF.prog.instrs, i.mom = false
 
-theorem compiled {c : Cert} {p : Prog} (hc : compile c = .ok p) : Nonempty (Compiled c p) := by
+theorem compiled {c : Cert} {p : Prog} (hc : compile c = .ok p) (hpl : p.plain = true) :
+    Nonempty (Compiled c p) := by
   obtain ⟨hnd, hsp, sF, r, t0, s, hf, hro, -, hlat, hB, hp⟩ := compile_spec hc
   obtain ⟨g₀, hg₀, -, hrd⟩ := hf.readout r t0 hro
   obtain ⟨ℓ, hℓ⟩ := compile_loss hc
-  exact ⟨⟨sF, s, r, t0, g₀, ℓ, hnd, hsp, hf, hro, hB (Wts.zero 0), hp, hg₀, hrd, hℓ, hlat⟩⟩
+  have hB' := hB (Wts.zero 0)
+  have pm : ∀ i ∈ sF.prog.instrs, i.mom = false := fun i hi =>
+    Prog.plain_not_mom hpl (by rw [hp]; exact hB'.le.instrs.subset hi)
+  exact ⟨⟨sF, s, r, t0, g₀, ℓ, hnd, hsp, hf, hro, hB', hp, hg₀, hrd, hℓ, hlat, pm⟩⟩
 
 theorem produced_out {c : Cert} {x : GOp} (hx : x ∈ c.ops) : produced c x.out = true := by
   simp only [produced, List.any_eq_true, beq_iff_eq]
@@ -531,6 +536,7 @@ theorem fw_reader {j : ℕ} {x : GOp} (hx : c.ops[j]? = some x) (hin : x.ins = [
   | biasDrawn _ h2 _ _ _ _ _ _ h9 => rw [ht h2, C.fw_g0] at h9; cases h9
   | input _ h2 _ _ _ h6 => rw [ht h2, produced_out C.g0_mem] at h6; cases h6
   | square _ h2 _ _ _ _ _ h8 => rw [ht h2, C.fw_g0] at h8; cases h8
+  | norm _ _ h3 _ h5 => rw [ht h3, C.fw_g0] at h5; cases h5
   | readout h =>
     obtain ⟨-, -, -, -, -, -, -, -, -, -, -, h9, -⟩ := h
     exact h9
@@ -665,6 +671,7 @@ theorem bias_reader {j : ℕ} {x : GOp} (hx : c.ops[j]? = some x) (hin : x.ins =
   | biasDrawn _ _ h3 => exact h3
   | input _ h2 _ _ _ h6 => rw [ht h2, produced_out C.g0_mem] at h6; cases h6
   | square _ h2 _ _ _ _ _ h8 => rw [ht h2, C.fw_g0] at h8; cases h8
+  | norm _ _ h3 _ h5 => rw [ht h3, C.fw_g0] at h5; cases h5
   | readout h =>
     obtain ⟨_, _, _, -, -, -, -, -, -, -, -, -, h10, -⟩ := h
     rw [C.ro] at h10
@@ -733,6 +740,7 @@ theorem made_reader {k : ℕ} {y : GOp} (hy : c.ops[k]? = some y) (hk : k < C.r)
     rw [ht h2, C.f.produced he] at h6
     cases h6
   | square _ h2 _ _ _ _ h7 => rwa [← ht h2]
+  | norm _ _ h3 h4 => rwa [← ht h3]
   | readout h => exact (h.absurd C.ro hk).elim
 
 /-- A linear op before the readout reading a produced tensor is a square layer: a gauge and two sizes. -/
@@ -749,6 +757,7 @@ theorem square_reader {k : ℕ} {y : GOp} (hy : c.ops[k]? = some y) (hk : k < C.
     rw [(List.cons.inj (h2.symm.trans hin)).1, ht] at h6
     cases h6
   | square h1 _ _ h4 h5 h6 => exact ⟨_, _, _, _, h1, h6, h4, h5⟩
+  | norm h1 => exact absurd (h1.symm.trans hkind) (by decide)
   | readout h => exact (h.absurd C.ro hk).elim
 
 /-- A chain gradient row's tensor has one canonical gradient term whose `Exp.lin` at every point is the sum of the
@@ -822,7 +831,7 @@ theorem live : ∀ k i x d, c.ops[i]? = some x → Reads c x.out → c.ops.lengt
           ∀ y : ℕ → ℝ, Exp.lin y G = ((dx.atoms p.gainAtoms).map fun q => evalR (gaugeOf c p q) y).sum :=
         live k k' y dx hy (hr.down (.step .refl hy (by simp [hyin]))) (by omega) hdx
       rw [gradTerms_succ, hs, hrd]
-      rcases hcon with ⟨hkind, kk, f, hfn, rfl⟩ | ⟨hkind, rfl⟩ | ⟨hkind, q, j, hq, hm, hpq, rfl, hj⟩
+      rcases hcon with ⟨hkind, kk, f, hfn, rfl⟩ | ⟨hkind, rfl⟩ | ⟨hkind, q, j, hq, hm, hpq, rfl, hj⟩ | hkind
       · cases hch with
         | vjp h =>
           obtain ⟨G, hG, -, hGv⟩ := hdx' h
@@ -838,7 +847,7 @@ theorem live : ∀ k i x d, c.ops[i]? = some x → Reads c x.out → c.ops.lengt
         · rw [Exp.lin_add, Exp.lin_one, zero_add, hGv]
       · obtain ⟨q', a, v, w, hq', ha, hin, hout⟩ := C.square_reader hy hk' hkind hyin (produced_out hxm)
         obtain rfl : q' = q := Option.some.inj (hq'.symm.trans hq)
-        have hj' : p.instrs[j]? = some (Instr.mk (C.s.prog.mats.idxOf q') true (C.s.prog.params.idxOf q') dx) := by
+        have hj' : p.instrs[j]? = some (Instr.mk (C.s.prog.mats.idxOf q') true (C.s.prog.params.idxOf q') dx false) := by
           rw [C.instrs_eq]
           exact hj
         cases hch with
@@ -852,14 +861,17 @@ theorem live : ∀ k i x d, c.ops[i]? = some x → Reads c x.out → c.ops.lengt
             rfl
           · have hjl : C.sF.prog.instrs.length ≤ j := by
               by_contra hlt
-              obtain ⟨m, sc, e, he, -⟩ := C.f.instrs j (by omega)
+              obtain ⟨i, he, hok⟩ := C.f.instrs j (by omega)
               rw [getElem?_prefix C.B.le.instrs he] at hj
               cases hj
-            obtain ⟨m, sc, e, he, hbel, -⟩ := C.B.binstrs j hjl (List.getElem?_eq_some_iff.1 hj).1
+              have h := (hok.2 rfl).1
+              simp at h
+            obtain ⟨i, he, hbel, -⟩ := C.B.binstrs j hjl (List.getElem?_eq_some_iff.1 hj).1
             rw [hj] at he
             cases he
             rw [hTv, hGv, Expr.atoms, Prog.gainAtoms, hj', List.map_cons, List.sum_cons, atoms_below _ hbel,
               C.gaugeOf_idx hpq]
+      · exact absurd hkind ((C.f.done k' y (List.getElem?_eq_some_iff.1 hy).1 hy).nonorm C.pm)
 
 end Compiled
 
@@ -869,11 +881,11 @@ variable {c : Cert} {p : Prog}
 
 /-- A chain row's `bwdForm` is, at every point and up to its dropped axis constant, the sum of its base constants'
     gauge forms. -/
-theorem bwdForm_eval {t : String} (hc : compile c = .ok p) (hr : Reads c t) {row : Row}
+theorem bwdForm_eval {t : String} (hc : compile c = .ok p) (hpl : p.plain = true) (hr : Reads c t) {row : Row}
     (hrow : p.rows.find? (fun r => r.tensor == t && r.backward) = some row) (hch : Chain p row.expr) :
     ∃ f, bwdForm c t = some f ∧
       ∀ y, evalR f y = ((row.expr.atoms p.gainAtoms).map fun q => evalR (gaugeOf c p q) y).sum := by
-  obtain ⟨C⟩ := compiled hc
+  obtain ⟨C⟩ := compiled hc hpl
   have hrows : p.rows = rowsOf C.s := (congrArg Prog.rows C.hp :)
   rw [hrows, find?_rowsOf] at hrow
   obtain ⟨d, hd, rfl⟩ := Option.map_eq_some_iff.1 hrow
@@ -883,11 +895,11 @@ theorem bwdForm_eval {t : String} (hc : compile c = .ok p) (hr : Reads c t) {row
 
 /-- **The row tie (O34).** A chain row's `bwdForm` moves between LP points exactly as its base constants' gauges.
     The seed is `Exp.one` at every point (`out_g0`): the open order-one-logit gap. -/
-theorem row_tie {t : String} (hc : compile c = .ok p) (hr : Reads c t) {row : Row}
+theorem row_tie {t : String} (hc : compile c = .ok p) (hpl : p.plain = true) (hr : Reads c t) {row : Row}
     (hrow : p.rows.find? (fun r => r.tensor == t && r.backward) = some row) (hch : Chain p row.expr) :
     ∃ f, bwdForm c t = some f ∧ ∀ y, evalR f y - evalR f (solved c) =
       ((row.expr.atoms p.gainAtoms).map fun q => evalR (gaugeOf c p q) y - evalR (gaugeOf c p q) (solved c)).sum := by
-  obtain ⟨f, hf, hfe⟩ := bwdForm_eval hc hr hrow hch
+  obtain ⟨f, hf, hfe⟩ := bwdForm_eval hc hpl hr hrow hch
   refine ⟨f, hf, fun y => ?_⟩
   rw [hfe, hfe]
   generalize row.expr.atoms p.gainAtoms = l
@@ -899,17 +911,17 @@ theorem row_tie {t : String} (hc : compile c = .ok p) (hr : Reads c t) {row : Ro
 
 /-- **The row tie as a gain.** n^(change of `bwdForm`) is the row's factor in the `gaugeGain` program `ub_lift`
     bounds. -/
-theorem row_tie_gain {t : String} (hc : compile c = .ok p) (hr : Reads c t) {row : Row}
+theorem row_tie_gain {t : String} (hc : compile c = .ok p) (hpl : p.plain = true) (hr : Reads c t) {row : Row}
     (hrow : p.rows.find? (fun r => r.tensor == t && r.backward) = some row) (hch : Chain p row.expr) (y : ℕ → ℝ)
     (n : ℕ) : ∃ f, bwdForm c t = some f ∧ ((max n 1 : ℕ) : ℝ) ^ (evalR f y - evalR f (solved c)) =
       row.expr.facK (gaugeGain c p y n) (p.gainK (gaugeGain c p y n)) := by
-  obtain ⟨f, hf, hΔ⟩ := row_tie hc hr hrow hch
+  obtain ⟨f, hf, hΔ⟩ := row_tie hc hpl hr hrow hch
   refine ⟨f, hf, ?_⟩
   rw [Expr.facK_atoms (gaugeGain c p y n) (Prog.gainK_atoms p _) row.expr, hΔ y]
   exact (prod_rpow (by exact_mod_cast Nat.lt_of_lt_of_le one_pos (le_max_right n 1)) _ _).symm
 
 /-- **The row tie on the marked ops.** Each op `limitOps` marks backward has a chain row, so `row_tie_gain` applies. -/
-theorem row_tie_marked {i : ℕ} (hc : compile c = .ok p) (hi : (limitOps c .backward)[i]? = some true)
+theorem row_tie_marked {i : ℕ} (hc : compile c = .ok p) (hpl : p.plain = true) (hi : (limitOps c .backward)[i]? = some true)
     (hr : ∀ g, c.ops[i]? = some g → ∀ t ∈ g.ins, Reads c t) (y : ℕ → ℝ) (n : ℕ) :
     ∃ g t row f, c.ops[i]? = some g ∧ g.ins = [t] ∧
       p.rows.find? (fun r => r.tensor == t && r.backward) = some row ∧ bwdForm c t = some f ∧
@@ -922,7 +934,7 @@ theorem row_tie_marked {i : ℕ} (hc : compile c = .ok p) (hi : (limitOps c .bac
       exact bwdOk_chain j (Prog.bwdHom_ok hj)
     · rw [he]
       exact Chain.seed k
-  obtain ⟨f, hf, h⟩ := row_tie_gain hc (hr g hg t (by simp [hin])) hfind hch y n
+  obtain ⟨f, hf, h⟩ := row_tie_gain hc hpl (hr g hg t (by simp [hin])) hfind hch y n
   exact ⟨g, t, row, f, hg, hin, hfind, hf, h⟩
 
 end TensorEngine.Core.Netsor

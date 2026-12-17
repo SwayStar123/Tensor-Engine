@@ -491,6 +491,7 @@ formal/TensorEngine/Core/Nest.lean
 formal/TensorEngine/Core/NestApi.lean
 formal/TensorEngine/Core/Netsor.lean
 formal/TensorEngine/Core/NetsorLimit.lean
+formal/TensorEngine/Core/NetsorTerm.lean
 formal/TensorEngine/Core/NetsorTrain.lean
 formal/TensorEngine/Core/Overlap.lean
 formal/TensorEngine/Core/Parity.lean
@@ -1564,6 +1565,7 @@ formal/TensorEngine/Proofs/Core/NetsorDenote.lean
 formal/TensorEngine/Proofs/Core/NetsorGain.lean
 formal/TensorEngine/Proofs/Core/NetsorLift.lean
 formal/TensorEngine/Proofs/Core/NetsorLimit.lean
+formal/TensorEngine/Proofs/Core/NetsorNorm.lean
 formal/TensorEngine/Proofs/Core/NetsorPivots.lean
 formal/TensorEngine/Proofs/Core/NetsorReadout.lean
 formal/TensorEngine/Proofs/Core/NetsorReg.lean
@@ -1573,6 +1575,7 @@ formal/TensorEngine/Proofs/Core/NetsorRowTie.lean
 formal/TensorEngine/Proofs/Core/NetsorSeed.lean
 formal/TensorEngine/Proofs/Core/NetsorShape.lean
 formal/TensorEngine/Proofs/Core/NetsorSound.lean
+formal/TensorEngine/Proofs/Core/NetsorTermEval.lean
 formal/TensorEngine/Proofs/Core/NetsorTie.lean
 formal/TensorEngine/Proofs/Core/NetsorTrain.lean
 formal/TensorEngine/Proofs/Core/NetsorTrainBackward.lean
@@ -4479,10 +4482,12 @@ tensor_engine/defn/key_sum.py
 tensor_engine/defn/keys.py
 tensor_engine/defn/laws.py
 tensor_engine/defn/layout.py
+tensor_engine/defn/lipschitz.py
 tensor_engine/defn/mask.py
 tensor_engine/defn/matrix.py
 tensor_engine/defn/memo.py
 tensor_engine/defn/movement.py
+tensor_engine/defn/netsor_row.py
 tensor_engine/defn/normalise.py
 tensor_engine/defn/pointwise.py
 tensor_engine/defn/program.py
@@ -5161,6 +5166,7 @@ tests/test_moving_beta_bound.py
 tests/test_muon_rank.py
 tests/test_muon_susceptibility.py
 tests/test_netsor.py
+tests/test_netsor_row.py
 tests/test_nondegeneracy.py
 tests/test_nonfinite_readings.py
 tests/test_norm_eps_dominance.py

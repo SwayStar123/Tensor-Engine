@@ -11,7 +11,6 @@ from ..capture import join_scaled, leading_indices
 from ..errors import DerivationError
 from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
-from ..lipschitz import OpBound
 from ..defn import pointwise, term
 from ..defn import rules as exponents
 from .base import (Dependence, Primitive, Sums, equal, rescaled, weight_std,
@@ -123,16 +122,6 @@ class Lerp(Primitive):
         return a.where((a == 0) & (b == 0), float("nan"))
 
     # ----- execution -------------------------------------------------------------------------------------------------
-    def lipschitz(self, op, xs, weight, ctx):
-        # y - y' = (1 - w)(a - a') + w (b - b') + (w - w')(b' - a') entrywise, with |w| <= W (its largest entry)
-        a, b = xs
-        norm = "max" if a.norm == b.norm == "max" else "rms"
-
-        def size(n):
-            return (1 + weight) * a.size_in(n) + weight * b.size_in(n)
-        return OpBound((norm, norm), (1 + weight, weight), size(norm), norm,
-                       weight=a.size_in(norm) + b.size_in(norm), also={"max": size("max")})
-
     def first_step(self, op, xs, y, sc):
         from ..use_kernels import mean_offdiagonal
         from ..step_constants import (GradientLaw, Stat, StepRule, affine_gaussian_moments, dense_columns,

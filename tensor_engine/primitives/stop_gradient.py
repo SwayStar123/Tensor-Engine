@@ -14,7 +14,6 @@ from dataclasses import replace
 
 from ..objectives import CROSS_ENTROPY
 from ..graph import DENSE, Graph, Tensor
-from ..lipschitz import scaled
 from ..overlap import Carry, Role
 from ..defn import pointwise, term
 from ..defn import rules as exponents
@@ -90,12 +89,6 @@ class StopGradient(BaseValue, Primitive):
         return step.constants[0]
 
     # ----- execution -------------------------------------------------------------------------------------------------
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        return scaled(xs[0])                          # the identity forward
-
     def scalar_function(self, op):
         return ()
 

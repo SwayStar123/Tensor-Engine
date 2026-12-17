@@ -125,8 +125,8 @@ theorem Tape.converge {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateId
 def Term.Below (d R a : ℕ) : Term → Prop
   | .row j | .mom j => j < a
   | .rowR j | .momR j => j + R ≤ a
-  | .c _ | .lr _ => True
-  | .act _ e | .neg e => e.Below d R a
+  | .c _ | .lr _ | .lit _ => True
+  | .act _ e | .neg e | .smap _ e => e.Below d R a
   | .vjp _ x y | .add x y | .mul x y => x.Below d R a ∧ y.Below d R a
   | .sum e | .loss e => e.Below d d a
 
@@ -139,8 +139,8 @@ theorem Term.eval_congr {a : ℕ} {m m' : ℕ → ℝ} (hm : ∀ j < a, m j = m'
   | rowR j => exact fun hu h r hr => hu _ (by simp only [Term.Below] at h <;> omega)
   | mom j => exact fun _ h _ _ => hm j h
   | momR j => exact fun _ h r hr => hm _ (by simp only [Term.Below] at h <;> omega)
-  | c _ | lr _ => exact fun _ _ _ _ => rfl
-  | act k e ih | neg e ih => exact fun hu h r hr => by simp only [Term.eval, ih hu h r hr]
+  | c _ | lr _ | lit _ => exact fun _ _ _ _ => rfl
+  | act k e ih | neg e ih | smap k e ih => exact fun hu h r hr => by simp only [Term.eval, ih hu h r hr]
   | vjp k x y ihx ihy | add x y ihx ihy | mul x y ihx ihy =>
     exact fun hu h r hr => by simp only [Term.eval, ihx hu h.1 r hr, ihy hu h.2 r hr]
   | sum e ih =>
@@ -329,10 +329,11 @@ def Prog.NoKink : Prop :=
   (p.tape μ.dOut).NoKink μ ∧ ∀ r ∈ p.rows, ∀ᵐ ξ ∂(stdPi (p.denote μ).K), ¬ (p.lower μ.dOut r.expr).Kinked μ
     (coord ((p.denote μ).row (p.denote μ).K ξ)) (coord fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).mstar b) 0
 
-theorem Prog.stage_gvar (hF : p.forward ≤ p.instrs.length) {k : ℕ} {i : Instr} (hk : p.instrs[k]? = some i) :
-    (p.tape μ.dOut).stages[p.gStage μ.dOut k]? = some (.gvar i.mat i.tr i.scale (p.lower μ.dOut i.input)) := by
+theorem Prog.stage_instr (hF : p.forward ≤ p.instrs.length) {k : ℕ} {i : Instr} (hk : p.instrs[k]? = some i) :
+    (p.tape μ.dOut).stages[p.gStage μ.dOut k]? = some (if i.mom then Stage.mom (p.mats.length + p.vectors μ)
+      (p.lower μ.dOut i.input) else .gvar i.mat i.tr i.scale (p.lower μ.dOut i.input)) := by
   have hkl := (List.getElem?_eq_some_iff.1 hk).1
-  simp only [Prog.tape, Prog.gStage]
+  simp only [Prog.tape, Prog.gStage, Prog.vectors]
   by_cases hkF : k < p.forward
   · rw [ite_eq_left hkF, List.append_assoc, List.append_assoc, List.getElem?_append_right (by simp),
       List.getElem?_append_left (by simp <;> omega)]
@@ -343,6 +344,18 @@ theorem Prog.stage_gvar (hF : p.forward ≤ p.instrs.length) {k : ℕ} {i : Inst
     rw [show p.forward + (p.vecs.length + μ.dOut + μ.dOut + k - (p.vecs.length + μ.dOut + min p.forward
       p.instrs.length + μ.dOut)) = k by omega, hk]
     rfl
+
+theorem Prog.stage_gvar (hF : p.forward ≤ p.instrs.length) {k : ℕ} {i : Instr} (hk : p.instrs[k]? = some i)
+    (hm : i.mom = false) :
+    (p.tape μ.dOut).stages[p.gStage μ.dOut k]? = some (.gvar i.mat i.tr i.scale (p.lower μ.dOut i.input)) := by
+  rw [Prog.stage_instr μ p hF hk, hm]
+  rfl
+
+theorem Prog.stage_mom (hF : p.forward ≤ p.instrs.length) {k : ℕ} {i : Instr} (hk : p.instrs[k]? = some i)
+    (hm : i.mom = true) :
+    (p.tape μ.dOut).stages[p.gStage μ.dOut k]? = some (.mom (p.mats.length + p.vectors μ) (p.lower μ.dOut i.input)) := by
+  rw [Prog.stage_instr μ p hF hk, hm]
+  rfl
 
 theorem Prog.stage_y {r : ℕ} (hr : r < μ.dOut) (hF : p.forward ≤ p.instrs.length) :
     (p.tape μ.dOut).stages[p.yStage μ.dOut r]? = some (.mom (p.mats.length + p.vectors μ)
@@ -394,5 +407,18 @@ theorem Prog.rows_converge {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : R
         p.rowMap μ r₂.expr (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).mstar b)
         ((p.denote μ).row (p.denote μ).K ξ) ∂(stdPi (p.denote μ).K)) :=
   Tape.converge hI hℓ hk.1 hP _ _ (hk.2 r₁ h₁) (hk.2 r₂ h₂)
+
+theorem Prog.plain_instr {p : Prog} (h : p.plain = true) {k : ℕ} {i : Instr} (hk : p.instrs[k]? = some i) :
+    i.mom = false ∧ i.input.plain = true := by
+  simp only [Prog.plain, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at h
+  exact h.1.2 i (List.mem_of_getElem? hk)
+
+theorem Prog.plain_readout {p : Prog} (h : p.plain = true) : p.readout.plain = true := by
+  simp only [Prog.plain, Bool.and_eq_true] at h
+  exact h.1.1
+
+theorem Prog.plain_row {p : Prog} (h : p.plain = true) {r : Row} (hr : r ∈ p.rows) : r.expr.plain = true := by
+  simp only [Prog.plain, Bool.and_eq_true, List.all_eq_true] at h
+  exact h.2 r hr
 
 end TensorEngine.Core.Netsor

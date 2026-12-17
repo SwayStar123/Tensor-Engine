@@ -388,11 +388,17 @@ class _Interpreter:
         return next(v.tensor.shape[_axis(v, lab)] for v in args if lab in dict(v.axes))
 
 
+def is_run(lab) -> bool:
+    """Whether a label binds the axes the others leave (`_spread`): an unplaced one, or a position label with neither
+    dim nor width."""
+    return lab.sort == POSITION and lab.dim is None and lab.width is None
+
+
 def _spread(tensor, labels) -> _Value:
     """Bind each label to its axes: one each, a position label of ``width`` axes its width. A run (an unplaced label,
     or a position label with neither dim nor width) holds what the others leave: at most one, and nothing is left over
     without one."""
-    run = [lab.sort == POSITION and lab.dim is None and lab.width is None for lab in labels]
+    run = [is_run(lab) for lab in labels]
     rest = tensor.dim() - sum(lab.width or 1 for lab, r in zip(labels, run) if not r)
     if len(set(labels)) != len(labels) or rest < 0 or sum(run) > 1 or rest and not any(run):
         raise ValueError(f"a tensor of {tensor.dim()} axes does not fit its labels {[lab.name for lab in labels]}")

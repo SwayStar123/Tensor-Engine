@@ -217,6 +217,7 @@ class Buf(Term):
     floor: str | None = None    # its entries' stated floor (`POSITIVE`, `NONNEGATIVE`; None: any finite)
     recorded: object = None     # values holding every entry it reads (a runtime selection's source), else None
     moving: bool = False        # updated between training steps (not held fixed like the batch)
+    whole: Callable | None = None   # ctx -> values holding every entry it reads at any extent (None: ``value``'s)
 
 
 @dataclass(frozen=True, eq=False)
