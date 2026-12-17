@@ -265,9 +265,6 @@ class Act(BaseValue, Primitive):
     def overlap_carry(self, op, i):
         return Carry(Role.SAME) if ACTIVATIONS[op.attrs["fn"]].preserves_values else None
 
-    def order_preserving(self, op, dim):
-        return ACTIVATIONS[op.attrs["fn"]].strictly_monotone
-
     def invariance(self, op, out, copies):
         # an activation returning its input unchanged passes every change as it is
         return [passes(out, ALL if ACTIVATIONS[op.attrs["fn"]].preserves_values else ())]
@@ -294,11 +291,6 @@ class Act(BaseValue, Primitive):
     def dependence(self, op):
         # a function of its one input at each coordinate (the input's law: the activation rules' Gaussian reading)
         return Dependence()
-
-    def flat_at(self, op, values, graph):
-        # phi'(c) == 0 exactly and as executed in every dtype
-        c, act = values[0], ACTIVATIONS[executed(op)]
-        return [c is not None and all(act.derivative_vanishes(x, dtype) for x, dtype in c.points())], False
 
     def init_parity(self, op, xs, sweep):
         return xs[0] if ACTIVATIONS[op.attrs["fn"]].odd else provenance.par_generic(xs[0])

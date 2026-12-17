@@ -71,7 +71,6 @@ class SinkSoftmax(Primitive):
         return IndexMap((scores,), None)
 
     assumes = (SPREAD_ATTENTION,)
-    normalises = (softmax.VISIBLE, (0,))       # the sink logit, its parameter, is one more trained logit
 
     builders = ("sink_softmax",)
 
@@ -144,9 +143,6 @@ class SinkSoftmax(Primitive):
 
     def dependence(self, op):
         return Dependence()     # as softmax
-
-    def logits(self, op):
-        return op.inputs[0]
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
@@ -346,4 +342,3 @@ def sink_softmax(scores, sink, causal: bool = False):
     lead = scores.shape[1:-2]
     slot = sink.reshape((1,) + tuple(lead) + (1, 1)).expand(scores.shape[:-1] + (1,))
     return torch.softmax(torch.cat([scores, slot], dim=-1), dim=-1)[..., :-1]
-

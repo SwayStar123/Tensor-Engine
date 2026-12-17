@@ -52,7 +52,7 @@ from ..defn import term
 from ..index_maps import IndexMap, Map
 from .base import (AT_LEAST, EXACT, PARAM, PREMISED, Accumulation, Base, BaseValue, Dependence, Premise, Primitive,
                    Sums, UnsupportedFirstStepError, backward_coherence, rescaled, sign_symmetric_draw, stored_std,
-                   weight_gradient, weight_std, use_positions, unmasked)
+                   weight_gradient, weight_std, use_positions)
 from .base import forward_accumulation
 from .gaussian_input import covariance_moments, gaussian_widths, shared_map_input
 
@@ -141,7 +141,6 @@ class Pool(BaseValue, Primitive):
     unit_constant = False
 
     assumes = (SPREAD_POOLING, PRODUCT_CHANGE_MOMENTS)
-    normalises = (SIZE, (1,))                   # the bias, its parameter, adds to the logits
 
     builders = ("pool",)
 
@@ -271,10 +270,6 @@ class Pool(BaseValue, Primitive):
             return ()
         return ((0, 1),) + (((0, PARAM),) if op.param is not None else ())
 
-    def flat_at(self, op, values, graph):
-        # one slot a block: the output reads no logit, nor the bias added to them
-        return [False, one_slot(op)], one_slot(op) and op.param is not None
-
     def carried(self, op):
         return () if op.attrs["overlap"] else op.inputs[:1]    # per channel (overlap: two halves into one)
 
@@ -289,12 +284,6 @@ class Pool(BaseValue, Primitive):
                           logits=op.inputs[1], across_moment=True, means=(0,))
 
     # ----- structural zeros: sum_j w_j v_j, w = softmax(z + B) is never zero ------------------------------------------
-    def divisor_nonzero(self, op, z, step=None):
-        """A block's softmax sum: nonzero unless all its logits are masked (-inf; an unknown one is taken finite)."""
-        if step is None:
-            return unmasked(op.inputs[1])
-        return _slots(op, step)[3].any(2)
-
     def changes(self, op, d, z0, z1, dp, pz0):
         if not (self.divisor_nonzero(op, z0) and self.divisor_nonzero(op, z1)):
             return True
@@ -732,17 +721,6 @@ def _sources(t: Tensor) -> set:
     return ({x for x in (t, *(i for op in ops for i in op.inputs)) if x.producer is None} |
             {op.param.name for op in ops if op.param is not None})
 
-
-def _slots(op, step):
-    """Each output's pool slots (`blocks`): which value and logit entry each slot copies, which values are not exact
-    zeros and which logits are not -inf."""
-    from .dependence import copies, gather_constants
-    ratio, overlap = step.ctx.size(op.attrs["block"]), op.attrs["overlap"]
-    (value_index, _), inserted = copies(lambda xs: blocks(*xs, ratio, None, overlap)[0], step.shapes)
-    values = gather_constants([value_index], inserted, step.constants[:1]) != 0
-    (_, logit_index), inserted = copies(lambda xs: blocks(*xs, ratio, None, overlap)[1], step.shapes)
-    finite = gather_constants([logit_index], inserted, step.constants[1:]) != float("-inf")
-    return value_index, values, logit_index, finite
 
 
 def pool(values, logits, ratio: int, bias=None, overlap: bool = False):

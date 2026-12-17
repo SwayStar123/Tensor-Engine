@@ -1478,7 +1478,7 @@ def check_normalises(site: Site):
     """`Primitive.normalises` (default None): an op whose output is a distribution along some axis at a moved point,
     summing to one or less a hidden mass (a sink's, `_shared_divisor_axes`), declares the normalisation it is (a
     declared one is not probed: its count and logits are theory's)."""
-    if of(site.op).normalises is not None or not site.free:
+    if of(site.op).normalises(site.op) is not None or not site.free:
         return None
     w = None if site.w is None else site.w + noise_like(site.w, torch.Generator().manual_seed(18))
     xs = other_point(site, torch.Generator().manual_seed(18))

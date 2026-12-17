@@ -96,3 +96,123 @@ def normalise(x):
                   If(CENTRED, claim("LAYER_NORM_BACKWARD", **args), claim("RMS_NORM_BACKWARD", **args)))
         return x.pull(through_floor(grad))
     return Transfer(value, change, pull, (BOUNDED_RADIAL_SHARE,), broadcast(through_floor(L2_SHIFT)), _stated)
+
+
+@fact
+def sites(out):
+    return tuple(t for t in term.walk(out, bodies=False) if core(t) is not None)
+
+
+@fact
+def projected(out):
+    """Output projection, as distinct from a projection inside a logit."""
+    from .laws import radial
+    return radial(out.step if isinstance(out, term.Fold) else out, term.Term)
+
+
+@fact
+def statistic(out):
+    """The one statistic to validate, even below a contraction."""
+    from .laws import radial
+    found = sites(out)
+    return radial(found[0], term.Term) if len(found) == 1 else None
+
+
+@fact
+def at_rest(defn):
+    """For an interpolated write test the projection at zero step: its numerator is the incoming state.
+    The coefficient may vanish even with a nonzero branch. This is not a zero test of the branch alone."""
+    from dataclasses import replace
+    from .fold import write
+    out = defn.out
+    if isinstance(out, term.Fold) and (pair := write(out)) and pair[1] is not None:
+        r = projected(out)
+        x = out.stream
+        square = replace(r.square, arg=term.co("sq", x))
+        return term.Defn(term.co("mul", x, term.co("rsqrt", term.co("add", square, r.floor))))
+    return defn
+
+
+def trailing(r):
+    if r and r.square.groups == 1 and None not in r.dims and r.source.labels[-len(r.dims):] == r.square.over:
+        return r.dims
+
+
+def multiple(op, out, over):
+    from .. import core as verified
+    from ..primitives.base import unknown_value
+    from . import bounds
+    from .scalar import _number
+    if not verified.available():
+        return False
+    match out:
+        case term.Co(fn="mul", args=(term.Input(index=0), term.Fac())):
+            return bounds.known_scale(op, out)
+    r = projected(out)
+    if not (r and not r.centred and isinstance(r.source, term.Input) and r.source.index == 0 and trailing(r) == over):
+        return False
+    for g in r.gains:
+        if isinstance(g, term.Param):
+            if op.param.zero_init or unknown_value(op) is not None or op.value_mapped:
+                return False
+        elif callable(g.value) or bounds._ask(f"mul {_number(g.value)} 1 1 1 0 _ 0 0 0")[3] != "1":
+            return False
+    return True
+
+
+def measure(r, op, xs, w, ctx):
+    """Evaluate the numerator in float64, keeping one entry per group rather than broadcasting the statistic."""
+    import torch
+    from types import SimpleNamespace
+    from ..errors import UnsupportedMeasurementError
+    from ..torch_ops import per_group
+    from .run import node_value
+
+    if w is None and any(isinstance(n, term.Param) for n in term.walk(r.source)):
+        raise UnsupportedMeasurementError(f"{op.output.name}: its renormalised sum reads its step, which the "
+                                          "executor does not read")
+    double = SimpleNamespace(dtype=torch.float64, factor=lambda op: ctx.factor(op))
+    x = node_value(r.source, r.source, op, [a.double() for a in xs], None if w is None else w.double(), double)
+    axes, split = grouping(r, x)
+    floor = 0.0
+    if r.centred:
+        # Centring n entries in the recorded dtype errs by at most n u max|x| per entry.
+        size = per_group(x.abs(), axes, split, lambda g, ds: g.amax(ds, keepdim=True))
+        floor = (x.numel() // size.numel() * torch.finfo(xs[r.source.index].dtype).eps / 2 * size) ** 2
+
+    def reduce(g, ds):
+        if r.centred:
+            g = g - g.mean(ds, keepdim=True)
+        return (torch.sum if r.summed else torch.mean)(g.square(), ds, keepdim=True)
+
+    return per_group(x, axes, split, reduce), r.against(op), floor
+
+
+def grouping(r, x):
+    from .run import _axes_over, _flat, _spread
+    value = _spread(x, r.source.labels)
+    axes = _axes_over(value, r.square.over)
+    if r.square.groups == 1:
+        return axes, None
+    feature = next(l for l in r.square.over if l.sort == term.FEATURE)
+    return axes, (_flat(value).index(feature), r.square.groups)
+
+
+def tangential(r, use):
+    import torch
+    from ..torch_ops import per_group
+    if r is None or r.centred:
+        return None
+    x = use.inputs[r.source.index].double()
+    axes, split = grouping(r, x)
+
+    def total(t):
+        return per_group(t, axes, split, lambda g, ds: g.sum(ds, keepdim=True).expand_as(g))
+
+    with torch.no_grad():
+        # At ones, execution returns the applied gain times a scalar per group, which cancels.
+        u = use.run([torch.ones_like(use.inputs[r.source.index])]).double() * use.grad.double()
+    norm_u, norm_x = total(u * u), total(x * x)
+    fraction = (total((u - total(u * x) / norm_x * x) ** 2) / norm_u).sqrt()
+    fraction = torch.where(norm_x > 0, fraction, 1.0)
+    return torch.where(norm_u > 0, fraction, torch.nan), int(total(torch.ones_like(x)).flatten()[0])

@@ -87,7 +87,9 @@ class Sinkhorn(Primitive):
     unit_constant = False
     layout_preserving = True
     assumes = (BOUNDED_LOGITS,)
-    normalises = (ROWS, (0,))           # alternating row and column normalisations of exp(logits), rows = cols
+
+    def normalises(self, op):
+        return op.attrs["rows"].size, (0,)
 
     def defn(self, op):
         """softmax(x) + eps over the columns, its columns normalised, then iters - 1 rounds normalising the rows and the

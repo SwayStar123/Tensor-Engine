@@ -28,8 +28,7 @@ from ..graph import Graph, Tensor
 from ..defn import rules as exponents
 from ..defn.mask import Inverted, NOISE_CHANNEL, masked, probability
 from ..defn import pointwise, term
-from .base import (NARROWED, ZERO, Dependence, Primitive, Sums, rescaled,
-                   weights_logits)
+from .base import (NARROWED, ZERO, Dependence, Primitive, Sums, rescaled)
 
 Per = Literal["coordinate", "example"]
 PER = get_args(Per)
@@ -107,9 +106,6 @@ class Dropout(Primitive):
 
     def dependence(self, op):
         return Dependence()     # a mask drawn independently of every source
-
-    def logits(self, op):
-        return weights_logits(op.inputs[0])    # the mask's departure is independent of every source
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # odd in x; the mask is independent of every source

@@ -45,7 +45,6 @@ ITER_TOL = 'todo: calibrated tolerance bands; an iteration convergence band, not
 KNOWN_MISS = 'a listed known miss (tests/known_misses.py) xfailed by hand; XPASS fails'
 KRONECKER = '#451: Kronecker exponents typed float, rationalised two ways'
 MC_TOL = 'todo: calibrated tolerance bands; a hand-picked band on a Monte Carlo statistic'
-MISPLACED = "todo: a measurement hook in base.py's rule region; move it below the execution marker"
 MODULE_CONST = 'a numeric module constant (execution, report or evaluator value), not an exact quantity'
 NEW_ATTR = 'todo: an attrs default surfaced by the rework (optional key or dead default: classify)'
 NEW_TOL = 'todo: calibrated tolerance bands; a hand-picked band on a value drawn through a helper'
@@ -148,11 +147,8 @@ BENIGN: tuple[Site, ...] = (
     Site('float-equality', 'tensor_engine/primitives/norm.py', 'Norm.norm', 'constant_gain != 1.0', 1, EXACT_GUARD),
     Site('float-equality', 'tensor_engine/primitives/pool.py', 'Pool.first_step', 'weight_std(op, sc.ctx) != 0.0', 1,
          EXACT_GUARD),
-    Site('float-equality', 'tensor_engine/primitives/pool.py', '_slots',
-         "gather_constants([logit_index], inserted, step.constants[1:]) != float('-inf')", 1, INF),
     Site('float-equality', 'tensor_engine/primitives/rope.py', 'Rope.rope', 'base != ROPE_BASE', 1, EXACT_GUARD),
     Site('float-equality', 'tensor_engine/primitives/score_bias.py', 'ScoreBias.predict', 'std == 0.0', 1, EXACT_GUARD),
-    Site('float-equality', 'tensor_engine/primitives/softmax.py', 'readable', "constants != float('-inf')", 1, INF),
     Site('float-equality', 'tensor_engine/step_constants.py', 'ParamStep.ratio_closure', 'self.share != 0.0', 1,
          EXACT_GUARD),
     Site('float-equality', 'tensor_engine/step_constants.py', '_compose', 'g.rms == 0.0', 1, EXACT_GUARD),
@@ -476,10 +472,6 @@ DEFECTS: tuple[Site, ...] = (
     Site('numeric-in-derivation', 'tensor_engine/primitives/dependence.py', 'copies', 'torch.randperm', 1, REACHED),
     Site('numeric-in-derivation', 'tensor_engine/primitives/keymask.py', 'Visibility.mask', 'np.random.default_rng', 1,
          REACHED),
-    Site('numeric-in-derivation', 'tensor_engine/primitives/norm.py', 'Norm.eps_statistic', 'import torch', 1,
-         MISPLACED),
-    Site('numeric-in-derivation', 'tensor_engine/primitives/norm.py', 'Norm.tangential_fraction', 'import torch', 1,
-         MISPLACED),
     Site('ruff-F401', 'tensor_engine/claims/gaussian.py', '<module>', '`.core.F` imported but unused', 1, UNUSED),
     Site('ruff-F401', 'tensor_engine/claims/gaussian.py', '<module>', '`.core.PROBABILITY` imported but unused', 1,
          UNUSED),

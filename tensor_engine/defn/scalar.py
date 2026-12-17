@@ -422,6 +422,9 @@ def _measure(request, nodes, step):
 def divisor(op, defn, z, step):
     if not core.available():
         return False
+    from .rows import pooled_guard
+    if (guard := pooled_guard(op, defn, step)) is not None:
+        return guard
     precision = str(getattr(step.ctx, "dtype", "exact")).split(".")[-1] if step else "exact"
     nodes, request, global_facts = _guard(op, defn, tuple(map(bool, z)), precision)
     if step is None or global_facts.floor:

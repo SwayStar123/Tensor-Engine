@@ -18,6 +18,7 @@ from . import contractions, term
 from .memo import term_for
 from .run import is_run, node_value
 from .structure import core
+from .normalise import sites
 
 W = "W"     # the parameter's source key
 
@@ -124,7 +125,7 @@ class _Walk:
         self.states: dict[int, _State] = {}
 
     def bound(self, out) -> OpBound:
-        self.normalisers = len(_normalisers(out))
+        self.normalisers = len(sites(out))
         for node in term.walk(out, bodies=False):
             self.states[id(node)] = self.rule(node)
         s = self.states[id(out)]
@@ -374,16 +375,12 @@ class _Walk:
         return _entrywise(x, const(a.lipschitz), size(x.size, ones), size(x.top, UNIT_BOUND), x.own or cap is not None)
 
 
-def _normalisers(out) -> list:
-    return [t for t in term.walk(out, bodies=False) if core(t) is not None]
-
-
 def numerator_rms(primitive, op, xs: list, w, ctx):
     """The RMS of every group the op's one normaliser (`_Walk.normalised`) divides, of its numerator u as its term
     computes it from the executed inputs and parameter as used (torch): what ``1/rms|<op output>`` bounds from below
     (`lipschitz.measured_floors`)."""
     out = term_for(primitive, op).out
-    found = _normalisers(out)
+    found = sites(out)
     if len(found) != 1:
         raise ValueError(f"{op.kind} {op.output.name}: {len(found)} normalisers in its term, not one")
     u, square, _, _ = core(found[0])

@@ -750,7 +750,7 @@ PLANTED = [
     ("scalar_function", "norm", "scalar_function", _plant(())),
     ("dead_entries", "act", "dead_entries", _plant(False)),  # The default now detects the off piece.
     ("projects_backward", "norm", "projects_backward", _plant(False)),      # the norm's y <y, g> / n
-    ("projects_backward", "residual", "projects_backward", Primitive.projects_backward),     # the default's claim
+    ("projects_backward", "residual", "projects_backward", _plant(False)),
     ("kinked", "act", "scalar_function", _plant(())),                                      # relu's kink undeclared
     ("kinked", "add", "scalar_function", _plant((0.0,))),                                  # a kink a sum lacks
     ("noncancelling", "linear", "noncancelling", _plant(True)),
@@ -768,11 +768,11 @@ PLANTED = [
     ("flat_at", "act", "flat_at", _plant(lambda op: ([False] * len(op.inputs), False))),  # relu at -1 is flat
     ("flat_at", "linear", "flat_at", _plant(lambda op: ([True] * len(op.inputs), False))),
     ("flat_at", "depth_read", "flat_at", _plant(lambda op: ([False] * len(op.inputs), True))),  # many sources' query
-    ("normalises", "softmax", "normalises", None),                                           # the default's claim
-    ("normalises", "sink_softmax", "normalises", None),                                      # a hidden sink's mass
+    ("normalises", "softmax", "normalises", _plant(None)),
+    ("normalises", "sink_softmax", "normalises", _plant(None)),
     ("contracts_pairs", "contract", "contracts_pairs", False),
     ("copy_axes", "expand", "copy_axes", Primitive.copy_axes),                               # the default's claim
-    ("unit_l2_over", "norm", "unit_l2_over", Primitive.unit_l2_over),                        # the default's claim
+    ("unit_l2_over", "norm", "unit_l2_over", _plant(None)),
     ("noise_channel", "dropout", "noise_channel", Primitive.noise_channel),                  # the default's claim
     ("eps_moment", "norm", "eps_moment", _plant(None)),                                      # a fixed eps undeclared
     ("added_table", "offset", "added_table", Primitive.added_table),                          # a real fixed table
