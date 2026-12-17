@@ -961,6 +961,81 @@ theorem send_co (S : Setup c p y g t n D) {cs : Array Cls}
         Real.rpow_add_one hn'.ne']
       field_simp
 
+/-- On the readout, the row `a` of a map multiplying it by the unit-literal constant `b`: its share of the readout's
+    cotangent is the readout's, `b`'s exponent added. -/
+theorem ro_entry (S : Setup c p y g t n D) {cs : Array Cls}
+    (hfi : ∀ a < t.term.nodes.size, FInv c p μ y W g t a (cs.getD a default)) {k : Nat} {ls : List Nat} {fn : String}
+    {args : List Nat} (hk : k < t.term.nodes.size) (hnd : t.nd k = .co ls fn args) {a b o : Nat} (ha : a ∈ args)
+    (hb : b ∈ args) (hfo : oneOf (axAt c g t) .fixed ls = some o) {xd : ℚ} {dyT : Tensor ℝ}
+    (hdy : ∀ (cc : Coord) (h : cc o < μ.dOut), dyT cc = (n : ℝ) ^ ((xd : ℝ) + nodeMove c y g t k) * L ⟨cc o, h⟩)
+    (hδ : nodeMove c y g t k = nodeMove c y g t a + nodeMove c y g t b) {o' kk' : Nat} {e' : Expr} {x' : ℚ}
+    (hca : cs.getD a default = .ro o' kk' e' x') {e : Expr} {yy : ℚ} (he : e.isLit 1 = true)
+    (hcb : cs.getD b default = .scal e yy) {F : Tensor ℝ} (hF : ∀ cc, F cc = t.v (envOf c p μ y W g t) b cc) :
+    BInv c p μ y W g t L a (cs.getD a default) (.ro (xd + yy))
+      (boxSum (envOf c p μ y W g t).ext (ls.filter fun l => !(t.labelsOf a).contains l) fun cc => dyT cc * F cc) := by
+  have hn' : (0 : ℝ) < n := Nat.cast_pos.2 S.pos
+  have hops : ∀ a ∈ args, a < k := fun a ha => (t.evaluable_node S.ev hk).2.1 a (by simpa [Term.Node.operands, hnd])
+  obtain ⟨f, -, -, hsub⟩ := t.co_ok (t.evaluable_node S.ev hk).1 hnd
+  have hfa := hfi a ((hops a ha).trans hk)
+  have hfb := hfi b ((hops b hb).trans hk)
+  rw [hca] at hfa ⊢
+  rw [hcb] at hfb
+  have hoa := oneOf_mem hfa.1
+  obtain rfl : o' = o := oneOf_unique (by decide) hfo (hsub a ha o' hoa.1) hoa.2.1
+  refine ⟨o', kk', e', x', rfl, fun cc hc => ?_⟩
+  refine boxSum_ones _ (fun l hl => envOf_ext_unit c p μ y W g t ?_) (P := fun c' => c' o' = cc o')
+    (fun c' hc' => ?_) (fun c' l hl hc' => ?_) cc rfl
+  · obtain ⟨hl1, hl2⟩ := List.mem_filter.1 hl
+    by_contra hu
+    have := (oneOf_mem hfo).2.2 l hl1 hu
+    subst this
+    simp [hoa.1] at hl2
+  · rw [hF, hfb.2 c' ⟨0, S.pos⟩, Expr.isLit_eq he, evAt_lit, hdy c' (by rw [hc']; exact hc),
+      show (⟨c' o', _⟩ : Fin μ.dOut) = ⟨cc o', hc⟩ from Fin.ext hc', hδ]
+    push_cast
+    have key : (n : ℝ) ^ ((xd : ℝ) + (nodeMove c y g t a + nodeMove c y g t b)) *
+        (n : ℝ) ^ ((yy : ℝ) - nodeMove c y g t b) = (n : ℝ) ^ ((xd : ℝ) + yy + nodeMove c y g t a) := by
+      rw [← Real.rpow_add hn']
+      ring_nf
+    linear_combination L ⟨cc o', hc⟩ * key
+  · rw [Term.Coord.set_ne _ _ (fun h => by subst h; simp [hoa.1] at hl), hc']
+
+/-- On the readout, a map multiplying the readout row by a unit-literal constant sends the row the readout's
+    cotangent, the constant's exponent added. -/
+theorem send_co_ro (S : Setup c p y g t n D) {cs : Array Cls}
+    (hfi : ∀ a < t.term.nodes.size, FInv c p μ y W g t a (cs.getD a default)) {k : Nat} {ls : List Nat} {fn : String}
+    {args : List Nat} (hk : k < t.term.nodes.size) (hnd : t.nd k = .co ls fn args) {xd : ℚ} {dyT : Tensor ℝ}
+    (hB : BInv c p μ y W g t L k (cs.getD k default) (.ro xd) dyT)
+    {out : List (Nat × Cot)} (h : (ctxOf c g t D).send (Entries.lookup p) cs k (.ro xd) = .ok out) :
+    Rel (Trk c g t D cs) (BRel c p μ y W g t L cs) out
+      (t.send (envOf c p μ y W g t) (t.v (envOf c p μ y W g t)) k dyT) := by
+  obtain ⟨f, hf, -, -⟩ := t.co_ok (t.evaluable_node S.ev hk).1 hnd
+  have hls : t.labelsOf k = ls := by simp [Valued.labelsOf, hnd, Term.Node.labels]
+  obtain ⟨o, kk, e0, x0, hk0, hdy⟩ := hB
+  have hfk := hfi k hk
+  rw [hk0] at hfk
+  have hfo : oneOf (axAt c g t) .fixed ls = some o := hls ▸ hfk.1
+  have hmv := move_co S.ev S.move hk hnd hf
+  rw [send_co_eq hnd hf]
+  unfold Ctx.send at h
+  simp only [hnd, hf] at h
+  split at h
+  rotate_right
+  · refuse h
+  all_goals rename_i hfm hcls
+  all_goals obtain rfl : f = .mul := Option.some.inj hfm
+  all_goals simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at hcls
+  all_goals split_ifs at h with hc
+  all_goals try refuse h
+  all_goals simp only [pure_ok_iff] at h
+  all_goals subst h
+  all_goals simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
+  all_goals simp only [List.zipIdx_cons, List.zipIdx_nil, List.map_cons, List.map_nil]
+  · refine .pair (fun _ => ro_entry S hfi hk hnd (by simp) (by simp) hfo hdy (hmv.1 rfl _ _ rfl) hcls.1 hc.1 hcls.2
+      fun cc => by simp [Fn.partial]) (.term (fun hb => absurd hb (by simp [Trk, hc.2])) .nil)
+  · refine .term (fun hb => absurd hb (by simp [Trk, hc.2])) (.pair (fun _ => ro_entry S hfi hk hnd (by simp)
+      (by simp) hfo hdy (by rw [hmv.1 rfl _ _ rfl, add_comm]) hcls.2 hc.1 hcls.1 fun cc => by simp [Fn.partial]) .nil)
+
 end Bwd
 
 end TensorEngine.Core.Netsor
