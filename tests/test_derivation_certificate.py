@@ -150,20 +150,24 @@ def _given_inits(optimizer=ADAM):
 
 
 @needs_core
-@pytest.mark.parametrize("optimizer, pinned", [(SGD, True), (ADAM, False)], ids=["sgd", "adam"])
+@pytest.mark.parametrize("optimizer, pinned", [(SGD, {"embed": (), "hidden": ("embed",), "head": ("hidden",)}),
+                                               (ADAM, dict.fromkeys(("embed", "hidden", "head"), ()))],
+                         ids=["sgd", "adam"])
 def test_ray_step_pins_follow_the_update_action(optimizer, pinned):
-    """SGD's ray steps rest on its upper-only update action and hold given inits, justified as their product; Adam's
-    proofs read its attained grown action (`ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR`) and hold none."""
+    """SGD's aligned update action reads its layer's input (`UPDATE_INPUT_ALIGNMENT`), so each ray step holds the
+    init upstream of it, justified as their product; Adam's proofs read its attained grown action
+    (`ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR`), no input scale, and hold none."""
     initial, emitted = _given_inits(optimizer)
     depth, width, ray = certificate.check(emitted, certificate.DECIDED)
     inputs = {Var("sigma", name): "given" for name in initial}
     assert depth.justified == width.justified == inputs
     assert ray.justified == dict.fromkeys(inputs, "product")
-    steps = {Var("mu", name) for name in initial}
-    assert set(ray.verdicts.values()) == {"certified"} and set(ray.pins) == set(ray.reads) == steps, ray.verdicts
-    for step, pins in ray.pins.items():
-        assert bool(pins) == pinned and set(pins) <= ray.justified.keys(), ray.pins
-        assert (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR.name in ray.reads[step][1]) != pinned, ray.reads[step]
+    assert set(ray.verdicts.values()) == {"certified"} and set(ray.reads) == {Var("mu", name) for name in initial}
+    assert ray.pins == {Var("mu", name): tuple(Var("sigma", p) for p in held) for name, held in pinned.items()}
+    aligned = optimizer is SGD
+    for step, (_, premises) in ray.reads.items():
+        assert (assumptions.UPDATE_INPUT_ALIGNMENT.name in premises) == aligned, premises
+        assert (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR.name in premises) != aligned, premises
 
 
 def _edited(emitted, edit) -> certificate.Emitted:

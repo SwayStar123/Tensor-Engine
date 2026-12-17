@@ -38,7 +38,7 @@ from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.assumptions import (ATTAINED_ACCUMULATED_UPDATE, ATTAINED_ALIGNMENT,
                                        ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, ATTAINED_STEP_ACTION,
                                        ATTAINED_TRAINING_GRADIENT_SUM, BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE,
-                                       LOSS_INVARIANT_PARAMETER)
+                                       LOSS_INVARIANT_PARAMETER, Structure)
 from tensor_engine.claims import attainment
 from tensor_engine.claims.core import Bounds
 from tensor_engine.nondegeneracy import witnesses
@@ -1083,11 +1083,12 @@ def test_an_exact_claims_upper_only_row_is_conditional_on_its_premise(key):
     assert positivity.TYPED[key][0].name == TYPED_ROWS[key]
 
 
-# rows whose reason adds a clause no premise covers: a flat update's rank (linear's, a depth read query's), a depth
-# read query's step whose linear analogue is conditional, a hyper mixing's change bounded by the stream's beside its ties
+# rows whose reason adds a clause no premise covers: a flat update's rank, a depth read query's step whose linear
+# analogue is conditional, a hyper mixing's change bounded by the stream's beside its ties
 FURTHER_CLAUSE = {
     ("linear", "delta", "flat_update_action", 0, "emit prop_grown: dx0+factor+gain+grown"): "rank(G)",
-    ("depth_read", "delta", "flat_update_action", 0, "gain+mu+x0"): "rank(G)",
+    ("depth_read", "delta", "flat_update_action", 0, "gain+mu+x0"):
+        "its linear analogue is conditional: flat_update_action given",
     ("depth_read", "delta", "sign_update_coherence", 0, "gain+mu+x0"):
         "its linear analogue is conditional: sign_update_coherence given",
     ("hyper_residual", "delta", "fixed_sum_annihilation", 0, "dx1+gain+gain+x0"): "bounded by the stream",
@@ -1138,20 +1139,28 @@ def test_every_typed_row_is_resolved_and_charges_its_own_premise():
         assert premise in positivity.READINGS[key], key
 
 
-def _charged(graph) -> set[str]:
-    init = attainment.InitStructure(graph, *zero_at_init(graph, set()), Assumptions())
+def _charged(graph, assumptions=Assumptions()) -> set[str]:
+    init = attainment.InitStructure(graph, *zero_at_init(graph, set()), assumptions)
     return {reading.name for reading in init.charged()}
 
 
 def test_graphs_charge_the_typed_premises_of_their_ops():
-    """A typed premise is stated where an op of its rows' kind is: every dense layer's update premises; the MLP's bias
-    broadcast its training-scale gradient sum, attention's changed sums their alignment (and neither the other)."""
+    """A typed premise is stated where an op of its rows' kind is: every dense layer's grown-part premises; the MLP's
+    bias broadcast its training-scale gradient sum, attention's changed sums their alignment (and neither the other)."""
     mlp, transformer = _charged(M.mlp()), _charged(M.transformer())
-    updates = {premise.name for premise in (ATTAINED_STEP_ACTION, ATTAINED_ACCUMULATED_UPDATE,
-                                            ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR)}
-    assert updates <= mlp and updates <= transformer
+    grown = {ATTAINED_ACCUMULATED_UPDATE.name, ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR.name}
+    assert grown <= mlp and grown <= transformer
     assert ATTAINED_TRAINING_GRADIENT_SUM.name in mlp - transformer
     assert ATTAINED_ALIGNMENT.name in transformer - mlp
+
+
+
+@pytest.mark.parametrize("structure", list(Structure), ids=str)
+def test_the_step_action_is_charged_where_the_change_rule_reads_it(structure):
+    """`ATTAINED_STEP_ACTION` types the own-update row of `independent_update_action` only: it is stated exactly where
+    the update structure's change rule reads that claim (`InitStructure.delta_claims`)."""
+    charged = _charged(M.mlp(), Assumptions(update_alignment=structure))
+    assert (ATTAINED_STEP_ACTION.name in charged) == (structure == Structure.INDEPENDENT), charged
 
 
 LERP_KEYS = (("lerp", "forward", "lerp_forward", 0, "x0"), ("lerp", "forward", "lerp_forward", 1, "sigma+x1"))
