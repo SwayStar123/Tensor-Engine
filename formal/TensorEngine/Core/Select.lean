@@ -432,6 +432,34 @@ theorem select_sound {p : Program} {s : Summary} (h : select p = .ok s) : Shape 
     exact shape_sound hs
   · contradiction
 
+/-- The summary a kind declares among those read from programs (`Rules.Gen.kindSummary`). -/
+def Summary.ofKind? (kind : String) : Option Summary := summaries.find? (·.key == kind)
+
+/-- The rule set an op runs. A kind whose summary is read from programs takes its program's summary's rules, and an
+    op without a program, or without a summary, is an error (no kind fallback); any other kind, its row of ``table``
+    (one of `Rules.Gen`'s kind tables). -/
+def rulesFor (table : List (String × Rules.RuleSet)) (kind : String) (prog : Option Program) :
+    Except String (Option Rules.RuleSet) :=
+  match Summary.ofKind? kind, prog with
+  | none, _ => .ok (table.lookup kind)
+  | some _, none => .error s!"{kind} has no scalar program"
+  | some _, some p => (select p).map Summary.rules
+
+theorem rulesFor_other {table kind prog} (h : Summary.ofKind? kind = none) :
+    rulesFor table kind prog = .ok (table.lookup kind) := by
+  simp [rulesFor, h]
+
+/-- A selected kind's rules are its program's summary's. -/
+theorem rulesFor_selected {table kind p rs} {k : Summary} (hk : Summary.ofKind? kind = some k)
+    (h : rulesFor table kind (some p) = .ok rs) : ∃ s, select p = .ok s ∧ rs = s.rules := by
+  simp only [rulesFor, hk] at h
+  cases hs : select p with
+  | error e => simp only [hs, Except.map] at h; cases h
+  | ok s => simp only [hs, Except.map] at h; cases h; exact ⟨s, rfl, rfl⟩
+
+#guard Rules.Gen.kindSummary.all fun (k, s) => k == s && (Summary.ofKind? k).isSome
+#guard summaries.all fun s => Rules.Gen.kindSummary.lookup s.key == some s.key
+
 /-! ### The collision pairs of the wire: one term shape each, different programs -/
 
 private def unary (c : Op) (fn : String) : Program :=

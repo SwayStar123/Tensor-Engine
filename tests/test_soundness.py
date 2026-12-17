@@ -731,7 +731,7 @@ PLANTED = [
     ("applies_matrix", "linear", "applies_matrix", _plant(False)),
     ("bilinear_score", "residual", "bilinear_score", True),
     ("odd_slots", "act", "odd_slots", _plant((0,))),
-    ("affine", "norm", "affine", True),
+    ("affine", "norm", "affine", _plant(True)),
     ("rescaling", "act", "rescaling", _plant(lambda op: rescaled(op, {0: 2}))),
     ("multiplicative_inputs", "add", "multiplicative_inputs", _plant(((0, 1),))),
     ("multiplicative_inputs", "pool", "multiplicative_inputs", Primitive.multiplicative_inputs),     # the default
@@ -961,7 +961,6 @@ _DIVIDING = {"softmax", "log_softmax", "layer_norm", "rms_norm", "normalize", "d
 # dividing ops whose divisor cannot vanish, and why: their zero, constant and change rules need no guard
 NONVANISHING = {
     "depth_read": "a softmax over unmasked depth logits (max-subtracted: a sum of at least 1) and sqrt(ms + eps)",
-    "feature_reduce": "a mean's entry count",
     "position_reduce": "a mean's position count",
     "rope": "constant frequencies",
     "residual": "the normalised variant divides by sqrt(ms + eps); the plain one does not divide",

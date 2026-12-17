@@ -44,7 +44,7 @@ overrides to reconcile), **B** needs a term annotation, **C** needs new calculus
 | invariance | 26 (11) | C: invariance transfer over the term (only SCALE is derived, via `rescaling`) | H1 |
 | run | 24 (0) | A: `executes_as`; falls as terms land | H1 |
 | sum_rule | 24 (9) | A: `accumulate.sites`/`coherence`; 9 termed kinds hit `undeclared` sites | H1 |
-| affine | 23 (12) | C (small): affine variant of `structure._degree` | H1 |
+| affine | 11 (0) | A: `scalar.affine` (verified core, `Core/ScalarAffine.lean`) | H1 |
 | lipschitz_layouts | 22 (16) | A (partial): entrywise via `pointwise.same_coordinates`; the rest follow lipschitz | H1 |
 | own_stated | 21 (8) | A (partial): wire the per-node premise readers (`matrix.stated`, `normalise._stated`, `fold._stated`, `scan._stated`, `key_sum._stated`, `rules._activation_stated`) | H2 |
 | equivariant | 19 (12) | C (small): from moves, fixed tables and mixing labels (`position_map`, `axis_links`); the core's `Ties` trusts it | H1 |

@@ -23,7 +23,6 @@ class Add(BaseValue, InitRows, Primitive):
     first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient
     flip_sum = True
     equivariant = True
-    affine = True
     sums_operands = True
 
     def base_value(self, op, bases, graph):

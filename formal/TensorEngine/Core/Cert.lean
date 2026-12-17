@@ -204,14 +204,14 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
   -- (`RuleSet.runForward` / `runDelta`; a pretrained weight's forward also runs its grown part's delta, `grownRun`)
   let (run, runs) : RuleM (List Exp) × List (Env × Expr) ← match call.fn with
     | "forward" => do
-      let rs ← (Gen.forwardRules op.kind).elim (throw (Rejection.other missing)) pure
-      let grown := match grownRun p ctx, Gen.deltaRules op.kind with
+      let rs ← ((← (g.rules Gen.forwardTable).mapError .other).elim (throw (Rejection.other missing)) pure)
+      let grown := match grownRun p ctx, (g.rules Gen.deltaTable).toOption.bind id with
         | some (live, shared), some ds =>
           [(({ op, xs, dxs := xs.map fun _ => Option.none, p := some live, ctx := shared } : Env), ds.delta)]
         | _, _ => []
       pure (forward op xs p ctx, (({ op, xs, p, ctx } : Env), rs.forward) :: grown)
     | "delta" => do
-      let rs ← (Gen.deltaRules op.kind).elim (throw (Rejection.other missing)) pure
+      let rs ← ((← (g.rules Gen.deltaTable).mapError .other).elim (throw (Rejection.other missing)) pure)
       let dxs ← (Protocol.optList f "dxs").mapError .other
       pure (delta op xs dxs p ctx, [(({ op, xs, dxs, p, ctx } : Env), rs.delta)])
     | fn => throw (Rejection.other s!"unknown rule call '{fn}'")
@@ -332,7 +332,7 @@ def inputExacts (known : List (String × Exact)) (g : GOp) : Checked (Option (Li
     average's Gram law and that input 1 is its values (`Core/Overlap.lean`). -/
 def exactOf (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) : Exact := do
   if let some i := g.passes then
-    -- x + 0 = x at init (`GOp.passes`): the input's exact scale, no replay, the parameter having no init scale
+    -- it equals its input at init (`GOp.passes`): the input's exact scale, no replay; its parameter has no init scale
     if !g.zero && !g.split && g.param.any (fun p => !c.vars.contains ("sigma", p)) then
       return ← (g.ins[i]?).elim (pure Option.none) (exactInput known)
   -- an average decided from both sides has its values' scale (`Overlap.averageAt`): the values' exact scale, no replay
@@ -544,7 +544,7 @@ def regimeAssessment (c : Cert) (rs : List Replay) (ex : List (String × Exact))
 /-- Every recipe forward call, plus the change calls of a rule that declares regime reads there. -/
 def regimeCalls (c : Cert) (j : Nat) (g : GOp) : List Nat :=
   recipeCalls c "F" j "forward" ++
-    if (Gen.deltaRules (Protocol.str g.fields "kind" "")).any (·.delta.has regime) then
+    if ((g.rules Gen.deltaTable).toOption.bind id).any (·.delta.has regime) then
       (callChannels "D").flatMap fun ch => recipeCalls c ("D" ++ ch) j ch
     else []
 

@@ -30,7 +30,6 @@ class Offset(ConditionalMean, Primitive):
     unit_constant = False
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
     equivariant = True
-    affine = True
 
     builders = ("offset",)
 

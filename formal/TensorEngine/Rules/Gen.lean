@@ -850,68 +850,105 @@ def sinkSoftmaxWeight : Expr :=
   backward := .inputs []
   paramActivation := none
 
-/-- The rule set the primitive of each kind runs for `forward` (a kind not listed: a hand-written rule). -/
-@[simp] def forwardTable : List (String × RuleSet) :=
-  [("act", act), ("add", add), ("attend", attend), ("bias", bias), ("concat", concat), ("contract", contract),
-   ("delta_rule", delta_rule), ("depth_push", depth_push), ("depth_read", depth_read), ("depth_stack",
-   depth_stack), ("dropout", dropout), ("expand", expand), ("feature_reduce", feature_reduce), ("feature_softmax",
-   feature_softmax), ("gain", gain), ("grouped", grouped), ("hyper_residual", hyper_residual), ("keymask",
-   keymask), ("lerp", lerp), ("linear", linear), ("mix", mix), ("mul", mul), ("norm", norm), ("offset", offset),
-   ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope",
-   rope), ("route", route), ("scale", scale), ("scan", scan), ("score_bias", score_bias), ("shortconv", shortconv),
-   ("sink_softmax", sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
-   ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream), ("stream_map",
-   stream_map), ("unfold", unfold), ("zero", zero)]
-
-@[simp] def forwardRules (kind : String) : Option RuleSet := forwardTable.lookup kind
-
-/-- The rule set the primitive of each kind runs for `delta` (a kind not listed: a hand-written rule). -/
-@[simp] def deltaTable : List (String × RuleSet) :=
-  [("act", act), ("add", add), ("attend", attend), ("bias", bias), ("concat", concat), ("contract", contract),
-   ("delta_rule", delta_rule), ("depth_push", depth_push), ("depth_read", depth_read), ("depth_stack",
-   depth_stack), ("dropout", dropout), ("expand", expand), ("feature_reduce", feature_reduce), ("feature_softmax",
-   feature_softmax), ("gain", gain), ("grouped", grouped), ("hyper_residual", hyper_residual), ("keymask",
-   keymask), ("lerp", lerp), ("linear", linear), ("mix", mix), ("mul", mul), ("norm", norm), ("offset", offset),
-   ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope",
-   rope), ("route", route), ("scale", scale), ("scan", scan), ("score_bias", score_bias), ("shortconv", shortconv),
-   ("sink_softmax", sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
-   ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream), ("stream_map",
-   stream_map), ("unfold", unfold), ("zero", zero)]
-
-@[simp] def deltaRules (kind : String) : Option RuleSet := deltaTable.lookup kind
-
-/-- The rule set the primitive of each kind runs for `backward` (a kind not listed: a hand-written rule). -/
-@[simp] def backwardTable : List (String × RuleSet) :=
-  [("act", act), ("add", add), ("attend", attend), ("bias", bias), ("concat", concat), ("contract", contract),
-   ("delta_rule", delta_rule), ("depth_push", depth_push), ("depth_read", depth_read), ("depth_stack",
-   depth_stack), ("dropout", dropout), ("expand", expand), ("feature_reduce", feature_reduce), ("feature_softmax",
-   feature_softmax), ("gain", gain), ("grouped", grouped), ("hyper_residual", hyper_residual), ("keymask",
-   keymask), ("lerp", lerp), ("linear", linear), ("mix", mix), ("mul", mul), ("norm", norm), ("offset", offset),
-   ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope",
-   rope), ("route", route), ("scale", scale), ("scan", scan), ("score_bias", score_bias), ("shortconv", shortconv),
-   ("sink_softmax", sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
-   ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream), ("stream_map",
-   stream_map), ("unfold", unfold), ("zero", zero)]
-
-@[simp] def backwardRules (kind : String) : Option RuleSet := backwardTable.lookup kind
-
-/-- The rule set the primitive of each kind runs for `param_activation` (a kind not listed: a hand-written rule). -/
-@[simp] def paramActivationTable : List (String × RuleSet) :=
-  [("bias", bias), ("depth_read", depth_read), ("gain", gain), ("grouped", grouped), ("lerp", lerp), ("linear",
-   linear), ("norm", norm), ("pool", pool), ("residual", residual), ("score_bias", score_bias), ("shortconv",
-   shortconv), ("sink_softmax", sink_softmax)]
-
-@[simp] def paramActivationRules (kind : String) : Option RuleSet := paramActivationTable.lookup kind
-
 /-- The rule set of each instruction summary (`RuleSet.source`), by the kind that declares it. -/
 @[simp] def summaryTable : List (String × RuleSet) :=
   [("act", act), ("bias", bias), ("delta_rule", delta_rule), ("dropout", dropout), ("gain", gain), ("lerp", lerp),
    ("mul", mul), ("norm", norm), ("offset", offset), ("residual", residual), ("route", route), ("scale", scale),
    ("stop_gradient", stop_gradient), ("stream", stream), ("stream_map", stream_map), ("zero", zero)]
 
+/-- The summary of each kind `Core/Select` reads from its program: the rule model's kind lookup, and a checked op's rule set once its program selects it. -/
+@[simp] def kindSummary : List (String × String) :=
+  [("act", "act"), ("bias", "bias"), ("dropout", "dropout"), ("gain", "gain"), ("lerp", "lerp"), ("mul", "mul"),
+   ("offset", "offset"), ("scale", "scale"), ("stop_gradient", "stop_gradient"), ("stream", "stream"), ("zero",
+   "zero")]
+
 /-- The activation functions (`ACTIVATIONS`): the programs `Core/Select` reads as the `act` summary. -/
 def activations : List String :=
   ["abs", "bounded_decay", "exp", "gelu", "gelu_tanh", "hardsigmoid", "hardswish", "identity", "leaky_relu",
    "relu", "relu6", "sigmoid", "silu", "sin", "softplus", "sqrt", "sqrt_softplus", "tanh"]
+
+/-- The rule set the primitive of each kind runs for `forward`, but the kinds `Core/Select` reads (a kind not listed: a hand-written rule). -/
+@[simp] def forwardTable : List (String × RuleSet) :=
+  [("add", add), ("attend", attend), ("concat", concat), ("contract", contract), ("delta_rule", delta_rule),
+   ("depth_push", depth_push), ("depth_read", depth_read), ("depth_stack", depth_stack), ("expand", expand),
+   ("feature_reduce", feature_reduce), ("feature_softmax", feature_softmax), ("grouped", grouped),
+   ("hyper_residual", hyper_residual), ("keymask", keymask), ("linear", linear), ("mix", mix), ("norm", norm),
+   ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope",
+   rope), ("route", route), ("scan", scan), ("score_bias", score_bias), ("shortconv", shortconv), ("sink_softmax",
+   sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
+   ("spatial_transform", spatial_transform), ("stream_map", stream_map), ("unfold", unfold)]
+
+/-- The selected kinds that run a rule set for `forward`. -/
+@[simp] def forwardSummaries : List (String × String) :=
+  [("act", "act"), ("bias", "bias"), ("dropout", "dropout"), ("gain", "gain"), ("lerp", "lerp"), ("mul", "mul"),
+   ("offset", "offset"), ("scale", "scale"), ("stop_gradient", "stop_gradient"), ("stream", "stream"), ("zero",
+   "zero")]
+
+/-- The rule model's lookup: by kind, a selected kind's by its summary. -/
+@[simp] def forwardRules (kind : String) : Option RuleSet :=
+  match forwardTable.lookup kind with
+  | some rs => some rs
+  | none => (forwardSummaries.lookup kind).bind fun s => summaryTable.lookup s
+
+/-- The rule set the primitive of each kind runs for `delta`, but the kinds `Core/Select` reads (a kind not listed: a hand-written rule). -/
+@[simp] def deltaTable : List (String × RuleSet) :=
+  [("add", add), ("attend", attend), ("concat", concat), ("contract", contract), ("delta_rule", delta_rule),
+   ("depth_push", depth_push), ("depth_read", depth_read), ("depth_stack", depth_stack), ("expand", expand),
+   ("feature_reduce", feature_reduce), ("feature_softmax", feature_softmax), ("grouped", grouped),
+   ("hyper_residual", hyper_residual), ("keymask", keymask), ("linear", linear), ("mix", mix), ("norm", norm),
+   ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope",
+   rope), ("route", route), ("scan", scan), ("score_bias", score_bias), ("shortconv", shortconv), ("sink_softmax",
+   sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
+   ("spatial_transform", spatial_transform), ("stream_map", stream_map), ("unfold", unfold)]
+
+/-- The selected kinds that run a rule set for `delta`. -/
+@[simp] def deltaSummaries : List (String × String) :=
+  [("act", "act"), ("bias", "bias"), ("dropout", "dropout"), ("gain", "gain"), ("lerp", "lerp"), ("mul", "mul"),
+   ("offset", "offset"), ("scale", "scale"), ("stop_gradient", "stop_gradient"), ("stream", "stream"), ("zero",
+   "zero")]
+
+/-- The rule model's lookup: by kind, a selected kind's by its summary. -/
+@[simp] def deltaRules (kind : String) : Option RuleSet :=
+  match deltaTable.lookup kind with
+  | some rs => some rs
+  | none => (deltaSummaries.lookup kind).bind fun s => summaryTable.lookup s
+
+/-- The rule set the primitive of each kind runs for `backward`, but the kinds `Core/Select` reads (a kind not listed: a hand-written rule). -/
+@[simp] def backwardTable : List (String × RuleSet) :=
+  [("add", add), ("attend", attend), ("concat", concat), ("contract", contract), ("delta_rule", delta_rule),
+   ("depth_push", depth_push), ("depth_read", depth_read), ("depth_stack", depth_stack), ("expand", expand),
+   ("feature_reduce", feature_reduce), ("feature_softmax", feature_softmax), ("grouped", grouped),
+   ("hyper_residual", hyper_residual), ("keymask", keymask), ("linear", linear), ("mix", mix), ("norm", norm),
+   ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope",
+   rope), ("route", route), ("scan", scan), ("score_bias", score_bias), ("shortconv", shortconv), ("sink_softmax",
+   sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
+   ("spatial_transform", spatial_transform), ("stream_map", stream_map), ("unfold", unfold)]
+
+/-- The selected kinds that run a rule set for `backward`. -/
+@[simp] def backwardSummaries : List (String × String) :=
+  [("act", "act"), ("bias", "bias"), ("dropout", "dropout"), ("gain", "gain"), ("lerp", "lerp"), ("mul", "mul"),
+   ("offset", "offset"), ("scale", "scale"), ("stop_gradient", "stop_gradient"), ("stream", "stream"), ("zero",
+   "zero")]
+
+/-- The rule model's lookup: by kind, a selected kind's by its summary. -/
+@[simp] def backwardRules (kind : String) : Option RuleSet :=
+  match backwardTable.lookup kind with
+  | some rs => some rs
+  | none => (backwardSummaries.lookup kind).bind fun s => summaryTable.lookup s
+
+/-- The rule set the primitive of each kind runs for `param_activation`, but the kinds `Core/Select` reads (a kind not listed: a hand-written rule). -/
+@[simp] def paramActivationTable : List (String × RuleSet) :=
+  [("depth_read", depth_read), ("grouped", grouped), ("linear", linear), ("norm", norm), ("pool", pool),
+   ("residual", residual), ("score_bias", score_bias), ("shortconv", shortconv), ("sink_softmax", sink_softmax)]
+
+/-- The selected kinds that run a rule set for `param_activation`. -/
+@[simp] def paramActivationSummaries : List (String × String) :=
+  [("bias", "bias"), ("gain", "gain"), ("lerp", "lerp")]
+
+/-- The rule model's lookup: by kind, a selected kind's by its summary. -/
+@[simp] def paramActivationRules (kind : String) : Option RuleSet :=
+  match paramActivationTable.lookup kind with
+  | some rs => some rs
+  | none => (paramActivationSummaries.lookup kind).bind fun s => summaryTable.lookup s
 
 end TensorEngine.Rules.Gen

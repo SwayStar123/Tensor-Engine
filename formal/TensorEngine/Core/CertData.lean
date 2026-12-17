@@ -9,6 +9,8 @@ import TensorEngine.Core.Lp
 import TensorEngine.Core.Overlap
 import TensorEngine.Core.Product
 import TensorEngine.Core.Rank
+import TensorEngine.Core.ScalarApi
+import TensorEngine.Core.Select
 import TensorEngine.Core.Selection
 import TensorEngine.Generated.Rests
 import TensorEngine.Rules.Gen
@@ -48,7 +50,9 @@ structure GOp where
   unit : Bool                             -- its output is exactly unit at init (`Graph.unit_tensors`)
   mapped : Bool                           -- its parameter is read through a value-changing map (`Graph.fixed_inits`)
   split : Bool                            -- its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`)
-  zero : Bool                             -- its output is exactly zero at init (onset.zero_at_init)
+  zero : Bool                             -- its output is exactly zero at init: `GOp.decideZero` (set by `parse`)
+  prog : Option String                    -- its term's scalar program and key visibility (`ScalarApi.guarded`;
+                                          -- trusted: the term's encoding, its input floors and key visibility)
   draw : Bool                             -- its parameter is a sign-symmetric zero-mean draw (`sign_symmetric_draw`)
   unknown : Bool                          -- its parameter's value is unknown at init (`unknown_value`), absent: yes
   psum : Bool                             -- every coordinate it sums over has a parameter axis (`rules.summed_links`)
@@ -267,12 +271,66 @@ def addsParam : Rules.Expr → Option Nat
     if c.name == "add_forward" then some i else none
   | _ => none
 
-/-- The input its output equals at init: the op adds its parameter (its kind's forward rule, `addsParam`), the parameter
-    is declared exactly zero (`law=zero`, never a pretrained one) and is read through no value map. -/
+/-- Whether its parameter is exactly zero at init: declared zero (`law=zero`, never a pretrained one) and read through no
+    value map. -/
+def GOp.paramZero (g : GOp) : Bool := g.param.isSome && !g.mapped && Protocol.str g.fields "law" "-" == "zero"
+
+/-- Its term's program (`prog`), decoded. -/
+def GOp.program (g : GOp) : Option (Scalar.Program × Bool × Bool) :=
+  g.prog.bind fun t => (ScalarApi.opProgram t).toOption
+
+/-- Its rule set from a kind table of `Rules.Gen` (`Select.rulesFor`): a selected kind's from its program's summary. -/
+def GOp.rules (g : GOp) (table : List (String × RuleSet)) : Except String (Option RuleSet) :=
+  Select.rulesFor table (Protocol.str g.fields "kind" "") (g.program.map (·.1))
+
+/-- Its init value's facts (`Scalar.atInit`) with these inputs' zero flags and its parameter's (`paramZero`). -/
+def GOp.atInit (g : GOp) (zeros : List Bool) : Option Scalar.AtInit :=
+  g.program.map fun (p, masked, empty) =>
+    Scalar.atInit p (zeros.take p.arity ++ (g.param.map fun _ => g.paramZero).toList) masked empty
+
+/-- The input its output equals at init, its inputs not known zero: its term's copy (`Scalar.atInit`), never at a
+    stream start (it stands for the stream at a typical layer, which carries earlier blocks' writes); without a term,
+    an op whose kind's forward rule adds its parameter (`addsParam`) declared zero (`paramZero`). -/
 def GOp.passes (g : GOp) : Option Nat :=
-  if g.param.isSome && !g.mapped && Protocol.str g.fields "law" "-" == "zero" then
-    (Gen.forwardRules (Protocol.str g.fields "kind" "")).bind (addsParam ·.forward)
+  if g.prog.isSome then
+    if g.stream == some g.out then none else (g.atInit (g.ins.map fun _ => false)).bind (·.passes)
+  else if g.paramZero then ((g.rules Gen.forwardTable).toOption.bind id).bind (addsParam ·.forward)
   else none
+
+/-- What a sweep reads of an op decided in the previous one: its stream, output and zero. -/
+abbrev ZeroKey := (Option String × String) × Bool
+
+def zeroKey (u : GOp) : ZeroKey := ((u.stream, u.out), u.zero)
+
+/-- Whether every op updating the stream `g` starts was zero in the previous sweep (`prev`; true off a stream start). -/
+def GOp.held (g : GOp) (prev : List ZeroKey) : Bool :=
+  prev.all fun ((stream, out), zero) => stream != some g.out || out == g.out || zero
+
+/-- Whether its output is exactly zero at init, given the ops before it (`done`, decided) and the previous sweep
+    (`prev`, empty on the first): its term's jet (`Scalar.atInit`) with each input zero where its producer is, and at a
+    stream start only where every op updating the stream was (`held`: the typical layer). Without a term: the sent
+    `zero`. -/
+def GOp.decideZero (g : GOp) (done : List GOp) (prev : List ZeroKey) : Bool :=
+  match g.atInit (g.ins.map fun t => (done.find? (·.out == t)).any (·.zero)) with
+  | none => g.zero
+  | some r => r.zero && g.held prev
+
+/-- One sweep: each op's `zero` decided in order over the ops before it. -/
+def zeroSweep (ops : List GOp) (prev : List ZeroKey) : List GOp :=
+  ops.foldl (fun done g => done ++ [{ g with zero := g.decideZero done prev }]) []
+
+/-- Not converged: no term decides a zero. -/
+def zeroFallback (ops : List GOp) : List GOp := ops.map fun g => if g.prog.isSome then { g with zero := false } else g
+
+/-- Sweeps until one reads what it decides (`zeroKey`), at most `n`; then `zeroFallback`. -/
+def zeroFix (ops : List GOp) : Nat → List ZeroKey → List GOp
+  | 0, _ => zeroFallback ops
+  | n + 1, prev =>
+    let next := zeroSweep ops prev
+    if next.map zeroKey == prev then next else zeroFix ops n (next.map zeroKey)
+
+/-- Every op's `zero` (`GOp.decideZero`): the sweep's fixed point from every stream held (`decideZeros_spec`). -/
+def decideZeros (ops : List GOp) : List GOp := zeroFix ops (ops.length + 3) []
 
 /-- The op as read by both forward decisions. A zero-init parameter can grow even at a nonzero output. -/
 def GOp.node (g : GOp) (c : Cert) : Dependence.Node :=
@@ -759,7 +817,7 @@ private def oddSlots (s : String) : Except String (List (Option Nat)) :=
   (items s).mapM fun i => if i == "p" then pure none else some <$> nat i
 
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
-    unit=0|1 mapped=0|1 split=0|1 zero=0|1 draw=0|1 unk=0|1 psum=0|1 odd=p;i|- carry=k.p;k.i.a|- sums=i.a,i.a;..|?|-
+    unit=0|1 mapped=0|1 split=0|1 zero=0|1 (without prog) prog=<program>|- draw=0|1 unk=0|1 psum=0|1 odd=p;i|- carry=k.p;k.i.a|- sums=i.a,i.a;..|?|-
     blocks=k.b;..|- regroup=k;..|- joint=k.i.a,i.a;..|- addends=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono> mv=?|-|k;.. loss=0|1
     sends=0;1|- csum=0|1 osum=0|1 live=0|1` and its op fields, all free of unknowns; a `selects` field is dropped
     (`fieldsOf` decides it). -/
@@ -783,6 +841,16 @@ def gop (tokens : List String) : Except String GOp := do
          factor, budget, unit := Protocol.str f "unit" "0" == "1", mapped := Protocol.str f "mapped" "0" == "1",
          split := Protocol.str f "split" "0" == "1", draw := Protocol.str f "draw" "0" == "1",
          zero := Protocol.str f "zero" "1" != "0",
+         prog := ← match Protocol.str f "prog" "-" with
+           | "-" => pure none
+           | t => do
+             let text ← Protocol.pctDecode t
+             let (p, _) ← ScalarApi.opProgram text
+             let param := Protocol.str f "pname" "_" != "_"
+             if p.arity != (← names (Protocol.str f "in" "-")).length ||
+                 (!param && p.nodes.any fun n => match n.op with | .param .. => true | _ => false) then
+               throw "a program not over the op's inputs and parameter"
+             pure (some text),
          unknown := Protocol.str f "unk" "1" == "1",
          psum := Protocol.str f "psum" "0" == "1", odd := ← oddSlots (Protocol.str f "odd" "-"),
          carry := ← carries (Protocol.str f "carry" "-"), sums := ← summed (Protocol.str f "sums" "-"),
@@ -801,7 +869,7 @@ def gop (tokens : List String) : Except String GOp := do
          sends := (← names (Protocol.str f "sends" "-")).map (· == "1"), csum := Protocol.str f "csum" "0" == "1",
          osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
          fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
-           "split", "zero", "draw", "unk", "psum", "odd", "carry", "sums", "blocks", "regroup", "joint", "addends", "ov", "ovc",
+           "split", "zero", "prog", "draw", "unk", "psum", "odd", "carry", "sums", "blocks", "regroup", "joint", "addends", "ov", "ovc",
            "ovf", "ovs", "grp", "mv", "loss", "sends", "csum", "osum", "live",
            "selects"].contains k }
 
@@ -862,6 +930,7 @@ def parse (text : String) : Except String Cert := do
                         lp := ⟨[], [], 0, [], [], [], [], [], []⟩,
                         calls := [], whys := [], assume := [], stated := [], decided := [] }
   let c ← (text.splitOn "\n").foldlM line empty
+  let c := { c with ops := decideZeros c.ops }
   if c.whys.length != c.lp.rows.length then throw s!"{c.whys.length} justifications for {c.lp.rows.length} rows"
   let targets := c.lp.steps.map (·.target)
   if targets != c.order then throw "the steps are not the bound lex order"
