@@ -35,8 +35,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
 - **R10 Calculus engine (owner, 2026-12-11).** Move per-case code and proofs into calculi proved once (CLAUDE.md
   "Calculus first"); each stage deletes what it replaces, tests included. Research: `origin/pro-answers:results/research/`.
-  - **Term value semantics (lead sms0kc, building; build against this).** `Core/TermEval.lean` (interface on
-    `claude/term-value-semantics-sms0kc` until it lands): `Valued` = `Term` + per-node `Val` (leaf source
+  - **Term value semantics (lead sms0kc; group 1 landed, build against this).** `Core/TermEval.lean`: `Valued` = `Term` + per-node `Val` (leaf source
     `param`/`factor`/`buffer`/`lit q`, reduction `how`); `Env α` (label extents, inputs, supplied leaves, draws);
     `Valued.eval env : Tensor α` (`Tensor α := Coord → α`, a node reads only its labels), `cotangents env dy`,
     `vjpInput env dy i`, `vjpLeaf env dy n`; `evaluable` decides coverage. Generic over `Num α`: Float
@@ -44,6 +43,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     where every `co` is differentiable). Groups: (1) input, leaf, draw, stop, ein, co, red sum/mean; (2) move, table,
     pred, red max/prod; then the term on each certificate op line, then `compileTerm`. Out: sel (a data-dependent
     support), fold/rec along a growing axis, opaque, masked (−∞ is not a real).
+    - `cl-136-r3-norms`' `DTerm` (`Core/NetsorTerm`, `defn/netsor_row.py`, the certificate's `dt`) is a second term
+      language with its own VJP: retire it once `compileTerm` reads `Valued`.
+    - `primcheck_term`'s `valuesWith` tabulation equals the proved identity instance by a prose argument (`nodeOk`
+      reads); `_corpus_ops` checks each case/op at its first run only; the exe re-tabulates each node on output.
   - Primitive (`primitive_calculus/`): stage 1 (Defn IR, six kinds) landed (#753); the remaining kinds land in groups;
     stage 2 (certified moments) running. Shipped bugs in hand-written rules are fixed by the ported kind, not patched.
     - Sinkhorn has no term: an unrolled normalisation chain makes the core's `reads` exponential in `iters` (x4 per
@@ -357,6 +360,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       drawn readout bias 19, compiles 21. Unrolling blocks or a norm rule alone compiles none: every such graph also
       has residual add, attention or mul. A norm needs scalars in `Prog` (P485 Theorem 3′; F1–F3 open). Counter:
       a `--knock <premise>` flag on `tools/derivation_certificate.py` (~35 lines).
+    - Moments and scalar maps in `Prog` (landed; for lead b6fdf3f9's `compileTerm`): `Expr.lit/mom/map`,
+      `ScalarMap.rsqrt ε` (ε > 0: x ↦ 1/√(max x 0 + ε)), moment instructions (`Instr.mom`, a `.mom` tape stage),
+      `Term.lit/smap` with their regularity, `Prog.plain` (a program with a moment is outside the limit class: "a
+      norm's limit class is not yet decided"). First user: `kind norm` from the trusted `dt` field (the op's Defn term
+      in a row fragment, `defn/netsor_row.py`, `Core/NetsorTerm.lean`), `compile_sound` covering its rows; RMSNorm and
+      LayerNorm terms tied to `Ops` (`DTerm.hasFDerivAt_vjp`, `Proofs/Core/NetsorTermEval.lean`). `DTerm`/`dt` is a
+      stopgap: `Core/TermEval`'s `Valued` and the term on each op line replace it. Open: `Instr` as an inductive (a
+      moment carries dummy `mat/tr/scale`, safe only behind `plain`); a corollary stating the compiled backward row is
+      the derivative's adjoint; `row_tie_marked`'s `plain` premise is derivable; `GainOut/GainIn.undrawn` → `const`;
+      `_law` could reuse `sign_symmetric_draw`; `provenance.drawn` ignores `pretrained`; a callable (default-eps)
+      constant encodes `-`; the norm limit class (a positive deterministic scalar keeps a pivot positive).
   - **O35 One certified expectation evaluator.** 11 per-op moment modules (~3.3k lines, own tolerances), 137
     first-step / limit refusals: folded into stage 2's law object and evaluator (primitive-moments). Softmax rows and
     chi^2 read the core's nested integral; open: feature_softmax roots (4,2) and (8,3) refuse, Gamma/Laplace and
@@ -416,7 +430,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     |---|---|---|---|---|---|
     | Measurement runs (conformance cases, lineage growth MC, damped, copy_sum, fused, liveness) | ~21 | – | per-case mutants 3.8 (review done); lineage growth MC 1.6–2.3 if the core certifies its rows; init-law axes 0.6 | – | damped per eps transform class 0.85; tangent pilot, attnres xfail 0.5 |
     | Rulecheck (corpus, kinds, model, attributes, wrappers) | 10.6 (corpus rows interim) | 10.6 | – | – | – |
-    | Derivations, top files (golden, replica coverage, positivity, generality, hdit, prereg, lint) | ~19 | – | – | replica `derived` per model 2.5–3 (pickle fix pending); hdit, zoo, HF traces 0.8 | prereg fixed point 0.35 |
+    | Derivations, top files (golden, replica coverage, positivity, generality, hdit, prereg, lint) | ~19 | – | – | replica `derived` per model 2.5–3 (release replica derives now cached: DeepSeek's second derive 268 → 2 s); hdit, zoo, HF traces 0.8 | prereg fixed point 0.35 |
     | Experiment audits, Monte Carlo of closed-form nulls | ~2.1 | – | softmax_change audit 1.6 (in review); tail audits of `experiments/` 0.9 | – | – |
     | Lean builds and exe runs | ~3.2 | – | map release render 0.35 | primcheck keyed on inputs 1.4 (unchanged inputs only) | quad references 0.35 |
     | Plants | 3.2 | – | soundness probes duplicating `test_soundness` 0.4 | – | act_corr_bound clean input, measurement builds 0.35 |
@@ -428,7 +442,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     by weight, a deletion left the 11 GiB `test_formalization_map` stranded until the end, +700 s), experiment
     audits (−1.45 ks rows), tail audits of `experiments/` code (11 files, −1.15 ks rows), the witness-row audit merged
     into one derivation per configuration (rows moved; the cut shows at the next `--record-times`), per-case mutants
-    and `softmax_change_audit` (−4.8 ks rows; a case's allowance must stay below the 1/2 shift, planted). Tail by
+    and `softmax_change_audit` (−4.8 ks rows; a case's allowance must stay below the 1/2 shift, planted), release replica
+    derives cached (they pickle and leave their argument untouched; the rows shrink at the next `--record-times`). Tail by
     category (60-file stratified sample): 38 % unique rule behaviour, 28 %
     API / tooling / generator currency, 15 % refusals: only ~2 ks is a removable class. Derivations are 42 % of tail
     work and almost all distinct (14 of 773 inputs repeat across files). After the hand-written rules go, ~83 ks
@@ -449,6 +464,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Narrow after R0 closes those blockers and the frontier graphs carry certificates.
   - **O38 No new per-kind hooks.** 42 kinds override 30+ hooks; `primitives/` +42% (16.6k -> 23.6k). A check refusing
     new hook names; per-kind logic goes into the Defn.
+    Fixed-table statistics in `laws._polynomial` (fails `test_every_primitive_defines_the_required_rules[scale]`
+    since predict moved to the term): exact for a table times an input of equal per-coordinate variance, wrong
+    after an upstream table (x t / t read as independent: 7.0 vs 3.94 measured) or beside an input's mean (an
+    offset's cross term); needs a per-coordinate variance profile and a mean in `Law`.
     Open (H1 gradient_order): `diff.tangent` seeds piecewise-constant `Co` (comparisons, sign, round) and one-hot ids
     as differentiable, so `gradient_order` reads 1 there (pre-existing).
     `term._walk` omits `Red.first` (a masked max's eligibility mask; pre-existing).

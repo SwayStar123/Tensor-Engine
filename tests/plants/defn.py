@@ -208,7 +208,7 @@ PLANTS = {"tensor_engine.primitives.depth_stack:_lead": guards(
           "tensor_engine.defn.pointwise:parameter_labels": guards(_broadcast, (1,), [(2,), (None,)], DerivationError),
           "tensor_engine.defn.pointwise:inputs": guards(_added, (slice(0, 1),), [(0,)], DerivationError),
           "tensor_engine.defn.term:_walk": guards(_cycle, (False,), [(True,)], raises=DerivationError),
-          "tensor_engine.defn.reads:_encode.<locals>.node": guards(
+          "tensor_engine.defn.reads:_wire.<locals>.node": guards(
               _direction, (False,), [(True,), (None,)], raises=(DerivationError, TypeError)),
           "tensor_engine.defn.run:_Interpreter._shape": guards(_extent, (True,), [(False,)]),
           "tensor_engine.defn.run:_Interpreter._move": guards(

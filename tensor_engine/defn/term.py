@@ -575,6 +575,7 @@ def softmax(x: Term, along: Label, name="denominator", sink=None) -> Co:
     shift = red("max", (along,), x)
     if sink is not None:
         shift = co("max", shift, sink)
+    shift = Stop(shift)     # the shift cancels: its gradient is exactly zero, so no backward sum reads it
     e = co("exp", co("sub", x, shift))
     den = red("sum", (along,), e, name)
     if sink is not None:

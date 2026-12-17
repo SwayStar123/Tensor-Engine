@@ -11,7 +11,7 @@ import weakref
 from typing import Annotated
 
 from .. import affine_lineage, coordinates, measurable, provenance, rules
-from ..assumptions import NORMALIZED_STREAM_TRANSPORT, Coherence, Stated
+from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_WRITES, Coherence, Stated
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..checks import Record
 from ..errors import FirstStepRefused, UnsupportedMeasurementError
@@ -21,7 +21,7 @@ from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
-from .base import (AT_LEAST, BUFFERS_DIFFER, CARRIES, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
+from .base import (AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
                    BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment,
                    Primitive, Sums, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, equal,
                    floor_read, identical_share, key_axis, passes, per_entry_support, rescaled,
@@ -44,13 +44,6 @@ def _floored_end(branch):
         return floor
     return any(_floored_end(op.inputs[i]) for i in primitive.value_preserving_inputs(op))
 
-
-UNCORRELATED_WRITES = Stated(
-    "normalised-stream writes uncorrelated",
-    "a normalised (nGPT) stream's writes b are uncorrelated with the stream x they are interpolated with (independent "
-    "random branches at init), so renormalising (1 - c) x + c b restores the -c x shrink to first order and the stream "
-    "forgets its past over 1/c^2 blocks (at most the depth); writes aligned with the stream forget over 1/c, so the "
-    "declared length is then an upper bound")
 
 SUMMED_BOUND = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
 
@@ -146,7 +139,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     sums_operands = False
     unit_constant = False
     sums = Sums.DECLARED
-    first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient, the branch's scaled
     equivariant = True
     constant_param = True                   # starts at ones
     stream_role = "update"

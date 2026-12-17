@@ -46,12 +46,14 @@ def _expression(key, query, heads, tail):
 class Attend(Primitive):
     kind = "attend"
     sums_operands = False
-    first_step_profile = MAPS  # `Stat.profile`: the values keep it, the probs sum it
     carries_copies = True                   # the key weights are shared by every slice of the value axes
     sums = Sums.DECLARED
     # keys averaged at init; the change (claims.MUL_DELTA); the values' decomposition (claims.ATTEND_MEAN_PLUS_NOISE)
     assumes = (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS, VALUE_INDEPENDENCE)
     unit_constant = True
+
+    def first_step_profile(self, op):
+        return MAPS     # `Stat.profile`: the values keep it, the probs sum it
 
     def defn(self, op):
         """sum over the keys a query's row shows of its weight times the value there (probs broadcast over the values'
