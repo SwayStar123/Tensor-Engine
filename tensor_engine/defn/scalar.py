@@ -457,14 +457,17 @@ def guarded(op, defn) -> str:
 
 
 def _labelling(op, defn) -> str:
-    """Its feature labels and, per input, the label at each logical axis (`Scalar.Labelling`; an unpacked storage
-    label gets a fresh number)."""
+    """Its feature labels, its selections keeping the whole axis (node numbers) and, per input, the label at each
+    logical axis (`Scalar.Labelling`); none for an input read through storage or packed labels (`reads.slots`)."""
     from .reads import feature_labels
-    ids = dict(program(op, defn)[2])
+    nodes, _, ids = program(op, defn)     # numbered as `_guarded`'s wire: by first occurrence in node order
     features = _list(i for lab, i in ids.items() if lab.sort == term.FEATURE)
-    leaves = {t.index: t for t in term.walk(defn.out) if isinstance(t, term.Input)}
-    axes = [feature_labels(op.inputs[k], leaves[k].labels) if k in leaves else [] for k in range(len(op.inputs))]
-    return " ".join([features, *(_list(ids.setdefault(lab, len(ids)) for lab in ax) for ax in axes)])
+    whole = _list(j for j, t in enumerate(nodes) if isinstance(t, term.Sel) and t.every)
+    leaves = {t.index: t for t in nodes if isinstance(t, term.Input)}
+    axes = [feature_labels(op.inputs[k], leaves[k].labels)
+            if k in leaves and not any(l.sort == term.STORAGE or l.packed for l in leaves[k].labels) else []
+            for k in range(len(op.inputs))]
+    return " ".join([features, whole, *(_list(ids[lab] for lab in ax) for ax in axes)])
 
 
 @dataclass(frozen=True)

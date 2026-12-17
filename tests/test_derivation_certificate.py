@@ -1612,3 +1612,14 @@ def test_end_to_ends_hypotheses_are_met_by_the_bias_free_mlp_under_sgd(graph, re
     names = ("accepted", "ray", "depth", "given", "targets", "live", "plain", "compiles", "gaussFwd", "bwdOk",
              "fwdFresh", "gateFresh", "unshared", "kinkFree", "kinkFresh")
     assert reply.split("\n") == [f"{name} true" for name in names], reply
+
+
+@needs_core
+def test_an_input_read_through_storage_labels_leaves_its_axes_unplaced():
+    """`scalar._labelling` places no axis of an input its term reads through storage labels (a permuting reshape),
+    rather than failing to order them; the core parses the op line."""
+    g = Graph()
+    d, n = g.dim("width", width=1), g.dim("n")
+    y = g.reshape(g.input("x", (d, n), encoding=DENSE), (n, d), "perm")
+    y.producer.attrs.update(order=(0, 2, 1))
+    assert core.passes("\n".join(certificate.overlap_lines(g, frozenset()))) == {}

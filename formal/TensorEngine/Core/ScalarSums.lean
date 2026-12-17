@@ -1,28 +1,38 @@
 /- The coordinates a term's scalar program sums and the input slots indexing each: the certificate's `sums`
    (`Core/CertData.lean`'s `GOp.decideSums`, read by `Core/Coherence.lean`, `Core/Slices.lean`, `Core/Product.lean`).
    A `red` sum or mean, or an `ein`'s dropped labels, sums each of its labels: a feature label its summand does not
-   select (`sel`) is a coordinate, any other a count, as is a fold or a loop. A one-label sum of an operand reading one
-   entry along it (a lookup input's column, an equality relation) sums nothing. Trusted: the labelling (`Labelling`). -/
+   select (`sel`) short of the whole axis is a coordinate; a selected label is a count (the selection's members), as
+   is a label of another sort, a fold or a loop. A one-label sum of an operand reading one entry along it (a lookup
+   input's column, an equality relation) sums nothing. Proved only about this classification (`summedSlots_spec`),
+   not against the term's value; trusted: the labelling (`Labelling`) and the declared lookup encodings. -/
 import TensorEngine.Core.ScalarTerm
 
 namespace TensorEngine.Core.Scalar
 
-/-- A term's labels against the op's tensors: its feature labels and, per input, the label at each logical axis. -/
+/-- A term's labels against the op's tensors: its feature labels, the selections keeping the whole axis at every size
+    (node numbers) and, per input, the label at each logical axis (none: not placed). -/
 structure Labelling where
   features : List Nat
+  whole : List Nat
   axes : List (List Nat)
   deriving Inhabited
 
-/-- The labels along which node `n` is nonzero at a selection's entries only, given its operands' (`st`). -/
-def support (st : Array (List Nat)) (n : Node) : List Nat :=
+/-- The labels along which node `n` (number `st.size`) is nonzero at the entries of a selection not among `whole`
+    only, given its operands' (`st`). -/
+def support (whole : List Nat) (st : Array (List Nat)) (n : Node) : List Nat :=
   let at_ := fun i => st[i]?.getD []
   match n.op with
-  | .sel a | .partialSel a => [a]
+  | .sel a | .partialSel a => if whole.contains st.size then [] else [a]
   | .co "mul" => n.args.flatMap at_
   | .co "div" | .co "neg" | .stop => at_ (n.args.headD st.size)
   | _ => []
 
-def supports (ns : List Node) : Array (List Nat) := ns.foldl (fun st n => st.push (support st n)) #[]
+def supports (whole : List Nat) (ns : List Node) : Array (List Nat) :=
+  ns.foldl (fun st n => st.push (support whole st n)) #[]
+
+/-- Label `l` is selected in node `n`'s operands (`supports`). -/
+def selectedIn (sup : Array (List Nat)) (n : Node) (l : Nat) : Bool :=
+  (n.args.flatMap fun a => sup[a]?.getD []).contains l
 
 /-- The labels node `j` sums: a `red` sum's or mean's, an `ein`'s operands' labels it drops. -/
 def summedAt (p : Program) (j : Nat) (n : Node) : List Nat :=
@@ -60,13 +70,16 @@ def picks (p : Program) (lab : Labelling) (lookup : Nat → Bool) (j : Nat) (n :
   | [l] => n.args.any (single p lab lookup l ((n.op matches .ein) && n.args.length > 1))
   | _ => false
 
-/-- Label `l` summed at node `n` is a coordinate: a feature label its operands do not select. -/
-def coordinate (lab : Labelling) (sup : Array (List Nat)) (n : Node) (l : Nat) : Bool :=
-  lab.features.contains l && !(n.args.flatMap fun a => sup[a]?.getD []).contains l
+/-- Label `l` summed at node `n` is a coordinate: a feature label its operands do not select short of the whole axis. -/
+def coordinate (p : Program) (lab : Labelling) (n : Node) (l : Nat) : Bool :=
+  lab.features.contains l && !selectedIn (supports lab.whole p.nodes) n l
 
-/-- The labels node `j` sums as coordinates and as counts (none where it `picks`). -/
+/-- The labels node `j` sums as coordinates and as counts (none where it `picks`); a label selected along its whole axis
+    is both. -/
 def sumsAt (p : Program) (lab : Labelling) (lookup : Nat → Bool) (j : Nat) (n : Node) : List Nat × List Nat :=
-  if picks p lab lookup j n then ([], []) else (summedAt p j n).partition (coordinate lab (supports p.nodes) n)
+  if picks p lab lookup j n then ([], []) else
+    let ls := summedAt p j n
+    (ls.filter (coordinate p lab n), ls.filter fun l => !coordinate p lab n l || selectedIn (supports [] p.nodes) n l)
 
 /-- The coordinates its nodes sum. -/
 def coordinates (p : Program) (lab : Labelling) (lookup : Nat → Bool) : List Nat :=

@@ -10,6 +10,7 @@ import TensorEngine.Core.Overlap
 import TensorEngine.Core.Product
 import TensorEngine.Core.Rank
 import TensorEngine.Core.ScalarApi
+import TensorEngine.Core.ScalarInit
 import TensorEngine.Core.Selection
 import TensorEngine.Generated.Rests
 import TensorEngine.Rules.Gen
@@ -57,7 +58,8 @@ structure GOp where
   psum : Bool                             -- every coordinate it sums over has a parameter axis (`rules.summed_links`)
   odd : List (Option Nat)                 -- slots odd at init (`Node.odd`, `Primitive.odd_slots`; with `GOp.passes`)
   carry : List (Nat × Option (Nat × Nat)) -- slice carries (`Node.carry`, `measurable.slice_carries`)
-  sums : List (List (Nat × Nat))          -- summed coordinates' input slots: `GOp.decideSums` (set by `parse`)
+  sums : List (List (Nat × Nat))          -- summed coordinates' input slots: `GOp.decideSums` (set by `parse`; the
+                                          -- classification is proved, the term's labelling and lookups trusted)
   blocks : List (Nat × Nat)               -- coordinate class sizes (`Node.blocks`, `measurable.slice_blocks`)
   regroup : List Nat                      -- regrouping carries (`Node.regroup`, `measurable.slice_regroups`)
   joint : List (Nat × List (Nat × Nat))   -- joint carries of a sum's slots (`Node.joint`, `measurable.joint_carries`)
@@ -362,12 +364,12 @@ def decideLives (ops : List GOp) : List GOp := ops.foldr (fun g later => g.decid
 def GOp.lookup (g : GOp) (produced : String → Bool) (k : Nat) : Bool :=
   (g.ins[k]?).any (!produced ·) && (g.encs[k]?).any Lookup.encodings.contains
 
-/-- Its `sums`: its term's summed coordinates' input slots (`Scalar.summedSlots`, `decideSums_spec`). Without a term:
-    the sent field. -/
+/-- Its `sums`: its term's summed coordinates' input slots (`Scalar.summedSlots`, `decideSums_spec`); without a term,
+    `[[]]` (a summed coordinate nothing covers). -/
 def GOp.decideSums (g : GOp) (produced : String → Bool) : GOp :=
-  match g.term with
-  | none => g
-  | some ((p, _), lab) => { g with sums := Scalar.summedSlots p lab (g.lookup produced) }
+  { g with sums := match g.term with
+    | none => [[]]
+    | some ((p, _), lab) => Scalar.summedSlots p lab (g.lookup produced) }
 
 /-- The op as read by both forward decisions. A zero-init parameter can grow even at a nonzero output. -/
 def GOp.node (g : GOp) (c : Cert) : Dependence.Node :=
@@ -818,10 +820,6 @@ private def jointCarries (s : String) : Except String (List (Nat × List (Nat ×
     | k :: rest => pure (← nat k, ← (".".intercalate rest |>.splitOn ",").mapM slotOf)
     | [] => throw s!"bad joint {c}"
 
-/-- `?`: a summed coordinate no input slot indexes, which nothing covers. -/
-private def summed (s : String) : Except String (List (List (Nat × Nat))) :=
-  if s == "?" then pure [[]] else (items s).mapM fun c => (c.splitOn ",").mapM slotOf
-
 /-- `S`, `L`, `R`, `W`, `V`, `A` (same, lookup, rows, weights, values, sum), `N:axes`, `Q:axes`, `K:axes`, `M:axes:kept` (kept: an
     input axis or `_`), `_` undeclared. -/
 private def roleOf (s : String) : Except String (Option Overlap.Role) :=
@@ -855,13 +853,13 @@ private def oddSlots (s : String) : Except String (List (Option Nat)) :=
 
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
     unit=0|1 mapped=0|1 split=0|1 zero=0|1 (without prog) prog=<program>|- draw=0|1 unk=0|1 psum=0|1 odd=p;i|- carry=k.p;k.i.a|-
-    sums=i.a,i.a;..|?|- (without prog)
     blocks=k.b;..|- regroup=k;..|- joint=k.i.a,i.a;..|- addends=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono> mv=?|-|k;.. loss=0|1
     sends=0;1|- live=0|1 (without prog) ign=0|1 cut=p;i|- csum=0|1 osum=0|1` and its op fields, all free of unknowns; a `selects` field is dropped
     (`fieldsOf` decides it). -/
 def gop (tokens : List String) : Except String GOp := do
   let f := Protocol.parseFields tokens
   if let some (key, _) := f.find? (hasDollar ·.2) then throw s!"an unknown in the graph's field {key}"
+  if (f.lookup "sums").isSome then throw "a sent sums field (the core decides it)"
   let budget ← Protocol.parseMono (Protocol.str f "budget" "1")
   let factor ← match Protocol.str f "factor" "_" with
     | "_" => pure Option.none
@@ -895,7 +893,7 @@ def gop (tokens : List String) : Except String GOp := do
              pure (some text),
          unknown := Protocol.str f "unk" "1" == "1",
          psum := Protocol.str f "psum" "0" == "1", odd := ← oddSlots (Protocol.str f "odd" "-"),
-         carry := ← carries (Protocol.str f "carry" "-"), sums := ← summed (Protocol.str f "sums" "-"),
+         carry := ← carries (Protocol.str f "carry" "-"), sums := [[]],
          blocks := ← (items (Protocol.str f "blocks" "-")).mapM slotOf,
          regroup := ← (items (Protocol.str f "regroup" "-")).mapM nat,
          joint := ← jointCarries (Protocol.str f "joint" "-"),
@@ -912,7 +910,7 @@ def gop (tokens : List String) : Except String GOp := do
          osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
          ignored := Protocol.str f "ign" "0" == "1", cut,
          fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
-           "split", "zero", "prog", "draw", "unk", "psum", "odd", "carry", "sums", "blocks", "regroup", "joint", "addends", "ov", "ovc",
+           "split", "zero", "prog", "draw", "unk", "psum", "odd", "carry", "blocks", "regroup", "joint", "addends", "ov", "ovc",
            "ovf", "ovs", "grp", "mv", "loss", "sends", "csum", "osum", "live", "ign", "cut",
            "selects"].contains k }
 
