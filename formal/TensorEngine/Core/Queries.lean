@@ -16,6 +16,7 @@
    `rank <descriptor>` its update rank (`Core/Rank.lean`: `_`, `exact` or a mono); `proved` answers the table
    `proved`. -/
 import TensorEngine.Core.Box
+import TensorEngine.Core.Fold
 import TensorEngine.Core.MehlerApi
 import TensorEngine.Core.MomentApi
 import TensorEngine.Core.ParamUse
@@ -63,6 +64,7 @@ def proved : List (String × List String) :=
    ("scalar.flat", ["TensorEngine.Core.Scalar.uniform_sound"]),
    ("support", ["TensorEngine.Core.Support.check_sound", "TensorEngine.Core.Support.check_average"]),
    ("ties", ["TensorEngine.Core.Ties.tie_invariant", "TensorEngine.Core.Ties.tied_trajectory"]),
+   ("fold", ["TensorEngine.Core.Fold.decide_sound"]),
    ("param.support", ["TensorEngine.Core.ParamUse.coverage", "TensorEngine.Core.ParamUse.orientation",
      "TensorEngine.Core.ParamUse.outer"]),
    ("structure", ["TensorEngine.Core.Structure.Desc.decide_sound", "TensorEngine.Core.Structure.Spec.deterministic"]),
@@ -107,6 +109,7 @@ def cells : Protocol.Parser String := do
 def query (request : String) : Except String String :=
   let tokens : List String := Protocol.tokens request
   match tokens.head? with
+    | some "fold" => Fold.reply.run' tokens.tail
     | some "scalar" => ScalarApi.run.run' tokens.tail
     | some "scalar.keys" => ScalarKeysApi.keys.run' tokens.tail
     | some "scalar.pass" => ScalarKeysApi.restrictions.run' tokens.tail
