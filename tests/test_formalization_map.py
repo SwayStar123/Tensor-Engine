@@ -629,7 +629,8 @@ def fixture_dump(tmp_path_factory):
                        "TE_MODEL_ENTRY": " ".join(fm.MODEL_EVALUATOR), "TE_MODEL_ALGEBRA": fm.MODEL_ALGEBRA,
                        "TE_MODEL_GROUP": fm.MODEL_BRIDGE.replace(" ", "_"), "TE_DEMOTE": str(demote),
                        "TE_UPPER": " ".join(fm.UPPER_PREDICATES), "TE_LOWER": " ".join(fm.LOWER_PREDICATES),
-                       "TE_ONE_SIDED_GROUP": fm.ONE_SIDED, "TE_EXACT": " ".join(fm.EXACT_HEADS)})
+                       "TE_ONE_SIDED_GROUP": fm.ONE_SIDED, "TE_EXACT": " ".join(fm.EXACT_HEADS),
+                       "TE_SIDES": " ".join(fm.SIDE_MARKERS)})
     return dump, probes
 
 

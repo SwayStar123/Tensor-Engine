@@ -541,17 +541,6 @@ class Route(Primitive):
         s, v = (x.size_in("rms") for x in xs)
         return OpBound(("rms", "rms"), (c * v, c * s), c * s * v)
 
-    def constants(self, op, step):
-        import torch
-        from .dependence import zero_unless
-        scores, values = step.nonzero(0), step.nonzero(1)
-        lead = scores.dim() - 1
-        rest = [1] * (values.dim() - lead - 1)
-        reached = (scores.reshape(*scores.shape, *rest) & values).any(lead)
-        nonzero = torch.as_tensor(self.divisor_nonzero(op, [False, False], step)).expand(scores.shape[:lead])
-        reached = reached | ~nonzero.reshape(*scores.shape[:lead], *rest)       # s / sum(s) at a zero sum: 0 / 0
-        return zero_unless(reached, step.out_shape)
-
     # ----- execution -----------------------------------------------------------------------------------------------
     # ----- the infinite-width limit ----------------------------------------------------------------------------------
     def limit(self, op, model, xs, layer, name):

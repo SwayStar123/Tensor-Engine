@@ -35,19 +35,27 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
 - **R10 Calculus engine (owner, 2026-12-11).** Move per-case code and proofs into calculi proved once (CLAUDE.md
   "Calculus first"); each stage deletes what it replaces, tests included. Research: `origin/pro-answers:results/research/`.
-  - Derived `constants` (`defn/constants.py`) is a soundness-critical decision procedure in Python: port it to the verified core; IEEE overflow/underflow (exp, 3+-factor products) is outside its claim; ANY outputs leave as NaN and read back as varying finite.
+  - Propagation-share determinacy (findings_log 2026-12-17): path independence is observed on the goldens, not
+    proved. Prove the fixed point unique on the reachable set, or refuse/state where two valid starts disagree; give
+    damping, extrapolation, pins and `bounded` a case (none in the goldens).
+  - Derived `constants` (`defn/constants.py`) is a soundness-critical decision procedure in Python: port it to the
+    verified core; IEEE overflow (exp, 3+-factor products) is outside its claim, underflow is not (POSITIVE is
+    robust, exp is nonnegative); a varying output's kind travels to the next op through `Known.kind`.
     Port plan (after `first_step`): an abstract instance of `TermEval.Num` with per-op abstraction lemmas; the
     blocker is `decLt`, on which `where`/`sel`/comparisons branch (needs an abstract three-valued `<`).
-  - `first_step` from the adjoint (`defn/linear_step.py`, increment 1: stream, stream_map, stop_gradient, zero, scale).
-    Next: add/residual/lerp (sums of c × input: the correlation-aware forward sum, seed fanned out per input),
-    mul/gain/offset (adjoint "other input × seed": the second-moment product rule), dropout (mask law), expand/
-    reshape (Move adjoints: profiles and positions), act (slope), bias/linear/norm (Param adjoints: `GradientLaw`).
     Open (re-review): a 2-term exact zero of products in an Ein relies on the abstract einsum rounding like the kernel
     (gemm/FMA can leave ~1e-18: `a@b` vs `einsum`); Sel and `winner` near-ties likewise. `soundness.Site.ctx` casts
     integer fixed buffers to the dtype too; `check_constants`' FLOOR-relative tolerance cannot see a tiny nonzero
     where an exact zero is certified. float32 recurrences overflowing at draw scale 1e3 (delta_rule) are outside the
     real-arithmetic claim.
-  - `route`'s hand `constants` (kept: the derived one lacks "top-k selects at least one") certifies entries a known zero over a -inf score turns to NaN; `concat` (two unplaced position labels) and `linear` (grouped conv) keep theirs because their terms are refused.
+  - Row witness gap: sink_softmax's shift maxes the row with a sink (max(rowmax, sink)), so its masked-entry zeros
+    are no longer certified; a witness for a max with an extra operand would restore them.
+  - `first_step` from the adjoint (`defn/linear_step.py`, increment 1: stream, stream_map, stop_gradient, zero, scale).
+    Next: add/residual/lerp (sums of c × input: the correlation-aware forward sum, seed fanned out per input),
+    mul/gain/offset (adjoint "other input × seed": the second-moment product rule), dropout (mask law), expand/
+    reshape (Move adjoints: profiles and positions), act (slope), bias/linear/norm (Param adjoints: `GradientLaw`).
+  - `concat` (two unplaced position labels) and `linear` (grouped conv) keep their hand `constants`: their terms are
+    refused.
   - **Term value semantics (lead sms0kc; groups 1-2 landed, build against this).** `Core/TermEval.lean`: `Valued` = `Term` + per-node `Val` (leaf source
     `param`/`factor`/`buffer`/`lit q`, reduction `how`); `Env α` (label extents, inputs, supplied leaves, draws);
     `Valued.eval env : Tensor α` (`Tensor α := Coord → α`, a node reads only its labels), `cotangents env dy`,
@@ -519,12 +527,18 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     4. The 636 regex-matched "regularity" hypotheses are triaged: shipped 3 unstated (closed: 4de22a1bc3,
        8c27e9a9ba); unread 5 latent, none read today (`step_bound`'s `0 < Σ b x²` and `0 < b2` (h),
        `trained_attention_adam_entries` and `prenorm_stream_init_part_one` `0 < b2`, admitted by betas (0, 0);
-       `prenorm_transformer_alpha_half_conditional_bound` `0 < ε`): tag or state each when a rule reads it.
+       `prenorm_transformer_alpha_half_conditional_bound` `0 < ε`). The engine accepts betas (0, 0) and eps = 0, which
+       these exclude (`0 < b2`, `0 < ε`): a rule that comes to read one of these claims must state that condition or
+       refuse those values.
     5. The gate (`formalization_map.check_hypotheses`, binder tags `hp_` / `hd_` / `hr_` / `hf_`, shrink-only
-       ledger `tools/hypothesis_ledger.txt`; `equicorrelated_sum` mapped). Next: per-side conditions (the dump's
-       leaves and sides; an `hp_` tag is checked only for existence), per-side rests in the core and an "exact"
-       credit with a conditional lower side split, then migrate the ledger (`core.PROBABILITY`'s binder first) and
-       delete it.
+       ledger `tools/hypothesis_ledger.txt`; `equicorrelated_sum` mapped; an `hp_` tag is checked against the
+       premises stated at some read of each side it guards, a one-sided conjunct wrapped in `Serves.upper` /
+       `Serves.lower`). Next: per-read rests (an `hp_` premise stated, or entailed (`Stated.entails`), at every read
+       of its side; an attainment premise that assumes a whole leaf covers it: `equicorrelated_sum`'s 73 lower rows
+       state alignment, gradient independence or attainment, not the premise by name), per-side rests in the core
+       and an "exact" credit with a conditional lower side split, then migrate the ledger (`core.PROBABILITY`'s
+       binder first) and delete it. Gate holes: a definition the walker runs out of fuel to unfold hides its binders
+       (fail the dump instead); a `Serves` marker's side is not checked against the claim's credited sides.
     6. The 18 declared premises no theorem uses: 7 theorems weaker than the reading needs (strengthen), 9 premises
        of the rule reading the claim rather than of the claim (move to the rule), 1 stale (`newton_schulz_band`'s
        flat spectrum, delete), 2 unclassified; after the gate.
