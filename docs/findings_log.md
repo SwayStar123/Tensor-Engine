@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-17 — No coefficient moved with the propagation iteration's path on the goldens (observed, not proved)
+
+Every `_derived_propagation` iteration of the 28 grid shards and 9 release replicas traced, then rerun with the path
+changed (step from the default only, on every grid shard; final step from the default or the step's starts, no cheap
+step, one use updated per iterate, on the 5 non-monotone shards; final step from the default and no cheap step, on the 4
+DeepSeek replicas): every run reproduces the golden bytes.
+- Replicas: Kimi K3 is fixed at the default shares on its first evaluation (its held inits come from a failed
+  evaluation there); DeepSeek V4.1 has only the default start and descends once.
+- Grid: hourglass, moe, moe_unnormalized and both readout stacks iterate non-monotonically (41 of 45 iterations: from
+  nothing built the step rises, then falls or moves to an incomparable point). In 15 of them moe's coupled map with
+  floated crossed inits cycles (granularity^-1/2 ↔ min(1, granularity^-1/2 n^1/2)) on all tried paths and is refused
+  before damping (the held verdict); the held retry converges.
+- Over every point a path reached, each converging map has one fixed point and moe's floated maps none, so every tried
+  path ends there or at the refusal. Damping, extrapolation, the flat-piece shortcut, pins and `bounded` fire on no
+  golden case (varying them changed no path): untested.
+
 ## 2026-12-16 — A sum's CLT term needs its terms not anticorrelated (fixed)
 
 `equicorrelated_sum` gives E[S²] = K v + K(K−1) c; its CLT term K v is attained only for c ≥ 0, which 33 `exact` ATTAINS
