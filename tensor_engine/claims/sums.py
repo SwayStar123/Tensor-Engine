@@ -7,7 +7,9 @@ uncorrelated terms that the Linear and Attention proofs use)."""
 from __future__ import annotations
 
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
-from ..assumptions import INDEPENDENT_POSITIONS, LAYER_NORM_UNCORRELATED
+from ..assumptions import (ATTAINED_ACCUMULATED_UPDATE, ATTAINED_ALIGNMENT, ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR,
+                           ATTAINED_SCAN_GRADIENT, ATTAINED_STEP_ACTION, ATTAINED_TRAINING_GRADIENT_SUM,
+                           INDEPENDENT_POSITIONS, LAYER_NORM_UNCORRELATED)
 
 AREA = "Sums"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Moments.Basic",
@@ -89,7 +91,9 @@ EQUICORRELATED_SUM = Claim(
   (N ^ k) ^ 2 * (N ^ e)⁻¹ + N ^ k
     = (N ^ ({c0_size} * k + {c0_effective} * e)) ^ 2 + (N ^ ({c1_size} * k)) ^ 2
 """,
-    rests=(INDEPENDENT_POSITIONS,),
+    rests=(INDEPENDENT_POSITIONS, ATTAINED_STEP_ACTION, ATTAINED_ACCUMULATED_UPDATE,
+           ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, ATTAINED_ALIGNMENT, ATTAINED_TRAINING_GRADIENT_SUM,
+           ATTAINED_SCAN_GRADIENT),
 )
 
 
@@ -104,7 +108,7 @@ CENTRED_MEAN_SQUARE = Claim(
     statement=("Centring n coordinates removes 1/n of their expected mean square when their off-diagonal products sum "
                "to zero: X_1..X_n in L^2 (any joint law) with sum_{i != j} E[X_i X_j] = 0 (e.g. pairwise uncorrelated "
                "with zero means; neither zero means nor equal second moments are needed) have, exactly, E[mean_i (X_i "
-               "- mean_j X_j)^2] = (1 - 1/n) mean_i E[X_i^2]: the quantity `norm.normalised_rms` computes, in "
+               "- mean_j X_j)^2] = (1 - 1/n) mean_i E[X_i^2]: the quantity `defn.lipschitz.numerator_rms` computes, in "
                "expectation, at the average second moment. The corollary of `equicorrelated_sum` at c = 0 (E[(sum_j "
                "X_j)^2] = n v) and mean_i (X_i - m)^2 = mean_i X_i^2 - m^2. A nonzero off-diagonal sum breaks it (an "
                "already centred input loses nothing); for X = W h at a fixed W the removed fraction is c/n with a "

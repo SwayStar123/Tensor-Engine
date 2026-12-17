@@ -14,7 +14,7 @@ import pytest
 
 from tensor_engine import (ADAM, MUON, Graph, Mono, assumptions, certificate, core, derive_for, measurable,
                            param_geometry, provenance, rules, solve)
-from tensor_engine.assumptions import Assumptions, Structure, attained_divisors
+from tensor_engine.assumptions import ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, Assumptions, Structure, attained_divisors
 from tensor_engine.calculus import SGD, SHAMPOO
 from tensor_engine.claims import rests
 from tensor_engine.claims import solver_certificates as sc
@@ -139,25 +139,35 @@ def test_free_multiplier_is_given_only_off_axis():
     assert certificate._given(d, "width", index) == []
 
 
-def _given_inits():
+def _given_inits(optimizer=ADAM):
     graph = Graph()
     n = graph.dim("n", width=1, depth=1)
     x = graph.linear(graph.input("tokens", graph.dim("vocab", width=1)), n, "embed")
     h = graph.linear(x, n, "hidden")
     graph.loss(graph.linear(h, graph.dim("out"), "head"))
-    initial = {name: p.sigma for name, p in derive_for(graph, ADAM).params.items()}
-    return initial, certificate.emit(lambda: derive_for(graph, ADAM, init=initial))[1]
+    initial = {name: p.sigma for name, p in derive_for(graph, optimizer).params.items()}
+    return initial, certificate.emit(lambda: derive_for(graph, optimizer, init=initial))[1]
 
 
 @needs_core
-def test_ray_step_holds_the_product_of_given_inits():
-    initial, emitted = _given_inits()
+@pytest.mark.parametrize("optimizer, pinned", [(SGD, {"embed": (), "hidden": ("embed",), "head": ("hidden",)}),
+                                               (ADAM, dict.fromkeys(("embed", "hidden", "head"), ()))],
+                         ids=["sgd", "adam"])
+def test_ray_step_pins_follow_the_update_action(optimizer, pinned):
+    """SGD's aligned update action reads its layer's input (`UPDATE_INPUT_ALIGNMENT`), so each ray step holds its
+    input's init, justified as their product; Adam's proofs read its attained grown action
+    (`ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR`), no input scale, and hold none."""
+    initial, emitted = _given_inits(optimizer)
     depth, width, ray = certificate.check(emitted, certificate.DECIDED)
     inputs = {Var("sigma", name): "given" for name in initial}
     assert depth.justified == width.justified == inputs
     assert ray.justified == dict.fromkeys(inputs, "product")
-    held = ray.pins[Var("mu", "hidden")]
-    assert held and set(held) <= ray.justified.keys()
+    assert set(ray.verdicts.values()) == {"certified"} and set(ray.reads) == {Var("mu", name) for name in initial}
+    assert ray.pins == {Var("mu", name): tuple(Var("sigma", p) for p in held) for name, held in pinned.items()}
+    aligned = optimizer is SGD
+    for step, (_, premises) in ray.reads.items():
+        assert (assumptions.UPDATE_INPUT_ALIGNMENT.name in premises) == aligned, premises
+        assert (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR.name in premises) != aligned, premises
 
 
 def _edited(emitted, edit) -> certificate.Emitted:
@@ -935,20 +945,6 @@ def test_attends_forward_rows_rest_on_its_stated_value_independence():
 
 
 @needs_core
-def test_a_dropped_role_carrying_the_scale_at_x_star_keeps_the_refusal():
-    """The kept own update must be at least the dropped grown part at x*: an input forward scale below the input's
-    change scale puts the dropped term above it, and the replay is refused again."""
-    _, e = _emitted()
-    names = [str(v) for v in e.variables]
-    lines = e.text.split("\n")
-    k = names.index("F[h0]")
-    low = [" ".join(w if i != 1 + k else "-2" for i, w in enumerate(line.split())) if line.startswith("point ") else line
-           for line in lines]
-    report, = certificate.check([replace(e, text="\n".join(low))], certificate.DECIDED)
-    assert any("sign_update_coherence's reading is not shown attained" in why for why in report.rejected.values())
-
-
-@needs_core
 def test_an_attained_change_rereads_no_role_without_an_attained_row():
     """An identity mlp's hidden changes are attained, so Adam's next layers act on attained changes: the engine's
     attained re-run drops the grown part's and the init weight's action on them (roles no attained row covers, as the
@@ -1084,10 +1080,9 @@ def test_the_cores_coverage_and_forward_independence_are_within_the_engines(mode
         core_ = set(report.covered)
         assert core_ <= engine, core_ - engine
         if model == "mlp":
-            # The engine accepts the exact identities. Their use for a dense sign update or a grown bias is upper
-            # only: the core covers W_in, a lookup of the declared one-hot input, and the relu outputs' attained change.
-            assert engine == {"W_in", "b_in", "b_h1", "b_out", "h0", "h1"}
-            assert core_ == {"W_in", "h0", "h1"}
+            # The core covers all: W_in, a lookup of the declared one-hot input, the relu outputs' attained change,
+            # and the biases (their grown parts and gradient sums attained given the stated premises).
+            assert core_ == engine == {"W_in", "b_in", "b_h1", "b_out", "h0", "h1"}
 
 
 @cache
@@ -1611,5 +1606,5 @@ def test_end_to_ends_hypotheses_are_met_by_the_bias_free_mlp_under_sgd():
     _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp3_tanh_nobias"](), SGD))
     reply = core.ask("witness\n" + emitted.text)
     names = ("accepted", "ray", "depth", "given", "targets", "live", "plain", "compiles", "gaussFwd", "bwdOk",
-             "fwdFresh")
+             "fwdFresh", "gateFresh")
     assert reply.split("\n") == [f"{name} true" for name in names], reply

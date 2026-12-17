@@ -2506,6 +2506,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **O6 credits ported (#327, 2026-12-08).** `rope_rotation` and the AbsInt `rope` kinds read the executed `Ops.ropeFreq`
   (inverse, position scale, frequency buffer; `Ops.rope` deleted). Relu, tanh and sigmoid changes read
   `act_relu_change` / `act_saturating_change`, conditional on the linked Stateds.
+- **O6 audit, partial (#326 rest, 2026-12-08).** Stated `swamping read at RMS values` (round-to-nearest crossings) and
+  the lerp's `orthogonal ends` gate (odd in a flip source, as the normalised residual's). 116 of 383 upper_only rows of
+  EXACT / LOWER claims typed at their definition (`positivity.Typed`) conditional on a premise that links their claims
+  (route's 8 ties take `TIES_CONDITIONAL`); the other 267 are still read witnessed, guarded only by the strict xfail of
+  `test_no_upper_only_term_is_read_witnessed`.
 - **Copy sums rescued from #322 and #332 (2026-12-08).** Copies are mean zero only where a sign-symmetric draw's
   per-copy slice flip negates that copy's gradient summand alone and every loss input they reach is read out
   (`provenance.separated`, `slice_facts`); a loss reached directly separates them (its targets). A parameter use's sum
@@ -2954,7 +2959,17 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - H1 batch 5 (2026-12-17): `trace` / `traced` derived from a declared `Surface` (`defn.surface`: the torch function, its
   op inputs, parameter, dims and the leading roles it hard-codes) checked against the term; delta_rule, hyper_residual,
   shortconv and stop_gradient's overrides deleted (allowlist 1,096 -> 1,088).
+- H1 normaliser Lipschitz (2026-12-17): one term rule for u / root(s(u)) (`defn.lipschitz._Walk.normalised`, P489's
+  refereed table: eps added or clamped, mean or sum, matched centring, groups, a floor premise on u's RMS measured from
+  the term, `numerator_rms`; one recogniser, `structure.core`); norm and residual's `lipschitz` / `lipschitz_layouts`
+  and norm, residual and depth_read's `normalised_rms` deleted (allowlist 1,088 -> 1,081), depth_read reads the same
+  constant.
+  Fixes todo O8: `F.normalize`'s constant is 1/eps, not 1/sqrt(eps); an l2 norm's floor constant is r / sqrt(n).
 - Structure field `sends` / `live` (2026-12-17): computed in the core from each op's term (`Cert.decideLives`,
   `Scalar.liveSlots`; dead slots proved, `liveSlots_dead_input` / `_param`), reached from the loss; a `true` stays a
   may-reach trusted as reach on the sent `ign` / `cut` (`onset.gradient_cuts`). Python sends `sends` / `live` only for an
   op without a term. Grid and defn corpus: 1,608 term ops agree.
+- Test memory (2026-12-17, O37): a worker's 7.7 GB was `test_conformance_coverage_replica`'s 32x DeepSeek V4.1 builds
+  kept as cyclic garbage (fx proxies' frame cycle, recursive closures holding the builder's records, torch's graph
+  modules), which no full collection reached past the cached derivation's 2.3M objects. Those cycles gone, a seed's
+  forward freed before the next, and `tests/cached` freezes each fill: `_evidence` 32x peak 7.1 → 4.0 GB.

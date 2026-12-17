@@ -342,14 +342,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       Lean ties `xfOf = .plain` to the sign of `Model.stepAt` (descent is a modelling convention). `TrainNoKink` has no decider.
     - P488 (relu no-atom; lead sms0kc): `NetsorCellLead` (cell leads, no atom, equivalence to Lebesgue) and `NetsorGate`
       (support-based `Omits`, readout/hidden key disjointness, step-0 no atom and gate, the zero-pivot repeat with c = 1)
-      landed; `Tape.phiPB` no longer needs NoKink. Next: drop the now-unused trained `hnk` from `pb_trained_coord`,
-      `g1_lead`, `evT_meas` and their callers; the rooted Gaussian check, Lemma 4 and the forward induction; zero-law biases.
-    - Step-1 backward positivity for relu and silu (`GateOpen`, `step1_gram_pos`): believed a missing proof, not a gap.
-      Where the step-1 pre-activation has a fresh Gaussian coordinate (`fwd1_pivot`, needs a backward use) or is a multiple
-      of its Gaussian init use (`zG_repeat`), its law has full support and no atom, so relu' > 0, silu' ≠ 0 on a
-      positive-measure set. Unchecked: VJP inputs outside both (matrices with no backward use, sums of several terms,
-      zero-law trained biases, whose step-1 value is a function of backward Gaussians only). `gateOpen_of` covers only
-      nowhere-vanishing derivatives (tanh).
+      landed; `Tape.phiPB` no longer needs NoKink; the step-1 lemmas no longer read the trained NoKink. Next: the
+      forward induction to `TrainNoKink` at T = 2 (t = 1 rows), zero-law biases.
+    - Step-1 backward positivity for relu and silu: `Prog.gateOpen` proves `GateOpen` when every VJP gate reads a
+      Gaussian, fresh pre-activation (`Prog.gateFresh`, the `inFresh` test `fwdFresh` uses) under one-signed rates; a
+      witness conjunct and `Scope` field. Still to do: the end-to-end consumer of `GateOpen` / `step1_gram_pos`. Gates
+      outside it (zero-law trained biases, untrained matrices with a non-column pre-activation) stay unproved.
+      `gateFresh_refuses` does not pin which conjunct refuses (pair it with a near-identical accepted program).
     - The witness test hard-codes the conjunct names; derive them from the core if the list grows.
     - Backward lift across the feasible set (O34): pieces 1, 2, 3a (`NetsorGain`: exact gain on `bwdHom` chains,
       `out_cv`, `bwdLimitOps_lift_bounded`) and 3b (`ub` lines: a form's bound over the whole feasible set, verdict
@@ -522,13 +521,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     lost packed-feature layouts to `_placed`; the `own` bookkeeping (when a max bound reaches `OpBound.also`).
     Lipschitz re-review: `param` ignores the use's slice (sound while every read goes through the matching crop: refuse
     otherwise); `crop`'s "sign" branch should require no slice; a kind with no rule, no term and no conformance case
-    crashes `certify` (NotImplementedError) untested; Norm's callable `default_eps` now carries an underived growth.
+    crashes `certify` (NotImplementedError) untested.
     Fixed-table statistics in `laws._polynomial` (fails `test_every_primitive_defines_the_required_rules[scale]`
     since predict moved to the term): exact for a table times an input of equal per-coordinate variance, wrong
     after an upstream table (x t / t read as independent: 7.0 vs 3.94 measured) or beside an input's mean (an
     offset's cross term); needs a per-coordinate variance profile and a mean in `Law`.
     Open (H1 gradient_order): `diff.tangent` seeds piecewise-constant `Co` (comparisons, sign, round) and one-hot ids
     as differentiable, so `gradient_order` reads 1 there (pre-existing).
+    Open (H1 normaliser rule, `defn.lipschitz._Walk.normalised`): the floor branch and max/l1 at a floor are untested;
+    `_normalisers` counts refused matches too (conservative); a bare `u/sqrt(s)` reaching `normalise.applies` raises
+    KeyError on `attrs["over"]` for a non-norm kind; the normalised residual lost its layout guard (term vs executor's
+    trailing axes; unreachable untraced); `structure.core` should move to the Lean core once `Core/Term` has `Red`.
     `term._walk` omits `Red.first` (a masked max's eligibility mask; pre-existing).
     `sum_rule`'s base parameter site (`accumulate.unmodeled`), open: plain `Ein` adjoints are refused (decide when
     linear ports); whether an overcount of the graph's uses is conservative for `precision.accumulation` and
@@ -647,8 +650,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O7c Lookup rows' crossover.** `linear_lookup_rows` (share against the one-use floor) has no base count, so a
     token table's executed gradient row is undetermined: needs the share's base and the uses per example at the base.
   - **O8 Unowned soundness backlog.** Unattributed failed requirements.
-    - Shipped `Norm.lipschitz` gives 1/sqrt(eps) where `F.normalize`'s clamp needs 1/eps (measured 1000 vs 31.6 at
-      eps = 1e-3): unsound. Fixed by norm's term-derived bound (`defn.lipschitz` stage 2).
     - Structure-visible premise violations (O27 done, c2c6387ba3) still open: a uniform shift of same-scale centred
       rows refutes `LAYER_NORM_UNCORRELATED`; non-affine mean-carrying maps (ReLU of a dominant offset) are not read;
       the lineage and ray checks are Python (refusal-only): port to the core.
@@ -1384,8 +1385,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - #330: a keymask hiding a self-contraction's diagonal.
   - #319: Muon capture entails attained step magnitude.
   - #328: base betas and eps on the optimizer.
-  - #326: EXACT claims' upper-only rows; sde, rounding and lerp premises.
-  - #262, #274, #278, #292, #310, #327: O6 claim credit.
+  - #326 rest: its sde premise (its rounding and lerp premises and part of its row typing landed: O6 audit).
   - #314: Lean forward split.
   - #315: routed first step.
   - #320: clamped L2 first step, per-use refusals.
@@ -1439,20 +1439,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **Passthrough rows.** Terms built from the inputs alone (source `passthrough`: residual / depth_push ties,
     unfold, scan `prod`, spatial_transform, lerp backward, zero, hyper_residual forward) are untyped: `typed_run` tags
     claim readings only. A stream's accumulation is typed (`solve._accumulation_checked`); the rest is open (#507).
-  - **Type the 386 upper_only rows of non-UPPER claims (follow-up lead, after #484).** Plan, in order:
-    1. Classify every row (`attains_table()` with `bounds is not UPPER`) by the premise its attainment rests on,
-       as data beside ATTAINS: alignment (`ACTIVATION_ALIGNMENT`, 47), training statement / Pairing (158: the
-       update-action claims, `equicorrelated_sum`'s grown terms), `gradient_scale training` (20), declared P_eff
-       (22), ties (45: `change terms not anticorrelated`), depth coherence (13), lookup (13), built-through-Wᵀ (6),
-       other (49, each read individually). Biggest claims: equicorrelated_sum 159, sign_update_coherence 38,
-       aligned / flat / independent_update_action 24 each, routed_effective_positions 22.
-    2. Each class names an existing Stated whose text covers the attainment, or one new short Stated; the row becomes
-       `conditional: <claim> given <Stated>`. A row whose premise is only an upper bound (ACTIVATION_ALIGNMENT's own
-       text: "aligned" is the upper bound) gets a separate named attainment Stated, never the bound's.
-    3. Drop the bounds filter in `Unattained.upper` so every claim's rows type; the meta-test term half's
-       `EXPOSED` must be empty (strict xfail flips to a pass).
-    4. Gate: derivation goldens may change only in stated lists; any exponent move (expected none) is a findings
-       entry. Run the fast tier as 4 cloud shards; break-it on 3 classes.
+  - **Type the upper_only rows of non-UPPER claims (O6 audit, partly done).** `positivity.Typed` types 116 of the 383 at
+    their definition as `conditional: <claim> given <Stated>` (step action, accumulated update, grown action on a new
+    vector, alignment, training-scale gradient sum, ties, scan gradient, memory sum; each links its rows' claims); 267
+    stay upper_only, still read witnessed, so `Unattained.upper` keeps its UPPER filter and
+    `test_no_upper_only_term_is_read_witnessed` its xfail (108 term kinds exposed before this pass). Remaining classes,
+    each a premise to name and test (never a blanket Stated): routed (36: `routed sign coherence` is stated by
+    `rules.update_gains`, not by the primitive, so the well-formedness test refuses it; route / sparse_rms rows' |v_e -
+    u| lower bound), rows with a further clause (fractional coherence, flat rank(G), P_eff, a != 0 coefficient, a stream
+    bound beside a tie; on every channel and a depth read's query rows alike), depth (29: coherent depth sum /
+    orthogonal block changes at later steps; `trained depth coherence` is stated only under its policy), other (42),
+    norm output (16: floor, saturated, tangential change), `linear_init_forward` (14), lookup (13), delta rule (13:
+    two-premise rows). Then drop the bounds filter in `Unattained.upper` (the 12 fast-tier tests and DeepSeek's 300 s
+    above are its cost) and the EXPOSED set.
   - Activation changes (`act_lipschitz`) have a lower theorem for leaky_relu, relu (`act_relu_change`), tanh and sigmoid
     (`act_saturating_change`; bounded_decay's is stated: `attained gate change`); silu / gelu need a change-law
     statement. Split `act_backward_lower` per

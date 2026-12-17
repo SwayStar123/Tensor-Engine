@@ -6,7 +6,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/Updates.lean`; pr
 from __future__ import annotations
 
 from .core import Bounds, Claim, Enclosure, F, PROBABILITY, claim_exports
-from ..assumptions import (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH_PREMISE,
+from ..assumptions import (ATTAINED_ACCUMULATED_UPDATE, ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, ATTAINED_STEP_ACTION,
+                           CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH_PREMISE,
                            UPDATE_INPUT_ALIGNMENT)
 
 AREA = "Updates"
@@ -64,6 +65,7 @@ INDEPENDENT_UPDATE_ACTION = Claim(
 ∀ (N f α ξ : ℝ), 0 < N →
   (N ^ α) ^ 2 * (N ^ f * (N ^ ξ) ^ 2) = (N ^ ({c0_update} * α + {c0_fan_in} * f + {c0_x} * ξ)) ^ 2
 """,
+    rests=(ATTAINED_STEP_ACTION, ATTAINED_ACCUMULATED_UPDATE, ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR),
 )
 
 SIGN_UPDATE_COHERENCE = Claim(
@@ -133,7 +135,7 @@ SIGN_UPDATE_COHERENCE = Claim(
     (N ^ f) ^ 2 * μ ^ 2 + N ^ f * (1 - μ ^ 2)
       ≤ (N ^ ({c0_fan_in} * f + {c0_positions} * p)) ^ 2 + (N ^ ({c1_fan_in} * f)) ^ 2
 """,
-    rests=(CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,),
+    rests=(CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_ACCUMULATED_UPDATE, ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR),
 )
 
 FLAT_UPDATE_ACTION = Claim(
