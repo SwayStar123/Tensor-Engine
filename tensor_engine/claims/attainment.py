@@ -323,6 +323,7 @@ class InitStructure:
                                 and not graph.params[name].depth_tied)
             self._sources.update(dict.fromkeys(block.ops, sources))
         self._met: dict[Op, frozenset[str]] = {}
+        self._delta_claims: dict[Op, frozenset[str] | None] = {}
         # the ops that renormalise a nonzero quantity (not eps-dominated, `Primitive.eps_dominated`, nor on a floored
         # divisor's floor-bound branch, `floor_bound`: its output ms is m / eps, no lower bound by construction) and
         # meet their structural conditions: a greatest fixed point, from the candidates down (`renormalised` reads it)
@@ -378,6 +379,19 @@ class InitStructure:
             self._met[op] = frozenset(structural | premises)
         return self._met[op]
 
+    def delta_claims(self, op: Op) -> frozenset[str] | None:
+        """The claims op's change rule reads under the assumptions (its update's structure), every operand change and
+        parameter part live (a frozen parameter's update absent); None where the rule refuses that configuration."""
+        if op not in self._delta_claims:
+            param = op.param
+            parts = None if param is None else rules.ParamScales(
+                sym("sigma"), sym("mu") if param.trainable else None, sym("grown"))
+            present = (True,) * len(operand_names(op))
+            runs = [Symbolic().run(op, "delta", c, self.assumptions, parts, present) for c in CHANGE_CHANNELS]
+            self._delta_claims[op] = None if None in runs else frozenset(
+                claim for found in runs for f in found for factor in f.factors for claim, _ in factor)
+        return self._delta_claims[op]
+
     @cached_property
     def facts(self) -> measurable.Facts:
         return measurable.analyse(self.graph, dict.fromkeys(self.zero, "zero"))
@@ -388,10 +402,11 @@ class InitStructure:
 
     def _charging(self, key, o: Op) -> bool:
         """Whether op ``o`` is of entry ``key``'s kind and role prefix, has the operands its role names
-        (`_names_operands`: a read without its optional partial has no row on it) and meets its structural
-        conditions."""
+        (`_names_operands`: a read without its optional partial has no row on it), meets its structural conditions,
+        and for a change entry its change rule reads the entry's claim (`delta_claims`)."""
         return (o.kind == key[0] and key[4].startswith(role_prefix(o))
-                and _names_operands(o, key[4][len(role_prefix(o)):]) and set(STRUCTURAL.get(key, {})) <= self.met(o))
+                and _names_operands(o, key[4][len(role_prefix(o)):]) and set(STRUCTURAL.get(key, {})) <= self.met(o)
+                and (key[1] != "delta" or key[2] in (self.delta_claims(o) or {key[2]})))
 
     def charged(self) -> dict:
         """Each reading attained entries rest on (`positivity.READINGS`), with the (entry key, op) pairs charging

@@ -2,10 +2,12 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/DyckTracking.lean. -/
 import TensorEngine.Proofs.DyckTracking.FeedbackWitness
 import TensorEngine.Proofs.DyckTracking.Fluctuation
+import TensorEngine.Proofs.DyckTracking.MapCont
 import TensorEngine.Proofs.DyckTracking.Matrices
 import TensorEngine.Proofs.DyckTracking.Reuse
 import TensorEngine.Proofs.DyckTracking.ReuseWitness
 import TensorEngine.Proofs.DyckTracking.Source
+import TensorEngine.Proofs.DyckTracking.SqrtWitness
 import TensorEngine.Proofs.DyckTracking.Witness
 open MeasureTheory
 open ProbabilityTheory
@@ -55,12 +57,12 @@ def dyck_projected_floor_identity : Prop :=
     stdPi n {e | η * Real.sqrt ((m : ℝ) / n) ≤ ⨆ x : {x : Param p // inside x}, |fieldAvg P G e (base p) x|} ≤
       ENNReal.ofReal ((boundedCost p (2*s) / η^(4*s) + tailCost p * M / η^2) / m^s)
 
-/-- On a simple executed prefix with Borel gates, jointly in the row and the scalars, that are polynomial jets in the scalars, scalar moments that are polynomial jets, scalar maps with polynomial growth and polynomially bounded difference quotients, and declared reads (the gate and map jets are polynomially controlled on the whole scalar space, not only at reachable scalars, so a normalisation such as 1/sqrt(theta + eps) must be extended, e.g. by clamping theta with max(theta, 0); and the jets are regular: absolutely continuous slices of the mixed-derivative jet), at the exact Convention II ratios, on a family where, whenever the row laws before each of the first k gates are regular (mutually absolutely continuous with moments at most a polynomial in rho), its pivot is null on every profile or on none, for any family of positive profiles and any bound rho on the profiles' size: the row laws are mutually absolutely continuous with moments at most a polynomial in rho, and the population scalars have norm at most a polynomial in rho. Every pivot is bounded by a polynomial in rho. Every return coefficient is bounded by a polynomial in rho times its refocusing sum. For a test with polynomially weighted oscillations, the cross moment with a first use and the oscillation of its conditional expectation in that coordinate are controlled by the read-path budget times a polynomial in rho. The conditional expectation is specified by pairing with all bounded Borel tests. The size of a profile is one plus the summed refocusing-tree monomials of the first k instructions, over the smallest positive population pivot among them capped at one. Constants may depend on the gates, the family and rho; taking every profile with rho = size makes them uniform over all profiles when the pivot is null on every profile or on none at each of the first k gates (automatic without scalars).
+/-- On a simple executed prefix with Borel gates, jointly in the row and the scalars, that are polynomial jets in the scalars, scalar moments that are polynomial jets, locally bounded scalar maps, and declared reads (the gate and map jets are polynomially controlled on the whole scalar space, not only at reachable scalars, so a normalisation such as 1/sqrt(theta + eps) must be extended, e.g. by clamping theta with max(theta, 0); and the jets are regular: absolutely continuous slices of the mixed-derivative jet), at the exact Convention II ratios, on a family where, whenever the row laws before each of the first k gates are regular (mutually absolutely continuous with moments at most a polynomial in rho), its pivot is null on every profile or on none, for any family of positive profiles and any bound rho on the profiles' size: the row laws are mutually absolutely continuous with moments at most a polynomial in rho, and the population scalars have norm at most a polynomial in rho. Every pivot is bounded by a polynomial in rho. Every return coefficient is bounded by a polynomial in rho times its refocusing sum. For a test with polynomially weighted oscillations, the cross moment with a first use and the oscillation of its conditional expectation in that coordinate are controlled by the read-path budget times a polynomial in rho. The conditional expectation is specified by pairing with all bounded Borel tests. The size of a profile is one plus the summed refocusing-tree monomials of the first k instructions, over the smallest positive population pivot among them capped at one. Constants may depend on the gates, the family and rho; when the scalar maps are polynomially Lipschitz (PolyMaps), taking every profile with rho = size makes them uniform over all profiles if the pivot is null on every profile or on none at each of the first k gates (automatic without scalars). Scalar maps are locally bounded (part of admissibility) and either polynomially Lipschitz or the bound rho is bounded.
     Used by: No rule reads it: per-profile population bounds for variable-width programs with scalar feedback (P479 Lemma 2, P483). -/
 def dyck_population_identity : Prop :=
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {U : Usage C M L},
     Admissible U K → ∀ {ι : Type} (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ), k ≤ K →
-    (∀ i, size U k (N i) ≤ ρ i) → (∀ j < k, Branched U N ρ j) →
+    (PolyMaps U ∨ ∃ s, ∀ i, ρ i ≤ s) → (∀ i, size U k (N i) ≤ ρ i) → (∀ j < k, Branched U N ρ j) →
     Population U N ρ k ∧ ∀ t (ht : t < k), Backward U N ρ k t ht
 
 /-- On a reusable executed prefix (moment-free polynomially bounded Borel gates respecting the declared reads, any reuse of the matrices) with no zero pivot among the first k (every population Gram-Schmidt pivot positive; the zero-pivot terms of P479's W-circle are not covered; positive pivots exclude a reused matrix seeing an input already in the span of its earlier same-orientation inputs, e.g. a literally repeated input, that zero-pivot case (Cor 2*(3)) is not covered), at the exact Convention II ratios, for any family of positive profiles and any bound rho on the profiles' size: the Gaussian hats push forward to the population row law; the absolute Yang link from each earlier position t to each step j < k is at most B rho^c times the refocusing sum of the pair (t, j), for one B >= 0 and c; at every level j < k the pivots, the regression coefficient sums and the absolute Yang link sums are at most a polynomial in rho, and at every level j <= k so is every polynomial moment of the hats and of the row (constants depending on j and the moment order); and for every degree q there are B >= 0 and c such that, for every position t < k, every profile and every Borel row test R with |R(u)| <= A(1+||u||)^q (||u|| = max_i |u_i|, A >= 0) and nonnegative row weights w, its change in slot j at most A w_j (1+||(u,v)||)^q, the expectation over the Gaussian hats of Y_t R(row), with Y_t the t-th coordinate of the inverse hat covariance applied to the hats, is at most B rho^c A times the read-path budget of w along the absolute Yang links. Constants are polynomial in the size; dyck_reuse_region gives the pivot and Gram floor that makes these constants uniform on the Dyck region, and the composition is not stated.
@@ -95,12 +97,12 @@ def dyck_source_obstruction_identity : Prop :=
     ∀ a : PosProfile Bool → ℝ, ¬ ∃ B : ℝ, ∀ n ∈ DyckRegion oneUsage 1 1, matsLaw 1 (Width n)
       {W | 1 ≤ |oneUsage.skeleton.average .source n false firstRead W - a n|} ≤ ENNReal.ofReal (B / minDim n.val)
 
-/-- Convention II on an admissible simple finite prefix with L scalars, every scalar available by step K, and a family of positive profiles N i with an inactivity radius r i (positive, at most one) around the population scalars of each profile within which a zero-pivot gate vanishes almost everywhere. Fix a class a, an envelope A (1 + ||u||)^q (2 + ||c||)^e, and the observables whose scalar dependence has a polynomial theta-jet under it (PolyJetBy, with ||u|| = max_i |u_i|). There are exponents cc, c0 and C0 > 0 (depending on the program, a, the family with its radius r and the envelope) such that for every order s there is a K' (also depending on s, and not on kappa or the observables) such that for every kappa in (0, 1/8), every family of such observables (one per index) and every index whose profile has minimum width nu >= 2 and (size/r)^c0 <= sqrt(nu)/C0, either the class average deviates from its population centre by nu^(-kappa) (size/r)^cc or more, or the final scalars deviate from the population scalars by that much, with probability at most K'/nu^s. The bound is informative only where (size/r)^cc = o(nu^kappa); dyck_rate_subpoly is the asymptotic headline.
+/-- Convention II on an admissible simple finite prefix with L scalars, every scalar available by step K, scalar maps polynomially Lipschitz, and a family of positive profiles N i with an inactivity radius r i (positive, at most one) around the population scalars of each profile within which a zero-pivot gate vanishes almost everywhere. Fix a class a, an envelope A (1 + ||u||)^q (2 + ||c||)^e, and the observables whose scalar dependence has a polynomial theta-jet under it (PolyJetBy, with ||u|| = max_i |u_i|). There are exponents cc, c0 and C0 > 0 (depending on the program, a, the family with its radius r and the envelope) such that for every order s there is a K' (also depending on s, and not on kappa or the observables) such that for every kappa in (0, 1/8), every family of such observables (one per index) and every index whose profile has minimum width nu >= 2 and (size/r)^c0 <= sqrt(nu)/C0, either the class average deviates from its population centre by nu^(-kappa) (size/r)^cc or more, or the final scalars deviate from the population scalars by that much, with probability at most K'/nu^s. The bound is informative only where (size/r)^cc = o(nu^kappa); dyck_rate_subpoly is the asymptotic headline.
     Used by: No rule reads it: P485 Theorem 3′, the quantitative rate at every positive profile with feedback scalars. -/
 def dyck_rate_uniform_identity : Prop :=
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {U : Usage C M L} {ι : Type}
     {N : ι → PosProfile C} {r : ι → ℝ},
-    Admissible U K → InactiveRadius U K N r →
+    Admissible U K → PolyMaps U → InactiveRadius U K N r →
     (∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K) → ∀ (a : C) (A : ℝ) (q e : ℕ),
     ∃ (cc c₀ : ℕ) (C₀ : ℝ), 0 < C₀ ∧ ∀ s : ℕ, ∃ K' : ℝ, ∀ κ : ℝ, 0 < κ → κ < 1 / 8 →
       ∀ F : ι → Observable K L, (∀ j, PolyJetBy A q e fun u θ => F j (u, θ)) → ∀ i : ι,
@@ -116,7 +118,7 @@ def dyck_rate_uniform_identity : Prop :=
 def dyck_rate_subpoly_identity : Prop :=
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {U : Usage C M L} {ι : Type}
     {N : ι → PosProfile C} {r : ι → ℝ},
-    Admissible U K → InactiveRadius U K N r →
+    Admissible U K → PolyMaps U → InactiveRadius U K N r →
     (∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K) → ∀ (a : C) (A : ℝ) (q e s : ℕ), ∃ K' : ℝ,
     ∀ {l : Filter ι},
     Filter.Tendsto (fun i => (minDim (N i).val : ℝ)) l Filter.atTop →
@@ -128,11 +130,12 @@ def dyck_rate_subpoly_identity : Prop :=
           ε ≤ ‖U.skeleton.parameters .input (N i) K W - thetaStar U (N i) K‖} ≤
         ENNReal.ofReal (K' / (minDim (N i).val : ℝ) ^ s)) l
 
-/-- Convention II on an admissible simple finite prefix with L scalars, every scalar available by step K, in which each gate of the prefix is inactive (vanishing almost everywhere, against the active Lebesgue measure, at every scalar vector of an open set containing the centres, the closure of the population scalars over the region) or active (nonnull against it at every point of the centres). After choosing the tolerance, one may select a different observable for each profile in the Dyck region, subject to a common polynomial theta-jet envelope. At each inverse minimum-width order a single constant bounds, uniformly over the region, the probability that the class average or the final scalars deviate from their population values by the tolerance.
+/-- Convention II on an admissible simple finite prefix with L scalars, every scalar available by step K, in which each gate of the prefix is inactive (vanishing almost everywhere, against the active Lebesgue measure, at every scalar vector of an open set containing the centres, the closure of the population scalars over the region) or active (nonnull against it at every point of the centres), and every scalar map is locally bounded and continuous at each point of the closure, over the region, of its population inputs (MapsCont, with no rate on its modulus). After choosing the tolerance, one may select a different observable for each profile in the Dyck region, subject to a common polynomial theta-jet envelope. At each inverse minimum-width order a single constant bounds, uniformly over the region, the probability that the class average or the final scalars deviate from their population values by the tolerance.
     Used by: No rule reads it: P484 Theorem 3 on the Dyck region, the rate with feedback scalars (P479 Theorem 1 at L = 0). -/
 def dyck_feedback_rate_identity : Prop :=
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {R : ℝ} {U : Usage C M L},
-    Admissible U K → Dich U K R → (∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K) → ∀ (c : C) {ε : ℝ}, 0 < ε →
+    Admissible U K → MapsCont U K R → Dich U K R → (∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K) →
+    ∀ (c : C) {ε : ℝ}, 0 < ε →
     ∀ F : PosProfile C → Observable K L,
     (∃ (A : ℝ) (q e : ℕ), ∀ n ∈ DyckRegion U K R, PolyJetBy A q e fun u θ => F n (u, θ)) →
     ∀ s : ℕ, ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K R, matsLaw M (Width n)
@@ -165,13 +168,20 @@ def dyck_region_unbounded_witness_identity : Prop :=
     (∀ j (T : Refocusing exampleYUsage 3 0), T.monomial exampleYUsage (wideProfile j) = 1) ∧
     Filter.Tendsto (fun j => exampleYUsage.edgeRatio 3 (wideProfile j)) Filter.atTop Filter.atTop
 
-/-- One matrix used forward then transposed, with a single moment scalar (the mean square of the first row coordinate) read by the transposed use through an RMS-normalised gate u_0 / sqrt(max(theta, 0) + 1), clamped at theta >= 0, is a simple admissible usage on the first two instructions. Its gate depends on the scalar, every family of profiles is branched at both gates, the zero set of each gate does not depend on the scalar (inactivity radius one, so every gate is inactive or active on every Dyck region of finite radius), and the scalar is available by step K = 2, so the structural hypotheses of dyck_population, dyck_rate_uniform and dyck_feedback_rate are not vacuous at L = 1.
+/-- One matrix used forward then transposed, with a single moment scalar (the mean square of the first row coordinate) read by the transposed use through an RMS-normalised gate u_0 / sqrt(max(theta, 0) + 1), clamped at theta >= 0, is a simple admissible usage on the first two instructions. Its gate depends on the scalar, every family of profiles is branched at both gates, the zero set of each gate does not depend on the scalar (inactivity radius one, so every gate is inactive or active on every Dyck region of finite radius), and the scalar is available by step K = 2. It has no scalar maps, so its maps are polynomially Lipschitz and continuous at every centre. The structural hypotheses of dyck_population, dyck_rate_uniform and dyck_feedback_rate are therefore not vacuous at L = 1.
     Used by: No rule reads it: shows the scalar-feedback hypotheses of dyck_population, dyck_rate_uniform and dyck_feedback_rate are satisfiable at L = 1. -/
 def dyck_feedback_witness_identity : Prop :=
   Admissible rmsUsage 2 ∧ InactiveRadius rmsUsage 2 (fun n => n) (fun _ => 1) ∧
     (∀ ℓ : Fin 1, rmsUsage.skeleton.time ℓ ≤ 2) ∧ (∀ R : ℝ, Dich rmsUsage 2 R) ∧
     (∃ (u θ θ' : BorelFeedback.Row 1), rmsUsage.skeleton.gate 1 u θ ≠ rmsUsage.skeleton.gate 1 u θ') ∧
-    ∀ {ι : Type} (N : ι → PosProfile Bool) (ρ : ι → ℝ), ∀ k < 2, Branched rmsUsage N ρ k
+    (∀ {ι : Type} (N : ι → PosProfile Bool) (ρ : ι → ℝ), ∀ k < 2, Branched rmsUsage N ρ k) ∧
+    PolyMaps rmsUsage ∧ ∀ R, MapsCont rmsUsage 2 R
+
+/-- For every real c, the program with one matrix used forward then transposed and two scalars, the moment E u_0^2 of the first row coordinate and the scalar map x -> sqrt |x_0 - c| of that moment, whose gates ignore the scalars, is a simple admissible usage on the first two instructions. The map is continuous everywhere and locally bounded, so it is continuous at the centres of every Dyck region of finite radius (MapsCont), and every gate is inactive or active there, the hypotheses of dyck_feedback_rate. The map has an unbounded difference quotient at c, where its input (the empirical moment) fluctuates when c is the population value of the moment, so the maps are not polynomially Lipschitz and the polynomial rates do not apply.
+    Used by: No rule reads it: shows the scalar-map hypothesis of dyck_feedback_rate (continuity at the centres) holds for a map that is not polynomially Lipschitz, which the polynomial rates exclude. -/
+def dyck_cont_map_witness_identity : Prop :=
+  ∀ c : ℝ, Admissible (sqrtUsage c) 2 ∧ (∀ ℓ : Fin 2, (sqrtUsage c).skeleton.time ℓ ≤ 2) ∧
+    (∀ R : ℝ, MapsCont (sqrtUsage c) 2 R ∧ Dich (sqrtUsage c) 2 R) ∧ ¬ PolyMaps (sqrtUsage c)
 
 /-- One matrix A used forward on the constant 1, transposed on the first output z0, forward on the transposed output z1, with no scalars, is reusable over three steps and every pivot is positive at every profile (the gates 1 and z1 of the reused orientation are independent), so dyck_reuse_region applies. Adding a fourth use of A forward on 1 + z1 (the sum of two earlier gates of its orientation) is reusable over four steps and makes the fourth pivot zero at every profile.
     Used by: No rule reads it: shows dyck_reuse_region's hypothesis is satisfiable, and that the hypothesis fails for a sum of earlier gates of one orientation. -/

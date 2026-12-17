@@ -16,14 +16,24 @@ open TensorEngine.Programs TensorEngine.Programs.GenX TensorEngine.Programs.GenX
 
 variable {p : Prog} {μ : Model}
 
-/-- The input maps of a tape, read at its limit moments, have polynomial growth. -/
-theorem Tape.phiPB {t : Tape} (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) (hk : t.NoKink μ) :
+/-- The input maps of a tape, read at its limit moments, have polynomial growth (no kink premise: growth and
+    measurability hold for every term). -/
+theorem Tape.phiPB {t : Tape} (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) :
     PhiPB (t.denote μ).mat (t.denote μ).tr (t.denote μ).σ (t.denote μ).φ (t.denote μ).ψ (t.denote μ).K := by
-  intro a ha
-  have h := (Tape.classALoc hℓ hk).input a ha
-  refine ⟨h.measurable.comp (measurable_const.prodMk measurable_id), ?_⟩
-  obtain ⟨δ, hδ, C, q, hC, hb⟩ := h.growth
-  exact ⟨C, q, hC, fun u => hb _ u (by simp [hδ.le])⟩
+  intro a _
+  rcases h : t.stages[a]? with _ | s
+  · simpa [Tape.denote, h] using PB.const (m := a) 0
+  · cases s with
+    | gvar m tr sc e =>
+      obtain ⟨hm, ⟨δ, hδ, C, q, hC, hb⟩, -⟩ :=
+        e.regular μ hℓ (fun b : Fin a => momStar (t.denote μ).mat (t.denote μ).tr (t.denote μ).σ (t.denote μ).φ
+          (t.denote μ).ψ (t.denote μ).K b) 0 (k := a)
+      have key : ∀ m u, (t.denote μ).φ a m u = e.eval μ (coord u) (coord m) 0 := fun m u => by
+        simp only [Tape.denote, h]
+      simp only [key]
+      exact ⟨hm.comp (measurable_const.prodMk measurable_id), C, q, hC, fun u => hb _ u (by simp [hδ.le])⟩
+    | vec m => simpa [Tape.denote, h] using PB.const (m := a) 1
+    | mom m e => simpa [Tape.denote, h] using PB.const (m := a) 0
 
 /-- An initial vector's coordinate of the limit row at any later horizon is its own Gaussian coordinate. -/
 theorem Prog.coord_zG_vec (hU : p.unshared = true) {a i : ℕ} (hi : i < p.vectors μ) (hia : i < a) (ξ : Fin a → ℝ) :

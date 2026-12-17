@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.DyckTracking.FbWitness
 import TensorEngine.Proofs.DyckTracking.FeedbackWitness
 
 /-! The forward-induction witness at the L = 1 RMS usage: a fitted cube exists, so `exists_fb_chains` applies. -/
@@ -53,7 +52,7 @@ def rmsFit {ι : Type} (N : ι → PosProfile Bool) (ρ : ι → ℝ) : FitData 
 lemma rms_fitted {ι : Type} (N : ι → PosProfile Bool) {ρ : ι → ℝ} (h1 : ∀ i, 1 ≤ ρ i) :
     (rmsFit N ρ).Fitted 2 := by
   have hΓ := rms_gammas.choose_spec
-  refine ⟨rms_admissible, ⟨fun a b h => absurd h (by
+  refine ⟨rms_admissible, Or.inl polyMaps, ⟨fun a b h => absurd h (by
       rw [Subsingleton.elim a b]
       exact lt_irrefl _),
     fun l j hj => by interval_cases j <;> simp [rmsFit], fun i => ⟨one_pos, le_rfl⟩,
@@ -80,7 +79,7 @@ theorem rms_fb_chains {ι : Type} {R : WithTop ℝ} (N : ι → PosProfile Bool)
       fun b r hr => acPair_rmsScale b hr
   obtain ⟨A, d, e, hJ⟩ := hJ
   obtain ⟨B, c, σ, Cm, cm, Mf, cf, hB, H⟩ := (rmsFit N ρ).exists_fb_chains (R := R) (rms_fitted N h1) h1 hρ
-    (dyck_population rms_admissible (fun k hk => rms_branched N ρ hk) le_rfl hρ)
+    (dyck_population rms_admissible (Or.inl polyMaps) (fun k hk => rms_branched N ρ hk) le_rfl hρ)
     (fun k hk => rms_branched N ρ hk) A d e
   obtain ⟨ch, -, hch⟩ := H hJ fun _ _ _ _ => rfl
   exact ⟨B, c, Cm, cm, Mf, cf, hB, ch, hch⟩

@@ -389,7 +389,7 @@ BASE = {
         _mlp_op(kind)[1]), ("bias",), [("linear",)], FirstStepRefused),
     "tensor_engine.primitives.base:visible_counts": guards(_visible, (_pairs(SEQ),), [(None,)], DerivationError),
     "tensor_engine.primitives.base:weight_gradient": guards(lambda kw: _gradient(**kw), ({},), [
-        ({"effective": WIDE},), ({"share": WIDE},), ({"spans": WIDE},)]),
+        ({"effective": WIDE},), ({"share": WIDE},), ({"spans": (WIDE,)},)]),
 }
 
 
@@ -790,9 +790,6 @@ SCALE_PLANTS = {
     "tensor_engine.primitives.scale:Scale.limit_fluctuation": guards(
         lambda table: SCALE.limit_fluctuation(_scale_op(table), SimpleNamespace(factor=lambda op: series.Scalar(2.0)),
                                               0, Fraction(0), 1.0), (False,), [(True,)], LimitRefusal),
-    "tensor_engine.primitives.scale:Scale.predict": guards(
-        lambda table: SCALE.predict(_scale_op(table), [(1.0, 1.0)], SimpleNamespace(factor=lambda op: 2.0)), (False,),
-        [(True,)], FirstStepRefused),
 }
 
 

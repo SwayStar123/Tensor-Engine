@@ -1645,6 +1645,25 @@ UPDATE_INPUT_ALIGNMENT = Stated(
     "zero the exponent depends on how the batch grows with width, and the coefficient is undetermined.",
 )
 
+
+def _row_space_share(op, size, uses: int, degrees) -> float:
+    """`ROW_SPACE_SHARE`'s factor at most: (r / s)^1/2, r = min(R, fan_in, fan_out), s = min(R, fan_in), the rank cap R
+    at most the uses per step."""
+    from .primitives.linear import fan_dims
+    fan_in, fan_out = (math.prod(size(d) for d in dims) for dims in fan_dims(op))
+    return math.sqrt(min(uses, fan_in, fan_out) / min(uses, fan_in))
+
+
+ROW_SPACE_SHARE = Stated(
+    "row-space share",
+    "The update row space contains a width-uniform positive share of the input energy. A flat update has rank "
+    "r = min(R, fan_in, fan_out), R the rank cap (the outer-product terms of the step's gradient: the distinct inputs "
+    "per step), and holds about r / s (or more) of a training input, s the directions the inputs span (at most "
+    "min(R, fan_in)): all of it once r >= s, the asymptote the rules read (claims.FLAT_UPDATE_ACTION's maximum). Since "
+    "s <= min(R, fan_in), r < s means fan_out < s; along an axis growing fan_out from such a base the change rises "
+    "toward the rule by up to sqrt(s / r), which a base tuned there does not see (findings 2026-10-31).",
+    rise=_row_space_share)
+
 COPY_TIE_PAIRING = Stated(
     "tied update read whole",
     "The update of a parameter whose copies are an exact tie (`copies.ties`) is identical across them in exact "

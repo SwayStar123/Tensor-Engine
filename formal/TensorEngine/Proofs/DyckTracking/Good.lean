@@ -67,7 +67,8 @@ abbrev Chains.bounds {E : FitData U N p} (ch : Chains E K R) : Fin (K + 1) → F
 /-- Constants of the first `K` steps and the constants of their chains, which depend on the slot chains only through
 their constants, which read only the slope-cube constants of the earlier steps: for slot chains of the given
 constants, chains with the given slot chains at every step. -/
-lemma exists_chains (D : FitData U N p) (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j))
+lemma exists_chains (D : FitData U N p) (hJ : D.Jets K) (h : Admissible U K)
+    (hg : PolyMaps U ∨ ∃ s, ∀ i, D.ρ i ≤ s) (htt : ∀ j < K, Link U j (D.tt j))
     (h1 : ∀ m, 1 ≤ D.ρ m) (hρ : ∀ m, size U K (N m) ≤ D.ρ m) (H : Population U N D.ρ K)
     (hbr : ∀ j < K, Branched U N D.ρ j) (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j') (hκ' : ∀ j < K, ∀ j' < K,
         D.κ' j = D.κ' j' → j = j')
@@ -77,7 +78,7 @@ lemma exists_chains (D : FitData U N p) (hJ : D.Jets K) (h : Admissible U K) (ht
     ∃ (B : ℕ → ℝ) (c : ℕ → ℕ), (∀ j, 0 < B j) ∧ ∃ σ : Fin (K + 1) → FitData.PkgBounds L,
       ∀ S : ∀ k, FitData.Slots U p D.ρ D.cls k, (∀ k x, (S k x).toSlotBounds = b B c k x) →
         ∃ ch : Chains (D.withB B c) K R, ch.bounds = σ ∧ ∀ k hk x, (ch.pkg k hk).G (x.natAdd 4) = (S k x).G := by
-  obtain ⟨B, c, Q, hB, hS⟩ := D.exists_consts (R := R) hJ h htt h1 hρ H hbr hκ hκ' hκκ' b hb K le_rfl
+  obtain ⟨B, c, Q, hB, hS⟩ := D.exists_consts (R := R) hJ h hg htt h1 hρ H hbr hκ hκ' hκκ' b hb K le_rfl
   refine ⟨B, c, hB, fun m => if m.1 < K then Q m else FitData.PkgBounds.ofSlots (b B c m), fun S hb' => ?_⟩
   refine ⟨⟨fun k _ => if hk : k < K then (hS k hk (S k) (hb' k)).choose else FitData.ChainPkg.ofSlots (S k),
     fun k hk => ?_⟩, funext fun m => ?_, fun k hk x => ?_⟩

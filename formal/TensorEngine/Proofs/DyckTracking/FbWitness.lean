@@ -273,7 +273,7 @@ theorem exists_fb_chains (hF : D.Fitted K) (h1 : ∀ m, 1 ≤ D.ρ m) (hρ : ∀
       exact ⟨b, Bc, cc, fun _ => ⟨h0, hs⟩⟩
     · exact ⟨fun _ => (Slot.zero U p D.ρ D.cls k).toSlotBounds, 0, 0, fun h => absurd h hB⟩
   choose bs Bc cc hsl using hS
-  obtain ⟨B, c, hB, σ, hch⟩ := exists_chains D (R := R) hF.jets hF.adm hF.link h1 hρ H hbr hF.kap hF.kap' hF.kapkap'
+  obtain ⟨B, c, hB, σ, hch⟩ := exists_chains D (R := R) hF.jets hF.adm hF.maps hF.link h1 hρ H hbr hF.kap hF.kap' hF.kapkap'
     (fun B c k x => bs k (cutB B k) (cutc c k) x) fun B B' c c' k h => by
       obtain ⟨e1, e2⟩ := cut_congr h
       simp only [e1, e2]
