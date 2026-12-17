@@ -755,6 +755,8 @@ PLANTS |= {f"tensor_engine.frontend:_Builder.{method}": tuple(
     for method, (clean, faults) in BUILDER.items()}
 
 NOT_CHECKS = {
+    "tensor_engine.primitives.base:Primitive.stream_role":
+        "the pre-binding role label, not a verdict; Graph._op checks it against the term (refusals_8)",
     "tensor_engine.primitives.spatial_pool:SpatialPool.predict":
         "unplantable: refuses unconditionally (no moment rule), so no input returns",
     "tensor_engine.primitives.spatial_pool:SpatialPool.limit_fluctuation":
