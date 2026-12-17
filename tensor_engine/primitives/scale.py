@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
-from ..errors import FirstStepRefused, LimitRefusal
+from ..errors import LimitRefusal
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..netsor import Combine, Outside
@@ -136,20 +136,6 @@ class Scale(BaseValue, InitRows, Primitive):
     def jet(self, op, xs):
         # a fixed factor of no growth times its executed base value, exactly; a derived or growing one has none
         return xs[0].scaled(op.attrs.get("base_factor", 1.0)) if op.attrs.get("factor") == Mono() else None
-
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step(self, op, xs, y, sc):
-        if "table_value" in op.attrs:
-            raise FirstStepRefused(f"scale {op.output.name}: fixed table statistics are not implemented")
-        from dataclasses import replace
-
-        from ..step_constants import StepRule, scaled
-        f = sc.ctx.factor(op)
-        along = xs[0].along
-        if f < 0 and along is not None and along.mean:
-            along = replace(along, mean=-along.mean)
-        return StepRule(lambda g: (scaled(g, abs(f)),), abs_mean=abs(f) * xs[0].abs, kurt=xs[0].kurt, inherit=True,
-                        structured=True, along=along)
 
     limit_masked = True
 

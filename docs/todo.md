@@ -36,6 +36,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **R10 Calculus engine (owner, 2026-12-11).** Move per-case code and proofs into calculi proved once (CLAUDE.md
   "Calculus first"); each stage deletes what it replaces, tests included. Research: `origin/pro-answers:results/research/`.
   - Derived `constants` (`defn/constants.py`) is a soundness-critical decision procedure in Python: port it to the verified core; IEEE overflow/underflow (exp, 3+-factor products) is outside its claim; ANY outputs leave as NaN and read back as varying finite.
+    Port plan (after `first_step`): an abstract instance of `TermEval.Num` with per-op abstraction lemmas; the
+    blocker is `decLt`, on which `where`/`sel`/comparisons branch (needs an abstract three-valued `<`).
+  - `first_step` from the adjoint (`defn/linear_step.py`, increment 1: stream, stream_map, stop_gradient, zero, scale).
+    Next: add/residual/lerp (sums of c × input: the correlation-aware forward sum, seed fanned out per input),
+    mul/gain/offset (adjoint "other input × seed": the second-moment product rule), dropout (mask law), expand/
+    reshape (Move adjoints: profiles and positions), act (slope), bias/linear/norm (Param adjoints: `GradientLaw`).
     Open (re-review): a 2-term exact zero of products in an Ein relies on the abstract einsum rounding like the kernel
     (gemm/FMA can leave ~1e-18: `a@b` vs `einsum`); Sel and `winner` near-ties likewise. `soundness.Site.ctx` casts
     integer fixed buffers to the dtype too; `check_constants`' FLOOR-relative tolerance cannot see a tiny nonzero
