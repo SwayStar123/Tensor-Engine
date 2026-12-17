@@ -1543,9 +1543,9 @@ class Primitive:
 
     # ----- index-level liveness (`liveness`, helpers in `dependence`) ------------------------------------------------
     def constants(self, op: Op, step):
-        """The output's structural constants (a float64 tensor of its executed shape: an entry's constant value, NaN
-        where it varies) given the inputs' (`dependence.Step`), derived from the op's term (`defn.constants`); None:
-        every entry varies (conservative).
+        """The output's structural constants (`dependence.Known`: an entry's constant value, NaN where it varies, and
+        the varying entries' kinds), float64 of its executed shape, given the inputs' (`dependence.Step`), derived from
+        the op's term (`defn.constants`); None: every entry varies and may be anything (conservative).
         Top: no entry certified."""
         from ..defn.constants import constants
         defn = term_for(self, op)
@@ -1694,13 +1694,12 @@ class Primitive:
             return True
         return step.changes
 
-    def divisor_nonzero(self, op: Op, z: list[bool], step=None) -> "bool | torch.Tensor":
-        """Whether each divisor is nonzero in exact graph arithmetic under `ZERO_PRODUCTS`, or in the executed
-        dtype when a `dependence.Step` supplies per-entry measurements. Every zero, constant and change rule of
-        a dividing op reads it (`tests/test_soundness.py` finds the dividing ops).
-        Top: not proven, so no zero, constant or change rule reading it claims anything."""
+    def divisor_nonzero(self, op: Op, z: list[bool]) -> bool:
+        """Whether each divisor is nonzero in exact graph arithmetic under `ZERO_PRODUCTS`. Every zero and change
+        rule of a dividing op reads it (`tests/test_soundness.py` finds the dividing ops).
+        Top: not proven, so no zero or change rule reading it claims anything."""
         defn = term_for(self, op)
-        return False if defn is None else divisor(op, defn, z, step)
+        return False if defn is None else divisor(op, defn, z)
 
     def eps_dominated(self, op: Op, z: list[bool]) -> bool:
         """Whether a zero input may leave a normaliser set by its epsilon (`onset.Onset.eps_dominated`)."""

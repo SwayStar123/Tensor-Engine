@@ -160,12 +160,10 @@ class Softmax(Primitive):
         shifts = _SHIFT_FACTS.get(_mask(op)) in KEY_POSITION_NULL.facts
         return [passes(out) | ({KEYS} if shifts else set())]
 
-    def divisor_nonzero(self, op, z, step=None):
+    def divisor_nonzero(self, op, z):
         """A row's sum of exponentials: nonzero unless every key it reads is masked (-inf), e.g. a fully padded row
         (an unknown logit is taken finite: -inf is a structural constant)."""
-        if step is None:
-            return unmasked(op.inputs[0])
-        return readable(_mask(op), step.constants[0]).any(2, keepdim=True)
+        return unmasked(op.inputs[0])
 
     def backward_zero(self, op, z, pz):
         return [False] * len(op.inputs), None
@@ -842,17 +840,3 @@ def visible_rows(mask: Visibility, queries: int, keys: int) -> np.ndarray:
 
 def _empty_rows(visible: np.ndarray) -> np.ndarray:
     return np.flatnonzero(~visible.any(axis=1))
-
-
-def readable(mask: str, constants):
-    """The scores (batch, queries, keys, *lead) a softmax row reads (not -inf), from the scores' structural
-    ``constants``, under the causal mask (key <= query) or none."""
-    import torch
-    if mask not in MASKS:
-        raise ValueError(f"unknown softmax mask {mask!r}")
-    finite = constants != float("-inf")
-    if mask == "none":
-        return finite
-    queries, keys = constants.shape[1:3]
-    causal = torch.ones(queries, keys, dtype=torch.bool).tril()
-    return finite & causal.reshape(1, queries, keys, *[1] * (finite.dim() - 3))
