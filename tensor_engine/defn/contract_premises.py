@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from .. import measurable, provenance, rules
 from ..assumptions import (CONTRACT_FORWARD_PRODUCT_LAW, RANDOM_FORWARD_INDEPENDENCE, UNCORRELATED_SUMMED_COORDINATES,
                            VANISHING_Z_DOT, Coherence)
+from ..rulelang import Under
 from . import contractions, term
 from .memo import fact
 
@@ -59,21 +60,27 @@ def certificates(out, primitive):
     """Bind existing init evidence. A value coordinate summed in dw occurs in v but not w;
     a free key also summed there has no feature-slice evidence."""
     p = product(out)
-    if p is None or p.stream is not None:
+    if p is None:
         return {}
     if isinstance(p.right, term.Param):
         return {s: measurable.independent_where_read for s in (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE)
                 if primitive._rests_on(s)}
     if p.scores and primitive._rests_on(CONTRACT_FORWARD_PRODUCT_LAW):
         return {CONTRACT_FORWARD_PRODUCT_LAW: lambda facts, op: op.output.name in facts.product_laws}
-    if not p.scores:
-        w, v = p.coefficients()
-        paired = any(l.sort == term.KEY and l not in w.labels for l in v.labels)
-        features = [l for l in v.labels if l.sort == term.FEATURE]
-        summed = tuple(i for i, l in enumerate(features) if l not in w.labels)
-        return {UNCORRELATED_SUMMED_COORDINATES:
-                lambda facts, op: not paired and measurable.uncorrelated_over(facts, op.inputs[v.index], summed)}
-    return {}
+    # Discharge at op scope only for a unique, init-only adjoint obligation.
+    backward = primitive.rule_set.backward
+    if not isinstance(backward, tuple):
+        return {}
+    slots = [i for i, g in enumerate(backward) if isinstance(g, Under) and g.init_only
+             and UNCORRELATED_SUMMED_COORDINATES in g.stated]
+    if slots != [p.left.index]:
+        return {}
+    w, v = p.left, p.right
+    paired = any(l.sort == term.KEY and l not in w.labels for l in v.labels)
+    features = [l for l in v.labels if l.sort == term.FEATURE]
+    summed = tuple(i for i, l in enumerate(features) if l not in w.labels)
+    return {UNCORRELATED_SUMMED_COORDINATES:
+            lambda facts, op: not paired and measurable.uncorrelated_over(facts, op.inputs[v.index], summed)}
 
 
 def change_coherence(out, op, trained, assumptions, zero):

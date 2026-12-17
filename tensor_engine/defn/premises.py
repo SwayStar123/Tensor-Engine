@@ -13,15 +13,15 @@ from .memo import fact
 
 
 @fact
-def _joint(out):
-    return rules.read(out).transfer.joint
+def _transfer(out):
+    return rules.read(out).transfer
 
 
 def capture_stated(out, primitive, op, laws, scales):
     if out is None:
         return ()
     if primitive.rule_set.source is not None:
-        guard = _joint(out)
+        guard = _transfer(out).joint
     elif isinstance(out, term.Red) and contractions.mixture_axis(out):
         guard = rules.JointCapture.KNOWN
     else:
@@ -58,7 +58,8 @@ def upstream_stated(out, primitive, op, d, optimizer):
     if normalise.parts(out):
         from ..primitives.norm import undeclared_fixed_extent
         return (FIXED_NORM_GROUP_ENTRIES,) if undeclared_fixed_extent(op, d.graph) else ()
-    if isinstance(out, term.Fold) and out.step is not out.stream and contractions.stream_horizon(out):
+    if (isinstance(out, term.Fold) and primitive.rule_set.source is not None
+            and _transfer(out) is rules.summary(fold.through, 2)):
         from ..primitives.stream_map import TRANSPORT
         return () if op.inputs[1] is op.inputs[0] else (TRANSPORT,)
     if isinstance(out, term.Move) and isinstance(out.ix, term.Cat) and INPUT_PROPORTIONAL_UPDATE in primitive.stated(op):
