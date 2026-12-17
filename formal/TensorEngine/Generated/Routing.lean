@@ -28,7 +28,7 @@ def route_normalizer_scaling : Prop :=
     Used by: the route primitive's forward (the routed sum at init) and its change in the local channel (the members' own changes; that they meet the hypotheses, conditionally uncorrelated with mean zero, is stated, `route.UNCORRELATED_MEMBERS`, `route.UNCORRELATED_OWN_CHANGES`, not derived).
     Read by (generated): primitives.route.Route.rule_set.forward, primitives.route.Route.rule_set.delta. -/
 def route_forward_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (k : ℕ) (c : ℝ) (w : Fin k → ℝ) (y : Fin k → Ω → ℝ),
     (∀ j, MemLp (y j) 2) →
     (∀ i j, i ≠ j → ∫ ω, y i ω * y j ω = 0) →
@@ -76,7 +76,7 @@ def route_weights_split_identity : Prop :=
   ∀ (k D : ℕ) (x : Fin k → Fin D → ℝ) (gh : Fin D → ℝ), ∑ d, gh d ^ 2 = 1 →
     ∑ d, (∑ e, x e d) ^ 2
       = (∑ e, ∑ d, x e d * gh d) ^ 2 + ∑ d, (∑ e, (x e d - (∑ c, x e c * gh c) * gh d)) ^ 2) ∧
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (k m : ℕ) (s : NNReal) (c : Fin k → ℝ) (cu G : ℝ) (v : Fin k → Fin (m + 1) → Ω → ℝ),
     (∀ e i, Measurable (v e i)) → iIndepFun (fun p : Fin k × Fin (m + 1) => v p.1 p.2) →
     (∀ e i, Measure.map (v e i) volume = gaussianReal 0 s) →
@@ -143,7 +143,7 @@ def sparse_aligned_sum_scaling : Prop :=
     Used by: the linear and grouped primitives' sign-update gains (`rules.update_gains`, P_eff) for a parameter whose output gradient a route supports on its selected positions (`route.refresh_routed_support`); a top-k key mask's queries per selected key (`Graph.keymask`).
     Read by (generated): primitives.keymask.Keymask.keymask, primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.linear.Linear.rule_set.backward, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta, primitives.grouped.Grouped.rule_set.backward. -/
 def routed_effective_positions_identity : Prop :=
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (q : ℝ) (B : Fin n → Ω → ℝ),
     (∀ i, Measurable (B i)) → (∀ i ω, B i ω = 0 ∨ B i ω = 1) → (∀ i, ∫ ω, B i ω = q) →
     Pairwise (fun i j => IndepFun (B i) (B j)) →

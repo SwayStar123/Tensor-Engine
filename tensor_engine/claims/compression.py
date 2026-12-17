@@ -123,10 +123,10 @@ CONVEX_MEAN_PLUS_NOISE = Claim(
     terms=((("mean", F(1)),), (("noise", F(1)), ("size", F(-1, 2)))),
     counts=("size",),                   # spread weights: sum w^2 ~ 1/n, no constants
     terms_kind="identity",
-    lean_identity="(" + PROBABILITY.replace("[IsProbabilityMeasure", "[hd_probability_space : IsProbabilityMeasure") + """
+    lean_identity="(" + PROBABILITY + """
   (n : ℕ) (w : Fin n → ℝ) (m s : ℝ) (ξ : Fin n → Ω → ℝ)
   (hr_memlp_two : ∀ j, MemLp (ξ j) 2 volume)
-  (hp_uncorrelated_copy_gradients : (∀ j j', j ≠ j' → ∫ ω, ξ j ω * ξ j' ω = 0) ∧ ∀ j, ∫ ω, ξ j ω = 0),
+  (hcopies : (∀ j j', j ≠ j' → ∫ ω, ξ j ω * ξ j' ω = 0) ∧ ∀ j, ∫ ω, ξ j ω = 0),
   (∀ j, ∫ ω, (ξ j ω) ^ 2 = s ^ 2) →
   ∫ ω, (∑ j, w j * (m + ξ j ω)) ^ 2 = (∑ j, w j) ^ 2 * m ^ 2 + (∑ j, w j ^ 2) * s ^ 2) ∧
   (∀ (n : ℕ) (w v : Fin n → ℝ) (lo hi : ℝ) (hd_nonnegative_weights : ∀ j, 0 ≤ w j)

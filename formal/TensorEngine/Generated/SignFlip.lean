@@ -13,7 +13,7 @@ namespace TensorEngine
     Used by: measurable (`Facts.uncorrelated`: a slice fact's flip negates a tensor's entries at one coordinate of the axis and leaves the others, so two entries differing along it have zero raw cross moment given the data, Ω the parameter draws; `measurable.uncorrelated_along` drops `provenance.UNCORRELATED_COORDINATES` there, stating `finite init product moments`).
     Read by (generated): measurable._uncorrelated. -/
 def slice_flip_zero_cross_moment_identity : Prop :=
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (X Y : Ω → ℝ),
     IdentDistrib (fun ω => (X ω, Y ω)) (fun ω => (-X ω, Y ω)) volume volume →
     Integrable (fun ω => X ω * Y ω) → ∫ ω, X ω * Y ω = 0) ∧
@@ -23,7 +23,7 @@ def slice_flip_zero_cross_moment_identity : Prop :=
 
 /-- Consequence `flip_zero_cross_moment` of `slice_flip_zero_cross_moment_identity`, read by the rules. -/
 def slice_flip_zero_cross_moment_flip_zero_cross_moment : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (X Y : Ω → ℝ),
     IdentDistrib (fun ω => (X ω, Y ω)) (fun ω => (-X ω, Y ω)) volume volume →
     Integrable (fun ω => X ω * Y ω) → ∫ ω, X ω * Y ω = 0

@@ -158,8 +158,8 @@ DUAL_STEP = Claim(
                "indices, a stack's members, a lookup's columns, whose ℓ1→RMS operator norm is the largest column's "
                "RMS) has its dual step block by block: for blocks of RMS→RMS shapes (m_b, n_b), the blockwise D_b "
                "lies in the max-norm ball, attains sum_b sqrt(m_b / n_b) sum_k s_bk and bounds <G, D'> for every D' "
-               "in it. That the engine's norm is such a max is the premise. About the mathematical step; the executed `dual.Dual` reaches a "
-               "matrix block's polar factor by Newton-Schulz (`spectral_entry_scale`'s band) and normalises vector "
+               "in it. That the engine's norm is such a max is structural: the blockwise form encodes it. "
+               "About the mathematical step; the executed `dual.Dual` reaches a matrix block's polar factor by Newton-Schulz (`spectral_entry_scale`'s band) and normalises vector "
                "blocks exactly."),
     terms=((("fan_out", F(1, 2)), ("fan_in", F(-1, 2))),),
     lean_identity="""
@@ -173,13 +173,13 @@ DUAL_STEP = Claim(
   ∑ i, ∑ j, (U * Matrix.diagonal s * Matrix.transpose V) i j
       * (Real.sqrt ((m : ℝ) / n) • (U * Matrix.transpose V)) i j
     = Real.sqrt ((m : ℝ) / n) * ∑ k, s k ∧
-  ∀ (D : Matrix (Fin m) (Fin n) ℝ) (hd_nonnegative_singular_values : ∀ k, 0 ≤ s k),
-    (∀ x : Fin n → ℝ, (∑ i, (D.mulVec x i) ^ 2) / m ≤ (∑ j, x j ^ 2) / n) →
+  ∀ (D : Matrix (Fin m) (Fin n) ℝ) (hd_nonnegative_singular_values : ∀ k, 0 ≤ s k)
+    (hd_rms_operator_ball : ∀ x : Fin n → ℝ, (∑ i, (D.mulVec x i) ^ 2) / m ≤ (∑ j, x j ^ 2) / n),
     ∑ i, ∑ j, (U * Matrix.diagonal s * Matrix.transpose V) i j * D i j ≤ Real.sqrt ((m : ℝ) / n) * ∑ k, s k) ∧
 ∀ (B : ℕ) (m n r : Fin B → ℕ) (U : ∀ b, Matrix (Fin (m b)) (Fin (r b)) ℝ) (V : ∀ b, Matrix (Fin (n b)) (Fin (r b)) ℝ)
   (s : ∀ b, Fin (r b) → ℝ),
-  ∀ (hd_singular_value_decomposition :
-    ∀ b, 0 < m b ∧ 0 < n b ∧ Matrix.transpose (U b) * U b = 1 ∧ Matrix.transpose (V b) * V b = 1),
+  ∀ (hr_at_least_one_term : ∀ b, 0 < m b ∧ 0 < n b)
+    (hd_singular_value_decomposition : ∀ b, Matrix.transpose (U b) * U b = 1 ∧ Matrix.transpose (V b) * V b = 1),
   (∀ b (x : Fin (n b) → ℝ),
     (∑ i, ((Real.sqrt ((m b : ℝ) / n b) • (U b * Matrix.transpose (V b))).mulVec x i) ^ 2) / m b
       ≤ (∑ j, x j ^ 2) / n b) ∧
@@ -187,7 +187,7 @@ DUAL_STEP = Claim(
       * (Real.sqrt ((m b : ℝ) / n b) • (U b * Matrix.transpose (V b))) i j
     = ∑ b, Real.sqrt ((m b : ℝ) / n b) * ∑ k, s b k ∧
   ∀ (D : ∀ b, Matrix (Fin (m b)) (Fin (n b)) ℝ) (hd_nonnegative_singular_values : ∀ b k, 0 ≤ s b k)
-    (hp_a_norm_that_is_the_max_over_independent_blocks : ∀ b (x : Fin (n b) → ℝ),
+    (hd_rms_operator_ball : ∀ b (x : Fin (n b) → ℝ),
       (∑ i, ((D b).mulVec x i) ^ 2) / m b ≤ (∑ j, x j ^ 2) / n b),
     ∑ b, ∑ i, ∑ j, (U b * Matrix.diagonal (s b) * Matrix.transpose (V b)) i j * D b i j
       ≤ ∑ b, Real.sqrt ((m b : ℝ) / n b) * ∑ k, s b k

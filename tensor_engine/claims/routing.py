@@ -39,7 +39,8 @@ ROUTE_NORMALIZER = Claim(
                "[a / (k b), b / (k a)]. The executed weights are s_j / (S + eps), eps >= 0, S + eps <= (1 + C) S (the "
                "premise `normaliser eps`: eps <= C S): S + eps in [k a, (1 + C) k b], the weights sum to between "
                "1 / (1 + C) and 1, each in [a / ((1 + C) k b), b / (k a)]. Deterministic. "
-               "Exponent reading with k = N^top and the scores of scale N^score at a fixed ratio b / a (spread routing weights, stated by the route primitive unless decided): S has "
+               "Exponent reading with k = N^top and the scores of scale N^score at a fixed ratio b / a (spread routing "
+               "weights, stated by the route primitive unless decided): S has "
                "scale top + score, so each weight has scale score - (top + score) = -top."),
     terms=((("top", F(1)), ("score", F(1))),),
     lean_identity="""

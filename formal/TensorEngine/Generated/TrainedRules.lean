@@ -37,7 +37,7 @@ def trained_gaussian_event_identity : Prop :=
     Used by: rules.propagation_gain: the exponent of a fixed init weight W acting on a change of its input, from the part of the change built through W^T (the engine derives its size, `provenance.derive_propagation`, `Assumptions.propagation`); `Linear.rule_set` and `ShortConv.rule_set` (delta).
     Read by (generated): rules.propagation_gain, primitives.linear.Linear.rule_set.delta, primitives.grouped.Grouped.rule_set.delta, primitives.depth_read.DepthRead.rule_set.delta, primitives.depth_read.DepthRead.rule_set.param_activation. -/
 def propagation_split_identity : Prop :=
-  ∀ {Ω : Type} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (m p : ℕ), 0 < m → 0 < p → ∀ (k : ℝ) (Z : Fin p → Fin m → Ω → ℝ) (b e : Fin m → Ω → ℝ),
     (∀ i j, Measurable (Z i j)) →
     iIndepFun (fun q : Fin p × Fin m => Z q.1 q.2) →
