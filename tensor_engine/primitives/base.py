@@ -789,9 +789,13 @@ class Primitive:
         primitive with this property answers (the RMS norm, a residual that renormalises its sum);
         `attainment.InitStructure` also requires m not identically zero; that m >= eps holds on the eps-free
         branch is `assumptions.floor_attained`."""
-        from ..defn.normalise import at_rest
+        from ..defn.normalise import interpolation
         defn = term_for(self, op)
-        return defn is not None and scalar(op, at_rest(defn)).rms
+        if defn is None or not core.available():
+            return False
+        if r := interpolation(defn.out):
+            return not r.clamp and not r.summed and not r.gains
+        return scalar(op, defn).rms
 
     def overlap_carry(self, op: Op, i: int) -> Carry | None:
         """How the output carries input i's values and positions exactly, for P36's overlap read (`overlap.Role`);
@@ -1765,8 +1769,11 @@ class Primitive:
             return any(z) and self.eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is not None
         if not core.available():
             return any(z)       # a zero input may leave an epsilon-set normaliser, unless the core proves none
-        from ..defn.normalise import at_rest
-        return scalar(op, at_rest(defn), None, None, z, "exact").dominated
+        from ..defn import normalise, term
+        if r := normalise.interpolation(defn.out):
+            # A learned step may vanish. At that endpoint test the actual numerator, not the branch.
+            return self.floored(op) is True and jet(op, term.Defn(r.source), z, True).zero
+        return scalar(op, defn, None, None, z, "exact").dominated
 
     # ----- sign-flip parity at every width (`measurable`) ---------------------------------------------------------
     # the output is a sum of one term per slot, each odd in its own slot (copies count)

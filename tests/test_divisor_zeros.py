@@ -66,6 +66,19 @@ def test_an_eps_free_one_entry_layer_norm_has_no_constant_zero_entry():
         assert bool((of(op).constants(op, step) == 0).all()) is zero
 
 
+def test_a_traced_zero_gain_carries_no_row_direction():
+    """A traced constant overrides the default gain even without the zero_init flag."""
+    g = Graph()
+    g.init_laws["n"], g.init_constants["n"] = "const", 0.0
+    x = g.input("x", g.dim("d", base_size=3), encoding="dense")
+    op = g.norm(x, "n").producer
+    ctx = types.SimpleNamespace(unit=False, dtype=torch.float64)
+    w = of(op).init(op, (3,), 1, ctx)
+    assert not of(op).run(op, [torch.ones(1, 1, 3)], w, ctx).any()
+    assert not of(op).row_multiple(op, x.dims)
+    assert not of(op).renormalises_output(op)
+
+
 def test_a_zero_gain_certifies_zero_only_over_a_nonzero_divisor():
     """A known row [1, 1] into an eps-free layer norm of gain 0: centred to zero, 0 * 0 / 0 executes as NaN, so no zero
     is certified; over a floor it is 0, and a row of nonzero spread is 0 either way."""

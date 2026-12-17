@@ -87,7 +87,7 @@ def _dtype(precision: str):
 @dependent
 def _encode(op, out, floors, ceilings, precision):
     from ..primitives import of
-    from ..primitives.base import unknown_value
+    from .bounds import fixed_gain
     nodes = term.walk(out)
     index = {x: j for j, x in enumerate(nodes)}
     slots = {s: a for t in nodes if isinstance(t, term.Rec) for s, a in zip(t.at, t.args)}
@@ -138,8 +138,7 @@ def _encode(op, out, floors, ceilings, precision):
         if isinstance(t, term.Param):
             if floors and (mapping := op.attrs.get("parameter_map")) is not None:
                 return f"leaf {int(mapping.sign == 1)} {int(mapping.sign == -1)} 0 0 0"
-            fixed = not op.param.zero_init and unknown_value(op) is None
-            return f"param {len(op.inputs)} {int(fixed)}"
+            return f"param {len(op.inputs)} {int(fixed_gain(op))}"
         if isinstance(t, term.Const):
             if t.value is machine_epsilon:
                 return "eps"

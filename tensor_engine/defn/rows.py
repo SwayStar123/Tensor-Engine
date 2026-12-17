@@ -5,7 +5,7 @@ from functools import lru_cache
 from .. import core
 from . import bounds, contractions, term
 from .memo import dependent, term_for
-from .scalar import _extent, _list, program
+from .scalar import _extent, _list, divisor, program
 
 
 @dataclass(frozen=True)
@@ -82,14 +82,14 @@ def flat_at(op, defn, values, graph):
             evidence = _list(int(image.derivative_vanishes(x, dtype)) for x, dtype in c.points())
             if core.ask("scalar.image " + evidence) == "1":
                 return [j == i for j in range(len(values))], False
-    if r := row(op, defn, graph):
+    if (r := row(op, defn, graph)) and any(r.flat) and divisor(op, defn, (), None):
         return list(r.flat[:-1]), r.flat[-1]
     return [False] * len(op.inputs), False
 
 
 def pooled_guard(op, defn, step):
     """A sum over the very slots whose weights divide. A finite additive bias never hides a slot."""
-    from ..primitives.base import visible_keys
+    from ..primitives.base import MASKED, visible_keys
     out = defn.out
     if not isinstance(out, term.Red) or out.how != "sum" or not (r := row(op, defn)):
         return None
@@ -99,7 +99,8 @@ def pooled_guard(op, defn, step):
         case _:
             return None
     if step is None:
-        return r.empty if any(visible_keys(op.inputs[i]) is not None for i in r.inputs) else r.visible
+        hidden = (visible_keys(op.inputs[i]) for i in r.inputs)
+        return r.empty if any(h and h.hidden == MASKED for h in hidden) else r.visible
     import torch
 
     from .run import node_value

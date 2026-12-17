@@ -119,18 +119,10 @@ def statistic(out):
 
 
 @fact
-def at_rest(defn):
-    """For an interpolated write test the projection at zero step: its numerator is the incoming state.
-    The coefficient may vanish even with a nonzero branch. This is not a zero test of the branch alone."""
-    from dataclasses import replace
+def interpolation(out):
     from .fold import write
-    out = defn.out
     if isinstance(out, term.Fold) and (pair := write(out)) and pair[1] is not None:
-        r = projected(out)
-        x = out.stream
-        square = replace(r.square, arg=term.co("sq", x))
-        return term.Defn(term.co("mul", x, term.co("rsqrt", term.co("add", square, r.floor))))
-    return defn
+        return projected(out)
 
 
 def trailing(r):
@@ -140,9 +132,7 @@ def trailing(r):
 
 def multiple(op, out, over):
     from .. import core as verified
-    from ..primitives.base import unknown_value
     from . import bounds
-    from .scalar import _number
     if not verified.available():
         return False
     match out:
@@ -151,13 +141,7 @@ def multiple(op, out, over):
     r = projected(out)
     if not (r and not r.centred and isinstance(r.source, term.Input) and r.source.index == 0 and trailing(r) == over):
         return False
-    for g in r.gains:
-        if isinstance(g, term.Param):
-            if op.param.zero_init or unknown_value(op) is not None or op.value_mapped:
-                return False
-        elif callable(g.value) or bounds._ask(f"mul {_number(g.value)} 1 1 1 0 _ 0 0 0")[3] != "1":
-            return False
-    return True
+    return all(bounds.fixed_gain(op) if isinstance(g, term.Param) else bounds.known_scalar(g.value) for g in r.gains)
 
 
 def measure(r, op, xs, w, ctx):

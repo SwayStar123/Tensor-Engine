@@ -124,7 +124,7 @@ def eps_moment(r, op, ins, bases):
 def composed_moment(out, op, ins):
     """Lower scale of every statistic, without a base estimate for accumulated or interpolated values."""
     from ..exponents import Mono, mono_min
-    from . import fold, normalise
+    from . import contractions, fold, normalise
     r = normalise.statistic(out)
     if not r or r.summed or r.centred:
         return None
@@ -132,7 +132,7 @@ def composed_moment(out, op, ins):
         # Under UNCORRELATED_WRITES, min_c ((1-c)^2 X + c^2 B) = XB/(X+B) >= min(X,B)/2.
         a, b = ins[out.stream.index], ins[pair[0].index]
         least = Mono.from_dict({axis: min(a.get(axis), b.get(axis)) for axis in a.axes | b.axes})
-    elif isinstance(r.source, (t.Input, t.Move)) and any(l.sort == t.ENTRIES for l in r.source.labels):
+    elif isinstance(r.source, (t.Input, t.Move)) and contractions.mixture_axis(out) in r.source.labels:
         least = mono_min(tuple(ins[n.index] for n in t.walk(r.source) if isinstance(n, t.Input)))
     else:
         return None

@@ -87,13 +87,31 @@ def scaled(op, out, floors=(), ceilings=()):
     stats = _extrema(table)
     if not core.available() or stats is None or not all(map(math.isfinite, (base, *stats))):
         return Scaled()
-    numbers = " ".join(map(_number, (base, *stats)))
     lower = floors[i] if floors else None
     upper = bool(ceilings and ceilings[i])
     growth = lower == "positive" and op.factor is not None and core.le(-total_size(dims), op.factor)
+    return _multiplier(base, stats, divide, lower, upper, growth, dims)
+
+
+def _multiplier(base, stats, divide, lower, upper, growth, dims):
+    numbers = " ".join(map(_number, (base, *stats)))
     nn, pos, np, known, strict = _ask(f"mul {numbers} {int(divide)} {lower or '_'} {int(upper)} 0 {int(growth)}")
     return Scaled("positive" if pos == "1" else "nonnegative" if nn == "1" else None,
                   "nonpositive" if np == "1" else None, known == "1", strict == "1" and not dims)
+
+
+def known_scalar(value):
+    """The multiplier test with no table."""
+    return (core.available() and isinstance(value, Real) and math.isfinite(value)
+            and _multiplier(value, (1, 1, 1), False, None, False, False, ()).known)
+
+
+def fixed_gain(op):
+    """A known, nonzero constant at init, including an explicit traced initialiser."""
+    from ..primitives.base import unknown_value
+    p = op.param
+    return (not p.zero_init and not op.value_mapped and unknown_value(op) is None
+            and (p.init_law != "const" or known_scalar(p.init_constant)))
 
 
 def known_scale(op, out=None):
