@@ -2955,6 +2955,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - H1 batch 5 (2026-12-17): `trace` / `traced` derived from a declared `Surface` (`defn.surface`: the torch function, its
   op inputs, parameter, dims and the leading roles it hard-codes) checked against the term; delta_rule, hyper_residual,
   shortconv and stop_gradient's overrides deleted (allowlist 1,096 -> 1,088).
+- H1 normaliser Lipschitz (2026-12-17): one term rule for u / root(s(u)) (`defn.lipschitz._Walk.normalised`, P489's
+  refereed table: eps added or clamped, mean or sum, matched centring, groups, a floor premise on u's RMS measured from
+  the term, `numerator_rms`; one recogniser, `structure.core`); norm and residual's `lipschitz` / `lipschitz_layouts`
+  and norm, residual and depth_read's `normalised_rms` deleted (allowlist 1,088 -> 1,081), depth_read reads the same
+  constant.
+  Fixes todo O8: `F.normalize`'s constant is 1/eps, not 1/sqrt(eps); an l2 norm's floor constant is r / sqrt(n).
 - Structure field `sends` / `live` (2026-12-17): computed in the core from each op's term (`Cert.decideLives`,
   `Scalar.liveSlots`; dead slots proved, `liveSlots_dead_input` / `_param`), reached from the loss; a `true` stays a
   may-reach trusted as reach on the sent `ign` / `cut` (`onset.gradient_cuts`). Python sends `sends` / `live` only for an
