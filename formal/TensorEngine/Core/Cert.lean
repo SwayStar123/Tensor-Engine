@@ -200,7 +200,7 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
   let xs ← (Protocol.list f "xs").mapError .other
   let p ← (Protocol.params f).mapError .other
   let missing := s!"no {call.fn} rule for {op.kind}"
-  -- what runs: the executor (`forward` / `delta`), and the rule expressions it evaluates in their environments
+  -- what runs: the executor (`forwardBy` / `runDelta`) of the op's selected rule set, and the rule expressions it evaluates in their environments
   -- (`RuleSet.runForward` / `runDelta`; a pretrained weight's forward also runs its grown part's delta, `grownRun`)
   let (run, runs) : RuleM (List Exp) × List (Env × Expr) ← match call.fn with
     | "forward" => do
@@ -209,11 +209,12 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
         | some (live, shared), some ds =>
           [(({ op, xs, dxs := xs.map fun _ => Option.none, p := some live, ctx := shared } : Env), ds.delta)]
         | _, _ => []
-      pure (forward op xs p ctx, (({ op, xs, p, ctx } : Env), rs.forward) :: grown)
+      pure (forwardBy rs ((g.rules Gen.deltaTable).toOption.bind id) op xs p ctx,
+        (({ op, xs, p, ctx } : Env), rs.forward) :: grown)
     | "delta" => do
       let rs ← ((← (g.rules Gen.deltaTable).mapError .other).elim (throw (Rejection.other missing)) pure)
       let dxs ← (Protocol.optList f "dxs").mapError .other
-      pure (delta op xs dxs p ctx, [(({ op, xs, dxs, p, ctx } : Env), rs.delta)])
+      pure (rs.runDelta op xs dxs p ctx, [(({ op, xs, dxs, p, ctx } : Env), rs.delta)])
     | fn => throw (Rejection.other s!"unknown rule call '{fn}'")
   let spec := runs.mapM fun (r : Env × Expr) => r.2.specialize r.1 own []
   let result ← ((spec.run ([], [])).run.run' {}).mapError .other
@@ -544,6 +545,7 @@ def regimeAssessment (c : Cert) (rs : List Replay) (ex : List (String × Exact))
 /-- Every recipe forward call, plus the change calls of a rule that declares regime reads there. -/
 def regimeCalls (c : Cert) (j : Nat) (g : GOp) : List Nat :=
   recipeCalls c "F" j "forward" ++
+    -- `.toOption`: an error (a selected kind with no or unmatched program) reads no regime; `replay` rejects it
     if ((g.rules Gen.deltaTable).toOption.bind id).any (·.delta.has regime) then
       (callChannels "D").flatMap fun ch => recipeCalls c ("D" ++ ch) j ch
     else []

@@ -856,11 +856,9 @@ def sinkSoftmaxWeight : Expr :=
    ("mul", mul), ("norm", norm), ("offset", offset), ("residual", residual), ("route", route), ("scale", scale),
    ("stop_gradient", stop_gradient), ("stream", stream), ("stream_map", stream_map), ("zero", zero)]
 
-/-- The summary of each kind `Core/Select` reads from its program: the rule model's kind lookup, and a checked op's rule set once its program selects it. -/
-@[simp] def kindSummary : List (String × String) :=
-  [("act", "act"), ("bias", "bias"), ("dropout", "dropout"), ("gain", "gain"), ("lerp", "lerp"), ("mul", "mul"),
-   ("offset", "offset"), ("scale", "scale"), ("stop_gradient", "stop_gradient"), ("stream", "stream"), ("zero",
-   "zero")]
+/-- The kinds `Core/Select` reads from their program (the one membership: a checked op's rules, the rule model's kind lookup). -/
+@[simp] def selected : List String :=
+  ["act", "bias", "dropout", "gain", "lerp", "mul", "offset", "scale", "stop_gradient", "stream", "zero"]
 
 /-- The activation functions (`ACTIVATIONS`): the programs `Core/Select` reads as the `act` summary. -/
 def activations : List String :=
@@ -878,17 +876,11 @@ def activations : List String :=
    sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
    ("spatial_transform", spatial_transform), ("stream_map", stream_map), ("unfold", unfold)]
 
-/-- The selected kinds that run a rule set for `forward`. -/
-@[simp] def forwardSummaries : List (String × String) :=
-  [("act", "act"), ("bias", "bias"), ("dropout", "dropout"), ("gain", "gain"), ("lerp", "lerp"), ("mul", "mul"),
-   ("offset", "offset"), ("scale", "scale"), ("stop_gradient", "stop_gradient"), ("stream", "stream"), ("zero",
-   "zero")]
-
 /-- The rule model's lookup: by kind, a selected kind's by its summary. -/
 @[simp] def forwardRules (kind : String) : Option RuleSet :=
   match forwardTable.lookup kind with
   | some rs => some rs
-  | none => (forwardSummaries.lookup kind).bind fun s => summaryTable.lookup s
+  | none => if selected.contains kind then summaryTable.lookup kind else none
 
 /-- The rule set the primitive of each kind runs for `delta`, but the kinds `Core/Select` reads (a kind not listed: a hand-written rule). -/
 @[simp] def deltaTable : List (String × RuleSet) :=
@@ -901,17 +893,11 @@ def activations : List String :=
    sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
    ("spatial_transform", spatial_transform), ("stream_map", stream_map), ("unfold", unfold)]
 
-/-- The selected kinds that run a rule set for `delta`. -/
-@[simp] def deltaSummaries : List (String × String) :=
-  [("act", "act"), ("bias", "bias"), ("dropout", "dropout"), ("gain", "gain"), ("lerp", "lerp"), ("mul", "mul"),
-   ("offset", "offset"), ("scale", "scale"), ("stop_gradient", "stop_gradient"), ("stream", "stream"), ("zero",
-   "zero")]
-
 /-- The rule model's lookup: by kind, a selected kind's by its summary. -/
 @[simp] def deltaRules (kind : String) : Option RuleSet :=
   match deltaTable.lookup kind with
   | some rs => some rs
-  | none => (deltaSummaries.lookup kind).bind fun s => summaryTable.lookup s
+  | none => if selected.contains kind then summaryTable.lookup kind else none
 
 /-- The rule set the primitive of each kind runs for `backward`, but the kinds `Core/Select` reads (a kind not listed: a hand-written rule). -/
 @[simp] def backwardTable : List (String × RuleSet) :=
@@ -924,31 +910,21 @@ def activations : List String :=
    sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
    ("spatial_transform", spatial_transform), ("stream_map", stream_map), ("unfold", unfold)]
 
-/-- The selected kinds that run a rule set for `backward`. -/
-@[simp] def backwardSummaries : List (String × String) :=
-  [("act", "act"), ("bias", "bias"), ("dropout", "dropout"), ("gain", "gain"), ("lerp", "lerp"), ("mul", "mul"),
-   ("offset", "offset"), ("scale", "scale"), ("stop_gradient", "stop_gradient"), ("stream", "stream"), ("zero",
-   "zero")]
-
 /-- The rule model's lookup: by kind, a selected kind's by its summary. -/
 @[simp] def backwardRules (kind : String) : Option RuleSet :=
   match backwardTable.lookup kind with
   | some rs => some rs
-  | none => (backwardSummaries.lookup kind).bind fun s => summaryTable.lookup s
+  | none => if selected.contains kind then summaryTable.lookup kind else none
 
 /-- The rule set the primitive of each kind runs for `param_activation`, but the kinds `Core/Select` reads (a kind not listed: a hand-written rule). -/
 @[simp] def paramActivationTable : List (String × RuleSet) :=
   [("depth_read", depth_read), ("grouped", grouped), ("linear", linear), ("norm", norm), ("pool", pool),
    ("residual", residual), ("score_bias", score_bias), ("shortconv", shortconv), ("sink_softmax", sink_softmax)]
 
-/-- The selected kinds that run a rule set for `param_activation`. -/
-@[simp] def paramActivationSummaries : List (String × String) :=
-  [("bias", "bias"), ("gain", "gain"), ("lerp", "lerp")]
-
 /-- The rule model's lookup: by kind, a selected kind's by its summary. -/
 @[simp] def paramActivationRules (kind : String) : Option RuleSet :=
   match paramActivationTable.lookup kind with
   | some rs => some rs
-  | none => (paramActivationSummaries.lookup kind).bind fun s => summaryTable.lookup s
+  | none => if selected.contains kind then summaryTable.lookup kind.filter (·.paramActivation.isSome) else none
 
 end TensorEngine.Rules.Gen

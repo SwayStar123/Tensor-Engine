@@ -176,13 +176,10 @@ def _broadcast_parameter(b):
     match b:
         case term.Param():
             return True
-        case term.Move(ix=term.Aff(tap=None, stride=1, kernel=1), args=(term.Param(labels=(stored,)),),
-                       labels=(target,)):
-            return stored.dim.size == target.dim.size
-        case term.Ein(args=(term.Pred(pred=("=", row, ("table", _, q, k))),
-                            term.Param(labels=(first, *suffix)))):
-            return (row == first and not row.dim.size.powers and q.sort == term.POSITION and k.sort == term.KEY
-                    and b.labels == (q, k, *suffix))
+        case term.Move():
+            return term.same_size_crop(b)
+        case term.Ein():
+            return term.row_table(b)
     return False
 
 

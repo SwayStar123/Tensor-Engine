@@ -27,4 +27,16 @@ def forward (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ctx) :
     pure (terms ++ extra)
   | none => pure terms
 
+/-- `forward` run from given rule sets (`Core/Cert.lean`'s replay: the op's selected set `rs`, and its change rules `ds`
+    for a grown part): terms and effects come from the one set the replay's claims are read from. -/
+def forwardBy (rs : RuleSet) (ds : Option RuleSet) (op : OpInfo) (xs : List Exp) (p : Option ParamScales)
+    (ctx : Ctx) : RuleM (List Exp) := do
+  let terms ← rs.runForward op xs p ctx
+  match grownRun p ctx, ds with
+  | some (live, shared), some ds =>
+    let extra ← withEmits (ds.runDelta op xs (xs.map fun _ => none) (some live) shared)
+    pure (terms ++ extra)
+  | some _, none => throw s!"NotImplementedError {op.kind}"
+  | none, _ => pure terms
+
 end TensorEngine.Rules

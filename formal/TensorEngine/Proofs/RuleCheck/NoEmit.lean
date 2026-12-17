@@ -460,15 +460,12 @@ theorem delta_emitFree (kind : String) (hk : kind ∉ emittingKinds) (rs : RuleS
       (lookup_mem h) hk
   | none =>
     rw [h] at hrs
-    cases hs : Gen.deltaSummaries.lookup kind with
-    | none => rw [hs] at hrs; cases hrs
-    | some s =>
-      rw [hs] at hrs
-      have hid : kind = s := (by decide +kernel : ∀ p ∈ Gen.deltaSummaries, p.1 = p.2) _ (lookup_mem hs)
-      simp only [Option.bind_some] at hrs
-      subst hid
+    by_cases hs : Gen.selected.contains kind = true
+    · simp only [hs, if_true] at hrs
       exact (by decide +kernel : ∀ p ∈ Gen.summaryTable, p.1 ∉ emittingKinds → p.2.delta.emitFree = true) _
         (lookup_mem hrs) hk
+    · simp only [hs, if_false] at hrs
+      cases hrs
 
 /-- The generated delta rules of the kinds outside `emittingKinds` emit nothing. -/
 theorem ke_runDelta (op : OpInfo) (hk : op.kind ∉ emittingKinds) (rs : RuleSet)

@@ -1,7 +1,9 @@
 /- The term-to-rule selector (`docs/research/defn_groups.md`, "Retiring the rule model", step 2): the summary an op's
    scalar program is, as `tensor_engine/defn/rules.py` reads it from the term, for the elementwise summaries and the
-   identity. Anything else is an error, never a fallback. A condition the wire does not carry (a crop's or a table's
-   extents, a fold's count) stays with the op's own domain (`Reading.domain`). -/
+   identity. Anything else is an error, never a fallback. What the wire does not carry is a trusted Python domain
+   check (`Reading.domain`, `defn/rules.py`), not a core check: a fold's count, dropout's `per`, and zero's `like`
+   (that the zero is shaped like its input). A crop's same-size and a row table's row/sort conditions are checked
+   by `defn/scalar.py` before it emits `crop` / `rel rows`. -/
 import TensorEngine.Core.Scalar
 import TensorEngine.Core.ScalarTerm
 import TensorEngine.Rules.Gen
@@ -65,9 +67,11 @@ def isFactor (p : Program) (i : Nat) : Bool :=
   | some ⟨.leaf _ _ .factor, _⟩ => true
   | _ => false
 
-def isPredicate (p : Program) (i : Nat) : Bool :=
+/-- A positional row table (`rules._broadcast_parameter`; the wire's `rel rows`, emitted for a row == the parameter's
+    first label, POSITION and KEY sorts, no size powers). -/
+def isRowTable (p : Program) (i : Nat) : Bool :=
   match p.nodes[i]? with
-  | some ⟨.leaf _ _ .predicate, _⟩ => true
+  | some ⟨.relation "rows" .., _⟩ => true
   | _ => false
 
 /-- A constant or a buffer (`term.Const`, `term.Buf`): never a factor or a predicate table. -/
@@ -93,7 +97,7 @@ def broadcastParameter (p : Program) (w : Nat) : Bool :=
   | some ⟨.param .., _⟩ => true
   | some ⟨.patch .crop, [s]⟩ => isParam p s && (label p s).length == 1 && (label p w).length == 1
   | some ⟨.ein, [r, s]⟩ =>
-    isPredicate p r && isParam p s && (label p w).length == (label p s).length + 1 &&
+    isRowTable p r && isParam p s && (label p w).length == (label p s).length + 1 &&
       (label p w).drop 2 == (label p s).drop 1 && 1 ≤ (label p s).length
   | _ => false
 
@@ -432,7 +436,7 @@ theorem select_sound {p : Program} {s : Summary} (h : select p = .ok s) : Shape 
     exact shape_sound hs
   · contradiction
 
-/-- The summary a kind declares among those read from programs (`Rules.Gen.kindSummary`). -/
+/-- The summary a kind declares among those read from programs (`Rules.Gen.selected`). -/
 def Summary.ofKind? (kind : String) : Option Summary := summaries.find? (·.key == kind)
 
 /-- The rule set an op runs. A kind whose summary is read from programs takes its program's summary's rules, and an
@@ -457,8 +461,8 @@ theorem rulesFor_selected {table kind p rs} {k : Summary} (hk : Summary.ofKind? 
   | error e => simp only [hs, Except.map] at h; cases h
   | ok s => simp only [hs, Except.map] at h; cases h; exact ⟨s, rfl, rfl⟩
 
-#guard Rules.Gen.kindSummary.all fun (k, s) => k == s && (Summary.ofKind? k).isSome
-#guard summaries.all fun s => Rules.Gen.kindSummary.lookup s.key == some s.key
+#guard Rules.Gen.selected.all fun k => (Summary.ofKind? k).isSome
+#guard summaries.all fun s => Rules.Gen.selected.contains s.key
 
 /-! ### The collision pairs of the wire: one term shape each, different programs -/
 

@@ -65,6 +65,7 @@ def _encode(op, out, floors, ceilings, precision):
     from ..primitives.base import unknown_value
     nodes = term.walk(out)
     index = {x: j for j, x in enumerate(nodes)}
+    rows = {t.args[0] for t in nodes if term.row_table(t)}     # positional row tables (`rel rows`)
     slots = {s: a for t in nodes if isinstance(t, term.Rec) for s, a in zip(t.at, t.args)}
     labels = {lab: i for i, lab in enumerate(dict.fromkeys(l for t in nodes for l in t.labels))}
 
@@ -143,7 +144,7 @@ def _encode(op, out, floors, ceilings, precision):
         if isinstance(t, term.Pred) and len(t.pred) == 3 and t.pred[0] in ("=", "<="):
             l, r = map(coordinate, t.pred[1:])
             if l and r:
-                return f"rel {t.pred[0]} {l[0]} {r[0]} {l[1]} {r[1]}"
+                return f"rel {'rows' if t in rows else t.pred[0]} {l[0]} {r[0]} {l[1]} {r[1]}"
         if isinstance(t, term.Buf):
             if t.recorded is not None:
                 if t.moving:
@@ -198,7 +199,7 @@ def _encode(op, out, floors, ceilings, precision):
         if isinstance(t, term.Move) and isinstance(t.ix, term.Bc):
             return "bc"
         if isinstance(t, term.Move) and isinstance(t.ix, term.Aff) and not t.ix.fill:
-            return "crop" if (t.ix.tap, t.ix.stride, t.ix.kernel) == (None, 1, 1) else "patch"
+            return "crop" if term.same_size_crop(t) else "patch"
         return "?"
 
     def args(t):

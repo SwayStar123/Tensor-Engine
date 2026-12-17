@@ -520,6 +520,23 @@ def red(how: str, over: tuple[Label, ...], arg: Term, name: str | None = None, g
                how, over, arg, name, groups, axes, first)
 
 
+def same_size_crop(t: Term) -> bool:
+    """A parameter's entries moved to one label of the same extent (`Move` by the identity `Aff`)."""
+    match t:
+        case Move(ix=Aff(tap=None, stride=1, kernel=1), args=(Param(labels=(stored,)),), labels=(target,)):
+            return stored.dim.size == target.dim.size
+    return False
+
+
+def row_table(t: Term) -> bool:
+    """A parameter's first label's row picked by the positional table (query, key), broadcast to (q, k, rest)."""
+    match t:
+        case Ein(args=(Pred(pred=("=", row, ("table", _, q, k))), Param(labels=(first, *suffix)))):
+            return (row == first and not row.dim.size.powers and q.sort == POSITION and k.sort == KEY
+                    and t.labels == (q, k, *suffix))
+    return False
+
+
 def walk(t: Term, *, bodies: bool = True):
     """Every term below ``t`` (itself included, a `Rec`'s body unless excluded), each once, operands first."""
     return _walk(t, bodies)

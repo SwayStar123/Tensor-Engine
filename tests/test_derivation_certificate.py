@@ -337,13 +337,19 @@ def _zero_prog():
     return certificate.node_fields(graph, graph.ops[-1], False)["prog"]
 
 
+def _zeroed(line):
+    """An op line as an exact zero: a selected kind becomes a real `zero` op (kind and program), any other `zero=1`."""
+    if " kind=act " not in line:
+        return re.sub(r"prog=\S+", "zero=1", line)
+    return re.sub(r"prog=\S+", f"prog={_zero_prog()}", line).replace(" kind=act ", " kind=zero ")
+
+
 def _members(e, accept, *, zero=False, drop=(), add=(), failed=()):
-    """Bind the example's other forward premises so only the chosen member varies (`zero`: op 0 an exact zero; a selected kind's rules come from its program)."""
+    """Bind the example's other forward premises so only the chosen member varies (`zero`: op 0 an exact zero)."""
     from tensor_engine.rulecheck_fields import token
 
     dropped = {token(n) for n in drop}      # stated for the whole derivation or for one op
-    lines = [re.sub(r"prog=\S+", f"prog={_zero_prog()}" if " kind=act " in line else "zero=1", line)
-             if zero and line.startswith("op 0 ") else line
+    lines = [_zeroed(line) if zero and line.startswith("op 0 ") else line
              for line in e.text.splitlines()
              if not line.startswith("decided ") and not (line.startswith("stated ") and line.split()[1] in dropped)]
     for name in (*add, "random forward independence", "unbuilt change independence", "vanishing Z-dot"):
@@ -1576,3 +1582,17 @@ def test_end_to_ends_hypotheses_are_met_by_the_bias_free_mlp_under_sgd():
     names = ("accepted", "ray", "depth", "given", "targets", "live", "plain", "compiles", "gaussFwd", "bwdOk",
              "fwdFresh")
     assert reply.split("\n") == [f"{name} true" for name in names], reply
+
+
+@needs_core
+def test_the_checker_refuses_a_program_that_is_no_summary_of_its_kind():
+    """An `act` op whose function is no registered activation (`co neg`) selects no summary: the core takes no rule
+    set for it, so every coefficient its calls justified loses its certificate (the clean op line certifies them)."""
+    lines = plants._lines()
+    act = next(i for i, line in enumerate(lines) if line.startswith("op ") and " kind=act " in line)
+    planted = list(lines)
+    planted[act] = lines[act].replace("co%20relu", "co%20neg")
+    assert planted[act] != lines[act]
+    clean = {v for v, verdict in plants._checked(lines).verdicts.items() if verdict == "certified"}
+    refused = {v for v, verdict in plants._checked(planted).verdicts.items() if verdict == "certified"}
+    assert clean and refused < clean, (len(clean), len(refused))

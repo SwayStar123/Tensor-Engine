@@ -318,10 +318,9 @@ def render() -> str:
             ("The rule set of each instruction summary (`RuleSet.source`), by the kind that declares it.",
              "@[simp] def summaryTable : List (String × RuleSet)",
              [f"({_string(rs.name)}, {rs.name})" for rs in rule_sets() if rs.source is not None]),
-            ("The summary of each kind `Core/Select` reads from its program: the rule model's kind lookup, and a "
-             "checked op's rule set once its program selects it.",
-             "@[simp] def kindSummary : List (String × String)",
-             [f"({_string(k)}, {_string(k)})" for k in SELECTED]),
+            ("The kinds `Core/Select` reads from their program (the one membership: a checked op's rules, the rule "
+             "model's kind lookup).",
+             "@[simp] def selected : List String", [_string(k) for k in SELECTED]),
             ("The activation functions (`ACTIVATIONS`): the programs `Core/Select` reads as the `act` summary.",
              "def activations : List String", list(map(_string, names)))):
         lines += [f"/-- {doc} -/", f"{head} :=", _rows(items), ""]
@@ -330,19 +329,19 @@ def render() -> str:
         rs = by_name[kind]
         if rs.source is None or any(dispatch()[d].get(kind) is not rs for d in DIRECTIONS if d != "param_activation"):
             raise ValueError(f"{kind} is not a summary that runs its rule set in every direction")
+    def only(direction):     # the optional direction runs only where the summary declares it
+        return ".filter (·.paramActivation.isSome)" if direction == "param_activation" else ""
+
     for direction, kinds in dispatch().items():
         own = {k: rs for k, rs in kinds.items() if k not in SELECTED}
         lines += [f"/-- The rule set the primitive of each kind runs for `{direction}`, but the kinds `Core/Select` reads (a "
                   "kind not listed: a hand-written rule). -/", f"@[simp] def {camel(direction)}Table : List (String × RuleSet) :=",
                   _rows(f"({_string(kind)}, {rs.name})" for kind, rs in own.items()), "",
-                  f"/-- The selected kinds that run a rule set for `{direction}`. -/",
-                  f"@[simp] def {camel(direction)}Summaries : List (String × String) :=",
-                  _rows(f"({_string(k)}, {_string(k)})" for k in SELECTED if k in kinds), "",
-                  f"/-- The rule model's lookup: by kind, a selected kind's by its summary. -/",
+                  "/-- The rule model's lookup: by kind, a selected kind's by its summary. -/",
                   f"@[simp] def {camel(direction)}Rules (kind : String) : Option RuleSet :=",
                   f"  match {camel(direction)}Table.lookup kind with",
                   "  | some rs => some rs",
-                  f"  | none => ({camel(direction)}Summaries.lookup kind).bind fun s => summaryTable.lookup s", ""]
+                  f"  | none => if selected.contains kind then summaryTable.lookup kind{only(direction)} else none", ""]
     lines.append("end TensorEngine.Rules.Gen")
     return "\n".join(lines) + "\n"
 

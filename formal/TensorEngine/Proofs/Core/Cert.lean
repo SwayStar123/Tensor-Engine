@@ -735,7 +735,7 @@ private theorem addsParam_spec {e : Expr} {i : Nat} (h : addsParam e = some i) :
   · cases h
 
 /-- A decided `passes` is its term's copy (`Scalar.atInit`, sound by `Scalar.Sample.atInit_passes`) with no input known
-    zero, at an op starting no stream; or, without a term, an op whose kind's forward rule (`Rules.Gen`'s kind table, never a selected kind's) is
+    zero, at an op starting no stream; or, without a term, an op whose kind's forward rule (`Rules.Gen`'s kind table, never a selected kind's: a selected kind without a program has no rules, so `none`) is
     `add_forward` of that input and the parameter's own scale, with a parameter declared exactly zero (`law=zero`) and
     read through no value map. Trusted: the
     emitted `kind` links that rule shape to the value `x + b`, and the program is the op's term. -/

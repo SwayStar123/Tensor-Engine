@@ -178,9 +178,16 @@ def forwardReadout (c : Cert) (j : Nat) (g : GOp) (p t : String) : M Unit := do
   let k ← const p
   modify fun s => { s with readout := some (j, t), prog.readout := x, prog.scale := k }
 
+/-- A selected kind's op whose program is not that kind's summary is outside the catalogue: the catalogue reads the
+    kind name, the checker's rules read the program (`GOp.rules`). -/
+def agrees (g : GOp) (kind : String) : M Unit :=
+  unless (g.program.bind fun (p, _, _) => (Select.select p).toOption.map (·.key)) == some kind do
+    throw s!"{g.out}: its program is not {kind}'s summary"
+
 /-- One op of the forward pass. -/
 def forward (c : Cert) (j : Nat) (g : GOp) : M Unit := do
   let kind := Protocol.str g.fields "kind" ""
+  if kind == "act" || kind == "bias" then agrees g kind
   if g.stream.isSome || g.mapped || g.split || g.unit then throw s!"{g.out}: a stream, mapped, split or unit op"
   if g.sends.any (!·) then throw s!"{g.out}: a stopped gradient"
   if kind == "act" then forwardAct g
@@ -215,6 +222,7 @@ def backwardLinear (c : Cert) (g : GOp) (d : Expr) : M Unit := do
 def backward (c : Cert) (g : GOp) : M Unit := do
   let some d := (← get).bw.lookup g.out | return
   let kind := Protocol.str g.fields "kind" ""
+  if kind == "act" || kind == "bias" then agrees g kind
   if kind == "act" then backwardAct g d
   else if kind == "bias" then addBw (← single g) d
   else backwardLinear c g d
