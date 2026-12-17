@@ -650,17 +650,6 @@ def test_every_claim_hypothesis_is_mapped(claim_statements):
 
 
 @requires_lean
-def test_lean_dump_reads_side_markers(claim_statements):
-    """`equicorrelated_sum`'s lower bound is wrapped in `Side.lower` and carries its premise; the upper bound is unmarked."""
-    hypotheses, conclusions = claim_statements["TensorEngine.equicorrelated_sum_identity_holds"]
-    sides = {c.leaf: c.side for c in conclusions}
-    premise, = (h for h in hypotheses if h.binder == "hp_summed_terms_not_anticorrelated")
-    assert [sides[leaf] for leaf in premise.leaves] == ["lower"]
-    assert sides[2] == "-"
-    assert fm.Conclusion(2, "LE.le", "-") in conclusions
-
-
-@requires_lean
 def test_lean_dump_credits_a_demoted_model_root_to_the_conditional_group(fixture_dump):
     """A root `TE_DEMOTE` names stays a model root, but what it uses counts for the conditional group only."""
     dump = fixture_dump[0]

@@ -97,6 +97,7 @@ theorem equicorrelated_sum_identity_holds : equicorrelated_sum_identity := by
       ring
     linarith
   · -- K(K-1)c ≤ K(K-1) max c 0 ≤ K² max c 0, for every c
+    unfold Serves.upper
     rw [htot]
     rcases Nat.eq_zero_or_pos K with h0 | hpos
     · subst h0; simp

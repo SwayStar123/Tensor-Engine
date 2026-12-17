@@ -129,7 +129,7 @@ UPPER_PREDICATES = ("TensorEngine.Rules.Upper", "TensorEngine.Rules.ChangeR", "T
                     "TensorEngine.Rules.Bundles.ProdBound", "TensorEngine.Rules.TrainedDeep.FeatG",
                     "TensorEngine.Rules.TrainedDeep.SubBound")      # one-sided scale predicates (Lean's verdict)
 LOWER_PREDICATES = ("TensorEngine.Rules.Lower",)
-SIDE_MARKERS = ("TensorEngine.Side.upper", "TensorEngine.Side.lower")     # identity on `Prop`: the wrapped side only
+SIDE_MARKERS = ("TensorEngine.Serves.upper", "TensorEngine.Serves.lower")     # identity on `Prop`: the wrapped side only
 ENGINE = ("rule", "executor", "rule model", "ops", "certificate")  # verifies something the engine computes
 DEMOTED = (ONE_SIDED, CONDITIONAL, UNDECLARED)   # would verify the engine, but is demoted (`_demoted`)
 EXECUTOR_MODULES = ("torch_optim", "torch_model", "torch_ops", "torch_bridge",
@@ -1650,13 +1650,15 @@ def tag_key(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", name.lower())
 
 
+COVERS = {"exact": ("upper", "lower"), "upper": ("upper",), "lower": ("lower",), None: ("upper", "lower")}
+
+
 def side_premises(claim) -> dict[str, set[str]]:
-    """The premise keys (`tag_key`) stated on each side of a claim: its own on both, each credit row's conditions on the
-    sides it covers, and the attained rows' readings on the lower side only."""
-    covers = {"exact": ("upper", "lower"), "upper": ("upper",), "lower": ("lower",), None: ("upper", "lower")}
+    """The premise keys (`tag_key`) stated at some read of each side of a claim: its own on both, each credit row's
+    conditions on the sides it covers, and the attained rows' readings on the lower side only."""
     out = {side: set(claim.premises) for side in ("upper", "lower")}
     for kind, conditions, _ in credit_rows(claim):
-        for side in covers[kind]:
+        for side in COVERS[kind]:
             out[side] |= set(conditions)
     out["lower"] |= {p.name for key, row in positivity.READINGS.items() if key[2] == claim.name for p in row}
     return {side: {tag_key(name) for name in names} for side, names in out.items()}
@@ -1681,7 +1683,7 @@ def read_ledger(path: Path = LEDGER) -> dict[str, int]:
 def check_hypotheses(statements, ledger: dict[str, int]) -> list[str]:
     """Each claim-theorem hypothesis (a `base` one of a scaling theorem aside) that maps to nothing: an unknown tag key,
     and a theorem whose untagged count differs from its ledger count; and each listed tag no hypothesis uses. An `hp_`
-    tag must name a premise stated on every side its hypothesis guards (`side_premises`, `leaf_sides`)."""
+    tag must name a premise stated at some read of every side its hypothesis guards (`side_premises`, `leaf_sides`)."""
     out, seen, used = [], set(), set()
     for claim in CLAIMS.values():
         stated = side_premises(claim)
@@ -1703,10 +1705,11 @@ def check_hypotheses(statements, ledger: dict[str, int]) -> list[str]:
                     out.append(f"{theorem}: `{binder}`: {tag[1]}_ key not {where}: {text}")
                 else:
                     used.add((tag[1], tag[2]))
-                    guarded = set().union(*(leaf_sides(claim, theorem, c) for c in shape[1] if c.leaf in leaves
-                                            or not leaves))
-                    out += [f"{theorem}: `{binder}`: premise not stated on the {side} side it guards: {text}"
-                            for side in sorted(guarded) if tag[1] == "hp" and tag[2] not in stated[side]]
+                    if tag[1] == "hp":      # a hypothesis in no conclusion's scope guards every leaf
+                        guarded = set().union(*(leaf_sides(claim, theorem, c) for c in shape[1]
+                                                if c.leaf in leaves or not leaves))
+                        out += [f"{theorem}: `{binder}`: premise not stated on the {side} side it guards: {text}"
+                                for side in sorted(guarded) if tag[2] not in stated[side]]
             allowed = ledger.get(theorem, 0)
             if len(untagged) > allowed:
                 out.append(f"{theorem}: {len(untagged)} untagged hypotheses, the ledger allows {allowed}: "
@@ -1829,8 +1832,8 @@ def file_areas() -> dict[str, str]:
             out[module] = stems[parts[2]]
         elif module in OPEN_STATEMENTS:
             out[module] = "open statement"
-        elif parts[1] == "Proofs" and parts[2:] == ["Common"]:
-            out[module] = "Common"
+        elif parts[1] == "Serves" or parts[1] == "Proofs" and parts[2:] == ["Common"]:
+            out[module] = "Common"          # `Serves` holds the side markers every claim statement may use
         elif len(owner[module]) == 1:
             out[module] = next(iter(owner[module]))
         elif owner[module]:

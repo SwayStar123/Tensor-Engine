@@ -421,9 +421,9 @@ partial def statementOpen (env : Environment) (moduleOf : ModuleOf) (exact sided
     if let some head := body.getAppFn.constName? then
       if fuel > 0 && (projectModule moduleOf head).isSome then
         if let some unfolded ← unfoldDefinition? body then
-          -- a side marker is the identity: its side holds for every conclusion and hypothesis inside
+          -- a side marker is the identity (no fuel): its side holds for every conclusion and hypothesis inside
           if marks.contains head then
-            return ← statement env moduleOf exact sided marks head.getString! (fuel - 1) here unfolded acc
+            return ← statement env moduleOf exact sided marks head.getString! fuel here unfolded acc
           if !sided.contains head then
             return ← statement env moduleOf exact sided marks side (fuel - 1) here unfolded acc
           -- a sided predicate stays the head, but its body's binders are hypotheses of that conclusion

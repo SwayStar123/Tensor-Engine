@@ -10,6 +10,8 @@ from tests.plants import Plant
 
 THEOREM = "equicorrelated_sum_identity_holds"
 PREMISE = fm.Hypothesis("input", "hp_summed_terms_not_anticorrelated", (0,), "0 ≤ c")
+UPPER_THEOREM = "dual_step_identity_holds"         # an upper claim whose row states its condition on `upper` only
+UPPER_PREMISE = fm.Hypothesis("input", "hp_a_norm_that_is_the_max_over_independent_blocks", (0,), "x")
 UNTAGGED = fm.Hypothesis("input", "-", (0,), "x")
 # one hypothesis per listed tag, so that nothing listed is unused
 LISTED = [fm.Hypothesis("input", f"{prefix}_{key}", (0,), key) for prefix, tags in
@@ -17,15 +19,15 @@ LISTED = [fm.Hypothesis("input", f"{prefix}_{key}", (0,), key) for prefix, tags 
 
 
 def _check(hypotheses: list[fm.Hypothesis] | None, ledger: dict[str, int], listed=LISTED,
-           side: str = "lower") -> list[str]:
-    """The check over every claim theorem concluding an equation, ``THEOREM`` assuming ``hypotheses`` (None: missing),
+           side: str = "lower", target: str = THEOREM) -> list[str]:
+    """The check over every claim theorem concluding an equation, ``target`` assuming ``hypotheses`` (None: missing),
     its leaf serving ``side``."""
     conclusions = [fm.Conclusion(0, "Eq", "exact")]
     statements = {f"TensorEngine.{theorem}": ([], conclusions) for claim in CLAIMS.values()
                   for theorem in claim.theorems()}
-    statements[f"TensorEngine.{THEOREM}"] = ([*(hypotheses or []), *listed], [fm.Conclusion(0, "Eq", side)])
+    statements[f"TensorEngine.{target}"] = ([*(hypotheses or []), *listed], [fm.Conclusion(0, "Eq", side)])
     if hypotheses is None:
-        del statements[f"TensorEngine.{THEOREM}"]
+        del statements[f"TensorEngine.{target}"]
     return fm.check_hypotheses(statements, ledger)
 
 
@@ -43,6 +45,9 @@ PLANTS = {
         Plant(lambda: _check(None, {}), lambda: _check([PREMISE], {})),
         # `equicorrelated_sum` states the premise only on its attained (lower) side
         Plant(lambda: _check([PREMISE], {}, side="-"), lambda: _check([PREMISE], {})),
+        # a condition of an upper credit row serves the upper side only
+        Plant(lambda: _check([UPPER_PREMISE], {}, target=UPPER_THEOREM),
+              lambda: _check([UPPER_PREMISE], {}, side="upper", target=UPPER_THEOREM)),
         Plant(lambda: _check([PREMISE], {"no_such_identity_holds": 1}), lambda: _check([PREMISE], {})),
         Plant(lambda: _check([PREMISE], {}, listed=LISTED[1:]), lambda: _check([PREMISE], {}))),
 }

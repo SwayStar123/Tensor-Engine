@@ -13,7 +13,7 @@ from ..assumptions import (ATTAINED_ACCUMULATED_UPDATE, ATTAINED_ALIGNMENT, ATTA
 
 AREA = "Sums"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Moments.Basic",
-                                 "TensorEngine.Ops", "TensorEngine.Side")
+                                 "TensorEngine.Ops", "TensorEngine.Serves")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 SUM_OF_MEAN_PLUS_NOISE = Claim(
@@ -59,7 +59,7 @@ EQUICORRELATED_SUM = Claim(
                "<= v: then (K v + K^2 c)/2 <= K v + K(K-1)c (the K(K-1) vs K^2 difference is a constant factor, "
                "not an exponent). The engine takes unit "
                "terms (v = 1) and writes c = 1/K_eff: with K = N^size and K_eff = N^effective the sum's scale is "
-               "max(size - effective/2, size/2). The reading needs K_eff >= 1 (effective >= 0, i.e. c <= v: a genuine "
+               "max(size - effective/2, size/2). The lower reading needs K_eff >= 1 (effective >= 0, i.e. c <= v: a genuine "
                "correlation) and c >= 0 (an anti-correlated sum can cancel below K). Aligned terms (c = 1 = "
                "K^-aligned_fraction, aligned_fraction = 0) sum to exactly K^2; uncorrelated terms (c = 0) to exactly "
                "K, which the reading K_eff = K^independent_fraction (independent_fraction = 1) gives within a factor "
@@ -79,8 +79,8 @@ EQUICORRELATED_SUM = Claim(
   (hd_off_diagonal_average : ∑ i, ∑ j, (if i = j then 0 else ∫ ω, X i ω * X j ω) = (K : ℝ) * ((K : ℝ) - 1) * c),
   ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2 = (K : ℝ) * v + (K : ℝ) * ((K : ℝ) - 1) * c ∧
   (K : ℝ) * ((K : ℝ) - 1) * c ≤ (K : ℝ) * ((K : ℝ) - 1) * v ∧
-  ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2 ≤ (K : ℝ) * v + (K : ℝ) ^ 2 * max c 0 ∧
-  Side.lower (∀ (hp_summed_terms_not_anticorrelated : 0 ≤ c) (hf_correlation_at_most_second_moment : c ≤ v),
+  Serves.upper (∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2 ≤ (K : ℝ) * v + (K : ℝ) ^ 2 * max c 0) ∧
+  Serves.lower (∀ (hp_summed_terms_not_anticorrelated : 0 ≤ c) (hf_correlation_at_most_second_moment : c ≤ v),
     ((K : ℝ) * v + (K : ℝ) ^ 2 * c) / 2 ≤ ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2) ∧
   (K : ℝ) + (K : ℝ) * ((K : ℝ) - 1) * (K : ℝ) ^ (-{k_aligned_fraction}) = (K : ℝ) ^ 2 ∧
   ∀ (hr_at_least_one_term : 1 ≤ K),
