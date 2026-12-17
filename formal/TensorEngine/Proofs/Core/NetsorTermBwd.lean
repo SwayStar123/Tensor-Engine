@@ -18,14 +18,14 @@ variable (c : Cert) (p : Prog) (μ : Model) (y : ℕ → ℝ) {n : ℕ} (W : Idx
 
 /-- What node `k`'s cotangent class says of its term cotangent `T`, `cl` its forward class: zero; a row or constant of
     `cl`'s shape, n to its exponent (plus its move) times its `Expr` in the program at `modelAt`; on the readout, that
-    power times the loss gradient `L` at its fixed coordinate. -/
+    power times the loss gradient `L` at its fixed coordinate (the op's output fixed: it is the readout). -/
 def BInv (k : Nat) (cl : Cls) : Cot → Tensor ℝ → Prop
   | .zero, T => ∀ cc, T cc = 0
   | .row w e x, T => (∃ e' x', cl = .row w e' x') ∧ ∀ (cc : Coord) (h : cc w < n),
       T cc = (n : ℝ) ^ ((x : ℝ) + nodeMove c y g t k) * p.ev (modelAt c p μ y n) W e ⟨cc w, h⟩
   | .scal e x, T => (∃ e' x', cl = .scal e' x') ∧ ∀ (cc : Coord) (i : Fin n),
       T cc = (n : ℝ) ^ ((x : ℝ) + nodeMove c y g t k) * p.ev (modelAt c p μ y n) W e i
-  | .ro x, T => ∃ o kk e' x', cl = .ro o kk e' x' ∧ ∀ (cc : Coord) (h : cc o < μ.dOut),
+  | .ro x, T => ∃ o kk e' x', cl = .ro o kk e' x' ∧ rootFixed c g t = true ∧ ∀ (cc : Coord) (h : cc o < μ.dOut),
       T cc = (n : ℝ) ^ ((x : ℝ) + nodeMove c y g t k) * L ⟨cc o, h⟩
 
 /-- The sweep's state: `N` cotangent classes and term cotangents, related at every node `P` tracks (`cls` its forward
@@ -502,7 +502,7 @@ theorem ev_seed (kk : Nat) (j : Fin n) :
   congr 1
   exact Prog.exec_v_resc0 _ _ W (by unfold Prog.vectors; exact Nat.add_lt_add_left r.2 _) j
 
-theorem send_ein_ro (S : Setup c p y g t n D) (hrf : rootFixed c g t = true) {cs : Array Cls} {k : Nat}
+theorem send_ein_ro (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat}
     {ls args : List Nat} (hk : k < t.term.nodes.size) (hnd : t.nd k = .ein ls args)
     (hfi : ∀ a < t.term.nodes.size, FInv c p μ y W g t a (cs.getD a default)) (hw : Wit c g t (cs.getD · default) k)
     {xd : ℚ} {dyT : Tensor ℝ} (hB : BInv c p μ y W g t (lossAt c p μ y W) k (cs.getD k default) (.ro xd) dyT)
@@ -512,7 +512,7 @@ theorem send_ein_ro (S : Setup c p y g t n D) (hrf : rootFixed c g t = true) {cs
   set env := envOf c p μ y W g t
   have hops : ∀ a ∈ args, a < k := fun a ha => (t.evaluable_node S.ev hk).2.1 a (by simpa [Term.Node.operands, hnd])
   have hδ := move_ein S.ev S.move hk hnd
-  obtain ⟨o, kk0, e0, x0, hk0, hdy⟩ := hB
+  obtain ⟨o, kk0, e0, x0, hk0, hrf, hdy⟩ := hB
   have hfk := hfi k hk
   rw [hk0] at hfk
   unfold Ctx.send at h
@@ -966,7 +966,7 @@ theorem send_co (S : Setup c p y g t n D) {cs : Array Cls}
 theorem ro_entry (S : Setup c p y g t n D) {cs : Array Cls}
     (hfi : ∀ a < t.term.nodes.size, FInv c p μ y W g t a (cs.getD a default)) {k : Nat} {ls : List Nat} {fn : String}
     {args : List Nat} (hk : k < t.term.nodes.size) (hnd : t.nd k = .co ls fn args) {a b o : Nat} (ha : a ∈ args)
-    (hb : b ∈ args) (hfo : oneOf (axAt c g t) .fixed ls = some o) {xd : ℚ} {dyT : Tensor ℝ}
+    (hb : b ∈ args) (hrf : rootFixed c g t = true) (hfo : oneOf (axAt c g t) .fixed ls = some o) {xd : ℚ} {dyT : Tensor ℝ}
     (hdy : ∀ (cc : Coord) (h : cc o < μ.dOut), dyT cc = (n : ℝ) ^ ((xd : ℝ) + nodeMove c y g t k) * L ⟨cc o, h⟩)
     (hδ : nodeMove c y g t k = nodeMove c y g t a + nodeMove c y g t b) {o' kk' : Nat} {e' : Expr} {x' : ℚ}
     (hca : cs.getD a default = .ro o' kk' e' x') {e : Expr} {yy : ℚ} (he : e.isLit 1 = true)
@@ -982,7 +982,7 @@ theorem ro_entry (S : Setup c p y g t n D) {cs : Array Cls}
   rw [hcb] at hfb
   have hoa := oneOf_mem hfa.1
   obtain rfl : o' = o := oneOf_unique (by decide) hfo (hsub a ha o' hoa.1) hoa.2.1
-  refine ⟨o', kk', e', x', rfl, fun cc hc => ?_⟩
+  refine ⟨o', kk', e', x', rfl, hrf, fun cc hc => ?_⟩
   refine boxSum_ones _ (fun l hl => envOf_ext_unit c p μ y W g t ?_) (P := fun c' => c' o' = cc o')
     (fun c' hc' => ?_) (fun c' l hl hc' => ?_) cc rfl
   · obtain ⟨hl1, hl2⟩ := List.mem_filter.1 hl
@@ -1011,7 +1011,7 @@ theorem send_co_ro (S : Setup c p y g t n D) {cs : Array Cls}
       (t.send (envOf c p μ y W g t) (t.v (envOf c p μ y W g t)) k dyT) := by
   obtain ⟨f, hf, -, -⟩ := t.co_ok (t.evaluable_node S.ev hk).1 hnd
   have hls : t.labelsOf k = ls := by simp [Valued.labelsOf, hnd, Term.Node.labels]
-  obtain ⟨o, kk, e0, x0, hk0, hdy⟩ := hB
+  obtain ⟨o, kk, e0, x0, hk0, hrf, hdy⟩ := hB
   have hfk := hfi k hk
   rw [hk0] at hfk
   have hfo : oneOf (axAt c g t) .fixed ls = some o := hls ▸ hfk.1
@@ -1031,10 +1031,83 @@ theorem send_co_ro (S : Setup c p y g t n D) {cs : Array Cls}
   all_goals subst h
   all_goals simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
   all_goals simp only [List.zipIdx_cons, List.zipIdx_nil, List.map_cons, List.map_nil]
-  · refine .pair (fun _ => ro_entry S hfi hk hnd (by simp) (by simp) hfo hdy (hmv.1 rfl _ _ rfl) hcls.1 hc.1 hcls.2
+  · refine .pair (fun _ => ro_entry S hfi hk hnd (by simp) (by simp) hrf hfo hdy (hmv.1 rfl _ _ rfl) hcls.1 hc.1 hcls.2
       fun cc => by simp [Fn.partial]) (.term (fun hb => absurd hb (by simp [Trk, hc.2])) .nil)
   · refine .term (fun hb => absurd hb (by simp [Trk, hc.2])) (.pair (fun _ => ro_entry S hfi hk hnd (by simp)
-      (by simp) hfo hdy (by rw [hmv.1 rfl _ _ rfl, add_comm]) hcls.2 hc.1 hcls.1 fun cc => by simp [Fn.partial]) .nil)
+      (by simp) hrf hfo hdy (by rw [hmv.1 rfl _ _ rfl, add_comm]) hcls.2 hc.1 hcls.1 fun cc => by simp [Fn.partial]) .nil)
+
+/-- A leaf, an input or a stop sends nothing, in the program and in the term. -/
+theorem send_nil {cs : Array Cls} {k : Nat}
+    (hnd : (∃ ls, t.nd k = .leaf ls) ∨ (∃ i ls, t.nd k = .input i ls) ∨ ∃ ls a, t.nd k = .stop ls a)
+    {dyc : Cot} {out : List (Nat × Cot)} (h : (ctxOf c g t D).send (Entries.lookup p) cs k dyc = .ok out)
+    (env : Env ℝ) (at_ : Nat → Tensor ℝ) (dyT : Tensor ℝ) :
+    Rel (Trk c g t D cs) (BRel c p μ y W g t L cs) out (t.send env at_ k dyT) := by
+  have hT : t.send env at_ k dyT = [] := by
+    unfold Valued.send
+    rcases hnd with ⟨ls, hnd⟩ | ⟨i, ls, hnd⟩ | ⟨ls, a, hnd⟩ <;> simp [hnd]
+  unfold Ctx.send at h
+  rw [hT]
+  rcases hnd with ⟨ls, hnd⟩ | ⟨i, ls, hnd⟩ | ⟨ls, a, hnd⟩ <;> cases dyc <;> simp only [hnd, pure_ok_iff] at h <;> subst h <;>
+    exact .nil
+
+/-- Each node's send, against the term's, at a cotangent its class relates where the sweep tracks it. -/
+theorem send_rel (S : Setup c p y g t n D) {cs : Array Cls}
+    (hfi : ∀ a < t.term.nodes.size, FInv c p μ y W g t a (cs.getD a default))
+    (hw : ∀ k < t.term.nodes.size, Wit c g t (cs.getD · default) k) {k : Nat} (hk : k < t.term.nodes.size)
+    {dyc : Cot} {dyT : Tensor ℝ}
+    (hB : Trk c g t D cs k → BInv c p μ y W g t (lossAt c p μ y W) k (cs.getD k default) dyc dyT)
+    {out : List (Nat × Cot)} (h : (ctxOf c g t D).send (Entries.lookup p) cs k dyc = .ok out) :
+    Rel (Trk c g t D cs) (BRel c p μ y W g t (lossAt c p μ y W) cs) out
+      (t.send (envOf c p μ y W g t) (t.v (envOf c p μ y W g t)) k dyT) := by
+  by_cases ht : Trk c g t D cs k
+  swap
+  · have hfk := hfi k hk
+    simp only [Trk, Ctx.tracked, Bool.and_eq_true, Bool.not_eq_true'] at ht
+    refine send_nil (or_iff_not_imp_right.2 fun hin => ?_) h _ _ _
+    rcases hcl : cs.getD k default with ⟨w, e, x⟩ | ⟨e, x⟩ | _ | f | ⟨o, kk, e, x⟩ <;> rw [hcl] at hfk ht
+    all_goals first
+      | exact hfk.1
+      | exact absurd (Or.inl hfk.2.1) hin
+      | (cases hnd : t.nd k <;> simp_all)
+  have hB' := hB ht
+  have hops : ∀ a ∈ (t.nd k).operands, a < t.term.nodes.size := fun a ha =>
+    ((t.evaluable_node S.ev hk).2.1 a ha).trans hk
+  cases dyc with
+  | zero =>
+    unfold Ctx.send at h
+    simp only [pure_ok_iff] at h
+    subst h
+    exact rel_zero (send_zero _ _ k hB')
+  | row w d xd =>
+    cases hnd : t.nd k
+    case co => exact send_co S hfi hk hnd (Or.inl ⟨w, rfl⟩) hB' h
+    case ein => exact send_ein_row S hk hnd hfi (hw k hk) hB' h
+    case leaf => exact send_nil (Or.inl ⟨_, hnd⟩) h _ _ _
+    case input => exact send_nil (Or.inr (Or.inl ⟨_, _, hnd⟩)) h _ _ _
+    case stop => exact send_nil (Or.inr (Or.inr ⟨_, _, hnd⟩)) h _ _ _
+    all_goals unfold Ctx.send at h
+    all_goals simp only [hnd] at h
+    all_goals refuse h
+  | scal d xd =>
+    cases hnd : t.nd k
+    case co => exact send_co S hfi hk hnd (Or.inr rfl) hB' h
+    case red ls over a b => exact send_red S hk hnd (hw k hk) (hfi a (hops a (by simp [hnd, Term.Node.operands]))) hB' h
+    case leaf => exact send_nil (Or.inl ⟨_, hnd⟩) h _ _ _
+    case input => exact send_nil (Or.inr (Or.inl ⟨_, _, hnd⟩)) h _ _ _
+    case stop => exact send_nil (Or.inr (Or.inr ⟨_, _, hnd⟩)) h _ _ _
+    all_goals unfold Ctx.send at h
+    all_goals simp only [hnd] at h
+    all_goals refuse h
+  | ro x =>
+    cases hnd : t.nd k
+    case co => exact send_co_ro S hfi hk hnd hB' h
+    case ein => exact send_ein_ro S hk hnd hfi (hw k hk) hB' h
+    case leaf => exact send_nil (Or.inl ⟨_, hnd⟩) h _ _ _
+    case input => exact send_nil (Or.inr (Or.inl ⟨_, _, hnd⟩)) h _ _ _
+    case stop => exact send_nil (Or.inr (Or.inr ⟨_, _, hnd⟩)) h _ _ _
+    all_goals unfold Ctx.send at h
+    all_goals simp only [hnd] at h
+    all_goals refuse h
 
 end Bwd
 
