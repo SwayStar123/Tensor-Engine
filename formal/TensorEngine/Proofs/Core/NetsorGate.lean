@@ -35,9 +35,8 @@ theorem Prog.lower_omits {a : ℕ} (U : (Fin a → ℝ) → ℕ → ℝ) (m : �
 
 /-- For `Prog.TrainNoKink`/`Prog.GateOpen`: a seed-free forward row read at step 0 at a later stage omits every
     `FwdFree` coordinate. -/
-theorem Prog.fwd0_omits (hU : p.unshared = true) {s : ℕ} (hs : (p.denote μ).K ≤ s) {e : Expr}
-    (he : e.Below p.forward p.vecs.length false) {t : Fin s} (ht : p.FwdFree μ t) :
-    Omits t (p.evT μ s (p.lower μ.dOut e)) := by
+theorem Prog.fwd0_omits (hU : p.unshared = true) {s : ℕ} {e : Expr} (he : e.Below p.forward p.vecs.length false)
+    {t : Fin s} (ht : p.FwdFree μ t) : Omits t (p.evT μ s (p.lower μ.dOut e)) := by
   refine p.lower_omits (fun ξ => coord ((p.trained μ).row s ξ)) _ 0 t (fun c hc ξ x => ?_) e he
   have hc' : c < p.vectors μ + p.forward := by
     rcases hc with hc | ⟨j, hj, rfl⟩
@@ -45,7 +44,7 @@ theorem Prog.fwd0_omits (hU : p.unshared = true) {s : ℕ} (hs : (p.denote μ).K
       omega
     · simp only [Prog.gStage, hj, ite_true, Prog.vectors]
       omega
-  simp only [p.trained_own hU hs hc', coord_update_ne ξ (ht c hc) x]
+  simp only [p.trained_own hU hc', coord_update_ne ξ (ht c hc) x]
 
 /-- A readout row's coordinate is free of the hidden columns and forward G-vars. -/
 theorem Prog.fwdFree_ro {s r : ℕ} {t : Fin s} (hr : r < μ.dOut) (ht : (t : ℕ) = p.vecs.length + r) : p.FwdFree μ t := by
@@ -57,14 +56,14 @@ theorem Prog.fwdFree_ro {s r : ℕ} {t : Fin s} (hr : r < μ.dOut) (ht : (t : �
     omega
 
 /-- Readout-hidden key disjointness: step-0 forward inputs and the readout omit every readout row's coordinate. -/
-theorem Prog.ro_omits (hg : p.Good) (hU : p.unshared = true) {s : ℕ} (hs : (p.denote μ).K ≤ s) {r : ℕ}
-    (hr : r < μ.dOut) (hrs : p.vecs.length + r < s) :
+theorem Prog.ro_omits (hg : p.Good) (hU : p.unshared = true) {s r : ℕ} (hr : r < μ.dOut)
+    (hrs : p.vecs.length + r < s) :
     (∀ k i, k < p.forward → p.instrs[k]? = some i →
       Omits ⟨p.vecs.length + r, hrs⟩ (p.evT μ s (p.lower μ.dOut i.input))) ∧
       Omits ⟨p.vecs.length + r, hrs⟩ (p.evT μ s (p.lower μ.dOut p.readout)) := by
   have ht : p.FwdFree μ (⟨p.vecs.length + r, hrs⟩ : Fin s) := Prog.fwdFree_ro hr rfl
-  exact ⟨fun k i hk hi => p.fwd0_omits hU hs ((p.fwd_input hg hk hi).mono hk.le le_rfl id) ht,
-    p.fwd0_omits hU hs hg.readout ht⟩
+  exact ⟨fun k i hk hi => p.fwd0_omits hU ((p.fwd_input hg hk hi).mono hk.le le_rfl id) ht,
+    p.fwd0_omits hU hg.readout ht⟩
 
 /-! ### Step 0: no atom at the kink -/
 
@@ -77,7 +76,7 @@ theorem Prog.lin0 (hU : p.unshared = true) (hG : p.gaussFwd = true) (hκ : ∀ q
     p.tape_length μ.dOut (Prog.unshared_forward hU)
   have hF := Prog.unshared_forward hU
   refine Prog.lin hκ le_rfl (fun j hj => ?_) ?_ (Prog.pivot_pos hU hG hκ) _
-    (fun ξ c hc => p.trained_own hU hs hc ξ) hx
+    (fun ξ c hc => p.trained_own hU hc ξ) hx
   · simp only [Prog.gStage, hj, ite_true]
     omega
   · omega
@@ -165,7 +164,7 @@ theorem Prog.fwd1_repeat (h : p.Env μ) {j : ℕ} {i : Instr} (hj : j < p.forwar
     exfalso
     have hcont := i.input.preMap_cont
     obtain ⟨y, hy⟩ := hcont.2 (i.input.preMap 0)
-    have hO := p.fwd0_omits h.unshared hKa ((p.fwd_input h.good hj hi).preArg.mono hj.le le_rfl id) ht
+    have hO := p.fwd0_omits h.unshared ((p.fwd_input h.good hj hi).preArg.mono hj.le le_rfl id) ht
     have hQ : Omits t fun ξ => c * i.input.preMap (p.evT μ _ (p.lower μ.dOut i.input.preArg) ξ) := fun ξ x =>
       congrArg (fun z => c * i.input.preMap z) (hO ξ x)
     have hlt := cellLead_ne (hm _) hC hl hpos (measurable_const.mul (hcont.1.measurable.comp (hm _))) hQ hcont.1
@@ -206,7 +205,8 @@ theorem Prog.gateOpen (h : p.Env μ) (hfr : ∀ k < p.forward, p.fwdFresh k = tr
   have hab : ∀ k < p.forward, p.gS μ.dOut 2 1 k < p.gS μ.dOut 2 1 j := fun k hk => by
     simp only [Prog.gS_one, Prog.islot, hk, not_lt.2 hj, ite_true, ite_false]
     omega
-  obtain ⟨t, -, sl, haff, hA⟩ := p.pre1_lead (x := .act f x) h le_rfl hgj.1 hgj.2 (p.rateOk_of_sign h.kappa hη _ _)
+  obtain ⟨t, -, sl, haff, hA, -⟩ :=
+    p.pre1_lead (x := .act f x) h le_rfl hgj.1 hgj.2 (p.rateOk_of_sign h.kappa hη _ _)
     hKa haK.le hab fun k hk => p.fwd1_pivot h hfr (p.rateNondeg_of_sign h.kappa hη) k hk
   obtain ⟨U, hU, h1, hne⟩ := Kernel.gate_open f
   exact lt_of_lt_of_le (pos_iff_ne_zero.2 (stdPi_aff_mem_pos t (p.evT_meas h haK.le _) haff hA hU h1))

@@ -339,11 +339,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - The core witness decides the new `Scope` fields. `RateNondeg` is no longer a premise: `end_to_end` takes positive
       learning rates (`plain` is descent), which give it (`rateNondeg_of_sign`). The certificate carries no learning
       rate, so `trainCheck` cannot refuse ascent: only `end_to_end`'s hypotheses exclude it, nothing enforces it. Nothing in
-      Lean ties `xfOf = .plain` to the sign of `Model.stepAt` (descent is a modelling convention). `TrainNoKink` has no decider.
+      Lean ties `xfOf = .plain` to the sign of `Model.stepAt` (descent is a modelling convention).
     - P488 (relu no-atom; lead sms0kc): `NetsorCellLead` (cell leads, no atom, equivalence to Lebesgue) and `NetsorGate`
       (support-based `Omits`, readout/hidden key disjointness, step-0 no atom and gate, the zero-pivot repeat with c = 1)
-      landed; `Tape.phiPB` no longer needs NoKink; the step-1 lemmas no longer read the trained NoKink. Next: the
-      forward induction to `TrainNoKink` at T = 2 (t = 1 rows), zero-law biases.
+      landed; `NetsorTrainKink` proves `TrainNoKink μ 2` (`Prog.trainNoKink`) under the witness conjuncts `unshared`,
+      `kinkFree`, `kinkFresh` (a relu VJP's pre-activation is moved freshly by step 1), so `end_to_end` no longer
+      assumes it (`Scope.trainNoKink`; `Scope.env` gives `Env`). Open: zero-law trained biases (they touch `compile`),
+      and relu VJPs whose step-1 pre-activation is not fresh.
     - Step-1 backward positivity for relu and silu: `Prog.gateOpen` proves `GateOpen` when every VJP gate reads a
       Gaussian, fresh pre-activation (`Prog.gateFresh`, the `inFresh` test `fwdFresh` uses) under one-signed rates; a
       witness conjunct and `Scope` field. Still to do: the end-to-end consumer of `GateOpen` / `step1_gram_pos`. Gates

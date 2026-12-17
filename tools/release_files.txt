@@ -1581,6 +1581,7 @@ formal/TensorEngine/Proofs/Core/NetsorTie.lean
 formal/TensorEngine/Proofs/Core/NetsorTrain.lean
 formal/TensorEngine/Proofs/Core/NetsorTrainBackward.lean
 formal/TensorEngine/Proofs/Core/NetsorTrainGauge.lean
+formal/TensorEngine/Proofs/Core/NetsorTrainKink.lean
 formal/TensorEngine/Proofs/Core/NetsorTrainPivots.lean
 formal/TensorEngine/Proofs/Core/Orthogonal.lean
 formal/TensorEngine/Proofs/Core/Overlap.lean

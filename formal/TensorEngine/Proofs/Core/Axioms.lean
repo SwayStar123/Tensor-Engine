@@ -7,7 +7,7 @@ import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
-import TensorEngine.Proofs.Core.NetsorGate
+import TensorEngine.Proofs.Core.NetsorTrainKink
 import TensorEngine.Proofs.Core.NetsorRowTie
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
@@ -371,6 +371,22 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.fwd1_repeat
 #print axioms Prog.gateOpen
 #print axioms Prog.gateFresh_refuses
+#print axioms Expr.leaves_mono
+#print axioms Expr.gauss_mono
+#print axioms Prog.kink_of_vjpFree
+#print axioms Term.not_kinked_of_noVjp
+#print axioms Term.noVjp_addAll
+#print axioms Term.kinked_addAll
+#print axioms Prog.lower_noVjp
+#print axioms Prog.yv_noVjp
+#print axioms Prog.seed1_noVjp
+#print axioms Prog.pre1_noAtom
+#print axioms Prog.ae_not_kinked1
+#print axioms Prog.instr2_terms
+#print axioms Prog.train2_term
+#print axioms Prog.train_noKink
+#print axioms Prog.trainNoKink
+#print axioms Prog.noKink_stage
 end TensorEngine.Core.Netsor
 
 namespace TensorEngine.Programs.GenX.NonSmooth
@@ -378,6 +394,7 @@ namespace TensorEngine.Programs.GenX.NonSmooth
 #print axioms zG_repeat
 #print axioms zG_repeat_sq_pos
 #print axioms pivot_ne_of_indep
+#print axioms stdPi_aff_zero_null
 
 end TensorEngine.Programs.GenX.NonSmooth
 
