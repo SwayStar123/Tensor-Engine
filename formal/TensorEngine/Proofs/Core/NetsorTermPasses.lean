@@ -923,9 +923,9 @@ theorem readout_binv {g : GOp} {t : Valued} {cs : Array Cls} (O : ClsOk c p μ y
   have hrf := rootFixed_ro hf.1
   refine ⟨o, p.scale, p.readout, 0, rfl, hrf, fun cc h => ?_⟩
   have hy : yOf c p μ y W g t = fun r' : Fin μ.dOut => (modelAt c p μ y n).κ p.scale *
-      coord (Prog.moments p (modelAt c p μ y n) W) (p.yStage μ.dOut r') := by
+      coord (Prog.moments p p.zeroVec (modelAt c p μ y n) W) (p.yStage μ.dOut r') := by
     funext r'
-    rw [yOf_ro O hro, show coord (Prog.moments p (modelAt c p μ y n) W) (p.yStage μ.dOut r') = _ from
+    rw [yOf_ro O hro, show coord (Prog.moments p p.zeroVec (modelAt c p μ y n) W) (p.yStage μ.dOut r') = _ from
       Prog.moment_y (z := p.zeroVec) p (modelAt c p μ y n) W O.setup.wf r'.2]
     exact congrArg _ (congrArg (· / (n : ℝ)) (Finset.sum_congr rfl fun j _ =>
       congrArg (· * _) (readRows_modelAt r' j).symm))

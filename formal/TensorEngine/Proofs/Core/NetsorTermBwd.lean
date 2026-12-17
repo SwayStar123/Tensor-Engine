@@ -490,7 +490,7 @@ theorem send_ein_row (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat} {ls ar
 /-- The loss gradient at the program's readout, as its seed reads it. -/
 def lossAt (c : Cert) (p : Prog) (μ : Model) (y : ℕ → ℝ) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) : Fin μ.dOut → ℝ :=
   (modelAt c p μ y n).loss fun r' => (modelAt c p μ y n).κ p.scale *
-    coord (Prog.moments p (modelAt c p μ y n) W) (p.yStage μ.dOut r')
+    coord (Prog.moments p p.zeroVec (modelAt c p μ y n) W) (p.yStage μ.dOut r')
 
 theorem ev_seed (kk : Nat) (j : Fin n) :
     p.ev p.zeroVec (modelAt c p μ y n) W (.mul (.c kk) .seed) j =
