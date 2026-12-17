@@ -971,7 +971,8 @@ class Graph:
                 return (len(other.inputs) == len(inputs) and all(other.inputs[i] is inputs[i] for i in fixed)
                         and sorted(id(other.inputs[i]) for i in slots) == sorted(id(inputs[i]) for i in slots))
             match = next((o for o in free if o.kind == op.kind and o.attrs == op.attrs
-                          and (o.param.name if o.param is not None else None) == name and wired(o)), None)
+                          and o.own_pairs == op.own_pairs and wired(o)
+                          and (o.param.name if o.param is not None else None) == name), None)
             if match is None or (list(match.inputs) != inputs and not permits(self, op)):
                 return None
             free.remove(match)

@@ -124,6 +124,7 @@ def coherence(prim, op, own):
 def permits(graph, op):
     """A local multiset symmetry need not be a symmetry of the solve's subsequent reads."""
     from ..primitives import of
+    from ..primitives.base import key_axis
     from ..primitives.concat import contracts_joined_axis
     action = exchange(of(op), op)
     if action == "identity":
@@ -140,7 +141,9 @@ def permits(graph, op):
     reached = {id(op.output)}
     for reader in graph.ops:
         if any(id(t) in reached for t in reader.inputs):
-            if of(reader).scalar_function(reader) is None:
+            # A second pair layout must transform too; equal counts alone do not prove that.
+            if (of(reader).scalar_function(reader) is None or
+                    any(id(t) not in reached and key_axis(t) is not False for t in reader.inputs)):
                 return False
             reached.add(id(reader.output))
     return True
