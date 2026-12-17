@@ -634,8 +634,8 @@ def fixture_dump(tmp_path_factory):
 
 
 @pytest.fixture(scope="module")
-def claim_statements(tmp_path_factory):
-    """The statement lines of every claim theorem of the real tree, from one Lean run."""
+def claim_statements(tmp_path_factory, fixture_dump):
+    """The statement lines of every claim theorem of the real tree, from one Lean run (after ``fixture_dump`` built it)."""
     dump = tmp_path_factory.mktemp("claim_statements") / "deps.txt"
     fm.run_lean(fm.roots(NO_TOTAL), dump, None)
     return fm.read_statements(dump)
@@ -645,7 +645,7 @@ def claim_statements(tmp_path_factory):
 def test_every_claim_hypothesis_is_mapped(claim_statements):
     """A hypothesis of a claim's Lean theorem is a declared premise, a listed definition-level condition, an allowlisted
     regularity condition or a decided fact (`hp_` / `hd_` / `hr_` / `hf_`), or is in the shrink-only ledger."""
-    assert fm.unmapped_hypotheses(claim_statements, fm.read_ledger()) == []
+    assert fm.check_hypotheses(claim_statements, fm.read_ledger()) == []
 
 
 @requires_lean

@@ -378,6 +378,14 @@ def unusedIndexes (s : Statement) : Array Binder :=
 def restrictsInput (s : Statement) : Bool :=
   !s.hypotheses.isEmpty || !s.bundles.isEmpty || !(unusedIndexes s).isEmpty
 
+/-- A binder as the dump prints it, open from conclusion ``lo``. -/
+def binderOf (x type : Expr) (lo : Nat) : MetaM Binder := do
+  let userName := (← x.fvarId!.getDecl).userName
+  let name := if userName.isAnonymous || userName.hasMacroScopes || userName.isInaccessibleUserName then "-"
+    else userName.toString
+  let text ← oneLine type
+  return { text, name, fvar := x.fvarId!, lo }
+
 mutual
 
 /-- The shape of a statement without closing its binders (`statement`): ``scope``: the indexes bound around it. -/
@@ -393,28 +401,32 @@ partial def statementOpen (env : Environment) (moduleOf : ModuleOf) (exact sided
       let type ← inferType x
       let isInst := (← x.fvarId!.getDecl).binderInfo.isInstImplicit
       let project := (type.getAppFn.constName?.bind (projectModule moduleOf)).isSome
-      let userName := (← x.fvarId!.getDecl).userName
-      let text ← oneLine type
-      let name := if userName.isAnonymous || userName.hasMacroScopes || userName.isInaccessibleUserName then "-"
-        else userName.toString
-      let binder : Binder := { text, name, fvar := x.fvarId!, lo := acc.conclusions.size }
       if ← isProp type then
+        let binder ← binderOf x type acc.conclusions.size
         acc := { acc with hypotheses := acc.hypotheses.push { binder with bounded := lowerBounded type } }
       else if ← indexBinder type then
         here := here.push x.fvarId!
-        acc := { acc with indexes := acc.indexes.push binder, domains := acc.domains.push type }
+        acc := { acc with indexes := acc.indexes.push (← binderOf x type acc.conclusions.size),
+                          domains := acc.domains.push type }
       else if ← constrainsTerm env moduleOf type <||>
           (pure (!isInst || project) <&&> carriesProof env moduleOf type) then
-        acc := { acc with bundles := acc.bundles.push binder }
+        acc := { acc with bundles := acc.bundles.push (← binderOf x type acc.conclusions.size) }
       else
         acc := { acc with domains := acc.domains.push type }
     if body.isAppOfArity ``And 2 then
       return ← statement env moduleOf exact sided fuel here body.appArg!
         (← statement env moduleOf exact sided fuel here body.appFn!.appArg! acc)
     if let some head := body.getAppFn.constName? then
-      if fuel > 0 && !sided.contains head && (projectModule moduleOf head).isSome then
+      if fuel > 0 && (projectModule moduleOf head).isSome then
         if let some unfolded ← unfoldDefinition? body then
-          return ← statement env moduleOf exact sided (fuel - 1) here unfolded acc
+          if !sided.contains head then
+            return ← statement env moduleOf exact sided (fuel - 1) here unfolded acc
+          -- a sided predicate stays the head, but its body's binders are hypotheses of that conclusion
+          let sub ← statement env moduleOf exact sided (fuel - 1) here unfolded {}
+          let n := acc.conclusions.size
+          let reroot (bs : Array Binder) := bs.map fun b => { b with lo := n, hi := some (n + 1) }
+          acc := { acc with hypotheses := acc.hypotheses ++ reroot sub.hypotheses,
+                            bundles := acc.bundles ++ reroot sub.bundles }
     let mut head ← conclusionHead env moduleOf body
     if body.isAppOfArity ``Iff 2 then
       for side in [body.appFn!.appArg!, body.appArg!] do
@@ -425,8 +437,8 @@ partial def statementOpen (env : Environment) (moduleOf : ModuleOf) (exact sided
     return { acc with conclusions := acc.conclusions.push (body, head, here) }
 
 /-- The shape of a statement: its binders' hypotheses and its conclusions, through `∧` and a project definition at
-    the head (up to `fuel` times; not a `sided` one, an upper or lower bound), each binder with the conclusions it
-    scopes. An `∃` is a conclusion: it pins nothing by itself. -/
+    the head (up to `fuel` times; a `sided` head, an upper or lower bound, stays the conclusion's head, its body's
+    binders become hypotheses), each binder with the conclusions it scopes. An `∃` is a conclusion: it pins nothing by itself. -/
 partial def statement (env : Environment) (moduleOf : ModuleOf) (exact sided : Array Name) (fuel : Nat)
     (scope : Array FVarId) (e : Expr) (acc : Statement) : MetaM Statement := do
   let (h, b, i) := (acc.hypotheses.size, acc.bundles.size, acc.indexes.size)

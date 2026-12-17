@@ -1,4 +1,4 @@
-# Untagged hypotheses per claim theorem: a tag replaces an entry; it only shrinks (formalization_map.unmapped_hypotheses).
+# Untagged hypotheses per claim theorem: a tag replaces an entry; it only shrinks (formalization_map.check_hypotheses).
 absint_deps_run_identity_holds 4
 absint_of_kinds_identity_holds 15
 absint_reduce_witness_identity_holds 3

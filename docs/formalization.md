@@ -44,8 +44,7 @@ An item is checked off only when **all** of the following hold:
 3. it is proved in Lean without `sorry`;
 4. where an op is involved, the statement is about the executable Lean definition that a
    differential test compares with `torch_ops.py`;
-5. each hypothesis of its theorems carries a binder-name tag (`hp_<premise>`, `hd_`, `hr_`, `hf_`:
-   `formalization_map.unmapped_hypotheses`); an untagged one needs a `tools/hypothesis_ledger.txt` entry, which only shrinks.
+5. each theorem hypothesis carries a tag (`hp_`, `hd_`, `hr_`, `hf_`) or a shrink-only `tools/hypothesis_ledger.txt` entry.
 
 Levels, after a sidechat's estimate; the first three level-2 claims took an agent ~20 minutes:
 - **L1:** exponent algebra / solver.

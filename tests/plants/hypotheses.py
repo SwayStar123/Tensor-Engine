@@ -1,22 +1,29 @@
-"""Planted faults of the claim-hypothesis check (`tools.formalization_map.unmapped_hypotheses`): an untagged hypothesis
-beyond the ledger, an `hp_` key the claim does not declare, an unknown `hd_` key and a stale ledger entry."""
+"""Planted faults of the claim-hypothesis check (`tools.formalization_map.check_hypotheses`): an untagged hypothesis
+beyond the ledger, an `hp_` key the claim does not declare, an unknown `hd_` key, a stale ledger entry, a theorem
+missing from the dump, a ledger entry of no theorem and a listed tag nothing uses."""
 from __future__ import annotations
 
 from tensor_engine.claims import CLAIMS
-from tools.formalization_map import Conclusion, Hypothesis, unmapped_hypotheses
+from tools import formalization_map as fm
 from tests.plants import Plant
 
 THEOREM = "equicorrelated_sum_identity_holds"
-PREMISE = Hypothesis("input", "hp_summed_terms_not_anticorrelated", (0,), "0 ≤ c")
-UNTAGGED = Hypothesis("input", "-", (0,), "x")
+PREMISE = fm.Hypothesis("input", "hp_summed_terms_not_anticorrelated", (0,), "0 ≤ c")
+UNTAGGED = fm.Hypothesis("input", "-", (0,), "x")
+# one hypothesis per listed tag, so that nothing listed is unused
+LISTED = [fm.Hypothesis("input", f"{prefix}_{key}", (0,), key) for prefix, tags in
+          (("hd", fm.DEFINITION_TAGS), ("hr", fm.REGULARITY_TAGS), ("hf", fm.FACT_TAGS)) for key in tags]
 
 
-def _unmapped(hypotheses: list[Hypothesis], ledger: dict[str, int]) -> list[str]:
-    """The check over every claim theorem concluding an equation, ``THEOREM`` assuming ``hypotheses``."""
-    statements = {f"TensorEngine.{theorem}": ([], [Conclusion(0, "Eq", "exact")])
-                  for claim in CLAIMS.values() for theorem in claim.theorems()}
-    return unmapped_hypotheses(statements | {f"TensorEngine.{THEOREM}": (hypotheses, [Conclusion(0, "Eq", "exact")])},
-                               ledger)
+def _check(hypotheses: list[fm.Hypothesis] | None, ledger: dict[str, int], listed=LISTED) -> list[str]:
+    """The check over every claim theorem concluding an equation, ``THEOREM`` assuming ``hypotheses`` (None: missing)."""
+    conclusions = [fm.Conclusion(0, "Eq", "exact")]
+    statements = {f"TensorEngine.{theorem}": ([], conclusions) for claim in CLAIMS.values()
+                  for theorem in claim.theorems()}
+    statements[f"TensorEngine.{THEOREM}"] = ([*(hypotheses or []), *listed], conclusions)
+    if hypotheses is None:
+        del statements[f"TensorEngine.{THEOREM}"]
+    return fm.check_hypotheses(statements, ledger)
 
 
 NOT_CHECKS = {      # defs of `tools/formalization_map.py` the plants' sources reach that decide nothing
@@ -25,11 +32,12 @@ NOT_CHECKS = {      # defs of `tools/formalization_map.py` the plants' sources r
 }
 
 PLANTS = {
-    "tools.formalization_map:unmapped_hypotheses": (
-        Plant(lambda: _unmapped([PREMISE, UNTAGGED], {}), lambda: _unmapped([PREMISE, UNTAGGED], {THEOREM: 1})),
-        Plant(lambda: _unmapped([Hypothesis("input", "hp_bogus", (0,), "0 ≤ c")], {}),
-              lambda: _unmapped([PREMISE], {})),
-        Plant(lambda: _unmapped([Hypothesis("input", "hd_bogus", (0,), "1 ≤ K")], {}),
-              lambda: _unmapped([Hypothesis("input", "hd_at_least_one_term", (0,), "1 ≤ K")], {})),
-        Plant(lambda: _unmapped([PREMISE], {THEOREM: 1}), lambda: _unmapped([PREMISE], {}))),
+    "tools.formalization_map:check_hypotheses": (
+        Plant(lambda: _check([PREMISE, UNTAGGED], {}), lambda: _check([PREMISE, UNTAGGED], {THEOREM: 1})),
+        Plant(lambda: _check([fm.Hypothesis("input", "hp_bogus", (0,), "0 ≤ c")], {}), lambda: _check([PREMISE], {})),
+        Plant(lambda: _check([fm.Hypothesis("input", "hd_bogus", (0,), "1 ≤ K")], {}), lambda: _check([PREMISE], {})),
+        Plant(lambda: _check([PREMISE], {THEOREM: 1}), lambda: _check([PREMISE], {})),
+        Plant(lambda: _check(None, {}), lambda: _check([PREMISE], {})),
+        Plant(lambda: _check([PREMISE], {"no_such_identity_holds": 1}), lambda: _check([PREMISE], {})),
+        Plant(lambda: _check([PREMISE], {}, listed=LISTED[1:]), lambda: _check([PREMISE], {}))),
 }

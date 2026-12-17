@@ -504,8 +504,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
        `#check_credits` fails an untagged, unknown or unmapped hypothesis, and a stale entry of a shrink-only ledger
        of today's unmapped ones. `rests` and certificates go per side; an "exact" credit with a conditional lower
        side splits. Order: the smallest failing gate (0 ≤ c), per-side conditions, per-side rests in the core,
-       migrate the ledger, delete it. Piece 1 landed (cl-hyp-gate): `formalization_map.unmapped_hypotheses`
-       (tags `hp_`/`hd_`/`hr_`/`hf_`, walker leaves and sides in the dump), ledger 1,481 theorems / 12,595 hypotheses; `equicorrelated_sum` fully tagged.
+       migrate the ledger, delete it.
     6. The 18 declared premises no theorem uses: 7 theorems weaker than the reading needs (strengthen), 9 premises
        of the rule reading the claim rather than of the claim (move to the rule), 1 stale (`newton_schulz_band`'s
        flat spectrum, delete), 2 unclassified; after the gate.

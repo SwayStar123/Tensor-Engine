@@ -113,24 +113,22 @@ theorem equicorrelated_sum_identity_holds : equicorrelated_sum_identity := by
 
 /-- The equicorrelated case (unit second moments, one common pairwise correlation c) as a corollary:
     E[(Σ X_j)²] = K + K(K-1)c. -/
-theorem equicorrelated_sum_uniform {Ω : Type*} [MeasureSpace Ω]
-    [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
-    (K : ℕ) (c : ℝ) (X : Fin K → Ω → ℝ) (hr_memlp_two : ∀ j, MemLp (X j) 2)
-    (hd_unit_second_moment : ∀ j, ∫ ω, (X j ω) ^ 2 = 1)
-    (hd_common_correlation : ∀ i j, i ≠ j → ∫ ω, X i ω * X j ω = c) :
+theorem equicorrelated_sum_uniform {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (K : ℕ) (c : ℝ) (X : Fin K → Ω → ℝ) (hL2 : ∀ j, MemLp (X j) 2) (hvar : ∀ j, ∫ ω, (X j ω) ^ 2 = 1)
+    (hcorr : ∀ i j, i ≠ j → ∫ ω, X i ω * X j ω = c) :
     ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2 = (K : ℝ) + (K : ℝ) * ((K : ℝ) - 1) * c := by
-  have hv : ∑ j, ∫ ω, (X j ω) ^ 2 = (K : ℝ) * 1 := by simp [hd_unit_second_moment]
+  have hv : ∑ j, ∫ ω, (X j ω) ^ 2 = (K : ℝ) * 1 := by simp [hvar]
   have hc : ∑ i, ∑ j, (if i = j then 0 else ∫ ω, X i ω * X j ω) = (K : ℝ) * ((K : ℝ) - 1) * c := by
     have hpt : ∀ i j, (if i = j then 0 else ∫ ω, X i ω * X j ω) = (if i = j then 0 else c) := by
       intro i j
       split_ifs with h
       · rfl
-      · exact hd_common_correlation i j h
+      · exact hcorr i j h
     simp only [hpt]
     rw [sum_offdiag (fun _ _ => c)]
     simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
     ring
-  rw [(equicorrelated_sum_identity_holds K 1 c X hr_memlp_two hv hc).1]
+  rw [(equicorrelated_sum_identity_holds K 1 c X hL2 hv hc).1]
   ring
 
 /-- LayerNorm's centring: the corollary of `equicorrelated_sum` at c = 0. -/

@@ -36,11 +36,11 @@ def equicorrelated_sum_identity : Prop :=
     (hd_off_diagonal_average : ∑ i, ∑ j, (if i = j then 0 else ∫ ω, X i ω * X j ω) = (K : ℝ) * ((K : ℝ) - 1) * c),
     ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2 = (K : ℝ) * v + (K : ℝ) * ((K : ℝ) - 1) * c ∧
     (K : ℝ) * ((K : ℝ) - 1) * c ≤ (K : ℝ) * ((K : ℝ) - 1) * v ∧
-    (∀ (hp_summed_terms_not_anticorrelated : 0 ≤ c) (hd_correlation_at_most_second_moment : c ≤ v),
+    (∀ (hp_summed_terms_not_anticorrelated : 0 ≤ c) (hf_correlation_at_most_second_moment : c ≤ v),
       ((K : ℝ) * v + (K : ℝ) ^ 2 * c) / 2 ≤ (K : ℝ) * v + (K : ℝ) * ((K : ℝ) - 1) * c ∧
       (K : ℝ) * v + (K : ℝ) * ((K : ℝ) - 1) * c ≤ (K : ℝ) * v + (K : ℝ) ^ 2 * c) ∧
     (K : ℝ) + (K : ℝ) * ((K : ℝ) - 1) * (K : ℝ) ^ (-(0 : ℝ)) = (K : ℝ) ^ 2 ∧
-    ∀ (hd_at_least_one_term : 1 ≤ K),
+    ∀ (hr_at_least_one_term : 1 ≤ K),
       ((K : ℝ) + (K : ℝ) ^ 2 * (K : ℝ) ^ (-(1 : ℝ))) / 2 ≤ (K : ℝ) ∧
       (K : ℝ) ≤ (K : ℝ) + (K : ℝ) ^ 2 * (K : ℝ) ^ (-(1 : ℝ))
 
