@@ -57,5 +57,6 @@ def validate(op, defn, size):
     for node in term.walk(defn.out):
         match node:
             case term.Pred(pred=("=", term.Label(dim=Dim() as d), ("table", rows, _, _))):
-                if any(not 0 <= i < size(d) for row in rows for i in row):
+                # A selector of -1 matches no coordinate: the implicit zero row.
+                if any(not -1 <= i < size(d) for row in rows for i in row):
                     raise ValueError(f"{where}: its index table reads beyond the {d} rows")
