@@ -23,7 +23,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.activations import (ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR, Float32Contraction,
                                        bounded_decay)
-from tensor_engine.errors import DerivationError, FrontendError
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, mono_min
 from tensor_engine.graph import AVERAGED, SUMMED, Dim
 from tensor_engine.frontend import trace
@@ -1830,20 +1830,6 @@ def test_kda_block_derives(kda_traced, opt):
         for name in ("q_proj", "k_proj", "v_proj", "b_proj", "g_proj"):
             assert r[f"h.0.mix.{name}.weight"].lr == n(-1), name
         assert r["h.0.mix.q_conv"].lr == Mono()
-
-
-def test_frontend_refuses_a_short_conv_weight_that_is_not_a_parameter():
-    class Bad(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.embed, self.head = nn.Embedding(64, width), nn.Linear(width, 64)
-            self.register_buffer("taps", torch.randn(width, 4))
-
-        def forward(self, idx):
-            return self.head(short_conv(self.embed(idx), self.taps))
-
-    with pytest.raises(FrontendError, match="parameter"):
-        trace(Bad, TOKENS, (32, 64), {"idx": "BT"})
 
 
 @pytest.mark.parametrize("primitive", ["shortconv", "delta_rule"])

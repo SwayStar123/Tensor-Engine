@@ -1565,6 +1565,7 @@ formal/TensorEngine/Proofs/Core/NetsorCellLead.lean
 formal/TensorEngine/Proofs/Core/NetsorCompile.lean
 formal/TensorEngine/Proofs/Core/NetsorDenote.lean
 formal/TensorEngine/Proofs/Core/NetsorGain.lean
+formal/TensorEngine/Proofs/Core/NetsorGate.lean
 formal/TensorEngine/Proofs/Core/NetsorLift.lean
 formal/TensorEngine/Proofs/Core/NetsorLimit.lean
 formal/TensorEngine/Proofs/Core/NetsorNorm.lean
@@ -4505,6 +4506,7 @@ tensor_engine/defn/scalar.py
 tensor_engine/defn/scan.py
 tensor_engine/defn/selection.py
 tensor_engine/defn/structure.py
+tensor_engine/defn/surface.py
 tensor_engine/defn/term.py
 tensor_engine/depth_law.py
 tensor_engine/desiderata.py

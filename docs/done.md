@@ -2943,3 +2943,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - H1 batch 4 (2026-12-17): `lipschitz` derived from the term by one calculus (`defn.lipschitz`, a rule per term node);
   13 kinds' `lipschitz` and 12 kinds' `lipschitz_layouts` overrides deleted (allowlist 1,121 -> 1,096). Found:
   shipped `Norm.lipschitz` is unsound near zero (1/sqrt(eps) where the clamp needs 1/eps; todo O8).
+- H1 batch 5 (2026-12-17): `trace` / `traced` derived from a declared `Surface` (`defn.surface`: the torch function, its
+  op inputs, parameter, dims and the leading roles it hard-codes) checked against the term; delta_rule, hyper_residual,
+  shortconv and stop_gradient's overrides deleted (allowlist 1,096 -> 1,088).

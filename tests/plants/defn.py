@@ -5,13 +5,14 @@ from dataclasses import replace
 
 import torch
 
-from tensor_engine.defn import counts, pointwise, reads, selection, term
-from tensor_engine.errors import DerivationError
+from tensor_engine.defn import counts, laws, pointwise, reads, scalar, selection, term
+from tensor_engine.errors import DerivationError, FirstStepRefused
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import DENSE, Count, Graph, Reduction
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import term_for
 from tests.plants import guards
+from tests.plants.refusals_3 import context
 
 
 def _laid_out(order: str):
@@ -200,8 +201,84 @@ def _selected(record: bool):
     return selection.applies(op, parts)
 
 
+def _scaled(table: bool):
+    """A scale's predicted moments, by a fixed table or not."""
+    g = Graph()
+    op = g.scale(g.input("x", g.dim("d"), encoding=DENSE), name="s").producer
+    if table:
+        op.attrs["table_value"] = [0.5, 1.0]
+    return of(op).predict(op, [(1.0, 1.0)], context())
+
+
+def _attention(training: bool):
+    """softmax, dropout, attend predicted in order: in training the mask leaves the attend's weights no row law."""
+    g = Graph()
+    heads = g.dim("heads")
+    scores = g.input("s", (heads,), encoding=DENSE)
+    values = g.input("v", (heads, g.dim("d")), encoding=DENSE)
+    out = g.attend(g.dropout(g.softmax(scores, "probs"), 0.1, "dropped"), values, "attn")
+    ctx = context(training=training, seq_len=4, notes={})
+    moments = {scores: (1.0, 0.0), values: (1.0, 0.0)}
+    for op in g.ops:
+        if op.output not in moments:
+            moments[op.output] = of(op).predict(op, [moments[x] for x in op.inputs], ctx)
+    return moments[out]
+
+
+def _biased(pretrained: bool):
+    """A drawn bias's predicted moments, its value a pretrained checkpoint's or not."""
+    g = Graph()
+    g.bias(g.input("x", g.dim("d"), encoding=DENSE), "b", zero_init=False)
+    if pretrained:
+        g.freeze("b", pretrained=True)
+    op = g.ops[-1]
+    return of(op).predict(op, [(1.0, 0.0)], context())
+
+
+def _two_inputs():
+    """A product op of inputs x, y over d, and its term's first input."""
+    g = Graph()
+    d = g.dim("d")
+    op = g.mul(*(g.input(name, d, encoding=DENSE) for name in "xy"), "xy").producer
+    return op, term.Input((term.B, term.P, term.feature(d)), 0)
+
+
+def _product(out):
+    """The moments of ``out(x, y)`` over the inputs x, y of `_two_inputs` (independent, RMS 1)."""
+    op, x = _two_inputs()
+    return laws.evaluate(out(x, replace(x, index=1)), op, [laws.opaque((1.0, 0.0))] * 2, context()).moments
+
+
+def _keyed(x):
+    """``x`` read along a key axis in place of its positions: its law's cosine is over keys only."""
+    return replace(x, labels=(term.B, term.Label("key", term.KEY), *x.labels[2:]))
+
+
+def _buffered(moving: bool):
+    """The scalar program of x + a recorded buffer, held fixed or moving between steps."""
+    op, x = _two_inputs()
+    return scalar.program(op, term.Defn(term.co("add", x, term.Buf(x.labels, recorded=[1.0, 2.0], moving=moving))))
+
+
+LAWS = {
+    "tensor_engine.defn.laws:evaluate.<locals>.read": (
+        *guards(_scaled, (False,), [(True,)], FirstStepRefused),
+        *guards(_product, (lambda x, y: term.co("mul", x, y),), [(lambda x, y: term.red("sum", x.labels[-1:], x),)],
+                NotImplementedError)),
+    "tensor_engine.defn.laws:row_note": guards(_attention, (False,), [(True,)], FirstStepRefused),
+    "tensor_engine.defn.laws:_entry": guards(_biased, (False,), [(True,)], FirstStepRefused),
+    "tensor_engine.defn.laws:_expand": guards(_product, (lambda x, y: term.co("mul", x, y),),
+                                              [(lambda x, y: term.co("mul", x, x),)], FirstStepRefused),
+    "tensor_engine.defn.laws:_polynomial": guards(_product, (lambda x, y: term.co("mul", x, term.co("relu", y)),), {
+        (lambda x, y: term.co("mul", x, term.co("relu", x)),): FirstStepRefused,
+        (lambda x, y: term.co("mul", x, _keyed(y)),): NotImplementedError}),
+    # a recorded buffer's values bound it only while it holds still
+    "tensor_engine.defn.scalar:_encode.<locals>.instruction": guards(_buffered, (False,), [(True,)]),
+}
+
+
 # a layout placing a dim twice or not at all has no labelling (an unplaced feature would go unread)
-PLANTS = {"tensor_engine.primitives.depth_stack:_lead": guards(
+PLANTS = LAWS | {"tensor_engine.primitives.depth_stack:_lead": guards(
               _stack_lead, (False,), [(True,)], raises=DerivationError),
           "tensor_engine.defn.selection:applies": guards(_selected, (True,), [(False,)], DerivationError),
           "tensor_engine.graph:CountContext.check_multiple": guards(_multiple, (8,), [(9,)]),
