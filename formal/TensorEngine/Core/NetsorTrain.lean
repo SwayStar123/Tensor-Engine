@@ -192,6 +192,9 @@ def Prog.gateFresh : Bool :=
       x.gauss p.params.length p.vecs.length p.forward && p.inFresh (.act f x) p.forward
     | _ => true
 
+/-- Every relu VJP's pre-activation is moved freshly by step 1 (`inFresh` at `Prog.kinkFree`'s bounds). -/
+def Prog.trainKinkFresh : Bool := p.reluAll fun b x => p.inFresh (.act .relu x) b
+
 /-- Every forward instruction passes `fwdFresh`. -/
 def Prog.fwdAll : Bool := (List.range p.forward).all p.fwdFresh
 

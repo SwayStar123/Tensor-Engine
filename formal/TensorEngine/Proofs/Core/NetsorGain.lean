@@ -457,10 +457,9 @@ theorem bwdLimitOps_lift_bounded {c : Cert} {p : Prog} (hc : compile c = .ok p) 
     ∃ g t, c.ops[i]? = some g ∧ g.ins = [t] ∧ BwdLift (I := I) p μ κ' η' τ e t := by
   obtain ⟨hℓ, hne⟩ := Model.Proved.loss hc hμ
   obtain ⟨hU, hK, hh, hro, -⟩ := bwdLimitOps_row hc hi
-  have hK' := hK
-  simp only [Prog.kinkFree, Bool.and_eq_true] at hK'
+  have hK' := Prog.kinkFree_iff.1 hK
   have env : p.Env μ :=
-    ⟨hU, hK'.1.1.1, hK'.1.1.2, compile_good c p hc (Prog.unshared_plain hU), hκ, hℓ, Prog.noKink (μ := μ) hU hK hκ, hne _⟩
+    ⟨hU, hK'.1, hK'.2.1, compile_good c p hc (Prog.unshared_plain hU), hκ, hℓ, Prog.noKink (μ := μ) hU hK hκ, hne _⟩
   refine bwdLimitOps_lift_logits hc hi μ hμ hκ hI hcl fun r => ?_
   have hG := compile_good c p hc (Prog.unshared_plain hU)
   have key : ∀ (n : ℕ) (W : Idx (p.matrices μ) n → ℝ), κ' n p.scale *
