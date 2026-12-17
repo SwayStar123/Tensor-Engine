@@ -7,6 +7,7 @@ import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
+import TensorEngine.Proofs.Core.NetsorCellLead
 import TensorEngine.Proofs.Core.NetsorRowTie
 import TensorEngine.Proofs.Core.NetsorTrainPivots
 import TensorEngine.Proofs.Core.Orthogonal
@@ -273,12 +274,19 @@ end TensorEngine.Core.Product
 namespace TensorEngine.Core.Netsor
 
 #print axioms compile_sound
+#print axioms compile_wf
+#print axioms Prog.normGain_ev
 #print axioms Prog.rows_converge
 #print axioms train_sound
 #print axioms train_out_sound
 #print axioms Prog.delta_spec
 #print axioms train_converge
 #print axioms Prog.pivots
+#print axioms DTerm.hasFDerivAt_vjp
+#print axioms rmsnormVjp_adjoint
+#print axioms layernormVjp_adjoint
+#print axioms rmsGain_vjp
+#print axioms layerGain_vjp
 #print axioms Prog.noKink
 #print axioms Prog.lower_gain
 #print axioms Prog.ev_gain
@@ -341,6 +349,15 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.sgd_val
 #print axioms Prog.sgd_out
 
+#print axioms cellLead_null
+#print axioms cellLead_pos
+#print axioms lin_null_iff
+#print axioms cells_null
+#print axioms cells_noAtom
+#print axioms cells_pos
+#print axioms cells_ne_pos
+#print axioms cells_equiv
+#print axioms cellLead_ne
 end TensorEngine.Core.Netsor
 
 namespace TensorEngine.Programs.GenX.NonSmooth

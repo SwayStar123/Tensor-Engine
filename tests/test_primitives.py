@@ -651,10 +651,11 @@ def test_routed_sign_coherence_reaches_upstream_through_a_routed_backward(grows,
     g.loss(g.linear(g.route(scores, values, experts, top, "routed"), out, "R"))
     d = derive_for(g, ADAM)
     carrying = {name for name, found in d.param_stated.items() if ROUTED_SIGN_COHERENCE in found}
-    forward = {op.param.name for op in g.ops
+    forward = {op.param.name for op in d.graph.ops
                if op.param is not None and ROUTED_SIGN_COHERENCE in primitives.of(op).stated(op, d.assumptions)}
     capped = positions and between == "plain"
-    assert (values.producer.attrs["positions"] == ONE and SPAN_RANK_POSITIONS in d.param_stated["W"]) == capped
+    w = d.graph.tensors[values.name].producer
+    assert (w.attrs["positions"] == ONE and SPAN_RANK_POSITIONS in d.param_stated["W"]) == capped
     if not positions or capped:
         assert forward == carrying == set()
         return

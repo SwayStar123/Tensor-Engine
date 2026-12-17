@@ -2906,6 +2906,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   1,421 -> 1,405). Found: `init_gain` ignored a kind's own start (nGPT's alpha read 1, not 1/residuals) and the
   normalised residual's rho ignored alpha (alpha 0.2: measured 0.209, derived 0.178, shipped 0.302).
 - O37 expaudit (2026-12-16): deleted the tests of `experiments/` code and finding validations (low_side Monte Carlo, replica gate synthetic cells, stage1 rows file, fused measured pair, first-order ablation), 1.4 ks recorded (fused unrefreshed).
+- O37 derive cache (2026-12-16): a derive refreshes its own copy of the graph (`solve.unstepped_graph`), leaving its argument untouched (`param_groups` and lint's liveness read `solve.refreshed`), and a traced parameter map is a value, not a lambda, so the run-wide cache stores release replica derives (DeepSeek: second derive 268 -> 2 s).
 - Premise statements (2026-12-16): a nondegenerate read premised by `regimes` (an open scores read, head_dim ∝ width)
   is no longer also reported unmet (`unmet` reads `degenerate`; the solver checks the row's witness, `unwitnessed`);
   a sum the graph makes identically zero (`affine_lineage.identically_zero`) decides "correlated operands do not
@@ -2916,6 +2917,13 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - H1 batch 2 (2026-12-16): `forward_zero`, `backward_zero` and `changes` derived from the term's jet in the core
   (`scalar.jet`; a `draw` leaf, both bilinear splits), `gradient_order` and `keeps_entries` from the term; 35 overrides
   deleted (allowlist 1,387 -> 1,352). Fixed: attend's output can be zero, stream_map input 0 and `zero` read no value.
+- **first_step_profile from the term (H3, 2026-12-16).** A kind carries a first-step gradient's per-coordinate scale
+  when its term reads each input only at the output's coordinate (broadcasts allowed) and any coordinate-varying table
+  is only added (`pointwise.carries`); 12 `first_step_profile` attributes go, plus three dead ones (allowlist 1,136 ->
+  1,121). A varying table times the input (scale) and the normalised residual (a projection) now refuse a profiled
+  gradient instead of carrying it; stop_gradient, a position-broadcast expand and depth_stack carry. The nGPT
+  residual's stream/branch independence (`UNCORRELATED_WRITES`), which its predicted moments rest on, is now stated
+  with its derivation, not only by the precision analysis.
 
 - 2026-12-16 (O37): per-case mutant tests deleted (conformance primitive / frontend / KDA / module wrong-init); `validate:conformance` and `validate:module_conformance` plants guard the checks.
 - **O37 softmax change audit (2026-12-16).** `tests/softmax_change_audit.py` moved to `experiments/softmax_change_audit.py` (finding: findings_log 2026-12-01); its tests and plants deleted, test graphs in `tests/joint_router.py`.

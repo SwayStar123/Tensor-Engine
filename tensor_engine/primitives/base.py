@@ -997,10 +997,6 @@ class Primitive:
     keeps_writes: bool
     # why the primitive has no `first_step` rule
     first_step_excluded: str | None = None      # Top: none, so a missing `first_step` rule raises
-    # how its first-step backward treats a gradient's per-coordinate scale (`step_constants.Stat.profile`): CARRIES
-    # (elementwise in the features or mixing positions only: each input of the output's dims gets it), MAPS (its rule
-    # sets each input's); None: a profiled gradient is refused
-    first_step_profile: str | None = None   # Top: `step_constants` refuses a profiled gradient
     # concatenates its operands: no structure of its own in a role path
     joins_operands: bool = False    # Top: `solve._carry` withholds a source met twice; `role_path` keeps a label
     sums_operands: bool                     # adds its operands (possibly weighted): x + f(x) through it is a skip
@@ -1514,6 +1510,14 @@ class Primitive:
         from ..defn.structure import own_gains
         defn = term_for(self, op)
         return None if defn is None else own_gains(op, defn.out)
+
+    def first_step_profile(self, op: Op) -> str | None:
+        """How its first-step backward treats a gradient's per-coordinate scale (`step_constants.Stat.profile`):
+        CARRIES (each input of the output's dims gets it: a coordinatewise term, any table only added), MAPS (its rule
+        sets each input's). Top: None, a profiled gradient is refused."""
+        from ..defn.pointwise import carries
+        defn = term_for(self, op)
+        return CARRIES if defn is not None and carries(defn.out) else None
 
     # ----- structural zeros (`onset`) ----------------------------------------------------------------------------
     def forward_zero(self, op: Op, z: list[bool], pz: bool | None) -> bool:

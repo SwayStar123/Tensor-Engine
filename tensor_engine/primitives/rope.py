@@ -33,9 +33,11 @@ class Rope(Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_profile = MAPS  # `Stat.profile`: carried where each rotated pair has one scale
 
     builders = ("rope",)
+
+    def first_step_profile(self, op):
+        return MAPS     # `Stat.profile`: carried where each rotated pair has one scale
 
     def index_map(self, op):
         # a rotation by each position's angle: each feature and its pair partner, the identity at the first position

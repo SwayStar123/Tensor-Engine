@@ -221,6 +221,35 @@ def weight(op) -> term.Param:
     return term.Param(labels, tuple(("out_dims", j) for j in range(len(labels))))
 
 
+def carries(out: term.Term) -> bool:
+    """Whether each output coordinate reads its inputs only at that coordinate (broadcasts allowed) and every table
+    varying over coordinates (a constant, buffer or predicate with labels) is only added: a first-step gradient's
+    per-coordinate scale then passes to each input unchanged."""
+    live, tables = set(), []
+    for t in term.walk(out):
+        if isinstance(t, (term.Const, term.Buf, term.Pred)) and t.labels:
+            tables.append(t)
+        if isinstance(t, term.Input) or any(a in live for a in t.operands):
+            if not isinstance(t, (term.Input, term.Co, term.Stop, term.Fold)) and not (
+                    isinstance(t, term.Move) and isinstance(t.ix, (term.Bc, term.Drop))):
+                return False
+            live.add(t)
+    return out in live and all(_added(out, table) for table in tables)
+
+
+def _added(t: term.Term, table: term.Term) -> bool:
+    """Whether every path from ``t`` down to ``table`` passes only sums, stops, folds and broadcasts."""
+    if t is table:
+        return True
+    below = [a for a in t.operands if a is table or table in term.walk(a)]
+    if not below:
+        return True
+    passing = (isinstance(t, term.Co) and t.fn in ("add", "sub", "neg", "identity")
+               or isinstance(t, (term.Stop, term.Fold))
+               or isinstance(t, term.Move) and isinstance(t.ix, (term.Bc, term.Drop)))
+    return passing and all(_added(a, table) for a in below)
+
+
 def same_coordinates(out: term.Term, *, layout=False) -> bool:
     """Every input occurs in the output layout, combined only coordinatewise. A statistic can mix entries
     without changing the layout; a constant can borrow just the shape."""

@@ -343,7 +343,7 @@ def checked(corpus_ops):
 
 
 def test_every_evaluable_corpus_op_has_the_interpreters_values_and_autograds_cotangents(corpus_ops, checked):
-    """`Valued.values`, `vjpInput` and `vjpLeaf` are `defn/run.py`'s values and torch autograd's cotangents on every
+    """`Valued.valuesWith` and `cotangentsWith` are `defn/run.py`'s values and torch autograd's cotangents on every
     corpus op Lean evaluates."""
     cases = {key: r for key, r in zip(corpus_ops, checked) if isinstance(r, Case)}
     assert cases

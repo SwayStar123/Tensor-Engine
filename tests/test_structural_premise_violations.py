@@ -15,7 +15,8 @@ from tensor_engine.onset import copies_at_init
 from tensor_engine.parameterization import rule_for
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import UndeclaredSums
-from tensor_engine.primitives.residual import UNCORRELATED_WRITES, _write_correlation_failure
+from tensor_engine.assumptions import UNCORRELATED_WRITES
+from tensor_engine.primitives.residual import _write_correlation_failure
 from tensor_engine.rules_data import _decided, _load_decided
 from tests.plants.premise_violations import model
 
