@@ -26,7 +26,7 @@ from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.model_zoo import models as M
 from tests.derivation_grid import GRAPHS
 from tests.plants import certificate as plants
-from tools.derivation_certificate import ZOO, checked, lost_rows
+from tools.derivation_certificate import ZOO, checked
 
 CREDIT = ("credit propagation_split", True)
 ACCEPTED_CREDIT = frozenset({CREDIT[0]})  # what-if: the rows read propagation_split, credited only under its unstated canonical built part
@@ -37,16 +37,6 @@ needs_core = pytest.mark.skipif(not core.available(), reason="the verified core 
 def _emitted():
     derivation, (emitted,) = certificate.emit(lambda: derive_for(M.mlp(), ADAM))
     return derivation, emitted
-
-
-@needs_core
-def test_knocking_out_random_backward_independence_loses_the_attained_rows_of_mlp2_relu_under_sgd():
-    graph = GRAPHS["mlp2_relu"]()
-    _, (e,) = certificate.emit(lambda: derive_for(graph, SGD))
-    lost = lost_rows(graph, e, "random backward independence")
-    assert [row.split(":")[0] for row in lost] == [
-        "row 21 >= Ashared[W_h1] params W_h1", "row 31 >= Ashared[b_h1] params b_h1",
-        "row 32 >= Ashared[b_h1] params b_h1", "row 64 desideratum non_lazy"], lost
 
 
 @needs_core

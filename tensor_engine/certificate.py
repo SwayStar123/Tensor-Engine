@@ -253,6 +253,11 @@ class Emitted:
     solution: dict
 
 
+def rebound(e: Emitted, lines: list[str]) -> Emitted:
+    """``e`` with certificate ``lines``, a derivation whose bound lines they are."""
+    return replace(e, text="\n".join(lines), bound_digest=digest([line for line in lines if line.startswith(BOUND)]))
+
+
 @dataclass(frozen=True)
 class BoundVerdict:
     """The core's verdict on one upper bound: ``certified`` at ``value`` (its form's value at x*) with the claims and
