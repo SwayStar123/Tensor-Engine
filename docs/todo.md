@@ -60,7 +60,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     stage 2 (certified moments) running. Shipped bugs in hand-written rules are fixed by the ported kind, not patched.
     - Sinkhorn's later sums y / (sum y + eps) are `bounded=False` (shipped: True): the core's `reads.norms` must see a
       positive normalisation. Until then a Sinkhorn with n ∝ width is undetermined (shipped: derived).
-    - The divisor guard proves a softmax row positive only as the whole program: Sinkhorn's `divisor_nonzero` is False.
+    - The divisor guard proves a softmax row positive only as the whole program, and an execution-set eps (a callable
+      `Const`) reaches the core with unknown sign: Sinkhorn's `divisor_nonzero` is False.
+    - `defn.diff._unit` sees only fixed extents: a growing dim of base size 1 gets gradient order 1, false at its base.
+    - `Steady` (`Core/ScalarJet.lean`) overlaps the fully specified `Equation` arms: narrow it to the partial ones.
     - `defn.lipschitz` bounds no sum and no divisor without a fixed floor: Sinkhorn's Lipschitz stays hand-written.
     - `test_precision_accumulation`'s kind sets are stale (`termed - declaring == {"act"}`; sinkhorn listed overriding).
     - `combine` keeps a floor through `add`/`cat` when one operand is raw: keep it only when the other is fixed.

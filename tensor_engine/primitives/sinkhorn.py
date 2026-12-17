@@ -352,7 +352,7 @@ class Sinkhorn(Primitive):
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     numeric_args = {"eps": (2, "eps", 1e-6)}
-    surface = Surface("tensor_engine.torch_ops:sinkhorn", tensors=("logits",),
+    surface = Surface("tensor_engine.torch_ops.sinkhorn", tensors=("logits",),
                       axes=(("rows", "logits", -2), ("cols", "logits", -1)))
 
     # ----- validation ----------------------------------------------------------------------------------------------
