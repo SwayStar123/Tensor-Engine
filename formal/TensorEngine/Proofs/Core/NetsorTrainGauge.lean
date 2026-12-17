@@ -306,13 +306,13 @@ include hc hpl hκ hη
     learning rates by `τ q ^ 2` scales every iterate entrywise by the same factors. -/
 theorem Prog.sgd_gauge (s : ℕ) :
     p.sgd (μ.rescale κ' η') (scaleDraw (p.factor τ) W) s = scaleDraw (p.factor τ) (p.sgd μ W s) :=
-  Prog.iterate_gauge (compile_good c p hc hpl) (compile_gauge hc hpl τ hκ hη) W s
+  Prog.iterate_gauge (compile_good hc hpl) (compile_gauge hc hpl τ hκ hη) W s
 
 /-- Every plain compiled program's (no norm) value, forward and gradient, is unchanged at every iterate. -/
 theorem Prog.sgd_val (s : ℕ) (name : String) (bw : Bool) (i : Fin n) :
     p.val (μ.rescale κ' η') (p.sgd (μ.rescale κ' η') (scaleDraw (p.factor τ) W) s) name bw i =
       p.val μ (p.sgd μ W s) name bw i := by
-  have hG := compile_good c p hc hpl
+  have hG := compile_good hc hpl
   have hg := compile_gauge hc hpl τ hκ hη
   unfold Prog.val
   rcases hf : p.rows.find? (fun r => r.tensor == name && r.backward == bw) with _ | r
@@ -327,7 +327,7 @@ theorem Prog.sgd_out (s : ℕ) (r : Fin μ.dOut) :
     κ' p.scale * p.out (μ.rescale κ' η') (p.sgd (μ.rescale κ' η') (scaleDraw (p.factor τ) W) s) r =
       μ.κ p.scale * p.out μ (p.sgd μ W s) r := by
   rw [Prog.sgd_gauge hc hpl τ hκ hη W s]
-  have hG := compile_good c p hc hpl
+  have hG := compile_good hc hpl
   have hg := compile_gauge hc hpl τ hκ hη
   exact Prog.out_gauge hG hg _ (Prog.fwd_gauge hG hg _) r
 
