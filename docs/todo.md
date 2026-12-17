@@ -524,12 +524,18 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     4. The 636 regex-matched "regularity" hypotheses are triaged: shipped 3 unstated (closed: 4de22a1bc3,
        8c27e9a9ba); unread 5 latent, none read today (`step_bound`'s `0 < Σ b x²` and `0 < b2` (h),
        `trained_attention_adam_entries` and `prenorm_stream_init_part_one` `0 < b2`, admitted by betas (0, 0);
-       `prenorm_transformer_alpha_half_conditional_bound` `0 < ε`): tag or state each when a rule reads it.
+       `prenorm_transformer_alpha_half_conditional_bound` `0 < ε`). The engine accepts betas (0, 0) and eps = 0, which
+       these exclude (`0 < b2`, `0 < ε`): a rule that comes to read one of these claims must state that condition or
+       refuse those values.
     5. The gate (`formalization_map.check_hypotheses`, binder tags `hp_` / `hd_` / `hr_` / `hf_`, shrink-only
-       ledger `tools/hypothesis_ledger.txt`; `equicorrelated_sum` mapped). Next: per-side conditions (the dump's
-       leaves and sides; an `hp_` tag is checked only for existence), per-side rests in the core and an "exact"
-       credit with a conditional lower side split, then migrate the ledger (`core.PROBABILITY`'s binder first) and
-       delete it.
+       ledger `tools/hypothesis_ledger.txt`; `equicorrelated_sum` mapped; an `hp_` tag is checked against the
+       premises stated at some read of each side it guards, a one-sided conjunct wrapped in `Serves.upper` /
+       `Serves.lower`). Next: per-read rests (an `hp_` premise stated, or entailed (`Stated.entails`), at every read
+       of its side; an attainment premise that assumes a whole leaf covers it: `equicorrelated_sum`'s 73 lower rows
+       state alignment, gradient independence or attainment, not the premise by name), per-side rests in the core
+       and an "exact" credit with a conditional lower side split, then migrate the ledger (`core.PROBABILITY`'s
+       binder first) and delete it. Gate holes: a definition the walker runs out of fuel to unfold hides its binders
+       (fail the dump instead); a `Serves` marker's side is not checked against the claim's credited sides.
     6. The 18 declared premises no theorem uses: 7 theorems weaker than the reading needs (strengthen), 9 premises
        of the rule reading the claim rather than of the claim (move to the rule), 1 stale (`newton_schulz_band`'s
        flat spectrum, delete), 2 unclassified; after the gate.
