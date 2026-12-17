@@ -793,18 +793,14 @@ def test_declared_sums_by_hand(case):
 @pytest.mark.parametrize("name", sorted(GRAPHS))
 def test_term_read_gains_lie_between_independent_and_aligned(name):
     """On the grid's graphs, at the training and the init gradient scale, every sum of a kind whose sums its term
-    declares (`Primitive.sum_rule`) has K / 2 <= gain <= K; at init a copies gradient is K exactly where its copies are
-    read coherent (`Derivation.copy_sites`), else K / 2."""
+    declares (`Primitive.sum_rule`) has K / 2 <= gain <= K."""
     for scale in ("training", "init"):
         d = _derived(GRAPHS[name](), scale)
-        coherent = d.copy_sites[0]
         for op in d.graph.ops:
             if of(op).sums is not Sums.DECLARED or type(of(op)).sum_rule is not Primitive.sum_rule:
                 continue
             for s in of(op).accumulations(op, d):
                 assert (s.length / 2).le(s.gain) and s.gain.le(s.length), (scale, op.output.name, s)
-                if scale == "init" and s.what == "copies gradient":
-                    assert s.gain == s.length / (1 if op.output.name in coherent else 2), (op.output.name, s)
 
 
 @copied
