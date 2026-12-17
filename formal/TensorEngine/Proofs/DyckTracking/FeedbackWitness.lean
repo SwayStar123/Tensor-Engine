@@ -106,23 +106,27 @@ section Jet
 
 variable {k : ℕ}
 
-/-- A gate factoring as a polynomially bounded row function times a scalar function that is absolutely continuous
-along affine sections is a polynomial jet in one scalar. -/
-lemma polyJet_mul {α : Row k → ℝ} {G G' : ℝ → ℝ} (hα : Measurable α) (hαb : PolyBounded α)
-    (hG : Measurable G) (hG' : Measurable G') (hb : ∀ s, |G s| ≤ 1 ∧ |G' s| ≤ 1)
-    (hac : ∀ b r : ℝ, 0 < r → acPair (fun t => G (b + r * (2 * t - 1))) fun t => 2 * r * G' (b + r * (2 * t - 1))) :
-    PolyJet Set.univ fun (u : Row k) (θ : Row 1) => α u * G (θ 0) := by
+/-- A gate factoring as a polynomially bounded row function times a scalar function that is bounded with its derivative
+on `T` and absolutely continuous along affine sections inside `T` is a polynomial jet in one scalar on the scalars
+reading `T`. -/
+lemma polyJet_mul {α : Row k → ℝ} {G G' : ℝ → ℝ} {T : Set ℝ} {B : ℝ} (hα : Measurable α) (hαb : PolyBounded α)
+    (hG : Measurable G) (hG' : Measurable G') (hb : ∀ s ∈ T, |G s| ≤ B ∧ |G' s| ≤ B)
+    (hac : ∀ b r : ℝ, 0 < r → Icc (b - r) (b + r) ⊆ T →
+      acPair (fun t => G (b + r * (2 * t - 1))) fun t => 2 * r * G' (b + r * (2 * t - 1))) :
+    PolyJet {θ : Row 1 | θ 0 ∈ T} fun (u : Row k) (θ : Row 1) => α u * G (θ 0) := by
   obtain ⟨A, hA, d, hd⟩ := hαb.exists_nonneg
-  refine ⟨A, d, 0, (hα.comp measurable_fst).mul (hG.comp ((measurable_pi_apply 0).comp measurable_snd)),
-    fun u a θ => α u * if a 0 then G' (θ 0) else G (θ 0), fun c r hr hr1 _ => ?_⟩
-  refine ⟨fun u => ?_, fun a => ?_, fun u => ?_, fun u a θ _ => ?_⟩
+  have hm : Measurable fun z : Row k × Row 1 => α z.1 * G (z.2 0) :=
+    (hα.comp measurable_fst).mul (hG.comp ((measurable_pi_apply 0).comp measurable_snd))
+  refine ⟨A * |B|, d, 0, hm, fun u a θ => α u * if a 0 then G' (θ 0) else G (θ 0), fun c r hr hr1 hc => ?_⟩
+  have hT (θ : Row 1) (hθ : ‖θ - c‖ ≤ r) : θ 0 ∈ T := hc (mem_closedBall_iff_norm.2 hθ)
+  refine ⟨fun u => ?_, fun a => ?_, fun u => ?_, fun u a θ hθ => ?_⟩
   · funext θ
     simp [base]
   · by_cases ha : a 0 = true
     · simp only [ha, ↓reduceIte]
       exact (hα.comp measurable_fst).mul (hG'.comp ((measurable_pi_apply 0).comp measurable_snd))
     · simp only [ha, ↓reduceIte]
-      exact (hα.comp measurable_fst).mul (hG.comp ((measurable_pi_apply 0).comp measurable_snd))
+      exact hm
   · refine ⟨fun x _ => ?_, fun _ _ _ => trivial⟩
     have e0 : (fun t => slice (cubeJ c r fun a θ => α u * if a 0 then G' (θ 0) else G (θ 0)) false t (base 0) x) =
         fun t => α u * G (c 0 + r * (2 * t - 1)) := by
@@ -134,14 +138,18 @@ lemma polyJet_mul {α : Row k → ℝ} {G G' : ℝ → ℝ} (hα : Measurable α
       simp [slice, cubeJ, front, Finset.filter_singleton]
       ring
     rw [e0, e1]
-    exact (hac (c 0) r hr).const_mul (α u)
-  · have hg := hb (θ 0)
+    refine (hac (c 0) r hr fun s hs => hT (fun _ => s) ?_).const_mul (α u)
+    refine (pi_norm_le_iff_of_nonneg hr.le).2 fun i => ?_
+    obtain rfl : i = 0 := Subsingleton.elim _ _
+    simpa [abs_le, sub_le_iff_le_add, le_sub_iff_add_le, add_comm] using hs
+  · have hg := hb (θ 0) (hT θ hθ)
     have hu : |α u| ≤ A * (1 + ‖u‖) ^ d := hd u
-    have hi : |if a 0 = true then G' (θ 0) else G (θ 0)| ≤ 1 := by
+    have hi : |if a 0 = true then G' (θ 0) else G (θ 0)| ≤ |B| := by
       split_ifs
-      exacts [hg.2, hg.1]
+      exacts [hg.2.trans (le_abs_self B), hg.1.trans (le_abs_self B)]
     rw [abs_mul, pow_zero, mul_one]
-    exact (mul_le_mul_of_nonneg_left hi (abs_nonneg _)).trans (by simpa using hu)
+    calc _ ≤ A * (1 + ‖u‖) ^ d * |B| := mul_le_mul hu hi (abs_nonneg _) (by positivity)
+      _ = _ := by ring
 
 end Jet
 
@@ -184,18 +192,18 @@ lemma gate_one (u : Row 1) (θ : Row 1) : rmsUsage.skeleton.gate 1 u θ = eg u 0
 lemma gate_jet : ∀ k < 2, PolyJet Set.univ (rmsUsage.skeleton.gate k) := by
   intro k hk
   interval_cases k
-  · have := polyJet_mul (k := 0) (α := fun _ => 1) (G := fun _ => 1) (G' := fun _ => 0) measurable_const
-      (PolyBounded.const 1) measurable_const measurable_const (fun s => by simp)
-      (fun b r _ => by simpa using acPair.const 1)
+  · have : PolyJet Set.univ fun (_ : Row 0) (θ : Row 1) => (1 : ℝ) * 1 := (polyJet_mul (k := 0) (α := fun _ => 1) (G := fun _ => 1) (G' := fun _ => 0) (T := Set.univ) (B := 1)
+      measurable_const (PolyBounded.const 1) measurable_const measurable_const (fun s _ => by simp)
+      (fun b r _ _ => by simpa using acPair.const 1)).mono_set (fun _ _ => trivial)
     have e : rmsUsage.skeleton.gate 0 = fun (u : Row 0) (θ : Row 1) => 1 * 1 := by
       funext u θ
       rw [gate_zero, one_mul]
     rw [e]
     exact this
-  · have := polyJet_mul (k := 1) (α := fun u => eg u 0) (G := rmsScale) (G' := rmsDeriv) (measurable_eg _ _)
-      (polyBounded_eg 0) rmsScale_continuous.measurable measurable_rmsDeriv
-      (fun s => ⟨(abs_of_pos (rmsScale_pos s)).trans_le (rmsScale_le_one s), abs_rmsDeriv_le s⟩)
-      fun b r hr => acPair_rmsScale b hr
+  · have : PolyJet Set.univ fun (u : Row 1) (θ : Row 1) => eg u 0 * rmsScale (θ 0) := (polyJet_mul (k := 1) (α := fun u => eg u 0) (G := rmsScale) (G' := rmsDeriv) (T := Set.univ) (B := 1)
+      (measurable_eg _ _) (polyBounded_eg 0) rmsScale_continuous.measurable measurable_rmsDeriv
+      (fun s _ => ⟨(abs_of_pos (rmsScale_pos s)).trans_le (rmsScale_le_one s), abs_rmsDeriv_le s⟩)
+      fun b r hr _ => acPair_rmsScale b hr).mono_set (fun _ _ => trivial)
     have e : rmsUsage.skeleton.gate 1 = fun (u : Row 1) (θ : Row 1) => eg u 0 * rmsScale (θ 0) := by
       funext u θ
       exact gate_one u θ

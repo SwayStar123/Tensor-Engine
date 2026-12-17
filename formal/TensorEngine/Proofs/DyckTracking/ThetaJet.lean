@@ -300,6 +300,11 @@ here), so jets are asked on every box of radius at most one inside `S`. -/
 def PolyJet (S : Set (Row L)) (g : Row k → Row L → ℝ) : Prop :=
   ∃ (A : ℝ) (d e : ℕ), PolyJetBy A d e S g
 
+/-- A polynomial jet on a set is one on every smaller set. -/
+lemma PolyJet.mono_set {S S' : Set (Row L)} {g : Row k → Row L → ℝ} (h : PolyJet S g) (hS : S' ⊆ S) : PolyJet S' g :=
+  let ⟨A, d, e, hm, Γ, hT⟩ := h
+  ⟨A, d, e, hm, Γ, fun c r hr hr1 hc => hT c r hr hr1 (hc.trans hS)⟩
+
 /-- A polynomial jet is jointly measurable. -/
 lemma PolyJet.measurable {S : Set (Row L)} {g : Row k → Row L → ℝ} (h : PolyJet S g) :
     Measurable fun z : Row k × Row L => g z.1 z.2 :=

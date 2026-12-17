@@ -177,6 +177,15 @@ def FrozenPoly (U : Usage C M L) (K : ℕ) (S : Set (PosProfile C)) : Prop :=
   ∀ n ∈ S, ∀ j < K, PolyBounded (U.skeleton.freeze (moving U n) j)
 
 omit [Fintype C] [Nonempty C] in
+/-- Gates and moments with polynomial jets on the whole scalar space have jets on every box. -/
+lemma JetBoxes.of_univ {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (hr : ∀ i, 0 < r i ∧ r i ≤ 1)
+    (hg : ∀ k < K, PolyJet Set.univ (gate U k))
+    (hm : ∀ ℓ ψ, U.skeleton.scalar ℓ = .moment ψ → PolyJet Set.univ fun u θ => ψ (u, θ)) : JetBoxes U K N r where
+  pos := hr
+  gates k hk := ⟨Set.univ, hg k hk, fun _ _ _ _ => Set.subset_univ _⟩
+  moments ℓ ψ hs := ⟨Set.univ, hm ℓ ψ hs, fun _ => Set.subset_univ _⟩
+
+omit [Fintype C] [Nonempty C] in
 lemma JetBoxes.comap {ι ι' : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h : JetBoxes U K N r) (f : ι' → ι) :
     JetBoxes U K (N ∘ f) (r ∘ f) where
   pos i := h.pos (f i)
