@@ -681,7 +681,8 @@ def test_lean_dump_finds_one_sided_conclusions(fixture_dump):
 @requires_lean
 def test_lean_dump_reads_hypotheses_and_conclusions_from_the_statement(fixture_dump):
     statements = fm.read_statements(fixture_dump[0])
-    found = {name: ([h.kind for h in statements[_NAME(name)][0]], [c.head for c in statements[_NAME(name)][1]])
+    found = {name: ([h.kind.partition("@")[0] for h in statements[_NAME(name)][0]],       # `bundle@<head>`
+                     [c.head for c in statements[_NAME(name)][1]])
              for name in _SHAPES}
     assert found == _SHAPES
     assert [(h.kind, h.text) for h in statements[_NAME("shape_exponent_bound")][0]] == [("base", "0 < N"),
