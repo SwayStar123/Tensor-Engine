@@ -2502,6 +2502,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **O6 credits ported (#327, 2026-12-08).** `rope_rotation` and the AbsInt `rope` kinds read the executed `Ops.ropeFreq`
   (inverse, position scale, frequency buffer; `Ops.rope` deleted). Relu, tanh and sigmoid changes read
   `act_relu_change` / `act_saturating_change`, conditional on the linked Stateds.
+- **O6 audit, partial (#326 rest, 2026-12-08).** Stated `swamping read at RMS values` (round-to-nearest crossings) and
+  the lerp's `orthogonal ends` gate (odd in a flip source, as the normalised residual's). 116 of 383 upper_only rows of
+  EXACT / LOWER claims typed at their definition (`positivity.Typed`) conditional on a premise that links their claims
+  (route's 8 ties take `TIES_CONDITIONAL`); the other 267 are still read witnessed, guarded only by the strict xfail of
+  `test_no_upper_only_term_is_read_witnessed`.
 - **Copy sums rescued from #322 and #332 (2026-12-08).** Copies are mean zero only where a sign-symmetric draw's
   per-copy slice flip negates that copy's gradient summand alone and every loss input they reach is read out
   (`provenance.separated`, `slice_facts`); a loss reached directly separates them (its targets). A parameter use's sum
