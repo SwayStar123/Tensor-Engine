@@ -136,14 +136,15 @@ lemma slope_close (h : Admissible U K) {t : ℕ} (hk : k < K) (ht : Link U k t) 
     exact ⟨by positivity, hacn⟩
 
 /-- The record of one step from the closeness of its tests, with the constants fixed before the sample and `ε`. -/
-theorem step_record_close (h : Admissible U K) {t : ℕ} (hk : k < K) (ht : Link U k t) {ρ : ι → ℝ}
+theorem step_record_close (h : Admissible U K) {ρ : ι → ℝ} (hg : PolyMaps U ∨ ∃ s, ∀ i, ρ i ≤ s) {t : ℕ}
+    (hk : k < K) (ht : Link U k t)
     (hbr : ∀ j < K, Branched U N ρ j) (hθ : ∀ j < K, Ctl ρ fun i => ‖thetaStar U (N i) j‖) (h1 : ∀ i, 1 ≤ ρ i)
     (hsz : ∀ i, size U K (N i) ≤ ρ i) {Bt : ℝ} (hBt : 0 ≤ Bt) (ct : ℕ) :
     ∃ (B : ℝ) (c : ℕ), 0 < B ∧ ∀ (y : Sample U K R k) {i : ι}, y.i.val = N i → ∀ ε : ℝ, 0 ≤ ε →
       ρ i * (ε * (Bt * ρ i ^ ct)) ≤ 1 / 2 → TestsClose y t (ε * (Bt * ρ i ^ ct)) → StepRecord B c ε (ρ i) t y := by
-  have Hk := dyck_population (N := N) h (fun j hj => hbr j (hj.trans hk)) hk.le fun i =>
+  have Hk := dyck_population (N := N) h hg (fun j hj => hbr j (hj.trans hk)) hk.le fun i =>
     (size_mono hk.le).trans (hsz i)
-  have Hk1 := dyck_population (N := N) h (fun j hj => hbr j (hj.trans_le (Nat.succ_le_of_lt hk)))
+  have Hk1 := dyck_population (N := N) h hg (fun j hj => hbr j (hj.trans_le (Nat.succ_le_of_lt hk)))
     (Nat.succ_le_of_lt hk) fun i =>
     (size_mono (Nat.succ_le_of_lt hk)).trans (hsz i)
   obtain ⟨Bp, cp, hBp, hpv⟩ := (Hk1.pivots k (Nat.lt_succ_self k)).2

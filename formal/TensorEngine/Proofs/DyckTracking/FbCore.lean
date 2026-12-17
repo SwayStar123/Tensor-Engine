@@ -105,7 +105,7 @@ variable {U : Usage C M L}
 
 /-- The constants of a schedule at a profile of controlled size: moments multiply by `Cm ρ^cm` and maps by their
 polynomial Lipschitz modulus at the population scalars. -/
-lemma exists_sched_consts {ι : Type} {N : ι → PosProfile C} {ρ : ι → ℝ} (h : Admissible U K)
+lemma exists_sched_consts {ι : Type} {N : ι → PosProfile C} {ρ : ι → ℝ} (hp : PolyMaps U)
     (htime : ∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K) (h1 : ∀ i, 1 ≤ ρ i) (hθ : Ctl ρ fun i => ‖thetaStar U (N i) K‖)
     (Cm : Fin L → ℝ) (cm : Fin L → ℕ) :
     ∃ (Q : ℝ) (E : ℕ) (ω : ι → Fin L → ℝ → ℝ), 1 ≤ Q ∧ (∀ i, MapModulus U (N i) 1 (ω i)) ∧
@@ -116,7 +116,7 @@ lemma exists_sched_consts {ι : Type} {N : ι → PosProfile C} {ρ : ι → ℝ
     cases hs : U.skeleton.scalar ℓ with
     | moment ψ => exact ⟨0, 0, le_rfl, fun Φ h' => by cases h'⟩
     | map Φ =>
-      obtain ⟨Am, em, hAm, -, hlip⟩ := h.map_lip ℓ Φ hs
+      obtain ⟨Am, em, hAm, -, hlip⟩ := hp ℓ Φ hs
       refine ⟨Am, em, hAm, fun Φ' h' x y => ?_⟩
       cases h'
       exact hlip x y
@@ -187,7 +187,7 @@ lemma exists_sched_consts {ι : Type} {N : ι → PosProfile C} {ρ : ι → ℝ
 polynomial θ-jet envelope `(A, q, e)` and every scalar is within `ν^(-κ) (size/r)^cc` of its limit except on probability
 `K' / ν^s`, for `ν ≥ 2` and `(size/r)^c₀ ≤ √ν / C₀`; the constants depend on the program, the class and the envelope,
 `K'` also on `s`, and none on `κ` or the observables. -/
-theorem fb_rate_core {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h : Admissible U K)
+theorem fb_rate_core {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h : Admissible U K) (hp : PolyMaps U)
     (hI : InactiveRadius U K N r) (htime : ∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K)
     (hbr : ∀ j < K, Branched U N (fun i => size U K (N i) / r i) j) (a : C) (A : ℝ) (q e : ℕ) :
     ∃ (cc c₀ : ℕ) (C₀ : ℝ), 0 < C₀ ∧ ∀ s : ℕ, ∃ K' : ℝ, ∀ κ : ℝ, 0 < κ → κ < 1 / 8 →
@@ -206,11 +206,11 @@ theorem fb_rate_core {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h :
     one_le_size.trans (le_div_self (zero_le_one.trans one_le_size) (hr i).1 (hr i).2)
   have hρ : ∀ i, size U K (N i) ≤ D.ρ i := fun i =>
     le_div_self (zero_le_one.trans one_le_size) (hr i).1 (hr i).2
-  have H : Population U N D.ρ K := dyck_population h hbr le_rfl hρ
+  have H : Population U N D.ρ K := dyck_population h (Or.inl hp) hbr le_rfl hρ
   obtain ⟨hκ, hκ', hκκ', -⟩ := fbFit_distinct (U := U) (K := K) N r a tt Γ
-  have hF : D.Fitted K := ⟨h, hJ, fun j _ => htt j, fun _ => one_pos, hκ, hκ', hκκ'⟩
+  have hF : D.Fitted K := ⟨h, Or.inl hp, hJ, fun j _ => htt j, fun _ => one_pos, hκ, hκ', hκκ'⟩
   obtain ⟨B, c, σ, Cm, cm, Mf, cf, hB, hch⟩ := D.exists_fb_chains (R := ⊤) hF hρ1 hρ H hbr A q e
-  obtain ⟨Q, E, ω, hQ, hmap, hτ⟩ := exists_sched_consts h htime hρ1 (D.ctl_thetaStar H le_rfl) Cm cm
+  obtain ⟨Q, E, ω, hQ, hmap, hτ⟩ := exists_sched_consts hp htime hρ1 (D.ctl_thetaStar H le_rfl) Cm cm
   obtain ⟨c₀', C₀', hc₀', hC₀', Hs⟩ := chk_rate (R := ⊤) (E := D.withB B c) (hF.withB c hB) hρ1 hρ H hI σ
   set Z : ℝ := (|Mf| + 1) * Q with hZ
   have hZ1 : 1 ≤ Z := one_le_mul_of_one_le_of_one_le (by linarith [abs_nonneg Mf]) hQ

@@ -110,12 +110,13 @@ DYCK_POPULATION = Claim(
         "profile is one plus the summed refocusing-tree monomials of the first k instructions, over the smallest "
         "positive population pivot among them capped at one. Constants may depend on the gates, the family and rho; "
         "taking every profile with rho = size makes them uniform over all profiles when the pivot is null on every "
-        "profile or on none at each of the first k gates (automatic without scalars)."),
+        "profile or on none at each of the first k gates (automatic without scalars). Scalar maps are locally bounded "
+        "(part of admissibility) and either polynomially Lipschitz (PolyMaps) or the bound rho is bounded."),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {U : Usage C M L},
   Admissible U K → ∀ {ι : Type} (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ), k ≤ K →
-  (∀ i, size U k (N i) ≤ ρ i) → (∀ j < k, Branched U N ρ j) →
+  (PolyMaps U ∨ ∃ s, ∀ i, ρ i ≤ s) → (∀ i, size U k (N i) ≤ ρ i) → (∀ j < k, Branched U N ρ j) →
   Population U N ρ k ∧ ∀ t (ht : t < k), Backward U N ρ k t ht
 """,
 )
@@ -206,7 +207,7 @@ DYCK_RATE_UNIFORM = Claim(
     used_by="No rule reads it: P485 Theorem 3′, the quantitative rate at every positive profile with feedback scalars",
     statement=(
         "Convention II on an admissible simple finite prefix with L scalars, every scalar available by step K, "
-        "and a family of positive profiles N i with an inactivity radius r i (positive, at most one) around the "
+        "scalar maps polynomially Lipschitz, and a family of positive profiles N i with an inactivity radius r i (positive, at most one) around the "
         "population scalars of each profile within which a zero-pivot gate vanishes almost everywhere. Fix a "
         "class a, an envelope A (1 + ||u||)^q (2 + ||c||)^e, and the observables whose scalar dependence has "
         "a polynomial theta-jet under it "
@@ -223,7 +224,7 @@ DYCK_RATE_UNIFORM = Claim(
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {U : Usage C M L} {ι : Type}
   {N : ι → PosProfile C} {r : ι → ℝ},
-  Admissible U K → InactiveRadius U K N r →
+  Admissible U K → PolyMaps U → InactiveRadius U K N r →
   (∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K) → ∀ (a : C) (A : ℝ) (q e : ℕ),
   ∃ (cc c₀ : ℕ) (C₀ : ℝ), 0 < C₀ ∧ ∀ s : ℕ, ∃ K' : ℝ, ∀ κ : ℝ, 0 < κ → κ < 1 / 8 →
     ∀ F : ι → Observable K L, (∀ j, PolyJetBy A q e fun u θ => F j (u, θ)) → ∀ i : ι,
@@ -252,7 +253,7 @@ DYCK_RATE_SUBPOLY = Claim(
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {U : Usage C M L} {ι : Type}
   {N : ι → PosProfile C} {r : ι → ℝ},
-  Admissible U K → InactiveRadius U K N r →
+  Admissible U K → PolyMaps U → InactiveRadius U K N r →
   (∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K) → ∀ (a : C) (A : ℝ) (q e s : ℕ), ∃ K' : ℝ,
   ∀ {l : Filter ι},
   Filter.Tendsto (fun i => (minDim (N i).val : ℝ)) l Filter.atTop →
@@ -283,7 +284,7 @@ DYCK_FEEDBACK_RATE = Claim(
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {R : ℝ} {U : Usage C M L},
-  Admissible U K → Dich U K R → (∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K) → ∀ (c : C) {ε : ℝ}, 0 < ε →
+  Admissible U K → PolyMaps U → Dich U K R → (∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K) → ∀ (c : C) {ε : ℝ}, 0 < ε →
   ∀ F : PosProfile C → Observable K L,
   (∃ (A : ℝ) (q e : ℕ), ∀ n ∈ DyckRegion U K R, PolyJetBy A q e fun u θ => F n (u, θ)) →
   ∀ s : ℕ, ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K R, matsLaw M (Width n)

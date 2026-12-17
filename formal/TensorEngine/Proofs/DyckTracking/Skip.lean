@@ -45,7 +45,7 @@ lemma point_step (h : Admissible U K) (hk : k < K) (n : PosProfile C) :
     ∃ ρ, BoundedStep U (fun _ : Unit => n) ρ k := by
   have hbr : ∀ j < k+1, Branched U (fun _ : Unit => n) (fun _ => size U (k+1) n) j := fun j hj _ =>
     (h.pivot_nonneg (hj.trans_le (Nat.succ_le_of_lt hk)) n).eq_or_lt.imp (fun hz _ => hz.symm) fun hp _ => hp
-  exact ⟨_, (dyck_population h hbr (Nat.succ_le_of_lt hk) fun _ => le_rfl).steps k (Nat.lt_succ_self k)⟩
+  exact ⟨_, (dyck_population h (Or.inr ⟨size U (k+1) n, fun _ => le_rfl⟩) hbr (Nat.succ_le_of_lt hk) fun _ => le_rfl).steps k (Nat.lt_succ_self k)⟩
 
 /-- A population step with zero pivot appends the zero coordinate. -/
 lemma dead_extend (h : Admissible U K) (hk : k < K) (i : Region U K R) (hz : pivot U i.val k = 0) (u : Row k)

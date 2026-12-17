@@ -235,10 +235,12 @@ theorem rms_admissible : Admissible rmsUsage 2 where
       simp [eg, this]
   gate_jet := gate_jet
   moment_jet := moment_jet
-  map_lip ℓ Φ h := nomatch h
+  map_bdd ℓ Φ h := nomatch h
   simple a ha b hb hab := by
     simp only [Set.mem_Iio] at ha hb
     interval_cases a <;> interval_cases b <;> first | rfl | exact absurd hab (by decide)
+
+lemma polyMaps : PolyMaps rmsUsage := fun _ _ h => nomatch h
 
 lemma gate_eq_zero_iff {k : ℕ} (hk : k < 2) (u : Row k) (θ θ' : Row 1) :
     rmsUsage.skeleton.gate k u θ = 0 ↔ rmsUsage.skeleton.gate k u θ' = 0 := by

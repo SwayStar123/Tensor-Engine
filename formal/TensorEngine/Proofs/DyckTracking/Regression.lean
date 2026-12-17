@@ -32,19 +32,22 @@ abbrev gate₀ (U : Usage C M 0) (k : ℕ) (u : Row k) : ℝ := gate U k u 0
 /-- The population scalars after the first `k` instructions. -/
 abbrev thetaStar (n : PosProfile C) (k : ℕ) : Row L := (U.skeleton.pop (moving U n) k).θ
 
-/-- Gates and moments have θ-jets, scalar maps have polynomial growth and polynomially bounded difference quotients,
-and reads cover the actual dependencies of the gates: any reuse of matrices, simple or not. -/
+/-- Gates and moments have θ-jets, scalar maps are locally bounded, and reads cover the actual dependencies of the gates: any reuse of matrices, simple or not. -/
 structure Reusable (K : ℕ) : Prop where
   borel : U.skeleton.jointBorel K
   reads : ∀ k < K, ∀ (θ : Row L) (u v : Row k), (∀ i : Fin k, i.val ∈ U.reads k → u i = v i) →
     gate U k u θ = gate U k v θ
   gate_jet : ∀ k < K, PolyJet (gate U k)
   moment_jet : ∀ ℓ ψ, U.skeleton.scalar ℓ = .moment ψ → PolyJet fun u θ => ψ (u, θ)
-  map_lip : ∀ ℓ Φ, U.skeleton.scalar ℓ = .map Φ → PolyLip Φ
+  map_bdd : ∀ ℓ Φ, U.skeleton.scalar ℓ = .map Φ → LocBdd Φ
 
 /-- Reusable, with every matrix orientation used at most once on the executed prefix. -/
 structure Admissible (K : ℕ) : Prop extends Reusable U K where
   simple : simplePrefix U K
+
+/-- Scalar maps with polynomial growth and polynomially bounded difference quotients: the hypothesis of the polynomial
+size rates, in place of continuity at the centres. -/
+def PolyMaps : Prop := ∀ ℓ Φ, U.skeleton.scalar ℓ = .map Φ → PolyLip Φ
 
 /-- Scalars are never overwritten, so the norm of the population scalars grows with the prefix. -/
 lemma norm_thetaStar_le (n : PosProfile C) {t k : ℕ} (htk : t ≤ k) : ‖thetaStar U n t‖ ≤ ‖thetaStar U n k‖ := by
@@ -122,7 +125,7 @@ lemma Reusable.of_moment_free {U : Usage C M 0} (hr : MomentFreeRegular U.skelet
         reg := fun _ => trivial
         growth := fun u _ θ _ => by simpa [Subsingleton.elim θ 0] using hb u }⟩
   moment_jet ℓ := Fin.elim0 ℓ
-  map_lip ℓ := Fin.elim0 ℓ
+  map_bdd ℓ := Fin.elim0 ℓ
 
 section Gates
 

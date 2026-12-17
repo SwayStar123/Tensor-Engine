@@ -32,7 +32,7 @@ variable {L : ℕ} {U : Usage C M L}
 /-- P484 Theorem 3 on the Dyck region: with each gate inactive or active, every family of observables with a common
 polynomial θ-jet envelope, and the terminal scalars, track their population values at every order of the minimum
 width, uniformly over the region. -/
-theorem dyck_feedback_rate (h : Admissible U K) (hd : Dich U K R) (htime : ∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K)
+theorem dyck_feedback_rate (h : Admissible U K) (hp : PolyMaps U) (hd : Dich U K R) (htime : ∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K)
     (c : C) {ε : ℝ} (hε : 0 < ε) (F : PosProfile C → Observable K L)
     (hF : ∃ (A : ℝ) (q e : ℕ), ∀ n ∈ DyckRegion U K R, PolyJetBy A q e fun u θ => F n (u, θ)) (s : ℕ) :
     ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K R, matsLaw M (Width n)
@@ -44,7 +44,7 @@ theorem dyck_feedback_rate (h : Admissible U K) (hd : Dich U K R) (htime : ∀ �
   obtain ⟨ρ, hρ, hI⟩ := inactive_radius_of_dich h hd
   have hlim : Tendsto (fun i : Region U K R => (minDim i.val.val : ℝ))
       (comap (fun i : Region U K R => (minDim i.val.val : ℝ)) atTop) atTop := tendsto_comap
-  obtain ⟨K', hK'⟩ := dyck_rate_subpoly h hI htime c A q e s
+  obtain ⟨K', hK'⟩ := dyck_rate_subpoly h hp hI htime c A q e s
   have hev := hK' hlim
     (fun δ hδ => (tendsto_comap.eventually ((tendsto_rpow_atTop hδ).eventually_ge_atTop (max (r / ρ) 1))).mono
       fun i hi => (div_le_div_of_nonneg_right (hr i) hρ.le).trans ((le_max_left _ _).trans hi)) hε
@@ -70,7 +70,7 @@ theorem vardim_dyck_moment_free_rate (f : Observable K 0)
       {W | ε ≤ |U.skeleton.average .input n c f W - U.skeleton.realLimit (moving U n) c f|} ≤
         ENNReal.ofReal (B / (minDim n.val : ℝ)^s) := by
   obtain ⟨A,hA,p,hg⟩ := hg.exists_nonneg
-  obtain ⟨B, hB, hbd⟩ := dyck_feedback_rate h dich_zero (fun ℓ => ℓ.elim0) c hε (fun _ => f)
+  obtain ⟨B, hB, hbd⟩ := dyck_feedback_rate h (fun ℓ => ℓ.elim0) dich_zero (fun ℓ => ℓ.elim0) c hε (fun _ => f)
     ⟨A, p, 0, fun _ _ => polyJetBy_zero hm hg⟩ s
   exact ⟨B, hB, fun n hn => (measure_mono fun W hW => Or.inl hW).trans (hbd n hn)⟩
 

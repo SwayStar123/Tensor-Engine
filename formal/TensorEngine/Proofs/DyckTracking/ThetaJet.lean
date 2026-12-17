@@ -3,7 +3,7 @@ are controlled there; their cube form and the pull of cube jets into larger cube
 import TensorEngine.Proofs.DyckTracking.POsc
 
 open MeasureTheory Set Finset Real
-open scoped Classical
+open scoped Classical Topology
 
 noncomputable section
 
@@ -411,5 +411,25 @@ end POscCalc
 def PolyLip (Φ : Row L → ℝ) : Prop :=
   ∃ (A : ℝ) (e : ℕ), 0 ≤ A ∧ (∀ x, |Φ x| ≤ A * (1 + ‖x‖) ^ e) ∧
     ∀ x y, |Φ x - Φ y| ≤ A * (1 + ‖x‖ + ‖y‖) ^ e * ‖x - y‖
+
+/-- Every point has a neighbourhood on which the function is bounded. -/
+def LocBdd (Φ : Row L → ℝ) : Prop := ∀ x, ∃ V ∈ 𝓝 x, ∃ B, ∀ y ∈ V, |Φ y| ≤ B
+
+lemma PolyLip.locBdd {Φ : Row L → ℝ} (h : PolyLip Φ) : LocBdd Φ := by
+  obtain ⟨A, e, hA, hb, -⟩ := h
+  refine fun x => ⟨Metric.ball x 1, Metric.ball_mem_nhds x one_pos, A * (2 + ‖x‖) ^ e, fun y hy => ?_⟩
+  refine (hb y).trans (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) ?_ e) hA)
+  have h2 := (norm_sub_norm_le y x).trans (by simpa [dist_eq_norm] using (Metric.mem_ball.1 hy).le)
+  linarith
+
+/-- A locally bounded function is bounded on every compact set. -/
+lemma LocBdd.bddOn {Φ : Row L → ℝ} (h : LocBdd Φ) {S : Set (Row L)} (hS : IsCompact S) :
+    ∃ B, ∀ x ∈ S, |Φ x| ≤ B := by
+  refine hS.induction_on (p := fun S => ∃ B, ∀ x ∈ S, |Φ x| ≤ B) ⟨0, by simp⟩
+    (fun s t hst ⟨B, hB⟩ => ⟨B, fun x hx => hB x (hst hx)⟩)
+    (fun s t ⟨B, hB⟩ ⟨B', hB'⟩ => ⟨max B B', fun x hx => hx.elim (fun hx => (hB x hx).trans (le_max_left _ _))
+      fun hx => (hB' x hx).trans (le_max_right _ _)⟩) fun x _ => ?_
+  obtain ⟨V, hV, B, hB⟩ := h x
+  exact ⟨S ∩ V, inter_mem_nhdsWithin S hV, B, fun y hy => hB y hy.2⟩
 
 end TensorEngine.DyckTracking
