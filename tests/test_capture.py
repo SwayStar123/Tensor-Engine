@@ -617,6 +617,7 @@ def test_primitive_capture_laws_by_branch():
 
     class Scales(dict):
         assumptions = Assumptions()
+        axes = frozenset()          # the exponents' own axes (`capture.dominated`)
 
     def law(kind, laws, attrs=None, sizes=None, scales=None, assumptions=Assumptions()):
         sizes = sizes or [Mono()] * len(laws)
@@ -649,10 +650,11 @@ def test_primitive_capture_laws_by_branch():
     assert law("concat", [M, D], sizes=[Mono(), Mono()], scales={"x0": big, "x1": small}) is M
     envelope = mono_max([Mono.of(width=1), Mono.of(depth=1)])           # piecewise: no single power law
     assert law("concat", [D, M], scales={"x0": envelope, "x1": small}) is D
-    # the input selection squares the envelope scale like the law does: 2*max(w, d) leads 2*w, while the raw max(w, d)
-    # would cross 2*w
+    # the input selection squares the envelope scale like the law does: 2*max(w, d) leads 2*w on the depth ray only,
+    # so both are co-leading
     cat = SimpleNamespace(kind="concat", inputs=[tensor("x0"), tensor("x1")], attrs={})
-    assert of(cat).capture_inputs(cat, [D, M], {"x0": envelope, "x1": Mono.of(width=1)}) == (0,)
+    assert of(cat).capture_inputs(cat, [D, M], Scales({"x0": envelope, "x1": Mono.of(width=1)})) == (0, 1)
+    assert of(cat).capture_inputs(cat, [D, M], Scales({"x0": envelope, "x1": Mono.of(width=-1)})) == (0,)
 
 
 def test_delta_rule_capture_requires_joint_score_value_independence():
@@ -832,7 +834,8 @@ def test_dominated_mean_write_does_not_change_a_growing_diffuse_stream():
 
 def test_stream_premises_come_only_from_co_leading_writes():
     """A conditional subleading write does not make the carried stream conditional."""
-    for scale, expected in ((Mono.of(width=-1), ()), (Mono(), (JOINT_CAPTURE_INDEPENDENCE,))):
+    for scale, expected in ((Mono.of(width=-1, depth=-1), ()), (Mono.of(width=-1), (JOINT_CAPTURE_INDEPENDENCE,)),
+                            (Mono(), (JOINT_CAPTURE_INDEPENDENCE,))):     # width^-1: leads at a fixed width
         g = Graph()
         experts, width = g.dim("experts", base_size=1), g.dim("width", width=1)
         stream = g.stream(g.input("x", width, encoding="dense"), "stream", depth=Mono.of(depth=1))
@@ -922,14 +925,16 @@ def test_normalized_residual_capture_uses_difference_and_learned_step_scale():
     stream = g.residual(stream, mean, "write", scale=Mono(), normalized="step")
     g.loss(stream, CROSS_ENTROPY)
     scales = {name: Mono() for name in g.tensors}
-    scales["mean"] = Mono.of(width=-1)
-    laws = input_laws(g, scales, param_scales={"step": Mono.of(width=-1)})
+    small = Mono.of(width=-1, depth=-1)
+    scales["mean"] = small
+    laws = input_laws(g, scales, param_scales={"step": small}, param_inits={"step": small})
     assert laws["mean"] is Law.MEAN
     assert laws["write"] is Law.DIFFUSE
     assert laws["stream"] is Law.DIFFUSE
 
     # Once a leading write makes the typical stream mean-carrying, its subtraction can cancel the branch mean.
-    laws = input_laws(g, {name: Mono() for name in g.tensors}, param_scales={"step": Mono.of(width=1)})
+    laws = input_laws(g, {name: Mono() for name in g.tensors}, param_scales={"step": Mono.of(width=1)},
+                      param_inits={"step": Mono.of(width=1)})
     assert laws["write"] is Law.UNKNOWN
     assert laws["stream"] is Law.UNKNOWN
 
