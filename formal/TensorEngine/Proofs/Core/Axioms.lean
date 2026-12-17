@@ -39,6 +39,7 @@ namespace TensorEngine.Core
 
 #print axioms Transport.analyse_sound
 #print axioms Transport.separate_sound
+#print axioms Transport.fixes_sound
 #print axioms signLog_sound
 #print axioms Scalar.denominator_sound
 #print axioms Scalar.statistic_sound

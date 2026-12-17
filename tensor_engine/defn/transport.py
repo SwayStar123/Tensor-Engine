@@ -67,18 +67,26 @@ def positions(t):
     return tuple(l for l in t.labels if l.sort not in (term.FEATURE, term.ENTRIES))
 
 
+@lru_cache(maxsize=256)
+def _fixes(before, after):
+    wire = ("transport.fixes", len(before), *before, len(after), *after)
+    return core.ask(" ".join(map(str, wire))) == "true"
+
+
+@fact
 def _same_positions(source, out):
-    if positions(source) == positions(out):
-        return True
-    if not isinstance(out, term.Move) or not isinstance(out.ix, term.Radix):
-        return False
-    # A row-major view of positions alone, e.g. (B,C,1,1) -> (B,1,C).
-    ix = out.ix
-    if any(l.sort != term.POSITION for l in (*ix.axes, *ix.outs)):
-        return False
-    if tuple(l for l in source.labels if l not in ix.axes) != tuple(l for l in out.labels if l not in ix.outs):
-        return False
-    return (len(ix.axes) == len(ix.outs) == 1 or bool(ix.extents) and all(n == 1 for n in ix.extents))
+    ids, units = {}, set()
+    if isinstance(out, term.Move) and isinstance(ix := out.ix, term.Radix) and out.args == (source,):
+        if all(l.sort == term.POSITION for l in (*ix.axes, *ix.outs)):
+            if ix.extents and all(n == 1 for n in ix.extents):
+                units.update((*ix.axes, *ix.outs))  # equal product at a valid reshape: all singletons
+            elif len(ix.axes) == len(ix.outs) == 1:
+                ids[ix.axes[0]] = ids[ix.outs[0]] = 1
+
+    def encode(t):
+        return tuple(0 if l.sort == term.FEATURE else ids.setdefault(l, len(ids) + 1)
+                     for l in t.labels if l not in units)
+    return _fixes(encode(source), encode(out))
 
 
 def held_coordinates(op, defn, held):
@@ -88,11 +96,11 @@ def held_coordinates(op, defn, held):
     source, out = view.source, defn.out
     if any(isinstance(t, term.Move) and isinstance(t.ix, term.Mod) for t in term.walk(out)):
         return None
-    if not _same_positions(source, out) or len(set(source.labels)) != len(source.labels):
+    if len(set(source.labels)) != len(source.labels):
         return None
     if not any(isinstance(t, term.Move) and isinstance(t.ix, term.Radix) for t in term.walk(out)):
         return held
-    if any(l.sort == term.STORAGE for l in source.labels):
+    if any(l.sort == term.STORAGE for l in source.labels) or not _same_positions(source, out):
         return None
     x, y = op.inputs[source.index], op.output
     digits = dict(zip(feature_labels(x, source.labels), held, strict=True))

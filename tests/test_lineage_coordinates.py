@@ -136,3 +136,26 @@ def test_overlapping_pieces_repeat_along_an_axis_unless_it_has_one_entry():
     source = lineage.source("b", ("n", "m"))
     both = lineage.merged([source, lineage.copied(source, (1, 0))])
     assert [lineage.repeated_along(both, 0, extent) for extent in (None, 2, 1)] == [["b"], ["b"], []]
+
+
+def test_equal_length_position_and_feature_axes_are_not_interchangeable():
+    """The core receives physical slots, not just the ordered list of position labels."""
+    from types import SimpleNamespace
+
+    import torch
+
+    from tensor_engine.affine_lineage import identically_zero
+    from tensor_engine.exponents import ONE
+    from tensor_engine.graph import Graph
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", 2, d)
+    data = torch.arange(4).reshape(1, 2, 2)
+    for name, order in (("same", (0, 1, 2)), ("swap", (0, 2, 1))):
+        y = g.reshape(x, x.dims, name, order=order)
+        diff = g.add(x, g.scale(y, factor=ONE, base_factor=-1))
+        value = of(y.producer).run(y.producer, [data], None, SimpleNamespace(size=lambda dim: dim.extent))
+        assert identically_zero(diff) == torch.equal(data, value)

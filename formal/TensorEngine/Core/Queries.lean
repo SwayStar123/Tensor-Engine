@@ -52,6 +52,7 @@ def proved : List (String × List String) :=
    ("scalar", ["TensorEngine.Core.Scalar.analyze_sound", "TensorEngine.Core.Scalar.facts_sound",
      "TensorEngine.Core.Scalar.keeps_sound", "TensorEngine.Core.Scalar.softmax_safe"]),
    ("transport", ["TensorEngine.Core.Transport.analyse_sound"]),
+   ("transport.fixes", ["TensorEngine.Core.Transport.fixes_sound"]),
    ("separate", ["TensorEngine.Core.Transport.separate_sound"]),
    ("scalar.pass", ["TensorEngine.Core.Scalar.resolve_sound"]),
    ("scalar.keys", ["TensorEngine.Core.Scalar.keyReply_sound"]),
@@ -104,6 +105,10 @@ def query (request : String) : Except String String :=
   let tokens : List String := Protocol.tokens request
   match tokens.head? with
     | some "transport" => Transport.answer tokens.tail
+    | some "transport.fixes" => (do
+        let src ← Protocol.ids
+        let dst ← Protocol.ids
+        pure (toString (Transport.fixes src dst)) : Protocol.Parser String).run' tokens.tail
     | some "separate" => (do
         let n ← Protocol.nat
         let parts ← Protocol.ids

@@ -53,4 +53,12 @@ theorem separate_sound {n : Nat} {parts : List Nat} (h : separate n parts)
   simp only [separate, decide_eq_true_eq] at h
   simp [h, part.isLt]
 
+/-- Each position coordinate read by a held map has its original storage slot, in both
+    directions. The encoder omits singleton positions and supplies the radix renamings. -/
+theorem fixes_sound {src dst : List Nat} (h : fixes src dst) {l : Nat} (hl : l ≠ 0) (i : Nat) :
+    src[i]? = some l ↔ dst[i]? = some l := by
+  have eq : placed src = placed dst := of_decide_eq_true h
+  have mem : (l, i) ∈ placed src ↔ (l, i) ∈ placed dst := by rw [eq]
+  simpa [placed, List.mk_mem_zipIdx_iff_getElem?, hl] using mem
+
 end TensorEngine.Core.Transport
