@@ -266,20 +266,13 @@ def _carries(op: Op, prim, slot: int, axis: int) -> bool:
     return prim.local_along(op, dim, slot) is True or slot == 0 and dim in prim.sign_equivariant(op)
 
 
-def init_passes(op: Op) -> int | None:
-    """The input a zero-initialised added parameter passes (x + 0 = x at init), else None."""
-    from .primitives import of
-    p = op.param
-    ok = p is not None and of(op).adds_param and p.zero_init and p.pretrained is None and not op.value_mapped
-    return 0 if ok else None
-
-
-def init_odd_slots(op: Op) -> tuple:
-    """The slots (input indices, `PARAM`) the output is odd in at init, each alone (`Primitive.odd_slots`), and the
-    input a zero-initialised added parameter passes."""
+def carry_slots(op: Op) -> tuple:
+    """The slots (input indices, `PARAM`) a slice fact may read the output odd in at init, each alone: those declared odd
+    (`Primitive.odd_slots`) and input 0 of an op adding its parameter, which the core takes only where it decides that
+    parameter zero (`GOp.passes`)."""
     from .primitives import of
     odd = tuple(of(op).odd_slots(op))
-    return odd + ((0,) if init_passes(op) == 0 and 0 not in odd else ())
+    return odd + ((0,) if of(op).adds_param and 0 not in odd else ())
 
 
 def _pairs(op: Op, prim, slot: int, axis: int) -> bool:
@@ -304,7 +297,7 @@ def slice_carries(op: Op) -> tuple[tuple[int, tuple[int, int] | None], ...]:
     """Per output axis, the slots whose slice it carries where that slot alone reads the flip (the certificate's
     `carry`, `Core/Slices.lean`): its parameter (None) where the axis is linked to a parameter axis, an input's axis
     (slot, axis) where `_carries`, in pairs (`_pairs`, `slice_blocks`) or regrouped (`slice_regroups`); either odd in
-    that slot at init (`init_odd_slots`)."""
+    that slot at init (`carry_slots`)."""
     from .primitives import of
     from .primitives.base import PARAM, linked_slots
     prim = of(op)
@@ -312,7 +305,7 @@ def slice_carries(op: Op) -> tuple[tuple[int, tuple[int, int] | None], ...]:
         links = linked_slots(op, prim.axis_links(op))
     except UnlinkedAxes:
         return ()
-    odd = set(init_odd_slots(op))
+    odd = set(carry_slots(op))
     out = []
     for k in range(len(op.output.dims)):
         linked = links.get(("out", k), ())
@@ -354,7 +347,7 @@ def slice_regroups(op: Op) -> tuple[int, ...]:
     """The output axes whose carry regroups coordinates (`Primitive.regroups`): only a one-coordinate slice passes
     (the certificate's `regroup`, `Core/Slices.lean`)."""
     from .primitives import of
-    return tuple(k for k, slot, _ in of(op).regroups(op) if slot in init_odd_slots(op))
+    return tuple(k for k, slot, _ in of(op).regroups(op) if slot in carry_slots(op))
 
 
 def _uncorrelated(op: Op, prim, sliced: dict, sliced_in: dict) -> frozenset[int]:
@@ -441,6 +434,29 @@ def symmetric_input(facts: Facts, op: Op) -> Passed:
     """The op's input is symmetric entry by entry (`Facts.symmetric`) and not grown: a grown part (a bias) may shift
     it."""
     return op.inputs[0].name not in facts.grown and facts.symmetric(op.inputs[0])
+
+
+ROUNDING = 1e-12     # a float mean this close to 0 may be an exact cancellation: undecided
+
+
+def offset_mean(facts: Facts, op: Op) -> bool | None:
+    """Whether an offset's constant c keeps its input's mean (c E[x] >= 0, `assumptions.OFFSET_MEAN_KEPT`): True where
+    E[x] is 0 (`symmetric_input`, `conditional_mean`) or of c's sign (derived, or an entry floor or ceiling on c's
+    side), False where a derived mean or a positive floor opposes c, None where undecided (a table's c, an underived
+    mean, a derived mean within rounding of 0, or a grown input: its mean at init says nothing of the size the rules
+    read it at)."""
+    from .primitives.base import POSITIVE, conditional_mean, entry_ceiling, entry_floor  # cycle: primitives import measurable
+    x, c = op.inputs[0], op.attrs.get("value")
+    mean = None if x.name in facts.grown else 0.0 if facts.symmetric(x) else conditional_mean(x)
+    if mean == 0.0 or c == 0:
+        return True
+    if c is None:
+        return None
+    if mean is not None:
+        return None if abs(mean) <= ROUNDING else c * mean > 0
+    if c < 0 and entry_floor(x) == POSITIVE:
+        return False
+    return True if (entry_floor(x) if c > 0 else entry_ceiling(x)) else None
 
 
 def selects_once(facts: Facts, op: Op) -> Passed:

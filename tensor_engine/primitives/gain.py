@@ -5,10 +5,10 @@ from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (first_order, init_gain, CARRIES, NARROWED, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence, OwnGains,
+from .base import (init_gain, NARROWED, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence,
                    Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, mapped_parameter,
                    param_along, passes, per_entry_support, refuse_unknown_gain, rescaled,
-                   sign_symmetric_draw, unit_start, unknown_value, use_positions, weight_gradient, NONNEGATIVE,
+                   sign_symmetric_draw, unit_start, unknown_value, NONNEGATIVE,
                    multiplied_ceiling)
 
 
@@ -42,11 +42,8 @@ class Gain(BaseValue, Primitive):
     keeps_span = True         # a diagonal map (`linear.span_rank`)
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     sums = Sums.DECLARED
-    first_step_profile = CARRIES  # `Stat.profile`: elementwise
     equivariant = True
-    affine = True
     constant_param = True                   # starts at ones
 
     builders = ("gain",)
@@ -76,9 +73,6 @@ class Gain(BaseValue, Primitive):
         return graph._op(Gain.kind, (x,), x.dims, name, param=p,
                          uses=graph._parameter_uses(x, dims, name=name), **attrs)
 
-    def sum_rule(self, op, d):
-        """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
-        return (weight_gradient(op, d, use_positions(op, d.graph)),) if op.param.trainable else ()
 
     def entry_tail(self, op, tails):
         # x * w, w at init a constant times a derived scale (`init`, a traced "const": `derived_scale_tail`) or a
@@ -128,9 +122,6 @@ class Gain(BaseValue, Primitive):
 
     def dependence(self, op):
         return Dependence()     # its input times a parameter independent of it at init
-
-    def own_gains(self, op):
-        return OwnGains(lambda xs, y, a: (a.param(op),))
 
     # ----- structural zeros: x * w ---------------------------------------------------------------------------------
     def invariance(self, op, out, copies):

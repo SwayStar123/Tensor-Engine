@@ -738,7 +738,9 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [readout_stack/SGD joint ray: the stream-gradient miss was a step-1 row read at the steady scale](findings_log.md#2026-12-16--readout_stacksgd-joint-ray-the-stream-gradient-miss-was-a-step-1-row-read-at-the-steady-scale)
+- [An exactly cancelling sum was read under a noncancellation premise](findings_log.md#2026-12-16--an-exactly-cancelling-sum-was-read-under-a-noncancellation-premise)
+- [Non-lazy premises on readout_stack hold only past a width-growing horizon (open); step-1 gradient rows two-sided](findings_log.md#2026-12-16--non-lazy-premises-on-readout_stack-hold-only-past-a-width-growing-horizon-open-step-1-gradient-rows-two-sided)
+- (its conformance fix replaced by the entry above) [readout_stack/SGD joint ray: the stream-gradient miss was a step-1 row read at the steady scale](findings_log.md#2026-12-16--readout_stacksgd-joint-ray-the-stream-gradient-miss-was-a-step-1-row-read-at-the-steady-scale)
 - [Four Lean hypotheses no declared premise covers at a shipped read (open)](findings_log.md#2026-12-16--four-lean-hypotheses-no-declared-premise-covers-at-a-shipped-read-open)
 - (re-attributed by the entry above: the miss is the steady reading of a step-1 row; the laziness stands) [Zero-init writes add as L over depth; joint-ray rules lazy by the stream gradient's miss](findings_log.md#2026-12-14--zero-init-writes-add-as-l-over-depth-joint-ray-rules-lazy-by-the-stream-gradients-miss)
 - [The attained re-run's dropped roles move non-lazy members to stated (open)](findings_log.md#2026-12-14--the-attained-re-runs-dropped-roles-move-non-lazy-members-to-stated-open)

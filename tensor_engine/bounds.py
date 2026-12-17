@@ -48,7 +48,7 @@ class Bound:
 
 
 def bounds(d, grads, axis: str, first_step, pooled: Collection | None = None, source=None,
-           stepped=None, initial=None) -> dict[tuple[str, str], Bound]:
+           stepped=None) -> dict[tuple[str, str], Bound]:
     """(quantity, name) -> its `Bound` along ``axis``: the exponents that are one-sided there, read off the bound types
     (`bound_types.quantity_types`) of the changes of ``d`` (at a first step its step-1 reading,
     `validate.first_step_reading`) and the gradients of ``grads`` (``d`` at the gradient scale compared), early reads,
@@ -57,8 +57,7 @@ def bounds(d, grads, axis: str, first_step, pooled: Collection | None = None, so
     ``axis`` (`Executed.varying`), the only ones an early read lifts; None: the derivation's rows, unmeasured.
     ``source``: the model's derivation whose step-1 gradient orders `_unbuilt` reads (default ``d``); ``stepped``: the
     executed optimizer where the update compared is step 1 at any counts (default ``first_step``:
-    `validate.Executed.stepped`); ``initial``: the init reading of gradient rows measured at init but compared at
-    ``grads``' training scale (`_init_gradients`), None where there are none."""
+    `validate.Executed.stepped`)."""
     typed = {**quantity_types(d, ("delta",)), **quantity_types(grads, ("grad", "param"))}
     reads = _early_reads(d.graph, axis)
     if pooled is not None:
@@ -73,23 +72,7 @@ def bounds(d, grads, axis: str, first_step, pooled: Collection | None = None, so
     if stepped is not None:
         for key, bound in _unbuilt_alignment(d, axis, stepped, d if source is None else source).items():
             found[key] = _merged(key, found[key], bound, axis) if key in found else bound
-    for key, bound in (_init_gradients(grads, initial, axis) if initial is not None else {}).items():
-        found[key] = _merged(key, found[key], bound, axis) if key in found else bound
     return found
-
-
-def _init_gradients(grads, initial, axis: str) -> dict[tuple[str, str], Bound]:
-    """The gradient rows measured at init and compared at a training-scale reading that grows faster along ``axis``
-    than their init reading (`onset.init_reading`): the measurement is the init one, so the training exponent is an
-    upper bound floored at it (a gradient at init has not built the correlated sums the training scale reads)."""
-    one = {axis: Fraction(1)}
-    rows = [("grad", name, scale, initial.grad.get(name)) for name, scale in grads.grad.items()]
-    rows += [("param", name, p.grad, initial.params[name].grad) for name, p in grads.params.items()
-             if name in initial.params]
-    why = "a gradient measured at init, compared at its training-scale reading: the init reading floors it"
-    return {(quantity, name): Bound(UPPER, why, floor=Mono.of(**{axis: init.at(one)}))
-            for quantity, name, trained, init in rows
-            if trained is not None and init is not None and init.at(one) < trained.at(one)}
 
 
 def _merged(key, a: Bound, b: Bound, axis: str | None = None) -> Bound:

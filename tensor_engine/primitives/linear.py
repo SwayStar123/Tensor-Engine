@@ -27,7 +27,7 @@ from ..defn.matrix import (
     DELTA, DENSE_POSITIONS as DENSE_POSITIONS, FAN_IN, FAN_OUT, FORWARD, GAINS as GAINS, OWN_GAINS as OWN_GAINS,
     PARAM_ACTIVATION, POSITIONS, PREFIX as PREFIX, READS_M as READS_M, SPLIT_DELTA as SPLIT_DELTA,
     _USED_FAN_IN as _USED_FAN_IN)
-from .base import (first_order, EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
+from .base import (EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
                    InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
                    fresh_use, gradient_formed, linked_slots, normalised_over, param_along, passes, per_entry_support,
                    rescaled, sign_symmetric_draw, stored_std, unknown_value, use_positions, weight_gradient, weight_std)
@@ -128,8 +128,13 @@ def _convolve(op, x, w, ctx):
 
 
 def _matmul(op, x, w, ctx):
-    """A position-wise use's kernel: `torch_ops.embedding` (its recorded options), else `torch_ops.linear`."""
+    """A position-wise use's kernel: `torch_ops.grouped` of a stack of members, `torch_ops.embedding` (its recorded
+    options), else `torch_ops.linear`."""
     from .. import torch_ops
+    p = op.param
+    if "batched" in op.attrs:
+        return torch_ops.grouped(x, w, len(p.group_dims), len(p.out_dims), len(p.in_dims), op.attrs["batched"],
+                                 ctx.factor(op))
     transpose = bool(op.attrs.get("execution_transpose", op.attrs.get("transpose")))
     options = op.attrs.get("embedding")
     if options is not None:
@@ -142,7 +147,6 @@ class MatrixUse(Primitive):
     """y = k W x per matrix or member: the rules `Linear` and `Grouped` share."""
     sums = Sums.DECLARED
     equivariant = True
-    affine = True
     output_factor = True
 
     def vanishing_order(self, op, orders, n):
@@ -177,6 +181,57 @@ class MatrixUse(Primitive):
         return tuple(swap.get(axis, axis) if isinstance(axis, Dim) else axis for axis in layout)
 
     own_stated = matrix.stated
+
+    def defn(self, op):
+        """factor W x over the side it reads (a transposed use: its out dims), a convolution's over each output
+        position's window; a routed member's group label counts its selected members."""
+        p, x = op.param, op.inputs[0]
+        over = op.attrs.get("support_over")
+        transpose = bool(op.attrs.get("transpose"))
+        kernel = op.attrs.get("kernel")
+        dims = {side: getattr(p, side) for side in ("group_dims", "out_dims", "in_dims")}
+        if kernel is None:      # its sides: its input's / output's trailing dims (a raw view reads a parameter block)
+            for side, t in zip(("out_dims", "in_dims") if transpose else ("in_dims", "out_dims"), (x, op.output)):
+                if len(t.dims) < len(dims[side]):
+                    raise ValueError(f"{op.output.name}: {t.name} has fewer dims than the parameter's {side}")
+                dims[side] = t.dims[len(t.dims) - len(dims[side]):]
+        sides = {}
+        for side, ds in dims.items():       # a routed group can share a dim name with an independent feature axis
+            routed = not p.group_dims or side == "group_dims"
+            sides[side] = tuple(term.feature(d, f"/{side}{j}", op.attrs["support"] if routed and d == over else None)
+                                for j, d in enumerate(ds))
+        w = term.Param(sum(sides.values(), ()), tuple((side, j) for side, labels in sides.items()
+                                                      for j in range(len(labels))))
+        read, other = (sides["out_dims"], sides["in_dims"]) if transpose else (sides["in_dims"], sides["out_dims"])
+        group = sides["group_dims"] if "batched" in op.attrs else ()
+        if kernel is not None:          # (batch, channels, *space): each position's window of the kernel's taps
+            channels = group + read[:-1]
+            spatial_attrs = op.attrs.get("spatial")
+            space = term.positions(len(spatial_attrs["kernel_size"])) if spatial_attrs else (term.P,)
+            labels = (term.B, *channels, *space)
+            if group:
+                packed = term.Label("channels_in", term.FEATURE, extent=("mul", *x.dims), packed=channels)
+                xs = term.move(labels, term.Radix((packed,), channels), term.Input((term.B, packed, *space), 0))
+            else:
+                xs = term.Input(labels, 0)
+            patches = term.patches(xs, read[-1], spatial_attrs)
+            y = term.ein((term.B, *group, *other, *space), patches, w, name="forward")
+            if group:
+                packed = term.Label("channels_out", term.FEATURE, extent=("mul", *op.output.dims),
+                                    packed=group + other)
+                y = term.move((term.B, packed, *space), term.Radix(group + other, (packed,)), y)
+            return term.Defn(term.co("mul", y, term.Fac()), lambda xs, w_, ctx: _convolve(op, xs[0], w_, ctx))
+        operands = group + read if op.attrs.get("batched") else read
+        prefix = tuple(term.feature(d, f"@{k}") for k, d in enumerate(x.dims[:len(x.dims) - len(operands)]))
+        lookup = is_lookup_input(x)
+        ins, outs = term.laid_out(x, prefix + operands), term.laid_out(op.output, prefix + group + other)
+        if [lab for lab in ins if lab.sort != term.FEATURE] != [lab for lab in outs if lab.sort != term.FEATURE]:
+            ins = (term.B, term.P, *prefix, *operands)      # position-wise all the same
+            outs = (term.B, term.P, *prefix, *group, *other)
+        xs_ = term.Input(ins, 0, lookup)
+        y = term.ein(outs, xs_, w, name="forward")
+        return term.Defn(term.co("mul", y, term.Fac()), lambda xs, w_, ctx: _matmul(op, xs[0], w_, ctx),
+                         origins=() if p.zero_init else (0,))
 
     def certificates(self, op):
         return {s: measurable.independent_where_read for s in (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE)}
@@ -281,15 +336,6 @@ class MatrixUse(Primitive):
         padding = (op.attrs.get("spatial") or {}).get("padding", "valid")
         pads = padding != "valid" and (padding == "same" or any(amount > 0 for amount in padding))
         return [passes(out, () if pads else {POSITION})] + [passes(out)] * (op.param is not None)
-
-    def forward_zero(self, op, z, pz):
-        return z[0] or pz
-
-    def backward_zero(self, op, z, pz):
-        return [bool(pz)], z[0]
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return (dp and not z1[0]) or (not pz0 and d[0])        # dW x1 + W0 dx
 
     # ----- parities ------------------------------------------------------------------------------------------------
     def init_parity(self, op, xs, sweep):
@@ -485,11 +531,9 @@ class Linear(BaseValue, InitRows, MatrixUse):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
-    first_step_profile = MAPS  # `Stat.profile`: its random map flattens it; the gradient law reads it per row
 
-    def keeps_entries(self, op):
-        return False
+    def first_step_profile(self, op):
+        return MAPS     # `Stat.profile`: its random map flattens it; the gradient law reads it per row
 
     def refreshed_positions(self, op, coherent):
         """Its builder counts its prefix into P_eff: each coherent growing prefix axis one position (``common_part``),
@@ -520,52 +564,6 @@ class Linear(BaseValue, InitRows, MatrixUse):
 
     def gradient_outer_product(self, op):
         return self.gradient_support(op) in ("full", "columns")
-
-    def defn(self, op):
-        """factor W x over the side it reads (a transposed use: its out dims), a convolution's over each output
-        position's window; a routed member's group label counts its selected members."""
-        p, x = op.param, op.inputs[0]
-        over = op.attrs.get("support_over")
-        transpose = bool(op.attrs.get("transpose"))
-        kernel = op.attrs.get("kernel")
-        dims = {side: getattr(p, side) for side in ("group_dims", "out_dims", "in_dims")}
-        if kernel is None:      # its sides: its input's / output's trailing dims (a raw view reads a parameter block)
-            for side, t in zip(("out_dims", "in_dims") if transpose else ("in_dims", "out_dims"), (x, op.output)):
-                if len(t.dims) < len(dims[side]):
-                    raise ValueError(f"{op.output.name}: {t.name} has fewer dims than the parameter's {side}")
-                dims[side] = t.dims[len(t.dims) - len(dims[side]):]
-        sides = {side: tuple(term.feature(d, f"/{side}{j}", op.attrs["support"] if d == over else None)
-                             for j, d in enumerate(ds)) for side, ds in dims.items()}
-        w = term.Param(sum(sides.values(), ()), tuple((side, j) for side, labels in sides.items()
-                                                      for j in range(len(labels))))
-        read, other = (sides["out_dims"], sides["in_dims"]) if transpose else (sides["in_dims"], sides["out_dims"])
-        group = sides["group_dims"] if "batched" in op.attrs else ()
-        if kernel is not None:          # (batch, channels, *space): each position's window of the kernel's taps
-            channels = group + read[:-1]
-            spatial_attrs = op.attrs.get("spatial")
-            space = term.positions(len(spatial_attrs["kernel_size"])) if spatial_attrs else (term.P,)
-            labels = (term.B, *channels, *space)
-            if group:
-                packed = term.Label("channels_in", term.FEATURE, extent=("mul", *x.dims), packed=channels)
-                xs = term.move(labels, term.Radix((packed,), channels), term.Input((term.B, packed, *space), 0))
-            else:
-                xs = term.Input(labels, 0)
-            patches = term.patches(xs, read[-1], spatial_attrs)
-            y = term.ein((term.B, *group, *other, *space), patches, w, name="forward")
-            if group:
-                packed = term.Label("channels_out", term.FEATURE, extent=("mul", *op.output.dims),
-                                    packed=group + other)
-                y = term.move((term.B, packed, *space), term.Radix(group + other, (packed,)), y)
-            return term.Defn(term.co("mul", y, term.Fac()), lambda xs, w_, ctx: _convolve(op, xs[0], w_, ctx))
-        prefix = tuple(term.feature(d, f"@{k}") for k, d in enumerate(x.dims[:len(x.dims) - len(read)]))
-        lookup = is_lookup_input(x)
-        ins, outs = term.laid_out(x, prefix + read), term.laid_out(op.output, prefix + other)
-        if [lab for lab in ins if lab.sort != term.FEATURE] != [lab for lab in outs if lab.sort != term.FEATURE]:
-            ins, outs = (term.B, term.P, *prefix, *read), (term.B, term.P, *prefix, *other)   # position-wise all the same
-        xs_ = term.Input(ins, 0, lookup)
-        y = term.ein(outs, xs_, w, name="forward")
-        return term.Defn(term.co("mul", y, term.Fac()), lambda xs, w_, ctx: _matmul(op, xs[0], w_, ctx),
-                         origins=() if p.zero_init else (0,))
 
     builders = ("linear", "conv")
 
