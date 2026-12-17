@@ -351,6 +351,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       witness conjunct and `Scope` field. Still to do: the end-to-end consumer of `GateOpen` / `step1_gram_pos`. Gates
       outside it (zero-law trained biases, untrained matrices with a non-column pre-activation) stay unproved.
       `gateFresh_refuses` does not pin which conjunct refuses (pair it with a near-identical accepted program).
+      `unshared_refuses` and `kinkFree_refuses` do not state that the other conjuncts hold.
     - The witness test hard-codes the conjunct names; derive them from the core if the list grows.
     - Backward lift across the feasible set (O34): pieces 1, 2, 3a (`NetsorGain`: exact gain on `bwdHom` chains,
       `out_cv`, `bwdLimitOps_lift_bounded`) and 3b (`ub` lines: a form's bound over the whole feasible set, verdict

@@ -143,8 +143,8 @@ theorem Prog.pre1_noAtom (h : p.Env μ) (hfr : ∀ k < p.forward, p.fwdFresh k =
   exact stdPi_aff_zero_null t (p.evT_meas h haK _) haff
     (p.pre0_noAtom h.unshared h.gaussFwd h.kappa hKa (Expr.gauss_mono hbF hx)) h0
 
-/-- For `Prog.TrainNoKink`: a row whose relu VJPs read Gaussian, freshly moved pre-activations, read at step 1 at a stage above the step-1
-    forward G-vars it reads, hits no kink. -/
+/-- For `Prog.TrainNoKink`: a row whose relu VJPs read Gaussian, freshly moved pre-activations, read at step 1 at a
+    stage above the step-1 forward G-vars it reads, hits no kink. -/
 theorem Prog.ae_not_kinked1 (h : p.Env μ) (hK : p.kinkFree = true) (hfr : ∀ k < p.forward, p.fwdFresh k = true)
     (hη : (∀ q < p.params.length, 0 < μ.η q) ∨ ∀ q < p.params.length, μ.η q < 0) {a b : ℕ} (hbF : b ≤ p.forward)
     (hKa : (p.denote μ).K ≤ a) (haK : a ≤ (p.trained μ).K) (hba : p.bnd μ.dOut 2 1 b false ≤ a)
