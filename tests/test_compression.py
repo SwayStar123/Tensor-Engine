@@ -1104,6 +1104,18 @@ def test_hidden_transfer_uses_the_executed_product_and_divisor():
     assert p.hidden_after(scale, ZERO) is None and p.run(scale, [data], None, ctx)[1].isnan()
 
 
+def test_concatenating_weight_rows_uses_the_executed_join_axis():
+    """The first half witnesses a key for every query only when joining keys, even after normalisation."""
+    g, masked, _, _, heads = _window_graph()
+    weights = g.softmax(masked, "p", mask="none")
+    dropped = g.dropout(weights, 0.2, "drop")
+    x = torch.eye(2).reshape(1, 2, 2, 1)
+    for name, axis in (("default", None), ("queries", 1), ("keys", 2)):
+        op = g.concat([weights, dropped], (heads,), name, along="positions", physical_axis=axis).producer
+        actual = of(op).run(op, [x, torch.zeros_like(x)], None, None)
+        assert of(op).visible_keys(op).empty == bool((actual == 0).all(2).any())
+
+
 def test_a_sink_can_leave_no_ordinary_weight_even_with_a_visible_key():
     g, masked, _, _, _ = _window_graph()
     op = g.sink_softmax(masked, "p").producer

@@ -20,7 +20,7 @@ from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, 
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
 from ..index_maps import IndexMap, Map
 from .base import (MAPS, MOVES_COORDINATES, SHIFTS, Dependence, Primitive, Sums, UnsupportedFirstStepError,
-                   attr_axes, equal, own_sum, pairwise_contractions, passes, rescaled)
+                   attr_axes, equal, own_sum, laid_out_pairwise, passes, rescaled)
 from .dependence import Gather
 from .keymask import Visibility
 from .softmax import noted_visibility
@@ -348,7 +348,7 @@ class Concat(Gather, Primitive):
         rank = _rank(op.inputs[0])
         features = tuple(term.Label(f"feature{k}", term.FEATURE, dim) for k, dim in enumerate(op.output.dims))
         n = rank - len(features)
-        pairwise = n == 3 and pairwise_contractions(op.inputs[0])
+        pairwise = n == 3 and laid_out_pairwise(op.inputs[0])
         lead = (term.B, *(term.Label(f"p{k}", term.KEY if k == 2 and pairwise else term.POSITION)
                           for k in range(1, n)))
         if op.attrs["along"] == "positions":
@@ -489,5 +489,5 @@ def _joined_axis(op, rank: int) -> int:
 def _rank(t) -> int:
     """``t``'s executed rank: its recorded layout's, else `GraphModel`'s (batch, positions, *dims), a pairwise
     tensor's keys after its queries."""
-    layout = t.physical_layout
-    return len(layout) if layout is not None else (3 if pairwise_contractions(t) else 2) + len(t.dims)
+    layout = term.placement(t)
+    return len(layout) if layout is not None else (3 if laid_out_pairwise(t) else 2) + len(t.dims)
