@@ -65,20 +65,21 @@ def dual_step_identity : Prop :=
     ∑ i, ∑ j, (U * Matrix.diagonal s * Matrix.transpose V) i j
         * (Real.sqrt ((m : ℝ) / n) • (U * Matrix.transpose V)) i j
       = Real.sqrt ((m : ℝ) / n) * ∑ k, s k ∧
-    ∀ D : Matrix (Fin m) (Fin n) ℝ, (∀ k, 0 ≤ s k) →
+    ∀ (D : Matrix (Fin m) (Fin n) ℝ) (hd_nonnegative_singular_values : ∀ k, 0 ≤ s k),
       (∀ x : Fin n → ℝ, (∑ i, (D.mulVec x i) ^ 2) / m ≤ (∑ j, x j ^ 2) / n) →
       ∑ i, ∑ j, (U * Matrix.diagonal s * Matrix.transpose V) i j * D i j ≤ Real.sqrt ((m : ℝ) / n) * ∑ k, s k) ∧
   ∀ (B : ℕ) (m n r : Fin B → ℕ) (U : ∀ b, Matrix (Fin (m b)) (Fin (r b)) ℝ) (V : ∀ b, Matrix (Fin (n b)) (Fin (r b)) ℝ)
     (s : ∀ b, Fin (r b) → ℝ),
-    (∀ b, 0 < m b ∧ 0 < n b ∧ Matrix.transpose (U b) * U b = 1 ∧ Matrix.transpose (V b) * V b = 1) →
+    ∀ (hd_singular_value_decomposition :
+      ∀ b, 0 < m b ∧ 0 < n b ∧ Matrix.transpose (U b) * U b = 1 ∧ Matrix.transpose (V b) * V b = 1),
     (∀ b (x : Fin (n b) → ℝ),
       (∑ i, ((Real.sqrt ((m b : ℝ) / n b) • (U b * Matrix.transpose (V b))).mulVec x i) ^ 2) / m b
         ≤ (∑ j, x j ^ 2) / n b) ∧
     ∑ b, ∑ i, ∑ j, (U b * Matrix.diagonal (s b) * Matrix.transpose (V b)) i j
         * (Real.sqrt ((m b : ℝ) / n b) • (U b * Matrix.transpose (V b))) i j
       = ∑ b, Real.sqrt ((m b : ℝ) / n b) * ∑ k, s b k ∧
-    ∀ D : ∀ b, Matrix (Fin (m b)) (Fin (n b)) ℝ, (∀ b k, 0 ≤ s b k) →
-      ∀ (hp_a_norm_that_is_the_max_over_independent_blocks : ∀ b (x : Fin (n b) → ℝ),
+    ∀ (D : ∀ b, Matrix (Fin (m b)) (Fin (n b)) ℝ) (hd_nonnegative_singular_values : ∀ b k, 0 ≤ s b k)
+      (hp_a_norm_that_is_the_max_over_independent_blocks : ∀ b (x : Fin (n b) → ℝ),
         (∑ i, ((D b).mulVec x i) ^ 2) / m b ≤ (∑ j, x j ^ 2) / n b),
       ∑ b, ∑ i, ∑ j, (U b * Matrix.diagonal (s b) * Matrix.transpose (V b)) i j * D b i j
         ≤ ∑ b, Real.sqrt ((m b : ℝ) / n b) * ∑ k, s b k

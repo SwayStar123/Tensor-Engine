@@ -1633,6 +1633,8 @@ DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, 
     "probability_space": "the terms are random variables on a probability space",
     "second_moment_average": "v is defined as the average second moment of the terms",
     "off_diagonal_average": "c is defined as the average off-diagonal product of the terms",
+    "singular_value_decomposition": "G = U diag(s) V^T with orthonormal columns in U and V is the matrix the step is taken at",
+    "nonnegative_singular_values": "s holds the singular values of G, so nonnegative",
     "nonnegative_weights": "the weights are a convex combination's (a softmax's), so nonnegative",
     "weights_sum_to_one": "the weights are a convex combination's (a softmax's), so they sum to one",
 }
