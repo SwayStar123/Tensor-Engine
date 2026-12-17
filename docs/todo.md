@@ -36,6 +36,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **R10 Calculus engine (owner, 2026-12-11).** Move per-case code and proofs into calculi proved once (CLAUDE.md
   "Calculus first"); each stage deletes what it replaces, tests included. Research: `origin/pro-answers:results/research/`.
   - Derived `constants` (`defn/constants.py`) is a soundness-critical decision procedure in Python: port it to the verified core; IEEE overflow/underflow (exp, 3+-factor products) is outside its claim; ANY outputs leave as NaN and read back as varying finite.
+    Port plan (after `first_step`): an abstract instance of `TermEval.Num` with per-op abstraction lemmas; the
+    blocker is `decLt`, on which `where`/`sel`/comparisons branch (needs an abstract three-valued `<`).
+  - `first_step` from the adjoint (`defn/linear_step.py`, increment 1: stream, stream_map, stop_gradient, zero, scale).
+    Next: add/residual/lerp (sums of c × input: the correlation-aware forward sum, seed fanned out per input),
+    mul/gain/offset (adjoint "other input × seed": the second-moment product rule), dropout (mask law), expand/
+    reshape (Move adjoints: profiles and positions), act (slope), bias/linear/norm (Param adjoints: `GradientLaw`).
     Open (re-review): a 2-term exact zero of products in an Ein relies on the abstract einsum rounding like the kernel
     (gemm/FMA can leave ~1e-18: `a@b` vs `einsum`); Sel and `winner` near-ties likewise. `soundness.Site.ctx` casts
     integer fixed buffers to the dtype too; `check_constants`' FLOOR-relative tolerance cannot see a tiny nonzero
@@ -49,19 +55,23 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (`primcheck_term`, differential against `defn/run.py`) and ℝ (`Proofs/Core/TermEval.lean`: `vjp` is the derivative
     at every live node's differentiable point). Landed: input, leaf, draw, stop, ein, co, red sum/mean/max, move
     (copy, pick, slice, gather, roll, zero-padded affine, radix), pred, 1-axis tables (872 of 1,060 corpus ops checked).
-    Next: the term on each certificate op line, `compileTerm` (`te-d2`). Out (TermEval header): sel, fold/rec along a
+    `compile` (`Core/NetsorTermCompile`) is the one Tensor Programs compiler. Out (TermEval header): sel, fold/rec along a
     growing axis, opaque, masked (−∞ is not a real), cat, multi-axis tables, red prod, fns without a scalar.
     - `Smooth` is stronger than needed: a max over a broadcast label, or relu/abs/max at a `fixed` kink, ties everywhere.
     - `where` sends a NaN condition to its else branch (torch: then); a 1-axis table read out of range is 0 (torch
       raises); the `_tied` hand case does not pin zeros on the `abs` branch.
-    - `cl-136-r3-norms`' `DTerm` (`Core/NetsorTerm`, `defn/netsor_row.py`, the certificate's `dt`) is a second term
-      language with its own VJP: retire it once `compileTerm` reads `Valued`.
     - `primcheck_term`'s `valuesWith` tabulation equals the proved identity instance by a prose argument (`nodeOk`
       reads); `_corpus_ops` checks each case/op at its first run only; the exe re-tabulates each node on output.
   - Primitive (`primitive_calculus/`): stage 1 (Defn IR, six kinds) landed (#753); the remaining kinds land in groups;
     stage 2 (certified moments) running. Shipped bugs in hand-written rules are fixed by the ported kind, not patched.
-    - Sinkhorn has no term: an unrolled normalisation chain makes the core's `reads` exponential in `iters` (x4 per
-      iteration, each normalise reads its input twice). It needs memoised `reads` in the core or a bounded scan term.
+    - Sinkhorn's later sums y / (sum y + eps) are `bounded=False` (shipped: True): the core's `reads.norms` must see a
+      positive normalisation. Until then a Sinkhorn with n ∝ width is undetermined (shipped: derived).
+    - The divisor guard proves a softmax row positive only as the whole program, and an execution-set eps (a callable
+      `Const`) reaches the core with unknown sign: Sinkhorn's `divisor_nonzero` is False.
+    - `defn.diff._unit` sees only fixed extents: a growing dim of base size 1 gets gradient order 1, false at its base.
+    - `Steady` (`Core/ScalarJet.lean`) overlaps the fully specified `Equation` arms: narrow it to the partial ones.
+    - `defn.lipschitz` bounds no sum and no divisor without a fixed floor: Sinkhorn's Lipschitz stays hand-written.
+    - `test_precision_accumulation`'s kind sets are stale (`termed - declaring == {"act"}`; sinkhorn listed overriding).
     - `combine` keeps a floor through `add`/`cat` when one operand is raw: keep it only when the other is fixed.
       The `signals_sound` floor statement is provenance only; the drop rule is guarded by a test alone.
     - Without the core, contract's key view refuses every attention model (naming the core): narrow it to plain rows.
@@ -375,16 +385,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - The core witness decides the new `Scope` fields. `RateNondeg` is no longer a premise: `end_to_end` takes positive
       learning rates (`plain` is descent), which give it (`rateNondeg_of_sign`). The certificate carries no learning
       rate, so `trainCheck` cannot refuse ascent: only `end_to_end`'s hypotheses exclude it, nothing enforces it. Nothing in
-      Lean ties `xfOf = .plain` to the sign of `Model.stepAt` (descent is a modelling convention). `TrainNoKink` has no decider.
+      Lean ties `xfOf = .plain` to the sign of `Model.stepAt` (descent is a modelling convention).
     - P488 (relu no-atom; lead sms0kc): `NetsorCellLead` (cell leads, no atom, equivalence to Lebesgue) and `NetsorGate`
       (support-based `Omits`, readout/hidden key disjointness, step-0 no atom and gate, the zero-pivot repeat with c = 1)
-      landed; `Tape.phiPB` no longer needs NoKink; the step-1 lemmas no longer read the trained NoKink. Next: the
-      forward induction to `TrainNoKink` at T = 2 (t = 1 rows), zero-law biases.
+      landed; `NetsorTrainKink` proves `TrainNoKink μ 2` (`Prog.trainNoKink`) under the witness conjuncts `unshared`,
+      `kinkFree`, `kinkFresh` (a relu VJP's pre-activation is moved freshly by step 1), so `end_to_end` no longer
+      assumes it (`Scope.trainNoKink`; `Scope.env` gives `Env`). Open: zero-law trained biases (they touch `compile`),
+      and relu VJPs whose step-1 pre-activation is not fresh.
     - Step-1 backward positivity for relu and silu: `Prog.gateOpen` proves `GateOpen` when every VJP gate reads a
       Gaussian, fresh pre-activation (`Prog.gateFresh`, the `inFresh` test `fwdFresh` uses) under one-signed rates; a
       witness conjunct and `Scope` field. Still to do: the end-to-end consumer of `GateOpen` / `step1_gram_pos`. Gates
       outside it (zero-law trained biases, untrained matrices with a non-column pre-activation) stay unproved.
       `gateFresh_refuses` does not pin which conjunct refuses (pair it with a near-identical accepted program).
+      `unshared_refuses` and `kinkFree_refuses` do not state that the other conjuncts hold.
     - The witness test hard-codes the conjunct names; derive them from the core if the list grows.
     - Backward lift across the feasible set (O34): pieces 1, 2, 3a (`NetsorGain`: exact gain on `bwdHom` chains,
       `out_cv`, `bwdLimitOps_lift_bounded`) and 3b (`ub` lines: a form's bound over the whole feasible set, verdict
@@ -396,27 +409,31 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       (`masked_holds`, `splits_disjOk`); a lifted read reports the bound's premises with its RBI relabelled under the
       same mask (shipped code re-added it, so nothing ever lifted). Gates before the switch (slice C; statements and
       sizes: `results/pro_prompts/o34_ties.md`):
-      - Point-to-network tie: proved (`network_at`, `gaugeGain_bwdClass`; `Proofs/Core/NetsorTie.lean`).
+      - Point-to-network tie: proved (`compile_sound` at `y`, `gaugeGain_bwdClass`; `Proofs/Core/NetsorTie.lean`).
       - Row tie: proved (`row_tie`, `row_tie_gain`, `row_tie_marked`; `Proofs/Core/NetsorRowTie.lean`), under `Reads`
-        on the ops downstream of the row's tensor. No Lean witness of `compile c = .ok p ∧ Reads c t`: no core-`Cert`
-        fixture exists, and kernel evaluation of `compile` and `fieldsOf` needs `native_decide`. `Contrib` restates
-        `BwdInstr` per kind; derive it from `BwdInstr` if a second consumer appears. `readsAt` fails on a linear op
-        without a factor and on multi-input readers (a loss's labels): check which grid graphs meet `Reads`.
+        on the ops downstream of the row's tensor and `Prog.tie` (false on residual adds, whose rows sum). `Prog.tie`
+        is a Bool in `Proofs/` that nothing runs: decide it in the core before `row_tie_marked` backs RBI relabelling.
+        No Lean witness of `compile c = .ok p ∧ Reads c t`: no core-`Cert` fixture exists, and kernel evaluation of
+        `compile` and `fieldsOf` needs `native_decide`. `readsAt` fails on a linear op without a factor and on
+        multi-input readers (a loss's labels): check which grid graphs meet `Reads`.
+        `NetsorRowTie` still keys on kind strings (`readsAt`, `Tie.kind`, the `ruleGrad_*` lemmas): derive them from the
+        term.
+      - `Valued.addsLeaf` (the readout's zero bias) checks neither that the root's labels equal input 0's nor that the
+        term is evaluable: require both.
       - Lift parked, marking off (`bwdRefusal`); what it needs: `results/pro_prompts/o34_ties.md`, "Parked".
       - Then, with the switch: the bound-independence refusal (a route whose bound's dual reads a marked op's backward
         edge) and the credit-kind claim (a master-theorem lift claim replacing `linear_backward_random` in lifted
         reads; `.exact` under Gaussian init draws; `Solved.relabelled` swaps it in).
       - Witnesses: mlp2_relu under adam, hyperp and ngpt find a route with a certified bound, but that bound reads
         marked backward rows, so under bound independence no grid graph lifts yet. No model with a norm op can get
-        a route (`compile` refuses `norm`), nor one with a factored activation or a shared parameter (refused).
+        a route (its program reads a moment: not `plain`), nor one with a factored activation or a shared parameter
+        (refused).
       Then slice C: mask = `p.limitOps c .backward` (one line, `bwdRoute_sound`), with tests, plants and goldens.
       Cleanups:
       - A per-kernel homogeneity flag in place of hard-coded relu.
-      - `scaledAct` into `forwardAct`: its refusal has no proved justification (no theorem reads it).
       - Python's route check (`_report`) does not require strict mode (Lean does); `liftMask` and the `limit backward`
         line disagree in form when a certified route marks no op; `o34_ties.md` credits `gaugeForm`'s uniqueness to
-        `InvF.fresh` (it is `sharedParam`'s nodup).
-      - A shared `compile_ok_pre` lemma for the four guards `compile_spec` and `compile_shaped` each unfold.
+        the deleted `InvF.fresh` (it is `sharedParam`'s nodup).
       - `Solved.route`'s "not in the solve" branch is unreachable (`bwdRoute` indexes `c.ubs`); prove it or drop it.
       - `relabel_credit` covers a read's own conditions only; state that conditions reached through the bound are
         reported exactly (as `adds`).
@@ -428,16 +445,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       depth, 296 with depth growing), norm 134 (all at fixed depth; rms with a gain), input not square 68, merge 20,
       drawn readout bias 19, compiles 21. Unrolling blocks or a norm rule alone compiles none: every such graph also
       has residual add, attention or mul. A norm needs scalars in `Prog` (P485 Theorem 3′; F1–F3 open). Counter:
-      a `--knock <premise>` flag on `tools/derivation_certificate.py` (~35 lines).
-    - Moments and scalar maps in `Prog` (landed; for lead b6fdf3f9's `compileTerm`): `Expr.lit/mom/map`,
+      `tools/derivation_certificate.py <graph> --optimizer <o> --knock <premise>` (repeatable). Master 11b66ef6b4,
+      sgd + adam, 24 of 25 graphs (hdit > 5 min): 710 rows lost (sgd 311, adam 399), 578 ≥; mlp2_relu sgd: rows 21
+      (W_h1), 31, 32 (b_h1), 64 (non_lazy W_in); muon / hyperp / ngpt not re-run. Replace the inline re-digests in
+      `tests/test_derivation_certificate.py` with `certificate.rebound`.
+    - Moments and scalar maps in `Prog` (landed): `Expr.lit/mom/map`,
       `ScalarMap.rsqrt ε` (ε > 0: x ↦ 1/√(max x 0 + ε)), moment instructions (`Instr.mom`, a `.mom` tape stage),
       `Term.lit/smap` with their regularity, `Prog.plain` (a program with a moment is outside the limit class: "a
-      norm's limit class is not yet decided"). First user: `kind norm` from the trusted `dt` field (the op's Defn term
-      in a row fragment, `defn/netsor_row.py`, `Core/NetsorTerm.lean`), `compile_sound` covering its rows; RMSNorm and
-      LayerNorm terms tied to `Ops` (`DTerm.hasFDerivAt_vjp`, `Proofs/Core/NetsorTermEval.lean`). `DTerm`/`dt` is a
-      stopgap: `Core/TermEval`'s `Valued` and the term on each op line replace it. Open: `Instr` as an inductive (a
+      norm's limit class is not yet decided"). Open: `Instr` as an inductive (a
       moment carries dummy `mat/tr/scale`, safe only behind `plain`); a corollary stating the compiled backward row is
-      the derivative's adjoint; `row_tie_marked`'s `plain` premise is derivable; `GainOut/GainIn.undrawn` → `const`;
+      the derivative's adjoint; `GainOut/GainIn.undrawn` → `const`;
       `_law` could reuse `sign_symmetric_draw`; `provenance.drawn` ignores `pretrained`; a callable (default-eps)
       constant encodes `-`; the norm limit class (a positive deterministic scalar keeps a pivot positive).
   - **O35 One certified expectation evaluator.** 11 per-op moment modules (~3.3k lines, own tolerances), 137
@@ -563,6 +580,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     nonzero-mean operands (an activation or norm after an offset) rather than read them at mean zero. Open: an
     output found even keeps only its mean Gram (x A with A = ±1 then another table: `GRAM_AT_MEAN`); a nonzero mean
     beside a key or batch Gram now refuses; `_table` wraps only ValueError/RuntimeError from the interpreter.
+    `feature_axes`/`feature_entries` raise a bare ValueError that `lipschitz.bound` catches broadly and `op_bound` does
+    not catch at all: raise a dedicated refusal type and catch only that.
     Open (H1 gradient_order): `diff.tangent` seeds piecewise-constant `Co` (comparisons, sign, round) and one-hot ids
     as differentiable, so `gradient_order` reads 1 there (pre-existing).
     Open (H1 normaliser rule, `defn.lipschitz._Walk.normalised`): under a floor the added-eps constants drop eps and
@@ -574,6 +593,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `sum_rule`'s base parameter site (`accumulate.unmodeled`), open: plain `Ein` adjoints are refused (decide when
     linear ports); whether an overcount of the graph's uses is conservative for `precision.accumulation` and
     `sde.exposure_unit_errors`; score_bias's bucketed `Gat` needs per-entry gather multiplicity in the term language.
+    Open (H1 sum_rule, `defn.accumulate`): 12 kinds keep their own. Refused parameter reads: a coordinate mask
+    (sink_softmax's causal `Pred`: a use is read unless its row is empty), a tapped window (shortconv, conv-shaped
+    linear / grouped: the padded windows' use count), a bucketed table (score_bias). Not derived: a lookup's row
+    gradient (linear, `LookupLaw`), a routed use's active share (grouped), and the laws of non-product sums: a
+    centring mean (norm, `BOUNDED_CENTRED_SHARE`), a fold adding to its stream (residual, hyper_residual), a
+    recurrence's memory (delta_rule), a softmax-weighted mixture (pool, depth_read, route under their spread premises).
+    `TRAINED_GAIN_READING` follows the read product's leaves, while `_pulled` reads every input's trained scale: a
+    port pulled back along several paths could rest on an unstated changing scale (no shipped kind does). No grid
+    graph reaches a copies gradient through the base rule, and `Const.scale` is checked only at scale ONE.
     Open (own_gains, derived in `defn.structure`): move its exactness verdict into the verified core with a
     soundness proof; `roles._op_mean` reads `OwnGains.inexact` as "no expectation", so drop-path and a buffer scale
     (now inexact as row coefficients) lost their block means: roles needs its own expectation reading.
@@ -734,11 +762,20 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `forward_zero`, `constants`, `changes`).
     Primitive calculus (`origin/pro-answers:results/research/primitive_calculus/RESULT.md`): stage 1's six kinds
     (act, attend, delta_rule, linear, norm, route) define a term (`Primitive.defn`, `tensor_engine/defn/`) that gives
-    `run`, the read hooks (`Core/Term.lean`) and the forward sums. Open: the other 38 kinds; `base_counts` and the
-    `sum_rule` lengths from the term (its names are checked, `tests/test_defn_reads.py`); an uncovered-window mode
+    `run`, the read hooks (`Core/Term.lean`) and the forward sums. Open: the other 38 kinds; the `sum_rule` lengths
+    from the term (its names are checked, `tests/test_defn_reads.py`); an uncovered-window mode
     (a strided conv reads top, its locality undetermined); a `Rec` along a label spanning several axes reads `pfx`
     as identity (none today: delta_rule's runs along one); the soundness oracle probes no `key_consumed`, `passes`
     or `axis_links` and skips `tests/defn_corpus.py`, the unproved term rules' only execution check.
+    Family M's leftovers (parameter uses from the term): `param.support`'s `entry` query only checks label coverage,
+    the Python attribute allow-list keyed by the term's root op carries the rest (declare encoded attributes on the
+    Defn, send the adjoint's shape to the core); depth-read's mixture counts and `positions_law` still walk the depth
+    stack (`defn/bases.py`): derive them from the mixture label; the DELTA rule reads stored fans, provenance executed
+    ones; a window over one-hot ids keeps gain 1 though its executed fan is the kernel.
+    Family S's leftovers (scalar facts from the term): `Hazard.dead .clamp => false` (`Core/ScalarBounds`), though a
+    clamp has dead entries; a parameter-map or `Inverted` draw is a sign leaf only when floors are given
+    (`defn/scalar.py`): carry the map sign on `param`; the `strict`, `mean` and `shift` core queries are trivial;
+    `defn/selection.py` imports five private helpers from `primitives.route`.
   - **O14 Stream fixed points without caps.** `MAX_STREAM_ITERATIONS` raised 20 → 200; a free-pass budget fitted to
     DeepSeek; the V4 Adam derivation is ~45 CPU-min (built sweeps 1,475 s of it). Parametric policy iteration for
     monotone max-min-plus systems on the certified atlas terminates exactly.
@@ -1821,6 +1858,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 ## Verification (Lean)
 
 Detail: `formalization.md` "Open work by todo item", one heading per number.
+- **Cut labels.** Prove every `sel` on a path from an arc's operands has its label in `besides` (`Core/Term.lean`;
+  `wholeDims` / `cutKept` rely on it, unproved).
 - **Zero moving leaf.** `ScalarJet.propagate` makes a zero-sign leaf nil whatever its `fixed`; gate it on `fixed` (latent:
   no moving buffer is recorded, so none starts at a known 0).
 - **Onset recurrence in the core (time-calculus stage 1).** `staircase_feedback` (`Proofs/Core/TimeStep.lean`):

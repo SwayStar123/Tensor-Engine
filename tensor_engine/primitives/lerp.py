@@ -13,8 +13,7 @@ from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (Dependence, Primitive, Sums, equal, rescaled, weight_std,
-                   per_entry_support)
+from .base import (Dependence, Primitive, Sums, equal, rescaled, weight_std)
 
 
 def _root_mean(ma: float, mb: float, s: float) -> float:
@@ -97,12 +96,6 @@ class Lerp(Primitive):
                     terms.append(grads[1] + relative)
                 centered[i][axis] = mono_max(terms) if terms else None
         return grads, centered
-
-    def param_roles(self, op):
-        return ("diag",) * len(op.param.shape)              # w (b - a): one scalar map per entry
-
-    def gradient_support(self, op):
-        return per_entry_support(op)
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 0}, equal(0, 1))     # a + w (b - a): w pinned

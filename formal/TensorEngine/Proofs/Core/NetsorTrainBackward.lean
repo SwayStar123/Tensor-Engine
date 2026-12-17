@@ -324,9 +324,8 @@ theorem Prog.trained_coord {s i : ℕ} (hs : (p.denote μ).K ≤ s) (hi : i < (p
   simp only [coord, hi, hi.trans_le hs, dite_true]
   exact (p.train_prefix 2).row hs ξ ⟨i, hi⟩
 
-/-- An initial vector's or forward G-var's coordinate of a later limit row is its pivot times its own coordinate. -/
-theorem Prog.trained_own (hU : p.unshared = true) {s i : ℕ} (hs : (p.denote μ).K ≤ s)
-    (hi : i < p.vectors μ + p.forward) (ξ : Fin s → ℝ) :
+/-- An initial vector's or forward G-var's coordinate of any limit row is its pivot times its own coordinate. -/
+theorem Prog.trained_own (hU : p.unshared = true) {s i : ℕ} (hi : i < p.vectors μ + p.forward) (ξ : Fin s → ℝ) :
     coord ((p.trained μ).row s ξ) i = (p.denote μ).pivotStar i * coord ξ i := by
   have hK : i < (p.denote μ).K := by
     have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut :=
@@ -334,9 +333,11 @@ theorem Prog.trained_own (hU : p.unshared = true) {s i : ℕ} (hs : (p.denote μ
     have := Prog.unshared_forward hU
     simp only [Prog.vectors] at hi
     omega
-  rw [p.trained_coord hs hK, Spec.coord_row _ (Prog.fresh hU hi)]
-  simp only [coord, hK, hK.trans_le hs, dite_true]
-  rfl
+  have hP := p.train_prefix (μ := μ) 2
+  have hf : ∀ t < i, (p.trained μ).mat t ≠ (p.trained μ).mat i := fun t ht => by
+    rw [← (hP.2 t (ht.trans hK)).1, ← (hP.2 i hK).1]
+    exact Prog.fresh hU hi t ht
+  rw [Spec.coord_row _ hf, hP.pivotStar hK]
 
 /-- An initial vector's coordinate of a later limit row is its own coordinate. -/
 theorem Prog.trained_vec (hU : p.unshared = true) {s i : ℕ} (hs : (p.denote μ).K ≤ s) (hi : i < p.vectors μ)
@@ -419,7 +420,7 @@ theorem Prog.seed1_lead (h : p.Env μ) (hne : ∀ v, ∃ r, μ.loss v r ≠ 0) {
         · omega
         · simp only [Prog.gStage, hj', ite_true]
           omega
-      rw [p.trained_own h.unshared hs hi', p.trained_own h.unshared hs hi', coord_update_ne ξ hne x]
+      rw [p.trained_own h.unshared hi', p.trained_own h.unshared hi', coord_update_ne ξ hne x]
     have hrd := (Prog.eval_rd p μ (fun ξ => coord ((p.trained μ).row s ξ)) M r ⟨p.vecs.length + r0, hv r0⟩
       p.forward p.vecs.length (fun i _ => p.pb_trained_coord h hsK i) hI p.readout h.good.readout h.vjpFree).2 ξ x
     simp only [hR, Term.eval, hrd, rate2]

@@ -136,7 +136,7 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
     claims = rule_set.claims()
 
     builders = ("hyper_residual",)
-    surface = Surface("tensor_engine.torch_ops:hyper_residual", tensors=("stream", "mixing", "write", "branch"),
+    surface = Surface("tensor_engine.torch_ops.hyper_residual", tensors=("stream", "mixing", "write", "branch"),
                       fixed=(("scale", ONE),))    # a model's own function has no multiplier
 
     sums = Sums.DECLARED

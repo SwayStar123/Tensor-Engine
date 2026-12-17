@@ -17,10 +17,9 @@ output gradients. The taps' gradient sums g_t x_{t-j} over positions; per positi
 from __future__ import annotations
 
 import math
-from fractions import Fraction
 
 from ..objectives import CROSS_ENTROPY
-from .. import certified, provenance, rulelang
+from .. import provenance, rulelang
 from ..assumptions import ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, Stated
 from ..capture import averaged
 from ..graph import DENSE, Dim, Graph, Tensor
@@ -95,7 +94,7 @@ class ShortConv(Primitive):
         return None if op.param is None or op.param.zero_init else orders.of(op.inputs[0], n)
 
     builders = ("shortconv",)
-    surface = Surface("tensor_engine.primitives.shortconv:short_conv", tensors=("x",), param=("weight", "name"),
+    surface = Surface("tensor_engine.primitives.shortconv.short_conv", tensors=("x",), param=("weight", "name"),
                       dims=(("kernel", -1),),
                       leading=("batch", "pos"))
 
@@ -129,9 +128,6 @@ class ShortConv(Primitive):
     rule_set = rulelang.RuleSet("shortconv", forward=FORWARD, delta=DELTA, backward=(BACKWARD,),
                                 param_activation=X)         # dw[c, j] = g_t[c] x_{t-j}[c] per position
     claims = rule_set.claims()
-
-    def param_roles(self, op):
-        return ("diag",) * (len(op.param.shape) - 1) + ("in",)      # per channel, its taps summed over the window
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, PARAM: 1})  # a convolution: bilinear in x and the taps
@@ -215,10 +211,6 @@ class ShortConv(Primitive):
         """Bilinear in the input and the taps (a window sum over the fixed kernel, no growing dim summed)."""
         return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output),
                                    name=name)
-
-    def base_gain(self, op, ctx):
-        """1/sqrt(base K): a window sum of unit inputs stays unit (CLT over the taps)."""
-        return certified.product([(Fraction(ctx.base_size(op.attrs["kernel"])), Fraction(-1, 2))])
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):

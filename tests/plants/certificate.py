@@ -86,9 +86,7 @@ def _lookup_checked(enc: str):
     what-if (its decided reads and `CREDIT` accepted)."""
     e = _lookup_emitted()
     lines = [line.replace("enc=one_hot", enc) if line.startswith("op ") else line for line in e.text.split("\n")]
-    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    emitted = certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)
-    return certificate.check([emitted], certificate.DECIDED | CREDIT)[0]
+    return certificate.check([certificate.rebound(e, lines)], certificate.DECIDED | CREDIT)[0]
 
 
 def over_claimed(derive) -> tuple:
@@ -106,9 +104,7 @@ def _checked(lines: list[str], accept: frozenset = certificate.DECIDED, rebound:
     """``lines`` checked as ``of()``'s; ``rebound``: as a derivation whose bound lines they are (their digest
     recomputed)."""
     e = of()
-    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)]) if rebound \
-        else e.bound_digest
-    emitted = certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)
+    emitted = certificate.rebound(e, lines) if rebound else replace(e, text="\n".join(lines))
     return certificate.check([emitted], accept | CREDIT if accept else accept)[0]
 
 
@@ -248,9 +244,8 @@ def _missing(drop: set[int]):
     """Hole M1: rows ``drop`` left out under the same bound lines, the premises the rest of its rows rest on stated
     (`UNSTATED`), checked in a what-if."""
     emitted = _without_rows(drop)
-    text = emitted.text + "".join(f"\nstated {quote(p, safe='')}" for p in UNSTATED)
-    bound = certificate.digest([line for line in text.split("\n") if line.startswith(certificate.BOUND)])
-    return certificate.check([replace(emitted, text=text, bound_digest=bound)], certificate.DECIDED | CREDIT)[0]
+    lines = [*emitted.text.split("\n"), *(f"stated {quote(p, safe='')}" for p in UNSTATED)]
+    return certificate.check([certificate.rebound(emitted, lines)], certificate.DECIDED | CREDIT)[0]
 
 
 def _emitted_term(report) -> bool:
@@ -636,9 +631,12 @@ def _norm(crop: bool) -> certificate.Emitted:
 
 
 def _divisor(zero=False, crop=False, omit=False):
-    """The norm reads a or its crop z, not b. Accept init coherence: a zero also disables the CLT check."""
+    """The norm reads a or its crop z, not b; ``zero``: a's weight emitted zero-init, so the core decides a zero. Accept
+    init coherence: a zero also disables the CLT check."""
     emitted = _norm(crop)
-    lines = [line.replace("zero=0", f"zero={int(zero)}", 1) if line.startswith("op 0 ") else line
+    # a zero-init weight is emitted with no draw and a known value (`certificate._law`)
+    lines = [re.sub(r" law=\S+", " law=zero", line.replace(" draw=1 unk=1 ", " draw=0 unk=0 ", 1), count=1)
+             if zero and line.startswith("op 0 ") else line
              for line in emitted.text.splitlines() if not line.startswith("decided ")
              and not (omit and line == "stated attained%20divisors%20at%20z")]
     # A zero or crop has no exact witness for the norm's non-lazy obligation; equicorrelated_sum rests on the last.

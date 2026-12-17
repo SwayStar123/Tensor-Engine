@@ -40,8 +40,8 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Abse
 from ..rulelang.vocabulary import fixes_sums
 from ..index_maps import FREE, IndexMap, Map, at_least, broadcast_extent, extents, position_wise
 from .base import (first_order, ALL, AT_LEAST, EXACT, SCALE, Base, BaseValue, Dependence, OwnGains, Primitive, Sums,
-                   UnsupportedFirstStepError, attr_axes, backward_sum, derived_factor, gradient_formed, grown_attr_axes,
-                   passes, product_sum, rescaled, conditional_mean, weights_logits)
+                   UnsupportedFirstStepError, attr_axes, grown_attr_axes, passes, rescaled, conditional_mean,
+                   weights_logits)
 from .base import coherent_sum
 
 
@@ -264,20 +264,6 @@ class Mix(BaseValue, Primitive):
             return super().pair_pullback_inputs(op)
         values = self.index_map(op).inputs[1]
         return (1,) if op.attrs["preserves_value_pairs"] and values.kind == values.keys == "identity" else ()
-
-    def sum_rule(self, op, d):
-        """sum_i w_i x_i over the summed dims (`product_sum`; orthogonal terms at init unless provenance finds them
-        coherent); backward, the weights' sum_r g_r x_r over the values' other coordinates (and the keys) and the
-        values' sum_k w_ik g_k over the targets, if any (`backward_sum`)."""
-        w, x = op.inputs
-        term = derived_factor(op, d) + d.trained(w.name) + d.trained(x.name)
-        assumes = () if coherent_sum(op, d.assumptions, OVER) else (ORTHOGONAL_TERMS,)
-        sums = (product_sum("forward", term, op, d, assumes),)
-        if gradient_formed(op, d, 0):
-            sums += (backward_sum("weights gradient", semantics.quantity(SUMMED, op), d),)
-        if op.attrs["targets"] and gradient_formed(op, d, 1):
-            sums += (backward_sum("values gradient", semantics.quantity(Var("targets_size"), op), d),)
-        return sums
 
     def multiplicative_inputs(self, op):
         return ((1, 0),)

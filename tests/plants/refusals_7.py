@@ -63,9 +63,6 @@ U = UnsupportedMeasurementError
 NOT_CHECKS = {
     "tensor_engine.primitives.base:Primitive.limit": "unplantable: the default refuses unconditionally (a primitive "
                                                      "without a limit rule), so no clean case returns",
-    "tensor_engine.primitives.base:Primitive.first_step": "unplantable: the default always raises, a stated exclusion "
-                                                          "(UnsupportedFirstStepError) or a missing rule "
-                                                          "(NotImplementedError), so no clean case returns",
     "tensor_engine.primitives.base:undeclared": "unplantable: refuses unconditionally (an undeclared accumulation), "
                                                 "so no clean case returns"}
 
@@ -790,11 +787,7 @@ def _scale_limit(table: bool):
     return SCALE.limit(_scale_op(table), model, [x], 0, "s")
 
 
-STAT = SimpleNamespace(along=None, abs=1.0, kurt=3.0)
 SCALE_PLANTS = {
-    "tensor_engine.primitives.scale:Scale.first_step": guards(
-        lambda table: SCALE.first_step(_scale_op(table), [STAT], None, SimpleNamespace(
-            ctx=SimpleNamespace(factor=lambda op: 2.0))), (False,), [(True,)], FirstStepRefused),
     "tensor_engine.primitives.scale:Scale.limit": guards(_scale_limit, (False,), [(True,)], LimitRefusal),
     "tensor_engine.primitives.scale:Scale.limit_fluctuation": guards(
         lambda table: SCALE.limit_fluctuation(_scale_op(table), SimpleNamespace(factor=lambda op: series.Scalar(2.0)),
@@ -830,7 +823,23 @@ def _pushed(start: str):
     return DepthPush.depth_push(g, stack, g.input("entry", d, encoding="dense"), "push")
 
 
+def _derived_scale(table=None, excluded=None):
+    """`Primitive.first_step` of a scale op: derived from its term; ``table``: a recorded per-entry table (outside the
+    class), ``excluded``: the kind states an exclusion."""
+    g = Graph()
+    y = g.scale(g.input("x", g.dim("d"), encoding="dense"), factor=Mono())
+    op = y.producer
+    if table is not None:
+        op.attrs["table_value"] = table
+    with mock.patch.object(type(of(op)), "first_step_excluded", excluded):
+        return base.Primitive.first_step(of(op), op, [Stat(1.0)], None, SimpleNamespace(ctx=SimpleNamespace(
+            factor=lambda _: 2.0)))
+
+
 REST = {
+    "tensor_engine.primitives.base:Primitive.first_step": (
+        Plant(lambda: _derived_scale(table=[1.0, 2.0]), _derived_scale, raises=UnsupportedFirstStepError),
+        Plant(lambda: _derived_scale(excluded="stated"), _derived_scale, raises=UnsupportedFirstStepError)),
     "tensor_engine.grades:Expression.grade": guards(lambda e: e.grade, (STATE,),
                                                     [(grades.Polynomial(STATE, (1, 3), 1),)], grades.GradeError),
     "tensor_engine.grades:Expression.powers_of": guards(lambda e, node: e.powers_of(node), (SIZE, STATE),

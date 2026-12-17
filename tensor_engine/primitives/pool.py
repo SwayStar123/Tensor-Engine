@@ -154,10 +154,6 @@ class Pool(BaseValue, Primitive):
         return IndexMap((values, replace(values, detached=one_slot(op))), None,
                         uniform=complete, origins=(0,) if complete else ())
 
-    def gradient_order(self, op, i):
-        # one slot a block: neither the logits nor the bias move the output (a softmax over one entry is 1)
-        return None if one_slot(op) and i != 0 else 1
-
     def own_stated(self, op, assumptions=None):
         return super().own_stated(op, assumptions) + (
             () if assumptions is None else rules.value_change_stated(semantics.quantity(SIZE, op), assumptions))
@@ -236,7 +232,7 @@ class Pool(BaseValue, Primitive):
                                      (SPREAD_POOLING,) + trained))
         if d.grad.get(out) is not None and d.grad.get(logits.name) is not None:
             how, stated = backward_coherence(d)
-            sums += (Accumulation("weighted gradient", size, rules.aligned_gain(size, how), stated, forward=False),)
+            sums += (Accumulation("denominator gradient", size, rules.aligned_gain(size, how), stated, forward=False),)
         if op.param is not None and op.param.trainable:
             # share 1 / r, overlap or not: slot j's entry reads slot j of every block, each in one output (its half)
             sums += (weight_gradient(op, d, use_positions(op, d.graph), -size),)
@@ -264,9 +260,6 @@ class Pool(BaseValue, Primitive):
         # the bias's gradient (per position) is the logits': p_j (v_j - out) times the output gradient
         param_activation=Term(claim("BLOCK_SOFTMAX_DERIVATIVE", v=X, size=SIZE), 0, 1))
     claims = rule_set.claims()
-
-    def param_roles(self, op):
-        return ("out",) + ("diag",) * (len(op.param.shape) - 1)     # a logit per block slot, per channel
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # linear in the values; the logits and the bias pinned

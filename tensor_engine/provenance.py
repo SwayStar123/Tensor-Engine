@@ -1629,7 +1629,7 @@ def contractions(graph: Graph) -> list:
     """The linear uses whose weight has more fan-in than fan-out on some axis (readouts, tied heads, a shared K / V
     projection into fixed kv heads, LoRA's A, routers). Only they can act faster on a coherent (W^T-built) change than on
     an independent one: the coherent gain fan_in - fan_out/2 exceeds the CLT gain fan_in/2 exactly where fan_in >
-    fan_out (`Linear.propagation_fans`: a broadcast stack's is the stacked matrix's)."""
+    fan_out (`Primitive.propagation_fans`: a broadcast stack's is the stacked matrix's)."""
     from .primitives import of
     out = []
     for op in graph.ops:

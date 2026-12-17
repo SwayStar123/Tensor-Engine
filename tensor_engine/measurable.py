@@ -464,17 +464,19 @@ ROUNDING = 1e-12     # a float mean this close to 0 may be an exact cancellation
 
 def offset_mean(facts: Facts, op: Op) -> bool | None:
     """Whether an offset's constant c keeps its input's mean (c E[x] >= 0, `assumptions.OFFSET_MEAN_KEPT`): True where
-    E[x] is 0 (`symmetric_input`, `conditional_mean`) or of c's sign (derived, or an entry floor or ceiling on c's
+    E[x] is exactly 0 (`symmetric_input`, `centred_write`) or of c's sign (derived, or an entry floor or ceiling on c's
     side), False where a derived mean or a positive floor opposes c, None where undecided (a table's c, an underived
     mean, a derived mean within rounding of 0, or a grown input: its mean at init says nothing of the size the rules
     read it at)."""
-    from .primitives.base import POSITIVE, conditional_mean, entry_ceiling, entry_floor  # cycle: primitives import measurable
+    # cycle: primitives import measurable
+    from .primitives.base import POSITIVE, centred_write, conditional_mean, entry_ceiling, entry_floor
     x, c = op.inputs[0], op.attrs.get("value")
-    mean = None if x.name in facts.grown else 0.0 if facts.symmetric(x) else conditional_mean(x)
-    if mean == 0.0 or c == 0:
+    grown = x.name in facts.grown
+    if c == 0 or not grown and (facts.symmetric(x) or centred_write(x) is not None):
         return True
     if c is None:
         return None
+    mean = None if grown else conditional_mean(x)
     if mean is not None:
         return None if abs(mean) <= ROUNDING else c * mean > 0
     if c < 0 and entry_floor(x) == POSITIVE:

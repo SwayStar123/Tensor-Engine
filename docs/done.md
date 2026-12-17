@@ -2977,6 +2977,15 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `Scalar.liveSlots`; dead slots proved, `liveSlots_dead_input` / `_param`), reached from the loss; a `true` stays a
   may-reach trusted as reach on the sent `ign` / `cut` (`onset.gradient_cuts`). Python sends `sends` / `live` only for an
   op without a term. Grid and defn corpus: 1,608 term ops agree.
+- H1 sum_rule batch 2 (2026-12-17): `Primitive.sum_rule` reads a linear sum's gain off the derived scales from the
+  term (`accumulate.product_gain`: a contraction of leaf products or a sum / mean of one, forward against the output's
+  trained scale, backward against this use's pulled-back gradient), resting on the premises stated at the op and a
+  trained reading once a scale it reads changes; it sums a `Bc`'s copies (their gain this use's gradient over the
+  cotangent's: K at init for identical copies) and a stack fold's later reads. `Const.scale` is tied to the callable's
+  value by `test_defn`. contract, depth_push, expand, feature_reduce, feature_softmax, mix,
+  position_reduce and softmax's overrides deleted (allowlist 1,081 -> 1,073). Fixed: contract declared gradient sums
+  of graph inputs the backward pass never forms; position_reduce's table missed its gradient's sum over the rows;
+  attend's gradient gains read the input's total gradient, not this use's (a gain below K/2 at parallel_block init).
 - Test memory (2026-12-17, O37): a worker's 7.7 GB was `test_conformance_coverage_replica`'s 32x DeepSeek V4.1 builds
   kept as cyclic garbage (fx proxies' frame cycle, recursive closures holding the builder's records, torch's graph
   modules), which no full collection reached past the cached derivation's 2.3M objects. Those cycles gone, a seed's
@@ -2988,3 +2997,27 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   delta_rule, scan, hyper_residual, feature_softmax) executed as NaN. `soundness.check_constants` now runs partly
   known inputs in the model dtype and float32, with plants on the derived rules; route's hand rule is refuted there
   (listed). `run._co`'s `winner` read its axes off the first operand's layout, not the aligned output's: fixed.
+- Cheap share step (2026-12-17): `_derive_with(couplings=False)` skips what `_ShareStep` drops (uncancelled and
+  desiderata statements, ops' decisions, exact copies, the previous-solve check). Byte-identical goldens; claims_read
+  identical on the golden grid, replicas and spread. gpt 3.42 → 2.98 s, Llama 4.86 → 4.30 s, HDiT 17.3 → 15.9 s,
+  DeepSeek dual 242 → 233 s, peaks unchanged. Exact reuse of the first share evaluation for the nothing-built one
+  is out: it is a different solve (one init sigma, then every later scale). Deriving the plain build from the
+  desiderata build is out too: its attained-change rows read exact scales.
+- `first_step` from the adjoint, increment 1 (H3, 2026-12-17): `defn/linear_step.py` reads a deterministic linear term
+  (output = constant x one input or a fixed zero; `diff.adjoint` gives each input constant x seed or none) into the
+  `StepRule`, as `Primitive.first_step`'s default; any other term refuses. stream, stream_map, stop_gradient, zero, scale
+  lose their overrides (allowlist 32 -> 27). Differences from the hand rules, all derived-right: stop_gradient now carries
+  its input's uses and along (output equals input); stream_map's output uses are the mapped value's, not the stream's;
+  scale refused a scalar table and silently ignored a buffer, now derives the first and refuses the second.
+- **Hooks family M: parameter uses from the term (2026-12-17).** 19 hooks (`param_roles`, `gradient_support`,
+  `base_gain`, `base_counts`, `propagation_fans`, ...) read one `ParameterUse` from the labelled term; 44 allowlist
+  entries gone. A sliced shared weight's base gain is 1/√(executed fan), not the stored one; `param.support` asks
+  `Core/ParamUse`. Goldens byte-identical. Leftovers: todo O13.
+- **Hooks family S: scalar bounds and activation facts from the term (2026-12-17).** `entry_floor`, `entry_ceiling`,
+  `noncancelling`, `dead_entries`, `kinked`, `contraction_certificate`, `centred_mean`, `conditional_mean`, `variant`
+  and `decided` read the term (`defn/bounds.py`, `Core/ScalarBounds`); 26 allowlist entries gone. Fixes Scale's
+  `noncancelling` for a table such as [1, -1], [0, 0] or [1, 0]. Leftovers: todo O13.
+- `_count_gated` once per op (2026-12-17): `_row_premises` walked each op's rule set per charged entry (gpt: 340 walks for
+  43 ops). Byte-identical goldens and certificates; gpt 3.15 → 2.84 s, Llama 4.58 → 4.05 s, HDiT 15.6 → 14.6 s. The
+  onset recurrences repeat no exact state (DeepSeek: 22 states, all distinct) and DeepSeek's 12,322 HiGHS runs repeat
+  558 LPs (1.3 s): neither has exact work to reuse.

@@ -206,6 +206,7 @@ class Fac(Term):
 class Const(Term):
     value: object = None        # fixed or ctx -> its value
     like: Input | None = None   # shape only
+    scale: Mono | None = None   # a ctx -> value's growth exponent (None: not stated)
 
     def resolve(self, ctx):
         return self.value(ctx) if callable(self.value) else self.value
@@ -492,6 +493,9 @@ class Defn:
     # Value contracts, used only when the term derives a position-wise map.
     origins: tuple[int, ...] = ()
     centres: frozenset[int] | None = None
+    # Reading conventions, not part of the executed value compared by correspondence.agrees.
+    normalise: tuple[Label, ...] = ()    # base factor includes inverse square root of these extents
+    coherence: Mono | None = None        # effective horizon of the moment reading
 
 
 def recurrence(args: tuple[Term, ...], state: tuple[Label, ...], out: tuple[Label, ...], memory: Mono,
@@ -544,14 +548,15 @@ def _walk(t, bodies):
             raise DerivationError("cycle in a definition; use Rec for recurrence")
         active.add(id(x))
         stack.append((x, True))
-        if bodies and isinstance(x, Rec):
-            stack.extend(((x.out, False), (x.next, False)))
-        if isinstance(x, Const) and x.like is not None:
-            stack.append((x.like, False))
-        if isinstance(x, Fold):
-            stack.append((x.stream, False))
-        stack.extend((a, False) for a in reversed(x.operands))
+        stack.extend((a, False) for a in reversed(children(x, bodies)))
     return tuple(seen.values())
+
+
+def children(x: Term, bodies: bool = True) -> tuple[Term, ...]:
+    """The terms `walk` visits directly below ``x``, in its order."""
+    below = (*x.operands, *((x.stream,) if isinstance(x, Fold) else ()),
+             *((x.like,) if isinstance(x, Const) and x.like is not None else ()))
+    return (*below, x.next, x.out) if bodies and isinstance(x, Rec) else below
 
 
 def softmax(x: Term, along: Label, name="denominator", sink=None) -> Co:

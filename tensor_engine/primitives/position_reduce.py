@@ -15,7 +15,7 @@ from ..lipschitz import OpBound, const, no_rule
 from ..index_maps import IndexMap, Map
 from .base import POSITION, RELEASED, ZERO, Dependence, Primitive, Sums, own_first, passes, rescaled
 from ..rulelang import Attr, Need, linear_reduction
-from .feature_reduce import per_count, reduction_sum
+from .feature_reduce import per_count
 from .offset import runtime_leaf
 
 SIZE = Need(Attr("size"), "attrs[size]")       # the reduced positions
@@ -104,9 +104,6 @@ class PositionReduce(Primitive):
     def capture_law(self, op, laws, scales):
         return averaged(laws[0])
 
-    def sum_rule(self, op, d):
-        return (reduction_sum(op, d, self.assumes),)
-
     # over the reduced positions; entries that may share a mean (`init_parity`) make a law-of-large-numbers sum
     rule_set = linear_reduction("position_reduce", SIZE, coherent=True)
 
@@ -130,9 +127,6 @@ class PositionReduce(Primitive):
 
     def forward_zero(self, op, z, pz):
         return z[0]
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
 
     def init_parity(self, op, xs, sweep):
         # over a growing count: coherent unless the entries' mean is derived zero (`provenance.position_mean`; an
@@ -183,7 +177,8 @@ class PositionReduce(Primitive):
                         kept = (*out.labels[:i], axis, *out.labels[i:])
                         out = term.move(kept, term.Bc(axis, 1), out)
             if how == "mean":
-                out = term.co("mul", out, term.Const((), lambda ctx: attrs["size"].value(ctx.ratios)))
+                out = term.co("mul", out, term.Const((), lambda ctx: attrs["size"].value(ctx.ratios),
+                                                           scale=attrs["size"]))
         return term.Defn(term.co("mul", out, term.Fac()), lambda xs, w, ctx: _reduce(op, xs[0], ctx))
 
     def predict(self, op, xs, ctx):

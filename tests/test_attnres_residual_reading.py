@@ -373,7 +373,7 @@ def test_a_read_without_a_sign_crossover_gets_no_law():
 @pytest.mark.parametrize("partial", [False, True])
 def test_a_declared_p_eff_places_a_pseudo_querys_meeting_from_its_features(partial):
     """Under an explicit law (a user's declared P_eff) the query's update fan-in is its features
-    (`DepthRead.update_fan_in`): in the sign limit its step-one meeting sits where the features reach pi P_eff / 2 - 1,
+    (`defn.bases.update_fan_in`): in the sign limit its step-one meeting sits where the features reach pi P_eff / 2 - 1,
     at (pi P_eff / 2 - 1) / N_base along width, for a read of the stack and one adding the block's partial sum. Its
     past-step-one copy keeps the hard count, unknown here: the positions, not the fan-in, is what it lacks. A read of
     one source is left out: its query's gradient is zero."""

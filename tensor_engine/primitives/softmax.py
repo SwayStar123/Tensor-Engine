@@ -22,10 +22,10 @@ from ..lipschitz import OpBound, const, key_count
 from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
 from ..index_maps import IndexMap, Map, at_least
-from .base import (NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, PairCounts,
+from .base import (KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, PairCounts,
                    Primitive, Sums, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs,
                    finite_keys, forward_accumulation,
-                   gradient_formed, passes, visible_counts, visible_keys, unmasked)
+                   passes, visible_counts, visible_keys, unmasked)
 from ..softmax_moments import KEY, class_moments, coefficients, mobius, set_partitions
 from .keymask import Visibility, declared_key_extent, score_axes
 
@@ -160,9 +160,6 @@ class Softmax(Primitive):
             centered[0][axis] = mono_max(terms) if terms else None
         return grads, centered
 
-    def sum_rule(self, op, d):
-        return softmax_sums(op, d, gradient_formed(op, d, 0))
-
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
 
@@ -187,12 +184,6 @@ class Softmax(Primitive):
 
     def backward_zero(self, op, z, pz):
         return [False] * len(op.inputs), None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
-    def entry_floor(self, op, floors):
-        return NONNEGATIVE                  # exponentials over their sum (a masked entry exactly 0)
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
@@ -281,7 +272,7 @@ def softmax_sums(op, d, backward: bool) -> tuple[Accumulation, ...]:
     backward runs, sum_k p_k g_k over them (`backward_sum`)."""
     keys = forward_accumulation(op, "denominator", ONE).length
     sums = (forward_accumulation(op, "denominator", rules.aligned_gain(keys, Coherence.ALIGNED)),)
-    return sums + ((backward_sum("weighted gradient", keys, d),) if backward else ())
+    return sums + ((backward_sum("denominator gradient", keys, d),) if backward else ())
 
 
 def plain_rows(scores: Tensor) -> bool:

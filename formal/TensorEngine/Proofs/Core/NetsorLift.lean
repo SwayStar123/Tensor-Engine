@@ -85,7 +85,7 @@ theorem sameForm_eval {f g : Form} (h : sameForm f g = true) (y : ℕ → ℝ) :
 /-! ### The lift across the feasible set -/
 
 /-- Base constant `q`'s factor at the LP point `y` and width `n` (from 1 on), `n` to the change of its gauge form
-    (`gaugeOf`) from `x*`: the program at x* with these factors is the engine's network at `y` (`network_at`). -/
+    (`gaugeOf`) from `x*`: the program at x* with these factors is the engine's network at `y` (`compile_sound`). -/
 def gaugeGain (c : Cert) (p : Prog) (y : ℕ → ℝ) (n q : ℕ) : ℝ :=
   ((max n 1 : ℕ) : ℝ) ^ (evalR (gaugeOf c p q) y - evalR (gaugeOf c p q) (solved c))
 

@@ -25,6 +25,8 @@ from tensor_engine.calculus import (SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise,
                                     Orthogonaliser, Sphere,
                                     _check_spectral_cap, _checked_rank, check_betas, check_rank_one, clip_binds)
 from tensor_engine import contract, core
+from tensor_engine.defn.memo import term_for
+from tensor_engine.defn.structure import support
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import CertificateValidationError, CoherentCopySum, DerivationError, OpenBranchConstants
 from tensor_engine.claims.core import BetaPowerStep
@@ -38,7 +40,6 @@ from tensor_engine.onset import DegenerateInit, onset, rows_recur
 from tensor_engine.param_geometry import Share, param_geometry
 from tensor_engine.primitives import (PRIMITIVES, check_forward_homogeneity, check_rule_sets, of,
                                       forward_homogeneity_theorem)
-from tensor_engine.primitives.base import per_entry_support
 from tensor_engine.primitives.depth_read import _whole
 from tensor_engine.primitives.norm import not_feature_statistics
 from tensor_engine.primitives.position_reduce import _checked_table
@@ -818,25 +819,24 @@ def _executed_axes():
 
 
 def _support(edit=lambda op: None):
-    """`per_entry_support` of chain()'s W, every attribute it holds declared, its use edited by ``edit``."""
+    """`structure.support` of chain()'s W, its use edited by ``edit``."""
     op = _use(chain(), "W")
-    declared = frozenset(op.attrs)
+    defn = term_for(of(op), op)
     edit(op)
-    return per_entry_support(op, declared)
+    return support(op, defn)
 
 
 def _stacked_support():
-    """`per_entry_support` of a broadcast stack's member matrices, every attribute declared: a slice of a larger
-    stored parameter."""
+    """`structure.support` of a broadcast stack's member matrices: a slice of a larger stored parameter."""
     g = Graph()
     y = g.grouped(g.input("x", g.dim("hidden", width=1), encoding="dense"), g.dim("experts", base_size=4),
                   g.dim("rows"), "W")
     g.loss(y)
-    return per_entry_support(y.producer, frozenset(y.producer.attrs))
+    return support(y.producer, term_for(of(y.producer), y.producer))
 
 
 PRIMITIVE_CHECKS = {
-    "tensor_engine.primitives.base:per_entry_support": (
+    "tensor_engine.defn.structure:support": (
         Plant(lambda: _support(lambda op: op.attrs.update(kernel=(3,))), _support, fired=lambda v: v is None,
               silent=lambda v: v == "full"),
         Plant(_stacked_support, _support, fired=lambda v: v is None, silent=lambda v: v == "full")),
@@ -1115,7 +1115,7 @@ NOT_CHECKS = {
                                                  "lookup; `_bounds_grown_response` decides",
     "tensor_engine.primitives:_declared_homogeneity": "the theorem a primitive's rule set attaches to its forward",
     "tensor_engine.primitives.base:Primitive.added_table": "the default: no fixed table added",
-    "tensor_engine.primitives.base:Primitive.centred_mean": "the default: no mean derived on centred inputs",
+    "tensor_engine.primitives.base:Primitive.centred_mean": "a claim name read off the Defn (`bounds.centred_mean`)",
     "tensor_engine.primitives.base:Primitive.coherence_sign": "the conservative base default, constant: an op "
                                                               "without its own sign rule is read as able to flip signs",
     "tensor_engine.primitives.base:Primitive.entry_floor": "the default: no entry floor derived",
@@ -1124,10 +1124,9 @@ NOT_CHECKS = {
     "tensor_engine.primitives.base:Primitive.hidden_after": "the default: what the op does to held entries unknown",
     "tensor_engine.primitives.base:Primitive.law": "an output's init law label (gaussian, steady, or none known)",
     "tensor_engine.primitives.base:Primitive.role_path": "an operand's structural path label",
-    "tensor_engine.primitives.base:Primitive.variant": "the default: no variant",
+    "tensor_engine.primitives.base:Primitive.variant": "a variant label read off the Defn (`bounds.variant`)",
     "tensor_engine.primitives.base:entry_floor": "a tensor's entry floor label (positive, nonnegative or none)",
     "tensor_engine.primitives.base:entry_ceiling": "a tensor's entry ceiling label (nonpositive or none)",
-    "tensor_engine.primitives.base:multiplied_ceiling": "the entry ceiling label of a one-signed multiple",
     "tensor_engine.primitives.base:unknown_value": "what leaves a parameter's value unknown at init, as a label",
     "tensor_engine.primitives.norm:_feature_group": "a norm statistic's feature group label (fixed or growing)",
 }
