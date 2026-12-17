@@ -22,7 +22,7 @@ from ..index_maps import IndexMap, Map
 from .base import (HELD, MAPS, MASKED, MOVES_COORDINATES, SHIFTS, ZERO, ConvexRead, Dependence, KeyRestriction,
                    Primitive, Sums, UnsupportedFirstStepError, attr_axes, contracted_pairs, equal, own_sum,
                    pairwise_contractions, passes, rescaled, union_restrictions, visible_keys)
-from .dependence import Gather, copies, gather_constants
+from .dependence import FINITE, Gather, Known, copies, gather_constants
 from .keymask import Visibility
 from .softmax import noted_visibility
 
@@ -368,9 +368,12 @@ class Concat(Gather, Primitive):
         return OpBound(("rms",) * len(xs), tuple(share), size, keys=xs[0].keys, also={"max": top})
 
     def constants(self, op, step):
+        import torch
         # the term does not interpret a part laid out over two physical axes (two unplaced position labels)
         index, inserted = copies(lambda xs: step.run(xs, None), step.shapes)
-        return gather_constants(index, inserted, step.constants)
+        kinds = [step.kind_of(i) for i in range(len(step.shapes))]
+        return Known(gather_constants(index, inserted, step.constants),
+                     gather_constants(index, torch.full(inserted.shape, FINITE), kinds))
 
     def defn(self, op):
         def execute(xs, w, ctx):

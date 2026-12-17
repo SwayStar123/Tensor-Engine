@@ -38,19 +38,24 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Propagation-share determinacy (findings_log 2026-12-17): path independence is observed on the goldens, not
     proved. Prove the fixed point unique on the reachable set, or refuse/state where two valid starts disagree; give
     damping, extrapolation, pins and `bounded` a case (none in the goldens).
-  - Derived `constants` (`defn/constants.py`) is a soundness-critical decision procedure in Python: port it to the verified core; IEEE overflow/underflow (exp, 3+-factor products) is outside its claim; ANY outputs leave as NaN and read back as varying finite.
+  - Derived `constants` (`defn/constants.py`) is a soundness-critical decision procedure in Python: port it to the
+    verified core; IEEE overflow (exp, 3+-factor products) is outside its claim, underflow is not (POSITIVE is
+    robust, exp is nonnegative); a varying output's kind travels to the next op through `Known.kind`.
     Port plan (after `first_step`): an abstract instance of `TermEval.Num` with per-op abstraction lemmas; the
     blocker is `decLt`, on which `where`/`sel`/comparisons branch (needs an abstract three-valued `<`).
-  - `first_step` from the adjoint (`defn/linear_step.py`, increment 1: stream, stream_map, stop_gradient, zero, scale).
-    Next: add/residual/lerp (sums of c × input: the correlation-aware forward sum, seed fanned out per input),
-    mul/gain/offset (adjoint "other input × seed": the second-moment product rule), dropout (mask law), expand/
-    reshape (Move adjoints: profiles and positions), act (slope), bias/linear/norm (Param adjoints: `GradientLaw`).
     Open (re-review): a 2-term exact zero of products in an Ein relies on the abstract einsum rounding like the kernel
     (gemm/FMA can leave ~1e-18: `a@b` vs `einsum`); Sel and `winner` near-ties likewise. `soundness.Site.ctx` casts
     integer fixed buffers to the dtype too; `check_constants`' FLOOR-relative tolerance cannot see a tiny nonzero
     where an exact zero is certified. float32 recurrences overflowing at draw scale 1e3 (delta_rule) are outside the
     real-arithmetic claim.
-  - `route`'s hand `constants` (kept: the derived one lacks "top-k selects at least one") certifies entries a known zero over a -inf score turns to NaN; `concat` (two unplaced position labels) and `linear` (grouped conv) keep theirs because their terms are refused.
+  - Row witness gap: sink_softmax's shift maxes the row with a sink (max(rowmax, sink)), so its masked-entry zeros
+    are no longer certified; a witness for a max with an extra operand would restore them.
+  - `first_step` from the adjoint (`defn/linear_step.py`, increment 1: stream, stream_map, stop_gradient, zero, scale).
+    Next: add/residual/lerp (sums of c × input: the correlation-aware forward sum, seed fanned out per input),
+    mul/gain/offset (adjoint "other input × seed": the second-moment product rule), dropout (mask law), expand/
+    reshape (Move adjoints: profiles and positions), act (slope), bias/linear/norm (Param adjoints: `GradientLaw`).
+  - `concat` (two unplaced position labels) and `linear` (grouped conv) keep their hand `constants`: their terms are
+    refused.
   - **Term value semantics (lead sms0kc; groups 1-2 landed, build against this).** `Core/TermEval.lean`: `Valued` = `Term` + per-node `Val` (leaf source
     `param`/`factor`/`buffer`/`lit q`, reduction `how`); `Env α` (label extents, inputs, supplied leaves, draws);
     `Valued.eval env : Tensor α` (`Tensor α := Coord → α`, a node reads only its labels), `cotangents env dy`,

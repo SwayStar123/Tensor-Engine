@@ -3003,6 +3003,18 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   DeepSeek dual 242 → 233 s, peaks unchanged. Exact reuse of the first share evaluation for the nothing-built one
   is out: it is a different solve (one init sigma, then every later scale). Deriving the plain build from the
   desiderata build is out too: its attained-change rows read exact scales.
+- `route`'s `constants` derived (2026-12-17): its hand rule (exact 0 where a known zero meets a -inf score: NaN) is
+  deleted, `constants` allowlist 3 -> 2 kinds (concat, linear), route off the soundness REFUTED set. Two general rules
+  in `defn/constants.py`: a varying output's kind (finite, positive, nonnegative, finite or -inf, any) crosses op
+  boundaries (`Known.kind`, `Step.kinds`; an op with no rule reads ANY, concat and linear carry theirs), and a row
+  witness (a top-k mask, k >= 1, times a positive finite factor; exp of x minus its slice's finite maximum) makes a
+  sum over its axis positive, so a normalised weight's divisor is nonzero. POSITIVE is now underflow-robust: exp is
+  only nonnegative (exp(-200) is 0 in float32: 0 / 0). A product of more than one unknown positive is nonnegative (cumprod underflows); linear reads a
+  finite-or--inf input as any. Lost versus the one-op rules: sink_softmax's masked-entry zeros
+  (its shift also maxes a sink). `check_constants` draws inputs in their producers' kinds and refutes an entry outside
+  its kind (plants: a product read positive, a row witness kept through a factor that may be zero). Deleted with the
+  last per-entry reader: `divisor`'s measured path, softmax's `readable`, pool's `_slots`. No executed miss in float32
+  at logit scales 1e2 and 1e3 on every exp term, master's included.
 - `first_step` from the adjoint, increment 1 (H3, 2026-12-17): `defn/linear_step.py` reads a deterministic linear term
   (output = constant x one input or a fixed zero; `diff.adjoint` gives each input constant x seed or none) into the
   `StepRule`, as `Primitive.first_step`'s default; any other term refuses. stream, stream_map, stop_gradient, zero, scale
