@@ -433,14 +433,15 @@ def uncorrelated_along(facts: Facts, t: Tensor, axis: int) -> bool:
 def summed_terms(facts: Facts, op: Op) -> bool | None:
     """Whether the terms the op sums have off-diagonal products summing to at least 0
     (`assumptions.NONCANCELLING_SUM_TERMS`): True where every summed axis (`Dependence.along`) of its input, not grown,
-    is uncorrelated, False where an input's sums over a summed axis are fixed (`Primitive.fixed_sums`; a centred
-    norm's are 0), None where undecided."""
+    is uncorrelated (pairs differing along several: each axis sliced), False where an input's sums over a summed axis
+    are fixed (`Primitive.fixed_sums`; a centred norm's are 0), None where undecided."""
     from .primitives import of
     along = of(op).dependence(op).along
     fixed = [axis in (() if (p := op.inputs[i].producer) is None else of(p).fixed_sums(p)) for i, axis in along]
     if any(fixed):
         return False
-    return True if along and all(uncorrelated_over(facts, op.inputs[i], (axis,)) for i, axis in along) else None
+    inputs = {i: tuple(axis for j, axis in along if j == i) for i, _ in along}
+    return True if along and all(uncorrelated_over(facts, op.inputs[i], axes) for i, axes in inputs.items()) else None
 
 
 def uncorrelated_over(facts: Facts, t: Tensor, axes: tuple[int, ...]) -> Passed:
