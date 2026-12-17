@@ -165,7 +165,7 @@ def Expr.colGrad (ok : Nat → Bool) : Expr → Expr → Bool
     trained matrix, or, reading only columns, the columns' common gradient is `colGrad`. -/
 def Prog.inFresh (x : Expr) (b : Nat) : Bool :=
   -- a zero initial vector's column moves at step 1 (piece 2 of O34's zero-start vectors); refused until then
-  if x.init p.zeroVec != x then false else
+  if x.init p.zeroVec ≠ x then false else
   match x.preArg.leaves p.params.length p.vecs.length b with
   | none => false
   | some l =>
