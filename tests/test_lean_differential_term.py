@@ -125,6 +125,7 @@ EXCLUDED = {
     "scalar_maps/relu6": "not evaluable: co relu6",
     "scale": "not evaluable: table",
     "scans/product": "not evaluable: red",
+    "score_bias": "not evaluable: pred",
     "shortconv": "not evaluable: move",
     "sink_window/window": "not evaluable: pred",
     "slice_two_positions/W": "label p holds 2 axes",
@@ -415,7 +416,67 @@ def _shared():
     return op, term.Defn(out), xs, w, ctx
 
 
+def _hand(x, build, positions=1):
+    """A term ``build(x, label)`` over the input x (labels b, then ``positions`` position labels, then a feature label
+    per further axis, all of one dim a), on a relu op only for its dims; ``label(name, n)`` makes a position label of
+    extent n (None: inferred)."""
+    g = Graph()
+    a = g.dim("a", base_size=x.shape[-1])
+    dims = (a,) * (x.ndim - 1 - positions)
+    op = g.act(g.input("x", dims, encoding=DENSE), "relu").producer
+    x_ = term.Input((term.B, *term.positions(positions), *term.features(dims)), 0)
+    return op, term.Defn(build(x_, lambda name, n="infer": term.Label(name, term.POSITION, extent=n))), [x], None, \
+        _ctx()
+
+
+def _window(batch):
+    """A reversed, dilated, strided window, zero-padded on both sides."""
+    def build(x, label):
+        b, p, a = x.labels
+        w, k = label("w"), label("k")
+        return term.move((b, w, a, k), term.Aff(p, w, k, lo=2, hi=1, stride=2, dilation=2, kernel=3, reverse=True), x)
+    return _hand(torch.randn(batch, 7, 2, dtype=torch.float64, generator=torch.Generator().manual_seed(8)), build)
+
+
+def _reindexed():
+    """A slice with a negative step, a roll by a negative shift, a radix reshape."""
+    def build(x, label):
+        b, p, a = x.labels
+        s, r, u, v = label("s"), label("r"), label("u", 2), label("v", 2)
+        sliced = term.move((b, s, a), term.Gat(p, s, slice(None, None, -2)), x)
+        rolled = term.move((b, r, a), term.Mod(s, r, shift=-1), sliced)
+        return term.move((b, a, u, v), term.Radix((r,), (u, v)), rolled)
+    return _hand(torch.randn(2, 8, 3, dtype=torch.float64, generator=torch.Generator().manual_seed(9)), build)
+
+
+def _tied():
+    """A max over a repeated dim's second axis with ties (torch's amax splits the cotangent evenly), times
+    where(fixed mask, x, |x|) at zeros of x."""
+    x = torch.randint(-1, 2, (3, 4, 4), generator=torch.Generator().manual_seed(10)).to(torch.float64)
+    assert ((x == x.amax(-1, keepdim=True)).sum(-1) > 1).any() and (x == 0).any()
+
+    def build(x, label):
+        b, a, a1 = x.labels
+        picked = term.co("where", term.pred(("<=", a1, 1)), x, term.co("abs", x))
+        return term.ein(x.labels, term.red("max", (a1,), x), picked)
+    return _hand(x, build, positions=0)
+
+
+def _masked():
+    """x times a mask reading a table at a wrapped negative index, a float32 floor and an `and` of relations."""
+    def build(x, label):
+        b, a = x.labels
+        table = ("table", (3, 1, 4, 1, 5), ("add", a, -2))
+        mask = term.pred(("and", ("<", table, ("floor32", a, 0.7)), ("<=", a, 3)))
+        return term.ein(x.labels, x, mask)
+    return _hand(torch.randn(2, 5, dtype=torch.float64, generator=torch.Generator().manual_seed(11)), build,
+                 positions=0)
+
+
 HAND = {"repeated_operand": _square, "repeated_operand_and_shared_summed_label": _shared,
+        "reversed_dilated_window": lambda: _window(2), "reversed_dilated_window_empty_batch": lambda: _window(0),
+        "negative_slice_negative_roll_radix": _reindexed, "tied_max_where_abs_at_zero": _tied,
+        "table_floor32_and_mask": _masked,
         "empty_batch_linear": lambda: _shipped(*_linear(0, 3, 4, 2)),
         "empty_batch_norm": lambda: _shipped(*_norm(0, 2, 5)),
         "unit_and_prime_extents_linear": lambda: _shipped(*_linear(1, 1, 7, 1, factor=0.25)),
@@ -425,7 +486,17 @@ HAND = {"repeated_operand": _square, "repeated_operand_and_shared_summed_label":
 @pytest.mark.parametrize("name", HAND)
 def test_a_hand_built_case_has_the_interpreters_values_and_autograds_cotangents(name):
     """`Core/TermEval` = `defn/run.py` and torch autograd on a repeated operand, a shared summed label, an empty batch
-    (zero rows: the parameter's cotangent is an empty sum) and extents 1 and 7."""
+    (zero rows: the parameter's cotangent is an empty sum), extents 1 and 7, and the moves', predicates' and max's
+    edge cases."""
     (result,) = evaluate([HAND[name]()])
     assert isinstance(result, Case), result
     compare(result)
+
+
+def test_a_max_over_an_empty_box_is_an_error():
+    """run.py's max over no entry is −∞, which no real is: `primcheck_term` refuses it rather than read a corner."""
+    op, defn, *_ = _tied()
+    wire, labels = reads.valued(op, defn)
+    over = next(t for t in term.walk(defn.out) if isinstance(t, term.Red)).over
+    tokens = [*wire.split(), str(len(labels)), *("0" if lab in over else "2" for lab in labels)]
+    assert run_exe(build_exe(PRIMCHECK), [" ".join(tokens)]) == ["error: a max over an empty box"]

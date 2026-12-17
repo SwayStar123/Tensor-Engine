@@ -13,12 +13,13 @@
    integer expression of coordinates and extents, `Ix`), and a one-operand `move` that reads its operand at one
    coordinate or nowhere (a zero): a broadcast, a pick, a slice, a fixed gather, a roll, a zero-padded affine window
    and a radix reshape, its sizes closed in the label extents. Every other node evaluates to 0 and `evaluable` refuses
-   it. Left out: `masked` (−∞ is not real), `sel` (a top-k is not locally a function of a fixed slot set the
-   environment gives), `fold` and `recur` (a growing axis), `table`, `shape`, `slot`, `opaque`, a `cat` (several
-   operands) or a non-zero-padded window, a size naming a dim, a grouped or first-winner max, red prod; run.py's log,
-   softplus and gelu (no scalar in `Scalar`), clamp (its floor is not on the wire), pow, reciprocal, sqrt0, equal,
-   share, slope, winner, hardsigmoid (its torch slope is float32's 1/6) and torch_ops.act's other names. Division is
-   the scalar type's: over ℝ x / 0 = 0, on Float NaN (a mean over zero rows). -/
+   it. Left out:
+   - `masked` (−∞ is not real), `sel` (a top-k is not locally a function of given slots);
+   - `fold`, `recur` (a growing axis), `table`, `shape`, `slot`, `opaque` (no value data on the wire);
+   - `cat` (several operands), a non-zero-padded window, a size naming a dim, a grouped or first-winner max, red prod;
+   - log, softplus, gelu (no `Scalar` op), clamp (no floor on the wire), hardsigmoid (float32 slope), and run.py's
+     other functions (pow, reciprocal, sqrt0, equal, share, slope, winner, other acts).
+   Division is the scalar type's: over ℝ x / 0 = 0, on Float NaN (a mean over zero rows). -/
 import TensorEngine.Core.Term
 import TensorEngine.Ops.Elementwise
 
@@ -38,7 +39,7 @@ inductive Bin where
   deriving Repr, Inhabited, BEq, DecidableEq
 
 /-- A predicate's expression (`defn/term.py::Pred`): a label's coordinate, a literal, a label's extent, a table read
-    at a row-major offset, `floor32` (⌊e · q⌋ in float32), an operation. -/
+    at an index, `floor32` (⌊e · q⌋ in float32), an operation. -/
 inductive Ix where
   | coord (l : Nat)
   | lit (n : Int)
@@ -127,9 +128,11 @@ def sendAt (la : List Nat) (pull : Coord → Option Coord) (dy : Tensor α) (c' 
   | some p => if la.map p = la.map c' then dy c else 0
   | none => 0
 
+/-- 1 where `x` reaches `m`, else 0. -/
+def winnersAt (m x : Tensor α) : Tensor α := fun c => if x c < m c then 0 else 1
+
 /-- 1 where `x` attains its maximum over `ls`, else 0. -/
-def winners (ext : Nat → Nat) (ls : List Nat) (x : Tensor α) : Tensor α :=
-  fun c => if x c < boxMax ext ls x c then 0 else 1
+def winners (ext : Nat → Nat) (ls : List Nat) (x : Tensor α) : Tensor α := winnersAt (boxMax ext ls x) x
 
 def prodList : List α → α := List.foldl (· * ·) 1
 
@@ -210,14 +213,15 @@ def floorMul32 (x : Int) (q : Rat) : Int :=
   let s := (Float.ofInt q.num / Float.ofNat q.den).toFloat32
   (Float32.ofInt x * s).floor.toInt64.toInt
 
-/-- A predicate's value at `c` (a table read off its end is 0, a negative offset counts from it). -/
+/-- A predicate's value at `c` (a negative table index counts from the end, one off the table reads 0). -/
 def Ix.eval (ext : Nat → Nat) (c : Coord) : Ix → Int
   | .coord l => c l
   | .lit n => n
   | .size l => ext l
   | .table data i =>
     let k := i.eval ext c
-    data.getD (if k < 0 then k + data.length else k).toNat 0
+    let j := if k < 0 then k + data.length else k
+    if 0 ≤ j then data.getD j.toNat 0 else 0
   | .floor32 e q => floorMul32 (e.eval ext c) q
   | .bin op a b => op.apply (a.eval ext c) (b.eval ext c)
 
@@ -330,6 +334,10 @@ def pull (ext : Nat → Nat) (n a : Nat) (axes : List Nat) (act : Action) (c : C
   (act.index ext (t.flipOf n) axes (act.reads.map c)).bind fun xs =>
     if (t.labelsOf a).all fun l => c.put axes xs l < ext l then some (c.put axes xs) else none
 
+/-- A move's labels other than those it copies from its operand `a` unread: where its scatter-add sums. -/
+def moved (ls : List Nat) (a : Nat) (axes : List Nat) (act : Action) : List Nat :=
+  ls.filter fun l => act.reads.contains l || axes.contains l || !(t.labelsOf a).contains l
+
 /-- Node `n`'s value, given the values of the nodes before it. -/
 def step (env : Env α) (at_ : Nat → Tensor α) (n : Nat) : Tensor α :=
   match t.nd n with
@@ -380,13 +388,14 @@ def send (env : Env α) (at_ : Nat → Tensor α) (n : Nat) (dy : Tensor α) : L
   | .red _ over a _ => match t.val n with
     | .how .sum => [(a, dy)]
     | .how .mean => [(a, fun c => dy c / Scalar.ofNat (count env.ext over))]
-    -- split evenly between tied winners, as torch's amax
-    | .how .max =>
-      [(a, fun c => dy c / boxSum env.ext over (winners env.ext over (at_ a)) c * winners env.ext over (at_ a) c)]
+    -- split evenly between tied winners (those reaching the node's value), as torch's amax
+    | .how .max => let w := winnersAt (at_ n) (at_ a)
+      [(a, fun c => dy c / boxSum env.ext over w c * w c)]
     | _ => []
-  -- the scatter-add of what reads each operand coordinate
+  -- the scatter-add of what reads each operand coordinate, over the labels it does not copy
   | .move ls [(a, axes, act)] =>
-    [(a, fun c' => boxSum env.ext ls (sendAt (t.labelsOf a) (t.pull env.ext n a axes act) dy c') fun _ => 0)]
+    [(a, fun c' =>
+      boxSum env.ext (t.moved ls a axes act) (sendAt (t.labelsOf a) (t.pull env.ext n a axes act) dy c') c')]
   | _ => []
 
 /-- Every node's cotangent, from `dy` at the root, swept from the root down, values and cotangents kept as in

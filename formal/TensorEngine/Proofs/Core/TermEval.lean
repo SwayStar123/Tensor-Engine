@@ -1,8 +1,9 @@
 /- Over ℝ, `Core/TermEval`'s reverse sweep (`cotangents`, `vjpInput`, `vjpLeaf`) is the derivative of its `eval` with
-   each `stop` held (torch's `detach`), wherever every `co` node is differentiable (a `where`'s condition off 0 or
-   fixed: no input or supplied leaf reaches it) and every max has one winner (`Valued.vjp_hasDerivAt`; with `eval`
-   itself for stop-free terms, `vjp_hasDerivAt_eval`; per entry, `vjpInput_hasDerivAt`, `vjpLeaf_hasDerivAt`). A move
-   is linear and its `send` the adjoint of its read (`pair_pull`); a predicate is constant. This is the value semantics
+   each `stop` held (torch's `detach`), wherever every live node (`Live`: no `stop` on its way to the root) is
+   differentiable: a `co` node's function (a `where`'s condition off 0 or fixed: no input or supplied leaf reaches it),
+   a max with one winner (`Valued.vjp_hasDerivAt`; with `eval` itself for stop-free terms, `vjp_hasDerivAt_eval`; per
+   entry, `vjpInput_hasDerivAt`, `vjpLeaf_hasDerivAt`). A softmax's stopped max needs no winner. A move is linear and
+   its `send` the adjoint of its read (`pair_pull`, `send_moved`); a predicate is constant. This is the value semantics
    the term compiler builds on and the torch differential tests check. -/
 import TensorEngine.Core.TermEval
 import TensorEngine.Proofs.ElementwiseBasic
@@ -269,6 +270,32 @@ lemma boxSum_indicator {ls : List Nat} (hnd : ls.Nodup) {c' : Coord} (hc : ∀ l
       · exact ih hnd.2 (fun m hm => hc m (List.mem_cons_of_mem _ hm)) _
       · exact boxSum_zero ext ls _
 
+/-- A box sum is one over the labels `p` keeps, where `f` vanishes off `c0` and off the box on the others. -/
+lemma boxSum_filter (p : Nat → Bool) (f : Tensor ℝ) (c0 : Coord) {ls : List Nat} (hnd : ls.Nodup)
+    (hf : ∀ c, (∃ l ∈ ls, p l = false ∧ (c l ≠ c0 l ∨ ext l ≤ c l)) → f c = 0) {c : Coord}
+    (hc : ∀ l ∈ ls, p l = false → c l = c0 l) : boxSum ext ls f c = boxSum ext (ls.filter p) f c := by
+  induction ls generalizing c with
+  | nil => rfl
+  | cons l ls ih =>
+    rw [List.nodup_cons] at hnd
+    have hf' : ∀ c, (∃ l ∈ ls, p l = false ∧ (c l ≠ c0 l ∨ ext l ≤ c l)) → f c = 0 :=
+      fun c ⟨m, hm, h⟩ => hf c ⟨m, List.mem_cons_of_mem _ hm, h⟩
+    by_cases hp : p l = true
+    · rw [List.filter_cons_of_pos hp, boxSum_cons, boxSum_cons]
+      refine sum_congr rfl fun k _ => ih hnd.2 hf' fun m hm hpm => ?_
+      rw [Coord.set_ne _ _ fun hml => by subst hml; simp [hp] at hpm]
+      exact hc m (List.mem_cons_of_mem _ hm) hpm
+    · rw [Bool.not_eq_true] at hp
+      rw [List.filter_cons_of_neg (by simp [hp]), boxSum_cons]
+      have hzero : ∀ k, (k ≠ c0 l ∨ ext l ≤ k) → boxSum ext ls f (c.set l k) = 0 := fun k hk => by
+        rw [boxSum_congr ext ls _ (g := fun _ => 0) fun x h1 _ => hf x ⟨l, List.mem_cons_self .., hp, by
+          rwa [h1 l hnd.1, Coord.set_same]⟩]
+        exact boxSum_zero ext ls _
+      rw [sum_eq_single (c0 l) (fun k _ hk => hzero k (Or.inl hk)) fun hk => hzero _ (Or.inr (by simpa using hk)),
+        ← hc l (List.mem_cons_self ..) hp,
+        show c.set l (c l) = c from funext fun m => by by_cases hm : m = l <;> simp [Coord.set_apply, hm]]
+      exact ih hnd.2 hf' fun m hm => hc m (List.mem_cons_of_mem _ hm)
+
 lemma boxSum_sum {ι : Type} (s : Finset ι) (ls : List Nat) (G : ι → Tensor ℝ) (c : Coord) :
     boxSum ext ls (fun c' => ∑ k ∈ s, G k c') c = ∑ k ∈ s, boxSum ext ls (G k) c := by
   induction ls generalizing c with
@@ -446,7 +473,7 @@ lemma boxMax_reads (ls : List Nat) {f : Tensor ℝ} {P : Nat → Prop} (hf : Rea
 
 lemma winners_reads (ls : List Nat) {x : Tensor ℝ} {P : Nat → Prop} (hx : Reads x P) :
     Reads (winners ext ls x) P := fun c c' h => by
-  simp only [winners, hx c c' h, (boxMax_reads ext ls hx).mono (fun _ hl => hl.1) c c' h]
+  simp only [winners, winnersAt, hx c c' h, (boxMax_reads ext ls hx).mono (fun _ hl => hl.1) c c' h]
 
 lemma Ix.eval_congr (e : Ix) {c c' : Coord} (h : ∀ l ∈ e.labels, c l = c' l) : e.eval ext c = e.eval ext c' := by
   induction e with
@@ -928,7 +955,8 @@ lemma move_ok {n : Nat} {ls : List Nat} {es : List Movement} (hok : t.nodeOk n) 
 lemma all_congr' {l : List Nat} {f g : Nat → Bool} (h : ∀ a ∈ l, f a = g a) : l.all f = l.all g := by
   induction l with
   | nil => rfl
-  | cons x l ih => simp only [List.all_cons, h x (List.mem_cons_self ..), ih fun a ha => h a (List.mem_cons_of_mem _ ha)]
+  | cons x l ih =>
+    simp only [List.all_cons, h x (List.mem_cons_self ..), ih fun a ha => h a (List.mem_cons_of_mem _ ha)]
 
 /-- A move's read agrees at coordinates that agree on its labels. -/
 lemma pull_agree (ext : Nat → Nat) {n a : Nat} {ls axes : List Nat} {act : Action}
@@ -968,6 +996,43 @@ lemma pull_some {ext : Nat → Nat} {n a : Nat} {axes : List Nat} {act : Action}
       simpa [List.all_eq_true] using hb
     · rw [if_neg hb] at h
       cases h
+
+lemma pull_not_mem {ext : Nat → Nat} {n a : Nat} {axes : List Nat} {act : Action} {c p : Coord}
+    (h : t.pull ext n a axes act c = some p) : ∀ l ∉ axes, p l = c l := by
+  unfold pull at h
+  cases hi : act.index ext (t.flipOf n) axes (act.reads.map c) with
+  | none => simp [hi] at h
+  | some xs =>
+    simp only [hi, Option.bind_some] at h
+    split_ifs at h
+    cases h
+    exact fun l hl => Coord.put_not_mem _ hl
+
+/-- A move's scatter-add over the labels it does not copy (`moved`) is the one over all its labels. -/
+lemma send_moved (ext : Nat → Nat) {n a : Nat} {ls axes : List Nat} {act : Action} (hnd : ls.Nodup)
+    (hr : ∀ l ∈ act.reads, l ∈ ls) (hla : ∀ l ∈ t.labelsOf a, l ∈ axes ∨ l ∈ ls) {D : Tensor ℝ}
+    (hD : Reads D (· ∈ ls)) (c' : Coord) :
+    boxSum ext (t.moved ls a axes act) (sendAt (t.labelsOf a) (t.pull ext n a axes act) D c') c' =
+      boxSum ext ls (sendAt (t.labelsOf a) (t.pull ext n a axes act) D c') fun _ => 0 := by
+  have hreads : Reads (sendAt (t.labelsOf a) (t.pull ext n a axes act) D c') (· ∈ ls) := fun c1 c2 h => by
+    rcases t.pull_agree ext (n := n) hr hla c1 c2 h with ⟨h1, h2⟩ | ⟨p1, p2, h1, h2, h3⟩
+    · simp [sendAt, h1, h2]
+    · simp only [sendAt, h1, h2, List.map_congr_left h3, hD c1 c2 h]
+  rw [boxSum_reads ext ls hreads (fun _ => 0) c' fun l hl => absurd hl.1 hl.2]
+  unfold moved
+  refine (boxSum_filter ext _ _ c' hnd (fun c ⟨l, _, hp, hc⟩ => ?_) fun _ _ _ => rfl).symm
+  replace hp : l ∉ axes ∧ l ∈ t.labelsOf a := by simp_all
+  unfold sendAt
+  cases hq : t.pull ext n a axes act c with
+  | none => rfl
+  | some q =>
+    refine if_neg fun he => ?_
+    have h1 := t.pull_not_mem hq l hp.1
+    have h2 := t.pull_some hq l hp.2
+    have h3 := List.map_inj_left.1 he l hp.2
+    rcases hc with hc | hc
+    · exact hc (h1 ▸ h3)
+    · exact absurd (h1 ▸ h2) (not_lt.2 hc)
 
 lemma v_reads (ht : t.evaluable) (env : Env ℝ) {n : Nat} (hn : n < t.term.nodes.size) :
     Reads (t.v env n) (· ∈ t.labelsOf n) := by
@@ -1137,30 +1202,41 @@ def NodeSmooth (env : Env ℝ) (n : Nat) (c : Coord) : Prop :=
     ∀ c'', InBox env.ext over c c'' → over.map c'' ≠ over.map c' → t.v env a c'' < t.v env a c'
   | _ => True
 
-/-- Every node is differentiable at every in-box coordinate of its labels. -/
+/-- Node `n` reaches the root through no `stop`: the nodes whose derivative the root's carries. -/
+inductive Live (t : Valued) : Nat → Prop
+  | root : Live t t.term.root
+  | op {m a : Nat} : Live t m → (∀ ls b, t.nd m ≠ .stop ls b) → a ∈ (t.nd m).operands → Live t a
+
+/-- Every live node is differentiable at every in-box coordinate of its labels. -/
 def Smooth (env : Env ℝ) : Prop :=
-  ∀ n < t.term.nodes.size, ∀ c : Coord, (∀ l ∈ t.labelsOf n, c l < env.ext l) → t.NodeSmooth env n c
+  ∀ n < t.term.nodes.size, t.Live n → ∀ c : Coord, (∀ l ∈ t.labelsOf n, c l < env.ext l) → t.NodeSmooth env n c
 
 lemma held_zero (ht : t.evaluable) (env : Env ℝ) (d : Dir) {a : Nat} (ha : a < t.term.nodes.size) :
     t.held env (env.shift d 0) a = t.v env a := by
   rw [Env.shift_zero, t.held_self ht env ha]
 
-/-- Forward mode is the derivative: along `env.shift d`, each node's value (at an in-box coordinate) moves by its
-    tangent. -/
+/-- Forward mode is the derivative: along `env.shift d`, each live node's value (at an in-box coordinate) moves by
+    its tangent. -/
 theorem held_hasDerivAt (ht : t.evaluable) (env : Env ℝ) (hs : t.Smooth env) (d : Dir) {n : Nat}
-    (hn : n < t.term.nodes.size) (c : Coord) (hc : ∀ l ∈ t.labelsOf n, c l < env.ext l) :
+    (hn : n < t.term.nodes.size) (hl : t.Live n) (c : Coord) (hc : ∀ l ∈ t.labelsOf n, c l < env.ext l) :
     HasDerivAt (fun s => t.held env (env.shift d s) n c) (t.tangent env d n c) 0 := by
   induction n using Nat.strong_induction_on generalizing c with
   | _ n ih =>
     obtain ⟨hok, hops, -⟩ := t.evaluable_node ht hn
+    simp only [t.held_fix ht _ _ hn, t.tangent_fix ht env d hn]
+    -- a stop is held: its value does not move
+    by_cases hst : ∃ ls b, t.nd n = .stop ls b
+    · obtain ⟨ls, b, h⟩ := hst
+      unfold stepHeld tstep
+      simp only [h]
+      exact hasDerivAt_const _ _
     have hlt : ∀ a ∈ (t.nd n).operands, a < t.term.nodes.size := fun a ha => (hops a ha).trans hn
     have ih' : ∀ a ∈ (t.nd n).operands, ∀ c : Coord, (∀ l ∈ t.labelsOf a, c l < env.ext l) →
         HasDerivAt (fun s => t.held env (env.shift d s) a c) (t.tangent env d a c) 0 :=
-      fun a ha => ih a (hops a ha) (hlt a ha)
+      fun a ha => ih a (hops a ha) (hlt a ha) (.op hl (fun ls b h => hst ⟨ls, b, h⟩) ha)
     have hz : ∀ a ∈ (t.nd n).operands, t.held env (env.shift d 0) a = t.v env a :=
       fun a ha => t.held_zero ht env d (hlt a ha)
-    have hsm := hs n hn c hc
-    simp only [t.held_fix ht _ _ hn, t.tangent_fix ht env d hn]
+    have hsm := hs n hn hl c hc
     rw [show t.labelsOf n = (t.nd n).labels from rfl] at hc
     unfold stepHeld step tstep
     cases h : t.nd n <;> simp only [h, Node.labels, Node.operands, NodeSmooth] at ih' hz hc hsm ⊢
@@ -1238,7 +1314,7 @@ theorem held_hasDerivAt (ht : t.evaluable) (env : Env ℝ) (hs : t.Smooth env) (
               · exact (hu c'' hc'' he).le
         have hwin : ∀ c', InBox env.ext over c c' →
             winners env.ext over (t.v env a) c' = if over.map c' = over.map cs then 1 else 0 := fun c' hc' => by
-          unfold winners
+          unfold winners winnersAt
           rw [hmax c' hc']
           by_cases he : over.map c' = over.map cs
           · rw [if_pos he, InBox.eq env.ext hc' hcs he, if_neg (lt_irrefl _)]
@@ -1310,15 +1386,24 @@ lemma ein_sub {ls args : List Nat} {a : Nat} (ha : a ∈ args) : ∀ l ∈ t.lab
     · exact List.mem_append_left _ hls
     · exact List.mem_append_right _ (t.mem_summed.2 ⟨⟨a, ha, hl⟩, hls⟩)
 
+/-- A max node's stored value, which its `send` reads its winners off. -/
+lemma v_max (ht : t.evaluable) (env : Env ℝ) {n : Nat} (hn : n < t.term.nodes.size) {ls over : List Nat}
+    {a : Nat} {b : Bool} (h : t.nd n = .red ls over a b) (hw : t.val n = .how .max) :
+    t.v env n = boxMax env.ext over (t.v env a) := by
+  rw [t.v_fix ht env hn]
+  unfold step
+  simp only [h, hw]
+
 lemma send_reads (ht : t.evaluable) (env : Env ℝ) {n : Nat} (hn : n < t.term.nodes.size) {D : Tensor ℝ}
     (hD : Reads D (· ∈ t.labelsOf n)) : ∀ x ∈ t.send env (t.v env) n D, Reads x.2 (· ∈ t.labelsOf x.1) := by
-  obtain ⟨hok, hops, -⟩ := t.evaluable_node ht hn
+  obtain ⟨hok, hops, hnd⟩ := t.evaluable_node ht hn
   have hv : ∀ a ∈ (t.nd n).operands, Reads (t.v env a) (· ∈ t.labelsOf a) :=
     fun a ha => t.v_reads ht env ((hops a ha).trans hn)
   intro x hx
   rw [show t.labelsOf n = (t.nd n).labels from rfl] at hD
   unfold send at hx
-  cases h : t.nd n <;> simp only [h, Node.labels, Node.operands] at hx hv hD
+  rw [show t.labelsOf n = (t.nd n).labels from rfl] at hnd
+  cases h : t.nd n <;> simp only [h, Node.labels, Node.operands] at hx hv hD hnd
   all_goals try exact absurd hx List.not_mem_nil
   case ein ls args =>
     obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hx
@@ -1343,11 +1428,12 @@ lemma send_reads (ht : t.evaluable) (env : Env ℝ) {n : Nat} (hn : n < t.term.n
     cases w <;> simp only [List.mem_singleton] at hx <;> subst hx
     · exact hDa
     · exact Reads.comp (· / ·) hDa (Reads.const _ _)
-    · have hwin := winners_reads env.ext over (hv a (by simp))
+    · rw [t.v_max ht env hn h hw]
+      have hwin := winners_reads env.ext over (hv a (by simp))
       exact Reads.comp (· * ·) (Reads.comp (· / ·) hDa ((boxSum_reads env.ext over hwin).mono fun l hl => hl.1)) hwin
   case move ls es =>
-    obtain ⟨a, axes, act, rfl, -, -⟩ := t.move_ok hok h
-    simp only [List.mem_singleton] at hx
+    obtain ⟨a, axes, act, rfl, hr, hla⟩ := t.move_ok hok h
+    simp only [List.mem_singleton, t.send_moved env.ext hnd hr hla hD] at hx
     subst hx
     intro c1 c2 hc
     dsimp only at hc ⊢
@@ -1410,7 +1496,9 @@ lemma adjoint (ht : t.evaluable) (env : Env ℝ) (d : Dir) {n : Nat} (hn : n < t
     cases w
     · simp [hsum]
     · simp [pair_div_right, pair_div_left, hsum]
-    · have hwin := winners_reads env.ext over (t.v_reads ht env ((hops a (by rw [h]; exact List.mem_singleton_self a)).trans hn))
+    · rw [t.v_max ht env hn h hw]
+      have hwin := winners_reads env.ext over
+        (t.v_reads ht env ((hops a (by rw [h]; exact List.mem_singleton_self a)).trans hn))
       have hden : Reads (boxSum env.ext over (winners env.ext over (t.v env a))) (· ∈ ls) :=
         (boxSum_reads env.ext over hwin).mono fun l hl => ((hsub l).1 hl.1).resolve_right hl.2
       have := pair_boxSum env.ext (winners env.ext over (t.v env a)) (ms := over) (rest := [])
@@ -1424,8 +1512,9 @@ lemma adjoint (ht : t.evaluable) (env : Env ℝ) (d : Dir) {n : Nat} (hn : n < t
         exact congrArg (fun f => boxSum env.ext ls f fun _ => 0) (funext fun c => by dsimp only; ring)
       · rfl
   case move ls es =>
-    obtain ⟨a, axes, act, rfl, -, -⟩ := t.move_ok hok h
-    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero, zero_add]
+    obtain ⟨a, axes, act, rfl, hr, hsub⟩ := t.move_ok hok h
+    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero, zero_add,
+      t.send_moved env.ext hnd hr hsub hD]
     exact (pair_pull env.ext ls (t.labelsOf a) (hla a (by simp)) _ (fun c p hp => t.pull_some hp) D _
       (hT a (by simp))).symm
 
@@ -1574,7 +1663,7 @@ theorem vjp_hasDerivAt_nodes (ht : t.evaluable) (env : Env ℝ) (hs : t.Smooth e
     simp [ledger]
   rw [← hsum, ← hI.2.2]
   exact boxSum_hasDerivAt _ _ (fun s c => dy c * t.evalHeld env (env.shift d s) c) _ _ fun c _ h2 =>
-    (t.held_hasDerivAt ht env hs d (t.evaluable_root ht) c h2).const_mul (dy c)
+    (t.held_hasDerivAt ht env hs d (t.evaluable_root ht) .root c h2).const_mul (dy c)
 
 
 lemma vjpInput_eq (ht : t.evaluable) (env : Env ℝ) (dy : Tensor ℝ) {n i : Nat} {ls : List Nat}

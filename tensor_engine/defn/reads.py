@@ -85,6 +85,7 @@ def _value(t, label) -> str:
 
 
 _BIN = {"<=": "<=", "<": "<", "=": "=", "add": "+", "mul": "*", "floordiv": "/", "mod": "%", "and": "&"}
+_RELATIONS = ("<=", "<", "=", "and")
 
 
 def _ix(e, label) -> str | None:
@@ -104,16 +105,17 @@ def _ix(e, label) -> str | None:
         inner = _ix(args[0], label)
         return None if inner is None else f"f {core._fraction(Fraction(args[1]))} {inner}"
     if op == "table":
+        # one integer axis: Lean reads off its end as 0 and wraps a negative index once, torch raises or wraps
         import torch
         data = torch.as_tensor(args[0])
-        if data.is_floating_point() or data.ndim != len(args) - 1 or not data.ndim:
+        if data.is_floating_point() or data.dtype == torch.bool or data.ndim != 1 or len(args) != 2:
             return None
-        offset = args[1]
-        for i, n in zip(args[2:], data.shape[1:]):
-            offset = ("add", ("mul", offset, n), i)
-        inner = _ix(offset, label)
-        values = data.reshape(-1).tolist()
+        inner = _ix(args[1], label)
+        values = data.tolist()
         return None if inner is None else " ".join(["t", str(len(values)), *map(str, values), inner])
+    # run.py's `and` is bitwise: Lean's logical one agrees only on relations (0 or 1)
+    if op == "and" and not all(isinstance(a, tuple) and a and a[0] in _RELATIONS for a in args):
+        return None
     if op in _BIN and len(args) >= 2 and (len(args) == 2 or op in ("add", "mul", "and")):
         parts = [_ix(a, label) for a in args]
         if None in parts:

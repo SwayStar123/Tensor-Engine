@@ -595,6 +595,8 @@ namespace TensorEngine.Core.Term
 #print axioms boxMax_eq
 #print axioms Fn.hasDerivAt
 #print axioms Valued.held_fixed
+#print axioms boxSum_filter
+#print axioms Valued.send_moved
 end TensorEngine.Core.Term
 
 namespace TensorEngine.Core.Mehler

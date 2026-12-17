@@ -2,7 +2,7 @@
    `<k>` node values in node order, each `_` (none), `p` (parameter), `f` (factor), `b` (buffer), `c <rational>` (a
    constant), `sum`, `mean` or `max` (a reduction's kind), `aff <bit>` (a zero-padded affine move, its taps reversed),
    `pred <ix>` (a predicate). An `<ix>` is `l <label>` (its coordinate), `i <int>`, `s <label>` (its extent),
-   `t <k> <int>[k] <ix>` (a table at an offset), `f <rational> <ix>` (`floor32`) or `<op> <ix> <ix>` with `<op>` one of
+   `t <k> <int>[k] <ix>` (a table at an index), `f <rational> <ix>` (`floor32`) or `<op> <ix> <ix>` with `<op>` one of
    `<= < = + * / % &`. -/
 import TensorEngine.Core.ReadsApi
 import TensorEngine.Core.TermEval
