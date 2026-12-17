@@ -33,14 +33,20 @@ class ParamRole:
     gates: tuple[str, ...] = ()
 
 
+def undecided(op: Op) -> str:
+    """Why which inputs ``op`` carries is undecided (`Primitive.carried` answered None)."""
+    why = "storage axes of unknown role" if core.available() else UNAVAILABLE.name
+    return f"{why}: which inputs' coordinates {op.output.name} carries is undecided (`Primitive.carried`)"
+
+
 def carried(op: Op) -> tuple:
-    """The inputs whose feature coordinates ``op``'s output carries (`Primitive.carried`); refused where undecided."""
+    """The inputs whose feature coordinates ``op``'s output carries (`Primitive.carried`). Without the core an
+    undecided answer reads as none (each consumer's safe reading; the derivation states `UNAVAILABLE`); with it
+    (storage axes of unknown role) it refuses."""
     found = of(op).carried(op)
-    if found is None:
-        why = "storage axes of unknown role" if core.available() else UNAVAILABLE.name
-        raise DerivationError(f"{why}: which inputs' coordinates {op.output.name} carries is undecided "
-                              "(`Primitive.carried`)")
-    return found
+    if found is None and core.available():
+        raise DerivationError(undecided(op))
+    return found or ()
 
 
 @dataclass
