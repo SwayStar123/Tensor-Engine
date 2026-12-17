@@ -7,7 +7,7 @@ from fractions import Fraction
 import numpy as np
 
 from ..defn import term
-from .. import lineage, rulelang
+from .. import rulelang
 from ..capture import Law
 from ..errors import DerivationError
 from ..graph import Dim, Graph, Tensor
@@ -134,17 +134,11 @@ class Rope(Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 1})  # a rotation
 
-    def coordinate_scale_input(self, op, dims):
-        return 0 if op.attrs["over"] not in dims else None
-
     def carried(self, op):
         return op.inputs
 
     def dependence(self, op):
         return Dependence()     # an orthogonal map of its one input at each position
-
-    def lineage(self, op, ins, sweep):
-        return lineage.paired(ins[0], len(op.output.dims) - 1)     # i reads i +- d/2 of ``over`` (the last axis)
 
     def own_gains(self, op):
         return own_first("a rotation mixes its coordinate pairs")

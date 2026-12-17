@@ -9,7 +9,7 @@ import numpy as np
 
 from ..defn import movement, term
 from ..defn.memo import term_for
-from .. import lineage, provenance, rulelang
+from .. import provenance, rulelang
 from ..assumptions import (CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE, REPRESENTATIVE_SELECTION, GradientScale,
                            Stated)
 from ..capture import join_scaled, leading_indices
@@ -144,7 +144,6 @@ class Concat(Gather, Primitive):
     sums_operands = False
     unit_constant = False
     carries_copies = True                   # the parts' slices along each kept axis are joined alike
-    joins_operands = True
 
     def first_step_profile(self, op):
         return MAPS     # `Stat.profile`: each part its coordinates
@@ -191,21 +190,6 @@ class Concat(Gather, Primitive):
             return IndexMap((Map(unsure=True),) * n)      # where each part sits is not known: no read is certain
         return IndexMap(tuple(Map(features=(relation,), passes=True) for relation in placed), uniform=True,
                         origins=tuple(range(n)))
-
-    def output_layout(self, op):
-        # the parts' layouts agree off the joined axis (the executor's, `run`), whose extent is their sum
-        if op.attrs["along"] != "positions":
-            return None
-        layouts = [x.physical_layout for x in op.inputs]
-        if any(layout is None for layout in layouts):
-            return None
-        lead, axis = len(layouts[0]) - len(op.output.dims), _joined_axis(op, len(layouts[0]))
-        if axis >= lead or any(len(layout) != len(layouts[0]) or layout[lead:] != op.output.dims for layout in layouts):
-            return None
-        rest = [layout[:axis] + layout[axis + 1:] for layout in layouts]
-        if any(r != rest[0] for r in rest):
-            return None
-        return (*layouts[0][:axis], ("add", *(layout[axis] for layout in layouts)), *layouts[0][axis + 1:])
 
     @staticmethod
     def concat(graph: Graph, xs: list[Tensor], dims: tuple[Dim, ...], name: str, along: Along = "features",
@@ -300,18 +284,6 @@ class Concat(Gather, Primitive):
 
     def dependence(self, op):
         return Dependence()     # its inputs side by side: the mean of their second moments
-
-    def lineage(self, op, ins, sweep):
-        """Along features each part sits at its fraction of the axis (from the parts' traced extents); else spread."""
-        if op.attrs["along"] != "features":
-            return super().lineage(op, ins, sweep)
-        (axis,) = attr_axes(self, op, None, "axis")
-        extents = [t.dims[axis].base_size for t in op.inputs]
-        if None in extents:
-            return super().lineage(op, ins, sweep)
-        starts = np.cumsum([0, *extents]).tolist()
-        return lineage.merged(lineage.placed(l, axis, (Fraction(s, starts[-1]), Fraction(s + n, starts[-1])))
-                              for l, s, n in zip(ins, starts, extents))
 
     def own_gains(self, op):
         return own_sum(MOVES_COORDINATES)

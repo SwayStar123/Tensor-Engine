@@ -12,7 +12,7 @@ from dataclasses import replace
 import numpy as np
 
 from ..defn import term
-from .. import lineage, rulelang
+from .. import rulelang
 from ..along import ALONG_ENTRIES, INDEPENDENT, Along, fixed_size, structured
 from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..defn.extents import check_repeat
@@ -69,12 +69,6 @@ class Expand(BaseValue, Gather, Primitive):
     def capture_law(self, op, laws, scales):
         return laws[0]
 
-    def lineage(self, op, ins, sweep):
-        # x's pieces, the new axes copies of them; an axis larger than its source repeats it
-        linked = {link[0][1] for link in self.axis_links(op)}
-        sources = op.attrs["sources"]
-        return lineage.copied(ins[0], sources, frozenset(j for j, i in enumerate(sources) if i is not None) - linked)
-
     # ----- theory --------------------------------------------------------------------------------------------------
     # the gradient of a repeated feature sums over its copies (claims.BROADCAST_BACKWARD_SUM): coherently where it is
     # read so at init (`Assumptions.init_coherent`: identical copies, or an upper bound, `provenance.CopySum.bound`) or
@@ -115,9 +109,6 @@ class Expand(BaseValue, Gather, Primitive):
         axis it is a copy along."""
         return frozenset(j for j, i in enumerate(op.attrs["sources"])
                          if i is None or i in copies[0] or op.inputs[0].dims[i].extent == 1)
-
-    def exact_quantities(self, op):
-        return ("forward", "delta")     # copies; the gradient sums over them
 
     def copy_axes(self, op, repeated=False):
         ins, outs = op.inputs[0].dims, op.output.dims

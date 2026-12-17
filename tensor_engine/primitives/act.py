@@ -281,12 +281,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def contraction_certificate(self, op):
         return ACTIVATIONS[op.attrs["fn"]].float32_contraction
 
-    def value_preserving_inputs(self, op):
-        return (0,) if ACTIVATIONS[op.attrs["fn"]].preserves_values else ()
-
-    def held_coordinates(self, op, held):
-        return held                         # each entry where it was
-
     def overlap_carry(self, op, i):
         return Carry(Role.SAME) if ACTIVATIONS[op.attrs["fn"]].preserves_values else None
 

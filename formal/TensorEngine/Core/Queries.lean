@@ -28,6 +28,7 @@ import TensorEngine.Core.SignLogApi
 import TensorEngine.Core.SupportApi
 import TensorEngine.Core.TiesApi
 import TensorEngine.Core.TimeProgramApi
+import TensorEngine.Core.Transport
 import TensorEngine.Core.VanishApi
 
 namespace TensorEngine.Core.Api
@@ -50,6 +51,8 @@ def proved : List (String × List String) :=
    ("reads.member", ["TensorEngine.Core.Term.Member.covers_all"]),
    ("scalar", ["TensorEngine.Core.Scalar.analyze_sound", "TensorEngine.Core.Scalar.facts_sound",
      "TensorEngine.Core.Scalar.keeps_sound", "TensorEngine.Core.Scalar.softmax_safe"]),
+   ("transport", ["TensorEngine.Core.Transport.analyse_sound"]),
+   ("separate", ["TensorEngine.Core.Transport.separate_sound"]),
    ("scalar.pass", ["TensorEngine.Core.Scalar.resolve_sound"]),
    ("scalar.keys", ["TensorEngine.Core.Scalar.keyReply_sound"]),
    ("scalar.powers", ["TensorEngine.Core.Scalar.multiplicities_sound"]),
@@ -100,6 +103,11 @@ def cells : Protocol.Parser String := do
 def query (request : String) : Except String String :=
   let tokens : List String := Protocol.tokens request
   match tokens.head? with
+    | some "transport" => Transport.answer tokens.tail
+    | some "separate" => (do
+        let n ← Protocol.nat
+        let parts ← Protocol.ids
+        pure (toString (Transport.separate n parts)) : Protocol.Parser String).run' tokens.tail
     | some "scalar" => ScalarApi.run.run' tokens.tail
     | some "scalar.keys" => ScalarKeysApi.keys.run' tokens.tail
     | some "scalar.pass" => ScalarKeysApi.restrictions.run' tokens.tail

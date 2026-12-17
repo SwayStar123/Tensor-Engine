@@ -163,18 +163,35 @@ class Obligation:
 def identity_kinds(stage: str) -> tuple[str, ...]:
     """The kinds whose generated rule is the input's (forward `input 0` at init; change `change 0` at step) and that
     have an op returning its input's values (`Primitive.value_preserving_inputs`, probed on an op of the kind without
-    attributes: the rule filter runs first, and an identity kind's declaration must not depend on attributes); at step
+    execution attributes, binding only the stream count); at step
     not a stream op (`stream_role`: the engine gives it the stream's change, not its rule's)."""
     from ..graph import Graph, Op
     from ..primitives import PRIMITIVES
     from ..rulelang import Change, Input
     from ..rulelang.lean import dispatch
     direction, leaf = ("forward", Input) if stage == "init" else ("delta", Change)
+    from ..exponents import ONE
+
+    class Unbound(Exception):
+        pass
+
+    class Probe(dict):
+        def __missing__(self, key):
+            raise Unbound(key)
+
+    def identity(kind):
+        primitive = PRIMITIVES[kind]
+        attrs = Probe(depth=ONE) if primitive.stream_role == "start" else Probe()
+        try:
+            return primitive.value_preserving_inputs(Op(kind, (x,), x, attrs=attrs)) == (0,)
+        except Unbound:
+            return False  # an instruction requiring extra execution attributes is not an unconditional identity
+
     graph = Graph()
     x = graph.input("x", graph.dim("d", width=1))
     return tuple(kind for kind, rs in dispatch()[direction].items()
                  if isinstance(rule := getattr(rs, direction), leaf) and rule.index == 0
-                 and PRIMITIVES[kind].value_preserving_inputs(Op(kind, (x,), x)) == (0,)
+                 and identity(kind)
                  and (stage == "init" or PRIMITIVES[kind].stream_role is None))
 
 

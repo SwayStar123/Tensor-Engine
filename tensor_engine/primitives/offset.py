@@ -86,9 +86,6 @@ class Offset(ConditionalMean, Primitive):
         """The offset's recorded constant (NaN when it is a buffer's: its entries are not recorded)."""
         return op.attrs.get("value", op.attrs.get("table_value", math.nan))
 
-    def exact_quantities(self, op):
-        return ("grad", "delta")        # x + c: the same change and gradient, not the same value
-
     def added_table(self, op):
         return op.attrs.get("table")
 
