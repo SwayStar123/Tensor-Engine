@@ -430,6 +430,15 @@ def uncorrelated_along(facts: Facts, t: Tensor, axis: int) -> bool:
     return axis in facts.uncorrelated[t.name]
 
 
+def uncorrelated_over(facts: Facts, t: Tensor, axes: tuple[int, ...]) -> Passed:
+    """``t`` is not grown and its entries differing along ``axes`` are uncorrelated (several: each axis sliced)."""
+    if not axes or t.name in facts.grown:
+        return False
+    if len(axes) == 1:
+        return uncorrelated_along(facts, t, axes[0])
+    return all(facts.sliced_along(t, axis) for axis in axes)
+
+
 def symmetric_input(facts: Facts, op: Op) -> Passed:
     """The op's input is symmetric entry by entry (`Facts.symmetric`) and not grown: a grown part (a bias) may shift
     it."""

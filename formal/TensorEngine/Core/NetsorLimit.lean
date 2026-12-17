@@ -100,12 +100,14 @@ def limitOps (c : Cert) (pass : Pass) : List Bool :=
   | .ok p => p.limitOps c pass
   | .error _ => List.replicate c.ops.length false
 
-def outsideClass : String := "outside the unshared kink-free class"
+/-- Why `p` is outside the class: a norm's limit class is undecided, else it is not unshared and kink-free. -/
+def outsideClass (p : Prog) : String :=
+  if p.plain then "outside the unshared kink-free class" else "a norm's limit class is not yet decided"
 
 /-- Why the compiled `r` reads no op through the master theorem (`none`: it is in the unshared, kink-free class). -/
 def outside : Except Refusal Prog → Option String
   | .error e => some e
-  | .ok p => if p.unshared && p.kinkFree then none else some outsideClass
+  | .ok p => if p.unshared && p.kinkFree then none else some (outsideClass p)
 
 /-- The forward mask over the compiled `r` (a row at an op shown independent is not read through the master theorem: the
     core shows its premises) and, when empty, its reason. -/
@@ -117,7 +119,7 @@ def limitOf (c : Cert) (r : Except Refusal Prog) : Limit :=
       let marks := p.limitOps c .forward
       let mask := (List.range c.ops.length).map fun i => marks.getD i false && !c.indep.getD i false
       ⟨mask, if mask.any id then "" else "no op's init forward row is read through the master theorem"⟩
-    else ⟨[], outsideClass⟩
+    else ⟨[], outsideClass p⟩
 
 /-- The base constants (by index) whose factors `Expr.facK` multiplies, with multiplicity, `tg` a G-var's. -/
 def Expr.atoms (tg : Nat → List Nat) : Expr → List Nat

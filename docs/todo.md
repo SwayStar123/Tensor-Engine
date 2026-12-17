@@ -35,14 +35,18 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
 - **R10 Calculus engine (owner, 2026-12-11).** Move per-case code and proofs into calculi proved once (CLAUDE.md
   "Calculus first"); each stage deletes what it replaces, tests included. Research: `origin/pro-answers:results/research/`.
-  - **Term value semantics (lead sms0kc; group 1 landed, build against this).** `Core/TermEval.lean`: `Valued` = `Term` + per-node `Val` (leaf source
+  - **Term value semantics (lead sms0kc; groups 1-2 landed, build against this).** `Core/TermEval.lean`: `Valued` = `Term` + per-node `Val` (leaf source
     `param`/`factor`/`buffer`/`lit q`, reduction `how`); `Env α` (label extents, inputs, supplied leaves, draws);
     `Valued.eval env : Tensor α` (`Tensor α := Coord → α`, a node reads only its labels), `cotangents env dy`,
     `vjpInput env dy i`, `vjpLeaf env dy n`; `evaluable` decides coverage. Generic over `Num α`: Float
     (`primcheck_term`, differential against `defn/run.py`) and ℝ (`Proofs/Core/TermEval.lean`: `vjp` is the derivative
-    where every `co` is differentiable). Groups: (1) input, leaf, draw, stop, ein, co, red sum/mean; (2) move, table,
-    pred, red max/prod; then the term on each certificate op line, then `compileTerm`. Out: sel (a data-dependent
-    support), fold/rec along a growing axis, opaque, masked (−∞ is not a real).
+    at every live node's differentiable point). Landed: input, leaf, draw, stop, ein, co, red sum/mean/max, move
+    (copy, pick, slice, gather, roll, zero-padded affine, radix), pred, 1-axis tables (872 of 1,060 corpus ops checked).
+    Next: the term on each certificate op line, `compileTerm` (`te-d2`). Out (TermEval header): sel, fold/rec along a
+    growing axis, opaque, masked (−∞ is not a real), cat, multi-axis tables, red prod, fns without a scalar.
+    - `Smooth` is stronger than needed: a max over a broadcast label, or relu/abs/max at a `fixed` kink, ties everywhere.
+    - `where` sends a NaN condition to its else branch (torch: then); a 1-axis table read out of range is 0 (torch
+      raises); the `_tied` hand case does not pin zeros on the `abs` branch.
     - `cl-136-r3-norms`' `DTerm` (`Core/NetsorTerm`, `defn/netsor_row.py`, the certificate's `dt`) is a second term
       language with its own VJP: retire it once `compileTerm` reads `Valued`.
     - `primcheck_term`'s `valuesWith` tabulation equals the proved identity instance by a prose argument (`nodeOk`
@@ -360,6 +364,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       drawn readout bias 19, compiles 21. Unrolling blocks or a norm rule alone compiles none: every such graph also
       has residual add, attention or mul. A norm needs scalars in `Prog` (P485 Theorem 3′; F1–F3 open). Counter:
       a `--knock <premise>` flag on `tools/derivation_certificate.py` (~35 lines).
+    - Moments and scalar maps in `Prog` (landed; for lead b6fdf3f9's `compileTerm`): `Expr.lit/mom/map`,
+      `ScalarMap.rsqrt ε` (ε > 0: x ↦ 1/√(max x 0 + ε)), moment instructions (`Instr.mom`, a `.mom` tape stage),
+      `Term.lit/smap` with their regularity, `Prog.plain` (a program with a moment is outside the limit class: "a
+      norm's limit class is not yet decided"). First user: `kind norm` from the trusted `dt` field (the op's Defn term
+      in a row fragment, `defn/netsor_row.py`, `Core/NetsorTerm.lean`), `compile_sound` covering its rows; RMSNorm and
+      LayerNorm terms tied to `Ops` (`DTerm.hasFDerivAt_vjp`, `Proofs/Core/NetsorTermEval.lean`). `DTerm`/`dt` is a
+      stopgap: `Core/TermEval`'s `Valued` and the term on each op line replace it. Open: `Instr` as an inductive (a
+      moment carries dummy `mat/tr/scale`, safe only behind `plain`); a corollary stating the compiled backward row is
+      the derivative's adjoint; `row_tie_marked`'s `plain` premise is derivable; `GainOut/GainIn.undrawn` → `const`;
+      `_law` could reuse `sign_symmetric_draw`; `provenance.drawn` ignores `pretrained`; a callable (default-eps)
+      constant encodes `-`; the norm limit class (a positive deterministic scalar keeps a pivot positive).
   - **O35 One certified expectation evaluator.** 11 per-op moment modules (~3.3k lines, own tolerances), 137
     first-step / limit refusals: folded into stage 2's law object and evaluator (primitive-moments). Softmax rows and
     chi^2 read the core's nested integral; open: feature_softmax roots (4,2) and (8,3) refuse, Gamma/Laplace and
@@ -406,8 +421,26 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
        definition-level side condition; an unmapped one fails the build, an unused premise is reported.
     2. Generate `rests` and the conditions (`conditional_on`, `regime`, `identity_under`, `lower.conditions`) from that
        where the mapping is total.
-    3. The first comparison found four unstated hypotheses (findings_log, 2026-12-16): fix those first, soundness
-       before coverage; then the 636 regularity-looking and the unshipped hypotheses.
+    3. The four unstated hypotheses (findings_log, 2026-12-16) are stated or decided: hyper_residual orthogonal terms
+       61f5bfd90b, offset mean 80ec7b0024, attend probabilities and coefficient gradients 3b6e945265; wording
+       5069fbf982; the premise lint fails a `Stated` without a disposition (8f8fb7ae89). Left: their attained
+       "exact" term-1 rows need the hypothesis at both scales (the core decides attainment; step 5's per-side
+       credits); a multi-stream residual's stream and `defn/key_sum` never decide it; the same CLT shape elsewhere
+       (mix over targets, `D_SCORES`, scan, depth_read); `equicorrelated_sum`'s 0 ≤ c (`cl-premise-anticorr`).
+    4. The 636 regex-matched "regularity" hypotheses (one was a real premise, so the pattern is no filter): the 326 in
+       claims a shipped rule reads are triaged (3 unstated: two ε ≥ 0, refused since 4de22a1bc3; 0 ≤ c, step 3).
+       Rank the 310 in unread claims by nearest reading rule (todo order), then kind: sign/range on a constant or
+       graph quantity, law (independence, moments), measurability/finiteness; within a kind, falsifiable on a small
+       graph first.
+    5. The gate. Binder-name tags (`hp_` premise, `hd_` definition, `hr_` allowlisted regularity, `hf_` core-decided
+       fact), keys generated to `Generated/Hypotheses.lean`; a statement-scope walker per ∧ leaf and side;
+       `#check_credits` fails an untagged, unknown or unmapped hypothesis, and a stale entry of a shrink-only ledger
+       of today's unmapped ones. `rests` and certificates go per side; an "exact" credit with a conditional lower
+       side splits. Order: the smallest failing gate (0 ≤ c), per-side conditions, per-side rests in the core,
+       migrate the ledger, delete it.
+    6. The 18 declared premises no theorem uses: 7 theorems weaker than the reading needs (strengthen), 9 premises
+       of the rule reading the claim rather than of the claim (move to the rule), 1 stale (`newton_schulz_band`'s
+       flat spectrum, delete), 2 unclassified; after the gate.
   - **O37 Verification by the train.** Landed (2026-12-13): per-input stamps (disk_cache entries hold the
     files their build read; the quad table and seed designs already were), `tools/land.py` (a merge train: one full run,
     a reproduced failure blamed on its branch by a prefix scan; no per-branch full run). Open: `Generated/` stays committed (the verified core compiles
@@ -437,13 +470,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     API / tooling / generator currency, 15 % refusals: only ~2 ks is a removable class. Derivations are 42 % of tail
     work and almost all distinct (14 of 773 inputs repeat across files). After the hand-written rules go, ~83 ks
     remains; this plan reaches ~66 ks; ≤ 50 ks needs faster derivations (engine lead).
-    Engine speed (2026-12-16, byte-identical goldens, certificates and `claims_read`): base → now, MLP 0.39 → 0.36 s,
-    GPT 3.97 → 2.91, readout stack SGD 3.68 → 3.05, Llama 7.82 → 4.11, HDiT 25.5 → 15.3, DeepSeek V4.1 dual 371 → 231,
-    Kimi K3 HyperP 1,453 → 537. HiGHS is 3–7 %, not a main cost. Kimi now: whole-graph `_sweep` 49 % (2,033 sweeps,
-    each one moving pass and one confirming pass; callers: ray evaluations of the coupled step, onset `state`, each
-    block's `earliest_layer`, a whole-graph sweep per block with every op outside it held); `_couplings`' stage LPs are
-    distinct and cold (certificates hold their duals). Next: skip the confirming pass where every stream op read its
-    final change (draft `cl-confirm-pass`, untested); then sweep only a block's ops in `earliest_layer`.
+    Engine speed (2026-12-17, byte-identical goldens, certificates and `claims_read`): base → now, MLP 0.39 → 0.33 s,
+    GPT 3.97 → 2.51, readout stack SGD 3.68 → 2.65, Llama 7.82 → 3.81, HDiT 25.5 → 13.6, DeepSeek V4.1 dual 371 → 204,
+    Kimi K3 HyperP 1,453 → 478. HiGHS is 3–7 %, not a main cost. Kimi (before the last two landings): whole-graph
+    `_sweep` 49 % (callers: the coupled step's ray evaluations, onset `state`, each block's `earliest_layer`: a
+    whole-graph sweep per block, every op outside it held); `_couplings`' stage LPs are distinct and cold (certificates
+    hold their duals). Next: `_delta_readings`' symbolic run is keyed on the whole assumptions token, so each ray and
+    each block's earliest layer reruns it (keying it on the assumptions it reads needs recorded reads); sweep only a
+    block's ops in `earliest_layer`; the backward sweep's confirming pass (it writes into the caller's context).
     Open: granularity conformance judges with `coord.fit_passes` / `law_fit`, whose error rate nothing checks now
     (closed form missing); `ConformanceCase`'s 1/2 allowance bound is the deleted mutants' shift, not a derived gap.
     Rulecheck narrowing (rule-model retirement step 1) waits: the strict checker certifies 190 of 835 coefficients on

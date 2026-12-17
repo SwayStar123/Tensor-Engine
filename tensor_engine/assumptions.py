@@ -972,6 +972,14 @@ COEFFICIENT_GRADIENT_INDEPENDENCE = Stated(
     "of the noise of the vector it multiplies; in training the two are correlated, which the aligned (training) "
     "reading takes as complete alignment.")
 
+UNCORRELATED_SUMMED_COORDINATES = Stated(
+    "uncorrelated summed coordinates",
+    "At init a coefficient's gradient d = sum_c g_c v_c is read as a sum of independent terms (+count/2): the noise "
+    "of the vector v it multiplies is pairwise uncorrelated across the summed coordinates c, the hypothesis of the "
+    "claims' identities (claims.ATTEND_BACKWARD_PROBS, claims.COEFFICIENT_GRADIENT). A random part the coordinates "
+    "share (a scalar broadcast across them) under a gradient correlated across them reads count instead. Decided "
+    "where v's entries differing along the summed dims have zero cross moments at init (`measurable.uncorrelated_over`).")
+
 SGD_PEAK = Stated(
     "sgd sized by its largest gradient",
     "A step linear in the gradient is sized by its run's peak gradient P (`onset.peak_gradients`, "

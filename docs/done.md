@@ -2936,3 +2936,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   at `MAX_KEYS` (a 256-entry bound emptied it every pass); onset's raise bears read on first use; `Unattained` and
   `position_reads` once per scope; an onset recurrence's exact states and `built_parts` once per exact inputs.
   Kimi K3 HyperP 1,453 → 537 s, DeepSeek V4.1 dual 371 → 231, HDiT 25.5 → 15.3, Llama 7.8 → 4.1.
+- Engine speed (2026-12-17, O37): a sweep skips its confirming pass where every stream op read its final change;
+  probes read the rule memo. Byte-identical; Kimi K3 HyperP 511 → 478 s, DeepSeek V4.1 dual 226 → 204.

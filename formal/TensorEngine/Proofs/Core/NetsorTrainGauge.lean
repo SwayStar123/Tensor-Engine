@@ -81,12 +81,12 @@ theorem Shape.inv {p : Prog} {μ : Model} {κ' : ℕ → ℝ} (τ : ℕ → ℝ)
   | add sd _ _ iha ihb => exact .add iha ihb
   | mul sd _ _ iha ihb => exact .mul iha ihb
 
-/-- Every compiled program has the gauge of any per-constant factors `τ`, with `κ' q τ q = κ q` and `η' q = τ q ^ 2 η q`. -/
-theorem compile_gauge {c : Cert} {p : Prog} (hc : compile c = .ok p) {μ : Model} {κ' η' : ℕ → ℝ} (τ : ℕ → ℝ)
+/-- Every plain compiled program (no norm) has the gauge of any per-constant factors `τ`, with `κ' q τ q = κ q` and `η' q = τ q ^ 2 η q`. -/
+theorem compile_gauge {c : Cert} {p : Prog} (hc : compile c = .ok p) (hpl : p.plain = true) {μ : Model} {κ' η' : ℕ → ℝ} (τ : ℕ → ℝ)
     (hκ : ∀ q, κ' q * τ q = μ.κ q) (hη : ∀ q, η' q = τ q ^ 2 * μ.η q) :
     p.Gauge μ κ' η' (p.factor τ) (τ p.scale) where
   inst k i hk := by
-    obtain ⟨⟨q, hq, -, hs⟩, -⟩ := (compile_shaped hc).instrs k i hk
+    obtain ⟨⟨q, hq, -, hs⟩, -⟩ := (compile_shaped hc hpl).instrs k i hk
     rw [Prog.factor_mat hq, hs]
     exact ⟨hκ _, hη _⟩
   vec j k g hv := by
@@ -95,9 +95,9 @@ theorem compile_gauge {c : Cert} {p : Prog} (hc : compile c = .ok p) {μ : Model
     exact ⟨hκ _, hη _⟩
   ro r _ := Prog.factor_ro
   scale := ⟨hκ _, hη _⟩
-  input k i hk := ((compile_shaped hc).instrs k i hk).2.inv τ hκ
-  readout := (compile_shaped hc).readout.inv τ hκ
-  rows r hr := ((compile_shaped hc).rows r hr).inv τ hκ
+  input k i hk := ((compile_shaped hc hpl).instrs k i hk).2.inv τ hκ
+  readout := (compile_shaped hc hpl).readout.inv τ hκ
+  rows r hr := ((compile_shaped hc hpl).rows r hr).inv τ hκ
 
 
 section
@@ -219,7 +219,7 @@ theorem Prog.g_gauge : ∀ j, j < p.instrs.length → ∀ i, p.ev μ' (scaleDraw
         (fun hs i' => Prog.seed_gauge hG hg W (fun j' hj' i'' =>
           ih j' (lt_of_lt_of_le hj' (of_decide_eq_true hs)) (lt_of_lt_of_le hj' (hG.fwd)) i'') i')
         (fun x hx i' => Prog.exec_v_scale κ' η' t W (Prog.vecs_lt_vectors hx) i') (hg.input j _ hk) hb x
-    rw [Prog.ev_g p μ' (scaleDraw t W) hG hk hmM hb i, Prog.ev_g p μ W hG hk hmM hb i]
+    rw [Prog.ev_g p μ' (scaleDraw t W) hG.wf hk hmM hb i, Prog.ev_g p μ W hG.wf hk hmM hb i]
     simp only [hev]
     exact linear_ite_gauge _ t W ⟨m, hmM⟩ _ _ _ _ i h1
 
@@ -297,38 +297,38 @@ end
 
 section
 
-variable {c : Cert} {p : Prog} {μ : Model} {κ' η' : ℕ → ℝ} (hc : compile c = .ok p) (τ : ℕ → ℝ)
+variable {c : Cert} {p : Prog} {μ : Model} {κ' η' : ℕ → ℝ} (hc : compile c = .ok p) (hpl : p.plain = true) (τ : ℕ → ℝ)
   (hκ : ∀ q, κ' q * τ q = μ.κ q) (hη : ∀ q, η' q = τ q ^ 2 * μ.η q) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ)
 
-include hc hκ hη
+include hc hpl hκ hη
 
 /-- **The abc-symmetry of SGD**: scaling each matrix's draw by its constant's factor `τ q`, base constants by `1 / τ q` and
     learning rates by `τ q ^ 2` scales every iterate entrywise by the same factors. -/
 theorem Prog.sgd_gauge (s : ℕ) :
     p.sgd (μ.rescale κ' η') (scaleDraw (p.factor τ) W) s = scaleDraw (p.factor τ) (p.sgd μ W s) :=
-  Prog.iterate_gauge (compile_good c p hc) (compile_gauge hc τ hκ hη) W s
+  Prog.iterate_gauge (compile_good c p hc hpl) (compile_gauge hc hpl τ hκ hη) W s
 
-/-- Every compiled value, forward and gradient, is unchanged at every iterate. -/
+/-- Every plain compiled program's (no norm) value, forward and gradient, is unchanged at every iterate. -/
 theorem Prog.sgd_val (s : ℕ) (name : String) (bw : Bool) (i : Fin n) :
     p.val (μ.rescale κ' η') (p.sgd (μ.rescale κ' η') (scaleDraw (p.factor τ) W) s) name bw i =
       p.val μ (p.sgd μ W s) name bw i := by
-  have hG := compile_good c p hc
-  have hg := compile_gauge hc τ hκ hη
+  have hG := compile_good c p hc hpl
+  have hg := compile_gauge hc hpl τ hκ hη
   unfold Prog.val
   rcases hf : p.rows.find? (fun r => r.tensor == name && r.backward == bw) with _ | r
   · simp only [hf]
   · simp only [hf]
     have hr := List.mem_of_find?_eq_some hf
-    rw [Prog.sgd_gauge hc τ hκ hη W s]
+    rw [Prog.sgd_gauge hc hpl τ hκ hη W s]
     exact Prog.ev_gauge hG hg (p.sgd μ W s) (hg.rows r hr) (hG.rows r hr) i
 
-/-- The readout's loss argument is unchanged at every iterate. -/
+/-- Every plain compiled program's (no norm) readout loss argument is unchanged at every iterate. -/
 theorem Prog.sgd_out (s : ℕ) (r : Fin μ.dOut) :
     κ' p.scale * p.out (μ.rescale κ' η') (p.sgd (μ.rescale κ' η') (scaleDraw (p.factor τ) W) s) r =
       μ.κ p.scale * p.out μ (p.sgd μ W s) r := by
-  rw [Prog.sgd_gauge hc τ hκ hη W s]
-  have hG := compile_good c p hc
-  have hg := compile_gauge hc τ hκ hη
+  rw [Prog.sgd_gauge hc hpl τ hκ hη W s]
+  have hG := compile_good c p hc hpl
+  have hg := compile_gauge hc hpl τ hκ hη
   exact Prog.out_gauge hG hg _ (Prog.fwd_gauge hG hg _) r
 
 end

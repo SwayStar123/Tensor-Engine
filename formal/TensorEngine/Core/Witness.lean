@@ -50,6 +50,18 @@ def progConjuncts (c : Cert) : List (String × Bool × String) :=
      ("bwdOk", p.bwdAll, "a backward instruction fails Prog.bwdOk"),
      ("fwdFresh", p.fwdAll, "a forward instruction fails Prog.fwdFresh")]
 
+/-- `f` holds on the graph's program, if it compiles (`compiles` asks that it does). -/
+def onProg (c : Cert) (f : Prog → Bool) : Bool :=
+  match compile c with
+  | .ok p => f p
+  | .error _ => true
+
+/-- Every backward instruction passes `Prog.bwdOk`. -/
+def bwdAll (p : Prog) : Bool := (List.range p.instrs.length).all fun j => decide (j < p.forward) || p.bwdOk j
+
+/-- Every forward instruction passes `Prog.fwdFresh`. -/
+def fwdAll (p : Prog) : Bool := (List.range p.forward).all p.fwdFresh
+
 /-- Each conjunct as `(name, holds, why not)`; one list, so what `answer` prints is what `all` conjoins. -/
 def conjuncts (c : Cert) : List (String × Bool × String) :=
   [("accepted", accepted c, "a coefficient is not strictly certified"), ("ray", ray c, "not one axis at rate one"),
