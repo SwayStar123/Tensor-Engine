@@ -213,23 +213,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
             return Outside(f"residual {op.output.name!r}: a branch factor the engine derives, with no stated width law")
         return Combine((1.0, ctx.factor(op)))
 
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        """An ordinary residual has a constant linear VJP; normalized residuals need their own Jacobian rule."""
-        if _normalized(op):
-            return super().copy_backward(op, xs, g, p, factor, a, numeric_scales, sym)
-        grads = rules.backward(op, xs, g, p, factor, a)
-        centered = [{} for _ in op.inputs]
-        for axis in sym.out_axes:
-            part = sym.centered.get(axis)
-            passed = None if part is None else rules.backward(op, xs, part, p, factor, a)
-            for i in range(len(op.inputs)):
-                if axis in sym.axes[i]:
-                    centered[i][axis] = None if passed is None else passed[i]
-        for i in range(len(op.inputs)):
-            for axis in sym.axes[i] - sym.out_axes:
-                centered[i][axis] = grads[i]
-        return grads, centered
-
     @staticmethod
     def residual(graph: Graph, stream: Tensor, branch: Tensor, name: str, scale: Mono | None = None,
                  free_axes: tuple[str, ...] | None = None, normalized: str | None = None) -> Tensor:

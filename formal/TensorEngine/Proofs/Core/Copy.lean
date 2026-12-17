@@ -4,6 +4,7 @@
    cotangent: a constant Jacobian and a constant forward value are distinct.
    The codec and the local slicing laws of the executed kernels are trusted. -/
 import Mathlib.Data.List.Induction
+import Mathlib.Tactic.Ring
 import TensorEngine.Core.Copy
 
 namespace TensorEngine.Core.Copy
@@ -97,8 +98,7 @@ theorem support_sound {ns : List Slice} (run : Execution v fixed ns) (bad : ¬fi
     intro i ok
     exact (bad (ok 0 (by simp [read]))).elim
   | @snoc ns n _ law ih =>
-    have size : (ns.foldl step #[]).size = ns.length := by
-      exact size_fold ns
+    have size := size_fold ns
     simp only [List.foldl_append, List.foldl_cons, List.foldl_nil, step]
     intro i ok
     by_cases eq : i = (ns.foldl step #[]).size
@@ -130,9 +130,72 @@ theorem permute_sound (axis : Nat) (π : A → A) (ops : List (Action × (A → 
       have h := ok.1
       generalize op.fst = a at h ⊢
       cases a <;> simp [allows, Respects] at h ⊢ <;> try assumption
-      · simpa only [beq_iff_eq] using (iff_of_eq (congrArg (· = true) h))
       · exact fun eq => same (h.resolve_left (by simp [eq]))
     simp only [List.foldl_cons, law op (by simp) localLaw]
     exact ih (fun o ho => law o (by simp [ho])) ok.2 _
+
+variable {R : Type} [CommRing R]
+
+def eval (g w : R) : Pull → R
+  | .seed => g
+  | .neg x => -eval g w x
+  | .add x y => eval g w x + eval g w y
+  | .weight x => eval g w x * w
+
+private theorem linear_sound {x : Pull} {a b : Int} (h : linear x = some (a,b)) (g w : R) :
+    eval g w x = g * (a + b * w) := by
+  induction x generalizing a b with
+  | seed =>
+    simp [linear] at h
+    obtain ⟨rfl, rfl⟩ := h
+    simp [eval]
+  | neg x ih =>
+    obtain ⟨⟨c,d⟩, eq, e⟩ := Option.map_eq_some_iff.mp h
+    simp at e
+    obtain ⟨rfl, rfl⟩ := e
+    simp [eval, ih eq]
+    ring
+  | add x y ix iy =>
+    cases hx : linear x with
+    | none => simp [linear, hx] at h
+    | some p =>
+      cases hy : linear y with
+      | none => simp [linear, hx, hy] at h
+      | some q =>
+        obtain ⟨c,d⟩ := p
+        obtain ⟨e,f⟩ := q
+        simp [linear, hx, hy] at h
+        obtain ⟨rfl, rfl⟩ := h
+        simp [eval, ix hx, iy hy]
+        ring
+  | weight x ih =>
+    cases hx : linear x with
+    | none => simp [linear, hx] at h
+    | some p =>
+      obtain ⟨c,d⟩ := p
+      by_cases hd : d = 0
+      · subst d
+        simp [linear, hx] at h
+        obtain ⟨rfl, rfl⟩ := h
+        simp [eval, ih hx, mul_assoc]
+      · simp [linear, hx, hd] at h
+
+/-- The selected adjoint applied at δw is exactly the Jacobian variation
+    times the original seed, up to sign. No cancellation premise is needed. -/
+theorem anchor_sound {x y : Pull} (h : anchor x y) (g w δ : R) :
+    eval g (w + δ) x - eval g w x = eval g δ y ∨
+    eval g (w + δ) x - eval g w x = -eval g δ y := by
+  unfold anchor at h
+  split at h
+  · rename_i a b d hx hy
+    simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
+    rw [linear_sound hx, linear_sound hx, linear_sound hy]
+    rcases h.2 with rfl | rfl
+    · left
+      ring
+    · right
+      simp
+      ring
+  · contradiction
 
 end TensorEngine.Core.Copy

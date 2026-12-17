@@ -55,7 +55,6 @@ class Contract(Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    carries_copies = True                   # every free axis's slices take the same inner products over ``over``
     sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS,)
     contracts_pairs = True
@@ -83,10 +82,6 @@ class Contract(Primitive):
         return term.Defn(term.co("mul", scores, term.Fac()), execute, normalise=contractions.summed(scores))
 
     builders = ("contract",)
-
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        from ..copies import bilinear_centered
-        return bilinear_centered(self, op, xs, g, p, factor, a, sym)
 
     @staticmethod
     def contract(graph: Graph, a: Tensor, b: Tensor, over: Dim | tuple[Dim, ...], name: str,

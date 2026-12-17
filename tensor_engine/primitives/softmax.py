@@ -15,7 +15,7 @@ from .. import core, provenance, rulelang, rules, softmax_moments
 from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
 from ..claims import KEY_POSITION_NULL
 from ..errors import DerivationError, LimitRefusal
-from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
+from ..exponents import ONE, Mono, is_mono, mono_min
 from ..defn import term
 from ..graph import Dim, Graph, Tensor, exact_count
 from ..lipschitz import OpBound, const, key_count
@@ -82,7 +82,6 @@ class Softmax(Primitive):
     kind = "softmax"
     sums_operands = False
     unit_constant = False
-    carries_copies = True                   # normalises over key positions, alike for every slice of its dims
     sums = Sums.DECLARED
     assumes = (SPREAD_ATTENTION,)
     normalises = (VISIBLE, (0,))
@@ -145,20 +144,6 @@ class Softmax(Primitive):
         # gives O(v)
         backward=(claim("SOFTMAX_DERIVATIVE", v=G, keys=VISIBLE),))
     claims = rule_set.claims() + ("KEY_POSITION_NULL",)       # its invariance reads the shift facts
-
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        """First-order centering of the smooth softmax Jacobian applied to the cotangent."""
-
-        grads = rules.backward(op, xs, g, p, factor, a)
-        centered = [{}]
-        for axis in sym.axes[0]:
-            part = sym.centered.get(axis)
-            terms = [] if part is None else rules.backward(op, xs, part, p, factor, a)
-            dev = sym.devs[0].get(axis)
-            if dev is not None:
-                terms.append(grads[0] + dev - xs[0])
-            centered[0][axis] = mono_max(terms) if terms else None
-        return grads, centered
 
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates

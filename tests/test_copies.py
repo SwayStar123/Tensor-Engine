@@ -60,9 +60,6 @@ def test_feature_reduction_annihilates_centered_gradient_in_derive_for(monkeypat
     assert derivation.grad["mixed"] == Mono.of(width=Fraction(-1, 2))
 
 
-PERTURBATION = Fraction(-1, 2)      # width exponent of the measured inputs' part that varies over the copies
-
-
 def test_rope_rotary_copy_axis_keeps_the_whole_gradient_bound():
     """A constant cotangent is not constant after rotations that vary along the centered axis."""
     from tensor_engine.torch_ops import rope
@@ -79,27 +76,6 @@ def test_rope_rotary_copy_axis_keeps_the_whole_gradient_bound():
     _, predicted = PRIMITIVES["rope"].copy_backward(
         op, [ONE], ONE, None, None, solve.Assumptions(), {}, sym)
     assert predicted[0]["n"] == ONE
-
-
-def _lerp_rule(centered_cotangent):
-    """(whole gradients of a and b, their centered parts) from lerp's copy rule, a weight of width^PERTURBATION per
-    copy."""
-    graph = Graph()
-    copies_dim = graph.dim("n", width=1)
-    a = graph.input("a", copies_dim, encoding="dense")
-    b = graph.input("b", copies_dim, encoding="dense")
-    op = graph.lerp(a, b, "mixed", "w", dims=(copies_dim,)).producer
-    sym = copies.OpSymmetry((frozenset({"n"}),) * 2, ({"n": ONE},) * 2, frozenset({"n"}),
-                            {"n": ONE}, ONE, {"n": centered_cotangent}, {"n": ONE}, frozenset())
-    grads, centered = Lerp().copy_backward(
-        op, [ONE, ONE], ONE, ParamScales(Mono.of(width=PERTURBATION), None), None, solve.Assumptions(), {}, sym)
-    return grads, [part["n"] for part in centered]
-
-
-@pytest.mark.parametrize("centered_cotangent", [None, Mono.of(width=-1)], ids=("constant", "varying"))
-def test_lerp_copy_indexed_weight_centered_rule(centered_cotangent):
-    weight = Mono.of(width=PERTURBATION)
-    assert _lerp_rule(centered_cotangent) == ([ONE, weight], [weight, weight])
 
 
 def test_lerp_copy_indexed_weight_graph_derives_weight_scaled_centered_vjps(monkeypatch):
@@ -561,6 +537,9 @@ def test_copy_axes_are_positions_not_names():
     assert (exact["rows"], exact["copies"], exact["W_shared"], exact["repeated"], exact["repeated_copies"],
             exact["trailing"], exact["sliced"], exact["sliced_zero"]) == ({0}, {0}, {0}, frozenset(), {0}, {1},
                                                                           frozenset(), {1})
+    # Per-copy storage with a different name still varies: the deviation flow must not call it exact.
+    flow = next(f for f in copies.flows(g) if f.axis == "n")
+    assert "sliced" not in flow.derived and "sliced_zero" not in flow.derived
     assert copies.computed(g) == {"W_shared": {0}, "sliced_zero": {1}}     # a created or repeated copy is none
     sizes = {"n": 4, "d": 3, "kv": 2, "heads": 4}
     for tensor in (rows, repeated):

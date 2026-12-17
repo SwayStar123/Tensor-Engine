@@ -31,7 +31,6 @@ class StopGradient(BaseValue, Primitive):
                                             forward_homogeneity="forwardPrim_stopGradient_homogeneous")
     sums_operands = False
     unit_constant = False
-    carries_copies = True                   # the identity forward
 
     def base_value(self, op, bases, graph):
         return bases[0]                     # the identity forward

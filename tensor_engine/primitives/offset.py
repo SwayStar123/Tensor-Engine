@@ -13,7 +13,7 @@ from ..uniform_value import ZERO_VALUE
 from ..defn import rules as exponents
 from ..defn import pointwise, term
 from .base import (KEPT, MASKED, RELEASED, SHIFTS,
-                   Dependence, Primitive, Sums, every_entry, fixed_alike, loaded_table_stated, loaded_table_tail,
+                   Dependence, Primitive, Sums, every_entry, loaded_table_stated, loaded_table_tail,
                    passes, entry_ceiling, entry_floor)
 
 
@@ -64,9 +64,6 @@ class Offset(Primitive):
 
     stated = loaded_table_stated
     entry_tail = loaded_table_tail
-
-    def equivariant_at(self, op, axis):
-        return fixed_alike(op, axis)
 
     def hidden_after(self, op, hidden):
         value = self.recorded(op)

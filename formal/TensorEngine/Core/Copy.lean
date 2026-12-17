@@ -41,4 +41,30 @@ def allows (axis : Nat) : Action → Bool
   | .port s u => (s == axis) == (u == axis)
   | .table a rows => a != axis || uniform rows
 
+/-- A pointwise pullback built from the seed, negation, addition, and
+    multiplication by a broadcast weight. -/
+inductive Pull
+  | seed
+  | neg (x : Pull)
+  | add (x y : Pull)
+  | weight (x : Pull)
+
+/-- Coefficients of g(a + bw), failing at a nonlinear weight dependence. -/
+def linear : Pull → Option (Int × Int)
+  | .seed => some (1, 0)
+  | .neg x => (linear x).map fun (a, b) => (-a, -b)
+  | .add x y => do
+    let (a, b) ← linear x
+    let (c, d) ← linear y
+    return (a + c, b + d)
+  | .weight x => do
+    let (a, b) ← linear x
+    if b == 0 then some (0, a) else none
+
+/-- Can y's whole scale be used for x's weight variation? The direct
+    summand in x need not have that scale. -/
+def anchor (x y : Pull) := match linear x, linear y with
+  | some (_, b), some (0, d) => b != 0 && (b == d || b == -d)
+  | _, _ => false
+
 end TensorEngine.Core.Copy

@@ -771,7 +771,7 @@ PLANTED = [
     ("normalises", "softmax", "normalises", None),                                           # the default's claim
     ("normalises", "sink_softmax", "normalises", None),                                      # a hidden sink's mass
     ("contracts_pairs", "contract", "contracts_pairs", False),
-    ("copy_axes", "expand", "copy_axes", Primitive.copy_axes),                               # the default's claim
+    ("copy_axes", "expand", "copy_axes", _plant(())),     # omit the broadcast: the default now derives it
     ("unit_l2_over", "norm", "unit_l2_over", Primitive.unit_l2_over),                        # the default's claim
     ("noise_channel", "dropout", "noise_channel", Primitive.noise_channel),                  # the default's claim
     ("eps_moment", "norm", "eps_moment", _plant(None)),                                      # a fixed eps undeclared

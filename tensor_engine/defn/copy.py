@@ -1,0 +1,261 @@
+"""Project a term (or its transpose) on one slice at a time for Core.Copy.
+
+A slice has a *label*, not a dim name. Permuting copies, in contrast, acts on
+all occurrences of a name together, including bound and stored coordinates.
+"""
+from functools import lru_cache
+
+from .. import core
+from . import contractions, diff, term
+from .memo import dependent, fact
+from .reads import feature_labels
+from .scalar import _list
+
+UNKNOWN, COTANGENT, WEIGHT, INPUT = range(4)
+
+
+def _axes(labels):
+    return tuple(u for lab in labels for u in lab.packed or (lab,))
+
+
+def _named(lab):
+    return lab.dim.name if lab.dim is not None and lab.sort == term.FEATURE else None
+
+
+def _storage(op, t, lab):
+    for used, slot in zip(t.labels, t.slots):
+        if used == lab and slot is not None:
+            side, k = slot
+            return getattr(op.param, side)[k].name
+    return None
+
+
+@fact
+def _rows(t, lab):
+    """Intern the slices of a recorded table. A packed axis is one storage index."""
+    if callable(t.value):
+        return None
+    import torch
+    table = torch.as_tensor(t.value, dtype=torch.float64, device="cpu")
+    if table.ndim > len(t.labels):
+        return None
+    i = next(i for i, l in enumerate(t.labels) if lab in (l.packed or (l,)))
+    j = i - len(t.labels) + table.ndim
+    if j < 0 or table.shape[j] <= 1:
+        return "0"
+    ids = {}
+    return _list(ids.setdefault(x.contiguous().numpy().tobytes(), len(ids)) for x in table.unbind(j))
+
+
+def _indices(ix):
+    """Axes a move replaces, axes it creates, and whether it can insert entries."""
+    if isinstance(ix, term.Radix):
+        return _axes(ix.axes), _axes(ix.outs), False
+    if isinstance(ix, term.Aff):
+        # Nonpositive pads only crop, including endpoints rounded from fractions of a storage axis.
+        def crop(pad):
+            if isinstance(pad, tuple) and len(pad) == 3 and pad[:2] == ("round", ix.axis):
+                return pad[2] <= 0
+            return isinstance(pad, int) and pad <= 0
+        fill = ix.mode == "zeros" and not (ix.tap is None and ix.stride == 1 and crop(ix.lo) and crop(ix.hi))
+        return _axes((ix.axis,)), _axes(l for l in (ix.window, ix.tap) if l), fill
+    if isinstance(ix, term.Cat):
+        return _axes(ix.axes or (ix.out,)), _axes((ix.out,)), False
+    if isinstance(ix, term.Bc):
+        return (), _axes((ix.axis,)), False
+    return _axes((ix.axis,)), (_axes((ix.out,)) if getattr(ix, "out", None) else ()), False
+
+
+@lru_cache(maxsize=16384)
+def _reply(wire):
+    return core.ask("copies " + wire)
+
+
+@dependent
+def support(op, out, labels, copies=(), shared=False, axis=None):
+    """Source ids per requested label. A named substitution copies the corresponding input and storage axes."""
+    if not core.available():
+        return (frozenset({UNKNOWN}),) * len(labels)
+    nodes = []
+
+    @lru_cache(None)
+    def visit(t, lab):
+        node = encode(t, lab)
+        nodes.append(node)
+        return len(nodes) - 1
+
+    def apply(edges):
+        return "a " + _list(visit(a, l) for a, l in edges)
+
+    def encode(t, lab):
+        if lab not in _axes(t.labels):
+            return "a 0"
+        if isinstance(t, term.Input):
+            x = op.inputs[t.index]
+            k = feature_labels(x, t.labels).index(lab) if lab.sort == term.FEATURE else None
+            same = k is not None and (x.dims[k].extent == 1 or
+                                      (k in copies[t.index] if copies else _named(lab) == axis))
+            return f"p {INPUT + t.index} {int(same)}"
+        if isinstance(t, term.Param):
+            stored = _storage(op, t, lab)
+            return f"p {WEIGHT} {int(shared or axis is not None and stored == axis)}"
+        if isinstance(t, term.Slot):
+            return f"p {COTANGENT} 0"
+        if isinstance(t, term.Const) and (rows := _rows(t, lab)) is not None:
+            return f"t {rows}"
+        if isinstance(t, diff.Transpose):
+            # A reduction broadcasts g (the weights of a max/product live outside the transpose).
+            if isinstance(t.source, term.Move) and lab in _indices(t.source.ix)[0]:
+                return "?"      # a scatter can insert zeros or vary multiplicities
+            return apply(((t.grad, lab),))
+        if isinstance(t, term.Move):
+            ix = t.ix
+            src, dst, inserts = _indices(ix)
+            if lab in dst:
+                if isinstance(ix, term.Cat):
+                    if ix.out.packed or not all(isinstance(a, term.Input) for a in t.args):
+                        return "?"
+                    axes = ix.axes or (ix.out,) * len(t.args)
+                    pairs = tuple(zip(t.args, axes, strict=True))
+                    parts = {}
+                    ids = _list(parts.setdefault((op.inputs[a.index], a.labels.index(l)), len(parts))
+                                for a, l in pairs)
+                    return f"j {ids} " + _list(visit(a, l) for a, l in pairs)
+                if inserts:
+                    return "?"
+                a, = t.args
+                return apply((a, l) for l in src)
+        if isinstance(t, term.Sel) and lab == t.along:
+            return "?"
+        if isinstance(t, term.Ein) and copies and len(t.args) == 2 and len(over := contractions.summed(t)) == 1:
+            from ..primitives import of
+            for w, v in (t.args, t.args[::-1]):
+                if isinstance(w, term.Input) and over[0] in w.labels and lab in w.labels:
+                    x = op.inputs[w.index]
+                    if x.producer and over[0] in feature_labels(x, w.labels):
+                        k = feature_labels(x, w.labels).index(over[0])
+                        fixed = k in of(x.producer).fixed_sums(x.producer)
+                        return f"m {visit(w, lab)} {visit(v, lab)} {visit(v, over[0])} {int(fixed)}"
+        if isinstance(t, (term.Co, term.Ein, term.Red, term.Move, term.Stop, term.Sel, term.Fold)):
+            return apply((a, lab) for a in t.operands)
+        return "?"              # draw, predicate, buffer, unanalysed recurrence
+
+    outs = _list(visit(out, l) for l in labels)
+    reply = iter(_reply(f"slices {_list(nodes)} {outs}").split())
+    return tuple(frozenset(int(next(reply)) for _ in range(int(next(reply)))) for _ in labels)
+
+
+def flow(op, defn, copies, shared):
+    if defn is None or not op.output.dims:
+        return frozenset()
+    out = defn.out
+    if not any(copies) and not isinstance(out, term.Move):
+        return frozenset()
+    if any(l.sort == term.STORAGE for l in out.labels):
+        return frozenset()
+    labels = tuple(feature_labels(op.output, out.labels))
+    deps = support(op, out, labels, tuple(copies), shared)
+    return frozenset(k for k, s in enumerate(deps) if not s)
+
+
+def alike(op, defn, axis):
+    if defn is None or not core.available():
+        return False
+    out = defn.out
+    labels = tuple(l for l in _axes(out.labels) if _named(l) == axis)
+    return not any(support(op, out, labels, (), False, axis))
+
+
+@dependent
+def permutes(op, defn, axis):
+    if defn is None or not core.available():
+        return False
+
+    def named(l):
+        return int(_named(l) == axis)
+
+    def actions():
+        for t in term.walk(defn.out):
+            if isinstance(t, term.Param):
+                for l in t.labels:
+                    yield f"p {int(_storage(op, t, l) == axis)} {named(l)}"
+            elif isinstance(t, term.Move) and not isinstance(t.ix, term.Bc):
+                src, dst, _ = _indices(t.ix)
+                yield "i " + _list(map(named, src + dst))
+            elif isinstance(t, term.Red):
+                if t.first is not None:
+                    yield "i " + _list(map(named, t.over + t.first.labels))
+                elif t.groups != 1:
+                    yield "i " + _list(map(named, t.over))
+                else:
+                    yield "s"
+            elif isinstance(t, term.Sel):
+                yield f"i 1 {named(t.along)}"
+            elif isinstance(t, (term.Pred, term.Buf, term.Draw, term.Const)):
+                for l in _axes(t.labels):
+                    rows = _rows(t, l) if isinstance(t, term.Const) else None
+                    yield f"i 1 {named(l)}" if rows is None else f"t {named(l)} {rows}"
+            elif isinstance(t, term.Rec):
+                yield "i 1 1"
+            else:
+                yield "s"
+    return core._truth(_reply("permute 1 " + _list(actions())))
+
+
+@dependent
+def broadcasts(op, defn):
+    """Pure broadcasts from an input, possibly packing a copy digit behind a source digit."""
+    if defn is None or not core.available():
+        return ()
+    out = t = defn.out
+    axes = {}
+    while isinstance(t, term.Move):
+        if len(t.args) != 1:
+            return ()
+        arg, = t.args
+        match t.ix:
+            case term.Bc(axis=l):
+                axes[l] = None
+            case term.Radix(axes=(src, digit), outs=(packed,)) if (
+                    isinstance(arg, term.Move) and isinstance(arg.ix, term.Bc) and arg.ix.axis == digit):
+                axes[packed] = src
+                arg, = arg.args
+            case _:
+                return ()
+        t = arg
+    if not axes or not isinstance(t, term.Input):
+        return ()
+    ins = feature_labels(op.inputs[t.index], t.labels)
+    outs = feature_labels(op.output, out.labels)
+    return tuple((j, None if axes[l] is None else (t.index, ins.index(axes[l])))
+                 for j, l in enumerate(outs) if l in axes and (axes[l] is None or axes[l] in ins))
+
+
+@fact
+def _pull(t):
+    """Pointwise sublanguage of diff.adjoint. Do not equate paths with different adjoint sums."""
+    match t:
+        case term.Slot():
+            return "g"
+        case term.Co(fn="add", args=(x, y)) if x.labels == y.labels == t.labels:
+            if (a := _pull(x)) and (b := _pull(y)):
+                return f"+ {a} {b}"
+        case diff.Differential(args=(x, c)) if x.labels == t.labels and set(c.labels) <= set(t.labels):
+            if value := _pull(x):
+                match c:
+                    case term.Param():
+                        return f"* {value}"
+                    case term.Const(labels=(), value=1):
+                        return value
+                    case term.Const(labels=(), value=-1):
+                        return f"- {value}"
+    return None
+
+
+def anchor(adjoints, i):
+    """An adjoint with just the weighted path: use its scale for dJ g, not the whole J g."""
+    if len(adjoints) > 1 and (x := _pull(adjoints[i])):
+        for j, adj in adjoints.items():
+            if j is not None and j != i and (y := _pull(adj)) and core._truth(_reply(f"anchor {x} {y}")):
+                return j
+    return i
