@@ -327,6 +327,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       learning rates (`plain` is descent), which give it (`rateNondeg_of_sign`). The certificate carries no learning
       rate, so `trainCheck` cannot refuse ascent: only `end_to_end`'s hypotheses exclude it, nothing enforces it. Nothing in
       Lean ties `xfOf = .plain` to the sign of `Model.stepAt` (descent is a modelling convention). `TrainNoKink` has no decider.
+    - P488 (relu no-atom; lead sms0kc): `NetsorCellLead` (cell leads, no atom, equivalence to Lebesgue) and `NetsorGate`
+      (support-based `Omits`, readout/hidden key disjointness, step-0 no atom and gate, the zero-pivot repeat with c = 1)
+      landed; `Tape.phiPB` no longer needs NoKink. Next: drop the now-unused trained `hnk` from `pb_trained_coord`,
+      `g1_lead`, `evT_meas` and their callers; the rooted Gaussian check, Lemma 4 and the forward induction; zero-law biases.
     - Step-1 backward positivity for relu and silu (`GateOpen`, `step1_gram_pos`): believed a missing proof, not a gap.
       Where the step-1 pre-activation has a fresh Gaussian coordinate (`fwd1_pivot`, needs a backward use) or is a multiple
       of its Gaussian init use (`zG_repeat`), its law has full support and no atom, so relu' > 0, silu' ≠ 0 on a
