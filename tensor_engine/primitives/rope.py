@@ -169,13 +169,6 @@ class Rope(Primitive):
         x = xs[0]
         return OpBound(("rms",), (const(1.0),), x.size_in("rms"), also={"max": math.sqrt(2) * x.size_in("max")})
 
-    def constants(self, op, step):
-        import torch
-        from .dependence import zero_unless
-        first, second = (step.constants[0] != 0).chunk(2, -1)
-        pair = first | second
-        return zero_unless(torch.cat([pair, pair], -1), step.out_shape)
-
     def defn(self, op):
         def execute(xs, w, ctx):
             from .. import torch_ops

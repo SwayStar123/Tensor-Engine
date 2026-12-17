@@ -163,13 +163,6 @@ class ShortConv(Primitive):
         reach = least(x.size_in("rms"), x.size_in("max"))
         return OpBound(("rms",), (weight,), weight * reach, weight=reach, also={"max": weight * x.size_in("max")})
 
-    def constants(self, op, step):
-        from .dependence import zero_unless
-        reached, nonzero = step.nonzero(0).clone(), step.nonzero(0)
-        for j in range(1, step.w_shape[-1]):
-            reached[:, j:] |= nonzero[:, :-j]
-        return zero_unless(reached, step.out_shape)
-
     # ----- execution -----------------------------------------------------------------------------------------------
     def defn(self, op):
         """Tap j of each channel reads position t - j, zero to the left of the sequence."""

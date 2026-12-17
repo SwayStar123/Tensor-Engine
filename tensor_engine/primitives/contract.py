@@ -250,13 +250,6 @@ class Contract(Primitive):
         heads = {i: tuple(d for d in t.dims if d not in over) for i, t in enumerate(op.inputs)}
         return heads if any(heads.values()) else {}
 
-    def constants(self, op, step):
-        import torch
-        from .dependence import einsum
-        n = len(op.attrs["over"])
-        q, k = (step.nonzero(i).flatten(-n) if n > 1 else step.nonzero(i) for i in (0, 1))
-        return torch.where(einsum("bq...d,bk...d->bqk...", q, k), float("nan"), 0.0).to(torch.float64)
-
     # ----- execution -----------------------------------------------------------------------------------------------
     def base_factor(self, op, value, ctx):
         """Unit scaling's base value: 1/sqrt(size summed over), so a product of unit entries stays unit (CLT)."""
