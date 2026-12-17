@@ -1237,10 +1237,15 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       read-path budget.
       `dyck_rate_uniform` (P485 Theorem 3', from `fb_rate_core`): constants fixed by the program, class, family with
       its radius and θ-jet envelope (not by the observables); rate `ν^-κ (size/r)^cc` for the average and the scalars at every
-      profile of the family with `(size/r)^c₀ ≤ √ν/C₀`. `dyck_rate_subpoly`: every-order tracking when `size/r` is `ν^o(1)`.
+      profile of the family with `(size/r)^c₀ ≤ √ν/C₀`. `dyck_rate_subpoly`: every-order tracking when `size/r` is `ν^o(1)`. Both, with `fb_rate_core`, take
+      uniform-radius `JetBoxes` (jets on the radius-`r i` balls), not `LocalJets`.
       `dyck_feedback_rate` (P484 Theorem 3 on the Dyck region, each gate inactive or active, maps locally bounded and
       continuous at their centres (`MapsCont`, via `fb_rate_cont`; no rate on the modulus, the tolerances are chosen
-      backwards): a profile-dependent test under one θ-jet envelope, chosen after the tolerance;
+      backwards), gates and moments local θ-jets (`LocalJets`: `PolyJet S` on a neighbourhood `S` of the compact
+      centres, C^{L+1} with amplitude polynomial in the centre on every closed ball inside `S`; `LocalJets.jetBoxes`
+      turns it into uniform-radius `JetBoxes`): a profile-dependent test under one θ-jet envelope on a
+      neighbourhood of the final centres, chosen after the tolerance; `exp_usage_witness` has a gate `u₀ e^θ` that is no
+      global `PolyJet` (`exp_gate_not_polyJet`) and satisfies it;
       Theorem 1 below is its L = 0 case. The rates `dyck_rate_uniform`, `dyck_rate_subpoly` keep polynomial maps
       (`PolyMaps`).
       `vardim_dyck_moment_free_rate`: the in-probability rate of P479 Theorem 1 (Convention II); the

@@ -2943,3 +2943,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - H1 batch 4 (2026-12-17): `lipschitz` derived from the term by one calculus (`defn.lipschitz`, a rule per term node);
   13 kinds' `lipschitz` and 12 kinds' `lipschitz_layouts` overrides deleted (allowlist 1,121 -> 1,096). Found:
   shipped `Norm.lipschitz` is unsound near zero (1/sqrt(eps) where the clamp needs 1/eps; todo O8).
+- R3 local jets (2026-12-17): `dyck_feedback_rate` takes P484's local θ-jets (`LocalJets`, C^{L+1} near the compact centres) in
+  place of global `PolyJet`; the polynomial rates take uniform-radius `JetBoxes`; `exp_usage_witness` (gate `u₀ e^θ`) is no global jet.

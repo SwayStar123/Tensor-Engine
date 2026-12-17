@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.DyckTracking.FeedbackWitness
-import TensorEngine.Proofs.DyckTracking.MapCont
 
 /-! A usage whose gate is a polynomial θ-jet only locally: the gate `u_0 · exp θ` reads a constant scalar, so its
 population scalars stay below one, where it has jets, while no polynomial bound in `θ` holds on the whole scalar

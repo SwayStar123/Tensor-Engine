@@ -1,6 +1,6 @@
 /- A scalar-feedback usage at L = 2: a mean-square moment and a scalar map `x ↦ √|x - c|` of it, continuous and locally
 bounded, so `dyck_feedback_rate` applies, but not polynomially Lipschitz at `c`. -/
-import TensorEngine.Proofs.DyckTracking.FeedbackWitness
+import TensorEngine.Proofs.DyckTracking.MapCont
 
 open MeasureTheory Set Finset Real Filter
 open scoped Classical Topology
