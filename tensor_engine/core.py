@@ -360,6 +360,29 @@ def overlaps(lines: str) -> dict[str, tuple[Mono | None, Mono | None]]:
             for name, value, floor in (row.split(" ") for row in _overlap_reply(lines).splitlines())}
 
 
+def _undecided(text: str) -> None:
+    """The fallback's answer: nothing decided (`defn.meets` then reads every pair and any sum syntactically)."""
+    return None
+
+
+@verified(_undecided)
+def meets(text: str) -> tuple | None:
+    """Where a term's inputs meet (`reads.meets`, `Core/Meets.lean`): its pairs, whether all meet by sums, and its root's
+    sum as (node, label, terms, vectors) by index, or None."""
+    tokens = iter(ask(text).split())
+
+    def ints():
+        return tuple(sorted(int(next(tokens)) for _ in range(int(next(tokens)))))
+    pairs = tuple(sorted((int(next(tokens)), int(next(tokens))) for _ in range(int(next(tokens)))))
+    only_sums = next(tokens) == "1"
+    node = next(tokens)
+    if node == "_":
+        return pairs, only_sums, None
+    label = int(next(tokens))
+    terms = ints()
+    return pairs, only_sums, (int(node), label, terms, ints())
+
+
 @lru_cache(maxsize=256)
 def _passes_reply(lines: str) -> str:
     return ask("passes\n" + lines)

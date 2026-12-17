@@ -13,7 +13,7 @@ from .. import core
 from ..graph import AVERAGED
 from . import term
 from .contractions import summed
-from .reads import _unplaced, ask, encoding
+from .reads import _unplaced, encoding
 
 POSITIONS = (term.POSITION, term.KEY, term.ENTRIES)
 
@@ -50,23 +50,18 @@ def _syntactic(root: term.Term, every: tuple[int, ...]) -> Total | None:
     return Total(*found[0], every, every) if found else None
 
 
-@core.verified(_every_pair)
 def meets(op, defn: term.Defn) -> Meets:
     if _unplaced(defn):
         return _every_pair(op, defn)
     text, labels = encoding(op, defn, "reads.meets")
-    tokens = iter(ask(text).split())
-
-    def ints():
-        return tuple(sorted(int(next(tokens)) for _ in range(int(next(tokens)))))
-    pairs = tuple(sorted((int(next(tokens)), int(next(tokens))) for _ in range(int(next(tokens)))))
-    only_sums = next(tokens) == "1"
-    node = next(tokens)
-    if node == "_":
+    found = core.meets(text)
+    if found is None:
+        return _every_pair(op, defn)
+    pairs, only_sums, total = found
+    if total is None:
         return Meets(pairs, only_sums, None)
-    label = labels[int(next(tokens))]
-    terms = ints()
-    return Meets(pairs, only_sums, Total(term.walk(defn.out)[int(node)], label, terms, ints()))
+    node, label, terms, vectors = total
+    return Meets(pairs, only_sums, Total(term.walk(defn.out)[node], labels[label], terms, vectors))
 
 
 def _averaged(op, defn: term.Defn, total: Total, normalised: tuple[int, ...]):
