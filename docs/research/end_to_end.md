@@ -31,7 +31,7 @@ Status: P proved, ~ partly, O open. Paths under `formal/TensorEngine/`.
 | B3m | dropping the engine's exact-minimum rows (`M ≤ piece`, `Core/Divisor.lean` `free`) does not change a certified value | the core proves x* lex-maximal over a relaxation containing the engine's feasible set, and x* is the engine's point: a certified coefficient attains the relaxation's maximum, so no dropped M row bound it; one that needs an M row has no dual and stays uncertified. Cost: x* meeting the M rows is the engine's, unchecked | ~ |
 | B4 | checked replay = rule-model term at every point | `Proofs/Core/Replay.lean` `eval_subst` on `Expr.substFrag` only; link from `rowError = none` open | ~ |
 | B5 | dropped replay parts are summands | `Proofs/Core/Carries.lean` (comparison only); `dropOver`, `dropRoles` trusted | ~ |
-| B6 | compiled rows solve `Ops`; gradient rows sum consumer VJPs | `Proofs/Core/NetsorSound.lean` `compile_sound` | P |
+| B6 | compiled rows are their ops' terms' values; gradient rows sum consumer VJPs | `Proofs/Core/NetsorTermPasses.lean` `compile_sound` | P |
 | B7 | program unshared and kink-free (every limit theorem's class) | decided by the witness conjuncts `unshared`, `kinkFree` (sound by `witness_sound`); `Scope.env` gives `Prog.Env`; `TrainNoKink` is covered by `Scope.trainNoKink` | P |
 | C1a | every init row converges | `NetsorDenote` `Prog.rows_converge` (needs B7) | ~ |
 | C1b | forward init limits positive | `NetsorLimit` `limitOps_sound`: marked ops only (not tanh/silu outputs, sums, `c.indep` ops) | ~ |
@@ -55,9 +55,10 @@ Proof shape for (3): C3c + C3d + B3 (B4, B5) bound every competitor; C3a, C3b at
 
 What a reader must accept for the statement to mean what it says:
 
-- `Ops.lean`: what `linear`, `biasAdd` and the kernels' `fn` / VJP compute (`Prog.Forward`, `Prog.vjp`, `NetsorSound.lean:58,71`).
-- `Core/CertData.lean:753` `parse`, and the op fields the compiler trusts: `law`, `square`, `lossLaw`, `lossDim`,
-  `live` (`Core/Netsor.lean` header).
+- `Core/TermEval.lean`: what each op's valued term computes (`Valued.eval`, `vjpInput`), differentially checked against
+  `defn/run.py` (`primcheck_term`).
+- `Core/CertData.lean:753` `parse`, and the op fields the compiler trusts: `vt`, `law`, `vd`, `lossLaw`, `lossDim`
+  (`Core/NetsorTermCompile.lean` header).
 - The op line's `kind`: the link from a forward rule's shape (`add_forward` of an input and the parameter's scale, `GOp.passes`) to the value `x + b`.
 - The op-line analyses `reads`, `budget`, `unit`, `zero`, `law`, `mapped`, `split`; `Expr.dropOver`, `dropRoles`
   (`Core/Cert.lean`, `Proofs/Core/Cert.lean` headers).

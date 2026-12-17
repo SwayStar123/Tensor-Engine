@@ -339,7 +339,7 @@ theorem bwdLimitOps_cv {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
   have hK' := Prog.kinkFree_iff.1 hK
   have hG : p.gaussFwd = true := hK'.1
   have hnk := Prog.noKink (μ := μ) hU hK hκ
-  have env : p.Env μ := ⟨hU, hG, hK'.2.1, compile_good c p hc (Prog.unshared_plain hU), hκ, hℓ, hnk, hℓ0⟩
+  have env : p.Env μ := ⟨hU, hG, hK'.2.1, compile_good hc (Prog.unshared_plain hU), hκ, hℓ, hnk, hℓ0⟩
   have hr : r ∈ p.rows := List.mem_of_find?_eq_some hfind
   have conv := Prog.rows_converge hI hℓ hnk (Prog.pivots hU hG hκ hI) hr hr
   refine ⟨g, t, hg, hins, ?L, ?pos, ?cv⟩
