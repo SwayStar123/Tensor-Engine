@@ -294,7 +294,7 @@ theorem Prog.useOf_isSome {k : ℕ} {i : Instr} (hi : p.instrs[k]? = some i) : (
 theorem Prog.col1_below (hg : p.Good) {q w : ℕ} (hw : w < p.vecs.length) (R : ℕ) :
     (p.exprAt μ.dOut 2 1 (.mul (.c q) (.v w))).Below μ.dOut R (p.off μ.dOut 2 1) := by
   have hF := hg.fwd
-  have hoff := p.off_le hF (d := μ.dOut) (T := 2) 1
+  have hoff := p.off_le (d := μ.dOut) (T := 2) 1
   have hw' : w < p.off μ.dOut 2 1 := by omega
   rw [Prog.exprAt_mul, Prog.exprAt_c, Prog.exprAt]
   simp only [one_ne_zero, ite_false]
@@ -377,7 +377,7 @@ theorem Prog.inp_self (hg : p.Good) {k : ℕ} {i : Instr} (hi : p.instrs[k]? = s
     inpM (p.trained μ).σ (p.trained μ).φ ((p.trained μ).star (p.gS μ.dOut 2 1 k)) (p.gS μ.dOut 2 1 k)
         (p.gS μ.dOut 2 1 k) ((p.trained μ).row (p.gS μ.dOut 2 1 k) ξ) =
       μ.κ i.scale * i.input.preMap (p.evT μ _ (p.exprAt μ.dOut 2 1 i.input.preArg) ξ) := by
-  obtain ⟨hσ, hφ, -⟩ := Tape.denote_gvar (μ := μ) (p.train_gvar μ hg (T := 2) (t := 1) (by norm_num) hi)
+  obtain ⟨hσ, hφ, -⟩ := Tape.denote_gvar (μ := μ) (p.train_gvar (z := p.zeroVec) μ hg (T := 2) (t := 1) (by norm_num) hi)
   simp only [inpM, le_refl, ↓reduceDIte, hσ, hφ]
   exact congrArg _ (p.exprAt_pre _ _ _ _ _ _ _)
 
@@ -387,12 +387,12 @@ theorem Prog.inp_init (hg : p.Good) {k : ℕ} {i : Instr} (hk : k < p.forward) (
     inpM (p.trained μ).σ (p.trained μ).φ ((p.trained μ).star (p.gS μ.dOut 2 1 k)) (p.gS μ.dOut 2 1 k)
         (p.gStage μ.dOut k) ((p.trained μ).row (p.gS μ.dOut 2 1 k) ξ) =
       μ.κ i.scale * i.input.preMap (p.evT μ _ (p.lower μ.dOut i.input.preArg) ξ) := by
-  have hst := p.train_gvar μ hg (T := 2) (t := 0) (by norm_num) hi
+  have hst := p.train_gvar (z := p.zeroVec) μ hg (T := 2) (t := 0) (by norm_num) hi
   rw [Prog.gS, ite_eq_left rfl, Prog.exprAt_zero] at hst
   obtain ⟨hσ, hφ, -⟩ := Tape.denote_gvar (μ := μ) hst
   have hF := hg.fwd
   have hle : p.gStage μ.dOut k ≤ p.gS μ.dOut 2 1 k := by
-    simp only [Prog.gS_one, Prog.gStage, hk, ite_true, p.tape_length μ.dOut hF]
+    simp only [Prog.gS_one, Prog.gStage, hk, ite_true, p.tape_length (z := p.zeroVec) μ.dOut hF]
     omega
   simp only [inpM, hle, ↓reduceDIte, hσ, hφ]
   have hpre : p.evT μ _ (p.lower μ.dOut i.input) ξ = i.input.preMap (p.evT μ _ (p.lower μ.dOut i.input.preArg) ξ) := by
@@ -434,7 +434,7 @@ theorem Prog.pre1_gvar (hg : p.Good) {x : Expr} {b a : ℕ} (hbF : b ≤ p.forwa
     simp only [Prog.gS, one_ne_zero, ite_false]
     omega
   have hK0 : p.vectors μ + b ≤ p.off μ.dOut 2 1 := by
-    have := p.off_le hF (d := μ.dOut) (T := 2) 1
+    have := p.off_le (d := μ.dOut) (T := 2) 1
     simp only [Prog.vectors]
     omega
   refine ⟨jm, hmk, hjm, ⟨p.gS μ.dOut 2 1 jm, hab jm hmk⟩, hK0.trans hoff,
@@ -459,7 +459,7 @@ theorem Prog.evT_meas (h : p.Env μ) {a : ℕ} (hsK : a ≤ (p.trained μ).K) (e
   (Term.pb_row (S := p.trained μ) h.loss (Tape.phiPB h.loss) hsK e _ 0).1
 
 /-- A column read at a later stage's limit row is its constant times its own Gaussian coordinate. -/
-theorem Prog.col_evT (hU : p.unshared = true) {a q w : ℕ} (ha : (p.denote μ).K ≤ a) (hw : w < p.vecs.length)
+theorem Prog.col_evT (hU : p.unshared = true) {a q w : ℕ} (ha : (p.denote p.zeroVec μ).K ≤ a) (hw : w < p.vecs.length)
     (hz : p.zeroVec w = false) (ξ : Fin a → ℝ) :
     p.evT μ a (p.lower μ.dOut (.mul (.c q) (.v w))) ξ = μ.κ q * coord ξ w := by
   simp only [Prog.evT, Prog.lower, Term.eval]
@@ -469,7 +469,7 @@ theorem Prog.col_evT (hU : p.unshared = true) {a q w : ℕ} (ha : (p.denote μ).
 
 /-- A sum of distinct columns, one not zero at init, read at a later stage's limit row, is affine in that column's
     coordinate. -/
-theorem Prog.cols_aff (hU : p.unshared = true) {a np k : ℕ} (ha : (p.denote μ).K ≤ a) {e : Expr} {l : List Expr}
+theorem Prog.cols_aff (hU : p.unshared = true) {a np k : ℕ} (ha : (p.denote p.zeroVec μ).K ≤ a) {e : Expr} {l : List Expr}
     (hl : e.leaves np p.vecs.length k = some l) (hnd : (l.map Expr.key).Nodup) (hcol : ∀ x ∈ l, x.key.1 = true)
     (hlive : ∃ y ∈ l, y.zcol p.zeroVec = false) :
     ∃ q < np, ∃ t : Fin a, AffIn t (p.evT μ a (p.lower μ.dOut e)) fun _ => μ.κ q := by
@@ -481,7 +481,7 @@ theorem Prog.cols_aff (hU : p.unshared = true) {a np k : ℕ} (ha : (p.denote μ
   obtain ⟨y0, hy0, hz0⟩ := hlive
   obtain ⟨q, hq, w, hw, rfl⟩ := hshape _ hy0
   have hwa : w < a := by
-    have := p.tape_length μ.dOut (Prog.unshared_forward hU)
+    have := p.tape_length (z := p.zeroVec) μ.dOut (Prog.unshared_forward hU)
     simp only [Prog.denote, Tape.denote] at ha
     omega
   refine ⟨q, hq, ⟨w, hwa⟩, AffIn.of_eq (fun ξ => p.leaves_eval μ.dOut hl _ _ 0)
@@ -501,7 +501,7 @@ theorem Prog.cols_aff (hU : p.unshared = true) {a np k : ℕ} (ha : (p.denote μ
 /-- Step 1 moves a pre-activation that reads only columns along their common gradient's init backward row coordinate,
     with slope the negated rate sum of (8) times that coordinate's pivot and the map's derivative. -/
 theorem Prog.pre1_cols (h : p.Env μ) {x : Expr} {b a : ℕ} (hbF : b ≤ p.forward)
-    (hKa : (p.denote μ).K ≤ a) (haK : a ≤ (p.trained μ).K) {l : List Expr}
+    (hKa : (p.denote p.zeroVec μ).K ≤ a) (haK : a ≤ (p.trained μ).K) {l : List Expr}
     (hl : x.preArg.leaves p.params.length p.vecs.length b = some l) (hnd : (l.map Expr.key).Nodup)
     (hcol : ∀ y ∈ l, y.key.1 = true) {g : Expr}
     (hc : ∀ y ∈ l, ∃ q w, y = .mul (.c q) (.v w) ∧ p.vecGrad w = some (q, g)) (hlive : ∃ y ∈ l, y.zcol p.zeroVec = false)
@@ -515,8 +515,8 @@ theorem Prog.pre1_cols (h : p.Env μ) {x : Expr} {b a : ℕ} (hbF : b ≤ p.forw
   obtain ⟨j, hj, hge⟩ := p.colGrad_eval (μ := μ) μ.dOut hcg
   obtain ⟨hFj, hjl, hπ⟩ := Prog.bwd_pivot h j hj
   have hF := h.good.fwd
-  have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length μ.dOut hF
-  have hgK : p.gStage μ.dOut j < (p.denote μ).K := by
+  have hKl : (p.denote p.zeroVec μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length (z := p.zeroVec) μ.dOut hF
+  have hgK : p.gStage μ.dOut j < (p.denote p.zeroVec μ).K := by
     simp only [Prog.gStage, ite_eq_right (not_lt.2 hFj)]
     omega
   set t : Fin a := ⟨p.gStage μ.dOut j, hgK.trans_le hKa⟩
@@ -560,7 +560,7 @@ theorem Prog.pre1_cols (h : p.Env μ) {x : Expr} {b a : ℕ} (hbF : b ≤ p.forw
     columns' gradient's init coordinate under (8). -/
 theorem Prog.pre1_lead (h : p.Env μ) {x : Expr} {b a : ℕ} (hbF : b ≤ p.forward) (hfr : p.inFresh x b = true)
     (h8 : p.RateOk μ x b)
-    (hKa : (p.denote μ).K ≤ a) (haK : a ≤ (p.trained μ).K) (hab : ∀ j < b, p.gS μ.dOut 2 1 j < a)
+    (hKa : (p.denote p.zeroVec μ).K ≤ a) (haK : a ≤ (p.trained μ).K) (hab : ∀ j < b, p.gS μ.dOut 2 1 j < a)
     (hπ : ∀ j < b, ∀ ij, p.instrs[j]? = some ij → (p.useOf ij.mat true).isSome →
       (p.trained μ).pivotStar (p.gS μ.dOut 2 1 j) ≠ 0) :
     ∃ t : Fin a, p.vectors μ + b ≤ t ∧ ∃ sl,
@@ -623,16 +623,16 @@ theorem Prog.fwd1_pivot (h : p.Env μ) (hfr : ∀ k < p.forward, p.fwdFresh k = 
   | _ k ih =>
   intro hk i hi hb
   have hF := h.good.fwd
-  have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length μ.dOut hF
+  have hKl : (p.denote p.zeroVec μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length (z := p.zeroVec) μ.dOut hF
   have hgk : p.gStage μ.dOut k = p.vectors μ + k := by simp [Prog.gStage, Prog.vectors, hk]
-  have hgK : p.gStage μ.dOut k < (p.denote μ).K := by
+  have hgK : p.gStage μ.dOut k < (p.denote p.zeroVec μ).K := by
     rw [hgk, hKl]
     simp only [Prog.vectors]
     omega
-  have hKa : (p.denote μ).K ≤ p.gS μ.dOut 2 1 k := by
+  have hKa : (p.denote p.zeroVec μ).K ≤ p.gS μ.dOut 2 1 k := by
     rw [Prog.gS_one]
     exact Nat.le_add_right _ _
-  have haK := (List.getElem?_eq_some_iff.1 (p.train_gvar μ h.good (T := 2) (t := 1) (by norm_num) hi)).1
+  have haK := (List.getElem?_eq_some_iff.1 (p.train_gvar (z := p.zeroVec) μ h.good (T := 2) (t := 1) (by norm_num) hi)).1
   have hsc := p.fwd_scale h.gaussFwd hk hi
   have hfk := hfr k hk
   simp only [Prog.fwdFresh, hi, hb, Bool.not_true, Bool.false_or] at hfk
@@ -678,8 +678,8 @@ theorem Prog.train_pivots (h : p.Env μ) (hz : p.zvecs = [])
   intro u j huj hjK huK hmat
   have hF := h.good.fwd
   have hP := p.train_prefix (μ := μ) 2
-  have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length μ.dOut hF
-  by_cases huK0 : u < (p.denote μ).K
+  have hKl : (p.denote p.zeroVec μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length (z := p.zeroVec) μ.dOut hF
+  by_cases huK0 : u < (p.denote p.zeroVec μ).K
   · by_cases huf : u < p.vectors μ + p.forward
     · left
       show (p.trained μ).pivotStar u ≠ 0
@@ -700,7 +700,7 @@ theorem Prog.train_pivots (h : p.Env μ) (hz : p.zvecs = [])
     show (p.trained μ).pivotStar u ≠ 0
     rw [hP.pivotStar huK0, hu]
     exact hpos.ne'
-  obtain ⟨st, hst⟩ : ∃ st, (p.train μ.dOut 2).stages[u]? = some st := ⟨_, List.getElem?_eq_getElem huK⟩
+  obtain ⟨st, hst⟩ : ∃ st, (p.train p.zeroVec μ.dOut 2).stages[u]? = some st := ⟨_, List.getElem?_eq_getElem huK⟩
   rcases Prog.train_stage (not_lt.1 huK0) hst with ⟨e, he⟩ | ⟨t, k, i, ht0, htT, hi, rfl, rfl⟩
   · subst he
     exact Or.inr (Tape.pivot_null (Tape.denote_mom hst) hI)

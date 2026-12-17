@@ -107,7 +107,7 @@ theorem lookup_mem_keys {β : Type} {l : List (String × β)} {u : String} {e : 
 def rowVal (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (l : List (String × Expr)) (u : String)
     (i : Fin n) : ℝ :=
   match l.lookup u with
-  | some e => p.ev μ W e i
+  | some e => p.ev p.zeroVec μ W e i
   | none => 0
 
 theorem lookup_snoc_ne {β : Type} {l : List (String × β)} {u t : String} (hu : u ≠ t) (e : β) :
@@ -151,7 +151,7 @@ theorem lookup_addGrad (bw : List (String × Expr)) (t : String) (e : Expr) (u :
 
 theorem rowVal_addGrad (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (bw : List (String × Expr))
     (t : String) (e : Expr) (u : String) (i : Fin n) :
-    rowVal p μ W (addGrad bw t e) u i = rowVal p μ W bw u i + if u = t then p.ev μ W e i else 0 := by
+    rowVal p μ W (addGrad bw t e) u i = rowVal p μ W bw u i + if u = t then p.ev p.zeroVec μ W e i else 0 := by
   unfold rowVal
   rw [lookup_addGrad]
   split_ifs with hu
@@ -432,8 +432,8 @@ theorem fwdOp_ok {c : Cert} {p : Prog} {D : String} {f f' : Fwd} {g : GOp} {j : 
 
 theorem Prog.val_termRows {p : Prog} {f : Fwd} {bw : List (String × Expr)} (hr : termRows f bw = p.rows) (μ : Model)
     {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (u : String) (b : Bool) (i : Fin n) :
-    p.val μ W u b i = match (if b then bw else f.fw).lookup u with
-      | some e => p.ev μ W e i
+    p.val p.zeroVec μ W u b i = match (if b then bw else f.fw).lookup u with
+      | some e => p.ev p.zeroVec μ W e i
       | none => 0 := by
   unfold Prog.val
   rw [← hr]
@@ -880,7 +880,7 @@ theorem vjpOf_zero {g : GOp} {t : Valued} (ht : termOf g = some t) (hev : t.eval
 
 theorem dyOf_row {g : GOp} {t : Valued} {w : Nat} (hw : oneOf (axAt c g t) .width (t.labelsOf t.term.root) = some w)
     (ρ : ℚ) (cc : Coord) (h : cc w < n) :
-    dyOf c p μ y W g t ρ cc = p.val (modelAt c p μ y n) W g.out true ⟨cc w, h⟩ := by
+    dyOf c p μ y W g t ρ cc = p.val p.zeroVec (modelAt c p μ y n) W g.out true ⟨cc w, h⟩ := by
   unfold dyOf
   simp only [rootFixed_row hw, Bool.false_eq_true, ite_false]
   rw [labelWith_oneOf (by decide) hw]
@@ -888,14 +888,14 @@ theorem dyOf_row {g : GOp} {t : Valued} {w : Nat} (hw : oneOf (axAt c g t) .widt
   rw [dif_pos h]
 
 theorem dyOf_none {g : GOp} {t : Valued} (hrf : rootFixed c g t = false)
-    (hv : ∀ i, p.val (modelAt c p μ y n) W g.out true i = 0) (ρ : ℚ) (cc : Coord) : dyOf c p μ y W g t ρ cc = 0 := by
+    (hv : ∀ i, p.val p.zeroVec (modelAt c p μ y n) W g.out true i = 0) (ρ : ℚ) (cc : Coord) : dyOf c p μ y W g t ρ cc = 0 := by
   unfold dyOf
   simp only [hrf, Bool.false_eq_true, ite_false]
   unfold coord
   split_ifs <;> simp [hv]
 
 theorem readRows_modelAt (r : Fin μ.dOut) (j : Fin n) :
-    p.readRows (modelAt c p μ y n) W r j = p.readRows μ W r j := by
+    p.readRows p.zeroVec (modelAt c p μ y n) W r j = p.readRows p.zeroVec μ W r j := by
   unfold Prog.readRows
   exact Prog.exec_v_resc0 _ _ W (by unfold Prog.vectors; exact Nat.add_lt_add_left r.2 _) j
 
@@ -903,7 +903,7 @@ theorem readRows_modelAt (r : Fin μ.dOut) (j : Fin n) :
 theorem yOf_ro {g : GOp} {t : Valued} {cs : Array Cls} (O : ClsOk c p μ y W D g t cs) {o kk : Nat} {e : Expr}
     (hro : cs.getD t.term.root default = .ro o kk e 0) (r : Fin μ.dOut) :
     yOf c p μ y W g t r =
-      (modelAt c p μ y n).κ kk * ((∑ j, p.readRows μ W r j * p.ev (modelAt c p μ y n) W e j) / n) := by
+      (modelAt c p μ y n).κ kk * ((∑ j, p.readRows p.zeroVec μ W r j * p.ev p.zeroVec (modelAt c p μ y n) W e j) / n) := by
   have hf := (O.inv _ (by simpa using t.evaluable_root O.setup.ev)).1
   rw [hro] at hf
   obtain ⟨ho, hv⟩ := hf
@@ -926,7 +926,7 @@ theorem readout_binv {g : GOp} {t : Valued} {cs : Array Cls} (O : ClsOk c p μ y
       coord (Prog.moments p (modelAt c p μ y n) W) (p.yStage μ.dOut r') := by
     funext r'
     rw [yOf_ro O hro, show coord (Prog.moments p (modelAt c p μ y n) W) (p.yStage μ.dOut r') = _ from
-      Prog.moment_y p (modelAt c p μ y n) W O.setup.wf r'.2]
+      Prog.moment_y (z := p.zeroVec) p (modelAt c p μ y n) W O.setup.wf r'.2]
     exact congrArg _ (congrArg (· / (n : ℝ)) (Finset.sum_congr rfl fun j _ =>
       congrArg (· * _) (readRows_modelAt r' j).symm))
   unfold dyOf
@@ -1282,15 +1282,15 @@ theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSo
     obtain rfl := Option.some.inj (ht.symm.trans ht₀)
     rw [hout] at hcs
     obtain rfl := Option.some.inj (hcs.symm.trans hcs₀)
-    have hval : ∀ j, p.val (modelAt c p μ y n) W u₀ false j = p.ev (modelAt c p μ y n) W p.readout j := fun j => by
+    have hval : ∀ j, p.val p.zeroVec (modelAt c p μ y n) W u₀ false j = p.ev p.zeroVec (modelAt c p μ y n) W p.readout j := fun j => by
       rw [Prog.val_termRows hr (modelAt c p μ y n) W, if_neg (by decide), hlu]
     rw [yOf_ro O hre₀]
     unfold Prog.readoutAt Prog.weight
-    rw [Ops.linear_apply _ (p.readRows (modelAt c p μ y n) W) (p.val (modelAt c p μ y n) W u₀ false) r',
+    rw [Ops.linear_apply _ (p.readRows p.zeroVec (modelAt c p μ y n) W) (p.val p.zeroVec (modelAt c p μ y n) W u₀ false) r',
       gaugeAt_ok c g₀ q₀ hgauge, ← hidx, show ((readoutGauge : ℚ) : ℝ) = -1 by
       norm_num [readoutGauge], Real.rpow_neg_one]
-    have hs : (∑ j, p.readRows (modelAt c p μ y n) W r' j * p.val (modelAt c p μ y n) W u₀ false j) =
-        ∑ j, p.readRows μ W r' j * p.ev (modelAt c p μ y n) W p.readout j := Finset.sum_congr rfl fun j _ => by
+    have hs : (∑ j, p.readRows p.zeroVec (modelAt c p μ y n) W r' j * p.val p.zeroVec (modelAt c p μ y n) W u₀ false j) =
+        ∑ j, p.readRows p.zeroVec μ W r' j * p.ev p.zeroVec (modelAt c p μ y n) W p.readout j := Finset.sum_congr rfl fun j _ => by
       rw [hval j]
       exact congrArg (· * _) (readRows_modelAt r' j)
     rw [hs]

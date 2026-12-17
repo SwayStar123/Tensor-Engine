@@ -24,16 +24,16 @@ def Model.scaleκ (μ : Model) (e : ℕ → ℝ) : Model := μ.rescale (fun q =>
 /-- The initial columns read neither the base constants, the rates nor the loss. -/
 theorem Prog.exec_v_resc (κ' η' : ℕ → ℝ) (s : Fin μ.dOut → ℝ) (W : Idx (p.matrices μ) n → ℝ) {x : ℕ}
     (hx : x < p.vectors μ) (i : Fin n) :
-    coord (p.exec ((μ.rescale κ' η').unit s) W i) x = coord (p.exec μ W i) x := by
+    coord (p.exec p.zeroVec ((μ.rescale κ' η').unit s) W i) x = coord (p.exec p.zeroVec μ W i) x := by
   cases hz : p.zeroVec x
   case true => exact (Prog.exec_zero p ((μ.rescale κ' η').unit s) W hz i).trans (Prog.exec_zero p μ W hz i).symm
-  have hs := p.stage_vec μ.dOut (a := x) hx hz
-  have hm : p.mats.length + x < (p.tape μ.dOut).mats + 1 := by
+  have hs := p.stage_vec (z := p.zeroVec) μ.dOut (a := x) hx hz
+  have hm : p.mats.length + x < (p.tape p.zeroVec μ.dOut).mats + 1 := by
     unfold Prog.vectors at hx
     simp only [Prog.tape]
     omega
-  exact (((p.tape μ.dOut).row_vec ((μ.rescale κ' η').unit s) W hs hm i).trans
-    ((p.tape μ.dOut).row_vec μ W hs hm i).symm)
+  exact (((p.tape p.zeroVec μ.dOut).row_vec ((μ.rescale κ' η').unit s) W hs hm i).trans
+    ((p.tape p.zeroVec μ.dOut).row_vec μ W hs hm i).symm)
 
 /-- The factor a map picks up when its G-vars scale by `tg` and its columns' and seed's base constants by `e`; a VJP's
     is its cotangent's. -/
@@ -55,15 +55,15 @@ theorem Expr.facK_nonneg {e tg : ℕ → ℝ} (he : ∀ q, 0 ≤ e q) (hg : ∀ 
   | _ => exact zero_le_one
 
 theorem Prog.exec_v_resc0 (κ' η' : ℕ → ℝ) (W : Idx (p.matrices μ) n → ℝ) {x : ℕ} (hx : x < p.vectors μ)
-    (i : Fin n) : coord (p.exec (μ.rescale κ' η') W i) x = coord (p.exec μ W i) x :=
+    (i : Fin n) : coord (p.exec p.zeroVec (μ.rescale κ' η') W i) x = coord (p.exec p.zeroVec μ W i) x :=
   (Prog.exec_v_unit (μ := μ.rescale κ' η') (fun _ => 0) W hx i).symm.trans (Prog.exec_v_resc κ' η' _ W hx i)
 
 /-- A homogeneous map reads with its atoms' factors at the model with scaled base constants. -/
 theorem Prog.ev_facK (e : ℕ → ℝ) (he : ∀ q, 0 ≤ e q) (tg : ℕ → ℝ) (W : Idx (p.matrices μ) n → ℝ)
-    {b : ℕ} (hg : ∀ j < b, ∀ x, p.ev (μ.scaleκ e) W (.g j) x = tg j * p.ev μ W (.g j) x)
+    {b : ℕ} (hg : ∀ j < b, ∀ x, p.ev p.zeroVec (μ.scaleκ e) W (.g j) x = tg j * p.ev p.zeroVec μ W (.g j) x)
     (htg : ∀ j, 0 ≤ tg j) :
     ∀ {x : Expr}, x.homog b = true → x.Below b p.vecs.length false → ∀ i,
-      p.ev (μ.scaleκ e) W x i = x.facK e tg * p.ev μ W x i := by
+      p.ev p.zeroVec (μ.scaleκ e) W x i = x.facK e tg * p.ev p.zeroVec μ W x i := by
   intro x
   induction x with
   | g j =>
@@ -85,7 +85,7 @@ theorem Prog.ev_facK (e : ℕ → ℝ) (he : ∀ q, 0 ≤ e q) (tg : ℕ → ℝ
     refine Eq.trans (congrArg (e q * μ.κ q * ·) (Prog.exec_v_resc0 _ _ W (Prog.vecs_lt_vectors hb.2) i)) ?_
     refine Eq.trans ?_ (congrArg (Expr.facK e tg (.mul (.c q) (.v v)) * ·) (Prog.ev_mul p μ W (.c q) (.v v) i).symm)
     refine Eq.trans ?_ (congrArg (e q * ·) (congrArg₂ (· * ·) (Prog.ev_c p μ W q i) (Prog.ev_v p μ W v i)).symm)
-    show e q * μ.κ q * coord (p.exec μ W i) v = e q * (μ.κ q * coord (p.exec μ W i) v)
+    show e q * μ.κ q * coord (p.exec p.zeroVec μ W i) v = e q * (μ.κ q * coord (p.exec p.zeroVec μ W i) v)
     ring
   | act k y ih =>
     intro h hb i
@@ -140,7 +140,7 @@ theorem linearT_gain {m : ℕ} (a b f : ℝ) (w : Fin m → Fin m → ℝ) (y : 
     G-var `j` is its gain `Prog.gainK` times the value at `κ`. -/
 theorem Prog.ev_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (hh : p.atInit.homog p.forward = true)
     (W : Idx (p.matrices μ) n → ℝ) :
-    ∀ j < p.forward, ∀ i, p.ev (μ.scaleκ e) W (.g j) i = p.atInit.gainK e j * p.ev μ W (.g j) i := by
+    ∀ j < p.forward, ∀ i, p.ev p.zeroVec (μ.scaleκ e) W (.g j) i = p.atInit.gainK e j * p.ev p.zeroVec μ W (.g j) i := by
   intro j
   induction j using Nat.strong_induction_on with
   | _ j ih =>
@@ -155,8 +155,8 @@ theorem Prog.ev_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (hh 
       rw [p.atInit_instr hk]
     have hhom : (e'.init p.zeroVec).homog j = true := Prog.homog_instr (p := p.atInit) hj (Prog.homog_le hj.le hh) hk'
     have hb' : (e'.init p.zeroVec).Below j p.vecs.length false := by rw [hdf] at hb; exact hb.init _
-    have hev : ∀ x, p.ev (μ.scaleκ e) W e' x =
-        (e'.init p.zeroVec).facK e (fun i => if h : i < j then p.atInit.gainK e i else 1) * p.ev μ W e' x := fun x => by
+    have hev : ∀ x, p.ev p.zeroVec (μ.scaleκ e) W e' x =
+        (e'.init p.zeroVec).facK e (fun i => if h : i < j then p.atInit.gainK e i else 1) * p.ev p.zeroVec μ W e' x := fun x => by
       rw [← p.ev_init (μ.scaleκ e) W e', ← p.ev_init μ W e']
       exact Prog.ev_facK e (fun q => (he q).le) _ W (fun y hy x' => by
         simp only [hy, ↓reduceDIte]
@@ -165,8 +165,8 @@ theorem Prog.ev_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (hh 
           by_cases hy : y < j
           · simpa [hy] using (Prog.gainK_pos p.atInit he y).le
           · simp [hy]) hhom hb' x
-    have e1 := Prog.ev_g p (μ.scaleκ e) W hG.wf hk hmM hb i
-    have e2 := Prog.ev_g p μ W hG.wf hk hmM hb i
+    have e1 := Prog.ev_g (z := p.zeroVec) p (μ.scaleκ e) W hG.wf hk hmM hb i
+    have e2 := Prog.ev_g (z := p.zeroVec) p μ W hG.wf hk hmM hb i
     rw [ite_eq_right hnf] at e1 e2
     have hκ : (μ.scaleκ e).κ sc * (1 / Real.sqrt n) = e sc * (μ.κ sc * (1 / Real.sqrt n)) :=
       mul_assoc _ _ _
@@ -174,7 +174,7 @@ theorem Prog.ev_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (hh 
         e sc * (e'.init p.zeroVec).facK e (fun i => if h : i < j then p.atInit.gainK e i else 1) := by
       rw [Prog.gainK, hk']
     refine e1.trans ((congrArg (fun f => Ops.linear f (blk W ⟨m, hmM⟩)
-      (fun j => p.ev (μ.scaleκ e) W e' j) i) hκ).trans
+      (fun j => p.ev p.zeroVec (μ.scaleκ e) W e' j) i) hκ).trans
       ((congrArg (fun y => Ops.linear (e sc * (μ.κ sc * (1 / Real.sqrt n))) (blk W ⟨m, hmM⟩) y i)
         (funext hev)).trans ?_))
     refine (linear_gain _ _ _ _ _ i).trans ?_
@@ -183,7 +183,7 @@ theorem Prog.ev_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (hh 
 /-- The seed at a constant loss gradient does not read the base constants. -/
 theorem Prog.seed_unit_scaleκ (hG : p.Good) (e : ℕ → ℝ) (v : Fin μ.dOut → ℝ)
     (W : Idx (p.matrices μ) n → ℝ) (i : Fin n) :
-    p.ev ((μ.scaleκ e).unit v) W .seed i = p.ev (μ.unit v) W .seed i :=
+    p.ev p.zeroVec ((μ.scaleκ e).unit v) W .seed i = p.ev p.zeroVec (μ.unit v) W .seed i :=
   (Prog.seed_unit (μ := μ.scaleκ e) hG v W i).trans <|
     (Finset.sum_congr rfl fun r _ =>
       congrArg (v r * ·) (Prog.exec_v_resc0 _ _ W (Prog.ro_lt_vectors r.2) i)).trans
@@ -192,9 +192,9 @@ theorem Prog.seed_unit_scaleκ (hG : p.Good) (e : ℕ → ℝ) (v : Fin μ.dOut 
 /-- A backward base reads with its gain: the seed atom's constant factor, or its G-var's. -/
 theorem Prog.base_gainK (hG : p.Good) {e : ℕ → ℝ} (W : Idx (p.matrices μ) n → ℝ) (v : Fin μ.dOut → ℝ)
     {ok okH : ℕ → Bool} {tg : ℕ → ℝ}
-    (hok : ∀ j, okH j = true → ∀ i, p.ev ((μ.scaleκ e).unit v) W (.g j) i = tg j * p.ev (μ.unit v) W (.g j) i)
+    (hok : ∀ j, okH j = true → ∀ i, p.ev p.zeroVec ((μ.scaleκ e).unit v) W (.g j) i = tg j * p.ev p.zeroVec (μ.unit v) W (.g j) i)
     {d : Expr} (hd : d.cotBase p.params.length ok = true) (hdd : d.cotDeps okH = true) (i : Fin n) :
-    p.ev ((μ.scaleκ e).unit v) W d i = d.facK e tg * p.ev (μ.unit v) W d i := by
+    p.ev p.zeroVec ((μ.scaleκ e).unit v) W d i = d.facK e tg * p.ev p.zeroVec (μ.unit v) W d i := by
   cases d with
   | g j => exact hok j hdd i
   | mul a c =>
@@ -208,10 +208,10 @@ theorem Prog.base_gainK (hG : p.Good) {e : ℕ → ℝ} (W : Idx (p.matrices μ)
 /-- A backward input reads with its gain, the relu VJPs' derivatives unchanged by a positive forward gain. -/
 theorem Prog.cot_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (hh : p.atInit.homog p.forward = true)
     (W : Idx (p.matrices μ) n → ℝ) (v : Fin μ.dOut → ℝ) {ok okH : ℕ → Bool} {tg : ℕ → ℝ}
-    (hok : ∀ j, okH j = true → ∀ i, p.ev ((μ.scaleκ e).unit v) W (.g j) i = tg j * p.ev (μ.unit v) W (.g j) i)
+    (hok : ∀ j, okH j = true → ∀ i, p.ev p.zeroVec ((μ.scaleκ e).unit v) W (.g j) i = tg j * p.ev p.zeroVec (μ.unit v) W (.g j) i)
     {x : Expr} (hx : x.cot p.params.length p.vecs.length p.forward ok = true) (hc : x.cotHom p.forward = true)
     (hd : x.cotDeps okH = true) (i : Fin n) :
-    p.ev ((μ.scaleκ e).unit v) W x i = x.facK e tg * p.ev (μ.unit v) W x i := by
+    p.ev p.zeroVec ((μ.scaleκ e).unit v) W x i = x.facK e tg * p.ev p.zeroVec (μ.unit v) W x i := by
   cases x with
   | vjp k dy xx =>
     simp only [Expr.cot, Bool.and_eq_true] at hx
@@ -219,12 +219,12 @@ theorem Prog.cot_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (hh
     obtain ⟨l, hl⟩ := Expr.gauss_leaves hx.2
     have hb := Expr.leaves_below hl
     have hpl := Expr.leaves_plain hl
-    have hxν : p.ev ((μ.scaleκ e).unit v) W xx i = xx.facK e (p.atInit.gainK e) * p.ev μ W xx i :=
+    have hxν : p.ev p.zeroVec ((μ.scaleκ e).unit v) W xx i = xx.facK e (p.atInit.gainK e) * p.ev p.zeroVec μ W xx i :=
       (Prog.ev_unit_expr (μ := μ.scaleκ e) v W (Prog.fwd_unit (μ := μ.scaleκ e) hG v W)
         (fun x' hx' i' => Prog.exec_v_unit (μ := μ.scaleκ e) v W (Prog.vecs_lt_vectors hx') i') hb hpl i).trans
         (Prog.ev_facK e (fun q => (he q).le) (p.atInit.gainK e) W (fun j hj x => Prog.ev_gainK hG he hh W j hj x)
           (fun j => (Prog.gainK_pos p.atInit he j).le) hc hb i)
-    have hxμ : p.ev (μ.unit v) W xx i = p.ev μ W xx i :=
+    have hxμ : p.ev p.zeroVec (μ.unit v) W xx i = p.ev p.zeroVec μ W xx i :=
       Prog.ev_unit_expr v W (Prog.fwd_unit hG v W)
         (fun x' hx' i' => Prog.exec_v_unit v W (Prog.vecs_lt_vectors hx') i') hb hpl i
     have hpos := Expr.facK_pos he (Prog.gainK_pos p.atInit he) xx
@@ -242,7 +242,7 @@ theorem Prog.cot_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (hh
 theorem Prog.bwd_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (W : Idx (p.matrices μ) n → ℝ)
     (v : Fin μ.dOut → ℝ) :
     ∀ j, p.atInit.bwdHom j = true → ∀ i,
-      p.ev ((μ.scaleκ e).unit v) W (.g j) i = p.atInit.gainK e j * p.ev (μ.unit v) W (.g j) i := by
+      p.ev p.zeroVec ((μ.scaleκ e).unit v) W (.g j) i = p.atInit.gainK e j * p.ev p.zeroVec (μ.unit v) W (.g j) i := by
   intro j
   induction j using Nat.strong_induction_on with
   | _ j ih =>
@@ -265,9 +265,9 @@ theorem Prog.bwd_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (W 
     have hmM : m < p.matrices μ := lt_trans hm Prog.matrices_gt
     rw [hk] at hins
     cases hins
-    have hrow : ∀ x, p.ev ((μ.scaleκ e).unit v) W e' x =
+    have hrow : ∀ x, p.ev p.zeroVec ((μ.scaleκ e).unit v) W e' x =
         (e'.init p.zeroVec).facK e (fun i => if h : i < j then p.atInit.gainK e i else 1) *
-          p.ev (μ.unit v) W e' x := fun x => by
+          p.ev p.zeroVec (μ.unit v) W e' x := fun x => by
       rw [← p.ev_init ((μ.scaleκ e).unit v) W e', ← p.ev_init (μ.unit v) W e']
       exact Prog.cot_gainK hG he hh W v (okH := fun j' => if j' < j then p.atInit.bwdHom j' else false)
         (fun j' hj'' x' => by
@@ -279,11 +279,11 @@ theorem Prog.bwd_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (W 
     have hgk : p.atInit.gainK e j =
         e sc * (e'.init p.zeroVec).facK e (fun i => if h : i < j then p.atInit.gainK e i else 1) := by
       rw [Prog.gainK, p.atInit_instr hk]
-    have e1 := Prog.ev_g p ((μ.scaleκ e).unit v) W hG.wf hk hmM hb i
-    have e2 := Prog.ev_g p (μ.unit v) W hG.wf hk hmM hb i
+    have e1 := Prog.ev_g (z := p.zeroVec) p ((μ.scaleκ e).unit v) W hG.wf hk hmM hb i
+    have e2 := Prog.ev_g (z := p.zeroVec) p (μ.unit v) W hG.wf hk hmM hb i
     rw [ite_eq_left (by simpa using hfw)] at e1 e2
     refine e1.trans ((congrArg (fun f => Ops.linearT f (blk W ⟨m, hmM⟩)
-      (fun x => p.ev ((μ.scaleκ e).unit v) W e' x) i) hκ).trans
+      (fun x => p.ev p.zeroVec ((μ.scaleκ e).unit v) W e' x) i) hκ).trans
       ((congrArg (fun y => Ops.linearT (e sc * (μ.κ sc * (1 / Real.sqrt n))) (blk W ⟨m, hmM⟩) y i)
         (funext hrow)).trans ?_))
     refine (linearT_gain _ _ _ _ _ i).trans ?_
@@ -297,8 +297,8 @@ theorem Prog.val_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) {t 
     (hrow : (∃ j, r.expr.init p.zeroVec = .g j ∧ p.atInit.bwdHom j = true) ∨
       ∃ k, r.expr.init p.zeroVec = .mul (.c k) .seed ∧ k < p.params.length)
     (W : Idx (p.matrices μ) n → ℝ) (v : Fin μ.dOut → ℝ) (x : Fin n) :
-    p.val ((μ.scaleκ e).unit v) W t true x =
-      (r.expr.init p.zeroVec).facK e (p.atInit.gainK e) * p.val (μ.unit v) W t true x := by
+    p.val p.zeroVec ((μ.scaleκ e).unit v) W t true x =
+      (r.expr.init p.zeroVec).facK e (p.atInit.gainK e) * p.val p.zeroVec (μ.unit v) W t true x := by
   refine (Prog.val_backward (μ := (μ.scaleκ e).unit v) W t x hfind).trans <|
     (p.ev_init ((μ.scaleκ e).unit v) W r.expr x).symm.trans <| Eq.trans ?_ <|
       congrArg ((r.expr.init p.zeroVec).facK e (p.atInit.gainK e) * ·)
@@ -324,7 +324,7 @@ def BwdLift (p : Prog) (μ : Model) {I : (ℕ → ℝ≥0∞) → Prop} (κ' η'
   ∃ r : Row, p.rows.find? (fun r => r.tensor == t && r.backward) = some r ∧
     (∀ n, 0 < (r.expr.init p.zeroVec).facK (e n) (p.atInit.gainK (e n))) ∧ ∃ L : ℝ, 0 < L ∧
       CvI I (matsLaw (p.matrices μ)) (fun n W =>
-        (∑ x, p.val (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) t true x ^ 2) /
+        (∑ x, p.val p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) t true x ^ 2) /
           (n * (r.expr.init p.zeroVec).facK (e n) (p.atInit.gainK (e n)) ^ 2)) L
 
 /-- **The backward lift.** At a marked op, the rescaled model's backward row is `F n` times the seed-weighted sum of the
@@ -336,7 +336,7 @@ theorem bwdLimitOps_lift {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ
     {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) {κ' η' τ e : ℕ → ℕ → ℝ}
     (hcl : BwdClass μ κ' η' τ e) (sinf : Fin μ.dOut → ℝ) (hsinf : sinf ≠ 0)
     (hs : ∀ k, CvI I (matsLaw (p.matrices μ)) (fun n W => μ.loss (fun r' => κ' n p.scale *
-      p.out (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) r') k) (sinf k)) :
+      p.out p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) r') k) (sinf k)) :
     ∃ g t, c.ops[i]? = some g ∧ g.ins = [t] ∧ BwdLift (I := I) p μ κ' η' τ e t := by
   obtain ⟨hU, -, -, -, g, t, r, hg, hins, hfind, hrow⟩ := bwdLimitOps_row hc hi
   obtain ⟨g', t', hg', hins', K, hK, hKpos⟩ := bwdLimitOps_gram hc hi μ hκ hI
@@ -347,12 +347,12 @@ theorem bwdLimitOps_lift {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ
   set F : ℕ → ℝ := fun n => (r.expr.init p.zeroVec).facK (e n) (p.atInit.gainK (e n)) with hF
   set S : ∀ n, (Idx (p.matrices μ) n → ℝ) → Fin μ.dOut → ℝ := fun n W k =>
     μ.loss (fun r' => κ' n p.scale *
-    p.out (μ.rescale (κ' n) (η' n)) (n := n) (scaleDraw (p.factor (τ n)) W) r') k with hS
+    p.out p.zeroVec (μ.rescale (κ' n) (η' n)) (n := n) (scaleDraw (p.factor (τ n)) W) r') k with hS
   have key : ∀ (n : ℕ) (W : Idx (p.matrices μ) n → ℝ) (x : Fin n),
-      p.val (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) t' true x =
-        ∑ k, (F n * S n W k) * p.val (μ.unit (Pi.single k 1)) W t' true x := fun n W x => by
-    have h1 : p.val (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) t' true x =
-        p.val (μ.scaleκ (e n)) W t' true x :=
+      p.val p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) t' true x =
+        ∑ k, (F n * S n W k) * p.val p.zeroVec (μ.unit (Pi.single k 1)) W t' true x := fun n W x => by
+    have h1 : p.val p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) t' true x =
+        p.val p.zeroVec (μ.scaleκ (e n)) W t' true x :=
       Prog.sgd_val (μ := μ.scaleκ (e n)) hc (Prog.unshared_plain hU) (τ n) (hcl.κ n) (hcl.η n) W 0 t' true x
     have h4 : ∀ k : Fin μ.dOut, p.gradAt (μ.scaleκ (e n)) W k = S n W k := fun k =>
       congrArg (fun a => μ.loss a k) (funext fun r' =>
@@ -361,14 +361,14 @@ theorem bwdLimitOps_lift {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ
       (Finset.sum_congr rfl fun k _ => ((congrArg₂ (· * ·) (h4 k)
         (Prog.val_gainK hG (hcl.pos n) hfind hrow W (Pi.single k 1) x)).trans (by ring))))
   have ms : ∀ (n : ℕ) (W : Idx (p.matrices μ) n → ℝ),
-      (∑ x, p.val (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) t' true x ^ 2) / (n * F n ^ 2) =
-        ∑ k, ∑ l, S n W k * S n W l * ((∑ x, p.val (μ.unit (Pi.single k 1)) W t' true x *
-          p.val (μ.unit (Pi.single l 1)) W t' true x) / n) := fun n W => by
+      (∑ x, p.val p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) t' true x ^ 2) / (n * F n ^ 2) =
+        ∑ k, ∑ l, S n W k * S n W l * ((∑ x, p.val p.zeroVec (μ.unit (Pi.single k 1)) W t' true x *
+          p.val p.zeroVec (μ.unit (Pi.single l 1)) W t' true x) / n) := fun n W => by
     have hF2 : F n ^ 2 ≠ 0 := (pow_pos (Expr.facK_pos (hcl.pos n) (Prog.gainK_pos p.atInit (hcl.pos n)) _) 2).ne'
-    have hx : ∀ x, p.val (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) t' true x ^ 2 =
-        (∑ k, (F n * S n W k) * p.val (μ.unit (Pi.single k 1)) W t' true x) ^ 2 := fun x => by rw [key n W x]
+    have hx : ∀ x, p.val p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) t' true x ^ 2 =
+        (∑ k, (F n * S n W k) * p.val p.zeroVec (μ.unit (Pi.single k 1)) W t' true x) ^ 2 := fun x => by rw [key n W x]
     simp only [hx]
-    rw [← div_div, ms_expand (fun k => F n * S n W k) (fun k x => p.val (μ.unit (Pi.single k 1)) W t' true x),
+    rw [← div_div, ms_expand (fun k => F n * S n W k) (fun k x => p.val p.zeroVec (μ.unit (Pi.single k 1)) W t' true x),
       div_eq_iff hF2, Finset.sum_mul]
     refine Finset.sum_congr rfl fun k _ => ?_
     rw [Finset.sum_mul]
@@ -389,14 +389,14 @@ theorem bwdLimitOps_lift_logits {c : Cert} {p : Prog} (hc : compile c = .ok p) {
     (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
     {κ' η' τ e : ℕ → ℕ → ℝ} (hcl : BwdClass μ κ' η' τ e)
     (hy : ∀ r : Fin μ.dOut, CvI I (matsLaw (p.matrices μ)) (fun n W => κ' n p.scale *
-      p.out (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) r) 0) :
+      p.out p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) r) 0) :
     ∃ g t, c.ops[i]? = some g ∧ g.ins = [t] ∧ BwdLift (I := I) p μ κ' η' τ e t := by
   obtain ⟨hℓ, hne⟩ := Model.Proved.loss hc hμ
   refine bwdLimitOps_lift hc hi μ hκ hI hcl (μ.loss 0) ?_ fun k => ?_
   · obtain ⟨r, hr⟩ := hne 0
     exact fun h => hr (congrFun h r)
   · exact CvI.comp_pi hI.toRateClosed (X := fun (r : Fin μ.dOut) n W => κ' n p.scale *
-      p.out (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) r) (a := 0) hy
+      p.out p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) r) (a := 0) hy
       (fun q : Fin μ.dOut → ℝ => μ.loss q k)
       (((continuous_apply k).comp hℓ).continuousAt)
 
@@ -417,25 +417,25 @@ theorem bwdLimitOps_lift_value {c : Cert} {p : Prog} (hc : compile c = .ok p) {i
     a fresh Gaussian vector independent of the forward chain (`Prog.mstar_y`), so its moment's limit is zero. -/
 theorem Prog.out_cv (h : p.Env μ) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
     (r : Fin μ.dOut) :
-    CvI I (matsLaw (p.matrices μ)) (fun n W => μ.κ p.scale * p.out μ W r) 0 := by
-  have conv := Tape.converge (t := p.tape μ.dOut) hI h.loss h.noKink.1
+    CvI I (matsLaw (p.matrices μ)) (fun n W => μ.κ p.scale * p.out p.zeroVec μ W r) 0 := by
+  have conv := Tape.converge (t := p.tape p.zeroVec μ.dOut) hI h.loss h.noKink.1
     (Prog.pivots h.unshared h.gaussFwd h.kappa hI) (.mom (p.yStage μ.dOut r)) (.c p.scale)
     (ae_of_all _ fun _ hk => hk) (ae_of_all _ fun _ hk => hk)
-  have hy : p.yStage μ.dOut r < (p.denote μ).K + 1 := by
+  have hy : p.yStage μ.dOut r < (p.denote p.zeroVec μ).K + 1 := by
     have hfl := Prog.unshared_forward h.unshared
-    have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length μ.dOut hfl
+    have hKl : (p.denote p.zeroVec μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length (z := p.zeroVec) μ.dOut hfl
     simp only [Prog.yStage] at *
     omega
-  have hm : (p.denote μ).mstar (p.yStage μ.dOut r) = 0 :=
+  have hm : (p.denote p.zeroVec μ).mstar (p.yStage μ.dOut r) = 0 :=
     Prog.mstar_y h.unshared h.good.readout h.vjpFree r.2
-  have hlim : ∫ ξ, (Term.mom (p.yStage μ.dOut r)).eval μ (coord ((p.denote μ).row (p.denote μ).K ξ))
-      (coord fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).mstar b) 0 *
-      (Term.c p.scale).eval μ (coord ((p.denote μ).row (p.denote μ).K ξ))
-      (coord fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).mstar b) 0 ∂(stdPi (p.denote μ).K) = 0 := by
+  have hlim : ∫ ξ, (Term.mom (p.yStage μ.dOut r)).eval μ (coord ((p.denote p.zeroVec μ).row (p.denote p.zeroVec μ).K ξ))
+      (coord fun b : Fin ((p.denote p.zeroVec μ).K + 1) => (p.denote p.zeroVec μ).mstar b) 0 *
+      (Term.c p.scale).eval μ (coord ((p.denote p.zeroVec μ).row (p.denote p.zeroVec μ).K ξ))
+      (coord fun b : Fin ((p.denote p.zeroVec μ).K + 1) => (p.denote p.zeroVec μ).mstar b) 0 ∂(stdPi (p.denote p.zeroVec μ).K) = 0 := by
     simp only [Term.eval, coord, hy, dite_true, hm, zero_mul, integral_zero]
   refine CvI.congr (fun n W => ?_) (CvI.congr_lim conv hlim)
-  have hmy : coord (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).moment (p.denote μ).K b n W)
-      (p.yStage μ.dOut r) = p.out μ W r := Prog.moment_y p μ W h.good.wf r.2
+  have hmy : coord (fun b : Fin ((p.denote p.zeroVec μ).K + 1) => (p.denote p.zeroVec μ).moment (p.denote p.zeroVec μ).K b n W)
+      (p.yStage μ.dOut r) = p.out p.zeroVec μ W r := Prog.moment_y (z := p.zeroVec) p μ W h.good.wf r.2
   refine (congrArg (fun a => (∑ _i : Fin n, a * μ.κ p.scale) / n) hmy).trans ?_
   rcases Nat.eq_zero_or_pos n with rfl | hn
   · simp [Prog.out]
@@ -446,11 +446,11 @@ theorem Prog.out_cv (h : p.Env μ) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ}
     gain times `y_r` at `κ`. -/
 theorem Prog.out_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (hh : p.atInit.homog p.forward = true)
     (hro : p.atInit.readout.homog p.forward = true) (W : Idx (p.matrices μ) n → ℝ) (r : Fin μ.dOut) :
-    p.out (μ.scaleκ e) W r = p.atInit.readout.facK e (p.atInit.gainK e) * p.out μ W r := by
-  have hr : ∀ j, p.readRows (μ.scaleκ e) W r j = p.readRows μ W r j := fun j =>
+    p.out p.zeroVec (μ.scaleκ e) W r = p.atInit.readout.facK e (p.atInit.gainK e) * p.out p.zeroVec μ W r := by
+  have hr : ∀ j, p.readRows p.zeroVec (μ.scaleκ e) W r j = p.readRows p.zeroVec μ W r j := fun j =>
     Prog.exec_v_resc0 _ _ W (Prog.ro_lt_vectors r.2) j
-  have hev : ∀ j, p.ev (μ.scaleκ e) W p.readout j =
-      p.atInit.readout.facK e (p.atInit.gainK e) * p.ev μ W p.readout j := fun j => by
+  have hev : ∀ j, p.ev p.zeroVec (μ.scaleκ e) W p.readout j =
+      p.atInit.readout.facK e (p.atInit.gainK e) * p.ev p.zeroVec μ W p.readout j := fun j => by
     rw [← p.ev_init (μ.scaleκ e) W p.readout, ← p.ev_init μ W p.readout]
     exact Prog.ev_facK e (fun q => (he q).le) (p.atInit.gainK e) W (fun j hj x => Prog.ev_gainK hG he hh W j hj x)
       (fun j => (Prog.gainK_pos p.atInit he j).le) hro (hG.readout.init _) j
@@ -477,11 +477,11 @@ theorem bwdLimitOps_lift_bounded {c : Cert} {p : Prog} (hc : compile c = .ok p) 
   refine bwdLimitOps_lift_logits hc hi μ hμ hκ hI hcl fun r => ?_
   have hG := compile_good hc (Prog.unshared_plain hU)
   have key : ∀ (n : ℕ) (W : Idx (p.matrices μ) n → ℝ), κ' n p.scale *
-      p.out (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) r =
-      (e n p.scale * p.atInit.readout.facK (e n) (p.atInit.gainK (e n))) * (μ.κ p.scale * p.out μ W r) :=
+      p.out p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) r =
+      (e n p.scale * p.atInit.readout.facK (e n) (p.atInit.gainK (e n))) * (μ.κ p.scale * p.out p.zeroVec μ W r) :=
       fun n W => by
-    have h1 : κ' n p.scale * p.out (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) r =
-        (μ.scaleκ (e n)).κ p.scale * p.out (μ.scaleκ (e n)) W r :=
+    have h1 : κ' n p.scale * p.out p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) r =
+        (μ.scaleκ (e n)).κ p.scale * p.out p.zeroVec (μ.scaleκ (e n)) W r :=
       Prog.sgd_out (μ := μ.scaleκ (e n)) hc (Prog.unshared_plain hU) (τ n) (hcl.κ n) (hcl.η n) W 0 r
     refine h1.trans ?_
     rw [Prog.out_gainK hG (hcl.pos n) hh hro W r]

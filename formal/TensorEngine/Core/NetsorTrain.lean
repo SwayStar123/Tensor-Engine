@@ -60,7 +60,7 @@ variable (p : Prog) (d T : Nat)
 def Prog.block : Nat := p.instrs.length * T + d + T
 
 /-- The first stage of step `t ≥ 1`. -/
-def Prog.off (t : Nat) : Nat := (p.tape d).stages.length + (t - 1) * p.block d T
+def Prog.off (t : Nat) : Nat := p.vecs.length + d + p.instrs.length + d + (t - 1) * p.block d T
 
 /-- Instruction `k`'s slot `s` within a block. -/
 def Prog.islot (k s : Nat) : Nat :=
@@ -139,10 +139,10 @@ def Prog.slot (t j : Nat) : Stage :=
     else p.pad d
   else p.instrStage d T t (p.forward + (j - FT - d - T) / T) ((j - FT - d - T) % T)
 
-/-- T SGD steps of the program with `d` readout coordinates: the init tape, then one block per later step. -/
-def Prog.train : Tape where
-  mats := (p.tape d).mats
-  stages := (p.tape d).stages ++
+/-- T SGD steps of the program with zero mask `z` and `d` readout coordinates: the tape, then one block per later step. -/
+def Prog.train (p : Prog) (z : Nat → Bool) (d T : Nat) : Tape where
+  mats := (p.tape z d).mats
+  stages := (p.tape z d).stages ++
     (List.range ((T - 1) * p.block d T)).map fun a => p.slot d T (a / p.block d T + 1) (a % p.block d T)
 
 /-! ### Fresh step-1 inputs -/

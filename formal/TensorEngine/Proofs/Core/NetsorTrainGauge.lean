@@ -124,12 +124,12 @@ theorem Model.stepAt_gauge {q : ℕ} {s : ℝ} (hκ : κ' q * s = μ.κ q) (hη 
 
 /-- An invariant row map reads the same at the rescaled model and scaled draw, given its G-vars and seed do. -/
 theorem Prog.ev_inv_expr (W : Idx (p.matrices μ) n → ℝ) {k : ℕ} {sd : Bool}
-    (hg : ∀ j < k, ∀ i, p.ev μ' (scaleDraw t W) (.g j) i = p.ev μ W (.g j) i)
-    (hs : sd = true → ∀ i, p.ev μ' (scaleDraw t W) .seed i = tro * p.ev μ W .seed i)
-    (hv : ∀ x < p.vecs.length, ∀ i, coord (p.exec μ' (scaleDraw t W) i) x = t (p.mats.length + x) *
-      coord (p.exec μ W i) x) {e : Expr} (hi : e.Inv μ.κ κ' (fun x => t (p.mats.length + x)) tro)
+    (hg : ∀ j < k, ∀ i, p.ev p.zeroVec μ' (scaleDraw t W) (.g j) i = p.ev p.zeroVec μ W (.g j) i)
+    (hs : sd = true → ∀ i, p.ev p.zeroVec μ' (scaleDraw t W) .seed i = tro * p.ev p.zeroVec μ W .seed i)
+    (hv : ∀ x < p.vecs.length, ∀ i, coord (p.exec p.zeroVec μ' (scaleDraw t W) i) x = t (p.mats.length + x) *
+      coord (p.exec p.zeroVec μ W i) x) {e : Expr} (hi : e.Inv μ.κ κ' (fun x => t (p.mats.length + x)) tro)
     (hb : e.Below k p.vecs.length sd) (i : Fin n) :
-    p.ev μ' (scaleDraw t W) e i = p.ev μ W e i := by
+    p.ev p.zeroVec μ' (scaleDraw t W) e i = p.ev p.zeroVec μ W e i := by
   induction hi generalizing i with
   | g j => exact hg j hb i
   | col q j h =>
@@ -166,47 +166,47 @@ variable (hG : p.Good) (hg : p.Gauge μ κ' η' t tro) (W : Idx (p.matrices μ) 
 include hG hg
 
 /-- The readout map reads the same, given the forward G-vars do. -/
-theorem Prog.readout_gauge (hF : ∀ j < p.forward, ∀ i, p.ev μ' (scaleDraw t W) (.g j) i = p.ev μ W (.g j) i)
-    (j : Fin n) : p.ev μ' (scaleDraw t W) p.readout j = p.ev μ W p.readout j :=
+theorem Prog.readout_gauge (hF : ∀ j < p.forward, ∀ i, p.ev p.zeroVec μ' (scaleDraw t W) (.g j) i = p.ev p.zeroVec μ W (.g j) i)
+    (j : Fin n) : p.ev p.zeroVec μ' (scaleDraw t W) p.readout j = p.ev p.zeroVec μ W p.readout j :=
   Prog.ev_inv_expr W hF (fun h => by cases h) (fun _ hx i => Prog.exec_v_scale κ' η' t W (Prog.vecs_lt_vectors hx) i)
     hg.readout hG.readout j
 
 omit hG in
 /-- Readout row `r` scales with the factor `tro`. -/
 theorem Prog.readRows_gauge (r : Fin μ.dOut) (j : Fin n) :
-    p.readRows μ' (scaleDraw t W) r j = tro * p.readRows μ W r j := by
+    p.readRows p.zeroVec μ' (scaleDraw t W) r j = tro * p.readRows p.zeroVec μ W r j := by
   unfold Prog.readRows
   rw [Prog.exec_v_scale κ' η' t W (Prog.ro_lt_vectors r.2) j, ← add_assoc, hg.ro r r.2]
 
 /-- The weighted outputs are unchanged, given the forward G-vars are invariant. -/
-theorem Prog.out_gauge (hF : ∀ j < p.forward, ∀ i, p.ev μ' (scaleDraw t W) (.g j) i = p.ev μ W (.g j) i)
-    (r : Fin μ.dOut) : κ' p.scale * p.out μ' (scaleDraw t W) r = μ.κ p.scale * p.out μ W r := by
-  have hs : ∑ j, p.readRows μ' (scaleDraw t W) r j * p.ev μ' (scaleDraw t W) p.readout j =
-      tro * ∑ j, p.readRows μ W r j * p.ev μ W p.readout j := by
+theorem Prog.out_gauge (hF : ∀ j < p.forward, ∀ i, p.ev p.zeroVec μ' (scaleDraw t W) (.g j) i = p.ev p.zeroVec μ W (.g j) i)
+    (r : Fin μ.dOut) : κ' p.scale * p.out p.zeroVec μ' (scaleDraw t W) r = μ.κ p.scale * p.out p.zeroVec μ W r := by
+  have hs : ∑ j, p.readRows p.zeroVec μ' (scaleDraw t W) r j * p.ev p.zeroVec μ' (scaleDraw t W) p.readout j =
+      tro * ∑ j, p.readRows p.zeroVec μ W r j * p.ev p.zeroVec μ W p.readout j := by
     rw [Finset.mul_sum]
     refine Finset.sum_congr rfl fun j _ => ?_
     rw [Prog.readRows_gauge hg W r j, Prog.readout_gauge hG hg W hF j]
     ring
-  have h : p.out μ' (scaleDraw t W) r = tro * p.out μ W r := by
+  have h : p.out p.zeroVec μ' (scaleDraw t W) r = tro * p.out p.zeroVec μ W r := by
     refine (congrArg (· / (n : ℝ)) hs).trans ?_
-    show tro * (∑ j, p.readRows μ W r j * p.ev μ W p.readout j) / n = tro * p.out μ W r
+    show tro * (∑ j, p.readRows p.zeroVec μ W r j * p.ev p.zeroVec μ W p.readout j) / n = tro * p.out p.zeroVec μ W r
     unfold Prog.out
     ring
   rw [h, ← hg.scale.1]
   ring
 
 /-- The seed scales with the readout rows' factor, given the forward G-vars are invariant. -/
-theorem Prog.seed_gauge (hF : ∀ j < p.forward, ∀ i, p.ev μ' (scaleDraw t W) (.g j) i = p.ev μ W (.g j) i)
-    (i : Fin n) : p.ev μ' (scaleDraw t W) .seed i = tro * p.ev μ W .seed i := by
+theorem Prog.seed_gauge (hF : ∀ j < p.forward, ∀ i, p.ev p.zeroVec μ' (scaleDraw t W) (.g j) i = p.ev p.zeroVec μ W (.g j) i)
+    (i : Fin n) : p.ev p.zeroVec μ' (scaleDraw t W) .seed i = tro * p.ev p.zeroVec μ W .seed i := by
   rw [Prog.ev_seed hG, Prog.ev_seed hG, Finset.mul_sum]
   refine Finset.sum_congr rfl fun r _ => ?_
-  have hl : (fun r' : Fin μ.dOut => κ' p.scale * p.out μ' (scaleDraw t W) r') =
-      fun r' : Fin μ.dOut => μ.κ p.scale * p.out μ W r' := funext fun r' => Prog.out_gauge hG hg W hF r'
+  have hl : (fun r' : Fin μ.dOut => κ' p.scale * p.out p.zeroVec μ' (scaleDraw t W) r') =
+      fun r' : Fin μ.dOut => μ.κ p.scale * p.out p.zeroVec μ W r' := funext fun r' => Prog.out_gauge hG hg W hF r'
   refine (congrArg₂ (· * ·) (congrArg (fun f => μ.loss f r) hl) (Prog.readRows_gauge hg W r i)).trans ?_
   ring
 
 /-- Every G-var is invariant. -/
-theorem Prog.g_gauge : ∀ j, j < p.instrs.length → ∀ i, p.ev μ' (scaleDraw t W) (.g j) i = p.ev μ W (.g j) i := by
+theorem Prog.g_gauge : ∀ j, j < p.instrs.length → ∀ i, p.ev p.zeroVec μ' (scaleDraw t W) (.g j) i = p.ev p.zeroVec μ W (.g j) i := by
   intro j
   induction j using Nat.strong_induction_on with
   | _ j ih =>
@@ -214,29 +214,29 @@ theorem Prog.g_gauge : ∀ j, j < p.instrs.length → ∀ i, p.ev μ' (scaleDraw
     obtain ⟨m, sc, e, hk, hm, hb⟩ := hG.instr j hlt
     have hmM : m < p.matrices μ := lt_trans hm Prog.matrices_gt
     have h1 := (hg.inst j _ hk).1
-    have hev : ∀ x, p.ev μ' (scaleDraw t W) e x = p.ev μ W e x := fun x =>
+    have hev : ∀ x, p.ev p.zeroVec μ' (scaleDraw t W) e x = p.ev p.zeroVec μ W e x := fun x =>
       Prog.ev_inv_expr W (fun j' hj' i' => ih j' hj' (lt_trans hj' hlt) i')
         (fun hs i' => Prog.seed_gauge hG hg W (fun j' hj' i'' =>
           ih j' (lt_of_lt_of_le hj' (of_decide_eq_true hs)) (lt_of_lt_of_le hj' (hG.fwd)) i'') i')
         (fun x hx i' => Prog.exec_v_scale κ' η' t W (Prog.vecs_lt_vectors hx) i') (hg.input j _ hk) hb x
-    rw [Prog.ev_g p μ' (scaleDraw t W) hG.wf hk hmM hb i, Prog.ev_g p μ W hG.wf hk hmM hb i]
+    rw [Prog.ev_g (z := p.zeroVec) p μ' (scaleDraw t W) hG.wf hk hmM hb i, Prog.ev_g (z := p.zeroVec) p μ W hG.wf hk hmM hb i]
     simp only [hev]
     exact linear_ite_gauge _ t W ⟨m, hmM⟩ _ _ _ _ i h1
 
 /-- The forward G-vars are invariant. -/
-theorem Prog.fwd_gauge : ∀ j < p.forward, ∀ i, p.ev μ' (scaleDraw t W) (.g j) i = p.ev μ W (.g j) i :=
+theorem Prog.fwd_gauge : ∀ j < p.forward, ∀ i, p.ev p.zeroVec μ' (scaleDraw t W) (.g j) i = p.ev p.zeroVec μ W (.g j) i :=
   fun j hj i => Prog.g_gauge hG hg W j (lt_of_lt_of_le hj hG.fwd) i
 
 /-- Every gauge-invariant row map reads the same at the rescaled model and scaled draw. -/
 theorem Prog.ev_gauge {e : Expr} (hi : e.Inv μ.κ κ' (fun x => t (p.mats.length + x)) tro)
     (hb : e.Below p.instrs.length p.vecs.length true) (i : Fin n) :
-    p.ev μ' (scaleDraw t W) e i = p.ev μ W e i :=
+    p.ev p.zeroVec μ' (scaleDraw t W) e i = p.ev p.zeroVec μ W e i :=
   Prog.ev_inv_expr W (Prog.g_gauge hG hg W) (fun _ => Prog.seed_gauge hG hg W (Prog.fwd_gauge hG hg W))
     (fun _ hx i' => Prog.exec_v_scale κ' η' t W (Prog.vecs_lt_vectors hx) i') hi hb i
 
 /-- One gradient step scales entry `x` by its matrix's factor. -/
 theorem Prog.delta_gauge (x : Idx (p.matrices μ) n) :
-    p.delta μ' (scaleDraw t W) x = t x.1 * p.delta μ W x := by
+    p.delta p.zeroVec μ' (scaleDraw t W) x = t x.1 * p.delta p.zeroVec μ W x := by
   unfold Prog.delta
   by_cases h1 : x.1.val < p.mats.length
   · simp only [h1, dite_true]
@@ -245,8 +245,8 @@ theorem Prog.delta_gauge (x : Idx (p.matrices μ) n) :
     obtain ⟨kb, hkb⟩ := Prog.useOf_mem hb
     obtain ⟨hlf, hbf, -, -⟩ := p.input_below hG hkf
     obtain ⟨hlb, hbb, -, -⟩ := p.input_below hG hkb
-    have hev : ∀ (i : Instr) (k : ℕ), p.instrs[k]? = some i → ∀ y, p.ev μ' (scaleDraw t W) i.input y =
-        p.ev μ W i.input y := fun i k hk y => by
+    have hev : ∀ (i : Instr) (k : ℕ), p.instrs[k]? = some i → ∀ y, p.ev p.zeroVec μ' (scaleDraw t W) i.input y =
+        p.ev p.zeroVec μ W i.input y := fun i k hk y => by
       obtain ⟨hl, hbi, -, -⟩ := p.input_below hG hk
       exact Prog.ev_gauge hG hg W (hg.input k i hk) (hbi.mono hl le_rfl fun _ => rfl) y
     have hs := Model.stepAt_gauge (hg.inst kf f hkf).1 (hg.inst kf f hkf).2 n
@@ -273,24 +273,24 @@ theorem Prog.delta_gauge (x : Idx (p.matrices μ) n) :
         have hs := Model.stepAt_gauge (μ := μ) hg.scale.1 hg.scale.2 n
         rw [Prog.ev_gauge hG hg W hg.readout (hG.readout.mono hG.fwd le_rfl fun h => by cases h) x.2.1]
         rw [hs, hro]
-        show tro * μ.stepAt n p.scale * μ.loss (fun r : Fin μ.dOut => κ' p.scale * p.out μ' (scaleDraw t W) r) ⟨_, _⟩ *
-          p.ev μ W p.readout x.2.1 = _
+        show tro * μ.stepAt n p.scale * μ.loss (fun r : Fin μ.dOut => κ' p.scale * p.out p.zeroVec μ' (scaleDraw t W) r) ⟨_, _⟩ *
+          p.ev p.zeroVec μ W p.readout x.2.1 = _
         rw [funext fun r => Prog.out_gauge hG hg W (Prog.fwd_gauge hG hg W) r]
         ring
       · have h3' : ¬ x.1.val < p.mats.length + p.vecs.length + (μ.rescale κ' η').dOut := h3
         rw [dite_eq_right h3', dite_eq_right h3, mul_zero]
 
 /-- Every iterate is the original scaled entrywise by its matrix's factor. -/
-theorem Prog.iterate_gauge (s : ℕ) : p.sgd μ' (scaleDraw t W) s = scaleDraw t (p.sgd μ W s) := by
+theorem Prog.iterate_gauge (s : ℕ) : p.sgd p.zeroVec μ' (scaleDraw t W) s = scaleDraw t (p.sgd p.zeroVec μ W s) := by
   induction s with
   | zero => rfl
   | succ s ih =>
     funext x
-    show p.sgd μ' (scaleDraw t W) s x + p.delta μ' (p.sgd μ' (scaleDraw t W) s) x =
-      t x.1 * (p.sgd μ W s x + p.delta μ (p.sgd μ W s) x)
+    show p.sgd p.zeroVec μ' (scaleDraw t W) s x + p.delta p.zeroVec μ' (p.sgd p.zeroVec μ' (scaleDraw t W) s) x =
+      t x.1 * (p.sgd p.zeroVec μ W s x + p.delta p.zeroVec μ (p.sgd p.zeroVec μ W s) x)
     refine (congrArg₂ (· + ·) (congrFun ih x)
-      ((congrArg (fun θ => p.delta μ' θ x) ih).trans (Prog.delta_gauge hG hg (p.sgd μ W s) x))).trans ?_
-    show t x.1 * p.sgd μ W s x + t x.1 * p.delta μ (p.sgd μ W s) x = _
+      ((congrArg (fun θ => p.delta p.zeroVec μ' θ x) ih).trans (Prog.delta_gauge hG hg (p.sgd p.zeroVec μ W s) x))).trans ?_
+    show t x.1 * p.sgd p.zeroVec μ W s x + t x.1 * p.delta p.zeroVec μ (p.sgd p.zeroVec μ W s) x = _
     ring
 
 end
@@ -305,13 +305,13 @@ include hc hpl hκ hη
 /-- **The abc-symmetry of SGD**: scaling each matrix's draw by its constant's factor `τ q`, base constants by `1 / τ q` and
     learning rates by `τ q ^ 2` scales every iterate entrywise by the same factors. -/
 theorem Prog.sgd_gauge (s : ℕ) :
-    p.sgd (μ.rescale κ' η') (scaleDraw (p.factor τ) W) s = scaleDraw (p.factor τ) (p.sgd μ W s) :=
+    p.sgd p.zeroVec (μ.rescale κ' η') (scaleDraw (p.factor τ) W) s = scaleDraw (p.factor τ) (p.sgd p.zeroVec μ W s) :=
   Prog.iterate_gauge (compile_good hc hpl) (compile_gauge hc hpl τ hκ hη) W s
 
 /-- Every plain compiled program's (no norm) value, forward and gradient, is unchanged at every iterate. -/
 theorem Prog.sgd_val (s : ℕ) (name : String) (bw : Bool) (i : Fin n) :
-    p.val (μ.rescale κ' η') (p.sgd (μ.rescale κ' η') (scaleDraw (p.factor τ) W) s) name bw i =
-      p.val μ (p.sgd μ W s) name bw i := by
+    p.val p.zeroVec (μ.rescale κ' η') (p.sgd p.zeroVec (μ.rescale κ' η') (scaleDraw (p.factor τ) W) s) name bw i =
+      p.val p.zeroVec μ (p.sgd p.zeroVec μ W s) name bw i := by
   have hG := compile_good hc hpl
   have hg := compile_gauge hc hpl τ hκ hη
   unfold Prog.val
@@ -320,12 +320,12 @@ theorem Prog.sgd_val (s : ℕ) (name : String) (bw : Bool) (i : Fin n) :
   · simp only [hf]
     have hr := List.mem_of_find?_eq_some hf
     rw [Prog.sgd_gauge hc hpl τ hκ hη W s]
-    exact Prog.ev_gauge hG hg (p.sgd μ W s) (hg.rows r hr) (hG.rows r hr) i
+    exact Prog.ev_gauge hG hg (p.sgd p.zeroVec μ W s) (hg.rows r hr) (hG.rows r hr) i
 
 /-- Every plain compiled program's (no norm) readout loss argument is unchanged at every iterate. -/
 theorem Prog.sgd_out (s : ℕ) (r : Fin μ.dOut) :
-    κ' p.scale * p.out (μ.rescale κ' η') (p.sgd (μ.rescale κ' η') (scaleDraw (p.factor τ) W) s) r =
-      μ.κ p.scale * p.out μ (p.sgd μ W s) r := by
+    κ' p.scale * p.out p.zeroVec (μ.rescale κ' η') (p.sgd p.zeroVec (μ.rescale κ' η') (scaleDraw (p.factor τ) W) s) r =
+      μ.κ p.scale * p.out p.zeroVec μ (p.sgd p.zeroVec μ W s) r := by
   rw [Prog.sgd_gauge hc hpl τ hκ hη W s]
   have hG := compile_good hc hpl
   have hg := compile_gauge hc hpl τ hκ hη
