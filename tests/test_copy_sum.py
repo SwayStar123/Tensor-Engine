@@ -1024,7 +1024,7 @@ def _reading(c) -> str:
 
 def _executed_off(graph: Graph, **scale) -> list[str]:
     """The init gradients of the trained parameters reading a copy sum and Adam's first change of their outputs (a sign
-    step acts on a coherent prefix as one position, `Linear.refreshed_positions`), against execution (`validate.off`)."""
+    step acts on a coherent prefix as one position, `defn.bases.refreshed_positions`), against execution (`validate.off`)."""
     readers = set().union(*(provenance.copy_sum_readers(graph, c.site, c.members) for c in provenance.copy_sums(graph)))
     outputs = {op.output.name for op in graph.ops if op.param is not None and op.param.name in readers}
     checks = validate.conformance(graph, ADAM, "width", ratios=(1, 2, 4, 8), base=COPY_BASE, batch=2, seq=8,
@@ -1404,7 +1404,7 @@ def test_a_batched_groups_span_has_a_block_per_member():
 
 def test_a_scale_varying_along_the_copies_is_no_shared_map():
     """A free multiplier varying along d (as a fixed table may) scales each copy apart: their span is no longer U's,
-    so W2 is not capped (`Primitive.keeps_span`)."""
+    so W2 is not capped (`defn.structure.keeps_span`)."""
     from tensor_engine.primitives.linear import span_rank, use_axes
     g = _span_prefix(True)
     w = g.tensors["W"].producer

@@ -23,7 +23,7 @@ from ..defn import pointwise, term
 from .base import (AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
                    BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment,
                    Primitive, Sums, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, equal,
-                   floor_read, identical_share, key_axis, passes, per_entry_support, rescaled,
+                   floor_read, identical_share, key_axis, passes, rescaled,
                    stream_depth_sums, undeclared, unknown_value, use_positions, weight_gradient)
 from .base import forward_accumulation
 
@@ -385,13 +385,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
 
     def projects_backward(self, op):
         return _normalized(op)          # nGPT's RMS norm of the updated stream over its features
-
-    def param_roles(self, op):
-        return ("diag",) * len(op.param.shape)              # the step a multiplies (branch - stream) entrywise
-
-    def gradient_support(self, op):
-        declared = frozenset({"factor", "imposed_scale_inputs", "free_axes", "stream", "depth", "normalized"})
-        return per_entry_support(op, declared)
 
     def rescaling(self, op):
         # stream + factor * branch; a normalised one (nGPT) pinned
