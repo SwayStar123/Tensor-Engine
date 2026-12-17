@@ -47,8 +47,9 @@
      hypothesis <root> <kind> <binder name, or -> <leaves, comma-separated, or -> <the hypothesis>
      conclusion <root> <leaf> <head constant, or - for none> <side>
 
-   A conclusion's leaf is its index in the root's conclusion list; its side is `exact`, `upper` or `lower` when its head
-   is one of TE_EXACT, TE_UPPER, TE_LOWER, else `-`. A hypothesis's leaves are the conclusions in its scope.
+   A conclusion's leaf is its index in the root's conclusion list; its side is `upper` or `lower` when a marker
+   (the identity on `Prop`, a constant of TE_SIDES named by its last component) wraps it, else `exact`, `upper` or `lower`
+   when its head is one of TE_EXACT, TE_UPPER, TE_LOWER, else `-`. A hypothesis's leaves are the conclusions in its scope.
 
    A hypothesis is a `Prop` binder (kind `input`), or a binder that carries or assumes a proof (`bundle`: a type
    restricting its values, `carriesProof`; a class on a term, `constrainsTerm`; an unused index, `indexBinder`). Kind `base` instead of `input`: a closed lower bound (`c < N`, `c ≤ N`) on the first binder of its
@@ -336,6 +337,7 @@ structure Statement where
   indexes : Array Binder := #[]
   scales : FVarIdSet := {}     -- the scale: the first binder of the first telescope with one
   conclusions : Array (Expr × String × Array FVarId) := #[]     -- with the indexes in scope at each
+  sides : Array String := #[]     -- each conclusion's marked side (`-` unmarked)
 
 /-- The variable `b` of a hypothesis `c < b` or `c ≤ b` with `c` closed. -/
 def lowerBounded (type : Expr) : Option FVarId :=
@@ -389,8 +391,8 @@ def binderOf (x type : Expr) (lo : Nat) : MetaM Binder := do
 mutual
 
 /-- The shape of a statement without closing its binders (`statement`): ``scope``: the indexes bound around it. -/
-partial def statementOpen (env : Environment) (moduleOf : ModuleOf) (exact sided : Array Name) (fuel : Nat)
-    (scope : Array FVarId) (e : Expr) (acc : Statement) : MetaM Statement :=
+partial def statementOpen (env : Environment) (moduleOf : ModuleOf) (exact sided marks : Array Name) (side : String)
+    (fuel : Nat) (scope : Array FVarId) (e : Expr) (acc : Statement) : MetaM Statement :=
   forallTelescope e fun xs body => do
     let mut acc := acc
     let mut here := scope
@@ -414,35 +416,38 @@ partial def statementOpen (env : Environment) (moduleOf : ModuleOf) (exact sided
       else
         acc := { acc with domains := acc.domains.push type }
     if body.isAppOfArity ``And 2 then
-      return ← statement env moduleOf exact sided fuel here body.appArg!
-        (← statement env moduleOf exact sided fuel here body.appFn!.appArg! acc)
+      return ← statement env moduleOf exact sided marks side fuel here body.appArg!
+        (← statement env moduleOf exact sided marks side fuel here body.appFn!.appArg! acc)
     if let some head := body.getAppFn.constName? then
       if fuel > 0 && (projectModule moduleOf head).isSome then
         if let some unfolded ← unfoldDefinition? body then
+          -- a side marker is the identity (no fuel): its side holds for every conclusion and hypothesis inside
+          if marks.contains head then
+            return ← statement env moduleOf exact sided marks head.getString! fuel here unfolded acc
           if !sided.contains head then
-            return ← statement env moduleOf exact sided (fuel - 1) here unfolded acc
+            return ← statement env moduleOf exact sided marks side (fuel - 1) here unfolded acc
           -- a sided predicate stays the head, but its body's binders are hypotheses of that conclusion
-          let sub ← statement env moduleOf exact sided (fuel - 1) here unfolded {}
+          let sub ← statement env moduleOf exact sided marks side (fuel - 1) here unfolded {}
           let n := acc.conclusions.size
           let reroot (bs : Array Binder) := bs.map fun b => { b with lo := n, hi := some (n + 1) }
           acc := { acc with hypotheses := acc.hypotheses ++ reroot sub.hypotheses,
                             bundles := acc.bundles ++ reroot sub.bundles }
     let mut head ← conclusionHead env moduleOf body
     if body.isAppOfArity ``Iff 2 then
-      for side in [body.appFn!.appArg!, body.appArg!] do
-        let sub ← statement env moduleOf exact sided fuel here side {}
-        if !side.isConstOf ``True && (restrictsInput sub ||
+      for part in [body.appFn!.appArg!, body.appArg!] do
+        let sub ← statement env moduleOf exact sided marks side fuel here part {}
+        if !part.isConstOf ``True && (restrictsInput sub ||
             sub.conclusions.any fun (_, h, _) => !exact.contains h.toName) then
           head := "Iff@restricted"
-    return { acc with conclusions := acc.conclusions.push (body, head, here) }
+    return { acc with conclusions := acc.conclusions.push (body, head, here), sides := acc.sides.push side }
 
 /-- The shape of a statement: its binders' hypotheses and its conclusions, through `∧` and a project definition at
     the head (up to `fuel` times; a `sided` head, an upper or lower bound, stays the conclusion's head, its body's
     binders become hypotheses), each binder with the conclusions it scopes. An `∃` is a conclusion: it pins nothing by itself. -/
-partial def statement (env : Environment) (moduleOf : ModuleOf) (exact sided : Array Name) (fuel : Nat)
-    (scope : Array FVarId) (e : Expr) (acc : Statement) : MetaM Statement := do
+partial def statement (env : Environment) (moduleOf : ModuleOf) (exact sided marks : Array Name) (side : String)
+    (fuel : Nat) (scope : Array FVarId) (e : Expr) (acc : Statement) : MetaM Statement := do
   let (h, b, i) := (acc.hypotheses.size, acc.bundles.size, acc.indexes.size)
-  let s ← statementOpen env moduleOf exact sided fuel scope e acc
+  let s ← statementOpen env moduleOf exact sided marks side fuel scope e acc
   let close (bs : Array Binder) (first : Nat) : Array Binder :=
     bs.mapIdx fun k x => if k >= first && x.hi.isNone then { x with hi := some s.conclusions.size } else x
   return { s with hypotheses := close s.hypotheses h, bundles := close s.bundles b, indexes := close s.indexes i }
@@ -457,9 +462,9 @@ def sideOf (exact upper lower : Array Name) (head : String) : String :=
   else "-"
 
 /-- The `hypothesis` and `conclusion` lines of a root. -/
-def statementLines (env : Environment) (moduleOf : ModuleOf) (exact upper lower : Array Name) (root : Name) :
+def statementLines (env : Environment) (moduleOf : ModuleOf) (exact upper lower marks : Array Name) (root : Name) :
     MetaM (Array String) := do
-  let found ← statement env moduleOf exact (upper ++ lower) 8 #[] (← getConstInfo root).type {}
+  let found ← statement env moduleOf exact (upper ++ lower) marks "-" 8 #[] (← getConstInfo root).type {}
   let (bases, used) := found.conclusions.foldl (fun acc (c, _, _) => occurrences c acc) (({}, {}) : FVarIdSet × FVarIdSet)
   let others := found.domains.foldl (fun acc t => (collectFVars {} t).fvarIds.foldl .insert acc) used
   let line (kind : String) (b : Binder) : String :=
@@ -477,7 +482,8 @@ def statementLines (env : Environment) (moduleOf : ModuleOf) (exact upper lower 
     out := out.push (line "bundle" b)
   let mut k := 0
   for (_, head, _) in found.conclusions do
-    out := out.push s!"conclusion {root} {k} {head} {sideOf exact upper lower head}"
+    let marked := found.sides[k]!
+    out := out.push s!"conclusion {root} {k} {head} {if marked == "-" then sideOf exact upper lower head else marked}"
     k := k + 1
   return out
 
@@ -546,7 +552,8 @@ def dumpDeps : MetaM Unit := do
       oneSidedRoots := oneSidedRoots.push root
   let mut statements : Array String := #[]
   for (root, _) in requestedRoots do
-    statements := statements ++ (← statementLines env moduleOf (← namesOf "TE_EXACT") upper lower root)
+    statements := statements ++
+      (← statementLines env moduleOf (← namesOf "TE_EXACT") upper lower (← namesOf "TE_SIDES") root)
   if (← IO.getEnv "TE_STATEMENTS_ONLY").isSome then
     let requested := requestedRoots.map fun (root, _) => s!"requested-root {root}"
     IO.FS.writeFile outFile ("\n".intercalate (requested ++ statements).toList ++ "\n")

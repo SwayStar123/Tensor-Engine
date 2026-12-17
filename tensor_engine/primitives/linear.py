@@ -535,14 +535,21 @@ class Linear(BaseValue, InitRows, MatrixUse):
         return Carry(Role.MAP, tuple(range(prefix, len(x.dims))), tuple(range(prefix)) + (None,) * len(p.out_dims))
 
     def constants(self, op, step):
+        import torch
+        from .dependence import ANY, FINITE, LOW, Known
+        # a sum reading an entry that may be non-finite (of kind ANY or LOW, or a known infinity) is anything
+        kinds = step.kind_of(0)
+        anything = (kinds == ANY) | (kinds == LOW) | step.constants[0].isinf()
         if op.attrs.get("kernel") is not None:
             from .dependence import convolution_constants
-            return convolution_constants(step, **spatial(op, step.ctx))
-        import torch
+            return Known(convolution_constants(step, **spatial(op, step.ctx)),
+                         torch.full(step.out_shape, ANY if anything.any() else FINITE))
         cols = len(op.param.out_dims) if op.attrs.get("transpose") else len(op.param.in_dims)
         silent = (step.constants[0] == 0).flatten(-cols).all(-1)       # every input feature an exact zero
-        silent = silent.reshape(*silent.shape, *[1] * (len(step.out_shape) - silent.dim()))
-        return torch.where(silent, 0.0, float("nan")).expand(step.out_shape).to(torch.float64)
+        wild = anything.flatten(-cols).any(-1)
+        shape = [*silent.shape, *[1] * (len(step.out_shape) - silent.dim())]
+        return Known(torch.where(silent.reshape(shape), 0.0, float("nan")).expand(step.out_shape).to(torch.float64),
+                     torch.where(wild.reshape(shape), ANY, FINITE).expand(step.out_shape))
 
     def netsor(self, op, ctx):
         """A matrix of iid Gaussians (a plain, untransposed, ungrouped use with the Gaussian init law)."""

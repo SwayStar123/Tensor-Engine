@@ -427,7 +427,7 @@ def test_a_table_maps_its_axis_and_reads_its_support():
     constants[:, 1] = 0.0
     step = Step(op, ctx, [(2, 3, 4)], (2, 2, 4), None, [constants], lambda xs, w: primitive.run(op, xs, w, ctx),
                 (None,))
-    out = primitive.constants(op, step)
+    out = primitive.constants(op, step).value
     assert (out[:, 0] == 0).all() and out[:, 1].isnan().all()
     demanded = torch.zeros(2, 2, 4, dtype=torch.bool)
     demanded[:, 1] = True

@@ -1,9 +1,13 @@
 """A term's structural constants (`Primitive.constants`): the term interpreted (`run._Interpreter`) over an abstract value
 per entry, a known float (possibly infinite) or an unknown of a kind. A parameter, a draw and a varying input entry are
 unknown finite; a product with a known zero factor over finite ones is an exact zero. An unknown entry also carries the
-identity of the value it copies, so x - x is exact. Anything not proved is unknown and possibly non-finite,
-so a refused term only loses certificates. Real arithmetic: finite x finite is finite and positive values do not
-underflow, so IEEE overflow and underflow are outside the claim."""
+identity of the value it copies, so x - x is exact. A varying input entry has the kind its producing op proved of it
+(`Known.kind`: finite, positive, nonnegative, finite or -inf, or any; a graph input's: finite). Anything not proved
+is unknown and possibly non-finite, so a refused term only loses certificates. Real arithmetic: finite x finite is
+finite, so IEEE overflow is outside the claim; POSITIVE is robust to underflow (an activation's constant floor, a
+clamp's floor, an exact one), so exp is only nonnegative. A row witness is a slice with one entry proved positive
+(a top-k mask, k >= 1, times a positive finite factor; exp of x minus its slice's finite maximum) or exactly zero (that
+difference); a sum over the slice is then positive."""
 from __future__ import annotations
 
 import math
@@ -14,14 +18,26 @@ import torch
 
 from ..activations import ACTIVATIONS
 from ..graph import Op
-from ..primitives.dependence import viewed
+from ..primitives.dependence import ANY, FINITE, KNOWN, LOW, NONNEG, POSITIVE, Known, viewed
 from .run import (_Interpreter, _Value, _aligned, _axes_over, _axis, _einsum_spec, _grouping, _reduce, _slots, _spread,
                   _stacked, _unrolled, _winner)
 from .term import Aff, Buf, Co, Const, Draw, Ein, Fac, Fold, Input, Move, Param, Pred, Rec, Red, Sel, Stop, walk
 
-KNOWN, FINITE, POSITIVE, ANY, NONNEG = range(5)     # an entry's kind: unknown ones are finite, positive, or anything
 BITS = 3
 NAN = float("nan")
+
+
+class Row(NamedTuple):
+    """A row witness along ``labels``: where ``mask``, every slice over them has an entry of the ``zero`` kind (exactly
+    zero) or else one proved positive."""
+    labels: frozenset
+    zero: bool
+    mask: torch.Tensor
+
+
+def _product_row(row: Row | None, factor: "Flags") -> Row | None:
+    """A positive entry stays positive times a factor positive and finite everywhere."""
+    return row if row is not None and not row.zero and (factor.pos & factor.fin).all() else None
 
 
 class Flags(NamedTuple):
@@ -32,6 +48,7 @@ class Flags(NamedTuple):
     zero: torch.Tensor
     nonzero: torch.Tensor
     ident: torch.Tensor
+    low: torch.Tensor
 
     def same(self, other: "Flags") -> torch.Tensor:
         """The entries that are one input entry's value in both."""
@@ -43,8 +60,9 @@ def flags(v: torch.Tensor, meta: torch.Tensor) -> Flags:
     k = meta & (1 << BITS) - 1
     known = k == KNOWN
     positive = (k == POSITIVE) | known & (v > 0)
-    return Flags(known, (k != ANY) & (~known | v.isfinite()), positive, positive | (k == NONNEG) | known & (v >= 0),
-                 known & (v == 0), (k == POSITIVE) | known & (v != 0), meta >> BITS)
+    fin = (k != ANY) & (k != LOW) & (~known | v.isfinite())
+    return Flags(known, fin, positive, positive | (k == NONNEG) | known & (v >= 0), known & (v == 0),
+                 (k == POSITIVE) | known & (v != 0), meta >> BITS, fin | (k == LOW) | known & (v == -torch.inf))
 
 
 def residue(value: torch.Tensor, scale: torch.Tensor, terms) -> torch.Tensor:
@@ -54,35 +72,38 @@ def residue(value: torch.Tensor, scale: torch.Tensor, terms) -> torch.Tensor:
     return near & ((value != 0) | (terms >= 3))
 
 
-def kind(fin, pos, nonneg) -> torch.Tensor:
+def kind(fin, pos, nonneg, low=None) -> torch.Tensor:
     k = torch.full(fin.shape, FINITE, dtype=torch.int64)
     k[nonneg & fin] = NONNEG
     k[pos & fin] = POSITIVE
     k[~fin] = ANY
+    if low is not None:
+        k[low & ~fin] = LOW
     return k
 
 
-def entries(value: torch.Tensor, known, fin, pos, nonneg):
+def entries(value: torch.Tensor, known, fin, pos, nonneg, low=None):
     """``value`` where ``known`` (an entry that computes to NaN is unknown), else an unknown of the flagged kind."""
     unsure = known & value.isnan()
     known = known & ~unsure
-    k = torch.where(unsure, ANY, kind(fin, pos, nonneg))
+    k = torch.where(unsure, ANY, kind(fin, pos, nonneg, low))
     return value.where(known, NAN), k.masked_fill(known, KNOWN)
 
 
 def _unknown(fn: str, a: Flags, b: Flags | None, attr):
-    """The flags (finite, positive, nonnegative) of ``fn`` where some argument is unknown."""
+    """The flags (finite, positive, nonnegative) of ``fn`` where some argument is unknown. A product or quotient of
+    unknown positives is only nonnegative (it underflows); with an exact factor it keeps the other's floor."""
     no = torch.zeros_like(a.fin)
     root = a.nonneg & a.fin
     match fn:
         case "mul":
-            return b.fin & a.fin, a.pos & b.pos, a.nonneg & b.nonneg
+            return b.fin & a.fin, a.pos & b.pos & (a.known | b.known), a.nonneg & b.nonneg
         case "add":
             return a.fin & b.fin, a.pos & b.nonneg | a.nonneg & b.pos, a.nonneg & b.nonneg
         case "sub":
             return a.fin & b.fin, no, no
         case "div":
-            return a.fin & b.nonzero & b.fin, a.pos & b.pos, a.nonneg & b.pos
+            return a.fin & b.nonzero & b.fin, a.pos & b.pos & (a.known | b.known), a.nonneg & b.pos
         case "rsqrt" | "reciprocal":
             return a.pos & a.fin, a.pos & a.fin, a.pos & a.fin
         case "sqrt" | "sqrt0":
@@ -90,7 +111,7 @@ def _unknown(fn: str, a: Flags, b: Flags | None, attr):
         case "sq" | "abs":
             return a.fin, a.pos & a.fin, a.fin
         case "exp":
-            return a.fin, a.fin, a.fin
+            return a.low, no, a.low
         case "log":
             return a.pos & a.fin, no, no
         case "max":
@@ -98,7 +119,7 @@ def _unknown(fn: str, a: Flags, b: Flags | None, attr):
         case "min":
             return a.fin & b.fin, a.pos & b.pos, a.nonneg & b.nonneg
         case "pow":
-            return a.pos & a.fin & b.fin, a.pos & a.fin & b.fin, a.pos & a.fin & b.fin
+            return a.pos & a.fin & b.fin, no, a.pos & a.fin & b.fin
         case "isfinite" | "winner" | "equal" | "share":
             return ~no, no, ~no
         case "clamp":
@@ -106,6 +127,18 @@ def _unknown(fn: str, a: Flags, b: Flags | None, attr):
     if (act := ACTIVATIONS.get(fn)) is not None:
         return a.fin, a.fin & (act.positive_floor == "always"), a.fin & act.nonnegative
     return a.fin, no, no       # neg, sin, cos and slope: finite where the argument is
+
+
+def _low(fn: str, a: Flags, b: Flags | None) -> torch.Tensor | None:
+    """The entries of ``fn`` that are finite or -inf (never NaN or +inf) where its arguments are."""
+    match fn:
+        case "add" | "max" | "min":
+            return a.low & b.low
+        case "sub":
+            return a.low & b.fin
+        case "mul":
+            return a.low & b.pos & b.fin | b.low & a.pos & a.fin
+    return None
 
 
 def _exact(fn: str, a: Flags, b: Flags | None, va, vb):
@@ -158,6 +191,7 @@ class _Abstract(_Interpreter):
         super().__init__(op, list(step.constants), w, step.ctx, env)
         self.step, self.metas, self.dtype = step, dict(metas or {}), step.ctx.dtype
         self.sources, self.starts, self.scope = step.sources, shared if shared is not None else {}, scope
+        self.rows: dict[int, Row] = {}
 
     def meta(self, t) -> _Value:
         self.value(t)
@@ -171,10 +205,11 @@ class _Abstract(_Interpreter):
             self.starts[None] = self.starts[key] + n
         return (self.starts[key] + torch.arange(n)).reshape(shape)
 
-    def _unknown_source(self, key, v: _Value):
+    def _unknown_source(self, key, v: _Value, kind=FINITE):
         unknown = v.tensor.isnan()
         ids = self._identities(key, v.tensor.shape)
-        return torch.where(unknown, FINITE + (ids << BITS), KNOWN)
+        kind = torch.as_tensor(kind).clamp(min=FINITE)      # an entry its producer knew may vary here (a partial pattern)
+        return torch.where(unknown, kind + (ids << BITS), KNOWN)
 
     def _eval(self, t) -> _Value:
         v, m = self._pair(t)
@@ -185,7 +220,8 @@ class _Abstract(_Interpreter):
         if isinstance(t, Input):
             v = super()._eval(t)
             v, src = _Value(v.tensor.to(self.dtype), v.axes), self.sources[t.index]
-            return v, self._unknown_source(("tensor", t.index) if src is None else ("source", src), v)
+            kinds = _spread(self.step.kind_of(t.index), t.labels).tensor     # what the producing op proved
+            return v, self._unknown_source(("tensor", t.index) if src is None else ("source", src), v, kinds)
         if isinstance(t, Param | Draw):
             if getattr(t, "differential", None) is not None:
                 raise NotImplementedError("a differential parameter")
@@ -232,7 +268,9 @@ class _Abstract(_Interpreter):
         nonzero = count(*(f.known & ~f.zero for f in fl))
         known = known & ~residue(value, torch.einsum(spec, *(x.abs() for x in factors)), nonzero)
         nonneg = count(*(f.nonneg & f.fin for f in fl)) == terms
-        v, k = entries(value, known, finite_terms == terms, nonneg & (count(*(f.pos & f.fin for f in fl)) > 0.5), nonneg)
+        # a term is positive if its factors are and at most one is unknown (a product of unknowns underflows)
+        positive = sum(count(*(f.pos & f.fin & (f.known | (i == j)) for i, f in enumerate(fl))) for j in range(len(fl)))
+        v, k = entries(value, known, finite_terms == terms, nonneg & (positive > 0.5), nonneg)
         return _Value(v, out), k
 
     def _co_pair(self, t: Co):
@@ -244,6 +282,8 @@ class _Abstract(_Interpreter):
         fl = [flags(v, m) for v, m in zip(vs, ms)]
         if t.fn == "where":
             return self._where_pair(base, vs, ms, fl)
+        if (row := self._row(t, base, args, fl)) is not None:
+            self.rows[id(t)] = row
         a, b = fl[0], fl[1] if len(fl) > 1 else None
         known = torch.stack([f.known for f in fl]).all(0)
         if t.fn == "winner":
@@ -254,10 +294,25 @@ class _Abstract(_Interpreter):
         if (exact := _exact(t.fn, a, b, vs[0], vs[-1])) is not None:
             known, value = known | exact[0], value.where(~exact[0], exact[1])
         floor = torch.tensor(t.attr, dtype=self.dtype) if t.fn == "clamp" else None
-        v, m = entries(value, known, *_unknown(t.fn, a, b, floor))
+        v, m = entries(value, known, *_unknown(t.fn, a, b, floor), _low(t.fn, a, b))
         for mask, source in _alias(t.fn, a, b, vs[0], vs[-1]):
             m = torch.where(mask & (m != KNOWN), ms[source], m)
         return _Value(v, base.axes), m
+
+    def _row(self, t: Co, base: _Value, args, fl) -> Row | None:
+        """The row witness of ``t``, if any: see the module docstring."""
+        held = [self.rows.get(id(a)) if v.axes == base.axes else None for a, v in zip(t.args, args)]
+        match t.fn:
+            case "mul":
+                return _product_row(held[0], fl[1]) or _product_row(held[1], fl[0])
+            case "exp" if held[0] is not None and held[0].zero:
+                return Row(held[0].labels, False, held[0].mask)
+            case "sub":
+                shift = t.args[1].arg if isinstance(t.args[1], Stop) else t.args[1]
+                if isinstance(shift, Red) and shift.how == "max" and shift.groups == 1 and shift.first is None \
+                        and shift.arg is t.args[0]:     # x minus its slice's maximum: an exact zero where it is finite
+                    return Row(frozenset(shift.over), True, fl[1].fin)
+        return None
 
     @staticmethod
     def _where_pair(base: _Value, vs, ms, fl):
@@ -266,7 +321,7 @@ class _Abstract(_Interpreter):
         pick = vs[0] != 0
         value, m = torch.where(pick, vs[1], vs[2]), torch.where(pick, ms[1], ms[2])
         same = x.known & y.known & (vs[1] == vs[2])
-        joined = kind(x.fin & y.fin, x.pos & y.pos, x.nonneg & y.nonneg)
+        joined = kind(x.fin & y.fin, x.pos & y.pos, x.nonneg & y.nonneg, x.low & y.low)
         m = torch.where(cond.known, m, torch.where(same, KNOWN, joined))
         return _Value(torch.where(cond.known | same, value, NAN), base.axes), m
 
@@ -276,11 +331,14 @@ class _Abstract(_Interpreter):
         out = [(lab, n) for lab, n in x.axes if lab in t.labels]
         if t.groups == 1:
             first = t.how == "max" and t.first is not None
+            row = self.rows.get(id(t.arg))
+            witness = None if row is None or row.zero or not row.labels <= set(t.over) or t.how not in ("sum", "mean") \
+                else row.mask.any(axes) if axes else row.mask
             v, m = (self._first_max(t, x, mx, axes) if first
-                    else _summarise(x.tensor, mx.tensor, t.how, axes, False))
+                    else _summarise(x.tensor, mx.tensor, t.how, axes, False, witness))
             return _Value(v, out), m
         group, axes, spread = _grouping(t, x)
-        v, m = _summarise(group(x.tensor), group(mx.tensor), t.how, axes, True)
+        v, m = _summarise(group(x.tensor), group(mx.tensor), t.how, axes, True, None)
         return _Value(spread(v), out), spread(m)
 
     def _first_max(self, t: Red, x: _Value, mx: _Value, axes):
@@ -311,6 +369,8 @@ class _Abstract(_Interpreter):
                 tied = ((last == next_) & ~(t.finite & (last == -torch.inf))).unsqueeze(axis)
             decided = (f.known.all(axis, keepdim=True) & ~tied).expand_as(f.known) | t.finite & f.known & ~f.fin
             value = super()._eval(t).tensor
+        if k >= 1 and not t.finite:     # k >= 1 entries of every row are selected
+            self.rows[id(t)] = Row(frozenset((t.along,)), False, torch.ones_like(f.known))
         return _Value(value.where(decided, NAN), x.axes), torch.where(decided, KNOWN, NONNEG)
 
     def _rec_pair(self, t: Rec):
@@ -336,9 +396,10 @@ class _Abstract(_Interpreter):
         return v, self._move(replace(t, ix=ix), [self.meta(a) for a in t.args]).tensor
 
 
-def _summarise(v, m, how, axes, keepdim):
+def _summarise(v, m, how, axes, keepdim, witness):
     """A reduction of (value, meta) over ``axes``: known where every entry is (a product also where a known zero
-    meets finite entries); the one unknown entry among the reduction's identity elements is the result."""
+    meets finite entries); the one unknown entry among the reduction's identity elements is the result. A sum of
+    nonnegative finite entries is positive if one is (``witness``: where a row witness proves one)."""
     f = flags(v, m)
     over = lambda mask, fn: getattr(mask, fn)(axes, keepdim=keepdim) if axes else mask     # noqa: E731
     known = over(f.known, "all")
@@ -349,29 +410,35 @@ def _summarise(v, m, how, axes, keepdim):
     fin = over(f.fin, "all")
     nonneg = over(f.nonneg & f.fin, "all")
     pos = nonneg & over(f.pos & f.fin, "any")
+    if witness is not None:
+        pos = pos | nonneg & witness
     single = how == "mean" and math.prod(v.shape[a] for a in axes) == 1       # the mean of one entry is that entry
     identity = {"sum": 0., "prod": 1., "max": -torch.inf}.get("sum" if single else how)
     if how == "prod":
         known = known | over(f.zero, "any") & fin
-        pos = over(f.pos & f.fin, "all")
+        pos = over(f.pos & f.fin, "all") & (over(~f.known, "sum") <= 1)
     elif how == "max":
-        fin = over(f.fin | f.known & (v == -torch.inf), "all") & over(f.fin, "any")
+        fin = over(f.low, "all") & over(f.fin, "any")
         nonneg, pos = over(f.nonneg, "any") & fin, over(f.pos, "any") & fin
-    value, k = entries(value, known, fin, pos, nonneg)
+    value, k = entries(value, known, fin, pos, nonneg, over(f.low, "all") if how != "prod" else None)
     if identity is not None:      # every other entry is the identity element: the result is that entry
         lone = over(f.known & (v == identity) | ~f.known, "all") & (over(~f.known, "sum") == 1)
-        k = torch.where(lone & ~known, over(m, "sum"), k)
+        entry = over(m, "sum")
+        if witness is not None:     # the entry is the sum, which the witness proves positive
+            entry = torch.where(witness & nonneg, entry >> BITS << BITS | POSITIVE, entry)
+        k = torch.where(lone & ~known, entry, k)
     return value, k
 
 
-def constants(defn, op: Op, step) -> torch.Tensor | None:
-    """The output's structural constants of ``defn`` (NaN: varies), or None where the term is not interpreted."""
+def constants(defn, op: Op, step) -> Known | None:
+    """The output's structural constants of ``defn`` (NaN: varies) and its varying entries' kinds, or None where the
+    term is not interpreted."""
     try:
         interp = _Abstract(op, step)
         for t in walk(defn.out):
             if isinstance(t, Input | Param):
                 interp.value(t)
-        v = interp.value(defn.out).tensor
+        v, k = interp.value(defn.out).tensor, interp.meta(defn.out).tensor
     except (ValueError, NotImplementedError):    # a term the interpreter does not bind (layout) or interpret
         return None
-    return v.to(torch.float64) if tuple(v.shape) == tuple(step.out_shape) else None
+    return Known(v.to(torch.float64), k & (1 << BITS) - 1) if tuple(v.shape) == tuple(step.out_shape) else None
