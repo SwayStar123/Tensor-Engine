@@ -18,7 +18,7 @@ from ..assumptions import Stated
 from ..init_law import InitLaw
 from .memo import fact
 from ..exponents import ONE
-from ..errors import FirstStepRefused
+from ..errors import DerivationError, FirstStepRefused
 from ..primitives.base import finite_keys, fresh_use, init_value, unknown_value, weight_std
 from . import contractions, term as t
 
@@ -144,6 +144,8 @@ class Radial:
         from .scalar import machine_epsilon
         if not self.clamp and self.floor.value is machine_epsilon:
             return op.attrs["eps"]
+        if not self.clamp and callable(self.floor.value):
+            raise DerivationError(f"{op.kind} {op.output.name}: a floor set at execution has no static value")
         return self.floor ** 2 if self.clamp else self.eps(None)
 
     def eps(self, ctx):

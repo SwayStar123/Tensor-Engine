@@ -57,6 +57,7 @@ namespace TensorEngine.Core
 #print axioms Scalar.softmax_safe
 #print axioms Scalar.facts_sound
 #print axioms Scalar.Sample.jet_sound
+#print axioms Scalar.Sample.still_sound
 #print axioms Scalar.affinity_sound
 #print axioms Scalar.plain_sound
 #print axioms Scalar.Sample.atInit_passes

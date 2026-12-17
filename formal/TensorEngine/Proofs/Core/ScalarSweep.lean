@@ -252,15 +252,19 @@ theorem sweep_sound {prog : List Node} {state : Sample A} {v}
       exact propagate_good ok st v old state hs aliasEq n (by simpa only [size] using h.2 pre n [] rfl)
     · exact old i
 
+/-- A kernel premise: a node with operands is a function of them, so its two executions agree where theirs do. -/
+def Steady (v : Nat → Sample A) (prog : List Node) : Prop :=
+  ∀ k n, prog[k]? = some n → n.args ≠ [] → (∀ a ∈ n.args, (v a).x = (v a).y) → (v k).x = (v k).y
+
 /-- Either a direct execution, or the observation at any position of one
-    recurrence. Inputs include the parameter slot. A state starts at zero. -/
+    recurrence. Inputs include the parameter slot. A state starts at zero. Each node is `Steady`. -/
 inductive Execution (s : Step) (slot : Nat) : List Node → Sample A → Prop
   | direct {p : List Node} {n : Node} {v} :
       (p ++ [n]).filterMap nextState = [] →
-      Run s slot zero v (p ++ [n]) → Execution s slot (p ++ [n]) (v p.length)
+      Run s slot zero v (p ++ [n]) → Steady v (p ++ [n]) → Execution s slot (p ++ [n]) (v p.length)
   | loop {p : List Node} {k j : Nat} {u : Nat → Sample A} {v : Nat → Nat → Sample A} :
       p.filterMap nextState = [] → u 0 = zero →
-      (∀ m, Run s slot (u m) (v m) p) → (∀ m, v m k = u (m+1)) →
+      (∀ m, Run s slot (u m) (v m) p) → (∀ m, Steady (v m) p) → (∀ m, v m k = u (m+1)) →
       ∀ m, Execution s slot (p ++ [⟨.loop, [k,j]⟩]) (v m j)
 
 /-- All returned bits: value now, after, no finite change and zero directional
@@ -276,13 +280,82 @@ theorem jet_sound {p : List Node} {o : Sample A} (valid : slot < s.start.length)
     simp only [sweep, List.foldl_append, List.foldl_cons, List.foldl_nil, read] at h size ⊢
     rw [Array.getElem?_push, size] at h
     simpa [size] using h
-  | @loop body k j u v single start run next m =>
+  | @loop body k j u v single start run _ next m =>
     refine feedback_sound s body k j slot (fun n => (u n).x) (fun n => (u n).y) (fun n => (u n).d)
       (fun n => (v n j).x) (fun n => (v n j).y) (fun n => (v n j).d) ?_ single m
     refine ⟨valid, by simp [start, zero], ?_⟩
     intro state n h
     have atStep := sweep_sound valid (run n) (a := state) h
     exact ⟨next n ▸ atStep k, atStep j⟩
+
+theorem stillAt_of_still {prog : List Node} (h : still s prog = true) {k : Nat} {n : Node}
+    (hk : prog[k]? = some n) : stillAt s n k = true :=
+  List.all_eq_true.mp h (n, k) (List.mem_zipIdx_iff_getElem?.mpr hk)
+
+theorem still_prefix {l r : List Node} (h : still s (l ++ r) = true) : still s l = true := by
+  unfold still at h ⊢
+  rw [List.zipIdx_append, List.all_append, Bool.and_eq_true] at h
+  exact h.1
+
+/-- On a run of a program reading nothing that moves, from a state that does not move, no node moves. -/
+theorem run_still {prog : List Node} {state : Sample A} {v : Nat → Sample A} (h : still s prog = true)
+    (run : Run s slot state v prog) (steady : Steady v prog) (hs : state.x = state.y) :
+    ∀ k, k < prog.length → (v k).x = (v k).y := by
+  intro k
+  induction k using Nat.strongRecOn with
+  | _ k ih =>
+    intro hk
+    obtain ⟨n, hn⟩ : ∃ n, prog[k]? = some n := ⟨_, List.getElem?_eq_getElem hk⟩
+    have here : prog[k] = n := by simpa [List.getElem?_eq_getElem hk] using hn
+    have split : prog = prog.take k ++ n :: prog.drop (k+1) := by
+      rw [← here, List.getElem_cons_drop, List.take_append_drop]
+    have eq := run.2 _ n _ split
+    rw [List.length_take_of_le (Nat.le_of_lt hk)] at eq
+    have hst := stillAt_of_still h hn
+    unfold stillAt at hst
+    rw [Bool.and_eq_true] at hst
+    obtain ⟨hargs, hop⟩ := hst
+    have generic : n.args ≠ [] → (v k).x = (v k).y := fun ne =>
+      steady k n hn ne fun a ha =>
+        have lt : a < k := of_decide_eq_true (List.all_eq_true.mp hargs a ha)
+        ih a lt (Nat.lt_trans lt hk)
+    rcases n with ⟨op, args⟩
+    cases op
+    case input i r => exact (eq.2.2.1 (by simpa using hop))
+    case param i f => exact (eq.2.2.1 (by simpa using hop))
+    case const q =>
+      simp only [Equation] at eq
+      split at eq
+      · exact eq.1.trans eq.2.1.symm
+      · exact eq.1
+    case leaf sign fixed => exact eq.2.1 (by simpa using hop)
+    case draw => exact eq.1
+    case mask => exact eq.1
+    case epsilon => exact eq.1
+    case relation => exact eq.1
+    case state =>
+      simp only [Equation] at eq
+      rw [eq]
+      exact hs
+    all_goals exact generic (by simpa using hop)
+
+/-- `still`: an execution of a program reading nothing that moves does not change, whatever its divisors (no
+    division's domain is used: each node is a function of its operands, `Steady`). -/
+theorem still_sound {p : List Node} {o : Sample A} (h : still s p = true) (run : Execution s slot p o) :
+    o.x = o.y := by
+  cases run with
+  | @direct pre node v _ r steady =>
+    exact run_still h r steady rfl _ (by simp)
+  | @loop body k j u v _ start run steady next m =>
+    have last := stillAt_of_still h (k := body.length) (n := ⟨.loop, [k, j]⟩) (by simp)
+    simp only [stillAt, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true, decide_eq_true_eq] at last
+    have body_still := still_prefix h
+    have fixed : ∀ m, (u m).x = (u m).y := by
+      intro m
+      induction m with
+      | zero => rw [start]; rfl
+      | succ m ih => rw [← next m]; exact run_still body_still (run m) (steady m) ih k last.1.1
+    exact run_still body_still (run m) (steady m) (fixed m) j last.1.2
 
 end Sample
 end TensorEngine.Core.Scalar

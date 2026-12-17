@@ -53,7 +53,7 @@ def proved : List (String × List String) :=
    ("scalar.pass", ["TensorEngine.Core.Scalar.resolve_sound"]),
    ("scalar.keys", ["TensorEngine.Core.Scalar.keyReply_sound"]),
    ("scalar.powers", ["TensorEngine.Core.Scalar.multiplicities_sound"]),
-   ("scalar.jet", ["TensorEngine.Core.Scalar.Sample.jet_sound"]),
+   ("scalar.jet", ["TensorEngine.Core.Scalar.Sample.jet_sound", "TensorEngine.Core.Scalar.Sample.still_sound"]),
    ("scalar.affine", ["TensorEngine.Core.Scalar.affinity_sound", "TensorEngine.Core.Scalar.plain_sound"]),
    ("scalar.flat", ["TensorEngine.Core.Scalar.uniform_sound"]),
    ("support", ["TensorEngine.Core.Support.check_sound", "TensorEngine.Core.Support.check_average"]),

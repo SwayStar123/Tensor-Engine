@@ -96,7 +96,7 @@ class Sinkhorn(Primitive):
         *lead, rows, cols = term.features(x.dims)
         rows, cols = replace(rows, attr=("rows", 0)), replace(cols, attr=("cols", 0))
         logits = term.Input(term.laid_out(x, (*lead, rows, cols)), 0)
-        eps = term.Const((), op.attrs["eps"], executed=lambda ctx: ctx.numeric(op, "eps"))
+        eps = term.Const((), lambda ctx: ctx.numeric(op, "eps"))     # held to its derived scale
 
         def normalise(y, over, name):
             return term.co("div", y, term.co("add", term.red("sum", (over,), y, name), eps))

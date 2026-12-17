@@ -163,15 +163,16 @@ def Node.operands : Node → List Nat
   | .move _ es => es.map (·.1)
   | _ => []
 
-/-- The labels a `sel` at or below the roots selects along, a recurrence's body included: one sweep over the nodes, each
-    visited once however many paths reach it. -/
+/-- The labels a `sel` at or below the roots selects along, a recurrence's body included: one descending sweep over a
+    visited mask, sound because operands precede their users (`Node.valid`: refs < i). -/
 def selsBelow (t : Term) (roots : List Nat) : List Nat :=
+  let mark := fun (seen : Array Bool) (ns : List Nat) => ns.foldl (fun s m => s.setIfInBounds m true) seen
   let reached := (List.range t.nodes.size).foldr (fun n seen =>
-    if !seen.contains n then seen else match node t n with
-      | .recur _ args _ _ next out => args ++ [next, out] ++ seen
-      | nd => nd.operands ++ seen) roots
+    if !seen.getD n false then seen else match node t n with
+      | .recur _ args _ _ next out => mark seen (args ++ [next, out])
+      | nd => mark seen nd.operands) (mark (Array.replicate t.nodes.size false) roots)
   (List.range t.nodes.size).filterMap fun n =>
-    if reached.contains n then match node t n with | .sel _ along _ => some along | _ => none else none
+    if reached.getD n false then match node t n with | .sel _ along _ => some along | _ => none else none
 
 /-- Nodes reachable from the roots, ignoring any edge blocked by a zero state. -/
 def below (t : Term) (roots : List Nat) (zero : Option Nat := none) : List Nat :=

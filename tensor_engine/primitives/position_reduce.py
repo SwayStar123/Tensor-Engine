@@ -131,9 +131,6 @@ class PositionReduce(Primitive):
     def forward_zero(self, op, z, pz):
         return z[0]
 
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     def init_parity(self, op, xs, sweep):
         # over a growing count: coherent unless the entries' mean is derived zero (`provenance.position_mean`; an
         # undecided one too: no knob states it)

@@ -188,9 +188,6 @@ class Softmax(Primitive):
     def backward_zero(self, op, z, pz):
         return [False] * len(op.inputs), None
 
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     def entry_floor(self, op, floors):
         return NONNEGATIVE                  # exponentials over their sum (a masked entry exactly 0)
 
