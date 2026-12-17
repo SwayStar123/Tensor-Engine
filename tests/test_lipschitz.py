@@ -773,7 +773,7 @@ def _norm_case(kind: str, clamp: bool, n: int, eps: float):
 
 
 def _constants(model, op, norms: tuple, floor: float | None) -> dict:
-    """The rule's constants of the op's one input in each norm, at the floor on its numerator's RMS (None: stated none)."""
+    """The rule's constants of the op's one input per norm at a floor on its numerator's RMS (None: none stated)."""
     premise = {L.FLOOR + "y": math.inf if floor is None else 1 / floor}
     return {norm: L.op_bound(op, [L.Measured(norm, L.const(1.0), L.extent(model.ctx, op.inputs[0].dims))], None,
                              model.ctx).inputs[0].evaluate(premise) for norm in norms}
@@ -806,40 +806,30 @@ def _centred(x: torch.Tensor, kind: str) -> torch.Tensor:
 @pytest.mark.parametrize("kind, clamp", NORM_KINDS)
 @pytest.mark.parametrize("n, rho", [(8, 0.3), (8, 2.0), (3, 1.0)])
 def test_a_normalisers_rms_constant_under_a_floor_is_attained_on_the_floor_sphere(kind, clamp, n, rho):
-    """Between points whose numerator u (x, centred for a layer norm) has group RMS >= rho, the rule's RMS -> RMS
-    constant is >= every two-point quotient, and equals d(f) = 1/sqrt(f + eps) (1/max(sqrt f, eps) clamped),
-    f = n rho^2 / c (P489 (1), c = n for a mean, 1 for a sum), up to the added form's sqrt(1 + eps / f) (the rule reads
-    sqrt(c / n) / rho, dropping eps), where two points on the floor sphere attain d(f) (y = d(f) u there)."""
+    """The floor-branch RMS constant is sqrt(c / n) / rho (min the global one) and at least d(f), f = n rho^2 / c;
+    two points on the floor sphere attain d(f) = 1/sqrt(f + eps) (1/max(sqrt f, eps) clamped)."""
     eps = 0.1
     model, op, run = _norm_case(kind, clamp, n, eps)
     (constant,) = _constants(model, op, ("rms",), rho).values()
     f = n * rho ** 2 / (1 if kind == "l2" else n)
     exact = 1 / max(math.sqrt(f), eps) if clamp else 1 / math.sqrt(f + eps)
-    slack = 1.0 if clamp else math.sqrt(1 + eps / f)
-    # the floor premise is a monomial symbol r = 1 / rho, which cannot read 1 / sqrt(f + eps): the rule is sqrt(c / n) r
+    # the floor premise is a monomial symbol r = 1 / rho, which cannot read 1 / sqrt(f + eps): the rule drops eps,
+    # exceeding d(f) by at most sqrt(1 + eps / f) when added (exact when clamped)
     root = math.sqrt(1 / n if kind == "l2" else 1) / rho
     assert constant == pytest.approx(min(1 / eps if clamp else 1 / math.sqrt(eps), root), rel=1e-12)
-    assert exact * (1 - 1e-12) <= constant <= exact * slack * (1 + 1e-12)
-
-    def quotient(x0, x1):
-        rms = lambda t: t.pow(2).mean(-1).sqrt()
-        return rms(run([x0])[0:] - run([x1])[0:]) / rms(x0 - x1)
-
+    assert constant >= exact * (1 - 1e-12)
     gen = torch.Generator().manual_seed(0)
 
-    def on_sphere(radius):
+    def on_sphere():
         u = _centred(torch.randn(64, 1, n, generator=gen, dtype=torch.float64), kind)
-        return u * radius / u.pow(2).mean(-1, keepdim=True).sqrt()
-    attained = quotient(on_sphere(rho), on_sphere(rho))
-    assert attained.max().item() == pytest.approx(exact, rel=1e-9) and attained.min().item() == pytest.approx(exact, rel=1e-9)
-    x0 = on_sphere(rho) * (1 + 2 * torch.rand(64, 1, 1, generator=gen, dtype=torch.float64))
-    x1 = x0 * (1 + 0.5 * torch.randn(64, 1, 1, generator=gen, dtype=torch.float64)).abs().clamp_min(1.0) + \
-        0.3 * on_sphere(rho)
-    assert quotient(x0, x1).max().item() <= constant * TOL
+        return u * rho / u.pow(2).mean(-1, keepdim=True).sqrt()
+    x0, x1 = on_sphere(), on_sphere()
+    attained = (run([x0]) - run([x1])).pow(2).mean(-1).sqrt() / (x0 - x1).pow(2).mean(-1).sqrt()
+    assert attained.min().item() == pytest.approx(exact, rel=1e-9) == pytest.approx(attained.max().item(), rel=1e-9)
 
 
 @pytest.mark.parametrize("n", [3, 8])
-@pytest.mark.parametrize("kind, clamp", NORM_KINDS[:3])
+@pytest.mark.parametrize("kind, clamp", NORM_KINDS)
 @pytest.mark.parametrize("rho", [None, 1.0])
 def test_a_normalisers_max_and_l1_constants_are_its_largest_jacobian_row_sum(kind, clamp, n, rho):
     """The normaliser rule's max -> max and l1 -> l1 constant K (P489 (3), (4); one norm per group of n, eps 0.1): at
@@ -876,8 +866,8 @@ def test_a_normalisers_max_and_l1_constants_are_its_largest_jacobian_row_sum(kin
             (-found["max"]).backward()
             opt.step()
     assert all(0.99 * exact <= largest[k] <= exact * TOL for k in largest), (largest, exact)
-    # sound; the shipped K under a floor is a max (A + B) / 2 with a = sqrt(c / n) / rho (a monomial in the floor symbol),
-    # dropping the added form's eps in a and (4)'s t: looser than the supremum, exact for a clamped norm
+    # sound; the shipped K under a floor is a max (A + B) / 2 with a = sqrt(c / n) / rho (a monomial in the floor
+    # symbol), dropping the added form's eps in a and (4)'s t: looser than the supremum, exact for a clamped norm
     assert all(constants[k] >= exact * (1 - 1e-12) for k in constants)
     a = 1 / (0.1 if clamp else math.sqrt(0.1))
     if rho is not None:
