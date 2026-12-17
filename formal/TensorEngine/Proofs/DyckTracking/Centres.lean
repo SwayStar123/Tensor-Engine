@@ -46,10 +46,11 @@ structure LocalJets (U : Usage C M L) (K : ℕ) (R : WithTop ℝ) : Prop where
   gates : ∀ k < K, ∃ S ∈ 𝓝ˢ (⋃ j ∈ Finset.Icc k K, centres U K R j), PolyJet S (gate U k)
   moments : ∀ ℓ ψ, U.skeleton.scalar ℓ = .moment ψ → ∃ S ∈ 𝓝ˢ (mapCentres U K R ℓ), PolyJet S fun u θ => ψ (u, θ)
 
-/-- Without scalars every gate has a global θ-jet, so the jets are local at every region. -/
-lemma LocalJets.of_moment_free {U : Usage C M 0} (hr : MomentFreeRegular U.skeleton K) : LocalJets U K R where
-  gates k hk := ⟨Set.univ, Filter.univ_mem, .of_moment_free hr hk⟩
-  moments ℓ := Fin.elim0 ℓ
+/-- Gates and moments with polynomial jets on the whole scalar space have local jets on every region. -/
+lemma LocalJets.of_univ (hg : ∀ k < K, PolyJet Set.univ (gate U k))
+    (hm : ∀ ℓ ψ, U.skeleton.scalar ℓ = .moment ψ → PolyJet Set.univ fun u θ => ψ (u, θ)) : LocalJets U K R where
+  gates k hk := ⟨Set.univ, Filter.univ_mem, hg k hk⟩
+  moments ℓ ψ hs := ⟨Set.univ, Filter.univ_mem, hm ℓ ψ hs⟩
 
 omit [Fintype C] [Nonempty C] in
 /-- The jets are local at every population scalar of the region. -/

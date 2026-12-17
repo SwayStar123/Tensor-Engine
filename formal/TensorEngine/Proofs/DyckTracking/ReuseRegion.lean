@@ -62,7 +62,7 @@ private lemma min_le_pivotFloor {δ : ℝ} {n : PosProfile C} (hδ : ∀ j < k, 
 
 section Step
 
-variable (h : Reusable U K) (hli : GateIndep U K)
+variable (h : FreeReusable U K) (hli : GateIndep U K)
 include h hli
 
 /-- The quadratic forms of the inputs of each orientation among the first `k + 1` have a common floor, given a density
@@ -179,7 +179,7 @@ end Step
 
 /-- **Corollary 2*(2)**: on the Dyck region of a reusable program with every pivot positive at some profile, every
 pivot is bounded below, and so is every retained population Gram block. -/
-theorem reuse_region (h : Reusable U K) (hn₀ : ∃ n₀ : PosProfile C, ∀ j < K, 0 < pivot U n₀ j) (R : ℝ) :
+theorem reuse_region (h : FreeReusable U K) (hn₀ : ∃ n₀ : PosProfile C, ∀ j < K, 0 < pivot U n₀ j) (R : ℝ) :
     ∃ ℓ : ℝ, 0 < ℓ ∧ ∀ n ∈ DyckRegion U K (R : WithTop ℝ), (∀ j < K, ℓ ≤ pivot U n j) ∧
       ∀ k < K, ∀ w : Fin (2 * M), ∀ v : ℕ → ℝ,
         ℓ * ∑ a ∈ U.skeleton.keep (moving U n) k w, v a ^ 2 ≤

@@ -300,6 +300,12 @@ here), so jets are asked on every box of radius at most one inside `S`. -/
 def PolyJet (S : Set (Row L)) (g : Row k → Row L → ℝ) : Prop :=
   ∃ (A : ℝ) (d e : ℕ), PolyJetBy A d e S g
 
+/-- A polynomial jet is jointly measurable. -/
+lemma PolyJet.measurable {S : Set (Row L)} {g : Row k → Row L → ℝ} (h : PolyJet S g) :
+    Measurable fun z : Row k × Row L => g z.1 z.2 :=
+  let ⟨_, _, _, hm, _⟩ := h
+  hm
+
 /-- A polynomial jet is bounded by a polynomial in the scalars and the input at every interior point of its set. -/
 lemma PolyJet.bound {S : Set (Row L)} {g : Row k → Row L → ℝ} (h : PolyJet S g) :
     ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ ∀ θ ∈ interior S, ∀ u : Row k, |g u θ| ≤ A * (2 + ‖θ‖) ^ e * (1 + ‖u‖) ^ d := by

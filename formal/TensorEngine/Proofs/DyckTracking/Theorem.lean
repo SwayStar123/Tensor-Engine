@@ -81,7 +81,7 @@ theorem vardim_dyck_moment_free_rate (f : Observable K 0)
       {W | ε ≤ |U.skeleton.average .input n c f W - U.skeleton.realLimit (moving U n) c f|} ≤
         ENNReal.ofReal (B / (minDim n.val : ℝ)^s) := by
   obtain ⟨A,hA,p,hg⟩ := hg.exists_nonneg
-  obtain ⟨B, hB, hbd⟩ := dyck_feedback_rate h (.of_moment_free hr) (fun ℓ => ℓ.elim0) dich_zero (fun ℓ => ℓ.elim0) c hε
+  obtain ⟨B, hB, hbd⟩ := dyck_feedback_rate h (.of_univ (fun _ hk => .of_moment_free hr hk) fun ℓ => ℓ.elim0) (fun ℓ => ℓ.elim0) dich_zero (fun ℓ => ℓ.elim0) c hε
     (fun _ => f) ⟨A, p, 0, Set.univ, Filter.univ_mem, fun _ _ => polyJetBy_zero hm hg⟩ s
   exact ⟨B, hB, fun n hn => (measure_mono fun W hW => Or.inl hW).trans (hbd n hn)⟩
 

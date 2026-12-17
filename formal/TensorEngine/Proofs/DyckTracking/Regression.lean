@@ -146,11 +146,11 @@ lemma PolyJet.of_moment_free {U : Usage C M 0} (hr : MomentFreeRegular U.skeleto
             reg := fun _ => trivial
             growth := fun u _ θ _ => by simpa [Subsingleton.elim θ 0] using hb u }
 
-/-- Without scalars, moment-free regularity gives jets of the gates on every box. -/
-lemma Jetted.of_moment_free {ι : Type} {U : Usage C M 0} {N : ι → PosProfile C}
-    (hr : MomentFreeRegular U.skeleton K) : Jetted U K N where
-  gates k hk := ⟨Set.univ, .of_moment_free hr hk, fun i j _ _ => by simp⟩
-  moments ℓ := Fin.elim0 ℓ
+/-- Gates and moments with polynomial jets on the whole scalar space are jetted at every family of profiles. -/
+lemma Jetted.of_univ {ι : Type} {N : ι → PosProfile C} (hg : ∀ k < K, PolyJet Set.univ (gate U k))
+    (hm : ∀ ℓ ψ, U.skeleton.scalar ℓ = .moment ψ → PolyJet Set.univ fun u θ => ψ (u, θ)) : Jetted U K N where
+  gates k hk := ⟨Set.univ, hg k hk, fun _ _ _ _ => by simp⟩
+  moments ℓ ψ hs := ⟨Set.univ, hm ℓ ψ hs, fun _ => by simp⟩
 
 omit [Fintype C] [DecidableEq C] [Nonempty C] in
 /-- A ball inside a set puts its centre in the interior. -/
@@ -265,6 +265,34 @@ lemma Jetted.frozenPoly : FrozenPoly U K (Set.range N) := by
   exact hj.growth i
 
 end Gates
+
+/-- Without scalars, a reusable prefix whose gates have polynomial jets on the whole (empty) scalar space: moment-free
+polynomially bounded Borel gates. -/
+structure FreeReusable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ} (U : Usage C M 0) (K : ℕ) : Prop
+    extends Reusable U K where
+  jet : ∀ k < K, PolyJet Set.univ (gate U k)
+
+lemma FreeReusable.of_moment_free {U : Usage C M 0} (hr : MomentFreeRegular U.skeleton K)
+    (hreads : ∀ k < K, ∀ u v : Row k, (∀ i : Fin k, i.val ∈ U.reads k → u i = v i) →
+      gate U k u 0 = gate U k v 0) : FreeReusable U K :=
+  ⟨.of_moment_free hr hreads, fun _ hk => .of_moment_free hr hk⟩
+
+lemma FreeReusable.jetted {U : Usage C M 0} (h : FreeReusable U K) {ι : Type} (N : ι → PosProfile C) :
+    Jetted U K N :=
+  .of_univ h.jet fun ℓ => Fin.elim0 ℓ
+
+lemma FreeReusable.growth {U : Usage C M 0} (h : FreeReusable U K) (n : PosProfile C) :
+    ∀ j < K, PolyBounded (U.skeleton.freeze (moving U n) j) :=
+  (h.jetted fun _ : Unit => n).growth ()
+
+/-- Without scalars, a gate has a single coordinate oscillation. -/
+lemma FreeReusable.gate_osc₀ {U : Usage C M 0} (h : FreeReusable U K) (hk : k < K) :
+    ∃ (A : ℝ) (d : ℕ), 1 ≤ d ∧ Osc A d (touched U k) (gate₀ U k) := by
+  let n : PosProfile C := ⟨fun _ => 1, fun _ => one_pos⟩
+  obtain ⟨A, d, e, -, hd, hg⟩ := (h.jetted fun _ : Unit => n).gate_osc h.toReusable hk
+  have := hg () k le_rfl hk.le
+  rw [Subsingleton.elim (thetaStar U n k) 0] at this
+  exact ⟨_, d, hd, this⟩
 
 variable (n : PosProfile C) (hk : k < K)
 include hk
