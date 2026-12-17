@@ -274,12 +274,19 @@ end TensorEngine.Core.Product
 namespace TensorEngine.Core.Netsor
 
 #print axioms compile_sound
+#print axioms compile_wf
+#print axioms Prog.normGain_ev
 #print axioms Prog.rows_converge
 #print axioms train_sound
 #print axioms train_out_sound
 #print axioms Prog.delta_spec
 #print axioms train_converge
 #print axioms Prog.pivots
+#print axioms DTerm.hasFDerivAt_vjp
+#print axioms rmsnormVjp_adjoint
+#print axioms layernormVjp_adjoint
+#print axioms rmsGain_vjp
+#print axioms layerGain_vjp
 #print axioms Prog.noKink
 #print axioms Prog.lower_gain
 #print axioms Prog.ev_gain
