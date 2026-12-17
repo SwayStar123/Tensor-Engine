@@ -220,6 +220,9 @@ def gate_atoms(law, moments, ctx):
     if ctx.moments is None or pre not in ctx.moments:
         raise DerivationError(f"{law.act.output.name}: a gate's per-channel law reads its act's input moments, "
                               "which only a prediction pass holds (`GraphModel.predicted_rms`)")
+    if ctx.moments[pre].coords is not None:
+        raise DerivationError(f"{law.act.output.name}: a gate's per-channel law reads its act's input as even and "
+                              "mean zero, which its entries are not (`laws.Coords`)")
     fn, pooled = executed(law.act), ctx.moments[pre].rms
     if rms == 0:
         return weight, rows(np.zeros_like(ratio)), rows(np.zeros_like(ratio))
