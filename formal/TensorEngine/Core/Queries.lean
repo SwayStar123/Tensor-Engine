@@ -18,6 +18,7 @@
 import TensorEngine.Core.Box
 import TensorEngine.Core.MehlerApi
 import TensorEngine.Core.MomentApi
+import TensorEngine.Core.ParamUse
 import TensorEngine.Core.ParityApi
 import TensorEngine.Core.Rank
 import TensorEngine.Core.ReadsApi
@@ -58,6 +59,8 @@ def proved : List (String × List String) :=
    ("scalar.flat", ["TensorEngine.Core.Scalar.uniform_sound"]),
    ("support", ["TensorEngine.Core.Support.check_sound", "TensorEngine.Core.Support.check_average"]),
    ("ties", ["TensorEngine.Core.Ties.tie_invariant", "TensorEngine.Core.Ties.tied_trajectory"]),
+   ("param.support", ["TensorEngine.Core.ParamUse.coverage", "TensorEngine.Core.ParamUse.orientation",
+     "TensorEngine.Core.ParamUse.outer"]),
    ("structure", ["TensorEngine.Core.Structure.Desc.decide_sound", "TensorEngine.Core.Structure.Spec.deterministic"]),
    ("rank", ["TensorEngine.Core.Structure.Desc.rank_sound", "TensorEngine.Core.Structure.RankSpec.deterministic"]),
    ("separable", ["TensorEngine.Core.Separable.run_agrees"]),
@@ -115,6 +118,7 @@ def query (request : String) : Except String String :=
     | some "ties" => TiesApi.run.run' tokens
     | some "separable" => SeparableApi.run.run' tokens
     | some "sign-log" => SignLogApi.run.run' tokens.tail
+    | some "param.support" => ParamUse.run.run' tokens.tail
     | some "structure" => (Structure.Desc.parse tokens.tail).map (·.decide.str)
     | some "rank" => (Structure.Desc.parse tokens.tail).map (·.rank.str)
     | some "quad" => GaussApi.run.run' tokens

@@ -255,18 +255,6 @@ def test_unknown_uses_need_no_count_without_a_lift(optimizer):
     assert rank_one_lifts(d, "width", optimizer) == {}
 
 
-def test_a_primitive_must_declare_its_outer_product_certificate(monkeypatch):
-    from tensor_engine.primitives.base import Primitive
-
-    graph = _one_use(dense_tanh_mlp())
-    d = derive_for(graph, ADAMUON)
-    op = next(op for op in graph.ops if op.param is not None)
-    assert rank_one_lifts(d, "width", ADAMUON)["W_h1"] != 0
-    monkeypatch.setattr(type(of(op)), "gradient_outer_product", Primitive.gradient_outer_product)
-    with pytest.raises(UnsupportedMeasurementError, match="no primitive-declared single outer-product certificate"):
-        rank_one_lifts(d, "width", ADAMUON)
-
-
 def test_an_undeclared_linear_layout_has_no_outer_product_certificate():
     graph = _one_use(dense_tanh_mlp())
     d = derive_for(graph, ADAMUON)

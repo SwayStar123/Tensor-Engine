@@ -275,11 +275,10 @@ class Projection:
         return None if law is None else law.through(op, self.fan, self.out)
 
 
-def _projection(op, source, w, summed):
-    slots = {lab: getattr(op.param, side)[k] for lab, (side, k) in zip(w.labels, w.slots) if side != "group_dims"}
-    fan = tuple(d for lab, d in slots.items() if lab in summed)
-    out = tuple(d for lab, d in slots.items() if lab not in summed and lab not in source.labels)
-    return Projection(fan, out, isinstance(source, t.Input) and source.one_hot, isinstance(source, t.Move))
+def _projection(product):
+    from .structure import parameter
+    use = parameter(product)
+    return Projection(*use.fans, use.lookup, isinstance(use.source, t.Move))
 
 
 def matrix(op, definition):
@@ -290,8 +289,7 @@ def matrix(op, definition):
         case t.Co(fn="mul", args=(product, t.Fac())):
             while isinstance(product, t.Move) and isinstance(product.ix, t.Radix):
                 product, = product.args
-            a, w = product.args
-            return _projection(op, a, w, contractions.summed(product))
+            return _projection(product)
     raise NotImplementedError(f"{op.output.name}: not a projection")
 
 
@@ -360,7 +358,7 @@ def _ein(y, op, read, ctx):
     a, b = y.args
     summed = set(contractions.summed(y))
     if isinstance(b, t.Param) and summed <= set(b.labels):
-        return _projection(op, a, b, summed).apply(op, read(a), ctx)
+        return _projection(y).apply(op, read(a), ctx)
     if over_keys(y, a, b) and isinstance(a, t.Input):
         score, mask = row_note(op, a.index, ctx)
         return _average(ctx.seq_len, finite_keys(op, ctx), score, mask, _even(read(b), op))

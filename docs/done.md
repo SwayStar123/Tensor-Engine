@@ -3003,3 +3003,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   DeepSeek dual 242 → 233 s, peaks unchanged. Exact reuse of the first share evaluation for the nothing-built one
   is out: it is a different solve (one init sigma, then every later scale). Deriving the plain build from the
   desiderata build is out too: its attained-change rows read exact scales.
+- **Hooks family M: parameter uses from the term (2026-12-17).** 19 hooks (`param_roles`, `gradient_support`,
+  `base_gain`, `base_counts`, `propagation_fans`, ...) read one `ParameterUse` from the labelled term; 44 allowlist
+  entries gone. A sliced shared weight's base gain is 1/√(executed fan), not the stored one; `param.support` asks
+  `Core/ParamUse`. Goldens byte-identical. Leftovers: todo O13.

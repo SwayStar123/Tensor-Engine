@@ -58,7 +58,7 @@ def matches_lookup(op, source, windowed):
 def applies(op, product, source):
     x, w = product.args
     slots = tuple((side, i) for side in ("out_dims", "in_dims") for i in range(len(getattr(op.param, side))))
-    if (w.slots != slots or structure.transposed(product) != bool(op.attrs.get("transpose"))
+    if (w.slots != slots or structure.parameter(product).transposed != bool(op.attrs.get("transpose"))
             or not matches_lookup(op, source, x is not source)):
         return False
     if "kernel" not in op.attrs:
