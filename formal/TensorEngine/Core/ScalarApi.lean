@@ -2,6 +2,7 @@
 import TensorEngine.Core.Protocol
 import TensorEngine.Core.ScalarAffine
 import TensorEngine.Core.ScalarInit
+import TensorEngine.Core.ScalarRows
 
 namespace TensorEngine.Core.ScalarApi
 
@@ -141,5 +142,29 @@ def uniform : Parser String := do
   match uniformValues fn values with
   | none => return "_"
   | some qs => return " ".intercalate (qs.map fun q => toString q.num ++ "/" ++ toString q.den)
+
+def image : Parser String := do
+  let points ← boundedList flag
+  if !(← get).isEmpty then throw "trailing input"
+  return bit (flatImage points)
+
+/-- The caller supplies singleton axes (fixed or witnessed by a stream start).
+    Return the scores, axis, divisor guards for absent/present witnesses, and slot masks. -/
+def row : Parser String := do
+  let p ← program
+  let ones ← ids
+  if !(← get).isEmpty then throw "trailing input"
+  let ns := p.nodes.toArray
+  let rows := (List.range ns.size).filterMap fun i => do
+    let ⟨.co "div", _⟩ ← ns[i]? | none
+    return (i, ← normalizedRow ns p.labels i)
+  let [(i, s, k, sink)] := rows | return "_"
+  let cut := cutRow i (ones.contains k) sink
+  let used := (rowSlots none p.nodes)[s]?.getD []
+  let live := (rowSlots cut p.nodes).back?.getD []
+  let mask := fun (f : Nat → Bool) => String.join ((List.range (p.arity + 1)).map fun j => bit (f j))
+  return " ".intercalate [toString i, toString s, toString k,
+    bit (rowFact sink true true).safe, bit (rowFact sink true false).safe,
+    mask used.contains, mask fun j => used.contains j && !live.contains j]
 
 end TensorEngine.Core.ScalarApi
