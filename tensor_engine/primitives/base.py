@@ -1242,7 +1242,7 @@ class Primitive:
         from ..defn.structure import added
         defn = term_for(self, op)
         leaf = added(defn.out) if defn else None
-        return leaf.table if leaf else None
+        return leaf.table.name if leaf and leaf.table else None
 
     def output_factor(self, op: Op) -> bool:
         """Whether the op's factor multiplies its entire output exactly once."""
@@ -1262,8 +1262,7 @@ class Primitive:
         """For a `scalar_function` op, its output's `jets.Jet` from its inputs' (exact series in one tensor at 0, the
         executed pullback included); None where no exact expansion is stated.
         Top: no exact expansion; its readers refuse."""
-        defn = term_for(self, op)
-        return None if defn is None else scalar_program(self, op).jet(defn.out, xs)
+        return scalar_program(self, op).jet(xs)
 
     def scalar_function(self, op: Op) -> tuple[float, ...] | None:
         """If the output is one fixed scalar function of the inputs' entries at the same place, the same at every place

@@ -6678,7 +6678,7 @@ class _Builder:
             raise FrontendError(f"{node.name}: dropout rates {rates} must all be in (0, 1) (or all 0)")
         ratio = self.factor(*(math.sqrt(p / (1 - p)) for p in rates))
         return replace(x, tensor=self.g.dropout(x.tensor, float(rates[0]), name=name or node.name, ratio=ratio,
-                                                   per=per))       # an entrywise mask keeps the layout
+                                                per=per))       # an entrywise mask keeps the layout
 
     def dropout_module(self, n, x: Value, mod, path: str) -> Value:
         """`nn.Dropout` at each build's rate and mode."""

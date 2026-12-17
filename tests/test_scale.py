@@ -19,3 +19,28 @@ def test_fixed_table_statistics_reject_on_the_statistics_paths():
         primitive.first_step(op, None, None, None)
     with pytest.raises(LimitRefusal, match="joint law with the fixed table"):
         primitive.limit_fluctuation(op, None, None, None, None)
+
+
+def test_exact_series_uses_the_executed_gain_and_refuses_a_table():
+    """A fixed power alone says nothing about whether the executed pullback is uniform."""
+    import torch
+
+    from tensor_engine import Graph
+    from tensor_engine.defn import memo
+    from tensor_engine.exponents import ONE
+    from tensor_engine.jets import Jet
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    op = g.scale(g.input("x", g.dim("d", base_size=2), encoding="dense"), ONE, base_factor=0.1).producer
+    ctx = SimpleNamespace(factor=lambda o: o.attrs["base_factor"])
+    x = torch.ones(2, dtype=torch.float64, requires_grad=True)
+    p = of(op)
+    with memo.scope():
+        series = p.jet(op, [Jet.source()])
+        y = p.run(op, [x], None, ctx)
+        grad, = torch.autograd.grad(y.sum(), x)
+        assert series.value[1] == y[0].item() and series.pullback[0] == grad[0].item()
+        op.attrs["table_value"] = [1.0, -1.0]
+        grad, = torch.autograd.grad(p.run(op, [x], None, ctx).sum(), x)
+        assert grad[0] != grad[1] and p.jet(op, [Jet.source()]) is None

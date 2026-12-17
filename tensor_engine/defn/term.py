@@ -202,11 +202,17 @@ class Fac(Term):
     labels: tuple[Label, ...] = ()
 
 
+@dataclass(frozen=True)
+class Table:
+    """A fixed tensor source, even if recorded as one number. Only externally named sources have a name."""
+    name: str | None
+
+
 @dataclass(frozen=True, eq=False)
 class Const(Term):
     value: object = None        # fixed or ctx -> its value
     like: Input | None = None   # shape only
-    table: str | None = None    # external identifier, even when its values are recorded
+    table: Table | None = None
 
     def resolve(self, ctx):
         return self.value(ctx) if callable(self.value) else self.value
@@ -219,7 +225,16 @@ class Buf(Term):
     recorded: object = None     # values holding every entry it reads (a runtime selection's source), else None
     moving: bool = False        # updated between training steps (not held fixed like the batch)
     whole: Callable | None = None   # ctx -> values holding every entry it reads at any extent (None: ``value``'s)
-    table: str | None = None
+    table: Table | None = None
+
+
+def recorded(leaf):
+    """The fixed leaf's values (a selection's whole source), or None if resolved only at execution."""
+    if isinstance(leaf, Const) and not callable(leaf.value):
+        return leaf.value
+    if isinstance(leaf, Buf):
+        return leaf.recorded
+    return None
 
 
 @dataclass(frozen=True, eq=False)

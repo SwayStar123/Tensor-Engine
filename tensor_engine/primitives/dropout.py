@@ -61,7 +61,7 @@ class Dropout(Primitive):
         x, = pointwise.inputs(op)
         fixed = op.factor == ONE and "base_factor" not in op.attrs
         law = self.draw_law(probability(op.attrs["p"], 1.) if fixed else op.attrs["p"],
-                       bool(op.attrs.get("attention_layout")), None if fixed else op, op.attrs["per"])
+                            bool(op.attrs.get("attention_layout")), None if fixed else op, op.attrs["per"])
         out = _expression(x, law)
 
         def execute(xs, w, ctx):

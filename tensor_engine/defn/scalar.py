@@ -501,9 +501,9 @@ def uniform(op, defn, values):
     if not core.available():
         return None
     from .structure import added
-    from .entrywise import _program
+    from .entrywise import program
     t = defn.out
-    if isinstance(c := added(t), term.Const) and not op.has_factor and _program(op, t).coefficient is not None:
+    if isinstance(c := added(t), term.Const) and not op.has_factor and program(op, t).coefficient is not None:
         x = values[next(a.index for a in t.args if isinstance(a, term.Input))]
         if x is not None:
             return x.through(lambda v: defn.executes_as([v], None, None), x.exact + Fraction(float(c.value)))

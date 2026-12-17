@@ -25,7 +25,7 @@ def _is(t, *fns):
 
 def added(out):
     """The fixed leaf added to an input, if any."""
-    if _is(out, "add") and any(isinstance(a, Input) for a in out.args):
+    if _is(out, "add") and len(out.args) == 2 and any(isinstance(a, Input) for a in out.args):
         return next((a for a in out.args if isinstance(a, (Const, Buf))), None)
     return None
 

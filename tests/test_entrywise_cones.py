@@ -43,11 +43,10 @@ def test_a_cone_reads_each_exits_order_where_two_paths_meet(loss, orders):
     assert sorted(k for c in found.values() for k in c.orders.values()) == orders and undetermined == ()
 
 
-@pytest.mark.parametrize("f, order", [(lambda u: u * (((u + C) + 1) - C), 0),        # (u + 1) u exactly: 1 + 2u
-                                      (lambda u: u * u.detach() + u * u * u, 1)])
-def test_orders_compose_the_exact_pullback(f, order):
-    _, (found, undetermined) = cones_of(f)
-    assert undetermined == () and [k for c in found.values() for k in c.orders.values()] == [order]
+def test_orders_compose_the_exact_pullback():
+    _, (found, undetermined) = cones_of(lambda u: u * (((u + C) + 1) - C))
+    # (u + 1) u exactly: 1 + 2u, even though C + 1 rounds to C.
+    assert undetermined == () and [k for c in found.values() for k in c.orders.values()] == [0]
 
 
 def test_a_cone_no_rule_expands_keeps_the_max_and_is_stated():

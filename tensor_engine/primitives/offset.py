@@ -75,8 +75,8 @@ class Offset(ConditionalMean, Primitive):
         from ..defn.memo import term_for
         from ..defn.structure import added
         leaf = added(term_for(self, op).out)
-        value = leaf.recorded if isinstance(leaf, term.Buf) else leaf.value
-        if value is None or callable(value):
+        value = term.recorded(leaf)
+        if value is None:
             return None
         if every_entry(value, lambda c: c == 0):
             return KEPT                     # the identity
@@ -191,16 +191,17 @@ class Offset(ConditionalMean, Primitive):
 def fixed_table(op, x, floor=None):
     """An input-layout table: recorded values, or a buffer or runtime selection read at runtime extents (``floor``: a
     buffer's stated one; a selection's recorded source holds every entry it reads)."""
+    source = term.Table(op.attrs.get("table"))
     if "table_value" in op.attrs and not {"table_selection", "buffer"} & op.attrs.keys():
         table = op.attrs["table_value"]
-        return term.Const(() if isinstance(table, (int, float)) else x.labels, table, table=op.attrs.get("table"))
+        return term.Const(() if isinstance(table, (int, float)) else x.labels, table, table=source)
 
     def value(ctx, whole=False):
         import torch
         return _constant(op, torch.empty((), dtype=ctx.dtype), ctx, whole)
 
     return term.Buf(x.labels, value, floor, None if "buffer" in op.attrs else op.attrs.get("table_value"),
-                    whole=lambda ctx: value(ctx, True), table=op.attrs.get("table"))
+                    whole=lambda ctx: value(ctx, True), table=source)
 
 
 def slot_rows(shape, features: list[int], values=None) -> int:
