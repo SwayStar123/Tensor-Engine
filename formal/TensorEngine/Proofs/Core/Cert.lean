@@ -13,7 +13,7 @@
    proved only of the classification code, not against the term's value; trusted: the label sorts and their placement
    on the inputs' axes, the whole-axis selections and the declared lookup encodings),
    `odd` (none without a term; else `decideOdd_spec`, `Scalar.mem_oddSlots_some`: the parity table's, not the
-   term's value; trusted: the table's function parities and that the kernel keeps them),
+   term's value; its rules are `Interval.parity_sound`'s, over ℝ; trusted: that the kernels keep them),
    `law`, `mapped` and `split` are Python analyses it trusts, as is each `prog` being the op's term (the encoder) and
    the kernel keeping the value laws the term decisions read (`Scalar.CopyLaw`, `Scalar.Sample.Equation`).
    `Desired` and `Rebuilt` account for each member by rows, an attained scale or a reported premise.

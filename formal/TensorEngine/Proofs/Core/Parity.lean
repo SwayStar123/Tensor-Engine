@@ -12,39 +12,38 @@ namespace TensorEngine.Core.Interval
 
 /-- What a parity says of a real jet's value function. -/
 def ParRel (F : ℝ → RJ) : Parity → Prop
+  | .zero => ∀ z, (F z).v = 0
   | .odd => ∀ z, (F (-z)).v = -(F z).v
   | .even => ∀ z, (F (-z)).v = (F z).v
   | .unknown => True
 
 lemma apply_rel {F : ℝ → RJ} {A : Parity} (g : ℝ → ℝ) {F' : ℝ → RJ} (hF' : ∀ z, (F' z).v = g (F z).v)
     (h : ParRel F A) : ParRel F' A.apply := by
-  cases A <;> simp only [ParRel, Parity.apply] at h ⊢
-  intro z
-  rw [hF', hF', h z]
+  cases A <;> simp only [ParRel, Parity.apply] at h ⊢ <;> intro z <;> simp only [hF', h]
 
 lemma odd_rel {F : ℝ → RJ} {A : Parity} {g : ℝ → ℝ} (hg : ∀ t, g (-t) = -g t) {F' : ℝ → RJ}
     (hF' : ∀ z, (F' z).v = g (F z).v) (h : ParRel F A) : ParRel F' A := by
-  cases A <;> simp only [ParRel] at h ⊢ <;> intro z <;> rw [hF', hF', h z]
-  exact hg _
+  have g0 : g 0 = 0 := by linarith [neg_zero (G := ℝ) ▸ hg 0]
+  cases A <;> simp only [ParRel] at h ⊢ <;> intro z <;> simp only [hF', h, g0, hg]
 
-lemma add_rel {F₁ F₂ F' : ℝ → RJ} {A B : Parity} {op : ℝ → ℝ → ℝ} (hop : ∀ x y, op (-x) (-y) = -op x y)
-    (hF' : ∀ z, (F' z).v = op (F₁ z).v (F₂ z).v) (ha : ParRel F₁ A) (hb : ParRel F₂ B) :
-    ParRel F' (A.add B) := by
-  cases A <;> cases B <;> simp only [ParRel, Parity.add] at ha hb ⊢ <;> intro z <;> rw [hF', hF', ha z, hb z]
-  exact hop _ _
+/-- A sum `x + c·y` (`c = ±1`: add, sub). -/
+lemma add_rel {F₁ F₂ F' : ℝ → RJ} {A B : Parity} (c : ℝ) (hF' : ∀ z, (F' z).v = (F₁ z).v + c * (F₂ z).v)
+    (ha : ParRel F₁ A) (hb : ParRel F₂ B) : ParRel F' (A.add B) := by
+  cases A <;> cases B <;> simp only [ParRel, Parity.add] at ha hb ⊢ <;> intro z <;> simp only [hF', ha, hb] <;> ring
 
 lemma mul_rel {F₁ F₂ F' : ℝ → RJ} {A B : Parity} (hF' : ∀ z, (F' z).v = (F₁ z).v * (F₂ z).v)
     (ha : ParRel F₁ A) (hb : ParRel F₂ B) : ParRel F' (A.mul B) := by
-  cases A <;> cases B <;> simp only [ParRel, Parity.mul] at ha hb ⊢ <;> intro z <;> rw [hF', hF', ha z, hb z] <;>
-    ring
+  cases A <;> cases B <;> simp only [ParRel, Parity.mul] at ha hb ⊢ <;> intro z <;> simp only [hF', ha, hb] <;> ring
 
 lemma parity_rel (ρ : ℕ → ℝ) : Ops.Sound ParRel (jetOps ρ) parityOps where
-  rat _ _ := rfl
+  rat q := by
+    by_cases h : q = 0 <;> simp only [parityOps, h, beq_iff_eq, ite_true, ite_false, ParRel] <;>
+      intro z <;> simp [jetOps, RJ.const]
   pi _ := rfl
   param _ _ := rfl
   var _ := rfl
-  add ha hb := add_rel (op := (· + ·)) (fun x y => by ring) (fun _ => rfl) ha hb
-  sub ha hb := add_rel (op := (· - ·)) (fun x y => by ring) (fun _ => rfl) ha hb
+  add ha hb := add_rel 1 (fun _ => by simp [jetOps]) ha hb
+  sub ha hb := add_rel (-1) (fun _ => by simp [jetOps]; ring) ha hb
   mul ha hb := mul_rel (fun _ => rfl) ha hb
   neg ha := odd_rel (g := (- ·)) (fun _ => rfl) (fun _ => rfl) ha
   sq ha := mul_rel (fun _ => by simp [jetOps, sq]) ha ha
