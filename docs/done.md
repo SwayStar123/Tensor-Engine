@@ -3025,3 +3025,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   declared premise, `hd_` definition, `hr_` regularity, `hf_` engine-decided fact) or sits in a shrink-only per-theorem
   ledger (1,481 theorems, 12,595 hypotheses); `check_hypotheses` fails the rest. The dump walker prints binder names,
   ∧-leaf scopes and sides. `equicorrelated_sum` fully tagged. Unread-claim triage: 5 latent, none read (todo O36.4).
+- **O36 hypothesis gate, piece 2 (2026-12-17).** `hp_` tags checked per side: a premise must be stated at some read of
+  each side of the conjuncts it guards (`side_premises`, `leaf_sides`; one-sided conjuncts wrapped in `Serves.upper` /
+  `Serves.lower`). `equicorrelated_sum`'s upper bound is now unconditional (`Kv + K² max c 0`); its lower bound keeps
+  `0 ≤ c ≤ v`. Its 73 lower rows state alignment, gradient independence or attainment rather than the premise by name:
+  covered in content, checked per read next.
