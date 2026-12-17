@@ -430,7 +430,7 @@ def _polynomial(y, op, read, ctx) -> Law | None:
     poly = {m: c for m, c in folded.items() if c}
     if len(poly) == 1 and len(m := next(iter(poly))) == 1 and m[0] not in entries:
         law = read(atoms[m[0]])
-        return law if poly[m] == 1.0 else law.scaled(poly[m])
+        return law if Fraction(poly[m]) == 1 else law.scaled(poly[m])     # exactly one: the input's law and notes
     laws = {k: read(atoms[k]) for m in poly for k in m if k not in entries}
     sorts = set.intersection(*(set(law.gram) for law in laws.values())) if laws else {t.POSITION}
     if t.POSITION not in sorts:

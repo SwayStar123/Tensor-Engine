@@ -17,7 +17,6 @@ from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import Axis, _Builder, _data_dependent_branch, checked_key_count, trace
 from tensor_engine.model_zoo.torch_models import MLP
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
-from tensor_engine.parameterization import UnitInit
 from tensor_engine.torch_model import GraphModel
 from tests.plants import Plant
 from tests.test_codegen import FrozenHidden, MappedGain, mapped_setup
@@ -133,11 +132,15 @@ def _frozen(pretrained: bool):
     traced = trace(FrozenHidden, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"}, pretrained=pretrained,
                    check=False)
     d = derive(traced.graph)
-    return traced, d, parameterize(d, ADAM, gauge=UnitInit())
+    return traced, d, parameterize(d, ADAM)
 
 
 def _multipliers(pretrained: bool):
+    """A non-unit multiplier set by hand on the frozen ``b.weight``, a pretrained checkpoint's or kept at a fresh init.
+    UnitInit derives a non-unit b.weight multiplier, but its unit factors refuse the pretrained b.bias first
+    (unit_factors / predicted_rms)."""
     traced, d, rules = _frozen(pretrained)
+    rules = {**rules, "b.weight": replace(rules["b.weight"], multiplier=Mono.of(width=-1))}
     return traced.parameter_multipliers(FrozenHidden(64), rules, traced.ratios({"width": 64}), d, 1)
 
 

@@ -7,9 +7,8 @@ import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
-import TensorEngine.Proofs.Core.NetsorCellLead
+import TensorEngine.Proofs.Core.NetsorGate
 import TensorEngine.Proofs.Core.NetsorRowTie
-import TensorEngine.Proofs.Core.NetsorTrainPivots
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.Parity
@@ -358,6 +357,15 @@ namespace TensorEngine.Core.Netsor
 #print axioms cells_ne_pos
 #print axioms cells_equiv
 #print axioms cellLead_ne
+#print axioms Prog.lower_omits
+#print axioms Prog.fwd0_omits
+#print axioms Prog.fwdFree_ro
+#print axioms Prog.ro_omits
+#print axioms Prog.lin0
+#print axioms Prog.pre0_noAtom
+#print axioms Prog.pre0_gate
+#print axioms Prog.train0_noKink
+#print axioms Prog.fwd1_repeat
 end TensorEngine.Core.Netsor
 
 namespace TensorEngine.Programs.GenX.NonSmooth

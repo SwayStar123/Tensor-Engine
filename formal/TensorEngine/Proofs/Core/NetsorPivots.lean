@@ -344,13 +344,20 @@ theorem Prog.pre_cases (d : ℕ) {np nv b : ℕ} {e : Expr} (h : e.pre np nv b =
     exact ⟨k.fn, x, k.fn_continuous, k.fn_abs, k.fn_one_ne, fun _ _ _ => rfl, h⟩
   · exact ⟨id, e, continuous_id, fun y => by simp, one_ne_zero, fun _ _ _ => rfl, h⟩
 
-/-- A Gaussian pre-activation's value at the row is a nonzero linear form of ξ, given positive pivots below. -/
-theorem Prog.lin (hU : p.unshared = true) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {a b : ℕ}
+/-- An initial vector's or forward G-var's coordinate of the init limit row is its pivot times its own coordinate. -/
+theorem Prog.denote_own (hU : p.unshared = true) {a c : ℕ} (hc : c < p.vectors μ + p.forward) (ξ : Fin a → ℝ) :
+    coord ((p.denote μ).row a ξ) c = (p.denote μ).pivotStar c * coord ξ c :=
+  Spec.coord_row _ (fun t ht => Prog.fresh (μ := μ) hU hc t ht) a ξ
+
+/-- A Gaussian pre-activation read at a row map whose vector and forward coordinates are their pivots times their own
+    coordinates is a nonzero linear form of ξ, given positive pivots below. -/
+theorem Prog.lin (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {a b : ℕ}
     (hb : b ≤ p.forward) (hba : ∀ j < b, p.gStage μ.dOut j < a) (hva : p.vecs.length ≤ a)
-    (hpos : ∀ t < p.vectors μ + b, 0 < (p.denote μ).pivotStar t) {e : Expr}
+    (hpos : ∀ t < p.vectors μ + b, 0 < (p.denote μ).pivotStar t) (R : (Fin a → ℝ) → ℕ → ℝ)
+    (hR : ∀ ξ c, c < p.vectors μ + b → R ξ c = (p.denote μ).pivotStar c * coord ξ c) {e : Expr}
     (he : e.gauss p.params.length p.vecs.length b = true) :
     ∃ w : Fin a → ℝ, (∃ j, w j ≠ 0) ∧ ∀ (ξ : Fin a → ℝ) (m : ℕ → ℝ) (s : ℕ),
-      (p.lower μ.dOut e).eval μ (coord ((p.denote μ).row a ξ)) m s = ∑ j, w j * ξ j := by
+      (p.lower μ.dOut e).eval μ (R ξ) m s = ∑ j, w j * ξ j := by
   have hV : p.vecs.length ≤ p.vectors μ := by simp [Prog.vectors]
   have hg : ∀ j < b, p.gStage μ.dOut j = p.vectors μ + j := fun j hj => by
     simp [Prog.gStage, Prog.vectors, show j < p.forward by omega]
@@ -362,8 +369,7 @@ theorem Prog.lin (hU : p.unshared = true) (hκ : ∀ q < p.params.length, μ.κ 
     (fun j hj i hi => by
       rw [hg j hj]
       omega)
-    (fun ξ c => coord ((p.denote μ).row a ξ) c) (fun ξ c hc => ?_)
-  refine Spec.coord_row _ (fun t ht => Prog.fresh (μ := μ) hU (s := c) ?_ t ht) a ξ
+    R (fun ξ c hc => hR ξ c ?_)
   rcases hc with hc | ⟨j, hj, rfl⟩
   · omega
   · rw [hg j hj]
@@ -404,8 +410,9 @@ theorem Prog.pivot_pos (hU : p.unshared = true) (hG : p.gaussFwd = true) (hκ : 
       simp [Prog.gStage, Prog.vectors, show j < p.forward by omega]
       omega
     obtain ⟨F, x, hFc, hFa, hF1, hFe, hxg⟩ := Prog.pre_cases (p := p) (μ := μ) μ.dOut hpre.2
-    obtain ⟨w, hw, hev⟩ := Prog.lin (a := p.vectors μ + k) hU hκ hk.le hba
-      (Nat.le_add_right_of_le (Nat.le_add_right _ _)) (fun t ht => ih t ht (by omega)) hxg
+    obtain ⟨w, hw, hev⟩ := Prog.lin (a := p.vectors μ + k) hκ hk.le hba
+      (Nat.le_add_right_of_le (Nat.le_add_right _ _)) (fun t ht => ih t ht (by omega))
+      (fun ξ c => coord ((p.denote μ).row _ ξ) c) (fun ξ c hc => p.denote_own hU (by omega) ξ) hxg
     refine lt_of_lt_of_eq (integral_sq_lin_pos hFc hFa hF1 hc hw)
       (integral_congr_ae (ae_of_all _ fun ξ => ?_))
     simp only [inpM, le_refl, ↓reduceDIte, hσ, hφ, hFe]
@@ -417,7 +424,8 @@ theorem Prog.ae_not_kinked (hU : p.unshared = true) (hG : p.gaussFwd = true) (h�
     (he : e.kinkFree p.params.length p.vecs.length b = true) (M : (Fin a → ℝ) → ℕ → ℝ) (r : ℕ) :
     ∀ᵐ ξ ∂(stdPi a), ¬ (p.lower μ.dOut e).Kinked μ (coord ((p.denote μ).row a ξ)) (M ξ) r := by
   refine Prog.ae_not_kinked_expr μ.dOut (fun ξ => coord ((p.denote μ).row a ξ)) M r (fun x hx => ?_) e he
-  obtain ⟨w, hw, hev⟩ := Prog.lin hU hκ hb hba hva (fun t ht => Prog.pivot_pos hU hG hκ t (by omega)) hx
+  obtain ⟨w, hw, hev⟩ := Prog.lin hκ hb hba hva (fun t ht => Prog.pivot_pos hU hG hκ t (by omega))
+    (fun ξ c => coord ((p.denote μ).row a ξ) c) (fun ξ c hc => p.denote_own hU (by omega) ξ) hx
   exact ⟨w, hw, fun ξ => hev ξ (M ξ) r⟩
 
 /-- A backward stage is its instruction's G-var. -/

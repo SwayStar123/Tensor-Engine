@@ -2947,3 +2947,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   jets with polynomial envelopes near the compact centres of steps k..K) in place of global `PolyJet`; the polynomial
   rates take uniform-radius `JetBoxes`; `exp_usage_witness` (moment E u₀², gate `u₀ e^{-θ}`) is no global jet, and D_R
   is nonempty for it (`unit_mem_dyckRegion`).
+- H1 batch 5 (2026-12-17): `trace` / `traced` derived from a declared `Surface` (`defn.surface`: the torch function, its
+  op inputs, parameter, dims and the leading roles it hard-codes) checked against the term; delta_rule, hyper_residual,
+  shortconv and stop_gradient's overrides deleted (allowlist 1,096 -> 1,088).
