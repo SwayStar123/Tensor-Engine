@@ -271,11 +271,11 @@ class Do(Expr):
 
 @dataclass(frozen=True, eq=False)
 class Under(Expr):
-    """``e``, a reading that rests on the ``stated`` assumptions (`claims.core.read_under`); ``over`` (one term): the
-    count of the sum they are statements about, if they are. Lean reads ``e``: its model states no assumptions."""
+    """``e``, resting on ``stated`` (`claims.core.read_under`) about a sum over ``over``; ``init_only``: at init only."""
     stated: tuple
     e: Expr
     over: Expr | None = None
+    init_only: bool = False
     python_only: ClassVar[tuple[str, ...]] = ("over",)      # fields `walk(lean=True)` skips
 
 
@@ -429,6 +429,11 @@ def pick(e: Expr, also: Cond | None = None, stated: tuple[Stated, ...] = (), ove
     condition there); ``stated``: what the independent term's sum over ``over`` rests on."""
     trained = TRAINING if also is None else And(also, TRAINING)
     return If(Or(INIT_COHERENT, trained), Term(e, 0), _independent(e, stated, over))
+
+
+def init_under(stated: tuple[Stated, ...], e: Expr, over: Expr) -> Under:
+    """`Under` at init only: training's aligned reading needs none."""
+    return Under(stated, e, over, init_only=True)
 
 
 def broadcast_pick(e: Expr, stated: tuple[Stated, ...] = (), over: Expr = COPIES) -> If:

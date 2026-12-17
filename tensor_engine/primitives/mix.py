@@ -24,11 +24,11 @@ import numpy as np
 
 from ..defn import term
 from ..objectives import CROSS_ENTROPY
-from .. import lineage, provenance, rulelang, rules
+from .. import lineage, measurable, provenance, rulelang, rules
 from ..along import Along, cancelled, fluctuation, of_second
 from ..errors import DerivationError, FirstStepRefused
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS,
-                           VALUES_GRADIENT_INDEPENDENCE, Coherence, Stated)
+                           UNCORRELATED_SUMMED_COORDINATES, VALUES_GRADIENT_INDEPENDENCE, Coherence, Stated)
 from ..capture import averaged
 from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
@@ -36,7 +36,7 @@ from ..graph import Dim, Graph, Tensor, as_dims, exact_count
 from ..lipschitz import OpBound, extent, factor, least
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Absent, Attr, Cat, Change, DeviatingAlong,
                         Deviation, FixedSums, If, Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, SumGains, Under, Var,
-                        activation_gain, aligned_gain, claim, common_part, present, semantics, str_eq)
+                        activation_gain, aligned_gain, claim, common_part, init_under, present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
 from ..index_maps import FREE, IndexMap, Map, at_least, broadcast_extent, extents, position_wise
 from .base import (first_order, ALL, AT_LEAST, EXACT, SCALE, Base, BaseValue, Dependence, OwnGains, Primitive, Sums,
@@ -216,6 +216,12 @@ class Mix(BaseValue, Primitive):
     def own_stated(self, op, assumptions=None):
         return super().own_stated(op, assumptions) + ((ORTHOGONAL_TERMS,) * (not coherent_sum(op, assumptions, OVER)))
 
+    def certificates(self, op):
+        values = op.inputs[1]
+        summed = tuple(range(len(op.attrs["over"]), len(values.dims)))     # pair values also sum over keys: no dim
+        return {**super().certificates(op), UNCORRELATED_SUMMED_COORDINATES: lambda facts, op: (
+            op.attrs.get("keys") is None and measurable.uncorrelated_over(facts, values, summed))}
+
     rule_set = rulelang.RuleSet(
         "mix",
         # coherent at init along some summed dims (weights and values share a random source or correlate along them,
@@ -237,10 +243,11 @@ class Mix(BaseValue, Primitive):
         # claims.COEFFICIENT_GRADIENT, aligned in training, CLT at init (formula: claims.WEIGHTED_SUM_VJP); values:
         # dx_ir = s w_ik g_kr, exactly (claims.WEIGHTED_SUM_VJP), summed over the targets k: aligned in training,
         # independent terms at init
-        backward=(Under((COEFFICIENT_GRADIENT_INDEPENDENCE,),
-                        claim("COEFFICIENT_GRADIENT", grad=G, count=SUMMED,
-                              mean=Sum(VALUES, common_part(SUMMED, Str("gradient_coherence"))), noise=VALUES, factor=K),
-                        SUMMED),
+        backward=(init_under((UNCORRELATED_SUMMED_COORDINATES,), Under(
+                      (COEFFICIENT_GRADIENT_INDEPENDENCE,),
+                      claim("COEFFICIENT_GRADIENT", grad=G, count=SUMMED,
+                            mean=Sum(VALUES, common_part(SUMMED, Str("gradient_coherence"))), noise=VALUES, factor=K),
+                      SUMMED), SUMMED),
                   Under((VALUES_GRADIENT_INDEPENDENCE,), Sum(claim("WEIGHTED_SUM_VJP", grad=G, weight=X, factor=K),
                                                              aligned_gain(Var("targets_size"), Str("gradient_coherence"))),
                         Var("targets_size"))))
@@ -375,7 +382,7 @@ class Mix(BaseValue, Primitive):
         over = {d.name for d in op.attrs["over"]}
         targets = {d.name for d in op.attrs["targets"]}
         count = semantics.quantity(SUMMED, op)
-        common = rules.gradient_common(count, a)       # backward's reading of the same gradient, under its regime
+        common = rules.gradient_common(count, a)       # backward's reading of the same gradient: it states the premise
         for axis in sym.axes[0]:
             grad, dev = (g, sym.devs[1].get(axis)) if axis in over else (sym.centered.get(axis), xs[1])
             cen[0][axis] = None if grad is None or dev is None else mono_max(
