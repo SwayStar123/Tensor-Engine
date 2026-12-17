@@ -8,6 +8,7 @@ import TensorEngine.Ops.ElementwiseVjp
 import TensorEngine.OpsReal.Gelu
 import TensorEngine.Ops.GeluTanh
 import TensorEngine.Ops.Gates
+import TensorEngine.Serves
 open MeasureTheory
 open ProbabilityTheory
 
@@ -835,13 +836,16 @@ def select_forward_scaling : Prop :=
   ∀ (N ξ : ℝ), 0 < N →
     (N ^ ξ) ^ 2 = (N ^ ((1 : ℝ) * ξ)) ^ 2
 
-/-- The backward of a selection of m output entries from n input entries scatter-adds each output gradient into its selected input: n ms(dx) = sum_j (sum_{i: sigma i = j} dy_i)^2. For an injective selection (each entry taken at most once: a range, an integer, a mask, distinct indices, an unbind) n ms(dx) = m ms(dy). The rules read g + (output_size - input_size) / 2, i.e. n ms(dx) = Theta(m ms(dy)); for a selection that may repeat an index its copies' gradients add, so this holds when each entry is taken a bounded number of times (implied by a recorded fixed index table) and there is no cancellation among the copies, the stated premise (`assumptions.REPEATED_SELECTION`, stated whenever the index map may repeat).
+/-- The backward of a selection of m output entries from n input entries scatter-adds each output gradient into its selected input: n ms(dx) = sum_j (sum_{i: sigma i = j} dy_i)^2. For an injective selection (each entry taken at most once: a range, an integer, a mask, distinct indices, an unbind) n ms(dx) = m ms(dy); an entry taken at most r times gives n ms(dx) <= r m ms(dy) (Cauchy-Schwarz over each entry's copies). The rules read g + (output_size - input_size) / 2, i.e. n ms(dx) = Theta(m ms(dy)); for a selection that may repeat an index its copies' gradients add, so this holds when each entry is taken a bounded number of times (implied by a recorded fixed index table) and there is no cancellation among the copies, the stated premise (`assumptions.REPEATED_SELECTION`, stated whenever the index map may repeat).
     Used by: rules.backward (a selection, `Reshape` with `slice`: scatter-add the output gradient into the input).
     Read by (generated): primitives.reshape.Reshape.rule_set.backward. -/
 def select_backward_scatter_identity : Prop :=
   ∀ (m n : ℕ) (σ : Fin m → Fin n) (dy : Fin m → ℝ),
     (n : ℝ) * Ops.meanSquare n (Ops.scatter σ dy) = ∑ j, (∑ i ∈ Finset.univ.filter (fun i => σ i = j), dy i) ^ 2 ∧
-    (Function.Injective σ → (n : ℝ) * Ops.meanSquare n (Ops.scatter σ dy) = (m : ℝ) * Ops.meanSquare m dy)
+    (∀ (hp_injective_selection : Function.Injective σ),
+      (n : ℝ) * Ops.meanSquare n (Ops.scatter σ dy) = (m : ℝ) * Ops.meanSquare m dy) ∧
+    ∀ r : ℕ, Serves.upper (∀ (hp_repeated_selection : ∀ j, (Finset.univ.filter (fun i => σ i = j)).card ≤ r),
+      (n : ℝ) * Ops.meanSquare n (Ops.scatter σ dy) ≤ (r : ℝ) * ((m : ℝ) * Ops.meanSquare m dy))
 
 /-- Exponent reading of `select_backward_scatter_identity` (coefficients generated from the engine). -/
 def select_backward_scatter_scaling : Prop :=

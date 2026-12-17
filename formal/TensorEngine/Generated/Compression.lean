@@ -3,6 +3,7 @@
 import Mathlib.Analysis.Calculus.Deriv.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Ops
+import TensorEngine.Serves
 open MeasureTheory
 open ProbabilityTheory
 
@@ -46,21 +47,22 @@ def block_softmax_derivative_scaling : Prop :=
   ∀ (N γ t : ℝ), 0 < N →
     N ^ γ / N ^ t = N ^ ((1 : ℝ) * γ + (-1 : ℝ) * t)
 
-/-- Weights w over n slots applied to values m + xi_j (xi_j pairwise uncorrelated, mean zero, second moment s^2, in L^2): exactly E[(sum_j w_j (m + xi_j))^2] = (sum_j w_j)^2 m^2 + (sum_j w_j^2) s^2. For a convex combination (w >= 0, sum w = 1) the common part m is kept exactly, the output lies between the smallest and the largest value (no growth), and 1/n <= sum w^2 <= 1 (uniform weights give exactly 1/n). Exponent reading with n = N^size, m = N^mean, s = N^noise and spread weights (sum w^2 ~ 1/n): max(mean, noise - size/2): independent values average down by n^-1/2, a common part does not; sharp weights (sum w^2 ~ 1) would keep the noise (an assumption of the rule).
+/-- Weights w over n slots applied to values m + xi_j (xi_j pairwise uncorrelated, mean zero, second moment s^2, in L^2): exactly E[(sum_j w_j (m + xi_j))^2] = (sum_j w_j)^2 m^2 + (sum_j w_j^2) s^2. For a convex combination (w >= 0, sum w = 1) the common part m is kept exactly, the output lies between the smallest and the largest value (no growth), and 1/n <= sum w^2 <= 1 (uniform weights give exactly 1/n); spread weights (each w_j <= b / n) give sum w^2 <= b / n, so it is Theta(1/n). Exponent reading with n = N^size, m = N^mean, s = N^noise and spread weights (sum w^2 ~ 1/n): max(mean, noise - size/2): independent values average down by n^-1/2, a common part does not; sharp weights (sum w^2 ~ 1) would keep the noise (an assumption of the rule).
     Used by: the pool primitive's forward (a softmax pooling is a convex combination of the block's values, per channel) and the sink_softmax primitive's parameter gradient (the sink logit's gradient is -p_sink times the weighted mean of the weights' gradient over the keys).
     Read by (generated): primitives.pool.Pool.rule_set.forward, primitives.sink_softmax.SinkSoftmax.rule_set.param_activation. -/
 def convex_mean_plus_noise_identity : Prop :=
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    (n : ℕ) (w : Fin n → ℝ) (m s : ℝ) (ξ : Fin n → Ω → ℝ),
-    (∀ j, MemLp (ξ j) 2) →
-    (∀ j j', j ≠ j' → ∫ ω, ξ j ω * ξ j' ω = 0) →
-    (∀ j, ∫ ω, ξ j ω = 0) →
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+    (n : ℕ) (w : Fin n → ℝ) (m s : ℝ) (ξ : Fin n → Ω → ℝ)
+    (hr_memlp_two : ∀ j, MemLp (ξ j) 2 volume)
+    (hp_uncorrelated_copy_gradients : (∀ j j', j ≠ j' → ∫ ω, ξ j ω * ξ j' ω = 0) ∧ ∀ j, ∫ ω, ξ j ω = 0),
     (∀ j, ∫ ω, (ξ j ω) ^ 2 = s ^ 2) →
     ∫ ω, (∑ j, w j * (m + ξ j ω)) ^ 2 = (∑ j, w j) ^ 2 * m ^ 2 + (∑ j, w j ^ 2) * s ^ 2) ∧
-    (∀ (n : ℕ) (w v : Fin n → ℝ) (lo hi : ℝ), (∀ j, 0 ≤ w j) → ∑ j, w j = 1 →
+    (∀ (n : ℕ) (w v : Fin n → ℝ) (lo hi : ℝ) (hd_nonnegative_weights : ∀ j, 0 ≤ w j)
+        (hd_weights_sum_to_one : ∑ j, w j = 1),
       (∀ j, lo ≤ v j ∧ v j ≤ hi) → lo ≤ ∑ j, w j * v j ∧ ∑ j, w j * v j ≤ hi) ∧
-    (∀ (n : ℕ) (w : Fin n → ℝ), (∀ j, 0 ≤ w j) → ∑ j, w j = 1 →
-      ∑ j, w j ^ 2 ≤ 1 ∧ 1 ≤ (n : ℝ) * ∑ j, w j ^ 2) ∧
+    (∀ (n : ℕ) (w : Fin n → ℝ) (hd_nonnegative_weights : ∀ j, 0 ≤ w j) (hd_weights_sum_to_one : ∑ j, w j = 1),
+      ∑ j, w j ^ 2 ≤ 1 ∧ 1 ≤ (n : ℝ) * ∑ j, w j ^ 2 ∧
+      ∀ b : ℝ, Serves.upper (∀ (hp_spread_pooling : ∀ j, w j ≤ b / (n : ℝ)), ∑ j, w j ^ 2 ≤ b / (n : ℝ))) ∧
     ∀ (n : ℕ), 0 < n → ∑ _j : Fin n, (1 / (n : ℝ)) ^ 2 = 1 / (n : ℝ)
 
 /-- Exponent reading of `convex_mean_plus_noise_identity` (coefficients generated from the engine). -/

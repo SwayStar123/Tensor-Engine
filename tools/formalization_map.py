@@ -433,7 +433,7 @@ ASSUMPTION_DISPOSITIONS = {
         "Cauchy-Schwarz upper bound on its size; a supplied CLT reading of it is refused (`solve._check_undecided`). "
         "Attained only while its terms share a mean of their own size, which nothing checks"),
     "position-reduction initialization independence and trained-change coherence":
-        "conditional modelling assumption, not proved: zero-mean initial positions use a square-root count (the rest are read coherent, `provenance.position_mean`: exact for a mean of sign-symmetric data, an upper bound otherwise; that branch has no Lean soundness obligation) and aligned trained changes use the full count",
+        "conditional modelling assumption, not proved, a model gap: `claims.EQUICORRELATED_SUM` holds for every c and the premise picks it (zero-mean initial positions c = 0, aligned trained changes c = v); zero-mean initial positions use a square-root count (the rest are read coherent, `provenance.position_mean`: exact for a mean of sign-symmetric data, an upper bound otherwise; that branch has no Lean soundness obligation) and aligned trained changes use the full count",
     "value-change coherence": "conditional modelling assumption, not proved: a typical reading of an averaged value change; the Lean delta_attend_sound checks the rule given the reading as a hypothesis (the value term at a value-change gain), and a position-shared value change breaks the reading",
     "first-moment forgetting condition": "conditional regime-change assumption — enough post-transition relaxation is required to erase the old first moment",
     "activation change in range": (
@@ -572,7 +572,7 @@ ASSUMPTION_DISPOSITIONS = {
         "certified atlas covers its axes, or summed from its axis groups' rules, and checked at sampled rays' "
         "certificates only, not on the whole cone"),
     "damping_above_roundoff": "conditional modelling assumption — floating-point roundoff and damping are executor choices; its width crossover is reported undetermined",
-    "eigenbasis_diagonal_gradient": "conditional modelling assumption — whether gradient noise exceeds eps in the statistics' eigenbases depends on data and batch; the stale-basis step-two algebra is exact (tested)",
+    "eigenbasis_diagonal_gradient": "conditional modelling assumption, a model gap — the executed statistics are beta2-EMAs refreshed every k steps while the Lean claims use the current gradient's Grams; whether the gradient is diagonal in their eigenbases to within eps depends on data and batch (the stale-basis step-two algebra is exact, tested)",
     "stable_eigenbases": "conditional modelling assumption with a known counterexample — `claims.ROTATED_DAMPING` bounds SOAP's step before its first refresh and, at beta1 = 0, across refreshes (proved); with beta1 > 0 an eigenvalue crossing at a refresh leaves it unbounded (executed witness, tests/test_claims_calculus.py)",
     "depth coherence policy": ("conditional modelling assumption — the init-map prefix bound (HDEPTH) is proved "
                                "for any Adam history only for the gain-free pre-norm ReLU MLP at alpha = 1/2 with "
@@ -1169,7 +1169,7 @@ ASSUMPTION_DISPOSITIONS = {
     "dense gradient support beyond the sample": "conditional structural assumption, not derived — every coordinate of a parameter whose primitives declare full (or a lookup's column) gradient support gets gradient signal on the user's data and at every size (no structural zero in what its applications pair it with, or in its downstream reads); read by the batch law, the range rows and compounding's flush and eps onsets",
     "gaussian entries": "conditional modelling assumption — stored entries i.i.d. Gaussian (exact at a Gaussian init); sets event fractions and stall fractions, not exponents",
     "instantaneous second moment": "conditional modelling approximation — Adam's v read as one step's squared gradient; its EMA's narrower spread is not credited",
-    "linear step-diffusion response": "conditional modelling assumption — step diffusion linear in the filtered first moment (`claims.SDE_STEP_DIFFUSION`), else undetermined",
+    "linear step-diffusion response": "conditional modelling assumption, a model gap — `claims.SDE_STEP_DIFFUSION` proves only the filters' total weights; that a step's lifetime displacement is lr times the update's response times that weight is not modelled, and a non-linear update is undetermined",
     "mean loss": "conditional modelling assumption — the loss is the mean over the step's B tokens",
     "mean-independent rounding": "conditional numerical regime — Connolly-Higham-Mary's Model 4.7 for round to nearest (deterministic, so a model); stochastic rounding needs none",
     "normal-range storage": "conditional numerical regime — stepped values are normal numbers, so the grid spacing is relative (`claims.STOCHASTIC_ROUNDING_VARIANCE` proves the bound under it)",
@@ -1633,6 +1633,8 @@ DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, 
     "probability_space": "the terms are random variables on a probability space",
     "second_moment_average": "v is defined as the average second moment of the terms",
     "off_diagonal_average": "c is defined as the average off-diagonal product of the terms",
+    "nonnegative_weights": "the weights are a convex combination's (a softmax's), so nonnegative",
+    "weights_sum_to_one": "the weights are a convex combination's (a softmax's), so they sum to one",
 }
 REGULARITY_TAGS = {         # `hr_<key>`: key -> why every executed op meets it
     "memlp_two": "executed tensors are finite floats, so every term has a finite second moment",

@@ -64,6 +64,13 @@ theorem spectral_entry_scale_scaling_holds : spectral_entry_scale_scaling := by
 
 
 theorem dual_step_identity_holds : dual_step_identity := by
+  have both : ∀ {A B : Prop}, A → (A → B) → A ∧ B := fun a f => ⟨a, f a⟩
+  refine both ?_ fun one => ?_
+  swap
+  · intro B m n r U V s h
+    have hb := fun b => one (m b) (n b) (r b) (U b) (V b) (s b) (h b).1 (h b).2.1 (h b).2.2.1 (h b).2.2.2
+    exact ⟨fun b x => (hb b).1 x, Finset.sum_congr rfl fun b _ => (hb b).2.2.1,
+      fun D hs hD => Finset.sum_le_sum fun b _ => (hb b).2.2.2 (D b) (hs b) (hD b)⟩
   intro m n r U V s hm hn hU hV
   have hc : Real.sqrt ((m : ℝ) / n) ^ 2 = (m : ℝ) / n := Real.sq_sqrt (by positivity)
   have hcpos : 0 < Real.sqrt ((m : ℝ) / n) := Real.sqrt_pos.2 (by positivity)

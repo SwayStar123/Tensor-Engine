@@ -29,10 +29,10 @@ def weighted_sum_coherent_scaling : Prop :=
     Used by: the mix primitive's forward when the sum is not coherent at init (the products w_i x_i are odd under some random source, so E[w_i x_i] = 0: `provenance`), and the multi-stream residual's branch gradient at init (CLT over the streams).
     Read by (generated): primitives.mix.Mix.rule_set.forward, primitives.hyper_residual.HyperResidual.rule_set.backward. -/
 def weighted_sum_orthogonal_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    (n : ℕ) (s : ℝ) (u : Fin n → Ω → ℝ),
-    (∀ i, MemLp (u i) 2) →
-    (∀ i j, i ≠ j → ∫ ω, u i ω * u j ω = 0) →
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+    (n : ℕ) (s : ℝ) (u : Fin n → Ω → ℝ)
+    (hr_memlp_two : ∀ i, MemLp (u i) 2 volume)
+    (hp_orthogonal_mixed_terms : ∀ i j, i ≠ j → ∫ ω, u i ω * u j ω = 0),
     ∫ ω, (s * ∑ i, u i ω) ^ 2 = s ^ 2 * ∑ i, ∫ ω, (u i ω) ^ 2
 
 /-- Exponent reading of `weighted_sum_orthogonal_identity` (coefficients generated from the engine). -/
