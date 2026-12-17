@@ -104,4 +104,17 @@ def jet (s : Step) (prog : List Node) : Jet :=
     | _ => #[]
   (tape.back?.map Prod.snd).getD (unknownJet s)
 
+/-- Node `n` at index `k` reads nothing that moves: its operands earlier, its slot unmoved, its table fixed, or, without
+    operands, a constant, a draw or the state. -/
+def stillAt (s : Step) (n : Node) (k : Nat) : Bool :=
+  n.args.all (· < k) && match n.op with
+    | .input i _ | .param i _ => !s.moved.getD i true
+    | .leaf _ fixed => fixed
+    | .const _ | .draw | .mask | .epsilon | .relation .. | .state => true
+    | _ => !n.args.isEmpty
+
+/-- Nothing the program reads moves, so its output does not change whatever its divisors (`Sample.still_sound`). -/
+def still (s : Step) (prog : List Node) : Bool :=
+  prog.zipIdx.all fun (n, k) => stillAt s n k
+
 end TensorEngine.Core.Scalar

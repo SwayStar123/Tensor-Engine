@@ -1713,9 +1713,14 @@ class Primitive:
         defn = term_for(self, op)
         if defn is None:
             raise NotImplementedError(f"onset: no change rule for op kind {self.kind!r}")
+        if not core.available():
+            return True     # no verified step: it may change
+        step = jet(op, defn, z0, pz0, d, z1, dp)
+        if step.still:
+            return False
         if not (self.divisor_nonzero(op, z0) and self.divisor_nonzero(op, z1)):
             return True
-        return jet(op, defn, z0, pz0, d, z1, dp).changes
+        return step.changes
 
     def divisor_nonzero(self, op: Op, z: list[bool], step=None) -> "bool | torch.Tensor":
         """Whether each divisor is nonzero in exact graph arithmetic under `ZERO_PRODUCTS`, or in the executed

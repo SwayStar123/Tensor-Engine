@@ -86,7 +86,10 @@ def base_value(y, op, bases, floored):
     entries = r.entries
     if entries is None:
         return None
-    gain = abs(math.prod(g.resolve(None) for g in r.gains if isinstance(g, t.Const))) / math.sqrt(entries)
+    gains = [g.value for g in r.gains if isinstance(g, t.Const)]
+    if any(map(callable, gains)):
+        return None     # a gain set at execution has no static value
+    gain = abs(math.prod(gains)) / math.sqrt(entries)
     if not floored(op):
         return Base(gain, EXACT)
     x = bases[r.source.index]

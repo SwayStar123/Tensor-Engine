@@ -185,9 +185,6 @@ class Softmax(Primitive):
     def backward_zero(self, op, z, pz):
         return [False] * len(op.inputs), None
 
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
 

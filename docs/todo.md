@@ -58,8 +58,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       reads); `_corpus_ops` checks each case/op at its first run only; the exe re-tabulates each node on output.
   - Primitive (`primitive_calculus/`): stage 1 (Defn IR, six kinds) landed (#753); the remaining kinds land in groups;
     stage 2 (certified moments) running. Shipped bugs in hand-written rules are fixed by the ported kind, not patched.
-    - Sinkhorn has no term: an unrolled normalisation chain makes the core's `reads` exponential in `iters` (x4 per
-      iteration, each normalise reads its input twice). It needs memoised `reads` in the core or a bounded scan term.
+    - Sinkhorn's later sums y / (sum y + eps) are `bounded=False` (shipped: True): the core's `reads.norms` must see a
+      positive normalisation. Until then a Sinkhorn with n ∝ width is undetermined (shipped: derived).
+    - The divisor guard proves a softmax row positive only as the whole program, and an execution-set eps (a callable
+      `Const`) reaches the core with unknown sign: Sinkhorn's `divisor_nonzero` is False.
+    - `defn.diff._unit` sees only fixed extents: a growing dim of base size 1 gets gradient order 1, false at its base.
+    - `Steady` (`Core/ScalarJet.lean`) overlaps the fully specified `Equation` arms: narrow it to the partial ones.
+    - `defn.lipschitz` bounds no sum and no divisor without a fixed floor: Sinkhorn's Lipschitz stays hand-written.
+    - `test_precision_accumulation`'s kind sets are stale (`termed - declaring == {"act"}`; sinkhorn listed overriding).
     - `combine` keeps a floor through `add`/`cat` when one operand is raw: keep it only when the other is fixed.
       The `signals_sound` floor statement is provenance only; the drop rule is guarded by a test alone.
     - Without the core, contract's key view refuses every attention model (naming the core): narrow it to plain rows.
@@ -1846,6 +1852,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 ## Verification (Lean)
 
 Detail: `formalization.md` "Open work by todo item", one heading per number.
+- **Cut labels.** Prove every `sel` on a path from an arc's operands has its label in `besides` (`Core/Term.lean`;
+  `wholeDims` / `cutKept` rely on it, unproved).
 - **Zero moving leaf.** `ScalarJet.propagate` makes a zero-sign leaf nil whatever its `fixed`; gate it on `fixed` (latent:
   no moving buffer is recorded, so none starts at a known 0).
 - **Onset recurrence in the core (time-calculus stage 1).** `staircase_feedback` (`Proofs/Core/TimeStep.lean`):

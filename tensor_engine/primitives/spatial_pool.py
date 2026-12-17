@@ -197,9 +197,6 @@ class SpatialPool(Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # an average or a max: positively homogeneous of degree one
 
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     sums = Sums.NONE  # a max, or an average over a fixed window of fixed spatial dims: no scaling axis
 
     @staticmethod

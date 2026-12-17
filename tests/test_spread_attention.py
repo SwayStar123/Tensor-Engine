@@ -340,6 +340,7 @@ def _sinkhorn_graph(count: dict[str, int]):
     return g
 
 
-@pytest.mark.parametrize("count, stated", [({"width": 1}, True), ({}, False)])
+# n on its own axis: n ∝ width falls outside the rules' ray domain (its rows count grows and so does W_res's sum)
+@pytest.mark.parametrize("count, stated", [({"streams": 1}, True), ({}, False)])
 def test_sinkhorn_states_the_rate_over_a_growing_count(count, stated):
     assert (KEY_COUNT_SCORE_RATE in derive_for(_sinkhorn_graph(count), SGD).stated) is stated

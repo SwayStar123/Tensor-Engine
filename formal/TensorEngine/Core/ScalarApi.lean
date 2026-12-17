@@ -110,7 +110,7 @@ def jets : Parser String := do
     throw "invalid jet slots"
   let j := jet s p.nodes
   let dead := (List.range n).map fun i => bit (!j.live.contains i)
-  return String.join (bit j.now :: bit (!j.same) :: dead)
+  return String.join (bit j.now :: bit (!j.same) :: bit (still s p.nodes) :: dead)
 
 def affinity : Parser String := do
   let p ← program
