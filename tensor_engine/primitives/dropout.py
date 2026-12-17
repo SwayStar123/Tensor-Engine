@@ -29,7 +29,7 @@ from ..lipschitz import factor, scaled
 from ..defn import rules as exponents
 from ..defn.mask import Inverted, NOISE_CHANNEL, masked
 from ..defn import pointwise, term
-from .base import (CARRIES, NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, rescaled,
+from .base import (NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, rescaled,
                    weights_logits)
 
 Per = Literal["coordinate", "example"]
@@ -45,7 +45,6 @@ class Dropout(Primitive):
     kind = "dropout"
     sums_operands = False
     unit_constant = False
-    first_step_profile = CARRIES  # `Stat.profile`: a per-coordinate mask
 
     def entry_floor(self, op, floors):
         return NONNEGATIVE if floors[0] else None       # a sign-preserving mask: kept entries scale, dropped ones are 0

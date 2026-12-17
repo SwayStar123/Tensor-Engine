@@ -35,8 +35,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
 - **R10 Calculus engine (owner, 2026-12-11).** Move per-case code and proofs into calculi proved once (CLAUDE.md
   "Calculus first"); each stage deletes what it replaces, tests included. Research: `origin/pro-answers:results/research/`.
-  - **Term value semantics (lead sms0kc, building; build against this).** `Core/TermEval.lean` (interface on
-    `claude/term-value-semantics-sms0kc` until it lands): `Valued` = `Term` + per-node `Val` (leaf source
+  - **Term value semantics (lead sms0kc; group 1 landed, build against this).** `Core/TermEval.lean`: `Valued` = `Term` + per-node `Val` (leaf source
     `param`/`factor`/`buffer`/`lit q`, reduction `how`); `Env α` (label extents, inputs, supplied leaves, draws);
     `Valued.eval env : Tensor α` (`Tensor α := Coord → α`, a node reads only its labels), `cotangents env dy`,
     `vjpInput env dy i`, `vjpLeaf env dy n`; `evaluable` decides coverage. Generic over `Num α`: Float
@@ -44,8 +43,20 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     where every `co` is differentiable). Groups: (1) input, leaf, draw, stop, ein, co, red sum/mean; (2) move, table,
     pred, red max/prod; then the term on each certificate op line, then `compileTerm`. Out: sel (a data-dependent
     support), fold/rec along a growing axis, opaque, masked (−∞ is not a real).
+    - `cl-136-r3-norms`' `DTerm` (`Core/NetsorTerm`, `defn/netsor_row.py`, the certificate's `dt`) is a second term
+      language with its own VJP: retire it once `compileTerm` reads `Valued`.
+    - `primcheck_term`'s `valuesWith` tabulation equals the proved identity instance by a prose argument (`nodeOk`
+      reads); `_corpus_ops` checks each case/op at its first run only; the exe re-tabulates each node on output.
   - Primitive (`primitive_calculus/`): stage 1 (Defn IR, six kinds) landed (#753); the remaining kinds land in groups;
     stage 2 (certified moments) running. Shipped bugs in hand-written rules are fixed by the ported kind, not patched.
+    - Sinkhorn has no term: an unrolled normalisation chain makes the core's `reads` exponential in `iters` (x4 per
+      iteration, each normalise reads its input twice). It needs memoised `reads` in the core or a bounded scan term.
+    - `combine` keeps a floor through `add`/`cat` when one operand is raw: keep it only when the other is fixed.
+      The `signals_sound` floor statement is provenance only; the drop rule is guarded by a test alone.
+    - Without the core, contract's key view refuses every attention model (naming the core): narrow it to plain rows.
+    - Grouped and score_bias keep hand `predict`/`sum_rule`: the term reading refuses (no grouped law; a gradient read
+      through score_bias's Pred table).
+    - keymask's one-key window cap and sink_softmax's causal mask are not exercised by the term corpus.
     - `mul.index_map`'s zero-gate (a product gated by a structurally zero part certifies no read) belongs in `defn/reads`
       or the core, not in a wrapper override.
     - Offset/scale recorded tables of lower rank fall to the "buffer" encoding: confirm its precision or fix it.
@@ -413,7 +424,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     |---|---|---|---|---|---|
     | Measurement runs (conformance cases, lineage growth MC, damped, copy_sum, fused, liveness) | ~21 | – | per-case mutants 3.8 (review done); lineage growth MC 1.6–2.3 if the core certifies its rows; init-law axes 0.6 | – | damped per eps transform class 0.85; tangent pilot, attnres xfail 0.5 |
     | Rulecheck (corpus, kinds, model, attributes, wrappers) | 10.6 (corpus rows interim) | 10.6 | – | – | – |
-    | Derivations, top files (golden, replica coverage, positivity, generality, hdit, prereg, lint) | ~19 | – | – | replica `derived` per model 2.5–3 (pickle fix pending); hdit, zoo, HF traces 0.8 | prereg fixed point 0.35 |
+    | Derivations, top files (golden, replica coverage, positivity, generality, hdit, prereg, lint) | ~19 | – | – | replica `derived` per model 2.5–3 (release replica derives now cached: DeepSeek's second derive 268 → 2 s); hdit, zoo, HF traces 0.8 | prereg fixed point 0.35 |
     | Experiment audits, Monte Carlo of closed-form nulls | ~2.1 | – | softmax_change audit 1.6 (in review); tail audits of `experiments/` 0.9 | – | – |
     | Lean builds and exe runs | ~3.2 | – | map release render 0.35 | primcheck keyed on inputs 1.4 (unchanged inputs only) | quad references 0.35 |
     | Plants | 3.2 | – | soundness probes duplicating `test_soundness` 0.4 | – | act_corr_bound clean input, measurement builds 0.35 |
@@ -425,15 +436,32 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     by weight, a deletion left the 11 GiB `test_formalization_map` stranded until the end, +700 s), experiment
     audits (−1.45 ks rows), tail audits of `experiments/` code (11 files, −1.15 ks rows), the witness-row audit merged
     into one derivation per configuration (rows moved; the cut shows at the next `--record-times`), per-case mutants
-    and `softmax_change_audit` (−4.8 ks rows; a case's allowance must stay below the 1/2 shift, planted). Tail by
+    and `softmax_change_audit` (−4.8 ks rows; a case's allowance must stay below the 1/2 shift, planted), release replica
+    derives cached (they pickle and leave their argument untouched; the rows shrink at the next `--record-times`). Tail by
     category (60-file stratified sample): 38 % unique rule behaviour, 28 %
     API / tooling / generator currency, 15 % refusals: only ~2 ks is a removable class. Derivations are 42 % of tail
     work and almost all distinct (14 of 773 inputs repeat across files). After the hand-written rules go, ~83 ks
-    remains; this plan reaches ~66 ks; ≤ 50 ks needs faster derivations (engine lead). Open: granularity conformance
-    judges with `coord.fit_passes` / `law_fit`, whose error rate nothing checks now (closed form missing);
-    `ConformanceCase`'s 1/2 allowance bound is the deleted mutants' shift, not a derived gap.
+    remains; this plan reaches ~66 ks; ≤ 50 ks needs faster derivations (engine lead).
+    Engine speed (2026-12-16, byte-identical goldens, certificates and `claims_read`): base → now, MLP 0.39 → 0.36 s,
+    GPT 3.97 → 2.91, readout stack SGD 3.68 → 3.05, Llama 7.82 → 4.11, HDiT 25.5 → 15.3, DeepSeek V4.1 dual 371 → 231,
+    Kimi K3 HyperP 1,453 → 537. HiGHS is 3–7 %, not a main cost. Kimi now: whole-graph `_sweep` 49 % (2,033 sweeps,
+    each one moving pass and one confirming pass; callers: ray evaluations of the coupled step, onset `state`, each
+    block's `earliest_layer`, a whole-graph sweep per block with every op outside it held); `_couplings`' stage LPs are
+    distinct and cold (certificates hold their duals). Next: skip the confirming pass where every stream op read its
+    final change (draft `cl-confirm-pass`, untested); then sweep only a block's ops in `earliest_layer`.
+    Open: granularity conformance judges with `coord.fit_passes` / `law_fit`, whose error rate nothing checks now
+    (closed form missing); `ConformanceCase`'s 1/2 allowance bound is the deleted mutants' shift, not a derived gap.
+    Rulecheck narrowing (rule-model retirement step 1) waits: the strict checker certifies 190 of 835 coefficients on
+    40 golden cases (MLPs all, transformer and MoE none: desideratum coverage, unstated premise, propagation share,
+    init coherence), so a Python/Lean rule mismatch on an uncertified row fails nothing; `backward` /
+    `param_activation` (the gradient behind lr and ε) are never replayed, and ~45 frontier graphs have no golden.
+    Narrow after R0 closes those blockers and the frontier graphs carry certificates.
   - **O38 No new per-kind hooks.** 42 kinds override 30+ hooks; `primitives/` +42% (16.6k -> 23.6k). A check refusing
     new hook names; per-kind logic goes into the Defn.
+    Fixed-table statistics in `laws._polynomial` (fails `test_every_primitive_defines_the_required_rules[scale]`
+    since predict moved to the term): exact for a table times an input of equal per-coordinate variance, wrong
+    after an upstream table (x t / t read as independent: 7.0 vs 3.94 measured) or beside an input's mean (an
+    offset's cross term); needs a per-coordinate variance profile and a mean in `Law`.
     Open (H1 gradient_order): `diff.tangent` seeds piecewise-constant `Co` (comparisons, sign, round) and one-hot ids
     as differentiable, so `gradient_order` reads 1 there (pre-existing).
     `term._walk` omits `Red.first` (a masked max's eligibility mask; pre-existing).
@@ -698,8 +726,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     step one.
   - **O22 First-step change after a zero-init branch (archfuzz, owner: PR 489's lead).** A readout's first change
     reads its input at init (n^-1/2), not the grown branch's n^0 (measured -0.24); no first-step change reading is
-    derived (`TRANSIENT_PROPAGATION` orders are not bounds); at the training gradient scale its first-pass gradient
-    reads y at its trained size (n^0, measured n^-1/2). Strict xfails per row (`test_conformance.py`).
+    derived (`TRANSIENT_PROPAGATION` orders are not bounds). Strict xfail on the row (`test_conformance.py`).
   - **O23 Crossovers between a change rule's alternatives (archfuzz, owner: PR 489's lead).** The ReLU MLP fixture's
     up / down first-step changes measure -0.4 against 0: own-update and propagated terms cross at fixed counts near
     10-60x the base width; no constant is derived. Strict xfails on the two rows (`test_archfuzz_fixtures.py`).
@@ -1216,16 +1243,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
-- **A non-lazy premise the onset recurrence refutes stays stated.** On readout_stack/SGD where outer outgrows inner,
-  `onset.orders` keeps the stream gradient and start change at their init order at every step (steady never reached,
-  `unattained_delta`), yet "non-lazy tensor at merge / mid.down / W_a" are stated, not refuted (findings_log
-  2026-12-16). Refute a non-lazy premise whose recurrence fixed point sits below its steady order.
-- **Steady readings of measured later steps.** `experiments/coord_check_axes.py` and `experiments/release/coord.py`
-  read delta rows at `exponent_at` after a few steps; where the onset recurrence never reaches the steady order they
-  misread as the joint-ray experiment did; read them at `onset.orders`' step.
-- **`bounds._init_gradients` floors at the init exponent**, not the init reading's scale through `engine_slope`
-  (laxer or stricter near an init crossover); its earliest-layer selection still reads the training scale; an
-  unsettled init reading (readout_into_stack/Adam, `EPS_DAMPED_ONSET`) gives no floor and keeps the steady comparison.
+- **Non-lazy premises past a width-growing horizon are stated without it.** readout_stack's lr / init / eps / decay
+  rest on non-lazy tensors whose change `Orders.first` never reaches at a fixed step (findings_log 2026-12-16); state
+  the horizon (steps growing with the width) as a premise of the coefficients that read them, or refute the premise in
+  the fixed-step limit. Decide which limit the rules claim before changing either.
+- **Later-step change rows read the steady order.** `conformance` at `step` > 1, `experiments/release/coord.py` and
+  `experiments/coord_check_axes.py` compare a cumulative change with `Derivation.delta` without `onset.orders`; no
+  gated row differs today (findings_log 2026-12-16), but nothing guards one whose steps 1..k read below steady.
+- **The step-1 gradient check's allowance hides departures under 0.25.** A wrong step-1 rule 0.3 off passes at
+  conformance sizes where a finite-size term moves the slope (readout_stack: -0.39 against -0.5); a certified
+  finite-size term (`act_derivative_rms` at `predicted_rms`) would let the band shrink where it is derived.
+- **Unsettled init reading: leftovers.** `bounds`, `damped_bounds` and `eps_crossed` still run for rows left
+  undetermined; update rows measured at no first step become undetermined there instead of raising; no test covers
+  own, damped or forward rows on that path. Callers passing `gradient_scale="init"` at step 1 pass a no-op.
 - **A rule reading a stated coefficient through its gradient is unqualified.** Qualify a rule by the premises of every
   coefficient its rendering reads (seen on readout_stack/SGD's mid.up lr while mid.down was a kept product; since the
   zero-init depth fix its joint rules are certified and restrict to the ray's; on that ray the stream gradient stays

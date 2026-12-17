@@ -60,7 +60,7 @@ from .assumptions import (BroadcastMean, OWN_ROW, Checked, FINITE_PRODUCT_MOMENT
                           Verdict)
 from .claims.core import regimes_active
 from .errors import DerivationError, ScaleTooComplex, SearchExhausted, UnlinkedAxes
-from .exponents import ONE, Envelope, Mono, Scale, _groups, is_mono, message, mono_max
+from .exponents import ONE, Envelope, Mono, Scale, _groups, exact_key, is_mono, message, mono_max
 from .bitmask import Registry
 from .graph import AVERAGED, DENSE, LAW_RHO, Dim, Graph, Op, Param, Tensor, along_scale, graph_inputs, total_size
 from .overlap import decide
@@ -1734,7 +1734,25 @@ def built_parts(d) -> list[BuiltPart]:
     through another weight's transpose counts for this one too. Upper-bound reads: streams whose least fixed point
     jumps (`BuiltPart.bounded`, inside `fixpoint.bounded`), ratios past the scale cap (`_relative`,
     `BuiltPart.truncated`; a built sweep past it reads them coarser, `_coarsened`). A use is `capped` where no reading
-    below the whole change fits the cap, or its gradient part or forward built part (which have none) outgrow it."""
+    below the whole change fits the cap, or its gradient part or forward built part (which have none) outgrow it.
+    Once per exact inputs and `_CEILINGS` entry within a `rule_memo` scope (its writes only add entries or lower
+    budgets, so a hit's run wrote nothing); the parts are shared, never mutated."""
+    graph = d.graph
+    same, kept = rule_memo.token(d.assumptions), _CEILINGS.get()
+    ceilings = None if kept is None else kept.get(_ceilings_key(d), {})
+    key = ("built parts", graph, id(same), rule_memo.scales_key(d.scales),
+           tuple((name, exact_key(m)) for name, m in d.evaluated_factors.items()), exponents.scale_context_key(),
+           fixpoint.bounds() is not None, id(kept), None if ceilings is None else frozenset(ceilings.items()))
+    return list(rule_memo.once(key, (graph, same, kept), lambda: tuple(_built_parts(d))))
+
+
+def _ceilings_key(d) -> tuple:
+    """``d``'s entry in `_CEILINGS`: its graph and assumptions but the propagation and the starts it reads grown."""
+    return d.graph, replace(d.assumptions, propagation=None, grown_starts=None)
+
+
+def _built_parts(d) -> list[BuiltPart]:
+    """`built_parts`' computation."""
     from . import rules, solve
     from .primitives import of
     graph, a, scales, factors = d.graph, d.assumptions, d.scales, d.evaluated_factors
@@ -1750,8 +1768,8 @@ def built_parts(d) -> list[BuiltPart]:
     swept = {}
     kept = _CEILINGS.get()
     # (the starts read at their change: only the solve's rows and statements read them, no sweep)
-    unscaled = tuple((name, rule_memo.param_key(s)) for name, s in scales.items())
-    ceilings = {} if kept is None else kept.setdefault((graph, replace(a, propagation=None, grown_starts=None)), {})
+    unscaled = rule_memo.scales_key(scales)
+    ceilings = {} if kept is None else kept.setdefault(_ceilings_key(d), {})
     parts = []
     for use in uses:
         x = use.inputs[0]
@@ -1786,7 +1804,7 @@ def built_parts(d) -> list[BuiltPart]:
                                      for o in graph.ops if o.param is graph.params[name]
                                      and through[o.output] is not None and grad[o.output] is not None)
                     scaled[name] = replace(s, mu=None if built is None else s.mu + built)
-                return tuple((name, rule_memo.param_key(s)) for name, s in scaled.items()), (scaled, truncated)
+                return rule_memo.scales_key(scaled), (scaled, truncated)
 
             def built_sweep(key, scaled):
                 if isinstance(swept.get(key), (ScaleTooComplex, SearchExhausted)):  # failed for an earlier use

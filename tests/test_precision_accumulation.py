@@ -27,7 +27,8 @@ from tensor_engine.assumptions import ALIGNED_MEMBERS, SPREAD_POOLING
 from tensor_engine.primitives.hyper_residual import FIXED_MIXING, conformance_graph as hyper_graph
 from tensor_engine.primitives.mix import ORTHOGONAL_TERMS
 from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
-from tensor_engine.primitives.residual import UNCORRELATED_WRITES, _normalized as residual_normalized
+from tensor_engine.assumptions import UNCORRELATED_WRITES
+from tensor_engine.primitives.residual import _normalized as residual_normalized
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
 from tensor_engine.primitives.route import BALANCED_EXPOSURE, SPREAD_ROUTING, UNCORRELATED_MEMBERS, moe_block
 from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE, conformance_graph as shortconv_graph
