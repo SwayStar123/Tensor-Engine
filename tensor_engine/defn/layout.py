@@ -260,6 +260,8 @@ def _move(op, defn, layouts):
                 if lab.sort == term.POSITION:
                     if size == "infer" and len(ix.axes) == 1 and len(ix.outs) == 1 and ix.axes[0] in axes:
                         size = ("mul", *axes[ix.axes[0]])
+                    if size == "infer":
+                        return None
                     axes[lab] = (_extent(size, axes),)
         if isinstance(ix, term.Aff):
             if ix.axis.sort == term.BATCH or ix.axis.sort == term.FEATURE and ix.window.dim == ix.axis.dim:

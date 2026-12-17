@@ -1041,7 +1041,7 @@ class Primitive:
         Top: no input's scales are retained (`score_clip` keeps no rows)."""
         from ..defn.images import scale_input
         slot = scale_input(op, term_for(self, op), dims)
-        return slot if slot is not None and self.rescaling(op).homogeneous else None
+        return slot if slot is not None and slot in self.rescaling(op).homogeneous else None
 
     def reads_rows(self, op: Op) -> bool:
         """Whether the op reads its lone input, built from token ids, by row lookup: the TP limit then holds that input

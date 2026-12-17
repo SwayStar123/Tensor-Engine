@@ -406,14 +406,21 @@ def _crop(op):
         return None
     ix, x = out.ix, out.args[0]
     src, dst = ix.axis, ix.window
-    if (not isinstance(x, term.Input) or ix.tap is not None or ix.kernel != 1 or ix.stride != 1
-            or src.sort != term.FEATURE or dst.sort != term.FEATURE or dst.dim is None
+    if (not isinstance(x, term.Input) or dst.sort != term.FEATURE or dst.dim is None
             or out.labels != tuple(dst if l == src else l for l in x.labels)):
         return None
+    if (part := interval(ix)) is not None:
+        return (op.inputs[0], x.labels.index(src), dst.dim), src, part
+    return None
+
+
+def interval(ix):
+    """The fractional endpoints of an affine feature crop, before rounding to executed coordinates."""
+    if ix.tap is not None or ix.kernel != 1 or ix.stride != 1 or ix.axis.sort != term.FEATURE:
+        return None
     match ix.lo, ix.hi:
-        case ("mul", -1, ("round", i, a)), ("add", ("round", j, b), ("mul", -1, k)):
-            if (src == i == j == k and isinstance(a, (int, Fraction)) and isinstance(b, (int, Fraction))):
-                return (op.inputs[0], x.labels.index(src), dst.dim), src, (Fraction(a), Fraction(b))
+        case ("mul", -1, ("round", i, a)), ("add", ("round", j, b), ("mul", -1, k)) if ix.axis == i == j == k:
+            return Fraction(a), Fraction(b)
     return None
 
 

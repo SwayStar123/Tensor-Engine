@@ -22,13 +22,6 @@ def _placements(op, defn, ins):
     return lineage.merged(pieces)
 
 
-def _cut(ix):
-    match ix.lo, ix.hi:
-        case ("mul", -1, ("round", a, lo)), ("add", ("round", b, hi), ("mul", -1, c)) if a == b == c == ix.axis:
-            return Fraction(lo), Fraction(hi)
-    return None
-
-
 @dependent
 def _movement(op, defn):
     """Transport named digits through a unary chain. Return the source slots, repeats and cuts.
@@ -47,32 +40,41 @@ def _movement(op, defn):
         if isinstance(ix, term.Bc):
             origins[ix.axis] = None
         elif isinstance(ix, term.Radix):
+            if all(l.sort == term.POSITION for l in (*ix.axes, *ix.outs)):
+                continue
             if any(l.sort != term.FEATURE for l in (*ix.axes, *ix.outs)):
                 return None
             if len(ix.outs) == 1 and len(ix.axes) == 2 and origins.get(ix.axes[1], -1) is None:
                 origins[ix.outs[0]] = origins[ix.axes[0]]
                 repeated.add(ix.outs[0])
             elif ix.axes or ix.outs:
-                if len(nodes) == 2 and transport._positions(src) == transport._positions(defn.out):
+                if len(nodes) == 2 and transport.positions(src) == transport.positions(defn.out):
                     return (), frozenset(), {}
                 return None
+        elif isinstance(ix, term.Cat):
+            return None
         elif ix.axis.sort == term.FEATURE:
             if ix.axis not in origins:
                 return None
             k = origins[ix.axis]
-            if isinstance(ix, term.Aff) and (cut := _cut(ix)) is not None:
+            if isinstance(ix, term.Aff) and (cut := reads.interval(ix)) is not None:
                 cuts[k] = cut
                 origins[ix.window] = k
             elif isinstance(ix, term.Gat) and isinstance(ix.ids, int) and (n := ix.axis.dim.extent):
                 cuts[k] = Fraction(ix.ids % n, n), Fraction(ix.ids % n + 1, n)
             else:
                 return None
+    if not all(l in origins for l in after):
+        return None
     slots = tuple(origins[l] for l in after)
     return slots, frozenset(i for i, l in enumerate(after) if l in repeated), cuts
 
 
 def _moved(op, defn, read):
     x, y = op.inputs[0], op.output
+    # A pure view or repetition must have the core's uniform-fibre witness. A cut has its own image.
+    if transport.image(defn) is None and not any(isinstance(ix, (term.Aff, term.Gat)) for ix in instructions(defn)):
+        return lineage.spread(read, y.dims)
     mapping = _movement(op, defn)
     if mapping is None:
         return lineage.spread(read, y.dims)
@@ -118,7 +120,7 @@ def scale_input(op, defn, dims):
         return out.index
     if isinstance(out, term.Move) and isinstance(out.ix, term.Radix) and isinstance(out.args[0], term.Input):
         src, = out.args
-        if transport._positions(src) != transport._positions(out):
+        if transport.positions(src) != transport.positions(out):
             return None
         if any(l.sort != term.FEATURE or l.dim in (dims or ()) for l in out.ix.axes):
             return None
@@ -126,11 +128,15 @@ def scale_input(op, defn, dims):
         if retained == tuple(l for l in out.labels if l not in out.ix.outs):
             return src.index
         return None
-    if not defn.tape_layout and not any(map(half_pair, instructions(defn))):
+    moves = instructions(defn)
+    resized = any(isinstance(l.extent, tuple) and l.extent[0] == "resize" for l in out.labels)
+    if not (isinstance(out, term.Move) or resized or any(map(half_pair, moves))):
         return None
     if op.output.dims != op.inputs[0].dims:
         return None
-    for ix in instructions(defn):
-        if isinstance(ix, (term.Aff, term.Mod)) and ix.axis.dim in (dims or ()):
+    for ix in moves:
+        if isinstance(ix, (term.Gat, term.Drop, term.Cat)):
+            return None
+        if isinstance(ix, (term.Aff, term.Mod)) and any(l.dim in (dims or ()) for l in _features((ix.axis,))):
             return None
     return 0

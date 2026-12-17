@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 from .. import coordinates, core
-from . import term
+from . import structure, term
 from .memo import fact
 from .reads import feature_labels
 
@@ -43,7 +43,8 @@ def image(defn):
                 step = "stop"
             case term.Fold(step=x):
                 step = "fold"
-            case term.Co(fn="identity", args=(x,)) if t.labels == x.labels:
+            case term.Co(args=(x,)) if (t.labels == x.labels and (act := structure.activation(t))
+                                        and act.preserves_values):
                 step = "identity"
             case term.Co(fn="add", args=(x, term.Const() | term.Buf())) if t.labels == x.labels:
                 step = "offset"
@@ -62,8 +63,22 @@ def image(defn):
     return Image(t, *_query(tuple(steps)))
 
 
-def _positions(t):
+def positions(t):
     return tuple(l for l in t.labels if l.sort not in (term.FEATURE, term.ENTRIES))
+
+
+def _same_positions(source, out):
+    if positions(source) == positions(out):
+        return True
+    if not isinstance(out, term.Move) or not isinstance(out.ix, term.Radix):
+        return False
+    # A row-major view of positions alone, e.g. (B,C,1,1) -> (B,1,C).
+    ix = out.ix
+    if any(l.sort != term.POSITION for l in (*ix.axes, *ix.outs)):
+        return False
+    if tuple(l for l in source.labels if l not in ix.axes) != tuple(l for l in out.labels if l not in ix.outs):
+        return False
+    return (len(ix.axes) == len(ix.outs) == 1 or bool(ix.extents) and all(n == 1 for n in ix.extents))
 
 
 def held_coordinates(op, defn, held):
@@ -73,30 +88,33 @@ def held_coordinates(op, defn, held):
     source, out = view.source, defn.out
     if any(isinstance(t, term.Move) and isinstance(t.ix, term.Mod) for t in term.walk(out)):
         return None
-    if source.labels == out.labels:
+    if not _same_positions(source, out) or len(set(source.labels)) != len(source.labels):
+        return None
+    if not any(isinstance(t, term.Move) and isinstance(t.ix, term.Radix) for t in term.walk(out)):
         return held
-    if (_positions(source) != _positions(out) or any(l.sort == term.STORAGE for l in source.labels)
-            or len(set(source.labels)) != len(source.labels)):
+    if any(l.sort == term.STORAGE for l in source.labels):
         return None
     x, y = op.inputs[source.index], op.output
-    before, after = feature_labels(x, source.labels), feature_labels(y, out.labels)
-    if set(before) == set(after):
-        return tuple(held[before.index(l)] for l in after)
-    # A row-major split or merge of the middle block. Never infer a regroup from equal sizes alone.
-    if not isinstance(out, term.Move) or not isinstance(out.ix, term.Radix) or out.args != (source,):
-        return None
-    lead = next((i for i, (a, b) in enumerate(zip(before, after)) if a != b), min(len(before), len(after)))
-    tail = 0
-    while tail + lead < min(len(before), len(after)) and before[-1-tail] == after[-1-tail]:
-        tail += 1
-    old, new = before[lead:len(before)-tail], after[lead:len(after)-tail]
-    if (list(_digits(out.ix.axes)), list(_digits(out.ix.outs))) != (old, new):
-        return None
-    return coordinates.regrouped(held, lead, tail, tuple(l.dim for l in new))
+    digits = dict(zip(feature_labels(x, source.labels), held, strict=True))
+    for node in term.walk(out):
+        if not isinstance(node, term.Move) or not isinstance(ix := node.ix, term.Radix):
+            continue
+        if not any(l.sort == term.FEATURE for l in (*ix.axes, *ix.outs)):
+            continue
+        # The instruction supplies both digit orders; matching shapes alone say nothing.
+        if not all(l.sort == term.FEATURE for l in (*ix.axes, *ix.outs)):
+            return None
+        old = tuple(digits[l] for l in _digits(ix.axes))
+        new = _digits(ix.outs)
+        grouped = coordinates.regrouped(old, 0, 0, tuple(l.dim for l in new))
+        if grouped is None:
+            return None
+        digits.update(zip(new, grouped, strict=True))
+    return tuple(digits[l] for l in feature_labels(y, out.labels))
 
 
 def _digits(labels):
-    return (d for l in labels for d in l.packed or (l,))
+    return tuple(d for l in labels for d in l.packed or (l,))
 
 
 @fact
