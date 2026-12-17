@@ -1,4 +1,4 @@
-# P489: flip parity of a recurrence (a fixpoint law for the state)
+# P490: flip parity of a recurrence (a fixpoint law for the state)
 
 Goal: extend a proved, executable flip-parity analysis to terms that contain a recurrence. Today the analysis gives a
 recurrence's state and output the parity "mixed" in every key that any input is not fixed in. So a linear-attention or
