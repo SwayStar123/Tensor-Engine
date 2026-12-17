@@ -9,7 +9,7 @@ from typing import Annotated, Literal, get_args
 
 from .. import affine_lineage, lineage, measurable, provenance, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS, FIXED_EPS_PARTICLES,
-                           FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED, NORM_EPS_NEGLIGIBLE, NORMALISER_TAIL,
+                           LAYER_NORM_UNCORRELATED, NORM_EPS_NEGLIGIBLE, NORMALISER_TAIL,
                            SHARED_BATCH_MEAN, Coherence, Stated)
 from ..capture import Law
 from ..checks import Record
@@ -24,8 +24,8 @@ from ..defn import accumulate, normalise as radial, term
 from ..defn import rules as exponents
 from .base import (Accumulation, backward_sum, gradient_formed, init_gain, ANY, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
                    BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, Sums, Tail,
-                   UnsupportedFirstStepError, constant_start, couples_slots, floor_bound, floor_read,
-                   mapped_parameter, passes, refuse_unknown_gain, rescaled, term_for, undeclared, unknown_value,
+                   UnsupportedFirstStepError, constant_start, couples_slots, floor_bound, mapped_parameter, passes,
+                   refuse_unknown_gain, rescaled, term_for, undeclared, unknown_value,
                    use_positions, weight_gradient)
 
 NORM_PROFILE_FLOOR = Stated(
@@ -397,15 +397,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         return tuple(sums)
 
     builders = ("norm",)
-
-    def upstream_stated(self, op, d, optimizer):
-        return (FIXED_NORM_GROUP_ENTRIES,) if undeclared_fixed_extent(op, d.graph) else ()
-
-    def post_solve_premises(self, op, d, readers):
-        from ..solve import refute_premise
-        if reason := _centred_share_failure(op, d):
-            return refute_premise(op, d, BOUNDED_CENTRED_SHARE, reason)
-        return floor_read(op, d, readers) if self.floored(op) else ()
 
     def fixed_sums(self, op):
         # a layer norm without a gain parameter sums to exactly 0 over its one centred feature dim (each group's x -

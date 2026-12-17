@@ -10,7 +10,7 @@ import numpy as np
 from ..defn import movement, term
 from ..defn.memo import term_for
 from .. import lineage, provenance, rulelang
-from ..assumptions import (CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE, REPRESENTATIVE_SELECTION, GradientScale,
+from ..assumptions import (INPUT_PROPORTIONAL_UPDATE, REPRESENTATIVE_SELECTION, GradientScale,
                            Stated)
 from ..capture import join_scaled, leading_indices
 from ..errors import DerivationError, LimitRefusal
@@ -163,14 +163,6 @@ class Concat(Gather, Primitive):
                          MaxOf(Cat(SLICE, Sub(Sum(SLICE, Item("input")), MaxOf(FORWARD)))), SLICE)))
     claims = rule_set.claims()
     assumes = (INPUT_PROPORTIONAL_UPDATE,)
-
-    def upstream_stated(self, op, d, optimizer):
-        """`CONTRACTED_CONCAT_AXIS` where a reader does not contract the joined axis (`contracts_joined_axis`); a concat
-        only on the loss has unit, alike slices (`UNIT_LOSS_GRADIENT`)."""
-        if INPUT_PROPORTIONAL_UPDATE not in self.stated(op):        # a positions concat has no joined feature axis
-            return ()
-        readers = [r for r in d.graph.ops if op.output in r.inputs]
-        return () if contracts_joined_axis(op, readers) else (CONTRACTED_CONCAT_AXIS,)
 
     builders = ("concat",)
 

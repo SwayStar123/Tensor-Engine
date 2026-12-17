@@ -10,7 +10,8 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
                         activation_gain, aligned_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
 from . import term
-from .rules import Transfer
+from .memo import fact
+from .rules import JointCapture, Transfer
 
 
 @dataclass(frozen=True)
@@ -25,6 +26,7 @@ class Transition:
                 and rec.memory in (op.attrs.get("span"), op.attrs.get("memory")))
 
 
+@fact
 def rank_one(t) -> Transition | None:
     """S' = A S + w vᵀ, y = qᵀ S'. An erasure uses the same write w and the same decayed state."""
     if t.reverse or len(t.at) < 3 or len(t.args) != len(t.at):
@@ -223,4 +225,48 @@ def unroll():
     """The write has one path per factor. The transition adds the erasure and decay paths."""
     return Transfer(FORWARD, DELTA, lambda g: Each(GRADIENT),
                    (UNCORRELATED_SCORES, EFFECTIVE_MEMORY, FIRST_ORDER_CHANGE, INTEGRABLE_READ), stated=_stated,
-                    decided=_decided)
+                   decided=_decided, joint=JointCapture.KNOWN)
+
+
+def _self_read_issues(op, transition, inputs):
+    from ..primitives.base import read_through
+    from ..primitives.delta_rule import _held, _kept_path, _unit_key
+    # The radial gradient cancels only with both paths intact (claims.DELTA_RULE_SELF_READ).
+    k = inputs["k"]
+    q_held, k_held = _held(inputs["q"]), _held(k)
+    if not (transition.erase and "beta" not in inputs and None not in (q_held, k_held)
+            and q_held[0] is k_held[0] and q_held[1] == k_held[1] and q_held[2] and k_held[2]):
+        return ()
+    stated = _unit_key(k)
+    if stated is None:
+        return ()
+    read_through(producer for producer, _ in _kept_path(inputs["q"])[0])       # q holds k's values
+    rests = "".join(f" under `{s.name}`" for s in stated)
+    return (f"{op.output.name}: delta_rule reads its unit key {k.name} as its query with no write strength: "
+            f"theta = ||k||^2 = 1{rests}, so o_t = v_t and the read does not depend on the keys "
+            f"(claims.DELTA_RULE_SELF_READ): their gradient is {'negligible' if stated else 'zero'}, and what only "
+            "they read is degenerate",)
+
+
+def _decay_issues(op, inputs):
+    from ..exponents import ONE
+    from ..primitives.delta_rule import _contraction_certificate
+    memory = op.attrs["memory"]
+    if "decay" not in inputs:
+        return ()
+    gate = inputs["decay"]
+    certificate = _contraction_certificate(gate)
+    if memory.le(ONE):
+        return () if certificate is not None else (
+            f"{op.output.name}: delta_rule reads a fixed memory {memory} next to a decay gate whose primitive rule "
+            "establishes no contraction gap: the Theta(1) decay horizon (`EFFECTIVE_MEMORY`) is not certified",)
+    if certificate is not None and certificate.execution_dtype == "float32":
+        return (f"{op.output.name}: delta_rule declares growing memory {memory} next to a decay gate "
+                f"whose primitive rule establishes the float32 contraction gap {certificate.gap:g}",)
+    return (f"{op.output.name}: delta_rule growing memory {memory} is unresolved: the decay gate's "
+            "primitive rule does not establish a contraction gap",)
+
+
+def issues(op, rec, transition):
+    inputs = {slot: op.inputs[x.index] for slot, x in zip(transition.slots, rec.args)}
+    return _self_read_issues(op, transition, inputs) + _decay_issues(op, inputs)

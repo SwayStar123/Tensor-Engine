@@ -1,14 +1,17 @@
 """Sum over a detached selection. The VJP holds it fixed; a finite change can also cross its boundary."""
 from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
 from ..errors import DerivationError
+from ..exponents import ONE
 from ..param_geometry import routed_share
 from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, And, Attr, Cat, Change, Flag, If, Input,
                         Need, Not, Or, Saturate, Str, Sub, Sum, SumGains, Times, Under, Var, activation_gain, claim,
                         present, present_, str_eq)
 from . import term
-from .rules import Transfer
+from .memo import fact
+from .rules import JointCapture, Transfer
 
 
+@fact
 def parts(t):
     """A selected sum, optionally divided by the sum of those same scores."""
     match t:
@@ -123,4 +126,95 @@ def selected(s, v):
     def pull(g):
         yield from s.pull(D_SCORES)
         yield from v.pull(D_VALUES)
-    return Transfer(FORWARD, DELTA, pull, ranks=s.value.index)
+    return Transfer(FORWARD, DELTA, pull, ranks=s.value.index, joint=JointCapture.KNOWN)
+
+
+def issues(op, assumptions, parts_):
+    from ..primitives.route import _rescaled_refused, _unsplit_router, top_base
+    _, _, sel, normalized, floor, _ = parts_
+    reference = (f"route {op.output.name}: k = 1 at the reference renormalises the weight to 1, so the router "
+                 "gets no gradient there (nor along any axis k does not grow with) and its base constants cannot "
+                 "be tuned at the reference; declare a reference k >= 2",)
+    exact = normalized and not floor.value
+    return ((reference if exact and sel.k != ONE and top_base(op) == 1 else ())
+            + _unsplit_router(op, assumptions) + _rescaled_refused(op, assumptions))
+
+
+def upstream(op, d, optimizer, parts_):
+    """Refuse a vanishing denominator; test two-scale selection at the trained ranking scale."""
+    from .. import rules
+    from ..assumptions import BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION, Decided, Decision, NotDerived
+    from ..primitives.route import row_keeping_use
+    from ..rulelang import semantics
+    from ..solve import upstream_params
+
+    score, _, sel, _, floor, _ = parts_
+    scores = op.inputs[score.index].name
+    shrinking = ()
+    if floor is not None and floor.value and any(
+            not ONE.le(semantics.quantity(NORMALIZER, op, [scale])) for scale in (d.forward[scores], d.trained(scores))):
+        # Include every downstream reader's parameters and all upstream parameters of its operands.
+        reached, readers = {op.output}, []
+        for later in d.graph.ops:
+            if reached.intersection(later.inputs):
+                reached.add(later.output)
+                readers.append(later)
+        read = upstream_params([*op.inputs, *(t for r in readers for t in r.inputs)])
+        names = tuple(sorted((read | {r.param.name for r in readers if r.param is not None}) & d.params.keys()))
+        shrinking = (NotDerived(
+            f"coefficients not derived: route {op.output.name}: the selected scores' sum under its "
+            f"normaliser's eps = {floor.value} vanishes on some ray: the weights leave s / S for "
+            "s / eps, which no rule reads", names),)
+
+    reader = row_keeping_use(op, d.graph) if rules.reselects(op) else None
+    r = None if reader is None else d.params.get(reader.param.name)
+    if r is None or optimizer.gradient_coupled_l2_for(r.param, r.geometry):
+        return shrinking
+    t, x = reader.output.name, reader.inputs[0].name
+    if ONE.le(d.forward[t] - d.trained(t) + d.trained(x) - d.forward[x]):
+        return shrinking
+    replaced = () if sel.arg is not score else (Decided(
+        BOUNDARY_AVOIDANCE.name, Decision.UNDECIDED, f"{op.output.name}: two-scale selection would order its "
+        "vanishing margin's ties (not formalised)"),)
+    return shrinking + (BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION) + replaced
+
+
+def reselection(op, d, readers, sel):
+    """The held change must cover the value diameter at every convex-combination reader."""
+    from .. import provenance
+    from ..assumptions import Decided, Decision
+    from ..primitives.keymask import RESELECTION_UPPER_BOUND, RESELECTION_VALUE_SCALE, _selection_readers
+
+    def failed(reason):
+        return (Decided(RESELECTION_UPPER_BOUND.name, Decision.FAILED, f"{op.output.name}: {reason}"),)
+
+    if sel.k != ONE:
+        return failed(f"top-k count {sel.k} is not fixed")
+    if op.attrs["keys"] != ONE:
+        return failed(f"top-k declared key count {op.attrs['keys']} is not fixed")
+    roots = set(d.graph.loss_inputs + d.graph.return_inputs)
+    sums, reason = _selection_readers(op.output, readers, roots)
+    if reason is not None:
+        return failed(reason)
+    if not d.settled:
+        return failed("held change not derived because the derivation is unsettled")
+
+    for output, values in sums:
+        held, scale = d.delta.get(output.name), d.trained(values.name)
+        if held is None:
+            return failed(f"{output.name}: no held change to cover the values' scale {scale}")
+        if not scale.le(held):
+            return failed(f"{output.name}: held change {held} falls below the values' scale {scale} on some ray")
+
+    from ..claims import CONVEX_COMBINATION_DIAMETER      # cited in the reason, read by no rule
+    sources = provenance.upstream_sources(d.graph, op.inputs[sel.arg.index])
+    dependent = [output.name for output, values in sums if sources & provenance.upstream_sources(d.graph, values)]
+    outputs = ", ".join(output.name for output, _ in sums)
+    reason = (f"{op.output.name} at {outputs}: convex combinations over fixed key counts and a held change "
+              "reaching the values' scale. "
+              f"{CONVEX_COMBINATION_DIAMETER.name} bounds the re-selection by the value diameter.")
+    decision = Decided(RESELECTION_UPPER_BOUND.name, Decision.DERIVED, reason + (
+        f" The premise '{RESELECTION_VALUE_SCALE.name}' is stated at {', '.join(dependent)}." if dependent else
+        " The selector and values have disjoint upstream sources: distinct graph inputs read as independent "
+        "(the data law's assumption)."))
+    return (decision, RESELECTION_VALUE_SCALE) if dependent else (decision,)

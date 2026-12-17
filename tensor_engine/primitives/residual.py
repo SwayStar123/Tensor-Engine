@@ -23,7 +23,7 @@ from ..defn import pointwise, term
 from .base import (AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
                    BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment,
                    Primitive, Sums, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, equal,
-                   floor_read, identical_share, key_axis, passes, per_entry_support, rescaled,
+                   identical_share, key_axis, passes, per_entry_support, rescaled,
                    stream_depth_sums, undeclared, unknown_value, use_positions, weight_gradient)
 from .base import forward_accumulation
 
@@ -278,12 +278,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def premise_scale_inputs(self, op, zero):
         return (_initial_stream(op.inputs[0]), op.inputs[0]) if _normalized(op) and _copy_term(op, zero) else ()
 
-    def post_solve_premises(self, op, d, readers):
-        from ..solve import refute_premise
-        if reason := _write_correlation_failure(op, d):
-            return refute_premise(op, d, UNCORRELATED_WRITES, reason)
-        return floor_read(op, d, readers) if _normalized(op) else ()
-
     def init_rows(self, op, over, rows):
         """The stream plus its write (`measurable.Rows.summed`). Normalised, over every feature, with a known nonzero
         step c: the interpolated row h = (1 - c) x + c b has |h|^2 >= ((1 - c)^2 |x|^2 + c^2 |b|^2)(1 - |cos(x, b)|)
@@ -311,14 +305,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
 
     def floor_rows(self, op):
         return op.output.dims if _normalized(op) else None
-
-    def issues(self, op, assumptions):
-        if not _normalized(op) or _floored_end(op.inputs[1]):
-            return ()
-        return (f"{op.output.name}: the branch is not ended by a norm with a positive epsilon (through value-preserving "
-                "ops): `NORMALIZED_STREAM_TRANSPORT` bounds the average of K_l Lambda_l, Lambda_l <= 2 / sqrt(ms + eps_b) "
-                "such a normaliser's local constant; without one it holds only if the branch RMS is bounded below, which "
-                "the engine does not establish",)
 
     def param_stated(self, op: Op) -> tuple[Stated, ...]:
         return (NORMALIZED_STREAM_TRANSPORT,) if _normalized(op) else ()

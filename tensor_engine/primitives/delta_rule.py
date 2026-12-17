@@ -31,7 +31,7 @@ import math
 from itertools import combinations
 
 from .. import coordinates, provenance, rules
-from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, JointLaw,
+from ..assumptions import (ACTIVATION_ALIGNMENT, TRAINED_GAIN_READING, Coherence, JointLaw,
                            Stated)
 from .. import claims as claim_registry
 from ..capture import Law, averaged
@@ -476,9 +476,6 @@ class DeltaRule(Primitive):
     def capture_inputs(self, op, laws, scales):
         return (2,)
 
-    def capture_stated(self, op, laws, scales):
-        return (JOINT_CAPTURE_INDEPENDENCE,) if self.capture_law(op, laws, scales) is not Law.UNKNOWN else ()
-
     @staticmethod
     def delta_rule(graph: Graph, q: Tensor, k: Tensor, v: Tensor, decay: Tensor | None, beta: Tensor | None,
                    name: str, memory: Mono | None = None, erase: bool = True) -> Tensor:
@@ -526,49 +523,9 @@ class DeltaRule(Primitive):
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(scan_rules.unroll, 0))
     claims = rule_set.claims()
 
-    def issues(self, op, assumptions):
-        return self._self_read_issues(op) + self._decay_issues(op)
-
     def coherence_count_dims(self, op):
         # The moment rule's effective memory remains a premise even when the executed horizon grows like the span.
         return (Dim(AVERAGED, self.dependence(op).averaged),)
-
-    def _self_read_issues(self, op):
-        # q and k hold one root's coordinates by equal exact maps, erasing, no write strength, and k's last axis holds
-        # exactly a unit-L2 root's normalised axes (its trailing extents): theta = ||k||^2 = 1, so o_t = v_t
-        # (claims.DELTA_RULE_SELF_READ). The unit root's gradient is the maps' transpose of do/dq + do/dk, which is radial
-        # (nonzero), so the normalisation's pullback annihilates it and the gradient into the norm's input is zero; only
-        # if the gradient passes back along both paths: a cut one (a detached q or k) leaves the other's nonzero term
-        k = op.inputs[1]
-        q_held, k_held = _held(op.inputs[0]), _held(k)
-        if not (op.attrs["erase"] and "beta" not in op.attrs["slots"] and None not in (q_held, k_held)
-                and q_held[0] is k_held[0] and q_held[1] == k_held[1] and q_held[2] and k_held[2]):
-            return ()
-        stated = _unit_key(k)
-        if stated is None:
-            return ()
-        read_through(producer for producer, _ in _kept_path(op.inputs[0])[0])       # q holds k's values
-        rests = "".join(f" under `{s.name}`" for s in stated)
-        return (f"{op.output.name}: delta_rule reads its unit key {k.name} as its query with no write strength: "
-                f"theta = ||k||^2 = 1{rests}, so o_t = v_t and the read does not depend on the keys "
-                f"(claims.DELTA_RULE_SELF_READ): their gradient is {'negligible' if stated else 'zero'}, and what only "
-                "they read is degenerate",)
-
-    def _decay_issues(self, op):
-        memory = op.attrs["memory"]
-        if "decay" not in op.attrs["slots"]:
-            return ()
-        gate = op.inputs[op.attrs["slots"].index("decay")]
-        certificate = _contraction_certificate(gate)
-        if memory.le(ONE):
-            return () if certificate is not None else (
-                f"{op.output.name}: delta_rule reads a fixed memory {memory} next to a decay gate whose primitive rule "
-                "establishes no contraction gap: the Theta(1) decay horizon (`EFFECTIVE_MEMORY`) is not certified",)
-        if certificate is not None and certificate.execution_dtype == "float32":
-            return (f"{op.output.name}: delta_rule declares growing memory {memory} next to a decay gate "
-                    f"whose primitive rule establishes the float32 contraction gap {certificate.gap:g}",)
-        return (f"{op.output.name}: delta_rule growing memory {memory} is unresolved: the decay gate's "
-                "primitive rule does not establish a contraction gap",)
 
     def rescaling(self, op):
         # o = sum_s beta_s (q . Phi k_s) v_s: degree one in q, v, k and beta; the erasure's I - beta k k^T ties k and

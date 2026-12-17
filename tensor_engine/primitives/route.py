@@ -45,10 +45,10 @@ from types import MappingProxyType
 from .. import certified, claims as claim_set, core, provenance, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBER_TAIL, TAIL_CHANCE,
                            TAIL_SHORTFALL, EXPERT_CONTRAST,
-                           JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
+                           PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
                            ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
-                           FIXED_COUNT_ROUTER_UPDATE, RESCALED_ROUTED_UPDATE, TWO_SCALE_SELECTION,
-                           UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, Decided, Decision, GradientScale, JointLaw,
+                           FIXED_COUNT_ROUTER_UPDATE, RESCALED_ROUTED_UPDATE, UNSPLIT_ROUTED_UPDATE,
+                           UNSPLIT_ROUTER_UPDATE, Decided, Decision, GradientScale, JointLaw,
                            NORMALIZER_EPS, NotDerived, SELECTION_BIAS, SPREAD_ROUTING, Stated, Structure,
                            UNCORRELATED_MEMBERS, UNCORRELATED_OWN_CHANGES)
 from ..capture import Law, averaged
@@ -406,50 +406,6 @@ class Route(Primitive):
         unread = f"{op.output.name}: route_flip reads only its upper side (`Claim.unattained`)"
         return spread + tuple(Decided(s.name, Decision.DERIVED, unread) for s in (ROUTE_CROSSING, EXPERT_CONTRAST))
 
-    def upstream_stated(self, op, d, optimizer):
-        """`TWO_SCALE_SELECTION`, with `BOUNDARY_AVOIDANCE` beside it, where the graph keeps never-selected rows at init
-        (`row_keeping_use`), the optimizer steps them by no gradient-coupled L2, and their init reading of the shared
-        input, at its trained scale, vanishes against the ranking's trained scale on some ray (another reader may move
-        that input). Without a selection bias (which decides coarse ties once unequal) boundary avoidance's
-        replacement there is recorded failed: p34 Theorem 8 is not formalised."""
-        shrinking = self.eps_refused(op, d)
-        reader = row_keeping_use(op, d.graph) if rules.reselects(op) else None
-        r = None if reader is None else d.params.get(reader.param.name)
-        if r is None or optimizer.gradient_coupled_l2_for(r.param, r.geometry):
-            return shrinking
-        t, x = reader.output.name, reader.inputs[0].name
-        if ONE.le(d.forward[t] - d.trained(t) + d.trained(x) - d.forward[x]):
-            return shrinking
-        replaced = () if op.attrs["selection_bias"] else (Decided(
-            BOUNDARY_AVOIDANCE.name, Decision.UNDECIDED, f"{op.output.name}: two-scale selection would order its "
-            "vanishing margin's ties (not formalised)"),)
-        return shrinking + (BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION) + replaced
-
-    @staticmethod
-    def eps_refused(op, d) -> tuple[NotDerived, ...]:
-        """With eps > 0, the refusal where the selected scores' sum S (claims.ROUTE_NORMALIZER) vanishes on some ray,
-        at init or trained: there w = s / (S + eps) leaves s / S for s / eps, which no rule reads, so the route's
-        output scale the solve read is not derived. It names every parameter upstream of the route or of an op its
-        output reaches (those ops' own included): a superset of those whose rows read that scale, since one joining a
-        branch the route does not dominate may not. (Stable scores are O(1), so one selected
-        member's S is Theta(1) wherever it does not vanish: its weight's change eps ds / (s + eps)^2 has the rules'
-        exponent ds / S.)"""
-        scores = op.inputs[0].name
-        if not op.attrs["eps"] or all(ONE.le(semantics.quantity(selection.NORMALIZER, op, [scale]))
-                                      for scale in (d.forward[scores], d.trained(scores))):
-            return ()
-        from ..solve import upstream_params
-        reached, readers = {op.output}, []
-        for later in d.graph.ops:
-            if reached.intersection(later.inputs):
-                reached.add(later.output)
-                readers.append(later)
-        read = upstream_params([*op.inputs, *(t for r in readers for t in r.inputs)])
-        names = tuple(sorted((read | {r.param.name for r in readers if r.param is not None}) & d.params.keys()))
-        return (NotDerived(f"coefficients not derived: route {op.output.name}: the selected scores' sum under its "
-                           f"normaliser's eps = {op.attrs['eps']} vanishes on some ray: the weights leave s / S for "
-                           "s / eps, which no rule reads", names),)
-
     @staticmethod
     def route(graph: Graph, scores: Tensor, values: Tensor, over: Dim, top: Dim | Mono, name: str,
               normalize: bool = True, scale: Mono | None = ONE, base_scale: float = 1.0,
@@ -501,14 +457,6 @@ class Route(Primitive):
         refresh_routed_support(graph)
         return out
 
-    def issues(self, op, assumptions):
-        reference = (f"route {op.output.name}: k = 1 at the reference renormalises the weight to 1, so the router "
-                     "gets no gradient there (nor along any axis k does not grow with) and its base constants cannot "
-                     "be tuned at the reference; declare a reference k >= 2",)
-        exact = op.attrs["normalize"] and not op.attrs["eps"]
-        return ((reference if exact and op.attrs["top"] != ONE and top_base(op) == 1 else ())
-                + _unsplit_router(op, assumptions) + _rescaled_refused(op, assumptions))
-
     def capture_law(self, op, laws, scales):
         if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
             return Law.UNKNOWN
@@ -516,9 +464,6 @@ class Route(Primitive):
 
     def capture_inputs(self, op, laws, scales):
         return (1,)
-
-    def capture_stated(self, op, laws, scales):
-        return (JOINT_CAPTURE_INDEPENDENCE,) if self.capture_law(op, laws, scales) is not Law.UNKNOWN else ()
 
     def rescaling(self, op):
         return rescaled(op, {1: 1})        # linear in the values; the scores pinned (a balancing bias may select)

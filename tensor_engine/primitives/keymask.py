@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from typing import Literal, get_args
 
 from .. import provenance, rules, rulelang
-from ..assumptions import BALANCED_EXPOSURE, TYPICAL_MASK_COUNTS, Decided, Decision, Stated
+from ..assumptions import BALANCED_EXPOSURE, TYPICAL_MASK_COUNTS, Stated
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
 from ..defn import term
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
@@ -197,45 +197,6 @@ class Keymask(Primitive):
         # it read, typical
         hidden = (provenance.GRAM_ACROSS_POSITIONS,) if hidden_diagonal(op, assumptions) is not None else ()
         return hidden + (() if all(op.attrs.get("given", (False, False))) else (TYPICAL_MASK_COUNTS,))
-
-    def post_solve_premises(self, op, d, readers):
-        if op.attrs["mode"] != "topk":
-            return ()
-
-        def failed(reason):
-            return (Decided(RESELECTION_UPPER_BOUND.name, Decision.FAILED, f"{op.output.name}: {reason}"),)
-
-        count = op.attrs["count"]
-        if isinstance(count, Dim) and count.size != ONE:
-            return failed(f"top-k count {count.size} is not fixed")
-        if op.attrs["keys"] != ONE:
-            return failed(f"top-k declared key count {op.attrs['keys']} is not fixed")
-        roots = set(d.graph.loss_inputs + d.graph.return_inputs)
-        sums, reason = _selection_readers(op.output, readers, roots)
-        if reason is not None:
-            return failed(reason)
-        if not d.settled:
-            return failed("held change not derived because the derivation is unsettled")
-
-        for output, values in sums:
-            held, scale = d.delta.get(output.name), d.trained(values.name)
-            if held is None:
-                return failed(f"{output.name}: no held change to cover the values' scale {scale}")
-            if not scale.le(held):
-                return failed(f"{output.name}: held change {held} falls below the values' scale {scale} on some ray")
-
-        from ..claims import CONVEX_COMBINATION_DIAMETER      # cited in the reason, read by no rule
-        sources = provenance.upstream_sources(d.graph, op.inputs[1])
-        dependent = [output.name for output, values in sums if sources & provenance.upstream_sources(d.graph, values)]
-        outputs = ", ".join(output.name for output, _ in sums)
-        reason = (f"{op.output.name} at {outputs}: convex combinations over fixed key counts and a held change "
-                  "reaching the values' scale. "
-                  f"{CONVEX_COMBINATION_DIAMETER.name} bounds the re-selection by the value diameter.")
-        decision = Decided(RESELECTION_UPPER_BOUND.name, Decision.DERIVED, reason + (
-            f" The premise '{RESELECTION_VALUE_SCALE.name}' is stated at {', '.join(dependent)}." if dependent else
-            " The selector and values have disjoint upstream sources: distinct graph inputs read as independent "
-            "(the data law's assumption)."))
-        return (decision, RESELECTION_VALUE_SCALE) if dependent else (decision,)
 
     builders = ("keymask",)
 

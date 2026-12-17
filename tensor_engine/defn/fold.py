@@ -3,10 +3,12 @@ from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_WRITES
 from ..rulelang import (K, NOTHING, UPDATE, And, Attr, Cat, Change, Do, Expr, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, StrIn, Sub, Sum, SumGains, Term, Var, claim, present_, str_eq)
 from . import term
+from .memo import fact
 from .rules import Transfer, broadcast
 from .structure import projection
 
 
+@fact
 def write(t):
     """Return a write's branch and optional interpolation weight, sharing the *same* carried state."""
     step = t.step

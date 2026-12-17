@@ -671,7 +671,8 @@ class Primitive:
         derivation (`solve`): a warning that reads no scale or context (anything that does is a rule's, in its rule
         set). Entries may be typed `ParamIssue`s (`NotDerived`, `NotMaximal`).
         Top: no diagnostic."""
-        return ()
+        from ..defn import premises
+        return premises.issues(_out(self, op), op, assumptions)
 
     def regime_reads(self, op) -> tuple[RegimeRead, ...]:
         """Every operand read of this variant, declared or the rule set's (for introspection), with a re-selecting
@@ -855,7 +856,8 @@ class Primitive:
         """Premises this op's rules rest on in the derivation ``d`` under ``optimizer``, carried by the trainable
         parameters upstream of it (`param_stated`), obligations it decided there (`Derivation.decided`) and the
         coefficients its solved scales refuse (`Derivation.issues`)."""
-        return ()
+        from ..defn import premises
+        return premises.upstream_stated(_out(self, op), self, op, d, optimizer)
 
     def premise_reach(self, op: Op, graph) -> tuple[Tensor, ...]:
         """The tensors whose upstream trainable parameters carry `upstream_stated`'s premises: the op's inputs, unless
@@ -865,7 +867,8 @@ class Primitive:
     def post_solve_premises(self, op: Op, d: Derivation,
                             readers: Mapping[Tensor, list[Op]]) -> tuple[Stated | Decided | NotDerived, ...]:
         """Premises and decisions at the solved scales; a failure paired with a refusal replaces that use's premise."""
-        return ()
+        from ..defn import premises
+        return premises.post_solve_premises(_out(self, op), self, op, d, readers)
 
     def contraction_certificate(self, op: Op):
         """A certificate bounding this op's output in a named execution dtype.
@@ -896,7 +899,8 @@ class Primitive:
 
     def capture_stated(self, op: Op, laws: list, scales: dict) -> tuple[Stated, ...]:
         """Premises used by this op's capture-law result, apart from those carried by its inputs."""
-        return ()
+        from ..defn import premises
+        return premises.capture_stated(_out(self, op), self, op, laws, scales)
 
     def unit_l2_over(self, op: Op) -> tuple[tuple, tuple[Stated, ...]] | None:
         """The extents over which the output has unit L2 norm on every input and what that rests on (none: exactly),

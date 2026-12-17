@@ -72,11 +72,6 @@ class StreamMap(Primitive):
         return graph._op(StreamMap.kind, (stream, value), stream.dims, name, stream=start.name, map=found,
                          depth=of(start.producer).stream_depth(start.producer))
 
-    def upstream_stated(self, op, d, optimizer):
-        """`TRANSPORT`, carried by the parameters whose changes pass through the map (`premise_reach`); the stream
-        itself needs none."""
-        return () if op.inputs[1] is op.inputs[0] else (TRANSPORT,)
-
     def premise_reach(self, op, graph):
         """The stream after its block's last update: every write into the stream reaches the map, those after it
         through the next block."""
