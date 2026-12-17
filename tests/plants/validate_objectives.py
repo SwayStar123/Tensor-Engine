@@ -254,6 +254,25 @@ def _module_run(wrong: bool):
     return module_conformance(BiaslessMLP, EXAMPLE, traced, d, rules, ADAM, seeds=MODULE_SEEDS)
 
 
+class BiasedMLP(BiaslessMLP):
+    """`BiaslessMLP` with a readout bias drawn at std 1 (a torch-default bias would not lead W h at these widths)."""
+
+    def __init__(self, width):
+        super().__init__(width)
+        self.down = nn.Linear(width, 8)
+        nn.init.normal_(self.down.bias, std=1.0)
+
+
+def _biased_run(wrong: bool):
+    """`module_conformance` of `BiasedMLP`, ``down.bias``'s init std raised by width with ``wrong``: the trace's init
+    plan must carry a bias's exponent into the model."""
+    traced, d, rules = _traced(BiasedMLP)
+    if wrong:
+        rules = {**rules, "down.bias": replace(rules["down.bias"], init_std=rules["down.bias"].init_std
+                                               + Mono.of(width=1))}
+    return module_conformance(BiasedMLP, EXAMPLE, traced, d, rules, ADAM, seeds=MODULE_SEEDS)
+
+
 class Identity(nn.Module):
     def __init__(self, width):
         super().__init__()
@@ -380,6 +399,9 @@ PLANTS = {
         Plant(lambda: _module_run(True), lambda: _module_run(False),
               fired=lambda result: any(V.fired(checks, MODULE_SIZES) for checks in result.values()),
               silent=_module_clean),
+        Plant(lambda: _biased_run(True), lambda: _biased_run(False),
+              fired=lambda result: any(V.fired(checks, MODULE_SIZES) for checks in result.values()),
+              silent=lambda result: not any(V.fired(checks, MODULE_SIZES) for checks in result.values())),
         *(Plant(misuse, _misused, raises=error) for error, misuse in MISUSES)),
     "tensor_engine.validate:compare": (
         Plant(lambda: _compared(STEEPER), _compared, fired=_mlp_fired, silent=_mlp_clean),

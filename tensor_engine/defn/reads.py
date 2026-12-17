@@ -55,6 +55,31 @@ def _unplaced(defn):
 
 @dependent
 def _encode(op: Op, defn: term.Defn, query="reads.term", *, tiles=None) -> str:
+    return _wire(op, defn, query, tiles, False)[0]
+
+
+def valued(op: Op, defn: term.Defn) -> tuple[str, tuple[term.Label, ...]]:
+    """The term's wire with each node's value data (`Core/TermEvalApi.lean`), and its labels in wire order."""
+    return _wire(op, defn, "term", None, True)
+
+
+def _value(t) -> str:
+    """A node's value data: a leaf's source (a scalar constant exactly), a sum or mean's kind; `_` for none."""
+    if isinstance(t, term.Param):
+        return "p" if t.differential is None else "_"
+    if isinstance(t, term.Fac):
+        return "f"
+    if (isinstance(t, term.Const) and isinstance(t.value, (int, float, Fraction)) and not isinstance(t.value, bool)
+            and math.isfinite(t.value)):
+        return f"c {core._fraction(Fraction(t.value))}"
+    if isinstance(t, (term.Const, term.Buf)):
+        return "b"
+    if isinstance(t, term.Red) and t.groups == 1 and t.how in ("sum", "mean"):
+        return t.how
+    return "_"
+
+
+def _wire(op, defn, query, tiles, values):
     labels: dict[term.Label, int] = {}
     nodes = term.walk(defn.out)
     ids = {id(t): k for k, t in enumerate(nodes)}
@@ -249,8 +274,9 @@ def _encode(op: Op, defn: term.Defn, query="reads.term", *, tiles=None) -> str:
                 shown = visible_keys(op.inputs[i])
                 if shown is not None:
                     masks.append(f"{labels[k]} {int(shown.empty or shown.pairs is None)}")
+    vals = [str(len(nodes)), *map(_value, nodes)] if values else []
     return " ".join([query, str(len(labels)), *map(label, labels), str(len(masks)), *masks,
-                     str(len(body)), *body, str(ids[id(defn.out)]), str(len(xs)), *xs, y])
+                     str(len(body)), *body, str(ids[id(defn.out)]), str(len(xs)), *xs, y, *vals]), tuple(labels)
 
 
 def _weighted_sum(out: term.Term) -> bool:

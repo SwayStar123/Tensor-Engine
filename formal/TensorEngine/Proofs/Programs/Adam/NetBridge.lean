@@ -26,7 +26,7 @@ lemma aTr_b : AdamBatch.aTr 1 = aTr := by
 
 lemma isW_b (k : ℕ) : AdamBatch.IsW 1 k ↔ IsW k := Iff.rfl
 
-lemma matAgree_b : MatAgree (aMat T) (AdamBatch.aMat 1 1 T) (K T) := fun s hs => by
+lemma matAgree_b : MatAgree (aMat T) aTr (fun _ => 1) (AdamBatch.aMat 1 1 T) aTr (fun _ => 1) (K T) := fun s hs => by
   unfold aMat AdamBatch.aMat
   by_cases h : IsW s
   · simp [h, isW_b]
@@ -37,8 +37,8 @@ lemma matAgree_b : MatAgree (aMat T) (AdamBatch.aMat 1 1 T) (K T) := fun s hs =>
     omega
 
 /-- Instruction 3T + 2 (the last forward W use) is the only one whose flag differs, and its direction is unread. -/
-lemma quiet_b : Quiet (AdamBatch.aMat 1 1 T) (AdamBatch.aTr 1) (3 * T + 2) (K T) := by
-  intro j h1 h2
+lemma quiet_b : Quiet (AdamBatch.aMat 1 1 T) (AdamBatch.aTr 1) (· = 3 * T + 2) (K T) := by
+  rintro _ rfl j h1 h2
   unfold K at h2
   have hj : j = 3 * T + 3 := by omega
   subst hj

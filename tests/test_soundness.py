@@ -731,7 +731,7 @@ PLANTED = [
     ("applies_matrix", "linear", "applies_matrix", _plant(False)),
     ("bilinear_score", "residual", "bilinear_score", True),
     ("odd_slots", "act", "odd_slots", _plant((0,))),
-    ("affine", "norm", "affine", True),
+    ("affine", "norm", "affine", _plant(True)),
     ("rescaling", "act", "rescaling", _plant(lambda op: rescaled(op, {0: 2}))),
     ("multiplicative_inputs", "add", "multiplicative_inputs", _plant(((0, 1),))),
     ("multiplicative_inputs", "pool", "multiplicative_inputs", Primitive.multiplicative_inputs),     # the default
@@ -961,10 +961,9 @@ _DIVIDING = {"softmax", "log_softmax", "layer_norm", "rms_norm", "normalize", "d
 # dividing ops whose divisor cannot vanish, and why: their zero, constant and change rules need no guard
 NONVANISHING = {
     "depth_read": "a softmax over unmasked depth logits (max-subtracted: a sum of at least 1) and sqrt(ms + eps)",
-    "feature_reduce": "a mean's entry count",
-    "keymask": "integer position arithmetic only",
     "position_reduce": "a mean's position count",
     "rope": "constant frequencies",
+    "residual": "the normalised variant divides by sqrt(ms + eps); the plain one does not divide",
     "sink_softmax": "its finite sink logit (a trained parameter) is in every row's sum",
     "spatial_pool": "an average's window count",
 }
@@ -1019,14 +1018,23 @@ def _divides(fn, seen, owner=None) -> bool:
     return False
 
 
+def _term_divides(defn) -> bool:
+    """Whether a term divides: a division, reciprocal or reciprocal root, or a mean over its entries."""
+    from tensor_engine.defn.term import Co, Red, walk
+    return any(isinstance(t, Co) and t.fn in ("div", "reciprocal", "rsqrt") or isinstance(t, Red) and t.how == "mean"
+               for t in walk(defn.out))
+
+
 def test_every_dividing_op_guards_its_claims_or_lists_why_its_divisor_cannot_vanish(monkeypatch):
-    """A dividing op (its `run` divides or normalises, found by reading it) is listed in `NONVANISHING`, or none of its
-    zero, constant and change rules claims anything once `divisor_nonzero` proves nothing (each reads the guard, or
-    claims nothing at all, as the sinkhorn's)."""
-    dividing = {kind for kind, p in PRIMITIVES.items() if _divides(type(p).run, set(), type(p))}
+    """A dividing op (its term divides, or for a kind without one its `run` divides or normalises, found by reading
+    it) is listed in `NONVANISHING`, or none of its zero, constant and change rules claims anything once
+    `divisor_nonzero` proves nothing (each reads the guard, or claims nothing at all, as the sinkhorn's)."""
+    sites = _all_sites()
+    termed = {site.op.kind for site in sites if of(site.op).defn(site.op) is not None}
+    dividing = {kind for kind, p in PRIMITIVES.items() if kind not in termed and _divides(type(p).run, set(), type(p))}
+    dividing |= {site.op.kind for site in sites if (d := of(site.op).defn(site.op)) is not None and _term_divides(d)}
     assert set(NONVANISHING) <= dividing, sorted(set(NONVANISHING) - dividing)
     guarded = dividing - set(NONVANISHING)
-    sites = _all_sites()
     for kind in guarded:
         monkeypatch.setattr(type(PRIMITIVES[kind]), "divisor_nonzero", _plant(False))
     for site in (site for site in sites if site.op.kind in guarded):

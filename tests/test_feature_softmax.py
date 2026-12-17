@@ -2,16 +2,13 @@
 with n the dim's size, the executed op, the order-statistic deviation of a top-k selection of
 its weights (the conformance case's expected entries), and the frontend's rejection of an axis it cannot execute."""
 import math
-import re
-from collections.abc import Callable
 from fractions import Fraction as F
-from typing import NamedTuple
 
 import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, MUON, Graph, Mono, Sphere, derive_for, parameterize, rules, torch_ops
+from tensor_engine import ADAM, MUON, Graph, Mono, derive_for, parameterize, rules, torch_ops
 from tensor_engine.claims import BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS
 from tensor_engine.codegen import generate
 from tensor_engine.errors import DerivationError, FrontendError
@@ -20,15 +17,14 @@ from tensor_engine.primitives import of
 from tensor_engine.parameterization import COEFFICIENTS, factor_branches, require_branch, require_factor_branch
 from tensor_engine.primitives.delta_rule import _rounds_to_unit
 from tensor_engine.primitives.feature_softmax import (sharpness_deviation)
-from tensor_engine.primitives.route import MOE_BASE, moe_block
+from tensor_engine.primitives.route import moe_block
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.rules_data import export_rules, load_rules
 from tensor_engine.sde import Undetermined
 from tensor_engine.solve import _growth_limits, check_ray_domain
-from tensor_engine.validate import (SMALL_SIZES, compare, conformance, fired, gate)
-from tests import softmax_change_audit as audit
-from tests.softmax_change_audit import SETTINGS, frozen_input_router, joint_router, tied_router, with_independent_linear
+from tensor_engine.validate import (SMALL_SIZES, compare, conformance, fired, gate, param_uses)
+from tests.joint_router import EMPIRICAL_RAY, SETTINGS, frozen_input_router, joint_router, with_independent_linear
 
 
 N = Mono.of(experts=1)       # a growing member count
@@ -408,7 +404,7 @@ def test_the_derivation_leaves_the_whole_joint_ray_undetermined(extra_axis):
     if extra_axis:
         _with_depth(source)
     d = derive_for(source, MUON)
-    ray = audit.EMPIRICAL_RAY
+    ray = EMPIRICAL_RAY
     assert isinstance(d.ray_refusal(ray), Undetermined)
     assert d.exponent_at("forward", "embed", ray) == d.exponent_at("delta", "p", ray) == d.ray_refusal(ray)
     assert all(not d.ray_refusal(c.weights) for c in d.certificates)
@@ -471,7 +467,7 @@ def test_concrete_graph_model_and_loaded_rules_refuse_the_mixed_ray():
         require_branch(loaded.rules["W_logits"], excluded, ("lr",))
     with pytest.raises(DerivationError, match="outside the rule domain"):
         require_branch(loaded.rules["W_logits"], admitted, ("lr",), reference=excluded)
-    ray = audit.EMPIRICAL_RAY
+    ray = EMPIRICAL_RAY
     assert d.unsound_along(ray) == d.rules_along(ray) == d.ray_refusal(ray)
     assert d.rules_along({"width": F(1)})["mu[W_logits]"] == d.exponent_at("mu", "W_logits", {"width": F(1)})
 
@@ -534,16 +530,6 @@ def test_unrelated_coefficients_and_certificates_remain_on_an_admitted_axis():
     assert fired(compare(d.graph, d, "depth", ratios, data), SMALL_SIZES)
 
 
-@pytest.mark.parametrize("axis", ["width", "ray"])
-@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
-def test_the_change_factor_under_the_logits_own_step_matches_its_conditional_model(optimizer, axis):
-    """An empirical comparison (`softmax_change_audit`): one step of the logits' weight alone moves `joint_router`'s
-    change factor along the width and on the mixed ray by the conditional model's slope, within the band of the seeds'
-    spread and the quadrature's SE, no finite-size allowance (its plants: the self term dropped, a step not following
-    its gradient). The model's cotangent premise is assumed (the readout's cross-entropy breaks it)."""
-    assert not audit.own_change_misses(optimizer, axis), audit.measured(optimizer, axis)
-
-
 def fed_router(logits_input: bool, members) -> Graph:
     """A softmax over ``members`` whose logits are a dense graph input or a matrix use of one."""
     g = Graph()
@@ -579,144 +565,17 @@ def test_sharpness_deviation_is_empty_where_its_correction_is_fixed_and_reads_an
         sharpness_deviation(zero, ADAM, "p", "experts", base={"members": 2, "source": 8, "vocab": 16}, **settings)
 
 
-def own_step_router(logits, also=None) -> Graph:
-    """A softmax over members (growing with the experts) of ``logits(g, x, members)``, x a normalised token embedding
-    over the width, read out by a vocab head; ``also(g, out, logits)`` adds a second reader of the logits."""
+@pytest.mark.parametrize(("detached", "uses"), [(False, 2), (True, 1)])
+def test_a_detached_read_of_a_weight_is_not_one_of_its_gradient_uses(detached, uses):
+    """`validate.param_uses` counts the reads of W its gradient flows through: a tied read marked detached (as the
+    frontend marks a stopped tie) is not one."""
     g = Graph()
-    vocab, members = g.dim("vocab"), g.dim("members", experts=1)
-    x = g.norm(g.linear(g.input("tokens", vocab), g.dim("source", width=1), "embed"), "ln")
-    scores = logits(g, x, members)
-    out = g.linear(g.feature_softmax(scores, members, "p"), vocab, "unembed")
-    g.loss(out if also is None else also(g, out, scores, vocab), CROSS_ENTROPY)
-    return g
-
-
-def _tied_square() -> Graph:
-    """The logits' weight a square matrix read transposed, its other use a detached read (as the frontend marks a
-    stopped tie)."""
-    g = Graph()
-    vocab, members = g.dim("vocab"), g.dim("members")
-    tie = g.linear(g.input("m", members, encoding="dense"), members, "E")
-    tie.producer.attrs["parameter_detached"] = True
-    x = g.norm(g.linear(g.input("tokens", vocab), members, "embed"), "ln")
-    logits = g.linear(x, members, "Wt", shared="E", parameter_transpose=True)
-    g.loss(g.add(g.linear(g.feature_softmax(logits, members, "p"), vocab, "unembed"), g.linear(tie, vocab, "u2"), "s"),
-           CROSS_ENTROPY)
-    return g
-
-
-def _read_by_linear(g, out, scores, vocab):
-    return g.add(out, g.linear(scores, vocab, "aux"), "sum")
-
-
-def _on_the_loss(g, out, scores, vocab):
-    g.loss(scores, CROSS_ENTROPY)
-    return out
-
-
-def _weights_on_the_loss(grows: bool = True) -> Graph:
-    """A softmax over members of a matrix use of a token embedding, its weights p read by the loss itself; unless
-    ``grows``, members and fan-in fixed (only the ids grow, with the width)."""
-    g = Graph()
-    members = g.dim("members", **{"experts": 1} if grows else {})
-    vocab, source = g.dim("vocab", **{} if grows else {"width": 1}), g.dim("source", **{"width": 1} if grows else {})
-    x = g.norm(g.linear(g.input("tokens", vocab), source, "embed"), "ln")
-    g.loss(g.feature_softmax(g.linear(x, members, "W"), members, "p"), CROSS_ENTROPY)
-    return g
-
-
-def _second_softmax(g, out, scores, vocab):
-    return g.add(out, g.linear(g.feature_softmax(scores, scores.dims[-1], "p2"), vocab, "aux"), "sum")
-
-
-def _linear(g, x, members):
-    return g.linear(x, members, "W")
-
-
-REFUSAL_BASE = {"vocab": 64, "source": 32, "members": 32, "h": 2, "a": 4, "b": 4, "grp": 2}
-
-
-class Refusal(NamedTuple):
-    """A graph, the message it is refused with, and `change_factor`'s settings."""
-    graph: Callable
-    message: str
-    optimizer: object = ADAM
-    axis: str = "width"
-    base: dict = REFUSAL_BASE
-    ratios: tuple = (1, 2, 4)
-    softmax: str = "p"
-
-
-OWN_STEP_REFUSALS = {
-    "one member at some sizes": Refusal(lambda: own_step_router(_linear), "one member at 1 of its sizes",
-                                        axis="experts", base={**REFUSAL_BASE, "members": 2}, ratios=(0.5, 1, 2)),
-    "logits not one matrix use": Refusal(
-        lambda: own_step_router(lambda g, x, m: g.bias(g.linear(x, m, "W"), "b")), "bias b is not one matrix use W x"),
-    "logits not one matrix use, one member at some sizes": Refusal(
-        lambda: own_step_router(lambda g, x, m: g.bias(g.linear(x, m, "W"), "b")), "bias b is not one matrix use W x",
-        axis="experts", base={**REFUSAL_BASE, "members": 2}, ratios=(0.5, 1, 2)),
-    "logits read by a second softmax": Refusal(lambda: own_step_router(_linear, _second_softmax),
-                                               "logits W are also read by feature_softmax p2"),
-    "logits read by a linear": Refusal(lambda: own_step_router(_linear, _read_by_linear),
-                                       "logits W are also read by linear aux"),
-    "logits on the loss": Refusal(lambda: own_step_router(_linear, _on_the_loss), "logits W are also read by the loss"),
-    "weight tied": Refusal(tied_router, "its weight W_logits is read by 2 uses", base=SETTINGS["base"]),
-    "weights on the loss": Refusal(_weights_on_the_loss, "its weights are read by the loss"),
-    "weights on the loss, sizes fixed": Refusal(lambda: _weights_on_the_loss(False),
-                                                "its weights are read by the loss"),
-    "input not Gaussian": Refusal(lambda: own_step_router(lambda g, x, m: g.linear(g.act(x, "tanh"), m, "W")),
-                                  "its input is not Gaussian at init"),
-    "weights selected on by a route": Refusal(lambda: moe_block("softmax", normalize=False),
-                                              "its weights are read by route routed", axis="experts", base=MOE_BASE,
-                                              softmax="scores"),
-    "weight with out dims": Refusal(lambda: own_step_router(lambda g, x, m: g.linear(x, (g.dim("h"), m), "W")),
-                                    "its weight W is not stored"),
-    "weight with two in dims": Refusal(
-        lambda: own_step_router(lambda g, x, m: g.linear(g.linear(x, (g.dim("a"), g.dim("b")), "W0"), m, "W")),
-        "its weight W is not stored"),
-    "weight in groups": Refusal(lambda: own_step_router(lambda g, x, m: g.grouped(x, g.dim("grp"), m, "W")),
-                                "its weight W is not stored"),
-    "weight transposed": Refusal(_tied_square, "its weight E is not stored"),
-    "input not a lookup": Refusal(lambda: fed_router(False, {}), "its input is not a function of a one-hot",
-                                  base={"members": 8, "source": 8, "vocab": 16}),
-    "uses per step growing": Refusal(
-        lambda: own_step_router(lambda g, x, m: g.linear(x, m, "W", uses=Mono.of(width=1))),
-        r"its uses per step \(n\) grow along width"),
-    "step normalised on a sphere": Refusal(joint_router, "its step is normalized, on a sphere, not its transform's raw "
-                                           "step", optimizer=Sphere(ADAM), base=SETTINGS["base"]),
-    "step raw on a sphere": Refusal(joint_router, "its step is raw, on a sphere, not its transform's raw step",
-                                    optimizer=Sphere(ADAM, per="row", step="raw"), base=SETTINGS["base"]),
-}
-
-
-def _own_step_refusal(case: Refusal) -> str | None:
-    """`softmax_change_audit.change_factor`'s refusal of ``case``'s softmax, None where it returns."""
-    try:
-        audit.change_factor(case.graph(), case.optimizer, case.softmax, case.axis, base=case.base, ratios=case.ratios,
-                            batch=2, seq=16)
-    except DerivationError as e:
-        return str(e)
-    return None
-
-
-@pytest.mark.parametrize("case", OWN_STEP_REFUSALS.values(), ids=OWN_STEP_REFUSALS)
-def test_the_own_step_change_is_refused_where_a_premise_of_its_model_fails(case):
-    """`softmax_change_audit.change_factor` refuses each premise of its model that `_refusal` reads, on the smallest
-    graph breaking only it, the structural premises before any size: logits read by anything but their softmax (their
-    gradient is no longer its backward), a weight another use reads, weights a route, the loss or any non-matrix use
-    reads, a weight not stored as members x one fan-in dim, a use count growing with the axis, a step on a sphere, an
-    input not Gaussian at init; a stepped bias (also at one member) or a fixed-size sweep is refused too
-    (`tests/plants/refusals_9.py`)."""
-    assert re.search(case.message, _own_step_refusal(case) or ""), _own_step_refusal(case)
-
-
-def test_the_own_step_change_is_refused_above_its_quadrature_error_bound(monkeypatch):
-    """A slope whose quadrature SE exceeds `CHANGE_SE_BOUND` is refused: four draws leave it above."""
-    kwargs = {"ratios": (1, 2, 4), **SETTINGS}
-    assert audit.change_factor(joint_router(), ADAM, "p", "width", **kwargs)[0] < 0
-    monkeypatch.setattr(audit, "CHANGE_DRAWS", 4)
-    with pytest.raises(DerivationError, match=r"quadrature SE \d\.\d{3} exceeds 0\.01"):
-        audit.change_factor(joint_router(), ADAM, "p", "width", **kwargs)
+    n, k = g.dim("n", width=1), g.dim("classes", base_size=8)
+    h = g.linear(g.input("x", (n,), encoding="dense"), (n,), "W")
+    second = g.linear(h, (n,), "W_tied", shared="W")
+    second.producer.attrs["parameter_detached"] = detached
+    g.loss(g.linear(g.add(h, second, "sum"), (k,), "W_out"), CROSS_ENTROPY)
+    assert len(param_uses(g, "W")) == uses
 
 
 def test_no_change_offset_reaches_a_gate_even_where_the_own_step_is_the_whole_step():

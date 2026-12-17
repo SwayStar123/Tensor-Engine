@@ -18,12 +18,20 @@ variable {p : Prog} {μ : Model}
 
 theorem Prog.unshared_forward (h : p.unshared = true) : p.forward ≤ p.instrs.length := by
   simp only [Prog.unshared, Bool.and_eq_true, decide_eq_true_eq] at h
-  exact h.1.1
+  exact h.1.1.1
 
 theorem Prog.unshared_mat (h : p.unshared = true) (k : ℕ) (hk : k < p.instrs.length) :
     p.instrs[k].mat < p.mats.length := by
   simp only [Prog.unshared, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
-  exact h.1.2 _ (List.getElem_mem hk)
+  exact h.1.1.2 _ (List.getElem_mem hk)
+
+theorem Prog.unshared_plain (h : p.unshared = true) : p.plain = true := by
+  simp only [Prog.unshared, Bool.and_eq_true] at h
+  exact h.1.2
+
+theorem Prog.unshared_mom (h : p.unshared = true) (k : ℕ) (hk : k < p.instrs.length) :
+    p.instrs[k].mom = false :=
+  (Prog.plain_instr (Prog.unshared_plain h) (List.getElem?_eq_getElem hk)).1
 
 theorem Prog.unshared_sep (h : p.unshared = true) {i j : ℕ} (hi : i < p.instrs.length) (hj : j < p.instrs.length)
     (hij : i < j) (hm : p.instrs[i].mat = p.instrs[j].mat) : i < p.forward ∧ p.forward ≤ j := by
@@ -64,7 +72,7 @@ theorem Prog.fwd_stage (hU : p.unshared = true) {k : ℕ} (hk : k < p.forward) :
         some (.gvar p.instrs[k].mat p.instrs[k].tr p.instrs[k].scale (p.lower μ.dOut p.instrs[k].input)) ∧
       ((p.denote μ).mat (p.vectors μ + k) : ℕ) = p.instrs[k].mat := by
   have hl : k < p.instrs.length := hk.trans_le (Prog.unshared_forward hU)
-  have hst := p.stage_gvar μ (Prog.unshared_forward hU) (List.getElem?_eq_getElem hl)
+  have hst := p.stage_gvar μ (Prog.unshared_forward hU) (List.getElem?_eq_getElem hl) (Prog.unshared_mom hU k hl)
   rw [show p.gStage μ.dOut k = p.vectors μ + k by simp [Prog.gStage, Prog.vectors, hk]] at hst
   refine ⟨hl, hst, ?_⟩
   rw [(Prog.denote_gvar hst).2.2]
@@ -220,7 +228,10 @@ theorem Prog.lower_not_kinked_of_vjpFree (d : ℕ) {u m : ℕ → ℝ} {r : ℕ}
   | .g _, _ => id
   | .v _, _ => id
   | .c _, _ => id
+  | .lit _, _ => id
+  | .mom _, _ => id
   | .seed, _ => by simp [Prog.lower, Term.Kinked]
+  | .map f e, h => Prog.lower_not_kinked_of_vjpFree d (e := e) (by simpa [Expr.vjpFree] using h)
   | .act _ e, h => Prog.lower_not_kinked_of_vjpFree d (e := e) (by simpa [Expr.vjpFree] using h)
   | .add x y, h => by
     simp only [Expr.vjpFree, Bool.and_eq_true] at h
@@ -237,8 +248,9 @@ theorem Prog.ae_not_kinked_expr (d : ℕ) {a np nv b : ℕ} (U M : (Fin a → �
     ∀ e : Expr, e.kinkFree np nv b = true → ∀ᵐ ξ ∂(stdPi a), ¬ (p.lower d e).Kinked μ (U ξ) (M ξ) r := by
   intro e
   induction e with
-  | g j | v i | c q | seed => exact fun _ => ae_of_all _ fun ξ => Prog.lower_not_kinked_of_vjpFree d rfl
+  | g j | v i | c q | seed | lit q | mom b => exact fun _ => ae_of_all _ fun ξ => Prog.lower_not_kinked_of_vjpFree d rfl
   | act k e ih => exact fun h => ih (by simpa [Expr.kinkFree] using h)
+  | map f e ih => exact fun h => ih (by simpa [Expr.kinkFree] using h)
   | add x y ihx ihy =>
     intro h
     simp only [Expr.kinkFree, Bool.and_eq_true] at h
@@ -421,7 +433,7 @@ theorem Prog.bwd_stage (hU : p.unshared = true) {a : ℕ} (h1 : p.vectors μ + p
   have hl : a - p.vectors μ - μ.dOut < p.instrs.length := by
     simp only [Prog.vectors] at h1 ⊢
     omega
-  have hst := p.stage_gvar μ hfl (List.getElem?_eq_getElem hl)
+  have hst := p.stage_gvar μ hfl (List.getElem?_eq_getElem hl) (Prog.unshared_mom hU _ hl)
   have hk : ¬ a - p.vectors μ - μ.dOut < p.forward := by
     unfold Prog.vectors at *
     omega
@@ -491,18 +503,13 @@ theorem Prog.noKink (hU : p.unshared = true) (hK : p.kinkFree = true) (hκ : ∀
     simp [Prog.gStage, hj]
     omega
 
-theorem Prog.mom_stage (hF : p.forward ≤ p.instrs.length) {a : ℕ} (h1 : p.vectors μ + p.forward ≤ a)
-    (h2 : a < p.vectors μ + p.forward + μ.dOut) : ∀ m u : Fin a → ℝ, (p.denote μ).φ a m u = 0 :=
-  Tape.denote_mom (Prog.mom_stage_eq hF h1 h2)
-
-/-- A readout moment stage's input is zero, so its empirical pivot is. -/
-theorem Prog.empPivot_mom (hF : p.forward ≤ p.instrs.length) {a : ℕ} (h1 : p.vectors μ + p.forward ≤ a)
-    (h2 : a < p.vectors μ + p.forward + μ.dOut) (n : ℕ) (Ws : Idx (p.matrices μ) n → ℝ) :
-    (p.denote μ).pivot n a Ws = 0 := by
-  have hφ := Prog.mom_stage (μ := μ) hF h1 h2
+/-- A moment stage's input is zero, so its empirical pivot is. -/
+theorem Tape.empPivot_mom {tp : Tape} {a m : ℕ} {e : Term} (h : tp.stages[a]? = some (.mom m e)) (n : ℕ)
+    (Ws : Idx (tp.mats + 1) n → ℝ) : (tp.denote μ).pivot n a Ws = 0 := by
+  have hφ := Tape.denote_mom (μ := μ) h
   refine cholRec_row_zero _ _ a fun t => ?_
-  have hx : xin (xM (p.denote μ).σ (p.denote μ).φ (p.denote μ).ψ) (gvarsT (p.denote μ).mat (p.denote μ).tr
-      (xM (p.denote μ).σ (p.denote μ).φ (p.denote μ).ψ) n a Ws) a = 0 := by
+  have hx : xin (xM (tp.denote μ).σ (tp.denote μ).φ (tp.denote μ).ψ) (gvarsT (tp.denote μ).mat (tp.denote μ).tr
+      (xM (tp.denote μ).σ (tp.denote μ).φ (tp.denote μ).ψ) n a Ws) a = 0 := by
     unfold xin
     simp only [le_refl, ↓reduceDIte]
     funext j
@@ -520,7 +527,9 @@ theorem Prog.pivots (hU : p.unshared = true) (hG : p.gaussFwd = true) (hκ : ∀
   · right
     have : (fun n => matsLaw (p.matrices μ) n {Ws | (p.denote μ).pivot n u Ws ≠ 0}) = fun _ => 0 := by
       funext n
-      simp [Prog.empPivot_mom (Prog.unshared_forward hU) (by omega) hum]
+      have h0 : ∀ Ws, (p.denote μ).pivot n u Ws = 0 :=
+        Tape.empPivot_mom (μ := μ) (Prog.mom_stage_eq (Prog.unshared_forward hU) (by omega) hum) n
+      simp [h0]
     rw [this]
     exact hI.zero
   · exfalso

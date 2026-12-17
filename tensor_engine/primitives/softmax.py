@@ -11,24 +11,23 @@ from typing import Literal, get_args
 
 import numpy as np
 
-from .. import provenance, rulelang, rules, softmax_moments
+from .. import core, provenance, rulelang, rules, softmax_moments
 from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
 from ..claims import KEY_POSITION_NULL
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
-from ..graph import SUMMED, Dim, Graph, Tensor, exact_count
+from ..defn import term
+from ..graph import Dim, Graph, Tensor, exact_count
 from ..lipschitz import OpBound, const, key_count
 from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
-from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, at_least
-from .base import (first_order, NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts,
-                   Primitive, Sums, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs, emptied_rows,
-                   finite_keys, forward_accumulation, key_position_count,
-                   gradient_formed, passes, visible_counts, visible_keys, same_axes, unmasked)
-from .base import ForwardSum
+from .base import (NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, PairCounts,
+                   Primitive, Sums, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs,
+                   finite_keys, forward_accumulation,
+                   gradient_formed, passes, visible_counts, visible_keys, unmasked)
 from ..softmax_moments import KEY, class_moments, coefficients, mobius, set_partitions
-from .keymask import Visibility, score_axes
+from .keymask import Visibility, declared_key_extent, score_axes
 
 Mask = Literal["causal", "none"]      # which keys a query sees (`Graph.softmax`)
 MASKS = get_args(Mask)
@@ -83,18 +82,13 @@ class Softmax(Primitive):
     kind = "softmax"
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     carries_copies = True                   # normalises over key positions, alike for every slice of its dims
     sums = Sums.DECLARED
-    layout_preserving = True
     assumes = (SPREAD_ATTENTION,)
     normalises = (VISIBLE, (0,))
 
-    def keeps_entries(self, op):
-        return False
-
-    def key_inputs(self, op):
-        return (0,)                         # each query's row of keys normalised: the probabilities keep them
+    def defn(self, op):
+        return term.Defn(row_weights(op), lambda xs, w, ctx: softmax(xs[0], _mask(op)))
 
     def index_map(self, op):
         from . import of
@@ -102,7 +96,7 @@ class Softmax(Primitive):
         source = score_source(op.inputs[0])
         if source is not None and (support := of(source).index_map(source).mask) is not None and support.singleton:
             return IndexMap((Map(detached=True),), rows=None)
-        extent = _declared_key_extent(op)
+        extent = declared_key_extent(op)
         keys = exact_count(extent)
         plain = op.attrs["plain_rows"]
         if keys == 1 and op.attrs["nonempty_rows"]:
@@ -114,9 +108,6 @@ class Softmax(Primitive):
         support = None if plain and many else (2, TWO_VISIBLE_KEYS)
         return IndexMap((Map(keys="prefix" if causal else "all", passes=True, lag=int(causal), key_support=support,
                              row_use="" if causal else "normalize"),), None)
-
-    def axis_links(self, op):
-        return same_axes(op, [0])
 
     builders = ("softmax",)
 
@@ -139,10 +130,6 @@ class Softmax(Primitive):
             key_count = 1
         return graph._op(Softmax.kind, (x,), x.dims, name, keys=shown.keys, queries=shown.queries, mask=mask,
                          plain_rows=plain, nonempty_rows=nonempty, **count_attrs(key_count))
-
-    # ----- theory --------------------------------------------------------------------------------------------------
-    def local_along(self, op, dim, index):
-        return True       # normalises a query's scores over its keys: the query position is kept
 
     def overlap_carry(self, op, i):
         return Carry(Role.ROWS) if plain_rows(op.inputs[0]) else None     # its own mask's rows, not masked upstream
@@ -173,18 +160,8 @@ class Softmax(Primitive):
             centered[0][axis] = mono_max(terms) if terms else None
         return grads, centered
 
-    def visible_keys(self, op):
-        # its weights are spread over these pairs (an attend sums over them)
-        return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"]), ZERO, empty=emptied_rows(op))
-
     def sum_rule(self, op, d):
         return softmax_sums(op, d, gradient_formed(op, d, 0))
-
-    def forward_sums(self, op):
-        return softmax_forward(semantics.quantity(VISIBLE, op))
-
-    def count_dims(self, op):
-        return softmax_counts(op)
 
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
@@ -207,9 +184,6 @@ class Softmax(Primitive):
         if step is None:
             return unmasked(op.inputs[0])
         return readable(_mask(op), step.constants[0]).any(2, keepdim=True)
-
-    def forward_zero(self, op, z, pz):
-        return False                        # weights summing to 1
 
     def backward_zero(self, op, z, pz):
         return [False] * len(op.inputs), None
@@ -235,9 +209,6 @@ class Softmax(Primitive):
         from .dependence import softmax_constants
         out = softmax_constants(readable(_mask(op), step.constants[0]), 2)
         return out.where(torch.as_tensor(self.divisor_nonzero(op, [False], step)), float("nan"))
-
-    def run(self, op, xs, w, ctx):
-        return softmax(xs[0], _mask(op))
 
     def predict(self, op, xs, ctx):
         # the score RMS and the visibility (the key restriction its input's producer noted, else its mask), for the attend
@@ -272,6 +243,17 @@ class Softmax(Primitive):
         return model.smooth(fn, op, x, x.axes, name)
 
 
+def row_weights(op, sink=None):
+    """Weights over the visible keys, optionally sharing the denominator with one more logit."""
+    query = term.position(op.attrs["queries"])
+    key = term.Label("k", term.KEY, count=op.attrs["keys"], extent=declared_key_extent(op))
+    scores = term.Input(term.pair(op.inputs[0], query, key), 0)
+    if _mask(op) == "causal":
+        shown = term.Pred((query, key), ("<=", key, query))
+        scores = term.Co(scores.labels, "where", (shown, scores, term.Const((), float("-inf"))))
+    return term.softmax(scores, key, sink=sink)
+
+
 def _mask(op) -> str:
     return op.attrs["mask"]
 
@@ -301,37 +283,12 @@ def score_backward(sc, scores, rows: ScoreRows | None):
     return backward
 
 
-def softmax_counts(op) -> tuple[Dim, ...]:
-    """The visible keys in a denominator; an added sink is one fixed term."""
-    return (Dim(SUMMED, semantics.quantity(VISIBLE, op)),)
-
-
-def softmax_forward(keys: Mono, axes: tuple[tuple, ...] | None = None) -> tuple[ForwardSum, ...]:
-    """A softmax's normaliser over its ``keys`` entries: convex weights, so bounded (`ForwardSum.bounded`)."""
-    return (ForwardSum("denominator", keys, True, axes),)
-
-
 def softmax_sums(op, d, backward: bool) -> tuple[Accumulation, ...]:
     """A softmax's normaliser, a sum of positive exponentials over its declared entries (aligned), and, when its
     backward runs, sum_k p_k g_k over them (`backward_sum`)."""
     keys = forward_accumulation(op, "denominator", ONE).length
     sums = (forward_accumulation(op, "denominator", rules.aligned_gain(keys, Coherence.ALIGNED)),)
     return sums + ((backward_sum("weighted gradient", keys, d),) if backward else ())
-
-
-def _declared_key_extent(op):
-    """Read the local physical count declaration, without inferring an extent from a growth monomial."""
-    from . import of
-
-    extent = key_position_count(op)
-    scores = op.inputs[0]
-    layout = scores.physical_layout
-    if extent is None and layout is not None and len(layout) == len(scores.dims) + 3:
-        extent = layout[2]
-    producer = scores.producer
-    if extent is None and producer is not None and of(producer).contracts_pairs:
-        extent = key_position_count(producer)
-    return extent
 
 
 def plain_rows(scores: Tensor) -> bool:
@@ -393,7 +350,9 @@ def noted_visibility(t: Tensor, ctx) -> Visibility | None:
 def softmax_pairs(graph: Graph, x: Tensor, mask: str, keys: Mono | None, queries: Mono | None) -> PairCounts:
     """The visible pair counts: an implicit causal mask shows at most one key per query index in the longest row."""
     if not plain_rows(x) and mask != "none":
-        raise ValueError(f"softmax of {x.name}: its keys are restricted upstream; use mask='none'")
+        why = visible_keys(x).why
+        raise ValueError(f"softmax of {x.name}: its keys are restricted upstream"
+                         + (f" ({why})" if why == core.UNAVAILABLE.name else "; use mask='none'"))
     shown = pairs_of(graph, x, keys, queries, MASKED)
     if mask == "causal" and keys is None:
         # The last query sees min(number of queries, number of keys) keys.
@@ -809,12 +768,13 @@ def centred_share(visible: np.ndarray, cov: np.ndarray) -> np.ndarray:
                      where=denominator > 0)
 
 
-def _key_scales(share: np.ndarray, constant: np.ndarray) -> np.ndarray:
-    """Each Gaussian key's score RMS over the mean one, keys of equal variance (to 1e-9 relative) sharing one value."""
+def _key_scales(share: np.ndarray, constant: np.ndarray) -> tuple[np.ndarray, bool]:
+    """Each Gaussian key's score RMS over the mean one, keys of equal variance (to 1e-9 relative) sharing one value,
+    and whether the nonzero keys' variances differ."""
     scale = np.ones(len(share))
     nonzero = share[~constant]
     if not nonzero.size or np.allclose(nonzero, nonzero.mean(), rtol=1e-9, atol=0.0):
-        return scale
+        return scale, False
     groups = []
     for value in np.sort(nonzero):
         if groups and np.isclose(value, groups[-1][0], rtol=1e-9, atol=0.0):
@@ -823,7 +783,7 @@ def _key_scales(share: np.ndarray, constant: np.ndarray) -> np.ndarray:
             groups.append([value])
     for group in groups:
         scale[~constant & np.isclose(share, group[0], rtol=1e-9, atol=0.0)] = np.sqrt(np.mean(group) / nonzero.mean())
-    return scale
+    return scale, True
 
 
 CORRELATION_RTOL = 1e-9        # correlations under this share of the keys' variance are none
@@ -859,12 +819,12 @@ def classified(op, classes: ScoreClasses | None, score_rms: float, visible: np.n
         raise ValueError(f"score classes of {len(classes.row_scale)} rows and {len(classes.constant)} keys against "
                          f"visible keys {visible.shape}")
     share = np.diag(classes.keys)
-    scale = _key_scales(share, classes.constant)
+    scale, unequal = _key_scales(share, classes.constant)
     gaussian = visible & ~classes.constant
     correlated = np.abs(classes.keys - np.diag(share)) > CORRELATION_RTOL * share.mean()
     coupled = np.einsum("ta,ab,tb->t", gaussian.astype(float), correlated, gaussian.astype(float)) > 0
     coupled &= classes.row_scale > 0
-    if coupled.any() and np.any(scale != 1.0):
+    if coupled.any() and unequal:
         raise UnsupportedFirstStepError(
             op.kind, op, f"nonzero keys of unequal per-position variances ({share.round(3).tolist()}) and correlated: "
                          "the classes' scores have no common shared part")

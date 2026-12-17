@@ -1,6 +1,7 @@
 /- A compiled program's SGD run (O34 stage 2): the certificate check for its optimizer and the run's T steps as one
    tape, single-example full-batch gradient descent with output cotangent ℓ′(κy) and draw-unit learning rates η·n (μP).
    Proofs: `Proofs/Core/NetsorTrain.lean`. -/
+import TensorEngine.Core.NetsorLimit
 import TensorEngine.Core.Tape
 
 namespace TensorEngine.Core.Netsor
@@ -34,6 +35,7 @@ def Prog.firstUse (p : Prog) (k : Nat) : Bool := match p.instrs[k]? with
     matrix's only use in its orientation. The certificate's `plain` transform is momentum- and decay-free SGD (a trusted
     premise: the certificate carries no optimizer identity). -/
 def trainCheck (c : Cert) (p : Prog) : Except Refusal Unit := do
+  if !p.plain then throw "a norm's limit class is not yet decided"
   if let some k := (List.range p.instrs.length).find? (!p.firstUse ·) then throw s!"instruction {k}: shares its matrix"
   let some ro := p.params[p.scale]? | throw "no readout parameter"
   if let some q := (c.ops.filterMap (·.param)).find? fun q => !(p.mats.contains q || p.vecs.contains q || q == ro) then
@@ -103,6 +105,9 @@ def Prog.exprAt (t : Nat) (e : Expr) : Term :=
   | .vjp f dy x => .vjp f (Prog.exprAt t dy) (Prog.exprAt t x)
   | .add a b => .add (Prog.exprAt t a) (Prog.exprAt t b)
   | .mul a b => .mul (Prog.exprAt t a) (Prog.exprAt t b)
+  | .lit q => .lit q
+  | .mom _ => .lit 0   -- outside the training class (`Prog.plain`)
+  | .map f x => .smap f (Prog.exprAt t x)
   | .seed => .sum (.mul (.loss (.mul (.c p.scale) (p.yv d T t)))
       (addAll (.rowR p.vecs.length) (List.ofFn fun s : Fin t =>
         .mul (rate2 p.scale) (.mul (.loss (.mul (.c p.scale) (p.yv d T s))) (Prog.exprAt s p.readout)))))
@@ -139,5 +144,48 @@ def Prog.train : Tape where
   mats := (p.tape d).mats
   stages := (p.tape d).stages ++
     (List.range ((T - 1) * p.block d T)).map fun a => p.slot d T (a / p.block d T + 1) (a % p.block d T)
+
+/-! ### Fresh step-1 inputs -/
+
+/-- A forward input's pre-activation: under its map, if it has one. -/
+def Expr.preArg : Expr → Expr
+  | .act _ e => e
+  | e => e
+
+/-- `g` is the gradient step 1 adds to the columns of input `x`'s pre-activation: the VJP of `x`'s map at it of an
+    earlier marked backward G-var, or that G-var when `x` has no map. -/
+def Expr.colGrad (ok : Nat → Bool) : Expr → Expr → Bool
+  | .act k e, .vjp k' (.g j) e' => decide (k = k' ∧ e = e') && ok j
+  | .act .., _ => false
+  | _, .g j => ok j
+  | _, _ => false
+
+/-- Step 1 moves forward instruction `k`'s input along a fresh direction when its matrix is trained: each G-var its
+    pre-activation reads has a trained matrix, or, reading only columns, the columns' common gradient is `colGrad`. -/
+def Prog.fwdFresh (k : Nat) : Bool :=
+  match p.instrs[k]? with
+  | none => true
+  | some i =>
+    !(p.useOf i.mat true).isSome ||
+    match i.input.preArg.leaves p.params.length p.vecs.length k with
+    | none => false
+    | some l =>
+      if l.all (·.key.1) then
+        match l with
+        | .mul _ (.v v) :: _ => match p.vecGrad v with
+          | some (_, g) => i.input.colGrad p.bwdOk g && l.all fun x => match x with
+            | .mul (.c q) (.v w) => decide (p.vecGrad w = some (q, g))
+            | _ => false
+          | none => false
+        | _ => false
+      else l.all fun x => match x with
+        | .g j => (p.instrs[j]?).any fun ij => (p.useOf ij.mat true).isSome
+        | _ => true
+
+/-- Every forward instruction passes `fwdFresh`. -/
+def Prog.fwdAll : Bool := (List.range p.forward).all p.fwdFresh
+
+/-- Every backward instruction passes `bwdOk`. -/
+def Prog.bwdAll : Bool := (List.range' p.forward (p.instrs.length - p.forward)).all p.bwdOk
 
 end TensorEngine.Core.Netsor

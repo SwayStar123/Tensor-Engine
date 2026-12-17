@@ -1,6 +1,6 @@
 """Structural refutations: the same primitives on fault and clean graphs."""
 from tensor_engine import ADAM, Graph, derive_for
-from tensor_engine.affine_lineage import Term, smaller_ray
+from tensor_engine.affine_lineage import Term, identically_zero, smaller_ray
 from tensor_engine.exponents import Mono, ONE, mono_max, nonnegative_ray
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.norm import _centred_share_failure
@@ -62,8 +62,24 @@ def _equality_ray(separate):
     return nonnegative_ray(-upper - separate, upper.axes)
 
 
+def cancelled(factor=-1.0, power=ONE):
+    """norm(h + factor * power * h): identically zero where the coefficients cancel (`affine_lineage.identically_zero`)."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    h = g.linear(g.norm(g.linear(g.input("tokens", vocab), d, "wte"), "ln0", gain=False), d, "W")
+    y = g.add(h, g.scale(h, power, "negh", base_factor=factor), "diff")
+    g.loss(g.linear(g.norm(y, "ln", gain=False), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+def _identically_zero(**kwargs):
+    return identically_zero(cancelled(**kwargs).tensors["diff"])
+
 
 PLANTS = {
+    "tensor_engine.affine_lineage:identically_zero": (Plant(_identically_zero, lambda: _identically_zero(factor=-0.5)),
+                                                      Plant(_identically_zero,
+                                                            lambda: _identically_zero(power=Mono.of(width=-1)))),
     "tensor_engine.affine_lineage:smaller_ray": Plant(lambda: _ray(Mono.of(width=-1)), lambda: _ray(ONE)),
     "tensor_engine.exponents:nonnegative_ray": Plant(
         lambda: _equality_ray(ONE), lambda: _equality_ray(Mono.of(width=1, heads=1)),

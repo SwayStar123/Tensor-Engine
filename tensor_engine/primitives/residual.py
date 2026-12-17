@@ -11,7 +11,7 @@ import weakref
 from typing import Annotated
 
 from .. import affine_lineage, coordinates, measurable, provenance, rules
-from ..assumptions import NORMALIZED_STREAM_TRANSPORT, Coherence, Stated
+from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_WRITES, Coherence, Stated
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..checks import Record
 from ..errors import FirstStepRefused, UnsupportedMeasurementError
@@ -21,10 +21,10 @@ from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
-from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, CARRIES, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
-                   BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment, OwnGains,
+from .base import (AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
+                   BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment,
                    Primitive, Sums, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, equal,
-                   floor_read, identical_share, key_axis, mix, passes, per_entry_support, rescaled,
+                   floor_read, identical_share, key_axis, passes, per_entry_support, rescaled,
                    stream_depth_sums, undeclared, unknown_value, use_positions, weight_gradient)
 from .base import forward_accumulation
 
@@ -44,13 +44,6 @@ def _floored_end(branch):
         return floor
     return any(_floored_end(op.inputs[i]) for i in primitive.value_preserving_inputs(op))
 
-
-UNCORRELATED_WRITES = Stated(
-    "normalised-stream writes uncorrelated",
-    "a normalised (nGPT) stream's writes b are uncorrelated with the stream x they are interpolated with (independent "
-    "random branches at init), so renormalising (1 - c) x + c b restores the -c x shrink to first order and the stream "
-    "forgets its past over 1/c^2 blocks (at most the depth); writes aligned with the stream forget over 1/c, so the "
-    "declared length is then an upper bound")
 
 SUMMED_BOUND = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
 
@@ -145,9 +138,7 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     kind = "residual"
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     sums = Sums.DECLARED
-    first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient, the branch's scaled
     equivariant = True
     constant_param = True                   # starts at ones
     stream_role = "update"
@@ -423,10 +414,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def parameter_multiplied_inputs(self, op):
         return (1,) if _normalized(op) else ()
 
-    def own_gains(self, op):
-        return OwnGains(lambda xs, y, a: (a.one, a.mul(a.factor(op), a.blocks(op))),
-                        "a normalised residual renormalises its sum" if _normalized(op) else None)
-
     # ----- structural zeros: s + f b, or Norm(s + a (b - s)) -------------------------------------------------------
     def invariance(self, op, out, copies):
         shift = () if _normalized(op) else {POSITION}        # s + f (b + c) = s + f b + f c
@@ -463,10 +450,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def normalised_rms(self, op, xs, w, ctx):
         x, b = xs
         return (x + ctx.factor(op) * w * (b - x)).pow(2).mean(tuple(range(-len(op.output.dims), 0))).sqrt()
-
-    def predict(self, op, xs, ctx):
-        out = mix(xs[0], (ctx.factor(op) * xs[1][0], xs[1][1]))
-        return (1.0, out[1]) if _normalized(op) else out
 
     def init(self, op, shape, scale, ctx):
         """A normalised residual's step (nGPT's alpha, its only parameter). Its base value is a convention for the

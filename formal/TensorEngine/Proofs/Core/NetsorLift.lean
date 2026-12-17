@@ -4,9 +4,7 @@
    `ub` on that form keeps it at most 1 at every feasible point, where the lift holds (`ub_lift`). A report drops
    `bwdPremise` only at reads whose every source is a claim's reading at a marked op's backward edge, the route's bound
    certified in the strict solve with its pins among the read's (`report_relabel_sound`), and keeps every other premise
-   (`relabelled_spec`, `named_relabelled`) and credit condition (`relabel_credit`). The rescaled program is
-   the engine's network at every point (`Proofs/Core/NetsorTie.lean`, `network_at`). Open (`bwdRefusal`): each marked
-   tensor's backward row tied to its chain's gain. -/
+   (`relabelled_spec`, `named_relabelled`) and credit condition (`relabel_credit`). -/
 import TensorEngine.Proofs.Core.Cert
 import TensorEngine.Proofs.Core.NetsorGain
 
@@ -27,7 +25,7 @@ variable {p : Prog}
 theorem Expr.facK_atoms (e : ℕ → ℝ) {tg : ℕ → ℝ} {ta : ℕ → List ℕ} (h : ∀ j, tg j = ((ta j).map e).prod) :
     ∀ x : Expr, x.facK e tg = ((x.atoms ta).map e).prod
   | .g j => h j
-  | .v _ | .c _ | .add _ _ | .seed => by simp [Expr.facK, Expr.atoms]
+  | .v _ | .c _ | .add _ _ | .seed | .lit _ | .mom _ | .map .. => by simp [Expr.facK, Expr.atoms]
   | .act _ x => by simpa [Expr.facK, Expr.atoms] using Expr.facK_atoms e h x
   | .vjp _ dy _ => by simpa [Expr.facK, Expr.atoms] using Expr.facK_atoms e h dy
   | .mul a b => by cases a <;> cases b <;> simp [Expr.facK, Expr.atoms]

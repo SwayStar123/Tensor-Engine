@@ -368,7 +368,7 @@ def test_a_first_pass_gradient_reads_its_attainment_at_init():
     vanishes, the identity path (n^-1) is the whole gradient, attained in the same limit, so h's and W_in's rows are
     two-sided and a gradient measured half an order below fails."""
     d = derive_for(_normalised_zero_branch("l2"), ADAM, Assumptions(gradient_scale="init"))
-    e, _ = gradient_reading(d, "init", first_pass=True)
+    e = gradient_reading(d, "init", first_pass=True)[0]
     assert e.grad["h"] == Mono.of(width=-1) and d.grad["h"] == Mono.of(width=Fraction(-1, 2))
     one_sided = bounds(e, e, "width", None)
     assert not {("grad", "h"), ("grad", "W_in"), ("param", "W_in")} & set(one_sided)
@@ -1252,7 +1252,7 @@ def test_a_prefix_confined_to_a_fixed_rank_span_counts_its_positions_by_that_ran
     from tensor_engine.assumptions import SPAN_RANK_POSITIONS
     g = _span_prefix(fixed, between)
     d = derive_for(g, ADAM, Assumptions(gradient_scale="init"))
-    w = g.tensors["W"].producer
+    w = d.graph.tensors["W"].producer
     assert w.attrs.get("span_rank", False) == fixed and (w.attrs["positions"] == ONE or not fixed)
     assert (SPAN_RANK_POSITIONS in d.param_stated["W"]) == fixed
     if not fixed:
@@ -1438,8 +1438,8 @@ def test_an_incomparable_span_cap_refuses_only_a_sign_step():
     from tensor_engine import MUON
     from tests.plants.engine import _incomparable_span
     for optimizer in (SGD, MUON):
-        g = _incomparable_span()
-        assert derive_for(g, optimizer).params["W"].grad is not None and "incomparable" in g.tensors["W"].producer.attrs
+        d = derive_for(_incomparable_span(), optimizer)
+        assert d.params["W"].grad is not None and "incomparable" in d.graph.tensors["W"].producer.attrs
     with pytest.raises(DerivationError, match="a sign step's P_eff"):
         derive_for(_incomparable_span(), ADAM)
 

@@ -61,9 +61,12 @@ theorem find?_param {l : List GOp} (hl : (l.filterMap (·.param)).Nodup) {g : GO
       rw [List.find?_cons_of_neg (by simpa [hx] using hb)]
       exact ih (List.nodup_cons.1 hl).2 hg
 
-/-- Op `g` reads its weight scale (`Prog.Forward`, `Prog.vjp`): a linear op or a drawn bias. -/
+/-- Op `g` reads its weight scale (`Prog.Forward`, `Prog.vjp`): a linear op, a drawn bias or a norm with a drawn or
+    constant gain. -/
 def Weighs (g : GOp) : Prop :=
-  kindOf g = "linear" ∨ (kindOf g = "bias" ∧ Protocol.str g.fields "law" "-" = "gaussian")
+  kindOf g = "linear" ∨ (kindOf g = "bias" ∧ Protocol.str g.fields "law" "-" = "gaussian") ∨
+    (kindOf g = "norm" ∧ g.param ≠ none ∧
+      (Protocol.str g.fields "law" "-" = "gaussian" ∨ Protocol.str g.fields "law" "-" = "const"))
 
 /-- A compiled op that reads its weight reads a base constant of the program with a gauge. -/
 theorem compile_weighs (hc : compile c = .ok p) {g : GOp} (hg : g ∈ c.ops) (hw : Weighs g) :
@@ -86,6 +89,12 @@ theorem compile_weighs (hc : compile c = .ok p) {g : GOp} (hg : g ∈ c.ops) (hw
   | readout h =>
     obtain ⟨q, -, -, h1, -, -, -, -, h6, -, -, -, -, -, h12, -⟩ := h
     exact ⟨_, _, h1, hpar h12, h6⟩
+  | norm h1 _ _ _ _ _ _ _ _ _ h11 _ _ =>
+    cases h11 with
+    | none h => simp [Weighs, kindOf, h1, h] at hw
+    | zero h l => simp [Weighs, kindOf, h1, l] at hw
+    | undrawn h l g m => exact ⟨_, _, h, hpar m, g⟩
+    | gaussian h l g m => exact ⟨_, _, h, hpar m, g⟩
 
 /-- Op `g`'s weight scale at the LP point `y` and width `n`, as the engine's rules give it there: its base constant times
     n^(σ_y + α_y + its fixed factor). -/
@@ -127,6 +136,7 @@ theorem compile_readout_gauge (hc : compile c = .ok p) {g : GOp} {q : String} (h
     obtain ⟨q', -, -, h1, -, -, -, -, h6, -⟩ := h
     obtain rfl : q' = q := Option.some.inj (h1.symm.trans hq)
     exact h6
+  | norm h1 => simp [kindOf, h1] at hk
 
 /-- The move `gaugeGain` is the abc rescaling with draws unscaled (τ = 1) and rates kept (η' = η) in `BwdClass`, the
     class `ub_lift` lifts over, and its model is `network_at`'s. -/
@@ -138,6 +148,20 @@ theorem gaugeGain_bwdClass (c : Cert) (p : Prog) (μ : Model) (y : ℕ → ℝ) 
 
 variable (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ)
 
+/-- A norm's gain row reads the weight scales only where the norm has a drawn or constant gain. -/
+theorem Prog.normGain_congr {w w' : GOp → String → ℝ} {g : GOp} {q : String}
+    (h : g.param ≠ none ∧ (Protocol.str g.fields "law" "-" = "gaussian" ∨ Protocol.str g.fields "law" "-" = "const") →
+      w g q = w' g q) : p.normGain μ W w g q = p.normGain μ W w' g q := by
+  funext i
+  unfold Prog.normGain
+  by_cases hp : g.param = none
+  · simp [hp]
+  · by_cases hl : Protocol.str g.fields "law" "-" = "gaussian"
+    · simp [hp, hl, h ⟨hp, Or.inl hl⟩]
+    · by_cases hu : Protocol.str g.fields "law" "-" = "const"
+      · simp [hp, hl, hu, h ⟨hp, Or.inr hu⟩]
+      · simp [hp, hl, hu]
+
 /-- `Prog.Forward` reads the weight scales only where the op `Weighs`. -/
 theorem Prog.forward_congr {w w' : GOp → String → ℝ} {g : GOp} {t q : String} {i : Fin n}
     (h : Weighs g → w g q = w' g q) : p.Forward c μ W w g t q i ↔ p.Forward c μ W w' g t q i := by
@@ -146,10 +170,12 @@ theorem Prog.forward_congr {w w' : GOp → String → ℝ} {g : GOp} {t q : Stri
   · rfl
   · rename_i hk
     by_cases hl : Protocol.str g.fields "law" "-" = "gaussian"
-    · rw [h (Or.inr ⟨hk, hl⟩)]
+    · rw [h (Or.inr (Or.inl ⟨hk, hl⟩))]
     · simp only [hl, ite_false]
   · rename_i hk
     rw [h (Or.inl hk)]
+  · rename_i hk
+    rw [Prog.normGain_congr μ W (fun hw => h (Or.inr (Or.inr ⟨hk, hw⟩)))]
   · rfl
 
 /-- `Prog.vjp` reads the weight scales only where the op `Weighs`. -/
@@ -161,6 +187,8 @@ theorem Prog.vjp_congr {w w' : GOp → String → ℝ} (ρ : ℚ) {g : GOp} {t q
   · rfl
   · rename_i hk
     rw [h (Or.inl hk)]
+  · rename_i hk
+    rw [Prog.normGain_congr μ W (fun hw => h (Or.inr (Or.inr ⟨hk, hw⟩)))]
   · rfl
 
 /-- **The point-to-network tie.** At every LP point `y`, width and draw, the init forward and backward pass of the

@@ -1,7 +1,9 @@
 """Structural properties of a term and its linearisation."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 from fractions import Fraction
+from functools import reduce
 from numbers import Integral
 
 import numpy as np
@@ -12,8 +14,9 @@ from ..exponents import ONE
 from ..primitives import base
 from . import diff
 from .memo import fact
-from .term import (BATCH, FEATURE, Aff, Bc, Co, Const, Drop, Ein, Fold, Gat, Input, Move, Param, Radix, Rec, Red, Stop,
-                   walk)
+from .contractions import fold_sum
+from .term import (BATCH, FEATURE, Aff, Bc, Buf, Co, Const, Draw, Drop, Ein, Fac, Fold, Gat, Input, Move, Param, Radix,
+                   Rec, Red, Stop, walk)
 
 
 def _is(t, *fns):
@@ -197,6 +200,151 @@ def projection(out):
     return None
 
 
+TABLE = "a fixed table's entries scale it (read at exponent 0: a buffer growing with width is not covered)"
+SHARED_DRAW = "a draw shared over its features scales it by a random factor"
+RANDOM_FACTOR = "times another input, a random factor"
+PATHS = "its gain on an input adds several paths, which may cancel"
+NORMALISED_FOLD = "it normalises its stream's sum, read at the stream's scale"
+
+
+@dataclass(frozen=True)
+class _Linear:
+    """A term as a sum over input index of path gains (each ``(xs, y, a) -> gain``) times that input, plus terms no
+    input reaches; ``why``: what leaves the gains an exponent reading only (`base.OwnGains.inexact`)."""
+    paths: dict
+    why: frozenset = frozenset()
+
+    def times(self, gain, why=()):
+        return _Linear({i: tuple(lambda xs, y, a, f=f: a.mul(f(xs, y, a), gain(xs, y, a)) for f in fs)
+                        for i, fs in self.paths.items()}, self.why | frozenset(why))
+
+    def plus(self, other):
+        paths = dict(self.paths)
+        for i, fs in other.paths.items():
+            paths[i] = paths.get(i, ()) + fs
+        return _Linear(paths, self.why | other.why)
+
+
+def _factor(op, t):
+    """An input-free factor's gain at init and what leaves it inexact; None: not read."""
+    if isinstance(t, Fac):
+        return (lambda xs, y, a: a.factor(op)), ()
+    if isinstance(t, Param):
+        return (lambda xs, y, a: a.param(op)), ()
+    if isinstance(t, Const) and not callable(t.value) and np.ndim(t.value) == 0:
+        return (lambda xs, y, a: a.number(t.value)), ()
+    if isinstance(t, Stop):
+        return _factor(op, t.arg)
+    if _is(t, "mul", "div") and len(t.args) == 2 and (parts := [_factor(op, x) for x in t.args]) and None not in parts:
+        (f, why_f), (g, why_g) = parts
+        combine = (lambda a: a.mul) if t.fn == "mul" else (lambda a: a.div)
+        return (lambda xs, y, a: combine(a)(f(xs, y, a), g(xs, y, a))), (*why_f, *why_g)
+    if all(isinstance(x, (Const, Buf, Co)) for x in walk(t)):
+        return (lambda xs, y, a: a.one), (TABLE,)
+    return None
+
+
+def _linear(op, t):
+    """``t`` as a `_Linear` in the op's inputs at init, None where it is not linear in them (or not read)."""
+    if isinstance(t, Input):
+        return _Linear({t.index: (lambda xs, y, a: a.one,)})
+    if isinstance(t, (Param, Fac, Const, Buf, Draw)) or not any(isinstance(x, Input) for x in walk(t)):
+        return _Linear({})
+    if isinstance(t, Stop):
+        return _linear(op, t.arg)
+    if isinstance(t, Fold):
+        return _fold(op, t)
+    if isinstance(t, Move):
+        parts = [_linear(op, x) for x in t.args]
+        if None in parts:
+            return None
+        kept = isinstance(t.ix, (Bc, Drop)) and t.ix.axis.sort != FEATURE
+        return reduce(_Linear.plus, parts, _Linear({}, frozenset(() if kept else (base.MOVES_COORDINATES,))))
+    if _is(t, "add", "sub", "neg", "identity"):
+        parts = [_linear(op, x) for x in t.args]
+        if None in parts:
+            return None
+        if t.fn in ("sub", "neg"):
+            parts[-1] = parts[-1].times(lambda xs, y, a: a.number(-1))
+        return reduce(_Linear.plus, parts)
+    if _is(t, "mul", "div") or isinstance(t, Ein) and set(t.labels) == {lab for x in t.args for lab in x.labels}:
+        return _product(op, t)
+    return None
+
+
+def _broadcast_source(t):
+    """``t`` under broadcasts and dropped singletons, which keep its entries' scale."""
+    while isinstance(t, Move) and isinstance(t.ix, (Bc, Drop)):
+        t, = t.args
+    return t
+
+
+def _product(op, t):
+    """A product (or quotient by an input-free divisor): each input-reached factor times the others' values. A factor
+    broadcast over a feature of the product moves its coordinates."""
+    parts = [_linear(op, x) for x in t.args]
+    if None in parts:
+        return None
+    reached = [k for k, part in enumerate(parts) if part.paths]
+    if _is(t, "div") and (1 in reached or any(isinstance(x, Param) for x in walk(t.args[1]))
+                          or isinstance(t.args[1], Const) and not callable(t.args[1].value)
+                          and not np.all(t.args[1].value)):
+        return None             # (a divisor of unknown or zero value)
+    out = _Linear({})
+    for k in reached:
+        term = parts[k]
+        if any(lab.sort == FEATURE and lab not in t.args[k].labels for lab in t.labels):
+            term = term.times(lambda xs, y, a: a.one, (base.MOVES_COORDINATES,))
+        for j, x in enumerate(t.args):
+            if j == k:
+                continue
+            if j in reached:
+                if not isinstance(source := _broadcast_source(x), Input):
+                    return None
+                term = term.times(lambda xs, y, a, j=source.index: xs[j], (RANDOM_FACTOR,))
+            elif isinstance(x, Draw):
+                if _is(t, "div"):
+                    return None     # E[1/m] is not 1/E[m]
+                features = {lab for lab in t.args[k].labels if lab.sort == FEATURE}
+                covers = (features <= set(x.labels)
+                          and any(lab.dim is not None and provenance.grows([lab.dim]) for lab in features))
+                term = term.times(lambda xs, y, a, m=x.law.mean: a.number(m), () if covers else (SHARED_DRAW,))
+            elif (value := _factor(op, x)) is None:
+                return None
+            else:
+                gain, why = value
+                term = term.times((lambda xs, y, a, g=gain: a.div(a.one, g(xs, y, a))) if _is(t, "div") else gain, why)
+        out = out.plus(term)
+    return out
+
+
+def _fold(op, t):
+    """One step on a stream; a step adding writes to the stream carries them over the blocks whose writes the stream
+    read at a typical layer holds (`base.OwnGains`' ``a.blocks``). A normalised step divides by its sum's RMS, read at
+    the stream's scale (the state it updates)."""
+    step, why = t.step, ()
+    if square := projection(step):
+        if step.args[0] is not square.arg.args[0] or not isinstance(t.stream, Input):
+            return None
+        step, why = step.args[0], (NORMALISED_FOLD,)
+    lin = _linear(op, step)
+    if lin is None:
+        return None
+    if why:
+        lin = lin.times(lambda xs, y, a, s=t.stream.index: a.div(y, xs[s]), why)
+    if not fold_sum(t):
+        return lin
+    stream = t.stream.index if isinstance(t.stream, Input) else None
+    return _Linear({i: fs if i == stream else tuple(lambda xs, y, a, f=f: a.mul(f(xs, y, a), a.blocks(op)) for f in fs)
+                    for i, fs in lin.paths.items()}, lin.why)
+
+
+def _repeated_draw(out):
+    """Whether a draw is read more than once (its mean then does not give the product's: E[m^k] is not E[m]^k)."""
+    uses = [a for t in walk(out) for a in t.operands if isinstance(a, Draw)]
+    return len(uses) != len(set(uses))
+
+
 def own_gains(op, out):
     if activation(out):
         return base.own_first("taken at its slope at 0, an approximation (the slope's mean is not derived)")
@@ -206,7 +354,18 @@ def own_gains(op, out):
         return base.OwnGains(lambda xs, y, a: (a.mul(a.div(y, xs[0]), a.sign(a.param(op)) if op.param else a.one),),
                              None if exact else "its statistic does not concentrate (not one over a growing count of "
                                                 "its trailing features)")
-    return None
+    lin = None if _repeated_draw(out) else _linear(op, out)
+    if lin is None:
+        return None
+    why = lin.why | ({PATHS} if any(len(fs) > 1 for fs in lin.paths.values()) else set())
+
+    def gains(xs, y, a):
+        found = []
+        for i in range(len(op.inputs)):
+            terms = tuple(g for f in lin.paths.get(i, ()) if (g := f(xs, y, a)) is not None)
+            found.append(terms[0] if len(terms) == 1 else terms or None)
+        return tuple(found)
+    return base.OwnGains(gains, "; ".join(sorted(why)) or None)
 
 
 def centered(op, defn, xs, grads, g, p, factor, a, sym):

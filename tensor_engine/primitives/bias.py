@@ -15,10 +15,10 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (first_order, ALL, Sums, CARRIES, KEYS, PARAM, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
-                   Primitive, Tail, equal, heavier, mix, own_first, pairwise_contractions, param_along,
+from .base import (ALL, Sums, KEYS, PARAM, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
+                   Primitive, Tail, equal, heavier, pairwise_contractions, param_along,
                    passes, per_entry_support, released_zeros_stated, rescaled, scaled_tail,
-                   sign_symmetric_draw, stored_std, weight_gradient, weight_std, use_positions)
+                   sign_symmetric_draw, stored_std, weight_std)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 
@@ -52,12 +52,7 @@ class AddedParameter(Primitive):
     flip_sum = True             # x + b
     adds_param = True
     equivariant = True
-    affine = True
     sums = Sums.DECLARED
-
-    def sum_rule(self, op, d):
-        """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
-        return (weight_gradient(op, d, use_positions(op, d.graph)),) if op.param.trainable else ()
 
     def entry_tail(self, op, tails):
         # x + b: b zero, or independent init entries (sub-Gaussian of O(1) variance) along the dims b varies along,
@@ -85,9 +80,6 @@ class AddedParameter(Primitive):
     def dependence(self, op):
         # its input plus its own parameter: no operand pair (todo 10.1: a random bias is no lineage source)
         return Dependence()
-
-    def own_gains(self, op):
-        return own_first()                  # a bias independent of the rows
 
     def init_parity(self, op, xs, sweep):
         # x's parity where b is zero or a sign-symmetric draw read once (mean zero over it); a draw others also read
@@ -163,8 +155,6 @@ class Bias(AddedParameter):
     keeps_span = True         # its vector added: one direction, below `linear.span_rank`'s exponent
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
-    first_step_profile = CARRIES  # `Stat.profile`: elementwise
 
     def gradient_support(self, op):
         # an unsliced bias receives the backward signal at every stored coordinate
@@ -288,11 +278,6 @@ class Bias(AddedParameter):
             lo, hi = self._slice_bounds(op, len(w), ctx.size(op.attrs["bias_dims"][0]))
             w = w[lo:hi]
         return super().weight_norm(op, w, ctx)
-
-    def predict(self, op, xs, ctx):
-        """x + m b, b drawn once (entry std sigma): independent of x and the same at every position (`mix`)."""
-        std = _init_std(op, ctx)[1]
-        return xs[0] if std == 0.0 else mix(xs[0], (std, 1.0))
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
