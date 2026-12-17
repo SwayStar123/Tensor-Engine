@@ -794,9 +794,9 @@ def _norm_net(after_norm=None, kind="rms", gain=True):
 
 
 @needs_core
-@pytest.mark.parametrize("kind,gain", [("rms", True), ("layer", True), ("layer", False)])
+@pytest.mark.parametrize("kind,gain", [("rms", True), ("rms", False), ("layer", True), ("layer", False)])
 def test_the_core_compiles_a_norm_and_states_its_limit_class_undecided(kind, gain):
-    """`compile` derives a norm's rows from its term; the limit routes then stop at the class check."""
+    """`compile` derives a norm's rows from its row term (`dt`); the limit routes then stop at the class check."""
     _, (e,) = certificate.emit(lambda: derive_for(_norm_net(kind=kind, gain=gain), ADAM))
     report, = certificate.check([e])
     undecided = ((), None, "a norm's limit class is not yet decided")
@@ -817,20 +817,13 @@ def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_otherwise_refuses():
     undecided = "a norm's limit class is not yet decided"
     assert (limit("const"), limit("gaussian")) == (undecided, undecided)
     assert limit("undrawn").endswith("'s init law undrawn is outside the program")
-    ungained = Graph()
-    n = ungained.dim("hidden", width=1)
-    h = ungained.norm(ungained.linear(ungained.linear(ungained.input("x", ungained.dim("in")), n, "W_in"), n, "W_h"),
-                      "ln", kind="rms", gain=False)
-    ungained.loss(ungained.linear(h, ungained.dim("out"), "W_out"), CROSS_ENTROPY)
-    _, (u,) = certificate.emit(lambda: derive_for(ungained, ADAM))
-    assert certificate.check([u])[0].limit["forward"][2] == undecided
 
 
 @needs_core
 @pytest.mark.parametrize("kind", ["rms", "layer"])
 def test_the_core_compiles_past_a_norm(kind):
     """The first refusal of a graph with a norm is a later op's (a non-square layer), not the norm."""
-    _, (e,) = certificate.emit(lambda: derive_for(_norm_net("W_up", kind), ADAM))
+    _, (e,) = certificate.emit(lambda: derive_for(_norm_net("W_up", kind=kind), ADAM))
     report, = certificate.check([e])
     refused = ((), None, "W_up: W_up is not square")
     assert report.limit == {"forward": refused, "backward": refused}
