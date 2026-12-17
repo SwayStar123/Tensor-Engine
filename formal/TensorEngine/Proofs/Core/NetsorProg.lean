@@ -74,9 +74,6 @@ def gaugeAt (g : GOp) (q : String) : ℚ := (gauge c g q).toOption.getD 0
 /-- Op `g`'s weight scale at width n: its base constant times n^(its gauge). -/
 def Prog.weight (n : ℕ) (g : GOp) (q : String) : ℝ := μ.κ (p.params.idxOf q) * (n : ℝ) ^ ((gaugeAt c g q : ℚ) : ℝ)
 
-/-- The kind of op `g`. -/
-def kindOf (g : GOp) : String := Protocol.str g.fields "kind" ""
-
 /-- Op `g`'s size exponent `key` (`size`), `-1` where it is undefined. -/
 def sizeAt (g : GOp) (key : String) : ℚ := (size c g key).toOption.getD (-1)
 
@@ -86,7 +83,7 @@ def Prog.readoutAt (w : ℝ) (t : String) : Fin μ.dOut → ℝ := Ops.linear w 
 
 /-- The readout of a compiled program: its op and parameter. -/
 def readoutOf (g : GOp) (q : String) : Prop :=
-  g ∈ c.ops ∧ kindOf g = "linear" ∧ g.param = some q ∧ sizeAt c g "pin" = 1 ∧ sizeAt c g "pout" = 0
+  g ∈ c.ops ∧ g.param = some q ∧ sizeAt c g "pin" = 1 ∧ sizeAt c g "pout" = 0
 
 
 
@@ -275,17 +272,14 @@ theorem gaugeAt_ok (c : Cert) (g : GOp) (q : String) {a : Rat} (h : gauge c g q 
   rfl
 
 
-/-- A bias of the readout's output with a zero init law: the readout's own bias, which `compile` leaves out. -/
+/-- A bias of the readout's output (its term adds a parameter leaf to it) with a zero init law: the readout's own bias,
+    which `compile` leaves out. -/
 def ZeroBias (g g₀ : GOp) : Prop :=
-  kindOf g = "bias" ∧ g.ins = [g₀.out] ∧ Protocol.str g.fields "law" "-" = "zero"
+  (termOf g).any Valued.addsLeaf = true ∧ g.ins = [g₀.out] ∧ Protocol.str g.fields "law" "-" = "zero"
 
 /-- Op `g` is a plain forward op: no stream, mapped, split or unit op and no stopped gradient. -/
 def Guarded (g : GOp) : Prop :=
   g.stream = none ∧ g.mapped = false ∧ g.split = false ∧ g.unit = false ∧ ∀ b ∈ g.sends, b = true
-
-theorem Prog.plain_not_mom {p : Prog} (h : p.plain = true) {i : Instr} (hi : i ∈ p.instrs) : i.mom = false := by
-  simp only [Prog.plain, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at h
-  exact (h.1.2 i hi).1
 
 /-! ### What `compile` checks -/
 

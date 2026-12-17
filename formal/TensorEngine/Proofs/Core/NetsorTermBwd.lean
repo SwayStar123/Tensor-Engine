@@ -128,10 +128,10 @@ theorem gather_inv {cls : Nat → Cls} {P : Nat → Prop} {N : Nat} {C : Ctx} :
     exact hI
   | _, _, .pair (a := a) (d := d) (f := f) (L' := L') (Ls := Ls) hR hrel, hlt, cots, T, cots', hI, h => by
     unfold Ctx.gather at h
-    rw [List.foldlM_cons, except_bind_ok] at h
+    rw [List.foldlM_cons, Time.bind_ok] at h
     obtain ⟨cs1, h1, h⟩ := h
     simp only [liftE_except] at h1
-    rw [except_bind_ok] at h1
+    rw [Time.bind_ok] at h1
     obtain ⟨r, hr, h1⟩ := h1
     simp only [pure_ok_iff] at h1
     subst h1
@@ -172,9 +172,9 @@ theorem foldrM_range_inv {β γ : Type} (P : β → γ → Prop) (F : Nat → β
     rw [List.range_succ, List.foldrM_append] at h
     rw [List.range_succ, List.foldr_append]
     simp only [List.foldrM_cons, List.foldrM_nil, List.foldr_cons, List.foldr_nil] at h ⊢
-    rw [except_bind_ok] at h
+    rw [Time.bind_ok] at h
     obtain ⟨b1, h1, h⟩ := h
-    rw [except_bind_ok] at h1
+    rw [Time.bind_ok] at h1
     obtain ⟨b2, h2, h1⟩ := h1
     simp only [pure_ok_iff] at h2
     subst h2
@@ -226,7 +226,7 @@ theorem rel_filterMapM {P : Nat → Prop} {R : Nat → Cot → Tensor ℝ → Pr
     subst h
     exact .nil
   | i :: l, out, hF, h => by
-    rw [List.map_cons, List.filterMapM_cons, except_bind_ok] at h
+    rw [List.map_cons, List.filterMapM_cons, Time.bind_ok] at h
     obtain ⟨o, ho, h⟩ := h
     obtain ⟨h0, h1⟩ := hF i List.mem_cons_self o ho
     have ih : ∀ {out}, (l.map π).filterMapM F = .ok out → Rel P R out (l.map G) := fun h =>
@@ -234,7 +234,7 @@ theorem rel_filterMapM {P : Nat → Prop} {R : Nat → Cot → Tensor ℝ → Pr
     rcases o with _ | ⟨a, d⟩
     · exact .term (h0 rfl) (ih h)
     · simp only at h
-      rw [except_bind_ok] at h
+      rw [Time.bind_ok] at h
       obtain ⟨rest, hr, h⟩ := h
       simp only [pure_ok_iff] at h
       subst h
@@ -401,15 +401,15 @@ theorem send_ein_row (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat} {ls ar
   · refuse ho
   rename_i w e x hcl
   simp only [Entries.lookup, liftE_except] at ho
-  rw [except_bind_ok] at ho
+  rw [Time.bind_ok] at ho
   obtain ⟨q, hq, ho⟩ := ho
-  rw [except_bind_ok] at ho
+  rw [Time.bind_ok] at ho
   obtain ⟨mt, hmt, ho⟩ := ho
-  rw [except_bind_ok] at ho
+  rw [Time.bind_ok] at ho
   obtain ⟨kk, hkk, ho⟩ := ho
-  rw [except_bind_ok] at ho
+  rw [Time.bind_ok] at ho
   obtain ⟨jj, hjj, ho⟩ := ho
-  rw [except_bind_ok] at ho
+  rw [Time.bind_ok] at ho
   obtain ⟨sg, hsg, ho⟩ := ho
   simp only [pure_ok_iff] at ho
   subst ho
@@ -538,11 +538,11 @@ theorem send_ein_ro (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat}
   all_goals try (simp only [hcl] at ho; refuse ho)
   simp only [hcl] at ho
   simp only [Entries.lookup, liftE_except] at ho
-  rw [except_bind_ok] at ho
+  rw [Time.bind_ok] at ho
   obtain ⟨q, hq, ho⟩ := ho
-  rw [except_bind_ok] at ho
+  rw [Time.bind_ok] at ho
   obtain ⟨kk, hkk, ho⟩ := ho
-  rw [except_bind_ok] at ho
+  rw [Time.bind_ok] at ho
   obtain ⟨sg, hsg, ho⟩ := ho
   simp only [pure_ok_iff] at ho
   subst ho
@@ -762,7 +762,7 @@ theorem partial_eq (S : Setup c p y g t n D) {cs : Array Cls}
          simp only [Fn.partial_relu, Fn.partial_tanh, Fn.partial_silu, add_zero]
          ring)
       | (simp only [Entries.lookup, pure_bind, List.headD_cons, liftE_except] at h
-         rw [except_bind_ok] at h
+         rw [Time.bind_ok] at h
          obtain ⟨⟨e', sm⟩, hr, h⟩ := h
          simp only [pure_ok_iff, Prod.mk.injEq] at h
          obtain ⟨rfl, rfl⟩ := h
@@ -790,7 +790,7 @@ theorem shapeOf_some : ∀ {cls : List Cls} {v : Nat} {es : List (Expr × ℚ)},
   | [], v, es, h => by simp [Ctx.shapeOf] at h
   | .row v' e x :: cls, v, es, h => by
     simp only [Ctx.shapeOf] at h
-    rw [except_bind_ok] at h
+    rw [Time.bind_ok] at h
     obtain ⟨⟨w', es'⟩, -, h⟩ := h
     split_ifs at h
     · refuse h
@@ -799,7 +799,7 @@ theorem shapeOf_some : ∀ {cls : List Cls} {v : Nat} {es : List (Expr × ℚ)},
     exact ⟨e, x, List.mem_cons_self⟩
   | .scal e x :: cls, v, es, h => by
     simp only [Ctx.shapeOf] at h
-    rw [except_bind_ok] at h
+    rw [Time.bind_ok] at h
     obtain ⟨⟨w', es'⟩, h1, h⟩ := h
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj ((pure_ok_iff _ _).1 h)
     obtain ⟨e', x', hm⟩ := shapeOf_some h1
@@ -842,7 +842,7 @@ theorem send_co (S : Setup c p y g t n D) {cs : Array Cls}
   have hfk := hfi k hk
   unfold Ctx.send at h
   rcases hdyc with ⟨wd, rfl⟩ | rfl <;> simp only [hnd, hf, liftE_except] at h
-  all_goals rw [except_bind_ok] at h
+  all_goals rw [Time.bind_ok] at h
   all_goals obtain ⟨⟨w, es⟩, hsh, h⟩ := h
   all_goals have hF := shapeOf_ok (mapError_ok.1 hsh)
   all_goals rw [send_co_eq hnd hf]
@@ -862,9 +862,9 @@ theorem send_co (S : Setup c p y g t n D) {cs : Array Cls}
   all_goals have ht' := ht
   all_goals simp only [Trk] at ht'
   all_goals simp only [ht', Bool.not_true, Bool.false_eq_true, ite_false] at ho
-  all_goals rw [except_bind_ok] at ho
+  all_goals rw [Time.bind_ok] at ho
   all_goals obtain ⟨⟨e, yy⟩, hpr, ho⟩ := ho
-  all_goals rw [except_bind_ok] at ho
+  all_goals rw [Time.bind_ok] at ho
   all_goals obtain ⟨cot, hcot, ho⟩ := ho
   all_goals simp only [pure_ok_iff] at ho
   all_goals subst ho
@@ -928,7 +928,7 @@ theorem send_co (S : Setup c p y g t n D) {cs : Array Cls}
       · rw [Term.Coord.set_ne _ _ (fun h => by subst h; simp [hva.1] at hl), hc']
     · rw [has] at hcot hfa
       simp only [Ctx.toward, Entries.lookup] at hcot
-      rw [except_bind_ok] at hcot
+      rw [Time.bind_ok] at hcot
       obtain ⟨b, hb, hcot⟩ := hcot
       simp only [pure_ok_iff] at hcot
       subst hcot
@@ -1124,7 +1124,7 @@ theorem sweep_inv (S : Setup c p y g t n D) {cs : Array Cls}
       exact hB
     · simp only [Array.getD_eq_getD_getElem?, Array.getElem?_replicate, hj, ite_true, Option.getD_some]
       exact fun _ => rfl
-  · rw [except_bind_ok] at hs
+  · rw [Time.bind_ok] at hs
     obtain ⟨out, hout, hs⟩ := hs
     have hrel := send_rel S hfi hw hk (fun hP => hI.2.2 k hk hP) hout
     exact gather_inv hrel (fun x hx => ((t.evaluable_node S.ev hk).2.1 _

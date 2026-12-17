@@ -1075,7 +1075,7 @@ theorem train_converge (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) {
 
 /-- `compile`'s step check on op `g` (`Prog.steps`). -/
 theorem compile_steps (hc : compile c = .ok p) {g : GOp} (hg : g ∈ c.ops) {q t : String} (hq : g.param = some q)
-    (hins : g.ins = [t]) : p.steps c g q t = true := by
+    (hins : g.ins = [t]) : p.steps g q t = true := by
   have h := (compile_spec hc).2.2.2.2.2.1
   simp only [Prog.stepsAll, List.all_eq_true] at h
   simpa [hq, hins] using h g hg
@@ -1096,24 +1096,21 @@ theorem Prog.val_rowOf (θ : Idx (p.matrices μ) n → ℝ) {t : String} {b : Bo
   rfl
 
 /-- **The SGD step is the gradient step of the network `compile_sound` describes.** For op `g` of parameter `q` on
-    tensor `t` (`s` the step factor `μ.stepAt n (params.idxOf q)`): a square linear op's entry is `s` times the
-    cotangent row of `g.out` at `i` times the row of `t` at `j`; an input layer's or Gaussian bias's (which has a
-    backward row) is `s` times the cotangent row of `g.out` at `i`; the readout's row `r` entry is `s` times
-    ℓ′_r(κy) times the row of `t` at `i`; entries owned by no parameter are `0`. -/
+    tensor `t` (`s` the step factor `μ.stepAt n (params.idxOf q)`): where `q` is a square matrix, its entry is `s` times
+    the cotangent row of `g.out` at `i` times the row of `t` at `j`; where `q` is a drawn vector (an input layer's
+    column or a bias: a summand of `g`'s row), `s` times the cotangent row of `g.out` at `i`; where `q` is the readout's,
+    its row `r` entry is `s` times ℓ′_r(κy) times the row of `t` at `i`; entries owned by no parameter are `0`. -/
 theorem Prog.delta_spec (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) (θ : Idx (p.matrices μ) n → ℝ)
     {g : GOp} (hg : g ∈ c.ops) {q t : String} (hq : g.param = some q) (hins : g.ins = [t]) :
-    (Protocol.str g.fields "kind" "" = "linear" → size c g "pin" = .ok 1 → size c g "pout" = .ok 1 →
-      (p.rows.any fun r => r.tensor == g.out && r.backward) = true →
+    (q ∈ p.mats → (p.rows.any fun r => r.tensor == g.out && r.backward) = true →
       ∀ (hm : p.mats.idxOf q < p.matrices μ) (a b : Fin n),
         p.delta μ θ (⟨p.mats.idxOf q, hm⟩, a, b) =
           μ.stepAt n (p.params.idxOf q) * p.val μ θ g.out true a * p.val μ θ t false b) ∧
-    ((Protocol.str g.fields "kind" "" = "linear" ∧ size c g "pin" = .ok 0 ∧ size c g "pout" = .ok 1 ∨
-        Protocol.str g.fields "kind" "" = "bias" ∧ Protocol.str g.fields "law" "-" = "gaussian") →
-      (p.rows.any fun r => r.tensor == g.out && r.backward) = true →
+    (q ∈ p.vecs → (p.rows.any fun r => r.tensor == g.out && r.backward) = true →
       ∀ (hm : p.mats.length + p.vecs.idxOf q < p.matrices μ) (a b : Fin n),
         p.delta μ θ (⟨p.mats.length + p.vecs.idxOf q, hm⟩, a, b) =
           μ.stepAt n (p.params.idxOf q) * p.val μ θ g.out true a) ∧
-    (Protocol.str g.fields "kind" "" = "linear" → size c g "pin" = .ok 1 → size c g "pout" = .ok 0 →
+    (p.params.idxOf q = p.scale →
       ∀ (r : Fin μ.dOut) (hm : p.mats.length + p.vecs.length + r < p.matrices μ) (a b : Fin n),
         p.delta μ θ (⟨p.mats.length + p.vecs.length + r, hm⟩, a, b) = μ.stepAt n (p.params.idxOf q) *
           μ.loss (fun r' => μ.κ (p.params.idxOf q) * p.out μ θ r') r * p.val μ θ t false a) ∧
@@ -1121,12 +1118,12 @@ theorem Prog.delta_spec (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) 
   have hst := compile_steps hc hg hq hins
   simp only [Prog.steps, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hst
   obtain ⟨⟨h1, h2⟩, h3⟩ := hst
-  refine ⟨fun hkind hpin hpout hrow hm a b => ?_, fun hkind hrow hm a b => ?_, fun hkind hpin hpout r hm a b => ?_,
-    fun x hx => ?_⟩
+  refine ⟨fun hmq hrow hm a b => ?_, fun hqv' hrow hm a b => ?_, fun hsc r hm a b => ?_, fun x hx => ?_⟩
   · obtain ⟨d, hd⟩ := Prog.rowOf_grad hrow
     rcases h1 with h | h
-    · simp [hkind, hpin, hpout, hd, Except.toOption] at h
-    obtain ⟨⟨hmq, he⟩, hb⟩ := h
+    · simp [hd] at h
+      exact absurd hmq h
+    obtain ⟨he, hb⟩ := h
     obtain ⟨e, hte, hue⟩ := (Option.any_eq_true _ _).1 he
     obtain ⟨d', hd', hud⟩ := (Option.any_eq_true _ _).1 hb
     obtain rfl : d' = d := Option.some.inj (hd'.symm.trans hd)
@@ -1136,14 +1133,14 @@ theorem Prog.delta_spec (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) 
     obtain ⟨k', hbl⟩ := List.mem_iff_getElem?.1 ((of_decide_eq_true hbe) ▸ hbm)
     have hu1 := Prog.useOf_self (trainCheck_first hk (List.getElem?_eq_some_iff.1 hfl).1) hfl
     have hu2 := Prog.useOf_self (trainCheck_first hk (List.getElem?_eq_some_iff.1 hbl).1) hbl
-    rw [p.delta_mat μ θ (List.idxOf_lt_length_iff.2 (List.contains_iff_mem.1 hmq)) a b]
+    rw [p.delta_mat μ θ (List.idxOf_lt_length_iff.2 hmq) a b]
     simp only at hu1 hu2
     simp only [hu1, hu2, Prog.val_rowOf θ hd, Prog.val_rowOf θ hte]
   · obtain ⟨d, hd⟩ := Prog.rowOf_grad hrow
     rcases h2 with h | h
-    · rcases hkind with ⟨k1, k2, k3⟩ | ⟨k1, k2⟩ <;> simp [k1, k2, hd, Except.toOption, *] at h
-    obtain ⟨hqv, hvo⟩ := h
-    have hqv' : q ∈ p.vecs := List.contains_iff_mem.1 hqv
+    · simp [hd] at h
+      exact absurd hqv' h
+    have hvo := h
     have hvg : p.vecGrad (p.vecs.idxOf q) = some (p.params.idxOf q, d) := by
       obtain ⟨r0, hr0, rfl⟩ := Option.map_eq_some_iff.1 hd
       have hr0' : (p.rows.find? fun r => r.backward && r.tensor == g.out) = some r0 := by
@@ -1158,10 +1155,9 @@ theorem Prog.delta_spec (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) 
     rw [dif_neg (by omega), dif_pos (by omega)]
     simp only [Nat.add_sub_cancel_left, hvg, Prog.val_rowOf θ hd]
   · rcases h3 with h | h
-    · simp [hkind, hpin, hpout, Except.toOption] at h
-    obtain ⟨hsc, hro⟩ := h
-    have hsc' : p.scale = p.params.idxOf q := beq_iff_eq.1 hsc
-    have hte : p.rowOf t false = some p.readout := of_decide_eq_true hro
+    · simp [hsc] at h
+    have hsc' : p.scale = p.params.idxOf q := hsc.symm
+    have hte : p.rowOf t false = some p.readout := of_decide_eq_true h
     unfold Prog.delta
     dsimp only
     rw [dif_neg (by omega), dif_neg (by omega), dif_pos (by omega)]

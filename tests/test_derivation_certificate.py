@@ -806,7 +806,7 @@ def _norm_net(after_norm=None, kind="rms", gain=True):
 @needs_core
 @pytest.mark.parametrize("kind,gain", [("rms", True), ("rms", False), ("layer", True), ("layer", False)])
 def test_the_core_compiles_a_norm_and_states_its_limit_class_undecided(kind, gain):
-    """`compile` derives a norm's rows from its row term (`dt`); the limit routes then stop at the class check."""
+    """`compile` derives a norm's rows from its valued term; the limit routes then stop at the class check."""
     _, (e,) = certificate.emit(lambda: derive_for(_norm_net(kind=kind, gain=gain), ADAM))
     report, = certificate.check([e])
     undecided = ((), None, "a norm's limit class is not yet decided")

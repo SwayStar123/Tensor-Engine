@@ -3,6 +3,7 @@
    (moved by its weight times its op's factor's move) times its `Expr` in the program at `modelAt` (`nodes_inv`, one
    induction over the term's nodes as `Valued.values` folds `step`). -/
 import TensorEngine.Proofs.Core.NetsorTermSound
+import TensorEngine.Proofs.Core.TimePoly
 
 noncomputable section
 
@@ -13,10 +14,6 @@ open _root_.TensorEngine.Core.Term (Valued Env Coord Tensor Fn boxSum prodList)
 
 
 /-! ### The check's monad -/
-
-theorem except_bind_ok {ε α β : Type} {x : Except ε α} {f : α → Except ε β} {b : β} :
-    (x >>= f) = .ok b ↔ ∃ a, x = .ok a ∧ f a = .ok b := by
-  cases x <;> simp [bind, Except.bind]
 
 theorem liftE_except {α : Type} (x : Except Refusal α) : liftE (m := Except Refusal) x = x := by
   cases x <;> rfl
@@ -72,7 +69,7 @@ theorem foldlM_push_ok {β : Type} (F : Array β → Nat → Except Refusal β) 
     exact ⟨rfl, fun k hk => absurd hk (Nat.not_lt_zero k)⟩
   | succ N ih =>
     rw [List.range_succ, List.foldlM_append] at h
-    rw [except_bind_ok] at h
+    rw [Time.bind_ok] at h
     obtain ⟨pre, hpre, h⟩ := h
     obtain ⟨hs, hk⟩ := ih hpre
     simp only [List.foldlM_cons, List.foldlM_nil, bind, Except.bind] at h
@@ -135,8 +132,6 @@ section Ev
 variable (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ)
 
 theorem Prog.ev_lit (q : ℚ) (i : Fin n) : p.ev μ W (.lit q) i = q := rfl
-
-theorem Prog.ev_map (f : ScalarMap) (e : Expr) (i : Fin n) : p.ev μ W (.map f e) i = f.fn (p.ev μ W e i) := rfl
 
 theorem Expr.isLit_eq {q : ℚ} {e : Expr} (h : e.isLit q = true) : e = .lit q := by
   cases e <;> simp_all [Expr.isLit]
@@ -866,7 +861,7 @@ theorem inv_leafParam (S : Setup c p y g t n D) {k : Nat} {ls : List Nat} (hk : 
   have hn' : (0 : ℝ) < n := Nat.cast_pos.2 S.pos
   unfold Ctx.leafParam at h
   simp only [ctxOf, liftE_except, ← axAt_eq S.wd, Ctx.law] at h
-  rw [except_bind_ok] at h
+  rw [Time.bind_ok] at h
   obtain ⟨q, hq, h⟩ := h
   have hq' : g.param = some q := param_ok hq
   split_ifs at h with hsh hz hc hgs hnone
@@ -881,9 +876,9 @@ theorem inv_leafParam (S : Setup c p y g t n D) {k : Nat} {ls : List Nat} (hk : 
       simp [evAt_lit]
   · -- const
     simp only [beq_iff_eq] at hc
-    rw [except_bind_ok] at h
+    rw [Time.bind_ok] at h
     obtain ⟨kk, hkk, h⟩ := h
-    rw [except_bind_ok] at h
+    rw [Time.bind_ok] at h
     obtain ⟨s, hs, h⟩ := h
     obtain ⟨hidx, hmem⟩ := idxIn_idxOf hkk
     have hsc := param_scale S.pos S.mem S.sh hq' hs hmem (μ := μ) (y := y)
@@ -899,11 +894,11 @@ theorem inv_leafParam (S : Setup c p y g t n D) {k : Nat} {ls : List Nat} (hk : 
     simp only [Bool.and_eq_true, beq_iff_eq] at hgs
     obtain ⟨v, hv1⟩ := Option.isSome_iff_exists.1 (by simpa using hgs.2)
     rw [hv1] at h
-    rw [except_bind_ok] at h
+    rw [Time.bind_ok] at h
     obtain ⟨kk, hkk, h⟩ := h
-    rw [except_bind_ok] at h
+    rw [Time.bind_ok] at h
     obtain ⟨jv, hjv, h⟩ := h
-    rw [except_bind_ok] at h
+    rw [Time.bind_ok] at h
     obtain ⟨s, hs, h⟩ := h
     obtain ⟨hidx, hmem⟩ := idxIn_idxOf hkk
     have hsc := param_scale S.pos S.mem S.sh hq' hs hmem (μ := μ) (y := y)
@@ -938,7 +933,7 @@ theorem inv_leaf (S : Setup c p y g t n D) {fw : List (String × Expr)} {pre : A
       rw [v_lit S.ev hk hnd hv, hδl q hv, evAt_lit]
       simp
   · rename_i hv
-    rw [except_bind_ok] at h
+    rw [Time.bind_ok] at h
     obtain ⟨x, hx, h⟩ := h
     rcases shaped_ok h with ⟨v, hv', -, -⟩ | ⟨-, hu, rfl⟩
     · cases hv'
@@ -1041,7 +1036,7 @@ theorem inv_einRow (S : Setup c p y g t n D) {k a lf w : Nat} {ls args : List Na
   have hlfnd := (t.evaluable_node S.ev (hlfk.trans hk)).2.2
   unfold Ctx.einRow at h
   simp only [ctxOf, liftE_except, ← axAt_eq S.wd, Ctx.law] at h
-  rw [except_bind_ok] at h
+  rw [Time.bind_ok] at h
   obtain ⟨q, hq, h⟩ := h
   have hq' : g.param = some q := param_ok hq
   by_cases hlaw : (Protocol.str g.fields "law" "-" != "gaussian") = true
@@ -1068,13 +1063,13 @@ theorem inv_einRow (S : Setup c p y g t n D) {k a lf w : Nat} {ls args : List Na
     · rw [if_pos hb1] at h
       simp only [Bool.and_eq_true, beq_iff_eq] at hb1
       obtain ⟨hbx, hbo⟩ := hb1
-      rw [except_bind_ok] at h
+      rw [Time.bind_ok] at h
       obtain ⟨kk, hkk, h⟩ := h
-      rw [except_bind_ok] at h
+      rw [Time.bind_ok] at h
       obtain ⟨mt, hmt, h⟩ := h
-      rw [except_bind_ok] at h
+      rw [Time.bind_ok] at h
       obtain ⟨s, hs, h⟩ := h
-      rw [except_bind_ok] at h
+      rw [Time.bind_ok] at h
       obtain ⟨j', hj', h⟩ := h
       obtain rfl := ((pure_ok_iff _ _).1 h).symm
       obtain ⟨hidx, hmem⟩ := idxIn_idxOf hkk
@@ -1118,9 +1113,9 @@ theorem inv_einRow (S : Setup c p y g t n D) {k a lf w : Nat} {ls args : List Na
     · rw [if_pos hb2] at h
       simp only [Bool.and_eq_true, beq_iff_eq] at hb2
       obtain ⟨hbx, hbo⟩ := hb2
-      rw [except_bind_ok] at h
+      rw [Time.bind_ok] at h
       obtain ⟨kk, hkk, h⟩ := h
-      rw [except_bind_ok] at h
+      rw [Time.bind_ok] at h
       obtain ⟨s, hs, h⟩ := h
       obtain rfl := ((pure_ok_iff _ _).1 h).symm
       obtain ⟨hidx, hmem⟩ := idxIn_idxOf hkk
@@ -1165,7 +1160,7 @@ theorem inv_einSel (S : Setup c p y g t n D) {k a lf f : Nat} {ls args : List Na
   have hlfnd := (t.evaluable_node S.ev (hlfk.trans hk)).2.2
   unfold Ctx.einSel at h
   simp only [ctxOf, liftE_except, ← axAt_eq S.wd, Ctx.law] at h
-  rw [except_bind_ok] at h
+  rw [Time.bind_ok] at h
   obtain ⟨q, hq, h⟩ := h
   have hq' : g.param = some q := param_ok hq
   by_cases hlaw : (Protocol.str g.fields "law" "-" != "gaussian") = true
@@ -1187,11 +1182,11 @@ theorem inv_einSel (S : Setup c p y g t n D) {k a lf f : Nat} {ls args : List Na
     rw [hlb] at hlfnd
     have hbw : b ≠ a' := by simpa using hlfnd
     have haxb := (oneOf_mem hw).2.1
-    rw [except_bind_ok] at h
+    rw [Time.bind_ok] at h
     obtain ⟨kk, hkk, h⟩ := h
-    rw [except_bind_ok] at h
+    rw [Time.bind_ok] at h
     obtain ⟨jv, hjv, h⟩ := h
-    rw [except_bind_ok] at h
+    rw [Time.bind_ok] at h
     obtain ⟨s, hs, h⟩ := h
     obtain rfl := ((pure_ok_iff _ _).1 h).symm
     obtain ⟨hidx, hmem⟩ := idxIn_idxOf hkk
@@ -1226,7 +1221,7 @@ theorem shapeOf_ok : ∀ {cls : List Cls} {w : Option Nat} {es : List (Expr × �
     exact .nil
   | .row v e x :: cls, w, es, h => by
     simp only [Ctx.shapeOf] at h
-    rw [except_bind_ok] at h
+    rw [Time.bind_ok] at h
     obtain ⟨⟨w', es'⟩, h1, h⟩ := h
     split_ifs at h with hw
     · refuse h
@@ -1239,7 +1234,7 @@ theorem shapeOf_ok : ∀ {cls : List Cls} {w : Option Nat} {es : List (Expr × �
     rw [hw]
   | .scal e x :: cls, w, es, h => by
     simp only [Ctx.shapeOf] at h
-    rw [except_bind_ok] at h
+    rw [Time.bind_ok] at h
     obtain ⟨⟨w', es'⟩, h1, h⟩ := h
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj ((pure_ok_iff _ _).1 h)
     exact .cons (Or.inr rfl) (shapeOf_ok h1)
@@ -1274,9 +1269,6 @@ theorem Fn.apply_real_mul (a b : ℝ) : Fn.apply .mul [a, b] = a * b := rfl
 theorem Fn.apply_real_neg (a : ℝ) : Fn.apply .neg [a] = -a := rfl
 theorem Fn.apply_real_sq (a : ℝ) : Fn.apply .sq [a] = a * a := rfl
 theorem Fn.apply_real_identity (a : ℝ) : Fn.apply .identity [a] = a := rfl
-theorem Fn.apply_real_relu (a : ℝ) : Fn.apply .relu [a] = Kernel.relu.fn a := rfl
-theorem Fn.apply_real_tanh (a : ℝ) : Fn.apply .tanh [a] = Kernel.tanh.fn a := rfl
-theorem Fn.apply_real_silu (a : ℝ) : Fn.apply .silu [a] = Kernel.silu.fn a := rfl
 theorem Fn.apply_real_rsqrt (a : ℝ) : Fn.apply .rsqrt [a] = 1 / Real.sqrt a := rfl
 
 theorem v_co (S : Setup c p y g t n D) {k : Nat} {ls : List Nat} {fn : String} {args : List Nat}
@@ -1387,7 +1379,7 @@ theorem inv_coRow (S : Setup c p y g t n D) {pre : Array Cls} {k : Nat} {ls : Li
   have hv := v_co (μ := μ) (W := W) S hk hnd hf
   unfold Ctx.coRow at h
   simp only [liftE_except] at h
-  rw [except_bind_ok] at h
+  rw [Time.bind_ok] at h
   obtain ⟨⟨w, es⟩, hsh, h⟩ := h
   have hF := shapeOf_ok (mapError_ok.1 hsh)
   have hlen : args.length = es.length := by simpa using hF.length_eq
@@ -1493,7 +1485,7 @@ theorem inv_coRow (S : Setup c p y g t n D) {pre : Array Cls} {k : Nat} {ls : Li
     · rw [if_pos hx] at h
       obtain rfl := beq_iff_eq.1 hx
       simp only [Entries.lookup, pure_bind, List.headD_cons] at h
-      rw [except_bind_ok] at h
+      rw [Time.bind_ok] at h
       obtain ⟨⟨e, sm⟩, hr, h⟩ := h
       obtain ⟨ls₁, s₁, l₁, ls', q, hq, hnd₁, hl, hlq, rfl, hcs, hnn⟩ := rsqrtArg_ok hr
       have ha₁k : a₁ < k := hops a₁ (by simp)
@@ -1655,7 +1647,7 @@ theorem inv_red (S : Setup c p y g t n D) {fw : List (String × Expr)} {pre : Ar
     · rw [if_pos hcond] at h
       simp only [Bool.and_eq_true, List.contains_iff_mem] at hcond
       obtain ⟨⟨hwo, hun⟩, hul⟩ := hcond
-      rw [except_bind_ok] at h
+      rw [Time.bind_ok] at h
       obtain ⟨bb, hbb, h⟩ := h
       obtain rfl := ((pure_ok_iff _ _).1 h).symm
       have haxw := (oneOf_mem ha.1).2.1
@@ -1754,7 +1746,7 @@ theorem ein_wit (S : Setup c p y g t n D) {a lf w : Nat} {ls args : List Nat} {e
     (hargs : args = [a, lf] ∨ args = [lf, a]) (hlf : FInv c p μ y W g t lf .param) : EinW c g t ls args a w := by
   unfold Ctx.einRow at h
   simp only [ctxOf, liftE_except, ← axAt_eq S.wd, Ctx.law] at h
-  rw [except_bind_ok] at h
+  rw [Time.bind_ok] at h
   obtain ⟨q, hq, h⟩ := h
   by_cases hlaw : (Protocol.str g.fields "law" "-" != "gaussian") = true
   · rw [if_pos hlaw] at h

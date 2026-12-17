@@ -470,8 +470,17 @@ def weightOf (t : Valued) (ws : Array Int) (m : Nat) : Option Int :=
 def weights (t : Valued) : Option (Array Int) :=
   (List.range t.term.nodes.size).foldlM (fun ws m => ws.push <$> weightOf t ws m) #[]
 
-/-- The readout's gauge exponent: its init scale times its factor must make it the moment κ (1/n) Σ_j u_j x_j. -/
+/-- The readout's gauge exponent: its init scale times its factor must make it the moment κ (1/n) Σ_j u_j x_j: μP's
+    readout V = n^(-1/2) v, v ~ N(0, 1/n), entries n^-1 (`docs/papers/tp4.md`, 1-hidden-layer μP). -/
 def readoutGauge : Rat := -1
+
+/-- Term `t` is its one input plus a parameter leaf (a bias), the root an `add` of the two. -/
+def Valued.addsLeaf (t : Valued) : Bool :=
+  let input := fun a => match t.nd a with | .input 0 _ => true | _ => false
+  let leaf := fun a => match t.nd a, t.val a with | .leaf _, .param => true | _, _ => false
+  match t.nd t.term.root with
+  | .co _ "add" [a, b] => input a && leaf b || input b && leaf a
+  | _ => false
 
 /-- The forward pass so far: each width tensor's row, each compiled op's node classes, and the readout (its op's
     index, output, base constant and row). -/
@@ -494,7 +503,7 @@ def fwdOp (c : Cert) (D : String) (f : Fwd) : GOp × Nat → m Fwd
     if g.sends.any (!·) then throw s!"{g.out}: a stopped gradient"
     if g.ins.any fun u => produced c u && !(c.ops.take j).any (·.out == u) then throw s!"{g.out}: reads a later op"
     if f.readout.any (g.ins.contains ·.2.1) then
-      if Protocol.str g.fields "kind" "" != "bias" || f.readout.any (g.ins != [·.2.1]) then
+      if !(termOf g).any Valued.addsLeaf || f.readout.any (g.ins != [·.2.1]) then
         throw s!"{g.out}: an op after the readout"
       if Protocol.str g.fields "law" "-" != "zero" then throw s!"{g.out}: a drawn readout bias"
       return f
@@ -516,8 +525,8 @@ def fwdOp (c : Cert) (D : String) (f : Fwd) : GOp × Nat → m Fwd
       if x != 0 then throw s!"{g.out}: a readout off the μP gauge (its value is not a moment)"
       if f.readout.isSome then throw s!"{g.out}: a second readout"
       let some q := g.param | throw s!"{g.out}: a readout without a parameter"
-      if Protocol.str g.fields "kind" "" != "linear" || (size c g "pin").toOption != some 1 ||
-          (size c g "pout").toOption != some 0 || (gauge c g q).toOption != some readoutGauge then
+      if (size c g "pin").toOption != some 1 || (size c g "pout").toOption != some 0 ||
+          (gauge c g q).toOption != some readoutGauge then
         throw s!"{g.out}: a readout whose fields disagree with its term"
       if g.ins.length != 1 || (g.ins.head?.bind (List.lookup · f.fw)).all fun e' => decide (e' ≠ e) then
         throw s!"{g.out}: a readout of more than its input's row"
@@ -614,26 +623,22 @@ def Prog.shaped (p : Prog) : Bool :=
 def Prog.rowOf (p : Prog) (t : String) (bw : Bool) : Option Expr :=
   (p.rows.find? fun r => r.tensor == t && r.backward == bw).map (·.expr)
 
-/-- Op `g` (parameter `q`, input `t`) steps along the gradient its rows compute: a square layer with a gradient row applies
-    `q` at its base constant forward to `t`'s row and backward to its output's gradient row; an input layer's or a drawn
-    bias's vector, with a gradient row, writes its output; the readout reads `t`'s row at `q`'s base constant. -/
-def Prog.steps (c : Cert) (p : Prog) (g : GOp) (q t : String) : Bool :=
-  let kind := Protocol.str g.fields "kind" ""
-  let sz := fun key => (size c g key).toOption
-  let use := fun (tr : Bool) (e : Expr) => p.instrs.any fun i => decide (i = Instr.mk (p.mats.idxOf q) tr (p.params.idxOf q) e false)
+/-- Op `g` (parameter `q`, input `t`) steps along the gradient its rows compute: where `q` is a square matrix and `g`
+    has a gradient row, `q` applies at its base constant forward to `t`'s row and backward to that gradient row; where
+    `q` is a drawn vector and `g` has a gradient row, the vector writes `g`'s output; where `q` is the readout's,
+    the readout reads `t`'s row. -/
+def Prog.steps (p : Prog) (g : GOp) (q t : String) : Bool :=
+  let use := fun (tr : Bool) (e : Expr) =>
+    p.instrs.any fun i => decide (i = Instr.mk (p.mats.idxOf q) tr (p.params.idxOf q) e false)
   let grad := (p.rowOf g.out true).isSome
-  (!(kind == "linear" && sz "pin" == some 1 && sz "pout" == some 1 && grad) ||
-    p.mats.contains q && (p.rowOf t false).any (use false) && (p.rowOf g.out true).any (use true)) &&
-  (!((kind == "linear" && sz "pin" == some 0 && sz "pout" == some 1 ||
-      kind == "bias" && Protocol.str g.fields "law" "-" == "gaussian") && grad) ||
-    p.vecs.contains q && p.vecOut.lookup q == some g.out) &&
-  (!(kind == "linear" && sz "pin" == some 1 && sz "pout" == some 0) ||
-    p.scale == p.params.idxOf q && decide (p.rowOf t false = some p.readout))
+  (!(p.mats.contains q && grad) || (p.rowOf t false).any (use false) && (p.rowOf g.out true).any (use true)) &&
+  (!(p.vecs.contains q && grad) || p.vecOut.lookup q == some g.out) &&
+  (p.scale != p.params.idxOf q || decide (p.rowOf t false = some p.readout))
 
 /-- Every single-input op with a parameter `steps`. -/
 def Prog.stepsAll (c : Cert) (p : Prog) : Bool :=
   c.ops.all fun g => match g.param, g.ins with
-    | some q, [t] => p.steps c g q t
+    | some q, [t] => p.steps g q t
     | _, _ => true
 
 /-- A compiled program's shape checks: `Prog.shaped` where it is plain, and `Prog.stepsAll`. -/

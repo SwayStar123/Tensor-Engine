@@ -172,9 +172,9 @@ def bwdRoute (c : Cert) (p : Prog) : Option (Nat × List Bool) :=
   else none
 
 /-- Why no backward edge is relabelled: `ub_lift` lifts the compiled program rescaled by `gaugeGain` at each feasible
-    point, `network_at` ties that program to the engine's network and `row_tie_marked` each marked row's rule form to
-    its gain, but the gain bound allows order-one logits, whose seed ℓ'(f) is correlated with the readout weights:
-    that lift is unproved. -/
+    point, `compile_sound` (at `y`) ties that program to the engine's network and `row_tie_marked` each marked row's
+    rule form to its gain, but the gain bound allows order-one logits, whose seed ℓ'(f) is correlated with the readout
+    weights: that lift is unproved. -/
 def bwdRefusal : String :=
   "the backward row's lift across the LP's feasible set is unproved (its gain bound allows order-one logits, whose " ++
     "seed is correlated with the readout)"

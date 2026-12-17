@@ -387,9 +387,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       (`masked_holds`, `splits_disjOk`); a lifted read reports the bound's premises with its RBI relabelled under the
       same mask (shipped code re-added it, so nothing ever lifted). Gates before the switch (slice C; statements and
       sizes: `results/pro_prompts/o34_ties.md`):
-      - Point-to-network tie: proved (`network_at`, `gaugeGain_bwdClass`; `Proofs/Core/NetsorTie.lean`).
+      - Point-to-network tie: proved (`compile_sound` at `y`, `gaugeGain_bwdClass`; `Proofs/Core/NetsorTie.lean`).
       - Row tie: proved (`row_tie`, `row_tie_gain`, `row_tie_marked`; `Proofs/Core/NetsorRowTie.lean`), under `Reads`
-        on the ops downstream of the row's tensor and `Prog.tie` (decided; false on residual adds, whose rows sum).
+        on the ops downstream of the row's tensor and `Prog.tie` (false on residual adds, whose rows sum). `Prog.tie`
+        is a Bool in `Proofs/` that nothing runs: decide it in the core before `row_tie_marked` backs RBI relabelling.
         No Lean witness of `compile c = .ok p ∧ Reads c t`: no core-`Cert` fixture exists, and kernel evaluation of
         `compile` and `fieldsOf` needs `native_decide`. `readsAt` fails on a linear op without a factor and on
         multi-input readers (a loss's labels): check which grid graphs meet `Reads`.
@@ -399,14 +400,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
         reads; `.exact` under Gaussian init draws; `Solved.relabelled` swaps it in).
       - Witnesses: mlp2_relu under adam, hyperp and ngpt find a route with a certified bound, but that bound reads
         marked backward rows, so under bound independence no grid graph lifts yet. No model with a norm op can get
-        a route (`compile` refuses `norm`), nor one with a factored activation or a shared parameter (refused).
+        a route (its program reads a moment: not `plain`), nor one with a factored activation or a shared parameter
+        (refused).
       Then slice C: mask = `p.limitOps c .backward` (one line, `bwdRoute_sound`), with tests, plants and goldens.
       Cleanups:
       - A per-kernel homogeneity flag in place of hard-coded relu.
-      - `scaledAct` into `forwardAct`: its refusal has no proved justification (no theorem reads it).
       - Python's route check (`_report`) does not require strict mode (Lean does); `liftMask` and the `limit backward`
         line disagree in form when a certified route marks no op; `o34_ties.md` credits `gaugeForm`'s uniqueness to
-        `InvF.fresh` (it is `sharedParam`'s nodup).
+        the deleted `InvF.fresh` (it is `sharedParam`'s nodup).
       - `Solved.route`'s "not in the solve" branch is unreachable (`bwdRoute` indexes `c.ubs`); prove it or drop it.
       - `relabel_credit` covers a read's own conditions only; state that conditions reached through the bound are
         reported exactly (as `adds`).

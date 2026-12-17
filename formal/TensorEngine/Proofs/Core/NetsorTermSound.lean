@@ -49,6 +49,7 @@ def factorAt (g : GOp) : ℝ := fixedFactor c g + match g.factor, varOf c "alpha
     a constant, the program's draw for a Gaussian (a vector, a square matrix (fan-out, fan-in), an input layer's
     selected column, the readout's rows), zero otherwise. -/
 def paramAt (g : GOp) (t : Valued) (ls xs : List Nat) : ℝ :=
+  -- no parameter: `compile` refuses a parameter leaf without one (`Ctx.param`)
   let q := g.param.getD ""
   let w := μ.κ (p.params.idxOf q) * (n : ℝ) ^ sigmaAt c y q
   let ax := axAt c g t
@@ -59,6 +60,7 @@ def paramAt (g : GOp) (t : Valued) (ls xs : List Nat) : ℝ :=
     w * if h : i < n ∧ j < n then p.square μ W q ⟨i, h.1⟩ ⟨j, h.2⟩ else 0
   | "gaussian", [(some Ax.fixed, r), (some Ax.width, j)] =>
     w * if h : r < μ.dOut ∧ j < n then p.readRows μ W ⟨r, h.1⟩ ⟨j, h.2⟩ else 0
+  -- `zero`, or a shape or law `compile` refuses (`leafParam`, `einRow`, `einSel`: "outside the program", "not square")
   | _, _ => 0
 
 /-- The labels of the node reading op input `k`. -/
@@ -78,13 +80,15 @@ def envOf (g : GOp) (t : Valued) : Env ℝ where
     | _ => 1
   input k xs := match g.ins[k]? with
     | some u => if produced c u then
-        coord (p.val (modelAt c p μ y n) W u false) (coordWith (axAt c g t) Ax.width (inLabels t k) xs) else 1
-    | none => 0
+        coord (p.val (modelAt c p μ y n) W u false) (coordWith (axAt c g t) Ax.width (inLabels t k) xs)
+      -- a certificate input: only the selected one compiles (`Ctx.node`: "a dense fixed fan-in input")
+      else 1
+    | none => 0     -- `Ctx.node` refuses ("no input k")
   leaf m xs := match t.val m with
     | .param => paramAt c p μ y W g t (t.labelsOf m) xs
     | .factor => (n : ℝ) ^ factorAt c y g
-    | _ => 0
-  draw _ _ := 0
+    | _ => 0        -- a literal is no environment leaf; `Ctx.node` refuses a buffer ("a buffer leaf")
+  draw _ _ := 0     -- `Ctx.node` refuses a draw node ("a node outside the program")
 
 /-- Op `g`'s output coordinate `i`: its root's width label at `i`, the rest at 0. -/
 def outCoord (g : GOp) (t : Valued) (i : ℕ) : Coord :=

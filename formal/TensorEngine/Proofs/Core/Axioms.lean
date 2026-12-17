@@ -322,7 +322,6 @@ namespace TensorEngine.Core.Netsor
 #print axioms ub_lift
 #print axioms gaugeForm_gauge
 #print axioms gaugeGain_bwdClass
-#print axioms network_at
 #print axioms ruleGrad_linear
 #print axioms bwdOk_chain
 #print axioms tie_sound
