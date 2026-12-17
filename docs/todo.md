@@ -466,13 +466,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     API / tooling / generator currency, 15 % refusals: only ~2 ks is a removable class. Derivations are 42 % of tail
     work and almost all distinct (14 of 773 inputs repeat across files). After the hand-written rules go, ~83 ks
     remains; this plan reaches ~66 ks; ≤ 50 ks needs faster derivations (engine lead).
-    Engine speed (2026-12-16, byte-identical goldens, certificates and `claims_read`): base → now, MLP 0.39 → 0.36 s,
-    GPT 3.97 → 2.91, readout stack SGD 3.68 → 3.05, Llama 7.82 → 4.11, HDiT 25.5 → 15.3, DeepSeek V4.1 dual 371 → 231,
-    Kimi K3 HyperP 1,453 → 537. HiGHS is 3–7 %, not a main cost. Kimi now: whole-graph `_sweep` 49 % (2,033 sweeps,
-    each one moving pass and one confirming pass; callers: ray evaluations of the coupled step, onset `state`, each
-    block's `earliest_layer`, a whole-graph sweep per block with every op outside it held); `_couplings`' stage LPs are
-    distinct and cold (certificates hold their duals). Next: skip the confirming pass where every stream op read its
-    final change (draft `cl-confirm-pass`, untested); then sweep only a block's ops in `earliest_layer`.
+    Engine speed (2026-12-17, byte-identical goldens, certificates and `claims_read`): base → now, MLP 0.39 → 0.33 s,
+    GPT 3.97 → 2.51, readout stack SGD 3.68 → 2.65, Llama 7.82 → 3.81, HDiT 25.5 → 13.6, DeepSeek V4.1 dual 371 → 204,
+    Kimi K3 HyperP 1,453 → 478. HiGHS is 3–7 %, not a main cost. Kimi (before the last two landings): whole-graph
+    `_sweep` 49 % (callers: the coupled step's ray evaluations, onset `state`, each block's `earliest_layer`: a
+    whole-graph sweep per block, every op outside it held); `_couplings`' stage LPs are distinct and cold (certificates
+    hold their duals). Next: `_delta_readings`' symbolic run is keyed on the whole assumptions token, so each ray and
+    each block's earliest layer reruns it (keying it on the assumptions it reads needs recorded reads); sweep only a
+    block's ops in `earliest_layer`; the backward sweep's confirming pass (it writes into the caller's context).
     Open: granularity conformance judges with `coord.fit_passes` / `law_fit`, whose error rate nothing checks now
     (closed form missing); `ConformanceCase`'s 1/2 allowance bound is the deleted mutants' shift, not a derived gap.
     Rulecheck narrowing (rule-model retirement step 1) waits: the strict checker certifies 190 of 835 coefficients on
