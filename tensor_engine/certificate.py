@@ -26,6 +26,7 @@ from fractions import Fraction
 from . import core, measurable, overlap, primitives, rules, solve
 from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
+from .defn import reads
 from .defn.memo import term_for
 from .defn.netsor_row import row_term
 from .defn.scalar import guarded
@@ -175,6 +176,15 @@ def stream_lines(graph) -> list[str]:
             f"{';'.join(token(op.output.name) for op in block.ops)}" for name, block in blocks(graph).items()]
 
 
+def valued_fields(op: Op, enc: Along) -> dict[str, str]:
+    """``op``'s valued term (`vt`: `reads.valued`'s wire, the term `Core/NetsorTermCompile.lean` compiles, trusted like
+    `law`) and its labels' sizes in wire order (`vd`, `_`: no dim)."""
+    if (defn := term_for(primitives.of(op), op)) is None:
+        return {"vt": "-", "vd": "-"}
+    wire, labels = reads.valued(op, defn)
+    return {"vt": token(wire), "vd": ";".join("_" if lab.dim is None else mono(lab.dim.size, enc) for lab in labels)}
+
+
 def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params: frozenset[str],
                 zeros: dict[str, bool]) -> list[str]:
     """Bound graph IR (`Core/CertData.lean`'s `op`, `stream` and `var` lines): per op the fields the core's decisions
@@ -205,7 +215,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 "osum": "1" if op.output.name in own else "0",
                 "live": "1" if op.output.name in live_uses else "0",
                 "law": _law(op, zero_params), "square": "1" if op.param is not None and limit_square(op.param) else "0",
-                "dt": row_term(op),
+                "dt": row_term(op), **valued_fields(op, enc),
                 **dict(zip(("lossLaw", "lossDim"), _loss_law(graph, op)))}
         fields = {**head, **op_fields(op, a, enc)}
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))
