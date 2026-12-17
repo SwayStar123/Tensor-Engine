@@ -1617,9 +1617,9 @@ def test_end_to_ends_hypotheses_are_met_by_the_bias_free_mlp_under_sgd(graph, re
     assert reply.split("\n") == [f"{name} true" for name in names], reply
 
 
-def test_the_training_check_refuses_a_zero_init_bias_by_name():
-    """A zero-init bias compiles to a vector that starts at zero, whose step-1 law `trainCheck` does not yet decide.
-    Fails, not skips, without the core."""
+def test_the_training_check_refuses_a_trained_readout_bias_by_name():
+    """`trainCheck` takes zero-init hidden biases (`b_in`, `b_h1`) and refuses the readout bias, trained but no program
+    parameter. Fails, not skips, without the core."""
     _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
     reply = core.ask("witness\n" + emitted.text).split("\n")
-    assert "compiles false: b_in: a vector that starts at zero (its step-1 law is not yet decided)" in reply, reply
+    assert "compiles false: b_out: trained, not a program parameter" in reply, reply
