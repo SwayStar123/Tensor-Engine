@@ -3007,3 +3007,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `base_gain`, `base_counts`, `propagation_fans`, ...) read one `ParameterUse` from the labelled term; 44 allowlist
   entries gone. A sliced shared weight's base gain is 1/√(executed fan), not the stored one; `param.support` asks
   `Core/ParamUse`. Goldens byte-identical. Leftovers: todo O13.
+- **Hooks family S: scalar bounds and activation facts from the term (2026-12-17).** `entry_floor`, `entry_ceiling`,
+  `noncancelling`, `dead_entries`, `kinked`, `contraction_certificate`, `centred_mean`, `conditional_mean`, `variant`
+  and `decided` read the term (`defn/bounds.py`, `Core/ScalarBounds`); 26 allowlist entries gone. Fixes Scale's
+  `noncancelling` for a table such as [1, -1], [0, 0] or [1, 0]. Leftovers: todo O13.

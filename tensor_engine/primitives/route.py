@@ -44,11 +44,10 @@ from types import MappingProxyType
 
 from .. import certified, claims as claim_set, core, provenance, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBER_TAIL, TAIL_CHANCE,
-                           TAIL_SHORTFALL, EXPERT_CONTRAST,
-                           JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
+                           TAIL_SHORTFALL, JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS,
                            ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
-                           FIXED_COUNT_ROUTER_UPDATE, RESCALED_ROUTED_UPDATE, TWO_SCALE_SELECTION,
-                           UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, Decided, Decision, GradientScale, JointLaw,
+                           FIXED_COUNT_ROUTER_UPDATE, TWO_SCALE_SELECTION,
+                           UNSPLIT_ROUTED_UPDATE, Decided, Decision, GradientScale, JointLaw,
                            NORMALIZER_EPS, NotDerived, SELECTION_BIAS, SPREAD_ROUTING, Stated, Structure,
                            UNCORRELATED_MEMBERS, UNCORRELATED_OWN_CHANGES)
 from ..capture import Law, averaged
@@ -239,7 +238,7 @@ def _unsplit_reason(op: Op, unsplit: dict[str, Structure | str]) -> str:
 
 
 def _unsplit_router(op: Op, assumptions) -> tuple[NotDerived, ...]:
-    """`_unsplit`: their coefficients are not derived (`Route.decided` records the failure)."""
+    """`_unsplit`: their coefficients are not derived (`selection._decided` records the failure)."""
     unsplit = _unsplit(op, assumptions)
     return (NotDerived(f"coefficients not derived: {_unsplit_reason(op, unsplit)}", tuple(unsplit)),) if unsplit else ()
 
@@ -261,7 +260,7 @@ def _rescaled_reason(op: Op, rescaled: dict) -> str:
 
 
 def _rescaled_refused(op: Op, assumptions) -> tuple[NotDerived, ...]:
-    """`_rescaled_members`: their coefficients are not derived (`Route.decided` records the failure)."""
+    """`_rescaled_members`: their coefficients are not derived (`selection._decided` records the failure)."""
     rescaled = _rescaled_members(op, assumptions)
     return ((NotDerived(f"coefficients not derived: {_rescaled_reason(op, rescaled)}", tuple(rescaled)),)
             if rescaled else ())
@@ -328,9 +327,6 @@ class Route(Primitive):
         "`StepContext.uses`, and the selected weights depend on the router's scores")
     output_factor = True
 
-    def dead_entries(self, op):
-        return not op.attrs["selects_all"]      # an unselected member passes no gradient
-
     def defn(self, op):
         """c sum over the k members of the largest scores (plus a selection bias) of their score (over eps plus the
         selected scores' sum, normalised) times their value."""
@@ -392,19 +388,6 @@ class Route(Primitive):
         return tuple(sums)
 
     builders = ("route",)
-
-    def decided(self, op, assumptions=None):
-        spread = (Decided(SPREAD_ROUTING.name, Decision.DERIVED, f"{op.output.name}: fixed members, positive scores "
-                          "selected without a bias"),) if spread_decided(op) else ()
-        if unsplit := _unsplit(op, assumptions):       # refused (`_unsplit_router`): a failure, counted unchecked
-            spread += (Decided(UNSPLIT_ROUTER_UPDATE.name, Decision.FAILED, _unsplit_reason(op, unsplit)),)
-        if rescaled := _rescaled_members(op, assumptions):       # refused (`_rescaled_refused`)
-            spread += (Decided(RESCALED_ROUTED_UPDATE.name, Decision.FAILED, _rescaled_reason(op, rescaled)),)
-        if not _flips(op, assumptions):
-            return spread
-        # the flip term's lower sides: route_flip is unattained (`Claim.unattained`), so no rule reads them
-        unread = f"{op.output.name}: route_flip reads only its upper side (`Claim.unattained`)"
-        return spread + tuple(Decided(s.name, Decision.DERIVED, unread) for s in (ROUTE_CROSSING, EXPERT_CONTRAST))
 
     def upstream_stated(self, op, d, optimizer):
         """`TWO_SCALE_SELECTION`, with `BOUNDARY_AVOIDANCE` beside it, where the graph keeps never-selected rows at init

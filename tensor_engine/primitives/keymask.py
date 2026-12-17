@@ -178,9 +178,6 @@ class Keymask(Primitive):
             return None
         return ("mul", count, block) if op.attrs["mode"] == "topk" and block is not None else count
 
-    def dead_entries(self, op):
-        return op.attrs["mode"] == "topk"       # an unselected key passes no gradient
-
     def multiplicative_inputs(self, op):
         return ((0, 1),) if len(op.inputs) > 1 else ()        # the selector's top-k gates the scores
 

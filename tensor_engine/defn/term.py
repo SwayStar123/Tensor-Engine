@@ -548,14 +548,15 @@ def _walk(t, bodies):
             raise DerivationError("cycle in a definition; use Rec for recurrence")
         active.add(id(x))
         stack.append((x, True))
-        if bodies and isinstance(x, Rec):
-            stack.extend(((x.out, False), (x.next, False)))
-        if isinstance(x, Const) and x.like is not None:
-            stack.append((x.like, False))
-        if isinstance(x, Fold):
-            stack.append((x.stream, False))
-        stack.extend((a, False) for a in reversed(x.operands))
+        stack.extend((a, False) for a in reversed(children(x, bodies)))
     return tuple(seen.values())
+
+
+def children(x: Term, bodies: bool = True) -> tuple[Term, ...]:
+    """The terms `walk` visits directly below ``x``, in its order."""
+    below = (*x.operands, *((x.stream,) if isinstance(x, Fold) else ()),
+             *((x.like,) if isinstance(x, Const) and x.like is not None else ()))
+    return (*below, x.next, x.out) if bodies and isinstance(x, Rec) else below
 
 
 def softmax(x: Term, along: Label, name="denominator", sink=None) -> Co:
