@@ -63,6 +63,7 @@ deriving BEq, DecidableEq, Repr
 structure Prog where
   mats : List String := []         -- each square matrix's parameter
   vecs : List String := []         -- each initial vector's parameter (the readout's rows follow them)
+  zvecs : List String := []        -- the initial vectors that start at zero (a zero-law parameter), by parameter
   vecOut : List (String × String) := []   -- each initial vector's parameter and the tensor its op writes
   params : List String := []       -- the base constants' parameters, by index
   instrs : List Instr := []
@@ -73,6 +74,31 @@ structure Prog where
 deriving BEq, Repr
 
 abbrev Refusal := String
+
+/-- Initial vector `i` starts at zero: its init row is the constant 0, not a draw. -/
+def Prog.zeroVec (p : Prog) (i : Nat) : Bool := (p.vecs[i]?).any p.zvecs.contains
+
+/-- `e` is a column of an initial vector `z` marks. -/
+def Expr.zcol (z : Nat → Bool) : Expr → Bool
+  | .mul (.c _) (.v i) => z i
+  | _ => false
+
+/-- `e` at init, where the initial vectors `z` marks are zero. A zero column is dropped from a sum (a sum of leaves
+    stays one) and read as `.lit 0` elsewhere. -/
+def Expr.init (z : Nat → Bool) : Expr → Expr
+  | .add a b => if b.zcol z then a.init z else if a.zcol z then b.init z else .add (a.init z) (b.init z)
+  | .act k e => .act k (e.init z)
+  | .vjp k dy x => .vjp k (dy.init z) (x.init z)
+  | .mul a b => let m := Expr.mul (a.init z) (b.init z)
+    if m.zcol z then .lit 0 else m
+  | .map f e => .map f (e.init z)
+  | e => e
+
+/-- The program at init: every instruction input, row and the readout read through `Expr.init`, so no vector starts
+    at zero. The init deciders (`gaussFwd`, `kinkFree`, `bwdOk`, `Prog.marked`, `Prog.logitAtoms`) read this view. -/
+def Prog.atInit (p : Prog) : Prog :=
+  { p with zvecs := [], instrs := p.instrs.map fun i => { i with input := i.input.init p.zeroVec },
+           rows := p.rows.map fun r => { r with expr := r.expr.init p.zeroVec }, readout := p.readout.init p.zeroVec }
 
 /-- A monomial's exponent along the certificate's axis; none if it grows along another key. -/
 def along (c : Cert) (e : Exp) : Option Rat :=
