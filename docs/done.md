@@ -3011,3 +3011,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `noncancelling`, `dead_entries`, `kinked`, `contraction_certificate`, `centred_mean`, `conditional_mean`, `variant`
   and `decided` read the term (`defn/bounds.py`, `Core/ScalarBounds`); 26 allowlist entries gone. Fixes Scale's
   `noncancelling` for a table such as [1, -1], [0, 0] or [1, 0]. Leftovers: todo O13.
+- `_count_gated` once per op (2026-12-17): `_row_premises` walked each op's rule set per charged entry (gpt: 340 walks for
+  43 ops). Byte-identical goldens and certificates; gpt 3.15 → 2.84 s, Llama 4.58 → 4.05 s, HDiT 15.6 → 14.6 s. The
+  onset recurrences repeat no exact state (DeepSeek: 22 states, all distinct) and DeepSeek's 12,322 HiGHS runs repeat
+  558 LPs (1.3 s): neither has exact work to reuse.

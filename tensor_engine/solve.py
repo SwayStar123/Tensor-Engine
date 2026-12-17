@@ -3056,9 +3056,12 @@ def _row_premises(d: Derivation, structure: InitStructure, gradient_sized, decid
     facts, own = measurable.analyse(d.graph), {}
     trained = replace(d.assumptions, gradient_scale=GradientScale.TRAINING)
     logging = _op_rows_logging(d, trained)
+    count_gated: dict[int, set[str]] = {}     # per op, not per charged entry
     for reading, charging in structure.charged().items():
         for key, op in charging:
-            gated = _matches(reading, _count_gated(op))
+            if id(op) not in count_gated:
+                count_gated[id(op)] = _count_gated(op)
+            gated = _matches(reading, count_gated[id(op)])
             for row in _entry_rows(d, key, op):
                 if not gated or _matches(reading, logging.get((id(op), row), set())):
                     own[row] = _union(own.get(row, ()), (reading,))
