@@ -442,7 +442,7 @@ theorem Prog.pre1_gvar (hg : p.Good) {k : ℕ} {i : Instr} (hk : k < p.forward) 
 
 theorem Prog.evT_meas (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) {a : ℕ} (hsK : a ≤ (p.trained μ).K) (e : Term) :
     Measurable (p.evT μ a e) :=
-  (Term.pb_row (S := p.trained μ) h.loss (Tape.phiPB h.loss hnk) hsK e _ 0).1
+  (Term.pb_row (S := p.trained μ) h.loss (Tape.phiPB h.loss) hsK e _ 0).1
 
 /-- A column read at a later stage's limit row is its constant times its own Gaussian coordinate. -/
 theorem Prog.col_evT (hU : p.unshared = true) {a q w : ℕ} (ha : (p.denote μ).K ≤ a) (hw : w < p.vecs.length)
@@ -606,7 +606,7 @@ theorem Prog.fwd1_pivot (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) (hf
     rw [(p.train_prefix 2).pivotStar hgK]
     exact (Prog.pivot_pos h.unshared h.gaussFwd h.kappa _ (by omega)).ne'
   have hE0 := p.pre0_free (μ := μ) h.good hk hi ht
-  refine pivot_ne_of_indep (Tape.phiPB h.loss hnk) (hgK.trans_le hKa) haK hcls hone hs fun c hae => ?_
+  refine pivot_ne_of_indep (Tape.phiPB h.loss) (hgK.trans_le hKa) haK hcls hone hs fun c hae => ?_
   have hg : AffIn t (fun ξ => c * i.input.preMap (p.evT μ _ (p.lower μ.dOut i.input.preArg) ξ)) 0 := fun ξ x => by
     have := hE0 ξ x
     simp only [Pi.zero_apply, zero_mul, add_zero] at this

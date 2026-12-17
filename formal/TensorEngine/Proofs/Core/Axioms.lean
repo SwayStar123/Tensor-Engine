@@ -357,9 +357,11 @@ namespace TensorEngine.Core.Netsor
 #print axioms cells_ne_pos
 #print axioms cells_equiv
 #print axioms cellLead_ne
+#print axioms Prog.lower_omits
 #print axioms Prog.fwd0_omits
+#print axioms Prog.fwdFree_ro
 #print axioms Prog.ro_omits
-#print axioms Expr.rooted_gauss
+#print axioms Prog.lin0
 #print axioms Prog.pre0_noAtom
 #print axioms Prog.pre0_gate
 #print axioms Prog.train0_noKink

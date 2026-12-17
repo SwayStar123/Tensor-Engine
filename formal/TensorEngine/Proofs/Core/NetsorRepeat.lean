@@ -167,7 +167,8 @@ theorem zG_repeat (hφ : PhiPB mat tr σ φ ψ K) {s k m : ℕ} (hsk : s < k) (h
       simp only [oppClass, ((cls_eq_iff mat tr).1 hcls).1, ((cls_eq_iff mat tr).1 hcls).2]
     simp only [hopp]
     field_simp
-  refine ⟨c, ?_, by rw [hc, div_mul_cancel₀ _ (hπsq ▸ pow_ne_zero 2 hπ0)], hπsq ▸ pow_ne_zero 2 hπ0, hae, hrow⟩
+  have hss : Γ s s ≠ 0 := hπsq ▸ pow_ne_zero 2 hπ0
+  refine ⟨c, ?_, by rw [hc, div_mul_cancel₀ _ hss], hss, hae, hrow⟩
   have : c * Γ k s = L ^ 2 := by
     rw [hLeq, div_pow, hπsq, hc]
     ring

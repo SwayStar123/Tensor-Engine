@@ -152,13 +152,6 @@ def Expr.preArg : Expr → Expr
   | .act _ e => e
   | e => e
 
-/-- `e` is one root, a column or a G-var below `b`, plus distinct columns: a distinct-leaf sum (`Expr.gauss`) reading
-    at most one G-var. The step-1 no-atom argument (P488) covers exactly these pre-activations. -/
-def Expr.rooted (np nv b : Nat) (e : Expr) : Bool :=
-  match e.leaves np nv b with
-  | some l => decide (l.map Expr.key).Nodup && decide ((l.filter fun x => !x.key.1).length ≤ 1)
-  | none => false
-
 /-- `g` is the gradient step 1 adds to the columns of input `x`'s pre-activation: the VJP of `x`'s map at it of an
     earlier marked backward G-var, or that G-var when `x` has no map. -/
 def Expr.colGrad (ok : Nat → Bool) : Expr → Expr → Bool
