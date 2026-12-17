@@ -181,10 +181,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   Structure fields (`research/defn_groups.md` step 6): each is a decider on `GOp` (`Core/CertData.lean`) from the op
   line's term scalar program (`prog`, `ScalarApi.guarded`) and the graph's declared init (`law`, `mapped`), returning
   the field's old type with a `*_spec` lemma; consumers read `g.field`. Done: `zero` (`GOp.decideZero`, the jet swept
-  over the ops) and `passes` (`Scalar.atInit`'s copy pass; without a term, the `Gen.forwardRules` pass, trusted on the
-  emitted `kind`). An op without a term keeps the sent `zero`. Each decided field's Python decider and emitted field
-  go in the same change. Next on the same wire: `live`, `sums`, `odd`, `carry`; `addends` (still reads `adds_param`,
-  which keeps bias and score_bias on the hook allowlist).
+  over the ops), `passes` (`Scalar.atInit`'s copy pass; without a term, the `Gen.forwardRules` pass, trusted on the
+  emitted `kind`) and `sends` / `live` (`decideLives`: the jet's tangent slots, `Scalar.liveSlots`, reached from the
+  loss). An op without a term keeps the sent field. Each decided field's Python decider and emitted field go in the same
+  change. Next on the same wire: `sums`, `odd`, `carry`; `addends` (still reads `adds_param`, which keeps bias and
+  score_bias on the hook allowlist).
+  Open on `sends`/`live`: every consumer reads `true`, which is a may-reach trusted as reach (the jet proves only dead
+  slots): it rests on a complete `ign` / `cut` (the loss's invariances, `onset.loss_ignored`, `Invariances.null_uses`:
+  gpt's key biases; `flat_at`: pool, depth_read; a detached use, not in the term). A cancellation neither sees (a
+  one-slot softmax or `x - copy(x)` without a `flat_at`) gives `true` on a zero gradient. Also: a lemma tying `parse`
+  to `decideLives (decideZeros ..)`; `bound_types` and `solve`'s attainment (`backward_cuts(op)[0]`) ignore input
+  flats; retire `gradient_reach` for term ops or keep a boundary check against the core; `CertData` field comments
+  for `sends`/`live` still read as proved reach; `reached` ignores ops fed only through `reads`; must-reach from the
+  term is question P493 (`pro-answers`).
   Open on `zero`/`passes`: `zeroFallback` should sweep once with no stream held, not set every term's zero false;
   `measurable.carry_slots`, `affine_lineage` and `_passes_at_init` still read `adds_param`, not the core's pass; two
   "parameter zero at init" readings (`provenance.zero_at_init`, the cert's `law`) can disagree;
@@ -245,18 +254,22 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   first two and support sufficiency). The sharp width region is settled on paper (P479): ∪_R {max_T M_T ≤ R} is exactly
   the region of uniform tracking with tight centres, under arbitrary reuse (two-step SGD included). Lean has the two-use
   slice, Theorem 1 (via the uniform rate, Theorem 1'), Lemma 2* and Corollary 2*(1) (reuse populations), and Theorem 3
-  on D_R (`dyck_feedback_rate`: under `Admissible`, `Dich` and `MapsCont`, fixed-ε every-order tracking of the average and of θ̂,
-  with P479 Theorem 1 as its L = 0 corollary), through S8 (θ-general core, scalar errors in program order, the
+  on D_R (`dyck_feedback_rate`: under `Admissible`, `LocalJets` (regular mixed-derivative θ-jets with polynomial
+  envelopes near the centres of steps k..K only), `Dich` and `MapsCont`, fixed-ε every-order tracking of the average and
+  of θ̂, with P479 Theorem 1 as its L = 0 corollary), through S8 (θ-general core, scalar errors in program order, the
   probability of `Chk`, Theorem 3′ of size/r: `fb_rate_core`, `dyck_rate_uniform`, `dyck_rate_subpoly`, witnessed at L =
   1 by `rms_usage_witness`) and S10 (the dichotomy `Dich` on D_R: `pivot_zero_of_inactive`, `pivot_floor_of_active`,
   general-L `region_size`, `inactive_radius_of_dich`; `dich_of_zero_iff`, witnessed at L = 1 by `rms_dich`), and
   Corollary 2*(2) (P486: positive pivots at one profile ⇔ at every profile ⇔ `GateIndep`; `reuse_region`, one pivot and
-  Gram floor on D_R; `li_witness`, `li_fails_witness`). Next: Theorem 3 with local jets
-  (P484's full hypotheses). Refactor: replace the `PolyMaps U ∨ ρ bounded` disjunction by one
-  `Ctl ρ ‖x‖ ⇒ Ctl ρ |Φ x|` premise and pass populations down from the top caller (drops `hg` from five declarations
-  and `Fitted.maps`). `sqrtUsage` witness: a gate reading the map, and a map discontinuous away from its centre (needs
+  Gram floor on D_R; `li_witness`, `li_fails_witness`); the local-jet witness `exp_usage_witness` has a gate that is no
+  global jet. Refactor: define `Jetted` as `∃ r, JetBoxes` (needs a finite minimum of radii over gates, moments and
+  steps in `LocalJets.jetted`) and delete its parallel `of_univ` and interior-form lemmas; replace the
+  `PolyMaps U ∨ ρ bounded` disjunction by one `Ctl ρ ‖x‖ ⇒ Ctl ρ |Φ x|` premise and pass populations down from the
+  top caller (drops `hg` from five declarations and `Fitted.maps`). `sqrtUsage` witness: a gate reading the map, and a map discontinuous away from its centre (needs
   the moment's population value). Review leftovers: `;` lines in SqrtWitness, stale MapCont/FbCont headers, lines
-  over 120 in MapCont/SqrtWitness. A Dich witness with a θ-dependent zero set (every current instance
+  over 120 in MapCont/SqrtWitness; `unit_mem_dyckRegion` for every constant width (so `exp_usage_witness` states
+  arbitrarily wide profiles in D_R); claim wording in `dyck_local_jet_witness` ("fluctuates" is informal; "all-ones
+  profile") and `dyck_feedback_witness` ("the family of all profiles"); claim lines over 120. A Dich witness with a θ-dependent zero set (every current instance
   has Dich = Branched), and claims for the S10 results; Netsor norms as feedback slots
   (`research/netsor_norm_feedback.md`); the order in R of the reuse floor and Cor 2*(3) (zero pivots under reuse);
   P479's converses, Theorem 4 and the refocusing combinatorics are in progress.

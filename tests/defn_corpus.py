@@ -42,9 +42,10 @@ def coordinatewise():
 
 
 def tables():
-    """A fixed row per position, divided, multiplied and added."""
+    """A plain multiple, then a fixed row per position, divided, multiplied and added."""
     g = Graph()
-    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), g.dim("d", width=1), "embed")
+    h = g.scale(g.linear(g.input("x", g.dim("in"), encoding=DENSE), g.dim("d", width=1), "embed"), ONE, "plain",
+                base_factor=2.0)
     table = [[[1.0], [2.0], [1.0]]]
     h = g.offset(h, "fixed", value=0.5)
     h = g.offset(h, "shift", table="position")

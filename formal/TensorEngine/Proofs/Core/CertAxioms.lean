@@ -31,6 +31,10 @@ namespace TensorEngine.Core.Cert
 #print axioms decideZero_spec
 #print axioms zeroSweep_spec
 #print axioms decideZeros_spec
+#print axioms decideLive_spec
+#print axioms liveSlots_dead_input
+#print axioms liveSlots_dead_param
+#print axioms decideLives_spec
 #print axioms exactOf_passes
 #print axioms exists_peak
 #print axioms carries_dominates

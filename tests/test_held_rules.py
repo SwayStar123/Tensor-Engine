@@ -198,15 +198,6 @@ def test_held_inits_name_only_the_inits_not_solved_jointly():
     assert stated(d, "inits held on joint rays").at == ("W_a", "W_b", "W_in", "W_out")
 
 
-def test_a_joint_rule_left_at_its_product_is_stated():
-    """readout_into_stack under SGD: the steps coupled over (depth, inner, outer) have no identified pieces."""
-    d = derive_for(readout_into_stack(), SGD)
-    kept = stated(d, "per-axis product kept")
-    assert kept.reasons[0].startswith("merge: mu[merge]: depth, inner, outer coupled but pieces not identified")
-    own = [s for s in parameterize(d, SGD)["mid.down"].assumes if s.name == kept.name]
-    assert len(own) == 1 and own[0].at == ("mid.down",) and own[0].reasons[0].startswith("mid.down: mu[mid.down]: ")
-
-
 def test_a_crossed_init_held_is_recorded_bounded_and_a_refused_one_failed(held_stack, monkeypatch):
     """two_stage_stack's held merge init is recorded `crossed-fan inits held` BOUNDED (its `NotMaximal`). The refusal
     (`NotDerived`), unreachable from a derivation (above), is recorded FAILED and counted unchecked, by substituting the

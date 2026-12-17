@@ -42,7 +42,7 @@ theorem slot_error (hF : E.Fitted K) (S : ChkSetup ch i ix ε₀ εc thr ε' En)
   have hρ0 : 0 < E.ρ ix := zero_lt_one.trans_le hρ1
   have hε0 : 0 ≤ t := S.eps_nonneg.trans h0
   have S' := S.at (fun j => (hF.pos j).le) h0 hc
-  obtain ⟨hr0, hr1⟩ := hF.jets.rad ix
+  obtain ⟨hr0, hr1⟩ := hF.jets.boxes.pos ix
   have htr : t ≤ E.rθ ix := hc.trans hrθ
   have hinv := hF.jets.inv_rad ix
   set Dθ : ℝ := E.ρ ix + ∑ j ∈ range k, E.coef ix j * E.ρ ix with hDθ

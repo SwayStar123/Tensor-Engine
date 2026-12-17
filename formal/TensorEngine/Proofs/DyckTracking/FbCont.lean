@@ -19,19 +19,20 @@ scalar maps have a common modulus `ω` tending to zero, valid on `[0, 1]` around
 every tolerance `ε` and order `s`, a minimum width and a constant `K'` such that every observable with the polynomial
 θ-jet envelope `(A, q, e)` and the final scalars are within `ε` of their limits except on probability `K' / ν^s`. -/
 theorem fb_rate_cont {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h : Admissible U K)
-    (hI : InactiveRadius U K N r) (htime : ∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K)
+    (hI : InactiveRadius U K N r) (hb : JetBoxes U K N r) {Sj : Set (Row L)}
+    (hSj : ∀ i, Metric.closedBall (thetaStar U (N i) K) (r i) ⊆ Sj) (htime : ∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K)
     (hbr : ∀ j < K, Branched U N (fun i => size U K (N i) / r i) j) {s₀ : ℝ}
     (hs₀ : ∀ i, size U K (N i) / r i ≤ s₀) {ω : Fin L → ℝ → ℝ}
     (hω : ∀ ℓ Φ, U.skeleton.scalar ℓ = .map Φ → Tendsto (ω ℓ) (𝓝[≥] 0) (𝓝 0))
     (hmod : ∀ i, MapModulus U (N i) 1 ω) (a : C) (A : ℝ) (q e : ℕ) {ε : ℝ} (hε : 0 < ε) (s : ℕ) :
-    ∃ ν₀ K' : ℝ, ∀ F : ι → Observable K L, (∀ j, PolyJetBy A q e fun u θ => F j (u, θ)) → ∀ i : ι,
+    ∃ ν₀ K' : ℝ, ∀ F : ι → Observable K L, (∀ j, PolyJetBy A q e Sj fun u θ => F j (u, θ)) → ∀ i : ι,
       ν₀ ≤ (minDim (N i).val : ℝ) →
       matsLaw M (Width (N i)) {W | ε ≤ |U.skeleton.average .input (N i) a (F i) W -
           U.skeleton.realLimit (moving U (N i)) a (F i)| ∨
         ε ≤ ‖U.skeleton.parameters .input (N i) K W - thetaStar U (N i) K‖} ≤
         ENNReal.ofReal (K' / (minDim (N i).val : ℝ) ^ s) := by
   obtain ⟨Cm, cm, Mf, cf, c₀, C₀, Zp, Ep, hρ1, -, hc₀, hC₀, hZp, hEp, hZpC, hbad⟩ :=
-    fb_bad h (Or.inr ⟨s₀, hs₀⟩) hI htime hbr a A q e
+    fb_bad h (Or.inr ⟨s₀, hs₀⟩) hI hb htime hbr hSj a A q e
   obtain ⟨Ks, hK⟩ := hbad s
   have hr := hI.pos
   set S₀ : ℝ := max s₀ 1 with hS₀

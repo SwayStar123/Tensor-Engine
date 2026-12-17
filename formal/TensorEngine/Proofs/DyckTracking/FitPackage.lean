@@ -22,7 +22,7 @@ variable (D : FitData U N p)
 def withB (B' : ℕ → ℝ) (c' : ℕ → ℕ) : FitData U N p := { D with B := B', c := c' }
 
 lemma Jets.withB {D : FitData U N p} (hJ : D.Jets K) (B' : ℕ → ℝ) (c' : ℕ → ℕ) : (D.withB B' c').Jets K :=
-  ⟨hJ.mono, hJ.sep, hJ.rad, hJ.inv_rad, hJ.tjet, hJ.reads, hJ.zero⟩
+  ⟨hJ.mono, hJ.sep, hJ.inv_rad, hJ.boxes, hJ.tjet, hJ.reads, hJ.zero⟩
 
 lemma withB_Mn {B B' : ℕ → ℝ} {c c' : ℕ → ℕ} {j : ℕ} (hB : B' j = B j) (hc : c' j = c j) :
     (D.withB B' c').Mn j = (D.withB B c).Mn j := by
@@ -220,7 +220,7 @@ theorem step_stmt (hJ : D.Jets K) (h : Admissible U K) (hg : PolyMaps U ∨ ∃ 
   have hθ : ∀ j < K, Ctl D.ρ fun m => ‖thetaStar U (N m) j‖ := fun j hj => D.ctl_thetaStar H hj.le
   obtain ⟨Bt, ct, Bg, cg, r, v, G, hBt, hBg, hP, hR, T⟩ := D.tests_close (R := R) hJ hθ h htt h1 hρ
     (fun j => (hB j).le) H hk (zero_le_one.trans hDd1) cd
-  obtain ⟨Bk, ck, hBk, Hs⟩ := step_record_close (R := R) h hg hk (htt k hk) hbr hθ h1 hρ hBt ct
+  obtain ⟨Bk, ck, hBk, Hs⟩ := step_record_close (R := R) h hJ.boxes.jetted hg hk (htt k hk) hbr hθ h1 hρ hBt ct
   refine ⟨Bk, ck, PkgBounds.append (2 * Bt + 2 * Dd) (ct + cd + 1) (by linarith) Bg cg r hBg b, hBk, fun S hSb => ?_⟩
   refine ⟨ChainPkg.ofFour (2 * Bt + 2 * Dd) (ct + cd + 1) (by linarith) Bg cg r v G hBg hP hR S,
     by simp [ChainPkg.ofFour, hSb],
@@ -256,7 +256,7 @@ theorem step_stmt (hJ : D.Jets K) (h : Admissible U K) (hg : PolyMaps U ∨ ∃ 
           ring
       _ ≤ ε * (Dd * D.ρ m ^ cd) := mul_le_mul_of_nonneg_left (mono_pow hρ1 (hB j).le hBj hcj) hε
   have he : ε ≤ 2 * D.rθ m * (ε * (Dd * D.ρ m ^ cd)) := by
-    have hrθ := hJ.rad m
+    have hrθ := hJ.boxes.pos m
     have hr1 := hJ.inv_rad m
     have hcd1 : D.ρ m ≤ D.ρ m ^ cd := le_self_pow₀ hρ1 (by omega)
     have h2 : 1 ≤ 2 * D.rθ m * (Dd * D.ρ m ^ cd) := by
