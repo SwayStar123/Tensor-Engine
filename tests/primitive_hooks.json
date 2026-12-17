@@ -20,7 +20,7 @@
     "carried": ["act", "add", "attend", "bias", "concat", "contract", "delta_rule", "depth_push", "depth_read", "depth_stack", "dropout", "expand", "feature_reduce", "feature_softmax", "gain", "grouped", "hyper_residual", "keymask", "lerp", "linear", "mix", "mul", "norm", "offset", "pool", "position_reduce", "reshape", "residual", "rope", "route", "scale", "scan", "score_bias", "shortconv", "sink_softmax", "sinkhorn", "softmax", "spatial_pool", "spatial_transform", "stop_gradient", "stream", "stream_map", "unfold", "zero"],
     "carries_copies": ["attend", "concat", "contract", "keymask", "position_reduce", "reshape", "route", "scan", "sink_softmax", "softmax", "spatial_pool", "stop_gradient", "unfold"],
     "centred_mean": ["act"],
-    "certificates": ["attend", "contract", "grouped", "linear", "mix"],
+    "certificates": ["contract", "grouped", "linear"],
     "change_coherence": ["contract", "delta_rule", "grouped", "linear", "mix"],
     "changes": ["grouped", "hyper_residual", "pool", "position_reduce", "rope", "scan", "shortconv", "sinkhorn", "softmax", "spatial_pool", "spatial_transform"],
     "channel_law": ["bias", "grouped", "linear", "reshape", "score_bias", "stop_gradient"],
