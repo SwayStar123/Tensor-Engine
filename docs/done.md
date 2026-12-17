@@ -2965,3 +2965,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `Scalar.liveSlots`; dead slots proved, `liveSlots_dead_input` / `_param`), reached from the loss; a `true` stays a
   may-reach trusted as reach on the sent `ign` / `cut` (`onset.gradient_cuts`). Python sends `sends` / `live` only for an
   op without a term. Grid and defn corpus: 1,608 term ops agree.
+- H1 sum_rule batch 2 (2026-12-17): `Primitive.sum_rule` reads a linear sum's gain off the derived scales from the
+  term (`accumulate.product_gain`: a contraction of leaf products or a sum / mean of one, forward against the output's
+  trained scale, backward against this use's pulled-back gradient), resting on the premises stated at the op; it sums a
+  `Bc`'s copies and a stack fold's later reads. contract, depth_push, expand, feature_reduce, feature_softmax, mix,
+  position_reduce and softmax's overrides deleted (allowlist 1,081 -> 1,073). Fixed: contract declared gradient sums
+  of graph inputs the backward pass never forms; position_reduce's table missed its gradient's sum over the rows;
+  attend's gradient gains read the input's total gradient, not this use's (a gain below K/2 at parallel_block init).

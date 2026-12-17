@@ -223,7 +223,7 @@ class DepthRead(Primitive):
                 product_sum("mixture", term, op, d))
         inputs = any(gradient_formed(op, d, i) for i in range(len(op.inputs)))
         if d.grad.get(op.output.name) is not None and (inputs or op.param.trainable):
-            sums += (backward_sum("mixing-weight gradient", features, d), backward_sum("weighted gradient", n, d))
+            sums += (backward_sum("mixing-weight gradient", features, d), backward_sum("denominator gradient", n, d))
         if inputs:
             sums += (backward_sum("key radial gradient", features, d),)
         if op.param.trainable:

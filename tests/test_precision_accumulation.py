@@ -10,9 +10,9 @@ import torch
 from experiments.precision_emulation import recursive_sum
 from tensor_engine import ADAM, Graph, Mono, Precision, derive, derive_for, lint
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, NORMALIZED_STREAM_TRANSPORT, ROUTED_SELECTION,
-                                       FIXED_ID_LAW, SWAMPING_AT_RMS_VALUES, TRAINED_GAIN_READING, UNIFORM_GROWTH,
-                                       Assumptions)
+from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, NORMALIZED_STREAM_TRANSPORT, PRODUCT_CHANGE_MOMENTS,
+                                       ROUTED_SELECTION, FIXED_ID_LAW, SWAMPING_AT_RMS_VALUES, TRAINED_GAIN_READING,
+                                       UNIFORM_GROWTH, Assumptions)
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.formats import BF16
 from tensor_engine.frontend import trace
@@ -498,11 +498,11 @@ CASES = {
     ("contract", "contraction"): ("block", "scores", "width", _contraction, ()),
     ("softmax", "denominator"): ("block", "probs", "seq", _denominator, ()),
     ("attend", "values"): ("block", "attn", "seq", _values, ()),
-    ("attend", "value gradient"): ("block", "attn", "seq", _value_gradient, ("attn", "W_v")),
-    ("attend", "probability gradient"): ("block", "attn", "width", _probability_gradient, ("attn", "probs")),
-    ("softmax", "weighted gradient"): ("block", "probs", "seq", _weighted_gradient, ("probs", "scores")),
-    ("contract", "query gradient"): ("block", "scores", "seq", _query_gradient, ("scores", "W_q")),
-    ("contract", "key gradient"): ("block", "scores", "seq", _key_gradient, ("scores", "W_k")),
+    ("attend", "input 1 gradient"): ("block", "attn", "seq", _value_gradient, ("attn", "W_v")),
+    ("attend", "input 0 gradient"): ("block", "attn", "width", _probability_gradient, ("attn", "probs")),
+    ("softmax", "denominator gradient"): ("block", "probs", "seq", _weighted_gradient, ("probs", "scores")),
+    ("contract", "input 0 gradient"): ("block", "scores", "seq", _query_gradient, ("scores", "W_q")),
+    ("contract", "input 1 gradient"): ("block", "scores", "seq", _key_gradient, ("scores", "W_k")),
     ("norm", "radial gradient"): ("stack", "ln", "width", _radial_gradient("ln"), ("ln",)),
     ("norm", "mean gradient"): ("block", "ln_f", "width", _mean_gradient, ("ln_f",)),
     ("residual", "depth gradient"): ("stack", "res", "depth", _depth_gradient, ("stream", "res", "ln")),
@@ -516,7 +516,7 @@ CASES = {
     ("feature_reduce", "reduction"): ("reductions", "mean", "width", _feature_reduction, ()),
     ("pool", "denominator"): ("pooled", "pooled", "compression", _pool_denominator, ()),
     ("pool", "pooled values"): ("pooled", "pooled", "compression", _pooled_values, ()),
-    ("pool", "weighted gradient"): ("pooled", "pooled", "compression", _pool_weighted_gradient, ("pooled", "W_z")),
+    ("pool", "denominator gradient"): ("pooled", "pooled", "compression", _pool_weighted_gradient, ("pooled", "W_z")),
     ("pool", "weight gradient"): ("pooled", "pooled", "compression", _pool_bias_gradient, ("pooled",)),
     ("grouped", "forward"): ("grouped", "W_q", "width", _grouped_forward, ()),
     ("grouped", "input gradient"): ("grouped", "W_q", "groups", _grouped_input_gradient, ("W_q", "W_in")),
@@ -524,7 +524,7 @@ CASES = {
         "W_q", lambda rec, w: rec["W_q"].grad[..., None] * rec["W_in"][..., None, None, :]), ("W_q",)),
     ("mix", "forward"): ("mixed", "mix", "width", _mix_forward, ()),
     ("sink_softmax", "denominator"): ("sink", "probs", "seq", _sink_denominator, ()),
-    ("sink_softmax", "weighted gradient"): ("sink", "probs", "seq", _sink_weighted_gradient, ("probs", "scores")),
+    ("sink_softmax", "denominator gradient"): ("sink", "probs", "seq", _sink_weighted_gradient, ("probs", "scores")),
     ("sink_softmax", "weight gradient"): ("sink", "probs", "batch", _parameter_gradient(
         "probs", _sink_logit_gradient), ("probs",)),
     ("depth_read", "denominator"): ("depth reads", "read_out", "depth", _depth_denominator, ()),
@@ -539,13 +539,13 @@ CASES = {
 # Declared gains that are trained readings (`TRAINED_GAIN_READING`), which init cannot show. Measured after training:
 # the linear forward's (`test_trained_readout_forward_gain`) and the residual depth's
 # (`test_trained_depth_gain_is_an_upper_bound`); the others are unvalidated.
-TRAINED_GAINS = {("contract", "contraction"), ("contract", "query gradient"), ("contract", "key gradient"),
-                 ("attend", "values"), ("attend", "value gradient"), ("attend", "probability gradient"),
-                 ("softmax", "weighted gradient"), ("norm", "radial gradient"), ("norm", "mean gradient"),
+TRAINED_GAINS = {("contract", "contraction"), ("contract", "input 0 gradient"), ("contract", "input 1 gradient"),
+                 ("attend", "values"), ("attend", "input 1 gradient"), ("attend", "input 0 gradient"),
+                 ("softmax", "denominator gradient"), ("norm", "radial gradient"), ("norm", "mean gradient"),
                  ("residual", "depth"), ("residual", "depth gradient"), ("expand", "copies gradient"),
-                 ("feature_reduce", "reduction"), ("pool", "pooled values"), ("pool", "weighted gradient"),
+                 ("feature_reduce", "reduction"), ("pool", "pooled values"), ("pool", "denominator gradient"),
                  ("grouped", "forward"), ("grouped", "input gradient"),
-                 ("mix", "forward"), ("sink_softmax", "weighted gradient"), ("depth_read", "mixture")}
+                 ("mix", "forward"), ("sink_softmax", "denominator gradient"), ("depth_read", "mixture")}
 # Trained readings whose terms are independent at init: measured there at K / 2, which the reading must not undercut
 # (width, seq, batch, depth, other axes' ratios); compression: blocks of 8 to 128 of 128 positions
 def declared(setup: str, name: str, what: str) -> Accumulation:
@@ -659,10 +659,11 @@ N = Mono.of(experts=1, granularity=1)
 # N: the experts (experts x granularity).
 TR, STRUCTURAL = (TRAINED_GAIN_READING,), ()
 NORMALISED = (UNCORRELATED_WRITES, NORMALIZED_STREAM_TRANSPORT)
+MIXED = (PRODUCT_CHANGE_MOMENTS, ORTHOGONAL_TERMS)      # stated at the mix, which its gains are read off
 HAND = {
     "mix": ("mix", mixed, "mix", "training", [
-        ("forward", W, W, (ORTHOGONAL_TERMS,) + TR), ("weights gradient", ONE, ONE, TR),
-        ("values gradient", ONE, ONE, TR)]),
+        ("forward", W, W, MIXED + TR), ("input 0 gradient", ONE, ONE, MIXED + TR),
+        ("input 1 gradient", ONE, ONE, MIXED + TR)]),
     "route": ("route", moe_block, "routed", "training", [
         ("forward", G, G, (UNCORRELATED_MEMBERS,) + TR), ("normaliser", G, G, (SPREAD_ROUTING,)),
         ("score gradient", W, W, TR), ("normaliser gradient", G, G, TR)]),
@@ -670,12 +671,12 @@ HAND = {
                    "init", [("forward", G, G, (UNCORRELATED_MEMBERS,) + TR), ("normaliser", G, G, (SPREAD_ROUTING,)),
                             ("score gradient", ONE, ONE, STRUCTURAL), ("normaliser gradient", G, G / 2, STRUCTURAL)]),
     "feature_softmax": ("feature_softmax", lambda: moe_block("softmax"), "scores", "training", [
-        ("denominator", N, N, STRUCTURAL), ("weighted gradient", N, N, TR)]),
+        ("denominator", N, N, STRUCTURAL), ("denominator gradient", N, N, TR)]),
     "feature_softmax-init": ("feature_softmax", lambda: moe_block("softmax"), "scores", "init", [
-        ("denominator", N, N, STRUCTURAL), ("weighted gradient", N, N / 2, STRUCTURAL)]),
+        ("denominator", N, N, STRUCTURAL), ("denominator gradient", N, N / 2, STRUCTURAL)]),
     "score_bias": ("score_bias", score_bias_graph, "biased", "training", [("weight gradient", B, B / 2, STRUCTURAL)]),
     "sink_softmax": ("sink_softmax", sink_attention, "probs", "training", [
-        ("denominator", T, T, STRUCTURAL), ("weighted gradient", T, T, TR),
+        ("denominator", T, T, STRUCTURAL), ("denominator gradient", T, T, TR),
         ("weight gradient", B + T, (B + T) / 2, STRUCTURAL)]),
     "shortconv": ("shortconv", shortconv_graph, "conv", "training", [
         ("window", ONE, ONE, (TAP_INDEPENDENCE,) + TR), ("window gradient", ONE, ONE, TR),
@@ -699,12 +700,12 @@ HAND = {
     "depth_read": ("depth_read", attnres_graph, "read_attn0", "training", [
         ("key mean square", W, W, STRUCTURAL), ("logits", W, W, TR), ("denominator", L, L, STRUCTURAL),
         ("mixture", L, ONE, TR), ("mixing-weight gradient", W, W, TR),
-        ("weighted gradient", L, L, TR), ("key radial gradient", W, W, TR),
+        ("denominator gradient", L, L, TR), ("key radial gradient", W, W, TR),
         ("query gradient", L, L, TR), ("weight gradient", B, B / 2, STRUCTURAL)]),
     "depth_read-init": ("depth_read", attnres_graph, "read_attn0", "init", [
         ("key mean square", W, W, STRUCTURAL), ("logits", W, W, TR), ("denominator", L, L, STRUCTURAL),
         ("mixture", L, ONE, TR), ("mixing-weight gradient", W, W / 2, STRUCTURAL),
-        ("weighted gradient", L, L / 2, STRUCTURAL), ("key radial gradient", W, W / 2, STRUCTURAL),
+        ("denominator gradient", L, L / 2, STRUCTURAL), ("key radial gradient", W, W / 2, STRUCTURAL),
         ("query gradient", L, L / 2, STRUCTURAL), ("weight gradient", B, B / 2, STRUCTURAL)]),
     "depth_push": ("depth_push", attnres_graph, "push", "training", [("stack gradient", L, L, TR)]),
     "depth_push-init": ("depth_push", attnres_graph, "push", "init", [("stack gradient", L, L / 2, STRUCTURAL)]),
@@ -908,7 +909,7 @@ def test_declared_lengths_and_gains():
       summed with gain n/2 at init, n for the change): trained 1, factor n^-1, gain 1 - (-n) - 0 = n, a trained reading.
     - pool over c slots: the normaliser's positive terms add aligned, c; the values (Theta(1)) times weights c^-1 give
       an output whose change w dv adds aligned (c^-1 c = 1): gain 1 - (-c) - 0 = c, read with `SPREAD_POOLING`; the
-      weighted gradient at the training scale: aligned, c. The positional bias's slot j sums the logits' gradients
+      denominator gradient at the training scale: aligned, c. The positional bias's slot j sums the logits' gradients
       at its slot of the B x T / r blocks (uses fixed): K = B c^-1, independent blocks (P_eff = positions / r = K / B):
       (B c^-1)^1/2.
     - grouped W_q (broadcast, fan-in n, G members of head_dim fixed): the stacked (G head_dim x n) matrix's crossed
@@ -953,7 +954,7 @@ def test_declared_lengths_and_gains():
     assert sums("reductions", "pooled") == {"reduction": (seq, seq * half, (INDEPENDENT_POSITIONS,))}
     assert sums("reductions", "mean") == {"reduction": (n, n, (ALIGNED_CHANGES, trained))}
     assert sums("pooled", "pooled") == {"denominator": (c, c, ()), "pooled values": (c, c, (SPREAD_POOLING, trained)),
-                                        "weighted gradient": (c, c, (trained,)),
+                                        "denominator gradient": (c, c, (trained,)),
                                         "weight gradient": (b - c, (b - c) * half, ())}
     assert sums("grouped", "W_q") == {"forward": (n, mono_max((n - groups * half, n * half)), (trained,)),
                                       "input gradient": (groups, mono_max((groups * half, groups - n * half)),
