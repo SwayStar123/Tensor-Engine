@@ -26,15 +26,12 @@
 - Sinkhorn has no term. Its unrolled term makes the core's `reads` exponential in iters; it needs memoised reads or a
   bounded scan term (todo R10).
 
-## Master failures from batch 1 (mine; fix first)
-- `test_defn_reads::test_term_names_the_sum_rule_sums`, 13 softmax cases. `term.softmax` does not stop its max shift, so
-  the term names two backward key sums where the kernel has one. Fix: `Stop(shift)` in `term.softmax`, plus the core's
-  key recogniser (`scalar.keys`) reading through `stop`. Without the core change, every transformer refuses to build.
-  A worker was on branch `pc/softmax-stop` (may not be pushed yet). Spec: wrap the shift after the sink max; probe that
-  the key views, floored and the zero hooks are unchanged.
-- `test_core::test_every_core_function_falls_back_conservatively`: without the core, softmax's key view is unknown, so
-  attention models refuse to build (naming the core). This is fixed on pc/batch2 (test_core edit).
-- Batch 1's file list missed test_defn_reads and test_core. Always include every test_defn_* and test_core.
+## Softmax stop LANDED: 69ad67f434 (ae83961d4b was a wrong-base squash that reverted O37; 69ad67f434 restores it)
+- test_defn_reads 14 -> 1 failure. Left: `[attnres]` (pre-existing). Diagnosis (worker): depth_read's hand sum_rule is
+  right; the query gradient sums over entries inside the parameter adjoint, and `accumulate.gradients` yields a param
+  adjoint only as one weight gradient. Fix needs a `Gradient` kind for inner param sums (norm/gain/lerp also gain sums)
+  or a base sum_rule that derives Ein-of-non-Input sites ("mixture"). For todo R10.
+- Landing: ALWAYS check `git merge-base --is-ancestor origin/master <verified head>` before commit-tree.
 
 ## Known master failures (not ours)
 test_primitives scale/alignment/shortconv×3; test_precision_accumulation forward sums; test_plants laws×5,
@@ -52,8 +49,10 @@ torch_optim `_validate`; test_code_check (laws, scalar, step_damping); test_defn
   `Gen.summaryRules`. Call sites: Cert.lean 207/208/214/547, Attained.lean 409/415, CertData.lean 274.
   Generate `Gen.kindSummary` (rfl per kind) so the ~227 RuleCheck/AbsInt `op.kind` hypotheses keep unfolding.
 - Order: step 6 (lead a32a0e18) first puts `prog=` (the scalar program) on the op line. Then the switch.
-- `pc/select` 65b7eb0ddf (pushed, unreviewed; its locked test job logs to /home/user/sel_tests.log): token refinements, Select.lean, select_sound, and one Python-Lean
-  agreement test. No call-site switch until `prog=` is on the op line.
+- `pc/select` dae3d7a369: slice 1 (tokens, Select.lean, select_sound) + slice 2 (checker selects 11 kinds' rules from
+  `prog`; their Gen rows deleted; Gen.kindSummary). residual/stream_map/norm/route/delta_rule still use kind rows.
+  Under Opus review. Its tests: 3 failed 805 passed (rulelang aligned + transformer certify = baseline; [sink] fixed).
+  `formal/.lake/packages` in wt-sel links to wt-b2m's: keep wt-b2m.
 - Step 3 must use the new lead's `Core/TermEval` (`Term.eval`/`Term.vjp`, todo R10). Never write our own denotation.
 
 ## Traps
