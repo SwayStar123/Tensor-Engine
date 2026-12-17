@@ -2655,8 +2655,11 @@ def _broken(m, name: str) -> list[str]:
     return failures
 
 
-def test_primitive_bounds_hold():
-    failures = _broken(made("mlp"), "mlp")
+# the term-derived rules (`defn.lipschitz`): activations, fixed tables, parameters entrywise and cropped, draws, a
+# non-trailing layout
+@pytest.mark.parametrize("name", ["mlp", "acts", "fixed_maps", "coordinatewise", "dropout_attention", "traced_cnn"])
+def test_primitive_bounds_hold(name):
+    failures = _broken(made(name), name)
     assert not failures, "\n".join(failures)
 
 

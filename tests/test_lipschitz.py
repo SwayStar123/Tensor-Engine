@@ -24,10 +24,10 @@ from tensor_engine.primitives import PRIMITIVES, of
 from tensor_engine.parameterization import Status
 from tensor_engine.primitives.act import range_claims
 from tensor_engine.primitives.route import moe_block
-from tensor_engine.primitives.base import Primitive
 from tensor_engine.torch_model import GraphModel
 from tensor_engine.validate import draw_inputs
 from tests.cached import cache
+from tests.defn_corpus import coordinatewise
 
 from .lipschitz_harness import HEADS, SEQ, OpCheck, _adam_setup, _logits, build
 from .patching import patch_claim
@@ -141,12 +141,7 @@ def test_activation_constants_hold_on_a_grid(name):
         assert np.abs(y).max() <= cap * TOL
 
 
-# ----- every primitive has a rule, checked numerically --------------------------------------------------------------
-
-def test_every_primitive_states_a_rule():
-    missing = [kind for kind, p in PRIMITIVES.items() if type(p).lipschitz is Primitive.lipschitz]
-    assert not missing, f"primitives without a Lipschitz rule: {missing}"
-
+# ----- each rule checked numerically --------------------------------------------------------------------------------
 
 def fixed_maps():
     """The fixed entrywise maps (a scale, scalar and table multipliers and offsets), a learned gain and a lerp."""
@@ -588,7 +583,7 @@ def corpus():
            ("moe_every_member", lambda: moe_block(normalize=False), None),
            ("moe_normalized_every_member", moe_block, None), ("norm_without_eps", norm_without_eps, None),
            ("ngpt_stack", lambda: models.prenorm_mlp_stack(stream="normalized"), None),
-           ("conv_net", conv_net, {"kernel": 9})]
+           ("conv_net", conv_net, {"kernel": 9}), ("coordinatewise", coordinatewise, {"heads": 2, "packed": 12})]
     cases |= {name: graph_case(graph, base, 4 if name == "conv_net" else SEQ) for name, graph, base in zoo}
     cases["dropout_attention:eval"] = graph_case(models.dropout_attention, HEADS, evaluating=True)
 
@@ -653,7 +648,7 @@ UNBOUNDED = {
     "traced_batch_norm": {"norm bn.weight: no bound derived: its statistic sums over batch or position entries, coupling "
                           "the slots, whose count is not in the shape"},
     "traced_grouped_convolution": {
-        "bias conv.bias: no bound derived: no layout shows the axes it adds along are the feature axes",
+        "bias conv.bias: no bound derived: its term places features off the executed axes certify measures",
         "grouped conv.weight: no bound derived: a grouped convolution's output holds its (group, out) dims in one "
         "channel axis, which no layout places"},
 }
