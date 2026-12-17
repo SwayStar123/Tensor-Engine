@@ -74,7 +74,7 @@ def _nonempty(lab) -> bool:
 
 def program(op, defn, floors=None, ceilings=None, precision="exact"):
     """Reuse the wire DAG while the graph is immutable, never across derivations."""
-    return _encode(op, defn.out, tuple(floors or ()), tuple(ceilings or ()), precision)
+    return _encode(op, defn.out, tuple(floors or ()), tuple(ceilings or ()), precision, ())
 
 
 def _dtype(precision: str):
@@ -85,7 +85,7 @@ def _dtype(precision: str):
 
 
 @dependent
-def _encode(op, out, floors, ceilings, precision):
+def _encode(op, out, floors, ceilings, precision, witnessed):
     from ..primitives import of
     from .bounds import fixed_gain
     nodes = term.walk(out)
@@ -177,7 +177,7 @@ def _encode(op, out, floors, ceilings, precision):
             return "co " + _function(t)
         if isinstance(t, term.Red):
             sizes = [_extent(lab) for lab in t.over]
-            nonempty = all(map(_nonempty, t.over))
+            nonempty = all(l in witnessed or _nonempty(l) for l in t.over)
             local = all(lab.sort == term.FEATURE for lab in t.over)
             one = None not in sizes and math.prod(sizes) == t.groups
             return f"red {t.how} {_list(map(axis, t.over))} {int(local)} {int(one)} {t.groups} {int(nonempty)}"
@@ -241,7 +241,7 @@ def scalar(op, defn, floors=None, ceilings=None, zeros=(), precision="exact"):
 
 @dependent
 def _scalar(op, defn, floors, ceilings, zeros, precision):
-    nodes, wire, _ = _encode(op, defn.out, floors, ceilings, precision)
+    nodes, wire, _ = _encode(op, defn.out, floors, ceilings, precision, ())
     return _reply(f"scalar {precision} {_list(map(int, zeros))} {wire} {_visibility(op, nodes)} 0 0")
 
 
@@ -409,9 +409,10 @@ def _measure(request, nodes, step):
                                            t.groups)
 
         def measure(group, dims):
-            ms = group.square().mean(dims, keepdim=True)
+            reduce = torch.sum if t.how == "sum" else torch.mean
+            ms = reduce(group.square(), dims, keepdim=True)
             data = group - group.mean(dims, keepdim=True) if centre else group
-            stat = data.square().mean(dims, keepdim=True)
+            stat = reduce(data.square(), dims, keepdim=True)
             return _rows(f"{request}{idx} ", stat, ms * torch.finfo(group.dtype).eps, True).expand_as(group)
 
         return per_group(row, axes, split, measure)
@@ -421,32 +422,38 @@ def _measure(request, nodes, step):
 def divisor(op, defn, z, step):
     if not core.available():
         return False
+    from .laws import radial
     from .rows import pooled_guard
     if (guard := pooled_guard(op, defn, step)) is not None:
         return guard
     precision = str(getattr(step.ctx, "dtype", "exact")).split(".")[-1] if step else "exact"
-    nodes, request, global_facts = _guard(op, defn, tuple(map(bool, z)), precision)
+    # Position extents may be unknown statically. A recorded nonempty input witnesses its own reduction axes.
+    witnessed = ()
+    if step and (r := radial(defn.out)) and step.constants[r.source.index].numel():
+        witnessed = r.square.over
+    nodes, request, global_facts = _guard(op, defn, tuple(map(bool, z)), precision, witnessed)
     if step is None or global_facts.floor:
         return global_facts.safe
     return _measure(request, nodes, step)
 
 
 @dependent
-def _guarded(op, defn, precision):
+def _guarded(op, defn, precision, witnessed=()):
     """The program the divisor guard reads (with input floors where a selection or root reads signs) and its key
     visibility."""
     from ..primitives.base import entry_floor
-    nodes, wire, _ = program(op, defn, precision=precision)
+    nodes, wire, _ = _encode(op, defn.out, (), (), precision, witnessed)
     signs = any(isinstance(t, term.Sel) or isinstance(t, term.Co) and t.fn == "sqrt" and
                 isinstance(t.args[0], term.Input) for t in nodes)
     if signs:
-        _, wire, _ = program(op, defn, [entry_floor(t, precision) for t in op.inputs], precision=precision)
+        floors = tuple(entry_floor(t, precision) for t in op.inputs)
+        _, wire, _ = _encode(op, defn.out, floors, (), precision, witnessed)
     return nodes, wire, _visibility(op, nodes)
 
 
 @dependent
-def _guard(op, defn, z, precision):
-    nodes, wire, visibility = _guarded(op, defn, precision)
+def _guard(op, defn, z, precision, witnessed):
+    nodes, wire, visibility = _guarded(op, defn, precision, witnessed)
     request = f"scalar {precision} {_list(map(int, z))} {wire} {visibility} "
     return nodes, request, _reply(request + "0 0")
 
