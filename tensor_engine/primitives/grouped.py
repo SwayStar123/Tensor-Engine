@@ -32,7 +32,7 @@ from ..objectives import CROSS_ENTROPY
 from ..rulelang import NOTHING, G, K, Absent, Cat, Do, Flag, If, Need, Sum, Term, Under, Var, claim
 from ..defn import matrix
 from .base import declared_positions
-from .linear import MatrixUse, covers, spatial, summed_side
+from .linear import MatrixUse, covers, summed_side
 
 MEMBERS = Need(Var("group"), "the parameter's group")
 ACTIVE = Need(Var("active_members"), "the members a routed group's gradient reaches")
@@ -128,22 +128,6 @@ class Grouped(MatrixUse):
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return (dp and not z1[0]) or (not pz0 and d[0])        # dW x1 + W0 dx
-
-    def constants(self, op, step):
-        if "kernel" in op.attrs:
-            from .dependence import convolution_constants
-            return convolution_constants(step, **spatial(op, step.ctx))
-        import math
-        from .dependence import zero_unless
-        n_group, n_out, n_in = (len(d) for d in (op.param.group_dims, op.param.out_dims, op.param.in_dims))
-        G = math.prod(step.w_shape[:n_group])
-        x = step.nonzero(0)
-        lead = step.out_shape[:len(step.out_shape) - n_group - n_out]
-        if op.attrs["batched"]:     # a member's outputs are zero where its own input is
-            reached = x.reshape(*lead, G, -1).any(-1)
-        else:
-            reached = x.reshape(*lead, -1).any(-1, keepdim=True).expand(*lead, G)
-        return zero_unless(reached.reshape(*lead, *step.w_shape[:n_group], *[1] * n_out), step.out_shape)
 
     # ----- frontend ------------------------------------------------------------------------------------------------
     def traced(self):

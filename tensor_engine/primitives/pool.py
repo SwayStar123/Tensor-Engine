@@ -324,14 +324,6 @@ class Pool(BaseValue, Primitive):
         return OpBound(("rms", "rms"), (spread, spread * top), least(top, spread * v.size_in("rms")),
                        weight=None if weight is None else slots * top, also={"max": top})
 
-    def constants(self, op, step):
-        import torch
-
-        from .dependence import zero_unless
-        _, values, _, finite = _slots(op, step)
-        nonzero = torch.as_tensor(self.divisor_nonzero(op, [False, False], step))
-        return zero_unless((values & finite).any(2) | ~nonzero, step.out_shape)
-
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         """Each output a softmax row over its block's slots (`_SlotKeys`): the attend's transports over these rows

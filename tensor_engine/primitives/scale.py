@@ -18,12 +18,6 @@ from .base import (KEPT, KEYS, MASKED, NARROWED, NONNEGATIVE, POSITION, POSITIVE
 from .offset import _constant, fixed_table
 
 
-def _multiplier(primitive, op, step):
-    """The fixed multiplier of every input entry (the factor times a recorded table's entry), broadcast to the output."""
-    import torch
-    return primitive.run(op, [torch.ones(step.shapes[0], dtype=torch.float64)], None, step.ctx).expand(step.out_shape)
-
-
 def _nonzero_finite(c: float) -> bool:
     return c != 0 and math.isfinite(c)
 
@@ -175,11 +169,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
 
     def odd_slots(self, op):
         return (0,)                         # linear in x
-
-    def constants(self, op, step):
-        c = step.constants[0]
-        out = self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))
-        return out.where(_multiplier(self, op, step) != 0, 0.0)
 
     def scalar_function(self, op):
         return None if "buffer" in op.attrs or "table_value" in op.attrs else ()

@@ -35,6 +35,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
 - **R10 Calculus engine (owner, 2026-12-11).** Move per-case code and proofs into calculi proved once (CLAUDE.md
   "Calculus first"); each stage deletes what it replaces, tests included. Research: `origin/pro-answers:results/research/`.
+  - Derived `constants` (`defn/constants.py`) is a soundness-critical decision procedure in Python: port it to the verified core; IEEE overflow/underflow (exp, 3+-factor products) is outside its claim; ANY outputs leave as NaN and read back as varying finite.
+    Open (re-review): a 2-term exact zero of products in an Ein relies on the abstract einsum rounding like the kernel
+    (gemm/FMA can leave ~1e-18: `a@b` vs `einsum`); Sel and `winner` near-ties likewise. `soundness.Site.ctx` casts
+    integer fixed buffers to the dtype too; `check_constants`' FLOOR-relative tolerance cannot see a tiny nonzero
+    where an exact zero is certified. float32 recurrences overflowing at draw scale 1e3 (delta_rule) are outside the
+    real-arithmetic claim.
+  - `route`'s hand `constants` (kept: the derived one lacks "top-k selects at least one") certifies entries a known zero over a -inf score turns to NaN; `concat` (two unplaced position labels) and `linear` (grouped conv) keep theirs because their terms are refused.
   - **Term value semantics (lead sms0kc; groups 1-2 landed, build against this).** `Core/TermEval.lean`: `Valued` = `Term` + per-node `Val` (leaf source
     `param`/`factor`/`buffer`/`lit q`, reduction `how`); `Env α` (label extents, inputs, supplied leaves, draws);
     `Valued.eval env : Tensor α` (`Tensor α := Coord → α`, a node reads only its labels), `cotangents env dy`,

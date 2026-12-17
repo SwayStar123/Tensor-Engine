@@ -1544,9 +1544,12 @@ class Primitive:
     # ----- index-level liveness (`liveness`, helpers in `dependence`) ------------------------------------------------
     def constants(self, op: Op, step):
         """The output's structural constants (a float64 tensor of its executed shape: an entry's constant value, NaN
-        where it varies) given the inputs' (`dependence.Step`); None: every entry varies (conservative).
+        where it varies) given the inputs' (`dependence.Step`), derived from the op's term (`defn.constants`); None:
+        every entry varies (conservative).
         Top: no entry certified."""
-        return None
+        from ..defn.constants import constants
+        defn = term_for(self, op)
+        return None if defn is None else constants(defn, op, step)
 
     # ----- symmetries: identical copies and the loss's invariances (`onset.invariant_params`) ------------------------
     # whether the op commutes with any permutation of the slices of each axis it does not mix (no axis is rolled,

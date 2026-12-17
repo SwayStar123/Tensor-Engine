@@ -162,18 +162,6 @@ def annihilated(seen):
     return Cat(VALUES_CHANGE, Sum(present("FIXED_SUM_ANNIHILATION", change=DX, deviation=seen), Ref("gain")))
 
 
-def _laid_out(op, step):
-    """The weights' and values' nonzero masks laid out as `mix_values` multiplies them, and the summed axes."""
-    pairs, order = op.attrs.get("keys") is not None, op.attrs.get("values_order")
-    n_over, n_targets = len(op.attrs["over"]), len(op.attrs["targets"])
-    w = step.nonzero(0).unsqueeze(2) if pairs else step.nonzero(0)
-    x = step.nonzero(1) if order is None else step.nonzero(1).permute(order)
-    lead = w.dim() - n_targets - n_over
-    laid_w = w.reshape(*w.shape, *[1] * (x.dim() - lead - n_over))
-    laid_x = x.reshape(*x.shape[:lead + n_over], *[1] * n_targets, *x.shape[lead + n_over:])
-    return laid_w, laid_x, tuple(range(lead, lead + n_over))
-
-
 def mix_values(w, x, n_over: int, factor: float = 1.0, pairs: bool = False, n_targets: int = 0):
     """The executed weighted sum: w (B, T, *over, *targets), x (B, T, *over, *rest) or, with ``pairs``, x (B, Tq, Tk,
     *over, *rest) with w broadcast over the keys -> (B, T[, Tk], *targets, *rest)."""
@@ -471,11 +459,6 @@ class Mix(BaseValue, Primitive):
         reason = "dw ~ sum_r g_r x_r, dx ~ w g" if derived == Coherence.ALIGNED else "operands not trained"
         return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
                                           rules.activation_alignment(op, assumptions), reason)
-
-    def constants(self, op, step):
-        from .dependence import zero_unless
-        w, x, axes = _laid_out(op, step)
-        return zero_unless((w & x).any(axes), step.out_shape)
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):

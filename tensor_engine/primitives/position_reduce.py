@@ -163,14 +163,6 @@ class PositionReduce(Primitive):
         also = {n: x.size_in(n) for n in ("rms", "max") if n != norm}
         return OpBound((norm,), (const(1.0),), x.size_in(norm), norm, keys=x.keys, also=also)
 
-    def constants(self, op, step):
-        from .dependence import reduced_constants, zero_unless
-        if op.attrs["operation"] == "table":     # an exact zero where no nonzero entry of its row reaches it, and no
-            x = step.constants[0]                # infinite input does (a zero weight times it is NaN)
-            axis = op.attrs["reduce_axes"][0] % x.dim()
-            return zero_unless((_tabled(op, x != 0) > 0) | x.isinf().any(axis, keepdim=True), step.out_shape)
-        return reduced_constants(step, op.attrs["reduce_axes"], op.attrs["keepdim"])
-
     def defn(self, op):
         attrs = op.attrs
         source = op.inputs[0]

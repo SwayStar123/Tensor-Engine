@@ -87,9 +87,6 @@ class StopGradient(BaseValue, Primitive):
     def odd_slots(self, op):
         return (0,)                         # linear in x
 
-    def constants(self, op, step):
-        return step.constants[0]
-
     # ----- execution -------------------------------------------------------------------------------------------------
     def scalar_function(self, op):
         return ()
