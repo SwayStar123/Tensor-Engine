@@ -2,7 +2,6 @@
    (not the derivative through a stop). The coefficient ring can itself consist
    of truncated series; activation values and slopes are external Taylor data. -/
 import Mathlib.Tactic.Ring
-import Mathlib.Algebra.Field.Rat
 import TensorEngine.Core.ScalarMap
 
 namespace TensorEngine.Core.ScalarMap
@@ -75,6 +74,8 @@ theorem multiple_sound (e : Expr) (env : Env ℚ) (lit : env.literal = id) (o : 
     eval env (base * power) o e = scale (if usePower then q * power else q) (env.input 0) := by
   unfold multiple at ok
   split at ok <;> (try split_ifs at ok) <;> simp_all [eval, scale, mul_comm]
-  all_goals rw [← ok.1]; simp
+  all_goals
+    rw [← ok.1]
+    simp
 
 end TensorEngine.Core.ScalarMap
