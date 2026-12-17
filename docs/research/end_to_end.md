@@ -32,7 +32,7 @@ Status: P proved, ~ partly, O open. Paths under `formal/TensorEngine/`.
 | B4 | checked replay = rule-model term at every point | `Proofs/Core/Replay.lean` `eval_subst` on `Expr.substFrag` only; link from `rowError = none` open | ~ |
 | B5 | dropped replay parts are summands | `Proofs/Core/Carries.lean` (comparison only); `dropOver`, `dropRoles` trusted | ~ |
 | B6 | compiled rows solve `Ops`; gradient rows sum consumer VJPs | `Proofs/Core/NetsorSound.lean` `compile_sound` | P |
-| B7 | program unshared and kink-free (every limit theorem's class) | unshared, kink-free: witness conjuncts (`Scope.env` gives `Prog.Env`); `TrainNoKink`: T1 | ~ |
+| B7 | program unshared and kink-free (every limit theorem's class) | decided by the witness conjuncts `unshared`, `kinkFree` (sound by `witness_sound`); `Scope.env` gives `Prog.Env` | P |
 | C1a | every init row converges | `NetsorDenote` `Prog.rows_converge` (needs B7) | ~ |
 | C1b | forward init limits positive | `NetsorLimit` `limitOps_sound`: marked ops only (not tanh/silu outputs, sums, `c.indep` ops) | ~ |
 | C1c | backward init limits positive | `NetsorBackward` `bwdLimitOps_sound`: marked only (not multi-consumer sums, deep VJP chains) | ~ |

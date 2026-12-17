@@ -1599,11 +1599,13 @@ def test_the_bias_free_mlp_under_sgd_is_fully_certified_and_each_updated_op_stat
         assert f"mu[{op}]" in {str(v) for v, verdict in stripped.verdicts.items() if verdict != "certified"}
 
 
-def test_end_to_ends_hypotheses_are_met_by_the_bias_free_mlp_under_sgd():
+@pytest.mark.parametrize("graph", [lambda: GRAPHS["mlp3_tanh_nobias"](), lambda: M.mlp(2, biases=False)],
+                         ids=["tanh3", "relu2"])
+def test_end_to_ends_hypotheses_are_met_by_the_bias_free_mlp_under_sgd(graph):
     """Non-vacuity of `EndToEnd.end_to_end` (row W of `docs/research/end_to_end.md`): the core's witness deciders, sound
-    by `EndToEnd.witness_sound`, accept every conjunct of `Accepted ∧ Scope` on a shipped certificate. Fails, not skips,
-    without the core."""
-    _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp3_tanh_nobias"](), SGD))
+    by `EndToEnd.witness_sound`, accept every conjunct of `Accepted ∧ Scope` on a shipped certificate; the relu MLP's
+    backward relu VJPs exercise `kinkFree` and `kinkFresh`. Fails, not skips, without the core."""
+    _, (emitted,) = certificate.emit(lambda: derive_for(graph(), SGD))
     reply = core.ask("witness\n" + emitted.text)
     names = ("accepted", "ray", "depth", "given", "targets", "live", "plain", "compiles", "gaussFwd", "bwdOk",
              "fwdFresh", "gateFresh", "unshared", "kinkFree", "kinkFresh")

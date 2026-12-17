@@ -39,6 +39,47 @@ theorem Prog.unshared_sep (h : p.unshared = true) {i j : ℕ} (hi : i < p.instrs
   have := h.2 ⟨i, hi⟩ ⟨j, hj⟩
   simpa [hij, hm] using this
 
+theorem Expr.reluAll_and {ok ok' : Expr → Bool} : ∀ {e : Expr}, e.reluAll ok = true → e.reluAll ok' = true →
+    e.reluAll (fun x => ok x && ok' x) = true
+  | .g _, _, _ | .v _, _, _ | .c _, _, _ | .lit _, _, _ | .mom _, _, _ | .seed, _, _ => rfl
+  | .act _ e, h, h' | .map _ e, h, h' => by
+    simp only [Expr.reluAll] at h h' ⊢
+    exact Expr.reluAll_and h h'
+  | .add x y, h, h' | .mul x y, h, h' => by
+    simp only [Expr.reluAll, Bool.and_eq_true] at h h' ⊢
+    exact ⟨Expr.reluAll_and h.1 h'.1, Expr.reluAll_and h.2 h'.2⟩
+  | .vjp k dy x, h, h' => by
+    simp only [Expr.reluAll, Bool.and_eq_true] at h h' ⊢
+    refine ⟨⟨Expr.reluAll_and h.1.1 h'.1.1, Expr.reluAll_and h.1.2 h'.1.2⟩, ?_⟩
+    cases k
+    · simp [h.2, h'.2]
+    all_goals rfl
+
+theorem Expr.reluAll_of_vjpFree {ok : Expr → Bool} : ∀ {e : Expr}, e.vjpFree = true → e.reluAll ok = true
+  | .g _, _ | .v _, _ | .c _, _ | .lit _, _ | .mom _, _ | .seed, _ => rfl
+  | .act _ e, h | .map _ e, h => by
+    simp only [Expr.reluAll, Expr.vjpFree] at h ⊢
+    exact Expr.reluAll_of_vjpFree h
+  | .add x y, h | .mul x y, h => by
+    simp only [Expr.reluAll, Expr.vjpFree, Bool.and_eq_true] at h ⊢
+    exact ⟨Expr.reluAll_of_vjpFree h.1, Expr.reluAll_of_vjpFree h.2⟩
+  | .vjp .., h => absurd h (by simp [Expr.vjpFree])
+
+theorem Prog.reluAll_iff {ok : ℕ → Expr → Bool} : p.reluAll ok = true ↔
+    (∀ k (i : Instr), p.instrs[k]? = some i → i.input.reluAll (ok (min k p.forward)) = true) ∧
+      ∀ r ∈ p.rows, r.expr.reluAll (ok p.forward) = true := by
+  simp only [Prog.reluAll, Bool.and_eq_true, List.all_eq_true, List.mem_finRange, true_implies]
+  refine and_congr_left' ⟨fun h k i hi => ?_, fun h k => h k _ (List.getElem?_eq_getElem k.2)⟩
+  obtain ⟨hk, rfl⟩ := List.getElem?_eq_some_iff.1 hi
+  exact h ⟨k, hk⟩
+
+theorem Prog.kinkFree_iff : p.kinkFree = true ↔ p.gaussFwd = true ∧ p.readout.vjpFree = true ∧
+    (∀ k (i : Instr), p.instrs[k]? = some i →
+      i.input.kinkFree p.params.length p.vecs.length (min k p.forward) = true) ∧
+      ∀ r ∈ p.rows, r.expr.kinkFree p.params.length p.vecs.length p.forward = true := by
+  rw [Prog.kinkFree, Bool.and_eq_true, Bool.and_eq_true, Prog.reluAll_iff, and_assoc]
+  exact Iff.rfl
+
 theorem Tape.denote_gvar {t : Tape} {a m sc : ℕ} {tr : Bool} {e : Term} (h : t.stages[a]? = some (.gvar m tr sc e)) :
     (t.denote μ).σ a = μ.κ sc ∧ (∀ mm u : Fin a → ℝ, (t.denote μ).φ a mm u = e.eval μ (coord u) (coord mm) 0) ∧
       ((t.denote μ).mat a : ℕ) = m % (t.mats + 1) := by
@@ -249,21 +290,21 @@ theorem Prog.ae_not_kinked_expr (d : ℕ) {a np nv b : ℕ} (U M : (Fin a → �
   intro e
   induction e with
   | g j | v i | c q | seed | lit q | mom b => exact fun _ => ae_of_all _ fun ξ => Prog.lower_not_kinked_of_vjpFree d rfl
-  | act k e ih => exact fun h => ih (by simpa [Expr.kinkFree] using h)
-  | map f e ih => exact fun h => ih (by simpa [Expr.kinkFree] using h)
+  | act k e ih => exact fun h => ih (by simpa [Expr.kinkFree, Expr.reluAll] using h)
+  | map f e ih => exact fun h => ih (by simpa [Expr.kinkFree, Expr.reluAll] using h)
   | add x y ihx ihy =>
     intro h
-    simp only [Expr.kinkFree, Bool.and_eq_true] at h
+    simp only [Expr.kinkFree, Expr.reluAll, Bool.and_eq_true] at h
     filter_upwards [ihx h.1, ihy h.2] with ξ h1 h2
     simp [Prog.lower, Term.Kinked, h1, h2]
   | mul x y ihx ihy =>
     intro h
-    simp only [Expr.kinkFree, Bool.and_eq_true] at h
+    simp only [Expr.kinkFree, Expr.reluAll, Bool.and_eq_true] at h
     filter_upwards [ihx h.1, ihy h.2] with ξ h1 h2
     simp [Prog.lower, Term.Kinked, h1, h2]
   | vjp k dy x ihd ihx =>
     intro h
-    simp only [Expr.kinkFree, Bool.and_eq_true] at h
+    simp only [Expr.kinkFree, Expr.reluAll, Bool.and_eq_true] at h
     obtain ⟨⟨hd, hx⟩, hk⟩ := h
     have h3 : ∀ᵐ ξ ∂(stdPi a), k = .relu → (p.lower d x).eval μ (U ξ) (M ξ) r ≠ 0 := by
       cases k with
@@ -474,8 +515,7 @@ theorem Prog.noKink_stage (hU : p.unshared = true) (hK : p.kinkFree = true) (hκ
     (M : ∀ a, (Fin a → ℝ) → ℕ → ℝ) {a : ℕ} (ha : a < (p.denote μ).K) {s : Stage}
     (hs : (p.tape μ.dOut).stages[a]? = some s) {e : Term} (he : e ∈ s.terms) :
     ∀ᵐ ξ ∂(stdPi a), ¬ e.Kinked μ (U a ξ) (M a ξ) 0 := by
-  simp only [Prog.kinkFree, Bool.and_eq_true, List.all_eq_true, List.mem_finRange, true_implies] at hK
-  obtain ⟨⟨⟨hG, hro⟩, hins⟩, -⟩ := hK
+  obtain ⟨hG, hro, hins, -⟩ := Prog.kinkFree_iff.1 hK
   have hfl := Prog.unshared_forward hU
   have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length μ.dOut hfl
   have hV : p.vecs.length ≤ p.vectors μ := by simp [Prog.vectors]
@@ -490,8 +530,7 @@ theorem Prog.noKink_stage (hU : p.unshared = true) (hK : p.kinkFree = true) (hκ
     cases hs
     simp only [Stage.terms, List.mem_singleton] at he
     subst he
-    have h1 := hins ⟨k, hl⟩
-    simp only at h1
+    have h1 := hins k _ (List.getElem?_eq_getElem hl)
     rw [Nat.min_eq_left (by omega)] at h1
     exact Prog.ae_not_kinked hU hG hκ (b := k) (by omega) (fun j hj => by
       simp [Prog.gStage, Prog.vectors, show j < p.forward by omega]
@@ -507,8 +546,7 @@ theorem Prog.noKink_stage (hU : p.unshared = true) (hK : p.kinkFree = true) (hκ
   cases hs
   simp only [Stage.terms, List.mem_singleton] at he
   subst he
-  have h1 := hins ⟨a - p.vectors μ - μ.dOut, hl⟩
-  simp only at h1
+  have h1 := hins _ _ (List.getElem?_eq_getElem hl)
   rw [Nat.min_eq_right (by omega)] at h1
   exact Prog.ae_not_kinked hU hG hκ (b := p.forward) le_rfl (fun j hj => by
     simp [Prog.gStage, Prog.vectors, hj]
@@ -520,11 +558,11 @@ theorem Prog.noKink (hU : p.unshared = true) (hK : p.kinkFree = true) (hκ : ∀
   refine ⟨fun a ha s hs e he => p.noKink_stage hU hK hκ (fun a ξ => coord ((p.denote μ).row a ξ))
     (fun a ξ c hc => p.denote_own hU hc ξ) (fun a ξ => coord fun b : Fin a => (p.denote μ).mstar b) ha hs he,
     fun r hr => ?_⟩
-  simp only [Prog.kinkFree, Bool.and_eq_true, List.all_eq_true] at hK
+  obtain ⟨hG, -, -, hrows⟩ := Prog.kinkFree_iff.1 hK
   have hfl := Prog.unshared_forward hU
   have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length μ.dOut hfl
-  refine Prog.ae_not_kinked hU hK.1.1.1 hκ le_rfl (fun j hj => ?_) (by omega) _ (fun ξ c hc => p.denote_own hU hc ξ)
-    (hK.2 r hr) (fun _ => coord fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).mstar b) 0
+  refine Prog.ae_not_kinked hU hG hκ le_rfl (fun j hj => ?_) (by omega) _ (fun ξ c hc => p.denote_own hU hc ξ)
+    (hrows r hr) (fun _ => coord fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).mstar b) 0
   simp [Prog.gStage, hj]
   omega
 

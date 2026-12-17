@@ -431,14 +431,15 @@ def Expr.pre (np nv b : Nat) : Expr → Bool
   | .act _ e => e.gauss np nv b
   | e => e.gauss np nv b
 
-/-- Every relu VJP in `e` reads a Gaussian pre-activation (`Expr.gauss`). -/
-def Expr.kinkFree (np nv b : Nat) : Expr → Bool
-  | .act _ e => e.kinkFree np nv b
-  | .vjp k dy x =>
-    dy.kinkFree np nv b && x.kinkFree np nv b && (match k with | .relu => x.gauss np nv b | _ => true)
-  | .add x y | .mul x y => x.kinkFree np nv b && y.kinkFree np nv b
-  | .map _ e => e.kinkFree np nv b
+/-- Every relu VJP in `e` passes `ok` at its pre-activation. -/
+def Expr.reluAll (ok : Expr → Bool) : Expr → Bool
+  | .act _ e | .map _ e => e.reluAll ok
+  | .vjp k dy x => dy.reluAll ok && x.reluAll ok && (match k with | .relu => ok x | _ => true)
+  | .add x y | .mul x y => x.reluAll ok && y.reluAll ok
   | _ => true
+
+/-- Every relu VJP in `e` reads a Gaussian pre-activation (`Expr.gauss`). -/
+def Expr.kinkFree (np nv b : Nat) : Expr → Bool := Expr.reluAll (Expr.gauss np nv b)
 
 /-- `e` uses none of the norm-only forms (`lit`, `mom`, `map`). -/
 def Expr.plain : Expr → Bool
@@ -466,12 +467,14 @@ def Prog.gaussFwd (p : Prog) : Bool :=
     decide (p.forward ≤ i.val) ||
       (decide (p.instrs[i].scale < p.params.length) && p.instrs[i].input.pre p.params.length p.vecs.length i)
 
+/-- Every instruction's (at bound `min i forward`) and row's (at `forward`) relu VJPs pass `ok` at that bound. -/
+def Prog.reluAll (p : Prog) (ok : Nat → Expr → Bool) : Bool :=
+  (List.finRange p.instrs.length).all (fun i => p.instrs[i].input.reluAll (ok (min i p.forward))) &&
+  p.rows.all fun r => r.expr.reluAll (ok p.forward)
+
 /-- Includes `gaussFwd`; the readout reads no VJP, and every relu VJP reads a Gaussian pre-activation (a forward
     G-var or an initial-vector column, or a distinct-leaf sum of them). -/
 def Prog.kinkFree (p : Prog) : Bool :=
-  p.gaussFwd && p.readout.vjpFree &&
-  (List.finRange p.instrs.length).all
-    (fun i => p.instrs[i].input.kinkFree p.params.length p.vecs.length (min i p.forward)) &&
-  p.rows.all fun r => r.expr.kinkFree p.params.length p.vecs.length p.forward
+  p.gaussFwd && p.readout.vjpFree && p.reluAll (Expr.gauss p.params.length p.vecs.length)
 
 end TensorEngine.Core.Netsor

@@ -192,19 +192,8 @@ def Prog.gateFresh : Bool :=
       x.gauss p.params.length p.vecs.length p.forward && p.inFresh (.act f x) p.forward
     | _ => true
 
-/-- Every relu VJP in `e` reads a pre-activation that step 1 moves freshly (`inFresh` at bound `b`). -/
-def Prog.kinkFresh (b : Nat) : Expr → Bool
-  | .act _ e | .map _ e => Prog.kinkFresh b e
-  | .vjp k dy x => Prog.kinkFresh b dy && Prog.kinkFresh b x && match k with
-    | .relu => p.inFresh (.act .relu x) b
-    | _ => true
-  | .add x y | .mul x y => Prog.kinkFresh b x && Prog.kinkFresh b y
-  | _ => true
-
-/-- Every instruction's and row's relu VJPs pass `kinkFresh`, at `Prog.kinkFree`'s bounds. -/
-def Prog.trainKinkFresh : Bool :=
-  (List.finRange p.instrs.length).all (fun i => p.kinkFresh (min i p.forward) p.instrs[i].input) &&
-  p.rows.all fun r => p.kinkFresh p.forward r.expr
+/-- Every relu VJP's pre-activation is moved freshly by step 1 (`inFresh` at `Prog.kinkFree`'s bounds). -/
+def Prog.trainKinkFresh : Bool := p.reluAll fun b x => p.inFresh (.act .relu x) b
 
 /-- Every forward instruction passes `fwdFresh`. -/
 def Prog.fwdAll : Bool := (List.range p.forward).all p.fwdFresh

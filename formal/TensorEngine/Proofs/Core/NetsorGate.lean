@@ -103,14 +103,14 @@ theorem Prog.pre0_gate (hU : p.unshared = true) (hG : p.gaussFwd = true) (hκ : 
   exact hξ
 
 /-- `Prog.TrainNoKink`'s row clause at step 0 (T = 2): under `Prog.kinkFree` no row read at step 0 hits a kink. -/
-theorem Prog.train0_noKink (hU : p.unshared = true) (hG : p.gaussFwd = true) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
-    (hK : p.kinkFree = true) {r : Row} (hr : r ∈ p.rows) :
+theorem Prog.train0_noKink (hU : p.unshared = true) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) (hK : p.kinkFree = true)
+    {r : Row} (hr : r ∈ p.rows) :
     ∀ᵐ ξ ∂(stdPi (p.trained μ).K), ¬ (p.exprAt μ.dOut 2 0 r.expr).Kinked μ
       (coord ((p.trained μ).row (p.trained μ).K ξ))
       (coord fun b : Fin ((p.trained μ).K + 1) => (p.trained μ).mstar b) 0 := by
-  simp only [Prog.kinkFree, Bool.and_eq_true, List.all_eq_true] at hK
+  obtain ⟨hG, -, -, hrows⟩ := Prog.kinkFree_iff.1 hK
   rw [Prog.exprAt_zero]
-  refine Prog.ae_not_kinked_expr μ.dOut _ _ 0 (fun x hx => ?_) r.expr (hK.2 r hr)
+  refine Prog.ae_not_kinked_expr μ.dOut _ _ 0 (fun x hx => ?_) r.expr (hrows r hr)
   obtain ⟨w, hw, hev⟩ := p.lin0 hU hG hκ (p.train_prefix 2).1 hx
   exact ⟨w, hw, fun ξ => hev ξ _ 0⟩
 

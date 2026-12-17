@@ -200,10 +200,7 @@ theorem Scope.env {c : Cert} (hs : Scope c) {p : Prog} (hc : compile c = .ok p) 
   have hU := hs.unshared p hc
   have hK := hs.kinkFree p hc
   have hl := Model.Proved.loss hc hμ
-  have hro : p.readout.vjpFree = true := by
-    simp only [Prog.kinkFree, Bool.and_eq_true] at hK
-    exact hK.1.1.2
-  exact ⟨hU, hs.gaussFwd p hc, hro, compile_good c p hc (Prog.unshared_plain hU), hκ, hl.1, Prog.noKink hU hK hκ, hl.2 _⟩
+  exact ⟨hU, hs.gaussFwd p hc, (Prog.kinkFree_iff.1 hK).2.1, compile_good c p hc (Prog.unshared_plain hU), hκ, hl.1, Prog.noKink hU hK hκ, hl.2 _⟩
 
 /-- The two-step tape hits no relu kink for a graph in `Scope` at nonzero constants and positive rates. -/
 theorem Scope.trainNoKink {c : Cert} (hs : Scope c) {p : Prog} (hc : compile c = .ok p) {μ : Model}
@@ -255,5 +252,11 @@ theorem end_to_end (text : String) (c₀ : Cert) (hparse : parse text = .ok c₀
           (∀ i ∈ lp.pins ++ lp.order.take (lp.order.idxOf st.target), y.getD i 0 = c.lp.at i) →
           y.getD st.target 0 ≤ c.lp.at st.target := by
   sorry
+
+-- `end_to_end` reports `sorryAx` (its deliberate `sorry`); the rest only `propext`, `Classical.choice`, `Quot.sound`.
+#print axioms witness_sound
+#print axioms Scope.env
+#print axioms Scope.trainNoKink
+#print axioms end_to_end
 
 end TensorEngine.EndToEnd

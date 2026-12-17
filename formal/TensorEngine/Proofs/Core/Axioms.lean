@@ -373,7 +373,10 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.gateFresh_refuses
 #print axioms Expr.leaves_mono
 #print axioms Expr.gauss_mono
-#print axioms Prog.kink_of_vjpFree
+#print axioms Expr.reluAll_and
+#print axioms Expr.reluAll_of_vjpFree
+#print axioms Prog.reluAll_iff
+#print axioms Prog.kinkFree_iff
 #print axioms Term.not_kinked_of_noVjp
 #print axioms Term.noVjp_addAll
 #print axioms Term.kinked_addAll
@@ -386,6 +389,9 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.train2_term
 #print axioms Prog.train_noKink
 #print axioms Prog.trainNoKink
+#print axioms Prog.unshared_refuses
+#print axioms Prog.kinkFree_refuses
+#print axioms Prog.trainKinkFresh_refuses
 #print axioms Prog.noKink_stage
 end TensorEngine.Core.Netsor
 

@@ -1,5 +1,5 @@
 /- The trained tape hits no relu kink at T = 2 (`Prog.TrainNoKink`). A step-1 relu pre-activation that step 1 moves
-   freshly (`Prog.kinkFresh`) is affine in a row coordinate and equals its init value wherever the slope vanishes, so it
+   freshly (`Prog.trainKinkFresh`) is affine in a row coordinate and equals its init value wherever the slope vanishes, so it
    has no atom at 0; every other relu VJP reads an init pre-activation, a nonzero linear form. -/
 import TensorEngine.Proofs.Core.NetsorGate
 
@@ -70,20 +70,6 @@ theorem Expr.gauss_mono {np nv b b' : ℕ} (hb : b ≤ b') {e : Expr} (h : e.gau
   cases hl : e.leaves np nv b with
   | none => simp [Expr.gauss, hl] at h
   | some l => simpa [Expr.gauss, Expr.leaves_mono hb hl, hl] using h
-
-/-- A VJP-free expression passes `Expr.kinkFree` and `Prog.kinkFresh` at every bound. -/
-theorem Prog.kink_of_vjpFree {np nv b : ℕ} : ∀ {e : Expr}, e.vjpFree = true →
-    e.kinkFree np nv b = true ∧ p.kinkFresh b e = true
-  | .g _, _ | .v _, _ | .c _, _ | .lit _, _ | .mom _, _ | .seed, _ => by simp [Expr.kinkFree, Prog.kinkFresh]
-  | .act _ e, h | .map _ e, h => by
-    simpa [Expr.kinkFree, Prog.kinkFresh] using Prog.kink_of_vjpFree (np := np) (nv := nv) (b := b) (e := e)
-      (by simpa [Expr.vjpFree] using h)
-  | .add x y, h | .mul x y, h => by
-    simp only [Expr.vjpFree, Bool.and_eq_true] at h
-    have h1 := Prog.kink_of_vjpFree (np := np) (nv := nv) (b := b) h.1
-    have h2 := Prog.kink_of_vjpFree (np := np) (nv := nv) (b := b) h.2
-    simp [Expr.kinkFree, Prog.kinkFresh, h1, h2]
-  | .vjp .., h => absurd h (by simp [Expr.vjpFree])
 
 /-- `e` applies no VJP, so it hits no kink. -/
 def Term.NoVjp : Term → Prop
@@ -157,20 +143,18 @@ theorem Prog.pre1_noAtom (h : p.Env μ) (hfr : ∀ k < p.forward, p.fwdFresh k =
   exact stdPi_aff_zero_null t (p.evT_meas h haK _) haff
     (p.pre0_noAtom h.unshared h.gaussFwd h.kappa hKa (Expr.gauss_mono hbF hx)) h0
 
-/-- For `Prog.TrainNoKink`: a row whose relu VJPs pass `Prog.kinkFresh`, read at step 1 at a stage above the step-1
+/-- For `Prog.TrainNoKink`: a row whose relu VJPs read Gaussian, freshly moved pre-activations, read at step 1 at a stage above the step-1
     forward G-vars it reads, hits no kink. -/
 theorem Prog.ae_not_kinked1 (h : p.Env μ) (hK : p.kinkFree = true) (hfr : ∀ k < p.forward, p.fwdFresh k = true)
     (hη : (∀ q < p.params.length, 0 < μ.η q) ∨ ∀ q < p.params.length, μ.η q < 0) {a b : ℕ} (hbF : b ≤ p.forward)
     (hKa : (p.denote μ).K ≤ a) (haK : a ≤ (p.trained μ).K) (hba : p.bnd μ.dOut 2 1 b false ≤ a)
     (M : (Fin a → ℝ) → ℕ → ℝ)
     (hM : ∀ ξ, ∀ c < a, M ξ c = coord (fun c : Fin a => pg ((p.trained μ).star a) 4 c c) c) :
-    ∀ e : Expr, e.kinkFree p.params.length p.vecs.length b = true → p.kinkFresh b e = true →
+    ∀ e : Expr, e.reluAll (fun x => x.gauss p.params.length p.vecs.length b && p.inFresh (.act .relu x) b) = true →
       ∀ᵐ ξ ∂(stdPi a), ¬ (p.exprAt μ.dOut 2 1 e).Kinked μ (coord ((p.trained μ).row a ξ)) (M ξ) 0 := by
   have hF := h.good.fwd
   have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length μ.dOut hF
-  have hKs := hK
-  simp only [Prog.kinkFree, Bool.and_eq_true, List.all_eq_true, List.mem_finRange, true_implies] at hKs
-  obtain ⟨⟨⟨hG, hro⟩, hins⟩, hrows⟩ := hKs
+  obtain ⟨hG, hro, hins, hrows⟩ := Prog.kinkFree_iff.1 hK
   have step0 : ∀ {b' : ℕ} {e : Expr}, b' ≤ p.forward → e.kinkFree p.params.length p.vecs.length b' = true →
       ∀ᵐ ξ ∂(stdPi a), ¬ (p.lower μ.dOut e).Kinked μ (coord ((p.trained μ).row a ξ)) (M ξ) 0 := fun hb' he =>
     Prog.ae_not_kinked h.unshared hG h.kappa hb' (fun j hj => by
@@ -179,10 +163,7 @@ theorem Prog.ae_not_kinked1 (h : p.Env μ) (hK : p.kinkFree = true) (hfr : ∀ k
       (fun ξ c hc => p.trained_own h.unshared hc ξ) he M 0
   have instr0 : ∀ k (i : Instr), p.instrs[k]? = some i →
       ∀ᵐ ξ ∂(stdPi a), ¬ (p.lower μ.dOut i.input).Kinked μ (coord ((p.trained μ).row a ξ)) (M ξ) 0 :=
-    fun k i hi => by
-      have hkl := (List.getElem?_eq_some_iff.1 hi).1
-      obtain rfl : p.instrs[k] = i := (List.getElem?_eq_some_iff.1 hi).2
-      exact step0 (min_le_right _ _) (hins ⟨k, hkl⟩)
+    fun k i hi => step0 (min_le_right _ _) (hins k i hi)
   have hab : ∀ j < b, p.gS μ.dOut 2 1 j < a := fun j hj => by
     have : p.gS μ.dOut 2 1 j < p.bnd μ.dOut 2 1 b false := by
       simp only [Prog.gS, Prog.bnd, Prog.islot, one_ne_zero, ite_false, hj.trans_le hbF, ite_true,
@@ -195,7 +176,7 @@ theorem Prog.ae_not_kinked1 (h : p.Env μ) (hK : p.kinkFree = true) (hfr : ∀ k
   intro e
   induction e with
   | g k =>
-    intro _ _
+    intro _
     rcases hk : p.instrs[k]? with _ | i
     · refine ae_of_all _ fun ξ hk1 => ?_
       rw [Prog.exprAt] at hk1
@@ -225,7 +206,7 @@ theorem Prog.ae_not_kinked1 (h : p.Env μ) (hK : p.kinkFree = true) (hfr : ∀ k
     simp only [Term.Kinked, rate3, rate2, false_or] at hky
     exact hξ hky
   | v j =>
-    intro _ _
+    intro _
     rcases hv : p.vecGrad j with _ | ⟨q, g⟩
     · refine ae_of_all _ fun ξ hk1 => ?_
       rw [Prog.exprAt] at hk1
@@ -241,48 +222,49 @@ theorem Prog.ae_not_kinked1 (h : p.Env μ) (hK : p.kinkFree = true) (hfr : ∀ k
     simp only [Term.Kinked, rate2, false_or] at hky
     exact hξ hky
   | c q =>
-    intro _ _
+    intro _
     refine ae_of_all _ fun ξ hk1 => ?_
     rw [Prog.exprAt_c] at hk1
     exact hk1
   | lit q | mom q =>
-    intro _ _
+    intro _
     refine ae_of_all _ fun ξ hk1 => ?_
     rw [Prog.exprAt] at hk1
     simp [Term.Kinked] at hk1
-  | seed => exact fun _ _ => ae_of_all _ fun ξ => Term.not_kinked_of_noVjp (p.seed1_noVjp hro _) _ _ _
+  | seed => exact fun _ => ae_of_all _ fun ξ => Term.not_kinked_of_noVjp (p.seed1_noVjp hro _) _ _ _
   | act k e ih =>
-    intro h1 h2
-    filter_upwards [ih (by simpa [Expr.kinkFree] using h1) (by simpa [Prog.kinkFresh] using h2)] with ξ hξ hk1
+    intro h1
+    filter_upwards [ih (by simpa [Expr.reluAll] using h1)] with ξ hξ hk1
     rw [Prog.exprAt_act] at hk1
     exact hξ hk1
   | map f e ih =>
-    intro h1 h2
-    filter_upwards [ih (by simpa [Expr.kinkFree] using h1) (by simpa [Prog.kinkFresh] using h2)] with ξ hξ hk1
+    intro h1
+    filter_upwards [ih (by simpa [Expr.reluAll] using h1)] with ξ hξ hk1
     rw [Prog.exprAt] at hk1
     simp only [one_ne_zero, ite_false] at hk1
     exact hξ hk1
   | add x y ihx ihy =>
-    intro h1 h2
-    simp only [Expr.kinkFree, Prog.kinkFresh, Bool.and_eq_true] at h1 h2
-    filter_upwards [ihx h1.1 h2.1, ihy h1.2 h2.2] with ξ e1 e2 hk1
+    intro h1
+    simp only [Expr.reluAll, Bool.and_eq_true] at h1
+    filter_upwards [ihx h1.1, ihy h1.2] with ξ e1 e2 hk1
     rw [Prog.exprAt_add] at hk1
     exact Or.elim hk1 e1 e2
   | mul x y ihx ihy =>
-    intro h1 h2
-    simp only [Expr.kinkFree, Prog.kinkFresh, Bool.and_eq_true] at h1 h2
-    filter_upwards [ihx h1.1 h2.1, ihy h1.2 h2.2] with ξ e1 e2 hk1
+    intro h1
+    simp only [Expr.reluAll, Bool.and_eq_true] at h1
+    filter_upwards [ihx h1.1, ihy h1.2] with ξ e1 e2 hk1
     rw [Prog.exprAt_mul] at hk1
     exact Or.elim hk1 e1 e2
   | vjp f dy x ihd ihx =>
-    intro h1 h2
-    simp only [Expr.kinkFree, Prog.kinkFresh, Bool.and_eq_true] at h1 h2
-    obtain ⟨⟨hd1, hx1⟩, hg1⟩ := h1
-    obtain ⟨⟨hd2, hx2⟩, hg2⟩ := h2
+    intro h1
+    simp only [Expr.reluAll, Bool.and_eq_true] at h1
+    obtain ⟨⟨hd1, hx1⟩, hg⟩ := h1
     have h3 : ∀ᵐ ξ ∂(stdPi a), f = .relu →
         (p.exprAt μ.dOut 2 1 x).eval μ (coord ((p.trained μ).row a ξ)) (M ξ) 0 ≠ 0 := by
       cases f with
       | relu =>
+        obtain ⟨hg1, hg2⟩ : x.gauss p.params.length p.vecs.length b = true ∧ p.inFresh (.act .relu x) b = true := by
+          simpa using hg
         have hxB : x.Below b p.vecs.length false := by
           cases hl : x.leaves p.params.length p.vecs.length b with
           | none => simp [Expr.gauss, hl] at hg1
@@ -299,7 +281,7 @@ theorem Prog.ae_not_kinked1 (h : p.Env μ) (hK : p.kinkFree = true) (hfr : ∀ k
         exact hξ.2
       | tanh => exact ae_of_all _ fun ξ h' => absurd h' (by simp)
       | silu => exact ae_of_all _ fun ξ h' => absurd h' (by simp)
-    filter_upwards [ihd hd1 hd2, ihx hx1 hx2, h3] with ξ e1 e2 e3
+    filter_upwards [ihd hd1, ihx hx1, h3] with ξ e1 e2 e3
     rw [Prog.exprAt_vjp]
     simp only [Term.Kinked, not_or]
     exact ⟨e1, e2, fun h5 => e3 h5.1 h5.2⟩
@@ -391,11 +373,8 @@ theorem Prog.train_noKink (h : p.Env μ) (hK : p.kinkFree = true) (hKF : p.train
     (hη : (∀ q < p.params.length, 0 < μ.η q) ∨ ∀ q < p.params.length, μ.η q < 0) : (p.train μ.dOut 2).NoKink μ := by
   have hF := h.good.fwd
   have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length μ.dOut hF
-  have hKs := hK
-  simp only [Prog.kinkFree, Bool.and_eq_true, List.all_eq_true, List.mem_finRange, true_implies] at hKs
-  obtain ⟨⟨⟨hG, hro⟩, hins⟩, -⟩ := hKs
-  simp only [Prog.trainKinkFresh, Bool.and_eq_true, List.all_eq_true, List.mem_finRange, true_implies] at hKF
-  obtain ⟨hfi, -⟩ := hKF
+  obtain ⟨hG, hro, hins, -⟩ := Prog.kinkFree_iff.1 hK
+  have hfi := (Prog.reluAll_iff.1 hKF).1
   intro a ha s hs e he
   by_cases haK : a < (p.tape μ.dOut).stages.length
   · rw [p.train_pre μ.dOut 2 haK] at hs
@@ -405,16 +384,15 @@ theorem Prog.train_noKink (h : p.Env μ) (hK : p.kinkFree = true) (hKF : p.train
   rcases p.train2_term (not_lt.1 haK) hs he with rfl | ⟨x, b, hbF, hba, hx, he'⟩
   · exact ae_of_all _ fun ξ hk => hk
   have hKa : (p.denote μ).K ≤ a := not_lt.1 haK
-  obtain ⟨hx0, hx1⟩ : x.kinkFree p.params.length p.vecs.length b = true ∧ p.kinkFresh b x = true := by
+  obtain ⟨hx0, hx1⟩ : x.kinkFree p.params.length p.vecs.length b = true ∧
+      x.reluAll (fun y => p.inFresh (.act .relu y) b) = true := by
     rcases hx with rfl | ⟨k, i, hi, rfl, rfl⟩
-    · exact p.kink_of_vjpFree hro
-    · have hkl := (List.getElem?_eq_some_iff.1 hi).1
-      obtain rfl : p.instrs[k] = i := (List.getElem?_eq_some_iff.1 hi).2
-      exact ⟨hins ⟨k, hkl⟩, hfi ⟨k, hkl⟩⟩
+    · exact ⟨Expr.reluAll_of_vjpFree hro, Expr.reluAll_of_vjpFree hro⟩
+    · exact ⟨hins k i hi, hfi k i hi⟩
   have h1 := p.ae_not_kinked1 h hK hfr hη hbF hKa ha.le hba (fun _ => coord fun b : Fin a => (p.trained μ).mstar b)
     (fun ξ c hc => by
     simp only [coord, hc, dite_true]
-    exact (pg_star4_eq _ _ _ _ _ hc).symm) x hx0 hx1
+    exact (pg_star4_eq _ _ _ _ _ hc).symm) x (Expr.reluAll_and hx0 hx1)
   rcases he' with rfl | rfl | ⟨c, rfl⟩
   · exact h1
   · have h0 := Prog.ae_not_kinked h.unshared hG h.kappa hbF (fun j hj => by
@@ -433,20 +411,38 @@ theorem Prog.trainNoKink (h : p.Env μ) (hK : p.kinkFree = true) (hKF : p.trainK
     (hη : (∀ q < p.params.length, 0 < μ.η q) ∨ ∀ q < p.params.length, μ.η q < 0) : p.TrainNoKink μ 2 := by
   refine ⟨p.train_noKink h hK hKF hfr hη, fun t ht r hr => ?_⟩
   obtain rfl | rfl : t = 0 ∨ t = 1 := by omega
-  · exact p.train0_noKink h.unshared h.gaussFwd h.kappa hK hr
-  have hKF' := hKF
-  simp only [Prog.trainKinkFresh, Bool.and_eq_true, List.all_eq_true] at hKF'
-  have hKs := hK
-  simp only [Prog.kinkFree, Bool.and_eq_true, List.all_eq_true] at hKs
+  · exact p.train0_noKink h.unshared h.kappa hK hr
   have hF := h.good.fwd
   have hK2 : (p.trained μ).K = (p.tape μ.dOut).stages.length + p.block μ.dOut 2 := by
     simp [Prog.train, Tape.denote]
   refine p.ae_not_kinked1 h hK hfr hη le_rfl (p.train_prefix 2).1 le_rfl ?_ _ (fun ξ c hc => ?_) r.expr
-    (hKs.2 r hr) (hKF'.2 r hr)
+    (Expr.reluAll_and ((Prog.kinkFree_iff.1 hK).2.2.2 r hr) ((Prog.reluAll_iff.1 hKF).2 r hr))
   · rw [hK2]
     simp only [Prog.bnd, Prog.off, Prog.block, one_ne_zero, ite_false, Bool.false_eq_true]
     omega
   · simp only [coord, hc, hc.trans (Nat.lt_succ_self _), dite_true]
     exact (pg_star4_eq _ _ _ _ _ hc).symm
+
+/-- `Prog.unshared`'s planted refusal: two forward instructions apply one matrix. -/
+theorem Prog.unshared_refuses :
+    ({ mats := ["W"], vecs := ["v"], forward := 2,
+       instrs := [{ mat := 0, tr := false, scale := 0, input := .v 0 },
+         { mat := 0, tr := false, scale := 0, input := .g 0 }] } : Prog).unshared = false := by
+  rfl
+
+/-- `Prog.kinkFree`'s planted refusal: a relu VJP reads a tanh, not a Gaussian pre-activation. -/
+theorem Prog.kinkFree_refuses :
+    ({ vecs := ["v"], params := ["v"],
+       rows := [{ tensor := "x", backward := true, expr := .vjp .relu .seed (.act .tanh (.mul (.c 0) (.v 0))) }] } :
+      Prog).kinkFree = false := by
+  rfl
+
+/-- `Prog.trainKinkFresh`'s planted refusal, on a `kinkFree` program: the relu VJP's column has no gradient row. -/
+theorem Prog.trainKinkFresh_refuses :
+    let p : Prog :=
+      { vecs := ["v"], params := ["v"],
+        rows := [{ tensor := "x", backward := true, expr := .vjp .relu .seed (.mul (.c 0) (.v 0)) }] }
+    p.kinkFree = true ∧ p.trainKinkFresh = false :=
+  ⟨rfl, rfl⟩
 
 end TensorEngine.Core.Netsor
