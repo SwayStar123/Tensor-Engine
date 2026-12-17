@@ -154,8 +154,8 @@ def _given_inits(optimizer=ADAM):
                                                (ADAM, dict.fromkeys(("embed", "hidden", "head"), ()))],
                          ids=["sgd", "adam"])
 def test_ray_step_pins_follow_the_update_action(optimizer, pinned):
-    """SGD's aligned update action reads its layer's input (`UPDATE_INPUT_ALIGNMENT`), so each ray step holds the
-    init upstream of it, justified as their product; Adam's proofs read its attained grown action
+    """SGD's aligned update action reads its layer's input (`UPDATE_INPUT_ALIGNMENT`), so each ray step holds its
+    input's init, justified as their product; Adam's proofs read its attained grown action
     (`ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR`), no input scale, and hold none."""
     initial, emitted = _given_inits(optimizer)
     depth, width, ray = certificate.check(emitted, certificate.DECIDED)

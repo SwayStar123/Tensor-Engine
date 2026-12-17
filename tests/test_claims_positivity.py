@@ -38,7 +38,7 @@ from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.assumptions import (ATTAINED_ACCUMULATED_UPDATE, ATTAINED_ALIGNMENT,
                                        ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, ATTAINED_STEP_ACTION,
                                        ATTAINED_TRAINING_GRADIENT_SUM, BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE,
-                                       LOSS_INVARIANT_PARAMETER, Structure)
+                                       Beta, LOSS_INVARIANT_PARAMETER, Structure)
 from tensor_engine.claims import attainment
 from tensor_engine.claims.core import Bounds
 from tensor_engine.nondegeneracy import witnesses
@@ -1154,13 +1154,16 @@ def test_graphs_charge_the_typed_premises_of_their_ops():
     assert ATTAINED_ALIGNMENT.name in transformer - mlp
 
 
-
-@pytest.mark.parametrize("structure", list(Structure), ids=str)
+@pytest.mark.parametrize("structure", [*Structure, Beta("1/2")], ids=str)
 def test_the_step_action_is_charged_where_the_change_rule_reads_it(structure):
-    """`ATTAINED_STEP_ACTION` types the own-update row of `independent_update_action` only: it is stated exactly where
-    the update structure's change rule reads that claim (`InitStructure.delta_claims`)."""
-    charged = _charged(M.mlp(), Assumptions(update_alignment=structure))
-    assert (ATTAINED_STEP_ACTION.name in charged) == (structure == Structure.INDEPENDENT), charged
+    """`ATTAINED_STEP_ACTION` is stated exactly where a dense layer's change rule reads a claim it types
+    (`InitStructure.delta_claims`): `independent_update_action`, or a fractional update's `equicorrelated_sum`."""
+    graph = M.mlp()
+    init = attainment.InitStructure(graph, *zero_at_init(graph, set()), Assumptions(update_alignment=structure))
+    typed = {key[2] for key, (premise, _) in positivity.TYPED.items() if premise is ATTAINED_STEP_ACTION}
+    read = typed & {claim for o in graph.ops if o.kind == "linear" for claim in init.delta_claims(o) or ()}
+    assert bool(read) == (structure in (Structure.INDEPENDENT, Beta("1/2"))), read
+    assert (ATTAINED_STEP_ACTION.name in {reading.name for reading in init.charged()}) == bool(read)
 
 
 LERP_KEYS = (("lerp", "forward", "lerp_forward", 0, "x0"), ("lerp", "forward", "lerp_forward", 1, "sigma+x1"))
