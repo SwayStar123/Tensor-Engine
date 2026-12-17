@@ -378,8 +378,18 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       (support-based `Omits`, readout/hidden key disjointness, step-0 no atom and gate, the zero-pivot repeat with c = 1)
       landed; `NetsorTrainKink` proves `TrainNoKink μ 2` (`Prog.trainNoKink`) under the witness conjuncts `unshared`,
       `kinkFree`, `kinkFresh` (a relu VJP's pre-activation is moved freshly by step 1), so `end_to_end` no longer
-      assumes it (`Scope.trainNoKink`; `Scope.env` gives `Env`). Open: zero-law trained biases (they touch `compile`),
-      and relu VJPs whose step-1 pre-activation is not fresh.
+      assumes it (`Scope.trainNoKink`; `Scope.env` gives `Env`). Open: relu VJPs whose step-1 pre-activation is not
+      fresh, and zero-law trained biases.
+    - Zero-start vectors (branch `te-d3-bias`; pieces: (1) init, (2) training, (3) readout bias). Piece 1 core landed
+      on the branch: `Prog.zvecs`, a zero vector's stage is its matrix applied to 0 (`Prog.vecStage`), deciders read
+      rows through `Expr.init`, and `trainCheck` and `inFresh` refuse zero vectors. `lower_init` and `kinked_init`
+      are proved. To do (proof engineering, no new maths):
+      - a zero stage's `pivotStar` is 0;
+      - `pivot_pos` and `vec_stage` restricted to drawn stages;
+      - `gauss_lin` and `pre_cases` through `Expr.init`;
+      - the `Entries.vec` / `leafParam` zero case in `compile_sound`;
+      - the callers in Train, Limit, Gain, Seed, Backward, Gate, TrainKink and TrainPivots.
+      Piece 2 is a `Prog.tape` blocks flag, started at the zeroed draw.
     - Step-1 backward positivity for relu and silu: `Prog.gateOpen` proves `GateOpen` when every VJP gate reads a
       Gaussian, fresh pre-activation (`Prog.gateFresh`, the `inFresh` test `fwdFresh` uses) under one-signed rates; a
       witness conjunct and `Scope` field. Still to do: the end-to-end consumer of `GateOpen` / `step1_gram_pos`. Gates
