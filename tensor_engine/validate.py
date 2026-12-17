@@ -6115,7 +6115,7 @@ def _predicted_rms(model, scores: torch.Tensor, name: str, cache: dict) -> list 
     if shape not in cache:
         try:
             cache[shape] = model.predicted_rms(shape[1], shape[0])
-        except NotImplementedError as error:
+        except (NotImplementedError, DerivationError) as error:
             cache[shape] = f"no predicted score RMS: {error}"
     found = cache[shape]
     return found if isinstance(found, str) else found[name]

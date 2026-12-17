@@ -484,6 +484,14 @@ def _mixed(width: int = 1, targets: bool = True, keys=None, copies: bool = True)
     return step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
 
 
+def _paired_first_step():
+    """`Mix.first_step` on pair values (the prediction pass refuses their mixed Gram sorts before reaching it)."""
+    g = Graph()
+    n, d = g.dim("n"), g.dim("d")
+    op = g.mix(g.input("w", n, encoding="dense"), g.input("v", (n, d), encoding="dense"), n, "m", keys=SEQ).producer
+    return Mix().first_step(op, [], None, None)
+
+
 def _mix_built(weights, values, over, keys=None):
     g = Graph()
     n, t, d = g.dim("n"), g.dim("t"), g.dim("d")
@@ -544,9 +552,10 @@ MIX = {
     "tensor_engine.primitives.mix:mixed_stream.<locals>.backward": guards(
         _mixed_stream_backward, ({},), [({"along": None},), ({"radial": None},), ({"oblique": True},)],
         UnsupportedFirstStepError),
-    "tensor_engine.primitives.mix:Mix.first_step": guards(
-        lambda kw: _mixed(**kw), ({"targets": False},), [({"keys": SEQ, "targets": False, "copies": False},), ({},),
-                                                       ({"width": 0, "copies": False},)], FirstStepRefused),
+    "tensor_engine.primitives.mix:Mix.first_step": (
+        *guards(lambda kw: _mixed(**kw), ({"targets": False},), [({},), ({"width": 0, "copies": False},)],
+                FirstStepRefused),
+        Plant(_paired_first_step, lambda: _mixed(targets=False), raises=FirstStepRefused)),
     "tensor_engine.primitives.mix:Mix.mix": guards(_mix_built, ("n", "nd", "n"), [
         ("n", "nd", ""), ("tn", "nd", "n"), ("nt", "dn", "n"), ("nt", "nd", "n", SEQ)],
         (ValueError, ValueError, ValueError, DerivationError)),
