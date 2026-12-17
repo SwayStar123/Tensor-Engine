@@ -10,7 +10,6 @@ No claim: the identity forward and change, no backward.
 """
 from __future__ import annotations
 
-from dataclasses import replace
 
 from ..objectives import CROSS_ENTROPY
 from ..graph import DENSE, Graph, Tensor
@@ -73,12 +72,6 @@ class StopGradient(BaseValue, Primitive):
 
     def dependence(self, op):
         return Dependence()     # the identity
-
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule
-        return StepRule(lambda g: (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0),),
-                        abs_mean=xs[0].abs, kurt=xs[0].kurt)     # nothing flows back
 
     def init_parity(self, op, xs, sweep):
         return xs[0]

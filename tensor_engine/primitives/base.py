@@ -982,7 +982,7 @@ class Primitive:
     # Every stream start declares it
     keeps_writes: bool
     # why the primitive has no `first_step` rule
-    first_step_excluded: str | None = None      # Top: none, so a missing `first_step` rule raises
+    first_step_excluded: str | None = None      # Top: none, so a kind without a derived rule refuses
     # concatenates its operands: no structure of its own in a role path
     joins_operands: bool = False    # Top: `solve._carry` withholds a source met twice; `role_path` keeps a label
     sums_operands: bool                     # adds its operands (possibly weighted): x + f(x) through it is a skip
@@ -1877,10 +1877,15 @@ class Primitive:
         gradient. ``xs``: the inputs' `step_constants.Stat`, ``y``: its output's `Moments` (from `predict`), ``sc``: the
         `step_constants.StepContext` (its ``ctx`` is the model's execution context at the shape). Each primitive states the
         exact identities it applies (claims `linear_backward_random`, `rms_norm_backward`, ...). A primitive without one
-        states why in ``first_step_excluded`` (a refusal); one with neither has a missing rule."""
-        if self.first_step_excluded is None:
-            raise NotImplementedError(f"{self.kind}: no first-step rule and no stated exclusion")
-        raise UnsupportedFirstStepError(self.kind, op, self.first_step_excluded)
+        states why in ``first_step_excluded`` (a refusal). Top: derived from its term where that is deterministic
+        linear (`defn.linear_step`), else a refusal."""
+        if self.first_step_excluded is not None:
+            raise UnsupportedFirstStepError(self.kind, op, self.first_step_excluded)
+        from ..defn.linear_step import step_rule
+        if (rule := step_rule(self.defn(op), op, xs, sc.ctx)) is None:
+            raise UnsupportedFirstStepError(self.kind, op, "no derived rule applies: its term is not a finite constant "
+                                            "times one input or a fixed zero (`defn.linear_step`)")
+        return rule
 
     def first_step_reads_along(self, op: Op, xs: list) -> frozenset:
         """The (input, dim name) pairs along which its `first_step` on inputs ``xs`` reads the input's entries'
