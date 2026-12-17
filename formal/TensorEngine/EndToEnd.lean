@@ -119,14 +119,14 @@ def Competitor.draw (k : Competitor) (p : Prog) (μ : Model) {n : ℕ} (W : Idx 
 /-- Competitor `k`'s run from draw `W` at step `t`. -/
 def Competitor.step (k : Competitor) (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (t : ℕ) :
     Idx (p.matrices μ) n → ℝ :=
-  p.sgd (lrShift p μ n k.s) (k.draw p μ W) t
+  p.live.sgd (lrShift p μ n k.s) (k.draw p μ (p.start μ W)) t
 
 /-- Every compiled row and readout output of competitor `k`'s run, at init and after its step, is O(1). -/
 def Competitor.Stable (k : Competitor) (p : Prog) (μ : Model) : Prop :=
   ∀ t ≤ 1,
     (∀ r ∈ p.rows, Tight (matsLaw (p.matrices μ)) fun n W =>
-      ms (p.ev (lrShift p μ n k.s) (k.step p μ W t) r.expr)) ∧
-    ∀ i : Fin μ.dOut, Tight (matsLaw (p.matrices μ)) fun n W => p.out (lrShift p μ n k.s) (k.step p μ W t) i
+      ms (p.live.ev (lrShift p μ n k.s) (k.step p μ W t) r.expr)) ∧
+    ∀ i : Fin μ.dOut, Tight (matsLaw (p.matrices μ)) fun n W => p.live.out (lrShift p μ n k.s) (k.step p μ W t) i
 
 /-- Competitor `k` realises point `y`: alpha as at `x*`, each sigma moved by its parameter's `a`, each mu the exponent
     at which its parameter's effective step is Θ(1) per entry (`sgdOp`'s reading: mu + factor is that exponent). -/
@@ -175,7 +175,8 @@ structure Scope (c : Cert) : Prop where
   /-- At init, every relu VJP reads a Gaussian pre-activation and the readout applies none (`Prog.kinkFree`,
       `Prog.noKink`). -/
   kinkFree : ∀ p, compile c = .ok p → p.atInit.kinkFree = true
-  /-- Every relu VJP's pre-activation is moved freshly by step 1 (`Prog.trainKinkFresh`, `Prog.trainNoKink`). -/
+  /-- Every relu VJP's pre-activation is Gaussian at init and moved freshly by step 1 (`Prog.trainKinkFresh`,
+      `Prog.trainNoKink`). -/
   kinkFresh : ∀ p, compile c = .ok p → p.trainKinkFresh = true
 
 /-- The core's witness deciders (`Core/Witness.lean`, the `witness` request) returning `true` give the statement's
@@ -207,12 +208,9 @@ theorem Scope.env {c : Cert} (hs : Scope c) {p : Prog} (hc : compile c = .ok p) 
 
 /-- The two-step tape hits no relu kink for a graph in `Scope` at nonzero constants and positive rates. -/
 theorem Scope.trainNoKink {c : Cert} (hs : Scope c) {p : Prog} (hc : compile c = .ok p) {μ : Model}
-    (hμ : μ.Proved c) (hη : ∀ q < p.params.length, μ.κ q ≠ 0 ∧ 0 < μ.η q) : p.TrainNoKink μ 2 := by
-  obtain ⟨q, hq, htc⟩ := hs.compiles
-  rw [show q = p from Except.ok.inj (hq.symm.trans hc)] at htc
-  have hz := trainCheck_zero htc
-  exact Prog.trainNoKink (hs.env hc hμ fun q hq => (hη q hq).1) hz (Prog.atInit_nil hz ▸ hs.kinkFree p hc)
-    (hs.kinkFresh p hc) (hs.fwdFresh p hc) (Or.inl fun q hq => (hη q hq).2)
+    (hμ : μ.Proved c) (hη : ∀ q < p.params.length, μ.κ q ≠ 0 ∧ 0 < μ.η q) : p.TrainNoKink μ 2 :=
+  Prog.trainNoKink (hs.env hc hμ fun q hq => (hη q hq).1) (hs.kinkFree p hc) (hs.kinkFresh p hc) (hs.fwdFresh p hc)
+    (Or.inl fun q hq => (hη q hq).2)
 
 /-! ### The statement -/
 
@@ -223,9 +221,10 @@ theorem Scope.trainNoKink {c : Cert} (hs : Scope c) {p : Prog} (hc : compile c =
     (`premises`) holding (`Premise.holds`), at every rate ideal (`p.Env μ` is `Scope.env`; positive rates give
     `Prog.RateNondeg` by `Prog.rateNondeg_of_sign`, hence its pivots, `Prog.train_pivots`; the two-step tape hits no
     relu kink by `Scope.trainNoKink`):
-    (1) every compiled row (each tensor's forward value and gradient) is Θ(1) at init, every readout output O(1);
+    (1) every compiled row (each tensor's forward value and gradient) not zero at init (`Expr.init`) is Θ(1) there,
+        every readout output O(1);
     (2) each parameter's own first step moves its op's output row by Θ(1), and the readout's moves some output by a
-        nonzero limit;
+        nonzero limit (zero-start vectors trained from 0: `Prog.live` from `Prog.start`);
     (3) the identity competitor is stable and realises `x*`, and no stable competitor realising a point that agrees
         with `x*` on the pins and earlier targets of a certified coefficient has a larger value of it;
     (4) the rule table's learning rates are the ones the run applies.
@@ -241,15 +240,17 @@ theorem end_to_end (text : String) (c₀ : Cert) (hparse : parse text = .ok c₀
       ∀ {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ}, RateIdeal I s →
       let law := matsLaw (p.matrices μ)
       -- (1) stable at init
-      ((∀ r ∈ p.rows, Theta1 I law fun n W => ms (p.ev μ W r.expr)) ∧
+      ((∀ r ∈ p.rows, (r.expr.init p.zeroVec).plain → Theta1 I law fun n W => ms (p.ev μ W r.expr)) ∧
         ∀ r : Fin μ.dOut, Tight law fun n W => p.out μ W r) ∧
       -- (2) maximal update
       (∀ g ∈ c.ops, ∀ q, g.param = some q →
         ((p.rows.any fun r => r.tensor == g.out && !r.backward) →
           Theta1 I law fun n W => ms fun i =>
-            p.val μ (ownStep p μ q W (p.sgd μ W 1)) g.out false i - p.val μ W g.out false i) ∧
+            p.live.val μ (ownStep p μ q (p.start μ W) (p.live.sgd μ (p.start μ W) 1)) g.out false i -
+              p.live.val μ (p.start μ W) g.out false i) ∧
         (readoutOf c g q → ∃ r : Fin μ.dOut, ∃ L ≠ 0,
-          CvI I law (fun n W => p.out μ (ownStep p μ q W (p.sgd μ W 1)) r - p.out μ W r) L)) ∧
+          CvI I law (fun n W => p.live.out μ (ownStep p μ q (p.start μ W) (p.live.sgd μ (p.start μ W) 1)) r -
+            p.live.out μ (p.start μ W) r) L)) ∧
       -- (3) maximal: the derived point is a stable competitor, and no stable competitor beats a certified coefficient
       (Competitor.mk 0 0).Stable p μ ∧ (Competitor.mk 0 0).realises c p μ I c.lp.point ∧
       ∀ (k : Competitor) (y : List ℚ), k.Stable p μ → k.realises c p μ I y →

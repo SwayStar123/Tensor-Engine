@@ -339,6 +339,12 @@ theorem Prog.trained_own (hU : p.unshared = true) {s i : ℕ} (hi : i < p.vector
     exact Prog.fresh hU hi t ht
   rw [Spec.coord_row _ hf, hP.pivotStar hK]
 
+/-- A zero-start vector's coordinate of any limit row is 0. -/
+theorem Prog.trained_zero (hU : p.unshared = true) {s i : ℕ} (hz : p.zeroVec i = true) (ξ : Fin s → ℝ) :
+    coord ((p.trained μ).row s ξ) i = 0 := by
+  have := p.zeroVec_lt hz
+  rw [p.trained_own hU (by unfold Prog.vectors; omega) ξ, Prog.pivotStar_zero hU hz, zero_mul]
+
 /-- An initial vector's coordinate of a later limit row is its own coordinate. -/
 theorem Prog.trained_vec (hU : p.unshared = true) {s i : ℕ} (hs : (p.denote μ).K ≤ s) (hi : i < p.vectors μ)
     (hz : p.zeroVec i = false) (ξ : Fin s → ℝ) : coord ((p.trained μ).row s ξ) i = coord ξ i := by

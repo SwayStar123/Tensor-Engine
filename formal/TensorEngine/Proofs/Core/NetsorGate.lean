@@ -105,23 +105,25 @@ theorem Prog.pre0_gate (hU : p.unshared = true) (hG : p.atInit.gaussFwd = true) 
   exact hξ
 
 /-- `Prog.TrainNoKink`'s row clause at step 0 (T = 2): under `Prog.kinkFree` no row read at step 0 hits a kink. -/
-theorem Prog.train0_noKink (hU : p.unshared = true) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) (hK : p.kinkFree = true)
-    (hz : p.zvecs = []) {r : Row} (hr : r ∈ p.rows) :
+theorem Prog.train0_noKink (hU : p.unshared = true) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
+    (hK : p.atInit.kinkFree = true) {r : Row} (hr : r ∈ p.rows) :
     ∀ᵐ ξ ∂(stdPi (p.trained μ).K), ¬ (p.exprAt μ.dOut 2 0 r.expr).Kinked μ
       (coord ((p.trained μ).row (p.trained μ).K ξ))
       (coord fun b : Fin ((p.trained μ).K + 1) => (p.trained μ).mstar b) 0 := by
   obtain ⟨hG, -, -, hrows⟩ := Prog.kinkFree_iff.1 hK
   rw [Prog.exprAt_zero]
-  refine Prog.ae_not_kinked_expr μ.dOut _ _ 0 (fun x hx hx0 => ?_) r.expr (Expr.zfree_nil (p.zeroVec_nil hz) _)
-    (hrows r hr)
-  obtain ⟨w, hw, hev⟩ := p.lin0 hU ((Prog.atInit_nil hz).symm ▸ hG) hκ (p.train_prefix 2).1 hx hx0
+  refine (Prog.ae_not_kinked_expr μ.dOut (fun ξ => coord ((p.trained μ).row (p.trained μ).K ξ))
+    (fun _ => coord fun b : Fin ((p.trained μ).K + 1) => (p.trained μ).mstar b) 0 (fun x hx hx0 => ?_)
+    (r.expr.init p.zeroVec) (Expr.zfree_init _ _) (hrows _ (List.mem_map_of_mem hr))).mono fun ξ h =>
+      Prog.not_kinked_init μ.dOut (fun i hi => p.trained_zero hU hi ξ) _ h
+  obtain ⟨w, hw, hev⟩ := p.lin0 hU hG hκ (p.train_prefix 2).1 hx hx0
   exact ⟨w, hw, fun ξ => hev ξ _ 0⟩
 
 /-! ### A zero step-1 forward pivot repeats the init use -/
 
 /-- For `Prog.TrainNoKink`/`Prog.GateOpen`: a zero step-1 forward pivot with the step-1 pre-activation equal to the
     init one or leading on a positive cell in a `FwdFree` coordinate forces equality, and step-1 G-var = init G-var. -/
-theorem Prog.fwd1_repeat (h : p.Env μ) (hz : p.zvecs = []) {j : ℕ} {i : Instr} (hj : j < p.forward)
+theorem Prog.fwd1_repeat (h : p.Env μ) {j : ℕ} {i : Instr} (hj : j < p.forward)
     (hi : p.instrs[j]? = some i) (hk0 : (p.trained μ).pivotStar (p.gS μ.dOut 2 1 j) = 0)
     (hD : p.evT μ _ (p.exprAt μ.dOut 2 1 i.input.preArg) =ᵐ[stdPi (p.gS μ.dOut 2 1 j)]
         p.evT μ _ (p.lower μ.dOut i.input.preArg) ∨
@@ -142,11 +144,14 @@ theorem Prog.fwd1_repeat (h : p.Env μ) (hz : p.zvecs = []) {j : ℕ} {i : Instr
     rw [Prog.gS_one]
     exact Nat.le_add_right _ _
   have haK := (List.getElem?_eq_some_iff.1 (p.train_gvar μ h.good (T := 2) (t := 1) (by norm_num) hi)).1
-  obtain ⟨hsc, -⟩ := p.pre_leaves h.gaussFwd hz hj hi
+  have hsc := p.fwd_scale h.gaussFwd hj hi
   obtain ⟨hcls, hone⟩ := p.step1_cls (μ := μ) h.unshared h.good hi
   have hs : (p.trained μ).pivotStar (p.gStage μ.dOut j) ≠ 0 := by
     rw [(p.train_prefix 2).pivotStar hgK]
-    exact (Prog.pivot_pos h.unshared h.gaussFwd h.kappa _ (by omega) (p.zeroVec_nil hz _)).ne'
+    have hzj : p.zeroVec (p.gStage μ.dOut j) = false := by
+      rw [hgk]
+      exact p.zeroVec_ge (by unfold Prog.vectors; omega)
+    exact (Prog.pivot_pos h.unshared h.gaussFwd h.kappa _ (by omega) hzj).ne'
   have hφ := Tape.phiPB (t := p.train μ.dOut 2) h.loss
   obtain ⟨c, -, hcs, hss, hae, hrow⟩ := zG_repeat hφ (hgK.trans_le hKa) haK le_rfl hcls hone hs hk0
   have hm : ∀ e, Measurable (p.evT μ (p.gS μ.dOut 2 1 j) e) := fun e =>
@@ -195,12 +200,12 @@ theorem Prog.fwd1_repeat (h : p.Env μ) (hz : p.zvecs = []) {j : ℕ} {i : Instr
 
 /-- `Prog.GateOpen` for every kernel (relu, silu): each step-1 backward VJP's gate reads a fresh pre-activation
     (`Prog.gateFresh`), affine in a row coordinate with slope nonzero with positive probability. -/
-theorem Prog.gateOpen (h : p.Env μ) (hz : p.zvecs = []) (hfr : ∀ k < p.forward, p.fwdFresh k = true)
+theorem Prog.gateOpen (h : p.Env μ) (hfr : ∀ k < p.forward, p.fwdFresh k = true)
     (hη : (∀ q < p.params.length, 0 < μ.η q) ∨ ∀ q < p.params.length, μ.η q < 0) (hgf : p.gateFresh = true) :
     p.GateOpen μ := by
   intro j i f dy x hj hi he
   have hgj := List.all_eq_true.1 hgf j (List.mem_range.2 (List.getElem?_eq_some_iff.1 hi).1)
-  simp only [hi, Option.map_some, he, hj, decide_true, Bool.not_true, Bool.false_or, Bool.and_eq_true] at hgj
+  simp only [hi, Option.map_some, he, hj, decide_true, Bool.not_true, Bool.false_or] at hgj
   have hKa : (p.denote μ).K ≤ p.gS μ.dOut 2 1 j := by
     rw [Prog.gS_one]
     exact Nat.le_add_right _ _
@@ -209,8 +214,8 @@ theorem Prog.gateOpen (h : p.Env μ) (hz : p.zvecs = []) (hfr : ∀ k < p.forwar
     simp only [Prog.gS_one, Prog.islot, hk, not_lt.2 hj, ite_true, ite_false]
     omega
   obtain ⟨t, -, sl, haff, hA, -⟩ :=
-    p.pre1_lead (x := .act f x) h hz le_rfl hgj.1 hgj.2 (p.rateOk_of_sign h.kappa hη _ _)
-    hKa haK.le hab fun k hk => p.fwd1_pivot h hz hfr (p.rateNondeg_of_sign h.kappa hη) k hk
+    p.pre1_lead (x := .act f x) h le_rfl hgj (p.rateOk_of_sign h.kappa hη _ _)
+    hKa haK.le hab fun k hk => p.fwd1_pivot h hfr (p.rateNondeg_of_sign h.kappa hη) k hk
   obtain ⟨U, hU, h1, hne⟩ := Kernel.gate_open f
   exact lt_of_lt_of_le (pos_iff_ne_zero.2 (stdPi_aff_mem_pos t (p.evT_meas h haK.le _) haff hA hU h1))
     (measure_mono fun ξ hξ => hne _ hξ)

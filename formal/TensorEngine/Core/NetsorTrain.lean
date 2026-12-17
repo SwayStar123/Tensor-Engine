@@ -37,7 +37,6 @@ def Prog.firstUse (p : Prog) (k : Nat) : Bool := match p.instrs[k]? with
 def trainCheck (c : Cert) (p : Prog) : Except Refusal Unit := do
   if !p.plain then throw "a norm's limit class is not yet decided"
   if let some k := (List.range p.instrs.length).find? (!p.firstUse ·) then throw s!"instruction {k}: shares its matrix"
-  if let some q := p.zvecs.head? then throw s!"{q}: a vector that starts at zero (its step-1 law is not yet decided)"
   let some ro := p.params[p.scale]? | throw "no readout parameter"
   if let some q := (c.ops.filterMap (·.param)).find? fun q => !(p.mats.contains q || p.vecs.contains q || q == ro) then
     throw s!"{q}: trained, not a program parameter"
@@ -161,16 +160,18 @@ def Expr.colGrad (ok : Nat → Bool) : Expr → Expr → Bool
   | _, .g j => ok j
   | _, _ => false
 
-/-- Step 1 moves input `x`'s pre-activation (leaves below `b`) along a fresh direction: each G-var it reads has a
-    trained matrix, or, reading only columns, the columns' common gradient is `colGrad`. -/
+/-- Step 1 moves input `x`'s pre-activation (distinct leaves below `b`, `Expr.gauss`, every column live at step 1)
+    along a fresh direction: each G-var it reads has a trained matrix, or, reading only columns, one not zero at init
+    (`Prog.zeroVec`), the columns' common gradient is `colGrad` of a G-var marked at init. -/
 def Prog.inFresh (x : Expr) (b : Nat) : Bool :=
+  x.preArg.gauss p.params.length p.vecs.length b &&
   match x.preArg.leaves p.params.length p.vecs.length b with
   | none => false
   | some l =>
     if l.all (·.key.1) then
       match l with
       | .mul _ (.v v) :: _ => match p.vecGrad v with
-        | some (_, g) => x.colGrad p.bwdOk g && l.all fun y => match y with
+        | some (_, g) => x.colGrad p.atInit.bwdOk g && l.any (fun y => !y.zcol p.zeroVec) && l.all fun y => match y with
           | .mul (.c q) (.v w) => decide (p.vecGrad w = some (q, g))
           | _ => false
         | none => false
@@ -189,12 +190,13 @@ def Prog.fwdFresh (k : Nat) : Bool :=
 def Prog.gateFresh : Bool :=
   (List.range p.instrs.length).all fun j => match (p.instrs[j]?).map Instr.input with
     -- `.act f x`: `inFresh` reads the pre-activation through `preArg` and the map through `colGrad`
-    | some (.vjp f _ x) => !decide (p.forward ≤ j) ||
-      x.gauss p.params.length p.vecs.length p.forward && p.inFresh (.act f x) p.forward
+    | some (.vjp f _ x) => !decide (p.forward ≤ j) || p.inFresh (.act f x) p.forward
     | _ => true
 
-/-- Every relu VJP's pre-activation is moved freshly by step 1 (`inFresh` at `Prog.kinkFree`'s bounds). -/
-def Prog.trainKinkFresh : Bool := p.reluAll fun b x => p.inFresh (.act .relu x) b
+/-- Every relu VJP's pre-activation is Gaussian at init (`Expr.init`) and moved freshly by step 1 (`inFresh` at
+    `Prog.kinkFree`'s bounds). -/
+def Prog.trainKinkFresh : Bool :=
+  p.reluAll fun b x => (x.init p.zeroVec).gauss p.params.length p.vecs.length b && p.inFresh (.act .relu x) b
 
 /-- Every forward instruction passes `fwdFresh`. -/
 def Prog.fwdAll : Bool := (List.range p.forward).all p.fwdFresh
