@@ -336,11 +336,10 @@ theorem bwdLimitOps_cv {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
     ∃ g t, c.ops[i]? = some g ∧ g.ins = [t] ∧ ∃ L : ℝ, 0 < L ∧
       CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val μ W t true x ^ 2) / n) L := by
   obtain ⟨hU, hK, -, -, g, t, r, hg, hins, hfind, hrow⟩ := bwdLimitOps_row hc hi
-  have hK' := hK
-  simp only [Prog.kinkFree, Bool.and_eq_true] at hK'
-  have hG : p.gaussFwd = true := hK'.1.1.1
+  have hK' := Prog.kinkFree_iff.1 hK
+  have hG : p.gaussFwd = true := hK'.1
   have hnk := Prog.noKink (μ := μ) hU hK hκ
-  have env : p.Env μ := ⟨hU, hG, hK'.1.1.2, compile_good c p hc (Prog.unshared_plain hU), hκ, hℓ, hnk, hℓ0⟩
+  have env : p.Env μ := ⟨hU, hG, hK'.2.1, compile_good c p hc (Prog.unshared_plain hU), hκ, hℓ, hnk, hℓ0⟩
   have hr : r ∈ p.rows := List.mem_of_find?_eq_some hfind
   have conv := Prog.rows_converge hI hℓ hnk (Prog.pivots hU hG hκ hI) hr hr
   refine ⟨g, t, hg, hins, ?L, ?pos, ?cv⟩

@@ -318,9 +318,7 @@ theorem limitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} 
       CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val μ W g.out false x ^ 2) / n) L := by
   obtain ⟨hU, hK, g, r, j, hg, hfind, hrx, hj, -⟩ := limitOps_row hc hi
   obtain ⟨hℓ, -⟩ := Model.Proved.loss hc hμ
-  have hG : p.gaussFwd = true := by
-    simp only [Prog.kinkFree, Bool.and_eq_true] at hK
-    exact hK.1.1.1
+  have hG := (Prog.kinkFree_iff.1 hK).1
   have hr : r ∈ p.rows := List.mem_of_find?_eq_some hfind
   have conv := Prog.rows_converge hI hℓ (Prog.noKink hU hK hκ) (Prog.pivots hU hG hκ hI) hr hr
   rw [hrx] at conv
