@@ -336,7 +336,6 @@ DEFECTS: tuple[Site, ...] = (
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.capture_stated', 'return ()', 1, UNSTATED),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.deferred_inputs', 'return ()',
          1, STREAM_UPDATE),
-    Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.derived_extents', 'return {}', 1, PLUMBING),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.input_composition_depth', 'return None',
          1, COMPOSITION_DEPTH),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.numeric_scales', 'return {}', 1, PLUMBING),

@@ -18,7 +18,6 @@ from tensor_engine.dual import DUAL
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import _Recorder, _check_graph, _record, _symbolic_trace, node_block, trace
 from tensor_engine.fx_ops import Recorded
-from tensor_engine.graph import Graph
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.route import route
 from tensor_engine.param_geometry import param_geometry
