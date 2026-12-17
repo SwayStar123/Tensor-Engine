@@ -143,10 +143,11 @@ structure Jets (D : FitData U N p) (K : ℕ) : Prop where
   reads : ∀ j < K, ∀ u v : Row j, (∀ i : Fin j, i.val ∈ U.reads (D.tt j) → u i = v i) → D.Γ j u = D.Γ j v
   zero : ∀ j < K, D.tt j = j → ∀ u a θ, D.Γ j u a θ = 0
 
-/-- The structural hypotheses of a fitted cube: admissibility, the θ-jets, the links, positive step constants and
-distinct step coordinates. -/
+/-- The structural hypotheses of a fitted cube: admissibility, polynomial scalar maps or bounded sizes, the θ-jets,
+the links, positive step constants and distinct step coordinates. -/
 structure Fitted (D : FitData U N p) (K : ℕ) : Prop where
   adm : Admissible U K
+  maps : PolyMaps U ∨ ∃ s, ∀ i, D.ρ i ≤ s
   jets : D.Jets K
   link : ∀ j < K, Link U j (D.tt j)
   pos : ∀ j, 0 < D.B j
