@@ -57,7 +57,7 @@ structure GOp where
   psum : Bool                             -- every coordinate it sums over has a parameter axis (`rules.summed_links`)
   odd : List (Option Nat)                 -- slots odd at init (`Node.odd`, `Primitive.odd_slots`; with `GOp.passes`)
   carry : List (Nat × Option (Nat × Nat)) -- slice carries (`Node.carry`, `measurable.slice_carries`)
-  sums : List (List (Nat × Nat))          -- summed coordinates' input slots (`Node.sums`, `rules.summed_slots`)
+  sums : List (List (Nat × Nat))          -- summed coordinates' input slots: `GOp.decideSums` (set by `parse`)
   blocks : List (Nat × Nat)               -- coordinate class sizes (`Node.blocks`, `measurable.slice_blocks`)
   regroup : List Nat                      -- regrouping carries (`Node.regroup`, `measurable.slice_regroups`)
   joint : List (Nat × List (Nat × Nat))   -- joint carries of a sum's slots (`Node.joint`, `measurable.joint_carries`)
@@ -277,9 +277,12 @@ def addsParam : Rules.Expr → Option Nat
     value map. -/
 def GOp.paramZero (g : GOp) : Bool := g.param.isSome && !g.mapped && Protocol.str g.fields "law" "-" == "zero"
 
-/-- Its term's program (`prog`), decoded. -/
-def GOp.program (g : GOp) : Option (Scalar.Program × Bool × Bool) :=
+/-- Its term's program and labelling (`prog`), decoded. -/
+def GOp.term (g : GOp) : Option ((Scalar.Program × Bool × Bool) × Scalar.Labelling) :=
   g.prog.bind fun t => (ScalarApi.opProgram t).toOption
+
+/-- Its term's program. -/
+def GOp.program (g : GOp) : Option (Scalar.Program × Bool × Bool) := g.term.map (·.1)
 
 /-- Its init value's facts (`Scalar.atInit`) with these inputs' zero flags and its parameter's (`paramZero`). -/
 def GOp.atInit (g : GOp) (zeros : List Bool) : Option Scalar.AtInit :=
@@ -354,6 +357,17 @@ def GOp.decideLive (g : GOp) (later : List GOp) : GOp :=
 
 /-- Every op's `sends` and `live` (`GOp.decideLive`), from the loss backwards (`decideLives_spec`). -/
 def decideLives (ops : List GOp) : List GOp := ops.foldr (fun g later => g.decideLive later :: later) []
+
+/-- Whether its input `k` is read by column lookup: a graph input (`produced` false) of a lookup encoding. -/
+def GOp.lookup (g : GOp) (produced : String → Bool) (k : Nat) : Bool :=
+  (g.ins[k]?).any (!produced ·) && (g.encs[k]?).any Lookup.encodings.contains
+
+/-- Its `sums`: its term's summed coordinates' input slots (`Scalar.summedSlots`, `decideSums_spec`). Without a term:
+    the sent field. -/
+def GOp.decideSums (g : GOp) (produced : String → Bool) : GOp :=
+  match g.term with
+  | none => g
+  | some ((p, _), lab) => { g with sums := Scalar.summedSlots p lab (g.lookup produced) }
 
 /-- The op as read by both forward decisions. A zero-init parameter can grow even at a nonzero output. -/
 def GOp.node (g : GOp) (c : Cert) : Dependence.Node :=
@@ -840,7 +854,8 @@ private def oddSlots (s : String) : Except String (List (Option Nat)) :=
   (items s).mapM fun i => if i == "p" then pure none else some <$> nat i
 
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
-    unit=0|1 mapped=0|1 split=0|1 zero=0|1 (without prog) prog=<program>|- draw=0|1 unk=0|1 psum=0|1 odd=p;i|- carry=k.p;k.i.a|- sums=i.a,i.a;..|?|-
+    unit=0|1 mapped=0|1 split=0|1 zero=0|1 (without prog) prog=<program>|- draw=0|1 unk=0|1 psum=0|1 odd=p;i|- carry=k.p;k.i.a|-
+    sums=i.a,i.a;..|?|- (without prog)
     blocks=k.b;..|- regroup=k;..|- joint=k.i.a,i.a;..|- addends=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono> mv=?|-|k;.. loss=0|1
     sends=0;1|- live=0|1 (without prog) ign=0|1 cut=p;i|- csum=0|1 osum=0|1` and its op fields, all free of unknowns; a `selects` field is dropped
     (`fieldsOf` decides it). -/
@@ -872,7 +887,7 @@ def gop (tokens : List String) : Except String GOp := do
            | "-" => pure none
            | t => do
              let text ← Protocol.pctDecode t
-             let (p, _) ← ScalarApi.opProgram text
+             let ((p, _), _) ← ScalarApi.opProgram text
              let param := Protocol.str f "pname" "_" != "_"
              if p.arity != (← names (Protocol.str f "in" "-")).length ||
                  (!param && p.nodes.any fun n => match n.op with | .param .. => true | _ => false) then
@@ -959,6 +974,7 @@ def parse (text : String) : Except String Cert := do
                         calls := [], whys := [], assume := [], stated := [], decided := [] }
   let c ← (text.splitOn "\n").foldlM line empty
   let c := { c with ops := decideLives (decideZeros c.ops) }
+  let c : Cert := { c with ops := c.ops.map fun g => g.decideSums (produced c) }
   if c.whys.length != c.lp.rows.length then throw s!"{c.whys.length} justifications for {c.lp.rows.length} rows"
   let targets := c.lp.steps.map (·.target)
   if targets != c.order then throw "the steps are not the bound lex order"

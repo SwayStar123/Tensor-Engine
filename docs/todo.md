@@ -200,9 +200,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   the field's old type with a `*_spec` lemma; consumers read `g.field`. Done: `zero` (`GOp.decideZero`, the jet swept
   over the ops), `passes` (`Scalar.atInit`'s copy pass; without a term, the `Gen.forwardRules` pass, trusted on the
   emitted `kind`) and `sends` / `live` (`decideLives`: the jet's tangent slots, `Scalar.liveSlots`, reached from the
-  loss). An op without a term keeps the sent field. Each decided field's Python decider and emitted field go in the same
-  change. Next on the same wire: `sums`, `odd`, `carry`; `addends` (still reads `adds_param`, which keeps bias and
+  loss) and `sums` (`Scalar.summedSlots`: `red` sum/mean and `ein` labels over the prog's labelling trailer, feature
+  labels per input axis; selected labels, other sorts, folds and loops are counts; lookup inputs and equality picks sum
+  nothing). An op without a term keeps the sent field. Each decided field's Python decider and emitted field go in the
+  same change. Next on the same wire: `odd`, `carry`; `addends` (still reads `adds_param`, which keeps bias and
   score_bias on the hook allowlist).
+  Open on `sums`: looser than the old Python on fixed window taps (spatial_pool: `?` for none) and a pick against a
+  two-label table predicate (score_bias: `rel` carries one label per side); `rules.summed_slots` stays for no-term ops.
   Open on `sends`/`live`: every consumer reads `true`, which is a may-reach trusted as reach (the jet proves only dead
   slots): it rests on a complete `ign` / `cut` (the loss's invariances, `onset.loss_ignored`, `Invariances.null_uses`:
   gpt's key biases; `flat_at`: pool, depth_read; a detached use, not in the term). A cancellation neither sees (a

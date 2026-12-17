@@ -9,7 +9,8 @@
    `sends` and `live` (likewise; else `decideLives_spec`: a `true`, the only value consumers read, is a may-reach
    trusted as reach, the jet's live slots plus a complete `ign` and `cut`; the core proves only dead slots, so a
    cancellation the jet does not see, e.g. a one-slot softmax or `x - copy(x)` without a `cut`, gives `true` on an
-   identically zero gradient),
+   identically zero gradient), `sums` (likewise; else `decideSums_spec`, `Scalar.summedSlots_spec`, on the term's
+   trusted labelling and the declared lookup encodings),
    `law`, `mapped` and `split` are Python analyses it trusts, as is each `prog` being the op's term (the encoder) and
    the kernel keeping the value laws the term decisions read (`Scalar.CopyLaw`, `Scalar.Sample.Equation`).
    `Desired` and `Rebuilt` account for each member by rows, an attained scale or a reported premise.
@@ -905,6 +906,20 @@ theorem decideLives_spec (ops : List GOp) (j : Nat) :
     cases j with
     | zero => simp [step]
     | succ j => simpa [step] using ih j
+
+/-- A decided `sums`: with a term, `Scalar.summedSlots` of its program and labelling, an input of a lookup encoding no
+    op produces reading one entry (`GOp.lookup`; what it lists: `Scalar.summedSlots_spec`); without one, the sent
+    field. -/
+theorem decideSums_spec (g : GOp) (produced : String → Bool) :
+    (g.term = none ∧ g.decideSums produced = g) ∨
+      ∃ p lab, g.term = some (p, lab) ∧
+        g.decideSums produced = { g with sums := Scalar.summedSlots p.1 lab (g.lookup produced) } := by
+  unfold GOp.decideSums
+  split
+  · rename_i e
+    exact .inl ⟨e, rfl⟩
+  · rename_i p q lab e
+    exact .inr ⟨(p, q), lab, e, rfl⟩
 
 /-- Where the core decides an op equals its input at init (`passes_spec`), it has that input's exact scale, no replay. -/
 theorem exactOf_passes (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) {i : Nat}

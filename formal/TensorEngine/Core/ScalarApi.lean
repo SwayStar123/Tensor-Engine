@@ -2,6 +2,7 @@
 import TensorEngine.Core.Protocol
 import TensorEngine.Core.ScalarAffine
 import TensorEngine.Core.ScalarInit
+import TensorEngine.Core.ScalarSums
 
 namespace TensorEngine.Core.ScalarApi
 
@@ -118,15 +119,19 @@ def affinity : Parser String := do
   let (affine, plain) := Scalar.affinity p
   return bit affine ++ bit plain
 
-/-- A program with its normaliser's key visibility (`masked`, `empty`), as an op line's `prog` field carries it. -/
-def guarded : Parser (Program × Bool × Bool) := do
+/-- A program with its normaliser's key visibility (`masked`, `empty`) and its labelling (feature labels, then per
+    input its label at each logical axis), as an op line's `prog` field carries it. -/
+def guarded : Parser ((Program × Bool × Bool) × Labelling) := do
   let p ← program
   let masked ← flag
   let empty ← flag
+  let features ← ids
+  let axes ← repeatP ids p.arity
   if !(← get).isEmpty then throw "trailing input"
-  return (p, masked, empty)
+  return ((p, masked, empty), ⟨features, axes⟩)
 
-def opProgram (text : String) : Except String (Program × Bool × Bool) := guarded.run' (Protocol.tokens text)
+def opProgram (text : String) : Except String ((Program × Bool × Bool) × Labelling) :=
+  guarded.run' (Protocol.tokens text)
 
 def powers : Parser String := do
   let ns ← ids

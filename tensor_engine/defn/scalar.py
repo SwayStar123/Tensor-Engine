@@ -450,9 +450,21 @@ def _guard(op, defn, z, precision):
 
 
 def guarded(op, defn) -> str:
-    """The op's exact program and key visibility: a certificate op line's `prog` (`Core/ScalarApi.lean` `guarded`)."""
+    """The op's exact program, key visibility and labelling: a certificate op line's `prog` (`Core/ScalarApi.lean`
+    `guarded`)."""
     _, wire, visibility = _guarded(op, defn, "exact")
-    return f"{wire} {visibility}"
+    return f"{wire} {visibility} {_labelling(op, defn)}"
+
+
+def _labelling(op, defn) -> str:
+    """Its feature labels and, per input, the label at each logical axis (`Scalar.Labelling`; an unpacked storage
+    label gets a fresh number)."""
+    from .reads import feature_labels
+    ids = dict(program(op, defn)[2])
+    features = _list(i for lab, i in ids.items() if lab.sort == term.FEATURE)
+    leaves = {t.index: t for t in term.walk(defn.out) if isinstance(t, term.Input)}
+    axes = [feature_labels(op.inputs[k], leaves[k].labels) if k in leaves else [] for k in range(len(op.inputs))]
+    return " ".join([features, *(_list(ids.setdefault(lab, len(ids)) for lab in ax) for ax in axes)])
 
 
 @dataclass(frozen=True)

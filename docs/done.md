@@ -3015,3 +3015,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   43 ops). Byte-identical goldens and certificates; gpt 3.15 → 2.84 s, Llama 4.58 → 4.05 s, HDiT 15.6 → 14.6 s. The
   onset recurrences repeat no exact state (DeepSeek: 22 states, all distinct) and DeepSeek's 12,322 HiGHS runs repeat
   558 LPs (1.3 s): neither has exact work to reuse.
+- Certificate `sums` decided in the core (2026-12-17): `GOp.decideSums` / `Scalar.summedSlots` (`Core/ScalarSums.lean`)
+  from the op's prog plus a labelling trailer (feature labels, each input's label per logical axis) and the declared
+  lookup encodings (`enc` now in `node_fields`); `summedSlots_spec`, `decideSums_spec`. Differential over the grid and
+  defn corpus: 1,249 of 1,253 term ops equal `rules.summed_slots`; moe `routed` (top = all experts) `?` → none, the
+  selected sum being its averaged count as at top-k < experts; spatial_pool (2) and score_bias looser (`?`).
