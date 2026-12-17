@@ -1,6 +1,6 @@
 /- A scalar-feedback usage at L = 2: a mean-square moment and a scalar map `x ↦ √|x - c|` of it, continuous and locally
 bounded, so `dyck_feedback_rate` applies, but not polynomially Lipschitz at `c`. -/
-import TensorEngine.Proofs.DyckTracking.FeedbackWitness
+import TensorEngine.Proofs.DyckTracking.MapCont
 
 open MeasureTheory Set Finset Real Filter
 open scoped Classical Topology
@@ -64,41 +64,6 @@ lemma not_polyLip_sqrtMap (c : ℝ) : ¬ PolyLip (sqrtMap c) := by
 
 end Sqrt
 
-section Jet
-
-variable {k L : ℕ}
-
-/-- A polynomially bounded Borel gate that ignores the scalars is a polynomial jet: its mixed derivatives vanish. -/
-lemma polyJet_indep {α : Row k → ℝ} (hα : Measurable α) (hb : PolyBounded α) :
-    PolyJet fun (u : Row k) (_ : Row L) => α u := by
-  obtain ⟨A, hA, d, hd⟩ := hb.exists_nonneg
-  refine ⟨A, d, 0, fun u a _ => if a = base L then α u else 0, fun c r hr hr1 => ?_⟩
-  refine ⟨fun u => ?_, fun a => ?_, fun u => ?_, fun u a θ _ => ?_⟩
-  · funext θ
-    simp
-  · by_cases ha : a = base L
-    · simp only [ha, ↓reduceIte]
-      exact hα.comp measurable_fst
-    · simp [ha]
-  · have : cubeJ c r (fun a _ => if a = base L then α u else 0) = pullJ (Fin.elim0 : Fin 0 → Fin L) fun _ _ => α u := by
-      funext a x
-      by_cases ha : a = base L
-      · subst ha
-        simp [cubeJ, pullJ, base]
-      · have : ¬ ∀ i, a i = true → i ∈ range (Fin.elim0 : Fin 0 → Fin L) := fun h' => ha (funext fun i => by
-          cases hai : a i
-          · rfl
-          · exact absurd (h' i hai) (by simp))
-        simp only [pullJ, this, cubeJ, ha, ite_false, mul_zero]
-    rw [this]
-    exact JReg.pull (fun a => a.elim0) trivial
-  · by_cases ha : a = base L
-    · simpa [ha] using hd u
-    · simp only [ha, ite_false, abs_zero]
-      positivity
-
-end Jet
-
 section Usage
 
 /-- One matrix used forward, then transposed, with two scalars: the mean square of the first row coordinate, a
@@ -139,7 +104,7 @@ lemma sqrt_gate_one (u : Row 1) (θ : Row 2) : (sqrtUsage c).skeleton.gate 1 u �
   simp only [BorelFeedback.VarDim.Program.gate, hm]
   rfl
 
-lemma sqrt_gate_jet : ∀ k < 2, PolyJet ((sqrtUsage c).skeleton.gate k) := by
+lemma sqrt_gate_jet : ∀ k < 2, PolyJet Set.univ ((sqrtUsage c).skeleton.gate k) := by
   intro k hk
   interval_cases k
   · have e : (sqrtUsage c).skeleton.gate 0 = fun (u : Row 0) (_ : Row 2) => (1 : ℝ) := by
@@ -152,6 +117,17 @@ lemma sqrt_gate_jet : ∀ k < 2, PolyJet ((sqrtUsage c).skeleton.gate k) := by
       exact sqrt_gate_one c u θ
     rw [e]
     exact polyJet_indep (measurable_eg _ _) (polyBounded_eg 0)
+
+lemma sqrt_moment_jet (ℓ : Fin 2) (ψ) (h : (sqrtUsage c).skeleton.scalar ℓ = .moment ψ) :
+    PolyJet Set.univ fun u θ => ψ (u, θ) := by
+  fin_cases ℓ
+  · change (BorelFeedback.Scalar.moment fun x => eg x.1 0 ^ 2) = BorelFeedback.Scalar.moment ψ at h
+    obtain rfl := BorelFeedback.Scalar.moment.inj h
+    exact polyJet_indep (α := fun u => eg u 0 ^ 2) ((measurable_eg _ _).pow_const 2) ((polyBounded_eg 0).pow 2)
+  · exact absurd h (by simp [sqrtUsage, sqrtProgram])
+
+theorem sqrt_localJets {R : WithTop ℝ} : LocalJets (sqrtUsage c) 2 R :=
+  .of_univ (sqrt_gate_jet c) (sqrt_moment_jet c)
 
 lemma sqrt_borel : (sqrtUsage c).skeleton.jointBorel 2 := by
   refine ⟨⟨fun k hk => (sqrt_gate_jet c k hk).measurable, fun j => ?_⟩, fun j => ?_⟩
@@ -179,13 +155,6 @@ theorem sqrt_admissible : Admissible (sqrtUsage c) 2 where
       rw [sqrt_gate_one, sqrt_gate_one]
       have := h 0 (by simp [sqrtUsage])
       simp [eg, this]
-  gate_jet := sqrt_gate_jet c
-  moment_jet ℓ ψ h := by
-    fin_cases ℓ
-    · change (BorelFeedback.Scalar.moment fun x => eg x.1 0 ^ 2) = BorelFeedback.Scalar.moment ψ at h
-      obtain rfl := BorelFeedback.Scalar.moment.inj h
-      exact polyJet_indep (α := fun u => eg u 0 ^ 2) ((measurable_eg _ _).pow_const 2) ((polyBounded_eg 0).pow 2)
-    · exact absurd h (by simp [sqrtUsage, sqrtProgram])
   map_bdd ℓ Φ h := by
     fin_cases ℓ
     · exact absurd h (by simp [sqrtUsage, sqrtProgram])
@@ -218,9 +187,10 @@ the moment scalar, the hypotheses of `dyck_feedback_rate` hold: the program is a
 map `x ↦ √|x - c|` of the moment `E[u₀²]`, continuous and locally bounded, and no map of the usage is polynomially
 Lipschitz. -/
 theorem sqrt_usage_witness : Admissible (sqrtUsage c) 2 ∧ (∀ ℓ : Fin 2, (sqrtUsage c).skeleton.time ℓ ≤ 2) ∧
-    (∀ R : ℝ, MapsCont (sqrtUsage c) 2 R ∧ Dich (sqrtUsage c) 2 R) ∧ ¬ PolyMaps (sqrtUsage c) :=
-  ⟨sqrt_admissible c, fun _ => Nat.le_succ 1, fun _ => ⟨sqrt_mapsCont c, dich_of_zero_iff fun _ hk u θ θ' =>
-    sqrt_gate_eq_zero_iff c hk u θ θ'⟩, sqrt_not_polyMaps c⟩
+    (∀ R : ℝ, LocalJets (sqrtUsage c) 2 R ∧ MapsCont (sqrtUsage c) 2 R ∧ Dich (sqrtUsage c) 2 R) ∧
+      ¬ PolyMaps (sqrtUsage c) :=
+  ⟨sqrt_admissible c, fun _ => Nat.le_succ 1, fun _ => ⟨sqrt_localJets c, sqrt_mapsCont c,
+    dich_of_zero_iff fun _ hk u θ θ' => sqrt_gate_eq_zero_iff c hk u θ θ'⟩, sqrt_not_polyMaps c⟩
 
 end Usage
 

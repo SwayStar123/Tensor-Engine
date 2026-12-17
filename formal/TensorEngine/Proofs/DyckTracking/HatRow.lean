@@ -20,7 +20,7 @@ lemma rowOf_succ (z : Row (k + 1)) : rowOf U n (k + 1) z =
 
 section Poly
 
-variable {f : Row (k + 1) → ℝ} (h : Reusable U K)
+variable {f : Row (k + 1) → ℝ} (h : FreeReusable U K)
 include h
 
 lemma polyBounded_yangShift (hk : k ≤ K) : PolyBounded (yangShift U n k) := by

@@ -16,9 +16,8 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal.
 variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K j k : ℕ} {U : Usage C M 0} {n : PosProfile C}
   {N : ι → PosProfile C} {ρ : ι → ℝ} {A : ℝ} {d : ℕ}
 
-omit [Fintype C] [Nonempty C] in
 /-- One amplitude and degree for the oscillations of all the gates of the prefix. -/
-lemma Reusable.gate_osc_all (h : Reusable U K) :
+lemma FreeReusable.gate_osc_all (h : FreeReusable U K) :
     ∃ (A : ℝ) (d : ℕ), 1 ≤ d ∧ ∀ r < K, Osc A d (touched U r) (gate₀ U r) := by
   choose! A d hd hos using fun r (hr : r < K) => h.gate_osc₀ hr
   refine ⟨∑ r ∈ range K, A r, 1 + ∑ r ∈ range K, d r, by omega, fun r hr => ?_⟩
@@ -96,7 +95,7 @@ def HatStepCtl (j : ℕ) : Prop :=
     ∀ i, 1 ≤ S i ∧ 0 < l i ∧ l i ≤ √(pivot U (N i) j) ∧ √(pivot U (N i) j) ≤ S i ∧
       ∑ a, |hatCoef U (N i) j a| ≤ Cc i ∧ Osc (V i) d (yangT U (N i) j) (yangShift U (N i) j)
 
-lemma HatCtl.step (h : Reusable U K) (H : HatCtl U N ρ k) (hk : k ≤ K) (h1 : ∀ i, 1 ≤ ρ i)
+lemma HatCtl.step (h : FreeReusable U K) (H : HatCtl U N ρ k) (hk : k ≤ K) (h1 : ∀ i, 1 ≤ ρ i)
     (hρ : ∀ i, size U k (N i) ≤ ρ i) (hj : j < k) : HatStepCtl U N ρ j := by
   obtain ⟨A, d, hd, hg⟩ := h.gate_osc_all
   have hA : 0 ≤ A := (hg j (hj.trans_le hk)).nonneg

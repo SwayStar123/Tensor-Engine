@@ -29,16 +29,17 @@ def Inactive (U : Usage C M L) (K : ℕ) (R : WithTop ℝ) (k : ℕ) : Prop :=
 def Dich (U : Usage C M L) (K : ℕ) (R : WithTop ℝ) : Prop := ∀ k < K, Inactive U K R k ∨ Active U K R k
 
 /-- Where the gate is inactive the pivot vanishes at every profile of the region. -/
-theorem pivot_zero_of_inactive (h : Admissible U K) (hk : k < K) (hd : LiveAgree U (DyckRegion U K R) k)
-    (hI : Inactive U K R k) : ∀ n ∈ DyckRegion U K R, pivot U n k = 0 := fun n hn => by
+theorem pivot_zero_of_inactive (h : Admissible U K) (hg : FrozenPoly U K (DyckRegion U K R)) (hk : k < K)
+    (hd : LiveAgree U (DyckRegion U K R) k) (hI : Inactive U K R k) :
+    ∀ n ∈ DyckRegion U K R, pivot U n k = 0 := fun n hn => by
   obtain ⟨O, -, hO, hz⟩ := hI
   rw [h.simple.pivot_eq n hk]
   have hae : ∀ᵐ u ∂lawAt U n k, gate U k u (thetaStar U n k) = 0 :=
-    (lawAt_equiv_actLeb h hk.le hd hn).1.ae_le (hz _ (hO (subset_centres hn)))
+    (lawAt_equiv_actLeb h hg hk.le hd hn).1.ae_le (hz _ (hO (subset_centres hn)))
   exact integral_eq_zero_of_ae (hae.mono fun u hu => by simp [hu])
 
 /-- Where the gate is active the pivot is uniformly positive over the region. -/
-theorem pivot_floor_of_active (h : Admissible U K) (hk : k < K)
+theorem pivot_floor_of_active (h : Admissible U K) (hl : LocalJets U K R) (hk : k < K)
     {w : Row k → ℝ≥0∞} (hw : Minor (laws U K R k) (act U (DyckRegion U K R) k) w)
     (hB : ∃ B, ∀ i : Region U K R, ‖thetaStar U i.val k‖ ≤ B) (hA : Active U K R k) :
     ∃ δ > 0, ∀ n ∈ DyckRegion U K R, δ ≤ pivot U n k := by
@@ -54,16 +55,17 @@ theorem pivot_floor_of_active (h : Admissible U K) (hk : k < K)
     withDensity_mono (ae_of_all _ fun u => min_le_left _ _)
   have hac : actLeb (act U (DyckRegion U K R) k) ≪ μ :=
     withDensity_absolutelyContinuous' hfm.aemeasurable (ae_of_all _ fun u => (hfp u).ne')
-  obtain ⟨_, _, _, -, hs⟩ := gate_sq h hk
+  obtain ⟨_, _, _, -, hs⟩ := gate_sq h hl.jetted hk
   have hm : Measurable fun z : Row k × Row L => gate U k z.1 z.2 := h.borel.1.1 k hk
-  obtain ⟨δ, hδ, hfl⟩ := family_floor hm (h.toReusable.gate_continuous hk) μ (centres_compact hB) fun η hη => by
+  obtain ⟨δ, hδ, hfl⟩ := family_floor hm (fun u η hη => (hl.gate_continuousAt hk hη u).continuousWithinAt) μ
+    (centres_compact hB) fun η hη => by
     refine (integral_pos_iff_support_of_nonneg (fun u => min_one_sq_nonneg _) (integrable_min_one_sq hm μ η)).mpr ?_
     rw [support_min_one_sq]
     exact pos_iff_ne_zero.mpr fun h0 => (hA η hη).ne' (hac h0)
   refine ⟨δ, hδ, fun n hn => (hfl _ (subset_centres hn)).trans ?_⟩
-  have hpoly : PolyMoments (lawAt U n k) := polynomial_population h.borel (h.growth n) hk.le
+  have hpoly : PolyMoments (lawAt U n k) := polynomial_population h.borel (hl.frozenPoly n hn) hk.le
   have hI : Integrable (fun u => gate U k u (thetaStar U n k) ^ 2) (lawAt U n k) :=
-    hpoly.integrable (hs _).1.aestronglyMeasurable ⟨_, _, (hs _).2⟩
+    hpoly.integrable (hs ⟨n, hn⟩).1.aestronglyMeasurable ⟨_, _, (hs ⟨n, hn⟩).2⟩
   have hI' : Integrable (fun u => min 1 (gate U k u (thetaStar U n k) ^ 2)) (lawAt U n k) :=
     hI.mono' (measurable_min_one_sq hm _).aestronglyMeasurable (ae_of_all _ fun u => by
       rw [Real.norm_of_nonneg (min_one_sq_nonneg _)]
