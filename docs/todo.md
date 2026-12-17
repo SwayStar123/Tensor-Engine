@@ -417,15 +417,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       `kinkFree`, `kinkFresh` (a relu VJP's pre-activation is moved freshly by step 1), so `end_to_end` no longer
       assumes it (`Scope.trainNoKink`; `Scope.env` gives `Env`). Open: relu VJPs whose step-1 pre-activation is not
       fresh, and zero-start vectors (below).
-    - Zero-start vectors, pieces 2 (training) and 3 (readout bias). Plan for 2: a `Prog.tape` blocks flag that starts
-      each zero vector's step-1 stage at its zeroed draw, so `trainCheck` stops refusing `Prog.zvecs`. Hazards:
-      - The training theorems take `p.zvecs = []` (`trainCheck_zero`): `train0_noKink`, `ae_not_kinked1`,
-        `pre1_lead` / `pre1_cols`, `fwd1_pivot` / `train_pivots`, `g1_lead` to `step1_sq_pos`, `gateOpen`.
-      - `inFresh` reads raw columns with no zero-column guard; it must decide on the step-1 view.
-      - `end_to_end` (1) claims every compiled row Θ(1) at init, false for a row that is only a zero column.
-      - `Env.kappa` and the η conditions need a meaning for zero-law constants.
+    - Zero-start vectors (piece 2: `docs/done.md`). Open:
+      - `g1_lead` to `step1_sq_pos` take `p.zvecs = []`: their recursion reads raw `bwdOk` (`Expr.cot` of raw rows, as
+        the trained tape evaluates them) while `Prog.bwd_pivot` needs `p.atInit.bwdOk`. Needed: raw `bwdOk j` and
+        `atInit.bwdOk j` agree on backward instructions whose rows read no zero column, or the recursion on init views.
       - `row_tie_marked`'s `p.zvecs = []` goes once raw backward rows are proved free of zero columns.
-      - `train_agrees`'s `p.zvecs = []` looks avoidable.
+      - Move `Expr.zeroAt` (EndToEnd) next to `Expr.init` in `Core/Netsor`; its docstring should say it also misses `.g j`
+        of a zero input, which `Scope`'s `atInit.gaussFwd` / `bwdOk` exclude.
+      - `gaugeOf`'s zero-start case (column κ n^factor times its row, effective rate κ²η, `Env.kappa`) must equal the
+        engine's rule (`parameterization.UnitInit.multiplier`: σ None gives 1; `calculus.Optimizer.lr`).
+      - Threading the mask put `p.zeroVec` into many Netsor lines: rewrap those over 120 characters.
+      - An `inFresh_gauss` lemma for `NetsorTrainKink`'s and `pre1_lead`'s shared gaussianity step.
     - Step-1 backward positivity for relu and silu: `Prog.gateOpen` proves `GateOpen` when every VJP gate reads a
       Gaussian, fresh pre-activation (`Prog.gateFresh`, the `inFresh` test `fwdFresh` uses) under one-signed rates; a
       witness conjunct and `Scope` field. Still to do: the end-to-end consumer of `GateOpen` / `step1_gram_pos`. Gates

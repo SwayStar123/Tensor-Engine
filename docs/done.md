@@ -3055,3 +3055,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   over the grid and defn corpus (1,253 ops): 1,200 equal; tighter where linear (scan prefix sums, interpolate); looser
   on norm's parameter (42: param-less), stream_map post_norm fold (2), pool overlapped `?` (2), delta_rule loops (4).
   Overlap, product and passes answers unchanged on all 81 graphs.
+- **Zero-start vectors, piece 2 (2026-12-17).** `trainCheck` takes zero-init width vectors (`Prog.zvecs`). The zero
+  mask is a tape argument (`Prog.vecStage`, `tape`, `train`, `denote`): the init semantics reads `p.zeroVec` at the draw,
+  the network SGD trains reads `noZero` from `Prog.start`, tied by `Prog.train_start`. `end_to_end` reads the network
+  everywhere, clause (1) skips rows identically zero at init (`Expr.zeroAt`), and `gaugeOf` gives a zero-start vector's
+  weight scale (its op's factor). `Prog.trainNoKink` and `Prog.train_pivots` hold without `p.zvecs = []`. mlp2_relu SGD
+  now stops at `b_out: trained, not a program parameter` (piece 3, readout bias).

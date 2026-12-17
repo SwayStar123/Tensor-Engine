@@ -24,24 +24,24 @@ theorem Model.unit_unit (s t : Fin μ.dOut → ℝ) : (μ.unit s).unit t = μ.un
 
 /-- The initial columns do not read the loss. -/
 theorem Prog.exec_v_unit (s : Fin μ.dOut → ℝ) (W : Idx (p.matrices μ) n → ℝ) {x : ℕ} (hx : x < p.vectors μ)
-    (i : Fin n) : coord (p.exec (μ.unit s) W i) x = coord (p.exec μ W i) x := by
+    (i : Fin n) : coord (p.exec p.zeroVec (μ.unit s) W i) x = coord (p.exec p.zeroVec μ W i) x := by
   cases hz : p.zeroVec x
-  case true => exact (Prog.exec_zero p (μ.unit s) W hz i).trans (Prog.exec_zero p μ W hz i).symm
-  have hs := p.stage_vec μ.dOut (a := x) hx hz
-  have hm : p.mats.length + x < (p.tape μ.dOut).mats + 1 := by
+  case true => exact (Prog.exec_zero p (μ.unit s) W hx hz i).trans (Prog.exec_zero p μ W hx hz i).symm
+  have hs := p.stage_vec (z := p.zeroVec) μ.dOut (a := x) hx hz
+  have hm : p.mats.length + x < (p.tape p.zeroVec μ.dOut).mats + 1 := by
     unfold Prog.vectors at hx
     simp only [Prog.tape]
     omega
-  exact ((p.tape μ.dOut).row_vec (μ.unit s) W hs hm i).trans ((p.tape μ.dOut).row_vec μ W hs hm i).symm
+  exact ((p.tape p.zeroVec μ.dOut).row_vec (μ.unit s) W hs hm i).trans ((p.tape p.zeroVec μ.dOut).row_vec μ W hs hm i).symm
 
-theorem Prog.ev_c (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (q : ℕ) (i : Fin n) :
-    p.ev μ W (.c q) i = μ.κ q := rfl
+theorem Prog.ev_c (p : Prog) {z : ℕ → Bool} (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (q : ℕ) (i : Fin n) :
+    p.ev z μ W (.c q) i = μ.κ q := rfl
 
 /-- A seed-free row map reads the same at every constant loss, given its G-vars and columns do. -/
 theorem Prog.ev_unit_expr (s : Fin μ.dOut → ℝ) (W : Idx (p.matrices μ) n → ℝ) {gb vb : ℕ}
-    (hg : ∀ j < gb, ∀ i, p.ev (μ.unit s) W (.g j) i = p.ev μ W (.g j) i)
-    (hv : ∀ x < vb, ∀ i, coord (p.exec (μ.unit s) W i) x = coord (p.exec μ W i) x) :
-    ∀ {e : Expr}, e.Below gb vb false → e.plain = true → ∀ i, p.ev (μ.unit s) W e i = p.ev μ W e i := by
+    (hg : ∀ j < gb, ∀ i, p.ev p.zeroVec (μ.unit s) W (.g j) i = p.ev p.zeroVec μ W (.g j) i)
+    (hv : ∀ x < vb, ∀ i, coord (p.exec p.zeroVec (μ.unit s) W i) x = coord (p.exec p.zeroVec μ W i) x) :
+    ∀ {e : Expr}, e.Below gb vb false → e.plain = true → ∀ i, p.ev p.zeroVec (μ.unit s) W e i = p.ev p.zeroVec μ W e i := by
   intro e
   induction e with
   | g j => exact fun h _ i => hg j h i
@@ -69,7 +69,7 @@ theorem Prog.ev_unit_expr (s : Fin μ.dOut → ℝ) (W : Idx (p.matrices μ) n �
 
 /-- The forward G-vars do not read the loss. -/
 theorem Prog.fwd_unit (hG : p.Good) (s : Fin μ.dOut → ℝ) (W : Idx (p.matrices μ) n → ℝ) :
-    ∀ j < p.forward, ∀ i, p.ev (μ.unit s) W (.g j) i = p.ev μ W (.g j) i := by
+    ∀ j < p.forward, ∀ i, p.ev p.zeroVec (μ.unit s) W (.g j) i = p.ev p.zeroVec μ W (.g j) i := by
   intro j
   induction j using Nat.strong_induction_on with
   | _ j ih =>
@@ -78,34 +78,34 @@ theorem Prog.fwd_unit (hG : p.Good) (s : Fin μ.dOut → ℝ) (W : Idx (p.matric
     obtain ⟨m, sc, e, hk, hm, hb⟩ := hG.instr j hlt
     have hmM : m < p.matrices μ := lt_trans hm Prog.matrices_gt
     have hnf : ¬ p.forward ≤ j := not_le.2 hj
-    have hev : ∀ x, p.ev (μ.unit s) W e x = p.ev μ W e x := fun x =>
+    have hev : ∀ x, p.ev p.zeroVec (μ.unit s) W e x = p.ev p.zeroVec μ W e x := fun x =>
       Prog.ev_unit_expr s W (fun j' hj' i' => ih j' hj' (lt_trans hj' hj) i')
         (fun x' hx' i' => Prog.exec_v_unit s W (Prog.vecs_lt_vectors hx') i') (by simpa [hnf] using hb) (Prog.plain_instr hG.plain hk).2 x
-    have e1 := Prog.ev_g p (μ.unit s) W hG.wf hk hmM hb i
-    have e2 := Prog.ev_g p μ W hG.wf hk hmM hb i
+    have e1 := Prog.ev_g (z := p.zeroVec) p (μ.unit s) W hG.wf hk hmM hb i
+    have e2 := Prog.ev_g (z := p.zeroVec) p μ W hG.wf hk hmM hb i
     rw [ite_eq_right hnf] at e1 e2
     refine e1.trans (Eq.trans ?_ e2.symm)
     simp only [hev]
     rfl
 
 theorem Prog.readRows_unit (s : Fin μ.dOut → ℝ) (W : Idx (p.matrices μ) n → ℝ) (r : Fin μ.dOut) (i : Fin n) :
-    p.readRows (μ.unit s) W r i = p.readRows μ W r i :=
+    p.readRows p.zeroVec (μ.unit s) W r i = p.readRows p.zeroVec μ W r i :=
   Prog.exec_v_unit s W (Prog.ro_lt_vectors r.2) i
 
 /-- The loss gradient at the readout: the coefficients of the seed's readout rows. -/
 def Prog.gradAt (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (r : Fin μ.dOut) : ℝ :=
-  μ.loss (fun r' => μ.κ p.scale * p.out μ W r') r
+  μ.loss (fun r' => μ.κ p.scale * p.out p.zeroVec μ W r') r
 
 /-- The seed at a constant loss gradient `v` is `Σ_r v_r u_r`. -/
 theorem Prog.seed_unit (hG : p.Good) (v : Fin μ.dOut → ℝ) (W : Idx (p.matrices μ) n → ℝ) (i : Fin n) :
-    p.ev (μ.unit v) W .seed i = ∑ r, v r * p.readRows μ W r i :=
+    p.ev p.zeroVec (μ.unit v) W .seed i = ∑ r, v r * p.readRows p.zeroVec μ W r i :=
   (Prog.ev_seed (μ := μ.unit v) hG W i).trans (Finset.sum_congr rfl fun r _ =>
     congrArg (v r * ·) (Prog.readRows_unit v W r i))
 
 /-- **The seed is linear in the loss gradient**: the seed is the gradient's combination of the unit seeds. -/
 theorem Prog.seed_linear (hG : p.Good) (W : Idx (p.matrices μ) n → ℝ) (i : Fin n) :
-    p.ev μ W .seed i = ∑ k, p.gradAt μ W k * p.ev (μ.unit (Pi.single k 1)) W .seed i := by
-  have h := Prog.ev_seed hG W i
+    p.ev p.zeroVec μ W .seed i = ∑ k, p.gradAt μ W k * p.ev p.zeroVec (μ.unit (Pi.single k 1)) W .seed i := by
+  have h := Prog.ev_seed (z := p.zeroVec) hG W i
   refine h.trans (Finset.sum_congr rfl fun k _ => ?_)
   rw [Prog.seed_unit hG _ W i]
   simp [Pi.single_apply, Prog.gradAt]
@@ -162,12 +162,12 @@ theorem Expr.gauss_leaves {np nv b : ℕ} {e : Expr} (h : e.gauss np nv b = true
 
 /-- A backward instruction's input is linear in the seed, given the earlier backward G-vars it reads are. -/
 theorem Prog.cot_linear (hG : p.Good) (W : Idx (p.matrices μ) n → ℝ) {ok : ℕ → Bool}
-    (hok : ∀ j, ok j = true → ∀ i, p.ev μ W (.g j) i =
-      ∑ k, p.gradAt μ W k * p.ev (μ.unit (Pi.single k 1)) W (.g j) i)
+    (hok : ∀ j, ok j = true → ∀ i, p.ev p.zeroVec μ W (.g j) i =
+      ∑ k, p.gradAt μ W k * p.ev p.zeroVec (μ.unit (Pi.single k 1)) W (.g j) i)
     {e : Expr} (he : e.cot p.params.length p.vecs.length p.forward ok = true) (i : Fin n) :
-    p.ev μ W e i = ∑ k, p.gradAt μ W k * p.ev (μ.unit (Pi.single k 1)) W e i := by
-  have base : ∀ {d : Expr}, d.cotBase p.params.length ok = true → p.ev μ W d i =
-      ∑ k, p.gradAt μ W k * p.ev (μ.unit (Pi.single k 1)) W d i := by
+    p.ev p.zeroVec μ W e i = ∑ k, p.gradAt μ W k * p.ev p.zeroVec (μ.unit (Pi.single k 1)) W e i := by
+  have base : ∀ {d : Expr}, d.cotBase p.params.length ok = true → p.ev p.zeroVec μ W d i =
+      ∑ k, p.gradAt μ W k * p.ev p.zeroVec (μ.unit (Pi.single k 1)) W d i := by
     intro d hd
     cases d with
     | g j => exact hok j hd i
@@ -183,7 +183,7 @@ theorem Prog.cot_linear (hG : p.Good) (W : Idx (p.matrices μ) n → ℝ) {ok : 
   | vjp k dy x =>
     simp only [Expr.cot, Bool.and_eq_true] at he
     obtain ⟨l, hl⟩ := Expr.gauss_leaves he.2
-    have hx : ∀ v, p.ev (μ.unit v) W x i = p.ev μ W x i := fun v =>
+    have hx : ∀ v, p.ev p.zeroVec (μ.unit v) W x i = p.ev p.zeroVec μ W x i := fun v =>
       Prog.ev_unit_expr v W (Prog.fwd_unit hG v W)
         (fun x' hx' i' => Prog.exec_v_unit v W (Prog.vecs_lt_vectors hx') i') (Expr.leaves_below hl)
         (Expr.leaves_plain hl) i
@@ -194,8 +194,8 @@ theorem Prog.cot_linear (hG : p.Good) (W : Idx (p.matrices μ) n → ℝ) {ok : 
 
 /-- Every backward G-var the backward mask accepts is linear in the seed. -/
 theorem Prog.bwd_linear (hG : p.Good) (W : Idx (p.matrices μ) n → ℝ) :
-    ∀ j, p.atInit.bwdOk j = true → ∀ i, p.ev μ W (.g j) i =
-      ∑ k, p.gradAt μ W k * p.ev (μ.unit (Pi.single k 1)) W (.g j) i := by
+    ∀ j, p.atInit.bwdOk j = true → ∀ i, p.ev p.zeroVec μ W (.g j) i =
+      ∑ k, p.gradAt μ W k * p.ev p.zeroVec (μ.unit (Pi.single k 1)) W (.g j) i := by
   intro j
   induction j using Nat.strong_induction_on with
   | _ j ih =>
@@ -212,20 +212,20 @@ theorem Prog.bwd_linear (hG : p.Good) (W : Idx (p.matrices μ) n → ℝ) :
     have hfw : p.forward ≤ j := (of_decide_eq_true hd).1
     rw [hk] at hins
     cases hins
-    have hrow : ∀ x, p.ev μ W e x = ∑ k, p.gradAt μ W k * p.ev (μ.unit (Pi.single k 1)) W e x := fun x => by
+    have hrow : ∀ x, p.ev p.zeroVec μ W e x = ∑ k, p.gradAt μ W k * p.ev p.zeroVec (μ.unit (Pi.single k 1)) W e x := fun x => by
       rw [← p.ev_init μ W e]
       simp only [← p.ev_init (μ.unit _) W e]
       exact Prog.cot_linear hG W (ok := fun j' => if j' < j then p.atInit.bwdOk j' else false) (fun j' hj'' x' => by
         by_cases hlt' : j' < j
         · exact ih j' hlt' (by simpa [hlt'] using hj'') x'
         · simp [hlt'] at hj'') (by simpa using hcot) x
-    have e1μ := Prog.ev_g p μ W hG.wf hk hmM hb i
+    have e1μ := Prog.ev_g (z := p.zeroVec) p μ W hG.wf hk hmM hb i
     rw [ite_eq_left (by simpa using hfw)] at e1μ
     rw [e1μ]
     simp only [hrow]
     rw [linearT_comb]
     refine Finset.sum_congr rfl fun k _ => ?_
-    have e1k := Prog.ev_g p (μ.unit (Pi.single k 1)) W hG.wf hk hmM hb i
+    have e1k := Prog.ev_g (z := p.zeroVec) p (μ.unit (Pi.single k 1)) W hG.wf hk hmM hb i
     rw [ite_eq_left (by simpa using hfw)] at e1k
     rw [e1k]
     rfl
@@ -237,10 +237,10 @@ theorem Prog.val_seed_linear (hG : p.Good) {t : String} {r : Row}
     (hrow : (∃ j, r.expr.init p.zeroVec = .g j ∧ p.atInit.bwdHom j = true) ∨
       ∃ k, r.expr.init p.zeroVec = .mul (.c k) .seed ∧ k < p.params.length)
     (W : Idx (p.matrices μ) n → ℝ) (i : Fin n) :
-    p.val μ W t true i = ∑ k, p.gradAt μ W k * p.val (μ.unit (Pi.single k 1)) W t true i := by
+    p.val p.zeroVec μ W t true i = ∑ k, p.gradAt μ W k * p.val p.zeroVec (μ.unit (Pi.single k 1)) W t true i := by
   rw [Prog.val_backward W t i hfind, ← p.ev_init μ W r.expr]
-  have hu : ∀ k : Fin μ.dOut, p.val (μ.unit (Pi.single k 1)) W t true i =
-      p.ev (μ.unit (Pi.single k 1)) W (r.expr.init p.zeroVec) i := fun k =>
+  have hu : ∀ k : Fin μ.dOut, p.val p.zeroVec (μ.unit (Pi.single k 1)) W t true i =
+      p.ev p.zeroVec (μ.unit (Pi.single k 1)) W (r.expr.init p.zeroVec) i := fun k =>
     (Prog.val_backward (μ := μ.unit (Pi.single k 1)) W t i hfind).trans
       (p.ev_init (μ.unit (Pi.single k 1)) W r.expr i).symm
   simp only [hu]
@@ -277,13 +277,13 @@ theorem bwdLimitOps_gram {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ
     (hi : (limitOps c .backward)[i]? = some true) (μ : Model) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
     {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) :
     ∃ g t, c.ops[i]? = some g ∧ g.ins = [t] ∧ ∃ K : Fin μ.dOut → Fin μ.dOut → ℝ,
-      (∀ k l, CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val (μ.unit (Pi.single k 1)) W t true x *
-        p.val (μ.unit (Pi.single l 1)) W t true x) / n) (K k l)) ∧
+      (∀ k l, CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val p.zeroVec (μ.unit (Pi.single k 1)) W t true x *
+        p.val p.zeroVec (μ.unit (Pi.single l 1)) W t true x) / n) (K k l)) ∧
       ∀ v : Fin μ.dOut → ℝ, v ≠ 0 → 0 < ∑ k, ∑ l, v k * v l * K k l := by
   obtain ⟨hU, -, -, -, g, t, r, hg, hins, hfind, hrow⟩ := bwdLimitOps_row hc hi
   have hG := compile_good hc (Prog.unshared_plain hU)
   have lim : ∀ w : Fin μ.dOut → ℝ, ∃ L : ℝ, w ≠ 0 → 0 < L ∧
-      CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val (μ.unit w) W t true x ^ 2) / n) L := by
+      CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val p.zeroVec (μ.unit w) W t true x ^ 2) / n) L := by
     intro w
     by_cases hw : w = 0
     · exact ⟨0, fun h => absurd hw h⟩
@@ -297,7 +297,7 @@ theorem bwdLimitOps_gram {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ
     exact ⟨L, fun _ => ⟨hL, cv⟩⟩
   choose L hL using lim
   have lin : ∀ w : Fin μ.dOut → ℝ, ∀ (n : ℕ) (W : Idx (p.matrices μ) n → ℝ) (x : Fin n),
-      p.val (μ.unit w) W t true x = ∑ k, w k * p.val (μ.unit (Pi.single k 1)) W t true x := fun w n W x =>
+      p.val p.zeroVec (μ.unit w) W t true x = ∑ k, w k * p.val p.zeroVec (μ.unit (Pi.single k 1)) W t true x := fun w n W x =>
     Prog.val_seed_linear (μ := μ.unit w) hG hfind hrow W x
   have ne : ∀ k l : Fin μ.dOut, (Pi.single k 1 + Pi.single l 1 : Fin μ.dOut → ℝ) ≠ 0 := fun k l h => by
     have := congrFun h k
@@ -307,25 +307,25 @@ theorem bwdLimitOps_gram {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ
     have := congrFun h k
     simp at this
   have pol : ∀ (n : ℕ) (W : Idx (p.matrices μ) n → ℝ) (k l : Fin μ.dOut),
-      (∑ x, p.val (μ.unit (Pi.single k 1)) W t true x * p.val (μ.unit (Pi.single l 1)) W t true x) / n =
-        1 / 2 * ((∑ x, p.val (μ.unit (Pi.single k 1 + Pi.single l 1)) W t true x ^ 2) / n -
-          (∑ x, p.val (μ.unit (Pi.single k 1)) W t true x ^ 2) / n -
-          (∑ x, p.val (μ.unit (Pi.single l 1)) W t true x ^ 2) / n) := by
+      (∑ x, p.val p.zeroVec (μ.unit (Pi.single k 1)) W t true x * p.val p.zeroVec (μ.unit (Pi.single l 1)) W t true x) / n =
+        1 / 2 * ((∑ x, p.val p.zeroVec (μ.unit (Pi.single k 1 + Pi.single l 1)) W t true x ^ 2) / n -
+          (∑ x, p.val p.zeroVec (μ.unit (Pi.single k 1)) W t true x ^ 2) / n -
+          (∑ x, p.val p.zeroVec (μ.unit (Pi.single l 1)) W t true x ^ 2) / n) := by
     intro n W k l
-    have e : ∀ x, p.val (μ.unit (Pi.single k 1 + Pi.single l 1)) W t true x =
-        p.val (μ.unit (Pi.single k 1)) W t true x + p.val (μ.unit (Pi.single l 1)) W t true x := fun x => by
+    have e : ∀ x, p.val p.zeroVec (μ.unit (Pi.single k 1 + Pi.single l 1)) W t true x =
+        p.val p.zeroVec (μ.unit (Pi.single k 1)) W t true x + p.val p.zeroVec (μ.unit (Pi.single l 1)) W t true x := fun x => by
       rw [lin]
       simp [add_mul, Finset.sum_add_distrib, Pi.single_apply]
     simp only [e, add_sq, mul_assoc, Finset.sum_add_distrib, ← Finset.mul_sum]
     ring
-  have hK : ∀ k l, CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val (μ.unit (Pi.single k 1)) W t true x *
-      p.val (μ.unit (Pi.single l 1)) W t true x) / n)
+  have hK : ∀ k l, CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val p.zeroVec (μ.unit (Pi.single k 1)) W t true x *
+      p.val p.zeroVec (μ.unit (Pi.single l 1)) W t true x) / n)
       (1 / 2 * (L (Pi.single k 1 + Pi.single l 1) - L (Pi.single k 1) - L (Pi.single l 1))) := fun k l =>
     CvI.congr (fun n W => (pol n W k l).symm) ((CvI.const hI.toRateClosed (1 / 2 : ℝ)).mul hI.toRateClosed
       (((hL _ (ne k l)).2.sub hI.toRateClosed (hL _ (one k)).2).sub hI.toRateClosed (hL _ (one l)).2))
   refine ⟨g, t, hg, hins, fun k l => 1 / 2 * (L (Pi.single k 1 + Pi.single l 1) - L (Pi.single k 1) -
     L (Pi.single l 1)), hK, fun v hv => ?_⟩
-  have hq : CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val (μ.unit v) W t true x ^ 2) / n)
+  have hq : CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val p.zeroVec (μ.unit v) W t true x ^ 2) / n)
       (∑ k, ∑ l, v k * v l * (1 / 2 * (L (Pi.single k 1 + Pi.single l 1) - L (Pi.single k 1) -
         L (Pi.single l 1)))) := by
     have hs := CvI.finset_sum hI.toRateClosed Finset.univ fun k _ => CvI.finset_sum hI.toRateClosed Finset.univ
