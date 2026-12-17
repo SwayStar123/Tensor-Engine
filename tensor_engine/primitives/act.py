@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from .. import claims, provenance
+from .. import claims
 from ..along import INDEPENDENT, Along
 from ..activations import ACTIVATIONS, key, member
 from ..assumptions import (Stated, bounded_data, bounded_input_range, nonpositive_input,
@@ -321,9 +321,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
         # phi'(c) == 0 exactly and as executed in every dtype
         c, act = values[0], ACTIVATIONS[executed(op)]
         return [c is not None and all(act.derivative_vanishes(x, dtype) for x, dtype in c.points())], False
-
-    def init_parity(self, op, xs, sweep):
-        return xs[0] if ACTIVATIONS[op.attrs["fn"]].odd else provenance.par_generic(xs[0])
 
     def odd_slots(self, op):
         return (0,) if ACTIVATIONS[op.attrs["fn"]].odd else ()

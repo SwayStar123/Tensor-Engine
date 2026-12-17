@@ -98,6 +98,8 @@ class ScoreBias(AddedParameter):
             raise ValueError(f"score bias {op.output.name}: its index table reads beyond the {op.param.out_dims[0]} "
                              "rows")
 
+    init_parity = AddedParameter._drawn_parity      # no term to derive it from
+
     def law(self, op, ins, sweep):
         # a bias's, but a random table read at some pairs only (-1: none) leaves a different variance at the others
         skips = any(row < 0 for keys in op.attrs["index_table"] for row in keys)

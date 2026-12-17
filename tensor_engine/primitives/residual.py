@@ -412,10 +412,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         shift = () if _normalized(op) else {POSITION}        # s + f (b + c) = s + f b + f c
         return [passes(out, shift)] * 2 + [passes(out)] * (op.param is not None)
 
-    def init_parity(self, op, xs, sweep):
-        y = provenance.par_merge(xs[0], xs[1])
-        return provenance.par_merge(y, xs[0]) if _normalized(op) else y
-
     def flip_parity(self, op, xs, w):
         from ..measurable import odd_in, summed
         return odd_in(xs, w, ()) if _normalized(op) else summed(xs, w)     # stream + factor * branch

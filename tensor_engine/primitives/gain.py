@@ -122,9 +122,6 @@ class Gain(BaseValue, Primitive):
     def invariance(self, op, out, copies):
         return [passes(out, {POSITION})] + [passes(out)] * (op.param is not None)
 
-    def init_parity(self, op, xs, sweep):
-        return xs[0]                        # w multiplies, independent of x: x's oddness holds
-
     def constants(self, op, step):
         return step.constants[0].where(step.constants[0] == 0, float("nan"))
 

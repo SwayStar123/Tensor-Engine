@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from .. import provenance
 from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw
 from ..capture import Law
 from ..graph import Graph, Tensor
@@ -93,8 +92,6 @@ class Mul(Primitive):
     def linear_inputs(self, op):
         return (0, 1)
 
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_mul(xs[0], xs[1])
 
     def constants(self, op, step):
         a, b = step.constants

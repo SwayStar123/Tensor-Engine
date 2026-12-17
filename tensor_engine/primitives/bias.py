@@ -73,20 +73,18 @@ class AddedParameter(Primitive):
     def stated(self, op, assumptions=None):
         return released_zeros_stated(self, op, assumptions)
 
-    def init_parity(self, op, xs, sweep):
+    def _drawn_parity(self, op, xs, sweep):
+        """`init_parity` of a kind without a term (`score_bias`; `Bias` derives its own, `defn.parity`)."""
         # x's parity where b is zero or a sign-symmetric draw read once (mean zero over it); a draw others also read
-        # is a source of its own (`lineage` keeps its entries); any other b breaks x's oddness, and x's law. Under the
-        # data's flips alone (`Sweep.data`) a draw is one value every position shares: a shift
+        # is a source of its own (`lineage` keeps its entries); any other b breaks x's oddness. Under the data's flips
+        # alone (`Sweep.data`) a draw is one value every position shares: a shift
         if sweep.data and _draw(op, sweep):
             return provenance.par_generic(xs[0])
-        if _reread_draw(op, sweep):
+        if _draw(op, sweep) and op.param.name in sweep.out.reread:
             return provenance.par_merge(xs[0], provenance.source(op.param.name))
-        if _shifts(op, sweep):
-            return provenance.par_generic(xs[0])
-        # a draw broadcast along an output axis no stored axis is added along (`_stored_axes`) adds one entry at several
-        # coordinates: no one coordinate's own values flip it
         if not _draw(op, sweep):
-            return xs[0]
+            return xs[0] if op.param.name in sweep.out.zero else provenance.par_generic(xs[0])
+        # a draw broadcast along an output axis no stored axis is added along adds one entry at several coordinates
         broadcast = set(range(len(op.output.dims))) - set(self._stored_axes(op)[1])
         return provenance.own_mixed(xs[0]) if broadcast else xs[0]
 
@@ -314,9 +312,3 @@ def _shifts(op, sweep) -> bool:
 def _draw(op, sweep) -> bool:
     """Whether the bias is a sign-symmetric draw at init (neither zero nor `_shifts`)."""
     return op.param.name not in sweep.out.zero and not _shifts(op, sweep)
-
-
-def _reread_draw(op, sweep) -> bool:
-    """Whether the bias is a `_draw` whose entries another read also sees (`provenance.reread_params`): a flip of x and
-    of b together is then no symmetry ((A x + b) b keeps b^2 under A's flip), so b is a source."""
-    return _draw(op, sweep) and op.param.name in sweep.out.reread

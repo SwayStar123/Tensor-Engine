@@ -7,7 +7,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from .. import measurable, provenance, rulelang, rules
+from .. import measurable, rulelang, rules
 from ..assumptions import (ALIGNED_HEAD_CHANGE, COEFFICIENT_GRADIENT_INDEPENDENCE, GAUSSIAN_SCORE_MOMENT_REGIME,
                            PRODUCT_CHANGE_MOMENTS, SCORE_REMAINDER, SPREAD_ATTENTION,
                            HEAD_AVERAGED_SCORES, UNCORRELATED_SUMMED_COORDINATES, VALUE_INDEPENDENCE,
@@ -197,8 +197,6 @@ class Attend(Primitive):
     def linear_inputs(self, op):
         return (0, 1)  # sum_k p_k v_k: bilinear in the probabilities and values
 
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_mul(xs[0], xs[1])
 
     def lipschitz(self, op, xs, weight, ctx):
         # per query and head h, ||sum_k p_kh u_kh|| <= ||p_.h||_1 max_k ||u_kh|| (u: a value or its change), and

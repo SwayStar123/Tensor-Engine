@@ -145,9 +145,6 @@ class Stream(InitRows, BaseValue, Primitive):
         return held                         # each entry where it was
 
 
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
-
     def init_rows(self, op, over, rows):
         """Over a fixed number of blocks: its input's floor where every update of the stream keeps it (an induction over
         the blocks, each layer's step the representative block's: the other layers' draws are other atoms). A growing

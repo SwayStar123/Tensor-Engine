@@ -73,9 +73,6 @@ class StopGradient(BaseValue, Primitive):
         return StepRule(lambda g: (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0),),
                         abs_mean=xs[0].abs, kurt=xs[0].kurt)     # nothing flows back
 
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
-
     def odd_slots(self, op):
         return (0,)                         # linear in x
 

@@ -164,8 +164,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
         kinds |= {KEYS} if self.scalar_function(op) == () else set()
         return [passes(out, kinds)] + [passes(out)] * (op.param is not None)
 
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
 
     def odd_slots(self, op):
         return (0,)                         # linear in x

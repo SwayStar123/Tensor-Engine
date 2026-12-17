@@ -6,7 +6,6 @@ import math
 from dataclasses import replace
 from fractions import Fraction
 
-from .. import provenance
 from ..capture import join_scaled, leading_indices
 from ..errors import DerivationError
 from ..exponents import mono_max
@@ -107,8 +106,6 @@ class Lerp(Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 0}, equal(0, 1))     # a + w (b - a): w pinned
 
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_merge(xs[0], xs[1])
 
     def constants(self, op, step):
         a, b = step.constants

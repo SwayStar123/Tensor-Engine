@@ -281,7 +281,7 @@ def product_coherence(operands, lineages, parities, axes, out) -> tuple[tuple[bo
     (`lineage.diluted`: they add at most the CLT size; the oddness is then read with those diluted factors held fixed);
     those no lineage reads (a Gaussian product reads its input only through its Gram); every key of an operand whose
     lineage reads such a shared source its own parity omits (its oddness may rest on a joint flip with it,
-    `Bias.init_parity`). Returns per axis whether it is coherent, the sources shared along it and whether it is read CLT
+    `defn.parity`). Returns per axis whether it is coherent, the sources shared along it and whether it is read CLT
     only through a dilution (`DILUTED_READS`), and the unread sources."""
     read = lineage.merged(lineages)
 

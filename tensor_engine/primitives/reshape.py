@@ -826,8 +826,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         kept = features_only or (regroup and (_positions_from_positions(op) or self._executed_order(op) is not None))
         return [passes(out, {POSITION} if kept else ())]
 
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
 
     def lipschitz_layouts(self, op):
         return True                    # reads its layouts

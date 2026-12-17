@@ -1869,9 +1869,9 @@ def test_score_bias_table_repeats_only_when_heads_share_a_column(per_head):
 def test_a_mix_of_score_biases_sharing_one_table_entry_across_heads_is_coherent():
     """s = sum_h (A_h + T_r)(B_h + U_r) over growing heads, T and U score-bias tables read alike by every head (no
     stored axis on heads): n T_r U_r makes E[s^2] = n^2 + 3 n at unit draws, read coherent (the tables' broadcast mixes
-    the projections' own-values keys, `Bias.init_parity`). Executed (shipped ops at unit draws, pairwise scores have no
-    `GraphModel` layout): the RMS slope, net of the draws' derived scales, is at the derived exponent, not the CLT
-    one's."""
+    the projections' own-values keys, `ScoreBias.init_parity`). Executed (shipped ops at unit draws, pairwise scores
+    have no `GraphModel` layout): the RMS slope, net of the draws' derived scales, is at the derived exponent, not the
+    CLT one's."""
     from types import SimpleNamespace
     from tensor_engine.primitives import of
     from tests.slope_null import SETS, Mean, log_slope
