@@ -193,7 +193,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   to `decideLives (decideZeros ..)`; `bound_types` and `solve`'s attainment (`backward_cuts(op)[0]`) ignore input
   flats; retire `gradient_reach` for term ops or keep a boundary check against the core; `CertData` field comments
   for `sends`/`live` still read as proved reach; `reached` ignores ops fed only through `reads`; must-reach from the
-  term is question P493 (`pro-answers`).
+  term: P493 (refereed) certifies one Jacobian entry per op a.s. under a joint density of the op's distinct inputs;
+  needed before it can feed `live`: three verdicts (dead / must / unknown, positive-probability apart; ReLU reach is
+  1/2, never must), an input-law premise per op (refused past relu atoms, softmax, zero init, gathers, masks), all
+  uses and the batch sum of a parameter, upstream non-annihilation, and for EndToEnd a width -> infinity verdict
+  (fails for a ReLU on a fixed-size tensor); class A should take eps inside rsqrt. Candidate failing test:
+  `onset._live_gradients` moves the parameters upstream of relu(-exp h) at step 1 (`flat_at` reads no sign ceiling).
   Open on `zero`/`passes`: `zeroFallback` should sweep once with no stream held, not set every term's zero false;
   `measurable.carry_slots`, `affine_lineage` and `_passes_at_init` still read `adds_param`, not the core's pass; two
   "parameter zero at init" readings (`provenance.zero_at_init`, the cert's `law`) can disagree;
@@ -528,11 +533,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     offset's cross term); needs a per-coordinate variance profile and a mean in `Law`.
     Open (H1 gradient_order): `diff.tangent` seeds piecewise-constant `Co` (comparisons, sign, round) and one-hot ids
     as differentiable, so `gradient_order` reads 1 there (pre-existing).
-    Open (H1 normaliser rule, `defn.lipschitz._Walk.normalised`): the floor branch and max/l1 at a floor are untested;
-    `_normalisers` counts refused matches too (conservative); a bare `u/sqrt(s)` reaching `normalise.applies` raises
-    KeyError on `attrs["over"]` for a non-norm kind; the normalised residual lost its layout guard (term vs executor's
-    trailing axes; unreachable untraced); `structure.core` should move to the Lean core once `Core/Term` has `Red`.
-    `term._walk` omits `Red.first` (a masked max's eligibility mask; pre-existing).
+    Open (H1 normaliser rule, `defn.lipschitz._Walk.normalised`): under a floor the added-eps constants drop eps and
+    use the clamped K (monomial bound language); exact would need a non-monomial bound. `_normalisers` counts refused
+    matches too (conservative); a bare `u/sqrt(s)` reaching `normalise.applies` raises KeyError on `attrs["over"]` for
+    a non-norm kind; the normalised residual lost its layout guard (term vs executor's trailing axes; unreachable
+    untraced); `structure.core` should move to the Lean core once `Core/Term` has `Red`. `term._walk` omits
+    `Red.first` (a masked max's eligibility mask; pre-existing).
     `sum_rule`'s base parameter site (`accumulate.unmodeled`), open: plain `Ein` adjoints are refused (decide when
     linear ports); whether an overcount of the graph's uses is conservative for `precision.accumulation` and
     `sde.exposure_unit_errors`; score_bias's bucketed `Gat` needs per-entry gather multiplicity in the term language.
