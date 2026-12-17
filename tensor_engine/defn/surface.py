@@ -2,11 +2,11 @@
 (`Primitive.trace`): its arguments bound by name to the kind's graph builder, the op checked against its Defn term."""
 from __future__ import annotations
 
-import importlib
 import inspect
 from dataclasses import dataclass
 from typing import Any
 
+from ..activations import resolve
 from . import term
 from .memo import term_for
 
@@ -15,7 +15,7 @@ ROLES = {term.BATCH: "batch", term.POSITION: "pos", term.KEY: "pos", term.ENTRIE
 
 @dataclass(frozen=True)
 class Surface:
-    """``function``: "module:name" of the torch function. Its arguments named in ``tensors`` are the op's inputs (one
+    """``function``: the torch function's dotted path. Its arguments named in ``tensors`` are the op's inputs (one
     defaulting to None optional); ``param``: (argument, builder argument) of the parameter it reads directly; ``dims``:
     (builder argument, axis) of a dim read off that parameter's shape; ``fixed``: builder arguments the call fixes;
     ``leading``: the roles the function hard-codes on its tensors' first axes (a term reading the recorded layout
@@ -28,8 +28,7 @@ class Surface:
     leading: tuple[str, ...] = ()
 
     def resolve(self):
-        module, name = self.function.split(":")
-        return getattr(importlib.import_module(module), name)
+        return resolve(self.function)
 
     @property
     def traced(self) -> tuple[str, ...]:

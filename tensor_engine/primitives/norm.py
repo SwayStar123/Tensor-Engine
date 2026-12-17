@@ -613,15 +613,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     def odd_slots(self, op):
         return 0, PARAM                     # every kind is odd in x (centring included); the gain is linear
 
-    def constants(self, op, step):
-        import torch
-        # a statistic identically zero (eps-set) or a zero gain, over a divisor provably nonzero there
-        statistic = _per_statistic(op, step.constants[0] == 0, lambda t, axes: t.all(axes, keepdim=True)) \
-            | _centred_single(op, step.shapes[0])
-        nonzero = torch.as_tensor(self.divisor_nonzero(op, [None], step))
-        zero = nonzero & (statistic | (op.attrs.get("constant_gain", 1.0) == 0))
-        return torch.where(zero, 0.0, float("nan")).expand(step.out_shape).to(torch.float64)
-
     # ----- execution -----------------------------------------------------------------------------------------------
     def predict(self, op, xs, ctx):
         kind = op.attrs["norm_kind"]

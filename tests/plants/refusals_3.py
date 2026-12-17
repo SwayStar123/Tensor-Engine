@@ -20,6 +20,7 @@ import tensor_engine
 from tensor_engine import core, lipschitz as L, lipschitz_growth as G, onset, primitives, rule_memo, solve, torch_ops
 from tensor_engine.assumptions import Propagation
 from tensor_engine.claims.step_constants import quintic_divided_difference
+from tensor_engine.defn import lipschitz as lipschitz_term
 from tensor_engine.dual import Dual
 from tensor_engine.errors import (DerivationError, EngineBug, FirstStepRefused, FrontendError, LimitRefusal,
                                   ScaleTooComplex, UnsupportedMeasurementError)
@@ -170,7 +171,22 @@ def _blocks(depth: int):
     return G.blocks_product(L.const(1.0), stack, {"depth": Fraction(1)}, {}.__getitem__)
 
 
+@functools.cache
+def _bias_walk():
+    """The mlp certificate's `_Walk` of its hidden bias b_h1, and its term's output."""
+    model = _certified()[0]
+    seen = calls(lipschitz_term._Walk, "bound", lambda: L.certify(model, SEQ))
+    return next(args for args, _ in seen if args[0].op.output.name == "b_h1")
+
+
+def _bias_bound(norm: str):
+    """b_h1's walk in ``norm``: its bias, a column of its use's norm, has a size rule in RMS only."""
+    walk, out = _bias_walk()
+    return lipschitz_term._Walk(walk.op, walk.xs, walk.weight, walk.ctx, norm).bound(out)
+
+
 LIPSCHITZ = {
+    "tensor_engine.defn.lipschitz:_Walk.bound": guards(_bias_bound, ("rms",), [("max",)], lipschitz_term._NoNorm),
     "tensor_engine.lipschitz:Bound.__pow__": guards(lambda b: b ** 2, (L.const(2.0),), [(L.symbol("s") + 1,)]),
     "tensor_engine.lipschitz:const": guards(L.const, (1.0,), [(-1.0,)]),
     "tensor_engine.lipschitz:convert": guards(L.convert, ("rms", "max", L.const(4.0)), [

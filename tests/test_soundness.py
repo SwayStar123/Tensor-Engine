@@ -39,6 +39,15 @@ def _eps_free():
     return g
 
 
+def _tiny_floor():
+    """A clamped L2 norm whose floor underflows to zero in float32."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.linear(g.input("x", d, encoding="dense"), d, "W_x")
+    g.loss(g.linear(g.norm(x, "floored", gain=False, kind="l2", eps=1e-50, clamp=True), g.dim("out"), "head"))
+    return g
+
+
 def _nonpositive():
     """Entry ceilings (`base.entry_ceiling`) no grid or conformance graph declares: a negated softplus, its product
     with a sigmoid, their sum shifted by -1, and exp of that, in (0, 1]."""
@@ -252,6 +261,7 @@ def _corpus():
         kwargs = dict(case.kwargs)
         yield f"conformance {kind}", case.graph, kwargs["base"], kwargs.get("base_depth", {}), kwargs.get("seq", 8)
     yield "eps-free norms", _eps_free, {"d": 16, "out": 8}, {}, 8
+    yield "tiny floor", _tiny_floor, {"d": 16, "out": 8}, {}, 8
     yield "nonpositive entries", _nonpositive, {"d": 16, "out": 8}, {}, 8
     yield "sinkhorn eps 0", _gated_mix, {"vocab": 16, "d": 16, "n": 4}, {}, 8
     yield "sinkhorn eps 1e-6", _sinkhorn_eps, {"d": 16, "n": 4, "out": 8}, {}, 8
@@ -563,6 +573,13 @@ def _skipped(found) -> bool:
 # declared facts the oracle refutes, by (corpus graph, kind, fact), with their refutations: each a finding
 # (docs/findings.md) or a todo, none silent
 REFUTED = {
+    # route's hand `constants` certifies entries a known zero over a -inf score turns to NaN (todo R10)
+    ("moe_unnormalized", "route", "constants"): {
+        "constants: route 'routed': partly known 2 (model dtype): a certified entry is not executed",
+        "constants: route 'routed': partly known 2 (torch.float32): a certified entry is not executed"},
+    # an eps of 1e-50 moves no float64 output
+    ("tiny floor", "norm", "eps_moment"): {
+        "eps_moment: norm 'floored': its output stays as its eps 1e-50 moves, declared"},
     # eps added to its Theta(1/n) entries and sums, undeclared
     ("sinkhorn eps 1e-6", "sinkhorn", "eps_moment"): {
         "eps_moment: sinkhorn 'B': its output moves as its eps 1e-06 moves, undeclared"}}
@@ -701,13 +718,6 @@ def _zero_times_inf_table(self, op, step):
     return zero_unless(_tabled(op, step.constants[0] != 0) > 0, step.out_shape)
 
 
-def _zero_times_inf_attend(self, op, step):
-    """Attend's constants that miss infinite values a zero weight row multiplies (0 * inf)."""
-    from tensor_engine.primitives.attend import _factors
-    p, v = _factors(step)
-    return torch.where(((p != 0) & (v != 0)).any(2), float("nan"), 0.0).to(torch.float64)
-
-
 _SCAN_MAP = type(PRIMITIVES["scan"]).index_map     # the declared one, for a plant changing feature scans alone
 
 # (fact, kind, Primitive attribute, planted value: a constant or a function of the op): each a wrong declaration
@@ -791,7 +801,6 @@ PLANTED = [
     ("index_map", "position_reduce", "index_map", _table_plant(
         lambda row: frozenset(j for j, e in enumerate(row) if e) or frozenset(range(len(row))))),   # an empty row
     ("constants", "position_reduce", "constants", _zero_times_inf_table),
-    ("constants", "attend", "constants", _zero_times_inf_attend),
     ("index_map", "attend", "index_map", _plant(lambda op: IndexMap((Map(keys="all"), Map("all")), None))),  # a causal
     ("index_map", "keymask", "index_map", _plant(lambda op: IndexMap((Map(),) * len(op.inputs), None))),  # empty rows
     ("index_map", "pool", "index_map", _plant(lambda op: IndexMap((Map(("pick", 0)),) * 2, None))),   # its blocks
@@ -805,9 +814,8 @@ PLANTED = [
     # a vanishing divisor (a zero pattern's: zero input, zero scores) taken as nonzero, read by every zero, constant
     # and change rule of a dividing op
     *((fact, kind, "divisor_nonzero", _plant(True)) for kind in ("norm", "route")
-      for fact in ("forward_zero", "backward_zero", "constants", "changes")),
-    # a fully masked row (`_constant_patterns`: logits all -inf) taken as having a nonzero sum
-    *(("constants", kind, "divisor_nonzero", _plant(True)) for kind in ("softmax", "feature_softmax", "pool")),
+      for fact in ("forward_zero", "backward_zero", "changes")),
+    ("constants", "route", "divisor_nonzero", _plant(True)),    # the derived constants of the other kinds never read it
     ("hidden_after", "act", "hidden_after", _plant(KEPT)),                                   # act(-inf) is finite
     ("hidden_after", "add", "hidden_after", _plant(KEPT)),                                   # 0 + y is not 0
     ("hidden_after", "dropout", "hidden_after", _plant(RELEASED)),                           # dropped zeros stay 0
@@ -829,6 +837,39 @@ def test_a_planted_wrong_declaration_is_refuted(monkeypatch, fact, kind, attribu
     assert of_kind
     assert any(isinstance(found := soundness.check(site, (fact,)).get(fact), list) and found for site in of_kind), (
         f"{fact} on {kind} not refuted")
+
+
+def _unfinite_mul(real):
+    """The exact zero of a product without its other factor's finiteness (0 * -inf is NaN)."""
+    def exact(fn, a, b, va, vb):
+        return (a.zero | b.zero, 0.) if fn == "mul" else real(fn, a, b, va, vb)
+    return exact
+
+
+def _unfinite_sub(real):
+    """A difference classed finite whatever its arguments (-inf - -inf is NaN)."""
+    def unknown(fn, a, b, attr):
+        return (a.fin, ~a.fin, ~a.fin) if fn == "sub" else real(fn, a, b, attr)
+    return unknown
+
+
+def _unrounded_floor(real):
+    """A clamp's floor read as positive whatever the executed dtype rounds it to (float32 rounds 1e-50 to zero)."""
+    return lambda fn, a, b, attr: real(fn, a, b, None if attr is None else torch.ones_like(attr))
+
+
+# the derived `constants` (`defn.constants`): each fault, the kind it is seen on, and the function it breaks
+DERIVED_FAULTS = [("_exact", _unfinite_mul, "mul"), ("_unknown", _unfinite_sub, "delta_rule"),
+                  ("_unknown", _unrounded_floor, "norm")]
+
+
+@pytest.mark.parametrize("name, fault, kind", DERIVED_FAULTS, ids=[f"{n}-{k}" for n, _, k in DERIVED_FAULTS])
+def test_a_planted_fault_in_the_derived_constants_is_refuted(monkeypatch, name, fault, kind):
+    from tensor_engine.defn import constants
+    of_kind = [site for site in _all_sites() if site.op.kind == kind]
+    monkeypatch.setattr(constants, name, fault(getattr(constants, name)))
+    assert of_kind
+    assert any(soundness.check(site, ("constants",)).get("constants") for site in of_kind), f"{name} on {kind}"
 
 
 def _inheriting(classes) -> list[str]:
@@ -1028,7 +1069,8 @@ def _term_divides(defn) -> bool:
 def test_every_dividing_op_guards_its_claims_or_lists_why_its_divisor_cannot_vanish(monkeypatch):
     """A dividing op (its term divides, or for a kind without one its `run` divides or normalises, found by reading
     it) is listed in `NONVANISHING`, or none of its zero, constant and change rules claims anything once
-    `divisor_nonzero` proves nothing (each reads the guard, or claims nothing at all, as the sinkhorn's)."""
+    `divisor_nonzero` proves nothing (each reads the guard, or claims nothing at all, as the sinkhorn's; a derived
+    constant claim is checked against execution instead)."""
     sites = _all_sites()
     termed = {site.op.kind for site in sites if of(site.op).defn(site.op) is not None}
     dividing = {kind for kind, p in PRIMITIVES.items() if kind not in termed and _divides(type(p).run, set(), type(p))}
@@ -1046,7 +1088,7 @@ def test_every_dividing_op_guards_its_claims_or_lists_why_its_divisor_cannot_van
             for moved in site.free:
                 d = [i == moved for i in range(len(op.inputs))]
                 assert prim.changes(op, d, z, [a and not b for a, b in zip(z, d)], False, pz), (op.kind, z)
-        assert soundness.check(site, ("constants",)).get("constants") is None, op.kind
+        assert not soundness.check(site, ("constants",)).get("constants"), op.kind
 
 
 # ----- calibration: valid identities pass, small local violations do not ---------------------------------------------
