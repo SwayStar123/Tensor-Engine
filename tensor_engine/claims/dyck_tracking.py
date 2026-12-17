@@ -12,6 +12,7 @@ LEAN_IMPORTS: tuple[str, ...] = (
     "TensorEngine.Proofs.DyckTracking.Reuse",
     "TensorEngine.Proofs.DyckTracking.ReuseWitness",
     "TensorEngine.Proofs.DyckTracking.Source",
+    "TensorEngine.Proofs.DyckTracking.SqrtWitness",
     "TensorEngine.Proofs.DyckTracking.Witness",
 )
 LEAN_OPENS: tuple[str, ...] = ("MeasureTheory", "ProbabilityTheory", "Matrix", "TensorEngine.Programs",
@@ -388,9 +389,26 @@ Admissible rmsUsage 2 ∧ InactiveRadius rmsUsage 2 (fun n => n) (fun _ => 1) �
 """,
 )
 
+DYCK_CONT_MAP_WITNESS = Claim(
+    name="dyck_cont_map_witness",
+    used_by=("No rule reads it: shows dyck_feedback_rate covers a scalar map that is continuous and not polynomially "
+             "Lipschitz, so the polynomial rates do not"),
+    statement=(
+        "The RMS-style program with two scalars, the zero moment and the scalar map x -> sqrt |x_0| of the first, whose "
+        "gates ignore the scalars, is a simple admissible usage on the first two instructions. Its scalar map is "
+        "continuous everywhere and locally bounded but has an unbounded difference quotient at zero, so the scalar "
+        "maps are not polynomially Lipschitz, while on every Dyck region of finite radius every gate is inactive or "
+        "active and the scalar map is continuous around its centres, the hypotheses of dyck_feedback_rate."),
+    terms=(),
+    lean_identity="""
+Admissible sqrtUsage 2 ∧ (∀ ℓ : Fin 2, sqrtUsage.skeleton.time ℓ ≤ 2) ∧
+  (∀ R : ℝ, MapsCont sqrtUsage 2 R ∧ Dich sqrtUsage 2 R) ∧ ¬ PolyMaps sqrtUsage
+""",
+)
+
 CLAIMS = (DYCK_PROJECTED_EXPONENTIAL, DYCK_PROJECTED_VARIANCE, DYCK_PROJECTED_CUBE, DYCK_PROJECTED_FLOOR,
           DYCK_POPULATION, DYCK_REUSE_POPULATION, DYCK_REUSE_REGION, DYCK_SOURCE_OBSTRUCTION, DYCK_RATE_UNIFORM,
           DYCK_RATE_SUBPOLY, DYCK_FEEDBACK_RATE, VARDIM_DYCK_MOMENT_FREE_RATE, DYCK_SCHEDULE_AS,
-          DYCK_REGION_UNBOUNDED_WITNESS, DYCK_FEEDBACK_WITNESS, DYCK_REUSE_WITNESS)
+          DYCK_REGION_UNBOUNDED_WITNESS, DYCK_FEEDBACK_WITNESS, DYCK_CONT_MAP_WITNESS, DYCK_REUSE_WITNESS)
 
 __all__ = claim_exports(globals())

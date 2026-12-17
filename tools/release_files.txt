@@ -1833,6 +1833,7 @@ formal/TensorEngine/Proofs/DyckTracking/Size.lean
 formal/TensorEngine/Proofs/DyckTracking/Skip.lean
 formal/TensorEngine/Proofs/DyckTracking/Smoothing.lean
 formal/TensorEngine/Proofs/DyckTracking/Source.lean
+formal/TensorEngine/Proofs/DyckTracking/SqrtWitness.lean
 formal/TensorEngine/Proofs/DyckTracking/Stability.lean
 formal/TensorEngine/Proofs/DyckTracking/Support.lean
 formal/TensorEngine/Proofs/DyckTracking/Telescope.lean

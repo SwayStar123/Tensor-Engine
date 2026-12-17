@@ -7,6 +7,7 @@ import TensorEngine.Proofs.DyckTracking.Matrices
 import TensorEngine.Proofs.DyckTracking.Reuse
 import TensorEngine.Proofs.DyckTracking.ReuseWitness
 import TensorEngine.Proofs.DyckTracking.Source
+import TensorEngine.Proofs.DyckTracking.SqrtWitness
 import TensorEngine.Proofs.DyckTracking.Witness
 open MeasureTheory
 open ProbabilityTheory
@@ -173,6 +174,12 @@ def dyck_feedback_witness_identity : Prop :=
     (∀ ℓ : Fin 1, rmsUsage.skeleton.time ℓ ≤ 2) ∧ (∀ R : ℝ, Dich rmsUsage 2 R) ∧
     (∃ (u θ θ' : BorelFeedback.Row 1), rmsUsage.skeleton.gate 1 u θ ≠ rmsUsage.skeleton.gate 1 u θ') ∧
     ∀ {ι : Type} (N : ι → PosProfile Bool) (ρ : ι → ℝ), ∀ k < 2, Branched rmsUsage N ρ k
+
+/-- The RMS-style program with two scalars, the zero moment and the scalar map x -> sqrt |x_0| of the first, whose gates ignore the scalars, is a simple admissible usage on the first two instructions. Its scalar map is continuous everywhere and locally bounded but has an unbounded difference quotient at zero, so the scalar maps are not polynomially Lipschitz, while on every Dyck region of finite radius every gate is inactive or active and the scalar map is continuous around its centres, the hypotheses of dyck_feedback_rate.
+    Used by: No rule reads it: shows dyck_feedback_rate covers a scalar map that is continuous and not polynomially Lipschitz, so the polynomial rates do not. -/
+def dyck_cont_map_witness_identity : Prop :=
+  Admissible sqrtUsage 2 ∧ (∀ ℓ : Fin 2, sqrtUsage.skeleton.time ℓ ≤ 2) ∧
+    (∀ R : ℝ, MapsCont sqrtUsage 2 R ∧ Dich sqrtUsage 2 R) ∧ ¬ PolyMaps sqrtUsage
 
 /-- One matrix A used forward on the constant 1, transposed on the first output z0, forward on the transposed output z1, with no scalars, is reusable over three steps and every pivot is positive at every profile (the gates 1 and z1 of the reused orientation are independent), so dyck_reuse_region applies. Adding a fourth use of A forward on 1 + z1 (the sum of two earlier gates of its orientation) is reusable over four steps and makes the fourth pivot zero at every profile.
     Used by: No rule reads it: shows dyck_reuse_region's hypothesis is satisfiable, and that the hypothesis fails for a sum of earlier gates of one orientation. -/

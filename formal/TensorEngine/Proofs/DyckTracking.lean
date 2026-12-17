@@ -1,6 +1,7 @@
 import TensorEngine.Generated.DyckTracking
 import TensorEngine.Proofs.DyckTracking.ReuseRegion
 import TensorEngine.Proofs.DyckTracking.RmsFit
+import TensorEngine.Proofs.DyckTracking.SqrtWitness
 import TensorEngine.Proofs.DyckTracking.Theorem
 
 namespace TensorEngine
@@ -84,6 +85,12 @@ theorem dyck_reuse_region_identity_holds : dyck_reuse_region_identity :=
 
 theorem dyck_feedback_witness_identity_holds : dyck_feedback_witness_identity :=
   DyckTracking.rms_usage_witness
+
+theorem dyck_cont_map_witness_identity_holds : dyck_cont_map_witness_identity :=
+  DyckTracking.sqrt_usage_witness
+
+#print axioms DyckTracking.sqrt_usage_witness
+#print axioms DyckTracking.sqrt_feedback_rate
 
 theorem dyck_reuse_witness_identity_holds : dyck_reuse_witness_identity :=
   ⟨DyckTracking.li_witness.1, DyckTracking.li_witness.2, DyckTracking.li_fails_witness.1,
