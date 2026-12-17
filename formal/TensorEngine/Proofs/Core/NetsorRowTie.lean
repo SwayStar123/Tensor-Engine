@@ -385,6 +385,14 @@ inductive Chain (p : Prog) : Expr → Prop
   | g {j : ℕ} {ins : Instr} : p.instrs[j]? = some ins → Chain p ins.input → Chain p (.g j)
   | vjp {k : Kernel} {dy x : Expr} : Chain p dy → Chain p (.vjp k dy x)
 
+/-- A chain reads its base constants at init: its atoms are its init view's. -/
+theorem Chain.atoms_init {p : Prog} {z : ℕ → Bool} {tg : ℕ → List ℕ} {d : Expr} (h : Chain p d) :
+    (d.init z).atoms tg = d.atoms tg := by
+  induction h with
+  | seed q => simp [Expr.init, Expr.zcol]
+  | g _ _ _ => rfl
+  | vjp _ ih => simp [Expr.init, Expr.atoms, ih]
+
 theorem Chain.not_add {p : Prog} {d : Expr} (h : Chain p d) (a b : Expr) : d ≠ .add a b := by
   cases h <;> simp
 
@@ -904,8 +912,8 @@ theorem live : ∀ k i x d, c.ops[i]? = some x → Reads c x.out → c.ops.lengt
           · obtain ⟨i, he, hbel, -⟩ := C.wf.instr _ (List.getElem?_eq_some_iff.1 hj).1
             rw [hj] at he
             cases he
-            rw [hTv, hGv, Expr.atoms, Prog.gainAtoms, hj, List.map_cons, List.sum_cons, atoms_below _ hbel,
-              gaugeOf_idx hpq]
+            rw [hTv, hGv, Expr.atoms, Prog.gainAtoms, hj, List.map_cons, Chain.atoms_init hin', List.sum_cons,
+              atoms_below _ hbel, gaugeOf_idx hpq]
         | _ => cases he
 
 end Tie
