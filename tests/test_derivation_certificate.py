@@ -1639,6 +1639,6 @@ def test_the_checker_refuses_a_program_that_is_no_summary_of_its_kind():
     planted = list(lines)
     planted[act] = lines[act].replace("co%20relu", "co%20neg")
     assert planted[act] != lines[act]
-    clean = {v for v, verdict in plants._checked(lines).verdicts.items() if verdict == "certified"}
-    refused = {v for v, verdict in plants._checked(planted).verdicts.items() if verdict == "certified"}
+    clean = {v for v, verdict in plants._checked(lines, rebound=True).verdicts.items() if verdict == "certified"}
+    refused = {v for v, verdict in plants._checked(planted, rebound=True).verdicts.items() if verdict == "certified"}
     assert clean and refused < clean, (len(clean), len(refused))

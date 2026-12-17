@@ -329,8 +329,9 @@ def render() -> str:
         rs = by_name[kind]
         if rs.source is None or any(dispatch()[d].get(kind) is not rs for d in DIRECTIONS if d != "param_activation"):
             raise ValueError(f"{kind} is not a summary that runs its rule set in every direction")
-    def only(direction):     # the optional direction runs only where the summary declares it
-        return ".filter (·.paramActivation.isSome)" if direction == "param_activation" else ""
+    def only(direction, kinds):     # a direction only some selected kinds run (the optional `param_activation`)
+        some = [k for k in SELECTED if k in kinds]
+        return "" if len(some) == len(SELECTED) else f" && [{', '.join(map(_string, some))}].contains kind"
 
     for direction, kinds in dispatch().items():
         own = {k: rs for k, rs in kinds.items() if k not in SELECTED}
@@ -341,7 +342,7 @@ def render() -> str:
                   f"@[simp] def {camel(direction)}Rules (kind : String) : Option RuleSet :=",
                   f"  match {camel(direction)}Table.lookup kind with",
                   "  | some rs => some rs",
-                  f"  | none => if selected.contains kind then summaryTable.lookup kind{only(direction)} else none", ""]
+                  f"  | none => if selected.contains kind{only(direction, kinds)} then summaryTable.lookup kind else none", ""]
     lines.append("end TensorEngine.Rules.Gen")
     return "\n".join(lines) + "\n"
 

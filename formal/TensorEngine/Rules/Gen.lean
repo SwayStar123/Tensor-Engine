@@ -925,6 +925,6 @@ def activations : List String :=
 @[simp] def paramActivationRules (kind : String) : Option RuleSet :=
   match paramActivationTable.lookup kind with
   | some rs => some rs
-  | none => if selected.contains kind then summaryTable.lookup kind.filter (·.paramActivation.isSome) else none
+  | none => if selected.contains kind && ["bias", "gain", "lerp"].contains kind then summaryTable.lookup kind else none
 
 end TensorEngine.Rules.Gen

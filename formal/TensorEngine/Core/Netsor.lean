@@ -261,12 +261,6 @@ def forwardReadout (c : Cert) (j : Nat) (g : GOp) (p t : String) : M Unit := do
   let k ← const p
   modify fun s => { s with readout := some (j, t), prog.readout := x, prog.scale := k }
 
-/-- A selected kind's op whose program is not that kind's summary is outside the catalogue: the catalogue reads the
-    kind name, the checker's rules read the program (`GOp.rules`). -/
-def agrees (g : GOp) (kind : String) : M Unit :=
-  unless (g.program.bind fun (p, _, _) => (Select.select p).toOption.map (·.key)) == some kind do
-    throw s!"{g.out}: its program is not {kind}'s summary"
-
 /-- A norm's gain row: none without a parameter; zero for a zero law, a base constant for a constant one, a drawn
     column for a Gaussian one (the last two on the O(1) gauge). -/
 def normGain (c : Cert) (g : GOp) : M Expr := match g.param with
@@ -296,7 +290,6 @@ def forwardNorm (c : Cert) (g : GOp) : M Unit := do
 /-- One op of the forward pass. -/
 def forward (c : Cert) (j : Nat) (g : GOp) : M Unit := do
   let kind := Protocol.str g.fields "kind" ""
-  if kind == "act" || kind == "bias" then agrees g kind
   if g.stream.isSome || g.mapped || g.split || g.unit then throw s!"{g.out}: a stream, mapped, split or unit op"
   if g.sends.any (!·) then throw s!"{g.out}: a stopped gradient"
   if kind == "act" then forwardAct g
@@ -343,7 +336,6 @@ def backwardNorm (g : GOp) (d : Expr) : M Unit := do
 def backward (c : Cert) (g : GOp) : M Unit := do
   let some d := (← get).bw.lookup g.out | return
   let kind := Protocol.str g.fields "kind" ""
-  if kind == "act" || kind == "bias" then agrees g kind
   if kind == "act" then backwardAct g d
   else if kind == "bias" then addBw (← single g) d
   else if kind == "norm" then backwardNorm g d
@@ -384,6 +376,12 @@ def lossLaw (c : Cert) : Except Refusal (String × Nat) :=
 /-- An activation op carries a factor (`forwardAct` reads none). -/
 def scaledAct (c : Cert) : Bool := c.ops.any fun g => Protocol.str g.fields "kind" "" == "act" && g.factor.isSome
 
+/-- A selected kind's op the catalogue reads by its kind name whose program is not that kind's summary (the checker's
+    rules read the program, `GOp.rules`): outside the class. -/
+def offSummary (c : Cert) : Bool := c.ops.any fun g =>
+  let kind := Protocol.str g.fields "kind" ""
+  (kind == "act" || kind == "bias") && (g.program.bind fun (p, _, _) => (Select.select p).toOption.map (·.key)) != some kind
+
 /-- A parameter is read by two ops (`gaugeForm` reads only its first op's gauge; refused, an initial vector is fresh:
     `InvF.fresh`). -/
 def sharedParam (c : Cert) : Bool := !decide (c.ops.filterMap (·.param)).Nodup
@@ -393,6 +391,7 @@ def compile (c : Cert) : Except Refusal Prog := do
   if !c.streams.isEmpty then throw "a repeated block (stream)"
   if !decide (c.ops.map (·.out)).Nodup then throw "two ops with one output"
   if scaledAct c then throw "an activation with a factor"
+  if offSummary c then throw "an op whose program is not its kind's summary"
   if sharedParam c then throw "a parameter read by two ops"
   let _ ← lossLaw c
   let ((), s) ← (go c).run {}
