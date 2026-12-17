@@ -11,12 +11,13 @@ import numpy as np
 from .. import provenance
 from ..activations import ACTIVATIONS
 from ..exponents import ONE
+from ..graph import total_size
 from ..primitives import base
 from . import diff
-from .memo import fact
-from .contractions import fold_sum
-from .term import (BATCH, FEATURE, Aff, Bc, Buf, Co, Const, Draw, Drop, Ein, Fac, Fold, Gat, Input, Move, Param, Radix,
-                   Rec, Red, Stop, walk)
+from .memo import dependent, fact, term_for
+from .contractions import fold_sum, mixture_axis
+from .term import (BATCH, ENTRIES, FEATURE, Aff, Bc, Buf, Co, Const, Draw, Drop, Ein, Fac, Fold, Gat, Input, Label, Move,
+                   Param, Pred, Radix, Rec, Red, Sel, Stop, Term, walk)
 
 
 def _is(t, *fns):
@@ -127,57 +128,137 @@ def multiplied(out):
                                if isinstance(b, Param) for i in _inputs(a)))
 
 
-@fact
-def _parameter_contraction(out):
-    return next((t for t in walk(out) if isinstance(t, Ein) and any(isinstance(a, Param) for a in walk(t))), None)
+@dataclass(frozen=True)
+class ParameterUse:
+    """The stored slots of a coefficient, labelled by the coordinates of this application."""
+    weight: Param
+    roles: tuple[str, ...]
+    product: Ein | None = None
+    source: Term | None = None
+    mixture: Label | None = None
+
+    def labels(self, role):
+        return tuple(l for l, r in zip(self.weight.labels, self.roles) if r == role)
+
+    @property
+    def matrix(self):
+        # A complete stored input side with no output labels writes one scalar.
+        return "in" in self.roles and any(s and s[0] == "in_dims" for s in self.weight.slots)
+
+    @property
+    def fans(self):
+        return tuple(tuple(l.dim for l in self.labels(r)) for r in ("in", "out"))
+
+    @property
+    def propagation_fans(self):
+        reads, writes = self.fans
+        broadcast = (l for l in self.labels("diag") if l not in self.source.labels)
+        return ONE if self.lookup else total_size(reads), total_size(writes) + sum((l.terms for l in broadcast), ONE)
+
+    @property
+    def lookup(self):
+        return isinstance(self.source, Input) and self.source.one_hot
+
+    @property
+    def transposed(self):
+        return self.matrix and any(slot and slot[0] == "out_dims" and role == "in"
+                                   for role, slot in zip(self.roles, self.weight.slots))
 
 
 @fact
-def matrix(out):
-    """A diagonal filter can contract a tap without writing a new axis."""
-    mat = _parameter_contraction(out)
-    return mat if mat and {"in", "out"} <= set(roles(out)) else None
+def parameter(out):
+    """Only contraction against values consumes a fan. Contracting a selector still writes a table image."""
+    nodes = walk(out)
+    w, = (t for t in nodes if isinstance(t, Param))
+    views = {w}
+    for t in nodes:
+        if isinstance(t, Move) and len(t.args) == 1 and t.args[0] in views:
+            views.add(t)
+        if isinstance(t, Ein) and len(t.args) == 2 and any(a in views for a in t.args):
+            x, = (a for a in t.args if a not in views)
+            if isinstance(x, Pred):
+                views.add(t)
+                continue
+            roles = tuple("diag" if slot and slot[0] == "group_dims" else
+                          "in" if l not in t.labels else "diag" if l in x.labels else "out"
+                          for l, slot in zip(w.labels, w.slots, strict=True))
+            return ParameterUse(w, roles, t, x, mixture_axis(out))
+        if _is(t, "add", "sub") and any(a in views for a in t.args):
+            # A shift of the output writes all axes. Inside a mixture its logits are
+            # independent by channel; only the entry axis indexes the weights being mixed.
+            if t is out:
+                return ParameterUse(w, ("out",) * len(w.labels))
+            if mixture_axis(out) is not None:
+                return ParameterUse(w, tuple("out" if l.sort == ENTRIES else "diag" for l in w.labels))
+    return ParameterUse(w, ("diag",) * len(w.labels))
 
 
-@fact
-def outer_product(defn):
-    """Each factor of a per-use adjoint product holds a disjoint side of the stored matrix."""
-    grad = diff.adjoint(defn).get(None)
-    if not isinstance(grad, Ein) or len(grad.args) != 2:
-        return False
-    a, b = (set(t.labels).intersection(grad.labels) for t in grad.args)
-    return bool(a and b and a.isdisjoint(b) and a | b == set(grad.labels))
+def use(op):
+    from ..primitives import of
+    return parameter(term_for(of(op), op).out)
 
 
-@fact
-def roles(out):
-    mat = _parameter_contraction(out)
-    w = next(t for t in walk(out) if isinstance(t, Param))
-    if mat is None:
-        return tuple("diag" for _ in w.labels)
-    read = {l for a in mat.args if w not in walk(a) for l in a.labels}
-    return tuple("in" if l not in mat.labels else "diag" if l in read or slot and slot[0] == "group_dims"
-                 else "out" for l, slot in zip(w.labels, w.slots))
-
-
-def support(op, out):
-    if matrix(out):
-        known = {"transpose", "factor", "free_axes", "positions", "positions_prefix", "positions_stated",
-                 "builder_positions", *base.REFRESHED}
-        if len(op.inputs) != 1 or base.per_entry_support(op, known) is None:
+@dependent
+def support(op, defn):
+    """Send the adjoint's label boxes to the verified core. The full-box premise excludes
+    unrecognised attributes, transformed storage, crops, windows and routed members."""
+    from .. import core
+    if not core.available() or op.param is None:
+        return None
+    p = parameter(defn.out)
+    w = p.weight
+    if w.differential is not None or len(w.labels) != len(op.param.shape):
+        return None
+    known = set()
+    if p.matrix:
+        if not isinstance(p.source, Input) or len(op.inputs) != 1:
             return None
-        if any(isinstance(t, Input) and t.one_hot for t in walk(out)):
-            return None if transposed(out) else "columns"
-        return "full"
-    if projection(out):
-        return base.per_entry_support(op, {"eps", "norm_kind", "over", "clamp", "default_eps", "constant_gain"})
-    return None
+        known.update(("transpose", "factor", "free_axes", "positions", "positions_prefix", "positions_stated",
+                      "builder_positions", *base.REFRESHED))
+    elif p.product is not None or any(isinstance(t, (Ein, Move, Sel, Rec)) for t in walk(defn.out)):
+        return None
+    elif isinstance(defn.out, Fold):
+        known.update(("factor", "imposed_scale_inputs", "free_axes", "stream", "depth", "normalized"))
+    elif projection(defn.out):
+        known.update(("eps", "norm_kind", "over", "clamp", "default_eps", "constant_gain"))
+    elif _is(defn.out, "div"):
+        known.update(("keys", "queries", "mask"))
+    elif _is(defn.out, "add") and w in defn.out.args and op.attrs.get("param_slice") is None:
+        known.add("param_slice")
+    if not base.per_entry_support(op, known):
+        return None
+    grad = diff.adjoint(defn).get(None)
+    if not isinstance(grad, Ein) or len(grad.args) != 2 or grad.labels != w.labels:
+        return None
+    labels = {}
+
+    def axes(ls):
+        return " ".join(map(str, (len(ls), *(labels.setdefault(l, len(labels)) for l in ls))))
+
+    g, x = grad.args
+    if p.matrix:
+        rows, cols = (tuple(l for l, slot in zip(w.labels, w.slots) if slot[0] == side)
+                      for side in ("out_dims", "in_dims"))
+        request = f"product {axes(rows)} {axes(cols)} {axes(g.labels)} {axes(x.labels)} {int(p.lookup)}"
+    else:
+        request = f"entry {axes(w.labels)} {axes(g.labels + x.labels)}"
+    result = core.ask("param.support " + request)
+    return None if result == "_" else result
 
 
-@fact
-def transposed(out):
-    w = next(t for t in walk(out) if isinstance(t, Param))
-    return any(slot and slot[0] == "out_dims" and role == "in" for role, slot in zip(roles(out), w.slots))
+def keeps_span(op):
+    """One shared affine feature map. The caller checks that no parameter varies on the prefix."""
+    from ..primitives import of
+    p = of(op)
+    if op.param is None or len(op.inputs) != 1:
+        return False
+    out = term_for(p, op).out
+    if not _is(out, "mul", "add", "sub") or not isinstance(out.args[0], Input) or out.args[0].labels != out.labels:
+        return False
+    coefficient = out.args[1]
+    while isinstance(coefficient, Move) and isinstance(coefficient.ix, Aff) and coefficient.ix.tap is None:
+        coefficient, = coefficient.args
+    return isinstance(coefficient, Param) and p.affine(op)
 
 
 @fact

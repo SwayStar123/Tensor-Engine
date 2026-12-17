@@ -198,8 +198,9 @@ class Param(Term):
 
 @dataclass(frozen=True, eq=False)
 class Fac(Term):
-    """The engine's multiplier (`ctx.factor`)."""
+    """The engine's multiplier (`ctx.factor`), optionally normalised by a base contraction."""
     labels: tuple[Label, ...] = ()
+    normalise: tuple[Label, ...] = ()
 
 
 @dataclass(frozen=True, eq=False)
@@ -479,6 +480,7 @@ class Rec(Term):
     memory: Mono = None
     name: str | None = None
     reverse: bool = False
+    coherence: Mono | None = None     # effective horizon of the moment reading
 
     @property
     def operands(self):

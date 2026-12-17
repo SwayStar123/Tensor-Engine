@@ -28,6 +28,7 @@ gradients are the exact vector-Jacobian products of the read and of one step (cl
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from itertools import combinations
 
 from .. import coordinates, provenance, rules
@@ -36,7 +37,7 @@ from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRA
 from .. import claims as claim_registry
 from ..capture import Law, averaged
 from ..exponents import ONE, Mono, Scale, is_envelope, mono_max, mono_min
-from ..graph import AVERAGED, DENSE, Dim, Graph, Tensor
+from ..graph import DENSE, Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, const, extent, least
 from ..defn import rules as exponents
@@ -427,7 +428,7 @@ class DeltaRule(Primitive):
         memory = op.attrs["memory" if _short_memory(op) else "span"]
         channel = "decay" in ins and len(ins["decay"].dims) > len(lead)
         out = _expression(slots, op.attrs["erase"], channel, lead, dk, dv, memory, term.position(op.attrs["span"]))
-        return term.Defn(out, lambda xs, w, ctx: _scan(op, xs, ctx))
+        return term.Defn(replace(out, coherence=op.attrs["memory"]), lambda xs, w, ctx: _scan(op, xs, ctx))
 
     sums = Sums.DECLARED
 
@@ -537,10 +538,6 @@ class DeltaRule(Primitive):
 
     def issues(self, op, assumptions):
         return self._self_read_issues(op) + self._decay_issues(op)
-
-    def coherence_count_dims(self, op):
-        # The moment rule's effective memory remains a premise even when the executed horizon grows like the span.
-        return (Dim(AVERAGED, self.dependence(op).averaged),)
 
     def _self_read_issues(self, op):
         # q and k hold one root's coordinates by equal exact maps, erasing, no write strength, and k's last axis holds

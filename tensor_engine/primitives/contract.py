@@ -4,15 +4,14 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
-from fractions import Fraction
 
 import numpy as np
 
-from .. import certified, provenance, rulelang, rules
+from .. import provenance, rulelang, rules
 from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS,
                            TRAINED_GAIN_READING, Coherence, Stated)
 from ..claims import KEY_POSITION_NULL
-from ..defn import term
+from ..defn import contractions, term
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, factor, key_count, least, spread
@@ -82,7 +81,7 @@ class Contract(Primitive):
         def execute(xs, w, ctx):
             from .. import torch_ops
             return torch_ops.contract(xs[0], xs[1], len(op.attrs["over"]), ctx.factor(op))
-        return term.Defn(term.co("mul", scores, term.Fac()), execute)
+        return term.Defn(term.co("mul", scores, term.Fac(normalise=contractions.summed(scores))), execute)
 
     builders = ("contract",)
 
@@ -262,11 +261,6 @@ class Contract(Primitive):
         # the output's positions are operand 0's rows (the layout, `constants`), two of which read one key:
         # E[z_ts z_t's] = rho_0 E z^2 for independent operands, the premise of the RMS's CLT product too
         return xs[0][0] * xs[1][0] * math.sqrt(ctx.numel(op.attrs["over"])) * ctx.factor(op), xs[0][1]
-
-    def base_factor(self, op, value, ctx):
-        """Unit scaling's base value: 1/sqrt(size summed over), so a product of unit entries stays unit (CLT)."""
-        size = math.prod(ctx.base_size(d) for d in op.attrs["over"])
-        return certified.times(value, [(Fraction(size), Fraction(-1, 2))])
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

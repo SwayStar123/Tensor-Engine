@@ -6338,6 +6338,21 @@ def _row_overlap(values, members: int, features: int) -> float | str:
     return max(found)
 
 
+def _window_rows(op, x, size):
+    """A convolution's (its recorded `spatial` attributes, `torch_ops.convolution_patches`); a position-wise use's
+    rows are its input's, read without this."""
+    attrs = op.attrs.get("spatial") if op.attrs.get("kernel") is not None else None
+    if attrs is None:
+        return f"{op.output.name}: no convolution's spatial attributes recorded"
+    from ..torch_ops import convolution_patches
+    channels = math.prod(map(size, op.inputs[0].dims))
+    if x.dim() != 2 + len(attrs["kernel_size"]) or x.shape[1] != channels:
+        return (f"{op.output.name}: its recorded input {tuple(x.shape)} is not laid out (batch, {channels} channels, "
+                f"*{len(attrs['kernel_size'])} spatial axes)")
+    return convolution_patches(x, **{key: size(value) if isinstance(value, Dim) else value
+                                     for key, value in attrs.items()})
+
+
 def _alignment_overlaps(graph, name: str, inputs: Callable, size: Callable) -> tuple[float, ...] | str:
     """Per stored copy of class ``name`` (each execution of an untied block parameter, else one), the largest nu over
     the rows its first update is built from, per block its uses read (`_row_overlap`: the uses reading one block, as a
@@ -6352,8 +6367,8 @@ def _alignment_overlaps(graph, name: str, inputs: Callable, size: Callable) -> t
             executed = inputs(op)
         except (KeyError, UnsupportedMeasurementError) as error:
             return f"its use {op.output.name}'s input is not recorded: {error}"
-        if further_uses(op) is None:        # a window: its rows are the primitive's (`Primitive.first_step_rows`)
-            executed = [primitive.first_step_rows(op, x, size) for x in executed]
+        if further_uses(op) is None:        # a window: use its executed patches
+            executed = [_window_rows(op, x, size) for x in executed]
             if reason := next((rows for rows in executed if isinstance(rows, str)), None):
                 return reason
             by_block.setdefault((("window",), *executed[0].shape[1:]), []).append(executed)
