@@ -35,7 +35,7 @@ theorem dyck_rate_subpoly_identity_holds : dyck_rate_subpoly_identity :=
   fun h hp hI ht a A q e s => DyckTracking.dyck_rate_subpoly h hp hI ht a A q e s
 
 theorem dyck_feedback_rate_identity_holds : dyck_feedback_rate_identity :=
-  fun h hp hd ht c _ hε F hF s => DyckTracking.dyck_feedback_rate h hp hd ht c hε F hF s
+  fun h hm hd ht c _ hε F hF s => DyckTracking.dyck_feedback_rate h hm hd ht c hε F hF s
 
 theorem vardim_dyck_moment_free_rate_identity_holds : vardim_dyck_moment_free_rate_identity :=
   fun h c f hm hg _ hε s => DyckTracking.vardim_dyck_moment_free_rate h c f hm hg hε s
@@ -52,6 +52,9 @@ theorem dyck_region_unbounded_witness_identity_holds : dyck_region_unbounded_wit
 #print axioms DyckTracking.fb_good_error
 #print axioms DyckTracking.FitData.exists_fb_chains
 #print axioms DyckTracking.fb_rate_core
+#print axioms DyckTracking.fb_rate_cont
+#print axioms DyckTracking.exists_modulus
+#print axioms DyckTracking.Sched.small
 #print axioms DyckTracking.chk_rate
 #print axioms DyckTracking.rms_fb_chains
 
@@ -76,6 +79,8 @@ theorem dyck_reuse_region_identity_holds : dyck_reuse_region_identity :=
 #print axioms DyckTracking.dich_zero
 #print axioms DyckTracking.rms_dich
 #print axioms DyckTracking.inactive_radius_of_dich
+
+#print axioms DyckTracking.dyck_feedback_rate
 
 theorem dyck_feedback_witness_identity_holds : dyck_feedback_witness_identity :=
   DyckTracking.rms_usage_witness

@@ -2,6 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/DyckTracking.lean. -/
 import TensorEngine.Proofs.DyckTracking.FeedbackWitness
 import TensorEngine.Proofs.DyckTracking.Fluctuation
+import TensorEngine.Proofs.DyckTracking.MapCont
 import TensorEngine.Proofs.DyckTracking.Matrices
 import TensorEngine.Proofs.DyckTracking.Reuse
 import TensorEngine.Proofs.DyckTracking.ReuseWitness
@@ -128,11 +129,11 @@ def dyck_rate_subpoly_identity : Prop :=
           ε ≤ ‖U.skeleton.parameters .input (N i) K W - thetaStar U (N i) K‖} ≤
         ENNReal.ofReal (K' / (minDim (N i).val : ℝ) ^ s)) l
 
-/-- Convention II on an admissible simple finite prefix with L scalars, every scalar available by step K, in which each gate of the prefix is inactive (vanishing almost everywhere, against the active Lebesgue measure, at every scalar vector of an open set containing the centres, the closure of the population scalars over the region) or active (nonnull against it at every point of the centres). After choosing the tolerance, one may select a different observable for each profile in the Dyck region, subject to a common polynomial theta-jet envelope. At each inverse minimum-width order a single constant bounds, uniformly over the region, the probability that the class average or the final scalars deviate from their population values by the tolerance.
+/-- Convention II on an admissible simple finite prefix with L scalars, every scalar available by step K, in which each gate of the prefix is inactive (vanishing almost everywhere, against the active Lebesgue measure, at every scalar vector of an open set containing the centres, the closure of the population scalars over the region) or active (nonnull against it at every point of the centres), and every scalar map is locally bounded and continuous on an open set containing the closure, over the region, of its population inputs (no rate on its modulus). After choosing the tolerance, one may select a different observable for each profile in the Dyck region, subject to a common polynomial theta-jet envelope. At each inverse minimum-width order a single constant bounds, uniformly over the region, the probability that the class average or the final scalars deviate from their population values by the tolerance.
     Used by: No rule reads it: P484 Theorem 3 on the Dyck region, the rate with feedback scalars (P479 Theorem 1 at L = 0). -/
 def dyck_feedback_rate_identity : Prop :=
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {R : ℝ} {U : Usage C M L},
-    Admissible U K → PolyMaps U → Dich U K R → (∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K) → ∀ (c : C) {ε : ℝ}, 0 < ε →
+    Admissible U K → MapsCont U K R → Dich U K R → (∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K) → ∀ (c : C) {ε : ℝ}, 0 < ε →
     ∀ F : PosProfile C → Observable K L,
     (∃ (A : ℝ) (q e : ℕ), ∀ n ∈ DyckRegion U K R, PolyJetBy A q e fun u θ => F n (u, θ)) →
     ∀ s : ℕ, ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K R, matsLaw M (Width n)
