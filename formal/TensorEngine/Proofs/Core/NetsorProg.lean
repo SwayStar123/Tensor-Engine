@@ -27,6 +27,20 @@ def Expr.Below (gb vb : ℕ) (sd : Bool) : Expr → Prop
   | .mom b => b < gb
   | .map _ e => e.Below gb vb sd
 
+theorem Expr.Below.init {gb vb : ℕ} {sd : Bool} (z : ℕ → Bool) :
+    ∀ {e : Expr}, e.Below gb vb sd → (e.init z).Below gb vb sd
+  | .add a b, h => by
+    simp only [Expr.init]
+    split_ifs
+    exacts [Expr.Below.init z h.1, Expr.Below.init z h.2, ⟨Expr.Below.init z h.1, Expr.Below.init z h.2⟩]
+  | .mul a b, h => by
+    simp only [Expr.init]
+    split_ifs
+    exacts [trivial, ⟨Expr.Below.init z h.1, Expr.Below.init z h.2⟩]
+  | .act _ e, h | .map _ e, h => Expr.Below.init z (e := e) h
+  | .vjp _ d x, h => ⟨Expr.Below.init z h.1, Expr.Below.init z h.2⟩
+  | .g _, h | .v _, h | .c _, h | .seed, h | .lit _, h | .mom _, h => h
+
 theorem Expr.Below.mono {gb gb' vb vb' : ℕ} {sd sd' : Bool} (hg : gb ≤ gb') (hv : vb ≤ vb')
     (hs : sd = true → sd' = true) {e : Expr} (h : e.Below gb vb sd) : e.Below gb' vb' sd' := by
   induction e with
@@ -67,6 +81,12 @@ def Prog.vector (q : String) (i : Fin n) : ℝ := if q ∈ p.vecs then coord (p.
 
 /-- The readout's rows. -/
 def Prog.readRows (r : Fin μ.dOut) (i : Fin n) : ℝ := coord (p.exec μ W i) (p.vecs.length + r)
+
+/-- A zero initial vector's row is 0: its matrix applied to 0. -/
+theorem Prog.exec_zero {a : ℕ} (hz : p.zeroVec a = true) (i : Fin n) : coord (p.exec μ W i) a = 0 := by
+  have ha : a < p.vecs.length + μ.dOut := (p.zeroVec_lt hz).trans_le (Nat.le_add_right _ _)
+  refine ((p.tape μ.dOut).row_gvar μ W (p.stage_zero μ.dOut ha hz) trivial (by simp only [Prog.tape]; omega) i).trans ?_
+  simp [Tape.ev, Term.eval, Ops.linear, Ops.dot, Ops.sumFin_eq_sum]
 
 /-- The exponent at x* of op `g`'s weight scale (`gauge`), 0 where it is undefined. -/
 def gaugeAt (g : GOp) (q : String) : ℚ := (gauge c g q).toOption.getD 0
@@ -147,6 +167,10 @@ theorem Prog.Wf.good {p : Prog} (hw : p.Wf) (hpl : p.plain = true) : p.Good wher
 
 /-- The row map `e` at coordinate `i` of the executed program. -/
 def Prog.ev (e : Expr) (i : Fin n) : ℝ := p.rowMap μ e (p.moments μ W) (p.exec μ W i)
+
+/-- A row is its init view's (`Expr.init`): the zero vectors' rows are 0. -/
+theorem Prog.ev_init (e : Expr) (i : Fin n) : p.ev μ W (e.init p.zeroVec) i = p.ev μ W e i :=
+  Prog.rowMap_init μ (fun _ ha => p.exec_zero μ W ha i) e
 
 /-- A row below instruction `k` lowers to a term below its stage. -/
 theorem Prog.lower_below_gStage (p : Prog) (μ : Model) {k : ℕ} {e : Expr}

@@ -61,6 +61,10 @@ def Prog.lower (p : Prog) (d : Nat) : Expr → Term
   | .map f e => .smap f (p.lower d e)
   | .seed => .sum (.mul (.loss (.mul (.c p.scale) (.momR (p.yStage d 0)))) (.rowR p.vecs.length))
 
+/-- Initial vector `a`'s stage: its matrix applied to 1, or to 0 where it starts at zero (`Prog.zeroVec`). -/
+def Prog.vecStage (p : Prog) (a : Nat) : Stage :=
+  if p.zeroVec a then .gvar (p.mats.length + a) false 0 (.lit 0) else .vec (p.mats.length + a)
+
 /-- The init tape with `d` readout coordinates: initial vectors (the program's, then the readout's rows), the forward
     instructions, one moment per readout coordinate, the backward instructions. -/
 def Prog.tape (p : Prog) (d : Nat) : Tape :=
@@ -68,7 +72,7 @@ def Prog.tape (p : Prog) (d : Nat) : Tape :=
   let gvar := fun (i : Instr) =>
     if i.mom then Stage.mom (p.mats.length + V) (p.lower d i.input) else Stage.gvar i.mat i.tr i.scale (p.lower d i.input)
   { mats := p.mats.length + V
-    stages := (List.range V).map (fun a => .vec (p.mats.length + a)) ++ (p.instrs.take p.forward).map gvar ++
+    stages := (List.range V).map p.vecStage ++ (p.instrs.take p.forward).map gvar ++
       (List.range d).map (fun r => .mom (p.mats.length + V) (.mul (.row (p.vecs.length + r)) (p.lower d p.readout))) ++
       (p.instrs.drop p.forward).map gvar }
 

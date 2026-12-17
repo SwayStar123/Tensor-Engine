@@ -37,6 +37,7 @@ def Prog.firstUse (p : Prog) (k : Nat) : Bool := match p.instrs[k]? with
 def trainCheck (c : Cert) (p : Prog) : Except Refusal Unit := do
   if !p.plain then throw "a norm's limit class is not yet decided"
   if let some k := (List.range p.instrs.length).find? (!p.firstUse ·) then throw s!"instruction {k}: shares its matrix"
+  if let some q := p.zvecs.head? then throw s!"{q}: a vector that starts at zero (its step-1 law is not yet decided)"
   let some ro := p.params[p.scale]? | throw "no readout parameter"
   if let some q := (c.ops.filterMap (·.param)).find? fun q => !(p.mats.contains q || p.vecs.contains q || q == ro) then
     throw s!"{q}: trained, not a program parameter"
