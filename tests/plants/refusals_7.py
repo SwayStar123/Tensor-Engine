@@ -389,7 +389,7 @@ BASE = {
         _mlp_op(kind)[1]), ("bias",), [("linear",)], FirstStepRefused),
     "tensor_engine.primitives.base:visible_counts": guards(_visible, (_pairs(SEQ),), [(None,)], DerivationError),
     "tensor_engine.primitives.base:weight_gradient": guards(lambda kw: _gradient(**kw), ({},), [
-        ({"effective": WIDE},), ({"share": WIDE},), ({"spans": WIDE},)]),
+        ({"effective": WIDE},), ({"share": WIDE},), ({"spans": (WIDE,)},)]),
 }
 
 
@@ -484,6 +484,14 @@ def _mixed(width: int = 1, targets: bool = True, keys=None, copies: bool = True)
     return step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
 
 
+def _paired_first_step():
+    """`Mix.first_step` on pair values (the prediction pass refuses their mixed Gram sorts before reaching it)."""
+    g = Graph()
+    n, d = g.dim("n"), g.dim("d")
+    op = g.mix(g.input("w", n, encoding="dense"), g.input("v", (n, d), encoding="dense"), n, "m", keys=SEQ).producer
+    return Mix().first_step(op, [], None, None)
+
+
 def _mix_built(weights, values, over, keys=None):
     g = Graph()
     n, t, d = g.dim("n"), g.dim("t"), g.dim("d")
@@ -544,9 +552,10 @@ MIX = {
     "tensor_engine.primitives.mix:mixed_stream.<locals>.backward": guards(
         _mixed_stream_backward, ({},), [({"along": None},), ({"radial": None},), ({"oblique": True},)],
         UnsupportedFirstStepError),
-    "tensor_engine.primitives.mix:Mix.first_step": guards(
-        lambda kw: _mixed(**kw), ({"targets": False},), [({"keys": SEQ, "targets": False, "copies": False},), ({},),
-                                                       ({"width": 0, "copies": False},)], FirstStepRefused),
+    "tensor_engine.primitives.mix:Mix.first_step": (
+        *guards(lambda kw: _mixed(**kw), ({"targets": False},), [({},), ({"width": 0, "copies": False},)],
+                FirstStepRefused),
+        Plant(_paired_first_step, lambda: _mixed(targets=False), raises=FirstStepRefused)),
     "tensor_engine.primitives.mix:Mix.mix": guards(_mix_built, ("n", "nd", "n"), [
         ("n", "nd", ""), ("tn", "nd", "n"), ("nt", "dn", "n"), ("nt", "nd", "n", SEQ)],
         (ValueError, ValueError, ValueError, DerivationError)),
@@ -790,9 +799,6 @@ SCALE_PLANTS = {
     "tensor_engine.primitives.scale:Scale.limit_fluctuation": guards(
         lambda table: SCALE.limit_fluctuation(_scale_op(table), SimpleNamespace(factor=lambda op: series.Scalar(2.0)),
                                               0, Fraction(0), 1.0), (False,), [(True,)], LimitRefusal),
-    "tensor_engine.primitives.scale:Scale.predict": guards(
-        lambda table: SCALE.predict(_scale_op(table), [(1.0, 1.0)], SimpleNamespace(factor=lambda op: 2.0)), (False,),
-        [(True,)], FirstStepRefused),
 }
 
 

@@ -5412,6 +5412,7 @@ def _row_margins(model, stating: dict, seeds: int, first_seed: int, branch: bool
                 margins[op.output.name].append(ratio)
                 zero_rows[op.output.name][0] += zero
                 zero_rows[op.output.name][1] += rows
+        del executed, found     # before the next seed's build: they hold its forward's values
     partial = {name: f"{zero} of {rows} sampled rows have a zero moment (at most its rounding floor)"
                for name, (zero, rows) in zero_rows.items() if zero}
     return CheckReading({name: tuple(found) for name, found in margins.items() if found}, unmeasured, partial)
@@ -6114,7 +6115,7 @@ def _predicted_rms(model, scores: torch.Tensor, name: str, cache: dict) -> list 
     if shape not in cache:
         try:
             cache[shape] = model.predicted_rms(shape[1], shape[0])
-        except NotImplementedError as error:
+        except (NotImplementedError, DerivationError) as error:
             cache[shape] = f"no predicted score RMS: {error}"
     found = cache[shape]
     return found if isinstance(found, str) else found[name]

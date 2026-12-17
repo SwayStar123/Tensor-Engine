@@ -20,11 +20,14 @@ Lean: statements generated into `formal/TensorEngine/Generated/Positivity.lean`;
 from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
-from ..assumptions import (ACT_GRADIENT_INDEPENDENCE, ATTAINED_SCORE_SCALE, COEFFICIENT_GRADIENT_INDEPENDENCE,
+from ..assumptions import (ACT_GRADIENT_INDEPENDENCE, ATTAINED_ACCUMULATED_UPDATE, ATTAINED_ALIGNMENT,
+                           ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, ATTAINED_SCORE_SCALE, ATTAINED_STEP_ACTION,
+                           ATTAINED_TRAINING_GRADIENT_SUM, COEFFICIENT_GRADIENT_INDEPENDENCE,
                            CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, CONTRACT_GRADIENT_INDEPENDENCE, GAUSSIAN_ACT_INPUT,
                            INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, REPEATED_SELECTION,
-                           OFFSET_MEAN_KEPT, SPREAD_ATTENTION_BEYOND_SAMPLE, SPREAD_MEMBERS,
-                           SPREAD_MEMBERS_DERIVATIVE, SYMMETRIC_ACT_INPUT, VALUES_GRADIENT_INDEPENDENCE)
+                           OFFSET_MEAN_KEPT, ROW_SPACE_SHARE, SPREAD_ATTENTION_BEYOND_SAMPLE, SPREAD_MEMBERS,
+                           SPREAD_MEMBERS_DERIVATIVE, SYMMETRIC_ACT_INPUT, Stated, UPDATE_INPUT_ALIGNMENT,
+                           VALUES_GRADIENT_INDEPENDENCE)
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
                         ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
@@ -94,6 +97,7 @@ NONCANCEL_SUM = Claim(
   ∑ j, ∫ ω, (X j ω) ^ 2 ≤ ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2 ∧
     ∀ i, ∫ ω, (X i ω) ^ 2 ≤ ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2
 """,
+    rests=(NONCANCELLING_CHANGE_TERMS,),
 )
 
 CENTRED_SUM_NONCANCEL = Claim(
@@ -635,13 +639,18 @@ NORMALIZED_RESIDUAL_FORWARD_LOWER = Claim(
 
 # The claim's hypotheses read from the graph, per op (``init``: `attainment.InitStructure`).
 
+def _flipped(op, init) -> bool:
+    """A flip source (`InitStructure.flip_sources`) negates the product of op's inputs 0 and 1, so its mean is exactly
+    0 (oddness in a pretrained, non-symmetric or depth-shared source, or in a source's own values only, gives no such
+    zero)."""
+    from ..provenance import odd_sources  # Import cycle: provenance -> primitives -> rules -> claims -> positivity.
+    return not init.flip_sources(op).isdisjoint(odd_sources(*(init.parity[t.name] for t in op.inputs[:2])))
+
+
 def _orthogonal_inputs(op, init) -> bool:
-    """A per-layer random weight flips x_i b_i (inputs 0, 1, both nonzero at init: a zero tensor has every parity):
-    the cross moment's width-limit value is 0."""
-    if not all(init.nonzero(t) for t in op.inputs[:2]):
-        return False
-    x, b = (init.parity[t.name] for t in op.inputs[:2])
-    return any(x.get(source, 1) * b.get(source, 1) == -1 for source in init.flip_sources(op))
+    """Both inputs nonzero at init (a zero tensor has every parity) and `_flipped`: the cross moment's mean is 0, its
+    per-draw coordinate average reaching it in the width limit."""
+    return all(init.nonzero(t) for t in op.inputs[:2]) and _flipped(op, init)
 
 
 def _constant_step(op, init) -> bool:
@@ -718,6 +727,8 @@ STRUCTURAL = {
     **{('norm', 'backward', f'{kind}_norm_backward', 0, role): {condition: _backward_entries}
        for kind, condition in (('layer', 'three centred entries'), ('rms', 'two entries'), ('l2', 'two entries'))
        for role in ('in0: g+sigma-x0', 'in0: g-x0') + _FLOOR_BOUND_BACKWARD},
+    **{('lerp', 'forward', 'lerp_forward', i, role): {"orthogonal ends": _flipped}
+       for i, role in ((0, 'x0'), (1, 'sigma+x1'))},
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},
@@ -782,6 +793,16 @@ EXTRA_THEOREMS: tuple[str, ...] = ("centred_sum_noncancel_rademacher", "fresh_we
 # assumption, a training statement or an over-estimate).
 # ======================================================================================================================
 
+class Typed(str):
+    """An upper_only row (its text, until the registry resolves it: `type_upper_only`) whose reading is attained under
+    ``premise`` where its source claim is EXACT or LOWER."""
+
+    def __new__(cls, premise: Stated, reason: str):
+        row = super().__new__(cls, f"upper_only: {reason}")
+        row.premise, row.reason = premise, reason
+        return row
+
+
 # an average's weights on the values' change (`rules.value_change_gains`), shared with claims.compression
 VALUE_CHANGE_READING = ("the aligned gain is the average's upper bound (activation_alignment aligned); the beta term "
                         "(value_independence) is a typical reading, not a bound (VALUE_CHANGE_COHERENCE)")
@@ -814,6 +835,14 @@ SIGN_OWN_UPDATE_READINGS = {
     ('linear', 'delta', 'sign_update_coherence', term, 'factor+gain+mu+x0'):
         (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, NONCANCELLING_CHANGE_TERMS)
     for term in (0, 1)}
+# likewise an aligned (SGD) update's, dW x = k u (v . x), attained where its coefficient is (the gradient's
+# attainment, decided apart) once the stated alignment makes v . x a law of large numbers over fan-in; and a flat
+# (Muon) update's, sum_i y_i^2 = k^2 ||V^T x||^2, once x keeps a width-uniform share in the update's row space
+OWN_UPDATE_READINGS = SIGN_OWN_UPDATE_READINGS | {
+    ('linear', 'delta', 'aligned_update_action', 0, 'factor+gain+mu+x0'):
+        (UPDATE_INPUT_ALIGNMENT, NONCANCELLING_CHANGE_TERMS),
+    ('linear', 'delta', 'flat_update_action', 0, 'factor+gain+mu+x0'):
+        (ROW_SPACE_SHARE, NONCANCELLING_CHANGE_TERMS)}
 # a sum's or product's change terms, attained unless anticorrelated terms tie (`NONCANCELLING_CHANGE_TERMS`)
 TIES_CONDITIONAL = f"conditional: noncancel_sum given {NONCANCELLING_CHANGE_TERMS.name}"
 # the update terms: the Pairing area proves the first step descends, but not a constant uniform in N for its action
@@ -824,10 +853,13 @@ _PAIRING = ("the Pairing area proves the first step pairs with its gradient (fir
 # dropout's backward reads claims.DROPOUT_FORWARD's identity with the output gradient for the input
 _MASK_GRADIENT = ("the identity needs the mask independent of the output gradient (an assumption: in a real backward "
                   "pass g = dL/dy depends on the mask through the downstream computation)")
-_OWN = "a training statement (one step's update): " + _PAIRING
+OWN_STEP = "a training statement (one step's update): " + _PAIRING
 # a linear weight's grown part at init (only a zero-init or pretrained weight has one)
-_LINEAR_GROWN = "the grown part (exactly 0 at init for a zero-init weight, what training added for a pretrained one); "
-_GROWN = "a training statement (the accumulated updates): " + _PAIRING
+LINEAR_GROWN = "the grown part (exactly 0 at init for a zero-init weight, what training added for a pretrained one); "
+GROWN_STEPS = "a training statement (the accumulated updates): " + _PAIRING
+_GROWN_ON_CHANGE = "routed separately (the grown map and the input's change are correlated); "
+# an aligned changed sum, attained where activation_alignment is aligned (`ATTAINED_ALIGNMENT`)
+ALIGNED_ROW = Typed(ATTAINED_ALIGNMENT, "assumed alignment (activation_alignment aligned)")
 COMMON_PART = ("upper_only: the common part of the sum, K_eff^-1/2 of it (equicorrelated_sum read at the stated "
                "coherence: activation_alignment, value_independence or gradient_coherence), is an assumption")
 _NOT_LOOKUP = ("upper_only: linear_lookup covers a one-hot input through the weight, its grown part and a rank-one "
@@ -919,9 +951,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # stated reading (`SCORE_SCALE_READINGS`)
     **{key: f'conditional: {key[2]} given {reading.name}' for key, reading in SCORE_SCALE_READINGS.items()},
     ('attend', 'delta', 'equicorrelated_sum', 0, 'dx0+dx1+gain'):
-        'upper_only: assumed alignment (activation_alignment aligned)',
+        ALIGNED_ROW,
     ('attend', 'delta', 'equicorrelated_sum', 0, 'dx0+gain+x1'):
-        'upper_only: assumed alignment (activation_alignment aligned)',
+        ALIGNED_ROW,
     ('attend', 'delta', 'equicorrelated_sum', 0, 'dx1+gain+x0'):
         'upper_only: ' + VALUE_CHANGE_READING,
     ('attend', 'delta', 'equicorrelated_sum', 1, 'dx0+dx1+gain'): 'exact',
@@ -938,16 +970,18 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('attend', 'backward', 'attend_backward_values', 1, 'in1: g+x0'): 'exact',
     # ----- bias -----
     ('bias', 'forward', 'add_forward', 0, 'x0'): 'exact',
-    ('bias', 'forward', 'add_forward', 1, 'grown'): 'upper_only: a zero-init bias is exactly 0 at init; ' + _GROWN,
+    ('bias', 'forward', 'add_forward', 1, 'grown'): Typed(ATTAINED_ACCUMULATED_UPDATE,
+                                                          'a zero-init bias is exactly 0 at init; ' + GROWN_STEPS),
     ('bias', 'forward', 'add_forward', 1, 'sigma'): 'exact',
-    ('bias', 'forward', 'add_bound', 1, 'grown'): "upper_only: a pretrained bias's accumulated update: " + _GROWN,
+    ('bias', 'forward', 'add_bound', 1, 'grown'): "upper_only: a pretrained bias's accumulated update: " + GROWN_STEPS,
     ('bias', 'delta', 'add_bound', 0, 'dx0'): TIES_CONDITIONAL,
     # the own update is the sum's other term: a tie is the sum's (stated), the update itself rests on the training
     # statement linear's own update dW x does, which no row cuts
     ('bias', 'delta', 'add_bound', 1, 'mu'): TIES_CONDITIONAL,
     ('bias', 'backward', 'add_backward', 0, 'in0: g'): 'exact',
     ('bias', 'param_activation', 'broadcast_backward_sum', 0, '1'):
-        'upper_only: the coherent sum over copies rests on training alignment (gradient_scale training)',
+        Typed(ATTAINED_TRAINING_GRADIENT_SUM,
+              'the coherent sum over copies rests on training alignment (gradient_scale training)'),
     ('bias', 'param_activation', 'broadcast_backward_sum', 1, '1'): 'exact',
     # ----- concat ----- (its inputs are exchangeable: roles number them as input 0 and another, `Symbolic.run`)
     ('concat', 'forward', 'concat_forward', 0, 'x0'): 'lower: concat_forward',
@@ -972,11 +1006,11 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('contract', 'forward', 'equicorrelated_sum', 1, 'factor+gain+x0+x1'):
         'upper_only: the coherent partial sums it adds can cancel unless their common contribution is nonzero',
     ('contract', 'delta', 'equicorrelated_sum', 0, 'dx0+dx1+factor+gain'):
-        'upper_only: assumed alignment (activation_alignment aligned)',
+        ALIGNED_ROW,
     ('contract', 'delta', 'equicorrelated_sum', 0, 'dx0+factor+gain+x1'):
-        'upper_only: assumed alignment (activation_alignment aligned)',
+        ALIGNED_ROW,
     ('contract', 'delta', 'equicorrelated_sum', 0, 'dx1+factor+gain+x0'):
-        'upper_only: assumed alignment (activation_alignment aligned)',
+        ALIGNED_ROW,
     ('contract', 'delta', 'equicorrelated_sum', 1, 'dx0+dx1+factor+gain'): 'exact',
     ('contract', 'delta', 'equicorrelated_sum', 1, 'dx0+factor+gain+x1'): 'exact',
     ('contract', 'delta', 'equicorrelated_sum', 1, 'dx1+factor+gain+x0'): 'exact',
@@ -989,7 +1023,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # the mean terms and their common part's size: attained under the alignment reading the rule states (`Under`,
     # `Claim.regime`)
     **{key: f'conditional: {key[2]} given {reading.name}' for key, reading in ALIGNED_MEAN_READINGS.items()},
-    **{key: f'conditional: {key[2]} given {CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE.name}' for key in SIGN_OWN_UPDATE_READINGS},
+    **{key: f'conditional: {key[2]} given {premises[0].name}' for key, premises in OWN_UPDATE_READINGS.items()},
     # ----- dropout -----
     # forward: claims.DROPOUT_FORWARD, E[y^2] = (1 + r^2) E[x^2] = E[x^2] + r^2 E[x^2] exactly (mask independent of x,
     # which holds at init: the mask is drawn independently of every input and weight), both summands nonnegative
@@ -1017,7 +1051,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('expand', 'forward', 'expand_forward', 0, 'x0'): 'exact',
     ('expand', 'delta', 'expand_forward', 0, 'dx0'): 'exact',
     ('expand', 'backward', 'broadcast_backward_sum', 0, 'in0: g'):
-        'upper_only: coherent sum over copies rests on training alignment',
+        Typed(ATTAINED_TRAINING_GRADIENT_SUM, 'coherent sum over copies rests on training alignment'),
     ('expand', 'backward', 'broadcast_backward_sum', 1, 'in0: g'): 'exact',
     # ----- grouped ----- (a broadcast group's input gradient: the CLT sum over its members, exact as a copy sum's)
     ('grouped', 'backward', 'grouped_member_sum', 1, 'in0: factor+g+sigma'): 'exact',
@@ -1047,7 +1081,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- gain -----
     ('gain', 'forward', 'gain_forward', 0, 'sigma+x0'): 'lower: gain_forward',
     ('gain', 'forward', 'gain_delta', 1, 'grown+x0'):
-        "upper_only: a pretrained gain's accumulated update acting on the input: " + _GROWN,
+        "upper_only: a pretrained gain's accumulated update acting on the input: " + GROWN_STEPS,
     ('gain', 'delta', 'gain_delta', 0, 'dx0+sigma'): TIES_CONDITIONAL,
     ('gain', 'delta', 'gain_delta', 1, 'mu+x0'): TIES_CONDITIONAL,     # as the bias's own update
     ('gain', 'delta', 'gain_delta', 2, 'dx0+grown'): TIES_CONDITIONAL,
@@ -1069,8 +1103,10 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # the same terms of a grown-map change sent through the weight's random part to "prop"
     ('lerp', 'delta', 'lerp_delta', 1, 'emit prop: dx1+sigma'): 'upper_only: degenerate at w = 0; ' + _TIES,
     ('lerp', 'delta', 'lerp_delta', 2, 'emit prop: dx0+sigma'): 'upper_only: artefact of (1 - w) da = da - w da (R4)',
-    ('lerp', 'delta', 'lerp_delta', 3, 'mu+x0'): 'upper_only: dw (b - a) cancels for b = a; the update itself: ' + _OWN,
-    ('lerp', 'delta', 'lerp_delta', 4, 'mu+x1'): 'upper_only: dw (b - a) cancels for b = a; the update itself: ' + _OWN,
+    ('lerp', 'delta', 'lerp_delta', 3, 'mu+x0'):
+        'upper_only: dw (b - a) cancels for b = a; the update itself: ' + OWN_STEP,
+    ('lerp', 'delta', 'lerp_delta', 4, 'mu+x1'):
+        'upper_only: dw (b - a) cancels for b = a; the update itself: ' + OWN_STEP,
     ('lerp', 'delta', 'lerp_delta', 5, 'dx1+grown'): 'upper_only: second-order grown term (training)',
     ('lerp', 'delta', 'lerp_delta', 6, 'dx0+grown'): 'upper_only: second-order grown term (training)',
     ('lerp', 'delta', 'lerp_delta', 5, 'emit prop_grown: dx1+grown'):
@@ -1095,25 +1131,18 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('lerp', 'param_activation', 'gain_param_gradient', 1, 'x1'):
         'upper_only: (b - a) cancels for b = a (the reading x = max(a, b) assumes b - a of that scale)',
     # ----- linear -----
-    **{('linear', 'delta', claim, term, 'emit prop_grown: dx0+factor+gain+grown'):
-       ('upper_only: grown map acting on the input change, routed separately because the map and change are '
-        'correlated; ' + _GROWN)
-       for claim, term in (('aligned_update_action', 0), ('equicorrelated_sum', 0),
-                           ('equicorrelated_sum', 1), ('flat_update_action', 0),
-                           ('independent_update_action', 0), ('sign_update_coherence', 0),
-                           ('sign_update_coherence', 1))},
     ('linear', 'forward', 'aligned_update_action', 0, 'factor+gain+grown+x0'):
-        'upper_only: ' + _LINEAR_GROWN + _GROWN,
+        'upper_only: ' + LINEAR_GROWN + 'a sum of squares a|x|^2, attained iff a != 0; ' + GROWN_STEPS,
     ('linear', 'forward', 'equicorrelated_sum', 0, 'factor+gain+grown+x0'):
-        ('upper_only: ' + _LINEAR_GROWN + 'assumed coherence of a fractional update structure; '
-         + _GROWN),
+        ('upper_only: ' + LINEAR_GROWN + 'assumed coherence of a fractional update structure; '
+         + GROWN_STEPS),
     ('linear', 'forward', 'equicorrelated_sum', 1, 'factor+gain+grown+x0'):
-        'upper_only: ' + _LINEAR_GROWN + _GROWN,
+        Typed(ATTAINED_ACCUMULATED_UPDATE, LINEAR_GROWN + GROWN_STEPS),
     ('linear', 'forward', 'flat_update_action', 0, 'factor+gain+grown+x0'):
-        ('upper_only: ' + _LINEAR_GROWN + 'a flat (Muon) update also needs rank(G) = Theta(min fan) (R1); '
-         + _GROWN),
+        ('upper_only: ' + LINEAR_GROWN + 'a flat (Muon) update also needs rank(G) = Theta(min fan) (R1); '
+         + GROWN_STEPS),
     ('linear', 'forward', 'independent_update_action', 0, 'factor+gain+grown+x0'):
-        'upper_only: ' + _LINEAR_GROWN + _GROWN,
+        Typed(ATTAINED_ACCUMULATED_UPDATE, LINEAR_GROWN + GROWN_STEPS),
     ('linear', 'forward', 'linear_init_coherent', 0, 'factor+sigma+x0'): 'lower: linear_init_coherent',
     # coherent over some summed dims, CLT over the growing rest
     **{('linear', 'forward', source, index, 'factor+gain+sigma+x0'):
@@ -1136,48 +1165,36 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
                                ('delta', 'factor+gain+mu+x0'), ('delta', 'emit prop_grown: dx0+factor+gain+grown'),
                                ('delta', 'emit shared: dx0+factor+gain+grown'))},
     ('linear', 'forward', 'linear_zero_init_grown', 0, 'factor+gain+grown+x0'):
-        'upper_only: ' + _LINEAR_GROWN + _GROWN,
+        Typed(ATTAINED_ACCUMULATED_UPDATE, LINEAR_GROWN + GROWN_STEPS),
     ('linear', 'forward', 'sign_update_coherence', 0, 'factor+gain+grown+x0'):
-        ('upper_only: ' + _LINEAR_GROWN + 'the coherent part of the grown sign update rests on P_eff; '
-         + _GROWN),
+        ('upper_only: ' + LINEAR_GROWN + 'the coherent part of the grown sign update rests on P_eff; '
+         + GROWN_STEPS),
     ('linear', 'forward', 'sign_update_coherence', 1, 'factor+gain+grown+x0'):
-        'upper_only: ' + _LINEAR_GROWN + _GROWN,
+        Typed(ATTAINED_ACCUMULATED_UPDATE, LINEAR_GROWN + GROWN_STEPS),
     ('linear', 'delta', 'aligned_update_action', 0, 'dx0+factor+gain+grown'):
         ("upper_only: grown part acting on the input's change: a sum of squares a|x|^2, attained iff a != "
          '0; '
-         + _GROWN),
-    ('linear', 'delta', 'aligned_update_action', 0, 'factor+gain+mu+x0'):
-        ("upper_only: own update dW x (the step acting on the layer's input): a sum of squares a|x|^2, "
-         'attained iff a != 0; '
-         + _OWN),
+         + GROWN_STEPS),
     ('linear', 'delta', 'equicorrelated_sum', 0, 'dx0+factor+gain+grown'):
         ("upper_only: grown part acting on the input's change: assumed coherence of a fractional update "
          'structure; '
-         + _GROWN),
+         + GROWN_STEPS),
     ('linear', 'delta', 'equicorrelated_sum', 0, 'factor+gain+mu+x0'):
         ("upper_only: own update dW x (the step acting on the layer's input): assumed coherence of a "
          'fractional update structure; '
-         + _OWN),
+         + OWN_STEP),
     ('linear', 'delta', 'equicorrelated_sum', 1, 'dx0+factor+gain+grown'):
-        ("upper_only: grown part acting on the input's change: "
-         + _GROWN),
+        Typed(ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, "grown part acting on the input's change: " + GROWN_STEPS),
     ('linear', 'delta', 'equicorrelated_sum', 1, 'factor+gain+mu+x0'):
-        ("upper_only: own update dW x (the step acting on the layer's input): "
-         + _OWN),
+        Typed(ATTAINED_STEP_ACTION, "own update dW x (the step acting on the layer's input): " + OWN_STEP),
     ('linear', 'delta', 'flat_update_action', 0, 'dx0+factor+gain+grown'):
         ("upper_only: grown part acting on the input's change: a flat (Muon) update also needs rank(G) = "
          'Theta(min fan) and x in its row space (R1); '
-         + _GROWN),
-    ('linear', 'delta', 'flat_update_action', 0, 'factor+gain+mu+x0'):
-        ("upper_only: own update dW x (the step acting on the layer's input): a flat (Muon) update also "
-         'needs rank(G) = Theta(min fan) and x in its row space (R1); '
-         + _OWN),
+         + GROWN_STEPS),
     ('linear', 'delta', 'independent_update_action', 0, 'dx0+factor+gain+grown'):
-        ("upper_only: grown part acting on the input's change: "
-         + _GROWN),
+        Typed(ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, "grown part acting on the input's change: " + GROWN_STEPS),
     ('linear', 'delta', 'independent_update_action', 0, 'factor+gain+mu+x0'):
-        ("upper_only: own update dW x (the step acting on the layer's input): "
-         + _OWN),
+        Typed(ATTAINED_STEP_ACTION, "own update dW x (the step acting on the layer's input): " + OWN_STEP),
     ('linear', 'delta', 'linear_init_forward', 0, 'dx0+factor+gain+sigma'):
         ('upper_only: W_random @ dx with dx independent of W (no part built through W^T) is exact only'
          ' under that independence, which training breaks (an assumption)'),
@@ -1187,10 +1204,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('linear', 'delta', 'sign_update_coherence', 0, 'dx0+factor+gain+grown'):
         ("upper_only: grown part acting on the input's change: its coherent part rests on the P_eff "
          'assumption; '
-         + _GROWN),
+         + GROWN_STEPS),
     ('linear', 'delta', 'sign_update_coherence', 1, 'dx0+factor+gain+grown'):
-        ("upper_only: grown part acting on the input's change: "
-         + _GROWN),
+        Typed(ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, "grown part acting on the input's change: " + GROWN_STEPS),
     ('linear', 'delta', 'propagation_split', 0, 'dx0+factor+gain+sigma'):
         ('upper_only: W_random @ (the part of dx built through W^T) is attained (the mean term of transpose_reuse_action) '
          'only for a built part dx = W^T dy; for other built parts it is an operator-norm upper bound'),
@@ -1208,28 +1224,25 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('linear', 'backward', 'equicorrelated_sum', 0, 'in0: factor+g+gain+grown'):
         ('upper_only: grown part acting on the gradient: assumed coherence of a fractional update '
          'structure; '
-         + _GROWN),
+         + GROWN_STEPS),
     ('linear', 'backward', 'equicorrelated_sum', 1, 'in0: factor+g+gain+grown'):
-        ('upper_only: grown part acting on the gradient: '
-         + _GROWN),
+        Typed(ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, 'grown part acting on the gradient: ' + GROWN_STEPS),
     ('linear', 'backward', 'flat_update_action', 0, 'in0: factor+g+gain+grown'):
         ('upper_only: grown part acting on the gradient: a flat (Muon) update also needs rank(G) = '
          'Theta(min fan) and x in its row space (R1); '
-         + _GROWN),
+         + GROWN_STEPS),
     ('linear', 'backward', 'independent_update_action', 0, 'in0: factor+g+gain+grown'):
-        ('upper_only: grown part acting on the gradient: '
-         + _GROWN),
+        Typed(ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, 'grown part acting on the gradient: ' + GROWN_STEPS),
     ('linear', 'backward', 'linear_backward_aligned', 0, 'in0: factor+g+grown'):
         ('upper_only: grown part acting on the gradient: a sum of squares k c x_j sum_i g_i^2, attained '
          'iff the alignment coefficient c != 0 (alignment assumption); '
-         + _GROWN),
+         + GROWN_STEPS),
     ('linear', 'backward', 'linear_backward_random', 0, 'in0: factor+g+sigma'): 'exact',
     ('linear', 'backward', 'sign_update_coherence', 0, 'in0: factor+g+gain+grown'):
         ('upper_only: grown part acting on the gradient: its coherent part rests on the P_eff assumption; '
-         + _GROWN),
+         + GROWN_STEPS),
     ('linear', 'backward', 'sign_update_coherence', 1, 'in0: factor+g+gain+grown'):
-        ('upper_only: grown part acting on the gradient: '
-         + _GROWN),
+        Typed(ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, 'grown part acting on the gradient: ' + GROWN_STEPS),
     ('linear', 'param_activation', 'broadcast_backward_sum', 0, 'factor+x0'):
         'upper_only: the coherent sum over the prefix rests on identical terms or a mean read at its largest order',
     ('linear', 'param_activation', 'broadcast_backward_sum', 1, 'factor+x0'): 'exact',
@@ -1251,7 +1264,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # claim stops at eps
     **{('norm', direction, 'l2_norm_output', 0, role): 'upper_only: l2_norm_output_lower covers S >= eps only'
        for direction, role in (('forward', 'x0'), ('forward', 'sigma+x0'), ('param_activation', 'x0'))},
-    ('norm', 'forward', 'passthrough', 0, 'grown'): "upper_only: a pretrained norm gain's accumulated update: " + _GROWN,
+    ('norm', 'forward', 'passthrough', 0, 'grown'):
+        "upper_only: a pretrained norm gain's accumulated update: " + GROWN_STEPS,
     **{('norm', 'forward', 'rms_norm_output', 0, role): 'lower: rms_norm_output_lower'
        for role in ('1', 'sigma', 'x0', 'sigma+x0')},
     **{('norm', 'delta', claim, 0, role):
@@ -1270,7 +1284,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('norm', 'delta', 'l2_norm_output', 0, 'sigma'):
         ("upper_only: the saturated bound (the output's own scale): attained only by a change comparable "
          'to the input (a rotation by Theta(1))'),
-    **{('norm', 'delta', 'passthrough', 0, role): "upper_only: the gain's own update: " + _OWN
+    **{('norm', 'delta', 'passthrough', 0, role): "upper_only: the gain's own update: " + OWN_STEP
        for role in ('mu', 'mu+x0')},
     # the floor-bound update dG x / sqrt(eps) has scale mu + x; the rule's nominal mu omits an l2 entry's D^-1/2
     ('norm', 'delta', 'l2_norm_output', 0, 'mu+x0'):
@@ -1363,11 +1377,11 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('residual', 'forward', 'equicorrelated_sum', 0, 'factor+gain+grown+x0'):
         ("upper_only: a pretrained step's accumulated update times the stream, summed over depth "
          '(the stated depth-coherence policy); '
-         + _GROWN),
+         + GROWN_STEPS),
     ('residual', 'forward', 'equicorrelated_sum', 0, 'factor+gain+grown+x1'):
         ("upper_only: a pretrained step's accumulated update times the branch, summed over depth "
          '(the stated depth-coherence policy); '
-         + _GROWN),
+         + GROWN_STEPS),
     ('residual', 'delta', 'equicorrelated_sum', 0, 'dx1+factor+gain'):
         "upper_only: coherent depth sum of the blocks' changes (the stated depth-coherence policy)",
     ('residual', 'delta', 'equicorrelated_sum', 0, 'dx1+factor+gain+sigma'):
@@ -1375,11 +1389,11 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('residual', 'delta', 'equicorrelated_sum', 0, 'factor+gain+mu+x0'):
         ("upper_only: the residual factor multiplies the learned step's own update exactly; summed over depth: "
          'coherent depth sum (the stated depth-coherence policy); '
-         + _OWN),
+         + OWN_STEP),
     ('residual', 'delta', 'equicorrelated_sum', 0, 'factor+gain+mu+x1'):
         ("upper_only: the residual factor multiplies the learned step's own update exactly; summed over depth: "
          'coherent depth sum (the stated depth-coherence policy); '
-         + _OWN),
+         + OWN_STEP),
     ('residual', 'delta', 'equicorrelated_sum', 1, 'dx1+factor+gain'):
         ('upper_only: the CLT part of the depth sum is attained for orthogonal block changes '
          "(noncancel_sum), which holds for the 'prop' / 'local' channels at the first step but is not "
@@ -1461,6 +1475,37 @@ GROUPED_EMITTED = {**LINEAR_EMITTED, "emit local: dx0+factor+gain+grown": (("sig
 ATTAINS.update({("linear", "delta", c, i, role): ATTAINS[("linear", "delta", c, i, role.split(": ", 1)[1])]
                 for role, terms in LINEAR_EMITTED.items() for c, i in terms})
 
+
+def _routed(base: str) -> str:
+    """The grown map's term on the input change, routed to its own channel: its base row's status and reason."""
+    if isinstance(base, Typed):
+        return Typed(base.premise, _GROWN_ON_CHANGE + base.reason)
+    return "upper_only: " + _GROWN_ON_CHANGE + base.removeprefix("upper_only: ")
+
+
+ATTAINS.update({("linear", "delta", c, i, "emit prop_grown: dx0+factor+gain+grown"):
+                _routed(ATTAINS[("linear", "delta", c, i, "dx0+factor+gain+grown")])
+                for c, i in _UPDATES + (("equicorrelated_sum", 1), ("sign_update_coherence", 1))})
+
+# typed row -> (its premise, its upper_only reason) (`type_upper_only`, filled by the registry)
+TYPED: dict[tuple[str, str, str, int, str], tuple] = {}
+
+
+def type_upper_only(entries: dict, claims: dict) -> dict:
+    """Resolve in place each `Typed` row of ``entries`` (an ATTAINS dict) conditional on its premise; its source must be
+    an EXACT or LOWER claim of ``claims`` (no premise attains an upper bound's reading). Returns each row's (premise,
+    reason): READINGS charges the premise."""
+    typed = {}
+    for key, value in list(entries.items()):
+        if not isinstance(value, Typed):
+            continue
+        if claims[key[2]].bounds is Bounds.UPPER:
+            raise ValueError(f"{key}: a typed row of the upper bound {key[2]}")
+        entries[key] = f"conditional: {key[2]} given {value.premise.name}"
+        typed[key] = value.premise, value.reason
+    return typed
+
+
 # the lower bounds that pair phi(z) with phi(-z) (relu6: relu's half, on a Gaussian), so rest on a symmetric input;
 # act_backward_lower pairs them for relu (P(z > 0) = 1/2) and silu only, its tanh / sigmoid clause holds for any law
 _PAIRED = {claim.name for claim in (ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_SILU_LOWER, ACT_RELU6_LOWER,
@@ -1484,7 +1529,7 @@ READINGS = {key: (reading,) for key, reading in {
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
     **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}, **tie_readings(ATTAINS),
     **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS, **SPREAD_FEATURE_READINGS, **SPREAD_ATTENTION_READINGS,
-    **OFFSET_FORWARD_READINGS, SCATTER_KEY: REPEATED_SELECTION}.items()} | SIGN_OWN_UPDATE_READINGS
+    **OFFSET_FORWARD_READINGS, SCATTER_KEY: REPEATED_SELECTION}.items()} | OWN_UPDATE_READINGS
 
 
 def add_readings(extra: dict) -> None:

@@ -32,7 +32,7 @@ theorem Prog.bwd_first (hU : p.unshared = true) (hG : p.Good) {j : ℕ} (hj : p.
     omega
   simp only [hj'] at hl hst hmat
   obtain ⟨m0, sc0, e0, hi0, hm0, -⟩ := hG.instr j hjl
-  have hins : p.instrs[j] = Instr.mk m0 true sc0 e0 := by
+  have hins : p.instrs[j] = Instr.mk m0 true sc0 e0 false := by
     have := List.getElem?_eq_getElem hjl
     rw [hi0] at this
     simpa [decide_eq_true hj] using this.symm
@@ -47,7 +47,7 @@ theorem Prog.bwd_first (hU : p.unshared = true) (hG : p.Good) {j : ℕ} (hj : p.
   · obtain ⟨k, rfl⟩ : ∃ k, t = p.vectors μ + k := ⟨t - p.vectors μ, by omega⟩
     obtain ⟨hl', hst', -⟩ := Prog.fwd_stage (μ := μ) hU (show k < p.forward by omega)
     obtain ⟨m1, sc1, e1, hi1, -, -⟩ := hG.instr k hl'
-    have hins1 : p.instrs[k] = Instr.mk m1 false sc1 e1 := by
+    have hins1 : p.instrs[k] = Instr.mk m1 false sc1 e1 false := by
       have := List.getElem?_eq_getElem hl'
       rw [hi1] at this
       simpa [show ¬ p.forward ≤ k by omega] using this.symm
@@ -173,7 +173,7 @@ theorem Prog.base_lead (h : p.Env μ) {s : ℕ} (hs : p.vectors μ + p.forward +
     obtain ⟨hj, hpos⟩ := hok j he
     refine ⟨⟨_, hj⟩, ?_⟩
     have := zG_lead (p.denote μ).mat (p.denote μ).tr (p.denote μ).σ (p.denote μ).φ (p.denote μ).ψ
-      (K := (p.denote μ).K) (Tape.phiPB h.loss h.noKink.1) hsK ⟨p.gStage μ.dOut j, hj⟩
+      (K := (p.denote μ).K) (Tape.phiPB h.loss) hsK ⟨p.gStage μ.dOut j, hj⟩
       (by rw [Spec.pg_diag _ hj]; exact hpos.ne')
     simpa [Prog.lower, Term.eval, coord, hj] using this
   | _ => simp [Expr.cotBase] at he
@@ -194,9 +194,10 @@ theorem Prog.cot_pos (h : p.Env μ) {s : ℕ} (hs : p.vectors μ + p.forward + �
     have hba : ∀ j < p.forward, p.gStage μ.dOut j < s := fun j hj => by
       simp only [Prog.gStage, if_pos hj, Prog.vectors] at hs ⊢
       omega
-    obtain ⟨w, hw, hev⟩ := Prog.lin (a := s) h.unshared h.kappa le_rfl hba
+    obtain ⟨w, hw, hev⟩ := Prog.lin (a := s) h.kappa le_rfl hba
       (by simp only [Prog.vectors] at hs; omega)
-      (fun t ht => Prog.pivot_pos h.unshared h.gaussFwd h.kappa t ht) (e := x) (by simpa [Expr.gauss] using he.2)
+      (fun t ht => Prog.pivot_pos h.unshared h.gaussFwd h.kappa t ht) (fun ξ c => coord ((p.denote μ).row s ξ) c)
+      (fun ξ c hc => p.denote_own h.unshared hc ξ) (e := x) (by simpa [Expr.gauss] using he.2)
     have := Lead.vjp_pos ht k hw hc
     simpa only [Prog.lower, Term.eval, hev] using this
   | _ =>
@@ -219,7 +220,7 @@ theorem Prog.bwd_pivot (h : p.Env μ) : ∀ j, p.bwdOk j = true →
   obtain ⟨⟨hfw, hsc⟩, hcot⟩ := hj
   have hjl : j < p.instrs.length := (List.getElem?_eq_some_iff.1 hi).1
   obtain ⟨m0, sc0, e0, hi0, -⟩ := h.good.instr j hjl
-  have hii : i = Instr.mk m0 (decide (p.forward ≤ j)) sc0 e0 := by
+  have hii : i = Instr.mk m0 (decide (p.forward ≤ j)) sc0 e0 false := by
     rw [hi0] at hi
     exact (Option.some.inj hi).symm
   refine ⟨hfw, hjl, ?_⟩
@@ -258,7 +259,7 @@ theorem Prog.bwd_pivot (h : p.Env μ) : ∀ j, p.bwdOk j = true →
   refine lt_of_lt_of_eq (Prog.cot_pos h hs hsK hok hcot' (c := μ.κ sc0) (h.kappa sc0 hsc')) ?_
   unfold gramG
   refine integral_congr_ae (ae_of_all _ fun ξ => ?_)
-  have hins : p.instrs[j] = Instr.mk m0 true sc0 e0 := by
+  have hins : p.instrs[j] = Instr.mk m0 true sc0 e0 false := by
     have := List.getElem?_eq_getElem hjl
     rw [hi0] at this
     simpa [decide_eq_true hfw] using this.symm
@@ -339,7 +340,7 @@ theorem bwdLimitOps_cv {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
   simp only [Prog.kinkFree, Bool.and_eq_true] at hK'
   have hG : p.gaussFwd = true := hK'.1.1.1
   have hnk := Prog.noKink (μ := μ) hU hK hκ
-  have env : p.Env μ := ⟨hU, hG, hK'.1.1.2, compile_good c p hc, hκ, hℓ, hnk, hℓ0⟩
+  have env : p.Env μ := ⟨hU, hG, hK'.1.1.2, compile_good c p hc (Prog.unshared_plain hU), hκ, hℓ, hnk, hℓ0⟩
   have hr : r ∈ p.rows := List.mem_of_find?_eq_some hfind
   have conv := Prog.rows_converge hI hℓ hnk (Prog.pivots hU hG hκ hI) hr hr
   refine ⟨g, t, hg, hins, ?L, ?pos, ?cv⟩
@@ -364,7 +365,7 @@ theorem bwdLimitOps_cv {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
         simp only [Prog.gStage, if_neg (not_lt.2 hfw)]
       have hjK : p.gStage μ.dOut j < (p.denote μ).K := by omega
       have hl := zG_lead (p.denote μ).mat (p.denote μ).tr (p.denote μ).σ (p.denote μ).φ (p.denote μ).ψ
-        (K := (p.denote μ).K) (Tape.phiPB hℓ hnk.1) le_rfl ⟨p.gStage μ.dOut j, hjK⟩
+        (K := (p.denote μ).K) (Tape.phiPB hℓ) le_rfl ⟨p.gStage μ.dOut j, hjK⟩
         (by rw [Spec.pg_diag _ hjK]; exact hpos.ne')
       have := Lead.sq_pos (c := 1) hl one_ne_zero
       rw [hj]

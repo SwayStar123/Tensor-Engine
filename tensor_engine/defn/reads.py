@@ -55,6 +55,79 @@ def _unplaced(defn):
 
 @dependent
 def _encode(op: Op, defn: term.Defn, query="reads.term", *, tiles=None) -> str:
+    return _wire(op, defn, query, tiles, False)[0]
+
+
+def valued(op: Op, defn: term.Defn) -> tuple[str, tuple[term.Label, ...]]:
+    """The term's wire with each node's value data (`Core/TermEvalApi.lean`), and its labels in wire order."""
+    return _wire(op, defn, "term", None, True)
+
+
+def _value(t, label) -> str:
+    """A node's value data: a leaf's source (a scalar constant exactly), a reduction's kind, a zero-padded affine move's
+    tap order, a predicate's expression (``label``: a label's wire index); `_` for none."""
+    if isinstance(t, term.Param):
+        return "p" if t.differential is None else "_"
+    if isinstance(t, term.Fac):
+        return "f"
+    if (isinstance(t, term.Const) and isinstance(t.value, (int, float, Fraction)) and not isinstance(t.value, bool)
+            and math.isfinite(t.value)):
+        return f"c {core._fraction(Fraction(t.value))}"
+    if isinstance(t, (term.Const, term.Buf)):
+        return "b"
+    if isinstance(t, term.Red) and t.groups == 1 and (t.how in ("sum", "mean") or t.how == "max" and t.first is None):
+        return t.how
+    if isinstance(t, term.Move) and isinstance(t.ix, term.Aff) and t.ix.mode == "zeros" and t.ix.fill == 0:
+        return f"aff {int(t.ix.reverse)}"
+    if isinstance(t, term.Pred) and (e := _ix(t.pred, label)) is not None:
+        return f"pred {e}"
+    return "_"
+
+
+_BIN = {"<=": "<=", "<": "<", "=": "=", "add": "+", "mul": "*", "floordiv": "/", "mod": "%", "and": "&"}
+_RELATIONS = ("<=", "<", "=", "and")
+
+
+def _ix(e, label) -> str | None:
+    """A predicate expression (`Core/TermEvalApi.lean`), or None outside its grammar."""
+    if isinstance(e, term.Label):
+        return None if e.packed else f"l {label(e)}"
+    if isinstance(e, int) and not isinstance(e, bool):
+        return f"i {e}"
+    if not isinstance(e, tuple) or not e:
+        return None
+    op, *args = e
+    if op == "size":
+        return None if not isinstance(args[0], term.Label) or args[0].packed else f"s {label(args[0])}"
+    if op == "coord":
+        return _ix(args[0], label)
+    if op == "floor32":
+        inner = _ix(args[0], label)
+        return None if inner is None else f"f {core._fraction(Fraction(args[1]))} {inner}"
+    if op == "table":
+        # one integer axis: Lean reads off its end as 0 and wraps a negative index once, torch raises or wraps
+        import torch
+        data = torch.as_tensor(args[0])
+        if data.is_floating_point() or data.dtype == torch.bool or data.ndim != 1 or len(args) != 2:
+            return None
+        inner = _ix(args[1], label)
+        values = data.tolist()
+        return None if inner is None else " ".join(["t", str(len(values)), *map(str, values), inner])
+    # run.py's `and` is bitwise: Lean's logical one agrees only on relations (0 or 1)
+    if op == "and" and not all(isinstance(a, tuple) and a and a[0] in _RELATIONS for a in args):
+        return None
+    if op in _BIN and len(args) >= 2 and (len(args) == 2 or op in ("add", "mul", "and")):
+        parts = [_ix(a, label) for a in args]
+        if None in parts:
+            return None
+        out = parts[0]
+        for p in parts[1:]:
+            out = f"{_BIN[op]} {out} {p}"
+        return out
+    return None
+
+
+def _wire(op, defn, query, tiles, values):
     labels: dict[term.Label, int] = {}
     nodes = term.walk(defn.out)
     ids = {id(t): k for k, t in enumerate(nodes)}
@@ -249,8 +322,11 @@ def _encode(op: Op, defn: term.Defn, query="reads.term", *, tiles=None) -> str:
                 shown = visible_keys(op.inputs[i])
                 if shown is not None:
                     masks.append(f"{labels[k]} {int(shown.empty or shown.pairs is None)}")
+    def index(lab):
+        return labels.setdefault(lab, len(labels))
+    vals = [str(len(nodes)), *(_value(t, index) for t in nodes)] if values else []
     return " ".join([query, str(len(labels)), *map(label, labels), str(len(masks)), *masks,
-                     str(len(body)), *body, str(ids[id(defn.out)]), str(len(xs)), *xs, y])
+                     str(len(body)), *body, str(ids[id(defn.out)]), str(len(xs)), *xs, y, *vals]), tuple(labels)
 
 
 def _weighted_sum(out: term.Term) -> bool:

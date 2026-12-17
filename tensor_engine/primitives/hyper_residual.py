@@ -4,23 +4,25 @@ from __future__ import annotations
 
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS,
-                           SINKHORN_RANGE_CHECK, STREAM_GRADIENT_INDEPENDENCE, Coherence, Stated)
+                           SINKHORN_RANGE_CHECK, STREAM_GRADIENT_INDEPENDENCE, UNCORRELATED_SUMMED_COORDINATES,
+                           Coherence, Stated)
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import COEFFICIENT_GRADIENT
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..defn import term
+from ..defn.surface import Surface
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, factor, least
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, Attr, Cat, Change, DeviatingAlong,
                         Deviation, Do, Fail, Flag, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains,
-                        Under, Var, activation_gain, claim, common_part, present, present_, str_eq)
+                        Under, Var, activation_gain, claim, common_part, init_under, present, present_, str_eq)
 from ..rulelang import semantics
 from ..index_maps import position_wise
 from .base import (first_order, ALL, AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, NONNEGATIVE, POSITIVE, Base,
                    BaseValue, Dependence, DepthShare, KeepsStreamMoment, OwnGains, Primitive, Retention, Sums,
-                   backward_sum, buffers_differ, centred_write, entry_floor, gradient_formed, identical_share, mix,
+                   backward_sum, buffers_differ, centred_write, entry_floor, gradient_formed, identical_share,
                    passes, rescaled, stream_depth_sums)
 from .base import forward_accumulation
 
@@ -92,9 +94,9 @@ DEPTH_BOUND = If(Flag("depth_tied"),
 
 
 def coefficient_gradient(operand, factor):
-    return Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), MaxOf(claim(
+    return init_under((UNCORRELATED_SUMMED_COORDINATES,), Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), MaxOf(claim(
         "COEFFICIENT_GRADIENT", grad=G, count=FEATURES, mean=Sum(operand, GRADIENT_MEAN), noise=operand,
-        factor=factor)), FEATURES)
+        factor=factor)), FEATURES), FEATURES)
 
 
 class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
@@ -134,6 +136,8 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
     claims = rule_set.claims()
 
     builders = ("hyper_residual",)
+    surface = Surface("tensor_engine.torch_ops:hyper_residual", tensors=("stream", "mixing", "write", "branch"),
+                      fixed=(("scale", ONE),))    # a model's own function has no multiplier
 
     sums = Sums.DECLARED
 
@@ -360,7 +364,7 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
             return grads, cen
         c, dev = sym.centered[axis], sym.devs[0][axis]
         count = total_size(op.inputs[0].dims[1:])
-        common = rules.gradient_common(count, a)       # backward's reading of the same gradients, under its regime
+        common = rules.gradient_common(count, a)       # backward's reading of the same gradients: it states the premise
         cen[0][axis] = grads[0]
         if axis in sym.axes[1]:
             cen[1][axis] = None if dev is None else mono_max(
@@ -447,11 +451,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
             return hyper_update(*xs, factor=ctx.factor(op))
         return term.Defn(out, execute)
 
-    def predict(self, op, xs, ctx):
-        """Combine the mixed stream's moments with the independent write."""
-        (rs, ps), _, (rc, pc), (rb, pb) = xs
-        return mix((rs, ps), (ctx.factor(op) * rc * rb, pc * pb))
-
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step_reads_along(self, op, xs):
         return frozenset({(0, op.inputs[0].dims[0].name)})
@@ -500,17 +499,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         mixed = tape.bilinear(mix_streams, mixing, stream, axes)
         written = tape.bilinear(write_streams, write, branch, axes)
         return tape.add(mixed, tape.scale(written, model.factor(op)), name)
-
-    # ----- the torch frontend --------------------------------------------------------------------------------------
-    def traced(self):
-        from ..torch_ops import hyper_residual
-        return (hyper_residual,)
-
-    def trace(self, builder, node, args):
-        from ..frontend import Value
-        stream, mixing, write, branch = args[:4]
-        y = builder.g.hyper_residual(stream.tensor, mixing.tensor, write.tensor, branch.tensor, node.name, scale=ONE)
-        return Value(y, list(stream.axes))
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):

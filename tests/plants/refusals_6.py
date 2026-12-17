@@ -382,7 +382,8 @@ TORCH_OPTIM = {
             ({"kind": "adam"},), ({"memory_class": "slow"},), ({"optimizer": None},), ({"optimizer": SGD},)]),
     ),
     "tensor_engine.torch_optim:EngineOptimizer._validate": (
-        *guards(lambda kw: EngineOptimizer([_group(), _group(**kw)]), ({},), [({"eps": None},), ({"betas": (0.9, 0.0)},)]),
+        *guards(lambda kw: EngineOptimizer([_group(), _group(**kw)]), ({},), [
+            ({"eps": None},), ({"betas": (0.9, 0.0)},), ({"eps": -1e-8},), ({"eps": math.nan},)]),
         Plant(lambda: _optimizer(transform=SHAMPOO_BLOCKS.transform), _optimizer, raises=UnsupportedMeasurementError),
     ),
     "tensor_engine.torch_optim:EngineOptimizer._validate_contract": guards(
@@ -578,11 +579,6 @@ def _dropout_first_step(per="coordinate", noted=False):
     return PRIMITIVES["dropout"].first_step(op, [Stat(1.0)], None, sc)
 
 
-def _dropout_predict(noted):
-    op = _dropout_op()
-    return PRIMITIVES["dropout"].predict(op, [(1.0, 0.0)], context(notes={op.inputs[0]: None} if noted else {}))
-
-
 def _dropout_limit(exponent, per):
     from tensor_engine.tp.program import LimitModel
     graph = dropout_mlp(p=0.2, ratio=Mono.of(width=exponent), per=per)
@@ -601,8 +597,6 @@ DROPOUT = {
     "tensor_engine.primitives.dropout:Dropout.first_step": guards(_dropout_first_step, (), [("example",),
                                                                                             ("coordinate", True)],
                                                                   FirstStepRefused),
-    "tensor_engine.primitives.dropout:Dropout.predict": guards(_dropout_predict, (False,), [(True,)],
-                                                               FirstStepRefused),
     "tensor_engine.primitives.dropout:Dropout.limit": guards(_dropout_limit, (0, "coordinate"), [
         (-1, "example"), (Fraction(-1, 4), "coordinate")], LimitRefusal),
     "tensor_engine.primitives.dropout:Dropout.trace": (
@@ -648,12 +642,6 @@ def _reduce_links(ambiguous: bool):
     return PRIMITIVES["feature_reduce"].axis_links(y.producer)
 
 
-def _reduce_predict(ambiguous: bool):
-    _, y = reordered_feature_reduce(ambiguous)
-    ctx = SimpleNamespace(numel=lambda dims: math.prod(d.base_size for d in dims), factor=lambda op: 1., ratios={})
-    return PRIMITIVES["feature_reduce"].predict(y.producer, [(1., 0.)], ctx)
-
-
 def _offset_op(**attrs):
     g = Graph()
     op = g.offset(g.input("x", g.dim("d"), encoding="dense"), "shifted", **({"value": 1.0} if not attrs else
@@ -693,8 +681,6 @@ def _offset_limit(value):
 OFFSETS = {
     "tensor_engine.primitives.feature_reduce:FeatureReduce.axis_links": guards(
         _reduce_links, (False,), [(True,)], UnlinkedAxes),
-    "tensor_engine.primitives.feature_reduce:FeatureReduce.predict": guards(
-        _reduce_predict, (False,), [(True,)], FirstStepRefused),
     "tensor_engine.primitives.feature_reduce:FeatureReduce.feature_reduce": guards(_feature_reduce, (), [
         (fault,) for fault in ("operation", "none", "over", "layout", "rank", "twice", "selects", "out")]),
     "tensor_engine.primitives.offset:Offset.offset": guards(

@@ -412,18 +412,34 @@ def gradient_cut(graph: Graph) -> frozenset[str]:
     return loss_read(graph) - reached
 
 
+def gradient_cuts(graph: Graph) -> tuple[frozenset[str], dict[str, frozenset]]:
+    """What zeroes a loss gradient beyond the ops' terms (the certificate's trusted `ign` and `cut`): the tensors the
+    loss ignores (`loss_ignored`), and per op (by output name) the slots (input index, `PARAM`) whose gradient is zero
+    at any value: flat (`Primitive.flat_at`), a detached parameter use, or one the loss is invariant to in its
+    parameter (`Invariances.null_uses`)."""
+    null = invariances(graph, dominated=eps_dominated(graph)).null_uses
+
+    def cut(op):
+        flats, param_flat = of(op).flat_at(op, [None] * len(op.inputs), graph)
+        detached = bool(op.attrs.get("parameter_detached"))
+        own = op.param is not None and (param_flat or detached or op.output.name in null)
+        return frozenset([i for i, flat in enumerate(flats) if flat] + [PARAM] * own)
+    return loss_ignored(graph), {op.output.name: cut(op) for op in graph.ops}
+
+
 def gradient_reach(graph: Graph) -> tuple[frozenset[str], frozenset[str]]:
     """`gradient_free`'s reach once every zero-init parameter has grown (no ``zero`` set): the tensors whose loss
     gradient is not identically zero, neither cut by the graph's structure (`Primitive.backward_zero`) nor ignored by
     the loss (`loss_ignored`); and the parameter uses (by output name) among them passing one to their parameter
-    (`gets_gradient`), not one the loss is invariant to in it (`Invariances.null_uses`)."""
+    (`gets_gradient`) through no parameter cut (`gradient_cuts`: flat, detached or one the loss is invariant to in
+    it). The certificate's core decides both for an op with a term (`Cert.decideLives`, from `gradient_cuts`)."""
     def compute():
+        ignored, cuts = gradient_cuts(graph)
         _, gzero = _live_gradients(graph, dict.fromkeys(graph.tensors), dict.fromkeys(graph.params, False),
-                                   ignored=loss_ignored(graph))
+                                   ignored=ignored)
         reached = frozenset(t for t, zero in gzero.items() if not zero)
-        null = invariances(graph, dominated=eps_dominated(graph)).null_uses
         return reached, frozenset(op.output.name for op in graph.ops if op.output.name in reached
-                                  and op.output.name not in null and gets_gradient(op, backward_cuts(op)[1]))
+                                  and PARAM not in cuts[op.output.name] and gets_gradient(op, backward_cuts(op)[1]))
     return rule_memo.once(("gradient reach", graph), graph, compute)
 
 

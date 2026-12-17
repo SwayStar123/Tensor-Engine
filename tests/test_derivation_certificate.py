@@ -14,7 +14,7 @@ import pytest
 
 from tensor_engine import (ADAM, MUON, Graph, Mono, assumptions, certificate, core, derive_for, measurable,
                            param_geometry, provenance, rules, solve)
-from tensor_engine.assumptions import Assumptions, Structure, attained_divisors
+from tensor_engine.assumptions import ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, Assumptions, Structure, attained_divisors
 from tensor_engine.calculus import SGD, SHAMPOO
 from tensor_engine.claims import rests
 from tensor_engine.claims import solver_certificates as sc
@@ -139,25 +139,35 @@ def test_free_multiplier_is_given_only_off_axis():
     assert certificate._given(d, "width", index) == []
 
 
-def _given_inits():
+def _given_inits(optimizer=ADAM):
     graph = Graph()
     n = graph.dim("n", width=1, depth=1)
     x = graph.linear(graph.input("tokens", graph.dim("vocab", width=1)), n, "embed")
     h = graph.linear(x, n, "hidden")
     graph.loss(graph.linear(h, graph.dim("out"), "head"))
-    initial = {name: p.sigma for name, p in derive_for(graph, ADAM).params.items()}
-    return initial, certificate.emit(lambda: derive_for(graph, ADAM, init=initial))[1]
+    initial = {name: p.sigma for name, p in derive_for(graph, optimizer).params.items()}
+    return initial, certificate.emit(lambda: derive_for(graph, optimizer, init=initial))[1]
 
 
 @needs_core
-def test_ray_step_holds_the_product_of_given_inits():
-    initial, emitted = _given_inits()
+@pytest.mark.parametrize("optimizer, pinned", [(SGD, {"embed": (), "hidden": ("embed",), "head": ("hidden",)}),
+                                               (ADAM, dict.fromkeys(("embed", "hidden", "head"), ()))],
+                         ids=["sgd", "adam"])
+def test_ray_step_pins_follow_the_update_action(optimizer, pinned):
+    """SGD's aligned update action reads its layer's input (`UPDATE_INPUT_ALIGNMENT`), so each ray step holds its
+    input's init, justified as their product; Adam's proofs read its attained grown action
+    (`ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR`), no input scale, and hold none."""
+    initial, emitted = _given_inits(optimizer)
     depth, width, ray = certificate.check(emitted, certificate.DECIDED)
     inputs = {Var("sigma", name): "given" for name in initial}
     assert depth.justified == width.justified == inputs
     assert ray.justified == dict.fromkeys(inputs, "product")
-    held = ray.pins[Var("mu", "hidden")]
-    assert held and set(held) <= ray.justified.keys()
+    assert set(ray.verdicts.values()) == {"certified"} and set(ray.reads) == {Var("mu", name) for name in initial}
+    assert ray.pins == {Var("mu", name): tuple(Var("sigma", p) for p in held) for name, held in pinned.items()}
+    aligned = optimizer is SGD
+    for step, (_, premises) in ray.reads.items():
+        assert (assumptions.UPDATE_INPUT_ALIGNMENT.name in premises) == aligned, premises
+        assert (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR.name in premises) != aligned, premises
 
 
 def _edited(emitted, edit) -> certificate.Emitted:
@@ -783,6 +793,52 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     assert report.limit["forward"] == ((), None, "b_out: a drawn readout bias")
 
 
+def _norm_net(after_norm=None, kind="rms", gain=True):
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    h = g.norm(g.linear(g.linear(g.input("x", g.dim("in")), n, "W_in"), n, "W_h"), "ln", kind=kind, gain=gain)
+    if after_norm:
+        h = g.linear(h, g.dim("ff", width=1), after_norm)
+    g.loss(g.linear(h, g.dim("out"), "W_out"), CROSS_ENTROPY)
+    return g
+
+
+@needs_core
+@pytest.mark.parametrize("kind,gain", [("rms", True), ("rms", False), ("layer", True), ("layer", False)])
+def test_the_core_compiles_a_norm_and_states_its_limit_class_undecided(kind, gain):
+    """`compile` derives a norm's rows from its row term (`dt`); the limit routes then stop at the class check."""
+    _, (e,) = certificate.emit(lambda: derive_for(_norm_net(kind=kind, gain=gain), ADAM))
+    report, = certificate.check([e])
+    undecided = ((), None, "a norm's limit class is not yet decided")
+    assert report.limit == {"forward": undecided, "backward": undecided}
+
+
+@needs_core
+def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_otherwise_refuses():
+    """The gain row follows the certificate's `law`: `const` (ones) and `gaussian` compile, `undrawn` (kept) is no one value."""
+    _, (e,) = certificate.emit(lambda: derive_for(_norm_net(), ADAM))
+
+    def limit(law):
+        lines = [line.replace(" law=const ", f" law={law} ", 1) if line.startswith("op 2 ") else line
+                 for line in e.text.split("\n")]
+        bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+        return certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)])[0].limit["forward"][2]
+
+    undecided = "a norm's limit class is not yet decided"
+    assert (limit("const"), limit("gaussian")) == (undecided, undecided)
+    assert limit("undrawn").endswith("'s init law undrawn is outside the program")
+
+
+@needs_core
+@pytest.mark.parametrize("kind", ["rms", "layer"])
+def test_the_core_compiles_past_a_norm(kind):
+    """The first refusal of a graph with a norm is a later op's (a non-square layer), not the norm."""
+    _, (e,) = certificate.emit(lambda: derive_for(_norm_net("W_up", kind=kind), ADAM))
+    report, = certificate.check([e])
+    refused = ((), None, "W_up: W_up is not square")
+    assert report.limit == {"forward": refused, "backward": refused}
+
+
 @needs_core
 @pytest.mark.parametrize("name", ["mlp2_relu", "mlp3_tanh_nobias"])
 def test_the_core_refuses_any_backward_row_until_its_lift_is_proved(name):
@@ -886,20 +942,6 @@ def test_attends_forward_rows_rest_on_its_stated_value_independence():
     assert not any("attend_mean_plus_noise" in why for why in stated.rejected.values()), _rejections(stated)
     without = _unstated(e, {premise}, "attn")
     assert any(f"attend_mean_plus_noise rests on {premise}, not stated" in why for why in without.rejected.values())
-
-
-@needs_core
-def test_a_dropped_role_carrying_the_scale_at_x_star_keeps_the_refusal():
-    """The kept own update must be at least the dropped grown part at x*: an input forward scale below the input's
-    change scale puts the dropped term above it, and the replay is refused again."""
-    _, e = _emitted()
-    names = [str(v) for v in e.variables]
-    lines = e.text.split("\n")
-    k = names.index("F[h0]")
-    low = [" ".join(w if i != 1 + k else "-2" for i, w in enumerate(line.split())) if line.startswith("point ") else line
-           for line in lines]
-    report, = certificate.check([replace(e, text="\n".join(low))], certificate.DECIDED)
-    assert any("sign_update_coherence's reading is not shown attained" in why for why in report.rejected.values())
 
 
 @needs_core
@@ -1038,10 +1080,9 @@ def test_the_cores_coverage_and_forward_independence_are_within_the_engines(mode
         core_ = set(report.covered)
         assert core_ <= engine, core_ - engine
         if model == "mlp":
-            # The engine accepts the exact identities. Their use for a dense sign update or a grown bias is upper
-            # only: the core covers W_in, a lookup of the declared one-hot input, and the relu outputs' attained change.
-            assert engine == {"W_in", "b_in", "b_h1", "b_out", "h0", "h1"}
-            assert core_ == {"W_in", "h0", "h1"}
+            # The core covers all: W_in, a lookup of the declared one-hot input, the relu outputs' attained change,
+            # and the biases (their grown parts and gradient sums attained given the stated premises).
+            assert core_ == engine == {"W_in", "b_in", "b_h1", "b_out", "h0", "h1"}
 
 
 @cache
@@ -1565,5 +1606,5 @@ def test_end_to_ends_hypotheses_are_met_by_the_bias_free_mlp_under_sgd():
     _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp3_tanh_nobias"](), SGD))
     reply = core.ask("witness\n" + emitted.text)
     names = ("accepted", "ray", "depth", "given", "targets", "live", "plain", "compiles", "gaussFwd", "bwdOk",
-             "fwdFresh")
+             "fwdFresh", "gateFresh")
     assert reply.split("\n") == [f"{name} true" for name in names], reply

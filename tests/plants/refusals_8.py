@@ -57,7 +57,7 @@ from tensor_engine.softmax_moments import BACKWARD, MehlerSeries
 from tensor_engine.step_constants import Stat, StepContext, enclosed_midpoint
 from tensor_engine.torch_bridge import _stored_update_config
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.torch_ops import _map, delta_rule, id_reads, input_ids, shared_range
+from tensor_engine.torch_ops import _map, id_reads, input_ids, shared_range
 from tensor_engine.torch_routing import AuxFreeBias
 from tensor_engine.tp.program import LimitModel, LogitsGrow, Trace, to_scalar, transform_of
 from tensor_engine.tp.series import Saturated, Series
@@ -807,23 +807,25 @@ def _gate_law_pass(low=None):
         return model.predicted_rms(T, inputs={"c": SCALE ** 2})
 
 
+def _uneven_gate_pass():
+    """`_gate_law_pass` with every gate act's input law carrying per-coordinate moments (`laws.Coords`)."""
+    from tensor_engine.defn.laws import Coords
+    from tensor_engine.primitives import delta_rule
+    real = delta_rule.gate_atoms
+
+    def uneven(law, moments, ctx):
+        pre = law and law.act and law.act.inputs[0]
+        if ctx.moments and pre in ctx.moments:
+            law_in = ctx.moments[pre]
+            ctx = replace(ctx, moments={**ctx.moments, pre: replace(law_in, coords=Coords((), 0.0, law_in.rms ** 2))})
+        return real(law, moments, ctx)
+    with mock.patch.object(delta_rule, "gate_atoms", uneven):
+        return _gate_law_pass()
+
+
 def _predict(decay="input", erase=True, beta=(0.5, 0.9), gate=(0.3, 0.8), **fields):
     op, ctx = _gated(decay, erase)
     return PRIMITIVES["delta_rule"].predict(op, [(1.0, 0.0)] * 3 + [beta, gate], replace(ctx, **fields))
-
-
-class _Scan(nn.Module):
-    def __init__(self, width: int):
-        super().__init__()
-        self.width = width
-
-    def forward(self, q, k, v):
-        return delta_rule(q, k, v, erase=False)
-
-
-def _traced_scan(layout: str):
-    return trace(_Scan, lambda module: tuple(torch.rand(2, 3, 2, module.width) for _ in range(3)), (2, 4),
-                 dict.fromkeys("qkv", layout))
 
 
 def _rope_graph(frequencies=None, size=4) -> Graph:
@@ -947,12 +949,11 @@ PRIMITIVE = {
         *_keyed(_delta, [{"fault": "grows"}, {"fault": "envelope"}], DerivationError)),
     "tensor_engine.defn.rec:moments": _keyed(
         _predict, [{"beta": (0.5, -0.1)}, {"erase": False, "gate": (2.0, 0.9)}], FirstStepRefused),
-    "tensor_engine.primitives.delta_rule:DeltaRule.trace": guards(_traced_scan, ("BTFF",), [("BFFF",)],
-                                                                  FrontendError),
     "tensor_engine.primitives.delta_rule:gate_atoms": (
         *_keyed(_predict, [{"decay": "bottleneck", "init_law": InitLaw.UNIFORM}, {"decay": "bottleneck"}],
                 DerivationError),
-        Plant(lambda: _gate_law_pass(0.0), _gate_law_pass, raises=DerivationError, core=True)),
+        Plant(lambda: _gate_law_pass(0.0), _gate_law_pass, raises=DerivationError, core=True),
+        Plant(_uneven_gate_pass, _gate_law_pass, raises=DerivationError, core=True)),
     "tensor_engine.primitives.rope:Rope.rope": (*_keyed(_rope, [{"fault": "both"}]),
                                                 *_keyed(_rope, [{"fault": "positions"}], DerivationError)),
     "tensor_engine.primitives.rope:Rope.validate_shape": guards(_rope_model, (4,), [(3,)]),

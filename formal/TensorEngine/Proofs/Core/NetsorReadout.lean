@@ -1,7 +1,7 @@
 /- The limit readout moments of a compiled program are zero: a readout row is an initial vector, free of the forward
    chain, so E[u_r x̃] = 0 (`Prog.mstar_y`); and with them the loss gradient the backward pass is seeded with is ℓ'(0)
    (`Prog.seed_row`), a linear form of the readout rows. The positivity of a backward G-var reads this. -/
-import TensorEngine.Proofs.Core.NetsorCompile
+import TensorEngine.Proofs.Core.NetsorNorm
 import TensorEngine.Proofs.Core.NetsorPivots
 import TensorEngine.Proofs.Core.NetsorRowGrowth
 
@@ -16,14 +16,24 @@ open TensorEngine.Programs TensorEngine.Programs.GenX TensorEngine.Programs.GenX
 
 variable {p : Prog} {μ : Model}
 
-/-- The input maps of a tape, read at its limit moments, have polynomial growth. -/
-theorem Tape.phiPB {t : Tape} (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) (hk : t.NoKink μ) :
+/-- The input maps of a tape, read at its limit moments, have polynomial growth (no kink premise: growth and
+    measurability hold for every term). -/
+theorem Tape.phiPB {t : Tape} (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) :
     PhiPB (t.denote μ).mat (t.denote μ).tr (t.denote μ).σ (t.denote μ).φ (t.denote μ).ψ (t.denote μ).K := by
-  intro a ha
-  have h := (Tape.classALoc hℓ hk).input a ha
-  refine ⟨h.measurable.comp (measurable_const.prodMk measurable_id), ?_⟩
-  obtain ⟨δ, hδ, C, q, hC, hb⟩ := h.growth
-  exact ⟨C, q, hC, fun u => hb _ u (by simp [hδ.le])⟩
+  intro a _
+  rcases h : t.stages[a]? with _ | s
+  · simpa [Tape.denote, h] using PB.const (m := a) 0
+  · cases s with
+    | gvar m tr sc e =>
+      obtain ⟨hm, ⟨δ, hδ, C, q, hC, hb⟩, -⟩ :=
+        e.regular μ hℓ (fun b : Fin a => momStar (t.denote μ).mat (t.denote μ).tr (t.denote μ).σ (t.denote μ).φ
+          (t.denote μ).ψ (t.denote μ).K b) 0 (k := a)
+      have key : ∀ m u, (t.denote μ).φ a m u = e.eval μ (coord u) (coord m) 0 := fun m u => by
+        simp only [Tape.denote, h]
+      simp only [key]
+      exact ⟨hm.comp (measurable_const.prodMk measurable_id), C, q, hC, fun u => hb _ u (by simp [hδ.le])⟩
+    | vec m => simpa [Tape.denote, h] using PB.const (m := a) 1
+    | mom m e => simpa [Tape.denote, h] using PB.const (m := a) 0
 
 /-- An initial vector's coordinate of the limit row at any later horizon is its own Gaussian coordinate. -/
 theorem Prog.coord_zG_vec (hU : p.unshared = true) {a i : ℕ} (hi : i < p.vectors μ) (hia : i < a) (ξ : Fin a → ℝ) :
@@ -35,6 +45,11 @@ theorem Prog.coord_zG_vec (hU : p.unshared = true) {a i : ℕ} (hi : i < p.vecto
     (fun t ht h => hf t ht ((cls_eq_iff _ _).1 h).1) (fun m v => ?_) hia ξ
   obtain ⟨h1, h2, -⟩ := Prog.vec_stage (μ := μ) hi
   rw [h1, h2, one_mul]
+
+theorem PB.comp_bdd {m : ℕ} {f : (Fin m → ℝ) → ℝ} (hf : PB f) {F : ℝ → ℝ} (hF : Continuous F) {C : ℝ}
+    (hb : ∀ y, |F y| ≤ C) : PB fun ξ => F (f ξ) :=
+  ⟨hF.measurable.comp hf.1, |C| + 1, 0, by positivity, fun ξ => by
+    simpa using (hb (f ξ)).trans ((le_abs_self C).trans (by linarith))⟩
 
 /-- A readout-free, VJP-free row has polynomial growth and does not read a coordinate its leaves do not. -/
 theorem Prog.eval_rd (p : Prog) (μ : Model) {a : ℕ} (U : (Fin a → ℝ) → ℕ → ℝ) (m : ℕ → ℝ) (r : ℕ) (j : Fin a)
@@ -51,6 +66,14 @@ theorem Prog.eval_rd (p : Prog) (μ : Model) {a : ℕ} (U : (Fin a → ℝ) → 
     have h' : i < nv := h
     simpa [Prog.lower, Term.eval] using ⟨hU _ (Or.inl h'), hI _ (Or.inl h')⟩
   | .c q, _, _ => by simpa [Prog.lower, Term.eval] using PB.const (m := a) (μ.κ q)
+  | .lit q, _, _ => by simpa [Prog.lower, Term.eval] using PB.const (m := a) (q : ℝ)
+  | .mom b, _, _ => by simpa [Prog.lower, Term.eval] using PB.const (m := a) (m (p.gStage μ.dOut b))
+  | .map f e, h, hv => by
+    obtain ⟨h1, h2⟩ := Prog.eval_rd p μ U m r j gb nv hU hI e h (by simpa [Expr.vjpFree] using hv)
+    refine ⟨?_, fun ξ x => ?_⟩
+    · obtain ⟨C, hC⟩ := f.fn_abs
+      simpa only [Prog.lower, Term.eval] using PB.comp_bdd h1 f.fn_continuous hC
+    · simp only [Prog.lower, Term.eval, h2]
   | .act k e, h, hv => by
     obtain ⟨h1, h2⟩ := Prog.eval_rd p μ U m r j gb nv hU hI e h (by simpa [Expr.vjpFree] using hv)
     refine ⟨?_, fun ξ x => ?_⟩

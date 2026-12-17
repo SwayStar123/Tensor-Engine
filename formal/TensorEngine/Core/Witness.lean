@@ -48,7 +48,14 @@ def progConjuncts (c : Cert) : List (String × Bool × String) :=
      | .error e => ("compiles", false, e),
      ("gaussFwd", p.gaussFwd, "a forward instruction is not a Gaussian pre-activation through one map"),
      ("bwdOk", p.bwdAll, "a backward instruction fails Prog.bwdOk"),
-     ("fwdFresh", p.fwdAll, "a forward instruction fails Prog.fwdFresh")]
+     ("fwdFresh", p.fwdAll, "a forward instruction fails Prog.fwdFresh"),
+     ("gateFresh", p.gateFresh, "a backward VJP gate is not a fresh Gaussian pre-activation")]
+
+/-- `f` holds on the graph's program, if it compiles (`compiles` asks that it does). -/
+def onProg (c : Cert) (f : Prog → Bool) : Bool :=
+  match compile c with
+  | .ok p => f p
+  | .error _ => true
 
 /-- Each conjunct as `(name, holds, why not)`; one list, so what `answer` prints is what `all` conjoins. -/
 def conjuncts (c : Cert) : List (String × Bool × String) :=

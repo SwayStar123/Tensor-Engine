@@ -35,6 +35,7 @@ def Prog.firstUse (p : Prog) (k : Nat) : Bool := match p.instrs[k]? with
     matrix's only use in its orientation. The certificate's `plain` transform is momentum- and decay-free SGD (a trusted
     premise: the certificate carries no optimizer identity). -/
 def trainCheck (c : Cert) (p : Prog) : Except Refusal Unit := do
+  if !p.plain then throw "a norm's limit class is not yet decided"
   if let some k := (List.range p.instrs.length).find? (!p.firstUse ·) then throw s!"instruction {k}: shares its matrix"
   let some ro := p.params[p.scale]? | throw "no readout parameter"
   if let some q := (c.ops.filterMap (·.param)).find? fun q => !(p.mats.contains q || p.vecs.contains q || q == ro) then
@@ -104,6 +105,9 @@ def Prog.exprAt (t : Nat) (e : Expr) : Term :=
   | .vjp f dy x => .vjp f (Prog.exprAt t dy) (Prog.exprAt t x)
   | .add a b => .add (Prog.exprAt t a) (Prog.exprAt t b)
   | .mul a b => .mul (Prog.exprAt t a) (Prog.exprAt t b)
+  | .lit q => .lit q
+  | .mom _ => .lit 0   -- outside the training class (`Prog.plain`)
+  | .map f x => .smap f (Prog.exprAt t x)
   | .seed => .sum (.mul (.loss (.mul (.c p.scale) (p.yv d T t)))
       (addAll (.rowR p.vecs.length) (List.ofFn fun s : Fin t =>
         .mul (rate2 p.scale) (.mul (.loss (.mul (.c p.scale) (p.yv d T s))) (Prog.exprAt s p.readout)))))
@@ -156,27 +160,37 @@ def Expr.colGrad (ok : Nat → Bool) : Expr → Expr → Bool
   | _, .g j => ok j
   | _, _ => false
 
-/-- Step 1 moves forward instruction `k`'s input along a fresh direction when its matrix is trained: each G-var its
-    pre-activation reads has a trained matrix, or, reading only columns, the columns' common gradient is `colGrad`. -/
+/-- Step 1 moves input `x`'s pre-activation (leaves below `b`) along a fresh direction: each G-var it reads has a
+    trained matrix, or, reading only columns, the columns' common gradient is `colGrad`. -/
+def Prog.inFresh (x : Expr) (b : Nat) : Bool :=
+  match x.preArg.leaves p.params.length p.vecs.length b with
+  | none => false
+  | some l =>
+    if l.all (·.key.1) then
+      match l with
+      | .mul _ (.v v) :: _ => match p.vecGrad v with
+        | some (_, g) => x.colGrad p.bwdOk g && l.all fun y => match y with
+          | .mul (.c q) (.v w) => decide (p.vecGrad w = some (q, g))
+          | _ => false
+        | none => false
+      | _ => false
+    else l.all fun y => match y with
+      | .g j => (p.instrs[j]?).any fun ij => (p.useOf ij.mat true).isSome
+      | _ => true
+
+/-- Step 1 moves forward instruction `k`'s input along a fresh direction when its matrix is trained (`inFresh`). -/
 def Prog.fwdFresh (k : Nat) : Bool :=
   match p.instrs[k]? with
   | none => true
-  | some i =>
-    !(p.useOf i.mat true).isSome ||
-    match i.input.preArg.leaves p.params.length p.vecs.length k with
-    | none => false
-    | some l =>
-      if l.all (·.key.1) then
-        match l with
-        | .mul _ (.v v) :: _ => match p.vecGrad v with
-          | some (_, g) => i.input.colGrad p.bwdOk g && l.all fun x => match x with
-            | .mul (.c q) (.v w) => decide (p.vecGrad w = some (q, g))
-            | _ => false
-          | none => false
-        | _ => false
-      else l.all fun x => match x with
-        | .g j => (p.instrs[j]?).any fun ij => (p.useOf ij.mat true).isSome
-        | _ => true
+  | some i => !(p.useOf i.mat true).isSome || p.inFresh i.input k
+
+/-- Every backward VJP's gate reads a Gaussian, fresh pre-activation (`inFresh` of its map at it). -/
+def Prog.gateFresh : Bool :=
+  (List.range p.instrs.length).all fun j => match (p.instrs[j]?).map Instr.input with
+    -- `.act f x`: `inFresh` reads the pre-activation through `preArg` and the map through `colGrad`
+    | some (.vjp f _ x) => !decide (p.forward ≤ j) ||
+      x.gauss p.params.length p.vecs.length p.forward && p.inFresh (.act f x) p.forward
+    | _ => true
 
 /-- Every forward instruction passes `fwdFresh`. -/
 def Prog.fwdAll : Bool := (List.range p.forward).all p.fwdFresh

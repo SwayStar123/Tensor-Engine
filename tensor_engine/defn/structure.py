@@ -182,22 +182,38 @@ def transposed(out):
 
 @fact
 def projection(out):
-    """Identify the radial subtraction: a value divided by the root of its own reduced square."""
+    """Identify the radial subtraction: a value divided by the root of its own reduced square (`core`), times any
+    trailing Param or Const factors."""
     while _is(out, "mul") and isinstance(out.args[1], (Param, Const)):
         out = out.args[0]
-    if not _is(out, "mul", "div"):
+    found = core(out)
+    return None if found is None else found[1]
+
+
+@fact
+def core(t):
+    """(u, s, eps, clamped) of ``t`` = u / sqrt(s + eps) (``eps`` a `Const`) or u / max(sqrt s, eps) (``eps`` the
+    clamp's floor, 0 unclamped), ``s`` a `Red` of sq(u) on the same node u; mul and add operands in either order."""
+    if not _is(t, "mul", "div"):
         return None
-    x, divisor = out.args
-    if out.fn == "div" and _is(divisor, "clamp"):
-        divisor = divisor.args[0]
-    if not (_is(divisor, "sqrt", "sqrt0") if out.fn == "div" else _is(divisor, "rsqrt")):
-        return None
-    square = divisor.args[0]
-    if _is(square, "add") and isinstance(square.args[1], Const):
-        square = square.args[0]
-    if isinstance(square, Red) and _is(square.arg, "sq") and square.arg.args[0] is x:
-        return square
+    for u, root in (t.args,) if t.fn == "div" else (t.args, t.args[::-1]):
+        eps = 0.0
+        if t.fn == "div" and _is(root, "clamp"):
+            root, eps = root.args[0], root.attr
+        if not (_is(root, "sqrt", "sqrt0") if t.fn == "div" else _is(root, "rsqrt")):
+            continue
+        s = root.args[0]
+        if _statistic(s, u):
+            return u, s, eps, True
+        if t.fn == "mul" and _is(s, "add"):
+            for square, added in (s.args, s.args[::-1]):
+                if isinstance(added, Const) and _statistic(square, u):
+                    return u, square, added, False
     return None
+
+
+def _statistic(s, u) -> bool:
+    return isinstance(s, Red) and _is(s.arg, "sq") and s.arg.args[0] is u
 
 
 TABLE = "a fixed table's entries scale it (read at exponent 0: a buffer growing with width is not covered)"
@@ -323,10 +339,10 @@ def _fold(op, t):
     read at a typical layer holds (`base.OwnGains`' ``a.blocks``). A normalised step divides by its sum's RMS, read at
     the stream's scale (the state it updates)."""
     step, why = t.step, ()
-    if square := projection(step):
-        if step.args[0] is not square.arg.args[0] or not isinstance(t.stream, Input):
+    if projection(step):
+        if (found := core(step)) is None or not isinstance(t.stream, Input):
             return None
-        step, why = step.args[0], (NORMALISED_FOLD,)
+        step, why = found[0], (NORMALISED_FOLD,)
     lin = _linear(op, step)
     if lin is None:
         return None

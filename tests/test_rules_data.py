@@ -14,9 +14,9 @@ from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mon
 from tensor_engine.frontend import trace
 from tensor_engine.solve import eps_sized_for, evaluate
 from tensor_engine.errors import CertificateValidationError, DerivationError
-from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARITY, DEPTH_COHERENCE, EPS_DAMPED_ONSET,
-                                       GROWN_MAP_NEAR_IDENTITY, Beta, Checked, Coherence, DataLaw, Decided, Decision,
-                                       GradientScale, UNIT_BASE_RATIOS, Verdict)
+from tensor_engine.assumptions import (AT_LEAST_ONE_STEP, DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARITY, DEPTH_COHERENCE,
+                                       EPS_DAMPED_ONSET, GROWN_MAP_NEAR_IDENTITY, PER_SAMPLE_NOISE, Beta, Checked,
+                                       Coherence, DataLaw, Decided, Decision, GradientScale, UNIT_BASE_RATIOS, Verdict)
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.crossover import DIAGNOSTIC_CROSSOVER_CONSTANT, FLOORED_DIVISOR
 from tensor_engine.param_geometry import is_matrix, is_vector
@@ -82,8 +82,9 @@ def test_training_assumptions_reach_rules_export():
     training = TrainingScale()
     rules = parameterize(derivation, ADAM, training=training)
     assumptions = next(iter(rules.values())).assumes
-    assert assumptions[0] == ISO_HORIZON
-    assert assumptions[1].name == "two-moment dominance"
+    # every schedule answer reads K = D/B and the batch noise (`sde.schedule`), then its response source's premises
+    assert assumptions[:3] == (AT_LEAST_ONE_STEP, PER_SAMPLE_NOISE, ISO_HORIZON)
+    assert assumptions[3].name == "two-moment dominance"
     data = export_rules(derivation, rules, optimizer=ADAM, training=training,
                         base_sizes={"width": 32, "batch": 8, "tokens": 1024})
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -603,7 +604,10 @@ def test_stated_evidence_and_decided_obligations_round_trip(monkeypatch):
     decided = (Decided("o", Decision.BOUNDED, "a sound bound"), Decided("p", Decision.FAILED, "no bound"))
     derivation = replace(derivation, decided=decided)
     data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM, base_sizes={"width": 32})
-    assert load_rules(json.loads(json.dumps(data))).derivation_decided == decided
+    # the export carries the records of the derivation sized for its optimizer, as `parameterize` reads it
+    sized = eps_sized_for(derivation, ADAM).decided
+    assert sized[:2] == decided
+    assert load_rules(json.loads(json.dumps(data))).derivation_decided == sized
 
 
 def test_malformed_rational_names_coefficient():

@@ -30,10 +30,12 @@ lemma rate_of_large {α : Type*} [MeasurableSpace α] {μ : Measure α} [IsProba
 terminal scalars are within `ν^(-κ) (size/r)^cc` of their limits except on probability `K' / ν^s`. The constants `cc`,
 `c₀`, `C₀` depend on the program, the class, the family with its radius and the envelope, `K'` also on `s`, and none
 on `κ` or on the observables. -/
-theorem dyck_rate_uniform {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h : Admissible U K)
-    (hI : InactiveRadius U K N r) (htime : ∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K) (a : C) (A : ℝ) (q e : ℕ) :
+theorem dyck_rate_uniform {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h : Admissible U K) (hp : PolyMaps U)
+    (hI : InactiveRadius U K N r) (hb : JetBoxes U K N r) {S₀ : Set (Row L)}
+    (hS₀ : ∀ i, Metric.closedBall (thetaStar U (N i) K) (r i) ⊆ S₀) (htime : ∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K)
+    (a : C) (A : ℝ) (q e : ℕ) :
     ∃ (cc c₀ : ℕ) (C₀ : ℝ), 0 < C₀ ∧ ∀ s : ℕ, ∃ K' : ℝ, ∀ κ : ℝ, 0 < κ → κ < 1 / 8 →
-      ∀ F : ι → Observable K L, (∀ j, PolyJetBy A q e fun u θ => F j (u, θ)) → ∀ i : ι,
+      ∀ F : ι → Observable K L, (∀ j, PolyJetBy A q e S₀ fun u θ => F j (u, θ)) → ∀ i : ι,
       2 ≤ (minDim (N i).val : ℝ) → (size U K (N i) / r i) ^ c₀ ≤ √(minDim (N i).val : ℝ) / C₀ →
       matsLaw M (Width (N i)) {W | (minDim (N i).val : ℝ) ^ (-κ) * (size U K (N i) / r i) ^ cc ≤
           |U.skeleton.average .input (N i) a (F i) W - U.skeleton.realLimit (moving U (N i)) a (F i)| ∨
@@ -42,15 +44,15 @@ theorem dyck_rate_uniform {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ}
         ENNReal.ofReal (K' / (minDim (N i).val : ℝ) ^ s) := by
   let P : Finset (Fin K) → Type := fun Z => {i : ι // ∀ j : Fin K, pivot U (N i) j = 0 ↔ j ∈ Z}
   have hZ : ∀ Z : Finset (Fin K), ∃ (cc c₀ : ℕ) (C₀ : ℝ), 0 < C₀ ∧ ∀ s : ℕ, ∃ K' : ℝ, ∀ κ : ℝ, 0 < κ → κ < 1 / 8 →
-      ∀ F : P Z → Observable K L, (∀ j, PolyJetBy A q e fun u θ => F j (u, θ)) → ∀ i : P Z,
+      ∀ F : P Z → Observable K L, (∀ j, PolyJetBy A q e S₀ fun u θ => F j (u, θ)) → ∀ i : P Z,
       2 ≤ (minDim (N i.val).val : ℝ) → (size U K (N i.val) / r i.val) ^ c₀ ≤ √(minDim (N i.val).val : ℝ) / C₀ →
       matsLaw M (Width (N i.val)) {W | (minDim (N i.val).val : ℝ) ^ (-κ) * (size U K (N i.val) / r i.val) ^ cc ≤
           |U.skeleton.average .input (N i.val) a (F i) W - U.skeleton.realLimit (moving U (N i.val)) a (F i)| ∨
         (minDim (N i.val).val : ℝ) ^ (-κ) * (size U K (N i.val) / r i.val) ^ cc ≤
           ‖U.skeleton.parameters .input (N i.val) K W - thetaStar U (N i.val) K‖} ≤
         ENNReal.ofReal (K' / (minDim (N i.val).val : ℝ) ^ s) := fun Z => by
-    refine fb_rate_core (N := fun i : P Z => N i.val) (r := fun i => r i.val) h
-      ⟨fun i => hI.pos _, fun i => hI.dead _⟩
+    refine fb_rate_core (N := fun i : P Z => N i.val) (r := fun i => r i.val) h hp
+      ⟨fun i => hI.pos _, fun i => hI.dead _⟩ (hb.comap Subtype.val) (fun i => hS₀ i.val)
       htime (fun j hj => ?_) a A q e
     · intro _
       by_cases hm : (⟨j, hj⟩ : Fin K) ∈ Z
@@ -91,18 +93,20 @@ theorem dyck_rate_uniform {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ}
 
 /-- Along profiles with `ν → ∞` and size `ν^o(1)` the average of every observable under the envelope tracks at every
 tolerance and order, with `K'` depending on the program, the class, the envelope and the order alone (P483 §16.2). -/
-theorem dyck_rate_subpoly {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h : Admissible U K)
-    (hI : InactiveRadius U K N r) (htime : ∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K) (a : C) (A : ℝ) (q e s : ℕ) :
+theorem dyck_rate_subpoly {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h : Admissible U K) (hp : PolyMaps U)
+    (hI : InactiveRadius U K N r) (hb : JetBoxes U K N r) {S₀ : Set (Row L)}
+    (hS₀ : ∀ i, Metric.closedBall (thetaStar U (N i) K) (r i) ⊆ S₀) (htime : ∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K)
+    (a : C) (A : ℝ) (q e s : ℕ) :
     ∃ K' : ℝ, ∀ {l : Filter ι},
       Tendsto (fun i => (minDim (N i).val : ℝ)) l atTop →
       (∀ δ : ℝ, 0 < δ → ∀ᶠ i in l, size U K (N i) / r i ≤ (minDim (N i).val : ℝ) ^ δ) → ∀ {ε : ℝ}, 0 < ε →
-      ∀ᶠ i in l, ∀ F : ι → Observable K L, (∀ j, PolyJetBy A q e fun u θ => F j (u, θ)) →
+      ∀ᶠ i in l, ∀ F : ι → Observable K L, (∀ j, PolyJetBy A q e S₀ fun u θ => F j (u, θ)) →
         matsLaw M (Width (N i))
           {W | ε ≤ |U.skeleton.average .input (N i) a (F i) W -
             U.skeleton.realLimit (moving U (N i)) a (F i)| ∨
             ε ≤ ‖U.skeleton.parameters .input (N i) K W - thetaStar U (N i) K‖} ≤
           ENNReal.ofReal (K' / (minDim (N i).val : ℝ) ^ s) := by
-  obtain ⟨cc, c₀, C₀, hC₀, H⟩ := dyck_rate_uniform h hI htime a A q e
+  obtain ⟨cc, c₀, C₀, hC₀, H⟩ := dyck_rate_uniform h hp hI hb hS₀ htime a A q e
   obtain ⟨K', hK'⟩ := H s
   refine ⟨K', fun {l} hν hρ {ε} hε => ?_⟩
   set δ : ℝ := 1 / (32 * ((c₀ + cc : ℕ) + 1)) with hδ

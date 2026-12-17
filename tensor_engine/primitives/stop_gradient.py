@@ -14,9 +14,9 @@ from dataclasses import replace
 
 from ..objectives import CROSS_ENTROPY
 from ..graph import DENSE, Graph, Tensor
-from ..lipschitz import scaled
 from ..overlap import Carry, Role
 from ..defn import pointwise, term
+from ..defn.surface import Surface
 from ..defn import rules as exponents
 from .base import KEPT, BaseValue, Dependence, Primitive, Sums
 
@@ -37,6 +37,7 @@ class StopGradient(BaseValue, Primitive):
         return bases[0]                     # the identity forward
 
     builders = ("stop_gradient",)
+    surface = Surface("tensor_engine.primitives.stop_gradient:stop_gradient", tensors=("x",))
 
     def defn(self, op):
         x, = pointwise.inputs(op)
@@ -90,12 +91,6 @@ class StopGradient(BaseValue, Primitive):
         return step.constants[0]
 
     # ----- execution -------------------------------------------------------------------------------------------------
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        return scaled(xs[0])                          # the identity forward
-
     def scalar_function(self, op):
         return ()
 
@@ -106,15 +101,6 @@ class StopGradient(BaseValue, Primitive):
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.detach(xs[0], name)       # the same series; nothing is recorded, so no gradient reaches xs[0]
-
-    # ----- frontend --------------------------------------------------------------------------------------------------
-    def traced(self):
-        return (stop_gradient,)
-
-    def trace(self, builder, node, args):
-        from ..frontend import Value
-        x = args[0]
-        return Value(builder.g.stop_gradient(x.tensor, node.name), list(x.axes))
 
     # ----- validation ------------------------------------------------------------------------------------------------
     def conformance_case(self):

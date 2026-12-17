@@ -70,6 +70,9 @@ theorem Prog.ev_facK (e : ℕ → ℝ) (he : ∀ q, 0 ≤ e q) (tg : ℕ → ℝ
   | v i => intro h; simp [Expr.homog] at h
   | c q => intro h; simp [Expr.homog] at h
   | seed => intro h; simp [Expr.homog] at h
+  | lit q => intro h; simp [Expr.homog] at h
+  | mom b => intro h; simp [Expr.homog] at h
+  | map f y _ => intro h; simp [Expr.homog] at h
   | vjp k dy y _ _ => intro h; simp [Expr.homog] at h
   | add a c _ _ => intro h; simp [Expr.homog] at h
   | mul a c _ _ =>
@@ -156,8 +159,8 @@ theorem Prog.ev_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (hh 
           by_cases hy : y < j
           · simpa [hy] using (Prog.gainK_pos p he y).le
           · simp [hy]) hhom hb' x
-    have e1 := Prog.ev_g p (μ.scaleκ e) W hG hk hmM hb i
-    have e2 := Prog.ev_g p μ W hG hk hmM hb i
+    have e1 := Prog.ev_g p (μ.scaleκ e) W hG.wf hk hmM hb i
+    have e2 := Prog.ev_g p μ W hG.wf hk hmM hb i
     rw [ite_eq_right hnf] at e1 e2
     have hκ : (μ.scaleκ e).κ sc * (1 / Real.sqrt n) = e sc * (μ.κ sc * (1 / Real.sqrt n)) :=
       mul_assoc _ _ _
@@ -210,14 +213,18 @@ theorem Prog.cot_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (hh
       cases hl : xx.leaves p.params.length p.vecs.length p.forward with
       | none => simp [Expr.gauss, hl] at hx
       | some l => exact Expr.leaves_below hl
+    have hpl : xx.plain = true := by
+      cases hl : xx.leaves p.params.length p.vecs.length p.forward with
+      | none => simp [Expr.gauss, hl] at hx
+      | some l => exact Expr.leaves_plain hl
     have hxν : p.ev ((μ.scaleκ e).unit v) W xx i = xx.facK e (p.gainK e) * p.ev μ W xx i :=
       (Prog.ev_unit_expr (μ := μ.scaleκ e) v W (Prog.fwd_unit (μ := μ.scaleκ e) hG v W)
-        (fun x' hx' i' => Prog.exec_v_unit (μ := μ.scaleκ e) v W (Prog.vecs_lt_vectors hx') i') hb i).trans
+        (fun x' hx' i' => Prog.exec_v_unit (μ := μ.scaleκ e) v W (Prog.vecs_lt_vectors hx') i') hb hpl i).trans
         (Prog.ev_facK e (fun q => (he q).le) (p.gainK e) W (fun j hj x => Prog.ev_gainK hG he hh W j hj x)
           (fun j => (Prog.gainK_pos p he j).le) hc hb i)
     have hxμ : p.ev (μ.unit v) W xx i = p.ev μ W xx i :=
       Prog.ev_unit_expr v W (Prog.fwd_unit hG v W)
-        (fun x' hx' i' => Prog.exec_v_unit v W (Prog.vecs_lt_vectors hx') i') hb i
+        (fun x' hx' i' => Prog.exec_v_unit v W (Prog.vecs_lt_vectors hx') i') hb hpl i
     have hpos := Expr.facK_pos he (Prog.gainK_pos p he) xx
     have hdy := Prog.base_gainK hG W v hok hx.1 hd i
     refine (Prog.ev_vjp p ((μ.scaleκ e).unit v) W Kernel.relu dy xx i).trans <|
@@ -265,8 +272,8 @@ theorem Prog.bwd_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (W 
       mul_assoc _ _ _
     have hgk : p.gainK e j = e sc * e'.facK e (fun i => if h : i < j then p.gainK e i else 1) := by
       rw [Prog.gainK, hk]
-    have e1 := Prog.ev_g p ((μ.scaleκ e).unit v) W hG hk hmM hb i
-    have e2 := Prog.ev_g p (μ.unit v) W hG hk hmM hb i
+    have e1 := Prog.ev_g p ((μ.scaleκ e).unit v) W hG.wf hk hmM hb i
+    have e2 := Prog.ev_g p (μ.unit v) W hG.wf hk hmM hb i
     rw [ite_eq_left (by simpa using hfw)] at e1 e2
     refine e1.trans ((congrArg (fun f => Ops.linearT f (blk W ⟨m, hmM⟩)
       (fun x => p.ev ((μ.scaleκ e).unit v) W e' x) i) hκ).trans
@@ -320,11 +327,11 @@ theorem bwdLimitOps_lift {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ
     (hs : ∀ k, CvI I (matsLaw (p.matrices μ)) (fun n W => μ.loss (fun r' => κ' n p.scale *
       p.out (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) r') k) (sinf k)) :
     ∃ g t, c.ops[i]? = some g ∧ g.ins = [t] ∧ BwdLift (I := I) p μ κ' η' τ e t := by
-  obtain ⟨-, -, -, -, g, t, r, hg, hins, hfind, hrow⟩ := bwdLimitOps_row hc hi
+  obtain ⟨hU, -, -, -, g, t, r, hg, hins, hfind, hrow⟩ := bwdLimitOps_row hc hi
   obtain ⟨g', t', hg', hins', K, hK, hKpos⟩ := bwdLimitOps_gram hc hi μ hκ hI
   obtain rfl : g' = g := Option.some.inj (hg'.symm.trans hg)
   obtain rfl : t' = t := List.singleton_inj.1 (hins'.symm.trans hins)
-  have hG := compile_good c p hc
+  have hG := compile_good c p hc (Prog.unshared_plain hU)
   refine ⟨g', t', hg, hins, r, hfind, fun n => Expr.facK_pos (hcl.pos n) (Prog.gainK_pos p (hcl.pos n)) _, ?_⟩
   set F : ℕ → ℝ := fun n => r.expr.facK (e n) (p.gainK (e n)) with hF
   set S : ∀ n, (Idx (p.matrices μ) n → ℝ) → Fin μ.dOut → ℝ := fun n W k =>
@@ -335,10 +342,10 @@ theorem bwdLimitOps_lift {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ
         ∑ k, (F n * S n W k) * p.val (μ.unit (Pi.single k 1)) W t' true x := fun n W x => by
     have h1 : p.val (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) t' true x =
         p.val (μ.scaleκ (e n)) W t' true x :=
-      Prog.sgd_val (μ := μ.scaleκ (e n)) hc (τ n) (hcl.κ n) (hcl.η n) W 0 t' true x
+      Prog.sgd_val (μ := μ.scaleκ (e n)) hc (Prog.unshared_plain hU) (τ n) (hcl.κ n) (hcl.η n) W 0 t' true x
     have h4 : ∀ k : Fin μ.dOut, p.gradAt (μ.scaleκ (e n)) W k = S n W k := fun k =>
       congrArg (fun a => μ.loss a k) (funext fun r' =>
-        (Prog.sgd_out (μ := μ.scaleκ (e n)) hc (τ n) (hcl.κ n) (hcl.η n) W 0 r').symm)
+        (Prog.sgd_out (μ := μ.scaleκ (e n)) hc (Prog.unshared_plain hU) (τ n) (hcl.κ n) (hcl.η n) W 0 r').symm)
     refine h1.trans ((Prog.val_seed_linear (μ := μ.scaleκ (e n)) hG hfind hrow W x).trans
       (Finset.sum_congr rfl fun k _ => ((congrArg₂ (· * ·) (h4 k)
         (Prog.val_gainK hG (hcl.pos n) hfind hrow W (Pi.single k 1) x)).trans (by ring))))
@@ -417,7 +424,7 @@ theorem Prog.out_cv (h : p.Env μ) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ}
     simp only [Term.eval, coord, hy, dite_true, hm, zero_mul, integral_zero]
   refine CvI.congr (fun n W => ?_) (CvI.congr_lim conv hlim)
   have hmy : coord (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).moment (p.denote μ).K b n W)
-      (p.yStage μ.dOut r) = p.out μ W r := Prog.moment_y p μ W h.good r.2
+      (p.yStage μ.dOut r) = p.out μ W r := Prog.moment_y p μ W h.good.wf r.2
   refine (congrArg (fun a => (∑ _i : Fin n, a * μ.κ p.scale) / n) hmy).trans ?_
   rcases Nat.eq_zero_or_pos n with rfl | hn
   · simp [Prog.out]
@@ -453,15 +460,15 @@ theorem bwdLimitOps_lift_bounded {c : Cert} {p : Prog} (hc : compile c = .ok p) 
   have hK' := hK
   simp only [Prog.kinkFree, Bool.and_eq_true] at hK'
   have env : p.Env μ :=
-    ⟨hU, hK'.1.1.1, hK'.1.1.2, compile_good c p hc, hκ, hℓ, Prog.noKink (μ := μ) hU hK hκ, hne _⟩
+    ⟨hU, hK'.1.1.1, hK'.1.1.2, compile_good c p hc (Prog.unshared_plain hU), hκ, hℓ, Prog.noKink (μ := μ) hU hK hκ, hne _⟩
   refine bwdLimitOps_lift_logits hc hi μ hμ hκ hI hcl fun r => ?_
-  have hG := compile_good c p hc
+  have hG := compile_good c p hc (Prog.unshared_plain hU)
   have key : ∀ (n : ℕ) (W : Idx (p.matrices μ) n → ℝ), κ' n p.scale *
       p.out (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) r =
       (e n p.scale * p.readout.facK (e n) (p.gainK (e n))) * (μ.κ p.scale * p.out μ W r) := fun n W => by
     have h1 : κ' n p.scale * p.out (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) r =
         (μ.scaleκ (e n)).κ p.scale * p.out (μ.scaleκ (e n)) W r :=
-      Prog.sgd_out (μ := μ.scaleκ (e n)) hc (τ n) (hcl.κ n) (hcl.η n) W 0 r
+      Prog.sgd_out (μ := μ.scaleκ (e n)) hc (Prog.unshared_plain hU) (τ n) (hcl.κ n) (hcl.η n) W 0 r
     refine h1.trans ?_
     rw [Prog.out_gainK hG (hcl.pos n) hh hro W r]
     show e n p.scale * μ.κ p.scale * _ = _

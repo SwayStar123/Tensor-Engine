@@ -23,9 +23,10 @@ from tensor_engine.model_zoo.models import dropout_stack, hourglass, mlp_with_po
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import _LPContext, evaluate
-from tensor_engine.assumptions import Assumptions, NotMaximal, Propagation
+from tensor_engine.assumptions import Assumptions, Checked, NotMaximal, Propagation
 from tests.cached import cache
-from tests.test_held_rules import crossed_fans
+from tests.test_held_rules import clt_writes, crossed_fans
+from tests.test_regimes import _exempt
 
 N, L = Mono.of(width=1), Mono.of(depth=1)
 AXES = ("width", "depth", "batch", "tokens")
@@ -238,14 +239,26 @@ def _routed_block(score_scale: Mono) -> Graph:
     return g
 
 
-def test_a_routed_block_with_small_scores_reads_them_at_their_scale():
+# the router's own update sums over the positions selecting each expert, whose effective count enters its gain
+# negatively: that role's rows are upper_only (`claims.routing`), so the attained re-run drops it (`solve._role_gaps`)
+ROUTED_OWN_UPDATE = tuple(("linear", "delta", "routed_effective_positions", term, "factor+gain+mu+x0")
+                          for term in (0, 1))
+
+
+def test_a_routed_block_with_small_scores_reads_them_at_their_scale(monkeypatch):
     """The normaliser divides by the scores (width^-1 here): the LP reads their exact scale and the derivation settles.
-    Its attained Theta(1) change makes the read nondegenerate although its init scale vanishes."""
-    d = derive_for(_routed_block(-N), ADAM)
-    assert (d.params["W_router"].sigma, d.params["W_router"].mu) == (-N, -N)
-    assert d.delta["routed"] == ONE
-    assert d.forward["W_router"] == N * Fraction(-1, 2) and d.trained("W_router") == ONE
-    read = next(read for read in d.reads if read.op == "gate")
+    The router's own update unattained (`ROUTED_OWN_UPDATE`), the read rests on its vanishing init: unknown, its
+    desideratum unmet. Read attained, its Theta(1) change makes the read nondegenerate."""
+    def derived():
+        d = derive_for(_routed_block(-N), ADAM)
+        assert (d.params["W_router"].sigma, d.params["W_router"].mu) == (-N, -N)
+        assert d.delta["routed"] == ONE
+        assert d.forward["W_router"] == N * Fraction(-1, 2) and d.trained("W_router") == ONE
+        return d, next(read for read in d.reads if read.op == "gate")
+    d, read = derived()
+    assert d.regimes()[read] == "unknown" and set(d.unmet()) == {"conflict", "nondegenerate"}
+    _exempt(monkeypatch, *ROUTED_OWN_UPDATE)
+    d, read = derived()
     assert d.regimes()[read] is None and d.unmet() == {}
 
 
@@ -355,9 +368,13 @@ def test_a_step_growing_with_the_gradient_keeps_the_init_reading(gradient_scale)
     assert names["streams not read at their start's change"] == ("mid",)
 
 
-def test_a_diagonal_that_floated_a_held_init_does_not_certify_the_held_rules():
-    """merge's init floats on the (inner, outer) diagonal but is held in the component that joins depth
-    (init_independent_of): that diagonal's searches are dropped, so the rules derive without the held-init retry."""
+def test_a_diagonal_that_floated_a_held_init_does_not_certify_the_held_rules(monkeypatch):
+    """merge's init floats on the (inner, outer) diagonal (`clt_writes`) but is held in the component that joins depth
+    (init_independent_of): that diagonal's searches are dropped, so the rules derive without the held-init retry. As
+    shipped it floats nowhere: its depth-free joint rule is certified and nothing is held."""
+    d = derive_for(readout_into_stack(final_norm=True), SGD, init_independent_of=("depth",))
+    assert d.coupled["sigma[merge]"].kind is Checked.CERTIFIED and not d.joint_optimality_unchecked
+    clt_writes(monkeypatch)
     d = derive_for(readout_into_stack(final_norm=True), SGD, init_independent_of=("depth",))
     assert d.unresolved == [] and "mu[mid.down]" in d.coupled and d.params["merge"].sigma == Mono.of(outer=-1)
     assert not [note for note in d.joint_optimality_unchecked if "does not reproduce its certificates" in note.reason]
@@ -387,8 +404,10 @@ def test_evaluate_derives_the_grown_starts_of_a_parameterization():
     assert e.unresolved == [] and e.assumptions.grown_starts == ("mid",)
 
 
-def test_a_crossed_fan_held_by_an_init_independent_axis_is_reported():
-    """merge's init may not depend on ``depth``; on rays along it the crossed fan is held and the derivation says so."""
+def test_a_crossed_fan_held_by_an_init_independent_axis_is_reported(monkeypatch):
+    """merge's init may not depend on ``depth``; on rays along it the crossed fan (floating there, `clt_writes`) is held
+    and the derivation says so."""
+    clt_writes(monkeypatch)
     d = derive_for(readout_into_stack(), ADAM, Assumptions(grown_starts=()), init_independent_of=("depth",))
     assert d.params["merge"].sigma == Mono.of(outer=-1)
     assert any(note.reason.startswith("sigma[merge]: a crossed fan's init, held on the rays along depth")
@@ -773,18 +792,30 @@ def test_dividing_only_by_attained_forward_terms_is_not_stated(monkeypatch):
     assert stated.at == ("n1",)
 
 
+def _lerp_divisors(weight_scale, orthogonal):
+    """The attained-divisor statements of a lerp of x with a strictly subleading end: a fresh weight's image of x
+    (orthogonal to it) or a scale of x itself."""
+    g = Graph()
+    fixed = g.dim("fixed")
+    x = g.input("x", fixed)
+    small = g.scale(g.linear(x, fixed, "W") if orthogonal else x, -N, "small")
+    mixed = g.lerp(x, small, "mixed", "weight", dims=())
+    g.loss(g.norm(mixed, "read_divisor", gain=False))
+    derivation = derive_for(g, ADAM, init={"weight": weight_scale})
+    assert derivation.forward["mixed"] == ONE
+    return [s.at for s in derivation.stated if s.family == "attained divisors"]
+
+
 @pytest.mark.parametrize("weight_scale", [-N, ONE], ids=["strictly_subleading", "tied"])
 def test_lerp_upper_only_alternative_does_not_poison_an_attained_envelope(weight_scale):
     """A dormant or tied upper-only alternative does not make the selected lerp scale unattained."""
-    g = Graph()
-    x = g.input("x", g.dim("fixed"))
-    small = g.scale(x, -N, "small")
-    mixed = g.lerp(x, small, "mixed", "weight", dims=())
-    g.loss(g.norm(mixed, "read_divisor", gain=False))
+    assert _lerp_divisors(weight_scale, orthogonal=True) == []
 
-    derivation = derive_for(g, ADAM, init={"weight": weight_scale})
-    assert derivation.forward["mixed"] == ONE
-    assert all(s.family != "attained divisors" for s in derivation.stated)
+
+@pytest.mark.parametrize("weight_scale", [-N, ONE], ids=["strictly_subleading", "tied"])
+def test_lerp_lower_needs_orthogonal_ends(weight_scale):
+    """Correlated ends leave `lerp_lower`'s premise unmet: the divisor is stated."""
+    assert _lerp_divisors(weight_scale, orthogonal=False) == [("mixed",)]
 
 
 def test_identical_envelopes_compare_without_semantic_reduction(monkeypatch):

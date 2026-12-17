@@ -48,7 +48,7 @@ lemma hatIntegral_empty (c : Fin j → ℝ) (s : ℝ) (Ż : Row j → ℝ)
 
 section Level
 
-variable (h : Reusable U K)
+variable (h : FreeReusable U K)
 include h
 
 lemma polyBounded_line {D : Finset (Fin k) → Row k → Row k → ℝ} (hk : k ≤ K) (hD : HOsc A p w D) (s : Row k)
@@ -169,7 +169,7 @@ end Last
 
 section Chain
 
-variable (h : Reusable U K)
+variable (h : FreeReusable U K)
 include h
 
 omit h [Fintype C] [Nonempty C] in
@@ -260,7 +260,7 @@ end Chain
 
 section Dual
 
-variable (h : Reusable U K)
+variable (h : FreeReusable U K)
 include h
 
 /-- The cancellation of `Y_t R` for a test `R` of the row, for one position and one degree. -/

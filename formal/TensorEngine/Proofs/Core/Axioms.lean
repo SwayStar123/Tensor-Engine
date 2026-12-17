@@ -7,8 +7,8 @@ import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
+import TensorEngine.Proofs.Core.NetsorGate
 import TensorEngine.Proofs.Core.NetsorRowTie
-import TensorEngine.Proofs.Core.NetsorTrainPivots
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.Parity
@@ -28,6 +28,7 @@ import TensorEngine.Proofs.Core.Solver
 import TensorEngine.Proofs.Core.StepBound
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Term
+import TensorEngine.Proofs.Core.TermEval
 import TensorEngine.Proofs.Core.Ties
 import TensorEngine.Proofs.Core.TimeProgramPremises
 import TensorEngine.Proofs.Core.TimeStep
@@ -59,6 +60,7 @@ namespace TensorEngine.Core
 #print axioms Scalar.affinity_sound
 #print axioms Scalar.plain_sound
 #print axioms Scalar.Sample.atInit_passes
+#print axioms Scalar.Sample.liveSlots_dead
 #print axioms Scalar.multiplicities_sound
 #print axioms Scalar.uniform_sound
 #print axioms Scalar.resolve_sound
@@ -272,12 +274,19 @@ end TensorEngine.Core.Product
 namespace TensorEngine.Core.Netsor
 
 #print axioms compile_sound
+#print axioms compile_wf
+#print axioms Prog.normGain_ev
 #print axioms Prog.rows_converge
 #print axioms train_sound
 #print axioms train_out_sound
 #print axioms Prog.delta_spec
 #print axioms train_converge
 #print axioms Prog.pivots
+#print axioms DTerm.hasFDerivAt_vjp
+#print axioms rmsnormVjp_adjoint
+#print axioms layernormVjp_adjoint
+#print axioms rmsGain_vjp
+#print axioms layerGain_vjp
 #print axioms Prog.noKink
 #print axioms Prog.lower_gain
 #print axioms Prog.ev_gain
@@ -291,6 +300,8 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.train_pivots
 #print axioms Prog.rateNondeg_of_sign
 #print axioms Prog.rateNondeg_of_single
+#print axioms Prog.rateOk_of_sign
+#print axioms Prog.pre1_lead
 #print axioms bwdLimitOps_cv
 #print axioms bwdLimitOps_sound
 #print axioms Prog.bwd_linear
@@ -340,6 +351,26 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.sgd_val
 #print axioms Prog.sgd_out
 
+#print axioms cellLead_null
+#print axioms cellLead_pos
+#print axioms lin_null_iff
+#print axioms cells_null
+#print axioms cells_noAtom
+#print axioms cells_pos
+#print axioms cells_ne_pos
+#print axioms cells_equiv
+#print axioms cellLead_ne
+#print axioms Prog.lower_omits
+#print axioms Prog.fwd0_omits
+#print axioms Prog.fwdFree_ro
+#print axioms Prog.ro_omits
+#print axioms Prog.lin0
+#print axioms Prog.pre0_noAtom
+#print axioms Prog.pre0_gate
+#print axioms Prog.train0_noKink
+#print axioms Prog.fwd1_repeat
+#print axioms Prog.gateOpen
+#print axioms Prog.gateFresh_refuses
 end TensorEngine.Core.Netsor
 
 namespace TensorEngine.Programs.GenX.NonSmooth
@@ -567,6 +598,18 @@ namespace TensorEngine.Core.Term
 #print axioms stride_not_covered
 #print axioms other_position
 
+#print axioms Valued.held_hasDerivAt
+#print axioms Valued.vjp_hasDerivAt_nodes
+#print axioms Valued.vjp_hasDerivAt
+#print axioms Valued.vjp_hasDerivAt_eval
+#print axioms Valued.vjpInput_hasDerivAt
+#print axioms Valued.vjpLeaf_hasDerivAt
+#print axioms pair_pull
+#print axioms boxMax_eq
+#print axioms Fn.hasDerivAt
+#print axioms Valued.held_fixed
+#print axioms boxSum_filter
+#print axioms Valued.send_moved
 end TensorEngine.Core.Term
 
 namespace TensorEngine.Core.Mehler

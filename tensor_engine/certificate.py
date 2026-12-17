@@ -27,15 +27,16 @@ from . import core, measurable, overlap, primitives, rules, solve
 from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
 from .defn.memo import term_for
+from .defn.netsor_row import row_term
 from .defn.scalar import guarded
 from .defn.structure import op_position_moves
 from .desiderata import lazy_along
 from .exponents import Mono, Var
 from .graph import Op
 from .lp import Inexact, Polyhedron, bounding_dual, dual_value
-from .onset import gradient_reach, zero_at_init, zero_init_params
+from .onset import gradient_cuts, gradient_reach, zero_at_init, zero_init_params
 from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw, unknown_value
-from .provenance import drawn, limit_square
+from .provenance import limit_square
 from .provenance import local_sources
 from .roles import blocks, stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, group, mono, monos, op_fields, param_fields, token, untoken
@@ -107,10 +108,18 @@ def _param_sums(op) -> bool:
 
 
 def _law(op, zero_params: frozenset[str]) -> str:
-    """How the op's parameter is initialised: `zero`, `gaussian` (an i.i.d. draw: the engine's default law, a stated
-    premise of the certificate, not a fact it proves) or `undrawn` (a constant or kept tensor); `-` without a parameter."""
+    """How the op's parameter starts: `zero`; `const` (one known value: a constant start); `gaussian` (an i.i.d.
+    zero-mean draw: the engine's default law, a stated premise of the certificate, not a fact it proves); `undrawn`
+    (anything else: a kept or pretrained tensor); `-` without a parameter."""
     p = op.param
-    return "-" if p is None else "zero" if p.name in zero_params else "gaussian" if drawn(p) else "undrawn"
+    if p is None:
+        return "-"
+    if p.name in zero_params:
+        return "zero"
+    if p.pretrained is not None:
+        return "undrawn"
+    constant = p.init_law == "const" or p.init_law is None and primitives.of(op).constant_param
+    return "const" if constant else "gaussian" if p.init_law in (None, "normal") else "undrawn"
 
 
 def _loss_law(graph, op) -> tuple[str, str]:
@@ -169,11 +178,13 @@ def stream_lines(graph) -> list[str]:
 def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params: frozenset[str],
                 zeros: dict[str, bool]) -> list[str]:
     """Bound graph IR (`Core/CertData.lean`'s `op`, `stream` and `var` lines): per op the fields the core's decisions
-    read (`Core/{Coherence,Slices,Overlap,Gradient,NetsorLimit}.lean`; each key names its source where set), then each repeated
+    read (`Core/{Coherence,Slices,Overlap,Gradient,NetsorLimit}.lean`; each key names its source where set; `dt` is the op's
+    term as the row `Core/NetsorTerm.lean` compiles, trusted like `law`), then each repeated
     block and each LP variable's kind and owner."""
     lines = []
     maps, mapped = stream_maps(graph), graph.fixed_inits
     gradients, live_uses = gradient_reach(graph)
+    ignored, cuts = gradient_cuts(graph)
     inputs, own = solve.copy_cut_sites(graph, a)
     losses = {t.name for t in graph.loss_inputs}
     for i, op in enumerate(graph.ops):
@@ -189,12 +200,16 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 "addends": "1" if (primitives.of(op).sums_operands and op.param is None) or primitives.of(op).adds_param
                            else "0",
                 "loss": "1" if op.output.name in losses else "0",
-                "sends": ";".join("0" if stopped or op.output.name not in gradients else "1"
-                                  for stopped in backward_cuts(op)[0]) or "-",
+                **(dict(ign="1" if op.output.name in ignored else "0",
+                        cut=";".join("p" if s == PARAM else str(s) for s in sorted(cuts[op.output.name], key=str)) or "-")
+                   if term_for(primitives.of(op), op) is not None else
+                   dict(sends=";".join("0" if stopped or op.output.name not in gradients else "1"
+                                       for stopped in backward_cuts(op)[0]) or "-",
+                        live="1" if op.output.name in live_uses else "0")),
                 "csum": "1" if op.output.name in inputs else "0",
                 "osum": "1" if op.output.name in own else "0",
-                "live": "1" if op.output.name in live_uses else "0",
                 "law": _law(op, zero_params), "square": "1" if op.param is not None and limit_square(op.param) else "0",
+                "dt": row_term(op),
                 **dict(zip(("lossLaw", "lossDim"), _loss_law(graph, op)))}
         fields = {**head, **op_fields(op, a, enc)}
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))
