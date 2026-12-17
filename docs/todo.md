@@ -214,10 +214,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   the field's old type with a `*_spec` lemma; consumers read `g.field`. Done: `zero` (`GOp.decideZero`, the jet swept
   over the ops), `passes` (`Scalar.atInit`'s copy pass; without a term, the `Gen.forwardRules` pass, trusted on the
   emitted `kind`) and `sends` / `live` (`decideLives`: the jet's tangent slots, `Scalar.liveSlots`, reached from the
-  loss) and `sums` (`Scalar.summedSlots` over the prog's labelling trailer; a term-less op is `[[]]`). For `zero`, `passes`,
+  loss), `sums` (`Scalar.summedSlots` over the prog's labelling trailer; a term-less op is `[[]]`) and `odd`
+  (`Scalar.oddSlots`, a parity table over the prog; a term-less op is `[]`). For `zero`, `passes`,
   `sends` and `live`, an op without a term keeps the sent field. Each decided field's Python decider and emitted field go in the same change. Next on the
-  same wire: `odd`, `carry`; `addends` (still reads `adds_param`, which keeps bias and score_bias on the hook
+  same wire: `carry`; `addends` (still reads `adds_param`, which keeps bias and score_bias on the hook
   allowlist).
+  Open on `odd`: the table (`Core/ScalarParity.lean`) is unknown on a fold whose step and stream parities differ (needs
+  count >= 1 on the wire: stream_map post_norm), on loops (delta_rule), aliases and the `?` node (pool overlapped);
+  `Primitive.odd_slots` lists the parameter for param-less norms. Add a semantic lemma against the term evaluator.
   Open on `sums`: `summedSlots_spec` omits the whole-axis conjunct (a whole-axis selected coordinate forces `[[]]`);
   cheap cross-check: a `local=1` red's labels must be in `features`. `summedSlots_spec` is structural (the
   classification code); add a semantic lemma against the term

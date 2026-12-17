@@ -5,7 +5,7 @@
    lower side (`slicedSum true`); a larger block may cancel inside, so it bounds the sum from above only. Two class
    partitions meet only where one is trivial, so a block never grows past the largest op's. A regroup (a row-major
    split of one axis) reads a digit of a coordinate: flipping the slices with that digit is one flip, so it passes
-   only a one-coordinate slice. Trusted: the per-op odd slots (`Node.odd`), carries (`Node.carry`), class sizes
+   only a one-coordinate slice. Trusted: the per-op odd slots (`Node.odd`; from the term, `GOp.decideOdd`, its parity table trusted), carries (`Node.carry`), class sizes
    (`Node.blocks`, width-independent), regroups (`Node.regroup`) and summed coordinates (`Node.sums`), and the flip
    symmetry of a draw. Soundness: Proofs/Core/Slices.lean (the decisions supply the hypotheses of
    Proofs/Core/Orthogonal.lean's second-moment lemmas).

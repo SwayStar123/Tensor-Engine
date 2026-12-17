@@ -3048,3 +3048,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `Serves.lower`). `equicorrelated_sum`'s upper bound is now unconditional (`Kv + K² max c 0`); its lower bound keeps
   `0 ≤ c ≤ v`. Its 73 lower rows state alignment, gradient independence or attainment rather than the premise by name:
   covered in content, checked per read next.
+- Certificate `odd` from the term in the core (2026-12-17): `GOp.decideOdd` / `Scalar.oddSlots`
+  (`Core/ScalarParity.lean`, a zero/even/odd/unknown parity table over the prog); `mem_oddSlots_some` / `_none`,
+  `decideOdd_spec` (structural). The sent field is deleted (the core rejects it); a term-less op is `[]`. Differential
+  over the grid and defn corpus (1,253 ops): 1,200 equal; tighter where linear (scan prefix sums, interpolate); looser
+  on norm's parameter (42: param-less), stream_map post_norm fold (2), pool overlapped `?` (2), delta_rule loops (4).
+  Overlap, product and passes answers unchanged on all 81 graphs.
