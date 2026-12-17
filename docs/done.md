@@ -2988,3 +2988,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   delta_rule, scan, hyper_residual, feature_softmax) executed as NaN. `soundness.check_constants` now runs partly
   known inputs in the model dtype and float32, with plants on the derived rules; route's hand rule is refuted there
   (listed). `run._co`'s `winner` read its axes off the first operand's layout, not the aligned output's: fixed.
+- Cheap share step (2026-12-17): `_derive_with(couplings=False)` skips what `_ShareStep` drops (uncancelled and
+  desiderata statements, ops' decisions, exact copies, the previous-solve check). Byte-identical goldens; claims_read
+  identical on the golden grid, replicas and spread. gpt 3.42 → 2.98 s, Llama 4.86 → 4.30 s, HDiT 17.3 → 15.9 s,
+  DeepSeek dual 242 → 233 s, peaks unchanged. Exact reuse of the first share evaluation for the nothing-built one
+  is out: it is a different solve (one init sigma, then every later scale). Deriving the plain build from the
+  desiderata build is out too: its attained-change rows read exact scales.
