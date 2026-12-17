@@ -881,8 +881,7 @@ class Primitive:
 
     def unit_l2_over(self, op: Op) -> tuple[tuple, tuple[Stated, ...]] | None:
         """The extents over which the output has unit L2 norm on every input and what that rests on (none: exactly),
-        or None.
-        Probed: `soundness.check_unit_l2_over` refutes the default's claim wherever it is false."""
+        or None."""
         from ..defn import laws, normalise, term
         if (d := term_for(self, op)) and (r := laws.radial(d.out)) and r.summed:
             unit = all(isinstance(g, term.Const) and g.value == 1 for g in r.gains)
@@ -1315,8 +1314,7 @@ class Primitive:
     def projects_backward(self, op: Op) -> bool:
         """Whether its backward subtracts its output's share of the output gradient over a group (a normalisation's
         y <y, dy> / n), so an entry whose output gradient is exactly 0 gets one (CLT-scale over a growing group)
-        (`kernel_regularity`).
-        Probed: `soundness.check_projects_backward`."""
+        (`kernel_regularity`)."""
         from ..defn.normalise import projected
         defn = term_for(self, op)
         return defn is not None and projected(defn.out) is not None
