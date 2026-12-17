@@ -113,7 +113,7 @@ theorem getD_set! {α : Type} (xs : Array α) {a j : Nat} (ha : a < xs.size) (v 
   simp only [Array.getD_eq_getD_getElem?, Array.set!_eq_setIfInBounds, Array.getElem?_setIfInBounds]
   split_ifs with h
   · subst h
-    simp [ha]
+    simp
   · rfl
 
 theorem gather_inv {cls : Nat → Cls} {P : Nat → Prop} {N : Nat} {C : Ctx} :
@@ -201,7 +201,8 @@ theorem send_zero (env : Env ℝ) (at_ : Nat → Tensor ℝ) (k : Nat) {dy : Ten
     · exact absurd hx List.not_mem_nil
   case red ls over a b =>
     split at hx <;> simp only [List.mem_singleton, List.not_mem_nil] at hx
-    all_goals first | (subst hx; simp [hdy]) | skip
+    all_goals subst hx
+    all_goals simp [hdy]
   case move ls es =>
     rcases es with _ | ⟨⟨a, axes, act⟩, _ | _⟩ <;> simp only [List.mem_singleton, List.not_mem_nil] at hx
     subst hx
@@ -617,7 +618,6 @@ theorem Kernel.vjp_one (k : Kernel) (d a : ℝ) : k.vjp d a = d * k.vjp 1 a := b
 
 theorem Fn.partial_relu (a : ℝ) : Fn.partial .relu 0 [a] = Kernel.vjp .relu 1 a := by
   simp only [Fn.partial, Kernel.vjp, Ops.reluVjp]
-  all_goals split_ifs <;> rfl
 
 theorem Fn.partial_tanh (a : ℝ) : Fn.partial .tanh 0 [a] = Kernel.vjp .tanh 1 a := rfl
 
@@ -759,7 +759,7 @@ theorem partial_eq (S : Setup c p y g t n D) {cs : Array Cls}
       | (simp only [pure_ok_iff, Prod.mk.injEq] at h
          obtain ⟨rfl, rfl⟩ := h
          rw [Prog.ev_vjp p (modelAt c p μ y n) W, Kernel.vjp_one]
-         simp only [Fn.partial_relu, Fn.partial_tanh, Fn.partial_silu, Rat.cast_zero, add_zero]
+         simp only [Fn.partial_relu, Fn.partial_tanh, Fn.partial_silu, add_zero]
          ring)
       | (simp only [Entries.lookup, pure_bind, List.headD_cons, liftE_except] at h
          rw [except_bind_ok] at h
@@ -773,22 +773,15 @@ theorem partial_eq (S : Setup c p y g t n D) {cs : Array Cls}
            rw [← hv, h₁, ha0]
            simp
          rw [hb, evAt_mul, evAt_mul, evAt_mul, evAt_mul, evAt_lit, evAt_map]
-         simp only [ScalarMap.fn, max_eq_left h0, Rat.cast_zero, add_zero, Fn.partial, Ops.ofNat_real]
+         simp only [ScalarMap.fn, max_eq_left h0, add_zero, Fn.partial, Ops.ofNat_real]
          have hpos : 0 < p.ev (modelAt c p μ y n) W e' i + q := by positivity
          have hs : Real.sqrt (p.ev (modelAt c p μ y n) W e' i + q) ≠ 0 := (Real.sqrt_pos.2 hpos).ne'
          have hsq := Real.sq_sqrt hpos.le
          simp only [show ∀ x : ℝ, Ops.Scalar.sqrt x = Real.sqrt x from fun _ => rfl]
          field_simp
-         first
-           | (rw [hsq]
-              push_cast
-              ring)
-           | (rw [show Real.sqrt (p.ev (modelAt c p μ y n) W e' i + q) ^ 3 =
-                Real.sqrt (p.ev (modelAt c p μ y n) W e' i + q) ^ 2 * Real.sqrt (p.ev (modelAt c p μ y n) W e' i + q)
-                by ring, hsq]
-              field_simp
-              push_cast
-              ring))
+         rw [hsq]
+         push_cast
+         ring)
   all_goals simp only [throw, throwThe, MonadExceptOf.throw, reduceCtorEq] at h
 
 /-- A shape's width label is some operand's. -/
@@ -1026,7 +1019,6 @@ theorem send_co_ro (S : Setup c p y g t n D) {cs : Array Cls}
   all_goals obtain rfl : f = .mul := Option.some.inj hfm
   all_goals simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at hcls
   all_goals split_ifs at h with hc
-  all_goals try refuse h
   all_goals simp only [pure_ok_iff] at h
   all_goals subst h
   all_goals simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
@@ -1137,6 +1129,42 @@ theorem sweep_inv (S : Setup c p y g t n D) {cs : Array Cls}
     have hrel := send_rel S hfi hw hk (fun hP => hI.2.2 k hk hP) hout
     exact gather_inv hrel (fun x hx => ((t.evaluable_node S.ev hk).2.1 _
       (t.send_ops _ k _ x hx)).trans hk) hI hs
+
+/-- At an input of row class, the term's `vjpInput` at width coordinate `i` is the sweep's cotangent there: zero, or
+    n to its exponent times its `Expr` at `i` (an input does not move). -/
+theorem input_vjp (S : Setup c p y g t n D) {cs : Array Cls}
+    (hfi : ∀ a < t.term.nodes.size, FInv c p μ y W g t a (cs.getD a default))
+    (hw : ∀ k < t.term.nodes.size, Wit c g t (cs.getD · default) k) {dy : Cot} {dyT : Tensor ℝ}
+    (hB : BInv c p μ y W g t (lossAt c p μ y W) t.term.root (cs.getD t.term.root default) dy dyT)
+    {cots : Array Cot} (h : (ctxOf c g t D).sweep (Entries.lookup p) cs dy = .ok cots)
+    {m kk : Nat} {ls : List Nat} (hm : m < t.term.nodes.size) (hnd : t.nd m = .input kk ls) {w : Nat} {e : Expr}
+    {x : ℚ} (hcl : cs.getD m default = .row w e x) (i : Fin n) :
+    (cots.getD m .zero = .zero → t.vjpInput (envOf c p μ y W g t) dyT kk
+      (ls.map fun l => if axAt c g t l = some Ax.width then (i : Nat) else 0) = 0) ∧
+    ∀ w' e' x', cots.getD m .zero = .row w' e' x' → t.vjpInput (envOf c p μ y W g t) dyT kk
+      (ls.map fun l => if axAt c g t l = some Ax.width then (i : Nat) else 0) =
+        (n : ℝ) ^ (x' : ℝ) * p.ev (modelAt c p μ y n) W e' i := by
+  rw [t.vjpInput_eq S.ev _ _ hm hnd]
+  have hP : Trk c g t D cs m := by simp [Trk, Ctx.tracked, hnd, hcl]
+  have hBm := (sweep_inv S hfi hw hB h).2.2 m hm hP
+  beta_reduce at hBm
+  rw [hcl] at hBm
+  have hfm := hfi m hm
+  rw [hcl] at hfm
+  have hwm := oneOf_mem (labelsOf_input hnd ▸ hfm.1)
+  have hnodup : ls.Nodup := labelsOf_input hnd ▸ (t.evaluable_node S.ev hm).2.2
+  have hcw : Coord.put (fun _ => 0) ls (ls.map fun l => if axAt c g t l = some Ax.width then (i : Nat) else 0) w =
+      i := by
+    rw [Coord.put_map _ _ hnodup hwm.1, if_pos hwm.2.1]
+  refine ⟨fun hz => ?_, fun w' e' x' hr => ?_⟩
+  · rw [hz] at hBm
+    exact hBm _
+  · rw [hr] at hBm
+    obtain ⟨⟨e0, x0, hc0⟩, hT⟩ := hBm
+    obtain rfl : w = w' := (Cls.row.inj hc0).1
+    rw [hT _ (by rw [hcw]; exact i.2), move_input S.ev S.move hm hnd, add_zero]
+    congr 2
+    exact Fin.ext hcw
 
 end Bwd
 

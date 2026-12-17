@@ -1577,6 +1577,7 @@ formal/TensorEngine/Proofs/Core/NetsorRowTie.lean
 formal/TensorEngine/Proofs/Core/NetsorSeed.lean
 formal/TensorEngine/Proofs/Core/NetsorShape.lean
 formal/TensorEngine/Proofs/Core/NetsorSound.lean
+formal/TensorEngine/Proofs/Core/NetsorTermBwd.lean
 formal/TensorEngine/Proofs/Core/NetsorTermEval.lean
 formal/TensorEngine/Proofs/Core/NetsorTermFwd.lean
 formal/TensorEngine/Proofs/Core/NetsorTermSound.lean
