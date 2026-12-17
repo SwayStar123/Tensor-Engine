@@ -403,6 +403,31 @@ def sweep (cs : Array Cls) (dy : Cot) : TM (Array Cot) :=
 
 end Ctx
 
+/-- Node `m`'s weight under the move a point off x* makes on an op with a free factor: its parameter leaf times `a`,
+    its factor leaf over `a` (the program moves the base constant instead); none where the node is not homogeneous. -/
+def weightOf (t : Valued) (ws : Array Int) (m : Nat) : Option Int :=
+  let w := fun a => ws.getD a 0
+  match t.nd m with
+  | .input .. => some 0
+  | .leaf _ => match t.val m with
+    | .param => some 1
+    | .factor => some (-1)
+    | .lit _ => some 0
+    | _ => none
+  | .stop _ a | .red _ _ a _ => some (w a)
+  | .ein _ args => some (args.map w).sum
+  | .co _ fn args => match Fn.ofName fn, args.map w with
+    | some .mul, [a, b] => some (a + b)
+    | some .sq, [a] => some (2 * a)
+    | some .add, [a, b] | some .sub, [a, b] => if a == b then some a else none
+    | some .neg, [a] | some .identity, [a] => some a
+    | _, xs => if xs.all (· == 0) then some 0 else none
+  | _ => none
+
+/-- Every node's weight (`weightOf`), in order. -/
+def weights (t : Valued) : Option (Array Int) :=
+  (List.range t.term.nodes.size).foldlM (fun ws m => ws.push <$> weightOf t ws m) #[]
+
 /-- The readout's gauge exponent: its init scale times its factor must make it the moment κ (1/n) Σ_j u_j x_j. -/
 def readoutGauge : Rat := -1
 
@@ -418,6 +443,8 @@ def fwdOp (c : Cert) (D : String) (j : Nat) (g : GOp) : TM Unit := do
       return
   let some t := termOf g | throw s!"{g.out}: no valued term"
   if !t.evaluable then throw s!"{g.out}: its term is outside the value semantics"
+  if g.factor == some Option.none && (weights t).bind (·[t.term.root]?) != some 0 then
+    throw s!"{g.out}: a free factor its base constant cannot carry off x*"
   let C : Ctx := ⟨c, g, t, axOf c g D t⟩
   let cs ← C.nodes
   modify fun s => { s with cls := s.cls ++ [(g.out, cs)] }
