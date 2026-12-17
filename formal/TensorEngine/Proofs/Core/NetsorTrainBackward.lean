@@ -207,7 +207,7 @@ theorem Prog.init_use (hU : p.unshared = true) (hg : p.Good) {k a : ℕ} {i : In
       simp only [Prog.denote, Tape.denote, hst]
     rw [ha', p.instr_unique hU hg (List.getElem?_eq_getElem hl) hi (hm'.symm.trans hm) (ht'.symm.trans htr)]
   by_cases hav : a < p.vectors μ
-  · have := (Prog.vec_stage (μ := μ) hav).2.2
+  · have := Prog.vec_mat (μ := μ) hav
     omega
   by_cases haf : a < p.vectors μ + p.forward
   · obtain ⟨hl, hst, -⟩ := Prog.fwd_stage (μ := μ) hU (show a - p.vectors μ < p.forward by omega)
@@ -341,13 +341,13 @@ theorem Prog.trained_own (hU : p.unshared = true) {s i : ℕ} (hi : i < p.vector
 
 /-- An initial vector's coordinate of a later limit row is its own coordinate. -/
 theorem Prog.trained_vec (hU : p.unshared = true) {s i : ℕ} (hs : (p.denote μ).K ≤ s) (hi : i < p.vectors μ)
-    (ξ : Fin s → ℝ) : coord ((p.trained μ).row s ξ) i = coord ξ i := by
+    (hz : p.zeroVec i = false) (ξ : Fin s → ℝ) : coord ((p.trained μ).row s ξ) i = coord ξ i := by
   have hK : i < (p.denote μ).K := by
     have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut :=
       p.tape_length μ.dOut (Prog.unshared_forward hU)
     simp only [Prog.vectors] at hi
     omega
-  rw [p.trained_coord hs hK, Spec.row, Prog.coord_zG_vec hU hi hK]
+  rw [p.trained_coord hs hK, Spec.row, Prog.coord_zG_vec hU hi hz hK]
   simp only [coord, hK.trans_le hs, dite_true]
   rfl
 
@@ -390,7 +390,7 @@ theorem Prog.seed1_lead (h : p.Env μ) (hne : ∀ v, ∃ r, μ.loss v r ≠ 0) {
     omega)
   have hcoord : ∀ ξ (r : Fin μ.dOut), coord ((p.trained μ).row s ξ) (p.vecs.length + r) =
       ξ ⟨p.vecs.length + r, hv r⟩ := fun ξ r => by
-    rw [p.trained_vec h.unshared hs (Prog.ro_lt_vectors r.2)]
+    rw [p.trained_vec h.unshared hs (Prog.ro_lt_vectors r.2) (p.zeroVec_ge (by omega))]
     simp only [coord, hv r, dite_true]
   set L : Fin μ.dOut → ℝ := μ.loss fun r => (Term.mul (.c p.scale) (p.yv μ.dOut 2 1)).eval μ (fun _ => 0) M r with hL
   set R : Term := .mul (rate2 p.scale) (.mul (.loss (.mul (.c p.scale) (p.yv μ.dOut 2 0))) (p.lower μ.dOut p.readout))
@@ -568,7 +568,7 @@ theorem Prog.base1_lead (h : p.Env μ) (hne : ∀ v, ∃ r, μ.loss v r ≠ 0) {
 theorem Prog.cot1_pos (h : p.Env μ) (hne : ∀ v, ∃ r, μ.loss v r ≠ 0) {s : ℕ}
     (hs : (p.denote μ).K ≤ s) (hsK : s ≤ (p.trained μ).K) {ok : ℕ → Bool}
     (hok : ∀ j, ok j = true → p.bwdOk j = true ∧ p.gS μ.dOut 2 1 j < s ∧ 0 < p.gram1 μ j)
-    {e : Expr} (he : e.cot p.params.length p.vecs.length p.forward ok = true)
+    {e : Expr} (he : e.cot p.params.length p.vecs.length p.zeroVec p.forward ok = true)
     (hgate : ∀ f dy x, e = .vjp f dy x → 0 < stdPi s {ξ | f.vjp 1 (p.evT μ s (p.exprAt μ.dOut 2 1 x) ξ) ≠ 0})
     {c : ℝ} (hc : c ≠ 0) :
     0 < ∫ ξ, (c * p.evT μ s (p.exprAt μ.dOut 2 1 e) ξ) * (c * p.evT μ s (p.exprAt μ.dOut 2 1 e) ξ) ∂(stdPi s) := by
