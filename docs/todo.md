@@ -383,12 +383,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - Zero-start vectors (branch `te-d3-bias`; pieces: (1) init, (2) training, (3) readout bias). Piece 1 core landed
       on the branch: `Prog.zvecs`, a zero vector's stage is its matrix applied to 0 (`Prog.vecStage`), deciders read
       rows through `Expr.init`, and `trainCheck` and `inFresh` refuse zero vectors. Proved: `pivotStar_zero`,
-      `exec_zero`, `ev_init`, drawn-stage `pivot_pos` / `lin` / `gauss_lin`, `compile_sound`'s zero column, and
-      Denote, Pivots, Train, Limit, Readout, Backward, Seed, Gain, TermFwd, TrainBackward. To do:
-      - TrainPivots (`pre_leaves`, `pre1_lead`, `col_evT`, `train_pivots`): thread a no-zero-vector premise
-        (`p.zvecs = []`, from `trainCheck_zero`) and `Expr.init_id`, or `inFresh`'s `x.init = x`;
-      - RowTie's `gainAtoms` step (`row_tie`, line ~907): a backward input's atoms are its init view's;
-      - Gate, TrainKink, EndToEnd, the Axioms list, the witness test, core rebuild, pytest.
+      `exec_zero`, `ev_init`, drawn-stage `pivot_pos` / `lin` / `gauss_lin`, `compile_sound`'s zero column, a zero
+      stage's zero trained pivot (`train_pivots`), `inFresh`'s `x.init = x` (`pre1_lead`), a chain's init atoms
+      (`row_tie`), and every caller; the core is rebuilt and mlp2_relu's `compiles` refusal names `b_in`.
       Piece 2 is a `Prog.tape` blocks flag, started at the zeroed draw.
     - Step-1 backward positivity for relu and silu: `Prog.gateOpen` proves `GateOpen` when every VJP gate reads a
       Gaussian, fresh pre-activation (`Prog.gateFresh`, the `inFresh` test `fwdFresh` uses) under one-signed rates; a

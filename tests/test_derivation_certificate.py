@@ -1599,16 +1599,22 @@ def test_the_bias_free_mlp_under_sgd_is_fully_certified_and_each_updated_op_stat
         assert f"mu[{op}]" in {str(v) for v, verdict in stripped.verdicts.items() if verdict != "certified"}
 
 
-@pytest.mark.parametrize(("graph", "relu"), [(lambda: GRAPHS["mlp3_tanh_nobias"](), False),
-                                             (lambda: M.mlp(2, biases=False), True)], ids=["tanh3", "relu2"])
-def test_end_to_ends_hypotheses_are_met_by_the_bias_free_mlp_under_sgd(graph, relu):
+@pytest.mark.parametrize(("graph", "relu", "refusal"), [
+    (lambda: GRAPHS["mlp3_tanh_nobias"](), False, None), (lambda: M.mlp(2, biases=False), True, None),
+    (lambda: GRAPHS["mlp2_relu"](), True, "b_in: a zero-start trained vector (its step-1 law is not yet decided)")],
+    ids=["tanh3", "relu2", "relu2_zero_bias"])
+def test_end_to_ends_hypotheses_hold_on_the_bias_free_mlp_under_sgd(graph, relu, refusal):
     """Non-vacuity of `EndToEnd.end_to_end` (row W of `docs/research/end_to_end.md`): the core's witness deciders, sound
     by `EndToEnd.witness_sound`, accept every conjunct of `Accepted ∧ Scope` on a shipped certificate. The relu MLP's
     certificate carries relu ops on the gradient path, which the compiler writes as the relu VJPs `kinkFree` and
-    `kinkFresh` inspect. Fails, not skips, without the core."""
+    `kinkFresh` inspect. A zero-init bias compiles to a zero-start vector, which `trainCheck` refuses by name. Fails,
+    not skips, without the core."""
     _, (emitted,) = certificate.emit(lambda: derive_for(graph(), SGD))
     assert relu == any(" kind=act fn=relu " in line for line in emitted.text.split("\n") if line.startswith("op "))
     reply = core.ask("witness\n" + emitted.text)
     names = ("accepted", "ray", "depth", "given", "targets", "live", "plain", "compiles", "gaussFwd", "bwdOk",
              "fwdFresh", "gateFresh", "unshared", "kinkFree", "kinkFresh")
-    assert reply.split("\n") == [f"{name} true" for name in names], reply
+    if refusal is None:
+        assert reply.split("\n") == [f"{name} true" for name in names], reply
+    else:
+        assert f"compiles false: {refusal}" in reply.split("\n"), reply
