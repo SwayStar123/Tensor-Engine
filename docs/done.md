@@ -2941,6 +2941,13 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   at `MAX_KEYS` (a 256-entry bound emptied it every pass); onset's raise bears read on first use; `Unattained` and
   `position_reads` once per scope; an onset recurrence's exact states and `built_parts` once per exact inputs.
   Kimi K3 HyperP 1,453 → 537 s, DeepSeek V4.1 dual 371 → 231, HDiT 25.5 → 15.3, Llama 7.8 → 4.1.
+- `predict` from the term, batch 2 (H3, 2026-12-17): contract, mix, feature_reduce (a CLT over feature labels,
+  `laws._clt`), expand, grouped, hyper_residual derived; allowlist 1,081 -> 1,075. feature_reduce's "no logical slots"
+  refusal goes: the CLT sums independent input coordinates whatever slot names them. Fixed constant tables and means
+  (`laws.Coords`): per-coordinate mean, second moment and a signed centred profile, exact for products with tables
+  (the corpus's `x t / t` 8.56 predicted vs 8.56 measured, was 7.0 vs 3.94); every reader assuming even mean-zero
+  entries, hand `predict`s included, refuses them. The evaluator's refusals are `FirstStepRefused`; mix over pair
+  values now refuses at prediction (operands of different Gram sorts), where the hand rule multiplied their rhos.
 - Theorem 3 maps (R3): `dyck_feedback_rate` holds with scalar maps locally bounded and continuous at their centres
   (`MapsCont`; `fb_rate_cont` over `fb_bad`, `exists_modulus`), witnessed at `x ↦ √|x - c|` (`sqrt_usage_witness`).
 - Engine speed (2026-12-17, O37): a sweep skips its confirming pass where every stream op read its final change;

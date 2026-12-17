@@ -3,16 +3,19 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+import numpy as np
 import torch
 
 from tensor_engine.defn import counts, laws, pointwise, reads, scalar, selection, term
 from tensor_engine.errors import DerivationError, FirstStepRefused
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import DENSE, Count, Graph, Reduction
+from tensor_engine.objectives import MSE
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import term_for
-from tests.plants import guards
+from tests.plants import Plant, guards
 from tests.plants.refusals_3 import context
+from tests.plants.refusals_6 import _model
 
 
 def _laid_out(order: str):
@@ -201,15 +204,6 @@ def _selected(record: bool):
     return selection.applies(op, parts)
 
 
-def _scaled(table: bool):
-    """A scale's predicted moments, by a fixed table or not."""
-    g = Graph()
-    op = g.scale(g.input("x", g.dim("d"), encoding=DENSE), name="s").producer
-    if table:
-        op.attrs["table_value"] = [0.5, 1.0]
-    return of(op).predict(op, [(1.0, 1.0)], context())
-
-
 def _attention(training: bool):
     """softmax, dropout, attend predicted in order: in training the mask leaves the attend's weights no row law."""
     g = Graph()
@@ -243,10 +237,11 @@ def _two_inputs():
     return op, term.Input((term.B, term.P, term.feature(d)), 0)
 
 
-def _product(out):
-    """The moments of ``out(x, y)`` over the inputs x, y of `_two_inputs` (independent, RMS 1)."""
+def _product(out, *given):
+    """The moments of ``out(x, y)`` over the inputs x, y of `_two_inputs` (independent, RMS 1 unless ``given`` laws)."""
     op, x = _two_inputs()
-    return laws.evaluate(out(x, replace(x, index=1)), op, [laws.opaque((1.0, 0.0))] * 2, context()).moments
+    return laws.evaluate(out(x, replace(x, index=1)), op, list(given) or [laws.opaque((1.0, 0.0))] * 2,
+                         context()).moments
 
 
 def _keyed(x):
@@ -260,18 +255,113 @@ def _buffered(moving: bool):
     return scalar.program(op, term.Defn(term.co("add", x, term.Buf(x.labels, recorded=[1.0, 2.0], moving=moving))))
 
 
+def _mul(x, y):
+    return term.co("mul", x, y)
+
+
+def _relu(x, y):
+    return term.co("relu", x)
+
+
+def _drawn(scale: bool = True, sorts: tuple = (term.POSITION,)):
+    """An input law whose entries' second moment varies over positions (its centred part one profiled field unless
+    ``scale`` is off), its Gram over ``sorts``."""
+    s = np.array([1.0, 1.0, 2.0, 2.0])
+    return laws.Law(1.0, {sort: laws.Gram(0.0) for sort in sorts},
+                    coords=laws.Coords((term.POSITION,), np.zeros(4), s * s, s if scale else None))
+
+
+def _tabled(*tables):
+    """x times a fixed table over each (labels, values), the labels a function of x when callable."""
+    def out(x, y):
+        for labels, values in tables:
+            x = term.co("mul", x, term.Const(labels(x) if callable(labels) else labels, value=values))
+        return x
+    return out
+
+
+KEY_AXIS, OTHER_POSITION = term.Label("key", term.KEY, extent=4), term.Label("other", term.POSITION)
+ONES = [1.0, 2.0, 3.0, 4.0]
+
+
+def _copies(twice: bool):
+    """x copied along one position axis, or along a second one beside its own."""
+    def out(x, y):
+        if twice:
+            return term.move((*x.labels[:2], OTHER_POSITION, x.labels[2]), term.Bc(OTHER_POSITION, 3), x)
+        return term.move(x.labels, term.Bc(x.labels[1], 3), replace(x, labels=(x.labels[0], x.labels[2])))
+    return out
+
+
+def _summed(over):
+    return lambda x, y: term.red("sum", over(x.labels), x)
+
+
+def _projected(constant: bool):
+    """The profile of a projection of an input law of uneven entries, its weight a drawn or a constant one."""
+    g = Graph()
+    op = g.linear(g.input("x", g.dim("d"), encoding=DENSE), g.dim("e"), "W").producer
+    op.param.zero_init = constant
+    return laws.matrix(op, of(op).defn(op)).profiled(op, _drawn().coords, 1.0)
+
+
+def _profile(carries: bool):
+    """The first-step profile of an activation (a coordinatewise term) or of a softmax (its row sum couples them)."""
+    g = Graph()
+    x = g.input("x", g.dim("d"), encoding=DENSE)
+    op = (g.act(x, "relu") if carries else g.softmax(x, "s")).producer
+    return of(op).first_step_profile(op)
+
+
+def _softmax_of(shift: bool):
+    """softmax (read as even, mean-zero entries) of an input, offset by 0.5 or not, as predicted at init."""
+    g = Graph()
+    x = g.input("x", g.dim("d"), encoding=DENSE)
+    h = g.softmax(g.offset(x, "o", value=0.5) if shift else x, "s")
+    g.loss(g.linear(h, g.dim("out"), "R"), MSE)
+    return _model(g, {"d": 4, "out": 2}).predicted_rms(4)
+
+
 LAWS = {
-    "tensor_engine.defn.laws:evaluate.<locals>.read": (
-        *guards(_scaled, (False,), [(True,)], FirstStepRefused),
-        *guards(_product, (lambda x, y: term.co("mul", x, y),), [(lambda x, y: term.red("sum", x.labels[-1:], x),)],
-                NotImplementedError)),
+    # a loaded buffer's statistics are not derived, nor a max's
+    "tensor_engine.defn.laws:evaluate.<locals>.read": guards(_product, (lambda x, y: term.co("mul", x, y),), {
+        (lambda x, y: term.co("mul", x, term.Buf(x.labels)),): FirstStepRefused,
+        (lambda x, y: term.red("max", x.labels[-1:], x),): FirstStepRefused}),
+    "tensor_engine.defn.laws:_even": guards(_product, (_relu, laws.opaque((1.0, 0.0)), laws.opaque((1.0, 0.0))),
+                                            [(_relu, _drawn(), laws.opaque((1.0, 0.0)))], FirstStepRefused),
+    # a read atom of uneven entries needs one profiled field per axis its labels name once, over positions alone
+    "tensor_engine.defn.laws:_uneven": guards(_product, (_mul, _drawn(), laws.opaque((1.0, 0.0))), [
+        (_mul, _drawn(scale=False), laws.opaque((1.0, 0.0))),
+        (_mul, _drawn(sorts=(term.POSITION, term.KEY)), laws.opaque((1.0, 0.0))),
+        (lambda x, y: _mul(replace(x, labels=x.labels[:1] + x.labels[2:]), y), _drawn(), laws.opaque((1.0, 0.0))),
+        (_tabled(((OTHER_POSITION,), ONES)),),
+        (_tabled(((term.P,), ONES), ((term.P,), ONES[:2])),)], FirstStepRefused),
+    "tensor_engine.defn.laws:_table": guards(_product, (_tabled(((term.P,), ONES)),), [
+        (_tabled(((term.P,), [1.0, float("nan"), 3.0, 4.0])),),
+        (_tabled(((term.P,), [ONES[:2], ONES[2:]])),),
+        (_tabled((lambda x: x.labels[2:], [ONES[:2], ONES[2:]])),),
+        (_tabled(((KEY_AXIS,), ONES)),),
+        (_tabled((lambda x: term.features((x.labels[2].dim,) * 2), [ONES[:2], ONES[2:]])),)], FirstStepRefused),
+    "tensor_engine.defn.laws:_ein": guards(
+        _product, (lambda x, y: term.ein(x.labels[:2], x, y),), [(lambda x, y: term.ein(x.labels[:2], x, x),)],
+        FirstStepRefused),
+    "tensor_engine.defn.laws:_clt": guards(_product, (_summed(lambda labels: labels[2:]),), [
+        (_summed(lambda labels: labels[1:2]),),
+        (lambda x, y: term.red("sum", x.labels[2:], replace(x, labels=(*x.labels[:2], KEY_AXIS, x.labels[2]))),)],
+        FirstStepRefused),
+    "tensor_engine.defn.laws:_broadcast": guards(_product, (_copies(False),), [(_copies(True),)], FirstStepRefused),
+    "tensor_engine.defn.laws:Projection.profiled": guards(_projected, (False,), [(True,)], FirstStepRefused),
+    "tensor_engine.primitives.base:Primitive.first_step_profile": Plant(
+        lambda: _profile(True), lambda: _profile(False)),
+    "tensor_engine.torch_model:GraphModel.predicted_rms.<locals>.even": guards(
+        _softmax_of, (False,), [(True,)], DerivationError),
     "tensor_engine.defn.laws:row_note": guards(_attention, (False,), [(True,)], FirstStepRefused),
     "tensor_engine.defn.laws:_entry": guards(_biased, (False,), [(True,)], FirstStepRefused),
     "tensor_engine.defn.laws:_expand": guards(_product, (lambda x, y: term.co("mul", x, y),),
                                               [(lambda x, y: term.co("mul", x, x),)], FirstStepRefused),
     "tensor_engine.defn.laws:_polynomial": guards(_product, (lambda x, y: term.co("mul", x, term.co("relu", y)),), {
         (lambda x, y: term.co("mul", x, term.co("relu", x)),): FirstStepRefused,
-        (lambda x, y: term.co("mul", x, _keyed(y)),): NotImplementedError}),
+        (lambda x, y: term.co("mul", x, _keyed(y)),): FirstStepRefused}),
     # a recorded buffer's values bound it only while it holds still
     "tensor_engine.defn.scalar:_encode.<locals>.instruction": guards(_buffered, (False,), [(True,)]),
 }
