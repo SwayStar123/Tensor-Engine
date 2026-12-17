@@ -40,7 +40,7 @@ from .physical_layout import factors, holds_features
 from .parameterization import Rule, Status
 from .primitives import of
 from .primitives.base import ALL, ANY, LOCAL, passes, signed
-from .primitives.dependence import Step, varying, viewed
+from .primitives.dependence import Step, varying
 from .torch_model import GraphModel, Shape
 from .torch_ops import selection_chooser
 
@@ -214,6 +214,13 @@ def _part(mask: torch.Tensor, tensor) -> str:
     return "; ".join(parts) or f"{int(mask.sum())} of {mask.numel()} entries"
 
 
+def _viewed(op, w):
+    """The op's stored parameter (or its entries' labels) as the op reads it through a view (`ParameterMap`); a
+    value-changing map is the op's own to apply."""
+    view = op.attrs.get("parameter_map")
+    return w if view is None or view.value_changing else view.apply(w)
+
+
 def _isolated(fn):
     """An analysis: it draws from its own random state and holds none of the caller's top-k selections."""
     @functools.wraps(fn)
@@ -253,7 +260,7 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
         ctx = replace(model.ctx, buffer=lambda name, layer=layer: model.fixed_buffer(name, layer))    # as `_run`
         step = Step(op, ctx, [tuple(x.shape) for x in xs], tuple(out.shape), w_shape,
                     [varying(x.shape) if src is None else constants[src] for x, src in zip(xs, srcs)],
-                    lambda values, w, op=op, ctx=ctx: of(op).run(op, values, viewed(op, w), ctx), tuple(srcs))
+                    lambda values, w, op=op, ctx=ctx: of(op).run(op, values, _viewed(op, w), ctx), tuple(srcs))
         steps.append(step)
         known = of(op).constants(op, step)
         constants.append(varying(out.shape) if known is None else known)

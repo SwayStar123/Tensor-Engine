@@ -186,7 +186,9 @@ def _extent(known):
 
 
 NOT_CHECKS = {"tensor_engine.defn.bases:_extent.<locals>.leaf":
-              "An unresolved extent returns an unknown base count, not a refusal."}
+              "An unresolved extent returns an unknown base count, not a refusal.",
+              "tensor_engine.defn.reads:_ix": "a predicate's wire expression, or None (sent without "
+                                              "value data)"}
 
 
 def _selected(record: bool):

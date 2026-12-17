@@ -122,6 +122,9 @@ class StreamMap(Primitive):
     def odd_slots(self, op):
         return (1,)
 
+    def constants(self, op, step):
+        return step.constants[1]
+
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
         from ..step_constants import StepRule

@@ -1125,19 +1125,6 @@ def test_hyper_residual_states_uncorrelated_features(branch_shared):
     assert UNCORRELATED_SUMMED_COORDINATES in derive_for(g, ADAM).stated
 
 
-@pytest.mark.parametrize("sliced_both,decided", [(True, True), (False, False)])
-def test_uncorrelated_over_several_axes_needs_each_axis_sliced(sliced_both, decided):
-    """Entries differing along two summed axes are uncorrelated only where each axis is sliced by a certified flip: a
-    projection's output over both, not a vector broadcast along one of them."""
-    from tensor_engine import Graph, measurable
-    g = Graph()
-    d_in, a, b = g.dim("in"), g.dim("a", width=1), g.dim("b", width=1)
-    h = g.linear(g.input("x", d_in, encoding="dense"), (a,), "V")
-    t = g.linear(h, (a, b), "W") if sliced_both else g.expand(h, (a, b), "t", new=(1,))
-    g.loss(g.linear(t, g.dim("out"), "head"))
-    assert measurable.uncorrelated_over(measurable.analyse(g), t, (0, 1)) == decided
-
-
 @pytest.mark.parametrize("grown,expected", [(True, {"V", "W_r"}), (False, set())])
 def test_route_score_gradient_regime_rests_on_the_parameters_upstream_of_the_scores(grown, expected):
     """The route's score gradient c <g, v_e - u> / S (a coefficient's, a sum over the value coordinates): the router

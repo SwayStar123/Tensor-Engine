@@ -636,9 +636,12 @@ def _norm(crop: bool) -> certificate.Emitted:
 
 
 def _divisor(zero=False, crop=False, omit=False):
-    """The norm reads a or its crop z, not b. Accept init coherence: a zero also disables the CLT check."""
+    """The norm reads a or its crop z, not b; ``zero``: a's weight emitted zero-init, so the core decides a zero. Accept
+    init coherence: a zero also disables the CLT check."""
     emitted = _norm(crop)
-    lines = [line.replace("zero=0", f"zero={int(zero)}", 1) if line.startswith("op 0 ") else line
+    # a zero-init weight is emitted with no draw and a known value (`certificate._law`)
+    lines = [re.sub(r" law=\S+", " law=zero", line.replace(" draw=1 unk=1 ", " draw=0 unk=0 ", 1), count=1)
+             if zero and line.startswith("op 0 ") else line
              for line in emitted.text.splitlines() if not line.startswith("decided ")
              and not (omit and line == "stated attained%20divisors%20at%20z")]
     # A zero or crop has no exact witness for the norm's non-lazy obligation; equicorrelated_sum rests on the last.

@@ -349,6 +349,10 @@ class DepthRead(Primitive):
             return functools.reduce(provenance.par_merge, xs)
         return provenance.par_generic(*xs)
 
+    def constants(self, op, step):
+        from .dependence import zero_unless
+        return zero_unless((source_values(*step.constants) != 0).any(2), step.out_shape)     # every source zero there
+
     # ----- execution -------------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):
         # h = sum_s a_s v_s, a = softmax(w . u_s), u_s = v_s / sqrt(ms(v_s) + eps): ||u_s|| <= sqrt(N), Lipschitz

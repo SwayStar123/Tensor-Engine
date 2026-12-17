@@ -117,6 +117,10 @@ class Lerp(Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], xs[1])
 
+    def constants(self, op, step):
+        a, b = step.constants
+        return a.where((a == 0) & (b == 0), float("nan"))
+
     # ----- execution -------------------------------------------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..use_kernels import mean_offdiagonal

@@ -2946,7 +2946,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `position_reads` once per scope; an onset recurrence's exact states and `built_parts` once per exact inputs.
   Kimi K3 HyperP 1,453 → 537 s, DeepSeek V4.1 dual 371 → 231, HDiT 25.5 → 15.3, Llama 7.8 → 4.1.
 - `predict` from the term, batch 2 (H3, 2026-12-17): contract, mix, feature_reduce (a CLT over feature labels,
-  `laws._clt`), expand, grouped, hyper_residual derived; allowlist 1,088 -> 1,082. feature_reduce's "no logical slots"
   `laws._clt`), expand, grouped, hyper_residual derived; allowlist 1,081 -> 1,075. feature_reduce's "no logical slots"
   refusal goes: the CLT sums independent input coordinates whatever slot names them. Fixed constant tables and means
   (`laws.Coords`): per-coordinate mean, second moment and a signed centred profile, exact for products with tables
@@ -2981,10 +2980,3 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   kept as cyclic garbage (fx proxies' frame cycle, recursive closures holding the builder's records, torch's graph
   modules), which no full collection reached past the cached derivation's 2.3M objects. Those cycles gone, a seed's
   forward freed before the next, and `tests/cached` freezes each fill: `_evidence` 32x peak 7.1 → 4.0 GB.
-- `constants` from the term (H3, 2026-12-17): `defn/constants.py` evaluates each kind's Defn in an abstract domain
-  (a known value, or unknown finite / positive / nonnegative / any, with an input-entry identity), through
-  `run._Interpreter`; 38 kinds lose their hand rule, allowlist 1,075 -> 1,037 (concat, linear, route keep theirs).
-  Equal or stronger on every corpus case; the deleted rules' 0 x -inf claims (contract, depth_read, mul, pool, mix,
-  delta_rule, scan, hyper_residual, feature_softmax) executed as NaN. `soundness.check_constants` now runs partly
-  known inputs in the model dtype and float32, with plants on the derived rules; route's hand rule is refuted there
-  (listed). `run._co`'s `winner` read its axes off the first operand's layout, not the aligned output's: fixed.

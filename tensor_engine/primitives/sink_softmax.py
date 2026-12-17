@@ -41,7 +41,7 @@ from ..index_maps import IndexMap, Map
 from .base import (MASKED, ZERO, Dependence, KeyRestriction, PairCounts, Primitive, Sums,
                    UnsupportedFirstStepError, emptied_rows, gradient_formed, per_entry_support, visible_counts,
                    weight_gradient, use_positions)
-from .softmax import MASKS, Mask, RowLaw, row_visibility, softmax_pairs, softmax_sums
+from .softmax import MASKS, Mask, RowLaw, readable, row_visibility, softmax_pairs, softmax_sums
 from .attend import mean_cosine
 
 
@@ -159,6 +159,10 @@ class SinkSoftmax(Primitive):
         # (`Softmax.lipschitz`), max(|ds|, |db|) <= |ds| + |db|, and dropping the sink's weight only lowers it
         return OpBound(("max",), (const(1.0),), const(1.0), "keys_l1", weight=const(1.0),
                        keys=key_count(op, ctx), also={"max": const(1.0)})
+
+    def constants(self, op, step):
+        from .dependence import softmax_constants
+        return softmax_constants(readable(op.attrs["mask"], step.constants[0]), 2, sink=True)
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def predict(self, op, xs, ctx):

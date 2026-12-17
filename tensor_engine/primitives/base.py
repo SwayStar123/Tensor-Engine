@@ -1544,12 +1544,9 @@ class Primitive:
     # ----- index-level liveness (`liveness`, helpers in `dependence`) ------------------------------------------------
     def constants(self, op: Op, step):
         """The output's structural constants (a float64 tensor of its executed shape: an entry's constant value, NaN
-        where it varies) given the inputs' (`dependence.Step`), derived from the op's term (`defn.constants`); None:
-        every entry varies (conservative).
+        where it varies) given the inputs' (`dependence.Step`); None: every entry varies (conservative).
         Top: no entry certified."""
-        from ..defn.constants import constants
-        defn = term_for(self, op)
-        return None if defn is None else constants(defn, op, step)
+        return None
 
     # ----- symmetries: identical copies and the loss's invariances (`onset.invariant_params`) ------------------------
     # whether the op commutes with any permutation of the slices of each axis it does not mix (no axis is rolled,
@@ -1927,21 +1924,20 @@ class Primitive:
         return Outside(f"{self.kind} {op.output.name!r}: not a NETSOR instruction at init")
 
     # ----- the torch frontend (`frontend.trace`) -----------------------------------------------------------------
-    # the torch function a model calls for it, bound to its builder (`defn.surface`); unset: none
-    surface: Surface
+    # the torch function a model calls for it, bound to its builder (`defn.surface`)
+    surface: Surface | None = None      # Top: it traces no torch function
 
     def traced(self) -> tuple:
         """The torch-level functions that trace to this primitive: plain functions a model calls (defined with the
         primitive, torch imported inside them), which the frontend's tracer keeps as single graph nodes (fx
         autowrap) and hands to `trace`. Empty for the primitives the frontend reaches through torch's own ops."""
-        surface = getattr(self, "surface", None)
-        return () if surface is None else (surface.resolve(),)
+        return () if self.surface is None else (self.surface.resolve(),)
 
     def trace(self, builder, node, args: list):
         """The frontend's `Value` for a traced call of one of ``traced()`` (``builder``: the frontend's graph
         builder, ``node``: the fx node in the base build, ``args``: its positional arguments' values; keyword
         arguments are read from ``node.kwargs``): its `surface` bound to its builder (`defn.surface.trace`)."""
-        if getattr(self, "surface", None) is None:
+        if self.surface is None:
             raise NotImplementedError(f"{self.kind} traces no torch function")
         return traced_call(self, builder, node)
 

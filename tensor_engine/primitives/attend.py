@@ -226,6 +226,13 @@ class Attend(Primitive):
     def spread_heads(self, op):
         return {1: op.inputs[0].dims} if op.inputs[0].dims else {}      # a value's features per probability (head)
 
+    def constants(self, op, step):
+        import torch
+        # a term is an exact zero where a factor is, the other finite (0 * inf is NaN)
+        p, v = _factors(step)
+        reached = (p != 0) & (v != 0) | p.isinf() | v.isinf()
+        return torch.where(reached.any(2), float("nan"), 0.0).to(torch.float64)
+
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule, mixed_gaussian
@@ -306,6 +313,12 @@ def _shared_weight_noise(op, ctx, score_rms, shared_draw: bool) -> bool:
     if scale is None:
         return True
     return not vanishes(ctx, scale) if shared_draw else any(scale.get(axis) >= 0 for axis in grows)
+
+
+def _factors(step):
+    """The weights' and values' known entries (NaN: not known) laid out as `attend` multiplies them."""
+    p, v = step.constants
+    return p.reshape(*p.shape, *[1] * (v.dim() - (p.dim() - 1))), v.unsqueeze(1)
 
 
 def attend(p, v):

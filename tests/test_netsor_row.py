@@ -17,7 +17,7 @@ def _floor(op) -> str:
 
 
 def test_rmsnorm_term_encodes_with_and_without_gain():
-    (gained, *_), (plain, *_) = _norms("transformer", "rms", True), _norms("hdit", "rms", False)
+    gained, plain = _norms("transformer", "rms", True)[0], _norms("hdit", "rms", False)[0]
     assert row_term(gained) == f"mul(mul(x,rsqrt(add(mean(sq(x)),{_floor(gained)}))),p)"
     assert row_term(plain) == f"mul(x,rsqrt(add(mean(sq(x)),{_floor(plain)})))"
 

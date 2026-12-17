@@ -496,7 +496,7 @@ def _adam_mlp():
 REST = {
     "tensor_engine.provenance:_coarsened": guards(_coarsened, (lambda budget: ("key", budget),), [(_outgrown,)],
                                                   solve.ScaleTooComplex),
-    "tensor_engine.provenance:built_parts.<locals>.built_sweep": (
+    "tensor_engine.provenance:_built_parts.<locals>.built_sweep": (
         Plant(lambda: _built_sweep()(OUTGROWN), lambda: _built_sweep()(), raises=solve.ScaleTooComplex),
         Plant(_swept_twice, lambda: _built_sweep()(), raises=solve.ScaleTooComplex)),
     "tensor_engine.rule_memo:Logs.replay": guards(_replay, (False,), [(True,)], RuntimeError),

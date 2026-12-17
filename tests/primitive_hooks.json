@@ -28,7 +28,7 @@
     "coherence_sign": ["act", "add", "bias", "grouped", "linear"],
     "conditional_mean": ["act", "offset"],
     "constant_param": ["gain", "norm", "residual"],
-    "constants": ["concat", "linear", "route"],
+    "constants": ["act", "add", "attend", "concat", "contract", "delta_rule", "depth_push", "depth_read", "depth_stack", "dropout", "expand", "feature_reduce", "feature_softmax", "gain", "grouped", "hyper_residual", "keymask", "lerp", "linear", "mix", "mul", "norm", "offset", "pool", "position_reduce", "reshape", "residual", "rope", "route", "scale", "scan", "shortconv", "sink_softmax", "softmax", "spatial_pool", "spatial_transform", "stop_gradient", "stream", "stream_map", "unfold", "zero"],
     "contraction_certificate": ["act"],
     "contracts_pairs": ["contract"],
     "convex_read": ["attend", "concat"],

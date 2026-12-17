@@ -224,6 +224,10 @@ class FeatureReduce(Primitive):
         k = c * (m * extent(ctx, op.inputs[0].dims) / extent(ctx, op.output.dims)) ** 0.5
         return OpBound(("rms",), (k,), k * x.size_in("rms"), also={"max": c * m * x.size_in("max")})
 
+    def constants(self, op, step):
+        from .dependence import reduced_constants
+        return reduced_constants(step, op.attrs["reduce_axes"], op.attrs["keepdim"])
+
     def defn(self, op):
         """Sum the recorded physical axes, restoring singleton axes in place for keepdim."""
         x, axes = op.inputs[0], op.attrs["reduce_axes"]

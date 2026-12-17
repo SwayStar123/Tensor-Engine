@@ -345,6 +345,10 @@ class Act(BaseValue, ConditionalMean, Primitive):
         phi0 = abs(float(ACTIVATIONS[executed(op)].numpy(0.0)))
         return Nonlin(executed(op), lipschitz, phi0, ACTIVATIONS[fn].homogeneity_claim)
 
+    # ----- execution -----------------------------------------------------------------------------------------------
+    def constants(self, op, step):
+        c = step.constants[0]
+        return self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

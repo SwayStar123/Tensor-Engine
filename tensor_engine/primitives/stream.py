@@ -166,6 +166,9 @@ class Stream(InitRows, BaseValue, Primitive):
     def odd_slots(self, op):
         return (0,)                         # linear in x
 
+    def constants(self, op, step):
+        return step.constants[0]
+
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule

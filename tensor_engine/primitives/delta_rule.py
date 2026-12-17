@@ -339,6 +339,18 @@ def _contraction_certificate(tensor: Tensor):
     return upstream_fact(tensor, lambda primitive, op: primitive.contraction_certificate(op))
 
 
+def _state(op, step):
+    """The inputs' nonzero masks by slot, which state columns hold a write by t (batch, positions, *lead, dv), and
+    which held one before t."""
+    import torch
+    nonzero = {slot: step.nonzero(i) for i, slot in enumerate(op.attrs["slots"])}
+    written = nonzero["v"] & nonzero["k"].any(-1, keepdim=True)
+    if "beta" in nonzero:
+        written = written & nonzero["beta"][..., None]
+    held = written.to(torch.uint8).cummax(1).values.bool()
+    return nonzero, held, torch.cat([torch.zeros_like(held[:, :1]), held[:, :-1]], 1)
+
+
 def _scan(op, xs, ctx):
     """`torch_ops.delta_rule`, refused where a short memory's unit keys do not round to unit in the executed dtype."""
     from ..torch_ops import delta_rule
@@ -464,7 +476,7 @@ class DeltaRule(Primitive):
         return tuple(sums)
 
     builders = ("delta_rule",)
-    surface = Surface("tensor_engine.torch_ops:delta_rule", tensors=("q", "k", "v", "decay", "beta"))
+    surface = Surface("tensor_engine.torch_ops.delta_rule", tensors=("q", "k", "v", "decay", "beta"))
 
 
 
@@ -651,6 +663,12 @@ class DeltaRule(Primitive):
                 "decay": reads * sigma * (1 + e * b * k * k)}
         return OpBound(tuple("max" if name in ("beta", "decay") else "rms" for name in slots),
                        tuple(lips[name] for name in slots), q * sigma * out)
+
+    def constants(self, op, step):
+        # o_t[v] is an exact zero when q_t is, or when no write s <= t has reached the state's column v
+        from .dependence import zero_unless
+        nonzero, held, _ = _state(op, step)
+        return zero_unless(held & nonzero["q"].any(-1, keepdim=True), step.out_shape)
 
     # ----- execution -----------------------------------------------------------------------------------------------
 

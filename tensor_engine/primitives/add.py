@@ -126,6 +126,9 @@ class Add(BaseValue, InitRows, Primitive):
     def init_rows(self, op, over, rows):
         return rows.summed([(t, rows.d.forward[t.name]) for t in op.inputs], over)
 
+    def constants(self, op, step):
+        return step.constants[0] + step.constants[1]
+
     def scalar_function(self, op):
         return ()
 
