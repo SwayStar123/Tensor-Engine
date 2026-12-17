@@ -490,7 +490,7 @@ theorem Prog.g1_lead (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) {s j :
     · have hs0 : (p.trained μ).pivotStar (p.gStage μ.dOut j) ≠ 0 := by
         rw [(p.train_prefix 2).pivotStar hgK]
         exact hpos.ne'
-      obtain ⟨c, hle, -, hZ⟩ := zG_repeat hφ hga hjs hsK hcls hone hs0 hk0
+      obtain ⟨c, hle, -, -, -, hZ⟩ := zG_repeat hφ hga hjs hsK hcls hone hs0 hk0
       have hc : c ≠ 0 := fun h0 => by
         rw [h0, zero_mul] at hle
         exact absurd hle (not_le.2 hP)
