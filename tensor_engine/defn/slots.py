@@ -18,6 +18,9 @@ class Facts:
     score: bool = False
     swap: bool = False
     plain: bool = False
+    shift: bool = False
+    keeps: bool = False
+    own: bool = False
     gates: tuple = ()
     pairs: tuple = ()
 
@@ -46,12 +49,22 @@ def _reply(request):
 def read(op, out):
     if out is None or not core.available():
         return Facts()
+    from .structure import activation, matrix
     nodes, wire, labels = scalar.program(op, term.Defn(out))
     ids = [t.index for t in nodes if isinstance(t, term.Input) and t.one_hot and "embedding" in op.attrs]
     axes = [scalar._list(i for l, i in labels.items() if l.sort == sort)
             for sort in (term.FEATURE, term.KEY, term.POSITION)]
+    single = scalar._list(i for l, i in labels.items() if getattr(l.extent, "extent", l.extent) == 1)
+    act = activation(out)
+    # The PSD action is the contraction itself (up to packing and the global factor), not a table in a sum.
+    action = out
+    if isinstance(action, term.Co) and action.fn == "mul" and isinstance(action.args[1], term.Fac):
+        action = action.args[0]
+    while isinstance(action, term.Move) and isinstance(action.ix, term.Radix):
+        action, = action.args
+    laws = (bool(act and act.monotone), bool(act and act.one_signed), action is matrix(out))
     return _reply(" ".join(["slots", wire, str(int(op.value_mapped)), scalar._list(ids), scalar._list(_odd(nodes)),
-                            *axes]))
+                            *axes, single, *(str(int(b)) for b in laws)]))
 
 
 def facts(prim, op):
@@ -61,19 +74,13 @@ def facts(prim, op):
 
 def equivariant(prim, op):
     from ..claims import NORM_SIGN_EQUIVARIANT
-    from .structure import core as radial
+    from .normalise import parts
     definition = term_for(prim, op)
-    if definition is None or not core.available():
-        return frozenset()
-    x = definition.out
-    while isinstance(x, term.Co) and x.fn == "mul" and isinstance(x.args[1], (term.Param, term.Const)):
-        x = x.args[0]
-    if parts := radial(x):
-        source, square, _, clamped = parts
-        claim = {"mean": "rms_sign_equivariant", "sum": "l2_sign_equivariant"}.get(square.how)
+    if definition is not None and 0 in facts(prim, op).odd and (projection := parts(definition.out)):
+        source, kind, square, _, _, _, clamped = projection
         if (not clamped and isinstance(source, term.Input) and source.index == 0 and square.groups == 1
                 and all(l.sort == term.FEATURE and l.dim is not None for l in square.over)
-                and claim in NORM_SIGN_EQUIVARIANT.facts):
+                and f"{kind}_sign_equivariant" in NORM_SIGN_EQUIVARIANT.facts):
             return frozenset(l.dim for l in square.over)
     return frozenset()
 
@@ -100,20 +107,17 @@ def exchange(prim, op):
 
 def coherence(prim, op, own):
     from .structure import activation
+    result = facts(prim, op)
+    if (own and result.own) or (not own and result.keeps):
+        return None
+    if result.shift:
+        return f"{op.output.name} feeds a trained matrix and has no sign rule"
     definition = term_for(prim, op)
-    if definition is not None and core.available():
-        out = definition.out
-        if a := activation(out):
-            fn = out.fn.partition("@")[0]
-            if not a.monotone:
-                return f"{fn} is not monotone"
-            if own and not (a.odd or a.one_signed):
-                return f"{fn} feeds a trained matrix and is neither odd nor of one sign"
-            return None
-        if facts(prim, op).plain and isinstance(out, term.Co) and out.fn == "add":
-            return f"{op.output.name} feeds a trained matrix and has no sign rule" if own else None
-        if prim.applies_matrix(op) and not op.value_mapped:
-            return None
+    if definition is not None and activation(definition.out) and core.available():
+        fn = definition.out.fn.partition("@")[0]
+        if not result.keeps:
+            return f"{fn} is not monotone"
+        return f"{fn} feeds a trained matrix and is neither odd nor of one sign"
     return f"{prim.kind} has no sign rule"
 
 

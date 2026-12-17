@@ -126,6 +126,39 @@ theorem joint_sound {p : Scalar.Program} {e : Evidence}
   obtain ⟨L, hl⟩ := hh
   simp [hl]
 
+theorem negates_sound {p : Scalar.Program} {e : Evidence} {i : Nat}
+    (h : Run R (· == i) (0 : X → A) (expression p e) f)
+    (ho : (individual (expression p e) i).negates = true) : ∀ x, f (-x) = -f x := by
+  have hh := individual_sound h
+  cases hd : individual (expression p e) i <;> rw [hd] at hh ho <;> try contradiction
+  · obtain ⟨L, hl⟩ := hh
+    simp [hl]
+  · exact hh
+
+/-- Under the readout-coherence premise, the own term additionally needs a one-signed or odd
+    activation. In particular this guard never infers that extra premise from monotonicity alone. -/
+theorem keepsSign_sound {p : Scalar.Program} {e : Evidence} {shift own : Bool}
+    (h : Run R (· == 0) (0 : X → A) (expression p e) f)
+    (ok : keepsSign e shift (expression p e) own = true) :
+    (e.matrix = true ∧ e.mapped = false) ∨ (shift = true ∧ own = false) ∨
+    (e.monotone = true ∧ (own = false ∨ e.oneSigned = true ∨ ∀ x, f (-x) = -f x)) := by
+  simp [keepsSign, or_assoc] at ok
+  exact ok.imp_right (Or.imp_right (And.imp_right (Or.imp_right (Or.imp_right (negates_sound h)))))
+
+/-- Slice transport used by 'carry' and 'joint': if a coordinate reads only its matching input
+    slices, flipping them together has the same effect there as flipping the full slot product.
+    The read witness, as in Core.Slices, is external (axis links and locality). -/
+theorem slice_sound {B : Type} [AddCommGroup B] {flip : X → X} {hit : Bool}
+    (odd : ∀ x, f (-x) = -f x) (coord : A →+ B)
+    (locality : ∀ x, coord (f (flip x)) = coord (f (if hit then -x else x))) :
+    ∀ x, coord (f (flip x)) = if hit then -coord (f x) else coord (f x) := by
+  intro x
+  rw [locality]
+  cases hit <;> simp [odd]
+
 #print axioms individual_sound
+#print axioms negates_sound
 #print axioms joint_sound
+#print axioms keepsSign_sound
+#print axioms slice_sound
 end TensorEngine.Core.Slots

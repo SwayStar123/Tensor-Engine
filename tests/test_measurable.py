@@ -191,6 +191,13 @@ def test_slices_imply_odd(case):
 
 
 # Core.Slots proves individual and joint flips; test_parity and test_slices check the execution boundary.
+def test_gain_free_projection_has_no_parameter_in_the_flip_certificate():
+    from tensor_engine.certificate import node_fields
+    graph = Graph()
+    x = graph.input("x", graph.dim("d", width=1), encoding="dense")
+    op = graph.norm(x, "projection", gain=False).producer
+    assert node_fields(graph, op, False)["odd"] == "0"
+
 
 def _spread(graph, factor: int) -> dict:
     """(tensor, axis) -> the mean participation ratio along that axis over n entries, (sum x^2)^2 / (n sum x^4), of the

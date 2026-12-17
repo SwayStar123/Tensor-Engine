@@ -50,7 +50,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Absent, And
                         semantics)
 from ..defn import term
 from ..index_maps import IndexMap, Map
-from .base import (AT_LEAST, EXACT, PARAM, PREMISED, Accumulation, Base, BaseValue, Dependence, Premise, Primitive,
+from .base import (AT_LEAST, EXACT, PREMISED, Accumulation, Base, BaseValue, Dependence, Premise, Primitive,
                    Sums, UnsupportedFirstStepError, backward_coherence, rescaled, sign_symmetric_draw, stored_std,
                    weight_gradient, weight_std, use_positions, unmasked)
 from .base import forward_accumulation

@@ -532,6 +532,16 @@ def test_exchangeability_is_refused_where_operands_are_read_differently():
     assert exchangeable(lambda g, a, b, d, k: g.concat([a, b, a], (k, g.dim("d3", width=1)), "c")) == (0, 1, 2)
 
 
+def test_coordinate_sensitive_readers_block_a_local_multiset_symmetry():
+    permutation = {"U": "W", "W": "U"}
+    scores = pair("contract")
+    scores.keymask(scores.tensors["s"], "past", "window", count=2)
+    assert scores.automorphism(permutation) is None
+    joined = pair("concat")
+    joined.spatial_transform(joined.tensors["m"], "crop", ("pad", (0, -1), 0.))
+    assert joined.automorphism(permutation) is None
+
+
 def test_a_contraction_whose_own_pairs_differ_keeps_its_operands_apart():
     """Keys growing with the sequence, queries fixed, then a window mask whose read narrows both counts alike: the
     contraction's attributes now agree, but its own pairs (`own_pairs`, what a swap transposes) still differ by

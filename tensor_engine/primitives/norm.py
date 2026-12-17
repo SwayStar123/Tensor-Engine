@@ -55,7 +55,6 @@ NORM_STATISTIC_AT_MEAN = Stated(
 FIXED_EPS = 1e-3
 
 
-
 def already_removed(g, tensor: str, dims: frozenset) -> frozenset:
     """The directions of each ``dims`` group of ``tensor``'s rows that the signal ``g`` has no part along: those a
     normalisation reading ``tensor`` removed over groups inside these (orthogonal per group, so over their union)."""

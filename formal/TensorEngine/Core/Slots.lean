@@ -64,6 +64,10 @@ structure Evidence where
   features : List Nat
   keys : List Nat
   positions : List Nat
+  singleton : List Nat
+  monotone : Bool
+  oneSigned : Bool
+  matrix : Bool
 
 def node (ns : Array Node) (i : Nat) : Node := ns[i]?.getD ⟨.unsupported, []⟩
 
@@ -96,7 +100,7 @@ def project (e : Evidence) (ns : Array Node) (st : Array Expr) (n : Node) : Expr
     else if zero (node ns k) then select y
     else .sum (select y) (select (get k))
   | .red "sum" .. | .red "mean" .. => x
-  | .unsupported => .unknown
+  | .unsupported => if n.args.length == 1 then .fn false x else .unknown
   | .co _ | .red .. | .clamp _ | .sel _ | .partialSel _ =>
     .fn (e.odd.contains st.size) (n.args.tail.foldl (fun a b => .sum a (get b)) x)
   | _ => .fixed
@@ -110,19 +114,24 @@ def individual (x : Expr) (i : Nat) := x.degree (· == i) .unknown
 
 def joint (x : Expr) := x.degree (fun _ => true) .unknown == .linear
 
+/-- A normalized exponential on one entry is one, regardless of its logit. -/
+def unitWeight (ns : Array Node) (e : Evidence) (n : Node) : Bool :=
+  match n with
+  | ⟨.co "div", [i,j]⟩ =>
+    match node ns i, node ns j with
+    | ⟨.co "exp", _⟩, ⟨.red "sum" [l] .., [k]⟩ => k == i && e.singleton.contains l
+    | _, _ => false
+  | _ => false
+
 /-- Support of each subexpression, including selector operands. -/
-def supports (p : Program) : Array (List Nat) :=
-  p.nodes.foldl (fun st n => st.push (match n.op with
+def supports (p : Program) (e : Evidence) : Array (List Nat) :=
+  p.nodes.foldl (fun st n => st.push (if unitWeight p.nodes.toArray e n then [] else match n.op with
     | .input i _ | .param i _ => [i]
     | _ => (n.args.flatMap (fun j => st[j]?.getD [])).eraseDups)) #[]
 
 def input (n : Node) : Option Nat := match n.op with
   | .input i _ => some i
   | _ => none
-
-def factor (n : Node) : Bool := match n.op with
-  | .param .. => true
-  | _ => false
 
 def contraction (n : Node) : Bool := match n.op with
   | .ein => true
@@ -132,12 +141,20 @@ def direct (n : Node) : Bool := match n.op with
   | .input .. | .param .. | .copy | .radix | .patch | .cat | .fold | .co "add" => true
   | _ => false
 
-/-- Gate orientation: the carried value has the trailing payload, the weights the routing/target axes.
-    A product with identical axes has both orientations. -/
+def normalized (ns : Array Node) (i : Nat) : Bool :=
+  match node ns i with
+  | ⟨.co "div", [a,b]⟩ =>
+    match node ns b with
+    | ⟨.red "sum" .., [c]⟩ => a == c
+    | _ => false
+  | _ => false
+
+/-- The value has the trailing payload, the weights the routing axes; a pointwise product admits both. -/
 def edges (p : Program) (e : Evidence) (supp : Array (List Nat)) (idx : Nat) (n : Node) :
     List (Nat × Nat) :=
   let src := fun i => supp[i]?.getD []
   let ls := fun i => p.labels[i]?.getD []
+  let ns := p.nodes.toArray
   let pair := fun i j => (src i).flatMap fun a =>
     if a == p.arity || (src i).length != 1 || (src j).contains a then []
     else (src j).map (a, ·)
@@ -150,8 +167,16 @@ def edges (p : Program) (e : Evidence) (supp : Array (List Nat)) (idx : Nat) (n 
     if carries i && !carries j then pair i j
     else if carries j && !carries i then pair j i
     else if contraction n then pair j i
+    else if normalized ns i then pair j i
+    else if normalized ns j then pair i j
     else pair i j ++ pair j i
   | _, _ => []
+
+/-- Whether a change retains its sign, with the additional product premise for an own update.
+    The PSD matrix action and the registry laws are external evidence. -/
+def keepsSign (e : Evidence) (shift : Bool) (x : Expr) (own : Bool) : Bool :=
+  (e.matrix && !e.mapped) || (shift && !own) ||
+    (e.monotone && (!own || e.oneSigned || (individual x 0).negates))
 
 structure Report where
   adds : Bool
@@ -163,7 +188,7 @@ structure Report where
 
 def report (p : Program) (e : Evidence) (x : Expr) : Report := Id.run do
   let ns := p.nodes.toArray
-  let supp := supports p
+  let supp := supports p e
   let src := fun i => supp[i]?.getD []
   let ls := fun i => p.labels[i]?.getD []
   let root := ns.size - 1
@@ -199,14 +224,14 @@ def report (p : Program) (e : Evidence) (x : Expr) : Report := Id.run do
       let values := p.nodes.zipIdx.flatMap fun ((n,i) : Node × Nat) => match n.op with
         | .alias => if ls i == ls last && (src first).any (src i).contains then src i else []
         | _ => []
-      values.flatMap fun v => ((src root).filter (· != v)).map (v, ·)
+      values.flatMap fun v => ((List.range p.arity).filter fun i => i != v && (src root).contains i).map (v, ·)
     | _ => if score then [] else p.nodes.zipIdx.flatMap fun (n,i) => edges p e supp i n
   return ⟨adds, score, swap, joint x && p.nodes.all direct,
           (List.range p.arity).filter gates.contains, pairs.eraseDups⟩
 
 def answer : Parser String := do
   let p ← ScalarApi.program
-  let e ← Evidence.mk <$> flag <*> ids <*> ids <*> ids <*> ids <*> ids
+  let e ← Evidence.mk <$> flag <*> ids <*> ids <*> ids <*> ids <*> ids <*> ids <*> flag <*> flag <*> flag
   if !(← get).isEmpty then throw "trailing slot evidence"
   let x := expression p e
   let r := report p e x
@@ -215,7 +240,11 @@ def answer : Parser String := do
     | .odd => "o"
     | .even => "e"
     | _ => "-"
-  return " ".intercalate [String.join slots, String.join ([joint x, r.adds, r.score, r.swap, r.plain].map ScalarApi.bit),
+  let shift := match p.nodes.getLast? with
+    | some ⟨.co "add", _⟩ => r.plain
+    | _ => false
+  let flags := [joint x, r.adds, r.score, r.swap, r.plain, shift, keepsSign e shift x false, keepsSign e shift x true]
+  return " ".intercalate [String.join slots, String.join (flags.map ScalarApi.bit),
     String.join ((List.range p.arity).map (fun i => ScalarApi.bit (r.gates.contains i))),
     ",".intercalate (r.pairs.map fun (a,b) => s!"{a}:{b}")]
 

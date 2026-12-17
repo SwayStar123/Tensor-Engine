@@ -555,8 +555,9 @@ class Primitive:
     sums: Sums | str | None               # stated by every primitive; a str names undeclared sums (they raise)
     # a normalisation of exp-logits: (its count's expression, the inputs its logits read; None: every input)
     normalises: tuple[Any, tuple[int, ...] | None] | None = None    # Probed: `soundness.check_normalises`
-    # its output is its input plus its parameter (x + b): a zero-initialised one passes x at init (`_passes_at_init`)
+
     def adds_param(self, op: Op) -> bool:
+        """Input plus a linear parameter image: a zero-initialised parameter passes the input at init."""
         return slot_algebra.facts(self, op).adds
 
     def gradient_order(self, op: Op, i: int | None) -> float | None:
@@ -1011,9 +1012,9 @@ class Primitive:
     # attributes varies along them), so their span gains at most one direction, which leaves the rank's exponent
     # (`linear.span_rank`, which does not count it) unchanged
     keeps_span: bool = False    # Top: no rank caps a P_eff read through it
-    # its output is a bilinear score of two activations (degree one in each, no parameter of its own), e.g. attention's
-    # q . k: what a score clip bounds (`score_clip.ScoreClip`, QK-Clip)
+
     def bilinear_score(self, op: Op) -> bool:
+        """A bilinear score over distinct query and key positions, as bounded by score_clip.ScoreClip."""
         return slot_algebra.facts(self, op).score
 
     def rescaling(self, op: Op) -> Rescaling:
@@ -1024,8 +1025,7 @@ class Primitive:
 
     def linear_inputs(self, op: Op) -> tuple:
         """Where the output is linear (additive and homogeneous), the rest fixed: `Rescaling` slots (input indices,
-        `PARAM`); no second derivative there. Read by `seeded` (a pair's factors and path curvature). Default:
-        nowhere.
+        `PARAM`); no second derivative there. Read by `seeded` (a pair's factors and path curvature).
         Top: every slot is read as curved."""
         return slot_algebra.facts(self, op).linear
 
@@ -1730,8 +1730,8 @@ class Primitive:
 
     def flip_parity(self, op: Op, xs: list, w) -> Mapping:
         """The output's parity under each certified flip (`measurable`) from its slots' (None: an exactly zero slot;
-        ``w``: the parameter's, None without one or at zero): their common parity through a sum (joint linearity), else odd
-        in each odd slot (`odd_slots`) and generic in the rest."""
+        ``w``: the parameter's, None without one or at zero): their common parity through a joint linear map, else compose
+        their individual parities."""
         from ..measurable import odd_in, summed
         result = slot_algebra.facts(self, op)
         return summed(xs, w) if result.joint else odd_in(xs, w, result.odd, result.even)

@@ -16,7 +16,7 @@ from . import diff
 from .memo import fact
 from .contractions import fold_sum
 from .term import (BATCH, FEATURE, Aff, Bc, Buf, Co, Const, Draw, Drop, Ein, Fac, Fold, Gat, Input, Move, Param, Radix,
-                   Rec, Red, Stop, walk)
+                   Red, Stop, walk)
 
 
 def _is(t, *fns):

@@ -228,10 +228,11 @@ def _sliced(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool
         links = linked_slots(op, prim.axis_links(op))
     except UnlinkedAxes:                               # positions not derived (an unrecorded layout): no slice facts
         return {}
-    odd = set(prim.odd_slots(op))
+    algebra = slot_facts(prim, op)
+    odd = set(algebra.odd)
     nonzero = [i for i, s in enumerate(ins) if s is not None] + ([PARAM] if w is not None else [])
     single = len(nonzero) - (w is not None and not varies) == 1
-    keeps = single and (slot_facts(prim, op).plain or prim.scalar_function(op) is not None)
+    keeps = single and (algebra.plain or prim.scalar_function(op) is not None)
     equivariant = prim.sign_equivariant(op)
 
     def level(alike, slot, axis):   # an input slice's alike level at the output
@@ -246,7 +247,7 @@ def _sliced(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool
         for flip in flips:
             readers = [i for i in nonzero if (w.get(flip) is not None if i == PARAM else
                                               atoms[i] is None or flip in atoms[i])]
-            if not readers or (readers != nonzero if slot_facts(prim, op).joint else len(readers) != 1 or readers[0] not in odd):
+            if not readers or (readers != nonzero if algebra.joint else len(readers) != 1 or readers[0] not in odd):
                 continue
             carried = None
             for slot in readers:
@@ -367,8 +368,8 @@ def _uncorrelated(op: Op, prim, sliced: dict, sliced_in: dict) -> frozenset[int]
 
 
 def odd_in(xs: list[Mapping | None], w: Mapping | None, odd, even) -> Parity:
-    """The parity of a function odd in each slot of ``odd`` alone (input indices, `PARAM`), the rest fixed, and generic
-    in the others; None: an exactly zero slot (skipped)."""
+    """The parity of a function odd in each slot of ``odd`` alone (input indices, `PARAM`), even in each of
+    ``even``, generic elsewhere; None: an exactly zero slot (skipped)."""
     from .primitives.base import PARAM
     out = Parity()
     for slot, p in [*enumerate(xs), (PARAM, w)]:

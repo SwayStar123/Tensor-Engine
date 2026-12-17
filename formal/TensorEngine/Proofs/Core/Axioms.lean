@@ -57,6 +57,9 @@ namespace TensorEngine.Core
 #print axioms Scalar.Sample.jet_sound
 #print axioms Slots.individual_sound
 #print axioms Slots.joint_sound
+#print axioms Slots.negates_sound
+#print axioms Slots.keepsSign_sound
+#print axioms Slots.slice_sound
 #print axioms Scalar.affinity_sound
 #print axioms Scalar.plain_sound
 #print axioms Scalar.Sample.atInit_passes
