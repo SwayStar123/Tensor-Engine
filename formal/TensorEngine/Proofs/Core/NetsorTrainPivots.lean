@@ -672,9 +672,10 @@ theorem Prog.fwd1_pivot (h : p.Env μ) (hfr : ∀ k < p.forward, p.fwdFresh k = 
 /-- **The trained tape's pivots premise** (T = 2; P487 Theorem 1, under (8)): every stage with a later stage on the
     same matrix has a nonzero limit pivot or an empirical pivot that vanishes with overwhelming probability. The init
     tape's vector, forward and backward stages (`Prog.pivot_pos`, `Prog.bwd_pivot`) and a trained matrix's step-1
-    forward use (`Prog.fwd1_pivot`) have nonzero limit pivots; the moment and pad stages' empirical pivots are zero. -/
-theorem Prog.train_pivots (h : p.Env μ) (hz : p.zvecs = [])
-    (hB : ∀ j < p.instrs.length, p.forward ≤ j → p.bwdOk j = true) (hfr : ∀ k < p.forward, p.fwdFresh k = true)
+    forward use (`Prog.fwd1_pivot`) have nonzero limit pivots; the moment, pad and zero-start vector stages' empirical
+    pivots are zero. -/
+theorem Prog.train_pivots (h : p.Env μ)
+    (hB : ∀ j < p.instrs.length, p.forward ≤ j → p.atInit.bwdOk j = true) (hfr : ∀ k < p.forward, p.fwdFresh k = true)
     (h8 : p.RateNondeg μ) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) :
     (p.trained μ).pivots I (p.trained μ).K := by
   intro u j huj hjK huK hmat
@@ -683,10 +684,14 @@ theorem Prog.train_pivots (h : p.Env μ) (hz : p.zvecs = [])
   have hKl : (p.denote p.zeroVec μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length (z := p.zeroVec) μ.dOut hF
   by_cases huK0 : u < (p.denote p.zeroVec μ).K
   · by_cases huf : u < p.vectors μ + p.forward
-    · left
-      show (p.trained μ).pivotStar u ≠ 0
-      rw [hP.pivotStar huK0]
-      exact (Prog.pivot_pos h.unshared h.gaussFwd h.kappa u huf (p.zeroVec_nil hz u)).ne'
+    · cases hzu : p.zeroVec u
+      · left
+        show (p.trained μ).pivotStar u ≠ 0
+        rw [hP.pivotStar huK0]
+        exact (Prog.pivot_pos h.unshared h.gaussFwd h.kappa u huf hzu).ne'
+      · have hφ : ∀ mm v : Fin u → ℝ, ((p.train p.zeroVec μ.dOut 2).denote μ).φ u mm v = 0 := fun mm v => by
+          simp [Tape.denote, p.train_zero hzu, Term.eval]
+        exact Or.inr (Tape.pivot_null hφ hI)
     by_cases hum : u < p.vectors μ + p.forward + μ.dOut
     · have hst := Prog.mom_stage_eq (μ := μ) hF (by omega) hum
       rw [← p.train_pre μ.dOut 2 huK0,
@@ -697,7 +702,7 @@ theorem Prog.train_pivots (h : p.Env μ) (hz : p.zvecs = [])
       have hv : p.vectors μ = p.vecs.length + μ.dOut := rfl
       rw [Prog.gStage, ite_eq_right_iff.2 fun h' => absurd h' (show ¬ u - p.vectors μ - μ.dOut < p.forward by omega)]
       omega
-    obtain ⟨-, -, hpos⟩ := Prog.bwd_pivot h _ ((Prog.atInit_nil hz).symm ▸ hB _ hl (by omega))
+    obtain ⟨-, -, hpos⟩ := Prog.bwd_pivot h _ (hB _ hl (by omega))
     left
     show (p.trained μ).pivotStar u ≠ 0
     rw [hP.pivotStar huK0, hu]
