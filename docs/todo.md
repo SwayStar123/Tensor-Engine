@@ -200,11 +200,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   the field's old type with a `*_spec` lemma; consumers read `g.field`. Done: `zero` (`GOp.decideZero`, the jet swept
   over the ops), `passes` (`Scalar.atInit`'s copy pass; without a term, the `Gen.forwardRules` pass, trusted on the
   emitted `kind`) and `sends` / `live` (`decideLives`: the jet's tangent slots, `Scalar.liveSlots`, reached from the
-  loss) and `sums` (`Scalar.summedSlots` over the prog's labelling trailer; a term-less op is `[[]]`). An op without a
-  term keeps the sent field. Each decided field's Python decider and emitted field go in the same change. Next on the
+  loss) and `sums` (`Scalar.summedSlots` over the prog's labelling trailer; a term-less op is `[[]]`). For `zero`, `passes`,
+  `sends` and `live`, an op without a term keeps the sent field. Each decided field's Python decider and emitted field go in the same change. Next on the
   same wire: `odd`, `carry`; `addends` (still reads `adds_param`, which keeps bias and score_bias on the hook
   allowlist).
-  Open on `sums`: `summedSlots_spec` is structural (the classification code); add a semantic lemma against the term
+  Open on `sums`: `summedSlots_spec` omits the whole-axis conjunct (a whole-axis selected coordinate forces `[[]]`);
+  cheap cross-check: a `local=1` red's labels must be in `features`. `summedSlots_spec` is structural (the
+  classification code); add a semantic lemma against the term
   evaluator (`Core/TermEval`: the labels the value sums, each coordinate's slots). Trusted: label sorts, their
   placement on input axes (checked only as a permutation of the input node's feature labels), whole-axis selections,
   lookup encodings. `defn/counts.py`'s `inventory` is a Python twin to retire; it is tighter on fixed window taps
