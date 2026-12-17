@@ -58,7 +58,7 @@ def proved : List (String × List String) :=
    ("scalar.affine", ["TensorEngine.Core.Scalar.affinity_sound", "TensorEngine.Core.Scalar.plain_sound"]),
    ("scalar.bounds", ["TensorEngine.Core.Scalar.scaled_sound", "TensorEngine.Core.Scalar.carriesStrict_sound",
      "TensorEngine.Core.Scalar.hazards_sound", "TensorEngine.Core.Scalar.evenPart_sound",
-     "TensorEngine.Core.Scalar.strictImage_sound", "TensorEngine.Core.Scalar.known_sound"]),
+     "TensorEngine.Core.Scalar.shiftedMean_sound", "TensorEngine.Core.Scalar.strictImage_sound", "TensorEngine.Core.Scalar.known_sound"]),
    ("scalar.flat", ["TensorEngine.Core.Scalar.uniform_sound"]),
    ("support", ["TensorEngine.Core.Support.check_sound", "TensorEngine.Core.Support.check_average"]),
    ("ties", ["TensorEngine.Core.Ties.tie_invariant", "TensorEngine.Core.Ties.tied_trajectory"]),

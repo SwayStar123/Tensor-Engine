@@ -32,6 +32,10 @@ def strictImage (positiveImage floored : Bool) := positiveImage || floored
 
 def evenPart (plus minus : Rat) := decide (plus + minus ≠ 0)
 
+/-- At a symmetric input the image and its reflection have equal means. A scalar
+    translation adds to that mean. Never round an intermediate cancellation. -/
+def shiftedMean (reflection : Bool) (x c : Rat) := (if reflection then x / 2 else x) + c
+
 /-- Potential discontinuities on active paths. Selection of the whole axis has no
     boundary. For max, a bound on the eligible count suffices; unknown counts are unbounded. -/
 inductive Hazard

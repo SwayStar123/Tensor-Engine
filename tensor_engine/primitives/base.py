@@ -1682,7 +1682,7 @@ class Primitive:
         defn = term_for(self, op)
         return None if defn is None else bounds.centred_mean(defn.out)
 
-    def conditional_mean(self, op: Op, given: tuple[Tensor, ...]) -> float | None:
+    def conditional_mean(self, op: Op, given: tuple[Tensor, ...]) -> Fraction | None:
         """The constant E[y_i | given] at init, or None when not derived."""
         defn = term_for(self, op)
         return None if defn is None else bounds.conditional_mean(op, defn.out, given)
@@ -2788,13 +2788,13 @@ def centred_write(b: Tensor, *given: Tensor) -> frozenset | None:
     return None
 
 
-def conditional_mean(t: Tensor, *given: Tensor) -> float | None:
+def conditional_mean(t: Tensor, *given: Tensor) -> Fraction | None:
     """The constant E[t_i | given] of every entry of ``t`` at init: 0 where ``t`` is zero or odd in a fresh draw none of
     ``given`` is computed from (`centred_write`: the flip fixes them and negates ``t``); else its producer's rule
     (`Primitive.conditional_mean`); None: not derived."""
     from . import of
     if centred_write(t, *given) is not None:
-        return 0.0
+        return Fraction(0)
     rule = None if t.producer is None else of(t.producer)
     return rule.conditional_mean(t.producer, given) if rule is not None else None
 

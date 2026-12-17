@@ -13,6 +13,9 @@ def bounds : Parser String := do
       pure (String.join ([s.nn, s.pos, s.np, m.known, carriesStrict m].map bit))
     | "strict" => do pure (bit (strictImage (← flag) (← flag)))
     | "mean" => do pure (bit (evenPart (← rat) (← rat)))
+    | "shift" => do
+      let q := shiftedMean (← flag) (← rat) (← rat)
+      pure (toString q.num ++ "/" ++ toString q.den)
     | "hazards" => do
       let xs ← repeatP (do
         match ← token with

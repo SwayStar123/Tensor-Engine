@@ -9,13 +9,28 @@ variable {m : Multiplier} {t : ℝ}
 noncomputable def Multiplier.coeff (m : Multiplier) (t : ℝ) : ℝ :=
   m.base * (if m.divides then t⁻¹ else t)
 
-theorem known_sound (h : m.minAbs ≤ |t|) (ok : m.known) : m.coeff t ≠ 0 := by
+/-- The same positive lower and finite upper constants work at every size and
+    coordinate, even for signed tables or division by a selected entry. -/
+theorem known_sound (m : Multiplier) (ok : m.known) :
+    ∃ a b : ℝ, 0 < a ∧ ∀ t : ℝ, m.lo ≤ t → t ≤ m.hi → m.minAbs ≤ |t| →
+      t ≠ 0 ∧ a ≤ |m.coeff t| ∧ |m.coeff t| ≤ b := by
   obtain ⟨hb, ha⟩ := of_decide_eq_true ok
-  have ht := abs_pos.mp (lt_of_lt_of_le (by exact_mod_cast ha : (0 : ℝ) < m.minAbs) h)
-  apply mul_ne_zero (by exact_mod_cast hb : (m.base : ℝ) ≠ 0)
-  split
-  · exact inv_ne_zero ht
-  · exact ht
+  have hc : 0 < |(m.base : ℝ)| := abs_pos.mpr (by exact_mod_cast hb)
+  have hl : (0 : ℝ) < m.minAbs := by exact_mod_cast ha
+  let u := max (m.minAbs : ℝ) (max (-(m.lo : ℝ)) (m.hi : ℝ))
+  have hu : 0 < u := hl.trans_le (le_max_left _ _)
+  have upper (t : ℝ) (l : m.lo ≤ t) (h : t ≤ m.hi) : |t| ≤ u := by
+    apply le_trans _ (le_max_right _ _)
+    exact abs_le.mpr ⟨neg_le.mp (le_max_of_le_left (neg_le_neg l)), le_max_of_le_right h⟩
+  by_cases div : m.divides
+  · refine ⟨_, |(m.base : ℝ)| * (m.minAbs : ℝ)⁻¹, mul_pos hc (inv_pos.mpr hu), fun t l h ht => ⟨abs_pos.mp (hl.trans_le ht), ?_, ?_⟩⟩
+    · simp only [Multiplier.coeff, div, ↓reduceIte, abs_mul, abs_inv]
+      exact mul_le_mul_of_nonneg_left ((inv_le_inv₀ hu (hl.trans_le ht)).mpr (upper t l h)) hc.le
+    · simp only [Multiplier.coeff, div, ↓reduceIte, abs_mul, abs_inv]
+      exact mul_le_mul_of_nonneg_left ((inv_le_inv₀ (hl.trans_le ht) hl).mpr ht) hc.le
+  · refine ⟨_, |(m.base : ℝ)| * u, mul_pos hc hl, fun t l h ht => ⟨abs_pos.mp (hl.trans_le ht), ?_⟩⟩
+    simp only [Multiplier.coeff, div, abs_mul]
+    exact ⟨mul_le_mul_of_nonneg_left ht hc.le, mul_le_mul_of_nonneg_left (upper t l h) hc.le⟩
 
 theorem coeff_sound (lo : m.lo ≤ t) (hi : t ≤ m.hi) : Holds m.sign (m.coeff t) := by
   have a : Holds (rowSign m.base m.base) (m.base : ℝ) := rowSign_sound le_rfl le_rfl
@@ -44,11 +59,13 @@ theorem coeff_sound (lo : m.lo ≤ t) (hi : t ≤ m.hi) : Holds m.sign (m.coeff 
     positive scale. The sign need not agree with the producer's. -/
 theorem carriesStrict_sound (m : Multiplier) (ok : carriesStrict m) :
     ∃ s : ℝ, (s = 1 ∨ s = -1) ∧ ∀ t : ℝ, m.lo ≤ t → t ≤ m.hi →
-      ∀ r x : ℝ, 0 < r → 0 < x → 0 < s * (x * (m.coeff t * r)) := by
+      ∀ r x p : ℝ, 0 < r → 0 < p * x → 0 < (s * p) * (x * (m.coeff t * r)) := by
   rcases Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).2 with p | n
-  · refine ⟨1, Or.inl rfl, fun t l h r x hr hx => ?_⟩
+  · refine ⟨1, Or.inl rfl, fun t l h r x w hr hx => ?_⟩
+    rw [mul_assoc, ← mul_assoc w]
     exact mul_pos one_pos (mul_pos hx (mul_pos ((coeff_sound l h).pos p) hr))
-  · refine ⟨-1, Or.inr rfl, fun t l h r x hr hx => ?_⟩
+  · refine ⟨-1, Or.inr rfl, fun t l h r x w hr hx => ?_⟩
+    rw [mul_assoc, ← mul_assoc w]
     exact mul_pos_of_neg_of_neg neg_one_lt_zero
       (mul_neg_of_pos_of_neg hx (mul_neg_of_neg_of_pos ((coeff_sound l h).neg n) hr))
 
@@ -99,6 +116,28 @@ theorem strictImage_sound {p f : Bool} {x : ℝ} (act : p → 0 < x)
 
 theorem evenPart_sound {a b : ℚ} (ok : evenPart a b) : (a : ℝ) + b ≠ 0 := by
   exact_mod_cast (of_decide_eq_true ok : a + b ≠ 0)
+
+/-- The conditional expectation at an arbitrary value of the conditioning variables.
+    Only linearity, constants and equality of the two reflected expectations are needed. -/
+theorem shiftedMean_sound {Ω : Type} (E : (Ω → ℝ) → ℝ)
+    (add : ∀ f g, E (fun w => f w + g w) = E f + E g)
+    (const : ∀ c, E (fun _ => c) = c) (f : Ω → ℝ) (reflection : Bool) (x c : ℚ)
+    (source : if reflection then ∃ g, E g = E f ∧ ∀ w, f w + g w = (x : ℝ)
+              else E f = (x : ℝ)) :
+    E (fun w => f w + (c : ℝ)) = (shiftedMean reflection x c : ℝ) := by
+  rw [add f (fun _ => _), const]
+  unfold shiftedMean
+  split
+  · next h =>
+      simp only [h, ↓reduceIte] at source
+      obtain ⟨g, hg, pair⟩ := source
+      have eq := add f g
+      simp only [pair, const, hg] at eq
+      push_cast
+      linarith
+  · next h =>
+      simp only [h, Bool.false_eq_true, ↓reduceIte] at source
+      rw [source, Rat.cast_add]
 
 /-- Negative answers exclude every registered flat piece / break and every competitive
     winner, even if an eligibility mask admits fewer than its supplied upper bound. -/

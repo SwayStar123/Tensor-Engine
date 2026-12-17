@@ -5657,8 +5657,7 @@ def test_a_one_signed_activation_floors_only_as_declared_nonnegative(monkeypatch
 
 def test_a_reduction_keeps_a_floor_only_under_a_fixed_multiplier():
     """c n^f sum_j x_j over n entries each >= m > 0 is >= c n^(1+f) m: a mean (f = -1) or a sum (f = 0) of floored
-    entries keeps the floor, a fixed shrinking multiplier (f < -1) only nonnegativity, and a freed one (derived, as
-    `rescaling` frees it) none."""
+    entries keeps the floor; a shrinking or free multiplier preserves only the sign."""
     g = Graph()
     d_in, n = g.dim("in"), g.dim("hidden", width=1)
     h = g.linear(g.input("x", d_in), n, "W")
@@ -5671,7 +5670,7 @@ def test_a_reduction_keeps_a_floor_only_under_a_fixed_multiplier():
             op.attrs["factor"] = total_size((n,)) * -2
             assert entry_floor(reduced) == NONNEGATIVE
             op.attrs["factor"] = None
-            assert entry_floor(reduced) is None
+            assert entry_floor(reduced) == NONNEGATIVE  # A derived factor is positive but may shrink.
 
 
 @pytest.mark.parametrize(("fn", "kind", "slope"), [

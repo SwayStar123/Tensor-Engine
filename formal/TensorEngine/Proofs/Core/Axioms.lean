@@ -69,6 +69,7 @@ namespace TensorEngine.Core
 #print axioms Scalar.carriesStrict_sound
 #print axioms Scalar.strictImage_sound
 #print axioms Scalar.evenPart_sound
+#print axioms Scalar.shiftedMean_sound
 #print axioms Scalar.hazards_sound
 #print axioms Scalar.resolve_sound
 #print axioms Scalar.keyReply_sound
