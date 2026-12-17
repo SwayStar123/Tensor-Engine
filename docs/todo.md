@@ -65,6 +65,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       or the core, not in a wrapper override.
     - Offset/scale recorded tables of lower rank fall to the "buffer" encoding: confirm its precision or fix it.
     - `fold._stated` and `normalise._stated` key on attr names, not on term structure.
+    - `laws.Projection.apply` reads a pretrained weight at fresh-init std (`defn/laws.py`) while `laws._entry` refuses
+      a pretrained bias: a pretrained matrix needs the same refusal.
+    - `laws._polynomial` reads two inputs that are one graph tensor (`mul(x, x)`) as independent: RMS 1, not
+      sqrt(3) for a Gaussian x (as the deleted `Mul.predict` did). Graph-level dependence needs a refusal or a law.
+    - `laws._polynomial` tests a unit coefficient as `Fraction(c) == 1` only to pass code_check's float-equality rule:
+      let the rule accept an exact guard, or decide the identity structurally (a draw whose eval law is constant one).
+    - `solve.eps_sized_for` shares `crossovers` with its input, so `size_eps` writes another optimizer's crossovers into
+      the caller's derivation: copy it, and have `export_rules` read every field (factors, scales too) from the copy.
+    - `defn/scalar._dtype` raises a bare StopIteration on an unknown precision: refuse it where precision enters.
     - Port `residual` and `stream_map` onto the Fold term (their rules derived from it, replacing their hand-written
       RuleSets) in the group that ports them.
     - Cases the derivation must get right (input; shipped; correct):
