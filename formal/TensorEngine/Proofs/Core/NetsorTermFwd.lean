@@ -1,6 +1,6 @@
 /- The term compiler's forward pass (`Core/NetsorTermCompile.lean`, read in its check, `Entries.lookup`) is its ops'
    terms' values: each node compiled to a row, a constant or the readout is, at every LP point `y`, n to its exponent
-   (moved by its weight times its op's factor's move) times its `Expr` in the program at `modelAt` (`node_inv`, one
+   (moved by its weight times its op's factor's move) times its `Expr` in the program at `modelAt` (`nodes_inv`, one
    induction over the term's nodes as `Valued.values` folds `step`). -/
 import TensorEngine.Proofs.Core.NetsorTermSound
 
