@@ -44,13 +44,15 @@ class Skipped(NamedTuple):
 @dataclass
 class Site:
     """One executed op: ``model`` (a `GraphModel`), the op at ``layer``, its recorded inputs ``xs`` and used parameter
-    ``w`` (float64, detached), and the sequence length its model ran at (None: no input on the sequence)."""
+    ``w`` (float64, detached), the sequence length its model ran at (None: no input on the sequence) and the kinds
+    the inputs' producers prove of their varying entries (`Known.kind`; None: a graph input's)."""
     model: object
     op: object
     layer: int
     xs: tuple
     w: object
     seq: int | None = None
+    kinds: tuple = ()
 
     def ctx(self, dtype=None):
         """The op's execution context, at ``dtype`` (default: the model's)."""
@@ -89,9 +91,11 @@ def sites(model, tape) -> list[Site]:
     seq = next((x.shape[1] for op, _, xs, _ in tape for t, x in zip(op.inputs, xs) if t.producer is None
                 and tuple((t.physical_layout or ())[:2]) == ("batch", model.graph.counts.seq)
                 and len(t.physical_layout) == x.dim()), None)
+    from .liveness import forward_constants
+    steps, _ = forward_constants(model, tape)
     return [Site(model, op, layer, tuple(x.detach() for x in xs),
-                 None if op.param is None else model.used_parameter(op, layer).detach(), seq)
-            for op, layer, xs, _ in tape]
+                 None if op.param is None else model.used_parameter(op, layer).detach(), seq, step.kinds)
+            for (op, layer, xs, _), step in zip(tape, steps)]
 
 
 # ----- comparisons ---------------------------------------------------------------------------------------------------
@@ -1321,6 +1325,30 @@ def _partly_known(site: Site, g):
                    or i not in free else torch.full(x.shape, fill, dtype=torch.float64) for i, x in enumerate(site.xs)]
 
 
+def _kind_broken(out: torch.Tensor, known, certified: torch.Tensor) -> bool:
+    """Whether an uncertified entry executes outside the kind (`Known.kind`) the rule proves of it."""
+    from .primitives.dependence import ANY, LOW, NONNEG, POSITIVE
+    kinds = known.kind.expand(out.shape)
+    plain = (kinds != ANY) & (kinds != LOW)
+    return bool((~certified & (plain & ~out.isfinite() | (kinds == LOW) & (out.isnan() | (out == torch.inf))
+                               | (kinds == POSITIVE) & ~(out > 0) | (kinds == NONNEG) & ~(out >= 0))).any())
+
+
+def _inside(draw: torch.Tensor, kinds, g) -> torch.Tensor:
+    """``draw`` made to lie in the kind its producer proved: nonnegative with zeros, positive above a small floor,
+    finite or -inf with some -inf, anything with some infinities and NaN."""
+    from .primitives.dependence import ANY, LOW, NONNEG, POSITIVE
+    if kinds is None:
+        return draw
+    r = torch.rand(draw.shape, generator=g)
+    nonneg = torch.where(r < 0.3, 0.0, draw.abs())
+    positive = torch.where(r < 0.3, 1e-6, draw.abs().clamp(min=1e-6))
+    low = torch.where(r < 0.3, -torch.inf, draw)
+    anything = torch.where(r < 0.1, torch.inf, torch.where(r < 0.2, -torch.inf, torch.where(r < 0.25, torch.nan, draw)))
+    return torch.where(kinds == NONNEG, nonneg, torch.where(kinds == POSITIVE, positive, torch.where(
+        kinds == LOW, low, torch.where(kinds == ANY, anything, draw))))
+
+
 def check_constants(site: Site):
     """`Primitive.constants`: given its inputs' values as known (each `_constant_patterns`'), or some entries known
     and the rest unknown (any finite draw, in the model's dtype and in float32), every entry it certifies is the
@@ -1334,8 +1362,11 @@ def check_constants(site: Site):
     for k, consts in enumerate(_partly_known(site, g)):
         draws = []
         for dtype, scale in _DRAWS:
-            xs = tuple(torch.where(c.isnan(), torch.randn(c.shape, generator=g, dtype=torch.float64) * scale, c).to(
-                dtype if dtype and x.is_floating_point() else x.dtype) for c, x in zip(consts, site.xs))
+            kinds = site.kinds or (None,) * len(consts)
+            noise = [torch.randn(c.shape, generator=g, dtype=torch.float64) * scale for c in consts]
+            xs = tuple(torch.where(c.isnan(), _inside(n, k, g), c).to(dtype if dtype and x.is_floating_point() else
+                                                                      x.dtype)
+                       for c, n, x, k in zip(consts, noise, site.xs, kinds))
             draws.append((dtype, xs, None if site.w is None else noise_like(site.w, g).to(dtype or site.w.dtype)))
         cases.append((f"partly known {k}", consts, draws))
     for label, consts, draws in cases:
@@ -1343,18 +1374,22 @@ def check_constants(site: Site):
             out = site.run(xs, w, dtype=dtype)
             step = Step(site.op, site.ctx(dtype), [tuple(x.shape) for x in xs], tuple(out.shape), stored, consts,
                         lambda values, weight: site.run(tuple(values), viewed(site.op, weight), dtype=dtype),
-                        (None,) * len(xs))
+                        (None,) * len(xs), site.kinds)
             try:
                 known = prim.constants(site.op, step)
             except DerivationError:
                 continue
-            if known is None or not (certified := ~known.isnan()).any():
+            if known is None:
                 continue
             checked = True
+            certified = ~known.value.isnan()
             tol = TOL if dtype is None else 64 * torch.finfo(dtype).eps / FLOOR      # rounding at the scale's FLOOR
-            if moved(out.double()[certified], known.expand(out.shape)[certified], tol).any():
+            if certified.any() and moved(out.double()[certified], known.value.expand(out.shape)[certified], tol).any():
                 found.append(refute(site, "constants", f"{label} ({dtype or 'model dtype'}): a certified entry is not "
                                                        "executed"))
+            if _kind_broken(out.double(), known, certified.expand(out.shape)):
+                found.append(refute(site, "constants", f"{label} ({dtype or 'model dtype'}): an entry is not of its "
+                                                       "kind"))
     return found if checked else None
 
 
