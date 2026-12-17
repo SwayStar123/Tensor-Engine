@@ -88,7 +88,7 @@ def Expr.init (z : Nat → Bool) : Expr → Expr
   | .add a b => if b.zcol z then a.init z else if a.zcol z then b.init z else .add (a.init z) (b.init z)
   | .act k e => .act k (e.init z)
   | .vjp k dy x => .vjp k (dy.init z) (x.init z)
-  | .mul a b => if Expr.zcol z (.mul a b) then .lit 0 else .mul (a.init z) (b.init z)
+  | .mul a b => if Expr.zcol z (.mul (a.init z) (b.init z)) then .lit 0 else .mul (a.init z) (b.init z)
   | .map f e => .map f (e.init z)
   | e => e
 

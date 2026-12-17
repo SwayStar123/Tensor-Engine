@@ -397,6 +397,12 @@ theorem Prog.zeroVec_lt {a : ℕ} (hz : p.zeroVec a = true) : a < p.vecs.length 
   by_contra h
   simp [Prog.zeroVec, List.getElem?_eq_none (Nat.le_of_not_lt h)] at hz
 
+theorem Prog.zeroVec_ge {a : ℕ} (ha : p.vecs.length ≤ a) : p.zeroVec a = false :=
+  Bool.eq_false_iff.2 fun hz => absurd (p.zeroVec_lt hz) (by omega)
+
+theorem Prog.zeroVec_nil (h : p.zvecs = []) (a : ℕ) : p.zeroVec a = false := by
+  cases hv : p.vecs[a]? <;> simp [Prog.zeroVec, hv, h]
+
 end Layout
 
 /-! ### Rows at init with zero initial vectors -/
@@ -427,45 +433,13 @@ theorem Prog.lower_init (hz : ∀ i, p.zeroVec i = true → u i = 0) :
     simp only [Expr.init]
     split_ifs with h
     · have h0 := Prog.zcol_eval μ d hz (m := m) (r := r) h
-      simp only [Prog.lower, Term.eval] at h0 ⊢
+      simp only [Prog.lower, Term.eval, ha, hb] at h0 ⊢
       rw [h0, Rat.cast_zero]
     · simp [Prog.lower, Term.eval, ha, hb]
   | .act k e => by simp [Expr.init, Prog.lower, Term.eval, Prog.lower_init hz e]
   | .vjp k dy x => by simp [Expr.init, Prog.lower, Term.eval, Prog.lower_init hz dy, Prog.lower_init hz x]
   | .map f e => by simp [Expr.init, Prog.lower, Term.eval, Prog.lower_init hz e]
   | .g _ | .v _ | .c _ | .seed | .lit _ | .mom _ => by simp [Expr.init]
-
-/-- A row read where the zero vectors' coordinates are 0 hits a kink only where its init view does. -/
-theorem Prog.kinked_init (hz : ∀ i, p.zeroVec i = true → u i = 0) :
-    ∀ e : Expr, (p.lower d e).Kinked μ u m r → (p.lower d (e.init p.zeroVec)).Kinked μ u m r
-  | .add a b, h => by
-    have ha := Prog.kinked_init hz a
-    have hb := Prog.kinked_init hz b
-    simp only [Expr.init]
-    split_ifs with h1 h2
-    · rcases h with h | h
-      · exact ha h
-      · match b, h1 with
-        | .mul (.c _) (.v _), _ => simp [Prog.lower, Term.Kinked] at h
-    · rcases h with h | h
-      · match a, h2 with
-        | .mul (.c _) (.v _), _ => simp [Prog.lower, Term.Kinked] at h
-      · exact hb h
-    · exact h.imp ha hb
-  | .mul a b, h => by
-    simp only [Expr.init]
-    split_ifs with h1
-    · match a, b, h1 with
-      | .c _, .v _, _ => simp [Prog.lower, Term.Kinked] at h
-    · exact h.imp (Prog.kinked_init hz a) (Prog.kinked_init hz b)
-  | .act k e, h => Prog.kinked_init hz e h
-  | .map f e, h => Prog.kinked_init hz e h
-  | .vjp k dy x, h => by
-    rcases h with h | h | ⟨hk, h0⟩
-    · exact Or.inl (Prog.kinked_init hz dy h)
-    · exact Or.inr (Or.inl (Prog.kinked_init hz x h))
-    · exact Or.inr (Or.inr ⟨hk, (Prog.lower_init μ d hz x).trans h0⟩)
-  | .g _, h | .v _, h | .c _, h | .seed, h | .lit _, h | .mom _, h => by simpa [Expr.init] using h
 
 end Init
 
