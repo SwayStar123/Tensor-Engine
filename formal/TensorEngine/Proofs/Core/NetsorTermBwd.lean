@@ -788,10 +788,178 @@ theorem partial_eq (S : Setup c p y g t n D) {cs : Array Cls}
                 by ring, hsq]
               field_simp
               push_cast
-              ring)
-           | (trace_state
-              sorry))
+              ring))
   all_goals simp only [throw, throwThe, MonadExceptOf.throw, reduceCtorEq] at h
+
+/-- A shape's width label is some operand's. -/
+theorem shapeOf_some : ∀ {cls : List Cls} {v : Nat} {es : List (Expr × ℚ)}, Ctx.shapeOf cls = .ok (some v, es) →
+    ∃ e x, Cls.row v e x ∈ cls
+  | [], v, es, h => by simp [Ctx.shapeOf] at h
+  | .row v' e x :: cls, v, es, h => by
+    simp only [Ctx.shapeOf] at h
+    rw [except_bind_ok] at h
+    obtain ⟨⟨w', es'⟩, -, h⟩ := h
+    split_ifs at h
+    · refuse h
+    obtain ⟨hv, -⟩ := Prod.mk.inj ((pure_ok_iff _ _).1 h)
+    obtain rfl := Option.some.inj hv
+    exact ⟨e, x, List.mem_cons_self⟩
+  | .scal e x :: cls, v, es, h => by
+    simp only [Ctx.shapeOf] at h
+    rw [except_bind_ok] at h
+    obtain ⟨⟨w', es'⟩, h1, h⟩ := h
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj ((pure_ok_iff _ _).1 h)
+    obtain ⟨e', x', hm⟩ := shapeOf_some h1
+    exact ⟨e', x', List.mem_cons_of_mem _ hm⟩
+  | .param :: _, _, _, h | .sel _ :: _, _, _, h | .ro .. :: _, _, _, h => by
+    simp [Ctx.shapeOf] at h
+
+theorem forall₂_getElem? {α β : Type} {R : α → β → Prop} :
+    ∀ {l₁ : List α} {l₂ : List β}, List.Forall₂ R l₁ l₂ → ∀ {j : Nat} {x : α}, l₁[j]? = some x →
+      ∃ z, l₂[j]? = some z ∧ R x z
+  | _, _, .nil, _, _, h => by simp at h
+  | _, _, .cons hr _, 0, _, h => by
+    simp only [List.getElem?_cons_zero, Option.some.injEq] at h
+    subst h
+    exact ⟨_, rfl, hr⟩
+  | _, _, .cons _ hl, _ + 1, _, h => by simpa using forall₂_getElem? hl (by simpa using h)
+
+theorem send_co_eq {k : Nat} {ls : List Nat} {fn : String} {args : List Nat} (hnd : t.nd k = .co ls fn args) {f : Fn}
+    (hf : Fn.ofName fn = some f) (env : Env ℝ) (dy : Tensor ℝ) :
+    t.send env (t.v env) k dy = args.zipIdx.map fun x => (x.1, boxSum env.ext
+      (ls.filter fun l => !(t.labelsOf x.1).contains l) fun c => dy c * f.partial x.2 (args.map (t.v env · c))) := by
+  unfold Valued.send
+  rw [hnd]
+  simp only [hf]
+
+theorem send_co (S : Setup c p y g t n D) {cs : Array Cls}
+    (hfi : ∀ a < t.term.nodes.size, FInv c p μ y W g t a (cs.getD a default)) {k : Nat} {ls : List Nat} {fn : String}
+    {args : List Nat} (hk : k < t.term.nodes.size) (hnd : t.nd k = .co ls fn args) {dyc : Cot} {d : Expr} {xd : ℚ}
+    (hdyc : (∃ w, dyc = .row w d xd) ∨ dyc = .scal d xd) {dyT : Tensor ℝ}
+    (hB : BInv c p μ y W g t L k (cs.getD k default) dyc dyT)
+    {out : List (Nat × Cot)} (h : (ctxOf c g t D).send (Entries.lookup p) cs k dyc = .ok out) :
+    Rel (Trk c g t D cs) (BRel c p μ y W g t L cs) out
+      (t.send (envOf c p μ y W g t) (t.v (envOf c p μ y W g t)) k dyT) := by
+  set env := envOf c p μ y W g t
+  have hn' : (0 : ℝ) < n := Nat.cast_pos.2 S.pos
+  have hops : ∀ a ∈ args, a < k := fun a ha => (t.evaluable_node S.ev hk).2.1 a (by simpa [Term.Node.operands, hnd])
+  obtain ⟨f, hf, -, hsub⟩ := t.co_ok (t.evaluable_node S.ev hk).1 hnd
+  have hls : t.labelsOf k = ls := by simp [Valued.labelsOf, hnd, Term.Node.labels]
+  have hlsnd : ls.Nodup := hls ▸ (t.evaluable_node S.ev hk).2.2
+  have hfk := hfi k hk
+  unfold Ctx.send at h
+  rcases hdyc with ⟨wd, rfl⟩ | rfl <;> simp only [hnd, hf, liftE_except] at h
+  all_goals rw [except_bind_ok] at h
+  all_goals obtain ⟨⟨w, es⟩, hsh, h⟩ := h
+  all_goals have hF := shapeOf_ok (mapError_ok.1 hsh)
+  all_goals rw [send_co_eq hnd hf]
+  all_goals rw [← List.map_id args.zipIdx] at h
+  all_goals refine rel_filterMapM _ id _ ?_ h
+  all_goals rintro ⟨a, j⟩ hmem o ho
+  all_goals simp only [id] at ho ⊢
+  all_goals have hj : args[j]? = some a := List.mem_zipIdx_iff_getElem?.1 hmem
+  all_goals have ha : a ∈ args := List.mem_of_getElem? hj
+  all_goals have hfa := hfi a ((hops a ha).trans hk)
+  all_goals by_cases ht : Trk c g t D cs a
+  rotate_left
+  all_goals try (simp only [Trk] at ht
+                 simp only [ht, Bool.not_false, ite_true, pure_ok_iff] at ho
+                 subst ho
+                 exact ⟨fun _ hP => absurd hP ht, fun _ _ h => by cases h⟩)
+  all_goals have ht' := ht
+  all_goals simp only [Trk] at ht'
+  all_goals simp only [ht', Bool.not_true, Bool.false_eq_true, ite_false] at ho
+  all_goals rw [except_bind_ok] at ho
+  all_goals obtain ⟨⟨e, yy⟩, hpr, ho⟩ := ho
+  all_goals rw [except_bind_ok] at ho
+  all_goals obtain ⟨cot, hcot, ho⟩ := ho
+  all_goals simp only [pure_ok_iff] at ho
+  all_goals subst ho
+  all_goals refine ⟨(fun h => by cases h), fun a' d' hsome => ?_⟩
+  all_goals simp only [Option.some.injEq, Prod.mk.injEq] at hsome
+  all_goals obtain ⟨rfl, rfl⟩ := hsome
+  all_goals refine ⟨rfl, fun _ => ?_⟩
+  all_goals have hPE := fun cc i hi => partial_eq S hfi hk hnd hf hF hj hpr (xd := xd) cc i hi
+  all_goals obtain ⟨⟨ej, yj⟩, -, hFa⟩ := forall₂_getElem? hF (by rw [List.getElem?_map, hj]; rfl)
+  all_goals simp only at hFa
+  -- the constant node
+  · obtain ⟨⟨e0, x0, hk0⟩, hdy⟩ := hB
+    rw [hk0] at hfk
+    have hu : units (axAt c g t) ls = true := hls ▸ hfk.1
+    rw [hk0] at hcot
+    have hnw : ∀ v, w ≠ some v := fun v hv => by
+      obtain ⟨e', x', hm⟩ := shapeOf_some (mapError_ok.1 (hv ▸ hsh))
+      obtain ⟨b, hb, hbe⟩ := List.mem_map.1 hm
+      have hfb := hfi b ((hops b hb).trans hk)
+      rw [hbe] at hfb
+      have hvb := oneOf_mem hfb.1
+      exact absurd ((units_mem hu (hsub b hb v hvb.1)).symm.trans hvb.2.1) (by decide)
+    rcases hFa with ⟨v, -, hwv⟩ | has
+    · exact absurd hwv (hnw v)
+    rw [has] at hcot hfa
+    simp only [Ctx.toward, pure_ok_iff] at hcot
+    subst hcot
+    refine ⟨⟨_, _, has⟩, fun cc i => ?_⟩
+    refine boxSum_ones env.ext (fun l hl => envOf_ext_unit c p μ y W g t (units_mem hu (List.mem_filter.1 hl).1))
+      (P := fun _ => True) (fun c' _ => ?_) (fun _ _ _ _ => trivial) cc trivial
+    rw [hdy c' i, hPE c' i fun v hv => absurd hv (hnw v)]
+  -- the row node
+  · obtain ⟨⟨e0, x0, hk0⟩, hdy⟩ := hB
+    have hwk : ∀ v, w = some v → ∀ wk, oneOf (axAt c g t) .width ls = some wk → v = wk := fun v hv wk hwk => by
+      subst hv
+      obtain ⟨e', x', hm⟩ := shapeOf_some (mapError_ok.1 hsh)
+      obtain ⟨b, hb, hbe⟩ := List.mem_map.1 hm
+      have hfb := hfi b ((hops b hb).trans hk)
+      rw [hbe] at hfb
+      have hvb := oneOf_mem hfb.1
+      exact oneOf_unique (by decide) hwk (hsub b hb v hvb.1) hvb.2.1
+    rw [hk0] at hfk
+    have hfk1 : oneOf (axAt c g t) .width ls = some wd := hls ▸ hfk.1
+    rw [hk0] at hcot
+    rcases hFa with ⟨v, hav, hwv⟩ | has
+    · rw [hav] at hcot hfa
+      simp only [Ctx.toward, pure_ok_iff] at hcot
+      subst hcot
+      obtain rfl := hwk v hwv wd hfk1
+      refine ⟨⟨_, _, hav⟩, fun cc hc => ?_⟩
+      have hva := oneOf_mem hfa.1
+      refine boxSum_ones env.ext (fun l hl => envOf_ext_unit c p μ y W g t ?_) (P := fun c' => c' v = cc v)
+        (fun c' hc' => ?_) (fun c' l hl hc' => ?_) cc rfl
+      · obtain ⟨hl1, hl2⟩ := List.mem_filter.1 hl
+        by_contra hu
+        have := (oneOf_mem hfk1).2.2 l hl1 hu
+        subst this
+        simp [hva.1] at hl2
+      · rw [hdy c' (by rw [hc']; exact hc), show (⟨c' v, _⟩ : Fin n) = ⟨cc v, hc⟩ from Fin.ext hc',
+          hPE c' ⟨cc v, hc⟩ fun v' hv' => by rw [hwv] at hv'; cases hv'; exact hc']
+      · rw [Term.Coord.set_ne _ _ (fun h => by subst h; simp [hva.1] at hl), hc']
+    · rw [has] at hcot hfa
+      simp only [Ctx.toward, Entries.lookup] at hcot
+      rw [except_bind_ok] at hcot
+      obtain ⟨b, hb, hcot⟩ := hcot
+      simp only [pure_ok_iff] at hcot
+      subst hcot
+      refine ⟨⟨_, _, has⟩, fun cc i => ?_⟩
+      have hins := (idxIn_ok hb).1
+      obtain ⟨ins, hins', hbe, -⟩ := S.wf.instr b (List.getElem?_eq_some_iff.1 hins).1
+      rw [hins] at hins'
+      obtain rfl := Option.some.inj hins'
+      have hwkm := oneOf_mem hfk1
+      have hwS : wd ∈ ls.filter fun l => !(t.labelsOf a).contains l :=
+        List.mem_filter.2 ⟨hwkm.1, by simpa using fun h => absurd (units_mem hfa.1 h) (by rw [hwkm.2.1]; decide)⟩
+      rw [boxSum_row env.ext (hlsnd.filter _) hwS (envOf_ext_width c p μ y W g t hwkm.2.1)
+        (fun l hl hlw => envOf_ext_unit c p μ y W g t (by
+          by_contra hu
+          exact hlw (hwkm.2.2 l (List.mem_filter.1 hl).1 hu)))
+        (G := fun j => (n : ℝ) ^ (((xd + yy : ℚ) : ℝ) + nodeMove c y g t a) * p.ev (modelAt c p μ y n) W e j)
+        (P := fun _ => True) (fun c' _ h1 => by
+          rw [hdy c' h1, hPE c' ⟨c' wd, h1⟩ fun v' hv' => by rw [hwk v' hv' wd hfk1]]) (fun _ _ _ _ _ => trivial) cc
+        trivial]
+      rw [Prog.ev_mom p (modelAt c p μ y n) W S.wf hins hbe, ← Finset.mul_sum]
+      push_cast
+      rw [show ((xd : ℝ) + yy + 1 + nodeMove c y g t a) = ((xd : ℝ) + yy + nodeMove c y g t a) + 1 by ring,
+        Real.rpow_add_one hn'.ne']
+      field_simp
 
 end Bwd
 
