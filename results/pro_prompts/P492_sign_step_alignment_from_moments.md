@@ -1,4 +1,4 @@
-# P490: the first sign step's alignment from moments up to order four
+# P492: the first sign step's alignment from moments up to order four
 
 Goal: sharp, provable bounds, and a canonical point value with its error, for the alignment
 

@@ -1,4 +1,4 @@
-# P489: certified bivariate activation moments at Gaussian inputs with means and unequal variances
+# P491: certified bivariate activation moments at Gaussian inputs with means and unequal variances
 
 Goal: an enclosure algorithm, with complete proofs organised for Lean/Mathlib, for
 
