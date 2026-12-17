@@ -68,7 +68,9 @@ class _Walk:
                 return Value(Law.FRAME, scale=scale, source=FIXED,
                              attained=name in self.scales.attained)
             case term.Fac():
-                return Value(Law.FRAME, scale=factor_scale(self.scales, self.op), source=FIXED)
+                derived = self.scales.factors is not None or "factor" not in self.op.attrs \
+                    or self.op.attrs["factor"] is not None
+                return Value(Law.FRAME, scale=factor_scale(self.scales, self.op) if derived else None, source=FIXED)
             case term.Const(value=c):
                 if isinstance(c, (int, float)) and c == 0:
                     return Value(Law.FRAME, source=ZERO)

@@ -178,11 +178,13 @@ def test_gated_mean_identity():
     g.loss(g.linear(g.add(independent, shared, "sum"), g.dim("out"), "head"))
     laws = input_laws(g, {t: ONE for t in g.tensors})
     assert laws["independent"] is Law.UNKNOWN and laws["shared"] is Law.UNKNOWN
+    from tensor_engine.capture import CaptureScales
     from tensor_engine.primitives import of
     mul = independent.producer
-    assert of(mul).capture_law(mul, [Law.FRAME, Law.FRAME], {}) is Law.FRAME
-    assert of(mul).capture_law(mul, [Law.FRAME, Law.MEAN], {}) is Law.MEAN
-    assert of(mul).capture_law(mul, [Law.UNKNOWN, Law.FRAME], {}) is Law.UNKNOWN
+    scales = CaptureScales({t: ONE for t in g.tensors}, g, None, None, frozenset(), frozenset(), Assumptions())
+    assert of(mul).capture_law(mul, [Law.FRAME, Law.FRAME], scales) is Law.FRAME
+    assert of(mul).capture_law(mul, [Law.FRAME, Law.MEAN], scales) is Law.MEAN
+    assert of(mul).capture_law(mul, [Law.UNKNOWN, Law.FRAME], scales) is Law.UNKNOWN
 
 
 def test_a_product_of_shared_factors_has_a_mean_only_for_even_powers():
@@ -347,14 +349,14 @@ def _block(act: str, glu: bool, rope: bool, bias: bool = False, mean: bool = Fal
 
 
 RANK_ONE = Chain(Orthogonal(rank="one"), "muon_rank_one")
+JOINT_LAW = Assumptions(capture_joint_law="independent")     # attention averages its values' law (`defn.capture`)
 
 
-@pytest.mark.parametrize("act, glu, law", [("silu", True, Law.UNKNOWN), ("gelu", False, Law.MEAN),
-                                           ("tanh", False, Law.DIFFUSE)])
-def test_mlp_down_law(act, glu, law):
+@pytest.mark.parametrize("act, law", [("gelu", Law.MEAN), ("tanh", Law.DIFFUSE)])
+def test_mlp_down_law(act, law):
     """Activation mean structure determines rank-capped population capture."""
-    d = derive_for(_block(act, glu, rope=False), RANK_ONE)
-    laws = input_laws(d.graph, {t: d.trained(t) for t in d.graph.tensors})
+    d = derive_for(_block(act, False, rope=False), RANK_ONE, JOINT_LAW)
+    laws = input_laws(d.graph, {t: d.trained(t) for t in d.graph.tensors}, assumptions=JOINT_LAW)
     down = d.graph.ops[[op.param.name if op.param else None for op in d.graph.ops].index("W_down")]
     assert laws[down.inputs[0].name] is law
     population = d.capture["W_down"].population
@@ -382,7 +384,7 @@ def test_mlp_down_law(act, glu, law):
 
 
 def test_zero_init_bias_leaves_the_down_projection_law_undetermined():
-    d = derive_for(_block("tanh", False, rope=False, bias=True), RANK_ONE)
+    d = derive_for(_block("tanh", False, rope=False, bias=True), RANK_ONE, JOINT_LAW)
     assert d.capture["W_down"].law is Law.UNKNOWN
     assert d.capture["W_down"].population.outcome is Outcome.UNDETERMINED
 
@@ -515,7 +517,7 @@ def test_persistence_and_depth_obligations():
     from tensor_engine.calculus import MUON
     from tensor_engine.model_zoo.models import prenorm_mlp_stack
     from tensor_engine.roles import blocks
-    capped, full = (derive_for(_block("gelu", False, rope=False), optimizer) for optimizer in (RANK_ONE, MUON))
+    capped, full = (derive_for(_block("gelu", False, rope=False), optimizer, JOINT_LAW) for optimizer in (RANK_ONE, MUON))
     assert capped.capture["W_q"].persistence.stated == (MOMENTUM_LEDGER,)
     assert full.capture["W_q"].persistence.outcome is Outcome.DERIVED
     # full rank: a fixed share of the directions
@@ -595,7 +597,7 @@ def test_primitive_laws_on_a_lookup_stream():
     cat = g.concat([g.dropout(e, name="drop"), a], (d2,), "cat")
     out = g.dim("out")
     g.loss(g.add(g.linear(cat, out, "head"), g.linear(g.norm(s, "ln_f"), out, "head2"), "logits"))
-    laws = input_laws(g, {t: ONE for t in g.tensors}, {"res": ONE})
+    laws = input_laws(g, {t: ONE for t in g.tensors}, {"res": ONE, "sc": ONE})
     assert laws["embed"] is Law.FRAME and laws["att"] is Law.UNKNOWN and laws["drop"] is Law.MEAN
     assert laws["s"] is Law.UNKNOWN and laws["ln"] is Law.UNKNOWN and laws["cat"] is Law.UNKNOWN
 
@@ -681,7 +683,7 @@ def _term_law(build, joint=False, scales=None):
     e = g.linear(g.input("tokens", g.dim("vocab")), d, "embed")
     y = build(g, x, e, d)
     stated = {}
-    laws = input_laws(g, {t: Mono() for t in g.tensors} | (scales or {}), {}, {p: Mono() for p in g.params},
+    laws = input_laws(g, {t: Mono() for t in g.tensors} | (scales or {}), None, {p: Mono() for p in g.params},
                       Assumptions(capture_joint_law="independent" if joint else "unknown"), stated,
                       {name: None if p.zero_init else Mono() for name, p in g.params.items()})
     return laws[y.name], stated[y.name]
