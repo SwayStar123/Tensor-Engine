@@ -123,7 +123,7 @@ def step_bound_identity : Prop :=
 /-- One output row of a step with bounded entries (the sign structure's action, from a coherence hypothesis, without Gaussianity): entries W_j with |W_j| <= b for every draw (measurable), inputs x_j in L^2, the pairs (x_j, W_j) independent across j (the positions enter through the pairs' law), and each input coordinate only weakly correlated with the entry it drives, (E W_j x_j)^2 <= (b^2 / P) E x_j^2 with P > 0 the effective number of positions (the engine's P_eff). Then E (Sum_j W_j x_j)^2 <= b^2 (1 + n/P) Sum_j E x_j^2, i.e. E ms(W x) <= b^2 (n + n^2/P) E ms(x) per row: the engine's sign gain n^2/P + n. Proof: expand the square; the diagonal terms give E W_j^2 x_j^2 <= b^2 E x_j^2, the cross terms factor by independence and are bounded by (Sum_j |E W_j x_j|)^2 <= n Sum_j (E W_j x_j)^2. The Gaussian sign model of `sign_update_coherence` (x_j ~ N(0,1), W_j = sign(c x_j + R_j)) satisfies the hypotheses with b = 1 and P = (pi/2) P_eff (`sign_stein_identity`: E x sign(c x + R) = sqrt(2/pi) c / sqrt(c^2 + v)); this P_eff is the covariance one only for Gaussian inputs (`sign_response_sum`). Not derived: that the hypotheses hold for a network trained by backpropagation (independence across positions and weak correlation are assumptions of the sign reading); without them the worst case is the aligned gain n^2.
     Used by: `sign_coherent_actions` (rules.update_gains 'sign': the diluted gain n^2/P + n); generalises `sign_update_coherence`'s Gaussian model. -/
 def sign_row_action_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     {n : ℕ} (X W : Fin n → Ω → ℝ) (b P : ℝ), 0 < P →
     (∀ j, MemLp (X j) 2) → (∀ j, AEStronglyMeasurable (W j) volume) → (∀ j ω, |W j ω| ≤ b) →
     iIndepFun (fun j ω => (X j ω, W j ω)) →
@@ -133,7 +133,7 @@ def sign_row_action_identity : Prop :=
 /-- The Gaussian sign model of `sign_update_coherence` satisfies the hypotheses of `sign_row_action` with b = 1 and P = (pi/2)(c^2 + v)/c^2: x_j ~ N(0, 1), R_j ~ N(0, v) (v > 0), the pairs (x_j, R_j) independent across j with x_j independent of R_j, W_j = sign(c x_j + R_j) (c != 0, sign(0) = 0). Then E (Sum_j W_j x_j)^2 <= (1 + n/P) Sum_j E x_j^2 = n + n^2/P, by `sign_stein_identity` (E x sign(c x + R) = sqrt(2/pi) c / sqrt(c^2 + v), whose square is (1/P) E x^2 exactly). So the engine's P_eff = (c^2 + v)/c^2 enters as the coherence (E W x)^2 / E x^2 = 1/P up to the constant pi/2; the exact value n^2 mu^2 + n (1 - mu^2) of `sign_update_coherence` lies below the bound.
     Used by: `sign_coherent_actions`: the sign structure's Gaussian model (claims.SIGN_UPDATE_COHERENCE) is a case of the hypotheses of `sign_row_action`. -/
 def sign_gaussian_model_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     {n : ℕ} {c : ℝ}, c ≠ 0 → ∀ {v : NNReal}, v ≠ 0 → ∀ (X R : Fin n → Ω → ℝ),
     iIndepFun (fun j ω => (X j ω, R j ω)) → (∀ j, IndepFun (X j) (R j)) → (∀ j, HasLaw (X j) (gaussianReal 0 1)) →
     (∀ j, HasLaw (R j) (gaussianReal 0 v)) →

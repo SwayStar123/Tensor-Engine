@@ -12,7 +12,7 @@ namespace TensorEngine
     Used by: rules.init_gain (a sum of independent random terms: CLT); same reading as `equicorrelated_sum`.
     Read by (generated): rules.init_gain, tp.claim_bridge.sum_power, primitives.depth_read.DepthRead.rule_set.forward. -/
 def sum_of_mean_plus_noise_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (K : ℕ) (m s : ℝ) (ξ : Fin K → Ω → ℝ),
     (∀ j, MemLp (ξ j) 2) →
     (∀ i j, i ≠ j → ∫ ω, ξ i ω * ξ j ω = 0) →
@@ -55,7 +55,7 @@ def equicorrelated_sum_scaling : Prop :=
     Used by: primitives.norm (LayerNorm's expected centred mean square in Norm.predict and Norm.first_step; not the first-step backward's (1 + r(2 - r))/n term).
     Read by (generated): defn.laws._normalised, primitives.norm.Norm.first_step. -/
 def centred_mean_square_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (X : Fin n → Ω → ℝ),
     (∀ j, MemLp (X j) 2) →
     ∑ i, ∑ j, (if i = j then 0 else ∫ ω, X i ω * X j ω) = 0 →

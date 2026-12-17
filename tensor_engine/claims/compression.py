@@ -29,7 +29,7 @@ from __future__ import annotations
 from ..assumptions import (ATTAINED_ALIGNMENT, GRAM_ACROSS_POSITIONS, SPREAD_ATTENTION_BEYOND_SAMPLE, SPREAD_MEMBERS,
                           SPREAD_MEMBERS_DERIVATIVE, SPREAD_POOLING, SPREAD_POOLING_DERIVATIVE, TYPICAL_MASK_COUNTS,
                           UNCORRELATED_COPY_GRADIENTS)
-from .core import Bounds, F, Claim, PROBABILITY, claim_exports
+from .core import Bounds, F, Claim, PROBABILITY_TAGGED, claim_exports
 from .positivity import COMMON_PART, VALUE_CHANGE_READING, Typed, several
 
 AREA = "Compression"
@@ -123,7 +123,7 @@ CONVEX_MEAN_PLUS_NOISE = Claim(
     terms=((("mean", F(1)),), (("noise", F(1)), ("size", F(-1, 2)))),
     counts=("size",),                   # spread weights: sum w^2 ~ 1/n, no constants
     terms_kind="identity",
-    lean_identity="(" + PROBABILITY + """
+    lean_identity="(" + PROBABILITY_TAGGED + """
   (n : ℕ) (w : Fin n → ℝ) (m s : ℝ) (ξ : Fin n → Ω → ℝ)
   (hr_memlp_two : ∀ j, MemLp (ξ j) 2 volume)
   (hcopies : (∀ j j', j ≠ j' → ∫ ω, ξ j ω * ξ j' ω = 0) ∧ ∀ j, ∫ ω, ξ j ω = 0),

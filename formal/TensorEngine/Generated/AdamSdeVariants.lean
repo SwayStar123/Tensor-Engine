@@ -27,7 +27,7 @@ def adam_sde_mixture_tie_identity : Prop :=
     Used by: AdEMAMix.response_claims, read by sde.schedule; adam_sde_susceptibility_bounds for numerator rows of any sum A = Σ a (AdEMAMix: 1 + α (1 − β3^t)).
     Mentioned, not read, by (generated): filter_transforms.AdEMAMix.response_claims. -/
 def adam_sde_scaled_susceptibility_bounds_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e : ℝ),
     iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) → 0 < e →
     (∀ k, 0 ≤ a k) → (∀ k, 0 ≤ c k) → ∑ k, c k = 1 →
@@ -40,7 +40,7 @@ def adam_sde_scaled_susceptibility_bounds_identity : Prop :=
     Used by: AdEMAMix.response_claims, read by sde.schedule; adam_sde_linear_response for numerator rows of any positive sum A (steps 1, 2 of adam_sde_mixture_linear_response).
     Mentioned, not read, by (generated): filter_transforms.AdEMAMix.response_claims. -/
 def adam_sde_scaled_linear_response_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e : ℝ),
     iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) → 0 < e →
     (∀ k, 0 ≤ c k) → (∀ k, c k = 0 → a k = 0) → 0 < ∑ k, a k → ∑ k, c k = 1 →
@@ -61,7 +61,7 @@ def adam_sde_scaled_var_m_lower_identity : Prop :=
     Used by: AdEMAMix.response_claims, read by sde.schedule; the e-dependent remainder of AdEMAMix's response, uniform in t, K, β1 and β3 and linear in 1 + α (β2 ≥ β_min > 0): the β2 row alone sets the denominator; adam_sde_mixture_efree is the e-free form.
     Mentioned, not read, by (generated): filter_transforms.AdEMAMix.response_claims. -/
 def adam_sde_mixture_linear_response_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (ξ : ℕ → Ω → ℝ) (K : ℕ) (b1 b2 b3 α bmin e : ℝ) (t : Fin K),
     iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) →
     0 ≤ b1 → b1 < 1 → 0 ≤ b3 → b3 < 1 → 0 ≤ α → 0 < bmin → bmin ≤ b2 → b2 < 1 → 0 < e →
@@ -79,7 +79,7 @@ def adam_sde_mixture_linear_response_identity : Prop :=
     Used by: AdEMAMix.response_claims, read by sde.schedule; the e-free J and r² remainder of AdEMAMix's response (adam_sde_mixture_linear_response keeps the 1/e² factor), linear in 1 + α.
     Mentioned, not read, by (generated): filter_transforms.AdEMAMix.response_claims. -/
 def adam_sde_mixture_efree_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (ξ : ℕ → Ω → ℝ) (b1 b2 b3 α bmin e : ℝ),
     iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) →
     0 ≤ b1 → b1 < 1 → 0 ≤ b3 → b3 < 1 → 0 ≤ α → 0 < bmin → bmin ≤ b2 → b2 < 1 → 0 < e →
@@ -100,7 +100,7 @@ def adam_sde_mixture_efree_identity : Prop :=
     Used by: AdEMAMix.response_claims, read by sde.schedule; the e-free diffusion upper bound of AdEMAMix's integrated covariance at r = 0 (adam_sde_integrated_covariance keeps the 1/e² factor), linear in 1 + α.
     Mentioned, not read, by (generated): filter_transforms.AdEMAMix.response_claims. -/
 def adam_sde_mixture_covariance_efree_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (ξ : ℕ → Ω → ℝ) (b1 b2 b3 α bmin e : ℝ),
     iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) →
     0 ≤ b1 → b1 < 1 → 0 ≤ b3 → b3 < 1 → 0 ≤ α → 0 < bmin → bmin ≤ b2 → b2 < 1 → 0 < e →

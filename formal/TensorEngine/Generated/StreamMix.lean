@@ -46,7 +46,7 @@ def weighted_sum_orthogonal_scaling : Prop :=
     Read by (generated): primitives.hyper_residual.HyperResidual.copy_backward, primitives.mix.Mix.copy_backward, primitives.mix.Mix.rule_set.backward, primitives.hyper_residual.HyperResidual.rule_set.backward.
     Mentioned, not read, by (generated): primitives.hyper_residual.HyperResidual.unattained_inputs, primitives.mix.Mix.unattained_inputs. -/
 def coefficient_gradient_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (K : ℕ) (s σ : ℝ) (g μ : Fin K → ℝ) (ξ : Fin K → Ω → ℝ),
     (∀ c, MemLp (ξ c) 2) →
     (∀ c c', c ≠ c' → ∫ ω, ξ c ω * ξ c' ω = 0) →

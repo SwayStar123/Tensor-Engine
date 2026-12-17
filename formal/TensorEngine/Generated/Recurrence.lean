@@ -68,7 +68,7 @@ def delta_rule_state_bound_scaling : Prop :=
     Used by: the delta_rule primitive's sum over the memory's positions (forward at init: CLT, or (1) where scores and values meet, `Assumptions.init_coherent`, its averaged count; delta, and backward at the training scale: aligned).
     Read by (generated): primitives.delta_rule.DeltaRule.rule_set.forward, primitives.delta_rule.DeltaRule.rule_set.delta, primitives.delta_rule.DeltaRule.rule_set.backward. -/
 def delta_rule_readout_moment_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (T : ℕ) (a : Fin T → Ω → ℝ) (v : Fin T → ℝ),
     (∀ s, MemLp (a s) 2) →
     (∀ s s', s ≠ s' → ∫ ω, a s ω * a s' ω = 0) →
@@ -84,7 +84,7 @@ def delta_rule_readout_moment_scaling : Prop :=
 /-- (1) The state entry S_ij = sum_s w_s k_s[i] v_s[j] of keys and values whose fourth moments factor across the two maps, E[k_s k_r v_s v_r] = Ck_sr Cv_sr (covariances Ck, Cv across positions): exactly E[S_ij^2] = sum_{s, r} w_s w_r Ck_sr Cv_sr. (2) Deterministic: for a Gram C_sr = y_s . y_r of unit vectors y_s in R^r and weights w >= 0, sum_s w_s^2 <= w^T (C o C) w <= (sum_s w_s)^2 <= r w^T (C o C) w (w^T (C o C) w = ||sum_s w_s y_s y_s^T||_F^2, at least its diagonal's square sum, at least its trace's square / r). So over T positions of a Gram of rank r the sum is at least T^2 / r. Proved on the executed no-erase, no-decay scan (`DeltaMemory.shared_projection_state_moment`, `_state_floor`, `_read_moment`, p26 Theorem 9, Lean-only): W_k independent of W_v with covariances delta_ab sigma^2 / d, state E[S_ij^2] = sigma_k^2 sigma_v^2 w^T (C o C) w (C = Gram / d), read with an independent query E[o_j^2] = n sigma_q^2 sigma_k^2 sigma_v^2 w^T (C o C) w, and w^T (C o C) w >= (sum w)^2 / d for any weights (erasing or decayed scans not covered). Refereed (P52), not proved here: i.i.d. unit inputs of second moment M give E[w^T (C o C) w] = H2 + tr(M^2) (H1^2 - H2) (H1, H2 the weights' sum and sum of squares), (1 - 1/d) H2 + H1^2 / d on the sphere.
     Used by: the delta_rule primitive's memory sum where keys and values read one graph input (`Dependence.across`, `provenance.correlated_operands`: read coherent, the Cauchy-Schwarz reading of `delta_rule_readout_moment`, attained over a fixed-size input; an issue over inputs whose features grow). -/
 def delta_rule_shared_projection_identity : Prop :=
-  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (T : ℕ) (w : Fin T → ℝ) (k v : Fin T → Ω → ℝ) (Ck Cv : Fin T → Fin T → ℝ),
     (∀ s r, Integrable (fun ω => k s ω * k r ω * (v s ω * v r ω))) →
     (∀ s r, ∫ ω, k s ω * k r ω * (v s ω * v r ω) = Ck s r * Cv s r) →
@@ -275,7 +275,7 @@ def delta_rule_state_cap_scaling : Prop :=
     Used by: the shortconv primitive's forward (y_t = sum_{j<K} w_j x_{t-j}: the window of past inputs), backward (the transposed convolution dx_s = sum_{j<K} w_j g_{s+j}: the window of later output gradients) and delta (a change of the input or of the weights through the same window).
     Read by (generated): primitives.shortconv.ShortConv.rule_set.forward, primitives.shortconv.ShortConv.rule_set.delta, primitives.shortconv.ShortConv.rule_set.backward. -/
 def shortconv_window_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (K : ℕ) (s : ℝ) (w u : Fin K → Ω → ℝ),
     (∀ j, MemLp (w j) 2) → (∀ j, MemLp (u j) 2) →
     (∀ j j', j ≠ j' → ∫ ω, w j ω * w j' ω = 0) →

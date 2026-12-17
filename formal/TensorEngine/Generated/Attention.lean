@@ -27,7 +27,7 @@ def rope_rotation_scaling : Prop :=
     Used by: rules.forward (attend: weights x values summed over the keys).
     Read by (generated): primitives.attend.Attend.rule_set.forward. -/
 def attend_mean_plus_noise_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (T : ℕ) (p : Fin T → ℝ) (m s : ℝ) (ξ : Fin T → Ω → ℝ),
     (∀ k, MemLp (ξ k) 2) →
     (∀ k k', k ≠ k' → ∫ ω, ξ k ω * ξ k' ω = 0) →
@@ -82,7 +82,7 @@ def contract_init_forward_scaling : Prop :=
     Used by: rules.forward (contract of a tensor with itself, or of two operands coherent at init: e.g. shared query / key projections, `provenance.init_coherence`).
     Read by (generated): primitives.contract.Contract.rule_set.forward. -/
 def contract_self_diagonal_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (T d : ℕ) (factor s : ℝ) (x : Fin T → Fin d → Ω → ℝ) (q : Fin T),
     (∀ c, Integrable (fun ω => x q c ω ^ 2)) →
     (∀ c, ∫ ω, x q c ω ^ 2 = s ^ 2) →
@@ -114,7 +114,7 @@ def contract_self_diagonal_scaling : Prop :=
     Used by: rules.backward (contract: gradient to the first input, a sum over the keys).
     Read by (generated): primitives.contract.Contract.rule_set.backward. -/
 def contract_backward_keys_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (Tq Tk d : ℕ) (factor s : ℝ) (dS : Fin Tq → Fin Tk → ℝ) (μ : Fin Tk → Fin d → ℝ)
     (ξ : Fin Tk → Fin d → Ω → ℝ) (q : Fin Tq) (c : Fin d),
     (∀ k, MemLp (ξ k c) 2) →
@@ -137,7 +137,7 @@ def contract_backward_keys_scaling : Prop :=
     Used by: rules.backward (contract: gradient to the second input, a sum over the queries).
     Read by (generated): primitives.contract.Contract.rule_set.backward. -/
 def contract_backward_queries_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (Tq Tk d : ℕ) (factor s : ℝ) (dS : Fin Tq → Fin Tk → ℝ) (μ : Fin Tq → Fin d → ℝ)
     (ξ : Fin Tq → Fin d → Ω → ℝ) (k : Fin Tk) (c : Fin d),
     (∀ q, MemLp (ξ q c) 2) →
@@ -234,7 +234,7 @@ def softmax_derivative_scaling : Prop :=
     Used by: rules.backward (attend: gradient to the values, a sum over the queries).
     Read by (generated): primitives.attend.Attend.rule_set.backward. -/
 def attend_backward_values_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (Tq Tk d : ℕ) (s : ℝ) (p : Fin Tq → Fin Tk → ℝ) (μ : Fin Tq → Fin d → ℝ)
     (ξ : Fin Tq → Fin d → Ω → ℝ) (k : Fin Tk) (c : Fin d),
     (∀ q, MemLp (ξ q c) 2) →
@@ -256,7 +256,7 @@ def attend_backward_values_scaling : Prop :=
     Used by: rules.backward (attend: gradient to the weights, a sum over the value dims).
     Read by (generated): primitives.attend.Attend.rule_set.backward. -/
 def attend_backward_probs_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (Tq Tk d : ℕ) (s : ℝ) (g : Fin Tq → Fin d → ℝ) (μ : Fin Tk → Fin d → ℝ)
     (ξ : Fin Tk → Fin d → Ω → ℝ) (q : Fin Tq) (k : Fin Tk),
     (∀ c, MemLp (ξ k c) 2) →

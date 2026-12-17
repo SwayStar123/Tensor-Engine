@@ -12,7 +12,7 @@ namespace TensorEngine
     Used by: rules.forward (linear, random init). The engine leaves row-input independence and vanishing Z-dot stated; selecting the noncoherent branch does not discharge either premise. rules.propagation_gain (a change no part of which is built through W^T: a noise channel's, a declared or derived share of None) states `unbuilt change independence`.
     Read by (generated): rules.propagation_gain, primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta, primitives.depth_read.DepthRead.rule_set.delta, primitives.depth_read.DepthRead.rule_set.param_activation. -/
 def linear_init_forward_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (m n : ℕ) (k s : ℝ) (W : Fin m → Fin n → Ω → ℝ) (x : Fin n → Ω → ℝ) (i : Fin m),
     (∀ j, MemLp (W i j) 2) →
     (∀ j, MemLp (x j) 2) →
@@ -32,7 +32,7 @@ def linear_init_forward_scaling : Prop :=
     Used by: rules.forward (linear, random init, a contraction coherent at init: the input carries the weights' own row, e.g. a tied unembedding acting on a stream holding its token's embedding; `provenance.init_coherence`). The reading is the largest entry (the input token's logit), at the own component's scale `solve._own_scales` derives, beside the remainder's CLT sum (`linear_init_forward`, `solve._forward`); where no own rule derives it, at the input's full scale, an overestimate `solve.evaluate` reports. Coherent along only some summed dims, each slice over them reads this at n = the coherent dims' size and the slices add as a CLT sum over the rest where the rest grows (`rulelang.COHERENT_SIZE`).
     Read by (generated): own_rows.OwnRow.moments, primitives.linear.Linear.rule_set.forward, primitives.grouped.Grouped.rule_set.forward. -/
 def linear_init_coherent_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (m n : ℕ) (k c s m4 : ℝ) (W : Fin m → Fin n → Ω → ℝ) (z : Fin n → Ω → ℝ) (i : Fin m),
     (∀ j, MemLp (W i j) 4) →
     (∀ j, MemLp (z j) 2) →
@@ -149,7 +149,7 @@ def linear_backward_adjoint_identity : Prop :=
     Used by: rules.backward (linear, random part: CLT over fan_out).
     Read by (generated): primitives.linear.Linear.rule_set.backward, primitives.grouped.Grouped.rule_set.backward. -/
 def linear_backward_random_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (m n : ℕ) (k s : ℝ) (W : Fin m → Fin n → Ω → ℝ) (g : Fin m → Ω → ℝ) (j : Fin n),
     (∀ i, MemLp (W i j) 2) →
     (∀ i, MemLp (g i) 2) →
@@ -185,7 +185,7 @@ def linear_backward_aligned_scaling : Prop :=
     Used by: rules.backward (grouped, broadcast input: its gradient summed over the members).
     Read by (generated): primitives.grouped.Grouped.rule_set.backward. -/
 def grouped_member_sum_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (G m n : ℕ) (k μ : ℝ) (W : Fin G → Fin m → Fin n → Ω → ℝ) (g : Fin G → Fin m → Ω → ℝ) (j : Fin n),
     (∀ c, MemLp (fun ω => Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ) 2) →
     (∀ c c', c ≠ c' → ∫ ω, (Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ)

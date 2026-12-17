@@ -20,7 +20,7 @@ def adam_sde_limit_column_sums_identity : Prop :=
     Used by: Elementwise.response_claims, read by sde.schedule: cited as proved, under the default Gaussian innovations, for fixed (the derived response) and for hybrid and slow memory (next to their stated joint limit); tests/test_adam_sde_limit.py checks that its exponent is sde.schedule's Adam lr for all three under TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2)).
     Mentioned, not read, by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_limit_classes_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (ξ : ℕ → Ω → ℝ) (b1 b2 s : ℕ → ℝ) (e φ bmin : ℝ),
     iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) →
     0 < e → 0 ≤ φ → 0 < bmin →
@@ -44,7 +44,7 @@ def adam_sde_limit_classes_identity : Prop :=
 
 /-- Exponent reading of `adam_sde_limit_classes_identity` (coefficients generated from the engine). -/
 def adam_sde_limit_classes_scaling : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (ξ : ℕ → Ω → ℝ) (b1 b2 s : ℕ → ℝ) (e φ bmin : ℝ),
     iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) →
     0 < e → 0 ≤ φ → 0 < bmin →

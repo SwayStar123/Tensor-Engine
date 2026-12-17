@@ -44,7 +44,7 @@ def step_first_order_gain_identity : Prop :=
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the expected gain of a weight used at K positions (`Elementwise.first_step`, `Identity.first_step`).
     Read by (generated): step_constants.expected_l1. -/
 def step_gain_gaussian_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (m K n : ℕ) (k σ : ℝ) (Z : Fin m → Fin K → Ω → ℝ) (x : Fin K → Fin n → ℝ),
     (∀ i, AdamPositions.StdNoise (Z i)) →
     (∀ (i : Fin m) (j : Fin n), ∫ ω, |k * ∑ u, (σ * Z i u ω) * x u j|
@@ -58,7 +58,7 @@ def step_gain_gaussian_identity : Prop :=
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the aligned and incoherent parts of a sign step's function-space change; the check that the first-order gain is the whole aligned part.
     Read by (generated): step_constants.sign_function_space. -/
 def step_function_space_sign_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (m V : ℕ) (σ : ℝ) (l : Fin V → ℝ) (Z : Fin m → Fin V → Ω → ℝ) (v : Fin V),
     0 < σ → ∑ w, l w ^ 2 ≠ 0 →
     (∀ i, AdamPositions.StdNoise (Z i)) → iIndepFun (fun i ω w => Z i w ω) →
@@ -73,7 +73,7 @@ def step_function_space_sign_identity : Prop :=
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the expected input norm of a weight used at K positions with Gaussian inputs.
     Read by (generated): step_constants.chi_mean. -/
 def step_norm_mean_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (K : ℕ) (σ : ℝ) (Z : Fin K → Ω → ℝ), AdamPositions.StdNoise Z →
     (∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2) ≤ |σ| * Real.sqrt K) ∧
     (|σ| * K / Real.sqrt (K + 2) ≤ ∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2)) ∧
@@ -85,7 +85,7 @@ def step_norm_mean_identity : Prop :=
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the backward constant of softmax attention (the score gradient of uncorrelated weight gradients).
     Read by (generated): primitives.feature_softmax.member_moments, primitives.pool.Pool.first_step, primitives.pool._shared_input, primitives.softmax.Softmax.first_step. -/
 def softmax_backward_second_moment_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (σ : ℝ) (dP : Fin T → Ω → ℝ),
     (∀ k, MemLp (dP k) 2) →
     (∀ k k', k ≠ k' → ∫ ω, dP k ω * dP k' ω = 0) →
@@ -98,7 +98,7 @@ def softmax_backward_second_moment_identity : Prop :=
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the backward constant of sink attention (part 1: the score gradient of uncorrelated weight gradients; part 2, the sink logit's, is generalised to correlated values by `sink_moments`, checked against it in tests).
     Read by (generated): primitives.sink_softmax.SinkSoftmax.first_step. -/
 def sink_softmax_backward_second_moment_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (b σ : ℝ) (dP : Fin T → Ω → ℝ),
     (∀ k, MemLp (dP k) 2) →
     (∀ k k', k ≠ k' → ∫ ω, dP k ω * dP k' ω = 0) →
@@ -113,7 +113,7 @@ def sink_softmax_backward_second_moment_identity : Prop :=
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the kurtoses of a pool's output and gradients (`pool._slot_kurtoses`).
     Mentioned, not read, by (generated): primitives.pool._slot_kurtoses. -/
 def weighted_sum_fourth_moment_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (v : Fin n → Ω → ℝ) (c : Fin n → ℝ) (κ : ℝ),
     iIndepFun v → (∀ k, MemLp (v k) 4) → (∀ k, ∫ ω, v k ω = 0) → (∀ k, ∫ ω, v k ω ^ 2 = 1) →
     (∀ k, ∫ ω, v k ω ^ 4 = κ) →
@@ -123,7 +123,7 @@ def weighted_sum_fourth_moment_identity : Prop :=
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the function-space energy of a step beyond its aligned part (`ParamStep.shared_factor`, `StepConstants.function_space`).
     Read by (generated): step_constants.shared_factor, step_constants.ParamStep.shared_factor. -/
 def step_function_space_coherent_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     {K R n m : ℕ} (A : Fin K → Fin R → ℝ) (q : Fin K) (J : Fin m → ℝ) (g : Fin m → Fin K → ℝ)
     (Z : Fin n → Fin R → Ω → ℝ), (∀ j, AdamPositions.StdNoise (Z j)) →
     iIndepFun (fun j ω l => Z j l ω) → (∀ i, AdamPositions.posVar A (g i) ≠ 0) →
@@ -147,7 +147,7 @@ def step_function_space_coherent_identity : Prop :=
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the anisotropy of the Jacobian to the logits (`step_constants.logit_moment`, `Stat.inv_width`), which multiplies the coherent part of a step's function-space change (`StepConstants.function_space`).
     Read by (generated): step_constants.wishart_inv_width. -/
 def readout_coherence_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     {p n : ℕ} (W : Fin n → Fin p → Ω → ℝ), (∀ a, AdamPositions.StdNoise (W a)) → iIndepFun (fun a ω i => W a i ω) →
     ∀ (A : Fin p → Fin p → ℝ), (∀ i j, A i j = A j i) →
     (∫ ω, ∑ a, ∑ i, ∑ j, W a i ω * A i j * W a j ω = n * ∑ i, A i i) ∧

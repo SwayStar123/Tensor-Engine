@@ -16,7 +16,9 @@ from . import rests as premises_table
 
 F = Fraction
 
-PROBABILITY = """∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]"""
+PROBABILITY = """∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]"""
+# the same with the instance binder tagged `hd_` (`tools.formalization_map.DEFINITION_TAGS`)
+PROBABILITY_TAGGED = PROBABILITY.replace("[IsProbabilityMeasure", "[hd_probability_space : IsProbabilityMeasure")
 
 # placeholders filled in from the claim: {c<term>_<input>} (exponent coefficients), {k_<name>} (constants, real),
 # {n_<name>} (integer constants, a natural-number literal)
