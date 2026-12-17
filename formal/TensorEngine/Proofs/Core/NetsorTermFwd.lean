@@ -850,6 +850,16 @@ theorem vector_eq {q : String} {j : Nat} (h : idxIn p.vecs q = .ok j) (i : Fin n
 theorem vecs_lt {q : String} {j : Nat} (h : idxIn p.vecs q = .ok j) : j < p.vecs.length :=
   (List.getElem?_eq_some_iff.1 (idxIn_ok h).1).1
 
+/-- The check's vector lookup: the vector's index, and the program starts it at zero as the op's law says. -/
+theorem lookup_vec {q out : String} {z : Bool} {j : Nat} (h : (Entries.lookup p).vec q out z = .ok j) :
+    idxIn p.vecs q = .ok j ∧ p.zvecs.contains q = z := by
+  simp only [Entries.lookup] at h
+  split_ifs at h with hz
+  exact ⟨h, by simpa using hz⟩
+
+theorem zeroVec_idx {q : String} {j : Nat} (h : idxIn p.vecs q = .ok j) : p.zeroVec j = p.zvecs.contains q := by
+  simp [Prog.zeroVec, (idxIn_ok h).1]
+
 theorem inv_leafParam (S : Setup c p y g t n D) {k : Nat} {ls : List Nat} (hk : k < t.term.nodes.size)
     (hnd : t.nd k = .leaf ls) (hv : t.val k = .param) {cl : Cls}
     (h : (ctxOf c g t D).leafParam (Entries.lookup p) ls = .ok cl) : FInv c p μ y W g t k cl := by
@@ -864,13 +874,28 @@ theorem inv_leafParam (S : Setup c p y g t n D) {k : Nat} {ls : List Nat} (hk : 
   rw [Time.bind_ok] at h
   obtain ⟨q, hq, h⟩ := h
   have hq' : g.param = some q := param_ok hq
-  split_ifs at h with hsh hz hc hgs hnone
-  · -- zero
+  split_ifs at h with hsh hz hw hc hgs hnone
+  · -- zero, a width vector: the column of its zero stage
     simp only [beq_iff_eq] at hz
-    rcases shaped_ok h with ⟨v, -, hv1, rfl⟩ | ⟨-, hu, rfl⟩
-    · refine ⟨by rwa [hls], fun cc hc' => ?_⟩
+    obtain ⟨v, hv1⟩ := Option.isSome_iff_exists.1 hw
+    rw [hv1] at h
+    rw [Time.bind_ok] at h
+    obtain ⟨kk, -, h⟩ := h
+    rw [Time.bind_ok] at h
+    obtain ⟨jv, hjv, h⟩ := h
+    obtain ⟨hjv, hzq⟩ := lookup_vec hjv
+    have h0 : ∀ i : Fin n, coord (p.exec (modelAt c p μ y n) W i) jv = 0 := fun i =>
+      Prog.exec_zero p (modelAt c p μ y n) W ((zeroVec_idx hjv).trans hzq) i
+    rcases shaped_ok h with ⟨v', hvv, -, rfl⟩ | ⟨h', -, -⟩
+    · obtain rfl := Option.some.inj hvv
+      refine ⟨by rwa [hls], fun cc hc' => ?_⟩
       rw [hval, paramAt_leaf hq', filter_oneOf hv1, hz]
-      simp [evAt_lit]
+      simp [evAt_mulc, evAt_v, h0]
+    · cases h'
+  · -- zero, a constant
+    simp only [beq_iff_eq] at hz
+    rcases shaped_ok h with ⟨v, hv, -, rfl⟩ | ⟨-, hu, rfl⟩
+    · simp [hv] at hw
     · refine ⟨by rwa [hls], fun cc i => ?_⟩
       rw [hval, paramAt_leaf hq', filter_units hu, hz]
       simp [evAt_lit]
@@ -898,6 +923,7 @@ theorem inv_leafParam (S : Setup c p y g t n D) {k : Nat} {ls : List Nat} (hk : 
     obtain ⟨kk, hkk, h⟩ := h
     rw [Time.bind_ok] at h
     obtain ⟨jv, hjv, h⟩ := h
+    obtain ⟨hjv, -⟩ := lookup_vec hjv
     rw [Time.bind_ok] at h
     obtain ⟨s, hs, h⟩ := h
     obtain ⟨hidx, hmem⟩ := idxIn_idxOf hkk
@@ -1186,6 +1212,7 @@ theorem inv_einSel (S : Setup c p y g t n D) {k a lf f : Nat} {ls args : List Na
     obtain ⟨kk, hkk, h⟩ := h
     rw [Time.bind_ok] at h
     obtain ⟨jv, hjv, h⟩ := h
+    obtain ⟨hjv, -⟩ := lookup_vec hjv
     rw [Time.bind_ok] at h
     obtain ⟨s, hs, h⟩ := h
     obtain rfl := ((pure_ok_iff _ _).1 h).symm

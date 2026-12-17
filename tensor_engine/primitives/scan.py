@@ -124,9 +124,6 @@ class Scan(Primitive):
     def forward_zero(self, op, z, pz):
         return z[0]
 
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     def init_parity(self, op, xs, sweep):
         # a product of q + 1 entries is odd or even by its row
         return provenance.par_generic(xs[0]) if op.attrs["fn"] == "prod" else xs[0]

@@ -25,7 +25,6 @@ from tensor_engine.onset import Overstep, orders, untrained
 from tensor_engine.provenance import (BOUND_READ, CLIP_READ, PRE_FIXED_READ, RATIO_READ, UPPER_BOUND_READS,
                                       WHOLE_CHANGE_READ, capped_share)
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
 from tensor_engine.step_damping import Estimate, _built_deficit, _gradient, _peak, damping
 from tensor_engine.update_norms import Balanced, UnitRMS
 
@@ -395,11 +394,21 @@ def test_damping_reports_its_assumptions_on_the_derivation():
     assert MOMENTUM_NONCANCELLATION in result.derivation.stated
 
 
-def test_sinkhorn_derivative_order_is_undetermined():
-    result = _report(sinkhorn_graph(), ADAM, steps=2)
-    step = result.steps["W_logits"][1]
+def _one_slot_pool(graph, x, d, name):
+    """A pool of one slot a block: its weights are 1, so no first-order change reaches it through its logits
+    (`Pool.gradient_order`: undetermined)."""
+    logits = graph.linear(x, d, f"{name}_z")
+    return graph.pool(graph.linear(x, d, f"{name}_v"), logits, graph.dim(f"{name}_block", base_size=1), name)
+
+
+def test_an_undetermined_derivative_order_leaves_the_step_undetermined():
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    h = graph.linear(graph.input("x", graph.dim("feats")), d, "W")
+    graph.loss(graph.linear(_one_slot_pool(graph, h, d, "pooled"), graph.dim("classes"), "W_out"), CROSS_ENTROPY)
+    step = _report(graph, ADAM, steps=2).steps["W"][1]
     assert step.grad is None and step.deficit is None
-    assert step.status == "undetermined: sinkhorn derivative order"
+    assert step.status == "undetermined: pool derivative order"
 
 
 def test_unused_unsupported_branch_does_not_taint_gradient_order():
@@ -407,9 +416,7 @@ def test_unused_unsupported_branch_does_not_taint_gradient_order():
     input_dim, hidden = graph.dim("input"), graph.dim("hidden", width=1)
     value = graph.linear(graph.input("x", input_dim), hidden, "W")
     graph.loss(value, CROSS_ENTROPY)
-    side = graph.dim("unused_side")
-    logits = graph.linear(value, (side, side), "unused_W")
-    graph.sinkhorn(logits, side, side, "unused_sinkhorn")
+    _one_slot_pool(graph, graph.linear(value, hidden, "unused_W"), hidden, "unused_pool")
 
     result = _report(graph, ADAM, steps=2)
 

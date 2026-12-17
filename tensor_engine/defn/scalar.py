@@ -459,17 +459,18 @@ def guarded(op, defn) -> str:
 class Jet:
     zero: bool
     changes: bool
+    still: bool     # nothing it reads moves: no change, whatever its divisors (`Sample.still_sound`)
     dead: tuple[bool, ...]
 
 
 @lru_cache(maxsize=16384)
 def _jet(request):
-    zero, changes, *dead = (b == "1" for b in core.ask(request))
-    return Jet(zero, changes, tuple(dead))
+    zero, changes, still, *dead = (b == "1" for b in core.ask(request))
+    return Jet(zero, changes, still, tuple(dead))
 
 
 def jet(op, defn, z, pz, d=(), z1=(), dp=False):
-    """The first differential and finite step, conditional on both divisor guards."""
+    """The first differential and finite step, conditional on both divisor guards but for ``still``."""
     return _step(op, defn, tuple(z), pz, tuple(d), tuple(z1), dp)
 
 
