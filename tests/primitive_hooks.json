@@ -161,7 +161,7 @@
     "stated": ["add", "bias", "offset", "score_bias"],
     "stream_depth": ["depth_stack", "stream"],
     "stream_role": ["depth_push", "depth_stack", "hyper_residual", "residual", "stream", "stream_map"],
-    "sum_rule": ["contract", "delta_rule", "depth_push", "depth_read", "expand", "feature_reduce", "feature_softmax", "grouped", "hyper_residual", "linear", "mix", "norm", "pool", "position_reduce", "residual", "route", "score_bias", "shortconv", "sink_softmax", "softmax"],
+    "sum_rule": ["delta_rule", "depth_read", "grouped", "hyper_residual", "linear", "norm", "pool", "residual", "route", "score_bias", "shortconv", "sink_softmax"],
     "tangential_fraction": ["norm"],
     "tp_layout_transform": ["spatial_pool", "spatial_transform", "unfold"],
     "trace": ["depth_push", "depth_read", "depth_stack", "dropout", "grouped", "keymask", "mix", "pool", "rope", "route", "sink_softmax", "sinkhorn"],

@@ -579,6 +579,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `sum_rule`'s base parameter site (`accumulate.unmodeled`), open: plain `Ein` adjoints are refused (decide when
     linear ports); whether an overcount of the graph's uses is conservative for `precision.accumulation` and
     `sde.exposure_unit_errors`; score_bias's bucketed `Gat` needs per-entry gather multiplicity in the term language.
+    Open (H1 sum_rule, `defn.accumulate`): 12 kinds keep their own. Refused parameter reads: a coordinate mask
+    (sink_softmax's causal `Pred`: a use is read unless its row is empty), a tapped window (shortconv, conv-shaped
+    linear / grouped: the padded windows' use count), a bucketed table (score_bias). Not derived: a lookup's row
+    gradient (linear, `LookupLaw`), a routed use's active share (grouped), and the laws of non-product sums: a
+    centring mean (norm, `BOUNDED_CENTRED_SHARE`), a fold adding to its stream (residual, hyper_residual), a
+    recurrence's memory (delta_rule), a softmax-weighted mixture (pool, depth_read, route under their spread premises).
+    `TRAINED_GAIN_READING` follows the read product's leaves, while `_pulled` reads every input's trained scale: a
+    port pulled back along several paths could rest on an unstated changing scale (no shipped kind does). No grid
+    graph reaches a copies gradient through the base rule, and `Const.scale` is checked only at scale ONE.
     Open (own_gains, derived in `defn.structure`): move its exactness verdict into the verified core with a
     soundness proof; `roles._op_mean` reads `OwnGains.inexact` as "no expectation", so drop-path and a buffer scale
     (now inexact as row coefficients) lost their block means: roles needs its own expectation reading.

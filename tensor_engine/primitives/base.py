@@ -1778,41 +1778,46 @@ class Primitive:
 
     def sum_rule(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
         """The declared sums (`Sums.DECLARED`)."""
-        from ..defn import accumulate, term
+        from ..defn import accumulate
         defn = term_for(self, op)
         if defn is None:
             raise TypeError(f"accumulation: {self.kind} declares sums but has no sum rule (an engine bug)")
         forward, backward = accumulate.sites(self, op, d, defn, gradient_formed)
+        stated = d.stated_at(op, measurable.analyse(d.graph))
         sums = []
         for t, site in forward:
             law = accumulate.coherence(t)
             if law is not None:
                 sums.append(Accumulation(site.what, site.length, rules.aligned_gain(site.length, law), (),
                                          forward=True))
-            elif t is defn.out and isinstance(t, term.Ein) and all(isinstance(a, term.Input) for a in t.args):
-                terms = sum((d.trained(op.inputs[a.index].name) for a in t.args), ONE)
-                sums.append(Accumulation(site.what, site.length, d.trained(op.output.name) - terms,
-                                         (TRAINED_GAIN_READING,), forward=True))
+            elif (gain := accumulate.product_gain(defn.out, t, d.trained(op.output.name),
+                                                  (read := _Reads(op, d)).leaf)) is not None:
+                # read off the derived scales: the op's premises, and once a scale read changes, a trained reading
+                sums.append(Accumulation(site.what, site.length, gain, read.premises(stated, op.output),
+                                         forward=True))
             else:
                 undeclared(self.kind, site.what)
+        pulled = None
         for site in backward:
             if site.port is None:      # a parameter's gradient: over its hard per-step uses
                 if (why := accumulate.unmodeled(site.target)) is not None:
                     undeclared(self.kind, f"parameter gradient read through {why}")
                 spans = tuple(accumulate.slot_count(t) for t, _ in forward if isinstance(t, term.Red))
                 sums.append(weight_gradient(op, d, use_positions(op, d.graph), spans=spans))
-            elif isinstance(defn.out, term.Ein) and isinstance(site.target, term.Input):
-                # The product without this operand is one term of its pullback.
-                others = (a for a in defn.out.args if a != site.target)
-                gain = d.grad[op.inputs[site.port].name] - d.grad[op.output.name]
-                what = site.what
-                if any(l.sort == term.KEY for l in site.target.labels):
-                    value = any(l.sort == term.POSITION for l in site.over)
-                    what = "value gradient" if value else "probability gradient"
-                term_scale = sum((d.trained(op.inputs[a.index].name) for a in others), ONE)
-                sums.append(Accumulation(what, site.length, gain - term_scale, (TRAINED_GAIN_READING,), forward=False))
-            else:
-                sums.append(backward_sum(site.what, site.length, d))
+                continue
+            if site.length is None:
+                undeclared(self.kind, f"{site.what} over no count")
+            gain = None
+            if site.sum is not None:
+                pulled = _pulled(op, d) if pulled is None else pulled
+                if pulled[site.port] is None:
+                    undeclared(self.kind, f"{site.what}: this use's gradient of input {site.port} is not derived")
+                # this use's gradient over one product of the cotangent and the other leaves
+                gain = accumulate.product_gain(site.root, site.sum, pulled[site.port], (read := _Reads(op, d)).leaf)
+            if gain is None and isinstance(site.target, term.Move):
+                undeclared(self.kind, f"{site.what}: copies whose gradients may be identical, of an unread gain")
+            sums.append(backward_sum(site.what, site.length, d) if gain is None else
+                        Accumulation(site.what, site.length, gain, read.premises(stated), forward=False))
         return tuple(sums)
 
     def change_coherence(self, op: Op, trained: dict[str, bool], assumptions, zero: frozenset):
@@ -2131,6 +2136,43 @@ def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE,
     from .route import support_stated        # cycle: route imports base
     return Accumulation("weight gradient", count, mono_max(rules.effective_sum_gains(count, independent)),
                         ((TRAINED_GAIN_READING,) if trained else ()) + support_stated(op), forward=False)
+
+
+class _Reads:
+    """The leaves a gain read off ``op``'s derived scales reads: inputs and the parameter at their trained scales, the
+    factor, the cotangent (`term.Slot`) at the gradient's."""
+
+    def __init__(self, op: Op, d: Derivation):
+        self.op, self.d, self.changes = op, d, []
+
+    def leaf(self, t) -> Mono | None:
+        op, d = self.op, self.d
+        if isinstance(t, term.Slot):
+            self.changes.append(backward_coherence(d)[1] or None)
+            return d.grad[op.output.name]
+        if isinstance(t, term.Input):
+            self.changes.append(d.delta.get(op.inputs[t.index].name))
+            return d.trained(op.inputs[t.index].name)
+        if isinstance(t, term.Param):
+            self.changes.append(d.params[op.param.name].mu)
+            return d.scales[op.param.name].trained
+        return derived_factor(op, d) if isinstance(t, term.Fac) else None
+
+    def premises(self, stated: tuple[Stated, ...], out: Tensor | None = None) -> tuple[Stated, ...]:
+        """The premises ``stated`` at the op and, once a scale read (``out``'s too) changes in training or gradients
+        are read at their training scale, `TRAINED_GAIN_READING`."""
+        changes = self.changes + ([] if out is None else [self.d.delta.get(out.name)])
+        trained = any(c is not None for c in changes)
+        return tuple(dict.fromkeys(stated + (TRAINED_GAIN_READING,) * trained))
+
+
+def _pulled(op: Op, d: Derivation) -> list:
+    """This use's gradient of each input at the trained scales (`Primitive.backward`)."""
+    from . import of
+    p = d.scales[op.param.name] if op.param is not None else None
+    factor = derived_factor(op, d) if op.has_factor else None
+    return of(op).backward(op, [d.trained(t.name) for t in op.inputs], d.grad[op.output.name], p, factor,
+                           d.assumptions)
 
 
 def backward_coherence(d: Derivation) -> tuple[Coherence, tuple[Stated, ...]]:

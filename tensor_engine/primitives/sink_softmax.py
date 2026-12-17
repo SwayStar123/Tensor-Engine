@@ -129,7 +129,7 @@ class SinkSoftmax(Primitive):
 
     def sum_rule(self, op, d):
         """A softmax's (`softmax_sums`, the sink one more positive term) and the sink logit's weight gradient over its
-        uses (`weight_gradient`, P_eff the graph's positions): per use -p_sink times the weighted gradient sum."""
+        uses (`weight_gradient`, P_eff the graph's positions): per use -p_sink times the denominator gradient sum."""
         backward = d.grad.get(op.output.name) is not None and (gradient_formed(op, d, 0) or op.param.trainable)
         sums = softmax_sums(op, d, backward)
         if op.param.trainable:

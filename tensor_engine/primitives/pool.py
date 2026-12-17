@@ -236,7 +236,7 @@ class Pool(BaseValue, Primitive):
                                      (SPREAD_POOLING,) + trained))
         if d.grad.get(out) is not None and d.grad.get(logits.name) is not None:
             how, stated = backward_coherence(d)
-            sums += (Accumulation("weighted gradient", size, rules.aligned_gain(size, how), stated, forward=False),)
+            sums += (Accumulation("denominator gradient", size, rules.aligned_gain(size, how), stated, forward=False),)
         if op.param is not None and op.param.trainable:
             # share 1 / r, overlap or not: slot j's entry reads slot j of every block, each in one output (its half)
             sums += (weight_gradient(op, d, use_positions(op, d.graph), -size),)

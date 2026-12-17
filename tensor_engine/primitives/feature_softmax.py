@@ -32,10 +32,10 @@ from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (ANY, FEATURES, POSITION, SCALE, Dependence, Primitive, Sums,
-                   attr_axes, coupled_examples, gradient_formed, own_first, passes)
+                   attr_axes, coupled_examples, own_first, passes)
 from ..constants import checked, midpoint, correlation_midpoint
 from ..softmax_moments import BACKWARD, FORWARD, KEY, MehlerSeries, expect, row_moments
-from .softmax import mean_sum_p2, softmax_sums
+from .softmax import mean_sum_p2
 
 OVER = Var("over_size")
 PAIR_DEGREES = (4, 8, 12, 16)       # Mehler truncation degrees tried, in order (`pair_correlation`)
@@ -150,9 +150,6 @@ class FeatureSoftmax(Primitive):
 
     def order_preserving(self, op, dim):
         return dim == op.attrs["over"]          # e^x_e over one normaliser per position
-
-    def sum_rule(self, op, d):
-        return softmax_sums(op, d, gradient_formed(op, d, 0))
 
     rule_set = rulelang.RuleSet(
         "feature_softmax",
