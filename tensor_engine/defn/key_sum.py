@@ -82,3 +82,26 @@ def key_sum(p, v):
                                      Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), dp, SUMMED), SUMMED))
         yield from v.pull(Under((VALUES_GRADIENT_INDEPENDENCE,), dv, queries))
     return Transfer(value, change, pull, (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS), stated=_stated, reads_logits=True)
+
+
+def diagnostics(op):
+    from ..assumptions import ALIGNED_HEAD_CHANGE
+    from ..primitives.base import RegimeRead
+    sizes = score_sizes(op)
+    if sizes is None or not any(grows_apart(c, sizes[2]) for c in sizes[1]):
+        return ()
+    return (RegimeRead(None, "head-specific score part", False, assumes=(ALIGNED_HEAD_CHANGE,),
+                       ratio_of=sizes[0], diagnostic=True),)
+
+
+def averaging(op, inputs):
+    """The energy and conditional-law claims require a unit-mass softmax on a prefix."""
+    from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
+    from ..primitives.base import Averaging
+    probs = op.inputs[inputs[0]]
+    normalizer = softmax.softmax_of(probs)
+    if normalizer is None or not softmax.plain_rows(normalizer.inputs[0]):
+        return None
+    return Averaging(op.output.name, op.attrs["keys"], probs.dims, ATTENTION_VALUE_WEIGHT_GRADIENT,
+                     ATTENTION_AVERAGE_ENERGY, "attended_input_correlation", "attention_conditional_law",
+                     "probabilities", "keys")

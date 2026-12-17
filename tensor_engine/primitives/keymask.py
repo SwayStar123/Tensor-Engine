@@ -118,7 +118,7 @@ def declared_key_extent(op):
     if extent is None and layout is not None and len(layout) == len(scores.dims) + 3:
         extent = layout[2]
     producer = scores.producer
-    if extent is None and producer is not None and of(producer).contracts_pairs:
+    if extent is None and producer is not None and of(producer).contracts_pairs(producer):
         extent = key_position_count(producer)
     return extent
 
@@ -576,7 +576,7 @@ def _unchanged_pairs(t) -> tuple[Op, ...]:
         seen.add(x)
         if (op := x.producer) is None:
             return ()
-        if of(op).contracts_pairs:
+        if of(op).contracts_pairs(op):
             sources.append(op)
             continue
         maps, passed = of(op).index_map(op), of(op).pair_pullback_inputs(op)

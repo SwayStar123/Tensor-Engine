@@ -8,12 +8,11 @@ from functools import lru_cache
 import numpy as np
 
 from .. import measurable, provenance, rulelang, rules
-from ..assumptions import (ALIGNED_HEAD_CHANGE, COEFFICIENT_GRADIENT_INDEPENDENCE, GAUSSIAN_SCORE_MOMENT_REGIME,
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, GAUSSIAN_SCORE_MOMENT_REGIME,
                            PRODUCT_CHANGE_MOMENTS, SCORE_REMAINDER, SPREAD_ATTENTION,
                            HEAD_AVERAGED_SCORES, UNCORRELATED_SUMMED_COORDINATES, VALUE_INDEPENDENCE,
                            VALUES_GRADIENT_INDEPENDENCE)
 from ..capture import averaged
-from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
 from ..errors import DerivationError
 from ..exponents import Mono
 from ..graph import Graph, Tensor, total_size
@@ -23,13 +22,11 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, P
                         Scale, averaged_product_delta, claim, common_part, init_under, trained_common)
 from . import softmax
 from ..defn import term
-from ..defn.key_sum import grows_apart
+from ..defn.key_sum import grows_apart, score_sizes
 from ..defn.laws import row_note
-from .base import (MAPS, RELEASED, ZERO, Averaging, ConvexRead, Dependence, Primitive, RegimeRead, Sums,
-                   UnsupportedFirstStepError, count_attrs, first_step_keys, pairwise_contractions,
-                   rescaled, weights_logits)
-from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
-                      visible_rows)
+from .base import (MAPS, RELEASED, ZERO, ConvexRead, Dependence, Primitive, Sums,
+                   UnsupportedFirstStepError, count_attrs, first_step_keys, rescaled, weights_logits)
+from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, row_law, visible_rows)
 
 
 SUMMED = Sub(Var("output_size"), Var("input_size"))     # the output has the values' dims: those the probabilities lack
@@ -71,7 +68,7 @@ class Attend(Primitive):
     builders = ("attend",)
 
     def own_stated(self, op, assumptions=None):
-        sizes = self._score_sizes(op)
+        sizes = score_sizes(op)
         # a retained (head) axis grows at a fixed contracted size; the statement is needed if any contraction behind
         # the scores needs it
         heads = sizes is not None and any(grows_apart(sizes[2], contracted) for contracted in sizes[1])
@@ -99,40 +96,6 @@ class Attend(Primitive):
         # the counts its rules sum over: `softmax.VISIBLE`, `softmax.ATTENDING`, `SUMMED`
         counts = (op.attrs["keys"], op.attrs["queries"], op.output.size - op.inputs[0].size)
         return Carry(Role.WEIGHTS, counts=counts) if i == 0 else Carry(Role.VALUES)
-
-    @staticmethod
-    def _score_sizes(op):
-        """(scores, contracted sizes, retained size) when the scores are contractions behind a softmax, else None."""
-        softmax = softmax_of(op.inputs[0])
-        if softmax is None:
-            return None
-        scores = softmax.inputs[0]
-        contractions = pairwise_contractions(scores)
-        if not contractions:
-            return None
-        return scores, [total_size(c.attrs["over"]) for c in contractions], total_size(scores.dims)
-
-    def declared_regime_reads(self, op):
-        # covers only scores that are contractions behind a softmax; other score producers are not read
-        sizes = self._score_sizes(op)
-        if sizes is None:
-            return ()
-        scores, contracted, retained = sizes
-        # the statement is needed if any contraction behind the scores needs it
-        if not any(grows_apart(c, retained) for c in contracted):
-            return ()       # no ray grows the contracted size while the retained (head) axes stay fixed
-        return (RegimeRead(None, "head-specific score part", False, assumes=(ALIGNED_HEAD_CHANGE,),
-                           ratio_of=scores, diagnostic=True),)
-
-    def averaging(self, op, i):
-        # the claims are about `Ops.causalSoftmaxRow`s: softmax rows over a prefix of the keys, summing to 1
-        # (`softmax_of`), i.e. the rows of a softmax's own mask (`softmax.plain_rows`); zero keys keep it
-        softmax = softmax_of(op.inputs[0])
-        if i != 1 or softmax is None or not plain_rows(softmax.inputs[0]):
-            return None
-        return Averaging(op.output.name, op.attrs["keys"], op.inputs[0].dims, ATTENTION_VALUE_WEIGHT_GRADIENT,
-                         ATTENTION_AVERAGE_ENERGY, "attended_input_correlation", "attention_conditional_law",
-                         "probabilities", "keys")
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         from ..copies import bilinear_centered
@@ -222,9 +185,6 @@ class Attend(Primitive):
             s = least(s, spread(op))
         mass, values = p.size_in("keys_l1"), least(s * v.size_in("rms"), v.size_in("max"))
         return OpBound(("keys_l1", "rms"), (values, s * mass), mass * values, also={"max": mass * v.size_in("max")})
-
-    def spread_heads(self, op):
-        return {1: op.inputs[0].dims} if op.inputs[0].dims else {}      # a value's features per probability (head)
 
     def constants(self, op, step):
         import torch

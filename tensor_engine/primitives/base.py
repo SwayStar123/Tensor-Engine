@@ -659,7 +659,8 @@ class Primitive:
         """Diagnostic reads (`ratio_of`) of this variant, reported and never applied. The operand reads a forward
         applies are `Regime` effects of its rule set.
         Top: no diagnostic read."""
-        return ()
+        from ..defn.key_sum import diagnostics
+        return diagnostics(op) if contractions.pairs(term_for(self, op)).weights else ()
 
     def issues(self, op: Op, assumptions: Assumptions) -> tuple[str, ...]:
         """Diagnostics of this op that depend on its graph and the resolved ``assumptions`` alone, reported once per
@@ -820,7 +821,9 @@ class Primitive:
     def averaging(self, op: Op, i: int) -> Averaging | None:
         """How input i enters the output when the op weights and sums it over positions (None: it does not).
         Top: the coefficient certificate's backward is then unavailable."""
-        return None
+        from ..defn.key_sum import averaging
+        view = contractions.pairs(term_for(self, op))
+        return averaging(op, view.weights) if view.weights and i == view.weights[1] else None
 
     # attribute -> (position, keyword, default) of the traced call's argument holding a numeric constant
     # `numeric_scales` may move: the frontend reads it through a power law over the probes (`_Builder.numeric`)
@@ -1386,8 +1389,9 @@ class Primitive:
         Top: an init scale is pinned where the user asks, which can only over-constrain the solve."""
         return False
 
-    # a pairwise contraction: its backward sums over the pairs read
-    contracts_pairs: bool = False   # Probed: `soundness.check_contracts_pairs`
+    def contracts_pairs(self, op: Op) -> bool:
+        """A contraction forming all pairs of positions (its backward sums over the pairs read)."""
+        return contractions.pairs(term_for(self, op)).scores
 
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose (query, key) pairs the output carries, including pairs it broadcasts."""
@@ -1442,7 +1446,7 @@ class Primitive:
 
     def visible_key_extent(self, op: Op) -> CountExpr:
         """A finite cap on visible keys, when the rule has one."""
-        if self.contracts_pairs:
+        if self.contracts_pairs(op):
             return key_position_count(op)
         defn = term_for(self, op)
         return None if defn is None else derived_keys(op, defn).cap
@@ -1914,7 +1918,7 @@ class Primitive:
     def spread_heads(self, op: Op) -> dict:
         """Operand index -> the dims indexing the heads it is read per (its `lipschitz.spread` premise); {}: none.
         Top: only the op's own Lipschitz rule reads it."""
-        return {}
+        return dict(contractions.pairs(term_for(self, op)).heads)
 
     def lipschitz_layouts(self, op: Op) -> bool:
         """Whether `lipschitz` holds whatever executed axes its tensors' features sit on (an entrywise op), or checks
@@ -2951,7 +2955,7 @@ def own_pairs(t) -> bool:
         op = x.producer
         if op is None:
             row = "unknown"
-        elif of(op).contracts_pairs:
+        elif of(op).contracts_pairs(op):
             row = "pair" if key_position_count(op) is None else "separate"
         else:
             passed = of(op).pair_pullback_inputs(op)
@@ -3236,7 +3240,7 @@ def _reached(t):
             continue
         seen.add((id(op), shown, partial))
         primitive = of(op)
-        if primitive.contracts_pairs:
+        if primitive.contracts_pairs(op):
             yield op, shown, partial
             continue
         passed = primitive.pair_pullback_inputs(op)
@@ -3276,7 +3280,7 @@ def _pair_sources(t):
             continue
         seen.add((op, queries))
         prim = of(op)
-        if prim.contracts_pairs:
+        if prim.contracts_pairs(op):
             yield op, own_counts(op).queries if queries is _PRESERVED_QUERIES else queries
             continue
         if queries is _PRESERVED_QUERIES:
@@ -3305,7 +3309,7 @@ def key_axis(t) -> bool | None:
         elif op is None:
             layout = x.physical_layout
             found[x] = False if layout is None or len(layout) == 2 + len(x.dims) else None
-        elif of(op).contracts_pairs:
+        elif of(op).contracts_pairs(op):
             found[x] = True
         elif pending := [y for y in op.inputs if y not in found]:
             stack.extend(pending)
@@ -3343,7 +3347,7 @@ def _laid_out_pairwise(t) -> bool:
 
     def pair(op, known):
         primitive = of(op)
-        if primitive.contracts_pairs:
+        if primitive.contracts_pairs(op):
             return True
         if not any(known.get(x.producer) for x in op.inputs):
             return False
