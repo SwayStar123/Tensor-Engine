@@ -11,7 +11,7 @@ from functools import lru_cache
 
 from .. import core
 from ..activations import ACTIVATIONS
-from . import contractions, term
+from . import term
 from .memo import dependent
 
 
@@ -74,7 +74,7 @@ def _nonempty(lab) -> bool:
 
 def program(op, defn, floors=None, ceilings=None, precision="exact"):
     """Reuse the wire DAG while the graph is immutable, never across derivations."""
-    return _encode(op, defn.out, tuple(floors or ()), tuple(ceilings or ()), precision, ())
+    return _encode(op, defn.out, tuple(floors or ()), tuple(ceilings or ()), precision)
 
 
 def _dtype(precision: str):
@@ -85,7 +85,7 @@ def _dtype(precision: str):
 
 
 @dependent
-def _encode(op, out, floors, ceilings, precision, witnessed):
+def _encode(op, out, floors, ceilings, precision):
     from ..primitives import of
     from .bounds import fixed_gain
     nodes = term.walk(out)
@@ -177,7 +177,7 @@ def _encode(op, out, floors, ceilings, precision, witnessed):
             return "co " + _function(t)
         if isinstance(t, term.Red):
             sizes = [_extent(lab) for lab in t.over]
-            nonempty = all(l in witnessed or _nonempty(l) for l in t.over)
+            nonempty = all(map(_nonempty, t.over))
             local = all(lab.sort == term.FEATURE for lab in t.over)
             one = None not in sizes and math.prod(sizes) == t.groups
             return f"red {t.how} {_list(map(axis, t.over))} {int(local)} {int(one)} {t.groups} {int(nonempty)}"
@@ -241,7 +241,7 @@ def scalar(op, defn, floors=None, ceilings=None, zeros=(), precision="exact"):
 
 @dependent
 def _scalar(op, defn, floors, ceilings, zeros, precision):
-    nodes, wire, _ = _encode(op, defn.out, floors, ceilings, precision, ())
+    nodes, wire, _ = _encode(op, defn.out, floors, ceilings, precision)
     return _reply(f"scalar {precision} {_list(map(int, zeros))} {wire} {_visibility(op, nodes)} 0 0")
 
 
@@ -317,145 +317,32 @@ def _visibility(op, nodes):
     return f"{int(masked)} {int(empty)}"
 
 
-def _rows(request, a, b, statistic):
-    import torch
-
-    raw = torch.stack((a, b), -1).reshape(-1, 2)
-    finite = raw.isfinite().all(-1)
-    pairs, inverse = torch.unique(raw[finite], dim=0, return_inverse=True)
-
-    def evidence(x, y):
-        pair = f"1 {_number(x)} {_number(y)}"
-        return f"0 {pair}" if statistic else f"{pair} 0"
-
-    bits = core.ask(request + _list(["0 0", *(evidence(*pair) for pair in pairs.tolist())]))
-    result = torch.tensor([b == "1" for b in bits], device=a.device)
-    index = torch.zeros_like(finite, dtype=torch.long)
-    index[finite] = inverse + 1
-    return result[index].reshape(a.shape)
-
-
-def _row_axes(labels, over, rank, explicit=False):
-    """A row probe may omit positions before a feature suffix, never an explicitly numbered axis."""
-    if len(labels) == rank and term.UNPLACED not in labels:
-        return tuple(labels.index(lab) for lab in over)
-    if explicit:
-        return None
-    suffix = tuple(reversed(labels))
-    axes = tuple(suffix.index(lab) for lab in over)
-    if not axes or max(axes) >= rank or any(lab.sort != term.FEATURE for lab in suffix[:max(axes) + 1]):
-        return None
-    return tuple(rank - 1 - i for i in axes)
-
-
-def _measure(request, nodes, step):
-    import torch
-
-    from ..torch_ops import per_group
-    from .run import _Interpreter, _aligned, _spread
-    for idx, t in enumerate(nodes):
-        if isinstance(t, term.Red) and t.how == "max":
-            # The maximum witnesses a finite key. Unknown logits are finite; -inf is structural.
-            data = [x.masked_fill(x.isnan(), 0) for x in step.constants]
-            labels = next(n.labels for n in nodes if isinstance(n, term.Input))
-            if isinstance(t.arg, term.Input) and t.groups == 1 and all(l.sort == term.FEATURE for l in t.over):
-                row = data[t.arg.index]
-                axes = _row_axes(t.arg.labels, t.over, row.ndim, bool(t.axes))
-                if not axes or any(row.shape[i] == 0 for i in axes):
-                    return False
-                maxima = row.amax(axes, keepdim=True)
-                return _rows(f"{request}{idx} ", maxima, maxima, False)
-            # A row probe may omit the trailing feature axes, never the query or key.
-            pad = max(0, len(labels) - data[0].ndim) if any(l.sort == term.KEY for l in labels) else 0
-            if pad and any(l.sort != term.FEATURE for l in labels[-pad:]):
-                return False
-            data[0] = data[0].reshape(*data[0].shape, *((1,) * pad))
-            interp = _Interpreter(step.op, data, None, step.ctx)
-            for x in nodes:
-                if isinstance(x, term.Input):
-                    interp.value(x)
-            maxima = interp.value(t)
-            layout = _spread(data[0], labels)
-            axes = [(next((l for l in t.labels if l.extent == lab), lab), n) for lab, n in layout.axes]
-            rows = _aligned(maxima, axes)
-            if pad:
-                rows = rows.reshape(rows.shape[:-pad])
-            return _rows(f"{request}{idx} ", rows, rows, False)
-        if isinstance(t, term.Sel) and not t.finite:
-            # Bound the selected scores by the whole unbiased row. Mixed signs leave the sum unknown.
-            scores = next((x for x in nodes if isinstance(x, term.Input) and x.index == 0), None)
-            if scores is None or t.along not in scores.labels:
-                return False
-            row = step.constants[0].to(getattr(step.ctx, "dtype", step.constants[0].dtype))
-            axes = _row_axes(scores.labels, (t.along,), row.ndim)
-            if axes is None:
-                return False
-            axis, = axes
-            return _rows(f"{request}{nodes.index(scores)} ", row.amin(axis), row.amax(axis), False)
-        if not (isinstance(t, term.Red) and isinstance(t.arg, term.Co) and t.arg.fn == "sq"):
-            continue
-        x = t.arg.args[0]
-        source = contractions.centred_source(t)
-        centre = source is not None
-        if not centre:
-            source = x
-        if not isinstance(source, term.Input):
-            return False
-        row = step.constants[source.index].to(step.ctx.dtype)
-        axes = _row_axes(source.labels, t.over, row.ndim, bool(t.axes))
-        if axes is None:
-            return False
-        split = None if t.groups == 1 else (next(i for i, lab in zip(axes, t.over) if lab.sort == term.FEATURE),
-                                           t.groups)
-
-        def measure(group, dims):
-            reduce = torch.sum if t.how == "sum" else torch.mean
-            ms = reduce(group.square(), dims, keepdim=True)
-            data = group - group.mean(dims, keepdim=True) if centre else group
-            stat = reduce(data.square(), dims, keepdim=True)
-            return _rows(f"{request}{idx} ", stat, ms * torch.finfo(group.dtype).eps, True).expand_as(group)
-
-        return per_group(row, axes, split, measure)
-    return _reply(request + "0 0").safe
-
-
-def divisor(op, defn, z, step):
+def divisor(op, defn, z):
+    from .rows import pooled_guard
     if not core.available():
         return False
-    from .laws import radial
-    from .rows import pooled_guard
-    if (guard := pooled_guard(op, defn, step)) is not None:
+    if (guard := pooled_guard(op, defn)) is not None:
         return guard
-    precision = str(getattr(step.ctx, "dtype", "exact")).split(".")[-1] if step else "exact"
-    # Position extents may be unknown statically. A recorded nonempty input witnesses its own reduction axes.
-    witnessed = ()
-    if step and (r := radial(defn.out)) and step.constants[r.source.index].numel():
-        witnessed = r.square.over
-    nodes, request, global_facts = _guard(op, defn, tuple(map(bool, z)), precision, witnessed)
-    if step is None or global_facts.floor:
-        return global_facts.safe
-    return _measure(request, nodes, step)
+    return _guard(op, defn, tuple(map(bool, z))).safe
 
 
 @dependent
-def _guarded(op, defn, precision, witnessed=()):
+def _guarded(op, defn, precision):
     """The program the divisor guard reads (with input floors where a selection or root reads signs) and its key
     visibility."""
     from ..primitives.base import entry_floor
-    nodes, wire, _ = _encode(op, defn.out, (), (), precision, witnessed)
+    nodes, wire, _ = program(op, defn, precision=precision)
     signs = any(isinstance(t, term.Sel) or isinstance(t, term.Co) and t.fn == "sqrt" and
                 isinstance(t.args[0], term.Input) for t in nodes)
     if signs:
-        floors = tuple(entry_floor(t, precision) for t in op.inputs)
-        _, wire, _ = _encode(op, defn.out, floors, (), precision, witnessed)
+        _, wire, _ = program(op, defn, [entry_floor(t, precision) for t in op.inputs], precision=precision)
     return nodes, wire, _visibility(op, nodes)
 
 
 @dependent
-def _guard(op, defn, z, precision, witnessed):
-    nodes, wire, visibility = _guarded(op, defn, precision, witnessed)
-    request = f"scalar {precision} {_list(map(int, z))} {wire} {visibility} "
-    return nodes, request, _reply(request + "0 0")
+def _guard(op, defn, z):
+    _, wire, visibility = _guarded(op, defn, "exact")
+    return _reply(f"scalar exact {_list(map(int, z))} {wire} {visibility} 0 0")
 
 
 def guarded(op, defn) -> str:

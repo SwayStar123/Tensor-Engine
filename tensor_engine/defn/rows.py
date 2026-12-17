@@ -82,12 +82,12 @@ def flat_at(op, defn, values, graph):
             evidence = _list(int(image.derivative_vanishes(x, dtype)) for x, dtype in c.points())
             if core.ask("scalar.image " + evidence) == "1":
                 return [j == i for j in range(len(values))], False
-    if (r := row(op, defn, graph)) and any(r.flat) and divisor(op, defn, (), None):
+    if (r := row(op, defn, graph)) and any(r.flat) and divisor(op, defn, ()):
         return list(r.flat[:-1]), r.flat[-1]
     return [False] * len(op.inputs), False
 
 
-def pooled_guard(op, defn, step):
+def pooled_guard(op, defn):
     """A sum over the very slots whose weights divide. A finite additive bias never hides a slot."""
     from ..primitives.base import MASKED, visible_keys
     out = defn.out
@@ -98,14 +98,5 @@ def pooled_guard(op, defn, step):
             pass
         case _:
             return None
-    if step is None:
-        hidden = (visible_keys(op.inputs[i]) for i in r.inputs)
-        return r.empty if any(h and h.hidden == MASKED for h in hidden) else r.visible
-    import torch
-
-    from .run import node_value
-    data = [x.masked_fill(x.isnan(), 0) for x in step.constants]
-    bias = None if step.w_shape is None else data[0].new_zeros(step.w_shape)
-    maximum = term.red("max", (r.axis,), r.scores)
-    maxima = node_value(maximum, maximum, op, data, bias, step.ctx)
-    return torch.where(maxima.isfinite(), r.visible, r.empty)
+    hidden = (visible_keys(op.inputs[i]) for i in r.inputs)
+    return r.empty if any(h and h.hidden == MASKED for h in hidden) else r.visible

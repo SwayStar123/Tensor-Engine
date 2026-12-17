@@ -22,7 +22,7 @@
     "channel_law": ["bias", "grouped", "linear", "reshape", "score_bias", "stop_gradient"],
     "coherence_sign": ["act", "add", "bias", "grouped", "linear"],
     "constant_param": ["gain", "norm", "residual"],
-    "constants": ["concat", "linear", "route"],
+    "constants": ["concat", "linear"],
     "contracts_pairs": ["contract"],
     "convex_read": ["attend", "concat"],
     "coordinate_scale_input": ["reshape", "rope", "spatial_transform"],
