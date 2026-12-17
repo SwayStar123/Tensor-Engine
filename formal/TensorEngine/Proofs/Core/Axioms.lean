@@ -394,6 +394,17 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.kinkFree_refuses
 #print axioms Prog.trainKinkFresh_refuses
 #print axioms Prog.noKink_stage
+#print axioms Prog.exec_zero
+#print axioms Prog.ev_init
+#print axioms Prog.lower_init
+#print axioms Expr.init_id
+#print axioms Prog.pivotStar_zero
+#print axioms Prog.zero_phi
+#print axioms Tape.empPivot_zero
+#print axioms trainCheck_zero
+#print axioms Prog.inFresh_init
+#print axioms Expr.init_leaves
+#print axioms Chain.atoms_init
 end TensorEngine.Core.Netsor
 
 namespace TensorEngine.Programs.GenX.NonSmooth
