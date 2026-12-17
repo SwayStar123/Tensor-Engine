@@ -346,7 +346,8 @@ theorem Expr.preArg_init {z : ℕ → Bool} {x : Expr} (h : x.init z = x) : x.pr
 
 /-- An init view's leaves read no zero column. -/
 theorem Expr.init_leaves {np nv bd : ℕ} {z : ℕ → Bool} :
-    ∀ {e : Expr} {l : List Expr}, (e.init z).leaves np nv bd = some l → ∀ q w, Expr.mul (.c q) (.v w) ∈ l → z w = false
+    ∀ {e : Expr} {l : List Expr}, (e.init z).leaves np nv bd = some l →
+      ∀ q w, Expr.mul (.c q) (.v w) ∈ l → z w = false
   | .add a b, l, hl => by
     simp only [Expr.init] at hl
     split_ifs at hl
@@ -511,7 +512,8 @@ theorem Prog.evT_meas (h : p.Env μ) {a : ℕ} (hsK : a ≤ (p.trained μ).K) (e
 
 /-- A column read at a later stage's limit row is its constant times its own Gaussian coordinate. -/
 theorem Prog.col_evT (hU : p.unshared = true) {a q w : ℕ} (ha : (p.denote μ).K ≤ a) (hw : w < p.vecs.length)
-    (hz : p.zeroVec w = false) (ξ : Fin a → ℝ) : p.evT μ a (p.lower μ.dOut (.mul (.c q) (.v w))) ξ = μ.κ q * coord ξ w := by
+    (hz : p.zeroVec w = false) (ξ : Fin a → ℝ) :
+    p.evT μ a (p.lower μ.dOut (.mul (.c q) (.v w))) ξ = μ.κ q * coord ξ w := by
   simp only [Prog.evT, Prog.lower, Term.eval]
   rw [p.trained_vec hU ha (by
     simp only [Prog.vectors]
@@ -691,7 +693,9 @@ theorem Prog.fwd1_pivot (h : p.Env μ) (hfr : ∀ k < p.forward, p.fwdFresh k = 
   have hs : (p.trained μ).pivotStar (p.gStage μ.dOut k) ≠ 0 := by
     rw [(p.train_prefix 2).pivotStar hgK]
     exact (Prog.pivot_pos h.unshared h.gaussFwd h.kappa _ (by omega)
-      (p.zeroVec_ge (by simp only [hgk, Prog.vectors]; omega))).ne'
+      (p.zeroVec_ge (by
+        simp only [hgk, Prog.vectors]
+        omega))).ne'
   have hE0 := p.pre0_free (μ := μ) hk.le (p.fwd_input h.good hk hi).preArg ht
   refine pivot_ne_of_indep (Tape.phiPB h.loss) (hgK.trans_le hKa) haK hcls hone hs fun c hae => ?_
   have hg : AffIn t (fun ξ => c * i.input.preMap (p.evT μ _ (p.lower μ.dOut i.input.preArg) ξ)) 0 := fun ξ x => by

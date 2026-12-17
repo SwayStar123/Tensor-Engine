@@ -83,7 +83,8 @@ theorem Prog.lin0 (hU : p.unshared = true) (hG : p.gaussFwd = true) (hκ : ∀ q
 
 /-- For `Prog.TrainNoKink`: a Gaussian pre-activation read at step 0 at a later stage has no atom at the kink. -/
 theorem Prog.pre0_noAtom (hU : p.unshared = true) (hG : p.gaussFwd = true) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
-    {s : ℕ} (hs : (p.denote μ).K ≤ s) {x : Expr} (hx : x.gauss p.params.length p.vecs.length p.zeroVec p.forward = true) :
+    {s : ℕ} (hs : (p.denote μ).K ≤ s) {x : Expr}
+    (hx : x.gauss p.params.length p.vecs.length p.zeroVec p.forward = true) :
     stdPi s {ξ | p.evT μ s (p.lower μ.dOut x) ξ = 0} = 0 := by
   obtain ⟨w, hw, hev⟩ := p.lin0 hU hG hκ hs hx
   refine measure_mono_null (fun ξ hξ => ?_) ((lin_null_iff hw (measurableSet_singleton 0)).2 Real.volume_singleton)
@@ -93,7 +94,8 @@ theorem Prog.pre0_noAtom (hU : p.unshared = true) (hG : p.gaussFwd = true) (hκ 
 
 /-- For `Prog.GateOpen`: every kernel's gate at a Gaussian pre-activation read at step 0 at a later stage is open. -/
 theorem Prog.pre0_gate (hU : p.unshared = true) (hG : p.gaussFwd = true) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
-    {s : ℕ} (hs : (p.denote μ).K ≤ s) {x : Expr} (hx : x.gauss p.params.length p.vecs.length p.zeroVec p.forward = true)
+    {s : ℕ} (hs : (p.denote μ).K ≤ s) {x : Expr}
+    (hx : x.gauss p.params.length p.vecs.length p.zeroVec p.forward = true)
     (f : Kernel) : 0 < stdPi s {ξ | f.vjp 1 (p.evT μ s (p.lower μ.dOut x) ξ) ≠ 0} := by
   obtain ⟨w, hw, hev⟩ := p.lin0 hU hG hκ hs hx
   refine lt_of_lt_of_le (stdPi_lin_gate_pos hw f) (measure_mono fun ξ hξ => ?_)
@@ -144,7 +146,9 @@ theorem Prog.fwd1_repeat (h : p.Env μ) {j : ℕ} {i : Instr} (hj : j < p.forwar
   have hs : (p.trained μ).pivotStar (p.gStage μ.dOut j) ≠ 0 := by
     rw [(p.train_prefix 2).pivotStar hgK]
     exact (Prog.pivot_pos h.unshared h.gaussFwd h.kappa _ (by omega)
-      (p.zeroVec_ge (by simp only [hgk, Prog.vectors]; omega))).ne'
+      (p.zeroVec_ge (by
+        simp only [hgk, Prog.vectors]
+        omega))).ne'
   have hφ := Tape.phiPB (t := p.train μ.dOut 2) h.loss
   obtain ⟨c, -, hcs, hss, hae, hrow⟩ := zG_repeat hφ (hgK.trans_le hKa) haK le_rfl hcls hone hs hk0
   have hm : ∀ e, Measurable (p.evT μ (p.gS μ.dOut 2 1 j) e) := fun e =>
