@@ -3,6 +3,10 @@
   attained CLT-term rows (`positivity.sum_term_readings`), discharged by `measurable.uncorrelated_summands`; a feature
   reduction over a gainless layer norm's axis (`Norm.fixed_sums`, exactly 0) is refused. Controls:
   `experiments/premises/anticorrelated_sum.py`.
+- **Step-1 gradient rows two-sided (2026-12-16).** First-pass gradient and parameter rows are compared with the init
+  reading whatever `gradient_scale`, replacing `bounds._init_gradients`'s interval; an unsettled init reading leaves
+  every row read off the first gradient undetermined. `module_conformance` loses `gradient_scale`, coverage its
+  training-reading regime.
 - **readout_stack joint-ray miss (2026-12-16).** Step-1 rows were read at the steady scale; at the step-1 readings,
   with tanh' at split at its predicted input RMS, the stream gradient and the ratio are in band, delta mid.down 0.002
   out (dropped O(1/n_o) terms). `bounds._init_gradients` floors first-pass gradient rows at their init reading. No
@@ -2906,6 +2910,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   1,421 -> 1,405). Found: `init_gain` ignored a kind's own start (nGPT's alpha read 1, not 1/residuals) and the
   normalised residual's rho ignored alpha (alpha 0.2: measured 0.209, derived 0.178, shipped 0.302).
 - O37 expaudit (2026-12-16): deleted the tests of `experiments/` code and finding validations (low_side Monte Carlo, replica gate synthetic cells, stage1 rows file, fused measured pair, first-order ablation), 1.4 ks recorded (fused unrefreshed).
+- O37 derive cache (2026-12-16): a derive refreshes its own copy of the graph (`solve.unstepped_graph`), leaving its argument untouched (`param_groups` and lint's liveness read `solve.refreshed`), and a traced parameter map is a value, not a lambda, so the run-wide cache stores release replica derives (DeepSeek: second derive 268 -> 2 s).
 - Premise statements (2026-12-16): a nondegenerate read premised by `regimes` (an open scores read, head_dim ∝ width)
   is no longer also reported unmet (`unmet` reads `degenerate`; the solver checks the row's witness, `unwitnessed`);
   a sum the graph makes identically zero (`affine_lineage.identically_zero`) decides "correlated operands do not
@@ -2913,3 +2918,25 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - H1 batch 1 (2026-12-16): `sum_rule`'s parameter site and `own_gains` derived from the term (`defn.accumulate`,
   `defn.structure`); 18 overrides deleted (allowlist 1,405 -> 1,387). Fixed: drop path and a buffer scale claimed an
   exact own coefficient (now inexact).
+- H1 batch 2 (2026-12-16): `forward_zero`, `backward_zero` and `changes` derived from the term's jet in the core
+  (`scalar.jet`; a `draw` leaf, both bilinear splits), `gradient_order` and `keeps_entries` from the term; 35 overrides
+  deleted (allowlist 1,387 -> 1,352). Fixed: attend's output can be zero, stream_map input 0 and `zero` read no value.
+- **first_step_profile from the term (H3, 2026-12-16).** A kind carries a first-step gradient's per-coordinate scale
+  when its term reads each input only at the output's coordinate (broadcasts allowed) and any coordinate-varying table
+  is only added (`pointwise.carries`); 12 `first_step_profile` attributes go, plus three dead ones (allowlist 1,136 ->
+  1,121). A varying table times the input (scale) and the normalised residual (a projection) now refuse a profiled
+  gradient instead of carrying it; stop_gradient, a position-broadcast expand and depth_stack carry. The nGPT
+  residual's stream/branch independence (`UNCORRELATED_WRITES`), which its predicted moments rest on, is now stated
+  with its derivation, not only by the precision analysis.
+
+- 2026-12-16 (O37): per-case mutant tests deleted (conformance primitive / frontend / KDA / module wrong-init); `validate:conformance` and `validate:module_conformance` plants guard the checks.
+- **O37 softmax change audit (2026-12-16).** `tests/softmax_change_audit.py` moved to `experiments/softmax_change_audit.py` (finding: findings_log 2026-12-01); its tests and plants deleted, test graphs in `tests/joint_router.py`.
+- O37 tailaudit (2026-12-16): deleted the remaining tests that only exercise `experiments/` code (demos seeds/plan/analysis, release sweep/gates/preflight/slurm/coord statistics, trainer bookkeeping, sphere-rank and onset summaries; 11 files and parts of 15), 1.15 ks recorded.
+- H1 batch 3 (2026-12-16): `affine` derived in the core (`scalar.affine`: `affinity_sound`, and `plain_sound` for
+  `parameter_jacobian`, the Jacobian reading the parameter only); the certificate's `zero` decided in the core from the
+  op's term program (`decideZeros_spec`), `passes` from the term's copy where the op has one (`atInit_passes`); allowlist
+  1,264 -> 1,249.
+- Engine speed (2026-12-16, O37): byte-identical goldens, certificates and `claims_read`. `rule_memo.once` restarts
+  at `MAX_KEYS` (a 256-entry bound emptied it every pass); onset's raise bears read on first use; `Unattained` and
+  `position_reads` once per scope; an onset recurrence's exact states and `built_parts` once per exact inputs.
+  Kimi K3 HyperP 1,453 → 537 s, DeepSeek V4.1 dual 371 → 231, HDiT 25.5 → 15.3, Llama 7.8 → 4.1.

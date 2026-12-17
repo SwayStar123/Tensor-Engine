@@ -20,7 +20,6 @@ class Zero(Primitive):
     rule_set, assumes, _ = exponents.declare(kind, exponents.zero())
     sums_operands = False
     unit_constant = False
-    affine = True
     builders = ("zero",)
 
     def defn(self, op):

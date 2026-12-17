@@ -29,7 +29,7 @@ from ..lipschitz import factor, scaled
 from ..defn import rules as exponents
 from ..defn.mask import Inverted, NOISE_CHANNEL, masked
 from ..defn import pointwise, term
-from .base import (first_order, CARRIES, NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, rescaled,
+from .base import (NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, rescaled,
                    weights_logits)
 
 Per = Literal["coordinate", "example"]
@@ -45,8 +45,6 @@ class Dropout(Primitive):
     kind = "dropout"
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
-    first_step_profile = CARRIES  # `Stat.profile`: a per-coordinate mask
 
     def entry_floor(self, op, floors):
         return NONNEGATIVE if floors[0] else None       # a sign-preserving mask: kept entries scale, dropped ones are 0
@@ -119,13 +117,6 @@ class Dropout(Primitive):
 
     def logits(self, op):
         return weights_logits(op.inputs[0])    # the mask's departure is independent of every source
-
-    # ----- structural zeros: m x / q -------------------------------------------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # odd in x; the mask is independent of every source

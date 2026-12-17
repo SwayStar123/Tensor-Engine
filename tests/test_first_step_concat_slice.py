@@ -8,6 +8,7 @@ mean square, its step a quarter of the entries).
 """
 from tensor_engine.objectives import CROSS_ENTROPY
 import math
+from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -170,19 +171,19 @@ def test_a_concat_of_parts_of_different_scale_or_several_signal_positions_is_ref
 
 
 def test_a_profiled_gradient_needs_its_primitives_declared_map():
-    """A primitive that declares no map of a profile refuses it (an expand: its copies' sum, not composed), a carrying
-    one refuses an input of other features, and a regroup through an axis order refuses it."""
+    """A primitive that declares no map of a profile refuses it (a softmax: its row's normalisation, not composed), a
+    carrying one refuses an input of other features, and a regroup through an axis order refuses it."""
     graph = Graph()
     a, b = graph.dim("a"), graph.dim("b")
     y = graph.input("y", a, encoding="dense")
     g = Stat(1.0, profile=np.array([2.0, 0.0, 1.0, 1.0]))
     step = SimpleNamespace(ctx=_context({"a": 2, "b": 2}))
-    expanded = graph.expand(y, (a, b), "expanded", new=(1,)).producer
+    normalised = graph.softmax(graph.input("s", (a, b), encoding="dense"), "normalised").producer
     identity = SimpleNamespace(backward=lambda g: (g,))
     with pytest.raises(UnsupportedFirstStepError, match="declares no map of a gradient's per-coordinate scale"):
-        sc_module._profiled(expanded, g, identity, step)
+        sc_module._profiled(normalised, g, identity, step)
     z = graph.input("z", (a, b), encoding="dense")
-    added = SimpleNamespace(kind="add", attrs={}, inputs=(z, y), output=z)      # a broadcast add (`Graph.add` refuses)
+    added = replace(graph.add(z, z, "added").producer, inputs=(z, y))      # a broadcast add (`Graph.add` refuses)
     with pytest.raises(UnsupportedFirstStepError, match="y has other features than its output"):
         sc_module._profiled(added, g, SimpleNamespace(backward=lambda g: (g, g)), step)
     x = graph.input("x", (a, b), encoding="dense")

@@ -19,6 +19,32 @@ gpt-certificate audit: in norm((H + (-1)·H) + mean(Q)) the sum H - H is identic
 premise false (fixed multiples of one tensor, coefficients summing to 0): it is now decided failed and the
 coefficients reading it refused. Partial cancellation, and shared-weight copies (W a - W' a, W' tied to W), are not
 detected: the premise stays stated there.
+## 2026-12-16 — Non-lazy premises on readout_stack hold only past a width-growing horizon (open); step-1 gradient rows two-sided
+
+Conformance now compares every first-pass gradient and parameter row two-sided with `onset.init_reading`, whatever
+`gradient_scale` (which reads only rows measured after a step); the earlier `bounds._init_gradients` interval from the
+init floor to the steady exponent passed any slope between them. Planted: readout_stack/SGD's stream gradient at
+outer^-1/5 fails on data at the init slope (`test_first_step_changes`). The shipped allowance (`SMALL_SIZES` 0.25)
+still hides it at the conformance run's sizes, where tanh' at split lifts the measured slope to -0.39 (error -0.19);
+only the experiment's band (finite-size term plus calibrated null, 0.010) resolves it. Where the init reading does not
+settle (readout_into_stack/Adam, `EPS_DAMPED_ONSET`) every row read off the first gradient (grad, param, update, own,
+damped) is undetermined: the theory leaves it open; a refusal would drop the forward and change rows it can read, a
+listed miss needs a measured contradiction, and the training reading is not what the run measures.
+
+Non-lazy: over the 125 default derivation-grid cases, only readout_stack (SGD, Adam, nGPT, Muon; not HyperP) states
+non-lazy tensors whose change `onset.orders` never brings to its steady order at a fixed step (`Orders.first` None):
+fixed point min(1, inner^1/2 outer^-1/2) against 1 for W_a, W_out, merge, split (also W_in, mid.down under SGD and
+Muon). Coefficients rest on them: dropping the non_lazy desideratum moves lr, init_std, eps or weight_decay of every
+readout_stack parameter under each optimizer. They hold only once the deficit closes after a number of steps growing
+with the width (linearised onset: ~log n), which no premise states (`attainment step undetermined` covers orders on
+trained alignment, not these); measured steps 1-5 at ratios up to 16 have not closed it. Release models: none
+(Llama dense 78, DeepSeek V4.1 235, Kimi K3 80 stated, all at their steady order from step 2).
+
+The coord experiments compare the change after 10 Adam steps with the steady `Derivation.delta` without consulting
+onset. Release coord: the engine arms' rows reach steady by step 2 (Llama 2 rows, DeepSeek 5; none differs); the SP
+and muP arms' recurrences refuse (streams over scale along depth at init; DeepSeek's SP evaluation does not settle). HDiT (`coord_check_axes`): the recurrence
+refuses (invalid forward where width_outer outgrows width_mid, the conditions the experiment already refuses), so
+nothing derives its 10-step reading.
 
 ## 2026-12-16 — Four Lean hypotheses no declared premise covers at a shipped read (open)
 

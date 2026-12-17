@@ -5016,15 +5016,20 @@ def _state_consumer_sums(d: Derivation) -> None:
         charge(consumer_sum_noncancellation([counted(name) for name in open_sums]), open_sums)
 
 
+@dataclass(frozen=True, eq=False)
+class _Degrees:
+    """A tensor's trained updates' degrees in the gradient, from each upstream parameter's."""
+    by_param: dict[str, frozenset[int]]
+
+    def __call__(self, t: Tensor) -> frozenset[int]:
+        return frozenset().union(*(self.by_param[name] for name in upstream_params([t]) if name in self.by_param))
+
+
 def _rises(graph: Graph, d: Derivation, optimizer, geometry) -> tuple[Rise, ...]:
     """The finite-size factors (`Stated.rise`) each op's rules and its parameter's capture certificate state, with the
     trained updates' degrees in the gradient."""
-    by_param = {name: {grade.gradient for grade in optimizer.records_for(p, geometry[name])[0].grades}
-                for name, p in graph.params.items() if p.trainable}
-
-    def degrees(t: Tensor) -> frozenset[int]:
-        return frozenset().union(*(by_param[name] for name in upstream_params([t]) if name in by_param))
-
+    degrees = _Degrees({name: frozenset(grade.gradient for grade in optimizer.records_for(p, geometry[name])[0].grades)
+                        for name, p in graph.params.items() if p.trainable})
     found, facts = [], measurable.analyse(graph)
     for op in graph.ops:
         capture = d.capture.get(op.param.name) if op.param is not None else None
@@ -6022,16 +6027,15 @@ def unstepped_graph(graph: Graph, init: dict | None
     tensor the loss is invariant to, every other cut (`GRADIENT_CUT_PARAMETER`, and what that invariance rests on). A
     frozen one zero at init stays zero, so the identity ops adding it (`Rescaling.param_summand`) are dropped; one no
     op's output depends on (`_forward_free`) is kept, frozen at zero. The graph is refreshed at ``init``
-    (`_refreshed`)."""
+    (`_refreshed`), on a copy where it would be ``graph`` itself: a derive leaves its argument as it found it."""
     from .onset import (eps_dominated, gradient_cut, invariances, invariant_reliance, onset, untrained,
                         zero_params)        # cycle: onset imports solve
-    reached = graph.reaching()
-    unreached = frozenset(graph.params.keys() - reached.params.keys())
-    graph = reached
+    given, graph = graph, graph.reaching()
+    unreached = frozenset(given.params.keys() - graph.params.keys())
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
     ignored = sorted(untrained(graph, zero))
     if not ignored:
-        return _refreshed(graph, init), unreached, {}
+        return _refreshed(copy.deepcopy(graph) if graph is given else graph, init), unreached, {}
     reliance = invariant_reliance(graph, zero=zero)
     zeros = zero_params(graph, zero)
     g = copy.deepcopy(graph)
@@ -6051,6 +6055,12 @@ def unstepped_graph(graph: Graph, init: dict | None
     return _refreshed(g, init), unreached, {
         name: () if name in cut else (LOSS_INVARIANT_PARAMETER, *reliance[name])
         if name in reliance else (GRADIENT_CUT_PARAMETER, *through.get(name, ())) for name in ignored}
+
+
+def refreshed(graph: Graph, init: dict | None = None) -> Graph:
+    """A copy of ``graph`` holding the op attributes a derive reads (`_refresh`) at ``init``: a derive leaves the
+    caller's graph with its build-time ones, so a reader outside a derive reads them here."""
+    return _refreshed(copy.deepcopy(graph), init)
 
 
 def _refreshed(graph: Graph, init: dict | None) -> Graph:
@@ -6809,6 +6819,10 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
                 derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (statement,)
     derivation.stated += _buffers_attained(derivation, divided)
     derivation.stated += tuple(reading for reading in structure.charged() if reading not in derivation.stated)
+    failed = tuple(Decided(premise.name, Decision.FAILED, "fails from the graph at " + ", ".join(
+        op.output.name for op in ops) + ": the entries resting on it read unattained") for premise, ops in
+        structure.refuted().items())
+    derivation.decided += tuple(item for item in failed if item not in derivation.decided)
     derivation.proof_forms_capped = tuple(sorted(str(v) for v in built.capped))
     _state_bound(graph, derivation, {axis: bound_on(axis) for axis, how in mode.items() if how == "enforced"})
     _state_bound(graph, derivation, {axis: {family: frozenset(moved) for family, moved in found.items()}
@@ -7861,7 +7875,7 @@ def _evaluated(graph: Graph, scales: dict[str, ParamScales], assumptions: Assump
     Refused where it did not settle (`_settled`) unless ``unsettled``."""
     factors = dict(factors or {})
     held = rule_memo.token(assumptions)
-    key = ("evaluated", graph, id(held), tuple((name, rule_memo.param_key(s)) for name, s in scales.items()),
+    key = ("evaluated", graph, id(held), rule_memo.scales_key(scales),
            tuple((name, exact_key(m)) for name, m in factors.items()))
     return _settled(_own_copy(rule_memo.once(key, (graph, held), lambda: _evaluation(graph, scales, assumptions,
                                                                                        factors))), unsettled)

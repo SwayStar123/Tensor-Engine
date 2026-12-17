@@ -59,6 +59,12 @@ def test_a_transformer_certifies_strictly_with_a_norms_exact_minimum_and_a_train
     _, (e,) = certificate.emit(lambda: derive_for(M.transformer(), ADAM))
     strict, = certificate.check([e])
     assert all(verdict == "certified" for verdict in strict.verdicts.values()), strict.verdicts
+    # Plant: the scores' contraction marked zero attains no change, so the member premise it stood in for is needed.
+    member = assumptions.nondegenerate_read("scores0", "probs0", 0, "input").name
+    planted = replace(e, text="\n".join(line.replace("zero=0", "zero=1", 1) if line.startswith("op 5 ") else line
+                                        for line in e.text.splitlines()))
+    refused = _members(planted, frozenset(), drop=(member,))
+    assert not refused.reads and all(f"needs {member}," in w for w in refused.verdicts.values()), refused.verdicts
 
 
 @needs_core
@@ -328,7 +334,7 @@ def _members(e, accept, *, zero=False, drop=(), add=(), failed=()):
     from tensor_engine.rulecheck_fields import token
 
     dropped = {token(n) for n in drop}      # stated for the whole derivation or for one op
-    lines = [line.replace("zero=0", "zero=1") if zero and line.startswith("op 0 ") else line
+    lines = [re.sub(r"prog=\S+", "zero=1", line) if zero and line.startswith("op 0 ") else line
              for line in e.text.splitlines()
              if not line.startswith("decided ") and not (line.startswith("stated ") and line.split()[1] in dropped)]
     for name in (*add, "random forward independence", "unbuilt change independence", "vanishing Z-dot"):
@@ -775,6 +781,52 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_unitbias"](), SGD))
     report, = certificate.check([e])
     assert report.limit["forward"] == ((), None, "b_out: a drawn readout bias")
+
+
+def _norm_net(after_norm=None, kind="rms", gain=True):
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    h = g.norm(g.linear(g.linear(g.input("x", g.dim("in")), n, "W_in"), n, "W_h"), "ln", kind=kind, gain=gain)
+    if after_norm:
+        h = g.linear(h, g.dim("ff", width=1), after_norm)
+    g.loss(g.linear(h, g.dim("out"), "W_out"), CROSS_ENTROPY)
+    return g
+
+
+@needs_core
+@pytest.mark.parametrize("kind,gain", [("rms", True), ("rms", False), ("layer", True), ("layer", False)])
+def test_the_core_compiles_a_norm_and_states_its_limit_class_undecided(kind, gain):
+    """`compile` derives a norm's rows from its row term (`dt`); the limit routes then stop at the class check."""
+    _, (e,) = certificate.emit(lambda: derive_for(_norm_net(kind=kind, gain=gain), ADAM))
+    report, = certificate.check([e])
+    undecided = ((), None, "a norm's limit class is not yet decided")
+    assert report.limit == {"forward": undecided, "backward": undecided}
+
+
+@needs_core
+def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_otherwise_refuses():
+    """The gain row follows the certificate's `law`: `const` (ones) and `gaussian` compile, `undrawn` (kept) is no one value."""
+    _, (e,) = certificate.emit(lambda: derive_for(_norm_net(), ADAM))
+
+    def limit(law):
+        lines = [line.replace(" law=const ", f" law={law} ", 1) if line.startswith("op 2 ") else line
+                 for line in e.text.split("\n")]
+        bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+        return certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)])[0].limit["forward"][2]
+
+    undecided = "a norm's limit class is not yet decided"
+    assert (limit("const"), limit("gaussian")) == (undecided, undecided)
+    assert limit("undrawn").endswith("'s init law undrawn is outside the program")
+
+
+@needs_core
+@pytest.mark.parametrize("kind", ["rms", "layer"])
+def test_the_core_compiles_past_a_norm(kind):
+    """The first refusal of a graph with a norm is a later op's (a non-square layer), not the norm."""
+    _, (e,) = certificate.emit(lambda: derive_for(_norm_net("W_up", kind=kind), ADAM))
+    report, = certificate.check([e])
+    refused = ((), None, "W_up: W_up is not square")
+    assert report.limit == {"forward": refused, "backward": refused}
 
 
 @needs_core
@@ -1492,7 +1544,7 @@ def _zero_bias_emitted() -> certificate.Emitted:
 
 def _zero_bias_cert(fault: str | None, drop: tuple[str, ...] = ()) -> certificate.Emitted:
     """The zero-bias residual's certificate without lines starting with ``drop``; ``fault`` plants a field of the bias op
-    (`law=gaussian`: drawn, not zero; `mapped=1`: read through a value map), after which the bias is no x + 0."""
+    (`law=gaussian`: drawn, not zero; `mapped=1`: read through a value map; `kind=linear`: no `add_forward` rule), after which the bias is no x + 0."""
     e = _zero_bias_emitted()
     lines = [line for line in e.text.split("\n") if not line.startswith(drop)]
     assert any(" law=zero " in line for line in lines if line.startswith("op ") and " kind=bias " in line)
@@ -1505,18 +1557,21 @@ def _zero_bias_cert(fault: str | None, drop: tuple[str, ...] = ()) -> certificat
 
 
 @needs_core
-@pytest.mark.parametrize("fault", [None, "law=gaussian", "mapped=1"])
+@pytest.mark.parametrize("fault", [None, "law=gaussian", "mapped=1", "kind=linear"])
 def test_an_added_zero_init_parameter_passes_its_input_exact_scale(fault):
     """`GOp.passes`: x + 0 has x's exact scale at init, so the norm of the sum is no longer refused for want of exact
     inputs; with the bias declared drawn or value-mapped the core decides no pass and the sum has no exact scale. The
     norms' non-lazy members, which the engine states (their changes' roles are unattained), are left out: the core decides."""
     verdicts = [v for r in checked([_zero_bias_cert(fault, (_NON_LAZY,))], ACCEPTED_CREDIT) for v in r.verdicts.values()]
     refused = [v for v in verdicts if "covers ln_res through" in v and "without exact divisor inputs" in v]
+    if fault == "kind=linear":      # the rules refuse the relabelled op as well: no pass, so no coefficient behind it certifies
+        assert verdicts and any(v != "certified" for v in verdicts), verdicts
+        return
     assert verdicts and (not refused if fault is None else refused == verdicts), verdicts
 
 
 @needs_core
-@pytest.mark.parametrize("fault", [None, "law=gaussian", "mapped=1"])
+@pytest.mark.parametrize("fault", [None, "law=gaussian", "mapped=1", "kind=linear"])
 def test_a_divisor_is_read_attained_where_the_core_decides_its_exact_scale(fault):
     """`Cert.exactScale`: x + 0's forward replay does not show its scale attained, but the core decides its exact scale
     (its input's, `GOp.passes`) and its terms peak there at x*, so the norm reading it as a divisor needs no stated
@@ -1527,6 +1582,9 @@ def test_a_divisor_is_read_attained_where_the_core_decides_its_exact_scale(fault
     assert certificate.token(premise) not in emitted.text
     verdicts = list(certificate.check([emitted])[0].verdicts.values())
     unstated = [v for v in verdicts if f"rests on {premise}, not stated" in v]
+    if fault == "kind=linear":
+        assert verdicts and any(v != "certified" for v in verdicts), verdicts
+        return
     assert verdicts and unstated == ([] if fault is None else verdicts), verdicts
 
 
@@ -1552,5 +1610,6 @@ def test_end_to_ends_hypotheses_are_met_by_the_bias_free_mlp_under_sgd():
     without the core."""
     _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp3_tanh_nobias"](), SGD))
     reply = core.ask("witness\n" + emitted.text)
-    names = ("accepted", "ray", "depth", "given", "targets", "live", "plain", "compiles")
+    names = ("accepted", "ray", "depth", "given", "targets", "live", "plain", "compiles", "gaussFwd", "bwdOk",
+             "fwdFresh")
     assert reply.split("\n") == [f"{name} true" for name in names], reply

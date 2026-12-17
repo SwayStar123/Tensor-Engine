@@ -4,18 +4,20 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import cached_property
 from fractions import Fraction
 from typing import NamedTuple
 
 from .. import measurable, primitives, provenance, roles, rules
-from ..assumptions import NONCANCELLING_CHANGE_TERMS, SYMMETRIC_ACT_INPUT, Assumptions
+from ..assumptions import (NONCANCELLING_CHANGE_TERMS, NONCANCELLING_SUM_TERMS, OFFSET_MEAN_KEPT,
+                           SYMMETRIC_ACT_INPUT, Assumptions)
 from ..exponents import Affine, Envelope, Mono, Var, is_envelope, is_mono, maxes_reported
 from ..errors import DerivationError
 from ..graph import Graph, Op
 from ..primitives.base import backward_cuts, floor_bound, sign_symmetric_draw
 from ..rules import CHANGE_CHANNELS, NOISE_CHANNELS
 from .core import Bounds, attributing, requirement_read, unlogged
-from .positivity import READINGS, STRUCTURAL, SYMMETRIC_READS
+from .positivity import OFFSET_FORWARD_READINGS, READINGS, STRUCTURAL, SYMMETRIC_READS
 
 # the variables naming an op input's scale (x) or change (dx); a noise channel's (`solve`: ``"N" + channel``, per tensor
 # or per stream) is its change, the trained scale T its scale
@@ -124,6 +126,19 @@ def symbols(term: Affine, op: Op) -> tuple[tuple[str, Fraction], ...]:
 Factor = tuple[Key, ...]       # alternative keys of one needed factor (one claim, one value)
 
 
+def _symmetric(facts, op) -> bool | None:
+    return True if measurable.symmetric_input(facts, op) else None
+
+
+# READINGS premises a use decides from the graph: key -> (premise, decision (facts, op): True: it holds there, not
+# charged; False: it fails there, the entry reads upper_only (`gated`) and is recorded failed (`InitStructure.refuted`);
+# None: charged)
+DECIDED_READS = {**{key: (SYMMETRIC_ACT_INPUT, _symmetric) for key in SYMMETRIC_READS},
+                 **{key: (OFFSET_MEAN_KEPT, measurable.offset_mean) for key in OFFSET_FORWARD_READINGS},
+                 **{key: (NONCANCELLING_SUM_TERMS, measurable.summed_terms)
+                    for key, premises in READINGS.items() if NONCANCELLING_SUM_TERMS in premises}}
+
+
 class Reading(NamedTuple):
     """A rule term of a scale's value: its factors (all needed) and the claim readings and helper calls it rests on
     (`Symbolic` instances; a passthrough term's own, per slot and role)."""
@@ -151,12 +166,16 @@ def attained(forms: tuple[Form, ...], found: dict) -> bool:
 
 def gated(key: tuple, value: tuple[str, str], holds: Callable[[], frozenset[str]]) -> tuple[str, str]:
     """A table entry for one op: a lower or conditional entry reads as upper_only where the op misses a structural side
-    condition (`positivity.STRUCTURAL`; ``holds`` returns the op's met conditions, called only for such an entry)."""
-    required = STRUCTURAL.get(key, {})
+    condition (`positivity.STRUCTURAL`) or its decided premise fails there (`DECIDED_READS`); ``holds`` returns the
+    op's met conditions and decided premises not failing (`InitStructure.met`), called only for such an entry."""
+    decided = DECIDED_READS.get(key)
+    required = [*STRUCTURAL.get(key, {}), *([decided[0].name] if decided else [])]
     if value[0] not in ("lower", "conditional") or not required:
         return value
     met = holds()
     missing = [condition for condition in required if condition not in met]
+    if decided and decided[0].name in missing:
+        return "upper_only", f"{value[1]} needs {decided[0].name}, which fails at this op"
     if missing:
         return "upper_only", f"{value[1]} needs {', '.join(missing)}, not derived from the graph for this op"
     return value
@@ -347,28 +366,50 @@ class InitStructure:
                 for name, holds in conditions.items()}
 
     def met(self, op: Op) -> frozenset[str]:
-        """The structural side conditions of op's kind that op meets."""
+        """The structural side conditions of op's kind that op meets, and the decided premises of its kind's entries
+        (`DECIDED_READS`) not failing at op."""
         if op not in self._met:
-            self._met[op] = frozenset(name for name, holds in self._conditions(op).items() if holds(op, self))
+            premises = {premise.name for key, (premise, _) in DECIDED_READS.items()
+                        if key[0] == op.kind and self.decided(key, op) is not False}
+            structural = {name for name, holds in self._conditions(op).items() if holds(op, self)}
+            self._met[op] = frozenset(structural | premises)
         return self._met[op]
+
+    @cached_property
+    def facts(self) -> measurable.Facts:
+        return measurable.analyse(self.graph, dict.fromkeys(self.zero, "zero"))
+
+    def decided(self, key, op: Op) -> bool | None:
+        """Whether entry ``key``'s decided premise holds at op (`DECIDED_READS`; None: undecided or none)."""
+        return DECIDED_READS[key][1](self.facts, op) if key in DECIDED_READS else None
+
+    def _charging(self, key, o: Op) -> bool:
+        """Whether op ``o`` is of entry ``key``'s kind and role prefix and meets its structural conditions."""
+        prefix = role_prefix(o)
+        return (o.kind == key[0] and key[4].startswith(prefix) and _names_operands(o, key[4][len(prefix):])
+                and set(STRUCTURAL.get(key, {})) <= self.met(o))
 
     def charged(self) -> dict:
         """Each reading attained entries rest on (`positivity.READINGS`), with the (entry key, op) pairs charging
-        it: ops of the entry's kind and role prefix, whose operands its role names (`_names_operands`), meeting its
-        structural conditions, their input not discharging it (`positivity.SYMMETRIC_READS`) nor their certificates
-        (`measurable.discharged`), whether or not a result reads the row (conservative)."""
-        facts = measurable.analyse(self.graph, dict.fromkeys(self.zero, "zero"))
-        held = {o: measurable.discharged(o, facts) for o in self.graph.ops}
+        it: ops of the entry's kind and role prefix meeting its structural conditions where the premise is not decided
+        (`DECIDED_READS`), whether or not a result reads the row (conservative)."""
         found: dict = {}
         for key, readings in READINGS.items():
-            for o in (o for o in self.graph.ops if o.kind == key[0]):
-                prefix = role_prefix(o)
-                if (key[4].startswith(prefix) and _names_operands(o, key[4][len(prefix):])
-                        and set(STRUCTURAL.get(key, {})) <= self.met(o)):
-                    discharged = key in SYMMETRIC_READS and measurable.symmetric_input(facts, o)
+            for o in self.graph.ops:
+                if self._charging(key, o):
+                    decided = self.decided(key, o) is not None
                     for premise in readings:
-                        if not (discharged and premise is SYMMETRIC_ACT_INPUT) and premise not in held[o]:
+                        if not (decided and premise is DECIDED_READS[key][0]):
                             found.setdefault(premise, []).append((key, o))
+        return found
+
+    def refuted(self) -> dict:
+        """Each decided premise failing at some op (`DECIDED_READS`), with the ops it leaves upper_only."""
+        found: dict = {}
+        for key, (premise, _) in DECIDED_READS.items():
+            for o in self.graph.ops:
+                if self._charging(key, o) and self.decided(key, o) is False and o not in found.get(premise, ()):
+                    found.setdefault(premise, []).append(o)
         return found
 
 

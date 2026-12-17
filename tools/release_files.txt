@@ -207,6 +207,7 @@ experiments/sgd_onset_check.py
 experiments/sign_update_theory.py
 experiments/soap_spectrum.py
 experiments/soap_spread_theory.py
+experiments/softmax_change_audit.py
 experiments/spectral_view.py
 experiments/sphere_step_rank.py
 experiments/step_conformance.py
@@ -249,6 +250,7 @@ formal/PrimCheck/Parse.lean
 formal/PrimCheck/Recurrence.lean
 formal/PrimCheck/Route.lean
 formal/PrimCheck/Sinkhorn.lean
+formal/PrimCheck/Term.lean
 formal/PrimCheck/Updates.lean
 formal/RuleCheckExe.lean
 formal/TensorEngine.lean
@@ -489,6 +491,7 @@ formal/TensorEngine/Core/Nest.lean
 formal/TensorEngine/Core/NestApi.lean
 formal/TensorEngine/Core/Netsor.lean
 formal/TensorEngine/Core/NetsorLimit.lean
+formal/TensorEngine/Core/NetsorTerm.lean
 formal/TensorEngine/Core/NetsorTrain.lean
 formal/TensorEngine/Core/Overlap.lean
 formal/TensorEngine/Core/Parity.lean
@@ -503,8 +506,10 @@ formal/TensorEngine/Core/Reads.lean
 formal/TensorEngine/Core/ReadsApi.lean
 formal/TensorEngine/Core/ReadsDemand.lean
 formal/TensorEngine/Core/Scalar.lean
+formal/TensorEngine/Core/ScalarAffine.lean
 formal/TensorEngine/Core/ScalarApi.lean
 formal/TensorEngine/Core/ScalarJet.lean
+formal/TensorEngine/Core/ScalarInit.lean
 formal/TensorEngine/Core/ScalarKeys.lean
 formal/TensorEngine/Core/ScalarKeysApi.lean
 formal/TensorEngine/Core/ScalarTerm.lean
@@ -528,6 +533,8 @@ formal/TensorEngine/Core/Support.lean
 formal/TensorEngine/Core/SupportApi.lean
 formal/TensorEngine/Core/Tape.lean
 formal/TensorEngine/Core/Term.lean
+formal/TensorEngine/Core/TermEval.lean
+formal/TensorEngine/Core/TermEvalApi.lean
 formal/TensorEngine/Core/TermIndex.lean
 formal/TensorEngine/Core/Ties.lean
 formal/TensorEngine/Core/TiesApi.lean
@@ -1552,22 +1559,28 @@ formal/TensorEngine/Proofs/Core/Nest.lean
 formal/TensorEngine/Proofs/Core/NestLine.lean
 formal/TensorEngine/Proofs/Core/NestTail.lean
 formal/TensorEngine/Proofs/Core/NetsorBackward.lean
+formal/TensorEngine/Proofs/Core/NetsorCellLead.lean
 formal/TensorEngine/Proofs/Core/NetsorCompile.lean
 formal/TensorEngine/Proofs/Core/NetsorDenote.lean
 formal/TensorEngine/Proofs/Core/NetsorGain.lean
 formal/TensorEngine/Proofs/Core/NetsorLift.lean
 formal/TensorEngine/Proofs/Core/NetsorLimit.lean
+formal/TensorEngine/Proofs/Core/NetsorNorm.lean
 formal/TensorEngine/Proofs/Core/NetsorPivots.lean
 formal/TensorEngine/Proofs/Core/NetsorReadout.lean
 formal/TensorEngine/Proofs/Core/NetsorReg.lean
+formal/TensorEngine/Proofs/Core/NetsorRepeat.lean
 formal/TensorEngine/Proofs/Core/NetsorRowGrowth.lean
 formal/TensorEngine/Proofs/Core/NetsorRowTie.lean
 formal/TensorEngine/Proofs/Core/NetsorSeed.lean
 formal/TensorEngine/Proofs/Core/NetsorShape.lean
 formal/TensorEngine/Proofs/Core/NetsorSound.lean
+formal/TensorEngine/Proofs/Core/NetsorTermEval.lean
 formal/TensorEngine/Proofs/Core/NetsorTie.lean
 formal/TensorEngine/Proofs/Core/NetsorTrain.lean
+formal/TensorEngine/Proofs/Core/NetsorTrainBackward.lean
 formal/TensorEngine/Proofs/Core/NetsorTrainGauge.lean
+formal/TensorEngine/Proofs/Core/NetsorTrainPivots.lean
 formal/TensorEngine/Proofs/Core/Orthogonal.lean
 formal/TensorEngine/Proofs/Core/Overlap.lean
 formal/TensorEngine/Proofs/Core/Parity.lean
@@ -1588,8 +1601,10 @@ formal/TensorEngine/Proofs/Core/ReadsRegroup.lean
 formal/TensorEngine/Proofs/Core/ReadsTransfer.lean
 formal/TensorEngine/Proofs/Core/Replay.lean
 formal/TensorEngine/Proofs/Core/Scalar.lean
+formal/TensorEngine/Proofs/Core/ScalarAffine.lean
 formal/TensorEngine/Proofs/Core/ScalarEntry.lean
 formal/TensorEngine/Proofs/Core/ScalarFlat.lean
+formal/TensorEngine/Proofs/Core/ScalarInit.lean
 formal/TensorEngine/Proofs/Core/ScalarJet.lean
 formal/TensorEngine/Proofs/Core/ScalarKeys.lean
 formal/TensorEngine/Proofs/Core/ScalarProject.lean
@@ -1610,6 +1625,7 @@ formal/TensorEngine/Proofs/Core/StepBound.lean
 formal/TensorEngine/Proofs/Core/Structure.lean
 formal/TensorEngine/Proofs/Core/Support.lean
 formal/TensorEngine/Proofs/Core/Term.lean
+formal/TensorEngine/Proofs/Core/TermEval.lean
 formal/TensorEngine/Proofs/Core/Ties.lean
 formal/TensorEngine/Proofs/Core/TimeBernstein.lean
 formal/TensorEngine/Proofs/Core/TimeCodec.lean
@@ -4470,6 +4486,7 @@ tensor_engine/defn/mask.py
 tensor_engine/defn/matrix.py
 tensor_engine/defn/memo.py
 tensor_engine/defn/movement.py
+tensor_engine/defn/netsor_row.py
 tensor_engine/defn/normalise.py
 tensor_engine/defn/pointwise.py
 tensor_engine/defn/program.py
@@ -4755,6 +4772,7 @@ tests/golden/execution.txt
 tests/golden/execution_rules.json
 tests/golden/propagation_preregistered.json
 tests/inserted_ops.py
+tests/joint_router.py
 tests/known_misses.py
 tests/lean_runner.py
 tests/lipschitz_harness.py
@@ -4813,7 +4831,6 @@ tests/plants/refusals_9.py
 tests/plants/render.py
 tests/plants/scan_gaps.py
 tests/plants/setup.py
-tests/plants/softmax_change.py
 tests/plants/softmax_moments.py
 tests/plants/streams.py
 tests/plants/tp_bands.py
@@ -4835,7 +4852,6 @@ tests/read_levels_grid.py
 tests/read_stamp.py
 tests/references.py
 tests/release_coord.py
-tests/release_fixtures.py
 tests/requirements-corpus.txt
 tests/rule_quantities.py
 tests/rulecheck_differential_shared.py
@@ -4844,7 +4860,6 @@ tests/schedule.py
 tests/setup_cases.py
 tests/slope_checks.py
 tests/slope_null.py
-tests/softmax_change_audit.py
 tests/solver_corpus.py
 tests/step_constants_cases.py
 tests/step_order.py
@@ -5002,7 +5017,6 @@ tests/test_delta_mixers_gate.py
 tests/test_delta_rule_gate_laws.py
 tests/test_delta_rule_memory_laws.py
 tests/test_demos_dryrun.py
-tests/test_demos_seeds.py
 tests/test_depth.py
 tests/test_depth_coherence.py
 tests/test_depth_law.py
@@ -5119,6 +5133,7 @@ tests/test_lean_differential_order_one.py
 tests/test_lean_differential_recurrence.py
 tests/test_lean_differential_route.py
 tests/test_lean_differential_sinkhorn.py
+tests/test_lean_differential_term.py
 tests/test_lean_differential_two_step.py
 tests/test_lean_differential_updates.py
 tests/test_lean_imports.py
@@ -5150,6 +5165,7 @@ tests/test_moving_beta_bound.py
 tests/test_muon_rank.py
 tests/test_muon_susceptibility.py
 tests/test_netsor.py
+tests/test_netsor_row.py
 tests/test_nondegeneracy.py
 tests/test_nonfinite_readings.py
 tests/test_norm_eps_dominance.py
@@ -5216,19 +5232,10 @@ tests/test_refused_rules.py
 tests/test_regen.py
 tests/test_regimes.py
 tests/test_relative.py
-tests/test_release_advance.py
 tests/test_release_design.py
-tests/test_release_dryrun.py
-tests/test_release_preflight.py
 tests/test_release_premises.py
-tests/test_release_preprocess.py
 tests/test_release_seeds.py
-tests/test_release_slurm.py
 tests/test_release_stage1.py
-tests/test_release_stage1_calibration.py
-tests/test_release_stage1_hotelling.py
-tests/test_release_stage1_support.py
-tests/test_release_tools.py
 tests/test_release_train.py
 tests/test_release_tree.py
 tests/test_representable_second_moment.py
@@ -5268,7 +5275,6 @@ tests/test_seeded.py
 tests/test_sequence.py
 tests/test_setup_oracle.py
 tests/test_setup_path.py
-tests/test_sgd_adapter_onset.py
 tests/test_share_bound_properties.py
 tests/test_shared_mean.py
 tests/test_sharing.py

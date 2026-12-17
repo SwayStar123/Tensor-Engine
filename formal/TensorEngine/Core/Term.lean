@@ -137,6 +137,8 @@ structure Hit where
 
 def node (t : Term) (n : Nat) : Node := t.nodes.getD n (.opaque [] [])
 
+abbrev Coord := Nat → Nat
+
 def labelOf (t : Term) (l : Nat) : Label := t.labels.getD l {sort := .feature, base := 0, scale := 0, extent := .unknown}
 
 def onLabels (ls : List Nat) (f : Nat → Mode) : Ctx := ls.map fun l => (l, f l)

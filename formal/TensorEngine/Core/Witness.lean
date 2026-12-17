@@ -1,19 +1,12 @@
 /- The non-vacuity witness of `EndToEnd.end_to_end`: a decider per conjunct of `Accepted ∧ Scope` on a certificate's
    `ready` form, evaluated by the compiled core (`witness` request). Soundness: `Proofs/Core/Witness.lean`,
    `EndToEnd.witness_sound`. -/
-import TensorEngine.Core.CertData
 import TensorEngine.Core.Chain
-import TensorEngine.Core.Netsor
 import TensorEngine.Core.NetsorTrain
-import TensorEngine.Core.Pins
-import TensorEngine.Core.Verdict
 
 namespace TensorEngine.Core.Witness
 
 open TensorEngine.Rules Cert Netsor
-
-/-- The same bound graph at exponent point `y`. -/
-def atPoint (c : Cert) (y : List Rat) : Cert := { c with lp := { c.lp with point := y } }
 
 /-- Every coefficient is certified in the strict check (no what-if, no prior solve). -/
 def accepted (c : Cert) : Bool :=
@@ -45,21 +38,37 @@ def plain (c : Cert) : Bool :=
     | some q => isPlain (c.xfOf q)
     | none => true
 
-/-- The graph compiles at the certificate's own point and passes the SGD check. -/
-def compiles (c : Cert) : Except Refusal Unit := do
-  let p ← compile (atPoint c c.lp.point)
-  trainCheck (atPoint c c.lp.point) p
+/-- The conjuncts on the compiled program, compiled once: the SGD check and the program checks. -/
+def progConjuncts (c : Cert) : List (String × Bool × String) :=
+  match compile c with
+  | .error e => [("compiles", false, e)]
+  | .ok p =>
+    [match trainCheck c p with
+     | .ok () => ("compiles", true, "")
+     | .error e => ("compiles", false, e),
+     ("gaussFwd", p.gaussFwd, "a forward instruction is not a Gaussian pre-activation through one map"),
+     ("bwdOk", p.bwdAll, "a backward instruction fails Prog.bwdOk"),
+     ("fwdFresh", p.fwdAll, "a forward instruction fails Prog.fwdFresh")]
+
+/-- `f` holds on the graph's program, if it compiles (`compiles` asks that it does). -/
+def onProg (c : Cert) (f : Prog → Bool) : Bool :=
+  match compile c with
+  | .ok p => f p
+  | .error _ => true
+
+/-- Every backward instruction passes `Prog.bwdOk`. -/
+def bwdAll (p : Prog) : Bool := (List.range p.instrs.length).all fun j => decide (j < p.forward) || p.bwdOk j
+
+/-- Every forward instruction passes `Prog.fwdFresh`. -/
+def fwdAll (p : Prog) : Bool := (List.range p.forward).all p.fwdFresh
 
 /-- Each conjunct as `(name, holds, why not)`; one list, so what `answer` prints is what `all` conjoins. -/
 def conjuncts (c : Cert) : List (String × Bool × String) :=
-  let built := compiles c
   [("accepted", accepted c, "a coefficient is not strictly certified"), ("ray", ray c, "not one axis at rate one"),
    ("depth", depth c, "a repeated block"), ("given", given c, "an exponent is given"),
    ("targets", targets c, "a certified coefficient is neither sigma nor mu"),
-   ("live", live c, "a parameter gets no gradient"), ("plain", plain c, "a parameter is not plain SGD"),
-   match built with
-   | .ok () => ("compiles", true, "")
-   | .error e => ("compiles", false, e)]
+   ("live", live c, "a parameter gets no gradient"), ("plain", plain c, "a parameter is not plain SGD")] ++
+  progConjuncts c
 
 def all (c : Cert) : Bool := (conjuncts c).all (·.2.1)
 

@@ -26,6 +26,9 @@ from fractions import Fraction
 from . import core, measurable, overlap, primitives, rules, solve
 from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
+from .defn.memo import term_for
+from .defn.netsor_row import row_term
+from .defn.scalar import guarded
 from .defn.structure import op_position_moves
 from .desiderata import lazy_along
 from .exponents import Mono, Var
@@ -33,7 +36,7 @@ from .graph import Op
 from .lp import Inexact, Polyhedron, bounding_dual, dual_value
 from .onset import gradient_reach, zero_at_init, zero_init_params
 from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw, unknown_value
-from .provenance import drawn, limit_square
+from .provenance import limit_square
 from .provenance import local_sources
 from .roles import blocks, stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, group, mono, monos, op_fields, param_fields, token, untoken
@@ -105,10 +108,18 @@ def _param_sums(op) -> bool:
 
 
 def _law(op, zero_params: frozenset[str]) -> str:
-    """How the op's parameter is initialised: `zero`, `gaussian` (an i.i.d. draw: the engine's default law, a stated
-    premise of the certificate, not a fact it proves) or `undrawn` (a constant or kept tensor); `-` without a parameter."""
+    """How the op's parameter starts: `zero`; `const` (one known value: a constant start); `gaussian` (an i.i.d.
+    zero-mean draw: the engine's default law, a stated premise of the certificate, not a fact it proves); `undrawn`
+    (anything else: a kept or pretrained tensor); `-` without a parameter."""
     p = op.param
-    return "-" if p is None else "zero" if p.name in zero_params else "gaussian" if drawn(p) else "undrawn"
+    if p is None:
+        return "-"
+    if p.name in zero_params:
+        return "zero"
+    if p.pretrained is not None:
+        return "undrawn"
+    constant = p.init_law == "const" or p.init_law is None and primitives.of(op).constant_param
+    return "const" if constant else "gaussian" if p.init_law in (None, "normal") else "undrawn"
 
 
 def _loss_law(graph, op) -> tuple[str, str]:
@@ -132,16 +143,20 @@ def _moves(op: Op) -> str:
 
 def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str, str]:
     """The fields of ``op`` the core's forward decisions read (`Core/Dependence.lean`'s `Node`, `Core/Overlap.lean`'s
-    `Data`; `graph_lines` describes them): inputs, output, stream (`-`: none), whether its output is exactly zero, its
-    parameter a sign-symmetric draw (`draw`) or of unknown value (`unk`: `Core/Product.lean`'s trusted flag) and every
-    coordinate it sums over parameter-indexed, its slice facts and its overlap carries."""
+    `Data`; `graph_lines` describes them): inputs, output, stream (`-`: none), its term's program (`prog`: the core
+    decides from it whether the output is exactly zero and the input it equals at init, `Core/ScalarInit.lean`; without
+    a term, whether its output is exactly zero), its parameter a sign-symmetric draw (`draw`) or of unknown value
+    (`unk`: `Core/Product.lean`'s trusted flag) and every coordinate it sums over parameter-indexed, its slice facts and
+    its overlap carries."""
     stream = graph.stream_of(op.output).name if solve._in_stream(op) else None
     return {"in": ";".join(token(t.name) for t in op.inputs) or "-", "out": token(op.output.name),
-            "stream": "-" if stream is None else token(stream), "zero": "1" if zero else "0",
+            "stream": "-" if stream is None else token(stream),
+            **({"prog": token(guarded(op, defn))} if (defn := term_for(primitives.of(op), op)) is not None else
+               dict(zero="1" if zero else "0")),
             "draw": "1" if op.param is not None and sign_symmetric_draw(op) else "0",
             "unk": "1" if op.param is not None and unknown_value(op) is not None else "0",
             "psum": "1" if op.param is not None and _param_sums(op) else "0",
-            "odd": ";".join("p" if i == PARAM else str(i) for i in measurable.init_odd_slots(op)) or "-",
+            "odd": ";".join("p" if i == PARAM else str(i) for i in primitives.of(op).odd_slots(op)) or "-",
             "carry": ";".join(f"{k}.p" if src is None else f"{k}.{src[0]}.{src[1]}"
                               for k, src in measurable.slice_carries(op)) or "-",
             "sums": "?" if (sums := rules.summed_slots(op)) is None else
@@ -163,7 +178,8 @@ def stream_lines(graph) -> list[str]:
 def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params: frozenset[str],
                 zeros: dict[str, bool]) -> list[str]:
     """Bound graph IR (`Core/CertData.lean`'s `op`, `stream` and `var` lines): per op the fields the core's decisions
-    read (`Core/{Coherence,Slices,Overlap,Gradient,NetsorLimit}.lean`; each key names its source where set), then each repeated
+    read (`Core/{Coherence,Slices,Overlap,Gradient,NetsorLimit}.lean`; each key names its source where set; `dt` is the op's
+    term as the row `Core/NetsorTerm.lean` compiles, trusted like `law`), then each repeated
     block and each LP variable's kind and owner."""
     lines = []
     maps, mapped = stream_maps(graph), graph.fixed_inits
@@ -189,6 +205,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 "osum": "1" if op.output.name in own else "0",
                 "live": "1" if op.output.name in live_uses else "0",
                 "law": _law(op, zero_params), "square": "1" if op.param is not None and limit_square(op.param) else "0",
+                "dt": row_term(op),
                 **dict(zip(("lossLaw", "lossDim"), _loss_law(graph, op)))}
         fields = {**head, **op_fields(op, a, enc)}
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))
@@ -361,6 +378,7 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
     zero_params, zeros = zero_at_init(graph, zero_init_params(derivation))
     stated = _premise_lines(derivation)
     decided = list(_decisions(derivation, lexes))
+    passed = core.passes("\n".join(overlap_lines(graph, zero_params)))
     ops = {id(op): i for i, op in enumerate(graph.ops)}
     out = []
     for k, lex in enumerate(lexes):
@@ -393,7 +411,7 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
 
         space = Space(cert)
         steps, proofs = _bounds(cert, space)
-        ubs = _upper_bounds(graph, cert, [source for _, _, source in build[1]], lex.variables, space)
+        ubs = _upper_bounds(graph, cert, [source for _, _, source in build[1]], lex.variables, space, passed)
         ub_lines = [f"ub {sc.form_text(form)} " + " ".join(_proof_tokens(proof)) for form, proof in ubs]
         disjunctions = [f"disj {'|'.join(f'{b}@{sc.form_text(form)}' for form, b in alternatives)}"
                         for alternatives in cert.disjunctions]
@@ -429,9 +447,10 @@ def _bounds(cert, space: Space) -> tuple[list, list[str]]:
     return steps, proofs
 
 
-def _init_scale(graph, cert, sources: list, variables: list, name: str, memo: dict) -> tuple[dict, Fraction] | None:
+def _init_scale(graph, cert, sources: list, variables: list, name: str, memo: dict,
+                passes: dict) -> tuple[dict, Fraction] | None:
     """Tensor ``name``'s init forward scale as a linear form of the variables and a constant: its input's through an op
-    that passes it at init (`measurable.init_passes`), else its one term row's (the row `F[name] >= form`), with each
+    that passes it at init (``passes``, from the core), else its one term row's (the row `F[name] >= form`), with each
     forward scale in the form replaced by its tensor's. None where it has no single term row, the row is slack at x*
     (the variable is above the term) or an input's scale is not one."""
     if name in memo:
@@ -440,8 +459,8 @@ def _init_scale(graph, cert, sources: list, variables: list, name: str, memo: di
     op = next((o for o in graph.ops if o.output.name == name), None)
     if op is None:
         return None
-    if (passed := measurable.init_passes(op)) is not None:
-        memo[name] = _init_scale(graph, cert, sources, variables, op.inputs[passed].name, memo)
+    if name in passes:
+        memo[name] = _init_scale(graph, cert, sources, variables, op.inputs[passes[name]].name, memo, passes)
         return memo[name]
     index = {v: i for i, v in enumerate(variables)}
     own = index[Var("F", name)]
@@ -455,7 +474,7 @@ def _init_scale(graph, cert, sources: list, variables: list, name: str, memo: di
             continue
         inner = ({i: Fraction(1)}, Fraction(0))
         if variables[i].kind == "F":
-            inner = _init_scale(graph, cert, sources, variables, variables[i].owner, memo)
+            inner = _init_scale(graph, cert, sources, variables, variables[i].owner, memo, passes)
             if inner is None:
                 return None
         for k, d in inner[0].items():
@@ -473,13 +492,13 @@ def _loss_reads(graph) -> list[str]:
     return [t.name for t in graph.loss_inputs]
 
 
-def _upper_bounds(graph, cert, sources: list, variables: list, space: Space) -> list:
+def _upper_bounds(graph, cert, sources: list, variables: list, space: Space, passes: dict) -> list:
     """For each tensor the loss reads, its init forward scale's linear form (`_init_scale`) bounded above over the whole
     feasible set (the union ``space``) by its value at x*, with the proof (`solver_certificates.Proof`): none where the
     set admits a larger scale (or the scale is no linear form)."""
     out, memo = [], {}
     for name in _loss_reads(graph):
-        scale = _init_scale(graph, cert, sources, variables, name, memo)
+        scale = _init_scale(graph, cert, sources, variables, name, memo, passes)
         if scale is not None and scale[0] and space.provable(scale[0], ()):
             out.append((scale[0], space.prove(scale[0], ())))
     return out

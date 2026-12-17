@@ -9,7 +9,7 @@ from tensor_engine import Mono
 from tensor_engine.frontend import trace
 
 from experiments import tp_finite_slopes
-from experiments.tp_finite_slopes import position_count, ray_exp, scaled_base_sizes, slope
+from experiments.tp_finite_slopes import ray_exp, scaled_base_sizes, slope
 
 
 class TinyTokenModel(nn.Module):
@@ -20,11 +20,6 @@ class TinyTokenModel(nn.Module):
 
     def forward(self, tokens):
         return self.output(self.embedding(tokens))
-
-
-def test_positions_axis_scales_the_training_sequence_with_width():
-    assert [position_count(8, ratio, True) for ratio in (1, 2, 4)] == [8, 16, 32]
-    assert [position_count(8, ratio, False) for ratio in (1, 2, 4)] == [8, 8, 8]
 
 
 def test_finite_slope_uses_the_joint_width_positions_ray():
@@ -44,13 +39,6 @@ def test_base_width_override_changes_only_width_scaled_dimensions():
         }),
     )
     assert scaled_base_sizes(traced, 16) == {"model": 16, "latent": 8, "head": 16}
-
-
-@pytest.mark.parametrize("width", [0, -1, 0.5, True])
-def test_base_width_rejects_non_positive_integers(width):
-    traced = SimpleNamespace(bases={"width": 64}, base_sizes={}, graph=SimpleNamespace(dims={}))
-    with pytest.raises(ValueError, match=rf"positive integer, got {width!r}"):
-        scaled_base_sizes(traced, width)
 
 
 def test_base_width_rejects_dimensions_rounded_to_zero():

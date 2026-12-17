@@ -11,6 +11,7 @@ from typing import Any, Callable
 from .. import claims as claims_package
 from .. import rules
 from ..claims.core import effect_regimes, gradient_of, held_readings, log_held, read_under, requiring
+from ..assumptions import GradientScale
 from ..errors import DerivationError, TermCount
 from ..exponents import ONE
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
@@ -427,6 +428,8 @@ def unrecorded():
 
 
 def _eval_Under(node, env) -> list:
+    if node.init_only and env.a.gradient_scale == GradientScale.TRAINING:
+        return evaluate(node.e, env)
     count = None
     if node.over is not None:
         with unrecorded():

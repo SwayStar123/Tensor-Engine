@@ -328,7 +328,9 @@ ASSUMPTION_DISPOSITIONS = {
     "aligned head change":"conditional modelling assumption — the trained head-specific score change depends on the O(1) learning-rate constants",
     "loaded table entries": "conditional modelling assumption — a table loaded per scale from a module buffer is read "
                             "as Theta(1) when its RMS drifts by at most the builds' sampling noise (a slow drift of "
-                            "a small table passes); three builds do not determine its entry law",
+                            "a small table passes) and a running variance under an inverse square root as "
+                            "nonnegative, held fixed between training steps (a moving buffer is never read as "
+                            "fixed); three builds do not determine its entry law",
     "traced power laws along …": "conditional modelling assumption, checked not proved — every traced extent, scalar "
                                  "and RMS is one power law over three builds per width axis; a bend outside them is "
                                  "not seen",
@@ -605,7 +607,7 @@ ASSUMPTION_DISPOSITIONS = {
     "uncancelled entrywise paths": "conditional modelling assumption — entrywise paths of one tensor that meet again and that no primitive's exact expansion resolves are read at their max, an upper bound where they cancel",
     "coherent averages": "conditional modelling assumption — an average over a growing count whose operands meet at init is read as its Cauchy-Schwarz (coherent) bound, attained while their cross moment is Theta(1); the cross moment's size is not derived and its constants refuse",
     "pretrained weights as sources": "conditional modelling assumption — a pretrained weight's grown part is read as adding no correlation with the operands it is combined with; the engine's pretrained model fixes only its size and alignment",
-    "own-row readout": "approximation, leading order in the width limit — the input's coefficient on the own rows is read as deterministic and the rest as uncorrelated with them (a norm's spread and LayerNorm's centring are O(1/n)); given that, the mean square is `claims.LINEAR_INIT_COHERENT`'s exact identity",
+    "own-row readout": "approximation, leading order in the width limit — the input's coefficient on the own rows is read as deterministic and the rest as independent of the row (a norm's spread and LayerNorm's centring are O(1/n)); given that, the mean square is `claims.LINEAR_INIT_COHERENT`'s exact identity",
     "Gaussian scalar-map sources": "conditional modelling assumption — a scalar map's source is read as Gaussian per entry with one variance at every position (its width limit) and jointly Gaussian across positions, which a lookup's rows are not",
     "operands read given their shared input": "conditional modelling assumption — a contraction's or an attention's operands are read given the fixed-size input both read through its norm; the marginal moments' spread through that norm is not derived",
     "operand coordinates uncorrelated": "conditional modelling assumption — an operand's coordinates along a fixed contracted dim are read as uncorrelated where lineage repeats a source (a rotation keeps them so, a copy does not)",
@@ -781,6 +783,8 @@ ASSUMPTION_DISPOSITIONS = {
     "newton-schulz quintic not monotone": ("a refutation, not an assumption: an exact-rational witness and an "
                                            "executed pair (tests/test_orthogonaliser.py); it says why no "
                                            "monotone-map certificate covers the quintic"),
+    "offset mean not cancelled": "conditional modelling assumption, decided where the graph derives the input's mean or sign (`measurable.offset_mean`) — the attained side of `claims.OFFSET_LOWER` needs c E[x] >= 0; a cancelled mean reads unattained, an underived one is stated",
+    "uncorrelated summed coordinates": "conditional modelling assumption, decided where a certified flip slices every summed axis (`measurable.uncorrelated_over`) — the init reading of `claims.COEFFICIENT_GRADIENT` and `claims.ATTEND_BACKWARD_PROBS` needs the values' noise pairwise uncorrelated across the summed coordinates",
     "orthogonal mixed terms": "conditional modelling assumption — cross-term cancellation depends on the joint input law",
     "orthogonal_flat_spectrum": "conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum",
     "positive sinkhorn epsilon transfer": "conditional modelling assumption — the epsilon * (composed depth) transfer is the numeric-scale record's choice, not derived beyond the mean-retention reading",
