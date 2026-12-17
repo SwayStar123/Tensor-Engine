@@ -320,6 +320,7 @@ for _m in AREAS.values():
     positivity.STRUCTURAL.update(getattr(_m, "STRUCTURAL", {}))
 positivity.add_readings(positivity.gradient_readings())
 positivity.add_readings(positivity.gaussian_readings())
+positivity.add_readings(positivity.sum_term_readings())
 if len(CLAIMS) != sum(len(m.CLAIMS) for m in AREAS.values()):
     raise RuntimeError("two claims share a name")
 for _key, (_premise, _reason) in positivity.type_upper_only(positivity.ATTAINS, CLAIMS).items():

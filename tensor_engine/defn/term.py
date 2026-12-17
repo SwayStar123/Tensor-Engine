@@ -206,6 +206,7 @@ class Fac(Term):
 class Const(Term):
     value: object = None        # fixed or ctx -> its value
     like: Input | None = None   # shape only
+    scale: Mono | None = None   # a ctx -> value's growth exponent (None: not stated)
 
     def resolve(self, ctx):
         return self.value(ctx) if callable(self.value) else self.value

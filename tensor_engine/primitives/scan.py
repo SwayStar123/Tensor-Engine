@@ -131,14 +131,6 @@ class Scan(Primitive):
         # a product of q + 1 entries is odd or even by its row
         return provenance.par_generic(xs[0]) if op.attrs["fn"] == "prod" else xs[0]
 
-    def constants(self, op, step):
-        # a prefix of constants is constant (NaN, varying, propagates); a product is an exact zero after a zero factor
-        import torch
-        c, axis = step.constants[0], op.attrs["axis"]
-        if op.attrs["fn"] == "sum":
-            return c.cumsum(axis)
-        return torch.where(_after(c == 0, axis), 0.0, c.cumprod(axis))
-
     def defn(self, op):
         axis, fn = op.attrs["axis"], op.attrs["fn"]
         labels = term.laid_out(op.inputs[0], term.features(op.inputs[0].dims), layout=op.inputs[0].physical_layout, counted=True)
@@ -179,12 +171,6 @@ class Scan(Primitive):
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES,
                                kwargs=(("base", {"in": 16, "width": 32, "state": 4, "out": 8}), ("seq", 4),
                                        ("batch", 4), ("seeds", 16)))
-
-
-def _after(mask, axis):
-    """Entries at or after a set entry of ``mask`` along ``axis``."""
-    import torch
-    return mask.to(torch.int8).cummax(axis).values.bool()
 
 
 def conformance_graph():

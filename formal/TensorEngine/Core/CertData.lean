@@ -777,7 +777,7 @@ def sameField (k v w : String) : Bool :=
     | _, _ => false
   v == w || match k with
     | "pr" | "ao" | "bm" | "ur" | "ic" => parts "|" entry v w
-    | "insizes" | "infeat" => parts ";" mono v w
+    | "insizes" | "infeat" | "vd" => parts ";" mono v w
     | "pin" | "pout" | "over" | "outsize" | "positions" | "action_positions" | "backward_action_positions"
     | "keys" | "queries" | "depth" | "size" | "top" | "rows" | "block" | "stack_depth" | "read_share"
     | "mean_collision" | "hidden_diagonal" | "targets" | "kernel" | "group" | "support" | "support_over"

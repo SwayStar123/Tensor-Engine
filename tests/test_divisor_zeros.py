@@ -121,7 +121,7 @@ def test_a_fully_masked_softmax_row_certifies_nothing():
     inf = float("-inf")
     for op, logits, row in (
             (next(op for op in GRAPHS["transformer"]().ops if op.kind == "softmax"),
-             torch.tensor([[[0.0, inf], [inf, inf]]], dtype=torch.float64), (0, 1)),
+             torch.tensor([[[0.0, inf], [inf, inf]]], dtype=torch.float64).unsqueeze(-1), (0, 1)),     # (b, p, k, heads)
             (next(op for op in conformance_cases()["feature_softmax"].graph().ops if op.kind == "feature_softmax"),
              torch.tensor([[0.0, inf], [inf, inf]], dtype=torch.float64), (1,))):
         known = of(op).constants(op, _step(op, [logits], tuple(logits.shape)))

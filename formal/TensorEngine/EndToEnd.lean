@@ -8,7 +8,7 @@
    Built on the checker (`Core/Chain.lean`), the NETSOR compiler (`Core/Netsor.lean`) and its semantics
    (`Proofs/Core/Netsor{Sound,Train}.lean`); every definition here is new. -/
 import TensorEngine.Proofs.Core.NetsorLift
-import TensorEngine.Proofs.Core.NetsorTrainPivots
+import TensorEngine.Proofs.Core.NetsorTrainKink
 import TensorEngine.Proofs.Core.Witness
 
 open MeasureTheory Filter Topology TensorEngine.Programs TensorEngine.Rate
@@ -165,16 +165,24 @@ structure Scope (c : Cert) : Prop where
   gaussFwd : ∀ p, compile c = .ok p → p.gaussFwd = true
   /-- Every backward instruction has a positive init limit pivot (`Prog.bwdOk`, `Prog.bwd_pivot`). -/
   bwdOk : ∀ p, compile c = .ok p → ∀ j < p.instrs.length, p.forward ≤ j → p.bwdOk j = true
-  /-- Step 1 gives each trained forward use a nonzero pivot, given no kink (`Prog.fwd1_pivot`; `RateNondeg` follows from positive rates). -/
+  /-- Step 1 gives each trained forward use a nonzero pivot (`Prog.fwd1_pivot`; `RateNondeg` follows from positive rates). -/
   fwdFresh : ∀ p, compile c = .ok p → ∀ k < p.forward, p.fwdFresh k = true
+  /-- Every step-1 backward VJP gate is open for every kernel (`Prog.gateOpen`, with `fwdFresh` and positive rates). -/
+  gateFresh : ∀ p, compile c = .ok p → p.gateFresh = true
+  /-- No matrix is applied twice in one pass and no norm-only form is read (`Prog.unshared`). -/
+  unshared : ∀ p, compile c = .ok p → p.unshared = true
+  /-- Every relu VJP reads a Gaussian pre-activation and the readout applies none (`Prog.kinkFree`, `Prog.noKink`). -/
+  kinkFree : ∀ p, compile c = .ok p → p.kinkFree = true
+  /-- Every relu VJP's pre-activation is moved freshly by step 1 (`Prog.trainKinkFresh`, `Prog.trainNoKink`). -/
+  kinkFresh : ∀ p, compile c = .ok p → p.trainKinkFresh = true
 
 /-- The core's witness deciders (`Core/Witness.lean`, the `witness` request) returning `true` give the statement's
     hypotheses: `Accepted ∧ Scope` hold on any certificate they accept. -/
 theorem witness_sound {c : Cert} (h : Witness.all c = true) : Accepted c ∧ Scope c := by
-  obtain ⟨ha, hr, hd, hg, ht, hl, hp, p, hc, htc, hgf, hb, hf⟩ := Witness.all_sound h
+  obtain ⟨ha, hr, hd, hg, ht, hl, hp, p, hc, htc, hgf, hb, hf, hgt, hu, hk, hkf⟩ := Witness.all_sound h
   have same : ∀ q, compile c = .ok q → q = p := fun q hq => Except.ok.inj (hq.symm.trans hc)
   refine ⟨Witness.accepted_sound ha, Witness.ray_sound hr, Witness.depth_sound hd, Witness.given_sound hg,
-    Witness.targets_sound ht, Witness.live_sound hl, Witness.plain_sound hp, ⟨p, hc, htc⟩, ?_, ?_, ?_⟩
+    Witness.targets_sound ht, Witness.live_sound hl, Witness.plain_sound hp, ⟨p, hc, htc⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro q hq
     rwa [same q hq]
   · intro q hq
@@ -183,6 +191,22 @@ theorem witness_sound {c : Cert} (h : Witness.all c = true) : Accepted c ∧ Sco
   · intro q hq
     rw [same q hq]
     exact Witness.fwdAll_sound hf
+  all_goals intro q hq
+  all_goals rwa [same q hq]
+
+/-- `Scope`, a proved loss law and nonzero base constants give `Prog.Env`. -/
+theorem Scope.env {c : Cert} (hs : Scope c) {p : Prog} (hc : compile c = .ok p) {μ : Model} (hμ : μ.Proved c)
+    (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) : p.Env μ := by
+  have hU := hs.unshared p hc
+  have hK := hs.kinkFree p hc
+  have hl := Model.Proved.loss hc hμ
+  exact ⟨hU, hs.gaussFwd p hc, (Prog.kinkFree_iff.1 hK).2.1, compile_good hc (Prog.unshared_plain hU), hκ, hl.1, Prog.noKink hU hK hκ, hl.2 _⟩
+
+/-- The two-step tape hits no relu kink for a graph in `Scope` at nonzero constants and positive rates. -/
+theorem Scope.trainNoKink {c : Cert} (hs : Scope c) {p : Prog} (hc : compile c = .ok p) {μ : Model}
+    (hμ : μ.Proved c) (hη : ∀ q < p.params.length, μ.κ q ≠ 0 ∧ 0 < μ.η q) : p.TrainNoKink μ 2 :=
+  Prog.trainNoKink (hs.env hc hμ fun q hq => (hη q hq).1) (hs.kinkFree p hc) (hs.kinkFresh p hc) (hs.fwdFresh p hc)
+    (Or.inl fun q hq => (hη q hq).2)
 
 /-! ### The statement -/
 
@@ -190,10 +214,9 @@ theorem witness_sound {c : Cert} (h : Witness.all c = true) : Accepted c ∧ Sco
     strict) of a graph in scope compiles at its own point `x*` to a NETSOR⊤+ program `p` on which SGD is the derived
     step (`trainCheck`), and for every model with nonzero base constants and positive learning rates (`plain` is
     descent: ascent is outside the statement), a proved loss law and every premise the coefficients rest on as reported
-    (`premises`) holding (`Premise.holds`), at every rate ideal, when the two-step tape hits no relu kink (positive
-    rates give `Prog.RateNondeg` by `Prog.rateNondeg_of_sign`, hence its pivots, `Prog.train_pivots`, which also reads
-    `p.Env μ`: `gaussFwd` from `Scope`, `kappa` and the loss from the constants and `Model.Proved`;
-    `unshared`, `Good`, `readout.vjpFree` and the init tape's `NoKink` are not derived yet, `end_to_end.md` B7):
+    (`premises`) holding (`Premise.holds`), at every rate ideal (`p.Env μ` is `Scope.env`; positive rates give
+    `Prog.RateNondeg` by `Prog.rateNondeg_of_sign`, hence its pivots, `Prog.train_pivots`; the two-step tape hits no
+    relu kink by `Scope.trainNoKink`):
     (1) every compiled row (each tensor's forward value and gradient) is Θ(1) at init, every readout output O(1);
     (2) each parameter's own first step moves its op's output row by Θ(1), and the readout's moves some output by a
         nonzero limit;
@@ -210,8 +233,6 @@ theorem end_to_end (text : String) (c₀ : Cert) (hparse : parse text = .ok c₀
       ∀ (μ : Model), μ.Proved c → (∀ q < p.params.length, μ.κ q ≠ 0 ∧ 0 < μ.η q) →
       (∀ s ∈ premises (settle [] c (prepare c₀).2), Premise.holds s p μ) →
       ∀ {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ}, RateIdeal I s →
-      -- the trained tape's open premise: no relu kink hit
-      p.TrainNoKink μ 2 →
       let law := matsLaw (p.matrices μ)
       -- (1) stable at init
       ((∀ r ∈ p.rows, Theta1 I law fun n W => ms (p.ev μ W r.expr)) ∧
@@ -231,5 +252,11 @@ theorem end_to_end (text : String) (c₀ : Cert) (hparse : parse text = .ok c₀
           (∀ i ∈ lp.pins ++ lp.order.take (lp.order.idxOf st.target), y.getD i 0 = c.lp.at i) →
           y.getD st.target 0 ≤ c.lp.at st.target := by
   sorry
+
+-- `end_to_end` reports `sorryAx` (its deliberate `sorry`); the rest only `propext`, `Classical.choice`, `Quot.sound`.
+#print axioms witness_sound
+#print axioms Scope.env
+#print axioms Scope.trainNoKink
+#print axioms end_to_end
 
 end TensorEngine.EndToEnd

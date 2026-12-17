@@ -806,7 +806,7 @@ def _norm_net(after_norm=None, kind="rms", gain=True):
 @needs_core
 @pytest.mark.parametrize("kind,gain", [("rms", True), ("rms", False), ("layer", True), ("layer", False)])
 def test_the_core_compiles_a_norm_and_states_its_limit_class_undecided(kind, gain):
-    """`compile` derives a norm's rows from its row term (`dt`); the limit routes then stop at the class check."""
+    """`compile` derives a norm's rows from its valued term; the limit routes then stop at the class check."""
     _, (e,) = certificate.emit(lambda: derive_for(_norm_net(kind=kind, gain=gain), ADAM))
     report, = certificate.check([e])
     undecided = ((), None, "a norm's limit class is not yet decided")
@@ -1599,12 +1599,16 @@ def test_the_bias_free_mlp_under_sgd_is_fully_certified_and_each_updated_op_stat
         assert f"mu[{op}]" in {str(v) for v, verdict in stripped.verdicts.items() if verdict != "certified"}
 
 
-def test_end_to_ends_hypotheses_are_met_by_the_bias_free_mlp_under_sgd():
+@pytest.mark.parametrize(("graph", "relu"), [(lambda: GRAPHS["mlp3_tanh_nobias"](), False),
+                                             (lambda: M.mlp(2, biases=False), True)], ids=["tanh3", "relu2"])
+def test_end_to_ends_hypotheses_are_met_by_the_bias_free_mlp_under_sgd(graph, relu):
     """Non-vacuity of `EndToEnd.end_to_end` (row W of `docs/research/end_to_end.md`): the core's witness deciders, sound
-    by `EndToEnd.witness_sound`, accept every conjunct of `Accepted ∧ Scope` on a shipped certificate. Fails, not skips,
-    without the core."""
-    _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp3_tanh_nobias"](), SGD))
+    by `EndToEnd.witness_sound`, accept every conjunct of `Accepted ∧ Scope` on a shipped certificate. The relu MLP's
+    certificate carries relu ops on the gradient path, which the compiler writes as the relu VJPs `kinkFree` and
+    `kinkFresh` inspect. Fails, not skips, without the core."""
+    _, (emitted,) = certificate.emit(lambda: derive_for(graph(), SGD))
+    assert relu == any(" kind=act fn=relu " in line for line in emitted.text.split("\n") if line.startswith("op "))
     reply = core.ask("witness\n" + emitted.text)
     names = ("accepted", "ray", "depth", "given", "targets", "live", "plain", "compiles", "gaussFwd", "bwdOk",
-             "fwdFresh")
+             "fwdFresh", "gateFresh", "unshared", "kinkFree", "kinkFresh")
     assert reply.split("\n") == [f"{name} true" for name in names], reply

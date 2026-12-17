@@ -1708,3 +1708,60 @@ def test_change_claims_retire_the_lipschitz_upper_only_reading():
     names = lambda d: {s.name for s in d.stated}
     assert "relu change unmasked" in names(relu) and "relu change unmasked" not in names(relu6)
     assert all("activation change in range" in names(d) for d in (tanh, sigmoid))
+
+
+@pytest.mark.parametrize("source", ["projection", "layer_norm_gain", "layer_norm"])
+def test_a_feature_mean_rests_on_its_terms_not_anticorrelated(source):
+    """`equicorrelated_sum`'s CLT term is attained only on `NONCANCELLING_SUM_TERMS`: discharged over a projection's
+    coordinates (W's row flips make them uncorrelated), stated over a layer norm's with a gain (they sum to 0 at init),
+    and decided failed over a gainless one's (`Norm.fixed_sums`: they always sum to 0): the rows read unattained."""
+    from tensor_engine import derive
+    from tensor_engine.assumptions import NONCANCELLING_SUM_TERMS
+    from tensor_engine.graph import DENSE
+    g = Graph()
+    width = g.dim("width", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), width, "W_in")
+    if source != "projection":
+        h = g.norm(h, "ln", gain=source == "layer_norm_gain", kind="layer")
+    mean = g.feature_reduce(h, width, g.dim("one", base_size=1), "mean", "mean", (2,), True)
+    g.loss(g.linear(mean, g.dim("out"), "W_out"), CROSS_ENTROPY)
+    d = derive(g)
+    assert (NONCANCELLING_SUM_TERMS in d.stated) is (source == "layer_norm_gain")
+    failed = [x for x in d.decided if x.name == NONCANCELLING_SUM_TERMS.name and x.outcome == "failed"]
+    assert bool(failed) is (source == "layer_norm")
+
+
+def _read_stated(build):
+    from tensor_engine import derive
+    from tensor_engine.assumptions import NONCANCELLING_SUM_TERMS
+    g = Graph()
+    g.loss(build(g), CROSS_ENTROPY)
+    return NONCANCELLING_SUM_TERMS in derive(g).stated
+
+
+def test_a_two_axis_reduction_over_a_multi_dim_layer_norm_is_not_decided_held():
+    """A gainless layer norm over two dims sums to 0 in total, though not along either alone (`Norm.fixed_sums` is
+    empty): the pairs differing in both reduced axes are not certified uncorrelated, so the premise stays stated."""
+    from tensor_engine.graph import DENSE
+
+    def build(g):
+        a, b = g.dim("a", width=1), g.dim("b", width=1)
+        h = g.norm(g.linear(g.input("x", g.dim("in"), encoding=DENSE), (a, b), "W_in"), "ln", gain=False, over=(a, b),
+                   kind="layer")
+        return g.linear(g.feature_reduce(h, (a, b), (g.dim("one", base_size=1), g.dim("two", base_size=1)), "mean", "mean",
+                                         (2, 3), True),
+                        g.dim("out"), "W_out")
+    assert _read_stated(build)
+
+
+def test_a_mix_states_the_sum_premise_for_its_delta_and_backward_rows():
+    """Only the forward rows are decided from the values' init coordinates: the delta rows sum w dv and dw v, and the
+    backward row w g, which init-uncorrelated values say nothing of."""
+    from tensor_engine.graph import DENSE
+
+    def build(g):
+        n, d = g.dim("n", base_size=4), g.dim("d", width=1)
+        x = g.linear(g.input("x", g.dim("in"), encoding=DENSE), (n, d), "W_x")
+        w = g.sinkhorn(g.linear(g.input("y", g.dim("in2"), encoding=DENSE), (n, n), "W_w"), n, n, "M")
+        return g.linear(g.mix(w, x, n, "mixed"), g.dim("out"), "W_out")
+    assert _read_stated(build)

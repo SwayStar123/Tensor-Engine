@@ -1,4 +1,8 @@
 # Done
+- **Sum CLT term premise (2026-12-16).** `summed terms not anticorrelated` (c >= 0 in `equicorrelated_sum`) on the 33
+  attained CLT-term rows (`positivity.sum_term_readings`), decided by `measurable.summed_terms` (`DECIDED_READS`): held
+  where the summed axes are uncorrelated, failed over a gainless layer norm's axis (`Norm.fixed_sums`, exactly 0), else stated. Controls:
+  `experiments/premises/anticorrelated_sum.py`.
 - **Step-1 gradient rows two-sided (2026-12-16).** First-pass gradient and parameter rows are compared with the init
   reading whatever `gradient_scale`, replacing `bounds._init_gradients`'s interval; an unsettled init reading leaves
   every row read off the first gradient undetermined. `module_conformance` loses `gradient_scale`, coverage its
@@ -2941,6 +2945,14 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   at `MAX_KEYS` (a 256-entry bound emptied it every pass); onset's raise bears read on first use; `Unattained` and
   `position_reads` once per scope; an onset recurrence's exact states and `built_parts` once per exact inputs.
   Kimi K3 HyperP 1,453 → 537 s, DeepSeek V4.1 dual 371 → 231, HDiT 25.5 → 15.3, Llama 7.8 → 4.1.
+- `predict` from the term, batch 2 (H3, 2026-12-17): contract, mix, feature_reduce (a CLT over feature labels,
+  `laws._clt`), expand, grouped, hyper_residual derived; allowlist 1,088 -> 1,082. feature_reduce's "no logical slots"
+  `laws._clt`), expand, grouped, hyper_residual derived; allowlist 1,081 -> 1,075. feature_reduce's "no logical slots"
+  refusal goes: the CLT sums independent input coordinates whatever slot names them. Fixed constant tables and means
+  (`laws.Coords`): per-coordinate mean, second moment and a signed centred profile, exact for products with tables
+  (the corpus's `x t / t` 8.56 predicted vs 8.56 measured, was 7.0 vs 3.94); every reader assuming even mean-zero
+  entries, hand `predict`s included, refuses them. The evaluator's refusals are `FirstStepRefused`; mix over pair
+  values now refuses at prediction (operands of different Gram sorts), where the hand rule multiplied their rhos.
 - Theorem 3 maps (R3): `dyck_feedback_rate` holds with scalar maps locally bounded and continuous at their centres
   (`MapsCont`; `fb_rate_cont` over `fb_bad`, `exists_modulus`), witnessed at `x ↦ √|x - c|` (`sqrt_usage_witness`).
 - Engine speed (2026-12-17, O37): a sweep skips its confirming pass where every stream op read its final change;
@@ -2965,3 +2977,29 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `Scalar.liveSlots`; dead slots proved, `liveSlots_dead_input` / `_param`), reached from the loss; a `true` stays a
   may-reach trusted as reach on the sent `ign` / `cut` (`onset.gradient_cuts`). Python sends `sends` / `live` only for an
   op without a term. Grid and defn corpus: 1,608 term ops agree.
+- H1 sum_rule batch 2 (2026-12-17): `Primitive.sum_rule` reads a linear sum's gain off the derived scales from the
+  term (`accumulate.product_gain`: a contraction of leaf products or a sum / mean of one, forward against the output's
+  trained scale, backward against this use's pulled-back gradient), resting on the premises stated at the op and a
+  trained reading once a scale it reads changes; it sums a `Bc`'s copies (their gain this use's gradient over the
+  cotangent's: K at init for identical copies) and a stack fold's later reads. `Const.scale` is tied to the callable's
+  value by `test_defn`. contract, depth_push, expand, feature_reduce, feature_softmax, mix,
+  position_reduce and softmax's overrides deleted (allowlist 1,081 -> 1,073). Fixed: contract declared gradient sums
+  of graph inputs the backward pass never forms; position_reduce's table missed its gradient's sum over the rows;
+  attend's gradient gains read the input's total gradient, not this use's (a gain below K/2 at parallel_block init).
+- Test memory (2026-12-17, O37): a worker's 7.7 GB was `test_conformance_coverage_replica`'s 32x DeepSeek V4.1 builds
+  kept as cyclic garbage (fx proxies' frame cycle, recursive closures holding the builder's records, torch's graph
+  modules), which no full collection reached past the cached derivation's 2.3M objects. Those cycles gone, a seed's
+  forward freed before the next, and `tests/cached` freezes each fill: `_evidence` 32x peak 7.1 → 4.0 GB.
+- `constants` from the term (H3, 2026-12-17): `defn/constants.py` evaluates each kind's Defn in an abstract domain
+  (a known value, or unknown finite / positive / nonnegative / any, with an input-entry identity), through
+  `run._Interpreter`; 38 kinds lose their hand rule, allowlist 1,075 -> 1,037 (concat, linear, route keep theirs).
+  Equal or stronger on every corpus case; the deleted rules' 0 x -inf claims (contract, depth_read, mul, pool, mix,
+  delta_rule, scan, hyper_residual, feature_softmax) executed as NaN. `soundness.check_constants` now runs partly
+  known inputs in the model dtype and float32, with plants on the derived rules; route's hand rule is refuted there
+  (listed). `run._co`'s `winner` read its axes off the first operand's layout, not the aligned output's: fixed.
+- Cheap share step (2026-12-17): `_derive_with(couplings=False)` skips what `_ShareStep` drops (uncancelled and
+  desiderata statements, ops' decisions, exact copies, the previous-solve check). Byte-identical goldens; claims_read
+  identical on the golden grid, replicas and spread. gpt 3.42 → 2.98 s, Llama 4.86 → 4.30 s, HDiT 17.3 → 15.9 s,
+  DeepSeek dual 242 → 233 s, peaks unchanged. Exact reuse of the first share evaluation for the nothing-built one
+  is out: it is a different solve (one init sigma, then every later scale). Deriving the plain build from the
+  desiderata build is out too: its attained-change rows read exact scales.

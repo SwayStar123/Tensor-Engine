@@ -20,9 +20,8 @@ from ..capture import join_scaled, leading_indices
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import ONE_, Attr, G, Cat, Change, If, Input, Let, Ref, Str, Sum, SumGains
-from ..rulelang import semantics
 from ..index_maps import position_wise
-from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, backward_sum, gradient_formed, own_sum
+from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_sum
 from .dependence import Gather
 from .depth_stack import DepthStack, _count_key, appended, stack_depth, stack_start
 from ..defn import term
@@ -58,13 +57,6 @@ class DepthPush(Gather, Primitive):
 
     def index_map(self, op):
         return position_wise(op)  # appends one position's block sum
-
-    def sum_rule(self, op, d):
-        """Its forward concatenates; backward, an entry's gradient sums the reads of every later block over the stack's
-        depth (`solve._repeated_reads`: independent at init, read aligned in training, `backward_sum`)."""
-        if not gradient_formed(op, d, 0):
-            return ()
-        return (backward_sum("stack gradient", semantics.quantity(DEPTH, op), d),)
 
     @staticmethod
     def depth_push(graph: Graph, stack: Tensor, entry: Tensor, name: str) -> Tensor:
@@ -136,7 +128,7 @@ class DepthPush(Gather, Primitive):
 
     def defn(self, op):
         stack, step = appended(op)
-        fold = term.Fold(step.labels, step, stack, op.attrs["depth"])
+        fold = term.Fold(step.labels, step, stack, op.attrs["depth"], "stack")
         return term.Defn(fold, lambda xs, w, ctx: depth_push(*xs))
 
     def predict(self, op, xs, ctx):

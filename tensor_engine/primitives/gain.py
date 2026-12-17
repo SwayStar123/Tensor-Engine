@@ -131,9 +131,6 @@ class Gain(BaseValue, Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # w multiplies, independent of x: x's oddness holds
 
-    def constants(self, op, step):
-        return step.constants[0].where(step.constants[0] == 0, float("nan"))
-
     # ----- execution -----------------------------------------------------------------------------------------------
     def init(self, op, shape, scale, ctx):
         return constant_start(op, shape, scale, ctx)

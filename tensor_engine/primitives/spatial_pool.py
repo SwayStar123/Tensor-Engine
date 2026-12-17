@@ -106,18 +106,6 @@ def _pool(kind, value, config):
     return functions[kind](value, **config)
 
 
-def _windows(op, shape, out_shape):
-    """Which input index each output index's window covers, along each of the two spatial axes."""
-    from .dependence import windows
-    config = op.attrs["spatial_pool"]
-    adaptive = config["kind"].startswith("adaptive")
-    kernel, padding, dilation = (_pair(config.get(key, default)) for key, default in
-                                 (("kernel_size", 1), ("padding", 0), ("dilation", 1)))
-    stride = _pair(config.get("stride") or kernel)
-    return tuple(windows(shape[i - 2], out_shape[i - 2], kernel[i], stride[i], padding[i], dilation[i], adaptive).any(1)
-                 for i in range(2))
-
-
 def covers(config, sizes) -> bool:
     """Whether every input position lies in some window at every shape (``sizes``: the spatial extents): adaptive
     windows tile the input; fixed ones of contiguous taps leave no gap where the stride is at most the kernel, and reach
@@ -264,12 +252,6 @@ class SpatialPool(Primitive):
         # a convex combination of slots in every per-slot norm; a divisor override d: weights summing to m / d
         override = config.get("divisor_override")
         return scaled(x, window / override if override else 1.0)
-
-    def constants(self, op, step):
-        # an exact zero where every entry of the window is (not a gather: `Reshape.constants`)
-        from .dependence import einsum, zero_unless
-        a, b = _windows(op, step.shapes[0], step.out_shape)
-        return zero_unless(einsum("...ij,pi,qj->...pq", step.nonzero(0), a, b), step.out_shape)
 
     def defn(self, op):
         def execute(xs, w, ctx):

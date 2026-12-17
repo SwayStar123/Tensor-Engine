@@ -1,6 +1,8 @@
-"""`tests/cached.py`: the key binds arguments with defaults applied, `copied` hands out independent copies, and a
-signature the key cannot be built from is refused."""
+"""`tests/cached.py`: the key binds arguments with defaults applied, `copied` hands out independent copies, a
+signature the key cannot be built from is refused, and a fill in a freezing run freezes after collecting."""
 import copy
+import gc
+import weakref
 
 import pytest
 
@@ -27,6 +29,33 @@ def test_copied_results_are_independent():
 
     build()["items"].append(1)
     assert build() == {"items": []}
+
+
+class _Node:
+    pass
+
+
+def test_a_freezing_fill_collects_then_freezes(monkeypatch):
+    monkeypatch.setattr(cached, "freezing", True)
+    frozen = []         # a recorded freeze: the run's own freezes stay the run's (`conftest.FREEZING`)
+    cycle = _Node()
+    cycle.me = cycle
+    dropped = weakref.ref(cycle)
+    monkeypatch.setattr(gc, "freeze", lambda: frozen.append(dropped() is None))
+
+    @cached.cache
+    def build():
+        return _Node()
+
+    enabled = gc.isenabled()
+    gc.disable()        # only the fill collects
+    try:
+        del cycle
+        build()
+    finally:
+        if enabled:
+            gc.enable()
+    assert frozen == [True]
 
 
 @pytest.mark.parametrize("variadic", ["*args", "**kwargs"])
