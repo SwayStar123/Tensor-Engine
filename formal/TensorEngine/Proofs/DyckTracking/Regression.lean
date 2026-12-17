@@ -32,7 +32,8 @@ abbrev gate₀ (U : Usage C M 0) (k : ℕ) (u : Row k) : ℝ := gate U k u 0
 /-- The population scalars after the first `k` instructions. -/
 abbrev thetaStar (n : PosProfile C) (k : ℕ) : Row L := (U.skeleton.pop (moving U n) k).θ
 
-/-- Gates and moments have θ-jets, scalar maps are locally bounded, and reads cover the actual dependencies of the gates: any reuse of matrices, simple or not. -/
+/-- Gates and moments have θ-jets, scalar maps are locally bounded, and reads cover the actual dependencies of the
+gates: any reuse of matrices, simple or not. -/
 structure Reusable (K : ℕ) : Prop where
   borel : U.skeleton.jointBorel K
   reads : ∀ k < K, ∀ (θ : Row L) (u v : Row k), (∀ i : Fin k, i.val ∈ U.reads k → u i = v i) →

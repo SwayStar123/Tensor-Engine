@@ -2936,3 +2936,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   at `MAX_KEYS` (a 256-entry bound emptied it every pass); onset's raise bears read on first use; `Unattained` and
   `position_reads` once per scope; an onset recurrence's exact states and `built_parts` once per exact inputs.
   Kimi K3 HyperP 1,453 → 537 s, DeepSeek V4.1 dual 371 → 231, HDiT 25.5 → 15.3, Llama 7.8 → 4.1.
+- Theorem 3 maps (R3): `dyck_feedback_rate` holds with scalar maps locally bounded and continuous at their centres
+  (`MapsCont`; `fb_rate_cont` over `fb_bad`, `exists_modulus`), witnessed at `x ↦ √|x - c|` (`sqrt_usage_witness`).

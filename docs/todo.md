@@ -239,7 +239,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   general-L `region_size`, `inactive_radius_of_dich`; `dich_of_zero_iff`, witnessed at L = 1 by `rms_dich`), and
   Corollary 2*(2) (P486: positive pivots at one profile ⇔ at every profile ⇔ `GateIndep`; `reuse_region`, one pivot and
   Gram floor on D_R; `li_witness`, `li_fails_witness`). Next: Theorem 3 with local jets
-  (P484's full hypotheses; maps done: `fb_rate_cont`, `exists_modulus`); a Dich witness with a θ-dependent zero set (every current instance
+  (P484's full hypotheses). Refactor: replace the `PolyMaps U ∨ ρ bounded` disjunction by one
+  `Ctl ρ ‖x‖ ⇒ Ctl ρ |Φ x|` premise and pass populations down from the top caller (drops `hg` from five declarations
+  and `Fitted.maps`). A Dich witness with a θ-dependent zero set (every current instance
   has Dich = Branched), and claims for the S10 results; Netsor norms as feedback slots
   (`research/netsor_norm_feedback.md`); the order in R of the reuse floor and Cor 2*(3) (zero pivots under reuse);
   P479's converses, Theorem 4 and the refocusing combinatorics are in progress.

@@ -67,7 +67,8 @@ abbrev Chains.bounds {E : FitData U N p} (ch : Chains E K R) : Fin (K + 1) → F
 /-- Constants of the first `K` steps and the constants of their chains, which depend on the slot chains only through
 their constants, which read only the slope-cube constants of the earlier steps: for slot chains of the given
 constants, chains with the given slot chains at every step. -/
-lemma exists_chains (D : FitData U N p) (hJ : D.Jets K) (h : Admissible U K) (hg : PolyMaps U ∨ ∃ s, ∀ i, D.ρ i ≤ s) (htt : ∀ j < K, Link U j (D.tt j))
+lemma exists_chains (D : FitData U N p) (hJ : D.Jets K) (h : Admissible U K)
+    (hg : PolyMaps U ∨ ∃ s, ∀ i, D.ρ i ≤ s) (htt : ∀ j < K, Link U j (D.tt j))
     (h1 : ∀ m, 1 ≤ D.ρ m) (hρ : ∀ m, size U K (N m) ≤ D.ρ m) (H : Population U N D.ρ K)
     (hbr : ∀ j < K, Branched U N D.ρ j) (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j') (hκ' : ∀ j < K, ∀ j' < K,
         D.κ' j = D.κ' j' → j = j')

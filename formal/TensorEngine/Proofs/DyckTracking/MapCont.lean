@@ -17,16 +17,14 @@ variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {R : 
 def mapCentres (U : Usage C M L) (K : ℕ) (R : WithTop ℝ) (ℓ : Fin L) : Set (Row ℓ.val) :=
   closure ((fun n => prior ℓ (thetaStar U n (U.skeleton.time ℓ))) '' DyckRegion U K R)
 
-/-- Every scalar map is continuous on an open neighbourhood of its centres. -/
+/-- Every scalar map is continuous at each point of its centres. -/
 def MapsCont (U : Usage C M L) (K : ℕ) (R : WithTop ℝ) : Prop :=
-  ∀ ℓ Φ, U.skeleton.scalar ℓ = .map Φ →
-    ∃ V : Set (Row ℓ.val), IsOpen V ∧ mapCentres U K R ℓ ⊆ V ∧ ContinuousOn Φ V
+  ∀ ℓ Φ, U.skeleton.scalar ℓ = .map Φ → ∀ x ∈ mapCentres U K R ℓ, ContinuousAt Φ x
 
 omit [Fintype C] [Nonempty C] in
 /-- A polynomially Lipschitz map is continuous, so such maps satisfy the hypothesis at any centres. -/
-lemma PolyMaps.mapsCont (hp : PolyMaps U) (K : ℕ) (R : WithTop ℝ) : MapsCont U K R := fun ℓ Φ hs => by
+lemma PolyMaps.mapsCont (hp : PolyMaps U) (K : ℕ) (R : WithTop ℝ) : MapsCont U K R := fun ℓ Φ hs x _ => by
   obtain ⟨A, e, hA, -, hl⟩ := hp ℓ Φ hs
-  refine ⟨Set.univ, isOpen_univ, Set.subset_univ _, (continuous_iff_continuousAt.2 fun x => ?_).continuousOn⟩
   refine Metric.continuousAt_iff.2 fun ε hε => ?_
   set c : ℝ := A * (2 + 2 * ‖x‖) ^ e + 1 with hc
   have hc0 : 0 < c := by positivity
@@ -56,39 +54,48 @@ lemma mapCentres_compact (htime : ∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K)
   rw [mem_closedBall_zero_iff]
   exact (norm_prior_le ℓ _).trans ((norm_thetaStar_le (U := U) n (htime ℓ)).trans (hB ⟨n, hn⟩))
 
-/-- A map continuous on a neighbourhood of a compact set and locally bounded has a modulus, uniform over the set,
-tending to zero at zero. -/
-lemma exists_map_modulus {n : ℕ} {Φ : Row n → ℝ} (hb : LocBdd Φ) {S V : Set (Row n)} (hS : IsCompact S)
-    (hV : IsOpen V) (hSV : S ⊆ V) (hc : ContinuousOn Φ V) :
+/-- A locally bounded map continuous at every point of a compact set has a modulus, uniform over the set, tending to
+zero at zero. -/
+lemma exists_map_modulus {n : ℕ} {Φ : Row n → ℝ} (hb : LocBdd Φ) {S : Set (Row n)} (hS : IsCompact S)
+    (hc : ∀ x ∈ S, ContinuousAt Φ x) :
     ∃ ω : ℝ → ℝ, Tendsto ω (𝓝[≥] 0) (𝓝 0) ∧
       ∀ t, 0 ≤ t → t ≤ 1 → ∀ x ∈ S, ∀ y, ‖y - x‖ ≤ t → |Φ y - Φ x| ≤ ω t := by
   let T : ℝ → Set ℝ := fun t => {d | ∃ x ∈ S, ∃ y, ‖y - x‖ ≤ t ∧ d = |Φ y - Φ x|}
   refine ⟨fun t => sSup (T t), ?_, fun t ht0 ht1 x hx y hy => ?_⟩
-  · obtain ⟨r, hr, hrV⟩ := hS.exists_cthickening_subset_open hV hSV
-    have hT : IsCompact (cthickening r S) := hS.cthickening
-    have hu := hT.uniformContinuousOn_of_continuous (hc.mono hrV)
-    refine Metric.tendsto_nhdsWithin_nhds.2 fun e he => ?_
-    obtain ⟨δ, hδ, hδe⟩ := Metric.uniformContinuousOn_iff.1 hu (e / 2) (half_pos he)
-    refine ⟨min δ r, lt_min hδ hr, fun t ht hd => ?_⟩
-    rw [Real.dist_eq, sub_zero, abs_of_nonneg ht] at hd
+  · refine Metric.tendsto_nhdsWithin_nhds.2 fun e he => ?_
+    have hloc : ∀ x : S, ∃ d > 0, ∀ y : Row n, dist y (x : Row n) < d → dist (Φ y) (Φ x) < e / 4 := fun x =>
+      Metric.continuousAt_iff.1 (hc x x.2) (e / 4) (by positivity)
+    choose d hd0 hd using hloc
+    obtain ⟨δ, hδ, hδS⟩ := lebesgue_number_lemma_of_metric hS (c := fun x : S => Metric.ball (x : Row n) (d x))
+      (fun x => Metric.isOpen_ball) fun x hx => Set.mem_iUnion.2 ⟨⟨x, hx⟩, Metric.mem_ball_self (hd0 ⟨x, hx⟩)⟩
+    refine ⟨δ, hδ, fun t ht hdt => ?_⟩
+    rw [Real.dist_eq, sub_zero, abs_of_nonneg ht] at hdt
     have hnn : 0 ≤ sSup (T t) := Real.sSup_nonneg (by
       rintro _ ⟨x, -, y, -, rfl⟩
       exact abs_nonneg _)
     rw [Real.dist_eq, sub_zero, abs_of_nonneg hnn]
     refine lt_of_le_of_lt (Real.sSup_le ?_ (half_pos he).le) (half_lt_self he)
     rintro _ ⟨x, hx, y, hy, rfl⟩
-    have hyt : y ∈ cthickening r S := mem_cthickening_of_dist_le y x r S hx
-      (by rw [dist_eq_norm]; exact hy.trans (hd.le.trans (min_le_right _ _)))
-    have := hδe y hyt x (self_subset_cthickening _ hx)
-      (by rw [dist_eq_norm]; exact lt_of_le_of_lt hy (hd.trans_le (min_le_left _ _)))
-    rw [Real.dist_eq] at this
-    exact this.le
+    obtain ⟨i, hi⟩ := hδS x hx
+    have hxi : x ∈ Metric.ball x δ := Metric.mem_ball_self hδ
+    have hyi : y ∈ Metric.ball x δ := by
+      rw [Metric.mem_ball, dist_eq_norm]
+      exact lt_of_le_of_lt hy hdt
+    have h1 := hd i y (Metric.mem_ball.1 (hi hyi))
+    have h2 := hd i x (Metric.mem_ball.1 (hi hxi))
+    rw [Real.dist_eq] at h1 h2
+    calc |Φ y - Φ x| = |(Φ y - Φ i) - (Φ x - Φ i)| := by ring_nf
+      _ ≤ |Φ y - Φ i| + |Φ x - Φ i| := abs_sub _ _
+      _ ≤ e / 2 := by linarith
   · have hS1 : IsCompact (cthickening 1 S) := hS.cthickening
     obtain ⟨B, hB⟩ := hb.bddOn hS1
     refine le_csSup ⟨2 * B, ?_⟩ ⟨x, hx, y, hy, rfl⟩
     rintro _ ⟨x', hx', y', hy', rfl⟩
     have h1 := hB x' (self_subset_cthickening _ hx')
-    have h2 := hB y' (mem_cthickening_of_dist_le y' x' 1 S hx' (by rw [dist_eq_norm]; exact hy'.trans ht1))
+    have hd : dist y' x' ≤ 1 := by
+      rw [dist_eq_norm]
+      exact hy'.trans ht1
+    have h2 := hB y' (mem_cthickening_of_dist_le y' x' 1 S hx' hd)
     calc |Φ y' - Φ x'| ≤ |Φ y'| + |Φ x'| := abs_sub _ _
       _ ≤ 2 * B := by linarith
 
@@ -104,8 +111,7 @@ lemma exists_modulus (h : Admissible U K) (hm : MapsCont U K R) (htime : ∀ ℓ
     cases hs : U.skeleton.scalar ℓ with
     | moment ψ => exact ⟨0, (fun Φ h' => by cases h'), fun Φ h' => by cases h'⟩
     | map Φ =>
-      obtain ⟨V, hV, hSV, hc⟩ := hm ℓ Φ hs
-      obtain ⟨ω, hω, hv⟩ := exists_map_modulus (h.map_bdd ℓ Φ hs) (mapCentres_compact htime hB ℓ) hV hSV hc
+      obtain ⟨ω, hω, hv⟩ := exists_map_modulus (h.map_bdd ℓ Φ hs) (mapCentres_compact htime hB ℓ) (hm ℓ Φ hs)
       refine ⟨ω, fun Φ' h' => ?_, fun Φ' h' => ?_⟩
       · cases h'
         exact hω
@@ -125,7 +131,10 @@ lemma Sched.small {Cm : Fin L → ℝ} {cm : Fin L → ℕ} {ω : Fin L → ℝ 
       ∀ σ : Sched U ε₀ X Cm cm ω, σ.τ m ≤ T from H L le_rfl T hT
   intro m
   induction m with
-  | zero => exact fun _ T hT => ⟨T, hT, fun ε₀ X _ hη _ _ σ => by rw [σ.τ0]; exact hη⟩
+  | zero =>
+    refine fun _ T hT => ⟨T, hT, fun ε₀ X _ hη _ _ σ => ?_⟩
+    rw [σ.τ0]
+    exact hη
   | succ m ih =>
     intro hm T hT
     have hmL : m < L := hm

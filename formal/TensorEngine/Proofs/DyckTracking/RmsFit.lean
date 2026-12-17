@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.DyckTracking.FbWitness
 import TensorEngine.Proofs.DyckTracking.FeedbackWitness
 
 /-! The forward-induction witness at the L = 1 RMS usage: a fitted cube exists, so `exists_fb_chains` applies. -/

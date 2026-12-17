@@ -140,7 +140,8 @@ private lemma bounded_step (hk : k < K) (h1 : ∀ i, 1 ≤ ρ i) (hθ : Ctl ρ f
 
 /-- Population cancellation, nondegeneracy and relative coefficient bounds, including the null-pivot branch. The
 scalar maps either have polynomial growth or the sizes are bounded, where local boundedness controls them. -/
-theorem dyck_population (hg : PolyMaps U ∨ ∃ s, ∀ i, ρ i ≤ s) (hbr : ∀ j < k, Branched U N ρ j) (hk : k ≤ K) (hρ : ∀ i, size U k (N i) ≤ ρ i) :
+theorem dyck_population (hg : PolyMaps U ∨ ∃ s, ∀ i, ρ i ≤ s) (hbr : ∀ j < k, Branched U N ρ j) (hk : k ≤ K)
+    (hρ : ∀ i, size U k (N i) ≤ ρ i) :
     Population U N ρ k := by
   induction k with
   | zero =>
@@ -194,7 +195,8 @@ variable (U N ρ) in
 abbrev Backward (k t : ℕ) (ht : t < k) : Prop := PBackward ρ (popW U N) (popLaws U N) k (t+1) ht
 
 /-- Iterating the transition estimate costs exactly the read-path weights. -/
-theorem dyck_backward (hg : PolyMaps U ∨ ∃ s, ∀ i, ρ i ≤ s) (hbr : ∀ j < k, Branched U N ρ j) (hk : k ≤ K) (ht : t < k) (hρ : ∀ i, size U k (N i) ≤ ρ i) :
+theorem dyck_backward (hg : PolyMaps U ∨ ∃ s, ∀ i, ρ i ≤ s) (hbr : ∀ j < k, Branched U N ρ j) (hk : k ≤ K)
+    (ht : t < k) (hρ : ∀ i, size U k (N i) ≤ ρ i) :
     Backward U N ρ k t ht :=
   pbackward (fun i => one_le_size.trans (hρ i)) ht (fun _ hj => (dyck_population h hg hbr hk hρ).steps _ hj)
     fun _ hj _ _ _ => population_probability h.borel (hj.trans hk)

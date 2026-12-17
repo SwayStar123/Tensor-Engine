@@ -89,7 +89,8 @@ theorem region_size (h : Admissible U K) (hd : ∀ j < k, Inactive U K R j ∨ A
   induction k with
   | zero =>
     have he (i : Region U K R) : laws U K R 0 i = Measure.dirac Fin.elim0 := rfl
-    refine ⟨⟨1, fun i => (size_zero i.val).le⟩, region_theta_bdd (region_population h (fun j => j.elim0) hk ⟨1, fun i => (size_zero i.val).le⟩).theta
+    refine ⟨⟨1, fun i => (size_zero i.val).le⟩, region_theta_bdd
+      (region_population h (fun j => j.elim0) hk ⟨1, fun i => (size_zero i.val).le⟩).theta
       (fun _ => one_le_size) fun i => (size_zero i.val).le, fun j => j.elim0, 1, measurable_const, fun _ => one_pos,
       fun i => ?_⟩
     rw [he i, actLeb_zero, withDensity_one]

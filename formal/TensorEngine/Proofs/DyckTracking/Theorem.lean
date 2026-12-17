@@ -30,8 +30,8 @@ section Feedback
 
 variable {L : ℕ} {U : Usage C M L}
 
-/-- P484 Theorem 3 on the Dyck region: with each gate inactive or active and each scalar map continuous on an open
-set around the closure of its population inputs, every family of observables with a common polynomial θ-jet
+/-- P484 Theorem 3 on the Dyck region: with each gate inactive or active and each scalar map continuous at the
+closure of its population inputs, every family of observables with a common polynomial θ-jet
 envelope, and the terminal scalars, track their population values at every order of the minimum width, uniformly over
 the region. -/
 theorem dyck_feedback_rate (h : Admissible U K) (hm : MapsCont U K R) (hd : Dich U K R)
@@ -46,7 +46,7 @@ theorem dyck_feedback_rate (h : Admissible U K) (hm : MapsCont U K R) (hd : Dich
   obtain ⟨ρ, hρ, hI⟩ := inactive_radius_of_dich h hd
   obtain ⟨ω, hω, hmod⟩ := exists_modulus h hm htime hB
   obtain ⟨ν₀, K', hK'⟩ := fb_rate_cont h hI htime
-    (fun j hj => branched_of_liveAgree h hag le_rfl (fun i : Region U K R => i.2) hj) hρ (fun _ => le_rfl)
+    (fun j hj => branched_of_liveAgree h hag le_rfl (fun i : Region U K R => i.2) hj)
     (fun i => div_le_div_of_nonneg_right (hs₀ i) hρ.le) hω hmod c A q e hε s
   refine ⟨|K'| + max ν₀ 1 ^ s, by positivity, fun n hn => ?_⟩
   have hpos : 0 < (minDim n.val : ℝ) := Nat.cast_pos.mpr (minDim_pos n.2)

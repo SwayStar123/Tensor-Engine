@@ -205,7 +205,8 @@ lemma StepClaim.congr {B B' : ℕ → ℝ} {c c' : ℕ → ℕ} {k : ℕ} {b : F
     T y hx thr ε' ε hε hsm (hrec.congr y fun j hj => hBc j hj) hθ hdf hgood hη hS hSc hd1 hd2⟩
 
 /-- One step of the induction: constants fixed by the earlier steps and the step claim they give. -/
-theorem step_stmt (hJ : D.Jets K) (h : Admissible U K) (hg : PolyMaps U ∨ ∃ s, ∀ i, D.ρ i ≤ s) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ m, 1 ≤ D.ρ m)
+theorem step_stmt (hJ : D.Jets K) (h : Admissible U K) (hg : PolyMaps U ∨ ∃ s, ∀ i, D.ρ i ≤ s)
+    (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ m, 1 ≤ D.ρ m)
     (hρ : ∀ m, size U K (N m) ≤ D.ρ m) (hB : ∀ j, 0 < D.B j) (H : Population U N D.ρ K)
     (hbr : ∀ j < K, Branched U N D.ρ j) (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j')
     (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j') (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j') (hk : k < K)
@@ -272,7 +273,8 @@ theorem step_stmt (hJ : D.Jets K) (h : Admissible U K) (hg : PolyMaps U ∨ ∃ 
 
 /-- Constants for the first `m` steps, each step claim holding at the constants of the earlier ones, for slot constants
 `b` of a step that read only the slope-cube constants of the earlier steps. -/
-theorem exists_consts (hJ : D.Jets K) (h : Admissible U K) (hg : PolyMaps U ∨ ∃ s, ∀ i, D.ρ i ≤ s) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ m, 1 ≤ D.ρ m)
+theorem exists_consts (hJ : D.Jets K) (h : Admissible U K) (hg : PolyMaps U ∨ ∃ s, ∀ i, D.ρ i ≤ s)
+    (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ m, 1 ≤ D.ρ m)
     (hρ : ∀ m, size U K (N m) ≤ D.ρ m) (H : Population U N D.ρ K) (hbr : ∀ j < K, Branched U N D.ρ j)
     (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j') (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j')
     (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j') (b : (ℕ → ℝ) → (ℕ → ℕ) → ℕ → Fin (L + 1) → SlotBounds)
