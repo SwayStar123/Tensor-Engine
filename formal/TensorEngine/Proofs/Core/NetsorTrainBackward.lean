@@ -462,11 +462,11 @@ abbrev Prog.gram1 (p : Prog) (μ : Model) (j : ℕ) : ℝ :=
 
 /-- A step-1 backward G-var, read at a later stage's row, leads in a coordinate past the forward stages: its own when
     its limit pivot is nonzero, else its init use's, which it then repeats (`zG_repeat`) with a nonzero factor. -/
-theorem Prog.g1_lead (h : p.Env μ) {s j : ℕ} (hsK : s ≤ (p.trained μ).K)
+theorem Prog.g1_lead (h : p.Env μ) (hz : p.zvecs = []) {s j : ℕ} (hsK : s ≤ (p.trained μ).K)
     (hj : p.bwdOk j = true) (hjs : p.gS μ.dOut 2 1 j < s) (hP : 0 < p.gram1 μ j) :
     ∃ t : Fin s, Lead t (p.evT μ s (p.exprAt μ.dOut 2 1 (.g j))) := by
   have hφ := Tape.phiPB (t := p.train μ.dOut 2) h.loss
-  obtain ⟨hF, hjl, hpos⟩ := Prog.bwd_pivot h j hj
+  obtain ⟨hF, hjl, hpos⟩ := Prog.bwd_pivot h j ((Prog.atInit_nil hz).symm ▸ hj)
   have hi : p.instrs[j]? = some p.instrs[j] := List.getElem?_eq_getElem hjl
   have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut :=
     p.tape_length μ.dOut h.good.fwd
@@ -545,7 +545,7 @@ theorem Prog.g1_lead (h : p.Env μ) {s j : ℕ} (hsK : s ≤ (p.trained μ).K)
   simp only [Prog.evT, Term.eval, p.trained_free hX _ ht Nat.zero_lt_one ξ x, rate3, rate2]
 
 /-- A step-1 backward input's base, the seed or an earlier backward G-var, leads at a later stage's row. -/
-theorem Prog.base1_lead (h : p.Env μ) (hne : ∀ v, ∃ r, μ.loss v r ≠ 0) {s : ℕ}
+theorem Prog.base1_lead (h : p.Env μ) (hz : p.zvecs = []) (hne : ∀ v, ∃ r, μ.loss v r ≠ 0) {s : ℕ}
     (hs : (p.denote μ).K ≤ s) (hsK : s ≤ (p.trained μ).K) {ok : ℕ → Bool}
     (hok : ∀ j, ok j = true → p.bwdOk j = true ∧ p.gS μ.dOut 2 1 j < s ∧ 0 < p.gram1 μ j)
     {e : Expr} (he : e.cotBase p.params.length ok = true) :
@@ -560,22 +560,22 @@ theorem Prog.base1_lead (h : p.Env μ) (hne : ∀ v, ∃ r, μ.loss v r ≠ 0) {
     | _ => simp [Expr.cotBase] at he
   | g j =>
     obtain ⟨hj, hjs, hP⟩ := hok j he
-    exact p.g1_lead h hsK hj hjs hP
+    exact p.g1_lead h hz hsK hj hjs hP
   | _ => simp [Expr.cotBase] at he
 
 /-- A step-1 backward input, scaled by a nonzero constant, has a positive second moment at a later stage's row, given
     its VJP's gate is open there. -/
-theorem Prog.cot1_pos (h : p.Env μ) (hne : ∀ v, ∃ r, μ.loss v r ≠ 0) {s : ℕ}
+theorem Prog.cot1_pos (h : p.Env μ) (hz : p.zvecs = []) (hne : ∀ v, ∃ r, μ.loss v r ≠ 0) {s : ℕ}
     (hs : (p.denote μ).K ≤ s) (hsK : s ≤ (p.trained μ).K) {ok : ℕ → Bool}
     (hok : ∀ j, ok j = true → p.bwdOk j = true ∧ p.gS μ.dOut 2 1 j < s ∧ 0 < p.gram1 μ j)
-    {e : Expr} (he : e.cot p.params.length p.vecs.length p.zeroVec p.forward ok = true)
+    {e : Expr} (he : e.cot p.params.length p.vecs.length p.forward ok = true)
     (hgate : ∀ f dy x, e = .vjp f dy x → 0 < stdPi s {ξ | f.vjp 1 (p.evT μ s (p.exprAt μ.dOut 2 1 x) ξ) ≠ 0})
     {c : ℝ} (hc : c ≠ 0) :
     0 < ∫ ξ, (c * p.evT μ s (p.exprAt μ.dOut 2 1 e) ξ) * (c * p.evT μ s (p.exprAt μ.dOut 2 1 e) ξ) ∂(stdPi s) := by
   cases e with
   | vjp f dy x =>
     simp only [Expr.cot, Bool.and_eq_true] at he
-    obtain ⟨t, ht⟩ := p.base1_lead h hne hs hsK hok he.1
+    obtain ⟨t, ht⟩ := p.base1_lead h hz hne hs hsK hok he.1
     have hX := Term.pb_row (S := p.trained μ) h.loss (Tape.phiPB h.loss) hsK (p.exprAt μ.dOut 2 1 x)
       (fun c : Fin s => pg ((p.trained μ).star s) 4 c c) 0
     have := integral_sq_lead_mul_pos t ht.1 (pb_vjp_one hX f) ht.2 (hgate f dy x rfl) hc
@@ -586,7 +586,7 @@ theorem Prog.cot1_pos (h : p.Env μ) (hne : ∀ v, ∃ r, μ.loss v r ≠ 0) {s 
     rw [Kernel.vjp_mul f (p.evT μ s (p.exprAt μ.dOut 2 1 dy) ξ)]
     rfl
   | _ =>
-    obtain ⟨t, ht⟩ := p.base1_lead h hne hs hsK hok (e := _) (by simpa [Expr.cot] using he)
+    obtain ⟨t, ht⟩ := p.base1_lead h hz hne hs hsK hok (e := _) (by simpa [Expr.cot] using he)
     exact Lead.sq_pos ht hc
 
 /-- **A marked backward G-var's step-1 use has a positive second moment** at its limit row of the trained tape (T = 2),
@@ -594,13 +594,13 @@ theorem Prog.cot1_pos (h : p.Env μ) (hne : ∀ v, ∃ r, μ.loss v r ≠ 0) {s 
     earlier marked G-vars. Its pivot can still vanish (the use repeats its init use); `Prog.step1_sq_pos` is what
     survives. `GateOpen` holds for tanh (`Prog.gateOpen_of`) and, under `Prog.gateFresh`, for every kernel
     (`Prog.gateOpen`). `hne` is `Model.Proved.loss`'s second half. -/
-theorem Prog.step1_gram_pos (h : p.Env μ) (hne : ∀ v, ∃ r, μ.loss v r ≠ 0)
+theorem Prog.step1_gram_pos (h : p.Env μ) (hz : p.zvecs = []) (hne : ∀ v, ∃ r, μ.loss v r ≠ 0)
     (hgate : p.GateOpen μ) : ∀ j, p.bwdOk j = true → 0 < p.gram1 μ j := by
   intro j
   induction j using Nat.strong_induction_on with
   | _ j ih =>
   intro hj
-  obtain ⟨hF, hjl, -⟩ := Prog.bwd_pivot h j hj
+  obtain ⟨hF, hjl, -⟩ := Prog.bwd_pivot h j ((Prog.atInit_nil hz).symm ▸ hj)
   have hi : p.instrs[j]? = some p.instrs[j] := List.getElem?_eq_getElem hjl
   have hj' := hj
   unfold Prog.bwdOk at hj'
@@ -619,11 +619,11 @@ theorem Prog.step1_gram_pos (h : p.Env μ) (hne : ∀ v, ∃ r, μ.loss v r ≠ 
     by_cases hlt : j' < j
     · rw [ite_eq_left_iff.2 (fun h' => absurd hlt h')] at hj'
       refine ⟨hj', ?_, ih j' hlt hj'⟩
-      have hF' := (Prog.bwd_pivot h j' hj').1
+      have hF' := (Prog.bwd_pivot h j' ((Prog.atInit_nil hz).symm ▸ hj')).1
       simp only [Prog.gS_one, Prog.islot, ite_eq_right (not_lt.2 hF), ite_eq_right (not_lt.2 hF')]
       omega
     · simp [hlt] at hj'
-  refine lt_of_lt_of_eq (p.cot1_pos h hne hKa hsK hok hcot (fun f dy x he => hgate j _ f dy x hF hi he)
+  refine lt_of_lt_of_eq (p.cot1_pos h hz hne hKa hsK hok hcot (fun f dy x he => hgate j _ f dy x hF hi he)
     (h.kappa _ hsc)) ?_
   unfold Prog.gram1 gramG
   refine integral_congr_ae (ae_of_all _ fun ξ => ?_)
@@ -633,11 +633,11 @@ theorem Prog.step1_gram_pos (h : p.Env μ) (hne : ∀ v, ∃ r, μ.loss v r ≠ 
 /-- **A marked backward G-var's step-1 limit coordinate has a positive second moment** in the trained tape's final
     limit row (T = 2), whether its pivot is positive or its use repeats its init use (`zG_repeat_sq_pos`); premises
     as `Prog.step1_gram_pos`. -/
-theorem Prog.step1_sq_pos (h : p.Env μ) (hne : ∀ v, ∃ r, μ.loss v r ≠ 0)
+theorem Prog.step1_sq_pos (h : p.Env μ) (hz : p.zvecs = []) (hne : ∀ v, ∃ r, μ.loss v r ≠ 0)
     (hgate : p.GateOpen μ) {j : ℕ} (hj : p.bwdOk j = true) {c : ℝ} (hc : c ≠ 0) :
     0 < ∫ ξ, (c * coord ((p.trained μ).row (p.trained μ).K ξ) (p.gS μ.dOut 2 1 j)) *
       (c * coord ((p.trained μ).row (p.trained μ).K ξ) (p.gS μ.dOut 2 1 j)) ∂(stdPi (p.trained μ).K) := by
-  obtain ⟨hF, hjl, hpos⟩ := Prog.bwd_pivot h j hj
+  obtain ⟨hF, hjl, hpos⟩ := Prog.bwd_pivot h j ((Prog.atInit_nil hz).symm ▸ hj)
   have hi : p.instrs[j]? = some p.instrs[j] := List.getElem?_eq_getElem hjl
   have hjK : p.gS μ.dOut 2 1 j < (p.trained μ).K :=
     (List.getElem?_eq_some_iff.1 (p.train_gvar μ h.good (T := 2) (t := 1) (by norm_num) hi)).1
@@ -654,6 +654,6 @@ theorem Prog.step1_sq_pos (h : p.Env μ) (hne : ∀ v, ∃ r, μ.loss v r ≠ 0)
     exact hpos.ne'
   simp only [coord, hjK, dite_true]
   exact zG_repeat_sq_pos (Tape.phiPB h.loss) hga hjK le_rfl hcls hone hs0
-    (p.step1_gram_pos h hne hgate j hj) hc
+    (p.step1_gram_pos h hz hne hgate j hj) hc
 
 end TensorEngine.Core.Netsor

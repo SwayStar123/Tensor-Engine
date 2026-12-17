@@ -83,14 +83,22 @@ def Expr.zcol (z : Nat → Bool) : Expr → Bool
   | .mul (.c _) (.v i) => z i
   | _ => false
 
-/-- `e` at init, where the initial vectors `z` marks are zero: their columns dropped from sums, else read as 0. -/
+/-- `e` at init, where the initial vectors `z` marks are zero. A zero column is dropped from a sum (a sum of leaves
+    stays one) and read as `.lit 0` elsewhere. -/
 def Expr.init (z : Nat → Bool) : Expr → Expr
   | .add a b => if b.zcol z then a.init z else if a.zcol z then b.init z else .add (a.init z) (b.init z)
   | .act k e => .act k (e.init z)
   | .vjp k dy x => .vjp k (dy.init z) (x.init z)
-  | .mul a b => if Expr.zcol z (.mul (a.init z) (b.init z)) then .lit 0 else .mul (a.init z) (b.init z)
+  | .mul a b => let m := Expr.mul (a.init z) (b.init z)
+    if m.zcol z then .lit 0 else m
   | .map f e => .map f (e.init z)
   | e => e
+
+/-- The program at init: every instruction input, row and the readout read through `Expr.init`, so no vector starts
+    at zero. The init deciders (`gaussFwd`, `kinkFree`, `bwdOk`, `Prog.marked`, `Prog.logitAtoms`) read this view. -/
+def Prog.atInit (p : Prog) : Prog :=
+  { p with zvecs := [], instrs := p.instrs.map fun i => { i with input := i.input.init p.zeroVec },
+           rows := p.rows.map fun r => { r with expr := r.expr.init p.zeroVec }, readout := p.readout.init p.zeroVec }
 
 /-- A monomial's exponent along the certificate's axis; none if it grows along another key. -/
 def along (c : Cert) (e : Exp) : Option Rat :=
@@ -159,17 +167,16 @@ def Expr.key : Expr → Bool × Nat
   | .mul _ (.v i) => (true, i)
   | _ => (false, 0)
 
-/-- `e` at init (`z`: the zero initial vectors) is a sum of pairwise distinct leaves (`Expr.leaves`): nondegenerate
-    Gaussian for nonzero base constants. -/
-def Expr.gauss (np nv : Nat) (z : Nat → Bool) (b : Nat) (e : Expr) : Bool :=
-  match (e.init z).leaves np nv b with
+/-- `e` is a sum of pairwise distinct leaves (`Expr.leaves`): nondegenerate Gaussian for nonzero base constants. -/
+def Expr.gauss (np nv b : Nat) (e : Expr) : Bool :=
+  match e.leaves np nv b with
   | some l => decide (l.map Expr.key).Nodup
   | none => false
 
 /-- A Gaussian pre-activation, through at most one map. -/
-def Expr.pre (np nv : Nat) (z : Nat → Bool) (b : Nat) : Expr → Bool
-  | .act _ e => e.gauss np nv z b
-  | e => e.gauss np nv z b
+def Expr.pre (np nv b : Nat) : Expr → Bool
+  | .act _ e => e.gauss np nv b
+  | e => e.gauss np nv b
 
 /-- Every relu VJP in `e` passes `ok` at its pre-activation. -/
 def Expr.reluAll (ok : Expr → Bool) : Expr → Bool
@@ -179,7 +186,7 @@ def Expr.reluAll (ok : Expr → Bool) : Expr → Bool
   | _ => true
 
 /-- Every relu VJP in `e` reads a Gaussian pre-activation (`Expr.gauss`). -/
-def Expr.kinkFree (np nv : Nat) (z : Nat → Bool) (b : Nat) : Expr → Bool := Expr.reluAll (Expr.gauss np nv z b)
+def Expr.kinkFree (np nv b : Nat) : Expr → Bool := Expr.reluAll (Expr.gauss np nv b)
 
 /-- `e` uses none of the norm-only forms (`lit`, `mom`, `map`). -/
 def Expr.plain : Expr → Bool
@@ -205,7 +212,7 @@ one map. -/
 def Prog.gaussFwd (p : Prog) : Bool :=
   (List.finRange p.instrs.length).all fun i =>
     decide (p.forward ≤ i.val) ||
-      (decide (p.instrs[i].scale < p.params.length) && p.instrs[i].input.pre p.params.length p.vecs.length p.zeroVec i)
+      (decide (p.instrs[i].scale < p.params.length) && p.instrs[i].input.pre p.params.length p.vecs.length i)
 
 /-- Every instruction's (at bound `min i forward`) and row's (at `forward`) relu VJPs pass `ok` at that bound. -/
 def Prog.reluAll (p : Prog) (ok : Nat → Expr → Bool) : Bool :=
@@ -215,6 +222,6 @@ def Prog.reluAll (p : Prog) (ok : Nat → Expr → Bool) : Bool :=
 /-- Includes `gaussFwd`; the readout reads no VJP, and every relu VJP reads a Gaussian pre-activation (a forward
     G-var or an initial-vector column, or a distinct-leaf sum of them). -/
 def Prog.kinkFree (p : Prog) : Bool :=
-  p.gaussFwd && p.readout.vjpFree && p.reluAll (Expr.gauss p.params.length p.vecs.length p.zeroVec)
+  p.gaussFwd && p.readout.vjpFree && p.reluAll (Expr.gauss p.params.length p.vecs.length)
 
 end TensorEngine.Core.Netsor

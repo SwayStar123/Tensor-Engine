@@ -44,7 +44,7 @@ theorem Prog.coord_zG_vec (hU : p.unshared = true) {a i : ℕ} (hi : i < p.vecto
   simp only [coord, hia, dite_true]
   refine zG_first_unit _ _ _ _ _ (K := (p.denote μ).K) (fun s hs => hf s hs)
     (fun t ht h => hf t ht ((cls_eq_iff _ _).1 h).1) (fun m v => ?_) hia ξ
-  obtain ⟨h1, h2, -⟩ := Prog.vec_stage (μ := μ) hi hz
+  obtain ⟨h1, h2⟩ := Prog.vec_stage (μ := μ) hi hz
   rw [h1, h2, one_mul]
 
 theorem PB.comp_bdd {m : ℕ} {f : (Fin m → ℝ) → ℝ} (hf : PB f) {F : ℝ → ℝ} (hF : Continuous F) {C : ℝ}

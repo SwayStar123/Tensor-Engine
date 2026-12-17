@@ -21,7 +21,7 @@ def Expr.homog (b : Nat) : Expr → Bool
 
 /-- Every forward instruction up to `j` reads a homogeneous map of the G-vars before it. -/
 def Prog.homog (p : Prog) (j : Nat) : Bool :=
-  (List.range (j + 1)).all fun i => !decide (i < p.forward) || (p.instrs[i]?).all fun ins => (ins.input.init p.zeroVec).homog i
+  (List.range (j + 1)).all fun i => !decide (i < p.forward) || (p.instrs[i]?).all fun ins => ins.input.homog i
 
 /-- The gradient a backward instruction starts from: the seed or an earlier marked backward G-var. -/
 def Expr.cotBase (np : Nat) (ok : Nat → Bool) : Expr → Bool
@@ -30,8 +30,8 @@ def Expr.cotBase (np : Nat) (ok : Nat → Bool) : Expr → Bool
   | _ => false
 
 /-- A backward instruction's input: its base, or the VJP of its base at a Gaussian pre-activation. -/
-def Expr.cot (np nv : Nat) (z : Nat → Bool) (fw : Nat) (ok : Nat → Bool) : Expr → Bool
-  | .vjp _ dy x => dy.cotBase np ok && x.gauss np nv z fw
+def Expr.cot (np nv fw : Nat) (ok : Nat → Bool) : Expr → Bool
+  | .vjp _ dy x => dy.cotBase np ok && x.gauss np nv fw
   | e => e.cotBase np ok
 
 /-- Instruction `j` is a backward one whose input's first use of its matrix has a positive pivot. -/
@@ -39,14 +39,14 @@ def Prog.bwdOk (p : Prog) (j : Nat) : Bool :=
   match p.instrs[j]? with
   | some i =>
     decide (p.forward ≤ j ∧ i.scale < p.params.length) &&
-      i.input.cot p.params.length p.vecs.length p.zeroVec p.forward fun j' => if j' < j then p.bwdOk j' else false
+      i.input.cot p.params.length p.vecs.length p.forward fun j' => if j' < j then p.bwdOk j' else false
   | none => false
 termination_by j
 decreasing_by omega
 
 /-- A backward input's VJPs are relus at one forward atom (`Expr.homog`): each derivative is 0-homogeneous. -/
-def Expr.cotHom (fw : Nat) (z : Nat → Bool) : Expr → Bool
-  | .vjp .relu _ x => (x.init z).homog fw
+def Expr.cotHom (fw : Nat) : Expr → Bool
+  | .vjp .relu _ x => x.homog fw
   | .vjp .. => false
   | _ => true
 
@@ -61,7 +61,7 @@ def Expr.cotDeps (ok : Nat → Bool) : Expr → Bool
 def Prog.bwdHom (p : Prog) (j : Nat) : Bool :=
   match p.instrs[j]? with
   | some i =>
-    p.bwdOk j && p.homog p.forward && i.input.cotHom p.forward p.zeroVec &&
+    p.bwdOk j && p.homog p.forward && i.input.cotHom p.forward &&
       i.input.cotDeps fun j' => if j' < j then p.bwdHom j' else false
   | none => false
 termination_by j
@@ -71,12 +71,12 @@ decreasing_by omega
     readout's `κ · seed`, on a program whose forward pass and readout are positively homogeneous (its logits scale
     with the constants). -/
 def Prog.bwdMarked (p : Prog) (g : GOp) : Bool :=
-  p.homog p.forward && (p.readout.init p.zeroVec).homog p.forward &&
+  p.homog p.forward && p.readout.homog p.forward &&
   match g.ins, g.param with
   | [t], some q =>
-    match (p.rows.find? fun r => r.tensor == t && r.backward).map (·.expr.init p.zeroVec) with
-    | some (Expr.g j) => p.bwdHom j && (p.instrs[j]?.map fun i => p.mats[i.mat]? == some q).getD false
-    | some (Expr.mul (.c k) .seed) => decide (k < p.params.length) && p.params[k]? == some q
+    match p.rows.find? fun r => r.tensor == t && r.backward with
+    | some ⟨_, _, .g j⟩ => p.bwdHom j && (p.instrs[j]?.map fun i => p.mats[i.mat]? == some q).getD false
+    | some ⟨_, _, .mul (.c k) .seed⟩ => decide (k < p.params.length) && p.params[k]? == some q
     | _ => false
   | _, _ => false
 
@@ -84,15 +84,15 @@ def Prog.bwdMarked (p : Prog) (g : GOp) : Bool :=
     forward pass's end; backward, `bwdMarked`. -/
 def Prog.marked (p : Prog) : Pass → GOp → Bool
   | .forward, g =>
-    match (p.rows.find? fun r => r.tensor == g.out && !r.backward).map (·.expr.init p.zeroVec) with
-    | some (Expr.g j) => decide (j < p.forward) && p.homog j
+    match p.rows.find? fun r => r.tensor == g.out && !r.backward with
+    | some ⟨_, _, .g j⟩ => decide (j < p.forward) && p.homog j
     | _ => false
   | .backward, g => p.bwdMarked g
   | .change, _ => false
 
 /-- Per op, whether pass `pass` reads it through the master theorem; none outside the unshared, kink-free class. -/
 def Prog.limitOps (p : Prog) (c : Cert) (pass : Pass) : List Bool :=
-  if p.unshared && p.kinkFree then c.ops.map (p.marked pass) else List.replicate c.ops.length false
+  if p.unshared && p.atInit.kinkFree then c.ops.map (p.atInit.marked pass) else List.replicate c.ops.length false
 
 /-- The marks of `Prog.limitOps`; none where `c` does not compile. -/
 def limitOps (c : Cert) (pass : Pass) : List Bool :=
@@ -107,7 +107,7 @@ def outsideClass (p : Prog) : String :=
 /-- Why the compiled `r` reads no op through the master theorem (`none`: it is in the unshared, kink-free class). -/
 def outside : Except Refusal Prog → Option String
   | .error e => some e
-  | .ok p => if p.unshared && p.kinkFree then none else some (outsideClass p)
+  | .ok p => if p.unshared && p.atInit.kinkFree then none else some (outsideClass p)
 
 /-- The forward mask over the compiled `r` (a row at an op shown independent is not read through the master theorem: the
     core shows its premises) and, when empty, its reason. -/
@@ -115,7 +115,7 @@ def limitOf (c : Cert) (r : Except Refusal Prog) : Limit :=
   match r with
   | .error e => ⟨[], e⟩
   | .ok p =>
-    if p.unshared && p.kinkFree then
+    if p.unshared && p.atInit.kinkFree then
       let marks := p.limitOps c .forward
       let mask := (List.range c.ops.length).map fun i => marks.getD i false && !c.indep.getD i false
       ⟨mask, if mask.any id then "" else "no op's init forward row is read through the master theorem"⟩
@@ -134,12 +134,12 @@ def Expr.atoms (tg : Nat → List Nat) : Expr → List Nat
 def Prog.gainAtoms (p : Prog) (j : Nat) : List Nat :=
   match p.instrs[j]? with
   | none => []
-  | some ins => ins.scale :: (ins.input.init p.zeroVec).atoms fun i => if _ : i < j then p.gainAtoms i else []
+  | some ins => ins.scale :: ins.input.atoms fun i => if _ : i < j then p.gainAtoms i else []
 termination_by j
 decreasing_by assumption
 
 /-- The logits' base constants: the readout's and its input's. -/
-def Prog.logitAtoms (p : Prog) : List Nat := p.scale :: (p.readout.init p.zeroVec).atoms p.gainAtoms
+def Prog.logitAtoms (p : Prog) : List Nat := p.scale :: p.readout.atoms p.gainAtoms
 
 /-- The constant a fixed factor adds to a gauge (`factor`'s fixed case); 0 for a multiplier variable or none. -/
 def fixedFactor (c : Cert) (g : GOp) : Rat :=
@@ -158,7 +158,7 @@ def gaugeForm (c : Cert) (q : String) : Option Solver.Form := do
 
 /-- The exponent of the logits' gain as a linear form: the sum of its base constants' gauges (`Prog.logitAtoms`). -/
 def gainForm (c : Cert) (p : Prog) : Option Solver.Form :=
-  let forms := p.logitAtoms.map fun q => (p.params[q]?).bind (gaugeForm c)
+  let forms := p.atInit.logitAtoms.map fun q => (p.params[q]?).bind (gaugeForm c)
   if forms.all Option.isSome then some (forms.flatMap (·.getD [])) else none
 
 /-- `f` and `g` are the same linear form. -/
@@ -167,7 +167,7 @@ def sameForm (f g : Solver.Form) : Bool := (Solver.clean (f ++ g.map fun e => (e
 /-- The backward route: the first `ub` line on the logits' gain form (`gainForm`), and the ops `limitOps` marks
     backward; none outside the unshared, kink-free class or without such a bound. -/
 def bwdRoute (c : Cert) (p : Prog) : Option (Nat × List Bool) :=
-  if p.unshared && p.kinkFree then
+  if p.unshared && p.atInit.kinkFree then
     (gainForm c p).bind fun f => (c.ubs.findIdx? (sameForm ·.1 f)).map (·, p.limitOps c .backward)
   else none
 

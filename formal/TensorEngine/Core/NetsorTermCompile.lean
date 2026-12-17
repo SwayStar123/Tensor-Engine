@@ -103,7 +103,7 @@ def idxIn {α : Type} [DecidableEq α] (l : List α) (x : α) : Except Refusal N
 /-- The check: every index read from `p`, nothing added. -/
 def Entries.lookup (p : Prog) : Entries (Except Refusal) where
   const := idxIn p.params
-  vec q _ z := if p.zvecs.contains q == z then idxIn p.vecs q else throw "a vector's start the program lacks"
+  vec q _ z := if p.zvecs.contains q == z then idxIn p.vecs q else throw s!"{q}: its init law {if z then "zero" else "gaussian"} is not the program's"
   mat := idxIn p.mats
   emit := idxIn p.instrs
   instrs := pure p.instrs

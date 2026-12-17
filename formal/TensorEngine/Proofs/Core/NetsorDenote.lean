@@ -457,6 +457,57 @@ theorem Prog.rowMap_init {k a : ℕ} {mm : Fin a → ℝ} {uu : Fin k → ℝ} (
     (e : Expr) : p.rowMap μ (e.init p.zeroVec) mm uu = p.rowMap μ e mm uu :=
   Prog.lower_init μ μ.dOut hz e
 
+/-- With no zero vector, the program is its init view (`Prog.atInit`). -/
+theorem Prog.atInit_nil (h : p.zvecs = []) : p.atInit = p := by
+  have hi := Expr.init_id (p.zeroVec_nil h)
+  rcases p with ⟨mats, vecs, zvecs, vecOut, params, instrs, forward, readout, scale, rows⟩
+  subst h
+  simp only [Prog.atInit, hi]
+  congr
+  · exact List.map_id'' (fun _ => rfl) _
+  · exact List.map_id'' (fun _ => rfl) _
+
+@[simp] theorem Prog.atInit_mats : p.atInit.mats = p.mats := rfl
+@[simp] theorem Prog.atInit_vecs : p.atInit.vecs = p.vecs := rfl
+@[simp] theorem Prog.atInit_params : p.atInit.params = p.params := rfl
+@[simp] theorem Prog.atInit_forward : p.atInit.forward = p.forward := rfl
+@[simp] theorem Prog.atInit_scale : p.atInit.scale = p.scale := rfl
+
+theorem Prog.atInit_instr {k : ℕ} {i : Instr} (h : p.instrs[k]? = some i) :
+    p.atInit.instrs[k]? = some { i with input := i.input.init p.zeroVec } := by
+  simp [Prog.atInit, h]
+
+/-- A row the init view finds by tensor and pass is a row's init view. -/
+theorem Prog.atInit_find {f : Row → Bool} (hf : ∀ r : Row, f { r with expr := r.expr.init p.zeroVec } = f r)
+    {r' : Row} (h : p.atInit.rows.find? f = some r') : ∃ r, p.rows.find? f = some r ∧ r'.expr = r.expr.init p.zeroVec := by
+  simp only [Prog.atInit, List.find?_map, Function.comp_def, hf, Option.map_eq_some_iff] at h
+  obtain ⟨r, hr, rfl⟩ := h
+  exact ⟨r, hr, rfl⟩
+
+/-- `e` reads no zero column (`Expr.zcol`) anywhere, as an init view does (`Expr.zfree_init`). -/
+def Expr.ZFree (z : ℕ → Bool) : Expr → Prop
+  | .act _ e | .map _ e => e.ZFree z
+  | .vjp _ a b | .add a b => a.ZFree z ∧ b.ZFree z
+  | .mul a b => (Expr.mul a b).zcol z = false ∧ a.ZFree z ∧ b.ZFree z
+  | _ => True
+
+theorem Expr.zfree_init (z : ℕ → Bool) : ∀ e : Expr, (e.init z).ZFree z
+  | .add a b => by
+    simp only [Expr.init]
+    split_ifs
+    exacts [Expr.zfree_init z a, Expr.zfree_init z b, ⟨Expr.zfree_init z a, Expr.zfree_init z b⟩]
+  | .mul a b => by
+    simp only [Expr.init]
+    split_ifs with h
+    · trivial
+    · exact ⟨Bool.eq_false_iff.2 h, Expr.zfree_init z a, Expr.zfree_init z b⟩
+  | .act _ e | .map _ e => Expr.zfree_init z e
+  | .vjp _ a b => ⟨Expr.zfree_init z a, Expr.zfree_init z b⟩
+  | .g _ | .v _ | .c _ | .seed | .lit _ | .mom _ => trivial
+
+theorem Expr.zfree_nil {z : ℕ → Bool} (hz : ∀ i, z i = false) (e : Expr) : e.ZFree z :=
+  Expr.init_id hz e ▸ Expr.zfree_init z e
+
 end Init
 
 variable {p μ}

@@ -153,9 +153,8 @@ theorem Expr.leaves_plain {np nv b : ℕ} {e : Expr} {l : List Expr} (h : e.leav
     simp [Expr.plain, ihx hx, ihy hy]
   | _ => simp [Expr.leaves] at h
 
-/-- A Gaussian expression's init view is a sum of leaves. -/
-theorem Expr.gauss_leaves {np nv b : ℕ} {z : ℕ → Bool} {e : Expr} (h : e.gauss np nv z b = true) :
-    ∃ l, (e.init z).leaves np nv b = some l := by
+/-- A Gaussian expression is a sum of leaves. -/
+theorem Expr.gauss_leaves {np nv b : ℕ} {e : Expr} (h : e.gauss np nv b = true) : ∃ l, e.leaves np nv b = some l := by
   unfold Expr.gauss at h
   split at h
   · exact ⟨_, ‹_›⟩
@@ -165,7 +164,7 @@ theorem Expr.gauss_leaves {np nv b : ℕ} {z : ℕ → Bool} {e : Expr} (h : e.g
 theorem Prog.cot_linear (hG : p.Good) (W : Idx (p.matrices μ) n → ℝ) {ok : ℕ → Bool}
     (hok : ∀ j, ok j = true → ∀ i, p.ev μ W (.g j) i =
       ∑ k, p.gradAt μ W k * p.ev (μ.unit (Pi.single k 1)) W (.g j) i)
-    {e : Expr} (he : e.cot p.params.length p.vecs.length p.zeroVec p.forward ok = true) (i : Fin n) :
+    {e : Expr} (he : e.cot p.params.length p.vecs.length p.forward ok = true) (i : Fin n) :
     p.ev μ W e i = ∑ k, p.gradAt μ W k * p.ev (μ.unit (Pi.single k 1)) W e i := by
   have base : ∀ {d : Expr}, d.cotBase p.params.length ok = true → p.ev μ W d i =
       ∑ k, p.gradAt μ W k * p.ev (μ.unit (Pi.single k 1)) W d i := by
@@ -184,9 +183,8 @@ theorem Prog.cot_linear (hG : p.Good) (W : Idx (p.matrices μ) n → ℝ) {ok : 
   | vjp k dy x =>
     simp only [Expr.cot, Bool.and_eq_true] at he
     obtain ⟨l, hl⟩ := Expr.gauss_leaves he.2
-    have hx : ∀ v, p.ev (μ.unit v) W x i = p.ev μ W x i := fun v => by
-      rw [← p.ev_init (μ.unit v) W x, ← p.ev_init μ W x]
-      exact Prog.ev_unit_expr v W (Prog.fwd_unit hG v W)
+    have hx : ∀ v, p.ev (μ.unit v) W x i = p.ev μ W x i := fun v =>
+      Prog.ev_unit_expr v W (Prog.fwd_unit hG v W)
         (fun x' hx' i' => Prog.exec_v_unit v W (Prog.vecs_lt_vectors hx') i') (Expr.leaves_below hl)
         (Expr.leaves_plain hl) i
     rw [Prog.ev_vjp p μ W k dy x i, base he.1, Kernel.vjp_comb]
@@ -196,7 +194,7 @@ theorem Prog.cot_linear (hG : p.Good) (W : Idx (p.matrices μ) n → ℝ) {ok : 
 
 /-- Every backward G-var the backward mask accepts is linear in the seed. -/
 theorem Prog.bwd_linear (hG : p.Good) (W : Idx (p.matrices μ) n → ℝ) :
-    ∀ j, p.bwdOk j = true → ∀ i, p.ev μ W (.g j) i =
+    ∀ j, p.atInit.bwdOk j = true → ∀ i, p.ev μ W (.g j) i =
       ∑ k, p.gradAt μ W k * p.ev (μ.unit (Pi.single k 1)) W (.g j) i := by
   intro j
   induction j using Nat.strong_induction_on with
@@ -205,16 +203,19 @@ theorem Prog.bwd_linear (hG : p.Good) (W : Idx (p.matrices μ) n → ℝ) :
     have hj' := hj
     unfold Prog.bwdOk at hj'
     rcases hins : p.instrs[j]? with _ | ins
-    · simp [hins] at hj'
-    simp only [hins, Bool.and_eq_true, decide_eq_true_eq] at hj'
+    · simp [Prog.atInit, hins] at hj'
+    rw [p.atInit_instr hins, Bool.and_eq_true] at hj'
     have hlt : j < p.instrs.length := (List.getElem?_eq_some_iff.1 hins).1
     obtain ⟨m, sc, e, hk, hm, hb⟩ := hG.instr j hlt
     have hmM : m < p.matrices μ := lt_trans hm Prog.matrices_gt
-    obtain ⟨⟨hfw, -⟩, hcot⟩ := hj'
+    obtain ⟨hd, hcot⟩ := hj'
+    have hfw : p.forward ≤ j := (of_decide_eq_true hd).1
     rw [hk] at hins
     cases hins
-    have hrow : ∀ x, p.ev μ W e x = ∑ k, p.gradAt μ W k * p.ev (μ.unit (Pi.single k 1)) W e x := fun x =>
-      Prog.cot_linear hG W (ok := fun j' => if j' < j then p.bwdOk j' else false) (fun j' hj'' x' => by
+    have hrow : ∀ x, p.ev μ W e x = ∑ k, p.gradAt μ W k * p.ev (μ.unit (Pi.single k 1)) W e x := fun x => by
+      rw [← p.ev_init μ W e]
+      simp only [← p.ev_init (μ.unit _) W e]
+      exact Prog.cot_linear hG W (ok := fun j' => if j' < j then p.atInit.bwdOk j' else false) (fun j' hj'' x' => by
         by_cases hlt' : j' < j
         · exact ih j' hlt' (by simpa [hlt'] using hj'') x'
         · simp [hlt'] at hj'') (by simpa using hcot) x
@@ -233,7 +234,7 @@ theorem Prog.bwd_linear (hG : p.Good) (W : Idx (p.matrices μ) n → ℝ) :
     seeds. -/
 theorem Prog.val_seed_linear (hG : p.Good) {t : String} {r : Row}
     (hfind : p.rows.find? (fun r => r.tensor == t && r.backward) = some r)
-    (hrow : (∃ j, r.expr.init p.zeroVec = .g j ∧ p.bwdHom j = true) ∨
+    (hrow : (∃ j, r.expr.init p.zeroVec = .g j ∧ p.atInit.bwdHom j = true) ∨
       ∃ k, r.expr.init p.zeroVec = .mul (.c k) .seed ∧ k < p.params.length)
     (W : Idx (p.matrices μ) n → ℝ) (i : Fin n) :
     p.val μ W t true i = ∑ k, p.gradAt μ W k * p.val (μ.unit (Pi.single k 1)) W t true i := by

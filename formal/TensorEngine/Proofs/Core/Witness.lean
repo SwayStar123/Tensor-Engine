@@ -55,8 +55,9 @@ theorem fwdAll_sound {p : Netsor.Prog} (h : p.fwdAll = true) : ∀ k < p.forward
 /-- The conjunction the core evaluates holds each conjunct, the program ones on the one compiled program. -/
 theorem all_sound {c : Cert} (h : all c = true) :
     accepted c = true ∧ ray c = true ∧ depth c = true ∧ given c = true ∧ targets c = true ∧ live c = true ∧
-      plain c = true ∧ ∃ p, compile c = .ok p ∧ trainCheck c p = .ok () ∧ p.gaussFwd = true ∧ p.bwdAll = true ∧
-        p.fwdAll = true ∧ p.gateFresh = true ∧ p.unshared = true ∧ p.kinkFree = true ∧ p.trainKinkFresh = true := by
+      plain c = true ∧ ∃ p, compile c = .ok p ∧ trainCheck c p = .ok () ∧ p.atInit.gaussFwd = true ∧
+        p.atInit.bwdAll = true ∧ p.fwdAll = true ∧ p.gateFresh = true ∧ p.unshared = true ∧ p.atInit.kinkFree = true ∧
+        p.trainKinkFresh = true := by
   unfold all conjuncts progConjuncts at h
   cases hc : compile c with
   | error e => simp [hc] at h

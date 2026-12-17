@@ -49,7 +49,7 @@ theorem Prog.gainK_atoms (p : Prog) (e : ℕ → ℝ) (j : ℕ) : p.gainK e j = 
 /-- **The logits' gain is its base constants' product** (`Prog.logitAtoms`): the factor `bwdLimitOps_lift_bounded`
     bounds. -/
 theorem Prog.logit_atoms (p : Prog) (e : ℕ → ℝ) :
-    e p.scale * (p.readout.init p.zeroVec).facK e (p.gainK e) = (p.logitAtoms.map e).prod := by
+    e p.scale * p.readout.facK e (p.gainK e) = (p.logitAtoms.map e).prod := by
   rw [Prog.logitAtoms, List.map_cons, List.prod_cons, Expr.facK_atoms e (p.gainK_atoms e)]
 
 theorem prod_rpow {b : ℝ} (hb : 0 < b) (d : ℕ → ℝ) :
@@ -67,7 +67,7 @@ theorem evalR_flatMap {α : Type} (g : α → Form) (y : ℕ → ℝ) :
 
 /-- The gain form is the sum of the logits' base constants' gauge forms. -/
 theorem gainForm_eval {c : Cert} {f : Form} (h : gainForm c p = some f) (y : ℕ → ℝ) :
-    evalR f y = (p.logitAtoms.map fun q => evalR (gaugeOf c p q) y).sum := by
+    evalR f y = (p.atInit.logitAtoms.map fun q => evalR (gaugeOf c p q) y).sum := by
   unfold gainForm at h
   dsimp only at h
   split at h
@@ -108,12 +108,12 @@ theorem ub_lift {c : Cert} (hc : compile c = .ok p) {j : ℕ} {why : ℕ → Opt
   have hle := hb y hy hd hpins
   refine bwdLimitOps_lift_bounded hc hi μ hμ hκ hI hcl 1 fun n => ?_
   have hb1 : (1 : ℝ) ≤ ((max n 1 : ℕ) : ℝ) := by exact_mod_cast le_max_right n 1
-  rw [Prog.logit_atoms]
-  show (p.logitAtoms.map fun q => ((max n 1 : ℕ) : ℝ) ^
+  refine (Prog.logit_atoms p.atInit _).trans_le ?_
+  show (p.atInit.logitAtoms.map fun q => ((max n 1 : ℕ) : ℝ) ^
     (evalR (gaugeOf c p q) y - evalR (gaugeOf c p q) (solved c))).prod ≤ 1
-  rw [prod_rpow (by linarith) _ p.logitAtoms]
+  rw [prod_rpow (by linarith) _ p.atInit.logitAtoms]
   refine Real.rpow_le_one_of_one_le_of_nonpos hb1 ?_
-  have hsub := Multiset.sum_map_sub (m := (p.logitAtoms : Multiset ℕ)) (f := fun q => evalR (gaugeOf c p q) y)
+  have hsub := Multiset.sum_map_sub (m := (p.atInit.logitAtoms : Multiset ℕ)) (f := fun q => evalR (gaugeOf c p q) y)
     (g := fun q => evalR (gaugeOf c p q) (solved c))
   simp only [Multiset.map_coe, Multiset.sum_coe] at hsub
   rw [hsub, ← gainForm_eval hg, ← gainForm_eval hg, ← sameForm_eval hf, ← sameForm_eval hf]
