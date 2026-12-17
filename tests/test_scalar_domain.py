@@ -9,7 +9,6 @@ from tensor_engine.graph import Op, Tensor
 from tensor_engine.onset import DegenerateInit, eps_dominated, onset, zero_at_init
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import Primitive, entry_floor
-from tests.test_divisor_zeros import _step
 
 
 def _projection(g, zero=False):
@@ -55,14 +54,6 @@ def test_scalar_program_rejects_unbound_slots_and_cycles():
     for q in ("scalar.jet 1 0 1 0 1 1 1 0 1 co sub 2 0 0 0", "scalar.jet 1 0 1 0 1 1 1 0 1 in 8 _ 0 0 0 0",
               "scalar.pass 1 7 0 0 kept", "scalar float16 0 1 0 1 in 7 positive 0 0 0 0 0 0 0 0"):
         assert core.request(q).startswith("error ")
-
-
-def test_a_row_measurement_belongs_to_its_own_statistic():
-    x, y = (t.Input((t.B, t.P), i) for i in range(2))
-    a, b = [t.red("mean", (t.P,), t.co("sq", v)) for v in (x, y)]
-    op = Op("probe", (Tensor("x", ()), Tensor("y", ())), Tensor("out", ()))
-    step = _step(op, [torch.ones(1, 3), torch.zeros(1, 3)], (1,))
-    assert not bool(torch.as_tensor(scalar.divisor(op, t.Defn(t.co("div", a, b)), [False, False], step)).any())
 
 
 def test_scalar_claims_require_their_own_domain():

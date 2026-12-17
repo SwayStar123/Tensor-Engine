@@ -86,7 +86,8 @@ deriving Inhabited, Repr
     instruction's): the build adds an entry it lacks, the check reads the program it is given. -/
 structure Entries (m : Type → Type) where
   const : String → m Nat
-  vec : String → String → m Nat
+  /-- A vector's index from its parameter, its op's output, and whether it starts at zero. -/
+  vec : String → String → Bool → m Nat
   mat : String → m Nat
   emit : Instr → m Nat
   instrs : m (List Instr)
@@ -102,7 +103,8 @@ def idxIn {α : Type} [DecidableEq α] (l : List α) (x : α) : Except Refusal N
 /-- The check: every index read from `p`, nothing added. -/
 def Entries.lookup (p : Prog) : Entries (Except Refusal) where
   const := idxIn p.params
-  vec q _ := idxIn p.vecs q
+  vec q _ z := if p.zvecs.contains q == z then idxIn p.vecs q
+    else throw s!"{q}: its init law {if z then "zero" else "gaussian"} is not the program's"
   mat := idxIn p.mats
   emit := idxIn p.instrs
   instrs := pure p.instrs
@@ -122,7 +124,10 @@ def BM.find {α : Type} [DecidableEq α] (l : Prog → List α) (add : Prog → 
 /-- The build: a missing entry appended. -/
 def Entries.build : Entries BM where
   const q := BM.find (·.params) (fun p => { p with params := p.params ++ [q] }) q
-  vec q out := BM.find (·.vecs) (fun p => { p with vecs := p.vecs ++ [q], vecOut := p.vecOut ++ [(q, out)] }) q
+  vec q out z := BM.find (·.vecs)
+    (fun p => { p with vecs := p.vecs ++ [q], vecOut := p.vecOut ++ [(q, out)],
+                       zvecs := p.zvecs ++ if z then [q] else [] })
+    q
   mat q := BM.find (·.mats) (fun p => { p with mats := p.mats ++ [q] }) q
   emit i := BM.find (·.instrs) (fun p => { p with instrs := p.instrs ++ [i] }) i
   instrs := do pure (← get).instrs
@@ -194,10 +199,13 @@ def leafParam (ls : List Nat) : m Cls := do
   let law := C.law
   if units C.ax ls || (oneOf C.ax .width ls).isSome then
     let w := oneOf C.ax .width ls
-    if law == "zero" then return ← liftE (C.shaped ls w (.lit 0) 0)
+    if law == "zero" then
+      if w.isSome then return ← liftE (C.shaped ls w (.mul (.c (← E.const q)) (.v (← E.vec q C.g.out true))) 0)
+      return ← liftE (C.shaped ls w (.lit 0) 0)
     if law == "const" then return ← liftE (C.shaped ls w (.c (← E.const q)) (← liftE (sigma C.c C.g q)))
     if law == "gaussian" && w.isSome then
-      return ← liftE (C.shaped ls w (.mul (.c (← E.const q)) (.v (← E.vec q C.g.out))) (← liftE (sigma C.c C.g q)))
+      return ← liftE (C.shaped ls w (.mul (.c (← E.const q)) (.v (← E.vec q C.g.out false)))
+        (← liftE (sigma C.c C.g q)))
     throw s!"{C.g.out}: {q}'s init law {law} is outside the program"
   if ls.any (C.ax · == Option.none) then throw s!"{C.g.out}: {q} is not square"
   pure .param
@@ -230,7 +238,7 @@ def einSel (ls args : List Nat) (lf f : Nat) : m Cls := do
   match C.t.labelsOf lf, oneOf C.ax .width ls with
   | [b, a], some w =>
     if a != f || b != w then throw s!"{C.g.out}: {q} is not an input layer"
-    pure (.row w (.mul (.c (← E.const q)) (.v (← E.vec q C.g.out))) (← liftE (sigma C.c C.g q)))
+    pure (.row w (.mul (.c (← E.const q)) (.v (← E.vec q C.g.out false))) (← liftE (sigma C.c C.g q)))
   | _, _ => throw s!"{C.g.out}: {q} is not an input layer"
 
 /-- The row or constant shape of a `co` node's operands: their width label, none if all constants. -/
