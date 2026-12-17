@@ -35,6 +35,13 @@ class Step:
         return self.constants[slot] != 0
 
 
+def viewed(op, w):
+    """The op's stored parameter (or its entries' labels) as the op reads it through a view (`ParameterMap`); a
+    value-changing map is the op's own to apply."""
+    view = op.attrs.get("parameter_map")
+    return w if view is None or view.value_changing else view.apply(w)
+
+
 def varying(shape) -> torch.Tensor:
     """Structural constants of a tensor none of whose entries is one."""
     import torch
@@ -102,13 +109,10 @@ def gather_constants(index: list, inserted: torch.Tensor, constants: list) -> to
 
 
 class Gather:
-    """The liveness rules of an op without a parameter whose executed function is a gather (`copies`); a mixin listed
-    before `Primitive`."""
+    """A gather: an op without a parameter whose executed function copies its entries; a mixin listed before
+    `Primitive`."""
     flip_sum = True             # each output entry is a sum of input entries (`Primitive.flip_sum`)
 
-    def constants(self, op, step):
-        index, inserted = copies(lambda xs: step.run(xs, None), step.shapes)
-        return gather_constants(index, inserted, step.constants)
 
 def windows(n_in: int, n_out: int, kernel: int = 1, stride: int = 1, padding: int = 0, dilation: int = 1,
             adaptive: bool = False) -> torch.Tensor:
@@ -123,15 +127,6 @@ def windows(n_in: int, n_out: int, kernel: int = 1, stride: int = 1, padding: in
     else:
         position = o * stride - padding + torch.arange(kernel)[None] * dilation
     return position[..., None] == torch.arange(n_in)
-
-
-def softmax_constants(finite: torch.Tensor, axis: int, sink: bool = False) -> torch.Tensor:
-    """Structural constants of a softmax's weights: 0 at a -inf logit, 1 at a row's lone finite logit (no sink)."""
-    import torch
-    out = torch.where(finite, float("nan"), 0.0).to(torch.float64)
-    if not sink:
-        out[finite & (finite.sum(axis, keepdim=True) == 1).expand_as(finite)] = 1.0
-    return out
 
 
 def _windows(step: Step, out_shape, kernel_size, stride=1, padding=0, dilation=1, groups: int = 1,
@@ -170,13 +165,6 @@ def convolution_constants(step: Step, **spatial) -> torch.Tensor:
     groups = step.out_shape[1] // per_out
     reached = [einsum(spec, *axes, nonzero[:, g * per_in:(g + 1) * per_in]) for g in range(groups)]
     return zero_unless(torch.stack(reached, 1).repeat_interleave(per_out, 1), step.out_shape)
-
-
-def reduced_constants(step: Step, axes, keepdim: bool) -> torch.Tensor:
-    """A reduction's output is an exact zero where every reduced entry is."""
-    n = len(step.shapes[0])
-    axes = tuple(a % n for a in ((axes,) if isinstance(axes, int) else axes))
-    return zero_unless((step.constants[0] != 0).any(axes, keepdim=keepdim), step.out_shape)
 
 
 def zero_unless(reached: torch.Tensor, shape) -> torch.Tensor:

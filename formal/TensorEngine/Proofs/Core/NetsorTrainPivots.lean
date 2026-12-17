@@ -509,7 +509,8 @@ theorem Prog.pre1_cols (h : p.Env μ) {x : Expr} {b a : ℕ} (hbF : b ≤ p.forw
     (hc : ∀ y ∈ l, ∃ q w, y = .mul (.c q) (.v w) ∧ p.vecGrad w = some (q, g)) (hcg : x.colGrad p.bwdOk g = true)
     (hρ : (l.map fun e => match e with | .mul (.c q) _ => μ.η q * μ.κ q ^ 2 | _ => 0).sum ≠ 0) :
     ∃ t : Fin a, p.vectors μ + b ≤ t ∧ ∃ sl,
-      AffIn t (p.evT μ a (p.exprAt μ.dOut 2 1 x.preArg)) sl ∧ stdPi a {ξ | sl ξ ≠ 0} ≠ 0 := by
+      AffIn t (p.evT μ a (p.exprAt μ.dOut 2 1 x.preArg)) sl ∧ stdPi a {ξ | sl ξ ≠ 0} ≠ 0 ∧
+        ∀ ξ, sl ξ = 0 → p.evT μ a (p.exprAt μ.dOut 2 1 x.preArg) ξ = p.evT μ a (p.lower μ.dOut x.preArg) ξ := by
   set ρ := (l.map fun e => match e with | .mul (.c q) _ => μ.η q * μ.κ q ^ 2 | _ => 0).sum
   set E0 := p.evT μ a (p.lower μ.dOut x.preArg)
   obtain ⟨j, hj, hge⟩ := p.colGrad_eval (μ := μ) μ.dOut hcg
@@ -533,12 +534,22 @@ theorem Prog.pre1_cols (h : p.Env μ) {x : Expr} {b a : ℕ} (hbF : b ≤ p.forw
     simp only [Pi.zero_apply, zero_mul, add_zero] at this
     simp [this]
   have hconst : AffIn t (fun _ => -ρ) 0 := fun ξ y => by simp
-  refine ⟨t, hbj, fun ξ => -ρ * (x.preDer (E0 ξ) * (p.trained μ).pivotStar (p.gStage μ.dOut j)),
-    AffIn.of_eq (fun ξ => ?_) ((((p.row_aff _).mul_free hγ).mul_free hconst).add_free hE0), ?_⟩
-  · show (p.exprAt μ.dOut 2 1 x.preArg).eval μ _ _ 0 = _
+  have hH : ∀ ξ, p.evT μ a (p.exprAt μ.dOut 2 1 x.preArg) ξ =
+      -ρ * (x.preDer (E0 ξ) * coord ((p.trained μ).row a ξ) (p.gStage μ.dOut j)) + E0 ξ := fun ξ => by
+    show (p.exprAt μ.dOut 2 1 x.preArg).eval μ _ _ 0 = _
     rw [p.cols_step1 μ.dOut hl hc, hge]
     simp only [E0, Prog.evT, ρ]
     ring
+  refine ⟨t, hbj, fun ξ => -ρ * (x.preDer (E0 ξ) * (p.trained μ).pivotStar (p.gStage μ.dOut j)),
+    AffIn.of_eq hH ((((p.row_aff _).mul_free hγ).mul_free hconst).add_free hE0), ?_, fun ξ h0 => ?_⟩
+  swap
+  · beta_reduce at h0
+    have hd : x.preDer (E0 ξ) = 0 := by
+      rcases mul_eq_zero.1 h0 with h1 | h1
+      · exact absurd (neg_eq_zero.1 h1) hρ
+      · exact (mul_eq_zero.1 h1).resolve_right hπ'
+    rw [hH ξ, hd]
+    simp
   obtain ⟨U, hUo, h1U, hU⟩ := x.preDer_open
   obtain ⟨q, hq, v, hv⟩ := p.cols_aff (μ := μ) h.unshared hKa hl hnd hcol
   refine fun h0 => stdPi_aff_mem_pos v (p.evT_meas h haK _) hv (by simp [h.kappa q hq]) hUo h1U
@@ -554,7 +565,8 @@ theorem Prog.pre1_lead (h : p.Env μ) {x : Expr} {b a : ℕ} (hbF : b ≤ p.forw
     (hπ : ∀ j < b, ∀ ij, p.instrs[j]? = some ij → (p.useOf ij.mat true).isSome →
       (p.trained μ).pivotStar (p.gS μ.dOut 2 1 j) ≠ 0) :
     ∃ t : Fin a, p.vectors μ + b ≤ t ∧ ∃ sl,
-      AffIn t (p.evT μ a (p.exprAt μ.dOut 2 1 x.preArg)) sl ∧ stdPi a {ξ | sl ξ ≠ 0} ≠ 0 := by
+      AffIn t (p.evT μ a (p.exprAt μ.dOut 2 1 x.preArg)) sl ∧ stdPi a {ξ | sl ξ ≠ 0} ≠ 0 ∧
+        ∀ ξ, sl ξ = 0 → p.evT μ a (p.exprAt μ.dOut 2 1 x.preArg) ξ = p.evT μ a (p.lower μ.dOut x.preArg) ξ := by
   obtain ⟨l, hl, hnd⟩ : ∃ l, x.preArg.leaves p.params.length p.vecs.length b = some l ∧ (l.map Expr.key).Nodup := by
     unfold Expr.gauss at hx
     split at hx
@@ -594,7 +606,8 @@ theorem Prog.pre1_lead (h : p.Env μ) {x : Expr} {b a : ℕ} (hbF : b ≤ p.forw
       exact ⟨ij, u, rfl, hu⟩
   obtain ⟨j, hjk, hjl, t, ht, haff⟩ := p.pre1_gvar (μ := μ) h.good hbF hab hl hnd htr hj0
   obtain ⟨ij, u, hij, hu⟩ := htr j hjl
-  exact ⟨t, ht, _, haff, by simp [hπ j hjk ij hij (by simp [hu])]⟩
+  have hπj := hπ j hjk ij hij (by simp [hu])
+  exact ⟨t, ht, _, haff, by simp [hπj], fun ξ h0 => absurd h0 hπj⟩
 
 /-- **A trained matrix's step-1 forward use has a nonzero limit pivot** (T = 2), under (8) and fresh step-1 inputs:
     its input is no multiple of its init input's (`pivot_ne_of_indep`), since step 1 moves its pre-activation along
@@ -623,7 +636,7 @@ theorem Prog.fwd1_pivot (h : p.Env μ) (hfr : ∀ k < p.forward, p.fwdFresh k = 
   have hab : ∀ j < k, p.gS μ.dOut 2 1 j < p.gS μ.dOut 2 1 k := fun j hj => by
     simp only [Prog.gS_one, Prog.islot, hj.trans hk, hk, ite_true]
     omega
-  obtain ⟨t, ht, sl, haff, hA⟩ := p.pre1_lead h hk.le (by simp [Expr.gauss, hl, hnd]) hfk (h8 k i hk hi hb) hKa
+  obtain ⟨t, ht, sl, haff, hA, -⟩ := p.pre1_lead h hk.le (by simp [Expr.gauss, hl, hnd]) hfk (h8 k i hk hi hb) hKa
     haK.le hab fun j hj => ih j hj (hj.trans hk)
   obtain ⟨hcls, hone⟩ := p.step1_cls (μ := μ) h.unshared h.good hi
   have hs : (p.trained μ).pivotStar (p.gStage μ.dOut k) ≠ 0 := by

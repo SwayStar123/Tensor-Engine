@@ -223,7 +223,7 @@ class DepthRead(Primitive):
                 product_sum("mixture", term, op, d))
         inputs = any(gradient_formed(op, d, i) for i in range(len(op.inputs)))
         if d.grad.get(op.output.name) is not None and (inputs or op.param.trainable):
-            sums += (backward_sum("mixing-weight gradient", features, d), backward_sum("weighted gradient", n, d))
+            sums += (backward_sum("mixing-weight gradient", features, d), backward_sum("denominator gradient", n, d))
         if inputs:
             sums += (backward_sum("key radial gradient", features, d),)
         if op.param.trainable:
@@ -348,10 +348,6 @@ class DepthRead(Primitive):
         if zero:                                # uniform weights: a fixed linear combination of the sources
             return functools.reduce(provenance.par_merge, xs)
         return provenance.par_generic(*xs)
-
-    def constants(self, op, step):
-        from .dependence import zero_unless
-        return zero_unless((source_values(*step.constants) != 0).any(2), step.out_shape)     # every source zero there
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):

@@ -18,8 +18,8 @@ from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
-from .base import (ANY, FEATURES, KEPT, MOVES_COORDINATES, SHIFTS, Accumulation, BaseValue, Dependence,
-                   Primitive, Sums, UnsupportedFirstStepError, backward_coherence, own_first, passes, rescaled)
+from .base import (ANY, FEATURES, KEPT, MOVES_COORDINATES, SHIFTS, BaseValue, Dependence, Primitive, Sums,
+                   UnsupportedFirstStepError, own_first, passes, rescaled)
 from .dependence import Gather
 
 
@@ -53,17 +53,6 @@ class Expand(BaseValue, Gather, Primitive):
         new = {d for d, i in pairs if i is None and d not in x}
         kept = {d for d, i in pairs if i is not None and d == x[i] and d in bases[0].mean_over}    # carried, not repeated
         return bases[0]._replace(centred=frozenset(), mean_over=frozenset(new | kept))
-
-    def sum_rule(self, op, d):
-        """The gradient's sum over the copies, as the backward rule reads it."""
-        g = d.grad.get(op.output.name)
-        if g is None:
-            return ()
-        x = op.inputs[0]
-        copies = op.output.size - x.size        # exponents: the output's size over the input's
-        summed, = self.backward(op, [d.trained(x.name)], g, None, None, d.assumptions)
-        _, stated = backward_coherence(d)
-        return (Accumulation("copies gradient", copies, summed - g, stated, forward=False),)
 
     @staticmethod
     def expand(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, *, new: tuple[int, ...]) -> Tensor:
@@ -171,9 +160,6 @@ class Expand(BaseValue, Gather, Primitive):
                 out = term.move((*left, source, copy, *right[1:]), copies, out)
                 out = term.move((*left, axis, *right[1:]), term.Radix((source, copy), (axis,)), out)
         return term.Defn(out, execute, origins=(0,))
-
-    def predict(self, op, xs, ctx):
-        return xs[0]
 
     def first_step(self, op, xs, y, sc):
         from ..step_constants import UNPROJECTED, StepRule, gaussian_read, varies

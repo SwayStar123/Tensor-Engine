@@ -236,7 +236,7 @@ class Pool(BaseValue, Primitive):
                                      (SPREAD_POOLING,) + trained))
         if d.grad.get(out) is not None and d.grad.get(logits.name) is not None:
             how, stated = backward_coherence(d)
-            sums += (Accumulation("weighted gradient", size, rules.aligned_gain(size, how), stated, forward=False),)
+            sums += (Accumulation("denominator gradient", size, rules.aligned_gain(size, how), stated, forward=False),)
         if op.param is not None and op.param.trainable:
             # share 1 / r, overlap or not: slot j's entry reads slot j of every block, each in one output (its half)
             sums += (weight_gradient(op, d, use_positions(op, d.graph), -size),)
@@ -323,14 +323,6 @@ class Pool(BaseValue, Primitive):
         slots = None if weight is None else extent(ctx, op.param.shape[:1]) ** 0.5
         return OpBound(("rms", "rms"), (spread, spread * top), least(top, spread * v.size_in("rms")),
                        weight=None if weight is None else slots * top, also={"max": top})
-
-    def constants(self, op, step):
-        import torch
-
-        from .dependence import zero_unless
-        _, values, _, finite = _slots(op, step)
-        nonzero = torch.as_tensor(self.divisor_nonzero(op, [False, False], step))
-        return zero_unless((values & finite).any(2) | ~nonzero, step.out_shape)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

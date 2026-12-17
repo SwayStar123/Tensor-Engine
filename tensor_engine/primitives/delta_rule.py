@@ -220,6 +220,9 @@ def gate_atoms(law, moments, ctx):
     if ctx.moments is None or pre not in ctx.moments:
         raise DerivationError(f"{law.act.output.name}: a gate's per-channel law reads its act's input moments, "
                               "which only a prediction pass holds (`GraphModel.predicted_rms`)")
+    if ctx.moments[pre].coords is not None:
+        raise DerivationError(f"{law.act.output.name}: a gate's per-channel law reads its act's input as even and "
+                              "mean zero, which its entries are not (`laws.Coords`)")
     fn, pooled = executed(law.act), ctx.moments[pre].rms
     if rms == 0:
         return weight, rows(np.zeros_like(ratio)), rows(np.zeros_like(ratio))
@@ -334,18 +337,6 @@ def _rounds_to_unit(norm, n: int, dtype, eps: float) -> bool:
 def _contraction_certificate(tensor: Tensor):
     """A rule upstream that establishes a uniform executed gap."""
     return upstream_fact(tensor, lambda primitive, op: primitive.contraction_certificate(op))
-
-
-def _state(op, step):
-    """The inputs' nonzero masks by slot, which state columns hold a write by t (batch, positions, *lead, dv), and
-    which held one before t."""
-    import torch
-    nonzero = {slot: step.nonzero(i) for i, slot in enumerate(op.attrs["slots"])}
-    written = nonzero["v"] & nonzero["k"].any(-1, keepdim=True)
-    if "beta" in nonzero:
-        written = written & nonzero["beta"][..., None]
-    held = written.to(torch.uint8).cummax(1).values.bool()
-    return nonzero, held, torch.cat([torch.zeros_like(held[:, :1]), held[:, :-1]], 1)
 
 
 def _scan(op, xs, ctx):
@@ -473,7 +464,7 @@ class DeltaRule(Primitive):
         return tuple(sums)
 
     builders = ("delta_rule",)
-    surface = Surface("tensor_engine.torch_ops:delta_rule", tensors=("q", "k", "v", "decay", "beta"))
+    surface = Surface("tensor_engine.torch_ops.delta_rule", tensors=("q", "k", "v", "decay", "beta"))
 
 
 
@@ -660,12 +651,6 @@ class DeltaRule(Primitive):
                 "decay": reads * sigma * (1 + e * b * k * k)}
         return OpBound(tuple("max" if name in ("beta", "decay") else "rms" for name in slots),
                        tuple(lips[name] for name in slots), q * sigma * out)
-
-    def constants(self, op, step):
-        # o_t[v] is an exact zero when q_t is, or when no write s <= t has reached the state's column v
-        from .dependence import zero_unless
-        nonzero, held, _ = _state(op, step)
-        return zero_unless(held & nonzero["q"].any(-1, keepdim=True), step.out_shape)
 
     # ----- execution -----------------------------------------------------------------------------------------------
 

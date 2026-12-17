@@ -358,13 +358,6 @@ class Keymask(Primitive):
         # a fixed mask: the identity on the visible slots, the masked ones absent (-inf at every point)
         return scaled(xs[0])
 
-    def constants(self, op, step):
-        c = step.constants[0]
-        shown = _visible(op, step)
-        if op.attrs["mode"] == "topk":          # which selectable entries are masked is value dependent
-            return c.where(~shown | (c == float("-inf")), float("nan")).where(shown, float("-inf"))
-        return c.where(shown, float("-inf"))
-
     # ----- execution -------------------------------------------------------------------------------------------------
     def predict(self, op, xs, ctx):
         # the visible scores keep their moments; the restriction is noted for the softmax / attend downstream
@@ -746,16 +739,3 @@ class Visibility:
         if self.mode == "joint":
             return np.concatenate([p.mask(T) for p in self.parts], axis=1)
         raise ValueError(f"unknown visibility {self.mode!r}")
-
-
-def _visible(op, step):
-    """The scores (batch, queries, keys, *lead) a keymask may show: a top-k selection is value dependent, so any key
-    whose selector entry (its group's) is not infinite (NaN: unknown, so selectable)."""
-    mode, count, block = op.attrs["mode"], op.attrs["count"], op.attrs["block"]
-    shape = step.shapes[0]
-    block = None if block is None else step.ctx.size(block)
-    if mode == "topk":
-        selectable = members(~step.constants[1].isinf().movedim(2, -1), block, shape[2]).movedim(-1, 2)
-        return selectable.reshape(*selectable.shape, *[1] * (len(shape) - selectable.dim()))
-    shown = visible(mode, shape[1], shape[2], step.ctx.size(count) if isinstance(count, Dim) else count, block)
-    return shown.reshape(1, *shape[1:3], *[1] * (len(shape) - 3))

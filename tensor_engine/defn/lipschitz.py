@@ -73,7 +73,11 @@ def bound(primitive, op, xs: list, weight, ctx) -> OpBound:
         return no_rule(op, f"no bound derived: {e}")
     if defn is None:
         raise NotImplementedError(f"{op.kind}: no Lipschitz rule and no term")
-    if not _placed(op, defn.out):
+    try:
+        placed = _placed(op, defn.out)
+    except ValueError as e:     # a tensor with no executed axis per feature dim (`lipschitz.feature_axes`)
+        return no_rule(op, f"no bound derived: {e}")
+    if not placed:
         return no_rule(op, "no bound derived: its term places features off the executed axes certify measures")
     norms = {x.norm for x in xs}
     for norm in dict.fromkeys((*norms, "rms") if len(norms) == 1 else ("rms",)):
@@ -89,10 +93,7 @@ def _placed(op, out) -> bool:
     labels bind executed axes from the last back to a run (`run.is_run`), as broadcasting aligns them, and those before
     a run from the first axis of its layout (`lipschitz.layout_of`; the default (batch, positions, *dims))."""
     def agrees(labels, tensor):
-        try:
-            axes = feature_axes(tensor)
-        except ValueError:
-            return False
+        axes = feature_axes(tensor)
         layout = layout_of(tensor)
         rank = len(tensor.dims) + 2 if layout is None else len(layout)
         widths = [lab.width or 1 for lab in labels]

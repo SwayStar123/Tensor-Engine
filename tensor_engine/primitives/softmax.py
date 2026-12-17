@@ -25,7 +25,7 @@ from ..index_maps import IndexMap, Map, at_least
 from .base import (NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, PairCounts,
                    Primitive, Sums, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs,
                    finite_keys, forward_accumulation,
-                   gradient_formed, passes, visible_counts, visible_keys, unmasked)
+                   passes, visible_counts, visible_keys, unmasked)
 from ..softmax_moments import KEY, class_moments, coefficients, mobius, set_partitions
 from .keymask import Visibility, declared_key_extent, score_axes
 
@@ -160,9 +160,6 @@ class Softmax(Primitive):
             centered[0][axis] = mono_max(terms) if terms else None
         return grads, centered
 
-    def sum_rule(self, op, d):
-        return softmax_sums(op, d, gradient_formed(op, d, 0))
-
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
 
@@ -202,13 +199,6 @@ class Softmax(Primitive):
         # deviation under p, at most (max - min) / 2 <= max |ds| (a convex domain: the bound integrates); rows sum to 1
         return OpBound(("max",), (const(1.0),), const(1.0), "keys_l1", keys=key_count(op, ctx),
                        also={"max": const(1.0)})
-
-    def constants(self, op, step):
-        import torch
-
-        from .dependence import softmax_constants
-        out = softmax_constants(readable(_mask(op), step.constants[0]), 2)
-        return out.where(torch.as_tensor(self.divisor_nonzero(op, [False], step)), float("nan"))
 
     def predict(self, op, xs, ctx):
         # the score RMS and the visibility (the key restriction its input's producer noted, else its mask), for the attend
@@ -288,7 +278,7 @@ def softmax_sums(op, d, backward: bool) -> tuple[Accumulation, ...]:
     backward runs, sum_k p_k g_k over them (`backward_sum`)."""
     keys = forward_accumulation(op, "denominator", ONE).length
     sums = (forward_accumulation(op, "denominator", rules.aligned_gain(keys, Coherence.ALIGNED)),)
-    return sums + ((backward_sum("weighted gradient", keys, d),) if backward else ())
+    return sums + ((backward_sum("denominator gradient", keys, d),) if backward else ())
 
 
 def plain_rows(scores: Tensor) -> bool:

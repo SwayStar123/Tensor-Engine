@@ -7,7 +7,7 @@ import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
-import TensorEngine.Proofs.Core.NetsorGate
+import TensorEngine.Proofs.Core.NetsorTrainKink
 import TensorEngine.Proofs.Core.NetsorRowTie
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
@@ -17,9 +17,7 @@ import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsLevels
 import TensorEngine.Proofs.Core.ScalarAffine
 import TensorEngine.Proofs.Core.ScalarFlat
-import TensorEngine.Proofs.Core.ScalarInit
 import TensorEngine.Proofs.Core.ScalarReply
-import TensorEngine.Proofs.Core.ScalarSweep
 import TensorEngine.Proofs.Core.Selection
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
@@ -28,7 +26,6 @@ import TensorEngine.Proofs.Core.Solver
 import TensorEngine.Proofs.Core.StepBound
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Term
-import TensorEngine.Proofs.Core.TermEval
 import TensorEngine.Proofs.Core.Ties
 import TensorEngine.Proofs.Core.TimeProgramPremises
 import TensorEngine.Proofs.Core.TimeStep
@@ -275,18 +272,18 @@ namespace TensorEngine.Core.Netsor
 
 #print axioms compile_sound
 #print axioms compile_wf
-#print axioms Prog.normGain_ev
+#print axioms compile_good
+#print axioms nodes_inv
+#print axioms sweep_inv
+#print axioms input_vjp
+#print axioms Prog.wf_sound
 #print axioms Prog.rows_converge
 #print axioms train_sound
 #print axioms train_out_sound
+#print axioms compile_steps
 #print axioms Prog.delta_spec
 #print axioms train_converge
 #print axioms Prog.pivots
-#print axioms DTerm.hasFDerivAt_vjp
-#print axioms rmsnormVjp_adjoint
-#print axioms layernormVjp_adjoint
-#print axioms rmsGain_vjp
-#print axioms layerGain_vjp
 #print axioms Prog.noKink
 #print axioms Prog.lower_gain
 #print axioms Prog.ev_gain
@@ -324,12 +321,11 @@ namespace TensorEngine.Core.Netsor
 #print axioms sameForm_eval
 #print axioms ub_lift
 #print axioms gaugeForm_gauge
-#print axioms Prog.weight_gaugeGain
 #print axioms gaugeGain_bwdClass
-#print axioms network_at
 #print axioms ruleGrad_linear
 #print axioms bwdOk_chain
-#print axioms Compiled.live
+#print axioms tie_sound
+#print axioms Tie.live
 #print axioms bwdForm_eval
 #print axioms row_tie
 #print axioms row_tie_gain
@@ -345,6 +341,7 @@ namespace TensorEngine.Core.Netsor
 #print axioms Model.TracedValue.continuous
 #print axioms Model.TracedValue.ne_zero
 #print axioms compile_shaped
+#print axioms Prog.shaped_sound
 #print axioms compile_gauge
 #print axioms Prog.delta_gauge
 #print axioms Prog.sgd_gauge
@@ -371,6 +368,28 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.fwd1_repeat
 #print axioms Prog.gateOpen
 #print axioms Prog.gateFresh_refuses
+#print axioms Expr.leaves_mono
+#print axioms Expr.gauss_mono
+#print axioms Expr.reluAll_and
+#print axioms Expr.reluAll_of_vjpFree
+#print axioms Prog.reluAll_iff
+#print axioms Prog.kinkFree_iff
+#print axioms Term.not_kinked_of_noVjp
+#print axioms Term.noVjp_addAll
+#print axioms Term.kinked_addAll
+#print axioms Prog.lower_noVjp
+#print axioms Prog.yv_noVjp
+#print axioms Prog.seed1_noVjp
+#print axioms Prog.pre1_noAtom
+#print axioms Prog.ae_not_kinked1
+#print axioms Prog.instr2_terms
+#print axioms Prog.train2_term
+#print axioms Prog.train_noKink
+#print axioms Prog.trainNoKink
+#print axioms Prog.unshared_refuses
+#print axioms Prog.kinkFree_refuses
+#print axioms Prog.trainKinkFresh_refuses
+#print axioms Prog.noKink_stage
 end TensorEngine.Core.Netsor
 
 namespace TensorEngine.Programs.GenX.NonSmooth
@@ -378,6 +397,7 @@ namespace TensorEngine.Programs.GenX.NonSmooth
 #print axioms zG_repeat
 #print axioms zG_repeat_sq_pos
 #print axioms pivot_ne_of_indep
+#print axioms stdPi_aff_zero_null
 
 end TensorEngine.Programs.GenX.NonSmooth
 

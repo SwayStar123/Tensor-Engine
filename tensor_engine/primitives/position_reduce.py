@@ -15,7 +15,7 @@ from ..lipschitz import OpBound, const, no_rule
 from ..index_maps import IndexMap, Map
 from .base import POSITION, RELEASED, ZERO, Dependence, Primitive, Sums, own_first, passes, rescaled
 from ..rulelang import Attr, Need, linear_reduction
-from .feature_reduce import per_count, reduction_sum
+from .feature_reduce import per_count
 from .offset import runtime_leaf
 
 SIZE = Need(Attr("size"), "attrs[size]")       # the reduced positions
@@ -104,9 +104,6 @@ class PositionReduce(Primitive):
     def capture_law(self, op, laws, scales):
         return averaged(laws[0])
 
-    def sum_rule(self, op, d):
-        return (reduction_sum(op, d, self.assumes),)
-
     # over the reduced positions; entries that may share a mean (`init_parity`) make a law-of-large-numbers sum
     rule_set = linear_reduction("position_reduce", SIZE, coherent=True)
 
@@ -163,14 +160,6 @@ class PositionReduce(Primitive):
         also = {n: x.size_in(n) for n in ("rms", "max") if n != norm}
         return OpBound((norm,), (const(1.0),), x.size_in(norm), norm, keys=x.keys, also=also)
 
-    def constants(self, op, step):
-        from .dependence import reduced_constants, zero_unless
-        if op.attrs["operation"] == "table":     # an exact zero where no nonzero entry of its row reaches it, and no
-            x = step.constants[0]                # infinite input does (a zero weight times it is NaN)
-            axis = op.attrs["reduce_axes"][0] % x.dim()
-            return zero_unless((_tabled(op, x != 0) > 0) | x.isinf().any(axis, keepdim=True), step.out_shape)
-        return reduced_constants(step, op.attrs["reduce_axes"], op.attrs["keepdim"])
-
     def defn(self, op):
         attrs = op.attrs
         source = op.inputs[0]
@@ -191,7 +180,8 @@ class PositionReduce(Primitive):
                         kept = (*out.labels[:i], axis, *out.labels[i:])
                         out = term.move(kept, term.Bc(axis, 1), out)
             if how == "mean":
-                out = term.co("mul", out, term.Const((), lambda ctx: attrs["size"].value(ctx.ratios)))
+                out = term.co("mul", out, term.Const((), lambda ctx: attrs["size"].value(ctx.ratios),
+                                                           scale=attrs["size"]))
         return term.Defn(term.co("mul", out, term.Fac()), lambda xs, w, ctx: _reduce(op, xs[0], ctx))
 
     def predict(self, op, xs, ctx):
