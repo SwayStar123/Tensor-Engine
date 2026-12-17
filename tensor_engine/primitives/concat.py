@@ -255,10 +255,10 @@ class Concat(Gather, Primitive):
 
     def capture_law(self, op, laws, scales):
         # a part's energy share is its size times its squared scale
-        return join_scaled(laws, [t.size + scales[t.name] * 2 for t in op.inputs])
+        return join_scaled(laws, [t.size + scales[t.name] * 2 for t in op.inputs], scales.axes)
 
     def capture_inputs(self, op, laws, scales):
-        return leading_indices([t.size + scales[t.name] * 2 for t in op.inputs])
+        return leading_indices([t.size + scales[t.name] * 2 for t in op.inputs], scales.axes, laws)
 
     def pair_inputs(self, op):
         return tuple(range(len(op.inputs))) if op.attrs.get("along") == "positions" else ()

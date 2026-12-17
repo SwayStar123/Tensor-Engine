@@ -309,14 +309,14 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
     def capture_law(self, op, laws, scales):
         exponents = [scales[op.inputs[0].name],
                      factor_scale(scales, op) + scales[op.inputs[2].name] + scales[op.inputs[3].name]]
-        return join_scaled([laws[0], laws[3]], exponents)  # mixing and write are weights
+        return join_scaled([laws[0], laws[3]], exponents, scales.axes)  # mixing and write are weights
 
     def capture_write_scale(self, op, scales):
         return factor_scale(scales, op) + scales[op.inputs[2].name] + scales[op.inputs[3].name]
 
     def capture_inputs(self, op, laws, scales):
         exponents = [scales[op.inputs[0].name], self.capture_write_scale(op, scales)]
-        return tuple((0, 3)[i] for i in leading_indices(exponents))
+        return tuple((0, 3)[i] for i in leading_indices(exponents, scales.axes, [laws[0], laws[3]]))
 
     def capture_write_inputs(self, op, laws, scales):
         return (3,)

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 import sys
+from fractions import Fraction
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -39,21 +40,34 @@ def join(*laws: Law) -> Law:
     return Law.DIFFUSE
 
 
-def _leading(values, exponents):
-    """Retain values whose exponents are not strictly dominated."""
-    def dominated(e):
-        return any(e.le(f) and not f.le(e) for f in exponents)
-    return [value for value, exponent in zip(values, exponents) if not dominated(exponent)]
+DOMINANCE_MARGIN = Fraction(1, 64)     # a piecewise exponent's gap read on every ray; a smaller one is co-leading
+DIFFUSE_GAP = Mono.of(width=Fraction(1, 2))     # a dropped mean or frame below a diffuse law's O(1/n) mean share
 
 
-def leading_indices(exponents) -> tuple[int, ...]:
-    """Indices of summands that are not strictly dominated."""
-    return tuple(_leading(range(len(exponents)), exponents))
+def dominated(e, f, axes) -> bool:
+    """Whether ``e`` is strictly below ``f`` on every ray of the scaling ``axes`` (an axis neither grows with is equal
+    there, so never dominated)."""
+    axes = set(axes) | e.axes | f.axes
+    if not axes:
+        return False
+    if is_mono(e) and is_mono(f):
+        return all(e.get(a) < f.get(a) for a in axes)
+    return (e + Mono.of(**dict.fromkeys(axes, DOMINANCE_MARGIN))).le(f)
 
 
-def join_scaled(laws, exponents) -> Law:
-    """Ignore dominated summands; an unorderable exponent is co-leading."""
-    return join(*_leading(laws, exponents))
+def leading_indices(exponents, axes, laws=None) -> tuple[int, ...]:
+    """Indices of summands no other dominates on every ray (`dominated`); with ``laws``, a dropped non-diffuse summand
+    is kept where the rest join to DIFFUSE unless some kept one leads it by `DIFFUSE_GAP` too."""
+    kept = [i for i, e in enumerate(exponents) if not any(dominated(e, f, axes) for f in exponents)]
+    if laws is not None and join(*(laws[i] for i in kept)) is Law.DIFFUSE:
+        kept += [i for i, e in enumerate(exponents) if i not in kept and laws[i] is not Law.DIFFUSE
+                 and not any((e + DIFFUSE_GAP).le(exponents[j]) and dominated(e, exponents[j], axes) for j in kept)]
+    return tuple(sorted(kept))
+
+
+def join_scaled(laws, exponents, axes) -> Law:
+    """Join the summands no other dominates (`leading_indices`)."""
+    return join(*(laws[i] for i in leading_indices(exponents, axes, laws)))
 
 
 def factor_scale(scales, op) -> Mono:
@@ -173,13 +187,15 @@ DEPTH_RESIDUAL_SHARE = Stated(
 class CaptureScales(dict):
     """Trained scales by tensor name, with what the capture hooks read besides: ``factors`` (derived multipliers),
     ``params`` (trained parameter scales; None: not derived), ``attained`` (parameters whose init draw sits at their
-    trained scale), ``drawn`` (parameters drawn i.i.d. and nonzero at init), ``assumptions``, ``graph`` and ``memo``
+    trained scale), ``drawn`` (parameters drawn i.i.d. and nonzero at init), ``assumptions``, ``graph`` (``axes``: its
+    scaling axes, the rays `dominated` reads) and ``memo``
     (one term walk per op and input laws, `Primitive.capture_law`)."""
 
     def __init__(self, scales, graph, factors, params, attained, drawn, assumptions):
         super().__init__(scales)
         self.graph, self.factors, self.params, self.assumptions = graph, factors, params, assumptions
         self.attained, self.drawn, self.memo = attained, drawn, {}
+        self.axes = graph.scaling_axes
 
 
 def input_laws(graph: Graph, scales: dict[str, Mono], factors: dict[str, Mono] | None = None,
@@ -226,12 +242,14 @@ def input_laws(graph: Graph, scales: dict[str, Mono], factors: dict[str, Mono] |
                       if (inits.get(name) is not None if param_inits is not None else not zero_at_init(p))
                       and is_drawn(p))
     capture_scales = CaptureScales(scales, graph, factors, param_scales, attained, drawn, assumptions)
+    axes = capture_scales.axes
 
     def combine(result, previous, start_op, ops):
         exponents = [capture_scales[start_op.output.name],
                      *(of(op).capture_write_scale(op, capture_scales) for op in ops)]
         writes = [derive_result(op, previous, write=True) for op in ops]
-        leading = _leading([result, *writes], exponents)
+        terms = [result, *writes]
+        leading = [terms[i] for i in leading_indices(exponents, axes, [t.law for t in terms])]
         premises = tuple(dict.fromkeys(s for term in leading for s in term.stated))
         return Result(join(*(term.law for term in leading)), premises)
 
@@ -365,9 +383,9 @@ def param_input_laws(d, updates: dict[str, int | None]) -> dict[str, tuple[Law, 
         if not (p.trainable and p.is_matrix and updates.get(name) is not None):
             continue
         inputs = [op.inputs[0].name for op in graph.ops if op.param is p]
-        leading = _leading([(laws[x], law_stated[x]) for x in inputs], [trained[x] for x in inputs])
-        out[name] = (join(*(law for law, _ in leading)),
-                     tuple(dict.fromkeys(s for _, stated in leading for s in stated)))
+        leading = [inputs[i] for i in leading_indices([trained[x] for x in inputs], graph.scaling_axes,
+                                                      [laws[x] for x in inputs])]
+        out[name] = (join(*(laws[x] for x in leading)), tuple(dict.fromkeys(s for x in leading for s in law_stated[x])))
     return out
 
 

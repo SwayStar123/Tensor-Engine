@@ -79,10 +79,10 @@ class DepthPush(Gather, Primitive):
         return graph._op(DepthPush.kind, (stack, entry), stack.dims, name, depth=stack_depth(stack))
 
     def capture_law(self, op, laws, scales):
-        return join_scaled(laws, [scales[t.name] for t in op.inputs])
+        return join_scaled(laws, [scales[t.name] for t in op.inputs], scales.axes)
 
     def capture_inputs(self, op, laws, scales):
-        return leading_indices([scales[t.name] for t in op.inputs])
+        return leading_indices([scales[t.name] for t in op.inputs], scales.axes, laws)
 
     def capture_write_scale(self, op, scales):
         return scales[op.inputs[1].name]

@@ -1241,6 +1241,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Capture law into the verified core.** `defn/capture.py` walks the term in Python; move it into
   `formal/TensorEngine/Core/` once `capture.Law` has Lean semantics (a trained-state law, not an init fact). Until
   then add no parity or symmetry reads to it: a premise-free DIFFUSE through attention needs that semantics first.
+- **Capture attainment stops at op boundaries.** x DIFFUSE plus a zero-init write MEAN gives MEAN (master too).
+- **An unattained divisor** should mark the quotient as possibly larger (`defn/capture.py` division).
+- **Grouped.capture_law keeps laws[0] unconditionally**: give it linear's drawn-W rule.
+- **`_ein` with a drawn W drops the data operand's `attained`.**
+- **A drawn W whose grown low-rank part exceeds its init keeps DIFFUSE**, resting on `DIFFUSE_LAW` (stated).
 - **Lerp's mean is lost to the sum rule.** `a + w (b - a)` reads `a` twice, so (FRAME, DIFFUSE) and (MEAN, DIFFUSE)
   give UNKNOWN where the shipped rule gave MEAN (hdit skip); a linear-combination rule would recover it.
 - **Non-lazy premises past a width-growing horizon are stated without it.** readout_stack's lr / init / eps / decay

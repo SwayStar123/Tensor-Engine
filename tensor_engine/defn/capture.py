@@ -178,9 +178,8 @@ class _Walk:
             return UNKNOWN          # an unattained parameter may stay below its scale: the law differs without it
         return result
 
-    @staticmethod
-    def _leading(vs: list[Value]) -> Value:
-        leading = [vs[i] for i in leading_indices([v.scale for v in vs])]
+    def _leading(self, vs: list[Value]) -> Value:
+        leading = [vs[i] for i in leading_indices([v.scale for v in vs], self.scales.axes, [v.law for v in vs])]
         result = _data(join(*(v.law for v in leading)), *leading)
         return replace(result, scale=_max([v.scale for v in leading]))
 

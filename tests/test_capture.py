@@ -5,6 +5,7 @@ import dataclasses
 import json
 import math
 from copy import deepcopy
+from fractions import Fraction
 
 import mpmath
 import numpy as np
@@ -771,20 +772,40 @@ def test_a_small_mean_does_not_make_a_diffuse_sum_a_mean():
     """Only a leading mean-carrying summand determines a diffuse sum's mean law."""
     from tensor_engine.capture import join_scaled
     from tensor_engine.exponents import Envelope, mono_max
-    small, big = Mono.of(width=-1), Mono()
-    assert join_scaled([Law.DIFFUSE, Law.MEAN], [big, small]) is Law.DIFFUSE
-    assert join_scaled([Law.DIFFUSE, Law.MEAN], [big, big]) is Law.MEAN
-    assert join_scaled([Law.MEAN, Law.DIFFUSE], [big, small]) is Law.MEAN
-    assert join_scaled([Law.DIFFUSE, Law.DIFFUSE], [big, small]) is Law.DIFFUSE
+    axes = {"width", "depth"}
+    small, big = Mono.of(width=-1, depth=-1), Mono()
+    assert join_scaled([Law.DIFFUSE, Law.MEAN], [big, small], axes) is Law.DIFFUSE
+    assert join_scaled([Law.DIFFUSE, Law.MEAN], [big, big], axes) is Law.MEAN
+    assert join_scaled([Law.MEAN, Law.DIFFUSE], [big, small], axes) is Law.MEAN
+    assert join_scaled([Law.DIFFUSE, Law.DIFFUSE], [big, small], axes) is Law.DIFFUSE
+    # below on some rays only: equal along depth (a fixed-depth width ray), or along width when the axis is not the
+    # graph's but the exponent's (a bias at depth^-1/2 on a width-only graph)
+    assert join_scaled([Law.DIFFUSE, Law.MEAN], [big, Mono.of(width=-1)], axes) is Law.MEAN
+    assert join_scaled([Law.DIFFUSE, Law.MEAN], [big, Mono.of(depth=Fraction(-1, 2))], {"width"}) is Law.MEAN
+    # dominated on every ray, but by less than a diffuse law's O(1/n) mean share along the width
+    assert join_scaled([Law.DIFFUSE, Law.MEAN], [big, Mono.of(width=Fraction(-1, 4), depth=-1)], axes) is Law.MEAN
 
     piecewise_big = mono_max((Mono.of(width=1), Mono.of(depth=1)))
-    assert join_scaled([Law.DIFFUSE, Law.MEAN], [piecewise_big, big]) is Law.DIFFUSE
+    assert join_scaled([Law.DIFFUSE, Law.MEAN], [piecewise_big, big], axes) is Law.DIFFUSE
 
     crossing = mono_max((Mono.of(width=2), Mono.of(depth=-1)))
-    assert join_scaled([Law.DIFFUSE, Law.MEAN], [piecewise_big, crossing]) is Law.MEAN
+    assert join_scaled([Law.DIFFUSE, Law.MEAN], [piecewise_big, crossing], axes) is Law.MEAN
 
     equivalent_envelope = Envelope(((big,),))
-    assert join_scaled([Law.DIFFUSE, Law.MEAN], [equivalent_envelope, big]) is Law.MEAN
+    assert join_scaled([Law.DIFFUSE, Law.MEAN], [equivalent_envelope, big], axes) is Law.MEAN
+
+
+@pytest.mark.parametrize("init, law", [(Mono.of(depth=Fraction(-1, 2)), Law.MEAN), (None, Law.UNKNOWN)])
+def test_a_bias_below_the_input_on_some_rays_only_still_joins(init, law):
+    """A bias at depth^-1/2 on a width-only graph is not dominated (at a fixed depth its mean share, measured 0.18 at
+    n = 256 and 0.20 at n = 4096 for L = 4, stays): a drawn one makes the sum a mean, a zero-init one may stay 0."""
+    g = Graph()
+    x = g.input("x", g.dim("width", width=1), encoding="dense")
+    y = g.bias(x, "b", zero_init=init is None)
+    g.loss(y, CROSS_ENTROPY)
+    scale = Mono.of(depth=Fraction(-1, 2))
+    assert input_laws(g, {n: Mono() for n in g.tensors}, None, {"b": scale}, Assumptions(), None,
+                      {"b": init})[y.name] is law
 
 
 def test_dominated_mean_write_does_not_change_a_growing_diffuse_stream():
@@ -916,10 +937,14 @@ def test_normalized_residual_capture_uses_difference_and_learned_step_scale():
         input_laws(g, {name: Mono() for name in g.tensors})
 
 
-@pytest.mark.parametrize("step", [Mono.of(width=-1), Mono()])
-def test_normalized_residual_drops_a_dominated_write_and_its_premises(step):
-    """A write dominated by the stream (step below Theta(1)) is not among the law's uses, so its premises drop; the
-    executed op agrees: a mean write's share of the output vanishes with the width when dominated, not when leading."""
+@pytest.mark.parametrize("step, alpha, dominated", [
+    (Mono.of(width=-1, depth=-1), lambda n: 1 / (4 * n), True),
+    (Mono(), lambda n: 0.5, False),
+    (Mono.of(depth=-1), lambda n: 1 / 4, False),     # below the stream along depth only: at a fixed depth it leads
+])
+def test_normalized_residual_drops_a_dominated_write_and_its_premises(step, alpha, dominated):
+    """A write below the stream on every ray is not among the law's uses, so its premises drop; the executed op
+    agrees: a mean write's share of the output vanishes with the width when dominated, not when leading on a ray."""
     from tensor_engine.torch_ops import normalized_residual
     g = Graph()
     width = g.dim("width", width=1)
@@ -933,18 +958,17 @@ def test_normalized_residual_drops_a_dominated_write_and_its_premises(step):
                       Assumptions(capture_joint_law="independent"), stated, {"step": step, "W": Mono()})
     assert laws["write_in"] is Law.DIFFUSE and stated["write_in"] == JOINT
     assert laws["stream"] is Law.DIFFUSE
-    assert stated["stream"] == (() if step == Mono.of(width=-1) else JOINT)
+    assert stated["stream"] == (() if dominated else JOINT)
 
     torch.manual_seed(0)
     shares = []
     for n in (256, 4096):
         s = torch.randn(2048, n)
         b = torch.nn.functional.gelu(torch.randn(2048, n))     # a mean-carrying write, E gelu(z) = 0.28
-        alpha = torch.full((n,), 1 / n if step == Mono.of(width=-1) else 0.5)
-        y = normalized_residual(s, b, alpha)
+        y = normalized_residual(s, b, torch.full((n,), alpha(n)))
         shares.append(abs(float(y.mean() / y.square().mean().sqrt())))
-    # dominated: 0.28 / n plus sampling noise below 1e-3; leading: about 0.14 / 0.6
-    assert max(shares) < 0.01 if step == Mono.of(width=-1) else min(shares) > 0.1
+    # dominated: 0.07 / n plus sampling noise below 1e-3; leading: 0.07 / 0.77 at alpha 1/4, 0.14 / 0.6 at 1/2
+    assert max(shares) < 0.01 if dominated else min(shares) > 0.05
 
 
 def test_stream_map_uses_only_the_map_it_executes():
