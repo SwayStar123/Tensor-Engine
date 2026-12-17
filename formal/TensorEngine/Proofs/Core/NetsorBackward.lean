@@ -40,7 +40,7 @@ theorem Prog.bwd_first (hU : p.unshared = true) (hG : p.Good) {j : ℕ} (hj : p.
     simp only [Prog.denote, Tape.denote, hst, hins]
   have hlt : p.instrs[j].mat < p.mats.length := Prog.unshared_mat hU j hjl
   by_cases htv : t < p.vectors μ
-  · have := (Prog.vec_stage (μ := μ) htv).2.2
+  · have := Prog.vec_mat (μ := μ) htv
     rw [hm] at this
     omega
   by_cases htf : t < p.vectors μ + p.forward
@@ -182,7 +182,7 @@ theorem Prog.base_lead (h : p.Env μ) {s : ℕ} (hs : p.vectors μ + p.forward +
 theorem Prog.cot_pos (h : p.Env μ) {s : ℕ} (hs : p.vectors μ + p.forward + μ.dOut ≤ s) (hsK : s ≤ (p.denote μ).K)
     {ok : ℕ → Bool}
     (hok : ∀ j, ok j = true → p.gStage μ.dOut j < s ∧ 0 < (p.denote μ).pivotStar (p.gStage μ.dOut j)) {e : Expr}
-    (he : e.cot p.params.length p.vecs.length p.forward ok = true) {c : ℝ} (hc : c ≠ 0) :
+    (he : e.cot p.params.length p.vecs.length p.zeroVec p.forward ok = true) {c : ℝ} (hc : c ≠ 0) :
     0 < ∫ ξ, (c * (p.lower μ.dOut e).eval μ (coord ((p.denote μ).row s ξ))
         (coord fun c : Fin s => pg ((p.denote μ).star s) 4 c c) 0) *
       (c * (p.lower μ.dOut e).eval μ (coord ((p.denote μ).row s ξ))
@@ -194,9 +194,9 @@ theorem Prog.cot_pos (h : p.Env μ) {s : ℕ} (hs : p.vectors μ + p.forward + �
     have hba : ∀ j < p.forward, p.gStage μ.dOut j < s := fun j hj => by
       simp only [Prog.gStage, if_pos hj, Prog.vectors] at hs ⊢
       omega
-    obtain ⟨w, hw, hev⟩ := Prog.lin (a := s) h.kappa le_rfl hba
+    obtain ⟨w, hw, hev⟩ := Prog.lin (a := s) h.unshared h.kappa le_rfl hba
       (by simp only [Prog.vectors] at hs; omega)
-      (fun t ht => Prog.pivot_pos h.unshared h.gaussFwd h.kappa t ht) (fun ξ c => coord ((p.denote μ).row s ξ) c)
+      (Prog.pivot_pos h.unshared h.gaussFwd h.kappa) (fun ξ c => coord ((p.denote μ).row s ξ) c)
       (fun ξ c hc => p.denote_own h.unshared hc ξ) (e := x) (by simpa [Expr.gauss] using he.2)
     have := Lead.vjp_pos ht k hw hc
     simpa only [Prog.lower, Term.eval, hev] using this
@@ -254,7 +254,7 @@ theorem Prog.bwd_pivot (h : p.Env μ) : ∀ j, p.bwdOk j = true →
   rw [hpiv]
   refine Real.sqrt_pos.2 ?_
   have hsc' : sc0 < p.params.length := by simpa [hii] using hsc
-  have hcot' : e0.cot p.params.length p.vecs.length p.forward
+  have hcot' : e0.cot p.params.length p.vecs.length p.zeroVec p.forward
       (fun j' => if j' < j then p.bwdOk j' else false) = true := by simpa [hii] using hcot
   refine lt_of_lt_of_eq (Prog.cot_pos h hs hsK hok hcot' (c := μ.κ sc0) (h.kappa sc0 hsc')) ?_
   unfold gramG
@@ -275,9 +275,10 @@ theorem Prog.bwdHom_ok {j : ℕ} (h : p.bwdHom j = true) : p.bwdOk j = true := b
 
 /-- A marked op's input tensor and the row its backward call returns. -/
 theorem Prog.bwdMarked_row {g : Cert.GOp} (h : p.bwdMarked g = true) :
-    p.homog p.forward = true ∧ p.readout.homog p.forward = true ∧ ∃ t r, g.ins = [t] ∧
+    p.homog p.forward = true ∧ (p.readout.init p.zeroVec).homog p.forward = true ∧ ∃ t r, g.ins = [t] ∧
       p.rows.find? (fun r => r.tensor == t && r.backward) = some r ∧
-      ((∃ j, r.expr = .g j ∧ p.bwdHom j = true) ∨ ∃ k, r.expr = .mul (.c k) .seed ∧ k < p.params.length) := by
+      ((∃ j, r.expr.init p.zeroVec = .g j ∧ p.bwdHom j = true) ∨
+        ∃ k, r.expr.init p.zeroVec = .mul (.c k) .seed ∧ k < p.params.length) := by
   unfold Prog.bwdMarked at h
   rw [Bool.and_eq_true, Bool.and_eq_true] at h
   obtain ⟨⟨hh, hro⟩, h⟩ := h
@@ -285,24 +286,24 @@ theorem Prog.bwdMarked_row {g : Cert.GOp} (h : p.bwdMarked g = true) :
   rcases hins : g.ins with _ | ⟨t, _ | ⟨t', ts⟩⟩ <;> rcases hpar : g.param with _ | q <;> simp [hins, hpar] at h
   rcases hfind : p.rows.find? (fun r => r.tensor == t && r.backward) with _ | r
   · simp [hfind] at h
-  rw [hfind] at h
-  obtain ⟨tn, bw, ex⟩ := r
+  rw [hfind, Option.map_some] at h
+  generalize he : r.expr.init p.zeroVec = ex at h
   rcases ex with j | i | q | ⟨k, e⟩ | ⟨k, dy, x⟩ | ⟨a, b⟩ | ⟨a, b⟩ | _
-  · refine ⟨t, ⟨tn, bw, .g j⟩, rfl, hfind, Or.inl ⟨j, rfl, ?_⟩⟩
+  · refine ⟨t, r, rfl, hfind, Or.inl ⟨j, he, ?_⟩⟩
     simp only [Bool.and_eq_true] at h
     exact h.1
   all_goals try (simp at h; done)
   rcases a with _ | _ | q | _ <;> rcases b with _ | _ | _ | _ | _ | _ | _ | _ <;> simp at h
-  refine ⟨t, ⟨tn, bw, .mul (.c q) .seed⟩, rfl, hfind, Or.inr ⟨q, rfl, ?_⟩⟩
-  exact h.1
+  exact ⟨t, r, rfl, hfind, Or.inr ⟨q, he, h.1⟩⟩
 
 /-- The compiled op `g`'s input tensor and its backward-call row, if the backward pass marks the op. -/
 theorem bwdLimitOps_row {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
     (hi : (limitOps c .backward)[i]? = some true) :
     p.unshared = true ∧ p.kinkFree = true ∧ p.homog p.forward = true ∧
-      p.readout.homog p.forward = true ∧ ∃ g t r, c.ops[i]? = some g ∧ g.ins = [t] ∧
+      (p.readout.init p.zeroVec).homog p.forward = true ∧ ∃ g t r, c.ops[i]? = some g ∧ g.ins = [t] ∧
       p.rows.find? (fun r => r.tensor == t && r.backward) = some r ∧
-      ((∃ j, r.expr = .g j ∧ p.bwdHom j = true) ∨ ∃ k, r.expr = .mul (.c k) .seed ∧ k < p.params.length) := by
+      ((∃ j, r.expr.init p.zeroVec = .g j ∧ p.bwdHom j = true) ∨
+        ∃ k, r.expr.init p.zeroVec = .mul (.c k) .seed ∧ k < p.params.length) := by
   have hrow : (limitOps c .backward)[i]? = some true := hi
   simp only [limitOps, Prog.limitOps, hc] at hrow
   split_ifs at hrow with hup
@@ -357,6 +358,10 @@ theorem bwdLimitOps_cv {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
   case pos =>
     have hfl := Prog.unshared_forward hU
     have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length μ.dOut hfl
+    have hlim : ∀ (ξ : Fin (p.denote μ).K → ℝ) (m : Fin ((p.denote μ).K + 1) → ℝ),
+        p.rowMap μ r.expr m ((p.denote μ).row (p.denote μ).K ξ) =
+          p.rowMap μ (r.expr.init p.zeroVec) m ((p.denote μ).row (p.denote μ).K ξ) := fun ξ _ =>
+      (p.rowMap_init μ (fun i hi => Prog.row_zero hU hi ξ) _).symm
     rcases hrow with ⟨j, hj, hok⟩ | ⟨k, hk, hkl⟩
     · obtain ⟨hfw, hjl, hpos⟩ := Prog.bwd_pivot env j (Prog.bwdHom_ok hok)
       have hv : p.vectors μ = p.vecs.length + μ.dOut := rfl
@@ -367,7 +372,7 @@ theorem bwdLimitOps_cv {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
         (K := (p.denote μ).K) (Tape.phiPB hℓ) le_rfl ⟨p.gStage μ.dOut j, hjK⟩
         (by rw [Spec.pg_diag _ hjK]; exact hpos.ne')
       have := Lead.sq_pos (c := 1) hl one_ne_zero
-      rw [hj]
+      simp only [hlim, hj]
       refine lt_of_lt_of_eq this (integral_congr_ae (ae_of_all _ fun ξ => ?_))
       simp only [Prog.rowMap, Prog.lower, Term.eval, one_mul, coord, hjK, dite_true]
     · have hs : p.vectors μ + p.forward + μ.dOut ≤ (p.denote μ).K := by
@@ -380,7 +385,7 @@ theorem bwdLimitOps_cv {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
         simp only [coord, hy, dite_true]
         exact Prog.mstar_y hU env.good.readout env.vjpFree r.2)
       have := Lead.sq_pos ht (hκ k hkl)
-      rw [hk]
+      simp only [hlim, hk]
       refine lt_of_lt_of_eq this (integral_congr_ae (ae_of_all _ fun ξ => ?_))
       simp only [Prog.rowMap, Prog.lower, Term.eval]
 

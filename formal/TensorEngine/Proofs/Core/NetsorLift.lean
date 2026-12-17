@@ -49,7 +49,7 @@ theorem Prog.gainK_atoms (p : Prog) (e : ℕ → ℝ) (j : ℕ) : p.gainK e j = 
 /-- **The logits' gain is its base constants' product** (`Prog.logitAtoms`): the factor `bwdLimitOps_lift_bounded`
     bounds. -/
 theorem Prog.logit_atoms (p : Prog) (e : ℕ → ℝ) :
-    e p.scale * p.readout.facK e (p.gainK e) = (p.logitAtoms.map e).prod := by
+    e p.scale * (p.readout.init p.zeroVec).facK e (p.gainK e) = (p.logitAtoms.map e).prod := by
   rw [Prog.logitAtoms, List.map_cons, List.prod_cons, Expr.facK_atoms e (p.gainK_atoms e)]
 
 theorem prod_rpow {b : ℝ} (hb : 0 < b) (d : ℕ → ℝ) :

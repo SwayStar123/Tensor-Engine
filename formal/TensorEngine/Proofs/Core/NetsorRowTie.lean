@@ -955,12 +955,13 @@ theorem row_tie_gain {t : String} (hc : compile c = .ok p) (ht : p.tie c = true)
 
 /-- **The row tie on the marked ops.** Each op `limitOps` marks backward has a chain row, so `row_tie_gain` applies. -/
 theorem row_tie_marked {i : ℕ} (hc : compile c = .ok p) (ht : p.tie c = true) (hi : (limitOps c .backward)[i]? = some true)
-    (hr : ∀ g, c.ops[i]? = some g → ∀ t ∈ g.ins, Reads c t) (y : ℕ → ℝ) (n : ℕ) :
+    (hz : p.zvecs = []) (hr : ∀ g, c.ops[i]? = some g → ∀ t ∈ g.ins, Reads c t) (y : ℕ → ℝ) (n : ℕ) :
     ∃ g t row f, c.ops[i]? = some g ∧ g.ins = [t] ∧
       p.rows.find? (fun r => r.tensor == t && r.backward) = some row ∧ bwdForm c t = some f ∧
       ((max n 1 : ℕ) : ℝ) ^ (evalR f y - evalR f (solved c)) =
         row.expr.facK (gaugeGain c p y n) (p.gainK (gaugeGain c p y n)) := by
   obtain ⟨-, -, -, -, g, t, row, hg, hin, hfind, hrow⟩ := bwdLimitOps_row hc hi
+  rw [Expr.init_id (p.zeroVec_nil hz)] at hrow
   have hch : Chain p row.expr := by
     rcases hrow with ⟨j, he, hj⟩ | ⟨k, he, -⟩
     · rw [he]

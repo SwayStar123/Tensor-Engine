@@ -416,6 +416,18 @@ theorem Prog.zcol_eval (hz : ∀ i, p.zeroVec i = true → u i = 0) {e : Expr} (
   match e, h with
   | .mul (.c _) (.v i), h => simp [Prog.lower, Term.eval, hz i h]
 
+theorem Expr.zcol_false {z : ℕ → Bool} (hz : ∀ i, z i = false) (e : Expr) : e.zcol z = false := by
+  unfold Expr.zcol
+  split <;> simp [hz]
+
+/-- With no zero vector, the init view is the identity. -/
+theorem Expr.init_id {z : ℕ → Bool} (hz : ∀ i, z i = false) : ∀ e : Expr, e.init z = e
+  | .add a b => by simp [Expr.init, Expr.zcol_false hz, Expr.init_id hz a, Expr.init_id hz b]
+  | .mul a b => by simp [Expr.init, Expr.zcol_false hz, Expr.init_id hz a, Expr.init_id hz b]
+  | .act _ e | .map _ e => by simp [Expr.init, Expr.init_id hz e]
+  | .vjp _ d x => by simp [Expr.init, Expr.init_id hz d, Expr.init_id hz x]
+  | .g _ | .v _ | .c _ | .seed | .lit _ | .mom _ => rfl
+
 /-- A row read where the zero vectors' coordinates are 0 is its init view's (`Expr.init`). -/
 theorem Prog.lower_init (hz : ∀ i, p.zeroVec i = true → u i = 0) :
     ∀ e : Expr, (p.lower d (e.init p.zeroVec)).eval μ u m r = (p.lower d e).eval μ u m r
