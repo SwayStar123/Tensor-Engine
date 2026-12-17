@@ -2,7 +2,8 @@
 output its `executes_as` kernel does, on every op of a kind with a term in `defn_corpus`'s graphs, at float64
 (rounding of a different summation order only: 1e-12 of the output's scale); and, on ops with two position axes, a
 repeated dim, a zero divisor or embedding options (`ADVERSARIAL`), the same value and `axis_links` against the executed
-op; a default reduction over a channel-first layout is refused (`REFUSING`; the plants cover the other refusals)."""
+op; a default reduction over a channel-first layout is refused (`REFUSING`; the plants cover the other refusals); a
+callable constant grows as its stated scale."""
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -11,7 +12,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from tensor_engine.defn.run import interpret
-from tensor_engine.defn.term import Draw, walk
+from tensor_engine.defn.term import Const, Draw, walk
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Dim
 from tensor_engine.primitives import of
@@ -66,8 +67,19 @@ def test_term_runs_as_its_kernel(make, base, inputs):
             for i, (a, b) in enumerate(zip(by_term, by_kernel)):
                 torch.testing.assert_close(a, b, rtol=0, atol=1e-12, msg=lambda m, i=i, op=op: (
                     f"{op.kind} {op.output.name} input {i} gradient: {m}"))
+        _constant_scales_hold(defn, ctx, g)
         checked += 1
     assert checked, "the model ran no op of a kind with a term"
+
+
+def _constant_scales_hold(defn, ctx, g):
+    """A callable constant's stated growth (`term.Const.scale`, which `defn.accumulate` reads gains off) is its value's
+    from the base shape to every scaling axis at 16."""
+    ratios = {axis: 16 for axis in g.scaling_axes}
+    grown = replace(ctx, ratios=ratios, size=lambda dim: dim.size.count(ratios, ctx.size(dim)))
+    for t in walk(defn.out):
+        if isinstance(t, Const) and t.scale is not None:
+            assert t.resolve(grown) / t.resolve(ctx) == pytest.approx(t.scale.factor(ratios), rel=1e-12), t
 
 
 def test_a_fold_of_a_write_runs_as_the_residual_kernel():

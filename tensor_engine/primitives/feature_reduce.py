@@ -237,7 +237,7 @@ class FeatureReduce(Primitive):
             return total * ctx.factor(op) * scale(ctx)
         y = term.co("mul", y, term.Fac())
         if op.attrs["operation"] == "mean":
-            y = term.co("mul", y, term.Const((), scale, scale=ONE))      # the executed count over its declared one
+            y = term.co("mul", y, term.Const((), scale, scale=ONE))      # the declared count over the executed one
         return term.Defn(y, execute)
 
     def predict(self, op, xs, ctx):

@@ -25,7 +25,7 @@ def coherence(t):
 
 
 def _statistic(t):
-    """A statistic broadcast through a unary chain or plus terms constant along its summed labels (a sink's)."""
+    """A statistic broadcast through a unary chain, or plus terms constant along its summed labels."""
     if isinstance(t, Red):
         return t
     if isinstance(t, Co) and len(t.args) == 1:
@@ -48,6 +48,8 @@ def _entry(t, leaf):
         return ONE
     if isinstance(t, (Stop, Move)) and len(t.operands) == 1:
         return _entry(t.operands[0], leaf)
+    if isinstance(t, diff.Transpose) and isinstance(t.source, Move) and isinstance(t.source.ix, Radix):     # a regroup
+        return _entry(t.grad, leaf)
     if isinstance(t, Co) and t.fn in ("mul", "div") or isinstance(t, Ein) and not summed(t):     # a product
         parts = [_entry(a, leaf) for a in t.operands]
         if None not in parts:
@@ -71,20 +73,26 @@ def _value(t, site, scale, leaf):
     return None
 
 
-def product_gain(root: Term, site: Term, length: Mono, out: Mono, leaf) -> Mono | None:
+def product_gain(root: Term, site: Term, out: Mono, leaf) -> Mono | None:
     """A linear sum's |result| / |term| read off the scale ``out`` of ``root`` and its leaves' (``leaf``): a
-    contraction of leaf products or a sum or mean of one, ``root`` being it times leaves; None for any other term."""
+    contraction of leaf products, a sum or mean of one, or a transpose summing copies of one, ``root`` being it times
+    leaves; None for any other term."""
+    divisor = ONE
     if isinstance(site, Red) and site.how in ("sum", "mean"):
-        summand, mean = _entry(site.arg, leaf), site.how == "mean"
+        summand = _entry(site.arg, leaf)
+        if site.how == "mean":
+            divisor = counts.length(site, masked=False)
     elif isinstance(site, Ein):
         parts = [_entry(a, leaf) for a in site.args]
-        summand, mean = None if None in parts else sum(parts, ONE), False
+        summand = None if None in parts else sum(parts, ONE)
+    elif isinstance(site, diff.Transpose):
+        summand = _entry(site.grad, leaf)
     else:
         return None
     value = _value(root, site, out, leaf)
     if summand is None or value is None:
         return None
-    return value + (length if mean else ONE) - summand
+    return value + divisor - summand
 
 
 def _order(root):
@@ -130,7 +138,7 @@ class Gradient:
         if isinstance(self.target, Rec):
             return "state gradient"
         if isinstance(self.target, Fold):
-            return f"{self.target.name} gradient"
+            return f"{self.target.name or 'stream'} gradient"
         if self.statistic:
             x = self.statistic.arg
             if isinstance(x, Co) and x.fn == "sq":
@@ -165,7 +173,7 @@ def gradients(defn: Defn, formed, trained):
             if isinstance(t, diff.Transpose) and isinstance(t.source, Move):
                 ix = t.source.ix
                 if isinstance(ix, Bc) and ix.extent != 1:       # the transpose sums the copies
-                    (peers if ix.axis == ix.extent else copies)[ix.axis] = t.source
+                    (peers if ix.axis == ix.extent else copies)[ix.axis] = t
             if not isinstance(t, diff.Differential):
                 continue
             labels = summed(t)
@@ -179,7 +187,10 @@ def gradients(defn: Defn, formed, trained):
             if group:
                 lengths = [lab.count if lab.count is not None or lab.dim is None else lab.dim.size for lab in group]
                 length = None if None in lengths else sum(lengths, ONE)
-                yield Gradient(i, next(iter(group.values())), tuple(group), length)
+                transposes = set(group.values())
+                first = next(iter(group.values()))
+                yield Gradient(i, first.source, tuple(group), length,
+                               sum=first if len(transposes) == 1 else None, root=adj)
 
 
 def sites(primitive, op, d, defn, formed):

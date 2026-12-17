@@ -35,6 +35,7 @@ from tensor_engine.primitives.score_bias import conformance_graph as score_bias_
 from tensor_engine.primitives.route import BALANCED_EXPOSURE, SPREAD_ROUTING, UNCORRELATED_MEMBERS, moe_block
 from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE, conformance_graph as shortconv_graph
 from tests import bands
+from tests.derivation_grid import GRAPHS
 from tests.cached import cache, copied
 
 pytestmark = pytest.mark.torch_threads(1)    # small matrices: intra-op threads only add contention
@@ -660,7 +661,20 @@ N = Mono.of(experts=1, granularity=1)
 TR, STRUCTURAL = (TRAINED_GAIN_READING,), ()
 NORMALISED = (UNCORRELATED_WRITES, NORMALIZED_STREAM_TRANSPORT)
 MIXED = (PRODUCT_CHANGE_MOMENTS, ORTHOGONAL_TERMS)      # stated at the mix, which its gains are read off
+def copied_hidden(how):
+    """x -> W_in -> its hidden h copied over n (width) -> the copies' sum or mean -> W_out."""
+    g = Graph()
+    n, d = g.dim("n", width=1), g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in")
+    copies = g.expand(h, (n, d), "copies", new=(0,))
+    g.loss(g.linear(g.feature_reduce(copies, n, d, how, how, (-2,), False), g.dim("out"), "W_out"))
+    return g
+
+
 HAND = {
+    "expand-init": ("expand", lambda: copied_hidden("sum"), "copies", "init", [("copies gradient", W, W, STRUCTURAL)]),
+    "expand-init, mean": ("expand", lambda: copied_hidden("mean"), "copies", "init",
+                          [("copies gradient", W, W, STRUCTURAL)]),
     "mix": ("mix", mixed, "mix", "training", [
         ("forward", W, W, MIXED + TR), ("input 0 gradient", ONE, ONE, MIXED + TR),
         ("input 1 gradient", ONE, ONE, MIXED + TR)]),
@@ -725,6 +739,8 @@ def test_declared_sums_by_hand(case):
     """Each declared sum's K, gain and the assumptions it rests on, derived by hand (exponents; `rules.sum_gains`:
     K / 2 independent, K aligned; a forward product sum's gain is the output's trained scale over a term's):
 
+    * expand at init: h's copies are identical, so their gradients, each the cotangent's entry, add coherently over
+      the n copies (K), whether the copies are summed or averaged.
     * mix: sum_i w_i x_i over n (grows): the trained output n^(1/2) w x over a term w x gives n (its init reading,
       orthogonal terms from different random maps, is K / 2); the weights' gradient sums g x over the values' rest m
       (fixed), the values' gradient sum_k w_ik g_k over the k targets (fixed).
@@ -772,6 +788,23 @@ def test_declared_sums_by_hand(case):
         assert d.trained(op.inputs[0].name) == d.trained(op.inputs[1].name) == ONE
     expected = [(what, length, gain(d) if callable(gain) else gain, assumes) for what, length, gain, assumes in expected]
     assert [(s.what, s.length, s.gain, s.assumes) for s in of(op).accumulations(op, d)] == expected
+
+
+@pytest.mark.parametrize("name", sorted(GRAPHS))
+def test_term_read_gains_lie_between_independent_and_aligned(name):
+    """On the grid's graphs, at the training and the init gradient scale, every sum of a kind whose sums its term
+    declares (`Primitive.sum_rule`) has K / 2 <= gain <= K; at init a copies gradient is K exactly where its copies are
+    read coherent (`Derivation.copy_sites`), else K / 2."""
+    for scale in ("training", "init"):
+        d = _derived(GRAPHS[name](), scale)
+        coherent = d.copy_sites[0]
+        for op in d.graph.ops:
+            if of(op).sums is not Sums.DECLARED or type(of(op)).sum_rule is not Primitive.sum_rule:
+                continue
+            for s in of(op).accumulations(op, d):
+                assert (s.length / 2).le(s.gain) and s.gain.le(s.length), (scale, op.output.name, s)
+                if scale == "init" and s.what == "copies gradient":
+                    assert s.gain == s.length / (1 if op.output.name in coherent else 2), (op.output.name, s)
 
 
 @copied
