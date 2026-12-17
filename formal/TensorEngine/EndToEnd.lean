@@ -8,7 +8,6 @@
    Built on the checker (`Core/Chain.lean`), the NETSOR compiler (`Core/Netsor.lean`) and its semantics
    (`Proofs/Core/Netsor{Sound,Train}.lean`); every definition here is new. -/
 import TensorEngine.Proofs.Core.NetsorLift
-import TensorEngine.Proofs.Core.NetsorTrainPivots
 import TensorEngine.Proofs.Core.Witness
 
 open MeasureTheory Filter Topology TensorEngine.Programs TensorEngine.Rate
