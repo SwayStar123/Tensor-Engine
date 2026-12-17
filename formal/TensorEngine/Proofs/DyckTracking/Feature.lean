@@ -104,8 +104,8 @@ lemma Link.tjet {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (ht : Lin
       (t = k → ∀ u a θ, Γ u a θ = 0) := by
   by_cases htk : t < k
   · obtain ⟨S, Γ, A, d, e, hA, hd, hB, hT, hS⟩ := hb.gate_tjet h (htk.trans hk)
-    refine ⟨S, fun u => Γ (GenX.restrRow htk.le u), A, d, e, hA, hd, fun i => hB i k htk.le hk.le, fun c ρ hρ hρ1 hc => ?_,
-      fun u v huv => hS _ _ fun i hi => ?_, fun he => absurd he htk.ne⟩
+    refine ⟨S, fun u => Γ (GenX.restrRow htk.le u), A, d, e, hA, hd, fun i => hB i k htk.le hk.le,
+      fun c ρ hρ hρ1 hc => ?_, fun u v huv => hS _ _ fun i hi => ?_, fun he => absurd he htk.ne⟩
     · refine (hT c ρ hρ hρ1 hc).comp hρ.le _ (GenX.measurable_restrRow _) (norm_restrRow_le htk.le) fun u => ?_
       funext θ
       simp [feature, htk]

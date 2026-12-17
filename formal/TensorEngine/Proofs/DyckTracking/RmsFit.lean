@@ -62,7 +62,7 @@ lemma rms_fitted {ι : Type} (N : ι → PosProfile Bool) {ρ : ι → ℝ} (h1 
   refine ⟨rms_admissible, Or.inl polyMaps, ⟨fun a b h => absurd h (by
       rw [Subsingleton.elim a b]
       exact lt_irrefl _),
-    fun l j hj => by interval_cases j <;> simp [rmsFit], fun i => ⟨one_pos, le_rfl⟩,
+    fun l j hj => by interval_cases j <;> simp [rmsFit],
     fun i => by
       show 1 ≤ 1 * ρ i
       linarith [h1 i], rms_boxes N, fun j hj => (hΓ j hj).1, fun j hj => (hΓ j hj).2.1, fun j hj => (hΓ j hj).2.2⟩,

@@ -70,7 +70,7 @@ lemma fbFit_jets {ι : Type} {U : Usage C M L} (N : ι → PosProfile C) {r : ι
     · exact ⟨fun _ _ _ => 0, fun hj' => absurd hj' hj⟩
   choose Γ hΓ using H
   have hd := fbFit_distinct (U := U) (K := K) N r a tt Γ
-  exact ⟨Γ, hd.2.2.2.2.2, fun l j hj => ⟨hd.2.2.2.1 l j hj, hd.2.2.2.2.1 l j hj⟩, hb.pos,
+  exact ⟨Γ, hd.2.2.2.2.2, fun l j hj => ⟨hd.2.2.2.1 l j hj, hd.2.2.2.2.1 l j hj⟩,
     fun i => by
       simp only [fbFit]
       rw [mul_div_cancel₀ _ (hb.pos i).1.ne']
@@ -230,7 +230,7 @@ theorem fb_bad {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h : Admis
   have hcapP (k : ℕ) (hk : k < K) : σs.τ L * stepPoly (D.withB B c) ch.bounds ⟨k, hk⟩ i ≤ 1 :=
     (mul_le_mul_of_nonneg_left (hstep ch hσ i k hk) hT0).trans hcapτ
   let reg : Region U K ⊤ := ⟨N i, fun _ _ _ _ => le_top⟩
-  obtain ⟨thr, ε', Ens, S, hprob⟩ := hK ch hσ i reg rfl hν hsz (σs.τ L) Cm cm ω σs hTlow hcapP hεr hεr le_rfl
+  obtain ⟨thr, ε', Ens, S, hprob⟩ := hK ch hσ i reg rfl hν hsz (σs.τ L) Cm cm ω σs hTlow hcapP hεr le_rfl
     (hw i).1 hmapi
   have hmeas : Measurable (F i) := (hFJ i).1
   rw [on_matrices h a reg (F i) hmeas]

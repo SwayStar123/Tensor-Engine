@@ -92,8 +92,8 @@ lemma dead_row (ht : Link U k t) (h : Admissible U K) (hk : k < K) (x : Sample U
   rw [← hi, hh]
   simp
 
-lemma null_fiber (h : Admissible U K) (hk : k < K) (i : Region U K R) (hj : Jetted U K (fun _ : Unit => i.val)) {f : Row (k+1) → ℝ}
-    (hz : f =ᵐ[laws U K R (k+1) i] 0) :
+lemma null_fiber (h : Admissible U K) (hk : k < K) (i : Region U K R) (hj : Jetted U K (fun _ : Unit => i.val))
+    {f : Row (k+1) → ℝ} (hz : f =ᵐ[laws U K R (k+1) i] 0) :
     ∀ᵐ u ∂laws U K R k i, ∀ᵐ z ∂γ, f (extend (meanAt U i.val k) (scale i k) (u,z)) = 0 := by
   obtain ⟨_,_,_,_,_,-,-,-,-,hs⟩ := point_step h hj hk
   have hn : laws U K R (k+1) i = ((laws U K R k i).prod γ).map (extend (meanAt U i.val k) (scale i k)) :=

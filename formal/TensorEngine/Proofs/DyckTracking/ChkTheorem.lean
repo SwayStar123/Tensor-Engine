@@ -215,7 +215,7 @@ forward schedule and with `εc` times every step polynomial at most one, the `Ch
 `εc` and the good event fails with probability at most `K_s / ν^s`. The step polynomials of every chain of constants
 `σ` are at most `Zp ρ^Ep`, with `32 Ep ≤ c₀` and `Zp^32 ≤ C₀`, so at most `ν^(1/16)` in that range. -/
 theorem chk_rate (hF : E.Fitted K) (h1 : ∀ m, 1 ≤ E.ρ m) (hρ : ∀ m, size U K (N m) ≤ E.ρ m)
-    (H : Population U N E.ρ K) {r : ι → ℝ} (hI : InactiveRadius U K N r) (σ : Fin (K + 1) → FitData.PkgBounds L) :
+    (H : Population U N E.ρ K) (hI : InactiveRadius U K N E.rθ) (σ : Fin (K + 1) → FitData.PkgBounds L) :
     ∃ (c₀ : ℕ) (C₀ : ℝ) (Zp : ℝ) (Ep : ℕ), 0 < c₀ ∧ 1 ≤ C₀ ∧ 0 ≤ Zp ∧ 32 * Ep ≤ c₀ ∧ Zp ^ 32 ≤ C₀ ∧
       (∀ ch : Chains E K R, ch.bounds = σ → ∀ (ix : ι) (k : ℕ) (hk : k < K),
         stepPoly E ch.bounds ⟨k, hk⟩ ix ≤ Zp * E.ρ ix ^ Ep) ∧
@@ -224,7 +224,6 @@ theorem chk_rate (hF : E.Fitted K) (h1 : ∀ m, 1 ≤ E.ρ m) (hρ : ∀ m, size
         ∀ (εc : ℝ) (Cm : Fin L → ℝ) (cm : Fin L → ℕ) (ω : Fin L → ℝ → ℝ)
           (σs : Sched U ((least i : ℝ) ^ (-(3 / 8) : ℝ)) (E.ρ ix) Cm cm ω),
           (least i : ℝ) ^ (-(3 / 8) : ℝ) ≤ εc → (∀ (k : ℕ) (hk : k < K), εc * stepPoly E ch.bounds ⟨k, hk⟩ ix ≤ 1) →
-          εc ≤ r ix →
           εc ≤ E.rθ ix → σs.τ L ≤ εc → MomentSlot K R E ch ix Cm cm → MapModulus U (N ix) (E.rθ ix) ω →
           ∃ (thr ε' : ℕ → TestIdx L → ℕ → ℝ) (Ens : ℕ → Finset (ℕ × ℝ)),
             ChkSetup ch i ix ((least i : ℝ) ^ (-(3 / 8) : ℝ)) εc thr ε' (EnergyOk Ens) ∧
@@ -242,7 +241,7 @@ theorem chk_rate (hF : E.Fitted K) (h1 : ∀ m, 1 ≤ E.ρ m) (hρ : ∀ m, size
   have hc0 : 0 < 512 * (E₂ + E₃ + Ze + 1) := Nat.mul_pos (by norm_num) (Nat.succ_pos _)
   refine ⟨512 * (E₂ + E₃ + Ze + 1), max 1 (Zc ^ 32), Zc, Ze, hc0, le_max_left _ _, hZ0, by omega, le_max_right _ _,
     fun ch hch ix k hk => ?_, fun s =>
-    ⟨failConst L p K (s + 1) α δ rm, fun ch hch ix i hix hν2 hsize εc Cm cm ω σs hε0 hcapP hεr hrθ hcap hmom hmap => ?_⟩⟩
+    ⟨failConst L p K (s + 1) α δ rm, fun ch hch ix i hix hν2 hsize εc Cm cm ω σs hε0 hcapP hrθ hcap hmom hmap => ?_⟩⟩
   · subst hch
     exact (stepPoly_le h1 hB (hV ix) ch.bounds ⟨k, hk⟩ ix).trans ((le_abs_self _).trans (hZ ix))
   subst hch
@@ -262,7 +261,7 @@ theorem chk_rate (hF : E.Fitted K) (h1 : ∀ m, 1 ≤ E.ρ m) (hρ : ∀ m, size
       2 * c * ((4 * (16 * (s + 1)) + 4) * (rm + 1)) by ring] at this
   obtain ⟨mL, hmL, hm1, hm2⟩ := exists_mL hν
   have hv : FeatBound i E.tt (V ix) d εc := by
-    have := featBound_of_growth hF.link hg hA i hix (hF.jets.rad ix).1.le hrθ
+    have := featBound_of_growth hF.link hg hA i hix (hF.jets.boxes.pos ix).1.le hrθ
     simpa only [hVd, hix] using this
   have S := chkSetup_of_poly (s₁ := s + 1)
       (mL := mL) hF.adm hF.link h1 hB hd (hV ix) ch i ix hix (hix ▸ hρ ix) (by omega) hν hP hm1 hε0
@@ -270,9 +269,9 @@ theorem chk_rate (hF : E.Fitted K) (h1 : ∀ m, 1 ≤ E.ρ m) (hρ : ∀ m, size
   refine ⟨floorThr E.cls i (1 / (2 * K + 2)) mL, gapErr ch i ix (V ix) ((least i : ℝ) ^ (1 / 16 : ℝ)),
     energyChecks ch d (16 * (s + 1)) (32 * (s + 1)) ((least i : ℝ) ^ (2 * (s + 1))), S, ?_⟩
   have F : FbSetup ch i ix _ εc _ _ (EnergyOk (energyChecks ch d (16 * (s + 1)) (32 * (s + 1))
-      ((least i : ℝ) ^ (2 * (s + 1))))) Cm cm ω := FbSetup.mk hF (hix ▸ hF.jets.boxes.jetted.comap fun _ : Unit => ix) S σs hcap hrθ hmom hmap
+      ((least i : ℝ) ^ (2 * (s + 1))))) Cm cm ω := FbSetup.mk hF S σs hcap hrθ hmom hmap
   refine (chk_prob_rate (V := V ix) (s₁ := s + 1) (mL := mL) hd (hV ix) F
-    (DeadNull.of_inactive hF.adm hI hF.jets.boxes hix (le_min hεr hrθ)) hv (by omega) hν hmL hm2 hα hδ
+    (DeadNull.of_inactive hF.adm hI hF.jets.boxes hix hrθ) hv (by omega) hν hmL hm2 hα hδ
     (fun j hj => ⟨((hu ix).1 j hj).1, ((hu ix).1 j hj).2, hdδ j hj⟩) (hu ix).2 hr hsl₁ hsl₂).trans
     (ENNReal.ofReal_le_ofReal ?_)
   exact div_le_div_of_nonneg_left (failConst_nonneg hα L p K (s + 1) δ rm) (pow_pos hν0 s)

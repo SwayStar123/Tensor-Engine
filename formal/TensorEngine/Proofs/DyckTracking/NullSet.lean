@@ -49,26 +49,21 @@ lemma InactiveRadius.mono {ρ : ℝ} (hI : InactiveRadius U K N fun _ => ρ) {r'
     (h1 : r' ≤ 1) : InactiveRadius U K N fun _ => r' :=
   ⟨fun _ => ⟨hr, h1⟩, fun i k hk hz θ hθ => hI.dead i k hk hz θ (Metric.closedBall_subset_closedBall hρ hθ)⟩
 
-/-- On a profile with an inactivity radius, the input-class null function of a dead step exists for every scalar
-record of that radius. -/
-theorem DeadNull.of_inactive (h : Admissible U K) (hI : InactiveRadius U K N r) {r' : ι → ℝ}
-    (hb : JetBoxes U K N r') {i : Region U K R} {ix : ι} (hix : i.val = N ix) {ε : ℝ} (hε : ε ≤ min (r ix) (r' ix)) :
-    DeadNull U K R ε i := by
+/-- On a profile with an inactivity radius, which is also the jet radius, the input-class null function of a dead
+step exists for every scalar record of that radius. -/
+theorem DeadNull.of_inactive (h : Admissible U K) (hI : InactiveRadius U K N r) (hb : JetBoxes U K N r)
+    {i : Region U K R} {ix : ι} (hix : i.val = N ix) {ε : ℝ} (hε : ε ≤ r ix) : DeadNull U K R ε i := by
   intro k hk hz
-  obtain ⟨hr0, hr1⟩ := hI.pos ix
-  obtain ⟨hb0, hb1⟩ := hb.pos ix
-  set ρ := min (r ix) (r' ix)
-  have hρ0 : 0 < ρ := lt_min hr0 hb0
-  have hρ1 : ρ ≤ 1 := (min_le_left _ _).trans hr1
-  have hdead : ∀ θ ∈ Metric.closedBall (thetaStar U i.val k) ρ,
+  obtain ⟨hρ0, hρ1⟩ := hI.pos ix
+  have hdead : ∀ θ ∈ Metric.closedBall (thetaStar U i.val k) (r ix),
       (fun u => gate U k u θ) =ᵐ[laws U K R k i] 0 := by
     have := hI.dead ix k hk
     rw [← hix] at this
-    exact fun θ hθ => this hz θ (Metric.closedBall_subset_closedBall (min_le_left _ _) hθ)
+    exact fun θ hθ => this hz θ hθ
   obtain ⟨S, ⟨A, d, e, -, Γ, hT⟩, hB⟩ := hb.gates k hk
-  have hJ := hT (thetaStar U i.val k) ρ hρ0 hρ1 (by
+  have hJ := hT (thetaStar U i.val k) (r ix) hρ0 hρ1 (by
     rw [hix]
-    exact (Metric.closedBall_subset_closedBall (min_le_right _ _)).trans (hB ix k le_rfl hk.le))
+    exact hB ix k le_rfl hk.le)
   have hm : Measurable (Function.uncurry (gate U k)) := by
     have := hJ.meas (base L)
     simp only [fun z : Row k × Row L => congrFun (hJ.at_base z.1) z.2] at this

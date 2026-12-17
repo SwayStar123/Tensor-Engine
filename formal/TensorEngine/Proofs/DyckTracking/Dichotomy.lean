@@ -29,12 +29,13 @@ def Inactive (U : Usage C M L) (K : ℕ) (R : WithTop ℝ) (k : ℕ) : Prop :=
 def Dich (U : Usage C M L) (K : ℕ) (R : WithTop ℝ) : Prop := ∀ k < K, Inactive U K R k ∨ Active U K R k
 
 /-- Where the gate is inactive the pivot vanishes at every profile of the region. -/
-theorem pivot_zero_of_inactive (h : Admissible U K) (hl : LocalJets U K R) (hk : k < K) (hd : LiveAgree U (DyckRegion U K R) k)
-    (hI : Inactive U K R k) : ∀ n ∈ DyckRegion U K R, pivot U n k = 0 := fun n hn => by
+theorem pivot_zero_of_inactive (h : Admissible U K) (hg : FrozenPoly U K (DyckRegion U K R)) (hk : k < K)
+    (hd : LiveAgree U (DyckRegion U K R) k) (hI : Inactive U K R k) :
+    ∀ n ∈ DyckRegion U K R, pivot U n k = 0 := fun n hn => by
   obtain ⟨O, -, hO, hz⟩ := hI
   rw [h.simple.pivot_eq n hk]
   have hae : ∀ᵐ u ∂lawAt U n k, gate U k u (thetaStar U n k) = 0 :=
-    (lawAt_equiv_actLeb h hl.frozenPoly hk.le hd hn).1.ae_le (hz _ (hO (subset_centres hn)))
+    (lawAt_equiv_actLeb h hg hk.le hd hn).1.ae_le (hz _ (hO (subset_centres hn)))
   exact integral_eq_zero_of_ae (hae.mono fun u hu => by simp [hu])
 
 /-- Where the gate is active the pivot is uniformly positive over the region. -/
@@ -56,7 +57,8 @@ theorem pivot_floor_of_active (h : Admissible U K) (hl : LocalJets U K R) (hk : 
     withDensity_absolutelyContinuous' hfm.aemeasurable (ae_of_all _ fun u => (hfp u).ne')
   obtain ⟨_, _, _, -, hs⟩ := gate_sq h hl.jetted hk
   have hm : Measurable fun z : Row k × Row L => gate U k z.1 z.2 := h.borel.1.1 k hk
-  obtain ⟨δ, hδ, hfl⟩ := family_floor hm (fun u => fun η hη => (hl.gate_continuousAt hk hη u).continuousWithinAt) μ (centres_compact hB) fun η hη => by
+  obtain ⟨δ, hδ, hfl⟩ := family_floor hm (fun u η hη => (hl.gate_continuousAt hk hη u).continuousWithinAt) μ
+    (centres_compact hB) fun η hη => by
     refine (integral_pos_iff_support_of_nonneg (fun u => min_one_sq_nonneg _) (integrable_min_one_sq hm μ η)).mpr ?_
     rw [support_min_one_sq]
     exact pos_iff_ne_zero.mpr fun h0 => (hA η hη).ne' (hac h0)

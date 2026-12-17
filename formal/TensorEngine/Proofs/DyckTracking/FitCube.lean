@@ -105,7 +105,7 @@ lemma Sd_base (j : ℕ) (i : ι) (z : Param p) :
 end FitData
 
 lemma slope_dead (h : Admissible U K) {k t : ℕ} (hk : k < K) (ht : Link U k t) {n : PosProfile C}
-    (hg : ∀ j < K, PolyBounded (U.skeleton.freeze (moving U n) j)) (hz : pivot U n k = 0) : slope U k t n = 0 := by
+    (hg : FrozenAt U K n) (hz : pivot U n k = 0) : slope U k t n = 0 := by
   rcases ht with ⟨rfl, -⟩ | ht
   · simp [slope]
   · simp only [slope, ht.1, ite_true]
@@ -131,13 +131,12 @@ lemma thz_eq {i : ι} {k : ℕ} {x : Sample U K R k} {z : Param p} (hz : D.AtThe
   ring
 
 /-- The θ-jets of the step features: the cube coordinates of the scalars are an order embedding apart from those of the
-steps, the radius is at most one and at least the inverse size, the gates and moments have jets on the boxes of that
-radius, every box inside a set holding those of a step carries a θ-jet of the link feature reading what the linked gate
-reads, and a first use has none. -/
+steps, the radius is at least the inverse size, the gates and moments have jets on the boxes of that radius, every box
+inside a set holding those of a step carries a θ-jet of the link feature reading what the linked gate reads, and a
+first use has none. -/
 structure Jets (D : FitData U N p) (K : ℕ) : Prop where
   mono : StrictMono D.κθ
   sep : ∀ l, ∀ j < K, D.κθ l ≠ D.κ j ∧ D.κθ l ≠ D.κ' j
-  rad : ∀ i, 0 < D.rθ i ∧ D.rθ i ≤ 1
   inv_rad : ∀ i, 1 ≤ D.rθ i * D.ρ i
   boxes : JetBoxes U K N D.rθ
   tjet : ∀ j < K, ∃ (S : Set (Row L)) (A : ℝ) (d e : ℕ), 0 ≤ A ∧ 1 ≤ d ∧
@@ -163,7 +162,7 @@ variable {D}
 lemma Jets.base (hJ : D.Jets K) (hj : j < K) (i : ι) (u : Row j) (θ : Row L) :
     D.Γ j u (base L) θ = feature U j (D.tt j) θ u := by
   obtain ⟨S, A, d, e, -, -, hB, hT⟩ := hJ.tjet j hj
-  exact congrFun ((hT _ _ (hJ.rad i).1 (hJ.rad i).2 (hB i)).at_base u) θ
+  exact congrFun ((hT _ _ (hJ.boxes.pos i).1 (hJ.boxes.pos i).2 (hB i)).at_base u) θ
 
 lemma featJ_val (hJ : D.Jets K) (hj : j < K) (i : ι) (u : Row j) (z : Param p) :
     D.featJ j i u (base p) z = feature U j (D.tt j) (D.thz j i z) u := by
@@ -270,8 +269,8 @@ lemma pulled_posc (hJ : D.Jets K) (h1 : ∀ i, 1 ≤ D.ρ i) {j t : ℕ} {g : Ro
   refine ⟨fun i => 2 ^ L * (A * (2 + ‖thetaStar U (N i) j‖) ^ e) * 2,
     ((Ctl.const _ (2 ^ L)).mul h1 ((Ctl.const _ A).mul h1 (((Ctl.const _ 2).add h1 hθ).pow h1 e))).mul h1
       (Ctl.const _ 2), fun i => ?_⟩
-  exact (hT (thetaStar U (N i) j) (D.rθ i) (hJ.rad i).1 (hJ.rad i).2 (hB i)).posc_pull hJ.mono (hJ.rad i).1.le
-    (hJ.rad i).2 hS
+  exact (hT (thetaStar U (N i) j) (D.rθ i) (hJ.boxes.pos i).1 (hJ.boxes.pos i).2 (hB i)).posc_pull hJ.mono
+    (hJ.boxes.pos i).1.le (hJ.boxes.pos i).2 hS
 
 /-- The feature jets of the steps are parametrised oscillations with controlled amplitude. -/
 lemma hjet (hJ : D.Jets K) (h1 : ∀ i, 1 ≤ D.ρ i) (hθ : ∀ j < K, Ctl D.ρ fun i => ‖thetaStar U (N i) j‖) :
@@ -442,7 +441,7 @@ lemma exists_param_aux (hJ : D.Jets K) (h : Admissible U K) (hB : ∀ j, 0 < D.B
   | k+1, x, hn, hk, hd2, hr, hdf, hQ, hθ => by
     have hkK : k < K := hk
     have hn' : x.prev.i.val = N i := hn
-    have hrθ := (hJ.rad i).1
+    have hrθ := (hJ.boxes.pos i).1
     have hθ' : ∀ ℓ, Q ℓ → U.skeleton.time ℓ ≤ k → zθ (D.κθ ℓ) =
         1 / 2 + (thetaHat x.prev ℓ - thetaStar U (N i) k ℓ) / (2 * D.rθ i) := fun ℓ hQℓ hℓ => by
       have e : thetaStar U (N i) (k + 1) ℓ = thetaStar U (N i) k ℓ :=
@@ -513,7 +512,7 @@ theorem exists_param (hF : D.Fitted K) (i : ι) (hρ : 1 ≤ D.ρ i) (hsz : size
     ∃ z, inside z ∧ (∀ j, |z j - 1 / 2| ≤ d) ∧
       (∀ ℓ, Q ℓ → U.skeleton.time ℓ ≤ k → z (D.κθ ℓ) = 1 / 2 + (thetaHat x ℓ - thetaStar U (N i) k ℓ) / (2 * D.rθ i)) ∧
       Matches i D.tt D.Mn D.Sd z x := by
-  have hrθ := (hF.jets.rad i).1
+  have hrθ := (hF.jets.boxes.pos i).1
   have hinj := hF.jets.mono.injective
   classical
   let zθ : Param p := fun c => if hc : ∃ ℓ, D.κθ ℓ = c ∧ Q ℓ ∧ U.skeleton.time ℓ ≤ k then

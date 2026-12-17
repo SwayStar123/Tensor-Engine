@@ -43,6 +43,7 @@ def mapCentres (U : Usage C M L) (K : ℕ) (R : WithTop ℝ) (ℓ : Fin L) : Set
 /-- P484 §0.1: gates and moments have θ-jets on a neighbourhood of the closure of the population scalars at which they
 are read over the Dyck region: the gate of step `k` at those of steps `k` to `K`, the moment at its inputs. -/
 structure LocalJets (U : Usage C M L) (K : ℕ) (R : WithTop ℝ) : Prop where
+  /-- The gate of step `k` is evaluated at the scalars of steps `k` to `K`: the later steps reread it in their tests. -/
   gates : ∀ k < K, ∃ S ∈ 𝓝ˢ (⋃ j ∈ Finset.Icc k K, centres U K R j), PolyJet S (gate U k)
   moments : ∀ ℓ ψ, U.skeleton.scalar ℓ = .moment ψ → ∃ S ∈ 𝓝ˢ (mapCentres U K R ℓ), PolyJet S fun u θ => ψ (u, θ)
 
@@ -113,8 +114,9 @@ lemma family_floor (hm : Measurable fun z : Row k × Row L => g z.1 z.2) {Cc : S
         rw [Real.norm_of_nonneg (min_one_sq_nonneg _)]
         exact min_le_left _ _)
       (integrable_const 1)
-      (ae_of_all _ fun u => (continuous_min.comp_continuousOn ((continuousOn_const (c := (1 : ℝ))).prodMk ((hc u).pow 2)) :
-        ContinuousOn (fun η => min 1 (g u η ^ 2)) Cc))
+      (ae_of_all _ fun u => (continuous_min.comp_continuousOn
+        ((continuousOn_const (c := (1 : ℝ))).prodMk ((hc u).pow 2)) :
+          ContinuousOn (fun η => min 1 (g u η ^ 2)) Cc))
   rcases Cc.eq_empty_or_nonempty with rfl | hne
   · exact ⟨1, one_pos, by simp⟩
   obtain ⟨η₀, hη₀, hmin⟩ := hC.exists_isMinOn hne hcont

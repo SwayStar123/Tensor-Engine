@@ -25,7 +25,6 @@ leverage bound at forward tolerances `σ.ev k`, within the cap `εc`. -/
 structure FbSetup (ch : Chains E K R) (i : Region U K R) (ix : ι) (ε₀ εc : ℝ) (thr ε' : ℕ → TestIdx L → ℕ → ℝ)
     (En : ∀ k, Sample U K R k → Prop) (Cm : Fin L → ℝ) (cm : Fin L → ℕ) (ω : Fin L → ℝ → ℝ) where
   fitted : E.Fitted K
-  jet : Jetted U K (fun _ : Unit => i.val)
   setup : ChkSetup ch i ix ε₀ εc thr ε' En
   σ : Sched U ε₀ (E.ρ ix) Cm cm ω
   cap : σ.τ L ≤ εc
@@ -39,6 +38,11 @@ namespace FbSetup
 
 variable (F : FbSetup ch i ix ε₀ εc thr ε' En Cm cm ω)
 include F
+
+/-- The jets hold at the population scalars of the profile. -/
+lemma jet : Jetted U K (fun _ : Unit => i.val) := by
+  rw [F.setup.site]
+  exact (F.fitted.jets.boxes.comap fun _ : Unit => ix).jetted
 
 lemma record {k : ℕ} (hk : k ≤ K) {e : StageSeed i k} (hc : Chk ch ix thr En (⟨i, e⟩ : Sample U K R k)) :
     Record E.B E.c (F.σ.ev k) (E.ρ ix) E.tt (⟨i, e⟩ : Sample U K R k) ∧
@@ -121,7 +125,8 @@ theorem dead_prob (hdn : DeadNull U K R εc i) {k : ℕ} (hk : k < K) :
     seedLaw i k (ChkSet i ch ix thr En k ∩ {e | ¬ Dead E.tt (⟨i, e⟩ : Sample U K R k)}) ≤
       2 ^ k * ∑ j ∈ range k, StepFail E.tt εc i j := by
   by_cases hz : pivot U i.val k = 0
-  · refine le_trans (measure_mono fun e ⟨hc, hn⟩ => ?_) (dead_zero F.fitted.adm F.fitted.link i F.jet hdn hk hz (E.tt k))
+  · refine le_trans (measure_mono fun e ⟨hc, hn⟩ => ?_)
+      (dead_zero F.fitted.adm F.fitted.link i F.jet hdn hk hz (E.tt k))
     refine ⟨F.theta_cap hk.le hc, fun hg => hn ⟨fun _ => hg, fun ho hz' => ?_⟩⟩
     exact chk_gram_zero hc ho hz'
   · refine le_trans (measure_mono (t := ∅) fun e ⟨hc, hn⟩ => ?_) (by simp)

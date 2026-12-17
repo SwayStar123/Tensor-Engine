@@ -236,7 +236,7 @@ variable (U) in
 def LiveOrDead (n : PosProfile C) (k : ℕ) : Prop := 0 < pivot U n k ∨ (pivot U n k = 0 ∧ meanAt U n k = 0)
 
 lemma Admissible.liveOrDead (h : Admissible U K) (hk : k < K) (n : PosProfile C)
-    (hg : ∀ j < K, PolyBounded (U.skeleton.freeze (moving U n) j)) : LiveOrDead U n k := by
+    (hg : FrozenAt U K n) : LiveOrDead U n k := by
   rcases (pivot_nonneg h hk n).lt_or_eq with hp | hz
   · exact Or.inl hp
   · exact Or.inr ⟨hz.symm, h.meanAt_zero hk n hg hz.symm⟩

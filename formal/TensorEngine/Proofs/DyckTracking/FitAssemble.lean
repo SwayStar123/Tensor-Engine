@@ -32,8 +32,8 @@ structure TestsClose (y : Sample U K R k) (t : ℕ) (Q : ℝ) : Prop where
   dead_feature : U.Opp t k → pivot U y.i.val t = 0 → empiricalD y t = 0
 
 /-- The fitted slope of one step, relative to the Stein coefficient, from the closeness of its tests. -/
-lemma slope_close (h : Admissible U K) (hg : FrozenPoly U K (Set.range N)) {t : ℕ} (hk : k < K) (ht : Link U k t) {ρ : ι → ℝ}
-    (h1 : ∀ i, 1 ≤ ρ i) (hsz : ∀ i, size U K (N i) ≤ ρ i) {Bt Bs B : ℝ} {ct cs c : ℕ} (hBt : 0 ≤ Bt)
+lemma slope_close (h : Admissible U K) (hg : FrozenPoly U K (Set.range N)) {t : ℕ} (hk : k < K) (ht : Link U k t)
+    {ρ : ι → ℝ} (h1 : ∀ i, 1 ≤ ρ i) (hsz : ∀ i, size U K (N i) ≤ ρ i) {Bt Bs B : ℝ} {ct cs c : ℕ} (hBt : 0 ≤ Bt)
     (hBs : 0 ≤ Bs) (hsl : ∀ i, |slope U k t (N i)| ≤ Bs * ρ i ^ cs * U.refocusSum (N i) k t)
     (hB1 : 2 * (Bt * (1 + Bs)) ≤ B) (hB2 : 2 * Bs + 2 ≤ B) (hc1 : ct + 1 + cs ≤ c) (hc2 : cs + 1 ≤ c)
     (y : Sample U K R k) {i : ι} (hi : y.i.val = N i) {ε : ℝ} (hε : 0 ≤ ε) (hsm : ρ i * (ε * (Bt * ρ i ^ ct)) ≤ 1 / 2)
@@ -136,8 +136,8 @@ lemma slope_close (h : Admissible U K) (hg : FrozenPoly U K (Set.range N)) {t : 
     exact ⟨by positivity, hacn⟩
 
 /-- The record of one step from the closeness of its tests, with the constants fixed before the sample and `ε`. -/
-theorem step_record_close (h : Admissible U K) (hj : Jetted U K N) {ρ : ι → ℝ} (hg : PolyMaps U ∨ ∃ s, ∀ i, ρ i ≤ s) {t : ℕ}
-    (hk : k < K) (ht : Link U k t)
+theorem step_record_close (h : Admissible U K) (hj : Jetted U K N) {ρ : ι → ℝ}
+    (hg : PolyMaps U ∨ ∃ s, ∀ i, ρ i ≤ s) {t : ℕ} (hk : k < K) (ht : Link U k t)
     (hbr : ∀ j < K, Branched U N ρ j) (hθ : ∀ j < K, Ctl ρ fun i => ‖thetaStar U (N i) j‖) (h1 : ∀ i, 1 ≤ ρ i)
     (hsz : ∀ i, size U K (N i) ≤ ρ i) {Bt : ℝ} (hBt : 0 ≤ Bt) (ct : ℕ) :
     ∃ (B : ℝ) (c : ℕ), 0 < B ∧ ∀ (y : Sample U K R k) {i : ι}, y.i.val = N i → ∀ ε : ℝ, 0 ≤ ε →
@@ -172,7 +172,8 @@ theorem step_record_close (h : Admissible U K) (hj : Jetted U K N) {ρ : ι → 
   have hm4' : ∫ u, (1 + ‖u‖) ^ (df * 4) ∂lawAt U y.i.val k ≤ Bm4 * ρ i ^ cm4 := by
     rw [hi]
     exact (le_abs_self _).trans (hm4 i)
-  have hof' : Osc (Af * (2 + ‖thetaStar U y.i.val k‖) ^ ef) df (touched U t) (feature U k t (thetaStar U y.i.val k)) := by
+  have hof' : Osc (Af * (2 + ‖thetaStar U y.i.val k‖) ^ ef) df (touched U t)
+      (feature U k t (thetaStar U y.i.val k)) := by
     rw [hi]
     exact hof i
   have hpoly : PolyMoments (lawAt U y.i.val k) := hi ▸ Hk.regular.poly i
@@ -200,7 +201,8 @@ theorem step_record_close (h : Admissible U K) (hj : Jetted U K N) {ρ : ι → 
     (h.simple.pivot_eq y.i.val hk).symm
   have hEq := T.scale
   rw [hpk] at hEq
-  have hsl2 := slope_close h hj.frozenPoly hk ht h1 hsz hBt hBs hsl hBsl hBs' (c := c) (by omega) (by omega) y hi hε hsm T
+  have hsl2 := slope_close h hj.frozenPoly hk ht h1 hsz hBt hBs hsl hBsl hBs' (c := c) (by omega) (by omega) y hi hε
+    hsm T
   have hQ0 : 0 ≤ ε * (Bt * ρ i ^ ct) := by positivity
   have hQB : ε * (Bt * ρ i ^ ct) ≤ B * ρ i ^ c * ε := by
     calc _ = Bt * ρ i ^ ct * ε := by ring
@@ -307,7 +309,7 @@ lemma gate_posc (hJ : D.Jets K) (h : Admissible U K) (h1 : ∀ m, 1 ≤ D.ρ m)
   obtain ⟨V, hV, hP⟩ := D.pulled_posc hJ h1 (fun i => hB i k le_rfl hk.le) hT hS (hθ k hk)
   exact ⟨Γ, V, d, hV, hP, fun m u z => by
     rw [pulled_base]
-    exact congrFun (((hT _ _ (hJ.rad m).1 (hJ.rad m).2 (hB m k le_rfl hk.le))).at_base u) _⟩
+    exact congrFun (((hT _ _ (hJ.boxes.pos m).1 (hJ.boxes.pos m).2 (hB m k le_rfl hk.le))).at_base u) _⟩
 
 /-- A parametrised test at a cube parameter placed at the scalars satisfying `Q` is `g` at the sample's scalars, and at
 the centre `g` at the population scalars, when `g` reads only the scalars satisfying `Q`. -/
@@ -348,7 +350,8 @@ theorem test_pkg (hJ : D.Jets K) (hθ : ∀ j < K, Ctl D.ρ fun m => ‖thetaSta
     T m (Bv * D.ρ m ^ cv) w (F m) ((hF m).relax ((le_abs_self _).trans (hVb m))) hw
   refine ⟨⟨Bv * B₁, Bv * B, cv + c₁, cv + c, r, v, G, mul_nonneg hBv hB1, mul_nonneg hBv hB0,
     fun m j hj => (hG m j hj).relax (le_of_eq (by ring)), hR⟩, fun x {m} hx thr ε z d hz hd hat hm hgood hη => ?_⟩
-  obtain ⟨e1, e2⟩ := D.test_eq (Q := fun ℓ => U.skeleton.time ℓ ≤ k) (hg m) hvis x hx (fun ℓ _ hℓ => hat ℓ hℓ) (fun _ h => h) (hrθ := (hJ.rad m).1)
+  obtain ⟨e1, e2⟩ := D.test_eq (Q := fun ℓ => U.skeleton.time ℓ ≤ k) (hg m) hvis x hx (fun ℓ _ hℓ => hat ℓ hℓ)
+    (fun _ h => h) (hrθ := (hJ.boxes.pos m).1)
   have := hX m x hx thr ε z d hz hd hm hgood hη
   rw [e1, e2] at this
   refine this.trans (le_of_eq ?_)
@@ -369,7 +372,7 @@ theorem cross_pkg (hJ : D.Jets K) (hθ : ∀ j < K, Ctl D.ρ fun m => ‖thetaSt
     fun m j hj => (hG m j hj).relax (le_of_eq (by ring)), hR⟩, fun x {m} hx thr ε z d hd0 hz hd hat hm hgood hη => ?_⟩
   have e1 : (fun u => D.pulled k m Γ u (base p) z) = fun u => gate U k u (thetaHat x) := funext fun u => by
     rw [hg]
-    exact gate_visible U k u fun ℓ hℓ => D.thz_eq hat (hJ.rad _).1 ℓ hℓ
+    exact gate_visible U k u fun ℓ hℓ => D.thz_eq hat (hJ.boxes.pos _).1 ℓ hℓ
   have e2 : (fun u => D.pulled k m Γ u (base p) fun _ => 1 / 2) =
       fun u => gate U k u (thetaStar U x.i.val k) := funext fun u => by rw [hg, thz_centre, hx]
   have hX' := hX m x hx thr ε z d hz hd hm hgood hη

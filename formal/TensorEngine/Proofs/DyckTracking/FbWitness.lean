@@ -69,10 +69,11 @@ lemma pulled_class_posc (hJ : D.Jets K) {l : ℕ} {ι' : Fin l → Fin p} (hι :
         g' u fun i => cen m i + D.rθ m * (2 * z (ι' i) - 1) := by
   obtain ⟨Γ, hT, hS⟩ := classJet hg a hg'
   refine ⟨Γ, fun m => ?_, fun m u z => ?_⟩
-  · exact (hT (cen m) (D.rθ m) (hJ.rad m).1 (hJ.rad m).2 (hB m)).posc_pull hι (hJ.rad m).1.le (hJ.rad m).2 hS
+  · exact (hT (cen m) (D.rθ m) (hJ.boxes.pos m).1 (hJ.boxes.pos m).2 (hB m)).posc_pull hι
+      (hJ.boxes.pos m).1.le (hJ.boxes.pos m).2 hS
   · have h0 : (univ.filter fun i : Fin l => base l i = true).card = 0 := by simp [base]
     rw [pullJ_base, cubeJ, h0, pow_zero, one_mul]
-    exact congrFun ((hT (cen m) (D.rθ m) (hJ.rad m).1 (hJ.rad m).2 (hB m)).at_base u) _
+    exact congrFun ((hT (cen m) (D.rθ m) (hJ.boxes.pos m).1 (hJ.boxes.pos m).2 (hB m)).at_base u) _
 
 /-- Parametrised tests reading the class `a` with weights `w` and constants bounded by `Bv ρ^cv` have slot chains of
 common constants through which they are close at matching parameters. -/
@@ -93,7 +94,7 @@ theorem exists_slot_of_posc (hJ : D.Jets K) (hθ : ∀ j < K, Ctl D.ρ fun m => 
   rwa [show Bv * D.ρ m ^ cv * B * D.ρ m ^ c = Bv * B * D.ρ m ^ (cv + c) by ring] at this
 
 /-- The slot of the function of a moment scalar at its own step: the parametrised test `ψ` of the cube through the
-θ-jet of `moment_jet`. -/
+θ-jet of the moment on the boxes. -/
 theorem moment_slot (hF : D.Fitted K) (h1 : ∀ m, 1 ≤ D.ρ m) (hρ : ∀ m, size U K (N m) ≤ D.ρ m)
     (H : Population U N D.ρ K) {ℓ : Fin L} (hℓ : U.skeleton.time ℓ = k) (hk : k ≤ K) :
     ∃ (S : Slot U p D.ρ (U.skeleton.momentClass ℓ) k) (Bc : ℝ) (cc : ℕ), 0 ≤ Bc ∧

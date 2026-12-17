@@ -149,7 +149,7 @@ lemma relative_bound (h1 : ∀ i, 1 ≤ ρ i) (hθ : Ctl ρ fun i => ‖thetaSta
     _ = B * B' * ρ i ^ (c+c'+1) * U.refocusSum (N i) k t := by ring
 
 omit hj in
-lemma zero_stein (n : PosProfile C) (hg : ∀ j < K, PolyBounded (U.skeleton.freeze (moving U n) j))
+lemma zero_stein (n : PosProfile C) (hg : FrozenAt U K n)
     (hz : pivot U n k = 0) : stein U n k t = 0 := by
   obtain ⟨h0,h1⟩ := h.regression n hk ht hg
   rcases le_or_gt (pivot U n t) 0 with hp | hp

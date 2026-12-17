@@ -1803,8 +1803,8 @@ formal/TensorEngine/Proofs/DyckTracking/KernelPOsc.lean
 formal/TensorEngine/Proofs/DyckTracking/Leverage.lean
 formal/TensorEngine/Proofs/DyckTracking/Link.lean
 formal/TensorEngine/Proofs/DyckTracking/LocalEvent.lean
-formal/TensorEngine/Proofs/DyckTracking/LocalWitness.lean
 formal/TensorEngine/Proofs/DyckTracking/LocalGood.lean
+formal/TensorEngine/Proofs/DyckTracking/LocalWitness.lean
 formal/TensorEngine/Proofs/DyckTracking/MapCont.lean
 formal/TensorEngine/Proofs/DyckTracking/Matrices.lean
 formal/TensorEngine/Proofs/DyckTracking/Moment.lean

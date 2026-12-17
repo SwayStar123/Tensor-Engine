@@ -64,41 +64,6 @@ lemma not_polyLip_sqrtMap (c : ℝ) : ¬ PolyLip (sqrtMap c) := by
 
 end Sqrt
 
-section Jet
-
-variable {k L : ℕ}
-
-/-- A polynomially bounded Borel gate that ignores the scalars is a polynomial jet: its mixed derivatives vanish. -/
-lemma polyJet_indep {α : Row k → ℝ} (hα : Measurable α) (hb : PolyBounded α) :
-    PolyJet Set.univ fun (u : Row k) (_ : Row L) => α u := by
-  obtain ⟨A, hA, d, hd⟩ := hb.exists_nonneg
-  refine ⟨A, d, 0, hα.comp measurable_fst, fun u a _ => if a = base L then α u else 0, fun c r hr hr1 _ => ?_⟩
-  refine ⟨fun u => ?_, fun a => ?_, fun u => ?_, fun u a θ _ => ?_⟩
-  · funext θ
-    simp
-  · by_cases ha : a = base L
-    · simp only [ha, ↓reduceIte]
-      exact hα.comp measurable_fst
-    · simp [ha]
-  · have : cubeJ c r (fun a _ => if a = base L then α u else 0) = pullJ (Fin.elim0 : Fin 0 → Fin L) fun _ _ => α u := by
-      funext a x
-      by_cases ha : a = base L
-      · subst ha
-        simp [cubeJ, pullJ, base]
-      · have : ¬ ∀ i, a i = true → i ∈ range (Fin.elim0 : Fin 0 → Fin L) := fun h' => ha (funext fun i => by
-          cases hai : a i
-          · rfl
-          · exact absurd (h' i hai) (by simp))
-        simp only [pullJ, this, cubeJ, ha, ite_false, mul_zero]
-    rw [this]
-    exact JReg.pull (fun a => a.elim0) trivial
-  · by_cases ha : a = base L
-    · simpa [ha] using hd u
-    · simp only [ha, ite_false, abs_zero]
-      positivity
-
-end Jet
-
 section Usage
 
 /-- One matrix used forward, then transposed, with two scalars: the mean square of the first row coordinate, a

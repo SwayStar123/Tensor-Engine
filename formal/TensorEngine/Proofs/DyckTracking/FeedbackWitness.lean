@@ -192,18 +192,16 @@ lemma gate_one (u : Row 1) (θ : Row 1) : rmsUsage.skeleton.gate 1 u θ = eg u 0
 lemma gate_jet : ∀ k < 2, PolyJet Set.univ (rmsUsage.skeleton.gate k) := by
   intro k hk
   interval_cases k
-  · have : PolyJet Set.univ fun (_ : Row 0) (θ : Row 1) => (1 : ℝ) * 1 := (polyJet_mul (k := 0) (α := fun _ => 1) (G := fun _ => 1) (G' := fun _ => 0) (T := Set.univ) (B := 1)
-      measurable_const (PolyBounded.const 1) measurable_const measurable_const (fun s _ => by simp)
-      (fun b r _ _ => by simpa using acPair.const 1)).mono_set (fun _ _ => trivial)
-    have e : rmsUsage.skeleton.gate 0 = fun (u : Row 0) (θ : Row 1) => 1 * 1 := by
+  · have e : rmsUsage.skeleton.gate 0 = fun (_ : Row 0) (_ : Row 1) => (1 : ℝ) := by
       funext u θ
-      rw [gate_zero, one_mul]
+      exact gate_zero u θ
     rw [e]
-    exact this
-  · have : PolyJet Set.univ fun (u : Row 1) (θ : Row 1) => eg u 0 * rmsScale (θ 0) := (polyJet_mul (k := 1) (α := fun u => eg u 0) (G := rmsScale) (G' := rmsDeriv) (T := Set.univ) (B := 1)
-      (measurable_eg _ _) (polyBounded_eg 0) rmsScale_continuous.measurable measurable_rmsDeriv
-      (fun s _ => ⟨(abs_of_pos (rmsScale_pos s)).trans_le (rmsScale_le_one s), abs_rmsDeriv_le s⟩)
-      fun b r hr _ => acPair_rmsScale b hr).mono_set (fun _ _ => trivial)
+    exact polyJet_const 1
+  · have : PolyJet Set.univ fun (u : Row 1) (θ : Row 1) => eg u 0 * rmsScale (θ 0) :=
+      (polyJet_mul (k := 1) (α := fun u => eg u 0) (G := rmsScale) (G' := rmsDeriv) (T := Set.univ) (B := 1)
+        (measurable_eg _ _) (polyBounded_eg 0) rmsScale_continuous.measurable measurable_rmsDeriv
+        (fun s _ => ⟨(abs_of_pos (rmsScale_pos s)).trans_le (rmsScale_le_one s), abs_rmsDeriv_le s⟩)
+        fun b r hr _ => acPair_rmsScale b hr).mono_set (fun _ _ => trivial)
     have e : rmsUsage.skeleton.gate 1 = fun (u : Row 1) (θ : Row 1) => eg u 0 * rmsScale (θ 0) := by
       funext u θ
       exact gate_one u θ
@@ -273,11 +271,14 @@ theorem rms_dich {R : WithTop ℝ} : Dich rmsUsage 2 R :=
 
 /-- Every hypothesis of the scalar-feedback rate theorem holds at one scalar, with a gate that depends on it. -/
 theorem rms_usage_witness : Admissible rmsUsage 2 ∧ InactiveRadius rmsUsage 2 (fun n => n) (fun _ => 1) ∧
+    Jetted rmsUsage 2 (fun n : PosProfile Bool => n) ∧
+    JetBoxes rmsUsage 2 (fun n : PosProfile Bool => n) (fun _ => 1) ∧
     (∀ ℓ : Fin 1, rmsUsage.skeleton.time ℓ ≤ 2) ∧ (∀ R : ℝ, Dich rmsUsage 2 R) ∧
     (∃ (u θ θ' : Row 1), rmsUsage.skeleton.gate 1 u θ ≠ rmsUsage.skeleton.gate 1 u θ') ∧
     (∀ {ι : Type} (N : ι → PosProfile Bool) (ρ : ι → ℝ), ∀ k < 2, Branched rmsUsage N ρ k) ∧
     PolyMaps rmsUsage ∧ (∀ R, MapsCont rmsUsage 2 R) ∧ ∀ R, LocalJets rmsUsage 2 R := by
-  refine ⟨rms_admissible, rms_inactive, fun _ => Nat.le_succ 1, fun _ => rms_dich, ⟨fun _ => 1, 0, fun _ => 3, ?_⟩,
+  refine ⟨rms_admissible, rms_inactive, rms_jetted _, .of_univ (fun _ => ⟨one_pos, le_rfl⟩) gate_jet moment_jet,
+    fun _ => Nat.le_succ 1, fun _ => rms_dich, ⟨fun _ => 1, 0, fun _ => 3, ?_⟩,
     fun N ρ k hk => rms_branched N ρ hk, polyMaps, fun R => polyMaps.mapsCont 2 R, fun R => rms_localJets⟩
   rw [gate_one, gate_one]
   have h3 : rmsScale 3 = 1 / 2 := by

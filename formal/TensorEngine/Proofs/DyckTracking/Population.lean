@@ -42,7 +42,7 @@ include h hJ
 omit hJ in
 /-- A dead gate has zero conditional mean. -/
 lemma Admissible.meanAt_zero (hk : k < K) (n : PosProfile C)
-    (hg : ∀ j < K, PolyBounded (U.skeleton.freeze (moving U n) j)) (hn : pivot U n k = 0) : meanAt U n k = 0 := by
+    (hg : FrozenAt U K n) (hn : pivot U n k = 0) : meanAt U n k = 0 := by
   rcases (U.partners k).eq_empty_or_nonempty with he | ⟨t,ht⟩
   · exact h.first_mean n hk he
   · have ht' := U.mem_partners.mp ht
@@ -102,7 +102,8 @@ private lemma ctl_theta_at (hg : PolyMaps U ∨ ∃ s, ∀ i, ρ i ≤ s) (h1 : 
       refine le_trans ?_ (le_abs_self _)
       calc |∫ u, ψ (GenX.restrRow le_rfl (U.skeleton.mask (U.skeleton.momentClass j) u),
               prior j (thetaStar U (N i) (U.skeleton.time j))) ∂lawsAt U N (U.skeleton.time j) i|
-          ≤ ∫ u, A * (2 + ‖prior j (thetaStar U (N i) (U.skeleton.time j))‖) ^ e * (1 + ‖u‖) ^ d ∂lawsAt U N (U.skeleton.time j) i := by
+          ≤ ∫ u, A * (2 + ‖prior j (thetaStar U (N i) (U.skeleton.time j))‖) ^ e * (1 + ‖u‖) ^ d
+            ∂lawsAt U N (U.skeleton.time j) i := by
             refine abs_integral_le_integral_abs.trans (integral_mono_of_nonneg (ae_of_all _ fun _ => abs_nonneg _)
               ((hreg.poly i d).const_mul _) (ae_of_all _ fun u => (hb i _).trans ?_))
             refine mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) (add_le_add_right
@@ -139,7 +140,8 @@ private lemma bounded_step (hk : k < K) (h1 : ∀ i, 1 ≤ ρ i) (hθ : Ctl ρ f
       fun i x _ => polynomial_population h.borel (hJ.growth i) hk⟩⟩
   exact hz.symm.imp (fun hp i => ⟨sqrt_pos.mpr pivotFloor_pos, fun _ _ _ => (abs_of_nonneg (sqrt_nonneg _)).le,
       fun _ _ => sqrt_le_sqrt (pivotFloor_le_pivot (Nat.lt_succ_self k) (hp i)), trivial, fun _ => measurable_const⟩)
-    fun hp => ⟨fun i u a x => by simp [popMean, h.meanAt_zero hk (N i) (hJ.growth i) (hp i)], fun i a x => by simp [popStd, hp i]⟩
+    fun hp => ⟨fun i u a x => by simp [popMean, h.meanAt_zero hk (N i) (hJ.growth i) (hp i)],
+      fun i a x => by simp [popStd, hp i]⟩
 
 /-- Population cancellation, nondegeneracy and relative coefficient bounds, including the null-pivot branch. The
 scalar maps either have polynomial growth or the sizes are bounded, where local boundedness controls them. -/
