@@ -1109,6 +1109,35 @@ theorem send_rel (S : Setup c p y g t n D) {cs : Array Cls}
     all_goals simp only [hnd] at h
     all_goals refuse h
 
+/-! ### The sweep -/
+
+/-- **The backward node invariant**: the check's sweep from `dy` at the root against the term's `cotangents` from
+    `dyT`: every node the sweep tracks carries its term cotangent. -/
+theorem sweep_inv (S : Setup c p y g t n D) {cs : Array Cls}
+    (hfi : ∀ a < t.term.nodes.size, FInv c p μ y W g t a (cs.getD a default))
+    (hw : ∀ k < t.term.nodes.size, Wit c g t (cs.getD · default) k) {dy : Cot} {dyT : Tensor ℝ}
+    (hB : BInv c p μ y W g t (lossAt c p μ y W) t.term.root (cs.getD t.term.root default) dy dyT)
+    {cots : Array Cot} (h : (ctxOf c g t D).sweep (Entries.lookup p) cs dy = .ok cots) :
+    SwInv c p μ y W g t (lossAt c p μ y W) (cs.getD · default) (Trk c g t D cs) t.term.nodes.size cots
+      (t.cotangents (envOf c p μ y W g t) dyT) := by
+  have hr := t.evaluable_root S.ev
+  unfold Ctx.sweep at h
+  unfold Valued.cotangents Valued.cotangentsWith
+  refine foldrM_range_inv (SwInv c p μ y W g t (lossAt c p μ y W) (cs.getD · default) (Trk c g t D cs)
+    t.term.nodes.size) _ _ ?_ (fun k hk cots T cots' hI hs => ?_) h
+  · refine ⟨by simp, by simp, fun j hj _ => ?_⟩
+    rw [getD_set! _ (by simpa using hr), getD_set! _ (by simpa using hr)]
+    split_ifs with hrj
+    · subst hrj
+      exact hB
+    · simp only [Array.getD_eq_getD_getElem?, Array.getElem?_replicate, hj, ite_true, Option.getD_some]
+      exact fun _ => rfl
+  · rw [except_bind_ok] at hs
+    obtain ⟨out, hout, hs⟩ := hs
+    have hrel := send_rel S hfi hw hk (fun hP => hI.2.2 k hk hP) hout
+    exact gather_inv hrel (fun x hx => ((t.evaluable_node S.ev hk).2.1 _
+      (t.send_ops _ k _ x hx)).trans hk) hI hs
+
 end Bwd
 
 end TensorEngine.Core.Netsor
