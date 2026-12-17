@@ -432,7 +432,8 @@ class DeltaRule(Primitive):
     sums = Sums.DECLARED
 
     def sum_rule(self, op, d):
-                from ..defn import accumulate
+        from dataclasses import replace
+        from ..defn import accumulate
         from ..defn.contractions import summed
         from .base import backward_coherence, backward_sum, gradient_formed
 
