@@ -1,7 +1,10 @@
 /- Over ℝ, `Core/TermEval`'s reverse sweep (`cotangents`, `vjpInput`, `vjpLeaf`) is the derivative of its `eval` with
-   each `stop` held (torch's `detach`), wherever every `co` node is differentiable (`Valued.vjp_hasDerivAt`; with
-   `eval` itself for stop-free terms, `vjp_hasDerivAt_eval`; per entry, `vjpInput_hasDerivAt`, `vjpLeaf_hasDerivAt`).
-   This is the value semantics the term compiler builds on and the torch differential tests check. -/
+   each `stop` held (torch's `detach`), wherever every live node (`Live`: no `stop` on its way to the root) is
+   differentiable: a `co` node's function (a `where`'s condition off 0 or fixed: no input or supplied leaf reaches it),
+   a max with one winner (`Valued.vjp_hasDerivAt`; with `eval` itself for stop-free terms, `vjp_hasDerivAt_eval`; per
+   entry, `vjpInput_hasDerivAt`, `vjpLeaf_hasDerivAt`). A softmax's stopped max needs no winner. A move is linear and
+   its `send` the adjoint of its read (`pair_pull`, `send_moved`); a predicate is constant. This is the value semantics
+   the term compiler builds on and the torch differential tests check. -/
 import TensorEngine.Core.TermEval
 import TensorEngine.Proofs.ElementwiseBasic
 
@@ -267,15 +270,242 @@ lemma boxSum_indicator {ls : List Nat} (hnd : ls.Nodup) {c' : Coord} (hc : ∀ l
       · exact ih hnd.2 (fun m hm => hc m (List.mem_cons_of_mem _ hm)) _
       · exact boxSum_zero ext ls _
 
+/-- A box sum is one over the labels `p` keeps, where `f` vanishes off `c0` and off the box on the others. -/
+lemma boxSum_filter (p : Nat → Bool) (f : Tensor ℝ) (c0 : Coord) {ls : List Nat} (hnd : ls.Nodup)
+    (hf : ∀ c, (∃ l ∈ ls, p l = false ∧ (c l ≠ c0 l ∨ ext l ≤ c l)) → f c = 0) {c : Coord}
+    (hc : ∀ l ∈ ls, p l = false → c l = c0 l) : boxSum ext ls f c = boxSum ext (ls.filter p) f c := by
+  induction ls generalizing c with
+  | nil => rfl
+  | cons l ls ih =>
+    rw [List.nodup_cons] at hnd
+    have hf' : ∀ c, (∃ l ∈ ls, p l = false ∧ (c l ≠ c0 l ∨ ext l ≤ c l)) → f c = 0 :=
+      fun c ⟨m, hm, h⟩ => hf c ⟨m, List.mem_cons_of_mem _ hm, h⟩
+    by_cases hp : p l = true
+    · rw [List.filter_cons_of_pos hp, boxSum_cons, boxSum_cons]
+      refine sum_congr rfl fun k _ => ih hnd.2 hf' fun m hm hpm => ?_
+      rw [Coord.set_ne _ _ fun hml => by subst hml; simp [hp] at hpm]
+      exact hc m (List.mem_cons_of_mem _ hm) hpm
+    · rw [Bool.not_eq_true] at hp
+      rw [List.filter_cons_of_neg (by simp [hp]), boxSum_cons]
+      have hzero : ∀ k, (k ≠ c0 l ∨ ext l ≤ k) → boxSum ext ls f (c.set l k) = 0 := fun k hk => by
+        rw [boxSum_congr ext ls _ (g := fun _ => 0) fun x h1 _ => hf x ⟨l, List.mem_cons_self .., hp, by
+          rwa [h1 l hnd.1, Coord.set_same]⟩]
+        exact boxSum_zero ext ls _
+      rw [sum_eq_single (c0 l) (fun k _ hk => hzero k (Or.inl hk)) fun hk => hzero _ (Or.inr (by simpa using hk)),
+        ← hc l (List.mem_cons_self ..) hp,
+        show c.set l (c l) = c from funext fun m => by by_cases hm : m = l <;> simp [Coord.set_apply, hm]]
+      exact ih hnd.2 hf' fun m hm => hc m (List.mem_cons_of_mem _ hm)
+
+lemma boxSum_sum {ι : Type} (s : Finset ι) (ls : List Nat) (G : ι → Tensor ℝ) (c : Coord) :
+    boxSum ext ls (fun c' => ∑ k ∈ s, G k c') c = ∑ k ∈ s, boxSum ext ls (G k) c := by
+  induction ls generalizing c with
+  | nil => rfl
+  | cons l ls ih =>
+    simp only [boxSum_cons, ih]
+    exact sum_comm
+
+/-- Two box sums over independent coordinates commute. -/
+lemma boxSum_comm (la ls : List Nat) (F : Coord → Tensor ℝ) (a b : Coord) :
+    boxSum ext la (fun c' => boxSum ext ls (F c') b) a = boxSum ext ls (fun c => boxSum ext la (F · c) a) b := by
+  induction la generalizing a with
+  | nil => rfl
+  | cons l la ih =>
+    simp only [boxSum_cons, ih]
+    rw [boxSum_sum]
+
+/-- `x` read where `pull` points, paired with `D` over `ls`, is the scatter-add of `D` (`sendAt`) paired with `x`
+    over `la`, where `pull` points only into the box of `la`. -/
+lemma pair_pull (ls la : List Nat) (hla : la.Nodup) (pull : Coord → Option Coord)
+    (hp : ∀ c p, pull c = some p → ∀ l ∈ la, p l < ext l) (D T : Tensor ℝ) (hT : Reads T (· ∈ la)) :
+    pair ext la (fun c' => boxSum ext ls (sendAt la pull D c') fun _ => 0) T = pair ext ls D (readAt pull T) := by
+  unfold pair
+  have h1 : ∀ c', boxSum ext ls (sendAt la pull D c') (fun _ => 0) * T c' =
+      boxSum ext ls (fun c => sendAt la pull D c' c * T c') fun _ => 0 :=
+    fun c' => boxSum_mul_right ext ls (g := fun _ => T c') (Reads.const _ fun _ => False) (fun _ _ h => h) _ _
+  simp only [h1]
+  rw [boxSum_comm]
+  refine congrArg (fun f => boxSum ext ls f fun _ => 0) (funext fun c => ?_)
+  simp only [sendAt, readAt]
+  cases hpc : pull c with
+  | none => simp [boxSum_zero]
+  | some p =>
+    dsimp only
+    rw [boxSum_congr ext la _ (g := fun c' => if la.map c' = la.map p then D c * T p else 0) fun c' _ _ => ?_]
+    · exact boxSum_indicator ext hla (hp c p hpc) _ _
+    · by_cases he : la.map p = la.map c'
+      · rw [if_pos he, if_pos he.symm, hT c' p fun l hl => ((List.map_inj_left.1 he) l hl).symm]
+      · rw [if_neg he, if_neg (Ne.symm he), zero_mul]
+
+lemma readAt_reads {ls la : List Nat} {pull : Coord → Option Coord}
+    (hp : ∀ c c', (∀ l ∈ ls, c l = c' l) → (pull c = none ∧ pull c' = none) ∨
+      ∃ p p', pull c = some p ∧ pull c' = some p' ∧ ∀ l ∈ la, p l = p' l)
+    {x : Tensor ℝ} (hx : Reads x (· ∈ la)) : Reads (readAt pull x) (· ∈ ls) := fun c c' h => by
+  rcases hp c c' h with ⟨h1, h2⟩ | ⟨p, p', h1, h2, h3⟩
+  · simp [readAt, h1, h2]
+  · simp only [readAt, h1, h2]
+    exact hx p p' h3
+
+lemma sendAt_congr (la : List Nat) (pull : Coord → Option Coord) (D : Tensor ℝ) {c1 c2 : Coord}
+    (h : la.map c1 = la.map c2) : sendAt la pull D c1 = sendAt la pull D c2 := by
+  unfold sendAt
+  rw [h]
+
+/-- `c'` is a coordinate of the box over `ls` around `c`. -/
+def InBox (ls : List Nat) (c c' : Coord) : Prop := (∀ l, l ∉ ls → c' l = c l) ∧ ∀ l ∈ ls, c' l < ext l
+
+lemma InBox.nil {c c' : Coord} (h : InBox ext [] c c') : c' = c := funext fun l => h.1 l List.not_mem_nil
+
+lemma InBox.tail {l : Nat} {ls : List Nat} {c c' : Coord} (h : InBox ext (l :: ls) c c') :
+    InBox ext ls (c.set l (c' l)) c' := by
+  refine ⟨fun m hm => ?_, fun m hm => h.2 m (List.mem_cons_of_mem _ hm)⟩
+  by_cases hml : m = l
+  · subst hml
+    simp
+  · rw [Coord.set_ne _ _ hml]
+    exact h.1 m (by simp [hml, hm])
+
+lemma InBox.cons {l k : Nat} {ls : List Nat} {c c' : Coord} (hk : k < ext l) (h : InBox ext ls (c.set l k) c') :
+    InBox ext (l :: ls) c c' := by
+  refine ⟨fun m hm => ?_, fun m hm => ?_⟩
+  · simp only [List.mem_cons, not_or] at hm
+    rw [h.1 m hm.2, Coord.set_ne _ _ hm.1]
+  · rcases List.mem_cons.1 hm with rfl | hm
+    · by_cases hm' : m ∈ ls
+      · exact h.2 m hm'
+      · rw [h.1 m hm', Coord.set_same]
+        exact hk
+    · exact h.2 m hm
+
+lemma InBox.eq {ls : List Nat} {c c1 c2 : Coord} (h1 : InBox ext ls c c1) (h2 : InBox ext ls c c2)
+    (h : ls.map c1 = ls.map c2) : c1 = c2 := funext fun l => by
+  by_cases hl : l ∈ ls
+  · exact (List.map_inj_left.1 h) l hl
+  · rw [h1.1 l hl, h2.1 l hl]
+
+/-- What holds near 0 at each coordinate of a box holds near 0 at all of them. -/
+lemma eventually_box (ls : List Nat) (c : Coord) {P : ℝ → Coord → Prop}
+    (h : ∀ c', InBox ext ls c c' → ∀ᶠ s in nhds (0 : ℝ), P s c') :
+    ∀ᶠ s in nhds (0 : ℝ), ∀ c', InBox ext ls c c' → P s c' := by
+  induction ls generalizing c with
+  | nil =>
+    filter_upwards [h c ⟨fun _ _ => rfl, by simp⟩] with s hs c' hc'
+    rw [InBox.nil ext hc']
+    exact hs
+  | cons l ls ih =>
+    have hk : ∀ k ∈ range (ext l), ∀ᶠ s in nhds (0 : ℝ), ∀ c', InBox ext ls (c.set l k) c' → P s c' :=
+      fun k hk => ih (c.set l k) fun c' hc' => h c' (InBox.cons ext (mem_range.1 hk) hc')
+    filter_upwards [(Filter.eventually_all_finset _).2 hk] with s hs c' hc'
+    exact hs (c' l) (mem_range.2 (hc'.2 l (List.mem_cons_self ..))) c' (InBox.tail ext hc')
+
+lemma le_foldl_max (L : List ℝ) (a : ℝ) : a ≤ L.foldl max a ∧ ∀ x ∈ L, x ≤ L.foldl max a := by
+  induction L generalizing a with
+  | nil => simp
+  | cons y L ih =>
+    obtain ⟨h1, h2⟩ := ih (max a y)
+    refine ⟨(le_max_left a y).trans h1, fun x hx => ?_⟩
+    rcases List.mem_cons.1 hx with rfl | hx
+    · exact (le_max_right a x).trans h1
+    · exact h2 x hx
+
+lemma foldl_max_mem (L : List ℝ) (a : ℝ) : L.foldl max a = a ∨ L.foldl max a ∈ L := by
+  induction L generalizing a with
+  | nil => simp
+  | cons y L ih =>
+    rw [List.foldl_cons, List.mem_cons]
+    rcases ih (max a y) with h | h
+    · rw [h]
+      rcases max_choice a y with h' | h' <;> simp [h']
+    · exact Or.inr (Or.inr h)
+
+lemma boxMax_cons (l : Nat) (ls : List Nat) (f : Tensor ℝ) (c : Coord) :
+    boxMax ext (l :: ls) f c =
+      ((List.range (ext l)).map fun k => boxMax ext ls f (c.set l k)).foldl max (boxMax ext ls f (c.set l 0)) :=
+  rfl
+
+lemma le_boxMax (ls : List Nat) (g : Tensor ℝ) {c c' : Coord} (h : InBox ext ls c c') :
+    g c' ≤ boxMax ext ls g c := by
+  induction ls generalizing c with
+  | nil =>
+    rw [InBox.nil ext h]
+    exact le_rfl
+  | cons l ls ih =>
+    rw [boxMax_cons]
+    exact (ih (InBox.tail ext h)).trans ((le_foldl_max _ _).2 _
+      (List.mem_map.2 ⟨c' l, List.mem_range.2 (h.2 l (List.mem_cons_self ..)), rfl⟩))
+
+lemma boxMax_attained (ls : List Nat) (g : Tensor ℝ) (c : Coord) (hpos : ∀ l ∈ ls, 0 < ext l) :
+    ∃ c', InBox ext ls c c' ∧ boxMax ext ls g c = g c' := by
+  induction ls generalizing c with
+  | nil => exact ⟨c, ⟨fun _ _ => rfl, by simp⟩, rfl⟩
+  | cons l ls ih =>
+    have hpos' := fun m hm => hpos m (List.mem_cons_of_mem _ hm)
+    rw [boxMax_cons]
+    rcases foldl_max_mem _ _ with h | h
+    · obtain ⟨c', hc', he⟩ := ih (c.set l 0) hpos'
+      exact ⟨c', InBox.cons ext (hpos l (List.mem_cons_self ..)) hc', h.trans he⟩
+    · obtain ⟨k, hk, hek⟩ := List.mem_map.1 h
+      obtain ⟨c', hc', he⟩ := ih (c.set l k) hpos'
+      exact ⟨c', InBox.cons ext (List.mem_range.1 hk) hc', hek.symm.trans he⟩
+
+/-- A maximum is its largest value. -/
+lemma boxMax_eq (ls : List Nat) (g : Tensor ℝ) {c c' : Coord} (hc : InBox ext ls c c')
+    (hmax : ∀ c'', InBox ext ls c c'' → g c'' ≤ g c') : boxMax ext ls g c = g c' := by
+  obtain ⟨c'', h1, h2⟩ := boxMax_attained ext ls g c fun l hl => Nat.lt_of_le_of_lt (Nat.zero_le _) (hc.2 l hl)
+  refine le_antisymm ?_ (le_boxMax ext ls g hc)
+  rw [h2]
+  exact hmax c'' h1
+
+lemma boxMax_reads (ls : List Nat) {f : Tensor ℝ} {P : Nat → Prop} (hf : Reads f P) :
+    Reads (boxMax ext ls f) fun l => P l ∧ l ∉ ls := by
+  induction ls with
+  | nil => exact fun c c' h => hf c c' fun l hl => h l ⟨hl, List.not_mem_nil⟩
+  | cons l ls ih =>
+    intro c c' h
+    have key : ∀ k, boxMax ext ls f (c.set l k) = boxMax ext ls f (c'.set l k) := fun k =>
+      ih _ _ fun m hm => by
+        rw [Coord.set_apply, Coord.set_apply]
+        split_ifs with hml
+        · rfl
+        · exact h m ⟨hm.1, by simp [hml, hm.2]⟩
+    rw [boxMax_cons, boxMax_cons, key 0]
+    congr 1
+    exact List.map_congr_left fun k _ => key k
+
+lemma winners_reads (ls : List Nat) {x : Tensor ℝ} {P : Nat → Prop} (hx : Reads x P) :
+    Reads (winners ext ls x) P := fun c c' h => by
+  simp only [winners, winnersAt, hx c c' h, (boxMax_reads ext ls hx).mono (fun _ hl => hl.1) c c' h]
+
+lemma Ix.eval_congr (e : Ix) {c c' : Coord} (h : ∀ l ∈ e.labels, c l = c' l) : e.eval ext c = e.eval ext c' := by
+  induction e with
+  | coord l => simp [Ix.eval, h l (by simp [Ix.labels])]
+  | lit _ => rfl
+  | size _ => rfl
+  | table data i ih =>
+    simp only [Ix.eval]
+    rw [ih h]
+  | floor32 e q ih =>
+    simp only [Ix.eval]
+    rw [ih h]
+  | bin op a b iha ihb =>
+    simp only [Ix.labels, List.mem_append] at h
+    simp only [Ix.eval]
+    rw [iha fun l hl => h l (Or.inl hl), ihb fun l hl => h l (Or.inr hl)]
+
 /-! ### The scalar catalogue -/
 
-/-- Where `f` is differentiable at `xs` (and `Fn.partial` is its derivative). -/
-def Fn.Smooth : Fn → List ℝ → Prop
-  | .relu, [a] => a ≠ 0
-  | .max, [a, b] | .min, [a, b] => a ≠ b
-  | .sqrt, [a] | .rsqrt, [a] => 0 < a
-  | .div, [_, b] => b ≠ 0
-  | _, _ => True
+/-- Where `f` is differentiable at `xs` (and `Fn.partial` is its derivative), `held k` saying argument `k` does not
+    move: a `where`'s condition off 0 or held. -/
+def Fn.Smooth : Fn → List ℝ → (Nat → Prop) → Prop
+  | .relu, [a], _ | .abs, [a], _ => a ≠ 0
+  | .max, [a, b], _ | .min, [a, b], _ => a ≠ b
+  | .sqrt, [a], _ | .rsqrt, [a], _ => 0 < a
+  | .div, [_, b], _ => b ≠ 0
+  | .where, [c, _, _], held => c ≠ 0 ∨ held 0
+  | _, _, _ => True
+
+lemma nonzero_iff (x : ℝ) : nonzero x = true ↔ x ≠ 0 := by
+  simp only [nonzero, Bool.or_eq_true, decide_eq_true_eq]
+  exact lt_or_lt_iff_ne
 
 lemma hasDerivAt_max_left {u v : ℝ → ℝ} {u' : ℝ} (hu : HasDerivAt u u' 0) (hv : ContinuousAt v 0)
     (h : v 0 < u 0) : HasDerivAt (fun s => max (u s) (v s)) u' 0 :=
@@ -290,12 +520,12 @@ lemma hasDerivAt_min_left {u v : ℝ → ℝ} {u' : ℝ} (hu : HasDerivAt u u' 0
 /-- The chain rule through `f`: along operand curves `F a`, `f`'s value moves by its partials times their
     derivatives. -/
 lemma Fn.hasDerivAt (f : Fn) (args : List Nat) (F : Nat → ℝ → ℝ) (F' : Nat → ℝ)
-    (hF : ∀ a ∈ args, HasDerivAt (F a) (F' a) 0) (har : f.arity = args.length)
-    (hs : f.Smooth (args.map (F · 0))) :
+    (hF : ∀ a ∈ args, HasDerivAt (F a) (F' a) 0) (har : f.arity = args.length) {held : Nat → Prop}
+    (hs : f.Smooth (args.map (F · 0)) held) (hheld : ∀ k, held k → ∀ s, F (args.getD k 0) s = F (args.getD k 0) 0) :
     HasDerivAt (fun s => f.apply (args.map (F · s)))
       ((args.zipIdx.map fun (a, k) => f.partial k (args.map (F · 0)) * F' a).sum) 0 := by
-  match args, har, hF, hs with
-  | [a], har, hF, hs =>
+  match args, har, hF, hs, hheld with
+  | [a], har, hF, hs, _ =>
     have ha := hF a (by simp)
     cases f <;> simp [Fn.arity] at har <;>
       simp only [Fn.apply, Fn.partial, Fn.Smooth, List.map, List.zipIdx, List.sum_cons,
@@ -343,7 +573,15 @@ lemma Fn.hasDerivAt (f : Fn) (args : List Nat) (F : Nat → ℝ → ℝ) (F' : N
         simp [silu_real]
       · simp [siluVjp_real]
         ring
-  | [a, b], har, hF, hs =>
+    case sin => exact (Real.hasDerivAt_sin _).comp 0 ha
+    case cos => exact (Real.hasDerivAt_cos _).comp 0 ha
+    case abs =>
+      rcases hs.lt_or_gt with h | h
+      · refine (ha.neg.congr_of_eventuallyEq ((ha.continuousAt.eventually (gt_mem_nhds h)).mono
+          fun s hs => by simp [hs])).congr_deriv (by simp [h])
+      · refine (ha.congr_of_eventuallyEq ((ha.continuousAt.eventually (lt_mem_nhds h)).mono
+          fun s hs => by simp [not_lt.2 hs.le])).congr_deriv (by simp [not_lt.2 h.le, h])
+  | [a, b], har, hF, hs, _ =>
     have ha := hF a (by simp)
     have hb := hF b (by simp)
     cases f <;> simp [Fn.arity] at har <;>
@@ -372,8 +610,24 @@ lemma Fn.hasDerivAt (f : Fn) (args : List Nat) (F : Nat → ℝ → ℝ) (F' : N
       rcases hs.lt_or_gt with h | h
       · simpa [h, not_lt.2 h.le] using hasDerivAt_min_left ha hb.continuousAt h
       · simpa [h, not_lt.2 h.le, min_comm] using hasDerivAt_min_left hb ha.continuousAt h
-  | [], har, _, _ => cases f <;> simp [Fn.arity] at har
-  | _ :: _ :: _ :: _, har, _, _ => cases f <;> simp [Fn.arity] at har
+  | [c, a, b], har, hF, hs, hheld =>
+    have hc := hF c (by simp)
+    have ha := hF a (by simp)
+    have hb := hF b (by simp)
+    cases f <;> simp [Fn.arity] at har
+    case «where» =>
+      simp only [Fn.apply, Fn.partial, Fn.Smooth, List.map, List.zipIdx, List.sum_cons,
+        List.sum_nil, add_zero] at hs ⊢
+      have hconst : ∀ᶠ s in nhds (0 : ℝ), nonzero (F c s) = nonzero (F c 0) := by
+        rcases hs with h | h
+        · exact (hc.continuousAt.eventually_ne h).mono fun s hs => by
+            rw [(nonzero_iff _).2 hs, (nonzero_iff _).2 h]
+        · exact Filter.Eventually.of_forall fun s => congrArg nonzero (hheld 0 h s)
+      by_cases hn : nonzero (F c 0) = true
+      · exact (ha.congr_of_eventuallyEq (hconst.mono fun s hs => by simp [hs, hn])).congr_deriv (by simp [hn])
+      · exact (hb.congr_of_eventuallyEq (hconst.mono fun s hs => by simp [hs, hn])).congr_deriv (by simp [hn])
+  | [], har, _, _, _ => cases f <;> simp [Fn.arity] at har
+  | _ :: _ :: _ :: _ :: _, har, _, _, _ => cases f <;> simp [Fn.arity] at har
 
 /-! ### Node-order folds -/
 
@@ -462,11 +716,20 @@ lemma Coord.put_not_mem (c : Coord) {ls xs : List Nat} {l : Nat} (hl : l ∉ ls)
   induction ls generalizing c xs with
   | nil => rfl
   | cons y ls ih =>
-    cases xs with
-    | nil => rfl
-    | cons x xs =>
-      simp only [List.mem_cons, not_or] at hl
-      rw [Coord.put, ih _ hl.2, Coord.set_ne _ _ hl.1]
+    simp only [List.mem_cons, not_or] at hl
+    rw [Coord.put, ih _ hl.2, Coord.set_ne _ _ hl.1]
+
+/-- A label `put` writes does not read the coordinate it is put into. -/
+lemma Coord.put_mem (c c' : Coord) {ls : List Nat} (xs : List Nat) {l : Nat} (hl : l ∈ ls) :
+    c.put ls xs l = c'.put ls xs l := by
+  induction ls generalizing c c' xs with
+  | nil => simp at hl
+  | cons y ls ih =>
+    rw [Coord.put, Coord.put]
+    by_cases hls : l ∈ ls
+    · exact ih _ _ _ hls
+    · rw [Coord.put_not_mem _ hls, Coord.put_not_mem _ hls, (List.mem_cons.1 hl).resolve_right hls,
+        Coord.set_same, Coord.set_same]
 
 lemma Coord.put_map (c0 c : Coord) {ls : List Nat} (hnd : ls.Nodup) {l : Nat} (hl : l ∈ ls) :
     c0.put ls (ls.map c) l = c l := by
@@ -474,7 +737,7 @@ lemma Coord.put_map (c0 c : Coord) {ls : List Nat} (hnd : ls.Nodup) {l : Nat} (h
   | nil => simp at hl
   | cons y ls ih =>
     rw [List.nodup_cons] at hnd
-    rw [List.map_cons, Coord.put]
+    rw [List.map_cons, Coord.put, List.headD_cons, List.tail_cons]
     by_cases hls : l ∈ ls
     · exact ih _ hnd.2 hls
     · rw [Coord.put_not_mem _ hls, (List.mem_cons.1 hl).resolve_right hls, Coord.set_same]
@@ -629,7 +892,10 @@ noncomputable def tstep (env : Env ℝ) (d : Dir) (T : Nat → Tensor ℝ) (n : 
   | .red _ over a _ => match t.val n with
     | .how .sum => boxSum env.ext over (T a)
     | .how .mean => fun c => boxSum env.ext over (T a) c / Scalar.ofNat (count env.ext over)
+    | .how .max => fun c => boxSum env.ext over (fun c' => T a c' * winners env.ext over (t.v env a) c') c /
+        boxSum env.ext over (winners env.ext over (t.v env a)) c
     | _ => fun _ => 0
+  | .move _ [(a, axes, act)] => readAt (t.pull env.ext n a axes act) (T a)
   | _ => fun _ => 0
 
 noncomputable def tangent (env : Env ℝ) (d : Dir) : Nat → Tensor ℝ :=
@@ -670,6 +936,104 @@ lemma red_ok {n : Nat} {ls over : List Nat} {a : Nat} {b : Bool} (hok : t.nodeOk
   cases hv : t.val n <;> simp [nodeOk, h, hv] at hok
   exact ⟨_, rfl, hok.1.1.2, fun l => ⟨hok.1.2 l, fun hl => hl.elim (hok.2.1 l) (hok.2.2 l)⟩⟩
 
+lemma pred_ok {n : Nat} {ls : List Nat} {test : Test} (hok : t.nodeOk n) (h : t.nd n = .pred ls test) :
+    ∃ e, t.val n = .pred e ∧ ∀ l ∈ e.labels, l ∈ ls := by
+  cases hv : t.val n <;> simp [nodeOk, h, hv] at hok
+  exact ⟨_, rfl, hok⟩
+
+lemma move_ok {n : Nat} {ls : List Nat} {es : List Movement} (hok : t.nodeOk n) (h : t.nd n = .move ls es) :
+    ∃ a axes act, es = [(a, axes, act)] ∧ (∀ l ∈ act.reads, l ∈ ls) ∧ ∀ l ∈ t.labelsOf a, l ∈ axes ∨ l ∈ ls := by
+  unfold nodeOk at hok
+  rw [h] at hok
+  match es, hok with
+  | [(a, axes, act)], hok =>
+    simp only [Bool.and_eq_true, List.all_eq_true, List.contains_iff_mem, Bool.or_eq_true] at hok
+    exact ⟨a, axes, act, rfl, hok.1.2, hok.2⟩
+  | [], hok => simp at hok
+  | _ :: _ :: _, hok => simp at hok
+
+lemma all_congr' {l : List Nat} {f g : Nat → Bool} (h : ∀ a ∈ l, f a = g a) : l.all f = l.all g := by
+  induction l with
+  | nil => rfl
+  | cons x l ih =>
+    simp only [List.all_cons, h x (List.mem_cons_self ..), ih fun a ha => h a (List.mem_cons_of_mem _ ha)]
+
+/-- A move's read agrees at coordinates that agree on its labels. -/
+lemma pull_agree (ext : Nat → Nat) {n a : Nat} {ls axes : List Nat} {act : Action}
+    (hr : ∀ l ∈ act.reads, l ∈ ls) (hla : ∀ l ∈ t.labelsOf a, l ∈ axes ∨ l ∈ ls) (c c' : Coord)
+    (h : ∀ l ∈ ls, c l = c' l) :
+    (t.pull ext n a axes act c = none ∧ t.pull ext n a axes act c' = none) ∨
+      ∃ p p', t.pull ext n a axes act c = some p ∧ t.pull ext n a axes act c' = some p' ∧
+        ∀ l ∈ t.labelsOf a, p l = p' l := by
+  have hm : act.reads.map c = act.reads.map c' := List.map_congr_left fun l hl => h l (hr l hl)
+  have hput : ∀ xs, ∀ l ∈ t.labelsOf a, c.put axes xs l = c'.put axes xs l := fun xs l hl => by
+    by_cases hx : l ∈ axes
+    · exact Coord.put_mem c c' xs hx
+    · rw [Coord.put_not_mem _ hx, Coord.put_not_mem _ hx, h l ((hla l hl).resolve_left hx)]
+  unfold pull
+  rw [hm]
+  cases act.index ext (t.flipOf n) axes (act.reads.map c') with
+  | none => exact Or.inl ⟨rfl, rfl⟩
+  | some xs =>
+    have hall : ((t.labelsOf a).all fun l => decide (c.put axes xs l < ext l)) =
+        (t.labelsOf a).all fun l => decide (c'.put axes xs l < ext l) :=
+      all_congr' fun l hl => by rw [hput xs l hl]
+    simp only [Option.bind_some, hall]
+    split_ifs
+    · exact Or.inr ⟨_, _, rfl, rfl, hput xs⟩
+    · exact Or.inl ⟨rfl, rfl⟩
+
+lemma pull_some {ext : Nat → Nat} {n a : Nat} {axes : List Nat} {act : Action} {c p : Coord}
+    (h : t.pull ext n a axes act c = some p) : ∀ l ∈ t.labelsOf a, p l < ext l := by
+  unfold pull at h
+  cases hi : act.index ext (t.flipOf n) axes (act.reads.map c) with
+  | none => simp [hi] at h
+  | some xs =>
+    simp only [hi, Option.bind_some] at h
+    by_cases hb : ((t.labelsOf a).all fun l => decide (c.put axes xs l < ext l)) = true
+    · rw [if_pos hb, Option.some.injEq] at h
+      subst h
+      simpa [List.all_eq_true] using hb
+    · rw [if_neg hb] at h
+      cases h
+
+lemma pull_not_mem {ext : Nat → Nat} {n a : Nat} {axes : List Nat} {act : Action} {c p : Coord}
+    (h : t.pull ext n a axes act c = some p) : ∀ l ∉ axes, p l = c l := by
+  unfold pull at h
+  cases hi : act.index ext (t.flipOf n) axes (act.reads.map c) with
+  | none => simp [hi] at h
+  | some xs =>
+    simp only [hi, Option.bind_some] at h
+    split_ifs at h
+    cases h
+    exact fun l hl => Coord.put_not_mem _ hl
+
+/-- A move's scatter-add over the labels it does not copy (`moved`) is the one over all its labels. -/
+lemma send_moved (ext : Nat → Nat) {n a : Nat} {ls axes : List Nat} {act : Action} (hnd : ls.Nodup)
+    (hr : ∀ l ∈ act.reads, l ∈ ls) (hla : ∀ l ∈ t.labelsOf a, l ∈ axes ∨ l ∈ ls) {D : Tensor ℝ}
+    (hD : Reads D (· ∈ ls)) (c' : Coord) :
+    boxSum ext (t.moved ls a axes act) (sendAt (t.labelsOf a) (t.pull ext n a axes act) D c') c' =
+      boxSum ext ls (sendAt (t.labelsOf a) (t.pull ext n a axes act) D c') fun _ => 0 := by
+  have hreads : Reads (sendAt (t.labelsOf a) (t.pull ext n a axes act) D c') (· ∈ ls) := fun c1 c2 h => by
+    rcases t.pull_agree ext (n := n) hr hla c1 c2 h with ⟨h1, h2⟩ | ⟨p1, p2, h1, h2, h3⟩
+    · simp [sendAt, h1, h2]
+    · simp only [sendAt, h1, h2, List.map_congr_left h3, hD c1 c2 h]
+  rw [boxSum_reads ext ls hreads (fun _ => 0) c' fun l hl => absurd hl.1 hl.2]
+  unfold moved
+  refine (boxSum_filter ext _ _ c' hnd (fun c ⟨l, _, hp, hc⟩ => ?_) fun _ _ _ => rfl).symm
+  replace hp : l ∉ axes ∧ l ∈ t.labelsOf a := by simp_all
+  unfold sendAt
+  cases hq : t.pull ext n a axes act c with
+  | none => rfl
+  | some q =>
+    refine if_neg fun he => ?_
+    have h1 := t.pull_not_mem hq l hp.1
+    have h2 := t.pull_some hq l hp.2
+    have h3 := List.map_inj_left.1 he l hp.2
+    rcases hc with hc | hc
+    · exact hc (h1 ▸ h3)
+    · exact absurd (h1 ▸ h2) (not_lt.2 hc)
+
 lemma v_reads (ht : t.evaluable) (env : Env ℝ) {n : Nat} (hn : n < t.term.nodes.size) :
     Reads (t.v env n) (· ∈ t.labelsOf n) := by
   induction n using Nat.strong_induction_on with
@@ -701,6 +1065,14 @@ lemma v_reads (ht : t.evaluable) (env : Env ℝ) {n : Nat} (hn : n < t.term.node
       cases w
       · exact hr
       · exact Reads.comp (· / ·) hr (Reads.const _ _)
+      · exact (boxMax_reads env.ext over (ih' a (by simp))).mono fun l hl => ((hla l).1 hl.1).resolve_right hl.2
+    case pred ls test =>
+      obtain ⟨e, he, hla⟩ := t.pred_ok hok h
+      rw [he]
+      exact fun c c' hc => congrArg (fun z : Int => (ofRat (z : ℚ) : ℝ)) (Ix.eval_congr _ e fun l hl => hc l (hla l hl))
+    case move ls es =>
+      obtain ⟨a, axes, act, rfl, hr, hla⟩ := t.move_ok hok h
+      exact readAt_reads (t.pull_agree env.ext hr hla) (ih' a (by simp))
 
 
 lemma tangent_reads (ht : t.evaluable) (env : Env ℝ) (d : Dir) {n : Nat} (hn : n < t.term.nodes.size) :
@@ -745,38 +1117,129 @@ lemma tangent_reads (ht : t.evaluable) (env : Env ℝ) (d : Dir) {n : Nat} (hn :
       cases w
       · exact hr
       · exact Reads.comp (· / ·) hr (Reads.const _ _)
+      · have hwin := winners_reads env.ext over (hv a (by simp))
+        have hP : ∀ l, (l ∈ t.labelsOf a ∧ l ∉ over) → l ∈ ls := fun l hl => ((hla l).1 hl.1).resolve_right hl.2
+        exact Reads.comp (· / ·) ((boxSum_reads env.ext over (Reads.comp (· * ·) (ih' a (by simp)) hwin)).mono hP)
+          ((boxSum_reads env.ext over hwin).mono hP)
+    case move ls es =>
+      obtain ⟨a, axes, act, rfl, hr, hla⟩ := t.move_ok hok h
+      exact readAt_reads (t.pull_agree env.ext hr hla) (ih' a (by simp))
 
+
+/-! ### Fixed nodes -/
+
+/-- Whether node `n` is fixed, given which earlier nodes are: no input or supplied leaf reaches it (a predicate, a
+    literal, a draw, a stop, or an instruction of fixed nodes). -/
+def fixedStep (f : Nat → Bool) (n : Nat) : Bool := match t.nd n, t.val n with
+  | .pred .., _ | .draw _, _ | .stop .., _ | .leaf _, .lit _ => true
+  | .input .., _ | .leaf _, _ => false
+  | nd, _ => nd.operands.all f
+
+def fixed : Nat → Bool := build false t.fixedStep t.term.nodes.size
+
+lemma fixedStep_congr (n : Nat) {f g : Nat → Bool} (h : ∀ a ∈ (t.nd n).operands, f a = g a) :
+    t.fixedStep f n = t.fixedStep g n := by
+  unfold fixedStep
+  split <;> first | rfl | exact all_congr' h
+
+lemma fixed_operands {f : Nat → Bool} {n : Nat} (h : t.fixedStep f n = true) (hs : ∀ ls a, t.nd n ≠ .stop ls a) :
+    ∀ a ∈ (t.nd n).operands, f a = true := by
+  unfold fixedStep at h
+  intro a ha
+  cases hn : t.nd n <;> rw [hn] at h ha
+  case stop ls b => exact absurd hn (hs ls b)
+  all_goals simp_all [Node.operands, List.all_eq_true]
+  case move => exact h _ _ _ ha.choose_spec.choose_spec
+
+lemma fixed_source {f : Nat → Bool} {n : Nat} (h : t.fixedStep f n = true) :
+    (∀ i ls, t.nd n ≠ .input i ls) ∧ ∀ ls, t.nd n = .leaf ls → ∃ q, t.val n = .lit q := by
+  unfold fixedStep at h
+  refine ⟨fun i ls hn => ?_, fun ls hn => ?_⟩
+  · simp [hn] at h
+  · cases hv : t.val n <;> simp [hn, hv] at h ⊢
+
+/-- Outside the sources, a node's value reads the environment only through the label extents and draws. -/
+lemma step_shift (env : Env ℝ) (d : Dir) (s : ℝ) (f : Nat → Tensor ℝ) {n : Nat}
+    (hin : ∀ i ls, t.nd n ≠ .input i ls) (hleaf : ∀ ls, t.nd n = .leaf ls → ∃ q, t.val n = .lit q) :
+    t.step (env.shift d s) f n = t.step env f n := by
+  unfold step
+  cases h : t.nd n
+  case input i ls => exact absurd h (hin i ls)
+  case leaf ls =>
+    obtain ⟨q, hq⟩ := hleaf ls h
+    simp [hq]
+  case move ls es => rcases es with _ | ⟨⟨a, axes, act⟩, _ | _⟩ <;> rfl
+  all_goals rfl
+
+/-- A fixed node's value does not move along any perturbation. -/
+lemma held_fixed (ht : t.evaluable) (env : Env ℝ) (d : Dir) {n : Nat} (hn : n < t.term.nodes.size)
+    (hf : t.fixed n = true) (s : ℝ) : t.held env (env.shift d s) n = t.v env n := by
+  induction n using Nat.strong_induction_on with
+  | _ n ih =>
+    have hops := (t.evaluable_node ht hn).2.1
+    have hfx : t.fixed n = t.fixedStep t.fixed n :=
+      build_eq _ _ _ (fun m hm _ _ h => t.fixedStep_congr m fun a ha => h a ((t.evaluable_node ht hm).2.1 a ha)) hn
+    rw [hfx] at hf
+    rw [t.held_fix ht _ _ hn, t.v_fix ht env hn]
+    unfold stepHeld
+    split
+    · next ls a h => simp [step, h]
+    · next hns =>
+      have hsrc := t.fixed_source hf
+      rw [t.step_congr _ n (g := t.v env) fun a ha => ih a (hops a ha) ((hops a ha).trans hn)
+        (t.fixed_operands hf (fun ls b h => hns ls b h) a ha)]
+      exact t.step_shift env d s _ hsrc.1 hsrc.2
 
 /-! ### Forward mode is the derivative -/
 
-/-- Every `co` node, at every in-box coordinate of its labels, is differentiable at its operands' values. -/
+/-- Node `n` is differentiable at the in-box coordinate `c`: a `co` node's function at its operands' values (a
+    `where`'s condition may instead be fixed), a max with one winner. -/
+def NodeSmooth (env : Env ℝ) (n : Nat) (c : Coord) : Prop :=
+  match t.nd n with
+  | .co _ fn args => ∀ f, Fn.ofName fn = some f →
+    f.Smooth (args.map (t.v env · c)) fun k => t.fixed (args.getD k 0) = true
+  | .red _ over a _ => t.val n = .how .max → ∃ c', InBox env.ext over c c' ∧
+    ∀ c'', InBox env.ext over c c'' → over.map c'' ≠ over.map c' → t.v env a c'' < t.v env a c'
+  | _ => True
+
+/-- Node `n` reaches the root through no `stop`: the nodes whose derivative the root's carries. -/
+inductive Live (t : Valued) : Nat → Prop
+  | root : Live t t.term.root
+  | op {m a : Nat} : Live t m → (∀ ls b, t.nd m ≠ .stop ls b) → a ∈ (t.nd m).operands → Live t a
+
+/-- Every live node is differentiable at every in-box coordinate of its labels. -/
 def Smooth (env : Env ℝ) : Prop :=
-  ∀ n < t.term.nodes.size, ∀ c : Coord, (∀ l ∈ t.labelsOf n, c l < env.ext l) →
-    ∀ ls fn args f, t.nd n = .co ls fn args → Fn.ofName fn = some f → f.Smooth (args.map (t.v env · c))
+  ∀ n < t.term.nodes.size, t.Live n → ∀ c : Coord, (∀ l ∈ t.labelsOf n, c l < env.ext l) → t.NodeSmooth env n c
 
 lemma held_zero (ht : t.evaluable) (env : Env ℝ) (d : Dir) {a : Nat} (ha : a < t.term.nodes.size) :
     t.held env (env.shift d 0) a = t.v env a := by
   rw [Env.shift_zero, t.held_self ht env ha]
 
-/-- Forward mode is the derivative: along `env.shift d`, each node's value (at an in-box coordinate) moves by its
-    tangent. -/
+/-- Forward mode is the derivative: along `env.shift d`, each live node's value (at an in-box coordinate) moves by
+    its tangent. -/
 theorem held_hasDerivAt (ht : t.evaluable) (env : Env ℝ) (hs : t.Smooth env) (d : Dir) {n : Nat}
-    (hn : n < t.term.nodes.size) (c : Coord) (hc : ∀ l ∈ t.labelsOf n, c l < env.ext l) :
+    (hn : n < t.term.nodes.size) (hl : t.Live n) (c : Coord) (hc : ∀ l ∈ t.labelsOf n, c l < env.ext l) :
     HasDerivAt (fun s => t.held env (env.shift d s) n c) (t.tangent env d n c) 0 := by
   induction n using Nat.strong_induction_on generalizing c with
   | _ n ih =>
     obtain ⟨hok, hops, -⟩ := t.evaluable_node ht hn
+    simp only [t.held_fix ht _ _ hn, t.tangent_fix ht env d hn]
+    -- a stop is held: its value does not move
+    by_cases hst : ∃ ls b, t.nd n = .stop ls b
+    · obtain ⟨ls, b, h⟩ := hst
+      unfold stepHeld tstep
+      simp only [h]
+      exact hasDerivAt_const _ _
     have hlt : ∀ a ∈ (t.nd n).operands, a < t.term.nodes.size := fun a ha => (hops a ha).trans hn
     have ih' : ∀ a ∈ (t.nd n).operands, ∀ c : Coord, (∀ l ∈ t.labelsOf a, c l < env.ext l) →
         HasDerivAt (fun s => t.held env (env.shift d s) a c) (t.tangent env d a c) 0 :=
-      fun a ha => ih a (hops a ha) (hlt a ha)
+      fun a ha => ih a (hops a ha) (hlt a ha) (.op hl (fun ls b h => hst ⟨ls, b, h⟩) ha)
     have hz : ∀ a ∈ (t.nd n).operands, t.held env (env.shift d 0) a = t.v env a :=
       fun a ha => t.held_zero ht env d (hlt a ha)
-    have hsm := hs n hn c hc
-    simp only [t.held_fix ht _ _ hn, t.tangent_fix ht env d hn]
+    have hsm := hs n hn hl c hc
     rw [show t.labelsOf n = (t.nd n).labels from rfl] at hc
     unfold stepHeld step tstep
-    cases h : t.nd n <;> simp only [h, Node.labels, Node.operands] at ih' hz hc hsm ⊢
+    cases h : t.nd n <;> simp only [h, Node.labels, Node.operands, NodeSmooth] at ih' hz hc hsm ⊢
     all_goals first | exact hasDerivAt_const _ _ | exact hasDerivAt_shift _ _ | skip
     case leaf ls =>
       cases t.val n
@@ -798,12 +1261,18 @@ theorem held_hasDerivAt (ht : t.evaluable) (env : Env ℝ) (hs : t.Smooth env) (
       simp only [hf]
       have hm : args.map (fun a => t.held env (env.shift d 0) a c) = args.map (fun a => t.v env a c) :=
         List.map_congr_left fun a ha => by rw [hz a ha]
+      have hk : ∀ k, args.getD k 0 < t.term.nodes.size := fun k => by
+        rw [List.getD_eq_getElem?_getD]
+        cases hk : args[k]? with
+        | none => exact (Nat.zero_le n).trans_lt hn
+        | some a => exact hlt a (by rw [h]; exact List.mem_of_getElem? hk)
       have := f.hasDerivAt args (fun a s => t.held env (env.shift d s) a c) (t.tangent env d · c)
-        (fun a ha => ih' a ha c fun l hl => hc l (hla a ha l hl)) har (hm ▸ hsm ls fn args f rfl hf)
+        (fun a ha => ih' a ha c fun l hl => hc l (hla a ha l hl)) har (hm ▸ hsm f hf)
+        fun k hk' s => by simp only [t.held_fixed ht env d (hk k) hk' s, t.held_fixed ht env d (hk k) hk' 0]
       simpa only [hm] using this
     case red ls over a b =>
       obtain ⟨w, hw, hnd, hla⟩ := t.red_ok hok h
-      simp only [hw, Env.shift_ext]
+      simp only [hw, Env.shift_ext] at hsm ⊢
       have hb : HasDerivAt (fun s => boxSum env.ext over (t.held env (env.shift d s) a) c)
           (boxSum env.ext over (t.tangent env d a) c) 0 :=
         boxSum_hasDerivAt _ _ _ _ _ fun c' h1 h2 => ih' a (by simp) c' fun l hl => by
@@ -814,6 +1283,71 @@ theorem held_hasDerivAt (ht : t.evaluable) (env : Env ℝ) (hs : t.Smooth env) (
       cases w
       · exact hb
       · exact hb.div_const _
+      · -- the max follows its one winner `cs`, whose tangent the winners' average is
+        obtain ⟨cs, hcs, hu⟩ := hsm rfl
+        have ha : a ∈ [a] := List.mem_singleton_self a
+        have hdis : ∀ l ∈ ls, l ∉ over := fun l h1 h2 => (List.nodup_append.1 hnd).2.2 l h1 l h2 rfl
+        have hin : ∀ c', InBox env.ext over c c' → ∀ l ∈ t.labelsOf a, c' l < env.ext l := fun c' hc' l hl =>
+          ((hla l).1 hl).elim (fun hls => by rw [hc'.1 l (hdis l hls)]; exact hc l hls) (hc'.2 l)
+        have hev : ∀ᶠ s in nhds (0 : ℝ), ∀ c', InBox env.ext over c c' →
+            t.held env (env.shift d s) a c' ≤ t.held env (env.shift d s) a cs :=
+          eventually_box env.ext over c fun c' hc' => by
+            by_cases he : over.map c' = over.map cs
+            · rw [InBox.eq env.ext hc' hcs he]
+              exact Filter.Eventually.of_forall fun _ => le_rfl
+            · have hlt' := hu c' hc' he
+              rw [← hz a ha] at hlt'
+              exact (((ih' a ha cs (hin cs hcs)).continuousAt.sub (ih' a ha c' (hin c' hc')).continuousAt).eventually
+                (lt_mem_nhds (sub_pos.2 hlt'))).mono fun s hs => (sub_pos.1 hs).le
+        have heq : (fun s => boxMax env.ext over (t.held env (env.shift d s) a) c) =ᶠ[nhds 0]
+            fun s => t.held env (env.shift d s) a cs :=
+          hev.mono fun s hs => boxMax_eq env.ext over _ hcs hs
+        refine ((ih' a ha cs (hin cs hcs)).congr_of_eventuallyEq heq).congr_deriv ?_
+        have hndo := (List.nodup_append.1 hnd).2.1
+        have hva := t.v_reads ht env (hlt a (by rw [h]; exact List.mem_singleton_self a))
+        have hmax : ∀ c', InBox env.ext over c c' → boxMax env.ext over (t.v env a) c' = t.v env a cs :=
+          fun c' hc' => by
+            rw [boxMax_reads env.ext over hva c' c fun l hl => hc'.1 l hl.2]
+            exact boxMax_eq env.ext over _ hcs fun c'' hc'' => by
+              by_cases he : over.map c'' = over.map cs
+              · rw [InBox.eq env.ext hc'' hcs he]
+              · exact (hu c'' hc'' he).le
+        have hwin : ∀ c', InBox env.ext over c c' →
+            winners env.ext over (t.v env a) c' = if over.map c' = over.map cs then 1 else 0 := fun c' hc' => by
+          unfold winners winnersAt
+          rw [hmax c' hc']
+          by_cases he : over.map c' = over.map cs
+          · rw [if_pos he, InBox.eq env.ext hc' hcs he, if_neg (lt_irrefl _)]
+          · rw [if_neg he, if_pos (hu c' hc' he)]
+        have hnum : boxSum env.ext over (fun c' => t.tangent env d a c' * winners env.ext over (t.v env a) c') c =
+            t.tangent env d a cs := by
+          rw [boxSum_congr env.ext over c (g := fun c' => if over.map c' = over.map cs then t.tangent env d a cs else 0)
+            fun c' h1 h2 => ?_]
+          · exact boxSum_indicator env.ext hndo hcs.2 _ _
+          · rw [hwin c' ⟨h1, h2⟩]
+            by_cases he : over.map c' = over.map cs
+            · rw [if_pos he, if_pos he, InBox.eq env.ext ⟨h1, h2⟩ hcs he, mul_one]
+            · rw [if_neg he, if_neg he, mul_zero]
+        have hden : boxSum env.ext over (winners env.ext over (t.v env a)) c = 1 := by
+          rw [boxSum_congr env.ext over c (g := fun c' => if over.map c' = over.map cs then 1 else 0)
+            fun c' h1 h2 => hwin c' ⟨h1, h2⟩]
+          exact boxSum_indicator env.ext hndo hcs.2 _ _
+        show _ = _ / _
+        rw [hnum, hden, div_one]
+    case pred ls test =>
+      obtain ⟨e, he, -⟩ := t.pred_ok hok h
+      simp only [he, Env.shift_ext]
+      exact hasDerivAt_const _ _
+    case move ls es =>
+      obtain ⟨a, axes, act, rfl, -, -⟩ := t.move_ok hok h
+      simp only [Env.shift_ext, readAt]
+      cases hp : t.pull env.ext n a axes act c with
+      | none =>
+        dsimp only
+        exact hasDerivAt_const _ _
+      | some p =>
+        dsimp only
+        exact ih' a (by simp) p (t.pull_some hp)
 
 
 /-! ### The reverse sweep is the adjoint of forward mode -/
@@ -833,6 +1367,7 @@ lemma send_ops (env : Env ℝ) (n : Nat) (D : Tensor ℝ) :
       exact List.fst_mem_of_mem_zipIdx hy
     · simp at hx
   case red ls over a b => split at hx <;> simp_all
+  case move ls es => rcases es with _ | ⟨⟨a, axes, act⟩, _ | _⟩ <;> simp_all
 
 lemma summed_nodup (ls args : List Nat) : (t.summed ls args).Nodup :=
   (nodup_eraseDups _).sublist List.filter_sublist
@@ -851,15 +1386,24 @@ lemma ein_sub {ls args : List Nat} {a : Nat} (ha : a ∈ args) : ∀ l ∈ t.lab
     · exact List.mem_append_left _ hls
     · exact List.mem_append_right _ (t.mem_summed.2 ⟨⟨a, ha, hl⟩, hls⟩)
 
+/-- A max node's stored value, which its `send` reads its winners off. -/
+lemma v_max (ht : t.evaluable) (env : Env ℝ) {n : Nat} (hn : n < t.term.nodes.size) {ls over : List Nat}
+    {a : Nat} {b : Bool} (h : t.nd n = .red ls over a b) (hw : t.val n = .how .max) :
+    t.v env n = boxMax env.ext over (t.v env a) := by
+  rw [t.v_fix ht env hn]
+  unfold step
+  simp only [h, hw]
+
 lemma send_reads (ht : t.evaluable) (env : Env ℝ) {n : Nat} (hn : n < t.term.nodes.size) {D : Tensor ℝ}
     (hD : Reads D (· ∈ t.labelsOf n)) : ∀ x ∈ t.send env (t.v env) n D, Reads x.2 (· ∈ t.labelsOf x.1) := by
-  obtain ⟨hok, hops, -⟩ := t.evaluable_node ht hn
+  obtain ⟨hok, hops, hnd⟩ := t.evaluable_node ht hn
   have hv : ∀ a ∈ (t.nd n).operands, Reads (t.v env a) (· ∈ t.labelsOf a) :=
     fun a ha => t.v_reads ht env ((hops a ha).trans hn)
   intro x hx
   rw [show t.labelsOf n = (t.nd n).labels from rfl] at hD
   unfold send at hx
-  cases h : t.nd n <;> simp only [h, Node.labels, Node.operands] at hx hv hD
+  rw [show t.labelsOf n = (t.nd n).labels from rfl] at hnd
+  cases h : t.nd n <;> simp only [h, Node.labels, Node.operands] at hx hv hD hnd
   all_goals try exact absurd hx List.not_mem_nil
   case ein ls args =>
     obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hx
@@ -884,6 +1428,16 @@ lemma send_reads (ht : t.evaluable) (env : Env ℝ) {n : Nat} (hn : n < t.term.n
     cases w <;> simp only [List.mem_singleton] at hx <;> subst hx
     · exact hDa
     · exact Reads.comp (· / ·) hDa (Reads.const _ _)
+    · rw [t.v_max ht env hn h hw]
+      have hwin := winners_reads env.ext over (hv a (by simp))
+      exact Reads.comp (· * ·) (Reads.comp (· / ·) hDa ((boxSum_reads env.ext over hwin).mono fun l hl => hl.1)) hwin
+  case move ls es =>
+    obtain ⟨a, axes, act, rfl, hr, hla⟩ := t.move_ok hok h
+    simp only [List.mem_singleton, t.send_moved env.ext hnd hr hla hD] at hx
+    subst hx
+    intro c1 c2 hc
+    dsimp only at hc ⊢
+    rw [sendAt_congr _ _ _ (List.map_congr_left hc)]
 
 
 /-- A source node's share of the derivative: a cotangent `D` paired with the perturbation of its input or leaf. -/
@@ -942,6 +1496,27 @@ lemma adjoint (ht : t.evaluable) (env : Env ℝ) (d : Dir) {n : Nat} (hn : n < t
     cases w
     · simp [hsum]
     · simp [pair_div_right, pair_div_left, hsum]
+    · rw [t.v_max ht env hn h hw]
+      have hwin := winners_reads env.ext over
+        (t.v_reads ht env ((hops a (by rw [h]; exact List.mem_singleton_self a)).trans hn))
+      have hden : Reads (boxSum env.ext over (winners env.ext over (t.v env a))) (· ∈ ls) :=
+        (boxSum_reads env.ext over hwin).mono fun l hl => ((hsub l).1 hl.1).resolve_right hl.2
+      have := pair_boxSum env.ext (winners env.ext over (t.v env a)) (ms := over) (rest := [])
+        (a := fun c => D c / boxSum env.ext over (winners env.ext over (t.v env a)) c)
+        (Reads.comp (· / ·) hD hden) (hT a (by simp))
+        (fun l hl hl' => List.nodup_append.1 hnd2 |>.2.2 l hl' l hl rfl) (by simp)
+        ((List.perm_ext_iff_of_nodup (by simpa using hla a (by simp)) hnd2).2 fun l => by simpa using hsub l)
+      simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero, zero_add]
+      refine Eq.trans ?_ (this.trans ?_)
+      · unfold pair
+        exact congrArg (fun f => boxSum env.ext ls f fun _ => 0) (funext fun c => by dsimp only; ring)
+      · rfl
+  case move ls es =>
+    obtain ⟨a, axes, act, rfl, hr, hsub⟩ := t.move_ok hok h
+    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero, zero_add,
+      t.send_moved env.ext hnd hr hsub hD]
+    exact (pair_pull env.ext ls (t.labelsOf a) (hla a (by simp)) _ (fun c p hp => t.pull_some hp) D _
+      (hT a (by simp))).symm
 
 /-- What `cotangents` adds at node `a` for one contribution `f`. -/
 def addAt (cs : Array (Tensor ℝ)) (a : Nat) (f : Tensor ℝ) : Array (Tensor ℝ) :=
@@ -1088,7 +1663,7 @@ theorem vjp_hasDerivAt_nodes (ht : t.evaluable) (env : Env ℝ) (hs : t.Smooth e
     simp [ledger]
   rw [← hsum, ← hI.2.2]
   exact boxSum_hasDerivAt _ _ (fun s c => dy c * t.evalHeld env (env.shift d s) c) _ _ fun c _ h2 =>
-    (t.held_hasDerivAt ht env hs d (t.evaluable_root ht) c h2).const_mul (dy c)
+    (t.held_hasDerivAt ht env hs d (t.evaluable_root ht) .root c h2).const_mul (dy c)
 
 
 lemma vjpInput_eq (ht : t.evaluable) (env : Env ℝ) (dy : Tensor ℝ) {n i : Nat} {ls : List Nat}
