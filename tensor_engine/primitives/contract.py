@@ -81,7 +81,7 @@ class Contract(Primitive):
         def execute(xs, w, ctx):
             from .. import torch_ops
             return torch_ops.contract(xs[0], xs[1], len(op.attrs["over"]), ctx.factor(op))
-        return term.Defn(term.co("mul", scores, term.Fac(normalise=contractions.summed(scores))), execute)
+        return term.Defn(term.co("mul", scores, term.Fac()), execute, normalise=contractions.summed(scores))
 
     builders = ("contract",)
 

@@ -198,9 +198,8 @@ class Param(Term):
 
 @dataclass(frozen=True, eq=False)
 class Fac(Term):
-    """The engine's multiplier (`ctx.factor`), optionally normalised by a base contraction."""
+    """The engine's multiplier (`ctx.factor`)."""
     labels: tuple[Label, ...] = ()
-    normalise: tuple[Label, ...] = ()
 
 
 @dataclass(frozen=True, eq=False)
@@ -480,7 +479,6 @@ class Rec(Term):
     memory: Mono = None
     name: str | None = None
     reverse: bool = False
-    coherence: Mono | None = None     # effective horizon of the moment reading
 
     @property
     def operands(self):
@@ -494,6 +492,9 @@ class Defn:
     # Value contracts, used only when the term derives a position-wise map.
     origins: tuple[int, ...] = ()
     centres: frozenset[int] | None = None
+    # Reading conventions, not part of the executed value compared by correspondence.agrees.
+    normalise: tuple[Label, ...] = ()    # base factor includes inverse square root of these extents
+    coherence: Mono | None = None        # effective horizon of the moment reading
 
 
 def recurrence(args: tuple[Term, ...], state: tuple[Label, ...], out: tuple[Label, ...], memory: Mono,

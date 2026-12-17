@@ -28,7 +28,6 @@ gradients are the exact vector-Jacobian products of the read and of one step (cl
 from __future__ import annotations
 
 import math
-from dataclasses import replace
 from itertools import combinations
 
 from .. import coordinates, provenance, rules
@@ -428,13 +427,12 @@ class DeltaRule(Primitive):
         memory = op.attrs["memory" if _short_memory(op) else "span"]
         channel = "decay" in ins and len(ins["decay"].dims) > len(lead)
         out = _expression(slots, op.attrs["erase"], channel, lead, dk, dv, memory, term.position(op.attrs["span"]))
-        return term.Defn(replace(out, coherence=op.attrs["memory"]), lambda xs, w, ctx: _scan(op, xs, ctx))
+        return term.Defn(out, lambda xs, w, ctx: _scan(op, xs, ctx), coherence=op.attrs["memory"])
 
     sums = Sums.DECLARED
 
     def sum_rule(self, op, d):
-        from dataclasses import replace
-        from ..defn import accumulate
+                from ..defn import accumulate
         from ..defn.contractions import summed
         from .base import backward_coherence, backward_sum, gradient_formed
 

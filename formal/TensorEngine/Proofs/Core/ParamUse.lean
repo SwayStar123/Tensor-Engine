@@ -18,17 +18,26 @@ theorem coverage {axes box : Axes} (h : covers axes box) (size : Nat → Nat)
     simp [hl]
   · simpa [covers, List.all_eq_true] using h
 
-/-- A column reply locates every contracted coordinate on the stored column side;
-    a dense reply admits one of the two complete orientations. -/
+/-- The selected side is the stored columns, never the rows. A dense result allows
+    transposition but must cover both stored sides in the product's label box. -/
 theorem orientation {r c g x : Axes} {lookup : Bool} (h : matrix r c g x lookup ≠ .unknown) :
-    split r c g x ∨ (lookup = false ∧ split c r g x) := by
-  unfold matrix at h
-  split at h
-  · exact Or.inl ‹_›
-  · split at h
-    · right
-      simpa using ‹(!lookup && split c r g x) = true›
-    · contradiction
+    (matrix r c g x lookup = .columns ↔ lookup = true) ∧
+    (split r c g x ∨ (lookup = false ∧ split c r g x)) ∧ covers (r ++ c) (g ++ x) := by
+  have axes : split r c g x ∨ (lookup = false ∧ split c r g x) := by
+    unfold matrix at h
+    split at h
+    · exact Or.inl ‹_›
+    · split at h
+      · right
+        simpa using ‹(!lookup && split c r g x) = true›
+      · contradiction
+  refine ⟨?_, axes, ?_⟩
+  · rcases axes with hf | ⟨hf, ht⟩
+    · cases lookup <;> simp [matrix, hf]
+    · cases hsplit : split r c g x <;> simp [matrix, hf, ht, hsplit]
+  · simp [split, List.all_eq_true] at axes
+    simp [covers, List.all_eq_true]
+    grind
 
 /-- At fixed remaining indices the adjoint term factors through one row function and
     one column function (rank ≤ 1), including zero entries and arbitrary lookup ids. -/

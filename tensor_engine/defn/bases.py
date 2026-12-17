@@ -6,13 +6,13 @@ import math
 from fractions import Fraction
 
 from .. import certified
-from ..param_geometry import UNRECORDED, member_share, op_share, routed_share, use_terms
 from ..crossover import BaseCount
 from ..exponents import ONE, mono_max
 from ..graph import Dim, _Unfixed, count_value, total_size
+from ..param_geometry import UNRECORDED, member_share, op_share, routed_share, use_terms
 from . import counts, diff
 from .contractions import fold_sum, stream_horizon, summed, tap_counts
-from .structure import use
+from .structure import parameter, use
 from .term import FEATURE, KEY, Co, Ein, Fold, Rec, Red, Sel, walk
 
 
@@ -29,23 +29,25 @@ def _extent(graph, expr):
         return None
 
 
-def label_count(graph, name, labels, groups=1, what=""):
+def label_count(graph, name, labels, groups=1, what="", *, extent=False):
     values = [_extent(graph, lab.dim or lab.extent) for lab in labels]
     base = None if None in values else math.prod(values) // groups
     description = what + " x ".join(l.dim.name if l.dim else l.name for l in labels)
-    return BaseCount(name, description, sum((l.terms for l in labels), ONE), base)
+    # A matrix writes all rows before selection; only the adjoint sum counts active members.
+    size = sum((l.dim.size if extent else l.terms for l in labels), ONE)
+    return BaseCount(name, description, size, base)
 
 
 def base_counts(op, graph, defn):
     out = defn.out
     if op.param is not None:
-        p = use(op)
+        p = parameter(out)
         if p.matrix:
             yield from _matrix_counts(op, graph, p)
             return
         if p.mixture is not None:
             blocks = graph.base_depths.get(graph.stream_of(op.inputs[0]).name)
-            query = update_fan_in(op, graph)
+            query = update_fan_in(p, graph)
             yield BaseCount("fan_in", "the depth stack's sources", p.mixture.terms,
                             None if blocks is None else blocks + 1)
             yield BaseCount("fan_out", "the keys' features", query.size, query.base)
@@ -92,11 +94,8 @@ def normalised(value, labels, ctx):
     return certified.times(value, [(Fraction(size), Fraction(-1, 2))])
 
 
-def update_fan_in(op, graph):
+def update_fan_in(p, graph):
     """The contraction moved by a parameter update, not the key gradient's source count."""
-    if op.param is None:
-        return None
-    p = use(op)
     if p.mixture is not None:
         features = label_count(graph, "fan_in", p.labels("in"))
         return BaseCount("fan_in", "the query's features", features.size, features.base)
@@ -104,12 +103,12 @@ def update_fan_in(op, graph):
         return None
     if p.lookup:
         return BaseCount("fan_in", "a one-hot lookup's fan-in", ONE, 1)
-    return label_count(graph, "fan_in", p.labels("in"), what="fan-in ")
+    return label_count(graph, "fan_in", p.labels("in"), what="fan-in ", extent=True)
 
 
 def _matrix_counts(op, graph, p):
-    read = update_fan_in(op, graph)
-    written = label_count(graph, "fan_out", p.labels("out"), what="fan-out ")
+    read = update_fan_in(p, graph)
+    written = label_count(graph, "fan_out", p.labels("out"), what="fan-out ", extent=True)
     fan_in, fan_out = read.size, written.size
     fans = read.base, written.base
     over = op.attrs.get("support_over")

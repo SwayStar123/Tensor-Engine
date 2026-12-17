@@ -490,15 +490,6 @@ class _DepthReading:
         self.required.append(expr)
 
 
-def per_entry_support(op: Op, declared: frozenset[str] = frozenset()) -> str | None:
-    """`Primitive.gradient_support` of an application each of whose stored coordinates meets the backward signal (a
-    matrix, a bias, a per-entry map): "full" for an ungrouped parameter whose attributes are all known, the primitive's
-    ``declared`` ones or the shared annotations; None for anything else (a slice of a larger stored parameter, a routed
-    member's, a silent op's, an attribute not yet read)."""
-    known = {"uses", "use_batch", "parameter_detached", "absorbed"} | declared
-    return "full" if set(op.attrs) <= known and not op.param.group_dims else None
-
-
 def kept_inputs(op: Op) -> tuple[int, ...]:
     """The inputs whose values ``op`` holds at every layer: none for a stream op, which holds its input only at the
     first (each block replaces the stream with its output, `GraphModel._walk`)."""
@@ -1049,7 +1040,11 @@ class Primitive:
         defn = term_for(self, op)
         if defn is None or op.param is None:
             raise NotImplementedError(f"{self.kind} has no parameter")
-        return parameter(defn.out).roles
+        p = parameter(defn.out)
+        slots = dict(zip(p.weight.slots, p.roles, strict=True))
+        # Stored group axes always name independent blocks, including a broadcast over the group.
+        return (("diag",) * len(op.param.group_dims)
+                + tuple(slots[side, i] for side in ("out_dims", "in_dims") for i in range(len(getattr(op.param, side)))))
 
     def refreshed_positions(self, op: Op, coherent: tuple[Dim, ...]) -> dict:
         """The P_eff attrs its use reads given the dims its copy sum is read coherent over (`refresh_use_attrs`).
@@ -1340,8 +1335,8 @@ class Primitive:
     def coherence_count_dims(self, op: Op) -> tuple[Dim, ...]:
         """Counts named in `Assumptions.init_coherent`; an effective horizon need not equal the structural count."""
         defn = term_for(self, op)
-        if defn is not None and isinstance(defn.out, term.Rec) and defn.out.coherence is not None:
-            return (Dim(AVERAGED, defn.out.coherence),)
+        if defn is not None and defn.coherence is not None:
+            return (Dim(AVERAGED, defn.coherence),)
         return self.count_dims(op)
 
     def forward_sums(self, op: Op) -> tuple[ForwardSum, ...]:
@@ -1864,11 +1859,7 @@ class Primitive:
         """A derived factor's value from its value relative to the base shape."""
         from ..defn.bases import normalised
         defn = term_for(self, op)
-        if defn is not None:
-            for t in term.walk(defn.out):
-                if isinstance(t, term.Fac) and t.normalise:
-                    return normalised(value, t.normalise, ctx)
-        return value
+        return value if defn is None else normalised(value, defn.normalise, ctx)
 
     def limit(self, op: Op, model, xs: list, layer: int, name: str):
         """The output's tape node from the inputs' (which series operation the op is)."""
@@ -1914,9 +1905,13 @@ class Primitive:
     def weight_norm(self, op: Op, w, ctx) -> float:
         """The norm, in which `lipschitz` bounds the op, of its parameter ``w`` as used (torch, float64): the use's
         `param_geometry.ParamNorm`, the norm `calculus.Dual` steps in."""
-        from ..param_geometry import norm_value, part, use_norm
-        norm = use_norm(op)
-        return norm_value(norm, len(op.param.group_dims), part(norm, w))
+        from ..defn.run import interpret
+        from ..defn.structure import use
+        from ..param_geometry import norm_value, use_norm
+        if crop := use(op).crop:
+            self.validate_shape(op, ctx)
+            w = interpret(term.Defn(crop), op, [], w, ctx)
+        return norm_value(use_norm(op), len(op.param.group_dims), w)
 
     def normalised_rms(self, op: Op, xs: list, w, ctx):
         """For an op with a `lipschitz.normaliser`: the RMS of every group it normalises, from its inputs' values and its

@@ -6373,18 +6373,19 @@ def _alignment_overlaps(graph, name: str, inputs: Callable, size: Callable) -> t
                 return reason
             by_block.setdefault((("window",), *executed[0].shape[1:]), []).append(executed)
             continue
-        roles = list(zip(op.param.shape, primitive.param_roles(op)))
-        contracted = [dim for dim, role in roles if role == "in"]
+        from .defn.structure import use
+        p = use(op)
+        contracted = list(p.fans[0])
         x = op.inputs[0]
-        # members the input does not carry read the same rows; further uses (other dims) are rows
-        members = [dim for dim, role in roles if role == "diag" and dim in x.dims]
+        # Members the input does not carry read the same rows.
+        members = [l.dim for l in p.carried_members]
         read = len(contracted) + len(members)
         if Counter(x.dims[len(x.dims) - read:]) != Counter(contracted + members) \
                 or Counter(x.dims[len(x.dims) - len(contracted):]) != Counter(contracted):
             return (f"its use {op.output.name} does not contract its input's trailing dims, members before them: its "
                     "rows are not read")
         # a block: the stored axes the use contracts (a transposed read contracts the other side)
-        block = tuple(i for i, (_, role) in enumerate(roles) if role == "in")
+        block = tuple(i for i, role in enumerate(p.roles) if role == "in")
         by_block.setdefault((block, math.prod(map(size, members)), math.prod(map(size, contracted))), []).append(
             executed)
     if not by_block:

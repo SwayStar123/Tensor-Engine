@@ -133,12 +133,16 @@ class ParameterUse:
     """The stored slots of a coefficient, labelled by the coordinates of this application."""
     weight: Param
     roles: tuple[str, ...]
-    product: Ein | None = None
     source: Term | None = None
     mixture: Label | None = None
+    crop: Move | None = None
 
     def labels(self, role):
         return tuple(l for l, r in zip(self.weight.labels, self.roles) if r == role)
+
+    @property
+    def carried_members(self):
+        return tuple(l for l in self.labels("diag") if l in self.source.labels)
 
     @property
     def matrix(self):
@@ -171,9 +175,12 @@ def parameter(out):
     nodes = walk(out)
     w, = (t for t in nodes if isinstance(t, Param))
     views = {w}
+    crop = None
     for t in nodes:
         if isinstance(t, Move) and len(t.args) == 1 and t.args[0] in views:
             views.add(t)
+            if isinstance(t.ix, Aff) and t.ix.tap is None:
+                crop = t
         if isinstance(t, Ein) and len(t.args) == 2 and any(a in views for a in t.args):
             x, = (a for a in t.args if a not in views)
             if isinstance(x, Pred):
@@ -182,15 +189,15 @@ def parameter(out):
             roles = tuple("diag" if slot and slot[0] == "group_dims" else
                           "in" if l not in t.labels else "diag" if l in x.labels else "out"
                           for l, slot in zip(w.labels, w.slots, strict=True))
-            return ParameterUse(w, roles, t, x, mixture_axis(out))
+            return ParameterUse(w, roles, x, mixture_axis(out), crop)
         if _is(t, "add", "sub") and any(a in views for a in t.args):
             # A shift of the output writes all axes. Inside a mixture its logits are
             # independent by channel; only the entry axis indexes the weights being mixed.
             if t is out:
-                return ParameterUse(w, ("out",) * len(w.labels))
+                return ParameterUse(w, ("out",) * len(w.labels), crop=crop)
             if mixture_axis(out) is not None:
                 return ParameterUse(w, tuple("out" if l.sort == ENTRIES else "diag" for l in w.labels))
-    return ParameterUse(w, ("diag",) * len(w.labels))
+    return ParameterUse(w, ("diag",) * len(w.labels), crop=crop)
 
 
 def use(op):
@@ -207,15 +214,17 @@ def support(op, defn):
         return None
     p = parameter(defn.out)
     w = p.weight
-    if w.differential is not None or len(w.labels) != len(op.param.shape):
+    if (w.differential is not None or p.crop is not None or op.param.group_dims
+            or len(w.labels) != len(op.param.shape) or any(slot is None for slot in w.slots)):
         return None
-    known = set()
+    known = {"uses", "use_batch", "parameter_detached", "absorbed"}
     if p.matrix:
-        if not isinstance(p.source, Input) or len(op.inputs) != 1:
+        if (not isinstance(p.source, Input) or len(op.inputs) != 1
+                or any(l.dim != getattr(op.param, side)[i] for l, (side, i) in zip(w.labels, w.slots))):
             return None
         known.update(("transpose", "factor", "free_axes", "positions", "positions_prefix", "positions_stated",
                       "builder_positions", *base.REFRESHED))
-    elif p.product is not None or any(isinstance(t, (Ein, Move, Sel, Rec)) for t in walk(defn.out)):
+    elif any(isinstance(t, (Ein, Sel, Rec)) or isinstance(t, Move) and w in walk(t) for t in walk(defn.out)):
         return None
     elif isinstance(defn.out, Fold):
         known.update(("factor", "imposed_scale_inputs", "free_axes", "stream", "depth", "normalized"))
@@ -225,7 +234,7 @@ def support(op, defn):
         known.update(("keys", "queries", "mask"))
     elif _is(defn.out, "add") and w in defn.out.args and op.attrs.get("param_slice") is None:
         known.add("param_slice")
-    if not base.per_entry_support(op, known):
+    if not set(op.attrs) <= known:
         return None
     grad = diff.adjoint(defn).get(None)
     if not isinstance(grad, Ein) or len(grad.args) != 2 or grad.labels != w.labels:
@@ -242,8 +251,7 @@ def support(op, defn):
         request = f"product {axes(rows)} {axes(cols)} {axes(g.labels)} {axes(x.labels)} {int(p.lookup)}"
     else:
         request = f"entry {axes(w.labels)} {axes(g.labels + x.labels)}"
-    result = core.ask("param.support " + request)
-    return None if result == "_" else result
+    return {"full": "full", "columns": "columns", "_": None}[core.ask("param.support " + request)]
 
 
 def keeps_span(op):
