@@ -15,12 +15,11 @@ from ..capture import Law
 from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import Graph, Tensor
-from ..lipschitz import OpBound, const, least, no_rule
 from ..netsor import Nonlin, Outside
 from ..overlap import Carry, Role
 from ..defn import rules as exponents
 from ..defn import term
-from .base import (ALL, BOUNDED, CARRIES, POSITIVE, BaseValue,
+from .base import (ALL, BOUNDED, POSITIVE, BaseValue,
                    ConditionalMean, centred_write,
                    Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, passes, rescaled,
                    subgaussian, NONPOSITIVE, entry_ceiling)
@@ -202,7 +201,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
     kind = "act"
     _, assumes, own_stated = _registered()
     sums_operands = False
-    first_step_profile = CARRIES  # `Stat.profile`: elementwise
     equivariant = True
     unit_constant = True
 
@@ -332,37 +330,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
 
     def odd_slots(self, op):
         return (0,) if ACTIVATIONS[op.attrs["fn"]].odd else ()
-
-    # ----- Lipschitz certificate: entrywise |phi(x) - phi(x')| <= L |x - x'|, |phi(x)| <= min(a + b |x|, cap) ------
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        act, (x,) = ACTIVATIONS[op.attrs["fn"]], xs
-        if act.floored:
-            return no_rule(op, f"{op.attrs['fn']}'s constant 1 / (2 sqrt m) needs its input floor m, which the "
-                               "certificate does not track")
-        norm = "max" if x.norm == "max" else "rms"        # an entrywise bound holds in either; l1 is read as rms
-        if nonpositive_read(op):
-            # on x <= 0: |phi| and |phi'| at most their sups there (`Activation.nonpositive`)
-            magnitude, slope, _ = act.nonpositive
-            return OpBound((norm,), (const(slope),), const(magnitude), norm, also={"max": const(magnitude)})
-        if act.on_range is not None:
-            # the value-range certificate: on the ball |x| <= M of the input's max-norm bound, |phi| and |phi'| <= c(M)
-            m = x.size_in("max")
-            known = m.evaluate(dict.fromkeys(m.symbols(), math.inf))      # M whatever the weights and data
-            overflow = act.overflow(ctx.dtype)
-            if math.isfinite(known) and known >= overflow:
-                return no_rule(op, f"{op.attrs['fn']}'s input range M = {known:g} reaches its {ctx.dtype} overflow "
-                                   f"{overflow:.4g}: the executed output is inf")
-            c = act.on_range(m)
-            return OpBound((norm,), (c,), c, norm, also={} if norm == "max" else {"max": c})
-        a, b, cap = act.magnitude
-
-        def size(n):
-            bound = a + b * x.size_in(n)
-            return bound if cap is None else least(bound, cap)
-        return OpBound((norm,), (const(act.lipschitz),), size(norm), norm, also={"max": size("max")})
 
     def netsor(self, op, ctx):
         """φ with the Lipschitz constant its Lipschitz claim states for the executed function (none: outside)."""

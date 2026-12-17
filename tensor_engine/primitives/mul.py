@@ -7,11 +7,10 @@ from .. import provenance
 from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw
 from ..capture import Law
 from ..graph import Graph, Tensor
-from ..lipschitz import OpBound, least
 from ..defn import pointwise, term
 from ..defn.scalar import powers
 from ..defn import rules as exponents
-from .base import (CARRIES, NARROWED, ZERO, Primitive, Sums, heavier,
+from .base import (NARROWED, ZERO, Primitive, Sums, heavier,
                    rescaled, scaled_tail, subgaussian)
 
 
@@ -25,7 +24,6 @@ class Mul(Primitive):
     claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
-    first_step_profile = CARRIES  # `Stat.profile`: elementwise, per input of the output's dims
     equivariant = True
 
     builders = ("mul",)
@@ -101,15 +99,6 @@ class Mul(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], xs[1])
-
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        # |ab - a'b'| <= |a - a'| |b| + |a'| |b - b'| entrywise: each RMS change times the other's largest entry
-        a, b = xs
-        size = least(a.size_in("rms") * b.size_in("max"), a.size_in("max") * b.size_in("rms"))
-        return OpBound(("rms", "rms"), (b.size_in("max"), a.size_in("max")), size)
 
     def constants(self, op, step):
         a, b = step.constants

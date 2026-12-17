@@ -391,6 +391,19 @@ def origin : Parser Origin := do
   | "via" => .via <$> repeatP (do pure (← nat, ← token, ← token)) (← nat)
   | t => throw s!"expected a pair origin, got '{t}'"
 
+/-- A term (label dictionary, upstream pair masks, topological nodes, root) with its input and output dims, checked
+    well formed. -/
+def termDims : Parser (Term × List Dims × Dims) := do
+  let labels ← repeatP label (← nat)
+  let masks ← repeatP (do let k ← nat; pure (k, Shows.window (← bit))) (← nat)
+  let nodes ← repeatP node (← nat)
+  let root ← nat
+  let xs ← repeatP dims (← nat)
+  let t := (⟨labels.toArray, nodes.toArray, root, masks⟩ : Term)
+  let y ← dims
+  unless wellFormed t xs y do throw "malformed term DAG"
+  pure (t, xs, y)
+
 def op : Parser String := do
   match ← token with
   | "reads.flow" =>
@@ -433,14 +446,7 @@ def op : Parser String := do
       pure (toString (atLeastAt F e (← int)))
   | "reads.pairs" => return showBit (aligned (← repeatP origin (← nat)))
   | tag@"reads.term" | tag@"reads.norms" | tag@"reads.member" | tag@"reads.meets" => do
-      let labels ← repeatP label (← nat)
-      let masks ← repeatP (do let k ← nat; pure (k, Shows.window (← bit))) (← nat)
-      let nodes ← repeatP node (← nat)
-      let root ← nat
-      let xs ← repeatP dims (← nat)
-      let t := (⟨labels.toArray, nodes.toArray, root, masks⟩ : Term)
-      let y ← dims
-      unless wellFormed t xs y do throw "malformed term DAG"
+      let (t, xs, y) ← termDims
       if tag == "reads.member" then
         let i ← nat
         let k ← nat

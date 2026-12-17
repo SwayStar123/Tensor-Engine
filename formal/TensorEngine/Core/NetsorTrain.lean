@@ -35,6 +35,7 @@ def Prog.firstUse (p : Prog) (k : Nat) : Bool := match p.instrs[k]? with
     matrix's only use in its orientation. The certificate's `plain` transform is momentum- and decay-free SGD (a trusted
     premise: the certificate carries no optimizer identity). -/
 def trainCheck (c : Cert) (p : Prog) : Except Refusal Unit := do
+  if !p.plain then throw "a norm's limit class is not yet decided"
   if let some k := (List.range p.instrs.length).find? (!p.firstUse ·) then throw s!"instruction {k}: shares its matrix"
   let some ro := p.params[p.scale]? | throw "no readout parameter"
   if let some q := (c.ops.filterMap (·.param)).find? fun q => !(p.mats.contains q || p.vecs.contains q || q == ro) then
@@ -104,6 +105,9 @@ def Prog.exprAt (t : Nat) (e : Expr) : Term :=
   | .vjp f dy x => .vjp f (Prog.exprAt t dy) (Prog.exprAt t x)
   | .add a b => .add (Prog.exprAt t a) (Prog.exprAt t b)
   | .mul a b => .mul (Prog.exprAt t a) (Prog.exprAt t b)
+  | .lit q => .lit q
+  | .mom _ => .lit 0   -- outside the training class (`Prog.plain`)
+  | .map f x => .smap f (Prog.exprAt t x)
   | .seed => .sum (.mul (.loss (.mul (.c p.scale) (p.yv d T t)))
       (addAll (.rowR p.vecs.length) (List.ofFn fun s : Fin t =>
         .mul (rate2 p.scale) (.mul (.loss (.mul (.c p.scale) (p.yv d T s))) (Prog.exprAt s p.readout)))))

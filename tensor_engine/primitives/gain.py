@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 from ..graph import Dim, Graph, Tensor, parameter_axes
-from ..lipschitz import OpBound
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (init_gain, CARRIES, NARROWED, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue,                    Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, mapped_parameter,
+from .base import (init_gain, NARROWED, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue,
+                   Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, mapped_parameter,
                    param_along, passes, per_entry_support, refuse_unknown_gain, rescaled,
                    sign_symmetric_draw, unit_start, unknown_value, NONNEGATIVE,
                    multiplied_ceiling)
@@ -42,7 +42,6 @@ class Gain(BaseValue, Primitive):
     sums_operands = False
     unit_constant = False
     sums = Sums.DECLARED
-    first_step_profile = CARRIES  # `Stat.profile`: elementwise
     equivariant = True
     constant_param = True                   # starts at ones
 
@@ -134,15 +133,6 @@ class Gain(BaseValue, Primitive):
         return step.constants[0].where(step.constants[0] == 0, float("nan"))
 
     # ----- execution -----------------------------------------------------------------------------------------------
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        (x,) = xs
-        norm = "max" if x.norm == "max" else "rms"            # entrywise products hold in either
-        return OpBound((norm,), (weight,), weight * x.size_in(norm), norm, weight=x.size_in(norm),
-                       also={"max": weight * x.size_in("max")})
-
     def init(self, op, shape, scale, ctx):
         return constant_start(op, shape, scale, ctx)
 

@@ -25,7 +25,7 @@ variable {p : Prog}
 theorem Expr.facK_atoms (e : ℕ → ℝ) {tg : ℕ → ℝ} {ta : ℕ → List ℕ} (h : ∀ j, tg j = ((ta j).map e).prod) :
     ∀ x : Expr, x.facK e tg = ((x.atoms ta).map e).prod
   | .g j => h j
-  | .v _ | .c _ | .add _ _ | .seed => by simp [Expr.facK, Expr.atoms]
+  | .v _ | .c _ | .add _ _ | .seed | .lit _ | .mom _ | .map .. => by simp [Expr.facK, Expr.atoms]
   | .act _ x => by simpa [Expr.facK, Expr.atoms] using Expr.facK_atoms e h x
   | .vjp _ dy _ => by simpa [Expr.facK, Expr.atoms] using Expr.facK_atoms e h dy
   | .mul a b => by cases a <;> cases b <;> simp [Expr.facK, Expr.atoms]

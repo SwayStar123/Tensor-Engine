@@ -1067,11 +1067,11 @@ def test_frontend_biased_readout_with_torch_bias_is_its_weight_term_below_the_cr
 
 
 def _measured_module(build, example, traced, derivation, rules, seeds, ratios):
-    """The traced module's width checks at init scale (gradients measured at init read as CLT sums) and every quantity
-    the derivation predicts but no FX node observes."""
+    """The traced module's width checks (gradients measured at init read as CLT sums) and every quantity the
+    derivation predicts but no FX node observes."""
     checks = validate.module_conformance(build, example, traced, derivation, rules,
                                          ADAM, ratios=ratios, seeds=seeds, device="cpu",
-                                         gradient_scale="init", allow_unobservable=True)
+                                         allow_unobservable=True)
     assert expected_quantities(traced.graph) - {(u.quantity, u.name) for u in checks.unobservable} \
         <= measured(checks["width"])
     return checks["width"]
@@ -1222,21 +1222,21 @@ def test_frontend_l2_reduction_uses_physical_axis_count(axis, dim):
 
 def test_attention_sequence_gradients():
     """The audit's bug: dq_i = sum_j dS_ij k_j sums over keys (the engine said T^-1 before the fix).
-    Measured at init, each q, k, v gradient slope must lie between the engine's init-scale value (the
-    keys' terms independent: CLT) and its training-scale value (coherent): at init dS correlates with k
+    Measured at init, each q, k, v gradient slope must lie between the engine's init reading, which the row compares
+    with (the keys' terms independent: CLT), and its training-scale value (coherent): at init dS correlates with k
     only through the shared input, adding T_eff / d_model to dq's mean square (tests/test_rule_findings.py), so
     over T = 16..256 at d_model 64 the slope sits in between."""
     kwargs = dict(ratios=(1, 4, 16), seq=16, batch=2, seeds=ATTENTION_SEEDS, positions=Mono.of(seq=1),
                   base={"vocab": 4096, "d_model": 64, "heads": 2, "head_dim": 32})
-    training = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", **kwargs)}
-    init = {(c.quantity, c.name): c
-            for c in conformance(attention_block(), ADAM, "seq", gradient_scale="init", **kwargs)}
-    assert set(training) == set(init) and measured(list(training.values())) == expected_quantities(attention_block())
+    checks = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", **kwargs)}
+    assert measured(list(checks.values())) == expected_quantities(attention_block())
+    trained = derive_for(attention_block(), ADAM, Assumptions()).grad
     coherent, independent = Bound(UPPER, "the keys' terms read coherent"), Bound(LOWER, "the keys' terms read CLT")
-    bracket = [replace(c[("grad", name)], bound=bound) for name in ("W_q", "W_k", "W_v")
-               for c, bound in ((training, coherent), (init, independent))]
+    bracket = [check for name in ("W_q", "W_k", "W_v") for check in (
+        replace(checks["grad", name], bound=independent),
+        replace(checks["grad", name], bound=coherent, engine=engine_slope(trained[name], "seq", kwargs["ratios"])))]
     assert off(bracket, BRACKET_SIZES) == []
-    assert off([training[("forward", "scores")], training[("forward", "probs")]], ATTENTION_SIZES) == []
+    assert off([checks[("forward", "scores")], checks[("forward", "probs")]], ATTENTION_SIZES) == []
 
 
 def learned_positions() -> Graph:
@@ -2236,13 +2236,12 @@ def _grown_branch_checks(gradient_scale: str) -> dict:
 
 def test_a_forward_led_by_a_zero_init_weights_grown_part_is_compared_at_init():
     """The derived forward of y is W_down's grown branch, n^0; measured at init y = h, so the referee compares
-    `onset.init_reading`'s n^-1/2 and the readout's n^-1 below it, at either gradient scale; at the init scale (the
-    archfuzz referee's) the readout's gradient reads y at init (n^-1/2). The measurement attains each."""
+    `onset.init_reading`'s n^-1/2 and the readout's n^-1 below it, and the readout's gradient reads y at init (n^-1/2),
+    at either gradient scale (a first-pass gradient is measured at init). The measurement attains each."""
     for scale in ("training", "init"):
         checks = _grown_branch_checks(scale)
-        rows = [checks["forward", "y"], checks["forward", "W_out"]] + ([checks["param", "W_out"]] if scale == "init"
-                                                                       else [])
-        assert [c.engine for c in rows] == pytest.approx([-0.5, -1.0, -0.5][:len(rows)]), scale
+        rows = [checks["forward", "y"], checks["forward", "W_out"], checks["param", "W_out"]]
+        assert [c.engine for c in rows] == pytest.approx([-0.5, -1.0, -0.5]), scale
         assert off(rows, MLP_SIZES) == [], scale
 
 
@@ -2270,13 +2269,6 @@ def test_the_o22_xfails_expect_only_their_diagnosed_departure(measured, se, expe
                           "n^-1/2 below the grown branch's n^0 (measured -0.24); no first-step change reading is derived")
 def test_a_readout_of_a_zero_init_weights_grown_part_changes_as_derived_at_its_first_step():
     _o22(_grown_branch_checks("training")["delta", "W_out"])
-
-
-@pytest.mark.xfail(strict=True, raises=DiagnosedMiss,
-                   reason="owner: lead of PR 489 (todo O22): at the training gradient scale the first-pass readout "
-                          "gradient reads y at its trained size (n^0); measured at init it is n^-1/2")
-def test_a_readout_of_a_zero_init_weights_grown_part_has_its_training_scale_gradient_at_the_first_pass():
-    _o22(_grown_branch_checks("training")["param", "W_out"])
 
 
 @pytest.mark.parametrize("ratio", [2, 32])
@@ -2663,8 +2655,11 @@ def _broken(m, name: str) -> list[str]:
     return failures
 
 
-def test_primitive_bounds_hold():
-    failures = _broken(made("mlp"), "mlp")
+# the term-derived rules (`defn.lipschitz`): activations, fixed tables, parameters entrywise and cropped, draws, a
+# non-trailing layout
+@pytest.mark.parametrize("name", ["mlp", "acts", "fixed_maps", "coordinatewise", "dropout_attention", "traced_cnn"])
+def test_primitive_bounds_hold(name):
+    failures = _broken(made(name), name)
     assert not failures, "\n".join(failures)
 
 

@@ -9,11 +9,10 @@ from ..buffers import BufferFamily
 from ..capture import shifted
 from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..graph import Dim, Graph, Tensor, count_value
-from ..lipschitz import OpBound, const, no_rule
 from ..uniform_value import ZERO_VALUE
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (CARRIES, ConditionalMean, conditional_mean, KEPT, MASKED, RELEASED, SHIFTS,
+from .base import (ConditionalMean, conditional_mean, KEPT, MASKED, RELEASED, SHIFTS,
                    Primitive, Sums, every_entry, fixed_alike, loaded_table_stated, loaded_table_tail,
                    passes, entry_ceiling, entry_floor)
 
@@ -28,7 +27,6 @@ class Offset(ConditionalMean, Primitive):
     claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
-    first_step_profile = CARRIES  # `Stat.profile`: elementwise
     equivariant = True
 
     builders = ("offset",)
@@ -124,21 +122,6 @@ class Offset(ConditionalMean, Primitive):
         return self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))
 
     # ----- execution -------------------------------------------------------------------------------------------------
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        # x + c: a shift, 1-Lipschitz in every norm; a slot of c has RMS and largest entry at most max |c|
-        import torch
-        if not {"value", "table_value", "buffer"} & set(op.attrs):
-            return no_rule(op, "no bound derived: its fixed table is not recorded")
-        x = xs[0]
-        norm = x.norm if x.norm in ("rms", "max") else "rms"
-        c = torch.as_tensor(_constant(op, torch.zeros((), dtype=torch.float64), ctx, whole=True)).abs().max().item()
-        c = const(c) if "value" in op.attrs else const(c, f"{op.output.name}: a fixed table's entries")
-        return OpBound((norm,), (const(1.0),), x.size_in(norm) + c, norm, keys=x.keys,
-                       also={"max": x.size_in("max") + c})
-
     def first_step(self, op, xs, y, sc):
         from ..along import Along, elementwise_size, sum_rms, summand_cosines, summed
         from ..step_constants import Stat, StepRule, affine_gaussian_moments, enclosed_midpoint, folded_mean, mix_uses
@@ -230,11 +213,12 @@ def fixed_table(op, x, floor=None):
         table = op.attrs["table_value"]
         return term.Const(() if isinstance(table, (int, float)) else x.labels, table)
 
-    def value(ctx):
+    def value(ctx, whole=False):
         import torch
-        return _constant(op, torch.empty((), dtype=ctx.dtype), ctx)
+        return _constant(op, torch.empty((), dtype=ctx.dtype), ctx, whole)
 
-    return term.Buf(x.labels, value, floor, None if "buffer" in op.attrs else op.attrs.get("table_value"))
+    return term.Buf(x.labels, value, floor, None if "buffer" in op.attrs else op.attrs.get("table_value"),
+                    whole=lambda ctx: value(ctx, True))
 
 
 def slot_rows(shape, features: list[int], values=None) -> int:

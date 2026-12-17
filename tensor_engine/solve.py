@@ -108,7 +108,7 @@ from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidation
                      DerivationError, EngineBug, ScaleTooComplex)
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
-                        normal, sweeping, unswept, vanishes_where_grows, witness)
+                        normal, search_steps_remaining, sweeping, unswept, vanishes_where_grows, witness)
 from .bound_types import Divisors, lower, marked, quantity_types, typed, typed_run
 from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
@@ -5016,15 +5016,20 @@ def _state_consumer_sums(d: Derivation) -> None:
         charge(consumer_sum_noncancellation([counted(name) for name in open_sums]), open_sums)
 
 
+@dataclass(frozen=True, eq=False)
+class _Degrees:
+    """A tensor's trained updates' degrees in the gradient, from each upstream parameter's."""
+    by_param: dict[str, frozenset[int]]
+
+    def __call__(self, t: Tensor) -> frozenset[int]:
+        return frozenset().union(*(self.by_param[name] for name in upstream_params([t]) if name in self.by_param))
+
+
 def _rises(graph: Graph, d: Derivation, optimizer, geometry) -> tuple[Rise, ...]:
     """The finite-size factors (`Stated.rise`) each op's rules and its parameter's capture certificate state, with the
     trained updates' degrees in the gradient."""
-    by_param = {name: {grade.gradient for grade in optimizer.records_for(p, geometry[name])[0].grades}
-                for name, p in graph.params.items() if p.trainable}
-
-    def degrees(t: Tensor) -> frozenset[int]:
-        return frozenset().union(*(by_param[name] for name in upstream_params([t]) if name in by_param))
-
+    degrees = _Degrees({name: frozenset(grade.gradient for grade in optimizer.records_for(p, geometry[name])[0].grades)
+                        for name, p in graph.params.items() if p.trainable})
     found, facts = [], measurable.analyse(graph)
     for op in graph.ops:
         capture = d.capture.get(op.param.name) if op.param is not None else None
@@ -6022,16 +6027,15 @@ def unstepped_graph(graph: Graph, init: dict | None
     tensor the loss is invariant to, every other cut (`GRADIENT_CUT_PARAMETER`, and what that invariance rests on). A
     frozen one zero at init stays zero, so the identity ops adding it (`Rescaling.param_summand`) are dropped; one no
     op's output depends on (`_forward_free`) is kept, frozen at zero. The graph is refreshed at ``init``
-    (`_refreshed`)."""
+    (`_refreshed`), on a copy where it would be ``graph`` itself: a derive leaves its argument as it found it."""
     from .onset import (eps_dominated, gradient_cut, invariances, invariant_reliance, onset, untrained,
                         zero_params)        # cycle: onset imports solve
-    reached = graph.reaching()
-    unreached = frozenset(graph.params.keys() - reached.params.keys())
-    graph = reached
+    given, graph = graph, graph.reaching()
+    unreached = frozenset(given.params.keys() - graph.params.keys())
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
     ignored = sorted(untrained(graph, zero))
     if not ignored:
-        return _refreshed(graph, init), unreached, {}
+        return _refreshed(copy.deepcopy(graph) if graph is given else graph, init), unreached, {}
     reliance = invariant_reliance(graph, zero=zero)
     zeros = zero_params(graph, zero)
     g = copy.deepcopy(graph)
@@ -6051,6 +6055,12 @@ def unstepped_graph(graph: Graph, init: dict | None
     return _refreshed(g, init), unreached, {
         name: () if name in cut else (LOSS_INVARIANT_PARAMETER, *reliance[name])
         if name in reliance else (GRADIENT_CUT_PARAMETER, *through.get(name, ())) for name in ignored}
+
+
+def refreshed(graph: Graph, init: dict | None = None) -> Graph:
+    """A copy of ``graph`` holding the op attributes a derive reads (`_refresh`) at ``init``: a derive leaves the
+    caller's graph with its build-time ones, so a reader outside a derive reads them here."""
+    return _refreshed(copy.deepcopy(graph), init)
 
 
 def _refreshed(graph: Graph, init: dict | None) -> Graph:
@@ -6809,6 +6819,10 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
                 derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (statement,)
     derivation.stated += _buffers_attained(derivation, divided)
     derivation.stated += tuple(reading for reading in structure.charged() if reading not in derivation.stated)
+    failed = tuple(Decided(premise.name, Decision.FAILED, "fails from the graph at " + ", ".join(
+        op.output.name for op in ops) + ": the entries resting on it read unattained") for premise, ops in
+        structure.refuted().items())
+    derivation.decided += tuple(item for item in failed if item not in derivation.decided)
     derivation.proof_forms_capped = tuple(sorted(str(v) for v in built.capped))
     _state_bound(graph, derivation, {axis: bound_on(axis) for axis, how in mode.items() if how == "enforced"})
     _state_bound(graph, derivation, {axis: {family: frozenset(moved) for family, moved in found.items()}
@@ -7703,6 +7717,7 @@ class _EvalContext(_Channels):
         self.weak_params: set[str] = set()                    # parameters with no attained update (`_sweep` fills it)
         self.unattained: set[Tensor] = set()                  # tensors with no attained gradient (`_sweep` fills it)
         self.certified_map = False      # a sweep on `exponents.free` axes through the rule language only (`_pass`)
+        self.repeats = False            # the pass from no change repeats at its returned streams (`_propagate`)
         self.regimes: tuple = ()        # the regimes its readings rest on (`_pass`, `_regimes_into`)
         self.row_regimes: dict[tuple[str, str], tuple] = {}     # (quantity, output) -> those its rule's readings log
         # by `reading`, the requirements its rule applied and met where checked (a failed one is a violation)
@@ -7861,7 +7876,7 @@ def _evaluated(graph: Graph, scales: dict[str, ParamScales], assumptions: Assump
     Refused where it did not settle (`_settled`) unless ``unsettled``."""
     factors = dict(factors or {})
     held = rule_memo.token(assumptions)
-    key = ("evaluated", graph, id(held), tuple((name, rule_memo.param_key(s)) for name, s in scales.items()),
+    key = ("evaluated", graph, id(held), rule_memo.scales_key(scales),
            tuple((name, exact_key(m)) for name, m in factors.items()))
     return _settled(_own_copy(rule_memo.once(key, (graph, held), lambda: _evaluation(graph, scales, assumptions,
                                                                                        factors))), unsettled)
@@ -8349,6 +8364,8 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         like = ctx
         if updated == streams:
             return ctx, fwd, change, streams
+        if ctx.repeats:     # the pass from no change: the next would be this one again
+            return ctx, fwd, change, updated
         before, streams = streams, updated
     found = solved()
     if not isinstance(found, Exception):
@@ -10445,6 +10462,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         if t.producer is None:
             fwd[t], change[t] = ONE, NO_CHANGE
     updated = dict(streams)
+    stream_ops = []         # (stream, writes, the change read) of each stream op
     zero = {t: False for t in fwd}
     for op in graph.ops:
         out = op.output
@@ -10509,9 +10527,9 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
             current = updated.get(stream, {})
             writes = {Channel.PROP: terms[Channel.PROP],
                       Channel.PROP_GROWN: terms[Channel.PROP_GROWN] + terms[Channel.SHARED] + terms[Channel.LOCAL]}
-            updated[stream] = {c: mono_max(w + [v for v in (previous.get(c), current.get(c)) if v is not None])
-                               for c, w in writes.items()}
+            updated[stream] = _merged(writes, previous, current)
             selected = streams.get(stream, updated[stream])
+            stream_ops.append((stream, writes, selected))
             change[out] = {**NO_CHANGE, **selected}
             attained, rest = change[out] if whole else NO_CHANGE, change[out]
         else:
@@ -10550,7 +10568,33 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         ctx.attained_change[out.name] = mono_max(values) if values else None
         own = [attained[c] for c in (Channel.SHARED, Channel.LOCAL) if attained[c] is not None]
         ctx.attained_own[out.name] = mono_max(own) if own else None
+    # read on the pass from no change only (later passes: `updated == streams` catches it); not in a swept proof (each
+    # comparison a read) or under a search budget (it counts the passes run)
+    ctx.repeats = (not streams and not sweeping() and search_steps_remaining() is None
+                   and _repeats(updated, stream_ops))
     return fwd, change, updated
+
+
+def _merged(writes: dict, previous: dict, current: dict) -> dict:
+    """A stream op's writes merged into its stream's change: the pass's input ``previous`` and its running ``current``."""
+    return {c: mono_max(w + [v for v in (previous.get(c), current.get(c)) if v is not None]) for c, w in writes.items()}
+
+
+def _repeats(updated: dict, stream_ops: list) -> bool:
+    """Whether `_propagate` at ``updated`` repeats the pass that returned it exactly: every stream op read its stream's
+    final change, so every rule reads the same inputs and writes the same, and merging those writes returns
+    ``updated``."""
+    def exact(change: dict) -> dict:
+        return {c: exact_key(v) for c, v in change.items()}
+    if any(exact(read) != exact(updated[stream]) for stream, _, read in stream_ops):
+        return False
+    again = dict(updated)
+    try:
+        for stream, writes, _ in stream_ops:
+            again[stream] = _merged(writes, updated[stream], again[stream])
+    except ScaleTooComplex:     # that pass would outgrow the cap: run it
+        return False
+    return all(exact(again[stream]) == exact(change) for stream, change in updated.items())
 
 
 TRAINED_STREAM = ":trained stream"   # the variable an update op reads its stream at in training (`_start_change`)
@@ -10965,9 +11009,10 @@ def _by_channel(terms: dict) -> list:
 
 
 def _isolated() -> ExitStack:
-    """A probe read apart from the derivation: its claims, regimes, branches and memo are not the derivation's."""
+    """A probe read apart from the derivation: its claims, regimes and branches are not the derivation's (the memo
+    serves it: a replay equals a run, its logs replayed into these)."""
     stack = ExitStack()
-    for context in (claims_used(), claim_reads(), captured_regimes(), unrecorded(), rule_memo.suspended()):
+    for context in (claims_used(), claim_reads(), captured_regimes(), unrecorded()):
         stack.enter_context(context)
     return stack
 

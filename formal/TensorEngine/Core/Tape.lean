@@ -7,7 +7,7 @@ namespace TensorEngine.Core.Netsor
 
 /-- A coordinate map of earlier stages' rows and moments. `r` is the readout coordinate bound by the nearest `sum` or
     `loss` (`rowR a`, `momR b`: stage `a + r`'s row, `b + r`'s moment); `c` a base constant, `lr` a learning-rate
-    constant; `loss y` is ℓ'_r at the readout vector y_r' (read from moments only). -/
+    constant, `lit` a fixed one; `loss y` is ℓ'_r at the readout vector y_r' (read from moments only). -/
 inductive Term
   | row (a : Nat)
   | rowR (a : Nat)
@@ -20,6 +20,8 @@ inductive Term
   | add (a b : Term)
   | mul (a b : Term)
   | neg (a : Term)
+  | lit (q : Rat)
+  | smap (f : ScalarMap) (e : Term)
   | sum (e : Term)
   | loss (y : Term)
 deriving BEq, Repr
@@ -54,13 +56,17 @@ def Prog.lower (p : Prog) (d : Nat) : Expr → Term
   | .vjp k dy x => .vjp k (p.lower d dy) (p.lower d x)
   | .add a b => .add (p.lower d a) (p.lower d b)
   | .mul a b => .mul (p.lower d a) (p.lower d b)
+  | .lit q => .lit q
+  | .mom b => .mom (p.gStage d b)
+  | .map f e => .smap f (p.lower d e)
   | .seed => .sum (.mul (.loss (.mul (.c p.scale) (.momR (p.yStage d 0)))) (.rowR p.vecs.length))
 
 /-- The init tape with `d` readout coordinates: initial vectors (the program's, then the readout's rows), the forward
     instructions, one moment per readout coordinate, the backward instructions. -/
 def Prog.tape (p : Prog) (d : Nat) : Tape :=
   let V := p.vecs.length + d
-  let gvar := fun (i : Instr) => Stage.gvar i.mat i.tr i.scale (p.lower d i.input)
+  let gvar := fun (i : Instr) =>
+    if i.mom then Stage.mom (p.mats.length + V) (p.lower d i.input) else Stage.gvar i.mat i.tr i.scale (p.lower d i.input)
   { mats := p.mats.length + V
     stages := (List.range V).map (fun a => .vec (p.mats.length + a)) ++ (p.instrs.take p.forward).map gvar ++
       (List.range d).map (fun r => .mom (p.mats.length + V) (.mul (.row (p.vecs.length + r)) (p.lower d p.readout))) ++

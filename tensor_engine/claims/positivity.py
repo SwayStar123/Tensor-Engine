@@ -23,8 +23,9 @@ from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_D
 from ..assumptions import (ACT_GRADIENT_INDEPENDENCE, ATTAINED_SCORE_SCALE, COEFFICIENT_GRADIENT_INDEPENDENCE,
                            CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, CONTRACT_GRADIENT_INDEPENDENCE, GAUSSIAN_ACT_INPUT,
                            INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, REPEATED_SELECTION,
-                           SPREAD_ATTENTION_BEYOND_SAMPLE, SPREAD_MEMBERS, SPREAD_MEMBERS_DERIVATIVE,
-                           SYMMETRIC_ACT_INPUT, VALUES_GRADIENT_INDEPENDENCE)
+                           OFFSET_MEAN_KEPT, ROW_SPACE_SHARE, SPREAD_ATTENTION_BEYOND_SAMPLE, SPREAD_MEMBERS,
+                           SPREAD_MEMBERS_DERIVATIVE, SYMMETRIC_ACT_INPUT, UPDATE_INPUT_ALIGNMENT,
+                           VALUES_GRADIENT_INDEPENDENCE)
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
                         ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
@@ -516,6 +517,7 @@ OFFSET_LOWER = Claim(
     terms=ADD_FORWARD.terms,
     counts=(),
     terms_kind="lower",
+    rests=(OFFSET_MEAN_KEPT,),
     lean_identity=PROBABILITY + """
   (X : Ω → ℝ) (c : ℝ),
   MemLp X 2 →
@@ -691,6 +693,12 @@ SPREAD_FEATURE_READINGS = {('feature_softmax', 'backward', 'block_softmax_deriva
 SPREAD_ATTENTION_READINGS = {('softmax', 'backward', 'softmax_derivative', 0, 'in0: g'): SPREAD_ATTENTION_BEYOND_SAMPLE}
 
 
+# the offset's forward terms, attained on `offset_lower`'s side c E[x] >= 0 (decided where the input's mean is derived:
+# `attainment.DECIDED_READS`)
+OFFSET_FORWARD_READINGS = {('offset', 'forward', 'add_forward', 0, 'x0'): OFFSET_MEAN_KEPT,
+                           ('offset', 'forward', 'add_forward', 1, '1'): OFFSET_MEAN_KEPT}
+
+
 # a selection that may take an entry twice: its scatter accumulates the copies' gradients, read as attained
 SCATTER_KEY = ('reshape', 'backward', 'select_backward_scatter', 0, 'in0: g')
 
@@ -807,6 +815,14 @@ SIGN_OWN_UPDATE_READINGS = {
     ('linear', 'delta', 'sign_update_coherence', term, 'factor+gain+mu+x0'):
         (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, NONCANCELLING_CHANGE_TERMS)
     for term in (0, 1)}
+# likewise an aligned (SGD) update's, dW x = k u (v . x), attained where its coefficient is (the gradient's
+# attainment, decided apart) once the stated alignment makes v . x a law of large numbers over fan-in; and a flat
+# (Muon) update's, sum_i y_i^2 = k^2 ||V^T x||^2, once x keeps a width-uniform share in the update's row space
+OWN_UPDATE_READINGS = SIGN_OWN_UPDATE_READINGS | {
+    ('linear', 'delta', 'aligned_update_action', 0, 'factor+gain+mu+x0'):
+        (UPDATE_INPUT_ALIGNMENT, NONCANCELLING_CHANGE_TERMS),
+    ('linear', 'delta', 'flat_update_action', 0, 'factor+gain+mu+x0'):
+        (ROW_SPACE_SHARE, NONCANCELLING_CHANGE_TERMS)}
 # a sum's or product's change terms, attained unless anticorrelated terms tie (`NONCANCELLING_CHANGE_TERMS`)
 TIES_CONDITIONAL = f"conditional: noncancel_sum given {NONCANCELLING_CHANGE_TERMS.name}"
 # the update terms: the Pairing area proves the first step descends, but not a constant uniform in N for its action
@@ -982,7 +998,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # the mean terms and their common part's size: attained under the alignment reading the rule states (`Under`,
     # `Claim.regime`)
     **{key: f'conditional: {key[2]} given {reading.name}' for key, reading in ALIGNED_MEAN_READINGS.items()},
-    **{key: f'conditional: {key[2]} given {CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE.name}' for key in SIGN_OWN_UPDATE_READINGS},
+    **{key: f'conditional: {key[2]} given {premises[0].name}' for key, premises in OWN_UPDATE_READINGS.items()},
     # ----- dropout -----
     # forward: claims.DROPOUT_FORWARD, E[y^2] = (1 + r^2) E[x^2] = E[x^2] + r^2 E[x^2] exactly (mask independent of x,
     # which holds at init: the mask is drawn independently of every input and weight), both summands nonnegative
@@ -1139,10 +1155,6 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ("upper_only: grown part acting on the input's change: a sum of squares a|x|^2, attained iff a != "
          '0; '
          + _GROWN),
-    ('linear', 'delta', 'aligned_update_action', 0, 'factor+gain+mu+x0'):
-        ("upper_only: own update dW x (the step acting on the layer's input): a sum of squares a|x|^2, "
-         'attained iff a != 0; '
-         + _OWN),
     ('linear', 'delta', 'equicorrelated_sum', 0, 'dx0+factor+gain+grown'):
         ("upper_only: grown part acting on the input's change: assumed coherence of a fractional update "
          'structure; '
@@ -1161,10 +1173,6 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ("upper_only: grown part acting on the input's change: a flat (Muon) update also needs rank(G) = "
          'Theta(min fan) and x in its row space (R1); '
          + _GROWN),
-    ('linear', 'delta', 'flat_update_action', 0, 'factor+gain+mu+x0'):
-        ("upper_only: own update dW x (the step acting on the layer's input): a flat (Muon) update also "
-         'needs rank(G) = Theta(min fan) and x in its row space (R1); '
-         + _OWN),
     ('linear', 'delta', 'independent_update_action', 0, 'dx0+factor+gain+grown'):
         ("upper_only: grown part acting on the input's change: "
          + _GROWN),
@@ -1477,7 +1485,7 @@ READINGS = {key: (reading,) for key, reading in {
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
     **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}, **tie_readings(ATTAINS),
     **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS, **SPREAD_FEATURE_READINGS, **SPREAD_ATTENTION_READINGS,
-    SCATTER_KEY: REPEATED_SELECTION}.items()} | SIGN_OWN_UPDATE_READINGS
+    **OFFSET_FORWARD_READINGS, SCATTER_KEY: REPEATED_SELECTION}.items()} | OWN_UPDATE_READINGS
 
 
 def add_readings(extra: dict) -> None:

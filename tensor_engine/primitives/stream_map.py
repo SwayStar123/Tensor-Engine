@@ -14,11 +14,10 @@ from __future__ import annotations
 from ..assumptions import Stated
 from ..exponents import Mono, mono_max
 from ..graph import DENSE, Graph, Tensor
-from ..lipschitz import OpBound, const
 from ..objectives import CROSS_ENTROPY
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
-from .base import (CARRIES, DepthShare, Primitive, Sums, rescaled)
+from .base import (DepthShare, Primitive, Sums, rescaled)
 from .residual import SUMMED_BOUND
 
 TRANSPORT = Stated(
@@ -47,7 +46,6 @@ class StreamMap(Primitive):
     rule_set, assumes, _ = exponents.declare(kind, exponents.summary(fold.through, 2))
     sums_operands = False
     unit_constant = False
-    first_step_profile = CARRIES  # `Stat.profile`: the identity on the map's value
     equivariant = True
     stream_role = "update"
 
@@ -121,12 +119,6 @@ class StreamMap(Primitive):
 
     def odd_slots(self, op):
         return (1,)
-
-    def lipschitz_layouts(self, op):
-        return True
-
-    def lipschitz(self, op, xs, weight, ctx):
-        return OpBound(("rms", "rms"), (const(0.0), const(1.0)), xs[1].size_in("rms"))
 
     def constants(self, op, step):
         return step.constants[1]

@@ -396,7 +396,7 @@ def test_graph_model_rejects_a_mismatched_feature_concat_extent():
 
 def test_a_feature_concat_joins_its_linked_axis_where_the_output_repeats_its_dim():
     """Two (n, h) parts joined into (n, n) along the second axis: run, shape check and lineage read the joined axis
-    from `Concat.axis_links`, not the first axis holding n."""
+    from its derived `axis_links`, not the first axis holding n."""
     g = Graph()
     one, n, h = g.dim("one", base_size=1), g.dim("n", width=1), g.dim("h", width=1)
     x = g.input("x", one, encoding="dense")

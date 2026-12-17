@@ -8,12 +8,11 @@ from ..errors import FirstStepRefused, LimitRefusal
 from ..assumptions import MULTIPLIER_SCALE_BOUNDS, Decided, Decision
 from ..exponents import Mono
 from ..graph import Graph, Tensor
-from ..lipschitz import const, factor, scaled
 from ..netsor import Combine, Outside
 from ..defn import rules as exponents
 from ..index_maps import position_map
 from ..defn import pointwise, term
-from .base import (CARRIES, KEPT, KEYS, MASKED, NARROWED, NONNEGATIVE, POSITION, POSITIVE, BaseValue,
+from .base import (KEPT, KEYS, MASKED, NARROWED, NONNEGATIVE, POSITION, POSITIVE, BaseValue,
                    InitRows, Primitive, RowMultiple, Sums, every_entry, fixed_alike,
                    loaded_table_tail, multiplied_ceiling, passes, rescaled)
 from .offset import _constant, fixed_table
@@ -62,7 +61,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
-    first_step_profile = CARRIES  # `Stat.profile`: a constant factor
     equivariant = True
     output_factor = True
 
@@ -175,19 +173,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
 
     def odd_slots(self, op):
         return (0,)                         # linear in x
-
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        k = factor(ctx, op)
-        if "buffer" in op.attrs or "table_value" in op.attrs:
-            # a fixed table multiplies entrywise: by at most max |t| (dividing: 1 / min |t|)
-            import torch
-            table = _table(op, torch.zeros((), dtype=torch.float64), ctx, whole=True).abs()
-            k *= const((1 / table.min() if op.attrs.get("table_divide") else table.max()).item(),
-                       f"{op.output.name}: a fixed table's entries")
-        return scaled(xs[0], k)
 
     def constants(self, op, step):
         c = step.constants[0]

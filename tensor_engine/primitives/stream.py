@@ -6,11 +6,10 @@ import math
 from .. import provenance
 from ..exponents import Mono
 from ..graph import Graph, Tensor
-from ..lipschitz import scaled
 from ..netsor import Identity
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (AT_LEAST, CARRIES, EXACT, PREMISED, Base, BaseValue, InitRows,
+from .base import (AT_LEAST, EXACT, PREMISED, Base, BaseValue, InitRows,
                    KeepsStreamMoment, Premise, Primitive, Sums, rescaled)
 
 
@@ -69,7 +68,6 @@ class Stream(InitRows, BaseValue, Primitive):
                                             forward_homogeneity="forwardPrim_stream_homogeneous")
     sums_operands = False
     unit_constant = False
-    first_step_profile = CARRIES  # `Stat.profile`: the identity
     equivariant = True
     stream_role = "start"
     keeps_writes = False        # a residual stream: each block adds into it
@@ -165,12 +163,6 @@ class Stream(InitRows, BaseValue, Primitive):
 
     def odd_slots(self, op):
         return (0,)                         # linear in x
-
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        return scaled(xs[0])
 
     def constants(self, op, step):
         return step.constants[0]

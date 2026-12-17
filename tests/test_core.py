@@ -219,8 +219,11 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
+    separated, derived = transformer(), transformer()      # attention's key views need the core to build
     core.clear_cache()
     monkeypatch.setattr(core, "_LIB", None)
+    with pytest.raises(ValueError, match=core.UNAVAILABLE.name):
+        transformer()
     batch = Mono.of(batch=1)
     assert Exposure().seen(batch) is batch
     with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
@@ -260,7 +263,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert copies.ties(audit.tied_copies(), "n") is False
     assert vanish.zero_set(("x",), 0) == vanish.UNDECIDED
     assert gauss_quad.parities(("x",), (0, 0)) == (gauss_quad.UNKNOWN,) * 2
-    assert separable.separable(transformer(), "W_up1") is False
+    assert separable.separable(separated, "W_up1") is False
     assert core.half_line_moments("pow relu 2") is None
     assert core.overlaps("op 0") == {}
     assert core.product_laws("op 0") == frozenset()
@@ -274,7 +277,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     scores_graph.loss(scores)
     assert CONTRACT_FORWARD_PRODUCT_LAW in measurable.stated(scores.producer, measurable.analyse(scores_graph))
     with pytest.raises(DerivationError, match=f"{core.UNAVAILABLE.name}: the score-value overlap"):
-        derive_for(transformer(), ADAM)
+        derive_for(derived, ADAM)
     assert {core.structure(d) for d in ("elementwise", "spectral _", "balanced 1 1")} == {Structure.ALIGNED}
     assert {core.update_rank(d) for d in ("spectral 1:1", "spectral exact", "balanced 1 2")} == {None}
     g = Graph()

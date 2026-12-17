@@ -407,7 +407,7 @@ def test_the_dump_is_read_by_line_kind(tmp_path):
 
 
 def test_every_intentionally_unconnected_flag_has_a_reason():
-    """Every rule gap and every `Stated` has its audited disposition, and the generator publishes each."""
+    """Every rule gap and every `Stated` (`test_premise_lint`) has its audited disposition; the generator publishes each."""
     published = "\n".join(fm.flags(lambda area, claim: "research" if area in fm.RESEARCH_AREA_REASONS else "rule"))
     gaps = fm.rule_gaps()
     assert set(gaps) == set(fm.INTENTIONAL_RULE_GAPS)
@@ -419,7 +419,6 @@ def test_every_intentionally_unconnected_flag_has_a_reason():
         assert f"- `{module}.{theorem}` — {what}" in published
     sites, _ = fm.stated_sites()
     assert _flagged_assumption_names() <= set(sites)
-    assert set(fm.ASSUMPTION_DISPOSITIONS) == set(sites)
     assert fm.OUTSIDE_THE_DERIVATION <= set(sites)
     for name in sites:
         assert f"- {name} — {fm.ASSUMPTION_DISPOSITIONS[name]}" in published
