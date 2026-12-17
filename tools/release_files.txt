@@ -4482,6 +4482,7 @@ tensor_engine/defn/key_sum.py
 tensor_engine/defn/keys.py
 tensor_engine/defn/laws.py
 tensor_engine/defn/layout.py
+tensor_engine/defn/lipschitz.py
 tensor_engine/defn/mask.py
 tensor_engine/defn/matrix.py
 tensor_engine/defn/memo.py

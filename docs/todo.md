@@ -487,6 +487,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Narrow after R0 closes those blockers and the frontier graphs carry certificates.
   - **O38 No new per-kind hooks.** 42 kinds override 30+ hooks; `primitives/` +42% (16.6k -> 23.6k). A check refusing
     new hook names; per-kind logic goes into the Defn.
+    Open (H1 lipschitz, `defn.lipschitz`): act's nonpositive regime is imported from `primitives.act` (move it to
+    activations / assumptions); certify's `ranges` key on `attrs["fn"]`, the bound on `executed(op)`; entrywise kinds
+    lost packed-feature layouts to `_placed`; the `own` bookkeeping (when a max bound reaches `OpBound.also`).
+    Lipschitz re-review: `param` ignores the use's slice (sound while every read goes through the matching crop: refuse
+    otherwise); `crop`'s "sign" branch should require no slice; a kind with no rule, no term and no conformance case
+    crashes `certify` (NotImplementedError) untested; Norm's callable `default_eps` now carries an underived growth.
     Fixed-table statistics in `laws._polynomial` (fails `test_every_primitive_defines_the_required_rules[scale]`
     since predict moved to the term): exact for a table times an input of equal per-coordinate variance, wrong
     after an upstream table (x t / t read as independent: 7.0 vs 3.94 measured) or beside an input's mean (an
@@ -608,6 +614,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O7c Lookup rows' crossover.** `linear_lookup_rows` (share against the one-use floor) has no base count, so a
     token table's executed gradient row is undetermined: needs the share's base and the uses per example at the base.
   - **O8 Unowned soundness backlog.** Unattributed failed requirements.
+    - Shipped `Norm.lipschitz` gives 1/sqrt(eps) where `F.normalize`'s clamp needs 1/eps (measured 1000 vs 31.6 at
+      eps = 1e-3): unsound. Fixed by norm's term-derived bound (`defn.lipschitz` stage 2).
     - Structure-visible premise violations (O27 done, c2c6387ba3) still open: a uniform shift of same-scale centred
       rows refutes `LAYER_NORM_UNCORRELATED`; non-affine mean-carrying maps (ReLU of a dominant offset) are not read;
       the lineage and ray checks are Python (refusal-only): port to the core.

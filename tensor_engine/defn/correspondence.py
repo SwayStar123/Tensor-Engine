@@ -81,7 +81,7 @@ def agrees(cell, actual, op):
             return all(same(getattr(a, f.name), getattr(b, f.name)) for f in fields(a)
                        if f.name not in ("labels", "name", "axes"))
         if isinstance(a, Inverted):
-            return a == b and not callable(a.rate)
+            return a.factor is None and a == b
         if isinstance(a, term.ScaledCount) and isinstance(b, int):
             return a.size == ONE and a.base_size == b
         if isinstance(a, term.Aff):

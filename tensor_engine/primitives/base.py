@@ -1895,8 +1895,9 @@ class Primitive:
         """The op's `lipschitz.OpBound` on the balls of its inputs' magnitude bounds, from the inputs'
         `lipschitz.Measured` ``xs`` and its parameter's norm symbol ``weight`` (a `lipschitz.Bound`, None without one;
         the norm `weight_norm` measures). ``ctx``: the execution context at the shape (with ``seq_len``). A variant
-        without a finite bound returns `lipschitz.no_rule` with its reason."""
-        raise NotImplementedError(f"{self.kind}: no Lipschitz rule")
+        without a finite bound returns `lipschitz.no_rule` with its reason. Derived from its term (`defn.lipschitz`)."""
+        from ..defn.lipschitz import bound
+        return bound(self, op, xs, weight, ctx)
 
     def weight_norm(self, op: Op, w, ctx) -> float:
         """The norm, in which `lipschitz` bounds the op, of its parameter ``w`` as used (torch, float64): the use's
@@ -1917,8 +1918,8 @@ class Primitive:
     def lipschitz_layouts(self, op: Op) -> bool:
         """Whether `lipschitz` holds whatever executed axes its tensors' features sit on (an entrywise op), or checks
         them itself (`lipschitz.feature_axes`); otherwise `lipschitz.certify` gives a non-trailing layout no bound.
-        Top: no bound off trailing layouts."""
-        return False
+        The term's rule checks its labels against those axes itself."""
+        return type(self).lipschitz is Primitive.lipschitz
 
     # ----- the NETSOR view (`netsor`, `min_width`) ----------------------------------------------------------------
     def netsor(self, op: Op, ctx):
