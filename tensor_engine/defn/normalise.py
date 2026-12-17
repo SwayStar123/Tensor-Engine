@@ -125,8 +125,12 @@ def interpolation(out):
         return projected(out)
 
 
+def feature_suffix(r):
+    return None not in r.dims and r.source.labels[-len(r.dims):] == r.square.over
+
+
 def trailing(r):
-    if r and r.square.groups == 1 and None not in r.dims and r.source.labels[-len(r.dims):] == r.square.over:
+    if r.square.groups == 1 and feature_suffix(r):
         return r.dims
 
 
@@ -155,8 +159,12 @@ def measure(r, op, xs, w, ctx):
     if w is None and any(isinstance(n, term.Param) for n in term.walk(r.source)):
         raise UnsupportedMeasurementError(f"{op.output.name}: its renormalised sum reads its step, which the "
                                           "executor does not read")
-    double = SimpleNamespace(dtype=torch.float64, factor=lambda op: ctx.factor(op))
-    x = node_value(r.source, r.source, op, [a.double() for a in xs], None if w is None else w.double(), double)
+    if isinstance(r.source, term.Input):
+        x = xs[r.source.index].double()
+    else:
+        double = SimpleNamespace(dtype=torch.float64, factor=lambda op: ctx.factor(op))
+        weight = None if w is None else w.double()
+        x = node_value(r.source, r.source, op, [a.double() for a in xs], weight, double)
     axes, split = grouping(r, x)
     floor = 0.0
     if r.centred:
@@ -174,7 +182,12 @@ def measure(r, op, xs, w, ctx):
 
 def grouping(r, x):
     from .run import _axes_over, _flat, _spread
-    value = _spread(x, r.source.labels)
+    # Recorded module values may omit positions that GraphModel materialises. A feature suffix is rank-free.
+    labels = r.source.labels
+    if feature_suffix(r):
+        axes = tuple(range(x.ndim - len(r.dims), x.ndim))
+        return axes, None if r.square.groups == 1 else (axes[0], r.square.groups)
+    value = _spread(x, labels)
     axes = _axes_over(value, r.square.over)
     if r.square.groups == 1:
         return axes, None
