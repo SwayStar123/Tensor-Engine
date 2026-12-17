@@ -60,6 +60,7 @@ namespace TensorEngine.Core
 #print axioms Scalar.affinity_sound
 #print axioms Scalar.plain_sound
 #print axioms Scalar.Sample.atInit_passes
+#print axioms Scalar.Sample.liveSlots_dead
 #print axioms Scalar.multiplicities_sound
 #print axioms Scalar.uniform_sound
 #print axioms Scalar.resolve_sound
