@@ -337,8 +337,12 @@ def position_reductions():
     return g
 
 
+CLAMP_EPS = 1e-3
+
+
 def norms_graph():
-    """Every normalisation kind, with and without a learned gain, and over 2 feature groups, summed."""
+    """Every normalisation kind, with and without a learned gain, over 2 feature groups, and `F.normalize`'s clamped l2
+    norm, summed."""
     g = Graph()
     d = g.dim("d", width=1)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in")
@@ -349,6 +353,7 @@ def norms_graph():
     for kind, gain in (("l2", False), ("layer", True)):
         groups = Reduction.of(g, (d,), f"groups_{kind}", groups=2)
         y = g.add(y, g.norm(h, f"groups_{kind}", gain=gain, kind=kind, over=groups), f"sum_groups_{kind}")
+    y = g.add(y, g.norm(h, "normalize", gain=False, kind="l2", eps=CLAMP_EPS, clamp=True), "sum_normalize")
     g.loss(g.linear(y, g.dim("out"), "W_out"))
     return g
 
@@ -740,6 +745,19 @@ def test_a_normaliser_without_eps_is_bounded_only_under_its_premise():
     assert why.startswith("premise 1/rms|") and "normalises has RMS at least" in why
     floors = L.measured_floors(certificate, model, draw_inputs(model, 2, SEQ))
     assert math.isfinite(bound.evaluate(values | floors)) and certificate.explain(bound, values | floors) == []
+
+
+def test_a_clamped_l2_norms_constant_is_one_over_eps():
+    """`F.normalize` (clamped at eps, width 8): its RMS -> RMS constant is 1/eps (P489 (1)), attained between (eps/10)
+    e_1 and 0, where 1/sqrt(eps) would fail."""
+    model = build(norms_graph(), {"d": 8})
+    op = model.graph.tensors["normalize"].producer
+    x = L.Measured("rms", L.const(1.0), L.extent(model.ctx, op.inputs[0].dims))
+    constant = L.op_bound(op, [x], None, model.ctx).inputs[0].evaluate({L.FLOOR + "normalize": math.inf})
+    small = torch.zeros(1, 1, 8, dtype=torch.float64)
+    small[..., 0] = CLAMP_EPS / 10
+    rms = (of(op).run(op, [small], None, model.ctx).pow(2).mean() / small.pow(2).mean()).sqrt().item()
+    assert constant == pytest.approx(1 / CLAMP_EPS, rel=1e-12) and rms == pytest.approx(1 / CLAMP_EPS, rel=1e-12)
 
 
 # ----- growth along the scaling axes ------------------------------------------------------------------------------

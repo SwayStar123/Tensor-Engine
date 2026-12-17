@@ -18,7 +18,6 @@ from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..exponents import ONE
 from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
 from ..tp import MOVED_TOL
-from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
 from ..overlap import Carry, Role
 from ..defn.scalar import machine_epsilon
 from ..defn import accumulate, normalise as radial, term
@@ -616,26 +615,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         return torch.where(zero, 0.0, float("nan")).expand(step.out_shape).to(torch.float64)
 
     # ----- execution -----------------------------------------------------------------------------------------------
-    def lipschitz_layouts(self, op):
-        return True                    # checks its layout: it keeps its input's
-
-    def lipschitz(self, op, xs, weight, ctx):
-        if couples_slots(op):
-            return no_rule(op, "no bound derived: its statistic sums over batch or position entries, coupling the "
-                               "slots, whose count is not in the shape")
-        if op.attrs["over"].axes is None and feature_axes(op.inputs[0]) != trailing(op.inputs[0]):
-            return no_rule(op, "no bound derived: it normalises the trailing axes, which do not hold its features")
-        # the normaliser (`lipschitz.normaliser`; mean removal first for layer, a projection) per normalised group,
-        # output RMS at most 1 (l2: n^-1/2); the gain then multiplies entrywise
-        c = abs(op.attrs.get("constant_gain", 1.0))
-        # (its groups are feature entries of one slot: the reduction holds no count); an l2 norm's output has unit l2
-        # norm per group, so RMS sqrt(groups / n) over the slot's n features
-        over = op.attrs["over"]
-        unit = (over.groups / extent(ctx, over.extents)) ** 0.5 if op.attrs["norm_kind"] == "l2" else UNIT_BOUND
-        g = const(1.0) if weight is None else weight
-        return OpBound(("rms",), (c * g * normaliser(op, _eps(op, ctx)),), c * g * unit,
-                       weight=None if weight is None else c * unit)
-
     def normalised_rms(self, op, xs, w, ctx):
         def mean(t, axes):
             return t.mean(axes, keepdim=True)

@@ -1,7 +1,7 @@
-"""An op's Lipschitz bound (`lipschitz.OpBound`) from its term: one rule per node (`_Walk.rule`), in the inputs'
-common norm, else RMS. A node's state bounds its magnitude in that norm and in max and, per source (an input index,
-``W`` the parameter in its use's norm), its change; an Input's and the output's FEATURE labels must sit on the axes
-`lipschitz.feature_axes` reads."""
+"""An op's Lipschitz bound (`lipschitz.OpBound`) from its term: one rule per node (`_Walk.rule`) and one for the
+self-normalising shape (`_Walk.normalised`), in the inputs' common norm, else RMS. A node's state bounds its magnitude
+in that norm and in max and, per source (an input index, ``W`` the parameter in its use's norm), its change; an Input's
+and the output's FEATURE labels must sit on the axes `lipschitz.feature_axes` reads."""
 from __future__ import annotations
 
 import math
@@ -11,9 +11,9 @@ from dataclasses import dataclass, field
 from ..activations import ACTIVATIONS
 from ..errors import DerivationError
 from ..exponents import Mono
-from ..lipschitz import (UNIT, UNIT_BOUND, ZERO, Bound, OpBound, const, factor, feature_axes, layout_of, least, no_rule,
-                         unbounded)
-from . import term
+from ..lipschitz import (UNIT, UNIT_BOUND, ZERO, Bound, OpBound, const, extent, factor, feature_axes, layout_of, least,
+                         no_rule, normaliser, unbounded)
+from . import contractions, normalise, term
 from .memo import term_for
 from .run import is_run
 
@@ -183,7 +183,7 @@ class _Walk:
                            args=(term.Param(labels=(stored,)) as a,)):
                 return self.crop(s[id(a)], ix, stored)
             case term.Co(fn=fn, args=args):
-                return self.co(t, fn, [self.broadcast(s[id(a)], a.labels, t.labels) for a in args])
+                return self.normalised(t) or self.co(t, fn, [self.broadcast(s[id(a)], a.labels, t.labels) for a in args])
         return self.no(f"no bound derived: no Lipschitz rule for its {type(t).__name__}"
                        f"{'' if not isinstance(t, term.Move) else ' by ' + type(t.ix).__name__}")
 
@@ -218,6 +218,51 @@ class _Walk:
                                                                           ("round", stored, part[1] - 1)):
             return w
         return self.no("no bound derived: it crops its parameter to a part its use's norm does not measure")
+
+    def normalised(self, t) -> _State | None:
+        """u d(s), s a group's statistic of u (`normalise.core`), u = P z with P the matched centring
+        (`contractions.centred_source`) or I: P489's rule. Constants per its table (1), sizes its whole-space ones,
+        changes L_{N,N} times z's (the denominator's own nodes are not read). None: not this shape."""
+        found = normalise.core(t)
+        if found is None:
+            return None
+        u, square, eps, clamped = found
+        if any(lab.sort != term.FEATURE for lab in square.over):
+            return self.no("no bound derived: its statistic sums over batch or position entries, coupling the slots, "
+                           "whose count is not in the shape")
+        eps = eps if clamped else eps.resolve(self.ctx)
+        features = [lab for lab in u.labels if lab.sort == term.FEATURE]
+        if (square.how not in ("mean", "sum") or not isinstance(eps, (int, float)) or not eps >= 0
+                or any(lab.dim is None or lab.count is not None for lab in features)
+                or not set(square.over) <= set(features)):
+            return None
+        n = extent(self.ctx, [lab.dim for lab in square.over]) / square.groups
+        if n.value != int(n.value) or n.value < 1:
+            return None
+        z = contractions.centred_source(square)
+        centred, z = z is not None, self.states[id(z if z is not None else u)]
+        if centred and n.value == 1:
+            return _State(ZERO, ZERO, dict.fromkeys(z.change, ZERO), dict.fromkeys(z.change, ZERO))
+        count = n.value
+        # P's diagonal p and max -> RMS norm b per group
+        p, b = (1 - 1 / count, math.sqrt(1 - count % 2 / count ** 2)) if centred else (1.0, 1.0)
+        c = n if square.how == "mean" else UNIT_BOUND
+        root = (c / n) ** 0.5
+        a = normaliser(self.op, eps, clamped, root)
+        clamp_k, added_k = _max_gains(int(count), centred)
+        half = (n ** 0.5).scale            # K grows like sqrt(n) (P489 4.4)
+        k = a * const(clamp_k, half)
+        if not clamped and eps > 0:
+            k = least(const(added_k / math.sqrt(eps), half), k)
+        # whole-space sizes (3.1): a ball's would put u's magnitude in a min, which a stack's depth growth cannot solve
+        top = (c * p) ** 0.5
+        size = {"rms": root, "max": top, "l1": extent(self.ctx, [lab.dim for lab in features]) * const(b) * root}
+        gain = {"rms": a, "max": k, "l1": k}.get(self.norm)
+        change = {s: _times(v, gain) for s, v in z.change.items()}
+        # L_{N,max}; in RMS (a sqrt(D p)) never the better factor of a product, which reads it first (`_product`)
+        across = {"max": k, "l1": a * const(p)}.get(self.norm)
+        return _State(size.get(self.norm), top, change, {} if across is None else
+                      {s: v * across for s, v in z.change.items() if v is not None})
 
     def table(self, value, literal: bool) -> _State:
         """Fixed entries: size-free only for a literal scalar (one computed from the context may grow with it)."""
@@ -310,6 +355,17 @@ class _Walk:
                                   None if cap is None else _times(unit, const(cap))) if b is not None]
             return least(*bounds) if bounds else None
         return _entrywise(x, const(a.lipschitz), size(x.size, ones), size(x.top, UNIT_BOUND), x.own or cap is not None)
+
+
+def _max_gains(n: int, centred: bool) -> tuple[float, float]:
+    """K / a clamped and K sqrt(eps) added at zero floor (P489 (3), (4)), over its pairs (A, B) (2), enumerated."""
+    pairs = ([(2 * k / n, 2 * math.sqrt((n - 1) * k * (n - k)) / n) for k in range(1, n)] if centred
+             else [(1.0, math.sqrt(n))])
+
+    def added(a, b):
+        t = 2 * (b - 2 * a) / (3 * (b - a)) if b > 2 * a else 0.0
+        return math.sqrt(1 - t) * (a + (b - a) / 2 * t)
+    return max((a + b) / 2 for a, b in pairs), max(added(a, b) for a, b in pairs)
 
 
 def _times(a, b):

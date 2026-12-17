@@ -44,7 +44,7 @@ from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..objectives import CROSS_ENTROPY
-from ..lipschitz import OpBound, extent, normaliser
+from ..lipschitz import UNIT_BOUND, OpBound, extent, normaliser
 from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr,
                         If, Item, Let, MaxOf, Need, Or, PropagationGain, Ref, Require, Str, Sub, Sum, SumGains, Term,
                         UpdateGains, Under, Var, aligned_gain, claim, param_part, present, present_)
@@ -362,7 +362,7 @@ class DepthRead(Primitive):
         # as a row (sqrt(numel) |w|, `param_geometry.ParamNorm`)
         n = (extent(ctx, op.output.dims) / extent(ctx, op.param.shape)) ** 0.5
         size = sum((x.size_in("rms") for x in xs[1:]), xs[0].size_in("rms"))
-        lip = 1 + size * weight * n * normaliser(op, KEY_EPS)
+        lip = 1 + size * weight * n * normaliser(op, KEY_EPS, False, UNIT_BOUND)
         return OpBound(("rms",) * len(xs), (lip,) * len(xs), size, weight=size * n,
                        also={"max": sum((x.size_in("max") for x in xs[1:]), xs[0].size_in("max"))})
 

@@ -20,10 +20,11 @@ expressions monotone in the weight-norm symbols and dense inputs' magnitudes, so
 of the norms (a projected weight's radius, `projected_norms`) is again a certificate. A rule with no finite bound
 returns `unbounded(reason)`, which propagates with its reason. Bounds are for exact real arithmetic, not rounding, and
 for the model's mode (in training, dropout's 1/(1 - p)). Premise symbols: a normalisation's global constant is
-1/sqrt(eps), attained near a zero input; a floor on its input RMS (`normaliser`, `measured_floors`) replaces it. An op
-reading heads (attention's scores and average) is bounded at worst by an input whose energy sits in one head, which
-grows with the head count; a stated bound on every head's RMS to its slot's (`spread`; `measured_spreads` reads one
-at a shape, it is not derived from the rules, and training can concentrate a head) replaces it.
+1/sqrt(eps) (1/eps clamped), attained near a zero input; a floor on its input RMS (`normaliser`, `measured_floors`)
+replaces it. An op reading heads (attention's scores and average) is bounded at worst by an input whose energy sits in
+one head, which grows with the head count; a stated bound on every head's RMS to its slot's (`spread`;
+`measured_spreads` reads one at a shape, it is not derived from the rules, and training can concentrate a head)
+replaces it.
 
 A size factor is a `const` recording its monomial in the scaling axes (`extent`, `factor`), so the constants' growth
 can be derived (`lipschitz_growth`). For growth along depth, `certify` also runs each stream's block once on a symbolic
@@ -421,16 +422,14 @@ FLOOR = "1/rms|"     # a premise symbol's prefix: the reciprocal of a lower boun
 SPREAD = "spread|"   # a premise symbol's prefix: a bound on the ratio of a head's RMS to its slot's
 
 
-def normaliser(op, eps: float) -> Bound:
-    """The RMS -> RMS Lipschitz constant of x -> x / sqrt(ms(x) + eps) over a normalised group: 1 / sqrt(eps), attained
-    near 0, or r (1 + eps r^2) between inputs of RMS at least 1/r, with r the premise symbol ``1/rms|<op output>``.
-    The premise: write f(x) = h(|x|) x / |x|, h(s) = s / sqrt(s^2 / n + eps); for |x| <= |y|, |f(x) - f(y)| <=
-    h(|x|) |x/|x| - y/|y|| + |h(|y|) - h(|x|)| <= (h(|x|) / |x| + sup h') |x - y|, both terms at most the two factors
-    of r (1 + eps r^2) (as l2 norms of the group, or with sum in place of mean)."""
-    r = symbol(FLOOR + op.output.name)
-    floor = r * (1 + eps * r * r) if eps > 0 else r
-    return least(const(1 / math.sqrt(eps)) if eps > 0 else unbounded(f"{op.kind} {op.output.name}: eps = 0: x / |x| "
-                                                                     "is not Lipschitz at 0"), floor)
+def normaliser(op, eps: float, clamped: bool, root: Bound) -> Bound:
+    """The RMS -> RMS constant d(f) of u -> u d(s) per group, s its mean (or sum) square of u, d = 1 / sqrt(s + eps)
+    (``clamped``: 1 / max(sqrt s, eps)) (P489 (1)): d(0), attained near 0, or, between points whose groups of u have
+    RMS at least 1/r (r the premise symbol ``1/rms|<op output>``), at most ``root`` r (``root`` = sqrt(c / n), c the
+    mean's n or the sum's 1)."""
+    globally = (const(1 / (eps if clamped else math.sqrt(eps))) if eps > 0
+                else unbounded(f"{op.kind} {op.output.name}: eps = 0: x / |x| is not Lipschitz at 0"))
+    return least(globally, root * symbol(FLOOR + op.output.name))
 
 
 def spread(op) -> Bound:
