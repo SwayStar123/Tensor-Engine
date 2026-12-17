@@ -18,7 +18,7 @@ from ..lipschitz import OpBound, const
 from ..objectives import CROSS_ENTROPY
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
-from .base import (CARRIES, Dependence, DepthShare, Primitive, Sums, rescaled)
+from .base import (Dependence, DepthShare, Primitive, Sums, rescaled)
 from .residual import SUMMED_BOUND
 
 TRANSPORT = Stated(
@@ -47,7 +47,6 @@ class StreamMap(Primitive):
     rule_set, assumes, _ = exponents.declare(kind, exponents.summary(fold.through, 2))
     sums_operands = False
     unit_constant = False
-    first_step_profile = CARRIES  # `Stat.profile`: the identity on the map's value
     equivariant = True
     stream_role = "update"
 

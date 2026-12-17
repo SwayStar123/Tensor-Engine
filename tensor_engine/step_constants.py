@@ -2050,7 +2050,7 @@ def _profiled(op, g: Stat, rule: StepRule, sc: StepContext) -> list[Stat]:
     features. A primitive that declares nothing refuses."""
     from .primitives import of
     from .primitives.base import CARRIES, MAPS, UnsupportedFirstStepError
-    mode = of(op).first_step_profile
+    mode = of(op).first_step_profile(op)
     if mode not in (CARRIES, MAPS):
         raise UnsupportedFirstStepError(op.kind, op, "its first-step rule declares no map of a gradient's per-coordinate "
                                                      "scale (`Stat.profile`, a feature slice's zero padding)")
