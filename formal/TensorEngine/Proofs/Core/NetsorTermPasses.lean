@@ -316,7 +316,8 @@ end Vjp
 def FwdStep (c : Cert) (p : Prog) (D : String) (f f' : Fwd) (g : GOp) (j : Nat) : Prop :=
   Guarded g ∧ (∀ u ∈ g.ins, produced c u = true → ((c.ops.take j).any (·.out == u)) = true) ∧
   ((∃ r o k e, f.readout = some (r, o, k, e) ∧ (termOf g).any Valued.addsLeaf = true ∧ g.ins = [o] ∧
-      Protocol.str g.fields "law" "-" = "zero" ∧ f' = f) ∨
+      Protocol.str g.fields "law" "-" = "zero" ∧ (g.loss = true → ∃ q, g.param = some q ∧ p.rbias = some q) ∧
+      f' = f) ∨
     ∃ t cs, termOf g = some t ∧ t.evaluable = true ∧
       (g.factor = some none → (weights t).bind (·[t.term.root]?) = some 0) ∧
       (ctxOf c g t D).nodes (Entries.lookup p) f.fw = .ok cs ∧
@@ -362,14 +363,31 @@ theorem fwdOp_ok {c : Cert} {p : Prog} {D : String} {f f' : Fwd} {g : GOp} {j : 
   · rw [if_pos hz] at h
     obtain ⟨h4, h⟩ := ite_throw h
     obtain ⟨h5, h⟩ := ite_throw h
-    simp only [pure_ok_iff] at h
+    obtain ⟨hf, hlink⟩ : f' = f ∧ (g.loss = true → ∃ q, g.param = some q ∧ p.rbias = some q) := by
+      by_cases hl : g.loss = true
+      · rw [if_pos hl] at h
+        cases hq : g.param with
+        | none =>
+          rw [hq] at h
+          refuse h
+        | some q =>
+          rw [hq, Time.bind_ok] at h
+          obtain ⟨-, -, h⟩ := h
+          by_cases hr : p.rbias = some q
+          · simp only [Entries.lookup, hr, beq_self_eq_true, ite_true, pure_bind, pure_ok_iff] at h
+            exact ⟨h.symm, fun _ => ⟨q, rfl, hr⟩⟩
+          · have hr' : (p.rbias == some q) = false := by simpa using hr
+            simp only [Entries.lookup, hr', Bool.false_eq_true, ite_false] at h
+            refuse h
+      · rw [if_neg hl] at h
+        exact ⟨((pure_ok_iff _ _).1 h).symm, fun h' => absurd h' hl⟩
     cases hro : f.readout with
     | none => simp [hro] at hz
     | some x =>
       obtain ⟨r, o, k, e⟩ := x
       simp only [hro, Option.any_some, Bool.or_eq_true, bne_iff_ne, ne_eq, not_or, not_not] at h4
       simp only [bne_iff_ne, ne_eq, not_not] at h5
-      exact Or.inl ⟨r, o, k, e, rfl, by simpa using h4.1, h4.2, h5, h.symm⟩
+      exact Or.inl ⟨r, o, k, e, rfl, by simpa using h4.1, h4.2, h5, hlink, hf⟩
   rw [if_neg hz] at h
   right
   cases ht : termOf g with
@@ -481,7 +499,7 @@ theorem take_any {l : List GOp} {j : Nat} {u : String} (h : ((l.take j).any (·.
 theorem FwdStep.mono {c : Cert} {p : Prog} {D : String} {f f' : Fwd} {g : GOp} {j : Nat}
     (h : FwdStep c p D f f' g j) :
     f.fw <+: f'.fw ∧ f.cls <+: f'.cls ∧ ∀ x, f.readout = some x → f'.readout = some x := by
-  obtain ⟨-, -, ⟨r, o, k, e, -, -, -, -, rfl⟩ | ⟨t, cs, -, -, -, -, -, -, hcls, hroot⟩⟩ := h
+  obtain ⟨-, -, ⟨r, o, k, e, -, -, -, -, -, rfl⟩ | ⟨t, cs, -, -, -, -, -, -, hcls, hroot⟩⟩ := h
   · exact ⟨List.prefix_refl _, List.prefix_refl _, fun _ h => h⟩
   rw [hcls]
   rcases hroot with ⟨w, e, -, hfw, hro⟩ | ⟨o, k, e, q, u₀, -, hro0, -, -, -, -, -, -, -, hfw, -⟩
@@ -513,7 +531,7 @@ theorem readout_later {c : Cert} {p : Prog} {D : String} :
     rw [List.foldlM_cons, Time.bind_ok] at h
     obtain ⟨f', h1, h2⟩ := h
     rcases readout_later h2 x hx with h' | ⟨g', hg'⟩
-    · obtain ⟨-, -, ⟨r, o, k, e, -, -, -, -, rfl⟩ | ⟨t, cs, -, -, -, -, -, -, -, hroot⟩⟩ := fwdOp_ok h1
+    · obtain ⟨-, -, ⟨r, o, k, e, -, -, -, -, -, rfl⟩ | ⟨t, cs, -, -, -, -, -, -, -, hroot⟩⟩ := fwdOp_ok h1
       · exact Or.inl h'
       rcases hroot with ⟨w, e, -, -, hro⟩ | ⟨o, k, e, q, u₀, -, -, -, -, -, -, -, -, -, -, hro⟩
       · exact Or.inl (hro ▸ h')
@@ -542,7 +560,7 @@ theorem fw_later {c : Cert} {p : Prog} {D : String} (hnd : (c.ops.map (·.out)).
   have hne : g.out ≠ g'.out := fun he => by
     have := out_idx_inj hnd hg hg' he
     omega
-  obtain ⟨-, -, ⟨_, _, _, _, _, _, _, _, rfl⟩ | ⟨_, _, _, _, _, _, _, _, _, ⟨_, _, _, hfw, _⟩ | ⟨_, _, _, _, _, _, _, _, _, _,
+  obtain ⟨-, -, ⟨_, _, _, _, _, _, _, _, _, rfl⟩ | ⟨_, _, _, _, _, _, _, _, _, ⟨_, _, _, hfw, _⟩ | ⟨_, _, _, _, _, _, _, _, _, _,
     _, _, _, _, hfw, _⟩⟩⟩ := fwdOp_ok hst
   · exact hn
   · rw [hfw, lookup_snoc_ne hne]
@@ -630,7 +648,7 @@ def RoOk (F : Fwd) (r : Nat) (o : String) (kk : Nat) (e : Expr) : Prop :=
     bias, or its classes meet `ClsOk`, it reads no readout before it, and its root is a forward row or the readout. -/
 def OpDone (F : Fwd) (k : Nat) (g : GOp) : Prop :=
   Guarded g ∧ (∀ u ∈ g.ins, produced c u = true → ∃ k' < k, ∃ g', c.ops[k']? = some g' ∧ g'.out = u) ∧
-  ((∃ r kk e g₀, r < k ∧ c.ops[r]? = some g₀ ∧ F.readout = some (r, g₀.out, kk, e) ∧ ZeroBias g g₀ ∧
+  ((∃ r kk e g₀, r < k ∧ c.ops[r]? = some g₀ ∧ F.readout = some (r, g₀.out, kk, e) ∧ ZeroBias p g g₀ ∧
       F.fw.lookup g.out = none) ∨
     ∃ t cs, termOf g = some t ∧ F.cls.lookup g.out = some cs ∧ ClsOk c p μ y W D g t cs ∧
       (∀ x, F.readout = some x → x.1 < k → x.2.1 ∉ g.ins) ∧
@@ -712,12 +730,12 @@ theorem fwd_fold (hn : 0 < n) (hwf : p.Wf) (hnd : (c.ops.map (·.out)).Nodup) (h
   obtain ⟨hgd, htopo, hcase⟩ := S
   have htopo' : ∀ u ∈ g.ins, produced c u = true → ∃ k' < j, ∃ g', c.ops[k']? = some g' ∧ g'.out = u :=
     fun u hu hp => take_any (htopo u hu hp)
-  rcases hcase with ⟨r, o, kk, e, hro, hkind, hins, hlaw, rfl⟩ |
+  rcases hcase with ⟨r, o, kk, e, hro, hkind, hins, hlaw, hlink, rfl⟩ |
     ⟨t, cs, ht, hev, hfac, hcs, hsel, hfree, hcls, hroot⟩
   · obtain ⟨hrj, g₀, -, -, -, -, -, hg₀, ho, -⟩ := I.ro r o kk e hro
     subst ho
     refine ⟨hkeys, fun r' o' kk' e' h' => ?_, hdone ⟨hgd, htopo', Or.inl ⟨r, kk, e, g₀, hrj, hg₀, hm3 _ hro,
-      ⟨hkind, hins, hlaw⟩, fw_later hnd hg hrest (lookup_none fun h => hfresh _ (Or.inl h) rfl)⟩⟩⟩
+      ⟨hkind, hins, hlaw, hlink⟩, fw_later hnd hg hrest (lookup_none fun h => hfresh _ (Or.inl h) rfl)⟩⟩⟩
     obtain ⟨h1, h2⟩ := I.ro r' o' kk' e' h'
     exact ⟨by omega, h2⟩
   have Sg : Setup c p y g t n D := ⟨hn, hwf, List.mem_of_getElem? hg, hsh, hD, hev, by
@@ -1232,7 +1250,7 @@ theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSo
   have hanyB : ∀ u, (p.rows.any fun r => r.tensor == u && r.backward) = (BW.lookup u).isSome := fun u => by
     simpa using rows_any_termRows hr u true
   have hzb : ∀ {k r' : Nat} {g g₀' : GOp} {kk' : Nat} {e' : Expr}, c.ops[r']? = some g₀' → f.readout = some (r', g₀'.out, kk', e') →
-      ZeroBias g g₀' → c.ops[k]? = some g → ZeroBias g g₀ := fun hg₀' hro' hz _ => by
+      ZeroBias p g g₀' → c.ops[k]? = some g → ZeroBias p g g₀ := fun hg₀' hro' hz _ => by
     rw [hro] at hro'
     simp only [Option.some.injEq, Prod.mk.injEq] at hro'
     obtain ⟨rfl, -⟩ := hro'

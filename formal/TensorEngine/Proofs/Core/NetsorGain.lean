@@ -324,7 +324,7 @@ def BwdLift (p : Prog) (μ : Model) {I : (ℕ → ℝ≥0∞) → Prop} (κ' η'
   ∃ r : Row, p.rows.find? (fun r => r.tensor == t && r.backward) = some r ∧
     (∀ n, 0 < (r.expr.init p.zeroVec).facK (e n) (p.atInit.gainK (e n))) ∧ ∃ L : ℝ, 0 < L ∧
       CvI I (matsLaw (p.matrices μ)) (fun n W =>
-        (∑ x, p.val p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) t true x ^ 2) /
+        (∑ x, p.val p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor μ.dOut (τ n)) W) t true x ^ 2) /
           (n * (r.expr.init p.zeroVec).facK (e n) (p.atInit.gainK (e n)) ^ 2)) L
 
 /-- **The backward lift.** At a marked op, the rescaled model's backward row is `F n` times the seed-weighted sum of the
@@ -336,7 +336,7 @@ theorem bwdLimitOps_lift {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ
     {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) {κ' η' τ e : ℕ → ℕ → ℝ}
     (hcl : BwdClass μ κ' η' τ e) (sinf : Fin μ.dOut → ℝ) (hsinf : sinf ≠ 0)
     (hs : ∀ k, CvI I (matsLaw (p.matrices μ)) (fun n W => μ.loss (fun r' => κ' n p.scale *
-      p.out p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) r') k) (sinf k)) :
+      p.out p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor μ.dOut (τ n)) W) r') k) (sinf k)) :
     ∃ g t, c.ops[i]? = some g ∧ g.ins = [t] ∧ BwdLift (I := I) p μ κ' η' τ e t := by
   obtain ⟨hU, -, -, -, g, t, r, hg, hins, hfind, hrow⟩ := bwdLimitOps_row hc hi
   obtain ⟨g', t', hg', hins', K, hK, hKpos⟩ := bwdLimitOps_gram hc hi μ hκ hI
@@ -347,11 +347,11 @@ theorem bwdLimitOps_lift {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ
   set F : ℕ → ℝ := fun n => (r.expr.init p.zeroVec).facK (e n) (p.atInit.gainK (e n)) with hF
   set S : ∀ n, (Idx (p.matrices μ) n → ℝ) → Fin μ.dOut → ℝ := fun n W k =>
     μ.loss (fun r' => κ' n p.scale *
-    p.out p.zeroVec (μ.rescale (κ' n) (η' n)) (n := n) (scaleDraw (p.factor (τ n)) W) r') k with hS
+    p.out p.zeroVec (μ.rescale (κ' n) (η' n)) (n := n) (scaleDraw (p.factor μ.dOut (τ n)) W) r') k with hS
   have key : ∀ (n : ℕ) (W : Idx (p.matrices μ) n → ℝ) (x : Fin n),
-      p.val p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) t' true x =
+      p.val p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor μ.dOut (τ n)) W) t' true x =
         ∑ k, (F n * S n W k) * p.val p.zeroVec (μ.unit (Pi.single k 1)) W t' true x := fun n W x => by
-    have h1 : p.val p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) t' true x =
+    have h1 : p.val p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor μ.dOut (τ n)) W) t' true x =
         p.val p.zeroVec (μ.scaleκ (e n)) W t' true x :=
       Prog.sgd_val (μ := μ.scaleκ (e n)) hc (Prog.unshared_plain hU) (τ n) (hcl.κ n) (hcl.η n) W 0 t' true x
     have h4 : ∀ k : Fin μ.dOut, p.gradAt (μ.scaleκ (e n)) W k = S n W k := fun k =>
@@ -361,11 +361,11 @@ theorem bwdLimitOps_lift {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ
       (Finset.sum_congr rfl fun k _ => ((congrArg₂ (· * ·) (h4 k)
         (Prog.val_gainK hG (hcl.pos n) hfind hrow W (Pi.single k 1) x)).trans (by ring))))
   have ms : ∀ (n : ℕ) (W : Idx (p.matrices μ) n → ℝ),
-      (∑ x, p.val p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) t' true x ^ 2) / (n * F n ^ 2) =
+      (∑ x, p.val p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor μ.dOut (τ n)) W) t' true x ^ 2) / (n * F n ^ 2) =
         ∑ k, ∑ l, S n W k * S n W l * ((∑ x, p.val p.zeroVec (μ.unit (Pi.single k 1)) W t' true x *
           p.val p.zeroVec (μ.unit (Pi.single l 1)) W t' true x) / n) := fun n W => by
     have hF2 : F n ^ 2 ≠ 0 := (pow_pos (Expr.facK_pos (hcl.pos n) (Prog.gainK_pos p.atInit (hcl.pos n)) _) 2).ne'
-    have hx : ∀ x, p.val p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) t' true x ^ 2 =
+    have hx : ∀ x, p.val p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor μ.dOut (τ n)) W) t' true x ^ 2 =
         (∑ k, (F n * S n W k) * p.val p.zeroVec (μ.unit (Pi.single k 1)) W t' true x) ^ 2 := fun x => by rw [key n W x]
     simp only [hx]
     rw [← div_div, ms_expand (fun k => F n * S n W k) (fun k x => p.val p.zeroVec (μ.unit (Pi.single k 1)) W t' true x),
@@ -389,14 +389,14 @@ theorem bwdLimitOps_lift_logits {c : Cert} {p : Prog} (hc : compile c = .ok p) {
     (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
     {κ' η' τ e : ℕ → ℕ → ℝ} (hcl : BwdClass μ κ' η' τ e)
     (hy : ∀ r : Fin μ.dOut, CvI I (matsLaw (p.matrices μ)) (fun n W => κ' n p.scale *
-      p.out p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) r) 0) :
+      p.out p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor μ.dOut (τ n)) W) r) 0) :
     ∃ g t, c.ops[i]? = some g ∧ g.ins = [t] ∧ BwdLift (I := I) p μ κ' η' τ e t := by
   obtain ⟨hℓ, hne⟩ := Model.Proved.loss hc hμ
   refine bwdLimitOps_lift hc hi μ hκ hI hcl (μ.loss 0) ?_ fun k => ?_
   · obtain ⟨r, hr⟩ := hne 0
     exact fun h => hr (congrFun h r)
   · exact CvI.comp_pi hI.toRateClosed (X := fun (r : Fin μ.dOut) n W => κ' n p.scale *
-      p.out p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) r) (a := 0) hy
+      p.out p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor μ.dOut (τ n)) W) r) (a := 0) hy
       (fun q : Fin μ.dOut → ℝ => μ.loss q k)
       (((continuous_apply k).comp hℓ).continuousAt)
 
@@ -477,10 +477,10 @@ theorem bwdLimitOps_lift_bounded {c : Cert} {p : Prog} (hc : compile c = .ok p) 
   refine bwdLimitOps_lift_logits hc hi μ hμ hκ hI hcl fun r => ?_
   have hG := compile_good hc (Prog.unshared_plain hU)
   have key : ∀ (n : ℕ) (W : Idx (p.matrices μ) n → ℝ), κ' n p.scale *
-      p.out p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) r =
+      p.out p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor μ.dOut (τ n)) W) r =
       (e n p.scale * p.atInit.readout.facK (e n) (p.atInit.gainK (e n))) * (μ.κ p.scale * p.out p.zeroVec μ W r) :=
       fun n W => by
-    have h1 : κ' n p.scale * p.out p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) r =
+    have h1 : κ' n p.scale * p.out p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor μ.dOut (τ n)) W) r =
         (μ.scaleκ (e n)).κ p.scale * p.out p.zeroVec (μ.scaleκ (e n)) W r :=
       Prog.sgd_out (μ := μ.scaleκ (e n)) hc (Prog.unshared_plain hU) (τ n) (hcl.κ n) (hcl.η n) W 0 r
     refine h1.trans ?_

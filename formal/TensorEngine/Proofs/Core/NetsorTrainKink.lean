@@ -109,28 +109,37 @@ theorem Prog.lower_noVjp (d : ℕ) : ∀ {e : Expr}, e.vjpFree = true → (p.low
     exact And.intro (Prog.lower_noVjp d h.1) (Prog.lower_noVjp d h.2)
   | .vjp .., h => absurd h (by simp [Expr.vjpFree])
 
-theorem Prog.yv_noVjp (d T : ℕ) : ∀ t, (p.yv d T t).NoVjp := by
+theorem Prog.logit_noVjp (d T : ℕ) : ∀ t, (p.logit d T t).NoVjp := by
   intro t
   induction t using Nat.strong_induction_on with
   | _ t ih =>
-  rw [Prog.yv]
-  refine Term.noVjp_addAll trivial fun x hx => ?_
-  obtain ⟨s, rfl⟩ := List.mem_ofFn.1 hx
-  simp only [Term.NoVjp, rate2, true_and, and_true]
-  exact ih s s.2
+  have hy : (p.yv d T t).NoVjp := by
+    rw [Prog.yv]
+    refine Term.noVjp_addAll trivial fun x hx => ?_
+    obtain ⟨s, rfl⟩ := List.mem_ofFn.1 hx
+    simp only [Term.NoVjp, rate2, true_and, and_true]
+    exact ih s s.2
+  rw [Prog.logit_eq]
+  refine Term.noVjp_addAll ⟨trivial, hy⟩ fun x hx => ?_
+  unfold Prog.biasSteps at hx
+  split at hx
+  · obtain ⟨s, rfl⟩ := List.mem_ofFn.1 hx
+    simp only [Term.NoVjp, rate2, true_and]
+    exact ih s s.2
+  · simp at hx
 
 /-- The seed at step 1 applies no VJP when the readout applies none. -/
 theorem Prog.seed1_noVjp (hro : p.readout.vjpFree = true) (d : ℕ) : (p.exprAt d 2 1 .seed).NoVjp := by
   rw [Prog.exprAt]
   simp only [one_ne_zero, ite_false, Term.NoVjp, true_and]
-  refine ⟨p.yv_noVjp _ _ _, Term.noVjp_addAll trivial fun x hx => ?_⟩
+  refine ⟨p.logit_noVjp _ _ _, Term.noVjp_addAll trivial fun x hx => ?_⟩
   obtain ⟨s, rfl⟩ := List.mem_ofFn.1 hx
   have hs : (s : ℕ) = 0 := by
     have := s.isLt
     omega
   rw [hs, Prog.exprAt_zero]
   simp only [Term.NoVjp, rate2, true_and]
-  exact ⟨p.yv_noVjp _ _ _, p.lower_noVjp _ hro⟩
+  exact ⟨p.logit_noVjp _ _ _, p.lower_noVjp _ hro⟩
 
 /-- For `Prog.TrainNoKink`: a relu pre-activation that step 1 moves freshly has no atom at 0 at a later stage. -/
 theorem Prog.pre1_noAtom (h : p.Env μ) (hfr : ∀ k < p.forward, p.fwdFresh k = true)

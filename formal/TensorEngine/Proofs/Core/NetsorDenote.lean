@@ -304,8 +304,8 @@ theorem Prog.ro_lt_vectors {p : Prog} {μ : Model} {r : ℕ} (hr : r < μ.dOut) 
   unfold Prog.vectors
   omega
 
-/-- Matrices: the program's square ones, one per initial vector, and the moment stages' one. -/
-def Prog.matrices : ℕ := p.mats.length + (p.vecs.length + μ.dOut) + 1
+/-- Matrices: the program's square ones, one per initial vector, the moment stages' one and the readout bias's. -/
+def Prog.matrices : ℕ := p.mats.length + (p.vecs.length + μ.dOut) + p.biasRows μ.dOut + 1
 
 /-- The program as a NETSOR⊤+ layout. -/
 def Prog.denote (p : Prog) (z : ℕ → Bool) (μ : Model) : Spec (p.matrices μ) := (p.tape z μ.dOut).denote μ

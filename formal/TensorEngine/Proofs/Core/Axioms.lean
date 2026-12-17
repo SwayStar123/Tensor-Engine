@@ -390,7 +390,7 @@ namespace TensorEngine.Core.Netsor
 #print axioms Term.noVjp_addAll
 #print axioms Term.kinked_addAll
 #print axioms Prog.lower_noVjp
-#print axioms Prog.yv_noVjp
+#print axioms Prog.logit_noVjp
 #print axioms Prog.seed1_noVjp
 #print axioms Prog.pre1_noAtom
 #print axioms Prog.ae_not_kinked1

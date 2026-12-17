@@ -388,7 +388,7 @@ theorem Prog.seed1_lead (h : p.Env μ) (hne : ∀ v, ∃ r, μ.loss v r ≠ 0) {
     (hs : (p.denote p.zeroVec μ).K ≤ s) (hsK : s ≤ (p.trained μ).K) {q : ℕ} (hq : q < p.params.length) :
     ∃ t : Fin s, Lead t (p.evT μ s (p.exprAt μ.dOut 2 1 (.mul (.c q) .seed))) := by
   set M := coord fun c : Fin s => pg ((p.trained μ).star s) 4 c c with hM
-  obtain ⟨r0, hr0⟩ := hne fun r => (Term.mul (.c p.scale) (p.yv μ.dOut 2 1)).eval μ (fun _ => 0) M r
+  obtain ⟨r0, hr0⟩ := hne fun r => (p.logit μ.dOut 2 1).eval μ (fun _ => 0) M r
   have hv : ∀ r : Fin μ.dOut, p.vecs.length + r < s := fun r => (Prog.ro_lt_vectors (μ := μ) r.2).trans_le (by
     have hKl : (p.denote p.zeroVec μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut :=
       p.tape_length (z := p.zeroVec) μ.dOut (Prog.unshared_forward h.unshared)
@@ -398,11 +398,11 @@ theorem Prog.seed1_lead (h : p.Env μ) (hne : ∀ v, ∃ r, μ.loss v r ≠ 0) {
       ξ ⟨p.vecs.length + r, hv r⟩ := fun ξ r => by
     rw [p.trained_vec h.unshared hs (Prog.ro_lt_vectors r.2) (p.zeroVec_ge (by omega))]
     simp only [coord, hv r, dite_true]
-  set L : Fin μ.dOut → ℝ := μ.loss fun r => (Term.mul (.c p.scale) (p.yv μ.dOut 2 1)).eval μ (fun _ => 0) M r with hL
-  set R : Term := .mul (rate2 p.scale) (.mul (.loss (.mul (.c p.scale) (p.yv μ.dOut 2 0))) (p.lower μ.dOut p.readout))
+  set L : Fin μ.dOut → ℝ := μ.loss fun r => (p.logit μ.dOut 2 1).eval μ (fun _ => 0) M r with hL
+  set R : Term := .mul (rate2 p.scale) (.mul (.loss (p.logit μ.dOut 2 0)) (p.lower μ.dOut p.readout))
     with hR
   have he : p.exprAt μ.dOut 2 1 (.mul (.c q) .seed) =
-      .mul (.c q) (.sum (.mul (.loss (.mul (.c p.scale) (p.yv μ.dOut 2 1))) (.add (.rowR p.vecs.length) R))) := by
+      .mul (.c q) (.sum (.mul (.loss (p.logit μ.dOut 2 1)) (.add (.rowR p.vecs.length) R))) := by
     rw [Prog.exprAt_mul, Prog.exprAt_c, Prog.exprAt]
     simp [addAll, Prog.exprAt_zero, hR]
   refine ⟨⟨p.vecs.length + r0, hv r0⟩, Lead.of_free (Term.pb_row (S := p.trained μ) h.loss (Tape.phiPB h.loss)
