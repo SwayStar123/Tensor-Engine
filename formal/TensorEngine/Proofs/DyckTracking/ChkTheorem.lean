@@ -230,7 +230,7 @@ theorem chk_rate (hF : E.Fitted K) (h1 : ∀ m, 1 ≤ E.ρ m) (hρ : ∀ m, size
             ChkSetup ch i ix ((least i : ℝ) ^ (-(3 / 8) : ℝ)) εc thr ε' (EnergyOk Ens) ∧
             seedLaw i K (ChkSet i ch ix thr (EnergyOk Ens) K)ᶜ ≤ ENNReal.ofReal (Ks / (least i : ℝ) ^ s) := by
   have hB := hF.pos
-  obtain ⟨A, d, e, hA, hd, hg⟩ := exists_growth hF.adm hF.link
+  obtain ⟨A, d, e, hA, hd, hg⟩ := exists_growth hF.adm.toReusable hF.jets.boxes hF.link
   set V : ι → ℕ → ℝ := fun ix j => A j * (2 + ‖thetaStar U (N ix) K‖) ^ e j with hVd
   have hV : ∀ ix j, 0 ≤ V ix j := fun ix j => mul_nonneg (hA j) (by positivity)
   have hVc (j : ℕ) : Ctl E.ρ fun ix => V ix j :=
@@ -261,9 +261,8 @@ theorem chk_rate (hF : E.Fitted K) (h1 : ∀ m, 1 ≤ E.ρ m) (hρ : ∀ m, size
     rwa [hE₃, show 2 * c * (rm + 1) * (64 * (s + 1) + 4) =
       2 * c * ((4 * (16 * (s + 1)) + 4) * (rm + 1)) by ring] at this
   obtain ⟨mL, hmL, hm1, hm2⟩ := exists_mL hν
-  have hε1' : εc ≤ 1 := hεr.trans (hI.pos ix).2
   have hv : FeatBound i E.tt (V ix) d εc := by
-    have := featBound_of_growth hF.link hg hA i hε1'
+    have := featBound_of_growth hF.link hg hA i hix (hF.jets.rad ix).1.le hrθ
     simpa only [hVd, hix] using this
   have S := chkSetup_of_poly (s₁ := s + 1)
       (mL := mL) hF.adm hF.link h1 hB hd (hV ix) ch i ix hix (hix ▸ hρ ix) (by omega) hν hP hm1 hε0
@@ -271,9 +270,9 @@ theorem chk_rate (hF : E.Fitted K) (h1 : ∀ m, 1 ≤ E.ρ m) (hρ : ∀ m, size
   refine ⟨floorThr E.cls i (1 / (2 * K + 2)) mL, gapErr ch i ix (V ix) ((least i : ℝ) ^ (1 / 16 : ℝ)),
     energyChecks ch d (16 * (s + 1)) (32 * (s + 1)) ((least i : ℝ) ^ (2 * (s + 1))), S, ?_⟩
   have F : FbSetup ch i ix _ εc _ _ (EnergyOk (energyChecks ch d (16 * (s + 1)) (32 * (s + 1))
-      ((least i : ℝ) ^ (2 * (s + 1))))) Cm cm ω := FbSetup.mk hF S σs hcap hrθ hmom hmap
+      ((least i : ℝ) ^ (2 * (s + 1))))) Cm cm ω := FbSetup.mk hF (hix ▸ hF.jets.boxes.jetted.comap fun _ : Unit => ix) S σs hcap hrθ hmom hmap
   refine (chk_prob_rate (V := V ix) (s₁ := s + 1) (mL := mL) hd (hV ix) F
-    (DeadNull.of_inactive hF.adm hI hix hεr) hv (by omega) hν hmL hm2 hα hδ
+    (DeadNull.of_inactive hF.adm hI hF.jets.boxes hix (le_min hεr hrθ)) hv (by omega) hν hmL hm2 hα hδ
     (fun j hj => ⟨((hu ix).1 j hj).1, ((hu ix).1 j hj).2, hdδ j hj⟩) (hu ix).2 hr hsl₁ hsl₂).trans
     (ENNReal.ofReal_le_ofReal ?_)
   exact div_le_div_of_nonneg_left (failConst_nonneg hα L p K (s + 1) δ rm) (pow_pos hν0 s)

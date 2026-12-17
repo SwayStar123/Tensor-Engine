@@ -206,6 +206,13 @@ lemma TJet.comp {k' : ℕ} (h : TJet A d c r g Γ) (hr : 0 ≤ r) (φ : Row k' �
   growth u a θ hθ := (h.growth (φ u) a θ hθ).trans (mul_le_mul_of_nonneg_left
     (pow_le_pow_left₀ (by positivity) (add_le_add_right (hn u) 1) d) (h.nonneg hr))
 
+/-- A θ-jet keeps its envelope at a larger amplitude. -/
+lemma TJet.mono_amp {A' : ℝ} (h : TJet A d c r g Γ) (hA : A ≤ A') : TJet A' d c r g Γ where
+  at_base := h.at_base
+  meas := h.meas
+  reg := h.reg
+  growth u a θ hθ := (h.growth u a θ hθ).trans (mul_le_mul_of_nonneg_right hA (by positivity))
+
 /-- A θ-jet keeps its envelope at a larger input degree. -/
 lemma TJet.mono_deg {d' : ℕ} (h : TJet A d c r g Γ) (hr : 0 ≤ r) (hd : d ≤ d') : TJet A d' c r g Γ where
   at_base := h.at_base
@@ -280,25 +287,43 @@ lemma TJet.continuousOn (h : TJet A d c r g Γ) (hr : 0 < r) (u : Row k) :
   calc _ ≤ _ := mul_le_mul_of_nonneg_left hs hB0
     _ = _ := by ring
 
-/-- A polynomial θ-jet with the given envelope constants. -/
-def PolyJetBy (A : ℝ) (d e : ℕ) (g : Row k → Row L → ℝ) : Prop :=
-  ∃ Γ : Row k → Mask L → Row L → ℝ, ∀ (c : Row L) (r : ℝ), 0 < r → r ≤ 1 → TJet (A * (2 + ‖c‖) ^ e) d c r g Γ
+/-- A Borel family with a polynomial θ-jet on the sets `S`: on every box of radius at most one inside `S`, with a
+constant polynomial in the centre. -/
+def PolyJetBy (A : ℝ) (d e : ℕ) (S : Set (Row L)) (g : Row k → Row L → ℝ) : Prop :=
+  (Measurable fun z : Row k × Row L => g z.1 z.2) ∧
+    ∃ Γ : Row k → Mask L → Row L → ℝ, ∀ (c : Row L) (r : ℝ), 0 < r → r ≤ 1 → Metric.closedBall c r ⊆ S →
+      TJet (A * (2 + ‖c‖) ^ e) d c r g Γ
 
-/-- Jets on every box of radius at most one, with a constant polynomial in the centre. Shrinking a radius-one jet needs
-`JReg` of an affine sub-cube, an absolutely continuous change of variable on every slice (not proved; well over the
-size worth carrying here), and the rate theorems (S4-S8) need boxes of radius `r n ≤ 1` around the population scalars. -/
-def PolyJet (g : Row k → Row L → ℝ) : Prop :=
-  ∃ (A : ℝ) (d e : ℕ), PolyJetBy A d e g
+/-- Some envelope constants make `g` a polynomial θ-jet on `S`. Shrinking a radius-one jet needs `JReg` of an affine
+sub-cube, an absolutely continuous change of variable on every slice (not proved; well over the size worth carrying
+here), so jets are asked on every box of radius at most one inside `S`. -/
+def PolyJet (S : Set (Row L)) (g : Row k → Row L → ℝ) : Prop :=
+  ∃ (A : ℝ) (d e : ℕ), PolyJetBy A d e S g
 
-/-- A polynomial jet is bounded by a polynomial in the scalars and the input. -/
-lemma PolyJet.bound {g : Row k → Row L → ℝ} (h : PolyJet g) :
-    ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ ∀ (θ : Row L) (u : Row k), |g u θ| ≤ A * (2 + ‖θ‖) ^ e * (1 + ‖u‖) ^ d := by
-  obtain ⟨A, d, e, Γ, hT⟩ := h
-  refine ⟨A, d, e, ?_, fun θ u => ?_⟩
-  · exact (mul_nonneg_iff_of_pos_right (by positivity : 0 < (2 + ‖(0 : Row L)‖) ^ e)).mp
-      ((hT 0 1 one_pos le_rfl).nonneg zero_le_one)
-  · have := (hT θ 1 one_pos le_rfl).growth u (base L) θ (by simp)
-    rwa [congrFun ((hT θ 1 one_pos le_rfl).at_base u) θ] at this
+/-- A polynomial jet is bounded by a polynomial in the scalars and the input at every interior point of its set. -/
+lemma PolyJet.bound {S : Set (Row L)} {g : Row k → Row L → ℝ} (h : PolyJet S g) :
+    ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ ∀ θ ∈ interior S, ∀ u : Row k, |g u θ| ≤ A * (2 + ‖θ‖) ^ e * (1 + ‖u‖) ^ d := by
+  obtain ⟨A, d, e, -, Γ, hT⟩ := h
+  refine ⟨|A|, d, e, abs_nonneg _, fun θ hθ u => ?_⟩
+  obtain ⟨r, hr, hrS⟩ := Metric.isOpen_iff.mp isOpen_interior θ hθ
+  have hρ : 0 < min (r / 2) 1 := lt_min (half_pos hr) one_pos
+  have hT' := hT θ (min (r / 2) 1) hρ (min_le_right _ _) fun x hx => interior_subset (hrS (Metric.mem_ball.mpr
+    (lt_of_le_of_lt (Metric.mem_closedBall.mp hx) ((min_le_left _ _).trans_lt (half_lt_self hr)))))
+  have h1 := hT'.growth u (base L) θ (by simpa using hρ.le)
+  rw [congrFun (hT'.at_base u) θ] at h1
+  refine h1.trans ?_
+  have : 0 ≤ (2 + ‖θ‖) ^ e * (1 + ‖u‖) ^ d := by positivity
+  nlinarith [le_abs_self A, abs_nonneg A]
+
+/-- A polynomial jet is continuous in `θ` at every interior point of its set. -/
+lemma PolyJet.continuousAt {S : Set (Row L)} {g : Row k → Row L → ℝ} (h : PolyJet S g) {θ : Row L}
+    (hθ : θ ∈ interior S) (u : Row k) : ContinuousAt (g u) θ := by
+  obtain ⟨A, d, e, -, Γ, hT⟩ := h
+  obtain ⟨r, hr, hrS⟩ := Metric.isOpen_iff.mp isOpen_interior θ hθ
+  have hρ : 0 < min (r / 2) 1 := lt_min (half_pos hr) one_pos
+  have hT' := hT θ (min (r / 2) 1) hρ (min_le_right _ _) fun x hx => interior_subset (hrS (Metric.mem_ball.mpr
+    (lt_of_le_of_lt (Metric.mem_closedBall.mp hx) ((min_le_left _ _).trans_lt (half_lt_self hr)))))
+  exact (hT'.continuousOn hρ u).continuousAt (Metric.closedBall_mem_nhds θ hρ)
 
 end Cube
 

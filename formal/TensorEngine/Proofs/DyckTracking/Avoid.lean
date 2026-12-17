@@ -77,8 +77,9 @@ private lemma arith (n : ℕ) (a b : ℝ≥0∞) :
 
 /-- The null relations of the next prefix hold off the failing steps: the bad seeds of `F` are bounded by the failing
 steps and, at a dead step, twice the earlier bad seeds. -/
-theorem avoid_prob {tt : ℕ → ℕ} {ε : ℝ} (h : Admissible U K) (htt : ∀ j < K, Link U j (tt j))
-    (i : Region U K R) (hd : DeadNull U K R ε i) :
+theorem avoid_prob {tt : ℕ → ℕ} {ε : ℝ} (h : Admissible U K)
+    (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R) (hj : Jetted U K (fun _ : Unit => i.val))
+    (hd : DeadNull U K R ε i) :
     ∀ k ≤ K, ∀ (a : C) (F : Row k → ℝ), Measurable F → Reads U a F → F =ᵐ[laws U K R k i] 0 →
       seedLaw i k (AvoidBad i a F) ≤ 2 ^ k * ∑ j ∈ range k, StepFail tt ε i j := by
   intro k
@@ -90,7 +91,7 @@ theorem avoid_prob {tt : ℕ → ℕ} {ε : ℝ} (h : Admissible U K) (htt : ∀
   | succ k ih =>
     intro hk a F hm hr hz
     have hkK : k < K := hk
-    have hn := null_fiber h hkK i hz
+    have hn := null_fiber h hkK i hj hz
     rw [sum_range_succ]
     generalize hP : ∑ j ∈ range k, StepFail tt ε i j = P at ih ⊢
     obtain ⟨h1, h2, h3⟩ := arith k P (StepFail tt ε i k)
@@ -101,7 +102,7 @@ theorem avoid_prob {tt : ℕ → ℕ} {ε : ℝ} (h : Admissible U K) (htt : ∀
         have hdz : drop F =ᵐ[laws U K R k i] 0 := by
           filter_upwards [hn] with u hu
           obtain ⟨z, he⟩ := hu.exists
-          rw [dead_extend h hkK i hz0.symm] at he
+          rw [dead_extend h hkK i hj hz0.symm] at he
           exact he
         have hsub : AvoidBad i (U.skeleton.outputClass k) F ⊆
             initCol ⁻¹' (AvoidBad i (U.skeleton.outputClass k) (drop F) ∪ AvoidBad i (U.skeleton.inputClass k) Z ∪
@@ -179,13 +180,14 @@ theorem avoid_prob {tt : ℕ → ℕ} {ε : ℝ} (h : Admissible U K) (htt : ∀
 
 /-- At a dead step the fitted scale and slope are exactly zero on the seeds whose scalar record holds, off the bad
 seeds of the earlier steps. -/
-theorem dead_zero {tt : ℕ → ℕ} {ε : ℝ} (h : Admissible U K) (htt : ∀ j < K, Link U j (tt j))
-    (i : Region U K R) (hd : DeadNull U K R ε i) (hk : k < K) (hz : pivot U i.val k = 0) (t : ℕ) :
+theorem dead_zero {tt : ℕ → ℕ} {ε : ℝ} (h : Admissible U K)
+    (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R) (hj : Jetted U K (fun _ : Unit => i.val))
+    (hd : DeadNull U K R ε i) (hk : k < K) (hz : pivot U i.val k = 0) (t : ℕ) :
     seedLaw i k ({e | ThetaRecord ε (⟨i, e⟩ : Sample U K R k)} ∩
       {e | ¬ (scaleHat (⟨i, e⟩ : Sample U K R k) = 0 ∧ slopeHat (⟨i, e⟩ : Sample U K R k) t = 0)}) ≤
       2 ^ k * ∑ j ∈ range k, StepFail tt ε i j := by
   obtain ⟨Z, hZm, hZr, hZz, hZd⟩ := hd k hk hz
-  refine le_trans (measure_mono fun e ⟨hr, he⟩ => ?_) (avoid_prob h htt i hd k hk.le _ Z hZm hZr hZz)
+  refine le_trans (measure_mono fun e ⟨hr, he⟩ => ?_) (avoid_prob h htt i hj hd k hk.le _ Z hZm hZr hZz)
   by_contra hc
   exact he (dead_hats (t := t) (⟨i, e⟩ : Sample U K R k) (hZd e hr fun j hj => by_contra fun hx => hc ⟨j, hj, hx⟩))
 
