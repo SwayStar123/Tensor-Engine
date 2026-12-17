@@ -473,6 +473,9 @@ def Prog.wf (p : Prog) : Bool :=
       (i.mom || (i.tr == decide (p.forward ≤ k) && decide (i.mat < p.mats.length)))) &&
     p.readout.within p.forward p.vecs.length false && p.rows.all fun r => r.expr.within p.instrs.length p.vecs.length true
 
+/-- A row's fields, compared by decidable equality. -/
+def Row.key (r : Row) : String × Bool × Expr := (r.tensor, r.backward, r.expr)
+
 /-- The compiled rows: each width tensor's forward row, then each gradient row. -/
 def rowsOfT (s : TState) : List Row :=
   s.fw.map (fun (t, e) => Row.mk t false e) ++ s.bw.map fun (t, e) => Row.mk t true e
@@ -487,7 +490,7 @@ def compileTerm (c : Cert) : Except Refusal Prog := do
   let some D := widthDim c | throw "no width label"
   let ((), s) ← (go c D).run {}
   let ((), r) ← (go c D).run { prog := s.prog, replay := true }
-  if r.prog.rows != rowsOfT r then throw "a replay with other rows"
+  if !decide (r.prog.rows.map Row.key = (rowsOfT r).map Row.key) then throw "a replay with other rows"
   if !s.prog.wf then throw "an ill-formed program"
   pure s.prog
 where

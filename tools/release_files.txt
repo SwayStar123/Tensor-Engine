@@ -492,6 +492,7 @@ formal/TensorEngine/Core/NestApi.lean
 formal/TensorEngine/Core/Netsor.lean
 formal/TensorEngine/Core/NetsorLimit.lean
 formal/TensorEngine/Core/NetsorTerm.lean
+formal/TensorEngine/Core/NetsorTermCompile.lean
 formal/TensorEngine/Core/NetsorTrain.lean
 formal/TensorEngine/Core/Overlap.lean
 formal/TensorEngine/Core/Parity.lean
@@ -1576,6 +1577,7 @@ formal/TensorEngine/Proofs/Core/NetsorSeed.lean
 formal/TensorEngine/Proofs/Core/NetsorShape.lean
 formal/TensorEngine/Proofs/Core/NetsorSound.lean
 formal/TensorEngine/Proofs/Core/NetsorTermEval.lean
+formal/TensorEngine/Proofs/Core/NetsorTermSound.lean
 formal/TensorEngine/Proofs/Core/NetsorTie.lean
 formal/TensorEngine/Proofs/Core/NetsorTrain.lean
 formal/TensorEngine/Proofs/Core/NetsorTrainBackward.lean
