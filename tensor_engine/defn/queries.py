@@ -262,7 +262,7 @@ def _rows(y):
     x, key = parts
     match x:
         case t.Co(fn="where", args=(t.Pred(pred=("<=", k, q)), scores, t.Const(value=v))) if (
-                k == key and q.sort == t.POSITION and v == -math.inf):
+                k == key and q.sort == t.POSITION and math.isinf(v) and v < 0):
             x = scores
     return isinstance(x, t.Input) and x.labels == y.labels
 
