@@ -774,6 +774,9 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
     report, = certificate.check([e])
     assert report.limit["forward"] == (("W_h1", "b_h1"), None, "")
+    # the init deciders read the zero-init biases as 0 (`Prog.atInit`) and accept the program
+    reply = core.ask("witness\n" + e.text).split("\n")
+    assert {"gaussFwd true", "unshared true", "kinkFree true"} <= set(reply), reply
     assert not set(report.limit["forward"][0]) & set(report.indep)
     reads = {str(v): set(premises) for v, (_, premises) in report.reads.items()}
     assert law in reads["sigma[W_h1]"] and forward <= reads["mu[W_out]"]
@@ -1623,3 +1626,11 @@ def test_an_input_read_through_storage_labels_leaves_its_axes_unplaced():
     y = g.reshape(g.input("x", (d, n), encoding=DENSE), (n, d), "perm")
     y.producer.attrs.update(order=(0, 2, 1))
     assert core.passes("\n".join(certificate.overlap_lines(g, frozenset()))) == {}
+
+
+def test_the_training_check_refuses_a_zero_init_bias_by_name():
+    """A zero-init bias compiles to a vector that starts at zero, whose step-1 law `trainCheck` does not yet decide.
+    Fails, not skips, without the core."""
+    _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
+    reply = core.ask("witness\n" + emitted.text).split("\n")
+    assert "compiles false: b_in: a vector that starts at zero (its step-1 law is not yet decided)" in reply, reply

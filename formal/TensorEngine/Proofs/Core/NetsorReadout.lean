@@ -36,14 +36,15 @@ theorem Tape.phiPB {t : Tape} (hℓ : Continuous fun q : Fin μ.dOut → ℝ => 
     | mom m e => simpa [Tape.denote, h] using PB.const (m := a) 0
 
 /-- An initial vector's coordinate of the limit row at any later horizon is its own Gaussian coordinate. -/
-theorem Prog.coord_zG_vec (hU : p.unshared = true) {a i : ℕ} (hi : i < p.vectors μ) (hia : i < a) (ξ : Fin a → ℝ) :
+theorem Prog.coord_zG_vec (hU : p.unshared = true) {a i : ℕ} (hi : i < p.vectors μ) (hz : p.zeroVec i = false)
+    (hia : i < a) (ξ : Fin a → ℝ) :
     coord (zG (p.denote μ).mat (p.denote μ).tr (p.denote μ).σ (p.denote μ).φ a ((p.denote μ).star a) ξ) i =
       ξ ⟨i, hia⟩ := by
   have hf := Prog.fresh (μ := μ) hU (s := i) (by omega)
   simp only [coord, hia, dite_true]
   refine zG_first_unit _ _ _ _ _ (K := (p.denote μ).K) (fun s hs => hf s hs)
     (fun t ht h => hf t ht ((cls_eq_iff _ _).1 h).1) (fun m v => ?_) hia ξ
-  obtain ⟨h1, h2, -⟩ := Prog.vec_stage (μ := μ) hi
+  obtain ⟨h1, h2⟩ := Prog.vec_stage (μ := μ) hi hz
   rw [h1, h2, one_mul]
 
 theorem PB.comp_bdd {m : ℕ} {f : (Fin m → ℝ) → ℝ} (hf : PB f) {F : ℝ → ℝ} (hF : Continuous F) {C : ℝ}
@@ -147,7 +148,7 @@ theorem Prog.mstar_y (hU : p.unshared = true) (hro : p.readout.Below p.forward p
     intro ξ
     rw [hψ]
     congr 1
-    exact Prog.coord_zG_vec hU (by simp only [Prog.vectors]; omega) hvr ξ
+    exact Prog.coord_zG_vec hU (by simp only [Prog.vectors]; omega) (p.zeroVec_ge (by omega)) hvr ξ
   simp_rw [hint]
   exact integral_coord_mul_eq_zero_pb j hpb fun ξ x => hind ξ x
 

@@ -338,11 +338,12 @@ def sum_kurtosis(a: Stat, b: Stat) -> float:
 
 
 def scaled(stat: Stat, factor: float) -> Stat:
-    """``stat`` times a constant factor: RMS, mean absolute value and atom floor scale, the kurtosis and the
-    correlations do not."""
+    """``stat`` times a constant factor: RMS, mean absolute value (a Gaussian's stays unset) and atom floor scale, the
+    kurtosis and the correlations do not."""
     atoms = {k: None if a is None else replace(a, floor=factor * factor * a.floor)
              for k, a in (("atom", stat.atom), ("row_atom", stat.row_atom))}
-    return replace(stat, rms=abs(factor) * stat.rms, abs_mean=abs(factor) * stat.abs, **atoms)
+    return replace(stat, rms=abs(factor) * stat.rms,
+                   abs_mean=None if stat.abs_mean is None else abs(factor) * stat.abs_mean, **atoms)
 
 
 def gaussian_read(sc: "StepContext", to, g: Stat) -> Stat:
