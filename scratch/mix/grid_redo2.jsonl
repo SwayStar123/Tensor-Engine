@@ -1,0 +1,10 @@
+{"i": 115, "label": "pretrained_mlp / sgd / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 0.5}
+{"i": 116, "label": "pretrained_mlp / adam / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 0.4}
+{"i": 117, "label": "pretrained_mlp / muon / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 0.5}
+{"i": 118, "label": "pretrained_mlp / hyperp / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 0.4}
+{"i": 119, "label": "pretrained_mlp / ngpt / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 0.4}
+{"i": 155, "label": "hourglass / sgd / default", "switched_off": [], "read_at_change": [], "fixed_point": 3, "init_row_mixed": [], "F_init_moving": [], "s": 1.5}
+{"i": 156, "label": "hourglass / adam / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 1.5}
+{"i": 157, "label": "hourglass / muon / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 1.4}
+{"i": 158, "label": "hourglass / hyperp / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 1.5}
+{"i": 159, "label": "hourglass / ngpt / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 1.4}

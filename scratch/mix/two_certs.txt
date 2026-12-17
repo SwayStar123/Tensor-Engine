@@ -1,0 +1,164 @@
+######## CERT depth
+pins [] pin_values {}
+STEP sigma[W_in]
+    1 | W_in is O(1) at init | {'F[W_in]': '1'} <= 0
+STEP mu[W_in]
+    1 | W_in changes by O(1) per step | {'Dshared[W_in]': '1'} <= 0
+STEP sigma[W_a]
+    1 | input of act tanh(W_a) must be O(1) | {'sigma[W_a]': '1', 'sigma[W_in]': '1'} <= 0
+STEP mu[W_a]
+    1 | W_a changes by O(1) per step | {'Dshared[W_a]': '1'} <= 0
+STEP sigma[merge]
+    1 | merge changes by O(1) per step | {'Dlocal[merge]': '1'} <= 0
+STEP mu[merge]
+    1 | merge changes by O(1) per step | {'Dshared[merge]': '1'} <= 0
+STEP sigma[mid.up]
+    1 | input of act gelu(mid.up) must be O(1) | {'sigma[mid.up]': '1'} <= 0
+STEP mu[mid.up]
+    1 | mid.up changes by O(1) per step | {'Dshared[mid.up]': '1'} <= 0
+STEP mu[mid.down]
+    1 | mid.down changes by O(1) per step | {'Dshared[mid.down]': '1'} <= 0
+STEP alpha[mid.res]
+    1 | stream mid's grown-map change is O(1) per step | {'S[mid]': '1'} <= 0
+    1 | grown-map change of stream mid | {'Dshared[mid.down]': '1', 'S[mid]': '-1', 'alpha[mid.res]': '1'} <= -1
+STEP sigma[split]
+    1 | grown-map change of stream mid | {'Dshared[mid.down]': '1', 'S[mid]': '-1', 'alpha[mid.res]': '1'} <= -1
+    1 | split changes by O(1) per step | {'Dprop[split]': '1'} <= 0
+STEP mu[split]
+    1 | grown-map change of stream mid | {'Dshared[mid.down]': '1', 'S[mid]': '-1', 'alpha[mid.res]': '1'} <= -1
+    1 | split changes by O(1) per step | {'Dprop_grown[split]': '1'} <= 0
+STEP sigma[W_out]
+    1 | grown-map change of stream mid | {'Dshared[mid.down]': '1', 'S[mid]': '-1', 'alpha[mid.res]': '1'} <= -1
+    1 | W_out changes by O(1) per step | {'Dprop[W_out]': '1'} <= 0
+STEP mu[W_out]
+    1 | grown-map change of stream mid | {'Dshared[mid.down]': '1', 'S[mid]': '-1', 'alpha[mid.res]': '1'} <= -1
+    1 | W_out changes by O(1) per step | {'Dprop_grown[W_out]': '1'} <= 0
+######## CERT inner
+pins [('alpha[mid.res]', Fraction(0, 1))] pin_values {'alpha[mid.res]': Fraction(0, 1)}
+STEP sigma[W_in]
+    1 | W_in is O(1) at init | {'F[W_in]': '1'} <= 0
+STEP mu[W_in]
+    1 | W_in changes by O(1) per step | {'Dshared[W_in]': '1'} <= 0
+STEP sigma[W_a]
+    1 | input of act tanh(W_a) must be O(1) | {'sigma[W_a]': '1', 'sigma[W_in]': '1'} <= 0
+STEP mu[W_a]
+    1 | W_a changes by O(1) per step | {'Dshared[W_a]': '1'} <= 0
+STEP sigma[merge]
+    1 | merge is O(1) at init | {'F[merge]': '1'} <= 0
+STEP mu[merge]
+    1 | merge changes by O(1) per step | {'Dlocal[merge]': '1'} <= 0
+STEP sigma[mid.up]
+    1 | input of act gelu(mid.up) must be O(1) | {'sigma[mid.up]': '1'} <= -1/2
+STEP mu[mid.up]
+    1 | mid.up changes by O(1) per step | {'Dshared[mid.up]': '1'} <= 0
+STEP mu[mid.down]
+    1 | mid.down changes by O(1) per step | {'Dshared[mid.down]': '1'} <= 0
+STEP sigma[split]
+    1 | grown-map change of stream mid | {'Dshared[mid.down]': '1', 'S[mid]': '-1', 'alpha[mid.res]': '1'} <= 0
+    1 | split changes by O(1) per step | {'Dprop[split]': '1'} <= 0
+STEP mu[split]
+    1 | split changes by O(1) per step | {'Dshared[split]': '1'} <= 0
+STEP sigma[W_out]
+    1 | grown-map change of stream mid | {'Dshared[mid.down]': '1', 'S[mid]': '-1', 'alpha[mid.res]': '1'} <= 0
+    1 | W_out changes by O(1) per step | {'Dprop[W_out]': '1'} <= 0
+STEP mu[W_out]
+    1 | grown-map change of stream mid | {'Dshared[mid.down]': '1', 'S[mid]': '-1', 'alpha[mid.res]': '1'} <= 0
+    1 | W_out changes by O(1) per step | {'Dprop_grown[W_out]': '1'} <= 0
+######## CERT outer
+pins [('alpha[mid.res]', Fraction(0, 1))] pin_values {'alpha[mid.res]': Fraction(0, 1)}
+STEP sigma[W_in]
+    1 | W_in is O(1) at init | {'F[W_in]': '1'} <= 0
+STEP mu[W_in]
+    1 | tanh(W_in) changes by O(1) per step | {'Dshared[tanh(W_in)]': '1'} <= 0
+STEP sigma[W_a]
+    1 | tanh(W_a) changes by O(1) per step | {'Dlocal[tanh(W_a)]': '1'} <= 0
+STEP mu[W_a]
+    1 | tanh(W_a) changes by O(1) per step | {'Dshared[tanh(W_a)]': '1'} <= 0
+STEP sigma[merge]
+    1 | merge changes by O(1) per step | {'Dlocal[merge]': '1'} <= 0
+STEP mu[merge]
+    1 | merge changes by O(1) per step | {'Dlocal[merge]': '1'} <= 0
+STEP sigma[mid.up]
+    1 | input of act gelu(mid.up) must be O(1) | {'sigma[mid.up]': '1'} <= 0
+STEP mu[mid.up]
+    1 | mid.up changes by O(1) per step | {'Dshared[mid.up]': '1'} <= 0
+STEP mu[mid.down]
+    1 | merge changes by O(1) per step | {'Dlocal[merge]': '1'} <= 0
+    1 | branches of mid.res summed over depth stay within the stream's scale at init | {'F[mid.down]': '1', 'alpha[mid.res]': '1', 'sigma[W_a]': '-1', 'sigma[W_in]': '-1', 'sigma[merge]': '-1'} <= 1
+STEP sigma[split]
+    1 | grown-map change of stream mid | {'Dlocal[merge]': '1', 'S[mid]': '-1'} <= 0
+    1 | split changes by O(1) per step | {'Dprop[split]': '1'} <= 0
+STEP mu[split]
+    1 | grown-map change of stream mid | {'Dlocal[merge]': '1', 'S[mid]': '-1'} <= 0
+    1 | split changes by O(1) per step | {'Dprop_grown[split]': '1'} <= 0
+STEP sigma[W_out]
+    1 | grown-map change of stream mid | {'Dlocal[merge]': '1', 'S[mid]': '-1'} <= 0
+    1 | W_out changes by O(1) per step | {'Dprop[W_out]': '1'} <= 0
+STEP mu[W_out]
+    1 | grown-map change of stream mid | {'Dlocal[merge]': '1', 'S[mid]': '-1'} <= 0
+    1 | W_out changes by O(1) per step | {'Dprop_grown[W_out]': '1'} <= 0
+######## CERT inner
+no selected leaf; result None leaves 1
+######## CERT outer
+no selected leaf; result None leaves 1
+######## CERT {'depth': Fraction(1, 1), 'inner': Fraction(1, 1)}
+pins [('alpha[mid.res]', Fraction(-1, 1)), ('sigma[W_a]', Fraction(0, 1)), ('sigma[W_in]', Fraction(0, 1)), ('sigma[W_out]', Fraction(0, 1)), ('sigma[merge]', Fraction(0, 1)), ('sigma[mid.up]', Fraction(-1, 2)), ('sigma[split]', Fraction(-1, 1))] pin_values {'sigma[W_in]': Fraction(0, 1), 'sigma[W_a]': Fraction(0, 1), 'sigma[merge]': Fraction(0, 1), 'sigma[mid.up]': Fraction(-1, 2), 'alpha[mid.res]': Fraction(-1, 1), 'sigma[split]': Fraction(-1, 1), 'sigma[W_out]': Fraction(0, 1)}
+STEP mu[W_in]
+    1 | grown-map change of stream mid | {'Dlocal[merge]': '1', 'S[mid]': '-1'} <= 0
+    1 | stream mid's grown-map change is O(1) per step | {'S[mid]': '1'} <= 0
+STEP mu[W_a]
+    1 | W_a changes by O(1) per step | {'Dshared[W_a]': '1'} <= 0
+STEP mu[merge]
+    1 | merge changes by O(1) per step | {'Dshared[merge]': '1'} <= 0
+STEP mu[mid.up]
+    1 | mid.up changes by O(1) per step | {'Dshared[mid.up]': '1'} <= 0
+STEP mu[mid.down]
+    1 | mid.down is O(1) at init | {'F[mid.down]': '1'} <= 0
+STEP mu[split]
+    1 | grown-map change of stream mid | {'Dshared[merge]': '1', 'S[mid]': '-1'} <= 0
+    1 | split changes by O(1) per step | {'Dprop_grown[split]': '1'} <= 0
+STEP mu[W_out]
+    1 | grown-map change of stream mid | {'Dshared[merge]': '1', 'S[mid]': '-1'} <= 0
+    1 | W_out changes by O(1) per step | {'Dprop_grown[W_out]': '1'} <= 0
+######## CERT {'depth': Fraction(1, 1), 'outer': Fraction(1, 1)}
+pins [('alpha[mid.res]', Fraction(-1, 1)), ('sigma[W_a]', Fraction(-1, 2)), ('sigma[W_in]', Fraction(0, 1)), ('sigma[W_out]', Fraction(-1, 1)), ('sigma[merge]', Fraction(-1, 1)), ('sigma[mid.up]', Fraction(0, 1)), ('sigma[split]', Fraction(0, 1))] pin_values {'sigma[W_in]': Fraction(0, 1), 'sigma[W_a]': Fraction(-1, 2), 'sigma[merge]': Fraction(-1, 1), 'sigma[mid.up]': Fraction(0, 1), 'alpha[mid.res]': Fraction(-1, 1), 'sigma[split]': Fraction(0, 1), 'sigma[W_out]': Fraction(-1, 1)}
+STEP mu[W_in]
+    1 | grown-map change of stream mid | {'Dlocal[merge]': '1', 'S[mid]': '-1'} <= 0
+    1 | stream mid's grown-map change is O(1) per step | {'S[mid]': '1'} <= 0
+STEP mu[W_a]
+    1 | W_a changes by O(1) per step | {'Dshared[W_a]': '1'} <= 0
+STEP mu[merge]
+    1 | merge changes by O(1) per step | {'Dshared[merge]': '1'} <= 0
+STEP mu[mid.up]
+    1 | mid.up changes by O(1) per step | {'Dshared[mid.up]': '1'} <= 0
+STEP mu[mid.down]
+    1 | branches of mid.res summed over depth stay within the stream's scale at init | {'F[mid.down]': '1', 'alpha[mid.res]': '1', 'sigma[W_a]': '-1', 'sigma[W_in]': '-1', 'sigma[merge]': '-1'} <= 0
+STEP mu[split]
+    1 | grown-map change of stream mid | {'Dshared[merge]': '1', 'S[mid]': '-1'} <= 0
+    1 | split changes by O(1) per step | {'Dprop_grown[split]': '1'} <= 0
+STEP mu[W_out]
+    1 | grown-map change of stream mid | {'Dshared[merge]': '1', 'S[mid]': '-1'} <= 0
+    1 | W_out changes by O(1) per step | {'Dprop_grown[W_out]': '1'} <= 0
+######## CERT {'inner': Fraction(1, 1), 'outer': Fraction(1, 1)}
+pins [('alpha[mid.res]', Fraction(0, 1)), ('sigma[W_a]', Fraction(-1, 2)), ('sigma[W_in]', Fraction(0, 1)), ('sigma[W_out]', Fraction(-1, 1)), ('sigma[mid.up]', Fraction(-1, 2))] pin_values {'sigma[W_in]': Fraction(0, 1), 'sigma[W_a]': Fraction(-1, 2), 'sigma[mid.up]': Fraction(-1, 2), 'alpha[mid.res]': Fraction(0, 1), 'sigma[W_out]': Fraction(-1, 1)}
+STEP mu[W_in]
+    1 | tanh(W_a) changes by O(1) per step | {'Dlocal[tanh(W_a)]': '1'} <= 0
+STEP mu[W_a]
+    1 | W_a changes by O(1) per step | {'Dshared[W_a]': '1'} <= 0
+STEP sigma[merge]
+    1 | merge changes by O(1) per step | {'Dlocal[merge]': '1'} <= 0
+STEP mu[merge]
+    1 | merge changes by O(1) per step | {'Dlocal[merge]': '1'} <= 0
+STEP mu[mid.up]
+    1 | mid.up changes by O(1) per step | {'Dshared[mid.up]': '1'} <= 0
+STEP mu[mid.down]
+    1 | mid.down changes by O(1) per step | {'Dshared[mid.down]': '1'} <= 0
+STEP sigma[split]
+    1 | grown-map change of stream mid | {'Dshared[mid.down]': '1', 'S[mid]': '-1', 'alpha[mid.res]': '1'} <= 0
+    1 | split changes by O(1) per step | {'Dprop[split]': '1'} <= 0
+STEP mu[split]
+    1 | grown-map change of stream mid | {'Dshared[mid.down]': '1', 'S[mid]': '-1', 'alpha[mid.res]': '1'} <= 0
+    1 | split changes by O(1) per step | {'Dprop_grown[split]': '1'} <= 0
+STEP mu[W_out]
+    1 | grown-map change of stream mid | {'Dshared[mid.down]': '1', 'S[mid]': '-1', 'alpha[mid.res]': '1'} <= 0
+    1 | W_out changes by O(1) per step | {'Dprop_grown[W_out]': '1'} <= 0

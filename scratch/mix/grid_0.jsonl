@@ -1,0 +1,62 @@
+{"i": 0, "label": "mlp2_relu / sgd / default", "err": "AttributeError: 'Certificate' object has no attribute 'tree'", "s": 0.3}
+{"i": 1, "label": "mlp2_relu / adam / default", "err": "AttributeError: 'Certificate' object has no attribute 'tree'", "s": 0.3}
+{"i": 2, "label": "mlp2_relu / muon / default", "err": "AttributeError: 'Certificate' object has no attribute 'tree'", "s": 0.3}
+{"i": 3, "label": "mlp2_relu / hyperp / default", "err": "AttributeError: 'Certificate' object has no attribute 'tree'", "s": 0.4}
+{"i": 4, "label": "mlp2_relu / ngpt / default", "err": "AttributeError: 'Certificate' object has no attribute 'tree'", "s": 0.3}
+{"i": 5, "label": "mlp2_relu / sgd / init_grads", "err": "AttributeError: 'Certificate' object has no attribute 'tree'", "s": 0.2}
+{"i": 6, "label": "mlp2_relu / adam / init_grads", "err": "AttributeError: 'Certificate' object has no attribute 'tree'", "s": 0.2}
+{"i": 7, "label": "mlp2_relu / muon / init_grads", "err": "AttributeError: 'Certificate' object has no attribute 'tree'", "s": 0.2}
+{"i": 8, "label": "mlp2_relu / hyperp / init_grads", "err": "AttributeError: 'Certificate' object has no attribute 'tree'", "s": 0.2}
+{"i": 9, "label": "mlp2_relu / ngpt / init_grads", "err": "AttributeError: 'Certificate' object has no attribute 'tree'", "s": 0.2}
+{"i": 10, "label": "mlp2_relu / sgd / indep_act_beta_half", "err": "AttributeError: 'Certificate' object has no attribute 'tree'", "s": 0.3}
+{"i": 11, "label": "mlp2_relu / adam / indep_act_beta_half", "err": "AttributeError: 'Certificate' object has no attribute 'tree'", "s": 0.3}
+{"i": 12, "label": "mlp2_relu / muon / indep_act_beta_half", "err": "AttributeError: 'Certificate' object has no attribute 'tree'", "s": 0.4}
+{"i": 13, "label": "mlp2_relu / hyperp / indep_act_beta_half", "err": "AttributeError: 'Certificate' object has no attribute 'tree'", "s": 0.3}
+{"i": 14, "label": "mlp2_relu / ngpt / indep_act_beta_half", "err": "AttributeError: 'Certificate' object has no attribute 'tree'", "s": 0.3}
+{"i": 15, "label": "mlp3_tanh_nobias / sgd / default", "err": "AttributeError: 'Certificate' object has no attribute 'tree'", "s": 0.3}
+{"i": 16, "label": "mlp3_tanh_nobias / adam / default", "err": "AttributeError: 'Certificate' object has no attribute 'tree'", "s": 0.3}
+{"i": 17, "label": "mlp3_tanh_nobias / muon / default", "err": "AttributeError: 'Certificate' object has no attribute 'tree'", "s": 0.4}
+{"i": 18, "label": "mlp3_tanh_nobias / hyperp / default", "err": "AttributeError: 'Certificate' object has no attribute 'tree'", "s": 0.4}
+{"i": 19, "label": "mlp3_tanh_nobias / ngpt / default", "err": "AttributeError: 'Certificate' object has no attribute 'tree'", "s": 0.4}
+{"i": 20, "label": "mlp2_unitbias / sgd / default", "err": "AttributeError: 'Certificate' object has no attribute 'tree'", "s": 0.4}
+{"i": 21, "label": "mlp2_unitbias / adam / default", "err": "AttributeError: 'Certificate' object has no attribute 'tree'", "s": 0.3}
+{"i": 22, "label": "mlp2_unitbias / muon / default", "err": "AttributeError: 'Certificate' object has no attribute 'tree'", "s": 0.3}
+{"i": 23, "label": "mlp2_unitbias / hyperp / default", "err": "AttributeError: 'Certificate' object has no attribute 'tree'", "s": 0.3}
+{"i": 24, "label": "mlp2_unitbias / ngpt / default", "err": "AttributeError: 'Certificate' object has no attribute 'tree'", "s": 0.3}
+{"i": 25, "label": "transformer / sgd / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.3}
+{"i": 26, "label": "transformer / adam / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.0}
+{"i": 27, "label": "transformer / muon / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.5}
+{"i": 28, "label": "transformer / hyperp / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.6}
+{"i": 29, "label": "transformer / ngpt / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.1}
+{"i": 30, "label": "transformer / sgd / init_grads", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 1.2}
+{"i": 31, "label": "transformer / adam / init_grads", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 1.1}
+{"i": 32, "label": "transformer / muon / init_grads", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 1.4}
+{"i": 33, "label": "transformer / hyperp / init_grads", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 1.5}
+{"i": 34, "label": "transformer / ngpt / init_grads", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 1.1}
+{"i": 35, "label": "transformer / sgd / indep_act_beta_half", "switched_off": [], "read_at_change": [], "fixed_point": 3, "init_row_mixed": [], "F_init_moving": [], "s": 2.5}
+{"i": 36, "label": "transformer / adam / indep_act_beta_half", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.0}
+{"i": 37, "label": "transformer / muon / indep_act_beta_half", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.1}
+{"i": 38, "label": "transformer / hyperp / indep_act_beta_half", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.1}
+{"i": 39, "label": "transformer / ngpt / indep_act_beta_half", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.1}
+{"i": 40, "label": "transformer_heads_qk_glu / sgd / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.3}
+{"i": 41, "label": "transformer_heads_qk_glu / adam / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.5}
+{"i": 42, "label": "transformer_heads_qk_glu / muon / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.5}
+{"i": 43, "label": "transformer_heads_qk_glu / hyperp / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.7}
+{"i": 44, "label": "transformer_heads_qk_glu / ngpt / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.5}
+{"i": 45, "label": "deep / sgd / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.9}
+{"i": 46, "label": "deep / adam / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.9}
+{"i": 47, "label": "deep / muon / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.9}
+{"i": 48, "label": "deep / hyperp / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 3.0}
+{"i": 49, "label": "deep / ngpt / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.9}
+{"i": 50, "label": "deep / sgd / init_grads", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.4}
+{"i": 51, "label": "deep / adam / init_grads", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.3}
+{"i": 52, "label": "deep / muon / init_grads", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.3}
+{"i": 53, "label": "deep / hyperp / init_grads", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.4}
+{"i": 54, "label": "deep / ngpt / init_grads", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.4}
+{"i": 55, "label": "deep / sgd / indep_act_beta_half", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 3.0}
+{"i": 56, "label": "deep / adam / indep_act_beta_half", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.9}
+{"i": 57, "label": "deep / muon / indep_act_beta_half", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.9}
+{"i": 58, "label": "deep / hyperp / indep_act_beta_half", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.9}
+{"i": 59, "label": "deep / ngpt / indep_act_beta_half", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.9}
+{"i": 60, "label": "deep / sgd / depth_half", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.7}
+{"i": 61, "label": "deep / adam / depth_half", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.9}

@@ -1,0 +1,9 @@
+/tmp/claude-0/s/754469149382/scratchpad/abc/run.py:17: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+  RUNS[-1].append((float(Fn.cross_entropy(y.detach().reshape(-1,C).double(),targets.reshape(-1))),float(out)))
+fresh A 0.03 done 859.1194486618042
+fresh B 0.03 done 382.5351040363312
+fresh C 0.03 done 642.2192811965942
+/tmp/claude-0/s/754469149382/scratchpad/abc/run.py:17: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+  RUNS[-1].append((float(Fn.cross_entropy(y.detach().reshape(-1,C).double(),targets.reshape(-1))),float(out)))

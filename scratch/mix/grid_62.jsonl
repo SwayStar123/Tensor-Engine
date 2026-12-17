@@ -1,0 +1,62 @@
+{"i": 62, "label": "deep / muon / depth_half", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.9}
+{"i": 63, "label": "deep / hyperp / depth_half", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.9}
+{"i": 64, "label": "deep / ngpt / depth_half", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 2.9}
+{"i": 65, "label": "deep_alpha_half / sgd / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 6.0}
+{"i": 66, "label": "deep_alpha_half / adam / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 6.2}
+{"i": 67, "label": "deep_alpha_half / muon / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 6.1}
+{"i": 68, "label": "deep_alpha_half / hyperp / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 6.5}
+{"i": 69, "label": "deep_alpha_half / ngpt / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 6.6}
+{"i": 70, "label": "deep_modern_tied_pos / sgd / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 4.4}
+{"i": 71, "label": "deep_modern_tied_pos / adam / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 5.4}
+{"i": 72, "label": "deep_modern_tied_pos / muon / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 4.3}
+{"i": 73, "label": "deep_modern_tied_pos / hyperp / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 5.3}
+{"i": 74, "label": "deep_modern_tied_pos / ngpt / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 5.6}
+{"i": 75, "label": "deep_normalized_logit / sgd / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 4.4}
+{"i": 76, "label": "deep_normalized_logit / adam / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 3.5}
+{"i": 77, "label": "deep_normalized_logit / muon / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 3.4}
+{"i": 78, "label": "deep_normalized_logit / hyperp / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 3.7}
+{"i": 79, "label": "deep_normalized_logit / ngpt / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 3.4}
+{"i": 80, "label": "deep_biases_posembed / sgd / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 3.8}
+{"i": 81, "label": "deep_biases_posembed / adam / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 3.9}
+{"i": 82, "label": "deep_biases_posembed / muon / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 3.7}
+{"i": 83, "label": "deep_biases_posembed / hyperp / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 3.9}
+{"i": 84, "label": "deep_biases_posembed / ngpt / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 3.8}
+{"i": 85, "label": "attn_plain / sgd / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 0.9}
+{"i": 86, "label": "attn_plain / adam / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 0.9}
+{"i": 87, "label": "attn_plain / muon / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 0.9}
+{"i": 88, "label": "attn_plain / hyperp / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 1.1}
+{"i": 89, "label": "attn_plain / ngpt / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 0.9}
+{"i": 90, "label": "attn_plain / sgd / init_grads", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 0.6}
+{"i": 91, "label": "attn_plain / adam / init_grads", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 0.6}
+{"i": 92, "label": "attn_plain / muon / init_grads", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 0.6}
+{"i": 93, "label": "attn_plain / hyperp / init_grads", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 0.8}
+{"i": 94, "label": "attn_plain / ngpt / init_grads", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 0.6}
+{"i": 95, "label": "attn_plain / sgd / indep_act_beta_half", "switched_off": [], "read_at_change": [], "fixed_point": 4, "init_row_mixed": [], "F_init_moving": [], "s": 1.3}
+{"i": 96, "label": "attn_plain / adam / indep_act_beta_half", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 1.1}
+{"i": 97, "label": "attn_plain / muon / indep_act_beta_half", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 1.2}
+{"i": 98, "label": "attn_plain / hyperp / indep_act_beta_half", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 1.3}
+{"i": 99, "label": "attn_plain / ngpt / indep_act_beta_half", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 1.2}
+{"i": 100, "label": "attn_scaled / sgd / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 0.9}
+{"i": 101, "label": "attn_scaled / adam / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 1.0}
+{"i": 102, "label": "attn_scaled / muon / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 1.1}
+{"i": 103, "label": "attn_scaled / hyperp / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 1.0}
+{"i": 104, "label": "attn_scaled / ngpt / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 1.0}
+{"i": 105, "label": "attn_norm_unit / sgd / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 0.9}
+{"i": 106, "label": "attn_norm_unit / adam / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 1.1}
+{"i": 107, "label": "attn_norm_unit / muon / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 1.0}
+{"i": 108, "label": "attn_norm_unit / hyperp / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 1.0}
+{"i": 109, "label": "attn_norm_unit / ngpt / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 1.0}
+{"i": 110, "label": "hdit / sgd / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 190.5}
+{"i": 111, "label": "hdit / adam / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 187.5}
+{"i": 112, "label": "hdit / muon / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 183.6}
+{"i": 113, "label": "hdit / hyperp / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 185.3}
+{"i": 114, "label": "hdit / ngpt / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 183.5}
+{"i": 115, "label": "pretrained_mlp / sgd / default", "err": "AttributeError: 'Certificate' object has no attribute 'tree'", "s": 0.4}
+{"i": 116, "label": "pretrained_mlp / adam / default", "err": "AttributeError: 'Certificate' object has no attribute 'tree'", "s": 0.5}
+{"i": 117, "label": "pretrained_mlp / muon / default", "err": "AttributeError: 'Certificate' object has no attribute 'tree'", "s": 0.5}
+{"i": 118, "label": "pretrained_mlp / hyperp / default", "err": "AttributeError: 'Certificate' object has no attribute 'tree'", "s": 0.5}
+{"i": 119, "label": "pretrained_mlp / ngpt / default", "err": "AttributeError: 'Certificate' object has no attribute 'tree'", "s": 0.5}
+{"i": 120, "label": "pretrained_deep / sgd / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 3.9}
+{"i": 121, "label": "pretrained_deep / adam / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 4.1}
+{"i": 122, "label": "pretrained_deep / muon / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 4.1}
+{"i": 123, "label": "pretrained_deep / hyperp / default", "switched_off": [], "read_at_change": [], "fixed_point": 2, "init_row_mixed": [], "F_init_moving": [], "s": 4.1}
