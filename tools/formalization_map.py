@@ -204,7 +204,6 @@ ASSUMPTION_DISPOSITIONS = {
     "entry_reweight_aligned": "conditional modelling assumption, not proved: an entrywise reweighting of an aligned step stays aligned on its own input",
     "erasure within its contraction": "conditional modelling assumption — an erasing delta rule's beta ||k||^2 = O(1) is read within claims.DELTA_RULE_CONTRACTION's [0, 2]; derived for a unit-L2 key and a write strength within [0, 2] (or none), stated elsewhere",
     "factored second moment tracks g^2": "conditional modelling assumption — exact on a rank-one gradient (tested); the many-use reading is a heuristic",
-    "a norm that is the max over independent blocks": "structural: `claims.DUAL_STEP`'s blockwise form encodes it (the max-norm ball is the product of the block balls), so no hypothesis assumes it; that the engine's norm is such a max is read off `ParamNorm`'s blocks",
     "first return is the loss": "modelling statement about the user's module, not derivable from the graph: of several returned tensors only the first is differentiated",
     "gradient-cut parameter": "exact-arithmetic fact — every gradient path from the loss is cut or passes a use or tensor the loss is invariant to (`onset.gradient_free`), so the gradient is zero up to a float residue no step reads (the parameter is not stepped); one cut by the graph's structure alone (`onset.gradient_cut`) states nothing",
     "mars approximate correction":"conditional modelling assumption — the approximate form's gain is the invariant; the exact form and global clip are not executed",
