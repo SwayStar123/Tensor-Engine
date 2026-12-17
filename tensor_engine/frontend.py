@@ -4058,34 +4058,47 @@ def _parameter_operation(node, record, source_node, source, output, modules, par
     return result if details else result[0]
 
 
-def _parameter_map_signature(node, source_node, record, modules):
-    """Structural FX expression for a map, including literals and captured tensor values."""
-    def encode(value):
-        if value is source_node or (isinstance(value, fx.Node) and value.op == source_node.op
-                                    and value.target == source_node.target):
-            return ("parameter",)
-        if isinstance(value, fx.Node):
-            if value.op == "get_attr":
-                captured = record[value.name]
-                if isinstance(captured, torch.Tensor):
-                    captured = (str(captured.dtype), tuple(captured.shape), captured.detach().cpu().tolist())
-                return (value.op, value.target, captured)
-            if value.op == "call_module":
-                module = modules[value.target]
-                state = tuple((name, encode(tensor)) for name, tensor in module.state_dict().items())
-                return (value.op, kind_of(module).__module__, kind_of(module).__qualname__, repr(module), state,
-                        encode(value.args), encode(value.kwargs))
-            target = getattr(value.target, "__module__", ""), getattr(value.target, "__qualname__", str(value.target))
-            return (value.op, target, encode(value.args), encode(value.kwargs))
-        if isinstance(value, (tuple, list)):
-            return tuple(encode(item) for item in value)
-        if isinstance(value, dict):
-            return tuple(sorted((key, encode(item)) for key, item in value.items()))
-        if isinstance(value, torch.Tensor):
-            return (str(value.dtype), tuple(value.shape), value.detach().cpu().tolist())
-        return value
+def _returned(item, value_of: Callable) -> list[tuple]:
+    """Flattened (output leaf, value leaf) pairs of output ``item`` (``value_of``: a node's value)."""
+    if isinstance(item, (tuple, list)):
+        return [pair for child in item for pair in _returned(child, value_of)]
+    return _leaves(item, value_of(item))
 
-    return encode(node)
+
+def _leaves(source, value) -> list[tuple]:
+    if isinstance(value, (tuple, list)):
+        return [pair for child in value for pair in _leaves(source, child)]
+    return [(source, value)]
+
+
+def _parameter_map_signature(value, source_node, record, modules):
+    """Structural FX expression for a map, including literals and captured tensor values."""
+    def encode(item):       # not itself recursive: a recursive closure is a reference cycle, keeping ``record`` alive
+        return _parameter_map_signature(item, source_node, record, modules)
+
+    if value is source_node or (isinstance(value, fx.Node) and value.op == source_node.op
+                                and value.target == source_node.target):
+        return ("parameter",)
+    if isinstance(value, fx.Node):
+        if value.op == "get_attr":
+            captured = record[value.name]
+            if isinstance(captured, torch.Tensor):
+                captured = (str(captured.dtype), tuple(captured.shape), captured.detach().cpu().tolist())
+            return (value.op, value.target, captured)
+        if value.op == "call_module":
+            module = modules[value.target]
+            state = tuple((name, encode(tensor)) for name, tensor in module.state_dict().items())
+            return (value.op, kind_of(module).__module__, kind_of(module).__qualname__, repr(module), state,
+                    encode(value.args), encode(value.kwargs))
+        target = getattr(value.target, "__module__", ""), getattr(value.target, "__qualname__", str(value.target))
+        return (value.op, target, encode(value.args), encode(value.kwargs))
+    if isinstance(value, (tuple, list)):
+        return tuple(encode(item) for item in value)
+    if isinstance(value, dict):
+        return tuple(sorted((key, encode(item)) for key, item in value.items()))
+    if isinstance(value, torch.Tensor):
+        return (str(value.dtype), tuple(value.shape), value.detach().cpu().tolist())
+    return value
 
 
 def _apply_parameter_operation(node, record, source_node, modules, replacement, parameter,
@@ -5699,17 +5712,7 @@ class _Builder:
             return self.placeholder(n1)
         if op == "output":
             out = n1.args[0]
-            def flatten_value(source, value):
-                if isinstance(value, (tuple, list)):
-                    return [pair for child in value for pair in flatten_value(source, child)]
-                return [(source, value)]
-
-            def flatten(item):
-                if isinstance(item, (tuple, list)):
-                    return [pair for child in item for pair in flatten(child)]
-                return flatten_value(item, self.val(item))
-
-            returned = flatten(out)
+            returned = _returned(out, self.val)
             values = [value for _, value in returned]
             if not all(isinstance(value, Value) and value.kind in ("float", "objective") for value in values) or any(
                     value.kind == "objective" for value in values[1:]):
@@ -6072,30 +6075,31 @@ class _Builder:
         tables are build ``k``'s. A data input whose shape differs between the builds (it scales with an axis, e.g.
         the batch) keeps build ``k``'s own draw: the comparison is like with like only along axes it does not scale
         with."""
-        modules, values = dict(self.gms[k].named_modules(remove_duplicate=False)), {}
-
-        def evaluate(current):
-            if not isinstance(current, fx.Node):
-                return current
-            if current.name not in values:
-                source = self.values.get(current.name)
-                drawn = op_key(current) in RANDOM_DRAWS
-                if current.op in ("placeholder", "get_attr") or drawn:
-                    data = (current.op == "placeholder" or drawn) and getattr(source, "kind", None) in (
-                        "ids", "feature_map")
-                    base, own = (record[current.name] for record in (self.exact_records[0], self.exact_records[k]))
-                    values[current.name] = base if data and base.shape == own.shape else own
-                else:
-                    args, kwargs = fx.map_arg((current.args, current.kwargs), evaluate)
-                    values[current.name] = _apply(current, args, kwargs, modules)
-            return values[current.name]
-
+        modules = dict(self.gms[k].named_modules(remove_duplicate=False))
         try:
             with torch.no_grad(), _FloatDtype():
-                return evaluate(self.groups[node.name][k])
+                return self._on_base_data(self.groups[node.name][k], k, modules, {})
         except Exception as exc:
             raise FrontendError(f"{node.name}: the input feature map does not evaluate on the base build's data in "
                                 f"build {k}: {exc}") from exc
+
+    def _on_base_data(self, current, k: int, modules: dict, values: dict):
+        """`feature_map_on_base_data`'s value of ``current`` (``values``: by node name, those evaluated)."""
+        if not isinstance(current, fx.Node):
+            return current
+        if current.name not in values:
+            source = self.values.get(current.name)
+            drawn = op_key(current) in RANDOM_DRAWS
+            if current.op in ("placeholder", "get_attr") or drawn:
+                data = (current.op == "placeholder" or drawn) and getattr(source, "kind", None) in (
+                    "ids", "feature_map")
+                base, own = (record[current.name] for record in (self.exact_records[0], self.exact_records[k]))
+                values[current.name] = base if data and base.shape == own.shape else own
+            else:
+                args, kwargs = fx.map_arg((current.args, current.kwargs),
+                                          lambda arg: self._on_base_data(arg, k, modules, values))
+                values[current.name] = _apply(current, args, kwargs, modules)
+        return values[current.name]
 
     def selected_table_use(self, n1) -> Value | None:
         """A view or selection of a fixed (input-free) table with runtime-extent arguments (the batch's reject), or of
@@ -9129,6 +9133,22 @@ class _Builder:
         output.producer.attrs["physical_shape"] = tuple(self.physical_shape(n, axes))
         return Value(output, axes, physical_axes=[axis.role for axis in axes])
 
+    def runtime_expression(self, value):
+        """A reshape size ``value``'s runtime extent (`runtime_extent`), or its product or floor quotient of such
+        extents and literals as (operation, *operands); None otherwise."""
+        direct = self.runtime_extent(value)
+        if direct is not None:
+            return direct
+        if not isinstance(value, fx.Node) or len(value.args) != 2:
+            return None
+        operation = {operator.mul: "mul", operator.floordiv: "floordiv"}.get(value.target)
+        if operation is None:
+            return None
+        operands = [self.runtime_expression(arg) if isinstance(arg, fx.Node) else arg for arg in value.args]
+        if any(operand is None for operand in operands):
+            return None
+        return (operation, *operands)
+
     def reshape(self, n, x: Value) -> Value:
         """Regroup axes. Input and output axes are matched into groups with equal size products
         (at both widths); each group's output axes take the role of the group's largest input
@@ -9143,20 +9163,6 @@ class _Builder:
             shape_args = shape_args[0].args     # a torch.Size built from sizes, e.g. x.size()[:-1] + (n,)
         if len(shape_args) == 1 and isinstance(shape_args[0], (tuple, list)):
             shape_args = shape_args[0]
-
-        def runtime_expression(value):
-            direct = self.runtime_extent(value)
-            if direct is not None:
-                return direct
-            if not isinstance(value, fx.Node) or len(value.args) != 2:
-                return None
-            operation = {operator.mul: "mul", operator.floordiv: "floordiv"}.get(value.target)
-            if operation is None:
-                return None
-            operands = [runtime_expression(arg) if isinstance(arg, fx.Node) else arg for arg in value.args]
-            if any(operand is None for operand in operands):
-                return None
-            return (operation, *operands)
 
         ins = list(zip(*self.shapes(n.args[0])))
         outs = list(zip(*self.shapes(n)))
@@ -9179,13 +9185,13 @@ class _Builder:
             sizes = tuple(sizes)
             shape_args = (None,) * dim + sizes + (None,) * (len(ins) - dim - 1)
             runtime_shape = [axis.runtime_position for axis in x.axes[:dim]] + [
-                None if size is None else runtime_expression(size) for size in sizes] + [
+                None if size is None else self.runtime_expression(size) for size in sizes] + [
                 axis.runtime_position for axis in x.axes[dim + 1:]]
         elif isinstance(shaped, Value) and len(shaped.axes) == len(outs):
             shape_args = (None,) * len(outs)
             runtime_shape = [axis.runtime_position for axis in shaped.axes]
         else:
-            runtime_shape = [runtime_expression(size) for size in shape_args]
+            runtime_shape = [self.runtime_expression(size) for size in shape_args]
         one = tuple([1] * len(self.records))
         mul = lambda p, q: [x * y for x, y in zip(p, q)]  # noqa: E731
         order = lambda p: tuple(reversed(p))              # noqa: E731

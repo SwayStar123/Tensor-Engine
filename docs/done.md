@@ -2965,3 +2965,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `Scalar.liveSlots`; dead slots proved, `liveSlots_dead_input` / `_param`), reached from the loss; a `true` stays a
   may-reach trusted as reach on the sent `ign` / `cut` (`onset.gradient_cuts`). Python sends `sends` / `live` only for an
   op without a term. Grid and defn corpus: 1,608 term ops agree.
+- Test memory (2026-12-17, O37): a worker's 7.7 GB was `test_conformance_coverage_replica`'s 32x DeepSeek V4.1 builds
+  kept as cyclic garbage (fx proxies' frame cycle, recursive closures holding the builder's records, torch's graph
+  modules), which no full collection reached past the cached derivation's 2.3M objects. Those cycles gone, a seed's
+  forward freed before the next, and `tests/cached` freezes each fill: `_evidence` 32x peak 7.1 → 4.0 GB.
