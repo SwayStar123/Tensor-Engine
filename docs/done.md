@@ -3011,3 +3011,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `noncancelling`, `dead_entries`, `kinked`, `contraction_certificate`, `centred_mean`, `conditional_mean`, `variant`
   and `decided` read the term (`defn/bounds.py`, `Core/ScalarBounds`); 26 allowlist entries gone. Fixes Scale's
   `noncancelling` for a table such as [1, -1], [0, 0] or [1, 0]. Leftovers: todo O13.
+- **O36 hypothesis gate, piece 1 (2026-12-17).** Every hypothesis of a claim theorem carries a binder tag (`hp_`
+  declared premise, `hd_` definition, `hr_` regularity, `hf_` engine-decided fact) or sits in a shrink-only per-theorem
+  ledger (1,481 theorems, 12,595 hypotheses); `check_hypotheses` fails the rest. The dump walker prints binder names,
+  ∧-leaf scopes and sides. `equicorrelated_sum` fully tagged. Unread-claim triage: 5 latent, none read (todo O36.4).
