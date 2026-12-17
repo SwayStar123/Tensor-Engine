@@ -529,8 +529,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     offset's cross term); needs a per-coordinate variance profile and a mean in `Law`.
     Open (H1 gradient_order): `diff.tangent` seeds piecewise-constant `Co` (comparisons, sign, round) and one-hot ids
     as differentiable, so `gradient_order` reads 1 there (pre-existing).
-    Open (H1 normaliser rule, `defn.lipschitz._Walk.normalised`): the floor branch and max/l1 at a floor are untested;
-    `_normalisers` counts refused matches too (conservative); a bare `u/sqrt(s)` reaching `normalise.applies` raises
+    Open (H1 normaliser rule, `defn.lipschitz._Walk.normalised`): under a floor the added-eps constants drop eps and use the clamped K (monomial bound language); exact would
+    need a non-monomial bound. `_normalisers` counts refused matches too (conservative); a bare `u/sqrt(s)` reaching `normalise.applies` raises
     KeyError on `attrs["over"]` for a non-norm kind; the normalised residual lost its layout guard (term vs executor's
     trailing axes; unreachable untraced); `structure.core` should move to the Lean core once `Core/Term` has `Red`.
     `term._walk` omits `Red.first` (a masked max's eligibility mask; pre-existing).
