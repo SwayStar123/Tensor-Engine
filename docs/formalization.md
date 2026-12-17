@@ -43,7 +43,8 @@ An item is checked off only when **all** of the following hold:
 2. the rule that uses it computes from it (no literal of its own);
 3. it is proved in Lean without `sorry`;
 4. where an op is involved, the statement is about the executable Lean definition that a
-   differential test compares with `torch_ops.py`.
+   differential test compares with `torch_ops.py`;
+5. each theorem hypothesis carries a tag (`hp_`, `hd_`, `hr_`, `hf_`) or a shrink-only `tools/hypothesis_ledger.txt` entry.
 
 Levels, after a sidechat's estimate; the first three level-2 claims took an agent ~20 minutes:
 - **L1:** exponent algebra / solver.
