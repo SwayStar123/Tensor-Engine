@@ -440,7 +440,7 @@ theorem Prog.pre1_gvar (hg : p.Good) {k : ℕ} {i : Instr} (hk : k < p.forward) 
     exact AffIn.of_eq (fun ξ => hXe _ _) (hr.add_free (p.evT_free hX (hgS hj (hmk.trans hk)).le))
   · exact p.evT_free (p.col1_below hg hw 1) hoff
 
-theorem Prog.evT_meas (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) {a : ℕ} (hsK : a ≤ (p.trained μ).K) (e : Term) :
+theorem Prog.evT_meas (h : p.Env μ) {a : ℕ} (hsK : a ≤ (p.trained μ).K) (e : Term) :
     Measurable (p.evT μ a e) :=
   (Term.pb_row (S := p.trained μ) h.loss (Tape.phiPB h.loss) hsK e _ 0).1
 
@@ -480,7 +480,7 @@ theorem Prog.cols_aff (hU : p.unshared = true) {a np k : ℕ} (ha : (p.denote μ
 
 /-- Step 1 moves a forward pre-activation that reads only columns along their common gradient's init backward row
     coordinate, with slope the negated rate sum of (8) times that coordinate's pivot and the map's derivative. -/
-theorem Prog.pre1_cols (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) {k : ℕ} {i : Instr} (hk : k < p.forward)
+theorem Prog.pre1_cols (h : p.Env μ) {k : ℕ} {i : Instr} (hk : k < p.forward)
     (hi : p.instrs[k]? = some i) {l : List Expr}
     (hl : i.input.preArg.leaves p.params.length p.vecs.length k = some l) (hnd : (l.map Expr.key).Nodup)
     (hcol : ∀ x ∈ l, x.key.1 = true) {g : Expr}
@@ -526,14 +526,14 @@ theorem Prog.pre1_cols (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) {k :
     ring
   obtain ⟨U, hUo, h1U, hU⟩ := i.input.preDer_open
   obtain ⟨q, hq, v, hv⟩ := p.cols_aff (μ := μ) h.unshared hKa hl hnd hcol
-  refine fun h0 => stdPi_aff_mem_pos v (p.evT_meas h hnk haK _) (h.kappa q hq) hv hUo h1U
+  refine fun h0 => stdPi_aff_mem_pos v (p.evT_meas h haK _) (h.kappa q hq) hv hUo h1U
     (measure_mono_null (fun ξ hξ => ?_) h0)
   exact mul_ne_zero (neg_ne_zero.2 hρ) (mul_ne_zero (hU _ hξ) hπ')
 
 /-- Step 1 moves a fresh forward pre-activation (`Prog.fwdFresh`) along a row coordinate its init one does not read,
     with a slope nonzero with positive probability: a trained G-var's step-1 coordinate whose pivot is nonzero, or its
     columns' gradient's init coordinate under (8). -/
-theorem Prog.pre1_fresh (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) (h8 : p.RateNondeg μ) {k : ℕ} {i : Instr}
+theorem Prog.pre1_fresh (h : p.Env μ) (h8 : p.RateNondeg μ) {k : ℕ} {i : Instr}
     (hk : k < p.forward) (hi : p.instrs[k]? = some i) (hb : (p.useOf i.mat true).isSome) (hfr : p.fwdFresh k = true)
     (ih : ∀ j < k, ∀ ij, p.instrs[j]? = some ij → (p.useOf ij.mat true).isSome →
       (p.trained μ).pivotStar (p.gS μ.dOut 2 1 j) ≠ 0) :
@@ -559,7 +559,7 @@ theorem Prog.pre1_fresh (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) (h8
       fun x hx => by
         obtain ⟨q, w, rfl⟩ := hshape x hx
         exact ⟨q, w, rfl, by simpa using List.all_eq_true.1 hfr.2 _ hx⟩
-    exact p.pre1_cols h hnk hk hi hl hnd hcol hc hfr.1 (h8 k i _ hk hi hb hl hcol)
+    exact p.pre1_cols h hk hi hl hnd hcol hc hfr.1 (h8 k i _ hk hi hb hl hcol)
   simp only [hall, Bool.false_eq_true, ↓reduceIte] at hfr
   obtain ⟨x, hx, hx1⟩ : ∃ x ∈ l, x.key.1 = false := by simpa using hall
   obtain ⟨j0, hj0⟩ : ∃ j0, Expr.g j0 ∈ l := by
@@ -580,7 +580,7 @@ theorem Prog.pre1_fresh (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) (h8
 /-- **A trained matrix's step-1 forward use has a nonzero limit pivot** (T = 2), under (8) and fresh step-1 inputs:
     its input is no multiple of its init input's (`pivot_ne_of_indep`), since step 1 moves its pre-activation along
     a row coordinate the init one does not read. -/
-theorem Prog.fwd1_pivot (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) (hfr : ∀ k < p.forward, p.fwdFresh k = true)
+theorem Prog.fwd1_pivot (h : p.Env μ) (hfr : ∀ k < p.forward, p.fwdFresh k = true)
     (h8 : p.RateNondeg μ) : ∀ k < p.forward, ∀ i, p.instrs[k]? = some i → (p.useOf i.mat true).isSome →
       (p.trained μ).pivotStar (p.gS μ.dOut 2 1 k) ≠ 0 := by
   intro k
@@ -588,7 +588,7 @@ theorem Prog.fwd1_pivot (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) (hf
   | _ k ih =>
   intro hk i hi hb
   obtain ⟨t, ht, sl, haff, hA⟩ :=
-    p.pre1_fresh h hnk h8 hk hi hb (hfr k hk) fun j hj => ih j hj (hj.trans hk)
+    p.pre1_fresh h h8 hk hi hb (hfr k hk) fun j hj => ih j hj (hj.trans hk)
   have hF := h.good.fwd
   have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length μ.dOut hF
   have hgk : p.gStage μ.dOut k = p.vectors μ + k := by simp [Prog.gStage, Prog.vectors, hk]
@@ -621,14 +621,14 @@ theorem Prog.fwd1_pivot (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) (hf
     rw [hξ']
     ring
   have hcont := i.input.preMap_cont
-  exact comp_ne_ae t hcont.1 hcont.2 (p.evT_meas h hnk haK.le _)
-    (measurable_const.mul (hcont.1.measurable.comp (p.evT_meas h hnk haK.le _))) haff hg hA hae'
+  exact comp_ne_ae t hcont.1 hcont.2 (p.evT_meas h haK.le _)
+    (measurable_const.mul (hcont.1.measurable.comp (p.evT_meas h haK.le _))) haff hg hA hae'
 
 /-- **The trained tape's pivots premise** (T = 2; P487 Theorem 1, under (8)): every stage with a later stage on the
     same matrix has a nonzero limit pivot or an empirical pivot that vanishes with overwhelming probability. The init
     tape's vector, forward and backward stages (`Prog.pivot_pos`, `Prog.bwd_pivot`) and a trained matrix's step-1
     forward use (`Prog.fwd1_pivot`) have nonzero limit pivots; the moment and pad stages' empirical pivots are zero. -/
-theorem Prog.train_pivots (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ)
+theorem Prog.train_pivots (h : p.Env μ)
     (hB : ∀ j < p.instrs.length, p.forward ≤ j → p.bwdOk j = true) (hfr : ∀ k < p.forward, p.fwdFresh k = true)
     (h8 : p.RateNondeg μ) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) :
     (p.trained μ).pivots I (p.trained μ).K := by
@@ -684,7 +684,7 @@ theorem Prog.train_pivots (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ)
   · have hit : i.tr = false := by simp [htr, hk]
     have hit' : i'.tr = true := by simpa [hit] using hne
     left
-    exact p.fwd1_pivot h hnk hfr h8 k hk i hi
+    exact p.fwd1_pivot h hfr h8 k hk i hi
       (List.find?_isSome.2 ⟨i', List.mem_of_getElem? hi', by simp [hm'.symm.trans hmj, hit']⟩)
   · have hit : i.tr = true := by simp [htr, not_lt.1 hk]
     have hk' : k' < p.forward := by
