@@ -996,7 +996,7 @@ class Primitive:
     def stream_role(self) -> str | None:
         """For tracing and claim enumeration before binding. Graph._op checks this against the Fold.
         Top: absent only on a non-stream term; no shared change."""
-        return getattr(self, "stream_hint", None)
+        return self.stream_hint if hasattr(self, "stream_hint") else None
 
     # for a stream start: its stream keeps every block's write as an entry that every later block reads (a depth
     # stack), not one tensor each block adds into: a read of it at block l sees l entries (`solve.earliest_layer`).
