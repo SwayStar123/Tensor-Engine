@@ -399,7 +399,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       - `train_pivots` and `g1_lead` to `step1_sq_pos` still take `p.zvecs = []`: a zero vector's init pivot is 0
         (`Tape.pivot_null`), and the backward lemmas need raw `bwdOk` to give `p.atInit.bwdOk`.
       - `row_tie_marked`'s `p.zvecs = []` goes once raw backward rows are proved free of zero columns.
-      - `Env.kappa` for a zero-start vector is its column's multiplier; no doc says so yet.
     - Step-1 backward positivity for relu and silu: `Prog.gateOpen` proves `GateOpen` when every VJP gate reads a
       Gaussian, fresh pre-activation (`Prog.gateFresh`, the `inFresh` test `fwdFresh` uses) under one-signed rates; a
       witness conjunct and `Scope` field. Still to do: the end-to-end consumer of `GateOpen` / `step1_gram_pos`. Gates

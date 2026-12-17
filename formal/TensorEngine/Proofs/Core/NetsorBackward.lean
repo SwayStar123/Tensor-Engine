@@ -79,6 +79,7 @@ structure Prog.Env (p : Prog) (μ : Model) : Prop where
   gaussFwd : p.atInit.gaussFwd = true
   vjpFree : p.readout.vjpFree = true
   good : p.Good
+  /-- Nonzero base constants: a zero-start vector's is its column's multiplier (its draw is 0). -/
   kappa : ∀ q < p.params.length, μ.κ q ≠ 0
   loss : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q
   noKink : p.NoKink μ

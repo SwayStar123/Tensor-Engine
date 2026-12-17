@@ -160,9 +160,9 @@ def Expr.colGrad (ok : Nat → Bool) : Expr → Expr → Bool
   | _, .g j => ok j
   | _, _ => false
 
-/-- Step 1 moves input `x`'s pre-activation (distinct leaves below `b`, `Expr.gauss`, every column live at step 1)
-    along a fresh direction: each G-var it reads has a trained matrix, or, reading only columns, one not zero at init
-    (`Prog.zeroVec`), the columns' common gradient is `colGrad` of a G-var marked at init. -/
+/-- Step 1 moves input `x`'s pre-activation (distinct leaves below `b`, `Expr.gauss`) along a fresh direction: each
+    G-var it reads has a trained matrix, or it reads only columns, one not zero at init (`Prog.zeroVec`), whose common
+    gradient is `colGrad` of a G-var marked at init. -/
 def Prog.inFresh (x : Expr) (b : Nat) : Bool :=
   x.preArg.gauss p.params.length p.vecs.length b &&
   match x.preArg.leaves p.params.length p.vecs.length b with
