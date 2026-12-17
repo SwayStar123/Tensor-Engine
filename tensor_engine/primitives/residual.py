@@ -410,9 +410,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def parameter_scaled_inputs(self, op):
         return (1,) if _normalized(op) else ()
 
-    def parameter_multiplied_inputs(self, op):
-        return (1,) if _normalized(op) else ()
-
     # ----- structural zeros: s + f b, or Norm(s + a (b - s)) -------------------------------------------------------
     def invariance(self, op, out, copies):
         shift = () if _normalized(op) else {POSITION}        # s + f (b + c) = s + f b + f c
@@ -421,10 +418,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def init_parity(self, op, xs, sweep):
         y = provenance.par_merge(xs[0], xs[1])
         return provenance.par_merge(y, xs[0]) if _normalized(op) else y
-
-    def flip_parity(self, op, xs, w):
-        from ..measurable import odd_in, summed
-        return odd_in(xs, w, ()) if _normalized(op) else summed(xs, w)     # stream + factor * branch
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def init(self, op, shape, scale, ctx):

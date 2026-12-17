@@ -163,9 +163,6 @@ class Stream(InitRows, BaseValue, Primitive):
         updates = [o.output for o in stream_updates(op.output, graph)]
         return rows.kept(op.output, over, rows.of(op.inputs[0], over), updates)
 
-    def odd_slots(self, op):
-        return (0,)                         # linear in x
-
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule

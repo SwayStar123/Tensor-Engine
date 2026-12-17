@@ -22,6 +22,7 @@ import TensorEngine.Proofs.Core.Selection
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
 import TensorEngine.Proofs.Core.Shift
+import TensorEngine.Proofs.Core.Slots
 import TensorEngine.Proofs.Core.Solver
 import TensorEngine.Proofs.Core.StepBound
 import TensorEngine.Proofs.Core.Support
@@ -54,6 +55,8 @@ namespace TensorEngine.Core
 #print axioms Scalar.softmax_safe
 #print axioms Scalar.facts_sound
 #print axioms Scalar.Sample.jet_sound
+#print axioms Slots.individual_sound
+#print axioms Slots.joint_sound
 #print axioms Scalar.affinity_sound
 #print axioms Scalar.plain_sound
 #print axioms Scalar.Sample.atInit_passes

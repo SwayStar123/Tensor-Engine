@@ -271,13 +271,6 @@ class Pool(BaseValue, Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # linear in the values; the logits and the bias pinned
 
-    def multiplicative_inputs(self, op):
-        # the logits' softmax weights multiply the values, and so does the bias added to the logits (a gate, as W_z);
-        # one slot a block: the weights are 1, nothing modulates the values
-        if one_slot(op):
-            return ()
-        return ((0, 1),) + (((0, PARAM),) if op.param is not None else ())
-
     def flat_at(self, op, values, graph):
         # one slot a block: the output reads no logit, nor the bias added to them
         return [False, one_slot(op)], one_slot(op) and op.param is not None

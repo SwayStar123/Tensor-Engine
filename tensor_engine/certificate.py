@@ -205,7 +205,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 "mapped": "1" if op.param is not None and op.param.name in mapped else "0",
                 "split": "1" if solve.reads_own_row(op, a) or solve._mean_parts(graph, op, a) is not None else "0",
                 **node_fields(graph, op, zeros[op.output.name], enc),
-                "addends": "1" if (primitives.of(op).sums_operands and op.param is None) or primitives.of(op).adds_param
+                "addends": "1" if (primitives.of(op).sums_operands and op.param is None) or primitives.of(op).adds_param(op)
                            else "0",
                 "loss": "1" if op.output.name in losses else "0",
                 **(dict(ign="1" if op.output.name in ignored else "0",

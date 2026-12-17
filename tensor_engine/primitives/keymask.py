@@ -181,9 +181,6 @@ class Keymask(Primitive):
     def dead_entries(self, op):
         return op.attrs["mode"] == "topk"       # an unselected key passes no gradient
 
-    def multiplicative_inputs(self, op):
-        return ((0, 1),) if len(op.inputs) > 1 else ()        # the selector's top-k gates the scores
-
     def index_map(self, op):
         scores = Map(unsure=True, passes=True)
         return IndexMap((scores,) + (Map(detached=True),) * (len(op.inputs) - 1), None, mask=_support(op))

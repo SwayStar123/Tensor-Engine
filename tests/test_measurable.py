@@ -28,12 +28,10 @@ import torch
 
 from tensor_engine import Graph, Mono, measurable, roles
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.primitives import PRIMITIVES, conformance_cases, of
-from tensor_engine.primitives.base import PARAM
-from tensor_engine.provenance import Parity
+from tensor_engine.primitives import conformance_cases, of
 from tests.derivation_grid import GRAPHS
 from tensor_engine.torch_model import GraphModel
-from tests.measurable_cases import BASE, BATCH, EXECUTED, SEQ, SIZE, build, case, case_tapes, copies, make_case
+from tests.measurable_cases import BASE, BATCH, EXECUTED, SEQ, SIZE, build, case, copies, make_case
 
 # pretrained_deep's one certified flip is the input embedding: it reaches every tensor, none is invariant to it
 NO_INVARIANT_TENSOR = {"pretrained_deep"}
@@ -192,42 +190,7 @@ def test_slices_imply_odd(case):
     assert claims, name
 
 
-def test_odd_slots_and_flip_sums_hold_numerically():
-    """`Primitive.odd_slots`: negating one such slot (an input, or the parameter: `PARAM`) alone negates the output; a
-    `flip_sum` op whose `flip_parity` certifies a common odd parity is negated when all its slots are."""
-    odd_kinds, sum_kinds, declared, seen = set(), set(), set(), set()
-    for kind, model, tape in case_tapes():
-        for op, layer, xs, out in tape:
-            prim = of(op)
-            seen.add(op.kind)
-            if prim.noise_channel(op) is not None:
-                continue
-            w = None if op.param is None else model.used_parameter(op, layer)
-            ctx = replace(model.ctx, buffer=lambda n, layer=layer: model.fixed_buffer(n, layer))
-
-            def run(xs, w):
-                with torch.no_grad():
-                    return prim.run(op, xs, w, ctx)
-
-            def flipped(slots):
-                return run([-x if i in slots else x for i, x in enumerate(xs)], -w if PARAM in slots else w)
-            odd = tuple(slot for slot in prim.odd_slots(op) if slot != PARAM or w is not None)   # a gain-less norm
-            if odd or prim.flip_sum:
-                declared.add(op.kind)
-            for slot in odd:
-                assert negated(out, flipped({slot})), (op.kind, op.output.name, slot)
-                odd_kinds.add(op.kind)
-            odd_parity = Parity.of({"k": -1})
-            if prim.flip_sum and prim.flip_parity(op, [odd_parity] * len(xs), None if w is None else odd_parity
-                                                  ).get("k") == -1:
-                assert negated(out, flipped(set(range(len(xs))) | ({PARAM} if w is not None else set()))), \
-                    (op.kind, op.output.name)
-                sum_kinds.add(op.kind)
-    print(f"odd-slot kinds exercised: {sorted(odd_kinds)}\nflip-sum kinds exercised: {sorted(sum_kinds)}")
-    assert seen == set(PRIMITIVES), set(PRIMITIVES) - seen
-    assert declared == odd_kinds | sum_kinds, declared - (odd_kinds | sum_kinds)
-    assert odd_kinds and sum_kinds
-
+# Core.Slots proves individual and joint flips; test_parity and test_slices check the execution boundary.
 
 def _spread(graph, factor: int) -> dict:
     """(tensor, axis) -> the mean participation ratio along that axis over n entries, (sum x^2)^2 / (n sum x^4), of the

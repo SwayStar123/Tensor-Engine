@@ -62,69 +62,9 @@ def jet(out, xs):
     return values[out]
 
 
-def _degree(out, env):
-    """0 independent, 1 homogeneous linear, 2 unknown. For a scan prove a state invariant from the zero start."""
-    for t in walk(out, bodies=False):
-        if t in env:
-            continue
-        ds = [env[a] for a in t.operands]
-        d = 2 if any(ds) else 0
-        if isinstance(t, Ein) or _is(t, "mul"):
-            d = min(2, sum(ds))
-        elif _is(t, "add", "sub", "identity", "neg") or isinstance(t, Move) and not getattr(t.ix, "fill", 0):
-            if len(set(ds)) == 1:
-                d = ds[0]
-        elif _is(t, "where") and not ds[0] and isinstance(t.args[1], Const) and t.args[1].value == 0:
-            d = ds[2]
-        elif _is(t, "div") and ds[1] == 0:
-            d = ds[0]
-        elif isinstance(t, Red) and t.how in ("mean", "sum") or isinstance(t, (Fold, Stop)):
-            d = ds[0]
-        elif isinstance(t, Rec):
-            slots = dict(zip(t.at, ds))
-            for state in (0, 1):
-                body = {**slots, t.state: state}
-                if _degree(t.next, body) == state:
-                    d = _degree(t.out, body)
-                    break
-        env[t] = d
-    return env[out]
-
-
-@fact
-def linear_inputs(out):
-    leaves = {t: t.index if isinstance(t, Input) else base.PARAM for t in walk(out) if isinstance(t, (Input, Param))}
-    return tuple(i for i in sorted(set(leaves.values()), key=lambda i: (i == base.PARAM, i))
-                 if _degree(out, {t: int(j == i) for t, j in leaves.items()}) == 1)
-
-
 @fact
 def _inputs(out):
     return sorted({x.index for x in walk(out) if isinstance(x, Input)})
-
-
-@fact
-def multiplicative_inputs(out):
-    """A weighted sum carries the values' features. In a scan they are written into the state before readout."""
-    for t in reversed(walk(out)):
-        if isinstance(t, Rec):
-            values = [a for a, slot in zip(t.args, t.at) if slot in walk(t.next) and slot.labels == t.out.labels]
-            factors = _inputs(t)
-        elif isinstance(t, Ein) and len(t.args) == 2:
-            values = [a for a in t.args if all(l in a.labels for l in t.labels if l.sort == FEATURE)]
-            factors = _inputs(t)
-        else:
-            continue
-        if len(values) == 1 and isinstance(values[0], Input):
-            i = values[0].index
-            return tuple((i, j) for j in factors if i != j)
-    return ()
-
-
-@fact
-def multiplied(out):
-    return tuple(dict.fromkeys(i for t in walk(out) if _is(t, "mul") for a, b in (t.args, t.args[::-1])
-                               if isinstance(b, Param) for i in _inputs(a)))
 
 
 @fact

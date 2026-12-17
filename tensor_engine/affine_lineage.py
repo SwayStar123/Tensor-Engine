@@ -58,7 +58,7 @@ class _Lineage:
         p = of(op)
         if p.stream_role is not None:
             return leaf
-        if p.adds_param and op.param is not None and not op.value_mapped and provenance.zero_at_init(op.param):
+        if p.adds_param(op) and op.param is not None and not op.value_mapped and provenance.zero_at_init(op.param):
             return self.read(op.inputs[0])
         if multiplier := p.scalar_multiplier(op):
             coef, power = multiplier

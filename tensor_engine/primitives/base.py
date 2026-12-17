@@ -77,7 +77,7 @@ from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry, Role
 from ..graph import AVERAGED, DENSE, SUMMED, Dim
-from ..defn import contractions, memo, pointwise, term
+from ..defn import contractions, memo, pointwise, slots as slot_algebra, term
 from ..defn.memo import term_for
 from ..defn.surface import Surface, trace as traced_call
 from ..index_maps import POSITION_WISE, IndexMap, position_map, unknown
@@ -556,7 +556,8 @@ class Primitive:
     # a normalisation of exp-logits: (its count's expression, the inputs its logits read; None: every input)
     normalises: tuple[Any, tuple[int, ...] | None] | None = None    # Probed: `soundness.check_normalises`
     # its output is its input plus its parameter (x + b): a zero-initialised one passes x at init (`_passes_at_init`)
-    adds_param: bool = False    # Top: no pass-through is derived
+    def adds_param(self, op: Op) -> bool:
+        return slot_algebra.facts(self, op).adds
 
     def gradient_order(self, op: Op, i: int | None) -> float | None:
         """The order of the output value's dependence on a change of input ``i`` (None: the op's own parameter, asked
@@ -653,7 +654,7 @@ class Primitive:
         permutes the output alike (`measurable`: a slice flip passes it, i.i.d. entries leave it exchangeable), where
         `local_along` does not say so (one entry moves the others through an even statistic).
         Top: no dim, the hook certifies nothing."""
-        return frozenset()
+        return slot_algebra.equivariant(self, op)
 
     def declared_regime_reads(self, op) -> tuple[RegimeRead, ...]:
         """Diagnostic reads (`ratio_of`) of this variant, reported and never applied. The operand reads a forward
@@ -1012,7 +1013,8 @@ class Primitive:
     keeps_span: bool = False    # Top: no rank caps a P_eff read through it
     # its output is a bilinear score of two activations (degree one in each, no parameter of its own), e.g. attention's
     # q . k: what a score clip bounds (`score_clip.ScoreClip`, QK-Clip)
-    bilinear_score: bool = False    # Top: no score clip is applied or reported for the op
+    def bilinear_score(self, op: Op) -> bool:
+        return slot_algebra.facts(self, op).score
 
     def rescaling(self, op: Op) -> Rescaling:
         """How the output rescales with positive factors on the op's slots (`Rescaling`), read by the gauge analysis
@@ -1025,9 +1027,7 @@ class Primitive:
         `PARAM`); no second derivative there. Read by `seeded` (a pair's factors and path curvature). Default:
         nowhere.
         Top: every slot is read as curved."""
-        from ..defn.structure import linear_inputs
-        defn = term_for(self, op)
-        return () if defn is None else linear_inputs(defn.out)
+        return slot_algebra.facts(self, op).linear
 
     def coordinate_scale_input(self, op: Op, dims: set) -> int | None:
         """Input whose independent ``dims`` scales remain independent at the output; default: none.
@@ -1107,9 +1107,7 @@ class Primitive:
     def parameter_multiplied_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs multiplied elementwise by this op's own trainable parameter (a gate of the groups feeding them,
         `roles`); separate from `parameter_scaled_inputs`, which is the solver's imposed-scale meaning."""
-        from ..defn.structure import multiplied
-        defn = term_for(self, op)
-        return () if defn is None else multiplied(defn.out)
+        return slot_algebra.facts(self, op).gates
 
     def vanishing_order(self, op: Op, orders, n: float) -> float | None:
         """A lower bound on k with P(|y_S| <= rho) ~ rho^k near 0 for the output y over any statistic S of ``n`` of its
@@ -1131,15 +1129,13 @@ class Primitive:
         """Operand slots any permutation of which leaves the op, as its rules read it, unchanged
         (`Graph.automorphism`).
         Top: no automorphism is claimed."""
-        return ()
+        return tuple(range(len(op.inputs))) if slot_algebra.exchange(self, op) else ()
 
     def multiplicative_inputs(self, op: Op) -> tuple[tuple[int, int | str], ...]:
         """Operand-index pairs ``(value, trainable_factor)``: operand ``value`` is multiplied by operand ``factor``, or
         by a factor the op's own parameter sets (``factor`` `PARAM`: a pool's logit bias, a pure factor).
         Probed: `soundness.check_multiplicative_inputs` refutes the default's claim wherever it is false."""
-        from ..defn.structure import multiplicative_inputs
-        defn = term_for(self, op)
-        return () if defn is None else multiplicative_inputs(defn.out)
+        return slot_algebra.facts(self, op).pairs
 
     def role_path(self, op: Op, input_index: int) -> str | None:
         """This operand's structural path contribution, or ``None`` when transparent."""
@@ -1582,7 +1578,7 @@ class Primitive:
         coefficient cancels at particular base constants (`assumptions.readout_coherence`); None: it keeps every
         term's sign at every constant. ``own``: a trained matrix other than the readout reads the output, so its own
         update reads x . x' (`provenance.coherent_readouts`)."""
-        return f"{self.kind} has no sign rule"
+        return slot_algebra.coherence(self, op, own)
 
     def equivariant_at(self, op: Op, axis: str) -> bool:
         """`equivariant` along the dims named ``axis`` (a variant of the kind, or a fixed table, may not be)."""
@@ -1727,20 +1723,18 @@ class Primitive:
         return scalar(op, defn, None, None, z, "exact").dominated
 
     # ----- sign-flip parity at every width (`measurable`) ---------------------------------------------------------
-    # the output is a sum of one term per slot, each odd in its own slot (copies count)
-    flip_sum: bool = False      # Top: flip parity falls back to `odd_slots` (`check_odd_slots`)
-
     def odd_slots(self, op: Op) -> tuple:
         """The slots (input indices, `PARAM`) in each of which alone the output is odd at every width, the rest fixed:
-        f(.., -s, ..) = -f(.., s, ..). Default: where it is linear (`linear_inputs`)."""
-        return self.linear_inputs(op)
+        f(.., -s, ..) = -f(.., s, ..)."""
+        return slot_algebra.facts(self, op).odd
 
     def flip_parity(self, op: Op, xs: list, w) -> Mapping:
         """The output's parity under each certified flip (`measurable`) from its slots' (None: an exactly zero slot;
-        ``w``: the parameter's, None without one or at zero): their common parity through a sum (`flip_sum`), else odd
+        ``w``: the parameter's, None without one or at zero): their common parity through a sum (joint linearity), else odd
         in each odd slot (`odd_slots`) and generic in the rest."""
         from ..measurable import odd_in, summed
-        return summed(xs, w) if self.flip_sum else odd_in(xs, w, self.odd_slots(op))
+        result = slot_algebra.facts(self, op)
+        return summed(xs, w) if result.joint else odd_in(xs, w, result.odd, result.even)
 
     # ----- parities and coherence (`provenance`) -----------------------------------------------------------------
     def init_parity(self, op: Op, xs: list[Parity], sweep) -> Mapping:
@@ -2746,7 +2740,7 @@ def _passes_at_init(op: Op) -> bool:
     if ((PARAM in rule.odd_slots(op) and sign_symmetric_draw(op))
             or (op.param.zero_init and PARAM in rule.linear_inputs(op))):
         return False                    # odd in its own draw, or zero in its own parameter: the source
-    return 0 in rule.odd_slots(op) or (rule.adds_param and op.param.zero_init)
+    return 0 in rule.odd_slots(op) or (rule.adds_param(op) and op.param.zero_init)
 
 
 def _write_source(b: Tensor) -> tuple[Op | None, bool]:

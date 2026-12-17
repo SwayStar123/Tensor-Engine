@@ -305,18 +305,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
         # a positively homogeneous activation (`activations.SCALE_CLASSES`): phi(c x) = c phi(x); the others pinned
         return rescaled(op, {0: 1} if ACTIVATIONS[op.attrs["fn"]].scale == "homogeneous" else {})
 
-    def coherence_sign(self, op, own):
-        """A monotone phi keeps each term's sign. A trained matrix reading its output has an own-update term that
-        reads E[phi(h) phi(h')], >= 0 at every constant for a one-signed phi and for an odd one by pairing (proved at
-        every depth for a strictly increasing C^1 phi, `claims.SOUNDNESS_STAGE1`; `assumptions.readout_coherence`)."""
-        fn = op.attrs["fn"]
-        a = ACTIVATIONS[fn]
-        if not a.monotone:
-            return f"{fn} is not monotone"
-        if own and not (a.odd or a.one_signed):
-            return f"{fn} feeds a trained matrix and is neither odd nor of one sign"
-        return None
-
     def carried(self, op):
         return op.inputs
 
@@ -331,9 +319,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0] if ACTIVATIONS[op.attrs["fn"]].odd else provenance.par_generic(xs[0])
-
-    def odd_slots(self, op):
-        return (0,) if ACTIVATIONS[op.attrs["fn"]].odd else ()
 
     def netsor(self, op, ctx):
         """φ with the Lipschitz constant its Lipschitz claim states for the executed function (none: outside)."""

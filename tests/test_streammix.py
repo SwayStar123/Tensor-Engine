@@ -1013,7 +1013,7 @@ def test_score_clip_rejects_a_one_sided_decoupled_split():
 
     traced = trace(MLAKey, TOKENS, (32, 64), {"idx": "BT"})
     model, _ = _build_check_graph(traced, MLAKey(32))
-    (score,) = [op for op in traced.graph.ops if of(op).bilinear_score]
+    (score,) = [op for op in traced.graph.ops if of(op).bilinear_score(op)]
     with pytest.raises(DerivationError, match="contracted feature concatenations must occur on both score operands"):
         ScoreClip(model, tau=1.0)
 

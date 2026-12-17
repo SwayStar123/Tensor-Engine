@@ -119,9 +119,6 @@ class StreamMap(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[1]
 
-    def odd_slots(self, op):
-        return (1,)
-
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
         from ..step_constants import StepRule

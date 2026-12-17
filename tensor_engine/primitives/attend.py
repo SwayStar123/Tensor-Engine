@@ -86,9 +86,6 @@ class Attend(Primitive):
         return {**super().certificates(op), UNCORRELATED_SUMMED_COORDINATES:
                 lambda facts, op: measurable.uncorrelated_over(facts, op.inputs[1], summed)}
 
-    def multiplicative_inputs(self, op):
-        return ((1, 0),)
-
     def convex_read(self, op, t, weights):
         probs, values = op.inputs
         if weights and t is probs and t is not values:
@@ -193,9 +190,6 @@ class Attend(Primitive):
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})  # sum_k p_k v_k: bilinear
-
-    def linear_inputs(self, op):
-        return (0, 1)  # sum_k p_k v_k: bilinear in the probabilities and values
 
     def carried(self, op):
         return op.inputs[1:]                # mixes the values' coordinates over positions

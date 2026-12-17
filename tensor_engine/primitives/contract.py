@@ -61,7 +61,6 @@ class Contract(Primitive):
     assumes = (PRODUCT_CHANGE_MOMENTS,)
     contracts_pairs = True
     output_factor = True
-    bilinear_score = True
 
     def index_map(self, op):
         # A visible query under a key restriction witnesses some key, not which one.
@@ -147,14 +146,6 @@ class Contract(Primitive):
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})  # bilinear, times a fixed factor
-
-    def exchangeable_inputs(self, op):
-        """Exchanging the operands transposes the (query, key) pairs: the rules read them alike where the keys and the
-        queries are counted alike."""
-        pairs = op.own_pairs
-        alike = (op.attrs["keys"] == op.attrs["queries"] and "position_count" not in op.attrs
-                 and (pairs is None or pairs.keys == pairs.queries))
-        return (0, 1) if alike else ()
 
     def carried(self, op):
         return ()                           # a new space (scores over pairs of positions)

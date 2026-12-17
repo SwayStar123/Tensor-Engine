@@ -167,9 +167,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
-    def odd_slots(self, op):
-        return (0,)                         # linear in x
-
     def scalar_function(self, op):
         return None if "buffer" in op.attrs or "table_value" in op.attrs else ()
 

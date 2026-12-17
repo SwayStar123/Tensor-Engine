@@ -270,7 +270,7 @@ def same_coordinates(out: term.Term, *, layout=False) -> bool:
 def sources(op, out) -> tuple[int, ...]:
     """The inputs a coordinatewise ``out`` retains the live position sources of: all, none of those a zero-initialised
     parameter multiplies."""
-    from .structure import multiplied
-    if not same_coordinates(out) or op.param is not None and op.param.zero_init and multiplied(out):
+    from .slots import read
+    if not same_coordinates(out) or op.param is not None and op.param.zero_init and read(op, out).gates:
         return ()
     return tuple(range(len(op.inputs)))

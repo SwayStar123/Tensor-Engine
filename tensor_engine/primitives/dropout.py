@@ -105,9 +105,6 @@ class Dropout(Primitive):
     def hidden_after(self, op, hidden):
         return NARROWED if hidden == ZERO else None     # a zero weight stays 0, a dropped one joins it; -inf 0 is NaN
 
-    def linear_inputs(self, op):
-        return (0,)
-
     def carried(self, op):
         return op.inputs
 

@@ -111,7 +111,6 @@ def gather_constants(index: list, inserted: torch.Tensor, constants: list) -> to
 class Gather:
     """A gather: an op without a parameter whose executed function copies its entries; a mixin listed before
     `Primitive`."""
-    flip_sum = True             # each output entry is a sum of input entries (`Primitive.flip_sum`)
 
 
 def windows(n_in: int, n_out: int, kernel: int = 1, stride: int = 1, padding: int = 0, dilation: int = 1,

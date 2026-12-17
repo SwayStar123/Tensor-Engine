@@ -144,9 +144,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
     def index_map(self, op):
         return position_wise(op, origins=(0,))  # mixes the streams of one position
 
-    def multiplicative_inputs(self, op):
-        return ((0, 1), (3, 2))
-
     def input_composition_depth(self, op, input_index):
         return op.attrs["depth"] if input_index == 1 else None
 
