@@ -288,7 +288,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     term_reads = defn_reads.reads(op, of(op).defn(op))
     assert term_reads.index_map == im.unknown(op) and term_reads.key_consumed == ()
     assert term_reads.local_along(op, op.inputs[0].dims[0], 0) is None
-    gated = g.mul(op.output, g.input("z", op.inputs[0].dims[0], encoding=DENSE), "gated").producer
+    gated = g.mul(op.output, g.input("w", op.inputs[0].dims[0], encoding=DENSE), "gated").producer
     assert of(gated).dependence(gated) == Dependence(((0, 1),))
     params, readings = _time_params(), {("a", 0): Mono.of(width=1)}
     assert core.time_class(params, 1, [readings, readings]) is core.UNKNOWN
@@ -552,7 +552,7 @@ def test_without_the_core_a_non_norm_kind_with_a_radial_term_keeps_its_floor(mon
     index_maps.ask.cache_clear()
     monkeypatch.setattr(core, "_LIB", None)
     with rule_memo.scope(fresh=True), monkeypatch.context() as patch:
-        patch.setattr(PRIMITIVES["act"], "defn", lambda op: radial)
+        patch.setitem(vars(PRIMITIVES["act"]), "defn", lambda op: radial)
         assert of(activated.producer).floored(activated.producer) is True
 
 
