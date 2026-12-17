@@ -6344,7 +6344,7 @@ def _window_rows(op, x, size):
     attrs = op.attrs.get("spatial") if op.attrs.get("kernel") is not None else None
     if attrs is None:
         return f"{op.output.name}: no convolution's spatial attributes recorded"
-    from ..torch_ops import convolution_patches
+    from .torch_ops import convolution_patches
     channels = math.prod(map(size, op.inputs[0].dims))
     if x.dim() != 2 + len(attrs["kernel_size"]) or x.shape[1] != channels:
         return (f"{op.output.name}: its recorded input {tuple(x.shape)} is not laid out (batch, {channels} channels, "
