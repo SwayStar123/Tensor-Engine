@@ -290,7 +290,7 @@ SMALL = {
         [(-6.0, Uses(np.array([[1.0, -2.0], [-2.0, 1.0]]), 0.0), Uses(np.array([[1.0, 2.0], [2.0, 1.0]]), 0.0), 1,
           "v")]),
     "tensor_engine.backward_scale:band": guards(band, (1, 2.0), [(1, 0.5)]),
-    "tensor_engine.copies:centered": guards(_centered, (ONE,), [(None,)], DerivationError),
+    "tensor_engine.copies:check_weight": guards(_centered, (ONE,), [(None,)], DerivationError),
 }
 
 

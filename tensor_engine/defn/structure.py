@@ -504,7 +504,9 @@ def centered(op, defn, xs, grads, g, p, factor, a, sym):
     from .. import copies, core
     from . import copy, keys, scalar
     whole = [dict.fromkeys(axes, grad) for axes, grad in zip(sym.axes, grads)]
-    if not grads or not any(sym.axes) or defn is None or not core.available():
+    if not grads:       # no pullback: still one empty centred result per input
+        return [{} for _ in sym.axes]
+    if not any(sym.axes) or defn is None or not core.available():
         return whole
     out = defn.out
     act, radial = activation(out), projection(out)
@@ -532,7 +534,10 @@ def centered(op, defn, xs, grads, g, p, factor, a, sym):
                     yield grads[copy.anchor(adjoints, i)] + relative
                 continue
             j = source - copy.INPUT
-            dev = sym.devs[j].get(axis)
+            if axis not in sym.devs[j]:
+                yield grads[i]    # reindexed from outside this flow
+                continue
+            dev = sym.devs[j][axis]
             if dev is None:
                 continue
             relative = dev - xs[j]

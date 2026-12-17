@@ -50,7 +50,9 @@ def _rows(t, lab):
 def _indices(ix):
     """Axes a move replaces, axes it creates, and whether it can insert entries."""
     if isinstance(ix, term.Radix):
-        return _axes(ix.axes), _axes(ix.outs), False
+        src, dst = _axes(ix.axes), _axes(ix.outs)
+        # A storage pack/unpack keeps each of its logical digits.
+        return ((), (), False) if src == dst else (src, dst, False)
     if isinstance(ix, term.Aff):
         # Nonpositive pads only crop, including endpoints rounded from fractions of a storage axis.
         def crop(pad):
@@ -94,7 +96,7 @@ def support(op, out, labels, copies=(), shared=False, axis=None):
             x = op.inputs[t.index]
             k = feature_labels(x, t.labels).index(lab) if lab.sort == term.FEATURE else None
             same = k is not None and (x.dims[k].extent == 1 or
-                                      (k in copies[t.index] if copies else _named(lab) == axis))
+                                      (k in copies[t.index] if copies else axis is not None and _named(lab) == axis))
             return f"p {INPUT + t.index} {int(same)}"
         if isinstance(t, term.Param):
             stored = _storage(op, t, lab)
@@ -125,6 +127,8 @@ def support(op, out, labels, copies=(), shared=False, axis=None):
                     return "?"
                 a, = t.args
                 return apply((a, l) for l in src)
+        if isinstance(t, term.Red) and t.first is not None:
+            return apply(((t.arg, lab), (t.first, lab)))
         if isinstance(t, term.Sel) and lab == t.along:
             return "?"
         if isinstance(t, term.Ein) and copies and len(t.args) == 2 and len(over := contractions.summed(t)) == 1:
@@ -186,7 +190,7 @@ def permutes(op, defn, axis):
                 if t.first is not None:
                     yield "i " + _list(map(named, t.over + t.first.labels))
                 elif t.groups != 1:
-                    yield "i " + _list(map(named, t.over))
+                    yield "i " + _list(named(l) for l in t.over if l in t.labels)
                 else:
                     yield "s"
             elif isinstance(t, term.Sel):
@@ -240,7 +244,7 @@ def _pull(t):
         case term.Co(fn="add", args=(x, y)) if x.labels == y.labels == t.labels:
             if (a := _pull(x)) and (b := _pull(y)):
                 return f"+ {a} {b}"
-        case diff.Differential(args=(x, c)) if x.labels == t.labels and set(c.labels) <= set(t.labels):
+        case diff.Differential(args=(x, c)) if set(x.labels) == set(t.labels) and set(c.labels) <= set(t.labels):
             if value := _pull(x):
                 match c:
                     case term.Param():
@@ -254,7 +258,7 @@ def _pull(t):
 
 def anchor(adjoints, i):
     """An adjoint with just the weighted path: use its scale for dJ g, not the whole J g."""
-    if len(adjoints) > 1 and (x := _pull(adjoints[i])):
+    if x := _pull(adjoints[i]):
         for j, adj in adjoints.items():
             if j is not None and j != i and (y := _pull(adj)) and core._truth(_reply(f"anchor {x} {y}")):
                 return j
