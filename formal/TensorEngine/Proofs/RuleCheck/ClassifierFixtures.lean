@@ -67,6 +67,9 @@ theorem shape_base_bound (N ξ : ℝ) (_ : 0 < N) : N ^ ξ = N ^ ξ := rfl
 
 theorem shape_exponent_bound (N ξ : ℝ) (_ : 0 < N) (_ : ξ ≤ 0) : N ^ ξ = N ^ ξ := rfl
 
+theorem shape_named (N ξ : ℝ) : ∀ (hp_a : 0 ≤ N), N = N ∧ ∀ (hd_b : 1 ≤ ξ), ξ = ξ → ξ = ξ :=
+  fun _ => ⟨rfl, fun _ _ => rfl⟩
+
 theorem shape_base_upper_bound (N ξ : ℝ) (_ : N ≤ 1) : N ^ ξ = N ^ ξ := rfl
 
 theorem shape_base_elsewhere (N ξ : ℝ) (_ : 0 < N) : N ^ ξ * N = N ^ ξ * N := rfl

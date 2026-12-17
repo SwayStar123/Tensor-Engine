@@ -22,7 +22,7 @@ from ..lipschitz import OpBound, const, key_count
 from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
 from ..index_maps import IndexMap, Map, at_least
-from .base import (NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, PairCounts,
+from .base import (KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, PairCounts,
                    Primitive, Sums, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs,
                    finite_keys, forward_accumulation,
                    passes, visible_counts, visible_keys, unmasked)
@@ -184,12 +184,6 @@ class Softmax(Primitive):
 
     def backward_zero(self, op, z, pz):
         return [False] * len(op.inputs), None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
-    def entry_floor(self, op, floors):
-        return NONNEGATIVE                  # exponentials over their sum (a masked entry exactly 0)
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])

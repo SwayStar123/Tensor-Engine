@@ -3003,7 +3003,25 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   DeepSeek dual 242 → 233 s, peaks unchanged. Exact reuse of the first share evaluation for the nothing-built one
   is out: it is a different solve (one init sigma, then every later scale). Deriving the plain build from the
   desiderata build is out too: its attained-change rows read exact scales.
+- `first_step` from the adjoint, increment 1 (H3, 2026-12-17): `defn/linear_step.py` reads a deterministic linear term
+  (output = constant x one input or a fixed zero; `diff.adjoint` gives each input constant x seed or none) into the
+  `StepRule`, as `Primitive.first_step`'s default; any other term refuses. stream, stream_map, stop_gradient, zero, scale
+  lose their overrides (allowlist 32 -> 27). Differences from the hand rules, all derived-right: stop_gradient now carries
+  its input's uses and along (output equals input); stream_map's output uses are the mapped value's, not the stream's;
+  scale refused a scalar table and silently ignored a buffer, now derives the first and refuses the second.
 - **Hooks family M: parameter uses from the term (2026-12-17).** 19 hooks (`param_roles`, `gradient_support`,
   `base_gain`, `base_counts`, `propagation_fans`, ...) read one `ParameterUse` from the labelled term; 44 allowlist
   entries gone. A sliced shared weight's base gain is 1/√(executed fan), not the stored one; `param.support` asks
   `Core/ParamUse`. Goldens byte-identical. Leftovers: todo O13.
+- **Hooks family S: scalar bounds and activation facts from the term (2026-12-17).** `entry_floor`, `entry_ceiling`,
+  `noncancelling`, `dead_entries`, `kinked`, `contraction_certificate`, `centred_mean`, `conditional_mean`, `variant`
+  and `decided` read the term (`defn/bounds.py`, `Core/ScalarBounds`); 26 allowlist entries gone. Fixes Scale's
+  `noncancelling` for a table such as [1, -1], [0, 0] or [1, 0]. Leftovers: todo O13.
+- `_count_gated` once per op (2026-12-17): `_row_premises` walked each op's rule set per charged entry (gpt: 340 walks for
+  43 ops). Byte-identical goldens and certificates; gpt 3.15 → 2.84 s, Llama 4.58 → 4.05 s, HDiT 15.6 → 14.6 s. The
+  onset recurrences repeat no exact state (DeepSeek: 22 states, all distinct) and DeepSeek's 12,322 HiGHS runs repeat
+  558 LPs (1.3 s): neither has exact work to reuse.
+- **O36 hypothesis gate, piece 1 (2026-12-17).** Every hypothesis of a claim theorem carries a binder tag (`hp_`
+  declared premise, `hd_` definition, `hr_` regularity, `hf_` engine-decided fact) or sits in a shrink-only per-theorem
+  ledger (1,481 theorems, 12,595 hypotheses); `check_hypotheses` fails the rest. The dump walker prints binder names,
+  ∧-leaf scopes and sides. `equicorrelated_sum` fully tagged. Unread-claim triage: 5 latent, none read (todo O36.4).

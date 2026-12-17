@@ -17,13 +17,16 @@ ROLES = {term.BATCH: "batch", term.POSITION: "pos", term.KEY: "pos", term.ENTRIE
 class Surface:
     """``function``: the torch function's dotted path. Its arguments named in ``tensors`` are the op's inputs (one
     defaulting to None optional); ``param``: (argument, builder argument) of the parameter it reads directly; ``dims``:
-    (builder argument, axis) of a dim read off that parameter's shape; ``fixed``: builder arguments the call fixes;
+    (builder argument, axis) of a dim read off that parameter's shape; ``axes``: (builder argument, tensor, axis) of a
+    dim read off a traced tensor's feature axis; ``fixed``: builder arguments the call fixes;
     ``leading``: the roles the function hard-codes on its tensors' first axes (a term reading the recorded layout
-    does not). Every other argument is passed to the builder by its name, one value in every build."""
+    does not). A numeric constant (`Primitive.numeric_args`) is read through its law over the builds
+    (`_Builder.numeric`); every other argument is passed to the builder by its name, one value in every build."""
     function: str
     tensors: tuple[str, ...] = ()
     param: tuple[str, str] | None = None
     dims: tuple[tuple[str, int], ...] = ()
+    axes: tuple[tuple[str, str, int], ...] = ()
     fixed: tuple[tuple[str, Any], ...] = ()
     leading: tuple[str, ...] = ()
 
@@ -66,8 +69,15 @@ def trace(primitive, builder, node):
         kwargs["zero_init"] = builder.is_zero(weight.param)
         shapes = [tuple(params[weight.param].shape) for params in builder.params]
         kwargs |= {into: builder.dim(*(shape[axis] for shape in shapes)) for into, axis in surface.dims}
+    for into, name, axis in surface.axes:
+        found = values[name].axes[axis] if -len(values[name].axes) <= axis < len(values[name].axes) else None
+        if found is None or found.role != "feat":
+            raise FrontendError(f"{node.name}: {function.__name__}'s {name} must have a feature axis at {axis}")
+        kwargs[into] = found.dim
     for index, (name, parameter) in enumerate(parameters.items()):
-        if name not in surface.traced:
+        if name in primitive.numeric_args:
+            kwargs[name] = builder.numeric(node, name)
+        elif name not in surface.traced:
             position = None if parameter.kind == parameter.KEYWORD_ONLY else index
             found = builder.literal(node, position, name, parameter.default)
             if any(type(v) is not type(found[0]) or v != found[0] for v in found[1:]):

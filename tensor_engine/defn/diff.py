@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
+from ..graph import Dim
 from .term import (POSITION, Aff, Co, Const, Defn, Ein, Fold, Input, Move, Param, Rec, Red, Sel, Slot, Stop, Term,
                    co, walk)
 
@@ -100,7 +101,21 @@ def _weight(t):
     raise NotImplementedError(t.how)
 
 
+def _unit(lab) -> bool:
+    """Whether label ``lab`` has exactly one coordinate at every shape."""
+    extent = lab.dim if lab.extent == "infer" else lab.extent
+    return (extent.extent if isinstance(extent, Dim) else extent) == 1
+
+
+def _unit_ratio(t) -> bool:
+    """Whether ``t`` is a over its sum along labels of one coordinate: 1 wherever defined, so no change reaches it."""
+    den = t.args[1] if isinstance(t, Co) and t.fn == "div" else None
+    return isinstance(den, Red) and den.how == "sum" and den.arg is t.args[0] and all(map(_unit, den.over))
+
+
 def _push(t, ds, values):
+    if _unit_ratio(t):
+        return None
     if isinstance(t, Stop):
         return ds[0]
     if isinstance(t, Rec):

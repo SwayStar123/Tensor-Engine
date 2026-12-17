@@ -22,7 +22,7 @@ from tests.lipschitz_harness import build
 KINDS = ("act", "add", "attend", "bias", "concat", "contract", "delta_rule", "depth_push", "depth_read", "depth_stack",
          "dropout", "expand", "feature_reduce", "feature_softmax", "gain", "grouped", "hyper_residual", "keymask",
          "lerp", "linear", "mix", "mul", "norm", "offset", "pool", "position_reduce", "reshape", "residual", "rope",
-         "route", "scale", "scan", "score_bias", "shortconv", "sink_softmax", "softmax", "spatial_pool",
+         "route", "scale", "scan", "score_bias", "shortconv", "sink_softmax", "sinkhorn", "softmax", "spatial_pool",
          "spatial_transform", "stop_gradient", "stream", "stream_map", "unfold", "zero")
 GRADIENT_KINDS = ("add",)       # the term differentiates as the kernel does: broadcast inputs get their summed gradient
 

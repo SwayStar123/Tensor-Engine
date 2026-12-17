@@ -17,6 +17,7 @@ import TensorEngine.Proofs.Core.Product
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsLevels
 import TensorEngine.Proofs.Core.ScalarAffine
+import TensorEngine.Proofs.Core.ScalarBounds
 import TensorEngine.Proofs.Core.ScalarFlat
 import TensorEngine.Proofs.Core.ScalarReply
 import TensorEngine.Proofs.Core.Selection
@@ -58,12 +59,20 @@ namespace TensorEngine.Core
 #print axioms Scalar.softmax_safe
 #print axioms Scalar.facts_sound
 #print axioms Scalar.Sample.jet_sound
+#print axioms Scalar.Sample.still_sound
 #print axioms Scalar.affinity_sound
 #print axioms Scalar.plain_sound
 #print axioms Scalar.Sample.atInit_passes
 #print axioms Scalar.Sample.liveSlots_dead
 #print axioms Scalar.multiplicities_sound
 #print axioms Scalar.uniform_sound
+#print axioms Scalar.known_sound
+#print axioms Scalar.scaled_sound
+#print axioms Scalar.carriesStrict_sound
+#print axioms Scalar.strictImage_sound
+#print axioms Scalar.evenPart_sound
+#print axioms Scalar.shiftedMean_sound
+#print axioms Scalar.hazards_sound
 #print axioms Scalar.resolve_sound
 #print axioms Scalar.keyReply_sound
 #print axioms Scalar.signals_sound
@@ -394,6 +403,23 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.kinkFree_refuses
 #print axioms Prog.trainKinkFresh_refuses
 #print axioms Prog.noKink_stage
+#print axioms Prog.exec_zero
+#print axioms Prog.ev_init
+#print axioms Prog.lower_init
+#print axioms Expr.init_id
+#print axioms Prog.pivotStar_zero
+#print axioms Prog.zero_phi
+#print axioms Tape.empPivot_zero
+#print axioms trainCheck_zero
+#print axioms Prog.atInit_nil
+#print axioms Prog.atInit_instr
+#print axioms Prog.atInit_find
+#print axioms Expr.zfree_init
+#print axioms Expr.leaves_zfree
+#print axioms Expr.vjpFree_init
+#print axioms Prog.not_kinked_init
+#print axioms Prog.rowMap_init
+#print axioms Tape.pivot_null
 end TensorEngine.Core.Netsor
 
 namespace TensorEngine.Programs.GenX.NonSmooth

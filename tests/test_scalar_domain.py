@@ -4,7 +4,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Graph, Mono, core, derive_for
-from tensor_engine.defn import keys, scalar, term as t
+from tensor_engine.defn import bounds, keys, scalar, term as t
 from tensor_engine.graph import Op, Tensor
 from tensor_engine.onset import DegenerateInit, eps_dominated, onset, zero_at_init
 from tensor_engine.primitives import of
@@ -184,3 +184,28 @@ def test_a_factor_repeated_through_a_broadcast_product_is_a_repeat():
     x.layout, s.layout = ("batch", 3, d), (d,)                      # s broadcast over the batch and positions
     y = g.mul(g.mul(x, s), x)
     assert scalar.powers(y.producer.inputs) == (True, False)        # x twice, s once: no derived law, not independent
+
+
+@pytest.mark.parametrize("factor,table,divide", [(0., None, False), (1., [1., -1.], False),
+                                                  (1., [1., -1.], True), (1., [-2., -1.], True), (1., [1., 0.], False)])
+def test_noncancellation_uses_the_executed_multiplier(factor, table, divide):
+    from types import SimpleNamespace
+    g = Graph()
+    h = g.act(g.input("x", g.dim("d", base_size=2), encoding="dense"), "exp")
+    op = g.scale(h, Mono(), base_factor=factor).producer
+    if table is not None:
+        op.attrs.update(table_value=table, table_divide=divide)
+    ctx = SimpleNamespace(dtype=torch.float64, factor=lambda op: factor)
+    ones = of(h.producer).run(h.producer, [torch.zeros(2, dtype=ctx.dtype)], None, ctx)
+    out = of(op).run(op, [ones], None, ctx)
+    assert of(op).noncancelling(op) == bool((out > 0).all() or (out < 0).all())
+
+
+def test_hazards_reach_a_folds_stream_and_a_maxs_first_winner():
+    """A relu read only through a fold's stream or a one-key max's first winner makes entries dead and kinked (the
+    stream case failed before the fix: `_events` skipped a fold's stream)."""
+    k = t.Label("k", t.KEY, extent=1)
+    x = t.Input((k,), 0)
+    for out in (t.Fold((k,), x, t.co("relu", x), Mono.of(depth=1)), t.red("max", (k,), x, first=t.co("relu", x))):
+        assert bounds.hazards(out) == (True, True)
+    assert bounds.hazards(t.red("max", (k,), x)) == (False, False)

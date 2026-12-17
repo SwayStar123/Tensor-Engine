@@ -77,7 +77,7 @@ from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry, Role
 from ..graph import AVERAGED, DENSE, SUMMED, Dim
-from ..defn import contractions, memo, pointwise, term
+from ..defn import bounds, contractions, memo, pointwise, term
 from ..defn.memo import term_for
 from ..defn.surface import Surface, trace as traced_call
 from ..index_maps import POSITION_WISE, IndexMap, position_map, unknown
@@ -713,7 +713,7 @@ class Primitive:
             return ()
         from ..defn.rules import read
         decide = read(term_for(self, op).out).transfer.decided
-        return () if decide is None else decide(op)
+        return () if decide is None else decide(op, assumptions)
 
     def certificates(self, op: Op) -> dict:
         """The readings of `stated` a fact of `measurable` discharges at this use: reading -> query(facts, op).
@@ -845,7 +845,9 @@ class Primitive:
     def contraction_certificate(self, op: Op):
         """A certificate bounding this op's output in a named execution dtype.
         Top: the decay is reported uncertified."""
-        return None
+        defn = term_for(self, op)
+        a = None if defn is None else bounds.image(defn.out)
+        return None if a is None else a.float32_contraction
 
     def value_bounds(self, op: Op) -> tuple[float, float] | None:
         """(low, high) containing every executed output entry, or None.
@@ -981,7 +983,7 @@ class Primitive:
     # Every stream start declares it
     keeps_writes: bool
     # why the primitive has no `first_step` rule
-    first_step_excluded: str | None = None      # Top: none, so a missing `first_step` rule raises
+    first_step_excluded: str | None = None      # Top: none, so a kind without a derived rule refuses
     # concatenates its operands: no structure of its own in a role path
     joins_operands: bool = False    # Top: `solve._carry` withholds a source met twice; `role_path` keeps a label
     sums_operands: bool                     # adds its operands (possibly weighted): x + f(x) through it is a skip
@@ -1210,7 +1212,8 @@ class Primitive:
         defn = term_for(self, op)
         if defn is None:
             return ceilings[0] if "forward" in self.exact_quantities(op) else None
-        return scalar(op, defn, floors, ceilings).upper
+        scaled = bounds.scaled(op, defn.out, tuple(floors), tuple(ceilings))
+        return scaled.upper if scaled else scalar(op, defn, floors, ceilings).upper
 
     def exact_quantities(self, op: Op) -> tuple[str, ...]:
         """Which of forward / grad / delta of the output equal those of the node holding the input, entry for entry
@@ -1267,21 +1270,18 @@ class Primitive:
         return None if defn is None else scalar(defn.out)
 
     def kinked(self, op: Op) -> bool:
-        """Whether a derivative read through the op jumps (not pseudo-Lipschitz: `kernel_regularity`). Default: a
-        scalar function with a nonsmooth point; a hard selection declares its own.
-        Probed for a scalar function: `soundness.check_kinked`."""
-        from ..defn.term import Co, Sel, walk
+        """Whether a derivative read through the op jumps (not pseudo-Lipschitz: `kernel_regularity`). Includes
+        scalar breakpoints, selection boundaries and competitive maxima.
+        `soundness.check_kinked` probes the declared kinks of a `scalar_function`, not this verdict."""
         defn = term_for(self, op)
-        if defn is not None and any(isinstance(t, Sel) and not t.every or isinstance(t, Co) and t.fn == "clamp"
-                                    for t in walk(defn.out)):
-            return True
-        return bool(self.scalar_function(op))
+        return bool(self.scalar_function(op)) if defn is None else bounds.hazards(defn.out)[1]
 
     def dead_entries(self, op: Op) -> bool:
         """Whether its derivative is exactly 0 on an open set of input values (relu's off piece), so an entry there
         passes no gradient (`kernel_regularity`).
-        Probed: `soundness.check_dead_entries`."""
-        return False
+        Boundary probe: `soundness.check_dead_entries`."""
+        defn = term_for(self, op)
+        return defn is None or bounds.hazards(defn.out)[0]
 
     def projects_backward(self, op: Op) -> bool:
         """Whether its backward subtracts its output's share of the output gradient over a group (a normalisation's
@@ -1295,7 +1295,8 @@ class Primitive:
     def variant(self, op: Op) -> str | None:
         """Which of the primitive's variants the op is, where its claims differ by variant (an activation's
         ``fn``); `nondegeneracy` matches it against `claims.positivity.ATTAINS`."""
-        return None
+        defn = term_for(self, op)
+        return None if defn is None else bounds.variant(op, defn.out)
 
     def carried(self, op: Op) -> tuple:
         """The inputs whose feature coordinates the output carries (elementwise, per-coordinate and regrouping ops,
@@ -1575,7 +1576,8 @@ class Primitive:
         """Whether an axis-sum of the output has the entries' two-sided scale: entries one-signed and nonvanishing (a
         positive activation, a Sinkhorn matrix).
         Top: not taken."""
-        return False
+        defn = term_for(self, op)
+        return defn is not None and bounds.noncancelling(op, defn.out)
 
     def coherence_sign(self, op: Op, own: bool) -> str | None:
         """Why this op can flip the sign of a change's terms along a readout's init weight, so that its coherence
@@ -1680,7 +1682,13 @@ class Primitive:
         Theta(1) share of its energy at every input scale, the same in every coordinate (`roles._op_mean`, read
         coherently over depth); None: not derived.
         Top: None claims no mean, so the write stays unproved and stated."""
-        return None
+        defn = term_for(self, op)
+        return None if defn is None else bounds.centred_mean(defn.out)
+
+    def conditional_mean(self, op: Op, given: tuple[Tensor, ...]) -> Fraction | None:
+        """The constant E[y_i | given] at init, or None when not derived."""
+        defn = term_for(self, op)
+        return None if defn is None else bounds.conditional_mean(op, defn.out, given)
 
     def capture_law(self, op: Op, laws: list, scales: dict) -> Law:
         """The output's population `capture.Law` from the inputs' (``scales``: trained scales by tensor name), for the
@@ -1705,9 +1713,14 @@ class Primitive:
         defn = term_for(self, op)
         if defn is None:
             raise NotImplementedError(f"onset: no change rule for op kind {self.kind!r}")
+        if not core.available():
+            return True     # no verified step: it may change
+        step = jet(op, defn, z0, pz0, d, z1, dp)
+        if step.still:
+            return False
         if not (self.divisor_nonzero(op, z0) and self.divisor_nonzero(op, z1)):
             return True
-        return jet(op, defn, z0, pz0, d, z1, dp).changes
+        return step.changes
 
     def divisor_nonzero(self, op: Op, z: list[bool], step=None) -> "bool | torch.Tensor":
         """Whether each divisor is nonzero in exact graph arithmetic under `ZERO_PRODUCTS`, or in the executed
@@ -1892,10 +1905,15 @@ class Primitive:
         gradient. ``xs``: the inputs' `step_constants.Stat`, ``y``: its output's `Moments` (from `predict`), ``sc``: the
         `step_constants.StepContext` (its ``ctx`` is the model's execution context at the shape). Each primitive states the
         exact identities it applies (claims `linear_backward_random`, `rms_norm_backward`, ...). A primitive without one
-        states why in ``first_step_excluded`` (a refusal); one with neither has a missing rule."""
-        if self.first_step_excluded is None:
-            raise NotImplementedError(f"{self.kind}: no first-step rule and no stated exclusion")
-        raise UnsupportedFirstStepError(self.kind, op, self.first_step_excluded)
+        states why in ``first_step_excluded`` (a refusal). Top: derived from its term where that is deterministic
+        linear (`defn.linear_step`), else a refusal."""
+        if self.first_step_excluded is not None:
+            raise UnsupportedFirstStepError(self.kind, op, self.first_step_excluded)
+        from ..defn.linear_step import step_rule
+        if (rule := step_rule(self.defn(op), op, xs, sc.ctx)) is None:
+            raise UnsupportedFirstStepError(self.kind, op, "no derived rule applies: its term is not a finite constant "
+                                            "times one input or a fixed zero (`defn.linear_step`)")
+        return rule
 
     def first_step_reads_along(self, op: Op, xs: list) -> frozenset:
         """The (input, dim name) pairs along which its `first_step` on inputs ``xs`` reads the input's entries'
@@ -2265,15 +2283,6 @@ class Premise(NamedTuple):
     check: str
     source: str
     bound: float | None = None
-
-
-class ConditionalMean:
-    """A rule for its entries' conditional mean at init (`conditional_mean`)."""
-
-    def conditional_mean(self, op: Op, given: tuple[Tensor, ...]) -> float | None:
-        """The constant E[y_i | given] of every output entry at init, from its inputs' (`conditional_mean`); None: not
-        derived."""
-        raise NotImplementedError(f"{type(self).__name__} inherits conditional_mean without its rule")
 
 
 class FloorRows:
@@ -2842,15 +2851,15 @@ def centred_write(b: Tensor, *given: Tensor) -> frozenset | None:
     return None
 
 
-def conditional_mean(t: Tensor, *given: Tensor) -> float | None:
+def conditional_mean(t: Tensor, *given: Tensor) -> Fraction | None:
     """The constant E[t_i | given] of every entry of ``t`` at init: 0 where ``t`` is zero or odd in a fresh draw none of
     ``given`` is computed from (`centred_write`: the flip fixes them and negates ``t``); else its producer's rule
-    (`ConditionalMean`); None: not derived."""
+    (`Primitive.conditional_mean`); None: not derived."""
     from . import of
     if centred_write(t, *given) is not None:
-        return 0.0
+        return Fraction(0)
     rule = None if t.producer is None else of(t.producer)
-    return rule.conditional_mean(t.producer, given) if isinstance(rule, ConditionalMean) else None
+    return rule.conditional_mean(t.producer, given) if rule is not None else None
 
 
 def sign_symmetric_draw(op: Op) -> bool:
@@ -3193,13 +3202,6 @@ def entry_ceiling(t) -> str | None:
         out[op] = of(op).entry_ceiling(op, [None if x.producer is None else floors[x.producer] for x in op.inputs],
                                        [None if x.producer is None else out[x.producer] for x in op.inputs])
     return None if t.producer is None else out[t.producer]
-
-
-def multiplied_ceiling(sign: int | None, floor: str | None, ceiling: str | None) -> str | None:
-    """The ceiling of c x for a multiplier c of one ``sign`` at every step (+1: c >= 0, -1: c <= 0, None: unknown) and
-    x of this ``floor`` and ``ceiling``: NONPOSITIVE for c <= 0 times x >= 0 and for c >= 0 times x <= 0."""
-    held = {1: ceiling, -1: floor}.get(sign)
-    return NONPOSITIVE if held is not None else None
 
 
 def _assumed_data(x) -> bool:
