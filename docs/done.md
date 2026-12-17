@@ -3003,6 +3003,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   DeepSeek dual 242 → 233 s, peaks unchanged. Exact reuse of the first share evaluation for the nothing-built one
   is out: it is a different solve (one init sigma, then every later scale). Deriving the plain build from the
   desiderata build is out too: its attained-change rows read exact scales.
+- `first_step` from the adjoint, increment 1 (H3, 2026-12-17): `defn/linear_step.py` reads a deterministic linear term
+  (output = constant x one input or a fixed zero; `diff.adjoint` gives each input constant x seed or none) into the
+  `StepRule`, as `Primitive.first_step`'s default; any other term refuses. stream, stream_map, stop_gradient, zero, scale
+  lose their overrides (allowlist 32 -> 27). Differences from the hand rules, all derived-right: stop_gradient now carries
+  its input's uses and along (output equals input); stream_map's output uses are the mapped value's, not the stream's;
+  scale refused a scalar table and silently ignored a buffer, now derives the first and refuses the second.
 - **Hooks family M: parameter uses from the term (2026-12-17).** 19 hooks (`param_roles`, `gradient_support`,
   `base_gain`, `base_counts`, `propagation_fans`, ...) read one `ParameterUse` from the labelled term; 44 allowlist
   entries gone. A sliced shared weight's base gain is 1/√(executed fan), not the stored one; `param.support` asks
