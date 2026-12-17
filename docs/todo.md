@@ -487,9 +487,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
        5069fbf982; the premise lint fails a `Stated` without a disposition (8f8fb7ae89). Left: their attained
        "exact" term-1 rows need the hypothesis at both scales (the core decides attainment; step 5's per-side
        credits); a multi-stream residual's stream and `defn/key_sum` never decide it; the same CLT shape elsewhere
-       (mix over targets, `D_SCORES`, scan, depth_read); `equicorrelated_sum`'s 0 ≤ c (`cl-premise-anticorr`).
+       (mix over targets, `D_SCORES`, scan, depth_read); `equicorrelated_sum`'s 0 ≤ c is decided since 8c27e9a9ba (mix delta and backward rows stay stated).
     4. The 636 regex-matched "regularity" hypotheses (one was a real premise, so the pattern is no filter): the 326 in
-       claims a shipped rule reads are triaged (3 unstated: two ε ≥ 0, refused since 4de22a1bc3; 0 ≤ c, step 3).
+       claims a shipped rule reads are triaged (3 unstated: two ε ≥ 0, refused since 4de22a1bc3; 0 ≤ c, 8c27e9a9ba).
        Rank the 310 in unread claims by nearest reading rule (todo order), then kind: sign/range on a constant or
        graph quantity, law (independence, moments), measurability/finiteness; within a kind, falsifiable on a small
        graph first.

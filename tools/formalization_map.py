@@ -948,6 +948,9 @@ ASSUMPTION_DISPOSITIONS = {
     "change terms not anticorrelated": ("conditional modelling assumption — the terms a sum's or product's change rule "
                                         "adds are pairwise nonnegatively correlated, so a tie between them is "
                                         "attained (`positivity.TIES_CONDITIONAL`)"),
+    "summed terms not anticorrelated": ("conditional modelling assumption — a sum's terms' off-diagonal products sum "
+                                        "to at least zero, so its CLT term is attained "
+                                        "(`positivity.sum_term_readings`)"),
     "consumer-sum noncancellation": ("conditional modelling assumption — a gradient summed over several consumers "
                                      "is read at the largest contribution where no witness (one consumer, strict "
                                      "dominance, fresh weights at init) shows the sum attained "

@@ -407,6 +407,14 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             return refute_premise(op, d, BOUNDED_CENTRED_SHARE, reason)
         return floor_read(op, d, readers) if self.floored(op) else ()
 
+    def fixed_sums(self, op):
+        # a layer norm without a gain parameter sums to exactly 0 over its one centred feature dim (each group's x -
+        # mean x, rescaled), whatever eps; a trained gain reweights the entries
+        over = op.attrs["over"]
+        centred = (op.attrs["norm_kind"] == "layer" and over.axes is None and len(over.extents) == 1
+                   and isinstance(over.extents[0], Dim))
+        return frozenset({len(op.output.dims) - 1}) if centred and op.param is None else frozenset()
+
     def row_multiple(self, op, over):
         """An uncentred norm over exactly ``over`` (its trailing feature dims, one group) with a known nonzero gain
         the same on every entry: y = c x / D."""

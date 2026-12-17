@@ -1,4 +1,8 @@
 # Done
+- **Sum CLT term premise (2026-12-16).** `summed terms not anticorrelated` (c >= 0 in `equicorrelated_sum`) on the 33
+  attained CLT-term rows (`positivity.sum_term_readings`), decided by `measurable.summed_terms` (`DECIDED_READS`): held
+  where the summed axes are uncorrelated, failed over a gainless layer norm's axis (`Norm.fixed_sums`, exactly 0), else stated. Controls:
+  `experiments/premises/anticorrelated_sum.py`.
 - **Step-1 gradient rows two-sided (2026-12-16).** First-pass gradient and parameter rows are compared with the init
   reading whatever `gradient_scale`, replacing `bounds._init_gradients`'s interval; an unsettled init reading leaves
   every row read off the first gradient undetermined. `module_conformance` loses `gradient_scale`, coverage its

@@ -1137,8 +1137,13 @@ def check_fixed_sums(site: Site):
     if not axes:
         return None
     outs = [site.run(xs) for xs in (site.xs, other_point(site, torch.Generator().manual_seed(11)))]
+
+    def moves(k):       # beyond the rounding of a sum of its summands' scale (a centred norm's sums are 0)
+        axis = feature_axis(site.op.output, outs[0], k)
+        a, b = (out.sum(axis) for out in outs)
+        return (~((a - b).abs() <= TOL * scale_of(*outs) * outs[0].shape[axis])).any()
     return [refute(site, "fixed_sums", f"the sum over output axis {k} depends on the input") for k in sorted(axes)
-            if not same(*(out.sum(feature_axis(site.op.output, outs[0], k)) for out in outs))]
+            if moves(k)]
 
 
 def check_order_preserving(site: Site):

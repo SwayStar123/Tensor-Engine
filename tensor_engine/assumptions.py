@@ -2364,6 +2364,14 @@ NONCANCELLING_CHANGE_TERMS = Stated(
     "update dW x beside the grown part acting on the input's change, and their product) are pairwise nonnegatively "
     "correlated, so each is attained (`noncancel_sum`); a tie between anticorrelated terms can cancel below it.")
 
+NONCANCELLING_SUM_TERMS = Stated(
+    "summed terms not anticorrelated",
+    "A sum's CLT term K v (`equicorrelated_sum`'s sqrt(K) term) is attained only where its K terms' off-diagonal "
+    "products sum to at least zero (sum_{i != j} E[X_i X_j] >= 0): anticorrelated terms cancel below it (a layer "
+    "norm's coordinates sum to exactly 0). Decided from the graph (`measurable.summed_terms`): held where a sign flip "
+    "makes the summed coordinates uncorrelated at init, failed where an input's sums over them are fixed "
+    "(`Primitive.fixed_sums`), stated otherwise.")
+
 # the typed upper_only rows of non-UPPER claims (`claims.positivity.type_upper_only`): what each attainment rests on;
 # the claims the rows make conditional name it in `Claim.rests`, at the rows' op kinds (``kinds``; a test checks both;
 # their product can over-state, demanding a premise at a pair no row reads: sound)
