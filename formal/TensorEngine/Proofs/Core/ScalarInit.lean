@@ -1,5 +1,6 @@
 /- The copy pass of `Core/ScalarInit.lean`: an output it marks a copy of input `i` equals that input at init, given the
-   zeros of the jet's sweep (`Sample.sweep_sound`) and the kernel's value laws (`CopyLaw`). Tensors are padded into
+   zeros of the jet's sweep (`Sample.sweep_sound`) and the kernel's value laws (`CopyLaw`); a slot `liveSlots` calls
+   dead has a zero tangent. Tensors are padded into
    one additive group, as in `Proofs/Core/ScalarSweep.lean`. -/
 import TensorEngine.Core.ScalarInit
 import TensorEngine.Proofs.Core.ScalarSweep
@@ -88,6 +89,23 @@ theorem atInit_passes {p : Program} {start : List Bool} {masked empty : Bool} {s
     rw [Array.back?_eq_getElem?, size] at h
     exact Option.join_eq_some_iff.mp h
   · cases h
+
+/-- A slot `liveSlots` calls dead: on an execution at the step it builds (no slot assumed zero, none moved) in that
+    slot's direction, the output's tangent is zero (`jet_sound`'s `dead`). -/
+theorem liveSlots_dead {p : Program} {slots : Nat} {masked empty : Bool} {i : Nat} {o : Sample A}
+    (run : Execution ⟨List.replicate slots false, List.replicate slots false, List.replicate slots false⟩ i p.nodes o)
+    (h : (liveSlots p slots masked empty)[i]? = some false) : o.d = 0 := by
+  unfold liveSlots at h
+  rw [List.getElem?_map] at h
+  cases e : (List.range slots)[i]? with
+  | none => rw [e] at h; cases h
+  | some k =>
+    rw [e] at h
+    obtain ⟨hi, rfl⟩ := List.getElem?_eq_some_iff.mp e
+    simp only [List.getElem_range, Option.map_some, Option.some.injEq, Bool.or_eq_false_iff] at h
+    simp only [List.length_range] at hi
+    refine (jet_sound (by simpa using hi) run).dead ?_
+    simpa using h.2
 
 end Sample
 end TensorEngine.Core.Scalar

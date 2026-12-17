@@ -7,9 +7,8 @@ import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
-import TensorEngine.Proofs.Core.NetsorCellLead
+import TensorEngine.Proofs.Core.NetsorGate
 import TensorEngine.Proofs.Core.NetsorRowTie
-import TensorEngine.Proofs.Core.NetsorTrainPivots
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.Parity
@@ -61,6 +60,7 @@ namespace TensorEngine.Core
 #print axioms Scalar.affinity_sound
 #print axioms Scalar.plain_sound
 #print axioms Scalar.Sample.atInit_passes
+#print axioms Scalar.Sample.liveSlots_dead
 #print axioms Scalar.multiplicities_sound
 #print axioms Scalar.uniform_sound
 #print axioms Scalar.resolve_sound
@@ -358,6 +358,15 @@ namespace TensorEngine.Core.Netsor
 #print axioms cells_ne_pos
 #print axioms cells_equiv
 #print axioms cellLead_ne
+#print axioms Prog.lower_omits
+#print axioms Prog.fwd0_omits
+#print axioms Prog.fwdFree_ro
+#print axioms Prog.ro_omits
+#print axioms Prog.lin0
+#print axioms Prog.pre0_noAtom
+#print axioms Prog.pre0_gate
+#print axioms Prog.train0_noKink
+#print axioms Prog.fwd1_repeat
 end TensorEngine.Core.Netsor
 
 namespace TensorEngine.Programs.GenX.NonSmooth
@@ -591,6 +600,12 @@ namespace TensorEngine.Core.Term
 #print axioms Valued.vjp_hasDerivAt_eval
 #print axioms Valued.vjpInput_hasDerivAt
 #print axioms Valued.vjpLeaf_hasDerivAt
+#print axioms pair_pull
+#print axioms boxMax_eq
+#print axioms Fn.hasDerivAt
+#print axioms Valued.held_fixed
+#print axioms boxSum_filter
+#print axioms Valued.send_moved
 end TensorEngine.Core.Term
 
 namespace TensorEngine.Core.Mehler

@@ -134,11 +134,11 @@ def _gradient_reads(graph: Graph) -> tuple[dict[str, dict[str, int]], dict[str, 
                 edges = [of(candidate).gradient_order(candidate, i) for i, x in enumerate(candidate.inputs)
                          if x.name == t]
                 local = None if None in edges else min(edges)
-                if local == math.inf:       # its value does not read t
-                    continue
                 if local is None:
                     bad = bad or candidate
                     composed = order
+                elif math.isinf(local):     # its value does not read t
+                    continue
                 else:
                     composed = order * local
                 read[candidate.output.name] = min(read.get(candidate.output.name, composed), composed)

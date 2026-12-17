@@ -107,11 +107,13 @@ lemma measurable_rows (j : Fin (Width i.val)) : Measurable fun e : StageSeed i k
 omit [Fintype C] [Nonempty C] in
 /-- A feature is jointly measurable in the row and the scalars. -/
 lemma measurable_feature : Measurable fun p : Row k × Row L => feature U k t p.2 p.1 := by
-  obtain ⟨Γ, A, d, e, -, -, hT, -⟩ := ht.tjet h hk
-  have hJ := hT 0 1 one_pos le_rfl
-  have := hJ.meas (base L)
-  simp only [fun z : Row k × Row L => congrFun (hJ.at_base z.1) z.2] at this
-  exact this
+  unfold feature
+  by_cases htk : t < k
+  · simp only [htk, dite_true]
+    exact (h.borel.1.1 t (htk.trans hk)).comp
+      (((GenX.measurable_restrRow htk.le).comp measurable_fst).prodMk measurable_snd)
+  · simp only [htk, dite_false]
+    exact measurable_const
 
 omit ht in
 /-- A gate is jointly measurable in the row and the scalars. -/

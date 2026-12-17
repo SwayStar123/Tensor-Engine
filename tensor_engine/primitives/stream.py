@@ -6,7 +6,6 @@ import math
 from .. import provenance
 from ..exponents import Mono
 from ..graph import Graph, Tensor
-from ..lipschitz import scaled
 from ..netsor import Identity
 from ..defn import pointwise, term
 from ..defn import rules as exponents
@@ -166,12 +165,6 @@ class Stream(InitRows, BaseValue, Primitive):
 
     def odd_slots(self, op):
         return (0,)                         # linear in x
-
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        return scaled(xs[0])
 
     def constants(self, op, step):
         return step.constants[0]

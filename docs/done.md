@@ -2940,3 +2940,21 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   at `MAX_KEYS` (a 256-entry bound emptied it every pass); onset's raise bears read on first use; `Unattained` and
   `position_reads` once per scope; an onset recurrence's exact states and `built_parts` once per exact inputs.
   Kimi K3 HyperP 1,453 → 537 s, DeepSeek V4.1 dual 371 → 231, HDiT 25.5 → 15.3, Llama 7.8 → 4.1.
+- Theorem 3 maps (R3): `dyck_feedback_rate` holds with scalar maps locally bounded and continuous at their centres
+  (`MapsCont`; `fb_rate_cont` over `fb_bad`, `exists_modulus`), witnessed at `x ↦ √|x - c|` (`sqrt_usage_witness`).
+- Engine speed (2026-12-17, O37): a sweep skips its confirming pass where every stream op read its final change;
+  probes read the rule memo. Byte-identical; Kimi K3 HyperP 511 → 478 s, DeepSeek V4.1 dual 226 → 204.
+- H1 batch 4 (2026-12-17): `lipschitz` derived from the term by one calculus (`defn.lipschitz`, a rule per term node);
+  13 kinds' `lipschitz` and 12 kinds' `lipschitz_layouts` overrides deleted (allowlist 1,121 -> 1,096). Found:
+  shipped `Norm.lipschitz` is unsound near zero (1/sqrt(eps) where the clamp needs 1/eps; todo O8).
+- R3 local jets (2026-12-17): `dyck_feedback_rate` takes P484's local θ-jets (`LocalJets`: regular mixed-derivative
+  jets with polynomial envelopes near the compact centres of steps k..K) in place of global `PolyJet`; the polynomial
+  rates take uniform-radius `JetBoxes`; `exp_usage_witness` (moment E u₀², gate `u₀ e^{-θ}`) is no global jet, and D_R
+  is nonempty for it (`unit_mem_dyckRegion`).
+- H1 batch 5 (2026-12-17): `trace` / `traced` derived from a declared `Surface` (`defn.surface`: the torch function, its
+  op inputs, parameter, dims and the leading roles it hard-codes) checked against the term; delta_rule, hyper_residual,
+  shortconv and stop_gradient's overrides deleted (allowlist 1,096 -> 1,088).
+- Structure field `sends` / `live` (2026-12-17): computed in the core from each op's term (`Cert.decideLives`,
+  `Scalar.liveSlots`; dead slots proved, `liveSlots_dead_input` / `_param`), reached from the loss; a `true` stays a
+  may-reach trusted as reach on the sent `ign` / `cut` (`onset.gradient_cuts`). Python sends `sends` / `live` only for an
+  op without a term. Grid and defn corpus: 1,608 term ops agree.

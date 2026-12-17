@@ -25,9 +25,8 @@ from ..capture import averaged
 from ..errors import FirstStepRefused, LimitRefusal
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
-from ..lipschitz import factor, scaled
 from ..defn import rules as exponents
-from ..defn.mask import Inverted, NOISE_CHANNEL, masked
+from ..defn.mask import Inverted, NOISE_CHANNEL, masked, probability
 from ..defn import pointwise, term
 from .base import (NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, rescaled,
                    weights_logits)
@@ -61,9 +60,9 @@ class Dropout(Primitive):
         x, = pointwise.inputs(op)
         per_example = op.attrs["per"] == "example"
 
-        p = (_probability(op.attrs["p"], 1.) if op.factor == ONE and "base_factor" not in op.attrs
-             else lambda ctx: rate(op, ctx))
-        law = Inverted(p, bool(op.attrs.get("attention_layout")))
+        fixed = op.factor == ONE and "base_factor" not in op.attrs
+        law = Inverted(probability(op.attrs["p"], 1.) if fixed else op.attrs["p"],
+                       bool(op.attrs.get("attention_layout")), None if fixed else op)
         out = _expression(x, law, per_example)
 
         def execute(xs, w, ctx):
@@ -125,14 +124,6 @@ class Dropout(Primitive):
         return step.constants[0].where(step.constants[0] == 0, float("nan"))     # a random mask keeps zeros only
 
     # ----- execution -----------------------------------------------------------------------------------------------
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        # for one mask (the same draw at both points) m x / q scales each entry by 0 or 1 / q; eval mode: the identity
-        p0 = op.attrs["p"]                # 1 / (1 - p) = 1 + r^2, r = r0 x the factor (`rate`)
-        return scaled(xs[0], 1 + p0 / (1 - p0) * factor(ctx, op) ** 2 if ctx.training else 1.0)
-
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule
         from ..use_kernels import Uses
@@ -280,12 +271,7 @@ def drop_path(x, p: float = 0.5, training: bool = True):
 
 def rate(op, ctx) -> float:
     """The executed dropout rate: p = r^2 / (1 + r^2) with r = r0 x the op's factor, r0 from the base rate."""
-    return _probability(op.attrs["p"], ctx.factor(op))
-
-
-def _probability(p0, ratio):
-    r = math.sqrt(p0 / (1 - p0)) * ratio
-    return r * r / (1 + r * r)
+    return probability(op.attrs["p"], ctx.factor(op))
 
 
 def _dropped(x, kept: float) -> dict:

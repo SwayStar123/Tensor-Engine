@@ -48,6 +48,7 @@ from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE
                                              RMS_NORM_BACKWARD_LOWER_INIT, RMS_NORM_OUTPUT_LOWER,
                                              SOFTMAX_BACKWARD_LOWER_INIT, SOFTMAX_SPREAD_LOWER, attains)
 from tensor_engine.claims.streammix import ATTAINS_ENTRIES as STREAMMIX_ATTAINS
+from tensor_engine.defn.term import placement
 from tensor_engine.graph import AVERAGED, Tensor, total_size
 from tensor_engine import solve
 from tensor_engine.solve import derive, resolve_assumptions
@@ -536,9 +537,9 @@ def _variants(builder: str, args: dict) -> dict[str, dict]:
 
 
 def _as_tokens(g: Graph, x: Tensor) -> Tensor:
-    """``x``, where it has a physical layout, as a (batch, 1, *dims) tensor: a graph-API norm reduces the trailing axes
-    of the executed tensor, which a channel-first or multi-run layout does not keep as its feature dims."""
-    if x.physical_layout is None:
+    """``x``, where it has a placement, as a (batch, 1, *dims) tensor: a graph-API norm reduces the trailing axes of the
+    executed tensor, which a channel-first or multi-run layout does not keep as its feature dims."""
+    if placement(x) is None:
         return x
     tokens = g.reshape(x, x.dims, x.name + "_divisor_tokens")
     tokens.producer.attrs.update(physical_shape=("batch", 1, *x.dims), source_batch_axis=0)
@@ -1159,6 +1160,22 @@ def test_a_parameterless_ops_premise_reaches_every_rule_reading_its_rows():
     for name in ("embed", "W_a", "W_b", "W_out"):
         assert PRODUCT_CHANGE_MOMENTS in found[name].assumes, name
     assert PRODUCT_CHANGE_MOMENTS not in found["independent"].assumes
+
+
+@pytest.mark.parametrize("optimizer", ["sgd", "muon"])
+def test_a_grouped_update_rests_on_its_linear_twins_own_update_premises(optimizer):
+    """A grouped (expert) map's own update reads its linear twin's conditional row (`positivity.OWN_UPDATE_READINGS`),
+    so a graph of grouped maps only states that row's premises: SGD's alignment, Muon's row-space share, and the
+    change terms' noncancellation."""
+    from tensor_engine import MUON
+    from tensor_engine.assumptions import NONCANCELLING_CHANGE_TERMS, ROW_SPACE_SHARE, UPDATE_INPUT_ALIGNMENT
+    from tensor_engine.objectives import MSE
+    optimizer, premise = {"sgd": (SGD, UPDATE_INPUT_ALIGNMENT), "muon": (MUON, ROW_SPACE_SHARE)}[optimizer]
+    g = Graph()
+    d, experts, ff = g.dim("d", width=1), g.dim("experts", base_size=4), g.dim("ff", width=1)
+    h = g.act(g.grouped(g.input("x", d, encoding="dense"), experts, ff, "up"), "relu", "h")
+    g.loss(g.grouped(h, experts, g.dim("out", base_size=8), "down"), MSE)
+    assert {premise, NONCANCELLING_CHANGE_TERMS} <= set(derive_for(g, optimizer).stated)
 
 
 def test_a_parameters_own_gradient_reading_reaches_the_rules_upstream_of_it():

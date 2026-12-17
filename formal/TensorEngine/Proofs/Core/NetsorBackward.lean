@@ -173,7 +173,7 @@ theorem Prog.base_lead (h : p.Env μ) {s : ℕ} (hs : p.vectors μ + p.forward +
     obtain ⟨hj, hpos⟩ := hok j he
     refine ⟨⟨_, hj⟩, ?_⟩
     have := zG_lead (p.denote μ).mat (p.denote μ).tr (p.denote μ).σ (p.denote μ).φ (p.denote μ).ψ
-      (K := (p.denote μ).K) (Tape.phiPB h.loss h.noKink.1) hsK ⟨p.gStage μ.dOut j, hj⟩
+      (K := (p.denote μ).K) (Tape.phiPB h.loss) hsK ⟨p.gStage μ.dOut j, hj⟩
       (by rw [Spec.pg_diag _ hj]; exact hpos.ne')
     simpa [Prog.lower, Term.eval, coord, hj] using this
   | _ => simp [Expr.cotBase] at he
@@ -194,9 +194,10 @@ theorem Prog.cot_pos (h : p.Env μ) {s : ℕ} (hs : p.vectors μ + p.forward + �
     have hba : ∀ j < p.forward, p.gStage μ.dOut j < s := fun j hj => by
       simp only [Prog.gStage, if_pos hj, Prog.vectors] at hs ⊢
       omega
-    obtain ⟨w, hw, hev⟩ := Prog.lin (a := s) h.unshared h.kappa le_rfl hba
+    obtain ⟨w, hw, hev⟩ := Prog.lin (a := s) h.kappa le_rfl hba
       (by simp only [Prog.vectors] at hs; omega)
-      (fun t ht => Prog.pivot_pos h.unshared h.gaussFwd h.kappa t ht) (e := x) (by simpa [Expr.gauss] using he.2)
+      (fun t ht => Prog.pivot_pos h.unshared h.gaussFwd h.kappa t ht) (fun ξ c => coord ((p.denote μ).row s ξ) c)
+      (fun ξ c hc => p.denote_own h.unshared hc ξ) (e := x) (by simpa [Expr.gauss] using he.2)
     have := Lead.vjp_pos ht k hw hc
     simpa only [Prog.lower, Term.eval, hev] using this
   | _ =>
@@ -364,7 +365,7 @@ theorem bwdLimitOps_cv {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
         simp only [Prog.gStage, if_neg (not_lt.2 hfw)]
       have hjK : p.gStage μ.dOut j < (p.denote μ).K := by omega
       have hl := zG_lead (p.denote μ).mat (p.denote μ).tr (p.denote μ).σ (p.denote μ).φ (p.denote μ).ψ
-        (K := (p.denote μ).K) (Tape.phiPB hℓ hnk.1) le_rfl ⟨p.gStage μ.dOut j, hjK⟩
+        (K := (p.denote μ).K) (Tape.phiPB hℓ) le_rfl ⟨p.gStage μ.dOut j, hjK⟩
         (by rw [Spec.pg_diag _ hjK]; exact hpos.ne')
       have := Lead.sq_pos (c := 1) hl one_ne_zero
       rw [hj]

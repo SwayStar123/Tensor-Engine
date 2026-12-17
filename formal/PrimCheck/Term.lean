@@ -4,8 +4,8 @@
                                                        vjpLeaf of each parameter or factor leaf
    The valued term is `Core/TermEvalApi.lean`'s wire, the extents one per label. Every tensor is over its node's label
    box, row-major in its label order: the data holds each input node's, then each parameter, factor or buffer leaf's,
-   then each draw's (each in node order), and `dy` is the root's cotangent. A term `evaluable` refuses is an error naming
-   its first node `nodeOk` refuses.
+   then each draw's (each in node order), and `dy` is the root's cotangent. A term `evaluable` refuses is an error
+   naming its first node `nodeOk` refuses; so is a max over an empty box.
    `valuesWith` / `cotangentsWith` keep each node's value and cotangent as its table over that node's box, which is
    exact: `nodeOk` makes each read only its node's labels. -/
 import PrimCheck.Parse
@@ -58,6 +58,11 @@ def term : Parser (List Float) := do
   unless exts.length == t.term.labels.size do throw "one extent per label"
   let ext := fun l => exts.getD l 0
   let nodes := List.range t.term.nodes.size
+  -- run.py's max over no entry is −∞, which no real value is
+  if nodes.any fun n => match t.nd n, t.val n with
+      | .red _ over _ _, .how .max => over.any (ext · == 0)
+      | _, _ => false then
+    throw "a max over an empty box"
   let size := fun n => (box ext (t.labelsOf n)).length
   let mut data : Array (Array Float) := Array.replicate nodes.length #[]
   for n in nodes.filter (isInput t) ++ nodes.filter (supplied t) ++ nodes.filter (isDraw t) do

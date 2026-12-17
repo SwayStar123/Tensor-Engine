@@ -79,6 +79,7 @@ from ..overlap import Carry, Role
 from ..graph import AVERAGED, DENSE, SUMMED, Dim
 from ..defn import contractions, memo, pointwise, term
 from ..defn.memo import term_for
+from ..defn.surface import Surface, trace as traced_call
 from ..index_maps import POSITION_WISE, IndexMap, position_map, unknown
 from ..defn.keys import keys as derived_keys, propagate as propagate_keys
 from ..defn.scalar import affine as affine_term, divisor, jet, lower, scalar, uniform
@@ -1895,8 +1896,9 @@ class Primitive:
         """The op's `lipschitz.OpBound` on the balls of its inputs' magnitude bounds, from the inputs'
         `lipschitz.Measured` ``xs`` and its parameter's norm symbol ``weight`` (a `lipschitz.Bound`, None without one;
         the norm `weight_norm` measures). ``ctx``: the execution context at the shape (with ``seq_len``). A variant
-        without a finite bound returns `lipschitz.no_rule` with its reason."""
-        raise NotImplementedError(f"{self.kind}: no Lipschitz rule")
+        without a finite bound returns `lipschitz.no_rule` with its reason. Derived from its term (`defn.lipschitz`)."""
+        from ..defn.lipschitz import bound
+        return bound(self, op, xs, weight, ctx)
 
     def weight_norm(self, op: Op, w, ctx) -> float:
         """The norm, in which `lipschitz` bounds the op, of its parameter ``w`` as used (torch, float64): the use's
@@ -1917,8 +1919,8 @@ class Primitive:
     def lipschitz_layouts(self, op: Op) -> bool:
         """Whether `lipschitz` holds whatever executed axes its tensors' features sit on (an entrywise op), or checks
         them itself (`lipschitz.feature_axes`); otherwise `lipschitz.certify` gives a non-trailing layout no bound.
-        Top: no bound off trailing layouts."""
-        return False
+        The term's rule checks its labels against those axes itself."""
+        return type(self).lipschitz is Primitive.lipschitz
 
     # ----- the NETSOR view (`netsor`, `min_width`) ----------------------------------------------------------------
     def netsor(self, op: Op, ctx):
@@ -1927,17 +1929,23 @@ class Primitive:
         return Outside(f"{self.kind} {op.output.name!r}: not a NETSOR instruction at init")
 
     # ----- the torch frontend (`frontend.trace`) -----------------------------------------------------------------
+    # the torch function a model calls for it, bound to its builder (`defn.surface`); unset: none
+    surface: Surface
+
     def traced(self) -> tuple:
         """The torch-level functions that trace to this primitive: plain functions a model calls (defined with the
         primitive, torch imported inside them), which the frontend's tracer keeps as single graph nodes (fx
         autowrap) and hands to `trace`. Empty for the primitives the frontend reaches through torch's own ops."""
-        return ()
+        surface = getattr(self, "surface", None)
+        return () if surface is None else (surface.resolve(),)
 
     def trace(self, builder, node, args: list):
         """The frontend's `Value` for a traced call of one of ``traced()`` (``builder``: the frontend's graph
         builder, ``node``: the fx node in the base build, ``args``: its positional arguments' values; keyword
-        arguments are read from ``node.kwargs``)."""
-        raise NotImplementedError(f"{self.kind} traces no torch function")
+        arguments are read from ``node.kwargs``): its `surface` bound to its builder (`defn.surface.trace`)."""
+        if getattr(self, "surface", None) is None:
+            raise NotImplementedError(f"{self.kind} traces no torch function")
+        return traced_call(self, builder, node)
 
     # ----- validation (`tests/test_conformance.py`) --------------------------------------------------------------
     def conformance_case(self):
