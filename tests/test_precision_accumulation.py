@@ -7,10 +7,12 @@ from fractions import Fraction
 import pytest
 import torch
 
+from experiments.precision_emulation import recursive_sum
 from tensor_engine import ADAM, Graph, Mono, Precision, derive, derive_for, lint
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, NORMALIZED_STREAM_TRANSPORT, ROUTED_SELECTION,
-                                       FIXED_ID_LAW, TRAINED_GAIN_READING, UNIFORM_GROWTH, Assumptions)
+                                       FIXED_ID_LAW, SWAMPING_AT_RMS_VALUES, TRAINED_GAIN_READING, UNIFORM_GROWTH,
+                                       Assumptions)
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.formats import BF16
 from tensor_engine.frontend import trace
@@ -976,23 +978,23 @@ def test_records_exponents_assumptions_and_crossings():
     width = Mono.of(width=1)
     assert (square.error.exponent, square.worst.exponent, square.swamping.exponent) == (width / 2, width, width)
     assert forward.swamping.exponent == width / 2
-    assert {s.name for s in square.stated} == {"bounded partial sums", "mean-independent rounding"}
+    assert {s.name for s in square.stated} == {"bounded partial sums", "mean-independent rounding",
+                                               "swamping read at RMS values"}
     assert {s.name for s in stochastic[("ln", "mean square")].stated} == {"bounded partial sums"}
     assert stochastic[("ln", "mean square")].swamping is None
     assert stochastic[("ln", "mean square")].worst.base == 2 * square.worst.base == 2 * 2 ** -8 * 32
     # bf16 u = 2^-8, K = 32 r at width ratio r: the aligned mean square stagnates at u K = 1 (r = 8), the independent
-    # forward sum at u sqrt(K) = 1 (r = 2048); the forward error bound u sqrt(K) reaches 0.1 first, at
-    # r = (0.1 / u)^2 / 32
-    assert square.breaks(1.0, "width", 1.0) == pytest.approx(8.0)
+    # forward sum at u sqrt(K) = 1 (r = 2048); the forward error u sqrt(K) reaches 0.1 at r = (0.1 / u)^2 / 32
+    assert square.swamping.crossing(1.0, "width", 1.0) == pytest.approx(8.0)
     assert forward.swamping.crossing(1.0, "width", 1.0) == pytest.approx(2048.0)
-    assert forward.breaks(0.1, "width", 1.0) == pytest.approx((0.1 / 2 ** -8) ** 2 / 32)
+    assert forward.error.crossing(0.1, "width", 1.0) == pytest.approx((0.1 / 2 ** -8) ** 2 / 32)
     # the weight gradient sums over batch x positions: its gain B^(1/2) seq^(1/2) is a power of K, so the swamping
     # value at the base is u K0^(1/2)
     gradient = nearest[("W_o", "weight gradient")]
     assert gradient.sum.length == Mono.of(batch=1, seq=1)
     assert gradient.swamping.base == pytest.approx(2 ** -8 * 512 ** 0.5) and gradient.why is None
     assert nearest[("W_o", "input gradient")].error.base is None           # no base length: nothing evaluated
-    assert nearest[("W_o", "input gradient")].breaks(0.1, "width", 1.0) is None
+    assert nearest[("W_o", "input gradient")].error.crossing(0.1, "width", 1.0) is None
 
 
 def test_unevaluated_swamping_says_why():
@@ -1000,6 +1002,20 @@ def test_unevaluated_swamping_says_why():
     fixed = {e.sum.what: e for e in accumulation_errors(d, BF16, "nearest", {("unembed", "input gradient"): 64})
              if e.op == "unembed"}["input gradient"]
     assert fixed.swamping.base is None and "fixed-size" in fixed.why
+
+
+def test_swamping_reading_fails_for_terms_below_their_rms():
+    """`SWAMPING_AT_RMS_VALUES` reads every term at its RMS. The engine's bf16 mean square of 32 r terms first lets a
+    typical term be absorbed at r = 8 (K = 256); at K = 64 (r = 2) it reads none absorbed, yet one term of 2^10
+    before 63 ones loses every one (bf16's spacing at 1024 is 8). Equal terms, where the reading holds, all move."""
+    _, d, *_ = _setup("block")
+    square = {(e.op, e.sum.what): e
+              for e in accumulation_errors(d, BF16, "nearest", {("ln", "mean square"): 32})}[("ln", "mean square")]
+    assert SWAMPING_AT_RMS_VALUES in square.stated
+    assert square.swamping.crossing(1.0, "width", 1.0) == pytest.approx(8.0)
+    skewed = torch.tensor([[2.0 ** 10] + [1.0] * 63], dtype=torch.float64)
+    assert recursive_sum(skewed, torch.bfloat16).item() == 2.0 ** 10
+    assert recursive_sum(torch.ones(1, 64, dtype=torch.float64), torch.bfloat16).item() == 64
 
 
 def test_cancellation_beyond_independent_is_rejected(monkeypatch):

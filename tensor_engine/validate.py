@@ -5412,6 +5412,7 @@ def _row_margins(model, stating: dict, seeds: int, first_seed: int, branch: bool
                 margins[op.output.name].append(ratio)
                 zero_rows[op.output.name][0] += zero
                 zero_rows[op.output.name][1] += rows
+        del executed, found     # before the next seed's build: they hold its forward's values
     partial = {name: f"{zero} of {rows} sampled rows have a zero moment (at most its rounding floor)"
                for name, (zero, rows) in zero_rows.items() if zero}
     return CheckReading({name: tuple(found) for name, found in margins.items() if found}, unmeasured, partial)

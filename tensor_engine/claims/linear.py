@@ -4,8 +4,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/Linear.lean`; pro
 `formal/TensorEngine/Proofs/Linear.lean`."""
 from __future__ import annotations
 
-from ..assumptions import (BACKWARD_ALIGNMENT, OWN_ROW, RANDOM_BACKWARD_INDEPENDENCE, RANDOM_FORWARD_INDEPENDENCE,
-                           UNBUILT_CHANGE_INDEPENDENCE, UNCORRELATED_COPY_GRADIENTS,
+from ..assumptions import (ATTAINED_ACCUMULATED_UPDATE, BACKWARD_ALIGNMENT, OWN_ROW, RANDOM_BACKWARD_INDEPENDENCE,
+                           RANDOM_FORWARD_INDEPENDENCE, UNBUILT_CHANGE_INDEPENDENCE, UNCORRELATED_COPY_GRADIENTS,
                            VANISHING_Z_DOT)
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 
@@ -364,6 +364,7 @@ LINEAR_ZERO_INIT_GROWN = Claim(
   N ^ κ * (N ^ α * (N ^ f * (N ^ ξ) ^ 2))
     = N ^ ({c0_grown} * (α + ξ) + {c0_gain} * f + {c0_x} * ξ + {c0_factor} * κ)
 """,
+    rests=(ATTAINED_ACCUMULATED_UPDATE,),
 )
 
 GROUPED_MEMBER_SUM = Claim(

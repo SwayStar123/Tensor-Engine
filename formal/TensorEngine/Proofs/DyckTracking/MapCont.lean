@@ -13,10 +13,6 @@ open BorelFeedback BorelFeedback.VarDim
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {R : WithTop ℝ} {U : Usage C M L}
 
-/-- The closure, over the Dyck region, of the population inputs of the scalar map at `ℓ`. -/
-def mapCentres (U : Usage C M L) (K : ℕ) (R : WithTop ℝ) (ℓ : Fin L) : Set (Row ℓ.val) :=
-  closure ((fun n => prior ℓ (thetaStar U n (U.skeleton.time ℓ))) '' DyckRegion U K R)
-
 /-- Every scalar map is continuous at each point of its centres. -/
 def MapsCont (U : Usage C M L) (K : ℕ) (R : WithTop ℝ) : Prop :=
   ∀ ℓ Φ, U.skeleton.scalar ℓ = .map Φ → ∀ x ∈ mapCentres U K R ℓ, ContinuousAt Φ x
@@ -53,6 +49,55 @@ lemma mapCentres_compact (htime : ∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K)
   rintro _ ⟨n, hn, rfl⟩
   rw [mem_closedBall_zero_iff]
   exact (norm_prior_le ℓ _).trans ((norm_thetaStar_le (U := U) n (htime ℓ)).trans (hB ⟨n, hn⟩))
+
+omit [Fintype C] [Nonempty C] in
+/-- A neighbourhood of a compact set contains every closed ball of small radius about its points. -/
+lemma exists_ball_subset {m : ℕ} {Cc S : Set (Row m)} (hC : IsCompact Cc) (hS : S ∈ 𝓝ˢ Cc) :
+    ∃ δ > 0, ∀ r ≤ δ, ∀ x ∈ Cc, closedBall x r ⊆ S := by
+  obtain ⟨O, hO, hCO, hOS⟩ := mem_nhdsSet_iff_exists.1 hS
+  obtain ⟨δ, hδ, hth⟩ := hC.exists_cthickening_subset_open hO hCO
+  exact ⟨δ, hδ, fun r hr x hx => (closedBall_subset_closedBall hr).trans
+    ((closedBall_subset_cthickening hx δ).trans (hth.trans hOS))⟩
+
+/-- Local θ-jets around the centres give jets on the closed balls of every small common radius about the population
+scalars of the region. -/
+lemma LocalJets.jetBoxes (hl : LocalJets U K R) (htime : ∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K)
+    (hB : ∃ B, ∀ i : Region U K R, ‖thetaStar U i.val K‖ ≤ B) :
+    ∃ r₀ > 0, ∀ r, 0 < r → r ≤ r₀ → JetBoxes U K (fun i : Region U K R => i.val) (fun _ => r) := by
+  obtain ⟨B, hB'⟩ := hB
+  have hc : ∀ j ≤ K, IsCompact (centres U K R j) := fun j hj =>
+    centres_compact ⟨B, fun i => (norm_thetaStar_le (U := U) i.val hj).trans (hB' i)⟩
+  have hg : ∀ k : Fin K, ∃ δ > 0, ∃ S, PolyJet S (gate U k) ∧ ∀ r ≤ δ, ∀ i : Region U K R, ∀ j, k.val ≤ j → j ≤ K →
+      closedBall (thetaStar U i.val j) r ⊆ S := fun k => by
+    obtain ⟨S, hS, hJ⟩ := hl.gates k k.2
+    obtain ⟨δ, hδ, hb⟩ := exists_ball_subset (Finset.isCompact_biUnion _ fun j hj => hc j (Finset.mem_Icc.1 hj).2) hS
+    exact ⟨δ, hδ, S, hJ, fun r hr i j hkj hjK =>
+      hb r hr _ (Set.mem_iUnion₂.2 ⟨j, Finset.mem_Icc.2 ⟨hkj, hjK⟩, subset_centres i.2⟩)⟩
+  have hm : ∀ ℓ : Fin L, ∃ δ > 0, ∀ ψ, U.skeleton.scalar ℓ = .moment ψ → ∃ S : Set (Row ℓ.val),
+      PolyJet S (fun u θ => ψ (u, θ)) ∧ ∀ r ≤ δ, ∀ i : Region U K R,
+        closedBall (prior ℓ (thetaStar U i.val (U.skeleton.time ℓ))) r ⊆ S := fun ℓ => by
+    cases hs : U.skeleton.scalar ℓ with
+    | map Φ => exact ⟨1, one_pos, fun ψ h' => by cases h'⟩
+    | moment ψ =>
+      obtain ⟨S, hS, hJ⟩ := hl.moments ℓ ψ hs
+      obtain ⟨δ, hδ, hb⟩ := exists_ball_subset (mapCentres_compact htime ⟨B, hB'⟩ ℓ) hS
+      refine ⟨δ, hδ, fun ψ' h' => ?_⟩
+      cases h'
+      exact ⟨S, hJ, fun r hr i => hb r hr _ (subset_closure ⟨i.val, i.2, rfl⟩)⟩
+  choose δg hδg Sg hJg hbg using hg
+  choose δm hδm hmom using hm
+  have hle (δ : ℝ) (hδ : 0 < δ) : ∀ᶠ r in 𝓝[>] (0 : ℝ), r ≤ δ :=
+    (eventually_le_nhds hδ).filter_mono nhdsWithin_le_nhds
+  have hev : ∀ᶠ r in 𝓝[>] (0 : ℝ), 0 < r ∧ r ≤ 1 ∧ (∀ k : Fin K, r ≤ δg k) ∧ ∀ ℓ : Fin L, r ≤ δm ℓ :=
+    eventually_mem_nhdsWithin.and ((hle 1 one_pos).and
+      ((Filter.eventually_all.2 fun k => hle _ (hδg k)).and (Filter.eventually_all.2 fun ℓ => hle _ (hδm ℓ))))
+  obtain ⟨u, hu, hsub⟩ := mem_nhdsGT_iff_exists_Ioc_subset.1 hev
+  refine ⟨u, hu, fun r hr hru => ?_⟩
+  obtain ⟨-, h1, hk, hℓ⟩ := hsub ⟨hr, hru⟩
+  refine ⟨fun _ => ⟨hr, h1⟩, fun k hk' => ⟨Sg ⟨k, hk'⟩, hJg ⟨k, hk'⟩, fun i j hkj hjK =>
+    hbg ⟨k, hk'⟩ r (hk ⟨k, hk'⟩) i j hkj hjK⟩, fun ℓ ψ hs => ?_⟩
+  obtain ⟨S, hJ, hb⟩ := hmom ℓ ψ hs
+  exact ⟨S, hJ, fun i => hb r (hℓ ℓ) i⟩
 
 /-- A locally bounded map continuous at every point of a compact set has a modulus, uniform over the set, tending to
 zero at zero. -/

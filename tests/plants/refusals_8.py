@@ -57,7 +57,7 @@ from tensor_engine.softmax_moments import BACKWARD, MehlerSeries
 from tensor_engine.step_constants import Stat, StepContext, enclosed_midpoint
 from tensor_engine.torch_bridge import _stored_update_config
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.torch_ops import _map, delta_rule, id_reads, input_ids, shared_range
+from tensor_engine.torch_ops import _map, id_reads, input_ids, shared_range
 from tensor_engine.torch_routing import AuxFreeBias
 from tensor_engine.tp.program import LimitModel, LogitsGrow, Trace, to_scalar, transform_of
 from tensor_engine.tp.series import Saturated, Series
@@ -812,20 +812,6 @@ def _predict(decay="input", erase=True, beta=(0.5, 0.9), gate=(0.3, 0.8), **fiel
     return PRIMITIVES["delta_rule"].predict(op, [(1.0, 0.0)] * 3 + [beta, gate], replace(ctx, **fields))
 
 
-class _Scan(nn.Module):
-    def __init__(self, width: int):
-        super().__init__()
-        self.width = width
-
-    def forward(self, q, k, v):
-        return delta_rule(q, k, v, erase=False)
-
-
-def _traced_scan(layout: str):
-    return trace(_Scan, lambda module: tuple(torch.rand(2, 3, 2, module.width) for _ in range(3)), (2, 4),
-                 dict.fromkeys("qkv", layout))
-
-
 def _rope_graph(frequencies=None, size=4) -> Graph:
     """x -> W -> rope over hd (fixed of base ``size``, or growing with width at None) -> W_out -> the loss."""
     g = Graph()
@@ -947,8 +933,6 @@ PRIMITIVE = {
         *_keyed(_delta, [{"fault": "grows"}, {"fault": "envelope"}], DerivationError)),
     "tensor_engine.defn.rec:moments": _keyed(
         _predict, [{"beta": (0.5, -0.1)}, {"erase": False, "gate": (2.0, 0.9)}], FirstStepRefused),
-    "tensor_engine.primitives.delta_rule:DeltaRule.trace": guards(_traced_scan, ("BTFF",), [("BFFF",)],
-                                                                  FrontendError),
     "tensor_engine.primitives.delta_rule:gate_atoms": (
         *_keyed(_predict, [{"decay": "bottleneck", "init_law": InitLaw.UNIFORM}, {"decay": "bottleneck"}],
                 DerivationError),

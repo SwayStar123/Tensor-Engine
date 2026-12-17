@@ -850,7 +850,7 @@ def test_shortconv_states_the_premise_of_each_window_reading(taps, reading, alig
     forward, the update under aligned activations) states its tested-use premise at the parameter's structure (an
     aligned update's alignment; a sign update's noncancellation and declared P_eff); a CLT one (random taps) none; a
     reading at activation_alignment (the update, the grown taps on the window's change) `ACTIVATION_ALIGNMENT`. Over a
-    fixed kernel none."""
+    fixed kernel only an aligned update's alignment (a width-free pairing's nonzero limit, `rules.tested_use_stated`)."""
     from tensor_engine import Graph, rules
     from tensor_engine.assumptions import ACTIVATION_ALIGNMENT, UPDATE_INPUT_ALIGNMENT, Structure
     from tensor_engine.claims.core import regimes_read
@@ -871,7 +871,7 @@ def test_shortconv_states_the_premise_of_each_window_reading(taps, reading, alig
     expected = {"forward_grown": tested, "forward_random": [], "init_on_change": [],
                 "update": [ACTIVATION_ALIGNMENT, *(tested if alignment == "aligned" else [])],
                 "grown_on_change": [ACTIVATION_ALIGNMENT]}[reading]
-    assert [r for _, r in log] == (expected if taps else [])
+    assert [r for _, r in log] == (expected if taps else [r for r in expected if r == UPDATE_INPUT_ALIGNMENT])
 
 
 def test_contract_gradient_independence_rests_on_the_parameters_upstream_of_the_scores():

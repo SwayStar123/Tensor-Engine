@@ -66,10 +66,13 @@ structure GOp where
   moves : Option (List String) := none    -- the position maps its term applies (`position_moves`, `Core/Selection.lean`)
   overlap : Overlap.Data                  -- its overlap carries and sizes (`overlap.fields`, `Core/Overlap.lean`)
   loss : Bool                             -- its output is a loss input (`Graph.loss_inputs`)
-  sends : List Bool                       -- per input, it sends a gradient there (`backward_cuts`, `gradient_reach`)
+  sends : List Bool                       -- per input, it sends a gradient there: `GOp.decideLive` (set by `parse`)
   csum : Bool                             -- a bounded copy sum cuts its inputs' gradients (`solve.copy_cut_sites`)
   osum : Bool                             -- a bounded copy sum cuts its parameter's own gradient (likewise)
-  live : Bool                             -- it passes its parameter a gradient (`gradient_reach`'s live uses)
+  live : Bool                             -- it passes its parameter a gradient: `GOp.decideLive` (set by `parse`)
+  ignored : Bool                          -- the loss ignores its output (`onset.loss_ignored`; trusted)
+  cut : List (Option Nat)                 -- slots (none: the parameter's) whose gradient is zero beyond its term: flat,
+                                          -- detached or the loss invariant to it (`onset.gradient_cuts`; trusted)
   fields : Protocol.Fields
 deriving BEq
 
@@ -326,6 +329,31 @@ def zeroFix (ops : List GOp) : Nat → List ZeroKey → List GOp
 
 /-- Every op's `zero` (`GOp.decideZero`): the sweep's fixed point from every stream held (`decideZeros_spec`). -/
 def decideZeros (ops : List GOp) : List GOp := zeroFix ops (ops.length + 3) []
+
+/-- Per input, and for its parameter, whether its term's tangent may read it, no slot assumed zero
+    (`Scalar.liveSlots`). -/
+def GOp.liveSlots (g : GOp) : Option (List Bool × Bool) :=
+  g.program.map fun (p, masked, empty) =>
+    let slots := Scalar.liveSlots p (p.arity + (g.param.map fun _ => 1).getD 0) masked empty
+    (slots.take p.arity, g.param.isSome && slots.getD p.arity false)
+
+/-- Whether a loss gradient reaches its output, given the ops after it (`later`, decided): it is a loss input or a later
+    op sends one to it, and the loss does not ignore it (`ignored`). -/
+def GOp.reached (g : GOp) (later : List GOp) : Bool :=
+  !g.ignored && (g.loss || later.any fun u => (u.ins.zip u.sends).any fun (t, s) => s && t == g.out)
+
+/-- Its `sends` and `live` given the ops after it (`onset.gradient_reach`): where its output is `reached`, the slots its
+    term's tangent reads (`liveSlots`) and no `cut` names. Without a term: the sent fields. -/
+def GOp.decideLive (g : GOp) (later : List GOp) : GOp :=
+  match g.liveSlots with
+  | none => g
+  | some (ins, own) =>
+    let r := g.reached later
+    { g with sends := ins.mapIdx fun i b => r && b && !g.cut.contains (some i),
+             live := r && own && !g.cut.contains none }
+
+/-- Every op's `sends` and `live` (`GOp.decideLive`), from the loss backwards (`decideLives_spec`). -/
+def decideLives (ops : List GOp) : List GOp := ops.foldr (fun g later => g.decideLive later :: later) []
 
 /-- The op as read by both forward decisions. A zero-init parameter can grow even at a nonzero output. -/
 def GOp.node (g : GOp) (c : Cert) : Dependence.Node :=
@@ -814,7 +842,7 @@ private def oddSlots (s : String) : Except String (List (Option Nat)) :=
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
     unit=0|1 mapped=0|1 split=0|1 zero=0|1 (without prog) prog=<program>|- draw=0|1 unk=0|1 psum=0|1 odd=p;i|- carry=k.p;k.i.a|- sums=i.a,i.a;..|?|-
     blocks=k.b;..|- regroup=k;..|- joint=k.i.a,i.a;..|- addends=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono> mv=?|-|k;.. loss=0|1
-    sends=0;1|- csum=0|1 osum=0|1 live=0|1` and its op fields, all free of unknowns; a `selects` field is dropped
+    sends=0;1|- live=0|1 (without prog) ign=0|1 cut=p;i|- csum=0|1 osum=0|1` and its op fields, all free of unknowns; a `selects` field is dropped
     (`fieldsOf` decides it). -/
 def gop (tokens : List String) : Except String GOp := do
   let f := Protocol.parseFields tokens
@@ -824,6 +852,10 @@ def gop (tokens : List String) : Except String GOp := do
     | "_" => pure Option.none
     | "free" => pure (some Option.none)
     | m => do pure (some (some (← Protocol.parseMono m)))
+  let cut ← oddSlots (Protocol.str f "cut" "-")
+  let arity := (← names (Protocol.str f "in" "-")).length
+  if cut.any fun s => s.elim (Protocol.str f "pname" "_" == "_") (arity ≤ ·) then
+    throw "a cut slot the op does not have"
   pure { ins := (← names (Protocol.str f "in" "-")) ++ (← names (Protocol.str f "reads" "-")),
          encs := ← names (Protocol.str f "enc" "-"),
          out := ← Protocol.pctDecode (Protocol.str f "out"),
@@ -863,9 +895,10 @@ def gop (tokens : List String) : Except String GOp := do
          loss := Protocol.str f "loss" "0" == "1",
          sends := (← names (Protocol.str f "sends" "-")).map (· == "1"), csum := Protocol.str f "csum" "0" == "1",
          osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
+         ignored := Protocol.str f "ign" "0" == "1", cut,
          fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
            "split", "zero", "prog", "draw", "unk", "psum", "odd", "carry", "sums", "blocks", "regroup", "joint", "addends", "ov", "ovc",
-           "ovf", "ovs", "grp", "mv", "loss", "sends", "csum", "osum", "live",
+           "ovf", "ovs", "grp", "mv", "loss", "sends", "csum", "osum", "live", "ign", "cut",
            "selects"].contains k }
 
 def line (c : Cert) (l : String) : Except String Cert := do
@@ -925,7 +958,7 @@ def parse (text : String) : Except String Cert := do
                         lp := ⟨[], [], 0, [], [], [], [], [], []⟩,
                         calls := [], whys := [], assume := [], stated := [], decided := [] }
   let c ← (text.splitOn "\n").foldlM line empty
-  let c := { c with ops := decideZeros c.ops }
+  let c := { c with ops := decideLives (decideZeros c.ops) }
   if c.whys.length != c.lp.rows.length then throw s!"{c.whys.length} justifications for {c.lp.rows.length} rows"
   let targets := c.lp.steps.map (·.target)
   if targets != c.order then throw "the steps are not the bound lex order"

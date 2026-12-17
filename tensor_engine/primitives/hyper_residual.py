@@ -12,6 +12,7 @@ from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..defn import term
+from ..defn.surface import Surface
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, factor, least
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, Attr, Cat, Change, DeviatingAlong,
@@ -135,6 +136,8 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
     claims = rule_set.claims()
 
     builders = ("hyper_residual",)
+    surface = Surface("tensor_engine.torch_ops:hyper_residual", tensors=("stream", "mixing", "write", "branch"),
+                      fixed=(("scale", ONE),))    # a model's own function has no multiplier
 
     sums = Sums.DECLARED
 
@@ -501,17 +504,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         mixed = tape.bilinear(mix_streams, mixing, stream, axes)
         written = tape.bilinear(write_streams, write, branch, axes)
         return tape.add(mixed, tape.scale(written, model.factor(op)), name)
-
-    # ----- the torch frontend --------------------------------------------------------------------------------------
-    def traced(self):
-        from ..torch_ops import hyper_residual
-        return (hyper_residual,)
-
-    def trace(self, builder, node, args):
-        from ..frontend import Value
-        stream, mixing, write, branch = args[:4]
-        y = builder.g.hyper_residual(stream.tensor, mixing.tensor, write.tensor, branch.tensor, node.name, scale=ONE)
-        return Value(y, list(stream.axes))
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):

@@ -61,6 +61,7 @@ namespace TensorEngine.Core
 #print axioms Scalar.affinity_sound
 #print axioms Scalar.plain_sound
 #print axioms Scalar.Sample.atInit_passes
+#print axioms Scalar.Sample.liveSlots_dead
 #print axioms Scalar.multiplicities_sound
 #print axioms Scalar.uniform_sound
 #print axioms Scalar.resolve_sound
@@ -307,6 +308,8 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.train_pivots
 #print axioms Prog.rateNondeg_of_sign
 #print axioms Prog.rateNondeg_of_single
+#print axioms Prog.rateOk_of_sign
+#print axioms Prog.pre1_lead
 #print axioms bwdLimitOps_cv
 #print axioms bwdLimitOps_sound
 #print axioms Prog.bwd_linear
@@ -374,6 +377,8 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.pre0_gate
 #print axioms Prog.train0_noKink
 #print axioms Prog.fwd1_repeat
+#print axioms Prog.gateOpen
+#print axioms Prog.gateFresh_refuses
 end TensorEngine.Core.Netsor
 
 namespace TensorEngine.Programs.GenX.NonSmooth

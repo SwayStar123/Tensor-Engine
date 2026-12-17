@@ -7,7 +7,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/Elementwise.lean`
 torch by `tests/test_lean_differential_elementwise.py`)."""
 from __future__ import annotations
 
-from ..assumptions import (ACT_CHANGE_IN_RANGE, ACT_GRADIENT_INDEPENDENCE, CONTRACTED_CONCAT_AXIS, DEPTH_TIED_BLOCKS,
+from ..assumptions import (ACT_CHANGE_IN_RANGE, ACT_GRADIENT_INDEPENDENCE, ATTAINED_ACCUMULATED_UPDATE,
+                           ATTAINED_TRAINING_GRADIENT_SUM, CONTRACTED_CONCAT_AXIS, DEPTH_TIED_BLOCKS,
                            INJECTIVE_SELECTION, INPUT_PROPORTIONAL_UPDATE, MULTIPLIER_SCALE_BOUNDS,
                            NONCANCELLING_CHANGE_TERMS, PER_LAYER_BUFFERS_DIFFER, PRODUCT_CHANGE_MOMENTS,
                            RELU_CHANGE_UNMASKED, REPEATED_SELECTION, REPRESENTATIVE_SELECTION, SYMMETRIC_ACT_INPUT,
@@ -964,6 +965,7 @@ ADD_FORWARD = Claim(
 ∀ (N α β : ℝ), 0 < N →
   (N ^ α) ^ 2 + (N ^ β) ^ 2 = (N ^ ({c0_a} * α)) ^ 2 + (N ^ ({c1_b} * β)) ^ 2
 """,
+    rests=(ATTAINED_ACCUMULATED_UPDATE,),
 )
 
 ADD_BOUND = Claim(
@@ -1177,7 +1179,7 @@ BROADCAST_BACKWARD_SUM = Claim(
   (N ^ k) ^ 2 * (N ^ μ) ^ 2 + N ^ k * (N ^ σ) ^ 2
     = (N ^ ({c0_copies} * k + {c0_mean} * μ)) ^ 2 + (N ^ ({c1_copies} * k + {c1_noise} * σ)) ^ 2
 """,
-    rests=(UNCORRELATED_COPY_GRADIENTS,),
+    rests=(UNCORRELATED_COPY_GRADIENTS, ATTAINED_TRAINING_GRADIENT_SUM),
 )
 
 # This sum reads the supplied x and dy scales; any normalisation regime belongs to their producers.
