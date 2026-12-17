@@ -6977,13 +6977,13 @@ def _crossed_fans(graph: Graph) -> dict[str, list[Mono]]:
 
 def _built_fans(op: Op) -> tuple[Mono, Mono]:
     """A use's fans in its norm, the fan-out widened to the rows its init's action on a built change reads (a broadcast
-    stack's: `Linear.propagation_fans`), where `_crossed_fans`' bound fan_out^1/2 / fan_in comes from."""
+    stack's, `ParameterUse.broadcast`), where `_crossed_fans`' bound fan_out^1/2 / fan_in comes from."""
+    from .defn.structure import use
     from .primitives import of
-    from .primitives.linear import read_fans
-    norm, primitive = use_norm(op), of(op)
-    if not primitive.applies_matrix(op):
+    norm = use_norm(op)
+    if not of(op).applies_matrix(op):
         return norm.fan_in, norm.fan_out
-    return norm.fan_in, norm.fan_out + primitive.propagation_fans(op)[1] - read_fans(op)[1]
+    return norm.fan_in, norm.fan_out + use(op).broadcast
 
 
 def _crosses(gaps: list[Mono], axes) -> bool:
@@ -9274,7 +9274,7 @@ def _copy_param_stated(d: Derivation) -> dict[str, tuple[Stated, ...]]:
 
 def _check_sign_positions(graph: Graph, assumptions: Assumptions) -> None:
     """Refuses a sign step on a trained matrix use whose P_eff is the min of two incomparable powers
-    (`Linear.refreshed_positions`' ``incomparable``): claims.SIGN_UPDATE_COHERENCE reads one; no other structure reads
+    (`defn.bases.refreshed_positions`' ``incomparable``): claims.SIGN_UPDATE_COHERENCE reads one; no other structure reads
     P_eff."""
     for op in graph.ops:
         if ("incomparable" in op.attrs and op.param.trainable

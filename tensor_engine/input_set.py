@@ -16,8 +16,6 @@ of x_u's factors and more) and of the loss's target, which the graph does not bo
 """
 from __future__ import annotations
 
-from collections import Counter
-
 from .exponents import ONE, Mono
 from .graph import Dim, Graph, Op, Tensor
 from .param_geometry import is_lookup_input
@@ -134,8 +132,9 @@ def further_uses(op: Op) -> list[Dim] | None:
         raise ValueError(f"{op.output.name}: a matrix use with {len(op.inputs)} inputs, not a single-input one")
     if position_map(op).rows is None:
         return None
-    read = Counter(d for d, role in zip(op.param.shape, primitive.param_roles(op)) if role in ("in", "diag"))
-    return list((Counter(op.inputs[0].dims) - read).elements())
+    from .defn.structure import use
+    p = use(op)
+    return [l.dim for l in p.source.labels if l.dim is not None and l not in p.weight.labels]
 
 
 def use_terms(op: Op) -> tuple[Tensor, list[Dim]]:
