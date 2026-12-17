@@ -51,7 +51,7 @@ structure Instr where
   scale : Nat
   input : Expr
   mom : Bool := false
-deriving BEq, Repr
+deriving BEq, DecidableEq, Repr
 
 /-- The moment instruction of `e`. -/
 def Instr.moment (e : Expr) : Instr := { mat := 0, tr := false, scale := 0, input := e, mom := true }
@@ -130,7 +130,7 @@ structure Row where
   tensor : String
   backward : Bool
   expr : Expr
-deriving BEq, Repr
+deriving BEq, DecidableEq, Repr
 
 structure Prog where
   mats : List String := []         -- each square matrix's parameter

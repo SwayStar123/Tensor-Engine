@@ -1,5 +1,5 @@
 /- What `compileTerm` (`Core/NetsorTermCompile.lean`) produces: a well-formed program (`compileTerm_wf`,
-   `compileTerm_good`) that its own replay reads back (`compileTerm_spec`), and the soundness statement it is to meet
+   `compileTerm_good`) that its own check reads back (`compileTerm_spec`), and the soundness statement it is to meet
    (`CompileTermSound`, the O34 handoff's §3 shape): each forward row is its op's term's value (`Valued.eval`) at the
    op's environment (`envOf`), each gradient row the sum over its readers of their terms' `vjpInput`. -/
 import TensorEngine.Core.NetsorTermCompile
@@ -34,37 +34,36 @@ theorem Prog.wf_sound {p : Prog} (h : p.wf = true) : p.Wf := by
   · simp [hm] at h
   · exact h
 
-theorem Row.key_inj : ∀ {l l' : List Row}, l.map Row.key = l'.map Row.key → l = l'
-  | [], [], _ => rfl
-  | ⟨a, b, e⟩ :: l, ⟨a', b', e'⟩ :: l', h => by
-    simp only [List.map_cons, List.cons.injEq, Row.key, Prod.mk.injEq] at h
-    obtain ⟨⟨rfl, rfl, rfl⟩, h⟩ := h
-    rw [Row.key_inj h]
-  | [], _ :: _, h | _ :: _, [], h => by simp at h
-
-/-- A compiled program is the build run's, and its replay from it succeeds with its rows. -/
+/-- What a compiled program passed: the initial checks, well-formedness, and its own check (the passes read back from
+    it alone give its rows, readout and base constant). -/
 theorem compileTerm_spec {c : Cert} {p : Prog} (hc : compileTerm c = .ok p) :
-    p.wf = true ∧ ∃ D r, widthDim c = some D ∧ (compileTerm.go c D).run { prog := p, replay := true } = .ok ((), r) ∧
-      r.prog.rows = rowsOfT r := by
+    p.wf = true ∧ (c.ops.map (·.out)).Nodup ∧ sharedParam c = false ∧ ∃ D f bw, widthDim c = some D ∧
+      passes (Entries.lookup p) c D = .ok (f, bw) ∧ termRows f bw = p.rows ∧
+      (f.readout.any fun (_, _, k, e) => k == p.scale && decide (e = p.readout)) = true := by
   unfold compileTerm at hc
   simp only [bind, Except.bind, pure, Except.pure] at hc
   split at hc <;> try contradiction
   split at hc <;> try contradiction
+  rename_i hnd
   split at hc <;> try contradiction
+  rename_i hsh
   split at hc <;> try contradiction
-  rename_i hl
   split at hc <;> try contradiction
   rename_i D hD
   split at hc <;> try contradiction
-  rename_i s hs
   split at hc <;> try contradiction
-  rename_i r hr
   split at hc <;> try contradiction
-  rename_i hrows
+  rename_i hck
   split at hc <;> try contradiction
   rename_i hwf
   cases hc
-  exact ⟨by simpa using hwf, D, r.2, hD, hr, Row.key_inj (by simpa using hrows)⟩
+  refine ⟨by simpa using hwf, by simpa using hnd, by simpa using hsh, D, ?_⟩
+  unfold checks at hck
+  split at hck
+  · rename_i f bw hp
+    simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, decide_eq_true_eq] at hck
+    exact ⟨f, bw, hD, hp, hck.1, hck.2⟩
+  · simp at hck
 
 theorem compileTerm_wf {c : Cert} {p : Prog} (hc : compileTerm c = .ok p) : p.Wf :=
   Prog.wf_sound (compileTerm_spec hc).1
