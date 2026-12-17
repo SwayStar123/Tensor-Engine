@@ -535,7 +535,8 @@ theorem Prog.lin (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {a b : ℕ}
     omega
 
 /-- The forward and vector stages' pivots are positive: the first use of a fresh matrix reads a Gaussian input. -/
-theorem Prog.pivot_pos (hU : p.unshared = true) (hG : p.atInit.gaussFwd = true) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) :
+theorem Prog.pivot_pos (hU : p.unshared = true) (hG : p.atInit.gaussFwd = true)
+    (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) :
     ∀ s, s < p.vectors μ + p.forward → p.zeroVec s = false → 0 < (p.denote μ).pivotStar s := by
   intro s
   induction s using Nat.strong_induction_on with
@@ -583,7 +584,8 @@ theorem Prog.pivot_pos (hU : p.unshared = true) (hG : p.atInit.gaussFwd = true) 
 
 /-- The kink-free expressions read no kink at almost every row of a stage that has all the stages they read, at any row
     map whose vector and forward coordinates are their pivots times their own coordinates. -/
-theorem Prog.ae_not_kinked (hU : p.unshared = true) (hG : p.atInit.gaussFwd = true) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
+theorem Prog.ae_not_kinked (hU : p.unshared = true) (hG : p.atInit.gaussFwd = true)
+    (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
     {a b : ℕ} (hb : b ≤ p.forward) (hba : ∀ j < b, p.gStage μ.dOut j < a) (hva : p.vecs.length ≤ a)
     (U : (Fin a → ℝ) → ℕ → ℝ)
     (hU' : ∀ ξ c, c < p.vectors μ + p.forward → U ξ c = (p.denote μ).pivotStar c * coord ξ c) {e : Expr}
@@ -631,7 +633,8 @@ theorem Prog.mom_stage_eq (hF : p.forward ≤ p.instrs.length) {a : ℕ} (h1 : p
 
 /-- An init-tape stage's terms read no kink, under `Prog.kinkFree` at init, at any row map whose vector and forward
     coordinates are their pivots times their own coordinates. -/
-theorem Prog.noKink_stage (hU : p.unshared = true) (hK : p.atInit.kinkFree = true) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
+theorem Prog.noKink_stage (hU : p.unshared = true) (hK : p.atInit.kinkFree = true)
+    (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
     (U : ∀ a, (Fin a → ℝ) → ℕ → ℝ)
     (hU' : ∀ a ξ c, c < p.vectors μ + p.forward → U a ξ c = (p.denote μ).pivotStar c * coord ξ c)
     (M : ∀ a, (Fin a → ℝ) → ℕ → ℝ) {a : ℕ} (ha : a < (p.denote μ).K) {s : Stage}

@@ -331,7 +331,8 @@ theorem limitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} 
         p.rowMap μ (.g j) m ((p.denote μ).rows (p.denote μ).K n W x) :=
     fun n W x => hgj _ fun i hi => Prog.exec_zero p μ W hi x
   have hlim : ∀ (ξ : Fin (p.denote μ).K → ℝ) (m : Fin ((p.denote μ).K + 1) → ℝ),
-      p.rowMap μ r.expr m ((p.denote μ).row (p.denote μ).K ξ) = p.rowMap μ (.g j) m ((p.denote μ).row (p.denote μ).K ξ) :=
+      p.rowMap μ r.expr m ((p.denote μ).row (p.denote μ).K ξ) =
+        p.rowMap μ (.g j) m ((p.denote μ).row (p.denote μ).K ξ) :=
     fun ξ => hgj _ fun i hi => Prog.row_zero hU hi ξ
   simp only [hfin, hlim] at conv
   refine ⟨g, hg, ?L, ?pos, ?cv⟩

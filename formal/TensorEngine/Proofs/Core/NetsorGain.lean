@@ -170,7 +170,8 @@ theorem Prog.ev_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (hh 
     rw [ite_eq_right hnf] at e1 e2
     have hκ : (μ.scaleκ e).κ sc * (1 / Real.sqrt n) = e sc * (μ.κ sc * (1 / Real.sqrt n)) :=
       mul_assoc _ _ _
-    have hgk : p.atInit.gainK e j = e sc * (e'.init p.zeroVec).facK e (fun i => if h : i < j then p.atInit.gainK e i else 1) := by
+    have hgk : p.atInit.gainK e j =
+        e sc * (e'.init p.zeroVec).facK e (fun i => if h : i < j then p.atInit.gainK e i else 1) := by
       rw [Prog.gainK, hk']
     refine e1.trans ((congrArg (fun f => Ops.linear f (blk W ⟨m, hmM⟩)
       (fun j => p.ev (μ.scaleκ e) W e' j) i) hκ).trans
@@ -471,7 +472,8 @@ theorem bwdLimitOps_lift_bounded {c : Cert} {p : Prog} (hc : compile c = .ok p) 
   obtain ⟨hU, hK, hh, hro, -⟩ := bwdLimitOps_row hc hi
   have hK' := Prog.kinkFree_iff.1 hK
   have env : p.Env μ :=
-    ⟨hU, hK'.1, Expr.vjpFree_init hK'.2.1, compile_good hc (Prog.unshared_plain hU), hκ, hℓ, Prog.noKink (μ := μ) hU hK hκ, hne _⟩
+    ⟨hU, hK'.1, Expr.vjpFree_init hK'.2.1, compile_good hc (Prog.unshared_plain hU), hκ, hℓ,
+      Prog.noKink (μ := μ) hU hK hκ, hne _⟩
   refine bwdLimitOps_lift_logits hc hi μ hμ hκ hI hcl fun r => ?_
   have hG := compile_good hc (Prog.unshared_plain hU)
   have key : ∀ (n : ℕ) (W : Idx (p.matrices μ) n → ℝ), κ' n p.scale *

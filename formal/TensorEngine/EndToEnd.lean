@@ -202,7 +202,8 @@ theorem Scope.env {c : Cert} (hs : Scope c) {p : Prog} (hc : compile c = .ok p) 
   have hU := hs.unshared p hc
   have hK := hs.kinkFree p hc
   have hl := Model.Proved.loss hc hμ
-  exact ⟨hU, hs.gaussFwd p hc, Expr.vjpFree_init (Prog.kinkFree_iff.1 hK).2.1, compile_good hc (Prog.unshared_plain hU), hκ, hl.1, Prog.noKink hU hK hκ, hl.2 _⟩
+  exact ⟨hU, hs.gaussFwd p hc, Expr.vjpFree_init (Prog.kinkFree_iff.1 hK).2.1,
+    compile_good hc (Prog.unshared_plain hU), hκ, hl.1, Prog.noKink hU hK hκ, hl.2 _⟩
 
 /-- The two-step tape hits no relu kink for a graph in `Scope` at nonzero constants and positive rates. -/
 theorem Scope.trainNoKink {c : Cert} (hs : Scope c) {p : Prog} (hc : compile c = .ok p) {μ : Model}

@@ -506,8 +506,8 @@ theorem Prog.cols_aff (hU : p.unshared = true) {a np k : ℕ} (ha : (p.denote μ
 
 /-- Step 1 moves a pre-activation that reads only columns along their common gradient's init backward row coordinate,
     with slope the negated rate sum of (8) times that coordinate's pivot and the map's derivative. -/
-theorem Prog.pre1_cols (h : p.Env μ) (hz : p.zvecs = []) {x : Expr} {b a : ℕ} (hbF : b ≤ p.forward) (hKa : (p.denote μ).K ≤ a)
-    (haK : a ≤ (p.trained μ).K) {l : List Expr}
+theorem Prog.pre1_cols (h : p.Env μ) (hz : p.zvecs = []) {x : Expr} {b a : ℕ} (hbF : b ≤ p.forward)
+    (hKa : (p.denote μ).K ≤ a) (haK : a ≤ (p.trained μ).K) {l : List Expr}
     (hl : x.preArg.leaves p.params.length p.vecs.length b = some l) (hnd : (l.map Expr.key).Nodup)
     (hcol : ∀ y ∈ l, y.key.1 = true) {g : Expr}
     (hc : ∀ y ∈ l, ∃ q w, y = .mul (.c q) (.v w) ∧ p.vecGrad w = some (q, g)) (hcg : x.colGrad p.bwdOk g = true)

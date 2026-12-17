@@ -379,14 +379,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       landed; `NetsorTrainKink` proves `TrainNoKink μ 2` (`Prog.trainNoKink`) under the witness conjuncts `unshared`,
       `kinkFree`, `kinkFresh` (a relu VJP's pre-activation is moved freshly by step 1), so `end_to_end` no longer
       assumes it (`Scope.trainNoKink`; `Scope.env` gives `Env`). Open: relu VJPs whose step-1 pre-activation is not
-      fresh, and zero-law trained biases.
-    - Zero-start vectors (branch `te-d3-bias`; pieces: (1) init, (2) training, (3) readout bias). Piece 1 core landed
-      on the branch: `Prog.zvecs`, a zero vector's stage is its matrix applied to 0 (`Prog.vecStage`), deciders read
-      rows through `Expr.init`, and `trainCheck` and `inFresh` refuse zero vectors. Proved: `pivotStar_zero`,
-      `exec_zero`, `ev_init`, drawn-stage `pivot_pos` / `lin` / `gauss_lin`, `compile_sound`'s zero column, a zero
-      stage's zero trained pivot (`train_pivots`), `inFresh`'s `x.init = x` (`pre1_lead`), a chain's init atoms
-      (`row_tie`), and every caller; the core is rebuilt and mlp2_relu's `compiles` refusal names `b_in`.
-      Piece 2 is a `Prog.tape` blocks flag, started at the zeroed draw.
+      fresh, and zero-start vectors (below).
+    - Zero-start vectors, pieces 2 (training) and 3 (readout bias). Plan for 2: a `Prog.tape` blocks flag that starts
+      each zero vector's step-1 stage at its zeroed draw, so `trainCheck` stops refusing `Prog.zvecs`. Hazards:
+      - The training theorems take `p.zvecs = []` (`trainCheck_zero`): `train0_noKink`, `ae_not_kinked1`,
+        `pre1_lead` / `pre1_cols`, `fwd1_pivot` / `train_pivots`, `g1_lead` to `step1_sq_pos`, `gateOpen`.
+      - `inFresh` reads raw columns with no zero-column guard; it must decide on the step-1 view.
+      - `end_to_end` (1) claims every compiled row Θ(1) at init, false for a row that is only a zero column.
+      - `Env.kappa` and the η conditions need a meaning for zero-law constants.
+      - `row_tie_marked`'s `p.zvecs = []` goes once raw backward rows are proved free of zero columns.
+      - `train_agrees`'s `p.zvecs = []` looks avoidable.
     - Step-1 backward positivity for relu and silu: `Prog.gateOpen` proves `GateOpen` when every VJP gate reads a
       Gaussian, fresh pre-activation (`Prog.gateFresh`, the `inFresh` test `fwdFresh` uses) under one-signed rates; a
       witness conjunct and `Scope` field. Still to do: the end-to-end consumer of `GateOpen` / `step1_gram_pos`. Gates

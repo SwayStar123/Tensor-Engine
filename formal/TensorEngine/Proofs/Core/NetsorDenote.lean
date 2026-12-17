@@ -479,7 +479,8 @@ theorem Prog.atInit_instr {k : ℕ} {i : Instr} (h : p.instrs[k]? = some i) :
 
 /-- A row the init view finds by tensor and pass is a row's init view. -/
 theorem Prog.atInit_find {f : Row → Bool} (hf : ∀ r : Row, f { r with expr := r.expr.init p.zeroVec } = f r)
-    {r' : Row} (h : p.atInit.rows.find? f = some r') : ∃ r, p.rows.find? f = some r ∧ r'.expr = r.expr.init p.zeroVec := by
+    {r' : Row} (h : p.atInit.rows.find? f = some r') :
+    ∃ r, p.rows.find? f = some r ∧ r'.expr = r.expr.init p.zeroVec := by
   simp only [Prog.atInit, List.find?_map, Function.comp_def, hf, Option.map_eq_some_iff] at h
   obtain ⟨r, hr, rfl⟩ := h
   exact ⟨r, hr, rfl⟩

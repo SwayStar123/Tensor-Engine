@@ -68,9 +68,9 @@ theorem Prog.ro_omits (hg : p.Good) (hU : p.unshared = true) {s r : ℕ} (hr : r
 /-! ### Step 0: no atom at the kink -/
 
 /-- A Gaussian pre-activation read at step 0 at a later stage of the trained tape is a nonzero linear form. -/
-theorem Prog.lin0 (hU : p.unshared = true) (hG : p.atInit.gaussFwd = true) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {s : ℕ}
-    (hs : (p.denote μ).K ≤ s) {x : Expr} (hx : x.gauss p.params.length p.vecs.length p.forward = true)
-    (h0 : x.ZFree p.zeroVec) :
+theorem Prog.lin0 (hU : p.unshared = true) (hG : p.atInit.gaussFwd = true)
+    (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {s : ℕ} (hs : (p.denote μ).K ≤ s) {x : Expr}
+    (hx : x.gauss p.params.length p.vecs.length p.forward = true) (h0 : x.ZFree p.zeroVec) :
     ∃ w : Fin s → ℝ, (∃ k, w k ≠ 0) ∧ ∀ (ξ : Fin s → ℝ) (m : ℕ → ℝ) (r : ℕ),
       (p.lower μ.dOut x).eval μ (coord ((p.trained μ).row s ξ)) m r = ∑ k, w k * ξ k := by
   have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut :=
@@ -83,7 +83,8 @@ theorem Prog.lin0 (hU : p.unshared = true) (hG : p.atInit.gaussFwd = true) (hκ 
   · omega
 
 /-- For `Prog.TrainNoKink`: a Gaussian pre-activation read at step 0 at a later stage has no atom at the kink. -/
-theorem Prog.pre0_noAtom (hU : p.unshared = true) (hG : p.atInit.gaussFwd = true) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
+theorem Prog.pre0_noAtom (hU : p.unshared = true) (hG : p.atInit.gaussFwd = true)
+    (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
     {s : ℕ} (hs : (p.denote μ).K ≤ s) {x : Expr} (hx : x.gauss p.params.length p.vecs.length p.forward = true)
     (h0 : x.ZFree p.zeroVec) : stdPi s {ξ | p.evT μ s (p.lower μ.dOut x) ξ = 0} = 0 := by
   obtain ⟨w, hw, hev⟩ := p.lin0 hU hG hκ hs hx h0
@@ -120,8 +121,8 @@ theorem Prog.train0_noKink (hU : p.unshared = true) (hκ : ∀ q < p.params.leng
 
 /-- For `Prog.TrainNoKink`/`Prog.GateOpen`: a zero step-1 forward pivot with the step-1 pre-activation equal to the
     init one or leading on a positive cell in a `FwdFree` coordinate forces equality, and step-1 G-var = init G-var. -/
-theorem Prog.fwd1_repeat (h : p.Env μ) (hz : p.zvecs = []) {j : ℕ} {i : Instr} (hj : j < p.forward) (hi : p.instrs[j]? = some i)
-    (hk0 : (p.trained μ).pivotStar (p.gS μ.dOut 2 1 j) = 0)
+theorem Prog.fwd1_repeat (h : p.Env μ) (hz : p.zvecs = []) {j : ℕ} {i : Instr} (hj : j < p.forward)
+    (hi : p.instrs[j]? = some i) (hk0 : (p.trained μ).pivotStar (p.gS μ.dOut 2 1 j) = 0)
     (hD : p.evT μ _ (p.exprAt μ.dOut 2 1 i.input.preArg) =ᵐ[stdPi (p.gS μ.dOut 2 1 j)]
         p.evT μ _ (p.lower μ.dOut i.input.preArg) ∨
       ∃ (t : Fin (p.gS μ.dOut 2 1 j)) (C : Set (Fin (p.gS μ.dOut 2 1 j) → ℝ)), MeasurableSet C ∧

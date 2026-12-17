@@ -103,7 +103,8 @@ def idxIn {α : Type} [DecidableEq α] (l : List α) (x : α) : Except Refusal N
 /-- The check: every index read from `p`, nothing added. -/
 def Entries.lookup (p : Prog) : Entries (Except Refusal) where
   const := idxIn p.params
-  vec q _ z := if p.zvecs.contains q == z then idxIn p.vecs q else throw s!"{q}: its init law {if z then "zero" else "gaussian"} is not the program's"
+  vec q _ z := if p.zvecs.contains q == z then idxIn p.vecs q
+    else throw s!"{q}: its init law {if z then "zero" else "gaussian"} is not the program's"
   mat := idxIn p.mats
   emit := idxIn p.instrs
   instrs := pure p.instrs
@@ -124,7 +125,8 @@ def BM.find {α : Type} [DecidableEq α] (l : Prog → List α) (add : Prog → 
 def Entries.build : Entries BM where
   const q := BM.find (·.params) (fun p => { p with params := p.params ++ [q] }) q
   vec q out z := BM.find (·.vecs)
-    (fun p => { p with vecs := p.vecs ++ [q], vecOut := p.vecOut ++ [(q, out)], zvecs := p.zvecs ++ if z then [q] else [] })
+    (fun p => { p with vecs := p.vecs ++ [q], vecOut := p.vecOut ++ [(q, out)],
+                       zvecs := p.zvecs ++ if z then [q] else [] })
     q
   mat q := BM.find (·.mats) (fun p => { p with mats := p.mats ++ [q] }) q
   emit i := BM.find (·.instrs) (fun p => { p with instrs := p.instrs ++ [i] }) i
@@ -202,7 +204,8 @@ def leafParam (ls : List Nat) : m Cls := do
       return ← liftE (C.shaped ls w (.lit 0) 0)
     if law == "const" then return ← liftE (C.shaped ls w (.c (← E.const q)) (← liftE (sigma C.c C.g q)))
     if law == "gaussian" && w.isSome then
-      return ← liftE (C.shaped ls w (.mul (.c (← E.const q)) (.v (← E.vec q C.g.out false))) (← liftE (sigma C.c C.g q)))
+      return ← liftE (C.shaped ls w (.mul (.c (← E.const q)) (.v (← E.vec q C.g.out false)))
+        (← liftE (sigma C.c C.g q)))
     throw s!"{C.g.out}: {q}'s init law {law} is outside the program"
   if ls.any (C.ax · == Option.none) then throw s!"{C.g.out}: {q} is not square"
   pure .param
