@@ -38,8 +38,8 @@ from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Re
                         present)
 from . import softmax
 from ..index_maps import IndexMap, Map
-from .base import (MASKED, ZERO, Dependence, KeyRestriction, PairCounts, Primitive, Sums,
-                   UnsupportedFirstStepError, emptied_rows, gradient_formed, per_entry_support, visible_counts,
+from .base import (MASKED, Dependence, Primitive, Sums,
+                   UnsupportedFirstStepError, gradient_formed, per_entry_support, visible_counts,
                    weight_gradient, use_positions)
 from .softmax import MASKS, Mask, RowLaw, readable, row_visibility, softmax_pairs, softmax_sums
 from .attend import mean_cosine
@@ -135,9 +135,6 @@ class SinkSoftmax(Primitive):
         if op.param.trainable:
             sums += (weight_gradient(op, d, use_positions(op, d.graph)),)
         return sums
-
-    def visible_keys(self, op):     # hand: the derived `empty` is True where `emptied_rows` says a row can empty
-        return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"]), ZERO, empty=emptied_rows(op))
 
     def gradient_support(self, op):
         return per_entry_support(op, frozenset({"keys", "queries", "mask"}))

@@ -4,7 +4,7 @@ from __future__ import annotations
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (init_gain, NARROWED, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence,
+from .base import (init_gain, PARAM, POSITION, SUBGAUSSIAN, BaseValue, Dependence,
                    Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, mapped_parameter,
                    param_along, passes, per_entry_support, refuse_unknown_gain, rescaled,
                    sign_symmetric_draw, unit_start, unknown_value, NONNEGATIVE,
@@ -114,9 +114,6 @@ class Gain(BaseValue, Primitive):
 
     def gradient_support(self, op):
         return per_entry_support(op)
-
-    def hidden_after(self, op, hidden):
-        return NARROWED if hidden == ZERO else None     # 0 g = 0 for a finite gain, as is w 0; -inf g has g's sign
 
     def carried(self, op):
         return op.inputs

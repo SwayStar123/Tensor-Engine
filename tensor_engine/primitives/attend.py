@@ -24,7 +24,7 @@ from . import softmax
 from ..defn import term
 from ..defn.key_sum import grows_apart, score_sizes
 from ..defn.laws import row_note
-from .base import (MAPS, RELEASED, ZERO, ConvexRead, Dependence, Primitive, Sums,
+from .base import (MAPS, ZERO, Dependence, Primitive, Sums,
                    UnsupportedFirstStepError, count_attrs, first_step_keys, rescaled, weights_logits)
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, row_law, visible_rows)
 
@@ -86,12 +86,6 @@ class Attend(Primitive):
     def multiplicative_inputs(self, op):
         return ((1, 0),)
 
-    def convex_read(self, op, t, weights):
-        probs, values = op.inputs
-        if weights and t is probs and t is not values:
-            return ConvexRead(weights=True, key_counts=(op.attrs["keys"],), values=values)
-        return None
-
     def overlap_carry(self, op, i):
         # the counts its rules sum over: `softmax.VISIBLE`, `softmax.ATTENDING`, `SUMMED`
         counts = (op.attrs["keys"], op.attrs["queries"], op.output.size - op.inputs[0].size)
@@ -150,9 +144,6 @@ class Attend(Primitive):
         reads_logits=True)
     # the averaging's claims (`averaging`)
     claims = rule_set.claims() + ("ATTENTION_VALUE_WEIGHT_GRADIENT", "ATTENTION_AVERAGE_ENERGY")
-
-    def hidden_after(self, op, hidden):
-        return RELEASED if hidden == ZERO else None     # the weights are summed over the keys: no key axis is left
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})  # sum_k p_k v_k: bilinear

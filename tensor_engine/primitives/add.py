@@ -1,7 +1,6 @@
 """add: a + b of two activations with the same dims."""
 from __future__ import annotations
 
-from dataclasses import replace
 
 from .. import provenance, rulelang
 from ..capture import join_scaled, leading_indices
@@ -9,10 +8,8 @@ from ..defn import pointwise, term
 from ..graph import Graph, Tensor
 from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import (AT_LEAST, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
-                   SHIFTS, ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, equal, heavier,
-                   passes, released_zeros_stated, rescaled, same_axes, scaled_tail, union_restrictions,
-                   visible_keys, zero_write, NONPOSITIVE, entry_ceiling, entry_floor)
+from .base import (AT_LEAST, EXACT, FEATURES, NONNEGATIVE, POSITIVE, SHIFTS, BaseValue, Dependence, InitRows, Primitive,
+                   Sums, centred_write, equal, heavier, passes, rescaled, same_axes, scaled_tail, zero_write, NONPOSITIVE)
 
 
 class Add(BaseValue, InitRows, Primitive):
@@ -83,22 +80,6 @@ class Add(BaseValue, InitRows, Primitive):
         "add", forward=claim("ADD_FORWARD", a=X, b=Input(1)), delta=present("ADD_BOUND", a=DX, b=Change(1)),
         backward=(claim("ADD_BACKWARD", g=G), claim("ADD_BACKWARD", g=G)))
     claims = rule_set.claims()
-
-    stated = released_zeros_stated
-
-    def hidden_after(self, op, hidden):
-        return KEPT if hidden == MASKED else RELEASED       # -inf + y = -inf for a finite y; 0 + y is not 0 (stated)
-
-    def visible_keys(self, op):
-        # weights zero outside their keys sum to weights zero outside the union: as many keys as the larger part; a
-        # row shows a key where any part's does only if the parts share a sign (else visible weights may cancel)
-        parts = [visible_keys(t) for t in op.inputs]
-        if not all(r is not None and r.hidden == ZERO for r in parts):
-            return super().visible_keys(op)
-        union = union_restrictions(parts, ZERO, True)
-        signed = (all(entry_floor(t) in (POSITIVE, NONNEGATIVE) for t in op.inputs)
-                  or all(entry_ceiling(t) == NONPOSITIVE for t in op.inputs))
-        return union if signed or union.pairs is None else replace(union, empty=True)
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 0}, equal(0, 1))

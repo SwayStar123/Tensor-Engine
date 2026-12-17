@@ -81,7 +81,7 @@ from ..defn import contractions, memo, pointwise, term
 from ..defn.memo import term_for
 from ..defn.surface import Surface, trace as traced_call
 from ..index_maps import POSITION_WISE, IndexMap, position_map, unknown
-from ..defn.keys import keys as derived_keys, propagate as propagate_keys
+from ..defn.keys import keys as derived_keys, propagate as propagate_keys, union_empty
 from ..defn.scalar import affine as affine_term, divisor, jet, lower, scalar, uniform
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
@@ -660,7 +660,8 @@ class Primitive:
         applies are `Regime` effects of its rule set.
         Top: no diagnostic read."""
         from ..defn.key_sum import diagnostics
-        return diagnostics(op) if contractions.pairs(term_for(self, op)).weights else ()
+        slots = contractions.pairs(term_for(self, op)).weights
+        return diagnostics(op, slots[0]) if slots else ()
 
     def issues(self, op: Op, assumptions: Assumptions) -> tuple[str, ...]:
         """Diagnostics of this op that depend on its graph and the resolved ``assumptions`` alone, reported once per
@@ -692,7 +693,16 @@ class Primitive:
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         """The assumptions this op's rules make (reported by `Derivation.stated`): `own_stated`, each with its
         remainder beside it (`assumptions.beside`)."""
-        return beside(self.own_stated(op, assumptions))
+        items = self.own_stated(op, assumptions)
+        defn = term_for(self, op)
+        if defn is not None and isinstance(defn.out, term.Co) and defn.out.fn == "add":
+            if any(isinstance(t, term.Buf) for t in term.walk(defn.out)):
+                items += loaded_table_stated(self, op)
+            if (self.hidden_after(op, ZERO) == RELEASED and (op.param is not None or len(op.inputs) > 1)
+                    and any((r := visible_keys(t)) is not None and r.hidden == ZERO for t in op.inputs)
+                    and visible_keys(op.output) is None):
+                items += (SHIFTED_ZEROS,)
+        return beside(items)
 
     def own_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         """``assumes`` and `coupled_examples`, or fewer or more when they depend on the op's attributes (a variant of
@@ -1396,13 +1406,22 @@ class Primitive:
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose (query, key) pairs the output carries, including pairs it broadcasts."""
         defn = term_for(self, op)
-        if defn is not None and (inputs := derived_keys(op, defn).inputs):
-            return inputs
+        if defn is not None:
+            if joined := _join_axis(defn.out):
+                return tuple(range(len(op.inputs))) if joined.sort != term.FEATURE else ()
+            if inputs := contractions.pairs(defn).carried or derived_keys(op, defn).inputs:
+                return inputs
         passes = self.elementwise(op) or self.hidden_after(op, ZERO) in (KEPT, NARROWED)
         return tuple(range(len(op.inputs))) if passes else ()
 
     def pair_pullback_inputs(self, op: Op) -> tuple[int, ...]:
         """The pair inputs to which the output's restriction can be pulled back unchanged."""
+        defn = term_for(self, op)
+        if carried := contractions.pairs(defn).carried:
+            maps = self.index_map(op)
+            # Broadcast extents are graph facts; a physical permutation can move the two axes independently.
+            return tuple(i for i in carried if maps.pairs and maps.inputs[i].kind == maps.inputs[i].keys == "identity"
+                         and _same_pairs(defn.out, i))
         return self.pair_inputs(op)
 
     def key_inputs(self, op: Op) -> tuple[int, ...]:
@@ -1428,6 +1447,13 @@ class Primitive:
         defn = term_for(self, op)
         return () if defn is None else _reads(op, defn).key_consumed
 
+    @staticmethod
+    def own_position(op: Op) -> bool | None:
+        """Whether the mask includes the diagonal, conditional on matching extents."""
+        from . import of
+        defn = term_for(of(op), op)
+        return None if defn is None else derived_keys(op, defn).diagonal
+
     def pair_restriction(self, op: Op) -> KeyRestriction | None:
         """The pairs the op itself restricts a read of its output to (a key mask's), None: it restricts none."""
         defn = term_for(self, op)
@@ -1436,9 +1462,11 @@ class Primitive:
         view = derived_keys(op, defn)
         if view.kind == "mask":
             x = op.inputs[view.inputs[0]]
-            read = derived_keys(op, defn, own_pairs(x), visible_keys(x))
+            axes = op.attrs.get("score_axes")
+            matched = axes is not None and axes[0] == axes[1] and own_pairs(x)
+            read = derived_keys(op, defn, matched, visible_keys(x))
             pairs = PairCounts(read.count, read.queries, op.attrs.get("given", (False, False)))
-            return KeyRestriction(pairs, MASKED, empty=read.empty)
+            return KeyRestriction(pairs, MASKED, empty=read.empty, diagonal=not read.empty and read.diagonal is True)
         if view.kind == "unknown" and any(l.sort == term.KEY for l in defn.out.labels):
             why = "key projection unavailable" if core.available() else core.UNAVAILABLE.name
             return KeyRestriction(None, MASKED, why, empty=True)
@@ -1449,7 +1477,11 @@ class Primitive:
         if self.contracts_pairs(op):
             return key_position_count(op)
         defn = term_for(self, op)
-        return None if defn is None else derived_keys(op, defn).cap
+        if defn is None:
+            return None
+        view = derived_keys(op, defn)
+        support = self.index_map(op).mask if view.kind == "mask" else None
+        return 1 if support is not None and support.singleton else view.cap
 
     def convex_read(self, op: Op, t: Tensor, weights: bool) -> ConvexRead | None:
         """Carry re-selection through scores, a normalizer with a finite slot, or a weighted sum.
@@ -1458,6 +1490,8 @@ class Primitive:
         if defn is None:
             return None
         view = derived_keys(op, defn)
+        if not weights and (axis := _join_axis(defn.out)) and axis.sort == term.KEY:
+            return ConvexRead(False)
         if not view.read or t is not op.inputs[view.read[0]]:
             return None
         if not weights and len(view.read) == 1:
@@ -1494,7 +1528,16 @@ class Primitive:
                 return self.pair_restriction(op)
             if view.kind == "weights":
                 return KeyRestriction(PairCounts(view.count, view.queries), ZERO, empty=view.empty)
-        found = [(r, self.hidden_after(op, r.hidden)) for r in (visible_keys(t) for t in op.inputs) if r is not None]
+        parts = [visible_keys(t) for t in op.inputs]
+        if not any(parts):
+            return None
+        if defn is not None:
+            if axis := _join_axis(defn.out):
+                return _joined_keys(op, parts, axis)
+            if derived_keys(op, defn).addition and all(r and r.hidden == ZERO for r in parts):
+                signs = [(entry_floor(t) is not None, entry_ceiling(t) is not None) for t in op.inputs]
+                return union_restrictions(parts, ZERO, True, signs)
+        found = [(r, self.hidden_after(op, r.hidden)) for r in parts if r is not None]
         if defn is not None and core.available():
             return propagate_keys(op, found)
         lost = [r for r, state in found if state is None]
@@ -2913,12 +2956,6 @@ def fixed_alike(op: Op, axis: str) -> bool:
     return all(bool((table == table.narrow(k, 0, 1)).all()) for k in along)
 
 
-def released_zeros_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
-    """`Primitive.stated` of an op that shifts zero attention weights off zero (`Primitive.hidden_after` RELEASED)."""
-    shifted = any((r := visible_keys(t)) is not None and r.hidden == ZERO for t in op.inputs)
-    return (SHIFTED_ZEROS,) if shifted and visible_keys(op.output) is None else ()
-
-
 def loaded_table_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
     """`Primitive.stated` of an op that may read a module buffer loaded at each scale."""
     return (LOADED_TABLE_ENTRIES,) if "buffer" in op.attrs else ()
@@ -2933,12 +2970,6 @@ def loaded_table_tail(self, op: Op, tails) -> Tail | None:
 
 _VISIBLE: contextvars.ContextVar = contextvars.ContextVar("visible_keys", default=None)
 _PAIR_LAYOUT: contextvars.ContextVar = contextvars.ContextVar("pair_layout", default=None)
-
-
-def emptied_rows(op: Op) -> bool:
-    """Whether a row of ``op``'s scores input may show no key (`KeyRestriction.empty`): its weights' rows then may too."""
-    shown = visible_keys(op.inputs[0])
-    return shown is not None and shown.empty
 
 
 def own_pairs(t) -> bool:
@@ -3215,7 +3246,31 @@ def _largest_pair_counts(counts: list[PairCounts]) -> PairCounts:
     return PairCounts(mono_max([p.keys for p in counts]), None if None in queries else mono_max(queries))
 
 
-def union_restrictions(parts: list[KeyRestriction], hidden: str, along_keys: bool) -> KeyRestriction:
+def _join_axis(out):
+    return out.ix.out if isinstance(out, term.Move) and isinstance(out.ix, term.Cat) else None
+
+
+def _same_pairs(out, index):
+    source = next(t for t in term.walk(out) if isinstance(t, term.Input) and t.index == index)
+    return all(source.labels.index(l) == j for j, l in enumerate(out.labels)
+               if l.sort in (term.POSITION, term.KEY))
+
+
+def _joined_keys(op, parts, axis):
+    restricted = [r for r in parts if r is not None]
+    hidden = min((r.hidden for r in restricted), key=lambda h: h != MASKED)
+    if axis.sort in (term.POSITION, term.KEY) and all(r.hidden == hidden for r in restricted):
+        plain = [contracted_pairs(x) for x, r in zip(op.inputs, parts) if r is None]
+        if plain and hidden == ZERO:
+            return None
+        if None not in plain:
+            return union_restrictions(restricted + [KeyRestriction(p, hidden) for p in plain], hidden,
+                                      axis.sort == term.KEY)
+    return KeyRestriction(None, hidden, f"{op.kind} {op.output.name} joins {HELD[hidden]} with other parts along "
+                                        f"{op.attrs.get('along', axis.sort)}")
+
+
+def union_restrictions(parts: list[KeyRestriction], hidden: str, along_keys: bool, signs=()) -> KeyRestriction:
     """The restriction of weights summed or joined along keys (``along_keys``, else joined along queries) from
     restricted ``parts`` held at ``hidden``: as many keys (and queries) as the largest part, to leading order (an
     underived part's restriction stands); a row is empty when every part's may be (along keys) or any part's (queries)."""
@@ -3226,7 +3281,7 @@ def union_restrictions(parts: list[KeyRestriction], hidden: str, along_keys: boo
     if not is_mono(union.keys) or union.queries is not None and not is_mono(union.queries):
         return KeyRestriction(None, hidden, f"the joined parts' pair counts {[r.pairs for r in parts]} grow "
                                             "differently by direction")
-    return KeyRestriction(union, hidden, empty=(all if along_keys else any)(r.empty for r in parts))
+    return KeyRestriction(union, hidden, empty=union_empty(parts, along_keys, signs))
 
 
 def _reached(t):

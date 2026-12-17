@@ -25,7 +25,7 @@ from torch import nn
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, parameterize, rules, validate
 from tensor_engine.primitives import of
-from tensor_engine.primitives.base import KEPT, MASKED, NARROWED, ZERO, KeyRestriction
+from tensor_engine.primitives.base import KEPT, MASKED, ZERO, KeyRestriction
 from tensor_engine.primitives.keymask import (RESELECTION_UPPER_BOUND, RESELECTION_VALUE_SCALE, SELECTION_FIXED,
                                               TYPICAL_MASK_COUNTS, Visibility, keymask, objective, visible)
 from tensor_engine.primitives.pool import pool
@@ -1090,37 +1090,26 @@ def test_masked_logits_concatenated_with_other_parts_are_not_derived():
     assert restriction.keys is None and restriction.hidden == MASKED
 
 
-def test_only_a_positive_recorded_scaling_keeps_a_restriction():
-    g, ops = _keymask_graph("window")
-    scale = g.scale(ops["masked"].output, Mono(), "scaled").producer
-    keeps = lambda: of(scale).hidden_after(scale, MASKED) == KEPT    # noqa: E731
-    assert keeps()
-    scale.attrs["base_factor"] = -1.0                       # -inf becomes +inf: no restriction is claimed
-    assert not keeps()
-    scale.attrs["base_factor"] = 1.0
-    scale.attrs["table_value"] = [[0.5, 2.0]]
-    assert keeps()
-    scale.attrs["table_value"] = [[0.5, 0.0]]
-    assert not keeps()
-    del scale.attrs["table_value"]
-    scale.attrs["buffer"] = "factors"                       # a buffer's entries (and signs) are not recorded
-    assert not keeps()
-
-
-def test_a_finite_recorded_scaling_holds_zero_weights_and_a_zero_one_narrows_them():
+def test_hidden_transfer_uses_the_executed_product_and_divisor():
+    """Gain.Valid.compose and gain_action_sound cover the sign cases; check the table and factor wiring."""
     g, masked, _, _, _ = _window_graph()
-    scale = g.scale(g.softmax(masked, "window", mask="none"), Mono(), "scaled").producer
-    after = lambda: of(scale).hidden_after(scale, ZERO)      # noqa: E731
-    scale.attrs["base_factor"] = -1.0                       # 0 times a finite factor of either sign stays 0
-    assert after() == KEPT
-    scale.attrs["table_value"] = [[0.5, 0.0]]               # a zero factor holds the zeros and may zero others
-    assert after() == NARROWED
-    del scale.attrs["table_value"]
-    scale.attrs["base_factor"] = float("inf")               # 0 inf is NaN
-    assert after() is None
-    scale.attrs["base_factor"] = 1.0
-    scale.attrs["table_value"] = [[0.5, float("nan")]]
-    assert after() is None
+    scale = g.scale(masked, Mono(), "scaled", base_factor=-1.).producer
+    ctx = SimpleNamespace(dtype=DT, factor=lambda op: op.attrs["base_factor"])
+    scale.attrs["table_value"] = [-2.]
+    p = of(scale)
+    data = torch.tensor([float("-inf"), 0., 1.], dtype=DT)
+    assert p.hidden_after(scale, MASKED) == p.hidden_after(scale, ZERO) == KEPT
+    assert torch.equal(p.run(scale, [data], None, ctx), 2 * data)
+    scale.attrs.update(table_value=[0.], table_divide=True)
+    assert p.hidden_after(scale, ZERO) is None and p.run(scale, [data], None, ctx)[1].isnan()
+
+
+def test_a_sink_can_leave_no_ordinary_weight_even_with_a_visible_key():
+    g, masked, _, _, _ = _window_graph()
+    op = g.sink_softmax(masked, "p").producer
+    row = torch.tensor([[[[0.], [float("-inf")]]]])
+    assert not of(op).run(op, [row], torch.tensor([1000.]), None).any()
+    assert of(op).visible_keys(op).empty
 
 
 def test_a_score_bias_refuses_scores_in_a_physical_layout():

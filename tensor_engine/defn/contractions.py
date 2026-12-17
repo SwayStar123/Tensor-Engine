@@ -3,9 +3,9 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-from .memo import fact
 from ..graph import Dim
 from . import term
+from .memo import fact
 
 
 def contracts(t: term.Term) -> bool:
@@ -98,24 +98,26 @@ def pairs(defn):
     if defn is None:
         return Pairs()
     out = defn.out
-    if isinstance(out, term.Co) and out.fn == "mul" and isinstance(out.args[-1], term.Fac):
+    scaled = isinstance(out, term.Co) and out.fn == "mul" and isinstance(out.args[-1], term.Fac)
+    if scaled:
         out = out.args[0]
     if not isinstance(out, term.Ein) or len(out.args) != 2 or not all(isinstance(a, term.Input) for a in out.args):
         return Pairs()
     a, b = out.args
     shared = tuple(l.dim for l in a.labels if l.sort == term.FEATURE and l in b.labels and l in out.labels)
-    keys = [k for k in (*a.labels, *b.labels) if k.sort == term.KEY]
-    if not keys:
+    keys = {k for k in (*a.labels, *b.labels) if k.sort == term.KEY}
+    if len(keys) != 1:
         return Pairs()
-    k = keys[0]
+    k, = keys
     if k not in out.labels:
         from .key_sum import over_keys
-        if over_keys(out, a, b):
+        if not scaled and over_keys(out, a, b, secondary=True):
             return Pairs(weights=(a.index, b.index), heads=((b.index, shared),) if shared else ())
         return Pairs()
     query = next((q for q in out.labels if q.sort == term.POSITION), None)
     if query is None:
         return Pairs()
-    if query in a.labels and k not in a.labels and k in b.labels and query not in b.labels:
+    if (query in a.labels and k not in a.labels and k in b.labels and query not in b.labels
+            and tuple(l for l in a.labels if l != query) == tuple(l for l in b.labels if l != k)):
         return Pairs(scores=True, heads=tuple((x.index, shared) for x in out.args) if shared else ())
     return Pairs(carried=tuple(x.index for x in out.args if query in x.labels and k in x.labels))

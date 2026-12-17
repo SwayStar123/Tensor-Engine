@@ -12,14 +12,15 @@ from . import term
 from .rules import Transfer
 
 
-def over_keys(out, p, v):
+def over_keys(out, p, v, *, secondary=False):
     """p[b,q,k,h] v[b,k,h,d] -> y[b,q,h,d], with h and d possibly empty."""
     if len(p.labels) < 3:
         return False
     b, q, k, *heads = p.labels
     return ((b.sort, q.sort, k.sort) == (term.BATCH, term.POSITION, term.KEY)
             and v.labels[:2 + len(heads)] == (b, k, *heads) and out.labels == (b, q, *v.labels[2:])
-            and all(lab.sort == term.FEATURE for lab in v.labels[2:]))
+            and all(l.sort == term.FEATURE or secondary and l.sort == term.POSITION and l in heads
+                    for l in v.labels[2:]))
 
 
 def grows_apart(grows, fixed) -> bool:
@@ -39,9 +40,9 @@ VALUES_COMMON = common_part(softmax.VISIBLE, Str("value_independence"))     # th
 OVERLAP_COMMON = Scale("EQUICORRELATED_SUM", "effective", Var("across_effective_count"), term=0)
 
 
-def score_sizes(op):
+def score_sizes(op, slot=0):
     """(scores, contracted sizes, retained size) when the scores are contractions behind a softmax, else None."""
-    normaliser = softmax.softmax_of(op.inputs[0])
+    normaliser = softmax.softmax_of(op.inputs[slot])
     if normaliser is None:
         return None
     scores = normaliser.inputs[0]
@@ -84,10 +85,10 @@ def key_sum(p, v):
     return Transfer(value, change, pull, (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS), stated=_stated, reads_logits=True)
 
 
-def diagnostics(op):
+def diagnostics(op, slot):
     from ..assumptions import ALIGNED_HEAD_CHANGE
     from ..primitives.base import RegimeRead
-    sizes = score_sizes(op)
+    sizes = score_sizes(op, slot)
     if sizes is None or not any(grows_apart(c, sizes[2]) for c in sizes[1]):
         return ()
     return (RegimeRead(None, "head-specific score part", False, assumes=(ALIGNED_HEAD_CHANGE,),

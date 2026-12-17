@@ -266,17 +266,6 @@ class Mix(BaseValue, Primitive):
         return IndexMap((Map(), Map(passes=True)), None, pairs=op.attrs["preserves_value_pairs"],
                         origins=(0, 1))
 
-    def pair_inputs(self, op):
-        if op.attrs.get("keys") is None:
-            return super().pair_inputs(op)
-        return (1,)
-
-    def pair_pullback_inputs(self, op):
-        if op.attrs.get("keys") is None:
-            return super().pair_pullback_inputs(op)
-        values = self.index_map(op).inputs[1]
-        return (1,) if op.attrs["preserves_value_pairs"] and values.kind == values.keys == "identity" else ()
-
     def sum_rule(self, op, d):
         """sum_i w_i x_i over the summed dims (`product_sum`; orthogonal terms at init unless provenance finds them
         coherent); backward, the weights' sum_r g_r x_r over the values' other coordinates (and the keys) and the

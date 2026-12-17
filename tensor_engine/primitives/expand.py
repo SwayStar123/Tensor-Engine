@@ -18,7 +18,7 @@ from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
-from .base import (ANY, FEATURES, KEPT, MOVES_COORDINATES, SHIFTS, Accumulation, BaseValue, Dependence,
+from .base import (ANY, FEATURES, MOVES_COORDINATES, SHIFTS, Accumulation, BaseValue, Dependence,
                    Primitive, Sums, UnsupportedFirstStepError, backward_coherence, own_first, passes, rescaled)
 from .dependence import Gather
 
@@ -101,9 +101,6 @@ class Expand(BaseValue, Gather, Primitive):
         # one; with one input entry per position every change is one
         single = FEATURES in out and all(d.extent == 1 for d in op.inputs[0].dims)
         return [passes(out, SHIFTS | {FEATURES}) | ({ANY} if single else set())]
-
-    def hidden_after(self, op, hidden):
-        return KEPT                         # copies feature entries only: each (query, key) keeps its entries
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # copies
