@@ -383,7 +383,6 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.gateFresh_refuses
 #print axioms Expr.leaves_mono
 #print axioms Expr.gauss_mono
-#print axioms Expr.reluAll_and
 #print axioms Expr.reluAll_of_vjpFree
 #print axioms Prog.reluAll_iff
 #print axioms Prog.kinkFree_iff
@@ -410,7 +409,14 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.pivotStar_zero
 #print axioms Prog.zero_phi
 #print axioms Tape.empPivot_zero
-#print axioms trainCheck_zero
+#print axioms Spec.rows_zeroed
+#print axioms Prog.Good.mat_lt
+#print axioms Prog.train_live
+#print axioms Prog.train_zero
+#print axioms Prog.train_start
+#print axioms Prog.trained_zero
+#print axioms Prog.fwd_scale
+#print axioms Prog.ae_not_kinked0
 #print axioms Prog.atInit_nil
 #print axioms Prog.atInit_instr
 #print axioms Prog.atInit_find

@@ -305,10 +305,10 @@ theorem Prog.ro_lt_vectors {p : Prog} {μ : Model} {r : ℕ} (hr : r < μ.dOut) 
   omega
 
 /-- Matrices: the program's square ones, one per initial vector, and the moment stages' one. -/
-def Prog.matrices : ℕ := (p.tape μ.dOut).mats + 1
+def Prog.matrices : ℕ := p.mats.length + (p.vecs.length + μ.dOut) + 1
 
 /-- The program as a NETSOR⊤+ layout. -/
-def Prog.denote : Spec (p.matrices μ) := (p.tape μ.dOut).denote μ
+def Prog.denote (p : Prog) (z : ℕ → Bool) (μ : Model) : Spec (p.matrices μ) := (p.tape z μ.dOut).denote μ
 
 /-- `e` read at moments `m` and row `u`. -/
 def Prog.rowMap (e : Expr) {k a : ℕ} (m : Fin a → ℝ) (u : Fin k → ℝ) : ℝ :=
@@ -326,18 +326,18 @@ theorem Prog.rowMap_seed {k a : ℕ} (m : Fin a → ℝ) (u : Fin k → ℝ) : p
 /-- No map the program reads hits a relu VJP's kink under the limit law: its tape's terms and each row at the horizon.
 -/
 def Prog.NoKink : Prop :=
-  (p.tape μ.dOut).NoKink μ ∧ ∀ r ∈ p.rows, ∀ᵐ ξ ∂(stdPi (p.denote μ).K), ¬ (p.lower μ.dOut r.expr).Kinked μ
-    (coord ((p.denote μ).row (p.denote μ).K ξ)) (coord fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).mstar b) 0
+  (p.tape p.zeroVec μ.dOut).NoKink μ ∧ ∀ r ∈ p.rows, ∀ᵐ ξ ∂(stdPi (p.denote p.zeroVec μ).K), ¬ (p.lower μ.dOut r.expr).Kinked μ
+    (coord ((p.denote p.zeroVec μ).row (p.denote p.zeroVec μ).K ξ)) (coord fun b : Fin ((p.denote p.zeroVec μ).K + 1) => (p.denote p.zeroVec μ).mstar b) 0
 
-theorem Prog.stage_instr (hF : p.forward ≤ p.instrs.length) {k : ℕ} {i : Instr} (hk : p.instrs[k]? = some i) :
-    (p.tape μ.dOut).stages[p.gStage μ.dOut k]? = some (if i.mom then Stage.mom (p.mats.length + p.vectors μ)
+theorem Prog.stage_instr {z : ℕ → Bool} (hF : p.forward ≤ p.instrs.length) {k : ℕ} {i : Instr} (hk : p.instrs[k]? = some i) :
+    (p.tape z μ.dOut).stages[p.gStage μ.dOut k]? = some (if i.mom then Stage.mom (p.mats.length + p.vectors μ)
       (p.lower μ.dOut i.input) else .gvar i.mat i.tr i.scale (p.lower μ.dOut i.input)) := by
   have hkl := (List.getElem?_eq_some_iff.1 hk).1
   simp only [Prog.tape, Prog.gStage, Prog.vectors]
   by_cases hkF : k < p.forward
   · rw [ite_eq_left hkF, List.append_assoc, List.append_assoc, List.getElem?_append_right (by simp),
       List.getElem?_append_left (by simp <;> omega)]
-    simp [List.getElem?_take, hkF, hk]
+    simp [hkF, hk]
   · rw [ite_eq_right hkF, List.getElem?_append_right (by simp <;> omega)]
     simp only [List.length_append, List.length_map, List.length_range, List.length_take, List.getElem?_map,
       List.getElem?_drop]
@@ -345,20 +345,20 @@ theorem Prog.stage_instr (hF : p.forward ≤ p.instrs.length) {k : ℕ} {i : Ins
       p.instrs.length + μ.dOut)) = k by omega, hk]
     rfl
 
-theorem Prog.stage_gvar (hF : p.forward ≤ p.instrs.length) {k : ℕ} {i : Instr} (hk : p.instrs[k]? = some i)
+theorem Prog.stage_gvar {z : ℕ → Bool} (hF : p.forward ≤ p.instrs.length) {k : ℕ} {i : Instr} (hk : p.instrs[k]? = some i)
     (hm : i.mom = false) :
-    (p.tape μ.dOut).stages[p.gStage μ.dOut k]? = some (.gvar i.mat i.tr i.scale (p.lower μ.dOut i.input)) := by
+    (p.tape z μ.dOut).stages[p.gStage μ.dOut k]? = some (.gvar i.mat i.tr i.scale (p.lower μ.dOut i.input)) := by
   rw [Prog.stage_instr μ p hF hk, hm]
   rfl
 
-theorem Prog.stage_mom (hF : p.forward ≤ p.instrs.length) {k : ℕ} {i : Instr} (hk : p.instrs[k]? = some i)
+theorem Prog.stage_mom {z : ℕ → Bool} (hF : p.forward ≤ p.instrs.length) {k : ℕ} {i : Instr} (hk : p.instrs[k]? = some i)
     (hm : i.mom = true) :
-    (p.tape μ.dOut).stages[p.gStage μ.dOut k]? = some (.mom (p.mats.length + p.vectors μ) (p.lower μ.dOut i.input)) := by
+    (p.tape z μ.dOut).stages[p.gStage μ.dOut k]? = some (.mom (p.mats.length + p.vectors μ) (p.lower μ.dOut i.input)) := by
   rw [Prog.stage_instr μ p hF hk, hm]
   rfl
 
-theorem Prog.stage_y {r : ℕ} (hr : r < μ.dOut) (hF : p.forward ≤ p.instrs.length) :
-    (p.tape μ.dOut).stages[p.yStage μ.dOut r]? = some (.mom (p.mats.length + p.vectors μ)
+theorem Prog.stage_y {z : ℕ → Bool} {r : ℕ} (hr : r < μ.dOut) (hF : p.forward ≤ p.instrs.length) :
+    (p.tape z μ.dOut).stages[p.yStage μ.dOut r]? = some (.mom (p.mats.length + p.vectors μ)
       (.mul (.row (p.vecs.length + r)) (p.lower μ.dOut p.readout))) := by
   simp only [Prog.tape, Prog.yStage, Prog.vectors]
   rw [List.getElem?_append_left (by simp <;> omega), List.getElem?_append_right (by simp <;> omega)]
@@ -371,24 +371,25 @@ section Layout
 
 variable {p} (d : ℕ)
 
-theorem Prog.tape_length (hF : p.forward ≤ p.instrs.length) :
-    (p.tape d).stages.length = p.vecs.length + d + p.instrs.length + d := by
+theorem Prog.tape_length {z : ℕ → Bool} (hF : p.forward ≤ p.instrs.length) :
+    (p.tape z d).stages.length = p.vecs.length + d + p.instrs.length + d := by
   simp only [Prog.tape, List.length_append, List.length_map, List.length_range, List.length_take, List.length_drop]
   omega
 
-theorem Prog.stage_vecs {a : ℕ} (ha : a < p.vecs.length + d) : (p.tape d).stages[a]? = some (p.vecStage a) := by
+theorem Prog.stage_vecs {z : ℕ → Bool} {a : ℕ} (ha : a < p.vecs.length + d) :
+    (p.tape z d).stages[a]? = some (p.vecStage z a) := by
   simp only [Prog.tape, List.append_assoc]
   rw [List.getElem?_append_left (by simpa using ha)]
   simp [List.getElem?_range ha]
 
-theorem Prog.stage_vec {a : ℕ} (ha : a < p.vecs.length + d) (hz : p.zeroVec a = false) :
-    (p.tape d).stages[a]? = some (.vec (p.mats.length + a)) := by
+theorem Prog.stage_vec {z : ℕ → Bool} {a : ℕ} (ha : a < p.vecs.length + d) (hz : z a = false) :
+    (p.tape z d).stages[a]? = some (.vec (p.mats.length + a)) := by
   rw [p.stage_vecs d ha, Prog.vecStage, hz]
   rfl
 
 /-- A zero initial vector's stage: its matrix applied to 0. -/
-theorem Prog.stage_zero {a : ℕ} (ha : a < p.vecs.length + d) (hz : p.zeroVec a = true) :
-    (p.tape d).stages[a]? = some (.gvar (p.mats.length + a) false 0 (.lit 0)) := by
+theorem Prog.stage_zero {z : ℕ → Bool} {a : ℕ} (ha : a < p.vecs.length + d) (hz : z a = true) :
+    (p.tape z d).stages[a]? = some (.gvar (p.mats.length + a) false 0 (.lit 0)) := by
   rw [p.stage_vecs d ha, Prog.vecStage, hz]
   rfl
 
@@ -506,33 +507,30 @@ theorem Expr.zfree_init (z : ℕ → Bool) : ∀ e : Expr, (e.init z).ZFree z
   | .vjp _ a b => ⟨Expr.zfree_init z a, Expr.zfree_init z b⟩
   | .g _ | .v _ | .c _ | .seed | .lit _ | .mom _ => trivial
 
-theorem Expr.zfree_nil {z : ℕ → Bool} (hz : ∀ i, z i = false) (e : Expr) : e.ZFree z :=
-  Expr.init_id hz e ▸ Expr.zfree_init z e
-
 end Init
 
 variable {p μ}
 
 /-- The denoted program is in the master theorem's class. -/
 theorem Prog.classALoc (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) (hk : p.NoKink μ) :
-    ClassALoc (p.denote μ) :=
+    ClassALoc (p.denote p.zeroVec μ) :=
   Tape.classALoc hℓ hk.1
 
 /-- **The master theorem for a compiled program**: under the pivot premise, `NoKink` and continuity of ℓ' (`μ.loss`),
     the cross-moment of any two compiled rows at the horizon converges, at rate ideal `I`, to its limit's. -/
 theorem Prog.rows_converge {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
     (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) (hk : p.NoKink μ)
-    (hP : (p.denote μ).pivots I (p.denote μ).K) {r₁ r₂ : Row} (h₁ : r₁ ∈ p.rows) (h₂ : r₂ ∈ p.rows) :
+    (hP : (p.denote p.zeroVec μ).pivots I (p.denote p.zeroVec μ).K) {r₁ r₂ : Row} (h₁ : r₁ ∈ p.rows) (h₂ : r₂ ∈ p.rows) :
     CvI I (matsLaw (p.matrices μ))
-      (fun n W => (∑ i, p.rowMap μ r₁.expr (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).moment (p.denote μ).K b n
+      (fun n W => (∑ i, p.rowMap μ r₁.expr (fun b : Fin ((p.denote p.zeroVec μ).K + 1) => (p.denote p.zeroVec μ).moment (p.denote p.zeroVec μ).K b n
           W)
-        ((p.denote μ).rows (p.denote μ).K n W i) *
-        p.rowMap μ r₂.expr (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).moment (p.denote μ).K b n W)
-        ((p.denote μ).rows (p.denote μ).K n W i)) / n)
-      (∫ ξ, p.rowMap μ r₁.expr (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).mstar b)
-        ((p.denote μ).row (p.denote μ).K ξ) *
-        p.rowMap μ r₂.expr (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).mstar b)
-        ((p.denote μ).row (p.denote μ).K ξ) ∂(stdPi (p.denote μ).K)) :=
+        ((p.denote p.zeroVec μ).rows (p.denote p.zeroVec μ).K n W i) *
+        p.rowMap μ r₂.expr (fun b : Fin ((p.denote p.zeroVec μ).K + 1) => (p.denote p.zeroVec μ).moment (p.denote p.zeroVec μ).K b n W)
+        ((p.denote p.zeroVec μ).rows (p.denote p.zeroVec μ).K n W i)) / n)
+      (∫ ξ, p.rowMap μ r₁.expr (fun b : Fin ((p.denote p.zeroVec μ).K + 1) => (p.denote p.zeroVec μ).mstar b)
+        ((p.denote p.zeroVec μ).row (p.denote p.zeroVec μ).K ξ) *
+        p.rowMap μ r₂.expr (fun b : Fin ((p.denote p.zeroVec μ).K + 1) => (p.denote p.zeroVec μ).mstar b)
+        ((p.denote p.zeroVec μ).row (p.denote p.zeroVec μ).K ξ) ∂(stdPi (p.denote p.zeroVec μ).K)) :=
   Tape.converge hI hℓ hk.1 hP _ _ (hk.2 r₁ h₁) (hk.2 r₂ h₂)
 
 theorem Prog.plain_instr {p : Prog} (h : p.plain = true) {k : ℕ} {i : Instr} (hk : p.instrs[k]? = some i) :
