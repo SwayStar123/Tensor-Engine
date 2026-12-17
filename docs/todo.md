@@ -58,8 +58,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - `combine` keeps a floor through `add`/`cat` when one operand is raw: keep it only when the other is fixed.
       The `signals_sound` floor statement is provenance only; the drop rule is guarded by a test alone.
     - Without the core, contract's key view refuses every attention model (naming the core): narrow it to plain rows.
-    - Grouped and score_bias keep hand `predict`/`sum_rule`: the term reading refuses (no grouped law; a gradient read
-      through score_bias's Pred table).
+    - `constants` (41 kinds): claimed by H3 (2026-12-16; the plan gave it to H1), constant propagation through the
+      term after `predict`.
+    - score_bias keeps hand `predict`/`sum_rule` (a read through its Pred table); grouped keeps `sum_rule`.
+    - `predict` left (19). Notes the evaluator does not propagate: concat, depth_push/read/stack, keymask,
+      softmax, sink_softmax. A zero-filled `Aff` window read in full: shortconv, unfold. Derived refuses but
+      `required_rules` wants a value: position_reduce, scan, spatial_pool, spatial_transform. No law: norm's
+      non-feature statistics (derived raises ValueError), rope (shared leaves), score_bias (Pred), pool and
+      feature_softmax, sinkhorn (no term).
     - keymask's one-key window cap and sink_softmax's causal mask are not exercised by the term corpus.
     - `mul.index_map`'s zero-gate (a product gated by a structurally zero part certifies no read) belongs in `defn/reads`
       or the core, not in a wrapper override.
@@ -339,6 +345,24 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (`Core/Api` calls neither `compile` nor `trainCheck`); readout-bias training; the step-0 backward and the readout
     (n^-1/2 and `gs=training` reads stay out), proof cleanups the
     review left (`Std.Do`, one forward outcome relation, W-free `InvB`).
+    - `limit` from `compileTerm` (H3's scoping, 2026-12-16; `limit`, `limit_masked`, `limit_fluctuation`: 68 hook
+      entries, generated from it or deleted with `tp/`). Per instruction: Input/Param (a Param read by an Ein is
+      `model.grown`, a one-hot input `model.lookup`); Fac -> `scale` (never folded: its width exponent); input-free
+      Const/Buf/Pred -> a fixed array (Buf: `check_table`); add/sub -> `add`; a product of two non-fixed operands
+      (mul, Ein) -> `bilinear` (moment = its summed growing labels), recording its fluctuation; a nonlinear maximal
+      subterm -> one `smooth` (degree, oddness from the activation table); a growing Red sum -> `reduce`; Move -> a
+      linear map over the bound axes; Cat -> `concat`; Stop -> `detach`; Sel / Red max -> top-k with a ties refusal;
+      Draw -> a sampled mask; Rec -> unrolled checkpoints; a normaliser -> `smooth(radial=...)` with its guards.
+      Coverage: the core alone ~13 kinds today (add, mul, act, gain, lerp, attend, stream, stream_map, zero,
+      stop_gradient, bias, residual, linear), ~30 with all terms; then a mask rule (extended-real evaluation:
+      `where(., -inf)` through Move, Stop, finite adds, positive scales, consumed by exp; replaces the 12
+      `limit_masked` flags and ~8 NaN/inf refusals), one RMS fluctuation rule for a term linear in input 0 with a
+      fixed coefficient (replaces 12 `limit_fluctuation`), Consts carrying their width monomial, the selection,
+      radial, rank-one-recurrence and draw rules. Traps: `program.symmetry` probes degree on one sample (relu6 reads
+      degree 1 at (2,4,8)); a Const/Fac evaluated at finite ratios drops its exponent; `model.fn` runs at factor 1
+      (keep Fac out of an interpreted subterm); splitting a fused map changes the series (one `smooth` per maximal
+      nonlinear subterm, one `bilinear` per growing moment); `gain.limit_fluctuation` uses mean|w| where the
+      convention is RMS; rope's identity fluctuation states no assumption (equal-variance independent pairs).
     - Trained-tape pivots after step 1 (T > 2): open. T = 2 is proved (`train_pivots`).
     - An exact pivot condition: open. The checkable sufficient one (`RateNondeg`) is in place.
     - The core witness decides the new `Scope` fields. `RateNondeg` is no longer a premise: `end_to_end` takes positive
@@ -526,11 +550,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     lost packed-feature layouts to `_placed`; the `own` bookkeeping (when a max bound reaches `OpBound.also`).
     Lipschitz re-review: `param` ignores the use's slice (sound while every read goes through the matching crop: refuse
     otherwise); `crop`'s "sign" branch should require no slice; a kind with no rule, no term and no conformance case
-    crashes `certify` (NotImplementedError) untested.
-    Fixed-table statistics in `laws._polynomial` (fails `test_every_primitive_defines_the_required_rules[scale]`
-    since predict moved to the term): exact for a table times an input of equal per-coordinate variance, wrong
-    after an upstream table (x t / t read as independent: 7.0 vs 3.94 measured) or beside an input's mean (an
-    offset's cross term); needs a per-coordinate variance profile and a mean in `Law`.
+    crashes `certify` (NotImplementedError) untested; Norm's callable `default_eps` now carries an underived growth.
+    Fixed tables (`laws.Coords`): constant tables only; a buffer's runtime selection needs the runtime shapes in
+    the prediction context. Readers other than the polynomial and a random projection refuse uneven or
+    nonzero-mean operands (an activation or norm after an offset) rather than read them at mean zero. Open: an
+    output found even keeps only its mean Gram (x A with A = ±1 then another table: `GRAM_AT_MEAN`); a nonzero mean
+    beside a key or batch Gram now refuses; `_table` wraps only ValueError/RuntimeError from the interpreter.
     Open (H1 gradient_order): `diff.tangent` seeds piecewise-constant `Co` (comparisons, sign, round) and one-hot ids
     as differentiable, so `gradient_order` reads 1 there (pre-existing).
     Open (H1 normaliser rule, `defn.lipschitz._Walk.normalised`): under a floor the added-eps constants drop eps and

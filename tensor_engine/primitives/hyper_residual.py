@@ -22,7 +22,7 @@ from ..rulelang import semantics
 from ..index_maps import position_wise
 from .base import (first_order, ALL, AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, NONNEGATIVE, POSITIVE, Base,
                    BaseValue, Dependence, DepthShare, KeepsStreamMoment, OwnGains, Primitive, Retention, Sums,
-                   backward_sum, buffers_differ, centred_write, entry_floor, gradient_formed, identical_share, mix,
+                   backward_sum, buffers_differ, centred_write, entry_floor, gradient_formed, identical_share,
                    passes, rescaled, stream_depth_sums)
 from .base import forward_accumulation
 
@@ -450,11 +450,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
             from ..torch_ops import hyper_update
             return hyper_update(*xs, factor=ctx.factor(op))
         return term.Defn(out, execute)
-
-    def predict(self, op, xs, ctx):
-        """Combine the mixed stream's moments with the independent write."""
-        (rs, ps), _, (rc, pc), (rb, pb) = xs
-        return mix((rs, ps), (ctx.factor(op) * rc * rb, pc * pb))
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step_reads_along(self, op, xs):

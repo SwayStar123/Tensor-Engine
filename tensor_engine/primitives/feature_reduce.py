@@ -252,14 +252,6 @@ class FeatureReduce(Primitive):
             y = term.co("mul", y, term.Const((), scale))
         return term.Defn(y, execute)
 
-    def predict(self, op, xs, ctx):
-        # a CLT sum of n entries (a coherent one is `unpredicted`)
-        over = op.attrs["over"]
-        if len(self.dependence(op).along) != len(over):
-            raise FirstStepRefused(f"{op.output.name}: feature reduction has no logical slots for its CLT sum")
-        n = ctx.numel(over)
-        return xs[0][0] * math.sqrt(n) * ctx.factor(op) * per_count(op, total_size(over).value(ctx.ratios), n), xs[0][1]
-
     def first_step(self, op, xs, y, sc):
         raise FirstStepRefused(f"{op.output.name}: feature reduction requires coordinate covariance statistics")
 
