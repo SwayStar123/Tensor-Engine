@@ -100,9 +100,6 @@ class Scan(Primitive):
     def own_stated(self, op, assumptions=None):
         return ((PREFIX_PRODUCT_ROWS,) if op.attrs["fn"] == "prod" else ()) + coupled_examples(op)
 
-    def variant(self, op):
-        return op.attrs["fn"]
-
     def index_map(self, op):
         # over a position axis: the positions before each, on the position axis or another
         if (over := op.attrs["over"]) is not None:       # each coordinate the ones before it along ``over``

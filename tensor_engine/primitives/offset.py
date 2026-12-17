@@ -12,7 +12,7 @@ from ..graph import Dim, Graph, Tensor, count_value
 from ..uniform_value import ZERO_VALUE
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (ConditionalMean, conditional_mean, KEPT, MASKED, RELEASED, SHIFTS,
+from .base import (KEPT, MASKED, RELEASED, SHIFTS,
                    Dependence, Primitive, Sums, every_entry, fixed_alike, loaded_table_stated, loaded_table_tail,
                    passes, entry_ceiling, entry_floor)
 
@@ -21,7 +21,7 @@ def _expression(x, c):
     return term.co("add", x, c)
 
 
-class Offset(ConditionalMean, Primitive):
+class Offset(Primitive):
     kind = "offset"
     rule_set, assumes, _ = exponents.declare(kind, exponents.offset())
     claims = rule_set.claims()
@@ -36,11 +36,6 @@ class Offset(ConditionalMean, Primitive):
         c = term.Const((), float(op.attrs["value"])) if "value" in op.attrs else fixed_table(op, x)
         out = _expression(x, c)
         return term.Defn(out, lambda xs, w, ctx: xs[0] + _constant(op, xs[0], ctx), origins=(0,))
-
-    def conditional_mean(self, op, given):
-        """Its input's plus its constant (a table's entries differ: none)."""
-        found = conditional_mean(op.inputs[0], *given) if "value" in op.attrs else None
-        return None if found is None else found + op.attrs["value"]
 
     sums = Sums.NONE  # adds a fixed table elementwise
 

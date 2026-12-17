@@ -20,8 +20,7 @@ from ..overlap import Carry, Role
 from ..defn import rules as exponents
 from ..defn import term
 from .base import (ALL, BOUNDED, POSITIVE, BaseValue,
-                   ConditionalMean, Dependence, centred_write,
-                   Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, passes, rescaled,
+                   Dependence, Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, passes, rescaled,
                    subgaussian, NONPOSITIVE, entry_ceiling)
 
 BOUNDED_RANGE, NONPOSITIVE_RANGE, SUBGAUSSIAN_LAW = "bounded", "nonpositive", "subgaussian"    # `input_regime`
@@ -197,18 +196,12 @@ def _run(op, x):
     return torch_ops.act(x, executed(op))
 
 
-class Act(BaseValue, ConditionalMean, Primitive):
+class Act(BaseValue, Primitive):
     kind = "act"
     _, assumes, own_stated = _registered()
     sums_operands = False
     equivariant = True
     unit_constant = True
-
-    def conditional_mean(self, op, given):
-        """f(y) + f(-y) = r (`Activation.reflection`, sigmoid's 1) at an input symmetric given ``given``
-        (`centred_write`): E[f(y) | given] = r / 2."""
-        r = ACTIVATIONS[executed(op)].reflection
-        return None if r is None or centred_write(op.inputs[0], *given) is None else r / 2
 
     def defn(self, op):
         x = op.inputs[0]
@@ -237,13 +230,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
             raise DerivationError(unranged(name, fn, x))
         return graph._op(Act.kind, (x,), x.dims, name, fn=fn, **params)
 
-    def centred_mean(self, op):
-        """A homogeneous phi has mean (phi(1) + phi(-1)) E|z| / 2 on any centred law, a share of its energy bounded
-        below by the input's kurtosis (claims.ACT_HOMOGENEOUS_MEAN; ReLU on a Gaussian: 1 / pi)."""
-        a = ACTIVATIONS[executed(op)]
-        homogeneous = a.scale == "homogeneous" and a.numpy(1.0) + a.numpy(-1.0) != 0
-        return "claims.ACT_HOMOGENEOUS_MEAN" if homogeneous else None
-
     def capture_law(self, op, laws, scales):
         """A frame or a mean passes; on a diffuse (centred, symmetric) law an odd phi keeps it centred, a homogeneous
         one with a mean (`centred_mean`) gives every coordinate that mean at any input scale, and any other phi with a
@@ -259,11 +245,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
             return Law.UNKNOWN
         return Law.MEAN if a.gaussian_mean_nonzero else Law.UNKNOWN
 
-    def variant(self, op):
-        # its rules differ (`defn.rules._by_fn`)
-        return op.attrs["fn"] + (" (subgaussian)" if subgaussian_read(op) else " (nonpositive)" if nonpositive_read(op)
-                                 else "")
-
     def entry_tail(self, op, tails):
         # |phi(x)| <= cap is bounded, independent as the input is (one scalar function per entry), as is an on-range phi
         # of a nonpositive input (exp x <= 1); |phi(x)| <= a + b |x| keeps the input's tail; an on-range phi keeps only
@@ -274,12 +255,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
         if a.on_range is not None:
             return tails[0] if bounded(tails[0]) else None
         return tails[0]
-
-    def dead_entries(self, op):
-        return bool(ACTIVATIONS[op.attrs["fn"]].flat)      # phi constant on a piece: phi' = 0 there
-
-    def contraction_certificate(self, op):
-        return ACTIVATIONS[op.attrs["fn"]].float32_contraction
 
     def value_preserving_inputs(self, op):
         return (0,) if ACTIVATIONS[op.attrs["fn"]].preserves_values else ()
@@ -292,10 +267,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
 
     def order_preserving(self, op, dim):
         return ACTIVATIONS[op.attrs["fn"]].strictly_monotone
-
-    def noncancelling(self, op):
-        # positive entries: a strictly positive phi, or a floored one on its positive floor (sqrt(0) = 0)
-        return ACTIVATIONS[op.attrs["fn"]].strictly_positive or entry_floor(op.output) == POSITIVE
 
     def invariance(self, op, out, copies):
         # an activation returning its input unchanged passes every change as it is

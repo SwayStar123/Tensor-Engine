@@ -184,3 +184,18 @@ def test_a_factor_repeated_through_a_broadcast_product_is_a_repeat():
     x.layout, s.layout = ("batch", 3, d), (d,)                      # s broadcast over the batch and positions
     y = g.mul(g.mul(x, s), x)
     assert scalar.powers(y.producer.inputs) == (True, False)        # x twice, s once: no derived law, not independent
+
+
+@pytest.mark.parametrize("factor,table,divide", [(0., None, False), (1., [1., -1.], False),
+                                                  (1., [1., -1.], True), (1., [-2., -1.], True)])
+def test_noncancellation_uses_the_executed_multiplier(factor, table, divide):
+    from types import SimpleNamespace
+    g = Graph()
+    h = g.act(g.input("x", g.dim("d", base_size=2), encoding="dense"), "exp")
+    op = g.scale(h, Mono(), base_factor=factor).producer
+    if table is not None:
+        op.attrs.update(table_value=table, table_divide=divide)
+    ctx = SimpleNamespace(dtype=torch.float64, factor=lambda op: factor)
+    ones = of(h.producer).run(h.producer, [torch.zeros(2, dtype=ctx.dtype)], None, ctx)
+    out = of(op).run(op, [ones], None, ctx)
+    assert of(op).noncancelling(op) == bool((out > 0).all() or (out < 0).all())

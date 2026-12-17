@@ -16,6 +16,7 @@ import TensorEngine.Proofs.Core.Product
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsLevels
 import TensorEngine.Proofs.Core.ScalarAffine
+import TensorEngine.Proofs.Core.ScalarBounds
 import TensorEngine.Proofs.Core.ScalarFlat
 import TensorEngine.Proofs.Core.ScalarInit
 import TensorEngine.Proofs.Core.ScalarReply
@@ -63,6 +64,12 @@ namespace TensorEngine.Core
 #print axioms Scalar.Sample.liveSlots_dead
 #print axioms Scalar.multiplicities_sound
 #print axioms Scalar.uniform_sound
+#print axioms Scalar.known_sound
+#print axioms Scalar.scaled_sound
+#print axioms Scalar.carriesStrict_sound
+#print axioms Scalar.strictImage_sound
+#print axioms Scalar.evenPart_sound
+#print axioms Scalar.hazards_sound
 #print axioms Scalar.resolve_sound
 #print axioms Scalar.keyReply_sound
 #print axioms Scalar.signals_sound
