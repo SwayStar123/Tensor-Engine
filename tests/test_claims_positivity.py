@@ -48,6 +48,7 @@ from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE
                                              RMS_NORM_BACKWARD_LOWER_INIT, RMS_NORM_OUTPUT_LOWER,
                                              SOFTMAX_BACKWARD_LOWER_INIT, SOFTMAX_SPREAD_LOWER, attains)
 from tensor_engine.claims.streammix import ATTAINS_ENTRIES as STREAMMIX_ATTAINS
+from tensor_engine.defn.term import placement
 from tensor_engine.graph import AVERAGED, Tensor, total_size
 from tensor_engine import solve
 from tensor_engine.solve import derive, resolve_assumptions
@@ -536,9 +537,9 @@ def _variants(builder: str, args: dict) -> dict[str, dict]:
 
 
 def _as_tokens(g: Graph, x: Tensor) -> Tensor:
-    """``x``, where it has a physical layout, as a (batch, 1, *dims) tensor: a graph-API norm reduces the trailing axes
-    of the executed tensor, which a channel-first or multi-run layout does not keep as its feature dims."""
-    if x.physical_layout is None:
+    """``x``, where it has a placement, as a (batch, 1, *dims) tensor: a graph-API norm reduces the trailing axes of the
+    executed tensor, which a channel-first or multi-run layout does not keep as its feature dims."""
+    if placement(x) is None:
         return x
     tokens = g.reshape(x, x.dims, x.name + "_divisor_tokens")
     tokens.producer.attrs.update(physical_shape=("batch", 1, *x.dims), source_batch_axis=0)
