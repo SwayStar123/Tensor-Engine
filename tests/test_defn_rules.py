@@ -116,13 +116,11 @@ def _horizon(op):
     return t.Defn(t.Fold(labels, t.Input(labels, 1), t.Input(labels, 0), op.attrs["depth"]))
 
 
-def test_a_fold_that_adds_to_its_stream_counts_its_blocks_as_a_sum(monkeypatch):
+def test_a_fold_that_adds_to_its_stream_counts_its_blocks_as_a_sum():
     from tensor_engine.defn import bases, contractions, counts
     from tensor_engine.graph import SUMMED, Dim
-    from tensor_engine.primitives import PRIMITIVES, of
-    from tests.defn_corpus import write_fold
+    from tensor_engine.primitives import of
     g, op = _deep_residual()
-    monkeypatch.setitem(vars(PRIMITIVES["residual"]), "defn", write_fold)
     defn, depth = of(op).defn(op), op.attrs["depth"]
     assert contractions.fold_sum(defn.out) and not contractions.stream_horizon(defn.out)
     assert of(op).count_dims(op) == (Dim(SUMMED, depth),)
@@ -143,23 +141,19 @@ def test_a_fold_whose_step_is_no_write_on_its_stream_is_a_stream_horizon(monkeyp
     assert (op, StreamHorizon(op.attrs["depth"])) in list(growth_sources(op.output))
 
 
-def test_a_fold_of_a_write_reads_as_the_residual(monkeypatch):
+def test_a_fold_of_a_write_reads_as_the_residual():
     """`rules.read` and `Graph.define` build the write's residual op (its branch the fold's second operand, the same
     depth)."""
-    from tensor_engine.defn import fold, rules
+    from tensor_engine.defn import rules
     from tensor_engine.exponents import ONE
-    from tensor_engine.primitives import PRIMITIVES, of
-    from tests.defn_corpus import write_fold
+    from tensor_engine.primitives import of
     g, op = _deep_residual()
-    monkeypatch.setitem(vars(PRIMITIVES["residual"]), "defn", write_fold)
-    term = of(op).defn(op)
-    out = term.out
-    assert fold.write(out) == (out.step.args[1].args[0], None)
+    out = of(op).defn(op).out
     reading = rules.read(out)
     assert [x.node.index for x in reading.operands] == [0, 1]
     built = reading.build(g, "refolded", ONE, *op.inputs).producer
     assert (built.kind, built.attrs["depth"], built.inputs) == ("residual", op.attrs["depth"], op.inputs)
-    defined = g.define(term, op.inputs, "bound").producer      # binds under residual's hand rule
+    defined = g.define(t.Defn(out), op.inputs, "bound").producer
     assert (defined.kind, defined.attrs["depth"], defined.inputs) == ("residual", op.attrs["depth"], op.inputs)
 
 

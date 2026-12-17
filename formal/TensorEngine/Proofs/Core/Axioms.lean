@@ -40,6 +40,7 @@ import TensorEngine.Proofs.Core.Witness
 namespace TensorEngine.Core
 
 #print axioms Fold.decide_sound
+#print axioms Fold.history_sound
 #print axioms ParamUse.coverage
 #print axioms ParamUse.orientation
 #print axioms ParamUse.outer

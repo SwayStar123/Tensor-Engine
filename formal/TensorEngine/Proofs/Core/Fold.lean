@@ -32,5 +32,25 @@ theorem decide_sound {t : Term.Valued} {w : Write} (h : decide t = some w) :
   split at h <;> try contradiction
   exact ⟨_, _, _, by assumption, by assumption, read_sound h⟩
 
+/-- The state-direction claim may only remove the history input of an entry
+    mixture, and (given graph identity) its extra entry, never a coefficient. -/
+theorem history_sound {t : Term.Valued} {s : Nat} {rest : List Nat} (h : history t = some (s, rest)) :
+    ∃ ls weights values axis, t.nd t.term.root = .ein ls [weights, values] ∧
+      t.summed ls [weights, values] = [axis] ∧
+      (Term.labelOf t.term axis).sort == Term.Kind.entries ∧ scores t axis weights values = true ∧
+      (let v := expr t t.term.nodes.size t.term.nodes.size values
+       (v = .input s ∧ rest = []) ∨ ∃ i, v = .append (.input s) (.input i) ∧ rest = [i]) := by
+  unfold history at h
+  simp only [Option.bind_eq_bind, Option.bind] at h
+  split at h <;> try contradiction
+  split at h <;> try contradiction
+  split at h <;> try contradiction
+  rename_i hroot _ _ hsum hscore
+  have ⟨entry, keys⟩ := Bool.and_eq_true_iff.mp hscore
+  refine ⟨_, _, _, _, hroot, hsum, entry, keys, ?_⟩
+  split at h <;> cases h
+  · exact .inl ⟨by assumption, rfl⟩
+  · rename_i eq
+    exact .inr ⟨_, eq, rfl⟩
 
 end TensorEngine.Core.Fold

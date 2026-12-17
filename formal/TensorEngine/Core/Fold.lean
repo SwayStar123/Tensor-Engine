@@ -106,4 +106,36 @@ def reply : Protocol.Parser String := do
     | _ => "add"
   return s!"{mode} {list w.subjects} {list w.coefficients} {list w.deferred} {list w.scaled}"
 
+/-- A history direction: a softmax over entries, scoring projections of the very
+    same values, against one broadcast parameter. -/
+def scores (t : Valued) (axis weights values : Nat) : Bool := Id.run do
+  let .co _ "div" [num, den] := t.nd weights | return false
+  let .red _ [d] total true := t.nd den | return false
+  let .co _ "exp" [arg] := t.nd num | return false
+  let .co _ "sub" [logits, shift] := t.nd arg | return false
+  let .stop _ mx := t.nd shift | return false
+  let .red _ [m] source _ := t.nd mx | return false
+  let .how .max := t.val mx | return false
+  let .ein ls [keys, query] := t.nd logits | return false
+  let .co _ "mul" [v, inv] := t.nd keys | return false
+  let .param := expr t t.term.nodes.size t.term.nodes.size query | return false
+  return d == axis && m == axis && total == num && source == logits && v == values &&
+         ls.contains axis && !(t.labelsOf query).contains axis && radial t values inv
+
+/-- Distinguish the stack from any extra entry. Only another occurrence of
+    the start tensor (graph evidence) is removed along with the stack. -/
+def history (t : Valued) : Option (Nat × List Nat) := do
+  let .ein ls [weights, values] ← some (t.nd t.term.root) | none
+  let [axis] ← some (t.summed ls [weights, values]) | none
+  if (labelOf t.term axis).sort == .entries && scores t axis weights values then
+    match expr t t.term.nodes.size t.term.nodes.size values with
+    | .input s => some (s, [])
+    | .append (.input s) (.input i) => some (s, [i])
+    | _ => none
+  else none
+
+def direction : Protocol.Parser String := do
+  let some (s, rest) := history (← Valued.parse) | return "_"
+  return list (s :: rest)
+
 end TensorEngine.Core.Fold

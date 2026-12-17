@@ -729,7 +729,7 @@ class Primitive:
         and what this rests on. None: its output is not the state's direction.
         Top: no projection removes no source from `solve.state_reads`."""
         defn = term_for(self, op)
-        return None if defn is None else fold.state_projection(op, defn.out, i)
+        return None if defn is None else fold.state_projection(op, defn, i)
 
     def base_counts(self, op: Op, graph) -> tuple:
         """The counts its rules pass to claims (`crossover.BaseCount`), with their values at the trace's base build
@@ -822,7 +822,7 @@ class Primitive:
     def input_composition_depth(self, op: Op, input_index: int) -> Mono | None:
         """The repetition depth over which an input's executed effect composes, when declared by this primitive."""
         write = fold.update(self, op)
-        return term_for(self, op).out.count if write and input_index in write.deferred else None
+        return write.depth if write and input_index in write.deferred else None
 
     def param_stated(self, op: Op) -> tuple[Stated, ...]:
         """Assumptions used by parameters in the repeated block containing this op."""
@@ -994,7 +994,8 @@ class Primitive:
 
     @property
     def stream_role(self) -> str | None:
-        """For tracing and claim enumeration before binding. Graph._op checks this against the Fold."""
+        """For tracing and claim enumeration before binding. Graph._op checks this against the Fold.
+        Top: absent only on a non-stream term; no shared change."""
         return getattr(self, "stream_hint", None)
 
     # for a stream start: its stream keeps every block's write as an entry that every later block reads (a depth

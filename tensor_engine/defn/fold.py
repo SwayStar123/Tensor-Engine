@@ -1,14 +1,17 @@
 """Fold over blocks. Sum changes of the writes, not copies of the incoming stream."""
 from dataclasses import dataclass
 
-from ..capture import CaptureScales
-from ..errors import DerivationError
-from ..exponents import mono_max
-from .memo import dependent, term_for
+from .. import core
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_WRITES
+from ..capture import CaptureScales, factor_scale
+from ..errors import DerivationError
+from ..exponents import Mono, mono_max
+from ..index_maps import ask
 from ..rulelang import (K, NOTHING, UPDATE, And, Attr, Cat, Change, Do, Expr, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, StrIn, Sub, Sum, SumGains, Term, Var, claim, present_, str_eq)
 from . import term
+from .memo import dependent, term_for
+from .reads import valued
 
 
 def role(defn):
@@ -20,6 +23,7 @@ def role(defn):
 @dataclass(frozen=True)
 class Write:
     """The core's split of a bound step. State is port zero throughout the stream calculus."""
+    depth: Mono
     mode: str
     subjects: tuple[int, ...]
     coefficients: tuple[int, ...]
@@ -27,7 +31,6 @@ class Write:
     scaled: tuple[int, ...]
 
     def scale(self, op, scales):
-        from ..capture import factor_scale
         value = mono_max(scales[op.inputs[i].name] for i in self.subjects)
         if self.mode == "add":
             value += factor_scale(scales, op)
@@ -46,20 +49,18 @@ def update(primitive, op):
     """No unverified scope: without the split even a depth-tied solve would be guessing which writes sum."""
     if op.stream_role != "update":
         return None
-    from .. import core
-    from ..index_maps import ask
-    from .reads import valued
     if not core.available():
         raise DerivationError(f"{op.output.name}: stream write scope needs the verified core ({core.UNAVAILABLE.name})")
-    wire, _ = valued(op, term_for(primitive, op))
-    reply = ask("fold " + wire.removeprefix("term "))
+    defn = term_for(primitive, op)
+    reply = ask(valued(op, defn, "fold")[0])
     if reply == "_":
         raise DerivationError(f"{op.output.name}: no state/write decomposition for this fold")
     mode, *ports = reply.split()
-    return Write(mode, *(tuple(map(int, p.split(","))) if p != "_" else () for p in ports))
+    return Write(defn.out.count, mode, *(tuple(map(int, p.split(","))) if p != "_" else () for p in ports))
 
 
 def copy_term(op, zero):
+    """Split an affine branch into copies of the carried coordinate and the remainder."""
     from .. import affine_lineage, coordinates
     x, b = op.inputs
     terms = affine_lineage.terms(b, zero, stop=x)
@@ -70,26 +71,21 @@ def copy_term(op, zero):
     return {copy.power: terms.pop(copy) for copy in copies}, terms
 
 
-def state_projection(op, out, i):
-    """A history mixture removes the stack and any other occurrence of its starting value."""
-    from ..primitives.depth_read import STATE_DIRECTION
+@dependent
+def state_projection(op, defn, i):
+    """The stack and a partial entry that is its very start are one key for Euler's identity."""
     from ..graph import Graph
-    from .contractions import mixture_axis
-    from .structure import parameter, projection
-    if op.param is None or mixture_axis(out) is None:
+    from ..primitives.depth_read import STATE_DIRECTION
+    if op.param is None or not isinstance(defn.out, term.Ein) or not core.available():
         return None
-    use = parameter(out)
-    square = projection(use.source) if use.source is not None else None
-    if square is None or not isinstance(out, term.Ein):
+    ports = ask(valued(op, defn, "fold.history")[0])
+    if ports == "_":
         return None
-    values = square.arg.args[0]
-    if values not in out.args:
-        return None
-    stack = values.args[0] if isinstance(values, term.Move) and isinstance(values.ix, term.Cat) else values
-    if not isinstance(stack, term.Input) or stack.index != i:
+    stack, *extras = map(int, ports.split(","))
+    if stack != i:
         return None
     start = Graph.stream_of(op.inputs[i]).producer.inputs[0]
-    return tuple(j for j, t in enumerate(op.inputs) if j == i or t is start), STATE_DIRECTION
+    return (i, *(j for j in extras if op.inputs[j] is start)), STATE_DIRECTION
 
 
 SUMMED_BOUND = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
@@ -120,10 +116,10 @@ def depth_share(primitive, op, d, write):
     from ..primitives.base import DepthShare
     stream = op.inputs[0]
     replacement = write.mode == "replace"
-    operands = (*write.coefficients, *write.subjects)
+    operands = (*write.coefficients, *(i for i in write.subjects if i != 0))
     delta = d.own if replacement else d.delta
-    dxs = [delta[x.name] if i and i in operands else None for i, x in enumerate(op.inputs)]
-    writes = tuple(op.inputs[i] for i in operands if i and (not replacement or dxs[i] is not None))
+    dxs = [delta[x.name] if i in operands else None for i, x in enumerate(op.inputs)]
+    writes = tuple(op.inputs[i] for i in operands if not replacement or dxs[i] is not None)
     required, changes = primitive.depth_rules(op, d, dxs)
     one_required, one_changes = primitive.depth_rules(op, d, dxs, one_block=True)
     init = None
@@ -146,8 +142,8 @@ def depth_share(primitive, op, d, write):
                       mono_max(changes) if changes else None, reading, SUMMED_BOUND)
 
 
-def write(t):
-    """Return a write's branch and optional interpolation weight, sharing the *same* carried state."""
+def residual_ports(t):
+    """Candidate cuts for Graph.define before binding: both operands can still be compound programs."""
     from .structure import projection
     step = t.step
     square = projection(step)

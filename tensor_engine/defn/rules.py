@@ -296,7 +296,7 @@ def _fold(t, visit):
     x = visit(t.stream)
     if t.step is t.stream:
         return Reading(t, (x,), lambda g, n, k, a: g.stream(a, n, t.count), identity())
-    write = fold.write(t)
+    write = fold.residual_ports(t)
     if write is not None:
         b, weight = write
         return Reading(t, (x, visit(b)),

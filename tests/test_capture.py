@@ -784,6 +784,16 @@ def test_dominated_mean_write_does_not_change_a_growing_diffuse_stream():
     assert population.stated == (DIFFUSE_LAW,)
 
 
+def test_co_leading_history_write_does_not_count_the_state_twice():
+    """The stream joins a diffuse start with a mean entry, not with the whole stack again."""
+    g = Graph()
+    x = g.input("x", g.dim("width", width=1), encoding="dense")
+    stack = g.depth_stack(x, "stack", depth=Mono.of(depth=1))
+    g.depth_push(stack, g.act(x, "gelu", name="entry"), "push")
+    laws = input_laws(g, {name: Mono() for name in g.tensors})
+    assert laws["stack"] is Law.MEAN
+
+
 def test_stream_premises_come_only_from_co_leading_writes():
     """A conditional subleading write does not make the carried stream conditional."""
     for scale, expected in ((Mono.of(width=-1), ()), (Mono(), (JOINT_CAPTURE_INDEPENDENCE,))):

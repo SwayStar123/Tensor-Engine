@@ -58,9 +58,9 @@ def _encode(op: Op, defn: term.Defn, query="reads.term", *, tiles=None) -> str:
     return _wire(op, defn, query, tiles, False)[0]
 
 
-def valued(op: Op, defn: term.Defn) -> tuple[str, tuple[term.Label, ...]]:
+def valued(op: Op, defn: term.Defn, query="term") -> tuple[str, tuple[term.Label, ...]]:
     """The term's wire with each node's value data (`Core/TermEvalApi.lean`), and its labels in wire order."""
-    return _wire(op, defn, "term", None, True)
+    return _wire(op, defn, query, None, True)
 
 
 def _value(t, label) -> str:

@@ -366,7 +366,7 @@ class Op(Editable):
     own_pairs: Any = None       # a contraction's pair counts before its readers narrowed them (`base.read_pairs`)
     counts: CountContext | None = field(default=None, repr=False)
 
-    stream_role: str | None = None
+    stream_role: str | None = None     # invariant of the term, checked against the trace declaration at binding
 
     @property
     def has_copies(self) -> bool:
@@ -694,6 +694,7 @@ class Graph:
             param: Param | None = None, **attrs) -> Tensor:
         from .primitives import of
         from .primitives.base import read_by, term_for
+        from .defn.fold import role
 
         reductions = self._untracked_position_reductions(inputs) if param is not None and param.trainable else ()
         if reductions:
@@ -710,13 +711,12 @@ class Graph:
         if param is not None and param.init_use is None:
             param.init_use = op
         op.output = self._tensor(name, dims, op)
-        from .defn.fold import role
         primitive = of(op)
+        op.output.layout = primitive.output_layout(op)
         definition = term_for(primitive, op)
         op.stream_role = role(definition)
         if op.stream_role != primitive.stream_role:
             raise AssertionError(f"{name}: declared stream role {primitive.stream_role} but term gives {op.stream_role}")
-        op.output.layout = primitive.output_layout(op)
         if op.output.layout is None or any(x.placement is not None for x in inputs):
             from .defn.layout import result_placement
             op.output.placement = result_placement(op, definition)
