@@ -146,7 +146,6 @@ class Keymask(Primitive):
     unit_constant = False
     gradient_order = first_order
     carries_copies = True                   # one mask per position pair for every slice of the dims
-    first_step_excluded = None              # not `affine`: a top-k mask moves with its selector
 
     def defn(self, op):
         query = term.position(op.attrs["queries"])

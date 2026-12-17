@@ -10,7 +10,7 @@ from ..lipschitz import scaled
 from ..netsor import Identity
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (AT_LEAST, CARRIES, EXACT, PREMISED, Base, BaseValue, Dependence, InitRows,
+from .base import (AT_LEAST, EXACT, PREMISED, Base, BaseValue, Dependence, InitRows,
                    KeepsStreamMoment, Premise, Primitive, Sums, rescaled)
 
 
@@ -69,9 +69,7 @@ class Stream(InitRows, BaseValue, Primitive):
                                             forward_homogeneity="forwardPrim_stream_homogeneous")
     sums_operands = False
     unit_constant = False
-    first_step_profile = CARRIES  # `Stat.profile`: the identity
     equivariant = True
-    affine = True
     stream_role = "start"
     keeps_writes = False        # a residual stream: each block adds into it
 

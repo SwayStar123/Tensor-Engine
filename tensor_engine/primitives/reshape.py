@@ -449,9 +449,10 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    first_step_profile = MAPS  # `Stat.profile`: a selection pads it; a regroup keeps its order
     carries_copies = True                   # a kept axis moves its slices whole
-    affine = True
+
+    def first_step_profile(self, op):
+        return MAPS     # `Stat.profile`: a selection pads it; a regroup keeps its order
 
     def odd_slots(self, op):
         return (0,)                         # moves, selects or pads entries: -x maps to minus the same map

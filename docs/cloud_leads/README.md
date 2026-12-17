@@ -212,6 +212,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   the foreground with the longest timeout, or wait in a foreground loop (`until <done-check>; do sleep 60; done`),
   repeated as needed.
 - **New Lean theorems** also get the adversarial statement review (`docs/cloud_tasks.md`, "Statement quality bar").
+- **New or renamed premise (`Stated`):** run `python -m pytest tests/test_premise_lint.py -k disposition` (seconds);
+  it names each premise missing its disposition in `tools/formalization_map.py`.
 - **Never regenerate `tests/golden/execution.txt`.** It is regenerated on the Windows reference machine. If your change
   alters it, say so in the PR and list which lines change and why.
 - **Regenerate the other generated files** when your change needs it, and commit them:

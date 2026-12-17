@@ -147,7 +147,6 @@ class MatrixUse(Primitive):
     """y = k W x per matrix or member: the rules `Linear` and `Grouped` share."""
     sums = Sums.DECLARED
     equivariant = True
-    affine = True
     output_factor = True
 
     def vanishing_order(self, op, orders, n):
@@ -535,7 +534,9 @@ class Linear(BaseValue, InitRows, MatrixUse):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    first_step_profile = MAPS  # `Stat.profile`: its random map flattens it; the gradient law reads it per row
+
+    def first_step_profile(self, op):
+        return MAPS     # `Stat.profile`: its random map flattens it; the gradient law reads it per row
 
     def refreshed_positions(self, op, coherent):
         """Its builder counts its prefix into P_eff: each coherent growing prefix axis one position (``common_part``),

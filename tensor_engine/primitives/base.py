@@ -81,7 +81,7 @@ from ..defn import contractions, memo, pointwise, term
 from ..defn.memo import term_for
 from ..index_maps import POSITION_WISE, IndexMap, position_map, unknown
 from ..defn.keys import keys as derived_keys, propagate as propagate_keys
-from ..defn.scalar import divisor, jet, lower, scalar, uniform
+from ..defn.scalar import affine as affine_term, divisor, jet, lower, scalar, uniform
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
@@ -624,6 +624,20 @@ class Primitive:
         defn = term_for(self, op)
         return defn is not None and pointwise.same_coordinates(defn.out)
 
+    def affine(self, op: Op) -> bool:
+        """Its output is affine in its inputs at a fixed parameter: its input Jacobian does not move with them, though
+        it may read fixed tables (`parameter_jacobian`). Top: read non-affine, a bound (`seeded`, `entrywise_cones`).
+        Its term's: the verified core's (`defn.scalar.affine`)."""
+        defn = term_for(self, op)
+        return defn is not None and affine_term(op, defn)[0]
+
+    def parameter_jacobian(self, op: Op) -> bool:
+        """`affine`, with an input Jacobian reading the parameter only, no labelled constant (a table, buffer or index
+        predicate): what varies it along a copy axis is the parameter's (`copies.centered`). Its term's: the verified
+        core's; a kind without a term declares `affine` in this sense."""
+        defn = term_for(self, op)
+        return self.affine(op) if defn is None else affine_term(op, defn)[1]
+
     def regroups(self, op: Op) -> tuple:
         """(output axis, input slot, input axis): output axes whose coordinate is a function of that one input axis's
         alone, one input entry per output entry (a row-major split of one axis).
@@ -983,18 +997,12 @@ class Primitive:
     keeps_writes: bool
     # why the primitive has no `first_step` rule
     first_step_excluded: str | None = None      # Top: none, so a missing `first_step` rule raises
-    # how its first-step backward treats a gradient's per-coordinate scale (`step_constants.Stat.profile`): CARRIES
-    # (elementwise in the features or mixing positions only: each input of the output's dims gets it), MAPS (its rule
-    # sets each input's); None: a profiled gradient is refused
-    first_step_profile: str | None = None   # Top: `step_constants` refuses a profiled gradient
     # concatenates its operands: no structure of its own in a role path
     joins_operands: bool = False    # Top: `solve._carry` withholds a source met twice; `role_path` keeps a label
     sums_operands: bool                     # adds its operands (possibly weighted): x + f(x) through it is a skip
     # its "factor" attr multiplies its whole output (a constant can fuse in)
     output_factor: bool = False     # Top: the frontend adds a scale op; `rescaling` refuses an unmodelled multiplier
     unit_constant: bool                     # unit scaling divides its output by its predicted init RMS
-    # its output is affine in its inputs at a fixed parameter: its input Jacobian reads the parameter only (`copies`)
-    affine: bool = False    # Top: read non-affine, a bound (`seeded`, `copies`, `entrywise_cones`)
     # its parameter, unless zero-initialised, starts with equal entries (a gain's ones), not a random draw (`copies`)
     constant_param: bool = False    # Probed: `soundness.check_constant_param`
     # it maps its one input's vectors by one affine map at every coordinate its parameter does not index (none of its
@@ -1503,6 +1511,14 @@ class Primitive:
         defn = term_for(self, op)
         return None if defn is None else own_gains(op, defn.out)
 
+    def first_step_profile(self, op: Op) -> str | None:
+        """How its first-step backward treats a gradient's per-coordinate scale (`step_constants.Stat.profile`):
+        CARRIES (each input of the output's dims gets it: a coordinatewise term, any table only added), MAPS (its rule
+        sets each input's). Top: None, a profiled gradient is refused."""
+        from ..defn.pointwise import carries
+        defn = term_for(self, op)
+        return CARRIES if defn is not None and carries(defn.out) else None
+
     # ----- structural zeros (`onset`) ----------------------------------------------------------------------------
     def forward_zero(self, op: Op, z: list[bool], pz: bool | None) -> bool:
         """Is the output identically zero? ``z``: the inputs' zero flags; ``pz``: the parameter's (None: none)."""
@@ -1643,11 +1659,12 @@ class Primitive:
         copies' state ``sym`` (`copies.OpSymmetry`; a centered part None: copy-constant). An op whose backward
         annihilates the copy-constant part of an input's gradient returns that centered part as the gradient. The
         default reads `backward` and,
-        for an affine op `copies.centered` (first order in the deviations of what the Jacobian reads: the parameter's);
+        for an op whose Jacobian reads the parameter only (`parameter_jacobian`) `copies.centered` (first order in
+        the parameter's deviations);
         another op without its own rule bounds a centered part by the whole gradient (`copies.COPY_DEVIATION`)."""
         from .. import copies, rules
         grads = rules.backward(op, xs, g, p, factor, a)
-        if not self.affine:
+        if not self.parameter_jacobian(op):
             from ..defn.structure import centered
             if (defn := term_for(self, op)) is None:
                 return grads, [dict.fromkeys(axes, grad) for axes, grad in zip(sym.axes, grads)]

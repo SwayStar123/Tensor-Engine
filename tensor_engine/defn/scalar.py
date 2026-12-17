@@ -415,15 +415,29 @@ def divisor(op, defn, z, step):
 
 
 @dependent
-def _guard(op, defn, z, precision):
+def _guarded(op, defn, precision):
+    """The program the divisor guard reads (with input floors where a selection or root reads signs) and its key
+    visibility."""
     from ..primitives.base import entry_floor
     nodes, wire, _ = program(op, defn, precision=precision)
     signs = any(isinstance(t, term.Sel) or isinstance(t, term.Co) and t.fn == "sqrt" and
                 isinstance(t.args[0], term.Input) for t in nodes)
     if signs:
         _, wire, _ = program(op, defn, [entry_floor(t, precision) for t in op.inputs], precision=precision)
-    request = f"scalar {precision} {_list(map(int, z))} {wire} {_visibility(op, nodes)} "
+    return nodes, wire, _visibility(op, nodes)
+
+
+@dependent
+def _guard(op, defn, z, precision):
+    nodes, wire, visibility = _guarded(op, defn, precision)
+    request = f"scalar {precision} {_list(map(int, z))} {wire} {visibility} "
     return nodes, request, _reply(request + "0 0")
+
+
+def guarded(op, defn) -> str:
+    """The op's exact program and key visibility: a certificate op line's `prog` (`Core/ScalarApi.lean` `guarded`)."""
+    _, wire, visibility = _guarded(op, defn, "exact")
+    return f"{wire} {visibility}"
 
 
 @dataclass(frozen=True)
@@ -452,6 +466,29 @@ def _step(op, defn, z, pz, d, z1, dp):
     _, wire, _ = program(op, defn)
     flags = " ".join(_list(map(int, row)) for row in (start, finish, moved))
     return _jet(f"scalar.jet {flags} {wire}")
+
+
+def _never(*args):
+    return False, False
+
+
+@core.verified(_never)
+def affine(op, defn):
+    """(affine in the inputs at a fixed parameter, its input Jacobian reading no labelled constant), from
+    `Core/ScalarAffine.lean`; a lookup's input is its one-hot encoding."""
+    return _affine(op, defn)
+
+
+@dependent
+def _affine(op, defn):
+    _, wire, _ = program(op, defn)
+    return _bits(f"scalar.affine {wire}")
+
+
+@lru_cache(maxsize=16384)
+def _bits(request):
+    affine, plain = core.ask(request)
+    return affine == "1", plain == "1"
 
 
 def uniform(defn, values):

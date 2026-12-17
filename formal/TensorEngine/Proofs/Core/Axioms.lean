@@ -7,6 +7,7 @@ import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
+import TensorEngine.Proofs.Core.NetsorCellLead
 import TensorEngine.Proofs.Core.NetsorRowTie
 import TensorEngine.Proofs.Core.NetsorTrainPivots
 import TensorEngine.Proofs.Core.Orthogonal
@@ -15,7 +16,9 @@ import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Product
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsLevels
+import TensorEngine.Proofs.Core.ScalarAffine
 import TensorEngine.Proofs.Core.ScalarFlat
+import TensorEngine.Proofs.Core.ScalarInit
 import TensorEngine.Proofs.Core.ScalarReply
 import TensorEngine.Proofs.Core.ScalarSweep
 import TensorEngine.Proofs.Core.Selection
@@ -26,6 +29,7 @@ import TensorEngine.Proofs.Core.Solver
 import TensorEngine.Proofs.Core.StepBound
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Term
+import TensorEngine.Proofs.Core.TermEval
 import TensorEngine.Proofs.Core.Ties
 import TensorEngine.Proofs.Core.TimeProgramPremises
 import TensorEngine.Proofs.Core.TimeStep
@@ -54,6 +58,9 @@ namespace TensorEngine.Core
 #print axioms Scalar.softmax_safe
 #print axioms Scalar.facts_sound
 #print axioms Scalar.Sample.jet_sound
+#print axioms Scalar.affinity_sound
+#print axioms Scalar.plain_sound
+#print axioms Scalar.Sample.atInit_passes
 #print axioms Scalar.multiplicities_sound
 #print axioms Scalar.uniform_sound
 #print axioms Scalar.resolve_sound
@@ -335,6 +342,15 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.sgd_val
 #print axioms Prog.sgd_out
 
+#print axioms cellLead_null
+#print axioms cellLead_pos
+#print axioms lin_null_iff
+#print axioms cells_null
+#print axioms cells_noAtom
+#print axioms cells_pos
+#print axioms cells_ne_pos
+#print axioms cells_equiv
+#print axioms cellLead_ne
 end TensorEngine.Core.Netsor
 
 namespace TensorEngine.Programs.GenX.NonSmooth
@@ -562,6 +578,12 @@ namespace TensorEngine.Core.Term
 #print axioms stride_not_covered
 #print axioms other_position
 
+#print axioms Valued.held_hasDerivAt
+#print axioms Valued.vjp_hasDerivAt_nodes
+#print axioms Valued.vjp_hasDerivAt
+#print axioms Valued.vjp_hasDerivAt_eval
+#print axioms Valued.vjpInput_hasDerivAt
+#print axioms Valued.vjpLeaf_hasDerivAt
 end TensorEngine.Core.Term
 
 namespace TensorEngine.Core.Mehler

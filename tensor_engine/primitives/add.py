@@ -10,7 +10,7 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import (AT_LEAST, CARRIES, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
+from .base import (AT_LEAST, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
                    SHIFTS, ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, equal, heavier,
                    passes, released_zeros_stated, rescaled, same_axes, scaled_tail, union_restrictions,
                    visible_keys, zero_write, NONPOSITIVE, entry_ceiling, entry_floor)
@@ -20,10 +20,8 @@ class Add(BaseValue, InitRows, Primitive):
     kind = "add"
     assumes = ()
     unit_constant = False
-    first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient
     flip_sum = True
     equivariant = True
-    affine = True
     sums_operands = True
 
     def base_value(self, op, bases, graph):

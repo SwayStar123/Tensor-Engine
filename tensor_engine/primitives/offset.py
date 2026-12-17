@@ -13,7 +13,7 @@ from ..lipschitz import OpBound, const, no_rule
 from ..uniform_value import ZERO_VALUE
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (CARRIES, ConditionalMean, conditional_mean, KEPT, MASKED, RELEASED, SHIFTS,
+from .base import (ConditionalMean, conditional_mean, KEPT, MASKED, RELEASED, SHIFTS,
                    Dependence, Primitive, Sums, every_entry, fixed_alike, loaded_table_stated, loaded_table_tail,
                    passes, entry_ceiling, entry_floor)
 
@@ -28,9 +28,7 @@ class Offset(ConditionalMean, Primitive):
     claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
-    first_step_profile = CARRIES  # `Stat.profile`: elementwise
     equivariant = True
-    affine = True
 
     builders = ("offset",)
 

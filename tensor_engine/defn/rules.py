@@ -232,7 +232,7 @@ def _softmax(t):
     match t:
         case term.Co(fn="div", args=(e, term.Red(how="sum", over=(axis,), arg=total))) if e is total:
             match e:
-                case term.Co(fn="exp", args=(term.Co(fn="sub", args=(x, term.Red(how="max") as shift)),)) if (
+                case term.Co(fn="exp", args=(term.Co(fn="sub", args=(x, term.Stop(arg=term.Red(how="max") as shift))),)) if (
                         shift.arg is x and shift.over == (axis,) and shift.groups == t.args[1].groups == 1):
                     return x, axis
     return None

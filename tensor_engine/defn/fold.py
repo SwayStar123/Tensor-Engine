@@ -1,5 +1,5 @@
 """Fold over blocks. Sum changes of the writes, not copies of the incoming stream."""
-from ..assumptions import NORMALIZED_STREAM_TRANSPORT
+from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_WRITES
 from ..rulelang import (K, NOTHING, UPDATE, And, Attr, Cat, Change, Do, Expr, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, StrIn, Sub, Sum, SumGains, Term, Var, claim, present_, str_eq)
 from . import term
@@ -68,7 +68,7 @@ GROWN_RESPONSE = grown_response(Sum(BRANCH_FACTOR, Change(1)), DEPTH)
 
 
 def _stated(self, op, assumptions=None):
-    return (NORMALIZED_STREAM_TRANSPORT,) if op.attrs.get("normalized") else ()
+    return (UNCORRELATED_WRITES, NORMALIZED_STREAM_TRANSPORT) if op.attrs.get("normalized") else ()
 
 
 def writes(x, b):
