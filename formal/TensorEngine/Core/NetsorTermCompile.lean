@@ -300,6 +300,11 @@ def isMean (n : Nat) : Bool := match C.t.val n with
   | .how .mean => true
   | _ => false
 
+/-- Node `n` is a max reduction. -/
+def isMax (n : Nat) : Bool := match C.t.val n with
+  | .how .max => true
+  | _ => false
+
 /-- Node `n`, its operands compiled to `cs`, the forward rows `fw`. -/
 def node (fw : List (String × Expr)) (cs : Array Cls) (n : Nat) : m Cls := do
   let ls := C.t.labelsOf n
@@ -327,6 +332,7 @@ def node (fw : List (String × Expr)) (cs : Array Cls) (n : Nat) : m Cls := do
     | _, _ => throw s!"{C.g.out}: a contraction outside the program"
   | .co _ fn args => C.co E cs ls fn args
   | .red _ over a _ =>
+    if C.isMax n then throw s!"{C.g.out}: a max reduction" else
     match cs.getD a default with
     | .row w e x =>
       if over.contains w && units C.ax (over.erase w) && units C.ax ls then

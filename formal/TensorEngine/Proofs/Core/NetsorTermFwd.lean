@@ -1631,6 +1631,14 @@ theorem inv_red (S : Setup c p y g t n D) {fw : List (String × Expr)} {pre : Ar
   obtain ⟨hw, hvk, hnodup, -⟩ := t.red_ok (t.evaluable_node S.ev hk).1 hnd
   have hond : over.Nodup := hnodup.of_append_right
   have hn' : (0 : ℝ) < n := Nat.cast_pos.2 S.pos
+  unfold Ctx.node at h
+  simp only [ctxOf, hnd, liftE_except, hls] at h
+  by_cases hmax : (ctxOf c g t D).isMax k = true
+  · simp only [ctxOf] at hmax
+    rw [if_pos hmax] at h
+    refuse h
+  simp only [ctxOf] at hmax
+  rw [if_neg hmax] at h
   set env := envOf c p μ y W g t
   have hv : ∀ cc, t.v env k cc = if (ctxOf c g t D).isMean k then boxSum env.ext over (t.v env a) cc /
       (Valued.count env.ext over : ℝ) else boxSum env.ext over (t.v env a) cc := fun cc => by
@@ -1639,9 +1647,7 @@ theorem inv_red (S : Setup c p y g t n D) {fw : List (String × Expr)} {pre : Ar
     rw [hnd]
     simp only [ctxOf]
     rw [hvk]
-    cases hw <;> simp
-  unfold Ctx.node at h
-  simp only [ctxOf, hnd, liftE_except, hls] at h
+    cases hw <;> simp_all [Ctx.isMax]
   split at h
   · rename_i w e x hcl
     rw [hcl] at ha
@@ -1845,6 +1851,12 @@ theorem wit_node (S : Setup c p y g t n D) {fw : List (String × Expr)} {pre : A
   · have hls : t.labelsOf k = ls := by simp [Valued.labelsOf, hnd, Term.Node.labels]
     unfold Ctx.node at h
     simp only [ctxOf, hnd, liftE_except, hls] at h
+    by_cases hmax : (ctxOf c g t D).isMax k = true
+    · simp only [ctxOf] at hmax
+      rw [if_pos hmax] at h
+      refuse h
+    simp only [ctxOf] at hmax
+    rw [if_neg hmax] at h
     refine ⟨fun w e x hcl => ?_, fun e x hcl => ?_⟩ <;> beta_reduce at hcl
     · rw [hcl] at h
       simp only at h
