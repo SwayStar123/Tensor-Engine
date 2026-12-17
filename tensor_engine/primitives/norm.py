@@ -18,7 +18,6 @@ from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..exponents import ONE
 from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
 from ..tp import MOVED_TOL
-from ..overlap import Carry, Role
 from ..defn.scalar import machine_epsilon
 from ..defn import accumulate, normalise as radial, term
 from ..defn import rules as exponents
@@ -552,17 +551,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         if not unit or floor_bound(op):        # at its floor the output is x / eps, below unit
             return None
         return over.extents, self.rescaling(op).stated.get(0, ())
-
-    def overlap_carry(self, op, i):
-        over = op.attrs["over"]
-        dims = op.output.dims
-        layout = op.inputs[0].physical_layout
-        executed = (dims[len(dims) - len(over.extents):] if over.axes is None
-                    else None if layout is None else tuple(layout[a] for a in over.executed(len(layout))))
-        if (len(op.inputs) != 1 or not self.renormalises_output(op) or over.groups != 1 or len(set(dims)) != len(dims)
-                or executed != over.extents):
-            return None     # one statistic per position over exactly its named axes (a repeated dim leaves one open)
-        return Carry(Role.NORM, tuple(map(dims.index, over.extents)))
 
     def eps_statistic(self, op, xs, w, ctx):
         import torch

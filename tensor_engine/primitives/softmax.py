@@ -19,7 +19,6 @@ from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..defn import term
 from ..graph import Dim, Graph, Tensor, exact_count
 from ..lipschitz import OpBound, const, key_count
-from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
 from ..index_maps import IndexMap, Map, at_least
 from .base import (NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, PairCounts,
@@ -130,9 +129,6 @@ class Softmax(Primitive):
             key_count = 1
         return graph._op(Softmax.kind, (x,), x.dims, name, keys=shown.keys, queries=shown.queries, mask=mask,
                          plain_rows=plain, nonempty_rows=nonempty, **count_attrs(key_count))
-
-    def overlap_carry(self, op, i):
-        return Carry(Role.ROWS) if plain_rows(op.inputs[0]) else None     # its own mask's rows, not masked upstream
 
     rule_set = rulelang.RuleSet(
         "softmax",

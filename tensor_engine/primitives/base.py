@@ -74,8 +74,7 @@ from ..assumptions import (BATCH_COUPLED_STATISTICS, INJECTIVE_SELECTION, KEY_CO
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
-from ..netsor import Outside
-from ..overlap import Carry, Role
+from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, SUMMED, Dim
 from ..defn import contractions, memo, pointwise, term
 from ..defn.memo import term_for
@@ -813,9 +812,10 @@ class Primitive:
         """How the output carries input i's values and positions exactly, for P36's overlap read (`overlap.Role`);
         None (the default): undeclared, so no overlap is read through the op.
         Top: no overlap is read through the op; a plain sum term without a multiplier carries `Role.SUM`."""
-        from ..defn.structure import plain_sum
+        from ..defn.queries import carries
         defn = term_for(self, op)
-        return Carry(Role.SUM) if defn is not None and not op.has_factor and plain_sum(defn.out) else None
+        result = None if defn is None else carries(op, defn.out)
+        return None if result is None else result[i]
 
     def averaging(self, op: Op, i: int) -> Averaging | None:
         """How input i enters the output when the op weights and sums it over positions (None: it does not).
@@ -1364,8 +1364,16 @@ class Primitive:
         law its inputs share, if they are parts of one tensor (read the same sources). Read by `scalar_maps`."""
         from .dependence import Gather              # cycle: dependence's rules read base's
         from ..defn import laws, queries
-        if (defn := term_for(self, op)) is not None and (r := laws.radial(defn.out)):
-            return queries.limit(r, op, ins)
+        if (defn := term_for(self, op)) is not None:
+            y = defn.out
+            if projection := laws.matrix(op, y):
+                return projection.limit(op, ins[0], sweep.out)
+            if (shift := queries.shift(y)) is not None:
+                return queries.shift_limit(shift, op, ins[0], sweep.out)
+            if r := laws.radial(y):
+                return queries.limit(r, op, ins)
+            if queries.padded(y):
+                return None
         if self.scalar_function(op) is not None:
             return "steady" if all(law == "gaussian" for law in ins) else None
         parts = {frozenset(sweep.out.lineage[t.name]) for t in op.inputs}
@@ -1929,9 +1937,9 @@ class Primitive:
 
     # ----- the NETSOR view (`netsor`, `min_width`) ----------------------------------------------------------------
     def netsor(self, op: Op, ctx):
-        """The op at init as a `netsor` instruction (``ctx``: the execution context at the shape), or `netsor.Outside`
-        with the reason it is none (the default: only the ops a width theorem is stated for override it)."""
-        return Outside(f"{self.kind} {op.output.name!r}: not a NETSOR instruction at init")
+        """The term's width-theorem instruction, or an explicit refusal."""
+        from ..defn.queries import instruction
+        return instruction(term_for(self, op), op, ctx)
 
     # ----- the torch frontend (`frontend.trace`) -----------------------------------------------------------------
     # the torch function a model calls for it, bound to its builder (`defn.surface`); unset: none

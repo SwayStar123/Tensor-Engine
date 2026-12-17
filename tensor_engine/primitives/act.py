@@ -15,8 +15,6 @@ from ..capture import Law
 from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import Graph, Tensor
-from ..netsor import Nonlin, Outside
-from ..overlap import Carry, Role
 from ..defn import rules as exponents
 from ..defn import term
 from .base import (ALL, BOUNDED, POSITIVE, BaseValue,
@@ -287,9 +285,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def held_coordinates(self, op, held):
         return held                         # each entry where it was
 
-    def overlap_carry(self, op, i):
-        return Carry(Role.SAME) if ACTIVATIONS[op.attrs["fn"]].preserves_values else None
-
     def order_preserving(self, op, dim):
         return ACTIVATIONS[op.attrs["fn"]].strictly_monotone
 
@@ -334,16 +329,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
 
     def odd_slots(self, op):
         return (0,) if ACTIVATIONS[op.attrs["fn"]].odd else ()
-
-    def netsor(self, op, ctx):
-        """φ with the Lipschitz constant its Lipschitz claim states for the executed function (none: outside)."""
-        fn = op.attrs["fn"]
-        claim = lipschitz_claim(fn)
-        lipschitz = dict(claim.constants).get(f"lipschitz_{fn}")
-        if lipschitz is None:
-            return Outside(f"act {op.output.name!r}: claim {claim.name} states no Lipschitz constant for {fn!r}")
-        phi0 = abs(float(ACTIVATIONS[executed(op)].numpy(0.0)))
-        return Nonlin(executed(op), lipschitz, phi0, ACTIVATIONS[fn].homogeneity_claim)
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def constants(self, op, step):

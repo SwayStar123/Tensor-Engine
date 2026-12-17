@@ -17,8 +17,6 @@ from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..param_geometry import (LOOKUP_ENCODINGS, UNRECORDED, LookupLaw, is_lookup_input, lookup_ids, member_share,
                               op_share, routed_share, sequence_uses, use_terms)
 from ..lipschitz import OpBound, factor, feature_axes, no_rule, trailing
-from ..netsor import MatMul, Outside
-from ..overlap import Carry, Role
 from ..rulelang import Flag, semantics
 from ..defn import matrix, term
 # the linear rule set's parts, bound here so the generated Lean names them (`rulelang.lean.named_parts`)
@@ -30,7 +28,7 @@ from ..defn.matrix import (
 from .base import (EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
                    InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
                    fresh_use, gradient_formed, linked_slots, normalised_over, param_along, passes, per_entry_support,
-                   rescaled, sign_symmetric_draw, stored_std, unknown_value, use_positions, weight_gradient, weight_std)
+                   rescaled, sign_symmetric_draw, stored_std, use_positions, weight_gradient, weight_std)
 from .base import REFRESHED, forward_accumulation
 from .route import support_stated
 from ..errors import DerivationError, FirstStepRefused, UnlinkedAxes, UnsupportedMeasurementError
@@ -148,17 +146,6 @@ class MatrixUse(Primitive):
     sums = Sums.DECLARED
     equivariant = True
     output_factor = True
-
-    def vanishing_order(self, op, orders, n):
-        """A Gaussian matrix's image: given its input x, its rows are independent N(0, |x|^2 sigma^2), so over n of them
-        P(|y_S| <= rho) = E P(|g| <= rho / |x|): min(n, x's order over the fan-in). Not where x may read the weight."""
-        from ..claims.core import growing
-        if op.param is None or op.param.zero_init or op.param.tied:
-            return None
-        fan_in = op.param.out_dims if op.attrs.get("transpose") else op.param.in_dims
-        count = math.inf if any(growing(d.size) for d in fan_in) else orders.numel(fan_in)
-        x = orders.of(op.inputs[0], count)
-        return None if x is None else min(n, x)
 
     def output_layout(self, op):
         x = op.inputs[0]
@@ -315,18 +302,6 @@ class MatrixUse(Primitive):
         if other in sweep.out.transposes[op.inputs[0].name]:
             read += [lineage.onto(sweep.out.lineage[t.name], t.dims, op.output.dims) for t in sweep.fed[other]]
         return lineage.merged(read)
-
-    def law(self, op, ins, sweep):
-        # Gaussian: a random matrix's product over a growing side of a steady input (one variance at every position: no
-        # position mixture, no fixed-size input's norm), not through its own transpose (the Z-dot term), and not a
-        # moment of its input; or a one-hot lookup of its Gaussian entries (per entry: two positions holding one token
-        # read one row)
-        p, out = op.param, sweep.out
-        if p.name in out.zero | out.pretrained or op.output.name in out.zdot:
-            return None
-        moment = any(c.op == op.output.name and c.coherent for c in out.contractions)     # coherent along some dim
-        steady = ins[0] is not None and provenance.grows(summed_side(op)) and not moment
-        return "gaussian" if selects_rows(op) or steady else None
 
     def coherence_sign(self, op, own):
         # W0 W0^T is PSD; the own update dW (`Transform.keeps_sign`) reads x . x', its input's producer's rule
@@ -506,16 +481,6 @@ class MatrixUse(Primitive):
         return convolution_patches(x, **{key: size(value) if isinstance(value, Dim) else value
                                          for key, value in attrs.items()})
 
-    def channel_law(self, op, inner):
-        """A randomly drawn map of a dense input's chain adds its fan-in's chi^2 factor; a lookup, a convolution (it
-        mixes positions) or a known or pretrained weight is not derived."""
-        if (selects_rows(op) or "embedding" in op.attrs or op.attrs.get("kernel") is not None
-                or unknown_value(op) != "random draw"):
-            return None
-        law = inner()
-        out = op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims
-        return None if law is None else law.through(op, summed_side(op), out)
-
     def base_gain(self, op, ctx):
         """1/sqrt(base fan-in of this use) for dense inputs (CLT), 1 for one-hot graph inputs (token / position ids
         select one column)."""
@@ -627,21 +592,6 @@ class Linear(BaseValue, InitRows, MatrixUse):
                                 param_activation=PARAM_ACTIVATION)
     claims = rule_set.claims()
 
-    def overlap_carry(self, op, i):
-        # a fresh i.i.d. Gaussian matrix in its stored orientation, applied position-wise and whole (no conv, routing,
-        # group or embedding option): ids in, a lookup (of the whole ids: a slot axis repeats rows); else a map over its
-        # in_dims, the leading axes kept
-        x, p = op.inputs[0], op.param
-        options = {"kernel", "spatial", "support", "support_over", "batched", "embedding", "transpose",
-                    "execution_transpose"}
-        if (p is None or not p.is_matrix or p.zero_init or p.pretrained or p.tied or p.group_dims or op.value_mapped
-                or p.init_law not in (None, "normal") or any(op.attrs.get(key) for key in options)):
-            return None
-        if is_lookup_input(x):
-            return Carry(Role.LOOKUP) if x.dims == p.in_dims else None
-        prefix = len(x.dims) - len(p.in_dims)
-        return Carry(Role.MAP, tuple(range(prefix, len(x.dims))), tuple(range(prefix)) + (None,) * len(p.out_dims))
-
     def constants(self, op, step):
         if op.attrs.get("kernel") is not None:
             from .dependence import convolution_constants
@@ -656,19 +606,6 @@ class Linear(BaseValue, InitRows, MatrixUse):
         """A plain, unbatched linear map of a one-hot input over one summed dim: `torch_ops.lookup`'s gather."""
         return (executes_plain_linear(op) and is_lookup_input(op.inputs[0]) and len(op.inputs[0].dims) == 1
                 and len(summed_side(op)) == 1 and not op.attrs.get("batched"))
-
-    def netsor(self, op, ctx):
-        """A matrix of iid Gaussians (a plain, untransposed, ungrouped use with the Gaussian init law)."""
-        from ..init_law import InitLaw
-        excluded = ((op.attrs.get("transpose"), "a transposed use"), (op.attrs.get("kernel") is not None, "a convolution"),
-                    ("embedding" in op.attrs, "an embedding lookup"), (op.param.group_dims, "a grouped weight"),
-                    (ctx.init_law != InitLaw.GAUSSIAN, f"initialised with the {ctx.init_law.value} law"),
-                    (op.factor is None, "scaled by a factor the engine derives"))
-        for present, why in excluded:
-            if present:
-                return Outside(f"linear {op.output.name!r} is {why}, not a fresh Gaussian matrix")
-        side = summed_side(op)
-        return MatMul(op.param.name, weight_std(op, ctx) * ctx.factor(op), ctx.numel(side), side, op.param.out_dims)
 
     def init_rows(self, op, over, rows):
         """A random draw W its input x is independent of, each entry of the row reading its own slice of W along every

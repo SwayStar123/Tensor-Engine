@@ -17,7 +17,6 @@ from ..checks import Record
 from ..errors import FirstStepRefused, UnsupportedMeasurementError
 from ..exponents import ONE, Mono, mono_max, ray_label
 from ..graph import Graph, Op, Tensor
-from ..netsor import Combine, Outside
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
 from .base import (AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
@@ -205,13 +204,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         if op.param.trainable:
             sums += (weight_gradient(op, d, use_positions(op, d.graph)),)
         return sums
-
-    def netsor(self, op, ctx):
-        if _normalized(op):
-            return Outside(f"residual {op.output.name!r}: a normalised stream update is not a sum")
-        if op.factor is None:
-            return Outside(f"residual {op.output.name!r}: a branch factor the engine derives, with no stated width law")
-        return Combine((1.0, ctx.factor(op)))
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """An ordinary residual has a constant linear VJP; normalized residuals need their own Jacobian rule."""

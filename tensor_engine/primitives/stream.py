@@ -6,7 +6,6 @@ import math
 from .. import provenance
 from ..exponents import Mono
 from ..graph import Graph, Tensor
-from ..netsor import Identity
 from ..defn import pointwise, term
 from ..defn import rules as exponents
 from .base import (AT_LEAST, EXACT, PREMISED, Base, BaseValue, Dependence, InitRows,
@@ -93,9 +92,6 @@ class Stream(InitRows, BaseValue, Primitive):
 
     def capture_law(self, op, laws, scales):
         return laws[0]  # the blocks' writes join at `capture.input_laws`
-
-    def netsor(self, op, ctx):
-        return Identity()
 
     def base_value(self, op, bases, graph):
         """At least its start's where every update keeps the stream's mean square (`keeps_stream_moment`): by

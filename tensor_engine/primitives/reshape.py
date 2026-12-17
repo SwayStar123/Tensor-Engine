@@ -17,7 +17,6 @@ from ..errors import LimitRefusal, UnlinkedAxes, UnsupportedMeasurementError
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, position_pick, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
-from ..overlap import Carry, Role
 from ..physical_layout import PhysicalLayout, expanded, factors, holds_features
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
 from ..index_maps import IndexMap, Map, Regroup
@@ -463,13 +462,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             return None
         return bases[0]._replace(centred=frozenset(), mean_over=frozenset())      # a regroup may merge a copy axis
 
-    def vanishing_order(self, op, orders, n):
-        """A plain feature reshape: S is n of the input's entries; a permutation, select or physical view: not
-        derived."""
-        plain = not {"order", "physical_shape", "physical_index", "physical_identity", "position_index", "select",
-                     "slice"} & set(op.attrs)
-        return orders.of(op.inputs[0], n) if plain else None
-
     def axis_links(self, op):
         """From the executed index map (`run`). A permutation, a select or a traced ``physical_shape`` (row-major,
         keeping its end axes of identical extent) reads the recorded layout. A permutation needs only placement.
@@ -716,9 +708,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
     def value_preserving_inputs(self, op):
         return (0,) if self.keeps_entries(op) else ()
 
-    def channel_law(self, op, inner):
-        return inner() if self.keeps_entries(op) else None
-
     def held_coordinates(self, op, held):
         # the executed index map, positions kept: an axis order moves whole axes (`axis_links`); a regroup is row-major
         # over the features, keeping its end axes of identical dims (`row_major_kept`); a slice is not mapped
@@ -737,13 +726,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         lead = next((k for k, pair in enumerate(pairs) if pair != (k, k)), len(pairs))
         tail = len(pairs) - lead
         return coordinates.regrouped(held, lead, tail, y.dims[lead:len(y.dims) - tail])
-
-    def overlap_carry(self, op, i):
-        # only the identity map: every entry kept (not a pool or unfold), at its own position and coordinate
-        held = coordinates.source(op.inputs[0].name, op.inputs[0].dims)
-        identity = (self.keeps_entries(op) and op.output.dims == op.inputs[0].dims
-                    and self.held_coordinates(op, held) == held)
-        return Carry(Role.SAME) if identity else None
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # moves, selects or windows entries (a pool: an average or a max)
