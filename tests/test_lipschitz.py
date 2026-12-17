@@ -760,6 +760,45 @@ def test_a_clamped_l2_norms_constant_is_one_over_eps():
     assert constant == pytest.approx(1 / CLAMP_EPS, rel=1e-12) and rms == pytest.approx(1 / CLAMP_EPS, rel=1e-12)
 
 
+@pytest.mark.parametrize("n", [3, 8])
+@pytest.mark.parametrize("kind, clamp", [("rms", False), ("layer", False), ("l2", True)])
+def test_a_normalisers_max_and_l1_constants_are_its_largest_jacobian_row_sum(kind, clamp, n):
+    """The normaliser rule's max -> max and l1 -> l1 constant K (P489 (3), (4); one norm per group of n, eps 0.1): at
+    least the largest absolute Jacobian row (column) sum a gradient ascent over the input finds, and within 1% of it
+    (no kind builds a centred clamped norm)."""
+    g = Graph()
+    x = g.input("x", g.dim("d", width=1), encoding="dense")
+    g.loss(g.linear(g.norm(x, "y", gain=False, kind=kind, eps=0.1, clamp=clamp), g.dim("out"), "W_out"))
+    model = build(g, {"d": n})
+    op = model.graph.tensors["y"].producer
+    constants = {norm: L.op_bound(op, [L.Measured(norm, L.const(1.0), L.extent(model.ctx, op.inputs[0].dims))], None,
+                                  model.ctx).inputs[0].evaluate({L.FLOOR + "y": math.inf}) for norm in ("max", "l1")}
+
+    def jacobian(v):
+        return torch.autograd.functional.jacobian(
+            lambda u: of(op).run(op, [u.view(1, 1, n)], None, model.ctx).view(n), v, create_graph=True)
+
+    def sums(x):
+        j = jacobian(x).abs()
+        return {"max": j.sum(1).max(), "l1": j.sum(0).max()}
+    largest = {k: v.item() for k, v in sums(torch.zeros(n, dtype=torch.float64)).items()}
+    # an ascent over the direction and the log radius above the clamp's kink (inside it the map is linear: the zero's)
+    kink = 0.1 if clamp else 0.0
+    gen = torch.Generator().manual_seed(0)
+    for scale in (0.03, 0.1, 0.3, 1.0, 3.0) * 4:
+        d = torch.randn(n, generator=gen, dtype=torch.float64).requires_grad_()
+        radius = torch.tensor(math.log(scale), dtype=torch.float64, requires_grad=True)
+        opt = torch.optim.Adam([d, radius], lr=0.1)
+        for _ in range(300):
+            found = sums((kink + radius.exp()) * d / d.norm())
+            largest = {k: max(largest[k], v.item()) for k, v in found.items()}
+            opt.zero_grad()
+            (-found["max"]).backward()
+            opt.step()
+    assert all(largest[k] <= constants[k] * TOL and largest[k] >= 0.99 * constants[k] for k in largest), (
+        largest, constants)
+
+
 # ----- growth along the scaling axes ------------------------------------------------------------------------------
 
 WIDTH, DEPTH = {"width": 1}, {"depth": 1}

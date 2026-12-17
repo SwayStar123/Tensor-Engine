@@ -431,10 +431,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         return None if _normalized(op) else x.where((x == 0) & (branch == 0), float("nan"))
 
     # ----- execution -----------------------------------------------------------------------------------------------
-    def normalised_rms(self, op, xs, w, ctx):
-        x, b = xs
-        return (x + ctx.factor(op) * w * (b - x)).pow(2).mean(tuple(range(-len(op.output.dims), 0))).sqrt()
-
     def init(self, op, shape, scale, ctx):
         """A normalised residual's step (nGPT's alpha, its only parameter). Its base value is a convention for the
         base constant, not derived: at the base shape the steps of all the residual ops along the stream sum to

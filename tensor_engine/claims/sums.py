@@ -104,7 +104,7 @@ CENTRED_MEAN_SQUARE = Claim(
     statement=("Centring n coordinates removes 1/n of their expected mean square when their off-diagonal products sum "
                "to zero: X_1..X_n in L^2 (any joint law) with sum_{i != j} E[X_i X_j] = 0 (e.g. pairwise uncorrelated "
                "with zero means; neither zero means nor equal second moments are needed) have, exactly, E[mean_i (X_i "
-               "- mean_j X_j)^2] = (1 - 1/n) mean_i E[X_i^2]: the quantity `norm.normalised_rms` computes, in "
+               "- mean_j X_j)^2] = (1 - 1/n) mean_i E[X_i^2]: the quantity `defn.lipschitz.numerator_rms` computes, in "
                "expectation, at the average second moment. The corollary of `equicorrelated_sum` at c = 0 (E[(sum_j "
                "X_j)^2] = n v) and mean_i (X_i - m)^2 = mean_i X_i^2 - m^2. A nonzero off-diagonal sum breaks it (an "
                "already centred input loses nothing); for X = W h at a fixed W the removed fraction is c/n with a "

@@ -615,12 +615,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         return torch.where(zero, 0.0, float("nan")).expand(step.out_shape).to(torch.float64)
 
     # ----- execution -----------------------------------------------------------------------------------------------
-    def normalised_rms(self, op, xs, w, ctx):
-        def mean(t, axes):
-            return t.mean(axes, keepdim=True)
-        x = xs[0] - _per_statistic(op, xs[0], mean) if op.attrs["norm_kind"] == "layer" else xs[0]
-        return _per_statistic(op, x.pow(2), mean).sqrt()
-
     def predict(self, op, xs, ctx):
         kind = op.attrs["norm_kind"]
         if kind != "l2" and (why := not_feature_statistics(op)):

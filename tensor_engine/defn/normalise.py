@@ -11,6 +11,7 @@ from ..rulelang import (NOTHING, ONE_, UPDATE, Absent, Cat, Do, Flag, If, Input,
                         Str, Sub, Sum, Term, Var, claim, str_eq)
 from . import contractions, term
 from .rules import Transfer, broadcast
+from .structure import core
 
 
 @fact
@@ -27,36 +28,12 @@ def parts(t):
     if found is None:
         return None
     x, square, eps, clamp = found
-    if square.how not in ("sum", "mean"):
+    if square.how not in ("sum", "mean") or not clamp and eps.labels:
         return None
     kind = "l2" if square.how == "sum" else "rms"
     if kind == "rms" and (source := contractions.centred_source(square)) is not None:
         x, kind = source, "layer"
     return x, kind, square, gain, constant, eps, clamp
-
-
-def core(t):
-    """(u, s, eps, clamped) of ``t`` = u / sqrt(s + eps) (a scalar `Const` eps) or u / clamp(sqrt s, eps), ``s`` a
-    `Red` of sq(u) on the same node u; mul and add operands in either order."""
-    match t:
-        case term.Co(fn="mul", args=(a, b)):
-            for u, root in ((a, b), (b, a)):
-                if isinstance(root, term.Co) and root.fn == "rsqrt" and _is(root.args[0], "add"):
-                    for s, eps in (root.args[0].args, root.args[0].args[::-1]):
-                        if isinstance(eps, term.Const) and not eps.labels and _statistic(s, u):
-                            return u, s, eps, False
-        case term.Co(fn="div", args=(u, term.Co(fn="clamp", attr=eps, args=(term.Co(fn="sqrt" | "sqrt0", args=(s,)),))
-                                     )) if _statistic(s, u):
-            return u, s, eps, True
-    return None
-
-
-def _is(t, fn):
-    return isinstance(t, term.Co) and t.fn == fn
-
-
-def _statistic(s, u) -> bool:
-    return isinstance(s, term.Red) and _is(s.arg, "sq") and s.arg.args[0] is u
 
 
 def matches(variant, parts_):

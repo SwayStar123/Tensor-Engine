@@ -110,7 +110,6 @@
     "netsor": ["act", "add", "bias", "linear", "residual", "scale", "score_bias", "stream"],
     "noise_channel": ["dropout"],
     "noncancelling": ["act", "scale", "sinkhorn"],
-    "normalised_rms": ["depth_read", "norm", "residual"],
     "normalises": ["depth_read", "feature_softmax", "pool", "sink_softmax", "sinkhorn", "softmax"],
     "numeric_args": ["sinkhorn"],
     "numeric_scales": ["sinkhorn"],

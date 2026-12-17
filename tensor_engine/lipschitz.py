@@ -20,8 +20,8 @@ expressions monotone in the weight-norm symbols and dense inputs' magnitudes, so
 of the norms (a projected weight's radius, `projected_norms`) is again a certificate. A rule with no finite bound
 returns `unbounded(reason)`, which propagates with its reason. Bounds are for exact real arithmetic, not rounding, and
 for the model's mode (in training, dropout's 1/(1 - p)). Premise symbols: a normalisation's global constant is
-1/sqrt(eps) (1/eps clamped), attained near a zero input; a floor on its input RMS (`normaliser`, `measured_floors`)
-replaces it. An op reading heads (attention's scores and average) is bounded at worst by an input whose energy sits in
+1/sqrt(eps) (1/eps clamped), attained near a zero input; a floor on its numerator's RMS (`normaliser`,
+`measured_floors`) replaces it. An op reading heads (attention's scores and average) is bounded at worst by an input whose energy sits in
 one head, which grows with the head count; a stated bound on every head's RMS to its slot's (`spread`;
 `measured_spreads` reads one at a shape, it is not derived from the rules, and training can concentrate a head)
 replaces it.
@@ -418,7 +418,7 @@ def op_bound(op, xs: list, weight, ctx) -> OpBound:
     return no_rule(op, "no bound derived: its rule reads features on the trailing axes")
 
 
-FLOOR = "1/rms|"     # a premise symbol's prefix: the reciprocal of a lower bound on a normaliser's input RMS
+FLOOR = "1/rms|"     # a premise symbol's prefix: the reciprocal of a lower bound on a normaliser's numerator RMS
 SPREAD = "spread|"   # a premise symbol's prefix: a bound on the ratio of a head's RMS to its slot's
 
 
@@ -779,13 +779,14 @@ def _operands(model, inputs: Mapping, names: set[str]) -> dict:
 def measured_floors(certificate: Certificate, model, inputs: Mapping) -> dict[str, float]:
     """The premise symbols (`normaliser`) at the smallest normalised-group RMS each op meets on ``inputs`` (as
     `GraphModel.forward` takes them), over its layers: the premise then holds between these inputs, not beyond them."""
+    from .defn.lipschitz import numerator_rms
     from .primitives import of
     wanted = {s for s in certificate.premises if s.startswith(FLOOR)}
     smallest = dict.fromkeys(wanted, math.inf)
     for (op, layer), xs in _operands(model, inputs, {s[len(FLOOR):] for s in wanted}).items():
         w = None if op.param is None else model.used_parameter(op, layer).detach().double()
         smallest[FLOOR + op.output.name] = min(smallest[FLOOR + op.output.name],
-                                               of(op).normalised_rms(op, xs, w, model.ctx).min().item())
+                                               numerator_rms(of(op), op, xs, w, model.ctx).min().item())
     return {name: 1 / rms if rms > 0 else math.inf for name, rms in smallest.items()}
 
 

@@ -1906,11 +1906,6 @@ class Primitive:
         from ..param_geometry import norm_value, use_norm
         return norm_value(use_norm(op), len(op.param.group_dims), w)
 
-    def normalised_rms(self, op: Op, xs: list, w, ctx):
-        """For an op with a `lipschitz.normaliser`: the RMS of every group it normalises, from its inputs' values and its
-        parameter as used (torch), what its premise symbol bounds from below (`lipschitz.measured_floors`)."""
-        raise NotImplementedError(f"{self.kind} normalises nothing")
-
     def spread_heads(self, op: Op) -> dict:
         """Operand index -> the dims indexing the heads it is read per (its `lipschitz.spread` premise); {}: none.
         Top: only the op's own Lipschitz rule reads it."""

@@ -366,11 +366,6 @@ class DepthRead(Primitive):
         return OpBound(("rms",) * len(xs), (lip,) * len(xs), size, weight=size * n,
                        also={"max": sum((x.size_in("max") for x in xs[1:]), xs[0].size_in("max"))})
 
-    def normalised_rms(self, op, xs, w, ctx):
-        import torch
-        values = xs[0] if not _partial(op) else torch.cat([xs[0], xs[1].unsqueeze(2)], dim=2)
-        return values.pow(2).mean(tuple(range(3, values.dim()))).sqrt()
-
     def defn(self, op):
         _, values = appended(op)
         entries, *over = values.labels[2:]

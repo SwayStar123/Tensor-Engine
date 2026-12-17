@@ -1,7 +1,8 @@
 """An op's Lipschitz bound (`lipschitz.OpBound`) from its term: one rule per node (`_Walk.rule`) and one for the
-self-normalising shape (`_Walk.normalised`), in the inputs' common norm, else RMS. A node's state bounds its magnitude
-in that norm and in max and, per source (an input index, ``W`` the parameter in its use's norm), its change; an Input's
-and the output's FEATURE labels must sit on the axes `lipschitz.feature_axes` reads."""
+self-normalising shape (`_Walk.normalised`, its floor premise on the matched numerator u's RMS, `numerator_rms`), in
+the inputs' common norm, else RMS. A node's state bounds its magnitude in that norm and in max and, per source (an
+input index, ``W`` the parameter in its use's norm), its change; an Input's and the output's FEATURE labels must sit on
+the axes `lipschitz.feature_axes` reads."""
 from __future__ import annotations
 
 import math
@@ -13,9 +14,10 @@ from ..errors import DerivationError
 from ..exponents import Mono
 from ..lipschitz import (UNIT, UNIT_BOUND, ZERO, Bound, OpBound, const, extent, factor, feature_axes, layout_of, least,
                          no_rule, normaliser, unbounded)
-from . import contractions, normalise, term
+from . import contractions, term
 from .memo import term_for
-from .run import is_run
+from .run import is_run, node_value
+from .structure import core
 
 W = "W"     # the parameter's source key
 
@@ -121,6 +123,7 @@ class _Walk:
         self.states: dict[int, _State] = {}
 
     def bound(self, out) -> OpBound:
+        self.normalisers = len(_normalisers(out))
         for node in term.walk(out, bodies=False):
             self.states[id(node)] = self.rule(node)
         s = self.states[id(out)]
@@ -183,7 +186,8 @@ class _Walk:
                            args=(term.Param(labels=(stored,)) as a,)):
                 return self.crop(s[id(a)], ix, stored)
             case term.Co(fn=fn, args=args):
-                return self.normalised(t) or self.co(t, fn, [self.broadcast(s[id(a)], a.labels, t.labels) for a in args])
+                fused = self.normalised(t)
+                return fused or self.co(t, fn, [self.broadcast(s[id(a)], a.labels, t.labels) for a in args])
         return self.no(f"no bound derived: no Lipschitz rule for its {type(t).__name__}"
                        f"{'' if not isinstance(t, term.Move) else ' by ' + type(t.ix).__name__}")
 
@@ -220,25 +224,19 @@ class _Walk:
         return self.no("no bound derived: it crops its parameter to a part its use's norm does not measure")
 
     def normalised(self, t) -> _State | None:
-        """u d(s), s a group's statistic of u (`normalise.core`), u = P z with P the matched centring
-        (`contractions.centred_source`) or I: P489's rule. Constants per its table (1), sizes its whole-space ones,
-        changes L_{N,N} times z's (the denominator's own nodes are not read). None: not this shape."""
-        found = normalise.core(t)
+        """u d(s), s a group's statistic of u (`structure.core`), u = P z with P the matched centring
+        (`contractions.centred_source`) or I: P489's rule. Constants per its table (1), its floor premise on u's RMS
+        (`numerator_rms`), sizes its whole-space ones, changes L_{N,N} times z's (the denominator's own nodes are not
+        read). None: not this shape."""
+        found = core(t)
         if found is None:
             return None
         u, square, eps, clamped = found
-        if any(lab.sort != term.FEATURE for lab in square.over):
-            return self.no("no bound derived: its statistic sums over batch or position entries, coupling the slots, "
-                           "whose count is not in the shape")
         eps = eps if clamped else eps.resolve(self.ctx)
+        if why := self.refusal(u, square, eps):
+            return self.no(f"no bound derived: {why}")
         features = [lab for lab in u.labels if lab.sort == term.FEATURE]
-        if (square.how not in ("mean", "sum") or not isinstance(eps, (int, float)) or not eps >= 0
-                or any(lab.dim is None or lab.count is not None for lab in features)
-                or not set(square.over) <= set(features)):
-            return None
         n = extent(self.ctx, [lab.dim for lab in square.over]) / square.groups
-        if n.value != int(n.value) or n.value < 1:
-            return None
         z = contractions.centred_source(square)
         centred, z = z is not None, self.states[id(z if z is not None else u)]
         if centred and n.value == 1:
@@ -263,6 +261,24 @@ class _Walk:
         across = {"max": k, "l1": a * const(p)}.get(self.norm)
         return _State(size.get(self.norm), top, change, {} if across is None else
                       {s: v * across for s, v in z.change.items() if v is not None})
+
+    def refusal(self, u, square, eps) -> str | None:
+        """Why a matched normaliser has no rule (None: it has one)."""
+        features = [lab for lab in u.labels if lab.sort == term.FEATURE]
+        if square.how not in ("mean", "sum"):
+            return f"its statistic is a {square.how}, not a mean or sum of squares"
+        if any(lab.sort != term.FEATURE for lab in square.over):
+            return ("its statistic sums over batch or position entries, coupling the slots, whose count is not in the "
+                    "shape")
+        if not isinstance(eps, (int, float)) or not eps >= 0:
+            return f"its eps {eps!r} is not a nonnegative scalar"
+        if any(lab.dim is None or lab.count is not None for lab in features) or not set(square.over) <= set(features):
+            return "its statistic reads a feature without a dim or with a count of its own"
+        if (total := self.ctx.numel([lab.dim for lab in square.over])) % square.groups:
+            return f"its {total} reduced entries do not split into {square.groups} equal groups"
+        if self.normalisers > 1:
+            return "its term holds several normalisers, which would share its floor premise"
+        return None
 
     def table(self, value, literal: bool) -> _State:
         """Fixed entries: size-free only for a literal scalar (one computed from the context may grow with it)."""
@@ -355,6 +371,23 @@ class _Walk:
                                   None if cap is None else _times(unit, const(cap))) if b is not None]
             return least(*bounds) if bounds else None
         return _entrywise(x, const(a.lipschitz), size(x.size, ones), size(x.top, UNIT_BOUND), x.own or cap is not None)
+
+
+def _normalisers(out) -> list:
+    return [t for t in term.walk(out, bodies=False) if core(t) is not None]
+
+
+def numerator_rms(primitive, op, xs: list, w, ctx):
+    """The RMS of every group the op's one normaliser (`_Walk.normalised`) divides, of its numerator u as its term
+    computes it from the executed inputs and parameter as used (torch): what ``1/rms|<op output>`` bounds from below
+    (`lipschitz.measured_floors`)."""
+    out = term_for(primitive, op).out
+    found = _normalisers(out)
+    if len(found) != 1:
+        raise ValueError(f"{op.kind} {op.output.name}: {len(found)} normalisers in its term, not one")
+    u, square, _, _ = core(found[0])
+    mean_square = term.red("mean", square.over, term.co("sq", u), groups=square.groups)
+    return node_value(out, mean_square, op, xs, w, ctx).sqrt()
 
 
 def _max_gains(n: int, centred: bool) -> tuple[float, float]:
