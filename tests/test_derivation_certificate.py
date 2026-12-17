@@ -14,7 +14,7 @@ import pytest
 
 from tensor_engine import (ADAM, MUON, Graph, Mono, assumptions, certificate, core, derive_for, measurable,
                            param_geometry, provenance, rules, solve)
-from tensor_engine.assumptions import Assumptions, Structure, attained_divisors
+from tensor_engine.assumptions import ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, Assumptions, Structure, attained_divisors
 from tensor_engine.calculus import SGD, SHAMPOO
 from tensor_engine.claims import rests
 from tensor_engine.claims import solver_certificates as sc
@@ -139,25 +139,31 @@ def test_free_multiplier_is_given_only_off_axis():
     assert certificate._given(d, "width", index) == []
 
 
-def _given_inits():
+def _given_inits(optimizer=ADAM):
     graph = Graph()
     n = graph.dim("n", width=1, depth=1)
     x = graph.linear(graph.input("tokens", graph.dim("vocab", width=1)), n, "embed")
     h = graph.linear(x, n, "hidden")
     graph.loss(graph.linear(h, graph.dim("out"), "head"))
-    initial = {name: p.sigma for name, p in derive_for(graph, ADAM).params.items()}
-    return initial, certificate.emit(lambda: derive_for(graph, ADAM, init=initial))[1]
+    initial = {name: p.sigma for name, p in derive_for(graph, optimizer).params.items()}
+    return initial, certificate.emit(lambda: derive_for(graph, optimizer, init=initial))[1]
 
 
 @needs_core
-def test_ray_step_holds_the_product_of_given_inits():
-    initial, emitted = _given_inits()
+@pytest.mark.parametrize("optimizer, pinned", [(SGD, True), (ADAM, False)], ids=["sgd", "adam"])
+def test_ray_step_pins_follow_the_update_action(optimizer, pinned):
+    """SGD's ray steps rest on its upper-only update action and hold given inits, justified as their product; Adam's
+    proofs read its attained grown action (`ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR`) and hold none."""
+    initial, emitted = _given_inits(optimizer)
     depth, width, ray = certificate.check(emitted, certificate.DECIDED)
     inputs = {Var("sigma", name): "given" for name in initial}
     assert depth.justified == width.justified == inputs
     assert ray.justified == dict.fromkeys(inputs, "product")
-    held = ray.pins[Var("mu", "hidden")]
-    assert held and set(held) <= ray.justified.keys()
+    steps = {Var("mu", name) for name in initial}
+    assert set(ray.verdicts.values()) == {"certified"} and set(ray.pins) == set(ray.reads) == steps, ray.verdicts
+    for step, pins in ray.pins.items():
+        assert bool(pins) == pinned and set(pins) <= ray.justified.keys(), ray.pins
+        assert (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR.name in ray.reads[step][1]) != pinned, ray.reads[step]
 
 
 def _edited(emitted, edit) -> certificate.Emitted:
