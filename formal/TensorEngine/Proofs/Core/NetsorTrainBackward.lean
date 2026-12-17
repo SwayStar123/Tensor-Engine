@@ -342,8 +342,8 @@ theorem Prog.trained_own (hU : p.unshared = true) {s i : ℕ} (hi : i < p.vector
 /-- A zero-start vector's coordinate of any limit row is 0. -/
 theorem Prog.trained_zero (hU : p.unshared = true) {s i : ℕ} (hz : p.zeroVec i = true) (ξ : Fin s → ℝ) :
     coord ((p.trained μ).row s ξ) i = 0 := by
-  have := p.zeroVec_lt hz
-  rw [p.trained_own hU (by unfold Prog.vectors; omega) ξ, Prog.pivotStar_zero hU hz, zero_mul]
+  have hi : i < p.vectors μ := Prog.vecs_lt_vectors (p.zeroVec_lt hz)
+  rw [p.trained_own hU (by omega) ξ, Prog.pivotStar_zero hU hz, zero_mul]
 
 /-- An initial vector's coordinate of a later limit row is its own coordinate. -/
 theorem Prog.trained_vec (hU : p.unshared = true) {s i : ℕ} (hs : (p.denote p.zeroVec μ).K ≤ s) (hi : i < p.vectors μ)
@@ -438,7 +438,8 @@ theorem Prog.seed1_lead (h : p.Env μ) (hne : ∀ v, ∃ r, μ.loss v r ≠ 0) {
     ring
 
 theorem Prog.gS_one (d k : ℕ) : p.gS d 2 1 k = (p.tape p.zeroVec d).stages.length + p.islot d 2 k 1 := by
-  rw [Prog.gS, if_neg one_ne_zero, p.off_eq (z := p.zeroVec)]
+  simp only [Prog.gS, one_ne_zero, ite_false]
+  rw [p.off_eq (z := p.zeroVec)]
   simp
 
 /-- A G-var's use at step 1 is its init use's class and that class's only other use. -/

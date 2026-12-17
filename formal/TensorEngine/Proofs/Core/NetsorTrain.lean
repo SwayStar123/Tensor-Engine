@@ -1055,7 +1055,8 @@ theorem Spec.rows_zeroed {M : ℕ} {S S' : Spec M} {W W' : Idx M n → ℝ} (hm 
         unfold GenX.xin GenX.xM
         simp only [h1, h2]
       rw [hX]
-    · have hx : GenX.xin (GenX.xM S'.σ S'.φ S.ψ) (GenX.gvarsT S.mat S.tr (GenX.xM S'.σ S'.φ S.ψ) n k W') k = 0 := by
+    · have hx :
+          GenX.xin (GenX.xM S'.σ S'.φ S.ψ) (GenX.gvarsT S.mat S.tr (GenX.xM S'.σ S'.φ S.ψ) n k W') k = 0 := by
         funext j
         simp [GenX.xin, GenX.xM, h2]
       rw [h1, hx]
@@ -1073,7 +1074,8 @@ def Prog.LiveStage (p : Prog) (d : ℕ) : Stage → Prop
   | .vec m => m < p.mats.length + (p.vecs.length + d) ∧ p.zblk m = false
   | .mom _ _ => True
 
-theorem Prog.train_live (hg : p.Good) {d T : ℕ} {s : Stage} (h : s ∈ (p.train p.zeroVec d T).stages) : p.LiveStage d s := by
+theorem Prog.train_live (hg : p.Good) {d T : ℕ} {s : Stage} (h : s ∈ (p.train p.zeroVec d T).stages) :
+    p.LiveStage d s := by
   have hI : ∀ i ∈ p.instrs, p.LiveStage d (if i.mom then Stage.mom (p.mats.length + (p.vecs.length + d))
       (p.lower d i.input) else Stage.gvar i.mat i.tr i.scale (p.lower d i.input)) := fun i hi => by
     cases i.mom
@@ -1104,12 +1106,16 @@ theorem Prog.train_live (hg : p.Good) {d T : ℕ} {s : Stage} (h : s ∈ (p.trai
 theorem Prog.train_zero {d T a : ℕ} (hz : p.zeroVec a = true) :
     (p.train p.zeroVec d T).stages[a]? = some (.gvar (p.mats.length + a) false 0 (.lit 0)) := by
   have ha := p.zeroVec_lt hz
-  rw [p.train_pre d T (by simp [Prog.tape]; omega), p.stage_zero d (by omega) hz]
+  have hl : a < (p.tape p.zeroVec d).stages.length := by
+    simp only [Prog.tape, List.length_append, List.length_map, List.length_range]
+    omega
+  rw [p.train_pre d T hl, p.stage_zero d (by omega) hz]
 
 /-- **The network from its start is the trained tape.** The trained tape with no vector at zero (`noZero`) at the draw
     with zero blocks set to 0 (`Prog.start`) has the init-masked trained tape's horizon rows and moments at the draw. -/
 theorem Prog.train_start (hg : p.Good) (μ : Model) (T : ℕ) (W : Idx (p.matrices μ) n → ℝ) :
-    (∀ i, coord (((p.train noZero μ.dOut T).denote μ).rows ((p.train noZero μ.dOut T).denote μ).K n (p.start μ W) i) =
+    (∀ i, coord (((p.train noZero μ.dOut T).denote μ).rows ((p.train noZero μ.dOut T).denote μ).K n
+        (p.start μ W) i) =
       coord (((p.train p.zeroVec μ.dOut T).denote μ).rows ((p.train p.zeroVec μ.dOut T).denote μ).K n W i)) ∧
     p.trainMom noZero T (p.start μ W) = p.trainMom p.zeroVec T W := by
   set S := (p.train noZero μ.dOut T).denote μ
@@ -1136,8 +1142,8 @@ theorem Prog.train_start (hg : p.Good) (μ : Model) (T : ℕ) (W : Idx (p.matric
   have hψ : S.ψ = S'.ψ := funext fun a => (hS a).2.2
   have hN : (p.train p.zeroVec μ.dOut T).mats = p.mats.length + (p.vecs.length + μ.dOut) := rfl
   have hrows := Spec.rows_zeroed (W := p.start μ W) (W' := W) hm htr hψ fun a => by
-    have hb : ∀ m : Fin ((p.train noZero μ.dOut T).mats + 1), blk (p.start μ W) m = if p.zblk m.1 then 0 else blk W m :=
-        fun m => by
+    have hb : ∀ m : Fin ((p.train noZero μ.dOut T).mats + 1),
+        blk (p.start μ W) m = if p.zblk m.1 then 0 else blk W m := fun m => by
       funext i j
       simp only [blk, Prog.start]
       split_ifs <;> rfl
@@ -1153,8 +1159,8 @@ theorem Prog.train_start (hg : p.Good) (μ : Model) (T : ℕ) (W : Idx (p.matric
           rw [hb, hzb]
           rfl
         refine Or.inr ⟨h0, fun m u => ?_⟩
-        have hmat : (S.mat a).1 =
-            ((p.train p.zeroVec μ.dOut T).stages[a]?.map Stage.mat).getD 0 % ((p.train p.zeroVec μ.dOut T).mats + 1) :=
+        have hmat : (S.mat a).1 = ((p.train p.zeroVec μ.dOut T).stages[a]?.map Stage.mat).getD 0 %
+            ((p.train p.zeroVec μ.dOut T).mats + 1) :=
           congrArg Fin.val (congrFun hm a)
         simp only [S', Tape.denote]
         rcases hs : (p.train p.zeroVec μ.dOut T).stages[a]? with _ | s
@@ -1171,7 +1177,8 @@ theorem Prog.train_start (hg : p.Good) (μ : Model) (T : ℕ) (W : Idx (p.matric
           · simp [Term.eval]
         | vec m' =>
           simp only [Option.map_some, Option.getD_some, Stage.mat, hN] at hmat
-          rw [Nat.mod_eq_of_lt (by have := hL.1; omega)] at hmat
+          have := hL.1
+          rw [Nat.mod_eq_of_lt (by omega)] at hmat
           rw [hmat, hL.2] at hzb
           exact absurd hzb Bool.false_ne_true
         | mom => rfl
@@ -1179,7 +1186,8 @@ theorem Prog.train_start (hg : p.Good) (μ : Model) (T : ℕ) (W : Idx (p.matric
       · have hmat : (S.mat a).1 = p.mats.length + a := by
           have ha := p.zeroVec_lt hz
           simp only [S, Tape.denote, hst, hz, ite_true, Option.map_some, Option.getD_some, Stage.mat]
-          exact Nat.mod_eq_of_lt (by show _ < p.mats.length + (p.vecs.length + μ.dOut) + 1; omega)
+          have hlt : p.mats.length + a < p.mats.length + (p.vecs.length + μ.dOut) + 1 := by omega
+          exact Nat.mod_eq_of_lt hlt
         rw [hb, hmat]
         simp [Prog.zblk, hz]
       · simp [S', Tape.denote, p.train_zero hz, Term.eval]
@@ -1219,7 +1227,8 @@ theorem train_sound (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) (W :
 /-- The trained tape's readout moments at step `t < T` are the network's outputs at the t-th SGD iterate. -/
 theorem train_out_sound (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) (W : Idx (p.matrices μ) n → ℝ)
     {t : ℕ} (htT : t < T) (u : ℕ → ℝ) (r : Fin μ.dOut) :
-    (p.yv μ.dOut T t).eval μ u (p.trainMom p.zeroVec T W) r = p.out noZero μ (p.sgd noZero μ (p.start μ W) t) r := by
+    (p.yv μ.dOut T t).eval μ u (p.trainMom p.zeroVec T W) r =
+      p.out noZero μ (p.sgd noZero μ (p.start μ W) t) r := by
   have hg := compile_good hc (trainCheck_plain hk)
   have h := (p.train_agrees (W := p.start μ W) hg (fun k hk' => trainCheck_first hk hk') t htT).1 u r
   rwa [(p.train_start hg μ T W).2] at h
@@ -1286,8 +1295,8 @@ theorem Prog.val_rowOf (θ : Idx (p.matrices μ) n → ℝ) {t : String} {b : Bo
     tensor `t` (`s` the step factor `μ.stepAt n (params.idxOf q)`): where `q` is a square matrix, its entry is `s` times
     the cotangent row of `g.out` at `i` times the row of `t` at `j`; where `q` is a drawn vector (an input layer's
     column or a bias: a summand of `g`'s row), `s` times the cotangent row of `g.out` at `i`; where `q` is the readout's,
-    its row `r` entry is `s` times ℓ′_r(κy) times the row of `t` at `i`; entries owned by no parameter are `0`. Zero-start
-    vectors step as drawn ones (`noZero`). -/
+    its row `r` entry is `s` times ℓ′_r(κy) times the row of `t` at `i`; entries owned by no parameter are `0`.
+    Zero-start vectors step as drawn ones (`noZero`). -/
 theorem Prog.delta_spec (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) (θ : Idx (p.matrices μ) n → ℝ)
     {g : GOp} (hg : g ∈ c.ops) {q t : String} (hq : g.param = some q) (hins : g.ins = [t]) :
     (q ∈ p.mats → (p.rows.any fun r => r.tensor == g.out && r.backward) = true →
@@ -1302,7 +1311,8 @@ theorem Prog.delta_spec (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) 
       ∀ (r : Fin μ.dOut) (hm : p.mats.length + p.vecs.length + r < p.matrices μ) (a b : Fin n),
         p.delta noZero μ θ (⟨p.mats.length + p.vecs.length + r, hm⟩, a, b) = μ.stepAt n (p.params.idxOf q) *
           μ.loss (fun r' => μ.κ (p.params.idxOf q) * p.out noZero μ θ r') r * p.val noZero μ θ t false a) ∧
-    ∀ x : Idx (p.matrices μ) n, p.mats.length + p.vecs.length + μ.dOut ≤ x.1.val → p.delta noZero μ θ x = 0 := by
+    ∀ x : Idx (p.matrices μ) n, p.mats.length + p.vecs.length + μ.dOut ≤ x.1.val →
+      p.delta noZero μ θ x = 0 := by
   have hst := compile_steps hc hg hq hins
   simp only [Prog.steps, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hst
   obtain ⟨⟨h1, h2⟩, h3⟩ := hst

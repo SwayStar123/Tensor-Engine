@@ -146,7 +146,8 @@ def Competitor.Stable (k : Competitor) (p : Prog) (μ : Model) : Prop :=
   ∀ t ≤ 1,
     (∀ r ∈ p.rows, Tight (matsLaw (p.matrices μ)) fun n W =>
       ms (p.ev noZero (lrShift p μ n k.s) (k.step p μ W t) r.expr)) ∧
-    ∀ i : Fin μ.dOut, Tight (matsLaw (p.matrices μ)) fun n W => p.out noZero (lrShift p μ n k.s) (k.step p μ W t) i
+    ∀ i : Fin μ.dOut, Tight (matsLaw (p.matrices μ)) fun n W =>
+      p.out noZero (lrShift p μ n k.s) (k.step p μ W t) i
 
 /-- Competitor `k` realises point `y`: alpha as at `x*`, each sigma moved by its parameter's `a`, each mu the exponent
     at which its parameter's effective step is Θ(1) per entry (`sgdOp`'s reading: mu + factor is that exponent). -/
@@ -247,8 +248,8 @@ theorem Scope.trainNoKink {c : Cert} (hs : Scope c) {p : Prog} (hc : compile c =
         nonzero limit;
     (3) the identity competitor is stable and realises `x*`, and no stable competitor realising a point that agrees
         with `x*` on the pins and earlier targets of a certified coefficient has a larger value of it;
-    (4) each trained parameter's weight scale is defined (`gaugeOf`) and the rule table's learning rates are the ones the
-        run applies.
+    (4) each trained parameter's weight scale is defined (`gaugeOf`) and the rule table's learning rates are the ones
+        the run applies.
     (3)'s open bridge: stable ∧ realises y ⇒ y meets the recipe, the only place RBI is consumed off `x*`. -/
 theorem end_to_end (text : String) (c₀ : Cert) (hparse : parse text = .ok c₀) (hacc : Accepted (ready c₀))
     (hscope : Scope (ready c₀)) :

@@ -504,7 +504,8 @@ theorem Prog.pre1_cols (h : p.Env μ) {x : Expr} {b a : ℕ} (hbF : b ≤ p.forw
     (hKa : (p.denote p.zeroVec μ).K ≤ a) (haK : a ≤ (p.trained μ).K) {l : List Expr}
     (hl : x.preArg.leaves p.params.length p.vecs.length b = some l) (hnd : (l.map Expr.key).Nodup)
     (hcol : ∀ y ∈ l, y.key.1 = true) {g : Expr}
-    (hc : ∀ y ∈ l, ∃ q w, y = .mul (.c q) (.v w) ∧ p.vecGrad w = some (q, g)) (hlive : ∃ y ∈ l, y.zcol p.zeroVec = false)
+    (hc : ∀ y ∈ l, ∃ q w, y = .mul (.c q) (.v w) ∧ p.vecGrad w = some (q, g))
+    (hlive : ∃ y ∈ l, y.zcol p.zeroVec = false)
     (hcg : x.colGrad p.atInit.bwdOk g = true)
     (hρ : (l.map fun e => match e with | .mul (.c q) _ => μ.η q * μ.κ q ^ 2 | _ => 0).sum ≠ 0) :
     ∃ t : Fin a, p.vectors μ + b ≤ t ∧ ∃ sl,
@@ -646,7 +647,8 @@ theorem Prog.fwd1_pivot (h : p.Env μ) (hfr : ∀ k < p.forward, p.fwdFresh k = 
     rw [(p.train_prefix 2).pivotStar hgK]
     have hzk : p.zeroVec (p.gStage μ.dOut k) = false := by
       rw [hgk]
-      exact p.zeroVec_ge (by unfold Prog.vectors; omega)
+      unfold Prog.vectors at *
+      exact p.zeroVec_ge (by omega)
     exact (Prog.pivot_pos h.unshared h.gaussFwd h.kappa _ (by omega) hzk).ne'
   have hE0 := p.pre0_free (μ := μ) hk.le (p.fwd_input h.good hk hi).preArg ht
   refine pivot_ne_of_indep (Tape.phiPB h.loss) (hgK.trans_le hKa) haK hcls hone hs fun c hae => ?_

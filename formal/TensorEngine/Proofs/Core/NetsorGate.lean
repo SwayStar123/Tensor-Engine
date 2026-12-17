@@ -150,7 +150,8 @@ theorem Prog.fwd1_repeat (h : p.Env μ) {j : ℕ} {i : Instr} (hj : j < p.forwar
     rw [(p.train_prefix 2).pivotStar hgK]
     have hzj : p.zeroVec (p.gStage μ.dOut j) = false := by
       rw [hgk]
-      exact p.zeroVec_ge (by unfold Prog.vectors; omega)
+      unfold Prog.vectors at *
+      exact p.zeroVec_ge (by omega)
     exact (Prog.pivot_pos h.unshared h.gaussFwd h.kappa _ (by omega) hzj).ne'
   have hφ := Tape.phiPB (t := p.train p.zeroVec μ.dOut 2) h.loss
   obtain ⟨c, -, hcs, hss, hae, hrow⟩ := zG_repeat hφ (hgK.trans_le hKa) haK le_rfl hcls hone hs hk0

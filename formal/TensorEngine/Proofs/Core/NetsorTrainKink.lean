@@ -175,7 +175,8 @@ theorem Prog.ae_not_kinked1 (h : p.Env μ) (hK : p.atInit.kinkFree = true)
   obtain ⟨-, -, hins, hrows⟩ := Prog.kinkFree_iff.1 hK
   have instr0 : ∀ k (i : Instr), p.instrs[k]? = some i →
       ∀ᵐ ξ ∂(stdPi a), ¬ (p.lower μ.dOut i.input).Kinked μ (coord ((p.trained μ).row a ξ)) (M ξ) 0 :=
-    fun k i hi => p.ae_not_kinked0 h (min_le_right _ _) hKa M (hins k { i with input := i.input.init p.zeroVec } (by simp [Prog.atInit, hi]))
+    fun k i hi => p.ae_not_kinked0 h (min_le_right _ _) hKa M
+      (hins k { i with input := i.input.init p.zeroVec } (by simp [Prog.atInit, hi]))
   have hab : ∀ j < b, p.gS μ.dOut 2 1 j < a := fun j hj => by
     have : p.gS μ.dOut 2 1 j < p.bnd μ.dOut 2 1 b false := by
       simp only [Prog.gS, Prog.bnd, Prog.islot, one_ne_zero, ite_false, hj.trans_le hbF, ite_true,
@@ -342,7 +343,8 @@ theorem Prog.train2_term {d a : ℕ} (ha : (p.tape p.zeroVec d).stages.length �
   rw [hoff, h, Option.some.injEq] at hst
   subst hst
   have hbnd : ∀ b, p.bnd d 2 1 b false = (p.tape p.zeroVec d).stages.length + b * 2 := fun b => by
-    rw [Prog.bnd, if_neg one_ne_zero, hoff]
+    simp only [Prog.bnd, one_ne_zero, ite_false]
+    rw [hoff]
     simp
   have hinstr : ∀ k s, e ∈ (p.instrStage d 2 1 k s).terms → min k p.forward * 2 ≤ j →
       e = .c 0 ∨ ∃ x b, b ≤ p.forward ∧ p.bnd d 2 1 b false ≤ (p.tape p.zeroVec d).stages.length + j ∧

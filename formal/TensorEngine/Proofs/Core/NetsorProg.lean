@@ -85,7 +85,10 @@ def Prog.readRows (r : Fin μ.dOut) (i : Fin n) : ℝ := coord (p.exec z μ W i)
 /-- A zero initial vector's row is 0: its matrix applied to 0. -/
 theorem Prog.exec_zero {z : ℕ → Bool} {a : ℕ} (ha : a < p.vecs.length + μ.dOut) (hz : z a = true) (i : Fin n) :
     coord (p.exec z μ W i) a = 0 := by
-  refine ((p.tape z μ.dOut).row_gvar μ W (p.stage_zero μ.dOut ha hz) trivial (by simp only [Prog.tape]; omega) i).trans ?_
+  have hm : p.mats.length + a < (p.tape z μ.dOut).mats + 1 := by
+    simp only [Prog.tape]
+    omega
+  refine ((p.tape z μ.dOut).row_gvar μ W (p.stage_zero μ.dOut ha hz) trivial hm i).trans ?_
   simp [Tape.ev, Term.eval, Ops.linear, Ops.dot, Ops.sumFin_eq_sum]
 
 /-- The exponent at x* of op `g`'s weight scale (`gauge`), 0 where it is undefined. -/
