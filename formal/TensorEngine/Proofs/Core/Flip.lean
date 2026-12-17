@@ -6,11 +6,16 @@ import Mathlib.Tactic.Linarith
 import TensorEngine.Core.Flip
 
 /-! Soundness of the flip parity (`Core/Flip.lean`): run a program twice, the second time with the inputs flipped
-(each input's two values related as its row parity says), each node computing its kernel's real semantics (`Run`,
-per `form`) with the same index structure in both runs (`Exec`); then every node's parity relates its two values, the
-output's included (`output_sound`); with a free slot, under one of its two readings (`choose_sound`). Entries are
-reals: a kernel overflowing to an infinity or NaN at init is outside the model (a division reads nonzero divisors).
-The law table is a lemma (`law_sound`), not a premise. -/
+(each input's two values related as its row parity says). Node `i` has a value at each step `t < T i` in each run
+(`ExecutesRec`): a recurrence's state starts at zero and then holds its `next`'s value of the step before, its loop
+stacks its `out`'s values over the body's steps, and any other node computes its kernel's real semantics (`Run`, per
+`form`) with the same index structure in both runs (`Exec`), reading operands that run at least as long. A node
+outside every recurrence body runs at every step alike, so `T` is that of the program for it and the body's length
+for a body node. Then every node's parity relates its two values at every step, the output's included
+(`outputRec_sound`); with a free slot, under one of its two readings (`choose_sound`). Entries are reals: a kernel
+overflowing to an infinity or NaN is outside the model (a division reads nonzero divisors). Nested recurrences are
+outside it too (their inner steps are not indexed). The law table is a lemma (`law_sound`), not a premise; the states'
+parities are checked post-fixpoints (`factsRec_post`). -/
 
 namespace TensorEngine.Core.Flip
 
@@ -55,9 +60,8 @@ def prodAt (p : ℕ → ℕ → ℕ) : ℕ → List Val → ℕ → ℝ
 /-- Operand `j`'s value (zero if absent). -/
 def opd (args : List ℕ) (w : ℕ → Val) (j : ℕ) : Val := (args.map w).getD j 0
 
-/-- What node `n` computes from the nodes' values `w` and the op's inputs `ins` (a recurrence reads the first
-    `len`), by its kernel. -/
-def Run (K : Kernel) (s : Shape) (len : ℕ) (ins : ℕ → Val) (n : Node) (w : ℕ → Val) (out : Val) : Prop :=
+/-- What node `n` computes from the nodes' values `w` and the op's inputs `ins`, by its kernel. -/
+def Run (K : Kernel) (s : Shape) (ins : ℕ → Val) (n : Node) (w : ℕ → Val) (out : Val) : Prop :=
   let u := opd n.args w
   match form n with
   | .input k => out = ins k
@@ -75,16 +79,15 @@ def Run (K : Kernel) (s : Shape) (len : ℕ) (ins : ℕ → Val) (n : Node) (w :
   | .sum => out = fun k => s.c * ((s.sum k).map (u 0)).sum
   | .moves => out = fun k => if s.keep k then u (s.pick k) (s.p (s.pick k) k) else 0
   | .step => out = fun k => u 0 (s.p 0 k)
-  | .whole => out = s.F ((List.range len).map ins)
   | .other => out = s.F (n.args.map w)
 
 /-- Node `i` runs its kernel in both runs with one index structure; `inp k`: input `k`'s two values (the parameter's
     at `k` = arity). -/
-def Exec (K : Kernel) (len : ℕ) (inp : ℕ → Val × Val) (x y : ℕ → Val) (i : ℕ) (n : Node) : Prop :=
-  ∃ s, Run K s len (fun k => (inp k).1) n x (x i) ∧ Run K s len (fun k => (inp k).2) n y (y i)
+def Exec (K : Kernel) (inp : ℕ → Val × Val) (x y : ℕ → Val) (i : ℕ) (n : Node) : Prop :=
+  ∃ s, Run K s (fun k => (inp k).1) n x (x i) ∧ Run K s (fun k => (inp k).2) n y (y i)
 
 /-- Node `i`'s two values obey law `l` in the values of operands `args`. -/
-def Obeys (len : ℕ) (inp : ℕ → Val × Val) (x y : ℕ → Val) (i : ℕ) (l : Law) (args : List ℕ) : Prop :=
+def Obeys (inp : ℕ → Val × Val) (x y : ℕ → Val) (i : ℕ) (l : Law) (args : List ℕ) : Prop :=
   match l with
   | .input k => x i = (inp k).1 ∧ y i = (inp k).2
   | .zero => x i = 0 ∧ y i = 0
@@ -102,15 +105,7 @@ def Obeys (len : ℕ) (inp : ℕ → Val × Val) (x y : ℕ → Val) (i : ℕ) (
     | [a] => ∃ F : Val → Val, (∀ u, F (-u) = F u) ∧ F 0 = 0 ∧ x i = F (x a) ∧ y i = F (y a)
     | _ => True
   | .any => ∃ F : List Val → Val, x i = F (args.map x) ∧ y i = F (args.map y)
-  | .whole => ∃ G : List Val → Val, x i = G ((List.range len).map fun k => (inp k).1) ∧
-      y i = G ((List.range len).map fun k => (inp k).2)
   | .unknown => True
-
-def Models (st : Array Par) (x y : ℕ → Val) : Prop := ∀ i, Holds (at_ st i) (x i) (y i)
-
-/-- Every node runs its kernel. -/
-def Executes (K : Kernel) (c : Ctx) (inp : ℕ → Val × Val) (ns : List Node) (x y : ℕ → Val) : Prop :=
-  ∀ left n right, ns = left ++ n :: right → Exec K c.row.length inp x y left.length n
 
 theorem Holds.blur {p : Par} {u v : Val} (h : Holds p u v) : Holds p.blur u v := by
   cases p <;> simp_all [Holds, Par.blur]
@@ -267,22 +262,24 @@ theorem any_sound {args : List ℕ} {g : ℕ → Par} {x y : ℕ → Val} (hg : 
   · trivial
 
 theorem rule_sound {c : Ctx} {inp : ℕ → Val × Val} {x y : ℕ → Val} {st : Array Par} {n : Node}
-    (hin : ∀ k, Holds (c.row.getD k .mixed) (inp k).1 (inp k).2) (model : Models st x y)
-    (exec : Obeys c.row.length inp x y st.size (law n).1 (law n).2) :
+    (hin : ∀ k, Holds (c.row.getD k .mixed) (inp k).1 (inp k).2)
+    (model : ∀ a ∈ (law n).2, Holds (at_ st a) (x a) (y a))
+    (exec : Obeys inp x y st.size (law n).1 (law n).2) :
     Holds (rule c st n) (x st.size) (y st.size) := by
   let g := fun a => if c.own && spread c.labels c.flags st.size n a then (at_ st a).blur else at_ st a
-  have hg : ∀ a, Holds (g a) (x a) (y a) := fun a => by
+  have hg : ∀ a ∈ (law n).2, Holds (g a) (x a) (y a) := fun a ha => by
     simp only [g]
     split
-    · exact (model a).blur
-    · exact model a
+    · exact (model a ha).blur
+    · exact model a ha
   have ops : operands c st n = (law n).2.map g := rfl
   unfold rule
   rw [ops]
-  revert exec
+  revert exec hg
   generalize law n = ln
   obtain ⟨l, args⟩ := ln
-  intro exec
+  intro exec hg
+  dsimp only at hg
   cases l <;> dsimp only [Obeys] at exec ⊢
   case unknown => trivial
   case input k =>
@@ -294,45 +291,34 @@ theorem rule_sound {c : Ctx} {inp : ℕ → Val × Val} {x y : ℕ → Val} {st 
   case odd =>
     obtain ⟨F, hF, ex, ey⟩ := exec
     rw [ex, ey]
-    exact odd_sound (fun a _ => hg a) hF
+    exact odd_sound hg hF
   case product =>
     obtain ⟨F, hF, h0, ex, ey⟩ := exec
     rw [ex, ey]
-    exact product_sound (fun a _ => hg a) hF h0
+    exact product_sound hg hF h0
   case quotient =>
-    match args, exec with
-    | [a, b], ⟨F, hu, hv, h0, ex, ey⟩ =>
+    match args, exec, hg with
+    | [a, b], ⟨F, hu, hv, h0, ex, ey⟩, hg =>
       simp only [List.map_cons, List.map_nil]
       rw [ex, ey]
-      have ha := hg a
-      have hb := hg b
+      have ha := hg a (by simp)
+      have hb := hg b (by simp)
       revert ha hb
       cases g a <;> cases g b <;> intro ha hb <;> simp_all [Holds, Par.mul, Par.inv]
-    | [], _ | [_], _ | _ :: _ :: _ :: _, _ => exact True.intro
+    | [], _, _ | [_], _, _ | _ :: _ :: _ :: _, _, _ => exact True.intro
   case square =>
-    match args, exec with
-    | [a], ⟨F, he, h0, ex, ey⟩ =>
+    match args, exec, hg with
+    | [a], ⟨F, he, h0, ex, ey⟩, hg =>
       simp only [List.map_cons, List.map_nil]
       rw [ex, ey]
-      have ha := hg a
+      have ha := hg a (by simp)
       revert ha
       cases g a <;> intro ha <;> simp_all [Holds, Par.square]
-    | [], _ | _ :: _ :: _, _ => exact True.intro
+    | [], _, _ | _ :: _ :: _, _, _ => exact True.intro
   case any =>
     obtain ⟨F, ex, ey⟩ := exec
     rw [ex, ey]
-    exact any_sound (fun a _ => hg a) F
-  case whole =>
-    obtain ⟨G, ex, ey⟩ := exec
-    rw [ex, ey]
-    have hrow : ∀ k ∈ List.range c.row.length, Holds (c.row.getD k .mixed) (inp k).1 (inp k).2 := fun k _ => hin k
-    have := any_sound (args := List.range c.row.length) (x := fun k => (inp k).1) (y := fun k => (inp k).2) hrow G
-    have e : (List.range c.row.length).map (fun k => c.row.getD k .mixed) = c.row := by
-      apply List.ext_getElem
-      · simp
-      · intro i _ h
-        simp [h]
-    rwa [e] at this
+    exact any_sound hg F
 
 theorem getD_neg (us : List Val) (j : ℕ) : (us.map (-·)).getD j 0 = -(us.getD j 0) := by
   simp only [List.getD_eq_getElem?_getD, List.getElem?_map]
@@ -374,9 +360,9 @@ theorem act_odd (K : Kernel) {fn : String} (h : oddFns.contains fn = true) (t : 
 
 /-- **The law table is the kernels'**: a node running its kernel (`Run`) in both runs with one index structure obeys
     the law `law` gives it in the operands it lists. -/
-theorem law_sound (K : Kernel) {s : Shape} {len : ℕ} {inp : ℕ → Val × Val} {x y : ℕ → Val} {i : ℕ} {n : Node}
-    (hx : Run K s len (fun k => (inp k).1) n x (x i)) (hy : Run K s len (fun k => (inp k).2) n y (y i)) :
-    Obeys len inp x y i (law n).1 (law n).2 := by
+theorem law_sound (K : Kernel) {s : Shape} {inp : ℕ → Val × Val} {x y : ℕ → Val} {i : ℕ} {n : Node}
+    (hx : Run K s (fun k => (inp k).1) n x (x i)) (hy : Run K s (fun k => (inp k).2) n y (y i)) :
+    Obeys inp x y i (law n).1 (law n).2 := by
   unfold Run at hx hy
   unfold law
   generalize form n = f at hx hy ⊢
@@ -479,64 +465,320 @@ theorem law_sound (K : Kernel) {s : Shape} {len : ℕ} {inp : ℕ → Val × Val
     rcases args with _ | ⟨a, _⟩ <;>
       exact ⟨fun us k => us.getD 0 0 (s.p 0 k),
         fun us => funext fun k => by simp only [getD_neg, Pi.neg_apply], hx, hy⟩
-  case whole => exact ⟨s.F, hx, hy⟩
   case other => exact ⟨s.F, hx, hy⟩
 
 theorem transfer_sound {c : Ctx} {inp : ℕ → Val × Val} {x y : ℕ → Val} {st : Array Par} {n : Node}
-    (hin : ∀ k, Holds (c.row.getD k .mixed) (inp k).1 (inp k).2) (model : Models st x y)
-    (exec : Obeys c.row.length inp x y st.size (law n).1 (law n).2) :
+    (hin : ∀ k, Holds (c.row.getD k .mixed) (inp k).1 (inp k).2)
+    (model : ∀ a ∈ (law n).2, Holds (at_ st a) (x a) (y a))
+    (exec : Obeys inp x y st.size (law n).1 (law n).2) :
     Holds (transfer c st n) (x st.size) (y st.size) := by
   unfold transfer
   split
   · trivial
   · exact rule_sound hin model exec
 
-theorem facts_size (c : Ctx) (ns : List Node) : (facts c ns).size = ns.length := by
-  induction ns using List.reverseRecOn with
+theorem law_args {n : Node} {a : ℕ} (h : a ∈ (law n).2) : a ∈ n.args := by
+  unfold law at h
+  split at h
+  all_goals (try split at h)
+  all_goals first | exact h | exact List.mem_of_mem_take h | simp at h
+
+/-! The order and the state's invariant. -/
+
+theorem Par.le_def {p q : Par} : p ≤ q ↔ p.merge q = q := Iff.rfl
+
+theorem Par.le_mixed (p : Par) : p ≤ .mixed := by cases p <;> rfl
+
+theorem Par.zero_le (p : Par) : .zero ≤ p := by cases p <;> rfl
+
+theorem Par.le_trans {p q r : Par} : p ≤ q → q ≤ r → p ≤ r := by
+  cases p <;> cases q <;> cases r <;> decide
+
+/-- **Holds is monotone**: a wider parity says less. -/
+theorem holds_mono {p q : Par} {u v : Val} (hpq : p ≤ q) (h : Holds p u v) : Holds q u v := by
+  rw [Par.le_def] at hpq
+  cases p <;> cases q <;> simp_all [Holds, Par.merge]
+
+theorem holds_zero (p : Par) : Holds p 0 0 := holds_mono (Par.zero_le p) ⟨rfl, rfl⟩
+
+/-- **The state's invariant**: a value that is the zero start, or a `next` value whose parity the state's holds. -/
+theorem state_invariant_of_post {P N : Par} {u v : Val} (post : N ≤ P) (h : (u = 0 ∧ v = 0) ∨ Holds N u v) :
+    Holds P u v := by
+  rcases h with ⟨rfl, rfl⟩ | h
+  · exact holds_zero P
+  · exact holds_mono post h
+
+/-- **`choosePar` is a post-fixpoint** of `N`, whatever `N`. -/
+theorem choosePar_post (N : Par → Par) : N (choosePar N) ≤ choosePar N := by
+  unfold choosePar
+  split_ifs with h1 h2 h3
+  · exact h1
+  · exact h2
+  · exact h3
+  · exact Par.le_mixed _
+
+/-- **`choosePar` is the least post-fixpoint** of a monotone `N`. -/
+theorem choosePar_least {N : Par → Par} (hm : ∀ p q, p ≤ q → N p ≤ N q) {q : Par} (hq : N q ≤ q) :
+    choosePar N ≤ q := by
+  unfold choosePar
+  split_ifs with h1 h2 h3
+  · exact Par.zero_le q
+  · cases q
+    · exact absurd hq h1
+    · rfl
+    · have a := Par.le_trans (hm _ _ (Par.zero_le .odd)) h2
+      have b := Par.le_trans (hm _ _ (Par.zero_le .even)) hq
+      revert a b h1
+      generalize N .zero = z
+      cases z <;> decide
+    · rfl
+  · cases q
+    · exact absurd hq h1
+    · exact absurd hq h2
+    · rfl
+    · rfl
+  · cases q
+    · exact absurd hq h1
+    · exact absurd hq h2
+    · exact absurd hq h3
+    · rfl
+
+/-! The recurrence semantics. -/
+
+/-- The stack of `u`'s values over steps below `T`: coordinate `k` reads step `j`'s coordinate `a` where `loc k` is
+    `(j, a)` (any order, a reversed scan's included), else zero (padding). -/
+def stackAt (T : ℕ) (loc : ℕ → Option (ℕ × ℕ)) (u : ℕ → Val) : Val := fun k =>
+  match loc k with
+  | some (j, a) => if j < T then u j a else 0
+  | none => 0
+
+/-- **Stacking keeps a parity** every step's value has. -/
+theorem holds_stackAt {T : ℕ} {p : Par} {u v : ℕ → Val} (loc : ℕ → Option (ℕ × ℕ))
+    (h : ∀ j < T, Holds p (u j) (v j)) : Holds p (stackAt T loc u) (stackAt T loc v) := by
+  have pt : ∀ (f : Val → Val → ℝ → ℝ → Prop), f 0 0 0 0 → (∀ j < T, ∀ a, f (u j) (v j) (u j a) (v j a)) →
+      ∀ k, ∃ w w', f w w' (stackAt T loc u k) (stackAt T loc v k) := fun f h0 hj k => by
+    unfold stackAt
+    cases e : loc k with
+    | none => exact ⟨0, 0, h0⟩
+    | some ja =>
+      obtain ⟨j, a⟩ := ja
+      by_cases hl : j < T
+      · exact ⟨u j, v j, by simpa [hl] using hj j hl a⟩
+      · exact ⟨0, 0, by simpa [hl] using h0⟩
+  cases p with
+  | mixed => trivial
+  | zero =>
+    constructor <;> funext k
+    · obtain ⟨_, _, e⟩ := pt (fun _ _ s _ => s = 0) rfl (fun j hj a => by simp [(h j hj).1]) k
+      exact e
+    · obtain ⟨_, _, e⟩ := pt (fun _ _ _ s => s = 0) rfl (fun j hj a => by simp [(h j hj).2]) k
+      exact e
+  | odd =>
+    funext k
+    obtain ⟨_, _, e⟩ := pt (fun _ _ s s' => s' = -s) (by simp) (fun j hj a => by
+      simp [show v j = -u j from h j hj]) k
+    simpa using e
+  | even =>
+    funext k
+    obtain ⟨_, _, e⟩ := pt (fun _ _ s s' => s' = s) rfl (fun j hj a => by
+      simp [show v j = u j from h j hj]) k
+    exact e
+
+/-- Node `i` (`n`) at each step `t < T i`, `x t` and `y t` the two runs' values at step `t`: a state starts at zero and
+    then holds its `next`'s value of the step before (`nextOf`), a loop stacks its `out`'s values, any other node runs
+    its kernel reading operands that run at least as long. -/
+def StepsRec (K : Kernel) (inp : ℕ → Val × Val) (ns : List Node) (T : ℕ → ℕ) (x y : ℕ → ℕ → Val) (i : ℕ)
+    (n : Node) : Prop :=
+  match role n with
+  | .state => (∀ nx, nextOf ns i = some nx → T i ≤ T nx) ∧ (0 < T i → x 0 i = 0 ∧ y 0 i = 0) ∧
+      ∀ t nx, t + 1 < T i → nextOf ns i = some nx → x (t + 1) i = x t nx ∧ y (t + 1) i = y t nx
+  | .loop => ∀ t < T i, ∃ loc, x t i = stackAt (T (n.args.getD 1 i)) loc (fun j => x j (n.args.getD 1 i)) ∧
+      y t i = stackAt (T (n.args.getD 1 i)) loc (fun j => y j (n.args.getD 1 i))
+  | .plain => (∀ a ∈ n.args, T i ≤ T a) ∧ ∀ t < T i, Exec K inp (x t) (y t) i n
+
+/-- The two runs of a program with recurrences, every node at each of its steps. -/
+def ExecutesRec (K : Kernel) (inp : ℕ → Val × Val) (ns : List Node) (T : ℕ → ℕ) (x y : ℕ → ℕ → Val) : Prop :=
+  ∀ i (h : i < ns.length), StepsRec K inp ns T x y i ns[i]
+
+/-! The scan. -/
+
+theorem fold_size (g : Array Par → Node → Par) (ns : List Node) (st : Array Par) :
+    (ns.foldl (fun st n => st.push (g st n)) st).size = st.size + ns.length := by
+  induction ns generalizing st with
+  | nil => simp
+  | cons n ns ih =>
+    simp only [List.foldl_cons, ih, Array.size_push, List.length_cons]
+    omega
+
+theorem fold_get (g : Array Par → Node → Par) (ns : List Node) (st : Array Par) {j : ℕ} (hj : j < st.size) :
+    (ns.foldl (fun st n => st.push (g st n)) st)[j]? = st[j]? := by
+  induction ns generalizing st with
   | nil => rfl
-  | append_singleton xs x ih =>
-    simp [facts, List.foldl_append] at ih ⊢
-    exact ih
+  | cons n ns ih =>
+    simp only [List.foldl_cons]
+    rw [ih _ (by simp; omega), Array.getElem?_push]
+    simp [hj.ne]
 
-theorem facts_sound {K : Kernel} {c : Ctx} {inp : ℕ → Val × Val} {ns : List Node} {x y : ℕ → Val}
-    (hin : ∀ k, Holds (c.row.getD k .mixed) (inp k).1 (inp k).2) (h : Executes K c inp ns x y) :
-    Models (facts c ns) x y := by
-  induction ns using List.reverseRecOn with
-  | nil =>
-    intro i
-    simp [facts, at_, Holds]
-  | append_singleton xs n ih =>
-    have prev := ih (fun l a r eq => h l a (r ++ [n]) (by simp [eq]))
-    have eq : facts c (xs ++ [n]) = (facts c xs).push (transfer c (facts c xs) n) := by
-      simp [facts, List.foldl_append]
-    intro i
-    rw [eq, at_, Array.getElem?_push]
+theorem scan_size (c : Ctx) (E : ℕ → Par) (ns : List Node) : (scan c E ns).size = ns.length := by
+  simp [scan, fold_size]
+
+theorem scan_append (c : Ctx) (E : ℕ → Par) (A B : List Node) :
+    scan c E (A ++ B) = B.foldl (fun st n => st.push (scanStep c E st n)) (scan c E A) := by
+  simp [scan, List.foldl_append]
+
+theorem scan_take (c : Ctx) (E : ℕ → Par) {ns : List Node} {a i : ℕ} (hi : i ≤ ns.length) :
+    at_ (scan c E (ns.take i)) a = if a < i then at_ (scan c E ns) a else .mixed := by
+  have size : (scan c E (ns.take i)).size = i := by rw [scan_size]; simp; omega
+  split
+  · have e : scan c E ns = (ns.drop i).foldl (fun st n => st.push (scanStep c E st n)) (scan c E (ns.take i)) := by
+      conv_lhs => rw [← List.take_append_drop i ns]
+      rw [scan_append]
+    unfold at_
+    rw [e, fold_get _ _ _ ?_]
+    omega
+  · unfold at_
+    rw [Array.getElem?_eq_none (by omega)]
+    rfl
+
+theorem scan_get (c : Ctx) (E : ℕ → Par) {ns : List Node} {i : ℕ} (hi : i < ns.length) :
+    at_ (scan c E ns) i = scanStep c E (scan c E (ns.take i)) ns[i] := by
+  have size : (scan c E (ns.take i)).size = i := by rw [scan_size]; simp; omega
+  have e : scan c E ns = (ns.drop (i + 1)).foldl (fun st n => st.push (scanStep c E st n))
+      ((scan c E (ns.take i)).push (scanStep c E (scan c E (ns.take i)) ns[i])) := by
+    conv_lhs => rw [← List.take_append_drop i ns, List.drop_eq_getElem_cons hi]
+    rw [scan_append, List.foldl_cons]
+  unfold at_
+  rw [e, fold_get _ _ _ ?_, Array.getElem?_push]
+  · simp [size]
+  · simp [size]
+
+theorem level_mono (ns : List Node) {a i : ℕ} (h : a ≤ i) : level ns a ≤ level ns i :=
+  (List.take_sublist_take_left (by omega)).countP_le
+
+theorem level_lt {ns : List Node} {a i : ℕ} (hi : i < ns.length) (hl : role ns[i] = .loop) (ha : a < i) :
+    level ns a < level ns i := by
+  have : level ns i = (ns.take i).countP (fun n => role n == .loop) + 1 := by
+    unfold level
+    rw [List.take_succ, List.countP_append, List.getElem?_eq_getElem hi]
+    simp [hl]
+  rw [this]
+  exact Nat.lt_succ_of_le ((List.take_sublist_take_left (by omega)).countP_le)
+
+theorem nextOf_level {ns : List Node} {s nx : ℕ} (h : nextOf ns s = some nx) : level ns nx = level ns s := by
+  unfold nextOf at h
+  simpa using (Option.filter_eq_some_iff.mp h).2
+
+/-- **The states' parities are post-fixpoints**: a state's holds its `next`'s; one without a `next` is mixed. -/
+theorem factsRec_post (c : Ctx) {ns : List Node} {s : ℕ} (hs : s < ns.length) (hk : role ns[s] = .state) :
+    match nextOf ns s with
+    | some nx => at_ (factsRec c ns) nx ≤ at_ (factsRec c ns) s
+    | none => at_ (factsRec c ns) s = .mixed := by
+  have hm : at_ (scan c (fun _ => .mixed) ns) s = .mixed := by
+    rw [scan_get c _ hs]
+    simp [scanStep, hk]
+  unfold factsRec
+  dsimp only
+  by_cases h : posts ns (scan c (solve c ns) ns) = true
+  · rw [if_pos h]
+    have := List.all_eq_true.mp h s (List.mem_range.mpr hs)
+    simp only [List.getElem?_eq_getElem hs, Option.map_some, hk] at this
+    cases hn : nextOf ns s <;> simp_all
+  · rw [if_neg h]
+    cases nextOf ns s <;> simp [hm, Par.le_mixed]
+
+/-- **The flip parity of a program with recurrences is sound**: if each input's two values relate as its row parity
+    says and both runs execute the program (`ExecutesRec`), every node's parity relates its two values at each of its
+    steps. -/
+theorem factsRec_sound {K : Kernel} {c : Ctx} {inp : ℕ → Val × Val} {ns : List Node} {T : ℕ → ℕ}
+    {x y : ℕ → ℕ → Val} (hin : ∀ k, Holds (c.row.getD k .mixed) (inp k).1 (inp k).2)
+    (h : ExecutesRec K inp ns T x y) :
+    ∀ i t, t < T i → Holds (at_ (factsRec c ns) i) (x t i) (y t i) := by
+  obtain ⟨E, hE⟩ : ∃ E, factsRec c ns = scan c E ns := by
+    unfold factsRec
+    dsimp only
     split
-    · rename_i e
-      subst e
-      have ex := h xs n [] rfl
-      rw [← facts_size c xs] at ex
-      obtain ⟨_, hx, hy⟩ := ex
-      exact transfer_sound hin prev (law_sound K hx hy)
-    · exact prev i
+    · exact ⟨_, rfl⟩
+    · exact ⟨_, rfl⟩
+  have post := fun s hs hk => factsRec_post c (ns := ns) (s := s) hs hk
+  rw [hE] at post ⊢
+  suffices key : ∀ k t i, level ns i = k → t < T i → Holds (at_ (scan c E ns) i) (x t i) (y t i) from
+    fun i t => key _ t i rfl
+  intro k
+  induction k using Nat.strong_induction_on with
+  | _ k ihk =>
+  intro t
+  induction t using Nat.strong_induction_on with
+  | _ t iht =>
+  intro i
+  induction i using Nat.strong_induction_on with
+  | _ i ihi =>
+  intro hl ht
+  by_cases hi : i < ns.length
+  swap
+  · simp [at_, scan_size, hi, Holds]
+  have hs := h i hi
+  have prefix_ := scan_take c E (Nat.le_of_lt hi)
+  unfold StepsRec at hs
+  cases hk : role ns[i] <;> simp only [hk] at hs
+  · -- a state: the zero start, then its `next` at the step before
+    have hp := post i hi hk
+    obtain ⟨hT, h0, hstep⟩ := hs
+    cases t with
+    | zero => exact state_invariant_of_post (Par.zero_le _) (Or.inl (h0 ht))
+    | succ t =>
+      cases hn : nextOf ns i with
+      | none =>
+        simp only [hn] at hp
+        simp [hp, Holds]
+      | some nx =>
+        simp only [hn] at hp
+        obtain ⟨ex, ey⟩ := hstep t nx ht hn
+        rw [ex, ey]
+        refine state_invariant_of_post hp (Or.inr ?_)
+        exact iht t (Nat.lt_succ_self t) nx (by rw [nextOf_level hn, hl]) (by have := hT nx hn; omega)
+  · -- a loop: its `out`'s parity, at every step of its body
+    obtain ⟨loc, ex, ey⟩ := hs t ht
+    rw [scan_get c E hi]
+    simp only [scanStep, hk, scan_size, List.length_take, Nat.min_eq_left (Nat.le_of_lt hi), prefix_]
+    rw [ex, ey]
+    split
+    · rename_i ho
+      exact holds_stackAt loc fun j hj => ihk _ (hl ▸ level_lt hi hk ho) j _ rfl hj
+    · trivial
+  · -- a kernel: its law in its operands
+    obtain ⟨hT, hex⟩ := hs
+    obtain ⟨sh, hx, hy⟩ := hex t ht
+    have size : (scan c E (ns.take i)).size = i := by simp [scan_size]; omega
+    rw [scan_get c E hi]
+    simp only [scanStep, hk]
+    rw [← size] at hx hy ⊢
+    refine transfer_sound hin (fun a ha => ?_) (law_sound K hx hy)
+    rw [size, prefix_]
+    split
+    · rename_i ha'
+      have hta : t < T a := Nat.lt_of_lt_of_le ht (hT a (law_args ha))
+      rcases Nat.lt_or_eq_of_le (hl ▸ level_mono ns (Nat.le_of_lt ha')) with lt | eq
+      · exact ihk _ lt t a rfl hta
+      · exact ihi a ha' eq hta
+    · trivial
 
-/-- **The flip parity is sound**: if each input's two values (before and under a key's flip) relate as its row
-    parity says, and every node runs its kernel in both runs, the output's two values relate as `output` says. -/
-theorem output_sound {K : Kernel} {c : Ctx} {inp : ℕ → Val × Val} {ns : List Node} {x y : ℕ → Val}
-    (hin : ∀ k, Holds (c.row.getD k .mixed) (inp k).1 (inp k).2) (h : Executes K c inp ns x y) :
-    Holds (output c ns) (x (ns.length - 1)) (y (ns.length - 1)) :=
-  facts_sound hin h _
+/-- **The output's parity is sound** at each of its steps. -/
+theorem outputRec_sound {K : Kernel} {c : Ctx} {inp : ℕ → Val × Val} {ns : List Node} {T : ℕ → ℕ}
+    {x y : ℕ → ℕ → Val} (hin : ∀ k, Holds (c.row.getD k .mixed) (inp k).1 (inp k).2)
+    (h : ExecutesRec K inp ns T x y) :
+    ∀ t < T (ns.length - 1), Holds (outputRec c ns) (x t (ns.length - 1)) (y t (ns.length - 1)) :=
+  fun t ht => factsRec_sound hin h _ t ht
 
 /-- **A free slot is read one way throughout**: `choose` is the output's parity with slot `k` fixed or with it
-    flipped, sound under that reading for every run whose inputs relate as that row says. -/
+    flipped, sound under that reading for every pair of runs whose inputs relate as that row says. -/
 theorem choose_sound (K : Kernel) (c : Ctx) (k : ℕ) (ns : List Node) : ∃ p, (p = .even ∨ p = .odd) ∧
-    ∀ {inp : ℕ → Val × Val} {x y : ℕ → Val}, (∀ j, Holds ((c.row.set k p).getD j .mixed) (inp j).1 (inp j).2) →
-      Executes K { c with row := c.row.set k p } inp ns x y →
-      Holds (choose c k ns) (x (ns.length - 1)) (y (ns.length - 1)) := by
+    ∀ {inp : ℕ → Val × Val} {T : ℕ → ℕ} {x y : ℕ → ℕ → Val},
+      (∀ j, Holds ((c.row.set k p).getD j .mixed) (inp j).1 (inp j).2) → ExecutesRec K inp ns T x y →
+      ∀ t < T (ns.length - 1), Holds (choose c k ns) (x t (ns.length - 1)) (y t (ns.length - 1)) := by
   unfold choose
   dsimp only
   split
-  · exact ⟨.even, Or.inl rfl, fun hin h => output_sound hin h⟩
-  · exact ⟨.odd, Or.inr rfl, fun hin h => output_sound hin h⟩
+  · exact ⟨.even, Or.inl rfl, fun hin h => outputRec_sound (c := { c with row := c.row.set k .even }) hin h⟩
+  · exact ⟨.odd, Or.inr rfl, fun hin h => outputRec_sound (c := { c with row := c.row.set k .odd }) hin h⟩
 
 end TensorEngine.Core.Flip
