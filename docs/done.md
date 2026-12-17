@@ -3042,3 +3042,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `Serves.lower`). `equicorrelated_sum`'s upper bound is now unconditional (`Kv + K² max c 0`); its lower bound keeps
   `0 ≤ c ≤ v`. Its 73 lower rows state alignment, gradient independence or attainment rather than the premise by name:
   covered in content, checked per read next.
+- **Zero-start vectors, piece 2 (2026-12-17).** `trainCheck` takes zero-init width vectors (`Prog.zvecs`). The zero
+  mask is a tape argument (`Prog.vecStage`, `tape`, `train`, `denote`): the init semantics reads `p.zeroVec` at the draw,
+  the network SGD trains reads `noZero` from `Prog.start`, tied by `Prog.train_start`. `end_to_end` reads the network
+  everywhere, clause (1) skips rows identically zero at init (`Expr.zeroAt`), and `gaugeOf` gives a zero-start vector's
+  weight scale (its op's factor). `Prog.trainNoKink` and `Prog.train_pivots` hold without `p.zvecs = []`. mlp2_relu SGD
+  now stops at `b_out: trained, not a program parameter` (piece 3, readout bias).

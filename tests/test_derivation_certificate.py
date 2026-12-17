@@ -1623,3 +1623,4 @@ def test_the_training_check_refuses_a_trained_readout_bias_by_name():
     _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
     reply = core.ask("witness\n" + emitted.text).split("\n")
     assert "compiles false: b_out: trained, not a program parameter" in reply, reply
+    assert not any(bias in line for line in reply for bias in ("b_in", "b_h1")), reply

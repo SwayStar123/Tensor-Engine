@@ -400,13 +400,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       `kinkFree`, `kinkFresh` (a relu VJP's pre-activation is moved freshly by step 1), so `end_to_end` no longer
       assumes it (`Scope.trainNoKink`; `Scope.env` gives `Env`). Open: relu VJPs whose step-1 pre-activation is not
       fresh, and zero-start vectors (below).
-    - Zero-start vectors. Piece 2 landed: `trainCheck` takes `Prog.zvecs`; the trained tape is the live network
-      (`Prog.live`) from the zeroed draw (`Prog.start`, `Prog.live_train_ev`), and `Prog.trainNoKink` /
-      `Scope.trainNoKink` hold without `p.zvecs = []` (`trainKinkFresh` adds the init view's gaussianity). mlp2_relu SGD
-      now stops at `b_out: trained, not a program parameter` (piece 3, readout bias). Open:
-      - `train_pivots` and `g1_lead` to `step1_sq_pos` still take `p.zvecs = []`: a zero vector's init pivot is 0
-        (`Tape.pivot_null`), and the backward lemmas need raw `bwdOk` to give `p.atInit.bwdOk`.
+    - Zero-start vectors (piece 2: `docs/done.md`). Open:
+      - `g1_lead` to `step1_sq_pos` take `p.zvecs = []`: their recursion reads raw `bwdOk` (`Expr.cot` of raw rows, as
+        the trained tape evaluates them) while `Prog.bwd_pivot` needs `p.atInit.bwdOk`. Needed: raw `bwdOk j` and
+        `atInit.bwdOk j` agree on backward instructions whose rows read no zero column, or the recursion on init views.
       - `row_tie_marked`'s `p.zvecs = []` goes once raw backward rows are proved free of zero columns.
+      - `gaugeOf`'s zero-start case (column κ n^factor times its row, effective rate κ²η, `Env.kappa`) must equal the
+        engine's rule (`parameterization.UnitInit.multiplier`: σ None gives 1; `calculus.Optimizer.lr`).
+      - Threading the mask put `p.zeroVec` into many Netsor lines: rewrap those over 120 characters.
+      - An `inFresh_gauss` lemma for `NetsorTrainKink`'s and `pre1_lead`'s shared gaussianity step.
     - Step-1 backward positivity for relu and silu: `Prog.gateOpen` proves `GateOpen` when every VJP gate reads a
       Gaussian, fresh pre-activation (`Prog.gateFresh`, the `inFresh` test `fwdFresh` uses) under one-signed rates; a
       witness conjunct and `Scope` field. Still to do: the end-to-end consumer of `GateOpen` / `step1_gram_pos`. Gates
