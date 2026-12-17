@@ -23,6 +23,7 @@ from .graph import ONE_HOT, Graph
 from .index_maps import position_map
 from .primitives import differs_at_init, of
 from .provenance import init_provenance, zero_params
+from .roles import undecided
 from .primitives.base import PARAM, SCALE
 
 STEP = 0.25             # trapezoid step in y = log(scale t); |I_h - I_2h| over-estimates its error
@@ -187,7 +188,10 @@ def _lookup(op, zero: frozenset) -> tuple:
         if source is None or 0 not in primitive.odd_slots(producer):
             return None, (f"{name} is not an odd map of one input (`Primitive.odd_slots`), so distinct ids' inputs "
                           "need not stay centred and independent")
-        if not any(x is source for x in primitive.carried(producer)):
+        kept = primitive.carried(producer)
+        if kept is None:
+            return None, undecided(producer)
+        if not any(x is source for x in kept):
             return None, (f"{name} starts a new coordinate space (`Primitive.carried`): its coordinates are "
                           "correlated across the fan given its weight")
         t = source

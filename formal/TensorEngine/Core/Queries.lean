@@ -50,6 +50,8 @@ def proved : List (String × List String) :=
    ("reads.member", ["TensorEngine.Core.Term.Member.covers_all"]),
    ("reads.meets", ["TensorEngine.Core.Term.Meets.pairs_sound", "TensorEngine.Core.Term.Meets.onlySums_sound",
      "TensorEngine.Core.Term.Meets.total_terms"]),
+   ("reads.carried", ["TensorEngine.Core.Term.Carried.carried_sound",
+     "TensorEngine.Core.Term.Carried.keeps_reads_own"]),
    ("scalar", ["TensorEngine.Core.Scalar.analyze_sound", "TensorEngine.Core.Scalar.facts_sound",
      "TensorEngine.Core.Scalar.keeps_sound", "TensorEngine.Core.Scalar.softmax_safe"]),
    ("scalar.pass", ["TensorEngine.Core.Scalar.resolve_sound"]),

@@ -99,10 +99,6 @@ class Offset(ConditionalMean, Primitive):
         from ..jets import Jet
         return xs[0] + Jet.constant(op.attrs["value"])     # the executed float, exactly
 
-    def carried(self, op):
-        return op.inputs
-
-
     def invariance(self, op, out, copies):
         return [passes(out, SHIFTS)]        # (x + s) + c = (x + c) + s: the identity Jacobian passes every shift
 

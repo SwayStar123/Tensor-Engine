@@ -398,9 +398,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         # stream + factor * branch; a normalised one (nGPT) pinned
         return rescaled(op, {} if _normalized(op) else {0: 1, 1: 0}, () if _normalized(op) else equal(0, 1))
 
-    def carried(self, op):
-        return op.inputs
-
     def param_is_multiplier(self, op):
         return op.param is not None         # a normalised residual's step is the branch multiplier
 

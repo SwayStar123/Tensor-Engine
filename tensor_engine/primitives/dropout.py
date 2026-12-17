@@ -108,9 +108,6 @@ class Dropout(Primitive):
     def linear_inputs(self, op):
         return (0,)
 
-    def carried(self, op):
-        return op.inputs
-
     def logits(self, op):
         return weights_logits(op.inputs[0])    # the mask's departure is independent of every source
 

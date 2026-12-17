@@ -93,10 +93,6 @@ class Mul(Primitive):
     def linear_inputs(self, op):
         return (0, 1)
 
-    def carried(self, op):
-        return op.inputs
-
-
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], xs[1])
 

@@ -38,9 +38,6 @@ class Zero(Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 0})        # zeros whatever x
 
-    def carried(self, op):
-        return ()
-
     def lineage(self, op, ins, sweep):
         return {}                           # an exact zero reads nothing
 

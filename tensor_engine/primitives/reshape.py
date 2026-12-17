@@ -756,9 +756,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         # index, an axis order or a physical shape may move them across pairs
         return None if {"position_index", "physical_index", "order", "physical_shape"} & set(op.attrs) else KEPT
 
-    def carried(self, op):
-        return op.inputs
-
     def _feature_order(self, op, before: tuple | None = None) -> tuple[int, ...] | None:
         """A complete feature permutation declared by the executed axis links (on the executed input layout ``before``
         where given), or no exact map."""

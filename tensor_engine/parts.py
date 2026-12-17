@@ -18,6 +18,7 @@ from .graph import Graph, Op, Tensor
 from .newton_schulz import ROW_BLOCK_SATURATION
 from .primitives import of
 from .provenance import ReadRegimes, backward_regimes_at, init_provenance, scoped, zero_set
+from .roles import carried
 
 
 @dataclass(frozen=True)
@@ -572,7 +573,7 @@ def _reached(readers: dict[str, list[Op]], kept: set[str], t: Tensor) -> set[str
         for op in readers.get(x.name, ()):
             if _feature_slice(op):
                 found.add(op.output.name)
-            elif x in of(op).carried(op):
+            elif x in carried(op):
                 todo.append(op.output)
     return found
 

@@ -56,6 +56,9 @@ class ScoreBias(AddedParameter):
 
         return term.Defn(shifted_parameter(scores, bias), execute)
 
+    def carried(self, op):
+        return op.inputs
+
     def sum_rule(self, op, d):       # the base's term reading refuses a gradient read through the table's Pred
         """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
         return (weight_gradient(op, d, use_positions(op, d.graph)),) if op.param.trainable else ()

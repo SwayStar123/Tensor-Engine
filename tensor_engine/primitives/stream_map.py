@@ -101,9 +101,6 @@ class StreamMap(Primitive):
     def rescaling(self, op):
         return rescaled(op, {1: 1})
 
-    def carried(self, op):
-        return (op.inputs[1],)
-
     def value_preserving_inputs(self, op):
         return (1,)
 
@@ -112,7 +109,6 @@ class StreamMap(Primitive):
 
     def entry_tail(self, op, tails):
         return tails[1]
-
 
     def init_parity(self, op, xs, sweep):
         return xs[1]

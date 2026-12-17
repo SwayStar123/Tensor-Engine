@@ -534,9 +534,6 @@ class Route(Primitive):
             return [frozenset(), passes(out, {SCALE})]
         return [passes(out, {SCALE}) | ({SCALE} if op.attrs["normalize"] else set()), passes(out, {SCALE})]
 
-    def carried(self, op):
-        return op.inputs[1:]                # a weighted sum of the members' output coordinates
-
     def init_parity(self, op, xs, sweep):
         # the selection and the weights are a generic (non-odd) function of the scores
         return provenance.par_mul(provenance.par_generic(xs[0]), xs[1])

@@ -275,9 +275,6 @@ class MatrixUse(Primitive):
     def linear_inputs(self, op):
         return ("param",) if "embedding" in op.attrs else (0, "param")    # a lookup is linear in the table only
 
-    def carried(self, op):
-        return ()                           # a new coordinate space
-
     def lineage(self, op, ins, sweep):
         # a use's output is a source named by its parameter (tied uses share it; a zero-init one is the source its
         # updates build), two uses of a random one one unless `provenance.distinct_uses`. Each entry also reads its

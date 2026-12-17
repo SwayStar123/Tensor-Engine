@@ -519,9 +519,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         return rescaled(op, {0: 0, PARAM: 1},
                         stated=None if self.exactly_scale_free(op) else {0: (NORM_EPS_NEGLIGIBLE,)})
 
-    def carried(self, op):
-        return op.inputs
-
     def lineage(self, op, ins, sweep):
         # a statistic over a fixed-size group of feature coordinates couples them at O(1 / size) (over a growing one it
         # is a law-of-large-numbers constant in the width limit); subtracting its mean correlates them

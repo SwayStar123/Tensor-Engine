@@ -103,9 +103,6 @@ class Add(BaseValue, InitRows, Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 0}, equal(0, 1))
 
-    def carried(self, op):
-        return op.inputs
-
     def netsor(self, op, ctx):
         return Combine((1.0, 1.0))
 

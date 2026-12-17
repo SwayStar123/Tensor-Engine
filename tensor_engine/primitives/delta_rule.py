@@ -585,9 +585,6 @@ class DeltaRule(Primitive):
         ties = ({index["k"]: 2, index["beta"]: 1},) if tied else ()
         return rescaled(op, {index[slot]: 1 for slot in free if slot in index}, ties)
 
-    def carried(self, op):
-        return (op.inputs[2],)             # mixes the values' coordinates over positions
-
     # ----- parities ------------------------------------------------------------------------------------------------
     def init_parity(self, op, xs, sweep):
         s = dict(zip(op.attrs["slots"], xs))

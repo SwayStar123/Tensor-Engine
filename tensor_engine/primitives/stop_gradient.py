@@ -55,9 +55,6 @@ class StopGradient(BaseValue, Primitive):
     def hidden_after(self, op, hidden):
         return KEPT                         # the identity forward
 
-    def carried(self, op):
-        return op.inputs
-
     def value_preserving_inputs(self, op):
         return (0,)                         # its input, detached
 
@@ -69,7 +66,6 @@ class StopGradient(BaseValue, Primitive):
 
     def overlap_carry(self, op, i):
         return Carry(Role.SAME)
-
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

@@ -1,6 +1,7 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Box
+import TensorEngine.Proofs.Core.Carried
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
@@ -570,6 +571,8 @@ namespace TensorEngine.Core.Term
 #print axioms TensorEngine.Core.Term.Meets.pairs_sound
 #print axioms TensorEngine.Core.Term.Meets.onlySums_sound
 #print axioms TensorEngine.Core.Term.Meets.total_terms
+#print axioms TensorEngine.Core.Term.Carried.carried_sound
+#print axioms TensorEngine.Core.Term.Carried.keeps_reads_own
 #print axioms Test.coversPair_sound
 #print axioms analyse_upper
 #print axioms readings_sound

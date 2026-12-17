@@ -138,9 +138,6 @@ class Stream(InitRows, BaseValue, Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # the identity (`rescaling.gauges` ties the start to its block's output)
 
-    def carried(self, op):
-        return op.inputs
-
     def value_preserving_inputs(self, op):
         return (0,)                         # its input
 

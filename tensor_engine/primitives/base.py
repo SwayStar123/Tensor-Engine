@@ -82,7 +82,7 @@ from ..defn.memo import term_for
 from ..index_maps import POSITION_WISE, IndexMap, position_map, unknown
 from ..defn.keys import keys as derived_keys, propagate as propagate_keys
 from ..defn.scalar import affine as affine_term, divisor, jet, lower, scalar, uniform
-from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
+from ..defn.reads import axis_links as derived_axis_links, carried as derived_carried, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
 from ..physical_layout import factors
@@ -1306,10 +1306,16 @@ class Primitive:
         ``fn``); `nondegeneracy` matches it against `claims.positivity.ATTAINS`."""
         return None
 
-    def carried(self, op: Op) -> tuple:
+    def carried(self, op: Op) -> tuple | None:
         """The inputs whose feature coordinates the output carries (elementwise, per-coordinate and regrouping ops,
-        sums, attention's mixing of values; a linear map or a contraction starts a new space). Read by `roles`."""
-        raise NotImplementedError(f"{self.kind}: carried")
+        sums, attention's mixing of values; a linear map or a contraction starts a new space), from its term
+        (`defn.reads.carried`; an output without feature axes carries none); None: undecided (no core). Read by
+        `roles` (`roles.carried` refuses None), `lineage` (spread), `effective_positions` (refuses)."""
+        defn = term_for(self, op)
+        if defn is None:
+            raise NotImplementedError(f"{self.kind}: carried")
+        found = derived_carried(op, defn)
+        return None if found is None else tuple(op.inputs[i] for i in found)
 
     def dependence(self, op: Op) -> Dependence:
         """What its init rules (moments, first-step statistics) read as independent (`Dependence`); where its operands
@@ -1385,8 +1391,8 @@ class Primitive:
     def lineage(self, op: Op, ins: list[dict], sweep) -> dict:
         """The output's source lineage (`lineage`) from the inputs' (as `provenance.summed_reads` hands them; ``sweep``:
         `provenance.init_provenance`'s state): a carried input of the output's dims hands its pieces on, any other input
-        is spread over the output."""
-        carried = self.carried(op)
+        is spread over the output (every input where that is undecided)."""
+        carried = self.carried(op) or ()
         return lineage.merged(lineage.onto(l, t.dims, op.output.dims) if t in carried
                               else lineage.spread(l, op.output.dims) for t, l in zip(op.inputs, ins))
 

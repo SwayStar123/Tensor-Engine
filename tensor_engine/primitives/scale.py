@@ -158,10 +158,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
         producer = op.inputs[0].producer
         return producer is not None and of(producer).noncancelling(producer)
 
-    def carried(self, op):
-        return op.inputs
-
-
     def invariance(self, op, out, copies):
         # a shift s becomes s * c: the same at every position where c is, constant along the keys where c is one scalar
         kinds = {POSITION} if position_map(op).rows == 1 else set()

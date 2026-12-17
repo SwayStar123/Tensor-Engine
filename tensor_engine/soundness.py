@@ -941,7 +941,7 @@ def check_projects_backward(site: Site):
     if of(site.op).projects_backward(site.op):
         return None
     out = site.run()
-    kept = of(site.op).carried(site.op)
+    kept = of(site.op).carried(site.op) or ()       # undecided (no core): nothing to probe
     carried = [i for i in site.free if site.op.inputs[i] in kept and site.xs[i].shape == out.shape]
     axes = [a for a in range(out.dim()) if out.shape[a] >= 8]
     if not carried or not axes:

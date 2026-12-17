@@ -183,6 +183,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             if declared is not None and declared != (base_weight_decay or 0.0):
                 raise ValueError(f"{name}: the descriptor declares coupled L2 lambda {declared}, the groups "
                                  f"base_weight_decay {base_weight_decay}")
+            if not core.available() and executed.manifold_for(graph.params[name], geometry[name]) is not None:
+                raise DerivationError(f"{name}: {core.UNAVAILABLE.name}: its manifold's stream side is undecided "
+                                      "(`roles.stream_sides` reads `Primitive.carried`)")
             group.update(_stored_update_config(executed, graph.params[name], geometry[name], sides.get(name, "in"),
                                                name in transposed))
             # stored with extra leading size-1 dims (e.g. a (1, positions, d) table): they carry no

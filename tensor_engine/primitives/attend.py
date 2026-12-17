@@ -197,10 +197,6 @@ class Attend(Primitive):
     def linear_inputs(self, op):
         return (0, 1)  # sum_k p_k v_k: bilinear in the probabilities and values
 
-    def carried(self, op):
-        return op.inputs[1:]                # mixes the values' coordinates over positions
-
-
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], xs[1])
 

@@ -21,17 +21,19 @@
    `whole` gives value classes, siblings give lag and separation. Returns need, unlocated flag, lag (`_` if unsure).
    `reads.atleast <F> <e> <c>` answers `true` / `false`; `reads.combine <read> <read>` (`combine`).
 
-   `reads.term`, `reads.norms`, `reads.member`, `reads.meets`: label dictionary, upstream pair masks, topological
-   nodes, root, input and output dim lists (`defn/reads.py`). The first returns per-input readings (a map as above, in
-   `showReading`'s order: relation, block, kept, features, whole dims, passes, detached, lag, unsure, moves, covers;
-   then keys, consumed, through, absent, locals), then the row count. The second returns normalization sum nodes with
-   their direct feature inputs, if any. `reads.member` takes an input and a feature slot and returns its structural
-   coverage bit. `reads.meets` (`Core/Meets.lean`) returns the pairs `<k> (<i> <j>)…`, whether they meet only by sums
-   `0|1`, and the root's sum `_` or `<node> <label> <k> <term>… <k> <vector>…`. -/
+   `reads.term`, `reads.norms`, `reads.member`, `reads.meets`, `reads.carried`: label dictionary, upstream pair masks,
+   topological nodes, root, input and output dim lists (`defn/reads.py`). The first returns per-input readings (a map
+   as above, in `showReading`'s order: relation, block, kept, features, whole dims, passes, detached, lag, unsure,
+   moves, covers; then keys, consumed, through, absent, locals), then the row count. The second returns normalization
+   sum nodes with their direct feature inputs, if any. `reads.member` takes an input and a feature slot and returns its
+   structural coverage bit. `reads.meets` (`Core/Meets.lean`) returns the pairs `<k> (<i> <j>)…`, whether they meet
+   only by sums `0|1`, and the root's sum `_` or `<node> <label> <k> <term>… <k> <vector>…`. `reads.carried`
+   (`Core/Carried.lean`) returns per input whether the output carries its feature coordinates, `_` undecided. -/
 import TensorEngine.Core.ReadsDemand
 import TensorEngine.Core.Protocol
 import TensorEngine.Core.Meets
 import TensorEngine.Core.Member
+import TensorEngine.Core.Carried
 
 namespace TensorEngine.Core.ReadsApi
 
@@ -445,7 +447,7 @@ def op : Parser String := do
       let e ← cexpr
       pure (toString (atLeastAt F e (← int)))
   | "reads.pairs" => return showBit (aligned (← repeatP origin (← nat)))
-  | tag@"reads.term" | tag@"reads.norms" | tag@"reads.member" | tag@"reads.meets" => do
+  | tag@"reads.term" | tag@"reads.norms" | tag@"reads.member" | tag@"reads.meets" | tag@"reads.carried" => do
       let (t, xs, y) ← termDims
       if tag == "reads.member" then
         let i ← nat
@@ -459,6 +461,8 @@ def op : Parser String := do
           | some a => " ".intercalate [toString a.node, toString a.label, showList toString a.terms,
               showList toString a.vectors]
         return " ".intercalate [showList (fun (i, j) => s!"{i} {j}") ps, showBit sums, shown]
+      if tag == "reads.carried" then
+        return showList showVerdict ((List.range xs.length).map (Carried.carried t y))
       if tag == "reads.norms" then
         return showList (fun (n, i) => toString n ++ " " ++ (i.map toString).getD "_") (normalizers t)
       let (rs, rows) := readings t xs y

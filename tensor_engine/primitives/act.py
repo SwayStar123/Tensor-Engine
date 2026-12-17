@@ -317,9 +317,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
             return f"{fn} feeds a trained matrix and is neither odd nor of one sign"
         return None
 
-    def carried(self, op):
-        return op.inputs
-
     def flat_at(self, op, values, graph):
         # phi'(c) == 0 exactly and as executed in every dtype
         c, act = values[0], ACTIVATIONS[executed(op)]

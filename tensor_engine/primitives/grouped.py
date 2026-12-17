@@ -60,6 +60,9 @@ class Grouped(MatrixUse):
     unit_constant = False
     first_step_excluded = "a stack of member matrices: its first-step law is not derived"
 
+    def carried(self, op):
+        return ()                           # a new coordinate space
+
     def predict(self, op, xs, ctx):
         x, rho = xs[0]
         fan_in = ctx.numel(summed_side(op))
