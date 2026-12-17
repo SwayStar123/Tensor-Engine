@@ -186,9 +186,9 @@ def valued_fields(op: Op, enc: Along) -> dict[str, str]:
 def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params: frozenset[str],
                 zeros: dict[str, bool]) -> list[str]:
     """Bound graph IR (`Core/CertData.lean`'s `op`, `stream` and `var` lines): per op the fields the core's decisions
-    read (`Core/{Coherence,Slices,Overlap,Gradient,NetsorLimit}.lean`; each key names its source where set; `dt` is the op's
-    term as the row `Core/NetsorTerm.lean` compiles, trusted like `law`), then each repeated
-    block and each LP variable's kind and owner."""
+    read (`Core/{Coherence,Slices,Overlap,Gradient,NetsorLimit}.lean`; each key names its source where set; `vt` is the
+    op's valued term and `vd` its labels' sizes, which `Core/NetsorTermCompile.lean` compiles, trusted like `law`), then
+    each repeated block and each LP variable's kind and owner."""
     lines = []
     maps, mapped = stream_maps(graph), graph.fixed_inits
     gradients, live_uses = gradient_reach(graph)

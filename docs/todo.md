@@ -394,6 +394,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
         No Lean witness of `compile c = .ok p ∧ Reads c t`: no core-`Cert` fixture exists, and kernel evaluation of
         `compile` and `fieldsOf` needs `native_decide`. `readsAt` fails on a linear op without a factor and on
         multi-input readers (a loss's labels): check which grid graphs meet `Reads`.
+        `NetsorRowTie` still keys on kind strings (`readsAt`, `Tie.kind`, the `ruleGrad_*` lemmas): derive them from the
+        term.
+      - `Valued.addsLeaf` (the readout's zero bias) checks neither that the root's labels equal input 0's nor that the
+        term is evaluable: require both.
       - Lift parked, marking off (`bwdRefusal`); what it needs: `results/pro_prompts/o34_ties.md`, "Parked".
       - Then, with the switch: the bound-independence refusal (a route whose bound's dual reads a marked op's backward
         edge) and the credit-kind claim (a master-theorem lift claim replacing `linear_backward_random` in lifted
