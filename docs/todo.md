@@ -439,7 +439,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       depth, 296 with depth growing), norm 134 (all at fixed depth; rms with a gain), input not square 68, merge 20,
       drawn readout bias 19, compiles 21. Unrolling blocks or a norm rule alone compiles none: every such graph also
       has residual add, attention or mul. A norm needs scalars in `Prog` (P485 Theorem 3′; F1–F3 open). Counter:
-      a `--knock <premise>` flag on `tools/derivation_certificate.py` (~35 lines).
+      `tools/derivation_certificate.py <graph> --optimizer <o> --knock <premise>` (repeatable). Master 11b66ef6b4,
+      sgd + adam, 24 of 25 graphs (hdit > 5 min): 710 rows lost (sgd 311, adam 399), 578 ≥; mlp2_relu sgd: rows 21
+      (W_h1), 31, 32 (b_h1), 64 (non_lazy W_in); muon / hyperp / ngpt not re-run. Replace the inline re-digests in
+      `tests/test_derivation_certificate.py` with `certificate.rebound`.
     - Moments and scalar maps in `Prog` (landed): `Expr.lit/mom/map`,
       `ScalarMap.rsqrt ε` (ε > 0: x ↦ 1/√(max x 0 + ε)), moment instructions (`Instr.mom`, a `.mom` tape stage),
       `Term.lit/smap` with their regularity, `Prog.plain` (a program with a moment is outside the limit class: "a
@@ -753,11 +756,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `forward_zero`, `constants`, `changes`).
     Primitive calculus (`origin/pro-answers:results/research/primitive_calculus/RESULT.md`): stage 1's six kinds
     (act, attend, delta_rule, linear, norm, route) define a term (`Primitive.defn`, `tensor_engine/defn/`) that gives
-    `run`, the read hooks (`Core/Term.lean`) and the forward sums. Open: the other 38 kinds; `base_counts` and the
-    `sum_rule` lengths from the term (its names are checked, `tests/test_defn_reads.py`); an uncovered-window mode
+    `run`, the read hooks (`Core/Term.lean`) and the forward sums. Open: the other 38 kinds; the `sum_rule` lengths
+    from the term (its names are checked, `tests/test_defn_reads.py`); an uncovered-window mode
     (a strided conv reads top, its locality undetermined); a `Rec` along a label spanning several axes reads `pfx`
     as identity (none today: delta_rule's runs along one); the soundness oracle probes no `key_consumed`, `passes`
     or `axis_links` and skips `tests/defn_corpus.py`, the unproved term rules' only execution check.
+    Family M's leftovers (parameter uses from the term): `param.support`'s `entry` query only checks label coverage,
+    the Python attribute allow-list keyed by the term's root op carries the rest (declare encoded attributes on the
+    Defn, send the adjoint's shape to the core); depth-read's mixture counts and `positions_law` still walk the depth
+    stack (`defn/bases.py`): derive them from the mixture label; the DELTA rule reads stored fans, provenance executed
+    ones; a window over one-hot ids keeps gain 1 though its executed fan is the kernel.
   - **O14 Stream fixed points without caps.** `MAX_STREAM_ITERATIONS` raised 20 → 200; a free-pass budget fitted to
     DeepSeek; the V4 Adam derivation is ~45 CPU-min (built sweeps 1,475 s of it). Parametric policy iteration for
     monotone max-min-plus systems on the certified atlas terminates exactly.

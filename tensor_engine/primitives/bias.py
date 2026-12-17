@@ -16,7 +16,7 @@ from ..defn import rules as exponents
 from ..defn import pointwise, term
 from .base import (ALL, Sums, KEYS, PARAM, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
                    Primitive, Tail, equal, heavier, pairwise_contractions, param_along,
-                   passes, per_entry_support, released_zeros_stated, rescaled, scaled_tail,
+                   passes, released_zeros_stated, rescaled, scaled_tail,
                    sign_symmetric_draw, stored_std, weight_std)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
@@ -63,9 +63,6 @@ class AddedParameter(Primitive):
         return scaled_tail(op, tails[0] if op.param.zero_init else heavier(op, tails[0], b))
 
     rule_set, assumes, _ = exponents.declare("bias", exponents.shift())
-
-    def param_roles(self, op):
-        return ("out",) * len(op.param.shape)               # added: it indexes the output only
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, PARAM: 0}, equal(0, PARAM))     # x + b
@@ -128,7 +125,6 @@ class AddedParameter(Primitive):
     def law(self, op, ins, sweep):
         return None if _shifts(op, sweep) else ins[0]      # plus zero or an independent Gaussian vector
 
-    # ----- execution --------------------------------------------------------------------------------------------------
     def netsor(self, op, ctx):
         if not op.param.zero_init:
             return Outside(f"bias {op.output.name!r}: {op.param.name!r} is randomly initialised")
@@ -151,13 +147,8 @@ class AddedParameter(Primitive):
 
 class Bias(AddedParameter):
     kind = "bias"
-    keeps_span = True         # its vector added: one direction, below `linear.span_rank`'s exponent
     sums_operands = False
     unit_constant = False
-
-    def gradient_support(self, op):
-        # an unsliced bias receives the backward signal at every stored coordinate
-        return None if op.attrs.get("param_slice") is not None else per_entry_support(op, frozenset({"param_slice"}))
 
     builders = ("bias",)
 
@@ -258,13 +249,6 @@ class Bias(AddedParameter):
         key_constant = implicit_keys or not op.attrs.get("bias_dims", op.param.out_dims)
         invisible = POSITION in out or (KEYS in out and key_constant)
         return [passes(out, SHIFTS), ALL if invisible else passes(out)]
-
-    # ----- execution -----------------------------------------------------------------------------------------------
-    def weight_norm(self, op, w, ctx):
-        if op.attrs.get("param_slice") is not None:          # its slice is its block
-            lo, hi = self._slice_bounds(op, len(w), ctx.size(op.attrs["bias_dims"][0]))
-            w = w[lo:hi]
-        return super().weight_norm(op, w, ctx)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

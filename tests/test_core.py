@@ -497,7 +497,9 @@ def test_a_derivation_without_the_core_refuses_the_recurrence_and_states_fewer_a
     assert len(linted) == 1 and {w.filename for w in caught + linted} == {__file__}
     assert fallback.stated.count(core.UNAVAILABLE) == 1
     names = lambda d: {s.name for s in d.stated}
-    assert names(aligned) - names(fallback) == {"random backward independence"}      # a regime the recurrence reads
+    # Without the recurrence or a certified parameter-adjoint box, neither regime is read.
+    assert names(aligned) - names(fallback) == {
+        "random backward independence", "dense gradient support", "dense gradient support beyond the sample"}
     assert {"eps-damped onset", "attainment unknown: recurrence refused"} <= names(fallback) - names(aligned)
     assert fallback.factors == verified.factors
     assert fallback.params.keys() == verified.params.keys()

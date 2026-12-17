@@ -11,6 +11,7 @@ import TensorEngine.Proofs.Core.NetsorTrainKink
 import TensorEngine.Proofs.Core.NetsorRowTie
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
+import TensorEngine.Proofs.Core.ParamUse
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Product
 import TensorEngine.Proofs.Core.Prune
@@ -36,6 +37,9 @@ import TensorEngine.Proofs.Core.Witness
 
 namespace TensorEngine.Core
 
+#print axioms ParamUse.coverage
+#print axioms ParamUse.orientation
+#print axioms ParamUse.outer
 #print axioms signLog_sound
 #print axioms Scalar.denominator_sound
 #print axioms Scalar.statistic_sound
