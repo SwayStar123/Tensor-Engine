@@ -42,6 +42,7 @@ namespace TensorEngine.Core
 #print axioms Copy.support_sound
 #print axioms Copy.permute_sound
 #print axioms Copy.anchor_sound
+#print axioms Copy.contrast_zero
 #print axioms ParamUse.coverage
 #print axioms ParamUse.orientation
 #print axioms ParamUse.outer

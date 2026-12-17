@@ -3,9 +3,8 @@
    slices to agree. Applied to the reverse program, the sources include the
    cotangent: a constant Jacobian and a constant forward value are distinct.
    The codec and the local slicing laws of the executed kernels are trusted. -/
-import Mathlib.Data.List.Induction
-import Mathlib.Tactic.Ring
 import TensorEngine.Core.Copy
+import TensorEngine.Proofs.Core.TermEval
 
 namespace TensorEngine.Core.Copy
 
@@ -197,5 +196,25 @@ theorem anchor_sound {x y : Pull} (h : anchor x y) (g w δ : R) :
       simp
       ring
   · contradiction
+
+open TensorEngine.Core.Term
+
+/-- On the smooth evaluable fragment, a constant adjoint slice kills
+    every contrast between two of its coordinates. As in `support_sound`
+    the codec supplies the projection, here of the input VJP; stopped
+    operands stay fixed in both derivatives. -/
+theorem contrast_zero {t : Valued} (ht : t.evaluable) (env : Env ℝ) (hs : t.Smooth env)
+    {dy : Tensor ℝ} (hdy : Reads dy (· ∈ t.labelsOf t.term.root))
+    {n i : Nat} {ls : List Nat} (hn : n < t.term.nodes.size) (leaf : t.nd n = .input i ls)
+    {ns : List Slice} {slices : Nat → Nat → ℝ} (run : Execution slices fixed ns) (bad : ¬fixed 0)
+    (ok : ∀ s ∈ read (ns.foldl step #[]) k, fixed s)
+    (c : Nat → Coord) (inside : ∀ j l, l ∈ ls → c j l < env.ext l)
+    (project : ∀ j, slices k j = t.vjpInput env dy i (ls.map (c j))) (a b : Nat) :
+    HasDerivAt (fun s =>
+      pair env.ext (t.labelsOf t.term.root) dy (t.evalHeld env (env.shift (Dir.single i (ls.map (c a))) s)) -
+      pair env.ext (t.labelsOf t.term.root) dy (t.evalHeld env (env.shift (Dir.single i (ls.map (c b))) s))) 0 0 := by
+  have deriv := fun j => t.vjpInput_hasDerivAt ht env hs hdy hn leaf (inside j)
+  have h := (deriv a).sub (deriv b)
+  rwa [← project, ← project, support_sound run bad k ok a b, sub_self] at h
 
 end TensorEngine.Core.Copy
