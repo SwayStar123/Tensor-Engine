@@ -51,8 +51,10 @@
    (the identity on `Prop`, a constant of TE_SIDES named by its last component) wraps it, else `exact`, `upper` or `lower`
    when its head is one of TE_EXACT, TE_UPPER, TE_LOWER, else `-`. A hypothesis's leaves are the conclusions in its scope.
 
-   A hypothesis is a `Prop` binder (kind `input`), or a binder that carries or assumes a proof (`bundle`: a type
-   restricting its values, `carriesProof`; a class on a term, `constrainsTerm`; an unused index, `indexBinder`). Kind `base` instead of `input`: a closed lower bound (`c < N`, `c ≤ N`) on the first binder of its
+   A hypothesis is a `Prop` binder (kind `input`), or a binder that carries or assumes a proof (`bundle@<head>`:
+   a type restricting its values, `carriesProof`; a class on a term, `constrainsTerm`; an unused index, `indexBinder`;
+   the head is the type's head constant, - when a type argument carries a proof; an unused index whose type has a
+   `Nonempty` instance is kind `inhabited` instead: it restricts nothing). Kind `base` instead of `input`: a closed lower bound (`c < N`, `c ≤ N`) on the first binder of its
    telescope (the scale) when the conclusions use it only as the base of real powers, a scale every large width
    satisfies. With TE_STATEMENTS_ONLY set
    the dump holds these lines and the `requested-root` ones only (the map decides the groups from them first).
@@ -329,6 +331,8 @@ structure Binder where
   bounded : Option FVarId := none
   lo : Nat                       -- the conclusions pushed while it is bound: lo until hi
   hi : Option Nat := none
+  inhabited : Bool := false      -- an index whose type has a `Nonempty` instance
+  head : String := "-"           -- a bundle's type head, - unless every type argument is free of proofs
 
 structure Statement where
   hypotheses : Array Binder := #[]
@@ -380,6 +384,15 @@ def unusedIndexes (s : Statement) : Array Binder :=
 def restrictsInput (s : Statement) : Bool :=
   !s.hypotheses.isEmpty || !s.bundles.isEmpty || !(unusedIndexes s).isEmpty
 
+/-- The head constant of a binder's type (after its arguments), - when some type argument carries a proof: a data
+    structure over a restricted type restricts that type. -/
+def bundleHead (env : Environment) (moduleOf : ModuleOf) (type : Expr) : MetaM String :=
+  forallTelescope type fun _ body => do
+    let some head := body.getAppFn.constName? | return "-"
+    for a in body.getAppArgs do
+      if (← inferType (← inferType a)).isSort && (← carriesProof env moduleOf a) then return "-"
+    return head.toString
+
 /-- A binder as the dump prints it, open from conclusion ``lo``. -/
 def binderOf (x type : Expr) (lo : Nat) : MetaM Binder := do
   let userName := (← x.fvarId!.getDecl).userName
@@ -408,22 +421,26 @@ partial def statementOpen (env : Environment) (moduleOf : ModuleOf) (exact sided
         acc := { acc with hypotheses := acc.hypotheses.push { binder with bounded := lowerBounded type } }
       else if ← indexBinder type then
         here := here.push x.fvarId!
-        acc := { acc with indexes := acc.indexes.push (← binderOf x type acc.conclusions.size),
+        let inhabited := (← synthInstance? (← mkAppM ``Nonempty #[type])).isSome
+        acc := { acc with indexes := acc.indexes.push { (← binderOf x type acc.conclusions.size) with inhabited },
                           domains := acc.domains.push type }
       else if ← constrainsTerm env moduleOf type <||>
           (pure (!isInst || project) <&&> carriesProof env moduleOf type) then
-        acc := { acc with bundles := acc.bundles.push (← binderOf x type acc.conclusions.size) }
+        let head ← bundleHead env moduleOf type
+        acc := { acc with bundles := acc.bundles.push { (← binderOf x type acc.conclusions.size) with head } }
       else
         acc := { acc with domains := acc.domains.push type }
     if body.isAppOfArity ``And 2 then
       return ← statement env moduleOf exact sided marks side fuel here body.appArg!
         (← statement env moduleOf exact sided marks side fuel here body.appFn!.appArg! acc)
     if let some head := body.getAppFn.constName? then
-      if fuel > 0 && (projectModule moduleOf head).isSome then
+      if (projectModule moduleOf head).isSome then
         if let some unfolded ← unfoldDefinition? body then
           -- a side marker is the identity (no fuel): its side holds for every conclusion and hypothesis inside
           if marks.contains head then
             return ← statement env moduleOf exact sided marks head.getString! fuel here unfolded acc
+          -- an opaque definition would hide its binders
+          if fuel == 0 then throwError "out of fuel unfolding {head}"
           if !sided.contains head then
             return ← statement env moduleOf exact sided marks side (fuel - 1) here unfolded acc
           -- a sided predicate stays the head, but its body's binders are hypotheses of that conclusion
@@ -464,7 +481,8 @@ def sideOf (exact upper lower : Array Name) (head : String) : String :=
 /-- The `hypothesis` and `conclusion` lines of a root. -/
 def statementLines (env : Environment) (moduleOf : ModuleOf) (exact upper lower marks : Array Name) (root : Name) :
     MetaM (Array String) := do
-  let found ← statement env moduleOf exact (upper ++ lower) marks "-" 8 #[] (← getConstInfo root).type {}
+  let found ← try statement env moduleOf exact (upper ++ lower) marks "-" 8 #[] (← getConstInfo root).type {}
+    catch e => throwError "{root}: {e.toMessageData}"
   let (bases, used) := found.conclusions.foldl (fun acc (c, _, _) => occurrences c acc) (({}, {}) : FVarIdSet × FVarIdSet)
   let others := found.domains.foldl (fun acc t => (collectFVars {} t).fvarIds.foldl .insert acc) used
   let line (kind : String) (b : Binder) : String :=
@@ -477,9 +495,9 @@ def statementLines (env : Environment) (moduleOf : ModuleOf) (exact upper lower 
       | none => "input"
     out := out.push (line kind b)
   for b in found.bundles do
-    out := out.push (line "bundle" b)
+    out := out.push (line s!"bundle@{b.head}" b)
   for b in unusedIndexes found do
-    out := out.push (line "bundle" b)
+    out := out.push (line (if b.inhabited then "inhabited" else "bundle@-") b)
   let mut k := 0
   for (_, head, _) in found.conclusions do
     let marked := found.sides[k]!

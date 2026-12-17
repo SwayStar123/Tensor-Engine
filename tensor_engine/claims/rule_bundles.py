@@ -186,7 +186,7 @@ ATTEND_SPREAD_PRODUCT = Claim(
     lean_identity="""
 (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ),
     (∀ k, 0 ≤ Ops.causalSoftmaxRow q s k) ∧ ∑ k, Ops.causalSoftmaxRow q s k = 1) ∧
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (T : ℕ), 0 < T →
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (T : ℕ), 0 < T →
     ∀ (q : Fin T) (s : Ω → Fin T → ℝ) (M c : ℝ),
       (∀ ω j k, j ≤ q → k ≤ q → s ω j - s ω k ≤ 2 * M) → (T : ℝ) ≤ c * (((q : ℕ) : ℝ) + 1) →
       AEStronglyMeasurable (fun ω => Ops.meanSquare T (Ops.causalSoftmaxRow q (s ω))) volume →

@@ -223,7 +223,7 @@ RMS_NORM_OUTPUT_LOWER = Claim(
 (∀ (n : ℕ) (eps lo : ℝ) (g x : Fin n → ℝ), 0 ≤ eps → 0 < Ops.meanSquare n x → 0 ≤ lo → (∀ i, lo ≤ g i ^ 2) →
     lo / 2 * min 1 (Ops.meanSquare n x / eps) ≤ Ops.meanSquare n (Ops.rmsnormGain eps g x) ∧
       (eps ≤ Ops.meanSquare n x → lo / 2 ≤ Ops.meanSquare n (Ops.rmsnormGain eps g x))) ∧
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (eps lo : ℝ) (g : Fin n → ℝ) (X : Ω → Fin n → ℝ), 0 ≤ eps → 0 ≤ lo → (∀ i, lo ≤ g i ^ 2) →
     Integrable (fun ω => Ops.meanSquare n (X ω)) → Integrable (fun ω => Ops.meanSquare n (X ω) ^ 2) →
     Integrable (fun ω => Ops.meanSquare n (Ops.rmsnormGain eps g (X ω))) →
@@ -551,7 +551,7 @@ MUL_LOWER_GLU = Claim(
                "matrices satisfies every weight hypothesis (`mul_lower_glu_gaussian`)."),
     terms=MUL_FORWARD.terms,
     lean_identity="""
-∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
   {Ω' : Type*} [MeasureSpace Ω'] [IsProbabilityMeasure (volume : Measure Ω')]
   (m d : ℕ) (k1 k2 s1 s2 : ℝ) (W1 W2 : Fin m → Fin d → Ω → ℝ) (u : Ω' → Fin d → ℝ) (i : Fin m),
   (∀ j, MemLp (W1 i j) 2) → (∀ j, MemLp (W2 i j) 2) →

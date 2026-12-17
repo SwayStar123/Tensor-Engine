@@ -10,7 +10,7 @@ namespace TensorEngine
 /-- Z1, Z2 independent N(0, 1), |rho| <= 1 and Y = rho Z1 + sqrt(1 - rho^2) Z2 (so (Z1, Y) is the standard bivariate normal of correlation rho): E[sign Z1 sign Y] = (2/pi) arcsin rho, and the orthant probability P(Z1 > 0, Y > 0) = 1/4 + arcsin(rho) / (2 pi). Sign is scale invariant, so the first identity is the correlation of sign(X) and sign(Y) for centred jointly Gaussian X, Y of correlation rho; that extension needs nonzero variances and is not formalised. Exact.
     Used by: Exact Gaussian sign-correlation reference; no optimizer rule reads it.. -/
 def sign_product_arcsine_identity : Prop :=
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (Z1 Z2 : Ω → ℝ) (ρ : ℝ),
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (Z1 Z2 : Ω → ℝ) (ρ : ℝ),
     IndepFun Z1 Z2 → HasLaw Z1 (gaussianReal 0 1) → HasLaw Z2 (gaussianReal 0 1) → |ρ| ≤ 1 →
     let Y : Ω → ℝ := fun ω => ρ * Z1 ω + Real.sqrt (1 - ρ ^ 2) * Z2 ω
     ∫ ω, Real.sign (Z1 ω) * Real.sign (Y ω) = 2 / Real.pi * Real.arcsin ρ ∧

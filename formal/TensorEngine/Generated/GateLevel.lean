@@ -11,7 +11,7 @@ namespace TensorEngine
 /-- A certified two-cone rejection has level at most eta. z: the seeds' mean coordinates, S their sample covariance (symmetric) with inverse Sinv (symmetric, positive semidefinite), K a cone holding the true mean mu (the PATH_MIX family). The gate rejects only when, for each sign sigma, some w polar to K (w.k <= 0 on K) has w.(sigma z) > 0 and n (w.(sigma z))^2 / (w' S w) > thr (Mahalanobis Cauchy-Schwarz: then n d^2(sigma z, K) > thr), with thr at least the Hotelling quantile q. As K and -K hold the line through mu, the rejection forces n inf_t (z - t mu)' Sinv (z - t mu) > q (p37 (27)-(28)); given that statistic's law (its tail above q at most eta: the central T^2(p, n-1) law for Gaussian seeds, `assumptions.GAUSSIAN_GATE_SEEDS`), the rejection's probability is at most eta.
     Used by: gate 1a.1's mixed-row rejections, `lack_of_fit` and `decay_exclusion` in experiments/release/coord.py (both signs certified by `certified_distance` above `certified_threshold`). -/
 def two_cone_level_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (d : ℕ) (n thr q η : ℝ) (K : Set (Fin d → ℝ)) (μ : Fin d → ℝ) (z : Ω → Fin d → ℝ)
     (S Sinv : Ω → Matrix (Fin d) (Fin d) ℝ),
     0 ≤ n → q ≤ thr → μ ∈ K → (∀ k ∈ K, ∀ t : ℝ, 0 ≤ t → t • k ∈ K) →
@@ -41,7 +41,7 @@ def certified_distance_formula_identity : Prop :=
 /-- Gate 2.1's one-sided bound on theta = sum_k a_k m*_k has level at most slope + gap + sign + joint (= LEVEL) under any divergence. Per width k with a_k != 0 (W' of them) reach_k toward sign(a_k) is the far end of the m no test cuts, each slope and gap test a t where every seed observes its support, else certified signs. t_k (s_k): below both m*_k and reach_k (in a_k's order) where a t (sign) test cuts m*_k, else the farther of them; a t cuts it with probability at most (slope + gap) / W' (on the latent complete data), a sign test at most sign / W' (`sign_reach_level`). Where neither cuts m*_k, reach_k is past it, so a_k reach_k >= min(a_k t_k, a_k s_k) always. The bound is `joint_reach` over the box from each width's opposite grid end to its reach, at least theta whenever every reach holds and the joint t (at joint) does not cut m*: the event J. Then the bound is below theta with probability at most the four shares' sum (each test's law: `assumptions.GAUSSIAN_DRIFT_SEEDS`; the t and sign cuts' interval computations are Python only). The other side is the same statement at -a.
     Used by: gate 2.1's bounds, `optimum_drift` and `argmin_reach` in experiments/verdicts.py (its shares `DRIFT_LEVELS` read slope, gap, sign and joint). -/
 def drift_level_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (W : ℕ) (a mstar : Fin W → ℝ) (t s reach : Ω → Fin W → ℝ) (bound : Ω → ℝ) (J : Set Ω),
     0 < (Finset.univ.filter fun k => a k ≠ 0).card →
     (∀ ω k, min (a k * t ω k) (a k * s ω k) ≤ a k * reach ω k) →
@@ -56,7 +56,7 @@ def drift_level_identity : Prop :=
 /-- `drift_level` at every look: at looks k < looks, if each look's bound satisfies `drift_level`'s hypotheses with the shares slope, gap, sign, joint scaled by 2^-(k+1) (same a, m*; the look's own t, s, reach, bound, J), the probability that some look's bound is below theta is at most slope + gap + sign + joint (= LEVEL); the looks' events need no independence (union bound, `spent_level`).
     Used by: gate 2.1's registered looks: `drift_look` and `drift_levels` in experiments/verdicts.py (look k runs `optimum_drift` with each `DRIFT_LEVELS` share times 2^-(k+1); an arm passes at its first passing look). -/
 def sequential_drift_level_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (W looks : ℕ) (a mstar : Fin W → ℝ) (t s reach : ℕ → Ω → Fin W → ℝ) (bound : ℕ → Ω → ℝ) (J : ℕ → Set Ω),
     0 < (Finset.univ.filter fun k => a k ≠ 0).card →
     (∀ k < looks, ∀ ω i, min (a i * t k ω i) (a i * s k ω i) ≤ a i * reach k ω i) →
@@ -73,7 +73,7 @@ def sequential_drift_level_identity : Prop :=
 /-- A sign cut has level at most its binomial tail under any missingness: independent events A_s (seed s's latent contrast positive), each of probability at most 1/2 (a null point of a symmetric law); a count at most the number of A_s that hold (a seed certifies only a positive latent contrast, and a seed with a missing loss certifies nothing, whatever made it diverge); then the count reaches k with probability at most b_n(k) = 2^-n sum_{r >= k} C(n, r) (`sign_tail`; p38's completion lifting and binomial domination).
     Used by: `sign_reach`, `sign_count` and `sign_tail` in experiments/verdicts.py (a sign cut's level under any divergence). -/
 def sign_tail_domination_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n k : ℕ) (A : Fin n → Set Ω) (count : Ω → ℕ),
     (∀ i, MeasurableSet (A i)) → iIndepSet A → (∀ i, volume (A i) ≤ 1 / 2) →
     (∀ ω, (count ω : ℝ) ≤ ∑ i, (A i).indicator (fun _ => (1 : ℝ)) ω) →
@@ -89,7 +89,7 @@ def projected_form_identity : Prop :=
 /-- The rejection's form as coded has level at most eta, given the shift bounds the atoms (`family_slopes`) and thr >= q (`certified_threshold`), both computed in Python only. Seeds y_s (n >= 2, W widths), M (W x d) with its amplitude column e_W / v (v > 0), Z_s = M' y_s, zbar and S their mean and sample covariance (Sinv: S's inverse, symmetric positive semidefinite), the null cone K = M' hull(G) of the law's atoms G holding the true mean M' theta. The gate rejects when for each sign some w and shift s >= the atoms' bound (c.g <= s g_W, c = M w) give, for c' = c - s e_W and x_s = sign c'.y_s, a positive total and n total^2 (n - 1) / (n^2 spread) > thr >= q. Composed from `polar_shift`, `certified_distance_formula` and `two_cone_level`; the hypothesis is p37 (28)'s statistic's tail (`projected_form`).
     Used by: gate 1a.1's mixed-row rejection as `lack_of_fit` computes it in experiments/release/coord.py: per sign, c = `polar_direction`(M w), x_s = sign c.y_s, n `certified_distance` (`directional`) above `certified_threshold`. -/
 def certified_rejection_level_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (W d n : ℕ) (thr q η v : ℝ) (M : Matrix (Fin W) (Fin d) ℝ) (last : Fin W) (amp : Fin d)
     (G : Set (Fin W → ℝ)) (θ : Fin W → ℝ) (y : Ω → Fin n → Fin W → ℝ) (Sinv : Ω → Matrix (Fin d) (Fin d) ℝ),
     2 ≤ n → q ≤ thr → 0 < v → (∀ i, M i amp = if i = last then 1 / v else 0) → θ ∈ PointedCone.hull ℝ G →
@@ -109,7 +109,7 @@ def certified_rejection_level_identity : Prop :=
 /-- An exact law's rejection (K = {0}: n zbar' S^-1 zbar above thr >= q) has level at most eta given the Hotelling tail at the true mean 0 (`assumptions.GAUSSIAN_GATE_SEEDS`): its event lies in the tail's. Python only: that `exact_hotelling` bounds that T² below (z = B'y, B'X = 0 exactly for the law's columns X, B and T² enclosed in interval arithmetic) and that `certified_threshold` >= q.
     Used by: gate 1a.1's exact-law rejection, `lack_of_fit` / `exact_hotelling` in experiments/release/coord.py. -/
 def exact_law_level_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (d : ℕ) (n thr q η : ℝ) (z : Ω → Fin d → ℝ) (Sinv : Ω → Matrix (Fin d) (Fin d) ℝ),
     q ≤ thr → volume {ω | q < n * (z ω ⬝ᵥ (Sinv ω *ᵥ z ω))} ≤ ENNReal.ofReal η →
     volume {ω | thr < n * (z ω ⬝ᵥ (Sinv ω *ᵥ z ω))} ≤ ENNReal.ofReal η
@@ -117,7 +117,7 @@ def exact_law_level_identity : Prop :=
 /-- A sign reach cuts a null point with probability at most the sum of its tests' levels: tests j (the slope and the g gaps), each count at most the number of its independent events of probability <= 1/2 (`sign_tail_domination`), its threshold k_j with b_n(k_j) <= l_j (`sign_count`); then some test reaches its threshold with probability at most sum_j l_j (= level, so `drift_level`'s sign hypothesis).
     Used by: `argmin_reach`'s sign tests in experiments/verdicts.py: a null point is cut by its slope test or one of its g gap tests (counts `sign_count` at level / 2 and level / (2 g)). -/
 def sign_reach_level_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n g : ℕ) (A : Fin (g + 1) → Fin n → Set Ω) (count : Fin (g + 1) → Ω → ℕ) (kk : Fin (g + 1) → ℕ)
     (ℓ : Fin (g + 1) → ℝ),
     (∀ j i, MeasurableSet (A j i)) → (∀ j, iIndepSet (A j)) → (∀ j i, volume (A j i) ≤ 1 / 2) →
@@ -128,7 +128,7 @@ def sign_reach_level_identity : Prop :=
 /-- Spending share / 2^(k+1) at look k bounds a wrong decision over any number of looks by the share: events E_k (look k's wrong rejection), each of probability at most alpha / 2^(k+1) (alpha >= 0), have union at most alpha. The gate's two shares fail and pass sum to its registered 0.05.
     Used by: gate 1a.1's registered looks, `look_level` in experiments/looks.py: look k spends share / 2^(k+1) of each share (fail: the tests whose rejection fails the engine; pass: those whose rejection is needed to pass); gate 2.1's registered looks, `drift_levels` in experiments/verdicts.py (each `drift_level` share). -/
 def spent_level_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (looks : ℕ) (α : ℝ) (E : ℕ → Set Ω), 0 ≤ α →
     (∀ k < looks, volume (E k) ≤ ENNReal.ofReal (α / 2 ^ (k + 1))) →
     volume (⋃ k < looks, E k) ≤ ENNReal.ofReal α ∧ (((1 : ℝ) / 40) : ℝ) + ((1 : ℝ) / 40) = 1 / 20
@@ -136,7 +136,7 @@ def spent_level_identity : Prop :=
 /-- The coded rejection, run at looks k < looks on the first n_k seeds of one seed stream (n_k >= 2, thresholds thr_k >= q_k), has probability at most alpha of rejecting at some look when at each look p37 (28)'s statistic exceeds q_k with probability at most alpha / 2^(k+1) (the hypothesis of `certified_rejection_level` at eta = alpha / 2^(k+1)); the looks' events need no independence (union bound, `spent_level`).
     Used by: gate 1a.1's decay-exclusion test over its registered looks: `looks.look_level` spends each look's level and `decay_exclusion` / `lack_of_fit` in experiments/release/coord.py reject "E y lies in the decayed family d (.) K", the cone hull(G') of the decayed atoms G', so `certified_rejection_level` applies with G'. -/
 def sequential_rejection_level_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (W d : ℕ) (looks : ℕ) (n : ℕ → ℕ) (thr q : ℕ → ℝ) (α v : ℝ) (M : Matrix (Fin W) (Fin d) ℝ) (last : Fin W)
     (amp : Fin d) (G : Set (Fin W → ℝ)) (θ : Fin W → ℝ) (y : Ω → ℕ → Fin W → ℝ)
     (Sinv : ℕ → Ω → Matrix (Fin d) (Fin d) ℝ),
@@ -161,7 +161,7 @@ def sequential_rejection_level_identity : Prop :=
 /-- `exact_law_level` at every look: rejecting at some look k < looks (n_k zbar_k' S_k^-1 zbar_k above thr_k >= q_k) has probability at most alpha when each look's Hotelling tail above q_k is at most alpha / 2^(k+1) (`spent_level`).
     Used by: gate 1a.1's exact-law rejection over its registered looks, `looks.look_level` and `lack_of_fit` in experiments/release/coord.py. -/
 def sequential_exact_level_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (d looks : ℕ) (n thr q : ℕ → ℝ) (α : ℝ) (z : ℕ → Ω → Fin d → ℝ) (Sinv : ℕ → Ω → Matrix (Fin d) (Fin d) ℝ),
     0 ≤ α → (∀ k < looks, q k ≤ thr k) →
     (∀ k < looks, volume {ω | q k < n k * (z k ω ⬝ᵥ (Sinv k ω *ᵥ z k ω))} ≤ ENNReal.ofReal (α / 2 ^ (k + 1))) →

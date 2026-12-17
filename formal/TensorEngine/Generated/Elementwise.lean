@@ -469,7 +469,7 @@ def act_backward_scaling : Prop :=
     Used by: rules.forward (mul: [a + b]).
     Read by (generated): primitives.mul.Mul.rule_set.forward. -/
 def mul_forward_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (X Y : Ω → ℝ),
     MemLp X 2 →
     MemLp Y 2 →
@@ -494,7 +494,7 @@ def mul_backward_adjoint_identity : Prop :=
     Used by: rules.backward (mul: [g + b, g + a]).
     Read by (generated): primitives.mul.Mul.rule_set.backward. -/
 def mul_backward_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (DY B : Ω → ℝ),
     MemLp DY 2 →
     MemLp B 2 →
@@ -555,7 +555,7 @@ def mul_delta_lower : Prop :=
     Used by: rules.forward (bias: [x, b]; add: [a, b]; offset: [x, 1]).
     Read by (generated): primitives.bias.Bias.rule_set.forward, primitives.add.Add.rule_set.forward, primitives.offset.Offset.rule_set.forward, primitives.score_bias.ScoreBias.rule_set.forward. -/
 def add_forward_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (X Y : Ω → ℝ) (c : ℝ),
     (MemLp X 2 → MemLp Y 2 → ∫ ω, X ω * Y ω = 0 →
       ∫ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2 = (∫ ω, (X ω) ^ 2) + ∫ ω, (Y ω) ^ 2) ∧
@@ -669,7 +669,7 @@ def broadcast_backward_adjoint_identity : Prop :=
     Used by: rules.param_activation (bias, norm) and rules.backward (expand).
     Read by (generated): defn.pointwise.pullback, primitives.linear.Linear.rule_set.param_activation, primitives.bias.Bias.rule_set.param_activation, primitives.expand.Expand.rule_set.backward, primitives.grouped.Grouped.rule_set.param_activation, primitives.score_bias.ScoreBias.rule_set.param_activation. -/
 def broadcast_backward_sum_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (K n : ℕ) (m : ℝ) (ξ : Fin K → Ω → ℝ) (j : Fin n),
     (∀ c, MemLp (ξ c) 2) →
     (∀ c c', c ≠ c' → ∫ ω, ξ c ω * ξ c' ω = 0) →
@@ -687,7 +687,7 @@ def broadcast_backward_sum_scaling : Prop :=
     Used by: rules.param_activation (gain, lerp weight, normalized-residual step).
     Read by (generated): primitives.norm.Norm.rule_set.param_activation, primitives.gain.Gain.rule_set.param_activation, primitives.lerp.Lerp.rule_set.param_activation, primitives.residual.Residual.rule_set.param_activation. -/
 def gain_param_gradient_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (K n : ℕ) (m : ℝ) (ξ : Fin K → Ω → ℝ) (x : Fin K → Fin n → ℝ) (j : Fin n),
     (∀ c, MemLp (ξ c) 2) →
     (∀ c c', c ≠ c' → ∫ ω, ξ c ω * ξ c' ω = 0) →
@@ -706,7 +706,7 @@ def gain_param_gradient_scaling : Prop :=
     Used by: rules.forward (residual: branches summed over depth stay within the stream's scale at init).
     Read by (generated): primitives.residual.Residual.rule_set.forward, primitives.depth_push.DepthPush.rule_set.forward. -/
 def residual_forward_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (L : ℕ) (a x0 : ℝ) (b : Fin L → Ω → ℝ),
     (∀ l, MemLp (b l) 2) →
     (∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0) →
@@ -738,7 +738,7 @@ def residual_backward_scaling : Prop :=
     Used by: rules.forward (lerp: [a, sigma + b, sigma + a]).
     Read by (generated): primitives.lerp.Lerp.rule_set.forward. -/
 def lerp_forward_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (X Y : Ω → ℝ) (w : ℝ),
     (∀ a b : ℝ, Ops.lerpMix a b w = a + w * (b - a)) ∧
     (∀ a b : ℝ, (Ops.lerpMix a b w) ^ 2 ≤ 3 * (a ^ 2 + w ^ 2 * b ^ 2 + w ^ 2 * a ^ 2)) ∧

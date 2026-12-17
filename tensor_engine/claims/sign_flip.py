@@ -90,7 +90,7 @@ NORM_SIGN_EQUIVARIANT = Claim(
 """,
 )
 
-_ROPE_WITHIN = """(∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {h : ℕ}
+_ROPE_WITHIN = """(∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] {h : ℕ}
   (X : Fin (h + h) → Ω → ℝ) (freq : Fin h → ℝ) (scale : ℝ) (inv : Bool) (t : ℕ) (i : Fin h),
   let Y := fun j ω => Ops.ropeFreq freq scale inv t (fun k => X k ω) j
   Integrable (fun ω => X (Fin.castAdd h i) ω * X (Fin.natAdd h i) ω) →
@@ -101,7 +101,7 @@ _ROPE_WITHIN = """(∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (vol
     ∫ ω, Y (Fin.castAdd h i) ω ^ 2 = ∫ ω, Y (Fin.natAdd h i) ω ^ 2 ∧
     ∫ ω, Y (Fin.castAdd h i) ω ^ 2 = ∫ ω, X (Fin.castAdd h i) ω ^ 2)"""
 
-_ROPE_CROSS = """(∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {h : ℕ}
+_ROPE_CROSS = """(∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] {h : ℕ}
   (X X' : Fin (h + h) → Ω → ℝ) (freq freq' : Fin h → ℝ) (scale scale' : ℝ) (inv inv' : Bool) (t t' : ℕ)
   (i i' : Fin h),
   let Y := fun j ω => Ops.ropeFreq freq scale inv t (fun k => X k ω) j
@@ -119,7 +119,7 @@ _ROPE_CROSS = """(∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volu
   ∫ ω, Y (Fin.natAdd h i) ω * Y' (Fin.castAdd h i') ω = 0 ∧
   ∫ ω, Y (Fin.natAdd h i) ω * Y' (Fin.natAdd h i') ω = 0)"""
 
-_ROTATION_WITHIN = """(∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+_ROTATION_WITHIN = """(∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
   (a b : Ω → ℝ) (c s : ℝ),
   Integrable (fun ω => a ω * b ω) → Integrable (fun ω => a ω ^ 2) → Integrable (fun ω => b ω ^ 2) →
   ∫ ω, a ω * b ω = 0 → ∫ ω, a ω ^ 2 = ∫ ω, b ω ^ 2 → c ^ 2 + s ^ 2 = 1 →
@@ -127,7 +127,7 @@ _ROTATION_WITHIN = """(∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure 
     ∫ ω, (c * a ω - s * b ω) ^ 2 = ∫ ω, (s * a ω + c * b ω) ^ 2 ∧
     ∫ ω, (c * a ω - s * b ω) ^ 2 = ∫ ω, a ω ^ 2)"""
 
-_ROTATION_CROSS = """(∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+_ROTATION_CROSS = """(∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
   (a b a' b' : Ω → ℝ) (c s c' s' : ℝ),
   Integrable (fun ω => a ω * a' ω) → Integrable (fun ω => a ω * b' ω) →
   Integrable (fun ω => b ω * a' ω) → Integrable (fun ω => b ω * b' ω) →

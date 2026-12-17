@@ -25,7 +25,7 @@ def aligned_update_action_scaling : Prop :=
     Used by: rules.update_gains ('independent': an update independent of the input acts with gain fan_in/2).
     Read by (generated): rules.update_gains, primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.linear.Linear.rule_set.backward, primitives.shortconv.ShortConv.rule_set.forward, primitives.shortconv.ShortConv.rule_set.delta, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta, primitives.grouped.Grouped.rule_set.backward, primitives.depth_read.DepthRead.rule_set.delta. -/
 def independent_update_action_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (m n : ℕ) (k s : ℝ) (D : Fin m → Fin n → Ω → ℝ) (X : Fin n → Ω → ℝ) (i : Fin m),
     (∀ j, MemLp (D i j) 2) →
     (∀ j, MemLp (X j) 2) →
@@ -46,7 +46,7 @@ def independent_update_action_scaling : Prop :=
     Read by (generated): finite_width._sign_pair, rules.update_gains, primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.linear.Linear.rule_set.backward, primitives.shortconv.ShortConv.rule_set.forward, primitives.shortconv.ShortConv.rule_set.delta, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta, primitives.grouped.Grouped.rule_set.backward, primitives.depth_read.DepthRead.rule_set.delta.
     Mentioned, not read, by (generated): finite_width.sign_branches, finite_width._meeting, parameterization._lr_crossovers. -/
 def sign_update_coherence_identity : Prop :=
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (m n : ℕ) (k : ℝ) (c : Fin m → ℝ) (v : NNReal) (X : Fin n → Ω → ℝ) (R : Fin m → Fin n → Ω → ℝ)
     (i : Fin m),
     v ≠ 0 →
