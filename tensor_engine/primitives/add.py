@@ -62,16 +62,6 @@ class Add(BaseValue, InitRows, Primitive):
         # sources (`heavier`)
         return scaled_tail(op, heavier(op, *tails))
 
-    def entry_floor(self, op, floors):
-        # a + b >= m + 0 when one is floored at m > 0 and the other nonnegative
-        if op.has_factor or None in floors:
-            return None
-        return POSITIVE if POSITIVE in floors else NONNEGATIVE
-
-    def entry_ceiling(self, op, floors, ceilings):
-        # a sum of nonpositive terms
-        return NONPOSITIVE if not op.has_factor and all(c is not None for c in ceilings) else None
-
     def capture_law(self, op, laws, scales):
         return join_scaled(laws, [scales[t.name] for t in op.inputs])
 

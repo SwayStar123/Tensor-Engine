@@ -785,12 +785,6 @@ def concrete(term, values: dict[str, object]) -> Affine | None:
     return out
 
 
-def _variant_kinds() -> tuple[str, ...]:
-    """The op kinds whose claims' table rows differ by variant (`Primitive.variant` overridden)."""
-    base = primitives.base.Primitive.variant
-    return tuple(sorted(kind for kind, p in primitives.PRIMITIVES.items() if type(p).variant is not base))
-
-
 def _rests(key, detail: str) -> list[str]:
     """The premises row ``key`` is attained on: its READINGS entry's and those its ``given`` names (`'; '`-joined)."""
     given = re.search(r"(?:^| )given (.+)$", detail)
@@ -806,7 +800,9 @@ def readings_lean() -> str:
     (`positivity.READINGS` and its `given`); the UPPER claims a missing row makes unattained, with their
     term counts; and the claims whose unattainment the op decides (`Claim.unattained`)."""
     from . import CLAIMS
-    variants = _variant_kinds()
+    # Forward roles have no result slots or emitted channels: only a variant carries a prefix.
+    variants = sorted({kind for kind, direction, _, _, role in attains_table()
+                       if direction == "forward" and ": " in role})
     rows = []
     for key, (how, detail) in sorted(attains_table().items()):
         kind, direction, claim, index, role = key

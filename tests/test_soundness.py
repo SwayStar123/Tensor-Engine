@@ -748,7 +748,7 @@ PLANTED = [
     ("parameter_multiplied_inputs", "bias", "parameter_multiplied_inputs", _plant((0,))),
     ("exchangeable_inputs", "attend", "exchangeable_inputs", _plant((0, 1))),
     ("scalar_function", "norm", "scalar_function", _plant(())),
-    ("dead_entries", "act", "dead_entries", Primitive.dead_entries),                 # relu's off piece
+    ("dead_entries", "act", "dead_entries", _plant(False)),  # The default now detects the off piece.
     ("projects_backward", "norm", "projects_backward", _plant(False)),      # the norm's y <y, g> / n
     ("projects_backward", "residual", "projects_backward", Primitive.projects_backward),     # the default's claim
     ("kinked", "act", "scalar_function", _plant(())),                                      # relu's kink undeclared
@@ -884,17 +884,16 @@ def test_no_primitive_inherits_another_primitives_facts():
     assert _inheriting(classes + [planted]) == ["Planted(Reshape)"]
 
 
-def test_a_kind_whose_attainment_rows_differ_by_variant_declares_its_variant():
-    """`Primitive.variant` None reads every `ATTAINS` row of the kind for every op of it: a kind with variant-specific
-    rows (a role prefixed by other than an operand name) must declare the variant that selects them."""
-    import re
-    from tensor_engine.claims.attainment import input_names
+def test_variant_prefixes_match_the_executed_terms():
+    """Forward role prefixes must match each op's derived variant, not the class defining the hook."""
+    from tensor_engine.claims.attainment import role_prefix
     from tensor_engine.claims.positivity import ATTAINS
-    from tensor_engine.primitives.base import Primitive
-    operands = {(site.op.kind, f"in{name}") for site in _all_sites() for name in input_names(site.op)}  # input roles
-    prefixes = {(kind, m[1]) for kind, *_, role in ATTAINS if (m := re.match(r"(\w+): ", role))}
-    prefixed = {kind for kind, prefix in prefixes - operands}
-    assert prefixed and all(type(PRIMITIVES[kind]).variant is not Primitive.variant for kind in prefixed)
+    prefixes = {(kind, role.partition(": ")[0] + ": ") for kind, direction, *_, role in ATTAINS
+                if direction == "forward" and ": " in role}
+    kinds = {kind for kind, _ in prefixes}
+    for site in _all_sites():
+        if site.op.kind in kinds:
+            assert (site.op.kind, role_prefix(site.op)) in prefixes
 
 
 def test_a_value_read_claimed_at_a_key_no_row_shows_is_refuted(monkeypatch):

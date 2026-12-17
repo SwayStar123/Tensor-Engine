@@ -11,11 +11,13 @@ import TensorEngine.Proofs.Core.NetsorTrainKink
 import TensorEngine.Proofs.Core.NetsorRowTie
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
+import TensorEngine.Proofs.Core.ParamUse
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Product
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsLevels
 import TensorEngine.Proofs.Core.ScalarAffine
+import TensorEngine.Proofs.Core.ScalarBounds
 import TensorEngine.Proofs.Core.ScalarFlat
 import TensorEngine.Proofs.Core.ScalarReply
 import TensorEngine.Proofs.Core.Selection
@@ -36,6 +38,9 @@ import TensorEngine.Proofs.Core.Witness
 
 namespace TensorEngine.Core
 
+#print axioms ParamUse.coverage
+#print axioms ParamUse.orientation
+#print axioms ParamUse.outer
 #print axioms signLog_sound
 #print axioms Scalar.denominator_sound
 #print axioms Scalar.statistic_sound
@@ -60,6 +65,13 @@ namespace TensorEngine.Core
 #print axioms Scalar.Sample.liveSlots_dead
 #print axioms Scalar.multiplicities_sound
 #print axioms Scalar.uniform_sound
+#print axioms Scalar.known_sound
+#print axioms Scalar.scaled_sound
+#print axioms Scalar.carriesStrict_sound
+#print axioms Scalar.strictImage_sound
+#print axioms Scalar.evenPart_sound
+#print axioms Scalar.shiftedMean_sound
+#print axioms Scalar.hazards_sound
 #print axioms Scalar.resolve_sound
 #print axioms Scalar.keyReply_sound
 #print axioms Scalar.signals_sound
