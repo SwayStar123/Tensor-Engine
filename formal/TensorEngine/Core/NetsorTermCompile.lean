@@ -485,17 +485,18 @@ def addGrad (bw : List (String × Expr)) (t : String) (e : Expr) : List (String 
   | some d => bw.map fun (u, x) => (u, if u == t then .add d e else x)
   | Option.none => bw ++ [(t, e)]
 
-/-- One op (index `j`) of the forward pass: its term's nodes; its output a row, the readout, or (reading the readout)
-    its zero bias. -/
+/-- One op (index `j`, reading only earlier ops) of the forward pass: its term's nodes; its output a row, the readout,
+    or (reading the readout) its zero bias. -/
 def fwdOp (c : Cert) (D : String) (f : Fwd) : GOp × Nat → m Fwd
   | (g, j) => do
     if g.stream.isSome || g.mapped || g.split || g.unit then throw s!"{g.out}: a stream, mapped, split or unit op"
     if g.sends.any (!·) then throw s!"{g.out}: a stopped gradient"
-    if let some (_, o, _, _) := f.readout then
-      if g.ins.contains o then
-        if Protocol.str g.fields "kind" "" != "bias" || g.ins != [o] then throw s!"{g.out}: an op after the readout"
-        if Protocol.str g.fields "law" "-" != "zero" then throw s!"{g.out}: a drawn readout bias"
-        return f
+    if g.ins.any fun u => produced c u && !(c.ops.take j).any (·.out == u) then throw s!"{g.out}: reads a later op"
+    if f.readout.any (g.ins.contains ·.2.1) then
+      if Protocol.str g.fields "kind" "" != "bias" || f.readout.any (g.ins != [·.2.1]) then
+        throw s!"{g.out}: an op after the readout"
+      if Protocol.str g.fields "law" "-" != "zero" then throw s!"{g.out}: a drawn readout bias"
+      return f
     let some t := termOf g | throw s!"{g.out}: no valued term"
     if !t.evaluable then throw s!"{g.out}: its term is outside the value semantics"
     if g.factor == some Option.none && (weights t).bind (·[t.term.root]?) != some 0 then
@@ -519,8 +520,20 @@ def fwdOp (c : Cert) (D : String) (f : Fwd) : GOp × Nat → m Fwd
         throw s!"{g.out}: a readout whose fields disagree with its term"
       if g.ins.length != 1 || (g.ins.head?.bind (List.lookup · f.fw)).all fun e' => decide (e' ≠ e) then
         throw s!"{g.out}: a readout of more than its input's row"
+      if (← E.const q) != k then throw s!"{g.out}: a readout off its parameter's base constant"
       pure { f with readout := some (j, g.out, k, e) }
     | _ => throw s!"{g.out}: its value is no row"
+
+/-- Node `n`'s cotangent (`cots`) added to its op input's gradient row, where `n` reads the input as a row. -/
+def inputGrad (C : Ctx) (cs : Array Cls) (cots : Array Cot) (bw : List (String × Expr)) (n : Nat) :
+    m (List (String × Expr)) :=
+  match C.t.nd n, cs.getD n default with
+  | .input k _, .row .. => match cots.getD n .zero, C.g.ins[k]? with
+    | .zero, _ => pure bw
+    | .row _ e x, some u =>
+      if x == 0 then pure (addGrad bw u e) else throw s!"{C.g.out}: an input gradient off the O(1) gauge"
+    | _, _ => throw s!"{C.g.out}: an input gradient off the O(1) gauge"
+  | _, _ => pure bw
 
 /-- One op of the backward pass, its output's gradient complete: its term swept from its output's gradient row (the
     readout's: the loss gradient), its inputs' cotangents added to their gradient rows. -/
@@ -533,12 +546,7 @@ def bwdOp (c : Cert) (D : String) (f : Fwd) (bw : List (String × Expr)) (g : GO
       | some d, .row w _ _ => pure (Cot.row w d 0)
       | _, _ => return bw
   let cots ← C.sweep E cs dy
-  (List.range t.term.nodes.size).foldlM (fun bw n => match t.nd n, cs.getD n default with
-    | .input k _, .row .. => match cots.getD n .zero, g.ins[k]? with
-      | .zero, _ => pure bw
-      | .row _ e x, some u => if x == 0 then pure (addGrad bw u e) else throw s!"{g.out}: an input gradient off the O(1) gauge"
-      | _, _ => throw s!"{g.out}: an input gradient off the O(1) gauge"
-    | _, _ => pure bw) bw
+  (List.range t.term.nodes.size).foldlM (inputGrad C cs cots) bw
 
 /-- The forward pass, then the backward pass over the ops up to the readout, in reverse. -/
 def passes (c : Cert) (D : String) : m (Fwd × List (String × Expr)) := do

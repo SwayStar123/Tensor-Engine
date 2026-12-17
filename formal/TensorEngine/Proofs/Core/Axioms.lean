@@ -9,7 +9,7 @@ import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.NetsorGate
 import TensorEngine.Proofs.Core.NetsorRowTie
-import TensorEngine.Proofs.Core.NetsorTermBwd
+import TensorEngine.Proofs.Core.NetsorTermPasses
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.Parity
@@ -279,6 +279,8 @@ namespace TensorEngine.Core.Netsor
 #print axioms compileTerm_good
 #print axioms nodes_inv
 #print axioms sweep_inv
+#print axioms fwd_fold
+#print axioms bwdOp_ok
 #print axioms input_vjp
 #print axioms Prog.wf_sound
 #print axioms Prog.normGain_ev
