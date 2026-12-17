@@ -1302,6 +1302,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   arguments, laxer on `.saturate` and other unrouted leaves. Export the roles the replay keeps per call from the core
   and keep exactly those (nothing without the core), giving back the stated non-lazy members (findings_log 2026-12-14
   "The attained re-run").
+- **A routed sign update's own action is never attained.** Its `routed_effective_positions` rows (`claims.routing`
+  `_POSITIONS`) are upper_only, so under Adam a router's change drops (`tests/test_piecewise.py`'s routed block), though
+  `ROUTED_SIGN_COHERENCE` states P_eff = Theta(M) both ways: make them conditional on it, as
+  `positivity.OWN_UPDATE_READINGS`, if the count's upper bound is all the lower bound needs.
 - **Attend's init moment: two dependences** (failing tests on branch `claude/k3-attend-init-moment-tests`, not merged:
   `known_misses` only shrinks). Keys and values of one fixed-rank source at a fixed sequence (K3's MLA): attend's ms
   0.18 against 0.13 at K3's widths; the test's (rank 16, T = 64, 6 seeds) 0.577 against 0.553 (band 0.013). Record the
@@ -1755,6 +1759,9 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
 - **Shampoo step bound, general matrices.** `shampoo_step_bound` is proved for gradients diagonal in a common basis;
   the operator-norm bound ≤ B on any gradients (L^ ⪰ u G Gᵀ, operator monotonicity of the square root, push-through, triangle over the momentum lags) is
   checked on the executed step only.
+- **Grouped-twin premise test, tighter.** `test_a_grouped_update_rests_on_its_linear_twins_own_update_premises` fails
+  only through 'change terms not anticorrelated'; alignment (SGD) and `ROW_SPACE_SHARE` (Muon, also from the capture
+  certificate) reach `stated` without the twin row. Attribute each premise to the grouped op's own-update row.
 - **Retire coefficient_certificates into Core/Cert.** The core certifies 0/29 of each deep_transformer derivation's
   coefficients (residual depth tying and `vocabulary.earliest` have no core fact checker) and states as premises what
   the per-coefficient certificates prove on a box of base constants: readout coherence (generic constants), the

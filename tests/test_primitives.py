@@ -328,10 +328,11 @@ def test_tensor_program_assumptions_follow_the_linear_readings_that_use_them():
                for s in (RANDOM_BACKWARD_INDEPENDENCE, SUMMED_BACKWARD_NONCANCELLATION))
 
 
-def test_alignment_assumptions_reach_the_derivation_where_a_growing_sum_reads_them():
-    """`UPDATE_INPUT_ALIGNMENT` where an aligned update (SGD) acts on its tested input over a growing fan-in, a sign
-    update's statements instead under Adam, neither for Muon's flat one; `ACTIVATION_ALIGNMENT` where a growing
-    activation-change sum is read (attention's scores), under every optimizer; neither over fixed fans."""
+def test_alignment_assumptions_reach_the_derivation_where_an_update_or_a_growing_sum_reads_them():
+    """`UPDATE_INPUT_ALIGNMENT` where an aligned update (SGD) acts on its tested input, over any fan-in (its own action
+    is attained under it, `positivity.OWN_UPDATE_READINGS`); a sign update's statements instead under Adam, over a
+    growing fan-in only; neither for Muon's flat one; `ACTIVATION_ALIGNMENT` where a growing activation-change sum is
+    read (attention's scores), under every optimizer, not over fixed fans."""
     from tensor_engine import ADAM, MUON, SGD, Graph, derive, derive_for
     from tensor_engine.assumptions import ACTIVATION_ALIGNMENT, UPDATE_INPUT_ALIGNMENT
     alignment = {ACTIVATION_ALIGNMENT, UPDATE_INPUT_ALIGNMENT, TESTED_USE_NONCANCELLATION}
@@ -353,7 +354,7 @@ def test_alignment_assumptions_reach_the_derivation_where_a_growing_sum_reads_th
     for optimizer, tested in ((SGD, {UPDATE_INPUT_ALIGNMENT}), (ADAM, {TESTED_USE_NONCANCELLATION}), (MUON, set())):
         assert stated(M.mlp(2), optimizer) == tested
         assert stated(M.attention_block(), optimizer) == tested | {ACTIVATION_ALIGNMENT}
-        assert stated(fixed(), optimizer) == set()
+        assert stated(fixed(), optimizer) == tested & {UPDATE_INPUT_ALIGNMENT}
     # nothing trained: no change is read, so nothing rests on its alignment
     assert ACTIVATION_ALIGNMENT not in derive(frozen(M.attention_block())).stated
 
