@@ -10,8 +10,8 @@ rows read unstated (attend / contract / mix / pool / delta_rule changes, depth_r
 reduction's `INDEPENDENT_POSITIONS` already implied it).
 A layer norm's coordinates sum to exactly 0, so LN(W x) → feature mean measures ~1e-17 at widths 64–1024 (float64,
 three seeds) against the attained n^-1/2 reading; W x → mean measures slope −0.53. Now `summed terms not
-anticorrelated` is stated on those rows, discharged where W's row flips make the summed axis uncorrelated, and a
-reduction over a gainless layer norm's axis (`Norm.fixed_sums`) is refused (`experiments/premises/anticorrelated_sum.py`).
+anticorrelated` is stated on those rows, decided held where W's row flips make the summed axis uncorrelated, and failed (rows read
+unattained) over a gainless layer norm's axis (`Norm.fixed_sums`) (`experiments/premises/anticorrelated_sum.py`).
 ## 2026-12-16 — An exactly cancelling sum was read under a noncancellation premise
 
 gpt-certificate audit: in norm((H + (-1)·H) + mean(Q)) the sum H - H is identically zero, yet the engine stated
