@@ -211,7 +211,7 @@ theorem fb_rate_core {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h :
   have hF : D.Fitted K := ⟨h, Or.inl hp, hJ, fun j _ => htt j, fun _ => one_pos, hκ, hκ', hκκ'⟩
   obtain ⟨B, c, σ, Cm, cm, Mf, cf, hB, hch⟩ := D.exists_fb_chains (R := ⊤) hF hρ1 hρ H hbr A q e
   obtain ⟨Q, E, ω, hQ, hmap, hτ⟩ := exists_sched_consts hp htime hρ1 (D.ctl_thetaStar H le_rfl) Cm cm
-  obtain ⟨c₀', C₀', hc₀', hC₀', Hs⟩ := chk_rate (R := ⊤) (E := D.withB B c) (hF.withB c hB) hρ1 hρ H hI σ
+  obtain ⟨c₀', C₀', Zp, Ep, hc₀', hC₀', hZp, hEp, hZpC, hstep, Hs⟩ := chk_rate (R := ⊤) (E := D.withB B c) (hF.withB c hB) hρ1 hρ H hI σ
   set Z : ℝ := (|Mf| + 1) * Q with hZ
   have hZ1 : 1 ≤ Z := one_le_mul_of_one_le_of_one_le (by linarith [abs_nonneg Mf]) hQ
   refine ⟨cf + E, c₀' + 32 * (E + 1), max (max 1 C₀') (Z ^ 32), lt_max_of_lt_left (lt_max_of_lt_left one_pos),
@@ -268,7 +268,14 @@ theorem fb_rate_core {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h :
   have hFi := polyJetBy_observe (U := U) (hFJ i) a
   obtain ⟨ch, hσ, hw⟩ := hch hFi (fun θ => reads_observe a (F i) θ)
   let reg : Region U K ⊤ := ⟨N i, fun _ _ _ _ => le_top⟩
-  obtain ⟨thr, ε', Ens, S, hprob⟩ := hK ch hσ i reg rfl hν hsz' (σs.τ L) Cm cm (ω i) σs hTlow hεc2 hεr hεr le_rfl
+  have hcapP (k : ℕ) (hk : k < K) : σs.τ L * stepPoly (D.withB B c) ch.bounds ⟨k, hk⟩ i ≤ 1 :=
+    calc _ ≤ ν ^ (-(1 / 16) : ℝ) * ν ^ (1 / 16 : ℝ) := mul_le_mul hεc2
+          ((hstep ch hσ i k hk).trans (poly_le hc₀' hρi hC₀' hsz' hZp hZpC hEp))
+          (stepPoly_nonneg (E := D.withB B c) (fun m => hρ1 m) hB _ _ _) (Real.rpow_nonneg hν0.le _)
+      _ = 1 := by
+        rw [← Real.rpow_add hν0]
+        simp
+  obtain ⟨thr, ε', Ens, S, hprob⟩ := hK ch hσ i reg rfl hν hsz' (σs.τ L) Cm cm (ω i) σs hTlow hcapP hεr hεr le_rfl
     (hw i).1 hmapi
   have hmeas : Measurable (F i) := by
     have := (hFJ i).measurable
