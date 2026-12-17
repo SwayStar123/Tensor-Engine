@@ -13,7 +13,7 @@ from ..netsor import Combine, Outside
 from ..defn import rules as exponents
 from ..index_maps import position_map
 from ..defn import pointwise, term
-from .base import (CARRIES, KEPT, KEYS, MASKED, NARROWED, NONNEGATIVE, POSITION, POSITIVE, BaseValue,
+from .base import (KEPT, KEYS, MASKED, NARROWED, NONNEGATIVE, POSITION, POSITIVE, BaseValue,
                    Dependence, InitRows, Primitive, RowMultiple, Sums, every_entry, fixed_alike,
                    loaded_table_tail, multiplied_ceiling, passes, rescaled)
 from .offset import _constant, fixed_table
@@ -62,7 +62,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
-    first_step_profile = CARRIES  # `Stat.profile`: a constant factor
     equivariant = True
     output_factor = True
 

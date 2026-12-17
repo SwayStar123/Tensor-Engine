@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS,
-                           SINKHORN_RANGE_CHECK, STREAM_GRADIENT_INDEPENDENCE, Coherence, Stated)
+                           SINKHORN_RANGE_CHECK, STREAM_GRADIENT_INDEPENDENCE, UNCORRELATED_SUMMED_COORDINATES,
+                           Coherence, Stated)
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import COEFFICIENT_GRADIENT
 from ..errors import DerivationError
@@ -15,7 +16,7 @@ from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, factor, least
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, Attr, Cat, Change, DeviatingAlong,
                         Deviation, Do, Fail, Flag, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains,
-                        Under, Var, activation_gain, claim, common_part, present, present_, str_eq)
+                        Under, Var, activation_gain, claim, common_part, init_under, present, present_, str_eq)
 from ..rulelang import semantics
 from ..index_maps import position_wise
 from .base import (first_order, ALL, AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, NONNEGATIVE, POSITIVE, Base,
@@ -92,9 +93,9 @@ DEPTH_BOUND = If(Flag("depth_tied"),
 
 
 def coefficient_gradient(operand, factor):
-    return Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), MaxOf(claim(
+    return init_under((UNCORRELATED_SUMMED_COORDINATES,), Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), MaxOf(claim(
         "COEFFICIENT_GRADIENT", grad=G, count=FEATURES, mean=Sum(operand, GRADIENT_MEAN), noise=operand,
-        factor=factor)), FEATURES)
+        factor=factor)), FEATURES), FEATURES)
 
 
 class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
@@ -360,7 +361,7 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
             return grads, cen
         c, dev = sym.centered[axis], sym.devs[0][axis]
         count = total_size(op.inputs[0].dims[1:])
-        common = rules.gradient_common(count, a)       # backward's reading of the same gradients, under its regime
+        common = rules.gradient_common(count, a)       # backward's reading of the same gradients: it states the premise
         cen[0][axis] = grads[0]
         if axis in sym.axes[1]:
             cen[1][axis] = None if dev is None else mono_max(

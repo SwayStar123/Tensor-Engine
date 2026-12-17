@@ -1,12 +1,13 @@
 """A contraction over visible keys, with distinct counts in its two adjoints."""
 from .. import rules
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, GAUSSIAN_SCORE_MOMENT_REGIME, HEAD_AVERAGED_SCORES,
-                           PRODUCT_CHANGE_MOMENTS, SCORE_REMAINDER, SPREAD_ATTENTION, VALUES_GRADIENT_INDEPENDENCE)
+                           PRODUCT_CHANGE_MOMENTS, SCORE_REMAINDER, SPREAD_ATTENTION, UNCORRELATED_SUMMED_COORDINATES,
+                           VALUES_GRADIENT_INDEPENDENCE)
 from ..graph import total_size
 from ..primitives import softmax
 from ..primitives.base import pairwise_contractions
 from ..rulelang import (COHERENT_AVERAGE, Absent, If, Input, Prune, Scale, Str, Sub, Sum, Under, Var,
-                        averaged_product_delta, claim, common_part, trained_common)
+                        averaged_product_delta, claim, common_part, init_under, trained_common)
 from . import term
 from .rules import Transfer
 
@@ -77,6 +78,7 @@ def key_sum(p, v):
                    mean=Sum(v.value, common_part(SUMMED, Str("gradient_coherence"))))
         dv = claim("ATTEND_BACKWARD_VALUES", weight=p.value, count=queries, noise=g,
                    mean=Sum(g, trained_common(queries, Str("value_independence"))))
-        yield from p.pull(Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), dp, SUMMED))
+        yield from p.pull(init_under((UNCORRELATED_SUMMED_COORDINATES,),
+                                     Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), dp, SUMMED), SUMMED))
         yield from v.pull(Under((VALUES_GRADIENT_INDEPENDENCE,), dv, queries))
     return Transfer(value, change, pull, (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS), stated=_stated, reads_logits=True)

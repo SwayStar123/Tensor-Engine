@@ -783,6 +783,8 @@ ASSUMPTION_DISPOSITIONS = {
     "newton-schulz quintic not monotone": ("a refutation, not an assumption: an exact-rational witness and an "
                                            "executed pair (tests/test_orthogonaliser.py); it says why no "
                                            "monotone-map certificate covers the quintic"),
+    "offset mean not cancelled": "conditional modelling assumption, decided where the graph derives the input's mean or sign (`measurable.offset_mean`) — the attained side of `claims.OFFSET_LOWER` needs c E[x] >= 0; a cancelled mean reads unattained, an underived one is stated",
+    "uncorrelated summed coordinates": "conditional modelling assumption, decided where a certified flip slices every summed axis (`measurable.uncorrelated_over`) — the init reading of `claims.COEFFICIENT_GRADIENT` and `claims.ATTEND_BACKWARD_PROBS` needs the values' noise pairwise uncorrelated across the summed coordinates",
     "orthogonal mixed terms": "conditional modelling assumption — cross-term cancellation depends on the joint input law",
     "orthogonal_flat_spectrum": "conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum",
     "positive sinkhorn epsilon transfer": "conditional modelling assumption — the epsilon * (composed depth) transfer is the numeric-scale record's choice, not derived beyond the mean-retention reading",
