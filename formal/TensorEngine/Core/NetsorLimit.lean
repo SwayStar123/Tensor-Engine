@@ -92,7 +92,7 @@ def Prog.marked (p : Prog) : Pass → GOp → Bool
 
 /-- Per op, whether pass `pass` reads it through the master theorem; none outside the unshared, kink-free class. -/
 def Prog.limitOps (p : Prog) (c : Cert) (pass : Pass) : List Bool :=
-  if p.unshared && p.kinkFree then c.ops.map (p.marked pass) else List.replicate c.ops.length false
+  if p.unshared && p.atInit.kinkFree then c.ops.map (p.atInit.marked pass) else List.replicate c.ops.length false
 
 /-- The marks of `Prog.limitOps`; none where `c` does not compile. -/
 def limitOps (c : Cert) (pass : Pass) : List Bool :=
@@ -107,7 +107,7 @@ def outsideClass (p : Prog) : String :=
 /-- Why the compiled `r` reads no op through the master theorem (`none`: it is in the unshared, kink-free class). -/
 def outside : Except Refusal Prog → Option String
   | .error e => some e
-  | .ok p => if p.unshared && p.kinkFree then none else some (outsideClass p)
+  | .ok p => if p.unshared && p.atInit.kinkFree then none else some (outsideClass p)
 
 /-- The forward mask over the compiled `r` (a row at an op shown independent is not read through the master theorem: the
     core shows its premises) and, when empty, its reason. -/
@@ -115,7 +115,7 @@ def limitOf (c : Cert) (r : Except Refusal Prog) : Limit :=
   match r with
   | .error e => ⟨[], e⟩
   | .ok p =>
-    if p.unshared && p.kinkFree then
+    if p.unshared && p.atInit.kinkFree then
       let marks := p.limitOps c .forward
       let mask := (List.range c.ops.length).map fun i => marks.getD i false && !c.indep.getD i false
       ⟨mask, if mask.any id then "" else "no op's init forward row is read through the master theorem"⟩
@@ -158,7 +158,7 @@ def gaugeForm (c : Cert) (q : String) : Option Solver.Form := do
 
 /-- The exponent of the logits' gain as a linear form: the sum of its base constants' gauges (`Prog.logitAtoms`). -/
 def gainForm (c : Cert) (p : Prog) : Option Solver.Form :=
-  let forms := p.logitAtoms.map fun q => (p.params[q]?).bind (gaugeForm c)
+  let forms := p.atInit.logitAtoms.map fun q => (p.params[q]?).bind (gaugeForm c)
   if forms.all Option.isSome then some (forms.flatMap (·.getD [])) else none
 
 /-- `f` and `g` are the same linear form. -/
@@ -167,7 +167,7 @@ def sameForm (f g : Solver.Form) : Bool := (Solver.clean (f ++ g.map fun e => (e
 /-- The backward route: the first `ub` line on the logits' gain form (`gainForm`), and the ops `limitOps` marks
     backward; none outside the unshared, kink-free class or without such a bound. -/
 def bwdRoute (c : Cert) (p : Prog) : Option (Nat × List Bool) :=
-  if p.unshared && p.kinkFree then
+  if p.unshared && p.atInit.kinkFree then
     (gainForm c p).bind fun f => (c.ubs.findIdx? (sameForm ·.1 f)).map (·, p.limitOps c .backward)
   else none
 

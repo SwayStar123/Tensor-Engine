@@ -20,6 +20,14 @@ theorem trainCheck_plain {c : Cert} {p : Prog} (h : trainCheck c p = .ok ()) : p
   | true => rfl
   | false => simp [trainCheck, hp, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
 
+theorem trainCheck_zero {c : Cert} {p : Prog} (h : trainCheck c p = .ok ()) : p.zvecs = [] := by
+  cases hz : p.zvecs with
+  | nil => rfl
+  | cons q l =>
+    cases hf : (List.range p.instrs.length).find? (!p.firstUse ·) <;>
+      by_cases hp : p.plain = false <;>
+        simp [trainCheck, hf, hp, hz, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
+
 theorem trainCheck_first {c : Cert} {p : Prog} (h : trainCheck c p = .ok ()) {k : ℕ} (hk : k < p.instrs.length) :
     p.firstUse k = true := by
   cases hf : (List.range p.instrs.length).find? (!p.firstUse ·) with
@@ -456,18 +464,19 @@ theorem Prog.vec_lt {a : ℕ} (ha : a < p.vecs.length + μ.dOut) : p.mats.length
   omega
 
 /-- An initial vector's row: its matrix's row sum over √n. -/
-theorem Prog.exec_vec (θ : Idx (p.matrices μ) n → ℝ) {a : ℕ} (ha : a < p.vecs.length + μ.dOut) (i : Fin n) :
+theorem Prog.exec_vec (θ : Idx (p.matrices μ) n → ℝ) {a : ℕ} (ha : a < p.vecs.length + μ.dOut)
+    (hz : p.zeroVec a = false) (i : Fin n) :
     coord (p.exec μ θ i) a = Ops.linear (1 / Real.sqrt n) (blk θ ⟨_, p.vec_lt μ ha⟩) (fun _ => 1) i :=
-  (p.tape μ.dOut).row_vec μ θ (p.stage_vec μ.dOut ha) _ i
+  (p.tape μ.dOut).row_vec μ θ (p.stage_vec μ.dOut ha hz) _ i
 
 /-- The trained tape's initial vectors are the init tape's. -/
 theorem Prog.train_vec (hF : p.forward ≤ p.instrs.length) (W : Idx (p.matrices μ) n → ℝ) {a : ℕ}
-    (ha : a < p.vecs.length + μ.dOut) (i : Fin n) :
+    (ha : a < p.vecs.length + μ.dOut) (hz : p.zeroVec a = false) (i : Fin n) :
     coord (((p.train μ.dOut T).denote μ).rows ((p.train μ.dOut T).denote μ).K n W i) a = coord (p.exec μ W i) a := by
   have hl := p.tape_length μ.dOut hF
-  rw [p.exec_vec μ W ha]
+  rw [p.exec_vec μ W ha hz]
   refine (p.train μ.dOut T).row_vec μ W ?_ _ i
-  rw [p.train_pre μ.dOut T (by omega), p.stage_vec μ.dOut ha]
+  rw [p.train_pre μ.dOut T (by omega), p.stage_vec μ.dOut ha hz]
 
 theorem Prog.delta_vec (θ : Idx (p.matrices μ) n → ℝ) {a : ℕ} (ha : a < p.vecs.length + μ.dOut) (i b : Fin n) :
     p.delta μ θ (⟨_, p.vec_lt μ ha⟩, i, b) =
@@ -487,13 +496,13 @@ theorem Prog.delta_vec (θ : Idx (p.matrices μ) n → ℝ) {a : ℕ} (ha : a < 
 
 /-- An initial vector's row at the t-th iterate: its init row plus each step's change, √n times its draw rows'. -/
 theorem Prog.exec_sgd_vec (W : Idx (p.matrices μ) n → ℝ) (t : ℕ) {a : ℕ} (ha : a < p.vecs.length + μ.dOut)
-    (i : Fin n) :
+    (hz : p.zeroVec a = false) (i : Fin n) :
     coord (p.exec μ (p.sgd μ W t) i) a = coord (p.exec μ W i) a +
       ∑ s ∈ Finset.range t, Real.sqrt n * p.delta μ (p.sgd μ W s) (⟨_, p.vec_lt μ ha⟩, i, i) := by
   have hcol : ∀ s (b : Fin n), p.delta μ (p.sgd μ W s) (⟨_, p.vec_lt μ ha⟩, i, b) =
       p.delta μ (p.sgd μ W s) (⟨_, p.vec_lt μ ha⟩, i, i) := fun s b => by
     rw [p.delta_vec μ _ ha, p.delta_vec μ _ ha]
-  rw [p.exec_vec μ _ ha, p.exec_vec μ _ ha]
+  rw [p.exec_vec μ _ ha hz, p.exec_vec μ _ ha hz]
   simp only [Ops.linear_apply, blk, mul_one, p.sgd_eq, hcol, Finset.sum_add_distrib, Finset.sum_const,
     Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, add_mul, Finset.sum_mul, Finset.mul_sum]
   congr 1
@@ -667,9 +676,9 @@ def Prog.Agrees (t : ℕ) (e : Expr) : Prop :=
 def Prog.OutAgrees (t : ℕ) : Prop :=
   ∀ u (r : Fin μ.dOut), (p.yv μ.dOut T t).eval μ u (p.trainMom T W) r = p.out μ (p.sgd μ W t) r
 
-/-- The program is plain and every step before `t` agrees. -/
+/-- The program is plain, starts no vector at zero, and every step before `t` agrees. -/
 def Prog.Past (t : ℕ) : Prop :=
-  p.plain = true ∧ ∀ s < t, p.OutAgrees T W s ∧
+  p.plain = true ∧ p.zvecs = [] ∧ ∀ s < t, p.OutAgrees T W s ∧
     ∀ e, e.Below p.instrs.length p.vecs.length true → e.plain = true → p.Agrees T W s e
 
 variable {W T}
@@ -687,12 +696,13 @@ theorem Prog.agrees_v (hg : p.Good) {t : ℕ} (hP : p.Past T W t)
   have hF := hg.fwd
   have hn : 0 < n := Nat.lt_of_le_of_lt (Nat.zero_le _) i.2
   have hjd : j < p.vecs.length + μ.dOut := by omega
+  have hz := p.zeroVec_nil hP.2.1 j
   by_cases ht : t = 0
   · subst ht
     rw [p.exprAt_zero]
-    exact p.train_vec μ hF W hjd i
+    exact p.train_vec μ hF W hjd hz i
   · show _ = coord (p.exec μ (p.sgd μ W t) i) j
-    rw [p.exec_sgd_vec μ W t hjd i, Prog.exprAt, ite_eq_right ht]
+    rw [p.exec_sgd_vec μ W t hjd hz i, Prog.exprAt, ite_eq_right ht]
     have hδ : ∀ s, p.delta μ (p.sgd μ W s) (⟨_, p.vec_lt μ hjd⟩, i, i) = match p.vecGrad j with
         | some (k, g) => μ.stepAt n k * p.ev μ (p.sgd μ W s) g i
         | none => 0 := fun s => by
@@ -700,14 +710,14 @@ theorem Prog.agrees_v (hg : p.Good) {t : ℕ} (hP : p.Past T W t)
     simp only [hδ]
     rcases hv : p.vecGrad j with _ | ⟨k, g⟩
     · simp only [mul_zero, Finset.sum_const_zero, add_zero]
-      exact p.train_vec μ hF W hjd i
+      exact p.train_vec μ hF W hjd hz i
     · obtain ⟨row, hrow, rfl⟩ := Prog.vecGrad_mem hv
       simp only [Tape.ev, eval_addAll_ofFn]
       rw [Finset.sum_range (fun s => Real.sqrt n * (μ.stepAt n k * p.ev μ (p.sgd μ W s) row.expr i))]
       congr 1
-      · exact p.train_vec μ hF W hjd i
+      · exact p.train_vec μ hF W hjd hz i
       · refine Finset.sum_congr rfl fun s _ => ?_
-        have h := (hP.2 s s.2).2 _ (hg.rows row hrow) (Prog.plain_row hP.1 hrow) i r
+        have h := (hP.2.2 s s.2).2 _ (hg.rows row hrow) (Prog.plain_row hP.1 hrow) i r
         simp only [Tape.ev] at h
         simp only [Term.eval, rate2, h, ← mul_assoc, μ.sqrt_stepAt hn]
 
@@ -787,8 +797,8 @@ theorem Prog.agrees_g (hg : p.Good) (hfu : ∀ k < p.instrs.length, p.firstUse k
     have hmom := (p.train μ.dOut T).mom_at μ W (p.train_mom μ hg htT s.2 hk)
       ⟨(p.input_exprAt_below hg (s.2.trans htT) hk ((p.bnd_le_off hF s.2 hkl (fun h => by simpa using h)).trans
         (Nat.le_add_right _ _)) 1), p.input_exprAt_below hg htT hk (p.bnd_le_islot ht) 1⟩
-    have hs := (hP.2 s s.2).2 _ (hbe.mono hkl le_rfl (fun _ => rfl)) (Prog.plain_instr hP.1 hk).2
-    have ho' := (hP.2 s s.2).2 (if i.tr then f.input else b.input) (by
+    have hs := (hP.2.2 s s.2).2 _ (hbe.mono hkl le_rfl (fun _ => rfl)) (Prog.plain_instr hP.1 hk).2
+    have ho' := (hP.2.2 s s.2).2 (if i.tr then f.input else b.input) (by
       split_ifs
       · exact hbf.mono hkfl le_rfl (fun _ => rfl)
       · exact hbb.mono hkbl le_rfl (fun _ => rfl)) (by
@@ -811,7 +821,7 @@ theorem Prog.readRows_sgd (t : ℕ) (r : Fin μ.dOut) (j : Fin n) :
   have hn : 0 < n := Nat.lt_of_le_of_lt (Nat.zero_le _) j.2
   have hrd : p.vecs.length + r.val < p.vecs.length + μ.dOut := by omega
   show coord (p.exec μ (p.sgd μ W t) j) (p.vecs.length + r) = _
-  rw [p.exec_sgd_vec μ W t hrd j]
+  rw [p.exec_sgd_vec μ W t hrd (p.zeroVec_ge (by omega)) j]
   congr 1
   refine Finset.sum_congr rfl fun s _ => ?_
   rw [p.delta_vec μ _ hrd, dite_eq_right_of_eq_false (eq_false (by omega)), ← mul_assoc, ← mul_assoc,
@@ -867,7 +877,7 @@ theorem Prog.train_ymom (hg : p.Good) {t : ℕ} (htT : t < T) (hro : p.Agrees T 
     ⟨show p.vecs.length + r.val < p.yS μ.dOut T t + r by omega, p.ro_below hg htT (by omega) 1⟩]
   congr 1
   refine Finset.sum_congr rfl fun j _ => ?_
-  exact congrArg₂ (· * ·) (p.train_vec μ hg.fwd W (by omega) j) (hro j 0)
+  exact congrArg₂ (· * ·) (p.train_vec μ hg.fwd W (by omega) (p.zeroVec_ge (by omega)) j) (hro j 0)
 
 /-- The readout inputs' moment ⟨x̃_s, x̃_t⟩/n on the trained tape. -/
 theorem Prog.train_xmom (hg : p.Good) {t s : ℕ} (htT : t < T) (hst : s < t) (hP : p.Past T W t)
@@ -885,7 +895,7 @@ theorem Prog.train_xmom (hg : p.Good) {t s : ℕ} (htT : t < T) (hst : s < t) (h
     p.ro_below hg htT h2 1⟩]
   · congr 1
     refine Finset.sum_congr rfl fun j _ => ?_
-    exact congrArg₂ (· * ·) ((hP.2 s hst).2 _ (hg.readout.mono hF le_rfl (fun h => by cases h)) (Prog.plain_readout hP.1) j 0) (hro j 0)
+    exact congrArg₂ (· * ·) ((hP.2.2 s hst).2 _ (hg.readout.mono hF le_rfl (fun h => by cases h)) (Prog.plain_readout hP.1) j 0) (hro j 0)
   · rw [← p.bnd_ro]
     unfold Prog.xS
     omega
@@ -900,7 +910,7 @@ theorem Prog.out_agrees (hg : p.Good) {t : ℕ} (htT : t < T)
   refine Finset.sum_congr rfl fun s _ => ?_
   rw [dite_eq_left_of_eq_true (eq_true r.2), p.train_xmom hg htT s.2 hP hro]
   have hl : (fun r' : Fin μ.dOut => μ.κ p.scale * (p.yv μ.dOut T s).eval μ (fun _ => 0) (p.trainMom T W) r') =
-      fun r' => μ.κ p.scale * p.out μ (p.sgd μ W s) r' := funext fun r' => by rw [(hP.2 s s.2).1]
+      fun r' => μ.κ p.scale * p.out μ (p.sgd μ W s) r' := funext fun r' => by rw [(hP.2.2 s s.2).1]
   simp only [Fin.eta, hl, rate2, Term.eval]
   ring
 
@@ -927,18 +937,18 @@ theorem Prog.agrees_seed (hg : p.Good) {t : ℕ} (htT : t < T)
     rw [dite_eq_left_of_eq_true (eq_true r'.2)]
     simp only [Fin.eta, hy]
     congr 1
-    exact p.train_vec μ hF W (show p.vecs.length + r'.val < p.vecs.length + μ.dOut by omega) i
+    exact p.train_vec μ hF W (show p.vecs.length + r'.val < p.vecs.length + μ.dOut by omega) (p.zeroVec_ge (by omega)) i
   · rw [Prog.exprAt, ite_eq_right ht]
     simp only [Tape.ev, Term.eval, eval_addAll_ofFn, Prog.trainMom_def]
     refine Finset.sum_congr rfl fun r' _ => ?_
     have := r'.2
     rw [dite_eq_left_of_eq_true (eq_true r'.2), Fin.eta, hl t hout, p.readRows_sgd, Finset.sum_range]
     congr 2
-    · exact p.train_vec μ hF W (show p.vecs.length + r'.val < p.vecs.length + μ.dOut by omega) i
+    · exact p.train_vec μ hF W (show p.vecs.length + r'.val < p.vecs.length + μ.dOut by omega) (p.zeroVec_ge (by omega)) i
     · refine Finset.sum_congr rfl fun s _ => ?_
-      have hs := (hP.2 s s.2).2 _ (hg.readout.mono hF le_rfl (fun h => by cases h)) (Prog.plain_readout hP.1) i r'
+      have hs := (hP.2.2 s s.2).2 _ (hg.readout.mono hF le_rfl (fun h => by cases h)) (Prog.plain_readout hP.1) i r'
       simp only [Tape.ev, Prog.trainMom_def] at hs
-      rw [dite_eq_left_of_eq_true (eq_true r'.2), Fin.eta, hl s (hP.2 s s.2).1, hs]
+      rw [dite_eq_left_of_eq_true (eq_true r'.2), Fin.eta, hl s (hP.2.2 s s.2).1, hs]
       simp only [rate2, Term.eval]
       ring
 
@@ -991,14 +1001,14 @@ theorem Prog.agrees_expr (hg : p.Good) {t : ℕ} (hP : p.Past T W t)
   | .seed, h, _ => hS h
 
 /-- Every step before `T` agrees: the induction over steps, and within a step over instructions. -/
-theorem Prog.train_agrees (hg : p.Good) (hfu : ∀ k < p.instrs.length, p.firstUse k = true)
-    : ∀ t < T, p.OutAgrees T W t ∧
+theorem Prog.train_agrees (hg : p.Good) (hfu : ∀ k < p.instrs.length, p.firstUse k = true) (hz : p.zvecs = []) :
+    ∀ t < T, p.OutAgrees T W t ∧
       ∀ e, e.Below p.instrs.length p.vecs.length true → e.plain = true → p.Agrees T W t e := by
   intro t
   induction t using Nat.strong_induction_on with
   | _ t ih =>
     intro htT
-    have hP : p.Past T W t := ⟨hg.plain, fun s hs => ih s hs (by omega)⟩
+    have hP : p.Past T W t := ⟨hg.plain, hz, fun s hs => ih s hs (by omega)⟩
     have hupto : ∀ K ≤ p.instrs.length, (∀ k < K, p.forward ≤ k → p.Agrees T W t .seed) →
         ∀ k < K, p.Agrees T W t (.g k) := by
       intro K
@@ -1031,13 +1041,15 @@ theorem train_sound (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) (W :
     {t : ℕ} (htT : t < T) {row : Row} (hrow : row ∈ p.rows) (i : Fin n) :
     (p.train μ.dOut T).ev μ W (p.exprAt μ.dOut T t row.expr) i = p.ev μ (p.sgd μ W t) row.expr i := by
   have hg := compile_good hc (trainCheck_plain hk)
-  exact ((p.train_agrees hg (fun k hk' => trainCheck_first hk hk') t htT).2 _ (hg.rows row hrow)
+  exact ((p.train_agrees hg (fun k hk' => trainCheck_first hk hk') (trainCheck_zero hk) t htT).2 _
+    (hg.rows row hrow)
     (Prog.plain_row hg.plain hrow)) i 0
 
 /-- The trained tape's readout moments at step `t < T` are the network's outputs at the t-th SGD iterate. -/
 theorem train_out_sound (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) (W : Idx (p.matrices μ) n → ℝ)
     {t : ℕ} (htT : t < T) : p.OutAgrees T W t :=
-  (p.train_agrees (compile_good hc (trainCheck_plain hk)) (fun k hk' => trainCheck_first hk hk') t htT).1
+  (p.train_agrees (compile_good hc (trainCheck_plain hk)) (fun k hk' => trainCheck_first hk hk') (trainCheck_zero hk) t
+    htT).1
 
 /-- No map the trained tape reads hits a relu VJP's kink under the limit law: its terms and each row at each step. -/
 def Prog.TrainNoKink (p : Prog) (μ : Model) (T : ℕ) : Prop :=

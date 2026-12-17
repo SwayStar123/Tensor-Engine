@@ -25,7 +25,9 @@ theorem Model.unit_unit (s t : Fin μ.dOut → ℝ) : (μ.unit s).unit t = μ.un
 /-- The initial columns do not read the loss. -/
 theorem Prog.exec_v_unit (s : Fin μ.dOut → ℝ) (W : Idx (p.matrices μ) n → ℝ) {x : ℕ} (hx : x < p.vectors μ)
     (i : Fin n) : coord (p.exec (μ.unit s) W i) x = coord (p.exec μ W i) x := by
-  have hs := p.stage_vec μ.dOut (a := x) hx
+  cases hz : p.zeroVec x
+  case true => exact (Prog.exec_zero p (μ.unit s) W hz i).trans (Prog.exec_zero p μ W hz i).symm
+  have hs := p.stage_vec μ.dOut (a := x) hx hz
   have hm : p.mats.length + x < (p.tape μ.dOut).mats + 1 := by
     unfold Prog.vectors at hx
     simp only [Prog.tape]
@@ -151,6 +153,13 @@ theorem Expr.leaves_plain {np nv b : ℕ} {e : Expr} {l : List Expr} (h : e.leav
     simp [Expr.plain, ihx hx, ihy hy]
   | _ => simp [Expr.leaves] at h
 
+/-- A Gaussian expression is a sum of leaves. -/
+theorem Expr.gauss_leaves {np nv b : ℕ} {e : Expr} (h : e.gauss np nv b = true) : ∃ l, e.leaves np nv b = some l := by
+  unfold Expr.gauss at h
+  split at h
+  · exact ⟨_, ‹_›⟩
+  · cases h
+
 /-- A backward instruction's input is linear in the seed, given the earlier backward G-vars it reads are. -/
 theorem Prog.cot_linear (hG : p.Good) (W : Idx (p.matrices μ) n → ℝ) {ok : ℕ → Bool}
     (hok : ∀ j, ok j = true → ∀ i, p.ev μ W (.g j) i =
@@ -173,17 +182,11 @@ theorem Prog.cot_linear (hG : p.Good) (W : Idx (p.matrices μ) n → ℝ) {ok : 
   cases e with
   | vjp k dy x =>
     simp only [Expr.cot, Bool.and_eq_true] at he
+    obtain ⟨l, hl⟩ := Expr.gauss_leaves he.2
     have hx : ∀ v, p.ev (μ.unit v) W x i = p.ev μ W x i := fun v =>
       Prog.ev_unit_expr v W (Prog.fwd_unit hG v W)
-        (fun x' hx' i' => Prog.exec_v_unit v W (Prog.vecs_lt_vectors hx') i')
-        (by
-          cases hl : x.leaves p.params.length p.vecs.length p.forward with
-          | none => simp [Expr.gauss, hl] at he
-          | some l => exact Expr.leaves_below hl)
-        (by
-          cases hl : x.leaves p.params.length p.vecs.length p.forward with
-          | none => simp [Expr.gauss, hl] at he
-          | some l => exact Expr.leaves_plain hl) i
+        (fun x' hx' i' => Prog.exec_v_unit v W (Prog.vecs_lt_vectors hx') i') (Expr.leaves_below hl)
+        (Expr.leaves_plain hl) i
     rw [Prog.ev_vjp p μ W k dy x i, base he.1, Kernel.vjp_comb]
     refine Finset.sum_congr rfl fun r _ => ?_
     rw [Prog.ev_vjp p (μ.unit (Pi.single r 1)) W k dy x i, hx]
@@ -191,7 +194,7 @@ theorem Prog.cot_linear (hG : p.Good) (W : Idx (p.matrices μ) n → ℝ) {ok : 
 
 /-- Every backward G-var the backward mask accepts is linear in the seed. -/
 theorem Prog.bwd_linear (hG : p.Good) (W : Idx (p.matrices μ) n → ℝ) :
-    ∀ j, p.bwdOk j = true → ∀ i, p.ev μ W (.g j) i =
+    ∀ j, p.atInit.bwdOk j = true → ∀ i, p.ev μ W (.g j) i =
       ∑ k, p.gradAt μ W k * p.ev (μ.unit (Pi.single k 1)) W (.g j) i := by
   intro j
   induction j using Nat.strong_induction_on with
@@ -200,16 +203,19 @@ theorem Prog.bwd_linear (hG : p.Good) (W : Idx (p.matrices μ) n → ℝ) :
     have hj' := hj
     unfold Prog.bwdOk at hj'
     rcases hins : p.instrs[j]? with _ | ins
-    · simp [hins] at hj'
-    simp only [hins, Bool.and_eq_true, decide_eq_true_eq] at hj'
+    · simp [Prog.atInit, hins] at hj'
+    rw [p.atInit_instr hins, Bool.and_eq_true] at hj'
     have hlt : j < p.instrs.length := (List.getElem?_eq_some_iff.1 hins).1
     obtain ⟨m, sc, e, hk, hm, hb⟩ := hG.instr j hlt
     have hmM : m < p.matrices μ := lt_trans hm Prog.matrices_gt
-    obtain ⟨⟨hfw, -⟩, hcot⟩ := hj'
+    obtain ⟨hd, hcot⟩ := hj'
+    have hfw : p.forward ≤ j := (of_decide_eq_true hd).1
     rw [hk] at hins
     cases hins
-    have hrow : ∀ x, p.ev μ W e x = ∑ k, p.gradAt μ W k * p.ev (μ.unit (Pi.single k 1)) W e x := fun x =>
-      Prog.cot_linear hG W (ok := fun j' => if j' < j then p.bwdOk j' else false) (fun j' hj'' x' => by
+    have hrow : ∀ x, p.ev μ W e x = ∑ k, p.gradAt μ W k * p.ev (μ.unit (Pi.single k 1)) W e x := fun x => by
+      rw [← p.ev_init μ W e]
+      simp only [← p.ev_init (μ.unit _) W e]
+      exact Prog.cot_linear hG W (ok := fun j' => if j' < j then p.atInit.bwdOk j' else false) (fun j' hj'' x' => by
         by_cases hlt' : j' < j
         · exact ih j' hlt' (by simpa [hlt'] using hj'') x'
         · simp [hlt'] at hj'') (by simpa using hcot) x
@@ -228,13 +234,15 @@ theorem Prog.bwd_linear (hG : p.Good) (W : Idx (p.matrices μ) n → ℝ) :
     seeds. -/
 theorem Prog.val_seed_linear (hG : p.Good) {t : String} {r : Row}
     (hfind : p.rows.find? (fun r => r.tensor == t && r.backward) = some r)
-    (hrow : (∃ j, r.expr = .g j ∧ p.bwdHom j = true) ∨ ∃ k, r.expr = .mul (.c k) .seed ∧ k < p.params.length)
+    (hrow : (∃ j, r.expr.init p.zeroVec = .g j ∧ p.atInit.bwdHom j = true) ∨
+      ∃ k, r.expr.init p.zeroVec = .mul (.c k) .seed ∧ k < p.params.length)
     (W : Idx (p.matrices μ) n → ℝ) (i : Fin n) :
     p.val μ W t true i = ∑ k, p.gradAt μ W k * p.val (μ.unit (Pi.single k 1)) W t true i := by
-  rw [Prog.val_backward W t i hfind]
+  rw [Prog.val_backward W t i hfind, ← p.ev_init μ W r.expr]
   have hu : ∀ k : Fin μ.dOut, p.val (μ.unit (Pi.single k 1)) W t true i =
-      p.ev (μ.unit (Pi.single k 1)) W r.expr i := fun k =>
-    Prog.val_backward (μ := μ.unit (Pi.single k 1)) W t i hfind
+      p.ev (μ.unit (Pi.single k 1)) W (r.expr.init p.zeroVec) i := fun k =>
+    (Prog.val_backward (μ := μ.unit (Pi.single k 1)) W t i hfind).trans
+      (p.ev_init (μ.unit (Pi.single k 1)) W r.expr i).symm
   simp only [hu]
   rcases hrow with ⟨j, hj, hok⟩ | ⟨k, hk, hkl⟩
   · rw [hj]
