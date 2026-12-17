@@ -189,4 +189,27 @@ theorem Prog.fwd1_repeat (h : p.Env μ) {j : ℕ} {i : Instr} (hj : j < p.forwar
   rw [hc1, one_mul] at e
   exact e
 
+/-! ### Step 1: open gates -/
+
+/-- `Prog.GateOpen` for every kernel (relu, silu): each step-1 backward VJP's gate reads a fresh pre-activation
+    (`Prog.gateFresh`), affine in a row coordinate with slope nonzero with positive probability. -/
+theorem Prog.gateOpen (h : p.Env μ) (hfr : ∀ k < p.forward, p.fwdFresh k = true)
+    (hη : (∀ q < p.params.length, 0 < μ.η q) ∨ ∀ q < p.params.length, μ.η q < 0) (hgf : p.gateFresh = true) :
+    p.GateOpen μ := by
+  intro j i f dy x hj hi he
+  have hgj := List.all_eq_true.1 hgf j (List.mem_range.2 (List.getElem?_eq_some_iff.1 hi).1)
+  simp only [hi, Option.map_some, he, hj, decide_true, Bool.not_true, Bool.false_or, Bool.and_eq_true] at hgj
+  have hKa : (p.denote μ).K ≤ p.gS μ.dOut 2 1 j := by
+    rw [Prog.gS_one]
+    exact Nat.le_add_right _ _
+  have haK := (List.getElem?_eq_some_iff.1 (p.train_gvar μ h.good (T := 2) (t := 1) (by norm_num) hi)).1
+  have hab : ∀ k < p.forward, p.gS μ.dOut 2 1 k < p.gS μ.dOut 2 1 j := fun k hk => by
+    simp only [Prog.gS_one, Prog.islot, hk, not_lt.2 hj, ite_true, ite_false]
+    omega
+  obtain ⟨t, -, sl, haff, hA⟩ := p.pre1_lead (x := .act f x) h le_rfl hgj.1 hgj.2 (p.rateOk_of_sign h.kappa hη _ _)
+    hKa haK.le hab fun k hk => p.fwd1_pivot h hfr (p.rateNondeg_of_sign h.kappa hη) k hk
+  obtain ⟨U, hU, h1, hne⟩ := Kernel.gate_open f
+  exact lt_of_lt_of_le (pos_iff_ne_zero.2 (stdPi_aff_mem_pos t (p.evT_meas h haK.le _) haff hA hU h1))
+    (measure_mono fun ξ hξ => hne _ hξ)
+
 end TensorEngine.Core.Netsor

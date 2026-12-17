@@ -591,8 +591,8 @@ theorem Prog.cot1_pos (h : p.Env μ) (hne : ∀ v, ∃ r, μ.loss v r ≠ 0) {s 
 /-- **A marked backward G-var's step-1 use has a positive second moment** at its limit row of the trained tape (T = 2),
     given every step-1 VJP gate is open (`Prog.GateOpen`): its input leads in a coordinate, by induction over the
     earlier marked G-vars. Its pivot can still vanish (the use repeats its init use); `Prog.step1_sq_pos` is what
-    survives. `GateOpen` is discharged for tanh only (`Prog.gateOpen_of`); for relu and silu it stays a premise. `hne`
-    is `Model.Proved.loss`'s second half. -/
+    survives. `GateOpen` holds for tanh (`Prog.gateOpen_of`) and, under `Prog.gateFresh`, for every kernel
+    (`Prog.gateOpen`). `hne` is `Model.Proved.loss`'s second half. -/
 theorem Prog.step1_gram_pos (h : p.Env μ) (hne : ∀ v, ∃ r, μ.loss v r ≠ 0)
     (hgate : p.GateOpen μ) : ∀ j, p.bwdOk j = true → 0 < p.gram1 μ j := by
   intro j
