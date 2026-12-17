@@ -29,6 +29,7 @@ from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTe
                         Var, claim, present_, str_eq)
 from ..rulelang import semantics
 from ..defn import matrix, term
+from ..defn.surface import Surface
 from ..index_maps import IndexMap, Map
 from .base import (PARAM, Dependence, OwnGains, Primitive, Sums, backward_sum, gradient_formed, product_sum, rescaled,
                    weight_gradient, weight_std, use_positions)
@@ -94,6 +95,9 @@ class ShortConv(Primitive):
         return None if op.param is None or op.param.zero_init else orders.of(op.inputs[0], n)
 
     builders = ("shortconv",)
+    surface = Surface("tensor_engine.primitives.shortconv:short_conv", tensors=("x",), param=("weight", "name"),
+                      dims=(("kernel", -1),),
+                      leading=("batch", "pos"))
 
     sums = Sums.DECLARED
 
@@ -222,29 +226,6 @@ class ShortConv(Primitive):
     def base_gain(self, op, ctx):
         """1/sqrt(base K): a window sum of unit inputs stays unit (CLT over the taps)."""
         return certified.product([(Fraction(ctx.base_size(op.attrs["kernel"])), Fraction(-1, 2))])
-
-    # ----- the torch frontend --------------------------------------------------------------------------------------
-    def traced(self):
-        return (short_conv,)
-
-    def trace(self, builder, node, args):
-        from ..errors import FrontendError
-        from ..frontend import Value
-        x, w = args[0], args[1]
-        if not isinstance(w, Value) or w.kind != "param":
-            raise FrontendError(f"{node.name}: short_conv's weight must be a parameter used directly")
-        if [a.role for a in x.axes[:2]] != ["batch", "pos"] or any(a.role != "feat" for a in x.axes[2:]):
-            raise FrontendError(f"{node.name}: short_conv's input is a (batch, positions, *features) tensor")
-        shapes = [tuple(params[w.param].shape) for params in builder.params]
-        features = [tuple(r[node.args[0].name].shape[2:]) for r in builder.records]
-        if any(s[:-1] != f for s, f in zip(shapes, features)):
-            raise FrontendError(f"{node.name}: short_conv's weight {shapes[0]} is not (*features, kernel)")
-        kernel = builder.dim(*(s[-1] for s in shapes))
-        builder.record_param(w.param, builder.params[0][w.param])
-        y = builder.g.shortconv(x.tensor, kernel, w.param, zero_init=builder.is_zero(w.param))
-        feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
-        y.producer.attrs["uses"] = builder.parameter_uses(node.name, feature_axis=feature_axes)
-        return Value(y, list(x.axes))
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):

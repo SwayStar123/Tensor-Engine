@@ -525,6 +525,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (now inexact as row coefficients) lost their block means: roles needs its own expectation reading.
     A draw's mean or an added noise reads exact only while the noise ratio r stays o(sqrt n): not checked for a
     growing r. `OwnExponents.blocks` reads the op's `stream`/`depth` attrs: a future Fold without them would crash.
+    Open (H1 trace, `defn.surface`): the builder conventions it calls (`builder.g.<kind>`, `name`, `zero_init`) are
+    an implicit contract; `_check_param` reads a dim no build sized at its base size (conservative: refuses); `surface`
+    is annotation-only with a getattr default (a `None` default would make it an allowlisted hook per kind).
     - `scalar.affine` follow-ups: `absorption.py`'s FEATURES invariance reads bit 1 (`affine`); check whether a
       broadcast parameter beside an axis-labelled table needs `parameter_jacobian`. `copies.centered`'s `dev - out_scale`
       proxy misses a copy-constant output with a varying Jacobian (`mix`, `hyper_residual`); hoist its per-axis

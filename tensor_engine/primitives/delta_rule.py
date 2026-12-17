@@ -41,6 +41,7 @@ from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, const, extent, least
 from ..defn import rules as exponents
 from ..defn import term
+from ..defn.surface import Surface
 from .base import term_for
 from .base import (Accumulation, Dependence, Primitive, backward_cuts,
                    forward_accumulation, kept_inputs, read_through, rescaled,
@@ -472,6 +473,7 @@ class DeltaRule(Primitive):
         return tuple(sums)
 
     builders = ("delta_rule",)
+    surface = Surface("tensor_engine.torch_ops:delta_rule", tensors=("q", "k", "v", "decay", "beta"))
 
 
 
@@ -724,26 +726,6 @@ class DeltaRule(Primitive):
             return tape.concat(reads, 1, model.act_axes(op.output), name)
 
         return tape.checkpoint(scan, xs)
-
-    # ----- the torch frontend --------------------------------------------------------------------------------------
-    def traced(self):
-        from ..torch_ops import delta_rule
-        return (delta_rule,)
-
-    def trace(self, builder, node, args):
-        from ..errors import FrontendError
-        from ..frontend import Value
-        q, k, v = args[:3]
-        decay, beta = builder.argument(node, "decay", 3), builder.argument(node, "beta", 4)
-        (erase,) = set(builder.literal(node, 5, "erase", True))
-        for value in (q, k, v, decay, beta):
-            if value is not None and (not isinstance(value, Value) or value.tensor is None
-                                      or [a.role for a in value.axes[:2]] != ["batch", "pos"]
-                                      or any(a.role != "feat" for a in value.axes[2:])):
-                raise FrontendError(f"{node.name}: delta_rule's inputs are (batch, positions, *features) tensors")
-        y = builder.g.delta_rule(q.tensor, k.tensor, v.tensor, None if decay is None else decay.tensor,
-                                 None if beta is None else beta.tensor, node.name, erase=bool(erase))
-        return Value(y, list(v.axes))
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):

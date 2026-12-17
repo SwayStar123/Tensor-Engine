@@ -40,14 +40,16 @@ from tensor_engine.primitives.base import Accumulation, UnsupportedFirstStepErro
 from tensor_engine.primitives.dependence import copies
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.shortconv import short_conv
+from tensor_engine.primitives.stop_gradient import stop_gradient
 from tensor_engine.step_constants import GAUSSIAN_ROWS, PointMass, Stat, StepContext
 from tensor_engine.tangent import normal, steepest
+from tensor_engine.torch_ops import delta_rule      # bare name: fx autowrap sees module globals only
 from tensor_engine.tp.series import Series
 from tensor_engine.tp.tape import Layout, Node, Tape
 from tensor_engine.unit_ball import UnitBall
 from tests.lipschitz_harness import SEQ, build
 from tests.frontend_cases_heads import Scores
-from tests.plants import Plant, guards, raiser
+from tests.plants import Plant, calls, guards, raiser
 from tests.test_compression import _window_graph
 from tests.test_dual_max_norm import _packed, _tied
 from tests.test_frontend_cases_heads import along_derivation
@@ -407,6 +409,7 @@ TRACED = {
     "conv": (lambda w: (w, 3), lambda w: (3, 8, w), "BTF", "weight", None),
     "conv_buffer": (lambda w: (w, 3), lambda w: (3, 8, w), "BTF", "table", None),
     "conv_layout": (lambda w: (8, 3), lambda w: (3, w, 8), "BFT", "weight", None),
+    "conv_tbf": (lambda w: (w, 3), lambda w: (8, 3, w), "TBF", "weight", None),
     "conv_split": (lambda w: (w // 2, 3), lambda w: (3, 8, 2, w // 2), "BTFF", "weight", None),
 }
 
@@ -435,12 +438,60 @@ def _traced(case: str):
                  check=False)
 
 
+class _Scan(torch.nn.Module):
+    """A delta-rule read of its inputs; ``fault``: its erase flag differs between builds, or its query is its key
+    transposed (one tensor, other axes)."""
+
+    def __init__(self, width: int, fault: str | None):
+        super().__init__()
+        self.width, self.fault = width, fault
+
+    def forward(self, q, k, v):
+        if self.fault == "transposed":
+            return delta_rule(k.transpose(1, 2), k, v)
+        return delta_rule(q, k, v, erase=self.fault == "differs" and self.width > 2)
+
+
+def _traced_scan(fault: str | None = None, layout: str = "BTFF"):
+    return trace(lambda w: _Scan(w, fault), lambda module: tuple(torch.rand(2, 3, 2, module.width) for _ in range(3)),
+                 (2, 4), dict.fromkeys("qkv", layout))
+
+
+def _surface_axes(extra: bool):
+    """`surface._axes` of a shortconv trace's own reads, its output labels one label longer at ``extra``."""
+    from tensor_engine.defn import surface, term
+    reads = surface._reads(*calls(surface, "_reads", lambda: _traced("conv"))[0][0])
+    labels, _ = reads[0]
+    return surface._axes(labels + ((term.Label("unread", term.FEATURE),) if extra else ()), reads, "conv")
+
+
+class _Detached(torch.nn.Module):
+    """A lookup of token ids, detached after it, or before it at ``ids`` (no traced tensor: ids are not embedded)."""
+
+    def __init__(self, width: int, ids: bool):
+        super().__init__()
+        self.embed, self.ids = torch.nn.Embedding(8, width), ids
+
+    def forward(self, idx):
+        return self.embed(stop_gradient(idx)) if self.ids else stop_gradient(self.embed(idx))
+
+
+def _traced_detached(ids: bool):
+    return trace(lambda w: _Detached(w, ids), lambda module: (torch.randint(0, 8, (2, 3)),), (2, 4), {"idx": "BT"},
+                 check=False)
+
+
 TRACES = {
     "tensor_engine.primitives.grouped:Grouped.trace": guards(_traced, ("grouped",), [
         ("grouped_buffer",), ("grouped_rank4",), ("grouped_batched",), ("grouped_fan_in",), ("grouped_extra",)],
         FrontendError),
-    "tensor_engine.primitives.shortconv:ShortConv.trace": guards(_traced, ("conv",), [
-        ("conv_buffer",), ("conv_layout",), ("conv_split",)], FrontendError),
+    "tensor_engine.defn.surface:trace": (*guards(_traced, ("conv",), [("conv_buffer",)], FrontendError),
+                                         *guards(_traced_scan, (), [("differs",)], FrontendError),
+                                         *guards(_traced_detached, (False,), [(True,)], FrontendError)),
+    "tensor_engine.defn.surface:_reads": (*guards(_traced, ("conv",), [("conv_layout",), ("conv_tbf",)], FrontendError),
+                                          *guards(_traced_scan, (), [("transposed",), (None, "BTTF")], FrontendError)),
+    "tensor_engine.defn.surface:_axes": guards(_surface_axes, (False,), [(True,)], FrontendError),
+    "tensor_engine.defn.surface:_check_param": guards(_traced, ("conv",), [("conv_split",)], FrontendError),
 }
 
 
