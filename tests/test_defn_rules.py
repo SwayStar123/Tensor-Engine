@@ -61,7 +61,7 @@ def test_a_scan_cannot_borrow_a_different_transition_in_the_same_family(monkeypa
     primitive = of(erased)
     assert primitive._rules(erased) is primitive.rule_set
     changed = primitive.defn(kept)
-    monkeypatch.setattr(primitive, "defn", lambda op: changed)
+    monkeypatch.setitem(vars(primitive), "defn", lambda op: changed)
     with pytest.raises(DerivationError, match="theorem's actual labelled arguments"):
         primitive._rules(erased)
 
@@ -80,7 +80,7 @@ def test_a_selection_contracts_the_executed_member_axis(monkeypatch):
 
     op = graph.define(selection(i, j), (scores, values), "routed").producer
     primitive = of(op)
-    monkeypatch.setattr(primitive, "defn", lambda op: selection(j, i))
+    monkeypatch.setitem(vars(primitive), "defn", lambda op: selection(j, i))
     with pytest.raises(DerivationError):
         primitive._rules(op)
 
@@ -122,7 +122,7 @@ def test_a_fold_that_adds_to_its_stream_counts_its_blocks_as_a_sum(monkeypatch):
     from tensor_engine.primitives import PRIMITIVES, of
     from tests.defn_corpus import write_fold
     g, op = _deep_residual()
-    monkeypatch.setattr(PRIMITIVES["residual"], "defn", write_fold)
+    monkeypatch.setitem(vars(PRIMITIVES["residual"]), "defn", write_fold)
     defn, depth = of(op).defn(op), op.attrs["depth"]
     assert contractions.fold_sum(defn.out) and not contractions.stream_horizon(defn.out)
     assert of(op).count_dims(op) == (Dim(SUMMED, depth),)
@@ -137,7 +137,7 @@ def test_a_fold_whose_step_is_no_write_on_its_stream_is_a_stream_horizon(monkeyp
     from tensor_engine.primitives import PRIMITIVES, of
     from tensor_engine.primitives.base import StreamHorizon, growth_sources
     _, op = _deep_residual()
-    monkeypatch.setattr(PRIMITIVES["residual"], "defn", _horizon)
+    monkeypatch.setitem(vars(PRIMITIVES["residual"]), "defn", _horizon)
     out = of(op).defn(op).out
     assert contractions.stream_horizon(out) and not contractions.fold_sum(out)
     assert (op, StreamHorizon(op.attrs["depth"])) in list(growth_sources(op.output))
@@ -151,7 +151,7 @@ def test_a_fold_of_a_write_reads_as_the_residual(monkeypatch):
     from tensor_engine.primitives import PRIMITIVES, of
     from tests.defn_corpus import write_fold
     g, op = _deep_residual()
-    monkeypatch.setattr(PRIMITIVES["residual"], "defn", write_fold)
+    monkeypatch.setitem(vars(PRIMITIVES["residual"]), "defn", write_fold)
     term = of(op).defn(op)
     out = term.out
     assert fold.write(out) == (out.step.args[1].args[0], None)

@@ -163,7 +163,7 @@ def _crops(monkeypatch, parts: dict):
         lo, hi = ("mul", -1, ("round", src, a)), ("add", ("round", src, b), ("mul", -1, src))
         ix = term.Aff(src, win, None, lo, hi, 1, 1, 1)
         return term.Defn(term.move((term.B, term.P, win), ix, term.Input((term.B, term.P, src), 0)))
-    monkeypatch.setattr(PRIMITIVES["linear"], "defn", crop)
+    monkeypatch.setitem(vars(PRIMITIVES["linear"]), "defn", crop)
     alone = {name: reads(t.producer, crop(t.producer)).index_map.inputs for name, t in outs.items()}
     return outs, alone
 
