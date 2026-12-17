@@ -63,8 +63,9 @@ def valued(op: Op, defn: term.Defn) -> tuple[str, tuple[term.Label, ...]]:
     return _wire(op, defn, "term", None, True)
 
 
-def _value(t) -> str:
-    """A node's value data: a leaf's source (a scalar constant exactly), a sum or mean's kind; `_` for none."""
+def _value(t, label) -> str:
+    """A node's value data: a leaf's source (a scalar constant exactly), a reduction's kind, a zero-padded affine move's
+    tap order, a predicate's expression (``label``: a label's wire index); `_` for none."""
     if isinstance(t, term.Param):
         return "p" if t.differential is None else "_"
     if isinstance(t, term.Fac):
@@ -74,9 +75,54 @@ def _value(t) -> str:
         return f"c {core._fraction(Fraction(t.value))}"
     if isinstance(t, (term.Const, term.Buf)):
         return "b"
-    if isinstance(t, term.Red) and t.groups == 1 and t.how in ("sum", "mean"):
+    if isinstance(t, term.Red) and t.groups == 1 and (t.how in ("sum", "mean") or t.how == "max" and t.first is None):
         return t.how
+    if isinstance(t, term.Move) and isinstance(t.ix, term.Aff) and t.ix.mode == "zeros" and t.ix.fill == 0:
+        return f"aff {int(t.ix.reverse)}"
+    if isinstance(t, term.Pred) and (e := _ix(t.pred, label)) is not None:
+        return f"pred {e}"
     return "_"
+
+
+_BIN = {"<=": "<=", "<": "<", "=": "=", "add": "+", "mul": "*", "floordiv": "/", "mod": "%", "and": "&"}
+
+
+def _ix(e, label) -> str | None:
+    """A predicate expression (`Core/TermEvalApi.lean`), or None outside its grammar."""
+    if isinstance(e, term.Label):
+        return None if e.packed else f"l {label(e)}"
+    if isinstance(e, int) and not isinstance(e, bool):
+        return f"i {e}"
+    if not isinstance(e, tuple) or not e:
+        return None
+    op, *args = e
+    if op == "size":
+        return None if not isinstance(args[0], term.Label) or args[0].packed else f"s {label(args[0])}"
+    if op == "coord":
+        return _ix(args[0], label)
+    if op == "floor32":
+        inner = _ix(args[0], label)
+        return None if inner is None else f"f {core._fraction(Fraction(args[1]))} {inner}"
+    if op == "table":
+        import torch
+        data = torch.as_tensor(args[0])
+        if data.is_floating_point() or data.ndim != len(args) - 1 or not data.ndim:
+            return None
+        offset = args[1]
+        for i, n in zip(args[2:], data.shape[1:]):
+            offset = ("add", ("mul", offset, n), i)
+        inner = _ix(offset, label)
+        values = data.reshape(-1).tolist()
+        return None if inner is None else " ".join(["t", str(len(values)), *map(str, values), inner])
+    if op in _BIN and len(args) >= 2 and (len(args) == 2 or op in ("add", "mul", "and")):
+        parts = [_ix(a, label) for a in args]
+        if None in parts:
+            return None
+        out = parts[0]
+        for p in parts[1:]:
+            out = f"{_BIN[op]} {out} {p}"
+        return out
+    return None
 
 
 def _wire(op, defn, query, tiles, values):
@@ -274,7 +320,9 @@ def _wire(op, defn, query, tiles, values):
                 shown = visible_keys(op.inputs[i])
                 if shown is not None:
                     masks.append(f"{labels[k]} {int(shown.empty or shown.pairs is None)}")
-    vals = [str(len(nodes)), *map(_value, nodes)] if values else []
+    def index(lab):
+        return labels.setdefault(lab, len(labels))
+    vals = [str(len(nodes)), *(_value(t, index) for t in nodes)] if values else []
     return " ".join([query, str(len(labels)), *map(label, labels), str(len(masks)), *masks,
                      str(len(body)), *body, str(ids[id(defn.out)]), str(len(xs)), *xs, y, *vals]), tuple(labels)
 

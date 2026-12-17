@@ -574,6 +574,10 @@ namespace TensorEngine.Core.Term
 #print axioms Valued.vjp_hasDerivAt_eval
 #print axioms Valued.vjpInput_hasDerivAt
 #print axioms Valued.vjpLeaf_hasDerivAt
+#print axioms pair_pull
+#print axioms boxMax_eq
+#print axioms Fn.hasDerivAt
+#print axioms Valued.held_fixed
 end TensorEngine.Core.Term
 
 namespace TensorEngine.Core.Mehler
