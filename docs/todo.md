@@ -417,8 +417,26 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
        definition-level side condition; an unmapped one fails the build, an unused premise is reported.
     2. Generate `rests` and the conditions (`conditional_on`, `regime`, `identity_under`, `lower.conditions`) from that
        where the mapping is total.
-    3. The first comparison found four unstated hypotheses (findings_log, 2026-12-16): fix those first, soundness
-       before coverage; then the 636 regularity-looking and the unshipped hypotheses.
+    3. The four unstated hypotheses (findings_log, 2026-12-16) are stated or decided: hyper_residual orthogonal terms
+       61f5bfd90b, offset mean 80ec7b0024, attend probabilities and coefficient gradients 3b6e945265; wording
+       5069fbf982; the premise lint fails a `Stated` without a disposition (8f8fb7ae89). Left: their attained
+       "exact" term-1 rows need the hypothesis at both scales (the core decides attainment; step 5's per-side
+       credits); a multi-stream residual's stream and `defn/key_sum` never decide it; the same CLT shape elsewhere
+       (mix over targets, `D_SCORES`, scan, depth_read); `equicorrelated_sum`'s 0 ≤ c (`cl-premise-anticorr`).
+    4. The 636 regex-matched "regularity" hypotheses (one was a real premise, so the pattern is no filter): the 326 in
+       claims a shipped rule reads are triaged (3 unstated: two ε ≥ 0, refused since 4de22a1bc3; 0 ≤ c, step 3).
+       Rank the 310 in unread claims by nearest reading rule (todo order), then kind: sign/range on a constant or
+       graph quantity, law (independence, moments), measurability/finiteness; within a kind, falsifiable on a small
+       graph first.
+    5. The gate. Binder-name tags (`hp_` premise, `hd_` definition, `hr_` allowlisted regularity, `hf_` core-decided
+       fact), keys generated to `Generated/Hypotheses.lean`; a statement-scope walker per ∧ leaf and side;
+       `#check_credits` fails an untagged, unknown or unmapped hypothesis, and a stale entry of a shrink-only ledger
+       of today's unmapped ones. `rests` and certificates go per side; an "exact" credit with a conditional lower
+       side splits. Order: the smallest failing gate (0 ≤ c), per-side conditions, per-side rests in the core,
+       migrate the ledger, delete it.
+    6. The 18 declared premises no theorem uses: 7 theorems weaker than the reading needs (strengthen), 9 premises
+       of the rule reading the claim rather than of the claim (move to the rule), 1 stale (`newton_schulz_band`'s
+       flat spectrum, delete), 2 unclassified; after the gate.
   - **O37 Verification by the train.** Landed (2026-12-13): per-input stamps (disk_cache entries hold the
     files their build read; the quad table and seed designs already were), `tools/land.py` (a merge train: one full run,
     a reproduced failure blamed on its branch by a prefix scan; no per-branch full run). Open: `Generated/` stays committed (the verified core compiles
