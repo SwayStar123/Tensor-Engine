@@ -486,6 +486,126 @@ theorem send_ein_row (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat} {ls ar
   · congr 1
     exact Finset.sum_congr rfl fun i _ => mul_comm _ _
 
+/-- The loss gradient at the program's readout, as its seed reads it. -/
+def lossAt (c : Cert) (p : Prog) (μ : Model) (y : ℕ → ℝ) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) : Fin μ.dOut → ℝ :=
+  (modelAt c p μ y n).loss fun r' => (modelAt c p μ y n).κ p.scale *
+    coord (Prog.moments p (modelAt c p μ y n) W) (p.yStage μ.dOut r')
+
+theorem ev_seed (kk : Nat) (j : Fin n) :
+    p.ev (modelAt c p μ y n) W (.mul (.c kk) .seed) j =
+      (modelAt c p μ y n).κ kk * ∑ r, lossAt c p μ y W r * p.readRows μ W r j := by
+  rw [evAt_mulc]
+  congr 1
+  rw [show p.ev (modelAt c p μ y n) W .seed j = _ from p.rowMap_seed (modelAt c p μ y n) _ _]
+  unfold Prog.seedAt lossAt Prog.readRows
+  refine Finset.sum_congr rfl fun r _ => ?_
+  congr 1
+  exact Prog.exec_v_resc0 _ _ W (by unfold Prog.vectors; exact Nat.add_lt_add_left r.2 _) j
+
+theorem send_ein_ro (S : Setup c p y g t n D) (hrf : rootFixed c g t = true) {cs : Array Cls} {k : Nat}
+    {ls args : List Nat} (hk : k < t.term.nodes.size) (hnd : t.nd k = .ein ls args)
+    (hfi : ∀ a < t.term.nodes.size, FInv c p μ y W g t a (cs.getD a default)) (hw : Wit c g t (cs.getD · default) k)
+    {xd : ℚ} {dyT : Tensor ℝ} (hB : BInv c p μ y W g t (lossAt c p μ y W) k (cs.getD k default) (.ro xd) dyT)
+    {out : List (Nat × Cot)} (h : (ctxOf c g t D).send (Entries.lookup p) cs k (.ro xd) = .ok out) :
+    Rel (Trk c g t D cs) (BRel c p μ y W g t (lossAt c p μ y W) cs) out
+      (t.send (envOf c p μ y W g t) (t.v (envOf c p μ y W g t)) k dyT) := by
+  set env := envOf c p μ y W g t
+  have hops : ∀ a ∈ args, a < k := fun a ha => (t.evaluable_node S.ev hk).2.1 a (by simpa [Term.Node.operands, hnd])
+  have hδ := move_ein S.ev S.move hk hnd
+  obtain ⟨o, kk0, e0, x0, hk0, hdy⟩ := hB
+  have hfk := hfi k hk
+  rw [hk0] at hfk
+  unfold Ctx.send at h
+  simp only [hnd] at h
+  rw [send_ein_eq hnd]
+  rw [← leaveOut_fst args] at h
+  refine rel_filterMapM _ Prod.fst _ ?_ h
+  rintro ⟨a, os⟩ hmem o' ho
+  simp only at ho ⊢
+  have hmem' := (Valued.mem_leaveOut hmem).1
+  by_cases ht : Trk c g t D cs a
+  swap
+  · simp only [Trk] at ht
+    simp only [ht, Bool.not_false, ite_true, pure_ok_iff] at ho
+    subst ho
+    exact ⟨fun _ hP => absurd hP ht, fun _ _ h => by cases h⟩
+  have ht' := ht
+  simp only [Trk] at ht'
+  simp only [ht', Bool.not_true, Bool.false_eq_true, ite_false, hk0] at ho
+  rcases hcl : cs.getD a default with ⟨w, e, x⟩ | _ | _ | _ | _
+  rotate_left
+  all_goals try (simp only [hcl] at ho; refuse ho)
+  simp only [hcl] at ho
+  simp only [Entries.lookup, liftE_except] at ho
+  rw [except_bind_ok] at ho
+  obtain ⟨q, hq, ho⟩ := ho
+  rw [except_bind_ok] at ho
+  obtain ⟨kk, hkk, ho⟩ := ho
+  rw [except_bind_ok] at ho
+  obtain ⟨sg, hsg, ho⟩ := ho
+  simp only [pure_ok_iff] at ho
+  subst ho
+  refine ⟨(fun h => by cases h), fun a' d' hsome => ?_⟩
+  simp only [Option.some.injEq, Prod.mk.injEq] at hsome
+  obtain ⟨rfl, rfl⟩ := hsome
+  refine ⟨rfl, fun _ => ⟨⟨e, x, hcl⟩, fun cc hc => ?_⟩⟩
+  have hq' : g.param = some q := param_ok hq
+  obtain ⟨lf, b, q₀, hargs, hlf, hlfv, hlb, hsum, hq₀, hlaw, hcase⟩ := hw.1 ls args hnd a hmem' w e x hcl
+  obtain rfl : q₀ = q := Option.some.inj (hq₀.symm.trans hq')
+  have hfa := hfi a ((hops a hmem').trans hk)
+  rw [hcl] at hfa
+  have hnl : ∀ ls', t.nd a ≠ .leaf ls' := fun ls' hl => by simp [Ctx.tracked, hl] at ht'
+  have hlfk : lf < k := hops lf (by rcases hargs with rfl | rfl <;> simp)
+  have hls : t.labelsOf k = ls := by simp [Valued.labelsOf, hnd, Term.Node.labels]
+  have hbx : axAt c g t b = some Ax.fixed ∧ oneOf (axAt c g t) Ax.fixed ls = some b := by
+    rcases hcase with ⟨hbx, hbo⟩ | hc2
+    · have h1 := oneOf_mem hfk.1
+      have h2 := oneOf_mem hbo
+      rw [hls] at h1
+      have := h2.2.2 o h1.1 (by rw [h1.2.1]; decide)
+      subst this
+      rw [h1.2.1] at hbx
+      cases hbx
+    · exact hc2
+  obtain ⟨hbx, hbo⟩ := hbx
+  obtain rfl : o = b := Option.some.inj ((hls ▸ hfk.1).symm.trans hbo)
+  obtain ⟨rfl, hSx, hnd', hbS, hunits⟩ := ein_split S (by decide) hk hnd hargs hlf hnl hmem hlfk hlb hsum hfa.1 hbo
+  have hwx := (oneOf_mem hfa.1).2.1
+  have hδlf := (move_leaf S.ev S.move (hlfk.trans hk) hlf.choose_spec).1 hlfv
+  have hδk : nodeMove c y g t k = nodeMove c y g t a + factorMove c y g := by
+    rw [hδ]
+    rcases hargs with rfl | rfl <;> simp [hδlf, add_comm]
+  obtain ⟨hidx, hmem⟩ := idxIn_idxOf hkk
+  have hsc := param_scale S.pos S.mem S.sh hq' hsg hmem (μ := μ) (y := y)
+  rw [hidx] at hsc
+  rw [hSx]
+  have hpar : ∀ c' : Coord, ∀ (h1 : c' o < μ.dOut), c' w = cc w →
+      prodList ([lf].map (t.v env · c')) = (modelAt c p μ y n).κ kk * (n : ℝ) ^ ((sg : ℝ) - factorMove c y g) *
+        p.readRows μ W ⟨c' o, h1⟩ ⟨cc w, hc⟩ := fun c' h1 hcw => by
+    rw [Term.prodList_eq]
+    simp only [List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one]
+    rw [v_param S (hlfk.trans hk) ⟨hlf, hlfv⟩, hlb, paramAt_leaf hq']
+    rw [List.filter_cons_of_pos (by simp [hbx]), List.filter_cons_of_pos (by simp [hwx]), List.filter_nil]
+    simp only [List.map_cons, List.map_nil, hbx, hwx, hlaw, hcw]
+    rw [dif_pos ⟨h1, hc⟩, hidx, hsc]
+  rw [boxSum_row env.ext hnd' hbS (envOf_ext_fixed_root c p μ y W g t hbx hrf)
+    (fun l hl hlb' => envOf_ext_unit c p μ y W g t (hunits l hl hlb'))
+    (G := fun r => (n : ℝ) ^ ((xd : ℝ) + nodeMove c y g t k) * lossAt c p μ y W r *
+      ((modelAt c p μ y n).κ kk * (n : ℝ) ^ ((sg : ℝ) - factorMove c y g) * p.readRows μ W r ⟨cc w, hc⟩))
+    (P := fun c' => c' w = cc w) (fun c' hc' h1 => by rw [hdy c' h1, hpar c' h1 hc'])
+    (fun c' l kk' hl hc' => by
+      rw [Term.Coord.set_ne _ _ (fun h => by subst h; simp [(oneOf_mem hfa.1).1] at hl), hc']) cc rfl]
+  rw [ev_seed, hδk, Finset.mul_sum, Finset.mul_sum]
+  refine Finset.sum_congr rfl fun r _ => ?_
+  have hn' : (0 : ℝ) < n := Nat.cast_pos.2 S.pos
+  have : (n : ℝ) ^ (((xd + sg : ℚ) : ℝ) + nodeMove c y g t a) =
+      (n : ℝ) ^ ((xd : ℝ) + (nodeMove c y g t a + factorMove c y g)) * (n : ℝ) ^ ((sg : ℝ) - factorMove c y g) := by
+    rw [← Real.rpow_add hn']
+    push_cast
+    ring_nf
+  rw [this]
+  ring
+
 end Bwd
 
 end TensorEngine.Core.Netsor

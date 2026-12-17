@@ -418,7 +418,9 @@ def send (cs : Array Cls) (n : Nat) (dy : Cot) : m (List (Nat × Cot)) := do
   | .ro xd, .ein _ args => args.filterMapM fun a => do
     if !C.tracked cs a then return Option.none
     match cs.getD a default, cl with
-    | .row w _ _, .ro _ k _ _ => pure (some (a, .row w (.mul (.c k) .seed) (xd + (← liftE (sigma C.c C.g (← liftE C.param))))))
+    | .row w _ _, .ro .. => do
+      let q ← liftE C.param
+      pure (some (a, .row w (.mul (.c (← E.const q)) .seed) (xd + (← liftE (sigma C.c C.g q)))))
     | _, _ => throw s!"{C.g.out}: a gradient outside the program"
   | .scal d xd, .red _ _ a _ =>
     if !C.tracked cs a then return []
