@@ -1,6 +1,7 @@
 """Planted faults of the claim-hypothesis check (`tools.formalization_map.check_hypotheses`): an untagged hypothesis
-beyond the ledger, an `hp_` key the claim does not declare, an unknown `hd_` key, a stale ledger entry, a theorem
-missing from the dump, a ledger entry of no theorem and a listed tag nothing uses."""
+beyond the ledger, an `hp_` key the claim does not declare or states not on every side its leaf serves, an unknown
+`hd_` key, a stale ledger entry, a theorem missing from the dump, a ledger entry of no theorem and a listed tag
+nothing uses."""
 from __future__ import annotations
 
 from tensor_engine.claims import CLAIMS
@@ -15,12 +16,14 @@ LISTED = [fm.Hypothesis("input", f"{prefix}_{key}", (0,), key) for prefix, tags 
           (("hd", fm.DEFINITION_TAGS), ("hr", fm.REGULARITY_TAGS), ("hf", fm.FACT_TAGS)) for key in tags]
 
 
-def _check(hypotheses: list[fm.Hypothesis] | None, ledger: dict[str, int], listed=LISTED) -> list[str]:
-    """The check over every claim theorem concluding an equation, ``THEOREM`` assuming ``hypotheses`` (None: missing)."""
+def _check(hypotheses: list[fm.Hypothesis] | None, ledger: dict[str, int], listed=LISTED,
+           side: str = "lower") -> list[str]:
+    """The check over every claim theorem concluding an equation, ``THEOREM`` assuming ``hypotheses`` (None: missing),
+    its leaf serving ``side``."""
     conclusions = [fm.Conclusion(0, "Eq", "exact")]
     statements = {f"TensorEngine.{theorem}": ([], conclusions) for claim in CLAIMS.values()
                   for theorem in claim.theorems()}
-    statements[f"TensorEngine.{THEOREM}"] = ([*(hypotheses or []), *listed], conclusions)
+    statements[f"TensorEngine.{THEOREM}"] = ([*(hypotheses or []), *listed], [fm.Conclusion(0, "Eq", side)])
     if hypotheses is None:
         del statements[f"TensorEngine.{THEOREM}"]
     return fm.check_hypotheses(statements, ledger)
@@ -38,6 +41,8 @@ PLANTS = {
         Plant(lambda: _check([fm.Hypothesis("input", "hd_bogus", (0,), "1 ≤ K")], {}), lambda: _check([PREMISE], {})),
         Plant(lambda: _check([PREMISE], {THEOREM: 1}), lambda: _check([PREMISE], {})),
         Plant(lambda: _check(None, {}), lambda: _check([PREMISE], {})),
+        # `equicorrelated_sum` states the premise only on its attained (lower) side
+        Plant(lambda: _check([PREMISE], {}, side="-"), lambda: _check([PREMISE], {})),
         Plant(lambda: _check([PREMISE], {"no_such_identity_holds": 1}), lambda: _check([PREMISE], {})),
         Plant(lambda: _check([PREMISE], {}, listed=LISTED[1:]), lambda: _check([PREMISE], {}))),
 }

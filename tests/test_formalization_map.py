@@ -629,7 +629,8 @@ def fixture_dump(tmp_path_factory):
                        "TE_MODEL_ENTRY": " ".join(fm.MODEL_EVALUATOR), "TE_MODEL_ALGEBRA": fm.MODEL_ALGEBRA,
                        "TE_MODEL_GROUP": fm.MODEL_BRIDGE.replace(" ", "_"), "TE_DEMOTE": str(demote),
                        "TE_UPPER": " ".join(fm.UPPER_PREDICATES), "TE_LOWER": " ".join(fm.LOWER_PREDICATES),
-                       "TE_ONE_SIDED_GROUP": fm.ONE_SIDED, "TE_EXACT": " ".join(fm.EXACT_HEADS)})
+                       "TE_ONE_SIDED_GROUP": fm.ONE_SIDED, "TE_EXACT": " ".join(fm.EXACT_HEADS),
+                       "TE_SIDES": " ".join(fm.SIDE_MARKERS)})
     return dump, probes
 
 
@@ -646,6 +647,17 @@ def test_every_claim_hypothesis_is_mapped(claim_statements):
     """A hypothesis of a claim's Lean theorem is a declared premise, a listed definition-level condition, an allowlisted
     regularity condition or a decided fact (`hp_` / `hd_` / `hr_` / `hf_`), or is in the shrink-only ledger."""
     assert fm.check_hypotheses(claim_statements, fm.read_ledger()) == []
+
+
+@requires_lean
+def test_lean_dump_reads_side_markers(claim_statements):
+    """`equicorrelated_sum`'s lower bound is wrapped in `Side.lower` and carries its premise; the upper bound is unmarked."""
+    hypotheses, conclusions = claim_statements["TensorEngine.equicorrelated_sum_identity_holds"]
+    sides = {c.leaf: c.side for c in conclusions}
+    premise, = (h for h in hypotheses if h.binder == "hp_summed_terms_not_anticorrelated")
+    assert [sides[leaf] for leaf in premise.leaves] == ["lower"]
+    assert sides[2] == "-"
+    assert fm.Conclusion(2, "LE.le", "-") in conclusions
 
 
 @requires_lean
