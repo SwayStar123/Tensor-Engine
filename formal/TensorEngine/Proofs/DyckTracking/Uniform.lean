@@ -25,9 +25,10 @@ lemma branched_of_liveAgree {S : Set (PosProfile C)} (h : Admissible U K) (hd : 
     exact .inl fun i => le_antisymm (hp i) (h.pivot_nonneg (hj.trans_le hk) _)
 
 /-- The population invariants of the regions at the size of their first `k` instructions. -/
-theorem region_population (h : Admissible U K) (hd : LiveAgree U (DyckRegion U K R) k) (hk : k ≤ K) :
+theorem region_population (h : Admissible U K) (hd : LiveAgree U (DyckRegion U K R) k) (hk : k ≤ K)
+    (hs : ∃ s, ∀ i : Region U K R, size U k i.val ≤ s) :
     Population U (fun i : Region U K R => i.val) (fun i => size U k i.val) k :=
-  dyck_population h (fun _ hj => branched_of_liveAgree h hd hk (fun i => i.2) hj) hk fun _ => le_rfl
+  dyck_population h (Or.inr hs) (fun _ hj => branched_of_liveAgree h hd hk (fun i => i.2) hj) hk fun _ => le_rfl
 
 omit [Fintype C] [Nonempty C] in
 /-- The population scalars are bounded over the region where the size is. -/
@@ -88,7 +89,8 @@ theorem region_size (h : Admissible U K) (hd : ∀ j < k, Inactive U K R j ∨ A
   induction k with
   | zero =>
     have he (i : Region U K R) : laws U K R 0 i = Measure.dirac Fin.elim0 := rfl
-    refine ⟨⟨1, fun i => (size_zero i.val).le⟩, region_theta_bdd (region_population h (fun j => j.elim0) hk).theta
+    refine ⟨⟨1, fun i => (size_zero i.val).le⟩, region_theta_bdd
+      (region_population h (fun j => j.elim0) hk ⟨1, fun i => (size_zero i.val).le⟩).theta
       (fun _ => one_le_size) fun i => (size_zero i.val).le, fun j => j.elim0, 1, measurable_const, fun _ => one_pos,
       fun i => ?_⟩
     rw [he i, actLeb_zero, withDensity_one]
@@ -109,7 +111,6 @@ theorem region_size (h : Admissible U K) (hd : ∀ j < k, Inactive U K R j ∨ A
         · exact absurd (hz m hm) hp.ne'
         · exact hδ'.trans_le (hl n hn)
       | cast j => exact hag j m hm hp n hn
-    have H := region_population (R := R) h hag' hk
     have hr0 : 0 < max r 1 := lt_of_lt_of_le one_pos (le_max_right _ _)
     have hm0 : 0 < min (1 / max r 1) δ := lt_min (by positivity) hδ
     have hfl' (i : Region U K R) : min (1 / max r 1) δ ≤ pivotFloor U (k+1) i.val := by
@@ -124,6 +125,7 @@ theorem region_size (h : Admissible U K) (hd : ∀ j < k, Inactive U K R j ∨ A
     have hbd (i : Region U K R) : size U (k+1) i.val ≤ ΛR / min (1 / max r 1) δ :=
       div_le_div₀ (zero_le_one.trans (one_le_refocusMass.trans (refocusMass_region i hk)))
         (refocusMass_region i hk) hm0 (hfl' i)
+    have H := region_population (R := R) h hag' hk ⟨_, hbd⟩
     refine ⟨⟨_, hbd⟩, region_theta_bdd H.theta (fun _ => one_le_size) hbd, hag', ?_⟩
     obtain ⟨d,V,l,S,Vi,li,Si,hl0,hV,hl,hS,Hu⟩ :=
       step_uniform (fun i : Region U K R => one_le_size) hbd (H.steps k (Nat.lt_succ_self k))

@@ -1,7 +1,6 @@
 """Whether a max-norm step (`max_norm`) moves one of its parameter's uses by more than Θ(1)."""
 from __future__ import annotations
 
-import dataclasses
 from typing import NamedTuple
 
 from .assumptions import NotDerived
@@ -30,7 +29,7 @@ def _read(norm) -> tuple:
 
 
 def _use_index(index: dict, op, name: str) -> int:
-    key = _read(dataclasses.replace(use_norm(op), slice=op.attrs.get("param_slice")))
+    key = _read(use_norm(op))
     try:
         return index[key]
     except KeyError:

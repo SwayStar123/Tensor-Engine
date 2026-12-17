@@ -130,6 +130,12 @@ theorem stdPi_lin_mem_pos {a : ℕ} {w : Fin a → ℝ} (hw : ∃ j, w j ≠ 0) 
     simp [Pi.single_apply, hk0]
   simpa [Set.mem_preimage, this] using h1
 
+/-- A kernel's gate at a nonzero linear form of the row is open with positive probability. -/
+theorem stdPi_lin_gate_pos {a : ℕ} {w : Fin a → ℝ} (hw : ∃ j, w j ≠ 0) (k : Kernel) :
+    0 < stdPi a {ξ | k.vjp 1 (∑ j, w j * ξ j) ≠ 0} := by
+  obtain ⟨U, hU, h1, hne⟩ := Kernel.gate_open k
+  exact lt_of_lt_of_le (stdPi_lin_mem_pos hw hU h1) (measure_mono fun ξ hξ => hne _ hξ)
+
 /-- **A row that is affine in a coordinate, times a gate that is not a.e. zero, has a positive second moment.** -/
 theorem integral_sq_lead_mul_pos {a : ℕ} (t : Fin a) {dy g : (Fin a → ℝ) → ℝ} (hdy : PB dy) (hg : PB g)
     (hlead : ∀ ξ, ∃ α β : ℝ, α ≠ 0 ∧ ∀ x, dy (Function.update ξ t x) = α * x + β)
@@ -160,9 +166,7 @@ theorem integral_sq_lead_vjp_pos {a : ℕ} (t : Fin a) {dy : (Fin a → ℝ) →
     (hw : ∃ j, w j ≠ 0) {c : ℝ} (hc : c ≠ 0) :
     0 < ∫ ξ, (c * k.vjp (dy ξ) (∑ j, w j * ξ j)) * (c * k.vjp (dy ξ) (∑ j, w j * ξ j)) ∂(stdPi a) := by
   have hgb := pb_vjp_one (PB.finset_sum Finset.univ fun j _ => (PB.const (w j)).mul (PB.coord j)) k
-  have hpos : 0 < stdPi a {ξ | k.vjp 1 (∑ j, w j * ξ j) ≠ 0} := by
-    obtain ⟨U, hU, h1, hne⟩ := Kernel.gate_open k
-    exact lt_of_lt_of_le (stdPi_lin_mem_pos hw hU h1) (measure_mono fun ξ hξ => hne _ hξ)
+  have hpos := stdPi_lin_gate_pos hw k
   have := integral_sq_lead_mul_pos t hdy hgb hlead hpos hc
   simp_rw [Kernel.vjp_mul k (dy _)]
   exact this

@@ -65,7 +65,7 @@ private lemma norm_mask_le (c : C) {n : ℕ} (u : Row n) : ‖U.skeleton.mask c 
     exacts [norm_le_pi_norm u j, by simp]
 
 /-- The scalars written at time `k` are controlled by the size, given the earlier ones and regular laws at `k`. -/
-private lemma ctl_theta_at (h1 : ∀ i, 1 ≤ ρ i) (hreg : RegularLaws ρ (lawsAt U N k))
+private lemma ctl_theta_at (hg : PolyMaps U ∨ ∃ s, ∀ i, ρ i ≤ s) (h1 : ∀ i, 1 ≤ ρ i) (hreg : RegularLaws ρ (lawsAt U N k))
     (hprev : ∀ j : Fin L, U.skeleton.time j < k → Ctl ρ fun i => ‖thetaStar U (N i) k j‖) :
     Ctl ρ fun i => ‖thetaStar U (N i) k‖ := by
   refine ctl_norm_pi h1 fun j => ?_
@@ -80,11 +80,17 @@ private lemma ctl_theta_at (h1 : ∀ i, 1 ≤ ρ i) (hreg : RegularLaws ρ (laws
     have hI i : thetaStar U (N i) k j = _ := windowPopulation_instruction (moving U (N i)) j heq
     cases hs : U.skeleton.scalar j with
     | map Φ =>
-      obtain ⟨A, e, hA, hb, -⟩ := h.map_lip j Φ hs
-      refine ((Ctl.const ρ A).mul h1 (((Ctl.const ρ 1).add h1 hprior).pow h1 e)).mono fun i => ?_
       simp only [hs] at hI
-      rw [abs_norm, Real.norm_eq_abs, hI i]
-      exact (hb _).trans (le_abs_self _)
+      rcases hg with hp | ⟨s, hs'⟩
+      · obtain ⟨A, e, hA, hb, -⟩ := hp j Φ hs
+        refine ((Ctl.const ρ A).mul h1 (((Ctl.const ρ 1).add h1 hprior).pow h1 e)).mono fun i => ?_
+        rw [abs_norm, Real.norm_eq_abs, hI i]
+        exact (hb _).trans (le_abs_self _)
+      · obtain ⟨B, -, hB⟩ := hprior.bdd hs' h1
+        obtain ⟨B', hB'⟩ := (h.map_bdd j Φ hs).bddOn (isCompact_closedBall (0 : Row j.val) B)
+        refine (Ctl.const ρ B').mono fun i => ?_
+        rw [abs_norm, Real.norm_eq_abs, hI i]
+        exact (hB' _ (by simpa using (le_abs_self _).trans (hB i))).trans (le_abs_self _)
     | moment ψ =>
       obtain ⟨A, d, e, hA, hb⟩ := (h.moment_jet j ψ hs).bound
       refine ((ctl_amp h1 hprior A e).mul h1 (hreg.moments d)).mono fun i => ?_
@@ -132,8 +138,10 @@ private lemma bounded_step (hk : k < K) (h1 : ∀ i, 1 ≤ ρ i) (hθ : Ctl ρ f
       fun _ _ => sqrt_le_sqrt (pivotFloor_le_pivot (Nat.lt_succ_self k) (hp i)), trivial, fun _ => measurable_const⟩)
     fun hp => ⟨fun i u a x => by simp [popMean, h.meanAt_zero hk (N i) (hp i)], fun i a x => by simp [popStd, hp i]⟩
 
-/-- Population cancellation, nondegeneracy and relative coefficient bounds, including the null-pivot branch. -/
-theorem dyck_population (hbr : ∀ j < k, Branched U N ρ j) (hk : k ≤ K) (hρ : ∀ i, size U k (N i) ≤ ρ i) :
+/-- Population cancellation, nondegeneracy and relative coefficient bounds, including the null-pivot branch. The
+scalar maps either have polynomial growth or the sizes are bounded, where local boundedness controls them. -/
+theorem dyck_population (hg : PolyMaps U ∨ ∃ s, ∀ i, ρ i ≤ s) (hbr : ∀ j < k, Branched U N ρ j) (hk : k ≤ K)
+    (hρ : ∀ i, size U k (N i) ≤ ρ i) :
     Population U N ρ k := by
   induction k with
   | zero =>
@@ -146,7 +154,7 @@ theorem dyck_population (hbr : ∀ j < k, Branched U N ρ j) (hk : k ≤ K) (hρ
       rw [he, integral_dirac, Subsingleton.elim (Fin.elim0 : Row 0) 0,
         norm_zero, add_zero, one_pow]
       simp
-    exact ⟨hreg, ctl_theta_at h (fun i => one_le_size.trans (hρ i)) hreg fun j hj => (Nat.not_lt_zero _ hj).elim,
+    exact ⟨hreg, ctl_theta_at h hg (fun i => one_le_size.trans (hρ i)) hreg fun j hj => (Nat.not_lt_zero _ hj).elim,
       fun _ => ⟨0, 0, le_rfl, fun _ ht => (Nat.not_lt_zero _ ht).elim⟩,
       fun _ hj => (Nat.not_lt_zero _ hj).elim, fun _ hj => (Nat.not_lt_zero _ hj).elim,
       fun _ hj => (Nat.not_lt_zero _ hj).elim⟩
@@ -168,7 +176,7 @@ theorem dyck_population (hbr : ∀ j < k, Branched U N ρ j) (hk : k ≤ K) (hρ
     have hp' : ∀ i, IsProbabilityMeasure (lawsAt U N k i) :=
       fun i => population_probability h.borel (Nat.le_of_succ_le hk)
     have hreg := ht.regular inside_zero h1 hV hS H.regular
-    refine ⟨hreg, ctl_theta_at h h1 hreg fun j hj => ?_, pcancellation h1 hsteps hp (fun _ _ => rfl),
+    refine ⟨hreg, ctl_theta_at h hg h1 hreg fun j hj => ?_, pcancellation h1 hsteps hp (fun _ _ => rfl),
       fun j hj => ?_, fun j hj => ?_, hsteps⟩
     · refine H.theta.mono fun i => ?_
       rw [abs_of_nonneg (norm_nonneg _), abs_of_nonneg (norm_nonneg _)]
@@ -187,9 +195,10 @@ variable (U N ρ) in
 abbrev Backward (k t : ℕ) (ht : t < k) : Prop := PBackward ρ (popW U N) (popLaws U N) k (t+1) ht
 
 /-- Iterating the transition estimate costs exactly the read-path weights. -/
-theorem dyck_backward (hbr : ∀ j < k, Branched U N ρ j) (hk : k ≤ K) (ht : t < k) (hρ : ∀ i, size U k (N i) ≤ ρ i) :
+theorem dyck_backward (hg : PolyMaps U ∨ ∃ s, ∀ i, ρ i ≤ s) (hbr : ∀ j < k, Branched U N ρ j) (hk : k ≤ K)
+    (ht : t < k) (hρ : ∀ i, size U k (N i) ≤ ρ i) :
     Backward U N ρ k t ht :=
-  pbackward (fun i => one_le_size.trans (hρ i)) ht (fun _ hj => (dyck_population h hbr hk hρ).steps _ hj)
+  pbackward (fun i => one_le_size.trans (hρ i)) ht (fun _ hj => (dyck_population h hg hbr hk hρ).steps _ hj)
     fun _ hj _ _ _ => population_probability h.borel (hj.trans hk)
 
 end TensorEngine.DyckTracking

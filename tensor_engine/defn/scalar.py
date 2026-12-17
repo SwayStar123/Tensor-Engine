@@ -58,6 +58,13 @@ def program(op, defn, floors=None, ceilings=None, precision="exact"):
     return _encode(op, defn.out, tuple(floors or ()), tuple(ceilings or ()), precision)
 
 
+def _dtype(precision: str):
+    """The kernel dtype named ``precision``."""
+    import torch
+    return next(t for t in (torch.float16, torch.bfloat16, torch.float32, torch.float64)
+                if str(t) == f"torch.{precision}")
+
+
 @dependent
 def _encode(op, out, floors, ceilings, precision):
     from ..primitives import of
@@ -82,9 +89,7 @@ def _encode(op, out, floors, ceilings, precision):
     def literal(x):
         if precision != "exact":
             import torch
-            formats = (torch.float16, torch.bfloat16, torch.float32, torch.float64)
-            dtype = next(t for t in formats if str(t) == f"torch.{precision}")
-            x = float(torch.tensor(float(x), dtype=dtype))
+            x = float(torch.tensor(float(x), dtype=_dtype(precision)))
         return _number(x) if math.isfinite(x) else None
 
     def table(value, fixed=True):
@@ -95,7 +100,7 @@ def _encode(op, out, floors, ceilings, precision):
             import torch
             x = torch.as_tensor(value, dtype=torch.float64)
             if precision != "exact":
-                x = x.to(getattr(torch, precision)).double()
+                x = x.to(_dtype(precision)).double()
             if not x.isfinite().all():
                 return "?"
             if x.numel():

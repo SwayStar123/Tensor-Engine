@@ -1,6 +1,7 @@
 /- P484 Theorem 3 on the Dyck region from P485 Theorem 3′ and the bounded size, and its L = 0 case P479 Theorem 1
 with the schedule corollary. -/
 import TensorEngine.Proofs.DyckTracking.DichRadius
+import TensorEngine.Proofs.DyckTracking.FbCont
 import TensorEngine.Proofs.DyckTracking.Prime
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
@@ -29,30 +30,28 @@ section Feedback
 
 variable {L : ℕ} {U : Usage C M L}
 
-/-- P484 Theorem 3 on the Dyck region: with each gate inactive or active, every family of observables with a common
-polynomial θ-jet envelope, and the terminal scalars, track their population values at every order of the minimum
-width, uniformly over the region. -/
-theorem dyck_feedback_rate (h : Admissible U K) (hd : Dich U K R) (htime : ∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K)
-    (c : C) {ε : ℝ} (hε : 0 < ε) (F : PosProfile C → Observable K L)
+/-- P484 Theorem 3 on the Dyck region: with each gate inactive or active and each scalar map continuous at the
+closure of its population inputs, every family of observables with a common polynomial θ-jet
+envelope, and the terminal scalars, track their population values at every order of the minimum width, uniformly over
+the region. -/
+theorem dyck_feedback_rate (h : Admissible U K) (hm : MapsCont U K R) (hd : Dich U K R)
+    (htime : ∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K) (c : C) {ε : ℝ} (hε : 0 < ε) (F : PosProfile C → Observable K L)
     (hF : ∃ (A : ℝ) (q e : ℕ), ∀ n ∈ DyckRegion U K R, PolyJetBy A q e fun u θ => F n (u, θ)) (s : ℕ) :
     ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K R, matsLaw M (Width n)
       {W | ε ≤ |U.skeleton.average .input n c (F n) W - U.skeleton.realLimit (moving U n) c (F n)| ∨
         ε ≤ ‖U.skeleton.parameters .input n K W - thetaStar U n K‖} ≤
         ENNReal.ofReal (B / (minDim n.val : ℝ) ^ s) := by
   obtain ⟨A, q, e, hF⟩ := hF
-  obtain ⟨r, hr⟩ := (region_size h hd le_rfl).1
+  obtain ⟨⟨s₀, hs₀⟩, hB, hag, -⟩ := region_size h hd le_rfl
   obtain ⟨ρ, hρ, hI⟩ := inactive_radius_of_dich h hd
-  have hlim : Tendsto (fun i : Region U K R => (minDim i.val.val : ℝ))
-      (comap (fun i : Region U K R => (minDim i.val.val : ℝ)) atTop) atTop := tendsto_comap
-  obtain ⟨K', hK'⟩ := dyck_rate_subpoly h hI htime c A q e s
-  have hev := hK' hlim
-    (fun δ hδ => (tendsto_comap.eventually ((tendsto_rpow_atTop hδ).eventually_ge_atTop (max (r / ρ) 1))).mono
-      fun i hi => (div_le_div_of_nonneg_right (hr i) hρ.le).trans ((le_max_left _ _).trans hi)) hε
-  obtain ⟨ν₀, hν₀⟩ := eventually_atTop.mp (eventually_comap.mp hev)
+  obtain ⟨ω, hω, hmod⟩ := exists_modulus h hm htime hB
+  obtain ⟨ν₀, K', hK'⟩ := fb_rate_cont h hI htime
+    (fun j hj => branched_of_liveAgree h hag le_rfl (fun i : Region U K R => i.2) hj)
+    (fun i => div_le_div_of_nonneg_right (hs₀ i) hρ.le) hω hmod c A q e hε s
   refine ⟨|K'| + max ν₀ 1 ^ s, by positivity, fun n hn => ?_⟩
   have hpos : 0 < (minDim n.val : ℝ) := Nat.cast_pos.mpr (minDim_pos n.2)
   exact rate_of_large hpos (zero_le_one.trans (le_max_right ν₀ 1)) fun hl =>
-    hν₀ _ ((le_max_left _ _).trans hl) ⟨n, hn⟩ rfl (fun i => F i.val) fun i => hF i.val i.2
+    hK' (fun i => F i.val) (fun i => hF i.val i.2) ⟨n, hn⟩ ((le_max_left _ _).trans hl)
 
 end Feedback
 
@@ -70,7 +69,7 @@ theorem vardim_dyck_moment_free_rate (f : Observable K 0)
       {W | ε ≤ |U.skeleton.average .input n c f W - U.skeleton.realLimit (moving U n) c f|} ≤
         ENNReal.ofReal (B / (minDim n.val : ℝ)^s) := by
   obtain ⟨A,hA,p,hg⟩ := hg.exists_nonneg
-  obtain ⟨B, hB, hbd⟩ := dyck_feedback_rate h dich_zero (fun ℓ => ℓ.elim0) c hε (fun _ => f)
+  obtain ⟨B, hB, hbd⟩ := dyck_feedback_rate h (fun ℓ => ℓ.elim0) dich_zero (fun ℓ => ℓ.elim0) c hε (fun _ => f)
     ⟨A, p, 0, fun _ _ => polyJetBy_zero hm hg⟩ s
   exact ⟨B, hB, fun n hn => (measure_mono fun W hW => Or.inl hW).trans (hbd n hn)⟩
 
