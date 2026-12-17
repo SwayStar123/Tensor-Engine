@@ -60,22 +60,23 @@ lemma parity_rel (ρ : ℕ → ℝ) : Ops.Sound ParRel (jetOps ρ) parityOps whe
     cases A <;> simp only [Parity.mul, ParRel] at ha ⊢ <;> intro z <;> simp [RJ.comp, ha z]
   sign ha hB := ⟨_, rfl, Option.some_inj.mp hB ▸ odd_rel (g := Real.sign) (fun _ => Real.sign_neg) (fun _ => rfl) ha⟩
 
-/-- **The parity decider is sound**: for every parameter, an `odd` slot is an odd function of var and an `even`
-slot an even one. -/
+/-- **The parity decider is sound**: for every parameter, an `odd` or `zero` slot (`ParityApi` prints both `odd`) is
+an odd function of var and an `even` or `zero` slot an even one. -/
 theorem parity_sound {p : List Instr} {ks : List ℕ} {Ps : List Parity} (h : parityOps.outs p ks = some Ps)
     (ρ : ℕ → ℝ) : Ps.length = ks.length ∧ ∀ i (hi : i < ks.length) (hP : i < Ps.length),
-      (Ps[i] = .odd → ∀ z, denote p ks[i] ρ (-z) = -denote p ks[i] ρ z) ∧
-        (Ps[i] = .even → ∀ z, denote p ks[i] ρ (-z) = denote p ks[i] ρ z) := by
+      (Ps[i] = .odd ∨ Ps[i] = .zero → ∀ z, denote p ks[i] ρ (-z) = -denote p ks[i] ρ z) ∧
+        (Ps[i] = .even ∨ Ps[i] = .zero → ∀ z, denote p ks[i] ρ (-z) = denote p ks[i] ρ z) := by
   obtain ⟨St, hSt, rfl⟩ := Option.map_eq_some_iff.mp h
   obtain ⟨st, hst, hrel⟩ := Ops.slot_rel (parity_rel ρ) hSt
   refine ⟨by simp, fun i hi _ => ?_⟩
   simp only [List.getElem_map, denote_eq_slot hst]
   have hr := hrel ks[i]
-  refine ⟨fun e => ?_, fun e => ?_⟩ <;> rw [e] at hr <;> exact hr
+  refine ⟨fun e => ?_, fun e => ?_⟩ <;> rcases e with e | e <;> rw [e] at hr <;> simp only [ParRel] at hr <;>
+    intro z <;> simp [hr]
 
-/-- An `odd` slot's Gaussian expectation is 0, for every parameter. -/
+/-- An `odd` or `zero` slot's Gaussian expectation is 0, for every parameter. -/
 theorem parity_odd_expectation {p : List Instr} {ks : List ℕ} {Ps : List Parity} (h : parityOps.outs p ks = some Ps)
-    (ρ : ℕ → ℝ) (i : ℕ) (hi : i < ks.length) (hP : i < Ps.length) (hodd : Ps[i] = .odd) :
+    (ρ : ℕ → ℝ) (i : ℕ) (hi : i < ks.length) (hP : i < Ps.length) (hodd : Ps[i] = .odd ∨ Ps[i] = .zero) :
     ∫ z, denote p ks[i] ρ z ∂(gaussianReal 0 1) = 0 := by
   have hf := (parity_sound h ρ).2 i hi hP |>.1 hodd
   have e := integral_neg_eq_self (fun z => denote p ks[i] ρ z * gaussianPDFReal 0 1 z) volume

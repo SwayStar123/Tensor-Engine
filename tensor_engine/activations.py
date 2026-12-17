@@ -404,7 +404,8 @@ class Activation:
     @cached_property
     def odd(self) -> bool:
         """phi(-x) = -phi(x): the core's parity of `program` (`gauss_quad.parities`, `Core/Parity.lean`'s
-        `parity_sound`); False without a program or the core."""
+        `parity_sound`); False without a program, or without the core (`parities`' `UNKNOWN` fallback; the derivation
+        then states `core.UNAVAILABLE`)."""
         from .gauss_quad import ODD, Program, parities
         if self.program is None:
             return False

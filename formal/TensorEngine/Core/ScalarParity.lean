@@ -12,7 +12,8 @@ namespace TensorEngine.Core.Scalar
 
 open Interval (Parity parityOps)
 
-/-- A function's parity from `parityOps` (`parity_sound`); none for a function outside it. -/
+/-- A function's parity from `parityOps` (`parity_sound`); none for a function outside it. The wire names a family
+    member (`leaky_relu@0.1`) by its family (`scalar._function`), so no family may be listed here. -/
 def fnParity (f : String) (x : Parity) : Option Parity :=
   match f with
   | "identity" => some x
