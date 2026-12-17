@@ -40,7 +40,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # the shipped engine, and the test-side audits that guard it
 SOURCES = ("tensor_engine", "tests/conftest.py", "tests/branch_coverage.py", "tests/primcheck_audit.py",
            "tests/tp_checks.py", "tests/copy_deviation_audit.py", "tests/scan_gaps.py",
-           "tests/ray_restriction_audit.py", "tests/premise_audit.py")
+           "tests/ray_restriction_audit.py", "tests/premise_audit.py", "tools/formalization_map.py")
 LAYER = ("tensor_engine.validate", "tensor_engine.verification", "tests.branch_coverage", "tests.primcheck_audit")
 RENDERERS = ("tensor_engine.codegen", "tensor_engine.torch_bridge", "tensor_engine.rules_data",
              "tensor_engine.parameterization")
@@ -51,6 +51,8 @@ VERDICT = re.compile(r"\b(Fired|Passed|Record|CheckReading|Check|ModuleConforman
 NOT_REFUSALS = frozenset({"NotImplementedError", "TypeError", "KeyError", "AttributeError", "IndexError",
                           "StopIteration", "AssertionError", "NameError", "ImportError", "ModuleNotFoundError",
                           "OSError", "FileNotFoundError", "RecursionError", "LookupError"})
+# checks of `SOURCES` that their names and annotations do not tell
+UNNAMED_CHECKS = frozenset({"tools.formalization_map:unmapped_hypotheses"})
 NAMED = re.compile(r"(^|_)(checks?|checked|verify\w*)(_|$)")
 GUARDS = (ast.Raise, ast.Assert)
 
@@ -158,7 +160,7 @@ def _raised_name(exc) -> str | None:
 
 def _is_check(found: Found) -> bool:
     name = found.qualname.rpartition(".")[2]
-    return bool(NAMED.search(name) or VERDICT.search(found.annotation) or found.judges()
+    return bool(NAMED.search(name) or found.key in UNNAMED_CHECKS or VERDICT.search(found.annotation) or found.judges()
                 or found.module in LAYER and found.annotation == "bool"
                 or found.module.split(".")[0] == "tensor_engine" and found.refuses()
                 or found.module in RENDERERS and "." not in found.qualname and not name.startswith("_")

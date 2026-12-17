@@ -261,12 +261,14 @@ def _total_as(name, shape, role):
 def test_a_claim_is_total_when_no_theorem_restricts_an_input_and_each_concludes_exactly(tmp_path, monkeypatch):
     dump = tmp_path / "deps.txt"
     dump.write_text("".join(
-        f"requested-root TensorEngine.{name}\n" + "".join(f"hypothesis TensorEngine.{name} {kind} {text}\n"
+        f"requested-root TensorEngine.{name}\n" + "".join(f"hypothesis TensorEngine.{name} {kind} - - {text}\n"
                                                          for kind, text in hypotheses)
-        + "".join(f"conclusion TensorEngine.{name} {head}\n" for head in conclusions)
+        + "".join(f"conclusion TensorEngine.{name} {leaf} {head} -\n" for leaf, head in enumerate(conclusions))
         for name, (hypotheses, conclusions) in _STATEMENTS.items()), encoding="utf-8")
     statements = fm.read_statements(dump)
-    assert statements == {f"TensorEngine.{name}": shape for name, shape in _STATEMENTS.items()}
+    assert statements == {f"TensorEngine.{name}": ([fm.Hypothesis(kind, "-", (), text) for kind, text in hypotheses],
+                                                   [fm.Conclusion(leaf, head, "-") for leaf, head in enumerate(heads)])
+                          for name, (hypotheses, heads) in _STATEMENTS.items()}
     assert fm.read_deps(dump) == []
     hidden = "a conclusion that is no equation, equivalence or derivative"
     expected = {      # claim name -> (its theorems, why it is not total or None)
@@ -394,9 +396,12 @@ def test_the_dump_is_read_by_line_kind(tmp_path):
                     "theorem TensorEngine.Proofs.A.t TensorEngine.Proofs.A 7\n"
                     "theorem TensorEngine.Proofs.A.l TensorEngine.Proofs.B 3 rule rule_model\n"
                     "apply TensorEngine.Proofs.A.t TensorEngine.Proofs.A.l\n"
-                    "hypothesis TensorEngine.Proofs.A.t input ∀ (j : Fin n), 0 ≤ x j\n"
-                    "conclusion TensorEngine.Proofs.A.t Eq\n", encoding="utf-8")
-    assert fm.read_statements(dump) == {"TensorEngine.Proofs.A.t": ([("input", "∀ (j : Fin n), 0 ≤ x j")], ["Eq"])}
+                    "hypothesis TensorEngine.Proofs.A.t input hp_x 0,1 ∀ (j : Fin n), 0 ≤ x j\n"
+                    "conclusion TensorEngine.Proofs.A.t 0 Eq exact\n"
+                    "conclusion TensorEngine.Proofs.A.t 1 Upper upper\n", encoding="utf-8")
+    assert fm.read_statements(dump) == {"TensorEngine.Proofs.A.t": (
+        [fm.Hypothesis("input", "hp_x", (0, 1), "∀ (j : Fin n), 0 ≤ x j")],
+        [fm.Conclusion(0, "Eq", "exact"), fm.Conclusion(1, "Upper", "upper")])}
     assert fm.read_model_roots(dump) == {"TensorEngine.Proofs.A.t"}
     assert fm.read_requested_roots(dump) == {"TensorEngine.Proofs.A.t"}
     assert fm.read_uses(dump, {"M": "A"}) == fm.Uses(
@@ -526,6 +531,10 @@ def test_every_symbol_a_disposition_names_exists():
     assert named and [s for s in named if not claim_readers.resolves(s)] == []
 
 
+def test_every_fact_tag_names_an_existing_function():
+    assert [f for f in fm.FACT_TAGS.values() if not claim_readers.resolves(f)] == []
+
+
 _NAME = "TensorEngine.Rules.{}".format
 _FIXTURES = "TensorEngine.Proofs.RuleCheck.ClassifierFixtures"
 _ABOUT_MODEL = {"backward_linear_sound", "classifier_effectiveCount_via_predicate", "classifier_pure_model_function"}
@@ -541,6 +550,7 @@ _SHAPES = {      # fixture theorem -> (its hypotheses' kinds, its conclusions' h
     "shape_total": ([], ["Eq"]),
     "shape_base_bound": (["base"], ["Eq"]),                      # 0 < N, N only the base of real powers
     "shape_exponent_bound": (["base", "input"], ["Eq"]),         # ξ ≤ 0 restricts an exponent
+    "shape_named": (["input", "input", "input"], ["Eq", "Eq"]),  # binder names and scopes, below
     "shape_base_upper_bound": (["input"], ["Eq"]),               # N ≤ 1: no large width satisfies it
     "shape_base_elsewhere": (["input"], ["Eq"]),                 # N is also a factor, so 0 < N restricts an input
     "shape_guarded_holds": (["input", "input"], ["Eq", "Eq"]),   # through the definition: x is the scale, not N
@@ -623,6 +633,21 @@ def fixture_dump(tmp_path_factory):
     return dump, probes
 
 
+@pytest.fixture(scope="module")
+def claim_statements(tmp_path_factory):
+    """The statement lines of every claim theorem of the real tree, from one Lean run."""
+    dump = tmp_path_factory.mktemp("claim_statements") / "deps.txt"
+    fm.run_lean(fm.roots(NO_TOTAL), dump, None)
+    return fm.read_statements(dump)
+
+
+@requires_lean
+def test_every_claim_hypothesis_is_mapped(claim_statements):
+    """A hypothesis of a claim's Lean theorem is a declared premise, a listed definition-level condition, an allowlisted
+    regularity condition or a decided fact (`hp_` / `hd_` / `hr_` / `hf_`), or is in the shrink-only ledger."""
+    assert fm.unmapped_hypotheses(claim_statements, fm.read_ledger()) == []
+
+
 @requires_lean
 def test_lean_dump_credits_a_demoted_model_root_to_the_conditional_group(fixture_dump):
     """A root `TE_DEMOTE` names stays a model root, but what it uses counts for the conditional group only."""
@@ -655,17 +680,29 @@ def test_lean_dump_finds_one_sided_conclusions(fixture_dump):
 @requires_lean
 def test_lean_dump_reads_hypotheses_and_conclusions_from_the_statement(fixture_dump):
     statements = fm.read_statements(fixture_dump[0])
-    found = {name: ([kind for kind, _ in statements[_NAME(name)][0]], statements[_NAME(name)][1]) for name in _SHAPES}
+    found = {name: ([h.kind for h in statements[_NAME(name)][0]], [c.head for c in statements[_NAME(name)][1]])
+             for name in _SHAPES}
     assert found == _SHAPES
-    assert statements[_NAME("shape_exponent_bound")][0] == [("base", "0 < N"), ("input", "ξ ≤ 0")]
+    assert [(h.kind, h.text) for h in statements[_NAME("shape_exponent_bound")][0]] == [("base", "0 < N"),
+                                                                                         ("input", "ξ ≤ 0")]
     reads, concludes = statements[_READER]                                      # a Prop structure is a hypothesis
-    assert [kind for kind, _ in reads] == ["input"] and concludes == ["Eq"]
+    assert [h.kind for h in reads] == ["input"] and [c.head for c in concludes] == ["Eq"]
     total = {name for name in _SHAPES if _total_as(name, statements[_NAME(name)], "scaling")}
     assert total == {"shape_total", "shape_base_bound", "shape_index", "shape_index_function", "shape_bundle_proved",
                      "shape_fintype", "shape_equivalence", "shape_list_real", "shape_matrix",
                      "shape_type_variable_binder"}
     assert set(_NEGATIVE_CONTROLS) <= set(_SHAPES) and not total & set(_NEGATIVE_CONTROLS)
     assert not _total_as("shape_base_bound", statements[_NAME("shape_base_bound")], "identity")
+
+
+@requires_lean
+def test_lean_dump_names_each_hypothesis_and_the_conclusions_it_scopes(fixture_dump):
+    statements = fm.read_statements(fixture_dump[0])
+    named, concludes = statements[_NAME("shape_named")]
+    assert [(h.binder, h.leaves) for h in named] == [("hp_a", (0, 1)), ("hd_b", (1,)), ("-", (1,))]
+    assert [(c.leaf, c.side) for c in concludes] == [(0, "exact"), (1, "exact")]
+    for name, side in (("upper_count", "upper"), ("lower_count", "lower")):
+        assert {c.side for c in statements[_NAME(name)][1]} == {side}, name
 
 
 @requires_lean

@@ -96,7 +96,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 
 from tensor_engine import claim_readers
 from tensor_engine.claims import AREAS, CLAIMS, DEFAULT_LIBRARY, axiom_modules, libraries, proof_module, proof_stem
-from tensor_engine.claims import credit, rests
+from tensor_engine.claims import credit, positivity, rests
 from tensor_engine.claims.core import TERMS_BOUNDS
 from tensor_engine.claims.lean_credit import own_conditions
 from tensor_engine.verification import CREDITED
@@ -1575,17 +1575,30 @@ def read_requested_roots(path: Path) -> set[str]:
             if line.startswith("requested-root ")}
 
 
-def read_statements(path: Path) -> dict[str, tuple[list[tuple[str, str]], list[str]]]:
-    """Requested root -> (its hypotheses as (kind, text), its conclusions' heads): the dump's `hypothesis` and
-    `conclusion` lines."""
+class Hypothesis(NamedTuple):
+    kind: str
+    binder: str                  # its Lean binder name, - when anonymous
+    leaves: tuple[int, ...]      # the conclusions in its scope
+    text: str
+
+
+class Conclusion(NamedTuple):
+    leaf: int
+    head: str
+    side: str                    # exact, upper, lower or -
+
+
+def read_statements(path: Path) -> dict[str, tuple[list[Hypothesis], list[Conclusion]]]:
+    """Requested root -> (its hypotheses, its conclusions): the dump's `hypothesis` and `conclusion` lines."""
     out = {root: ([], []) for root in read_requested_roots(path)}
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.startswith("hypothesis "):
-            _, root, kind, text = line.split(" ", 3)
-            out[root][0].append((kind, text))
+            _, root, kind, binder, leaves, text = line.split(" ", 5)
+            out[root][0].append(Hypothesis(kind, binder, () if leaves == "-" else tuple(map(int, leaves.split(","))),
+                                           text))
         elif line.startswith("conclusion "):
-            _, root, head = line.split()
-            out[root][1].append(head)
+            _, root, leaf, head, side = line.split()
+            out[root][1].append(Conclusion(int(leaf), head, side))
     return out
 
 
@@ -1600,10 +1613,10 @@ def not_total(claim, statements) -> tuple[str, str] | None:
         hypotheses, conclusions = shape
         if not conclusions:
             raise ValueError(f"{theorem}: the dump has no conclusion line (a stale dump)")
-        for kind, text in hypotheses:
+        for kind, _, _, text in hypotheses:
             if kind != "base" or theorem != claim.scaling_theorem:
                 return HYPOTHESIS_TEXT[kind], text
-        for head in conclusions:
+        for _, head, _ in conclusions:
             if head not in EXACT_HEADS:
                 return "a conclusion that is no equation, equivalence or derivative", head
     return None
@@ -1612,6 +1625,71 @@ def not_total(claim, statements) -> tuple[str, str] | None:
 def total_claims(statements) -> frozenset[str]:
     """The claims without declared ``bounds`` that Lean's statements show exact on every input (`not_total`)."""
     return frozenset(c.name for c in CLAIMS.values() if c.bounds is None and not_total(c, statements) is None)
+
+
+# A claim hypothesis maps by its binder's prefix: `hp_<key>` a premise the claim declares (`tag_key`), else a tag below.
+DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, not a premise
+    "probability_space": "the terms are random variables on a probability space",
+    "second_moment_average": "v is defined as the average second moment of the terms",
+    "off_diagonal_average": "c is defined as the average off-diagonal product of the terms",
+    "correlation_at_most_second_moment": "at K < 2 the definition leaves c free (K (K - 1) = 0): c <= v normalises it",
+    "at_least_one_term": "a sum has a term: the K^-beta readings are stated for K >= 1",
+    "unit_second_moment": "the equicorrelated case is defined by unit second moments",
+    "common_correlation": "the equicorrelated case is defined by one common pairwise correlation",
+}
+REGULARITY_TAGS = {         # `hr_<key>`: key -> why every executed op meets it
+    "memlp_two": "executed tensors are finite floats, so every term has a finite second moment",
+}
+FACT_TAGS: dict[str, str] = {}      # `hf_<key>`: key -> the function deciding it (`module.function`)
+TAG = re.compile(r"(hp|hd|hr|hf)_(.+)")
+LEDGER = ROOT / "tools" / "hypothesis_ledger.txt"
+
+
+def tag_key(name: str) -> str:
+    """A premise's name as a binder-name key: lowercased, every run of non-alphanumerics one `_`."""
+    return re.sub(r"[^a-z0-9]+", "_", name.lower())
+
+
+def declared_premises(claim) -> set[str]:
+    """The premises a claim declares: its own (`Claim.premises`) and those of the attained rows on it."""
+    return set(claim.premises) | {p.name for key, row in positivity.READINGS.items() if key[2] == claim.name
+                                  for p in row}
+
+
+def read_ledger(path: Path = LEDGER) -> dict[str, int]:
+    """Theorem -> its count of untagged hypotheses the ledger allows."""
+    return {theorem: int(count) for line in path.read_text(encoding="utf-8").splitlines()
+            if line and not line.startswith("#") for theorem, count in [line.split()]}
+
+
+def unmapped_hypotheses(statements, ledger: dict[str, int]) -> list[str]:
+    """Each claim-theorem hypothesis (a `base` one aside) that maps to nothing: an unknown tag prefix or key, an `hp_`
+    key the claim does not declare, and a theorem whose untagged count differs from its ledger count."""
+    out, seen = [], set()
+    for claim in CLAIMS.values():
+        tags = {"hp": {tag_key(name) for name in declared_premises(claim)}, "hd": DEFINITION_TAGS.keys(), "hr": REGULARITY_TAGS.keys(), "hf": FACT_TAGS.keys()}
+        for theorem in claim.theorems():
+            seen.add(theorem)
+            if (shape := statements.get(f"TensorEngine.{theorem}")) is None:
+                out.append(f"{theorem}: not in the dump (a stale dump)")
+                continue
+            untagged = []
+            for kind, binder, _, text in shape[0]:
+                if kind == "base":
+                    continue
+                if (tag := TAG.fullmatch(binder)) is None:
+                    untagged.append(text)
+                elif tag[2] not in tags[tag[1]]:
+                    where = "declared by the claim" if tag[1] == "hp" else "listed"
+                    out.append(f"{theorem}: `{binder}`: {tag[1]}_ key not {where}: {text}")
+            allowed = ledger.get(theorem, 0)
+            if len(untagged) > allowed:
+                out.append(f"{theorem}: {len(untagged)} untagged hypotheses, the ledger allows {allowed}: "
+                           f"{untagged[:3]}")
+            elif len(untagged) < allowed:
+                out.append(f"{theorem}: stale ledger entry {allowed}, {len(untagged)} untagged hypotheses left")
+    out += [f"{theorem}: ledger entry of no claim theorem" for theorem in sorted(ledger.keys() - seen)]
+    return out
 
 
 class Uses(NamedTuple):

@@ -29,20 +29,20 @@ def sum_of_mean_plus_noise_scaling : Prop :=
     Used by: rules.effective_sum_gains (every sum's gain: rules.sum_gains, and primitives.base.weight_gradient at its P_eff) and rules._effective_count (K_eff: aligned, independent or a fraction beta: K_eff = K^beta).
     Read by (generated): rules.effective_sum_gains, rules._effective_count, rules._common_size, primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.linear.Linear.rule_set.backward, primitives.contract.Contract.rule_set.forward, primitives.contract.Contract.rule_set.delta, primitives.contract.Contract.rule_set.backward, primitives.attend.Attend.rule_set.forward, primitives.attend.Attend.rule_set.delta, primitives.attend.Attend.rule_set.backward, primitives.residual.Residual.rule_set.forward, primitives.residual.Residual.rule_set.delta, primitives.delta_rule.DeltaRule.rule_set.forward, primitives.delta_rule.DeltaRule.rule_set.delta, primitives.delta_rule.DeltaRule.rule_set.backward, primitives.shortconv.ShortConv.rule_set.forward, primitives.shortconv.ShortConv.rule_set.delta, primitives.mix.Mix.rule_set.forward, primitives.mix.Mix.rule_set.delta, primitives.mix.Mix.rule_set.backward, primitives.hyper_residual.HyperResidual.rule_set.delta, primitives.hyper_residual.HyperResidual.rule_set.backward, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta, primitives.grouped.Grouped.rule_set.backward, primitives.route.Route.rule_set.delta, primitives.route.Route.rule_set.backward, primitives.pool.Pool.rule_set.forward, primitives.pool.Pool.rule_set.delta, primitives.depth_push.DepthPush.rule_set.forward, primitives.depth_push.DepthPush.rule_set.delta, primitives.depth_read.DepthRead.rule_set.delta, primitives.depth_read.DepthRead.rule_set.param_activation, primitives.position_reduce.PositionReduce.rule_set.forward, primitives.position_reduce.PositionReduce.rule_set.delta, primitives.feature_reduce.FeatureReduce.rule_set.forward, primitives.feature_reduce.FeatureReduce.rule_set.delta, primitives.stream_map.StreamMap.rule_set.delta. -/
 def equicorrelated_sum_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    (K : ℕ) (v c : ℝ) (X : Fin K → Ω → ℝ),
-    (∀ j, MemLp (X j) 2) →
-    ∑ j, ∫ ω, (X j ω) ^ 2 = (K : ℝ) * v →
-    ∑ i, ∑ j, (if i = j then 0 else ∫ ω, X i ω * X j ω) = (K : ℝ) * ((K : ℝ) - 1) * c →
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+    (K : ℕ) (v c : ℝ) (X : Fin K → Ω → ℝ)
+    (hr_memlp_two : ∀ j, MemLp (X j) 2 volume)
+    (hd_second_moment_average : ∑ j, ∫ ω, (X j ω) ^ 2 = (K : ℝ) * v)
+    (hd_off_diagonal_average : ∑ i, ∑ j, (if i = j then 0 else ∫ ω, X i ω * X j ω) = (K : ℝ) * ((K : ℝ) - 1) * c),
     ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2 = (K : ℝ) * v + (K : ℝ) * ((K : ℝ) - 1) * c ∧
     (K : ℝ) * ((K : ℝ) - 1) * c ≤ (K : ℝ) * ((K : ℝ) - 1) * v ∧
-    (0 ≤ c → c ≤ v →
+    (∀ (hp_summed_terms_not_anticorrelated : 0 ≤ c) (hd_correlation_at_most_second_moment : c ≤ v),
       ((K : ℝ) * v + (K : ℝ) ^ 2 * c) / 2 ≤ (K : ℝ) * v + (K : ℝ) * ((K : ℝ) - 1) * c ∧
       (K : ℝ) * v + (K : ℝ) * ((K : ℝ) - 1) * c ≤ (K : ℝ) * v + (K : ℝ) ^ 2 * c) ∧
     (K : ℝ) + (K : ℝ) * ((K : ℝ) - 1) * (K : ℝ) ^ (-(0 : ℝ)) = (K : ℝ) ^ 2 ∧
-    (1 ≤ K →
+    ∀ (hd_at_least_one_term : 1 ≤ K),
       ((K : ℝ) + (K : ℝ) ^ 2 * (K : ℝ) ^ (-(1 : ℝ))) / 2 ≤ (K : ℝ) ∧
-      (K : ℝ) ≤ (K : ℝ) + (K : ℝ) ^ 2 * (K : ℝ) ^ (-(1 : ℝ)))
+      (K : ℝ) ≤ (K : ℝ) + (K : ℝ) ^ 2 * (K : ℝ) ^ (-(1 : ℝ))
 
 /-- Exponent reading of `equicorrelated_sum_identity` (coefficients generated from the engine). -/
 def equicorrelated_sum_scaling : Prop :=
