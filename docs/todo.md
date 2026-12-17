@@ -433,7 +433,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       depth, 296 with depth growing), norm 134 (all at fixed depth; rms with a gain), input not square 68, merge 20,
       drawn readout bias 19, compiles 21. Unrolling blocks or a norm rule alone compiles none: every such graph also
       has residual add, attention or mul. A norm needs scalars in `Prog` (P485 Theorem 3′; F1–F3 open). Counter:
-      a `--knock <premise>` flag on `tools/derivation_certificate.py` (~35 lines).
+      `tools/derivation_certificate.py <graph> --optimizer <o> --knock <premise>` (repeatable). Master 11b66ef6b4,
+      sgd + adam, 24 of 25 graphs (hdit > 5 min): 710 rows lost (sgd 311, adam 399), 578 ≥; mlp2_relu sgd: rows 21
+      (W_h1), 31, 32 (b_h1), 64 (non_lazy W_in); muon / hyperp / ngpt not re-run. Replace the inline re-digests in
+      `tests/test_derivation_certificate.py` with `certificate.rebound`.
     - Moments and scalar maps in `Prog` (landed): `Expr.lit/mom/map`,
       `ScalarMap.rsqrt ε` (ε > 0: x ↦ 1/√(max x 0 + ε)), moment instructions (`Instr.mom`, a `.mom` tape stage),
       `Term.lit/smap` with their regularity, `Prog.plain` (a program with a moment is outside the limit class: "a
