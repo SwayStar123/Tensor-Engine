@@ -81,10 +81,9 @@ lemma yangT_le {Λ : ℝ} {j : ℕ} (hy : ∀ r, yangW U n j r ≤ Λ * U.refocu
   · exact hy r
   · simp
 
-variable (h : Reusable U K)
+variable (h : FreeReusable U K)
 include h
 
-omit [Fintype C] [Nonempty C] in
 lemma measurable_gate (hk : k < K) : Measurable (gate₀ U k) := by
   obtain ⟨A, d, -, hg⟩ := h.gate_osc₀ hk
   exact hg.meas

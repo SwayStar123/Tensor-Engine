@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from ..graph import Dim, Graph, Tensor, parameter_axes
-from ..lipschitz import OpBound
 from ..defn import pointwise, term
 from ..defn import rules as exponents
 from .base import (init_gain, NARROWED, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence,
@@ -136,15 +135,6 @@ class Gain(BaseValue, Primitive):
         return step.constants[0].where(step.constants[0] == 0, float("nan"))
 
     # ----- execution -----------------------------------------------------------------------------------------------
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        (x,) = xs
-        norm = "max" if x.norm == "max" else "rms"            # entrywise products hold in either
-        return OpBound((norm,), (weight,), weight * x.size_in(norm), norm, weight=x.size_in(norm),
-                       also={"max": weight * x.size_in("max")})
-
     def init(self, op, shape, scale, ctx):
         return constant_start(op, shape, scale, ctx)
 

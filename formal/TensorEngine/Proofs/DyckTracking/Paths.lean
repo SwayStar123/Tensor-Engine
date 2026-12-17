@@ -19,6 +19,19 @@ def simplePrefix (K : ℕ) := Set.InjOn (cls U.skeleton.mat U.skeleton.tr) (Set.
 def DyckRegion (K : ℕ) (R : WithTop ℝ) : Set (PosProfile C) :=
   {n | ∀ k < K, ∀ t, ∀ T : Refocusing U k t, ((T.monomial U n : ℝ) : WithTop ℝ) ≤ R}
 
+/-- The equal-width profile has every refocusing monomial one, so it lies in every Dyck region of radius at least
+one. -/
+lemma unit_mem_dyckRegion {R : WithTop ℝ} (hR : 1 ≤ R) :
+    (⟨fun _ => 1, fun _ => one_pos⟩ : PosProfile C) ∈ DyckRegion U K R := by
+  intro k _ t T
+  have he (j : ℕ) : U.edgeRatio j ⟨fun _ => 1, fun _ => one_pos⟩ = 1 := by simp [Usage.edgeRatio]
+  have hw : T.derive.weight U ⟨fun _ => 1, fun _ => one_pos⟩ = 1 :=
+    List.prod_eq_one fun x hx => by
+      obtain ⟨j, -, rfl⟩ := List.mem_map.1 hx
+      exact he j
+  rw [T.monomial_eq, he, hw, one_mul, WithTop.coe_one]
+  exact hR
+
 /-- Weight `s k r` passed to every read of the partner `r` of coordinate `k`. -/
 def transferWith (s : ℕ → ℕ → ℝ) (k j : ℕ) : ℝ :=
   ∑ r ∈ U.partners k, if j ∈ U.reads r then s k r else 0

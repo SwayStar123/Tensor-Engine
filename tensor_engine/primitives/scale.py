@@ -8,7 +8,6 @@ from ..errors import FirstStepRefused, LimitRefusal
 from ..assumptions import MULTIPLIER_SCALE_BOUNDS, Decided, Decision
 from ..exponents import Mono
 from ..graph import Graph, Tensor
-from ..lipschitz import const, factor, scaled
 from ..netsor import Combine, Outside
 from ..defn import rules as exponents
 from ..index_maps import position_map
@@ -176,19 +175,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
 
     def odd_slots(self, op):
         return (0,)                         # linear in x
-
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        k = factor(ctx, op)
-        if "buffer" in op.attrs or "table_value" in op.attrs:
-            # a fixed table multiplies entrywise: by at most max |t| (dividing: 1 / min |t|)
-            import torch
-            table = _table(op, torch.zeros((), dtype=torch.float64), ctx, whole=True).abs()
-            k *= const((1 / table.min() if op.attrs.get("table_divide") else table.max()).item(),
-                       f"{op.output.name}: a fixed table's entries")
-        return scaled(xs[0], k)
 
     def constants(self, op, step):
         c = step.constants[0]

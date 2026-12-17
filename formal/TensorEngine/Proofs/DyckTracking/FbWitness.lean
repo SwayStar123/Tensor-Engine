@@ -36,13 +36,14 @@ lemma norm_prior_le (ℓ : Fin L) (t : Row L) : ‖prior ℓ t‖ ≤ ‖t‖ :=
 
 omit [Fintype C] [Nonempty C] in
 /-- A function of the masked row with a polynomial θ-jet has a θ-jet reading the coordinates of the class. -/
-lemma classJet {l : ℕ} {g g' : Row k → Row l → ℝ} {A : ℝ} {d e : ℕ} (hg : PolyJetBy A d e g) (a : C)
-    (hg' : ∀ u θ, g' u θ = g (U.skeleton.mask a u) θ) :
-    ∃ Γ : Row k → Mask l → Row l → ℝ, (∀ (c : Row l) (r : ℝ), 0 < r → r ≤ 1 → TJet (A * (2 + ‖c‖) ^ e) d c r g' Γ) ∧
+lemma classJet {l : ℕ} {S : Set (Row l)} {g g' : Row k → Row l → ℝ} {A : ℝ} {d e : ℕ} (hg : PolyJetBy A d e S g)
+    (a : C) (hg' : ∀ u θ, g' u θ = g (U.skeleton.mask a u) θ) :
+    ∃ Γ : Row k → Mask l → Row l → ℝ, (∀ (c : Row l) (r : ℝ), 0 < r → r ≤ 1 → Metric.closedBall c r ⊆ S →
+      TJet (A * (2 + ‖c‖) ^ e) d c r g' Γ) ∧
       ∀ u v : Row k, (∀ i : Fin k, i.val ∈ classRead U a k → u i = v i) → Γ u = Γ v := by
-  obtain ⟨Γ, hT⟩ := hg
-  refine ⟨fun u => Γ (keepRow (classRead U a k) u), fun c r hr hr1 => ?_, fun u v huv => ?_⟩
-  · refine (hT c r hr hr1).comp hr.le _ (measurable_keepRow _) (norm_keepRow_le _) fun u => funext fun θ => ?_
+  obtain ⟨-, Γ, hT⟩ := hg
+  refine ⟨fun u => Γ (keepRow (classRead U a k) u), fun c r hr hr1 hc => ?_, fun u v huv => ?_⟩
+  · refine (hT c r hr hr1 hc).comp hr.le _ (measurable_keepRow _) (norm_keepRow_le _) fun u => funext fun θ => ?_
     rw [hg' u θ, mask_eq_keepRow]
   · refine congrArg Γ (funext fun i => ?_)
     by_cases hi : i.val ∈ classRead U a k
@@ -58,7 +59,8 @@ omit [Fintype C] [Nonempty C] in
 /-- The cube jets of a polynomial θ-jet of a function of the masked row, with the box centred at `cen`, are controlled
 parametrised oscillations reading the class. -/
 lemma pulled_class_posc (hJ : D.Jets K) {l : ℕ} {ι' : Fin l → Fin p} (hι : StrictMono ι') {cen : ι → Row l}
-    {g g' : Row k → Row l → ℝ} {A : ℝ} {d e : ℕ} (hg : PolyJetBy A d e g) (a : C)
+    {S : Set (Row l)} (hB : ∀ m, Metric.closedBall (cen m) (D.rθ m) ⊆ S)
+    {g g' : Row k → Row l → ℝ} {A : ℝ} {d e : ℕ} (hg : PolyJetBy A d e S g) (a : C)
     (hg' : ∀ u θ, g' u θ = g (U.skeleton.mask a u) θ) :
     ∃ Γ : Row k → Mask l → Row l → ℝ,
       (∀ m, POsc (2 ^ l * (A * (2 + ‖cen m‖) ^ e) * 2) d (fun _ j => if j ∈ classRead U a k then 1 else 0)
@@ -67,10 +69,11 @@ lemma pulled_class_posc (hJ : D.Jets K) {l : ℕ} {ι' : Fin l → Fin p} (hι :
         g' u fun i => cen m i + D.rθ m * (2 * z (ι' i) - 1) := by
   obtain ⟨Γ, hT, hS⟩ := classJet hg a hg'
   refine ⟨Γ, fun m => ?_, fun m u z => ?_⟩
-  · exact (hT (cen m) (D.rθ m) (hJ.rad m).1 (hJ.rad m).2).posc_pull hι (hJ.rad m).1.le (hJ.rad m).2 hS
+  · exact (hT (cen m) (D.rθ m) (hJ.boxes.pos m).1 (hJ.boxes.pos m).2 (hB m)).posc_pull hι
+      (hJ.boxes.pos m).1.le (hJ.boxes.pos m).2 hS
   · have h0 : (univ.filter fun i : Fin l => base l i = true).card = 0 := by simp [base]
     rw [pullJ_base, cubeJ, h0, pow_zero, one_mul]
-    exact congrFun ((hT (cen m) (D.rθ m) (hJ.rad m).1 (hJ.rad m).2).at_base u) _
+    exact congrFun ((hT (cen m) (D.rθ m) (hJ.boxes.pos m).1 (hJ.boxes.pos m).2 (hB m)).at_base u) _
 
 /-- Parametrised tests reading the class `a` with weights `w` and constants bounded by `Bv ρ^cv` have slot chains of
 common constants through which they are close at matching parameters. -/
@@ -91,7 +94,7 @@ theorem exists_slot_of_posc (hJ : D.Jets K) (hθ : ∀ j < K, Ctl D.ρ fun m => 
   rwa [show Bv * D.ρ m ^ cv * B * D.ρ m ^ c = Bv * B * D.ρ m ^ (cv + c) by ring] at this
 
 /-- The slot of the function of a moment scalar at its own step: the parametrised test `ψ` of the cube through the
-θ-jet of `moment_jet`. -/
+θ-jet of the moment on the boxes. -/
 theorem moment_slot (hF : D.Fitted K) (h1 : ∀ m, 1 ≤ D.ρ m) (hρ : ∀ m, size U K (N m) ≤ D.ρ m)
     (H : Population U N D.ρ K) {ℓ : Fin L} (hℓ : U.skeleton.time ℓ = k) (hk : k ≤ K) :
     ∃ (S : Slot U p D.ρ (U.skeleton.momentClass ℓ) k) (Bc : ℝ) (cc : ℕ), 0 ≤ Bc ∧
@@ -103,9 +106,9 @@ theorem moment_slot (hF : D.Fitted K) (h1 : ∀ m, 1 ≤ D.ρ m) (hρ : ∀ m, s
   cases hs : U.skeleton.scalar ℓ with
   | map Φ => exact ⟨Slot.zero U p D.ρ _ _, 0, 0, le_rfl, fun ψ h => by cases h⟩
   | moment ψ =>
-    obtain ⟨A, d, e, hψ⟩ := hF.adm.moment_jet ℓ ψ hs
+    obtain ⟨Sψ, ⟨A, d, e, hψ⟩, hBψ⟩ := hF.jets.boxes.moments ℓ ψ hs
     obtain ⟨Γ, hP, hv⟩ := D.pulled_class_posc hF.jets (ι' := fun i => D.κθ (Fin.castLT i (i.isLt.trans ℓ.isLt)))
-      (fun _ _ hab => hF.jets.mono hab) (cen := fun m => prior ℓ (thetaStar U (N m) (U.skeleton.time ℓ)))
+      (fun _ _ hab => hF.jets.mono hab) (cen := fun m => prior ℓ (thetaStar U (N m) (U.skeleton.time ℓ))) hBψ
       (g := fun u θ => ψ (u, θ)) (g' := fun u θ => ψ (U.skeleton.mask (U.skeleton.momentClass ℓ) u, θ)) hψ
       (U.skeleton.momentClass ℓ) fun _ _ => rfl
     have hc : Ctl D.ρ fun m => ‖prior ℓ (thetaStar U (N m) (U.skeleton.time ℓ))‖ :=
@@ -129,8 +132,9 @@ theorem moment_slot (hF : D.Fitted K) (h1 : ∀ m, 1 ≤ D.ρ m) (hρ : ∀ m, s
 /-- The slot of an observable with polynomial θ-jet envelope `(A, d, e)` reading the class of the end: common
 constants for all of them. -/
 theorem observable_slot (hF : D.Fitted K) (h1 : ∀ m, 1 ≤ D.ρ m) (hρ : ∀ m, size U K (N m) ≤ D.ρ m)
-    (H : Population U N D.ρ K) (A : ℝ) (d e : ℕ) :
-    ∃ (b : SlotBounds) (Bc : ℝ) (cc : ℕ), 0 ≤ Bc ∧ ∀ {f : Row K → Row L → ℝ}, PolyJetBy A d e f →
+    (H : Population U N D.ρ K) {S₀ : Set (Row L)} (hS₀ : ∀ m, Metric.closedBall (thetaStar U (N m) K) (D.rθ m) ⊆ S₀)
+    (A : ℝ) (d e : ℕ) :
+    ∃ (b : SlotBounds) (Bc : ℝ) (cc : ℕ), 0 ≤ Bc ∧ ∀ {f : Row K → Row L → ℝ}, PolyJetBy A d e S₀ f →
       (∀ θ, Reads U D.cls fun u => f u θ) →
       ∃ (S : Slot U p D.ρ D.cls K), S.toSlotBounds = b ∧ ∃ F : ι → Row K → Jet p,
         (∀ m u z, F m u (base p) z = f u (D.thz K m z)) ∧
@@ -142,7 +146,7 @@ theorem observable_slot (hF : D.Fitted K) (h1 : ∀ m, 1 ≤ D.ρ m) (hρ : ∀ 
     (w := fun j => if j ∈ classRead U D.cls K then 1 else 0) (fun j _ hj => classRead_weight hj)
   refine ⟨b, Bc, cc, h0, fun {f} hfJ hfR => ?_⟩
   obtain ⟨Γ, hP, hv⟩ := D.pulled_class_posc hF.jets (ι' := D.κθ) hF.jets.mono
-    (cen := fun m => thetaStar U (N m) K) hfJ D.cls (g' := f) fun u θ => ((hfR θ).mask u).symm
+    (cen := fun m => thetaStar U (N m) K) hS₀ hfJ D.cls (g' := f) fun u θ => ((hfR θ).mask u).symm
   obtain ⟨S, hSb, hS⟩ := hS (fun m => by simpa only [mul_assoc, mul_comm, mul_left_comm] using hVb m) hP
   exact ⟨S, hSb, fun m u => pullJ _ (cubeJ _ (D.rθ m) (Γ u)), hv, hS⟩
 
@@ -163,9 +167,10 @@ def SlotSpec (K : ℕ) (R : WithTop ℝ) (k : ℕ) (f : Row K → Row L → ℝ)
 /-- Slots of every step exist for the tests of the scalars and for every observable under a polynomial θ-jet envelope,
 with constants independent of the observable. -/
 theorem exists_slots (hF : D.Fitted K) (h1 : ∀ m, 1 ≤ D.ρ m) (hρ : ∀ m, size U K (N m) ≤ D.ρ m)
-    (H : Population U N D.ρ K) (A : ℝ) (d e : ℕ) (k : ℕ) :
+    (H : Population U N D.ρ K) {S₀ : Set (Row L)} (hS₀ : ∀ m, Metric.closedBall (thetaStar U (N m) K) (D.rθ m) ⊆ S₀)
+    (A : ℝ) (d e : ℕ) (k : ℕ) :
     ∃ (b : Fin (L + 1) → SlotBounds) (Bc : Fin (L + 1) → ℝ) (cc : Fin (L + 1) → ℕ), (∀ x, 0 ≤ Bc x) ∧
-      ∀ {f : Row K → Row L → ℝ}, PolyJetBy A d e f → (∀ θ, Reads U D.cls fun u => f u θ) →
+      ∀ {f : Row K → Row L → ℝ}, PolyJetBy A d e S₀ f → (∀ θ, Reads U D.cls fun u => f u θ) →
         ∃ S : Slots U p D.ρ D.cls k, (∀ x, (S x).toSlotBounds = b x) ∧ D.SlotSpec K R k f S Bc cc := by
   have hm : ∀ ℓ : Fin L, ∃ (S : Slot U p D.ρ (slotClass U D.cls k ℓ.castSucc) k) (Bc : ℝ) (cc : ℕ), 0 ≤ Bc ∧
       ∀ (hℓ : U.skeleton.time ℓ = k), k ≤ K → ∀ ψ, U.skeleton.scalar ℓ = .moment ψ → ∃ F : ι → Row k → Jet p,
@@ -181,13 +186,13 @@ theorem exists_slots (hF : D.Fitted K) (h1 : ∀ m, 1 ≤ D.ρ m) (hρ : ∀ m, 
       exact hT m
     · exact ⟨Slot.zero U p D.ρ _ k, 0, 0, le_rfl, fun hℓ hk => absurd ⟨hℓ, hk⟩ hh⟩
   choose Sm Bm cm h0m hSm using hm
-  have hl : ∃ (bl : SlotBounds) (Bl : ℝ) (cl : ℕ), 0 ≤ Bl ∧ ∀ {f : Row K → Row L → ℝ}, PolyJetBy A d e f →
+  have hl : ∃ (bl : SlotBounds) (Bl : ℝ) (cl : ℕ), 0 ≤ Bl ∧ ∀ {f : Row K → Row L → ℝ}, PolyJetBy A d e S₀ f →
       (∀ θ, Reads U D.cls fun u => f u θ) → ∃ S : Slot U p D.ρ D.cls k, S.toSlotBounds = bl ∧
         ∀ hkK : k = K, ∃ F : ι → Row k → Jet p, (∀ m u z, F m u (base p) z = f (hkK ▸ u) (D.thz k m z)) ∧
           ∀ m, SlotTest K R D m D.cls k (S.G m) (F m) (Bl * D.ρ m ^ cl) := by
     by_cases hkK : k = K
     · subst hkK
-      obtain ⟨bl, Bc, cc, h0, hS⟩ := D.observable_slot (R := R) hF h1 hρ H A d e
+      obtain ⟨bl, Bc, cc, h0, hS⟩ := D.observable_slot (R := R) hF h1 hρ H hS₀ A d e
       exact ⟨bl, Bc, cc, h0, fun hf hr => by
         obtain ⟨S, hb, F, hv, hT⟩ := hS hf hr
         exact ⟨S, hb, fun _ => ⟨F, hv, hT⟩⟩⟩
@@ -259,21 +264,22 @@ polynomial θ-jet envelope: the slope-cube constants, the chain constants and th
 observable and the chains of an observable have the fixed constants. They are the witness of the hypotheses of
 `fb_good_error`, for the same `D.withB B c` that the induction consumes. -/
 theorem exists_fb_chains (hF : D.Fitted K) (h1 : ∀ m, 1 ≤ D.ρ m) (hρ : ∀ m, size U K (N m) ≤ D.ρ m)
-    (H : Population U N D.ρ K) (hbr : ∀ j < K, Branched U N D.ρ j) (A : ℝ) (d e : ℕ) :
+    (H : Population U N D.ρ K) (hbr : ∀ j < K, Branched U N D.ρ j) {S₀ : Set (Row L)}
+    (hS₀ : ∀ m, Metric.closedBall (thetaStar U (N m) K) (D.rθ m) ⊆ S₀) (A : ℝ) (d e : ℕ) :
     ∃ (B : ℕ → ℝ) (c : ℕ → ℕ) (σ : Fin (K + 1) → PkgBounds L) (Cm : Fin L → ℝ) (cm : Fin L → ℕ) (Mf : ℝ) (cf : ℕ),
-      (∀ j, 0 < B j) ∧ ∀ {f : Row K → Row L → ℝ}, PolyJetBy A d e f → (∀ θ, Reads U D.cls fun u => f u θ) →
+      (∀ j, 0 < B j) ∧ ∀ {f : Row K → Row L → ℝ}, PolyJetBy A d e S₀ f → (∀ θ, Reads U D.cls fun u => f u θ) →
         ∃ ch : Chains (D.withB B c) K R, ch.bounds = σ ∧ ∀ ix, MomentSlot K R (D.withB B c) ch ix Cm cm ∧
           ObservableSlot K R (D.withB B c) ch ix f Mf cf := by
   have hS : ∀ (k : ℕ) (B : ℕ → ℝ) (c : ℕ → ℕ), ∃ (b : Fin (L + 1) → SlotBounds) (Bc : Fin (L + 1) → ℝ)
       (cc : Fin (L + 1) → ℕ), (∀ j, 0 < B j) → (∀ x, 0 ≤ Bc x) ∧ ∀ {f : Row K → Row L → ℝ},
-        PolyJetBy A d e f → (∀ θ, Reads U D.cls fun u => f u θ) → ∃ S : Slots U p D.ρ D.cls k,
+        PolyJetBy A d e S₀ f → (∀ θ, Reads U D.cls fun u => f u θ) → ∃ S : Slots U p D.ρ D.cls k,
           (∀ x, (S x).toSlotBounds = b x) ∧ (D.withB B c).SlotSpec K R k f S Bc cc := fun k B c => by
     by_cases hB : ∀ j, 0 < B j
-    · obtain ⟨b, Bc, cc, h0, hs⟩ := (D.withB B c).exists_slots (R := R) (hF.withB c hB) h1 hρ H A d e k
+    · obtain ⟨b, Bc, cc, h0, hs⟩ := (D.withB B c).exists_slots (R := R) (hF.withB c hB) h1 hρ H hS₀ A d e k
       exact ⟨b, Bc, cc, fun _ => ⟨h0, hs⟩⟩
     · exact ⟨fun _ => (Slot.zero U p D.ρ D.cls k).toSlotBounds, 0, 0, fun h => absurd h hB⟩
   choose bs Bc cc hsl using hS
-  obtain ⟨B, c, hB, σ, hch⟩ := exists_chains D (R := R) hF.jets hF.adm hF.link h1 hρ H hbr hF.kap hF.kap' hF.kapkap'
+  obtain ⟨B, c, hB, σ, hch⟩ := exists_chains D (R := R) hF.jets hF.adm hF.maps hF.link h1 hρ H hbr hF.kap hF.kap' hF.kapkap'
     (fun B c k x => bs k (cutB B k) (cutc c k) x) fun B B' c c' k h => by
       obtain ⟨e1, e2⟩ := cut_congr h
       simp only [e1, e2]

@@ -51,6 +51,8 @@ SCORE_GRADIENT_ROWS = (("attend", "backward", "attend_backward_probs", 0, "in0: 
                        ("contract", "backward", "contract_backward_queries", 0, "in1: factor+g+x0"))
 BIAS_UPDATE = ("bias", "delta", "add_bound", 1, "mu")      # a bias's own update term: conditional (a sum's tie)
 SILU_CHANGE = ("act", "delta", "act_lipschitz", 0, "silu: dx0")     # silu's change: its Lipschitz bound, upper_only
+# an aligned (SGD) update's grown part acting on its layer's input's change: upper_only
+ALIGNED_ON_CHANGE = ("linear", "delta", "aligned_update_action", 0, "dx0+factor+gain+grown")
 
 
 def _exempt(monkeypatch, *keys):
@@ -121,11 +123,11 @@ def _listed(d, family: str) -> tuple[set[str], set[str]]:
 # none, so every member is named open). Every change but the embedding lookup's own passes an upper-only term
 # (`attainment.Unattained`: an activation's Lipschitz bound, W's init on a change, a product's ties, attention's
 # backward mean terms); in the readout stack the stream's start is a readout of the outer level
-# deep_transformer's norms, scores, probs and merge reach their natural scale through their witnessed change (a tie under
-# a max read at its witnessed member, `bound_types.typed_run`): uncancelled, not open; ln_attn's own gain update beside
-# the stream it reads, whose writes' sum witnesses no lower bound (`solve._accumulation_checked`), likewise
-LEFT_OPEN = {"deep_transformer": ({"W_down", "W_k", "W_o", "W_q", "W_up", "W_v", "act", "attn", "unembed"},
-                                  {"k_norm", "ln_attn", "ln_f", "ln_mlp", "merge", "probs", "q_norm", "scores"}, None),
+# deep_transformer's q / k norms keep no attained change role (`Unattained.gaps`: no rms_norm_output delta row is
+# attained), so they and what reads them (scores, probs, merge) are named open; ln_attn's own gain update beside the
+# stream it reads, whose writes' sum witnesses no lower bound (`solve._accumulation_checked`), is uncancelled
+LEFT_OPEN = {"deep_transformer": ({"W_down", "W_k", "W_o", "W_q", "W_up", "W_v", "act", "attn", "k_norm", "merge",
+                                   "probs", "q_norm", "scores", "unembed"}, {"ln_attn", "ln_f", "ln_mlp"}, None),
              "readout_stack": ({"W_a", "W_out", "gelu(mid.up)", "merge", "mid.norm", "mid.up", "split"},
                                {"mid.down", "tanh(W_a)", "tanh(split)"}, {"split (read by tanh(split))"})}
 # the members whose uncancelled change is a stream's start change beside its summed writes (the readout stack's stream
@@ -321,7 +323,9 @@ def test_an_evaluated_parameterization_reports_degenerate_reads(monkeypatch):
     attained Theta(1) update makes them nondegenerate). W_h1's input silu(h0) vanishes at init and its Theta(1) change
     is only silu's Lipschitz bound (`SILU_CHANGE`): W_h1's attained change, its update on that vanishing init, stays
     below Theta(1), so its read is unknown and fails the desideratum at its attained scale; with that row exempted it
-    is nondegenerate."""
+    is nondegenerate. The layers' grown parts are read attained on their input's change (`ALIGNED_ON_CHANGE`) to
+    isolate silu's row."""
+    _exempt(monkeypatch, ALIGNED_ON_CHANGE)
     g = mlp(depth=2, biases=False, act="silu")
     small = {name: ParamScales(sigma=-p.fan_in / 2 - Mono.of(width=1), mu=-p.fan_in - Mono.of(width=1))
              for name, p in g.params.items()}

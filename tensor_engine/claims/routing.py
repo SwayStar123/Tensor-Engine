@@ -441,7 +441,7 @@ _ROUTE_WEIGHTS = ("upper_only: the weights' part along the output gradient at th
                   "term: attained up to constants by the router's own per-position descent step (route_weights_split's "
                   "Gaussian moments); a router update summed over positions is read through the same exponent, "
                   "stated (`summed router update`; a toy layer measures it far below: findings 2026-10-31)")
-_TIES = "upper_only: product terms of a change can cancel (ties)"
+_TIES = TIES_CONDITIONAL
 _POSITIONS = ("upper_only: routed_effective_positions proves only the selected-position count M's law; the effective "
               "count P_eff = Theta(M) (Gaussian positions) is stated (routed sign coherence) and enters negatively")
 _OWN = "exact: given uncorrelated members' own changes"

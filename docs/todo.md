@@ -35,14 +35,18 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
 - **R10 Calculus engine (owner, 2026-12-11).** Move per-case code and proofs into calculi proved once (CLAUDE.md
   "Calculus first"); each stage deletes what it replaces, tests included. Research: `origin/pro-answers:results/research/`.
-  - **Term value semantics (lead sms0kc; group 1 landed, build against this).** `Core/TermEval.lean`: `Valued` = `Term` + per-node `Val` (leaf source
+  - **Term value semantics (lead sms0kc; groups 1-2 landed, build against this).** `Core/TermEval.lean`: `Valued` = `Term` + per-node `Val` (leaf source
     `param`/`factor`/`buffer`/`lit q`, reduction `how`); `Env α` (label extents, inputs, supplied leaves, draws);
     `Valued.eval env : Tensor α` (`Tensor α := Coord → α`, a node reads only its labels), `cotangents env dy`,
     `vjpInput env dy i`, `vjpLeaf env dy n`; `evaluable` decides coverage. Generic over `Num α`: Float
     (`primcheck_term`, differential against `defn/run.py`) and ℝ (`Proofs/Core/TermEval.lean`: `vjp` is the derivative
-    where every `co` is differentiable). Groups: (1) input, leaf, draw, stop, ein, co, red sum/mean; (2) move, table,
-    pred, red max/prod; then the term on each certificate op line, then `compileTerm`. Out: sel (a data-dependent
-    support), fold/rec along a growing axis, opaque, masked (−∞ is not a real).
+    at every live node's differentiable point). Landed: input, leaf, draw, stop, ein, co, red sum/mean/max, move
+    (copy, pick, slice, gather, roll, zero-padded affine, radix), pred, 1-axis tables (872 of 1,060 corpus ops checked).
+    Next: the term on each certificate op line, `compileTerm` (`te-d2`). Out (TermEval header): sel, fold/rec along a
+    growing axis, opaque, masked (−∞ is not a real), cat, multi-axis tables, red prod, fns without a scalar.
+    - `Smooth` is stronger than needed: a max over a broadcast label, or relu/abs/max at a `fixed` kink, ties everywhere.
+    - `where` sends a NaN condition to its else branch (torch: then); a 1-axis table read out of range is 0 (torch
+      raises); the `_tied` hand case does not pin zeros on the `abs` branch.
     - `cl-136-r3-norms`' `DTerm` (`Core/NetsorTerm`, `defn/netsor_row.py`, the certificate's `dt`) is a second term
       language with its own VJP: retire it once `compileTerm` reads `Valued`.
     - `primcheck_term`'s `valuesWith` tabulation equals the proved identity instance by a prose argument (`nodeOk`
@@ -61,6 +65,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       or the core, not in a wrapper override.
     - Offset/scale recorded tables of lower rank fall to the "buffer" encoding: confirm its precision or fix it.
     - `fold._stated` and `normalise._stated` key on attr names, not on term structure.
+    - `laws.Projection.apply` reads a pretrained weight at fresh-init std (`defn/laws.py`) while `laws._entry` refuses
+      a pretrained bias: a pretrained matrix needs the same refusal.
+    - `laws._polynomial` reads two inputs that are one graph tensor (`mul(x, x)`) as independent: RMS 1, not
+      sqrt(3) for a Gaussian x (as the deleted `Mul.predict` did). Graph-level dependence needs a refusal or a law.
+    - `laws._polynomial` tests a unit coefficient as `Fraction(c) == 1` only to pass code_check's float-equality rule:
+      let the rule accept an exact guard, or decide the identity structurally (a draw whose eval law is constant one).
+    - `solve.eps_sized_for` shares `crossovers` with its input, so `size_eps` writes another optimizer's crossovers into
+      the caller's derivation: copy it, and have `export_rules` read every field (factors, scales too) from the copy.
+    - `defn/scalar._dtype` raises a bare StopIteration on an unknown precision: refuse it where precision enters.
     - Port `residual` and `stream_map` onto the Fold term (their rules derived from it, replacing their hand-written
       RuleSets) in the group that ports them.
     - Cases the derivation must get right (input; shipped; correct):
@@ -168,10 +181,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   Structure fields (`research/defn_groups.md` step 6): each is a decider on `GOp` (`Core/CertData.lean`) from the op
   line's term scalar program (`prog`, `ScalarApi.guarded`) and the graph's declared init (`law`, `mapped`), returning
   the field's old type with a `*_spec` lemma; consumers read `g.field`. Done: `zero` (`GOp.decideZero`, the jet swept
-  over the ops) and `passes` (`Scalar.atInit`'s copy pass; without a term, the `Gen.forwardRules` pass, trusted on the
-  emitted `kind`). An op without a term keeps the sent `zero`. Each decided field's Python decider and emitted field
-  go in the same change. Next on the same wire: `live`, `sums`, `odd`, `carry`; `addends` (still reads `adds_param`,
-  which keeps bias and score_bias on the hook allowlist).
+  over the ops), `passes` (`Scalar.atInit`'s copy pass; without a term, the `Gen.forwardRules` pass, trusted on the
+  emitted `kind`) and `sends` / `live` (`decideLives`: the jet's tangent slots, `Scalar.liveSlots`, reached from the
+  loss). An op without a term keeps the sent field. Each decided field's Python decider and emitted field go in the same
+  change. Next on the same wire: `sums`, `odd`, `carry`; `addends` (still reads `adds_param`, which keeps bias and
+  score_bias on the hook allowlist).
+  Open on `sends`/`live`: every consumer reads `true`, which is a may-reach trusted as reach (the jet proves only dead
+  slots): it rests on a complete `ign` / `cut` (the loss's invariances, `onset.loss_ignored`, `Invariances.null_uses`:
+  gpt's key biases; `flat_at`: pool, depth_read; a detached use, not in the term). A cancellation neither sees (a
+  one-slot softmax or `x - copy(x)` without a `flat_at`) gives `true` on a zero gradient. Also: a lemma tying `parse`
+  to `decideLives (decideZeros ..)`; `bound_types` and `solve`'s attainment (`backward_cuts(op)[0]`) ignore input
+  flats; retire `gradient_reach` for term ops or keep a boundary check against the core; `CertData` field comments
+  for `sends`/`live` still read as proved reach; `reached` ignores ops fed only through `reads`; must-reach from the
+  term is question P493 (`pro-answers`).
   Open on `zero`/`passes`: `zeroFallback` should sweep once with no stream held, not set every term's zero false;
   `measurable.carry_slots`, `affine_lineage` and `_passes_at_init` still read `adds_param`, not the core's pass; two
   "parameter zero at init" readings (`provenance.zero_at_init`, the cert's `law`) can disagree;
@@ -232,14 +254,22 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   first two and support sufficiency). The sharp width region is settled on paper (P479): ∪_R {max_T M_T ≤ R} is exactly
   the region of uniform tracking with tight centres, under arbitrary reuse (two-step SGD included). Lean has the two-use
   slice, Theorem 1 (via the uniform rate, Theorem 1'), Lemma 2* and Corollary 2*(1) (reuse populations), and Theorem 3
-  on D_R (`dyck_feedback_rate`: under `Admissible` and `Dich`, fixed-ε every-order tracking of the average and of θ̂,
-  with P479 Theorem 1 as its L = 0 corollary), through S8 (θ-general core, scalar errors in program order, the
+  on D_R (`dyck_feedback_rate`: under `Admissible`, `LocalJets` (regular mixed-derivative θ-jets with polynomial
+  envelopes near the centres of steps k..K only), `Dich` and `MapsCont`, fixed-ε every-order tracking of the average and
+  of θ̂, with P479 Theorem 1 as its L = 0 corollary), through S8 (θ-general core, scalar errors in program order, the
   probability of `Chk`, Theorem 3′ of size/r: `fb_rate_core`, `dyck_rate_uniform`, `dyck_rate_subpoly`, witnessed at L =
   1 by `rms_usage_witness`) and S10 (the dichotomy `Dich` on D_R: `pivot_zero_of_inactive`, `pivot_floor_of_active`,
   general-L `region_size`, `inactive_radius_of_dich`; `dich_of_zero_iff`, witnessed at L = 1 by `rms_dich`), and
   Corollary 2*(2) (P486: positive pivots at one profile ⇔ at every profile ⇔ `GateIndep`; `reuse_region`, one pivot and
-  Gram floor on D_R; `li_witness`, `li_fails_witness`). Next: Theorem 3 with merely continuous maps and local jets
-  (P484's full hypotheses; `Sched` with a modulus); a Dich witness with a θ-dependent zero set (every current instance
+  Gram floor on D_R; `li_witness`, `li_fails_witness`); the local-jet witness `exp_usage_witness` has a gate that is no
+  global jet. Refactor: define `Jetted` as `∃ r, JetBoxes` (needs a finite minimum of radii over gates, moments and
+  steps in `LocalJets.jetted`) and delete its parallel `of_univ` and interior-form lemmas; replace the
+  `PolyMaps U ∨ ρ bounded` disjunction by one `Ctl ρ ‖x‖ ⇒ Ctl ρ |Φ x|` premise and pass populations down from the
+  top caller (drops `hg` from five declarations and `Fitted.maps`). `sqrtUsage` witness: a gate reading the map, and a map discontinuous away from its centre (needs
+  the moment's population value). Review leftovers: `;` lines in SqrtWitness, stale MapCont/FbCont headers, lines
+  over 120 in MapCont/SqrtWitness; `unit_mem_dyckRegion` for every constant width (so `exp_usage_witness` states
+  arbitrarily wide profiles in D_R); claim wording in `dyck_local_jet_witness` ("fluctuates" is informal; "all-ones
+  profile") and `dyck_feedback_witness` ("the family of all profiles"); claim lines over 120. A Dich witness with a θ-dependent zero set (every current instance
   has Dich = Branched), and claims for the S10 results; Netsor norms as feedback slots
   (`research/netsor_norm_feedback.md`); the order in R of the reuse floor and Cor 2*(3) (zero pivots under reuse);
   P479's converses, Theorem 4 and the refocusing combinatorics are in progress.
@@ -310,6 +340,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       learning rates (`plain` is descent), which give it (`rateNondeg_of_sign`). The certificate carries no learning
       rate, so `trainCheck` cannot refuse ascent: only `end_to_end`'s hypotheses exclude it, nothing enforces it. Nothing in
       Lean ties `xfOf = .plain` to the sign of `Model.stepAt` (descent is a modelling convention). `TrainNoKink` has no decider.
+    - P488 (relu no-atom; lead sms0kc): `NetsorCellLead` (cell leads, no atom, equivalence to Lebesgue) and `NetsorGate`
+      (support-based `Omits`, readout/hidden key disjointness, step-0 no atom and gate, the zero-pivot repeat with c = 1)
+      landed; `Tape.phiPB` no longer needs NoKink. Next: drop the now-unused trained `hnk` from `pb_trained_coord`,
+      `g1_lead`, `evT_meas` and their callers; the rooted Gaussian check, Lemma 4 and the forward induction; zero-law biases.
     - Step-1 backward positivity for relu and silu (`GateOpen`, `step1_gram_pos`): believed a missing proof, not a gap.
       Where the step-1 pre-activation has a fresh Gaussian coordinate (`fwd1_pivot`, needs a backward use) or is a multiple
       of its Gaussian init use (`zG_repeat`), its law has full support and no atom, so relu' > 0, silu' ≠ 0 on a
@@ -483,12 +517,22 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Narrow after R0 closes those blockers and the frontier graphs carry certificates.
   - **O38 No new per-kind hooks.** 42 kinds override 30+ hooks; `primitives/` +42% (16.6k -> 23.6k). A check refusing
     new hook names; per-kind logic goes into the Defn.
+    Open (H1 lipschitz, `defn.lipschitz`): act's nonpositive regime is imported from `primitives.act` (move it to
+    activations / assumptions); certify's `ranges` key on `attrs["fn"]`, the bound on `executed(op)`; entrywise kinds
+    lost packed-feature layouts to `_placed`; the `own` bookkeeping (when a max bound reaches `OpBound.also`).
+    Lipschitz re-review: `param` ignores the use's slice (sound while every read goes through the matching crop: refuse
+    otherwise); `crop`'s "sign" branch should require no slice; a kind with no rule, no term and no conformance case
+    crashes `certify` (NotImplementedError) untested.
     Fixed-table statistics in `laws._polynomial` (fails `test_every_primitive_defines_the_required_rules[scale]`
     since predict moved to the term): exact for a table times an input of equal per-coordinate variance, wrong
     after an upstream table (x t / t read as independent: 7.0 vs 3.94 measured) or beside an input's mean (an
     offset's cross term); needs a per-coordinate variance profile and a mean in `Law`.
     Open (H1 gradient_order): `diff.tangent` seeds piecewise-constant `Co` (comparisons, sign, round) and one-hot ids
     as differentiable, so `gradient_order` reads 1 there (pre-existing).
+    Open (H1 normaliser rule, `defn.lipschitz._Walk.normalised`): the floor branch and max/l1 at a floor are untested;
+    `_normalisers` counts refused matches too (conservative); a bare `u/sqrt(s)` reaching `normalise.applies` raises
+    KeyError on `attrs["over"]` for a non-norm kind; the normalised residual lost its layout guard (term vs executor's
+    trailing axes; unreachable untraced); `structure.core` should move to the Lean core once `Core/Term` has `Red`.
     `term._walk` omits `Red.first` (a masked max's eligibility mask; pre-existing).
     `sum_rule`'s base parameter site (`accumulate.unmodeled`), open: plain `Ein` adjoints are refused (decide when
     linear ports); whether an overcount of the graph's uses is conservative for `precision.accumulation` and
@@ -498,6 +542,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (now inexact as row coefficients) lost their block means: roles needs its own expectation reading.
     A draw's mean or an added noise reads exact only while the noise ratio r stays o(sqrt n): not checked for a
     growing r. `OwnExponents.blocks` reads the op's `stream`/`depth` attrs: a future Fold without them would crash.
+    Open (H1 trace, `defn.surface`): the builder conventions it calls (`builder.g.<kind>`, `name`, `zero_init`) are
+    an implicit contract; `_check_param` reads a dim no build sized at its base size (conservative: refuses); `surface`
+    is annotation-only with a getattr default (a `None` default would make it an allowlisted hook per kind).
     - `scalar.affine` follow-ups: `absorption.py`'s FEATURES invariance reads bit 1 (`affine`); check whether a
       broadcast parameter beside an axis-labelled table needs `parameter_jacobian`. `copies.centered`'s `dev - out_scale`
       proxy misses a copy-constant output with a varying Jacobian (`mix`, `hyper_residual`); hoist its per-axis
@@ -1290,6 +1337,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   arguments, laxer on `.saturate` and other unrouted leaves. Export the roles the replay keeps per call from the core
   and keep exactly those (nothing without the core), giving back the stated non-lazy members (findings_log 2026-12-14
   "The attained re-run").
+- **A routed sign update's own action is never attained.** Its `routed_effective_positions` rows (`claims.routing`
+  `_POSITIONS`) are upper_only, so under Adam a router's change drops (`tests/test_piecewise.py`'s routed block), though
+  `ROUTED_SIGN_COHERENCE` states P_eff = Theta(M) both ways: make them conditional on it, as
+  `positivity.OWN_UPDATE_READINGS`, if the count's upper bound is all the lower bound needs.
 - **Attend's init moment: two dependences** (failing tests on branch `claude/k3-attend-init-moment-tests`, not merged:
   `known_misses` only shrinks). Keys and values of one fixed-rank source at a fixed sequence (K3's MLA): attend's ms
   0.18 against 0.13 at K3's widths; the test's (rank 16, T = 64, 6 seeds) 0.577 against 0.553 (band 0.013). Record the
@@ -1335,8 +1386,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - #330: a keymask hiding a self-contraction's diagonal.
   - #319: Muon capture entails attained step magnitude.
   - #328: base betas and eps on the optimizer.
-  - #326: EXACT claims' upper-only rows; sde, rounding and lerp premises.
-  - #262, #274, #278, #292, #310, #327: O6 claim credit.
+  - #326 rest: its sde premise (its rounding and lerp premises and part of its row typing landed: O6 audit).
   - #314: Lean forward split.
   - #315: routed first step.
   - #320: clamped L2 first step, per-use refusals.
@@ -1390,20 +1440,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **Passthrough rows.** Terms built from the inputs alone (source `passthrough`: residual / depth_push ties,
     unfold, scan `prod`, spatial_transform, lerp backward, zero, hyper_residual forward) are untyped: `typed_run` tags
     claim readings only. A stream's accumulation is typed (`solve._accumulation_checked`); the rest is open (#507).
-  - **Type the 386 upper_only rows of non-UPPER claims (follow-up lead, after #484).** Plan, in order:
-    1. Classify every row (`attains_table()` with `bounds is not UPPER`) by the premise its attainment rests on,
-       as data beside ATTAINS: alignment (`ACTIVATION_ALIGNMENT`, 47), training statement / Pairing (158: the
-       update-action claims, `equicorrelated_sum`'s grown terms), `gradient_scale training` (20), declared P_eff
-       (22), ties (45: `change terms not anticorrelated`), depth coherence (13), lookup (13), built-through-Wᵀ (6),
-       other (49, each read individually). Biggest claims: equicorrelated_sum 159, sign_update_coherence 38,
-       aligned / flat / independent_update_action 24 each, routed_effective_positions 22.
-    2. Each class names an existing Stated whose text covers the attainment, or one new short Stated; the row becomes
-       `conditional: <claim> given <Stated>`. A row whose premise is only an upper bound (ACTIVATION_ALIGNMENT's own
-       text: "aligned" is the upper bound) gets a separate named attainment Stated, never the bound's.
-    3. Drop the bounds filter in `Unattained.upper` so every claim's rows type; the meta-test term half's
-       `EXPOSED` must be empty (strict xfail flips to a pass).
-    4. Gate: derivation goldens may change only in stated lists; any exponent move (expected none) is a findings
-       entry. Run the fast tier as 4 cloud shards; break-it on 3 classes.
+  - **Type the upper_only rows of non-UPPER claims (O6 audit, partly done).** `positivity.Typed` types 116 of the 383 at
+    their definition as `conditional: <claim> given <Stated>` (step action, accumulated update, grown action on a new
+    vector, alignment, training-scale gradient sum, ties, scan gradient, memory sum; each links its rows' claims); 267
+    stay upper_only, still read witnessed, so `Unattained.upper` keeps its UPPER filter and
+    `test_no_upper_only_term_is_read_witnessed` its xfail (108 term kinds exposed before this pass). Remaining classes,
+    each a premise to name and test (never a blanket Stated): routed (36: `routed sign coherence` is stated by
+    `rules.update_gains`, not by the primitive, so the well-formedness test refuses it; route / sparse_rms rows' |v_e -
+    u| lower bound), rows with a further clause (fractional coherence, flat rank(G), P_eff, a != 0 coefficient, a stream
+    bound beside a tie; on every channel and a depth read's query rows alike), depth (29: coherent depth sum /
+    orthogonal block changes at later steps; `trained depth coherence` is stated only under its policy), other (42),
+    norm output (16: floor, saturated, tangential change), `linear_init_forward` (14), lookup (13), delta rule (13:
+    two-premise rows). Then drop the bounds filter in `Unattained.upper` (the 12 fast-tier tests and DeepSeek's 300 s
+    above are its cost) and the EXPOSED set.
   - Activation changes (`act_lipschitz`) have a lower theorem for leaky_relu, relu (`act_relu_change`), tanh and sigmoid
     (`act_saturating_change`; bounded_decay's is stated: `attained gate change`); silu / gelu need a change-law
     statement. Split `act_backward_lower` per
@@ -1743,6 +1792,9 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
 - **Shampoo step bound, general matrices.** `shampoo_step_bound` is proved for gradients diagonal in a common basis;
   the operator-norm bound ≤ B on any gradients (L^ ⪰ u G Gᵀ, operator monotonicity of the square root, push-through, triangle over the momentum lags) is
   checked on the executed step only.
+- **Grouped-twin premise test, tighter.** `test_a_grouped_update_rests_on_its_linear_twins_own_update_premises` fails
+  only through 'change terms not anticorrelated'; alignment (SGD) and `ROW_SPACE_SHARE` (Muon, also from the capture
+  certificate) reach `stated` without the twin row. Attribute each premise to the grouped op's own-update row.
 - **Retire coefficient_certificates into Core/Cert.** The core certifies 0/29 of each deep_transformer derivation's
   coefficients (residual depth tying and `vocabulary.earliest` have no core fact checker) and states as premises what
   the per-coefficient certificates prove on a box of base constants: readout coherence (generic constants), the

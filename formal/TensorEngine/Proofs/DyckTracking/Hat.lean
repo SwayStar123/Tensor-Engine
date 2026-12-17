@@ -143,7 +143,7 @@ private lemma xRow_clip {m : ℕ} (hm : m ≤ K) {t : ℕ} (ht : t < K) :
 
 section Reusable
 
-variable (h : Reusable U K)
+variable (h : FreeReusable U K)
 include h
 
 private lemma testClass : TestClass U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ
@@ -203,7 +203,7 @@ private lemma cholAt_of_ne {a s : ℕ}
     (h : cls U.skeleton.mat U.skeleton.tr s ≠ cls U.skeleton.mat U.skeleton.tr a) : cholAt U n k a s = 0 :=
   cholStar_of_ne h
 
-theorem cholAt_det_unit (h : Reusable U K) (hk : k ≤ K) (hp : ∀ j < k, 0 < pivot U n j) :
+theorem cholAt_det_unit (h : FreeReusable U K) (hk : k ≤ K) (hp : ∀ j < k, 0 < pivot U n j) :
     IsUnit (hatMat U n k).det := by
   have hlow : (hatMat U n k).IsLowerTriangular := fun i j hij => cholAt_gt (OrderDual.toDual_lt_toDual.1 hij)
   rw [Matrix.det_of_isLowerTriangular _ hlow]
@@ -231,7 +231,7 @@ lemma hatCov_eq_zero {i j : Fin k}
 
 section Reusable
 
-variable (h : Reusable U K)
+variable (h : FreeReusable U K)
 include h
 
 private lemma hatCov_eq (hk : k ≤ K) {i j : Fin k}
@@ -338,7 +338,7 @@ private lemma coeff_unique {ι κ : Type*} [Fintype ι] [DecidableEq ι] [Decida
   simp only [hu, hi, if_true, Pi.zero_apply] at h2
   linarith
 
-variable (h : Reusable U K)
+variable (h : FreeReusable U K)
 include h
 
 private lemma hatAt_restr (hkm : k ≤ m) (hmK : m ≤ K) {j : ℕ} (hj : j < k) (ξ : Fin m → ℝ) :

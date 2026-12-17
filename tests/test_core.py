@@ -548,7 +548,7 @@ def test_without_the_core_a_non_norm_kind_with_a_radial_term_keeps_its_floor(mon
     index_maps.ask.cache_clear()
     monkeypatch.setattr(core, "_LIB", None)
     with rule_memo.scope(fresh=True), monkeypatch.context() as patch:
-        patch.setattr(PRIMITIVES["act"], "defn", lambda op: radial)
+        patch.setitem(vars(PRIMITIVES["act"]), "defn", lambda op: radial)
         assert of(activated.producer).floored(activated.producer) is True
 
 

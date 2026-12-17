@@ -270,6 +270,6 @@ def constant(t, c, op, scaled=False):
 
 def mask(t, law, per):
     def build(g, name, factor, x):
-        require(isinstance(law.rate, (int, float)) and not law.attention_layout, t, "a fixed Bernoulli probability")
+        require(law.factor is None and not law.attention_layout, t, "a fixed Bernoulli probability")
         return g.dropout(x, law.rate, name, ratio=ONE, per=per)
     return build
