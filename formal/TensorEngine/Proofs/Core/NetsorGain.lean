@@ -26,7 +26,7 @@ theorem Prog.exec_v_resc (κ' η' : ℕ → ℝ) (s : Fin μ.dOut → ℝ) (W : 
     (hx : x < p.vectors μ) (i : Fin n) :
     coord (p.exec p.zeroVec ((μ.rescale κ' η').unit s) W i) x = coord (p.exec p.zeroVec μ W i) x := by
   cases hz : p.zeroVec x
-  case true => exact (Prog.exec_zero p ((μ.rescale κ' η').unit s) W hz i).trans (Prog.exec_zero p μ W hz i).symm
+  case true => exact (Prog.exec_zero p ((μ.rescale κ' η').unit s) W hx hz i).trans (Prog.exec_zero p μ W hx hz i).symm
   have hs := p.stage_vec (z := p.zeroVec) μ.dOut (a := x) hx hz
   have hm : p.mats.length + x < (p.tape p.zeroVec μ.dOut).mats + 1 := by
     unfold Prog.vectors at hx

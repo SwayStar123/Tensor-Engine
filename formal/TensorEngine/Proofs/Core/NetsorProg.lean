@@ -83,9 +83,9 @@ def Prog.vector (q : String) (i : Fin n) : ℝ := if q ∈ p.vecs then coord (p.
 def Prog.readRows (r : Fin μ.dOut) (i : Fin n) : ℝ := coord (p.exec z μ W i) (p.vecs.length + r)
 
 /-- A zero initial vector's row is 0: its matrix applied to 0. -/
-theorem Prog.exec_zero {a : ℕ} (hz : p.zeroVec a = true) (i : Fin n) : coord (p.exec p.zeroVec μ W i) a = 0 := by
-  have ha : a < p.vecs.length + μ.dOut := (p.zeroVec_lt hz).trans_le (Nat.le_add_right _ _)
-  refine ((p.tape p.zeroVec μ.dOut).row_gvar μ W (p.stage_zero μ.dOut ha hz) trivial (by simp only [Prog.tape]; omega) i).trans ?_
+theorem Prog.exec_zero {z : ℕ → Bool} {a : ℕ} (ha : a < p.vecs.length + μ.dOut) (hz : z a = true) (i : Fin n) :
+    coord (p.exec z μ W i) a = 0 := by
+  refine ((p.tape z μ.dOut).row_gvar μ W (p.stage_zero μ.dOut ha hz) trivial (by simp only [Prog.tape]; omega) i).trans ?_
   simp [Tape.ev, Term.eval, Ops.linear, Ops.dot, Ops.sumFin_eq_sum]
 
 /-- The exponent at x* of op `g`'s weight scale (`gauge`), 0 where it is undefined. -/
@@ -170,7 +170,7 @@ def Prog.ev (e : Expr) (i : Fin n) : ℝ := p.rowMap μ e (p.moments z μ W) (p.
 
 /-- A row is its init view's (`Expr.init`): the zero vectors' rows are 0. -/
 theorem Prog.ev_init (e : Expr) (i : Fin n) : p.ev p.zeroVec μ W (e.init p.zeroVec) i = p.ev p.zeroVec μ W e i :=
-  Prog.rowMap_init μ (fun _ ha => p.exec_zero μ W ha i) e
+  Prog.rowMap_init μ (fun _ ha => p.exec_zero μ W ((p.zeroVec_lt ha).trans_le (Nat.le_add_right _ _)) ha i) e
 
 /-- A row below instruction `k` lowers to a term below its stage. -/
 theorem Prog.lower_below_gStage (p : Prog) (μ : Model) {k : ℕ} {e : Expr}
@@ -249,23 +249,23 @@ theorem any_rows (l : List (String × Expr)) (b : Bool) (t : String) :
       simp [List.lookup, h1, h2, ih]
 
 
-theorem Prog.ev_add (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (a b : Expr) (i : Fin n) :
-    p.ev p.zeroVec μ W (.add a b) i = p.ev p.zeroVec μ W a i + p.ev p.zeroVec μ W b i := rfl
+theorem Prog.ev_add (p : Prog) {z : ℕ → Bool} (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (a b : Expr) (i : Fin n) :
+    p.ev z μ W (.add a b) i = p.ev z μ W a i + p.ev z μ W b i := rfl
 
-theorem Prog.ev_mulc (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (q : ℕ) (e : Expr)
-    (i : Fin n) : p.ev p.zeroVec μ W (.mul (.c q) e) i = μ.κ q * p.ev p.zeroVec μ W e i := rfl
+theorem Prog.ev_mulc (p : Prog) {z : ℕ → Bool} (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (q : ℕ) (e : Expr)
+    (i : Fin n) : p.ev z μ W (.mul (.c q) e) i = μ.κ q * p.ev z μ W e i := rfl
 
-theorem Prog.ev_mul (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (a b : Expr) (i : Fin n) :
-    p.ev p.zeroVec μ W (.mul a b) i = p.ev p.zeroVec μ W a i * p.ev p.zeroVec μ W b i := rfl
+theorem Prog.ev_mul (p : Prog) {z : ℕ → Bool} (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (a b : Expr) (i : Fin n) :
+    p.ev z μ W (.mul a b) i = p.ev z μ W a i * p.ev z μ W b i := rfl
 
-theorem Prog.ev_act (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (k : Kernel) (e : Expr)
-    (i : Fin n) : p.ev p.zeroVec μ W (.act k e) i = k.fn (p.ev p.zeroVec μ W e i) := rfl
+theorem Prog.ev_act (p : Prog) {z : ℕ → Bool} (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (k : Kernel) (e : Expr)
+    (i : Fin n) : p.ev z μ W (.act k e) i = k.fn (p.ev z μ W e i) := rfl
 
-theorem Prog.ev_vjp (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (k : Kernel) (d x : Expr)
-    (i : Fin n) : p.ev p.zeroVec μ W (.vjp k d x) i = k.vjp (p.ev p.zeroVec μ W d i) (p.ev p.zeroVec μ W x i) := rfl
+theorem Prog.ev_vjp (p : Prog) {z : ℕ → Bool} (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (k : Kernel) (d x : Expr)
+    (i : Fin n) : p.ev z μ W (.vjp k d x) i = k.vjp (p.ev z μ W d i) (p.ev z μ W x i) := rfl
 
-theorem Prog.ev_v (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (j : ℕ) (i : Fin n) :
-    p.ev p.zeroVec μ W (.v j) i = coord (p.exec p.zeroVec μ W i) j := rfl
+theorem Prog.ev_v (p : Prog) {z : ℕ → Bool} (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (j : ℕ) (i : Fin n) :
+    p.ev z μ W (.v j) i = coord (p.exec z μ W i) j := rfl
 
 
 theorem Prog.moment_y (p : Prog) {z : ℕ → Bool} (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (hg : p.Wf) {r' : ℕ}

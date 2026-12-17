@@ -112,18 +112,18 @@ theorem linear_mul {n : ℕ} (f a : ℝ) (w : Fin n → Fin n → ℝ) (y : Fin 
   exact Finset.sum_congr rfl fun j _ => by ring
 
 /-- An initial column scales with its matrix's factor, at any rescaling of the base constants and rates. -/
-theorem Prog.exec_v_scale (κ' η' t : ℕ → ℝ) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) {x : ℕ} (hx : x < p.vectors μ)
+theorem Prog.exec_v_scale {z : ℕ → Bool} (κ' η' t : ℕ → ℝ) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) {x : ℕ} (hx : x < p.vectors μ)
     (i : Fin n) :
-    coord (p.exec p.zeroVec (μ.rescale κ' η') (scaleDraw t W) i) x = t (p.mats.length + x) * coord (p.exec p.zeroVec μ W i) x := by
-  cases hz : p.zeroVec x
-  case true => rw [Prog.exec_zero _ _ _ hz, Prog.exec_zero _ _ _ hz, mul_zero]
-  have hs := p.stage_vec (z := p.zeroVec) μ.dOut (a := x) hx hz
-  have hm : p.mats.length + x < (p.tape p.zeroVec μ.dOut).mats + 1 := by
+    coord (p.exec z (μ.rescale κ' η') (scaleDraw t W) i) x = t (p.mats.length + x) * coord (p.exec z μ W i) x := by
+  cases hz : z x
+  case true => rw [Prog.exec_zero p (μ.rescale κ' η') _ hx hz, Prog.exec_zero p μ _ hx hz, mul_zero]
+  have hs := p.stage_vec (z := z) μ.dOut (a := x) hx hz
+  have hm : p.mats.length + x < (p.tape z μ.dOut).mats + 1 := by
     unfold Prog.vectors at hx
     simp only [Prog.tape]
     omega
-  have h1 := (p.tape p.zeroVec μ.dOut).row_vec μ W hs hm i
-  have h2 := (p.tape p.zeroVec μ.dOut).row_vec (μ.rescale κ' η') (scaleDraw t W) hs hm i
+  have h1 := (p.tape z μ.dOut).row_vec μ W hs hm i
+  have h2 := (p.tape z μ.dOut).row_vec (μ.rescale κ' η') (scaleDraw t W) hs hm i
   exact h2.trans ((linear_blk_scale t W ⟨_, hm⟩ _ _ _).trans (congrArg _ h1.symm))
 
 /-- **A homogeneous forward G-var scales exactly with its chain**: with each matrix (and each column's) draw scaled
@@ -329,7 +329,7 @@ theorem limitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} 
   have hfin : ∀ n (W : Idx (p.matrices μ) n → ℝ) x (m : Fin ((p.denote p.zeroVec μ).K + 1) → ℝ),
       p.rowMap μ r.expr m ((p.denote p.zeroVec μ).rows (p.denote p.zeroVec μ).K n W x) =
         p.rowMap μ (.g j) m ((p.denote p.zeroVec μ).rows (p.denote p.zeroVec μ).K n W x) :=
-    fun n W x => hgj _ fun i hi => Prog.exec_zero p μ W hi x
+    fun n W x => hgj _ fun i hi => Prog.exec_zero p μ W ((p.zeroVec_lt hi).trans_le (Nat.le_add_right _ _)) hi x
   have hlim : ∀ (ξ : Fin (p.denote p.zeroVec μ).K → ℝ) (m : Fin ((p.denote p.zeroVec μ).K + 1) → ℝ),
       p.rowMap μ r.expr m ((p.denote p.zeroVec μ).row (p.denote p.zeroVec μ).K ξ) =
         p.rowMap μ (.g j) m ((p.denote p.zeroVec μ).row (p.denote p.zeroVec μ).K ξ) :=

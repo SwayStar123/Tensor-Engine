@@ -884,8 +884,9 @@ theorem inv_leafParam (S : Setup c p y g t n D) {k : Nat} {ls : List Nat} (hk : 
     rw [Time.bind_ok] at h
     obtain ⟨jv, hjv, h⟩ := h
     obtain ⟨hjv, hzq⟩ := lookup_vec hjv
+    have hz : p.zeroVec jv = true := (zeroVec_idx hjv).trans hzq
     have h0 : ∀ i : Fin n, coord (p.exec p.zeroVec (modelAt c p μ y n) W i) jv = 0 := fun i =>
-      Prog.exec_zero p (modelAt c p μ y n) W ((zeroVec_idx hjv).trans hzq) i
+      Prog.exec_zero p (modelAt c p μ y n) W ((p.zeroVec_lt hz).trans_le (Nat.le_add_right _ _)) hz i
     rcases shaped_ok h with ⟨v', hvv, -, rfl⟩ | ⟨h', -, -⟩
     · obtain rfl := Option.some.inj hvv
       refine ⟨by rwa [hls], fun cc hc' => ?_⟩

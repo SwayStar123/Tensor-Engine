@@ -26,7 +26,7 @@ theorem Model.unit_unit (s t : Fin μ.dOut → ℝ) : (μ.unit s).unit t = μ.un
 theorem Prog.exec_v_unit (s : Fin μ.dOut → ℝ) (W : Idx (p.matrices μ) n → ℝ) {x : ℕ} (hx : x < p.vectors μ)
     (i : Fin n) : coord (p.exec p.zeroVec (μ.unit s) W i) x = coord (p.exec p.zeroVec μ W i) x := by
   cases hz : p.zeroVec x
-  case true => exact (Prog.exec_zero p (μ.unit s) W hz i).trans (Prog.exec_zero p μ W hz i).symm
+  case true => exact (Prog.exec_zero p (μ.unit s) W hx hz i).trans (Prog.exec_zero p μ W hx hz i).symm
   have hs := p.stage_vec (z := p.zeroVec) μ.dOut (a := x) hx hz
   have hm : p.mats.length + x < (p.tape p.zeroVec μ.dOut).mats + 1 := by
     unfold Prog.vectors at hx
@@ -34,8 +34,8 @@ theorem Prog.exec_v_unit (s : Fin μ.dOut → ℝ) (W : Idx (p.matrices μ) n �
     omega
   exact ((p.tape p.zeroVec μ.dOut).row_vec (μ.unit s) W hs hm i).trans ((p.tape p.zeroVec μ.dOut).row_vec μ W hs hm i).symm
 
-theorem Prog.ev_c (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (q : ℕ) (i : Fin n) :
-    p.ev p.zeroVec μ W (.c q) i = μ.κ q := rfl
+theorem Prog.ev_c (p : Prog) {z : ℕ → Bool} (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (q : ℕ) (i : Fin n) :
+    p.ev z μ W (.c q) i = μ.κ q := rfl
 
 /-- A seed-free row map reads the same at every constant loss, given its G-vars and columns do. -/
 theorem Prog.ev_unit_expr (s : Fin μ.dOut → ℝ) (W : Idx (p.matrices μ) n → ℝ) {gb vb : ℕ}
