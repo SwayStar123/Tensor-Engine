@@ -2279,6 +2279,14 @@ RELU_CHANGE_UNMASKED = Stated(
     "by relu'(-x) in place of relu'(x), differ). It fails where the change sits on the inactive half (x, x + d < 0), "
     "which relu removes.")
 
+UNCORRELATED_WRITES = Stated(
+    "normalised-stream writes uncorrelated",
+    "a normalised (nGPT) stream's writes b are uncorrelated with the stream x they are interpolated with (independent "
+    "random branches at init), so renormalising (1 - c) x + c b restores the -c x shrink to first order and the stream "
+    "forgets its past over 1/c^2 blocks (at most the depth); writes aligned with the stream forget over 1/c, so the "
+    "declared length is then an upper bound; the init moments of the interpolation (its predicted RMS and position "
+    "correlation, `defn.laws`) read them as independent")
+
 NORMALIZED_STREAM_TRANSPORT = Stated(
     "normalised-stream transport",
     "For every normalised residual, at every interpolation point of a fixed number of optimizer steps, initialization "
@@ -2313,6 +2321,14 @@ SYMMETRIC_ACT_INPUT = Stated(
     "gradient); relu6's also reads E z^4 = 3 v^2, a centred Gaussian's. Discharged for the paired ones where each "
     "input entry's sign flips alone under a law-preserving slice flip, the slices growing along every axis the input "
     "grows along, so a width average reads the symmetric law (`measurable.symmetric_input`).")
+
+OFFSET_MEAN_KEPT = Stated(
+    "offset mean not cancelled",
+    "An offset x + c is read attaining both x and c (`offset_lower`: E[(x + c)^2] >= E[x^2] + c^2) only where its "
+    "constant does not oppose its input's mean, c E[x] >= 0; against an opposite mean it can cancel down to x's "
+    "fluctuation (c = -E[x]: sigmoid(z) - 1/2 or exp(z) - 1 of a vanishing z). Decided where the input's mean is "
+    "derived (`measurable.offset_mean`): kept where it is zero or of c's sign, the terms read unattained where it "
+    "opposes c.")
 
 NONCANCELLING_CHANGE_TERMS = Stated(
     "change terms not anticorrelated",
@@ -3161,7 +3177,7 @@ OWN_ROW = Stated(
     "own-row readout",
     "a linear use whose input carries its weight's own rows from the weight's use in the other orientation (a tied "
     "head on a stream holding its token's embedding, `own_rows`): its input read as c times that use's output plus "
-    "parts uncorrelated with the rows, c deterministic (exact in the width limit; a norm's spread and LayerNorm's "
+    "parts independent of the row, c deterministic (exact in the width limit; a norm's spread and LayerNorm's "
     "centring are O(1/n)); its init mean square is `claims.LINEAR_INIT_COHERENT`'s, averaged over the outputs")
 
 
@@ -3264,10 +3280,11 @@ STREAM_GRADIENT_INDEPENDENCE = Stated(
 
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
-    "a weighted sum read as not coherent at init (the weights' and values' product odd under some random source) "
-    "takes its terms w_i x_i pairwise orthogonal (E[w_i x_i w_j x_j] = 0 for i != j, claims.WEIGHTED_SUM_ORTHOGONAL), "
-    "as a contraction takes its coordinates; the parity analysis shows only E[w_i x_i] = 0, and terms built from "
-    "rows of one random matrix are orthogonal, others need not be")
+    "a weighted sum read as not coherent at init (the weights' and values' product odd under some random source, or a "
+    "multi-stream residual's branch gradient sum_k c_k g_k) takes its terms w_i x_i pairwise orthogonal "
+    "(E[w_i x_i w_j x_j] = 0 for i != j, claims.WEIGHTED_SUM_ORTHOGONAL), as a contraction takes its coordinates; the "
+    "parity analysis shows only E[w_i x_i] = 0, and terms built from rows of one random matrix are orthogonal, others "
+    "need not be: correlated stream gradients under a positive write add coherently")
 
 TYPICAL_MASK_COUNTS = Stated(
     "typical masked counts",

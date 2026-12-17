@@ -651,10 +651,11 @@ def test_routed_sign_coherence_reaches_upstream_through_a_routed_backward(grows,
     g.loss(g.linear(g.route(scores, values, experts, top, "routed"), out, "R"))
     d = derive_for(g, ADAM)
     carrying = {name for name, found in d.param_stated.items() if ROUTED_SIGN_COHERENCE in found}
-    forward = {op.param.name for op in g.ops
+    forward = {op.param.name for op in d.graph.ops
                if op.param is not None and ROUTED_SIGN_COHERENCE in primitives.of(op).stated(op, d.assumptions)}
     capped = positions and between == "plain"
-    assert (values.producer.attrs["positions"] == ONE and SPAN_RANK_POSITIONS in d.param_stated["W"]) == capped
+    w = d.graph.tensors[values.name].producer
+    assert (w.attrs["positions"] == ONE and SPAN_RANK_POSITIONS in d.param_stated["W"]) == capped
     if not positions or capped:
         assert forward == carrying == set()
         return
@@ -1082,15 +1083,16 @@ def _regimes_by_input(op, assumptions, xs=None, g=ONE, p=None, factor=ONE):
 
 def test_hyper_residual_backward_regimes_belong_to_their_own_gradient(ungated):
     """The stream's gradient M g reads no regime, the mixing's and the write's the coefficient gradient's, the
-    branch's sum_k c_k g_k the stream gradient's (`claims.core.gradient_of`; the conformance graph's streams are fixed,
-    so the gate is off)."""
-    from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
+    branch's sum_k c_k g_k the stream gradient's, and at init its terms' orthogonality (`claims.core.gradient_of`; the
+    conformance graph's streams are fixed, so the gate is off)."""
+    from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, ORTHOGONAL_TERMS
     from tensor_engine.primitives import hyper_residual
     from tensor_engine.primitives.hyper_residual import STREAM_GRADIENT_INDEPENDENCE
     op = next(o for o in hyper_residual.conformance_graph().ops if o.kind == "hyper_residual")
-    assert _regimes_by_input(op, Assumptions())[0] == {1: {COEFFICIENT_GRADIENT_INDEPENDENCE},
-                                                       2: {COEFFICIENT_GRADIENT_INDEPENDENCE},
-                                                       3: {STREAM_GRADIENT_INDEPENDENCE}}
+    for scale, branch in ((GradientScale.TRAINING, set()), (GradientScale.INIT, {ORTHOGONAL_TERMS})):
+        assert _regimes_by_input(op, Assumptions(gradient_scale=scale))[0] == {
+            1: {COEFFICIENT_GRADIENT_INDEPENDENCE}, 2: {COEFFICIENT_GRADIENT_INDEPENDENCE},
+            3: {STREAM_GRADIENT_INDEPENDENCE} | branch}
 
 
 def test_a_regime_read_in_a_multi_input_backward_must_name_its_gradient():
@@ -1254,19 +1256,23 @@ def test_hyper_residual_coefficient_gradients_are_stated_only_for_a_growing_feat
 @pytest.mark.parametrize("streams", [0, 1], ids=["fixed_streams", "growing_streams"])
 def test_hyper_residual_stream_gradient_regime_is_gated_on_the_stream_count(streams):
     """The branch's gradient sum_k c_k g_k sums over the streams (`STREAM_GRADIENT_INDEPENDENCE`, gated on their
-    count): the backward reads it for growing streams only. The builder rejects a growing stream axis, so the rule is
-    read on the conformance op with its stream dim replaced (and the copy axis the builder records with it); a
-    derivation meets fixed streams only, stating none."""
+    count): the backward reads it for growing streams only, and its init reading the terms' orthogonality
+    (`ORTHOGONAL_TERMS`: the identity's lower side) at any count. The builder rejects a growing stream axis, so the rule is read on the
+    conformance op with its stream dim replaced (and the copy axis the builder records with it); a derivation meets
+    fixed streams only, stating none."""
     from tensor_engine import Graph
+    from tensor_engine.assumptions import ORTHOGONAL_TERMS
     from tensor_engine.graph import Op, Tensor
     from tensor_engine.primitives import hyper_residual
     from tensor_engine.primitives.hyper_residual import STREAM_GRADIENT_INDEPENDENCE
     op = next(o for o in hyper_residual.conformance_graph().ops if o.kind == "hyper_residual")
     stream = op.inputs[0]
     n = Graph().dim(stream.dims[0].name, **({"streams": 1} if streams else {}))
-    read, _ = _regimes_by_input(Op(op.kind, (Tensor(stream.name, (n, *stream.dims[1:])), *op.inputs[1:]), op.output,
-                                   op.param, {**op.attrs, "copy_axis": n}), Assumptions())
+    resized = Op(op.kind, (Tensor(stream.name, (n, *stream.dims[1:])), *op.inputs[1:]), op.output, op.param,
+                 {**op.attrs, "copy_axis": n})
+    read, _ = _regimes_by_input(resized, Assumptions())
     assert (STREAM_GRADIENT_INDEPENDENCE in read.get(3, set())) == bool(streams)
+    assert ORTHOGONAL_TERMS in _regimes_by_input(resized, Assumptions(gradient_scale=GradientScale.INIT))[0][3]
     if streams:
         with pytest.raises(DerivationError, match="growing stream axis"):
             _hyper_graph(streams=True)
@@ -1566,3 +1572,36 @@ def test_the_overlap_carry_is_declared_by_the_allow_list_only():
     assert [primitives.of(spread).overlap_carry(spread, i) for i in range(2)] == [None, None]    # over the positions
     res = _stream_graph(normalized=True).tensors["res"].producer
     assert [primitives.of(res).overlap_carry(res, i) for i in range(2)] == [None, None]
+
+
+def _padded_pool_op():
+    """A dilated, padded max pool over a 1x1 map: each window holds only padding."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    width = g.dim("width", width=1)
+    x = g.reshape(g.input("x", width, encoding="dense"), (width,), "spatial")
+    x.producer.attrs.update(physical_shape=("batch", width, 1, 1), source_batch_axis=0)
+    config = {"kind": "max", "kernel_size": 2, "stride": 2, "padding": 1, "dilation": 2}
+    return g.spatial_pool(x, "pooled", config, input_shape=x.physical_layout).producer
+
+
+def test_a_max_pool_whose_window_can_lie_in_padding_is_not_forward_zero():
+    """Such a window pools to -inf, not to zero of a zero input."""
+    import torch
+    import torch.nn.functional as F
+    assert F.max_pool2d(torch.zeros(1, 1, 1, 1), 2, 2, 1, 2).isinf().all()
+    op = _padded_pool_op()
+    assert not primitives.PRIMITIVES["spatial_pool"].forward_zero(op, [True], None)
+
+
+def test_a_positions_concat_on_unplaced_parts_links_every_axis_of_its_parts():
+    """The frontend's torch.cat along a recorded axis of parts without a layout: each part's dims link to the output's."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    d = g.dim("d", width=1)
+    parts = [g.input(name, d, encoding="dense") for name in "ab"]
+    for part in parts:
+        part.layout = part.placement = None
+    op = g.concat(parts, (d,), "joined", along="positions", physical_axis=1).producer
+    links = primitives.PRIMITIVES["concat"].axis_links(op)
+    assert links == [[("out", 0), ("in", 0, 0), ("in", 1, 0)]]

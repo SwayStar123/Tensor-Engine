@@ -88,6 +88,7 @@ def rests : List (String × String) := [
   ("newton_schulz_spectral", "orthogonal saturated Newton-Schulz branch"),
   ("newton_schulz_spectral", "orthogonal_flat_spectrum"),
   ("noncancel_sum", "change terms not anticorrelated"),
+  ("offset_lower", "offset mean not cancelled"),
   ("propagation_split", "propagation split's draw law"),
   ("propagation_split", "unbuilt change independence"),
   ("qk_clip", "clip_as_multiplier"),

@@ -25,8 +25,8 @@ from ..assumptions import (ACT_GRADIENT_INDEPENDENCE, ATTAINED_ACCUMULATED_UPDAT
                            ATTAINED_TRAINING_GRADIENT_SUM, COEFFICIENT_GRADIENT_INDEPENDENCE,
                            CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, CONTRACT_GRADIENT_INDEPENDENCE, GAUSSIAN_ACT_INPUT,
                            INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, REPEATED_SELECTION,
-                           SPREAD_ATTENTION_BEYOND_SAMPLE, SPREAD_MEMBERS, SPREAD_MEMBERS_DERIVATIVE,
-                           SYMMETRIC_ACT_INPUT, Stated, VALUES_GRADIENT_INDEPENDENCE)
+                           OFFSET_MEAN_KEPT, SPREAD_ATTENTION_BEYOND_SAMPLE, SPREAD_MEMBERS,
+                           SPREAD_MEMBERS_DERIVATIVE, SYMMETRIC_ACT_INPUT, Stated, VALUES_GRADIENT_INDEPENDENCE)
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
                         ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
@@ -519,6 +519,7 @@ OFFSET_LOWER = Claim(
     terms=ADD_FORWARD.terms,
     counts=(),
     terms_kind="lower",
+    rests=(OFFSET_MEAN_KEPT,),
     lean_identity=PROBABILITY + """
   (X : Ω → ℝ) (c : ℝ),
   MemLp X 2 →
@@ -697,6 +698,12 @@ SPREAD_FEATURE_READINGS = {('feature_softmax', 'backward', 'block_softmax_deriva
 # the softmax's backward under its op's stated spread and the cotangent's noncancellation: the e^(-4M) bound of
 # `softmax_derivative` (the delta row stays upper_only: a change constant along the keys cancels)
 SPREAD_ATTENTION_READINGS = {('softmax', 'backward', 'softmax_derivative', 0, 'in0: g'): SPREAD_ATTENTION_BEYOND_SAMPLE}
+
+
+# the offset's forward terms, attained on `offset_lower`'s side c E[x] >= 0 (decided where the input's mean is derived:
+# `attainment.DECIDED_READS`)
+OFFSET_FORWARD_READINGS = {('offset', 'forward', 'add_forward', 0, 'x0'): OFFSET_MEAN_KEPT,
+                           ('offset', 'forward', 'add_forward', 1, '1'): OFFSET_MEAN_KEPT}
 
 
 # a selection that may take an entry twice: its scatter accumulates the copies' gradients, read as attained
@@ -1521,7 +1528,7 @@ READINGS = {key: (reading,) for key, reading in {
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
     **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}, **tie_readings(ATTAINS),
     **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS, **SPREAD_FEATURE_READINGS, **SPREAD_ATTENTION_READINGS,
-    SCATTER_KEY: REPEATED_SELECTION}.items()} | SIGN_OWN_UPDATE_READINGS
+    **OFFSET_FORWARD_READINGS, SCATTER_KEY: REPEATED_SELECTION}.items()} | SIGN_OWN_UPDATE_READINGS
 
 
 def add_readings(extra: dict) -> None:
