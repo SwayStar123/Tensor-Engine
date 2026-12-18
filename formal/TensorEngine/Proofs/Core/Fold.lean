@@ -151,8 +151,9 @@ theorem read_sound {t : Diagram} {copies s n w} (i : Nat) (h : read t copies s n
   · rename_i hn he
     exact .replacement (by rw [Valued.labelsOf, hn]; exact he) (.input hn)
 
-theorem decide_sound {t : Diagram} {copies bounded i w} (h : decide t copies bounded = some (i,w)) :
-    w.deferred = bounded.toList ∧
+theorem decide_sound {t : Diagram} {copies bounded source inputs i w}
+    (h : decide t copies bounded source inputs = some (i,w)) :
+    w.deferred = bounded.toList ∧ (∀ j ∈ w.deferred, inputs[j]? = some source) ∧
     ∃ ls step state, t.nd t.term.root = .fold ls step state ∧ Port t state i ∧
       (w.ports i).Nodup ∧ Split t copies state step i w.mode (w.subjects i) w.coefficients w.deferred w.scaled := by
   unfold decide at h
@@ -165,7 +166,8 @@ theorem decide_sound {t : Diagram} {copies bounded i w} (h : decide t copies bou
   split at h <;> try contradiction
   cases h
   rename_i checked
-  exact ⟨checked.2, _, _, _, by assumption, port_sound (by assumption), checked.1, read_sound _ (by assumption)⟩
+  refine ⟨checked.2.1, ?_, _, _, _, by assumption, port_sound (by assumption), checked.1, read_sound _ (by assumption)⟩
+  simpa using checked.2.2
 
 def Initial (t : Diagram) (i : Nat) : Prop :=
   ∃ ls n batch pos axis rest x, t.nd t.term.root = .fold ls n n ∧

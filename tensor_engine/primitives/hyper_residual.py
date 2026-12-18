@@ -12,6 +12,7 @@ from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..defn import term
+from ..defn.fold import BoundPort
 from ..defn.surface import Surface
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, factor, least
@@ -189,7 +190,8 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
                 "non-cancelling")
         return graph._op(HyperResidual.kind, (stream, mixing, write, branch), stream.dims, name, factor=scale,
                          free_axes=free_axes, stream=start.name, copy_axis=n, depth=depth, defect=bound.defect,
-                         mixing_port=1, mixing_bound=bound.stated, doubly_stochastic=bound.doubly_stochastic)
+                         mixing_port=BoundPort(1, mixing.source), mixing_bound=bound.stated,
+                         doubly_stochastic=bound.doubly_stochastic)
 
     def keeps_stream_moment(self, op, base):
         """The stream's mean over its copy axis where the mixing is exactly doubly stochastic (its producer's
@@ -235,7 +237,7 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
     @staticmethod
     def _mixing_bound(op):
         from . import of
-        mixing = op.inputs[op.attrs["mixing_port"]]
+        mixing = op.inputs[op.attrs["mixing_port"].index]
         return None if mixing.producer is None else of(mixing.producer).mixing_bound(
             mixing.producer, op.attrs["copy_axis"].name, op.attrs["depth"])
 

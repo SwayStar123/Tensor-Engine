@@ -1,5 +1,5 @@
 """Fold over blocks. Sum changes of the writes, not copies of the incoming stream."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .. import core
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_WRITES
@@ -57,23 +57,20 @@ def _scope(op, query):
     return reply
 
 
-def _bound_port(op, depth):
-    """External evidence: the producer at the declared slot still supplies this exact bound."""
-    from ..primitives import of
-    port = op.attrs.get("mixing_port")
-    if port is None or not 0 <= port < len(op.inputs):
-        return None
-    matrix = op.inputs[port]
-    axis = op.attrs.get("copy_axis")
-    producer = matrix.producer
-    if axis is None or matrix.dims != (axis, axis) or producer is None:
-        return None
-    bound = of(producer).mixing_bound(producer, axis.name, depth)
-    # Graph.along maps the numeric contract, not the axis names in the premise text.
-    if bound is not None and (bound.defect, bound.doubly_stochastic) == (
-            op.attrs.get("defect"), op.attrs.get("doubly_stochastic")):
-        return port
-    return None
+@dataclass(frozen=True)
+class BoundPort:
+    """Which input supplied a bound at construction. Tensor.source survives structural graph copies."""
+    index: int
+    source: object = field(repr=False, compare=False)
+
+
+def _binding(op):
+    bound = op.attrs.get("mixing_port")
+    if bound is None:
+        return "_ 0 0"
+    sources = [x.source for x in op.inputs]
+    ids = {x: j for j, x in enumerate([bound.source, *sources])}
+    return f"{bound.index} {ids[bound.source]} {_identities(sources, ids)}"
 
 
 @dependent
@@ -85,8 +82,7 @@ def update(primitive, op):
     # Only an axis explicitly bound to a transport contract can compose over depth.
     copies = [str(i) for i, lab in enumerate(labels) if lab.attr and lab.dim is not None
               and lab.attr == ("copy_axis", 0) and lab.dim == op.attrs.get("copy_axis") and "mixing_bound" in op.attrs]
-    bounded = _bound_port(op, defn.out.count)
-    request = " ".join([wire, str(len(copies)), *copies, "_" if bounded is None else str(bounded)])
+    request = " ".join([wire, str(len(copies)), *copies, _binding(op)])
     state, mode, *ports = _scope(op, request).split()
     return Write(defn.out.count, int(state), mode, *(tuple(map(int, p.split(","))) if p != "_" else () for p in ports))
 
@@ -114,8 +110,8 @@ def premise_scale_inputs(op, write, zero):
     return initial, state
 
 
-def _identities(op, ids):
-    return " ".join([str(len(op.inputs)), *(str(ids[x]) for x in op.inputs)])
+def _identities(items, ids):
+    return " ".join([str(len(items)), *(str(ids[x]) for x in items)])
 
 
 @dependent
@@ -132,7 +128,7 @@ def state_projection(op, defn, i, premise):
     wire, _ = valued(op, defn, "fold.history")
     origin, _ = valued(start, term_for(of(start), start), "fold.history")
     ids = {x: j for j, x in enumerate((*start.inputs, *op.inputs))}
-    request = " ".join([wire, origin.partition(" ")[2], str(i), _identities(op, ids), _identities(start, ids)])
+    request = " ".join([wire, origin.partition(" ")[2], str(i), _identities(op.inputs, ids), _identities(start.inputs, ids)])
     return tuple(map(int, _scope(op, request).split(","))), premise
 
 

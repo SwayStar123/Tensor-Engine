@@ -148,18 +148,25 @@ def Write.ports (state : Nat) : Write → List Nat
   | .replace b | .push b | .sum b | .interpolate b => [state, b]
   | .transport m c b => [state, m, c, b]
 
-def decide (t : Diagram) (copies : List Nat) (bounded : Option Nat) : Option (Nat × Write) := do
+/-- Identity tokens describe the live inputs and the producer whose bound the
+    builder recorded. Both the slot and its source must match. -/
+def decide (t : Diagram) (copies : List Nat) (bounded : Option Nat) (source : Nat)
+    (inputs : List Nat) : Option (Nat × Write) := do
   let .fold _ step state ← some (t.nd t.term.root) | none
   let i ← port t t.term.nodes.size state
   let w ← read t copies state step
-  if (w.ports i).Nodup ∧ w.deferred = bounded.toList then some (i,w) else none
+  if (w.ports i).Nodup ∧ w.deferred = bounded.toList ∧
+     w.deferred.all (fun j => inputs[j]? == some source) then some (i,w) else none
 
 def list (xs : List Nat) : String :=
   if xs.isEmpty then "_" else ",".intercalate (xs.map toString)
 
 def reply : Protocol.Parser String := do
   let t ← Diagram.parse
-  let some (i,w) := decide t (← ReadsApi.nats) (← ReadsApi.optNat) | return "_"
+  let copies ← ReadsApi.nats
+  let bound ← ReadsApi.optNat
+  let source ← Protocol.nat
+  let some (i,w) := decide t copies bound source (← ReadsApi.nats) | return "_"
   return s!"{i} {w.mode} {list (w.subjects i)} {list w.coefficients} {list w.deferred} {list w.scaled}"
 
 /-- The softmax denominator and shift are over the same entry label. -/
