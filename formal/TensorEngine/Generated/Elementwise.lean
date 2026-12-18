@@ -487,8 +487,8 @@ def act_backward_scaling : Prop :=
 def mul_forward_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (X Y : Ω → ℝ)
-    (hr_memlp_two : MemLp X 2)
-    (hr_memlp_two : MemLp Y 2),
+    (hr_memlp_two : MemLp X 2 volume)
+    (hr_memlp_two : MemLp Y 2 volume),
     IndepFun X Y →
     ∫ ω, (Ops.mulElem (X ω) (Y ω)) ^ 2 = (∫ ω, (X ω) ^ 2) * ∫ ω, (Y ω) ^ 2
 
@@ -512,9 +512,9 @@ def mul_backward_adjoint_identity : Prop :=
 def mul_backward_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (DY B : Ω → ℝ)
-    (hr_memlp_two : MemLp DY 2)
-    (hr_memlp_two : MemLp B 2)
-    (hp_gradient_independence_the_init_weights_independent_of_the_changes_reaching_them_gia_ : IndepFun DY B),
+    (hr_memlp_two : MemLp DY 2 volume)
+    (hr_memlp_two : MemLp B 2 volume)
+    (hp_gradient_independence_the_init_weights_independent_of_the_changes_reaching_them_gia_ : IndepFun DY B volume),
     ∫ ω, (Ops.mulElem (DY ω) (B ω)) ^ 2 = (∫ ω, (DY ω) ^ 2) * ∫ ω, (B ω) ^ 2
 
 /-- Exponent reading of `mul_backward_identity` (coefficients generated from the engine). -/
@@ -576,9 +576,9 @@ def mul_delta_lower : Prop :=
 def add_forward_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (X Y : Ω → ℝ) (c : ℝ),
-    (∀ (hr_memlp_two : MemLp X 2) (hr_memlp_two : MemLp Y 2), ∫ ω, X ω * Y ω = 0 →
+    (∀ (hr_memlp_two : MemLp X 2 volume) (hr_memlp_two : MemLp Y 2 volume), ∫ ω, X ω * Y ω = 0 →
       ∫ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2 = (∫ ω, (X ω) ^ 2) + ∫ ω, (Y ω) ^ 2) ∧
-    (∀ (hr_memlp_two : MemLp X 2), ∫ ω, X ω = 0 → ∫ ω, (Ops.offsetBy (X ω) c) ^ 2 = (∫ ω, (X ω) ^ 2) + c ^ 2)
+    (∀ (hr_memlp_two : MemLp X 2 volume), ∫ ω, X ω = 0 → ∫ ω, (Ops.offsetBy (X ω) c) ^ 2 = (∫ ω, (X ω) ^ 2) + c ^ 2)
 
 /-- Exponent reading of `add_forward_identity` (coefficients generated from the engine). -/
 def add_forward_scaling : Prop :=
@@ -692,7 +692,7 @@ def broadcast_backward_adjoint_identity : Prop :=
 def broadcast_backward_sum_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (K n : ℕ) (m : ℝ) (ξ : Fin K → Ω → ℝ) (j : Fin n)
-    (hr_memlp_two : ∀ c, MemLp (ξ c) 2)
+    (hr_memlp_two : ∀ c, MemLp (ξ c) 2 volume)
     (hp_uncorrelated_copy_gradients : ∀ c c', c ≠ c' → ∫ ω, ξ c ω * ξ c' ω = 0)
     (hp_uncorrelated_copy_gradients : ∀ c, ∫ ω, ξ c ω = 0),
     ∫ ω, (Ops.biasVjpB (fun c _ => m + ξ c ω) j) ^ 2 = (K : ℝ) ^ 2 * m ^ 2 + ∑ c, ∫ ω, (ξ c ω) ^ 2 ∧
@@ -710,7 +710,7 @@ def broadcast_backward_sum_scaling : Prop :=
 def gain_param_gradient_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (K n : ℕ) (m : ℝ) (ξ : Fin K → Ω → ℝ) (x : Fin K → Fin n → ℝ) (j : Fin n)
-    (hr_memlp_two : ∀ c, MemLp (ξ c) 2)
+    (hr_memlp_two : ∀ c, MemLp (ξ c) 2 volume)
     (hp_uncorrelated_copy_gradients : ∀ c c', c ≠ c' → ∫ ω, ξ c ω * ξ c' ω = 0)
     (hp_uncorrelated_copy_gradients : ∀ c, ∫ ω, ξ c ω = 0),
     ∫ ω, (Ops.gainVjpW (fun c _ => m + ξ c ω) x j) ^ 2
@@ -729,7 +729,7 @@ def gain_param_gradient_scaling : Prop :=
 def residual_forward_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (L : ℕ) (a x0 : ℝ) (b : Fin L → Ω → ℝ)
-    (hr_memlp_two : ∀ l, MemLp (b l) 2),
+    (hr_memlp_two : ∀ l, MemLp (b l) 2 volume),
     (∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0) →
     ∀ (hp_writes_mean_zero_over_depth : ∀ l, ∫ ω, b l ω = 0),
     ∫ ω, (Ops.residualStack a x0 (fun l => b l ω)) ^ 2 = x0 ^ 2 + a ^ 2 * ∑ l, ∫ ω, (b l ω) ^ 2
@@ -763,7 +763,7 @@ def lerp_forward_identity : Prop :=
     (X Y : Ω → ℝ) (w : ℝ),
     (∀ a b : ℝ, Ops.lerpMix a b w = a + w * (b - a)) ∧
     (∀ a b : ℝ, (Ops.lerpMix a b w) ^ 2 ≤ 3 * (a ^ 2 + w ^ 2 * b ^ 2 + w ^ 2 * a ^ 2)) ∧
-    (∀ (hr_memlp_two : MemLp X 2) (hr_memlp_two : MemLp Y 2), ∫ ω, X ω * Y ω = 0 →
+    (∀ (hr_memlp_two : MemLp X 2 volume) (hr_memlp_two : MemLp Y 2 volume), ∫ ω, X ω * Y ω = 0 →
       ∫ ω, (Ops.lerpMix (X ω) (Y ω) w) ^ 2 = (1 - w) ^ 2 * (∫ ω, (X ω) ^ 2) + w ^ 2 * ∫ ω, (Y ω) ^ 2)
 
 /-- Exponent reading of `lerp_forward_identity` (coefficients generated from the engine). -/
