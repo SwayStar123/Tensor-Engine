@@ -9,9 +9,11 @@
    Trusted, not proved: that the bound graph's declared flips (`draw`, `odd`, carries, joint carries, blocks,
    regroups, summed coordinates) are such measure-preserving involutions, so that `Sliced`/`FlipsAlone` entail
    `Negates`; the carries' semantics is `Proofs/Core/SliceParity.lean`'s (a `blocks` class is an orbit of the op's
-   half roll, `Flip.pairs`; a regroup class the preimage of a digit class, `Flip.radix`). A flip of a set of independent draws (each a measure-preserving involution of its own draw) is one; a
-   `joint` fact's union flip fixes slot j's term because slot j reads none of the other slots' draws (`Through`), and
-   disjoint draw sets keep a draw from being flipped twice. -/
+   half roll, `Flip.pairs`; a regroup class the preimage of a digit class, `Flip.radix`). A flip of a set of
+   independent draws (each a measure-preserving involution of its own draw) is one; under a `joint` fact's union flip
+   each slot's input is negated at the class by its own draws alone (`Through`), which is `Flip` with
+   `tgt := .inputs`; disjoint draw sets keep a draw from being flipped twice. Trusted: the slots' classes form one
+   common coordinate set `F` (singleton classes on every slot but one). -/
 import TensorEngine.Core.Slices
 import TensorEngine.Proofs.Core.Dependence
 
