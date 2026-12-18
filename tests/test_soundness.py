@@ -669,7 +669,6 @@ SKIPPED = {
     ("bias", "local_along"): "n names several axes",
     ("spatial_transform", "extents"): "a feature axis precedes a position axis",
     ("reshape", "extents"): "a feature axis precedes a position axis",
-    ("linear", "constant_param"): "not the use the parameter is initialised at, or a mapped parameter",
     ("grouped", "applies_matrix"): "one output row per member: reach cannot tell a matrix from a per-entry map",
     ("stream_map", "index_map"): "an input read through other ops of the graph (`Map.through`), not this op's run",
 }
@@ -802,14 +801,12 @@ PLANTED = [
     ("flat_at", "depth_read", "flat_at", _plant(lambda op: ([False] * len(op.inputs), True))),  # many sources' query
     ("normalises", "softmax", "normalises", None),                                           # the default's claim
     ("normalises", "sink_softmax", "normalises", None),                                      # a hidden sink's mass
-    ("contracts_pairs", "contract", "contracts_pairs", False),
+    ("contracts_pairs", "contract", "contracts_pairs", _plant(False)),
     ("copy_axes", "expand", "copy_axes", _plant(())),     # omit the broadcast: the default now derives it
     ("unit_l2_over", "norm", "unit_l2_over", Primitive.unit_l2_over),                        # the default's claim
     ("noise_channel", "dropout", "noise_channel", Primitive.noise_channel),                  # the default's claim
     ("eps_moment", "norm", "eps_moment", _plant(None)),                                      # a fixed eps undeclared
     ("added_table", "offset", "added_table", Primitive.added_table),                          # a real fixed table
-    ("constant_param", "linear", "constant_param", True),
-    ("constant_param", "gain", "constant_param", False),                                      # the default's claim
     ("index_map", "stop_gradient", "index_map", _plant(lambda op: IndexMap((Map(),)))),       # its gradient reads none
     ("index_map", "softmax", "index_map", _plant(lambda op: IndexMap((Map(),) * len(op.inputs)))),  # a key mixes
     ("index_map", "zero", "index_map", _plant(lambda op: IndexMap((Map(),)))),                # its output reads none
@@ -974,11 +971,11 @@ def test_a_value_read_claimed_at_a_key_no_row_shows_is_refuted(monkeypatch):
 def test_a_window_row_past_the_keys_proves_no_value_read(monkeypatch):
     """Executed: queries past a window's keys show none, their values reached by none; a key restriction calling every
     window row nonempty lets attend's values be read certain there, which the probe refutes."""
-    from tensor_engine.primitives.base import KeyRestriction, PairCounts
     (attend,) = [site for site in sites()["window rows"] if site.op.kind == "attend"]
     assert soundness.check(attend, ("index_map",))["index_map"] == []
-    monkeypatch.setattr(type(PRIMITIVES["keymask"]), "pair_restriction", lambda self, op: KeyRestriction(
-        PairCounts(op.attrs["keys"], op.attrs["queries"]), "-inf", empty=op.attrs["mode"] != "window"))
+    # A sink can empty even a visible row by underflow, so plant false certainty on the weights themselves.
+    weights = attend.op.inputs[0]
+    monkeypatch.setattr(type(of(weights.producer)), "visible_keys", _plant(replace(visible_keys(weights), empty=False)))
     assert soundness.check(attend, ("index_map",))["index_map"]
 
 
@@ -1267,16 +1264,11 @@ def test_a_kept_or_narrowed_restriction_whose_op_moves_keys_is_refuted_at_its_he
     assert soundness.check_hidden_after(site)
 
 
-@pytest.mark.parametrize("graph, kind, old", [
-    ("window over blocks", "keymask", lambda m: ("shows_every_row", lambda op: op.attrs["mode"] == "window"
-                                                 and m._own_pairs(op.inputs[0]))),
-    ("queries joined", "concat", lambda m: ("union_restrictions", lambda parts, hidden, along_keys:
-                                            union_restrictions(parts, hidden, True)))])
-def test_masked_logits_derived_to_show_every_row_a_key_do(monkeypatch, graph, kind, old):
-    """A window over a blocks mask and a queries join inherit empty rows; the old derivations, refuted, did not."""
-    import importlib
-    module = importlib.import_module(f"tensor_engine.primitives.{kind}")
+@pytest.mark.parametrize("graph, kind", [("window over blocks", "keymask"), ("queries joined", "concat")])
+def test_masked_logits_derived_to_show_every_row_a_key_do(monkeypatch, graph, kind):
+    """The executed mask intersection and query join refute a false row witness at the codec boundary."""
     (site,) = [site for site in sites()[graph] if site.op.kind == kind and site.op.output.name in ("masked", "joined")]
-    assert visible_keys(site.op.output).empty and soundness.check_visible_keys(site) is None
-    monkeypatch.setattr(module, *old(module))
+    shown = visible_keys(site.op.output)
+    assert shown.empty and soundness.check_visible_keys(site) is None
+    monkeypatch.setattr(type(PRIMITIVES[kind]), "visible_keys", _plant(replace(shown, empty=False)))
     assert not visible_keys(site.op.output).empty and soundness.check_visible_keys(site)

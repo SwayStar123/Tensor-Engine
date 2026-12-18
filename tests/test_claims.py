@@ -855,7 +855,7 @@ def test_a_read_logs_only_the_rests_in_derived(monkeypatch):
     from tensor_engine.claims import CLAIMS, core, rests
     from tensor_engine.claims.step_constants import STEP_GAUSSIAN_ATOMS
     forward, centring = CLAIMS["route_forward"], CLAIMS["route_weight_change"]
-    constants, evaluated = CLAIMS["newton_schulz_band"], CLAIMS["centred_mean_square"]
+    constants, evaluated = CLAIMS["spectral_entry_scale"], CLAIMS["centred_mean_square"]
     exact = replace(STEP_GAUSSIAN_ATOMS, rests=(UNCORRELATED_MEMBERS,))
     reads = {
         forward: (lambda: forward.coef(0, "weight"),

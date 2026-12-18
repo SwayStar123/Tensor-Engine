@@ -19,6 +19,7 @@ its `Slot`s. ``name``: what a sum is called
 from __future__ import annotations
 
 from collections.abc import Callable
+from enum import Enum, auto
 from dataclasses import dataclass, field
 
 from ..errors import DerivationError
@@ -189,11 +190,19 @@ class Input(Term):
     one_hot: bool = False
 
 
+class Start(Enum):
+    """Default stored entries per unit init scale, before traced laws and zero starts."""
+    DRAW = auto()
+    ONES = auto()
+    INVERSE_DEPTH = auto()    # unit total step across the stream at base depth
+
+
 @dataclass(frozen=True, eq=False)
 class Param(Term):
     """Read W, optionally as stop(W) + differential * (W - stop(W))."""
     slots: tuple[tuple[str, int] | None, ...] = ()     # per label its ("param", side, k) axis (None: a broadcast)
     differential: Term | None = None
+    start: Start = Start.DRAW
 
 
 @dataclass(frozen=True, eq=False)

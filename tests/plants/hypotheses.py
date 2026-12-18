@@ -1,7 +1,7 @@
 """Planted faults of the claim-hypothesis check (`tools.formalization_map.check_hypotheses`): an untagged hypothesis
 beyond the ledger, an `hp_` key the claim does not declare or states not on every side its leaf serves, an unknown
 `hd_` key, a stale ledger entry, a theorem missing from the dump, a ledger entry of no theorem and a listed tag
-nothing uses."""
+nothing uses; an unused index that is not known inhabited, a data-type bundle and a marked side outside the claim's."""
 from __future__ import annotations
 
 from tensor_engine.claims import CLAIMS
@@ -10,12 +10,18 @@ from tests.plants import Plant
 
 THEOREM = "equicorrelated_sum_identity_holds"
 PREMISE = fm.Hypothesis("input", "hp_summed_terms_not_anticorrelated", (0,), "0 ≤ c")
-UPPER_THEOREM = "dual_step_identity_holds"         # an upper claim whose row states its condition on `upper` only
-UPPER_PREMISE = fm.Hypothesis("input", "hp_a_norm_that_is_the_max_over_independent_blocks", (0,), "x")
+UPPER_THEOREM = "dual_step_identity_holds"         # an upper claim: a leaf marked `lower` lies outside its credit row
+LOWER_PREMISE = fm.Hypothesis("input", "hp_change_terms_not_anticorrelated", (0,), "x")
 UNTAGGED = fm.Hypothesis("input", "-", (0,), "x")
+DATA = next(iter(fm.DATA_TYPES))
+BUNDLE = fm.Hypothesis("bundle@-", "-", (0,), "i : Fin n")          # an unused index of no known `Nonempty` type
+INHABITED = fm.Hypothesis("inhabited", "-", (0,), "i : Fin (n + 1)")
+DATA_BUNDLE = fm.Hypothesis(f"bundle@{DATA}", "-", (0,), "μ : Measure Ω")
+OTHER_BUNDLE = fm.Hypothesis("bundle@Other.Structure", "-", (0,), "c : Other.Structure")
 # one hypothesis per listed tag, so that nothing listed is unused
 LISTED = [fm.Hypothesis("input", f"{prefix}_{key}", (0,), key) for prefix, tags in
-          (("hd", fm.DEFINITION_TAGS), ("hr", fm.REGULARITY_TAGS), ("hf", fm.FACT_TAGS)) for key in tags]
+          (("hd", fm.DEFINITION_TAGS), ("hr", fm.REGULARITY_TAGS), ("hf", fm.FACT_TAGS)) for key in tags
+          ] + [fm.Hypothesis(f"bundle@{head}", "-", (0,), head) for head in fm.DATA_TYPES]
 
 
 def _check(hypotheses: list[fm.Hypothesis] | None, ledger: dict[str, int], listed=LISTED,
@@ -45,9 +51,15 @@ PLANTS = {
         Plant(lambda: _check(None, {}), lambda: _check([PREMISE], {})),
         # `equicorrelated_sum` states the premise only on its attained (lower) side
         Plant(lambda: _check([PREMISE], {}, side="-"), lambda: _check([PREMISE], {})),
-        # a condition of an upper credit row serves the upper side only
-        Plant(lambda: _check([UPPER_PREMISE], {}, target=UPPER_THEOREM),
-              lambda: _check([UPPER_PREMISE], {}, side="upper", target=UPPER_THEOREM)),
+        # a condition of a lower row is not stated at the upper read of the claim's upper theorem
+        Plant(lambda: _check([LOWER_PREMISE], {}, side="upper", target="add_bound_identity_holds"),
+              lambda: _check([LOWER_PREMISE], {}, side="lower", target="add_bound_lower_holds")),
         Plant(lambda: _check([PREMISE], {"no_such_identity_holds": 1}), lambda: _check([PREMISE], {})),
+        Plant(lambda: _check([PREMISE, BUNDLE], {}), lambda: _check([PREMISE, INHABITED], {})),
+        Plant(lambda: _check([PREMISE, OTHER_BUNDLE], {}), lambda: _check([PREMISE, DATA_BUNDLE], {})),
+        Plant(lambda: _check([PREMISE], {}, listed=LISTED[:-1]), lambda: _check([PREMISE], {})),
+        # a marker narrowing an upper claim's leaf to its lower side
+        Plant(lambda: _check([], {}, side="lower", target=UPPER_THEOREM),
+              lambda: _check([], {}, side="upper", target=UPPER_THEOREM)),
         Plant(lambda: _check([PREMISE], {}, listed=LISTED[1:]), lambda: _check([PREMISE], {}))),
 }

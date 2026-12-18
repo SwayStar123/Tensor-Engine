@@ -12,8 +12,8 @@ from ..graph import Dim, Graph, Tensor, count_value
 from ..uniform_value import ZERO_VALUE
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (KEPT, MASKED, RELEASED, SHIFTS,
-                   Dependence, Primitive, Sums, every_entry, loaded_table_stated, loaded_table_tail,
+from .base import (SHIFTS,
+                   Dependence, Primitive, Sums, loaded_table_tail,
                    passes, entry_ceiling, entry_floor)
 
 
@@ -62,16 +62,7 @@ class Offset(Primitive):
     def capture_law(self, op, laws, scales):
         return shifted(laws[0])
 
-    stated = loaded_table_stated
     entry_tail = loaded_table_tail
-
-    def hidden_after(self, op, hidden):
-        value = self.recorded(op)
-        if every_entry(value, lambda c: c == 0):
-            return KEPT                     # the identity
-        if hidden == MASKED:
-            return KEPT if every_entry(value, math.isfinite) else None      # -inf + c = -inf (an infinite c: NaN)
-        return RELEASED if every_entry(value, lambda c: math.isfinite(c) and c != 0) else None   # 0 + c = c
 
     @staticmethod
     def recorded(op):

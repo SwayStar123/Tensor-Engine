@@ -240,7 +240,7 @@ NEWTON_SCHULZ_BAND = Claim(
   min ({k_growth} ^ k * t) {k_lo} ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧
     (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ {k_hi})
 """,
-    rests=(FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH_PREMISE),
+    rests=(ORTHOGONAL_SATURATED_BRANCH_PREMISE,),
 )
 
 CLAIMS = (ALIGNED_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION, SIGN_UPDATE_COHERENCE, FLAT_UPDATE_ACTION,

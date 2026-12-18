@@ -38,8 +38,8 @@ from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Re
                         present)
 from . import softmax
 from ..index_maps import IndexMap, Map
-from .base import (MASKED, ZERO, Dependence, KeyRestriction, PairCounts, Primitive, Sums,
-                   UnsupportedFirstStepError, emptied_rows, gradient_formed, visible_counts,
+from .base import (MASKED, Dependence, Primitive, Sums,
+                   UnsupportedFirstStepError, gradient_formed, visible_counts,
                    weight_gradient, use_positions)
 from .softmax import MASKS, Mask, RowLaw, row_visibility, softmax_pairs, softmax_sums
 from .attend import mean_cosine
@@ -119,8 +119,6 @@ class SinkSoftmax(Primitive):
             sums += (weight_gradient(op, d, use_positions(op, d.graph)),)
         return sums
 
-    def visible_keys(self, op):     # hand: the derived `empty` is True where `emptied_rows` says a row can empty
-        return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"]), ZERO, empty=emptied_rows(op))
 
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
@@ -178,10 +176,6 @@ class SinkSoftmax(Primitive):
             return GradientLaw(heads, (Column(1, uses, uses ** 0.5),), sc.ctx.multiplier(op), u, uses, False, ones,
                                coherence=sc.coherence(op, ones, u), mean=mean)
         return StepRule(backward, gradient=gradient, classes=xs[0].score_classes)
-
-    def init(self, op, shape, scale, ctx):
-        import torch
-        return torch.zeros(shape) if op.param.zero_init else super().init(op, shape, scale, ctx)
 
     limit_masked = True
 
@@ -329,4 +323,3 @@ def sink_softmax(scores, sink, causal: bool = False):
     lead = scores.shape[1:-2]
     slot = sink.reshape((1,) + tuple(lead) + (1, 1)).expand(scores.shape[:-1] + (1,))
     return torch.softmax(torch.cat([scores, slot], dim=-1), dim=-1)[..., :-1]
-

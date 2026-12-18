@@ -55,11 +55,11 @@ def paramAt (g : GOp) (t : Valued) (ls xs : List Nat) : ℝ :=
   let ax := axAt c g t
   match Protocol.str g.fields "law" "-", ((ls.zip xs).filter (ax ·.1 != some Ax.unit)).map fun (l, x) => (ax l, x) with
   | "const", _ => w
-  | "gaussian", [(some Ax.width, i)] | "gaussian", [(some Ax.width, i), (some Ax.fixed, _)] => w * coord (p.vector μ W q) i
+  | "gaussian", [(some Ax.width, i)] | "gaussian", [(some Ax.width, i), (some Ax.fixed, _)] => w * coord (p.vector p.zeroVec μ W q) i
   | "gaussian", [(some Ax.width, i), (some Ax.width, j)] =>
     w * if h : i < n ∧ j < n then p.square μ W q ⟨i, h.1⟩ ⟨j, h.2⟩ else 0
   | "gaussian", [(some Ax.fixed, r), (some Ax.width, j)] =>
-    w * if h : r < μ.dOut ∧ j < n then p.readRows μ W ⟨r, h.1⟩ ⟨j, h.2⟩ else 0
+    w * if h : r < μ.dOut ∧ j < n then p.readRows p.zeroVec μ W ⟨r, h.1⟩ ⟨j, h.2⟩ else 0
   -- `zero`, or a shape or law `compile` refuses (`leafParam`, `einRow`, `einSel`: "outside the program", "not square")
   | _, _ => 0
 
@@ -80,7 +80,7 @@ def envOf (g : GOp) (t : Valued) : Env ℝ where
     | _ => 1
   input k xs := match g.ins[k]? with
     | some u => if produced c u then
-        coord (p.val (modelAt c p μ y n) W u false) (coordWith (axAt c g t) Ax.width (inLabels t k) xs)
+        coord (p.val p.zeroVec (modelAt c p μ y n) W u false) (coordWith (axAt c g t) Ax.width (inLabels t k) xs)
       -- a certificate input: only the selected one compiles (`Ctx.node`: "a dense fixed fan-in input")
       else 1
     | none => 0     -- `Ctx.node` refuses ("no input k")
@@ -94,9 +94,19 @@ def envOf (g : GOp) (t : Valued) : Env ℝ where
 def outCoord (g : GOp) (t : Valued) (i : ℕ) : Coord :=
   fun l => if l = labelWith (axAt c g t) Ax.width (t.labelsOf t.term.root) then i else 0
 
+/-- Op `g`'s output coordinate `r` over its root's fixed label, the rest at 0. -/
+def fixedAt (g : GOp) (t : Valued) (r : ℕ) : Coord :=
+  fun l => if l = labelWith (axAt c g t) Ax.fixed (t.labelsOf t.term.root) then r else 0
+
 /-- The readout op's outputs: its term's value at each readout coordinate. -/
-def yOf (g : GOp) (t : Valued) (r : Fin μ.dOut) : ℝ :=
-  t.eval (envOf c p μ y W g t) fun l => if l = labelWith (axAt c g t) Ax.fixed (t.labelsOf t.term.root) then r else 0
+def yOf (g : GOp) (t : Valued) (r : Fin μ.dOut) : ℝ := t.eval (envOf c p μ y W g t) (fixedAt c g t r)
+
+/-- The readout bias op's environment: its input the readout's outputs `yo`, its parameter leaf the bias's value
+    (`Prog.biasAt`), each at its fixed label's coordinate. -/
+def biasEnv (g : GOp) (t : Valued) (yo : Fin μ.dOut → ℝ) : Env ℝ :=
+  { envOf c p μ y W g t with
+    input := fun _ xs => coord yo (coordWith (axAt c g t) Ax.fixed (t.labelsOf t.term.root) xs)
+    leaf := fun m xs => coord (p.biasAt (modelAt c p μ y n) W) (coordWith (axAt c g t) Ax.fixed (t.labelsOf m) xs) }
 
 /-- The cotangent at op `g`'s output: its gradient row, or on the readout n^-ρ times the loss gradient at its
     outputs. -/
@@ -104,7 +114,7 @@ def dyOf (g : GOp) (t : Valued) (ρ : ℚ) : Tensor ℝ := fun c' =>
   let ax := axAt c g t
   let ls := t.labelsOf t.term.root
   if rootFixed c g t then (n : ℝ) ^ (-(ρ : ℝ)) * coord (μ.loss (yOf c p μ y W g t)) (c' (labelWith ax Ax.fixed ls))
-  else coord (p.val (modelAt c p μ y n) W g.out true) (c' (labelWith ax Ax.width ls))
+  else coord (p.val p.zeroVec (modelAt c p μ y n) W g.out true) (c' (labelWith ax Ax.width ls))
 
 /-- Op `g`'s VJP into tensor `u` at width coordinate `i`: its term's `vjpInput` summed over its inputs that are `u`. -/
 def vjpOf (g : GOp) (u : String) (ρ : ℚ) (i : ℕ) : ℝ := match termOf g with
@@ -116,21 +126,26 @@ def vjpOf (g : GOp) (u : String) (ρ : ℚ) (i : ℕ) : ℝ := match termOf g wi
 /-- **The term compiler's soundness statement** (O34 handoff §3), at every LP point `y` (x* is `solved c`), width and
     draw, the program run at `modelAt` (its base constants carrying each parameter's gauge move): each forward row is
     its op's term's value at the op's environment at `y`, multi-input ops included; every op is a forward row, the
-    readout `g₀` (on the μP gauge) or its zero bias, and only the latter two are loss ops; the readout's term is the program's readout;
+    readout `g₀` (on the μP gauge) or its zero bias, and only the latter two are loss ops; the readout's term is the
+    program's readout, and a loss-read bias's term is the readout's outputs plus the bias's value (`Prog.biasAt`);
     each gradient row is the sum over its readers of their terms' VJPs, seeded at the readout by the loss gradient at
     x*'s normalisation. -/
 def CompileSound : Prop :=
   ∀ (μ : Model) (y : ℕ → ℝ) (n : ℕ), 0 < n → ∀ W : Idx (p.matrices μ) n → ℝ,
     (∀ g ∈ c.ops, ∀ i : Fin n, (p.rows.any fun r => r.tensor == g.out && !r.backward) = true →
       ∃ t, termOf g = some t ∧
-        p.val (modelAt c p μ y n) W g.out false i = t.eval (envOf c p μ y W g t) (outCoord c g t i)) ∧
+        p.val p.zeroVec (modelAt c p μ y n) W g.out false i = t.eval (envOf c p μ y W g t) (outCoord c g t i)) ∧
     ∃ g₀ q₀, readoutOf c g₀ q₀ ∧ gauge c g₀ q₀ = .ok readoutGauge ∧ (∀ g ∈ c.ops, Guarded g) ∧
-      (∀ g ∈ c.ops, g = g₀ ∨ (p.rows.any fun r => r.tensor == g.out && !r.backward) = true ∨ ZeroBias g g₀) ∧
-      (∀ g ∈ c.ops, g.loss = true → g = g₀ ∨ ZeroBias g g₀) ∧
-      (∃ t₀ u₀, termOf g₀ = some t₀ ∧ g₀.ins = [u₀] ∧ ∀ r, yOf c p μ y W g₀ t₀ r =
-        p.readoutAt (modelAt c p μ y n) W (p.weight c (modelAt c p μ y n) n g₀ q₀) u₀ r) ∧
+      (∀ g ∈ c.ops, g = g₀ ∨ (p.rows.any fun r => r.tensor == g.out && !r.backward) = true ∨
+        ZeroBias c p ((widthDim c).getD "") g g₀) ∧
+      (∀ g ∈ c.ops, g.loss = true → g = g₀ ∨ ZeroBias c p ((widthDim c).getD "") g g₀) ∧
+      (∃ t₀ u₀, termOf g₀ = some t₀ ∧ g₀.ins = [u₀] ∧ (∀ r, yOf c p μ y W g₀ t₀ r =
+        p.readoutAt p.zeroVec (modelAt c p μ y n) W (p.weight c (modelAt c p μ y n) n g₀ q₀) u₀ r) ∧
+        ∀ g ∈ c.ops, ZeroBias c p ((widthDim c).getD "") g g₀ → g.loss = true →
+          ∃ t, termOf g = some t ∧ ∀ r : Fin μ.dOut, t.eval (biasEnv c p μ y W g t (yOf c p μ y W g₀ t₀))
+            (fixedAt c g t r) = yOf c p μ y W g₀ t₀ r + p.biasAt (modelAt c p μ y n) W r) ∧
       ∀ u, (p.rows.any fun r => r.tensor == u && r.backward) = true → ∀ i : Fin n,
-        p.val (modelAt c p μ y n) W u true i = ((c.ops.filter (·.ins.contains u)).map fun g =>
+        p.val p.zeroVec (modelAt c p μ y n) W u true i = ((c.ops.filter (·.ins.contains u)).map fun g =>
           vjpOf c p μ y W g u (gaugeAt c g₀ q₀) i).sum
 
 end Statement

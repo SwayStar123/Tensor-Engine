@@ -19,9 +19,8 @@ from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
 from ..index_maps import IndexMap, Map
-from .base import (HELD, MAPS, MASKED, MOVES_COORDINATES, SHIFTS, ZERO, ConvexRead, Dependence, KeyRestriction,
-                   Primitive, Sums, UnsupportedFirstStepError, attr_axes, contracted_pairs, equal, own_sum,
-                   pairwise_contractions, passes, rescaled, union_restrictions, visible_keys)
+from .base import (MAPS, MOVES_COORDINATES, SHIFTS, Dependence, Primitive, Sums, UnsupportedFirstStepError,
+                   attr_axes, equal, own_sum, laid_out_pairwise, passes, rescaled)
 from .dependence import FINITE, Gather, Known, copies, gather_constants
 from .keymask import Visibility
 from .softmax import noted_visibility
@@ -252,37 +251,6 @@ class Concat(Gather, Primitive):
     def capture_inputs(self, op, laws, scales):
         return leading_indices([t.size + scales[t.name] * 2 for t in op.inputs])
 
-    def pair_inputs(self, op):
-        return tuple(range(len(op.inputs))) if op.attrs.get("along") == "positions" else ()
-
-    def convex_read(self, op, t, weights):
-        if not weights and op.attrs["along"] == "positions" and op.attrs.get("physical_axis", 2) == 2:
-            return ConvexRead(weights=False)
-        return None
-
-    def visible_keys(self, op):
-        """Along positions, parts restricted to fewer keys alike (`Primitive.visible_keys`) show a query the sum of
-        their visible keys (an unrestricted part joined with masked logits: its contractions', `base.contracted_pairs`)
-        and a key its own part's queries: the largest part's counts to leading order, rows empty as `union_restrictions`
-        joins them; zero weights joined with an
-        unrestricted part show every key. Anything else joined with a restricted part: not derived."""
-        parts = [visible_keys(x) for x in op.inputs]
-        restricted = [r for r in parts if r is not None]
-        along = op.attrs.get("along")
-        if not restricted:
-            return None
-        hidden = restricted[0].hidden
-        if along == "positions" and all(r.hidden == hidden for r in restricted):
-            plain = [contracted_pairs(x) for x, r in zip(op.inputs, parts) if r is None]
-            if not plain or hidden == MASKED and None not in plain:
-                return union_restrictions(restricted + [KeyRestriction(pairs, MASKED) for pairs in plain], hidden,
-                                          _joined_axis(op, _rank(op.output)) == 2)
-            if hidden == ZERO:
-                return None
-        hidden = min((r.hidden for r in restricted), key=lambda held: held != MASKED)
-        return KeyRestriction(None, hidden, f"concat {op.output.name} joins {HELD[hidden]} with other parts along "
-                                            f"{along}")
-
     def rescaling(self, op):
         parts = range(len(op.inputs))
         return rescaled(op, {i: int(i == 0) for i in parts}, equal(*parts))
@@ -380,7 +348,7 @@ class Concat(Gather, Primitive):
         rank = _rank(op.inputs[0])
         features = tuple(term.Label(f"feature{k}", term.FEATURE, dim) for k, dim in enumerate(op.output.dims))
         n = rank - len(features)
-        pairwise = n == 3 and pairwise_contractions(op.inputs[0])
+        pairwise = n == 3 and laid_out_pairwise(op.inputs[0])
         lead = (term.B, *(term.Label(f"p{k}", term.KEY if k == 2 and pairwise else term.POSITION)
                           for k in range(1, n)))
         if op.attrs["along"] == "positions":
@@ -521,5 +489,5 @@ def _joined_axis(op, rank: int) -> int:
 def _rank(t) -> int:
     """``t``'s executed rank: its recorded layout's, else `GraphModel`'s (batch, positions, *dims), a pairwise
     tensor's keys after its queries."""
-    layout = t.physical_layout
-    return len(layout) if layout is not None else (3 if pairwise_contractions(t) else 2) + len(t.dims)
+    layout = term.placement(t)
+    return len(layout) if layout is not None else (3 if laid_out_pairwise(t) else 2) + len(t.dims)
