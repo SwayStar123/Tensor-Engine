@@ -28,7 +28,6 @@ class Unfold(Gather, Primitive):
     first_step_excluded = "unfold requires first-step gradient statistics"
     builders = ("unfold",)
     rule_set = rulelang.identity("unfold")        # each output entry is an input entry
-    carries_copies = True                   # its linked channel axis takes identical slices to identical slices
 
     sums = Sums.NONE  # a gather: its backward adds a fixed window of overlapping copies, not a scaling axis
 

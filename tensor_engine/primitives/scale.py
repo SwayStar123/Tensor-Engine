@@ -11,7 +11,7 @@ from ..defn import rules as exponents
 from ..index_maps import position_map
 from ..defn import bounds, pointwise, term
 from .base import (KEYS, NONNEGATIVE, POSITION, POSITIVE, BaseValue,
-                   Dependence, InitRows, Primitive, RowMultiple, Sums, fixed_alike,
+                   Dependence, InitRows, Primitive, RowMultiple, Sums,
                    loaded_table_tail, passes, rescaled)
 from .offset import _constant, fixed_table
 
@@ -60,9 +60,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
         return term.Defn(out, execute, origins=(0,) if bounds.known_scale(op, out) else ())
 
     sums = Sums.NONE  # a multiplier
-
-    def equivariant_at(self, op, axis):
-        return fixed_alike(op, axis)
 
     @staticmethod
     def scale(graph: Graph, x: Tensor, factor: Mono | None = None, name: str | None = None,
