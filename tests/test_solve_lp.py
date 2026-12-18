@@ -6,6 +6,7 @@ import threading
 import traceback
 from contextlib import contextmanager
 from copy import deepcopy
+from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -116,6 +117,12 @@ def test_matches_a_dense_linprog_oracle():
     assert solve._solve_axis(built, variables, order, "width", {}) == expected
 
 
+def _graph_free(d):
+    """``d`` without its own graph copy (`unstepped_graph`), whose `Param`s compare by identity: equal derivations of
+    one graph compare equal."""
+    return replace(d, graph=None, params={name: replace(r, param=None) for name, r in d.params.items()})
+
+
 def test_derive_memo_is_exact_and_per_call(monkeypatch):
     """Inside `derive` the repeated solves reuse earlier solutions: the derivation is the same as without the memo,
     with fewer LP loops, and nothing is remembered once `derive` returns (or raises)."""
@@ -137,7 +144,8 @@ def test_derive_memo_is_exact_and_per_call(monkeypatch):
     calls.clear()
     without_memo = derive_for(graph, ADAM)
     assert memo_calls < len(calls)
-    assert with_memo.params == without_memo.params and with_memo.factors == without_memo.factors
+    assert _graph_free(with_memo).params == _graph_free(without_memo).params
+    assert with_memo.factors == without_memo.factors
     assert (with_memo.forward, with_memo.delta, with_memo.grad) == (without_memo.forward, without_memo.delta,
                                                                     without_memo.grad)
     assert with_memo.coupled == without_memo.coupled
@@ -149,7 +157,7 @@ def test_memo_does_not_leak_between_derive_calls_or_failures():
     """A second `derive` of the same graph is a fresh memo; a failing `derive` resets it too."""
     graph = mlp()
     first, second = derive(graph), derive(graph)
-    assert first is not second and first.params == second.params
+    assert first is not second and _graph_free(first).params == _graph_free(second).params
     assert solve._solve_memo.get() is None
     with pytest.raises(solve.DerivationError):
         derive(Graph())                   # no loss
@@ -205,7 +213,7 @@ def test_solver_memory_optimizations_preserve_results_and_search_charges(monkeyp
     monkeypatch.setattr(solve, "_built", build_without_row_keys)
     reference, reference_steps = derive_with_search_charge()
 
-    assert optimized == reference
+    assert _graph_free(optimized) == _graph_free(reference)
     assert optimized.certificates and optimized.certificates == reference.certificates
     assert optimized_steps == reference_steps
     if optimizer is ADAM:
