@@ -220,7 +220,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `sends` and `live`, an op without a term keeps the sent field. Each decided field's Python decider and emitted field
   go in the same change. Next on the same wire: `addends` (still reads `adds_param`, which keeps bias and score_bias on
   the hook allowlist).
-  Open on `carry`: unknown on folds and loops (stream, stream_map, depth_stack, delta_rule), affine moves along the
+  Open on `carry`: `SliceParity.along` accepts a half roll of any extent (an odd extent's orbits are not pairs;
+  only rope emits one and it refuses odd sizes): require an even extent. `Proofs/Core/Slices.lean`'s trust list should
+  say a `blocks` class is an orbit of the op's half roll and a regroup class a digit preimage (`Flip.pairs`/`radix`).
+  Also: unknown on folds and loops (stream, stream_map, depth_stack, delta_rule), affine moves along the
   label (grouped conv) and a split reusing its input's label. Trust: `TermEval`'s step is the op's at `nodeOk` nodes,
   but the torch differential (`tests/test_lean_differential_term.py`) covers whole `evaluable` terms only; extend it
   to the `nodeOk` nodes of the terms `carries` reads (rope's `pow` frequencies are outside it). `joint` stays Python
