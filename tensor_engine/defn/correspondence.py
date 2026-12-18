@@ -65,7 +65,7 @@ def agrees(cell, actual, op):
             if isinstance(a, term.Input):
                 return (b is cell.operands[a.index].source
                         and a.one_hot == (isinstance(b, term.Input) and b.one_hot))
-            if type(a) is not type(b):
+            if not isinstance(b, type(a)):     # term classes are leaves
                 return False
             if (a, b) in seen:
                 return True
@@ -90,7 +90,7 @@ def agrees(cell, actual, op):
         if isinstance(a, term.Bc):
             return isinstance(b, term.Bc) and same(a.axis, b.axis) and _extent(a.extent) == _extent(b.extent)
         if isinstance(a, (term.Cat, term.Radix, term.Gat, term.Mod, term.Drop)):
-            return type(a) is type(b) and all(same(getattr(a, f.name), getattr(b, f.name)) for f in fields(a))
+            return isinstance(b, type(a)) and all(same(getattr(a, f.name), getattr(b, f.name)) for f in fields(a))
         return not callable(a) and not callable(b) and a == b
 
     return same(actual, source)

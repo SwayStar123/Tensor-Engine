@@ -80,7 +80,7 @@ def trace(primitive, builder, node):
         elif name not in surface.traced:
             position = None if parameter.kind == parameter.KEYWORD_ONLY else index
             found = builder.literal(node, position, name, parameter.default)
-            if any(type(v) is not type(found[0]) or v != found[0] for v in found[1:]):
+            if len({type(v) for v in found}) > 1 or any(v != found[0] for v in found[1:]):
                 raise FrontendError(f"{node.name}: {function.__name__}'s {name} differs between builds")
             kwargs[name] = found[0]
     kwargs.setdefault("name", node.name)
