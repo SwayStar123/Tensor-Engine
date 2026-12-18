@@ -293,11 +293,6 @@ class Pool(BaseValue, Primitive):
         """A block's softmax sum: nonzero unless all its logits are masked (-inf; an unknown one is taken finite)."""
         return unmasked(op.inputs[1])
 
-    def changes(self, op, d, z0, z1, dp, pz0):
-        if not (self.divisor_nonzero(op, z0) and self.divisor_nonzero(op, z1)):
-            return True
-        return d[0] or ((d[1] or dp) and not z1[0])         # dw v1 + w0 dv
-
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], provenance.par_generic(xs[1]))
 

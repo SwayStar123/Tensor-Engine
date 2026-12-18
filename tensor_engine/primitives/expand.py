@@ -18,8 +18,8 @@ from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
-from .base import (ANY, FEATURES, MOVES_COORDINATES, SHIFTS, BaseValue, Dependence, Primitive, Sums,
-                   UnsupportedFirstStepError, own_first, passes, rescaled)
+from .base import (ANY, FEATURES, SHIFTS, BaseValue, Dependence, Primitive, Sums,
+                   UnsupportedFirstStepError, passes, rescaled)
 from .dependence import Gather
 
 
@@ -99,9 +99,6 @@ class Expand(BaseValue, Gather, Primitive):
 
     def dependence(self, op):
         return Dependence()     # its input's entries copied
-
-    def own_gains(self, op):
-        return own_first(MOVES_COORDINATES)
 
     def init_parity(self, op, xs, sweep):
         return xs[0]

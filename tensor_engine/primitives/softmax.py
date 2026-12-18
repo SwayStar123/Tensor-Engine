@@ -176,9 +176,6 @@ class Softmax(Primitive):
         (an unknown logit is taken finite: -inf is a structural constant)."""
         return unmasked(op.inputs[0])
 
-    def backward_zero(self, op, z, pz):
-        return [False] * len(op.inputs), None
-
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
 

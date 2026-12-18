@@ -21,7 +21,7 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import ONE_, Attr, G, Cat, Change, If, Input, Let, Ref, Str, Sum, SumGains
 from ..index_maps import position_wise
-from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_sum
+from .base import first_order, Dependence, Primitive, Sums
 from .dependence import Gather
 from .depth_stack import DepthStack, _count_key, appended, stack_depth, stack_start
 from ..defn import term
@@ -111,9 +111,6 @@ class DepthPush(Gather, Primitive):
         # the state the engine reads, the stack plus the entry (claims.RESIDUAL_FORWARD): provenance checks their cross
         # moment; the executed concatenation's RMS (`predict`) needs none, so `GraphModel` skipping it is exact
         return Dependence(((0, 1),), sum=True)
-
-    def own_gains(self, op):
-        return own_sum(MOVES_COORDINATES)
 
     # ----- structural zeros: the stack with one more entry -----------------------------------------------------------
     def init_parity(self, op, xs, sweep):

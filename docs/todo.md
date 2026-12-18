@@ -675,6 +675,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (now inexact as row coefficients) lost their block means: roles needs its own expectation reading.
     A draw's mean or an added noise reads exact only while the noise ratio r stays o(sqrt n): not checked for a
     growing r. `OwnExponents.blocks` reads the op's `stream`/`depth` attrs: a future Fold without them would crash.
+    The depth_stack and rope overrides are only conservative where the derived rule reads exact (a stack's one
+    entry is its input; a rope at position_scale 0 is the identity): deleting them certifies those paths.
+    `unfold.axis_links` stays: on an unrecorded layout the derived links read it as canonical (spatial) or unlinked
+    (tensor) where the override refuses.
     Open (H1 trace, `defn.surface`): the builder conventions it calls (`builder.g.<kind>`, `name`, `zero_init`) are
     an implicit contract; `_check_param` reads a dim no build sized at its base size (conservative: refuses); `surface`
     is annotation-only with a getattr default (a `None` default would make it an allowlisted hook per kind).

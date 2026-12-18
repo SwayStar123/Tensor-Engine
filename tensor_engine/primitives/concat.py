@@ -19,8 +19,8 @@ from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
 from ..index_maps import IndexMap, Map
-from .base import (MAPS, MOVES_COORDINATES, SHIFTS, Dependence, Primitive, Sums, UnsupportedFirstStepError,
-                   attr_axes, equal, own_sum, laid_out_pairwise, passes, rescaled)
+from .base import (MAPS, SHIFTS, Dependence, Primitive, Sums, UnsupportedFirstStepError,
+                   attr_axes, equal, laid_out_pairwise, passes, rescaled)
 from .dependence import FINITE, Gather, Known, copies, gather_constants
 from .keymask import Visibility
 from .softmax import noted_visibility
@@ -297,9 +297,6 @@ class Concat(Gather, Primitive):
                 f"concat {op.output.name}: output feature extent {ctx.size(output)} does not equal "
                 f"the sum of input extents {input_extent}"
             )
-
-    def own_gains(self, op):
-        return own_sum(MOVES_COORDINATES)
 
     def init_parity(self, op, xs, sweep):
         out = xs[0]

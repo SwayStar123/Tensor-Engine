@@ -9,7 +9,7 @@ from ..graph import Dim
 from ..lipschitz import OpBound, const, feature_axes, no_rule
 from ..physical_layout import PhysicalLayout, expanded
 from ..index_maps import IndexMap, Map, keys_of
-from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled
+from .base import Dependence, Primitive, Sums, passes, rescaled
 from .dependence import Gather
 from .reshape import _linked
 from .spatial_pool import _pair, covers
@@ -38,9 +38,6 @@ class Unfold(Gather, Primitive):
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})
-
-    def own_gains(self, op):
-        return own_first(MOVES_COORDINATES)
 
     @staticmethod
     def unfold(graph, x, dims, name, config):

@@ -8,7 +8,7 @@ from ..defn import pointwise, term
 from ..graph import Graph, Tensor
 from ..rulelang import DX, G, X, Change, Input, claim, present
 from .base import (AT_LEAST, EXACT, FEATURES, SHIFTS, BaseValue, Dependence, InitRows, Primitive,
-                   Sums, centred_write, equal, heavier, passes, rescaled, same_axes, scaled_tail, zero_write)
+                   Sums, centred_write, equal, heavier, passes, rescaled, scaled_tail, zero_write)
 
 
 class Add(BaseValue, InitRows, Primitive):
@@ -34,9 +34,6 @@ class Add(BaseValue, InitRows, Primitive):
             if write is not None and base.side in (EXACT, AT_LEAST):
                 return base._replace(side=AT_LEAST, lower=None, centred=base.centred & write)
         return None
-
-    def axis_links(self, op):
-        return same_axes(op, [0, 1])
 
     def defn(self, op):
         return term.Defn(term.co("add", *pointwise.inputs(op)), lambda xs, w, ctx: self.jet(op, xs))
