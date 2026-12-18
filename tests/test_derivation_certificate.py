@@ -813,7 +813,7 @@ def test_the_core_compiles_a_norm_and_states_its_limit_class_undecided(kind, gai
     _, (e,) = certificate.emit(lambda: derive_for(_norm_net(kind=kind, gain=gain), ADAM))
     report, = certificate.check([e])
     undecided = ((), None, "a norm's limit class is not yet decided")
-    assert report.limit == {"forward": undecided, "backward": undecided}
+    assert report.limit == {"forward": undecided, "backward": undecided, "gradient": undecided}
 
 
 @needs_core
