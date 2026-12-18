@@ -124,7 +124,7 @@ def _update(op, _zeros):
     if not isinstance(y, term.Fold) or not isinstance(y.stream, term.Input):
         return None
     state = op.inputs[y.stream.index]
-    match fold.write(y):
+    match fold.residual_ports(y):
         case term.Input(index=i), None:
             return transport(op.inputs[i], state)
     # X'_k = Σ_j M_jk X_j + s c_k b. Source and target must be different

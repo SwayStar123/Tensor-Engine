@@ -41,11 +41,11 @@ class ChannelLaw:
     """``source``, ``origin``: the dense input's dims and name; ``fan_ins``: the chain's maps' summed dims (one chi^2
     factor each); ``params``: their parameters (no weight twice; independence from the other slots), of which another
     slot may share only those in ``grown`` (output grows) other than ``last`` (the chain's last map), an O(1 / n)
-    correlation (`primitives.delta_rule.gate_laws`); ``narrowed``: a map with a fixed output on the chain, after which
+    correlation (`defn.scan.gate_laws`); ``narrowed``: a map with a fixed output on the chain, after which
     no norm is derived (so none since the last norm either); ``sphere``: after a norm, the source dims n0 whose
     direction the channels project (z_c = s_c sqrt(n0) u_1, u uniform on the sphere; None: Gaussian);
     ``directional``: normed over a fixed statistic, a direction per group whose channel law is not derived (only
-    `primitives.delta_rule.independent_inputs` reads its chain); ``act``: the elementwise op applied after the chain
+    `defn.scan.independent_inputs` reads its chain); ``act``: the elementwise op applied after the chain
     (None: the chain's output itself)."""
     source: tuple = ()
     origin: str = ""

@@ -2074,7 +2074,7 @@ INPUT_PROPORTIONAL_UPDATE = Stated(
     "stated where the engine does not decide those slices; the slices are read as the whole gradient's scale.")
 
 
-# stated by `Concat.upstream_stated` (the concat's backward at any gradient scale)
+# stated by `defn.premises.upstream_stated` (the concat's backward at any gradient scale)
 CONTRACTED_CONCAT_AXIS = Stated(
     "contracted concat axis",
     "A feature concatenation's backward reads each part's gradient slice from the whole gradient (at init alike, in "
@@ -3179,7 +3179,7 @@ UNCORRELATED_OWN_CHANGES = Stated(
 NORMALIZER_EPS = Stated(
     "normaliser eps",
     "a constant eps > 0 in w = s / (S + eps), S the selected scores' sum: the exponents read S + eps = Theta(S), which "
-    "holds while S does not vanish (a selected mass shrinking on some ray is refused, `Route.upstream_stated`). No "
+    "holds while S does not vanish (a selected mass shrinking on some ray is refused, `defn.selection.upstream`). No "
     "rule reads the eps-free weights' exact identities: their invariance under a scale of the scores, the constant "
     "weight of one selected member, the centred change (`selected-mean centering`); with eps far below S these hold "
     "up to eps / S, which the exponents do not see")
@@ -3223,7 +3223,7 @@ EFFECTIVE_MEMORY = Stated(
     "effective memory",
     "The state holds min(sequence, decay horizon, erasure horizon) past positions (the op's ``memory`` unless "
     "declared). The decay's horizon is read Theta(1), certified only for a gate whose rule establishes a contraction "
-    "gap (`DeltaRule.issues`); a decay -> 0 shortens it (an over-estimate). The erasure's is read Theta(dk), certified "
+    "gap (`defn.scan.issues`); a decay -> 0 shortens it (an over-estimate). The erasure's is read Theta(dk), certified "
     "(on paper; tests/test_delta_rule_memory_laws.py) for keys i.i.d. across positions, centred and isotropic of rank "
     "r = dk, theta = beta ||k||^2 in (0, 2) bounded away from 0 and 2: with h = theta (2 - theta) the response R_T to "
     "a common value change has E||R_T||^2 -> r / h, with a scalar decay rho (1 - gamma^T) / (1 - gamma), gamma = rho^2 "
@@ -3332,7 +3332,7 @@ CONTRACTION_PREMISE = Stated(
     "erasure within its contraction",
     "an erasing delta rule's 0 <= beta and beta ||k||^2 <= 2 at every step (claims.DELTA_RULE_CONTRACTION's premise; "
     "the rule's beta ||k||^2 = O(1) alone does not give it), taken without proof: derived only for a unit-L2 key and "
-    "a write strength a rule bounds in [0, 2] (or none), each read along held values (`_erasure_contracts`)")
+    "a write strength a rule bounds in [0, 2] (or none), each read along held values (`defn.scan.erasure_contracts`)")
 
 STREAM_GRADIENT_INDEPENDENCE = Stated(
     "stream-gradient independence",

@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from ..errors import DerivationError
 from .memo import fact
 from ..exponents import ONE, Mono, is_mono
-from ..graph import Dim
+from ..graph import Dim, Reduction
 
 BATCH, POSITION, KEY, FEATURE, ENTRIES, STORAGE = "b", "p", "k", "f", "e", "s"
 
@@ -278,6 +278,7 @@ class Red(Term):
     name: str | None = None
     groups: int = 1             # the first feature label's entries fall in this many contiguous groups (GroupNorm)
     axes: tuple = ()            # per ``over`` label the executed axis naming it in the input it names (None: none)
+    statistic: Reduction | None = field(default=None, kw_only=True)  # physical extents behind reduced label runs
     first: Term | None = None   # max: first eligible winner in axis order; None splits ties
 
     @property
@@ -546,11 +547,11 @@ def co(fn: str, *args: Term, attr=None) -> Co:
 
 
 def red(how: str, over: tuple[Label, ...], arg: Term, name: str | None = None, groups: int = 1,
-        axes: tuple = (), *, first: Term | None = None) -> Red:
+        axes: tuple = (), *, first: Term | None = None, statistic: Reduction | None = None) -> Red:
     """Grouped (``groups`` > 1), the first reduced feature label stays: each entry holds its group's statistic."""
     kept = next(lab for lab in over if lab.dim is not None) if groups != 1 else None
     return Red(tuple(lab for lab in arg.labels if lab not in over or lab is kept),
-               how, over, arg, name, groups, axes, first)
+               how, over, arg, name, groups, axes, first, statistic=statistic)
 
 
 def walk(t: Term, *, bodies: bool = True, auxiliary: bool = False):

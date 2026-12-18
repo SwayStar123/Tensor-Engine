@@ -8,8 +8,7 @@ from functools import reduce
 import numpy as np
 
 from .. import lineage, measurable, provenance, rulelang, rules
-from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_CLT_CONSTANT, RANDOM_FORWARD_INDEPENDENCE,
-                           TRAINED_GAIN_READING, VANISHING_Z_DOT)
+from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_CLT_CONSTANT, TRAINED_GAIN_READING)
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..param_geometry import (LOOKUP_ENCODINGS, LookupLaw, is_lookup_input, lookup_ids, sequence_uses)
@@ -205,9 +204,6 @@ class MatrixUse(Primitive):
         return term.Defn(term.co("mul", y, term.Fac()), lambda xs, w_, ctx: _matmul(op, xs[0], w_, ctx),
                          origins=() if p.zero_init else (0,))
 
-    def certificates(self, op):
-        return {s: measurable.independent_where_read for s in (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE)}
-
     def capture_law(self, op, laws, scales):
         return laws[0]  # W x carries its input's frame or mean (iid W at init)
 
@@ -318,15 +314,6 @@ class MatrixUse(Primitive):
                            + [f"input shares source {op.param.name}"] * bool(coherent))
         sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, tuple(grown), tuple(coherent),
                                                              tuple(coherent), reason))
-
-    def change_coherence(self, op, trained, assumptions, zero):
-        if provenance.kind_of(op.param) == "nn" or not provenance.grows(summed_side(op)) or op.param.name in zero:
-            return None
-        x = op.inputs[0].name
-        derived = "built" if trained[x] else "independent"
-        reason = ("input changes by updates whose gradient passed through W^T" if trained[x] else "input not trained")
-        configured = "independent" if rules.built_share(assumptions, op) is None else "built"
-        return provenance.ChangeCoherence(op.output.name, "propagation", derived, configured, reason)
 
     def sum_rule(self, op, d):
         """W x over fan-in, W^T g over fan-out (and a broadcast grouped use's members, under `ALIGNED_MEMBERS`) and the

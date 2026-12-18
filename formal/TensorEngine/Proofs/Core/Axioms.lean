@@ -17,6 +17,7 @@ import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.ParamUse
 import TensorEngine.Proofs.Core.Parity
+import TensorEngine.Proofs.Core.Premises
 import TensorEngine.Proofs.Core.Product
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsLevels
@@ -63,6 +64,18 @@ namespace TensorEngine.Core
 #print axioms InitMoment.spread_sound
 #print axioms InitMoment.budget_sound
 #print axioms Alternating.check_sound
+#print axioms Premises.apart_sound
+#print axioms Premises.disjoint_reads
+#print axioms Premises.scan_sound
+#print axioms Premises.gate_sound
+#print axioms Premises.fresh_sound
+#print axioms Premises.covered_sound
+#print axioms Premises.discharge_sound
+#print axioms Premises.room_sound
+#print axioms Premises.erasure_sound
+#print axioms Premises.spread_sound
+#print axioms Premises.contracted_sound
+#print axioms Premises.consumed_sound
 #print axioms Copy.support_sound
 #print axioms Copy.permute_sound
 #print axioms Copy.anchor_sound
