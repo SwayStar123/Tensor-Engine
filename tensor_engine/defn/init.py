@@ -139,9 +139,10 @@ def _coindexed(v, z):
         case t.Input(index=0), t.Input(index=1):
             return v.labels == z.labels
         case t.Move(ix=a), t.Move(ix=b) if v.labels == z.labels:
-            if isinstance(a, t.Aff) and a.fill == 0. and isinstance(b, t.Aff) and b.fill == -math.inf:
-                b = replace(b, fill=0.)
-            return a == b and len(v.args) == len(z.args) and all(_coindexed(*pair) for pair in zip(v.args, z.args))
+            # A missing slot carries zero value and zero softmax mass.
+            masked = isinstance(a, t.Aff) and (a, b) == (replace(a, fill=0.), replace(a, fill=-math.inf))
+            return (a == b or masked) and len(v.args) == len(z.args) and all(
+                _coindexed(*pair) for pair in zip(v.args, z.args))
     return False
 
 
