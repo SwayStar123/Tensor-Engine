@@ -1626,7 +1626,7 @@ def test_a_zero_router_with_a_selection_bias_is_refused_on_the_bias_condition():
 def test_a_route_ranking_copied_across_the_members_is_refused(reshaped):
     """One score per position broadcast to every member (an expand along the members dim) ties every position at any
     init: refused like a zero ranking (`onset.Onset.copied`), naming the copies, also through an identity reshape (a
-    copy-carrying op, `Primitive.carries_copies`); member-specific scores derive."""
+    kept label in `Primitive.copy_flow`); member-specific scores derive."""
     def graph(copied):
         g = Graph()
         members = g.dim("members", base_size=4, experts=1)

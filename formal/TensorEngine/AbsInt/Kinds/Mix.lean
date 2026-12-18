@@ -606,7 +606,7 @@ theorem attend_rule_val (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "a
   linarith
 
 set_option linter.unusedSimpArgs false in
-/-- `depth_read`'s forward exponent (its stack and partial over n, claims.DEPTHMIX_UNIFORM_WEIGHTS, at a zero or a
+/-- `depth_read`'s forward exponent (its stack and partial over n, uniform at a zero query, spread at a
     random pseudo-query) dominates each input's when the stack depth is of scale `N^0`. -/
 theorem depthRead_rule_val (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "depth_read") {p : Option ParamScales}
     (hng : pretrainedShape p = false) {inputs : List ℕ} {ctx : Ctx} {δ e : Exp} {xs : List Exp}
@@ -624,9 +624,9 @@ theorem depthRead_rule_val (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind =
     · simp
     all_goals
       simp [forwardPrim, hk, Gen.forwardRules, RuleSet.runForward, eval, hδ, nth, need, Env.var, holds,
-        Gen.depthReadForward, Gen.depthReadMean, Gen.depthReadWeight, Gen.depthReadSources, Gen.depthReadPartial,
+        Gen.depthReadForward, Gen.depthReadUniform, Gen.depthReadSpread, Gen.depthReadSources, Gen.depthReadPartial,
         hL, Env.currentItem, Env.itemRead, claimTerms, combinations, Claim.present, Claim.exponent, Claim.termValue,
-        Claims.DEPTHMIX_UNIFORM_WEIGHTS, List.range'] at hrun
+        Claims.DEPTHMIX_UNIFORM_WEIGHTS, Claims.DEPTHMIX_SPREAD_WEIGHTS, List.range'] at hrun
       cases p with
       | none => simp at hrun; cases hrun
       | some q =>

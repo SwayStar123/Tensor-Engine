@@ -65,7 +65,7 @@ structure GOp where
   regroup : List Nat                      -- their regrouped output axes (`Node.regroup`), the same
   sums : List (List (Nat × Nat))          -- summed coordinates' input slots: `GOp.decideSums` (set by `parse`; the
                                           -- classification is proved, the term's labelling and lookups trusted)
-  joint : List (Nat × List (Nat × Nat))   -- joint carries of a sum's slots (`Node.joint`, `measurable.joint_carries`)
+  joint : List (Nat × List (Nat × Nat))   -- joint carries (`Node.joint`): its valued term's (`Valued.carries`)
   addends : Bool                          -- adds its inputs (and parameter) with constant weights
   group : Option Exp := none              -- the size of the group its reduction runs over, on every axis (`over`)
   moves : Option (List String) := none    -- the position maps its term applies (`position_moves`, `Core/Selection.lean`)
@@ -87,9 +87,10 @@ structure Call where
   fields : Protocol.Fields
 
 /-- Which replay a call is: a forward call (the init forward row of a forward variable), a backward call (the init
-    gradient an op returns to its input), or a change call. -/
+    gradient an op returns to its input), or a change call; or the gradient read (the init gradient at an op's output,
+    `Netsor.limitOps`'s third route, which no call replays). -/
 inductive Pass
-  | forward | backward | change
+  | forward | backward | change | gradient
 deriving DecidableEq
 
 /-- The report's and the replay's name of a pass. -/
@@ -97,6 +98,7 @@ def Pass.name : Pass → String
   | .forward => "forward"
   | .backward => "backward"
   | .change => "change"
+  | .gradient => "gradient"
 
 /-- A premise, the update-path edge or use that read it (`Attained.gradNode`) and the claim resting on it (`claimRests`). -/
 structure Source where
@@ -110,6 +112,8 @@ deriving DecidableEq
 structure Limit where
   mask : List Bool := []
   why : String := ""
+  grad : List Bool := []    -- the ops whose output's init gradient the master theorem reads (`limitOps .gradient`)
+  gradWhy : String := ""    -- why `grad` is empty
 
 /-- The backward route (`Netsor.bwdLift`): the upper bound (`ub` line) on the logits' gain and the ops whose backward
     edges' `bwdPremise` a report relabels (`Solved.liftMask`), or why there is none. No op is marked without a bound. -/
@@ -427,8 +431,21 @@ def Cert.coreUpperOnly (c : Cert) (j : Nat) : Bool :=
     uncorrelated at init (`Slices.uncorrelated`). -/
 def Cert.uncorrelatedSum (c : Cert) (j : Nat) (g : GOp) : Bool := g.addends && c.uncorr.getD j false
 
-/-- Premise `p` is stated where op output `out` reads it: for the whole derivation or for that op. -/
-def Cert.statedFor (c : Cert) (out p : String) : Bool := c.stated.contains p || c.statedAt.contains (p, out)
+/-- The premise at a row the master theorem reads, in place of what its route replaces: a premise on the whole compiled
+    init program. -/
+def limitPremise : String := "Gaussian init draws"
+
+/-- The premises on the whole model, stated for the whole derivation only. -/
+def wholePremises : List String := [limitPremise]
+
+/-- Premise `p` is stated where op output `out` reads it: for the whole derivation, or for that op unless it is a
+    premise on the whole model (`wholePremises`). -/
+def Cert.statedFor (c : Cert) (out p : String) : Bool :=
+  c.stated.contains p || !wholePremises.contains p && c.statedAt.contains (p, out)
+
+/-- Premise `p` is stated for the whole derivation, or for some op unless it is a premise on the whole model. -/
+def Cert.statedAny (c : Cert) (p : String) : Bool :=
+  c.stated.contains p || !wholePremises.contains p && c.statedAt.any (·.1 == p)
 
 /-- Whether op `g`'s floored-divisor branch (`floorReading` of its `floor_bound` field) rests on its per-op premise
     (`Generated.readingsAt`'s family for the reading, `<family> at <op>`), stated and not decided by the engine. -/
@@ -570,9 +587,6 @@ def Cert.discharged (c : Cert) (op : Nat) (premise : String) : Bool :=
     (c.product.getD op false && premise == productPremise) ||
     ((c.coreAverage op).isSome && c.freeCounts.getD op false && premise == positionPremise) ||
     (c.ops[op]?).any (·.shows premise)
-
-/-- The premise at a row the master theorem reads, in place of what its route replaces. -/
-def limitPremise : String := "Gaussian init draws"
 
 /-- The premise a backward edge's `linear_backward_random` reading rests on: the backward route's to replace. -/
 def bwdPremise : String := "random backward independence"
@@ -811,26 +825,15 @@ def sameField (k v w : String) : Bool :=
 
 private def items (s : String) : List String := if s == "-" then [] else s.splitOn ";"
 
-private def slotOf (s : String) : Except String (Nat × Nat) := do
-  match s.splitOn "." with
-  | [i, a] => pure (← nat i, ← nat a)
-  | _ => throw s!"bad slot {s}"
-
-/-- Its slice carries, blocks and regroups from its valued term (`vt`: `Term.Valued.carries`,
+/-- Its slice carries, blocks, regroups and joint carries from its valued term (`vt`: `Term.Valued.carries`,
     `Proofs/Core/SliceParity.lean`), its parameter zero where it starts so (`paramZero`); without a term, none. -/
 private def sliceCarries (f : Protocol.Fields) (param pz : Bool) : Except String Term.Valued.Carries := do
-  if Protocol.str f "vt" "-" == "-" then return ⟨[], [], []⟩
+  if Protocol.str f "vt" "-" == "-" then return ⟨[], [], [], []⟩
   match Protocol.tokens (← Protocol.pctDecode (Protocol.str f "vt")) with
   | "term" :: ts => match Term.Valued.parseDims.run ts with
     | .ok ((t, xs, y), []) => pure (t.carries xs y param pz)
     | _ => throw "a malformed valued term"
   | _ => throw "a malformed valued term"
-
-private def jointCarries (s : String) : Except String (List (Nat × List (Nat × Nat))) :=
-  (items s).mapM fun c => do
-    match c.splitOn "." with
-    | k :: rest => pure (← nat k, ← (".".intercalate rest |>.splitOn ",").mapM slotOf)
-    | [] => throw s!"bad joint {c}"
 
 /-- `S`, `L`, `R`, `W`, `V`, `A` (same, lookup, rows, weights, values, sum), `N:axes`, `Q:axes`, `K:axes`, `M:axes:kept` (kept: an
     input axis or `_`), `_` undeclared. -/
@@ -865,13 +868,13 @@ private def oddSlots (s : String) : Except String (List (Option Nat)) :=
 
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
     unit=0|1 mapped=0|1 split=0|1 zero=0|1 (without prog) prog=<program>|- vt=<valued term>|- draw=0|1 unk=0|1
-    psum=0|1 joint=k.i.a,i.a;..|- addends=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono>
+    psum=0|1 addends=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono>
     mv=?|-|k;.. loss=0|1 sends=0;1|- live=0|1 (without prog) ign=0|1 cut=p;i|- csum=0|1 osum=0|1` and its op fields,
     all free of unknowns; a `selects` field is dropped (`fieldsOf` decides it). -/
 def gop (tokens : List String) : Except String GOp := do
   let f := Protocol.parseFields tokens
   if let some (key, _) := f.find? (hasDollar ·.2) then throw s!"an unknown in the graph's field {key}"
-  if let some key := ["sums", "odd", "carry", "blocks", "regroup"].find? (f.lookup · |>.isSome) then
+  if let some key := ["sums", "odd", "carry", "blocks", "regroup", "joint"].find? (f.lookup · |>.isSome) then
     throw s!"a sent {key} field (the core decides it)"
   let budget ← Protocol.parseMono (Protocol.str f "budget" "1")
   let factor ← match Protocol.str f "factor" "_" with
@@ -908,7 +911,7 @@ def gop (tokens : List String) : Except String GOp := do
       unknown := Protocol.str f "unk" "1" == "1",
       psum := Protocol.str f "psum" "0" == "1", odd := [],
       carry := [], blocks := [], regroup := [], sums := [[]],
-      joint := ← jointCarries (Protocol.str f "joint" "-"),
+      joint := [],
       addends := Protocol.str f "addends" "0" == "1", overlap := ← overlapData f,
       group := ← match Protocol.str f "grp" "_" with
         | "_" => pure none
@@ -922,10 +925,10 @@ def gop (tokens : List String) : Except String GOp := do
       osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
       ignored := Protocol.str f "ign" "0" == "1", cut,
       fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
-        "split", "zero", "prog", "draw", "unk", "psum", "joint", "addends", "ov", "ovc", "ovf", "ovs", "grp", "mv",
+        "split", "zero", "prog", "draw", "unk", "psum", "addends", "ov", "ovc", "ovf", "ovs", "grp", "mv",
         "loss", "sends", "csum", "osum", "live", "ign", "cut", "selects"].contains k }
   let cs ← sliceCarries f g.param.isSome g.paramZero
-  pure { g with carry := cs.carry, blocks := cs.blocks, regroup := cs.regroup }
+  pure { g with carry := cs.carry, blocks := cs.blocks, regroup := cs.regroup, joint := cs.joint }
 
 def line (c : Cert) (l : String) : Except String Cert := do
   match (l.splitOn " ").filter (!·.isEmpty) with

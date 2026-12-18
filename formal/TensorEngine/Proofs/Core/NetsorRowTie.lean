@@ -1,7 +1,8 @@
 /- The row tie (O34): a tensor's chain gradient row, evaluated through the engine's backward rules with their scales as
    the LP's unknowns (`bwdForm`), moves between LP points exactly as the sum of its base constants' gauge moves
    (`row_tie`), so n^(change) is the row's factor in the program `ub_lift` lifts (`row_tie_gain`, `row_tie_marked`).
-   Its syntactic premises are decided (`Prog.tie`). -/
+   Its syntactic premises are decided in the core (`Core/NetsorRowTie.lean`: `Prog.tie`, `readsFrom_sound`,
+   `chainRow_sound`). -/
 import TensorEngine.Proofs.Core.NetsorTie
 import TensorEngine.Proofs.Core.Replay
 import TensorEngine.Proofs.RuleCheck.GenRules
@@ -109,13 +110,6 @@ theorem Down.trans {c : Cert} {a b u : String} (hab : Down c a b) (hbu : Down c 
   | refl => exact hab
   | step _ hg hin ih => exact .step ih hg hin
 
-/-- Op `j`'s backward call's fields (`fieldsOf`), op and context parse, and a linear op has a factor. -/
-def readsAt (c : Cert) (j : ℕ) : Bool :=
-  match fieldsOf c 0 ⟨j, "backward", [("channel", "shared")]⟩ with
-  | .ok (g, f, _) => (Protocol.opInfo f).isOk && (Protocol.context f).isOk &&
-      (Protocol.str g.fields "kind" "" != "linear" || g.factor.isSome)
-  | .error _ => false
-
 /-- The axis is no unknown `$i` (the LP's rows read that key as the axis), and every op reading a tensor downstream of
     `t` reads (`readsAt`). -/
 def Reads (c : Cert) (t : String) : Prop :=
@@ -123,6 +117,45 @@ def Reads (c : Cert) (t : String) : Prop :=
 
 theorem Reads.down {c : Cert} {t u : String} (hr : Reads c t) (hd : Down c t u) : Reads c u :=
   ⟨hr.1, fun j g v hg hv hin => hr.2 j g v hg (hd.trans hv) hin⟩
+
+theorem mem_downFrom (c : Cert) (t : String) : t ∈ downFrom c t := by
+  unfold downFrom
+  suffices h : ∀ (l : List GOp) (s : List String), t ∈ s →
+      t ∈ l.foldl (fun s g => if g.ins.any s.contains then s ++ [g.out] else s) s from h _ _ (List.mem_singleton_self t)
+  intro l
+  induction l with
+  | nil => exact fun _ h => h
+  | cons g l ih =>
+    intro s h
+    refine ih _ ?_
+    dsimp only
+    split <;> simp [h]
+
+/-- `readsFrom` decides `Reads`: its set holds every tensor downstream of `t` (it is closed under the ops). -/
+theorem readsFrom_sound {c : Cert} {t : String} (h : readsFrom c t = true) : Reads c t := by
+  simp only [readsFrom, Bool.and_eq_true, bne_iff_ne, ne_eq, List.all_eq_true, List.mem_range] at h
+  obtain ⟨hax, hall⟩ := h
+  have hcl : ∀ j g u, c.ops[j]? = some g → u ∈ downFrom c t → u ∈ g.ins →
+      g.out ∈ downFrom c t ∧ readsAt c j = true := by
+    intro j g u hg hu hin
+    have hj := hall j (List.getElem?_eq_some_iff.1 hg).1
+    simp only [hg, Option.all_some, Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true, List.contains_iff_mem] at hj
+    rcases hj with hj | hj
+    · exact absurd hj (by simpa using ⟨u, hin, hu⟩)
+    · exact hj
+  have hdown : ∀ u, Down c t u → u ∈ downFrom c t := by
+    intro u hd
+    induction hd with
+    | refl => exact mem_downFrom c t
+    | step _ hg hin ih => exact (hcl _ _ _ hg ih hin).1
+  refine ⟨?_, fun j g u hg hd hin => (hcl j g u hg (hdown u hd) hin).2⟩
+  unfold Exp.unknownKey
+  cases hk : c.axis.toList with
+  | nil => rfl
+  | cons ch ds =>
+    rw [hk] at hax
+    have : ch ≠ '$' := fun e => hax (by rw [e]; rfl)
+    split <;> simp_all
 
 /-! ### Exponents at an LP point -/
 
@@ -429,61 +462,17 @@ theorem atoms_below {f : ℕ → List ℕ} {gb vb : ℕ} {sd : Bool} :
   | .mul a b, _ => by cases a <;> cases b <;> rfl
   | .v _, _ | .c _, _ | .add _ _, _ | .seed, _ | .lit _, _ | .mom _, _ | .map .., _ => rfl
 
-/-! ### The row tie's syntactic premises -/
+/-- `Expr.chainRow` decides `Chain` (through `bwdOk_chain`). -/
+theorem chainRow_sound {p : Prog} {e : Expr} (h : e.chainRow p.bwdOk = true) : Chain p e := by
+  induction e with
+  | g j => exact bwdOk_chain j h
+  | vjp k dy x ihdy _ => exact Chain.vjp (ihdy h)
+  | mul a b _ _ =>
+    cases a <;> cases b <;> simp only [Expr.chainRow, Bool.false_eq_true] at h
+    exact Chain.seed _
+  | _ => simp [Expr.chainRow] at h
 
-/-- Reader `y`'s gradient row `d` into its input is its contribution from its output's row `dx`: an activation's VJP,
-    a bias's pass-through or a square layer's transposed instruction. -/
-def Prog.passes (p : Prog) (y : GOp) (d dx : Expr) : Bool :=
-  let kind := Protocol.str y.fields "kind" ""
-  kind == "act" && (Kernel.ofName (Protocol.str y.fields "fn" "")).isSome &&
-      (match d with | .vjp _ dy _ => decide (dy = dx) | _ => false) ||
-    kind == "bias" && decide (d = dx) ||
-    kind == "linear" && (match y.param, d with
-      | some q, .g j => p.params.contains q &&
-          decide (p.instrs[j]? = some (Instr.mk (p.mats.idxOf q) true (p.params.idxOf q) dx false))
-      | _, _ => false)
-
-/-- No op before `r` but op `k` reading `t` has a gradient row. -/
-def Prog.alone (c : Cert) (p : Prog) (r k : ℕ) (t : String) : Bool :=
-  (List.range r).all fun j => j == k || c.ops[j]?.all fun z => z.ins != [t] || (p.rowOf z.out true).isNone
-
-/-- Tensor `t`'s gradient row `d` (op `r` the readout, reading `t0`) is a sum, the readout's seed, or one reader's
-    contribution (`Prog.passes`) with no other reader before the readout having a gradient row. -/
-def Prog.synAt (c : Cert) (p : Prog) (r : ℕ) (t0 t : String) (d : Expr) : Bool :=
-  match d with
-  | .add _ _ => true
-  | _ => t == t0 && decide (d = .mul (.c p.scale) .seed) && p.alone c r r t ||
-      t != t0 && (List.range r).any fun k => c.ops[k]?.any fun y => y.ins == [t] &&
-        (p.rowOf y.out true).any (p.passes y d) && p.alone c r k t
-
-/-- The row tie's premises at readout op `r`: it reads one row with a gradient row, through a linear layer whose base
-    constant is the program's scale; the loss is it or a bias on it, and only biases without rows read it; each
-    gradient row's tensor is an earlier op's output with a forward row (`Prog.synAt`); a single-input op with a gradient
-    row passes one to a produced input; ops read earlier outputs; a linear op on a produced tensor has a gauge and both
-    sizes. -/
-def Prog.tieAt (c : Cert) (p : Prog) (r : ℕ) : Bool :=
-  match c.ops[r]? with
-  | some g₀ => match g₀.ins, g₀.param with
-    | [t0], some q₀ =>
-      let kind := fun (g : GOp) => Protocol.str g.fields "kind" ""
-      let layer := fun (g : GOp) (q : String) => (gauge c g q).isOk && (size c g "pin").isOk && (size c g "pout").isOk
-      kind g₀ == "linear" && layer g₀ q₀ && p.params.contains q₀ && p.scale == p.params.idxOf q₀ &&
-        (c.ops.filter (·.loss)).all (fun l => l.out == g₀.out || l.ins == [g₀.out]) &&
-        (p.rowOf g₀.out false).isNone && (p.rowOf t0 false).isSome && (p.rowOf t0 true).isSome &&
-        c.ops.all (fun x => x.ins != [g₀.out] || (p.rowOf x.out false).isNone && kind x == "bias") &&
-        p.rows.all (fun row => !row.backward || (c.ops.take r).any (·.out == row.tensor) &&
-          (p.rowOf row.tensor false).isSome && p.synAt c r t0 row.tensor row.expr) &&
-        c.ops.all (fun y => match y.ins with
-          | [t] => !produced c t || (p.rowOf y.out true).isNone || (p.rowOf t true).isSome
-          | _ => true) &&
-        c.ops.zipIdx.all (fun (gj : GOp × ℕ) => gj.1.ins.all fun u => !produced c u || (c.ops.take gj.2).any (·.out == u)) &&
-        c.ops.all (fun y => kind y != "linear" || (match y.ins with | [t] => !produced c t | _ => true) ||
-          y.param.any (layer y))
-    | _, _ => false
-  | none => false
-
-/-- Some op is a readout `Prog.tieAt` holds at. -/
-def Prog.tie (c : Cert) (p : Prog) : Bool := (List.range c.ops.length).any (p.tieAt c)
+/-! ### `Prog.tie`'s soundness -/
 
 /-- `compile`'s `lossLaw` leaves one loss op. -/
 theorem compile_loss {c : Cert} {p : Prog} (hc : compile c = .ok p) : ∃ ℓ, c.ops.filter (·.loss) = [ℓ] := by

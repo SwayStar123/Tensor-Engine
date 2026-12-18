@@ -124,18 +124,10 @@ class Concat(Gather, Primitive):
     kind = "concat"
     sums_operands = False
     unit_constant = False
-    carries_copies = True                   # the parts' slices along each kept axis are joined alike
     joins_operands = True
 
     def first_step_profile(self, op):
         return MAPS     # `Stat.profile`: each part its coordinates
-
-    def copy_flow(self, op, copies, shared):
-        keep = super().copy_flow(op, copies, shared)
-        if (j := op.attrs.get("joined")) is not None and len(set(op.inputs)) == 1:
-            if j in copies[0] or op.inputs[0].dims[j].extent == 1:
-                return keep | {j}
-        return keep
 
     rule_set = rulelang.RuleSet(
         "concat", forward=FORWARD,

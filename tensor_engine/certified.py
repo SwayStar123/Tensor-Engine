@@ -300,6 +300,19 @@ def bound(terms: list[Term], up: bool) -> float:
     return directed(lambda a: a.exp(log(a)), up, lambda f: _compare(terms, f) == 0)
 
 
+def upper_radical(offset: Fraction, square: Fraction) -> float:
+    """Round offset + sqrt(square) upward, checking the sign before squaring."""
+    def compare(y: Fraction) -> int:
+        gap = y - offset
+        if gap < 0:
+            return 1
+        difference = square - gap ** 2
+        return (difference > 0) - (difference < 0)
+
+    x = nearest(lambda a: a.add(a.value(offset), a.sqrt(a.value(square))), compare)
+    return math.nextafter(x, math.inf) if compare(Fraction(x)) > 0 else x
+
+
 def times(x: float | Fraction, terms: list[Term]) -> float:
     """x prod x_i^g_i (x of either sign) rounded once (`product`)."""
     if x == 0:

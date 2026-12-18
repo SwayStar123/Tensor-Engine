@@ -284,15 +284,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         return sums + tuple(backward_sum(what, length, d) for i, (what, length) in enumerate(gradients)
                             if gradient_formed(op, d, i))
 
-    def copy_flow(self, op, copies, shared):
-        """out_k = sum_j M_jk X_j + c_k b. The streams (axis 0) are identical when the write is and either the mixing
-        is one along its target axis k (every target the same sum of the sources) or the streams are and the mixing's
-        columns sum to one; a feature axis is a copy where the stream and the branch are."""
-        stream, mixing, write, branch = copies
-        keep = {k for k in range(1, len(op.output.dims)) if k in stream and k - 1 in branch}
-        if 0 in write and (1 in mixing or (0 in stream and op.attrs["defect"] is None)):
-            keep.add(0)
-        return frozenset(keep)
 
     def invariance(self, op, out, copies):
         """For identical streams the mixing's column sums are one whatever it is: the output does not depend on it (the
