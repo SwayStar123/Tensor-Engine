@@ -233,9 +233,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   but the torch differential (`tests/test_lean_differential_term.py`) covers whole `evaluable` terms only; extend it
   to the `nodeOk` nodes of the terms `carries` reads (rope's `pow` frequencies are outside it). A half roll's extent
   is trusted even (symbolic on the wire; `Rope.validate_shape` refuses odd sizes): put the size on the wire to check
-  it. `measurable._carries` / `_sliced` (`Primitive.local_along`, `sign_equivariant`) are a Python twin still feeding
-  `Facts.sliced` / `uncorrelated`: retire onto the core's slice parity. `odd` is the whole-slot case of the slice
-  parity (flip every coordinate); fold `Scalar.oddSlots` into it.
+  it. `Facts.sliced`/`uncorrelated` still decide carriage in Python (`_carries`/`_sliced`: local_along,
+  sign_equivariant, odd_slots); retire after a core decision of the alike level (IID/EXCHANGEABLE). `odd` is the
+  whole-slot case of the slice parity (flip every coordinate); fold `Scalar.oddSlots` into it.
   Open on `odd`: unknown on a fold whose step and stream parities differ (needs count >= 1 on the wire: stream_map
   post_norm), on loops (delta_rule), aliases and the `?` node (pool overlapped). A semantic lemma needs a denotation of
   `Scalar.Program` over ℝ to instance `Interval.parity_sound`'s `Ops.Sound` argument on (none exists; `Core/TermEval`
