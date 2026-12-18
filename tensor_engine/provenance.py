@@ -1746,7 +1746,8 @@ def built_parts(d) -> list[BuiltPart]:
     ceilings = None if kept is None else kept.get(_ceilings_key(d), {})
     key = ("built parts", graph, id(same), rule_memo.scales_key(d.scales),
            tuple((name, exact_key(m)) for name, m in d.evaluated_factors.items()), exponents.scale_context_key(),
-           fixpoint.bounds() is not None, id(kept), None if ceilings is None else frozenset(ceilings.items()))
+           fixpoint.bounds() is not None, id(kept), None if ceilings is None else frozenset(ceilings.items()),
+           BUILT_SEARCH_STEPS)     # its sweeps' refusals read it: a replay at another budget would skip them
     return list(rule_memo.once(key, (graph, same, kept), lambda: tuple(_built_parts(d))))
 
 
