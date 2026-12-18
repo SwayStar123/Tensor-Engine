@@ -528,6 +528,8 @@ formal/TensorEngine/Core/Shift.lean
 formal/TensorEngine/Core/SignLog.lean
 formal/TensorEngine/Core/SignLogApi.lean
 formal/TensorEngine/Core/Slices.lean
+formal/TensorEngine/Core/SlotPolynomial.lean
+formal/TensorEngine/Core/Slots.lean
 formal/TensorEngine/Core/Solver.lean
 formal/TensorEngine/Core/SolverData.lean
 formal/TensorEngine/Core/StepBound.lean
@@ -1630,6 +1632,8 @@ formal/TensorEngine/Proofs/Core/Share.lean
 formal/TensorEngine/Proofs/Core/Shift.lean
 formal/TensorEngine/Proofs/Core/SignLog.lean
 formal/TensorEngine/Proofs/Core/Slices.lean
+formal/TensorEngine/Proofs/Core/SlotPolynomial.lean
+formal/TensorEngine/Proofs/Core/Slots.lean
 formal/TensorEngine/Proofs/Core/Solver.lean
 formal/TensorEngine/Proofs/Core/StepBound.lean
 formal/TensorEngine/Proofs/Core/Structure.lean
@@ -4511,6 +4515,7 @@ tensor_engine/defn/rules.py
 tensor_engine/defn/run.py
 tensor_engine/defn/scalar.py
 tensor_engine/defn/scan.py
+tensor_engine/defn/slots.py
 tensor_engine/defn/selection.py
 tensor_engine/defn/structure.py
 tensor_engine/defn/surface.py
