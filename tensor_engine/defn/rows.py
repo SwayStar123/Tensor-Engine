@@ -13,8 +13,6 @@ class Row:
     weights: term.Co
     scores: term.Term
     axis: term.Label
-    empty: bool
-    visible: bool
     inputs: tuple
     flat: tuple
 
@@ -23,7 +21,7 @@ class Row:
         if out is not self.weights:
             match out:
                 case term.Ein(args=(w, term.Pred(pred=("=", axis, target)))) if (
-                        w is self.weights and axis == self.axis and target.extent == axis):
+                        w is self.weights and axis == self.axis and isinstance(target, term.Label) and target.extent == axis):
                     pass
                 case _:
                     return None
@@ -63,14 +61,13 @@ def row(op, defn, graph=None):
         return None
     _, wire, labels = program(op, defn)
     ones = set(_singletons(op, nodes, graph))
-    ones.update(l for l in labels if _extent(l) == 1 or getattr(l.extent, "extent", None) == 1)
+    ones.update(l for l in labels if _extent(l) == 1 or isinstance(l.extent, term.Dim) and l.extent.extent == 1)
     reply = _ask(wire + " " + _list(labels[l] for l in ones))
     if reply == "_":
         return None
-    i, s, k, empty, visible, used, flat = reply.split()
+    i, s, k, used, flat = reply.split()
     inputs = tuple(j for j, b in enumerate(used[:-1]) if b == "1")
-    return Row(nodes[int(i)], nodes[int(s)], tuple(labels)[int(k)], empty == "1", visible == "1", inputs,
-               tuple(b == "1" for b in flat))
+    return Row(nodes[int(i)], nodes[int(s)], tuple(labels)[int(k)], inputs, tuple(b == "1" for b in flat))
 
 
 def flat_at(op, defn, values, graph):
@@ -78,25 +75,9 @@ def flat_at(op, defn, values, graph):
     if core.available() and (image := bounds.image(out)):
         i = out.args[0].index
         c = values[i]
-        if c is not None:
-            evidence = _list(int(image.derivative_vanishes(x, dtype)) for x, dtype in c.points())
-            if core.ask("scalar.image " + evidence) == "1":
-                return [j == i for j in range(len(values))], False
-    if (r := row(op, defn, graph)) and any(r.flat) and divisor(op, defn, ()):
+        # The registry supplies the executed derivative certificate, including torch's breakpoint convention.
+        if c is not None and all(image.derivative_vanishes(x, dtype) for x, dtype in c.points()):
+            return [j == i for j in range(len(values))], False
+    if core.available() and (r := row(op, defn, graph)) and any(r.flat) and divisor(op, defn, ()):
         return list(r.flat[:-1]), r.flat[-1]
     return [False] * len(op.inputs), False
-
-
-def pooled_guard(op, defn):
-    """A sum over the very slots whose weights divide. A finite additive bias never hides a slot."""
-    from ..primitives.base import MASKED, visible_keys
-    out = defn.out
-    if not isinstance(out, term.Red) or out.how != "sum" or not (r := row(op, defn)):
-        return None
-    match out.arg:
-        case term.Co(fn="mul", args=(w, _)) if w is r.weights and out.over == (r.axis,):
-            pass
-        case _:
-            return None
-    hidden = (visible_keys(op.inputs[i]) for i in r.inputs)
-    return r.empty if any(h and h.hidden == MASKED for h in hidden) else r.visible

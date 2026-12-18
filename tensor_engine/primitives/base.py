@@ -88,7 +88,6 @@ from ..param_geometry import is_lookup_input
 from ..physical_layout import factors
 
 if TYPE_CHECKING:
-    import torch
     from ..assumptions import NotDerived
     from ..defn.term import Defn
     from ..effective_positions import EffectivePositions
@@ -763,9 +762,9 @@ class Primitive:
 
     def floor_rows(self, op):
         """Rows whose moment is the output projection's statistic."""
-        from ..defn.normalise import projected
-        if (d := term_for(self, op)) and (r := projected(d.out)) and None not in r.dims:
-            return r.dims
+        from ..defn.normalise import projected, trailing
+        if (d := term_for(self, op)) and (r := projected(d.out)):
+            return trailing(r)
 
     def row_multiple(self, op, over):
         """Each row over the trailing dims is its input row times one nonzero scalar."""
@@ -781,8 +780,8 @@ class Primitive:
             return None
         floor = scalar(op, defn, None, None, (), precision).floor
         if floor is core.UNKNOWN:
-            from ..defn import laws
-            return None if laws.radial(defn.out) is None else True
+            from ..defn.normalise import projected
+            return None if projected(defn.out) is None else True
         return floor
 
     def renormalises_output(self, op: Op) -> bool:
@@ -888,7 +887,7 @@ class Primitive:
         """The extents over which the output has unit L2 norm on every input and what that rests on (none: exactly),
         or None."""
         from ..defn import laws, normalise, term
-        if (d := term_for(self, op)) and (r := laws.radial(d.out)) and r.summed:
+        if core.available() and (d := term_for(self, op)) and (r := laws.radial(d.out)) and r.summed:
             unit = all(isinstance(g, term.Const) and g.value == 1 for g in r.gains)
             if unit and (over := normalise.trailing(r)) and not floor_bound(op):
                 return over, self.rescaling(op).stated.get(r.source.index, ())
@@ -958,7 +957,7 @@ class Primitive:
             if image := bounds.image(d.out):
                 return image.strictly_monotone
             if (r := row(op, d)) and r.weights is d.out and isinstance(r.scores, term.Input):
-                return r.scores.index == 0 and r.axis.dim == dim
+                return len(op.inputs) == 1 and r.axis.dim == dim
         return False
 
     # ----- theory (`rules`): exponents are `Mono`, or `Affine` while the solver builds its linear program ----------
@@ -1805,7 +1804,7 @@ class Primitive:
         from ..defn import normalise, term
         if r := normalise.interpolation(defn.out):
             # A learned step may vanish. At that endpoint test the actual numerator, not the branch.
-            return self.floored(op) is True and jet(op, term.Defn(r.source), z, True).zero
+            return self.floored(op) is not False and jet(op, term.Defn(r.source), z, True).zero
         return scalar(op, defn, None, None, z, "exact").dominated
 
     # ----- sign-flip parity at every width (`measurable`) ---------------------------------------------------------

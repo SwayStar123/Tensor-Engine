@@ -250,3 +250,89 @@ def test_a_normalised_route_of_zero_scores_has_no_structural_zero():
         op.attrs["normalize"] = normalize
         step = _step(op, [torch.zeros(k, n, dtype=torch.float64), torch.full((k, n, dm), float("nan"))], (k, dm))
         assert bool(of(op).constants(op, step).value.isnan().all()) is varies
+
+
+def test_single_key_is_flat_unless_a_sink_competes():
+    g = Graph()
+    d = g.dim("d")
+    x = g.input("x", d, encoding="dense")
+    scores = g.contract(x, x, d, "scores", key_count=1)
+    z = torch.zeros(1, 1, 1, requires_grad=True)
+    for y, w in ((g.softmax(scores, "p"), None), (g.sink_softmax(scores, "q"), torch.tensor(0.))):
+        op = y.producer
+        dz, = torch.autograd.grad(of(op).run(op, [z], w, None).sum(), z)
+        flat = not bool(dz.any())
+        assert flat == (w is None)
+        assert of(op).flat_at(op, [None], g)[0] == [flat]
+
+
+def test_an_upstream_window_witnesses_a_key_but_an_empty_block_does_not():
+    g = Graph()
+    d = g.dim("d")
+    x = g.input("x", d, encoding="dense")
+    scores = g.contract(x, x, d, "scores")
+    window = g.keymask(scores, "near", "window", count=2)
+    blocks = g.keymask(scores, "earlier", "blocks", block=g.dim("block", base_size=1))
+    for masked in (window, blocks):
+        op = g.softmax(masked, f"p_{masked.name}", mask="none").producer
+        ctx = types.SimpleNamespace(size=lambda dim: dim.base_size, dtype=torch.float64)
+        z = of(masked.producer).run(masked.producer, [torch.ones(1, 3, 3)], None, ctx)
+        finite = bool(of(op).run(op, [z], None, ctx).isfinite().all())
+        assert finite == (masked is window)
+        assert of(op).divisor_nonzero(op, [False]) == finite
+
+
+def test_window_guard_reads_the_term_mask_and_the_score_slot(monkeypatch):
+    from tensor_engine.defn import term as t
+    from tensor_engine.defn.run import interpret
+
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    z = g.input("z", d, encoding="dense")
+    op = g.pool(x, z, g.dim("block", base_size=2), "pool", bias=False).producer
+    rule = of(op)
+    assert rule.divisor_nonzero(op, [True, False])
+    out = rule.defn(op).out
+    weights, values = out.arg.args
+    scores = weights.args[0].args[0].args[0]
+    axis, = out.over
+    # No slot precedes itself. The invalid row must not inherit the plain window's zero rule.
+    hidden = t.co("where", t.pred(("<", axis, axis)), scores, t.Const((), -torch.inf))
+    planted = t.Defn(t.red("sum", (axis,), t.co("mul", t.softmax(hidden, axis), values)))
+    ctx = types.SimpleNamespace(size=lambda dim: dim.base_size, dtype=torch.float64)
+    xs = [torch.zeros(1, 2, 2), torch.ones(1, 2, 2)]
+    assert interpret(planted, op, xs, None, ctx).isnan().all()
+    monkeypatch.setattr(type(rule), "defn", lambda self, op: planted)
+    assert not rule.divisor_nonzero(op, [True, False])
+    assert not rule.forward_zero(op, [True, False], None)
+
+
+def test_only_trailing_features_can_witness_a_floor_row():
+    from tensor_engine.graph import Count, Reduction
+
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = g.input("x", d, encoding="dense")
+    for axis, extent in enumerate((Count(Mono.of(batch=1), "batch"), Count(Mono(), 1), d)):
+        over = Reduction.of(g, (extent,), "stat", ((axis,), 3))
+        op = g.norm(x, f"n{axis}", gain=False, over=over).producer
+        assert of(op).floor_rows(op) == ((d,) if axis == 2 else None)
+
+
+def test_missing_core_cannot_clear_a_fold_floor_or_certify_a_row(monkeypatch):
+    from tensor_engine import core
+    from tensor_engine.primitives.base import count_rate_stated
+    from tensor_engine.assumptions import KEY_COUNT_SCORE_RATE
+
+    g, _ = _residual(True)
+    op = g.tensors["res"].producer
+    x = op.inputs[0]
+    scores = g.contract(x, x, x.dims, "scores", key_count=1)
+    weights = g.softmax(scores, "weights").producer
+    monkeypatch.setattr(core, "_LIB", None)
+    assert of(op).floored(op) is True and of(op).eps_dominated(op, [True, False])
+    assert not of(op).renormalises_output(op)
+    assert not of(weights).divisor_nonzero(weights, [False])
+    assert of(weights).flat_at(weights, [None], g) == ([False], False)
+    assert KEY_COUNT_SCORE_RATE in count_rate_stated(weights)

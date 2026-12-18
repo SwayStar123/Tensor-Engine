@@ -3,6 +3,8 @@
 import Mathlib.Algebra.Field.Basic
 import Mathlib.Data.List.Induction
 import TensorEngine.Core.ScalarRows
+import TensorEngine.Proofs.Core.ScalarKeys
+import TensorEngine.Proofs.Core.ScalarTerm
 
 namespace TensorEngine.Core.Scalar
 
@@ -59,8 +61,51 @@ theorem cutRow_sound {K : Type} [Field K] {i j : Nat} {one sink : Bool}
     exact ⟨Option.some.inj cut, div_self defined⟩
   contradiction
 
-theorem flatImage_sound {points : List Bool} (h : flatImage points) :
-    points ≠ [] ∧ ∀ b ∈ points, b = true := by
-  simpa [flatImage] using h
+/-- Kernel boundary, per window: the row contains an entry from the scores and
+    each reported nonempty Cat piece on this axis. Only the score subgraph needs
+    to execute (take empty value sets elsewhere), never the quotient being guarded. -/
+structure WindowRun (p : Program) (w : Windows) (s k : Nat) where
+  row : List (Option ℝ)
+  v : Values
+  kernel : Kernel
+  exec : (∀ j ∈ ((rowSlots none p.nodes)[s]?.getD []), j ≠ p.arity → w.masked[j]? = some false) →
+    Executes kernel { precision := .exact, zeros := [] } p.nodes v
+  member : ∀ i, i = s ∨ (s,k,i) ∈ w.pieces → ∃ x ∈ row, v i x
+
+/-- The guarded row has a finite logit and its max-shifted sum is positive,
+    including when the other pieces are entirely padding or underflow. -/
+theorem windowGuard_sound {p : Program} {w : Windows} {s k d : Nat}
+    (shape : window? p = some (s,k,d)) (ok : windowGuard w p = some true)
+    (r : WindowRun p w s k) (exp : ℝ → ℝ) (nn : ∀ t, 0 ≤ exp t) (unit : exp 0 = 1) :
+    let xs := r.row.filterMap id
+    ∃ m ∈ xs, (∀ x ∈ xs, x ≤ m) ∧ 0 < (xs.map (fun x => exp (x - m))).sum := by
+  simp only [windowGuard, shape, Option.map, Option.some.injEq, windowSafe, Bool.and_eq_true] at ok
+  have runs := r.exec (by
+    intro j hj ne
+    have clear := List.all_eq_true.mp ok.1.1 j hj
+    cases mask : w.masked[j]? <;> simp [ne,mask] at clear ⊢
+    assumption)
+  have visible : ∃ i, (i = s ∨ (s,k,i) ∈ w.pieces) ∧
+      finiteAt (facts { precision := .exact, zeros := [] } p.nodes) i := by
+    rcases Bool.or_eq_true_iff.mp ok.2 with whole | joined
+    · exact ⟨s, Or.inl rfl, whole⟩
+    split at joined
+    · obtain ⟨⟨c,l,a⟩,mem,h⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp joined).2
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨⟨rfl,rfl⟩,fin⟩ := h
+      exact ⟨a, Or.inr mem, fin⟩
+    contradiction
+  obtain ⟨i, part, fin⟩ := visible
+  obtain ⟨x, mem, val⟩ := r.member i part
+  have hx := facts_sound runs i x val
+  have present : r.row.filterMap id ≠ [] := by
+    cases x with
+    | none =>
+      have finite := (Bool.and_eq_true_iff.mp fin).2
+      simp [Contains,finite] at hx
+    | some a =>
+      exact List.ne_nil_of_mem (a := a) (List.mem_filterMap.mpr ⟨some a,mem,rfl⟩)
+  exact softmax_safe (masked := false) (empty := true) (sink := false)
+    _ (fun _ => present) exp nn unit rfl
 
 end TensorEngine.Core.Scalar

@@ -52,6 +52,8 @@ def proved : List (String × List String) :=
    ("reads.member", ["TensorEngine.Core.Term.Member.covers_all"]),
    ("scalar", ["TensorEngine.Core.Scalar.analyze_sound", "TensorEngine.Core.Scalar.facts_sound",
      "TensorEngine.Core.Scalar.keeps_sound", "TensorEngine.Core.Scalar.softmax_safe"]),
+   ("scalar.row", ["TensorEngine.Core.Scalar.rowSlots_sound", "TensorEngine.Core.Scalar.cutRow_sound"]),
+   ("scalar.window", ["TensorEngine.Core.Scalar.windowGuard_sound"]),
    ("scalar.pass", ["TensorEngine.Core.Scalar.resolve_sound", "TensorEngine.Core.Scalar.addition_sound",
                     "TensorEngine.Core.Scalar.unionEmpty_sound", "TensorEngine.Core.Scalar.union_support"]),
    ("scalar.keys", ["TensorEngine.Core.Scalar.keyReply_sound", "TensorEngine.Core.Scalar.diagonal_sound",
@@ -114,7 +116,7 @@ def query (request : String) : Except String String :=
     | some "scalar.keys" => ScalarKeysApi.keys.run' tokens.tail
     | some "scalar.pass" => ScalarKeysApi.restrictions.run' tokens.tail
     | some "scalar.row" => ScalarApi.row.run' tokens.tail
-    | some "scalar.image" => ScalarApi.image.run' tokens.tail
+    | some "scalar.window" => ScalarApi.window.run' tokens.tail
     | some "scalar.powers" => ScalarApi.powers.run' tokens.tail
     | some "scalar.jet" => ScalarApi.jets.run' tokens.tail
     | some "scalar.affine" => ScalarApi.affinity.run' tokens.tail

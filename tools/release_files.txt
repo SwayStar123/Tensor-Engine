@@ -511,6 +511,7 @@ formal/TensorEngine/Core/ScalarApi.lean
 formal/TensorEngine/Core/ScalarJet.lean
 formal/TensorEngine/Core/ScalarInit.lean
 formal/TensorEngine/Core/ScalarParity.lean
+formal/TensorEngine/Core/ScalarRows.lean
 formal/TensorEngine/Core/ScalarSums.lean
 formal/TensorEngine/Core/SliceParity.lean
 formal/TensorEngine/Core/ScalarKeys.lean
@@ -1612,6 +1613,7 @@ formal/TensorEngine/Proofs/Core/ScalarEntry.lean
 formal/TensorEngine/Proofs/Core/ScalarFlat.lean
 formal/TensorEngine/Proofs/Core/ScalarInit.lean
 formal/TensorEngine/Proofs/Core/ScalarParity.lean
+formal/TensorEngine/Proofs/Core/ScalarRows.lean
 formal/TensorEngine/Proofs/Core/ScalarSums.lean
 formal/TensorEngine/Proofs/Core/SliceParity.lean
 formal/TensorEngine/Proofs/Core/ScalarJet.lean
@@ -4506,6 +4508,7 @@ tensor_engine/defn/program.py
 tensor_engine/defn/queries.py
 tensor_engine/defn/reads.py
 tensor_engine/defn/rec.py
+tensor_engine/defn/rows.py
 tensor_engine/defn/rules.py
 tensor_engine/defn/run.py
 tensor_engine/defn/scalar.py

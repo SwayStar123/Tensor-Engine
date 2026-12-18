@@ -108,10 +108,9 @@ def known_scalar(value):
 
 def fixed_gain(op):
     """A known, nonzero constant at init, including an explicit traced initialiser."""
-    from ..primitives.base import unknown_value
-    p = op.param
-    return (not p.zero_init and not op.value_mapped and unknown_value(op) is None
-            and (p.init_law != "const" or known_scalar(p.init_constant)))
+    from ..primitives.base import parameter_law
+    return (not op.value_mapped and parameter_law(op) == "const"
+            and (op.param.init_law is None or known_scalar(op.param.init_constant)))
 
 
 def known_scale(op, out=None):

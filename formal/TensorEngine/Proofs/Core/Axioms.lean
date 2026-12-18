@@ -60,7 +60,7 @@ namespace TensorEngine.Core
 #print axioms Scalar.softmax_safe
 #print axioms Scalar.rowSlots_sound
 #print axioms Scalar.cutRow_sound
-#print axioms Scalar.flatImage_sound
+#print axioms Scalar.windowGuard_sound
 #print axioms Scalar.facts_sound
 #print axioms Scalar.Sample.jet_sound
 #print axioms Scalar.Sample.still_sound

@@ -137,13 +137,13 @@ def trailing(r):
 def multiple(op, out, over):
     from .. import core as verified
     from . import bounds
-    if not verified.available():
+    if len(op.inputs) != 1 or not verified.available():
         return False
     match out:
-        case term.Co(fn="mul", args=(term.Input(index=0), term.Fac())):
+        case term.Co(fn="mul", args=(term.Input(), term.Fac()) | (term.Fac(), term.Input())):
             return bounds.known_scale(op, out)
     r = projected(out)
-    if not (r and not r.centred and isinstance(r.source, term.Input) and r.source.index == 0 and trailing(r) == over):
+    if not (r and not r.centred and isinstance(r.source, term.Input) and trailing(r) == over):
         return False
     return all(bounds.fixed_gain(op) if isinstance(g, term.Param) else bounds.known_scalar(g.value) for g in r.gains)
 
