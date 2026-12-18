@@ -563,7 +563,7 @@
   "tensor_engine/liveness.py": "4ccc4530eec59a921db4e41ae0efba17a6f149faea245b3516e4c74f3abd09ea",
   "tensor_engine/lp.py": "a3c9b0dcf41794385edce1fc7f9cb54f3f6582a5688475e8de1d0aadd30ad0a3",
   "tensor_engine/max_norm.py": "ca7fe9f9c6f5c89f7e447bb8f9c3856ba51d21508e679e42a39705907d5cd5e5",
-  "tensor_engine/measurable.py": "d33cbedb8626998a5e57f4dee2a160df479c15a6df4684fab6930cc8820342e3",
+  "tensor_engine/measurable.py": "ed6a41cc9a1995487d96072c1286b061caea2b1bcfe39261ef483c838e608d9c",
   "tensor_engine/mehler_tail.py": "40162c8c488828afb52310a34aa2dd618deb94ce3d4977e7a5775f5393fa85f3",
   "tensor_engine/model_zoo/__init__.py": "728e07cc43a5853768cb06b687628bfbd8567e925504471ad5c6a642e35571e5",
   "tensor_engine/model_zoo/torch_models.py": "78e8672ea15ee677219353897d1e27cdf6ee66d89d465c2efd5387358ad183d6",
