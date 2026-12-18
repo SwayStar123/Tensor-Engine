@@ -157,7 +157,6 @@
     "tensor_engine/own_rows.py": {"linear": 1},
     "tensor_engine/rulecheck_fields.py": {"act": 2, "keymask": 1},
     "tensor_engine/score_clip.py": {"concat": 1},
-    "tensor_engine/solve.py": {"sinkhorn": 1},
     "tensor_engine/topk_dispatch.py": {"grouped": 2},
     "tensor_engine/validate.py": {"route": 1, "dropout": 1}
   }

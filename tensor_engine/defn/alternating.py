@@ -11,6 +11,7 @@ from ..assumptions import Stated
 from ..claims import SINKHORN_EXECUTED
 from ..errors import DerivationError
 from ..exponents import ONE, mono_max
+from ..graph import Dim, Op
 from . import term
 from .memo import dependent, fact, term_for
 from .reads import feature_labels
@@ -19,7 +20,7 @@ from .scalar import _list, _number
 
 @dataclass(frozen=True)
 class Regularizer:
-    op: object
+    op: Op
     key: str
     iters: int
 
@@ -29,8 +30,9 @@ class Regularizer:
 
 def projection(logits, rows, cols, epsilon):
     """The term and the fused kernel share the count, epsilon binding and trailing matrix axes."""
-    if logits.labels[-2:] != (rows, cols):
-        raise DerivationError("alternating normalisation needs trailing matrix axes")
+    if (logits.labels[-2:] != (rows, cols) or rows.dim.size != cols.dim.size
+            or rows.dim.base_size and cols.dim.base_size and rows.dim.base_size != cols.dim.base_size):
+        raise DerivationError("alternating normalisation needs trailing axes of one size")
     eps = term.Const((), epsilon)
 
     def normalise(y, over, name):
@@ -42,39 +44,45 @@ def projection(logits, rows, cols, epsilon):
 
     def execute(xs, w, ctx):
         from ..torch_ops import sinkhorn
-        return sinkhorn(xs[logits.index], epsilon.iters, epsilon(ctx))
+        x = xs[logits.index]
+        if x.shape[-2] != x.shape[-1]:
+            raise DerivationError("alternating normalisation needs a square matrix")
+        return sinkhorn(x, epsilon.iters, epsilon(ctx))
     return term.Defn(y, execute)
 
 
 @fact
 def _spine(out):
+    """Peel full-axis divisions and shifts. Send the actual order, not the declared one."""
+    from .rules import softmax_parts
     match out:
         case term.Co(fn="div", args=(_, term.Co(fn="add", args=(_, term.Const(
                 labels=(), value=Regularizer() as binding) as eps)))):
             pass
         case _:
             return None
+    if len(out.labels) < 2:
+        return None
     rows, cols = out.labels[-2:]
     if (rows == cols or any(a.sort != term.FEATURE or a.packed for a in (rows, cols))
             or rows.dim.size != cols.dim.size):
         return None
     steps = []
-    y = out
+    first = y = out
     while y.labels == out.labels:
         match y:
             case term.Co(fn="div", args=(x, term.Co(fn="add", args=(term.Red(
                     how="sum", arg=num, over=(axis,), groups=1), offset)))) if num is x and offset is eps:
                 if axis not in (rows, cols):
                     return None
+                first = y
                 steps.append("cols" if axis == rows else "rows")
             case term.Co(fn="add", args=(x, offset)) if offset is eps:
                 steps.append("shift")
-            case term.Co(fn="div", args=(term.Co(fn="exp", args=(term.Co(fn="sub", args=(
-                    term.Input(index=0) as x, term.Stop(arg=term.Red(how="max", over=(a,), arg=z, groups=1))
-                    )),)) as e, term.Red(how="sum", over=(b,), arg=num, groups=1))) if (
-                        z is x and a == b == cols and num is e and x.labels == out.labels):
-                return binding, rows, cols, _list(["softmax", *reversed(steps)])
             case _:
+                match softmax_parts(y):
+                    case term.Input(index=0, labels=labels), axis if axis == cols and labels == out.labels:
+                        return binding, rows, cols, first, _list(["softmax", *reversed(steps)])
                 return None
         y = x
 
@@ -82,34 +90,32 @@ def _spine(out):
 @dataclass(frozen=True)
 class Projection:
     row: int
-    col: int
-    rows: object
+    rows: Dim
     key: str
     eps: float
     iters: int
     fixed: bool
     uniform: bool
+    first: term.Term
 
 
 def read(primitive, op, copies=frozenset()):
     if len(op.inputs) != 1 or op.param is not None or op.inputs[0].dims != op.output.dims:
         return None
     d = term_for(primitive, op)
-    return _read(op, d.out, copies) if d is not None else None
+    return checked(op, d.out, copies) if d is not None else None
 
 
 @dependent
-def _read(op, out, copies):
-    if (parts := _spine(out)) is None:
+def checked(op, out, copies=frozenset()):
+    if not core.available() or (parts := _spine(out)) is None:
         return None
-    binding, rows, cols, wire = parts
+    binding, rows, cols, first, wire = parts
     if binding.op is not op:
         return None
     axes = feature_labels(op.output, out.labels)
     row, col = axes.index(rows), axes.index(cols)
     eps = op.attrs[binding.key]
-    if not core.available():
-        return None
     flags = f"{int(row in copies)} {int(col in copies)}"
     reply = core.ask(f"alternating {binding.iters} {_number(eps)} {flags} {wire}")
     if reply == "_":
@@ -117,11 +123,18 @@ def _read(op, out, copies):
     fixed, uniform = reply
     if fixed == "1" and "eps_zero_column_sums_one" not in SINKHORN_EXECUTED.facts:
         return None
-    return Projection(row, col, rows.dim, binding.key, eps, binding.iters, fixed == "1", uniform == "1")
+    return Projection(row, rows.dim, binding.key, eps, binding.iters, fixed == "1", uniform == "1", first)
 
 
-def premises():
-    return SINKHORN_EXECUTED.rests
+def scores(primitive, op):
+    """The initial softmax site, even without the core: neither premise may be dropped."""
+    if len(op.inputs) == 1 and (d := term_for(primitive, op)) and (parts := _spine(d.out)):
+        _, _, cols, _, _ = parts
+        return cols.terms, (0,)
+
+
+def premises(primitive, op):
+    return SINKHORN_EXECUTED.rests if scores(primitive, op) else ()
 
 
 def eps_scale(depth):

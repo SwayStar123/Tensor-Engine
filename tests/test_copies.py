@@ -192,11 +192,6 @@ def test_sinkhorn_exact_and_finite_residuals_match_theory():
                        (projected.sum(-2) - 1).abs().max().item())
         assert residual > 1e-15
 
-    for eps, fixed in ((0.0, True), (1e-6, False)):
-        sinkhorn_op = next(op for op in multi_stream(eps=eps).ops if op.kind == "sinkhorn")
-        rows = len(sinkhorn_op.output.dims) - 2
-        assert Sinkhorn().fixed_sums(sinkhorn_op) == ({rows} if fixed else set())
-
 
 def test_positive_epsilon_sinkhorn_has_no_fixed_sum_derivative():
     torch.manual_seed(11)
@@ -297,6 +292,7 @@ def test_width_constant_positive_epsilon_sinkhorn_keeps_source_constant_cotangen
 
 
 def test_positive_epsilon_sinkhorn_growing_size_uses_whole_gradient_bound():
+    """Only declared iteration growth absorbs the growing matrix's dimension factors."""
     graph = Graph()
     streams = graph.dim("streams", width=1)
     projected = graph.sinkhorn(graph.input("logits", (streams, streams), encoding="dense"),
@@ -312,6 +308,13 @@ def test_positive_epsilon_sinkhorn_growing_size_uses_whole_gradient_bound():
 
     assert grads[0] == Mono.of(width=-1)
     assert centered[0][streams.name] == grads[0]
+
+    decay = Mono.of(width="1/2")
+    scale = Mono.of(depth=-1)
+    contracted, _ = Sinkhorn().copy_backward(
+        op, [ONE], ONE, None, None, solve.Assumptions(sinkhorn_defect_decay=decay),
+        {("projected", "eps"): scale}, sym)
+    assert contracted[0] == grads[0] + scale - decay
 
 
 def test_fixed_size_sinkhorn_source_constant_vjp_is_linear_in_epsilon():

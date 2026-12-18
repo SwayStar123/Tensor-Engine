@@ -237,7 +237,7 @@ def identity():
     return _port(0)
 
 
-def _softmax(t):
+def softmax_parts(t):
     """The numerator and denominator share the *same* exponentials of centred logits."""
     match t:
         case term.Co(fn="div", args=(e, term.Red(how="sum", over=(axis,), arg=total))) if e is total:
@@ -319,7 +319,7 @@ def _coordinate(t, visit):
         s, v, *_ = parts
         return Reading(t, (visit(s), visit(v)), program.selected(t, parts), summary(selection.selected, 2),
                        domain=lambda op: selection.applies(op, parts))
-    if pair := _softmax(t):
+    if pair := softmax_parts(t):
         x, axis = pair
         if axis.sort == term.KEY:
             return Reading(t, (visit(x),), lambda g, n, k, a: g.softmax(a, n, mask="none"))

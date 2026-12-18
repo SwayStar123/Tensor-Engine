@@ -79,30 +79,62 @@ private theorem flat (k : ℕ) (e : ℝ) (x : Mat n)
           constantRatio (fun _ => 1 / (n : ℝ)) (fun _ _ => rfl) i (by positivity)]
     simp only [sinkhorn, eq, implies_true]
 
+/-- Structural reads of input entries selected by P, at any fixed leading index.
+    A full sum binds its coordinate (the point numerator adds no other reads).
+    The softmax sum also gives an additive path not going through the stopped max. -/
+def reads (p : Fin n → Fin n → Prop) : Step → Fin n → Fin n → Prop
+  | .softmax | .rows => fun i _ => ∃ j, p i j
+  | .shift => p
+  | .cols => fun _ j => ∃ i, p i j
+
+private theorem footprint (p : Fin n → Fin n → Prop) (k : ℕ) :
+    (schedule k).foldl reads p = fun _ _ => ∃ i j, p i j := by
+  let full := fun _ _ : Fin n => ∃ i j, p i j
+  suffices ∀ r, (rounds r).foldl reads full = full from this (k - 1)
+  intro r
+  induction r with
+  | zero => rfl
+  | succ r ih =>
+    have step : reads (reads full .rows) .cols = full := by
+      funext i j
+      exact propext ⟨fun ⟨_, _, h⟩ => h, fun h => ⟨i, j, h⟩⟩
+    rw [rounds, List.foldl_cons, List.foldl_cons, step, ih]
+
 /-- At every transferred epsilon (a positive multiple of the base), including at zero.
     The uniform result is independent of the logits and of the choice of entry. -/
 theorem check_sound {s : List Step} {k : ℕ} {base : ℚ} {rows cols : Bool} {f : Facts}
     (ok : check s k base rows cols = some f) (t : ℝ) (ht : 0 < t) (x : Mat n) :
     let e := (base : ℝ) * t
     run s e x = sinkhorn k e x ∧
+    (∀ p : Fin n → Fin n → Prop, s.foldl reads p = (schedule 1).foldl reads p) ∧
     (∀ i j, 0 < run s e x i j) ∧
     (f.fixed → e = 0 ∧ ∀ j, ∑ i, run s e x i j = 1) ∧
+    (!f.fixed → 0 < e) ∧
     (∀ p q, run s e (perm p q x) = perm p q (run s e x)) ∧
     (f.uniform → (rows → ∀ i l j, x i j = x l j) → (cols → ∀ i j l, x i j = x i l) →
-      ∀ i j, run s e x i j = sinkhorn k e (0 : Mat n) i j) := by
+      ∀ i j a b, run s e x i j = sinkhorn k e (0 : Mat n) a b) := by
   simp [check] at ok
   obtain ⟨⟨_, hb, rfl⟩, rfl⟩ := ok
   let e := (base : ℝ) * t
   have he : 0 ≤ e := mul_nonneg (by exact_mod_cast hb) ht.le
   have zero (h : decide (base = 0) = true) : e = 0 := by simp [e, of_decide_eq_true h]
   obtain ⟨pos, _, fixed⟩ := sinkhorn_exec_defect e he k x
-  refine ⟨executed .., ?_, ?_, fun p q => commutes .., ?_⟩
+  refine ⟨executed .., ?_, ?_, ?_, ?_, fun p q => commutes .., ?_⟩
+  · intro p
+    rw [footprint, footprint]
   · rwa [executed]
   · intro h
     rw [executed]
     exact ⟨zero h, fixed (zero h)⟩
-  · intro uniform hr hc i j
-    rw [executed]
+  · intro positive
+    have ne : base ≠ 0 := by simpa using positive
+    exact mul_pos (by exact_mod_cast lt_of_le_of_ne hb (Ne.symm ne)) ht
+  · intro uniform hr hc i j a b
+    have eq := commutes (schedule k) e (Equiv.swap i a) (Equiv.swap j b) (0 : Mat n)
+    rw [show perm (Equiv.swap i a) (Equiv.swap j b) (0 : Mat n) = 0 from rfl, executed] at eq
+    have entry := congrFun (congrFun eq i) j
+    simp only [perm, Equiv.swap_apply_left] at entry
+    rw [executed, ← entry]
     have h := flat k e (0 : Mat n) (.inl (fun _ _ _ => rfl)) i j
     apply Eq.trans _ h.symm
     apply flat

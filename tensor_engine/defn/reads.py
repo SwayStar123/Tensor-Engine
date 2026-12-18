@@ -55,6 +55,11 @@ def _unplaced(defn):
 
 @dependent
 def _encode(op: Op, defn: term.Defn, query="reads.term", *, tiles=None) -> str:
+    from .alternating import checked
+    # The first full pair already reads every matrix entry via sums (Alternating.check_sound).
+    # Keep the entire DAG for value and normaliser queries, which name individual nodes.
+    if query in ("reads.term", "reads.member") and (projection := checked(op, defn.out)):
+        defn = term.Defn(projection.first)
     return _wire(op, defn, query, tiles, False)[0]
 
 

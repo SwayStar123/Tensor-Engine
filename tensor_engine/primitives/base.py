@@ -553,8 +553,7 @@ class Primitive:
         if self.normalises is not None:
             count, logits = self.normalises
             return semantics.quantity(count, op), logits
-        if projection := alternating.read(self, op):
-            return projection.rows.size, (0,)
+        return alternating.scores(self, op)
 
     def gradient_order(self, op: Op, i: int | None) -> float | None:
         """The order of the output value's dependence on a change of input ``i`` (None: the op's own parameter, asked
@@ -896,7 +895,7 @@ class Primitive:
 
     def capture_stated(self, op: Op, laws: list, scales: dict) -> tuple[Stated, ...]:
         """Premises used by this op's capture-law result, apart from those carried by its inputs."""
-        return alternating.premises() if alternating.read(self, op) else ()
+        return alternating.premises(self, op)
 
     def unit_l2_over(self, op: Op) -> tuple[tuple, tuple[Stated, ...]] | None:
         """The extents over which the output has unit L2 norm on every input and what that rests on (none: exactly),

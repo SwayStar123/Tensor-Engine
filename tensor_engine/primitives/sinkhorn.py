@@ -86,8 +86,8 @@ class Sinkhorn(Primitive):
             raise ValueError(f"sinkhorn {name}: a square projection needs rows and cols of one size")
         if iters < 1:
             raise ValueError(f"sinkhorn {name}: iters must be >= 1")
-        if eps < 0:
-            raise ValueError(f"sinkhorn {name}: eps must be >= 0")
+        if not math.isfinite(eps) or eps < 0:
+            raise ValueError(f"sinkhorn {name}: eps must be finite and >= 0")
         return graph._op(Sinkhorn.kind, (logits,), logits.dims, name, rows=rows, cols=cols, iters=iters, eps=eps)
 
     def own_stated(self, op, assumptions=None):
