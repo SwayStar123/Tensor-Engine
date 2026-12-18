@@ -157,9 +157,9 @@ def test_position_reduction_reports_coherent_trained_change_assumption():
 
     graph = Graph()
     x = graph.input("x", graph.dim("feature"), encoding="dense")
-    graph.loss(graph.position_reduce(x, "mean", keepdim=True))
+    graph.loss(graph.linear(graph.position_reduce(x, "mean", keepdim=True), graph.dim("out"), "down"))
     derivation = derive_for(graph, ADAM)
-    assert INDEPENDENT_POSITIONS in derivation.stated
+    assert INDEPENDENT_POSITIONS in derivation.param_stated["down"]
     assert "Trained changes are aligned across every growing reduced position axis" in INDEPENDENT_POSITIONS.statement
 
 
