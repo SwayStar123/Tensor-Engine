@@ -145,6 +145,9 @@ ATTAINS_ENTRIES = {
        for role in _QUERY_ROLES + _SIGMA_ROLES},
     ('depth_read', 'backward', 'depthmix_uniform_weights', 0, 'in0: g'): 'exact',
     ('depth_read', 'backward', 'depthmix_uniform_weights', 0, 'in1: g'): 'exact',
+    # Each source gets alpha_s g directly: spread (1) gives alpha_s >= exp(-2M)/n, unlike a sum that can cancel.
+    **{('depth_read', 'backward', 'depthmix_spread_weights', 0, role): 'lower: depthmix_spread_weights'
+       for role in ('in0: g', 'in1: g')},
     **{('depth_read', 'param_activation', 'equicorrelated_sum', 0, role):
        "upper_only: the aligned (training) sum over the features needs the query's gradient terms not to cancel"
        for role in ('gain+x0', 'gain+x1')},
@@ -160,7 +163,7 @@ ATTAINS_ENTRIES = {
     **{('depth_read', direction, 'depthmix_spread_weights', 0, role):
        "upper_only: bounded logits give weights within a constant of 1/n, not a uniform read (spread (1))"
        for direction, roles in (('forward', ('x0', 'x1')), ('delta', ('dx0', 'dx1')),
-                                ('backward', ('in0: g', 'in1: g')), ('param_activation', ('gain+x0', 'gain+x1', _KEYED)))
+                                ('param_activation', ('gain+x0', 'gain+x1', _KEYED)))
        for role in roles},
 }
 
