@@ -30,8 +30,8 @@ from . import copies as copy_sets, core, provenance, roles, rule_memo, rules
 from .defn import memo as structural
 from .assumptions import (BOX_CORNER_PEAK, CROSS_ENTROPY_SHIFT, EXACT_COPIES, INIT_KINK_DENSITY,
                           FIXED_ID_LAW, NESTED_BUILT_SHARE, NORMALISER_ATTAINED, NORMALISER_INIT_ATTAINED,
-                          NORMALISER_INIT_ROWS, NORMALISER_NO_CANCELLATION, ROW_MEMORY, UPDATE_INPUT_ALIGNMENT,
-                          ZERO_PRODUCTS,
+                          NORMALISER_INIT_ROWS, NORMALISER_NO_CANCELLATION, PROPAGATION_START, ROW_MEMORY,
+                          UPDATE_INPUT_ALIGNMENT, ZERO_PRODUCTS,
                           Assumptions, Checked, GradientScale, Propagation, Stated, attained_change_uncancelled,
                           floor_attained, joint_rule)
 from .checks import Passed
@@ -1315,7 +1315,7 @@ def _start(derivation, reading) -> tuple:
         shares = (*(Stated("unsettled built shares", i) for i in evaluated.issues if i.startswith(UNSETTLED_SHARES)),
                   *(joint_rule(Checked.BOUNDED, (), (note.reason,)) for note in evaluated.joint_optimality_unchecked
                     if note.kind is Checked.BOUNDED),
-                  *(s for s in evaluated.stated if s.name == NESTED_BUILT_SHARE))
+                  *(s for s in evaluated.stated if s.name in (NESTED_BUILT_SHARE, PROPAGATION_START)))
     return read, shares, *state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING), layers=False)[:3]
 
 

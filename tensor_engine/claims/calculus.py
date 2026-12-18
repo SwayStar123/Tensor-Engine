@@ -154,14 +154,17 @@ DUAL_STEP = Claim(
                "sum_k s_k: D is the steepest-descent direction at unit norm. Exponent reading: its singular values are "
                "sqrt(m / n); with m = N^fan_out and n = N^fan_in, sing = (fan_out - fan_in) / 2. The vector blocks of "
                "a `ParamNorm` are this formula at r = 1: a unit-RMS column (n = 1), a row against an RMS input (m = "
-               "1), a sign (m = n = 1). Stated, not proved here: a norm that is the max over independent blocks (diag "
+               "1), a sign (m = n = 1). A norm that is the max over independent blocks (diag "
                "indices, a stack's members, a lookup's columns, whose ℓ1→RMS operator norm is the largest column's "
-               "RMS) has its dual block by block. About the mathematical step; the executed `dual.Dual` reaches a "
-               "matrix block's polar factor by Newton-Schulz (`spectral_entry_scale`'s band) and normalises vector "
-               "blocks exactly."),
+               "RMS) has its dual step block by block: for blocks of RMS→RMS shapes (m_b, n_b), the blockwise D_b "
+               "lies in the max-norm ball, attains sum_b sqrt(m_b / n_b) sum_k s_bk and bounds <G, D'> for every D' "
+               "in it. That the engine's norm is such a max is a premise the Lean setting does not model: uses that "
+               "overlap (a tied lookup and head) are not independent blocks. About the mathematical step; the "
+               "executed `dual.Dual` reaches a matrix block's polar factor by Newton-Schulz "
+               "(`spectral_entry_scale`'s band) and normalises vector blocks exactly."),
     terms=((("fan_out", F(1, 2)), ("fan_in", F(-1, 2))),),
     lean_identity="""
-∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ) (s : Fin r → ℝ),
+(∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ) (s : Fin r → ℝ),
   0 < m → 0 < n → Matrix.transpose U * U = 1 → Matrix.transpose V * V = 1 →
   (∀ x : Fin n → ℝ,
     (∑ i, ((Real.sqrt ((m : ℝ) / n) • (U * Matrix.transpose V)).mulVec x i) ^ 2) / m ≤ (∑ j, x j ^ 2) / n) ∧
@@ -171,9 +174,24 @@ DUAL_STEP = Claim(
   ∑ i, ∑ j, (U * Matrix.diagonal s * Matrix.transpose V) i j
       * (Real.sqrt ((m : ℝ) / n) • (U * Matrix.transpose V)) i j
     = Real.sqrt ((m : ℝ) / n) * ∑ k, s k ∧
-  ∀ D : Matrix (Fin m) (Fin n) ℝ, (∀ k, 0 ≤ s k) →
-    (∀ x : Fin n → ℝ, (∑ i, (D.mulVec x i) ^ 2) / m ≤ (∑ j, x j ^ 2) / n) →
-    ∑ i, ∑ j, (U * Matrix.diagonal s * Matrix.transpose V) i j * D i j ≤ Real.sqrt ((m : ℝ) / n) * ∑ k, s k
+  ∀ (D : Matrix (Fin m) (Fin n) ℝ) (hd_nonnegative_singular_values : ∀ k, 0 ≤ s k)
+    (hd_rms_operator_ball : ∀ x : Fin n → ℝ, (∑ i, (D.mulVec x i) ^ 2) / m ≤ (∑ j, x j ^ 2) / n),
+    ∑ i, ∑ j, (U * Matrix.diagonal s * Matrix.transpose V) i j * D i j ≤ Real.sqrt ((m : ℝ) / n) * ∑ k, s k) ∧
+∀ (B : ℕ) (m n r : Fin B → ℕ) (U : ∀ b, Matrix (Fin (m b)) (Fin (r b)) ℝ) (V : ∀ b, Matrix (Fin (n b)) (Fin (r b)) ℝ)
+  (s : ∀ b, Fin (r b) → ℝ),
+  ∀ (hr_at_least_one_term : ∀ b, 0 < m b ∧ 0 < n b)
+    (hd_singular_value_decomposition : ∀ b, Matrix.transpose (U b) * U b = 1 ∧ Matrix.transpose (V b) * V b = 1),
+  (∀ b (x : Fin (n b) → ℝ),
+    (∑ i, ((Real.sqrt ((m b : ℝ) / n b) • (U b * Matrix.transpose (V b))).mulVec x i) ^ 2) / m b
+      ≤ (∑ j, x j ^ 2) / n b) ∧
+  ∑ b, ∑ i, ∑ j, (U b * Matrix.diagonal (s b) * Matrix.transpose (V b)) i j
+      * (Real.sqrt ((m b : ℝ) / n b) • (U b * Matrix.transpose (V b))) i j
+    = ∑ b, Real.sqrt ((m b : ℝ) / n b) * ∑ k, s b k ∧
+  ∀ (D : ∀ b, Matrix (Fin (m b)) (Fin (n b)) ℝ) (hd_nonnegative_singular_values : ∀ b k, 0 ≤ s b k)
+    (hd_rms_operator_ball : ∀ b (x : Fin (n b) → ℝ),
+      (∑ i, ((D b).mulVec x i) ^ 2) / m b ≤ (∑ j, x j ^ 2) / n b),
+    ∑ b, ∑ i, ∑ j, (U b * Matrix.diagonal (s b) * Matrix.transpose (V b)) i j * D b i j
+      ≤ ∑ b, Real.sqrt ((m b : ℝ) / n b) * ∑ k, s b k
 """,
     lean_scaling="""
 ∀ (N fo fi : ℝ), 0 < N →

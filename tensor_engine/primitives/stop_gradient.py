@@ -17,7 +17,7 @@ from ..overlap import Carry, Role
 from ..defn import pointwise, term
 from ..defn.surface import Surface
 from ..defn import rules as exponents
-from .base import KEPT, BaseValue, Dependence, Primitive, Sums
+from .base import BaseValue, Dependence, Primitive, Sums
 
 
 def _expression(x):
@@ -52,9 +52,6 @@ class StopGradient(BaseValue, Primitive):
 
     def capture_law(self, op, laws, scales):
         return laws[0]
-
-    def hidden_after(self, op, hidden):
-        return KEPT                         # the identity forward
 
     def carried(self, op):
         return op.inputs

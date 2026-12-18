@@ -58,7 +58,6 @@ class Contract(Primitive):
     carries_copies = True                   # every free axis's slices take the same inner products over ``over``
     sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS,)
-    contracts_pairs = True
     output_factor = True
     bilinear_score = True
 
@@ -228,10 +227,6 @@ class Contract(Primitive):
         a, b = (least(head * x.size_in("rms"), n * x.size_in("max")) for x in xs)
         return OpBound(("rms", "rms"), (c * head * b, c * head * a), c * a * b, "max", keys=key_count(op, ctx))
 
-    def spread_heads(self, op):
-        over = op.attrs["over"]
-        heads = {i: tuple(d for d in t.dims if d not in over) for i, t in enumerate(op.inputs)}
-        return heads if any(heads.values()) else {}
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

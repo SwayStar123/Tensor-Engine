@@ -3033,6 +3033,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   43 ops). Byte-identical goldens and certificates; gpt 3.15 → 2.84 s, Llama 4.58 → 4.05 s, HDiT 15.6 → 14.6 s. The
   onset recurrences repeat no exact state (DeepSeek: 22 states, all distinct) and DeepSeek's 12,322 HiGHS runs repeat
   558 LPs (1.3 s): neither has exact work to reuse.
+- `first_step` from the adjoint, increment 2 (H3, 2026-12-17): `linear_step` reads a sum of constants times inputs
+  (add, sub, neg, the residual's `x + f b`) and `step_constants.combination` is the one correlation-aware forward sum
+  (second moments along fixed axes, uses, kurtosis, flags, means, cosines; cotangent per input from `diff.adjoint`).
+  add and residual lose their overrides (allowlist 27 -> 25); lerp keeps its (a trained weight, not a constant). Residual
+  now also derives `along`, `rms` and the summands' radial split, as add did; the hand rule dropped them, and
+  crashed (`None + Mono`) on a random-gram stream without a derived init scale.
 - Certificate `sums` from the term in the core (2026-12-17): `GOp.decideSums` / `Scalar.summedSlots`
   (`Core/ScalarSums.lean`) from the op's prog plus a labelling trailer (feature labels, whole-axis selections, each
   input's label per logical axis, checked against its input node) and the declared lookup encodings (`enc` now in
@@ -3048,6 +3054,18 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `Serves.lower`). `equicorrelated_sum`'s upper bound is now unconditional (`Kv + K² max c 0`); its lower bound keeps
   `0 ≤ c ≤ v`. Its 73 lower rows state alignment, gradient independence or attainment rather than the premise by name:
   covered in content, checked per read next.
+- `first_step` from the adjoint, increment 3 (2026-12-17): `linear_step` reads a product of two constants-times-inputs of
+  different inputs whose adjoints are the seed times the other factor; `step_constants.product_rule` is the one forward
+  and backward second-moment product (claims MUL_FORWARD / MUL_BACKWARD), constants folded in by `signed`. mul loses its
+  override (allowlist 25 -> 24); x*x (refused upstream by the dependence check), a constant on a factor whose gradient flows, a parameter or draw factor and broadcast operands refuse.
+  expand/reshape stay: their Move rules need the entry-map reading (todo R10).
+  (add, sub, neg, the residual's `x + f b`); `step_constants.combination` is the one forward sum. Uses, kurtosis and
+  flags read the summands as independent; the second moments along fixed axes, RMS and cosines (the backward radial
+  split) only where every live pair's product is odd under a certified flip (`measurable.uncorrelated_inputs`), else
+  they stay not derived, as the old residual had them. One tensor under two inputs is refused. A coefficient's growth is
+  a `Mono` (the multiplier's, a Const's stated scale), None where not stated. add and residual lose their overrides
+  (allowlist 27 -> 25); lerp keeps its (a trained weight, not a constant). Fixes a `None + Mono` crash of the
+  hand rules on a random-gram stream without a derived init scale.
 - Certificate `odd` from the term in the core (2026-12-17): `GOp.decideOdd` / `Scalar.oddSlots`
   (`Core/ScalarParity.lean`: `Interval.Parity`'s calculus over the prog, `zero` added to it with its proof, functions
   from `parityOps`; `Activation.odd` is now the core's parity of its program); `mem_oddSlots_some` / `_none`,
@@ -3061,6 +3079,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   everywhere, clause (1) skips rows identically zero at init (`Expr.zeroAt`), and `gaugeOf` gives a zero-start vector's
   weight scale (its op's factor). `Prog.trainNoKink` and `Prog.train_pivots` hold without `p.zvecs = []`. mlp2_relu SGD
   now stops at `b_out: trained, not a program parameter` (piece 3, readout bias).
+- O34 zero-start piece 3, the readout bias: a loss-read zero-law bias of the readout, one per readout coordinate and
+  without a factor (`Valued.addsLeaf`), is a program parameter SGD trains (`Prog.rbias`, `Prog.biasAt`,
+  `Prog.logitAt`); `CompileSound` states its term is the readout's outputs plus it. mlp2_relu SGD's witness holds in
+  full.
 - **O36 gate batch 0** (2026-12-17): `core.PROBABILITY` tags its measure `hd_probability_space`; the walker reads
   bundled structure (`bundle@<head>`), instance arguments (`inhabited`) and data types (`Measure`, `MeasurableSpace`)
   as non-hypotheses, and fails the dump when it runs out of fuel; a `Serves` side must be one the claim's credit rows
@@ -3082,3 +3104,22 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   label (grouped conv 3), an extent-1 split reusing its input's label (1), and 18 biases with a nonzero init bias
   (not odd). Blocks equal; regroup adds the grouped split's digit. Overlap, product and passes unchanged on all 81
   graphs; strict what-if identical to master (128 of 355).
+- **Propagation start checked (2026-12-18).** Where the built shares' run from nothing built is not a plain ascent (a
+  step down, a pin, a restart), `_derived_propagation` runs the whole change built too: equal shares are decided
+  start-independent (`solve.start_independent`, planted), different ones state `built shares' start` naming both on
+  the rules resting on them. Goldens and certificates byte-identical (readout stacks: decided); replicas never pay.
+- **O36 unused declared premises, part 1** (2026-12-18): `newton_schulz_band` no longer rests on a flat spectrum;
+  `convex_mean_plus_noise` (spread pooling), `route_normalizer` (eps in the denominator), `select_backward_scatter`
+  (repeated selection, r fixed) and `dual_step` (blockwise) now prove the side their reading needs under a tagged
+  premise; model-gap dispositions for three premises. Ledger 12,110 → 12,097.
+- **Damping in the derivation grid (2026-12-18).** `moe_fixed_top` (`moe_block(fixed_top=True)`): its built shares
+  revisit a state under Adam and nGPT and are damped (weight 1/2), the first golden case to reach damping; the start
+  check decides it start-independent (`test_propagation` spies the damped step).
+- **Unsettled shares say why, not where (2026-12-18).** Built shares that never settle are read at the whole change
+  built with "did not settle (they cycle)" or "(within N iterations)" in place of the last iterate, which depends on
+  the path; a cycling map without a fixed point is tested. Exact search for such cycles: todo O40.
+- **Hooks family K: pairwise reads and hidden entries from the term (2026-12-18).** 34 allowlist entries gone; key
+  restrictions, hidden-entry actions, multiplier signs and row emptiness decided in the core (`Core/ScalarKeys`). Fixes:
+  a zero table divisor no longer preserves a hidden zero, a nonfinite multiplier no longer keeps masked −∞, sink
+  softmax may underflow every ordinary weight, concatenated rows separate key from query joins, a negative-axis
+  integer key pick consumes the key axis. Leftovers: todo O13.

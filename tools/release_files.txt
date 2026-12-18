@@ -4762,6 +4762,7 @@ tests/golden/derivation/mlp2_relu.txt
 tests/golden/derivation/mlp2_unitbias.txt
 tests/golden/derivation/mlp3_tanh_nobias.txt
 tests/golden/derivation/moe.txt
+tests/golden/derivation/moe_fixed_top.txt
 tests/golden/derivation/moe_unnormalized.txt
 tests/golden/derivation/post_norm.txt
 tests/golden/derivation/preconditioners.txt

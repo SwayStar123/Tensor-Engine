@@ -26,8 +26,9 @@ inductive Expr.Inv (κ κ' tv : ℕ → ℝ) (tro : ℝ) : Expr → Prop
   | add {a b : Expr} : Expr.Inv κ κ' tv tro a → Expr.Inv κ κ' tv tro b → Expr.Inv κ κ' tv tro (.add a b)
   | mul {a b : Expr} : Expr.Inv κ κ' tv tro a → Expr.Inv κ κ' tv tro b → Expr.Inv κ κ' tv tro (.mul a b)
 
-/-- A gauge move: matrix, column `x` and readout row `r` have draw factors `t m`, `t (mats + x)`, `tro`; each base
-    constant is scaled by their inverse, each learning rate by their square, and every compiled row is invariant. -/
+/-- A gauge move: matrix, column `x`, readout row `r` and readout-bias block `m` have draw factors `t m`,
+    `t (mats + x)`, `tro`, `t m`; each base constant is scaled by their inverse, each learning rate by their square, and
+    every compiled row is invariant. -/
 structure Prog.Gauge (p : Prog) (μ : Model) (κ' η' t : ℕ → ℝ) (tro : ℝ) : Prop where
   inst : ∀ (k : ℕ) (i : Instr), p.instrs[k]? = some i →
     κ' i.scale * t i.mat = μ.κ i.scale ∧ η' i.scale = t i.mat ^ 2 * μ.η i.scale
@@ -38,30 +39,49 @@ structure Prog.Gauge (p : Prog) (μ : Model) (κ' η' t : ℕ → ℝ) (tro : �
   input : ∀ (k : ℕ) (i : Instr), p.instrs[k]? = some i → i.input.Inv μ.κ κ' (fun x => t (p.mats.length + x)) tro
   readout : p.readout.Inv μ.κ κ' (fun x => t (p.mats.length + x)) tro
   rows : ∀ r ∈ p.rows, r.expr.Inv μ.κ κ' (fun x => t (p.mats.length + x)) tro
+  bias : ∀ q, p.rbias = some q → ∀ r < μ.dOut, κ' (p.params.idxOf q) * t (p.biasBlk μ r) = μ.κ (p.params.idxOf q) ∧
+    η' (p.params.idxOf q) = t (p.biasBlk μ r) ^ 2 * μ.η (p.params.idxOf q)
 
-
-/-- The draw factor of matrix `m`, column `m - mats` or the readout rows, from one factor per base constant. -/
-def Prog.factor (p : Prog) (τ : ℕ → ℝ) (m : ℕ) : ℝ :=
+/-- The draw factor of matrix `m`, column `m - mats`, the `d` readout rows (and moment block) or the readout bias's
+    blocks, from one factor per base constant. -/
+def Prog.factor (p : Prog) (d : ℕ) (τ : ℕ → ℝ) (m : ℕ) : ℝ :=
   match p.mats[m]? with
   | some q => τ (p.params.idxOf q)
   | none =>
     match p.vecs[m - p.mats.length]? with
     | some q => τ (p.params.idxOf q)
-    | none => τ p.scale
+    | none => match p.rbias with
+      | some q => if p.mats.length + p.vecs.length + d < m then τ (p.params.idxOf q) else τ p.scale
+      | none => τ p.scale
+
+variable {d : ℕ}
 
 theorem Prog.factor_mat {p : Prog} {τ : ℕ → ℝ} {m : ℕ} {q : String} (h : p.mats[m]? = some q) :
-    p.factor τ m = τ (p.params.idxOf q) := by
+    p.factor d τ m = τ (p.params.idxOf q) := by
   simp [Prog.factor, h]
 
 theorem Prog.factor_vec {p : Prog} {τ : ℕ → ℝ} {i : ℕ} {q : String} (h : p.vecs[i]? = some q) :
-    p.factor τ (p.mats.length + i) = τ (p.params.idxOf q) := by
+    p.factor d τ (p.mats.length + i) = τ (p.params.idxOf q) := by
   simp [Prog.factor, h]
 
-theorem Prog.factor_ro {p : Prog} {τ : ℕ → ℝ} {r : ℕ} :
-    p.factor τ (p.mats.length + p.vecs.length + r) = τ p.scale := by
-  have h : p.vecs.length ≤ p.mats.length + p.vecs.length + r - p.mats.length := by omega
-  simp [Prog.factor, List.getElem?_eq_none (show p.mats.length ≤ p.mats.length + p.vecs.length + r by omega),
-    List.getElem?_eq_none h]
+theorem Prog.factor_tail {p : Prog} {τ : ℕ → ℝ} {m : ℕ} (hm : p.mats.length + p.vecs.length ≤ m) :
+    p.factor d τ m = match p.rbias with
+      | some q => if p.mats.length + p.vecs.length + d < m then τ (p.params.idxOf q) else τ p.scale
+      | none => τ p.scale := by
+  have h : p.vecs.length ≤ m - p.mats.length := by omega
+  simp [Prog.factor, List.getElem?_eq_none (show p.mats.length ≤ m by omega), List.getElem?_eq_none h]
+
+theorem Prog.factor_ro {p : Prog} {τ : ℕ → ℝ} {r : ℕ} (hr : r < d) :
+    p.factor d τ (p.mats.length + p.vecs.length + r) = τ p.scale := by
+  rw [Prog.factor_tail (by omega)]
+  split
+  · exact if_neg (by omega)
+  · rfl
+
+theorem Prog.factor_bias {p : Prog} {τ : ℕ → ℝ} {m : ℕ} {q : String} (hq : p.rbias = some q)
+    (hm : p.mats.length + p.vecs.length + d < m) : p.factor d τ m = τ (p.params.idxOf q) := by
+  rw [Prog.factor_tail (by omega), hq]
+  exact if_pos hm
 
 theorem Prog.vecGrad_idx {p : Prog} {j k : ℕ} {g : Expr} (h : p.vecGrad j = some (k, g)) :
     ∃ q, p.vecs[j]? = some q ∧ k = p.params.idxOf q := by
@@ -71,7 +91,7 @@ theorem Prog.vecGrad_idx {p : Prog} {j k : ℕ} {g : Expr} (h : p.vecGrad j = so
 
 theorem Shape.inv {p : Prog} {μ : Model} {κ' : ℕ → ℝ} (τ : ℕ → ℝ) (hκ : ∀ q, κ' q * τ q = μ.κ q) {sd : Bool}
     {e : Expr} (h : Shape p.params p.vecs p.scale sd e) :
-    e.Inv μ.κ κ' (fun x => p.factor τ (p.mats.length + x)) (τ p.scale) := by
+    e.Inv μ.κ κ' (fun x => p.factor d τ (p.mats.length + x)) (τ p.scale) := by
   induction h with
   | g sd j => exact .g j
   | col sd q i n h1 _ h3 => exact .col q i (by rw [Prog.factor_vec h1, h3]; exact hκ _)
@@ -84,7 +104,7 @@ theorem Shape.inv {p : Prog} {μ : Model} {κ' : ℕ → ℝ} (τ : ℕ → ℝ)
 /-- Every plain compiled program (no norm) has the gauge of any per-constant factors `τ`, with `κ' q τ q = κ q` and `η' q = τ q ^ 2 η q`. -/
 theorem compile_gauge {c : Cert} {p : Prog} (hc : compile c = .ok p) (hpl : p.plain = true) {μ : Model} {κ' η' : ℕ → ℝ} (τ : ℕ → ℝ)
     (hκ : ∀ q, κ' q * τ q = μ.κ q) (hη : ∀ q, η' q = τ q ^ 2 * μ.η q) :
-    p.Gauge μ κ' η' (p.factor τ) (τ p.scale) where
+    p.Gauge μ κ' η' (p.factor μ.dOut τ) (τ p.scale) where
   inst k i hk := by
     obtain ⟨⟨q, hq, -, hs⟩, -⟩ := (compile_shaped hc hpl).instrs k i hk
     rw [Prog.factor_mat hq, hs]
@@ -93,11 +113,16 @@ theorem compile_gauge {c : Cert} {p : Prog} (hc : compile c = .ok p) (hpl : p.pl
     obtain ⟨q, hq, rfl⟩ := Prog.vecGrad_idx hv
     rw [Prog.factor_vec hq]
     exact ⟨hκ _, hη _⟩
-  ro r _ := Prog.factor_ro
+  ro _ hr := Prog.factor_ro hr
   scale := ⟨hκ _, hη _⟩
   input k i hk := ((compile_shaped hc hpl).instrs k i hk).2.inv τ hκ
   readout := (compile_shaped hc hpl).readout.inv τ hκ
   rows r hr := ((compile_shaped hc hpl).rows r hr).inv τ hκ
+  bias _ hq r _ := by
+    rw [Prog.factor_bias hq (show p.mats.length + p.vecs.length + μ.dOut < p.biasBlk μ r by
+      unfold Prog.biasBlk
+      omega)]
+    exact ⟨hκ _, hη _⟩
 
 
 section
@@ -234,6 +259,56 @@ theorem Prog.ev_gauge {e : Expr} (hi : e.Inv μ.κ κ' (fun x => t (p.mats.lengt
   Prog.ev_inv_expr W (Prog.g_gauge hG hg W) (fun _ => Prog.seed_gauge hG hg W (Prog.fwd_gauge hG hg W))
     (fun _ hx i' => Prog.exec_v_scale κ' η' t W (Prog.vecs_lt_vectors hx) i') hi hb i
 
+omit hG in
+/-- The readout bias is invariant. -/
+theorem Prog.biasAt_gauge (r : Fin μ.dOut) : p.biasAt μ' (scaleDraw t W) r = p.biasAt μ W r := by
+  unfold Prog.biasAt
+  rcases hq : p.rbias with _ | q
+  · rfl
+  dsimp only
+  by_cases h : p.biasBlk μ r < p.matrices μ
+  · have h' : p.biasBlk μ' r < p.matrices μ' := h
+    rw [dif_pos h', dif_pos h]
+    have hb := (hg.bias q hq r r.2).1
+    simp only [scaleDraw, ← Finset.mul_sum, Model.rescale_κ]
+    rw [← mul_assoc]
+    exact congrArg (fun a => a * (∑ i, ∑ j, W (⟨p.biasBlk μ r, h⟩, i, j)) / (n * n)) hb
+  · have h' : ¬p.biasBlk μ' r < p.matrices μ' := h
+    rw [dif_neg h', dif_neg h]
+
+omit hG hg in
+/-- A quantity read at a model reads the same at that model with an equal loss. -/
+theorem Prog.model_congr {M : Model} {L : (Fin M.dOut → ℝ) → Fin M.dOut → ℝ} (h : M.loss = L) {α : ℕ → Sort _}
+    (F : ∀ M : Model, (Idx (p.matrices M) n → ℝ) → α M.dOut) (θ : Idx (p.matrices M) n → ℝ) :
+    F M θ = F { M with loss := L } θ := by
+  subst h
+  rfl
+
+omit hG in
+/-- The network's model at the scaled draw is the rescaled network's model at the draw. -/
+theorem Prog.model_gauge : (p.model μ' (scaleDraw t W)).loss = (p.model μ W).loss :=
+  funext fun (o : Fin μ.dOut → ℝ) => congrArg (fun b => μ.loss (o + b)) (funext (Prog.biasAt_gauge hg W))
+
+omit hG in
+theorem Prog.Gauge.model (θ : Idx (p.matrices μ) n → ℝ) : p.Gauge (p.model μ θ) κ' η' t tro :=
+  ⟨hg.inst, hg.vec, hg.ro, hg.scale, hg.input, hg.readout, hg.rows, hg.bias⟩
+
+/-- Every gauge-invariant row map of the network reads the same at the rescaled model and scaled draw. -/
+theorem Prog.net_gauge {e : Expr} (hi : e.Inv μ.κ κ' (fun x => t (p.mats.length + x)) tro)
+    (hb : e.Below p.instrs.length p.vecs.length true) (i : Fin n) :
+    p.net z μ' (scaleDraw t W) e i = p.net z μ W e i :=
+  (Prog.model_congr (α := fun _ => ℝ) (Prog.model_gauge hg W) (fun M θ => p.ev z M θ e i) (scaleDraw t W)).trans
+    (Prog.ev_gauge (μ := p.model μ W) hG (hg.model W) W hi hb i)
+
+/-- The loss's input is invariant. -/
+theorem Prog.logitAt_gauge (r : Fin μ.dOut) : p.logitAt z μ' (scaleDraw t W) r = p.logitAt z μ W r := by
+  unfold Prog.logitAt
+  rw [Prog.biasAt_gauge hg W r]
+  congr 1
+  refine (congrArg (κ' p.scale * ·) (congrFun (Prog.model_congr (α := fun d => Fin d → ℝ) (Prog.model_gauge hg W)
+    (fun M θ r => p.out z M θ r) (scaleDraw t W)) r)).trans ?_
+  exact Prog.out_gauge (μ := p.model μ W) hG (hg.model W) W (Prog.fwd_gauge (μ := p.model μ W) hG (hg.model W) W) r
+
 /-- One gradient step scales entry `x` by its matrix's factor. -/
 theorem Prog.delta_gauge (x : Idx (p.matrices μ) n) :
     p.delta z μ' (scaleDraw t W) x = t x.1 * p.delta z μ W x := by
@@ -243,12 +318,10 @@ theorem Prog.delta_gauge (x : Idx (p.matrices μ) n) :
     rcases hf : p.useOf x.1 false with _ | f <;> rcases hb : p.useOf x.1 true with _ | b <;> simp only [mul_zero]
     obtain ⟨kf, hkf⟩ := Prog.useOf_mem hf
     obtain ⟨kb, hkb⟩ := Prog.useOf_mem hb
-    obtain ⟨hlf, hbf, -, -⟩ := p.input_below hG hkf
-    obtain ⟨hlb, hbb, -, -⟩ := p.input_below hG hkb
-    have hev : ∀ (i : Instr) (k : ℕ), p.instrs[k]? = some i → ∀ y, p.ev z μ' (scaleDraw t W) i.input y =
-        p.ev z μ W i.input y := fun i k hk y => by
+    have hev : ∀ (i : Instr) (k : ℕ), p.instrs[k]? = some i → ∀ y, p.net z μ' (scaleDraw t W) i.input y =
+        p.net z μ W i.input y := fun i k hk y => by
       obtain ⟨hl, hbi, -, -⟩ := p.input_below hG hk
-      exact Prog.ev_gauge hG hg W (hg.input k i hk) (hbi.mono hl le_rfl fun _ => rfl) y
+      exact Prog.net_gauge hG hg W (hg.input k i hk) (hbi.mono hl le_rfl fun _ => rfl) y
     have hs := Model.stepAt_gauge (hg.inst kf f hkf).1 (hg.inst kf f hkf).2 n
     rw [Prog.useOf_mat hf] at hs
     simp only [hev f kf hkf, hev b kb hkb, hs]
@@ -262,23 +335,39 @@ theorem Prog.delta_gauge (x : Idx (p.matrices μ) n) :
         have hs := Model.stepAt_gauge (hg.vec _ k _ hv).1 (hg.vec _ k _ hv).2 n
         rw [show p.mats.length + (x.1.val - p.mats.length) = x.1.val by omega] at hs
         simp only
-        rw [Prog.ev_gauge hG hg W (hg.rows r hr) (hG.rows r hr) x.2.1, hs]
+        rw [Prog.net_gauge hG hg W (hg.rows r hr) (hG.rows r hr) x.2.1, hs]
         ring
     · simp only [h2, dite_false]
+      have hl : p.logitAt z μ' (scaleDraw t W) = p.logitAt z μ W := funext (Prog.logitAt_gauge hG hg W)
       by_cases h3 : x.1.val < p.mats.length + p.vecs.length + μ.dOut
       · have h3' : x.1.val < p.mats.length + p.vecs.length + (μ.rescale κ' η').dOut := h3
         rw [dite_eq_left h3', dite_eq_left h3]
         have hro := hg.ro (x.1.val - p.mats.length - p.vecs.length) (by omega)
         rw [show p.mats.length + p.vecs.length + (x.1.val - p.mats.length - p.vecs.length) = x.1.val by omega] at hro
         have hs := Model.stepAt_gauge (μ := μ) hg.scale.1 hg.scale.2 n
-        rw [Prog.ev_gauge hG hg W hg.readout (hG.readout.mono hG.fwd le_rfl fun h => by cases h) x.2.1]
-        rw [hs, hro]
-        show tro * μ.stepAt n p.scale * μ.loss (fun r : Fin μ.dOut => κ' p.scale * p.out z μ' (scaleDraw t W) r) ⟨_, _⟩ *
-          p.ev z μ W p.readout x.2.1 = _
-        rw [funext fun r => Prog.out_gauge hG hg W (Prog.fwd_gauge hG hg W) r]
+        rw [Prog.net_gauge hG hg W hg.readout (hG.readout.mono hG.fwd le_rfl fun h => by cases h) x.2.1, hs, hro, hl]
+        dsimp only [Model.rescale]
         ring
       · have h3' : ¬ x.1.val < p.mats.length + p.vecs.length + (μ.rescale κ' η').dOut := h3
-        rw [dite_eq_right h3', dite_eq_right h3, mul_zero]
+        rw [dite_eq_right h3', dite_eq_right h3]
+        by_cases h4 : p.mats.length + p.vecs.length + μ.dOut < x.1.val
+        · have h4' : p.mats.length + p.vecs.length + (μ.rescale κ' η').dOut < x.1.val := h4
+          rw [dite_eq_left h4', dite_eq_left h4]
+          rcases hq : p.rbias with _ | q
+          · simp
+          dsimp only
+          rw [hl]
+          have hx := x.1.2
+          simp only [Prog.matrices, Prog.biasRows, hq, Option.isSome_some, ite_true] at hx
+          obtain ⟨hκ, hη⟩ := hg.bias q hq (x.1.val - (p.mats.length + p.vecs.length + μ.dOut) - 1) (by omega)
+          rw [show p.biasBlk μ (x.1.val - (p.mats.length + p.vecs.length + μ.dOut) - 1) = x.1.val by
+            unfold Prog.biasBlk
+            omega] at hκ hη
+          dsimp only [Model.rescale]
+          rw [hη, ← hκ]
+          ring
+        · have h4' : ¬ p.mats.length + p.vecs.length + (μ.rescale κ' η').dOut < x.1.val := h4
+          rw [dite_eq_right h4', dite_eq_right h4, mul_zero]
 
 /-- Every iterate is the original scaled entrywise by its matrix's factor. -/
 theorem Prog.iterate_gauge (s : ℕ) : p.sgd z μ' (scaleDraw t W) s = scaleDraw t (p.sgd z μ W s) := by
@@ -305,12 +394,13 @@ include hc hpl hκ hη
 /-- **The abc-symmetry of SGD**: scaling each matrix's draw by its constant's factor `τ q`, base constants by `1 / τ q` and
     learning rates by `τ q ^ 2` scales every iterate entrywise by the same factors. -/
 theorem Prog.sgd_gauge (s : ℕ) :
-    p.sgd z (μ.rescale κ' η') (scaleDraw (p.factor τ) W) s = scaleDraw (p.factor τ) (p.sgd z μ W s) :=
+    p.sgd z (μ.rescale κ' η') (scaleDraw (p.factor μ.dOut τ) W) s = scaleDraw (p.factor μ.dOut τ) (p.sgd z μ W s) :=
   Prog.iterate_gauge (compile_good hc hpl) (compile_gauge hc hpl τ hκ hη) W s
 
-/-- Every plain compiled program's (no norm) value, forward and gradient, is unchanged at every iterate. -/
+/-- Every plain compiled program's (no norm) rows read at the base model, forward and gradient, are unchanged at every
+    iterate (the network's, `Prog.model`, where the readout bias is zero, as at `s = 0`). -/
 theorem Prog.sgd_val (s : ℕ) (name : String) (bw : Bool) (i : Fin n) :
-    p.val z (μ.rescale κ' η') (p.sgd z (μ.rescale κ' η') (scaleDraw (p.factor τ) W) s) name bw i =
+    p.val z (μ.rescale κ' η') (p.sgd z (μ.rescale κ' η') (scaleDraw (p.factor μ.dOut τ) W) s) name bw i =
       p.val z μ (p.sgd z μ W s) name bw i := by
   have hG := compile_good hc hpl
   have hg := compile_gauge hc hpl τ hκ hη
@@ -324,7 +414,7 @@ theorem Prog.sgd_val (s : ℕ) (name : String) (bw : Bool) (i : Fin n) :
 
 /-- Every plain compiled program's (no norm) readout loss argument is unchanged at every iterate. -/
 theorem Prog.sgd_out (s : ℕ) (r : Fin μ.dOut) :
-    κ' p.scale * p.out z (μ.rescale κ' η') (p.sgd z (μ.rescale κ' η') (scaleDraw (p.factor τ) W) s) r =
+    κ' p.scale * p.out z (μ.rescale κ' η') (p.sgd z (μ.rescale κ' η') (scaleDraw (p.factor μ.dOut τ) W) s) r =
       μ.κ p.scale * p.out z μ (p.sgd z μ W s) r := by
   rw [Prog.sgd_gauge hc hpl τ hκ hη W s]
   have hG := compile_good hc hpl

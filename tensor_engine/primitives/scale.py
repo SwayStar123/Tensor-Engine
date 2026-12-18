@@ -11,8 +11,8 @@ from ..netsor import Combine, Outside
 from ..defn import rules as exponents
 from ..index_maps import position_map
 from ..defn import bounds, pointwise, term
-from .base import (KEPT, KEYS, MASKED, NARROWED, NONNEGATIVE, POSITION, POSITIVE, BaseValue,
-                   Dependence, InitRows, Primitive, RowMultiple, Sums, every_entry, fixed_alike,
+from .base import (KEYS, NONNEGATIVE, POSITION, POSITIVE, BaseValue,
+                   Dependence, InitRows, Primitive, RowMultiple, Sums, fixed_alike,
                    loaded_table_tail, passes, rescaled)
 from .offset import _constant, fixed_table
 
@@ -89,16 +89,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
 
     def base_value(self, op, bases, graph):
         return bases[0] if self.row_multiple(op, ()) else None      # its input's, times its `base_factor`
-
-    def hidden_after(self, op, hidden):
-        # a finite recorded multiplier keeps 0 (a derived factor is positive), a zero one narrows it; -inf only a
-        # positive one (a negative or zero one makes +inf or NaN); a buffer's entries are not recorded
-        def every(test):
-            return "buffer" not in op.attrs and all(every_entry(op.attrs.get(a, 1.0), test)
-                                                     for a in ("base_factor", "table_value"))
-        if hidden == MASKED:
-            return KEPT if every(lambda c: c > 0) else None
-        return KEPT if every(lambda c: math.isfinite(c) and c != 0) else NARROWED if every(math.isfinite) else None
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # times (or over) fixed values

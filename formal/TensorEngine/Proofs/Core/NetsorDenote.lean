@@ -304,8 +304,17 @@ theorem Prog.ro_lt_vectors {p : Prog} {μ : Model} {r : ℕ} (hr : r < μ.dOut) 
   unfold Prog.vectors
   omega
 
-/-- Matrices: the program's square ones, one per initial vector, and the moment stages' one. -/
-def Prog.matrices : ℕ := p.mats.length + (p.vecs.length + μ.dOut) + 1
+/-- Matrices: the program's square ones, one per initial vector, the moment stages' one and the readout bias's. -/
+def Prog.matrices : ℕ := p.mats.length + (p.vecs.length + μ.dOut) + p.biasRows μ.dOut + 1
+
+/-- Readout bias coordinate `r`'s draw block: past the moment block. -/
+def Prog.biasBlk (r : ℕ) : ℕ := p.mats.length + (p.vecs.length + μ.dOut) + 1 + r
+
+/-- The readout bias's value at θ, coordinate `r`: its base constant times its block's mean; 0 without a bias. -/
+def Prog.biasAt {n : ℕ} (θ : Idx (p.matrices μ) n → ℝ) (r : Fin μ.dOut) : ℝ := match p.rbias with
+  | some q => if h : p.biasBlk μ r < p.matrices μ then μ.κ (p.params.idxOf q) * (∑ i, ∑ j, θ (⟨_, h⟩, i, j)) / (n * n)
+    else 0
+  | none => 0
 
 /-- The program as a NETSOR⊤+ layout. -/
 def Prog.denote (p : Prog) (z : ℕ → Bool) (μ : Model) : Spec (p.matrices μ) := (p.tape z μ.dOut).denote μ
