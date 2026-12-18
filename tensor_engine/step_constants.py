@@ -1332,6 +1332,8 @@ def muon_rank_cap_range(law: GradientLaw, steps: int = NEWTON_SCHULZ_STEPS,
     `newton_schulz.orthogonalise`'s, on `gradient_spectrum`'s draw. Its ||G||_F is sqrt(`law.grad_f2()`), the executed
     gradient's norm: the backward is seeded with the mean loss's gradient (`LossRead.ms`, as
     `torch_model.loss_fn`), so eps is added in its units."""
+    if eps < 0:     # the claim's eps >= 0
+        raise ValueError(f"muon_rank_cap_range: eps {eps} < 0")
     hi, lo, delta = (float(MUON_RANK_CAP.value(k)) for k in ("hi", "lo", "delta"))
     s, frob = gradient_spectrum(law)
     if frob <= 0:

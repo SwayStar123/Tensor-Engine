@@ -21,13 +21,15 @@ def attention_score_scale_moment_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (T n m d : ℕ) (Wq Wk : Ω → Fin n → Fin d → ℝ) (Wv : Ω → Fin m → Fin d → ℝ) (σq σk σv : ℝ) (j : Fin m)
     (h : Fin T → Fin d → ℝ) (c : ℝ) (s0 : Fin T → ℝ) (t0 : Fin T),
-    IndepFun Wq Wk → IndepFun Wv (fun ω => (Wq ω, Wk ω)) →
-    (∀ i a, MemLp (fun ω => Wq ω i a) 2) → (∀ i a, MemLp (fun ω => Wk ω i a) 2) →
-    (∀ a, MemLp (fun ω => Wv ω j a) 2) →
-    (∀ i i' a b, ∫ ω, Wq ω i a * Wq ω i' b = if i = i' ∧ a = b then σq ^ 2 / d else 0) →
-    (∀ i a b, ∫ ω, Wk ω i a * Wk ω i b = if a = b then σk ^ 2 / d else 0) →
-    (∀ i a, ∫ ω, Wk ω i a = 0) →
-    (∀ a b, ∫ ω, Wv ω j a * Wv ω j b = if a = b then σv ^ 2 / d else 0) →
+    ∀ (hp_gaussian_score_moment_regime : IndepFun Wq Wk)
+      (hp_gaussian_score_moment_regime : IndepFun Wv (fun ω => (Wq ω, Wk ω))),
+    ∀ (hr_memlp_two : ∀ i a, MemLp (fun ω => Wq ω i a) 2 volume)
+      (hr_memlp_two : ∀ i a, MemLp (fun ω => Wk ω i a) 2 volume),
+    ∀ (hr_memlp_two : ∀ a, MemLp (fun ω => Wv ω j a) 2 volume),
+    ∀ (hp_gaussian_score_moment_regime : ∀ i i' a b, ∫ ω, Wq ω i a * Wq ω i' b = if i = i' ∧ a = b then σq ^ 2 / d else 0),
+    ∀ (hp_gaussian_score_moment_regime : ∀ i a b, ∫ ω, Wk ω i a * Wk ω i b = if a = b then σk ^ 2 / d else 0),
+    ∀ (hp_gaussian_score_moment_regime : ∀ i a, ∫ ω, Wk ω i a = 0),
+    ∀ (hp_gaussian_score_moment_regime : ∀ a b, ∫ ω, Wv ω j a * Wv ω j b = if a = b then σv ^ 2 / d else 0),
     ∫ ω, (Ops.attend (Ops.causalSoftmaxRow t0 s0) (fun s => Ops.linear 1 (Wv ω) (h s) j)
         + Ops.attend (Ops.causalSoftmaxBackRow t0 s0
             (Ops.contract c (fun t => Ops.linear 1 (Wq ω) (h t)) (fun s => Ops.linear 1 (Wk ω) (h s)) t0))
@@ -36,7 +38,7 @@ def attention_score_scale_moment_identity : Prop :=
         + c ^ 2 * n * σq ^ 2 * σk ^ 2 * AttentionScale.gram h t0 t0 * AttentionScale.linCoef h (Ops.causalSoftmaxRow t0 s0))) ∧
   ∀ (T d : ℕ) (h : Fin T → Fin d → ℝ) (w : Fin T → ℝ) (lam : ℝ)
       (hd_nonnegative_weights : ∀ s, 0 ≤ w s) (hd_weights_sum_to_one : ∑ s, w s = 1),
-    (∀ s, ∑ a, h s a ^ 2 = d) → 0 ≤ lam →
+    ∀ (hp_gaussian_score_moment_regime : ∀ s, ∑ a, h s a ^ 2 = d) (hp_gaussian_score_moment_regime : 0 ≤ lam),
     (AttentionScale.meanSq h w + lam * DeltaMemory.gramQuad h w) / (1 + 2 * lam)
         ≤ AttentionScale.meanSq h w + lam * AttentionScale.linCoef h w ∧
       AttentionScale.meanSq h w + lam * AttentionScale.linCoef h w

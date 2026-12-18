@@ -159,7 +159,7 @@ def per_token_step0_backward_identity : Prop :=
       ∑ j, (∑ i, p.1 i j * F q (fun i => ∑ j, p.1 i j * h q p.2 j) p.2 i) ^ 2
         ≤ (1 + ε + (1 + ε) * (n_out / n_in)) * n_in * ∑ i, F q (fun i => ∑ j, p.1 i j * h q p.2 j) p.2 i ^ 2)}
       ≤ ENNReal.ofReal (3 * Q * Real.exp (-u))) ∧
-  ∀ {n_out : ℕ}, 4096 ≤ n_out → ∀ {Θ : Type} [MeasurableSpace Θ]
+  ∀ {n_out : ℕ}, ∀ (hd_release_range : 4096 ≤ n_out), ∀ {Θ : Type} [MeasurableSpace Θ]
     (ν : Measure Θ) [hd_probability_space : IsProbabilityMeasure ν]
     (h : Fin (2 ^ 18) → Θ → Fin 4096 → ℝ), ∀ (hr_measurable : ∀ q, Measurable (h q)),
     ∀ (F : Fin (2 ^ 18) → (Fin n_out → ℝ) → Θ → Fin n_out → ℝ),

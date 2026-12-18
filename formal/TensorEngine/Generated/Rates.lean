@@ -31,7 +31,7 @@ def mlp_init_rate_identity : Prop :=
       ∫⁻ z, ENNReal.ofReal |Ops.meanSquare n (Limits.pre d0 n σ φ x l z)
           - Limits.kernel σ φ (Ops.meanSquare d0 x) l| ∂(Limits.law d0 n (l + 1))
         ≤ ENNReal.ofReal (Real.sqrt (Rates.msConst σ φ L (Ops.meanSquare d0 x) n l / n)) ∧
-      ∀ (ψ : ℝ → ℝ) (Lψ : ℝ), (∀ y y', |ψ y - ψ y'| ≤ Lψ * |y - y'|) →
+      ∀ (ψ : ℝ → ℝ) (Lψ : ℝ), ∀ (hd_lipschitz_test_function : ∀ y y', |ψ y - ψ y'| ≤ Lψ * |y - y'|),
         ∫⁻ z, ENNReal.ofReal (((∑ i, ψ (Limits.pre d0 n σ φ x l z i)) / n
             - Limits.gaussAvg ψ (Limits.kernel σ φ (Ops.meanSquare d0 x) l).toNNReal) ^ 2)
             ∂(Limits.law d0 n (l + 1))

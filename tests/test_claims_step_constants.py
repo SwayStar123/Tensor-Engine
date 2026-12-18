@@ -616,7 +616,7 @@ def test_the_reported_betas_are_the_users_not_a_groups_rendered_ones():
 def test_the_rank_cap_range_reads_the_claims_constants(monkeypatch):
     """`muon_rank_cap_range` takes delta, lo, hi and the lower bound's steps from claim `muon_rank_cap`: patched
     constants give the bracket's closed form with the patched values (a delta between two normalised singular values
-    drops the smaller ones; more steps than executed keep only the upper bound)."""
+    drops the smaller ones; more steps than executed keep only the upper bound); a negative eps is refused."""
     from tensor_engine import MUON
     from tensor_engine.claims import MUON_RANK_CAP
     from tensor_engine.model_zoo.models import mlp
@@ -635,3 +635,5 @@ def test_the_rank_cap_range_reads_the_claims_constants(monkeypatch):
     assert sc.muon_rank_cap_range(law) == pytest.approx((math.sqrt(keep) / 2, 2 * math.sqrt(rank)), rel=1e-12)
     patch_claim(monkeypatch, sc, "MUON_RANK_CAP", with_constants(sc.MUON_RANK_CAP, steps=6))
     assert sc.muon_rank_cap_range(law) == pytest.approx((0.0, 2 * math.sqrt(rank)), rel=1e-12)
+    with pytest.raises(ValueError, match="eps"):       # the claim's eps >= 0
+        sc.muon_rank_cap_range(law, eps=-1e-7)

@@ -145,7 +145,7 @@ def muon_batch_witness_identity : Prop :=
     Used by: `calculus.Orthogonal` with a rank cap (`rank=R`; `rank="auto"` reads it with `calculus.read_rank`): the entries of the flat update are sqrt(r/(m n)), r = min(R, m, n); `muon_actions` (its rank-independent product Gq qmu) and `flat_update_action` (the action of a rank-r orthonormal-column update).
     Read by (generated): step_constants.muon_rank_cap_range. -/
 def muon_rank_cap_identity : Prop :=
-  ∀ {m n : ℕ} (steps : ℕ) (eps : ℝ), 0 ≤ eps → ∀ (g : Fin m → Fin n → ℝ),
+  ∀ {m n : ℕ} (steps : ℕ) (eps : ℝ), ∀ (hf_rank_cap_eps_nonnegative : 0 ≤ eps), ∀ (g : Fin m → Fin n → ℝ),
     (∀ R : ℕ, (Matrix.of g).rank ≤ R → ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2 ≤ ((121 : ℝ) / 100) ^ 2 * R) ∧
     (∀ (hd_wide_matrix : m ≤ n), ∃ (V : Matrix (Fin n) (Fin n) ℝ) (d : Fin n → ℝ), Matrix.transpose V * V = 1 ∧
       Matrix.transpose (Rules.Actions.RankCap.normalised eps g) * Rules.Actions.RankCap.normalised eps g = V * Matrix.diagonal d * Matrix.transpose V) ∧

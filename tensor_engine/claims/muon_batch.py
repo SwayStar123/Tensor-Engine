@@ -379,7 +379,7 @@ MUON_RANK_CAP = Claim(
     terms=(),
     constants=(("delta", _DELTA), ("lo", _LO), ("hi", _HI), ("steps", _STEPS)),
     lean_identity=lean_ns("""
-∀ {m n : ℕ} (steps : ℕ) (eps : ℝ), 0 ≤ eps → ∀ (g : Fin m → Fin n → ℝ),
+∀ {m n : ℕ} (steps : ℕ) (eps : ℝ), ∀ (hf_rank_cap_eps_nonnegative : 0 ≤ eps), ∀ (g : Fin m → Fin n → ℝ),
   (∀ R : ℕ, (Matrix.of g).rank ≤ R → ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2 ≤ {k_hi} ^ 2 * R) ∧
   (∀ (hd_wide_matrix : m ≤ n), ∃ (V : Matrix (Fin n) (Fin n) ℝ) (d : Fin n → ℝ), Matrix.transpose V * V = 1 ∧
     Matrix.transpose (""" + _RC + """normalised eps g) * """ + _RC + """normalised eps g = V * Matrix.diagonal d * Matrix.transpose V) ∧

@@ -365,7 +365,7 @@ PER_TOKEN_STEP0_BACKWARD = Claim(
     facts={"any_token_count": _PER_TOKEN_BAND},
     bounds=Bounds.EXACT,
     lean_identity="\n" + _PER_TOKEN_BAND + """ ∧
-∀ {n_out : ℕ}, 4096 ≤ n_out → ∀ {Θ : Type} [MeasurableSpace Θ]
+∀ {n_out : ℕ}, ∀ (hd_release_range : 4096 ≤ n_out), ∀ {Θ : Type} [MeasurableSpace Θ]
   (ν : Measure Θ) [hd_probability_space : IsProbabilityMeasure ν]
   (h : Fin (2 ^ 18) → Θ → Fin 4096 → ℝ), ∀ (hr_measurable : ∀ q, Measurable (h q)),
   ∀ (F : Fin (2 ^ 18) → (Fin n_out → ℝ) → Θ → Fin n_out → ℝ),

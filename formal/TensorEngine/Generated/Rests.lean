@@ -27,6 +27,7 @@ def rests : List (String × String) := [
   ("attend_backward_probs", "coefficient-gradient independence"),
   ("attend_backward_values", "values-gradient independence"),
   ("attend_mean_plus_noise", "value independence"),
+  ("attention_score_scale_moment", "Gaussian score moment regime"),
   ("attention_score_scale_moment", "attained score scale"),
   ("attention_score_scale_moment", "score remainder"),
   ("balanced_rank_one_sign", "dense rank-one factor"),
