@@ -66,7 +66,7 @@ OWN_CHANNEL = functools.reduce(Or, (And(str_eq(Str("per"), per), str_eq(Str("cha
 def channel(out, law):
     """Read the actual draws and check the kind's declaration, including the sharing convention."""
     from .term import Draw, walk
-    draws = [t for t in walk(out) if isinstance(t, Draw)] if out else []
+    draws = [t for t in walk(out, auxiliary=True) if isinstance(t, Draw)] if out else []
     if not draws and law is None:
         return None
     if not draws or not all(type(t.law) is law and t.labels == t.law.axes(out.labels) for t in draws):

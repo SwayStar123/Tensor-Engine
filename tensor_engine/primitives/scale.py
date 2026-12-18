@@ -43,7 +43,7 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
             def unit(ctx):
                 import torch
                 return torch.ones((), dtype=ctx.dtype)
-            table = term.Buf(x.labels, unit, POSITIVE)
+            table = term.Buf(x.labels, term.FixedRead(unit), POSITIVE)
         out = _expression(x, table, op.attrs.get("table_divide"))
 
         def execute(xs, w, ctx):

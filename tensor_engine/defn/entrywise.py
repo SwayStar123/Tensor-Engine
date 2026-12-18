@@ -9,7 +9,7 @@ from numbers import Real
 
 from .. import core
 from ..exponents import ONE, Mono
-from ..jets import Jet
+from ..jets import DEGREE, Jet
 from . import structure, term
 from .memo import dependent, fact, term_for
 
@@ -20,46 +20,29 @@ class Program:
     output_factor: bool = False
     breakpoints: tuple | None = None
     multiplier: tuple[int, Fraction, Mono] | None = None
-    coefficient: Fraction | None = None    # present when the series can read every factor exactly
+    series: str | None = None
 
     def jet(self, xs):
-        out = self.out
-        if self.coefficient is None:
+        if self.series is None or not core.available():
             return None
-        if act := structure.activation(out):
-            return xs[out.args[0].index].composed(act.taylor)
-        values = {}
-        for t in term.walk(out):
-            if isinstance(t, term.Input):
-                values[t] = xs[t.index]
-            elif isinstance(t, term.Const):
-                values[t] = Jet.constant(float(t.value))
-            elif isinstance(t, term.Fac):
-                values[t] = Jet.constant(self.coefficient)
-            elif isinstance(t, term.Stop):
-                values[t] = values[t.arg].detached()
-            else:
-                x, *rest = (values[a] for a in t.args)
-                if t.fn in ("mul", "sq"):
-                    values[t] = x * (rest[0] if rest else x)
-                elif t.fn == "neg":
-                    values[t] = x.scaled(-1)
-                else:
-                    values[t] = x + (rest[0] if t.fn == "add" else rest[0].scaled(-1))
-        return values[out]
+        act = structure.activation(self.out)
+        taylor = (act.taylor if act else None) or ()
+        inputs = (q for x in xs for q in (*x.value, *x.pullback))
+        wire = " ".join((self.series, str(DEGREE + 1), str(len(xs)), *map(core._fraction, inputs),
+                         str(len(taylor)), *map(core._fraction, taylor)))
+        order, *data = _reply("scalar.series " + wire)
+        if not data:
+            return None
+        values = tuple(map(Fraction, data))
+        return Jet(values[:DEGREE + 1], values[DEGREE + 1:], None if order == "_" else int(order))
 
 
 @fact
 def _wire(out):
     """Opaque instructions keep their operands: a factor inside one is not an output factor."""
-    index, code = {}, []
-
-    def emit(t):
-        if t not in index:
-            instruction = encode(t)
-            index[t] = len(code)
-            code.append(instruction)
-        return index[t]
+    from .bounds import CountRatio
+    nodes = term.walk(out, auxiliary=True)
+    index = {x: j + 1 for j, x in enumerate(nodes)}
 
     def encode(t):
         if isinstance(t, term.Input) and t.labels == out.labels and not t.one_hot:
@@ -70,28 +53,20 @@ def _wire(out):
                 and isinstance(t.value, Real) and math.isfinite(t.value)):
             return "lit " + core._fraction(Fraction(float(t.value)))
         if isinstance(t, term.Stop):
-            return f"stop {emit(t.arg)}"
+            return f"stop {index[t.arg]}"
         if isinstance(t, term.Co):
             if t is out and structure.activation(t) and t.args[0].labels == out.labels and not t.args[0].one_hot:
                 return f"act {t.args[0].index}"
             if t.fn in ("neg", "sq", "add", "sub", "mul"):
-                return " ".join((t.fn, *(str(emit(a)) for a in t.args)))
-        args = t.operands
-        if isinstance(t, term.Rec):
-            args += (t.next, t.out)
-        elif isinstance(t, term.Fold):
-            args += (t.stream,)
-        elif isinstance(t, term.Red) and t.first is not None:
-            args += (t.first,)
-        elif isinstance(t, term.Param) and t.differential is not None:
-            args += (t.differential,)
-        elif isinstance(t, term.Draw) and t.law.factor is not None:
-            args += (term.Fac(),)
-        return " ".join(map(str, ("other", len(args), *map(emit, args))))
+                return " ".join((t.fn, *(str(index[a]) for a in t.args)))
+        args = [index[a] for a in term.children(t, auxiliary=True)]
+        # A callback with the execution context can read the factor, even behind an opaque operation.
+        if (isinstance(t, term.Draw) or isinstance(t, (term.Const, term.Buf)) and callable(t.value)
+                and type(t.value) not in (CountRatio, term.FixedRead)):
+            args.append(0)
+        return " ".join(map(str, ("other", len(args), *args)))
 
-    for t in term.walk(out):
-        emit(t)
-    return " ".join((str(len(code)), *code))
+    return " ".join((str(len(nodes) + 1), "fac", *map(encode, nodes)))
 
 
 @lru_cache(maxsize=16384)
@@ -112,9 +87,11 @@ def program(op, out):
         return Program()
     power = op.attrs.get("factor")
     q = Fraction(float(base))
+    wire = _wire(out)
     whole, scalar, exact, slot, *gain = _reply(
-        f"scalar.map {core._fraction(q)} {int(power is not None)} {int(power == ONE)} {_wire(out)}")
+        f"scalar.map {core._fraction(q)} {int(power is not None)} {int(power == ONE)} {wire}")
     act = structure.activation(out)
     points = (act.breakpoints if act else ()) if scalar == "1" else None
     multiplier = None if slot == "_" else (int(slot), Fraction(gain[0]), power if gain[1] == "1" else ONE)
-    return Program(out, whole == "1", points, multiplier, q if exact == "1" else None)
+    series = f"{core._fraction(q)} {int(power == ONE)} {wire}" if exact == "1" else None
+    return Program(out, whole == "1", points, multiplier, series)

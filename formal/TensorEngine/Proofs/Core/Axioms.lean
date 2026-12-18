@@ -20,7 +20,7 @@ import TensorEngine.Proofs.Core.ReadsLevels
 import TensorEngine.Proofs.Core.ScalarAffine
 import TensorEngine.Proofs.Core.ScalarBounds
 import TensorEngine.Proofs.Core.ScalarFlat
-import TensorEngine.Proofs.Core.ScalarMap
+import TensorEngine.Proofs.Core.ScalarSeries
 import TensorEngine.Proofs.Core.ScalarReply
 import TensorEngine.Proofs.Core.Selection
 import TensorEngine.Proofs.Core.Separable
@@ -74,6 +74,7 @@ namespace TensorEngine.Core
 #print axioms Scalar.uniform_sound
 #print axioms ScalarMap.degree_sound
 #print axioms ScalarMap.scalar_sound
+#print axioms ScalarMap.Series.compute_sound
 #print axioms ScalarMap.multiple_sound
 #print axioms Scalar.known_sound
 #print axioms Scalar.scaled_sound

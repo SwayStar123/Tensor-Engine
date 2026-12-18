@@ -36,22 +36,22 @@ def eval (env : Env R) : Algebra (Sem R) where
     (a.1 * b.1, a.2 * b.1 + a.1 * b.2)
   other i x y f o := o i (x f o) (y f o)
 
-structure Invariant {α} (a : Algebra α) (P : Facts → α → Prop) : Prop where
-  input : ∀ i, P (analyze.input i) (a.input i)
-  literal : ∀ q, P (analyze.literal q) (a.literal q)
-  act : ∀ i, P (analyze.act i) (a.act i)
-  fac : P analyze.fac a.fac
-  stop : ∀ {x v}, P x v → P (analyze.stop x) (a.stop v)
-  add : ∀ {x v y w}, P x v → P y w → P (analyze.add x y) (a.add v w)
-  mul : ∀ {x v y w}, P x v → P y w → P (analyze.mul x y) (a.mul v w)
-  other : ∀ i {x v y w}, P x v → P y w → P (analyze.other i x y) (a.other i v w)
+structure Invariant {β α} (b : Algebra β) (a : Algebra α) (P : β → α → Prop) : Prop where
+  input : ∀ i, P (b.input i) (a.input i)
+  literal : ∀ q, P (b.literal q) (a.literal q)
+  act : ∀ i, P (b.act i) (a.act i)
+  fac : P b.fac a.fac
+  stop : ∀ {x v}, P x v → P (b.stop x) (a.stop v)
+  add : ∀ {x v y w}, P x v → P y w → P (b.add x y) (a.add v w)
+  mul : ∀ {x v y w}, P x v → P y w → P (b.mul x y) (a.mul v w)
+  other : ∀ i {x v y w}, P x v → P y w → P (b.other i x y) (a.other i v w)
 
-theorem Invariant.last {α} {a : Algebra α} {P : Facts → α → Prop} (h : Invariant a P)
-    (ops : List Op) {x : Facts} (hx : (runDAG analyze ops).back? = some x) :
+theorem Invariant.last {β α} {b : Algebra β} {a : Algebra α} {P : β → α → Prop} (h : Invariant b a P)
+    (ops : List Op) {x : β} (hx : (runDAG b ops).back? = some x) :
     ∃ v, (runDAG a ops).back? = some v ∧ P x v := by
-  let Related := fun (s : Array Facts) (t : Array α) =>
-    s.size = t.size ∧ ∀ i : Nat, P (s[i]?.getD (analyze.literal 0)) (t[i]?.getD (a.literal 0))
-  have one {s t} (r : Related s t) (op : Op) : P (step analyze s op) (step a t op) := by
+  let Related := fun (s : Array β) (t : Array α) =>
+    s.size = t.size ∧ ∀ i : Nat, P (s[i]?.getD (b.literal 0)) (t[i]?.getD (a.literal 0))
+  have one {s t} (r : Related s t) (op : Op) : P (step b s op) (step a t op) := by
     obtain ⟨sz, ih⟩ := r
     cases op with
     | input i => exact h.input i
@@ -71,7 +71,7 @@ theorem Invariant.last {α} {a : Algebra α} {P : Facts → α → Prop} (h : In
       | append_singleton args i prev =>
         simp only [List.foldl_append, List.foldl_cons, List.foldl_nil]
         exact h.other _ prev (ih i)
-  have tape : Related (runDAG analyze ops) (runDAG a ops) := by
+  have tape : Related (runDAG b ops) (runDAG a ops) := by
     clear hx
     induction ops using List.reverseRecOn with
     | nil => exact ⟨rfl, fun _ => by simpa [runDAG] using h.literal 0⟩
@@ -96,12 +96,12 @@ theorem Invariant.last {α} {a : Algebra α} {P : Facts → α → Prop} (h : In
 
 /-- If the scalar test succeeds, changing all opaque operations cannot change either component.
     With the plain test we may also change the factor. This is independence, not a proof of
-    the externally supplied activation Taylor data or of the Python series arithmetic. -/
+    Taylor data. The series reply has its own coefficient theorem in ScalarSeries. -/
 theorem scalar_sound (ops : List Op) (env : Env R) (o p : Other R) (f g : R) (unit : Bool)
     (same : unit = true → f = g) {x : Facts} (hx : (runDAG analyze ops).back? = some x)
     (ok : scalar unit x = true) :
     ∃ v, (runDAG (eval env) ops).back? = some v ∧ v f o = v g p := by
-  have inv : Invariant (eval env) (fun a v => scalar unit a = true → v f o = v g p) := by
+  have inv : Invariant analyze (eval env) (fun a v => scalar unit a = true → v f o = v g p) := by
     constructor <;> cases unit <;> simp [scalar, analyze, eval] <;> intros <;> simp_all
   obtain ⟨v, h, hv⟩ := inv.last ops hx
   exact ⟨v, h, hv ok⟩
@@ -111,7 +111,7 @@ theorem scalar_sound (ops : List Op) (env : Env R) (o p : Other R) (f g : R) (un
 theorem degree_sound (ops : List Op) (env : Env R) (o : Other R) (f : R) (n : Nat)
     {x : Facts} (hx : (runDAG analyze ops).back? = some x) (ok : x.degree = some n) :
     ∃ v, (runDAG (eval env) ops).back? = some v ∧ v f o = scale (f ^ n) (v 1 o) := by
-  have inv : Invariant (eval env) (fun a v => ∀ k, a.degree = some k → v f o = scale (f ^ k) (v 1 o)) := by
+  have inv : Invariant analyze (eval env) (fun a v => ∀ k, a.degree = some k → v f o = scale (f ^ k) (v 1 o)) := by
     constructor
     · simp [analyze, eval, scale]
     · simp [analyze, eval, scale]
@@ -160,7 +160,7 @@ theorem multiple_sound (ops : List Op) (env : Env ℚ) (lit : env.literal = id) 
     (ok : multiple base known x = some (slot, q, usePower)) :
     (usePower = true → known = true) ∧ ∃ v, (runDAG (eval env) ops).back? = some v ∧
     v (base * power) o = scale (if usePower then q * power else q) (env.input slot) := by
-  have inv : Invariant (eval env) (denotes env (base * power) o) := by
+  have inv : Invariant analyze (eval env) (denotes env (base * power) o) := by
     constructor <;> try simp [denotes, analyze, eval, lit]
     intro a v b w hv hw
     cases ha : a.form <;> cases hb : b.form <;>

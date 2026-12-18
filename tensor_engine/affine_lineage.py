@@ -8,7 +8,8 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 from typing import TYPE_CHECKING
 
-from . import coordinates, provenance
+from . import coordinates, core, provenance
+from .errors import DerivationError
 from .checks import Fired
 from .exponents import ONE, mono_max, nonnegative_ray, ray_label, witness
 from .jets import Jet
@@ -27,6 +28,8 @@ class Term:
 
 def terms(t: Tensor, zero, *, stop: Tensor | None = None) -> dict[Term, Fraction]:
     """Scalar affine terms at init; coordinate maps stay attached to nonconstant terms."""
+    if not core.available():
+        raise DerivationError(f"{core.UNAVAILABLE.name}: cannot rule out a refuted affine premise at {t.name}")
     return _Lineage(zero, stop).read(t)
 
 

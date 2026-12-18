@@ -174,7 +174,7 @@ def fixed_table(op, x, floor=None):
         import torch
         return _constant(op, torch.empty((), dtype=ctx.dtype), ctx, whole)
 
-    return term.Buf(x.labels, value, floor, None if "buffer" in op.attrs else op.attrs.get("table_value"),
+    return term.Buf(x.labels, term.FixedRead(value), floor, None if "buffer" in op.attrs else op.attrs.get("table_value"),
                     whole=lambda ctx: value(ctx, True), table=source)
 
 
