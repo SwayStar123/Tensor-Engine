@@ -1682,7 +1682,8 @@ def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales:
 
 def _attained_terms(unattained: Unattained, op: Op, run: Callable[[], dict]) -> dict | None:
     """The witnessed terms per channel of ``run()`` (`bound_types.typed_run`): all of them where it reads no upper-only
-    claim term (on attained inputs a re-run may skip the reading the whole change made); None where the tags moved it or were lost."""
+    claim term (on attained inputs a re-run may skip the reading the whole change made); None where the tags moved it
+    or were lost."""
     typed = typed_run(unattained, op, "delta", run)
     return None if typed is None else typed.lo
 
