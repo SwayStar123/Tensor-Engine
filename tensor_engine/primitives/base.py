@@ -194,14 +194,15 @@ def margin_reads(op: Op) -> tuple[RegimeRead, ...]:
 def weights_logits(t: Tensor) -> Tensor | None:
     """`Primitive.logits` of ``t``'s producer (None for a graph input)."""
     from . import of
-    from ..defn import program, rows
+    from ..defn import rows
     if (op := t.producer) is None:
         return None
     rule = of(op)
     logits = rule.logits(op)
     if logits is None and (d := term_for(rule, op)):
-        program.require(not rows.candidate(d.out) or rows.row(op, d) is not None, d.out,
-                        "the verified source of the weights' logits")
+        if rows.candidate(d.out) and rows.row(op, d) is None:
+            why = core.UNAVAILABLE.name if not core.available() else f"unknown exponential row at {t.name}"
+            raise DerivationError(f"{why}: the score-value overlap needs the verified source of the weights' logits")
     return logits
 
 
