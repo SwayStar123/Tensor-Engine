@@ -2195,7 +2195,7 @@ def pool_output_floored(name: str, premises: list) -> Stated:
     """What placing ``name``'s crossover location from a softmax pool's lower base value rests on
     (`primitives.pool.Pool.base_value`): its executed output's RMS. claims.POOLED_BASE_LOWER bounds a population moment
     over Gaussian logit-map entries, which no sampled input RMS certifies for the executed weights."""
-    from .primitives.pool import LOGIT_SHARE
+    from .defn.init import LOGIT_SHARE
     return Stated("pool output at its premised base value",
                   "The listed executed pooled outputs have RMS at least the lower base value read, "
                   f"claims.POOLED_BASE_LOWER at values and logits keeping a declared share {LOGIT_SHARE:g} of their "

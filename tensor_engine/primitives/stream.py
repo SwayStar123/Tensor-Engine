@@ -1,8 +1,6 @@
 """stream: starts a residual stream through ``depth`` repeated blocks; its output is the stream at a typical layer."""
 from __future__ import annotations
 
-import math
-
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..defn import pointwise, term
@@ -10,50 +8,10 @@ from ..defn import rules as exponents
 from .base import Dependence, Primitive, Sums, rescaled
 
 
-KEPT_SHARE = 0.5        # the share of its start's mean square a premised stream keeps (`defn.retention.start`)
-
-
 def stream_updates(stream: Tensor, graph) -> list:
     """The ops updating ``stream`` (a stream start's output), in graph order."""
     from . import of
     return [o for o in graph.ops if of(o).stream_role == "update" and graph.stream_of(o.output) is stream]
-
-
-def spread_bounded(t: Tensor, axis, graph) -> bool:
-    """Whether the spread invariant along ``axis`` (claims.STREAM_MEAN_RETENTION: E S <= n (n - 1) E||mean||^2, one K
-    for every mixing over that axis) holds at ``t`` under the premises its base rests on: exact copies along it (S = 0,
-    the base case), or the output of an update of a stream every update of which keeps a premised share along it
-    (`defn.retention.update`: each block keeps the invariant) and whose own start holds it (by induction over its blocks
-    and the update's prefix of them). Those shares are premised, so ``t``'s only base is its premised one, resting on
-    their premises (`premised_base`), which a stream started from it inherits."""
-    from .. import copies
-    from . import of
-    if axis in t.dims and t.dims.index(axis) in copies.exact_axes(graph).get(t.name, frozenset()):
-        return True
-    if t.producer is None or of(t.producer).stream_role != "update":
-        return False
-    stream = graph.stream_of(t)
-    from ..defn.retention import update
-    return (all((step := update(o)) is not None and step.spread_axis is axis
-                for o in stream_updates(stream, graph))
-            and spread_bounded(stream.producer.inputs[0], axis, graph))
-
-
-def _largest_bound(rhos: tuple, blocks: int) -> float | None:
-    """The largest h found by bisection (from below: it holds there) with prod_i rho_i(h)^blocks >= `KEPT_SHARE`
-    (rho_i None: no share holds); None where even h = 0 keeps less."""
-    def holds(h):
-        found = [rho(h) for rho in rhos]
-        return None not in found and math.prod(found) ** blocks >= KEPT_SHARE
-    if not holds(0.0):
-        return None
-    low, high = 0.0, 1.0
-    while holds(high):
-        low, high = high, 2 * high
-    for _ in range(60):
-        middle = (low + high) / 2
-        low, high = (middle, high) if holds(middle) else (low, middle)
-    return low
 
 
 def _expression(x, depth=None):

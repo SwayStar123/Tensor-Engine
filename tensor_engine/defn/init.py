@@ -10,11 +10,12 @@ from .. import core, measurable, provenance
 from ..assumptions import POOL_OUTPUT_CHECK
 from ..graph import Dim, total_size
 from ..primitives.base import (AT_LEAST, EXACT, PREMISED, Base, Premise, RowMultiple, conditional_mean, derived_factor,
-                               fresh_use, sign_symmetric_draw, unit_start, unknown_value, zero_write)
+                               unit_start, unknown_value, zero_write)
 from . import bounds, fold, laws, queries, retention, structure, term as t
 from .contractions import summed
 from .memo import fact, term_for
 from .scalar import _list
+from .writes import fresh
 
 
 @lru_cache(maxsize=4096)
@@ -42,7 +43,7 @@ def _same_gain(p, q):
 
 def _project(op, p, bases):
     # A tied draw has the gain of its initialising use, not necessarily this use's.
-    if p.window or op.value_mapped or not sign_symmetric_draw(op) or not fresh_use(op):
+    if p.window or op.value_mapped or not fresh(op):
         return None
     init = op.param.init_use
     if init is not None and init is not op:
@@ -116,30 +117,62 @@ def _mixture(op, product, w, v, bases):
         return Base(abs(c) * math.prod(d.base_size for d in over) * x.value, AT_LEAST)
 
 
+LOGIT_SHARE = 0.5   # the share of their base values' RMS a pool's values and logits are premised to keep
+
+
+def tail_mean(rho: float, c: float) -> float:
+    """E (rho N - c)_+ for a standard Gaussian N, rho > 0: a logit's given the input only for Gaussian logit-map
+    entries (`init_law.InitLaw.GAUSSIAN`); 0, a lower bound, past c / rho = 30 (below 1e-195), where the closed form
+    loses its relative precision in the subnormal range."""
+    a = c / rho
+    if a > 30:
+        return 0.0
+    return rho * math.exp(-a * a / 2) / math.sqrt(2 * math.pi) - c * math.erfc(a / math.sqrt(2)) / 2
+
+
+def _fresh_map(tensor):
+    """An untied dense projection over a whole input row, as required by POOLED_BASE_LOWER."""
+    op = tensor.producer
+    p = dense(op)
+    if p is None or p.lookup or op.param.tied or not fresh(op):
+        return None
+    return op if p.fan == op.inputs[0].dims else None
+
+
+def _shared_fresh_maps(inputs):
+    """The values' and logits' producers where they are distinct fresh maps (`_fresh_map`) of one input;
+    else None."""
+    values, logits = (_fresh_map(t) for t in inputs)
+    if values is None or logits is None or values is logits or values.inputs[0] is not logits.inputs[0]:
+        return None
+    return values, logits
+
+
 @fact
 def _coindexed(v, z):
     """The two projections must be read through the same coordinates, including masked padding."""
     match v, z:
         case _, t.Co(fn="add", args=(x, t.Param() as bias)) if set(bias.labels) <= set(x.labels):
             return _coindexed(v, x)
-        case t.Input(index=0), t.Input(index=1):
-            return v.labels == z.labels
+        case t.Input(index=i), t.Input(index=j) if v.labels == z.labels:
+            return i, j
         case t.Move(ix=a), t.Move(ix=b) if v.labels == z.labels:
             # A missing slot carries zero value and zero softmax mass.
             masked = isinstance(a, t.Aff) and (a, b) == (replace(a, fill=0.), replace(a, fill=-math.inf))
-            return (a == b or masked) and len(v.args) == len(z.args) and all(
-                _coindexed(*pair) for pair in zip(v.args, z.args))
-    return False
+            if (a == b or masked) and len(v.args) == len(z.args):
+                pairs = {_coindexed(*pair) for pair in zip(v.args, z.args)}
+                if len(pairs) == 1:
+                    return pairs.pop()
+    return None
 
 
 def _pool(op, y, weights, values, slot, bases):
     """POOLED_BASE_LOWER on softmax windows. Concatenation counts the slots of every overlapping window."""
-    from ..primitives.pool import LOGIT_SHARE, _shared_fresh_maps, tail_mean
     from .rules import softmax_parts
     soft = softmax_parts(weights)
     if not soft or soft[1] != slot or slot.sort != t.ENTRIES or y.groups != 1:
         return None
-    if not _coindexed(values, soft[0]):
+    if not (pair := _coindexed(values, soft[0])):
         return None
     slots = (slot,)
     if isinstance(values, t.Move) and isinstance(values.ix, t.Cat) and values.ix.out == slot:
@@ -147,11 +180,13 @@ def _pool(op, y, weights, values, slot, bases):
     if any(not isinstance(l.extent, Dim) or l.extent.base_size is None for l in slots):
         return None
     n = sum(l.extent.base_size for l in slots)
+    i, j = pair
     if n == 1:
-        return bases[0]
-    maps, (v, z) = _shared_fresh_maps(op), bases
+        return bases[i]
+    maps = _shared_fresh_maps((op.inputs[i], op.inputs[j]))
+    v, z = bases[i], bases[j]
     if (maps is None or None in (v, z) or {v.side, z.side} - {EXACT, AT_LEAST} or op.value_mapped
-            or op.param is not None and not (op.param.zero_init and op.param.pretrained is None)):
+            or op.param is not None and not (provenance.zero_at_init(op.param))):
         return None
     factor_v, factor_z = (abs(m.attrs.get("base_factor", 1.0)) for m in maps)
     floor = LOGIT_SHARE * z.value
@@ -172,6 +207,10 @@ def _identity(y):
 
 
 def base_value(rule, op, y, bases, graph):
+    if not core.available():
+        return None
+    if op.param is not None and provenance.zero_at_init(op.param) and not isinstance(y, t.Red):
+        return None
     if (i := _identity(y)) is not None:
         return bases[i]
     if p := laws.matrix(op, y):
@@ -193,7 +232,7 @@ def base_value(rule, op, y, bases, graph):
                 return None
             if unknown_value(op) is None:
                 return x
-            if fresh_use(op):
+            if fresh(op):
                 return x._replace(mean_over=x.mean_over - {l.dim for l in w.labels})
         case t.Co(fn="mul", args=(t.Ein(args=(t.Input() as w, t.Input() as v)) as product, t.Fac())):
             return _mixture(op, product, w, v, bases)
@@ -215,14 +254,18 @@ def _projection_rows(op, p, over, rows):
     sliced = [k for k in axes if op.param.name in facts.sliced_along(y, k, spread=True)]
     fresh = measurable.independent_of_weight(facts, op)
     padded = op.attrs.get("embedding", {}).get("padding_idx") is not None
-    if ask(f"row {_list(axes)} {_list(sliced)} {int(fresh)} {int(p.lookup)} {int(padded)}") != "1":
-        return None
-    # Conditional on the input norm, independent slices concentrate over a growing row.
-    read = measurable.EVERY if p.lookup else rows.of(op.inputs[0], p.fan)
-    return measurable.weakest(read, measurable.EVERY if provenance.count_grows(total_size(over)) else measurable.SOME)
+    # Labelled output coordinates and independent-slice witnesses are separate inputs.
+    outputs = range(len(y.dims) - len(p.out), len(y.dims))
+    read = None if p.lookup else rows.of(op.inputs[0], p.fan)
+    grows = provenance.count_grows(total_size(over))
+    from .writes import bits
+    flags = bits(provenance.zero_at_init(op.param), fresh, op.value_mapped, p.lookup, padded, grows)
+    return measurable.level(ask(f"row {_list(axes)} {_list(sliced)} {_list(outputs)} {flags} {measurable.symbol(read)}"))
 
 
 def init_rows(rule, op, y, over, rows):
+    if not core.available() or op.param is not None and provenance.zero_at_init(op.param):
+        return None
     if (i := _identity(y)) is not None:
         return rows.of(op.inputs[i], over)
     if p := laws.matrix(op, y):
@@ -243,9 +286,9 @@ def init_rows(rule, op, y, over, rows):
         case t.Fold(stream=t.Input(index=i) as state):
             x = op.inputs[i]
             if y.step is state:
-                from ..primitives.stream import stream_updates
+                from ..copies import stream_updates
                 if not provenance.count_grows(y.count):
-                    updates = [o.output for o in stream_updates(op.output, d.graph)]
+                    updates = stream_updates(d.graph).get(op.output.name, [])
                     return rows.kept(op.output, over, rows.of(x, over), updates)
             match fold.write(y):
                 case t.Input(index=j), weight:

@@ -4,14 +4,62 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from .. import core
+from .. import core, provenance
 from ..assumptions import SINKHORN_RANGE_CHECK
 from ..graph import Dim
 from ..primitives.base import (AT_LEAST, EXACT, NONNEGATIVE, POSITIVE, PREMISED, Base, MixingBound, Premise,
-                               centred_write, entry_floor)
+                               entry_floor)
 from . import fold, term
 from .contractions import summed
-from .memo import dependent, term_for
+from .memo import term_for
+from .scalar import _list, _number
+from .writes import witness
+
+
+KEPT_SHARE = 0.5        # the share of its start's mean square a premised stream keeps (`defn.retention.start`)
+
+
+def largest_bound(rhos: tuple, blocks: int) -> float | None:
+    """The largest h found by bisection (from below: it holds there) with prod_i rho_i(h)^blocks >= `KEPT_SHARE`
+    (rho_i None: no share holds); None where even h = 0 keeps less."""
+    def holds(h):
+        found = [rho(h) for rho in rhos]
+        if None in found or not all(map(math.isfinite, found)):
+            return False
+        return core.ask(f"init.moment budget {blocks} {_list(_number(r) for r in found)}") == "1"
+    if not holds(0.0):
+        return None
+    low, high = 0.0, 1.0
+    while holds(high):
+        low, high = high, 2 * high
+    for _ in range(60):
+        middle = (low + high) / 2
+        low, high = (middle, high) if holds(middle) else (low, middle)
+    return low
+
+
+def spread_bounded(t, axis, graph):
+    """Trace back through same-axis share steps to an exact-copy start."""
+    from .. import copies
+    from ..primitives import of
+    if not core.available():
+        return False
+    exact = copies.exact_axes(graph)
+    while True:
+        copy = axis in t.dims and t.dims.index(axis) in exact.get(t.name, ())
+        if copy or t.producer is None or of(t.producer).stream_role != "update":
+            return copy
+        stream = graph.stream_of(t)
+        steps = [update(t.producer) for t in copies.stream_updates(graph).get(stream.name, ())]
+        wire = _list(f"share {id(s.axis)}" if s and s.spread_axis is not None else "whole 0" for s in steps)
+        if core.ask(f"init.moment spread 0 {id(axis)} {wire}") != "1":
+            return False
+        t = initial(stream.producer)
+
+
+def initial(op):
+    from ..primitives import of
+    return op.inputs[term_for(of(op), op).out.stream.index]
 
 
 @dataclass(frozen=True)
@@ -42,7 +90,7 @@ def transport(branch, state, *, mixing=None, coefficients=None, axis=None, depth
     bound = source = None
     exact, share, positive = True, False, False
     if mixing is None:
-        axes = centred_write(branch, state)
+        proof = witness(branch, state)
     else:
         p = mixing.producer
         bound = None if p is None else of(p).mixing_bound(p, axis.name, depth)
@@ -51,17 +99,22 @@ def transport(branch, state, *, mixing=None, coefficients=None, axis=None, depth
         source = mixing.name
         exact, share = bound.doubly_stochastic, bound.retention is not None
         positive = entry_floor(coefficients) in (POSITIVE, NONNEGATIVE)
-        axes = centred_write(branch, state, mixing, coefficients)
-    wire = " ".join(str(int(x)) for x in (axes is not None, exact, share, positive))
+        proof = witness(branch, state, mixing, coefficients)
+    wire = f"{proof.kind} {int(exact)} {int(share)} {int(positive)}"
     match core.ask("init.moment write " + wire):
         case "whole":
-            return Transport(axes, axis)
+            return Transport(proof.axes, axis)
         case "share":
-            return Transport(axes, axis, source, bound)
+            return Transport(proof.axes, axis, source, bound)
 
 
-@dependent
 def update(op):
+    if not core.available():
+        return None
+    return provenance.once_in_scope("init update", id(op), op, lambda: _update(op))
+
+
+def _update(op):
     from ..primitives import of
     definition = term_for(of(op), op)
     y = definition.out if definition else None
@@ -97,20 +150,20 @@ def step(op, base):
 
 def start(op, base, graph):
     """Compose the block's writes. Premised shares also require the spread invariant at the start."""
-    from ..primitives.stream import KEPT_SHARE, _largest_bound, spread_bounded, stream_updates
+    from ..copies import stream_updates
     if graph is None or base is None or base.side not in (EXACT, AT_LEAST):
         return None
-    steps = [update(o) for o in stream_updates(op.output, graph)]
+    steps = [update(t.producer) for t in stream_updates(graph).get(op.output.name, ())]
     for t in steps:
         if t is None or (base := t.kept(base)) is None:
             return None
     if not any(t.spread_axis is not None for t in steps):
         return base._replace(side=AT_LEAST, lower=None)
     blocks = graph.base_depths.get(op.output.name)
-    if blocks is None or not all(t.spread_axis is not None and spread_bounded(op.inputs[0], t.axis, graph)
+    if blocks is None or not all(t.spread_axis is not None and spread_bounded(initial(op), t.axis, graph)
                                  for t in steps):
         return None
-    bound = _largest_bound(tuple(t.bound.retention for t in steps), blocks)
+    bound = largest_bound(tuple(t.bound.retention for t in steps), blocks)
     if bound is not None:
         lower = base.value * math.sqrt(KEPT_SHARE)
         return Base(lower, PREMISED, lower, mean_over=base.mean_over,

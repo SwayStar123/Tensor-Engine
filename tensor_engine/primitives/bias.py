@@ -87,7 +87,7 @@ class AddedParameter(Primitive):
         if not _draw(op, sweep):
             return xs[0]
         from ..defn.stochastic import stored_axes
-        broadcast = set(range(len(op.output.dims))) - set(stored_axes(op)[1])
+        broadcast = set(range(len(op.output.dims))) - set().union(*stored_axes(op)[1])
         return provenance.own_mixed(xs[0]) if broadcast else xs[0]
 
     limit_masked = True

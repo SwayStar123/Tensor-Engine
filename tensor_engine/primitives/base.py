@@ -542,7 +542,7 @@ class Primitive:
     sums: Sums | str | None               # stated by every primitive; a str names undeclared sums (they raise)
     # a normalisation of exp-logits: (its count's expression, the inputs its logits read; None: every input)
     normalises: tuple[Any, tuple[int, ...] | None] | None = None    # Probed: `soundness.check_normalises`
-    # its output is its input plus its parameter (x + b): a zero-initialised one passes x at init (`_passes_at_init`)
+    # its output is its input plus its parameter (x + b): a zero-initialised one passes x at init (`defn.writes`)
     adds_param: bool = False    # Top: no pass-through is derived
 
     def gradient_order(self, op: Op, i: int | None) -> float | None:
@@ -2354,7 +2354,7 @@ def _bases(t: Tensor, graph) -> tuple[Base | None, Base | None]:
     plain: dict[Tensor, Base | None] = {}
     under: dict[Tensor, Base | None] = {}
     # tensor -> its pair, once both are read: once per graph within a derive's scope (`provenance.memoized`)
-    done = provenance.once_in_scope("bases", id(graph), graph, dict)
+    done = provenance.once_in_scope("bases", (id(graph), core.available()), graph, dict)
     pending = [t]
     while pending:
         out = pending[-1]
@@ -2727,42 +2727,10 @@ def draw(op: Op, shape, std: float, ctx):
     return torch.randn(shape) * std
 
 
-def _passes_at_init(op: Op) -> bool:
-    """Whether at init ``op``'s output is odd in its one input, its parameter (if any) held: an op odd in that slot
-    whose parameter is no random draw it is odd in, or a zero-initialised added parameter (x + 0)."""
-    from . import of
-    rule = of(op)
-    if len(op.inputs) != 1:
-        return False
-    if op.param is None:
-        return 0 in rule.odd_slots(op)
-    if op.value_mapped or op.param.pretrained is not None:
-        return False                    # its parameter's value at init is not the one its draw or zero init gives
-    if ((PARAM in rule.odd_slots(op) and sign_symmetric_draw(op))
-            or (op.param.zero_init and PARAM in rule.linear_inputs(op))):
-        return False                    # odd in its own draw, or zero in its own parameter: the source
-    return 0 in rule.odd_slots(op) or (rule.adds_param and op.param.zero_init)
-
-
-def _write_source(b: Tensor) -> tuple[Op | None, bool]:
-    """The parameter use ``b`` is odd in at init through ops that pass it (`_passes_at_init`; None: not one), and
-    whether those ops keep its entries' dims."""
-    kept = True
-    while b.producer is not None and _passes_at_init(b.producer):
-        op = b.producer
-        kept = kept and op.output.dims == op.inputs[0].dims
-        b = op.inputs[0]
-    if b.producer is not None and b.producer.param is None:
-        return None, kept
-    return b.producer, kept
-
-
 def zero_write(b: Tensor) -> bool:
-    """Whether ``b`` is exactly zero at init: linear in a zero-initialised parameter (`_write_source`)."""
-    from . import of
-    op, _ = _write_source(b)
-    return (op is not None and op.param.zero_init and op.param.pretrained is None and not op.value_mapped
-            and PARAM in of(op).linear_inputs(op))
+    """A verified zero write at the effective start."""
+    from ..defn.writes import witness
+    return witness(b).kind == "z"
 
 
 def _upstream_ops(t: Tensor) -> list[Op]:
@@ -2798,34 +2766,10 @@ def fresh_use(op: Op) -> bool:
 
 
 def centred_write(b: Tensor, *given: Tensor) -> frozenset | None:
-    """Where ``b`` is zero at init (`zero_write`) or a sum of terms each odd in a fresh zero-mean draw used nowhere else
-    (`sign_symmetric_draw`, untied) that none of ``given`` (nor the term's other operands) is computed from, so
-    flipping a term's draw negates it and fixes them (E[f(given) b] = 0, linear in b): the dims over which its entries
-    are centred and uncorrelated (every dim of a zero write; the draws' output dims through dim-keeping ops, shared
-    by every term); else None."""
-    from . import of
-    if zero_write(b):
-        return frozenset(b.dims)
-    op = b.producer
-    if op is None:
-        return None
-    rule = of(op)
-    if (op.param is not None and PARAM in rule.odd_slots(op) and sign_symmetric_draw(op) and not op.param.tied
-            and not op.value_mapped):
-        if any(op.param.name in _upstream_params(x) for x in (*given, *op.inputs)):
-            return None
-        return frozenset(op.param.out_dims) & frozenset(b.dims)
-    if rule.sums_operands and op.param is None and all(x.dims == b.dims for x in op.inputs):
-        terms = [centred_write(x, *given, *op.inputs[:i], *op.inputs[i + 1:]) for i, x in enumerate(op.inputs)]
-        return None if None in terms else frozenset(b.dims).intersection(*terms)
-    if op.param is None or _passes_at_init(op):
-        slots = (0,) if op.param is not None else [i for i in rule.odd_slots(op) if i != PARAM]
-        if len(slots) != 1:
-            return None
-        (i,) = slots
-        found = centred_write(op.inputs[i], *given, *(x for j, x in enumerate(op.inputs) if j != i))
-        return None if found is None else found if op.inputs[i].dims == b.dims else frozenset()
-    return None
+    """Axes with uncorrelated entries of a conditionally centred write, or None without a flip."""
+    from ..defn.writes import witness
+    proof = witness(b, *given)
+    return proof.axes if proof.kind != "_" else None
 
 
 def conditional_mean(t: Tensor, *given: Tensor) -> Fraction | None:

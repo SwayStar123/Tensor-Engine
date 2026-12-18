@@ -50,7 +50,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Absent, And
 from ..defn import term
 from ..index_maps import IndexMap, Map
 from .base import (PARAM, Accumulation, Dependence, Primitive,
-                   Sums, UnsupportedFirstStepError, backward_coherence, rescaled, sign_symmetric_draw, stored_std,
+                   Sums, UnsupportedFirstStepError, backward_coherence, rescaled, stored_std,
                    weight_gradient, weight_std, use_positions, unmasked)
 from .base import forward_accumulation
 from .gaussian_input import covariance_moments, gaussian_widths, shared_map_input
@@ -82,38 +82,6 @@ WEIGHT = Term(claim("BLOCK_SOFTMAX_WEIGHTS", size=SIZE), 0, 1)
 def _moved(change: Expr) -> Expr:
     """The weights' change from a change of the logits (or of the bias)."""
     return present("BLOCK_SOFTMAX_DERIVATIVE", v=change, size=SIZE)
-
-
-LOGIT_SHARE = 0.5   # the share of their base values' RMS a pool's values and logits are premised to keep
-
-
-def tail_mean(rho: float, c: float) -> float:
-    """E (rho N - c)_+ for a standard Gaussian N, rho > 0: a logit's given the input only for Gaussian logit-map
-    entries (`init_law.InitLaw.GAUSSIAN`); 0, a lower bound, past c / rho = 30 (below 1e-195), where the closed form
-    loses its relative precision in the subnormal range."""
-    a = c / rho
-    if a > 30:
-        return 0.0
-    return rho * math.exp(-a * a / 2) / math.sqrt(2 * math.pi) - c * math.erfc(a / math.sqrt(2)) / 2
-
-
-def _fresh_map(t: Tensor):
-    """An untied dense projection over a whole input row, as required by POOLED_BASE_LOWER."""
-    from ..defn.init import dense
-    op = t.producer
-    p = dense(op)
-    if p is None or p.lookup or op.param.tied or not sign_symmetric_draw(op):
-        return None
-    return op if p.fan == op.inputs[0].dims else None
-
-
-def _shared_fresh_maps(op):
-    """Pool ``op``'s values' and logits' producers where they are distinct fresh maps (`_fresh_map`) of one input;
-    else None."""
-    values, logits = (_fresh_map(t) for t in op.inputs)
-    if values is None or logits is None or values is logits or values.inputs[0] is not logits.inputs[0]:
-        return None
-    return values, logits
 
 
 # an owned bias with an init or grown part: one frozen at zero (`solve.unstepped_graph`, a one-slot pool) reads nothing

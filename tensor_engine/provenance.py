@@ -54,7 +54,7 @@ from fractions import Fraction
 from functools import reduce
 from itertools import product
 
-from . import exponents, fixpoint, lineage, rule_memo
+from . import core, exponents, fixpoint, lineage, rule_memo
 from .assumptions import (BroadcastMean, OWN_ROW, Checked, FINITE_PRODUCT_MOMENTS, GRAM_ACROSS_POSITIONS,
                           GradientScale, NESTED_SHARE, Propagation, Stated, Structure,
                           Verdict)
@@ -253,6 +253,13 @@ def record_sum(op, out, over: tuple[Dim, ...], along: tuple[bool, ...], repeated
                                         operands=(0,), premises=premises * (coherent != over)))
 
 
+def _source_lists(*groups):
+    """Intern labels together across all operands of one core query."""
+    from .defn.scalar import _list
+    ids = {}
+    return " ".join(_list(ids.setdefault(k, len(ids)) for k in group) for group in groups)
+
+
 def correlated(t: Tensor, parity: Mapping, shared, out) -> bool:
     """Whether ``t``'s terms differing along a summed axis it reads the sources ``shared`` at several coordinates along
     (`repeated_axes`) may correlate (E[t_i t_j] != 0), so a sum over it is coherent: they share a source or their mean
@@ -260,7 +267,11 @@ def correlated(t: Tensor, parity: Mapping, shared, out) -> bool:
     values of a source ``t`` reads at distinct coordinates along it, which flips t_i and not t_j."""
     read = out.lineage[t.name]
     own = {k.removesuffix(OWN) for k in Parity.of(parity).odd_keys() if k.endswith(OWN)}
-    return (bool(shared) or feature_mean(t, out)[0] != ZERO) and not any(k in read and k not in shared for k in own)
+    from .defn.init import ask
+    if not core.available():
+        return True
+    zero = feature_mean(t, out)[0] == ZERO
+    return ask(f"uncorrelated {int(zero)} {_source_lists(read, own, shared)}") != "1"
 
 
 def repeated_axes(read: dict, t: Tensor, axes) -> tuple[list[str], ...]:
@@ -555,7 +566,7 @@ def _cached(kind: str, graph: Graph, init: dict | None, compute):
     if memo is None:
         return compute(init)
     mark_read(memo, graph)
-    key = (kind, id(graph), zero_params(graph, init))
+    key = (kind, id(graph), zero_params(graph, init), core.available())
     if key not in memo:
         memo[key] = (graph, compute(init))          # the graph is kept so its id is not reused
     return memo[key][1]
@@ -813,6 +824,18 @@ def init_coherence(graph: Graph, init: dict | None = None) -> list[Contraction]:
 
 # ----- lineage: which source entries each tensor reads, coordinate by coordinate --------------------------------------
 
+PROJECTION_MOMENTS = Stated(
+    "conditional projection moments",
+    "Given the input, fresh symmetric projection rows have the declared variance and bounded kurtosis; "
+    "their row-average squared norm has relative variance O(1/row count), giving the conditional "
+    "Chebyshev and Paley-Zygmund floors. For a growing fan with an index without broadcast sources its mean square "
+    "concentrates conditional on the retained norm sources (no other common random scale). "
+    "At that limit uncorrelated queries of a random matrix have independent Gaussian images; "
+    "across C uncorrelated uses, pair contributions are O(C²/fan-in). These stochastic laws, "
+    "the slice and flip symmetries and the STREAM_MEAN_RETENTION transport estimates are premises, "
+    "not consequences of growth.")
+
+
 INDEPENDENT_DATA = Stated(
     "independent data coordinates",
     "operands an op reads as independent that read distinct graph inputs, or one graph input at distinct coordinates "
@@ -832,7 +855,11 @@ def distinct_uses(p: lineage.Piece, q: lineage.Piece) -> bool:
     """Whether two pieces read independent uses of one matrix: in the width limit its Gaussian products W x and W y
     with E[x y] = 0 there (an odd product, `source`) are independent; over a fixed summed side or of a pretrained
     matrix (``via`` None) they stay dependent (E[(w.x)^2 (w.y)^2] carries (x.y)^2; its rows are not independent)."""
-    return p.via is not None and q.via is not None and odd_product(dict(p.via), dict(q.via))
+    from .defn.init import ask
+    if not core.available() or p.via is None or q.via is None:
+        return False
+    a, b = Parity.of(dict(p.via)), Parity.of(dict(q.via))
+    return ask("opposite " + _source_lists(a.odd_keys(), a, b.odd_keys(), b)) == "1"
 
 
 def met_sources(a: Tensor, b: Tensor, la: dict, lb: dict) -> list[str]:

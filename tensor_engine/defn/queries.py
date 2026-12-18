@@ -137,7 +137,8 @@ def order(y, op, orders, n):
 def _symmetric(x):
     """A fresh sign-symmetric parameter enters linearly, so its output is sign-symmetric."""
     from .init import dense
-    return dense(x) is not None and sign_symmetric_draw(x) and fresh_use(x)
+    from .writes import fresh
+    return dense(x) is not None and fresh(x)
 
 
 def base_value(y, op, bases, floored):

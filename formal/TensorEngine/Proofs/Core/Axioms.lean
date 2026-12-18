@@ -40,12 +40,25 @@ import TensorEngine.Proofs.Core.Witness
 
 namespace TensorEngine.Core
 
-#print axioms InitMoment.retain_sound
+#print axioms InitMoment.opposite_sound
+#print axioms InitMoment.uncorrelated_sound
+#print axioms InitMoment.combine_sound
+#print axioms InitMoment.events_sound
+#print axioms InitMoment.fresh_sound
 #print axioms InitMoment.projected_sound
+#print axioms InitMoment.shift_sound
 #print axioms InitMoment.apart_sound
 #print axioms InitMoment.normRead_sound
+#print axioms InitMoment.projection_sound
 #print axioms InitMoment.coupling_sound
-#print axioms InitMoment.combine_sound
+#print axioms InitMoment.transfer_sound
+#print axioms InitMoment.leaf_sound
+#print axioms InitMoment.conditioned_sound
+#print axioms InitMoment.addWrite_sound
+#print axioms InitMoment.pass_sound
+#print axioms InitMoment.retain_sound
+#print axioms InitMoment.spread_sound
+#print axioms InitMoment.budget_sound
 #print axioms Copy.support_sound
 #print axioms Copy.permute_sound
 #print axioms Copy.anchor_sound

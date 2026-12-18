@@ -4520,6 +4520,7 @@ tensor_engine/defn/stochastic.py
 tensor_engine/defn/structure.py
 tensor_engine/defn/surface.py
 tensor_engine/defn/term.py
+tensor_engine/defn/writes.py
 tensor_engine/depth_law.py
 tensor_engine/desiderata.py
 tensor_engine/dual.py

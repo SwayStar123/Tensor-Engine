@@ -424,15 +424,21 @@ def selects_once(facts: Facts, op: Op) -> Passed:
 EVERY, SOME = "every row", "a share of rows"
 
 
+def symbol(level):
+    return {None: "_", EVERY: "1", SOME: "+"}[level]
+
+
+def level(reply):
+    return {"_": None, "1": EVERY, "+": SOME}[reply]
+
+
 def _events(conditional, levels):
     """Compose the event guarantees by the chain rule or by a union bound on failures."""
     from .defn.init import ask
     from .defn.scalar import _list
     if not core.available():
         return None
-    symbols = {None: "_", EVERY: "1", SOME: "+"}
-    reply = ask(f"events {int(conditional)} {_list(symbols[level] for level in levels)}")
-    return {"_": None, "1": EVERY, "+": SOME}[reply]
+    return level(ask(f"events {int(conditional)} {_list(map(symbol, levels))}"))
 
 
 def weakest(*levels: str | None) -> str | None:
@@ -461,6 +467,8 @@ class Rows:
 
     def of(self, t: Tensor, over: tuple) -> str | None:
         from .primitives import of
+        if not core.available():
+            return None
         key = (t.name, tuple(over))
         if key not in self._found:
             rows = bool(over) and t.producer is not None and not self.zeros[t.name] and t.dims[-len(over):] == key[1]
