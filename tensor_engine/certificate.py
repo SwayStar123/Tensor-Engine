@@ -158,7 +158,6 @@ def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str
             "draw": "1" if op.param is not None and sign_symmetric_draw(op) else "0",
             "unk": "1" if op.param is not None and unknown_value(op) is not None else "0",
             "psum": "1" if op.param is not None and _param_sums(op) else "0",
-            "odd": ";".join("p" if i == PARAM else str(i) for i in primitives.of(op).odd_slots(op)) or "-",
             "carry": ";".join(f"{k}.p" if src is None else f"{k}.{src[0]}.{src[1]}"
                               for k, src in measurable.slice_carries(op)) or "-",
             "blocks": ";".join(f"{k}.{b}" for k, b in measurable.slice_blocks(op)) or "-",
