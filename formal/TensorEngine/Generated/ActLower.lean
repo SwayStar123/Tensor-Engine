@@ -17,7 +17,7 @@ namespace TensorEngine
 /-- tanh as executed (`Ops.tanhAct`) does not lose its input's scale. (1) Any law (a probability space, X in L^4, m = E[X^2], M = E[X^4]): m^2 <= (m + M) E[tanh(X)^2], i.e. E[tanh(X)^2] >= m / (1 + kappa m) with kappa = M / m^2 (the fourth-moment ratio; kappa = 3 for a Gaussian, `gaussian_layer_kurtosis`). Proof: tanh^2 x >= x^2 / (1 + x^2) (|sinh x| >= |x|), whose quadratic minorant tangent at x^2 = M/m integrates to exactly that bound (the best bound from m and M alone, attained by a two-point law). (2) Gaussian z ~ N(0, v): v / (1 + 3v) <= E[tanh(z)^2] <= 1 - 1/sqrt(1 + 2v) (upper: tanh^2 <= 1 - exp(-z^2) and E exp(-z^2) = 1/sqrt(1 + 2v)), hence (1/4) min(v, 1) <= E[tanh(z)^2] (<= min(v, 1), `act_gaussian_moments`). Exponent reading: for an input of exponent x <= 0 (v = N^(2x) <= 1, the rule's BOUNDED_INPUT requirement) the output's mean square is between (1/4) N^(2x) and N^(2x): the rule's [x] is attained with constant 1/4. For x > 0 tanh saturates (Theta(1)), which the requirement excludes. The Gaussian statement is about the pre-activation's law at init (the GP limit, `mlp_limit`); the moment form holds at any finite width given E[X^4].
     Used by: ATTAINS (act forward, tanh: the [x] term of `act_bounded_forward` is attained for x <= 0); coefficient certificates (a tanh forward reading: `act_gaussian_brackets`, moment tanhSq). -/
 def act_tanh_lower_identity : Prop :=
-  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (X : Ω → ℝ) (hr_memlp_four : MemLp X 4),
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (X : Ω → ℝ) (hr_memlp_four : MemLp X 4 volume),
       (∫ ω, (X ω) ^ 2) ^ 2 ≤ ((∫ ω, (X ω) ^ 2) + ∫ ω, (X ω) ^ 4) * ∫ ω, (Ops.tanhAct (X ω)) ^ 2) ∧
     ∀ (v : NNReal),
       (v : ℝ) / (1 + 3 * v) ≤ ∫ z, (Ops.tanhAct z) ^ 2 ∂(gaussianReal 0 v) ∧
@@ -38,7 +38,7 @@ def act_silu_lower_identity : Prop :=
       ((1 : ℝ) / 4) * ∫ z, z ^ 2 ∂μ ≤ ∫ z, (Ops.silu z) ^ 2 ∂μ ∧
         ∫ z, (Ops.silu z) ^ 2 ∂μ ≤ ((1 : ℝ) / 2) * ∫ z, z ^ 2 ∂μ) ∧
     ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (X : Ω → ℝ) (R : ℝ)
-      (hr_memlp_four : MemLp X 4) (hd_cutoff_radius : 0 < R),
+      (hr_memlp_four : MemLp X 4 volume) (hd_cutoff_radius : 0 < R),
       ((∫ ω, (X ω) ^ 2) - (∫ ω, (X ω) ^ 4) / R ^ 2) / (1 + Real.exp R) ^ 2 ≤ ∫ ω, (Ops.silu (X ω)) ^ 2
 
 /-- Exponent reading of `act_silu_lower_identity` (coefficients generated from the engine). -/
@@ -54,7 +54,7 @@ def act_silu_lower_scaling : Prop :=
 def act_backward_lower_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (G X : Ω → ℝ)
       (hr_measurable : Measurable G) (hr_measurable : Measurable X)
-      (hp_activation_gradient_independence : IndepFun G X),
+      (hp_activation_gradient_independence : IndepFun G X volume),
       ∫ ω, (Ops.reluVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.reluVjp 1 (X ω)) ^ 2 ∧
       ∫ ω, (Ops.tanhVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.tanhVjp 1 (X ω)) ^ 2 ∧
       ∫ ω, (Ops.sigmoidVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.sigmoidVjp 1 (X ω)) ^ 2 ∧
@@ -75,7 +75,7 @@ def act_backward_lower_identity : Prop :=
     (∀ v : NNReal, v ≠ 0 → ((1 : ℝ) / 8) ≤ ∫ z, (Ops.hardswishVjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
     (∀ v : NNReal, v ≠ 0 → ((1 : ℝ) / 8) ≤ ∫ z, (Ops.geluTanhVjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
     (∀ v : NNReal, ∫ z, (Ops.sinVjp 1 z) ^ 2 ∂(gaussianReal 0 v) = (1 + Real.exp (-2 * (v : ℝ))) / 2) ∧
-    ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (X : Ω → ℝ) (hr_memlp_two : MemLp X 2),
+    ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (X : Ω → ℝ) (hr_memlp_two : MemLp X 2 volume),
       Real.exp (-(2 * ∫ ω, (X ω) ^ 2)) ≤ ∫ ω, (Ops.tanhVjp 1 (X ω)) ^ 2 ∧
       Real.exp (-((∫ ω, (X ω) ^ 2) / 2)) / 16 ≤ ∫ ω, (Ops.sigmoidVjp 1 (X ω)) ^ 2
 
@@ -112,7 +112,7 @@ def act_gelu_lower_identity : Prop :=
       ((1 : ℝ) / 4) * ∫ z, z ^ 2 ∂μ ≤ ∫ z, (Ops.gelu z) ^ 2 ∂μ ∧
         ∫ z, (Ops.gelu z) ^ 2 ∂μ ≤ ((1 : ℝ) / 2) * ∫ z, z ^ 2 ∂μ) ∧
     ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (X : Ω → ℝ) (R : ℝ)
-      (hr_memlp_four : MemLp X 4) (hd_cutoff_radius : 0 < R),
+      (hr_memlp_four : MemLp X 4 volume) (hd_cutoff_radius : 0 < R),
       ((∫ ω, (X ω) ^ 2) - (∫ ω, (X ω) ^ 4) / R ^ 2) * cdf (gaussianReal 0 1) (-R) ^ 2 ≤ ∫ ω, (Ops.gelu (X ω)) ^ 2
 
 /-- Exponent reading of `act_gelu_lower_identity` (coefficients generated from the engine). -/
@@ -128,7 +128,7 @@ def act_gelu_lower_scaling : Prop :=
 def act_gelu_backward_lower_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (G X : Ω → ℝ)
       (hr_measurable : Measurable G) (hr_measurable : Measurable X)
-      (hp_activation_gradient_independence : IndepFun G X),
+      (hp_activation_gradient_independence : IndepFun G X volume),
       ∫ ω, (Ops.geluVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.geluVjp 1 (X ω)) ^ 2) ∧
     ∀ v : NNReal, ((1 : ℝ) / 4) ≤ ∫ z, (Ops.geluVjp 1 z) ^ 2 ∂(gaussianReal 0 v) ∧
       ∫ z, (Ops.geluVjp 1 z) ^ 2 ∂(gaussianReal 0 v) ≤ 13 / 16
@@ -169,14 +169,14 @@ def act_leaky_relu_change_lower_scaling : Prop :=
 def act_bounded_decay_backward_lower_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (G X : Ω → ℝ)
       (hr_measurable : Measurable G) (hr_measurable : Measurable X)
-      (hp_attained_gate_gradient : IndepFun G X),
+      (hp_attained_gate_gradient : IndepFun G X volume),
       ∫ ω, (Ops.boundedDecayVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.boundedDecayVjp 1 (X ω)) ^ 2) ∧
-    ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (X : Ω → ℝ) (hr_memlp_two : MemLp X 2),
+    ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (X : Ω → ℝ) (hr_memlp_two : MemLp X 2 volume),
       25 * Real.exp (-10) / 121 * (1 - (∫ ω, (X ω) ^ 2) / 4) ≤ ∫ ω, (Ops.boundedDecayVjp 1 (X ω)) ^ 2
 
 /-- Exponent reading of `act_bounded_decay_backward_lower_identity` (coefficients generated from the engine). -/
 def act_bounded_decay_backward_lower_scaling : Prop :=
-  ∀ (N γ ξ : ℝ), 1 ≤ N → ξ ≤ 0 → ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (X : Ω → ℝ) (hr_memlp_two : MemLp X 2),
+  ∀ (N γ ξ : ℝ), 1 ≤ N → ξ ≤ 0 → ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (X : Ω → ℝ) (hr_memlp_two : MemLp X 2 volume),
     ∫ ω, (X ω) ^ 2 ≤ (N ^ ξ) ^ 2 →
     75 * Real.exp (-10) / 484 * (N ^ ((1 : ℝ) * γ)) ^ 2 ≤ (N ^ γ) ^ 2 * ∫ ω, (Ops.boundedDecayVjp 1 (X ω)) ^ 2
 

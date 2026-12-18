@@ -82,7 +82,7 @@ ACT_TANH_LOWER = Claim(
                "law at init (the GP limit, `mlp_limit`); the moment form holds at any finite width given E[X^4]."),
     terms=ACT_BOUNDED_FORWARD.terms,
     constants=(("min_coef", F(1, 4)),),
-    lean_identity="(" + PROBABILITY + """ (X : Ω → ℝ) (hr_memlp_four : MemLp X 4),
+    lean_identity="(" + PROBABILITY + """ (X : Ω → ℝ) (hr_memlp_four : MemLp X 4 volume),
     (∫ ω, (X ω) ^ 2) ^ 2 ≤ ((∫ ω, (X ω) ^ 2) + ∫ ω, (X ω) ^ 4) * ∫ ω, (Ops.tanhAct (X ω)) ^ 2) ∧
   ∀ (v : NNReal),
     (v : ℝ) / (1 + 3 * v) ≤ ∫ z, (Ops.tanhAct z) ^ 2 ∂(gaussianReal 0 v) ∧
@@ -116,7 +116,7 @@ ACT_SILU_LOWER = Claim(
     constants=(("lower_coef", F(1, 4)), ("upper_coef", F(1, 2))),
     lean_identity=("(" + _pair_identity("Ops.silu z") + ") ∧\n  " + PROBABILITY
                    + """ (X : Ω → ℝ) (R : ℝ)
-    (hr_memlp_four : MemLp X 4) (hd_cutoff_radius : 0 < R),
+    (hr_memlp_four : MemLp X 4 volume) (hd_cutoff_radius : 0 < R),
     ((∫ ω, (X ω) ^ 2) - (∫ ω, (X ω) ^ 4) / R ^ 2) / (1 + Real.exp R) ^ 2 ≤ ∫ ω, (Ops.silu (X ω)) ^ 2
 """),
     lean_scaling=_pair_scaling("Ops.silu z"),
@@ -167,7 +167,7 @@ ACT_BACKWARD_LOWER = Claim(
                ("sin_coef", F(1, 2))),
     lean_identity="(" + PROBABILITY + """ (G X : Ω → ℝ)
     (hr_measurable : Measurable G) (hr_measurable : Measurable X)
-    (hp_activation_gradient_independence : IndepFun G X),
+    (hp_activation_gradient_independence : IndepFun G X volume),
 """ + _FACTOR + """) ∧
   (∀ v : NNReal, v ≠ 0 → ∫ z, (Ops.reluVjp 1 z) ^ 2 ∂(gaussianReal 0 v) = {k_relu_moment}) ∧
   (∀ v : NNReal, 1 / Real.sqrt (1 + 4 * v) ≤ ∫ z, (Ops.tanhVjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
@@ -179,7 +179,7 @@ ACT_BACKWARD_LOWER = Claim(
   (∀ v : NNReal, v ≠ 0 → {k_hardswish_coef} ≤ ∫ z, (Ops.hardswishVjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
   (∀ v : NNReal, v ≠ 0 → {k_gelu_tanh_coef} ≤ ∫ z, (Ops.geluTanhVjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
   (∀ v : NNReal, ∫ z, (Ops.sinVjp 1 z) ^ 2 ∂(gaussianReal 0 v) = (1 + Real.exp (-2 * (v : ℝ))) / 2) ∧
-  """ + PROBABILITY + """ (X : Ω → ℝ) (hr_memlp_two : MemLp X 2),
+  """ + PROBABILITY + """ (X : Ω → ℝ) (hr_memlp_two : MemLp X 2 volume),
     Real.exp (-(2 * ∫ ω, (X ω) ^ 2)) ≤ ∫ ω, (Ops.tanhVjp 1 (X ω)) ^ 2 ∧
     Real.exp (-((∫ ω, (X ω) ^ 2) / 2)) / 16 ≤ ∫ ω, (Ops.sigmoidVjp 1 (X ω)) ^ 2
 """,
@@ -212,7 +212,7 @@ ACT_GELU_LOWER = Claim(
     constants=(("lower_coef", F(1, 4)), ("upper_coef", F(1, 2))),
     lean_identity=("(" + _pair_identity("Ops.gelu z") + ") ∧\n  " + PROBABILITY
                    + """ (X : Ω → ℝ) (R : ℝ)
-    (hr_memlp_four : MemLp X 4) (hd_cutoff_radius : 0 < R),
+    (hr_memlp_four : MemLp X 4 volume) (hd_cutoff_radius : 0 < R),
     ((∫ ω, (X ω) ^ 2) - (∫ ω, (X ω) ^ 4) / R ^ 2) * cdf (gaussianReal 0 1) (-R) ^ 2 ≤ ∫ ω, (Ops.gelu (X ω)) ^ 2
 """),
     lean_scaling=_pair_scaling("Ops.gelu z"),
@@ -234,7 +234,7 @@ ACT_GELU_BACKWARD_LOWER = Claim(
     constants=(("gelu_coef", F(1, 4)),),
     lean_identity="(" + PROBABILITY + """ (G X : Ω → ℝ)
     (hr_measurable : Measurable G) (hr_measurable : Measurable X)
-    (hp_activation_gradient_independence : IndepFun G X),
+    (hp_activation_gradient_independence : IndepFun G X volume),
     ∫ ω, (Ops.geluVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.geluVjp 1 (X ω)) ^ 2) ∧
   ∀ v : NNReal, {k_gelu_coef} ≤ ∫ z, (Ops.geluVjp 1 z) ^ 2 ∂(gaussianReal 0 v) ∧
     ∫ z, (Ops.geluVjp 1 z) ^ 2 ∂(gaussianReal 0 v) ≤ 13 / 16
@@ -309,13 +309,13 @@ ACT_BOUNDED_DECAY_BACKWARD_LOWER = Claim(
     terms=ACT_BACKWARD.terms,
     lean_identity="(" + PROBABILITY + """ (G X : Ω → ℝ)
     (hr_measurable : Measurable G) (hr_measurable : Measurable X)
-    (hp_attained_gate_gradient : IndepFun G X),
+    (hp_attained_gate_gradient : IndepFun G X volume),
     ∫ ω, (Ops.boundedDecayVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.boundedDecayVjp 1 (X ω)) ^ 2) ∧
-  """ + PROBABILITY + """ (X : Ω → ℝ) (hr_memlp_two : MemLp X 2),
+  """ + PROBABILITY + """ (X : Ω → ℝ) (hr_memlp_two : MemLp X 2 volume),
     25 * Real.exp (-10) / 121 * (1 - (∫ ω, (X ω) ^ 2) / 4) ≤ ∫ ω, (Ops.boundedDecayVjp 1 (X ω)) ^ 2
 """,
     lean_scaling="""
-∀ (N γ ξ : ℝ), 1 ≤ N → ξ ≤ 0 → """ + PROBABILITY + """ (X : Ω → ℝ) (hr_memlp_two : MemLp X 2),
+∀ (N γ ξ : ℝ), 1 ≤ N → ξ ≤ 0 → """ + PROBABILITY + """ (X : Ω → ℝ) (hr_memlp_two : MemLp X 2 volume),
   ∫ ω, (X ω) ^ 2 ≤ (N ^ ξ) ^ 2 →
   75 * Real.exp (-10) / 484 * (N ^ ({c0_g} * γ)) ^ 2 ≤ (N ^ γ) ^ 2 * ∫ ω, (Ops.boundedDecayVjp 1 (X ω)) ^ 2
 """,

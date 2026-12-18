@@ -136,7 +136,7 @@ def step_bound_identity : Prop :=
 def sign_row_action_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     {n : ℕ} (X W : Fin n → Ω → ℝ) (b P : ℝ), 0 < P →
-    ∀ (hr_memlp_two : ∀ j, MemLp (X j) 2) (hr_measurable : ∀ j, AEStronglyMeasurable (W j) volume),
+    ∀ (hr_memlp_two : ∀ j, MemLp (X j) 2 volume) (hr_measurable : ∀ j, AEStronglyMeasurable (W j) volume),
     (∀ j ω, |W j ω| ≤ b) →
     iIndepFun (fun j ω => (X j ω, W j ω)) →
     ∀ (hp_independence_across_positions_and_weak_correlation_in_a_trained_network :
