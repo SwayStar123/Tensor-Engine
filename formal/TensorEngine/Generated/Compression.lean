@@ -50,7 +50,7 @@ def block_softmax_derivative_scaling : Prop :=
     Used by: the pool primitive's forward (a softmax pooling is a convex combination of the block's values, per channel) and the sink_softmax primitive's parameter gradient (the sink logit's gradient is -p_sink times the weighted mean of the weights' gradient over the keys).
     Read by (generated): primitives.pool.Pool.rule_set.forward, primitives.sink_softmax.SinkSoftmax.rule_set.param_activation. -/
 def convex_mean_plus_noise_identity : Prop :=
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (w : Fin n → ℝ) (m s : ℝ) (ξ : Fin n → Ω → ℝ),
     (∀ j, MemLp (ξ j) 2) →
     (∀ j j', j ≠ j' → ∫ ω, ξ j ω * ξ j' ω = 0) →
@@ -124,7 +124,7 @@ def keymask_restriction_scaling : Prop :=
     Used by: the keymask forward (and `keymask.keeps_input_scale`) where it alone hides every query's own position from a self-contraction (`keymask.hidden_diagonal`): the visible scores sit P^1/2 below the diagonal (claims.CONTRACT_SELF_DIAGONAL).
     Read by (generated): primitives.keymask.Keymask.rule_set.forward. -/
 def keymask_hidden_diagonal_identity : Prop :=
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
       (T n d : ℕ) (factor m σ : ℝ) (x : Fin T → Fin n → ℝ) (W : Fin d → Fin n → Ω → ℝ),
       (∀ c c' i j, Integrable (fun ω => W c i ω * W c' j ω)) →
       (∀ c c' i j, ∫ ω, W c i ω * W c' j ω = if c = c' ∧ i = j then σ ^ 2 else 0) →
@@ -133,7 +133,7 @@ def keymask_hidden_diagonal_identity : Prop :=
         (MemLp (fun ω => Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t)) (fun t => Ops.linear m (fun c i => W c i ω) (x t)) q k) 2 →
           (∫ ω, Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t)) (fun t => Ops.linear m (fun c i => W c i ω) (x t)) q q) * (∫ ω, Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t)) (fun t => Ops.linear m (fun c i => W c i ω) (x t)) k k) * (∑ i, x q i * x k i) ^ 2
             ≤ (∫ ω, (Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t)) (fun t => Ops.linear m (fun c i => W c i ω) (x t)) q k) ^ 2) * ((∑ i, x q i ^ 2) * ∑ i, x k i ^ 2))) ∧
-    (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
       (T n d : ℕ) (factor m σ : ℝ) (ids : Fin T → Fin n) (W : Fin d → Fin n → Ω → ℝ),
       iIndepFun (fun p : Fin d × Fin n => W p.1 p.2) → (∀ c i, Measurable (W c i)) → (∀ c i, MemLp (W c i) 2) →
       (∀ c i, ∫ ω, W c i ω = 0) → (∀ c i, ∫ ω, W c i ω ^ 2 = σ ^ 2) →
@@ -141,7 +141,7 @@ def keymask_hidden_diagonal_identity : Prop :=
         let x : Fin T → Fin n → ℝ := fun t i => if i = ids t then 1 else 0
         (∀ t, ∫ ω, Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t)) (fun t => Ops.linear m (fun c i => W c i ω) (x t)) t t = factor * m ^ 2 * ((d : ℝ) * σ ^ 2)) ∧
           ∫ ω, (Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t)) (fun t => Ops.linear m (fun c i => W c i ω) (x t)) q k) ^ 2 = factor ^ 2 * m ^ 4 * ((d : ℝ) * σ ^ 4)) ∧
-    ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
       (T n d : ℕ) (factor m σ μ4 : ℝ) (ids : Fin T → Fin n) (W : Fin d → Fin n → Ω → ℝ),
       iIndepFun (fun p : Fin d × Fin n => W p.1 p.2) → (∀ c i, Measurable (W c i)) → (∀ c i, MemLp (W c i) 4) →
       (∀ c i, ∫ ω, W c i ω ^ 2 = σ ^ 2) → (∀ c i, ∫ ω, W c i ω ^ 4 = μ4) →

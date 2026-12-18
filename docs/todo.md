@@ -214,10 +214,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   the field's old type with a `*_spec` lemma; consumers read `g.field`. Done: `zero` (`GOp.decideZero`, the jet swept
   over the ops), `passes` (`Scalar.atInit`'s copy pass; without a term, the `Gen.forwardRules` pass, trusted on the
   emitted `kind`) and `sends` / `live` (`decideLives`: the jet's tangent slots, `Scalar.liveSlots`, reached from the
-  loss) and `sums` (`Scalar.summedSlots` over the prog's labelling trailer; a term-less op is `[[]]`). For `zero`, `passes`,
+  loss), `sums` (`Scalar.summedSlots` over the prog's labelling trailer; a term-less op is `[[]]`) and `odd`
+  (`Scalar.oddSlots`, a parity table over the prog; a term-less op is `[]`). For `zero`, `passes`,
   `sends` and `live`, an op without a term keeps the sent field. Each decided field's Python decider and emitted field go in the same change. Next on the
-  same wire: `odd`, `carry`; `addends` (still reads `adds_param`, which keeps bias and score_bias on the hook
+  same wire: `carry`; `addends` (still reads `adds_param`, which keeps bias and score_bias on the hook
   allowlist).
+  Open on `odd`: unknown on a fold whose step and stream parities differ (needs count >= 1 on the wire: stream_map
+  post_norm), on loops (delta_rule), aliases and the `?` node (pool overlapped). A semantic lemma needs a denotation of
+  `Scalar.Program` over ℝ to instance `Interval.parity_sound`'s `Ops.Sound` argument on (none exists; `Core/TermEval`
+  is over `Term`). `Primitive.odd_slots` is a Python twin still feeding `measurable.slice_carries` (53 ops differ;
+  retire with `carry`). `defn/scalar.py` sends a parameter with a `parameter_map` as a leaf where the program reads
+  signs, so that slot is never odd (conservative). `cos` has no `parityOps` entry (unknown on an odd operand).
   Open on `sums`: `summedSlots_spec` omits the whole-axis conjunct (a whole-axis selected coordinate forces `[[]]`);
   cheap cross-check: a `local=1` red's labels must be in `features`. `summedSlots_spec` is structural (the
   classification code); add a semantic lemma against the term
@@ -551,9 +558,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
        `Serves.lower`). Next: per-read rests (an `hp_` premise stated, or entailed (`Stated.entails`), at every read
        of its side; an attainment premise that assumes a whole leaf covers it: `equicorrelated_sum`'s 73 lower rows
        state alignment, gradient independence or attainment, not the premise by name), per-side rests in the core
-       and an "exact" credit with a conditional lower side split, then migrate the ledger (`core.PROBABILITY`'s
-       binder first) and delete it. Gate holes: a definition the walker runs out of fuel to unfold hides its binders
-       (fail the dump instead); a `Serves` marker's side is not checked against the claim's credited sides.
+       and an "exact" credit with a conditional lower side split, then migrate the ledger (batches:
+       `handoff/hypothesis_tagging.md`) and delete it. `side_premises` unions a side's premises over all its credit
+       rows; check per row. Walker: the fuel test pins `statementOpen` only, not `conclusionHeads`, and the two
+       walkers count fuel differently; `check_hypotheses` and the plants module docstrings predate `bundle@`.
     6. The 18 declared premises no theorem uses: 7 theorems weaker than the reading needs (strengthen), 9 premises
        of the rule reading the claim rather than of the claim (move to the rule), 1 stale (`newton_schulz_band`'s
        flat spectrum, delete), 2 unclassified; after the gate.

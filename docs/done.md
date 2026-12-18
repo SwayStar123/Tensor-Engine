@@ -3048,6 +3048,13 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `Serves.lower`). `equicorrelated_sum`'s upper bound is now unconditional (`Kv + K² max c 0`); its lower bound keeps
   `0 ≤ c ≤ v`. Its 73 lower rows state alignment, gradient independence or attainment rather than the premise by name:
   covered in content, checked per read next.
+- Certificate `odd` from the term in the core (2026-12-17): `GOp.decideOdd` / `Scalar.oddSlots`
+  (`Core/ScalarParity.lean`: `Interval.Parity`'s calculus over the prog, `zero` added to it with its proof, functions
+  from `parityOps`; `Activation.odd` is now the core's parity of its program); `mem_oddSlots_some` / `_none`,
+  `decideOdd_spec` (structural). The sent field is deleted (the core rejects it); a term-less op is `[]`. Differential
+  over the grid and defn corpus (1,253 ops): 1,200 equal; tighter where linear (scan prefix sums, interpolate); looser
+  on norm's parameter (42: param-less), stream_map post_norm fold (2), pool overlapped `?` (2), delta_rule loops (4).
+  Overlap, product and passes answers unchanged on all 81 graphs.
 - **Zero-start vectors, piece 2 (2026-12-17).** `trainCheck` takes zero-init width vectors (`Prog.zvecs`). The zero
   mask is a tape argument (`Prog.vecStage`, `tape`, `train`, `denote`): the init semantics reads `p.zeroVec` at the draw,
   the network SGD trains reads `noZero` from `Prog.start`, tied by `Prog.train_start`. `end_to_end` reads the network
@@ -3062,3 +3069,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   the trained tape reads it through `Prog.logit` (no new stages), and the abc-gauge keeps it (`Prog.factor`'s d,
   `Gauge.bias`). `end_to_end`: `gaugeOf`, `lrStar`, `ownerOf`, `effStep`, `Competitor.Stable` and a clause (2) line
   for it. mlp2_relu SGD's witness holds in full.
+- **O36 gate batch 0** (2026-12-17): `core.PROBABILITY` tags its measure `hd_probability_space`; the walker reads
+  bundled structure (`bundle@<head>`), instance arguments (`inhabited`) and data types (`Measure`, `MeasurableSpace`)
+  as non-hypotheses, and fails the dump when it runs out of fuel; a `Serves` side must be one the claim's credit rows
+  cover. Ledger 12,595 → 12,110.
