@@ -1694,9 +1694,12 @@ def test_without_the_core_a_relu_stays_kinked(monkeypatch):
     x = g.input("x", g.dim("d"), encoding="dense")
     op = g.act(x, "relu").producer
     scale = g.scale(op.output, ONE).producer
+    norm = g.norm(scale.output, "n", kind="l2", clamp=True, eps=1e-5, gain=False).producer
+    assert primitives.of(norm).kinked(norm) and primitives.of(norm).scalar_function(norm) is None
+    assert onset._singular_kinks(g) == [x.name]  # the floor is a kink in the norm, not in each scalar input
     monkeypatch.setattr(core, "_LIB", None)
     assert primitives.of(op).kinked(op)
-    assert x.name in onset._singular_kinks(g)
+    assert {x.name, scale.output.name} <= set(onset._singular_kinks(g))
     p = primitives.of(scale)
     assert p.scalar_function(scale) is None and p.jet(scale, [Jet.source()]) is None
     assert p.scalar_multiplier(scale) is None and not p.output_factor(scale)
