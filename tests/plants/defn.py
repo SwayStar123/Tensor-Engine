@@ -324,7 +324,19 @@ def _softmax_of(shift: bool):
     return _model(g, {"d": 4, "out": 2}).predicted_rms(4)
 
 
+def _radial_against(floor: str):
+    """`Radial.against` of a gainless norm's normaliser, its floor replaced by ``floor``: "set" (a literal, the norm's
+    own) or "late" (a function of the execution context, which has no static value)."""
+    g = Graph()
+    op = g.norm(g.input("x", g.dim("d"), encoding=DENSE), "n", gain=False).producer
+    radial = laws.radial(term_for(of(op), op).out)
+    if floor == "late":
+        radial = replace(radial, floor=term.Const((), lambda ctx: 1e-3))
+    return radial.against(op)
+
+
 LAWS = {
+    "tensor_engine.defn.laws:Radial.against": guards(_radial_against, ("set",), [("late",)], DerivationError),
     # a loaded buffer's statistics are not derived, nor a max's
     "tensor_engine.defn.laws:evaluate.<locals>.read": guards(_product, (lambda x, y: term.co("mul", x, y),), {
         (lambda x, y: term.co("mul", x, term.Buf(x.labels)),): FirstStepRefused,

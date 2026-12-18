@@ -20,7 +20,8 @@ import tensor_engine
 from tensor_engine import core, lipschitz as L, lipschitz_growth as G, onset, primitives, rule_memo, solve, torch_ops
 from tensor_engine.assumptions import Propagation
 from tensor_engine.claims.step_constants import quintic_divided_difference
-from tensor_engine.defn import lipschitz as lipschitz_term
+from tensor_engine.defn import lipschitz as lipschitz_term, term
+from tensor_engine.defn.structure import core
 from tensor_engine.dual import Dual
 from tensor_engine.errors import (DerivationError, EngineBug, FirstStepRefused, FrontendError, LimitRefusal,
                                   ScaleTooComplex, UnsupportedMeasurementError)
@@ -185,7 +186,42 @@ def _bias_bound(norm: str):
     return lipschitz_term._Walk(walk.op, walk.xs, walk.weight, walk.ctx, norm).bound(out)
 
 
+@functools.cache
+def _normaliser_walk():
+    """The walk of a gainless norm's self-normalising term (`_Walk.normalised`), its numerator, statistic and eps, and the
+    graph and model it was read from."""
+    g = Graph()
+    g.loss(g.linear(g.norm(g.input("x", g.dim("d"), encoding="dense"), "n", gain=False), g.dim("out"), "R"))
+    model = build(g)
+    seen = calls(lipschitz_term._Walk, "normalised", lambda: L.certify(model, SEQ))
+    walk, t = next(args for args, _ in seen if core(args[1]) is not None)
+    return (walk, *core(t)[:3]), g, model
+
+
+def _normaliser_refusal(case: str | None):
+    """`_Walk.refusal` of the norm's statistic, its eps or its walk edited as ``case`` says (None: as it is)."""
+    (walk, u, square, eps), *_ = _normaliser_walk()
+    over = square.over[0]
+    edits = {"max": dict(how="max"), "batch": dict(over=(term.Label("p", term.POSITION), *square.over)),
+             "counted": dict(over=(replace(over, count=2),)), "split": dict(groups=4)}
+    walk.normalisers = 2 if case == "several" else 1
+    return walk.refusal(u, replace(square, **edits.get(case, {})), -1.0 if case == "negative" else 1e-12)
+
+
+def _numerator_rms(linear: bool):
+    """`numerator_rms` of the norm (its one normaliser) or of the linear map reading it (none)."""
+    _, g, model = _normaliser_walk()
+    op = g.tensors["R" if linear else "n"].producer
+    xs = [torch.randn(2, SEQ, 6, dtype=torch.float64)]
+    return lipschitz_term.numerator_rms(primitives.of(op), op, xs, torch.randn(2, 6, dtype=torch.float64) if linear
+                                        else None, model.ctx)
+
+
 LIPSCHITZ = {
+    "tensor_engine.defn.lipschitz:_Walk.refusal": tuple(
+        Plant(lambda case=case: _normaliser_refusal(case), lambda: _normaliser_refusal(None))
+        for case in ("max", "batch", "negative", "counted", "split", "several")),
+    "tensor_engine.defn.lipschitz:numerator_rms": guards(_numerator_rms, (False,), [(True,)]),
     "tensor_engine.defn.lipschitz:_Walk.bound": guards(_bias_bound, ("rms",), [("max",)], lipschitz_term._NoNorm),
     "tensor_engine.lipschitz:Bound.__pow__": guards(lambda b: b ** 2, (L.const(2.0),), [(L.symbol("s") + 1,)]),
     "tensor_engine.lipschitz:const": guards(L.const, (1.0,), [(-1.0,)]),
