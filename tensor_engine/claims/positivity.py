@@ -1557,11 +1557,11 @@ def gradient_readings() -> dict:
 
 
 def sum_term_readings() -> dict:
-    """The attained rows of `equicorrelated_sum`'s CLT term (read once every area's `ATTAINS_ENTRIES` are in): attained
-    only where the summed terms are not anticorrelated."""
-    clt = EQUICORRELATED_SUM.terms.index((("size", F(1, 2)),))
+    """The attained rows of `equicorrelated_sum`, both terms (the lower conjunct needs 0 <= c; read once every area's
+    `ATTAINS_ENTRIES` are in): attained only where the summed terms are not anticorrelated. Typed rows are not yet
+    typed here (`type_upper_only` runs after) and read upper_only, so stay out."""
     return {key: NONCANCELLING_SUM_TERMS for key in ATTAINS
-            if key[2:4] == (EQUICORRELATED_SUM.name, clt) and attains(*key)[0] != "upper_only"}
+            if key[2] == EQUICORRELATED_SUM.name and attains(*key)[0] != "upper_only"}
 
 
 def gaussian_readings() -> dict:

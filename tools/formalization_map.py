@@ -1667,15 +1667,42 @@ def tag_key(name: str) -> str:
 COVERS = {"exact": ("upper", "lower"), "upper": ("upper",), "lower": ("lower",), None: ("upper", "lower")}
 
 
-def side_premises(claim) -> dict[str, set[str]]:
-    """The premise keys (`tag_key`) stated at some read of each side of a claim: its own on both, each credit row's
-    conditions on the sides it covers, and the attained rows' readings on the lower side only."""
-    out = {side: set(claim.premises) for side in ("upper", "lower")}
-    for kind, conditions, _ in credit_rows(claim):
-        for side in COVERS[kind]:
-            out[side] |= set(conditions)
-    out["lower"] |= {p.name for key, row in positivity.READINGS.items() if key[2] == claim.name for p in row}
-    return {side: {tag_key(name) for name in names} for side, names in out.items()}
+def _closed(items) -> set[str]:
+    """The names of the premises ``items`` (`Stated` or `Premise`) state, closed under `Stated.entails`."""
+    out, todo = set(), list(items)
+    while todo:
+        if (item := todo.pop()).name not in out:
+            out.add(item.name)
+            todo += (child for child, _ in getattr(item, "entails", ()))
+    return out
+
+
+def side_reads(claim, theorem: str) -> dict[str, list[tuple[object, set[str]]]]:
+    """Each side's reads of a theorem as (read, premise keys (`tag_key`) stated there). Upper: one read standing for
+    every use (premises of the claim stated at every op kind, with the conditions of the credit row listing the
+    theorem when it covers upper). Lower: each attained entry reading the claim's lower side (not a `positivity.TYPED`
+    row), with the claim's premises of that op kind and the entry's readings; no such entry: the upper read."""
+    rows = [(kind, conditions) for kind, conditions, theorems in credit_rows(claim)
+            if f"TensorEngine.{theorem}" in (t for t, _ in theorems)]
+    conditions = {side: {c for kind, cs in rows if side in COVERS[kind] for c in cs} for side in ("upper", "lower")}
+    own = [s for s in (*claim.rests, claim.regime, claim.identity_under) if s is not None]
+
+    def keys(names) -> set[str]:
+        return {tag_key(name) for name in names}
+    upper = keys(_closed([s for s in own if not getattr(s, "kinds", ())]) | conditions["upper"])
+    lower = [(read, keys(_closed([s for s in own if not getattr(s, "kinds", ()) or read[0] in s.kinds]
+                                 + list(positivity.READINGS.get(read, ()))) | conditions["lower"]))
+             for read, value in positivity.ATTAINS.items()
+             if read not in positivity.TYPED and not value.startswith("upper_only")
+             and (read[2] == claim.name or value == f"lower: {claim.name}")]
+    return {"upper": [("every use", upper)], "lower": lower or [("the upper read", upper | keys(conditions["lower"]))]}
+
+
+def declared_premises(claim) -> set[str]:
+    """The premise keys a claim, its credit rows or its attained readings declare: the `hp_` keys a tag may name."""
+    return {tag_key(name) for name in
+            claim.premises | {c for _, conditions, _ in credit_rows(claim) for c in conditions}
+            | {p.name for read, row in positivity.READINGS.items() if read[2] == claim.name for p in row}}
 
 
 def served_sides(claim, theorem: str) -> set[str]:
@@ -1703,16 +1730,16 @@ def read_ledger(path: Path = LEDGER) -> dict[str, int]:
 def check_hypotheses(statements, ledger: dict[str, int]) -> list[str]:
     """Each claim-theorem hypothesis (a `base` one of a scaling theorem aside) that maps to nothing: an unknown tag key,
     and a theorem whose untagged count differs from its ledger count; and each listed tag no hypothesis uses. An `hp_`
-    tag must name a premise stated at some read of every side its hypothesis guards (`side_premises`, `leaf_sides`);
+    tag must name a premise stated at every read of each side its hypothesis guards (`side_reads`, `leaf_sides`);
     a marked side must lie in the claim's declared one; a bundle of an `inhabited` index or a `DATA_TYPES` head needs
     no tag."""
     out, seen, used, data = [], set(), set(), set()
     for claim in CLAIMS.values():
-        stated = side_premises(claim)
-        tags = {"hp": stated["upper"] | stated["lower"], "hd": DEFINITION_TAGS.keys(),
+        tags = {"hp": declared_premises(claim), "hd": DEFINITION_TAGS.keys(),
                 "hr": REGULARITY_TAGS.keys(), "hf": FACT_TAGS.keys()}
         for theorem in claim.theorems():
             seen.add(theorem)
+            reads = side_reads(claim, theorem)
             if (shape := statements.get(f"TensorEngine.{theorem}")) is None:
                 out.append(f"{theorem}: not in the dump (a stale dump)")
                 continue
@@ -1736,8 +1763,11 @@ def check_hypotheses(statements, ledger: dict[str, int]) -> list[str]:
                     if tag[1] == "hp":      # a hypothesis in no conclusion's scope guards every leaf
                         guarded = set().union(*(leaf_sides(claim, theorem, c) for c in shape[1]
                                                 if c.leaf in leaves or not leaves))
-                        out += [f"{theorem}: `{binder}`: premise at no read of the {side} side it guards: {text}"
-                                for side in sorted(guarded) if tag[2] not in stated[side]]
+                        for side in sorted(guarded):
+                            missing = [read for read, stated in reads[side] if tag[2] not in stated]
+                            if missing:
+                                out.append(f"{theorem}: `{binder}`: premise not stated at {len(missing)} of "
+                                           f"{len(reads[side])} {side} reads (first: {missing[0]}): {text}")
             allowed = ledger.get(theorem, 0)
             if len(untagged) > allowed:
                 out.append(f"{theorem}: {len(untagged)} untagged hypotheses, the ledger allows {allowed}: "

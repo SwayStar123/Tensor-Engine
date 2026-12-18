@@ -1,6 +1,6 @@
 """Planted faults of the claim-hypothesis check (`tools.formalization_map.check_hypotheses`): an untagged hypothesis
-beyond the ledger, an `hp_` key the claim does not declare or states not on every side its leaf serves, an unknown
-`hd_` key, a stale ledger entry, a theorem missing from the dump, a ledger entry of no theorem and a listed tag
+beyond the ledger, an `hp_` key the claim does not declare or states not at every read of the sides its leaf
+serves, an unknown `hd_` key, a stale ledger entry, a theorem missing from the dump, a ledger entry of no theorem and a listed tag
 nothing uses; an unused index that is not known inhabited, a data-type bundle and a marked side outside the claim's."""
 from __future__ import annotations
 
@@ -12,6 +12,9 @@ THEOREM = "equicorrelated_sum_identity_holds"
 PREMISE = fm.Hypothesis("input", "hp_summed_terms_not_anticorrelated", (0,), "0 ≤ c")
 UPPER_THEOREM = "dual_step_identity_holds"         # an upper claim: a leaf marked `lower` lies outside its credit row
 LOWER_PREMISE = fm.Hypothesis("input", "hp_change_terms_not_anticorrelated", (0,), "x")
+SOME_READS = "attend_mean_plus_noise_identity_holds"    # its lower reads: both state value_independence, one more
+PARTIAL = fm.Hypothesis("input", "hp_attained_score_scale", (0,), "x")
+EVERY_READ = fm.Hypothesis("input", "hp_value_independence", (0,), "x")
 UNTAGGED = fm.Hypothesis("input", "-", (0,), "x")
 DATA = next(iter(fm.DATA_TYPES))
 BUNDLE = fm.Hypothesis("bundle@-", "-", (0,), "i : Fin n")          # an unused index of no known `Nonempty` type
@@ -54,6 +57,8 @@ PLANTS = {
         # a condition of a lower row is not stated at the upper read of the claim's upper theorem
         Plant(lambda: _check([LOWER_PREMISE], {}, side="upper", target="add_bound_identity_holds"),
               lambda: _check([LOWER_PREMISE], {}, side="lower", target="add_bound_lower_holds")),
+        # a premise stated at some but not every lower read of its claim
+        Plant(lambda: _check([PARTIAL], {}, target=SOME_READS), lambda: _check([EVERY_READ], {}, target=SOME_READS)),
         Plant(lambda: _check([PREMISE], {"no_such_identity_holds": 1}), lambda: _check([PREMISE], {})),
         Plant(lambda: _check([PREMISE, BUNDLE], {}), lambda: _check([PREMISE, INHABITED], {})),
         Plant(lambda: _check([PREMISE, OTHER_BUNDLE], {}), lambda: _check([PREMISE, DATA_BUNDLE], {})),

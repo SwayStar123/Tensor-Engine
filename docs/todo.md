@@ -566,18 +566,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
        refuse those values.
     5. The gate (`formalization_map.check_hypotheses`, binder tags `hp_` / `hd_` / `hr_` / `hf_`, shrink-only
        ledger `tools/hypothesis_ledger.txt`; `equicorrelated_sum` mapped; an `hp_` tag is checked against the
-       premises stated at some read of each side it guards, a one-sided conjunct wrapped in `Serves.upper` /
-       `Serves.lower`). Next: per-read rests (an `hp_` premise stated, or entailed (`Stated.entails`), at every read
-       of its side; an attainment premise that assumes a whole leaf covers it: `equicorrelated_sum`'s 73 lower rows
-       state alignment, gradient independence or attainment, not the premise by name), per-side rests in the core
-       and an "exact" credit with a conditional lower side split, then migrate the ledger (batches:
-       `handoff/hypothesis_tagging.md`) and delete it. `side_premises` unions a side's premises over all its credit
-       rows; check per row. Walker: the fuel test pins `statementOpen` only, not `conclusionHeads`, and the two
-       walkers count fuel differently; `check_hypotheses` and the plants module docstrings predate `bundle@`.
+       premises stated (or entailed) at every read of each side it guards (`side_reads`), a one-sided conjunct wrapped
+       in `Serves.upper` / `Serves.lower`). Next: per-side rests in the core and an "exact" credit with a conditional
+       lower side split, then migrate the ledger (batches: `handoff/hypothesis_tagging.md`) and delete it. Walker: the
+       fuel test pins `statementOpen` only, not `conclusionHeads`, and the two walkers count fuel differently; `check_hypotheses` and the plants module docstrings predate `bundle@`.
     6. The 18 declared premises no theorem uses. Landed: `newton_schulz_band`'s flat spectrum dropped; four theorems
        strengthened to use theirs (`convex_mean_plus_noise`, `route_normalizer`, `select_backward_scatter`,
        `dual_step`); three model gaps disposed; `weighted_sum_orthogonal` uses "orthogonal mixed terms". Open: the 9
-       premises of the reading rule move with per-read rests (step 5); "stream-gradient independence" is now unused
+       premises of the reading rule move with per-side rests (step 5); "stream-gradient independence" is now unused
        by `weighted_sum_orthogonal`; `dual_step`'s "max over independent blocks" is unmodelled for tied uses.
   - **O37 Verification by the train.** Landed (2026-12-13): per-input stamps (disk_cache entries hold the
     files their build read; the quad table and seed designs already were), `tools/land.py` (a merge train: one full run,
