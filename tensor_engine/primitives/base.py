@@ -76,7 +76,7 @@ from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, SUMMED, Dim
-from ..defn import bounds, contractions, copy, memo, pointwise, term
+from ..defn import bounds, contractions, copy, fold, memo, pointwise, term
 from ..defn.memo import term_for
 from ..defn.entrywise import read as scalar_program
 from ..defn.surface import Surface, trace as traced_call
@@ -494,7 +494,7 @@ def kept_inputs(op: Op) -> tuple[int, ...]:
     first (each block replaces the stream with its output, `GraphModel._walk`)."""
     from . import of
     primitive = of(op)
-    return () if primitive.stream_role is not None else primitive.value_preserving_inputs(op)
+    return () if op.stream_role is not None else primitive.value_preserving_inputs(op)
 
 
 _FACT_READS: contextvars.ContextVar = contextvars.ContextVar("fact_reads", default=None)
@@ -730,7 +730,8 @@ class Primitive:
         inputs whose sources that projection removes, read at the stream's writes' depth sum (`solve.state_reads`),
         and what this rests on. None: its output is not the state's direction.
         Top: no projection removes no source from `solve.state_reads`."""
-        return None
+        premise = self.rule_set.state_direction
+        return None if premise is None else fold.state_projection(op, term_for(self, op), i, premise)
 
     def base_counts(self, op: Op, graph) -> tuple:
         """The counts its rules pass to claims (`crossover.BaseCount`), with their values at the trace's base build
@@ -821,11 +822,13 @@ class Primitive:
 
     def input_composition_depth(self, op: Op, input_index: int) -> Mono | None:
         """The repetition depth over which an input's executed effect composes, when declared by this primitive."""
-        return None
+        write = fold.update(self, op)
+        return write.depth if write and input_index in write.deferred else None
 
     def param_stated(self, op: Op) -> tuple[Stated, ...]:
         """Assumptions used by parameters in the repeated block containing this op."""
-        return ()
+        from ..assumptions import NORMALIZED_STREAM_TRANSPORT
+        return (NORMALIZED_STREAM_TRANSPORT,) if self.param_is_multiplier(op) else ()
 
     def upstream_stated(self, op: Op, d, optimizer) -> tuple[Stated | Decided | NotDerived, ...]:
         """Premises this op's rules rest on in the derivation ``d`` under ``optimizer``, carried by the trainable
@@ -836,6 +839,10 @@ class Primitive:
     def premise_reach(self, op: Op, graph) -> tuple[Tensor, ...]:
         """The tensors whose upstream trainable parameters carry `upstream_stated`'s premises: the op's inputs, unless
         a change also reaches it another way (a repeated block's feedback)."""
+        from ..roles import blocks
+        write = fold.update(self, op)
+        if write and write.mode == "replace":
+            return (blocks(graph)[graph.stream_of(op.output).name].output,)
         return op.inputs
 
     def post_solve_premises(self, op: Op, d: Derivation,
@@ -858,11 +865,16 @@ class Primitive:
 
     def capture_write_scale(self, op: Op, scales: dict[str, Mono]) -> Mono:
         """Scale of this stream op's contribution to its stream fixed point."""
-        return scales[op.output.name]
+        write = fold.update(self, op)
+        return write.scale(op, scales) if write else scales[op.output.name]
 
     def capture_write_law(self, op: Op, laws: list, scales: dict) -> Law:
         """Law of the quantity this stream op writes, before it is combined with the carried stream."""
-        return self.capture_law(op, laws, scales)
+        from ..capture import join
+        write = fold.update(self, op)
+        if not write:
+            return self.capture_law(op, laws, scales)
+        return join(*(laws[i] for i in write.subjects))
 
     def capture_inputs(self, op: Op, laws: list, scales: dict) -> tuple[int, ...]:
         """Operands whose established laws are used to establish this op's capture law."""
@@ -870,7 +882,8 @@ class Primitive:
 
     def capture_write_inputs(self, op: Op, laws: list, scales: dict) -> tuple[int, ...]:
         """Operands whose established laws are used to establish this stream write's law."""
-        return self.capture_inputs(op, laws, scales)
+        write = fold.update(self, op)
+        return write.subjects if write else self.capture_inputs(op, laws, scales)
 
     def capture_stated(self, op: Op, laws: list, scales: dict) -> tuple[Stated, ...]:
         """Premises used by this op's capture-law result, apart from those carried by its inputs."""
@@ -978,7 +991,14 @@ class Primitive:
     # "start": begins a residual stream; its output stands for the stream at a typical layer (`Graph.stream`).
     # "update": adds a block's branch into the stream that is its input 0, once per block (`Graph.residual`).
     # The solver gives every stream op's output the stream's single accumulated change.
-    stream_role: str | None = None      # Top: not a stream op; the solver reads its own rules, no shared change
+    stream_hint: str
+
+    @property
+    def stream_role(self) -> str | None:
+        """For tracing and claim enumeration before binding. Graph._op checks this against the Fold.
+        Top: absent only on a non-stream term; no shared change."""
+        return self.stream_hint if hasattr(self, "stream_hint") else None
+
     # for a stream start: its stream keeps every block's write as an entry that every later block reads (a depth
     # stack), not one tensor each block adds into: a read of it at block l sees l entries (`solve.earliest_layer`).
     # Every stream start declares it
@@ -1097,12 +1117,14 @@ class Primitive:
         """For a stream-updating op: the inputs whose (block-local) parameters act only on what earlier blocks wrote
         into the stream, so the solver maximises them after this op's write (`solve._objective_order`), as the
         unrolled network orders them. E.g. a multi-stream residual's mixing and write vector."""
-        return ()
+        write = fold.update(self, op)
+        return write.deferred if write else ()
 
     def parameter_scaled_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs whose contribution is multiplied by this op's parameter in the solver's imposed-scale sense
         (`solve`); default: none."""
-        return ()
+        write = fold.update(self, op)
+        return write.scaled if write else ()
 
     def parameter_multiplied_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs multiplied elementwise by this op's own trainable parameter (a gate of the groups feeding them,
@@ -1153,11 +1175,15 @@ class Primitive:
 
     def stream_depth(self, op: Op):
         """For a stream-starting op (``stream_role`` "start"): how its number of blocks grows (a `Mono`)."""
+        if op.stream_role == "start":
+            return term_for(self, op).out.count
         raise NotImplementedError(f"{self.kind} does not start a stream")
 
     def depth_share(self, op: Op, derivation) -> DepthShare:
         """For a stream update (``stream_role`` "update"): its L blocks' writes summed over depth as its rules sum them,
         from ``derivation``'s scales."""
+        if write := fold.update(self, op):
+            return fold.depth_share(self, op, derivation, write)
         raise NotImplementedError(f"{self.kind} defines no depth sum of its blocks' writes")
 
     def depth_rules(self, op: Op, derivation, dxs: list, one_block: bool = False) -> tuple[list, list]:
@@ -1257,7 +1283,7 @@ class Primitive:
     def premise_scale_inputs(self, op: Op, zero) -> tuple[Tensor, ...]:
         """Additional inputs whose attained scales a post-solve premise check may read.
         Top: no extra attainment is requested."""
-        return ()
+        return fold.premise_scale_inputs(op, fold.update(self, op), zero)
 
     def jet(self, op: Op, xs: list):
         """For a `scalar_function` op, its output's `jets.Jet` from its inputs' (exact series in one tensor at 0, the
@@ -1398,7 +1424,7 @@ class Primitive:
         """Whether the op's parameter acts as a multiplier rather than an init scale (`derive`'s
         ``init_independent_of`` then leaves it free).
         Top: an init scale is pinned where the user asks, which can only over-constrain the solve."""
-        return False
+        return bool(self.parameter_scaled_inputs(op))
 
     def contracts_pairs(self, op: Op) -> bool:
         """A contraction forming all pairs of positions (its backward sums over the pairs read)."""
@@ -2833,11 +2859,10 @@ def fresh_use(op: Op) -> bool:
     or a tied one's use upstream of its others; a depth-tied one never (its later layers read it), nor one reading a
     stream (`Primitive.stream_role`): its value is the last layer's, which a use in the block may compute (the
     back-edge no producer records)."""
-    from . import of
     p = op.param
     if not p.tied:
         return True
-    return not p.depth_tied and not any(o.param is not None and o.param.name == p.name or of(o).stream_role is not None
+    return not p.depth_tied and not any(o.param is not None and o.param.name == p.name or o.stream_role is not None
                                         for x in op.inputs for o in _upstream_ops(x))
 
 
@@ -3093,7 +3118,7 @@ def _draws(op: Op) -> frozenset:
         own.add(("param", p.name))
     if primitive.noise_channel(op) is not None:
         own.add(("noise", op.output.name))
-    if primitive.stream_role is not None:
+    if op.stream_role is not None:
         own.add(STREAMED)
     return frozenset(own)
 

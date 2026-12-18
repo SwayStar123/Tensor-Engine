@@ -17,6 +17,7 @@
    `proved`. -/
 import TensorEngine.Core.Box
 import TensorEngine.Core.CopyApi
+import TensorEngine.Core.Fold
 import TensorEngine.Core.MehlerApi
 import TensorEngine.Core.MomentApi
 import TensorEngine.Core.ParamUse
@@ -73,6 +74,8 @@ def proved : List (String × List String) :=
    ("copies", ["TensorEngine.Core.Copy.support_sound", "TensorEngine.Core.Copy.permute_sound",
      "TensorEngine.Core.Copy.anchor_sound", "TensorEngine.Core.Copy.contrast_zero"]),
    ("ties", ["TensorEngine.Core.Ties.tie_invariant", "TensorEngine.Core.Ties.tied_trajectory"]),
+   ("fold", ["TensorEngine.Core.Fold.decide_sound"]),
+   ("fold.history", ["TensorEngine.Core.Fold.history_sound"]),
    ("param.support", ["TensorEngine.Core.ParamUse.coverage", "TensorEngine.Core.ParamUse.orientation",
      "TensorEngine.Core.ParamUse.outer"]),
    ("structure", ["TensorEngine.Core.Structure.Desc.decide_sound", "TensorEngine.Core.Structure.Spec.deterministic"]),
@@ -117,6 +120,8 @@ def cells : Protocol.Parser String := do
 def query (request : String) : Except String String :=
   let tokens : List String := Protocol.tokens request
   match tokens.head? with
+    | some "fold" => Fold.reply.run' tokens.tail
+    | some "fold.history" => Fold.direction.run' tokens.tail
     | some "scalar" => ScalarApi.run.run' tokens.tail
     | some "scalar.keys" => ScalarKeysApi.keys.run' tokens.tail
     | some "scalar.pass" => ScalarKeysApi.restrictions.run' tokens.tail

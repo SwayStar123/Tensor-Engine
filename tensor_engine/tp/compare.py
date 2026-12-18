@@ -33,7 +33,6 @@ from ..errors import LimitRefusal
 from ..exponents import mono_max
 from ..onset import (TRAINED_ALIGNMENT, Orders, common_parts, forward_sweep, init_forward, orders, zero_at_init,
                      zero_init_params)
-from ..primitives import of
 from ..solve import DerivationError
 from . import BASE_EPS
 from .nulltest import PARTICLE_UNCALIBRATED, particle_dominated, particle_t, particle_threshold
@@ -779,7 +778,7 @@ def conventions(derivation):
             return False
         if t.producer is None:
             return True
-        return row.quantity in ("noise", "deviation") and of(t.producer).stream_role == "start"
+        return row.quantity in ("noise", "deviation") and t.producer.stream_role == "start"
     return is_convention
 
 

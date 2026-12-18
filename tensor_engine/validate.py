@@ -1235,7 +1235,7 @@ def _distinct_inputs(graph, x, values, executions: int, reason: str) -> int:
     or a stream's (its start, then each earlier layer's block output), or one computed before the block (read by
     every layer)."""
     xs = values(x)
-    if x.producer is not None and of(x.producer).stream_role == "start" and len(xs) != executions:
+    if x.producer is not None and x.producer.stream_role == "start" and len(xs) != executions:
         out = roles.blocks(graph)[x.name].output
         try:
             xs = [*xs[:1], *values(out)[:executions - 1]]
@@ -4616,7 +4616,7 @@ def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, 
 def _literal_starts(graph) -> dict[str, str]:
     """Each stream start with its input: it stands for a typical layer in the engine's sweeps but is recorded literally,
     so its measured change and gradient tracking are its input's."""
-    return {op.output.name: op.inputs[0].name for op in graph.ops if of(op).stream_role == "start"}
+    return {op.output.name: op.inputs[0].name for op in graph.ops if op.stream_role == "start"}
 
 
 def _structural_zeros(graph) -> Callable[[str, str], bool]:

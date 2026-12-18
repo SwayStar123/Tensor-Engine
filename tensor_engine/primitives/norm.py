@@ -128,7 +128,7 @@ def _copied_at_executed_depth(op, graph, recurrence, axes) -> bool:
         return not zeros[x] and axes <= copies[x]
 
     ancestors = Graph.upstream_ops(op.inputs)
-    streams = {graph.stream_of(o.output).name for o in ancestors if of(o).stream_role is not None}
+    streams = {graph.stream_of(o.output).name for o in ancestors if o.stream_role is not None}
     if not streams:
         return copied(recurrence.states[0])
     if len(streams) != 1:

@@ -3,6 +3,7 @@
 import TensorEngine.Proofs.Core.Box
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Copy
+import TensorEngine.Proofs.Core.Fold
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
@@ -44,6 +45,8 @@ namespace TensorEngine.Core
 #print axioms Copy.permute_sound
 #print axioms Copy.anchor_sound
 #print axioms Copy.contrast_zero
+#print axioms Fold.decide_sound
+#print axioms Fold.history_sound
 #print axioms ParamUse.coverage
 #print axioms ParamUse.orientation
 #print axioms ParamUse.outer

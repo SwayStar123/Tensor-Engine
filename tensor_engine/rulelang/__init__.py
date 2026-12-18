@@ -515,6 +515,7 @@ class RuleSet:
     reads_logits: bool = False
     # Module defining the instruction transfer, for its named subexpressions in generated Lean.
     source: str | None = field(default=None, repr=False)
+    state_direction: Stated | None = None     # premise for a verified projection off a history mixture
 
     def __post_init__(self):
         if isinstance(self.backward, Each) and self.backward.first:
