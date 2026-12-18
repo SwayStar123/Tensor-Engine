@@ -18,7 +18,7 @@ from statistics import NormalDist
 from typing import TYPE_CHECKING, ClassVar, NamedTuple
 
 from .checks import Passed
-from .exponents import ONE, Envelope, Mono, Var, is_mono
+from .exponents import ONE, Envelope, Mono, Var, is_mono, ray_label
 
 if TYPE_CHECKING:
     from .graph import Tensor
@@ -66,11 +66,22 @@ class Propagation:
     some axis are sensitive to it (otherwise the coherent gain does not exceed the CLT one)."""
     shares: tuple[tuple[str, Mono | Envelope | None], ...] = field(
         default=(), metadata={"names": "tensor", "fallback": "default"})
-    default: Mono | None = field(default=Mono(), metadata=UNNAMED)
+    default: Mono | Envelope | None = field(default=ONE, metadata=UNNAMED)
 
     def __post_init__(self):
+        from . import core
+        shares = tuple(self.shares)
+        for use, share in (("default", self.default), *shares):
+            if share is None or is_mono(share) and all(share.get(axis) <= 0 for axis in share.axes):
+                continue        # a monomial is <= 0 on every ray exactly when no power is positive
+            ray = core.witness(share, ONE)
+            if ray is core.UNKNOWN:
+                raise ValueError(f"propagation share for {use}: cannot verify {share} <= 0 without the verified core")
+            if ray is not None:
+                raise ValueError(f"propagation share for {use} must be <= 0 on every ray; {share} is positive on "
+                                 f"{ray_label(ray)}")
         # one entry per use (the last given wins), in name order: equal assumptions compare equal
-        object.__setattr__(self, "shares", tuple(sorted(dict(self.shares).items(), key=lambda item: item[0])))
+        object.__setattr__(self, "shares", tuple(sorted(dict(shares).items())))
 
     def share(self, use: str) -> Mono | Envelope | None:
         return dict(self.shares).get(use, self.default)
@@ -3281,9 +3292,8 @@ FLAT_SPECTRUM = Stated(
     "orthogonal_flat_spectrum",
     "The counted rank r = min(R, fan_in, fan_out) has r comparable singular values; a decaying spectrum instead "
     "sets the effective rank by its decay (findings 2026-10-02). For `Ops.orthogonalise` ||O||_F^2 ~ r is proved "
-    "in part (the upper half for any spectrum, `muon_rank_cap` (1); the lower half under the saturated branch's "
-    "hypothesis); nothing is "
-    "proved for calculus.Rotated.",
+    "in part (the upper half for any spectrum, `RankCap.orthogonalise_frobenius_le`; the lower half under the "
+    "saturated branch's hypothesis); nothing is proved for calculus.Rotated.",
     gradient_rank=True)
 
 
