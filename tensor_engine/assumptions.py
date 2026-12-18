@@ -72,8 +72,8 @@ class Propagation:
         from . import core
         shares = tuple(self.shares)
         for use, share in (("default", self.default), *shares):
-            if share is None or share is ONE:
-                continue
+            if share is None or is_mono(share) and all(share.get(axis) <= 0 for axis in share.axes):
+                continue        # a monomial is <= 0 on every ray exactly when no power is positive
             ray = core.witness(share, ONE)
             if ray is core.UNKNOWN:
                 raise ValueError(f"propagation share for {use}: cannot verify {share} <= 0 without the verified core")
