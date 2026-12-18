@@ -424,20 +424,37 @@ def selects_once(facts: Facts, op: Op) -> Passed:
 EVERY, SOME = "every row", "a share of rows"
 
 
+def symbol(level):
+    return {None: "_", EVERY: "1", SOME: "+"}[level]
+
+
+def level(reply):
+    return {"_": None, "1": EVERY, "+": SOME}[reply]
+
+
+def _events(conditional, levels):
+    """Compose the event guarantees by the chain rule or by a union bound on failures."""
+    from .defn.init import ask
+    from .defn.scalar import _list
+    if not core.available():
+        return None
+    return level(ask(f"events {int(conditional)} {_list(map(symbol, levels))}"))
+
+
 def weakest(*levels: str | None) -> str | None:
-    """The level of events each given the ones before it (None: one has none)."""
-    return None if None in levels else SOME if SOME in levels else EVERY
+    """Each event is conditional on the previous ones."""
+    return _events(True, levels)
 
 
 def jointly(*levels: str | None) -> str | None:
-    """The level of events holding together with no order between them: two of positive probability may be disjoint."""
-    return None if list(levels).count(SOME) > 1 else weakest(*levels)
+    """Only marginal probabilities are available."""
+    return _events(False, levels)
 
 
 class Rows:
     """Row floors at init in ``d``. A row of a tensor is its entries over trailing dims ``over``, M its second moment.
     `of` is EVERY where each row has M >= c E M with probability -> 1 as ``over`` grows, SOME where with a probability
-    bounded below at every size, None where neither is derived: one rule per producer (`InitRows`), none
+    bounded below at every size, None where neither is derived: from the producer's `init_rows`, none
     for a graph input or an exactly zero tensor. Relative to E M, never to an epsilon."""
 
     def __init__(self, d):
@@ -450,13 +467,14 @@ class Rows:
 
     def of(self, t: Tensor, over: tuple) -> str | None:
         from .primitives import of
-        from .primitives.base import InitRows
+        if not core.available():
+            return None
         key = (t.name, tuple(over))
         if key not in self._found:
             rows = bool(over) and t.producer is not None and not self.zeros[t.name] and t.dims[-len(over):] == key[1]
-            rule = of(t.producer) if rows else None     # an op without a row rule (`InitRows`): none derived
+            rule = of(t.producer) if rows else None
             with provenance.scoped(self.init):
-                self._found[key] = rule.init_rows(t.producer, key[1], self) if isinstance(rule, InitRows) else None
+                self._found[key] = rule.init_rows(t.producer, key[1], self) if rule is not None else None
         return self._found[key]
 
     def kept(self, t: Tensor, over: tuple, level: str | None, steps: list[Tensor]) -> str | None:

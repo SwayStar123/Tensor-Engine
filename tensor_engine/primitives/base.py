@@ -63,7 +63,7 @@ from enum import Enum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Callable, Mapping, NamedTuple
 
-from .. import core, lineage, measurable, provenance, rules
+from .. import core, measurable, provenance, rules
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..param_geometry import sequence_uses
 from ..rulelang import Flag, semantics
@@ -88,7 +88,6 @@ from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
 
 if TYPE_CHECKING:
-    import torch
     from ..assumptions import NotDerived
     from ..defn.term import Defn
     from ..effective_positions import EffectivePositions
@@ -435,8 +434,8 @@ class MixingBound:
     """An executed stream mixing's transport and column defect. ``stated``: the assumptions its bounds rest on (the
     executed matrix's entry and defect bounds, its init reading, and for a positive column defect its leakage over
     depth). ``doubly_stochastic``: every executed row and column sum is exactly one (a stream's mean is kept,
-    `HyperResidual.keeps_stream_moment`). ``retention``: h -> a lower bound on one block's factor on a spread-bounded
-    stream's mean square when every logit is within +-h, None where none holds (`HyperResidual.premised_retention`)."""
+    `defn.retention.update`). ``retention``: h -> a lower bound on one block's factor on a spread-bounded
+    stream's mean square when every logit is within +-h, None where none holds (`defn.retention.start`)."""
     stated: tuple[Stated, ...]
     defect: Mono | None
     doubly_stochastic: bool = False     # Top: no producer's defects are bounded to zero
@@ -544,7 +543,7 @@ class Primitive:
     sums: Sums | str | None               # stated by every primitive; a str names undeclared sums (they raise)
     # a normalisation of exp-logits: (its count's expression, the inputs its logits read; None: every input)
     normalises: tuple[Any, tuple[int, ...] | None] | None = None    # Probed: `soundness.check_normalises`
-    # its output is its input plus its parameter (x + b): a zero-initialised one passes x at init (`_passes_at_init`)
+    # its output is its input plus its parameter (x + b): a zero-initialised one passes x at init (`defn.writes`)
     adds_param: bool = False    # Top: no pass-through is derived
 
     def gradient_order(self, op: Op, i: int | None) -> float | None:
@@ -1416,9 +1415,21 @@ class Primitive:
         """The output's source lineage (`lineage`) from the inputs' (as `provenance.summed_reads` hands them; ``sweep``:
         `provenance.init_provenance`'s state): a carried input of the output's dims hands its pieces on, any other input
         is spread over the output."""
-        carried = self.carried(op)
-        return lineage.merged(lineage.onto(l, t.dims, op.output.dims) if t in carried
-                              else lineage.spread(l, op.output.dims) for t, l in zip(op.inputs, ins))
+        from ..defn import stochastic
+        definition = term_for(self, op)
+        return stochastic.reads(self, op, definition.out if definition else None, ins, sweep)
+
+    def base_value(self, op: Op, bases: list[Base | None], graph) -> Base | None:
+        """Bound on the output RMS before its fused base multiplier (None: not derived)."""
+        from ..defn import init
+        definition = term_for(self, op)
+        return None if definition is None else init.base_value(self, op, definition.out, bases, graph)
+
+    def init_rows(self, op: Op, over: tuple, rows) -> str | None:
+        """Floor of the row moment relative to its expectation at init (measurable.Rows)."""
+        from ..defn import init
+        definition = term_for(self, op)
+        return None if definition is None else init.init_rows(self, op, definition.out, over, rows)
 
     def param_is_multiplier(self, op: Op) -> bool:
         """Whether the op's parameter acts as a multiplier rather than an init scale (`derive`'s
@@ -2278,52 +2289,6 @@ PREMISED = "premised"       # a lower bound under its premises only (`Base.lower
 
 
 # ----- optional rules: a primitive with the rule inherits its class; on any other op the fact is not derived -----------
-class BaseValue:
-    """A rule for the output's base value (`declared_base`)."""
-
-    def base_value(self, op: Op, bases: list[Base | None], graph) -> Base | None:
-        """Its output's RMS at the base build per unit of the base constants the rules leave open, before its fused
-        multiplier's base value, and how it bounds the executed one, from its inputs' (``bases``, `declared_base`, in
-        ``graph`` where given); None: its rule does not give it."""
-        from ..defn import queries
-        defn = term_for(self, op)
-        if defn is None:
-            raise NotImplementedError(f"{type(self).__name__} inherits base_value without its rule")
-        return queries.base_value(defn.out, op, bases, self.floored)
-
-
-class KeepsStreamMoment:
-    """A stream update's rule for keeping the stream's mean square (`Stream.base_value`)."""
-
-    def keeps_stream_moment(self, op: Op, base: "Base") -> "Base | None":
-        """For a stream update: its output's base value from its stream input's ``base`` where at init its mean square
-        (and, over ``base.mean_over``, its mean's) is at least the input's, so the stream keeps its start's as a lower
-        bound (`Stream.base_value`); None: not derived."""
-        raise NotImplementedError(f"{type(self).__name__} inherits keeps_stream_moment without its rule")
-
-    def premised_retention(self, op: Op, base: "Base") -> "Retention | None":
-        """Where it does not keep the moment (`keeps_stream_moment`): the share of it one block keeps under a premise
-        bounding a quantity by h (`Retention`); None: none derived."""
-        return None
-
-    def retains_along(self, op: Op) -> "Dim | None":
-        """The axis along which, by structure, it keeps a premised share (`premised_retention`) and the spread
-        invariant that share rests on (`stream.spread_bounded`); None: none."""
-        return None
-
-
-class Retention(NamedTuple):
-    """A stream update's per-block share of its stream's mean moment under a premise (`Premise`): ``rho(h)`` where the
-    premise ``check`` confirms a quantity of op ``source`` within h (None: no share holds), ``kept`` the output's base
-    value up to that share; it holds for a stream whose start's spread along ``axis`` is bounded
-    (`stream.spread_bounded`)."""
-    kept: "Base"
-    check: str
-    source: str
-    rho: Callable[[float], float | None]
-    axis: Dim
-
-
 class Premise(NamedTuple):
     """What a premised lower base value rests on (`Base.premises`): the `validate` ``check`` confirming it on op
     ``source``'s executions, within ``bound`` where it reads one."""
@@ -2338,15 +2303,6 @@ class FloorRows:
     def floor_rows(self, op: Op) -> tuple | None:
         """The trailing dims over which its output's rows carry the floored divisor's moment (None: not derived)."""
         raise NotImplementedError(f"{type(self).__name__} inherits floor_rows without its rule")
-
-
-class InitRows:
-    """A rule for its output rows' floor at init (`measurable.Rows`)."""
-
-    def init_rows(self, op: Op, over: tuple, rows) -> str | None:
-        """The floor of its output's rows over the trailing dims ``over`` at init (`measurable.Rows`: EVERY, SOME, or
-        None: none derived), from its inputs' (``rows.of``)."""
-        raise NotImplementedError(f"{type(self).__name__} inherits init_rows without its rule")
 
 
 class RowMultiple:
@@ -2366,7 +2322,7 @@ class Base(NamedTuple):
     entries are zero-mean and pairwise uncorrelated at init (a fresh draw's output dims), so a centred statistic over
     them keeps all but one entry's share of the moment. ``mean_over``: dims over which the entries' mean has an RMS
     bounded like the value too (exact copies along them, and stream updates that keep that mean's moment,
-    `KeepsStreamMoment`)."""
+    `defn.retention`)."""
     value: float
     side: str
     lower: float | None = None
@@ -2403,9 +2359,9 @@ def above_floor(found: tuple) -> bool:
 
 def declared_base(t: Tensor, graph=None) -> Base | None:
     """``t``'s RMS at the base build per unit of the base constants the rules leave open (the data's scale, the init
-    constants): a graph input's declared encoding's (`_input_base`), else its producer's `BaseValue` rule times
+    constants): a graph input's declared encoding's (`_input_base`), else its producer's `base_value` rule times
     its fused multiplier's base value (``base_factor``); None: not derived (or `PREMISED` only, `premised_base`).
-    Without ``graph`` a stream gives none: it gives only a lower side (`Stream.base_value`), which `floor_bound` never
+    Without ``graph`` a stream gives none: it gives only a lower side (`defn.retention.start`), which `floor_bound` never
     reads."""
     return _bases(t, graph)[0]
 
@@ -2424,7 +2380,7 @@ def _bases(t: Tensor, graph) -> tuple[Base | None, Base | None]:
     plain: dict[Tensor, Base | None] = {}
     under: dict[Tensor, Base | None] = {}
     # tensor -> its pair, once both are read: once per graph within a derive's scope (`provenance.memoized`)
-    done = provenance.once_in_scope("bases", id(graph), graph, dict)
+    done = provenance.once_in_scope("bases", (id(graph), core.available()), graph, dict)
     pending = [t]
     while pending:
         out = pending[-1]
@@ -2437,10 +2393,10 @@ def _bases(t: Tensor, graph) -> tuple[Base | None, Base | None]:
         elif missing := [x for x in op.inputs if x not in plain]:
             pending += missing
         else:
-            rule = of(op)          # an op without a base-value rule (`BaseValue`): not derived
+            rule = of(op)
 
             def value(bases):
-                found = rule.base_value(op, bases, graph) if isinstance(rule, BaseValue) else None
+                found = rule.base_value(op, bases, graph)
                 return None if found is None else found.scaled(abs(op.attrs.get("base_factor", 1.0)))
             found = value([plain[x] for x in op.inputs])
             plain[pending.pop()] = None if found is None or found.side == PREMISED else found
@@ -2479,12 +2435,12 @@ def lower_premises(op: Op, graph) -> frozenset:
 def introduced_premises(t: Tensor, graph) -> frozenset:
     """The premises ``t``'s own `premised_base` value is an obligation of: those its producer's rule gives on its
     inputs' premised readings stripped of theirs, or all of them where the rule places no value without them (a
-    value placed only on an input's premise, as a hyper-residual's carried stream is, `HyperResidual.base_value`);
+    value placed only on an input's premise, as a hyper-residual's carried stream is, `defn.retention.step`);
     not one an input's value carries forward through a rule that holds without it."""
     from . import of
     base, op = premised_base(t, graph), t.producer
     rule = None if op is None else of(op)
-    if base is None or not isinstance(rule, BaseValue):
+    if base is None or rule is None:
         return frozenset()
     read = [premised_base(x, graph) for x in op.inputs]
     own = rule.base_value(op, [None if b is None else b._replace(premises=frozenset()) for b in read], graph)
@@ -2797,42 +2753,10 @@ def draw(op: Op, shape, std: float, ctx):
     return torch.randn(shape) * std
 
 
-def _passes_at_init(op: Op) -> bool:
-    """Whether at init ``op``'s output is odd in its one input, its parameter (if any) held: an op odd in that slot
-    whose parameter is no random draw it is odd in, or a zero-initialised added parameter (x + 0)."""
-    from . import of
-    rule = of(op)
-    if len(op.inputs) != 1:
-        return False
-    if op.param is None:
-        return 0 in rule.odd_slots(op)
-    if op.value_mapped or op.param.pretrained is not None:
-        return False                    # its parameter's value at init is not the one its draw or zero init gives
-    if ((PARAM in rule.odd_slots(op) and sign_symmetric_draw(op))
-            or (op.param.zero_init and PARAM in rule.linear_inputs(op))):
-        return False                    # odd in its own draw, or zero in its own parameter: the source
-    return 0 in rule.odd_slots(op) or (rule.adds_param and op.param.zero_init)
-
-
-def _write_source(b: Tensor) -> tuple[Op | None, bool]:
-    """The parameter use ``b`` is odd in at init through ops that pass it (`_passes_at_init`; None: not one), and
-    whether those ops keep its entries' dims."""
-    kept = True
-    while b.producer is not None and _passes_at_init(b.producer):
-        op = b.producer
-        kept = kept and op.output.dims == op.inputs[0].dims
-        b = op.inputs[0]
-    if b.producer is not None and b.producer.param is None:
-        return None, kept
-    return b.producer, kept
-
-
 def zero_write(b: Tensor) -> bool:
-    """Whether ``b`` is exactly zero at init: linear in a zero-initialised parameter (`_write_source`)."""
-    from . import of
-    op, _ = _write_source(b)
-    return (op is not None and op.param.zero_init and op.param.pretrained is None and not op.value_mapped
-            and PARAM in of(op).linear_inputs(op))
+    """A verified zero write at the effective start."""
+    from ..defn.writes import witness
+    return witness(b).kind == "z"
 
 
 def _upstream_ops(t: Tensor) -> list[Op]:
@@ -2867,34 +2791,10 @@ def fresh_use(op: Op) -> bool:
 
 
 def centred_write(b: Tensor, *given: Tensor) -> frozenset | None:
-    """Where ``b`` is zero at init (`zero_write`) or a sum of terms each odd in a fresh zero-mean draw used nowhere else
-    (`sign_symmetric_draw`, untied) that none of ``given`` (nor the term's other operands) is computed from, so
-    flipping a term's draw negates it and fixes them (E[f(given) b] = 0, linear in b): the dims over which its entries
-    are centred and uncorrelated (every dim of a zero write; the draws' output dims through dim-keeping ops, shared
-    by every term); else None."""
-    from . import of
-    if zero_write(b):
-        return frozenset(b.dims)
-    op = b.producer
-    if op is None:
-        return None
-    rule = of(op)
-    if (op.param is not None and PARAM in rule.odd_slots(op) and sign_symmetric_draw(op) and not op.param.tied
-            and not op.value_mapped):
-        if any(op.param.name in _upstream_params(x) for x in (*given, *op.inputs)):
-            return None
-        return frozenset(op.param.out_dims) & frozenset(b.dims)
-    if rule.sums_operands and op.param is None and all(x.dims == b.dims for x in op.inputs):
-        terms = [centred_write(x, *given, *op.inputs[:i], *op.inputs[i + 1:]) for i, x in enumerate(op.inputs)]
-        return None if None in terms else frozenset(b.dims).intersection(*terms)
-    if op.param is None or _passes_at_init(op):
-        slots = (0,) if op.param is not None else [i for i in rule.odd_slots(op) if i != PARAM]
-        if len(slots) != 1:
-            return None
-        (i,) = slots
-        found = centred_write(op.inputs[i], *given, *(x for j, x in enumerate(op.inputs) if j != i))
-        return None if found is None else found if op.inputs[i].dims == b.dims else frozenset()
-    return None
+    """Axes with uncorrelated entries of a conditionally centred write, or None without a flip."""
+    from ..defn.writes import witness
+    proof = witness(b, *given)
+    return proof.axes if proof.kind != "_" else None
 
 
 def conditional_mean(t: Tensor, *given: Tensor) -> Fraction | None:

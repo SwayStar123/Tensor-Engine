@@ -16,6 +16,7 @@
    `rank <descriptor>` its update rank (`Core/Rank.lean`: `_`, `exact` or a mono); `proved` answers the table
    `proved`. -/
 import TensorEngine.Core.Box
+import TensorEngine.Core.InitMoment
 import TensorEngine.Core.CopyApi
 import TensorEngine.Core.Fold
 import TensorEngine.Core.MehlerApi
@@ -76,6 +77,12 @@ def proved : List (String × List String) :=
    ("ties", ["TensorEngine.Core.Ties.tie_invariant", "TensorEngine.Core.Ties.tied_trajectory"]),
    ("fold", ["TensorEngine.Core.Fold.decide_sound"]),
    ("fold.history", ["TensorEngine.Core.Fold.history_sound"]),
+   ("init.moment", (["opposite_sound", "uncorrelated_sound",
+      "combine_sound", "events_sound", "fresh_sound", "projected_sound",
+      "shift_sound", "apart_sound", "normRead_sound", "projection_sound",
+      "coupling_sound", "transfer_sound", "leaf_sound", "conditioned_sound",
+      "addWrite_sound", "pass_sound", "retain_sound", "spread_sound",
+      "budget_sound"]).map ("TensorEngine.Core.InitMoment." ++ ·)),
    ("param.support", ["TensorEngine.Core.ParamUse.coverage", "TensorEngine.Core.ParamUse.orientation",
      "TensorEngine.Core.ParamUse.outer"]),
    ("structure", ["TensorEngine.Core.Structure.Desc.decide_sound", "TensorEngine.Core.Structure.Spec.deterministic"]),
@@ -141,6 +148,7 @@ def query (request : String) : Except String String :=
     | some "copies" => Copy.run.run' tokens.tail
     | some "separable" => SeparableApi.run.run' tokens
     | some "sign-log" => SignLogApi.run.run' tokens.tail
+    | some "init.moment" => InitMoment.run.run' tokens.tail
     | some "param.support" => ParamUse.run.run' tokens.tail
     | some "structure" => (Structure.Desc.parse tokens.tail).map (·.decide.str)
     | some "rank" => (Structure.Desc.parse tokens.tail).map (·.rank.str)

@@ -19,11 +19,9 @@ from ..exponents import ONE, Mono, mono_max, ray_label
 from ..graph import Graph, Tensor
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
-from .base import (AT_LEAST, EXACT, POSITION, UNIT, Accumulation,
-                   BaseValue, Dependence, FloorRows, InitRows, KeepsStreamMoment,
-                   Primitive, Sums, backward_sum, centred_write, derived_factor, equal,
-                   floor_read, key_axis, passes, rescaled,
-                   stream_depth_sums, undeclared, unknown_value, use_positions, weight_gradient)
+from .base import (POSITION, UNIT, Accumulation, Dependence, FloorRows, Primitive, Sums, backward_sum, derived_factor,
+                   equal, floor_read, key_axis, passes, rescaled, stream_depth_sums, undeclared, use_positions,
+                   weight_gradient)
 from .base import forward_accumulation
 
 
@@ -84,7 +82,7 @@ def _expression(x, branch, depth=None, weight=None, over=(), eps=None):
     return term.Fold(step.labels, step, x, depth, "depth")
 
 
-class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
+class Residual(FloorRows, Primitive):
     kind = "residual"
     sums_operands = False
     unit_constant = False
@@ -189,31 +187,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         if reason := _write_correlation_failure(op, d):
             return refute_premise(op, d, UNCORRELATED_WRITES, reason)
         return floor_read(op, d, readers) if _normalized(op) else ()
-
-    def init_rows(self, op, over, rows):
-        """The stream plus its write (`measurable.Rows.summed`). Normalised, over every feature, with a known nonzero
-        step c: the interpolated row h = (1 - c) x + c b has |h|^2 >= ((1 - c)^2 |x|^2 + c^2 |b|^2)(1 - |cos(x, b)|)
-        and E |h|^2 = (1 - c)^2 E |x|^2 + c^2 E |b|^2 for a fresh write b (`measurable.Rows.fresh`), so the stream's
-        and the write's floors together are its own, which the renormalisation keeps (as `Norm.init_rows`)."""
-        x, b = op.inputs
-        d = rows.d
-        if not _normalized(op):
-            return rows.summed([(x, d.forward[x.name]), (b, d.forward[b.name] + derived_factor(op, d))], over)
-        if over != op.output.dims or unknown_value(op) is not None:
-            return None
-        return measurable.weakest(measurable.jointly(rows.of(x, over), rows.of(b, over)), rows.fresh(b, [x], over))
-
-    def keeps_stream_moment(self, op, base):
-        """A plain sum with a centred write (`centred_write`): E |x + a b|^2 = E |x|^2 + a^2 E |b|^2, and so for any
-        fixed mean of both (``mean_over``); centred where both terms are (the write's cross terms vanish)."""
-        write = None if _normalized(op) else centred_write(op.inputs[1], op.inputs[0])
-        if write is None or base.side not in (EXACT, AT_LEAST):
-            return None
-        return base._replace(side=AT_LEAST, lower=None, centred=base.centred & write)
-
-    def base_value(self, op, bases, graph):
-        """Its stream input's, kept (`keeps_stream_moment`)."""
-        return None if bases[0] is None else self.keeps_stream_moment(op, bases[0])
 
     def floor_rows(self, op):
         return op.output.dims if _normalized(op) else None
