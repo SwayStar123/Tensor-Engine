@@ -108,6 +108,8 @@ deriving DecidableEq
 structure Limit where
   mask : List Bool := []
   why : String := ""
+  grad : List Bool := []    -- the ops whose parameter's init gradient the master theorem reads (`Netsor.gradOps`)
+  gradWhy : String := ""    -- why no row reads `grad`
 
 /-- The backward route (`Netsor.bwdLift`): the upper bound (`ub` line) on the logits' gain and the ops whose backward
     edges' `bwdPremise` a report relabels (`Solved.liftMask`), or why there is none. No op is marked without a bound. -/

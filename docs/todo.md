@@ -449,6 +449,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       `gateFresh_refuses` does not pin which conjunct refuses (pair it with a near-identical accepted program).
       `unshared_refuses` and `kinkFree_refuses` do not state that the other conjuncts hold.
     - The witness test hard-codes the conjunct names; derive them from the core if the list grows.
+    - Gradient route (handoff §4 steps 4–5): rows 21/31/32/64 of mlp2_relu SGD (the `>=` attainment rows and W_in's
+      `non_lazy`) read only the step-0 gradient at the parameter's op output, not the trained tape, so the `zvecs`
+      blocker below is off their path. `gradOps` (core) marks a drawn parameter whose gradient row is a `homRow`;
+      `gradOps_sound` / `gradOps_lift_bounded` (`NetsorGrad`, on `Prog.HomGrad`, which now carries the backward lemmas)
+      prove its init mean square positive at x* and across bounded-gain rescalings. Reported as `limit gradient`; no row
+      reads it: the lift at order-one logits is `bwdRefusal`'s gap. No new maths: ms/(nF²) = sᵀK_n s exactly
+      (`HomGrad.lift`'s identity, any seed), so λ_min(K_n)|s|² ≤ ms/(nF²) ≤ λ_max(K_n)|s|² gives Θ_p(1) once the
+      logits are tight (√n·y_n is conditionally N(0, ms h): a readout CLT term the tape lacks) and ℓ′ is bounded away
+      from 0 on compacts. Needs a Θ_p conclusion (no limit in probability there) and the row tie. Knock unchanged.
     - Backward lift across the feasible set (O34): pieces 1, 2, 3a (`NetsorGain`: exact gain on `bwdHom` chains,
       `out_cv`, `bwdLimitOps_lift_bounded`) and 3b (`ub` lines: a form's bound over the whole feasible set, verdict
       `ubVerdict`, `certified_ub`; `certificate._upper_bounds` emits the loss input's chain of draws) landed, and the

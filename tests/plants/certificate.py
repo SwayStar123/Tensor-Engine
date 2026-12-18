@@ -32,10 +32,11 @@ def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None
         return certificate.check([emitted], accept)[0]
 
 
-OK = ("ok rows 1 1 graph g\nassume %2D\nindep -\nlimit forward - planted\nlimit backward - planted\ncovered -\n"
+LIMITS = "limit forward - planted\nlimit backward - planted\nlimit gradient - planted\n"
+OK = ("ok rows 1 1 graph g\nassume %2D\nindep -\n" + LIMITS + "covered -\n"
       "0 0 certified 0 fragment - - -")
 UNEMITTED = frozenset({"unemitted"})
-BLOCKED = ("ok rows 1 1 graph g\nassume %2D\nindep -\nlimit forward - planted\nlimit backward - planted\ncovered -\n"
+BLOCKED = ("ok rows 1 1 graph g\nassume %2D\nindep -\n" + LIMITS + "covered -\n"
            "0 0 uncertified: planted\nblocker 0 unemitted open")
 
 

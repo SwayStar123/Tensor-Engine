@@ -8,6 +8,7 @@ import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.NetsorTrainKink
+import TensorEngine.Proofs.Core.NetsorGrad
 import TensorEngine.Proofs.Core.NetsorRowTie
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
@@ -317,20 +318,23 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.rateNondeg_of_single
 #print axioms Prog.rateOk_of_sign
 #print axioms Prog.pre1_lead
-#print axioms bwdLimitOps_cv
+#print axioms Prog.HomGrad.cv
 #print axioms bwdLimitOps_sound
 #print axioms Prog.bwd_linear
 #print axioms Prog.val_seed_linear
-#print axioms bwdLimitOps_gram
+#print axioms Prog.HomGrad.gram
 #print axioms Prog.ev_gainK
 #print axioms Prog.bwd_gainK
 #print axioms Prog.val_gainK
-#print axioms bwdLimitOps_lift
-#print axioms bwdLimitOps_lift_logits
-#print axioms bwdLimitOps_lift_value
+#print axioms Prog.HomGrad.lift
+#print axioms Prog.HomGrad.lift_logits
+#print axioms Prog.HomGrad.lift_value
 #print axioms Prog.out_cv
 #print axioms Prog.out_gainK
+#print axioms Prog.HomGrad.lift_bounded
 #print axioms bwdLimitOps_lift_bounded
+#print axioms gradOps_sound
+#print axioms gradOps_lift_bounded
 #print axioms Expr.facK_atoms
 #print axioms Prog.gainK_atoms
 #print axioms Prog.logit_atoms

@@ -42,7 +42,7 @@ from .rulecheck_fields import Along, assumption_fields, deviations, group, mono,
 from .uniqueness import Space
 
 UNAVAILABLE = "uncertified (core unavailable)"
-PASSES = ("forward", "backward")     # the passes whose init rows the core may read through the master theorem
+PASSES = ("forward", "backward", "gradient")    # the master theorem routes: init rows per pass, init gradients
 BOUND = ("op ", "stream ", "var ", "axis ", "assume ", "xf ", "order ", "pin ", "given ", "stated ", "decided ")
 
 
@@ -280,8 +280,9 @@ class Report:
     the outputs of uses shown forward independent. ``limit``: per pass (``forward``, ``backward``), the outputs whose
     init forward rows the core reads through the master theorem, or whose backward edges' random backward independence
     the reads relabel after the solve (`Core/NetsorLimit.lean`, `relabel`); for the backward pass the index of the
-    route's bound, certified in the strict check (a read relabels only if it holds the bound's pins fixed); and why
-    none is, when none is."""
+    route's bound, certified in the strict check (a read relabels only if it holds the bound's pins fixed); for
+    ``gradient``, the outputs of the ops whose parameter's init gradient the core reads through the master theorem
+    (`gradOps`; no row reads it yet, and the reason says why); and why none is, when none is."""
     accepted: frozenset
     rows: tuple[int, int] | None
     assume: str
@@ -658,6 +659,9 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
                 continue
             case ["limit", "forward" as name, names] if next_pass(name) and names != "-":       # its outputs
                 limit[name] = (_names(names), None, "")
+                continue
+            case ["limit", "gradient" as name, names, why] if next_pass(name) and names != "-":  # outputs, why unread
+                limit[name] = (_names(names), None, _decode(why))
                 continue
             case ["limit", "backward" as name, names, bound] if (
                     next_pass(name) and names != "-" and re.fullmatch(r"[0-9]+", bound)):   # its outputs and bound
