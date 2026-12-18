@@ -173,3 +173,17 @@ def test_a_feature_softmax_term_reads_as_a_feature_softmax():
     op = next(op for op in g.ops if op.kind == "feature_softmax")
     built = rules.read(of(op).defn(op).out).build(g, "reread", ONE, *op.inputs).producer
     assert (built.kind, built.inputs, built.output.dims) == ("feature_softmax", op.inputs, op.output.dims)
+
+
+def test_zero_sums_hold_only_where_the_centred_term_is_scaled_alike_along_the_label():
+    """`Primitive.fixed_sums`' derivation: x - mean x sums to 0 over its label, kept by factors constant along it, not by
+    a factor varying along it (a gain) nor by squaring."""
+    from tensor_engine.defn.structure import zero_sums
+    *_, a = _repeated()
+    i, j = a.labels[2:]
+    centred = t.co("sub", a, t.red("mean", (j,), a))
+    scale = t.co("rsqrt", t.red("mean", (j,), t.co("sq", centred)))
+    assert zero_sums(centred) == zero_sums(t.co("mul", centred, scale)) == zero_sums(t.co("div", centred, scale)) == {j}
+    assert not zero_sums(t.co("mul", centred, t.Param((j,))))
+    assert not zero_sums(t.co("mul", centred, centred))
+    assert zero_sums(t.co("mul", centred, t.Param((i,)))) == {j}

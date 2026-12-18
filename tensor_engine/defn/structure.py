@@ -17,7 +17,7 @@ from . import diff
 from .memo import dependent, fact, term_for
 from .contractions import fold_sum, mixture_axis
 from .term import (BATCH, ENTRIES, FEATURE, Aff, Bc, Buf, Co, Const, Draw, Drop, Ein, Fac, Fold, Gat, Input, Label, Move,
-                   Param, Pred, Radix, Rec, Red, Sel, Stop, Term, walk)
+                   Param, Pred, Radix, Rec, Red, Sel, Stop, Term, features, walk)
 
 
 def _is(t, *fns):
@@ -462,6 +462,32 @@ def _repeated_draw(out):
     """Whether a draw is read more than once (its mean then does not give the product's: E[m^k] is not E[m]^k)."""
     uses = [a for t in walk(out) for a in t.operands if isinstance(a, Draw)]
     return len(uses) != len(set(uses))
+
+
+@fact
+def zero_sums(t) -> frozenset:
+    """The labels along which ``t`` sums to exactly 0: x minus its mean over that one label, times or over factors
+    constant along it, and sums of such."""
+    match t:
+        case Co(fn="sub", args=(x, Red(how="mean", over=(label,), arg=arg))) if arg is x and label in x.labels:
+            return frozenset({label})
+        case Co(fn="add" | "sub", args=args):
+            return frozenset.intersection(*map(zero_sums, args))
+        case Co(fn="mul", args=args):
+            return frozenset().union(*(zero_sums(a) - {l for j, b in enumerate(args) if j != i for l in b.labels}
+                                       for i, a in enumerate(args)))
+        case Co(fn="div", args=(a, b)):
+            return zero_sums(a) - set(b.labels)
+    return frozenset()
+
+
+def fixed_sums(op, out):
+    """`Primitive.fixed_sums` from the term: the output's feature axes along which it sums to 0 (`zero_sums`)."""
+    dims = op.output.dims
+    ys = out.labels[len(out.labels) - len(dims):] if len(out.labels) >= len(dims) else ()
+    zero = zero_sums(out)
+    return frozenset(q for q, (lab, own) in enumerate(zip(ys, features(dims)))
+                     if lab in zero and lab.sort == FEATURE and (lab.name, lab.dim) == (own.name, own.dim))
 
 
 def own_gains(op, out):

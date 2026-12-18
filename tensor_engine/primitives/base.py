@@ -1598,9 +1598,12 @@ class Primitive:
     carries_copies: bool = False    # Top: `copy_flow` keeps no copies; no invariance is read off them
 
     def fixed_sums(self, op: Op) -> frozenset[int]:
-        """The output's axes (positions in its dims) whose sum is exactly input-independent in the executed output.
+        """The output's axes (positions in its dims) whose sum is exactly input-independent in the executed output,
+        derived from the term (`defn.structure.fixed_sums`: a centred one's, 0).
         Top: every sum read as input-dependent."""
-        return frozenset()
+        from ..defn.structure import fixed_sums
+        defn = term_for(self, op)
+        return frozenset() if defn is None else fixed_sums(op, defn.out)
 
     def mixing_bound(self, op: Op, source: str, composition_depth: Mono | None = None) -> MixingBound | None:
         """When ``source`` is the summed axis of a stream mixing: how the executed matrix acts (`MixingBound`); None:
