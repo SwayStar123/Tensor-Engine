@@ -94,12 +94,8 @@ def of(op) -> Primitive:
 
 
 def differs_at_init(op) -> bool:
-    """Whether the op's parameter takes different values in its copies (per block, per copy) at init: a random draw
-    (not zero-initialised; a traced init law other than "const", else not ``constant_param``) or pretrained."""
-    p = op.param
-    if p.pretrained is not None:
-        return True
-    return not p.zero_init and (p.init_law != "const" if p.init_law is not None else not of(op).constant_param)
+    """May the parameter differ between copies at init (including a pretrained or kept value)?"""
+    return not of(op).constant_param(op)
 
 
 def _declared_homogeneity(primitive) -> str | None:
