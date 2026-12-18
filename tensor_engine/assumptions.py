@@ -756,7 +756,8 @@ GAUSSIAN_INIT_DRAWS = Stated(
     "At a drawn matrix that is square (ungrouped), every draw the compiled init program (`Core/Netsor.lean`) reads is "
     "i.i.d. Gaussian (the default `InitLaw.GAUSSIAN`; a uniform or orthogonal init is an unproved extension) with a "
     "nonzero base constant: the weights, the input embedding's column and any drawn bias; a zero-law bias reads as "
-    "identically zero. The certificate checker then reads the square op's init forward row through the master theorem.",
+    "identically zero. The certificate checker then reads the square op's init forward row through the master theorem, "
+    "and the init gradient at a gradient-route op's output as attained (`gradNode_route_sound`).",
 )
 
 SPLIT_DRAW_LAW = Stated(

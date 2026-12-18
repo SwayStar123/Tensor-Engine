@@ -1,7 +1,8 @@
 /- The gradient route (`Core/NetsorLimit.lean`'s `limitOps .gradient`): a marked parameter's init gradient at its op's
    output is a `Prog.HomGrad` row, so the master theorem gives it a positive mean-square limit without random backward
-   independence, and the lift carries it across the LP's bounded-gain rescalings. No row reads it until the lift at
-   order-one logits is proved (`bwdRefusal`). -/
+   independence, and the lift carries it across the LP's bounded-gain rescalings. The update-attainment decision reads
+   it at x* (`gradNode_route_sound`); the lift at order-one logits is unproved (`bwdRefusal`). -/
+import TensorEngine.Core.Attained
 import TensorEngine.Proofs.Core.NetsorGain
 
 open MeasureTheory
@@ -59,5 +60,49 @@ theorem gradLimitOps_lift_bounded {c : Cert} (hc : compile c = .ok p) {i : ℕ}
       BwdLift (I := I) p μ κ' η' τ e g.out := by
   obtain ⟨g, q, r, hg, hq, hm, h⟩ := gradLimitOps_row hc hi
   exact ⟨g, q, hg, hq, hm, h.lift_bounded hc μ hμ hκ hI hcl B hB⟩
+
+/-- `withLimit`'s gradient mask marks only ops `limitOps` marks for the gradient. -/
+theorem withLimit_grad {c : Cert} {j : ℕ} (h : (withLimit c).1.limit.grad.getD j false = true) :
+    (limitOps c .gradient)[j]? = some true := by
+  simp only [withLimit, limitOf, limitOps] at h ⊢
+  cases hc : compile c with
+  | error e => simp [hc] at h
+  | ok p =>
+    simp only [hc] at h ⊢
+    by_cases hu : (p.unshared && p.atInit.kinkFree) = true
+    · simp only [hu, ite_true, List.getD_eq_getElem?_getD] at h
+      cases hl : (Prog.limitOps p c .gradient)[j]? <;> simp_all
+    · simp [hu] at h
+
+/-- **The gradient route credits an attained gradient.** A node of the update-attainment decision on `withLimit`'s
+    certificate (as `prepare` builds it) whose output gradient is read as attained directly (`routeGrad`) reads only the
+    stated `limitPremise`, and its op's init gradient at that output, for a model whose loss is the certificate's proved
+    law under Gaussian init draws with nonzero base constants, has a mean square converging at any rate ideal to a
+    positive limit (`gradLimitOps_sound`). -/
+theorem gradNode_route_sound {c : Cert} {nd : Gradient.Node Source} {ps : List Source}
+    (hn : nd ∈ gradNodes (withLimit c).1) (hg : nd.grad = some ps) :
+    ∃ j, ps = [{ premise := limitPremise, site := some (j, .gradient) }] ∧
+      (withLimit c).1.statedAny limitPremise = true ∧ ∃ p, compile c = .ok p ∧
+      ∀ μ : Model, μ.Proved c → (∀ q < p.params.length, μ.κ q ≠ 0) → ∀ {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ},
+        RateIdeal I s → ∃ g q, c.ops[j]? = some g ∧ g.out = nd.out ∧ nd.param = some q ∧ (q ∈ p.mats ∨ q ∈ p.vecs) ∧
+          ∃ L : ℝ, 0 < L ∧
+            CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val p.zeroVec μ W g.out true x ^ 2) / n) L := by
+  obtain ⟨j, hj, rfl⟩ := List.mem_mapIdx.mp hn
+  simp only [gradNode, routeGrad] at hg ⊢
+  split at hg
+  · rename_i hr
+    simp only [Bool.and_eq_true] at hr
+    obtain ⟨⟨hm, hs⟩, -⟩ := hr
+    have hl := withLimit_grad hm
+    cases hc : compile c with
+    | error e =>
+      have hj' : j < c.ops.length := by simpa [withLimit] using hj
+      simp [limitOps, hc, hj'] at hl
+    | ok p =>
+      refine ⟨j, (Option.some.inj hg).symm, hs, p, rfl, fun μ hμ hκ I s hI => ?_⟩
+      obtain ⟨g, q, hgj, hq, hm, L, hL, hcv⟩ := gradLimitOps_sound hc hl μ hμ hκ hI
+      have he : (withLimit c).1.ops[j] = g := by simpa [withLimit, hgj] using (List.getElem?_eq_getElem hj).symm
+      exact ⟨g, q, hgj, by rw [he], by rw [he, hq], hm, L, hL, hcv⟩
+  · cases hg
 
 end TensorEngine.Core.Netsor

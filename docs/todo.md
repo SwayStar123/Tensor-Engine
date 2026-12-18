@@ -449,9 +449,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       `gateFresh_refuses` does not pin which conjunct refuses (pair it with a near-identical accepted program).
       `unshared_refuses` and `kinkFree_refuses` do not state that the other conjuncts hold.
     - The witness test hard-codes the conjunct names; derive them from the core if the list grows.
-    - Gradient route: `limitOps .gradient` marks a drawn parameter with a `homRow` init gradient (`gradLimitOps_sound`,
-      at x*). Next: `Core/Attained.lean` credits its update attained under `limitPremise` in place of the RBI chain. The
-      Θ_p lift (`bwdRefusal`) is needed only for LPs with backward-row variables (Adam, ngpt).
+    - Gradient route: `gradNode` reads a `limitOps .gradient`-marked op's output gradient as attained under
+      `limitPremise` (`gradNode_route_sound`, at x*); an RBI knock costs mlp2_relu no row (sgd, adam). Open: the Θ_p
+      lift (`bwdRefusal`) for LPs with backward-row variables (Adam, ngpt); `limitPremise` is stated only beside a
+      square layer (`provenance.limit_square`).
     - Backward lift across the feasible set (O34): pieces 1, 2, 3a (`NetsorGain`: exact gain on `bwdHom` chains,
       `out_cv`, `bwdLimitOps_lift_bounded`) and 3b (`ub` lines: a form's bound over the whole feasible set, verdict
       `ubVerdict`, `certified_ub`; `certificate._upper_bounds` emits the loss input's chain of draws) landed, and the
@@ -497,9 +498,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       drawn readout bias 19, compiles 21. Unrolling blocks or a norm rule alone compiles none: every such graph also
       has residual add, attention or mul. A norm needs scalars in `Prog` (P485 Theorem 3′; F1–F3 open). Counter:
       `tools/derivation_certificate.py <graph> --optimizer <o> --knock <premise>` (repeatable). Master 11b66ef6b4,
-      sgd + adam, 24 of 25 graphs (hdit > 5 min): 710 rows lost (sgd 311, adam 399), 578 ≥; mlp2_relu sgd: rows 21
-      (W_h1), 31, 32 (b_h1), 64 (non_lazy W_in); muon / hyperp / ngpt not re-run. Replace the inline re-digests in
-      `tests/test_derivation_certificate.py` with `certificate.rebound`.
+      sgd + adam, 24 of 25 graphs (hdit > 5 min): 710 rows lost (sgd 311, adam 399), 578 ≥; with the gradient
+      route in `gradNode`: 701 (sgd 307, adam 394; mlp2_relu none); muon / hyperp / ngpt not re-run. Replace the
+      inline re-digests in `tests/test_derivation_certificate.py` with `certificate.rebound`.
     - Moments and scalar maps in `Prog` (landed): `Expr.lit/mom/map`,
       `ScalarMap.rsqrt ε` (ε > 0: x ↦ 1/√(max x 0 + ε)), moment instructions (`Instr.mom`, a `.mom` tape stage),
       `Term.lit/smap` with their regularity, `Prog.plain` (a program with a moment is outside the limit class: "a

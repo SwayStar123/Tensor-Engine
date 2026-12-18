@@ -110,8 +110,8 @@ deriving DecidableEq
 structure Limit where
   mask : List Bool := []
   why : String := ""
-  grad : List Bool := []    -- the ops whose parameter's init gradient the master theorem reads (`limitOps .gradient`)
-  gradWhy : String := ""    -- why no row reads `grad`
+  grad : List Bool := []    -- the ops whose output's init gradient the master theorem reads (`limitOps .gradient`)
+  gradWhy : String := ""    -- why `grad` is read at x* only (`gradNode`), or why it is empty
 
 /-- The backward route (`Netsor.bwdLift`): the upper bound (`ub` line) on the logits' gain and the ops whose backward
     edges' `bwdPremise` a report relabels (`Solved.liftMask`), or why there is none. No op is marked without a bound. -/
@@ -431,6 +431,9 @@ def Cert.uncorrelatedSum (c : Cert) (j : Nat) (g : GOp) : Bool := g.addends && c
 
 /-- Premise `p` is stated where op output `out` reads it: for the whole derivation or for that op. -/
 def Cert.statedFor (c : Cert) (out p : String) : Bool := c.stated.contains p || c.statedAt.contains (p, out)
+
+/-- Premise `p` is stated for the whole derivation or for some op. -/
+def Cert.statedAny (c : Cert) (p : String) : Bool := c.stated.contains p || c.statedAt.any (·.1 == p)
 
 /-- Whether op `g`'s floored-divisor branch (`floorReading` of its `floor_bound` field) rests on its per-op premise
     (`Generated.readingsAt`'s family for the reading, `<family> at <op>`), stated and not decided by the engine. -/

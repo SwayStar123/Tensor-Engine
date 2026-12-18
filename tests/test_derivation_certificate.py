@@ -845,8 +845,9 @@ def test_the_core_compiles_past_a_norm(kind):
 @needs_core
 @pytest.mark.parametrize("name, gradient", [("mlp2_relu", ("W_in", "b_in", "W_h1", "b_h1")), ("mlp3_tanh_nobias", ())])
 def test_the_core_refuses_any_backward_row_until_its_lift_is_proved(name, gradient):
-    """No op's init backward call is read through the master theorem (`bwdRefusal`): some read keeps `backward`. The
-    gradient route (`limitOps .gradient`) marks the parameters of a relu chain, not a tanh one's; no row reads it."""
+    """No op's init backward call is read through the master theorem (`bwdRefusal`). The gradient route
+    (`limitOps .gradient`) marks the parameters of a relu chain, not a tanh one's: the update-attainment decision reads
+    it at x* (its lift is unproved), so the relu chain's reads drop `backward` and the tanh chain's keep it."""
     backward = assumptions.RANDOM_BACKWARD_INDEPENDENCE.name
     unproved = "lift across the LP's feasible set is unproved"
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS[name](), ADAM))
@@ -855,7 +856,7 @@ def test_the_core_refuses_any_backward_row_until_its_lift_is_proved(name, gradie
     assert unproved in report.limit["backward"][2]
     assert report.limit["gradient"][0] == gradient
     assert (unproved in report.limit["gradient"][2]) == bool(gradient)
-    assert any(backward in premises for _, premises in report.reads.values())
+    assert any(backward in premises for _, premises in report.reads.values()) != bool(gradient)
 
 
 @needs_core

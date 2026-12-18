@@ -4,8 +4,9 @@
    readout's seed, an earlier such G-var, or the VJP of either at a Gaussian pre-activation (the op's backward call's
    result), on a positively homogeneous chain (`Prog.bwdHom`), and the readout's own row `κ · seed`. Forward, the
    checker replaces the forward independence premises there (`restsOn`) by the stated Gaussian init draws; backward, a
-   report relabels a marked edge's random backward independence after the solve (`bwdLift`, `relabel`). Soundness and
-   the gauge lift: `Proofs/Core/Netsor{Limit,Backward}.lean`. -/
+   report relabels a marked edge's random backward independence after the solve (`bwdLift`, `relabel`); gradient, the
+   update-attainment decision reads a marked op's output gradient as attained under them (`gradNode`). Soundness and
+   the gauge lift: `Proofs/Core/Netsor{Limit,Backward,Grad}.lean`. -/
 import TensorEngine.Core.NetsorTermCompile
 
 namespace TensorEngine.Core.Netsor
@@ -133,8 +134,8 @@ def bwdRefusal : String :=
     "seed is correlated with the readout)"
 
 /-- The forward mask over the compiled `r` (a row at an op shown independent is not read through the master theorem: the
-    core shows its premises) and, when empty, its reason; beside it the gradient mask, which no row reads until its lift
-    across the LP's feasible set is proved (`bwdRefusal`'s gap), and why. -/
+    core shows its premises) and, when empty, its reason; beside it the gradient mask, which the update-attainment
+    decision reads at x* (its lift across the LP's feasible set is unproved: `bwdRefusal`), and why. -/
 def limitOf (c : Cert) (r : Except Refusal Prog) : Limit :=
   match r with
   | .error e => { why := e, gradWhy := e }

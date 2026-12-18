@@ -8,9 +8,9 @@ from functools import cache
 from unittest import mock
 from urllib.parse import quote
 
-from tensor_engine import ADAM, MUON, Assumptions, Graph, certificate, core, derive_for, rulecheck_fields, solve
+from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, certificate, core, derive_for, rulecheck_fields, solve
 from tensor_engine.assumptions import (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, ATTAINED_TRAINING_GRADIENT_SUM,
-                                       RANDOM_BACKWARD_INDEPENDENCE, GradientScale)
+                                       GAUSSIAN_INIT_DRAWS, RANDOM_BACKWARD_INDEPENDENCE, GradientScale)
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.lp import Polyhedron, bounding_dual, complete_point, dual_value
@@ -383,6 +383,19 @@ def _callable_loss(forged: bool) -> certificate.Report:
     text = e.text.replace("lossLaw=callable", "lossLaw=cross_entropy") if forged else e.text
     bound = certificate.digest([line for line in text.split("\n") if line.startswith(certificate.BOUND)])
     return certificate.check([replace(e, text=text, bound_digest=bound)])[0]
+
+
+@cache
+def _relu_sgd_emitted() -> certificate.Emitted:
+    return certificate.emit(lambda: derive_for(M.mlp(2), SGD))[1][0]
+
+
+def _knocked(*premises) -> certificate.Report:
+    """mlp(2)'s SGD certificate without ``premises`` stated: its gradient route marks W_in, b_in, W_h1 and b_h1."""
+    e = _relu_sgd_emitted()
+    knocked = {"stated " + rulecheck_fields.token(p.name) for p in premises}
+    lines = [line for line in e.text.split("\n") if " ".join(line.split(" ")[:2]) not in knocked]
+    return certificate.check([certificate.rebound(e, lines)])[0]
 
 
 def _reads_forward_by_limit(report) -> bool:
@@ -907,6 +920,11 @@ PLANTS = {
               fired=_uncertified("sigma[W_h1]", f"{FORWARD}, not stated for W_h1 (only for other ops)"),
               silent=lambda r: "W_h1" in r.limit["forward"][0] and FORWARD not in _verdict(r, "sigma[W_h1]"),
               core=True),
+        # the update-attainment decision reads a gradient-route op's output gradient as attained under the stated
+        # Gaussian init draws in place of random backward independence (`gradNode_route_sound`), not without them
+        Plant(lambda: _knocked(RANDOM_BACKWARD_INDEPENDENCE, GAUSSIAN_INIT_DRAWS),
+              lambda: _knocked(RANDOM_BACKWARD_INDEPENDENCE),
+              fired=_uncertified("mu[W_h1]", "reads its update as attained"), silent=_certified("mu[W_h1]"), core=True),
         # a lower change replay keeps its attained roles only where the kept terms carry the scale at x*
         Plant(_input_below_its_change, lambda: _input_below_its_change(below=False), fired=_lower_replay_refused,
               silent=lambda r: not _lower_replay_refused(r), core=True),
