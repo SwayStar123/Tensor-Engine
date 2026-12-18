@@ -897,8 +897,9 @@ REPEATED_SELECTION = Stated(
     "repeated selection",
     "A selection whose fixed table may take an entry twice (a repeated position, or indices of mixed signs) "
     "accumulates the copies' gradients there (`Ops.scatter`, the executed backward): at most r times the injective "
-    "scatter's mean square (Cauchy-Schwarz, r the largest multiplicity), so the scatter's exponent is an upper "
-    "bound, read as attained: the copies' gradients are read as not cancelling.",
+    "scatter's mean square (Cauchy-Schwarz, r the largest multiplicity, fixed: independent of the scaling axes), "
+    "so the scatter's exponent is an upper bound, read as attained: the copies' gradients are read as not "
+    "cancelling.",
 )
 
 INJECTIVE_SELECTION = Stated(

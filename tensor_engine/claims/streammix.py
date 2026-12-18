@@ -57,9 +57,9 @@ WEIGHTED_SUM_ORTHOGONAL = Claim(
                "analysis decides between this and `weighted_sum_coherent`."),
     terms=((("size", F(1, 2)), ("weight", F(1)), ("x", F(1)), ("factor", F(1))),),
     lean_identity=PROBABILITY + """
-  (n : ℕ) (s : ℝ) (u : Fin n → Ω → ℝ),
-  (∀ i, MemLp (u i) 2) →
-  (∀ i j, i ≠ j → ∫ ω, u i ω * u j ω = 0) →
+  (n : ℕ) (s : ℝ) (u : Fin n → Ω → ℝ)
+  (hr_memlp_two : ∀ i, MemLp (u i) 2 volume)
+  (hp_orthogonal_mixed_terms : ∀ i j, i ≠ j → ∫ ω, u i ω * u j ω = 0),
   ∫ ω, (s * ∑ i, u i ω) ^ 2 = s ^ 2 * ∑ i, ∫ ω, (u i ω) ^ 2
 """,
     lean_scaling="""

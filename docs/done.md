@@ -3087,3 +3087,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   step down, a pin, a restart), `_derived_propagation` runs the whole change built too: equal shares are decided
   start-independent (`solve.start_independent`, planted), different ones state `built shares' start` naming both on
   the rules resting on them. Goldens and certificates byte-identical (readout stacks: decided); replicas never pay.
+- **O36 unused declared premises, part 1** (2026-12-18): `newton_schulz_band` no longer rests on a flat spectrum;
+  `convex_mean_plus_noise` (spread pooling), `route_normalizer` (eps in the denominator), `select_backward_scatter`
+  (repeated selection, r fixed) and `dual_step` (blockwise) now prove the side their reading needs under a tagged
+  premise; model-gap dispositions for three premises. Ledger 12,110 → 12,097.
