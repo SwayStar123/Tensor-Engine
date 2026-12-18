@@ -580,17 +580,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
        premises of the reading rule move with per-read rests (step 5); "stream-gradient independence" is now unused
        by `weighted_sum_orthogonal`; `dual_step`'s "max over independent blocks" is unmodelled for tied uses.
     7. Tag batches 1–8 (ledger 12,097 → 10,859). Untagged as hidden premises (their theorems need a decision or a
-       weaker statement): rotated SOAP leading vector / outer product, `flat_update_action` exact orthonormality
-       (executed orthogonalisation is a band), hyper-residual substochastic M (`hf_` once `HyperResidual` decides it),
-       `convex_mean_plus_noise` copy-gradient orthogonality, `propagation_split_scaling` `1 ≤ N^f` and `ς ≤ 0`,
+       weaker statement): rotated SOAP leading vector / outer product, `flat_update_action` and
+       `orthogonal_full_rank_rms` exact orthonormality (executed orthogonalisation is a band), hyper-residual
+       substochastic M (`hf_` once `HyperResidual` decides it), `convex_mean_plus_noise`'s uncorrelated slot values
+       (its pool read; the copy-gradient premise does not say it), `propagation_split_scaling` `1 ≤ N^f`,
        window weights (`hf_` on `min_width`'s shares). Keys to fix: `hd_normalized_spectrum`'s reason (the band
        reaches ~1.2), `hr_integrable` on exp MGFs, `hf_monotone_ranking`. Premises stated at the op, not in `rests`,
        block `hp_` (`UNCORRELATED_SCORES`, `TAP_INDEPENDENCE`, finite Sinkhorn mixing, bounded radial / centred
        share, `lipschitz_growth.ASSUMED`, `GAUSSIAN_SCORE_MOMENT_REGIME`); a `drawn_init` fact key would tag the
-       weight-law hypotheses. `claim_readers` misses `pool._slot_kurtoses`'s read of `WEIGHTED_SUM_FOURTH_MOMENT`.
-       `_family_eps` and `u` need outward rounding (per-token n_out χ² condition misses by ~6e-11).
-       `muon_rank_cap_range` has no engine caller. Attainment matches by role: an equal term-0 row overrides a term-1
-       `upper_only` (harmless today), and Python forward typing ignores EXACT claims' `upper_only` rows.
+       weight-law hypotheses.
+  - **O36 side findings (tagging).** `claim_readers` misses `pool._slot_kurtoses`'s read of
+    `WEIGHTED_SUM_FOURTH_MOMENT`. `_family_eps` and `u` need outward rounding (per-token n_out χ² condition misses by
+    ~6e-11). `muon_rank_cap_range` has no engine caller. Attainment matches by role: an equal term-0 row overrides a
+    term-1 `upper_only` (harmless today), and Python forward typing ignores EXACT claims' `upper_only` rows.
   - **O37 Verification by the train.** Landed (2026-12-13): per-input stamps (disk_cache entries hold the
     files their build read; the quad table and seed designs already were), `tools/land.py` (a merge train: one full run,
     a reproduced failure blamed on its branch by a prefix scan; no per-branch full run). Open: `Generated/` stays committed (the verified core compiles

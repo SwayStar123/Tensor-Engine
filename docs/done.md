@@ -3102,4 +3102,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   built with "did not settle (they cycle)" or "(within N iterations)" in place of the last iterate, which depends on
   the path; a cycling map without a fixed point is tested. Exact search for such cycles: todo O40.
 - **Hypothesis tags, batches 1–8 (2026-12-18).** Ledger 12,097 → 10,859; tags hiding a premise were reverted (todo
-  O36 step 7); the send-backs found the add operand-means, attend-values / contract-operand and QK-Clip gaps.
+  O36 step 7).
