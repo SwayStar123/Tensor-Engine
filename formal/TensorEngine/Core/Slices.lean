@@ -6,9 +6,8 @@
    partitions meet only where one is trivial, so a block never grows past the largest op's. A regroup (a row-major
    split of one axis) reads a digit of a coordinate: flipping the slices with that digit is one flip, so it passes
    only a one-coordinate slice. Trusted: the per-op odd slots (`Node.odd`: `GOp.decideOdd`, its parity table's
-   kernels), carries (`Node.carry`: `Core/SliceParity.lean`, proved against the op's term's value), class sizes
-   (`Node.blocks`, width-independent, none sent), regroups (`Node.regroup`, none sent),
-   summed coordinates (`Node.sums`), the flip symmetry of a draw, and that an op reads its inputs only through its
+   kernels), carries, class sizes and regroups (`Node.carry`, `Node.blocks`, `Node.regroup`: `Core/SliceParity.lean`,
+   proved against the op's term's value; a class is an orbit of rope's half roll), summed coordinates (`Node.sums`), the flip symmetry of a draw, and that an op reads its inputs only through its
    slots (`through` does not see an input read through `reads=`). Soundness: Proofs/Core/Slices.lean (the decisions
    supply the hypotheses of Proofs/Core/Orthogonal.lean's second-moment lemmas).
 

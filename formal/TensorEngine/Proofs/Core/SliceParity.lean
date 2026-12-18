@@ -1,8 +1,11 @@
 /- Soundness of the slice parity (`Core/SliceParity.lean`) against `Core/TermEval`'s value over ℝ: flipping the sign
-   of a set `S` of label `l`'s coordinates of the flip target (`Flip`: an op input's node reads, or every parameter
-   leaf's) leaves each node's value in the relation its parity names (`sliceParity_sound`): an `odd` output is negated
-   exactly where its `l` coordinate is in `S` and unchanged elsewhere (`sliceParity_odd`), the property a slice carry
-   (`Core/Slices.lean`'s `step`) reads. -/
+   of the coordinates of label `l` in `F l` of the flip target (`Flip`: an op input's node reads, or every parameter
+   leaf's; under `pairs` closed under the half roll, under `dst` the preimage of `F m` under the radix digit) leaves
+   each node's value (`evalWith`: `TermEval`'s step at the `nodeOk` nodes, any function of the operands' values at
+   the others) in the relation its parity names on the term's box (`sliceParity_sound`): an output odd along `m`
+   is negated exactly where its `m` coordinate is in `F m` (`sliceParity_odd`), the property a slice carry
+   (`Core/Slices.lean`'s `step`) reads; `mem_carries`/`mem_found` say which question each carry, block and regroup
+   rests on. -/
 import TensorEngine.Core.SliceParity
 import TensorEngine.Proofs.Core.TermEval
 
@@ -31,8 +34,10 @@ def PRs (s : ℝ) : List Parity → List ℝ → List ℝ → Prop
   | p :: ps, x :: xs, x' :: xs' => PR s p x x' ∧ PRs s ps xs xs'
   | _, _, _ => False
 
-/-- What a parity says of a node's value and its flipped value. -/
-def SRel (S : Nat → Bool) (l : Nat) (P : Parity) (v v' : Tensor ℝ) : Prop := ∀ c, PR (sgn S l c) P (v c) (v' c)
+/-- What a node's parity says of its value and its flipped value at the coordinates `B`: the sign is that of the
+    flip `F` along the label it carries. -/
+def SRel (B : Coord → Prop) (F : Nat → Nat → Bool) (s : Signed) (v v' : Tensor ℝ) : Prop :=
+  ∀ c, B c → PR (sgn (F s.2) s.2 c) s.1 (v c) (v' c)
 
 section Pointwise
 
@@ -183,55 +188,8 @@ lemma pr_fn (hs : s = 1 ∨ s = -1) (f : Fn) {ps : List Parity} {xs xs' : List �
 end Pointwise
 
 
-namespace Valued
-
-variable (t : Valued)
-
-/-- `env'` is `env` with the flip target's reads negated at label `l`'s coordinates in `S` (where the node has `l`;
-    a target node without `l` reads anything), every other input, leaf and draw kept; parameter leaves zero where
-    `pz` (at init, for a parameter that starts at zero). -/
-structure Flip (pz : Bool) (tgt : Option Nat) (l : Nat) (S : Nat → Bool) (env env' : Env ℝ) : Prop where
-  ext : env'.ext = env.ext
-  draw : env'.draw = env.draw
-  input : ∀ n i ls, t.nd n = .input i ls → t.flipped tgt n = false → env'.input i = env.input i
-  inputFlip : ∀ n i ls, t.nd n = .input i ls → t.flipped tgt n = true → l ∈ ls →
-    ∀ c, env'.input i (ls.map c) = sgn S l c * env.input i (ls.map c)
-  leaf : ∀ n ls, t.nd n = .leaf ls → t.flipped tgt n = false → env'.leaf n = env.leaf n
-  zero : pz = true → ∀ n ls, t.nd n = .leaf ls → t.val n = .param → env.leaf n = fun _ => 0
-  leafFlip : ∀ n ls, t.nd n = .leaf ls → t.flipped tgt n = true → l ∈ ls →
-    ∀ c, env'.leaf n (ls.map c) = sgn S l c * env.leaf n (ls.map c)
-
-variable {t} {pz : Bool} {tgt : Option Nat} {l : Nat} {S : Nat → Bool} {env env' : Env ℝ}
-
-lemma sgn_reads : Reads (sgn S l) (· = l) := fun c c' h => by unfold sgn; rw [h l rfl]
-
-lemma srel_eq {P : Parity} {g g' : Tensor ℝ} (hg : SRel S l P g g') (hP : P.isEven = true) : g' = g :=
-  funext fun c => pr_even hP (hg c)
-
-lemma srel_across {ls : List Nat} {P : Parity} {g g' : Tensor ℝ} (hg : SRel S l P g g') (e : Nat → Nat) :
-    SRel S l (across l ls P) (boxSum e ls g) (boxSum e ls g') := by
-  intro c
-  unfold across
-  split
-  · unfold Parity.map
-    split
-    · rename_i he
-      simp only [List.all_cons, List.all_nil, Bool.and_true] at he
-      simp only [PR, srel_eq hg he]
-    · trivial
-  · rename_i hl
-    have hls : ∀ m ∈ ls, ¬ m = l := fun m hm e => hl (by simpa [e] using hm)
-    cases P with
-    | zero =>
-      have h0 : g = fun _ => 0 := funext fun c => (hg c).1
-      have h0' : g' = fun _ => 0 := funext fun c => (hg c).2
-      simp only [PR, h0, h0', boxSum_zero, and_self]
-    | even => simp only [PR, srel_eq hg rfl]
-    | odd =>
-      have h1 : g' = fun c => sgn S l c * g c := funext fun c => hg c
-      simp only [PR, h1]
-      exact (boxSum_mul_left e ls sgn_reads hls g c).symm
-    | unknown => trivial
+lemma pr_relabel {s s' : ℝ} {P : Parity} {x x' : ℝ} (hP : P ≠ .odd) (h : PR s P x x') : PR s' P x x' := by
+  cases P <;> simp_all [PR]
 
 lemma pr_div_const {s : ℝ} {P : Parity} {x x' : ℝ} (h : PR s P x x') (k : ℝ) : PR s P (x / k) (x' / k) := by
   cases P with
@@ -249,20 +207,219 @@ lemma pr_rat (s : ℝ) (q : Rat) : PR s (parityOps.rat q) (ofRat q : ℝ) (ofRat
     simp [PR, ofRat]
   · rfl
 
-/-- One node: its parity relates its values under `env` and `env'`, given its operands' do. -/
-lemma step_rel (h : t.Flip pz tgt l S env env') {p : Nat → Parity} {at_ at' : Nat → Tensor ℝ}
-    (hp : ∀ m, SRel S l (p m) (at_ m) (at' m)) (n : Nat) :
-    SRel S l (t.sliceStep pz tgt l p n) (t.step env at_ n) (t.step env' at' n) := by
-  intro c
-  have hs := sgn_cases S l c
-  unfold sliceStep
+lemma sgn_reads (S : Nat → Bool) (l : Nat) : Reads (sgn S l) (· = l) := fun c c' h => by unfold sgn; rw [h l rfl]
+
+lemma getD_push {β : Type} (a : Array β) (x d : β) (m : Nat) :
+    (a.push x).getD m d = if m = a.size then x else a.getD m d := by
+  simp only [Array.getD_eq_getD_getElem?, Array.getElem?_push]
+  split <;> rfl
+
+lemma put_single (c : Coord) (x : Nat) (xs : List Nat) : c.put [x] xs x = xs.headD 0 := by
+  simp [Coord.put, Coord.set]
+
+namespace Valued
+
+variable (t : Valued)
+
+/-- The coordinates inside every term label's extent. -/
+def Box (ext : Nat → Nat) (c : Coord) : Prop := ∀ l < t.term.labels.size, c l < ext l
+
+/-- The term's value with `TermEval`'s step at the `nodeOk` nodes and `o` at the others. -/
+noncomputable def stepWith (env : Env ℝ) (o : Nat → (Nat → Tensor ℝ) → Tensor ℝ) (at_ : Nat → Tensor ℝ) (n : Nat) : Tensor ℝ :=
+  if t.nodeOk n then t.step env at_ n else o n at_
+
+noncomputable def evalWith (env : Env ℝ) (o : Nat → (Nat → Tensor ℝ) → Tensor ℝ) : Tensor ℝ :=
+  ((List.range t.term.nodes.size).foldl (fun vs n => vs.push (t.stepWith env o (vs.getD · fun _ => 0) n)) #[]).getD
+    t.term.root fun _ => 0
+
+/-- `o` at an `ofOperands` node reads only its operands' values on the box. -/
+def Local (e : Nat → Nat) (o : Nat → (Nat → Tensor ℝ) → Tensor ℝ) : Prop :=
+  ∀ n, t.ofOperands n = true → ∀ at_ at' : Nat → Tensor ℝ,
+    (∀ m ∈ (t.nd n).refs, ∀ c, t.Box e c → at' m c = at_ m c) → ∀ c, t.Box e c → o n at' c = o n at_ c
+
+/-- `env'` is `env` with the flip target's reads negated at the coordinates of label `q.l` that `F q.l` holds (where
+    the node has `q.l`; a target node without it reads anything), every other input, leaf and draw kept; parameter
+    leaves zero where `q.pz`. Under `q.pairs` the flipped set is closed under the half roll along `q.l`; under
+    `q.dst = some m`, a coordinate is flipped as its regrouped digit along `m` is in `F m` (each holds for some `F`:
+    any union of the roll's orbits; `F q.l` the preimage of `F m` under the digit), at the term's moves. -/
+structure Flip (q : Ask) (F : Nat → Nat → Bool) (env env' : Env ℝ) : Prop where
+  ext : env'.ext = env.ext
+  draw : env'.draw = env.draw
+  input : ∀ n i ls, t.nd n = .input i ls → t.flipped q.tgt n = false → env'.input i = env.input i
+  inputFlip : ∀ n i ls, t.nd n = .input i ls → t.flipped q.tgt n = true → q.l ∈ ls →
+    ∀ c, env'.input i (ls.map c) = sgn (F q.l) q.l c * env.input i (ls.map c)
+  leaf : ∀ n ls, t.nd n = .leaf ls → t.flipped q.tgt n = false → env'.leaf n = env.leaf n
+  zero : q.pz = true → ∀ n ls, t.nd n = .leaf ls → t.val n = .param → env.leaf n = fun _ => 0
+  leafFlip : ∀ n ls, t.nd n = .leaf ls → t.flipped q.tgt n = true → q.l ∈ ls →
+    ∀ c, env'.leaf n (ls.map c) = sgn (F q.l) q.l c * env.leaf n (ls.map c)
+  pairs : q.pairs = true → ∀ n ls a tile, t.nd n = .move ls [(a, [q.l], .roll q.l (half q.l) tile)] →
+    ∀ c, t.Box env.ext c → ∀ xs, Action.index env.ext (t.flipOf n) [q.l] (.roll q.l (half q.l) tile) [c q.l] = some xs →
+      F q.l (xs.headD 0) = F q.l (c q.l)
+  radix : ∀ m, q.dst = some m → ∀ n ls a ax outs, t.nd n = .move ls [(a, [q.l], .radix ax outs)] → m ∈ outs →
+    ∀ c, t.Box env.ext c → ∀ xs, Action.index env.ext (t.flipOf n) [q.l] (.radix ax outs) (outs.map c) = some xs →
+      F q.l (xs.headD 0) = F m (c m)
+
+variable {t} {q : Ask} {F : Nat → Nat → Bool} {env env' : Env ℝ} {e : Nat → Nat}
+  {o : Nat → (Nat → Tensor ℝ) → Tensor ℝ}
+
+lemma box_of {c c' : Coord} {ls : List Nat} (hc : t.Box e c) (h1 : ∀ l, l ∉ ls → c' l = c l)
+    (h2 : ∀ l ∈ ls, c' l < e l) : t.Box e c' := fun l hl => by
+  by_cases h : l ∈ ls
+  · exact h2 l h
+  · rw [h1 l h]
+    exact hc l hl
+
+lemma box_set {c : Coord} (hc : t.Box e c) {l k : Nat} (hk : k < e l ∨ k = 0) : t.Box e (c.set l k) := by
+  intro l' hl'
+  rw [Coord.set_apply]
   split
-  · trivial
+  · rename_i h
+    subst h
+    rcases hk with hk | rfl
+    · exact hk
+    · exact Nat.lt_of_le_of_lt (Nat.zero_le _) (hc l' hl')
+  · exact hc l' hl'
+
+lemma srel_even {P : Parity} {lab : Nat} {g g' : Tensor ℝ} (hg : SRel (t.Box e) F (P, lab) g g')
+    (hP : P.isEven = true) : ∀ c, t.Box e c → g' c = g c := fun c hc => pr_even hP (hg c hc)
+
+lemma srel_across {lab : Nat} {ls : List Nat} {P : Parity} {g g' : Tensor ℝ} (hg : SRel (t.Box e) F (P, lab) g g') :
+    SRel (t.Box e) F (across lab ls P, lab) (boxSum e ls g) (boxSum e ls g') := by
+  intro c hc
+  have cong : ∀ {f f' : Tensor ℝ}, (∀ c', t.Box e c' → f' c' = f c') → boxSum e ls f' c = boxSum e ls f c :=
+    fun hf => boxSum_congr e ls c fun c' h1 h2 => hf c' (box_of hc h1 h2)
+  unfold across
+  split
+  · by_cases he : P.isEven = true
+    · rw [show Parity.map [P] = .even by simp [Parity.map, he]]
+      exact cong (srel_even hg he)
+    · rw [show Parity.map [P] = .unknown by simp [Parity.map, he]]
+      trivial
+  · rename_i hl
+    have hls : ∀ m ∈ ls, ¬ m = lab := fun m hm h => hl (by simpa [h] using hm)
+    cases P with
+    | zero =>
+      simp only [PR]
+      constructor
+      · rw [cong (f := fun _ => 0) fun c' h => (hg c' h).1, boxSum_zero]
+      · rw [cong (f := fun _ => 0) fun c' h => (hg c' h).2, boxSum_zero]
+    | even => exact cong (srel_even hg rfl)
+    | odd =>
+      simp only [PR]
+      rw [cong (f := fun c' => sgn (F lab) lab c' * g c') fun c' h => hg c' h]
+      exact (boxSum_mul_left e ls (sgn_reads _ _) hls g c).symm
+    | unknown => trivial
+
+lemma boxMax_box {ls : List Nat} {f g : Tensor ℝ} {c : Coord} (hc : t.Box e c)
+    (h : ∀ c', t.Box e c' → g c' = f c') : boxMax e ls g c = boxMax e ls f c := by
+  induction ls generalizing c with
+  | nil => exact h c hc
+  | cons l ls ih =>
+    rw [boxMax_cons, boxMax_cons, ih (box_set hc (Or.inr rfl))]
+    congr 1
+    exact List.map_congr_left fun k hk => ih (box_set hc (Or.inl (List.mem_range.1 hk)))
+
+lemma joint_odd {d lab : Nat} {ps : List Signed} (h : joint d ps = some lab) :
+    ∀ s ∈ ps, s.1 = .odd → s.2 = lab := by
+  intro s hs ho
+  have hm : s ∈ ps.filter (·.1 == .odd) := List.mem_filter.2 ⟨hs, by simp [ho]⟩
+  unfold joint at h
+  split at h
+  · rename_i he
+    rw [he] at hm
+    simp at hm
+  · rename_i r rs he
+    split at h
+    · rename_i hall
+      cases h
+      rw [he] at hm
+      rcases List.mem_cons.1 hm with rfl | hm
+      · rfl
+      · simpa using (List.all_eq_true.1 hall) s hm
+    · cases h
+
+lemma arg_rel {p : Nat → Signed} {at_ at' : Nat → Tensor ℝ} {d lab : Nat} {args : List Nat}
+    (hp : ∀ m, SRel (t.Box e) F (p m) (at_ m) (at' m)) (hj : joint d (args.map p) = some lab) :
+    ∀ a ∈ args, ∀ c, t.Box e c → PR (sgn (F lab) lab c) (p a).1 (at_ a c) (at' a c) := by
+  intro a ha c hc
+  by_cases ho : (p a).1 = .odd
+  · rw [← joint_odd hj (p a) (List.mem_map_of_mem ha) ho]
+    exact hp a c hc
+  · exact pr_relabel ho (hp a c hc)
+
+lemma pull_index {n a : Nat} {axes : List Nat} {act : Action} {c p : Coord}
+    (h : t.pull e n a axes act c = some p) :
+    ∃ xs, act.index e (t.flipOf n) axes (act.reads.map c) = some xs ∧ p = c.put axes xs := by
+  unfold pull at h
+  cases hi : act.index e (t.flipOf n) axes (act.reads.map c) with
+  | none => simp [hi] at h
+  | some xs =>
+    simp only [hi, Option.bind_some] at h
+    split_ifs at h
+    cases h
+    exact ⟨xs, rfl, rfl⟩
+
+lemma box_pull {n a : Nat} {axes : List Nat} {act : Action} {c p : Coord} (hax : ∀ x ∈ axes, x ∈ t.labelsOf a)
+    (h : t.pull e n a axes act c = some p) (hc : t.Box e c) : t.Box e p := fun l hl => by
+  by_cases hx : l ∈ axes
+  · exact t.pull_some h l (hax l hx)
+  · rw [t.pull_not_mem h l hx]
+    exact hc l hl
+
+/-- An odd operand moved along the label it carries keeps its sign where `along` takes it. -/
+lemma along_sgn (h : t.Flip q F env env') {n a lab x lab' : Nat} {ls : List Nat} {act : Action} {c p : Coord}
+    (hn : t.nd n = .move ls [(a, [x], act)]) (hc : t.Box env.ext c) (hal : along q lab x act = some lab') (hpl : t.pull env.ext n a [x] act c = some p) :
+    sgn (F lab) lab p = sgn (F lab') lab' c := by
+  obtain ⟨xs, hi, rfl⟩ := pull_index hpl
+  unfold along at hal
+  cases act with
+  | roll out s tile =>
+    simp only [Bool.and_eq_true, beq_iff_eq] at hal
+    split at hal
+    · rename_i hk
+      obtain ⟨⟨⟨⟨hpairs, rfl⟩, rfl⟩, rfl⟩, rfl⟩ := hk
+      cases hal
+      unfold sgn
+      rw [put_single, h.pairs hpairs n ls a tile hn c hc xs (by simpa [Action.reads] using hi)]
+    · cases hal
+  | radix ax outs =>
+    cases hd : q.dst with
+    | none => simp [hd] at hal
+    | some m =>
+      simp only [hd, Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at hal
+      split at hal
+      · rename_i hk
+        obtain ⟨⟨rfl, rfl⟩, hm⟩ := hk
+        cases hal
+        unfold sgn
+        rw [put_single, h.radix lab' hd n ls a ax outs hn hm c hc xs (by simpa [Action.reads] using hi)]
+      · cases hal
+  | _ => cases hal
+
+/-- One node: its parity relates its values under `env` and `env'` on the box, given its operands' do. -/
+lemma step_rel (h : t.Flip q F env env') (ho : t.Local env.ext o) {p : Nat → Signed} {at_ at' : Nat → Tensor ℝ}
+    (hp : ∀ m, SRel (t.Box env.ext) F (p m) (at_ m) (at' m)) (n : Nat) :
+    SRel (t.Box env.ext) F (t.sliceStep q p n) (t.stepWith env o at_ n) (t.stepWith env' o at' n) := by
+  intro c hc
+  unfold sliceStep stepWith
+  split
+  · rename_i hn
+    have hn' : t.nodeOk n = false := by simpa using hn
+    simp only [hn', Bool.false_eq_true, ↓reduceIte]
+    split
+    · rename_i hk
+      simp only [Bool.and_eq_true, List.all_eq_true] at hk
+      exact ho n hk.1 at_ at'
+        (fun m hm c' hc' => srel_even (P := (p m).1) (lab := (p m).2) (hp m) (hk.2 m hm) c' hc') c hc
+    · trivial
+  rename_i hn
+  have hn' : t.nodeOk n = true := by simpa using hn
+  simp only [hn', ↓reduceIte]
   unfold step
   rw [h.ext]
   cases hn : t.nd n with
   | input i ls =>
-    simp only []
+    dsimp only
     split
     · rename_i hf
       split
@@ -272,13 +429,13 @@ lemma step_rel (h : t.Flip pz tgt l S env env') {p : Nat → Parity} {at_ at' : 
     · rename_i hf
       simp only [PR, h.input n i ls hn (by simpa using hf)]
   | leaf ls =>
-    simp only []
+    dsimp only
     cases hv : t.val n with
-    | lit q =>
-      have hnf : t.flipped tgt n = false := by
+    | lit r =>
+      have hnf : t.flipped q.tgt n = false := by
         unfold flipped
         rw [hn]
-        cases tgt <;> first | rfl | (simp only [hv]; rfl)
+        cases q.tgt <;> first | rfl | (simp only [hv]; rfl)
       simp only [hnf]
       exact pr_rat _ _
     | param =>
@@ -306,121 +463,203 @@ lemma step_rel (h : t.Flip pz tgt l S env env') {p : Nat → Parity} {at_ at' : 
         simp only [PR, h.leaf n ls hn (by simpa using hf)]
   | draw ls => simp only [PR, h.draw]
   | pred ls e =>
-    simp only []
+    dsimp only
     cases t.val n <;> simp [PR]
-  | stop ls a => exact hp a c
+  | stop ls a => exact hp a c hc
   | co ls fn args =>
-    simp only []
+    dsimp only
     cases hf : Fn.ofName fn with
     | none => trivial
-    | some f => exact pr_fn hs f (prs_map args p (at_ · c) (at' · c) fun a _ => hp a c)
+    | some f =>
+      cases hj : joint q.l (args.map p) with
+      | none => trivial
+      | some lab =>
+        exact pr_fn (sgn_cases _ _ c) f
+          (prs_map args (p · |>.1) (at_ · c) (at' · c) fun a ha => arg_rel hp hj a ha c hc)
   | ein ls args =>
-    simp only []
-    refine srel_across (fun c' => ?_) _ c
-    have key := pr_foldl_mul (sgn_cases S l c') (prs_map args p (at_ · c') (at' · c') fun a _ => hp a c')
-      (q := .even) (a := 1) (a' := 1) rfl
-    simpa only [prodList, List.foldl_map] using key
+    dsimp only
+    cases hj : joint q.l (args.map p) with
+    | none => trivial
+    | some lab =>
+      refine srel_across (P := args.foldl (fun r a => r.mul (p a).1) .even) (fun c' hc' => ?_) c hc
+      have key := pr_foldl_mul (sgn_cases (F lab) lab c')
+        (prs_map args (p · |>.1) (at_ · c') (at' · c') fun a ha => arg_rel hp hj a ha c' hc')
+        (q := .even) (a := 1) (a' := 1) rfl
+      simpa only [prodList, List.foldl_map] using key
   | red ls over a b =>
-    simp only []
+    dsimp only
     cases hv : t.val n with
     | how w =>
       cases w with
-      | sum => exact srel_across (hp a) _ c
-      | mean => exact pr_div_const (srel_across (hp a) _ c) _
+      | sum => exact srel_across (hp a) c hc
+      | mean => exact pr_div_const (srel_across (hp a) c hc) _
       | max =>
-        by_cases he : (p a).isEven = true
-        · rw [show Parity.map [p a] = .even by simp [Parity.map, he]]
-          simp only [PR, srel_eq (hp a) he]
-        · rw [show Parity.map [p a] = .unknown by simp [Parity.map, he]]
+        by_cases he : (p a).1.isEven = true
+        · rw [show Parity.map [(p a).1] = .even by simp [Parity.map, he]]
+          simp only [PR]
+          exact boxMax_box hc (srel_even (lab := (p a).2) (hp a) he)
+        · rw [show Parity.map [(p a).1] = .unknown by simp [Parity.map, he]]
           trivial
     | _ => exact pr_zeros _
   | move ls es =>
     rcases es with _ | ⟨⟨a, axes, act⟩, _ | ⟨_, _⟩⟩
     · trivial
-    · simp only []
+    · dsimp only
       split
       · trivial
-      · rename_i hl
-        unfold readAt
-        cases hq : t.pull env.ext n a axes act c with
-        | none => exact pr_zeros _
-        | some q =>
-          have hql : q l = c l := t.pull_not_mem hq l (by simpa using hl)
-          have := hp a q
-          simp only [sgn, hql] at this ⊢
-          exact this
+      rename_i hax
+      have hax : ∀ x ∈ axes, x ∈ t.labelsOf a := by simpa using hax
+      unfold readAt
+      cases hq : t.pull env.ext n a axes act c with
+      | none =>
+        dsimp only
+        split
+        · exact pr_zeros _
+        · split <;> exact pr_zeros _
+      | some r =>
+        have hr := hp a r (box_pull hax hq hc)
+        dsimp only
+        split
+        · rename_i hk
+          by_cases ho : (p a).1 = .odd
+          · have hl : (p a).2 ∉ axes := by simpa [ho] using hk
+            simp only [sgn, t.pull_not_mem hq _ hl] at hr ⊢
+            exact hr
+          · exact pr_relabel ho hr
+        · rename_i hk
+          have ho : (p a).1 = .odd := (by simpa using hk : _ ∧ _).1
+          split
+          · rename_i x _
+            cases hal : along q (p a).2 x act with
+            | none => trivial
+            | some lab =>
+              simp only [Option.map_some, Option.getD_some]
+              have := along_sgn h hn hc hal hq
+              rw [← this]
+              simpa [ho] using hr
+          · trivial
     · trivial
   | _ => trivial
 
-lemma getD_push {β : Type} (a : Array β) (x d : β) (m : Nat) :
-    (a.push x).getD m d = if m = a.size then x else a.getD m d := by
-  simp only [Array.getD_eq_getD_getElem?, Array.getElem?_push]
-  split <;> rfl
-
-/-- `sliceParities` and `values` built side by side keep every node in its parity's relation. -/
-lemma fold_rel (h : t.Flip pz tgt l S env env') (L : List Nat) {ps : Array Parity} {vs vs' : Array (Tensor ℝ)}
+/-- `sliceParities` and `values` built side by side keep every node in its parity's relation on the box. -/
+lemma fold_rel (h : t.Flip q F env env') (ho : t.Local env.ext o) (L : List Nat) {ps : Array Signed} {vs vs' : Array (Tensor ℝ)}
     (hsz : ps.size = vs.size ∧ vs'.size = vs.size)
-    (hr : ∀ m, SRel S l (ps.getD m .unknown) (vs.getD m fun _ => 0) (vs'.getD m fun _ => 0)) :
-    ∀ m, SRel S l
-      ((L.foldl (fun ps n => ps.push (t.sliceStep pz tgt l (ps.getD · .unknown) n)) ps).getD m .unknown)
-      ((L.foldl (fun vs n => vs.push (t.step env (vs.getD · fun _ => 0) n)) vs).getD m fun _ => 0)
-      ((L.foldl (fun vs n => vs.push (t.step env' (vs.getD · fun _ => 0) n)) vs').getD m fun _ => 0) := by
+    (hr : ∀ m, SRel (t.Box env.ext) F (ps.getD m (.unknown, q.l)) (vs.getD m fun _ => 0)
+      (vs'.getD m fun _ => 0)) :
+    ∀ m, SRel (t.Box env.ext) F
+      ((L.foldl (fun ps n => ps.push (t.sliceStep q (ps.getD · (.unknown, q.l)) n)) ps).getD m (.unknown, q.l))
+      ((L.foldl (fun vs n => vs.push (t.stepWith env o (vs.getD · fun _ => 0) n)) vs).getD m fun _ => 0)
+      ((L.foldl (fun vs n => vs.push (t.stepWith env' o (vs.getD · fun _ => 0) n)) vs').getD m fun _ => 0) := by
   induction L generalizing ps vs vs' with
   | nil => exact hr
   | cons n L ih =>
     refine ih ⟨by simp [hsz.1], by simp [hsz.2]⟩ fun m => ?_
     simp only [getD_push, hsz.1, hsz.2]
     split
-    · exact step_rel h hr n
+    · exact step_rel h ho hr n
     · exact hr m
 
-/-- Soundness: the output's parity relates its values before and after the flip. -/
-theorem sliceParity_sound (h : t.Flip pz tgt l S env env') :
-    SRel S l (t.sliceParity pz tgt l) (t.eval env) (t.eval env') :=
-  fold_rel h _ ⟨rfl, rfl⟩ (fun _ c => pr_zeros (s := sgn S l c) _) t.term.root
+/-- Soundness: the output's parity relates its values before and after the flip, on the box. -/
+theorem sliceParity_sound (h : t.Flip q F env env') (ho : t.Local env.ext o) :
+    SRel (t.Box env.ext) F (t.sliceParity q) (t.evalWith env o) (t.evalWith env' o) :=
+  fold_rel h ho _ ⟨rfl, rfl⟩ (fun _ _ _ => pr_zeros _) t.term.root
 
-/-- An `odd` output is negated exactly at the flipped coordinates of `l`, unchanged elsewhere. -/
-theorem sliceParity_odd (h : t.Flip pz tgt l S env env') (ho : t.sliceParity pz tgt l = .odd) (c : Coord) :
-    t.eval env' c = sgn S l c * t.eval env c := by
-  have := sliceParity_sound h c
-  rwa [ho] at this
+/-- Odd along `m`: on the box, the output is negated exactly at the coordinates of `m` that `F m` holds. -/
+theorem sliceParity_odd (h : t.Flip q F env env') (hl : t.Local env.ext o) {m : Nat} (ho : t.oddAt q m = true)
+    {c : Coord} (hc : t.Box env.ext c) : t.evalWith env' o c = sgn (F m) m c * t.evalWith env o c := by
+  have hs := sliceParity_sound h hl c hc
+  rwa [show t.sliceParity q = (.odd, m) from beq_iff_eq.1 ho] at hs
 
-/-- What a slice carry asserts: output axis `k` and the flipped axis carry one label `l` once each, and the output
-    is odd (`sliceParity_odd`) under a flip of that input (`some (i, ax)`) or the parameter (`none`) along `l`. -/
-theorem mem_carries {xs : List Dims} {y : Dims} {param : Bool} {k : Nat} {e : Option (Nat × Nat)}
-    (hm : (k, e) ∈ t.carries xs y param pz) :
-    ∃ l, (y[k]?.map (·.2)) = some l ∧ once y l ∧ (e = none → param ∧ t.sliceParity false none l = .odd) ∧
-      ∀ i ax, e = some (i, ax) → ∃ x, xs[i]? = some x ∧ (x[ax]?.map (·.2)) = some l ∧ once x l ∧
-        t.sliceParity pz (some i) l = .odd := by
-  simp only [carries, List.mem_flatMap, List.mem_zipIdx_iff_getElem?] at hm
-  obtain ⟨⟨⟨d, l⟩, k'⟩, hy, hk⟩ := hm
-  simp only [Bool.not_eq_true'] at hk
-  split at hk
-  · simp at hk
-  rename_i ho
-  have hl : (y[k']?.map (·.2)) = some l := by simp [hy]
-  rcases List.mem_append.1 hk with hk | hk
-  · split at hk
-    · rename_i hp
-      simp only [List.mem_singleton, Prod.mk.injEq] at hk
-      obtain ⟨rfl, rfl⟩ := hk
-      simp only [Bool.and_eq_true, beq_iff_eq] at hp
-      exact ⟨l, hl, by simpa using ho, fun _ => hp, fun i ax h => by cases h⟩
-    · simp at hk
-  · simp only [List.mem_filterMap, Option.bind_eq_some_iff, List.mem_zipIdx_iff_getElem?, Prod.exists] at hk
-    obtain ⟨x, i, hx, ax, hax, hc⟩ := hk
+/-- What `found` asserts of each carry: its question leaves the output odd along `m`, flips along `m` or a label
+    regrouped to `m`, and targets the parameter (not zero, `m` at one axis) or an input axis labelled once by the
+    flipped label. -/
+lemma mem_found {xs : List Dims} {param pz : Bool} {m : Nat} {e : Option (Nat × Nat)} {q : Ask}
+    (hm : (e, q) ∈ t.found xs param pz m) :
+    t.oddAt q m = true ∧ (q.dst = none ∧ q.l = m ∨ q.dst = some m) ∧
+      (e = none → param = true ∧ t.paramOnce m = true ∧ q.tgt = none ∧ q.pz = false) ∧
+      ∀ i ax, e = some (i, ax) → q.tgt = some i ∧ q.pz = pz ∧
+        ∃ x, xs[i]? = some x ∧ (x[ax]?.map (·.2)) = some q.l ∧ once x q.l = true := by
+  have fst : ∀ {qs : List Ask} {r : Ask}, qs.find? (t.oddAt · m) = some r → t.oddAt r m = true ∧ r ∈ qs :=
+    fun hf => ⟨by simpa using List.find?_some hf, List.mem_of_find?_eq_some hf⟩
+  simp only [found, List.mem_append] at hm
+  rcases hm with (hm | hm) | hm
+  · split at hm
+    · rename_i hpar
+      simp only [Bool.and_eq_true] at hpar
+      cases hb : List.find? (t.oddAt · m) [{ pz := false, tgt := none, l := m },
+          { pz := false, tgt := none, l := m, pairs := true }] with
+      | none => simp [hb] at hm
+      | some r =>
+        simp only [hb, Option.map_some, Option.toList_some, List.mem_singleton, Prod.mk.injEq] at hm
+        obtain ⟨rfl, rfl⟩ := hm
+        obtain ⟨ho, hq⟩ := fst hb
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hq
+        refine ⟨ho, ?_, fun _ => ?_, fun _ _ h => by cases h⟩ <;> rcases hq with rfl | rfl <;> simp [hpar]
+    · simp at hm
+  · simp only [List.mem_filterMap, Option.bind_eq_some_iff, List.mem_zipIdx_iff_getElem?, Prod.exists] at hm
+    obtain ⟨x, i, hx, ax, hax, hc⟩ := hm
     split at hc
-    · rename_i hp
-      simp only [Option.some.injEq, Prod.mk.injEq] at hc
-      obtain ⟨rfl, rfl⟩ := hc
-      simp only [Bool.and_eq_true, beq_iff_eq] at hp
-      rw [List.findIdx?_eq_some_iff_getElem] at hax
-      obtain ⟨hlt, hpa, -⟩ := hax
-      refine ⟨l, hl, by simpa using ho, nofun, fun i' ax' h => ?_⟩
-      simp only [Option.some.injEq, Prod.mk.injEq] at h
-      obtain ⟨rfl, rfl⟩ := h
-      exact ⟨x, by simpa using hx, by simp [hlt, beq_iff_eq.1 hpa], hp.1, hp.2⟩
+    · rename_i hon
+      cases hb : List.find? (t.oddAt · m) [{ pz := pz, tgt := some i, l := m },
+          { pz := pz, tgt := some i, l := m, pairs := true }] with
+      | none => simp [hb] at hc
+      | some r =>
+        simp only [hb, Option.map_some, Option.some.injEq, Prod.mk.injEq] at hc
+        obtain ⟨rfl, rfl⟩ := hc
+        obtain ⟨ho, hq⟩ := fst hb
+        rw [List.findIdx?_eq_some_iff_getElem] at hax
+        obtain ⟨hlt, hpa, -⟩ := hax
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hq
+        refine ⟨ho, ?_, nofun, fun i' ax' h => ?_⟩
+        · rcases hq with rfl | rfl <;> simp
+        · simp only [Option.some.injEq, Prod.mk.injEq] at h
+          obtain ⟨rfl, rfl⟩ := h
+          rcases hq with rfl | rfl <;>
+            exact ⟨rfl, rfl, x, by simpa using hx, by simp [hlt, beq_iff_eq.1 hpa], hon⟩
     · simp at hc
+  · simp only [List.mem_flatMap, List.mem_filterMap, List.mem_zipIdx_iff_getElem?, Prod.exists] at hm
+    obtain ⟨x, i, hx, d, l, ax, hax, hc⟩ := hm
+    split at hc
+    · rename_i hon
+      simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hon
+      cases hb : List.find? (t.oddAt · m) [{ pz := pz, tgt := some i, l := l, dst := some m }] with
+      | none => simp [hb] at hc
+      | some r =>
+        simp only [hb, Option.map_some, Option.some.injEq, Prod.mk.injEq] at hc
+        obtain ⟨rfl, rfl⟩ := hc
+        obtain ⟨ho, hq⟩ := fst hb
+        simp only [List.mem_singleton] at hq
+        subst hq
+        refine ⟨ho, Or.inr rfl, nofun, fun i' ax' h => ?_⟩
+        simp only [Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl⟩ := h
+        exact ⟨rfl, rfl, x, by simpa using hx, by simp [hax], hon.2⟩
+    · simp at hc
+
+/-- What a slice carry asserts: output axis `k` carries a label `m` once, and a question `mem_found` describes leaves
+    the output odd along `m` (`sliceParity_odd`); a pair-closed one sets `k`'s class size 2, a regrouped one marks
+    `k` regrouped. -/
+theorem mem_carries {xs : List Dims} {y : Dims} {param pz : Bool} {k : Nat} {e : Option (Nat × Nat)}
+    (hm : (k, e) ∈ (t.carries xs y param pz).carry) :
+    ∃ m q, (y[k]?.map (·.2)) = some m ∧ once y m = true ∧ (e, q) ∈ t.found xs param pz m ∧
+      (q.pairs = true → (k, 2) ∈ (t.carries xs y param pz).blocks) ∧
+      (q.dst.isSome = true → k ∈ (t.carries xs y param pz).regroup) := by
+  simp only [carries, List.mem_flatMap, List.mem_map, List.mem_zipIdx_iff_getElem?, Prod.exists] at hm
+  obtain ⟨k', fs, ⟨d, m, k'', hy, hk⟩, e', q, hq, he⟩ := hm
+  simp only [Prod.mk.injEq] at hk he
+  obtain ⟨rfl, rfl⟩ := hk
+  obtain ⟨rfl, rfl⟩ := he
+  split at hq
+  · rename_i hon
+    refine ⟨m, q, by simp [hy], hon, hq, fun hp => ?_, fun hd => ?_⟩
+    all_goals simp only [carries, List.mem_filterMap, List.mem_map, List.mem_zipIdx_iff_getElem?, Prod.exists]
+    · refine ⟨k'', _, ⟨d, m, k'', hy, rfl⟩, ?_⟩
+      have hany : (t.found xs param pz m).any (·.2.pairs) = true := List.any_eq_true.2 ⟨_, hq, hp⟩
+      simp only [hon, ↓reduceIte, hany]
+    · refine ⟨k'', _, ⟨d, m, k'', hy, rfl⟩, ?_⟩
+      have hany : (t.found xs param pz m).any (·.2.dst.isSome) = true := List.any_eq_true.2 ⟨_, hq, hd⟩
+      simp only [hon, ↓reduceIte, hany]
+  · simp at hq
 
 end Valued
 

@@ -14,8 +14,8 @@
    on the inputs' axes, the whole-axis selections and the declared lookup encodings),
    `odd` (none without a term; else `decideOdd_spec`, `Scalar.mem_oddSlots_some`: the parity table's, not the
    term's value; its rules are `Interval.parity_sound`'s, over ℝ; trusted: that the kernels keep them),
-   `carry` (none without a term; else `Term.Valued.mem_carries`, `sliceParity_odd`: proved against `Core/TermEval`'s
-   value over ℝ; trusted: the term wire `vt` and that `TermEval` is the op's value; `blocks` and `regroup` none),
+   `carry`, `blocks`, `regroup` (none without a term; else `Term.Valued.mem_carries`, `mem_found`, `sliceParity_odd`:
+   proved against `Core/TermEval`'s value over ℝ; trusted: the term wire `vt` and that `TermEval` is the op's value),
    `law`, `mapped` and `split` are Python analyses it trusts, as is each `prog` being the op's term (the encoder) and
    the kernel keeping the value laws the term decisions read (`Scalar.CopyLaw`, `Scalar.Sample.Equation`).
    `Desired` and `Rebuilt` account for each member by rows, an attained scale or a reported premise.

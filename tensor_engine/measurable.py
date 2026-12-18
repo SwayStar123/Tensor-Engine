@@ -19,7 +19,9 @@ this layer's. Per tensor the analysis keeps
   with `Primitive.local_along` or `Primitive.sign_equivariant`); a slice fact implies odd parity. ``alike``: the entries
   along the axis are also identically distributed given the rest, so no few entries hold the energy: `IID` from a
   parameter axis indexing the output alone (a linear map's rows), carried by one scalar function per place of that one
-  varying slot; `EXCHANGEABLE` where a normalisation over the axis (`sign_equivariant`) maps i.i.d. groups; else None;
+  varying slot; `EXCHANGEABLE` where a normalisation over the axis (`sign_equivariant`) maps i.i.d. groups; else None.
+  These facts serve `uncorrelated` and the joint carries (`joint=`); the certificate's slice carries, class sizes and
+  regroups are the verified core's (`Core/SliceParity.lean`);
 * ``uncorrelated``: the axes along which the tensor's entries differing along that axis alone have zero raw cross
   moments given the data: a sliced axis (the flip negates one of the two), or one a rotation of fixed pairs (an
   `index_maps` "rotate") keeps so, its input sliced and alike along it (`ROPE_PAIR_ZERO_CROSS_MOMENT`).

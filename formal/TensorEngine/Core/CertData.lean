@@ -61,6 +61,8 @@ structure GOp where
   psum : Bool                             -- every coordinate it sums over has a parameter axis (`rules.summed_links`)
   odd : List (Option Nat)                 -- slots odd at init: `GOp.decideOdd` (set by `parse`; with `GOp.passes`)
   carry : List (Nat × Option (Nat × Nat)) -- slice carries (`Node.carry`): its valued term's (`Valued.carries`)
+  blocks : List (Nat × Nat)               -- their output axes' class sizes (`Node.blocks`), the same
+  regroup : List Nat                      -- their regrouped output axes (`Node.regroup`), the same
   sums : List (List (Nat × Nat))          -- summed coordinates' input slots: `GOp.decideSums` (set by `parse`; the
                                           -- classification is proved, the term's labelling and lookups trusted)
   joint : List (Nat × List (Nat × Nat))   -- joint carries of a sum's slots (`Node.joint`, `measurable.joint_carries`)
@@ -381,7 +383,8 @@ def GOp.decideSums (g : GOp) (produced : String → Bool) : GOp :=
 /-- The op as read by both forward decisions. A zero-init parameter can grow even at a nonzero output. -/
 def GOp.node (g : GOp) (c : Cert) : Dependence.Node :=
   { ins := g.ins, out := g.out, draw := g.draw, psum := g.psum, stream := g.stream, param := g.param,
-    odd := g.odd ++ g.passes.toList.map some, carry := g.carry, sums := g.sums, joint := g.joint,
+    odd := g.odd ++ g.passes.toList.map some, carry := g.carry, blocks := g.blocks, regroup := g.regroup,
+    sums := g.sums, joint := g.joint,
     zero := g.zero || g.param.any fun p => !c.vars.contains ("sigma", p) }
 
 /-- Whether the core decides op `j`'s init coherence: its sums CLT (`Core/Coherence.lean`). -/
@@ -813,10 +816,10 @@ private def slotOf (s : String) : Except String (Nat × Nat) := do
   | [i, a] => pure (← nat i, ← nat a)
   | _ => throw s!"bad slot {s}"
 
-/-- Its slice carries from its valued term (`vt`: `Term.Valued.carries`, `Proofs/Core/SliceParity.lean`), its
-    parameter zero where it starts so (`paramZero`); without a term, none. -/
-private def sliceCarries (f : Protocol.Fields) (param pz : Bool) : Except String (List (Nat × Option (Nat × Nat))) := do
-  if Protocol.str f "vt" "-" == "-" then return []
+/-- Its slice carries, blocks and regroups from its valued term (`vt`: `Term.Valued.carries`,
+    `Proofs/Core/SliceParity.lean`), its parameter zero where it starts so (`paramZero`); without a term, none. -/
+private def sliceCarries (f : Protocol.Fields) (param pz : Bool) : Except String Term.Valued.Carries := do
+  if Protocol.str f "vt" "-" == "-" then return ⟨[], [], []⟩
   match Protocol.tokens (← Protocol.pctDecode (Protocol.str f "vt")) with
   | "term" :: ts => match Term.Valued.parseDims.run ts with
     | .ok ((t, xs, y), []) => pure (t.carries xs y param pz)
@@ -904,7 +907,7 @@ def gop (tokens : List String) : Except String GOp := do
           pure (some text),
       unknown := Protocol.str f "unk" "1" == "1",
       psum := Protocol.str f "psum" "0" == "1", odd := [],
-      carry := [], sums := [[]],
+      carry := [], blocks := [], regroup := [], sums := [[]],
       joint := ← jointCarries (Protocol.str f "joint" "-"),
       addends := Protocol.str f "addends" "0" == "1", overlap := ← overlapData f,
       group := ← match Protocol.str f "grp" "_" with
@@ -921,7 +924,8 @@ def gop (tokens : List String) : Except String GOp := do
       fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
         "split", "zero", "prog", "draw", "unk", "psum", "joint", "addends", "ov", "ovc", "ovf", "ovs", "grp", "mv",
         "loss", "sends", "csum", "osum", "live", "ign", "cut", "selects"].contains k }
-  pure { g with carry := ← sliceCarries f g.param.isSome g.paramZero }
+  let cs ← sliceCarries f g.param.isSome g.paramZero
+  pure { g with carry := cs.carry, blocks := cs.blocks, regroup := cs.regroup }
 
 def line (c : Cert) (l : String) : Except String Cert := do
   match (l.splitOn " ").filter (!·.isEmpty) with
