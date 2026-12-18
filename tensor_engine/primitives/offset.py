@@ -11,7 +11,7 @@ from ..graph import Dim, Graph, Tensor, count_value
 from ..defn import rules as exponents
 from ..defn import pointwise, term
 from .base import (SHIFTS,
-                   Dependence, Primitive, Sums, fixed_alike, loaded_table_tail,
+                   Dependence, Primitive, Sums, loaded_table_tail,
                    passes, entry_ceiling, entry_floor)
 
 
@@ -61,9 +61,6 @@ class Offset(Primitive):
         return shifted(laws[0])
 
     entry_tail = loaded_table_tail
-
-    def equivariant_at(self, op, axis):
-        return fixed_alike(op, axis)
 
     def exact_quantities(self, op):
         return ("grad", "delta")        # x + c: the same change and gradient, not the same value

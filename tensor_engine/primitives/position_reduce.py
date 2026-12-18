@@ -35,7 +35,6 @@ class PositionReduce(Primitive):
     sums_operands = False
     unit_constant = False
     first_step_excluded = "position reduction requires first-step gradient statistics"
-    carries_copies = True                   # reduces over positions, alike for every slice of its dims
     claims = ("EQUICORRELATED_SUM",)
     builders = ("position_reduce",)
     assumes = (INDEPENDENT_POSITIONS,)

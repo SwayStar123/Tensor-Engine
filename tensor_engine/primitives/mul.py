@@ -79,11 +79,6 @@ class Mul(Primitive):
         used = Law.DIFFUSE in laws and self.capture_law(op, laws, scales) is Law.DIFFUSE
         return (JOINT_CAPTURE_INDEPENDENCE,) if used else ()
 
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        """Centre each product VJP exactly to first order: ``d(g b) = dg b + g db``."""
-        from ..copies import bilinear_centered
-        return bilinear_centered(self, op, xs, g, p, factor, a, sym)
-
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})
 

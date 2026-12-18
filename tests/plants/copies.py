@@ -118,7 +118,7 @@ _SINKHORN = audit.Case(audit.fixed_sum_mix, "mixed", audit.INIT)
 _ZERO_MAP = audit.Case(audit.zero_init_map, "W_zero", audit.INIT)
 
 def _alike(self, op, axis) -> bool:
-    """`Primitive.equivariant_at` blind to fixed tables."""
+    """`Primitive.permutes` blind to fixed tables."""
     return True
 
 
@@ -133,7 +133,7 @@ PLANTS = {
         Plant(lambda: _without(copies, "differs_at_init", _undrawn, audit.tie_refuted, audit.tied_copies("drawn")),
               lambda: audit.tie_refuted(audit.tied_copies()), core=True),
         # a per-copy table read as treating the copies alike
-        Plant(lambda: _without(Scale, "equivariant_at", _alike, audit.tie_refuted, audit.tied_copies("table")),
+        Plant(lambda: _without(Scale, "permutes", _alike, audit.tie_refuted, audit.tied_copies("table")),
               lambda: audit.tie_refuted(audit.tied_copies(table=audit.OFF_AXIS_TABLE)), core=True)),
     "tests.copy_deviation_audit:deviation_misses": (
         # per-copy draws met by a coherent change, read at the init reading (CLT)

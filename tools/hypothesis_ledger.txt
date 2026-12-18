@@ -642,7 +642,6 @@ muon_mlp_t_steps_pivots_identity_holds 18
 muon_mlp_trained_averages_identity_holds 9
 muon_operator_norm_identity_holds 1
 muon_orthogonalise_core_identity_holds 1
-muon_rank_cap_identity_holds 12
 muon_step_opbound_identity_holds 5
 netsor_asrankstab_bridge_identity_holds 20
 netsor_asrankstab_witness_identity_holds 13

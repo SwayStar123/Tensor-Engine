@@ -320,7 +320,6 @@ class Route(Primitive):
     kind = "route"
     sums_operands = False
     unit_constant = False
-    carries_copies = True                   # one selection per position for every slice of the values' axes
     first_step_excluded = (
         "top-k routing sends each expert a data-dependent fraction of the positions, so an expert's "
         "parameters are used at batch x seq x top / experts positions, not the uniform batch x seq of "

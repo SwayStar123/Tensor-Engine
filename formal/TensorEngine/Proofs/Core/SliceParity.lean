@@ -576,8 +576,8 @@ theorem sliceParity_odd (h : t.Flip q F env env') (hl : t.Local env.ext o) {m : 
 lemma mem_found {xs : List Dims} {param pz : Bool} {m : Nat} {e : Option (Nat × Nat)} {q : Ask}
     (hm : (e, q) ∈ t.found xs param pz m) :
     t.oddAt q m = true ∧ (q.dst = none ∧ q.l = m ∨ q.dst = some m) ∧
-      (e = none → param = true ∧ t.paramOnce m = true ∧ q.tgt = none ∧ q.pz = false) ∧
-      ∀ i ax, e = some (i, ax) → q.tgt = some i ∧ q.pz = pz ∧
+      (e = none → param = true ∧ t.paramOnce m = true ∧ q.tgt = .param ∧ q.pz = false) ∧
+      ∀ i ax, e = some (i, ax) → q.tgt = .input i ∧ q.pz = pz ∧
         ∃ x, xs[i]? = some x ∧ (x[ax]?.map (·.2)) = some q.l ∧ once x q.l = true := by
   have fst : ∀ {qs : List Ask} {r : Ask}, qs.find? (t.oddAt · m) = some r → t.oddAt r m = true ∧ r ∈ qs :=
     fun hf => ⟨by simpa using List.find?_some hf, List.mem_of_find?_eq_some hf⟩
@@ -586,8 +586,8 @@ lemma mem_found {xs : List Dims} {param pz : Bool} {m : Nat} {e : Option (Nat ×
   · split at hm
     · rename_i hpar
       simp only [Bool.and_eq_true] at hpar
-      cases hb : List.find? (t.oddAt · m) [{ pz := false, tgt := none, l := m },
-          { pz := false, tgt := none, l := m, pairs := true }] with
+      cases hb : List.find? (t.oddAt · m) [{ pz := false, tgt := .param, l := m },
+          { pz := false, tgt := .param, l := m, pairs := true }] with
       | none => simp [hb] at hm
       | some r =>
         simp only [hb, Option.map_some, Option.toList_some, List.mem_singleton, Prod.mk.injEq] at hm
@@ -600,8 +600,8 @@ lemma mem_found {xs : List Dims} {param pz : Bool} {m : Nat} {e : Option (Nat ×
     obtain ⟨x, i, hx, ax, hax, hc⟩ := hm
     split at hc
     · rename_i hon
-      cases hb : List.find? (t.oddAt · m) [{ pz := pz, tgt := some i, l := m },
-          { pz := pz, tgt := some i, l := m, pairs := true }] with
+      cases hb : List.find? (t.oddAt · m) [{ pz := pz, tgt := .input i, l := m },
+          { pz := pz, tgt := .input i, l := m, pairs := true }] with
       | none => simp [hb] at hc
       | some r =>
         simp only [hb, Option.map_some, Option.some.injEq, Prod.mk.injEq] at hc
@@ -622,7 +622,7 @@ lemma mem_found {xs : List Dims} {param pz : Bool} {m : Nat} {e : Option (Nat ×
     split at hc
     · rename_i hon
       simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hon
-      cases hb : List.find? (t.oddAt · m) [{ pz := pz, tgt := some i, l := l, dst := some m }] with
+      cases hb : List.find? (t.oddAt · m) [{ pz := pz, tgt := .input i, l := l, dst := some m }] with
       | none => simp [hb] at hc
       | some r =>
         simp only [hb, Option.map_some, Option.some.injEq, Prod.mk.injEq] at hc
@@ -660,6 +660,49 @@ theorem mem_carries {xs : List Dims} {y : Dims} {param pz : Bool} {k : Nat} {e :
       have hany : (t.found xs param pz m).any (·.2.dst.isSome) = true := List.any_eq_true.2 ⟨_, hq, hd⟩
       simp only [hon, ↓reduceIte, hany]
   · simp at hq
+
+/-- What a joint carry asserts: output axis `k` carries a label `m` once, and flipping every input (two or more,
+    as many as `srcs` lists) along `m` leaves the output odd along `m` (`sliceParity_odd`); each listed input axis
+    carries `m` once. -/
+theorem mem_joint {xs : List Dims} {y : Dims} {param pz : Bool} {k : Nat} {srcs : List (Nat × Nat)}
+    (hm : (k, srcs) ∈ (t.carries xs y param pz).joint) :
+    ∃ m, (y[k]?.map (·.2)) = some m ∧ once y m = true ∧ 2 ≤ xs.length ∧
+      t.oddAt { pz, tgt := .inputs, l := m } m = true ∧ srcs.length = xs.length ∧
+      ∀ s ∈ srcs, ∃ x, xs[s.1]? = some x ∧ (x[s.2]?.map (·.2)) = some m ∧ once x m = true := by
+  simp only [carries, List.mem_filterMap, List.mem_zipIdx_iff_getElem?, Prod.exists] at hm
+  obtain ⟨d, m, k', hy, hk⟩ := hm
+  split at hk
+  · rename_i hon
+    cases hj : t.jointAt xs pz m with
+    | none => simp [hj] at hk
+    | some r =>
+      simp only [hj, Option.map_some, Option.some.injEq, Prod.mk.injEq] at hk
+      obtain ⟨rfl, rfl⟩ := hk
+      unfold jointAt at hj
+      split at hj
+      · cases hj
+      rename_i hc
+      simp only [Bool.or_eq_true, decide_eq_true_eq, Bool.not_eq_true', not_or, Bool.not_eq_false] at hc
+      dsimp only at hj
+      split at hj
+      · rename_i hl
+        cases hj
+        refine ⟨m, by simp [hy], hon, by omega, hc.2, by simpa using hl, fun s hs => ?_⟩
+        simp only [List.mem_filterMap, List.mem_zipIdx_iff_getElem?, Prod.exists] at hs
+        obtain ⟨x, i, hx, hs⟩ := hs
+        split at hs
+        · rename_i hox
+          cases hf : x.findIdx? (·.2 == m) with
+          | none => simp [hf] at hs
+          | some ax =>
+            simp only [hf, Option.map_some, Option.some.injEq] at hs
+            subst hs
+            rw [List.findIdx?_eq_some_iff_getElem] at hf
+            obtain ⟨hlt, hpa, -⟩ := hf
+            exact ⟨x, by simpa using hx, by simp [hlt, beq_iff_eq.1 hpa], hox⟩
+        · cases hs
+      · cases hj
+  · cases hk
 
 end Valued
 

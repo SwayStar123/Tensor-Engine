@@ -1,4 +1,5 @@
-/- The master theorem at an op's init backward-call row (`Core/NetsorBackward.lean`'s `bwdLimitOps`). -/
+/- The master theorem at an init gradient row read through it (`Core/NetsorLimit.lean`): a marked op's backward-call
+   row (`limitOps .backward`) or a marked parameter's gradient (`limitOps .gradient`), both `Prog.HomGrad`. -/
 import TensorEngine.Proofs.Core.NetsorReadout
 import TensorEngine.Proofs.Core.NetsorTrainGauge
 
@@ -310,17 +311,12 @@ theorem bwdLimitOps_row {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
       p.rows.find? (fun r => r.tensor == t && r.backward) = some r ∧
       ((∃ j, r.expr.init p.zeroVec = .g j ∧ p.atInit.bwdHom j = true) ∨
         ∃ k, r.expr.init p.zeroVec = .mul (.c k) .seed ∧ k < p.params.length) := by
-  have hrow : (limitOps c .backward)[i]? = some true := hi
-  simp only [limitOps, Prog.limitOps, hc] at hrow
-  split_ifs at hrow with hup
-  · simp only [Bool.and_eq_true] at hup
-    simp only [List.getElem?_map, Option.map_eq_some_iff, Prog.marked] at hrow
-    obtain ⟨g, hg, hm⟩ := hrow
-    obtain ⟨hh, hro, t, r', hins, hfind, hr⟩ := Prog.bwdMarked_row hm
-    obtain ⟨r, hfind, he⟩ := p.atInit_find (fun _ => rfl) hfind
-    rw [he] at hr
-    exact ⟨hup.1, hup.2, hh, hro, g, t, r, hg, hins, hfind, by simpa using hr⟩
-  · simp [List.getElem?_replicate] at hrow
+  obtain ⟨hU, hK, g, hg, hm⟩ := limitOps_marked hc hi
+  simp only [Prog.marked] at hm
+  obtain ⟨hh, hro, t, r', hins, hfind, hr⟩ := Prog.bwdMarked_row hm
+  obtain ⟨r, hfind, he⟩ := p.atInit_find (fun _ => rfl) hfind
+  rw [he] at hr
+  exact ⟨hU, hK, hh, hro, g, t, r, hg, hins, hfind, by simpa using hr⟩
 
 /-- The compiled value of a tensor's gradient is its row's map, at the first gradient row for it. -/
 theorem Prog.val_backward {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (t : String) (x : Fin n) {r : Row}
@@ -333,79 +329,102 @@ theorem Prog.val_backward {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (t : Str
   rw [e, h]
   rfl
 
-/-- **A backward-call row at a marked op, at any continuous loss gradient nonzero at the zero readout**: if the
-    backward pass marks op `i` of a certificate that compiles to `p`, then for nonzero base constants the compiled
-    gradient the op returns to its input has a mean square converging, at any rate ideal, to a positive limit (the
-    master theorem's, `Prog.rows_converge`). `bwdLimitOps_sound` is the proved laws'; the seed-linear form
-    (`Proofs/Core/NetsorSeed.lean`) reads it at each fixed unit seed. -/
-theorem bwdLimitOps_cv {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
-    (hi : (limitOps c .backward)[i]? = some true) (μ : Model)
+/-- `e` is a `homRow` at init: a backward input over `bwdHom` G-vars on a positively homogeneous chain. -/
+theorem Prog.homRow_iff {e : Expr} : p.atInit.homRow e = true ↔
+    e.cot p.params.length p.vecs.length p.forward p.atInit.bwdHom = true ∧ e.cotHom p.forward = true ∧
+      e.cotDeps p.atInit.bwdHom = true := by
+  unfold Prog.homRow
+  simp only [Bool.and_eq_true, and_assoc]
+  exact Iff.rfl
+
+/-- A marked op's backward-call row is a `homRow`. -/
+theorem Prog.homRow_marked {e : Expr} (h : (∃ j, e = .g j ∧ p.atInit.bwdHom j = true) ∨
+    ∃ k, e = .mul (.c k) .seed ∧ k < p.params.length) : p.atInit.homRow e = true := by
+  refine Prog.homRow_iff.2 ?_
+  rcases h with ⟨j, rfl, hj⟩ | ⟨k, rfl, hk⟩
+  · simp [Expr.cot, Expr.cotBase, Expr.cotHom, Expr.cotDeps, hj]
+  · simp [Expr.cot, Expr.cotBase, Expr.cotHom, Expr.cotDeps, hk]
+
+/-- Tensor `t`'s first gradient row `r` is read through the master theorem: the program is in the unshared, kink-free
+    class with a positively homogeneous forward pass and readout, and `r` at init is a `homRow`. -/
+structure Prog.HomGrad (p : Prog) (t : String) (r : Row) : Prop where
+  unshared : p.unshared = true
+  kinkFree : p.atInit.kinkFree = true
+  homog : p.atInit.homog p.forward = true
+  readout : p.atInit.readout.homog p.forward = true
+  find : p.rows.find? (fun r => r.tensor == t && r.backward) = some r
+  row : p.atInit.homRow (r.expr.init p.zeroVec) = true
+
+/-- A marked op's input has a `HomGrad` gradient row. -/
+theorem bwdLimitOps_homGrad {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
+    (hi : (limitOps c .backward)[i]? = some true) : ∃ g t r, c.ops[i]? = some g ∧ g.ins = [t] ∧ p.HomGrad t r := by
+  obtain ⟨hU, hK, hh, hro, g, t, r, hg, hins, hfind, hrow⟩ := bwdLimitOps_row hc hi
+  exact ⟨g, t, r, hg, hins, hU, hK, hh, hro, hfind, Prog.homRow_marked hrow⟩
+
+/-- `HomGrad`'s program, a continuous loss gradient nonzero at the zero readout and nonzero base constants give
+    `Prog.Env`. -/
+theorem Prog.HomGrad.env {c : Cert} {t : String} {r : Row} (hc : compile c = .ok p) (h : p.HomGrad t r)
+    (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) (hℓ0 : ∃ r, μ.loss (fun _ => 0) r ≠ 0)
+    (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) : p.Env μ :=
+  have hK' := Prog.kinkFree_iff.1 h.kinkFree
+  ⟨h.unshared, hK'.1, Expr.vjpFree_init hK'.2.1, compile_good hc (Prog.unshared_plain h.unshared), hκ, hℓ,
+    Prog.noKink h.unshared h.kinkFree hκ, hℓ0⟩
+
+/-- **A `HomGrad` gradient row, at any continuous loss gradient nonzero at the zero readout**: for nonzero base
+    constants its compiled value has a mean square converging, at any rate ideal, to a positive limit (the master
+    theorem's, `Prog.rows_converge`; positive by `Prog.cot_pos`). `Proofs/Core/NetsorSeed.lean` reads it at each fixed
+    unit seed. -/
+theorem Prog.HomGrad.cv {c : Cert} {t : String} {r : Row} (hc : compile c = .ok p) (h : p.HomGrad t r) (μ : Model)
     (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) (hℓ0 : ∃ r, μ.loss (fun _ => 0) r ≠ 0)
     (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) :
-    ∃ g t, c.ops[i]? = some g ∧ g.ins = [t] ∧ ∃ L : ℝ, 0 < L ∧
+    ∃ L : ℝ, 0 < L ∧
       CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val p.zeroVec μ W t true x ^ 2) / n) L := by
-  obtain ⟨hU, hK, -, -, g, t, r, hg, hins, hfind, hrow⟩ := bwdLimitOps_row hc hi
-  have hK' := Prog.kinkFree_iff.1 hK
-  have hG : p.atInit.gaussFwd = true := hK'.1
-  have hnk := Prog.noKink (μ := μ) hU hK hκ
-  have env : p.Env μ := ⟨hU, hG, Expr.vjpFree_init hK'.2.1, compile_good hc (Prog.unshared_plain hU), hκ, hℓ, hnk,
-    hℓ0⟩
-  have hr : r ∈ p.rows := List.mem_of_find?_eq_some hfind
-  have conv := Prog.rows_converge hI hℓ hnk (Prog.pivots hU hG hκ hI) hr hr
-  refine ⟨g, t, hg, hins, ?L, ?pos, ?cv⟩
+  have env := h.env hc hℓ hℓ0 hκ
+  have hr : r ∈ p.rows := List.mem_of_find?_eq_some h.find
+  have conv := Prog.rows_converge hI hℓ env.noKink (Prog.pivots h.unshared env.gaussFwd hκ hI) hr hr
+  refine ⟨_, ?pos, CvI.congr (fun n W => ?cv) conv⟩
   case cv =>
-    have key : (fun (n : ℕ) (W : Idx (p.matrices μ) n → ℝ) => (∑ x, p.val p.zeroVec μ W t true x ^ 2) / n) =
-        fun n W => (∑ x, p.rowMap μ r.expr (fun b : Fin ((p.denote p.zeroVec μ).K + 1) => (p.denote p.zeroVec μ).moment (p.denote p.zeroVec μ).K b n W)
-          ((p.denote p.zeroVec μ).rows (p.denote p.zeroVec μ).K n W x) *
-          p.rowMap μ r.expr (fun b : Fin ((p.denote p.zeroVec μ).K + 1) => (p.denote p.zeroVec μ).moment (p.denote p.zeroVec μ).K b n W)
-          ((p.denote p.zeroVec μ).rows (p.denote p.zeroVec μ).K n W x)) / n := by
-      funext n W
-      simp only [Prog.val_backward W t _ hfind, sq]
-      rfl
-    rw [key]
-    exact conv
+    simp only [Prog.val_backward W t _ h.find, sq]
+    rfl
   case pos =>
-    have hfl := Prog.unshared_forward hU
-    have hKl : (p.denote p.zeroVec μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length (z := p.zeroVec) μ.dOut hfl
-    have hlim : ∀ (ξ : Fin (p.denote p.zeroVec μ).K → ℝ) (m : Fin ((p.denote p.zeroVec μ).K + 1) → ℝ),
-        p.rowMap μ r.expr m ((p.denote p.zeroVec μ).row (p.denote p.zeroVec μ).K ξ) =
-          p.rowMap μ (r.expr.init p.zeroVec) m ((p.denote p.zeroVec μ).row (p.denote p.zeroVec μ).K ξ) := fun ξ _ =>
-      (p.rowMap_init μ (fun i hi => Prog.row_zero hU hi ξ) _).symm
-    rcases hrow with ⟨j, hj, hok⟩ | ⟨k, hk, hkl⟩
-    · obtain ⟨hfw, hjl, hpos⟩ := Prog.bwd_pivot env j (Prog.bwdHom_ok hok)
-      have hv : p.vectors μ = p.vecs.length + μ.dOut := rfl
-      have hgs : p.gStage μ.dOut j = p.vecs.length + μ.dOut + μ.dOut + j := by
-        simp only [Prog.gStage, if_neg (not_lt.2 hfw)]
-      have hjK : p.gStage μ.dOut j < (p.denote p.zeroVec μ).K := by omega
-      have hl := zG_lead (p.denote p.zeroVec μ).mat (p.denote p.zeroVec μ).tr (p.denote p.zeroVec μ).σ (p.denote p.zeroVec μ).φ (p.denote p.zeroVec μ).ψ
-        (K := (p.denote p.zeroVec μ).K) (Tape.phiPB hℓ) le_rfl ⟨p.gStage μ.dOut j, hjK⟩
-        (by rw [Spec.pg_diag _ hjK]; exact hpos.ne')
-      have := Lead.sq_pos (c := 1) hl one_ne_zero
-      simp only [hlim, hj]
-      refine lt_of_lt_of_eq this (integral_congr_ae (ae_of_all _ fun ξ => ?_))
-      simp only [Prog.rowMap, Prog.lower, Term.eval, one_mul, coord, hjK, dite_true]
-    · have hs : p.vectors μ + p.forward + μ.dOut ≤ (p.denote p.zeroVec μ).K := by
-        simp only [Prog.vectors] at *
-        omega
-      obtain ⟨t', ht⟩ := Prog.seed_lead env hs (fun b : Fin ((p.denote p.zeroVec μ).K + 1) => (p.denote p.zeroVec μ).mstar b) (fun r => by
-        have hy : p.yStage μ.dOut r < (p.denote p.zeroVec μ).K + 1 := by
-          simp only [Prog.yStage, Prog.vectors] at *
-          omega
-        simp only [coord, hy, dite_true]
-        exact Prog.mstar_y hU env.good.readout env.vjpFree r.2)
-      have := Lead.sq_pos ht (hκ k hkl)
-      simp only [hlim, hk]
-      refine lt_of_lt_of_eq this (integral_congr_ae (ae_of_all _ fun ξ => ?_))
-      simp only [Prog.rowMap, Prog.lower, Term.eval]
+    have hKl : (p.denote p.zeroVec μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut :=
+      p.tape_length (z := p.zeroVec) μ.dOut env.good.fwd
+    have hF := env.good.fwd
+    have hs : p.vectors μ + p.forward + μ.dOut ≤ (p.denote p.zeroVec μ).K := by
+      simp only [Prog.vectors]
+      omega
+    have hok : ∀ j, p.atInit.bwdHom j = true → p.gStage μ.dOut j < (p.denote p.zeroVec μ).K ∧
+        0 < (p.denote p.zeroVec μ).pivotStar (p.gStage μ.dOut j) := fun j hj => by
+      obtain ⟨hfw, hjl, hpos⟩ := Prog.bwd_pivot env j (Prog.bwdHom_ok hj)
+      refine ⟨?_, hpos⟩
+      simp only [Prog.gStage, not_lt.2 hfw, ite_false]
+      omega
+    have hpos := Prog.cot_pos env hs le_rfl hok (Prog.homRow_iff.1 h.row).1 (Expr.zfree_init _ _) one_ne_zero
+    refine lt_of_lt_of_eq hpos (integral_congr_ae (ae_of_all _ fun ξ => ?_))
+    have hB : (p.lower μ.dOut (r.expr.init p.zeroVec)).Below μ.dOut 1 (p.denote p.zeroVec μ).K :=
+      Prog.lower_below p μ (fun j hj => by
+          simp only [Prog.gStage]
+          split_ifs <;> omega) (by omega) (fun _ => hs) _ ((env.good.rows r hr).init p.zeroVec)
+    have hm := Term.eval_congr (μ := μ) (a := (p.denote p.zeroVec μ).K)
+      (m := coord fun c : Fin (p.denote p.zeroVec μ).K =>
+        pg ((p.denote p.zeroVec μ).star (p.denote p.zeroVec μ).K) 4 c c)
+      (m' := coord fun b : Fin ((p.denote p.zeroVec μ).K + 1) => (p.denote p.zeroVec μ).mstar b) (fun j hj => by
+        simp only [coord, hj, hj.trans (Nat.lt_succ_self _), dite_true]
+        exact pg_star4_eq _ _ _ _ _ hj) _ (u := coord ((p.denote p.zeroVec μ).row (p.denote p.zeroVec μ).K ξ))
+      (u' := coord ((p.denote p.zeroVec μ).row (p.denote p.zeroVec μ).K ξ)) (fun _ _ => rfl) hB 0 Nat.zero_lt_one
+    simp only [one_mul]
+    rw [← p.rowMap_init μ (fun i hi => Prog.row_zero h.unshared hi ξ) r.expr]
+    exact congrArg₂ (· * ·) hm hm
 
-/-- **A backward-call row at a marked op, at the proved loss laws**: `bwdLimitOps_cv` for a model whose loss is the
-    certificate's proved law (`Model.Proved`). -/
+/-- **A backward-call row at a marked op, at the proved loss laws**: `Prog.HomGrad.cv` at the op's input, for a
+    model whose loss is the certificate's proved law (`Model.Proved`). -/
 theorem bwdLimitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
     (hi : (limitOps c .backward)[i]? = some true) (μ : Model) (hμ : μ.Proved c)
     (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) :
     ∃ g t, c.ops[i]? = some g ∧ g.ins = [t] ∧ ∃ L : ℝ, 0 < L ∧
-      CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val p.zeroVec μ W t true x ^ 2) / n) L :=
-  let ⟨hℓ, hne⟩ := Model.Proved.loss hc hμ
-  bwdLimitOps_cv hc hi μ hℓ (hne _) hκ hI
+      CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val p.zeroVec μ W t true x ^ 2) / n) L := by
+  obtain ⟨hℓ, hne⟩ := Model.Proved.loss hc hμ
+  obtain ⟨g, t, r, hg, hins, h⟩ := bwdLimitOps_homGrad hc hi
+  exact ⟨g, t, hg, hins, h.cv hc μ hℓ (hne _) hκ hI⟩
 
 end TensorEngine.Core.Netsor

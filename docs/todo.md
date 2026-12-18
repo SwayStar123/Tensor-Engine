@@ -224,21 +224,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   over the ops), `passes` (`Scalar.atInit`'s copy pass; without a term, the `Gen.forwardRules` pass, trusted on the
   emitted `kind`) and `sends` / `live` (`decideLives`: the jet's tangent slots, `Scalar.liveSlots`, reached from the
   loss), `sums` (`Scalar.summedSlots` over the prog's labelling trailer; a term-less op is `[[]]`) and `odd`
-  (`Scalar.oddSlots`, a parity table over the prog; a term-less op is `[]`), and `carry` (`Valued.carries`, from the
-  valued term `vt`: slice parities proved against `Core/TermEval`; a term-less op is `[]`). For `zero`, `passes`,
-  `sends` and `live`, an op without a term keeps the sent field. Each decided field's Python decider and emitted field
-  go in the same change. Next on the same wire: `addends` (still reads `adds_param`, which keeps bias and score_bias on
-  the hook allowlist).
-  Open on `carry`: `SliceParity.along` accepts a half roll of any extent (an odd extent's orbits are not pairs;
-  only rope emits one and it refuses odd sizes): require an even extent. `Proofs/Core/Slices.lean`'s trust list should
-  say a `blocks` class is an orbit of the op's half roll and a regroup class a digit preimage (`Flip.pairs`/`radix`).
-  Also: unknown on folds and loops (stream, stream_map, depth_stack, delta_rule), affine moves along the
+  (`Scalar.oddSlots`, a parity table over the prog; a term-less op is `[]`), and `carry` / `joint`
+  (`Valued.carries`, from the valued term `vt`: slice parities proved against `Core/TermEval`; a term-less op is
+  `[]`). For `zero`, `passes`, `sends` and `live`, an op without a term keeps the sent field. Each decided field's
+  Python decider and emitted field go in the same change. Next on the same wire: `addends` (still reads `adds_param`,
+  which keeps bias and score_bias on the hook allowlist).
+  Open on `carry`: unknown on folds and loops (stream, stream_map, depth_stack, delta_rule), affine moves along the
   label (grouped conv) and a split reusing its input's label. Trust: `TermEval`'s step is the op's at `nodeOk` nodes,
   but the torch differential (`tests/test_lean_differential_term.py`) covers whole `evaluable` terms only; extend it
-  to the `nodeOk` nodes of the terms `carries` reads (rope's `pow` frequencies are outside it). `joint` stays Python
-  (`measurable.joint_carries`); `measurable._carries` / `_sliced` / `joint_carries` (`Primitive.local_along`,
-  `sign_equivariant`) are a Python twin still feeding `Facts.sliced` / `uncorrelated`: retire onto the core's slice
-  parity. `odd` is the whole-slot case of the slice parity (flip every coordinate); fold `Scalar.oddSlots` into it.
+  to the `nodeOk` nodes of the terms `carries` reads (rope's `pow` frequencies are outside it). A half roll's extent
+  is trusted even (symbolic on the wire; `Rope.validate_shape` refuses odd sizes): put the size on the wire to check
+  it. `Facts.sliced`/`uncorrelated` still decide carriage in Python (`_carries`/`_sliced`: local_along,
+  sign_equivariant, odd_slots, flip_sum); retire after a core decision of the alike level (IID/EXCHANGEABLE).
+  `odd` is the whole-slot case of the slice parity (flip every coordinate); fold `Scalar.oddSlots` into it.
   Open on `odd`: unknown on a fold whose step and stream parities differ (needs count >= 1 on the wire: stream_map
   post_norm), on loops (delta_rule), aliases and the `?` node (pool overlapped). A semantic lemma needs a denotation of
   `Scalar.Program` over ℝ to instance `Interval.parity_sound`'s `Ops.Sound` argument on (none exists; `Core/TermEval`
@@ -462,6 +460,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       `gateFresh_refuses` does not pin which conjunct refuses (pair it with a near-identical accepted program).
       `unshared_refuses` and `kinkFree_refuses` do not state that the other conjuncts hold.
     - The witness test hard-codes the conjunct names; derive them from the core if the list grows.
+    - Gradient route: `gradNode` reads a `limitOps .gradient`-marked op's output gradient as attained under
+      `limitPremise` where its row tie holds (`Prog.gradTie`; `gradNode_route_sound`, at x*); an RBI knock costs
+      mlp2_relu no row (sgd, adam). Open: the Θ_p lift (`bwdRefusal`) for LPs with backward-row variables (Adam, ngpt);
+      `limitPremise` (whole-model, `Stated.whole`) is stated only where a square layer's hook states it
+      (`provenance.limit_square`).
     - Backward lift across the feasible set (O34): pieces 1, 2, 3a (`NetsorGain`: exact gain on `bwdHom` chains,
       `out_cv`, `bwdLimitOps_lift_bounded`) and 3b (`ub` lines: a form's bound over the whole feasible set, verdict
       `ubVerdict`, `certified_ub`; `certificate._upper_bounds` emits the loss input's chain of draws) landed, and the
@@ -474,13 +477,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       sizes: `results/pro_prompts/o34_ties.md`):
       - Point-to-network tie: proved (`compile_sound` at `y`, `gaugeGain_bwdClass`; `Proofs/Core/NetsorTie.lean`).
       - Row tie: proved (`row_tie`, `row_tie_gain`, `row_tie_marked`; `Proofs/Core/NetsorRowTie.lean`), under `Reads`
-        on the ops downstream of the row's tensor and `Prog.tie` (false on residual adds, whose rows sum). `Prog.tie`
-        is a Bool in `Proofs/` that nothing runs: decide it in the core before `row_tie_marked` backs RBI relabelling.
-        No Lean witness of `compile c = .ok p ∧ Reads c t`: no core-`Cert` fixture exists, and kernel evaluation of
-        `compile` and `fieldsOf` needs `native_decide`. `readsAt` fails on a linear op without a factor and on
-        multi-input readers (a loss's labels): check which grid graphs meet `Reads`.
+        on the ops downstream of the row's tensor and `Prog.tie` (false on residual adds, whose rows sum). Both are
+        decided in the core (`Core/NetsorRowTie.lean`, `readsFrom_sound`) and read by the gradient route
+        (`Prog.gradTie`); `row_tie_marked` reads them once RBI relabelling switches on. `readsAt` fails on a linear op
+        without a factor and on multi-input readers (a loss's labels): check which grid graphs meet `Reads`.
         `NetsorRowTie` still keys on kind strings (`readsAt`, `Tie.kind`, the `ruleGrad_*` lemmas): derive them from the
-        term.
+        term. `tieAt`'s `layer` trusts a square layer's `pout`: require size 1 and state the full-exponent tie;
+        derive `wholePremises` (Lean) from `Stated.whole` (Python).
       - Lift parked, marking off (`bwdRefusal`); what it needs: `results/pro_prompts/o34_ties.md`, "Parked".
       - Then, with the switch: the bound-independence refusal (a route whose bound's dual reads a marked op's backward
         edge) and the credit-kind claim (a master-theorem lift claim replacing `linear_backward_random` in lifted
@@ -507,9 +510,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       drawn readout bias 19, compiles 21. Unrolling blocks or a norm rule alone compiles none: every such graph also
       has residual add, attention or mul. A norm needs scalars in `Prog` (P485 Theorem 3′; F1–F3 open). Counter:
       `tools/derivation_certificate.py <graph> --optimizer <o> --knock <premise>` (repeatable). Master 11b66ef6b4,
-      sgd + adam, 24 of 25 graphs (hdit > 5 min): 710 rows lost (sgd 311, adam 399), 578 ≥; mlp2_relu sgd: rows 21
-      (W_h1), 31, 32 (b_h1), 64 (non_lazy W_in); muon / hyperp / ngpt not re-run. Replace the inline re-digests in
-      `tests/test_derivation_certificate.py` with `certificate.rebound`.
+      sgd + adam, 24 of 25 graphs (hdit > 5 min): 710 rows lost (sgd 311, adam 399), 578 ≥; with the gradient
+      route in `gradNode` behind its row tie: 701 (sgd 307, adam 394; mlp2_relu none); muon / hyperp / ngpt not re-run. Replace the
+      inline re-digests in `tests/test_derivation_certificate.py` with `certificate.rebound`.
     - Moments and scalar maps in `Prog` (landed): `Expr.lit/mom/map`,
       `ScalarMap.rsqrt ε` (ε > 0: x ↦ 1/√(max x 0 + ε)), moment instructions (`Instr.mom`, a `.mom` tape stage),
       `Term.lit/smap` with their regularity, `Prog.plain` (a program with a moment is outside the limit class: "a
