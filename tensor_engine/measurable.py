@@ -33,7 +33,8 @@ the rules read at init alone (`Primitive.certificates`); nothing here sets a coe
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
+import itertools
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
 
@@ -79,11 +80,12 @@ class Facts:
         return frozenset(k for k, facts in self.sliced[t.name].items()
                          if any(a == axis and (alike == IID or not spread) for a, _, alike in facts))
 
-    def symmetric(self, t: Tensor) -> bool:
-        """Whether each entry's sign flips alone under a law-preserving slice flip and the entries are alike in law
-        given the rest, along a dim growing along every scaling axis ``t`` grows along: a width average of it then
-        reads the symmetric law, not one shared sign nor a few entries holding the energy."""
-        sizes = [d.size for k, d in enumerate(t.dims) if self.sliced_along(t, k, spread=True)]
+    def symmetric(self, t: Tensor, flip: str | None = None) -> bool:
+        """Whether each entry's sign flips alone under a law-preserving slice flip (``flip``: that one) and the entries
+        are alike in law given the rest, along a dim growing along every scaling axis ``t`` grows along: a width
+        average of it then reads the symmetric law, not one shared sign nor a few entries holding the energy."""
+        sizes = [d.size for k, d in enumerate(t.dims)
+                 if (flip in self.sliced_along(t, k, spread=True) if flip else self.sliced_along(t, k, spread=True))]
         grows = {a for d in t.dims for a in d.size.axes if d.size.get(a) > 0}
         return bool(grows) and all(any(size.get(a) > 0 for size in sizes) for a in grows)
 
@@ -422,6 +424,15 @@ def independent_where_read(facts: Facts, op: Op) -> Passed:
     """`independent_of_weight`, its input not grown (`Facts.grown`): a grown input is built through the weight's
     transpose where the rules read it."""
     return op.inputs[0].name not in facts.grown and independent_of_weight(facts, op)
+
+
+def uncorrelated_inputs(facts: Facts, op: Op, live: Sequence[int]) -> Passed:
+    """No two of the op's ``live`` inputs have a cross moment in a width average: for each pair, one is symmetric entry
+    by entry under a certified flip (`Facts.symmetric`) the other is independent of, so their product's entries are."""
+    def apart(s: Tensor, o: Tensor) -> bool:
+        return any(facts.independent(o, k) and facts.symmetric(s, k) for k in facts.sliced[s.name])
+    return all(apart(op.inputs[i], op.inputs[j]) or apart(op.inputs[j], op.inputs[i])
+               for i, j in itertools.combinations(live, 2))
 
 
 def uncorrelated_along(facts: Facts, t: Tensor, axis: int) -> bool:

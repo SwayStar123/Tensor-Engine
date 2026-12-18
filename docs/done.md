@@ -3033,6 +3033,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   43 ops). Byte-identical goldens and certificates; gpt 3.15 → 2.84 s, Llama 4.58 → 4.05 s, HDiT 15.6 → 14.6 s. The
   onset recurrences repeat no exact state (DeepSeek: 22 states, all distinct) and DeepSeek's 12,322 HiGHS runs repeat
   558 LPs (1.3 s): neither has exact work to reuse.
+- `first_step` from the adjoint, increment 2 (H3, 2026-12-17): `linear_step` reads a sum of constants times inputs
+  (add, sub, neg, the residual's `x + f b`) and `step_constants.combination` is the one correlation-aware forward sum
+  (second moments along fixed axes, uses, kurtosis, flags, means, cosines; cotangent per input from `diff.adjoint`).
+  add and residual lose their overrides (allowlist 27 -> 25); lerp keeps its (a trained weight, not a constant). Residual
+  now also derives `along`, `rms` and the summands' radial split, as add did; the hand rule dropped them, and
+  crashed (`None + Mono`) on a random-gram stream without a derived init scale.
 - Certificate `sums` from the term in the core (2026-12-17): `GOp.decideSums` / `Scalar.summedSlots`
   (`Core/ScalarSums.lean`) from the op's prog plus a labelling trailer (feature labels, whole-axis selections, each
   input's label per logical axis, checked against its input node) and the declared lookup encodings (`enc` now in
@@ -3048,6 +3054,18 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `Serves.lower`). `equicorrelated_sum`'s upper bound is now unconditional (`Kv + K² max c 0`); its lower bound keeps
   `0 ≤ c ≤ v`. Its 73 lower rows state alignment, gradient independence or attainment rather than the premise by name:
   covered in content, checked per read next.
+- `first_step` from the adjoint, increment 3 (2026-12-17): `linear_step` reads a product of two constants-times-inputs of
+  different inputs whose adjoints are the seed times the other factor; `step_constants.product_rule` is the one forward
+  and backward second-moment product (claims MUL_FORWARD / MUL_BACKWARD), constants folded in by `signed`. mul loses its
+  override (allowlist 25 -> 24); x*x (refused upstream by the dependence check), a constant on a factor whose gradient flows, a parameter or draw factor and broadcast operands refuse.
+  expand/reshape stay: their Move rules need the entry-map reading (todo R10).
+  (add, sub, neg, the residual's `x + f b`); `step_constants.combination` is the one forward sum. Uses, kurtosis and
+  flags read the summands as independent; the second moments along fixed axes, RMS and cosines (the backward radial
+  split) only where every live pair's product is odd under a certified flip (`measurable.uncorrelated_inputs`), else
+  they stay not derived, as the old residual had them. One tensor under two inputs is refused. A coefficient's growth is
+  a `Mono` (the multiplier's, a Const's stated scale), None where not stated. add and residual lose their overrides
+  (allowlist 27 -> 25); lerp keeps its (a trained weight, not a constant). Fixes a `None + Mono` crash of the
+  hand rules on a random-gram stream without a derived init scale.
 - Certificate `odd` from the term in the core (2026-12-17): `GOp.decideOdd` / `Scalar.oddSlots`
   (`Core/ScalarParity.lean`: `Interval.Parity`'s calculus over the prog, `zero` added to it with its proof, functions
   from `parityOps`; `Activation.odd` is now the core's parity of its program); `mem_oddSlots_some` / `_none`,

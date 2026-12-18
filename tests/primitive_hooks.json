@@ -47,7 +47,7 @@
     "exact_quantities": ["expand", "offset", "reshape"],
     "exactly_scale_free": ["norm"],
     "exchangeable_inputs": ["add", "concat", "contract", "mul"],
-    "first_step": ["act", "add", "attend", "bias", "concat", "contract", "dropout", "expand", "feature_reduce", "feature_softmax", "gain", "hyper_residual", "keymask", "lerp", "linear", "mix", "mul", "norm", "offset", "pool", "reshape", "residual", "rope", "shortconv", "sink_softmax", "sinkhorn", "softmax"],
+    "first_step": ["act", "attend", "bias", "concat", "contract", "dropout", "expand", "feature_reduce", "feature_softmax", "gain", "hyper_residual", "keymask", "lerp", "linear", "mix", "norm", "offset", "pool", "reshape", "rope", "shortconv", "sink_softmax", "sinkhorn", "softmax"],
     "first_step_excluded": ["delta_rule", "depth_push", "depth_read", "depth_stack", "feature_softmax", "grouped", "position_reduce", "route", "scan", "score_bias", "spatial_pool", "spatial_transform", "unfold"],
     "first_step_profile": ["attend", "concat", "linear", "norm", "reshape", "rope"],
     "first_step_reads_along": ["hyper_residual", "mix"],

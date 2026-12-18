@@ -51,10 +51,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     real-arithmetic claim.
   - Row witness gap: sink_softmax's shift maxes the row with a sink (max(rowmax, sink)), so its masked-entry zeros
     are no longer certified; a witness for a max with an extra operand would restore them.
-  - `first_step` from the adjoint (`defn/linear_step.py`, increment 1: stream, stream_map, stop_gradient, zero, scale).
-    Next: add/residual/lerp (sums of c × input: the correlation-aware forward sum, seed fanned out per input),
-    mul/gain/offset (adjoint "other input × seed": the second-moment product rule), dropout (mask law), expand/
-    reshape (Move adjoints: profiles and positions), act (slope), bias/linear/norm (Param adjoints: `GradientLaw`).
+  - `first_step` from the adjoint (`defn/linear_step.py`, increments 1-3: stream, stream_map, stop_gradient, zero,
+    scale, add, residual, mul). Next: lerp (its weight is a trained parameter, not a constant:
+    `step_constants.combination` needs a weighted-sum law over the parameter's init draw), gain/offset (a parameter
+    factor), dropout (mask law),
+    act (slope), bias/linear/norm (Param adjoints: `GradientLaw`). expand/reshape need, starting with the bijective
+    regroup: (1) a Move reading of the term as an entry map (position and feature parts, by multiplicity); (2) one
+    gather rule that expand's covariance sum and reshape's profile scatter instantiate; (3) multiplicity-based
+    coherent/bounded and projected-radial laws in place of `sources`/dims reads; (4) position `Uses` restriction on
+    the term's lead labels. mul with a broadcast operand (a singleton batch/position axis `pointwise.inputs` wraps in a
+    `Move`) now refuses: it needs the Move reading (1); the hand rule read the broadcast factor's uses as if unrepeated.
   - `concat` (two unplaced position labels) and `linear` (grouped conv) keep their hand `constants`: their terms are
     refused.
   - **Term value semantics (lead sms0kc; groups 1-2 landed, build against this).** `Core/TermEval.lean`: `Valued` = `Term` + per-node `Val` (leaf source
