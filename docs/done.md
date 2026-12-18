@@ -3129,6 +3129,14 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   a zero table divisor no longer preserves a hidden zero, a nonfinite multiplier no longer keeps masked −∞, sink
   softmax may underflow every ordinary weight, concatenated rows separate key from query joins, a negative-axis
   integer key pick consumes the key axis. Leftovers: todo O13.
+- Certificate `joint` from the term in the core (2026-12-18): `Valued.jointAt` asks the slice parity with every op
+  input flipped along an output label (`Target.inputs`), two or more inputs each carrying it once; `mem_joint`.
+  `measurable.joint_carries` and the `joint=` emission are deleted (the core rejects the field). Differential over the
+  grid and defn corpus: 50 equal, 7 gained (broadcast adds, lerps: linear in the joint flip), 6 lost (a three-edge
+  `part` concat and depth_push's fold, outside `TermEval`); carries, overlap, product and passes unchanged on all 82
+  graphs; strict what-if identical to master (128 of 355). A half roll's even extent is a stated trust (symbolic on
+  the wire; `Rope.validate_shape`), and the slice trust lists name a block class a half-roll orbit, a regroup class a
+  digit preimage.
 - **Hooks family I: initialisation and projection laws from the term (2026-12-18).** 39 allowlist entries gone; a
   parameter's start, law and Gaussian projection read from its leaf (`default_start`, `laws.matrix` over the term).
   Fixes: a [1, −1] scale table now gives NETSOR `Outside` instead of `Combine((1.0,))`; `vector_like` reads the resolved
