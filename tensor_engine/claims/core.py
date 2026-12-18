@@ -16,7 +16,7 @@ from . import rests as premises_table
 
 F = Fraction
 
-PROBABILITY = """∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]"""
+PROBABILITY = """∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]"""
 
 # placeholders filled in from the claim: {c<term>_<input>} (exponent coefficients), {k_<name>} (constants, real),
 # {n_<name>} (integer constants, a natural-number literal)

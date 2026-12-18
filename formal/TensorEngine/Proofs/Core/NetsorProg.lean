@@ -58,18 +58,18 @@ theorem Expr.Below.mono {gb gb' vb vb' : ℕ} {sd sd' : Bool} (hg : gb ≤ gb') 
 
 
 
-variable (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ)
+variable (c : Cert) (p : Prog) (z : ℕ → Bool) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ)
 
 /-- The executed rows at the horizon. -/
-def Prog.exec (i : Fin n) : Fin (p.denote μ).K → ℝ := (p.denote μ).rows (p.denote μ).K n W i
+def Prog.exec (i : Fin n) : Fin (p.denote z μ).K → ℝ := (p.denote z μ).rows (p.denote z μ).K n W i
 
 /-- The executed moments at the horizon. -/
-def Prog.moments (b : Fin ((p.denote μ).K + 1)) : ℝ := (p.denote μ).moment (p.denote μ).K b n W
+def Prog.moments (b : Fin ((p.denote z μ).K + 1)) : ℝ := (p.denote z μ).moment (p.denote z μ).K b n W
 
 /-- Tensor `t`'s compiled value at coordinate `i` (its gradient's if `bw`), `0` if it has no row. -/
 def Prog.val (t : String) (bw : Bool) (i : Fin n) : ℝ :=
   match p.rows.find? fun r => r.tensor == t && r.backward == bw with
-  | some r => p.rowMap μ r.expr (p.moments μ W) (p.exec μ W i)
+  | some r => p.rowMap μ r.expr (p.moments z μ W) (p.exec z μ W i)
   | none => 0
 
 /-- Parameter `q`'s square matrix: its block of the draw, `0` if `q` is not a matrix. -/
@@ -77,15 +77,18 @@ def Prog.square (q : String) (i j : Fin n) : ℝ :=
   if h : q ∈ p.mats ∧ p.mats.idxOf q < p.matrices μ then W (⟨p.mats.idxOf q, h.2⟩, i, j) else 0
 
 /-- Parameter `q`'s initial vector (an input layer's selected column or a drawn bias), `0` if `q` has none. -/
-def Prog.vector (q : String) (i : Fin n) : ℝ := if q ∈ p.vecs then coord (p.exec μ W i) (p.vecs.idxOf q) else 0
+def Prog.vector (q : String) (i : Fin n) : ℝ := if q ∈ p.vecs then coord (p.exec z μ W i) (p.vecs.idxOf q) else 0
 
 /-- The readout's rows. -/
-def Prog.readRows (r : Fin μ.dOut) (i : Fin n) : ℝ := coord (p.exec μ W i) (p.vecs.length + r)
+def Prog.readRows (r : Fin μ.dOut) (i : Fin n) : ℝ := coord (p.exec z μ W i) (p.vecs.length + r)
 
 /-- A zero initial vector's row is 0: its matrix applied to 0. -/
-theorem Prog.exec_zero {a : ℕ} (hz : p.zeroVec a = true) (i : Fin n) : coord (p.exec μ W i) a = 0 := by
-  have ha : a < p.vecs.length + μ.dOut := (p.zeroVec_lt hz).trans_le (Nat.le_add_right _ _)
-  refine ((p.tape μ.dOut).row_gvar μ W (p.stage_zero μ.dOut ha hz) trivial (by simp only [Prog.tape]; omega) i).trans ?_
+theorem Prog.exec_zero {z : ℕ → Bool} {a : ℕ} (ha : a < p.vecs.length + μ.dOut) (hz : z a = true) (i : Fin n) :
+    coord (p.exec z μ W i) a = 0 := by
+  have hm : p.mats.length + a < (p.tape z μ.dOut).mats + 1 := by
+    simp only [Prog.tape]
+    omega
+  refine ((p.tape z μ.dOut).row_gvar μ W (p.stage_zero μ.dOut ha hz) trivial hm i).trans ?_
   simp [Tape.ev, Term.eval, Ops.linear, Ops.dot, Ops.sumFin_eq_sum]
 
 /-- The exponent at x* of op `g`'s weight scale (`gauge`), 0 where it is undefined. -/
@@ -98,7 +101,7 @@ def Prog.weight (n : ℕ) (g : GOp) (q : String) : ℝ := μ.κ (p.params.idxOf 
 def sizeAt (g : GOp) (key : String) : ℚ := (size c g key).toOption.getD (-1)
 
 /-- The readout at weight scale `w` reading `t`: its outputs y = `Ops.linear` of its rows. -/
-def Prog.readoutAt (w : ℝ) (t : String) : Fin μ.dOut → ℝ := Ops.linear w (p.readRows μ W) (p.val μ W t false)
+def Prog.readoutAt (w : ℝ) (t : String) : Fin μ.dOut → ℝ := Ops.linear w (p.readRows z μ W) (p.val z μ W t false)
 
 
 /-- The readout of a compiled program: its op and parameter. -/
@@ -166,11 +169,11 @@ theorem Prog.Wf.good {p : Prog} (hw : p.Wf) (hpl : p.plain = true) : p.Good wher
   plain := hpl
 
 /-- The row map `e` at coordinate `i` of the executed program. -/
-def Prog.ev (e : Expr) (i : Fin n) : ℝ := p.rowMap μ e (p.moments μ W) (p.exec μ W i)
+def Prog.ev (e : Expr) (i : Fin n) : ℝ := p.rowMap μ e (p.moments z μ W) (p.exec z μ W i)
 
 /-- A row is its init view's (`Expr.init`): the zero vectors' rows are 0. -/
-theorem Prog.ev_init (e : Expr) (i : Fin n) : p.ev μ W (e.init p.zeroVec) i = p.ev μ W e i :=
-  Prog.rowMap_init μ (fun _ ha => p.exec_zero μ W ha i) e
+theorem Prog.ev_init (e : Expr) (i : Fin n) : p.ev p.zeroVec μ W (e.init p.zeroVec) i = p.ev p.zeroVec μ W e i :=
+  Prog.rowMap_init μ (fun _ ha => p.exec_zero μ W ((p.zeroVec_lt ha).trans_le (Nat.le_add_right _ _)) ha i) e
 
 /-- A row below instruction `k` lowers to a term below its stage. -/
 theorem Prog.lower_below_gStage (p : Prog) (μ : Model) {k : ℕ} {e : Expr}
@@ -192,14 +195,14 @@ theorem Prog.lower_below_gStage (p : Prog) (μ : Model) {k : ℕ} {e : Expr}
     rw [ite_eq_right (by omega)]
     omega
 
-theorem Prog.ev_g (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (hg : p.Wf) {k m sc : ℕ}
+theorem Prog.ev_g (p : Prog) {z : ℕ → Bool} (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (hg : p.Wf) {k m sc : ℕ}
     {e : Expr} (hk : p.instrs[k]? = some (Instr.mk m (decide (p.forward ≤ k)) sc e false)) (hm : m < p.matrices μ)
     (hb : e.Below k p.vecs.length (decide (p.forward ≤ k))) (i : Fin n) :
-    p.ev μ W (.g k) i =
-      if p.forward ≤ k then Ops.linearT (μ.κ sc * (1 / Real.sqrt n)) (blk W ⟨m, hm⟩) (fun j => p.ev μ W e j) i
-      else Ops.linear (μ.κ sc * (1 / Real.sqrt n)) (blk W ⟨m, hm⟩) (fun j => p.ev μ W e j) i := by
+    p.ev z μ W (.g k) i =
+      if p.forward ≤ k then Ops.linearT (μ.κ sc * (1 / Real.sqrt n)) (blk W ⟨m, hm⟩) (fun j => p.ev z μ W e j) i
+      else Ops.linear (μ.κ sc * (1 / Real.sqrt n)) (blk W ⟨m, hm⟩) (fun j => p.ev z μ W e j) i := by
   have hb' := Prog.lower_below_gStage p μ (k := k) hb
-  have h := (p.tape μ.dOut).row_gvar μ W (p.stage_gvar μ hg.fwd hk rfl) hb' hm i
+  have h := (p.tape z μ.dOut).row_gvar μ W (p.stage_gvar μ hg.fwd hk rfl) hb' hm i
   refine h.trans ?_
   by_cases hF : p.forward ≤ k
   · simp only [hF, decide_true, ite_true]
@@ -208,10 +211,10 @@ theorem Prog.ev_g (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n �
     rfl
 
 /-- A moment instruction's value: the mean over the width of its input row. -/
-theorem Prog.ev_mom (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (hg : p.Wf) {b : ℕ} {e : Expr}
+theorem Prog.ev_mom (p : Prog) {z : ℕ → Bool} (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (hg : p.Wf) {b : ℕ} {e : Expr}
     (hb : p.instrs[b]? = some (Instr.moment e)) (hbe : e.Below b p.vecs.length (decide (p.forward ≤ b))) (i : Fin n) :
-    p.ev μ W (.mom b) i = (∑ j, p.ev μ W e j) / n :=
-  (p.tape μ.dOut).mom_at μ W (p.stage_mom μ hg.fwd hb rfl) (Prog.lower_below_gStage p μ hbe)
+    p.ev z μ W (.mom b) i = (∑ j, p.ev z μ W e j) / n :=
+  (p.tape z μ.dOut).mom_at μ W (p.stage_mom μ hg.fwd hb rfl) (Prog.lower_below_gStage p μ hbe)
 
 theorem find_rows (l : List (String × Expr)) (b : Bool) (t : String) :
     (l.map fun (u, e) => Row.mk u b e).find? (fun r => r.tensor == t && r.backward == b) =
@@ -249,29 +252,29 @@ theorem any_rows (l : List (String × Expr)) (b : Bool) (t : String) :
       simp [List.lookup, h1, h2, ih]
 
 
-theorem Prog.ev_add (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (a b : Expr) (i : Fin n) :
-    p.ev μ W (.add a b) i = p.ev μ W a i + p.ev μ W b i := rfl
+theorem Prog.ev_add (p : Prog) {z : ℕ → Bool} (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (a b : Expr) (i : Fin n) :
+    p.ev z μ W (.add a b) i = p.ev z μ W a i + p.ev z μ W b i := rfl
 
-theorem Prog.ev_mulc (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (q : ℕ) (e : Expr)
-    (i : Fin n) : p.ev μ W (.mul (.c q) e) i = μ.κ q * p.ev μ W e i := rfl
+theorem Prog.ev_mulc (p : Prog) {z : ℕ → Bool} (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (q : ℕ) (e : Expr)
+    (i : Fin n) : p.ev z μ W (.mul (.c q) e) i = μ.κ q * p.ev z μ W e i := rfl
 
-theorem Prog.ev_mul (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (a b : Expr) (i : Fin n) :
-    p.ev μ W (.mul a b) i = p.ev μ W a i * p.ev μ W b i := rfl
+theorem Prog.ev_mul (p : Prog) {z : ℕ → Bool} (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (a b : Expr) (i : Fin n) :
+    p.ev z μ W (.mul a b) i = p.ev z μ W a i * p.ev z μ W b i := rfl
 
-theorem Prog.ev_act (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (k : Kernel) (e : Expr)
-    (i : Fin n) : p.ev μ W (.act k e) i = k.fn (p.ev μ W e i) := rfl
+theorem Prog.ev_act (p : Prog) {z : ℕ → Bool} (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (k : Kernel) (e : Expr)
+    (i : Fin n) : p.ev z μ W (.act k e) i = k.fn (p.ev z μ W e i) := rfl
 
-theorem Prog.ev_vjp (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (k : Kernel) (d x : Expr)
-    (i : Fin n) : p.ev μ W (.vjp k d x) i = k.vjp (p.ev μ W d i) (p.ev μ W x i) := rfl
+theorem Prog.ev_vjp (p : Prog) {z : ℕ → Bool} (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (k : Kernel) (d x : Expr)
+    (i : Fin n) : p.ev z μ W (.vjp k d x) i = k.vjp (p.ev z μ W d i) (p.ev z μ W x i) := rfl
 
-theorem Prog.ev_v (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (j : ℕ) (i : Fin n) :
-    p.ev μ W (.v j) i = coord (p.exec μ W i) j := rfl
+theorem Prog.ev_v (p : Prog) {z : ℕ → Bool} (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (j : ℕ) (i : Fin n) :
+    p.ev z μ W (.v j) i = coord (p.exec z μ W i) j := rfl
 
 
-theorem Prog.moment_y (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (hg : p.Wf) {r' : ℕ}
+theorem Prog.moment_y (p : Prog) {z : ℕ → Bool} (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (hg : p.Wf) {r' : ℕ}
     (hr' : r' < μ.dOut) :
-    coord (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).moment (p.denote μ).K b n W) (p.yStage μ.dOut r') =
-      (∑ j, p.readRows μ W ⟨r', hr'⟩ j * p.ev μ W p.readout j) / n := by
+    coord (fun b : Fin ((p.denote z μ).K + 1) => (p.denote z μ).moment (p.denote z μ).K b n W) (p.yStage μ.dOut r') =
+      (∑ j, p.readRows z μ W ⟨r', hr'⟩ j * p.ev z μ W p.readout j) / n := by
   have hb : (Term.mul (.row (p.vecs.length + r')) (p.lower μ.dOut p.readout)).Below μ.dOut 1 (p.yStage μ.dOut r') := by
     refine ⟨?_, Prog.lower_below p μ ?_ ?_ (fun h => by cases h) _ hg.readout⟩
     · show p.vecs.length + r' < p.yStage μ.dOut r'
@@ -283,7 +286,7 @@ theorem Prog.moment_y (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ)
       omega
     · unfold Prog.yStage
       omega
-  exact (p.tape μ.dOut).mom_at μ W (p.stage_y μ hr' hg.fwd) hb
+  exact (p.tape z μ.dOut).mom_at μ W (p.stage_y μ hr' hg.fwd) hb
 
 theorem sizeAt_ok (c : Cert) (g : GOp) (key : String) {a : Rat} (h : size c g key = .ok a) : sizeAt c g key = a := by
   unfold sizeAt
@@ -296,10 +299,13 @@ theorem gaugeAt_ok (c : Cert) (g : GOp) (q : String) {a : Rat} (h : gauge c g q 
   rfl
 
 
-/-- A bias of the readout's output (its term adds a parameter leaf to it) with a zero init law: the readout's own bias,
-    which `compile` leaves out. -/
-def ZeroBias (g g₀ : GOp) : Prop :=
-  (termOf g).any Valued.addsLeaf = true ∧ g.ins = [g₀.out] ∧ Protocol.str g.fields "law" "-" = "zero"
+/-- A bias of the readout's output (its term adds a parameter leaf to it, `Valued.addsLeaf`) with a zero init law and
+    no factor: the readout's own bias,
+    which `compile` leaves out of the forward rows and, where the loss reads it, records as `p.rbias`. -/
+def ZeroBias (c : Cert) (p : Prog) (D : String) (g g₀ : GOp) : Prop :=
+  (termOf g).any (fun t => Valued.addsLeaf t (axOf c g D t)) = true ∧ g.ins = [g₀.out] ∧
+    Protocol.str g.fields "law" "-" = "zero" ∧ g.factor = none ∧
+    (g.loss = true → ∃ q, g.param = some q ∧ p.rbias = some q)
 
 /-- Op `g` is a plain forward op: no stream, mapped, split or unit op and no stopped gradient. -/
 def Guarded (g : GOp) : Prop :=

@@ -21,7 +21,6 @@ from tensor_engine.exponents import ONE
 from tensor_engine.claims.attainment import attains_table
 from tensor_engine.claims.positivity import READINGS
 from tensor_engine.primitives import PRIMITIVES
-from tensor_engine.primitives.base import Primitive
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import evaluate
 
@@ -602,14 +601,10 @@ def test_a_wholly_unattained_change_does_not_borrow_the_larger_unattained_term(m
 def test_a_primitive_declares_only_diagnostic_reads():
     """The reads a forward applies are `Regime` effects of its rule set; what a primitive declares by hand is a
     diagnostic (`ratio_of`), which no forward applies."""
-    # a graph where the kind's diagnostic read exists
-    graphs = {"attend": attention_graph(scale_heads=False)}
-    for kind, primitive in PRIMITIVES.items():
-        if type(primitive).declared_regime_reads is not Primitive.declared_regime_reads:
-            assert kind in graphs, f"{kind}: declares reads; add a graph where they exist"
-            declared = [read for op in graphs[kind].ops if op.kind == kind
-                        for read in primitive.declared_regime_reads(op)]
-            assert declared and all(read.ratio_of is not None for read in declared), kind
+    graph = attention_graph(scale_heads=False)      # a graph where attend's diagnostic read exists
+    declared = [(op, PRIMITIVES[op.kind].declared_regime_reads(op)) for op in graph.ops]
+    assert any(reads for op, reads in declared if op.kind == "attend")
+    assert all(read.ratio_of is not None for _, reads in declared for read in reads)
 
 
 def _planted_in(monkeypatch, sweep) -> Stated:

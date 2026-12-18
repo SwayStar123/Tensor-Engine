@@ -1635,13 +1635,8 @@ def test_the_norm_carry_follows_the_normed_axis_and_declines_where_dims_repeat()
     assert _normed_axes(lambda g, d: Reduction.of(g, (d,), "ln", None, groups=2), lambda d, h: (h, d)) is None
 
 
-def test_the_overlap_carry_is_declared_by_the_allow_list_only():
-    """Exactly these primitives define `Primitive.overlap_carry`; every other one (residuals, the normalised one
-    included, expand, mix, scale, bias, rotary, dropout, routing, ...) refuses by default (grouped maps, pools and
-    unfolds inherit a definition that refuses them: a group of matrices, entries not kept). A plain sum (`add`) is
-    carried by the default, from its term."""
-    allowed = {"act", "attend", "contract", "linear", "norm", "reshape", "softmax", "stop_gradient"}
-    assert {p.kind for p in primitives.PRIMITIVES.values() if "overlap_carry" in vars(type(p))} == allowed
+def test_overlap_carries_only_position_preserving_sums():
+    # test_primitive_hooks guards the absence of overrides; here check the theorem domain.
     from tensor_engine.overlap import Carry, Role
     g = _stream_graph(normalized=False)
     summed = g.add(g.tensors["res"], g.tensors["res"], "twice").producer

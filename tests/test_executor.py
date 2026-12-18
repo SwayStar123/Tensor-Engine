@@ -990,7 +990,7 @@ def test_a_residual_refuses_operands_one_holding_pairs_the_other_lacks(stream_fr
 
 def test_chained_key_slices_keep_the_key_axis():
     """A slice of the keys keeps the key axis of scores laid out (batch, queries, keys): forty in a row read it in one
-    walk each (`laid_out_pairwise` follows `Primitive.pairwise_key_inputs`, not the gated `key_inputs`)."""
+    walk each (`laid_out_pairwise` follows `Primitive.key_inputs`)."""
     g = Graph()
     f, d = g.dim("f"), g.dim("d", width=1)
     copies = g.expand(g.input("x", f, encoding="dense"), (f, d), "copies", new=(1,))
@@ -998,6 +998,17 @@ def test_chained_key_slices_keep_the_key_axis():
     for k in range(40):
         t = g.slice(t, t.dims, f"keys{k}", position_index=(2, slice(0, None)))
     assert key_axis(t) is True
+
+
+def test_an_integer_pick_at_a_negative_key_axis_consumes_it():
+    """Base compared the pick's axis with 2 only, so axis -2 of (batch, queries, keys, f) kept the key axis."""
+    g = Graph()
+    f, d = g.dim("f"), g.dim("d", width=1)
+    copies = g.expand(g.input("x", f, encoding="dense"), (f, d), "copies", new=(1,))
+    scores = g.contract(copies, copies, d, "scores")
+    for name, axis in (("key", 2), ("last_key", -2)):
+        pick = g.slice(scores, (f,), name, position_index=(axis, 0)).producer
+        assert of(pick).key_consumed(pick) == (0,)
 
 
 def _residual_run(branch_shape: tuple[int, ...], stream_shape: tuple[int, ...] = (2, 2, 2, 5),

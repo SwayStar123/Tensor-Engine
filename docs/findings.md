@@ -738,6 +738,8 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Which propagation fallbacks real graphs reach](findings_log.md#2026-12-18--which-propagation-fallbacks-real-graphs-reach)
+- [No coefficient moved with the propagation iteration's path on the goldens (observed, not proved)](findings_log.md#2026-12-17--no-coefficient-moved-with-the-propagation-iterations-path-on-the-goldens-observed-not-proved)
 - [A sum's CLT term needs its terms not anticorrelated (fixed)](findings_log.md#2026-12-16--a-sums-clt-term-needs-its-terms-not-anticorrelated-fixed)
 - [An exactly cancelling sum was read under a noncancellation premise](findings_log.md#2026-12-16--an-exactly-cancelling-sum-was-read-under-a-noncancellation-premise)
 - [Non-lazy premises on readout_stack hold only past a width-growing horizon (open); step-1 gradient rows two-sided](findings_log.md#2026-12-16--non-lazy-premises-on-readout_stack-hold-only-past-a-width-growing-horizon-open-step-1-gradient-rows-two-sided)

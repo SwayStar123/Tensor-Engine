@@ -26,6 +26,8 @@ def machine_epsilon(ctx):
 
 
 def _function(t):
+    # A family member (`fn@value`) is sent by its family's name: a core table keyed by name (`ScalarParity.fnParity`)
+    # must list no family.
     name = t.fn.partition("@")[0]
     if name in _KERNELS and ACTIVATIONS[name].torch is not _KERNELS[name]:
         return "?"
@@ -346,9 +348,24 @@ def _guard(op, defn, z):
 
 
 def guarded(op, defn) -> str:
-    """The op's exact program and key visibility: a certificate op line's `prog` (`Core/ScalarApi.lean` `guarded`)."""
+    """The op's exact program, key visibility and labelling: a certificate op line's `prog` (`Core/ScalarApi.lean`
+    `guarded`)."""
     _, wire, visibility = _guarded(op, defn, "exact")
-    return f"{wire} {visibility}"
+    return f"{wire} {visibility} {_labelling(op, defn)}"
+
+
+def _labelling(op, defn) -> str:
+    """Its feature labels, its selections keeping the whole axis (node numbers) and, per input, the label at each
+    logical axis (`Scalar.Labelling`); none for an input read through storage or packed labels (`reads.slots`)."""
+    from .reads import feature_labels
+    nodes, _, ids = program(op, defn)     # numbered as `_guarded`'s wire: by first occurrence in node order
+    features = _list(i for lab, i in ids.items() if lab.sort == term.FEATURE)
+    whole = _list(j for j, t in enumerate(nodes) if isinstance(t, term.Sel) and t.every)
+    leaves = {t.index: t for t in nodes if isinstance(t, term.Input)}
+    axes = [feature_labels(op.inputs[k], leaves[k].labels)
+            if k in leaves and not any(l.sort == term.STORAGE or l.packed for l in leaves[k].labels) else []
+            for k in range(len(op.inputs))]
+    return " ".join([features, whole, *(_list(ids[lab] for lab in ax) for ax in axes)])
 
 
 @dataclass(frozen=True)

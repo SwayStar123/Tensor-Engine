@@ -24,6 +24,7 @@ from tensor_engine.claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGH
 from tensor_engine.claims.core import PROBABILITY_WEIGHTS
 from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal,
                                   UnsupportedMeasurementError)
+from tensor_engine.defn import pointwise, term
 from tensor_engine.exponents import ONE
 from tensor_engine.primitives import PRIMITIVES, base, of
 from tensor_engine.primitives import reshape as reshape_module
@@ -49,10 +50,12 @@ from tensor_engine.tp import series
 from tensor_engine.tp.series import Series
 from tensor_engine.validate import UPPER, Check, Deviation, GradientPass, Use, UserModule, _ModuleRecorder
 from tests.first_step_mhc_cases import BASE as MHC_BASE
-from tests.plants import Plant, guards
+from tests.plants import Plant, calls, guards
 from tests.plants.refusals_6 import mlp_derivation
 from tests.plants.validate import AT
-from tests.step_constants_cases import TWO_HEADS_BASE, two_heads
+from tests.plants.refusals_2 import stack_ops
+from tests.step_constants_cases import (TWO_HEADS_BASE, test_first_step_runs_through_attention_layer_norm_and_an_activation,
+                                        two_heads)
 from tests.test_bounds_rank import AUTO_MUON, FEEDS, _fed, _measured
 from tests.test_crossovers import _coverage as coverage_crossover
 from tests.test_frontend_moe import TOKENS as MOE_TOKENS, _Selection as Selection, _trace as moe_trace
@@ -836,10 +839,70 @@ def _derived_scale(table=None, excluded=None):
             factor=lambda _: 2.0)))
 
 
+def _derived_product(constant=None):
+    """`Primitive.first_step` of a mul op, derived from its term; ``constant``: a number on its first factor, which a
+    flowing gradient does not allow."""
+    g = Graph()
+    d = g.dim("d")
+    op = g.mul(g.input("a", d, encoding="dense"), g.input("b", d, encoding="dense"), "ab").producer
+    defn = of(op).defn(op)
+    if constant is not None:
+        first, second = defn.out.args
+        defn = replace(defn, out=term.co("mul", term.co("mul", term.Const((), constant), first), second))
+    with mock.patch.object(type(of(op)), "defn", lambda self, _: defn):
+        ctx = SimpleNamespace(size=lambda dim: 4, numel=lambda dims: 4 ** len(dims), factor=lambda _: 1.0)
+        return base.Primitive.first_step(of(op), op, [Stat(1.0), Stat(1.0)], None,
+                                         StepContext(ctx, batch=2, seq_len=3, tracked=frozenset()))
+
+
+@cache
+def _plain_residual():
+    """A plain residual's `Primitive.first_step` arguments, as the attention block's first step reads them."""
+    args = calls(base.Primitive, "first_step", test_first_step_runs_through_attention_layer_norm_and_an_activation)
+    return next(a for a, _ in args if a[1].kind == "residual")
+
+
+def _stub_step(out_of):
+    """`Primitive.first_step` at that residual with its term replaced by ``out_of(stream, branch)`` (a combination no
+    kind builds)."""
+    primitive, op, xs, y, sc = _plain_residual()
+    defn = term.Defn(out_of(*pointwise.inputs(op)), lambda inputs, w, ctx: inputs[0])
+    with mock.patch.object(type(primitive), "defn", lambda self, o: defn):
+        return base.Primitive.first_step(primitive, op, xs, y, sc)
+
+
+def _two_growths(split: bool):
+    """The stream and a branch of the multiplier's growth, or the stream under two growths."""
+    return _stub_step(lambda a, b: term.co("add", a, term.co("mul", a if split else b, term.Fac())))
+
+
+def _labelled(fn: str, broken: bool):
+    """``fn`` of the stream and branch, the branch's labels not the sum's where ``broken``."""
+    def out(a, b):
+        last = replace(b, labels=a.labels[:-1]) if broken else b
+        return term.Co(labels=a.labels, fn=fn, args=(last,) if fn == "neg" else (a, last))
+    return _stub_step(out)
+
+
+def _residual_step(normalized=False, same=False):
+    primitive, op, xs, y, sc = _plain_residual()
+    if normalized:
+        op = stack_ops()[0]
+    if same:
+        op = replace(op, inputs=(op.inputs[0], op.inputs[0]))
+    return base.Primitive.first_step(primitive, op, xs, y, sc)
+
+
 REST = {
     "tensor_engine.primitives.base:Primitive.first_step": (
         Plant(lambda: _derived_scale(table=[1.0, 2.0]), _derived_scale, raises=UnsupportedFirstStepError),
-        Plant(lambda: _derived_scale(excluded="stated"), _derived_scale, raises=UnsupportedFirstStepError)),
+        Plant(lambda: _derived_scale(excluded="stated"), _derived_scale, raises=UnsupportedFirstStepError),
+        Plant(lambda: _derived_product(2.0), _derived_product, raises=UnsupportedFirstStepError),
+        Plant(lambda: _two_growths(True), lambda: _two_growths(False), raises=UnsupportedFirstStepError),
+        *(Plant(lambda fn=fn: _labelled(fn, True), lambda fn=fn: _labelled(fn, False), raises=UnsupportedFirstStepError)
+          for fn in ("add", "sub", "neg")),
+        Plant(lambda: _residual_step(normalized=True), _residual_step, raises=UnsupportedFirstStepError),
+        Plant(lambda: _residual_step(same=True), _residual_step, raises=UnsupportedFirstStepError)),
     "tensor_engine.grades:Expression.grade": guards(lambda e: e.grade, (STATE,),
                                                     [(grades.Polynomial(STATE, (1, 3), 1),)], grades.GradeError),
     "tensor_engine.grades:Expression.powers_of": guards(lambda e, node: e.powers_of(node), (SIZE, STATE),
