@@ -248,30 +248,44 @@ def _broadcasts(op, defn):
 
 
 @fact
-def _pull(t):
-    """Pointwise sublanguage of diff.adjoint. Do not equate paths with different adjoint sums."""
-    match t:
-        case term.Slot():
-            return "g"
-        case term.Co(fn="add", args=(x, y)) if x.labels == y.labels == t.labels:
-            if (a := _pull(x)) and (b := _pull(y)):
-                return f"+ {a} {b}"
-        case diff.Differential(args=(x, c)) if set(x.labels) == set(t.labels) and set(c.labels) <= set(t.labels):
-            if value := _pull(x):
+def _pull_program(x, y):
+    """Pointwise VJP paths over the same seed and weight, once per DAG node. Reordering is not a sum."""
+    nodes, refs = [], {}
+    seed = weight = None
+    for t in term.walk(term.Ein((), (x, y))):
+        match t:
+            case term.Slot():
+                if seed is not None and seed is not t:
+                    return None
+                seed, node = t, "g"
+            case term.Co(fn="add", args=(a, b)) if a in refs and b in refs and a.labels == b.labels == t.labels:
+                node = f"+ {refs[a]} {refs[b]}"
+            case diff.Differential(args=(a, c)) if (
+                    a in refs and set(a.labels) == set(t.labels) and set(c.labels) <= set(t.labels)):
                 match c:
                     case term.Param():
-                        return f"* {value}"
+                        if weight is not None and weight is not c:
+                            return None
+                        weight, node = c, f"* {refs[a]}"
                     case term.Const(labels=(), value=1):
-                        return value
+                        refs[t] = refs[a]
+                        continue
                     case term.Const(labels=(), value=-1):
-                        return f"- {value}"
+                        node = f"- {refs[a]}"
+                    case _:
+                        continue
+            case _:
+                continue
+        refs[t] = len(nodes)
+        nodes.append(node)
+    if x in refs and y in refs:
+        return f"anchor {_list(nodes)} {refs[x]} {refs[y]}"
     return None
 
 
 def anchor(adjoints, i):
     """An adjoint with just the weighted path: use its scale for dJ g, not the whole J g."""
-    if x := _pull(adjoints[i]):
-        for j, adj in adjoints.items():
-            if j is not None and j != i and (y := _pull(adj)) and core._truth(_reply(f"anchor {x} {y}")):
-                return j
+    for j, adj in adjoints.items():
+        if j is not None and j != i and (wire := _pull_program(adjoints[i], adj)) and core._truth(_reply(wire)):
+            return j
     return i

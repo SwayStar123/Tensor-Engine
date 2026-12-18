@@ -23,15 +23,13 @@ def action : Parser Action := do
   | "t" => return .table (← nat) (← ids)
   | t => throw s!"unknown action {t}"
 
-def pull : Nat → Parser Pull
-  | 0 => throw "incomplete pullback"
-  | n+1 => do
-    match ← token with
-    | "g" => return .seed
-    | "-" => return .neg (← pull n)
-    | "+" => return .add (← pull n) (← pull n)
-    | "*" => return .weight (← pull n)
-    | t => throw s!"unknown coefficient {t}"
+def pull : Parser Pull := do
+  match ← token with
+  | "g" => return .seed
+  | "-" => return .neg (← nat)
+  | "+" => return .add (← nat) (← nat)
+  | "*" => return .weight (← nat)
+  | t => throw s!"unknown coefficient {t}"
 
 def run : Parser String := do
   let result ← match ← token with
@@ -42,8 +40,8 @@ def run : Parser String := do
         let ss := read st k
         " ".intercalate ((ss.length :: ss).map toString)))
     | "anchor" => do
-      let n := (← get).length
-      pure (toString (anchor (← pull n) (← pull n)))
+      let ns ← repeatP pull (← nat)
+      pure (toString (anchor ns (← nat) (← nat)))
     | "permute" => do
       let axis ← nat
       pure (toString ((← repeatP action (← nat)).all (allows axis)))

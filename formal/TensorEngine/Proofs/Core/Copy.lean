@@ -140,40 +140,46 @@ theorem permute_sound (axis : Nat) (π : A → A) (ops : List (Action × (A → 
 
 variable {R : Type} [CommRing R]
 
-def eval (g w : R) : Pull → R
+def evalNode (g w : R) (v : Nat → R) : Pull → R
   | .seed => g
-  | .neg x => -eval g w x
-  | .add x y => eval g w x + eval g w y
-  | .weight x => eval g w x * w
+  | .neg x => -v x
+  | .add x y => v x + v y
+  | .weight x => v x * w
 
-private theorem linear_sound {x : Pull} {a b : Int} (h : linear x = some (a,b)) (g w : R) :
-    eval g w x = g * (a + b * w) := by
-  induction x generalizing a b with
+def value (st : Array R) (i : Nat) := st[i]?.getD 0
+
+def eval (g w : R) (ns : List Pull) := ns.foldl (fun st n => st.push (evalNode g w (value st) n)) #[]
+
+private theorem linear_sound {st : Array Coeff} {g w : R} {v : Nat → R}
+    (ih : ∀ i a b, coeff st i = some (a,b) → v i = g * (a + b * w))
+    {n : Pull} {a b : Int} (h : linear st n = some (a,b)) :
+    evalNode g w v n = g * (a + b * w) := by
+  cases n with
   | seed =>
     simp [linear] at h
     obtain ⟨rfl, rfl⟩ := h
-    simp [eval]
-  | neg x ih =>
+    simp [evalNode]
+  | neg x =>
     obtain ⟨⟨c,d⟩, eq, e⟩ := Option.map_eq_some_iff.mp h
     simp at e
     obtain ⟨rfl, rfl⟩ := e
-    simp [eval, ih eq]
+    simp [evalNode, ih x c d eq]
     ring
-  | add x y ix iy =>
-    cases hx : linear x with
+  | add x y =>
+    cases hx : coeff st x with
     | none => simp [linear, hx] at h
     | some p =>
-      cases hy : linear y with
+      cases hy : coeff st y with
       | none => simp [linear, hx, hy] at h
       | some q =>
         obtain ⟨c,d⟩ := p
         obtain ⟨e,f⟩ := q
         simp [linear, hx, hy] at h
         obtain ⟨rfl, rfl⟩ := h
-        simp [eval, ix hx, iy hy]
+        simp [evalNode, ih x c d hx, ih y e f hy]
         ring
-  | weight x ih =>
-    cases hx : linear x with
+  | weight x =>
+    cases hx : coeff st x with
     | none => simp [linear, hx] at h
     | some p =>
       obtain ⟨c,d⟩ := p
@@ -181,19 +187,41 @@ private theorem linear_sound {x : Pull} {a b : Int} (h : linear x = some (a,b)) 
       · subst d
         simp [linear, hx] at h
         obtain ⟨rfl, rfl⟩ := h
-        simp [eval, ih hx, mul_assoc]
+        simp [evalNode, ih x c 0 hx, mul_assoc]
       · simp [linear, hx, hd] at h
+
+private theorem coefficients_sound (g w : R) (ns : List Pull) :
+    ∀ i a b, coeff (coefficients ns) i = some (a,b) → value (eval g w ns) i = g * (a + b * w) := by
+  induction ns using List.reverseRecOn with
+  | nil => simp [coeff, coefficients]
+  | append_singleton ns n ih =>
+    have size : (eval g w ns).size = (coefficients ns).size := by
+      clear ih
+      induction ns using List.reverseRecOn <;> simp_all [eval, coefficients]
+    intro i a b h
+    have cs : coefficients (ns ++ [n]) = (coefficients ns).push (linear (coefficients ns) n) := by
+      simp [coefficients]
+    have vs : eval g w (ns ++ [n]) = (eval g w ns).push (evalNode g w (value (eval g w ns)) n) := by
+      simp [eval]
+    rw [cs] at h
+    rw [vs]
+    by_cases e : i = (coefficients ns).size
+    · simp [coeff, e] at h
+      simpa [value, Array.getElem?_push, size, e] using linear_sound ih h
+    · apply (show value _ i = value (eval g w ns) i by simp [value, Array.getElem?_push, size, e]).trans
+      exact ih i a b (by simpa [coeff, Array.getElem?_push, e] using h)
 
 /-- The selected adjoint applied at δw is exactly the Jacobian variation
     times the original seed, up to sign. No cancellation premise is needed. -/
-theorem anchor_sound {x y : Pull} (h : anchor x y) (g w δ : R) :
-    eval g (w + δ) x - eval g w x = eval g δ y ∨
-    eval g (w + δ) x - eval g w x = -eval g δ y := by
+theorem anchor_sound {ns : List Pull} {x y : Nat} (h : anchor ns x y) (g w δ : R) :
+    value (eval g (w + δ) ns) x - value (eval g w ns) x = value (eval g δ ns) y ∨
+    value (eval g (w + δ) ns) x - value (eval g w ns) x = -value (eval g δ ns) y := by
   unfold anchor at h
   split at h
   · rename_i a b d hx hy
     simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
-    rw [linear_sound hx, linear_sound hx, linear_sound hy]
+    rw [coefficients_sound g _ ns x _ _ hx, coefficients_sound g w ns x _ _ hx,
+        coefficients_sound g δ ns y _ _ hy]
     rcases h.2 with rfl | rfl
     · left
       ring

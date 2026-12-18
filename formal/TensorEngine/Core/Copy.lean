@@ -45,25 +45,34 @@ def allows (axis : Nat) : Action → Bool
     multiplication by a broadcast weight. -/
 inductive Pull
   | seed
-  | neg (x : Pull)
-  | add (x y : Pull)
-  | weight (x : Pull)
+  | neg (x : Nat)
+  | add (x y : Nat)
+  | weight (x : Nat)
+
+abbrev Coeff := Option (Int × Int)
+
+def coeff (st : Array Coeff) (i : Nat) := st[i]?.getD none
 
 /-- Coefficients of g(a + bw), failing at a nonlinear weight dependence. -/
-def linear : Pull → Option (Int × Int)
+def linear (st : Array Coeff) : Pull → Coeff
   | .seed => some (1, 0)
-  | .neg x => (linear x).map fun (a, b) => (-a, -b)
+  | .neg x => (coeff st x).map fun (a, b) => (-a, -b)
   | .add x y => do
-    let (a, b) ← linear x
-    let (c, d) ← linear y
+    let (a, b) ← coeff st x
+    let (c, d) ← coeff st y
     return (a + c, b + d)
   | .weight x => do
-    let (a, b) ← linear x
+    let (a, b) ← coeff st x
     if b == 0 then some (0, a) else none
+
+def coefficients (ns : List Pull) :=
+  ns.foldl (fun st n => st.push (linear st n)) #[]
 
 /-- Can y's whole scale be used for x's weight variation? The direct
     summand in x need not have that scale. -/
-def anchor (x y : Pull) := match linear x, linear y with
+def anchor (ns : List Pull) (x y : Nat) :=
+  let st := coefficients ns
+  match coeff st x, coeff st y with
   | some (_, b), some (0, d) => b != 0 && (b == d || b == -d)
   | _, _ => false
 
