@@ -95,7 +95,7 @@ theorem paired_sound {X : Type} {axis root : Nat} {ns : List Node} (swap : Nat �
 theorem place_sound {total g : Nat} {parts : List (Nat × Nat)} {ranges : List (Nat × Nat)}
     (ok : place total parts g = some ranges) {i n k : Nat} (part : parts[i]? = some (k,n)) :
     let start := ((parts.take i).map Prod.snd).sum
-    k = g ∧ 0 < n ∧ ranges[i]? = some (start, start+n) ∧
+    total = (parts.map Prod.snd).sum ∧ k = g ∧ 0 < n ∧ ranges[i]? = some (start, start+n) ∧
       ∀ j, (∃ x, x < n ∧ start+x = j) ↔ start ≤ j ∧ j < start+n := by
   unfold place at ok
   dsimp only at ok
@@ -115,7 +115,7 @@ theorem place_sound {total g : Nat} {parts : List (Nat × Nat)} {ranges : List (
         | succ j =>
           simp only [List.getElem?_cons_succ] at hp
           simp [spans, ih j (a+p.2) hp, Nat.add_assoc]
-    refine ⟨v.1, v.2, by simpa using range parts i 0 part, fun j => ?_⟩
+    refine ⟨h.1.symm, v.1, v.2, by simpa using range parts i 0 part, fun j => ?_⟩
     constructor
     · rintro ⟨x,hx,he⟩
       omega
