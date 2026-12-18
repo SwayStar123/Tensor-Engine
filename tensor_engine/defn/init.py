@@ -22,55 +22,41 @@ def ask(wire):
     return core.ask("init.moment " + wire)
 
 
-@fact
-def projection(y):
-    """The executed contraction, including packed channels around a window."""
-    match y:
-        case t.Co(fn="mul", args=(product, t.Fac())):
-            while isinstance(product, t.Move) and isinstance(product.ix, t.Radix):
-                product, = product.args
-            match product:
-                case t.Ein(args=(t.Input() | t.Move(), t.Param())):
-                    p = structure.parameter(product)
-                    if p.matrix and set(summed(product)) == set(p.labels("in")):
-                        return p
-
-
 def dense(op):
     from ..primitives import of
     if op is not None and op.param is not None and not op.value_mapped:
-        p = projection(term_for(of(op), op).out)
-        if p is not None and isinstance(p.source, t.Input):
+        p = laws.matrix(op, term_for(of(op), op).out)
+        if p is not None and not p.window:
             return p
 
 
 def _same_gain(p, q):
     """Compare exact fan counts; equal labels suffice even before a base is declared."""
     def count(use):
-        sizes = [d.base_size for d in use.fans[0]]
+        sizes = [d.base_size for d in use.fan]
         return 1 if use.lookup else None if None in sizes else math.prod(sizes)
-    a, b = p.fans[0], q.fans[0]
+    a, b = p.fan, q.fan
     return (p.lookup == q.lookup and sorted(d.name for d in a) == sorted(d.name for d in b)
             or count(p) is not None and count(p) == count(q))
 
 
 def _project(op, p, bases):
     # A tied draw has the gain of its initialising use, not necessarily this use's.
-    if not isinstance(p.source, t.Input) or op.value_mapped or not sign_symmetric_draw(op) or not fresh_use(op):
+    if p.window or op.value_mapped or not sign_symmetric_draw(op) or not fresh_use(op):
         return None
     init = op.param.init_use
     if init is not None and init is not op:
         first = dense(init)
         if first is None or not _same_gain(first, p):
             return None
-    if p.lookup and p.fans[0] != op.inputs[p.source.index].dims:
+    if p.lookup and p.fan != op.inputs[0].dims:
         return None     # one selected coordinate, not one per member
-    x = Base(1., EXACT) if p.lookup else bases[p.source.index]
+    x = Base(1., EXACT) if p.lookup else bases[0]
     if x is None:
         return None
     # Mean commutes with the map only along axes on which the same weight acts.
-    kept = x.mean_over & set(op.output.dims) - {l.dim for l in p.weight.labels}
-    return x._replace(centred=frozenset(p.fans[1]), mean_over=kept)
+    kept = x.mean_over & set(op.output.dims) - {l.dim for l in structure.use(op).weight.labels}
+    return x._replace(centred=frozenset(p.out), mean_over=kept)
 
 
 def _sum(op, bases):
@@ -149,8 +135,8 @@ def _coindexed(v, z):
 def _pool(op, y, weights, values, slot, bases):
     """POOLED_BASE_LOWER on softmax windows. Concatenation counts the slots of every overlapping window."""
     from ..primitives.pool import LOGIT_SHARE, _shared_fresh_maps, tail_mean
-    from .rules import _softmax
-    soft = _softmax(weights)
+    from .rules import softmax_parts
+    soft = softmax_parts(weights)
     if not soft or soft[1] != slot or slot.sort != t.ENTRIES or y.groups != 1:
         return None
     if not _coindexed(values, soft[0]):
@@ -188,7 +174,7 @@ def _identity(y):
 def base_value(rule, op, y, bases, graph):
     if (i := _identity(y)) is not None:
         return bases[i]
-    if p := projection(y):
+    if p := laws.matrix(op, y):
         return _project(op, p, bases)
     if structure.plain_sum(y) and len(op.inputs) == 2 and len(y.args) == 2:
         return _sum(op, bases)
@@ -218,11 +204,11 @@ def base_value(rule, op, y, bases, graph):
 
 
 def _projection_rows(op, p, over, rows):
-    if not core.available() or not isinstance(p.source, t.Input) or op.value_mapped:
+    if not core.available() or p.window or op.value_mapped:
         return None
-    if p.lookup and p.fans[0] != op.inputs[p.source.index].dims:
+    if p.lookup and p.fan != op.inputs[0].dims:
         return None
-    if p.carried_members and len(over) > len(p.fans[1]):
+    if structure.use(op).carried_members and len(over) > len(p.out):
         return None     # entries in different members can have different conditional variances
     facts, y = rows.facts, op.output
     axes = range(len(y.dims) - len(over), len(y.dims))
@@ -232,14 +218,14 @@ def _projection_rows(op, p, over, rows):
     if ask(f"row {_list(axes)} {_list(sliced)} {int(fresh)} {int(p.lookup)} {int(padded)}") != "1":
         return None
     # Conditional on the input norm, independent slices concentrate over a growing row.
-    read = measurable.EVERY if p.lookup else rows.of(op.inputs[p.source.index], p.fans[0])
+    read = measurable.EVERY if p.lookup else rows.of(op.inputs[0], p.fan)
     return measurable.weakest(read, measurable.EVERY if provenance.count_grows(total_size(over)) else measurable.SOME)
 
 
 def init_rows(rule, op, y, over, rows):
     if (i := _identity(y)) is not None:
         return rows.of(op.inputs[i], over)
-    if p := projection(y):
+    if p := laws.matrix(op, y):
         return _projection_rows(op, p, over, rows)
     d = rows.d
     if structure.plain_sum(y):

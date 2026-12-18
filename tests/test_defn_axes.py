@@ -100,7 +100,7 @@ def test_shared_weight_counts_the_executed_contraction_not_the_storage():
     g = trace(Shared, inputs, (16, 32), {"x": "BF", "y": "BF"}, objective=CROSS_ENTROPY).graph
     gains = base_gains(g, {d.name: d.base_size for d in g.dims.values()})
     for op, x in zip((o for o in g.ops if o.param), inputs(Shared(16)), strict=True):
-        fan, = laws.matrix(op, of(op).defn(op)).fan
+        fan, = laws.matrix(op, of(op).defn(op).out).fan
         count, = (c for c in of(op).base_counts(op, g) if c.input == "fan_in")
         assert fan.base_size == count.base == x.shape[1]
         assert gains[op.output.name] == pytest.approx(x.shape[1] ** -0.5)

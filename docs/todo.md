@@ -840,6 +840,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Defn, send the adjoint's shape to the core); depth-read's mixture counts and `positions_law` still walk the depth
     stack (`defn/bases.py`): derive them from the mixture label; the DELTA rule reads stored fans, provenance executed
     ones; a window over one-hot ids keeps gain 1 though its executed fan is the kernel.
+    Family I's leftovers: generic code still reads kind attributes (`Projection.whole`: support, support_over, batched,
+    execution_transpose, embedding, parameter_map; `instruction`: embedding; `queries.carries`: norm's `over`): derive
+    them from the term or layout; `default_start`'s check against `Primitive.initial` is circular for gain, norm and
+    residual (both come from the kind).
     Family K leftovers: no `hidden_sound` relates `Hidden` (`Core/ScalarKeys.lean`) to the program semantics (`.scaled
     g`: source·c with `g.Valid c`; `.shifted`: source + c; `.sum`; `.reduced` over the physical key axis; feature motion
     keeps entries), nor does `CorrectKeys` state the action; `addition_sound` covers 2 parts, the API n.

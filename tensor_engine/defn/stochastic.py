@@ -4,9 +4,8 @@ from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import total_size
 from ..primitives.base import fresh_use, sign_symmetric_draw
-from . import init, laws, structure, term
+from . import init, laws, queries, structure
 from .memo import dependent
-from .rules import _broadcast_parameter
 from .scalar import _list
 
 
@@ -50,7 +49,7 @@ def _project(rule, op, p, source, sweep):
     carried = {link["out"]: link["in"] for link in links if "out" in link and "param" not in link}
     parity = provenance.without_sources(out.parity[x.name], out.pretrained)
     summed = provenance.summed_parity(parity, out)
-    fan = total_size(p.fans[0])
+    fan = total_size(p.fan)
 
     def axis(k):
         if k not in carried:
@@ -59,7 +58,7 @@ def _project(rule, op, p, source, sweep):
         correlated = provenance.correlated(x, summed, shared, out)
         return f"1 {int(dims[k].size.le(fan))} {int(correlated)}"
 
-    grows = provenance.grows(p.fans[0])
+    grows = provenance.grows(p.fan)
     axes = _list(axis(k) for k in range(len(dims)))
     norm, mask = init.ask(f"projection {int(p.lookup)} {int(grows)} {axes}").split(":")
     along = tuple(k for k, bit in enumerate(mask) if bit == "1")
@@ -81,18 +80,17 @@ def _common_scale(op, r):
     producer = x.producer
     p = init.dense(producer)
     return (p is not None and sign_symmetric_draw(producer) and fresh_use(producer)
-            and all(x.dims.count(d) == 1 and d in p.fans[1] for d in r.dims))
+            and all(x.dims.count(d) == 1 and d in p.out for d in r.dims))
 
 
 def reads(rule, op, y, ins, sweep):
-    if p := init.projection(y):
+    if p := laws.matrix(op, y):
         return _project(rule, op, p, ins[0], sweep)
     carried = rule.carried(op)
     read = lineage.merged(lineage.onto(l, x.dims, op.output.dims) if x in carried
                           else lineage.spread(l, op.output.dims) for x, l in zip(op.inputs, ins))
-    match y:
-        case term.Co(fn="add", args=(term.Input(), w)) if _broadcast_parameter(w):
-            return _shift(op, read, sweep)
+    if queries.shift(y) is not None:
+        return _shift(op, read, sweep)
     if r := laws.radial(y):
         if not core.available():
             return lineage.coupled(read, lineage.Coupling.CENTRED)

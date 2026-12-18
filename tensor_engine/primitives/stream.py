@@ -5,7 +5,6 @@ import math
 
 from ..exponents import Mono
 from ..graph import Graph, Tensor
-from ..netsor import Identity
 from ..defn import pointwise, term
 from ..defn import rules as exponents
 from .base import Dependence, Primitive, Sums, rescaled
@@ -92,9 +91,6 @@ class Stream(Primitive):
 
     def capture_law(self, op, laws, scales):
         return laws[0]  # the blocks' writes join at `capture.input_laws`
-
-    def netsor(self, op, ctx):
-        return Identity()
 
     def stream_depth(self, op):
         return op.attrs["depth"]

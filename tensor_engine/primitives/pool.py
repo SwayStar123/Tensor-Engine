@@ -104,7 +104,7 @@ def _fresh_map(t: Tensor):
     p = dense(op)
     if p is None or p.lookup or op.param.tied or not sign_symmetric_draw(op):
         return None
-    return op if p.fans[0] == op.inputs[0].dims else None
+    return op if p.fan == op.inputs[0].dims else None
 
 
 def _shared_fresh_maps(op):

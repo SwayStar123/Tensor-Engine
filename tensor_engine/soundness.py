@@ -1457,22 +1457,6 @@ def check_noise_channel(site: Site):
         refute(site, "noise_channel", "the output depends on the random state")]
 
 
-def check_constant_param(site: Site):
-    """`Primitive.constant_param`: a parameter not zero-initialised starts with equal entries exactly where it is
-    declared constant."""
-    op = site.op
-    if op.param is None or op.param.zero_init or site.w.numel() < 2:
-        return None
-    if site.model.first_use[op.param.name] is not op or "parameter_map" in op.attrs:
-        return Skipped("not the use the parameter is initialised at, or a mapped parameter")
-    stored = site.model.params[site.model._key(op, site.layer)].detach()
-    equal = bool((stored == stored.flatten()[0]).all())
-    if equal != of(op).constant_param:
-        return [refute(site, "constant_param", f"declared {of(op).constant_param}, init entries "
-                                               f"{'equal' if equal else 'differ'}")]
-    return []
-
-
 def _axes_sum_to_one(out) -> list[int]:
     """The axes of size > 1 along which ``out``'s entries are nonnegative and sum to one at every other index."""
     finite = torch.isfinite(out).all()
@@ -1613,7 +1597,7 @@ CHECKS = {f.__name__.removeprefix("check_"): f for f in (
     check_unit_l2_over, check_fact_producers, check_fixed_sums, check_order_preserving,
     check_value_preserving_inputs, check_forward_zero,
     check_backward_zero, check_constants, check_changes, check_flat_at, check_normalises, check_contracts_pairs,
-    check_noise_channel, check_constant_param, check_eps_moment, check_added_table, check_dead_entries,
+    check_noise_channel, check_eps_moment, check_added_table, check_dead_entries,
     check_projects_backward, check_kinked, check_hidden_after, check_visible_keys)}
 
 

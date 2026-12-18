@@ -6,7 +6,6 @@ from .. import provenance, rulelang
 from ..capture import join_scaled, leading_indices
 from ..defn import pointwise, term
 from ..graph import Graph, Tensor
-from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
 from .base import (FEATURES, SHIFTS, Dependence, Primitive,
                    Sums, equal, heavier, passes, rescaled, same_axes, scaled_tail)
@@ -64,9 +63,6 @@ class Add(Primitive):
     def dependence(self, op):
         # claims.ADD_FORWARD's orthogonal parts, `mix`, the first step's sum_kurtosis
         return Dependence(((0, 1),), sum=True)
-
-    def netsor(self, op, ctx):
-        return Combine((1.0, 1.0))
 
     def coherence_sign(self, op, own):
         # the coefficient is linear in the change; a sum fed to a trained matrix has no sign rule for x . x'
