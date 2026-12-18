@@ -225,3 +225,74 @@ def test_an_unbound_feature_contraction_cannot_defer_its_weight():
     del op.attrs["mixing_bound"]
     with pytest.raises(DerivationError, match="no verified stream write"):
         p.deferred_inputs(op)
+
+
+@pytest.mark.parametrize("fault", ["wrong_port", "unbounded"])
+def test_transport_uses_the_bounded_operand(monkeypatch, fault):
+    from dataclasses import replace
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    graph = conformance_graph()
+    op = graph.tensors["res"].producer
+    p = of(op)
+    assert p.deferred_inputs(op) == (1,)
+    assert p.input_composition_depth(op, 1) == op.attrs["depth"]
+    raw = graph.input("raw", op.inputs[1].dims, encoding="dense")
+    if fault == "wrong_port":
+        out = p.defn(op).out
+        mix, write = out.step.args
+        state, matrix = mix.args
+        mix = replace(mix, args=(state, replace(matrix, index=len(op.inputs))))
+        bad = replace(out, step=t.co("add", mix, write))
+        monkeypatch.setitem(vars(p), "defn", lambda _: t.Defn(bad))
+        op = replace(op, inputs=(*op.inputs, raw))
+    else:
+        op = replace(op, inputs=(op.inputs[0], raw, *op.inputs[2:]))
+    with pytest.raises(DerivationError, match="no verified stream write"):
+        p.deferred_inputs(op)
+
+
+def test_push_checks_the_executed_entry_count(monkeypatch):
+    from dataclasses import replace
+    from tensor_engine.primitives import of
+    g, (x, y), _ = _repeated()
+    op = g.depth_push(g.depth_stack(x, "stack"), y, "push").producer
+    p = of(op)
+    assert p.capture_write_inputs(op, None, None) == (1,)
+    out = p.defn(op).out
+    stack, new = out.step.args
+    repeated = replace(new, ix=replace(new.ix, extent=2))
+    bad = replace(out, step=replace(out.step, args=(stack, repeated)))
+    monkeypatch.setitem(vars(p), "defn", lambda _: t.Defn(bad))
+    with pytest.raises(DerivationError, match="no verified stream write"):
+        p.capture_write_inputs(op, None, None)
+
+
+@pytest.mark.parametrize("fault", ["changed_start", "repeated_partial"])
+def test_history_projection_requires_the_same_key(monkeypatch, fault):
+    from dataclasses import replace
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives import depth_read
+    g, (x, y), _ = _repeated()
+    stack = g.depth_stack(x, "stack")
+    op = g.depth_read(stack, "read", partial=x).producer
+    p = of(op)
+    assert p.state_projection(op, 0)[0] == (0, 1)
+    assert p.state_projection(replace(op, inputs=(stack, y)), 0)[0] == (0,)
+    if fault == "changed_start":
+        start = of(stack.producer)
+        out = start.defn(stack.producer).out
+        first = replace(out.step, args=(t.co("neg", *out.step.args),))
+        bad = replace(out, step=first, stream=first)
+        monkeypatch.setitem(vars(start), "defn", lambda _: t.Defn(bad))
+    else:
+        appended = depth_read.appended
+
+        def repeated(reader):
+            old, values = appended(reader)
+            _, new = values.args
+            return old, replace(values, args=(old, replace(new, ix=replace(new.ix, extent=2))))
+
+        monkeypatch.setattr(depth_read, "appended", repeated)
+    with pytest.raises(DerivationError, match="no verified stream write"):
+        p.state_projection(op, 0)

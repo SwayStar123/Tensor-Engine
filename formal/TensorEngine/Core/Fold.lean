@@ -7,8 +7,21 @@ namespace TensorEngine.Core.Fold
 
 open Term
 
+/-- Bc carries its own axis and execution count in addition to the logical labels. -/
+structure Diagram extends Valued where
+  broadcasts : Array (Option (Nat × Size))
+
+def Diagram.parse : Protocol.Parser Diagram := do
+  let t ← Valued.parse
+  let bs ← Protocol.repeatP (do
+    if ← ReadsApi.bit then return some (← Protocol.nat, ← ReadsApi.size)
+    else return none) t.term.nodes.size
+  return ⟨t, bs.toArray⟩
+
+def Diagram.bc (t : Diagram) (n : Nat) := t.broadcasts.getD n none
+
 /-- Only insertion of a broadcast axis or removal of a proved singleton. -/
-def view (t : Valued) (ls : List Nat) (edge : Movement) : Bool :=
+def view (t : Diagram) (ls : List Nat) (edge : Movement) : Bool :=
   match edge with
   | (a, [], .copy) =>
     let source := t.labelsOf a
@@ -17,28 +30,28 @@ def view (t : Valued) (ls : List Nat) (edge : Movement) : Bool :=
     (labelOf t.term l).extent == .lit 1 && (t.labelsOf a).contains l && ls == (t.labelsOf a).erase l
   | _ => false
 
-def port (t : Valued) : Nat → Nat → Option Nat
+def port (t : Diagram) : Nat → Nat → Option Nat
   | 0, _ => none
   | fuel + 1, n => match t.nd n with
     | .input i _ => some i
     | .move ls [e] => if view t ls e then port t fuel e.1 else none
     | _ => none
 
-def factor (t : Valued) (n : Nat) : Bool :=
+def factor (t : Diagram) (n : Nat) : Bool :=
   match t.nd n, t.val n with
   | .leaf [], .factor => true
   | _, _ => false
 
-def features (t : Valued) (n : Nat) : List Nat :=
+def features (t : Diagram) (n : Nat) : List Nat :=
   (t.labelsOf n).filter fun l => (labelOf t.term l).sort == .feature
 
-def gain (t : Valued) (x n : Nat) : Bool :=
+def gain (t : Diagram) (x n : Nat) : Bool :=
   match t.nd n, t.val n with
   | .leaf ls, .param => ls == features t x
   | _, _ => false
 
 /-- The inverse RMS must read all and only the stated axes of this exact numerator. -/
-def radial (t : Valued) (x inv : Nat) (over : List Nat) : Bool := Id.run do
+def radial (t : Diagram) (x inv : Nat) (over : List Nat) : Bool := Id.run do
   let .co ls "rsqrt" [den] := t.nd inv | return false
   let .co ds "add" [stat, eps] := t.nd den | return false
   let .leaf [] := t.nd eps | return false
@@ -50,19 +63,19 @@ def radial (t : Valued) (x inv : Nat) (over : List Nat) : Bool := Id.run do
          ls == ds && ds == rs && rs == xs.filter (!over.contains ·)
 
 /-- One old and one singleton history segment, in that order. -/
-def appended (t : Valued) (ls : List Nat) (edges : List Movement) : Option (Nat × Nat) := do
+def appended (t : Diagram) (ls : List Nat) (edges : List Movement) : Option (Nat × Nat × Nat) := do
   let [(a,[x],.part l 0 xs), (b,[y],.part m 1 ys)] := edges | none
   let .move bs [(v, [], .copy)] := t.nd b | none
   let rest := ls.erase l
-  guard (l == m && xs == [x,y] && xs == ys && ls.contains l &&
+  guard (t.bc b == some (y, .lit 1) && l == m && xs == [x,y] && xs == ys && ls.contains l &&
     [x,y,l].all (fun k => (labelOf t.term k).sort == .entries) &&
     (labelOf t.term y).extent == .lit 1 && t.labelsOf a == ls.map (fun k => if k == l then x else k) &&
     bs == ls.map (fun k => if k == l then y else k) && t.labelsOf v == rest)
-  return (a,v)
+  return (a,v,l)
 
 /-- The copy axis is supplied by the bound transport contract, not inferred from a
     feature contraction. The target is a fresh label of the source's fixed extent. -/
-def transport (t : Valued) (copies : List Nat) (ls : List Nat) (s m c b : Nat) : Bool := Id.run do
+def transport (t : Diagram) (copies : List Nat) (ls : List Nat) (s m c b : Nat) : Bool := Id.run do
   let [x] := copies | return false
   let state := t.labelsOf s
   let [y] := ls.filter (!state.contains ·) | return false
@@ -79,7 +92,7 @@ inductive Write where
   | interpolate (value : Nat)
   | transport (matrix weight value : Nat)
 
-def read (t : Valued) (copies : List Nat) (s n : Nat) : Option Write :=
+def read (t : Diagram) (copies : List Nat) (s n : Nat) : Option Write :=
   let input := port t t.term.nodes.size
   let ls := t.labelsOf s
   match t.nd n with
@@ -91,7 +104,8 @@ def read (t : Valued) (copies : List Nat) (s n : Nat) : Option Write :=
       let .ein ys [old,m] ← some (t.nd a) | none
       let .co _ "mul" [c,b] ← some (t.nd v) | none
       if old == s && out == ys && factor t u && transport t copies ys s m c b then
-        return .transport (← input m) (← input c) (← input b)
+        let .input j _ ← some (t.nd m) | none
+        return .transport j (← input c) (← input b)
       else none
   | .co out "mul" [h,inv] => do
     let .co hs "add" [a,w] ← some (t.nd h) | none
@@ -104,7 +118,7 @@ def read (t : Valued) (copies : List Nat) (s n : Nat) : Option Write :=
     else none
   | .move ys edges =>
     match appended t ys edges with
-    | some (a,b) => if a == s then .push <$> input b else none
+    | some (a,b,_) => if a == s then .push <$> input b else none
     | none => if ys == ls then .replace <$> input n else none
   | .input i ys => if ys == ls then some (.replace i) else none
   | _ => none
@@ -134,56 +148,88 @@ def Write.ports (state : Nat) : Write → List Nat
   | .replace b | .push b | .sum b | .interpolate b => [state, b]
   | .transport m c b => [state, m, c, b]
 
-def decide (t : Valued) (copies : List Nat) : Option (Nat × Write) := do
+def decide (t : Diagram) (copies : List Nat) (bounded : Option Nat) : Option (Nat × Write) := do
   let .fold _ step state ← some (t.nd t.term.root) | none
   let i ← port t t.term.nodes.size state
   let w ← read t copies state step
-  if (w.ports i).Nodup then some (i,w) else none
+  if (w.ports i).Nodup ∧ w.deferred = bounded.toList then some (i,w) else none
 
 def list (xs : List Nat) : String :=
   if xs.isEmpty then "_" else ",".intercalate (xs.map toString)
 
 def reply : Protocol.Parser String := do
-  let t ← Valued.parse
-  let some (i,w) := decide t (← ReadsApi.nats) | return "_"
+  let t ← Diagram.parse
+  let some (i,w) := decide t (← ReadsApi.nats) (← ReadsApi.optNat) | return "_"
   return s!"{i} {w.mode} {list (w.subjects i)} {list w.coefficients} {list w.deferred} {list w.scaled}"
 
-/-- Softmax over entries, scoring projections of the same values against a broadcast parameter. -/
-def scores (t : Valued) (axis weights values : Nat) : Bool := Id.run do
-  let .co _ "div" [num, den] := t.nd weights | return false
-  let .red _ [d] total true := t.nd den | return false
-  let .how .sum := t.val den | return false
-  let .co _ "exp" [arg] := t.nd num | return false
-  let .co _ "sub" [logits, shift] := t.nd arg | return false
-  let .stop _ mx := t.nd shift | return false
-  let .red _ [m] source _ := t.nd mx | return false
-  let .how .max := t.val mx | return false
-  let .ein ls [keys, query] := t.nd logits | return false
-  let .co ks "mul" [v, inv] := t.nd keys | return false
-  let .move qs [e] := t.nd query | return false
-  let .move ps [f] := t.nd e.1 | return false
-  let over := (t.labelsOf values).drop ls.length
-  return d == axis && m == axis && total == num && source == logits && v == values &&
-         ls.getLast? == some axis && ks == ls ++ over && ks == t.labelsOf v &&
-         view t qs e && view t ps f && gain t v f.1 && qs == ls.dropLast ++ features t v &&
-         radial t values inv over
+/-- The softmax denominator and shift are over the same entry label. -/
+def logits (t : Diagram) (axis weights : Nat) : Option Nat := do
+  let .co ls "div" [num,den] ← some (t.nd weights) | none
+  let .red ds [d] total true ← some (t.nd den) | none
+  let .how .sum ← some (t.val den) | none
+  let .co ns "exp" [arg] ← some (t.nd num) | none
+  let .co xs "sub" [z,shift] ← some (t.nd arg) | none
+  let .stop ss mx ← some (t.nd shift) | none
+  let .red ms [m] source false ← some (t.nd mx) | none
+  let .how .max ← some (t.val mx) | none
+  guard (d == axis && m == axis && total == num && source == z && ls == t.labelsOf z &&
+    ns == ls && xs == ls && ds == ls.erase axis && ss == ds && ms == ds)
+  return z
 
-def history (t : Valued) : Option (Nat × List Nat) := do
-  let .ein ls [weights, values] ← some (t.nd t.term.root) | none
-  let [axis] ← some (t.summed ls [weights, values]) | none
-  if (labelOf t.term axis).sort == .entries && scores t axis weights values then
-    match t.nd values with
-    | .input s _ => return (s, [])
-    | .move ys edges => do
-      let (a,b) ← appended t ys edges
-      let .input s _ ← some (t.nd a) | none
-      let .input i _ ← some (t.nd b) | none
-      return (s, [i])
-    | _ => none
+/-- Exactly the per-entry RMS keys of the values being mixed, contracted with
+    a common query. Neither broadcast depends on the entry. -/
+def scores (t : Diagram) (axis z values : Nat) : Bool := Id.run do
+  let .ein [batch,pos,l] [keys,query] := t.nd z | return false
+  let .co ks "mul" [v,inv] := t.nd keys | return false
+  let .move qs [(p,[],.copy)] := t.nd query | return false
+  let .move ps [(w,[],.copy)] := t.nd p | return false
+  let over := (t.labelsOf values).drop 3
+  return l == axis && v == values && (labelOf t.term batch).sort == .batch &&
+    (labelOf t.term pos).sort == .position && ks == [batch,pos,axis] ++ over &&
+    ks == t.labelsOf values && qs == batch :: ps && ps == pos :: features t values &&
+    t.bc query == some (batch, .axis batch) && t.bc p == some (pos, .axis pos) &&
+    gain t values w && radial t values inv over
+
+/-- The stack starts with the input itself, broadcast exactly once. -/
+def initial (t : Diagram) : Option Nat := do
+  let .fold _ step state ← some (t.nd t.term.root) | none
+  let .move (batch :: pos :: axis :: rest) [(x,[],.copy)] ← some (t.nd state) | none
+  let .input i xs ← some (t.nd x) | none
+  guard (step == state && (labelOf t.term batch).sort == .batch &&
+    (labelOf t.term pos).sort == .position && (labelOf t.term axis).sort == .entries &&
+    (labelOf t.term axis).extent == .lit 1 && t.bc state == some (axis, .lit 1) &&
+    xs == batch :: pos :: rest)
+  return i
+
+def sources (t : Diagram) (axis values : Nat) : Option (Nat × List Nat) :=
+  match t.nd values with
+  | .input s _ => some (s, [])
+  | .move ys edges => do
+    let (a,b,l) ← appended t ys edges
+    let .input s _ ← some (t.nd a) | none
+    let .input i _ ← some (t.nd b) | none
+    if l == axis && i != s then some (s,[i]) else none
+  | _ => none
+
+/-- External evidence: the requested graph edge leads to this start, and equal
+    identifiers denote the same tensor. Only its repeated key may be removed too. -/
+def history (t start : Diagram) (requested : Nat) (args origins : List Nat) : Option (List Nat) := do
+  let .ein ls [weights,values] ← some (t.nd t.term.root) | none
+  let [axis] ← some (t.summed ls [weights,values]) | none
+  let z ← logits t axis weights
+  let (s,extras) ← sources t axis values
+  let first ← initial start
+  let key ← origins[first]?
+  if (labelOf t.term axis).sort == .entries && scores t axis z values &&
+      ls == (t.labelsOf values).erase axis && requested == s &&
+      args.length == 1 + extras.length && (s :: extras).all (· < args.length) then
+    some (s :: extras.filter (fun j => args[j]? == some key))
   else none
 
 def direction : Protocol.Parser String := do
-  let some (s, rest) := history (← Valued.parse) | return "_"
-  return list (s :: rest)
+  let t ← Diagram.parse
+  let start ← Diagram.parse
+  let some removed := history t start (← Protocol.nat) (← ReadsApi.nats) (← ReadsApi.nats) | return "_"
+  return list removed
 
 end TensorEngine.Core.Fold
