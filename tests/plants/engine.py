@@ -846,7 +846,23 @@ def _stacked_support():
     return support(y.producer, term_for(of(y.producer), y.producer))
 
 
+def _activation_sign(fn):
+    graph = Graph()
+    op = graph.act(graph.input("x", graph.dim("d"), encoding="dense"), fn, name="y").producer
+    return of(op).coherence_sign(op, own=True)
+
+
+def _missing_slots():
+    with mock.patch.object(core, "_LIB", None):
+        op = _linear_op()
+        return of(op).bilinear_score(op)
+
+
 PRIMITIVE_CHECKS = {
+    "tensor_engine.primitives.base:Primitive.coherence_sign": Plant(
+        lambda: _activation_sign("gelu"), lambda: _activation_sign("tanh"), core=True),
+    "tensor_engine.primitives.base:Primitive.bilinear_score": Plant(
+        _missing_slots, lambda: of(_linear_op()).bilinear_score(_linear_op()), raises=core.CoreError, core=True),
     "tensor_engine.defn.structure:support": (
         Plant(lambda: _support(lambda op: op.attrs.update(kernel=(3,))), _support, fired=lambda v: v is None,
               silent=lambda v: v == "full"),
@@ -1127,8 +1143,6 @@ NOT_CHECKS = {
     "tensor_engine.primitives:_declared_homogeneity": "the theorem a primitive's rule set attaches to its forward",
     "tensor_engine.primitives.base:Primitive.added_table": "the default: no fixed table added",
     "tensor_engine.primitives.base:Primitive.centred_mean": "a claim name read off the Defn (`bounds.centred_mean`)",
-    "tensor_engine.primitives.base:Primitive.coherence_sign": "the conservative base default, constant: an op "
-                                                              "without its own sign rule is read as able to flip signs",
     "tensor_engine.primitives.base:Primitive.entry_floor": "the default: no entry floor derived",
     "tensor_engine.primitives.base:Primitive.entry_ceiling": "the default: no entry ceiling derived",
     "tensor_engine.primitives.base:Primitive.gradient_support": "the default: support undeclared",

@@ -1001,7 +1001,10 @@ class Primitive:
 
     def bilinear_score(self, op: Op) -> bool:
         """A bilinear score over distinct query and key positions, as bounded by score_clip.ScoreClip."""
-        return slot_algebra.facts(self, op).score
+        score = slot_algebra.facts(self, op).score
+        if score is None:
+            raise core.CoreError(f"{op.output.name}: score classification requires the verified core and a term")
+        return score
 
     def rescaling(self, op: Op) -> Rescaling:
         """How the output rescales with positive factors on the op's slots (`Rescaling`), read by the gauge analysis
@@ -1132,7 +1135,7 @@ class Primitive:
         """Operand slots any permutation of which leaves the op, as its rules read it, unchanged
         (`Graph.automorphism`).
         Top: no automorphism is claimed."""
-        return tuple(range(len(op.inputs))) if slot_algebra.exchange(self, op) else ()
+        return tuple(range(len(op.inputs))) if slot_algebra.facts(self, op).swap else ()
 
     def multiplicative_inputs(self, op: Op) -> tuple[tuple[int, int | str], ...]:
         """Operand-index pairs ``(value, trainable_factor)``: operand ``value`` is multiplied by operand ``factor``, or

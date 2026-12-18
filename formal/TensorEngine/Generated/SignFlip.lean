@@ -30,7 +30,7 @@ def slice_flip_zero_cross_moment_flip_zero_cross_moment : Prop :=
 
 /-- Over ℝ, for every eps, as executed (`Ops.rmsnorm`, `Ops.rmsnormGain`: x_i / sqrt(mean_j x_j^2 + eps) (* g_i); `Ops.l2norm`, `Ops.l2normGain`: x_i / sqrt(sum_j x_j^2 + eps) (* g_i)): negating the entries of any set S of the group negates exactly the outputs in S and leaves the others (any gain g); and permuting the entries by any σ permutes the outputs by σ (no gain, or a constant one c). So a random group x exchangeable under σ jointly with the rest z, (x, z) =d (x ∘ σ, z), maps to outputs so exchangeable (the norm is measurable). One fact per kind; centring (LayerNorm), a clamped eps and split groups are not covered. Non-vacuous: x = (X, -X), X ~ N(0, 1), is exchangeable under the swap and not equal to its swap, E (x_0 - x_1)^2 = 4.
     Used by: defn.slots.equivariant (an uncentred rms / l2 norm with an added eps over one group, its gain absent or one known value: a slice flip passes it in `measurable`, and the group's entries it maps from `measurable.IID` rows leave `measurable.EXCHANGEABLE`: their joint law given the rest is invariant under every permutation of the group, so they share their law and second moment. i.i.d. rows independent of the rest are exchangeable so, the elementary step the fact starts from, which is not formalised).
-    Read by (generated): defn.slots.equivariant. -/
+    Read by (generated): defn.slots._wire. -/
 def norm_sign_equivariant_identity : Prop :=
   (
   (∀ (n : ℕ) (eps c : ℝ) (g x : Fin n → ℝ) (S : Finset (Fin n)) (σ : Equiv.Perm (Fin n)) (i : Fin n),

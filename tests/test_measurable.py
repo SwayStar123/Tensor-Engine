@@ -26,7 +26,8 @@ from dataclasses import replace
 import pytest
 import torch
 
-from tensor_engine import Graph, Mono, measurable, roles
+from tensor_engine import Graph, Mono, core, measurable, roles
+from tensor_engine.defn import slots
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import conformance_cases, of
 from tests.derivation_grid import GRAPHS
@@ -190,13 +191,74 @@ def test_slices_imply_odd(case):
     assert claims, name
 
 
-# Core.Slots proves individual and joint flips; test_parity and test_slices check the execution boundary.
-def test_gain_free_projection_has_no_parameter_in_the_flip_certificate():
-    from tensor_engine.certificate import node_fields
+def test_slot_parities_against_the_executor():
+    from tests.measurable_cases import case_tapes
+    from tensor_engine.primitives.base import PARAM
+    from tensor_engine.provenance import Parity
+
+    for _, model, tape in case_tapes():
+        for op, layer, xs, out in tape:
+            prim = of(op)
+            if prim.noise_channel(op) is not None:
+                continue
+            facts = slots.facts(prim, op)
+            w = None if op.param is None else model.used_parameter(op, layer)
+            ctx = replace(model.ctx, buffer=lambda n, layer=layer: model.fixed_buffer(n, layer))
+
+            def flip(group):
+                inputs = [-x if i in group else x for i, x in enumerate(xs)]
+                with torch.no_grad():
+                    return prim.run(op, inputs, -w if PARAM in group else w, ctx)
+
+            for i in facts.odd:
+                assert negated(out, flip({i})), (op.output.name, i)
+            for i in facts.even:
+                assert torch.equal(out, flip({i})), (op.output.name, i)
+            if facts.joint:
+                group = set(range(len(xs))) | ({PARAM} if w is not None else set())
+                assert negated(out, flip(group)), op.output.name
+                odd = Parity.of({"k": -1})
+                assert prim.flip_parity(op, [odd] * len(xs), None if w is None else odd).get("k") == -1
+
+
+def test_gain_free_projection_has_no_parameter_slot():
     graph = Graph()
     x = graph.input("x", graph.dim("d", width=1), encoding="dense")
     op = graph.norm(x, "projection", gain=False).producer
-    assert node_fields(graph, op, False)["odd"] == "0"
+    # Master now decides certificate parity separately; the primitive still must not invent a parameter.
+    assert of(op).odd_slots(op) == (0,)
+
+
+def test_no_core_does_not_clear_gate_tags_or_silently_disable_score_clipping(monkeypatch):
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    x, y = (graph.input(name, d, encoding="dense") for name in ("x", "y"))
+    product = graph.mul(x, y, "product").producer
+    score = graph.contract(x, y, d, "score").producer
+    assert of(score).bilinear_score(score)
+    assert of(product).linear_inputs(product) == (0, 1)
+    monkeypatch.setattr(core, "_LIB", None)
+    assert not of(product).linear_inputs(product) and not of(product).odd_slots(product)
+    assert set(of(product).multiplicative_inputs(product)) == {(0, 1), (1, 0)}
+    with pytest.raises(core.CoreError, match="verified core"):
+        of(score).bilinear_score(score)
+
+
+def test_shared_sinkhorn_steps_are_not_unfolded_as_a_tree():
+    graph = Graph()
+    d = graph.dim("d")
+    x = graph.input("x", (d, d), encoding="dense")
+    op = graph.sinkhorn(x, d, d, "sink", iters=20).producer
+    assert not of(op).odd_slots(op) and not of(op).linear_inputs(op)
+
+
+def test_padding_does_not_carry_a_joint_flip_or_an_iid_slice():
+    graph = Graph()
+    x = graph.input("x", graph.dim("d", width=1), encoding="dense")
+    for value in (0., 2.):
+        op = graph.spatial_transform(x, f"pad{value}", ("pad", (0, 1), value)).producer
+        result = slots.facts(of(op), op)
+        assert result.joint == result.plain == (value == 0.)
 
 
 def _spread(graph, factor: int) -> dict:
@@ -307,3 +369,21 @@ def test_parameter_values_cover_every_copy_execution_draws(label, make, monkeypa
             assert values[name] != "random draw" or drawn == {"random draw"}, (label, depths, name, drawn)
         multi |= any(len([k for k in keys if k.startswith(f"{n}__")]) > 1 for n in kinds)
     assert multi == per_layer, label
+
+
+def test_even_input_stays_invariant_under_a_source_flip():
+    from tensor_engine.provenance import Parity
+    graph = Graph()
+    x = graph.input("x", graph.dim("d"), encoding="dense")
+    op = graph.act(x, "abs", name="magnitude").producer
+    v = torch.tensor([[-2., 1.]])
+    prim = of(op)
+    assert torch.equal(prim.run(op, [v], None, None), prim.run(op, [-v], None, None))
+    assert prim.flip_parity(op, [Parity.of({"k": -1})], None) == {}
+
+
+def test_the_interpolation_step_modulates_both_terms_but_only_scales_the_write():
+    from tests.test_primitives import _stream_graph
+    op = _stream_graph(normalized=True).tensors["res"].producer
+    assert set(of(op).parameter_multiplied_inputs(op)) == {0, 1}
+    assert of(op).parameter_scaled_inputs(op) == (1,)

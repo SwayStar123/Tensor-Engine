@@ -251,7 +251,7 @@ def _sliced(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool
         for flip in flips:
             readers = [i for i in nonzero if (w.get(flip) is not None if i == PARAM else
                                               atoms[i] is None or flip in atoms[i])]
-            if not readers or (readers != nonzero if algebra.joint else len(readers) != 1 or readers[0] not in odd):
+            if not readers or (readers != nonzero if algebra.plain else len(readers) != 1 or readers[0] not in odd):
                 continue
             carried = None
             for slot in readers:
