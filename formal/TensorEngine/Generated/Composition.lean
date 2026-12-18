@@ -14,12 +14,12 @@ def mlp_init_forward_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n m p : ℕ) (k1 k2 s1 s2 : ℝ) (W1 : Fin m → Fin n → Ω → ℝ) (W2 : Fin p → Fin m → Ω → ℝ)
     (x : Fin n → ℝ) (i : Fin p),
-    ∀ (hr_memlp_two : ∀ j l, MemLp (W1 j l) 2),
+    ∀ (hr_memlp_two : ∀ j l, MemLp (W1 j l) 2 volume),
     (∀ j, iIndepFun (W1 j)) →
     (∀ j l, ∫ ω, W1 j l ω = 0) →
     (∀ j l, ∫ ω, (W1 j l ω) ^ 2 = s1 ^ 2) →
     (∀ j l, Measure.map (fun ω => -W1 j l ω) volume = Measure.map (W1 j l) volume) →
-    ∀ (hr_memlp_two : ∀ i' j, MemLp (W2 i' j) 2),
+    ∀ (hr_memlp_two : ∀ i' j, MemLp (W2 i' j) 2 volume),
     (∀ i', iIndepFun (W2 i')) →
     (∀ i' j, ∫ ω, W2 i' j ω = 0) →
     (∀ i' j, ∫ ω, (W2 i' j ω) ^ 2 = s2 ^ 2) →
@@ -45,12 +45,12 @@ def mlp_init_backward_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n m p : ℕ) (k1 k2 s1 s2 : ℝ) (W1 : Fin m → Fin n → Ω → ℝ) (W2 : Fin p → Fin m → Ω → ℝ)
     (x : Fin n → ℝ) (dy : Fin p → ℝ) (l : Fin n),
-    ∀ (hr_memlp_two : ∀ j l', MemLp (W1 j l') 2),
+    ∀ (hr_memlp_two : ∀ j l', MemLp (W1 j l') 2 volume),
     (∀ j, iIndepFun (W1 j)) →
     (∀ j l', ∫ ω, (W1 j l' ω) ^ 2 = s1 ^ 2) →
     (∀ j l', Measure.map (fun ω => -W1 j l' ω) volume = Measure.map (W1 j l') volume) →
     (∀ j, ∀ᵐ ω, Ops.linear k1 (fun j' l' => W1 j' l' ω) x j ≠ 0) →
-    ∀ (hr_memlp_two : ∀ i j, MemLp (W2 i j) 2),
+    ∀ (hr_memlp_two : ∀ i j, MemLp (W2 i j) 2 volume),
     iIndepFun (fun q : Fin p × Fin m => W2 q.1 q.2) →
     (∀ i j, ∫ ω, W2 i j ω = 0) →
     (∀ i j, ∫ ω, (W2 i j ω) ^ 2 = s2 ^ 2) →
@@ -74,7 +74,7 @@ def mlp_init_backward_scaling : Prop :=
 def residual_depth_bound_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
       (L : ℕ) (c α x0 slo shi : ℝ) (b : Fin L → Ω → ℝ),
-      ∀ (hr_memlp_two : ∀ l, MemLp (b l) 2),
+      ∀ (hr_memlp_two : ∀ l, MemLp (b l) 2 volume),
       ∀ (hp_writes_mean_zero_over_depth : ∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0),
       ∀ (hp_writes_mean_zero_over_depth : ∀ l, ∫ ω, b l ω = 0),
       (∀ l, slo ^ 2 ≤ ∫ ω, (b l ω) ^ 2 ∧ ∫ ω, (b l ω) ^ 2 ≤ shi ^ 2) →
@@ -108,7 +108,7 @@ def residual_stream_filtration_identity : Prop :=
     ∀ (hf_norm_eps_nonnegative : 0 ≤ eps),
     ∀ (hr_measurable : ∀ l, Measurable (W l)),
     iIndepFun W →
-    ∀ (hr_memlp_two : ∀ l i j, MemLp (fun ω => W l ω i j) 2),
+    ∀ (hr_memlp_two : ∀ l i j, MemLp (fun ω => W l ω i j) 2 volume),
     (∀ l i, iIndepFun (fun j ω => W l ω i j)) →
     (∀ l i j, ∫ ω, W l ω i j = 0) →
     (∀ l i j, ∫ ω, (W l ω i j) ^ 2 = s ^ 2) →
@@ -146,7 +146,7 @@ def deep_mlp_init_identity : Prop :=
     (∀ z, act z ^ 2 ≤ C * z ^ 2) →
     ∀ (hr_measurable : ∀ l, Measurable (W l)),
     iIndepFun W →
-    ∀ (hr_memlp_two : ∀ l i j, MemLp (fun ω => W l ω i j) 2),
+    ∀ (hr_memlp_two : ∀ l i j, MemLp (fun ω => W l ω i j) 2 volume),
     (∀ l i, iIndepFun (fun j ω => W l ω i j)) →
     (∀ l i j, ∫ ω, W l ω i j = 0) →
     (∀ l i j, ∫ ω, (W l ω i j) ^ 2 = s l ^ 2) →
@@ -176,11 +176,11 @@ def residual_mlp_stream_identity : Prop :=
       ∀ (hr_measurable : ∀ l, Measurable (V l)),
       iIndepFun (fun l ω => (U l ω, V l ω)) →
       (∀ l, IndepFun (U l) (V l)) →
-      ∀ (hr_memlp_two : ∀ l j p, MemLp (fun ω => U l ω j p) 2),
+      ∀ (hr_memlp_two : ∀ l j p, MemLp (fun ω => U l ω j p) 2 volume),
       (∀ l j, iIndepFun (fun p ω => U l ω j p)) →
       (∀ l j p, ∫ ω, U l ω j p = 0) →
       (∀ l j p, ∫ ω, (U l ω j p) ^ 2 = s1 ^ 2) →
-      ∀ (hr_memlp_two : ∀ l i j, MemLp (fun ω => V l ω i j) 2),
+      ∀ (hr_memlp_two : ∀ l i j, MemLp (fun ω => V l ω i j) 2 volume),
       (∀ l i, iIndepFun (fun j ω => V l ω i j)) →
       (∀ l i j, ∫ ω, V l ω i j = 0) →
       (∀ l i j, ∫ ω, (V l ω i j) ^ 2 = s2 ^ 2) →
@@ -253,11 +253,11 @@ def residual_attention_stream_identity : Prop :=
       iIndepFun (fun l ω => (WQ l ω, WK l ω, WV l ω, WO l ω)) →
       (∀ l, IndepFun (fun ω => (WQ l ω, WK l ω)) (WV l)) →
       (∀ l, IndepFun (fun ω => (WQ l ω, WK l ω, WV l ω)) (WO l)) →
-      ∀ (hr_memlp_two : ∀ l c j, MemLp (fun ω => WV l ω c j) 2),
+      ∀ (hr_memlp_two : ∀ l c j, MemLp (fun ω => WV l ω c j) 2 volume),
       (∀ l c, iIndepFun (fun j ω => WV l ω c j)) →
       (∀ l c j, ∫ ω, WV l ω c j = 0) →
       (∀ l c j, ∫ ω, (WV l ω c j) ^ 2 = sV ^ 2) →
-      ∀ (hr_memlp_two : ∀ l i c, MemLp (fun ω => WO l ω i c) 2),
+      ∀ (hr_memlp_two : ∀ l i c, MemLp (fun ω => WO l ω i c) 2 volume),
       (∀ l i, iIndepFun (fun c ω => WO l ω i c)) →
       (∀ l i c, ∫ ω, WO l ω i c = 0) →
       (∀ l i c, ∫ ω, (WO l ω i c) ^ 2 = sO ^ 2) →

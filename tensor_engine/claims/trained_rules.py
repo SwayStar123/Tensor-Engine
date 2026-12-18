@@ -185,8 +185,8 @@ PROPAGATION_SPLIT = Claim(
   ∀ (hr_measurable : ∀ i j, Measurable (Z i j)),
   iIndepFun (fun q : Fin p × Fin m => Z q.1 q.2) →
   (∀ i j, HasLaw (Z i j) (gaussianReal 0 1)) →
-  ∀ (hr_memlp_two : ∀ j, MemLp (b j) 2) (hr_memlp_two : ∀ j, MemLp (e j) 2),
-  ∀ (hp_unbuilt_change_independence : IndepFun (fun ω (q : Fin p × Fin m) => Z q.1 q.2 ω) (fun ω j => e j ω)),
+  ∀ (hr_memlp_two : ∀ j, MemLp (b j) 2 volume) (hr_memlp_two : ∀ j, MemLp (e j) 2 volume),
+  ∀ (hp_unbuilt_change_independence : IndepFun (fun ω (q : Fin p × Fin m) => Z q.1 q.2 ω) (fun ω j => e j ω) volume),
   (∫ ω in Rules.Trained.OpEv Z, Ops.meanSquare p (Ops.linear k (fun i' j => Z i' j ω) (fun j => b j ω + e j ω))
       ≤ 128 * k ^ 2 * (((m : ℝ) + (m : ℝ) ^ 2 / p) * ((∑ j, ∫ ω, (b j ω) ^ 2) / m))
         + 2 * (k ^ 2 * ((m : ℝ) * ((∑ j, ∫ ω, (e j ω) ^ 2) / m)))) ∧
@@ -328,7 +328,7 @@ TRAINED_CONDITIONING = Claim(
   (∀ (hd_conditioning_event : MeasurableSet E), ∀ f : α → ℝ, (∀ ω, 0 ≤ f ω) → ∀ B δ : ℝ, ∫ ω, E.indicator f ω ≤ B → δ < 1 →
     volume.real Eᶜ ≤ δ → ∫ ω, f ω ∂(volume[|E] : Measure α) ≤ B / (1 - δ)) ∧
   (∀ f g : α → ℝ, (∀ ω ∈ E, f ω = g ω) → (∀ ω, 0 ≤ g ω) →
-    ∀ (hr_integrable : Integrable g), ∀ B t : ℝ, 0 < B → ∀ (hd_markov_threshold : 0 < t),
+    ∀ (hr_integrable : Integrable g volume), ∀ B t : ℝ, 0 < B → ∀ (hd_markov_threshold : 0 < t),
     ∫ ω, g ω ≤ B → volume.real {ω | t * B ≤ f ω} ≤ 1 / t + volume.real Eᶜ)""",
 )
 
