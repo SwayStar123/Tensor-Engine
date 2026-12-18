@@ -223,8 +223,8 @@ def softmax_derivative_identity : Prop :=
       (Ops.causalSoftmaxRow q s k0 * (1 - Ops.causalSoftmaxRow q s k0)) ^ 2
         ≤ ∑ k, Ops.causalSoftmaxBackRow q s (fun j => if j = k0 then 1 else 0) k ^ 2) ∧
     ∀ (T : ℕ) (q : Fin T) (s dP : Fin T → ℝ) (c : ℝ),
-      (∀ k, k ≤ q → Ops.causalSoftmaxRow q s k = c ∨ dP k = 0) →
-      ∑ j, dP j * Ops.causalSoftmaxRow q s j = 0 →
+      ∀ (hd_sharpness_example : ∀ k, k ≤ q → Ops.causalSoftmaxRow q s k = c ∨ dP k = 0),
+      ∀ (hd_sharpness_example : ∑ j, dP j * Ops.causalSoftmaxRow q s j = 0),
       ∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2 = c ^ 2 * ∑ k, (if k ≤ q then dP k ^ 2 else 0)
 
 /-- Exponent reading of `softmax_derivative_identity` (coefficients generated from the engine). -/
@@ -240,9 +240,9 @@ def attend_backward_values_identity : Prop :=
     (Tq Tk d : ℕ) (s : ℝ) (p : Fin Tq → Fin Tk → ℝ) (μ : Fin Tq → Fin d → ℝ)
     (ξ : Fin Tq → Fin d → Ω → ℝ) (k : Fin Tk) (c : Fin d),
     ∀ (hr_memlp_two : ∀ q, MemLp (ξ q c) 2 volume),
-    (∀ q q', q ≠ q' → ∫ ω, ξ q c ω * ξ q' c ω = 0) →
-    (∀ q, ∫ ω, ξ q c ω = 0) →
-    (∀ q, ∫ ω, (ξ q c ω) ^ 2 = s ^ 2) →
+    ∀ (hp_value_independence : ∀ q q', q ≠ q' → ∫ ω, ξ q c ω * ξ q' c ω = 0),
+    ∀ (hp_value_independence : ∀ q, ∫ ω, ξ q c ω = 0),
+    ∀ (hp_value_independence : ∀ q, ∫ ω, (ξ q c ω) ^ 2 = s ^ 2),
     ∫ ω, (Ops.attendBackV p (fun q c' => μ q c' + ξ q c' ω) k c) ^ 2
         = (∑ q, p q k * μ q c) ^ 2 + (∑ q, p q k ^ 2) * s ^ 2 ∧
       (∑ q, p q k * μ q c) ^ 2 ≤ (∑ q, p q k ^ 2) * ∑ q, μ q c ^ 2
@@ -263,7 +263,7 @@ def attend_backward_probs_identity : Prop :=
     (ξ : Fin Tk → Fin d → Ω → ℝ) (q : Fin Tq) (k : Fin Tk),
     ∀ (hr_memlp_two : ∀ c, MemLp (ξ k c) 2 volume),
     (∀ c c', c ≠ c' → ∫ ω, ξ k c ω * ξ k c' ω = 0) →
-    (∀ c, ∫ ω, ξ k c ω = 0) →
+    ∀ (hd_centred_part : ∀ c, ∫ ω, ξ k c ω = 0),
     (∀ c, ∫ ω, (ξ k c ω) ^ 2 = s ^ 2) →
     ∫ ω, (Ops.attendBackP g (fun k' c => μ k' c + ξ k' c ω) q k) ^ 2
         = (∑ c, g q c * μ k c) ^ 2 + (∑ c, g q c ^ 2) * s ^ 2 ∧

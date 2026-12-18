@@ -1976,7 +1976,8 @@ VALUE_INDEPENDENCE = Stated(
     "value independence",
     "Attention's values over the keys are a common part plus pairwise-uncorrelated mean-zero noise of equal second "
     "moments, independent of the weights (claims.ATTEND_MEAN_PLUS_NOISE), the common part's relative size T^-beta/2 "
-    "for `Assumptions.value_independence` beta. Both bounds rest on it: coherent noise exceeds the identity.")
+    "for `Assumptions.value_independence` beta. Both bounds rest on it: coherent noise exceeds the identity. The output "
+    "gradient over the queries reading a value is read the same way at init (claims.ATTEND_BACKWARD_VALUES).")
 
 KEY_COUNT_SCORE_RATE = Stated(
     "key-count score rate",

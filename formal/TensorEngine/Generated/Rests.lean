@@ -25,6 +25,7 @@ def rests : List (String × String) := [
   ("aligned_readout_exponent", "update-input alignment"),
   ("aligned_update_action", "update-input alignment"),
   ("attend_backward_probs", "coefficient-gradient independence"),
+  ("attend_backward_values", "value independence"),
   ("attend_backward_values", "values-gradient independence"),
   ("attend_mean_plus_noise", "value independence"),
   ("attention_score_scale_moment", "attained score scale"),

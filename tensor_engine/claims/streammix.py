@@ -103,7 +103,7 @@ COEFFICIENT_GRADIENT = Claim(
   (K : ℕ) (s σ : ℝ) (g μ : Fin K → ℝ) (ξ : Fin K → Ω → ℝ),
   ∀ (hr_memlp_two : ∀ c, MemLp (ξ c) 2 volume),
   (∀ c c', c ≠ c' → ∫ ω, ξ c ω * ξ c' ω = 0) →
-  (∀ c, ∫ ω, ξ c ω = 0) →
+  ∀ (hd_centred_part : ∀ c, ∫ ω, ξ c ω = 0),
   (∀ c, ∫ ω, (ξ c ω) ^ 2 = σ ^ 2) →
   ∫ ω, (s * ∑ c, g c * (μ c + ξ c ω)) ^ 2
       = s ^ 2 * ((∑ c, g c * μ c) ^ 2 + (∑ c, g c ^ 2) * σ ^ 2) ∧
