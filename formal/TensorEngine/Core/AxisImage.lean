@@ -83,11 +83,16 @@ def digits (p : Program) :=
   let table := compile p.ops
   (p.outputs ++ p.dropped).map fun i => table[i]?.getD .spread
 
+/-- All source slots accounted for once. A bitmap avoids sorting a growing axis list. -/
+def covered (slots : List Nat) (n : Nat) : Bool :=
+  let seen := slots.foldl (fun a i => a.setIfInBounds i true) (Array.replicate n false)
+  slots.length == n && (List.range n).all fun i => seen[i]? == some true
+
 def classify (p : Program) : Plan :=
   let ds := digits p
   let slots := ds.filterMap owner
   let slotsAll := List.range p.inputs.length
-  if !ds.contains .spread && slots.mergeSort == slotsAll &&
+  if !ds.contains .spread && covered slots p.inputs.length &&
       (p.dropped.isEmpty || (p.dropped.length == 1 && slots.dropLast == slotsAll.filter (· != slots.getLast?.getD 0))) then
     .slots ds
   else match p.block with

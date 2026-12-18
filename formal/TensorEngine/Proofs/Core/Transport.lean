@@ -2,6 +2,8 @@
    radix bijection at a valid reshape) and their scalar actions are the encoder boundary. -/
 import TensorEngine.Core.Transport
 import Mathlib.Logic.Equiv.Basic
+import Mathlib.Algebra.Group.Basic
+import Mathlib.Algebra.BigOperators.Group.List.Defs
 
 namespace TensorEngine.Core.Transport
 
@@ -20,26 +22,28 @@ theorem uniform_comp {f : X → Y} {g : Y → Z} (hf : Uniform f) (hg : Uniform 
   change (d (e x).1).1 = g (f x)
   rw [hd, he]
 
+variable {V : Type} [AddCommGroup V]
+
 /-- Kernel denotation of a local entry along a storage bijection. A Fold at the root
     executes its step once (defn.run); its accumulated stream is NOT a layout alias. -/
-def entry (s : Step) (offset x : Int) : Int :=
+def entry (s : Step) (offset x : V) : V :=
   match s with
   | .offset => x + offset
   | _ => x
 
-def transpose (s : Step) (x : Int) : Int :=
+def transpose (s : Step) (x : V) : V :=
   match s with
   | .stop => 0
   | _ => x
 
 /-- An executed chain and its VJP. A radix, singleton insertion/removal or roll supplies
     the executed reindexing at a valid shape. A broadcast replicates, its VJP sums.
-    Coordinates can have any type; Int is the additive scalar model (no floating rounding). -/
+    Coordinates can have any type; scalar arithmetic is exact (no floating rounding). -/
 inductive Path : {A B : Type} → List Step → (A → B) →
-    ((B → Int) → A → Int) → ((A → Int) → B → Int) → Prop
+    ((B → V) → A → V) → ((A → V) → B → V) → Prop
   | nil {A : Type} : Path (A := A) [] id id id
   | bij {A B C : Type} {ss : List Step} {g : B → C} {run back}
-      (s : Step) (valid : s ≠ .bc) (e : A ≃ B) (c : A → Int) (tail : Path ss g run back) :
+      (s : Step) (valid : s ≠ .bc) (e : A ≃ B) (c : A → V) (tail : Path ss g run back) :
       Path (s :: ss) (g ∘ e) (fun u i => entry s (c i) (run u (e i)))
         (fun v => back (fun j => transpose s (v (e.symm j))))
   | copies {A B C : Type} {ss : List Step} {g : B → C} {run back}
@@ -49,7 +53,7 @@ inductive Path : {A B : Type} → List Step → (A → B) →
 
 /-- The three quantities consumed by the frontend: entries themselves, finite changes
     between any two inputs (even across a stop), and the actual backpropagated gradient. -/
-theorem analyse_sound {ss : List Step} {f : X → Y} {run back} (path : Path ss f run back) :
+theorem analyse_sound {ss : List Step} {f : X → Y} {run back} (path : Path (V := V) ss f run back) :
     Uniform f ∧ ((analyse ss).unchanged → ∀ u i, run u i = u (f i)) ∧
     (∀ u v i, run u i - run v i = u (f i) - v (f i)) ∧
     ((analyse ss).single → Function.Bijective f) ∧
@@ -69,7 +73,6 @@ theorem analyse_sound {ss : List Step} {f : X → Y} {run back} (path : Path ss 
     · intro u v i
       rw [Function.comp_apply, ← hd]
       cases s <;> simp [entry]
-      omega
     · simp only [analyse, Bool.and_eq_true]
       exact fun h => (hb h.2).comp e.bijective
     · simp only [analyse, Bool.and_eq_true, decide_eq_true_eq] at hg ⊢
@@ -87,13 +90,13 @@ theorem analyse_sound {ss : List Step} {f : X → Y} {run back} (path : Path ss 
 /-- The Cat coordinate space is the disjoint sum of the parts. Inside a part a
     broadcast may send many output coordinates to the same source coordinate. -/
 def cat {n : Nat} {P : Fin n → Type} (parts : List Nat) (read : (i : Fin n) → P i → X)
-    (u : Nat → X → Int) (o : Σ i, P i) : Int :=
+    (u : Nat → X → V) (o : Σ i, P i) : V :=
   u (parts[o.1.val]?.getD n) (read o.1 o.2)
 
 /-- The change on an operand survives verbatim on its part, independent of all
     other operands' changes. In particular a repeated source cannot cancel across slots. -/
 theorem separate_sound {n : Nat} {parts : List Nat} (h : separate n parts)
-    {P : Fin n → Type} (read : (i : Fin n) → P i → X) (u v : Nat → X → Int)
+    {P : Fin n → Type} (read : (i : Fin n) → P i → X) (u v : Nat → X → V)
     (i : Fin n) (x : P i) :
     cat parts read u ⟨i,x⟩ - cat parts read v ⟨i,x⟩ =
       u i.val (read i x) - v i.val (read i x) := by

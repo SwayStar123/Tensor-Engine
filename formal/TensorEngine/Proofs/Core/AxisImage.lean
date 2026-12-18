@@ -92,6 +92,34 @@ theorem sweep (s : Sizes) (ops : List Op) (a : Array Digit) (b : Array Read) (h 
     · simp only [hi, ↓reduceIte]
       exact h.2 _ _ he
 
+theorem marked (slots : List Nat) (a : Array Bool) (i : Nat)
+    (h : (slots.foldl (fun t j => t.setIfInBounds j true) a)[i]? = some true) :
+    i ∈ slots ∨ a[i]? = some true := by
+  induction slots generalizing a with
+  | nil => exact .inr h
+  | cons j slots ih =>
+    rcases ih _ h with hs | ha
+    · exact .inl (List.mem_cons_of_mem _ hs)
+    · rw [Array.getElem?_setIfInBounds] at ha
+      split at ha
+      · exact .inl (by simp_all)
+      · exact .inr ha
+
+/-- The projections cover all input axes, exactly as many references as input axes. -/
+theorem coverage {p : Program} {ds : List Digit} (h : classify p = .slots ds) :
+    (ds.filterMap owner).length = p.inputs.length ∧
+      ∀ i, i < p.inputs.length → i ∈ ds.filterMap owner := by
+  unfold classify at h
+  dsimp only at h
+  split at h
+  · rename_i hc
+    cases h
+    simp only [covered, Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at hc
+    refine ⟨hc.1.2.1, fun i hi => ?_⟩
+    have hh := hc.1.2.2 i (List.mem_range.mpr hi)
+    exact (marked _ _ _ hh).resolve_right (by simp [hi])
+  · split at h <;> first | contradiction | split at h <;> contradiction
+
 /-- All selected slots, including the hidden digit of an integer pick, locate
     precisely the source coordinates of the executed digit program. -/
 theorem slots_sound {p : Program} {ds : List Digit} (h : classify p = .slots ds)

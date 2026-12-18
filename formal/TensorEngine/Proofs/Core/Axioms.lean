@@ -40,6 +40,7 @@ import TensorEngine.Proofs.Core.Witness
 
 namespace TensorEngine.Core
 
+#print axioms AxisImage.coverage
 #print axioms AxisImage.slots_sound
 #print axioms AxisImage.regroup_sound
 #print axioms Transport.analyse_sound
