@@ -49,7 +49,6 @@ class FeatureReduce(Primitive):
     claims = ("EQUICORRELATED_SUM",)
     equivariant = True                      # a fixed sum over its reduced dims, alike for every slice of the rest
     builders = ("feature_reduce",)
-    output_factor = True
     assumes = (ALIGNED_CHANGES,)
     # `init_parity` reads a sum coherent (an upper bound) along dims its entries may share a source or a mean along
     rule_set = linear_reduction("feature_reduce", SIZE, coherent=True)

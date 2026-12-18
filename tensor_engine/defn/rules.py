@@ -332,9 +332,9 @@ def _coordinate(t, visit):
                            domain=lambda op: executed(op) == fn)
         case "mul", (term.Ein(args=(a, b)) as e, term.Fac()) if isinstance(a, term.Param) or isinstance(b, term.Param):
             return _contraction(t, e, visit)
-        case "mul", (x, term.Draw(law=Inverted() as law) as draw) if draw.labels in (x.labels, x.labels[:1]):
+        case "mul", (x, term.Draw(law=Inverted() as law) as draw) if draw.labels == law.axes(x.labels):
             from .mask import masked
-            per = "coordinate" if draw.labels == x.labels else "example"
+            per = law.per
             return Reading(t, (visit(x),), program.mask(t, law, per), summary(masked, 1), draw,
                            domain=lambda op: op.attrs.get("per") == per)
         case "mul", (term.Co(fn="mul" | "div" as op, args=(x, c)), term.Fac()) if (

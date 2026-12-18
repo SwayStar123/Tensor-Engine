@@ -804,9 +804,9 @@ PLANTED = [
     ("contracts_pairs", "contract", "contracts_pairs", _plant(False)),
     ("copy_axes", "expand", "copy_axes", _plant(())),     # omit the broadcast: the default now derives it
     ("unit_l2_over", "norm", "unit_l2_over", Primitive.unit_l2_over),                        # the default's claim
-    ("noise_channel", "dropout", "noise_channel", Primitive.noise_channel),                  # the default's claim
+    ("noise_channel", "dropout", "noise_channel", _plant(None)),                           # hide a real draw
     ("eps_moment", "norm", "eps_moment", _plant(None)),                                      # a fixed eps undeclared
-    ("added_table", "offset", "added_table", Primitive.added_table),                          # a real fixed table
+    ("added_table", "offset", "added_table", _plant(None)),                              # hide a real fixed table
     ("index_map", "stop_gradient", "index_map", _plant(lambda op: IndexMap((Map(),)))),       # its gradient reads none
     ("index_map", "softmax", "index_map", _plant(lambda op: IndexMap((Map(),) * len(op.inputs)))),  # a key mixes
     ("index_map", "zero", "index_map", _plant(lambda op: IndexMap((Map(),)))),                # its output reads none
@@ -987,13 +987,6 @@ def test_a_pool_read_claimed_at_its_dropped_tail_is_refuted(monkeypatch):
     monkeypatch.setattr(type(PRIMITIVES["pool"]), "index_map", _plant(lambda op: IndexMap((Map("all"),) * len(op.inputs), None)))
     found = [r for site in pools for r in soundness.check_index_map(site) or ()]
     assert found and all("output position every misses input" in r and "[4]" in r for r in found), found
-def test_the_added_table_control_is_a_real_table_its_own_declaration_passes(monkeypatch):
-    """The tabled offset's own declaration names its table and is not refuted; the base default (no table) is."""
-    (site,) = [site for site in sites()["tabled offset"] if site.op.kind == "offset"]
-    assert not soundness.check(site, ("added_table",)).get("added_table")
-    monkeypatch.setattr(type(PRIMITIVES["offset"]), "added_table", Primitive.added_table)
-    found = soundness.check(site, ("added_table",))["added_table"]
-    assert isinstance(found, list) and found
 
 
 def test_input_independent_sums_must_agree_across_slices(monkeypatch):

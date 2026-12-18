@@ -39,7 +39,7 @@ class Add(BaseValue, InitRows, Primitive):
         return same_axes(op, [0, 1])
 
     def defn(self, op):
-        return term.Defn(term.co("add", *pointwise.inputs(op)), lambda xs, w, ctx: self.jet(op, xs))
+        return term.Defn(term.co("add", *pointwise.inputs(op)), lambda xs, w, ctx: xs[0] + xs[1])
 
     builders = ("add",)
 
@@ -92,12 +92,6 @@ class Add(BaseValue, InitRows, Primitive):
 
     def init_rows(self, op, over, rows):
         return rows.summed([(t, rows.d.forward[t.name]) for t in op.inputs], over)
-
-    def scalar_function(self, op):
-        return ()
-
-    def jet(self, op, xs):
-        return xs[0] + xs[1]
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.add(xs[0], xs[1], name)

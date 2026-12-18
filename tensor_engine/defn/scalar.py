@@ -416,11 +416,26 @@ def _bits(request):
     return affine == "1", plain == "1"
 
 
-def uniform(defn, values):
+def uniform(op, defn, values):
     from ..uniform_value import Uniform
     if not core.available():
         return None
+    from .structure import added
+    from .entrywise import program
     t = defn.out
+    if isinstance(added(t), term.Const) and not op.has_factor:
+        from ..jets import Jet
+        slot, = (a.index for a in t.args if isinstance(a, term.Input))
+        x = values[slot]
+        if x is not None:
+            inputs = [Jet.constant(0)] * len(values)
+            inputs[slot] = Jet.constant(x.exact)
+            if series := program(op, t).jet(inputs):
+                def execute(v):
+                    xs = [None] * len(values)
+                    xs[slot] = v
+                    return defn.executes_as(xs, None, None)
+                return x.through(execute, series.value[0])
     if isinstance(t, term.Co) and len(t.args) == 1 and isinstance(t.args[0], term.Input):
         v = values[t.args[0].index]
         if v is not None:
