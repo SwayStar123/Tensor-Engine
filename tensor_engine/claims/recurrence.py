@@ -85,10 +85,10 @@ DELTA_RULE_UNROLL = Claim(
     lean_identity="""
 ∀ (n m : ℕ) (e : ℝ) (α : ℕ → Fin n → ℝ) (β : ℕ → ℝ) (k : ℕ → Fin n → ℝ) (v : ℕ → Fin m → ℝ)
   (S : ℕ → Fin n → Fin m → ℝ) (Φ : ℕ → ℕ → (Fin n → ℝ) → Fin n → ℝ),
-  (∀ i j, S 0 i j = 0) →
-  (∀ t i j, S (t + 1) i j = """ + _STEP + """) →
-  (∀ t x, Φ t t x = x) →
-  (∀ t s x, s ≤ t → Φ (t + 1) s x = fun i => α t i * Φ t s x i - e * β t * k t i * ∑ l, k t l * (α t l * Φ t s x l)) →
+  ∀ (hd_scan_state : ∀ i j, S 0 i j = 0),
+  ∀ (hd_scan_state : ∀ t i j, S (t + 1) i j = """ + _STEP + """),
+  ∀ (hd_scan_transition : ∀ t x, Φ t t x = x),
+  ∀ (hd_scan_transition : ∀ t s x, s ≤ t → Φ (t + 1) s x = fun i => α t i * Φ t s x i - e * β t * k t i * ∑ l, k t l * (α t l * Φ t s x l)),
   ∀ t, (∀ i j, S t i j = ∑ s ∈ Finset.range t, β s * v s j * Φ t (s + 1) (k s) i) ∧
     ∀ (q : Fin n → ℝ) (j : Fin m),
       ∑ i, q i * S t i j = ∑ s ∈ Finset.range t, β s * v s j * ∑ i, q i * Φ t (s + 1) (k s) i
@@ -123,10 +123,12 @@ DELTA_RULE_CONTRACTION = Claim(
 ∀ (n : ℕ) (e β amax : ℝ) (α k x : Fin n → ℝ),
   (∑ i, (α i * x i - e * β * k i * ∑ l, k l * (α l * x l)) ^ 2
       = ∑ i, (α i * x i) ^ 2 - e * β * (2 - e * β * ∑ i, k i ^ 2) * (∑ l, k l * (α l * x l)) ^ 2) ∧
-  ((∀ i, |α i| ≤ amax) → ∑ i, (α i * x i) ^ 2 ≤ amax ^ 2 * ∑ i, x i ^ 2) ∧
-  ((∀ i, |α i| ≤ amax) → 0 ≤ e * β → e * β * ∑ i, k i ^ 2 ≤ 2 →
+  (∀ (hd_entry_envelope : ∀ i, |α i| ≤ amax), ∑ i, (α i * x i) ^ 2 ≤ amax ^ 2 * ∑ i, x i ^ 2) ∧
+  (∀ (hd_entry_envelope : ∀ i, |α i| ≤ amax), ∀ (hp_erasure_within_its_contraction : 0 ≤ e * β),
+  ∀ (hp_erasure_within_its_contraction : e * β * ∑ i, k i ^ 2 ≤ 2),
     ∑ i, (α i * x i - e * β * k i * ∑ l, k l * (α l * x l)) ^ 2 ≤ amax ^ 2 * ∑ i, x i ^ 2) ∧
-  ((∀ i, |α i| ≤ amax) → 0 ≤ e * β → e * β * ∑ i, k i ^ 2 ≤ 2 →
+  (∀ (hd_entry_envelope : ∀ i, |α i| ≤ amax), ∀ (hp_erasure_within_its_contraction : 0 ≤ e * β),
+  ∀ (hp_erasure_within_its_contraction : e * β * ∑ i, k i ^ 2 ≤ 2),
     ∑ i, (α i * (x i - e * β * k i * ∑ l, k l * x l)) ^ 2 ≤ amax ^ 2 * ∑ i, x i ^ 2)
 """,
     lean_scaling="""
@@ -154,7 +156,7 @@ DELTA_RULE_STATE_BOUND = Claim(
     lean_identity="""
 ∀ {E : Type*} [SeminormedAddCommGroup E] (A : ℕ → E → E) (w S : ℕ → E) (a b : ℝ),
   0 ≤ a → (∀ t x, ‖A t x‖ ≤ a * ‖x‖) → (∀ t, ‖w t‖ ≤ b) →
-  S 0 = 0 → (∀ t, S (t + 1) = A t (S t) + w t) →
+  ∀ (hd_scan_state : S 0 = 0), ∀ (hd_scan_state : ∀ t, S (t + 1) = A t (S t) + w t),
   (∀ t, ‖S t‖ ≤ b * ∑ i ∈ Finset.range t, a ^ i) ∧
   (a < 1 → ∀ t, ‖S t‖ ≤ b / (1 - a)) ∧
   (a ≤ 1 → ∀ t, ‖S t‖ ≤ b * t)
@@ -192,7 +194,7 @@ DELTA_RULE_READOUT_MOMENT = Claim(
     terms_kind="bound",
     lean_identity=PROBABILITY + """
   (T : ℕ) (a : Fin T → Ω → ℝ) (v : Fin T → ℝ),
-  (∀ s, MemLp (a s) 2) →
+  ∀ (hr_memlp_two : ∀ s, MemLp (a s) 2 volume),
   (∀ s s', s ≠ s' → ∫ ω, a s ω * a s' ω = 0) →
   ∫ ω, (∑ s, a s ω * v s) ^ 2 = ∑ s, v s ^ 2 * ∫ ω, (a s ω) ^ 2 ∧
   ∀ ω, (∑ s, a s ω * v s) ^ 2 ≤ (T : ℝ) * ∑ s, (a s ω * v s) ^ 2
@@ -227,11 +229,11 @@ DELTA_RULE_SHARED_PROJECTION = Claim(
     terms=(),
     lean_identity="(" + PROBABILITY + """
   (T : ℕ) (w : Fin T → ℝ) (k v : Fin T → Ω → ℝ) (Ck Cv : Fin T → Fin T → ℝ),
-  (∀ s r, Integrable (fun ω => k s ω * k r ω * (v s ω * v r ω))) →
+  ∀ (hr_integrable_product : ∀ s r, Integrable (fun ω => k s ω * k r ω * (v s ω * v r ω)) volume),
   (∀ s r, ∫ ω, k s ω * k r ω * (v s ω * v r ω) = Ck s r * Cv s r) →
   ∫ ω, (∑ s, w s * k s ω * v s ω) ^ 2 = ∑ s, ∑ r, w s * w r * (Ck s r * Cv s r)) ∧
 ∀ (T r : ℕ) (w : Fin T → ℝ) (y : Fin T → Fin r → ℝ) (C : Fin T → Fin T → ℝ),
-  (∀ s, 0 ≤ w s) → (∀ s, ∑ i, y s i ^ 2 = 1) → (∀ s t, C s t = ∑ i, y s i * y t i) →
+  (∀ s, 0 ≤ w s) → (∀ s, ∑ i, y s i ^ 2 = 1) → ∀ (hd_gram_matrix : ∀ s t, C s t = ∑ i, y s i * y t i),
   ∑ s, w s ^ 2 ≤ ∑ s, ∑ t, w s * w t * C s t ^ 2 ∧
   ∑ s, ∑ t, w s * w t * C s t ^ 2 ≤ (∑ s, w s) ^ 2 ∧
   (∑ s, w s) ^ 2 ≤ r * ∑ s, ∑ t, w s * w t * C s t ^ 2
@@ -468,18 +470,20 @@ DELTA_RULE_DECAY_WEIGHTS = Claim(
   (∀ a : ℕ → ℝ,
     Ops.deltaRuleScan false q k v (fun p _ => a p.val) β t j
       = ∑ s ∈ Finset.Iic t, (∏ n ∈ Finset.Ioc s.val t.val, a n) * (β s * v s j * ∑ i, q t i * k s i))) ∧
-(∀ (a : ℕ → ℝ) (t : ℕ) (ρ : ℝ), 0 ≤ ρ → ρ < 1 → (∀ j, 0 < j → j ≤ t → 0 ≤ a j ∧ a j ≤ ρ) →
+(∀ (a : ℕ → ℝ) (t : ℕ) (ρ : ℝ), ∀ (hp_effective_memory : 0 ≤ ρ), ∀ (hp_effective_memory : ρ < 1),
+  ∀ (hp_effective_memory : ∀ j, 0 < j → j ≤ t → 0 ≤ a j ∧ a j ≤ ρ),
   """ + _DW_H1 + """ ≤ (t : ℝ) + 1 ∧ """ + _DW_H1 + """ ≤ 1 / (1 - ρ) ∧ """ + _DW_H2 + """ ≤ """ + _DW_H1 + """) ∧
 (∀ {T n m : ℕ} (erase : Bool) (q k : Fin T → Fin n → ℝ) (v : Fin T → Fin m → ℝ) (α : Fin T → Fin n → ℝ)
   (β : Fin T → ℝ) (Φ : ℕ → ℕ → (Fin n → ℝ) → Fin n → ℝ),
-  (∀ t x, Φ t t x = x) →
-  """ + _PHI_STEP.format(e="(if erase then 1 else 0) * ") + """ →
-  ∀ (t : Fin T) (ρ B : ℝ), 0 ≤ ρ → ρ < 1 → 0 ≤ B → (∀ s i, |α s i| ≤ ρ) →
-    (erase = true → ∀ s, 0 ≤ β s * (2 - β s * ∑ i, k s i ^ 2)) →
-    (∀ s, s ≤ t → β s ^ 2 * (∑ i, q t i ^ 2) * ∑ i, k s i ^ 2 ≤ B ^ 2) →
+  ∀ (hd_scan_transition : ∀ t x, Φ t t x = x),
+  ∀ (hd_scan_transition : """ + _PHI_STEP.format(e="(if erase then 1 else 0) * ") + """),
+  ∀ (t : Fin T) (ρ B : ℝ), ∀ (hp_effective_memory : 0 ≤ ρ), ∀ (hp_effective_memory : ρ < 1),
+    ∀ (hd_entry_envelope : 0 ≤ B), ∀ (hp_effective_memory : ∀ s i, |α s i| ≤ ρ),
+    ∀ (hp_effective_memory : (erase = true → ∀ s, 0 ≤ β s * (2 - β s * ∑ i, k s i ^ 2))),
+    ∀ (hd_entry_envelope : ∀ s, s ≤ t → β s ^ 2 * (∑ i, q t i ^ 2) * ∑ i, k s i ^ 2 ≤ B ^ 2),
     (∀ j, Ops.deltaRuleScan erase q k v α β t j =
       ∑ s : Fin T, if s ≤ t then β s * """ + _WE_X + """ * v s j else 0) ∧
-    (∀ s, s ≤ t → |β s * """ + _WE_X + """| ≤ B * ρ ^ (t.val - s.val)) ∧
+    (∀ s, ∀ (hd_causal_position : s ≤ t), |β s * """ + _WE_X + """| ≤ B * ρ ^ (t.val - s.val)) ∧
     ∑ s : Fin T, (if s ≤ t then |β s * """ + _WE_X + """| else 0) ≤ B * ((t.val : ℝ) + 1) ∧
     ∑ s : Fin T, (if s ≤ t then |β s * """ + _WE_X + """| else 0) ≤ B / (1 - ρ) ∧
     ∑ s : Fin T, (if s ≤ t then (β s * """ + _WE_X + """) ^ 2 else 0) ≤ B ^ 2 / (1 - ρ)) ∧
@@ -487,7 +491,8 @@ DELTA_RULE_DECAY_WEIGHTS = Claim(
   (∀ t x, Φ t t x = x) ∧ """ + _PHI_STEP.format(e="(if erase then 1 else 0) * ") + """)
 """,
     lean_scaling="""
-∀ (N g ρ K B S₁ S₂ : ℝ), 0 < B → 1 / (1 - ρ) ≤ K * N ^ g → S₁ ≤ B / (1 - ρ) → S₂ ≤ B ^ 2 / (1 - ρ) →
+∀ (N g ρ K B S₁ S₂ : ℝ), 0 < B →
+  ∀ (hp_effective_memory : 1 / (1 - ρ) ≤ K * N ^ g), S₁ ≤ B / (1 - ρ) → S₂ ≤ B ^ 2 / (1 - ρ) →
   S₁ / B ≤ K * N ^ ({c0_horizon} * g) ∧ S₂ / B ^ 2 ≤ K * N ^ ({c0_horizon} * g)
 """,
     rests=(EFFECTIVE_MEMORY,),
@@ -515,7 +520,7 @@ SHORTCONV_WINDOW = Claim(
     terms_kind="bound",
     lean_identity=PROBABILITY + """
   (K : ℕ) (s : ℝ) (w u : Fin K → Ω → ℝ),
-  (∀ j, MemLp (w j) 2) → (∀ j, MemLp (u j) 2) →
+  ∀ (hr_memlp_two : ∀ j, MemLp (w j) 2 volume), ∀ (hr_memlp_two : ∀ j, MemLp (u j) 2 volume),
   (∀ j j', j ≠ j' → ∫ ω, w j ω * w j' ω = 0) →
   (∀ j, ∫ ω, (w j ω) ^ 2 = s ^ 2) →
   IndepFun (fun ω j => w j ω) (fun ω j => u j ω) →
@@ -573,8 +578,8 @@ DELTA_RULE_STATE_CAP = Claim(
   (∀ t x, Φ t t x = x) ∧ """ + _PHI_STEP.format(e="") + """) ∧
 ∀ {T n m : ℕ} (q k : Fin T → Fin n → ℝ) (v : Fin T → Fin m → ℝ) (α : Fin T → Fin n → ℝ) (β : Fin T → ℝ)
   (Φ : ℕ → ℕ → (Fin n → ℝ) → Fin n → ℝ),
-  (∀ t x, Φ t t x = x) →
-  """ + _PHI_STEP.format(e="") + """ →
+  ∀ (hd_scan_transition : ∀ t x, Φ t t x = x),
+  ∀ (hd_scan_transition : """ + _PHI_STEP.format(e="") + """),
   ∀ t : Fin T,
     (∀ j, Ops.deltaRuleScan true q k v α β t j =
       ∑ s : Fin T, if s ≤ t then β s * """ + _WE_X + """ * v s j else 0) ∧
@@ -582,10 +587,12 @@ DELTA_RULE_STATE_CAP = Claim(
     ((∀ s i, α s i = 1) → """ + _WE_WRITES + " + " + _WE_SURVIVE + """ = ∑ i, q t i ^ 2) ∧
     (∀ C : ℝ, 0 ≤ C → (∀ s i, |α s i| ≤ 1) → (∀ s, 0 ≤ β s ∧ β s ≤ C * """ + _WE_THETA + """) →
       """ + _WE_SQUARES + """ ≤ C * ∑ i, q t i ^ 2) ∧
-    (∀ b c : ℝ, (∀ s i, |α s i| ≤ 1) → (∀ s, β s = b ∧ ∑ i, k s i ^ 2 = c) → 0 < b * c → b * c < 2 →
+    (∀ b c : ℝ, (∀ s i, |α s i| ≤ 1) → (∀ s, β s = b ∧ ∑ i, k s i ^ 2 = c) → ∀ (hp_effective_memory : 0 < b * c),
+      ∀ (hp_effective_memory : b * c < 2),
       """ + _WE_SQUARES + """ ≤ b ^ 2 * c / (b * c * (2 - b * c)) * ∑ i, q t i ^ 2) ∧
     (""" + PROBABILITY + """ (V : Fin T → Fin m → Ω → ℝ)
-      (j : Fin m) (ν2 : ℝ), (∀ s, MemLp (V s j) 2) → (∀ s s', s ≠ s' → ∫ ω, V s j ω * V s' j ω = 0) →
+      (j : Fin m) (ν2 : ℝ), ∀ (hr_memlp_two : ∀ s, MemLp (V s j) 2 volume), (∀ s s', s ≠ s' →
+      ∫ ω, V s j ω * V s' j ω = 0) →
       (∀ s, ∫ ω, (V s j ω) ^ 2 = ν2) →
       ∫ ω, (Ops.deltaRuleScan true q k (fun s i => V s i ω) α β t j) ^ 2 = ν2 * (""" + _WE_SQUARES + """) ∧
       ((∀ s i, |α s i| ≤ 1) → 0 ≤ ν2 → ∀ C : ℝ, 0 ≤ C →
@@ -593,7 +600,8 @@ DELTA_RULE_STATE_CAP = Claim(
         ∫ ω, (Ops.deltaRuleScan true q k (fun s i => V s i ω) α β t j) ^ 2 ≤ ν2 * (C * ∑ i, q t i ^ 2)))
 """,
     lean_scaling="""
-∀ (N g dk b c Q θ₀ K : ℝ), 0 < dk → 0 < θ₀ → θ₀ ≤ b * c → b * c ≤ 2 - θ₀ → dk ≤ K * N ^ g →
+∀ (N g dk b c Q θ₀ K : ℝ), ∀ (hr_at_least_one_term : 0 < dk), ∀ (hp_effective_memory : 0 < θ₀),
+  ∀ (hp_effective_memory : θ₀ ≤ b * c), ∀ (hp_effective_memory : b * c ≤ 2 - θ₀), dk ≤ K * N ^ g →
   b ^ 2 * c / (b * c * (2 - b * c)) * Q = dk / (b * c * (2 - b * c)) * (b ^ 2 * c * Q / dk) ∧
   dk / (b * c * (2 - b * c)) ≤ K / θ₀ ^ 2 * N ^ ({c0_key} * g)
 """,
@@ -613,7 +621,7 @@ BOUNDED_DECAY_FORWARD = Claim(
     terms=((),),
     lean_identity="""
 (∀ x : ℝ, Real.exp (-5) ≤ Ops.boundedDecay x ∧ Ops.boundedDecay x ≤ 1) ∧
-∀ (gmin : ℝ), gmin ≤ 0 → ∀ x : ℝ,
+∀ (gmin : ℝ), ∀ (hf_decay_log_floor : gmin ≤ 0), ∀ x : ℝ,
   Real.exp gmin ≤ Real.exp (gmin * (1 / (1 + Real.exp (-x)))) ∧
   Real.exp (gmin * (1 / (1 + Real.exp (-x)))) ≤ 1 ∧
   HasDerivAt (fun y : ℝ => Real.exp (gmin * (1 / (1 + Real.exp (-y)))))
