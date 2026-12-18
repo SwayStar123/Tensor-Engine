@@ -47,3 +47,22 @@ def test_numeric_scale_exports_and_graph_model_executes_it():
     model = GraphModel(graph, derivation, rules,
                        Shape(base, {"width": 1, "depth": 4}, {"stream": 2}))
     assert model.numeric_constant(sinkhorn, "eps") == 0.25e-6
+
+
+def test_sinkhorn_surface_traces_its_epsilon_through_the_numeric_law():
+    from tensor_engine import torch_ops, trace
+
+    class Project(torch.nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.up = torch.nn.Linear(4, width)
+            self.down = torch.nn.Linear(width, 4)
+
+        def forward(self, x):
+            return torch_ops.sinkhorn(self.down(self.up(x)), eps=1 / self.width)
+
+    traced = trace(Project, lambda m: (torch.randn(2, 3, 4, 4),), (8, 16), {"x": "BTFF"})
+    op = next(op for op in traced.graph.ops if op.kind == "sinkhorn")
+    assert of(op).surface.numeric == ("eps",)
+    assert op.attrs["eps"] == 1 / 8 and traced.numeric_laws[op.output.name, "eps"] == {"width": -1}

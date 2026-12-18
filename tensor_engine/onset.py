@@ -1373,12 +1373,12 @@ def _moved_by(graph, params: set[str]) -> set[str]:
 
 
 def _singular_kinks(graph) -> list[str]:
-    """The inputs of kinked ops (`Primitive.scalar_function`) that are not an affine function of one Gaussian tensor
+    """The inputs of kinked ops (`Primitive.kinked`) that are not an affine function of one Gaussian tensor
     (`scalar_maps.scalar_map_of`): their density at the kink is not shown bounded (`INIT_KINK_DENSITY`)."""
     from .scalar_maps import scalar_map_of      # cycle: scalar_maps reads provenance, which reads solve
     prov = provenance.init_provenance(graph)
-    return list(dict.fromkeys(op.inputs[0].name for op in graph.ops if of(op).scalar_function(op)
-                              and scalar_map_of(graph, op, prov, lambda t: False) is None))
+    return list(dict.fromkeys(t.name for op in graph.ops if of(op).kinked(op)
+                              and scalar_map_of(graph, op, prov, lambda t: False) is None for t in op.inputs))
 
 
 def _falls_reads(derivation, t: str, boxed: set[bool], x0: Scale | None, change: Scale | None,

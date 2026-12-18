@@ -19,7 +19,7 @@ class Program:
     out: term.Term | None = None
     output_factor: bool = False
     breakpoints: tuple | None = None
-    multiplier: tuple[Fraction, Mono] | None = None
+    multiplier: tuple[int, Fraction, Mono] | None = None
     coefficient: Fraction | None = None    # present when the series can read every factor exactly
 
     def jet(self, xs):
@@ -112,9 +112,9 @@ def program(op, out):
         return Program()
     power = op.attrs.get("factor")
     q = Fraction(float(base))
-    whole, scalar, exact, coef, *use = _reply(
+    whole, scalar, exact, slot, *gain = _reply(
         f"scalar.map {core._fraction(q)} {int(power is not None)} {int(power == ONE)} {_wire(out)}")
     act = structure.activation(out)
     points = (act.breakpoints if act else ()) if scalar == "1" else None
-    multiplier = None if coef == "_" else (Fraction(coef), power if use == ["1"] else ONE)
+    multiplier = None if slot == "_" else (int(slot), Fraction(gain[0]), power if gain[1] == "1" else ONE)
     return Program(out, whole == "1", points, multiplier, q if exact == "1" else None)

@@ -1040,8 +1040,7 @@ class Primitive:
     def noise_channel(self, op: Op):
         """The noise channel (`rules.NOISE_CHANNELS`) the op injects a fresh-per-step perturbation into (e.g. a dropout
         mask), or None. Its delta rule gives the injected noise when called in that channel; `solve` sweeps the noise
-        channels only for graphs with such a source, so other graphs are untouched.
-        """
+        channels only for graphs with such a source, so other graphs are untouched."""
         from ..defn.mask import channel
         defn = term_for(self, op)
         return channel(defn.out if defn else None, getattr(type(self), "draw_law", None))
@@ -1237,8 +1236,7 @@ class Primitive:
         return ()
 
     def added_table(self, op: Op) -> str | None:
-        """The fixed table (a buffer's name) the op adds to its input, if any (`frontend`).
-        """
+        """The fixed table (a buffer's name) the op adds to its input, if any (`frontend`)."""
         from ..defn.structure import added
         defn = term_for(self, op)
         leaf = added(defn.out) if defn else None
@@ -1249,7 +1247,7 @@ class Primitive:
         return scalar_program(self, op).output_factor
 
     def scalar_multiplier(self, op: Op):
-        """The exact finite scalar coefficient and fixed power multiplying input 0.
+        """The input slot, exact finite scalar coefficient and fixed power of a scalar multiple.
         Top: no exact scalar multiple is known."""
         return scalar_program(self, op).multiplier
 
@@ -1277,6 +1275,8 @@ class Primitive:
         Probed for a scalar function: `soundness.check_kinked`."""
         from ..defn.term import Co, Sel, walk
         defn = term_for(self, op)
+        if not core.available():
+            return True
         if defn is not None and any(isinstance(t, Sel) and not t.every or isinstance(t, Co) and t.fn == "clamp"
                                     for t in walk(defn.out)):
             return True

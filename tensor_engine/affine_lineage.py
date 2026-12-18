@@ -61,10 +61,10 @@ class _Lineage:
         if p.adds_param and op.param is not None and not op.value_mapped and provenance.zero_at_init(op.param):
             return self.read(op.inputs[0])
         if multiplier := p.scalar_multiplier(op):
-            coef, power = multiplier
+            slot, coef, power = multiplier
             if not coef:
                 return {}
-            return {replace(term, power=term.power + power): c * coef for term, c in self.read(op.inputs[0]).items()}
+            return {replace(term, power=term.power + power): c * coef for term, c in self.read(op.inputs[slot]).items()}
         if scalar_cone_op(op) and p.affine(op) and p.scalar_function(op) == () and not op.has_factor:
             affine = self.affine(op, p)
             return leaf if affine is None else affine

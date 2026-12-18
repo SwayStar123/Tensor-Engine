@@ -798,7 +798,7 @@ def _stated_lean() -> str:
 
 def draws() -> dict[str, str]:
     """Each kind's own draw at init: "noise" for a draw that is no parameter (a primitive with a
-    `Primitive.noise_channel` of its own: a dropout mask), "param" for a parameter whose init is random unless zero
+    declared `Primitive.draw_law`: a dropout mask), "param" for a parameter whose init is random unless zero
     (`PARAM_KINDS` without `constant_param`: a matrix applied or a random bias); kinds not listed
     draw nothing."""
     from ..primitives import PARAM_KINDS, PRIMITIVES

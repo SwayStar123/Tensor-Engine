@@ -362,10 +362,6 @@ class Sinkhorn(Primitive):
     # ----- the torch frontend --------------------------------------------------------------------------------------
     surface = Surface("tensor_engine.torch_ops:sinkhorn", tensors=("logits",), numeric=("eps",))
 
-    def traced(self):
-        from .. import torch_ops
-        return (torch_ops.sinkhorn,)
-
     def trace(self, builder, node, args):
         from ..errors import FrontendError
         from ..frontend import Value

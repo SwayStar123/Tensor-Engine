@@ -155,7 +155,7 @@
     "tangential_fraction": ["norm"],
     "tp_layout_transform": ["spatial_pool", "spatial_transform", "unfold"],
     "trace": ["depth_push", "depth_read", "depth_stack", "dropout", "grouped", "keymask", "mix", "pool", "rope", "route", "sink_softmax", "sinkhorn"],
-    "traced": ["depth_push", "depth_read", "depth_stack", "dropout", "grouped", "keymask", "mix", "pool", "rope", "route", "sink_softmax", "sinkhorn"],
+    "traced": ["depth_push", "depth_read", "depth_stack", "dropout", "grouped", "keymask", "mix", "pool", "rope", "route", "sink_softmax"],
     "unattained_inputs": ["hyper_residual", "mix", "norm"],
     "unit_l2_over": ["norm"],
     "update_fan_in": ["depth_read"],

@@ -44,3 +44,15 @@ def test_exact_series_uses_the_executed_gain_and_refuses_a_table():
         op.attrs["table_value"] = [1.0, -1.0]
         grad, = torch.autograd.grad(p.run(op, [x], None, ctx).sum(), x)
         assert grad[0] != grad[1] and p.jet(op, [Jet.source()]) is None
+
+
+def test_a_zero_coefficient_has_an_exact_zero_series_at_any_power():
+    from tensor_engine import Graph, Mono
+    from tensor_engine.jets import Jet
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    x = g.input("x", g.dim("d"), encoding="dense")
+    for power in (None, Mono.of(width=1)):
+        op = g.scale(x, power, base_factor=0.0).producer
+        assert of(op).jet(op, [Jet.source()]) == Jet.constant(0)
