@@ -141,6 +141,30 @@ def test_rope_rotary_copy_axis_keeps_the_whole_gradient_bound():
     assert predicted[0]["n"] == ONE
 
 
+PERTURBATION = Fraction(-1, 2)      # width exponent of the measured inputs' part that varies over the copies
+
+
+def _lerp_rule(centered_cotangent):
+    """(whole gradients of a and b, their centered parts) from lerp's copy rule, a weight of width^PERTURBATION per
+    copy."""
+    graph = Graph()
+    copies_dim = graph.dim("n", width=1)
+    a = graph.input("a", copies_dim, encoding="dense")
+    b = graph.input("b", copies_dim, encoding="dense")
+    op = graph.lerp(a, b, "mixed", "w", dims=(copies_dim,)).producer
+    sym = copies.OpSymmetry((frozenset({"n"}),) * 2, ({"n": ONE},) * 2, frozenset({"n"}),
+                            {"n": ONE}, ONE, {"n": centered_cotangent}, {"n": ONE}, frozenset())
+    grads, centered = Lerp().copy_backward(
+        op, [ONE, ONE], ONE, ParamScales(Mono.of(width=PERTURBATION), None), None, solve.Assumptions(), {}, sym)
+    return grads, [part["n"] for part in centered]
+
+
+@pytest.mark.parametrize("centered_cotangent", [None, Mono.of(width=-1)], ids=("constant", "varying"))
+def test_lerp_copy_indexed_weight_centered_rule(centered_cotangent):
+    weight = Mono.of(width=PERTURBATION)
+    assert _lerp_rule(centered_cotangent) == ([ONE, weight], [weight, weight])
+
+
 def test_lerp_copy_indexed_weight_graph_derives_weight_scaled_centered_vjps(monkeypatch):
     """The mean over the n copies of lerp(a, b, w_c) is a (1 - mean w) + b mean w, Theta(1) (an LLN sum of copies,
     `FeatureReduce.init_parity`; read n^-1/2 as a CLT sum before, with the readout's output): the centered cotangents
