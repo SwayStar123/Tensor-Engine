@@ -4,49 +4,50 @@ from functools import lru_cache
 
 from .. import core
 from . import bounds, contractions, term
-from .memo import dependent, term_for
+from .memo import dependent, fact, term_for
 from .scalar import _extent, _list, divisor, program
 
 
 @dataclass(frozen=True)
 class Row:
-    weights: term.Co
-    scores: term.Term
     axis: term.Label
     inputs: tuple
     flat: tuple
-
-    def direct(self, out):
-        """The weights themselves, including the diagonal of a group mask, not a weighted sum."""
-        if out is not self.weights:
-            match out:
-                case term.Ein(args=(w, term.Pred(pred=("=", axis, target)))) if (
-                        w is self.weights and axis == self.axis and isinstance(target, term.Label) and target.extent == axis):
-                    pass
-                case _:
-                    return None
-        match self.scores:
-            case term.Input(index=i) | term.Co(fn="where", args=(term.Pred(), term.Input(index=i), term.Const())):
-                return i
+    direct: int | None
+    ordered: bool
 
 
-def _singletons(op, nodes, graph):
-    """Fixed extents and an unextended stream whose initial value inserts one entry."""
+@fact
+def candidate(out):
+    """Unknown row analyses must not suppress a score premise or substitute the weight scale."""
+    nodes = term.walk(out, eligibility=True)
+    return contractions.has_exponential(nodes) and any(isinstance(n, term.Co) and n.fn == "div" for n in nodes)
+
+
+@dependent
+def _states(graph):
+    """Tensors serving as state operands of folds, including a state read through a view."""
     from ..primitives import of
-    from ..primitives.stream import stream_updates
+    return {op.inputs[x.index] for op in graph.ops
+            if (d := term_for(of(op), op)) and isinstance(d.out, term.Fold)
+            for x in term.walk(d.out.stream) if isinstance(x, term.Input)}
+
+
+def _inserts(op, nodes, labels):
+    """Bindings of input axes to inserted producer axes, and both links of the producer fold."""
+    from ..primitives import of
     for x in nodes:
-        if not isinstance(x, term.Input):
+        if not isinstance(x, term.Input) or not any(a.sort == term.ENTRIES for a in x.labels):
             continue
-        for axis in x.labels:
-            if axis.sort != term.ENTRIES or not graph:
-                continue
-            t = op.inputs[x.index]
-            if t.producer is None or of(t.producer).stream_role != "start" or stream_updates(t, graph):
-                continue
-            match term_for(of(t.producer), t.producer).out:
-                case term.Fold(step=term.Move(ix=term.Bc(extent=1) as ix) as step) if (
-                        step.labels.index(ix.axis) == x.labels.index(axis)):
-                    yield axis
+        parent = op.inputs[x.index].producer
+        if parent is None or not (d := term_for(of(parent), parent)):
+            continue
+        match d.out:
+            case term.Fold(step=term.Move(ix=term.Bc(extent=int(n)) as ix) as step, stream=state):
+                if len(step.labels) == len(x.labels):
+                    axis = x.labels[step.labels.index(ix.axis)]
+                    ids = {v: j for j, v in enumerate(term.walk(d.out))}
+                    yield f"{x.index} {labels[axis]} {ids[step]} {ids[state]} {n}"
 
 
 @lru_cache(maxsize=4096)
@@ -54,20 +55,31 @@ def _ask(wire):
     return core.ask("scalar.row " + wire)
 
 
-@dependent
 def row(op, defn, graph=None):
-    nodes = term.walk(defn.out)
-    if not contractions.has_exponential(nodes) or not core.available() or any(isinstance(n, term.Rec) for n in nodes):
+    if not core.available() or not candidate(defn.out):
         return None
-    _, wire, labels = program(op, defn)
-    ones = set(_singletons(op, nodes, graph))
-    ones.update(l for l in labels if _extent(l) == 1 or isinstance(l.extent, term.Dim) and l.extent.extent == 1)
-    reply = _ask(wire + " " + _list(labels[l] for l in ones))
+    return _row(op, defn, graph)
+
+
+@dependent
+def _row(op, defn, graph):
+    nodes, wire, labels = program(op, defn)
+    if any(isinstance(n, term.Rec) for n in nodes):
+        return None
+    fixed = []
+    for lab, k in labels.items():
+        n = lab.extent.extent if isinstance(lab.extent, term.Dim) else _extent(lab)
+        if n is not None:
+            fixed.append(f"{k} {n}")
+    starts = list(_inserts(op, nodes, labels)) if graph is not None else []
+    states = [i for i, t in enumerate(op.inputs) if t in _states(graph)] if starts else []
+    reply = _ask(f"{wire} {_list(fixed)} {_list(starts)} {_list(states)}")
     if reply == "_":
         return None
-    i, s, k, used, flat = reply.split()
+    _, _, k, used, flat, direct, ordered = reply.split()
     inputs = tuple(j for j, b in enumerate(used[:-1]) if b == "1")
-    return Row(nodes[int(i)], nodes[int(s)], tuple(labels)[int(k)], inputs, tuple(b == "1" for b in flat))
+    return Row(tuple(labels)[int(k)], inputs, tuple(b == "1" for b in flat),
+               None if direct == "_" else int(direct), ordered == "1")
 
 
 def flat_at(op, defn, values, graph):
@@ -78,6 +90,6 @@ def flat_at(op, defn, values, graph):
         # The registry supplies the executed derivative certificate, including torch's breakpoint convention.
         if c is not None and all(image.derivative_vanishes(x, dtype) for x, dtype in c.points()):
             return [j == i for j in range(len(values))], False
-    if core.available() and (r := row(op, defn, graph)) and any(r.flat) and divisor(op, defn, ()):
+    if (r := row(op, defn, graph)) and any(r.flat) and divisor(op, defn, ()):
         return list(r.flat[:-1]), r.flat[-1]
     return [False] * len(op.inputs), False

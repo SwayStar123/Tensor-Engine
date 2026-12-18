@@ -90,7 +90,7 @@ def _dtype(precision: str):
 def _encode(op, out, floors, ceilings, precision):
     from ..primitives import of
     from .bounds import fixed_gain
-    nodes = term.walk(out)
+    nodes = term.walk(out, eligibility=True)
     index = {x: j for j, x in enumerate(nodes)}
     slots = {s: a for t in nodes if isinstance(t, term.Rec) for s, a in zip(t.at, t.args)}
     labels = {lab: i for i, lab in enumerate(dict.fromkeys(l for t in nodes for l in t.labels))}
@@ -178,6 +178,8 @@ def _encode(op, out, floors, ceilings, precision):
                     return "square"
             return "co " + _function(t)
         if isinstance(t, term.Red):
+            if t.first is not None:
+                return "?"   # eligibility can exclude the maximum: not a full-row reduction
             sizes = [_extent(lab) for lab in t.over]
             nonempty = all(map(_nonempty, t.over))
             local = all(lab.sort == term.FEATURE for lab in t.over)
@@ -211,6 +213,8 @@ def _encode(op, out, floors, ceilings, precision):
         return "?"
 
     def args(t):
+        if isinstance(t, term.Red) and t.first is not None:
+            return t.arg, t.first
         if isinstance(t, term.Fold):
             return t.step, t.stream
         if t in slots:

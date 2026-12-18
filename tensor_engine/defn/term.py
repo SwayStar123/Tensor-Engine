@@ -534,13 +534,13 @@ def red(how: str, over: tuple[Label, ...], arg: Term, name: str | None = None, g
                how, over, arg, name, groups, axes, first)
 
 
-def walk(t: Term, *, bodies: bool = True):
+def walk(t: Term, *, bodies: bool = True, eligibility: bool = False):
     """Every term below ``t`` (itself included, a `Rec`'s body unless excluded), each once, operands first."""
-    return _walk(t, bodies)
+    return _walk(t, bodies, eligibility)
 
 
 @fact
-def _walk(t, bodies):
+def _walk(t, bodies, eligibility):
     seen: dict[int, Term] = {}
 
     active = set()
@@ -557,6 +557,8 @@ def _walk(t, bodies):
             raise DerivationError("cycle in a definition; use Rec for recurrence")
         active.add(id(x))
         stack.append((x, True))
+        if eligibility and isinstance(x, Red) and x.first is not None:
+            stack.append((x.first, False))
         stack.extend((a, False) for a in reversed(children(x, bodies)))
     return tuple(seen.values())
 

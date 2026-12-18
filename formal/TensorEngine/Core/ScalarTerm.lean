@@ -93,7 +93,7 @@ def normFloor (q : Rat) (p : Precision) (x : Fact) : Fact :=
 def unary (fn : String) (i : Nat) (x : Fact) : Fact :=
   let range := activation fn x.range
   let form := if fn == "sq" then Form.square i else .other
-  { x with range, form, floor := none, raw := false, safe := x.safe && range.finite }
+  { x with range, form, floor := none, raw := false, safe := x.safe && x.range.finite && range.finite }
 
 def atNode (st : Array Fact) (i : Nat) := st[i]?.getD top
 

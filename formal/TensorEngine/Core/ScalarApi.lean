@@ -2,6 +2,7 @@
 import TensorEngine.Core.Protocol
 import TensorEngine.Core.ScalarAffine
 import TensorEngine.Core.ScalarRows
+import TensorEngine.Core.ScalarDirection
 import TensorEngine.Core.ScalarKeys
 import TensorEngine.Core.ScalarSums
 
@@ -167,22 +168,23 @@ def window : Parser String := do
   if pads.length != p.nodes.length || masked.length != p.arity || !(← get).isEmpty then throw "invalid window evidence"
   return (windowGuard ⟨masked.toArray, pieces, pads.toArray⟩ p).elim "_" bit
 
-/-- The caller supplies singleton axes (fixed or witnessed by a stream start). -/
+def rowDirection : Parser String := do
+  let p ← program
+  let axes ← ids
+  let factors ← boundedList flag
+  let base ← rat
+  if factors.length != p.nodes.length || !(← get).isEmpty then throw "invalid factor evidence"
+  return bit (direction p ⟨axes, factors.toArray, base⟩)
+
 def row : Parser String := do
   let p ← program
-  let ones ← ids
+  let fixed ← repeatP (Prod.mk <$> nat <*> nat) (← nat)
+  let starts ← repeatP (Scalar.Insert.mk <$> nat <*> nat <*> nat <*> nat <*> nat) (← nat)
+  let states ← ids
   if !(← get).isEmpty then throw "trailing input"
-  let ns := p.nodes.toArray
-  let reads := readNodes ns p.labels
-  let rows := (List.range ns.size).filterMap fun i => do
-    let ⟨.co "div", _⟩ ← ns[i]? | none
-    return (i, ← rowAt ns reads i)
-  let [(i, s, k, sink)] := rows | return "_"
-  let cut := cutRow i (ones.contains k) sink
-  let used := (rowSlots none p.nodes)[s]?.getD []
-  let live := (rowSlots cut p.nodes).back?.getD []
-  let mask := fun (f : Nat → Bool) => String.join ((List.range (p.arity + 1)).map fun j => bit (f j))
-  return " ".intercalate [toString i, toString s, toString k,
-    mask used.contains, mask fun j => used.contains j && !live.contains j]
+  let some r := rowReply p ⟨fixed,starts,states⟩ | return "_"
+  let bits := fun (xs : Array Bool) => String.join (xs.toList.map bit)
+  return " ".intercalate [toString r.site.weight, toString r.site.scores, toString r.site.axis,
+    bits r.used, bits r.flat, r.direct.elim "_" toString, bit r.ordered]
 
 end TensorEngine.Core.ScalarApi

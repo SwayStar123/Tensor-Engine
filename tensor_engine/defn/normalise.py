@@ -136,16 +136,15 @@ def trailing(r):
 
 def multiple(op, out, over):
     from .. import core as verified
-    from . import bounds
-    if len(op.inputs) != 1 or not verified.available():
+    from .scalar import _list, _number, program
+    if not verified.available():
         return False
-    match out:
-        case term.Co(fn="mul", args=(term.Input(), term.Fac()) | (term.Fac(), term.Input())):
-            return bounds.known_scale(op, out)
-    r = projected(out)
-    if not (r and not r.centred and isinstance(r.source, term.Input) and trailing(r) == over):
-        return False
-    return all(bounds.fixed_gain(op) if isinstance(g, term.Param) else bounds.known_scalar(g.value) for g in r.gains)
+    nodes, wire, labels = program(op, term.Defn(out))
+    suffix = out.labels[-len(over):] if over else ()
+    axes = [labels[a] for a in suffix] if tuple(a.dim for a in suffix) == over else []
+    factors = _list(int(isinstance(n, term.Fac)) for n in nodes)
+    base = _number(op.attrs.get("base_factor", 1))
+    return verified.ask(f"scalar.direction {wire} {_list(axes)} {factors} {base}") == "1"
 
 
 def measure(r, op, xs, w, ctx):

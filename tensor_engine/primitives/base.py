@@ -194,7 +194,15 @@ def margin_reads(op: Op) -> tuple[RegimeRead, ...]:
 def weights_logits(t: Tensor) -> Tensor | None:
     """`Primitive.logits` of ``t``'s producer (None for a graph input)."""
     from . import of
-    return None if t.producer is None else of(t.producer).logits(t.producer)
+    from ..defn import program, rows
+    if (op := t.producer) is None:
+        return None
+    rule = of(op)
+    logits = rule.logits(op)
+    if logits is None and (d := term_for(rule, op)):
+        program.require(not rows.candidate(d.out) or rows.row(op, d) is not None, d.out,
+                        "the verified source of the weights' logits")
+    return logits
 
 
 def _stored_transposed(op: Op) -> bool:
@@ -936,7 +944,7 @@ class Primitive:
         from ..defn import term
         from ..defn.rows import row
         if d := term_for(self, op):
-            if (r := row(op, d)) and (i := r.direct(d.out)) is not None:
+            if (r := row(op, d)) and (i := r.direct) is not None:
                 return op.inputs[i]
             match d.out:
                 case term.Co(fn="mul", args=(term.Input(index=i), term.Draw())):
@@ -950,13 +958,13 @@ class Primitive:
         top-k cutoff becomes the bottom-k one, at the same margin scale): what a top-k reads
         (`rules.ranking_tensor`).
         Top: the ranking walk stops at the op and ranks its output itself."""
-        from ..defn import bounds, term
+        from ..defn import bounds
         from ..defn.rows import row
         if d := term_for(self, op):
             if image := bounds.image(d.out):
                 return image.strictly_monotone
-            if (r := row(op, d)) and r.weights is d.out and isinstance(r.scores, term.Input):
-                return len(op.inputs) == 1 and r.axis.dim == dim
+            if r := row(op, d):
+                return r.ordered and r.axis.dim == dim
         return False
 
     # ----- theory (`rules`): exponents are `Mono`, or `Affine` while the solver builds its linear program ----------
@@ -2182,12 +2190,9 @@ def count_rate_stated(op: Op) -> tuple[Stated, ...]:
     from . import of
     normalises = of(op).normalises(op)
     if normalises is None:
-        if not core.available():
-            from ..defn import contractions, term
-            d = term_for(of(op), op)
-            if d and contractions.has_exponential(term.walk(d.out)):
-                return (KEY_COUNT_SCORE_RATE,)   # no proof that its logits or count are fixed
-        return ()
+        from ..defn.rows import candidate
+        d = term_for(of(op), op)
+        return (KEY_COUNT_SCORE_RATE,) if d and candidate(d.out) else ()
     count, logits = normalises
     return (KEY_COUNT_SCORE_RATE,) if count.powers and trains(op, logits) else ()
 
