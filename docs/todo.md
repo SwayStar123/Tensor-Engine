@@ -223,15 +223,26 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   over the ops), `passes` (`Scalar.atInit`'s copy pass; without a term, the `Gen.forwardRules` pass, trusted on the
   emitted `kind`) and `sends` / `live` (`decideLives`: the jet's tangent slots, `Scalar.liveSlots`, reached from the
   loss), `sums` (`Scalar.summedSlots` over the prog's labelling trailer; a term-less op is `[[]]`) and `odd`
-  (`Scalar.oddSlots`, a parity table over the prog; a term-less op is `[]`). For `zero`, `passes`,
-  `sends` and `live`, an op without a term keeps the sent field. Each decided field's Python decider and emitted field go in the same change. Next on the
-  same wire: `carry`; `addends` (still reads `adds_param`, which keeps bias and score_bias on the hook
-  allowlist).
+  (`Scalar.oddSlots`, a parity table over the prog; a term-less op is `[]`), and `carry` (`Valued.carries`, from the
+  valued term `vt`: slice parities proved against `Core/TermEval`; a term-less op is `[]`). For `zero`, `passes`,
+  `sends` and `live`, an op without a term keeps the sent field. Each decided field's Python decider and emitted field
+  go in the same change. Next on the same wire: `addends` (still reads `adds_param`, which keeps bias and score_bias on
+  the hook allowlist).
+  Open on `carry`: `SliceParity.along` accepts a half roll of any extent (an odd extent's orbits are not pairs;
+  only rope emits one and it refuses odd sizes): require an even extent. `Proofs/Core/Slices.lean`'s trust list should
+  say a `blocks` class is an orbit of the op's half roll and a regroup class a digit preimage (`Flip.pairs`/`radix`).
+  Also: unknown on folds and loops (stream, stream_map, depth_stack, delta_rule), affine moves along the
+  label (grouped conv) and a split reusing its input's label. Trust: `TermEval`'s step is the op's at `nodeOk` nodes,
+  but the torch differential (`tests/test_lean_differential_term.py`) covers whole `evaluable` terms only; extend it
+  to the `nodeOk` nodes of the terms `carries` reads (rope's `pow` frequencies are outside it). `joint` stays Python
+  (`measurable.joint_carries`); `measurable._carries` / `_sliced` / `joint_carries` (`Primitive.local_along`,
+  `sign_equivariant`) are a Python twin still feeding `Facts.sliced` / `uncorrelated`: retire onto the core's slice
+  parity. `odd` is the whole-slot case of the slice parity (flip every coordinate); fold `Scalar.oddSlots` into it.
   Open on `odd`: unknown on a fold whose step and stream parities differ (needs count >= 1 on the wire: stream_map
   post_norm), on loops (delta_rule), aliases and the `?` node (pool overlapped). A semantic lemma needs a denotation of
   `Scalar.Program` over ℝ to instance `Interval.parity_sound`'s `Ops.Sound` argument on (none exists; `Core/TermEval`
-  is over `Term`). `Primitive.odd_slots` is a Python twin still feeding `measurable.slice_carries` (53 ops differ;
-  retire with `carry`). `defn/scalar.py` sends a parameter with a `parameter_map` as a leaf where the program reads
+  is over `Term`). `Primitive.odd_slots` is a Python twin still feeding `measurable._sliced` and
+  `effective_positions`. `defn/scalar.py` sends a parameter with a `parameter_map` as a leaf where the program reads
   signs, so that slot is never odd (conservative). `cos` has no `parityOps` entry (unknown on an odd operand).
   Open on `sums`: `summedSlots_spec` omits the whole-axis conjunct (a whole-axis selected coordinate forces `[[]]`);
   cheap cross-check: a `local=1` red's labels must be in `features`. `summedSlots_spec` is structural (the
@@ -256,7 +267,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   (fails for a ReLU on a fixed-size tensor); class A should take eps inside rsqrt. Candidate failing test:
   `onset._live_gradients` moves the parameters upstream of relu(-exp h) at step 1 (`flat_at` reads no sign ceiling).
   Open on `zero`/`passes`: `zeroFallback` should sweep once with no stream held, not set every term's zero false;
-  `measurable.carry_slots`, `affine_lineage` and `_passes_at_init` still read `adds_param`, not the core's pass; two
+  `affine_lineage` and `_passes_at_init` still read `adds_param`, not the core's pass; two
   "parameter zero at init" readings (`provenance.zero_at_init`, the cert's `law`) can disagree;
   `onset.zero_at_init` is a Python twin of `decideZero`; tie `prog` to `Core/Term`.
   Remaining gaps in the recipe rebuild: deep_transformer's shared

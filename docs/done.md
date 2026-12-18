@@ -3087,6 +3087,23 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   bundled structure (`bundle@<head>`), instance arguments (`inhabited`) and data types (`Measure`, `MeasurableSpace`)
   as non-hypotheses, and fails the dump when it runs out of fuel; a `Serves` side must be one the claim's credit rows
   cover. Ledger 12,595 → 12,110.
+- Certificate `carry`, `blocks` and `regroup` from the term in the core (2026-12-18): `Valued.carries`
+  (`Core/SliceParity.lean`: each term node's parity under a sign flip of any set of one label's coordinates of an input
+  or the parameter, by `Interval.Parity`'s calculus, with the label an odd node is negated along; rope's half roll keeps
+  it under a pair-closed flip (`blocks` 2), a radix reshape carries it to a digit (`regroup`); a node outside
+  `TermEval` computing from even operands is even; a parameter that starts at zero is zero under an input's flip, and
+  `(k, none)` needs every parameter leaf to hold the label at one axis). Proved against `Core/TermEval`'s step on the
+  term's box, any function of the operands at the other nodes (`sliceParity_sound`, `sliceParity_odd`, `mem_found`,
+  `mem_carries`). The op line carries the valued term `vt` (overlap lines too; a term with storage labels sends
+  `vt=-`, as `NetsorTermCompile` loses it: conservative); the sent fields and `measurable.slice_carries`,
+  `slice_blocks`, `slice_regroups`, `carry_slots`, `_pairs`, `Primitive.regroups` and `defn.structure.splits` are
+  deleted (the core rejects the fields), with their plants (the core decider's soundness proof replaces them).
+  Differential over the grid and defn corpus: 1,251 carries equal, 143 gained (attend and contract along every input's
+  own axes, norms, position reduces, scans, unfolds, a zero-query depth_read), one per kind checked against its term;
+  47 lost, none proved: folds and loops (stream 17, stream_map 2, depth_stack 2, delta_rule 4), affine moves along the
+  label (grouped conv 3), an extent-1 split reusing its input's label (1), and 18 biases with a nonzero init bias
+  (not odd). Blocks equal; regroup adds the grouped split's digit. Overlap, product and passes unchanged on all 81
+  graphs; strict what-if identical to master (128 of 355).
 - **Propagation start checked (2026-12-18).** Where the built shares' run from nothing built is not a plain ascent (a
   step down, a pin, a restart), `_derived_propagation` runs the whole change built too: equal shares are decided
   start-independent (`solve.start_independent`, planted), different ones state `built shares' start` naming both on
