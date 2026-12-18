@@ -65,7 +65,7 @@ structure GOp where
   regroup : List Nat                      -- their regrouped output axes (`Node.regroup`), the same
   sums : List (List (Nat × Nat))          -- summed coordinates' input slots: `GOp.decideSums` (set by `parse`; the
                                           -- classification is proved, the term's labelling and lookups trusted)
-  joint : List (Nat × List (Nat × Nat))   -- joint carries of a sum's slots (`Node.joint`, `measurable.joint_carries`)
+  joint : List (Nat × List (Nat × Nat))   -- joint carries (`Node.joint`): its valued term's (`Valued.carries`)
   addends : Bool                          -- adds its inputs (and parameter) with constant weights
   group : Option Exp := none              -- the size of the group its reduction runs over, on every axis (`over`)
   moves : Option (List String) := none    -- the position maps its term applies (`position_moves`, `Core/Selection.lean`)
@@ -811,26 +811,15 @@ def sameField (k v w : String) : Bool :=
 
 private def items (s : String) : List String := if s == "-" then [] else s.splitOn ";"
 
-private def slotOf (s : String) : Except String (Nat × Nat) := do
-  match s.splitOn "." with
-  | [i, a] => pure (← nat i, ← nat a)
-  | _ => throw s!"bad slot {s}"
-
-/-- Its slice carries, blocks and regroups from its valued term (`vt`: `Term.Valued.carries`,
+/-- Its slice carries, blocks, regroups and joint carries from its valued term (`vt`: `Term.Valued.carries`,
     `Proofs/Core/SliceParity.lean`), its parameter zero where it starts so (`paramZero`); without a term, none. -/
 private def sliceCarries (f : Protocol.Fields) (param pz : Bool) : Except String Term.Valued.Carries := do
-  if Protocol.str f "vt" "-" == "-" then return ⟨[], [], []⟩
+  if Protocol.str f "vt" "-" == "-" then return ⟨[], [], [], []⟩
   match Protocol.tokens (← Protocol.pctDecode (Protocol.str f "vt")) with
   | "term" :: ts => match Term.Valued.parseDims.run ts with
     | .ok ((t, xs, y), []) => pure (t.carries xs y param pz)
     | _ => throw "a malformed valued term"
   | _ => throw "a malformed valued term"
-
-private def jointCarries (s : String) : Except String (List (Nat × List (Nat × Nat))) :=
-  (items s).mapM fun c => do
-    match c.splitOn "." with
-    | k :: rest => pure (← nat k, ← (".".intercalate rest |>.splitOn ",").mapM slotOf)
-    | [] => throw s!"bad joint {c}"
 
 /-- `S`, `L`, `R`, `W`, `V`, `A` (same, lookup, rows, weights, values, sum), `N:axes`, `Q:axes`, `K:axes`, `M:axes:kept` (kept: an
     input axis or `_`), `_` undeclared. -/
@@ -865,13 +854,13 @@ private def oddSlots (s : String) : Except String (List (Option Nat)) :=
 
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
     unit=0|1 mapped=0|1 split=0|1 zero=0|1 (without prog) prog=<program>|- vt=<valued term>|- draw=0|1 unk=0|1
-    psum=0|1 joint=k.i.a,i.a;..|- addends=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono>
+    psum=0|1 addends=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono>
     mv=?|-|k;.. loss=0|1 sends=0;1|- live=0|1 (without prog) ign=0|1 cut=p;i|- csum=0|1 osum=0|1` and its op fields,
     all free of unknowns; a `selects` field is dropped (`fieldsOf` decides it). -/
 def gop (tokens : List String) : Except String GOp := do
   let f := Protocol.parseFields tokens
   if let some (key, _) := f.find? (hasDollar ·.2) then throw s!"an unknown in the graph's field {key}"
-  if let some key := ["sums", "odd", "carry", "blocks", "regroup"].find? (f.lookup · |>.isSome) then
+  if let some key := ["sums", "odd", "carry", "blocks", "regroup", "joint"].find? (f.lookup · |>.isSome) then
     throw s!"a sent {key} field (the core decides it)"
   let budget ← Protocol.parseMono (Protocol.str f "budget" "1")
   let factor ← match Protocol.str f "factor" "_" with
@@ -908,7 +897,7 @@ def gop (tokens : List String) : Except String GOp := do
       unknown := Protocol.str f "unk" "1" == "1",
       psum := Protocol.str f "psum" "0" == "1", odd := [],
       carry := [], blocks := [], regroup := [], sums := [[]],
-      joint := ← jointCarries (Protocol.str f "joint" "-"),
+      joint := [],
       addends := Protocol.str f "addends" "0" == "1", overlap := ← overlapData f,
       group := ← match Protocol.str f "grp" "_" with
         | "_" => pure none
@@ -922,10 +911,10 @@ def gop (tokens : List String) : Except String GOp := do
       osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
       ignored := Protocol.str f "ign" "0" == "1", cut,
       fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
-        "split", "zero", "prog", "draw", "unk", "psum", "joint", "addends", "ov", "ovc", "ovf", "ovs", "grp", "mv",
+        "split", "zero", "prog", "draw", "unk", "psum", "addends", "ov", "ovc", "ovf", "ovs", "grp", "mv",
         "loss", "sends", "csum", "osum", "live", "ign", "cut", "selects"].contains k }
   let cs ← sliceCarries f g.param.isSome g.paramZero
-  pure { g with carry := cs.carry, blocks := cs.blocks, regroup := cs.regroup }
+  pure { g with carry := cs.carry, blocks := cs.blocks, regroup := cs.regroup, joint := cs.joint }
 
 def line (c : Cert) (l : String) : Except String Cert := do
   match (l.splitOn " ").filter (!·.isEmpty) with
