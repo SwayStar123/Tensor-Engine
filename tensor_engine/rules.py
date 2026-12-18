@@ -203,15 +203,6 @@ def summed_links(op: Op) -> tuple[tuple, ...]:
                  if (ends := tuple(end for end in component if end[0] in ("in", "param"))))
 
 
-def summed_slots(op: Op) -> tuple[tuple[tuple[int, int], ...], ...] | None:
-    """Per summed coordinate, the (input, axis) slots it indexes (`summed_links`); None where one has none, or the op
-    also sums an unanchored dim, or a count besides coordinates."""
-    slots = tuple(tuple(end[1:] for end in ends if end[0] == "in") for ends in summed_links(op))
-    if not all(slots) or unanchored_summed_dims(op) or slots and primitives.of(op).count_dims(op):
-        return None
-    return slots
-
-
 def slot_dim(op: Op, end: tuple):
     """The dim of an input or parameter axis (`summed_links`)."""
     return op.inputs[end[1]].dims[end[2]] if end[0] == "in" else getattr(op.param, end[1])[end[2]]

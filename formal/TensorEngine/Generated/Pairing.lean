@@ -35,7 +35,7 @@ def sgd_pairing_identity : Prop :=
 /-- An unconstrained gain w = k g as executed (`Ops.gainMul`, gradient k `Ops.gainVjpW` delta x): an SGD step changes output i by exactly -eta k^2 delta_i x_i^2. With delta_i independent of x_i, x_i^2 in L^2 and lower bounds d <= E delta_i^2, 0 <= v <= E x_i^2 shared by every coordinate: sum_i E change_i^2 >= n eta^2 k^4 d v^2 (Jensen: E x^4 >= (E x^2)^2). `gain_sgd_step_witness`: independent nonconstant two-point delta, x with E x^4 = 8 > 4 = (E x^2)^2.
     Used by: nondegeneracy (training does something; not routed: a lower bound, no exponent reading): SGD on a norm gain (coefficient_certificates._update_coefficient). -/
 def gain_sgd_step_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (k η d v : ℝ) (g : Fin n → ℝ) (δ x : Fin n → Ω → ℝ),
     let change := fun ω i =>
       Ops.gainMul (x i ω) (k * (g i - η * (k * Ops.gainVjpW (K := 1) (fun _ j => δ j ω) (fun _ j => x j ω) i)))
@@ -159,7 +159,7 @@ def zero_gradient_fixed_point_identity : Prop :=
 /-- For P samples with output gradients delta_p (m) and inputs x_p (n), PAIRWISE independent across samples (the vector pairs (delta_p, x_p), (delta_q, x_q) independent for p != q, e.g. iid samples) and with the same first and second moments of the products, E[delta_pi x_pj] = mu_ij and E[(delta_pi x_pj)^2] = s_ij for every p, products in L^2: E||sum_p delta_p x_p^T||_F^2 = P sum_ij s_ij + P (P - 1) sum_ij mu_ij^2 = P E[|delta|^2 |x|^2] + P (P - 1) ||E[delta x^T]||_F^2 (exact; sum_ij (delta_i x_j)^2 = |delta|^2 |x|^2). A sum of nonnegative terms: the per-sample (noise) term P E|delta|^2|x|^2 is always attained, the coherent term needs a nonzero mean gradient. Positions within one sequence are not independent: that is the P_eff assumption, not covered.
     Used by: nondegeneracy (training does something; not routed: a lower bound, no exponent reading): the size of the summed gradient G = sum_p delta_p x_p^T over P samples (the pairing claims' ||G||; the P_eff dilution of `sign_update_coherence` is its non-iid version). -/
 def batch_gradient_iid_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (P m n : ℕ) (δ : Fin P → Fin m → Ω → ℝ) (x : Fin P → Fin n → Ω → ℝ) (μ s : Fin m → Fin n → ℝ),
     (∀ p q, p ≠ q → IndepFun (fun ω => ((fun i => δ p i ω), (fun j => x p j ω)))
         (fun ω => ((fun i => δ q i ω), (fun j => x q j ω)))) →

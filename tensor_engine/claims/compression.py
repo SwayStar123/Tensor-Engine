@@ -241,7 +241,7 @@ KEYMASK_HIDDEN_DIAGONAL = Claim(
                "lookup; the Lean scaling is only N^x N^o = N^(x + o)."),
     terms=((("x", F(1)), ("overlap", F(1))),),
     lean_identity=f"""
-(∀ {{Ω : Type*}} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+({PROBABILITY}
     (T n d : ℕ) (factor m σ : ℝ) (x : Fin T → Fin n → ℝ) (W : Fin d → Fin n → Ω → ℝ),
     (∀ c c' i j, Integrable (fun ω => W c i ω * W c' j ω)) →
     (∀ c c' i j, ∫ ω, W c i ω * W c' j ω = if c = c' ∧ i = j then σ ^ 2 else 0) →
@@ -250,7 +250,7 @@ KEYMASK_HIDDEN_DIAGONAL = Claim(
       (MemLp (fun ω => {_SCORE} q k) 2 →
         (∫ ω, {_SCORE} q q) * (∫ ω, {_SCORE} k k) * (∑ i, x q i * x k i) ^ 2
           ≤ (∫ ω, ({_SCORE} q k) ^ 2) * ((∑ i, x q i ^ 2) * ∑ i, x k i ^ 2))) ∧
-  (∀ {{Ω : Type*}} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ({PROBABILITY}
     (T n d : ℕ) (factor m σ : ℝ) (ids : Fin T → Fin n) (W : Fin d → Fin n → Ω → ℝ),
     iIndepFun (fun p : Fin d × Fin n => W p.1 p.2) → (∀ c i, Measurable (W c i)) → (∀ c i, MemLp (W c i) 2) →
     (∀ c i, ∫ ω, W c i ω = 0) → (∀ c i, ∫ ω, W c i ω ^ 2 = σ ^ 2) →
@@ -258,7 +258,7 @@ KEYMASK_HIDDEN_DIAGONAL = Claim(
       let x : Fin T → Fin n → ℝ := fun t i => if i = ids t then 1 else 0
       (∀ t, ∫ ω, {_SCORE} t t = factor * m ^ 2 * ((d : ℝ) * σ ^ 2)) ∧
         ∫ ω, ({_SCORE} q k) ^ 2 = factor ^ 2 * m ^ 4 * ((d : ℝ) * σ ^ 4)) ∧
-  ∀ {{Ω : Type*}} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  {PROBABILITY}
     (T n d : ℕ) (factor m σ μ4 : ℝ) (ids : Fin T → Fin n) (W : Fin d → Fin n → Ω → ℝ),
     iIndepFun (fun p : Fin d × Fin n => W p.1 p.2) → (∀ c i, Measurable (W c i)) → (∀ c i, MemLp (W c i) 4) →
     (∀ c i, ∫ ω, W c i ω ^ 2 = σ ^ 2) → (∀ c i, ∫ ω, W c i ω ^ 4 = μ4) →

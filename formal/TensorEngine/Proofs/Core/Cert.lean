@@ -9,7 +9,11 @@
    `sends` and `live` (likewise; else `decideLives_spec`: a `true`, the only value consumers read, is a may-reach
    trusted as reach, the jet's live slots plus a complete `ign` and `cut`; the core proves only dead slots, so a
    cancellation the jet does not see, e.g. a one-slot softmax or `x - copy(x)` without a `cut`, gives `true` on an
-   identically zero gradient),
+   identically zero gradient), `sums` (`[[]]` without a term; else `decideSums_spec`, `Scalar.summedSlots_spec`:
+   proved only of the classification code, not against the term's value; trusted: the label sorts and their placement
+   on the inputs' axes, the whole-axis selections and the declared lookup encodings),
+   `odd` (none without a term; else `decideOdd_spec`, `Scalar.mem_oddSlots_some`: the parity table's, not the
+   term's value; its rules are `Interval.parity_sound`'s, over ℝ; trusted: that the kernels keep them),
    `law`, `mapped` and `split` are Python analyses it trusts, as is each `prog` being the op's term (the encoder) and
    the kernel keeping the value laws the term decisions read (`Scalar.CopyLaw`, `Scalar.Sample.Equation`).
    `Desired` and `Rebuilt` account for each member by rows, an attained scale or a reported premise.
@@ -905,6 +909,27 @@ theorem decideLives_spec (ops : List GOp) (j : Nat) :
     cases j with
     | zero => simp [step]
     | succ j => simpa [step] using ih j
+
+/-- A decided `sums`: with a term, `Scalar.summedSlots` of its program and labelling, an input of a lookup encoding no
+    op produces reading one entry (`GOp.lookup`; what it lists: `Scalar.summedSlots_spec`); without one, `[[]]`. -/
+theorem decideSums_spec (g : GOp) (produced : String → Bool) :
+    (g.term = none ∧ g.decideSums produced = { g with sums := [[]] }) ∨
+      ∃ p lab, g.term = some (p, lab) ∧
+        g.decideSums produced = { g with sums := Scalar.summedSlots p.1 lab (g.lookup produced) } := by
+  unfold GOp.decideSums
+  cases e : g.term with
+  | none => exact .inl ⟨rfl, rfl⟩
+  | some t => exact .inr ⟨t.1, t.2, rfl, rfl⟩
+
+/-- A decided `odd`: with a term, `Scalar.oddSlots` of its program (`Scalar.mem_oddSlots_some`, `_none`); without
+    one, none. -/
+theorem decideOdd_spec (g : GOp) :
+    (g.program = none ∧ g.decideOdd = { g with odd := [] }) ∨
+      ∃ p, g.program = some p ∧ g.decideOdd = { g with odd := Scalar.oddSlots p.1 g.param.isSome } := by
+  unfold GOp.decideOdd
+  cases e : g.program with
+  | none => exact .inl ⟨rfl, rfl⟩
+  | some t => exact .inr ⟨t, rfl, rfl⟩
 
 /-- Where the core decides an op equals its input at init (`passes_spec`), it has that input's exact scale, no replay. -/
 theorem exactOf_passes (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) {i : Nat}

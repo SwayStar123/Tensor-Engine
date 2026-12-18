@@ -3003,6 +3003,18 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   DeepSeek dual 242 → 233 s, peaks unchanged. Exact reuse of the first share evaluation for the nothing-built one
   is out: it is a different solve (one init sigma, then every later scale). Deriving the plain build from the
   desiderata build is out too: its attained-change rows read exact scales.
+- `route`'s `constants` derived (2026-12-17): its hand rule (exact 0 where a known zero meets a -inf score: NaN) is
+  deleted, `constants` allowlist 3 -> 2 kinds (concat, linear), route off the soundness REFUTED set. Two general rules
+  in `defn/constants.py`: a varying output's kind (finite, positive, nonnegative, finite or -inf, any) crosses op
+  boundaries (`Known.kind`, `Step.kinds`; an op with no rule reads ANY, concat and linear carry theirs), and a row
+  witness (a top-k mask, k >= 1, times a positive finite factor; exp of x minus its slice's finite maximum) makes a
+  sum over its axis positive, so a normalised weight's divisor is nonzero. POSITIVE is now underflow-robust: exp is
+  only nonnegative (exp(-200) is 0 in float32: 0 / 0). A product of more than one unknown positive is nonnegative (cumprod underflows); linear reads a
+  finite-or--inf input as any. Lost versus the one-op rules: sink_softmax's masked-entry zeros
+  (its shift also maxes a sink). `check_constants` draws inputs in their producers' kinds and refutes an entry outside
+  its kind (plants: a product read positive, a row witness kept through a factor that may be zero). Deleted with the
+  last per-entry reader: `divisor`'s measured path, softmax's `readable`, pool's `_slots`. No executed miss in float32
+  at logit scales 1e2 and 1e3 on every exp term, master's included.
 - `first_step` from the adjoint, increment 1 (H3, 2026-12-17): `defn/linear_step.py` reads a deterministic linear term
   (output = constant x one input or a fixed zero; `diff.adjoint` gives each input constant x seed or none) into the
   `StepRule`, as `Primitive.first_step`'s default; any other term refuses. stream, stream_map, stop_gradient, zero, scale
@@ -3021,7 +3033,39 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   43 ops). Byte-identical goldens and certificates; gpt 3.15 → 2.84 s, Llama 4.58 → 4.05 s, HDiT 15.6 → 14.6 s. The
   onset recurrences repeat no exact state (DeepSeek: 22 states, all distinct) and DeepSeek's 12,322 HiGHS runs repeat
   558 LPs (1.3 s): neither has exact work to reuse.
+- Certificate `sums` from the term in the core (2026-12-17): `GOp.decideSums` / `Scalar.summedSlots`
+  (`Core/ScalarSums.lean`) from the op's prog plus a labelling trailer (feature labels, whole-axis selections, each
+  input's label per logical axis, checked against its input node) and the declared lookup encodings (`enc` now in
+  `node_fields`); `summedSlots_spec`, `decideSums_spec` (structural). `rules.summed_slots` and the sent field deleted; a
+  term-less op is `[[]]`. Differential over the grid and defn corpus: 1,250 of 1,253 ops equal; spatial_pool (2) and
+  score_bias looser (`?`). Overlap, product and passes answers unchanged by `enc` on all 81 graphs.
 - **O36 hypothesis gate, piece 1 (2026-12-17).** Every hypothesis of a claim theorem carries a binder tag (`hp_`
   declared premise, `hd_` definition, `hr_` regularity, `hf_` engine-decided fact) or sits in a shrink-only per-theorem
   ledger (1,481 theorems, 12,595 hypotheses); `check_hypotheses` fails the rest. The dump walker prints binder names,
   ∧-leaf scopes and sides. `equicorrelated_sum` fully tagged. Unread-claim triage: 5 latent, none read (todo O36.4).
+- **O36 hypothesis gate, piece 2 (2026-12-17).** `hp_` tags checked per side: a premise must be stated at some read of
+  each side of the conjuncts it guards (`side_premises`, `leaf_sides`; one-sided conjuncts wrapped in `Serves.upper` /
+  `Serves.lower`). `equicorrelated_sum`'s upper bound is now unconditional (`Kv + K² max c 0`); its lower bound keeps
+  `0 ≤ c ≤ v`. Its 73 lower rows state alignment, gradient independence or attainment rather than the premise by name:
+  covered in content, checked per read next.
+- Certificate `odd` from the term in the core (2026-12-17): `GOp.decideOdd` / `Scalar.oddSlots`
+  (`Core/ScalarParity.lean`: `Interval.Parity`'s calculus over the prog, `zero` added to it with its proof, functions
+  from `parityOps`; `Activation.odd` is now the core's parity of its program); `mem_oddSlots_some` / `_none`,
+  `decideOdd_spec` (structural). The sent field is deleted (the core rejects it); a term-less op is `[]`. Differential
+  over the grid and defn corpus (1,253 ops): 1,200 equal; tighter where linear (scan prefix sums, interpolate); looser
+  on norm's parameter (42: param-less), stream_map post_norm fold (2), pool overlapped `?` (2), delta_rule loops (4).
+  Overlap, product and passes answers unchanged on all 81 graphs.
+- **Zero-start vectors, piece 2 (2026-12-17).** `trainCheck` takes zero-init width vectors (`Prog.zvecs`). The zero
+  mask is a tape argument (`Prog.vecStage`, `tape`, `train`, `denote`): the init semantics reads `p.zeroVec` at the draw,
+  the network SGD trains reads `noZero` from `Prog.start`, tied by `Prog.train_start`. `end_to_end` reads the network
+  everywhere, clause (1) skips rows identically zero at init (`Expr.zeroAt`), and `gaugeOf` gives a zero-start vector's
+  weight scale (its op's factor). `Prog.trainNoKink` and `Prog.train_pivots` hold without `p.zvecs = []`. mlp2_relu SGD
+  now stops at `b_out: trained, not a program parameter` (piece 3, readout bias).
+- **O36 gate batch 0** (2026-12-17): `core.PROBABILITY` tags its measure `hd_probability_space`; the walker reads
+  bundled structure (`bundle@<head>`), instance arguments (`inhabited`) and data types (`Measure`, `MeasurableSpace`)
+  as non-hypotheses, and fails the dump when it runs out of fuel; a `Serves` side must be one the claim's credit rows
+  cover. Ledger 12,595 → 12,110.
+- **Propagation start checked (2026-12-18).** Where the built shares' run from nothing built is not a plain ascent (a
+  step down, a pin, a restart), `_derived_propagation` runs the whole change built too: equal shares are decided
+  start-independent (`solve.start_independent`, planted), different ones state `built shares' start` naming both on
+  the rules resting on them. Goldens and certificates byte-identical (readout stacks: decided); replicas never pay.

@@ -643,6 +643,17 @@ def nested_share(names, given: bool) -> Stated:
                   "derived).", at=tuple(names))
 
 
+PROPAGATION_START = "built shares' start"
+
+
+def propagation_start(names, bottom: str, whole: str) -> Stated:
+    """``bottom``, ``whole``: what the runs from nothing built and from the whole change built reached (or why not)."""
+    return Stated(PROPAGATION_START,
+                  f"The built shares' iteration is not a monotone ascent and reaches {bottom} from nothing built but, "
+                  f"from the whole change built, {whole}: the rules read the first; no derivation selects it.",
+                  at=tuple(names))
+
+
 READOUT_COHERENCE = "readout coherence"
 READOUT_COHERENCE_GENERIC = "readout coherence, generic constants"
 

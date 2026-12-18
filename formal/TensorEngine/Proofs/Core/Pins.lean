@@ -1,6 +1,5 @@
 /- A settled exponent is an input, a product of earlier settled exponents, or a certified optimum holding
    only pins with one of those two justifications (`Core/Chain.lean`). -/
-import TensorEngine.Core.Pins
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Verdict
 

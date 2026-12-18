@@ -133,38 +133,50 @@ theorem Prog.seed1_noVjp (hro : p.readout.vjpFree = true) (d : ℕ) : (p.exprAt 
   exact ⟨p.yv_noVjp _ _ _, p.lower_noVjp _ hro⟩
 
 /-- For `Prog.TrainNoKink`: a relu pre-activation that step 1 moves freshly has no atom at 0 at a later stage. -/
-theorem Prog.pre1_noAtom (h : p.Env μ) (hz : p.zvecs = []) (hfr : ∀ k < p.forward, p.fwdFresh k = true)
+theorem Prog.pre1_noAtom (h : p.Env μ) (hfr : ∀ k < p.forward, p.fwdFresh k = true)
     (hη : (∀ q < p.params.length, 0 < μ.η q) ∨ ∀ q < p.params.length, μ.η q < 0) {x : Expr} {b a : ℕ}
-    (hbF : b ≤ p.forward) (hx : x.gauss p.params.length p.vecs.length b = true)
-    (hfx : p.inFresh (.act .relu x) b = true) (hKa : (p.denote μ).K ≤ a) (haK : a ≤ (p.trained μ).K)
+    (hbF : b ≤ p.forward) (hx : (x.init p.zeroVec).gauss p.params.length p.vecs.length b = true)
+    (hfx : p.inFresh (.act .relu x) b = true) (hKa : (p.denote p.zeroVec μ).K ≤ a) (haK : a ≤ (p.trained μ).K)
     (hab : ∀ j < b, p.gS μ.dOut 2 1 j < a) : stdPi a {ξ | p.evT μ a (p.exprAt μ.dOut 2 1 x) ξ = 0} = 0 := by
-  obtain ⟨t, -, sl, haff, -, h0⟩ := p.pre1_lead (x := .act .relu x) h hz hbF hx hfx (p.rateOk_of_sign h.kappa hη _ _)
-    hKa haK hab fun j hj => p.fwd1_pivot h hz hfr (p.rateNondeg_of_sign h.kappa hη) j (hj.trans_le hbF)
-  exact stdPi_aff_zero_null t (p.evT_meas h haK _) haff
-    (p.pre0_noAtom h.unshared h.gaussFwd h.kappa hKa (Expr.gauss_mono hbF hx) (Expr.zfree_nil (p.zeroVec_nil hz) _)) h0
+  obtain ⟨t, -, sl, haff, -, h0⟩ := p.pre1_lead (x := .act .relu x) h hbF hfx (p.rateOk_of_sign h.kappa hη _ _)
+    hKa haK hab fun j hj => p.fwd1_pivot h hfr (p.rateNondeg_of_sign h.kappa hη) j (hj.trans_le hbF)
+  have hE0 : ∀ ξ, p.evT μ a (p.lower μ.dOut (x.init p.zeroVec)) ξ = p.evT μ a (p.lower μ.dOut x) ξ := fun ξ =>
+    Prog.lower_init μ μ.dOut (fun i hi => p.trained_zero h.unshared hi ξ) x
+  have hA := p.pre0_noAtom h.unshared h.gaussFwd h.kappa hKa (Expr.gauss_mono hbF hx) (Expr.zfree_init _ _)
+  simp only [hE0] at hA
+  exact stdPi_aff_zero_null t (p.evT_meas h haK _) haff hA h0
+
+/-- A row read at step 0 at a later stage hits no kink when its init view's relu VJPs read Gaussian
+    pre-activations. -/
+theorem Prog.ae_not_kinked0 (h : p.Env μ) {a b : ℕ} (hbF : b ≤ p.forward) (hKa : (p.denote p.zeroVec μ).K ≤ a)
+    (M : (Fin a → ℝ) → ℕ → ℝ) {e : Expr} (he : (e.init p.zeroVec).kinkFree p.params.length p.vecs.length b = true) :
+    ∀ᵐ ξ ∂(stdPi a), ¬ (p.lower μ.dOut e).Kinked μ (coord ((p.trained μ).row a ξ)) (M ξ) 0 := by
+  have hF := h.good.fwd
+  have hKl : (p.denote p.zeroVec μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length (z := p.zeroVec) μ.dOut hF
+  refine (Prog.ae_not_kinked h.unshared h.gaussFwd h.kappa hbF (fun j hj => ?_) (by omega)
+    (fun ξ => coord ((p.trained μ).row a ξ)) (fun ξ c hc => p.trained_own h.unshared hc ξ) he (Expr.zfree_init _ _)
+    M 0).mono fun ξ hξ => Prog.not_kinked_init μ.dOut (fun i hi => p.trained_zero h.unshared hi ξ) e hξ
+  simp only [Prog.gStage, show j < p.forward by omega, ite_true]
+  omega
 
 /-- For `Prog.TrainNoKink`: a row whose relu VJPs read Gaussian, freshly moved pre-activations, read at step 1 at a
     stage above the step-1 forward G-vars it reads, hits no kink. -/
-theorem Prog.ae_not_kinked1 (h : p.Env μ) (hz : p.zvecs = []) (hK : p.kinkFree = true)
+theorem Prog.ae_not_kinked1 (h : p.Env μ) (hK : p.atInit.kinkFree = true)
     (hfr : ∀ k < p.forward, p.fwdFresh k = true)
     (hη : (∀ q < p.params.length, 0 < μ.η q) ∨ ∀ q < p.params.length, μ.η q < 0) {a b : ℕ} (hbF : b ≤ p.forward)
-    (hKa : (p.denote μ).K ≤ a) (haK : a ≤ (p.trained μ).K) (hba : p.bnd μ.dOut 2 1 b false ≤ a)
+    (hKa : (p.denote p.zeroVec μ).K ≤ a) (haK : a ≤ (p.trained μ).K) (hba : p.bnd μ.dOut 2 1 b false ≤ a)
     (M : (Fin a → ℝ) → ℕ → ℝ)
     (hM : ∀ ξ, ∀ c < a, M ξ c = coord (fun c : Fin a => pg ((p.trained μ).star a) 4 c c) c) :
-    ∀ e : Expr, e.reluAll (fun x => x.gauss p.params.length p.vecs.length b && p.inFresh (.act .relu x) b) = true →
+    ∀ e : Expr, e.reluAll (fun x => (x.init p.zeroVec).gauss p.params.length p.vecs.length b &&
+      p.inFresh (.act .relu x) b) = true →
       ∀ᵐ ξ ∂(stdPi a), ¬ (p.exprAt μ.dOut 2 1 e).Kinked μ (coord ((p.trained μ).row a ξ)) (M ξ) 0 := by
   have hF := h.good.fwd
-  have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length μ.dOut hF
-  obtain ⟨-, hro, hins, hrows⟩ := Prog.kinkFree_iff.1 hK
-  have step0 : ∀ {b' : ℕ} {e : Expr}, b' ≤ p.forward → e.kinkFree p.params.length p.vecs.length b' = true →
-      ∀ᵐ ξ ∂(stdPi a), ¬ (p.lower μ.dOut e).Kinked μ (coord ((p.trained μ).row a ξ)) (M ξ) 0 := fun hb' he =>
-    Prog.ae_not_kinked h.unshared h.gaussFwd h.kappa hb' (fun j hj => by
-      simp only [Prog.gStage, show j < p.forward by omega, ite_true]
-      omega) (by omega) (fun ξ => coord ((p.trained μ).row a ξ))
-      (fun ξ c hc => p.trained_own h.unshared hc ξ) he (Expr.zfree_nil (p.zeroVec_nil hz) _) M 0
+  have hKl : (p.denote p.zeroVec μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length (z := p.zeroVec) μ.dOut hF
+  obtain ⟨-, -, hins, hrows⟩ := Prog.kinkFree_iff.1 hK
   have instr0 : ∀ k (i : Instr), p.instrs[k]? = some i →
       ∀ᵐ ξ ∂(stdPi a), ¬ (p.lower μ.dOut i.input).Kinked μ (coord ((p.trained μ).row a ξ)) (M ξ) 0 :=
-    fun k i hi => step0 (min_le_right _ _) (hins k i hi)
+    fun k i hi => p.ae_not_kinked0 h (min_le_right _ _) hKa M
+      (hins k { i with input := i.input.init p.zeroVec } (by simp [Prog.atInit, hi]))
   have hab : ∀ j < b, p.gS μ.dOut 2 1 j < a := fun j hj => by
     have : p.gS μ.dOut 2 1 j < p.bnd μ.dOut 2 1 b false := by
       simp only [Prog.gS, Prog.bnd, Prog.islot, one_ne_zero, ite_false, hj.trans_le hbF, ite_true,
@@ -213,7 +225,7 @@ theorem Prog.ae_not_kinked1 (h : p.Env μ) (hz : p.zvecs = []) (hK : p.kinkFree 
       rw [Prog.exprAt] at hk1
       simp [hv, Term.Kinked] at hk1
     obtain ⟨r, hr, rfl⟩ := Prog.vecGrad_mem hv
-    filter_upwards [step0 le_rfl (hrows r hr)] with ξ hξ hk1
+    filter_upwards [p.ae_not_kinked0 h le_rfl hKa M (hrows _ (List.mem_map_of_mem hr))] with ξ hξ hk1
     rw [Prog.exprAt] at hk1
     simp only [one_ne_zero, ite_false, hv] at hk1
     rcases Term.kinked_addAll hk1 with h1 | ⟨y, hy, hky⟩
@@ -232,7 +244,7 @@ theorem Prog.ae_not_kinked1 (h : p.Env μ) (hz : p.zvecs = []) (hK : p.kinkFree 
     refine ae_of_all _ fun ξ hk1 => ?_
     rw [Prog.exprAt] at hk1
     simp [Term.Kinked] at hk1
-  | seed => exact fun _ => ae_of_all _ fun ξ => Term.not_kinked_of_noVjp (p.seed1_noVjp hro _) _ _ _
+  | seed => exact fun _ => ae_of_all _ fun ξ => Term.not_kinked_of_noVjp (p.seed1_noVjp h.vjpFree _) _ _ _
   | act k e ih =>
     intro h1
     filter_upwards [ih (by simpa [Expr.reluAll] using h1)] with ξ hξ hk1
@@ -264,11 +276,17 @@ theorem Prog.ae_not_kinked1 (h : p.Env μ) (hz : p.zvecs = []) (hK : p.kinkFree 
         (p.exprAt μ.dOut 2 1 x).eval μ (coord ((p.trained μ).row a ξ)) (M ξ) 0 ≠ 0 := by
       cases f with
       | relu =>
-        obtain ⟨hg1, hg2⟩ : x.gauss p.params.length p.vecs.length b = true ∧ p.inFresh (.act .relu x) b = true := by
+        obtain ⟨hg1, hg2⟩ : (x.init p.zeroVec).gauss p.params.length p.vecs.length b = true ∧
+            p.inFresh (.act .relu x) b = true := by
           simpa using hg
+        have hg0 : x.gauss p.params.length p.vecs.length b = true := by
+          have h' := hg2
+          unfold Prog.inFresh at h'
+          rw [Bool.and_eq_true] at h'
+          exact h'.1
         have hxB : x.Below b p.vecs.length false := by
           cases hl : x.leaves p.params.length p.vecs.length b with
-          | none => simp [Expr.gauss, hl] at hg1
+          | none => simp [Expr.gauss, hl] at hg0
           | some l => exact Expr.leaves_below hl
         have heval : ∀ ξ, (p.exprAt μ.dOut 2 1 x).eval μ (coord ((p.trained μ).row a ξ)) (M ξ) 0 =
             p.evT μ a (p.exprAt μ.dOut 2 1 x) ξ := fun ξ =>
@@ -276,7 +294,7 @@ theorem Prog.ae_not_kinked1 (h : p.Env μ) (hz : p.zvecs = []) (hK : p.kinkFree 
             ((p.exprAt_below μ h.good (T := 2) 1 x (by norm_num) (hbF.trans hF) (fun h' => absurd h' (by simp))
               (fun _ => hbF) hxB 1).mono hba) 0 Nat.zero_lt_one
         rw [ae_iff]
-        refine measure_mono_null (fun ξ hξ => ?_) (p.pre1_noAtom h hz hfr hη hbF hg1 hg2 hKa haK hab)
+        refine measure_mono_null (fun ξ hξ => ?_) (p.pre1_noAtom h hfr hη hbF hg1 hg2 hKa haK hab)
         simp only [Set.mem_ofPred_eq, not_forall, not_not] at hξ ⊢
         rw [← heval ξ]
         exact hξ.2
@@ -307,8 +325,8 @@ theorem Prog.instr2_terms {d k s : ℕ} {e : Term} (he : e ∈ (p.instrStage d 2
 
 /-- A step-1 stage's term (T = 2): a pad, or an instruction's input or the readout at step 1, alone or times a row or
     its init value, read at a stage above the step-1 forward G-vars it reads. -/
-theorem Prog.train2_term {d a : ℕ} (ha : (p.tape d).stages.length ≤ a) {st : Stage}
-    (h : (p.train d 2).stages[a]? = some st) {e : Term} (he : e ∈ st.terms) :
+theorem Prog.train2_term {d a : ℕ} (ha : (p.tape p.zeroVec d).stages.length ≤ a) {st : Stage}
+    (h : (p.train p.zeroVec d 2).stages[a]? = some st) {e : Term} (he : e ∈ st.terms) :
     e = .c 0 ∨ ∃ x b, b ≤ p.forward ∧ p.bnd d 2 1 b false ≤ a ∧
       (x = p.readout ∨ ∃ k i, p.instrs[k]? = some i ∧ x = i.input ∧ b = min k p.forward) ∧
       (e = p.exprAt d 2 1 x ∨ e = .mul (p.lower d x) (p.exprAt d 2 1 x) ∨
@@ -316,16 +334,20 @@ theorem Prog.train2_term {d a : ℕ} (ha : (p.tape d).stages.length ≤ a) {st :
   have hlen := (List.getElem?_eq_some_iff.1 h).1
   simp only [Prog.train, List.length_append, List.length_map, List.length_range] at hlen
   norm_num at hlen
-  obtain ⟨j, rfl⟩ : ∃ j, a = (p.tape d).stages.length + j := ⟨a - (p.tape d).stages.length, by omega⟩
+  obtain ⟨j, rfl⟩ : ∃ j, a = (p.tape p.zeroVec d).stages.length + j := ⟨a - (p.tape p.zeroVec d).stages.length, by omega⟩
   have hj : j < p.block d 2 := by omega
-  have hst := p.train_slot d 2 (t := 1) le_rfl (by norm_num) hj
-  have hoff : p.off d 2 1 = (p.tape d).stages.length := by simp [Prog.off]
+  have hst := p.train_slot (z := p.zeroVec) d 2 (t := 1) le_rfl (by norm_num) hj
+  have hoff : p.off d 2 1 = (p.tape p.zeroVec d).stages.length := by
+    rw [p.off_eq (z := p.zeroVec)]
+    simp
   rw [hoff, h, Option.some.injEq] at hst
   subst hst
-  have hbnd : ∀ b, p.bnd d 2 1 b false = (p.tape d).stages.length + b * 2 := fun b => by
-    simp [Prog.bnd, Prog.off]
+  have hbnd : ∀ b, p.bnd d 2 1 b false = (p.tape p.zeroVec d).stages.length + b * 2 := fun b => by
+    simp only [Prog.bnd, one_ne_zero, ite_false]
+    rw [hoff]
+    simp
   have hinstr : ∀ k s, e ∈ (p.instrStage d 2 1 k s).terms → min k p.forward * 2 ≤ j →
-      e = .c 0 ∨ ∃ x b, b ≤ p.forward ∧ p.bnd d 2 1 b false ≤ (p.tape d).stages.length + j ∧
+      e = .c 0 ∨ ∃ x b, b ≤ p.forward ∧ p.bnd d 2 1 b false ≤ (p.tape p.zeroVec d).stages.length + j ∧
         (x = p.readout ∨ ∃ k i, p.instrs[k]? = some i ∧ x = i.input ∧ b = min k p.forward) ∧
         (e = p.exprAt d 2 1 x ∨ e = .mul (p.lower d x) (p.exprAt d 2 1 x) ∨
           ∃ c, e = .mul (.row c) (p.exprAt d 2 1 x)) := fun k s he' hk => by
@@ -335,10 +357,10 @@ theorem Prog.train2_term {d a : ℕ} (ha : (p.tape d).stages.length ≤ a) {st :
         Or.elim he'' Or.inl fun h' => Or.inr (Or.inl h')⟩
       rw [hbnd]
       omega
-  have hro : p.bnd d 2 1 p.forward false ≤ (p.tape d).stages.length + j → ∀ e', (e' = p.exprAt d 2 1 p.readout ∨
+  have hro : p.bnd d 2 1 p.forward false ≤ (p.tape p.zeroVec d).stages.length + j → ∀ e', (e' = p.exprAt d 2 1 p.readout ∨
       e' = .mul (p.lower d p.readout) (p.exprAt d 2 1 p.readout) ∨
         ∃ c, e' = .mul (.row c) (p.exprAt d 2 1 p.readout)) → e' = .c 0 ∨ ∃ x b, b ≤ p.forward ∧
-      p.bnd d 2 1 b false ≤ (p.tape d).stages.length + j ∧
+      p.bnd d 2 1 b false ≤ (p.tape p.zeroVec d).stages.length + j ∧
         (x = p.readout ∨ ∃ k i, p.instrs[k]? = some i ∧ x = i.input ∧ b = min k p.forward) ∧
         (e' = p.exprAt d 2 1 x ∨ e' = .mul (p.lower d x) (p.exprAt d 2 1 x) ∨
           ∃ c, e' = .mul (.row c) (p.exprAt d 2 1 x)) := fun hb _ he' =>
@@ -348,7 +370,7 @@ theorem Prog.train2_term {d a : ℕ} (ha : (p.tape d).stages.length ≤ a) {st :
   · simp only [h1, ite_true] at he
     exact hinstr _ _ he (by omega)
   simp only [h1, ite_false] at he
-  have hb : p.bnd d 2 1 p.forward false ≤ (p.tape d).stages.length + j := by
+  have hb : p.bnd d 2 1 p.forward false ≤ (p.tape p.zeroVec d).stages.length + j := by
     rw [hbnd]
     omega
   by_cases h2 : j < p.forward * 2 + d
@@ -369,37 +391,35 @@ theorem Prog.train2_term {d a : ℕ} (ha : (p.tape d).stages.length ≤ a) {st :
 /-- **The trained tape's NoKink** (T = 2), under `Prog.kinkFree`, `Prog.trainKinkFresh`, fresh forward inputs and
     one-signed rates: its init stages are the init tape's, and each step-1 stage reads rows at step 1 above the step-1
     forward G-vars they read (`Prog.ae_not_kinked1`). -/
-theorem Prog.train_noKink (h : p.Env μ) (hz : p.zvecs = []) (hK : p.kinkFree = true) (hKF : p.trainKinkFresh = true)
+theorem Prog.train_noKink (h : p.Env μ) (hK : p.atInit.kinkFree = true) (hKF : p.trainKinkFresh = true)
     (hfr : ∀ k < p.forward, p.fwdFresh k = true)
-    (hη : (∀ q < p.params.length, 0 < μ.η q) ∨ ∀ q < p.params.length, μ.η q < 0) : (p.train μ.dOut 2).NoKink μ := by
+    (hη : (∀ q < p.params.length, 0 < μ.η q) ∨ ∀ q < p.params.length, μ.η q < 0) : (p.train p.zeroVec μ.dOut 2).NoKink μ := by
   have hF := h.good.fwd
-  have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length μ.dOut hF
+  have hKl : (p.denote p.zeroVec μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length (z := p.zeroVec) μ.dOut hF
   obtain ⟨-, hro, hins, -⟩ := Prog.kinkFree_iff.1 hK
   have hfi := (Prog.reluAll_iff.1 hKF).1
   intro a ha s hs e he
-  by_cases haK : a < (p.tape μ.dOut).stages.length
+  by_cases haK : a < (p.tape p.zeroVec μ.dOut).stages.length
   · rw [p.train_pre μ.dOut 2 haK] at hs
-    exact p.noKink_stage h.unshared ((Prog.atInit_nil hz).symm ▸ hK) h.kappa (fun a ξ => coord ((p.trained μ).row a ξ))
+    exact p.noKink_stage h.unshared hK h.kappa (fun a ξ => coord ((p.trained μ).row a ξ))
       (fun a ξ c hc => p.trained_own h.unshared hc ξ) (fun a ξ => coord fun b : Fin a => (p.trained μ).mstar b)
       haK hs he
   rcases p.train2_term (not_lt.1 haK) hs he with rfl | ⟨x, b, hbF, hba, hx, he'⟩
   · exact ae_of_all _ fun ξ hk => hk
-  have hKa : (p.denote μ).K ≤ a := not_lt.1 haK
-  obtain ⟨hx0, hx1⟩ : x.kinkFree p.params.length p.vecs.length b = true ∧
-      x.reluAll (fun y => p.inFresh (.act .relu y) b) = true := by
+  have hKa : (p.denote p.zeroVec μ).K ≤ a := not_lt.1 haK
+  obtain ⟨hx0, hx1⟩ : (x.init p.zeroVec).kinkFree p.params.length p.vecs.length b = true ∧
+      x.reluAll (fun y => (y.init p.zeroVec).gauss p.params.length p.vecs.length b &&
+        p.inFresh (.act .relu y) b) = true := by
     rcases hx with rfl | ⟨k, i, hi, rfl, rfl⟩
-    · exact ⟨Expr.reluAll_of_vjpFree hro, Expr.reluAll_of_vjpFree hro⟩
-    · exact ⟨hins k i hi, hfi k i hi⟩
-  have h1 := p.ae_not_kinked1 h hz hK hfr hη hbF hKa ha.le hba (fun _ => coord fun b : Fin a => (p.trained μ).mstar b)
+    · exact ⟨Expr.reluAll_of_vjpFree hro, Expr.reluAll_of_vjpFree h.vjpFree⟩
+    · exact ⟨hins k { i with input := i.input.init p.zeroVec } (by simp [Prog.atInit, hi]), hfi k i hi⟩
+  have h1 := p.ae_not_kinked1 h hK hfr hη hbF hKa ha.le hba (fun _ => coord fun b : Fin a => (p.trained μ).mstar b)
     (fun ξ c hc => by
     simp only [coord, hc, dite_true]
-    exact (pg_star4_eq _ _ _ _ _ hc).symm) x (Expr.reluAll_and hx0 hx1)
+    exact (pg_star4_eq _ _ _ _ _ hc).symm) x hx1
   rcases he' with rfl | rfl | ⟨c, rfl⟩
   · exact h1
-  · have h0 := Prog.ae_not_kinked h.unshared h.gaussFwd h.kappa hbF (fun j hj => by
-      simp only [Prog.gStage, show j < p.forward by omega, ite_true]
-      omega) (by omega) (fun ξ => coord ((p.trained μ).row a ξ)) (fun ξ c hc => p.trained_own h.unshared hc ξ) hx0
-      (Expr.zfree_nil (p.zeroVec_nil hz) _) (fun ξ => coord fun b : Fin a => (p.trained μ).mstar b) 0
+  · have h0 := p.ae_not_kinked0 h hbF hKa (fun ξ => coord fun b : Fin a => (p.trained μ).mstar b) hx0
     filter_upwards [h0, h1] with ξ e0 e1 hk
     exact Or.elim hk e0 e1
   · filter_upwards [h1] with ξ e1 hk
@@ -407,19 +427,20 @@ theorem Prog.train_noKink (h : p.Env μ) (hz : p.zvecs = []) (hK : p.kinkFree = 
 
 /-- **`Prog.TrainNoKink` at T = 2**, under `Prog.kinkFree`, `Prog.trainKinkFresh`, fresh forward inputs and
     one-signed rates. -/
-theorem Prog.trainNoKink (h : p.Env μ) (hz : p.zvecs = []) (hK : p.kinkFree = true) (hKF : p.trainKinkFresh = true)
+theorem Prog.trainNoKink (h : p.Env μ) (hK : p.atInit.kinkFree = true) (hKF : p.trainKinkFresh = true)
     (hfr : ∀ k < p.forward, p.fwdFresh k = true)
     (hη : (∀ q < p.params.length, 0 < μ.η q) ∨ ∀ q < p.params.length, μ.η q < 0) : p.TrainNoKink μ 2 := by
-  refine ⟨p.train_noKink h hz hK hKF hfr hη, fun t ht r hr => ?_⟩
+  refine ⟨p.train_noKink h hK hKF hfr hη, fun t ht r hr => ?_⟩
   obtain rfl | rfl : t = 0 ∨ t = 1 := by omega
-  · exact p.train0_noKink h.unshared h.kappa hK hz hr
+  · exact p.train0_noKink h.unshared h.kappa hK hr
   have hF := h.good.fwd
-  have hK2 : (p.trained μ).K = (p.tape μ.dOut).stages.length + p.block μ.dOut 2 := by
+  have hK2 : (p.trained μ).K = (p.tape p.zeroVec μ.dOut).stages.length + p.block μ.dOut 2 := by
     simp [Prog.train, Tape.denote]
-  refine p.ae_not_kinked1 h hz hK hfr hη le_rfl (p.train_prefix 2).1 le_rfl ?_ _ (fun ξ c hc => ?_) r.expr
-    (Expr.reluAll_and ((Prog.kinkFree_iff.1 hK).2.2.2 r hr) ((Prog.reluAll_iff.1 hKF).2 r hr))
+  refine p.ae_not_kinked1 h hK hfr hη le_rfl (p.train_prefix 2).1 le_rfl ?_ _ (fun ξ c hc => ?_) r.expr
+    ((Prog.reluAll_iff.1 hKF).2 r hr)
   · rw [hK2]
-    simp only [Prog.bnd, Prog.off, Prog.block, one_ne_zero, ite_false, Bool.false_eq_true]
+    simp only [Prog.bnd, Prog.block, one_ne_zero, ite_false, Bool.false_eq_true]
+    rw [p.off_eq (z := p.zeroVec), Nat.sub_self, zero_mul, add_zero]
     omega
   · simp only [coord, hc, hc.trans (Nat.lt_succ_self _), dite_true]
     exact (pg_star4_eq _ _ _ _ _ hc).symm

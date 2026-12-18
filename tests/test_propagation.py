@@ -15,7 +15,7 @@ import pytest
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, fixpoint, parameterize, rules,
                            solve)
-from tensor_engine.assumptions import BUILT_SHARE_BOUNDED, Checked, Verdict, nested_share
+from tensor_engine.assumptions import BUILT_SHARE_BOUNDED, PROPAGATION_START, Checked, Verdict, nested_share
 from tensor_engine.errors import ScaleTooComplex
 from tensor_engine import exponents
 from tensor_engine.exponents import ONE, mono_max, mono_min, witness
@@ -410,6 +410,7 @@ class _Solved:
     capped_shares: dict = field(default_factory=dict)
     joint_optimality_unchecked: list = field(default_factory=list)
     built_changes: dict = field(default_factory=dict)
+    decided: tuple = ()
 
 
 def _step(maps):
@@ -531,6 +532,48 @@ def test_the_descent_is_kept_where_the_changes_differ_with_nothing_built(monkeyp
     result = solve._derived_propagation(Assumptions(), step)
     assert result.assumptions.propagation == Propagation((("u", W * F(-1, 2)),))
     assert calls == [Propagation(), Propagation((("u", None),)), Propagation((("u", W * F(-1, 2)),))]
+
+
+def _stepped(whole):
+    """A fake `derive_propagation` whose ascent from nothing built is taken (u's input changes alike) but is not plain:
+    nothing built implies n^-1/4, which implies n^-1/2, a fixed point; the whole change built implies ``whole``."""
+    targets = {None: F(-1, 4), F(-1, 4): F(-1, 2), F(-1, 2): F(-1, 2), F(0): whole, whole: whole}
+
+    def implied(d):
+        u = d.assumptions.propagation.share("u")
+        d.built_changes = {"u": W}
+        return Propagation((("u", W * targets[None if u is None else u.get("width")]),))
+    return implied
+
+
+def test_a_non_ascending_iteration_reaching_two_fixed_points_states_both(monkeypatch):
+    """From nothing built the iteration falls (n^-1/4 to n^-1/2), so the least fixed point is not shown; the whole
+    change built reaches n^-3/4: the first is returned, stated with both on u's owners, nothing decided."""
+    monkeypatch.setattr(solve, "derive_propagation", _stepped(F(-3, 4)))
+    result = solve._derived_propagation(Assumptions(), _step(None)[0])
+    assert result.assumptions.propagation == Propagation((("u", W * F(-1, 2)),))
+    (premise,) = [s for s in result.stated if s.name == PROPAGATION_START]
+    assert premise.at == ("u",) and "n^(-1/2)" in premise.statement and "n^(-3/4)" in premise.statement
+    assert all(premise in result.param_stated[name] for name in provenance.share_owners(result.graph, "u"))
+    assert not [d for d in result.decided if d.name == PROPAGATION_START]
+
+
+def test_a_non_ascending_iteration_both_starts_agree_on_is_decided(monkeypatch):
+    """Clean case: the whole change built reaches n^-1/2 too: decided, nothing stated."""
+    monkeypatch.setattr(solve, "derive_propagation", _stepped(F(-1, 2)))
+    result = solve._derived_propagation(Assumptions(), _step(None)[0])
+    assert result.assumptions.propagation == Propagation((("u", W * F(-1, 2)),))
+    assert [d.outcome for d in result.decided if d.name == PROPAGATION_START] == ["derived"]
+    assert not [s for s in result.stated if s.name == PROPAGATION_START]
+
+
+def test_a_falling_iteration_records_its_start_decided_and_a_plain_ascent_records_nothing():
+    """readout_stack's iteration from nothing built rises then falls: its start is decided; mlp's ascent is plain:
+    nothing is decided or stated of its start."""
+    falls, plain = derive_for(M.readout_into_stack(), SGD), derive_for(M.mlp(2), SGD)
+    assert [d.outcome for d in falls.decided if d.name == PROPAGATION_START] == ["derived"]
+    assert not [d for d in plain.decided if d.name == PROPAGATION_START]
+    assert not [s for d in (falls, plain) for s in d.stated if s.name == PROPAGATION_START]
 
 
 def test_a_built_part_of_a_built_part_read_at_the_same_share_is_not_monotone_and_the_bound_states_it():

@@ -98,7 +98,7 @@ from tensor_engine import claim_readers
 from tensor_engine.claims import AREAS, CLAIMS, DEFAULT_LIBRARY, axiom_modules, libraries, proof_module, proof_stem
 from tensor_engine.claims import credit, positivity, rests
 from tensor_engine.claims.core import TERMS_BOUNDS
-from tensor_engine.claims.lean_credit import own_conditions
+from tensor_engine.claims.lean_credit import own_conditions, rows as credit_rows, side as credit_side
 from tensor_engine.verification import CREDITED
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -129,6 +129,7 @@ UPPER_PREDICATES = ("TensorEngine.Rules.Upper", "TensorEngine.Rules.ChangeR", "T
                     "TensorEngine.Rules.Bundles.ProdBound", "TensorEngine.Rules.TrainedDeep.FeatG",
                     "TensorEngine.Rules.TrainedDeep.SubBound")      # one-sided scale predicates (Lean's verdict)
 LOWER_PREDICATES = ("TensorEngine.Rules.Lower",)
+SIDE_MARKERS = ("TensorEngine.Serves.upper", "TensorEngine.Serves.lower")     # identity on `Prop`: the wrapped side only
 ENGINE = ("rule", "executor", "rule model", "ops", "certificate")  # verifies something the engine computes
 DEMOTED = (ONE_SIDED, CONDITIONAL, UNDECLARED)   # would verify the engine, but is demoted (`_demoted`)
 EXECUTOR_MODULES = ("torch_optim", "torch_model", "torch_ops", "torch_bridge",
@@ -793,6 +794,10 @@ ASSUMPTION_DISPOSITIONS = {
         "conditional modelling assumption, not derived — a built share below 1 bounds the sizes reached from no "
         "change only where a built part passing its use again has at most that share; the same-share reading is not "
         "monotone in the change (gpt-6-pro P65 section 2.3), its monotone majorant min(h, d) is not implemented"),
+    "built shares' start": ("conditional modelling assumption, not derived — where the built shares' iteration is not "
+                            "a plain ascent and its runs from nothing built and from the whole change built settle "
+                            "apart, the rules read the first; no derivation selects between them (where both agree it is "
+                            "recorded derived, `solve.start_independent`)"),
     "readout coherence": ("conditional modelling assumption — a readout's coherent init gain is attained only while "
                           "its coherence coefficient stays away from zero; for one sample, one use per matrix and "
                           "sign-keeping ops and updates (`primitives.base.Primitive.coherence_sign`, "
@@ -1529,7 +1534,7 @@ def run_lean(root_list: list[tuple[str, str, str]], out: Path, total: frozenset[
                    TE_MODEL_ENTRY=" ".join(MODEL_EVALUATOR), TE_MODEL_ALGEBRA=MODEL_ALGEBRA,
                    TE_MODEL_GROUP=MODEL_BRIDGE.replace(" ", "_"), TE_DEMOTE=paths["demote"],
                    TE_UPPER=" ".join(UPPER_PREDICATES), TE_LOWER=" ".join(LOWER_PREDICATES),
-                   TE_ONE_SIDED_GROUP=ONE_SIDED, TE_EXACT=" ".join(EXACT_HEADS),
+                   TE_ONE_SIDED_GROUP=ONE_SIDED, TE_EXACT=" ".join(EXACT_HEADS), TE_SIDES=" ".join(SIDE_MARKERS),
                    **({"TE_STATEMENTS_ONLY": "1"} if total is None else {}))
         proc = subprocess.run([lake, "env", "lean", paths["deps"]], cwd=FORMAL, env=env,
                               capture_output=True, text=True, encoding="utf-8")
@@ -1614,6 +1619,7 @@ def not_total(claim, statements) -> tuple[str, str] | None:
         if not conclusions:
             raise ValueError(f"{theorem}: the dump has no conclusion line (a stale dump)")
         for kind, _, _, text in hypotheses:
+            kind = "bundle" if kind == "inhabited" else kind.partition("@")[0]      # the new kinds map back to `bundle`
             if kind != "base" or theorem != claim.scaling_theorem:
                 return HYPOTHESIS_TEXT[kind], text
         for _, head, _ in conclusions:
@@ -1640,6 +1646,10 @@ REGULARITY_TAGS = {         # `hr_<key>`: key -> why every executed op meets it
 FACT_TAGS = {               # `hf_<key>`: key -> the function deciding it (`module.function`)
     "correlation_at_most_second_moment": "rules._effective_count",     # refuses K_eff < 1, i.e. c > v
 }
+DATA_TYPES = {              # a bundle's type head -> why it restricts nothing about the engine's inputs
+    "MeasureTheory.Measure": "universally bound: every measure is admissible; restrictions come as separate tagged hypotheses",
+    "MeasurableSpace": "universally bound: every sigma-algebra is admissible; restrictions come as separate tagged hypotheses",
+}
 TAG = re.compile(r"(hp|hd|hr|hf)_(.+)")
 LEDGER = ROOT / "tools" / "hypothesis_ledger.txt"
 
@@ -1649,10 +1659,34 @@ def tag_key(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", name.lower())
 
 
-def declared_premises(claim) -> set[str]:
-    """The premises a claim declares: its own (`Claim.premises`) and those of the attained rows on it."""
-    return set(claim.premises) | {p.name for key, row in positivity.READINGS.items() if key[2] == claim.name
-                                  for p in row}
+COVERS = {"exact": ("upper", "lower"), "upper": ("upper",), "lower": ("lower",), None: ("upper", "lower")}
+
+
+def side_premises(claim) -> dict[str, set[str]]:
+    """The premise keys (`tag_key`) stated at some read of each side of a claim: its own on both, each credit row's
+    conditions on the sides it covers, and the attained rows' readings on the lower side only."""
+    out = {side: set(claim.premises) for side in ("upper", "lower")}
+    for kind, conditions, _ in credit_rows(claim):
+        for side in COVERS[kind]:
+            out[side] |= set(conditions)
+    out["lower"] |= {p.name for key, row in positivity.READINGS.items() if key[2] == claim.name for p in row}
+    return {side: {tag_key(name) for name in names} for side, names in out.items()}
+
+
+def served_sides(claim, theorem: str) -> set[str]:
+    """The sides the credit rows listing a theorem cover (the claim's declared side when none does)."""
+    rows = [kind for kind, _, theorems in credit_rows(claim) if f"TensorEngine.{theorem}" in (t for t, _ in theorems)]
+    return {side for kind in rows or [credit_side(claim)] for side in COVERS[kind]}
+
+
+def leaf_sides(claim, theorem: str, conclusion: Conclusion) -> set[str]:
+    """The sides a conclusion serves: its marked or head side, else lower for the claim's `lower` theorem, else the
+    claim's declared side (exact or undeclared: both)."""
+    if conclusion.side in ("upper", "lower"):
+        return {conclusion.side}
+    if theorem == f"{claim.name}_lower_holds":
+        return {"lower"}
+    return {credit_side(claim)} if credit_side(claim) in ("upper", "lower") else {"upper", "lower"}
 
 
 def read_ledger(path: Path = LEDGER) -> dict[str, int]:
@@ -1664,10 +1698,13 @@ def read_ledger(path: Path = LEDGER) -> dict[str, int]:
 def check_hypotheses(statements, ledger: dict[str, int]) -> list[str]:
     """Each claim-theorem hypothesis (a `base` one of a scaling theorem aside) that maps to nothing: an unknown tag key,
     and a theorem whose untagged count differs from its ledger count; and each listed tag no hypothesis uses. An `hp_`
-    tag is checked to name a premise the claim declares, not yet per side."""
-    out, seen, used = [], set(), set()
+    tag must name a premise stated at some read of every side its hypothesis guards (`side_premises`, `leaf_sides`);
+    a marked side must lie in the claim's declared one; a bundle of an `inhabited` index or a `DATA_TYPES` head needs
+    no tag."""
+    out, seen, used, data = [], set(), set(), set()
     for claim in CLAIMS.values():
-        tags = {"hp": {tag_key(name) for name in declared_premises(claim)}, "hd": DEFINITION_TAGS.keys(),
+        stated = side_premises(claim)
+        tags = {"hp": stated["upper"] | stated["lower"], "hd": DEFINITION_TAGS.keys(),
                 "hr": REGULARITY_TAGS.keys(), "hf": FACT_TAGS.keys()}
         for theorem in claim.theorems():
             seen.add(theorem)
@@ -1675,16 +1712,27 @@ def check_hypotheses(statements, ledger: dict[str, int]) -> list[str]:
                 out.append(f"{theorem}: not in the dump (a stale dump)")
                 continue
             untagged = []
-            for kind, binder, _, text in shape[0]:
-                if kind == "base" and theorem == claim.scaling_theorem:
+            allowed = served_sides(claim, theorem)
+            out += [f"{theorem}: conclusion {c.leaf} is marked {c.side}, outside the sides {sorted(allowed)} its credit "
+                    f"rows cover" for c in shape[1] if c.side in ("upper", "lower") and c.side not in allowed]
+            for kind, binder, leaves, text in shape[0]:
+                head = kind.removeprefix("bundle@") if kind.startswith("bundle@") else None
+                if kind == "inhabited" or kind == "base" and theorem == claim.scaling_theorem:
                     continue
-                if (tag := TAG.fullmatch(binder)) is None:
+                if head in DATA_TYPES:
+                    data.add(head)
+                elif (tag := TAG.fullmatch(binder)) is None:
                     untagged.append(text)
                 elif tag[2] not in tags[tag[1]]:
                     where = "declared by the claim" if tag[1] == "hp" else "listed"
                     out.append(f"{theorem}: `{binder}`: {tag[1]}_ key not {where}: {text}")
                 else:
                     used.add((tag[1], tag[2]))
+                    if tag[1] == "hp":      # a hypothesis in no conclusion's scope guards every leaf
+                        guarded = set().union(*(leaf_sides(claim, theorem, c) for c in shape[1]
+                                                if c.leaf in leaves or not leaves))
+                        out += [f"{theorem}: `{binder}`: premise at no read of the {side} side it guards: {text}"
+                                for side in sorted(guarded) if tag[2] not in stated[side]]
             allowed = ledger.get(theorem, 0)
             if len(untagged) > allowed:
                 out.append(f"{theorem}: {len(untagged)} untagged hypotheses, the ledger allows {allowed}: "
@@ -1695,6 +1743,7 @@ def check_hypotheses(statements, ledger: dict[str, int]) -> list[str]:
     out += [f"{prefix}_{key}: listed, used by no hypothesis" for prefix, listed in
             (("hd", DEFINITION_TAGS), ("hr", REGULARITY_TAGS), ("hf", FACT_TAGS)) for key in listed
             if (prefix, key) not in used]
+    out += [f"{head}: listed data type, used by no bundle" for head in DATA_TYPES if head not in data]
     return out
 
 
@@ -1807,8 +1856,8 @@ def file_areas() -> dict[str, str]:
             out[module] = stems[parts[2]]
         elif module in OPEN_STATEMENTS:
             out[module] = "open statement"
-        elif parts[1] == "Proofs" and parts[2:] == ["Common"]:
-            out[module] = "Common"
+        elif parts[1] == "Serves" or parts[1] == "Proofs" and parts[2:] == ["Common"]:
+            out[module] = "Common"          # `Serves` holds the side markers every claim statement may use
         elif len(owner[module]) == 1:
             out[module] = next(iter(owner[module]))
         elif owner[module]:
