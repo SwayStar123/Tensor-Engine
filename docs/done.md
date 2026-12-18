@@ -2833,7 +2833,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   at 1e-4/4) instead of uncertified float Gauss-Legendre, which is deleted with its accuracy tests. `Core/Gauss` grows
   through exp(−u²), 1/√·, abs and sign, so gelu′, sqrt_softplus′ and bounded_decay′ certify; a derivative through the
   sign of a varying slot raises `NoWeakDerivative` (it had read as zero) and Hermite totals stop there. The quad table,
-  stale since #754 so every request ran live, is regenerated. Derivation goldens byte-identical.
+  stale since #754 so every request ran live, is regenerated. Derivation goldens byte-identical, which is no equivalence
+  evidence: attend / contract backward term-0 now state it on grad rows (before, via delta term-1 rows), and
+  `solve.forward_premises` (onset's `NORMALISER_INIT_ROWS`) reads cone ops' grad rows; the grid has no such case.
 - O34 stage 2: the SGD tape of a compiled program (`trainCheck`, `train_sound`, `delta_spec`, `train_converge`).
 - O34: at a forward call of a square ungrouped drawn matrix whose compiled init row is a homogeneous relu / linear chain
   of initial columns, the checker replaces the two forward independence premises by the stated "Gaussian init draws":
@@ -3099,5 +3101,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   revisit a state under Adam and nGPT and are damped (weight 1/2), the first golden case to reach damping; the start
   check decides it start-independent (`test_propagation` spies the damped step).
 - **O36 per-read premise check** (2026-12-18): an `hp_` tag must name a premise stated at every read of each side it
-  guards (`formalization_map.side_reads`), not some read; `equicorrelated_sum`'s second term now states "summed terms
-  not anticorrelated" at its six attained reads, so its lower tag passes. Derivation goldens byte-identical.
+  guards (`formalization_map.side_reads`: attained entries by attaining claim, and rowless primitive reads), not some
+  read; `equicorrelated_sum`'s second term now states "summed terms not anticorrelated" at its six attained reads.
+  Goldens byte-identical, no equivalence evidence: attend / contract backward term 0 now state it on grad rows (before,
+  via delta term-1 rows) and `solve.forward_premises` (onset's `NORMALISER_INIT_ROWS`) reads cone ops' grad rows; the
+  grid has no such case.

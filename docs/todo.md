@@ -569,7 +569,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
        premises stated (or entailed) at every read of each side it guards (`side_reads`), a one-sided conjunct wrapped
        in `Serves.upper` / `Serves.lower`). Next: per-side rests in the core and an "exact" credit with a conditional
        lower side split, then migrate the ledger (batches: `handoff/hypothesis_tagging.md`) and delete it. Walker: the
-       fuel test pins `statementOpen` only, not `conclusionHeads`, and the two walkers count fuel differently; `check_hypotheses` and the plants module docstrings predate `bundle@`.
+       fuel test pins `statementOpen` only, not `conclusionHeads`, and the two walkers count fuel differently;
+       `check_hypotheses` and the plants module docstrings predate `bundle@`. `position_reduce` term 0 is now decided
+       by `measurable.summed_terms`, False for a nonzero fixed sum too (sinkhorn eps = 0 columns summing to 1, where
+       c >= 0 holds): conservative; refine the decision to fixed sums of 0.
     6. The 18 declared premises no theorem uses. Landed: `newton_schulz_band`'s flat spectrum dropped; four theorems
        strengthened to use theirs (`convex_mean_plus_noise`, `route_normalizer`, `select_backward_scatter`,
        `dual_step`); three model gaps disposed; `weighted_sum_orthogonal` uses "orthogonal mixed terms". Open: the 9

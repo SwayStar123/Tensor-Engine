@@ -467,6 +467,16 @@ ADAM_BOUND_BETAS = (B1_RANGE, B2_RANGE, B2_UNLESS_B1_ZERO)
 ADAM_BETAS = beta_hypotheses(ADAM_BOUND_BETAS)
 
 
+def entailed(items) -> frozenset[str]:
+    """The names of the premises (`Stated` or `Premise`) ``items`` state, closed under `Stated.entails`."""
+    out, todo = set(), list(items)
+    while todo:
+        if (item := todo.pop()).name not in out:
+            out.add(item.name)
+            todo += (child for child, _ in getattr(item, "entails", ()))
+    return frozenset(out)
+
+
 @cached_hash         # its generated hash reads every field
 @dataclass(frozen=True)
 class Claim:
@@ -577,14 +587,7 @@ class Claim:
     def premises(self) -> frozenset[str]:
         """Names of the assumptions its reading rests on: `rests`, `regime`, `identity_under` and what they provably
         entail."""
-        out = {r.name for r in self.rests if isinstance(r, Premise)}
-        todo = [s for s in (*self.rests, self.regime, self.identity_under) if isinstance(s, Stated)]
-        while todo:
-            item = todo.pop()
-            if item.name not in out:
-                out.add(item.name)
-                todo += (child for child, _ in item.entails)
-        return frozenset(out)
+        return entailed(s for s in (*self.rests, self.regime, self.identity_under) if s is not None)
 
     @property
     def one_sided(self) -> bool:

@@ -97,7 +97,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 from tensor_engine import claim_readers
 from tensor_engine.claims import AREAS, CLAIMS, DEFAULT_LIBRARY, axiom_modules, libraries, proof_module, proof_stem
 from tensor_engine.claims import credit, positivity, rests
-from tensor_engine.claims.core import TERMS_BOUNDS
+from tensor_engine.claims.core import TERMS_BOUNDS, entailed
 from tensor_engine.claims.lean_credit import own_conditions, rows as credit_rows, side as credit_side
 from tensor_engine.verification import CREDITED
 
@@ -1667,34 +1667,69 @@ def tag_key(name: str) -> str:
 COVERS = {"exact": ("upper", "lower"), "upper": ("upper",), "lower": ("lower",), None: ("upper", "lower")}
 
 
-def _closed(items) -> set[str]:
-    """The names of the premises ``items`` (`Stated` or `Premise`) state, closed under `Stated.entails`."""
-    out, todo = set(), list(items)
-    while todo:
-        if (item := todo.pop()).name not in out:
-            out.add(item.name)
-            todo += (child for child, _ in getattr(item, "entails", ()))
+def _attaining(key) -> str:
+    """The claim whose lower reading an ATTAINS entry attains: the leading claim of its `lower` / `conditional` value,
+    else (exact, upper_only) its own source."""
+    how, detail = positivity.attains(*key)
+    return detail.split(" given")[0] if how in ("lower", "conditional") else key[2]
+
+
+@cache
+def _lower_reads() -> tuple[dict[str, list[tuple]], dict[str, set[tuple[str, str]]]]:
+    """Claim -> the ATTAINS entries (not typed, not upper_only) attaining its lower side; claim -> the (op kind,
+    direction) pairs any entry of its attaining or sourcing rows covers."""
+    attained, rows = defaultdict(list), defaultdict(set)
+    for key, value in positivity.ATTAINS.items():
+        claim = _attaining(key)
+        rows[claim].add(key[:2])
+        rows[key[2]].add(key[:2])
+        if key not in positivity.TYPED and not value.startswith("upper_only"):
+            attained[claim].append(key)
+    return attained, rows
+
+
+@cache
+def _rowless_reads() -> dict[str, list[tuple[str, str]]]:
+    """Claim -> the (op kind, direction) pairs a primitive's rules read it at (`claim_readers.readers`) with no ATTAINS
+    row for it there: the core relies on the claim alone, under its own premises."""
+    _, rows = _lower_reads()
+    out = defaultdict(list)
+    for claim, labels in claim_readers.readers().items():
+        for label in labels:
+            module, _, rest = label.removeprefix("primitives.").partition(".")
+            cls, _, tail = rest.partition(".rule_set.")
+            if label.startswith("primitives.") and tail:
+                kind = getattr(importlib.import_module(f"tensor_engine.primitives.{module}"), cls).kind
+                if (kind, tail) not in rows[claim] and (kind, tail) not in out[claim]:
+                    out[claim].append((kind, tail))
     return out
 
 
 def side_reads(claim, theorem: str) -> dict[str, list[tuple[object, set[str]]]]:
     """Each side's reads of a theorem as (read, premise keys (`tag_key`) stated there). Upper: one read standing for
-    every use (premises of the claim stated at every op kind, with the conditions of the credit row listing the
-    theorem when it covers upper). Lower: each attained entry reading the claim's lower side (not a `positivity.TYPED`
-    row), with the claim's premises of that op kind and the entry's readings; no such entry: the upper read."""
+    every use (the claim's `rests` and `regime` stated at every op kind, with the conditions of the credit row listing
+    the theorem when it covers upper). Lower: each attained entry of the claim (not a `positivity.TYPED` row), then each
+    (op kind, direction) a primitive reads it at with no entry (the claim alone), with the claim's premises of that op
+    kind and the entry's readings; a claim never read on its lower side gets the upper read plus the lower row's
+    conditions. Trusted, not checked: `rests` other than `rests.DERIVED` are stated at hand sites; `regime` is logged
+    only where `over` grows; row conditions include free `conditional_on` strings and degenerate witnesses, which
+    condition the credit and are no stated premises."""
     rows = [(kind, conditions) for kind, conditions, theorems in credit_rows(claim)
             if f"TensorEngine.{theorem}" in (t for t, _ in theorems)]
     conditions = {side: {c for kind, cs in rows if side in COVERS[kind] for c in cs} for side in ("upper", "lower")}
-    own = [s for s in (*claim.rests, claim.regime, claim.identity_under) if s is not None]
+    own = [s for s in (*claim.rests, claim.regime) if s is not None]
 
     def keys(names) -> set[str]:
         return {tag_key(name) for name in names}
-    upper = keys(_closed([s for s in own if not getattr(s, "kinds", ())]) | conditions["upper"])
-    lower = [(read, keys(_closed([s for s in own if not getattr(s, "kinds", ()) or read[0] in s.kinds]
-                                 + list(positivity.READINGS.get(read, ()))) | conditions["lower"]))
-             for read, value in positivity.ATTAINS.items()
-             if read not in positivity.TYPED and not value.startswith("upper_only")
-             and (read[2] == claim.name or value == f"lower: {claim.name}")]
+
+    def stated(kind: str, readings=()) -> set[str]:
+        return keys(entailed([s for s in own if not getattr(s, "kinds", ()) or kind in s.kinds] + list(readings))
+                    | conditions["lower"])
+    upper = keys(entailed([s for s in own if not getattr(s, "kinds", ())]) | conditions["upper"])
+    attained, _ = _lower_reads()
+    lower = [(read, stated(read[0], positivity.READINGS.get(read, ()))) for read in attained[claim.name]]
+    if any("lower" in COVERS[kind] for kind, _, _ in credit_rows(claim)):
+        lower += [(read, stated(read[0])) for read in _rowless_reads()[claim.name]]
     return {"upper": [("every use", upper)], "lower": lower or [("the upper read", upper | keys(conditions["lower"]))]}
 
 
@@ -1739,10 +1774,10 @@ def check_hypotheses(statements, ledger: dict[str, int]) -> list[str]:
                 "hr": REGULARITY_TAGS.keys(), "hf": FACT_TAGS.keys()}
         for theorem in claim.theorems():
             seen.add(theorem)
-            reads = side_reads(claim, theorem)
             if (shape := statements.get(f"TensorEngine.{theorem}")) is None:
                 out.append(f"{theorem}: not in the dump (a stale dump)")
                 continue
+            reads = side_reads(claim, theorem)
             untagged = []
             allowed = served_sides(claim, theorem)
             out += [f"{theorem}: conclusion {c.leaf} is marked {c.side}, outside the sides {sorted(allowed)} its credit "
