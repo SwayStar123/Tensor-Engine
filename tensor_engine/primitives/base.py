@@ -1601,7 +1601,7 @@ class Primitive:
         """The output's axes (positions in its dims) whose sum is exactly input-independent in the executed output,
         derived from the term (`defn.structure.fixed_sums`: a centred one's, 0).
         Top: every sum read as input-dependent."""
-        from ..defn.structure import fixed_sums
+        from ..defn.structure import fixed_sums    # cycle: defn.structure imports this module
         defn = term_for(self, op)
         return frozenset() if defn is None else fixed_sums(op, defn.out)
 

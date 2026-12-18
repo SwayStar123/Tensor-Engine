@@ -466,8 +466,8 @@ def _repeated_draw(out):
 
 @fact
 def zero_sums(t) -> frozenset:
-    """The labels along which ``t`` sums to exactly 0: x minus its mean over that one label, times or over factors
-    constant along it, and sums of such."""
+    """The labels along which ``t`` sums to exactly 0: x minus its mean over that one label, times or over finite
+    (nonzero) factors constant along it, and sums of such."""
     match t:
         case Co(fn="sub", args=(x, Red(how="mean", over=(label,), arg=arg))) if arg is x and label in x.labels:
             return frozenset({label})
