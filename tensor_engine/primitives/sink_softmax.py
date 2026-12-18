@@ -194,10 +194,6 @@ class SinkSoftmax(Primitive):
                                coherence=sc.coherence(op, ones, u), mean=mean)
         return StepRule(backward, gradient=gradient, classes=xs[0].score_classes)
 
-    def init(self, op, shape, scale, ctx):
-        import torch
-        return torch.zeros(shape) if op.param.zero_init else super().init(op, shape, scale, ctx)
-
     limit_masked = True
 
     def limit(self, op, model, xs, layer, name):
@@ -344,4 +340,3 @@ def sink_softmax(scores, sink, causal: bool = False):
     lead = scores.shape[1:-2]
     slot = sink.reshape((1,) + tuple(lead) + (1, 1)).expand(scores.shape[:-1] + (1,))
     return torch.softmax(torch.cat([scores, slot], dim=-1), dim=-1)[..., :-1]
-

@@ -3108,6 +3108,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   step down, a pin, a restart), `_derived_propagation` runs the whole change built too: equal shares are decided
   start-independent (`solve.start_independent`, planted), different ones state `built shares' start` naming both on
   the rules resting on them. Goldens and certificates byte-identical (readout stacks: decided); replicas never pay.
+- **Row witness covers (2026-12-18).** A shift maxing a slice's maximum with further operands (sink_softmax's
+  max(rowmax, sink)) is a `Cover` in `defn.constants`: the finite shift is one operand, so the slice's exps plus those of
+  the other operands minus the shift sum to at least 1. Summed over exactly the slice and completed by the other
+  operands' exps, the divisor is positive; sink_softmax's masked entries (fully masked rows too) are exact zeros again.
+  Nothing in the corpus can refute a fault there (a finite sink and draws of scale 1 never underflow the divisor):
+  `test_divisor_zeros` plants a foreign exp in the divisor.
 - **O36 unused declared premises, part 1** (2026-12-18): `newton_schulz_band` no longer rests on a flat spectrum;
   `convex_mean_plus_noise` (spread pooling), `route_normalizer` (eps in the denominator), `select_backward_scatter`
   (repeated selection, r fixed) and `dual_step` (blockwise) now prove the side their reading needs under a tagged
@@ -3131,3 +3137,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   graphs; strict what-if identical to master (128 of 355). A half roll's even extent is a stated trust (symbolic on
   the wire; `Rope.validate_shape`), and the slice trust lists name a block class a half-roll orbit, a regroup class a
   digit preimage.
+- **Hooks family I: initialisation and projection laws from the term (2026-12-18).** 39 allowlist entries gone; a
+  parameter's start, law and Gaussian projection read from its leaf (`default_start`, `laws.matrix` over the term).
+  Fixes: a [1, −1] scale table now gives NETSOR `Outside` instead of `Combine((1.0,))`; `vector_like` reads the resolved
+  parameter law; attainment requires a drawn start. Leftovers: todo O13.

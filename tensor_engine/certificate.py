@@ -117,8 +117,9 @@ def _law(op, zero_params: frozenset[str]) -> str:
         return "zero"
     if p.pretrained is not None:
         return "undrawn"
-    constant = p.init_law == "const" or p.init_law is None and primitives.of(op).constant_param
-    return "const" if constant else "gaussian" if p.init_law in (None, "normal") else "undrawn"
+    if primitives.of(op).constant_param(op):
+        return "const"
+    return "gaussian" if sign_symmetric_draw(op) else "undrawn"
 
 
 def _loss_law(graph, op) -> tuple[str, str]:
