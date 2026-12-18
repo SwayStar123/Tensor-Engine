@@ -39,11 +39,11 @@ def _placements(op, defn):
 
 
 @dependent
-def _pair_axis(defn):
+def _pair_axis(op, defn):
     """Encode all paths, including those outside the candidate half-turn."""
     nodes = term.walk(defn.out)
     labels = _features(defn.out.labels)
-    if len(set(labels)) != len(labels):
+    if len(set(labels)) != len(labels) or tuple(l.dim for l in labels) != op.output.dims:
         return None
     indices = {t: j for j, t in enumerate(nodes)}
     axes = {l: j for j, l in enumerate(labels)}
@@ -184,7 +184,7 @@ def image(op, defn, ins, carried):
             moves = instructions(defn)
             if any(map(half_pair, moves)) and not isinstance(out, term.Input):
                 read, = ins
-                if core.available() and (axis := _pair_axis(defn)) is not None:
+                if core.available() and (axis := _pair_axis(op, defn)) is not None:
                     return lineage.paired(read, axis)
                 return lineage.spread(read, op.output.dims)
             if isinstance(out, term.Move) and not any(isinstance(ix, term.Aff) and ix.tap for ix in moves):
