@@ -285,6 +285,7 @@ def test_an_upstream_window_witnesses_a_key_but_an_empty_block_does_not():
 def test_window_guard_reads_the_term_mask_and_the_score_slot(monkeypatch):
     from tensor_engine.defn import term as t
     from tensor_engine.defn.run import interpret
+    from tensor_engine.primitives import base
 
     g = Graph()
     d = g.dim("d", base_size=2)
@@ -297,6 +298,14 @@ def test_window_guard_reads_the_term_mask_and_the_score_slot(monkeypatch):
     weights, values = out.arg.args
     scores = weights.args[0].args[0].args[0]
     axis, = out.over
+    # Only the operand supplying scores needs a visible slot, even when the roles swap.
+    with monkeypatch.context() as patch:
+        restriction = base.KeyRestriction(None, base.MASKED, "unknown coverage", empty=True)
+        patch.setattr(base, "visible_keys", lambda tensor: restriction if tensor is z else None)
+        assert not rule.divisor_nonzero(op, [False, False])
+        swapped = t.Defn(t.red("sum", (axis,), t.co("mul", t.softmax(values, axis), scores)))
+        patch.setattr(type(rule), "defn", lambda self, op: swapped)
+        assert rule.divisor_nonzero(op, [False, False])
     # No slot precedes itself. The invalid row must not inherit the plain window's zero rule.
     hidden = t.co("where", t.pred(("<", axis, axis)), scores, t.Const((), -torch.inf))
     planted = t.Defn(t.red("sum", (axis,), t.co("mul", t.softmax(hidden, axis), values)))
