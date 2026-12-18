@@ -472,11 +472,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             return Law.UNKNOWN
         return laws[0]
 
-    def permutes(self, op, axis):
-        """Not along a feature dim split into contiguous groups (GroupNorm): a permutation moves entries across them."""
-        reduction = op.attrs["over"]
-        return super().permutes(op, axis) and (
-            reduction.groups == 1 or all(not isinstance(e, Dim) or e.name != axis for e in reduction.extents))
 
     def invariance(self, op, out, copies):
         # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale), exactly only where

@@ -157,18 +157,6 @@ class Bias(AddedParameter):
 
         return term.Defn(out, execute, origins=pointwise.sources(op, out))
 
-    def copy_flow(self, op, copies, shared):
-        keep = super().copy_flow(op, copies, shared)
-        if shared or op.attrs.get("param_slice") is None:
-            return keep
-        rank = len(op.output.dims)              # a sliced bias indexes the axes its bias_dims link, not by a param slot
-        return keep - set(range(rank - len(op.attrs["bias_dims"]), rank))
-
-    def permutes(self, op, axis):
-        """Not along a dim a sliced bias adds to: its stored dim, of another name, is not permuted with it."""
-        return super().permutes(op, axis) and (op.attrs.get("param_slice") is None
-                                               or all(d.name != axis for d in op.attrs["bias_dims"]))
-
     @staticmethod
     def bias(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...] | None = None, zero_init: bool = True,
              param_name: str | None = None, param_slice: tuple[Fraction, Fraction] | None = None,

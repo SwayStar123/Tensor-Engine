@@ -802,7 +802,7 @@ PLANTED = [
     ("normalises", "softmax", "normalises", None),                                           # the default's claim
     ("normalises", "sink_softmax", "normalises", None),                                      # a hidden sink's mass
     ("contracts_pairs", "contract", "contracts_pairs", _plant(False)),
-    ("copy_axes", "expand", "copy_axes", Primitive.copy_axes),                               # the default's claim
+    ("copy_axes", "expand", "copy_axes", _plant(())),     # omit the broadcast: the default now derives it
     ("unit_l2_over", "norm", "unit_l2_over", Primitive.unit_l2_over),                        # the default's claim
     ("noise_channel", "dropout", "noise_channel", Primitive.noise_channel),                  # the default's claim
     ("eps_moment", "norm", "eps_moment", _plant(None)),                                      # a fixed eps undeclared
@@ -994,6 +994,19 @@ def test_the_added_table_control_is_a_real_table_its_own_declaration_passes(monk
     monkeypatch.setattr(type(PRIMITIVES["offset"]), "added_table", Primitive.added_table)
     found = soundness.check(site, ("added_table",))["added_table"]
     assert isinstance(found, list) and found
+
+
+def test_input_independent_sums_must_agree_across_slices(monkeypatch):
+    """A fixed mask can give unequal column totals even when no input perturbation changes them."""
+    graph = Graph()
+    n = graph.dim("n", base_size=2)
+    op = graph.sinkhorn(graph.input("x", (n, n), encoding="dense"), n, n, "weights", eps=0).producer
+    weights = torch.full((1, 1, 2, 2), 0.5, dtype=torch.float64)
+    site = soundness.Site(None, op, 0, (torch.zeros_like(weights),), None)
+    monkeypatch.setattr(site, "run", lambda xs: weights)
+    assert soundness.check_fixed_sums(site) == []
+    weights[..., 0, 0] = 0
+    assert soundness.check_fixed_sums(site)
 
 
 def test_controls_cover_every_probe():

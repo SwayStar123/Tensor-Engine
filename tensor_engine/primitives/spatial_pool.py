@@ -175,7 +175,6 @@ class SpatialPool(Primitive):
     unit_constant = False
     first_step_excluded = "spatial pooling requires first-step gradient statistics"
     tp_layout_transform = True
-    carries_copies = True                   # channel by channel: identical channels pool alike
     builders = ("spatial_pool",)
 
     def index_map(self, op):
