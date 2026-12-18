@@ -44,7 +44,7 @@ from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.primitives.stop_gradient import stop_gradient
 from tensor_engine.step_constants import GAUSSIAN_ROWS, PointMass, Stat, StepContext
 from tensor_engine.tangent import normal, steepest
-from tensor_engine.torch_ops import delta_rule      # bare name: fx autowrap sees module globals only
+from tensor_engine.torch_ops import delta_rule, sinkhorn      # bare name: fx autowrap sees module globals only
 from tensor_engine.tp.series import Series
 from tensor_engine.tp.tape import Layout, Node, Tape
 from tensor_engine.unit_ball import UnitBall
@@ -473,6 +473,25 @@ def _traced_scan(fault: str | None = None, layout: str = "BTFF"):
                  (2, 4), dict.fromkeys("qkv", layout))
 
 
+class _Projected(torch.nn.Module):
+    """x -> a fixed linear to four features -> Sinkhorn over them as 2 x 2 (``square``) or over (positions,
+    features)."""
+
+    def __init__(self, width: int, square: bool = True):
+        super().__init__()
+        self.square = square
+        self.w = torch.nn.Linear(3, 4)
+
+    def forward(self, x):
+        h = self.w(x)
+        return sinkhorn(h.view(h.size(0), h.size(1), 2, 2) if self.square else h)
+
+
+def _trace_projected(square: bool):
+    return trace(lambda width: _Projected(width, square), lambda m: (torch.randn(2, 6, 3),), (4, 8), {"x": "BTF"},
+                 check=False)
+
+
 def _surface_axes(extra: bool):
     """`surface._axes` of a shortconv trace's own reads, its output labels one label longer at ``extra``."""
     from tensor_engine.defn import surface, term
@@ -503,6 +522,7 @@ TRACES = {
         FrontendError),
     "tensor_engine.defn.surface:trace": (*guards(_traced, ("conv",), [("conv_buffer",)], FrontendError),
                                          *guards(_traced_scan, (), [("differs",)], FrontendError),
+                                         *guards(_trace_projected, (True,), [(False,)], FrontendError),
                                          *guards(_traced_detached, (False,), [(True,)], FrontendError)),
     "tensor_engine.defn.surface:_reads": (*guards(_traced, ("conv",), [("conv_layout",), ("conv_tbf",)], FrontendError),
                                           *guards(_traced_scan, (), [("transposed",), (None, "BTTF")], FrontendError)),
