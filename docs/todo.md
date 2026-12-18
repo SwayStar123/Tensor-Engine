@@ -37,8 +37,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   "Calculus first"); each stage deletes what it replaces, tests included. Research: `origin/pro-answers:results/research/`.
   - Propagation-share determinacy (findings_log 2026-12-17): a non-plain run from nothing built is now checked
     against the whole change built (`solve.start_independent`, stated where they differ). Open: a plain `final` ascent
-    from the cheaper step's fixed point is least only above it; give damping, extrapolation, pins and `bounded` a
-    case (none in the goldens).
+    from the cheaper step's fixed point is least only above it. Reach (findings_log 2026-12-18): a small graph for
+    extrapolation's success path, `bounded` at the iteration limit, restart and `under_read` pins, or a proof none
+    exists.
   - Derived `constants` (`defn/constants.py`) is a soundness-critical decision procedure in Python: port it to the
     verified core; IEEE overflow (exp, 3+-factor products) is outside its claim, underflow is not (POSITIVE is
     robust, exp is nonnegative); a varying output's kind travels to the next op through `Known.kind`.
