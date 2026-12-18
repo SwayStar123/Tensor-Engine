@@ -1330,6 +1330,22 @@ def test_two_maps_over_a_fixed_fan_in_share_its_input_s_norm():
     assert abs(error) <= bands.second_moment_rel(round(rows) * 256, 9, sixth=225)    # mean of (u v)^2, rows' entries iid
 
 
+def test_only_a_homogeneous_divisor_cancels_the_shared_input_scale():
+    """Conditional on scalar x, each growing RMS-normalised projection has power x²/(x²+eps)."""
+    from tensor_engine.graph import Graph
+
+    def sources(eps):
+        g = Graph()
+        d = g.dim("d", width=1, base_size=32)
+        x = g.input("x", g.dim("f", base_size=1), encoding="dense")
+        a, b = [g.norm(g.linear(x, d, "W" + name), name, gain=False, eps=eps) for name in ("a", "b")]
+        g.loss(g.linear(g.mul(a, b, "prod"), g.dim("out", base_size=2), "head"))
+        return [str(c) for c in correlated_operands(g)[0]]
+
+    assert sources(0.) == []
+    assert sources(1.) == [_correlated("prod", "mul", "a", "b", "x")]
+
+
 def test_two_uses_of_a_matrix_over_a_fixed_side_on_inputs_of_odd_product_are_one_source():
     """W (R a) and W (R' a), R, R' to 4 features: E[(R a) . (R' a)] = 0, but over the fixed side the uses stay
     dependent (E[(w.u)^2 (w.v)^2] carries (u.v)^2)."""

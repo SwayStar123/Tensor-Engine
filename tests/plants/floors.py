@@ -255,6 +255,8 @@ PLANTS = {
               **NONE),
         Plant(lambda: _certificate("echo_norm"), lambda: _certificate("fresh_norm"), **NONE),
         Plant(lambda: _certificate("raw_norm"), lambda: _certificate("fresh_norm"), **NONE)),
+    "tensor_engine.primitives.base:Primitive.init_rows": Plant(
+        lambda: _rows("of", "echo_sum"), lambda: _rows("of", "fresh_sum"), **NONE),
     "tensor_engine.measurable:Rows.of": (Plant(lambda: _rows("of", "x"), lambda: _rows("of", "fresh_sum"), **NONE),
                                          Plant(lambda: _rows("of", "echo_sum"), lambda: _rows("of", "fresh_sum"),
                                                **NONE)),

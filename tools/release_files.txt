@@ -478,6 +478,7 @@ formal/TensorEngine/Core/Envelope.lean
 formal/TensorEngine/Core/Gauss.lean
 formal/TensorEngine/Core/GaussApi.lean
 formal/TensorEngine/Core/Gradient.lean
+formal/TensorEngine/Core/InitMoment.lean
 formal/TensorEngine/Core/Lazy.lean
 formal/TensorEngine/Core/Linear.lean
 formal/TensorEngine/Core/Lookup.lean
@@ -1549,6 +1550,7 @@ formal/TensorEngine/Proofs/Core/Gradient.lean
 formal/TensorEngine/Proofs/Core/HermiteDensity.lean
 formal/TensorEngine/Proofs/Core/HermiteDeriv.lean
 formal/TensorEngine/Proofs/Core/HermiteGauss.lean
+formal/TensorEngine/Proofs/Core/InitMoment.lean
 formal/TensorEngine/Proofs/Core/Lookup.lean
 formal/TensorEngine/Proofs/Core/Meaning.lean
 formal/TensorEngine/Proofs/Core/Mehler.lean
@@ -4491,6 +4493,7 @@ tensor_engine/defn/correspondence.py
 tensor_engine/defn/counts.py
 tensor_engine/defn/diff.py
 tensor_engine/defn/fold.py
+tensor_engine/defn/init.py
 tensor_engine/defn/key_sum.py
 tensor_engine/defn/keys.py
 tensor_engine/defn/laws.py
@@ -4506,11 +4509,13 @@ tensor_engine/defn/program.py
 tensor_engine/defn/queries.py
 tensor_engine/defn/reads.py
 tensor_engine/defn/rec.py
+tensor_engine/defn/retention.py
 tensor_engine/defn/rules.py
 tensor_engine/defn/run.py
 tensor_engine/defn/scalar.py
 tensor_engine/defn/scan.py
 tensor_engine/defn/selection.py
+tensor_engine/defn/stochastic.py
 tensor_engine/defn/structure.py
 tensor_engine/defn/surface.py
 tensor_engine/defn/term.py

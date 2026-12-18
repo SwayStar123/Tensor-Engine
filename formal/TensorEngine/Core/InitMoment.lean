@@ -43,10 +43,12 @@ inductive Coupling where
   | carry | scale | centre | cancel
   deriving DecidableEq
 
-def coupling (features fixed grows centred : Bool) : Coupling :=
+/-- Dropping a norm-only read needs one common scale over the group and
+    a homogeneous divisor: a positive floor prevents that cancellation. -/
+def coupling (features fixed grows centred common homogeneous : Bool) : Coupling :=
   if !features then .carry
   else if fixed then if centred then .centre else .scale
-  else if grows then .cancel else .carry
+  else if grows && common && homogeneous then .cancel else .carry
 
 inductive Level where
   | unknown | positive | certain
@@ -80,7 +82,7 @@ def run : Parser String := do
       | .share => "share"
     | "row" => do pure (bit (projected (← ids) (← ids) (← flag) (← flag) (← flag)))
     | "radial" => do
-      pure <| match coupling (← flag) (← flag) (← flag) (← flag) with
+      pure <| match coupling (← flag) (← flag) (← flag) (← flag) (← flag) (← flag) with
       | .carry => "carry"
       | .scale => "scale"
       | .centre => "centre"

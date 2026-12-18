@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 import sys
+from dataclasses import replace
 from functools import lru_cache
 
 from .. import core, measurable, provenance
@@ -10,7 +11,7 @@ from ..assumptions import POOL_OUTPUT_CHECK
 from ..graph import Dim, total_size
 from ..primitives.base import (AT_LEAST, EXACT, PREMISED, Base, Premise, RowMultiple, conditional_mean, derived_factor,
                                fresh_use, sign_symmetric_draw, unit_start, unknown_value, zero_write)
-from . import fold, queries, retention, structure, term as t
+from . import bounds, fold, laws, queries, retention, structure, term as t
 from .contractions import summed
 from .memo import fact, term_for
 from .scalar import _list
@@ -31,7 +32,7 @@ def projection(y):
             match product:
                 case t.Ein(args=(t.Input() | t.Move(), t.Param())):
                     p = structure.parameter(product)
-                    if p.matrix:
+                    if p.matrix and set(summed(product)) == set(p.labels("in")):
                         return p
 
 
@@ -62,6 +63,8 @@ def _project(op, p, bases):
         first = dense(init)
         if first is None or not _same_gain(first, p):
             return None
+    if p.lookup and p.fans[0] != op.inputs[p.source.index].dims:
+        return None     # one selected coordinate, not one per member
     x = Base(1., EXACT) if p.lookup else bases[p.source.index]
     if x is None:
         return None
@@ -108,21 +111,38 @@ def _moved(y, bases):
     means = {l.dim for l in y.labels if l.dim is not None and dims.count(l.dim) == 1
              and (l in copies and all(a.dim != l.dim for a in source.labels)
                   or l in source.labels and l.dim in x.mean_over)}
-    return x._replace(centred=frozenset(), mean_over=frozenset(means))
+    centred = {l.dim for l in y.labels if l in source.labels and l.dim in x.centred and dims.count(l.dim) == 1}
+    return x._replace(centred=frozenset(centred), mean_over=frozenset(means))
 
 
 def _mixture(op, product, w, v, bases):
     """E[sum w_i v_i | v] = c n mean(v); apply Jensen to the conditional mean."""
-    over = tuple(l.dim for l in summed(product))
+    axes = summed(product)
+    over = tuple(l.dim for l in axes)
     x = bases[v.index]
     if (not over or None in over or any(d.base_size is None for d in over)
             or any(l.sort in (t.KEY, t.FEATURE) and l in product.labels for l in w.labels)
-            or any(l.sort == t.KEY for l in v.labels) or not set(summed(product)) <= set(w.labels) & set(v.labels)
+            or any(l.sort == t.KEY for l in v.labels) or not set(axes) <= set(w.labels) & set(v.labels)
             or x is None or x.side not in (EXACT, AT_LEAST) or not set(over) <= x.mean_over):
         return None
     c = conditional_mean(op.inputs[w.index], op.inputs[v.index])
     if c:
         return Base(abs(c) * math.prod(d.base_size for d in over) * x.value, AT_LEAST)
+
+
+@fact
+def _coindexed(v, z):
+    """The two projections must be read through the same coordinates, including masked padding."""
+    match v, z:
+        case _, t.Co(fn="add", args=(x, t.Param() as bias)) if set(bias.labels) <= set(x.labels):
+            return _coindexed(v, x)
+        case t.Input(index=0), t.Input(index=1):
+            return v.labels == z.labels
+        case t.Move(ix=a), t.Move(ix=b) if v.labels == z.labels:
+            if isinstance(a, t.Aff) and a.fill == 0. and isinstance(b, t.Aff) and b.fill == -math.inf:
+                b = replace(b, fill=0.)
+            return a == b and len(v.args) == len(z.args) and all(_coindexed(*pair) for pair in zip(v.args, z.args))
+    return False
 
 
 def _pool(op, y, weights, values, slot, bases):
@@ -132,16 +152,12 @@ def _pool(op, y, weights, values, slot, bases):
     soft = _softmax(weights)
     if not soft or soft[1] != slot or slot.sort != t.ENTRIES or y.groups != 1:
         return None
-    z = soft[0]
+    if not _coindexed(values, soft[0]):
+        return None
+    slots = (slot,)
     if isinstance(values, t.Move) and isinstance(values.ix, t.Cat) and values.ix.out == slot:
-        if not isinstance(z, t.Move) or z.ix != values.ix:
-            return None
         slots = values.ix.axes
-    else:
-        slots = (slot,)
-    if (any(not isinstance(l.extent, Dim) or l.extent.base_size is None for l in slots)
-            or {a.index for a in t.walk(values) if isinstance(a, t.Input)} != {0}
-            or {a.index for a in t.walk(z) if isinstance(a, t.Input)} != {1}):
+    if any(not isinstance(l.extent, Dim) or l.extent.base_size is None for l in slots):
         return None
     n = sum(l.extent.base_size for l in slots)
     if n == 1:
@@ -173,7 +189,7 @@ def base_value(rule, op, y, bases, graph):
         return bases[i]
     if p := projection(y):
         return _project(op, p, bases)
-    if structure.plain_sum(y) and len(op.inputs) == 2:
+    if structure.plain_sum(y) and len(op.inputs) == 2 and len(y.args) == 2:
         return _sum(op, bases)
     match y:
         case t.Fold(stream=t.Input(index=i) as state):
@@ -183,7 +199,7 @@ def base_value(rule, op, y, bases, graph):
         case t.Move():
             return _moved(y, bases)
         case t.Co(fn="mul", args=(t.Input(index=i), t.Fac())):
-            return bases[i] if isinstance(rule, RowMultiple) and rule.row_multiple(op, ()) else None
+            return bases[i] if bounds.known_scale(op, y) else None
         case t.Co(fn="mul", args=(t.Input(index=i), t.Param() as w)):
             x = bases[i]
             if x is None or not unit_start(op):
@@ -203,6 +219,10 @@ def base_value(rule, op, y, bases, graph):
 def _projection_rows(op, p, over, rows):
     if not core.available() or not isinstance(p.source, t.Input) or op.value_mapped:
         return None
+    if p.lookup and p.fans[0] != op.inputs[p.source.index].dims:
+        return None
+    if p.carried_members and len(over) > len(p.fans[1]):
+        return None     # entries in different members can have different conditional variances
     facts, y = rows.facts, op.output
     axes = range(len(y.dims) - len(over), len(y.dims))
     sliced = [k for k in axes if op.param.name in facts.sliced_along(y, k, spread=True)]
@@ -223,10 +243,12 @@ def init_rows(rule, op, y, over, rows):
     d = rows.d
     if structure.plain_sum(y):
         return rows.summed([(x, d.forward[x.name]) for x in op.inputs], over)
-    if isinstance(rule, RowMultiple) and rule.row_multiple(op, over):
+    if laws.radial(y) and isinstance(rule, RowMultiple) and rule.row_multiple(op, over):
         # The radial map on second moments is increasing, concave and zero at zero.
         return rows.of(op.inputs[0], over)
     match y:
+        case t.Co(fn="mul", args=(t.Input(index=i), t.Fac())) if bounds.known_scale(op, y):
+            return rows.of(op.inputs[i], over)
         case t.Move(ix=t.Radix(axes=a, outs=b), args=(t.Input(index=i),)) if over == op.output.dims:
             if all(l.sort == t.FEATURE for l in (*a, *b)):
                 x = op.inputs[i]

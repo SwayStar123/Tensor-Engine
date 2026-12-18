@@ -52,13 +52,26 @@ theorem normRead_sound {α β γ : Type} {lookup grows : Bool}
   · exact lln rfl i j h
   all_goals exact unit rfl i j
 
-/-- Only the growing-feature hypothesis can discard norm-only reads. A fixed
-    feature group that subtracts a mean always couples its coordinates. -/
-theorem coupling_sound (features fixed grows centred : Bool) :
-    (coupling features fixed grows centred = .cancel → features ∧ grows ∧ fixed = false) ∧
-    (features → fixed → coupling features fixed grows centred =
+/-- Compare two realisations differing in an input norm only. The fresh
+    projection law supplies a common positive ratio on the group; an unfloored
+    denominator scales by that same ratio, including after centring. -/
+theorem coupling_sound (features fixed grows centred common homogeneous : Bool)
+    {x y d e c : ℝ} (image : common → c ≠ 0 ∧ y = c * x)
+    (divisor : common → homogeneous → e = c * d) :
+    (coupling features fixed grows centred common homogeneous = .cancel →
+      features ∧ grows ∧ y / e = x / d) ∧
+    (features → fixed → coupling features fixed grows centred common homogeneous =
       if centred then .centre else .scale) := by
-  cases features <;> cases fixed <;> cases grows <;> cases centred <;> simp [coupling]
+  constructor
+  · intro h
+    have facts : features ∧ grows ∧ common ∧ homogeneous := by
+      unfold coupling at h
+      grind
+    obtain ⟨hf, hg, hc, hh⟩ := facts
+    refine ⟨hf, hg, ?_⟩
+    rw [(image hc).2, divisor hc hh, mul_div_mul_left _ _ (image hc).1]
+  · intro hf hs
+    simp [coupling, hf, hs]
 
 /-- Lower bounds on the limiting probability of a row floor. -/
 def Holds : Level → ℝ → Prop

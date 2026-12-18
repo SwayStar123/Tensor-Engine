@@ -3,6 +3,13 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-18 — A floored norm keeps shared input scale
+
+Two independent growing Gaussian projections of the same scalar x, each RMS-normalised with ε = 1, were read
+as independent: lineage dropped x. Their conditional powers both converge to x²/(x²+1), so the product power
+exceeds the independent reading by the variance of that ratio. Drop a norm-only read only for a common scale
+and a homogeneous divisor (`Core.InitMoment.coupling_sound`; `test_lineage.py`).
+
 ## 2026-12-18 — Which propagation fallbacks real graphs reach
 
 Follows up 2026-12-17's "untested". Traced: ~880 graph × optimizer (× assumption set) runs over MoE, top-k MoE,

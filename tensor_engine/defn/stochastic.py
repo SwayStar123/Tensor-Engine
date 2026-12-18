@@ -3,9 +3,10 @@ from .. import core, lineage, provenance
 from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import total_size
-from ..primitives.base import sign_symmetric_draw
+from ..primitives.base import fresh_use, sign_symmetric_draw
 from . import init, laws, structure, term
 from .memo import dependent
+from .rules import _broadcast_parameter
 from .scalar import _list
 
 
@@ -33,8 +34,8 @@ def _shift(op, read, sweep):
     if None in along:
         raise DerivationError(f"{op.output.name!r}: stored axes {stored} added along output axes {to}: "
                               "the unlinked ones must lead (gathered rows)")
-    draw = lineage.source(op.param.name, op.output.dims, along=along,
-                          block=op.attrs.get("param_slice") or lineage.WHOLE, gathered=stored[:gathered])
+    block = op.attrs["param_slice"] if structure.use(op).crop is not None else lineage.WHOLE
+    draw = lineage.source(op.param.name, op.output.dims, along=along, block=block, gathered=stored[:gathered])
     return lineage.merged([read, draw])
 
 
@@ -73,21 +74,32 @@ def _project(rule, op, p, source, sweep):
     return lineage.merged(read)
 
 
+@dependent
+def _common_scale(op, r):
+    """Within the output rows of a fresh map, the input norm is one common factor."""
+    x = op.inputs[r.source.index]
+    producer = x.producer
+    p = init.dense(producer)
+    return (p is not None and sign_symmetric_draw(producer) and fresh_use(producer)
+            and all(x.dims.count(d) == 1 and d in p.fans[1] for d in r.dims))
+
+
 def reads(rule, op, y, ins, sweep):
     if p := init.projection(y):
         return _project(rule, op, p, ins[0], sweep)
     carried = rule.carried(op)
     read = lineage.merged(lineage.onto(l, x.dims, op.output.dims) if x in carried
                           else lineage.spread(l, op.output.dims) for x, l in zip(op.inputs, ins))
-    if isinstance(y, term.Co) and y.fn == "add" and op.param is not None:
-        p = structure.parameter(y)
-        if all(r == "out" for r in p.roles):
+    match y:
+        case term.Co(fn="add", args=(term.Input(), w)) if _broadcast_parameter(w):
             return _shift(op, read, sweep)
     if r := laws.radial(y):
         if not core.available():
             return lineage.coupled(read, lineage.Coupling.CENTRED)
         features = None not in r.dims
-        flags = (features, r.size == ONE, features and provenance.grows(r.dims), r.centred)
+        common = bool(lineage.norms(read)) and _common_scale(op, r)
+        flags = (features, r.size == ONE, features and provenance.grows(r.dims), r.centred,
+                 common, common and rule.floored(op) is False)
         action = init.ask("radial " + " ".join(str(int(x)) for x in flags))
         if action == "cancel":
             return lineage.unnormed(read)
