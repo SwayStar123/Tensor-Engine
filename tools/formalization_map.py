@@ -1660,16 +1660,16 @@ DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, 
     "singular_value_decomposition": "G = U diag(s) V^T with orthonormal columns in U and V is the matrix the step is taken at",
     "nonnegative_singular_values": "s holds the singular values of G, so nonnegative",
     "rms_operator_ball": "the dual step's feasible set: the matrices of RMS to RMS operator norm at most 1, by definition",
-    "nonnegative_weights": "the weights are a convex combination's (a softmax's), so nonnegative",
+    "nonnegative_weights": "the weights are a weighted mean's (a softmax, or class counts over a length): nonnegative",
     "weights_sum_to_one": "the weights are a convex combination's (a softmax's), so they sum to one",
 }
 REGULARITY_TAGS = {         # `hr_<key>`: key -> why every executed op meets it
-    "measurable": "executed operations on finite floating-point tensors are measurable, as are their compositions",
+    "measurable": "executed ops, and a program's nonlinearities (executed ops), are Borel, as are their compositions",
     "memlp_two": "executed tensors are finite floats, so every term has a finite second moment",
     "at_least_one_term": "every traced count is at least 1",
 }
 FACT_TAGS = {               # `hf_<key>`: key -> the function deciding it (`module.function`)
-    "activation_lipschitz": "primitives.act.Act.netsor",
+    "activation_lipschitz": "defn.queries.instruction",     # Outside without a Lipschitz constant
     "homogeneous_activation": "min_width._analyse",
     "mse_window": "min_width._Chain._width",
     "rank_band_steps": "step_constants.muon_rank_cap_range",
