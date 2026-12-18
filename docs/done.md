@@ -3065,3 +3065,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   bundled structure (`bundle@<head>`), instance arguments (`inhabited`) and data types (`Measure`, `MeasurableSpace`)
   as non-hypotheses, and fails the dump when it runs out of fuel; a `Serves` side must be one the claim's credit rows
   cover. Ledger 12,595 → 12,110.
+- **Propagation start checked (2026-12-18).** Where the built shares' run from nothing built is not a plain ascent (a
+  step down, a pin, a restart), `_derived_propagation` runs the whole change built too: equal shares are decided
+  start-independent (`solve.start_independent`, planted), different ones state `built shares' start` naming both on
+  the rules resting on them. Goldens and certificates byte-identical (readout stacks: decided); replicas never pay.

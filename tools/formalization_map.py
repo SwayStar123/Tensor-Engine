@@ -794,6 +794,10 @@ ASSUMPTION_DISPOSITIONS = {
         "conditional modelling assumption, not derived — a built share below 1 bounds the sizes reached from no "
         "change only where a built part passing its use again has at most that share; the same-share reading is not "
         "monotone in the change (gpt-6-pro P65 section 2.3), its monotone majorant min(h, d) is not implemented"),
+    "built shares' start": ("conditional modelling assumption, not derived — where the built shares' iteration is not "
+                            "a plain ascent and its runs from nothing built and from the whole change built settle "
+                            "apart, the rules read the first; no derivation selects between them (where both agree it is "
+                            "recorded derived, `solve.start_independent`)"),
     "readout coherence": ("conditional modelling assumption — a readout's coherent init gain is attained only while "
                           "its coherence coefficient stays away from zero; for one sample, one use per matrix and "
                           "sign-keeping ops and updates (`primitives.base.Primitive.coherence_sign`, "

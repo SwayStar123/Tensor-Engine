@@ -35,9 +35,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
 - **R10 Calculus engine (owner, 2026-12-11).** Move per-case code and proofs into calculi proved once (CLAUDE.md
   "Calculus first"); each stage deletes what it replaces, tests included. Research: `origin/pro-answers:results/research/`.
-  - Propagation-share determinacy (findings_log 2026-12-17): path independence is observed on the goldens, not
-    proved. Prove the fixed point unique on the reachable set, or refuse/state where two valid starts disagree; give
-    damping, extrapolation, pins and `bounded` a case (none in the goldens).
+  - Propagation-share determinacy (findings_log 2026-12-17): a non-plain run from nothing built is now checked
+    against the whole change built (`solve.start_independent`, stated where they differ). Open: a plain `final` ascent
+    from the cheaper step's fixed point is least only above it; give damping, extrapolation, pins and `bounded` a
+    case (none in the goldens).
   - Derived `constants` (`defn/constants.py`) is a soundness-critical decision procedure in Python: port it to the
     verified core; IEEE overflow (exp, 3+-factor products) is outside its claim, underflow is not (POSITIVE is
     robust, exp is nonnegative); a varying output's kind travels to the next op through `Known.kind`.
