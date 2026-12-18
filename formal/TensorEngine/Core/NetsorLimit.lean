@@ -5,9 +5,9 @@
    result), on a positively homogeneous chain (`Prog.bwdHom`), and the readout's own row `κ · seed`. Forward, the
    checker replaces the forward independence premises there (`restsOn`) by the stated Gaussian init draws; backward, a
    report relabels a marked edge's random backward independence after the solve (`bwdLift`, `relabel`); gradient, the
-   update-attainment decision reads a marked op's output gradient as attained under them (`gradNode`). Soundness and
-   the gauge lift: `Proofs/Core/Netsor{Limit,Backward,Grad}.lean`. -/
-import TensorEngine.Core.NetsorTermCompile
+   update-attainment decision reads a marked op's output gradient as attained under them (`gradNode`) where its row is
+   tied to its rules' form (`Prog.gradTie`). Soundness and the gauge lift: `Proofs/Core/Netsor{Limit,Backward,Grad}`. -/
+import TensorEngine.Core.NetsorRowTie
 
 namespace TensorEngine.Core.Netsor
 
@@ -133,9 +133,21 @@ def bwdRefusal : String :=
   "the backward row's lift across the LP's feasible set is unproved (its gain bound allows order-one logits, whose " ++
     "seed is correlated with the readout)"
 
+/-- `e` is a chain gradient row: the seed, a `bwdOk` G-var (`ok`) or a VJP of one, with no sum. -/
+def Expr.chainRow (ok : Nat → Bool) : Expr → Bool
+  | .mul (.c _) .seed => true
+  | .g j => ok j
+  | .vjp _ dy _ => dy.chainRow ok
+  | _ => false
+
+/-- The row tie at op `g`'s output gradient: `Prog.tie` holds, every backward call downstream of `g.out` reads
+    (`readsFrom`) and its gradient row is a chain, so its rules' form is its base constants' gauges (`bwdForm_eval`). -/
+def Prog.gradTie (p : Prog) (c : Cert) (g : GOp) : Bool :=
+  p.tie c && readsFrom c g.out && (p.rowOf g.out true).any (·.chainRow p.bwdOk)
+
 /-- The forward mask over the compiled `r` (a row at an op shown independent is not read through the master theorem: the
-    core shows its premises) and, when empty, its reason; beside it the gradient mask, which the update-attainment
-    decision reads at x* (its lift across the LP's feasible set is unproved: `bwdRefusal`), and why. -/
+    core shows its premises) and the gradient mask (`limitOps .gradient` where `Prog.gradTie` holds), each with why it
+    is empty. -/
 def limitOf (c : Cert) (r : Except Refusal Prog) : Limit :=
   match r with
   | .error e => { why := e, gradWhy := e }
@@ -143,9 +155,11 @@ def limitOf (c : Cert) (r : Except Refusal Prog) : Limit :=
     if p.unshared && p.atInit.kinkFree then
       let marks := p.limitOps c .forward
       let mask := (List.range c.ops.length).map fun i => marks.getD i false && !c.indep.getD i false
-      let grad := p.limitOps c .gradient
+      let homs := p.limitOps c .gradient
+      let grad := homs.zipWith (· && p.gradTie c ·) c.ops
       { mask, why := if mask.any id then "" else "no op's init forward row is read through the master theorem",
-        grad, gradWhy := if grad.any id then bwdRefusal
+        grad, gradWhy := if grad.any id then ""
+          else if homs.any id then "no init gradient the master theorem reads is tied to its rules' form"
           else "no parameter's init gradient is read through the master theorem" }
     else { why := outsideClass p, gradWhy := outsideClass p }
 

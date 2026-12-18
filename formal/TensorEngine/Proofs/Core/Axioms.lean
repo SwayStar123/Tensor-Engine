@@ -9,7 +9,6 @@ import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.NetsorTrainKink
 import TensorEngine.Proofs.Core.NetsorGrad
-import TensorEngine.Proofs.Core.NetsorRowTie
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.ParamUse
@@ -350,6 +349,8 @@ namespace TensorEngine.Core.Netsor
 #print axioms bwdOk_chain
 #print axioms tie_sound
 #print axioms Tie.live
+#print axioms readsFrom_sound
+#print axioms chainRow_sound
 #print axioms bwdForm_eval
 #print axioms row_tie
 #print axioms row_tie_gain

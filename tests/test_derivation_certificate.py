@@ -227,8 +227,9 @@ def test_a_step_reading_an_attained_change_reports_the_premises_that_attain_it()
 
 
 def test_an_ops_own_premise_is_stated_for_that_op_only():
-    """E2: a premise an op's hooks state is emitted per stating op, never for the whole derivation; one only a
-    parameter's set holds is emitted for that parameter's uses."""
+    """E2: a premise an op's hooks state is emitted per stating op, never for the whole derivation, unless it is a
+    premise on the whole model (`Stated.whole`), emitted for the whole derivation only; one only a parameter's set
+    holds is emitted for that parameter's uses."""
     derivation, emitted = _emitted()
     lines = [line.split()[1:] for line in emitted.text.split("\n") if line.startswith("stated ")]
     scoped = {}
@@ -238,8 +239,9 @@ def test_an_ops_own_premise_is_stated_for_that_op_only():
     own = {}
     for op in derivation.graph.ops:
         for s in measurable.stated(op, facts, derivation.assumptions):
-            own.setdefault(certificate.token(s.name), set()).add(certificate.token(op.output.name))
-    assert own
+            outs = {None} if s.whole else {certificate.token(op.output.name)}
+            own.setdefault(certificate.token(s.name), set()).update(outs)
+    assert own and {None} in own.values()
     for name, outs in own.items():
         assert scoped[name] == outs, name
     global_names = {certificate.token(s.name) for s in derivation.stated}
@@ -752,15 +754,19 @@ def test_the_cores_limit_route_names_are_the_engines():
              for key in ("limitPremise", "bwdPremise")}
     assert names == {"limitPremise": assumptions.GAUSSIAN_INIT_DRAWS.name,
                      "bwdPremise": assumptions.RANDOM_BACKWARD_INDEPENDENCE.name}
+    # the premises on the whole model: the engine emits them unscoped, the core reads them only so
+    whole = re.search(r"def wholePremises : List String := \[([^\]]*)\]", source).group(1).split(", ")
+    assert {names[k] for k in whole} == {s.name for s in vars(assumptions).values()
+                                         if isinstance(s, assumptions.Stated) and s.whole}
 
 
 def _verdict(report, name: str) -> str:
     return {str(v): verdict for v, verdict in report.verdicts.items()}[name]
 
 
-def _unstated(e, premises: set[str], op: str):
-    """``e`` checked with ``premises`` no longer stated for ``op``."""
-    dropped = {f"stated {quote(p, safe='')} {op}" for p in premises}
+def _unstated(e, premises: set[str], op: str | None):
+    """``e`` checked with ``premises`` no longer stated for ``op`` (None: for the whole derivation)."""
+    dropped = {f"stated {quote(p, safe='')}" + (f" {op}" if op else "") for p in premises}
     lines = [line for line in e.text.split("\n") if line not in dropped]
     assert len(lines) == len(e.text.split("\n")) - len(premises)
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
@@ -787,8 +793,8 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     assert _verdict(without, "sigma[W_h1]") == _verdict(without, "mu[W_h1]") == "certified"
     f = str(e.variables.index(Var("F", "W_h1")))
     rows = {i for i, why in enumerate(plants._of(e.text.split("\n"), "why ")) if why.split()[1:3] == ["rule", f]}
-    lawless = _unstated(e, {law}, "W_h1").rejected
-    why = f"linear_init_forward rests on {law}, not stated"  # stated at no other op of mlp2_relu
+    lawless = _unstated(e, {law}, None).rejected
+    why = f"linear_init_forward rests on {law}, not stated"
     refused = {i for i in rows if lawless.get(i, "").endswith(why)}
     assert refused and not refused & without.rejected.keys()
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_unitbias"](), SGD))
@@ -842,20 +848,30 @@ def test_the_core_compiles_past_a_norm(kind):
     assert report.limit == {"forward": refused, "backward": refused, "gradient": refused}
 
 
+@cache
+def _adam_report(name: str) -> certificate.Report:
+    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS[name](), ADAM))
+    return certificate.check([e])[0]
+
+
+@needs_core
+def test_the_core_refuses_any_backward_row_until_its_lift_is_proved():
+    """No op's init backward call is read through the master theorem (`bwdRefusal`), even where a route has a bound."""
+    report = _adam_report("mlp2_relu")
+    assert report.limit["backward"][:2] == ((), None)
+    assert "lift across the LP's feasible set is unproved" in report.limit["backward"][2]
+
+
 @needs_core
 @pytest.mark.parametrize("name, gradient", [("mlp2_relu", ("W_in", "b_in", "W_h1", "b_h1")), ("mlp3_tanh_nobias", ())])
-def test_the_core_refuses_any_backward_row_until_its_lift_is_proved(name, gradient):
-    """No op's init backward call is read through the master theorem (`bwdRefusal`). The gradient route
-    (`limitOps .gradient`) marks the parameters of a relu chain, not a tanh one's: the update-attainment decision reads
-    it at x* (its lift is unproved), so the relu chain's reads drop `backward` and the tanh chain's keep it."""
+def test_the_gradient_route_reads_a_relu_chains_output_gradients_without_random_backward_independence(name, gradient):
+    """The gradient route (`limitOps .gradient`, its row tie `Prog.gradTie`) marks the parameters of a relu chain, not
+    a tanh one's: the update-attainment decision reads the marked output gradients as attained under the Gaussian init
+    draws (`gradNode_route_sound`), so the relu chain's reads drop random backward independence, the tanh's keep it."""
     backward = assumptions.RANDOM_BACKWARD_INDEPENDENCE.name
-    unproved = "lift across the LP's feasible set is unproved"
-    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS[name](), ADAM))
-    report, = certificate.check([e])
-    assert report.limit["backward"][:2] == ((), None)
-    assert unproved in report.limit["backward"][2]
+    report = _adam_report(name)
     assert report.limit["gradient"][0] == gradient
-    assert (unproved in report.limit["gradient"][2]) == bool(gradient)
+    assert (report.limit["gradient"][2] == "") == bool(gradient)
     assert any(backward in premises for _, premises in report.reads.values()) != bool(gradient)
 
 

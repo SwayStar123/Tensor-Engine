@@ -378,9 +378,9 @@ def attainedRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (pass : Pass) (direct
   pure ((ps.map fun premise => ({ premise } : Source)) ++ rests.map fun (claim, premise) => ({ premise, claim := some claim } : Source)).eraseDups
 
 /-- Op `j`'s output gradient read as attained through the gradient route: where it marks the op (`c.limit.grad`) and
-    `limitPremise` is stated, undecided (`gradNode_route_sound`). -/
-def routeGrad (c : Cert) (j : Nat) : Option (List Source) :=
-  if c.limit.grad.getD j false && c.statedAny limitPremise && (c.decided.lookup limitPremise).isNone then
+    `limitPremise` is stated, undecided, as at a forward row the route reads (`gradNode_route_sound`). -/
+def routeGrad (c : Cert) (j : Nat) (g : GOp) : Option (List Source) :=
+  if c.limit.grad.getD j false && c.statedFor g.out limitPremise && (c.decided.lookup limitPremise).isNone then
     some [{ premise := limitPremise, site := some (j, .gradient) }]
   else none
 
@@ -421,7 +421,7 @@ def gradNode (c : Cert) (j : Nat) (g : GOp) : Gradient.Node Source :=
         (← rs.paramActivation)
     pure ((List.range g.ins.length).map edge, use)
   let (pass, attains) := built.toOption.getD ([], none)
-  { ins := g.ins, out := g.out, param := g.param, loss := g.loss, grad := routeGrad c j, pass, attains }
+  { ins := g.ins, out := g.out, param := g.param, loss := g.loss, grad := routeGrad c j g, pass, attains }
 
 /-- The nodes of the update-attainment decision, one per op. -/
 def gradNodes (c : Cert) : List (Gradient.Node Source) := c.ops.mapIdx (gradNode c)

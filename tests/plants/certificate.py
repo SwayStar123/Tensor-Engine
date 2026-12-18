@@ -17,6 +17,7 @@ from tensor_engine.lp import Polyhedron, bounding_dual, complete_point, dual_val
 from tensor_engine.model_zoo import models as M
 from tensor_engine.objectives import MSE, Objective
 from tests.plants import Plant
+from tools.derivation_certificate import knocked_reports
 
 CLEAN = "mu[b_h1]"      # certified strictly
 ATTAINED = "Ashared[b_h1]"      # the attained change whose rule term and bound `CLEAN`'s step weighs
@@ -392,10 +393,7 @@ def _relu_sgd_emitted() -> certificate.Emitted:
 
 def _knocked(*premises) -> certificate.Report:
     """mlp(2)'s SGD certificate without ``premises`` stated: its gradient route marks W_in, b_in, W_h1 and b_h1."""
-    e = _relu_sgd_emitted()
-    knocked = {"stated " + rulecheck_fields.token(p.name) for p in premises}
-    lines = [line for line in e.text.split("\n") if " ".join(line.split(" ")[:2]) not in knocked]
-    return certificate.check([certificate.rebound(e, lines)])[0]
+    return knocked_reports([_relu_sgd_emitted()], [p.name for p in premises])[0]
 
 
 def _reads_forward_by_limit(report) -> bool:

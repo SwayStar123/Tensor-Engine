@@ -85,7 +85,7 @@ structure Call where
   fields : Protocol.Fields
 
 /-- Which replay a call is: a forward call (the init forward row of a forward variable), a backward call (the init
-    gradient an op returns to its input), or a change call; or the gradient read (an op's parameter's init gradient,
+    gradient an op returns to its input), or a change call; or the gradient read (the init gradient at an op's output,
     `Netsor.limitOps`'s third route, which no call replays). -/
 inductive Pass
   | forward | backward | change | gradient
@@ -111,7 +111,7 @@ structure Limit where
   mask : List Bool := []
   why : String := ""
   grad : List Bool := []    -- the ops whose output's init gradient the master theorem reads (`limitOps .gradient`)
-  gradWhy : String := ""    -- why `grad` is read at x* only (`gradNode`), or why it is empty
+  gradWhy : String := ""    -- why `grad` is empty
 
 /-- The backward route (`Netsor.bwdLift`): the upper bound (`ub` line) on the logits' gain and the ops whose backward
     edges' `bwdPremise` a report relabels (`Solved.liftMask`), or why there is none. No op is marked without a bound. -/
@@ -429,11 +429,21 @@ def Cert.coreUpperOnly (c : Cert) (j : Nat) : Bool :=
     uncorrelated at init (`Slices.uncorrelated`). -/
 def Cert.uncorrelatedSum (c : Cert) (j : Nat) (g : GOp) : Bool := g.addends && c.uncorr.getD j false
 
-/-- Premise `p` is stated where op output `out` reads it: for the whole derivation or for that op. -/
-def Cert.statedFor (c : Cert) (out p : String) : Bool := c.stated.contains p || c.statedAt.contains (p, out)
+/-- The premise at a row the master theorem reads, in place of what its route replaces: a premise on the whole compiled
+    init program. -/
+def limitPremise : String := "Gaussian init draws"
 
-/-- Premise `p` is stated for the whole derivation or for some op. -/
-def Cert.statedAny (c : Cert) (p : String) : Bool := c.stated.contains p || c.statedAt.any (·.1 == p)
+/-- The premises on the whole model, stated for the whole derivation only. -/
+def wholePremises : List String := [limitPremise]
+
+/-- Premise `p` is stated where op output `out` reads it: for the whole derivation, or for that op unless it is a
+    premise on the whole model (`wholePremises`). -/
+def Cert.statedFor (c : Cert) (out p : String) : Bool :=
+  c.stated.contains p || !wholePremises.contains p && c.statedAt.contains (p, out)
+
+/-- Premise `p` is stated for the whole derivation, or for some op unless it is a premise on the whole model. -/
+def Cert.statedAny (c : Cert) (p : String) : Bool :=
+  c.stated.contains p || !wholePremises.contains p && c.statedAt.any (·.1 == p)
 
 /-- Whether op `g`'s floored-divisor branch (`floorReading` of its `floor_bound` field) rests on its per-op premise
     (`Generated.readingsAt`'s family for the reading, `<family> at <op>`), stated and not decided by the engine. -/
@@ -575,9 +585,6 @@ def Cert.discharged (c : Cert) (op : Nat) (premise : String) : Bool :=
     (c.product.getD op false && premise == productPremise) ||
     ((c.coreAverage op).isSome && c.freeCounts.getD op false && premise == positionPremise) ||
     (c.ops[op]?).any (·.shows premise)
-
-/-- The premise at a row the master theorem reads, in place of what its route replaces. -/
-def limitPremise : String := "Gaussian init draws"
 
 /-- The premise a backward edge's `linear_backward_random` reading rests on: the backward route's to replace. -/
 def bwdPremise : String := "random backward independence"
