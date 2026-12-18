@@ -229,8 +229,9 @@ def test_moment_enclosure_does_not_assume_monotonicity(monkeypatch):
 
 @pytest.mark.parametrize("act", ["relu", "tanh", "sigmoid", "gelu"])
 def test_moment_enclosure_contains_the_quadrature_over_the_range(act):
-    """E phi(rZ)^p of the registry's activations at every r of a wide root range lies in `_moment`'s enclosure of it,
-    which is only as wide as the Lipschitz radius needs for a narrow range (relative 1e-8 at the margin's own width)."""
+    """E phi(rZ)^p of the registry's activations (`kernel_reference`, independent of the core) at every r of a wide root
+    range lies in `_moment`'s enclosure of it, which is only as wide as the Lipschitz radius needs for a narrow range
+    (relative 1e-8 at the margin's own width)."""
     at_zero = abs(float(_NUMPY.get(act, lambda z: z)(np.array(0.0))))
     phi = min_width.Nonlin(act, lipschitz_claim(act).value(f"lipschitz_{act}"), at_zero)
     margin = Fraction(1, 10 ** 9)
@@ -238,7 +239,7 @@ def test_moment_enclosure_contains_the_quadrature_over_the_range(act):
         for p in (2, 4):
             low, high = min_width._moment(phi, p, q)
             for r in np.linspace(math.sqrt(q[0]), math.sqrt(q[1]), 33):
-                assert low <= constants.act_moment(act, p, float(r)) <= high, (act, p, float(r))
+                assert low <= kernel_reference(act, r, p) <= high, (act, p, float(r))
     assert float(high - low) <= 1e-7 * float(high)
 
 
@@ -361,8 +362,8 @@ _MP_ACT = {"relu": lambda u: max(u, 0), "tanh": mpmath.tanh, "sigmoid": lambda u
            "silu": lambda u: u / (1 + mpmath.exp(-u)), "gelu": lambda u: u * mpmath.erfc(-u / mpmath.sqrt(2)) / 2}
 
 
-def kernel_reference(act, rms):
-    """E act(rms Z)^2, Z ~ N(0, 1), to ~30 digits: mpmath quadrature in u = rms Z on panels of width <= 4 over
+def kernel_reference(act, rms, p=2):
+    """E act(rms Z)^p, Z ~ N(0, 1), to ~30 digits: mpmath quadrature in u = rms Z on panels of width <= 4 over
     [-12 rms, 12 rms] (the tail beyond is below 1e-30 of the value), split at 0 (relu's kink)."""
     with mpmath.workdps(30):
         r, f = mpmath.mpf(rms), _MP_ACT[act]
@@ -371,7 +372,7 @@ def kernel_reference(act, rms):
         edges = [top * i / panels for i in range(panels + 1)]
 
         def density(u):
-            return f(u) ** 2 * mpmath.exp(-u * u / (2 * r * r))
+            return f(u) ** p * mpmath.exp(-u * u / (2 * r * r))
         return float((mpmath.quad(density, edges) + mpmath.quad(lambda u: density(-u), edges))
                      / (r * mpmath.sqrt(2 * mpmath.pi)))
 
