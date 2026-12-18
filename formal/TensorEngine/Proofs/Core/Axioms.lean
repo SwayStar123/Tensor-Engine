@@ -3,6 +3,7 @@
 import TensorEngine.Proofs.Core.Box
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Gradient
+import TensorEngine.Proofs.Core.InitMoment
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
@@ -38,6 +39,11 @@ import TensorEngine.Proofs.Core.Witness
 
 namespace TensorEngine.Core
 
+#print axioms InitMoment.retain_sound
+#print axioms InitMoment.projected_sound
+#print axioms InitMoment.apart_sound
+#print axioms InitMoment.normRead_sound
+#print axioms InitMoment.coupling_sound
 #print axioms ParamUse.coverage
 #print axioms ParamUse.orientation
 #print axioms ParamUse.outer

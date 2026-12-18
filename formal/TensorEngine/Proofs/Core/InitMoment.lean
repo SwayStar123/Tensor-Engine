@@ -1,0 +1,63 @@
+import Mathlib.Basic.Real.Basic
+import TensorEngine.Core.InitMoment
+
+namespace TensorEngine.Core.InitMoment
+
+/-- Energies of the state (or its mean), transport and write. The cross moment vanishes
+    by the supplied conditional flip; the premised transport inequality comes from
+    STREAM_MEAN_RETENTION, with its spread and logit hypotheses, not from column sums. -/
+theorem retain_sound {c e b n : Bool} (ok : retain c e b n ≠ .unknown)
+    {x y t w cross ρ : ℝ} (energy : y = t + w + cross) (pos : 0 ≤ w)
+    (flip : c → cross = 0) (whole : e → t = x) (share : b → n → ρ * x ≤ t) :
+    (if retain c e b n = .whole then x else ρ * x) ≤ y ∧
+    (retain c e b n = .share → b ∧ n) := by
+  have hc : c := by cases c <;> simp_all [retain]
+  have ht : t ≤ y := by rw [energy, flip hc, add_zero]; exact le_add_of_nonneg_right pos
+  by_cases he : e
+  · rw [whole he] at ht
+    simp [retain, hc, he, ht]
+  · have hbn : b ∧ n := by simpa [retain, hc, he] using ok
+    simp [retain, hc, he, hbn.1, hbn.2, (share hbn.1 hbn.2).trans ht]
+
+/-- Slice witnesses separate every pair of distinct entries in the row, not
+    merely adjacent entries. Independence is conditional on the input. -/
+theorem projected_sound {row slices : List Nat} {fresh lookup padded : Bool}
+    (h : projected row slices fresh lookup padded)
+    {α : Type} (draw : (Nat → Nat) → α)
+    (slice : ∀ k ∈ slices, ∀ i j, i k ≠ j k → draw i ≠ draw j) :
+    fresh ∧ (lookup → padded = false) ∧
+    ∀ i j, (∃ k ∈ row, i k ≠ j k) → draw i ≠ draw j := by
+  simp [projected, List.all_eq_true] at h
+  refine ⟨h.1.1, by grind, ?_⟩
+  rintro i j ⟨k, hk, ne⟩
+  exact slice k (h.2 k hk) i j ne
+
+/-- A carried coordinate with a shared or too-small fan must alias. -/
+theorem apart_sound (a : Axis) (h : apart a) (shared : a.carried) :
+    a.fits ∧ a.correlated = false := by
+  simpa [apart, shared] using h
+
+/-- The selected support determines the squared norm in the projection law.
+    Concentration is an external hypothesis conditional on the nested scales. -/
+theorem normRead_sound {α β γ : Type} {lookup grows : Bool}
+    (nested : α → β) (energy : α → γ)
+    (unit : lookup → ∀ i j, energy i = energy j)
+    (lln : grows → ∀ i j, nested i = nested j → energy i = energy j)
+    (i j : α) (h : match normRead lookup grows with
+      | .none => True
+      | .nested => nested i = nested j
+      | .all => i = j) : energy i = energy j := by
+  cases lookup <;> cases grows <;> simp [normRead] at h
+  · rw [h]
+  · exact lln rfl i j h
+  all_goals exact unit rfl i j
+
+/-- Only the growing-feature hypothesis can discard norm-only reads. A fixed
+    feature group that subtracts a mean always couples its coordinates. -/
+theorem coupling_sound (features fixed grows centred : Bool) :
+    (coupling features fixed grows centred = .cancel → features ∧ grows ∧ fixed = false) ∧
+    (features → fixed → coupling features fixed grows centred =
+      if centred then .centre else .scale) := by
+  cases features <;> cases fixed <;> cases grows <;> cases centred <;> simp [coupling]
+
+end TensorEngine.Core.InitMoment
