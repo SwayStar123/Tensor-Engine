@@ -3100,4 +3100,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   check decides it start-independent (`test_propagation` spies the damped step).
 - **O36 per-read premise check** (2026-12-18): an `hp_` tag must name a premise stated at every read of each side it
   guards (`formalization_map.side_reads`), not some read; `equicorrelated_sum`'s second term now states "summed terms
-  not anticorrelated" at its six attained reads, so its lower tag passes. Derivation goldens: that stated line only.
+  not anticorrelated" at its six attained reads, so its lower tag passes. Derivation goldens byte-identical.
