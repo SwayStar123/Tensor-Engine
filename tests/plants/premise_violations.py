@@ -3,8 +3,8 @@ from tensor_engine import ADAM, Graph, derive_for
 from tensor_engine.affine_lineage import Term, identically_zero, smaller_ray
 from tensor_engine.exponents import Mono, ONE, mono_max, nonnegative_ray
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.primitives.norm import _centred_share_failure
-from tensor_engine.primitives.residual import _write_correlation_failure
+from tensor_engine.defn import normalise, fold
+from tensor_engine.primitives import of
 from tests.plants import Plant
 
 
@@ -48,7 +48,9 @@ def model(*, written=False, fault=True, shrink=Mono.of(width=-1), eps=0.0, resid
 def _plant(written, reading, **clean):
     def run(**kwargs):
         d = derive_for(model(written=written, **kwargs), ADAM)
-        return reading(d.graph.tensors["y"].producer, d)
+        op = d.graph.tensors["y"].producer
+        out = of(op).defn(op).out
+        return reading(fold.projected_write(op, out), d) if written else reading(op, d, normalise.parts(out))
     return Plant(run, lambda: run(**clean), fired=bool, silent=lambda reason: not reason)
 
 
@@ -84,7 +86,7 @@ PLANTS = {
     "tensor_engine.exponents:nonnegative_ray": Plant(
         lambda: _equality_ray(ONE), lambda: _equality_ray(Mono.of(width=1, heads=1)),
         fired=bool, silent=lambda ray: ray is None),
-    "tensor_engine.primitives.norm:_centred_share_failure": (_plant(False, _centred_share_failure, fault=False),
-                                                       _plant(False, _centred_share_failure, shrink=ONE)),
-    "tensor_engine.primitives.residual:_write_correlation_failure": _plant(True, _write_correlation_failure, fault=False),
+    "tensor_engine.defn.normalise:centred_share_failure": (_plant(False, normalise.centred_share_failure, fault=False),
+                                                       _plant(False, normalise.centred_share_failure, shrink=ONE)),
+    "tensor_engine.defn.fold:write_correlation_failure": _plant(True, fold.write_correlation_failure, fault=False),
 }

@@ -88,7 +88,6 @@ from ..param_geometry import is_lookup_input
 from ..physical_layout import factors
 
 if TYPE_CHECKING:
-    import torch
     from ..assumptions import NotDerived
     from ..defn.term import Defn
     from ..effective_positions import EffectivePositions
@@ -655,7 +654,7 @@ class Primitive:
         set). Entries may be typed `ParamIssue`s (`NotDerived`, `NotMaximal`).
         Top: no diagnostic."""
         from ..defn import premises
-        return premises.issues(_out(self, op), op, assumptions)
+        return premises.issues(term_for(self, op), op, assumptions)
 
     def regime_reads(self, op) -> tuple[RegimeRead, ...]:
         """Every operand read of this variant, declared or the rule set's (for introspection), with a re-selecting
@@ -1982,7 +1981,7 @@ class Primitive:
         correlation (`step_constants.Stat.along`): a provenance record of correlated entries there does not refuse.
         Top: a correlated-entries record refuses."""
         from ..defn import contract_premises
-        return contract_premises.first_step_reads_along(_out(self, op), op, xs)
+        return contract_premises.first_step_reads_along(_out(self, op), xs)
 
     # ----- Lipschitz certificates (`lipschitz.certify`) -----------------------------------------------------------
     def lipschitz(self, op: Op, xs: list, weight, ctx):

@@ -360,15 +360,21 @@ def decided(op: Op, facts: Facts, assumptions=None) -> tuple:
                  for s, holds in of(op).certificates(op).items() if s in stated and holds(facts, op))
 
 
-def independent_of_weight(facts: Facts, op: Op) -> bool:
+def independent_of_weight(facts: Facts, op: Op, *, activation: Tensor | None = None) -> bool:
     """A use's weight is a random draw its input is independent of at init: W x is exactly the CLT product there."""
-    return op.param.name in facts.draws and facts.independent(op.inputs[0], op.param.name)
+    if activation is None:
+        activation, = op.inputs
+    return op.param.name in facts.draws and facts.independent(activation, op.param.name)
 
 
-def independent_where_read(facts: Facts, op: Op) -> Passed:
+def independent_where_read(facts: Facts, op: Op, *, activation: Tensor | None = None) -> Passed:
     """`independent_of_weight`, its input not grown (`Facts.grown`): a grown input is built through the weight's
     transpose where the rules read it."""
-    return op.inputs[0].name not in facts.grown and independent_of_weight(facts, op)
+    if activation is None:
+        if len(op.inputs) != 1:
+            return False
+        activation, = op.inputs
+    return activation.name not in facts.grown and independent_of_weight(facts, op, activation=activation)
 
 
 def uncorrelated_inputs(facts: Facts, op: Op, live: Sequence[int]) -> Passed:

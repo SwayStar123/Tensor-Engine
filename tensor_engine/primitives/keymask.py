@@ -56,46 +56,7 @@ SELECTION_FIXED = Stated(
     "selection fixed over a step",
     "The held-selection change is read as the change itself. Re-selection can cancel it, so attainment remains "
     "stated even where the upper bound is derived. The selector gets no gradient through selection.")
-RESELECTION_UPPER_BOUND = Stated(
-    "re-selection bounded by the held change",
-    "The re-selection path takes convex combinations over fixed counts, and the held change reaches the values' scale.")
-RESELECTION_VALUE_SCALE = Stated(
-    "re-selection values at tensor scale",
-    "Rows and keys are exchangeable for selection: the selected row values have the post-step values tensor's RMS "
-    "scale. The diameter is at most 2 sqrt(K) times the row RMS over the K slots in the old and new supports, "
-    "including the zero-valued sink.")
-
 HIDDEN = Var("hidden_diagonal")
-
-
-def _selection_readers(scores, readers, roots):
-    """Follow all paths from the scores to their first weighted sum."""
-    from . import of
-
-    pending, seen, sums = [(scores, False)], set(), []
-    while pending:
-        t, weights = pending.pop()
-        if (t, weights) in seen:
-            continue
-        seen.add((t, weights))
-        consumers = readers.get(t, ())
-        if t in roots or not consumers:
-            return (), f"{t.name} reaches an output or has no reader before a weighted sum"
-        for op in consumers:
-            read = of(op).convex_read(op, t, weights)
-            if read is None:
-                return (), (f"{op.output.name} ({op.kind}) reads {t.name} outside a convex-combination path "
-                            "with a guaranteed finite slot")
-            for count in read.key_counts:
-                if count is None:
-                    return (), f"{op.output.name}: visible key count not derived"
-                if count != ONE:
-                    return (), f"{op.output.name}: attended key count {count} is not fixed"
-            if read.values is not None:
-                sums.append((op.output, read.values))
-            else:
-                pending.append((op.output, read.weights))
-    return sums, None
 
 
 def _within(count: Mono, bound: Mono, name: str) -> Mono:

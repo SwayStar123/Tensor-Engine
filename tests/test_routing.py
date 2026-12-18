@@ -66,8 +66,9 @@ from tensor_engine import measurable, onset, validate
 from tensor_engine.onset import DegenerateInit
 from tensor_engine.defn.matrix import POSITIONS
 from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, Run, SelectionTail,
-                                            eps_selections, row_keeping_use, moe_block, rebase_routes, route,
-                                            router_use_splits, selection_crossovers, support_stated)
+                                            eps_selections, moe_block, rebase_routes, route,
+                                            selection_crossovers, support_stated)
+from tensor_engine.defn.selected_updates import row_keeping_use, router_use_splits
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import nondegeneracy, torch_ops
 from tensor_engine.primitives.act import lipschitz_claim

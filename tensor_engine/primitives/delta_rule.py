@@ -30,7 +30,7 @@ from __future__ import annotations
 import math
 from itertools import combinations
 
-from .. import coordinates, provenance, rules
+from .. import provenance, rules
 from ..assumptions import (ACTIVATION_ALIGNMENT, TRAINED_GAIN_READING, Coherence, JointLaw,
                            Stated)
 from .. import claims as claim_registry
@@ -43,9 +43,8 @@ from ..defn import rules as exponents
 from ..defn import term
 from ..defn.surface import Surface
 from .base import term_for
-from .base import (Accumulation, Dependence, Primitive, backward_cuts,
-                   forward_accumulation, kept_inputs, read_through, rescaled,
-                   Sums, upstream_fact)
+from .base import (Accumulation, Dependence, Primitive, forward_accumulation, rescaled,
+                   Sums)
 from ..errors import DerivationError
 
 UNCORRELATED_SCORES = Stated(
@@ -155,43 +154,6 @@ WRITE_ERASURE_NONCANCELLATION = Stated(
     "zero (claims.DELTA_RULE_SELF_READ; reported, `defn.scan.issues`)")
 
 
-def shared_gate_sources(op, slot: str, law) -> frozenset:
-    """The parameters of ``slot``'s chain upstream of another slot."""
-    from ..solve import upstream_params
-    return law.params & upstream_params([t for name, t in zip(op.attrs["slots"], op.inputs) if name != slot])
-
-
-def gate_laws(op) -> dict:
-    """The gates whose per-channel law the init energy reads (the decay; with erasure the write strength, whose energy
-    is then nonlinear in it), each its `channel_law`; None where not derived or not independent of the other inputs'
-    laws: its chain shares a parameter with another slot other than a widening map before its last (whose O(1 / n)
-    correlation `NORM_LIMIT` drops)."""
-    from ..channel_law import channel_law
-    slots = dict(zip(op.attrs["slots"], op.inputs))
-    out = {}
-    for slot in ("decay", "beta") if op.attrs["erase"] else ("decay",):
-        if slot in slots:
-            law = channel_law(slots[slot])
-            shared = law and shared_gate_sources(op, slot, law)
-            out[slot] = None if law is None or law.directional or shared - law.grown or law.last in shared else law
-    return out
-
-
-def independent_inputs(op) -> bool:
-    """Whether the graph decides `INDEPENDENT_INPUTS`: every slot's `channel_law` chain derives (a direction per group
-    allowed), the keys' through maps of growing fan-in only, and slots sharing a dense source each through such maps."""
-    from ..channel_law import channel_law, growing
-    laws = dict(zip(op.attrs["slots"], (channel_law(t) for t in op.inputs)))
-    if None in laws.values():
-        return False
-
-    def wide(law):
-        return all(growing(dims) for dims in law.fan_ins)
-    origins = [law.origin for law in laws.values()]
-    shared = [law for law in laws.values() if origins.count(law.origin) > 1]
-    return wide(laws["k"]) and all(law.fan_ins and wide(law) for law in shared)
-
-
 def gate_atoms(law, moments, ctx):
     """A gate's channel atoms: probability and the (low, value, high) rows of their mean and mean square: its law's
     (`channel_law.ChannelLaw.scales`) act moments at each scale (Gaussian, or the sphere's after a norm, enclosed by
@@ -259,68 +221,12 @@ def energy_grows(lam, coupling, sa, wa, mean_field: bool) -> bool:
     return bool(((top > 1) | ((top == 1) & (coupling > 0)) | ((top < 1) & (secular > 1))).any())
 
 
-def _kept_path(tensor: Tensor) -> tuple[list[tuple], Tensor]:
-    """The (producer, held input) pairs from ``tensor`` up its first held inputs (`kept_inputs`), and the tensor held."""
-    path = []
-    while tensor.producer is not None and (kept := kept_inputs(tensor.producer)):
-        path.append((tensor.producer, kept[0]))
-        tensor = tensor.producer.inputs[kept[0]]
-    return path, tensor
-
-
-def _held(tensor: Tensor) -> tuple[Tensor, tuple, bool] | None:
-    """The tensor whose values ``tensor`` holds, followed up value-preserving primitive rules, the root coordinate each
-    of its feature coordinates holds (`coordinates`, composed from the rules' exact index maps), and whether the loss
-    gradient passes back along the path (each op's `backward_zero`: an exact map's transpose, or cut); None where a rule
-    on the path has no exact map (not guessed)."""
-    from . import of
-    path, tensor = _kept_path(tensor)
-    held, passes = coordinates.source(tensor.name, tensor.dims), True
-    for op, index in reversed(path):
-        if (held := of(op).held_coordinates(op, held)) is None:
-            return None
-        zero, _ = backward_cuts(op)
-        passes = passes and not zero[index]
-    return tensor, held, passes
-
-
-def _unit_key(k: Tensor) -> tuple[Stated, ...] | None:
-    """What a key's unit L2 norm over its last axis rests on (none: exactly); None unless that axis holds exactly a
-    unit-L2 root's normalised axes (`Primitive.unit_l2_over`, followed up exact maps)."""
-    from . import of
-    held = _held(k)
-    if held is None or held[0].producer is None:
-        return None
-    root, coords, _ = held
-    unit = of(root.producer).unit_l2_over(root.producer)
-    if unit is None:
-        return None
-    axes = range(len(root.dims) - len(unit[0]), len(root.dims))
-    if not coordinates.covers(coords[-1], tuple(coordinates.Root(root.name, a) for a in axes)):
-        return None
-    read_through((*(producer for producer, _ in _kept_path(k)[0]), root.producer))
-    return unit[1]
-
-
-def _erasure_contracts(op) -> bool:
-    """Whether every erasure step's I - beta k k^T has norm at most 1, 0 <= beta ||k||^2 <= 2: unit-L2 keys
-    (`_unit_key`; in exact arithmetic both executed l2 forms give ||k|| <= 1 at any eps, their rounding is checked at
-    execution, `_rounds_to_unit`) and a write strength within [0, 2] (`Primitive.value_bounds` along held values;
-    none: 1)."""
-    slots = op.attrs["slots"]
-    if _unit_key(op.inputs[slots.index("k")]) is None:
-        return False
-    if "beta" not in slots:
-        return True
-    bounds = upstream_fact(op.inputs[slots.index("beta")], lambda primitive, producer: primitive.value_bounds(producer))
-    return bounds is not None and bounds[0] >= 0 and bounds[1] <= 2
-
-
 def _short_memory(op) -> bool:
     """Whether the whole transition contracts: a gate with a contraction gap and, erasing, an erasure of norm <= 1."""
-    slots = op.attrs["slots"]
-    erasure = not op.attrs["erase"] or _erasure_contracts(op)     # read either way: the span's norm-1 transition too
-    return "decay" in slots and _contraction_certificate(op.inputs[slots.index("decay")]) is not None and erasure
+    inputs = dict(zip(op.attrs["slots"], op.inputs))
+    # Read erasure even without decay: the span's norm-1 transition needs it too.
+    erasure = not op.attrs["erase"] or scan_rules.erasure_contracts(inputs)
+    return "decay" in inputs and scan_rules.contraction_certificate(inputs["decay"]) is not None and erasure
 
 
 def _rounds_to_unit(norm, n: int, dtype, eps: float) -> bool:
@@ -334,18 +240,13 @@ def _rounds_to_unit(norm, n: int, dtype, eps: float) -> bool:
     return 16 * n * info.eps <= 1 and floor >= n * delta
 
 
-def _contraction_certificate(tensor: Tensor):
-    """A rule upstream that establishes a uniform executed gap."""
-    return upstream_fact(tensor, lambda primitive, op: primitive.contraction_certificate(op))
-
-
 def _scan(op, xs, ctx):
     """`torch_ops.delta_rule`, refused where a short memory's unit keys do not round to unit in the executed dtype."""
     from ..torch_ops import delta_rule
     from .norm import _eps
     s = dict(zip(op.attrs["slots"], xs))
     if op.attrs["erase"] and _short_memory(op):
-        root = _held(op.inputs[op.attrs["slots"].index("k")])[0].producer
+        root = scan_rules.held(op.inputs[op.attrs["slots"].index("k")])[0].producer
         eps = _eps(root, ctx)
         if not _rounds_to_unit(root, s["k"].shape[-1], ctx.dtype, eps):
             raise DerivationError(f"{op.output.name}: delta_rule's short memory rests on unit keys, which "

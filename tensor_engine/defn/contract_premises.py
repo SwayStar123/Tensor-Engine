@@ -7,7 +7,7 @@ from .. import measurable, provenance, rules
 from ..assumptions import (CONTRACT_FORWARD_PRODUCT_LAW, RANDOM_FORWARD_INDEPENDENCE, UNCORRELATED_SUMMED_COORDINATES,
                            VANISHING_Z_DOT, Coherence)
 from ..rulelang import Under
-from . import contractions, term
+from . import contractions, normalise, structure, term
 from .memo import fact
 
 
@@ -63,7 +63,10 @@ def certificates(out, primitive):
     if p is None:
         return {}
     if isinstance(p.right, term.Param):
-        return {s: measurable.independent_where_read for s in (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE)
+        def independent_where_read(facts, op):
+            return measurable.independent_where_read(facts, op, activation=op.inputs[p.left.index])
+
+        return {s: independent_where_read for s in (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE)
                 if primitive._rests_on(s)}
     if p.scores and primitive._rests_on(CONTRACT_FORWARD_PRODUCT_LAW):
         return {CONTRACT_FORWARD_PRODUCT_LAW: lambda facts, op: op.output.name in facts.product_laws}
@@ -97,9 +100,8 @@ def change_coherence(out, op, trained, assumptions, zero):
             return None
         over, q, k = p.over, p.left, p.right
         if isinstance(k, term.Param):
-            from ..primitives.linear import summed_side
             if (not op.param.is_matrix or provenance.kind_of(op.param) == "nn"
-                    or not provenance.grows(summed_side(op)) or op.param.name in zero):
+                    or not provenance.grows(structure.parameter(out).fans[0]) or op.param.name in zero):
                 return None
             built = trained[op.inputs[q.index].name]
             reason = "input changes by updates whose gradient passed through W^T" if built else "input not trained"
@@ -117,24 +119,35 @@ def change_coherence(out, op, trained, assumptions, zero):
                                       aligned if moved else independent)
 
 
-def first_step_reads_along(out, op, xs):
-    from ..primitives.mix import _streamed
+def streamed(p, xs):
+    """The mixed-stream formula needs fixed weight axes and unpermuted values
+    with growing trailing coordinates. A pair axis is not a feature coordinate."""
+    weights, values = p.coefficients()
+    lead = tuple(l for l in weights.labels if l.sort != term.FEATURE)
+    targets = tuple(l for l in weights.labels if l.sort == term.FEATURE and l not in p.over)
+    rest = tuple(l for l in values.labels if l.sort == term.FEATURE and l not in p.over)
+    w, x = xs[weights.index].along, xs[values.index].along
+    return (weights.labels == lead + p.over + targets and values.labels == lead + p.over + rest
+            and all(not l.dim.size.powers for l in (*p.over, *targets)) and all(l.dim.size.powers for l in rest)
+            and w is not None and w.mean is not None and x is not None and x.mean is not None
+            and (x.cov is not None or all(l.dim.extent == 1 for l in p.over) or bool(targets)))
+
+
+def first_step_reads_along(out, xs):
     p = product(out)
     if p is not None and p.feature_mix:
         _, values = p.coefficients()
-        if p.stream is not None or _streamed(op, xs) and xs[values.index].along.cov is not None:
+        if p.stream is not None or streamed(p, xs) and xs[values.index].along.cov is not None:
             return frozenset((values.index, l.dim.name) for l in p.over)
     return frozenset()
 
 
 def unattained_inputs(out, op, claim, graph):
     from ..claims import COEFFICIENT_GRADIENT
-    from ..primitives.norm import backward_entries
-    from .normalise import parts
     if claim.name == COEFFICIENT_GRADIENT.name and (p := product(out)) and p.feature_mix:
         # Only the coefficient acting on a carried state lacks attainment. The branch and
         # ordinary values use the stated alignment reading, independence at init.
         return frozenset({p.coefficients()[0].index}) if p.stream is not None else frozenset()
-    if (projection := parts(out)) and claim.name == f"{projection[1]}_norm_backward":
-        return frozenset() if backward_entries(op, graph) else frozenset({projection[0].index})
+    if (projection := normalise.parts(out)) and claim.name == f"{projection[1]}_norm_backward":
+        return frozenset() if normalise.backward_entries(projection, graph) else frozenset({projection[0].index})
     return frozenset(range(max(1, len(op.inputs))))

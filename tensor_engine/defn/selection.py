@@ -1,6 +1,6 @@
 """Sum over a detached selection. The VJP holds it fixed; a finite change can also cross its boundary."""
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST, RESCALED_ROUTED_UPDATE,
-                           ROUTE_CROSSING, SPREAD_ROUTING, UNSPLIT_ROUTER_UPDATE, Decided, Decision)
+                           ROUTE_CROSSING, SPREAD_ROUTING, UNSPLIT_ROUTER_UPDATE, Decided, Decision, Stated)
 from ..errors import DerivationError
 from ..exponents import ONE
 from ..param_geometry import routed_share
@@ -52,7 +52,9 @@ def reference_top(op) -> int:
     top = op.attrs["top_dim"]
     if top is not None:
         return top.base_size
-    return routed_share(op.inputs[0].dims[0].base_size, op.attrs["exposure_constant"],
+    from ..rules import ranked
+    member, = ranked(op).dims
+    return routed_share(member.base_size, op.attrs["exposure_constant"],
                         f"route {op.output.name}: reference k")
 
 
@@ -68,7 +70,7 @@ def applies(op, parts_):
         raise DerivationError(f"{op.kind} {op.output.name}: a selected sum records no {', '.join(missing)}")
     scores, _, sel, normalized, floor, scale = parts_
     return (matches(op.attrs["normalize"], parts_) and sel.labels == scores.labels
-            and sel.along.dim == op.inputs[0].dims[0]
+            and op.inputs[scores.index].dims == (sel.along.dim,)
             and sel.executed_k == selection_count(op) and sel.k == op.attrs["top"]
             and sel.k - sel.along.dim.size == op.attrs["exposure_scale"]
             # A global no-flip certificate must still hold on a ray. A ray alone cannot certify the whole family.
@@ -124,15 +126,15 @@ D_VALUES = claim("ROUTE_BACKWARD_VALUES", scale=K, weight=WEIGHT, g=G, top=TOP, 
 
 
 def _decided(op, assumptions):
-    from ..primitives.route import (_flips, _rescaled_members, _rescaled_reason, _unsplit, _unsplit_reason,
-                                    spread_decided)
+    from . import selected_updates as updates
+    from .. import rules
     spread = (Decided(SPREAD_ROUTING.name, Decision.DERIVED, f"{op.output.name}: fixed members, positive scores "
-                      "selected without a bias"),) if spread_decided(op) else ()
-    if unsplit := _unsplit(op, assumptions):       # refused (`_unsplit_router`): a failure, counted unchecked
-        spread += (Decided(UNSPLIT_ROUTER_UPDATE.name, Decision.FAILED, _unsplit_reason(op, unsplit)),)
-    if rescaled := _rescaled_members(op, assumptions):       # refused (`_rescaled_refused`)
-        spread += (Decided(RESCALED_ROUTED_UPDATE.name, Decision.FAILED, _rescaled_reason(op, rescaled)),)
-    if not _flips(op, assumptions):
+                      "selected without a bias"),) if updates.spread_decided(op) else ()
+    if unsplit := updates.unsplit(op, assumptions):       # refused (`unsplit_router`): a failure, counted unchecked
+        spread += (Decided(UNSPLIT_ROUTER_UPDATE.name, Decision.FAILED, updates.unsplit_reason(op, unsplit)),)
+    if rescaled := updates.rescaled_members(op, assumptions):       # refused (`rescaled_refused`)
+        spread += (Decided(RESCALED_ROUTED_UPDATE.name, Decision.FAILED, updates.rescaled_reason(op, rescaled)),)
+    if not rules.reselects(op) or assumptions is not None and assumptions.held_selection:
         return spread
     # the flip term's lower sides: route_flip is unattained (`Claim.unattained`), so no rule reads them
     unread = f"{op.output.name}: route_flip reads only its upper side (`Claim.unattained`)"
@@ -147,29 +149,32 @@ def selected(s, v):
 
 
 def issues(op, assumptions, parts_):
-    from ..primitives.route import _rescaled_refused, _unsplit_router, top_base
+    from .selected_updates import rescaled_refused, unsplit_router
     _, _, sel, normalized, floor, _ = parts_
     reference = (f"route {op.output.name}: k = 1 at the reference renormalises the weight to 1, so the router "
                  "gets no gradient there (nor along any axis k does not grow with) and its base constants cannot "
                  "be tuned at the reference; declare a reference k >= 2",)
     exact = normalized and not floor.value
-    return ((reference if exact and sel.k != ONE and top_base(op) == 1 else ())
-            + _unsplit_router(op, assumptions) + _rescaled_refused(op, assumptions))
+    count = sel.executed_k
+    base = count if isinstance(count, int) else count.base_size
+    return ((reference if exact and sel.k != ONE and base == 1 else ())
+            + unsplit_router(op, assumptions) + rescaled_refused(op, assumptions))
 
 
 def upstream(op, d, optimizer, parts_):
     """Refuse a vanishing denominator; test two-scale selection at the trained ranking scale."""
     from .. import rules
     from ..assumptions import BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION, Decided, Decision, NotDerived
-    from ..primitives.route import row_keeping_use
-    from ..rulelang import semantics
+    from .selected_updates import row_keeping_use
+    from ..claims import ROUTE_NORMALIZER
     from ..solve import upstream_params
 
     score, _, sel, _, floor, _ = parts_
     scores = op.inputs[score.index].name
     shrinking = ()
     if floor is not None and floor.value and any(
-            not ONE.le(semantics.quantity(NORMALIZER, op, [scale])) for scale in (d.forward[scores], d.trained(scores))):
+            not ONE.le(ROUTE_NORMALIZER.exponent(top=sel.k, score=scale)[0])
+            for scale in (d.forward[scores], d.trained(scores))):
         # Include every downstream reader's parameters and all upstream parameters of its operands.
         reached, readers = {op.output}, []
         for later in d.graph.ops:
@@ -187,7 +192,8 @@ def upstream(op, d, optimizer, parts_):
     r = None if reader is None else d.params.get(reader.param.name)
     if r is None or optimizer.gradient_coupled_l2_for(r.param, r.geometry):
         return shrinking
-    t, x = reader.output.name, reader.inputs[0].name
+    source, = reader.inputs
+    t, x = reader.output.name, source.name
     if ONE.le(d.forward[t] - d.trained(t) + d.trained(x) - d.forward[x]):
         return shrinking
     replaced = () if sel.arg is not score else (Decided(
@@ -196,19 +202,57 @@ def upstream(op, d, optimizer, parts_):
     return shrinking + (BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION) + replaced
 
 
-def reselection(op, d, readers, sel):
+RESELECTION_UPPER_BOUND = Stated(
+    "re-selection bounded by the held change",
+    "The re-selection path takes convex combinations over fixed counts, and the held change reaches the values' scale.")
+RESELECTION_VALUE_SCALE = Stated(
+    "re-selection values at tensor scale",
+    "Rows and keys are exchangeable for selection: the selected row values have the post-step values tensor's RMS "
+    "scale. The diameter is at most 2 sqrt(K) times the row RMS over the K slots in the old and new supports, "
+    "including the zero-valued sink.")
+
+def _selection_readers(scores, readers, roots):
+    """Follow all paths from the scores to their first weighted sum."""
+    from ..primitives import of
+
+    pending, seen, sums = [(scores, False)], set(), []
+    while pending:
+        t, weights = pending.pop()
+        if (t, weights) in seen:
+            continue
+        seen.add((t, weights))
+        consumers = readers.get(t, ())
+        if t in roots or not consumers:
+            return (), f"{t.name} reaches an output or has no reader before a weighted sum"
+        for op in consumers:
+            read = of(op).convex_read(op, t, weights)
+            if read is None:
+                return (), (f"{op.output.name} ({op.kind}) reads {t.name} outside a convex-combination path "
+                            "with a guaranteed finite slot")
+            for count in read.key_counts:
+                if count is None:
+                    return (), f"{op.output.name}: visible key count not derived"
+                if count != ONE:
+                    return (), f"{op.output.name}: attended key count {count} is not fixed"
+            if read.values is not None:
+                sums.append((op.output, read.values))
+            else:
+                pending.append((op.output, read.weights))
+    return sums, None
+
+
+def reselection(op, d, readers, sel, keys):
     """The held change must cover the value diameter at every convex-combination reader."""
     from .. import provenance
     from ..assumptions import Decided, Decision
-    from ..primitives.keymask import RESELECTION_UPPER_BOUND, RESELECTION_VALUE_SCALE, _selection_readers
 
     def failed(reason):
         return (Decided(RESELECTION_UPPER_BOUND.name, Decision.FAILED, f"{op.output.name}: {reason}"),)
 
     if sel.k != ONE:
         return failed(f"top-k count {sel.k} is not fixed")
-    if op.attrs["keys"] != ONE:
-        return failed(f"top-k declared key count {op.attrs['keys']} is not fixed")
+    if keys != ONE:
+        return failed(f"top-k declared key count {keys} is not fixed")
     roots = set(d.graph.loss_inputs + d.graph.return_inputs)
     sums, reason = _selection_readers(op.output, readers, roots)
     if reason is not None:

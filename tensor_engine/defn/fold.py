@@ -1,4 +1,11 @@
 """Fold over blocks. Sum changes of the writes, not copies of the incoming stream."""
+from typing import Annotated
+
+from .. import affine_lineage, coordinates, measurable, provenance
+from ..assumptions import Stated
+from ..checks import Record
+from ..exponents import ray_label
+
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_WRITES
 from ..rulelang import (K, NOTHING, UPDATE, And, Attr, Cat, Change, Do, Expr, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, StrIn, Sub, Sum, SumGains, Term, Var, claim, present_, str_eq)
@@ -7,6 +14,22 @@ from .memo import fact
 from .rules import Transfer, broadcast
 from .structure import projection
 
+
+TRANSPORT = Stated(
+    "stream map transport",
+    "along a mapped stream x_k+1 = N_k(x_k + c f_k(x_k)) the products over the blocks of J_N (I + c J_f) are "
+    "bounded uniformly in the depth, at init and after the updates: what a stream map's change rule reads (a stream "
+    "change passes once; the maps' own writes add to an upper bound). Stated. Proved only without writes, per stream "
+    "vector with a tangent direction (at least 2 entries for an RMS norm, 3 for a LayerNorm) and P x_0 != 0: "
+    "||J_N(y)|| = |N(y)| / |P y| (P the centring, none for an RMS norm), so the product telescopes to the last radius "
+    "over the first, the first LayerNorm's centring charged where RMS norms precede it; a batch's norm is the largest "
+    "vector's. Pointwise ||J_N|| <= 1 + O(c) is false off the invariant sphere (g = 1, eps = 1/16, mean square 1/4: "
+    "4 / sqrt 5). Assumed: the writes cost prod_k (1 + c ||J_f_k||) / (1 - c |P f_k| / |P x_k|), the relative "
+    "writes (a bias before N among them) uniformly below one and the centring losses where a LayerNorm follows an "
+    "RMS norm bounded, so O(1) at c = L^-1 (at L^-alpha, alpha < 1, the bound allows exp(O(L^(1 - alpha)))); a bias "
+    "after N costs 1 + |beta| / |x|; the trained gains' spread around their decayed baseline (1 + w (1 - lr wd)^t for "
+    "a gain map 1 + w, g (1 - lr wd)^t for a gain g) and the relative biases sum to O(1) over the blocks; the gains "
+    "stay above their eps floor; and attainment (a later normaliser erases a write's radial part)")
 
 @fact
 def write(t):
@@ -95,3 +118,63 @@ def through(x, y):
     own = StrIn(Str("channel"), ("shared", "local"))
     change = Cat(x.change, If(own, Sum(SumGains(DEPTH, Str("depth_how")), y.change), y.change))
     return Transfer(value, change, lambda g: (*x.pull(NOTHING), *y.pull(g)))
+
+
+def ports(out, value):
+    """The state and value ports, before any peer expansion."""
+    def source(node):
+        while isinstance(node, term.Move) and isinstance(node.ix, (term.Bc, term.Drop)):
+            node, = node.args
+        return node.index
+    return source(out.stream), source(value)
+
+
+def projected_write(op, out):
+    if isinstance(out, term.Fold) and (step := write(out)) and step[1] is not None:
+        return tuple(op.inputs[i] for i in ports(out, step[0]))
+    return None
+
+
+def floored_end(branch):
+    """Whether following value-preserving ops from the branch reaches a normaliser whose divisor is floored."""
+    from ..primitives import of
+    op = branch.producer
+    if op is None:
+        return False
+    primitive = of(op)
+    floor = primitive.floored(op)
+    if floor is not None:
+        return floor
+    return any(floored_end(op.inputs[i]) for i in primitive.value_preserving_inputs(op))
+
+
+def copy_term(x, b, zero):
+    terms = affine_lineage.terms(b, zero, stop=x)
+    coords = coordinates.source(x.name, x.dims)
+    copies = [term for term in terms if term.source is x and term.coordinates == coords]
+    if not copies:
+        return None
+    return {copy.power: terms.pop(copy) for copy in copies}, terms
+
+
+def write_correlation_failure(operands, d) -> Annotated[tuple[str, str | None] | None, Record]:
+    """Compare only with an attained copy scale; fresh centred remainders have zero cross term."""
+    x, b = operands
+    rows = measurable.rows(d)
+    with provenance.scoped(rows.init):
+        read = copy_term(x, b, lambda t: rows.zeros[t.name])
+    if not read:
+        return None
+    coefficients, rest = read
+    lower = d.attained_forward.get(x.name)
+    if lower is None or lower != d.forward[x.name] or rows.zeros[x.name]:
+        return None
+    fresh = all(t.source is not None and rows.fresh(t.source, [x], t.source.dims) for t in rest)
+    ray = affine_lineage.polynomial_dominance(coefficients, lower, affine_lineage.upper_bound(rest, d.forward),
+                                             centred=fresh)
+    if ray is None:
+        return None
+    polynomial = " + ".join(f"{coef} * {power}" for power, coef in coefficients.items())
+    why = ("there is no remainder" if not rest else
+           "the centred remainder does not dominate it" if fresh else "the remainder is smaller")
+    return f"{b.name} has copy ({polynomial}) * {x.name} at init; {why}", ray_label(ray) if ray else None

@@ -34,17 +34,18 @@ def capture_stated(out, primitive, op, laws, scales):
     return (JOINT_CAPTURE_INDEPENDENCE,) if used else ()
 
 
-def _projected_write(out):
-    return isinstance(out, term.Fold) and (write := fold.write(out)) is not None and write[1] is not None
-
-
-def issues(out, op, assumptions):
-    from ..primitives.residual import _floored_end
+def issues(definition, op, assumptions):
+    if definition is None:
+        return ()
+    out = definition.out
     if isinstance(out, term.Rec) and (transition := scan.rank_one(out)):
-        return scan.issues(op, out, transition)
+        return scan.issues(op, definition, transition)
     if selected := selection.parts(out):
         return selection.issues(op, assumptions, selected)
-    if _projected_write(out) and not _floored_end(op.inputs[1]):
+    if operands := fold.projected_write(op, out):
+        _, branch = operands
+        if fold.floored_end(branch):
+            return ()
         return (f"{op.output.name}: the branch is not ended by a norm with a positive epsilon (through value-preserving "
                 "ops): `NORMALIZED_STREAM_TRANSPORT` bounds the average of K_l Lambda_l, Lambda_l <= 2 / sqrt(ms + eps_b) "
                 "such a normaliser's local constant; without one it holds only if the branch RMS is bounded below, which "
@@ -55,17 +56,15 @@ def issues(out, op, assumptions):
 def upstream_stated(out, primitive, op, d, optimizer):
     if selected := selection.parts(out):
         return selection.upstream(op, d, optimizer, selected)
-    if normalise.parts(out):
-        from ..primitives.norm import undeclared_fixed_extent
-        return (FIXED_NORM_GROUP_ENTRIES,) if undeclared_fixed_extent(op, d.graph) else ()
+    if projection := normalise.parts(out):
+        return (FIXED_NORM_GROUP_ENTRIES,) if normalise.undeclared_fixed_extent(projection[2], d.graph) else ()
     if (isinstance(out, term.Fold) and primitive.rule_set.source is not None
             and _transfer(out) is rules.summary(fold.through, 2)):
-        from ..primitives.stream_map import TRANSPORT
-        return () if op.inputs[1] is op.inputs[0] else (TRANSPORT,)
+        stream, value = fold.ports(out, out.step)
+        return () if op.inputs[value] is op.inputs[stream] else (fold.TRANSPORT,)
     if isinstance(out, term.Move) and isinstance(out.ix, term.Cat) and INPUT_PROPORTIONAL_UPDATE in primitive.stated(op):
-        from ..primitives.concat import contracts_joined_axis
         readers = [r for r in d.graph.ops if op.output in r.inputs]
-        return () if contracts_joined_axis(op, readers) else (CONTRACTED_CONCAT_AXIS,)
+        return () if contractions.contracts_joined_axis(op, readers) else (CONTRACTED_CONCAT_AXIS,)
     # The copy adjoint can use scale invariance only for a collapse (no target features).
     if (p := product(out)) and p.feature_mix and p.stream is None and not any(
             l.sort == term.FEATURE and l not in p.over for l in p.left.labels):
@@ -80,21 +79,20 @@ def upstream_stated(out, primitive, op, d, optimizer):
 def post_solve_premises(out, primitive, op, d, readers):
     from ..primitives.base import floor_read
     from ..solve import refute_premise
-    if normalise.parts(out):
-        from ..primitives.norm import _centred_share_failure
-        if reason := _centred_share_failure(op, d):
+    if projection := normalise.parts(out):
+        if reason := normalise.centred_share_failure(op, d, projection):
             return refute_premise(op, d, BOUNDED_CENTRED_SHARE, reason)
         return floor_read(op, d, readers) if primitive.floored(op) else ()
-    if _projected_write(out):
-        from ..primitives.residual import _write_correlation_failure
-        if reason := _write_correlation_failure(op, d):
+    if operands := fold.projected_write(op, out):
+        if reason := fold.write_correlation_failure(operands, d):
             return refute_premise(op, d, UNCORRELATED_WRITES, reason)
         return floor_read(op, d, readers)
     match out:
         case term.Co(fn="where", args=(visible, _, _)):
             for sel in term.walk(visible):
                 if isinstance(sel, term.Sel) and sel.finite and sel.along.sort == term.KEY:
-                    return selection.reselection(op, d, readers, sel)
+                    keys = next(l.count for l in out.labels if l.sort == term.KEY)
+                    return selection.reselection(op, d, readers, sel, keys)
         case term.Ein(args=(weights, _)) if contractions.mixture_axis(out):
             # A zero, frozen query never reads the normalised keys for the forward scale.
             if op.param is not None and any(structure.projection(node) for node in term.walk(weights)):

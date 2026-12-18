@@ -8,14 +8,12 @@ stream / block structure would need a stream norm op.
 from __future__ import annotations
 
 import weakref
-from typing import Annotated
 
-from .. import affine_lineage, coordinates, measurable, provenance, rules
+from .. import measurable, provenance, rules
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_WRITES, Coherence, Stated
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
-from ..checks import Record
 from ..errors import UnsupportedMeasurementError
-from ..exponents import ONE, Mono, mono_max, ray_label
+from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
@@ -28,19 +26,6 @@ from .base import forward_accumulation
 
 
 _KEY_AXES: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()   # by residual output: its operands' `key_axis`
-
-
-def _floored_end(branch):
-    """Whether following value-preserving ops from the branch reaches a normaliser whose divisor is floored."""
-    from . import of
-    op = branch.producer
-    if op is None:
-        return False
-    primitive = of(op)
-    floor = primitive.floored(op)
-    if floor is not None:
-        return floor
-    return any(_floored_end(op.inputs[i]) for i in primitive.value_preserving_inputs(op))
 
 
 SUMMED_BOUND = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
@@ -74,46 +59,11 @@ def _normalized(op) -> bool:
     return bool(op.attrs.get("normalized"))
 
 
-def _copy_term(op, zero):
-    x, b = op.inputs
-    terms = affine_lineage.terms(b, zero, stop=x)
-    coords = coordinates.source(x.name, x.dims)
-    copies = [term for term in terms if term.source is x and term.coordinates == coords]
-    if not copies:
-        return None
-    return {copy.power: terms.pop(copy) for copy in copies}, terms
-
-
 def _initial_stream(x):
     """The first block's stream input; a later update has no such identity."""
     from . import of
     op = x.producer
     return op.inputs[0] if op is not None and of(op).stream_role == "start" else x
-
-
-def _write_correlation_failure(op, d) -> Annotated[tuple[str, str | None] | None, Record]:
-    """Compare only with an attained copy scale; fresh centred remainders have zero cross term."""
-    if not _normalized(op):
-        return None
-    x, b = op.inputs
-    rows = measurable.rows(d)
-    with provenance.scoped(rows.init):
-        read = _copy_term(op, lambda t: rows.zeros[t.name])
-    if not read:
-        return None
-    coefficients, rest = read
-    lower = d.attained_forward.get(x.name)
-    if lower is None or lower != d.forward[x.name] or rows.zeros[x.name]:
-        return None
-    fresh = all(t.source is not None and rows.fresh(t.source, [x], t.source.dims) for t in rest)
-    ray = affine_lineage.polynomial_dominance(coefficients, lower, affine_lineage.upper_bound(rest, d.forward),
-                                             centred=fresh)
-    if ray is None:
-        return None
-    polynomial = " + ".join(f"{coef} * {power}" for power, coef in coefficients.items())
-    why = ("there is no remainder" if not rest else
-           "the centred remainder does not dominate it" if fresh else "the remainder is smaller")
-    return f"{b.name} has copy ({polynomial}) * {x.name} at init; {why}", ray_label(ray) if ray else None
 
 
 class _DerivedScales(dict):
@@ -182,7 +132,7 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         (`backward_sum`), and the step's weight gradient its uses."""
         if not _normalized(op):
             return stream_depth_sums(op, d, op.inputs[1].name)
-        if reason := _write_correlation_failure(op, d):
+        if reason := fold.write_correlation_failure(op.inputs, d):
             why, ray = reason
             where = f" on ray {ray}" if ray else ""
             undeclared(self.kind, f"{UNCORRELATED_WRITES.name}{where}: {why}")
@@ -268,7 +218,7 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
                           "earlier writes by a factor no rule bounds)", SUMMED_BOUND)
 
     def premise_scale_inputs(self, op, zero):
-        return (_initial_stream(op.inputs[0]), op.inputs[0]) if _normalized(op) and _copy_term(op, zero) else ()
+        return (_initial_stream(op.inputs[0]), op.inputs[0]) if _normalized(op) and fold.copy_term(*op.inputs, zero) else ()
 
     def init_rows(self, op, over, rows):
         """The stream plus its write (`measurable.Rows.summed`). Normalised, over every feature, with a known nonzero

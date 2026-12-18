@@ -55,18 +55,6 @@ STREAM_MOMENTS = Stated(
     "projection (exact for copies)")
 
 
-def _streamed(op, xs) -> bool:
-    """Whether a mix's first step reads its operands' second moments along the summed axis (`mixed_stream`): fixed
-    summed and target dims, growing other value dims, weights and values with derived means, and values correlated
-    along the summed axis, one source (the sum is its own scaled copy) or target dims to feed."""
-    w, x = (t.along for t in xs)
-    fixed = all(not d.size.powers for d in (*op.attrs["over"], *op.attrs["targets"]))
-    rest = op.inputs[1].dims[len(op.attrs["over"]):]
-    return (fixed and all(d.size.powers for d in rest) and "values_order" not in op.attrs and op.attrs.get("keys") is None
-            and w is not None and w.mean is not None and x is not None and x.mean is not None
-            and (x.cov is not None or all(d.extent == 1 for d in op.attrs["over"]) or bool(op.attrs["targets"])))
-
-
 def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float):
     """y[t, r] = scale sum_o w[o, t] x[o, r] from second moments (`STREAM_MOMENTS`): w over (over, targets) and x over
     (over) carry their `along.Along`, x's ``rest`` other coordinates are independent. Returns the output's `Stat` and
@@ -451,7 +439,9 @@ class Mix(BaseValue, Primitive):
         from ..use_kernels import Uses
         if op.attrs.get("keys") is not None:
             raise FirstStepRefused("first-step coefficients of mix over pair values: the weights are shared over the keys")
-        if _streamed(op, xs):
+        from ..defn.contract_premises import product, streamed
+        from ..defn.memo import term_for
+        if streamed(product(term_for(self, op).out), xs):
             from . import of
             producer = op.inputs[0].producer
             if op.attrs["targets"] and (producer is None or of(producer).mixing_bound(
