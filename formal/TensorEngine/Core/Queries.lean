@@ -17,6 +17,7 @@
    `proved`. -/
 import TensorEngine.Core.Box
 import TensorEngine.Core.InitMoment
+import TensorEngine.Core.CopyApi
 import TensorEngine.Core.MehlerApi
 import TensorEngine.Core.MomentApi
 import TensorEngine.Core.ParamUse
@@ -66,6 +67,8 @@ def proved : List (String × List String) :=
      "TensorEngine.Core.Scalar.shiftedMean_sound", "TensorEngine.Core.Scalar.strictImage_sound", "TensorEngine.Core.Scalar.known_sound"]),
    ("scalar.flat", ["TensorEngine.Core.Scalar.uniform_sound"]),
    ("support", ["TensorEngine.Core.Support.check_sound", "TensorEngine.Core.Support.check_average"]),
+   ("copies", ["TensorEngine.Core.Copy.support_sound", "TensorEngine.Core.Copy.permute_sound",
+     "TensorEngine.Core.Copy.anchor_sound", "TensorEngine.Core.Copy.contrast_zero"]),
    ("ties", ["TensorEngine.Core.Ties.tie_invariant", "TensorEngine.Core.Ties.tied_trajectory"]),
    ("init.moment", ["TensorEngine.Core.InitMoment.retain_sound", "TensorEngine.Core.InitMoment.projected_sound",
      "TensorEngine.Core.InitMoment.apart_sound", "TensorEngine.Core.InitMoment.normRead_sound",
@@ -128,6 +131,7 @@ def query (request : String) : Except String String :=
     | some "unit-shift" => ScaleApi.shift.run' tokens.tail
     | some "support" => SupportApi.run.run' tokens
     | some "ties" => TiesApi.run.run' tokens
+    | some "copies" => Copy.run.run' tokens.tail
     | some "separable" => SeparableApi.run.run' tokens
     | some "sign-log" => SignLogApi.run.run' tokens.tail
     | some "init.moment" => InitMoment.run.run' tokens.tail

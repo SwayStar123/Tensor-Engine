@@ -18,7 +18,7 @@ from statistics import NormalDist
 from typing import TYPE_CHECKING, ClassVar, NamedTuple
 
 from .checks import Passed
-from .exponents import ONE, Envelope, Mono, Var, is_mono
+from .exponents import ONE, Envelope, Mono, Var, is_mono, ray_label
 
 if TYPE_CHECKING:
     from .graph import Tensor
@@ -66,11 +66,22 @@ class Propagation:
     some axis are sensitive to it (otherwise the coherent gain does not exceed the CLT one)."""
     shares: tuple[tuple[str, Mono | Envelope | None], ...] = field(
         default=(), metadata={"names": "tensor", "fallback": "default"})
-    default: Mono | None = field(default=Mono(), metadata=UNNAMED)
+    default: Mono | Envelope | None = field(default=ONE, metadata=UNNAMED)
 
     def __post_init__(self):
+        from . import core
+        shares = tuple(self.shares)
+        for use, share in (("default", self.default), *shares):
+            if share is None or is_mono(share) and all(share.get(axis) <= 0 for axis in share.axes):
+                continue        # a monomial is <= 0 on every ray exactly when no power is positive
+            ray = core.witness(share, ONE)
+            if ray is core.UNKNOWN:
+                raise ValueError(f"propagation share for {use}: cannot verify {share} <= 0 without the verified core")
+            if ray is not None:
+                raise ValueError(f"propagation share for {use} must be <= 0 on every ray; {share} is positive on "
+                                 f"{ray_label(ray)}")
         # one entry per use (the last given wins), in name order: equal assumptions compare equal
-        object.__setattr__(self, "shares", tuple(sorted(dict(self.shares).items(), key=lambda item: item[0])))
+        object.__setattr__(self, "shares", tuple(sorted(dict(shares).items())))
 
     def share(self, use: str) -> Mono | Envelope | None:
         return dict(self.shares).get(use, self.default)
@@ -264,7 +275,8 @@ class Stated:
     the claims resting on it (`Claim.rests`) rest on it (empty: every op's). ``reasons``: why the engine states it
     there (e.g. a verdict per parameter), free text shown after the statement. ``convention``: engine bookkeeping, not a
     premise on the user's model or data: a derivation records it in `Derivation.conventions`, never in ``stated``,
-    and a rule never rests on it; not part of its identity."""
+    and a rule never rests on it; not part of its identity. ``whole``: a premise on the whole model, stated for the
+    whole derivation and never for one op (the core's `wholePremises`); not part of its identity."""
     name: str
     statement: str
     special_cases: tuple[str, ...] = ()
@@ -284,6 +296,7 @@ class Stated:
     reasons: tuple[str, ...] = ()
     family: str | None = field(default=None, compare=False, repr=False)
     convention: bool = field(default=False, compare=False, repr=False)
+    whole: bool = field(default=False, compare=False, repr=False)
 
     def __post_init__(self):
         if self.irreducible is not None:
@@ -753,10 +766,12 @@ RANDOM_FORWARD_INDEPENDENCE = Stated(
 
 GAUSSIAN_INIT_DRAWS = Stated(
     "Gaussian init draws",
-    "At a drawn matrix that is square (ungrouped), every draw the compiled init program (`Core/Netsor.lean`) reads is "
-    "i.i.d. Gaussian (the default `InitLaw.GAUSSIAN`; a uniform or orthogonal init is an unproved extension) with a "
-    "nonzero base constant: the weights, the input embedding's column and any drawn bias; a zero-law bias reads as "
-    "identically zero. The certificate checker then reads the square op's init forward row through the master theorem.",
+    "Every draw the compiled init program (`Core/Netsor.lean`) reads is i.i.d. Gaussian (the default "
+    "`InitLaw.GAUSSIAN`; a uniform or orthogonal init is an unproved extension) with a nonzero base constant: each "
+    "matrix, the input embedding's column and any drawn bias; a zero-law bias reads as identically zero. The "
+    "certificate checker then reads through the master theorem the init forward rows and output gradients the "
+    "program's class allows (`Netsor.limitOps`; an output gradient where its row tie holds, `gradNode_route_sound`).",
+    whole=True,
 )
 
 SPLIT_DRAW_LAW = Stated(
@@ -3277,9 +3292,8 @@ FLAT_SPECTRUM = Stated(
     "orthogonal_flat_spectrum",
     "The counted rank r = min(R, fan_in, fan_out) has r comparable singular values; a decaying spectrum instead "
     "sets the effective rank by its decay (findings 2026-10-02). For `Ops.orthogonalise` ||O||_F^2 ~ r is proved "
-    "in part (the upper half for any spectrum, `muon_rank_cap` (1); the lower half under the saturated branch's "
-    "hypothesis); nothing is "
-    "proved for calculus.Rotated.",
+    "in part (the upper half for any spectrum, `RankCap.orthogonalise_frobenius_le`; the lower half under the "
+    "saturated branch's hypothesis); nothing is proved for calculus.Rotated.",
     gradient_rank=True)
 
 

@@ -13,7 +13,7 @@ from ..uniform_value import ZERO_VALUE
 from ..defn import rules as exponents
 from ..defn import pointwise, term
 from .base import (SHIFTS,
-                   Dependence, Primitive, Sums, fixed_alike, loaded_table_tail,
+                   Dependence, Primitive, Sums, loaded_table_tail,
                    passes, entry_ceiling, entry_floor)
 
 
@@ -63,9 +63,6 @@ class Offset(Primitive):
         return shifted(laws[0])
 
     entry_tail = loaded_table_tail
-
-    def equivariant_at(self, op, axis):
-        return fixed_alike(op, axis)
 
     @staticmethod
     def recorded(op):

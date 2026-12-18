@@ -15,6 +15,7 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
+from .. import certified
 from .core import Bounds, Claim, claim_exports
 
 AREA = "TransposeBounds"
@@ -301,13 +302,24 @@ RADIAL_SHARE_BOUND = Claim(
 )
 
 
-def _per_token_eps(_, n_in, n_out, tokens, delta):  # boundary: float — numeric Laurent-Massart band evaluator
-    """The smallest eps `per_token_step0_backward`'s band certifies at failure probability delta: u = ln(3 Q / delta),
-    the largest of the three Laurent-Massart deviations over n_in (chi^2_{n_in - 1} both sides) and n_out."""
-    u = math.log(3 * tokens / delta)
-    m = n_in - 1
-    return max(1 - (m - 2 * math.sqrt(m * u)) / n_in, (m + 2 * math.sqrt(m * u) + 2 * u) / n_in - 1,
-               2 * math.sqrt(u / n_out) + 2 * u / n_out)
+def per_token_u(tokens, delta) -> float:
+    """Round ln(3Q / delta) up so 3Q exp(-u) <= delta, including for a rational delta."""
+    ratio = 3 * Fraction(tokens) / Fraction(delta)
+    return certified.directed(lambda a: a.ln(ratio), up=True)
+
+
+def band_eps(u: float, n_in: int, n_out: int, *, family: bool) -> float:
+    """Each deviation is offset + sqrt(square). Check all three against the exact float that leaves the engine."""
+    t = Fraction(u)
+    m = n_in if family else n_in - 1
+    deviations = ((Fraction(1, n_in), 4 * m * t / n_in ** 2),
+                  ((m - n_in + 2 * t) / n_in, 4 * m * t / n_in ** 2),
+                  (2 * t / n_out, 4 * t / n_out))
+    return max(certified.upper_radical(offset, square) for offset, square in deviations)
+
+
+def _per_token_eps(_, n_in, n_out, tokens, delta):
+    return band_eps(per_token_u(tokens, delta), n_in, n_out, family=False)
 
 
 _PER_TOKEN_SET = """{p | ∃ q, ¬ ((1 - EPS) * N_IN * ∑ i, F q (fun i => ∑ j, p.1 i j * h q p.2 j) p.2 i ^ 2

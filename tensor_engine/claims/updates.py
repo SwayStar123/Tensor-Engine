@@ -228,7 +228,7 @@ NEWTON_SCHULZ_BAND = Claim(
                "and p^k(t) <= hi for every k: smaller values grow at least g-fold per step until they enter the band. "
                f"(1) follows from (2) since g^{_BAND_STEPS} delta >= lo. (Numerically the band is [0.6818, 1.2024] and "
                "the threshold ~0.0015; the stated rational constants are slightly looser.) Applied to the executed op "
-               "by `orthogonal_pairing` (iii) (via `newton_schulz_spectral`) and `muon_rank_cap` (2) (via the Gram "
+               "by `orthogonal_pairing` (iii) (via `newton_schulz_spectral`) and `RankCap.nsIter_frobenius_ge` (via the Gram "
                "eigenvalues)."),
     terms=(),
     constants=(("delta", _DELTA), ("lo", _LO), ("hi", _HI), ("growth", _GROWTH), ("steps", F(_BAND_STEPS))),

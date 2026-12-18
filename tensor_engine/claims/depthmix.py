@@ -43,7 +43,7 @@ DEPTHMIX_SPREAD_WEIGHTS = Claim(
     name="depthmix_spread_weights",
     bounds=Bounds.UPPER,
     used_by=("the depth_read primitive: the change of its weights when its logits change (the pseudo-query's update), "
-             "and its weights with bounded logits, within a constant of 1/n (a random pseudo-query's forward)"),
+             "and its weights with bounded logits, within a constant of 1/n (random or trained query)"),
     statement=("Softmax weights alpha_s(a) = exp(a_s) / sum_t exp(a_t) over n >= 1 sources: (1) if every logit has "
                "|a_s| <= M then e^{-2M} / n <= alpha_s <= e^{2M} / n (spread over the sources); (2) for any logits a "
                "and a change b with every |b_s| <= M, |alpha_s(a + b) - alpha_s(a)| <= alpha_s(a) 2 M e^{2M} (the "
@@ -145,6 +145,9 @@ ATTAINS_ENTRIES = {
        for role in _QUERY_ROLES + _SIGMA_ROLES},
     ('depth_read', 'backward', 'depthmix_uniform_weights', 0, 'in0: g'): 'exact',
     ('depth_read', 'backward', 'depthmix_uniform_weights', 0, 'in1: g'): 'exact',
+    # Each source gets alpha_s g directly: spread (1) gives alpha_s >= exp(-2M)/n, unlike a sum that can cancel.
+    **{('depth_read', 'backward', 'depthmix_spread_weights', 0, role): 'lower: depthmix_spread_weights'
+       for role in ('in0: g', 'in1: g')},
     **{('depth_read', 'param_activation', 'equicorrelated_sum', 0, role):
        "upper_only: the aligned (training) sum over the features needs the query's gradient terms not to cancel"
        for role in ('gain+x0', 'gain+x1')},
@@ -157,8 +160,11 @@ ATTAINS_ENTRIES = {
     ('depth_read', 'param_activation', 'propagation_split', 0, _KEYED):
         ("upper_only: the keys' mean term is read at the sources' CLT sum times n^1/2, their l1 sum only for "
          "comparable sources (a bound where one dominates: a read at the state, its start)"),
-    **{('depth_read', 'param_activation', 'depthmix_uniform_weights', 0, role): 'exact'
-       for role in ('gain+x0', 'gain+x1', _KEYED)},
+    **{('depth_read', direction, 'depthmix_spread_weights', 0, role):
+       "upper_only: bounded logits give weights within a constant of 1/n, not a uniform read (spread (1))"
+       for direction, roles in (('forward', ('x0', 'x1')), ('delta', ('dx0', 'dx1')),
+                                ('param_activation', ('gain+x0', 'gain+x1', _KEYED)))
+       for role in roles},
 }
 
 # the claims, exported by name from `tensor_engine.claims`

@@ -118,7 +118,6 @@ BRIDGES = {
     'mul_backward': 'conditional',
     'mul_delta': 'rule',
     'mul_forward': 'rule',
-    'muon_rank_cap': 'undeclared',
     'newton_schulz_band': 'conditional',
     'norm_sign_equivariant': 'undeclared',
     'normalized_residual_backward': 'one-sided',

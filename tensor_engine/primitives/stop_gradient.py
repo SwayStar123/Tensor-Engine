@@ -29,7 +29,6 @@ class StopGradient(Primitive):
                                             forward_homogeneity="forwardPrim_stopGradient_homogeneous")
     sums_operands = False
     unit_constant = False
-    carries_copies = True                   # the identity forward
 
     builders = ("stop_gradient",)
     surface = Surface("tensor_engine.primitives.stop_gradient.stop_gradient", tensors=("x",))

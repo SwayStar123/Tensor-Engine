@@ -22,14 +22,16 @@ from __future__ import annotations
 
 from .core import Claim, claim_exports
 from .updates import NEWTON_SCHULZ_BAND
-from ..assumptions import FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH_PREMISE
 
 AREA = "MuonBatch"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.MuonBatch.Dedup",
                                  "TensorEngine.Proofs.MuonBatch.RankCap",
                                  "TensorEngine.Proofs.Programs.General.X.YLogistic",
                                  "TensorEngine.Proofs.MuonBatch.Witness", "TensorEngine.Proofs.MuonBatch.Trained")
-EXTRA_THEOREMS: tuple[str, ...] = ("Rules.Actions.RankCap.nsIter_frobenius_eq", "Rules.Actions.RankCap.card_nonzero_le_rank")
+# The rank bounds behind the saturated-branch premise, not a step-size evaluator.
+EXTRA_THEOREMS = tuple(f"Rules.Actions.RankCap.{name}" for name in (
+    "nsIter_frobenius_eq", "card_nonzero_le_rank", "orthogonalise_frobenius_le",
+    "orthogonalise_frobenius_ge_wide", "orthogonalise_frobenius_ge_tall"))
 
 
 def lean_ns(text: str) -> str:
@@ -332,64 +334,6 @@ MUON_BATCH_WITNESS = Claim(
 """),
 )
 
-_RC = "Rules.Actions.RankCap."
-
-_DELTA, _LO, _HI, _STEPS = (NEWTON_SCHULZ_BAND.value(k) for k in ("delta", "lo", "hi", "steps"))
-
-MUON_RANK_CAP = Claim(
-    name="muon_rank_cap",
-    used_by=("`calculus.Orthogonal` with a rank cap (`rank=R`; `rank=\"auto\"` reads it with `calculus.read_rank`): "
-             "the entries of the flat update are "
-             "sqrt(r/(m n)), r = min(R, m, n); `muon_actions` (its rank-independent product Gq qmu) and "
-             "`flat_update_action` (the action of a rank-r orthonormal-column update)"),
-    statement=("Rank-capped Muon, exact finite-size statements about the executed direction `Ops.orthogonalise steps eps g` "
-               "(`torch_optim.orthogonalise`: Frobenius-normalise by ‖g‖_F + eps, then `steps` Newton-Schulz quintic steps; "
-               "any shape, any g, any steps, eps ≥ 0), with the constants delta, lo, hi of `newton_schulz_band` "
-               f"({_DELTA}, {_LO}, {_HI}). With X = `normalised eps g` = g/(‖g‖_F + eps): "
-               "(1) RANK CAP. If rank g ≤ R then ‖orthogonalise g‖_F² ≤ hi² R: the update's entries have mean square "
-               "at most hi² R/(m n), whatever the spectrum of g (the sum over the eigenvalues d_j of the oriented Gram "
-               "matrix of φ^steps(d_j), φ(t) = t (a + b t + c t²)², φ(0) = 0, φ^k ≤ hi² on [0, 1]; at most "
-               "rank-many d_j are nonzero). In the TP regime (R = batch x positions x momentum horizon, fixed) this is the "
-               "rank-one-like scale O(1/n) of `muon_batch_limit` (the momentum has (w + 1) B columns): entries sqrt(R)/n for "
-               "a square matrix, against the full-rank 1/sqrt(n); for R ≥ min(m, n) the bound is the vacuous-in-R "
-               f"hi² min(m, n). (2) BAND LOWER BOUND. With steps ≥ {_STEPS}, every eigenvalue d_j ≥ delta² of the "
-               "oriented Gram matrix (wide or square g: XᵀX; tall g: X Xᵀ, the executed op orthogonalises the transpose) "
-               "contributes "
-               "at least lo² to ‖orthogonalise g‖_F² (`newton_schulz_band` on sqrt(d_j)): ‖orthogonalise g‖_F² ≥ lo² "
-               "#{j : d_j ≥ delta²}. For a g of flat spectrum over r directions the normalised singular values are "
-               f"1/sqrt(r) ≥ delta iff r ≤ {int(_DELTA ** -2)}, so ‖O‖_F² ∈ [lo² r, hi² r] = [{float(_LO ** 2):.2f} r, "
-               f"{float(_HI ** 2):.2f} r] in that width-independent window: the 'r = min(R, m, n)' reading of "
-               "`Orthogonal.entry` is accurate to those constants there. Beyond it, or for a decaying spectrum, "
-               "this bound counts only the directions with d_j ≥ delta²; the smaller ones grow at least "
-               f"{NEWTON_SCHULZ_BAND.value('growth')}-fold per step (`newton_schulz_band` (2)) but need not reach "
-               "the band, and the effective rank can be smaller than min(R, m, n) (the `orthogonal_flat_spectrum` "
-               "assumption). (3) The eigendecomposition in (2) exists for every g, wide or tall (spectral "
-               "theorem on XᵀX for m ≤ n, on X Xᵀ for n < m), so the hypotheses of (2) are not vacuous. NOT shown: "
-               "that R is the hard number of per-step outer-product terms (a graph / data input, `Graph(uses=...)`), "
-               "the momentum history's lift of the rank (`calculus.LAG_LIFT`, derived from the filter and the "
-               "quintic), and anything about training dynamics."),
-    terms=(),
-    constants=(("delta", _DELTA), ("lo", _LO), ("hi", _HI), ("steps", _STEPS)),
-    lean_identity=lean_ns("""
-∀ {m n : ℕ} (steps : ℕ) (eps : ℝ), 0 ≤ eps → ∀ (g : Fin m → Fin n → ℝ),
-  (∀ R : ℕ, (Matrix.of g).rank ≤ R → ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2 ≤ {k_hi} ^ 2 * R) ∧
-  (m ≤ n → ∃ (V : Matrix (Fin n) (Fin n) ℝ) (d : Fin n → ℝ), Matrix.transpose V * V = 1 ∧
-    Matrix.transpose (""" + _RC + """normalised eps g) * """ + _RC + """normalised eps g = V * Matrix.diagonal d * Matrix.transpose V) ∧
-  (n < m → ∃ (V : Matrix (Fin m) (Fin m) ℝ) (d : Fin m → ℝ), Matrix.transpose V * V = 1 ∧
-    """ + _RC + """normalised eps g * Matrix.transpose (""" + _RC + """normalised eps g)
-      = V * Matrix.diagonal d * Matrix.transpose V) ∧
-  (m ≤ n → {n_steps} ≤ steps → ∀ (V : Matrix (Fin n) (Fin n) ℝ) (d : Fin n → ℝ), Matrix.transpose V * V = 1 →
-    Matrix.transpose (""" + _RC + """normalised eps g) * """ + _RC + """normalised eps g = V * Matrix.diagonal d * Matrix.transpose V →
-    {k_lo} ^ 2 * ((Finset.univ.filter fun j => {k_delta} ^ 2 ≤ d j).card : ℝ)
-      ≤ ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2) ∧
-  (n < m → {n_steps} ≤ steps → ∀ (V : Matrix (Fin m) (Fin m) ℝ) (d : Fin m → ℝ), Matrix.transpose V * V = 1 →
-    """ + _RC + """normalised eps g * Matrix.transpose (""" + _RC + """normalised eps g) = V * Matrix.diagonal d * Matrix.transpose V →
-    {k_lo} ^ 2 * ((Finset.univ.filter fun j => {k_delta} ^ 2 ≤ d j).card : ℝ)
-      ≤ ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2)
-"""),
-    rests=(FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH_PREMISE),
-)
-
 MUON_BATCH_REPEATED = Claim(
     name="muon_batch_repeated",
     used_by=("repeated inputs in a batch: the limit of `muon_batch_limit` of a batch in which a sample is repeated "
@@ -496,6 +440,6 @@ MUON_BATCH_TANH_WEIGHTED = Claim(
 CLAIMS: tuple[Claim, ...] = (MUON_BATCH_GRADIENT, MUON_BATCH_EXECUTED, MUON_BATCH_LIMIT, MUON_BATCH_PIVOTS,
                              MUON_BATCH_TRAINED_AVERAGES,
                              MUON_BATCH_WITNESS,
-                             MUON_RANK_CAP, MUON_BATCH_REPEATED, MUON_BATCH_TANH_WEIGHTED)
+                             MUON_BATCH_REPEATED, MUON_BATCH_TANH_WEIGHTED)
 
 __all__ = claim_exports(globals())
