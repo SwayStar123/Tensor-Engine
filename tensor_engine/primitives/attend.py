@@ -42,7 +42,6 @@ def _expression(key, query, heads, tail):
 class Attend(Primitive):
     kind = "attend"
     sums_operands = False
-    carries_copies = True                   # the key weights are shared by every slice of the value axes
     sums = Sums.DECLARED
     # keys averaged at init; the change (claims.MUL_DELTA); the values' decomposition (claims.ATTEND_MEAN_PLUS_NOISE)
     assumes = (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS, VALUE_INDEPENDENCE)
@@ -69,10 +68,6 @@ class Attend(Primitive):
 
     def multiplicative_inputs(self, op):
         return ((1, 0),)
-
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        from ..copies import bilinear_centered
-        return bilinear_centered(self, op, xs, g, p, factor, a, sym)
 
     @staticmethod
     def attend(graph: Graph, probs: Tensor, v: Tensor, name: str, keys: Mono | None = None,

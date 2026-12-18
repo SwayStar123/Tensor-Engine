@@ -75,10 +75,6 @@ class Mul(Primitive):
             return Law.FRAME if laws == [Law.FRAME, Law.FRAME] else Law.MEAN
         return Law.DIFFUSE if scales.assumptions.capture_joint_law is JointLaw.INDEPENDENT else Law.UNKNOWN
 
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        """Centre each product VJP exactly to first order: ``d(g b) = dg b + g db``."""
-        from ..copies import bilinear_centered
-        return bilinear_centered(self, op, xs, g, p, factor, a, sym)
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})
