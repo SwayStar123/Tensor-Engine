@@ -438,6 +438,28 @@ theorem pairs_sound {a b} (h : (a,b) ∈ t.pairs) :
     exact ⟨l, candidate_sound hl, Ne.symm ne, hp _ _ (by rw [eq]; simp), hp _ _ hb⟩
   · simp at ha
 
+/-- The converse direction matters: a missing gate is used to rule out rescaling.
+    No eligible pointwise incidence, in either orientation, is lost at collection. -/
+theorem gates_complete {l : Link} {a : Nat}
+    (used : l ∈ t.candidates (t.support t.p.nodes)) (point : l.mode = .point)
+    (param : src (t.support t.p.nodes) l.weight = [t.p.arity])
+    (input : a ∈ src (t.support t.p.nodes) l.value) (ne : a ≠ t.p.arity) : a ∈ t.gates := by
+  simp only [gates, List.mem_eraseDups, List.mem_flatMap]
+  exact ⟨l, used, by simp [gatesAt, point, param, input, ne]⟩
+
+/-- All the weights of a single-source value are present. A pure parameter is handled
+    separately above; recurrence weights may also read the value through the state. -/
+theorem pairs_complete {l : Link} {a b : Nat}
+    (notScore : t.score = false)
+    (used : l ∈ t.candidates (t.support t.p.nodes))
+    (input : src (t.support t.p.nodes) l.value = [a]) (ne : a ≠ t.p.arity)
+    (weight : b ∈ src (t.support t.p.nodes) l.weight) (diff : b ≠ a)
+    (mixed : src (t.support t.p.nodes) l.weight ≠ [t.p.arity])
+    (apart : l.mode ≠ .recurrent → a ∉ src (t.support t.p.nodes) l.weight) :
+    (a,b) ∈ t.pairs := by
+  simp only [pairs, notScore, Bool.false_eq_true, ↓reduceIte, List.mem_eraseDups, List.mem_flatMap]
+  exact ⟨l, used, by simpa [pairsAt, input, mixed, ne, weight, diff] using apart⟩
+
 theorem carries_sound {q i} (h : t.carries q i = true) :
     ∃ l, l ∈ t.ls q ∧ l ∈ t.e.features ∧ l ∈ t.ls i := by
   unfold carries at h
@@ -529,17 +551,22 @@ theorem radial_sound {l} (h : l ∈ t.radial) :
     score transpose or a feature block permutation. Every supplied reader must discharge its
     own side of that action. -/
 inductive Symmetry (t : Diagram) (rs : List Reader) : Action → Prop
-  | same : (t.product t.root = true ∨ t.co t.root "add" = true) →
+  | same : t.p.arity = 2 →
+      (t.input (t.arg t.root 0)).isSome = true → (t.input (t.arg t.root 1)).isSome = true →
+      t.input (t.arg t.root 0) ≠ t.input (t.arg t.root 1) →
+      (t.product t.root = true ∨ t.co t.root "add" = true) →
       t.ls (t.arg t.root 0) = t.ls (t.arg t.root 1) →
       (∀ a b : ℝ, a*b = b*a ∧ a+b = b+a) → Symmetry t rs .same
   | transpose : t.score = true → t.symmetricCounts = true →
       (∀ r ∈ rs, r.consumed = false ∧ r.peerPair = false ∧ r.term.pointwise = true) →
       (∀ n m : Nat, ∀ q k : Fin n → Fin m → ℝ, ∀ i j,
         (∑ d, q i d * k j d) = ∑ d, k j d * q i d) → Symmetry t rs .transpose
-  | blocks {dim} : (t.atN t.root).op = .cat →
+  | blocks {dim} : (t.atN t.root).op = .cat → t.e.inputShapes.eraseDups.length = 1 →
       (t.atN t.root).args.map t.input = (List.range t.p.arity).map some →
       (∀ r ∈ rs, r.tied = false ∧ r.pretrained = false ∧ r.mapped = false ∧ r.term.absorbs dim = true) →
-      (∀ x y : List (List ℝ), x.Perm y → x.flatten.Perm y.flatten) → Symmetry t rs (.blocks dim)
+      (∀ x y : List (List ℝ), x.Perm y → x.flatten.Perm y.flatten) →
+      (∀ n : Nat, ∀ σ : Equiv.Perm (Fin n), ∀ W x : Fin n → ℝ,
+        (∑ i, W (σ i) * x (σ i)) = ∑ i, W i * x i) → Symmetry t rs (.blocks dim)
 
 theorem exchange_sound {rs} (h : t.allowed rs = true) : Symmetry t rs t.exchange := by
   unfold allowed at h
@@ -549,7 +576,8 @@ theorem exchange_sound {rs} (h : t.allowed rs = true) : Symmetry t rs t.exchange
   · rename_i ok
     subst action
     simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at ok
-    exact .same ok.1.1.1.1.2 ok.2 (fun a b => ⟨mul_comm a b, add_comm a b⟩)
+    obtain ⟨⟨⟨⟨⟨arity, op⟩, i⟩, j⟩, ne⟩, labels⟩ := ok
+    exact .same arity i j (by simpa using ne) op labels (fun a b => ⟨mul_comm a b, add_comm a b⟩)
   split at eq
   · rename_i score
     subst action
@@ -563,8 +591,9 @@ theorem exchange_sound {rs} (h : t.allowed rs = true) : Symmetry t rs t.exchange
     split at eq
     · rename_i b
       subst action
-      exact .blocks op (beq_iff_eq.mp (Bool.and_eq_true_iff.mp b).2)
-        (by simpa [and_assoc] using h) (fun _ _ hp => hp.flatten)
+      simp only [Bool.and_eq_true, beq_iff_eq] at b
+      exact .blocks op b.1.2 b.2 (by simpa [and_assoc] using h) (fun _ _ hp => hp.flatten)
+        (fun _ σ W x => Equiv.sum_comp σ fun i => W i * x i)
     · subst action
       contradiction
   · subst action
@@ -593,7 +622,7 @@ def Registry (t : Diagram) (φ : ℝ → ℝ) :=
     assumption pairs same-side inputs of an odd increasing map; one-signed maps
     need no pairing. This is a sign, not an attainment or distribution theorem. -/
 inductive Positive (t : Diagram) (φ : ℝ → ℝ) (own : Bool) : Prop
-  | matrix (q i w : Nat) : t.ein q = true → t.param w = true → t.arg q 1 = w →
+  | matrix (q i w : Nat) : q = t.base t.stripped → t.ein q = true → t.param w = true → t.arg q 1 = w →
       t.arg q 0 = i → (t.input (t.base i)).isSome = true → t.e.mapped = false →
       (∀ n m : Nat, ∀ W : Fin n → Fin m → ℝ, ∀ x : Fin n → ℝ,
         0 ≤ ∑ a, x a * ∑ j, W a j * ∑ k, W k j * x k) → Positive t φ own
@@ -608,7 +637,7 @@ theorem keepsSign_sound {own φ} (reg : t.Registry φ) (h : t.keepsSign own = tr
   rcases h with (mat | ⟨shift, no⟩) | ⟨⟨act, mono⟩, side⟩
   · simp only [matrix, Bool.and_eq_true] at mat
     obtain ⟨⟨⟨⟨⟨⟨hm, prod⟩,_⟩,param⟩,inp⟩,_⟩,_⟩ := mat
-    exact .matrix _ _ _ prod param rfl rfl inp (by simpa using hm) (fun _ _ => gram_nonnegative)
+    exact .matrix _ _ _ rfl prod param rfl rfl inp (by simpa using hm) (fun _ _ => gram_nonnegative)
   · exact .shift (Bool.and_eq_true_iff.mp shift).1 (by simpa using no)
       (fun _ _ c he => add_le_add_left he c)
   · have le := reg.2.1 mono
@@ -631,6 +660,8 @@ end TensorEngine.Core.Slots
 #print axioms TensorEngine.Core.Slots.individual_sound
 #print axioms TensorEngine.Core.Slots.joint_sound
 #print axioms TensorEngine.Core.Slots.D.flip
+#print axioms TensorEngine.Core.Slots.Diagram.gates_complete
+#print axioms TensorEngine.Core.Slots.Diagram.pairs_complete
 #print axioms TensorEngine.Core.Slots.Diagram.score_sound
 #print axioms TensorEngine.Core.Slots.Diagram.adds_sound
 #print axioms TensorEngine.Core.Slots.Diagram.plain_sound

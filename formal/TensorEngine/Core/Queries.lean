@@ -65,6 +65,8 @@ def proved : List (String × List String) :=
      "TensorEngine.Core.Slots.individual_sound",
      "TensorEngine.Core.Slots.joint_sound",
      "TensorEngine.Core.Slots.D.flip",
+     "TensorEngine.Core.Slots.Diagram.gates_complete",
+     "TensorEngine.Core.Slots.Diagram.pairs_complete",
      "TensorEngine.Core.Slots.Diagram.score_sound",
      "TensorEngine.Core.Slots.Diagram.adds_sound",
      "TensorEngine.Core.Slots.Diagram.plain_sound",

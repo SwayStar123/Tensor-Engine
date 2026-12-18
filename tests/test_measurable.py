@@ -387,3 +387,36 @@ def test_the_interpolation_step_modulates_both_terms_but_only_scales_the_write()
     op = _stream_graph(normalized=True).tensors["res"].producer
     assert set(of(op).parameter_multiplied_inputs(op)) == {0, 1}
     assert of(op).parameter_scaled_inputs(op) == (1,)
+
+
+def test_score_symmetry_reads_the_term_not_builder_attributes(monkeypatch):
+    from tensor_engine.defn import term
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    x, y = (graph.input(name, d, encoding="dense") for name in ("x", "y"))
+    op = graph.add(x, y, "site").producer
+    prim = of(op)
+    q = term.position(Mono())
+    f = term.feature(d)
+    for count in (Mono(), Mono.of(length=1)):
+        k = term.Label("key", term.KEY, count=count)
+        score = term.ein((term.B, q, k), term.Input((term.B, q, f), 0), term.Input((term.B, k, f), 1))
+        monkeypatch.setattr(prim, "defn", lambda _, score=score: term.Defn(score))
+        assert prim.bilinear_score(op)
+        assert bool(prim.exchangeable_inputs(op)) == (count == q.count)
+
+
+def test_missing_and_invalid_slot_programs_do_not_claim_absence(monkeypatch):
+    from tensor_engine.defn import term
+    graph = Graph()
+    d = graph.dim("d")
+    x = graph.input("x", d, encoding="dense")
+    op = graph.mul(x, x, "square").producer
+    prim = of(op)
+    with pytest.raises(core.CoreError, match="invalid scalar program"):
+        slots.read(op, term.Input((term.B, term.B), 0))
+    monkeypatch.setattr(prim, "defn", lambda _: None)
+    assert not prim.odd_slots(op) and not prim.linear_inputs(op)
+    assert set(prim.multiplicative_inputs(op)) == {(0, 1), (1, 0)}
+    with pytest.raises(core.CoreError, match="term"):
+        prim.bilinear_score(op)

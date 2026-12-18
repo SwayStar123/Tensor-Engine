@@ -64,6 +64,8 @@ namespace TensorEngine.Core
 #print axioms Slots.individual_sound
 #print axioms Slots.joint_sound
 #print axioms Slots.D.flip
+#print axioms Slots.Diagram.gates_complete
+#print axioms Slots.Diagram.pairs_complete
 #print axioms Slots.Diagram.score_sound
 #print axioms Slots.Diagram.adds_sound
 #print axioms Slots.Diagram.plain_sound
