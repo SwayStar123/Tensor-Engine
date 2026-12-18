@@ -72,7 +72,7 @@ def _extrema(table):
     if table is None or callable(table):
         return None
     import torch
-    x = torch.as_tensor(table, dtype=torch.float64, device="cpu")     # host numbers, whatever the ambient device
+    x = torch.as_tensor(table, dtype=torch.float64)
     if x.numel():
         return x.min().item(), x.max().item(), x.abs().min().item()
 

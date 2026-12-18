@@ -284,7 +284,7 @@ class _Walk:
     def table(self, value, literal: bool) -> _State:
         """Fixed entries: size-free only for a literal scalar (one computed from the context may grow with it)."""
         import torch
-        v = torch.as_tensor(value, dtype=torch.float64, device="cpu")
+        v = torch.as_tensor(value, dtype=torch.float64)
         if not v.numel():
             return self.fixed(_Fixed(0.0, 0.0, 0.0, UNIT))
         scale = UNIT if literal and v.numel() == 1 else f"{self.op.output.name}: computed or tabled entries"
