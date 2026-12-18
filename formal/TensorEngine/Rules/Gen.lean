@@ -230,13 +230,17 @@ def depthReadForward : Expr :=
 def depthReadValueWeight : Expr :=
   (.ite (.flag .hasParam) depthReadInitWeight depthReadSpread)
 
+/-- `primitives.depth_read.READ_WEIGHT` -/
+def depthReadReadWeight : Expr :=
+  (.ite (.and (.strIn (.var .gradientScale) ["training"]) (.not (.absent (.ite (.flag .hasParam) (.var .mu) .none)))) depthReadSpread depthReadValueWeight)
+
 /-- `primitives.linear.DENSE_POSITIONS` -/
 def linearDensePositions : Expr :=
   (.orElse (.attr .positions) .unit)
 
 /-- `primitives.depth_read.DELTA` -/
 def depthReadDelta : Expr :=
-  (.letE "gains" (.updateGains (.var .outputSize) .unit (.var .structure) linearDensePositions .none "whole") (.letE "key_gain" (.propagationGain (.var .outputSize) .unit (.var .share) "whole") (.cat (.cat (.sum (.change 0) depthReadValueWeight) (.each 1 (.sum (.item .change none) depthReadValueWeight))) (.acting (.cons (.letE "dl" (.sum (.ite (.flag .hasParam) (.var .mu) .none) (.ref "gains")) (.seq (.require (.ref "dl") .unit) (.sum (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" (.ref "dl") (.cons "sources" depthReadSources .nil)) true) (.cat (.cat (.cat (.input 0) (.change 0)) depthReadPartial) (.each 1 (.item .change none)))))) (.cons (.letE "dl" (.ite (.not (.absent (.each 0 (.item .change none)))) (.sum (.ite (.flag .hasParam) (.var .sigma) .none) (.ref "key_gain")) .none) (.seq (.require (.ref "dl") .unit) (.sum (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" (.ref "dl") (.cons "sources" depthReadSources .nil)) true) (.cat (.cat (.cat (.input 0) (.change 0)) depthReadPartial) (.each 1 (.item .change none)))))) (.cons (.letE "dl" (.ite (.not (.absent (.each 0 (.item .change none)))) (.sum (.ite (.flag .hasParam) (.var .grown) .none) (.ref "gains")) .none) (.seq (.require (.ref "dl") .unit) (.sum (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" (.ref "dl") (.cons "sources" depthReadSources .nil)) true) (.cat (.cat (.cat (.input 0) (.change 0)) depthReadPartial) (.each 1 (.item .change none)))))) .nil))) [1] [2] true))))
+  (.letE "gains" (.updateGains (.var .outputSize) .unit (.var .structure) linearDensePositions .none "whole") (.letE "key_gain" (.propagationGain (.var .outputSize) .unit (.var .share) "whole") (.cat (.cat (.sum (.change 0) depthReadReadWeight) (.each 1 (.sum (.item .change none) depthReadReadWeight))) (.acting (.cons (.letE "dl" (.sum (.ite (.flag .hasParam) (.var .mu) .none) (.ref "gains")) (.seq (.require (.ref "dl") .unit) (.sum (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" (.ref "dl") (.cons "sources" depthReadSources .nil)) true) (.cat (.cat (.cat (.input 0) (.change 0)) depthReadPartial) (.each 1 (.item .change none)))))) (.cons (.letE "dl" (.ite (.not (.absent (.each 0 (.item .change none)))) (.sum (.ite (.flag .hasParam) (.var .sigma) .none) (.ref "key_gain")) .none) (.seq (.require (.ref "dl") .unit) (.sum (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" (.ref "dl") (.cons "sources" depthReadSources .nil)) true) (.cat (.cat (.cat (.input 0) (.change 0)) depthReadPartial) (.each 1 (.item .change none)))))) (.cons (.letE "dl" (.ite (.not (.absent (.each 0 (.item .change none)))) (.sum (.ite (.flag .hasParam) (.var .grown) .none) (.ref "gains")) .none) (.seq (.require (.ref "dl") .unit) (.sum (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" (.ref "dl") (.cons "sources" depthReadSources .nil)) true) (.cat (.cat (.cat (.input 0) (.change 0)) depthReadPartial) (.each 1 (.item .change none)))))) .nil))) [1] [2] true))))
 
 /-- `primitives.depth_read.KEYS` -/
 def depthReadKeys : Expr :=
@@ -610,7 +614,7 @@ def sinkSoftmaxWeight : Expr :=
 @[simp] def depth_read : RuleSet where
   forward := depthReadForward
   delta := depthReadDelta
-  backward := .each (.sum (.var .grad) (.ite (.strIn (.var .gradientScale) ["training"]) depthReadSpread depthReadValueWeight))
+  backward := .each (.sum (.var .grad) depthReadReadWeight)
   paramActivation := some depthReadGradient
 
 /-- `depth_stack` -/
