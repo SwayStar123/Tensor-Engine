@@ -544,7 +544,7 @@ def test_a_declared_envelope_memory_is_refused():
 @pytest.mark.parametrize("seq, key, erase", [(n(2), n(1), False), (Mono.of(seq=1), Mono(), True)])
 def test_without_a_decay_only_the_derived_memory_may_be_declared(seq, key, erase):
     """No decay: the memory is structural (the sequence, capped by the erasure horizon dk), so a declaration must be
-    the derived memory; next to a decay one may be declared (the decay -> 1 regime, `DeltaRule.issues`), a growing one
+    the derived memory; next to a decay one may be declared (the decay -> 1 regime, `defn.scan.issues`), a growing one
     only without erasure."""
     derived = _bare_scan(seq, key, erase=erase).producer.attrs["memory"]
     assert derived == effective_memory(seq, key, False, erase)

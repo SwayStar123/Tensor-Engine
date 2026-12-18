@@ -1895,7 +1895,7 @@ def test_a_margin_kept_at_its_trained_scale_or_no_selection_is_not_reported(grap
 
 
 def _replaced(d):
-    """The derivation's undecided replacements of boundary avoidance by two-scale selection (`Route.upstream_stated`)."""
+    """The derivation's undecided replacements of boundary avoidance by two-scale selection (`defn.selection.upstream`)."""
     return [o for o in d.decided if o.name == BOUNDARY_AVOIDANCE.name and o.outcome is Decision.UNDECIDED]
 
 

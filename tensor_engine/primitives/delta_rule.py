@@ -152,7 +152,7 @@ WRITE_ERASURE_NONCANCELLATION = Stated(
     "do not cancel; the two paths tie in exponent for L2 keys and sigmoid beta, and the beta gradient is the "
     "prediction error (G^T k) . (v - X^T k), which the rule's inner regression reduces. It fails in particular when q "
     "is k and beta ||k||^2 = 1 identically (no write strength, a unit key): then o_t = v_t and the key's gradient is "
-    "zero (claims.DELTA_RULE_SELF_READ; reported, `DeltaRule.issues`)")
+    "zero (claims.DELTA_RULE_SELF_READ; reported, `defn.scan.issues`)")
 
 
 def shared_gate_sources(op, slot: str, law) -> frozenset:

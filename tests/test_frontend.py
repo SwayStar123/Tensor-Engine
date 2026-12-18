@@ -5148,7 +5148,7 @@ def test_gated_deltanet_decay_is_bounded_by_its_composition():
     """GDN's exp(-e^A softplus(a)) with A_log = log U(1, 16) traces as softplus, a gain through the parameter map
     -exp(A_log) (sign -1, a bounded random init: `frontend.BOUNDED_PARAMETER_MAP`) and exp read on a nonpositive input:
     capped and bounded like `bounded_decay`, floored at 0 rather than at e^-5, and with no float32 contraction gap
-    (it reaches 1 as softplus -> 0), which a delta rule's decay horizon reads (`DeltaRule._decay_issues`)."""
+    (it reaches 1 as softplus -> 0), which a delta rule's decay horizon reads (`defn.scan.issues`)."""
     decays = {"GDN": NONPOSITIVE_EXPS["GDN decay"], "bounded_decay": lambda m, h: bounded_decay(h)}
     traced = {name: trace(lambda w: Decayed(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
               for name, fn in decays.items()}
