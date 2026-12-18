@@ -51,10 +51,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     real-arithmetic claim.
   - Row witness gap: sink_softmax's shift maxes the row with a sink (max(rowmax, sink)), so its masked-entry zeros
     are no longer certified; a witness for a max with an extra operand would restore them.
-  - `first_step` from the adjoint (`defn/linear_step.py`, increment 1: stream, stream_map, stop_gradient, zero, scale).
-    Next: add/residual/lerp (sums of c × input: the correlation-aware forward sum, seed fanned out per input),
-    mul/gain/offset (adjoint "other input × seed": the second-moment product rule), dropout (mask law), expand/
-    reshape (Move adjoints: profiles and positions), act (slope), bias/linear/norm (Param adjoints: `GradientLaw`).
+  - `first_step` from the adjoint (`defn/linear_step.py`, increments 1-3: stream, stream_map, stop_gradient, zero,
+    scale, add, residual, mul). Next: lerp (its weight is a trained parameter, not a constant:
+    `step_constants.combination` needs a weighted-sum law over the parameter's init draw), gain/offset (a parameter
+    factor), dropout (mask law),
+    act (slope), bias/linear/norm (Param adjoints: `GradientLaw`). expand/reshape need, starting with the bijective
+    regroup: (1) a Move reading of the term as an entry map (position and feature parts, by multiplicity); (2) one
+    gather rule that expand's covariance sum and reshape's profile scatter instantiate; (3) multiplicity-based
+    coherent/bounded and projected-radial laws in place of `sources`/dims reads; (4) position `Uses` restriction on
+    the term's lead labels. mul with a broadcast operand (a singleton batch/position axis `pointwise.inputs` wraps in a
+    `Move`) now refuses: it needs the Move reading (1); the hand rule read the broadcast factor's uses as if unrepeated.
   - `concat` (two unplaced position labels) and `linear` (grouped conv) keep their hand `constants`: their terms are
     refused.
   - **Term value semantics (lead sms0kc; groups 1-2 landed, build against this).** `Core/TermEval.lean`: `Valued` = `Term` + per-node `Val` (leaf source
@@ -385,7 +391,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     "Gaussian init draws", forward calls only). Stage 2 (SGD tape: `trainCheck`, `train_sound`, `delta_spec`,
     `train_converge`) landed. Next: Adam via FNet; an optimizer-identity field in the certificate (`plain` is trusted as
     momentum- and decay-free SGD); relu `NoKink` at steps >= 1; the engine call site
-    (`Core/Api` calls neither `compile` nor `trainCheck`); readout-bias training; the step-0 backward and the readout
+    (`Core/Api` calls neither `compile` nor `trainCheck`); the step-0 backward and the readout
     (n^-1/2 and `gs=training` reads stay out), proof cleanups the
     review left (`Std.Do`, one forward outcome relation, W-free `InvB`).
     - `limit` from `compileTerm` (H3's scoping, 2026-12-16; `limit`, `limit_masked`, `limit_fluctuation`: 68 hook
@@ -423,12 +429,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
         the trained tape evaluates them) while `Prog.bwd_pivot` needs `p.atInit.bwdOk`. Needed: raw `bwdOk j` and
         `atInit.bwdOk j` agree on backward instructions whose rows read no zero column, or the recursion on init views.
       - `row_tie_marked`'s `p.zvecs = []` goes once raw backward rows are proved free of zero columns.
+      - `CompileSound`'s bias clause reads `(widthDim c).getD ""`: state `∃ D, widthDim c = some D ∧ …`; `addsLeaf`
+        admits a leaf repeating the fixed label ([w, w]), where `effStep`'s `dOut` divisor miscounts.
       - Move `Expr.zeroAt` (EndToEnd) next to `Expr.init` in `Core/Netsor`; its docstring should say it also misses `.g j`
         of a zero input, which `Scope`'s `atInit.gaussFwd` / `bwdOk` exclude.
       - `gaugeOf`'s zero-start case (column κ n^factor times its row, effective rate κ²η, `Env.kappa`) must equal the
         engine's rule (`parameterization.UnitInit.multiplier`: σ None gives 1; `calculus.Optimizer.lr`).
       - Threading the mask put `p.zeroVec` into many Netsor lines: rewrap those over 120 characters.
       - An `inFresh_gauss` lemma for `NetsorTrainKink`'s and `pre1_lead`'s shared gaussianity step.
+      - Readout bias (piece 3: `docs/done.md`): `lrStar`'s bias case (2·gauge, no `+1`: η, not η·n) and `effStep`'s
+        (its value over κ) must equal the engine's rule (clause (4)'s bridge); end_to_end clause (2)'s bias line
+        needs ℓ′ at the limit logits nonzero, as the readout's does. Its d coordinates are stored as d n×n draw
+        blocks (`Prog.biasAt`, a block's mean): a width-free block kind in `Tape` would drop the n² factor.
+        One name for the bias blocks' offset (`Prog.biasBlk`'s base, spelled out in `delta`, `factor`, `ownerOf`).
     - Step-1 backward positivity for relu and silu: `Prog.gateOpen` proves `GateOpen` when every VJP gate reads a
       Gaussian, fresh pre-activation (`Prog.gateFresh`, the `inFresh` test `fwdFresh` uses) under one-signed rates; a
       witness conjunct and `Scope` field. Still to do: the end-to-end consumer of `GateOpen` / `step1_gram_pos`. Gates
@@ -455,8 +468,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
         multi-input readers (a loss's labels): check which grid graphs meet `Reads`.
         `NetsorRowTie` still keys on kind strings (`readsAt`, `Tie.kind`, the `ruleGrad_*` lemmas): derive them from the
         term.
-      - `Valued.addsLeaf` (the readout's zero bias) checks neither that the root's labels equal input 0's nor that the
-        term is evaluable: require both.
       - Lift parked, marking off (`bwdRefusal`); what it needs: `results/pro_prompts/o34_ties.md`, "Parked".
       - Then, with the switch: the bound-independence refusal (a route whose bound's dual reads a marked op's backward
         edge) and the credit-kind claim (a master-theorem lift claim replacing `linear_backward_random` in lifted
@@ -562,9 +573,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
        `handoff/hypothesis_tagging.md`) and delete it. `side_premises` unions a side's premises over all its credit
        rows; check per row. Walker: the fuel test pins `statementOpen` only, not `conclusionHeads`, and the two
        walkers count fuel differently; `check_hypotheses` and the plants module docstrings predate `bundle@`.
-    6. The 18 declared premises no theorem uses: 7 theorems weaker than the reading needs (strengthen), 9 premises
-       of the rule reading the claim rather than of the claim (move to the rule), 1 stale (`newton_schulz_band`'s
-       flat spectrum, delete), 2 unclassified; after the gate.
+    6. The 18 declared premises no theorem uses. Landed: `newton_schulz_band`'s flat spectrum dropped; four theorems
+       strengthened to use theirs (`convex_mean_plus_noise`, `route_normalizer`, `select_backward_scatter`,
+       `dual_step`); three model gaps disposed; `weighted_sum_orthogonal` uses "orthogonal mixed terms". Open: the 9
+       premises of the reading rule move with per-read rests (step 5); "stream-gradient independence" is now unused
+       by `weighted_sum_orthogonal`; `dual_step`'s "max over independent blocks" is unmodelled for tied uses.
   - **O37 Verification by the train.** Landed (2026-12-13): per-input stamps (disk_cache entries hold the
     files their build read; the quad table and seed designs already were), `tools/land.py` (a merge train: one full run,
     a reproduced failure blamed on its branch by a prefix scan; no per-branch full run). Open: `Generated/` stays committed (the verified core compiles

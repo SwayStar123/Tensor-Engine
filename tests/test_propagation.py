@@ -25,6 +25,7 @@ from tensor_engine.provenance import (built_parts, contractions, damp_propagatio
 from tensor_engine.rules import ParamScales
 from tensor_engine.rules_data import export_rules, load_rules
 from tensor_engine.model_zoo import models as M
+from tensor_engine.primitives.route import moe_block
 from tests.propagation_cases import derived_from
 
 F = Fraction
@@ -112,7 +113,6 @@ def test_a_routed_stack_reads_its_change_on_the_active_members_rows():
     block-diagonal, each member's change its own (its member fans)."""
     from tensor_engine.primitives import of
     from tensor_engine.primitives.linear import read_fans
-    from tensor_engine.primitives.route import moe_block
     stacks = [op for op in moe_block().ops if op.kind == "grouped"]
     assert {op.attrs["batched"] for op in stacks} == {False, True}
     for op in stacks:
@@ -567,13 +567,23 @@ def test_a_non_ascending_iteration_both_starts_agree_on_is_decided(monkeypatch):
     assert not [s for s in result.stated if s.name == PROPAGATION_START]
 
 
-def test_a_falling_iteration_records_its_start_decided_and_a_plain_ascent_records_nothing():
-    """readout_stack's iteration from nothing built rises then falls: its start is decided; mlp's ascent is plain:
-    nothing is decided or stated of its start."""
-    falls, plain = derive_for(M.readout_into_stack(), SGD), derive_for(M.mlp(2), SGD)
-    assert [d.outcome for d in falls.decided if d.name == PROPAGATION_START] == ["derived"]
+def test_a_falling_iteration_records_its_start_decided_and_a_plain_ascent_records_nothing(monkeypatch):
+    """readout_stack's iteration from nothing built rises then falls, fixed-top MoE's revisits a state and is damped
+    (weight 1/2): their starts are decided; mlp's ascent is plain: nothing is decided or stated of its start."""
+    weights = []
+
+    def spied(shares, derived, weight):
+        weights.append(weight)
+        return damp_propagation(shares, derived, weight)
+    falls = derive_for(M.readout_into_stack(), SGD)
+    monkeypatch.setattr(solve, "damp_propagation", spied)
+    damped = derive_for(moe_block(fixed_top=True), ADAM)
+    assert F(1, 2) in weights
+    plain = derive_for(M.mlp(2), SGD)
+    for d in (falls, damped):
+        assert [x.outcome for x in d.decided if x.name == PROPAGATION_START] == ["derived"]
     assert not [d for d in plain.decided if d.name == PROPAGATION_START]
-    assert not [s for d in (falls, plain) for s in d.stated if s.name == PROPAGATION_START]
+    assert not [s for d in (falls, damped, plain) for s in d.stated if s.name == PROPAGATION_START]
 
 
 def test_a_built_part_of_a_built_part_read_at_the_same_share_is_not_monotone_and_the_bound_states_it():
@@ -1015,7 +1025,6 @@ def test_a_share_above_its_per_axis_product_under_a_floated_init_is_not_an_under
     """`moe_block` (k fixed) under Adam: W_gate's and W_up's shares are above their per-axis products, but a dim
     crosses the axes (experts up, their width down along granularity), so their inits are solved on the joint rays, not
     held at per-axis products: every requirement holds and nothing is noted kept or pinned."""
-    from tensor_engine.primitives.route import moe_block
     d = derive_for(moe_block(fixed_top=True), ADAM)
     assert d.violations == () and _above_per_axis(d) == {"W_gate", "W_up"}
     assert not {"W_gate", "W_up"} & set(d.held_inits) and d.under_read == {}
