@@ -186,7 +186,7 @@ def embed_law_identity : Prop :=
 def rms_window_identity : Prop :=
   (∀ {Ω ι : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (s : Finset ι) (X : ι → Ω → ℝ),
     ∀ (hr_measurable : ∀ a ∈ s, AEMeasurable (X a) μ), ∀ (r M w : ι → ℝ) (n : ℕ),
-    ∀ (hd_nonnegative_weights : ∀ a ∈ s, 0 ≤ w a), (∀ a ∈ s, 0 ≤ M a) →
+    ∀ (h_nonnegative_weights : ∀ a ∈ s, 0 ≤ w a), (∀ a ∈ s, 0 ≤ M a) →
       (∀ a ∈ s, ∫⁻ ω, ENNReal.ofReal ((X a ω - r a) ^ 2) ∂μ ≤ ENNReal.ofReal (M a / n)) →
       ∫⁻ ω, ENNReal.ofReal ((Real.sqrt (∑ a ∈ s, w a * X a ω ^ 2) - Real.sqrt (∑ a ∈ s, w a * r a ^ 2)) ^ 2) ∂μ
         ≤ ENNReal.ofReal ((∑ a ∈ s, w a * M a) / n)) ∧
@@ -204,7 +204,7 @@ def residual_init_window_identity : Prop :=
   ∀ (act : ℝ → ℝ) (La s σw c : ℝ) (L : ℕ),
     ∀ (hf_activation_lipschitz : ∀ x y, |act x - act y| ≤ La * |x - y|),
     ∀ (d0 : ℕ) {ι : Type*} (P : Finset ι) (x : ι → Fin d0 → ℝ) (w : ι → ℝ),
-    ∀ (hd_nonnegative_weights : ∀ a ∈ P, 0 ≤ w a),
+    ∀ (h_nonnegative_weights : ∀ a ∈ P, 0 ≤ w a),
     ∀ n l : ℕ, ∀ (hr_at_least_one_term : 0 < n), ∀ (hd_layer_index : l < L), ∀ rlo rhi rt F : ℝ,
       ∀ (hf_rms_window : 0 < rlo), ∀ (hf_rms_window : rlo ≤ rt), ∀ (hf_rms_window : rt ≤ rhi),
       rlo ≤ Real.sqrt (∑ a ∈ P, w a * (σw ^ 2 * Programs.ResNet.Fsq act (Programs.ResNet.resQ act (s * Real.sqrt (Ops.meanSquare d0 (x a))) σw c l))) → Real.sqrt (∑ a ∈ P, w a * (σw ^ 2 * Programs.ResNet.Fsq act (Programs.ResNet.resQ act (s * Real.sqrt (Ops.meanSquare d0 (x a))) σw c l))) ≤ rhi →

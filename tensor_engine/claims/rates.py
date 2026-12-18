@@ -457,7 +457,7 @@ RMS_WINDOW = Claim(
     lean_identity=f"""
 (∀ {{Ω ι : Type*}} [MeasurableSpace Ω] (μ : Measure Ω) (s : Finset ι) (X : ι → Ω → ℝ),
   ∀ (hr_measurable : ∀ a ∈ s, AEMeasurable (X a) μ), ∀ (r M w : ι → ℝ) (n : ℕ),
-  ∀ (hd_nonnegative_weights : ∀ a ∈ s, 0 ≤ w a), (∀ a ∈ s, 0 ≤ M a) →
+  ∀ (h_nonnegative_weights : ∀ a ∈ s, 0 ≤ w a), (∀ a ∈ s, 0 ≤ M a) →
     (∀ a ∈ s, ∫⁻ ω, ENNReal.ofReal ((X a ω - r a) ^ 2) ∂μ ≤ ENNReal.ofReal (M a / n)) →
     ∫⁻ ω, ENNReal.ofReal ((Real.sqrt (∑ a ∈ s, w a * X a ω ^ 2) - Real.sqrt (∑ a ∈ s, w a * r a ^ 2)) ^ 2) ∂μ
       ≤ ENNReal.ofReal ((∑ a ∈ s, w a * M a) / n)) ∧
@@ -496,7 +496,7 @@ RESIDUAL_INIT_WINDOW = Claim(
 ∀ (act : ℝ → ℝ) (La s σw c : ℝ) (L : ℕ),
   ∀ (hf_activation_lipschitz : ∀ x y, |act x - act y| ≤ La * |x - y|),
   ∀ (d0 : ℕ) {{ι : Type*}} (P : Finset ι) (x : ι → Fin d0 → ℝ) (w : ι → ℝ),
-  ∀ (hd_nonnegative_weights : ∀ a ∈ P, 0 ≤ w a),
+  ∀ (h_nonnegative_weights : ∀ a ∈ P, 0 ≤ w a),
   ∀ n l : ℕ, ∀ (hr_at_least_one_term : 0 < n), ∀ (hd_layer_index : l < L), ∀ rlo rhi rt F : ℝ,
     ∀ (hf_rms_window : 0 < rlo), ∀ (hf_rms_window : rlo ≤ rt), ∀ (hf_rms_window : rt ≤ rhi),
     rlo ≤ Real.sqrt (∑ a ∈ P, w a * ({_WIN_V})) → Real.sqrt (∑ a ∈ P, w a * ({_WIN_V})) ≤ rhi →

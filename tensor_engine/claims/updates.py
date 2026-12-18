@@ -166,16 +166,16 @@ FLAT_UPDATE_ACTION = Claim(
     terms_kind="alternatives",
     lean_identity="""
 ∀ (m n : ℕ) (k : ℝ) (Q : Fin m → Fin n → ℝ) (x : Fin n → ℝ),
-  (∀ (hd_partial_isometry : ∀ i i', ∑ j, Q i j * Q i' j = if i = i' then 1 else 0),
+  (∀ (h_partial_isometry : ∀ i i', ∑ j, Q i j * Q i' j = if i = i' then 1 else 0),
     ∑ i, (Ops.linear k Q x i) ^ 2
       = k ^ 2 * (∑ j, x j ^ 2 - ∑ j, (x j - ∑ i, Q i j * ∑ j', Q i j' * x j') ^ 2) ∧
     ∑ i, ∑ j, Q i j ^ 2 = m) ∧
-  (∀ (hd_partial_isometry : ∀ j j', ∑ i, Q i j * Q i j' = if j = j' then 1 else 0),
+  (∀ (h_partial_isometry : ∀ j j', ∑ i, Q i j * Q i j' = if j = j' then 1 else 0),
     ∑ i, (Ops.linear k Q x i) ^ 2 = k ^ 2 * ∑ j, x j ^ 2 ∧
     ∑ i, ∑ j, Q i j ^ 2 = n) ∧
   (∀ (r : ℕ) (U : Fin m → Fin r → ℝ) (V : Fin n → Fin r → ℝ),
-    ∀ (hd_partial_isometry : ∀ c c', ∑ i, U i c * U i c' = if c = c' then 1 else 0),
-    ∀ (hd_partial_isometry : ∀ c c', ∑ j, V j c * V j c' = if c = c' then 1 else 0),
+    ∀ (h_partial_isometry : ∀ c c', ∑ i, U i c * U i c' = if c = c' then 1 else 0),
+    ∀ (h_partial_isometry : ∀ c c', ∑ j, V j c * V j c' = if c = c' then 1 else 0),
     ∑ i, (Ops.linear k (fun i' j => ∑ c, U i' c * V j c) x i) ^ 2
       = k ^ 2 * (∑ j, x j ^ 2 - ∑ j, (x j - ∑ c, V j c * ∑ j', V j' c * x j') ^ 2) ∧
     ∑ i, ∑ j, (∑ c, U i c * V j c) ^ 2 = r)

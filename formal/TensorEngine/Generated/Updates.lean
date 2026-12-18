@@ -84,16 +84,16 @@ def sign_update_coherence_scaling : Prop :=
     Read by (generated): rules.update_gains, primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.linear.Linear.rule_set.backward, primitives.shortconv.ShortConv.rule_set.forward, primitives.shortconv.ShortConv.rule_set.delta, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta, primitives.grouped.Grouped.rule_set.backward, primitives.depth_read.DepthRead.rule_set.delta. -/
 def flat_update_action_identity : Prop :=
   ∀ (m n : ℕ) (k : ℝ) (Q : Fin m → Fin n → ℝ) (x : Fin n → ℝ),
-    (∀ (hd_partial_isometry : ∀ i i', ∑ j, Q i j * Q i' j = if i = i' then 1 else 0),
+    (∀ (h_partial_isometry : ∀ i i', ∑ j, Q i j * Q i' j = if i = i' then 1 else 0),
       ∑ i, (Ops.linear k Q x i) ^ 2
         = k ^ 2 * (∑ j, x j ^ 2 - ∑ j, (x j - ∑ i, Q i j * ∑ j', Q i j' * x j') ^ 2) ∧
       ∑ i, ∑ j, Q i j ^ 2 = m) ∧
-    (∀ (hd_partial_isometry : ∀ j j', ∑ i, Q i j * Q i j' = if j = j' then 1 else 0),
+    (∀ (h_partial_isometry : ∀ j j', ∑ i, Q i j * Q i j' = if j = j' then 1 else 0),
       ∑ i, (Ops.linear k Q x i) ^ 2 = k ^ 2 * ∑ j, x j ^ 2 ∧
       ∑ i, ∑ j, Q i j ^ 2 = n) ∧
     (∀ (r : ℕ) (U : Fin m → Fin r → ℝ) (V : Fin n → Fin r → ℝ),
-      ∀ (hd_partial_isometry : ∀ c c', ∑ i, U i c * U i c' = if c = c' then 1 else 0),
-      ∀ (hd_partial_isometry : ∀ c c', ∑ j, V j c * V j c' = if c = c' then 1 else 0),
+      ∀ (h_partial_isometry : ∀ c c', ∑ i, U i c * U i c' = if c = c' then 1 else 0),
+      ∀ (h_partial_isometry : ∀ c c', ∑ j, V j c * V j c' = if c = c' then 1 else 0),
       ∑ i, (Ops.linear k (fun i' j => ∑ c, U i' c * V j c) x i) ^ 2
         = k ^ 2 * (∑ j, x j ^ 2 - ∑ j, (x j - ∑ c, V j c * ∑ j', V j' c * x j') ^ 2) ∧
       ∑ i, ∑ j, (∑ c, U i c * V j c) ^ 2 = r)

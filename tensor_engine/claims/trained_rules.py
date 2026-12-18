@@ -193,7 +193,7 @@ PROPAGATION_SPLIT = Claim(
   volume (Rules.Trained.OpEv Z)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (m + p))
 """,
     lean_scaling="""
-∀ (N κ σ fi fo ε ς : ℝ), 1 ≤ N → ∀ (hr_at_least_one_term : 1 ≤ N ^ fi) (hr_at_least_one_term : 1 ≤ N ^ fo), ς ≤ 0 →
+∀ (N κ σ fi fo ε ς : ℝ), 1 ≤ N → ∀ (h_power_at_least_one : 1 ≤ N ^ fi) (h_power_at_least_one : 1 ≤ N ^ fo), ς ≤ 0 →
   (N ^ ({c0_sigma} * σ + {c0_fan_in} * fi + {c0_fan_out} * fo + {c0_dx} * ε + {c0_factor} * κ + {c0_share} * ς)) ^ 2
       + (N ^ ({c1_sigma} * σ + {c1_fan_in} * fi + {c1_dx} * ε + {c1_factor} * κ)) ^ 2
     ≤ (N ^ κ) ^ 2 * (N ^ σ) ^ 2 * (128 * (N ^ fi * N ^ fi / N ^ fo + N ^ fi) * (N ^ (ε + ς)) ^ 2

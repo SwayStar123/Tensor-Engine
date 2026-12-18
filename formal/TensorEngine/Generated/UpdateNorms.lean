@@ -23,7 +23,7 @@ def unit_rms_rescale_scaling : Prop :=
     Read by (generated): calculus.Orthogonal.full_rank_rms. -/
 def orthogonal_full_rank_rms_identity : Prop :=
   ∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ),
-    ∀ (hd_partial_isometry : Matrix.transpose U * U = 1), ∀ (hd_partial_isometry : Matrix.transpose V * V = 1),
+    ∀ (h_partial_isometry : Matrix.transpose U * U = 1), ∀ (h_partial_isometry : Matrix.transpose V * V = 1),
     ∀ (hr_at_least_one_term : 0 < m), ∀ (hr_at_least_one_term : 0 < n),
     (∑ i, ∑ j, (U * Matrix.transpose V) i j ^ 2) / (m * n) = (1 : ℝ) * r / (m * n) ∧
     (r = min m n → (∑ i, ∑ j, (U * Matrix.transpose V) i j ^ 2) / (m * n) =

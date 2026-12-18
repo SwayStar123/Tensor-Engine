@@ -52,7 +52,7 @@ def propagation_split_identity : Prop :=
 
 /-- Exponent reading of `propagation_split_identity` (coefficients generated from the engine). -/
 def propagation_split_scaling : Prop :=
-  ∀ (N κ σ fi fo ε ς : ℝ), 1 ≤ N → ∀ (hr_at_least_one_term : 1 ≤ N ^ fi) (hr_at_least_one_term : 1 ≤ N ^ fo), ς ≤ 0 →
+  ∀ (N κ σ fi fo ε ς : ℝ), 1 ≤ N → ∀ (h_power_at_least_one : 1 ≤ N ^ fi) (h_power_at_least_one : 1 ≤ N ^ fo), ς ≤ 0 →
     (N ^ ((1 : ℝ) * σ + (1 : ℝ) * fi + ((-1 : ℝ) / 2) * fo + (1 : ℝ) * ε + (1 : ℝ) * κ + (1 : ℝ) * ς)) ^ 2
         + (N ^ ((1 : ℝ) * σ + ((1 : ℝ) / 2) * fi + (1 : ℝ) * ε + (1 : ℝ) * κ)) ^ 2
       ≤ (N ^ κ) ^ 2 * (N ^ σ) ^ 2 * (128 * (N ^ fi * N ^ fi / N ^ fo + N ^ fi) * (N ^ (ε + ς)) ^ 2

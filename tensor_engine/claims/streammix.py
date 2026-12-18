@@ -359,11 +359,11 @@ COLUMN_SUBSTOCHASTIC_TRANSPORT = Claim(
     terms=((("x", F(1)),),),
     lean_identity="""
 (∀ (n d : ℕ) (M : Fin n → Fin n → ℝ) (v : Fin n → Fin d → ℝ) (B : ℝ),
-    ∀ (hd_substochastic : ∀ j k, 0 ≤ M j k), ∀ (hd_substochastic : ∀ k, ∑ j, M j k ≤ 1), ∀ (hd_entry_envelope : 0 ≤ B),
+    ∀ (h_substochastic : ∀ j k, 0 ≤ M j k), ∀ (h_substochastic : ∀ k, ∑ j, M j k ≤ 1), ∀ (hd_entry_envelope : 0 ≤ B),
     ∀ (hd_entry_envelope : ∀ j r, |v j r| ≤ B),
     ∀ k r, |∑ j, M j k * v j r| ≤ B) ∧
   (∀ (n d : ℕ) (M : Fin n → Fin n → ℝ) (g : Fin n → Fin d → ℝ),
-    ∀ (hd_substochastic : ∀ j k, 0 ≤ M j k), ∀ (hd_substochastic : ∀ k, ∑ j, M j k ≤ 1),
+    ∀ (h_substochastic : ∀ j k, 0 ≤ M j k), ∀ (h_substochastic : ∀ k, ∑ j, M j k ≤ 1),
     ∀ r, ∑ j, |∑ k, M j k * g k r| ≤ ∑ k, |g k r|) ∧
   ∀ (n : ℕ) (P Q : Fin n → Fin n → ℝ) (a b : ℝ),
     ∀ (hd_column_mass : 0 ≤ a), ∀ (hd_column_mass : 0 ≤ b), (∀ i j, 0 ≤ P i j) → ∀ (hd_column_mass : ∀ j,
@@ -420,7 +420,7 @@ HYPER_DEPTH_SUM_COHERENT = Claim(
     lean_identity="""
 (∀ (L n d : ℕ) (s : ℝ) (M : ℕ → Fin n → Fin n → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ)
     (X Y : ℕ → Fin n → Fin d → ℝ),
-    ∀ (hd_substochastic : ∀ l j k, 0 ≤ M l j k), ∀ (hd_substochastic : ∀ l k, ∑ j, M l j k ≤ 1),
+    ∀ (h_substochastic : ∀ l j k, 0 ≤ M l j k), ∀ (h_substochastic : ∀ l k, ∑ j, M l j k ≤ 1),
     ∀ (hd_stream_trajectory : Y 0 = X 0),
     ∀ (hd_stream_trajectory : ∀ l, X (l + 1) = Ops.hyperUpdate s (X l) (M l) (c l) (b l)),
     ∀ (hd_stream_trajectory : ∀ l, Y (l + 1) = Ops.hyperUpdate 0 (Y l) (M l) (c l) (b l)),

@@ -881,9 +881,9 @@ GRAFT_NORM = Claim(
 _OWN_EIGENBASES = """∀ (m n : ℕ) (a : Fin (m + 1) → ℝ) (b : Fin (n + 1) → ℝ), a ≠ 0 → b ≠ 0 →
   ∀ (QL : Matrix (Fin (m + 1)) (Fin (m + 1)) ℝ) (QR : Matrix (Fin (n + 1)) (Fin (n + 1)) ℝ)
     (hd_orthogonal_basis : Matrix.transpose QL * QL = 1) (hd_orthogonal_basis : Matrix.transpose QR * QR = 1)
-    (hd_leading_vector : ∀ i, QL i 0 = a i / Real.sqrt (dotProduct a a))
-    (hd_leading_vector : ∀ j, QR j 0 = b j / Real.sqrt (dotProduct b b)),
-    ∀ (G : Matrix (Fin (m + 1)) (Fin (n + 1)) ℝ) (hd_outer_product : G = Matrix.vecMulVec a b),"""
+    (h_leading_vector : ∀ i, QL i 0 = a i / Real.sqrt (dotProduct a a))
+    (h_leading_vector : ∀ j, QR j 0 = b j / Real.sqrt (dotProduct b b)),
+    ∀ (G : Matrix (Fin (m + 1)) (Fin (n + 1)) ℝ) (h_outer_product : G = Matrix.vecMulVec a b),"""
 # its sign step rotated back is the unit rank-one (a / |a|)(b / |b|)^T
 _UNIT_RANK_ONE_STEP = """∀ i j, (QL
           * Matrix.of (fun k l => ((SignType.sign ((Matrix.transpose QL * G * QR) k l) : SignType) : ℝ))
@@ -981,7 +981,7 @@ ROTATED_RANK_ONE = Claim(
         * ∑ l, |Matrix.mulVec (Matrix.transpose QR) b l|)) ∧
 ∀ (m n : ℕ) (a : Fin (m + 1) → ℝ) (b : Fin n → ℝ), a ≠ 0 →
   ∀ QL : Matrix (Fin (m + 1)) (Fin (m + 1)) ℝ, ∀ (hd_orthogonal_basis : Matrix.transpose QL * QL = 1)
-    (hd_leading_vector : ∀ i, QL i 0 = a i / Real.sqrt (dotProduct a a)),
+    (h_leading_vector : ∀ i, QL i 0 = a i / Real.sqrt (dotProduct a a)),
     (∀ i j, (QL * Matrix.of (fun k l =>
           ((SignType.sign ((Matrix.transpose QL * Matrix.vecMulVec a b) k l) : SignType) : ℝ))) i j
         = a i / Real.sqrt (dotProduct a a) * ((SignType.sign (b j) : SignType) : ℝ)) ∧
@@ -1036,9 +1036,9 @@ ROTATED_DAMPING = Claim(
 (∀ (m n : ℕ) (a : Fin (m + 1) → ℝ) (b : Fin (n + 1) → ℝ), a ≠ 0 → b ≠ 0 → ∀ ε : ℝ, 0 < ε →
   ∀ (QL : Matrix (Fin (m + 1)) (Fin (m + 1)) ℝ) (QR : Matrix (Fin (n + 1)) (Fin (n + 1)) ℝ)
     (hd_orthogonal_basis : Matrix.transpose QL * QL = 1) (hd_orthogonal_basis : Matrix.transpose QR * QR = 1)
-    (hd_leading_vector : ∀ i, QL i 0 = a i / Real.sqrt (dotProduct a a))
-    (hd_leading_vector : ∀ j, QR j 0 = b j / Real.sqrt (dotProduct b b)),
-    ∀ (G : Matrix (Fin (m + 1)) (Fin (n + 1)) ℝ) (hd_outer_product : G = Matrix.vecMulVec a b),
+    (h_leading_vector : ∀ i, QL i 0 = a i / Real.sqrt (dotProduct a a))
+    (h_leading_vector : ∀ j, QR j 0 = b j / Real.sqrt (dotProduct b b)),
+    ∀ (G : Matrix (Fin (m + 1)) (Fin (n + 1)) ℝ) (h_outer_product : G = Matrix.vecMulVec a b),
       (∀ i j, (QL * Matrix.of (fun k l => (Matrix.transpose QL * G * QR) k l
             / (Real.sqrt ((Matrix.transpose QL * G * QR) k l ^ 2) + ε)) * Matrix.transpose QR) i j
         = Real.sqrt (dotProduct a a) * Real.sqrt (dotProduct b b)

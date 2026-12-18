@@ -87,7 +87,7 @@ ORTHOGONAL_FULL_RANK_RMS = Claim(
     bounds=Bounds.EXACT,
     lean_identity="""
 ∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ),
-  ∀ (hd_partial_isometry : Matrix.transpose U * U = 1), ∀ (hd_partial_isometry : Matrix.transpose V * V = 1),
+  ∀ (h_partial_isometry : Matrix.transpose U * U = 1), ∀ (h_partial_isometry : Matrix.transpose V * V = 1),
   ∀ (hr_at_least_one_term : 0 < m), ∀ (hr_at_least_one_term : 0 < n),
   (∑ i, ∑ j, (U * Matrix.transpose V) i j ^ 2) / (m * n) = {k_frobenius_per_rank} * r / (m * n) ∧
   (r = min m n → (∑ i, ∑ j, (U * Matrix.transpose V) i j ^ 2) / (m * n) =

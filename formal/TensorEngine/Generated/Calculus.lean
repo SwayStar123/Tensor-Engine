@@ -542,9 +542,9 @@ def rotated_rank_one_identity : Prop :=
   (∀ (m n : ℕ) (a : Fin (m + 1) → ℝ) (b : Fin (n + 1) → ℝ), a ≠ 0 → b ≠ 0 →
     ∀ (QL : Matrix (Fin (m + 1)) (Fin (m + 1)) ℝ) (QR : Matrix (Fin (n + 1)) (Fin (n + 1)) ℝ)
       (hd_orthogonal_basis : Matrix.transpose QL * QL = 1) (hd_orthogonal_basis : Matrix.transpose QR * QR = 1)
-      (hd_leading_vector : ∀ i, QL i 0 = a i / Real.sqrt (dotProduct a a))
-      (hd_leading_vector : ∀ j, QR j 0 = b j / Real.sqrt (dotProduct b b)),
-      ∀ (G : Matrix (Fin (m + 1)) (Fin (n + 1)) ℝ) (hd_outer_product : G = Matrix.vecMulVec a b),
+      (h_leading_vector : ∀ i, QL i 0 = a i / Real.sqrt (dotProduct a a))
+      (h_leading_vector : ∀ j, QR j 0 = b j / Real.sqrt (dotProduct b b)),
+      ∀ (G : Matrix (Fin (m + 1)) (Fin (n + 1)) ℝ) (h_outer_product : G = Matrix.vecMulVec a b),
         (∀ i j, (Matrix.transpose QL * G * QR) i j
             = if i = 0 ∧ j = 0 then Real.sqrt (dotProduct a a) * Real.sqrt (dotProduct b b) else 0) ∧
         (∀ i j, ((SignType.sign ((Matrix.transpose QL * G * QR) i j) : SignType) : ℝ)
@@ -589,7 +589,7 @@ def rotated_rank_one_identity : Prop :=
           * ∑ l, |Matrix.mulVec (Matrix.transpose QR) b l|)) ∧
   ∀ (m n : ℕ) (a : Fin (m + 1) → ℝ) (b : Fin n → ℝ), a ≠ 0 →
     ∀ QL : Matrix (Fin (m + 1)) (Fin (m + 1)) ℝ, ∀ (hd_orthogonal_basis : Matrix.transpose QL * QL = 1)
-      (hd_leading_vector : ∀ i, QL i 0 = a i / Real.sqrt (dotProduct a a)),
+      (h_leading_vector : ∀ i, QL i 0 = a i / Real.sqrt (dotProduct a a)),
       (∀ i j, (QL * Matrix.of (fun k l =>
             ((SignType.sign ((Matrix.transpose QL * Matrix.vecMulVec a b) k l) : SignType) : ℝ))) i j
           = a i / Real.sqrt (dotProduct a a) * ((SignType.sign (b j) : SignType) : ℝ)) ∧
@@ -602,9 +602,9 @@ def rotated_rank_one_own_eigenbasis_sign_step_is_unit_rank_one : Prop :=
   ∀ (m n : ℕ) (a : Fin (m + 1) → ℝ) (b : Fin (n + 1) → ℝ), a ≠ 0 → b ≠ 0 →
     ∀ (QL : Matrix (Fin (m + 1)) (Fin (m + 1)) ℝ) (QR : Matrix (Fin (n + 1)) (Fin (n + 1)) ℝ)
       (hd_orthogonal_basis : Matrix.transpose QL * QL = 1) (hd_orthogonal_basis : Matrix.transpose QR * QR = 1)
-      (hd_leading_vector : ∀ i, QL i 0 = a i / Real.sqrt (dotProduct a a))
-      (hd_leading_vector : ∀ j, QR j 0 = b j / Real.sqrt (dotProduct b b)),
-      ∀ (G : Matrix (Fin (m + 1)) (Fin (n + 1)) ℝ) (hd_outer_product : G = Matrix.vecMulVec a b),
+      (h_leading_vector : ∀ i, QL i 0 = a i / Real.sqrt (dotProduct a a))
+      (h_leading_vector : ∀ j, QR j 0 = b j / Real.sqrt (dotProduct b b)),
+      ∀ (G : Matrix (Fin (m + 1)) (Fin (n + 1)) ℝ) (h_outer_product : G = Matrix.vecMulVec a b),
         ∀ i j, (QL
             * Matrix.of (fun k l => ((SignType.sign ((Matrix.transpose QL * G * QR) k l) : SignType) : ℝ))
             * Matrix.transpose QR) i j
@@ -618,9 +618,9 @@ def rotated_damping_identity : Prop :=
   (∀ (m n : ℕ) (a : Fin (m + 1) → ℝ) (b : Fin (n + 1) → ℝ), a ≠ 0 → b ≠ 0 → ∀ ε : ℝ, 0 < ε →
     ∀ (QL : Matrix (Fin (m + 1)) (Fin (m + 1)) ℝ) (QR : Matrix (Fin (n + 1)) (Fin (n + 1)) ℝ)
       (hd_orthogonal_basis : Matrix.transpose QL * QL = 1) (hd_orthogonal_basis : Matrix.transpose QR * QR = 1)
-      (hd_leading_vector : ∀ i, QL i 0 = a i / Real.sqrt (dotProduct a a))
-      (hd_leading_vector : ∀ j, QR j 0 = b j / Real.sqrt (dotProduct b b)),
-      ∀ (G : Matrix (Fin (m + 1)) (Fin (n + 1)) ℝ) (hd_outer_product : G = Matrix.vecMulVec a b),
+      (h_leading_vector : ∀ i, QL i 0 = a i / Real.sqrt (dotProduct a a))
+      (h_leading_vector : ∀ j, QR j 0 = b j / Real.sqrt (dotProduct b b)),
+      ∀ (G : Matrix (Fin (m + 1)) (Fin (n + 1)) ℝ) (h_outer_product : G = Matrix.vecMulVec a b),
         (∀ i j, (QL * Matrix.of (fun k l => (Matrix.transpose QL * G * QR) k l
               / (Real.sqrt ((Matrix.transpose QL * G * QR) k l ^ 2) + ε)) * Matrix.transpose QR) i j
           = Real.sqrt (dotProduct a a) * Real.sqrt (dotProduct b b)
