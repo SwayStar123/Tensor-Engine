@@ -220,6 +220,8 @@ def _correlation(fn: str, input_rms: float, rho: float, derivative: bool) -> flo
             raise DerivationError(f"act_corr_map is undefined for {fn} at zero input RMS" if derivative else
                                   f"{fn}: the correlation is undefined at zero input RMS: both outputs are fn(0) = 0")
         return 1.0
+    if rho == 1:                                        # one input twice: E g(x)² / E g(x)², exactly
+        return 1.0
     if forms is None:
         return _certified_correlation(fn, r, rho, derivative)
     variance = r * r
