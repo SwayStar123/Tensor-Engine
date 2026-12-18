@@ -158,9 +158,10 @@ DUAL_STEP = Claim(
                "indices, a stack's members, a lookup's columns, whose ℓ1→RMS operator norm is the largest column's "
                "RMS) has its dual step block by block: for blocks of RMS→RMS shapes (m_b, n_b), the blockwise D_b "
                "lies in the max-norm ball, attains sum_b sqrt(m_b / n_b) sum_k s_bk and bounds <G, D'> for every D' "
-               "in it. That the engine's norm is such a max is structural: the blockwise form encodes it. "
-               "About the mathematical step; the executed `dual.Dual` reaches a matrix block's polar factor by Newton-Schulz (`spectral_entry_scale`'s band) and normalises vector "
-               "blocks exactly."),
+               "in it. That the engine's norm is such a max is a premise the Lean setting does not model: uses that "
+               "overlap (a tied lookup and head) are not independent blocks. About the mathematical step; the "
+               "executed `dual.Dual` reaches a matrix block's polar factor by Newton-Schulz "
+               "(`spectral_entry_scale`'s band) and normalises vector blocks exactly."),
     terms=((("fan_out", F(1, 2)), ("fan_in", F(-1, 2))),),
     lean_identity="""
 (∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ) (s : Fin r → ℝ),

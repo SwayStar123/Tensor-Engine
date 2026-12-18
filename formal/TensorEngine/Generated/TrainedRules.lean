@@ -37,7 +37,7 @@ def trained_gaussian_event_identity : Prop :=
     Used by: rules.propagation_gain: the exponent of a fixed init weight W acting on a change of its input, from the part of the change built through W^T (the engine derives its size, `provenance.derive_propagation`, `Assumptions.propagation`); `Linear.rule_set` and `ShortConv.rule_set` (delta).
     Read by (generated): rules.propagation_gain, primitives.linear.Linear.rule_set.delta, primitives.grouped.Grouped.rule_set.delta, primitives.depth_read.DepthRead.rule_set.delta, primitives.depth_read.DepthRead.rule_set.param_activation. -/
 def propagation_split_identity : Prop :=
-  ∀ {Ω : Type} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (m p : ℕ), 0 < m → 0 < p → ∀ (k : ℝ) (Z : Fin p → Fin m → Ω → ℝ) (b e : Fin m → Ω → ℝ),
     (∀ i j, Measurable (Z i j)) →
     iIndepFun (fun q : Fin p × Fin m => Z q.1 q.2) →
@@ -123,7 +123,7 @@ def trained_propagation_gain_identity : Prop :=
 /-- On a probability space and an event E: (1) if P(E) > 0 the conditional measure P(. | E) is a probability measure; (2) for measurable E, E[f | E] = E[1_E f] / P(E): a bound on the truncated expectation E[1_E f] <= B is a conditional bound B / P(E); (3) for f >= 0, E[1_E f] <= B and P(E^c) <= delta < 1 give E[f | E] <= B / (1 - delta); (4) (Markov with truncation) a quantity f that agrees with a nonnegative integrable g on E, with E[g] <= B (B > 0), has P(f >= t B) <= 1/t + P(E^c). So the conclusions hold with probability >= 1 - 1/t - P(E^c) on the unconditioned space.
     Used by: reading `rule_model_mlp2_trained_gaussian`'s bounds on the event E as conditional expectations and as in-probability bounds on the unconditioned space. -/
 def trained_conditioning_identity : Prop :=
-  ∀ {α : Type*} [MeasureSpace α] [IsProbabilityMeasure (volume : Measure α)] (E : Set α),
+  ∀ {α : Type*} [MeasureSpace α] [hd_probability_space : IsProbabilityMeasure (volume : Measure α)] (E : Set α),
     (volume E ≠ 0 → IsProbabilityMeasure (volume[|E] : Measure α)) ∧
     (MeasurableSet E → ∀ f : α → ℝ,
       ∫ ω, f ω ∂(volume[|E] : Measure α) = ((volume E).toReal)⁻¹ * ∫ ω, E.indicator f ω) ∧

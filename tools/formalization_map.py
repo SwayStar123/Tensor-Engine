@@ -1615,6 +1615,7 @@ def not_total(claim, statements) -> tuple[str, str] | None:
         if not conclusions:
             raise ValueError(f"{theorem}: the dump has no conclusion line (a stale dump)")
         for kind, _, _, text in hypotheses:
+            kind = "bundle" if kind == "inhabited" else kind.partition("@")[0]      # the new kinds map back to `bundle`
             if kind != "base" or theorem != claim.scaling_theorem:
                 return HYPOTHESIS_TEXT[kind], text
         for _, head, _ in conclusions:
@@ -1646,6 +1647,10 @@ REGULARITY_TAGS = {         # `hr_<key>`: key -> why every executed op meets it
 FACT_TAGS = {               # `hf_<key>`: key -> the function deciding it (`module.function`)
     "correlation_at_most_second_moment": "rules._effective_count",     # refuses K_eff < 1, i.e. c > v
 }
+DATA_TYPES = {              # a bundle's type head -> why it restricts nothing about the engine's inputs
+    "MeasureTheory.Measure": "universally bound: every measure is admissible; restrictions come as separate tagged hypotheses",
+    "MeasurableSpace": "universally bound: every sigma-algebra is admissible; restrictions come as separate tagged hypotheses",
+}
 TAG = re.compile(r"(hp|hd|hr|hf)_(.+)")
 LEDGER = ROOT / "tools" / "hypothesis_ledger.txt"
 
@@ -1669,6 +1674,12 @@ def side_premises(claim) -> dict[str, set[str]]:
     return {side: {tag_key(name) for name in names} for side, names in out.items()}
 
 
+def served_sides(claim, theorem: str) -> set[str]:
+    """The sides the credit rows listing a theorem cover (the claim's declared side when none does)."""
+    rows = [kind for kind, _, theorems in credit_rows(claim) if f"TensorEngine.{theorem}" in (t for t, _ in theorems)]
+    return {side for kind in rows or [credit_side(claim)] for side in COVERS[kind]}
+
+
 def leaf_sides(claim, theorem: str, conclusion: Conclusion) -> set[str]:
     """The sides a conclusion serves: its marked or head side, else lower for the claim's `lower` theorem, else the
     claim's declared side (exact or undeclared: both)."""
@@ -1688,8 +1699,10 @@ def read_ledger(path: Path = LEDGER) -> dict[str, int]:
 def check_hypotheses(statements, ledger: dict[str, int]) -> list[str]:
     """Each claim-theorem hypothesis (a `base` one of a scaling theorem aside) that maps to nothing: an unknown tag key,
     and a theorem whose untagged count differs from its ledger count; and each listed tag no hypothesis uses. An `hp_`
-    tag must name a premise stated at some read of every side its hypothesis guards (`side_premises`, `leaf_sides`)."""
-    out, seen, used = [], set(), set()
+    tag must name a premise stated at some read of every side its hypothesis guards (`side_premises`, `leaf_sides`);
+    a marked side must lie in the claim's declared one; a bundle of an `inhabited` index or a `DATA_TYPES` head needs
+    no tag."""
+    out, seen, used, data = [], set(), set(), set()
     for claim in CLAIMS.values():
         stated = side_premises(claim)
         tags = {"hp": stated["upper"] | stated["lower"], "hd": DEFINITION_TAGS.keys(),
@@ -1700,10 +1713,16 @@ def check_hypotheses(statements, ledger: dict[str, int]) -> list[str]:
                 out.append(f"{theorem}: not in the dump (a stale dump)")
                 continue
             untagged = []
+            allowed = served_sides(claim, theorem)
+            out += [f"{theorem}: conclusion {c.leaf} is marked {c.side}, outside the sides {sorted(allowed)} its credit "
+                    f"rows cover" for c in shape[1] if c.side in ("upper", "lower") and c.side not in allowed]
             for kind, binder, leaves, text in shape[0]:
-                if kind == "base" and theorem == claim.scaling_theorem:
+                head = kind.removeprefix("bundle@") if kind.startswith("bundle@") else None
+                if kind == "inhabited" or kind == "base" and theorem == claim.scaling_theorem:
                     continue
-                if (tag := TAG.fullmatch(binder)) is None:
+                if head in DATA_TYPES:
+                    data.add(head)
+                elif (tag := TAG.fullmatch(binder)) is None:
                     untagged.append(text)
                 elif tag[2] not in tags[tag[1]]:
                     where = "declared by the claim" if tag[1] == "hp" else "listed"
@@ -1713,7 +1732,7 @@ def check_hypotheses(statements, ledger: dict[str, int]) -> list[str]:
                     if tag[1] == "hp":      # a hypothesis in no conclusion's scope guards every leaf
                         guarded = set().union(*(leaf_sides(claim, theorem, c) for c in shape[1]
                                                 if c.leaf in leaves or not leaves))
-                        out += [f"{theorem}: `{binder}`: premise not stated on the {side} side it guards: {text}"
+                        out += [f"{theorem}: `{binder}`: premise at no read of the {side} side it guards: {text}"
                                 for side in sorted(guarded) if tag[2] not in stated[side]]
             allowed = ledger.get(theorem, 0)
             if len(untagged) > allowed:
@@ -1725,6 +1744,7 @@ def check_hypotheses(statements, ledger: dict[str, int]) -> list[str]:
     out += [f"{prefix}_{key}: listed, used by no hypothesis" for prefix, listed in
             (("hd", DEFINITION_TAGS), ("hr", REGULARITY_TAGS), ("hf", FACT_TAGS)) for key in listed
             if (prefix, key) not in used]
+    out += [f"{head}: listed data type, used by no bundle" for head in DATA_TYPES if head not in data]
     return out
 
 
