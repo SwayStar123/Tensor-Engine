@@ -69,6 +69,36 @@ def test_missing_core_does_not_drop_a_broadcast_flow(monkeypatch):
         copies.flows(graph)
 
 
+def test_missing_core_refuses_copies_it_cannot_track(monkeypatch):
+    """A join of one singleton makes copies with no broadcast, and an op keeps or drops an input's: without the core
+    both are unknown, not absent (`onset` refuses on copies)."""
+    graph = Graph()
+    s, members = graph.dim("s", base_size=1), graph.dim("members", base_size=4)
+    x = graph.input("x", s, encoding="dense")
+    joined = graph.concat([x] * 4, (members,), "copies").producer
+    scaled = graph.scale(joined.output, name="scaled").producer
+    rule = PRIMITIVES[joined.kind]
+    assert rule.copy_flow(joined, [frozenset()] * 4, True) == {0}
+    assert PRIMITIVES[scaled.kind].copy_flow(scaled, [frozenset({0})], True) == {0}
+    monkeypatch.setattr(core, "_LIB", None)
+    for op, ins in ((joined, [frozenset()] * 4), (scaled, [frozenset({0})])):
+        with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+            PRIMITIVES[op.kind].copy_flow(op, ins, True)
+
+
+def test_a_first_winner_is_not_read_one_slice_at_a_time():
+    """`diff`'s first eligible maximum makes equal entries a one-hot pullback: along its labels the slices are not
+    copies; along another label it acts slice by slice."""
+    from tensor_engine.defn import copy, term
+    graph = Graph()
+    n, d = graph.dim("n", base_size=3), graph.dim("d", width=1)
+    op = graph.scale(graph.input("x", (n, d), encoding="dense"), name="y").producer
+    ln, ld = term.features(op.inputs[0].dims)
+    x = term.Input((ln, ld), 0)
+    along, off = copy.support(op, term.co("winner", x, x, attr=(ln,)), (ln, ld), (frozenset({0, 1}),), True)
+    assert copy.UNKNOWN in along and not off
+
+
 def test_feature_reduction_annihilates_centered_gradient_in_derive_for(monkeypatch):
     graph = Graph()
     copies_dim, features = graph.dim("n"), graph.dim("d", width=1)

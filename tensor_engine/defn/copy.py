@@ -132,6 +132,8 @@ def support(op, out, labels, copies=(), shared=False, axis=None):
             return apply(((t.arg, lab), (t.first, lab)))
         if isinstance(t, term.Sel) and lab == t.along:
             return "?"
+        if isinstance(t, term.Co) and isinstance(t.attr, tuple) and lab in t.attr:
+            return "?"          # reads along its labels (a first eligible winner), not one slice at a time
         if isinstance(t, term.Ein) and copies and len(t.args) == 2 and len(over := contractions.summed(t)) == 1:
             from ..primitives import of
             for w, v in (t.args, t.args[::-1]):
@@ -153,17 +155,26 @@ def support(op, out, labels, copies=(), shared=False, axis=None):
 def flow(op, defn, copies, shared):
     if defn is None or not op.output.dims:
         return frozenset()
-    if not core.available():
-        broadcasts(op, defn)    # refuse if we would silently lose a copy source
-        return frozenset()
     out = defn.out
     if not any(copies) and not isinstance(out, term.Move):
+        return frozenset()
+    if not core.available():
+        # Unknown is not absent: `onset` refuses on copies, the deviation flow drops them.
+        if any(copies) or not _views_input(out):
+            raise DerivationError(f"{op.output.name}: {core.UNAVAILABLE.name}: cannot track copies")
         return frozenset()
     if any(l.sort == term.STORAGE for l in out.labels):
         return frozenset()
     labels = tuple(feature_labels(op.output, out.labels))
     deps = support(op, out, labels, tuple(copies), shared)
     return frozenset(k for k, s in enumerate(deps) if not s)
+
+
+def _views_input(t):
+    """A view of one term input that neither broadcasts nor joins: it makes no copies its input lacks."""
+    while isinstance(t, term.Move) and len(t.args) == 1 and not isinstance(t.ix, (term.Bc, term.Cat)):
+        t, = t.args
+    return isinstance(t, term.Input)
 
 
 def alike(op, defn, axis):
