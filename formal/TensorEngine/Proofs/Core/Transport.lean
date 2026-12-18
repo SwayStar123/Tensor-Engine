@@ -5,7 +5,7 @@ import Mathlib.Logic.Equiv.Basic
 
 namespace TensorEngine.Core.Transport
 
-variable {X Y Z V : Type}
+variable {X Y Z : Type}
 
 /-- Every source coordinate has the same nonempty fibre: the extra digits of the copies. -/
 def Uniform (f : X → Y) : Prop :=
@@ -20,38 +20,85 @@ theorem uniform_comp {f : X → Y} {g : Y → Z} (hf : Uniform f) (hg : Uniform 
   change (d (e x).1).1 = g (f x)
   rw [hd, he]
 
-/-- Output-to-source path, with actual values at both ends. Stops cut the transpose but
-    preserve the value. Adding a fixed offset preserves the differential but not the value. -/
-inductive Path : {A B : Type} → List Step → (A → B) → (A → V) → (B → V) → Bool → Prop
-  | nil {X : Type} (v : X → V) : Path [] id v v true
-  | cons {X Y Z : Type} {s : Step} {ss : List Step} {v : X → V} {w : Y → V} {u : Z → V}
-      {f : X → Y} {g : Y → Z} {live : Bool}
-      (fibres : Uniform f) (once : s ≠ .copy → Function.Bijective f)
-      (value : s ≠ .offset → ∀ x, v x = w (f x)) (tail : Path ss g w u live) :
-      Path (s :: ss) (g ∘ f) v u (decide (s ≠ .stop) && live)
+/-- Kernel denotation of a local entry along a storage bijection. A Fold at the root
+    executes its step once (defn.run); its accumulated stream is NOT a layout alias. -/
+def entry (s : Step) (offset x : Int) : Int :=
+  match s with
+  | .offset => x + offset
+  | _ => x
 
-theorem analyse_sound {ss : List Step} {v : X → V} {u : Y → V} {f : X → Y} {live : Bool}
-    (path : Path ss f v u live) :
-    Uniform f ∧ ((analyse ss).unchanged → ∀ x, v x = u (f x)) ∧
-    ((analyse ss).single → Function.Bijective f) ∧ (analyse ss).active = live := by
+def transpose (s : Step) (x : Int) : Int :=
+  match s with
+  | .stop => 0
+  | _ => x
+
+/-- An executed chain and its VJP. A radix, singleton insertion/removal or roll supplies
+    the executed reindexing at a valid shape. A broadcast replicates, its VJP sums.
+    Coordinates can have any type; Int is the additive scalar model (no floating rounding). -/
+inductive Path : {A B : Type} → List Step → (A → B) →
+    ((B → Int) → A → Int) → ((A → Int) → B → Int) → Prop
+  | nil {A : Type} : Path (A := A) [] id id id
+  | bij {A B C : Type} {ss : List Step} {g : B → C} {run back}
+      (s : Step) (valid : s ≠ .bc) (e : A ≃ B) (c : A → Int) (tail : Path ss g run back) :
+      Path (s :: ss) (g ∘ e) (fun u i => entry s (c i) (run u (e i)))
+        (fun v => back (fun j => transpose s (v (e.symm j))))
+  | copies {A B C : Type} {ss : List Step} {g : B → C} {run back}
+      (n : Nat) (e : A ≃ B × Fin (n+1)) (tail : Path ss g run back) :
+      Path (.bc :: ss) (fun i => g (e i).1) (fun u i => run u (e i).1)
+        (fun v => back (fun j => ((List.finRange (n+1)).map fun k => v (e.symm (j,k))).sum))
+
+/-- The three quantities consumed by the frontend: entries themselves, finite changes
+    between any two inputs (even across a stop), and the actual backpropagated gradient. -/
+theorem analyse_sound {ss : List Step} {f : X → Y} {run back} (path : Path ss f run back) :
+    Uniform f ∧ ((analyse ss).unchanged → ∀ u i, run u i = u (f i)) ∧
+    (∀ u v i, run u i - run v i = u (f i) - v (f i)) ∧
+    ((analyse ss).single → Function.Bijective f) ∧
+    ((analyse ss).active && (analyse ss).single → ∀ v i, back v (f i) = v i) := by
   induction path with
   | nil =>
-    exact ⟨⟨PUnit, ⟨PUnit.unit⟩, (Equiv.prodPUnit _).symm, fun _ => rfl⟩, fun _ _ => rfl,
-      fun _ => Function.bijective_id, rfl⟩
-  | cons fibres once value _ ih =>
-    refine ⟨uniform_comp fibres ih.1, ?_, ?_, ?_⟩
+    exact ⟨⟨PUnit, ⟨PUnit.unit⟩, (Equiv.prodPUnit _).symm, fun _ => rfl⟩,
+      fun _ _ _ => rfl, fun _ _ _ => rfl, fun _ => Function.bijective_id, fun _ _ _ => rfl⟩
+  | bij s _ e c _ ih =>
+    obtain ⟨hu, hf, hd, hb, hg⟩ := ih
+    refine ⟨uniform_comp ⟨PUnit, ⟨PUnit.unit⟩, e.trans (Equiv.prodPUnit _).symm, fun _ => rfl⟩ hu,
+      ?_, ?_, ?_, ?_⟩
     · simp only [analyse, Bool.and_eq_true, decide_eq_true_eq]
-      exact fun h x => (value h.1 x).trans (ih.2.1 h.2 _)
-    · simp only [analyse, Bool.and_eq_true, decide_eq_true_eq]
-      exact fun h => (ih.2.2.1 h.2).comp (once h.1)
-    · simp only [analyse, ih.2.2.2]
+      intro h u i
+      rw [hf h.2]
+      cases s <;> first | rfl | exact absurd rfl h.1
+    · intro u v i
+      rw [Function.comp_apply, ← hd]
+      cases s <;> simp [entry]
+      omega
+    · simp only [analyse, Bool.and_eq_true]
+      exact fun h => (hb h.2).comp e.bijective
+    · simp only [analyse, Bool.and_eq_true, decide_eq_true_eq] at hg ⊢
+      intro h v i
+      rw [Function.comp_apply, hg ⟨h.1.2, h.2.2⟩, e.symm_apply_apply]
+      cases s <;> first | rfl | exact absurd rfl h.1.1
+  | copies n e _ ih =>
+    refine ⟨uniform_comp (f := fun i => (e i).1) ⟨Fin (n+1), inferInstance, e, fun _ => rfl⟩ ih.1,
+      ?_, fun u v i => ih.2.2.1 u v _, ?_, ?_⟩
+    · simp only [analyse, Bool.and_eq_true]
+      exact fun h u i => ih.2.1 h.2 u _
+    · simp [analyse]
+    · simp [analyse]
 
-/-- A concatenation addresses exactly one part at a coordinate (the outer tag of the
-    disjoint union). Different operands cannot contribute there, even if they alias. -/
+/-- The Cat coordinate space is the disjoint sum of the parts. Inside a part a
+    broadcast may send many output coordinates to the same source coordinate. -/
+def cat {n : Nat} {P : Fin n → Type} (parts : List Nat) (read : (i : Fin n) → P i → X)
+    (u : Nat → X → Int) (o : Σ i, P i) : Int :=
+  u (parts[o.1.val]?.getD n) (read o.1 o.2)
+
+/-- The change on an operand survives verbatim on its part, independent of all
+    other operands' changes. In particular a repeated source cannot cancel across slots. -/
 theorem separate_sound {n : Nat} {parts : List Nat} (h : separate n parts)
-    (part : Fin n) : parts[part.val]? = some part.val := by
+    {P : Fin n → Type} (read : (i : Fin n) → P i → X) (u v : Nat → X → Int)
+    (i : Fin n) (x : P i) :
+    cat parts read u ⟨i,x⟩ - cat parts read v ⟨i,x⟩ =
+      u i.val (read i x) - v i.val (read i x) := by
   simp only [separate, decide_eq_true_eq] at h
-  simp [h, part.isLt]
+  simp [cat, h, i.isLt]
 
 /-- Each position coordinate read by a held map has its original storage slot, in both
     directions. The encoder omits singleton positions and supplies the radix renamings. -/

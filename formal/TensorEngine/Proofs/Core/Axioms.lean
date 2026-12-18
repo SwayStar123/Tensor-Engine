@@ -1,5 +1,6 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
+import TensorEngine.Proofs.Core.AxisImage
 import TensorEngine.Proofs.Core.Box
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Gradient
@@ -39,6 +40,8 @@ import TensorEngine.Proofs.Core.Witness
 
 namespace TensorEngine.Core
 
+#print axioms AxisImage.slots_sound
+#print axioms AxisImage.regroup_sound
 #print axioms Transport.analyse_sound
 #print axioms Transport.separate_sound
 #print axioms Transport.fixes_sound

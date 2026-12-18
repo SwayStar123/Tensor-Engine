@@ -159,3 +159,77 @@ def test_equal_length_position_and_feature_axes_are_not_interchangeable():
         diff = g.add(x, g.scale(y, factor=ONE, base_factor=-1))
         value = of(y.producer).run(y.producer, [data], None, SimpleNamespace(size=lambda dim: dim.extent))
         assert identically_zero(diff) == torch.equal(data, value)
+
+
+def test_missing_core_keeps_stream_obligations_but_never_certifies_an_exact_view(monkeypatch):
+    from tensor_engine import coordinates, core, roles
+    from tensor_engine.exponents import Mono
+    from tensor_engine.graph import Graph
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "embed")
+    depth = Mono.of(depth=1)
+    h = g.stream(x, "stream", depth)
+    norm = g.norm(h, "ln", kind="layer")
+    mapped = g.stream_map(h, norm, "map")
+    g.loss(g.linear(mapped, g.dim("out"), "head"))
+    view = g.reshape(x, (d,), "view").producer
+    stack = g.depth_stack(x, "stack", depth)
+    aliases = [h, stack, g.stop_gradient(x), g.act(x, "identity", name="identity")]
+    monkeypatch.setattr(core, "_LIB", None)
+    for t in aliases:
+        assert of(t.producer).value_preserving_inputs(t.producer) == (0,)
+    assert of(mapped.producer).value_preserving_inputs(mapped.producer) == (1,)
+    assert roles.map_refusal(g, mapped.producer, frozenset()) == "its stream's block has no residual update"
+    assert roles.stream_maps(g)[id(norm.producer)] == depth
+    assert of(view).held_coordinates(view, coordinates.source(x.name, x.dims)) is None
+    assert of(view).exact_quantities(view) == ()
+
+
+def test_radix_frame_requires_matching_counts_and_the_compiled_coordinate_witness(monkeypatch):
+    from tensor_engine import core
+    from tensor_engine.graph import Graph
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("d", base_size=6)
+    x = g.input("x", d, encoding="dense")
+    a = g.dim("a", base_size=2)
+    ys = [g.reshape(x, (a, g.dim(name, base_size=n)), name).producer for name, n in (("good", 3), ("bad", 4))]
+    read = lineage.source("b", x.dims)
+    good, bad = ys
+    assert _piece(of(good).lineage(good, [read], None)).own
+    assert not _piece(of(bad).lineage(bad, [read], None)).own
+    monkeypatch.setattr(core, "_LIB", None)
+    assert not _piece(of(good).lineage(good, [read], None)).own
+
+
+def test_transport_differential_distinguishes_stop_copy_and_stream_step():
+    from types import SimpleNamespace
+
+    import torch
+
+    from tensor_engine.exponents import Mono
+    from tensor_engine.graph import Graph
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    data = torch.arange(4., requires_grad=True).reshape(1, 2, 2)
+    ctx = SimpleNamespace(size=lambda dim: dim.extent)
+    stopped = g.stop_gradient(x).producer
+    assert not of(stopped).run(stopped, [data], None, ctx).requires_grad
+    assert of(stopped).exact_quantities(stopped) == ("forward", "delta")
+    repeated = g.expand(x, (g.dim("wide", base_size=4),), "repeat", new=()).producer
+    value = of(repeated).run(repeated, [data], None, ctx)
+    grad, = torch.autograd.grad(value.sum(), data)
+    assert torch.equal(grad, torch.full_like(data, 2))
+    assert of(repeated).exact_quantities(repeated) == ("forward", "delta")
+    start = g.stream(x, "start", Mono.of(depth=1)).producer
+    assert of(start).exact_quantities(start) == ()
+    joined = g.concat([x, x], (g.dims["wide"],), "cat").producer
+    assert of(joined).joins_operands(joined)
+    assert torch.equal(of(joined).run(joined, [data, -data], None, ctx), torch.cat([data, -data], -1))

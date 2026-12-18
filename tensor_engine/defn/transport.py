@@ -20,8 +20,6 @@ class Image:
         return (self.source.index,) if self.unchanged and self.single else ()
 
     def exact(self):
-        if self.source.index != 0:
-            return ()
         return (("forward",) if self.unchanged else ()) + (("grad",) if self.transpose else ()) + ("delta",)
 
 
@@ -31,9 +29,9 @@ def _query(steps):
 
 
 @fact
-def image(defn):
+def _path(defn):
     """Encode local maps with a uniform inverse multiplicity. Selections, windows and fills lack that contract."""
-    if defn is None or not core.available():
+    if defn is None:
         return None
     t = defn.out
     steps = []
@@ -41,8 +39,10 @@ def image(defn):
         match t:
             case term.Stop(arg=x):
                 step = "stop"
-            case term.Fold(step=x):
-                step = "fold"
+            case term.Fold(step=x, stream=start) if t is defn.out and x is start and t.labels == x.labels:
+                step = "start"
+            case term.Fold(step=term.Input() as x, stream=term.Input()) if t is defn.out and t.labels == x.labels:
+                step = "replace"
             case term.Co(args=(x,)) if (t.labels == x.labels and (act := structure.activation(t))
                                         and act.preserves_values):
                 step = "identity"
@@ -60,7 +60,27 @@ def image(defn):
                 return None
         steps.append(step)
         t = x
-    return Image(t, *_query(tuple(steps)))
+    return t, tuple(steps)
+
+
+def image(defn):
+    if not core.available() or (path := _path(defn)) is None:
+        return None
+    source, steps = path
+    return Image(source, *_query(steps))
+
+
+def values(defn):
+    # This walk is used to *find* obligations (e.g. depth of mapped streams), not just discharge them.
+    # Without Lean retain the literal aliases in the kernel syntax, never a gradient or cancellation fact.
+    if not core.available():
+        path = _path(defn)
+        if path is None:
+            return ()
+        source, steps = path
+        return (source.index,) if not {"offset", "bc"}.intersection(steps) else ()
+    view = image(defn)
+    return () if view is None else view.values()
 
 
 def positions(t):
@@ -103,7 +123,7 @@ def held_coordinates(op, defn, held):
     if any(l.sort == term.STORAGE for l in source.labels) or not _same_positions(source, out):
         return None
     x, y = op.inputs[source.index], op.output
-    digits = dict(zip(feature_labels(x, source.labels), held, strict=True))
+    held_by_label = dict(zip(feature_labels(x, source.labels), held, strict=True))
     for node in term.walk(out):
         if not isinstance(node, term.Move) or not isinstance(ix := node.ix, term.Radix):
             continue
@@ -112,16 +132,16 @@ def held_coordinates(op, defn, held):
         # The instruction supplies both digit orders; matching shapes alone say nothing.
         if not all(l.sort == term.FEATURE for l in (*ix.axes, *ix.outs)):
             return None
-        old = tuple(digits[l] for l in _digits(ix.axes))
-        new = _digits(ix.outs)
+        old = tuple(held_by_label[l] for l in digits(ix.axes))
+        new = digits(ix.outs)
         grouped = coordinates.regrouped(old, 0, 0, tuple(l.dim for l in new))
         if grouped is None:
             return None
-        digits.update(zip(new, grouped, strict=True))
-    return tuple(digits[l] for l in feature_labels(y, out.labels))
+        held_by_label.update(zip(new, grouped, strict=True))
+    return tuple(held_by_label[l] for l in feature_labels(y, out.labels))
 
 
-def _digits(labels):
+def digits(labels):
     return tuple(d for l in labels for d in l.packed or (l,))
 
 
@@ -130,14 +150,14 @@ def parts(defn):
     """The operand in each disjoint Cat part, including a broadcast over leading axes."""
     if defn is None or not isinstance(out := defn.out, term.Move) or not isinstance(out.ix, term.Cat):
         return ()
-    result = []
-    for arg in out.args:
-        while isinstance(arg, term.Move) and isinstance(arg.ix, (term.Mod, term.Bc, term.Drop)):
-            arg, = arg.args
-        if not isinstance(arg, term.Input):
-            return ()
-        result.append(arg.index)
-    return tuple(result)
+    owners = {}
+    for node in term.walk(out):
+        if isinstance(node, term.Input):
+            owners[node] = node.index
+        elif (isinstance(node, term.Move) and isinstance(node.ix, (term.Mod, term.Bc, term.Drop))
+              and len(node.args) == 1 and node.args[0] in owners):
+            owners[node] = owners[node.args[0]]
+    return tuple(owners[a] for a in out.args) if all(a in owners for a in out.args) else ()
 
 
 @lru_cache(maxsize=128)

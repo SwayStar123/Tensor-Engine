@@ -888,9 +888,8 @@ class Primitive:
     def value_preserving_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs whose values this op returns unchanged, for following structural facts upstream.
         Top: no input's values are read through the op."""
-        from ..defn.transport import image
-        view = image(term_for(self, op))
-        return () if view is None else view.values()
+        from ..defn.transport import values
+        return values(term_for(self, op))
 
     def fact_producers(self, op: Op, assumptions: Assumptions) -> frozenset[Op]:
         """The producers whose executed values the op's forward sums and issues read through value facts, as those
@@ -1234,7 +1233,12 @@ class Primitive:
         (a layout step the frontend measures through that node); default: none.
         Top: the frontend measures nothing through the input node."""
         from ..defn.transport import image
-        view = image(term_for(self, op))
+        from ..defn.term import Fold
+        defn = term_for(self, op)
+        # A step's value does not identify a whole stream's changes or transpose.
+        if len(op.inputs) != 1 or defn is None or isinstance(defn.out, Fold):
+            return ()
+        view = image(defn)
         return () if view is None else view.exact()
 
     def repeats(self, op: Op, i: int, k: int) -> tuple[int, ...]:

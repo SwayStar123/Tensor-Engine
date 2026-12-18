@@ -34,7 +34,7 @@ def layout_map(op, defn, layout):
         image = output_layout(op, defn, layouts)
         if image is not None:
             return image
-        if structure.matrix(defn.out) is not None:
+        if op.param is not None and structure.parameter(defn.out).matrix:
             return None
     positions = position_map(op)
     return layout if (positions.gathers or positions.keeps) and all(x == layout for x in layouts) else None
@@ -108,7 +108,7 @@ def _contract(op, defn: term.Defn, layout):
     if layout is None:
         return None
     nodes = term.walk(defn.out)
-    if structure.matrix(defn.out) is not None:
+    if op.param is not None and structure.parameter(defn.out).matrix:
         return _projection(op, defn.out, layout)
     if not any(map(contractions.contracts, nodes)) or any(isinstance(t, term.Move) and not isinstance(t.ix, term.Bc)
                                              for t in nodes):

@@ -3,7 +3,7 @@
 namespace TensorEngine.Core.Transport
 
 inductive Step
-  | view | copy | offset | stop
+  | radix | drop | unit | identity | roll | start | replace | bc | offset | stop
   deriving DecidableEq
 
 structure Facts where
@@ -15,11 +15,17 @@ def analyse : List Step → Facts
   | [] => ⟨true, true, true⟩
   | s :: ss =>
     let r := analyse ss
-    ⟨decide (s ≠ .offset) && r.unchanged, decide (s ≠ .copy) && r.single, decide (s ≠ .stop) && r.active⟩
+    ⟨decide (s ≠ .offset) && r.unchanged, decide (s ≠ .bc) && r.single, decide (s ≠ .stop) && r.active⟩
 
 def parse : String → Except String Step
-  | "radix" | "drop" | "unit" | "identity" | "fold" | "roll" => pure .view
-  | "bc" => pure .copy
+  | "radix" => pure .radix
+  | "drop" => pure .drop
+  | "unit" => pure .unit
+  | "identity" => pure .identity
+  | "roll" => pure .roll
+  | "start" => pure .start
+  | "replace" => pure .replace
+  | "bc" => pure .bc
   | "offset" => pure .offset
   | "stop" => pure .stop
   | s => throw s!"unknown transport {s}"
