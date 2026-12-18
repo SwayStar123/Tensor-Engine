@@ -91,10 +91,11 @@ TRANSPOSE_SANDWICH_LIMIT = Claim(
     evaluator=_sandwich,
     lean_identity="""
 ∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) (ρ : C → ℝ) {T : ℕ} {L : ℝ} {p : ℕ},
-  VardimReal.PLProgram S T L p → (∀ c, 0 < ρ c) → ∀ {k : ℕ} (hk : k < T), S.tr k = true →
+  VardimReal.PLProgram S T L p → (∀ c, 0 < ρ c) →
+  ∀ {k : ℕ} (hd_program_index : k < T), ∀ (hd_transposed_use : S.tr k = true),
   (∀ i j, i < j → j < k → S.mat i = S.mat k → S.mat j = S.mat k → S.tr i = true → S.tr j = true) →
   (∃ (d : ℕ) (ξ dir : Fin d → Lp ℝ 2 (TransposeBounds.hatLaw S ρ T)) (Z H X : Lp ℝ 2 (TransposeBounds.hatLaw S ρ T)),
-    Z =ᵐ[TransposeBounds.hatLaw S ρ T] (fun ω => S.realRow ρ T (S.outputClass k) ω ⟨k, hk⟩) ∧
+    Z =ᵐ[TransposeBounds.hatLaw S ρ T] (fun ω => S.realRow ρ T (S.outputClass k) ω ⟨k, hd_program_index⟩) ∧
     H =ᵐ[TransposeBounds.hatLaw S ρ T] (fun ω => VardimReal.padHats ω k) ∧
     X =ᵐ[TransposeBounds.hatLaw S ρ T] (fun ω => S.rowInput (S.realRow ρ T (S.inputClass k) ω) k) ∧
     Submodule.span ℝ (Set.range ξ) = Submodule.span ℝ {F : Lp ℝ 2 (TransposeBounds.hatLaw S ρ T) |
@@ -106,33 +107,33 @@ TRANSPOSE_SANDWICH_LIMIT = Claim(
     Orthonormal ℝ ξ ∧ Orthonormal ℝ dir ∧ (∀ t, inner ℝ H (dir t) = 0) ∧
     ‖H‖ ^ 2 = S.hatScale ρ k * ‖X‖ ^ 2 ∧
     Z = H + S.hatScale ρ k • ∑ t, inner ℝ (ξ t) X • dir t ∧
-    S.realLimit ρ (S.outputClass k) (fun u => u ⟨k, hk⟩ ^ 2) =
+    S.realLimit ρ (S.outputClass k) (fun u => u ⟨k, hd_program_index⟩ ^ 2) =
       S.hatScale ρ k * S.realLimit ρ (S.inputClass k) (fun u : Fin T → ℝ => S.rowInput u k ^ 2) +
         S.hatScale ρ k ^ 2 * ∑ t, inner ℝ (ξ t) X ^ 2 ∧
     S.hatScale ρ k * S.realLimit ρ (S.inputClass k) (fun u : Fin T → ℝ => S.rowInput u k ^ 2) ≤
-      S.realLimit ρ (S.outputClass k) (fun u => u ⟨k, hk⟩ ^ 2) ∧
-    S.realLimit ρ (S.outputClass k) (fun u => u ⟨k, hk⟩ ^ 2) ≤
+      S.realLimit ρ (S.outputClass k) (fun u => u ⟨k, hd_program_index⟩ ^ 2) ∧
+    S.realLimit ρ (S.outputClass k) (fun u => u ⟨k, hd_program_index⟩ ^ 2) ≤
       S.hatScale ρ k * (1 + S.hatScale ρ k) *
         S.realLimit ρ (S.inputClass k) (fun u : Fin T → ℝ => S.rowInput u k ^ 2)) ∧
   ∀ [Fintype C] (n : ℕ → C → ℕ), (∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) →
     Programs.CvP (fun m => VardimReal.law S (n m))
       (fun m W => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) (S.outputClass k)
-        fun u => u ⟨k, hk⟩ ^ 2)
-      (S.realLimit ρ (S.outputClass k) (fun u => u ⟨k, hk⟩ ^ 2)) ∧
+        fun u => u ⟨k, hd_program_index⟩ ^ 2)
+      (S.realLimit ρ (S.outputClass k) (fun u => u ⟨k, hd_program_index⟩ ^ 2)) ∧
     Programs.CvP (fun m => VardimReal.law S (n m))
       (fun m W => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) (S.inputClass k)
         fun u : Fin T → ℝ => S.rowInput u k ^ 2)
       (S.realLimit ρ (S.inputClass k) (fun u : Fin T → ℝ => S.rowInput u k ^ 2)) ∧
-    ∀ ε > 0, Tendsto (fun m => VardimReal.law S (n m) {W |
+    ∀ (ε : ℝ) (hd_positive_tolerance : ε > 0), Tendsto (fun m => VardimReal.law S (n m) {W |
       VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) (S.outputClass k)
-          (fun u => u ⟨k, hk⟩ ^ 2) <
+          (fun u => u ⟨k, hd_program_index⟩ ^ 2) <
         S.hatScale ρ k * VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) (S.inputClass k)
           (fun u : Fin T → ℝ => S.rowInput u k ^ 2) - ε ∨
       S.hatScale ρ k * (1 + S.hatScale ρ k) *
           VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) (S.inputClass k)
             (fun u : Fin T → ℝ => S.rowInput u k ^ 2) + ε <
         VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) (S.outputClass k)
-          (fun u => u ⟨k, hk⟩ ^ 2)}) atTop (𝓝 0)
+          (fun u => u ⟨k, hd_program_index⟩ ^ 2)}) atTop (𝓝 0)
 """,
 )
 
@@ -205,8 +206,8 @@ TRANSPOSE_EVENT_PROGRAM = Claim(
 (∀ {m d N : ℕ} (W : Fin N → Fin N → ℝ) (δ : Fin m → ℝ),
   Ops.linearT (1 / Real.sqrt d) (TransposeBounds.topBlk m d W) δ =
     Real.sqrt (N / d) • TransposeBounds.topV d (Ops.linearT (1 / Real.sqrt N) W (TransposeBounds.padV N δ))) ∧
-∀ {M N K : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : Programs.GenX.InMap), Programs.GenX.Meas X →
-  ∀ (Wc : Finset (Fin M)) (m d : Fin M → ℕ), (∀ w ∈ Wc, m w ≤ N ∧ d w ≤ N) →
+∀ {M N K : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : Programs.GenX.InMap), ∀ (hr_measurable : Programs.GenX.Meas X),
+  ∀ (Wc : Finset (Fin M)) (m d : Fin M → ℕ), ∀ (hd_submatrix_dimensions : ∀ w ∈ Wc, m w ≤ N ∧ d w ≤ N),
   (∀ w ∈ Wc, TransposeBounds.Ordered mat tr w K) →
   (∀ w ∈ Wc, ∀ G : Fin N → Fin K → ℝ, ∀ t < K, mat t = w → tr t = false →
     ∀ i : Fin N, d w ≤ (i : ℕ) → Programs.GenX.xin X G t i = 0) →
@@ -315,9 +316,11 @@ _PER_TOKEN_SET = """{p | ∃ q, ¬ ((1 - EPS) * N_IN * ∑ i, F q (fun i => ∑ 
     ∑ j, (∑ i, p.1 i j * F q (fun i => ∑ j, p.1 i j * h q p.2 j) p.2 i) ^ 2
       ≤ (1 + EPS + (1 + EPS) * (n_out / N_IN)) * N_IN * ∑ i, F q (fun i => ∑ j, p.1 i j * h q p.2 j) p.2 i ^ 2)}"""
 
-_PER_TOKEN_BAND = """(∀ {n_out n_in Q : ℕ} {Θ : Type} [MeasurableSpace Θ] (ν : Measure Θ) [IsProbabilityMeasure ν]
-  (h : Fin Q → Θ → Fin n_in → ℝ), (∀ q, Measurable (h q)) → ∀ (F : Fin Q → (Fin n_out → ℝ) → Θ → Fin n_out → ℝ),
-  (∀ q, Measurable (Function.uncurry (F q))) → ∀ {u ε : ℝ}, 0 ≤ u →
+_PER_TOKEN_BAND = """(∀ {n_out n_in Q : ℕ} {Θ : Type} [MeasurableSpace Θ]
+  (ν : Measure Θ) [hd_probability_space : IsProbabilityMeasure ν]
+  (h : Fin Q → Θ → Fin n_in → ℝ), ∀ (hr_measurable : ∀ q, Measurable (h q)),
+  ∀ (F : Fin Q → (Fin n_out → ℝ) → Θ → Fin n_out → ℝ),
+  ∀ (hr_measurable : ∀ q, Measurable (Function.uncurry (F q))), ∀ {u ε : ℝ}, ∀ (hf_token_tail_parameter : 0 ≤ u),
   (1 - ε) * n_in ≤ ((n_in : ℝ) - 1) - 2 * √(((n_in : ℝ) - 1) * u) →
   ((n_in : ℝ) - 1) + 2 * √(((n_in : ℝ) - 1) * u) + 2 * u ≤ (1 + ε) * n_in →
   (n_out : ℝ) + 2 * √(n_out * u) + 2 * u ≤ (1 + ε) * n_out →
@@ -362,10 +365,11 @@ PER_TOKEN_STEP0_BACKWARD = Claim(
     facts={"any_token_count": _PER_TOKEN_BAND},
     bounds=Bounds.EXACT,
     lean_identity="\n" + _PER_TOKEN_BAND + """ ∧
-∀ {n_out : ℕ}, 4096 ≤ n_out → ∀ {Θ : Type} [MeasurableSpace Θ] (ν : Measure Θ) [IsProbabilityMeasure ν]
-  (h : Fin (2 ^ 18) → Θ → Fin 4096 → ℝ), (∀ q, Measurable (h q)) →
+∀ {n_out : ℕ}, 4096 ≤ n_out → ∀ {Θ : Type} [MeasurableSpace Θ]
+  (ν : Measure Θ) [hd_probability_space : IsProbabilityMeasure ν]
+  (h : Fin (2 ^ 18) → Θ → Fin 4096 → ℝ), ∀ (hr_measurable : ∀ q, Measurable (h q)),
   ∀ (F : Fin (2 ^ 18) → (Fin n_out → ℝ) → Θ → Fin n_out → ℝ),
-  (∀ q, Measurable (Function.uncurry (F q))) →
+  ∀ (hr_measurable : ∀ q, Measurable (Function.uncurry (F q))),
   ((Limits.weightLaw n_out 4096).prod ν) """ +
     _PER_TOKEN_SET.replace("EPS", "{k_eps}").replace("N_IN", "((4096 : ℕ) : ℝ)") + """
     ≤ ENNReal.ofReal {k_delta}
