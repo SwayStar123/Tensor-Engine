@@ -840,6 +840,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     or `axis_links` and skips `tests/defn_corpus.py`, the unproved term rules' only execution check.
     Family A's leftovers: `ScalarMap` and `ScalarSeries` prove factor decomposition and exact series on the
     projected DAG. The Python encoding and registered activation Taylor data remain boundary assumptions.
+    Without the core `rescaling.placements` drops every site and returns a clean `Placed(())`: return an undecided
+    `NoPlacement` so lint says "unchecked". Dropout with `per="example"` and `attention_layout` passes the draw check
+    but its rank-4 kernel draws per coordinate: refuse the pair at binding or make the kernel follow the law.
 
     Family M's leftovers (parameter uses from the term): `param.support`'s `entry` query only checks label coverage,
     the Python attribute allow-list keyed by the term's root op carries the rest (declare encoded attributes on the
