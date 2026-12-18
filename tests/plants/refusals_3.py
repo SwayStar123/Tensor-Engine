@@ -21,7 +21,7 @@ from tensor_engine import core, lipschitz as L, lipschitz_growth as G, onset, pr
 from tensor_engine.assumptions import Propagation
 from tensor_engine.claims.step_constants import quintic_divided_difference
 from tensor_engine.defn import lipschitz as lipschitz_term, term
-from tensor_engine.defn.structure import core
+from tensor_engine.defn.structure import core as normaliser_core
 from tensor_engine.dual import Dual
 from tensor_engine.errors import (DerivationError, EngineBug, FirstStepRefused, FrontendError, LimitRefusal,
                                   ScaleTooComplex, UnsupportedMeasurementError)
@@ -29,7 +29,7 @@ from tensor_engine.exponents import Affine, Mono, NotUniform, Var
 from tensor_engine.fixpoint import Unsolved
 from tensor_engine.formats import BF16
 from tensor_engine.frontend import trace
-from tensor_engine.graph import Count, Graph, Reduction
+from tensor_engine.graph import DENSE, Count, Graph, Reduction
 from tensor_engine.lp import FeasibleRows, Inexact
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.model_zoo import models as M
@@ -191,11 +191,11 @@ def _normaliser_walk():
     """The walk of a gainless norm's self-normalising term (`_Walk.normalised`), its numerator, statistic and eps, and the
     graph and model it was read from."""
     g = Graph()
-    g.loss(g.linear(g.norm(g.input("x", g.dim("d"), encoding="dense"), "n", gain=False), g.dim("out"), "R"))
+    g.loss(g.linear(g.norm(g.input("x", g.dim("d"), encoding=DENSE), "n", gain=False), g.dim("out"), "R"))
     model = build(g)
     seen = calls(lipschitz_term._Walk, "normalised", lambda: L.certify(model, SEQ))
-    walk, t = next(args for args, _ in seen if core(args[1]) is not None)
-    return (walk, *core(t)[:3]), g, model
+    walk, t = next(args for args, _ in seen if normaliser_core(args[1]) is not None)
+    return (walk, *normaliser_core(t)[:3]), g, model
 
 
 def _normaliser_refusal(case: str | None):
@@ -204,6 +204,7 @@ def _normaliser_refusal(case: str | None):
     over = square.over[0]
     edits = {"max": dict(how="max"), "batch": dict(over=(term.Label("p", term.POSITION), *square.over)),
              "counted": dict(over=(replace(over, count=2),)), "split": dict(groups=4)}
+    walk = copy.copy(walk)
     walk.normalisers = 2 if case == "several" else 1
     return walk.refusal(u, replace(square, **edits.get(case, {})), -1.0 if case == "negative" else 1e-12)
 
