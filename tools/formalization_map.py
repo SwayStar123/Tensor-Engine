@@ -1635,6 +1635,17 @@ def total_claims(statements) -> frozenset[str]:
 
 # A claim hypothesis maps by its binder's prefix: `hp_<key>` a premise the claim declares (`tag_key`), else a tag below.
 DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, not a premise
+    "batch_index": "b indexes a member of the batch in the conclusion",
+    "batch_map": "σ assigns each expanded example to an index of the original batch",
+    "derivative_expression": "e is the piecewise expression representing the configured activation derivative",
+    "multiplicity": "mult counts the nonzero copies of each example",
+    "one_step": "the one-step case fixes the training horizon to one update",
+    "positive_argument": "strict positivity of ReLU on the positive half-line quantifies over positive arguments",
+    "probability_tolerance": "convergence in probability tests every positive tolerance",
+    "program_index": "an instruction index is below the program length",
+    "relu_activation": "the ReLU network uses ReLU as its activation",
+    "relu_derivative": "the ReLU network uses the unit step, zero at the origin, for its backward pass",
+    "step_index": "the step lies within the stated training horizon",
     "probability_space": "the terms are random variables on a probability space",
     "second_moment_average": "v is defined as the average second moment of the terms",
     "off_diagonal_average": "c is defined as the average off-diagonal product of the terms",
@@ -1645,10 +1656,14 @@ DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, 
     "weights_sum_to_one": "the weights are a convex combination's (a softmax's), so they sum to one",
 }
 REGULARITY_TAGS = {         # `hr_<key>`: key -> why every executed op meets it
+    "class_batch_nonempty": "the representative batch has its own traced count of at least one example",
     "memlp_two": "executed tensors are finite floats, so every term has a finite second moment",
     "at_least_one_term": "every traced count is at least 1",
 }
 FACT_TAGS = {               # `hf_<key>`: key -> the function deciding it (`module.function`)
+    "adam_beta_range": "calculus.check_betas",
+    "norm_eps_nonnegative": "primitives.norm.Norm.norm",
+    "optimizer_eps_nonnegative": "torch_optim.EngineOptimizer._validate",
     "correlation_at_most_second_moment": "rules._effective_count",     # refuses K_eff < 1, i.e. c > v
 }
 DATA_TYPES = {              # a bundle's type head -> why it restricts nothing about the engine's inputs
