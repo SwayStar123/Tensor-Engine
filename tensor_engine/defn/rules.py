@@ -16,7 +16,7 @@ from .. import rulelang as r
 from ..activations import ACTIVATIONS
 from ..errors import DerivationError
 from ..exponents import ONE
-from ..assumptions import MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
+from ..assumptions import Stated, MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
 from ..rulelang import G, ONE_, SIGMA, Acting, Cat, MaxOf, Var, claim, present
 from . import contractions, program, structure, term
 from .mask import Inverted
@@ -35,6 +35,13 @@ class Transfer:
     decided: Callable | None = None         # (op, assumptions) -> the obligations it decides in place of stating them
     reads_logits: bool = False
     ranks: int | None = None
+    state_direction: Stated | None = None
+
+    def rule_set(self, name, forward_homogeneity=None, *, source=None):
+        """The declaration alone doesn't make a hand transfer an instruction selected by read."""
+        return r.RuleSet(name, self.value, self.change, _backward(self.pull(G)), self.parameter,
+                         forward_homogeneity=forward_homogeneity, reads_logits=self.reads_logits,
+                         ranks=self.ranks, source=source, state_direction=self.state_direction)
 
 
 def _backward(paths) -> tuple | r.Each:
@@ -439,9 +446,7 @@ def declare(name: str, result: Transfer, forward_homogeneity=None):
 def _export(name, result, forward_homogeneity):
     """The rule language and premise readers of an instruction, shared by export and instantiation."""
     from ..primitives.base import Primitive
-    rules = r.RuleSet(name, result.value, result.change, _backward(result.pull(G)), result.parameter,
-                      forward_homogeneity=forward_homogeneity, reads_logits=result.reads_logits,
-                      ranks=result.ranks, source=result.pull.__module__)
+    rules = result.rule_set(name, forward_homogeneity, source=result.pull.__module__)
     return rules, result.assumes, result.stated or Primitive.own_stated
 
 

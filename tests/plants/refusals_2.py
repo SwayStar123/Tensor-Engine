@@ -698,7 +698,7 @@ PLANTS = {
         Plant(lambda start=start: _depth_read(start),
               lambda: _depth_read(lambda g, x: g.depth_stack(x, "stack")), raises=ValueError)
         for start in (lambda g, x: x, lambda g, x: g.stream(x, "stream", depth=Mono.of(depth=1)))),
-    "tensor_engine.defn.fold:update": guards(_write_scope, (None,), [("unavailable",), ("unsupported",)], DerivationError),
+    "tensor_engine.defn.fold:_scope": guards(_write_scope, (None,), [("unavailable",), ("unsupported",)], DerivationError),
     "tensor_engine.defn.fold:Write.scale": Plant(
         lambda: _capture(lambda params: {}), lambda: _capture(dict), raises=ValueError),
     "tensor_engine.primitives.residual:Residual.eps_statistic": Plant(

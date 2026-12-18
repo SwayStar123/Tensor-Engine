@@ -36,7 +36,7 @@ import functools
 import math
 from fractions import Fraction
 
-from .. import provenance, rulelang, rules
+from .. import provenance, rules
 from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, Stated
 from ..capture import join_scaled, leading_indices
 from ..errors import DerivationError
@@ -44,12 +44,13 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import UNIT_BOUND, OpBound, extent, normaliser
-from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr,
+from ..rulelang import (DX, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr,
                         If, Item, Let, MaxOf, Need, Or, PropagationGain, Ref, Require, Str, Sub, Sum, SumGains, Term,
                         UpdateGains, Under, Var, aligned_gain, claim, param_part, present, present_)
 from ..rulelang import semantics
 from ..defn import term
 from ..defn import matrix
+from ..defn.rules import Transfer
 from ..index_maps import position_wise
 from .base import (first_order, UNIT, Dependence, Primitive, Sums, backward_sum, floor_read,
                    gradient_formed, product_sum, weight_gradient, use_positions, declared_positions)
@@ -191,9 +192,8 @@ class DepthRead(Primitive):
     assumes = (QUERY_UPDATE,)
     normalises = (SOURCES, None)        # logits w . RMSNorm(v_s): the query, its parameter, and every source
 
-    rule_set = rulelang.RuleSet(
-        "depth_read", forward=FORWARD, delta=DELTA, backward=Each(Sum(G, WEIGHT)),     # each source: its weight times g
-        param_activation=GRADIENT)
+    rule_set = Transfer(FORWARD, DELTA, lambda g: Each(Sum(g, WEIGHT)), parameter=GRADIENT,
+                        state_direction=STATE_DIRECTION).rule_set(kind)
     claims = rule_set.claims()
 
     builders = ("depth_read",)

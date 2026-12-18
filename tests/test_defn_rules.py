@@ -167,3 +167,61 @@ def test_a_feature_softmax_term_reads_as_a_feature_softmax():
     op = next(op for op in g.ops if op.kind == "feature_softmax")
     built = rules.read(of(op).defn(op).out).build(g, "reread", ONE, *op.inputs).producer
     assert (built.kind, built.inputs, built.output.dims) == ("feature_softmax", op.inputs, op.output.dims)
+
+
+@pytest.mark.parametrize("kind", ["sum", "history"])
+def test_stream_solve_refuses_unverified_scope(monkeypatch, kind):
+    from tensor_engine import ADAM, CoreUnavailableWarning, core, derive_for, rule_memo
+    from tensor_engine.model_zoo.models import prenorm_mlp_stack
+    if kind == "history":
+        # No update: the only scope requested is the history projection itself.
+        graph = Graph()
+        x = graph.input("x", graph.dim("d", base_size=4), encoding="dense")
+        stack = graph.depth_stack(x, "stack", depth=Mono.of(depth=1))
+        graph.loss(graph.norm(graph.depth_read(stack, "read"), "norm", gain=False))
+    else:
+        graph = prenorm_mlp_stack()
+    monkeypatch.setattr(core, "_LIB", None)
+    with rule_memo.scope(fresh=True), pytest.warns(CoreUnavailableWarning, match=core.UNAVAILABLE.name):
+        with pytest.raises(DerivationError, match="verified core unavailable; cannot establish stream"):
+            derive_for(graph, ADAM)
+
+
+@pytest.mark.parametrize("fault", ["pick", "negative_eps", "wrong_axes"])
+def test_unproved_interpolation_cannot_release_an_imposed_scale(monkeypatch, fault):
+    """The parameter is a free step only on the certified state and projection."""
+    from dataclasses import replace
+    from tensor_engine.primitives import of
+    g, (x, y), _ = _repeated()
+    s = g.stream(x, "s", depth=Mono.of(depth=1))
+    op = g.residual(s, y, "write", normalized="step").producer
+    p = of(op)
+    assert p.parameter_scaled_inputs(op) == (1,)
+    out = p.defn(op).out
+    state = out.stream
+    _, increment = out.step.args[0].args
+    coefficient, difference = increment.args
+    if fault == "pick":
+        extra = t.Label("more", t.POSITION, extent=2)
+        source = replace(state, labels=(*state.labels, extra))
+        state = t.move(state.labels, t.Drop(extra), source)
+    h = t.co("add", state, t.co("mul", coefficient, t.co("sub", difference.args[0], state)))
+    axes = h.labels[-1:] if fault == "wrong_axes" else h.labels[2:]
+    square = t.red("mean", axes, t.co("sq", h))
+    eps = t.Const((), -1. if fault == "negative_eps" else 1.)
+    step = t.co("mul", h, t.co("rsqrt", t.co("add", square, eps)))
+    malformed = t.Defn(replace(out, stream=state, step=step))
+    monkeypatch.setitem(vars(p), "defn", lambda _: malformed)
+    with pytest.raises(DerivationError, match="no verified stream write"):
+        p.parameter_scaled_inputs(op)
+
+
+def test_an_unbound_feature_contraction_cannot_defer_its_weight():
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    op = conformance_graph().tensors["res"].producer
+    p = of(op)
+    assert p.deferred_inputs(op) == (1,)
+    del op.attrs["mixing_bound"]
+    with pytest.raises(DerivationError, match="no verified stream write"):
+        p.deferred_inputs(op)

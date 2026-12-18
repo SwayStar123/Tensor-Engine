@@ -730,8 +730,8 @@ class Primitive:
         inputs whose sources that projection removes, read at the stream's writes' depth sum (`solve.state_reads`),
         and what this rests on. None: its output is not the state's direction.
         Top: no projection removes no source from `solve.state_reads`."""
-        defn = term_for(self, op)
-        return None if defn is None else fold.state_projection(op, defn, i)
+        premise = self.rule_set.state_direction
+        return None if premise is None else fold.state_projection(op, term_for(self, op), i, premise)
 
     def base_counts(self, op: Op, graph) -> tuple:
         """The counts its rules pass to claims (`crossover.BaseCount`), with their values at the trace's base build
@@ -1280,11 +1280,7 @@ class Primitive:
     def premise_scale_inputs(self, op: Op, zero) -> tuple[Tensor, ...]:
         """Additional inputs whose attained scales a post-solve premise check may read.
         Top: no extra attainment is requested."""
-        if not self.param_is_multiplier(op) or not fold.copy_term(op, zero):
-            return ()
-        x = op.inputs[0]
-        start = x.producer
-        return (start.inputs[0] if start is not None and start.stream_role == "start" else x, x)
+        return fold.premise_scale_inputs(op, fold.update(self, op), zero)
 
     def jet(self, op: Op, xs: list):
         """For a `scalar_function` op, its output's `jets.Jet` from its inputs' (exact series in one tensor at 0, the

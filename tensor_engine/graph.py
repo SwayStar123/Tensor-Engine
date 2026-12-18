@@ -366,6 +366,7 @@ class Op(Editable):
     own_pairs: Any = None       # a contraction's pair counts before its readers narrowed them (`base.read_pairs`)
     counts: CountContext | None = field(default=None, repr=False)
 
+    stream_input: int | None = None
     stream_role: str | None = None     # invariant of the term, checked against the trace declaration at binding
 
     @property
@@ -563,12 +564,12 @@ class Graph:
     @staticmethod
     def stream_of(t: Tensor) -> Tensor:
         """The stream-start tensor that ``t`` is a (typical-layer) view of: the output of a stream-starting op,
-        reached through the stream input (input 0) of the ops updating it (`Primitive.stream_role`)."""
+        reached through the stream input of the ops updating it (`Primitive.stream_role`)."""
         role = t.producer.stream_role if t.producer is not None else None
         if role == "start":
             return t
         if role == "update":
-            return Graph.stream_of(t.producer.inputs[0])
+            return Graph.stream_of(t.producer.inputs[t.producer.stream_input])
         raise ValueError(f"{t.name} is not a residual stream; start one with graph.stream()")
 
     def tie_depth(self, *names: str) -> None:
@@ -714,7 +715,7 @@ class Graph:
         primitive = of(op)
         op.output.layout = primitive.output_layout(op)
         definition = term_for(primitive, op)
-        op.stream_role = role(definition)
+        op.stream_role, op.stream_input = role(definition)
         if op.stream_role != primitive.stream_role:
             raise AssertionError(f"{name}: declared stream role {primitive.stream_role} but term gives {op.stream_role}")
         if op.output.layout is None or any(x.placement is not None for x in inputs):

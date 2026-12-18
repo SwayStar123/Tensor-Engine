@@ -313,7 +313,7 @@ def summed_writes(op: Op) -> tuple[int, ...]:
             isinstance(n, Flag) and n.name == "depth_tied" for n in walk(primitive.rule_set.forward)):
         return ()
     writes = primitive.capture_write_inputs(op, None, None)
-    return () if 0 in writes else writes
+    return () if op.stream_input in writes else writes
 
 
 def _update_means(graph: Graph):
@@ -323,7 +323,7 @@ def _update_means(graph: Graph):
         means = _block_means(graph, block, False)
         for op in block.updates:
             if writes := summed_writes(op):
-                others = [i for i in range(1, len(op.inputs)) if i not in writes]
+                others = [i for i in range(len(op.inputs)) if i != op.stream_input and i not in writes]
                 yield (block, op, [means.get(id(op.inputs[i]), WHOLE) for i in writes],
                        [means.get(id(op.inputs[i]), WHOLE) for i in others])
 

@@ -10,20 +10,23 @@ from ..index_maps import ask
 from ..rulelang import (K, NOTHING, UPDATE, And, Attr, Cat, Change, Do, Expr, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, StrIn, Sub, Sum, SumGains, Term, Var, claim, present_, str_eq)
 from . import term
-from .memo import dependent, term_for
+from .memo import dependent, fact, term_for
 from .reads import valued
 
 
+@fact
 def role(defn):
     if defn is None or not isinstance(defn.out, term.Fold):
-        return None
-    return "start" if defn.out.step is defn.out.stream else "update"
+        return None, None
+    state, = (x.index for x in term.walk(defn.out.stream) if isinstance(x, term.Input))
+    return ("start" if defn.out.step is defn.out.stream else "update"), state
 
 
 @dataclass(frozen=True)
 class Write:
-    """The core's split of a bound step. State is port zero throughout the stream calculus."""
+    """The structural scope of a bound step; a transport still needs its declared mixing bound."""
     depth: Mono
+    state: int
     mode: str
     subjects: tuple[int, ...]
     coefficients: tuple[int, ...]
@@ -44,25 +47,32 @@ class Write:
         return value
 
 
+def _scope(op, query):
+    """No fallback may guess the subjects of a sum or an Euler projection."""
+    if not core.available():
+        raise DerivationError(f"{op.output.name}: {core.UNAVAILABLE.name}; cannot establish stream write or history scope")
+    reply = ask(query)
+    if reply == "_":
+        raise DerivationError(f"{op.output.name}: no verified stream write or history scope for this term")
+    return reply
+
+
 @dependent
 def update(primitive, op):
-    """No unverified scope: without the split even a depth-tied solve would be guessing which writes sum."""
     if op.stream_role != "update":
         return None
-    if not core.available():
-        raise DerivationError(f"{op.output.name}: stream write scope needs the verified core ({core.UNAVAILABLE.name})")
     defn = term_for(primitive, op)
-    reply = ask(valued(op, defn, "fold")[0])
-    if reply == "_":
-        raise DerivationError(f"{op.output.name}: no state/write decomposition for this fold")
-    mode, *ports = reply.split()
-    return Write(defn.out.count, mode, *(tuple(map(int, p.split(","))) if p != "_" else () for p in ports))
+    wire, labels = valued(op, defn, "fold")
+    # Only an axis explicitly bound to a transport contract can compose over depth.
+    copies = [str(i) for i, lab in enumerate(labels) if lab.attr and lab.dim is not None
+              and lab.attr == ("copy_axis", 0) and lab.dim == op.attrs.get("copy_axis") and "mixing_bound" in op.attrs]
+    state, mode, *ports = _scope(op, " ".join([wire, str(len(copies)), *copies])).split()
+    return Write(defn.out.count, int(state), mode, *(tuple(map(int, p.split(","))) if p != "_" else () for p in ports))
 
 
-def copy_term(op, zero):
+def copy_term(x, b, zero):
     """Split an affine branch into copies of the carried coordinate and the remainder."""
     from .. import affine_lineage, coordinates
-    x, b = op.inputs
     terms = affine_lineage.terms(b, zero, stop=x)
     coords = coordinates.source(x.name, x.dims)
     copies = [t for t in terms if t.source is x and t.coordinates == coords]
@@ -71,21 +81,29 @@ def copy_term(op, zero):
     return {copy.power: terms.pop(copy) for copy in copies}, terms
 
 
+def premise_scale_inputs(op, write, zero):
+    if not write or not write.scaled:
+        return ()
+    branch, = write.scaled
+    state = op.inputs[write.state]
+    if not copy_term(state, op.inputs[branch], zero):
+        return ()
+    start = state.producer
+    initial = start.inputs[start.stream_input] if start is not None and start.stream_role == "start" else state
+    return initial, state
+
+
 @dependent
-def state_projection(op, defn, i):
+def state_projection(op, defn, i, premise):
     """The stack and a partial entry that is its very start are one key for Euler's identity."""
     from ..graph import Graph
-    from ..primitives.depth_read import STATE_DIRECTION
-    if op.param is None or not isinstance(defn.out, term.Ein) or not core.available():
-        return None
-    ports = ask(valued(op, defn, "fold.history")[0])
-    if ports == "_":
-        return None
+    ports = _scope(op, valued(op, defn, "fold.history")[0])
     stack, *extras = map(int, ports.split(","))
     if stack != i:
         return None
-    start = Graph.stream_of(op.inputs[i]).producer.inputs[0]
-    return (i, *(j for j in extras if op.inputs[j] is start)), STATE_DIRECTION
+    start = Graph.stream_of(op.inputs[i]).producer
+    initial = start.inputs[start.stream_input]
+    return (i, *(j for j in extras if op.inputs[j] is initial)), premise
 
 
 SUMMED_BOUND = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
@@ -114,9 +132,9 @@ def _accumulation(primitive, op, d, write, init):
 def depth_share(primitive, op, d, write):
     """Read the very same forward requirement and shared changes with one block and with the full count."""
     from ..primitives.base import DepthShare
-    stream = op.inputs[0]
+    stream = op.inputs[write.state]
     replacement = write.mode == "replace"
-    operands = (*write.coefficients, *(i for i in write.subjects if i != 0))
+    operands = (*write.coefficients, *(i for i in write.subjects if i != write.state))
     delta = d.own if replacement else d.delta
     dxs = [delta[x.name] if i in operands else None for i, x in enumerate(op.inputs)]
     writes = tuple(op.inputs[i] for i in operands if not replacement or dxs[i] is not None)
@@ -124,7 +142,8 @@ def depth_share(primitive, op, d, write):
     one_required, one_changes = primitive.depth_rules(op, d, dxs, one_block=True)
     init = None
     if replacement:
-        each = d.forward[op.inputs[write.subjects[0]].name]
+        value, = write.subjects
+        each = d.forward[op.inputs[value].name]
         reading = "not derived: the map's write x -> T(x) - x is a difference of equal scales"
     elif write.scaled:
         scales = CaptureScales(d.forward)

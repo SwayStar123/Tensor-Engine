@@ -43,7 +43,7 @@ def stack_depth(t: Tensor) -> Mono:
 
 
 def _entry(x):
-    first = term.Label("new", term.ENTRIES, count=ONE)
+    first = term.Label("new", term.ENTRIES, count=ONE, extent=1)
     return term.move((term.B, term.P, first, *x.labels[2:]), term.Bc(first, 1), x)
 
 
