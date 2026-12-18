@@ -259,7 +259,6 @@ RULES = {
 
 
 # ----- small modules --------------------------------------------------------------------------------------------------
-@cache
 def _copy_sources(built):
     graph = Graph()
     d, n = graph.dim("d"), graph.dim("n")
@@ -269,6 +268,17 @@ def _copy_sources(built):
         return PRIMITIVES[op.kind].copy_axes(op)
 
 
+def _joined_copies(built):
+    """Four parts of one singleton joined: copies with no broadcast, unknown without the core."""
+    graph = Graph()
+    s, members = graph.dim("s", base_size=1), graph.dim("members", base_size=4)
+    x = graph.input("x", s, encoding="dense")
+    op = graph.concat([x] * 4, (members,), "copies").producer
+    with mock.patch.object(core, "_LIB", core._LIB if built else None):
+        return PRIMITIVES[op.kind].copy_flow(op, [frozenset()] * 4, True)
+
+
+@cache
 def _shortconv_centered_case():
     """A shortconv with a zero-initialised per-copy tap matrix, and its copy symmetry's inputs."""
     graph = Graph()
@@ -301,6 +311,8 @@ SMALL = {
     "tensor_engine.backward_scale:band": guards(band, (1, 2.0), [(1, 0.5)]),
     "tensor_engine.defn.copy:broadcasts": Plant(lambda: _copy_sources(False), lambda: _copy_sources(True),
                                                raises=DerivationError, core=True),
+    "tensor_engine.defn.copy:flow": Plant(lambda: _joined_copies(False), lambda: _joined_copies(True),
+                                         raises=DerivationError, core=True),
     "tensor_engine.copies:check_weight": guards(_centered, (ONE,), [(None,)], DerivationError),
 }
 
