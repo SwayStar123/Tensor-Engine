@@ -45,13 +45,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     robust, exp is nonnegative); a varying output's kind travels to the next op through `Known.kind`.
     Port plan (after `first_step`): an abstract instance of `TermEval.Num` with per-op abstraction lemmas; the
     blocker is `decLt`, on which `where`/`sel`/comparisons branch (needs an abstract three-valued `<`).
+    Cover witness (re-review): with two or more extra max operands the bare `Cover.mask` takes the intermediate add's
+    axes in the `Red` output's order (harmless: the operands' `fin` flags already exclude the entries; keep axes on
+    the mask or drop it); a plant that max(-inf, -inf) is not certified finite.
     Open (re-review): a 2-term exact zero of products in an Ein relies on the abstract einsum rounding like the kernel
     (gemm/FMA can leave ~1e-18: `a@b` vs `einsum`); Sel and `winner` near-ties likewise. `soundness.Site.ctx` casts
     integer fixed buffers to the dtype too; `check_constants`' FLOOR-relative tolerance cannot see a tiny nonzero
     where an exact zero is certified. float32 recurrences overflowing at draw scale 1e3 (delta_rule) are outside the
     real-arithmetic claim.
-  - Row witness gap: sink_softmax's shift maxes the row with a sink (max(rowmax, sink)), so its masked-entry zeros
-    are no longer certified; a witness for a max with an extra operand would restore them.
   - `first_step` from the adjoint (`defn/linear_step.py`, increments 1-3: stream, stream_map, stop_gradient, zero,
     scale, add, residual, mul). Next: lerp (its weight is a trained parameter, not a constant:
     `step_constants.combination` needs a weighted-sum law over the parameter's init draw), gain/offset (a parameter
