@@ -138,3 +138,19 @@ def test_a_premised_share_must_cover_the_same_axis_and_the_entire_prefix():
     assert core.ask("init.moment spread 0 1 2 share 1 share 1") == "1"
     assert largest_bound((lambda _: .5,), 2) is None
     assert largest_bound((lambda h: .5 if h <= 1 else None,), 1) == 1
+
+
+def test_parity_and_conditioning_require_an_unshared_flip():
+    # Flip 7 is odd on the left. An even right side is clean; a mixed right side blocks separation.
+    assert core.ask("init.moment opposite 1 7 1 7 0 0") == "1"
+    assert core.ask("init.moment opposite 1 7 1 7 0 1 7") == "0"
+    assert core.ask("init.moment uncorrelated 0 1 7 1 7 0") == "1"
+    assert core.ask("init.moment uncorrelated 0 1 7 1 7 1 7") == "0"
+    assert core.ask("init.moment given o 1 7 1 8") == "o"
+    assert core.ask("init.moment given o 1 7 1 7") == "_"
+
+
+def test_fixed_statistic_retains_every_piece():
+    # The four incoming couplings in lineage.Coupling order, with/without mean subtraction.
+    for centred, expected in [(0, "1 1 2 3"), (1, "3 3 3 3")]:
+        assert core.ask(f"init.moment radial 1 1 0 {centred} 1 0 1 0 0 0 0 0 1 0 1 0") == expected

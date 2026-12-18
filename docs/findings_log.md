@@ -10,6 +10,10 @@ as independent: lineage dropped x. Their conditional powers both converge to x²
 exceeds the independent reading by the variance of that ratio. Drop a norm-only read only for a common scale
 and a homogeneous divisor (`Core.InitMoment.coupling_sound`; `test_lineage.py`).
 
+Repeating the scalar across a growing fan still gives exactly x² as its mean square. Growth alone cannot
+drop that source. The projection reading now checks for an index without broadcast sources and states
+conditional concentration and the row estimates it needs (`PROJECTION_MOMENTS`; `test_init_moment.py`).
+
 ## 2026-12-18 — Which propagation fallbacks real graphs reach
 
 Follows up 2026-12-17's "untested". Traced: ~880 graph × optimizer (× assumption set) runs over MoE, top-k MoE,
