@@ -145,8 +145,7 @@ def test_the_traced_unit_path_without_unit_execution_is_not_unit_scaling(case):
 
 
 def test_unit_execution_refuses_what_graph_model_cannot_predict():
-    """Llama's grouped-query heads repeat RoPE-rotated keys, whose init statistics `GraphModel` does not predict: its op
-    constants, and so unit execution, are refused, as `GraphModel(unit=True, seq_len=...)` refuses them."""
+    """Unit execution of a traced Llama refuses exactly what `GraphModel(unit=True, seq_len=...)` refuses."""
     traced = trace(Llama, lambda m: (torch.randint(0, 64, (2, 32)),), (32, 64), {"idx": "BT"})
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM, UnitInit())
