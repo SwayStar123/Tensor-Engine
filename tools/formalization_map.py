@@ -1643,13 +1643,35 @@ DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, 
     "rms_operator_ball": "the dual step's feasible set: the matrices of RMS to RMS operator norm at most 1, by definition",
     "nonnegative_weights": "the weights are a convex combination's (a softmax's), so nonnegative",
     "weights_sum_to_one": "the weights are a convex combination's (a softmax's), so they sum to one",
+    "approximation_gap": "the sharpness statement approximates the supremum to any positive tolerance",
+    "bracket_argument": "the enclosure is stated for each point of the bracket's closed interval",
+    "cutoff_radius": "the moment minorant is indexed by a positive cutoff radius R",
+    "grown_sum": "the grown part of this additive trajectory is the sum of its earlier steps",
+    "holder_pair": "p and q are the conjugate exponents of the two norms in Hölder's inequality",
+    "interpolation": "the quadratic minorants are indexed by an interpolation parameter in [0, 1]",
+    "mean_square_scale": "the input exponent names the specified mean square as the square of a power of N",
+    "position_scale": "P names the power of N for the position exponent along the ray",
+    "scale_ray": "the scaling statement ranges over sizes at or above the base size",
+    "step_count": "the current update is numbered from one, after t - 1 earlier steps",
+    "update_gains": "gs names the gain list returned by the specified update structure",
+    "update_step": "the current step of this additive trajectory is minus the learning rate times the direction",
 }
 REGULARITY_TAGS = {         # `hr_<key>`: key -> why every executed op meets it
     "memlp_two": "executed tensors are finite floats, so every term has a finite second moment",
     "at_least_one_term": "every traced count is at least 1",
+    "integrable": "executed tensor entries are finite floats, so their first moments are finite",
+    "measurable": "executed tensor entries are measurable functions of the input and draws",
+    "memlp_four": "executed tensors are finite floats, so entry fourth moments are finite",
 }
 FACT_TAGS = {               # `hf_<key>`: key -> the function deciding it (`module.function`)
     "correlation_at_most_second_moment": "rules._effective_count",     # refuses K_eff < 1, i.e. c > v
+    "adam_beta": "calculus.check_betas",     # Adam's base betas are in [0, 1)
+    "cdf_bracket": "claims.act_lower.cdf_ok",
+    "gaussian_bracket": "claims.act_lower.bracket_ok",
+    "leaky_slope": "activations.member",     # endpoints dispatch to relu and identity
+    "optimizer_eps": "torch_optim.EngineOptimizer._validate",
+    "power_direction": "calculus.Kronecker.also_reads",     # reads the power bound only at positive total power
+    "step_refusal": "core.step_bound",     # growing or unsupported: nonnegative weights and divergence or a support gap
 }
 DATA_TYPES = {              # a bundle's type head -> why it restricts nothing about the engine's inputs
     "MeasureTheory.Measure": "universally bound: every measure is admissible; restrictions come as separate tagged hypotheses",
