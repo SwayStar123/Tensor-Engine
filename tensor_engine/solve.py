@@ -1681,10 +1681,10 @@ def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales:
 
 
 def _attained_terms(unattained: Unattained, op: Op, run: Callable[[], dict]) -> dict | None:
-    """The witnessed terms per channel of ``run()`` (a delta rule call reading an upper-only claim term,
-    `bound_types.typed_run`); None where none is witnessed or it reads none (conservative)."""
+    """The witnessed terms per channel of ``run()`` (`bound_types.typed_run`): all of them where it reads no upper-only
+    claim term (on attained inputs a re-run may skip the reading the whole change made); None where the tags moved it."""
     typed = typed_run(unattained, op, "delta", run)
-    return None if typed is None or not typed.tagged else typed.lo
+    return None if typed is None else typed.lo
 
 
 def _carries_attained(op: Op, unattained: set[Tensor]) -> bool:
@@ -10621,7 +10621,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
                 typed = None if claims_ok else rule_memo.typed_delta(
                     lambda view: typed_run(unattained, op, "delta", lambda: run(view)), op, operand_xs, inputs, live,
                     frozen.get(name), scratch, zero_inits)
-                found = run(scratch) if claims_ok else None if typed is None or not typed.tagged else typed.lo
+                found = run(scratch) if claims_ok else None if typed is None else typed.lo
                 if found is not None and _role_gaps(readings := _delta_readings(unattained, op, inputs, params,
                                                                                  ctx.assumptions)):
                     found = _attained_roles(op, found, readings, [operand_xs], inputs, params, scratch)
