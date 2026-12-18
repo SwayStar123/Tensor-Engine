@@ -857,6 +857,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     refuse at construction); `Primitive` calls `alternating.read` in eight hooks; restore the `fixed_sums` and
     fixed-size declared-decay assertions dropped from `test_copies.py` / `test_streammix.py`; duplicate
     `#print axioms` lines in `Proofs/Core/Member.lean` and `Alternating.lean`.
+    Family P's leftovers: `Core.Premises` decides the final combination, but its inputs (occurrence collection in
+    `_uses`/`_adjoint`, `uncorrelated_along`, `sliced_along`, channel-law supports, upstream sources, value bounds) are
+    still Python facts; `contract_premises.certificates` passes the ordinal among FEATURE labels where a tensor axis is
+    expected; `scan.independent_inputs` now states `INDEPENDENT_INPUTS` for q, k, v built from one shared input (master
+    accepted distinct growing-fan-in maps: restore with a core-checked independent-draw witness); `spread_decided`
+    accepts any `value_bounds` (needs negative controls); `selection` still compares terms to route attrs; the
+    per-weight peeling in `premises.py` is quadratic.
 
     Family M's leftovers (parameter uses from the term): `param.support`'s `entry` query only checks label coverage,
     the Python attribute allow-list keyed by the term's root op carries the rest (declare encoded attributes on the
