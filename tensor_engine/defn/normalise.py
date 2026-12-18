@@ -11,7 +11,7 @@ from ..rulelang import (NOTHING, ONE_, UPDATE, Absent, Cat, Do, Flag, If, Input,
                         Str, Sub, Sum, Term, Var, claim, str_eq)
 from . import contractions, term
 from .rules import Transfer, broadcast
-from .structure import projection
+from .structure import core
 
 
 @fact
@@ -24,19 +24,12 @@ def parts(t):
     match t:
         case term.Co(fn="mul", args=(y, term.Param() as weight)) if set(weight.labels) <= set(y.labels):
             gain, t = weight, y
-    match t:
-        case term.Co(fn="mul", args=(_, term.Co(fn="rsqrt", args=(
-                term.Co(fn="add", args=(_, term.Const(labels=()) as eps)),)))):
-            clamp = False
-        case term.Co(fn="div", args=(_, term.Co(fn="clamp", attr=eps, args=(
-                term.Co(fn="sqrt" | "sqrt0", args=(term.Red(),)),)))):
-            clamp = True
-        case _:
-            return None
-    square = projection(t)
-    if not square or square.how not in ("sum", "mean"):
+    found = core(t)
+    if found is None:
         return None
-    x = square.arg.args[0]
+    x, square, eps, clamp = found
+    if square.how not in ("sum", "mean") or not clamp and eps.labels:
+        return None
     kind = "l2" if square.how == "sum" else "rms"
     if kind == "rms" and (source := contractions.centred_source(square)) is not None:
         x, kind = source, "layer"

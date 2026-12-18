@@ -9,7 +9,8 @@ from unittest import mock
 from urllib.parse import quote
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, certificate, core, derive_for, rulecheck_fields, solve
-from tensor_engine.assumptions import GradientScale
+from tensor_engine.assumptions import (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, ATTAINED_TRAINING_GRADIENT_SUM,
+                                       RANDOM_BACKWARD_INDEPENDENCE, GradientScale)
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.lp import Polyhedron, bounding_dual, complete_point, dual_value
@@ -85,9 +86,7 @@ def _lookup_checked(enc: str):
     what-if (its decided reads and `CREDIT` accepted)."""
     e = _lookup_emitted()
     lines = [line.replace("enc=one_hot", enc) if line.startswith("op ") else line for line in e.text.split("\n")]
-    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    emitted = certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)
-    return certificate.check([emitted], certificate.DECIDED | CREDIT)[0]
+    return certificate.check([certificate.rebound(e, lines)], certificate.DECIDED | CREDIT)[0]
 
 
 def over_claimed(derive) -> tuple:
@@ -105,9 +104,7 @@ def _checked(lines: list[str], accept: frozenset = certificate.DECIDED, rebound:
     """``lines`` checked as ``of()``'s; ``rebound``: as a derivation whose bound lines they are (their digest
     recomputed)."""
     e = of()
-    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)]) if rebound \
-        else e.bound_digest
-    emitted = certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)
+    emitted = certificate.rebound(e, lines) if rebound else replace(e, text="\n".join(lines))
     return certificate.check([emitted], accept | CREDIT if accept else accept)[0]
 
 
@@ -247,9 +244,8 @@ def _missing(drop: set[int]):
     """Hole M1: rows ``drop`` left out under the same bound lines, the premises the rest of its rows rest on stated
     (`UNSTATED`), checked in a what-if."""
     emitted = _without_rows(drop)
-    text = emitted.text + "".join(f"\nstated {quote(p, safe='')}" for p in UNSTATED)
-    bound = certificate.digest([line for line in text.split("\n") if line.startswith(certificate.BOUND)])
-    return certificate.check([replace(emitted, text=text, bound_digest=bound)], certificate.DECIDED | CREDIT)[0]
+    lines = [*emitted.text.split("\n"), *(f"stated {quote(p, safe='')}" for p in UNSTATED)]
+    return certificate.check([certificate.rebound(emitted, lines)], certificate.DECIDED | CREDIT)[0]
 
 
 def _emitted_term(report) -> bool:
@@ -438,12 +434,14 @@ def _lower_replay_refused(report) -> bool:
                for why in (*report.verdicts.values(), *report.rejected.values()))
 
 
-def _input_below_its_change():
-    """Mlp's certificate with the first hidden input's forward scale at -2: the own update's term falls below the
-    dropped grown part's at x*."""
+def _input_below_its_change(below: bool = True):
+    """Mlp's certificate with the grown action unstated; ``below``: the first hidden input's forward scale at -2, so
+    the own update's term falls below the grown part's at x*."""
     lines, k = _lines(), _index("F[h0]")
-    return _checked([" ".join("-2" if i == 1 + k else w for i, w in enumerate(line.split()))
-                     if line.startswith("point ") else line for line in lines])
+    grown = "stated " + rulecheck_fields.token(ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR.name)
+    assert grown in lines
+    return _checked([" ".join("-2" if below and i == 1 + k else w for i, w in enumerate(line.split()))
+                     if line.startswith("point ") else line for line in lines if line != grown], rebound=True)
 
 
 BOUNDED = "step 0 0:1\nub 0:1 L -\npoint 3 0"        # one upper bound, on a form whose value at x* is 3
@@ -633,14 +631,18 @@ def _norm(crop: bool) -> certificate.Emitted:
 
 
 def _divisor(zero=False, crop=False, omit=False):
-    """The norm reads a or its crop z, not b. Accept init coherence: a zero also disables the CLT check."""
+    """The norm reads a or its crop z, not b; ``zero``: a's weight emitted zero-init, so the core decides a zero. Accept
+    init coherence: a zero also disables the CLT check."""
     emitted = _norm(crop)
-    lines = [line.replace("zero=0", f"zero={int(zero)}", 1) if line.startswith("op 0 ") else line
+    # a zero-init weight is emitted with no draw and a known value (`certificate._law`)
+    lines = [re.sub(r" law=\S+", " law=zero", line.replace(" draw=1 unk=1 ", " draw=0 unk=0 ", 1), count=1)
+             if zero and line.startswith("op 0 ") else line
              for line in emitted.text.splitlines() if not line.startswith("decided ")
              and not (omit and line == "stated attained%20divisors%20at%20z")]
-    # A zero or crop has no exact witness for the norm's independent non-lazy obligation.
+    # A zero or crop has no exact witness for the norm's non-lazy obligation; equicorrelated_sum rests on the last.
     lines.extend("stated " + quote(p) for p in ("random forward independence", "unbuilt change independence",
-                                               "vanishing Z-dot", "attained divisors at b", "non-lazy tensor at n"))
+                                               "vanishing Z-dot", "attained divisors at b", "non-lazy tensor at n",
+                                               ATTAINED_TRAINING_GRADIENT_SUM.name))
     return _checked(lines, frozenset({"init coherence"}), rebound=True, of=lambda: emitted)
 
 
@@ -905,7 +907,7 @@ PLANTS = {
               silent=lambda r: "W_h1" in r.limit["forward"][0] and FORWARD not in _verdict(r, "sigma[W_h1]"),
               core=True),
         # a lower change replay keeps its attained roles only where the kept terms carry the scale at x*
-        Plant(_input_below_its_change, _clean, fired=_lower_replay_refused,
+        Plant(_input_below_its_change, lambda: _input_below_its_change(below=False), fired=_lower_replay_refused,
               silent=lambda r: not _lower_replay_refused(r), core=True),
         # ... and rests on the stated noncancellation of the change terms
         Plant(lambda: _premises(drop="change terms not anticorrelated"), _premises, fired=_lower_replay_refused,

@@ -22,7 +22,7 @@ from ..rulelang import semantics
 from ..index_maps import position_wise
 from .base import (first_order, ALL, AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, NONNEGATIVE, POSITIVE, Base,
                    BaseValue, Dependence, DepthShare, KeepsStreamMoment, OwnGains, Primitive, Retention, Sums,
-                   backward_sum, buffers_differ, centred_write, entry_floor, gradient_formed, identical_share, mix,
+                   backward_sum, buffers_differ, centred_write, entry_floor, gradient_formed, identical_share,
                    passes, rescaled, stream_depth_sums)
 from .base import forward_accumulation
 
@@ -136,7 +136,7 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
     claims = rule_set.claims()
 
     builders = ("hyper_residual",)
-    surface = Surface("tensor_engine.torch_ops:hyper_residual", tensors=("stream", "mixing", "write", "branch"),
+    surface = Surface("tensor_engine.torch_ops.hyper_residual", tensors=("stream", "mixing", "write", "branch"),
                       fixed=(("scale", ONE),))    # a model's own function has no multiplier
 
     sums = Sums.DECLARED
@@ -408,14 +408,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(provenance.par_mul(xs[1], xs[0]), provenance.par_mul(xs[2], xs[3]))
 
-    def constants(self, op, step):
-        from .dependence import zero_unless
-        stream, mixing, write, branch = (step.nonzero(i) for i in range(4))
-        lead = mixing.dim() - 2
-        mixed = (mixing.reshape(*mixing.shape, *[1] * (stream.dim() - lead - 1)) & stream.unsqueeze(lead + 1)).any(lead)
-        written = write.reshape(*write.shape, *[1] * (branch.dim() - lead)) & branch.unsqueeze(lead)
-        return zero_unless(mixed | written, step.out_shape)
-
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):
         # per slot X' = M^T X + c w b^T: ||M^T X||_F <= ||M||_F ||X||_F and ||w b^T||_F = ||w|| ||b||, each product
@@ -450,11 +442,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
             from ..torch_ops import hyper_update
             return hyper_update(*xs, factor=ctx.factor(op))
         return term.Defn(out, execute)
-
-    def predict(self, op, xs, ctx):
-        """Combine the mixed stream's moments with the independent write."""
-        (rs, ps), _, (rc, pc), (rb, pb) = xs
-        return mix((rs, ps), (ctx.factor(op) * rc * rb, pc * pb))
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step_reads_along(self, op, xs):

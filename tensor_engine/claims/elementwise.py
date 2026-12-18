@@ -7,7 +7,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/Elementwise.lean`
 torch by `tests/test_lean_differential_elementwise.py`)."""
 from __future__ import annotations
 
-from ..assumptions import (ACT_CHANGE_IN_RANGE, ACT_GRADIENT_INDEPENDENCE, CONTRACTED_CONCAT_AXIS, DEPTH_TIED_BLOCKS,
+from ..assumptions import (ACT_CHANGE_IN_RANGE, ACT_GRADIENT_INDEPENDENCE, ATTAINED_ACCUMULATED_UPDATE,
+                           ATTAINED_TRAINING_GRADIENT_SUM, CONTRACTED_CONCAT_AXIS, DEPTH_TIED_BLOCKS,
                            INJECTIVE_SELECTION, INPUT_PROPORTIONAL_UPDATE, MULTIPLIER_SCALE_BOUNDS,
                            NONCANCELLING_CHANGE_TERMS, PER_LAYER_BUFFERS_DIFFER, PRODUCT_CHANGE_MOMENTS,
                            RELU_CHANGE_UNMASKED, REPEATED_SELECTION, REPRESENTATIVE_SELECTION, SYMMETRIC_ACT_INPUT,
@@ -22,7 +23,8 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Basic.Real.Sign", "Mathlib.Probability
                                  "Mathlib.Probability.Distributions.Gaussian.Real",
                                  "Mathlib.Probability.Independence.Integration",
                                  "TensorEngine.Ops.ElementwiseVjp",
-                                 "TensorEngine.OpsReal.Gelu", "TensorEngine.Ops.GeluTanh", "TensorEngine.Ops.Gates")
+                                 "TensorEngine.OpsReal.Gelu", "TensorEngine.Ops.GeluTanh", "TensorEngine.Ops.Gates",
+                                 "TensorEngine.Serves")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # ----- activations ---------------------------------------------------------------------------------------
@@ -645,8 +647,8 @@ ACT_LIPSCHITZ_CONSTANTS = (
 ACT_LIPSCHITZ = Claim(
     name="act_lipschitz",
     bounds=Bounds.UPPER,
-    used_by=("rules.delta (act: the change of the output is bounded by the change of the input); Act.netsor (the "
-             "Lipschitz constant L that min_width gives mlp_init_rate)"),
+    used_by=("rules.delta (act: the change of the output is bounded by the change of the input); "
+             "defn.queries.instruction (act: the Lipschitz constant L that min_width gives mlp_init_rate)"),
     statement=("The activations as executed are Lipschitz: |act(a) - act(b)| <= c |a - b| with c the constants "
                "`lipschitz_<activation>` (identity, `Ops.relu6`, `Ops.hardSigmoid`, `Ops.hardswish` "
                "(ATen's x min(max(x + 3, 0), 6) / 6 = x `Ops.hardSigmoid` x), `Ops.gelu`, `Ops.geluTanh`, "
@@ -702,7 +704,7 @@ ACT_RELU_CHANGE = Claim(
     name="act_relu_change",
     bounds=Bounds.EXACT,
     used_by=("rules.delta (act, relu: the output's change is the input's within constants, on a change relu does not "
-             "mask, `assumptions.RELU_CHANGE_UNMASKED`); Act.netsor (its Lipschitz constant)"),
+             "mask, `assumptions.RELU_CHANGE_UNMASKED`); defn.queries.instruction (its Lipschitz constant)"),
     statement=("ReLU as executed (`Ops.relu` = max(x, 0)). Pairing: relu(u) - relu(-u) = u, so Delta(x, d) - "
                "Delta(-x, -d) = d for all x, d, Delta(x, d) = relu(x + d) - relu(x); and |Delta(x, d)| <= |d| "
                "(1-Lipschitz). Hence d^2 <= 2 (Delta(x, d)^2 + Delta(-x, -d)^2) pointwise, and for every measure on "
@@ -750,8 +752,8 @@ ACT_SATURATING_CHANGE = Claim(
     name="act_saturating_change",
     bounds=Bounds.EXACT,
     used_by=("rules.delta (act, tanh and sigmoid: the output's change is the input's within constants, on a change "
-             "that keeps a share of its mass in a bounded range, `assumptions.ACT_CHANGE_IN_RANGE`); Act.netsor (their "
-             "Lipschitz constants)"),
+             "that keeps a share of its mass in a bounded range, `assumptions.ACT_CHANGE_IN_RANGE`); "
+             "defn.queries.instruction (their Lipschitz constants)"),
     statement=("tanh and sigmoid as executed (`Ops.tanhAct`, `Ops.sigmoid`). Their derivatives 1 - tanh^2 and "
                "sigma (1 - sigma) are at most 1 and 1/4 everywhere and, on |y| <= R, at least c(R) = 1 - tanh(R)^2 "
                "resp. sigma(R) (1 - sigma(R)), both positive for every R (the derivatives are even and decrease in "
@@ -964,6 +966,7 @@ ADD_FORWARD = Claim(
 ∀ (N α β : ℝ), 0 < N →
   (N ^ α) ^ 2 + (N ^ β) ^ 2 = (N ^ ({c0_a} * α)) ^ 2 + (N ^ ({c1_b} * β)) ^ 2
 """,
+    rests=(ATTAINED_ACCUMULATED_UPDATE,),
 )
 
 ADD_BOUND = Claim(
@@ -1177,7 +1180,7 @@ BROADCAST_BACKWARD_SUM = Claim(
   (N ^ k) ^ 2 * (N ^ μ) ^ 2 + N ^ k * (N ^ σ) ^ 2
     = (N ^ ({c0_copies} * k + {c0_mean} * μ)) ^ 2 + (N ^ ({c1_copies} * k + {c1_noise} * σ)) ^ 2
 """,
-    rests=(UNCORRELATED_COPY_GRADIENTS,),
+    rests=(UNCORRELATED_COPY_GRADIENTS, ATTAINED_TRAINING_GRADIENT_SUM),
 )
 
 # This sum reads the supplied x and dy scales; any normalisation regime belongs to their producers.
@@ -1477,7 +1480,8 @@ SELECT_BACKWARD_SCATTER = Claim(
     statement=("The backward of a selection of m output entries from n input entries scatter-adds each output "
                "gradient into its selected input: n ms(dx) = sum_j (sum_{i: sigma i = j} dy_i)^2. For an injective "
                "selection (each entry taken at most once: a range, an integer, a mask, distinct indices, an unbind) "
-               "n ms(dx) = m ms(dy). The rules read g + (output_size - input_size) / 2, i.e. n ms(dx) = Theta(m "
+               "n ms(dx) = m ms(dy); an entry taken at most r times gives n ms(dx) <= r m ms(dy) (Cauchy-Schwarz over "
+               "each entry's copies). The rules read g + (output_size - input_size) / 2, i.e. n ms(dx) = Theta(m "
                "ms(dy)); for a selection that may repeat an index its copies' gradients add, so this holds when each "
                "entry is taken a bounded number of times (implied by a recorded fixed index table) and there is no "
                "cancellation among the copies, the stated premise (`assumptions.REPEATED_SELECTION`, stated whenever "
@@ -1486,7 +1490,10 @@ SELECT_BACKWARD_SCATTER = Claim(
     lean_identity="""
 ∀ (m n : ℕ) (σ : Fin m → Fin n) (dy : Fin m → ℝ),
   (n : ℝ) * Ops.meanSquare n (Ops.scatter σ dy) = ∑ j, (∑ i ∈ Finset.univ.filter (fun i => σ i = j), dy i) ^ 2 ∧
-  (Function.Injective σ → (n : ℝ) * Ops.meanSquare n (Ops.scatter σ dy) = (m : ℝ) * Ops.meanSquare m dy)
+  (∀ (hp_injective_selection : Function.Injective σ),
+    (n : ℝ) * Ops.meanSquare n (Ops.scatter σ dy) = (m : ℝ) * Ops.meanSquare m dy) ∧
+  ∀ r : ℕ, Serves.upper (∀ (hp_repeated_selection : ∀ j, (Finset.univ.filter (fun i => σ i = j)).card ≤ r),
+    (n : ℝ) * Ops.meanSquare n (Ops.scatter σ dy) ≤ (r : ℝ) * ((m : ℝ) * Ops.meanSquare m dy))
 """,
     lean_scaling="""
 ∀ (N γ output_size input_size : ℝ), 0 < N →

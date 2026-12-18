@@ -10,8 +10,8 @@ from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..graph import Dim, Graph, Tensor, count_value
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (ConditionalMean, conditional_mean, KEPT, MASKED, RELEASED, SHIFTS,
-                   Dependence, Primitive, Sums, every_entry, fixed_alike, loaded_table_stated, loaded_table_tail,
+from .base import (SHIFTS,
+                   Dependence, Primitive, Sums, fixed_alike, loaded_table_tail,
                    passes, entry_ceiling, entry_floor)
 
 
@@ -19,7 +19,7 @@ def _expression(x, c):
     return term.co("add", x, c)
 
 
-class Offset(ConditionalMean, Primitive):
+class Offset(Primitive):
     kind = "offset"
     rule_set, assumes, _ = exponents.declare(kind, exponents.offset())
     claims = rule_set.claims()
@@ -34,11 +34,6 @@ class Offset(ConditionalMean, Primitive):
         c = term.Const((), float(op.attrs["value"])) if "value" in op.attrs else fixed_table(op, x)
         out = _expression(x, c)
         return term.Defn(out, lambda xs, w, ctx: xs[0] + _constant(op, xs[0], ctx), origins=(0,))
-
-    def conditional_mean(self, op, given):
-        """Its input's plus its constant (a table's entries differ: none)."""
-        found = conditional_mean(op.inputs[0], *given) if "value" in op.attrs else None
-        return None if found is None else found + op.attrs["value"]
 
     sums = Sums.NONE  # adds a fixed table elementwise
 
@@ -65,24 +60,10 @@ class Offset(ConditionalMean, Primitive):
     def capture_law(self, op, laws, scales):
         return shifted(laws[0])
 
-    stated = loaded_table_stated
     entry_tail = loaded_table_tail
 
     def equivariant_at(self, op, axis):
         return fixed_alike(op, axis)
-
-    def hidden_after(self, op, hidden):
-        from ..defn.memo import term_for
-        from ..defn.structure import added
-        leaf = added(term_for(self, op).out)
-        value = term.recorded(leaf)
-        if value is None:
-            return None
-        if every_entry(value, lambda c: c == 0):
-            return KEPT                     # the identity
-        if hidden == MASKED:
-            return KEPT if every_entry(value, math.isfinite) else None      # -inf + c = -inf (an infinite c: NaN)
-        return RELEASED if every_entry(value, lambda c: math.isfinite(c) and c != 0) else None   # 0 + c = c
 
     def exact_quantities(self, op):
         return ("grad", "delta")        # x + c: the same change and gradient, not the same value
@@ -98,10 +79,6 @@ class Offset(ConditionalMean, Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], {})
-
-    def constants(self, op, step):
-        c = step.constants[0]
-        return self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

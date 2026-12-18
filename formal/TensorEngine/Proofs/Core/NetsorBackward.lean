@@ -16,15 +16,15 @@ variable {p : Prog} {μ : Model}
 
 /-- A backward G-var is the first use of its matrix in its direction: no earlier stage shares its class. -/
 theorem Prog.bwd_first (hU : p.unshared = true) (hG : p.Good) {j : ℕ} (hj : p.forward ≤ j) (hjl : j < p.instrs.length) :
-    ∀ t < p.gStage μ.dOut j, cls (p.denote μ).mat (p.denote μ).tr t ≠
-      cls (p.denote μ).mat (p.denote μ).tr (p.gStage μ.dOut j) := by
+    ∀ t < p.gStage μ.dOut j, cls (p.denote p.zeroVec μ).mat (p.denote p.zeroVec μ).tr t ≠
+      cls (p.denote p.zeroVec μ).mat (p.denote p.zeroVec μ).tr (p.gStage μ.dOut j) := by
   intro t ht hcl
   obtain ⟨hm, htr⟩ := (cls_eq_iff _ _).1 hcl
   have hgs : p.gStage μ.dOut j = p.vectors μ + μ.dOut + j := by
     simp only [Prog.gStage, Prog.vectors, if_neg (not_lt.2 hj)]
   have hv : p.vectors μ = p.vecs.length + μ.dOut := rfl
   have hfl := Prog.unshared_forward hU
-  have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length μ.dOut hfl
+  have hKl : (p.denote p.zeroVec μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length (z := p.zeroVec) μ.dOut hfl
   obtain ⟨hl, hst, hmat⟩ := Prog.bwd_stage (μ := μ) hU (a := p.gStage μ.dOut j)
     (by simp only [hgs, Prog.vectors]; omega) (by rw [hKl, hgs]; simp only [Prog.vectors]; omega)
   have hj' : p.gStage μ.dOut j - p.vectors μ - μ.dOut = j := by
@@ -36,11 +36,11 @@ theorem Prog.bwd_first (hU : p.unshared = true) (hG : p.Good) {j : ℕ} (hj : p.
     have := List.getElem?_eq_getElem hjl
     rw [hi0] at this
     simpa [decide_eq_true hj] using this.symm
-  have htrs : (p.denote μ).tr (p.gStage μ.dOut j) = true := by
+  have htrs : (p.denote p.zeroVec μ).tr (p.gStage μ.dOut j) = true := by
     simp only [Prog.denote, Tape.denote, hst, hins]
   have hlt : p.instrs[j].mat < p.mats.length := Prog.unshared_mat hU j hjl
   by_cases htv : t < p.vectors μ
-  · have := (Prog.vec_stage (μ := μ) htv).2.2
+  · have := Prog.vec_mat (μ := μ) htv
     rw [hm] at this
     omega
   by_cases htf : t < p.vectors μ + p.forward
@@ -51,16 +51,16 @@ theorem Prog.bwd_first (hU : p.unshared = true) (hG : p.Good) {j : ℕ} (hj : p.
       have := List.getElem?_eq_getElem hl'
       rw [hi1] at this
       simpa [show ¬ p.forward ≤ k by omega] using this.symm
-    have : (p.denote μ).tr (p.vectors μ + k) = false := by
+    have : (p.denote p.zeroVec μ).tr (p.vectors μ + k) = false := by
       simp only [Prog.denote, Tape.denote, hst', hins1]
     rw [this, htrs] at htr
     exact Bool.false_ne_true htr
   by_cases htm : t < p.vectors μ + p.forward + μ.dOut
   · have hmom := Prog.mom_stage_eq (μ := μ) hfl (a := t) (by omega) htm
-    have : ((p.denote μ).mat t : ℕ) = p.mats.length + p.vectors μ := by
+    have : ((p.denote p.zeroVec μ).mat t : ℕ) = p.mats.length + p.vectors μ := by
       simp only [Prog.denote, Tape.denote, hmom, Option.map_some, Option.getD_some, Stage.mat]
       exact Nat.mod_eq_of_lt (by
-        have hm : p.matrices μ = p.mats.length + (p.vecs.length + μ.dOut) + 1 := rfl
+        have hm : p.matrices μ = p.mats.length + (p.vecs.length + μ.dOut) + p.biasRows μ.dOut + 1 := rfl
         show p.mats.length + p.vectors μ < p.matrices μ
         omega)
     have h' := congrArg Fin.val hm
@@ -76,9 +76,11 @@ theorem Prog.bwd_first (hU : p.unshared = true) (hG : p.Good) {j : ℕ} (hj : p.
     a continuous loss gradient that is nonzero at the zero readout, and no kinks in the limit. -/
 structure Prog.Env (p : Prog) (μ : Model) : Prop where
   unshared : p.unshared = true
-  gaussFwd : p.gaussFwd = true
+  gaussFwd : p.atInit.gaussFwd = true
   vjpFree : p.readout.vjpFree = true
   good : p.Good
+  /-- Nonzero base constants. A zero-start vector's is its column's multiplier: its column is κ times its row, which
+      starts at 0 and steps at effective rate κ²η. -/
   kappa : ∀ q < p.params.length, μ.κ q ≠ 0
   loss : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q
   noKink : p.NoKink μ
@@ -109,7 +111,7 @@ theorem Spec.pg_diag {M : ℕ} (S : Spec M) {a s : ℕ} (hs : s < a) : pg (S.sta
 
 /-- The limit moments a stage reads at its readout coordinates are zero. -/
 theorem Prog.coord_mom_y (h : p.Env μ) {s : ℕ} (hs : p.vectors μ + p.forward + μ.dOut ≤ s) (r : Fin μ.dOut) :
-    coord (fun c : Fin s => pg ((p.denote μ).star s) 4 c c) (p.yStage μ.dOut r) = 0 := by
+    coord (fun c : Fin s => pg ((p.denote p.zeroVec μ).star s) 4 c c) (p.yStage μ.dOut r) = 0 := by
   have hy : p.yStage μ.dOut r < s := by
     simp only [Prog.yStage, Prog.vectors] at hs ⊢
     omega
@@ -120,23 +122,23 @@ theorem Prog.coord_mom_y (h : p.Env μ) {s : ℕ} (hs : p.vectors μ + p.forward
 /-- The seed's row at a stage after the readout moments leads in a readout row's coordinate. -/
 theorem Prog.seed_lead (h : p.Env μ) {s a : ℕ} (hs : p.vectors μ + p.forward + μ.dOut ≤ s) (m : Fin a → ℝ)
     (hm : ∀ r : Fin μ.dOut, coord m (p.yStage μ.dOut r) = 0) :
-    ∃ t : Fin s, Lead t fun ξ => (p.lower μ.dOut .seed).eval μ (coord ((p.denote μ).row s ξ)) (coord m) 0 := by
+    ∃ t : Fin s, Lead t fun ξ => (p.lower μ.dOut .seed).eval μ (coord ((p.denote p.zeroVec μ).row s ξ)) (coord m) 0 := by
   obtain ⟨r0, hr0⟩ := h.gradient
   have hv : ∀ r : Fin μ.dOut, p.vecs.length + r < s := fun r => by
     simp only [Prog.vectors] at hs
     omega
   refine ⟨⟨p.vecs.length + r0, hv r0⟩, ?_⟩
-  have key : (fun ξ : Fin s → ℝ => (p.lower μ.dOut .seed).eval μ (coord ((p.denote μ).row s ξ)) (coord m) 0) =
+  have key : (fun ξ : Fin s → ℝ => (p.lower μ.dOut .seed).eval μ (coord ((p.denote p.zeroVec μ).row s ξ)) (coord m) 0) =
       fun ξ => ∑ r : Fin μ.dOut, μ.loss (fun _ => 0) r * ξ ⟨p.vecs.length + r, hv r⟩ := by
     funext ξ
-    have := p.rowMap_seed (μ := μ) m ((p.denote μ).row s ξ)
+    have := p.rowMap_seed (μ := μ) m ((p.denote p.zeroVec μ).row s ξ)
     simp only [Prog.rowMap] at this
     rw [this, Prog.seedAt]
     refine Finset.sum_congr rfl fun r _ => ?_
     have h0 : (fun r' : Fin μ.dOut => μ.κ p.scale * coord m (p.yStage μ.dOut r')) = fun _ => 0 := by
       funext r'
       rw [hm r', mul_zero]
-    rw [h0, Prog.coord_zG_vec h.unshared (by simp only [Prog.vectors]; omega) (hv r)]
+    rw [h0, Prog.coord_zG_vec h.unshared (by simp only [Prog.vectors]; omega) (p.zeroVec_ge (by omega)) (hv r)]
   rw [key]
   exact lead_sum (fun r : Fin μ.dOut => (⟨p.vecs.length + r, hv r⟩ : Fin s))
     (fun r r' e => Fin.ext (by simpa using congrArg Fin.val e)) _ r0 hr0
@@ -151,12 +153,12 @@ theorem Lead.const_mul {a : ℕ} {t : Fin a} {f : (Fin a → ℝ) → ℝ} (h : 
       ring⟩⟩
 
 /-- A seed or an earlier marked backward G-var, read at a later stage's row, leads in some coordinate. -/
-theorem Prog.base_lead (h : p.Env μ) {s : ℕ} (hs : p.vectors μ + p.forward + μ.dOut ≤ s) (hsK : s ≤ (p.denote μ).K)
+theorem Prog.base_lead (h : p.Env μ) {s : ℕ} (hs : p.vectors μ + p.forward + μ.dOut ≤ s) (hsK : s ≤ (p.denote p.zeroVec μ).K)
     {ok : ℕ → Bool}
-    (hok : ∀ j, ok j = true → p.gStage μ.dOut j < s ∧ 0 < (p.denote μ).pivotStar (p.gStage μ.dOut j)) {e : Expr}
+    (hok : ∀ j, ok j = true → p.gStage μ.dOut j < s ∧ 0 < (p.denote p.zeroVec μ).pivotStar (p.gStage μ.dOut j)) {e : Expr}
     (he : e.cotBase p.params.length ok = true) :
-    ∃ t : Fin s, Lead t fun ξ => (p.lower μ.dOut e).eval μ (coord ((p.denote μ).row s ξ))
-      (coord fun c : Fin s => pg ((p.denote μ).star s) 4 c c) 0 := by
+    ∃ t : Fin s, Lead t fun ξ => (p.lower μ.dOut e).eval μ (coord ((p.denote p.zeroVec μ).row s ξ))
+      (coord fun c : Fin s => pg ((p.denote p.zeroVec μ).star s) 4 c c) 0 := by
   cases e with
   | mul a b =>
     cases a with
@@ -172,32 +174,33 @@ theorem Prog.base_lead (h : p.Env μ) {s : ℕ} (hs : p.vectors μ + p.forward +
   | g j =>
     obtain ⟨hj, hpos⟩ := hok j he
     refine ⟨⟨_, hj⟩, ?_⟩
-    have := zG_lead (p.denote μ).mat (p.denote μ).tr (p.denote μ).σ (p.denote μ).φ (p.denote μ).ψ
-      (K := (p.denote μ).K) (Tape.phiPB h.loss) hsK ⟨p.gStage μ.dOut j, hj⟩
+    have := zG_lead (p.denote p.zeroVec μ).mat (p.denote p.zeroVec μ).tr (p.denote p.zeroVec μ).σ (p.denote p.zeroVec μ).φ (p.denote p.zeroVec μ).ψ
+      (K := (p.denote p.zeroVec μ).K) (Tape.phiPB h.loss) hsK ⟨p.gStage μ.dOut j, hj⟩
       (by rw [Spec.pg_diag _ hj]; exact hpos.ne')
     simpa [Prog.lower, Term.eval, coord, hj] using this
   | _ => simp [Expr.cotBase] at he
 
 /-- A backward instruction's input, scaled by a nonzero constant, has a positive second moment at a later stage's row. -/
-theorem Prog.cot_pos (h : p.Env μ) {s : ℕ} (hs : p.vectors μ + p.forward + μ.dOut ≤ s) (hsK : s ≤ (p.denote μ).K)
+theorem Prog.cot_pos (h : p.Env μ) {s : ℕ} (hs : p.vectors μ + p.forward + μ.dOut ≤ s) (hsK : s ≤ (p.denote p.zeroVec μ).K)
     {ok : ℕ → Bool}
-    (hok : ∀ j, ok j = true → p.gStage μ.dOut j < s ∧ 0 < (p.denote μ).pivotStar (p.gStage μ.dOut j)) {e : Expr}
-    (he : e.cot p.params.length p.vecs.length p.forward ok = true) {c : ℝ} (hc : c ≠ 0) :
-    0 < ∫ ξ, (c * (p.lower μ.dOut e).eval μ (coord ((p.denote μ).row s ξ))
-        (coord fun c : Fin s => pg ((p.denote μ).star s) 4 c c) 0) *
-      (c * (p.lower μ.dOut e).eval μ (coord ((p.denote μ).row s ξ))
-        (coord fun c : Fin s => pg ((p.denote μ).star s) 4 c c) 0) ∂(stdPi s) := by
+    (hok : ∀ j, ok j = true → p.gStage μ.dOut j < s ∧ 0 < (p.denote p.zeroVec μ).pivotStar (p.gStage μ.dOut j)) {e : Expr}
+    (he : e.cot p.params.length p.vecs.length p.forward ok = true) (h0 : e.ZFree p.zeroVec) {c : ℝ} (hc : c ≠ 0) :
+    0 < ∫ ξ, (c * (p.lower μ.dOut e).eval μ (coord ((p.denote p.zeroVec μ).row s ξ))
+        (coord fun c : Fin s => pg ((p.denote p.zeroVec μ).star s) 4 c c) 0) *
+      (c * (p.lower μ.dOut e).eval μ (coord ((p.denote p.zeroVec μ).row s ξ))
+        (coord fun c : Fin s => pg ((p.denote p.zeroVec μ).star s) 4 c c) 0) ∂(stdPi s) := by
   cases e with
   | vjp k dy x =>
     simp only [Expr.cot, Bool.and_eq_true] at he
+    simp only [Expr.ZFree] at h0
     obtain ⟨t, ht⟩ := Prog.base_lead h hs hsK hok he.1
     have hba : ∀ j < p.forward, p.gStage μ.dOut j < s := fun j hj => by
       simp only [Prog.gStage, if_pos hj, Prog.vectors] at hs ⊢
       omega
     obtain ⟨w, hw, hev⟩ := Prog.lin (a := s) h.kappa le_rfl hba
       (by simp only [Prog.vectors] at hs; omega)
-      (fun t ht => Prog.pivot_pos h.unshared h.gaussFwd h.kappa t ht) (fun ξ c => coord ((p.denote μ).row s ξ) c)
-      (fun ξ c hc => p.denote_own h.unshared hc ξ) (e := x) (by simpa [Expr.gauss] using he.2)
+      (Prog.pivot_pos h.unshared h.gaussFwd h.kappa) (fun ξ c => coord ((p.denote p.zeroVec μ).row s ξ) c)
+      (fun ξ c hc => p.denote_own h.unshared hc ξ) (e := x) (by simpa [Expr.gauss] using he.2) h0.2
     have := Lead.vjp_pos ht k hw hc
     simpa only [Prog.lower, Term.eval, hev] using this
   | _ =>
@@ -206,18 +209,19 @@ theorem Prog.cot_pos (h : p.Env μ) {s : ℕ} (hs : p.vectors μ + p.forward + �
 
 /-- **A marked backward G-var's pivot is positive**: the first use of its matrix in its direction divides by the
     second moment of its input, which the lead of its cotangent keeps positive. -/
-theorem Prog.bwd_pivot (h : p.Env μ) : ∀ j, p.bwdOk j = true →
-    p.forward ≤ j ∧ ∃ _ : j < p.instrs.length, 0 < (p.denote μ).pivotStar (p.gStage μ.dOut j) := by
+theorem Prog.bwd_pivot (h : p.Env μ) : ∀ j, p.atInit.bwdOk j = true →
+    p.forward ≤ j ∧ ∃ _ : j < p.instrs.length, 0 < (p.denote p.zeroVec μ).pivotStar (p.gStage μ.dOut j) := by
   intro j
   induction j using Nat.strong_induction_on with
   | _ j ih =>
   intro hj
   unfold Prog.bwdOk at hj
   rcases hi : p.instrs[j]? with _ | i
-  · simp [hi] at hj
-  rw [hi] at hj
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hj
-  obtain ⟨⟨hfw, hsc⟩, hcot⟩ := hj
+  · simp [Prog.atInit, hi] at hj
+  rw [p.atInit_instr hi] at hj
+  rw [Bool.and_eq_true] at hj
+  obtain ⟨hd, hcot⟩ := hj
+  obtain ⟨hfw, hsc⟩ : p.forward ≤ j ∧ i.scale < p.params.length := of_decide_eq_true hd
   have hjl : j < p.instrs.length := (List.getElem?_eq_some_iff.1 hi).1
   obtain ⟨m0, sc0, e0, hi0, -⟩ := h.good.instr j hjl
   have hii : i = Instr.mk m0 (decide (p.forward ≤ j)) sc0 e0 false := by
@@ -228,11 +232,11 @@ theorem Prog.bwd_pivot (h : p.Env μ) : ∀ j, p.bwdOk j = true →
   have hgs : p.gStage μ.dOut j = p.vectors μ + μ.dOut + j := by
     simp only [Prog.gStage, hv, if_neg (not_lt.2 hfw)]
   have hfl := Prog.unshared_forward h.unshared
-  have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length μ.dOut hfl
+  have hKl : (p.denote p.zeroVec μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length (z := p.zeroVec) μ.dOut hfl
   have hs : p.vectors μ + p.forward + μ.dOut ≤ p.gStage μ.dOut j := by omega
-  have hsK : p.gStage μ.dOut j ≤ (p.denote μ).K := by omega
-  have hok : ∀ j', (if j' < j then p.bwdOk j' else false) = true →
-      p.gStage μ.dOut j' < p.gStage μ.dOut j ∧ 0 < (p.denote μ).pivotStar (p.gStage μ.dOut j') := by
+  have hsK : p.gStage μ.dOut j ≤ (p.denote p.zeroVec μ).K := by omega
+  have hok : ∀ j', (if j' < j then p.atInit.bwdOk j' else false) = true →
+      p.gStage μ.dOut j' < p.gStage μ.dOut j ∧ 0 < (p.denote p.zeroVec μ).pivotStar (p.gStage μ.dOut j') := by
     intro j' hj'
     by_cases hlt : j' < j
     · rw [if_pos hlt] at hj'
@@ -248,21 +252,23 @@ theorem Prog.bwd_pivot (h : p.Env μ) : ∀ j, p.bwdOk j = true →
   simp only [hj', hii] at hl hst
   obtain ⟨hσ, hφ, -⟩ := Prog.denote_gvar (μ := μ) hst
   have hcls := Prog.bwd_first (μ := μ) h.unshared h.good hfw hjl
-  have hpiv : (p.denote μ).pivotStar (p.gStage μ.dOut j) = √(gramG (p.denote μ).mat (p.denote μ).tr
-      (p.denote μ).σ (p.denote μ).φ (p.gStage μ.dOut j) ((p.denote μ).star (p.gStage μ.dOut j))
+  have hpiv : (p.denote p.zeroVec μ).pivotStar (p.gStage μ.dOut j) = √(gramG (p.denote p.zeroVec μ).mat (p.denote p.zeroVec μ).tr
+      (p.denote p.zeroVec μ).σ (p.denote p.zeroVec μ).φ (p.gStage μ.dOut j) ((p.denote p.zeroVec μ).star (p.gStage μ.dOut j))
       (p.gStage μ.dOut j) (p.gStage μ.dOut j)) := cholRec_first _ _ hcls
   rw [hpiv]
   refine Real.sqrt_pos.2 ?_
   have hsc' : sc0 < p.params.length := by simpa [hii] using hsc
-  have hcot' : e0.cot p.params.length p.vecs.length p.forward
-      (fun j' => if j' < j then p.bwdOk j' else false) = true := by simpa [hii] using hcot
-  refine lt_of_lt_of_eq (Prog.cot_pos h hs hsK hok hcot' (c := μ.κ sc0) (h.kappa sc0 hsc')) ?_
+  have hcot' : (e0.init p.zeroVec).cot p.params.length p.vecs.length p.forward
+      (fun j' => if j' < j then p.atInit.bwdOk j' else false) = true := by simpa [hii] using hcot
+  refine lt_of_lt_of_eq (Prog.cot_pos h hs hsK hok hcot' (Expr.zfree_init _ _) (c := μ.κ sc0) (h.kappa sc0 hsc')) ?_
   unfold gramG
   refine integral_congr_ae (ae_of_all _ fun ξ => ?_)
   have hins : p.instrs[j] = Instr.mk m0 true sc0 e0 false := by
     have := List.getElem?_eq_getElem hjl
     rw [hi0] at this
     simpa [decide_eq_true hfw] using this.symm
+  dsimp only
+  rw [Prog.lower_init (u := coord ((p.denote p.zeroVec μ).row _ ξ)) μ μ.dOut (fun i hi => Prog.row_zero h.unshared hi ξ)]
   simp only [inpM, le_refl, ↓reduceDIte, hσ, hφ, hins]
   rfl
 
@@ -299,24 +305,27 @@ theorem Prog.bwdMarked_row {g : Cert.GOp} (h : p.bwdMarked g = true) :
 /-- The compiled op `g`'s input tensor and its backward-call row, if the backward pass marks the op. -/
 theorem bwdLimitOps_row {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
     (hi : (limitOps c .backward)[i]? = some true) :
-    p.unshared = true ∧ p.kinkFree = true ∧ p.homog p.forward = true ∧
-      p.readout.homog p.forward = true ∧ ∃ g t r, c.ops[i]? = some g ∧ g.ins = [t] ∧
+    p.unshared = true ∧ p.atInit.kinkFree = true ∧ p.atInit.homog p.forward = true ∧
+      p.atInit.readout.homog p.forward = true ∧ ∃ g t r, c.ops[i]? = some g ∧ g.ins = [t] ∧
       p.rows.find? (fun r => r.tensor == t && r.backward) = some r ∧
-      ((∃ j, r.expr = .g j ∧ p.bwdHom j = true) ∨ ∃ k, r.expr = .mul (.c k) .seed ∧ k < p.params.length) := by
+      ((∃ j, r.expr.init p.zeroVec = .g j ∧ p.atInit.bwdHom j = true) ∨
+        ∃ k, r.expr.init p.zeroVec = .mul (.c k) .seed ∧ k < p.params.length) := by
   have hrow : (limitOps c .backward)[i]? = some true := hi
   simp only [limitOps, Prog.limitOps, hc] at hrow
   split_ifs at hrow with hup
   · simp only [Bool.and_eq_true] at hup
     simp only [List.getElem?_map, Option.map_eq_some_iff, Prog.marked] at hrow
     obtain ⟨g, hg, hm⟩ := hrow
-    obtain ⟨hh, hro, t, r, hins, hfind, hr⟩ := Prog.bwdMarked_row hm
-    exact ⟨hup.1, hup.2, hh, hro, g, t, r, hg, hins, hfind, hr⟩
+    obtain ⟨hh, hro, t, r', hins, hfind, hr⟩ := Prog.bwdMarked_row hm
+    obtain ⟨r, hfind, he⟩ := p.atInit_find (fun _ => rfl) hfind
+    rw [he] at hr
+    exact ⟨hup.1, hup.2, hh, hro, g, t, r, hg, hins, hfind, by simpa using hr⟩
   · simp [List.getElem?_replicate] at hrow
 
 /-- The compiled value of a tensor's gradient is its row's map, at the first gradient row for it. -/
 theorem Prog.val_backward {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (t : String) (x : Fin n) {r : Row}
     (h : p.rows.find? (fun r => r.tensor == t && r.backward) = some r) :
-    p.val μ W t true x = p.ev μ W r.expr x := by
+    p.val p.zeroVec μ W t true x = p.ev p.zeroVec μ W r.expr x := by
   have e : (fun r : Row => r.tensor == t && r.backward == true) = fun r => r.tensor == t && r.backward := by
     funext r
     simp
@@ -334,22 +343,22 @@ theorem bwdLimitOps_cv {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
     (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) (hℓ0 : ∃ r, μ.loss (fun _ => 0) r ≠ 0)
     (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) :
     ∃ g t, c.ops[i]? = some g ∧ g.ins = [t] ∧ ∃ L : ℝ, 0 < L ∧
-      CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val μ W t true x ^ 2) / n) L := by
+      CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val p.zeroVec μ W t true x ^ 2) / n) L := by
   obtain ⟨hU, hK, -, -, g, t, r, hg, hins, hfind, hrow⟩ := bwdLimitOps_row hc hi
-  have hK' := hK
-  simp only [Prog.kinkFree, Bool.and_eq_true] at hK'
-  have hG : p.gaussFwd = true := hK'.1.1.1
+  have hK' := Prog.kinkFree_iff.1 hK
+  have hG : p.atInit.gaussFwd = true := hK'.1
   have hnk := Prog.noKink (μ := μ) hU hK hκ
-  have env : p.Env μ := ⟨hU, hG, hK'.1.1.2, compile_good c p hc (Prog.unshared_plain hU), hκ, hℓ, hnk, hℓ0⟩
+  have env : p.Env μ := ⟨hU, hG, Expr.vjpFree_init hK'.2.1, compile_good hc (Prog.unshared_plain hU), hκ, hℓ, hnk,
+    hℓ0⟩
   have hr : r ∈ p.rows := List.mem_of_find?_eq_some hfind
   have conv := Prog.rows_converge hI hℓ hnk (Prog.pivots hU hG hκ hI) hr hr
   refine ⟨g, t, hg, hins, ?L, ?pos, ?cv⟩
   case cv =>
-    have key : (fun (n : ℕ) (W : Idx (p.matrices μ) n → ℝ) => (∑ x, p.val μ W t true x ^ 2) / n) =
-        fun n W => (∑ x, p.rowMap μ r.expr (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).moment (p.denote μ).K b n W)
-          ((p.denote μ).rows (p.denote μ).K n W x) *
-          p.rowMap μ r.expr (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).moment (p.denote μ).K b n W)
-          ((p.denote μ).rows (p.denote μ).K n W x)) / n := by
+    have key : (fun (n : ℕ) (W : Idx (p.matrices μ) n → ℝ) => (∑ x, p.val p.zeroVec μ W t true x ^ 2) / n) =
+        fun n W => (∑ x, p.rowMap μ r.expr (fun b : Fin ((p.denote p.zeroVec μ).K + 1) => (p.denote p.zeroVec μ).moment (p.denote p.zeroVec μ).K b n W)
+          ((p.denote p.zeroVec μ).rows (p.denote p.zeroVec μ).K n W x) *
+          p.rowMap μ r.expr (fun b : Fin ((p.denote p.zeroVec μ).K + 1) => (p.denote p.zeroVec μ).moment (p.denote p.zeroVec μ).K b n W)
+          ((p.denote p.zeroVec μ).rows (p.denote p.zeroVec μ).K n W x)) / n := by
       funext n W
       simp only [Prog.val_backward W t _ hfind, sq]
       rfl
@@ -357,31 +366,35 @@ theorem bwdLimitOps_cv {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
     exact conv
   case pos =>
     have hfl := Prog.unshared_forward hU
-    have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length μ.dOut hfl
+    have hKl : (p.denote p.zeroVec μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length (z := p.zeroVec) μ.dOut hfl
+    have hlim : ∀ (ξ : Fin (p.denote p.zeroVec μ).K → ℝ) (m : Fin ((p.denote p.zeroVec μ).K + 1) → ℝ),
+        p.rowMap μ r.expr m ((p.denote p.zeroVec μ).row (p.denote p.zeroVec μ).K ξ) =
+          p.rowMap μ (r.expr.init p.zeroVec) m ((p.denote p.zeroVec μ).row (p.denote p.zeroVec μ).K ξ) := fun ξ _ =>
+      (p.rowMap_init μ (fun i hi => Prog.row_zero hU hi ξ) _).symm
     rcases hrow with ⟨j, hj, hok⟩ | ⟨k, hk, hkl⟩
     · obtain ⟨hfw, hjl, hpos⟩ := Prog.bwd_pivot env j (Prog.bwdHom_ok hok)
       have hv : p.vectors μ = p.vecs.length + μ.dOut := rfl
       have hgs : p.gStage μ.dOut j = p.vecs.length + μ.dOut + μ.dOut + j := by
         simp only [Prog.gStage, if_neg (not_lt.2 hfw)]
-      have hjK : p.gStage μ.dOut j < (p.denote μ).K := by omega
-      have hl := zG_lead (p.denote μ).mat (p.denote μ).tr (p.denote μ).σ (p.denote μ).φ (p.denote μ).ψ
-        (K := (p.denote μ).K) (Tape.phiPB hℓ) le_rfl ⟨p.gStage μ.dOut j, hjK⟩
+      have hjK : p.gStage μ.dOut j < (p.denote p.zeroVec μ).K := by omega
+      have hl := zG_lead (p.denote p.zeroVec μ).mat (p.denote p.zeroVec μ).tr (p.denote p.zeroVec μ).σ (p.denote p.zeroVec μ).φ (p.denote p.zeroVec μ).ψ
+        (K := (p.denote p.zeroVec μ).K) (Tape.phiPB hℓ) le_rfl ⟨p.gStage μ.dOut j, hjK⟩
         (by rw [Spec.pg_diag _ hjK]; exact hpos.ne')
       have := Lead.sq_pos (c := 1) hl one_ne_zero
-      rw [hj]
+      simp only [hlim, hj]
       refine lt_of_lt_of_eq this (integral_congr_ae (ae_of_all _ fun ξ => ?_))
       simp only [Prog.rowMap, Prog.lower, Term.eval, one_mul, coord, hjK, dite_true]
-    · have hs : p.vectors μ + p.forward + μ.dOut ≤ (p.denote μ).K := by
+    · have hs : p.vectors μ + p.forward + μ.dOut ≤ (p.denote p.zeroVec μ).K := by
         simp only [Prog.vectors] at *
         omega
-      obtain ⟨t', ht⟩ := Prog.seed_lead env hs (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).mstar b) (fun r => by
-        have hy : p.yStage μ.dOut r < (p.denote μ).K + 1 := by
+      obtain ⟨t', ht⟩ := Prog.seed_lead env hs (fun b : Fin ((p.denote p.zeroVec μ).K + 1) => (p.denote p.zeroVec μ).mstar b) (fun r => by
+        have hy : p.yStage μ.dOut r < (p.denote p.zeroVec μ).K + 1 := by
           simp only [Prog.yStage, Prog.vectors] at *
           omega
         simp only [coord, hy, dite_true]
         exact Prog.mstar_y hU env.good.readout env.vjpFree r.2)
       have := Lead.sq_pos ht (hκ k hkl)
-      rw [hk]
+      simp only [hlim, hk]
       refine lt_of_lt_of_eq this (integral_congr_ae (ae_of_all _ fun ξ => ?_))
       simp only [Prog.rowMap, Prog.lower, Term.eval]
 
@@ -391,7 +404,7 @@ theorem bwdLimitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : �
     (hi : (limitOps c .backward)[i]? = some true) (μ : Model) (hμ : μ.Proved c)
     (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) :
     ∃ g t, c.ops[i]? = some g ∧ g.ins = [t] ∧ ∃ L : ℝ, 0 < L ∧
-      CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val μ W t true x ^ 2) / n) L :=
+      CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val p.zeroVec μ W t true x ^ 2) / n) L :=
   let ⟨hℓ, hne⟩ := Model.Proved.loss hc hμ
   bwdLimitOps_cv hc hi μ hℓ (hne _) hκ hI
 

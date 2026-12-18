@@ -10,15 +10,13 @@ No claim: the identity forward and change, no backward.
 """
 from __future__ import annotations
 
-from dataclasses import replace
 
 from ..objectives import CROSS_ENTROPY
 from ..graph import DENSE, Graph, Tensor
-from ..overlap import Carry, Role
 from ..defn import pointwise, term
 from ..defn.surface import Surface
 from ..defn import rules as exponents
-from .base import KEPT, BaseValue, Dependence, Primitive, Sums
+from .base import BaseValue, Dependence, Primitive, Sums
 
 
 def _expression(x):
@@ -37,7 +35,7 @@ class StopGradient(BaseValue, Primitive):
         return bases[0]                     # the identity forward
 
     builders = ("stop_gradient",)
-    surface = Surface("tensor_engine.primitives.stop_gradient:stop_gradient", tensors=("x",))
+    surface = Surface("tensor_engine.primitives.stop_gradient.stop_gradient", tensors=("x",))
 
     def defn(self, op):
         x, = pointwise.inputs(op)
@@ -54,41 +52,23 @@ class StopGradient(BaseValue, Primitive):
     def capture_law(self, op, laws, scales):
         return laws[0]
 
-    def hidden_after(self, op, hidden):
-        return KEPT                         # the identity forward
-
     def carried(self, op):
         return op.inputs
 
     def value_preserving_inputs(self, op):
         return (0,)                         # its input, detached
 
-    def channel_law(self, op, inner):
-        return inner()
-
     def held_coordinates(self, op, held):
         return held                         # each entry where it was
 
-    def overlap_carry(self, op, i):
-        return Carry(Role.SAME)
-
     def dependence(self, op):
         return Dependence()     # the identity
-
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule
-        return StepRule(lambda g: (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0),),
-                        abs_mean=xs[0].abs, kurt=xs[0].kurt)     # nothing flows back
 
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
     def odd_slots(self, op):
         return (0,)                         # linear in x
-
-    def constants(self, op, step):
-        return step.constants[0]
 
     # ----- execution -------------------------------------------------------------------------------------------------
     limit_masked = True

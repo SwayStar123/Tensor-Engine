@@ -32,7 +32,7 @@ class Transfer:
     assumes: tuple = ()
     parameter: r.Expr | None = None
     stated: Callable | None = None
-    decided: Callable | None = None         # (op) -> the obligations it decides in place of stating them
+    decided: Callable | None = None         # (op, assumptions) -> the obligations it decides in place of stating them
     reads_logits: bool = False
     ranks: int | None = None
 
@@ -155,14 +155,24 @@ def _activation(table):
 
 def _fixed_stated(self, op, assumptions=None):
     from ..primitives.base import loaded_table_stated
-    from ..primitives.scale import known_scale
+    from .bounds import known_scale
     return loaded_table_stated(self, op, assumptions) + (() if known_scale(op) else (MULTIPLIER_SCALE_BOUNDS,))
+
+
+def _fixed_decided(op, assumptions):
+    from ..assumptions import Decided, Decision
+    from .bounds import known_scale
+    if not known_scale(op):
+        return ()
+    return (Decided(MULTIPLIER_SCALE_BOUNDS.name, Decision.DERIVED,
+                    f"{op.output.name}: a fixed nonzero finite multiplier per entry"),)
 
 
 def fixed(a):
     return Transfer(claim("GAIN_FORWARD", sigma=r.K, x=a.value),
                    present("GAIN_FORWARD", sigma=r.K, x=a.change),
-                   lambda g: a.pull(claim("GAIN_BACKWARD", g=g, sigma=r.K)), stated=_fixed_stated)
+                   lambda g: a.pull(claim("GAIN_BACKWARD", g=g, sigma=r.K)), stated=_fixed_stated,
+                   decided=_fixed_decided)
 
 
 @cache
@@ -171,7 +181,7 @@ def _port(i):
     return Transfer(r.Input(i), r.Change(i), lambda g: ((i, g),))
 
 
-def _broadcast_parameter(b):
+def broadcast_parameter(b):
     """Broadcast one entry, possibly from a same-scale crop or a fixed row table."""
     match b:
         case term.Param():
@@ -227,7 +237,7 @@ def identity():
     return _port(0)
 
 
-def _softmax(t):
+def softmax_parts(t):
     """The numerator and denominator share the *same* exponentials of centred logits."""
     match t:
         case term.Co(fn="div", args=(e, term.Red(how="sum", over=(axis,), arg=total))) if e is total:
@@ -309,7 +319,7 @@ def _coordinate(t, visit):
         s, v, *_ = parts
         return Reading(t, (visit(s), visit(v)), program.selected(t, parts), summary(selection.selected, 2),
                        domain=lambda op: selection.applies(op, parts))
-    if pair := _softmax(t):
+    if pair := softmax_parts(t):
         x, axis = pair
         if axis.sort == term.KEY:
             return Reading(t, (visit(x),), lambda g, n, k, a: g.softmax(a, n, mask="none"))
@@ -338,7 +348,7 @@ def _coordinate(t, visit):
                            summary(interpolate, 2), w)
         case "mul", (x, term.Param() as w) | (term.Param() as w, x) if set(w.labels) <= set(x.labels):
             return Reading(t, (visit(x),), lambda g, n, k, a: g.gain(a, n, dims(w)), summary(diagonal, 1), w)
-        case "add", (x, w) if set(w.labels) <= set(x.labels) and _broadcast_parameter(w):
+        case "add", (x, w) if set(w.labels) <= set(x.labels) and broadcast_parameter(w):
             return Reading(t, (visit(x),), program.shift(t, w), shift(), w)
         case "add", (x, (term.Const() | term.Buf()) as c):
             return Reading(t, (visit(x),), program.constant(t, c, t.fn), offset())

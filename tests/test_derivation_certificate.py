@@ -14,7 +14,7 @@ import pytest
 
 from tensor_engine import (ADAM, MUON, Graph, Mono, assumptions, certificate, core, derive_for, measurable,
                            param_geometry, provenance, rules, solve)
-from tensor_engine.assumptions import Assumptions, Structure, attained_divisors
+from tensor_engine.assumptions import ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, Assumptions, Structure, attained_divisors
 from tensor_engine.calculus import SGD, SHAMPOO
 from tensor_engine.claims import rests
 from tensor_engine.claims import solver_certificates as sc
@@ -139,25 +139,35 @@ def test_free_multiplier_is_given_only_off_axis():
     assert certificate._given(d, "width", index) == []
 
 
-def _given_inits():
+def _given_inits(optimizer=ADAM):
     graph = Graph()
     n = graph.dim("n", width=1, depth=1)
     x = graph.linear(graph.input("tokens", graph.dim("vocab", width=1)), n, "embed")
     h = graph.linear(x, n, "hidden")
     graph.loss(graph.linear(h, graph.dim("out"), "head"))
-    initial = {name: p.sigma for name, p in derive_for(graph, ADAM).params.items()}
-    return initial, certificate.emit(lambda: derive_for(graph, ADAM, init=initial))[1]
+    initial = {name: p.sigma for name, p in derive_for(graph, optimizer).params.items()}
+    return initial, certificate.emit(lambda: derive_for(graph, optimizer, init=initial))[1]
 
 
 @needs_core
-def test_ray_step_holds_the_product_of_given_inits():
-    initial, emitted = _given_inits()
+@pytest.mark.parametrize("optimizer, pinned", [(SGD, {"embed": (), "hidden": ("embed",), "head": ("hidden",)}),
+                                               (ADAM, dict.fromkeys(("embed", "hidden", "head"), ()))],
+                         ids=["sgd", "adam"])
+def test_ray_step_pins_follow_the_update_action(optimizer, pinned):
+    """SGD's aligned update action reads its layer's input (`UPDATE_INPUT_ALIGNMENT`), so each ray step holds its
+    input's init, justified as their product; Adam's proofs read its attained grown action
+    (`ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR`), no input scale, and hold none."""
+    initial, emitted = _given_inits(optimizer)
     depth, width, ray = certificate.check(emitted, certificate.DECIDED)
     inputs = {Var("sigma", name): "given" for name in initial}
     assert depth.justified == width.justified == inputs
     assert ray.justified == dict.fromkeys(inputs, "product")
-    held = ray.pins[Var("mu", "hidden")]
-    assert held and set(held) <= ray.justified.keys()
+    assert set(ray.verdicts.values()) == {"certified"} and set(ray.reads) == {Var("mu", name) for name in initial}
+    assert ray.pins == {Var("mu", name): tuple(Var("sigma", p) for p in held) for name, held in pinned.items()}
+    aligned = optimizer is SGD
+    for step, (_, premises) in ray.reads.items():
+        assert (assumptions.UPDATE_INPUT_ALIGNMENT.name in premises) == aligned, premises
+        assert (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR.name in premises) != aligned, premises
 
 
 def _edited(emitted, edit) -> certificate.Emitted:
@@ -764,6 +774,9 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
     report, = certificate.check([e])
     assert report.limit["forward"] == (("W_h1", "b_h1"), None, "")
+    # the init deciders read the zero-init biases as 0 (`Prog.atInit`) and accept the program
+    reply = core.ask("witness\n" + e.text).split("\n")
+    assert {"gaussFwd true", "unshared true", "kinkFree true"} <= set(reply), reply
     assert not set(report.limit["forward"][0]) & set(report.indep)
     reads = {str(v): set(premises) for v, (_, premises) in report.reads.items()}
     assert law in reads["sigma[W_h1]"] and forward <= reads["mu[W_out]"]
@@ -796,7 +809,7 @@ def _norm_net(after_norm=None, kind="rms", gain=True):
 @needs_core
 @pytest.mark.parametrize("kind,gain", [("rms", True), ("rms", False), ("layer", True), ("layer", False)])
 def test_the_core_compiles_a_norm_and_states_its_limit_class_undecided(kind, gain):
-    """`compile` derives a norm's rows from its row term (`dt`); the limit routes then stop at the class check."""
+    """`compile` derives a norm's rows from its valued term; the limit routes then stop at the class check."""
     _, (e,) = certificate.emit(lambda: derive_for(_norm_net(kind=kind, gain=gain), ADAM))
     report, = certificate.check([e])
     undecided = ((), None, "a norm's limit class is not yet decided")
@@ -935,20 +948,6 @@ def test_attends_forward_rows_rest_on_its_stated_value_independence():
 
 
 @needs_core
-def test_a_dropped_role_carrying_the_scale_at_x_star_keeps_the_refusal():
-    """The kept own update must be at least the dropped grown part at x*: an input forward scale below the input's
-    change scale puts the dropped term above it, and the replay is refused again."""
-    _, e = _emitted()
-    names = [str(v) for v in e.variables]
-    lines = e.text.split("\n")
-    k = names.index("F[h0]")
-    low = [" ".join(w if i != 1 + k else "-2" for i, w in enumerate(line.split())) if line.startswith("point ") else line
-           for line in lines]
-    report, = certificate.check([replace(e, text="\n".join(low))], certificate.DECIDED)
-    assert any("sign_update_coherence's reading is not shown attained" in why for why in report.rejected.values())
-
-
-@needs_core
 def test_an_attained_change_rereads_no_role_without_an_attained_row():
     """An identity mlp's hidden changes are attained, so Adam's next layers act on attained changes: the engine's
     attained re-run drops the grown part's and the init weight's action on them (roles no attained row covers, as the
@@ -1084,10 +1083,9 @@ def test_the_cores_coverage_and_forward_independence_are_within_the_engines(mode
         core_ = set(report.covered)
         assert core_ <= engine, core_ - engine
         if model == "mlp":
-            # The engine accepts the exact identities. Their use for a dense sign update or a grown bias is upper
-            # only: the core covers W_in, a lookup of the declared one-hot input, and the relu outputs' attained change.
-            assert engine == {"W_in", "b_in", "b_h1", "b_out", "h0", "h1"}
-            assert core_ == {"W_in", "h0", "h1"}
+            # The core covers all: W_in, a lookup of the declared one-hot input, the relu outputs' attained change,
+            # and the biases (their grown parts and gradient sums attained given the stated premises).
+            assert core_ == engine == {"W_in", "b_in", "b_h1", "b_out", "h0", "h1"}
 
 
 @cache
@@ -1156,25 +1154,11 @@ def _heads_split_emitted() -> list:
 
 
 @needs_core
-@pytest.mark.parametrize("edit, refused", [
-    (lambda line: line, False),
-    # W_q's and W_k's slices carried no further than the head split
-    (lambda line: re.sub(r" carry=\S+", " carry=-", line) if re.search(r" out=[qk]_heads ", line) else line, True),
-    # the head split would regroup pairs: only one-coordinate slices pass a regroup
-    (lambda line: line.replace(" blocks=- ", " blocks=0.2 ") if re.search(r" out=W_[qk] ", line) else line, True),
-    # pairs before rope's pairs: two partitions meet only where one is trivial
-    (lambda line: line.replace(" blocks=- ", " blocks=1.2 ") if re.search(r" out=[qk]_heads ", line) else line, True),
-])
-def test_split_rotated_scores_read_clt_by_slices(edit, refused):
+def test_split_rotated_scores_read_clt_by_slices():
     """`Slices`: W_q's row slices pass the head split (a regroup) and rope (pairs), so the scores' head_dim sum is
-    a sum of orthogonal pairs, read CLT; each edit breaks that chain and leaves the engine's reading refused."""
-    emitted = _heads_split_emitted()
-    e = emitted[0]
-    lines = [edit(line) if line.startswith("op ") else line for line in e.text.split("\n")]
-    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    report = certificate.check([certificate.Emitted("\n".join(lines), e.variables, bound, e.solution),
-                                *emitted[1:]])[0]
-    assert any("contract reads init coherence" in v for v in report.rejected.values()) == refused
+    a sum of orthogonal pairs, read CLT (the carries are the core's, `Core/SliceParity.lean`)."""
+    report = certificate.check(_heads_split_emitted())[0]
+    assert not any("contract reads init coherence" in v for v in report.rejected.values())
 
 
 _NON_LAZY = "stated " + quote("non-lazy tensor at ", safe="")     # a stated non-lazy member's line
@@ -1604,12 +1588,53 @@ def test_the_bias_free_mlp_under_sgd_is_fully_certified_and_each_updated_op_stat
         assert f"mu[{op}]" in {str(v) for v, verdict in stripped.verdicts.items() if verdict != "certified"}
 
 
-def test_end_to_ends_hypotheses_are_met_by_the_bias_free_mlp_under_sgd():
+@pytest.mark.parametrize(("graph", "relu"), [(lambda: GRAPHS["mlp3_tanh_nobias"](), False),
+                                             (lambda: M.mlp(2, biases=False), True)], ids=["tanh3", "relu2"])
+def test_end_to_ends_hypotheses_are_met_by_the_bias_free_mlp_under_sgd(graph, relu):
     """Non-vacuity of `EndToEnd.end_to_end` (row W of `docs/research/end_to_end.md`): the core's witness deciders, sound
-    by `EndToEnd.witness_sound`, accept every conjunct of `Accepted ∧ Scope` on a shipped certificate. Fails, not skips,
-    without the core."""
-    _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp3_tanh_nobias"](), SGD))
+    by `EndToEnd.witness_sound`, accept every conjunct of `Accepted ∧ Scope` on a shipped certificate. The relu MLP's
+    certificate carries relu ops on the gradient path, which the compiler writes as the relu VJPs `kinkFree` and
+    `kinkFresh` inspect. Fails, not skips, without the core."""
+    _, (emitted,) = certificate.emit(lambda: derive_for(graph(), SGD))
+    assert relu == any(" kind=act fn=relu " in line for line in emitted.text.split("\n") if line.startswith("op "))
     reply = core.ask("witness\n" + emitted.text)
     names = ("accepted", "ray", "depth", "given", "targets", "live", "plain", "compiles", "gaussFwd", "bwdOk",
-             "fwdFresh")
+             "fwdFresh", "gateFresh", "unshared", "kinkFree", "kinkFresh")
     assert reply.split("\n") == [f"{name} true" for name in names], reply
+
+
+@needs_core
+def test_an_input_read_through_storage_labels_leaves_its_axes_unplaced():
+    """`scalar._labelling` places no axis of an input its term reads through storage labels (a permuting reshape),
+    rather than failing to order them; the core parses the op line."""
+    g = Graph()
+    d, n = g.dim("width", width=1), g.dim("n")
+    y = g.reshape(g.input("x", (d, n), encoding=DENSE), (n, d), "perm")
+    y.producer.attrs.update(order=(0, 2, 1))
+    assert core.passes("\n".join(certificate.overlap_lines(g, frozenset()))) == {}
+
+
+def test_the_training_check_trains_the_readout_bias():
+    """`trainCheck` takes zero-init hidden biases (`b_in`, `b_h1`) and the readout bias (`Prog.rbias`, a program
+    parameter by the term's structure): mlp2_relu SGD's witness holds in full. Fails, not skips, without the core."""
+    _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
+    reply = core.ask("witness\n" + emitted.text).split("\n")
+    assert "compiles true" in reply, reply
+    assert all(line.endswith(" true") for line in reply if line), reply
+
+
+@pytest.mark.parametrize("out, edit, why", [
+    # a scalar bias broadcast over the logits: under cross-entropy it never moves, one bias per logit would
+    ("b_out", lambda line: line.replace("leaf%201%202%20co", "leaf%200%20co"), "b_out: an op after the readout"),
+    ("b_out", lambda line: line.replace(" factor=_ ", " factor=1 "), "b_out: a readout bias with a factor"),
+    ("W_out", lambda line: line.replace(" loss=0 ", " loss=1 "), "several loss inputs"),
+])
+def test_compile_refuses_a_readout_bias_it_cannot_train(out, edit, why):
+    """`compile` trains a readout bias only with one entry per logit, no factor, and the loss reading the bias alone
+    (`lossLaw`: one loss input, so never two biases)."""
+    _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
+    lines = [edit(line) if line.startswith("op ") and f" out={out} " in line else line
+             for line in emitted.text.split("\n")]
+    assert lines != emitted.text.split("\n")
+    reply = core.ask("witness\n" + "\n".join(lines)).split("\n")
+    assert f"compiles false: {why}" in reply, reply

@@ -106,18 +106,6 @@ def _pool(kind, value, config):
     return functions[kind](value, **config)
 
 
-def _windows(op, shape, out_shape):
-    """Which input index each output index's window covers, along each of the two spatial axes."""
-    from .dependence import windows
-    config = op.attrs["spatial_pool"]
-    adaptive = config["kind"].startswith("adaptive")
-    kernel, padding, dilation = (_pair(config.get(key, default)) for key, default in
-                                 (("kernel_size", 1), ("padding", 0), ("dilation", 1)))
-    stride = _pair(config.get("stride") or kernel)
-    return tuple(windows(shape[i - 2], out_shape[i - 2], kernel[i], stride[i], padding[i], dilation[i], adaptive).any(1)
-                 for i in range(2))
-
-
 def covers(config, sizes) -> bool:
     """Whether every input position lies in some window at every shape (``sizes``: the spatial extents): adaptive
     windows tile the input; fixed ones of contiguous taps leave no gap where the stride is at most the kernel, and reach
@@ -209,9 +197,6 @@ class SpatialPool(Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # an average or a max: positively homogeneous of degree one
 
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     sums = Sums.NONE  # a max, or an average over a fixed window of fixed spatial dims: no scaling axis
 
     @staticmethod
@@ -227,12 +212,6 @@ class SpatialPool(Primitive):
                              "requires verified (batch, channel, height, width) axis roles")
         return graph._op(SpatialPool.kind, (x,), x.dims, name, spatial_pool=dict(config),
                          reduced_dims=reduced, input_shape=tuple(input_shape), input_sizes=tuple(input_sizes or ()))
-
-    def kinked(self, op):
-        return "max" in op.attrs["spatial_pool"]["kind"]       # the maximum jumps where two entries cross
-
-    def dead_entries(self, op):
-        return "max" in op.attrs["spatial_pool"]["kind"]       # an entry below its window's maximum passes none
 
     def dependence(self, op):
         return Dependence()     # its moments are not predicted (`predict` raises); a mean over a fixed window
@@ -267,12 +246,6 @@ class SpatialPool(Primitive):
         # a convex combination of slots in every per-slot norm; a divisor override d: weights summing to m / d
         override = config.get("divisor_override")
         return scaled(x, window / override if override else 1.0)
-
-    def constants(self, op, step):
-        # an exact zero where every entry of the window is (not a gather: `Reshape.constants`)
-        from .dependence import einsum, zero_unless
-        a, b = _windows(op, step.shapes[0], step.out_shape)
-        return zero_unless(einsum("...ij,pi,qj->...pq", step.nonzero(0), a, b), step.out_shape)
 
     def defn(self, op):
         def execute(xs, w, ctx):

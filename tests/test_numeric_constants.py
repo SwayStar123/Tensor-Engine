@@ -11,6 +11,7 @@ from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.rules_data import export_rules, load_rules
 from tensor_engine.solve import derive
 from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.torch_ops import sinkhorn as project_logits
 
 
 def test_sinkhorn_eps_scale_follows_composed_depth_and_executes():
@@ -50,19 +51,20 @@ def test_numeric_scale_exports_and_graph_model_executes_it():
 
 
 def test_sinkhorn_surface_traces_its_epsilon_through_the_numeric_law():
-    from tensor_engine import torch_ops, trace
+    from tensor_engine import trace
 
     class Project(torch.nn.Module):
         def __init__(self, width):
             super().__init__()
             self.width = width
             self.up = torch.nn.Linear(4, width)
-            self.down = torch.nn.Linear(width, 4)
+            self.down = torch.nn.Linear(width, 16)
 
         def forward(self, x):
-            return torch_ops.sinkhorn(self.down(self.up(x)), eps=1 / self.width)
+            logits = self.down(self.up(x)).reshape(x.shape[0], x.shape[1], 4, 4)
+            return project_logits(logits, eps=1 / self.width)
 
-    traced = trace(Project, lambda m: (torch.randn(2, 3, 4, 4),), (8, 16), {"x": "BTFF"})
+    traced = trace(Project, lambda m: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
     op = next(op for op in traced.graph.ops if op.kind == "sinkhorn")
     assert of(op).surface.numeric == ("eps",)
     assert op.attrs["eps"] == 1 / 8 and traced.numeric_laws[op.output.name, "eps"] == {"width": -1}

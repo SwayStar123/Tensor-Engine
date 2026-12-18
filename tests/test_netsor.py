@@ -187,6 +187,20 @@ def test_a_matrix_tied_across_depth_is_outside():
     assert not isinstance(program(stream_model(graph, 1), graph.tensors["W"]), Outside)     # one layer: one draw
 
 
+def test_a_coordinate_table_is_not_a_scalar_combination():
+    import torch
+
+    g = Graph()
+    x = g.input("x", g.dim("d"), encoding="dense")
+    a = g.act(x, "exp").producer
+    op = g.scale(a.output, Mono()).producer
+    op.attrs["table_value"] = [1., -1.]
+    ctx = SimpleNamespace(factor=lambda op: 1.)
+    ones = of(a).run(a, [torch.zeros(2)], None, ctx)
+    assert of(op).run(op, [ones], None, ctx).tolist() == [1., -1.]
+    assert isinstance(of(op).netsor(op, ctx), Outside)
+
+
 def test_bias_is_the_identity_when_zero_initialised():
     graph = mlp(depth=1)
     model = model_of(graph)

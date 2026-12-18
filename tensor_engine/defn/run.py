@@ -44,6 +44,16 @@ def interpret(defn: Defn, op, xs: list, w, ctx, *, seed=None):
     return interp.value(defn.out).tensor
 
 
+def node_value(out: Term, t: Term, op, xs: list, w, ctx):
+    """The value of ``t``, a term over the nodes of ``out`` (outside any `Rec` body), at the op's inputs and
+    parameter."""
+    interp = _Interpreter(op, xs, w, ctx)
+    for leaf in walk(out):
+        if isinstance(leaf, (Input, Param)):
+            interp.value(leaf)
+    return interp.value(t).tensor
+
+
 class _Interpreter:
     def __init__(self, op, xs, w, ctx, env=None, seed=None):
         self.seed = seed
@@ -124,11 +134,7 @@ class _Interpreter:
     def _ein(self, t: Ein) -> _Value:
         import torch
         args = [self.value(a) for a in t.args]
-        arity = {lab: n for a in args for lab, n in a.axes}
-        letters = iter(string.ascii_letters)
-        names = {lab: "".join(next(letters) for _ in range(n)) for lab, n in arity.items()}
-        out = [(lab, arity[lab]) for lab in t.labels]
-        spec = ",".join(a.letters(names) for a in args) + "->" + _Value(None, out).letters(names)
+        spec, out = _einsum_spec(args, t.labels)
         value = torch.einsum(spec, *(a.tensor for a in args))
         if isinstance(t, Differential):
             shape = self.value(t.like).tensor.shape
@@ -153,8 +159,7 @@ class _Interpreter:
             zero = xs[0] == 0
             return _Value(torch.where(zero, 0., torch.where(zero, 1., xs[0]).sqrt()), out)
         if t.fn == "winner":
-            axes = tuple(i for i, lab in enumerate(_flat(args[0])) if lab in t.attr)
-            return _Value(_winner(*xs, axes).to(xs[0]), out)
+            return _Value(_winner(*xs, _axes_over(_Value(None, out), t.attr)).to(xs[0]), out)
         if t.fn == "slope":
             return _Value(_slope(xs[0], *t.attr), out)
         if t.fn == "equal":
@@ -172,7 +177,7 @@ class _Interpreter:
         x = self.value(t.arg)
         if t.groups != 1:       # one statistic per contiguous group of the first reduced feature's entries
             return self._grouped(t, x)
-        axes = tuple(i for i, lab in enumerate(_flat(x)) if lab in t.over)
+        axes = _axes_over(x, t.over)
         if t.how == "max" and t.first is not None:
             import torch
             mask = _winner(x.tensor, _aligned(self.value(t.first), x.axes), axes)
@@ -183,13 +188,8 @@ class _Interpreter:
         return _Value(result, [(lab, n) for lab, n in x.axes if lab in t.labels])
 
     def _grouped(self, t: Red, x: _Value) -> _Value:
-        flat = _flat(x)
-        split = flat.index(next(lab for lab in t.over if lab.dim is not None))
-        grouped = x.tensor.unflatten(split, (t.groups, -1))
-        axes = tuple(i + (i >= split) for i, lab in enumerate(flat) if lab in t.over)
-        kept = _reduce(grouped, t.how, axes, keepdim=True).expand_as(grouped).flatten(split, split + 1)
-        for i in sorted((i for i, lab in enumerate(flat) if lab in t.over and i != split), reverse=True):
-            kept = kept.select(i, 0)
+        group, axes, spread = _grouping(t, x)
+        kept = spread(_reduce(group(x.tensor), t.how, axes, keepdim=True))
         return _Value(kept, [(lab, n) for lab, n in x.axes if lab in t.labels])
 
     def _remember(self, value):
@@ -362,26 +362,17 @@ class _Interpreter:
         return _Value(dy.expand_as(x.tensor), x.axes)
 
     def _rec(self, t: Rec) -> _Value:
-        import torch
         args = [self.value(a) for a in t.args]
-        axes = {id(a): _axis(v, next(lab for lab in a.labels if lab.sort == POSITION)) for a, v in zip(t.args, args)}
-        steps = args[0].tensor.shape[axes[id(t.args[0])]]
-        state = args[0].tensor.new_zeros([self._extent(lab, args) for lab in t.state.labels])
+        axes, steps, state_axes = _unrolled(t, args, self._extent)
+        state = args[0].tensor.new_zeros([n for _, n in state_axes])
         outs = []
         for i in reversed(range(steps)) if t.reverse else range(steps):
-            env = {id(slot): _Value(v.tensor.select(axes[id(a)], i), [(lab, n) for lab, n in v.axes
-                                                                      if lab in slot.labels])
-                   for slot, a, v in zip(t.at, t.args, args)}
+            env = _slots(t, args, axes, i)
             env[id(t.state)] = _Value(state, [(lab, 1) for lab in t.state.labels])
             body = _Interpreter(self.op, self.xs, self.w, self.ctx, env, self.seed)
             state = _aligned(body.value(t.next), [(lab, 1) for lab in t.state.labels])
             outs.append(body.value(t.out))
-        if t.reverse:
-            outs.reverse()
-        position = t.labels.index(next(lab for lab in t.labels if lab.sort == POSITION))
-        kept = [(lab, n) for lab, n in outs[0].axes]
-        tensor = torch.stack([_aligned(o, kept) for o in outs], position)
-        return _Value(tensor, kept[:position] + [(t.labels[position], 1)] + kept[position:])
+        return _stacked(t, outs)
 
     @staticmethod
     def _extent(lab, args) -> int:
@@ -403,6 +394,60 @@ def _spread(tensor, labels) -> _Value:
     if len(set(labels)) != len(labels) or rest < 0 or sum(run) > 1 or rest and not any(run):
         raise ValueError(f"a tensor of {tensor.dim()} axes does not fit its labels {[lab.name for lab in labels]}")
     return _Value(tensor, [(lab, rest if r else lab.width or 1) for lab, r in zip(labels, run)])
+
+
+def _einsum_spec(args: list, labels) -> tuple[str, list]:
+    """The einsum spec of ``args`` contracted to ``labels``, and the output's axes."""
+    arity = {lab: n for a in args for lab, n in a.axes}
+    letters = iter(string.ascii_letters)
+    names = {lab: "".join(next(letters) for _ in range(n)) for lab, n in arity.items()}
+    out = [(lab, arity[lab]) for lab in labels]
+    return ",".join(a.letters(names) for a in args) + "->" + _Value(None, out).letters(names), out
+
+
+def _axes_over(x: _Value, labels) -> tuple:
+    """The positions in ``x``'s axes of the ones labelled ``labels``."""
+    return tuple(i for i, lab in enumerate(_flat(x)) if lab in labels)
+
+
+def _grouping(t: Red, x: _Value):
+    """A grouped reduction's pieces: the view splitting the first reduced feature into groups, the reduced axes of
+    that view and the map spreading a group statistic back over the entries."""
+    flat = _flat(x)
+    split = flat.index(next(lab for lab in t.over if lab.dim is not None))
+
+    def group(tensor):
+        return tensor.unflatten(split, (t.groups, -1))
+
+    def spread(tensor):
+        tensor = tensor.expand_as(group(x.tensor)).flatten(split, split + 1)
+        for i in sorted((i for i, lab in enumerate(flat) if lab in t.over and i != split), reverse=True):
+            tensor = tensor.select(i, 0)
+        return tensor
+    return group, tuple(i + (i >= split) for i in _axes_over(x, t.over)), spread
+
+
+def _unrolled(t: Rec, args: list, extent) -> tuple[dict, int, list]:
+    """A recurrence's position axis in each argument, its step count and its state's axes (with their extents)."""
+    axes = {id(a): _axis(v, next(lab for lab in a.labels if lab.sort == POSITION)) for a, v in zip(t.args, args)}
+    return axes, args[0].tensor.shape[axes[id(t.args[0])]], [(lab, extent(lab, args)) for lab in t.state.labels]
+
+
+def _slots(t: Rec, args: list, axes: dict, i: int) -> dict:
+    """The recurrence's slots at position ``i``."""
+    return {id(slot): _Value(v.tensor.select(axes[id(a)], i), [(lab, n) for lab, n in v.axes if lab in slot.labels])
+            for slot, a, v in zip(t.at, t.args, args)}
+
+
+def _stacked(t: Rec, outs: list) -> _Value:
+    """A recurrence's per-position outputs (in step order of the unrolling) stacked along its position label."""
+    import torch
+    if t.reverse:
+        outs = outs[::-1]
+    position = t.labels.index(next(lab for lab in t.labels if lab.sort == POSITION))
+    kept = list(outs[0].axes)
+    tensor = torch.stack([_aligned(o, kept) for o in outs], position)
+    return _Value(tensor, kept[:position] + [(t.labels[position], 1)] + kept[position:])
 
 
 def _flat(x: _Value) -> list:

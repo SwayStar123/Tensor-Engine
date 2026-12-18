@@ -19,6 +19,7 @@ its `Slot`s. ``name``: what a sum is called
 from __future__ import annotations
 
 from collections.abc import Callable
+from enum import Enum, auto
 from dataclasses import dataclass, field
 
 from ..errors import DerivationError
@@ -189,11 +190,19 @@ class Input(Term):
     one_hot: bool = False
 
 
+class Start(Enum):
+    """Default stored entries per unit init scale, before traced laws and zero starts."""
+    DRAW = auto()
+    ONES = auto()
+    INVERSE_DEPTH = auto()    # unit total step across the stream at base depth
+
+
 @dataclass(frozen=True, eq=False)
 class Param(Term):
     """Read W, optionally as stop(W) + differential * (W - stop(W))."""
     slots: tuple[tuple[str, int] | None, ...] = ()     # per label its ("param", side, k) axis (None: a broadcast)
     differential: Term | None = None
+    start: Start = Start.DRAW
 
 
 @dataclass(frozen=True, eq=False)
@@ -212,6 +221,7 @@ class Table:
 class Const(Term):
     value: object = None        # fixed or ctx -> its value
     like: Input | None = None   # shape only
+    scale: Mono | None = None   # a ctx -> value's growth exponent (None: not stated)
     table: Table | None = None
 
     def resolve(self, ctx):
@@ -226,15 +236,6 @@ class Buf(Term):
     moving: bool = False        # updated between training steps (not held fixed like the batch)
     whole: Callable | None = None   # ctx -> values holding every entry it reads at any extent (None: ``value``'s)
     table: Table | None = None
-
-
-def recorded(leaf):
-    """The fixed leaf's values (a selection's whole source), or None if resolved only at execution."""
-    if isinstance(leaf, Const) and not callable(leaf.value):
-        return leaf.value
-    if isinstance(leaf, Buf):
-        return leaf.recorded
-    return None
 
 
 @dataclass(frozen=True, eq=False)
@@ -509,6 +510,9 @@ class Defn:
     # Value contracts, used only when the term derives a position-wise map.
     origins: tuple[int, ...] = ()
     centres: frozenset[int] | None = None
+    # Reading conventions, not part of the executed value compared by correspondence.agrees.
+    normalise: tuple[Label, ...] = ()    # base factor includes inverse square root of these extents
+    coherence: Mono | None = None        # effective horizon of the moment reading
 
 
 def recurrence(args: tuple[Term, ...], state: tuple[Label, ...], out: tuple[Label, ...], memory: Mono,
@@ -561,14 +565,15 @@ def _walk(t, bodies):
             raise DerivationError("cycle in a definition; use Rec for recurrence")
         active.add(id(x))
         stack.append((x, True))
-        if bodies and isinstance(x, Rec):
-            stack.extend(((x.out, False), (x.next, False)))
-        if isinstance(x, Const) and x.like is not None:
-            stack.append((x.like, False))
-        if isinstance(x, Fold):
-            stack.append((x.stream, False))
-        stack.extend((a, False) for a in reversed(x.operands))
+        stack.extend((a, False) for a in reversed(children(x, bodies)))
     return tuple(seen.values())
+
+
+def children(x: Term, bodies: bool = True) -> tuple[Term, ...]:
+    """The terms `walk` visits directly below ``x``, in its order."""
+    below = (*x.operands, *((x.stream,) if isinstance(x, Fold) else ()),
+             *((x.like,) if isinstance(x, Const) and x.like is not None else ()))
+    return (*below, x.next, x.out) if bodies and isinstance(x, Rec) else below
 
 
 def softmax(x: Term, along: Label, name="denominator", sink=None) -> Co:

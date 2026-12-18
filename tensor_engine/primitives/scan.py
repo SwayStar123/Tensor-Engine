@@ -100,9 +100,6 @@ class Scan(Primitive):
     def own_stated(self, op, assumptions=None):
         return ((PREFIX_PRODUCT_ROWS,) if op.attrs["fn"] == "prod" else ()) + coupled_examples(op)
 
-    def variant(self, op):
-        return op.attrs["fn"]
-
     def index_map(self, op):
         # over a position axis: the positions before each, on the position axis or another
         if (over := op.attrs["over"]) is not None:       # each coordinate the ones before it along ``over``
@@ -127,20 +124,9 @@ class Scan(Primitive):
     def forward_zero(self, op, z, pz):
         return z[0]
 
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     def init_parity(self, op, xs, sweep):
         # a product of q + 1 entries is odd or even by its row
         return provenance.par_generic(xs[0]) if op.attrs["fn"] == "prod" else xs[0]
-
-    def constants(self, op, step):
-        # a prefix of constants is constant (NaN, varying, propagates); a product is an exact zero after a zero factor
-        import torch
-        c, axis = step.constants[0], op.attrs["axis"]
-        if op.attrs["fn"] == "sum":
-            return c.cumsum(axis)
-        return torch.where(_after(c == 0, axis), 0.0, c.cumprod(axis))
 
     def defn(self, op):
         axis, fn = op.attrs["axis"], op.attrs["fn"]
@@ -182,12 +168,6 @@ class Scan(Primitive):
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES,
                                kwargs=(("base", {"in": 16, "width": 32, "state": 4, "out": 8}), ("seq", 4),
                                        ("batch", 4), ("seeds", 16)))
-
-
-def _after(mask, axis):
-    """Entries at or after a set entry of ``mask`` along ``axis``."""
-    import torch
-    return mask.to(torch.int8).cummax(axis).values.bool()
 
 
 def conformance_graph():

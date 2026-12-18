@@ -2,11 +2,11 @@
 (`Primitive.trace`): its arguments bound by name to the kind's graph builder, the op checked against its Defn term."""
 from __future__ import annotations
 
-import importlib
 import inspect
 from dataclasses import dataclass
 from typing import Any
 
+from ..activations import resolve
 from . import term
 from .memo import term_for
 
@@ -15,22 +15,24 @@ ROLES = {term.BATCH: "batch", term.POSITION: "pos", term.KEY: "pos", term.ENTRIE
 
 @dataclass(frozen=True)
 class Surface:
-    """``function``: "module:name" of the torch function. Its arguments named in ``tensors`` are the op's inputs (one
+    """``function``: the torch function's dotted path. Its arguments named in ``tensors`` are the op's inputs (one
     defaulting to None optional); ``param``: (argument, builder argument) of the parameter it reads directly; ``dims``:
-    (builder argument, axis) of a dim read off that parameter's shape; ``fixed``: builder arguments the call fixes;
+    (builder argument, axis) of a dim read off that parameter's shape; ``axes``: (builder argument, tensor, axis) of a
+    dim read off a traced tensor's feature axis; ``fixed``: builder arguments the call fixes;
     ``leading``: the roles the function hard-codes on its tensors' first axes (a term reading the recorded layout
-    does not). Every other argument is passed to the builder by its name, one value in every build."""
+    does not); ``numeric``: arguments read through their law over the builds (`_Builder.numeric`);
+    every other argument is passed to the builder by its name, one value in every build."""
     function: str
     tensors: tuple[str, ...] = ()
     param: tuple[str, str] | None = None
     dims: tuple[tuple[str, int], ...] = ()
+    axes: tuple[tuple[str, str, int], ...] = ()
     fixed: tuple[tuple[str, Any], ...] = ()
     leading: tuple[str, ...] = ()
-    numeric: tuple[str, ...] = ()    # attributes read through power laws over the probes
+    numeric: tuple[str, ...] = ()
 
     def resolve(self):
-        module, name = self.function.split(":")
-        return getattr(importlib.import_module(module), name)
+        return resolve(self.function)
 
     @property
     def traced(self) -> tuple[str, ...]:
@@ -40,7 +42,7 @@ class Surface:
 
 def numeric_args(primitive):
     """Position, keyword and default of each scalable constant in the executed signature."""
-    surface = getattr(primitive, "surface", None)
+    surface = primitive.surface if primitive is not None else None
     if not surface or not surface.numeric:
         return {}
     params = _signature(surface.resolve()).parameters
@@ -77,8 +79,15 @@ def trace(primitive, builder, node):
         kwargs["zero_init"] = builder.is_zero(weight.param)
         shapes = [tuple(params[weight.param].shape) for params in builder.params]
         kwargs |= {into: builder.dim(*(shape[axis] for shape in shapes)) for into, axis in surface.dims}
+    for into, name, axis in surface.axes:
+        found = values[name].axes[axis] if -len(values[name].axes) <= axis < len(values[name].axes) else None
+        if found is None or found.role != "feat":
+            raise FrontendError(f"{node.name}: {function.__name__}'s {name} must have a feature axis at {axis}")
+        kwargs[into] = found.dim
     for index, (name, parameter) in enumerate(parameters.items()):
-        if name not in surface.traced:
+        if name in surface.numeric:
+            kwargs[name] = builder.numeric(node, name)
+        elif name not in surface.traced:
             position = None if parameter.kind == parameter.KEYWORD_ONLY else index
             found = builder.literal(node, position, name, parameter.default)
             if any(type(v) is not type(found[0]) or v != found[0] for v in found[1:]):

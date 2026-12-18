@@ -96,9 +96,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 
 from tensor_engine import claim_readers
 from tensor_engine.claims import AREAS, CLAIMS, DEFAULT_LIBRARY, axiom_modules, libraries, proof_module, proof_stem
-from tensor_engine.claims import credit, rests
+from tensor_engine.claims import credit, positivity, rests
 from tensor_engine.claims.core import TERMS_BOUNDS
-from tensor_engine.claims.lean_credit import own_conditions
+from tensor_engine.claims.lean_credit import own_conditions, rows as credit_rows, side as credit_side
 from tensor_engine.verification import CREDITED
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -129,6 +129,7 @@ UPPER_PREDICATES = ("TensorEngine.Rules.Upper", "TensorEngine.Rules.ChangeR", "T
                     "TensorEngine.Rules.Bundles.ProdBound", "TensorEngine.Rules.TrainedDeep.FeatG",
                     "TensorEngine.Rules.TrainedDeep.SubBound")      # one-sided scale predicates (Lean's verdict)
 LOWER_PREDICATES = ("TensorEngine.Rules.Lower",)
+SIDE_MARKERS = ("TensorEngine.Serves.upper", "TensorEngine.Serves.lower")     # identity on `Prop`: the wrapped side only
 ENGINE = ("rule", "executor", "rule model", "ops", "certificate")  # verifies something the engine computes
 DEMOTED = (ONE_SIDED, CONDITIONAL, UNDECLARED)   # would verify the engine, but is demoted (`_demoted`)
 EXECUTOR_MODULES = ("torch_optim", "torch_model", "torch_ops", "torch_bridge",
@@ -432,7 +433,7 @@ ASSUMPTION_DISPOSITIONS = {
         "Cauchy-Schwarz upper bound on its size; a supplied CLT reading of it is refused (`solve._check_undecided`). "
         "Attained only while its terms share a mean of their own size, which nothing checks"),
     "position-reduction initialization independence and trained-change coherence":
-        "conditional modelling assumption, not proved: zero-mean initial positions use a square-root count (the rest are read coherent, `provenance.position_mean`: exact for a mean of sign-symmetric data, an upper bound otherwise; that branch has no Lean soundness obligation) and aligned trained changes use the full count",
+        "conditional modelling assumption, not proved, a model gap: `claims.EQUICORRELATED_SUM` holds for every c and the premise picks it (zero-mean initial positions c = 0, aligned trained changes c = v); zero-mean initial positions use a square-root count (the rest are read coherent, `provenance.position_mean`: exact for a mean of sign-symmetric data, an upper bound otherwise; that branch has no Lean soundness obligation) and aligned trained changes use the full count",
     "value-change coherence": "conditional modelling assumption, not proved: a typical reading of an averaged value change; the Lean delta_attend_sound checks the rule given the reading as a hypothesis (the value term at a value-change gain), and a position-shared value change breaks the reading",
     "first-moment forgetting condition": "conditional regime-change assumption — enough post-transition relaxation is required to erase the old first moment",
     "activation change in range": (
@@ -571,7 +572,7 @@ ASSUMPTION_DISPOSITIONS = {
         "certified atlas covers its axes, or summed from its axis groups' rules, and checked at sampled rays' "
         "certificates only, not on the whole cone"),
     "damping_above_roundoff": "conditional modelling assumption — floating-point roundoff and damping are executor choices; its width crossover is reported undetermined",
-    "eigenbasis_diagonal_gradient": "conditional modelling assumption — whether gradient noise exceeds eps in the statistics' eigenbases depends on data and batch; the stale-basis step-two algebra is exact (tested)",
+    "eigenbasis_diagonal_gradient": "conditional modelling assumption, a model gap — the executed statistics are beta2-EMAs refreshed every k steps while the Lean claims use the current gradient's Grams; whether the gradient is diagonal in their eigenbases to within eps depends on data and batch (the stale-basis step-two algebra is exact, tested)",
     "stable_eigenbases": "conditional modelling assumption with a known counterexample — `claims.ROTATED_DAMPING` bounds SOAP's step before its first refresh and, at beta1 = 0, across refreshes (proved); with beta1 > 0 an eigenvalue crossing at a refresh leaves it unbounded (executed witness, tests/test_claims_calculus.py)",
     "depth coherence policy": ("conditional modelling assumption — the init-map prefix bound (HDEPTH) is proved "
                                "for any Adam history only for the gain-free pre-norm ReLU MLP at alpha = 1/2 with "
@@ -793,6 +794,10 @@ ASSUMPTION_DISPOSITIONS = {
         "conditional modelling assumption, not derived — a built share below 1 bounds the sizes reached from no "
         "change only where a built part passing its use again has at most that share; the same-share reading is not "
         "monotone in the change (gpt-6-pro P65 section 2.3), its monotone majorant min(h, d) is not implemented"),
+    "built shares' start": ("conditional modelling assumption, not derived — where the built shares' iteration is not "
+                            "a plain ascent and its runs from nothing built and from the whole change built settle "
+                            "apart, the rules read the first; no derivation selects between them (where both agree it is "
+                            "recorded derived, `solve.start_independent`)"),
     "readout coherence": ("conditional modelling assumption — a readout's coherent init gain is attained only while "
                           "its coherence coefficient stays away from zero; for one sample, one use per matrix and "
                           "sign-keeping ops and updates (`primitives.base.Primitive.coherence_sign`, "
@@ -948,6 +953,9 @@ ASSUMPTION_DISPOSITIONS = {
     "change terms not anticorrelated": ("conditional modelling assumption — the terms a sum's or product's change rule "
                                         "adds are pairwise nonnegatively correlated, so a tie between them is "
                                         "attained (`positivity.TIES_CONDITIONAL`)"),
+    "summed terms not anticorrelated": ("conditional modelling assumption — a sum's terms' off-diagonal products sum "
+                                        "to at least zero, so its CLT term is attained "
+                                        "(`positivity.sum_term_readings`)"),
     "consumer-sum noncancellation": ("conditional modelling assumption — a gradient summed over several consumers "
                                      "is read at the largest contribution where no witness (one consumer, strict "
                                      "dominance, fresh weights at init) shows the sum attained "
@@ -955,10 +963,23 @@ ASSUMPTION_DISPOSITIONS = {
     "attained score scale": ("conditional modelling assumption — attention's overlap read (attend_mean_plus_noise, "
                              "attention_score_scale_moment) attains its upper bound: the softmax remainder stays "
                              "below a fixed fraction of the linearised output's proved lower bound"),
-    "attained memory sum": ("conditional modelling assumption — the delta rule's readout and state bounds "
-                            "(delta_rule_readout_moment, delta_rule_state_bound) are attained up to a constant"),
+    "attained memory sum": ("conditional modelling assumption — the delta rule's readout and state bounds and its "
+                            "query and value gradients (delta_rule_readout_moment, delta_rule_state_bound, "
+                            "delta_rule_backward_query, delta_rule_backward_value) are attained up to a constant"),
     "attained scan gradient": ("conditional modelling assumption — the delta rule's key, beta and decay gradient bounds "
-                               "(delta_rule_backward_*) are attained up to a constant"),
+                               "(delta_rule_backward_*) and their write- and erasure-path sums, backward and in the "
+                               "forward change, are attained up to a constant"),
+    "attained step action": ("conditional modelling assumption — one step's update acts on its layer's input at its "
+                             "structure's reading, uniformly in N and at every step read; the Pairing area proves "
+                             "only the first step's pairing"),
+    "attained accumulated update": ("conditional modelling assumption — a grown part's steps do not cancel one "
+                                    "another, so it acts as one update of its structure at the size grown reads"),
+    "attained grown action on a new vector": ("conditional modelling assumption — the input's change or the gradient "
+                                              "keeps a constant share in the grown part's row (column) space"),
+    "attained alignment": ("conditional modelling assumption — where activation_alignment is aligned the changed sums "
+                           "reach the coherent gain up to a constant"),
+    "attained training-scale gradient sum": ("conditional modelling assumption — at gradient_scale training the "
+                                             "backward sums add coherently up to a constant"),
     "attained gate change": ("conditional modelling assumption — a bounded decay gate's change attains its Lipschitz "
                              "bound (act_lipschitz on bounded_decay)"),
     "attained gate gradient": ("conditional modelling assumption — a bounded decay gate's backward (act_bounded_decay_"
@@ -1143,13 +1164,16 @@ ASSUMPTION_DISPOSITIONS = {
     "Kahan stall bound": "conditional numerical regime — derived sure-stall bound of a compensated update, checked by torch emulation (tests/test_precision_stagnation.py), not proved in Lean",
     "batch-noise entry scale": "conditional modelling assumption — the step's batch-noise part has the step's width and depth entry exponents",
     "bounded partial sums": "conditional modelling assumption — partial sums no larger than the result (true for nonnegative uncentred products), first order in u K",
+    "swamping read at RMS values": ("conditional modelling assumption — round-to-nearest swamping reads the partial "
+                                    "sums at the result's size and every term at its RMS; terms with mass near zero "
+                                    "are absorbed earlier"),
     "dominant weight part": "conditional modelling assumption — the stored weight RMS is the larger of its init and grown parts",
     "filtered step RMS": "conditional modelling assumption — a step's RMS is its declared first-moment filter's (bias-corrected or partial-sum gain); the filter law is Lean-proved (`claims.SDE_FILTERED_NOISE`), its use for the executed step is stated",
     "dense gradient support": "checked at init on the base build (`validate.dense_gradient_support`) — a coordinate the graph zeroes structurally gets no gradient signal",
     "dense gradient support beyond the sample": "conditional structural assumption, not derived — every coordinate of a parameter whose primitives declare full (or a lookup's column) gradient support gets gradient signal on the user's data and at every size (no structural zero in what its applications pair it with, or in its downstream reads); read by the batch law, the range rows and compounding's flush and eps onsets",
     "gaussian entries": "conditional modelling assumption — stored entries i.i.d. Gaussian (exact at a Gaussian init); sets event fractions and stall fractions, not exponents",
     "instantaneous second moment": "conditional modelling approximation — Adam's v read as one step's squared gradient; its EMA's narrower spread is not credited",
-    "linear step-diffusion response": "conditional modelling assumption — step diffusion linear in the filtered first moment (`claims.SDE_STEP_DIFFUSION`), else undetermined",
+    "linear step-diffusion response": "conditional modelling assumption, a model gap — `claims.SDE_STEP_DIFFUSION` proves only the filters' total weights; that a step's lifetime displacement is lr times the update's response times that weight is not modelled, and a non-linear update is undetermined",
     "mean loss": "conditional modelling assumption — the loss is the mean over the step's B tokens",
     "mean-independent rounding": "conditional numerical regime — Connolly-Higham-Mary's Model 4.7 for round to nearest (deterministic, so a model); stochastic rounding needs none",
     "normal-range storage": "conditional numerical regime — stepped values are normal numbers, so the grid spacing is relative (`claims.STOCHASTIC_ROUNDING_VARIANCE` proves the bound under it)",
@@ -1510,7 +1534,7 @@ def run_lean(root_list: list[tuple[str, str, str]], out: Path, total: frozenset[
                    TE_MODEL_ENTRY=" ".join(MODEL_EVALUATOR), TE_MODEL_ALGEBRA=MODEL_ALGEBRA,
                    TE_MODEL_GROUP=MODEL_BRIDGE.replace(" ", "_"), TE_DEMOTE=paths["demote"],
                    TE_UPPER=" ".join(UPPER_PREDICATES), TE_LOWER=" ".join(LOWER_PREDICATES),
-                   TE_ONE_SIDED_GROUP=ONE_SIDED, TE_EXACT=" ".join(EXACT_HEADS),
+                   TE_ONE_SIDED_GROUP=ONE_SIDED, TE_EXACT=" ".join(EXACT_HEADS), TE_SIDES=" ".join(SIDE_MARKERS),
                    **({"TE_STATEMENTS_ONLY": "1"} if total is None else {}))
         proc = subprocess.run([lake, "env", "lean", paths["deps"]], cwd=FORMAL, env=env,
                               capture_output=True, text=True, encoding="utf-8")
@@ -1556,17 +1580,30 @@ def read_requested_roots(path: Path) -> set[str]:
             if line.startswith("requested-root ")}
 
 
-def read_statements(path: Path) -> dict[str, tuple[list[tuple[str, str]], list[str]]]:
-    """Requested root -> (its hypotheses as (kind, text), its conclusions' heads): the dump's `hypothesis` and
-    `conclusion` lines."""
+class Hypothesis(NamedTuple):
+    kind: str
+    binder: str                  # its Lean binder name, - when anonymous
+    leaves: tuple[int, ...]      # the conclusions in its scope
+    text: str
+
+
+class Conclusion(NamedTuple):
+    leaf: int
+    head: str
+    side: str                    # exact, upper, lower or -
+
+
+def read_statements(path: Path) -> dict[str, tuple[list[Hypothesis], list[Conclusion]]]:
+    """Requested root -> (its hypotheses, its conclusions): the dump's `hypothesis` and `conclusion` lines."""
     out = {root: ([], []) for root in read_requested_roots(path)}
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.startswith("hypothesis "):
-            _, root, kind, text = line.split(" ", 3)
-            out[root][0].append((kind, text))
+            _, root, kind, binder, leaves, text = line.split(" ", 5)
+            out[root][0].append(Hypothesis(kind, binder, () if leaves == "-" else tuple(map(int, leaves.split(","))),
+                                           text))
         elif line.startswith("conclusion "):
-            _, root, head = line.split()
-            out[root][1].append(head)
+            _, root, leaf, head, side = line.split()
+            out[root][1].append(Conclusion(int(leaf), head, side))
     return out
 
 
@@ -1581,10 +1618,11 @@ def not_total(claim, statements) -> tuple[str, str] | None:
         hypotheses, conclusions = shape
         if not conclusions:
             raise ValueError(f"{theorem}: the dump has no conclusion line (a stale dump)")
-        for kind, text in hypotheses:
+        for kind, _, _, text in hypotheses:
+            kind = "bundle" if kind == "inhabited" else kind.partition("@")[0]      # the new kinds map back to `bundle`
             if kind != "base" or theorem != claim.scaling_theorem:
                 return HYPOTHESIS_TEXT[kind], text
-        for head in conclusions:
+        for _, head, _ in conclusions:
             if head not in EXACT_HEADS:
                 return "a conclusion that is no equation, equivalence or derivative", head
     return None
@@ -1593,6 +1631,125 @@ def not_total(claim, statements) -> tuple[str, str] | None:
 def total_claims(statements) -> frozenset[str]:
     """The claims without declared ``bounds`` that Lean's statements show exact on every input (`not_total`)."""
     return frozenset(c.name for c in CLAIMS.values() if c.bounds is None and not_total(c, statements) is None)
+
+
+# A claim hypothesis maps by its binder's prefix: `hp_<key>` a premise the claim declares (`tag_key`), else a tag below.
+DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, not a premise
+    "probability_space": "the terms are random variables on a probability space",
+    "second_moment_average": "v is defined as the average second moment of the terms",
+    "off_diagonal_average": "c is defined as the average off-diagonal product of the terms",
+    "singular_value_decomposition": "G = U diag(s) V^T with orthonormal columns in U and V is the matrix the step is taken at",
+    "nonnegative_singular_values": "s holds the singular values of G, so nonnegative",
+    "rms_operator_ball": "the dual step's feasible set: the matrices of RMS to RMS operator norm at most 1, by definition",
+    "nonnegative_weights": "the weights are a convex combination's (a softmax's), so nonnegative",
+    "weights_sum_to_one": "the weights are a convex combination's (a softmax's), so they sum to one",
+}
+REGULARITY_TAGS = {         # `hr_<key>`: key -> why every executed op meets it
+    "memlp_two": "executed tensors are finite floats, so every term has a finite second moment",
+    "at_least_one_term": "every traced count is at least 1",
+}
+FACT_TAGS = {               # `hf_<key>`: key -> the function deciding it (`module.function`)
+    "correlation_at_most_second_moment": "rules._effective_count",     # refuses K_eff < 1, i.e. c > v
+}
+DATA_TYPES = {              # a bundle's type head -> why it restricts nothing about the engine's inputs
+    "MeasureTheory.Measure": "universally bound: every measure is admissible; restrictions come as separate tagged hypotheses",
+    "MeasurableSpace": "universally bound: every sigma-algebra is admissible; restrictions come as separate tagged hypotheses",
+}
+TAG = re.compile(r"(hp|hd|hr|hf)_(.+)")
+LEDGER = ROOT / "tools" / "hypothesis_ledger.txt"
+
+
+def tag_key(name: str) -> str:
+    """A premise's name as a binder-name key: lowercased, every run of non-alphanumerics one `_`."""
+    return re.sub(r"[^a-z0-9]+", "_", name.lower())
+
+
+COVERS = {"exact": ("upper", "lower"), "upper": ("upper",), "lower": ("lower",), None: ("upper", "lower")}
+
+
+def side_premises(claim) -> dict[str, set[str]]:
+    """The premise keys (`tag_key`) stated at some read of each side of a claim: its own on both, each credit row's
+    conditions on the sides it covers, and the attained rows' readings on the lower side only."""
+    out = {side: set(claim.premises) for side in ("upper", "lower")}
+    for kind, conditions, _ in credit_rows(claim):
+        for side in COVERS[kind]:
+            out[side] |= set(conditions)
+    out["lower"] |= {p.name for key, row in positivity.READINGS.items() if key[2] == claim.name for p in row}
+    return {side: {tag_key(name) for name in names} for side, names in out.items()}
+
+
+def served_sides(claim, theorem: str) -> set[str]:
+    """The sides the credit rows listing a theorem cover (the claim's declared side when none does)."""
+    rows = [kind for kind, _, theorems in credit_rows(claim) if f"TensorEngine.{theorem}" in (t for t, _ in theorems)]
+    return {side for kind in rows or [credit_side(claim)] for side in COVERS[kind]}
+
+
+def leaf_sides(claim, theorem: str, conclusion: Conclusion) -> set[str]:
+    """The sides a conclusion serves: its marked or head side, else lower for the claim's `lower` theorem, else the
+    claim's declared side (exact or undeclared: both)."""
+    if conclusion.side in ("upper", "lower"):
+        return {conclusion.side}
+    if theorem == f"{claim.name}_lower_holds":
+        return {"lower"}
+    return {credit_side(claim)} if credit_side(claim) in ("upper", "lower") else {"upper", "lower"}
+
+
+def read_ledger(path: Path = LEDGER) -> dict[str, int]:
+    """Theorem -> its count of untagged hypotheses the ledger allows."""
+    return {theorem: int(count) for line in path.read_text(encoding="utf-8").splitlines()
+            if line and not line.startswith("#") for theorem, count in [line.split()]}
+
+
+def check_hypotheses(statements, ledger: dict[str, int]) -> list[str]:
+    """Each claim-theorem hypothesis (a `base` one of a scaling theorem aside) that maps to nothing: an unknown tag key,
+    and a theorem whose untagged count differs from its ledger count; and each listed tag no hypothesis uses. An `hp_`
+    tag must name a premise stated at some read of every side its hypothesis guards (`side_premises`, `leaf_sides`);
+    a marked side must lie in the claim's declared one; a bundle of an `inhabited` index or a `DATA_TYPES` head needs
+    no tag."""
+    out, seen, used, data = [], set(), set(), set()
+    for claim in CLAIMS.values():
+        stated = side_premises(claim)
+        tags = {"hp": stated["upper"] | stated["lower"], "hd": DEFINITION_TAGS.keys(),
+                "hr": REGULARITY_TAGS.keys(), "hf": FACT_TAGS.keys()}
+        for theorem in claim.theorems():
+            seen.add(theorem)
+            if (shape := statements.get(f"TensorEngine.{theorem}")) is None:
+                out.append(f"{theorem}: not in the dump (a stale dump)")
+                continue
+            untagged = []
+            allowed = served_sides(claim, theorem)
+            out += [f"{theorem}: conclusion {c.leaf} is marked {c.side}, outside the sides {sorted(allowed)} its credit "
+                    f"rows cover" for c in shape[1] if c.side in ("upper", "lower") and c.side not in allowed]
+            for kind, binder, leaves, text in shape[0]:
+                head = kind.removeprefix("bundle@") if kind.startswith("bundle@") else None
+                if kind == "inhabited" or kind == "base" and theorem == claim.scaling_theorem:
+                    continue
+                if head in DATA_TYPES:
+                    data.add(head)
+                elif (tag := TAG.fullmatch(binder)) is None:
+                    untagged.append(text)
+                elif tag[2] not in tags[tag[1]]:
+                    where = "declared by the claim" if tag[1] == "hp" else "listed"
+                    out.append(f"{theorem}: `{binder}`: {tag[1]}_ key not {where}: {text}")
+                else:
+                    used.add((tag[1], tag[2]))
+                    if tag[1] == "hp":      # a hypothesis in no conclusion's scope guards every leaf
+                        guarded = set().union(*(leaf_sides(claim, theorem, c) for c in shape[1]
+                                                if c.leaf in leaves or not leaves))
+                        out += [f"{theorem}: `{binder}`: premise at no read of the {side} side it guards: {text}"
+                                for side in sorted(guarded) if tag[2] not in stated[side]]
+            allowed = ledger.get(theorem, 0)
+            if len(untagged) > allowed:
+                out.append(f"{theorem}: {len(untagged)} untagged hypotheses, the ledger allows {allowed}: "
+                           f"{untagged[:3]}")
+            elif len(untagged) < allowed:
+                out.append(f"{theorem}: stale ledger entry {allowed}, {len(untagged)} untagged hypotheses left")
+    out += [f"{theorem}: ledger entry of no claim theorem" for theorem in sorted(ledger.keys() - seen)]
+    out += [f"{prefix}_{key}: listed, used by no hypothesis" for prefix, listed in
+            (("hd", DEFINITION_TAGS), ("hr", REGULARITY_TAGS), ("hf", FACT_TAGS)) for key in listed
+            if (prefix, key) not in used]
+    out += [f"{head}: listed data type, used by no bundle" for head in DATA_TYPES if head not in data]
+    return out
 
 
 class Uses(NamedTuple):
@@ -1704,8 +1861,8 @@ def file_areas() -> dict[str, str]:
             out[module] = stems[parts[2]]
         elif module in OPEN_STATEMENTS:
             out[module] = "open statement"
-        elif parts[1] == "Proofs" and parts[2:] == ["Common"]:
-            out[module] = "Common"
+        elif parts[1] == "Serves" or parts[1] == "Proofs" and parts[2:] == ["Common"]:
+            out[module] = "Common"          # `Serves` holds the side markers every claim statement may use
         elif len(owner[module]) == 1:
             out[module] = next(iter(owner[module]))
         elif owner[module]:

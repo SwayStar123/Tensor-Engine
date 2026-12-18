@@ -36,15 +36,22 @@ ROUTE_NORMALIZER = Claim(
     statement=("k selected scores s_j in [a, b] with 0 < a (positive router scores, e.g. a sigmoid or "
                "sqrt(softplus) of O(1) logits): the normaliser S = sum_j s_j lies in [k a, k b]; the normalised "
                "weights w_j = s_j / S sum to 1 exactly, so c w sums to the route scale c exactly, and each lies in "
-               "[a / (k b), b / (k a)]. Deterministic. Exponent reading with k = N^top and the scores of scale N^score "
-               "at a fixed ratio b / a (spread routing weights, stated by the route primitive unless decided): S has "
+               "[a / (k b), b / (k a)]. The executed weights are s_j / (S + eps), eps >= 0, S + eps <= (1 + C) S (the "
+               "premise `normaliser eps`: eps <= C S): S + eps in [k a, (1 + C) k b], the weights sum to between "
+               "1 / (1 + C) and 1, each in [a / ((1 + C) k b), b / (k a)]. Deterministic. "
+               "Exponent reading with k = N^top and the scores of scale N^score at a fixed ratio b / a (spread routing "
+               "weights, stated by the route primitive unless decided): S has "
                "scale top + score, so each weight has scale score - (top + score) = -top."),
     terms=((("top", F(1)), ("score", F(1))),),
     lean_identity="""
-∀ (k : ℕ) (a b c : ℝ) (s : Fin k → ℝ), 0 < k → 0 < a → (∀ j, a ≤ s j ∧ s j ≤ b) →
-  (k : ℝ) * a ≤ ∑ j, s j ∧ ∑ j, s j ≤ (k : ℝ) * b ∧
-  ∑ j, c * (s j / ∑ i, s i) = c ∧
-  ∀ j, a / ((k : ℝ) * b) ≤ s j / ∑ i, s i ∧ s j / ∑ i, s i ≤ b / ((k : ℝ) * a)
+∀ (k : ℕ) (a b c : ℝ) (s : Fin k → ℝ), 0 < k → ∀ (hp_spread_routing_weights : 0 < a ∧ ∀ j, a ≤ s j ∧ s j ≤ b),
+  ((k : ℝ) * a ≤ ∑ j, s j ∧ ∑ j, s j ≤ (k : ℝ) * b ∧
+    ∑ j, c * (s j / ∑ i, s i) = c ∧
+    ∀ j, a / ((k : ℝ) * b) ≤ s j / ∑ i, s i ∧ s j / ∑ i, s i ≤ b / ((k : ℝ) * a)) ∧
+  ∀ (eps C : ℝ) (hp_normaliser_eps : 0 ≤ eps ∧ eps ≤ C * ∑ i, s i),
+    (k : ℝ) * a ≤ ∑ j, s j + eps ∧ ∑ j, s j + eps ≤ (1 + C) * ((k : ℝ) * b) ∧
+    1 / (1 + C) ≤ ∑ j, s j / (∑ i, s i + eps) ∧ ∑ j, s j / (∑ i, s i + eps) ≤ 1 ∧
+    ∀ j, a / ((1 + C) * ((k : ℝ) * b)) ≤ s j / (∑ i, s i + eps) ∧ s j / (∑ i, s i + eps) ≤ b / ((k : ℝ) * a)
 """,
     lean_scaling="""
 ∀ (N τ σ : ℝ), 0 < N → N ^ τ * N ^ σ = N ^ ({c0_top} * τ + {c0_score} * σ)
@@ -441,7 +448,7 @@ _ROUTE_WEIGHTS = ("upper_only: the weights' part along the output gradient at th
                   "term: attained up to constants by the router's own per-position descent step (route_weights_split's "
                   "Gaussian moments); a router update summed over positions is read through the same exponent, "
                   "stated (`summed router update`; a toy layer measures it far below: findings 2026-10-31)")
-_TIES = "upper_only: product terms of a change can cancel (ties)"
+_TIES = TIES_CONDITIONAL
 _POSITIONS = ("upper_only: routed_effective_positions proves only the selected-position count M's law; the effective "
               "count P_eff = Theta(M) (Gaussian positions) is stated (routed sign coherence) and enters negatively")
 _OWN = "exact: given uncorrelated members' own changes"

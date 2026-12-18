@@ -643,6 +643,17 @@ def nested_share(names, given: bool) -> Stated:
                   "derived).", at=tuple(names))
 
 
+PROPAGATION_START = "built shares' start"
+
+
+def propagation_start(names, bottom: str, whole: str) -> Stated:
+    """``bottom``, ``whole``: what the runs from nothing built and from the whole change built reached (or why not)."""
+    return Stated(PROPAGATION_START,
+                  f"The built shares' iteration is not a monotone ascent and reaches {bottom} from nothing built but, "
+                  f"from the whole change built, {whole}: the rules read the first; no derivation selects it.",
+                  at=tuple(names))
+
+
 READOUT_COHERENCE = "readout coherence"
 READOUT_COHERENCE_GENERIC = "readout coherence, generic constants"
 
@@ -886,8 +897,9 @@ REPEATED_SELECTION = Stated(
     "repeated selection",
     "A selection whose fixed table may take an entry twice (a repeated position, or indices of mixed signs) "
     "accumulates the copies' gradients there (`Ops.scatter`, the executed backward): at most r times the injective "
-    "scatter's mean square (Cauchy-Schwarz, r the largest multiplicity), so the scatter's exponent is an upper "
-    "bound, read as attained: the copies' gradients are read as not cancelling.",
+    "scatter's mean square (Cauchy-Schwarz, r the largest multiplicity, fixed: independent of the scaling axes), "
+    "so the scatter's exponent is an upper bound, read as attained: the copies' gradients are read as not "
+    "cancelling.",
 )
 
 INJECTIVE_SELECTION = Stated(
@@ -2364,14 +2376,66 @@ NONCANCELLING_CHANGE_TERMS = Stated(
     "update dW x beside the grown part acting on the input's change, and their product) are pairwise nonnegatively "
     "correlated, so each is attained (`noncancel_sum`); a tie between anticorrelated terms can cancel below it.")
 
+NONCANCELLING_SUM_TERMS = Stated(
+    "summed terms not anticorrelated",
+    "A sum's CLT term K v (`equicorrelated_sum`'s sqrt(K) term) is attained only where its K terms' off-diagonal "
+    "products sum to at least zero (sum_{i != j} E[X_i X_j] >= 0): anticorrelated terms cancel below it (a layer "
+    "norm's coordinates sum to exactly 0). Decided from the graph (`measurable.summed_terms`): held where a sign flip "
+    "makes the summed coordinates uncorrelated at init, failed where an input's sums over them are fixed "
+    "(`Primitive.fixed_sums`), stated otherwise.")
+
+# the typed upper_only rows of non-UPPER claims (`claims.positivity.type_upper_only`): what each attainment rests on;
+# the claims the rows make conditional name it in `Claim.rests`, at the rows' op kinds (``kinds``; a test checks both;
+# their product can over-state, demanding a premise at a pair no row reads: sound)
+ATTAINED_STEP_ACTION = Stated(
+    "attained step action",
+    "One step's update of a linear use (or of a depth read's pseudo-query, read as a readout's by `query update as a "
+    "readout`) acts on the layer's input at its structure's reading up to a constant uniform in N, at every step read. "
+    "The Pairing area proves only that the first step pairs with its gradient (nonzero whenever G != 0): no constant "
+    "uniform in N (that needs the step-k coefficient certificates), no pairing at t >= 2 with momentum "
+    "(`momentum_late_step_no_pairing`).",
+    kinds=("depth_read", "grouped", "linear"))
+
+ATTAINED_ACCUMULATED_UPDATE = Stated(
+    "attained accumulated update",
+    "A grown part (a zero-init or pretrained weight's accumulated updates, a zero-init bias's, a depth read's grown "
+    "pseudo-query) reaches the size `grown` reads and acts on the current input as one update of its structure, up to "
+    "a constant uniform in N: the steps do not cancel one another. `linear_zero_init_grown` proves only W x = sum_s "
+    "dW_s x and the aligned case of past inputs proportional to the current one; a later step need not pair with its "
+    "gradient (`momentum_late_step_no_pairing`).",
+    kinds=("bias", "depth_read", "grouped", "linear", "score_bias"))
+
+ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR = Stated(
+    "attained grown action on a new vector",
+    "A grown part or one step's update (of a linear use or a depth read's pseudo-query) acting on a vector it was not "
+    "built from (the input's change, the gradient) reaches its structure's reading up to a constant uniform in N: that "
+    "vector keeps a constant share in the grown part's row (column) space. The update claims read an update acting on "
+    "the input it was built from; no Lean statement bounds that share below.",
+    kinds=("depth_read", "grouped", "linear"))
+
+ATTAINED_ALIGNMENT = Stated(
+    "attained alignment",
+    "Where `activation_alignment` is aligned, the changed sums reach the coherent gain K up to a constant: training "
+    "correlates them, uniformly in N. `activation alignment` itself reads aligned as an upper bound only.",
+    kinds=("attend", "contract", "delta_rule", "hyper_residual", "mix", "pool"))
+
+ATTAINED_TRAINING_GRADIENT_SUM = Stated(
+    "attained training-scale gradient sum",
+    "At `gradient_scale` training the backward sums over copies, consumers or members add coherently, so the aligned "
+    "reading is attained up to a constant, not only an upper bound.",
+    kinds=("bias", "delta_rule", "expand", "score_bias"))
+
 # the conditional rows of the delta rule's memory sums and gradient paths (claims.recurrence, `positivity.ATTAINS`)
 ATTAINED_MEMORY_SUM = Stated(
     "attained memory sum",
-    "A delta rule's sums over its memory's positions reach their read scale up to a constant, uniformly along the ray: "
-    "the read sum_s a_s v_s (and the value gradient's) its Cauchy-Schwarz bound where read aligned and its CLT second "
-    "moment where read uncorrelated (claims.delta_rule_readout_moment), and the state ||S_t|| its bound b min(t, 1 / "
-    "(1 - a)) (claims.delta_rule_state_bound): the writes over the effective memory do not cancel below the reading. "
-    "Exact in mean square under readout_moment (2)'s hypothesis; assumed elsewhere.")
+    "A delta rule's sums over its memory's positions reach their read scale up to a constant, uniformly along the "
+    "ray: the read sum_s a_s v_s (and the query and value gradients' sums) its Cauchy-Schwarz bound where read "
+    "aligned and its CLT second moment where read uncorrelated (claims.delta_rule_readout_moment), and the state "
+    "||S_t|| its bound b min(t, 1 / (1 - a)) (claims.delta_rule_state_bound): the writes over the effective memory do "
+    "not cancel below the reading, and Phi(t, s) carries each k_s at its own norm up to a constant (no contraction "
+    "below delta_rule_contraction's bound). Exact in mean square under readout_moment (2)'s hypothesis; assumed "
+    "elsewhere.",
+    kinds=("delta_rule",))
 
 ATTAINED_GATE_CHANGE = Stated(
     "attained gate change",
@@ -2389,11 +2453,13 @@ ATTAINED_GATE_GRADIENT = Stated(
 
 ATTAINED_SCAN_GRADIENT = Stated(
     "attained scan gradient",
-    "A delta rule's key, write-strength and decay gradients reach the larger of their write- and erasure-path readings "
-    "up to a constant, uniformly along the ray (claims.delta_rule_backward_key / _beta / _decay bound them above by "
-    "sqrt(2) times it): each path's pairing of the state gradient with the state, key and value over the key and value "
-    "channels does not cancel below its read channel sums, and with erasure the two paths do not cancel each other "
-    "(write/erasure path noncancellation).")
+    "A delta rule's key, write-strength and decay gradients reach the larger of their write- and erasure-path "
+    "readings up to a constant, uniformly along the ray (claims.delta_rule_backward_key / _beta / _decay bound "
+    "them above by sqrt(2) times it): each path's pairing of the state gradient with the state, key and value over "
+    "the key and value channels does not cancel below its read channel sums, and with erasure the two paths do not "
+    "cancel each other (write/erasure path noncancellation). Likewise a key's or write strength's change through the "
+    "state reaches the larger of its two paths' readings up to a constant (no cancellation between them).",
+    kinds=("delta_rule",))
 
 ACT_GRADIENT_INDEPENDENCE = Stated(
     "activation gradient independence",
@@ -2467,8 +2533,8 @@ BOUNDED_CENTRED_SHARE = Stated(
 SHARED_BATCH_MEAN = Stated(
     "shared batch mean",
     "A batch-statistics norm's input entries of one feature share a nonzero mean across examples and positions (what "
-    "the norm removes), so their sum is aligned (gain K); for centred entries this is an upper bound, so its "
-    "round-to-nearest stagnation size (`breaks`) is early there.")
+    "the norm removes), so their sum is aligned (gain K); for centred entries this is an upper bound, so the "
+    "round-to-nearest swamping size read from it is early there.")
 
 BATCH_COUPLED_STATISTICS = Stated(
     "batch-coupled statistics",
@@ -2499,14 +2565,21 @@ BOUNDED_PARTIAL_SUMS = Stated(
     "when the terms' uncentered products E[x_i x_l] are nonnegative, e.g. the `rules.sum_gains` model); the computed "
     "partial sums are read as the exact ones, to first order in u K.")
 
+SWAMPING_AT_RMS_VALUES = Stated(
+    "swamping read at RMS values",
+    "Round-to-nearest swamping compares the result's RMS with a typical term's: the partial sums are read as reaching "
+    "the result's size (`BOUNDED_PARTIAL_SUMS` only bounds them above) and every term as its RMS. Terms with mass near "
+    "zero are absorbed earlier; smaller partial sums let terms through later. A size read from it is where absorption "
+    "of a typical term becomes possible (the `move` bound) or happens (the `stall` bound), under that reading.")
+
 GAUSSIAN_ENTRIES = Stated(
     "gaussian entries",
     "A stored tensor's entries are i.i.d. N(0, rms^2) rounded to the format (exact for a weight at a Gaussian init).")
 TRAINED_GAIN_READING = Stated(
     "trained gain reading",
     "A sum's gain |result| / |term| is read at the derivation's trained scales or training gradients, where training "
-    "has made it as coherent as it gets: an upper bound at init, so its round-to-nearest stagnation size (`breaks`) is "
-    "early there.")
+    "has made it as coherent as it gets: an upper bound at init, so the round-to-nearest swamping size read from it "
+    "is early there.")
 
 VISIBLE_TOKEN_VARIATION = Stated(
     "visible token variation",
@@ -3048,7 +3121,7 @@ GRAM_ACROSS_POSITIONS = Stated(
     "independent of the values' Gram (`softmax.SCORE_ROWS`); repeated ids repeat their scores, which that law drops, "
     "and it omits the score-value covariance. A keymask hiding a self-contraction's diagonal "
     "(`keymask.hidden_diagonal`) reads its P from the maps' input (Theta(1) for a dense Gram, max(pi, 1 / width) for "
-    "ids), resting on fresh maps (`linear.overlap_carry`) whose entries are zero-mean, uncorrelated and of equal "
+    "ids), resting on fresh maps (`defn.queries.carries`) whose entries are zero-mean, uncorrelated and of equal "
     "variance, a lookup's i.i.d. of fixed kurtosis (not an orthogonal table).")
 
 

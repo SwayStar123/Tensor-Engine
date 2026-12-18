@@ -95,13 +95,14 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
                           GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, PEAK_STEP_ONSET,
+                          PROPAGATION_START,
                           RANDOM_BACKWARD_INDEPENDENCE, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
                           TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
                           USE_EFFECTIVE_POSITIONS, USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta,
                           Checked, Coherence, Decided, Decision, Deduplicated, ExactRank, GradientScale, NotDerived, NotMaximal,
                           Propagation, Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors,
                           beside, consumer_sum_noncancellation, entry_name, lower_premise, held, joint_rule,
-                          name_fields, nested_share, non_lazy_tensor, nondegenerate_read,
+                          name_fields, nested_share, non_lazy_tensor, nondegenerate_read, propagation_start,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .checks import Fired, Passed
 from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidationError, CoreUnavailableWarning,
@@ -3056,9 +3057,12 @@ def _row_premises(d: Derivation, structure: InitStructure, gradient_sized, decid
     facts, own = measurable.analyse(d.graph), {}
     trained = replace(d.assumptions, gradient_scale=GradientScale.TRAINING)
     logging = _op_rows_logging(d, trained)
+    count_gated: dict[int, set[str]] = {}     # per op, not per charged entry
     for reading, charging in structure.charged().items():
         for key, op in charging:
-            gated = _matches(reading, _count_gated(op))
+            if id(op) not in count_gated:
+                count_gated[id(op)] = _count_gated(op)
+            gated = _matches(reading, count_gated[id(op)])
             for row in _entry_rows(d, key, op):
                 if not gated or _matches(reading, logging.get((id(op), row), set())):
                     own[row] = _union(own.get(row, ()), (reading,))
@@ -5794,12 +5798,13 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             derivation.pretraining = pretraining
             derivation.derived_with = derived_with
             derivation.given_inits = fixed
-            _state_uncancelled(graph, derivation, "non_lazy" in assumptions.desiderata)
             derivation.issues.extend(_unresolved_meetings(derivation))
-            _decide_desiderata(graph, derivation)
-            derivation.decided += _decided_by_ops(graph, assumptions)
-            derivation.stated += exact_copies(graph)
-            _check_previous_solve(graph, assumptions, known, zero, grown, derivation, builds[0])
+            if couplings:       # what they write (stated, decided, the held check) no cheap step keeps (`_ShareStep`)
+                _state_uncancelled(graph, derivation, "non_lazy" in assumptions.desiderata)
+                _decide_desiderata(graph, derivation)
+                derivation.decided += _decided_by_ops(graph, assumptions)
+                derivation.stated += exact_copies(graph)
+                _check_previous_solve(graph, assumptions, known, zero, grown, derivation, builds[0])
             derivation.issues.extend(derivation.degenerate_issues())
             return derivation
         known = _known(graph, derivation)
@@ -6976,13 +6981,13 @@ def _crossed_fans(graph: Graph) -> dict[str, list[Mono]]:
 
 def _built_fans(op: Op) -> tuple[Mono, Mono]:
     """A use's fans in its norm, the fan-out widened to the rows its init's action on a built change reads (a broadcast
-    stack's: `Linear.propagation_fans`), where `_crossed_fans`' bound fan_out^1/2 / fan_in comes from."""
+    stack's, `ParameterUse.broadcast`), where `_crossed_fans`' bound fan_out^1/2 / fan_in comes from."""
+    from .defn.structure import use
     from .primitives import of
-    from .primitives.linear import read_fans
-    norm, primitive = use_norm(op), of(op)
-    if not primitive.applies_matrix(op):
+    norm = use_norm(op)
+    if not of(op).applies_matrix(op):
         return norm.fan_in, norm.fan_out
-    return norm.fan_in, norm.fan_out + primitive.propagation_fans(op)[1] - read_fans(op)[1]
+    return norm.fan_in, norm.fan_out + use(op).broadcast
 
 
 def _crosses(gaps: list[Mono], axes) -> bool:
@@ -7967,8 +7972,8 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     """``step(assumptions)`` (an evaluation or a derivation) with `Assumptions.propagation` filled in when it is None: a
     fixed point of the shares each step's result implies (`provenance.derive_propagation`), started from nothing built
     where every contraction's input changes alike with nothing and with the whole change built
-    (`Derivation.built_changes`: the map is then monotone, and the ascent reaches the least fixed point, at fixed scales
-    only), else from the whole change built (the operator-norm bound). Any fixed point over-states no size read, on the
+    (`Derivation.built_changes`: the map is then monotone, and the ascent reaches the least fixed point at fixed scales;
+    ``final``'s ascent from the cheaper step's fixed point, the least above it), else from the whole change built (the operator-norm bound). Any fixed point over-states no size read, on the
     premise `assumptions.NESTED_SHARE`, stated wherever a share is below 1 (`_nested_stated`).
 
     A use's share and its scales are mutually dependent, so the map can be decreasing and a plain iteration oscillate:
@@ -7976,9 +7981,11 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     value itself. Shares that do not settle are read at the last iterate at or above the shares it implied
     (`_implied_at_most`, stated), else as the whole change built and reported. A use whose own evaluation is past a
     tractability bound (the scale cap, a search budget) is pinned at the whole change built for good
-    (`Derivation.capped_shares`, stated: `provenance.capped_share`), the others iterated: a pin taken at a transient
-    iterate is kept, so with pins the result can depend on the path. So is a share a held init under-reads where a
-    failed requirement rests on it (`under_read`).
+    (`Derivation.capped_shares`, stated: `provenance.capped_share`), the others iterated; so is a share a held init
+    under-reads where a failed requirement rests on it (`under_read`). Where the run from nothing built is not a plain
+    ascent (a step down, a pin, a restart), the whole change built is run too and the shares decided start-independent
+    where both reach the same, else `assumptions.PROPAGATION_START` stated (`_with_start`); a single start (``start``
+    given, or nothing built not valid) has no second to compare.
     ``start``: the shares to begin from, with no ascent first. ``final``: the step whose result is returned
     (`derive`'s with its coupled rules), iterated from the cheaper ``step``'s fixed point, else from the same starts.
     ``floated``: a derivation's floated crossed inits (`_couplings`); where there are some and the shares oscillate as
@@ -7992,6 +7999,8 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     assumed = {}        # id(shares) -> (shares, the assumptions with them): one object per shares (`rule_memo` keys on it)
     stepped = {}        # (step, the shares' exact key) -> (its result, implied shares): a restarted iteration revisits them
     unread = {}         # final -> a copy of its result at the default shares before `implied` (which can append notes)
+    plain = True        # every iterate a plain ascent: each implies shares at or above its own, nothing pinned or restarted
+    upper = False       # the last `iterate` returned `bounded`'s upper-bound read, not a fixed point
 
     def solved(step, current):
         """(``step``'s result at the shares ``current``, the shares it implies or None where it did not settle)."""
@@ -8021,6 +8030,8 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
 
     def iterate(step, shares):
         """(the derivation at the fixed point, None), or (the last derivation, why the shares are not derived)."""
+        nonlocal plain, upper
+        upper = False
         seen, trail, weight, derivation = [], [], Fraction(1), None
         last = None         # the shares the previous iterate implied
         bound = None        # (the last iterate at or above the shares it implied, not the default's; its derivation)
@@ -8029,13 +8040,14 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
         joint = {}      # use -> its `under_read` pin: read as the whole change built for good
 
         def evaluate(current):
-            nonlocal weight, seen, trail, last, bound
+            nonlocal weight, seen, trail, last, bound, plain
             if current not in evaluations:
                 evaluations[current] = solved(step, current)
             result, derived = evaluations[current]
             new = {use: why for use, why in result.capped_shares.items() if use not in pinned}
             if new:         # a new pin changes the map: its earlier iterates are not revisits, nor a damped trail
                 pinned.update(new)
+                plain = False
                 weight, seen, trail, last, bound = Fraction(1), [], [], None, None
             if derived is None:
                 return result, None
@@ -8047,10 +8059,11 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
 
         def repinned(derivation, at) -> bool:
             """Whether `under_read` pins a share of ``at`` (where ``derivation`` was solved): a new map."""
-            nonlocal weight, seen, trail, last, bound
+            nonlocal weight, seen, trail, last, bound, plain
             found = {use: n for use, n in under_read(derivation, at).items() if n.kind is Checked.BOUNDED}
             if found:
                 joint.update(found)
+                plain = False
                 weight, seen, trail, last, bound = Fraction(1), [], [], None, None
             return bool(found)
 
@@ -8068,6 +8081,8 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
 
         def bounded():
             """`fixed` at ``bound``, its shares stated an upper bound."""
+            nonlocal upper
+            upper = True
             at, derivation = bound
             out, _ = fixed(derivation)
             with message():
@@ -8087,7 +8102,10 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                 if shares == Propagation():
                     return derivation, "are not derived: the residual streams did not settle"
                 shares, weight, seen, trail = Propagation(), Fraction(1), [], []      # restart from the default reading
+                plain = False
                 continue
+            # not ascending: damping, extrapolation, the flat-piece read and `bounded` all start from such a step
+            plain = plain and _implied_at_most(shares, derived)
             try:
                 if (derived == shares or shares != Propagation() and _implied_at_most(derived, shares)) and repinned(
                         derivation, shares):
@@ -8125,31 +8143,84 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                 shares = damp_propagation(shares, derived, weight)
             except ScaleTooComplex as error:
                 return bounded() if bound is not None else (derivation, f"are not derived ({error})")
-        return bounded() if bound is not None else (derivation, f"did not settle ({shares})")
+        # the reason names no iterate: where the iteration stopped depends on its path, the whole-change read does not
+        return bounded() if bound is not None else (derivation, "did not settle (they cycle)" if weight != 1 else
+                                                    f"did not settle (within {MAX_FIXED_POINT_ITERATIONS} iterations)")
+
+    def run(starts):
+        """(the derivation, why its shares are not derived or None, the start its shares were reached from or None,
+        whether they are `bounded`'s read): ``step`` from the first of ``starts`` it settles from, then ``final`` from
+        its fixed point, else from each start."""
+        origin = None
+        for shares in starts:
+            derivation, why = iterate(step, shares)
+            if why is None:
+                origin = shares
+                break
+        if step is not final:
+            if why is None:          # the returned rules' shares, from the cheaper step's fixed point
+                derivation, why = iterate(final, derivation.assumptions.propagation)
+            for shares in starts if why is not None else ():
+                derivation, why = iterate(final, shares)
+                if why is None:
+                    origin = shares
+                    break
+        return derivation, why, origin if why is None else None, upper
 
     starts = [start]
     if start is None:
         start = Propagation()
         starts = [s for s in (nothing_built(step), start) if s is not None]
-    for shares in starts:
-        derivation, why = iterate(step, shares)
-        if why is None:
-            break
-    if step is not final:
-        stepped.clear()       # from here every solve and restart uses `final`
-        if why is None:          # the returned rules' shares, from the cheaper step's fixed point
-            derivation, why = iterate(final, derivation.assumptions.propagation)
-        for shares in starts if why is not None else ():
-            derivation, why = iterate(final, shares)
-            if why is None:
-                break
+    derivation, why, origin, read_upper = run(starts)
     assert not isinstance(derivation, _ShareStep)
+    if why is None and not plain and len(starts) == 2 and origin == starts[0]:
+        # not a plain ascent from nothing built: no least fixed point is shown, so the whole change built is run too
+        try:
+            other, other_why, _, other_upper = run(starts[1:])
+        except ScaleTooComplex as error:        # past a tractability bound from there: no fixed point to compare
+            other, other_why, other_upper = None, f"are not derived ({error})", False
+        derivation = _with_start(derivation, other if other_why is None else other_why, read_upper, other_upper)
     if why is None:
         return _nested_stated(derivation, False)
     if derivation is None or derivation.assumptions.propagation != Propagation():
         derivation = unread.pop(final) if final in unread else final(replace(assumptions, propagation=Propagation()))
     return _with_issues(derivation, [f"{UNSETTLED_SHARES}{why}: read as the whole change built (the operator-norm "
                                      f"bound)"])
+
+
+def start_independent(d, other) -> Passed:
+    """Whether ``other`` (the derivation from the whole change built, or why its shares are not derived) has ``d``'s
+    shares."""
+    return not isinstance(other, str) and other.assumptions.propagation == d.assumptions.propagation
+
+
+def _with_start(d, other, upper: bool, other_upper: bool):
+    """A copy of ``d`` (reached from nothing built) with its shares' start decided (`start_independent`), else
+    `propagation_start` stated for the rules resting on the uses where the two starts' shares differ (every
+    contraction where the defaults differ or ``other`` reached no shares). ``upper``, ``other_upper``: the shares are
+    `bounded`'s upper-bound read, not a fixed point."""
+    def reached(shares, bound):
+        return f"the upper-bound read {shares}" if bound else f"the fixed point {shares}"
+
+    out = _with_issues(d, [])
+    shares = d.assumptions.propagation
+    if start_independent(d, other):
+        out.decided = (*d.decided, Decided(PROPAGATION_START, Decision.DERIVED,
+                                           f"`solve.start_independent`: the iteration reaches {reached(shares, upper)} "
+                                           "from nothing built and from the whole change built alike"))
+        return out
+    whole = other if isinstance(other, str) else other.assumptions.propagation
+    if isinstance(other, str) or shares.default != whole.default:
+        uses = [op.output.name for op in contractions(d.graph)]
+    else:
+        uses = sorted({use for p in (shares, whole) for use, _ in p.shares if shares.share(use) != whole.share(use)})
+    premise = propagation_start(sorted({_output_param(d.graph, use) for use in uses}), reached(shares, upper),
+                                f"its shares {other}" if isinstance(other, str) else reached(whole, other_upper))
+    out.stated = (*d.stated, premise)
+    out.param_stated = dict(d.param_stated)
+    for name in sorted({owner for use in uses for owner in share_owners(d.graph, use)}):
+        out.param_stated[name] = (*out.param_stated.get(name, ()), premise)
+    return out
 
 
 def _nested_stated(d, given: bool):
@@ -9273,7 +9344,7 @@ def _copy_param_stated(d: Derivation) -> dict[str, tuple[Stated, ...]]:
 
 def _check_sign_positions(graph: Graph, assumptions: Assumptions) -> None:
     """Refuses a sign step on a trained matrix use whose P_eff is the min of two incomparable powers
-    (`Linear.refreshed_positions`' ``incomparable``): claims.SIGN_UPDATE_COHERENCE reads one; no other structure reads
+    (`defn.bases.refreshed_positions`' ``incomparable``): claims.SIGN_UPDATE_COHERENCE reads one; no other structure reads
     P_eff."""
     for op in graph.ops:
         if ("incomparable" in op.attrs and op.param.trainable

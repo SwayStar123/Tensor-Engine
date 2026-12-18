@@ -19,7 +19,9 @@ this layer's. Per tensor the analysis keeps
   with `Primitive.local_along` or `Primitive.sign_equivariant`); a slice fact implies odd parity. ``alike``: the entries
   along the axis are also identically distributed given the rest, so no few entries hold the energy: `IID` from a
   parameter axis indexing the output alone (a linear map's rows), carried by one scalar function per place of that one
-  varying slot; `EXCHANGEABLE` where a normalisation over the axis (`sign_equivariant`) maps i.i.d. groups; else None;
+  varying slot; `EXCHANGEABLE` where a normalisation over the axis (`sign_equivariant`) maps i.i.d. groups; else None.
+  These facts serve `uncorrelated` and the joint carries (`joint=`); the certificate's slice carries, class sizes and
+  regroups are the verified core's (`Core/SliceParity.lean`);
 * ``uncorrelated``: the axes along which the tensor's entries differing along that axis alone have zero raw cross
   moments given the data: a sliced axis (the flip negates one of the two), or one a rotation of fixed pairs (an
   `index_maps` "rotate") keeps so, its input sliced and alike along it (`ROPE_PAIR_ZERO_CROSS_MOMENT`).
@@ -33,7 +35,8 @@ the rules read at init alone (`Primitive.certificates`); nothing here sets a coe
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
+import itertools
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
 
@@ -79,11 +82,12 @@ class Facts:
         return frozenset(k for k, facts in self.sliced[t.name].items()
                          if any(a == axis and (alike == IID or not spread) for a, _, alike in facts))
 
-    def symmetric(self, t: Tensor) -> bool:
-        """Whether each entry's sign flips alone under a law-preserving slice flip and the entries are alike in law
-        given the rest, along a dim growing along every scaling axis ``t`` grows along: a width average of it then
-        reads the symmetric law, not one shared sign nor a few entries holding the energy."""
-        sizes = [d.size for k, d in enumerate(t.dims) if self.sliced_along(t, k, spread=True)]
+    def symmetric(self, t: Tensor, flip: str | None = None) -> bool:
+        """Whether each entry's sign flips alone under a law-preserving slice flip (``flip``: that one) and the entries
+        are alike in law given the rest, along a dim growing along every scaling axis ``t`` grows along: a width
+        average of it then reads the symmetric law, not one shared sign nor a few entries holding the energy."""
+        sizes = [d.size for k, d in enumerate(t.dims)
+                 if (flip in self.sliced_along(t, k, spread=True) if flip else self.sliced_along(t, k, spread=True))]
         grows = {a for d in t.dims for a in d.size.axes if d.size.get(a) > 0}
         return bool(grows) and all(any(size.get(a) > 0 for size in sizes) for a in grows)
 
@@ -266,56 +270,6 @@ def _carries(op: Op, prim, slot: int, axis: int) -> bool:
     return prim.local_along(op, dim, slot) is True or slot == 0 and dim in prim.sign_equivariant(op)
 
 
-def carry_slots(op: Op) -> tuple:
-    """The slots (input indices, `PARAM`) a slice fact may read the output odd in at init, each alone: those declared odd
-    (`Primitive.odd_slots`) and input 0 of an op adding its parameter, which the core takes only where it decides that
-    parameter zero (`GOp.passes`)."""
-    from .primitives import of
-    odd = tuple(of(op).odd_slots(op))
-    return odd + ((0,) if of(op).adds_param and 0 not in odd else ())
-
-
-def _pairs(op: Op, prim, slot: int, axis: int) -> bool:
-    """Whether the op rotates fixed pairs of input ``slot``'s ``axis`` into the same output dim (`index_maps` "rotate"):
-    each pair's entries reach that pair's alone."""
-    x = op.inputs[slot].dims
-    return any(kind == "rotate" and (lo, hi) == (0, 1) and d_in == x[axis] and x.count(d_in) == 1
-               and op.output.dims.count(d_out) == 1
-               for kind, d_out, d_in, lo, hi in prim.index_map(op).inputs[slot].features)
-
-
-def slice_blocks(op: Op) -> tuple[tuple[int, int], ...]:
-    """Per output axis whose carried slice moves in coordinate classes of more than one, the class size (the
-    certificate's `blocks`, `Core/Slices.lean`): 2 where the op rotates fixed pairs (`_pairs`)."""
-    from .primitives import of
-    prim = of(op)
-    return tuple((k, 2) for k, src in slice_carries(op)
-                 if src is not None for slot, axis in [src] if _pairs(op, prim, slot, axis))
-
-
-def slice_carries(op: Op) -> tuple[tuple[int, tuple[int, int] | None], ...]:
-    """Per output axis, the slots whose slice it carries where that slot alone reads the flip (the certificate's
-    `carry`, `Core/Slices.lean`): its parameter (None) where the axis is linked to a parameter axis, an input's axis
-    (slot, axis) where `_carries`, in pairs (`_pairs`, `slice_blocks`) or regrouped (`slice_regroups`); either odd in
-    that slot at init (`carry_slots`)."""
-    from .primitives import of
-    from .primitives.base import PARAM, linked_slots
-    prim = of(op)
-    try:
-        links = linked_slots(op, prim.axis_links(op))
-    except UnlinkedAxes:
-        return ()
-    odd = set(carry_slots(op))
-    out = []
-    for k in range(len(op.output.dims)):
-        linked = links.get(("out", k), ())
-        if op.param is not None and PARAM in odd and any(s[0] == "param" for s in linked):
-            out.append((k, None))
-        out += [(k, (s[1], s[2])) for s in linked if s[0] == "in" and s[1] in odd
-                and (_carries(op, prim, s[1], s[2]) or _pairs(op, prim, s[1], s[2]))]
-    return tuple(out) + tuple((k, (slot, axis)) for k, slot, axis in prim.regroups(op) if slot in odd)
-
-
 def joint_carries(op: Op) -> tuple[tuple[int, tuple[tuple[int, int], ...]], ...]:
     """Per output axis, every input slot's axis it carries, for a parameter-free sum of terms odd each in its own slot
     (`Primitive.flip_sum`): a joint flip of those slots' slices negates the output's entries there and fixes the rest
@@ -341,13 +295,6 @@ def joint_carries(op: Op) -> tuple[tuple[int, tuple[tuple[int, int], ...]], ...]
         else:
             out.append((k, tuple(srcs)))
     return tuple(out)
-
-
-def slice_regroups(op: Op) -> tuple[int, ...]:
-    """The output axes whose carry regroups coordinates (`Primitive.regroups`): only a one-coordinate slice passes
-    (the certificate's `regroup`, `Core/Slices.lean`)."""
-    from .primitives import of
-    return tuple(k for k, slot, _ in of(op).regroups(op) if slot in carry_slots(op))
 
 
 def _uncorrelated(op: Op, prim, sliced: dict, sliced_in: dict) -> frozenset[int]:
@@ -424,10 +371,33 @@ def independent_where_read(facts: Facts, op: Op) -> Passed:
     return op.inputs[0].name not in facts.grown and independent_of_weight(facts, op)
 
 
+def uncorrelated_inputs(facts: Facts, op: Op, live: Sequence[int]) -> Passed:
+    """No two of the op's ``live`` inputs have a cross moment in a width average: for each pair, one is symmetric entry
+    by entry under a certified flip (`Facts.symmetric`) the other is independent of, so their product's entries are."""
+    def apart(s: Tensor, o: Tensor) -> bool:
+        return any(facts.independent(o, k) and facts.symmetric(s, k) for k in facts.sliced[s.name])
+    return all(apart(op.inputs[i], op.inputs[j]) or apart(op.inputs[j], op.inputs[i])
+               for i, j in itertools.combinations(live, 2))
+
+
 def uncorrelated_along(facts: Facts, t: Tensor, axis: int) -> bool:
     """``t``'s entries differing along ``axis`` alone have zero raw cross moments given the data
     (`Facts.uncorrelated`)."""
     return axis in facts.uncorrelated[t.name]
+
+
+def summed_terms(facts: Facts, op: Op) -> bool | None:
+    """Whether the terms the op sums have off-diagonal products summing to at least 0
+    (`assumptions.NONCANCELLING_SUM_TERMS`): True where every summed axis (`Dependence.along`) of its input, not grown,
+    is uncorrelated (pairs differing along several: each axis sliced), False where an input's sums over a summed axis
+    are fixed (`Primitive.fixed_sums`; a centred norm's are 0), None where undecided."""
+    from .primitives import of
+    along = of(op).dependence(op).along
+    fixed = [axis in (() if (p := op.inputs[i].producer) is None else of(p).fixed_sums(p)) for i, axis in along]
+    if any(fixed):
+        return False
+    inputs = {i: tuple(axis for j, axis in along if j == i) for i, _ in along}
+    return True if along and all(uncorrelated_over(facts, op.inputs[i], axes) for i, axes in inputs.items()) else None
 
 
 def uncorrelated_over(facts: Facts, t: Tensor, axes: tuple[int, ...]) -> Passed:
@@ -450,17 +420,19 @@ ROUNDING = 1e-12     # a float mean this close to 0 may be an exact cancellation
 
 def offset_mean(facts: Facts, op: Op) -> bool | None:
     """Whether an offset's constant c keeps its input's mean (c E[x] >= 0, `assumptions.OFFSET_MEAN_KEPT`): True where
-    E[x] is 0 (`symmetric_input`, `conditional_mean`) or of c's sign (derived, or an entry floor or ceiling on c's
+    E[x] is exactly 0 (`symmetric_input`, `centred_write`) or of c's sign (derived, or an entry floor or ceiling on c's
     side), False where a derived mean or a positive floor opposes c, None where undecided (a table's c, an underived
     mean, a derived mean within rounding of 0, or a grown input: its mean at init says nothing of the size the rules
     read it at)."""
-    from .primitives.base import POSITIVE, conditional_mean, entry_ceiling, entry_floor  # cycle: primitives import measurable
+    # cycle: primitives import measurable
+    from .primitives.base import POSITIVE, centred_write, conditional_mean, entry_ceiling, entry_floor
     x, c = op.inputs[0], op.attrs.get("value")
-    mean = None if x.name in facts.grown else 0.0 if facts.symmetric(x) else conditional_mean(x)
-    if mean == 0.0 or c == 0:
+    grown = x.name in facts.grown
+    if c == 0 or not grown and (facts.symmetric(x) or centred_write(x) is not None):
         return True
     if c is None:
         return None
+    mean = None if grown else conditional_mean(x)
     if mean is not None:
         return None if abs(mean) <= ROUNDING else c * mean > 0
     if c < 0 and entry_floor(x) == POSITIVE:

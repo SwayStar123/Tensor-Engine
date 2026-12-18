@@ -9,11 +9,13 @@ from fractions import Fraction
 from typing import NamedTuple
 
 from .. import measurable, primitives, provenance, roles, rules
-from ..assumptions import NONCANCELLING_CHANGE_TERMS, OFFSET_MEAN_KEPT, SYMMETRIC_ACT_INPUT, Assumptions
+from ..assumptions import (NONCANCELLING_CHANGE_TERMS, NONCANCELLING_SUM_TERMS, OFFSET_MEAN_KEPT,
+                           SYMMETRIC_ACT_INPUT, Assumptions)
 from ..exponents import Affine, Envelope, Mono, Var, is_envelope, is_mono, maxes_reported
 from ..errors import DerivationError
 from ..graph import Graph, Op
-from ..primitives.base import backward_cuts, floor_bound, sign_symmetric_draw
+from ..defn.term import Start
+from ..primitives.base import backward_cuts, default_start, floor_bound, sign_symmetric_draw
 from ..rules import CHANGE_CHANNELS, NOISE_CHANNELS
 from .core import Bounds, attributing, requirement_read, unlogged
 from .positivity import OFFSET_FORWARD_READINGS, READINGS, STRUCTURAL, SYMMETRIC_READS
@@ -133,7 +135,10 @@ def _symmetric(facts, op) -> bool | None:
 # charged; False: it fails there, the entry reads upper_only (`gated`) and is recorded failed (`InitStructure.refuted`);
 # None: charged)
 DECIDED_READS = {**{key: (SYMMETRIC_ACT_INPUT, _symmetric) for key in SYMMETRIC_READS},
-                 **{key: (OFFSET_MEAN_KEPT, measurable.offset_mean) for key in OFFSET_FORWARD_READINGS}}
+                 **{key: (OFFSET_MEAN_KEPT, measurable.offset_mean) for key in OFFSET_FORWARD_READINGS},
+                 **{key: (NONCANCELLING_SUM_TERMS, measurable.summed_terms)
+                    for key, premises in READINGS.items()      # forward rows only: dv, dw and g are not init-uncorrelated
+                    if key[1] == "forward" and NONCANCELLING_SUM_TERMS in premises}}
 
 
 class Reading(NamedTuple):
@@ -308,13 +313,20 @@ class InitStructure:
         for o in graph.ops:
             if o.param is not None:
                 users.setdefault(o.param.name, []).append(o)
-        self._sources: dict[Op, frozenset[str]] = {}
-        for block in roles.blocks(graph).values():
+        # the parameters whose sign flip is a symmetry of the init law: fresh, sign-symmetric draws at every use whose
+        # term declares a drawn start (a traced draw of a ones-start gain is not one)
+        self.symmetric = frozenset(
+            name for name, uses in users.items() if self.fresh(uses[0].param)
+            and all(sign_symmetric_draw(o) and default_start(o) is Start.DRAW for o in uses))
+        blocks = roles.blocks(graph).values()
+        repeated = {o for block in blocks for o in block.ops}
+        # an op outside every repeated block runs once: any symmetric source no repeated op uses flips exactly there
+        once = frozenset(name for name in self.symmetric if not any(o in repeated for o in users[name]))
+        self._sources: dict[Op, frozenset[str]] = dict.fromkeys(graph.ops, once)
+        for block in blocks:
             inside = set(block.ops)
-            sources = frozenset(name for name, uses in users.items()
-                                if all(o in inside for o in uses) and not graph.params[name].depth_tied
-                                and self.fresh(uses[0].param)
-                                and all(sign_symmetric_draw(o) and not primitives.of(o).constant_param for o in uses))
+            sources = frozenset(name for name in self.symmetric if all(o in inside for o in users[name])
+                                and not graph.params[name].depth_tied)
             self._sources.update(dict.fromkeys(block.ops, sources))
         self._met: dict[Op, frozenset[str]] = {}
         self._delta_claims: dict[Op, frozenset[str] | None] = {}
@@ -340,10 +352,10 @@ class InitStructure:
         return not self.zeros[t.name]
 
     def flip_sources(self, op: Op) -> frozenset[str]:
-        """The per-layer random weights of op's repeated block (none outside one): randomly initialised (not zero,
-        constant or pretrained), used only in the block and not shared across depth, so flipping one's sign is an exact
-        symmetry of every layer's init law. Constant-param primitives are excluded even under a random init law:
-        their parity rules need not include the parameter's flip."""
+        """The random weights whose sign flip is an exact symmetry of the init law at every run of op: in a repeated
+        block its per-layer weights (used only in the block, not shared across depth), outside one the weights no
+        repeated op uses. Randomly initialised (not zero, constant or pretrained); constant-param primitives are
+        excluded even under a random init law: their parity rules need not include the parameter's flip."""
         return self._sources.get(op, frozenset())
 
     def renormalised(self, t) -> bool:
@@ -395,16 +407,17 @@ class InitStructure:
         return DECIDED_READS[key][1](self.facts, op) if key in DECIDED_READS else None
 
     def _charging(self, key, o: Op) -> bool:
-        """Whether op ``o`` is of entry ``key``'s kind and role prefix and meets its structural conditions, and for a
-        change entry its change rule reads the entry's claim (`delta_claims`)."""
+        """Whether op ``o`` is of entry ``key``'s kind and role prefix, has the operands its role names
+        (`_names_operands`: a read without its optional partial has no row on it), meets its structural conditions,
+        and for a change entry its change rule reads the entry's claim (`delta_claims`)."""
         return (o.kind == key[0] and key[4].startswith(role_prefix(o))
-                and set(STRUCTURAL.get(key, {})) <= self.met(o)
+                and _names_operands(o, key[4][len(role_prefix(o)):]) and set(STRUCTURAL.get(key, {})) <= self.met(o)
                 and (key[1] != "delta" or key[2] in (self.delta_claims(o) or {key[2]})))
 
     def charged(self) -> dict:
         """Each reading attained entries rest on (`positivity.READINGS`), with the (entry key, op) pairs charging
-        it: ops of the entry's kind and role prefix meeting its structural conditions where the premise is not decided
-        (`DECIDED_READS`), whether or not a result reads the row (conservative)."""
+        it: the ops `_charging` the entry where the premise is not decided (`DECIDED_READS`), whether or not a result
+        reads the row (conservative)."""
         found: dict = {}
         for key, readings in READINGS.items():
             for o in self.graph.ops:
@@ -774,12 +787,6 @@ def concrete(term, values: dict[str, object]) -> Affine | None:
     return out
 
 
-def _variant_kinds() -> tuple[str, ...]:
-    """The op kinds whose claims' table rows differ by variant (`Primitive.variant` overridden)."""
-    base = primitives.base.Primitive.variant
-    return tuple(sorted(kind for kind, p in primitives.PRIMITIVES.items() if type(p).variant is not base))
-
-
 def _rests(key, detail: str) -> list[str]:
     """The premises row ``key`` is attained on: its READINGS entry's and those its ``given`` names (`'; '`-joined)."""
     given = re.search(r"(?:^| )given (.+)$", detail)
@@ -795,7 +802,9 @@ def readings_lean() -> str:
     (`positivity.READINGS` and its `given`); the UPPER claims a missing row makes unattained, with their
     term counts; and the claims whose unattainment the op decides (`Claim.unattained`)."""
     from . import CLAIMS
-    variants = _variant_kinds()
+    # Forward roles have no result slots or emitted channels: only a variant carries a prefix.
+    variants = sorted({kind for kind, direction, _, _, role in attains_table()
+                       if direction == "forward" and ": " in role})
     rows = []
     for key, (how, detail) in sorted(attains_table().items()):
         kind, direction, claim, index, role = key

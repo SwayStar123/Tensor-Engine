@@ -4,8 +4,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/Linear.lean`; pro
 `formal/TensorEngine/Proofs/Linear.lean`."""
 from __future__ import annotations
 
-from ..assumptions import (BACKWARD_ALIGNMENT, OWN_ROW, RANDOM_BACKWARD_INDEPENDENCE, RANDOM_FORWARD_INDEPENDENCE,
-                           UNBUILT_CHANGE_INDEPENDENCE, UNCORRELATED_COPY_GRADIENTS,
+from ..assumptions import (ATTAINED_ACCUMULATED_UPDATE, BACKWARD_ALIGNMENT, OWN_ROW, RANDOM_BACKWARD_INDEPENDENCE,
+                           RANDOM_FORWARD_INDEPENDENCE, UNBUILT_CHANGE_INDEPENDENCE, UNCORRELATED_COPY_GRADIENTS,
                            VANISHING_Z_DOT)
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 
@@ -353,7 +353,7 @@ LINEAR_ZERO_INIT_GROWN = Claim(
     ((SignType.sign (a i' * b j) : SignType) : ℝ)
       = ((SignType.sign (a i') : SignType) : ℝ) * ((SignType.sign (b j) : SignType) : ℝ)) ∧
   ∑ j, ((SignType.sign (x j) : SignType) : ℝ) * x j = ∑ j, |x j|) ∧
-∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+""" + PROBABILITY + """
   (T : ℕ) (c : Fin T → ℝ) (μ σ : ℝ) (ξ : Fin T → Ω → ℝ),
   (∀ s, MemLp (ξ s) 2) → (∀ s t, s ≠ t → ∫ ω, ξ s ω * ξ t ω = 0) → (∀ s, ∫ ω, ξ s ω = 0) →
   (∀ s, ∫ ω, (ξ s ω) ^ 2 = σ ^ 2) →
@@ -364,6 +364,7 @@ LINEAR_ZERO_INIT_GROWN = Claim(
   N ^ κ * (N ^ α * (N ^ f * (N ^ ξ) ^ 2))
     = N ^ ({c0_grown} * (α + ξ) + {c0_gain} * f + {c0_x} * ξ + {c0_factor} * κ)
 """,
+    rests=(ATTAINED_ACCUMULATED_UPDATE,),
 )
 
 GROUPED_MEMBER_SUM = Claim(

@@ -24,6 +24,7 @@ from tensor_engine.claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGH
 from tensor_engine.claims.core import PROBABILITY_WEIGHTS
 from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal,
                                   UnsupportedMeasurementError)
+from tensor_engine.defn import pointwise, term
 from tensor_engine.exponents import ONE
 from tensor_engine.primitives import PRIMITIVES, base, of
 from tensor_engine.primitives import reshape as reshape_module
@@ -49,10 +50,12 @@ from tensor_engine.tp import series
 from tensor_engine.tp.series import Series
 from tensor_engine.validate import UPPER, Check, Deviation, GradientPass, Use, UserModule, _ModuleRecorder
 from tests.first_step_mhc_cases import BASE as MHC_BASE
-from tests.plants import Plant, guards
+from tests.plants import Plant, calls, guards
 from tests.plants.refusals_6 import mlp_derivation
 from tests.plants.validate import AT
-from tests.step_constants_cases import TWO_HEADS_BASE, two_heads
+from tests.plants.refusals_2 import stack_ops
+from tests.step_constants_cases import (TWO_HEADS_BASE, test_first_step_runs_through_attention_layer_norm_and_an_activation,
+                                        two_heads)
 from tests.test_bounds_rank import AUTO_MUON, FEEDS, _fed, _measured
 from tests.test_crossovers import _coverage as coverage_crossover
 from tests.test_frontend_moe import TOKENS as MOE_TOKENS, _Selection as Selection, _trace as moe_trace
@@ -63,9 +66,6 @@ U = UnsupportedMeasurementError
 NOT_CHECKS = {
     "tensor_engine.primitives.base:Primitive.limit": "unplantable: the default refuses unconditionally (a primitive "
                                                      "without a limit rule), so no clean case returns",
-    "tensor_engine.primitives.base:Primitive.first_step": "unplantable: the default always raises, a stated exclusion "
-                                                          "(UnsupportedFirstStepError) or a missing rule "
-                                                          "(NotImplementedError), so no clean case returns",
     "tensor_engine.primitives.base:undeclared": "unplantable: refuses unconditionally (an undeclared accumulation), "
                                                 "so no clean case returns"}
 
@@ -484,6 +484,14 @@ def _mixed(width: int = 1, targets: bool = True, keys=None, copies: bool = True)
     return step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
 
 
+def _paired_first_step():
+    """`Mix.first_step` on pair values (the prediction pass refuses their mixed Gram sorts before reaching it)."""
+    g = Graph()
+    n, d = g.dim("n"), g.dim("d")
+    op = g.mix(g.input("w", n, encoding="dense"), g.input("v", (n, d), encoding="dense"), n, "m", keys=SEQ).producer
+    return Mix().first_step(op, [], None, None)
+
+
 def _mix_built(weights, values, over, keys=None):
     g = Graph()
     n, t, d = g.dim("n"), g.dim("t"), g.dim("d")
@@ -544,9 +552,10 @@ MIX = {
     "tensor_engine.primitives.mix:mixed_stream.<locals>.backward": guards(
         _mixed_stream_backward, ({},), [({"along": None},), ({"radial": None},), ({"oblique": True},)],
         UnsupportedFirstStepError),
-    "tensor_engine.primitives.mix:Mix.first_step": guards(
-        lambda kw: _mixed(**kw), ({"targets": False},), [({"keys": SEQ, "targets": False, "copies": False},), ({},),
-                                                       ({"width": 0, "copies": False},)], FirstStepRefused),
+    "tensor_engine.primitives.mix:Mix.first_step": (
+        *guards(lambda kw: _mixed(**kw), ({"targets": False},), [({},), ({"width": 0, "copies": False},)],
+                FirstStepRefused),
+        Plant(_paired_first_step, lambda: _mixed(targets=False), raises=FirstStepRefused)),
     "tensor_engine.primitives.mix:Mix.mix": guards(_mix_built, ("n", "nd", "n"), [
         ("n", "nd", ""), ("tn", "nd", "n"), ("nt", "dn", "n"), ("nt", "nd", "n", SEQ)],
         (ValueError, ValueError, ValueError, DerivationError)),
@@ -781,11 +790,7 @@ def _scale_limit(table: bool):
     return SCALE.limit(_scale_op(table), model, [x], 0, "s")
 
 
-STAT = SimpleNamespace(along=None, abs=1.0, kurt=3.0)
 SCALE_PLANTS = {
-    "tensor_engine.primitives.scale:Scale.first_step": guards(
-        lambda table: SCALE.first_step(_scale_op(table), [STAT], None, SimpleNamespace(
-            ctx=SimpleNamespace(factor=lambda op: 2.0))), (False,), [(True,)], FirstStepRefused),
     "tensor_engine.primitives.scale:Scale.limit": guards(_scale_limit, (False,), [(True,)], LimitRefusal),
     "tensor_engine.primitives.scale:Scale.limit_fluctuation": guards(
         lambda table: SCALE.limit_fluctuation(_scale_op(table), SimpleNamespace(factor=lambda op: series.Scalar(2.0)),
@@ -821,7 +826,83 @@ def _pushed(start: str):
     return DepthPush.depth_push(g, stack, g.input("entry", d, encoding="dense"), "push")
 
 
+def _derived_scale(table=None, excluded=None):
+    """`Primitive.first_step` of a scale op: derived from its term; ``table``: a recorded per-entry table (outside the
+    class), ``excluded``: the kind states an exclusion."""
+    g = Graph()
+    y = g.scale(g.input("x", g.dim("d"), encoding="dense"), factor=Mono())
+    op = y.producer
+    if table is not None:
+        op.attrs["table_value"] = table
+    with mock.patch.object(type(of(op)), "first_step_excluded", excluded):
+        return base.Primitive.first_step(of(op), op, [Stat(1.0)], None, SimpleNamespace(ctx=SimpleNamespace(
+            factor=lambda _: 2.0)))
+
+
+def _derived_product(constant=None):
+    """`Primitive.first_step` of a mul op, derived from its term; ``constant``: a number on its first factor, which a
+    flowing gradient does not allow."""
+    g = Graph()
+    d = g.dim("d")
+    op = g.mul(g.input("a", d, encoding="dense"), g.input("b", d, encoding="dense"), "ab").producer
+    defn = of(op).defn(op)
+    if constant is not None:
+        first, second = defn.out.args
+        defn = replace(defn, out=term.co("mul", term.co("mul", term.Const((), constant), first), second))
+    with mock.patch.object(type(of(op)), "defn", lambda self, _: defn):
+        ctx = SimpleNamespace(size=lambda dim: 4, numel=lambda dims: 4 ** len(dims), factor=lambda _: 1.0)
+        return base.Primitive.first_step(of(op), op, [Stat(1.0), Stat(1.0)], None,
+                                         StepContext(ctx, batch=2, seq_len=3, tracked=frozenset()))
+
+
+@cache
+def _plain_residual():
+    """A plain residual's `Primitive.first_step` arguments, as the attention block's first step reads them."""
+    args = calls(base.Primitive, "first_step", test_first_step_runs_through_attention_layer_norm_and_an_activation)
+    return next(a for a, _ in args if a[1].kind == "residual")
+
+
+def _stub_step(out_of):
+    """`Primitive.first_step` at that residual with its term replaced by ``out_of(stream, branch)`` (a combination no
+    kind builds)."""
+    primitive, op, xs, y, sc = _plain_residual()
+    defn = term.Defn(out_of(*pointwise.inputs(op)), lambda inputs, w, ctx: inputs[0])
+    with mock.patch.object(type(primitive), "defn", lambda self, o: defn):
+        return base.Primitive.first_step(primitive, op, xs, y, sc)
+
+
+def _two_growths(split: bool):
+    """The stream and a branch of the multiplier's growth, or the stream under two growths."""
+    return _stub_step(lambda a, b: term.co("add", a, term.co("mul", a if split else b, term.Fac())))
+
+
+def _labelled(fn: str, broken: bool):
+    """``fn`` of the stream and branch, the branch's labels not the sum's where ``broken``."""
+    def out(a, b):
+        last = replace(b, labels=a.labels[:-1]) if broken else b
+        return term.Co(labels=a.labels, fn=fn, args=(last,) if fn == "neg" else (a, last))
+    return _stub_step(out)
+
+
+def _residual_step(normalized=False, same=False):
+    primitive, op, xs, y, sc = _plain_residual()
+    if normalized:
+        op = stack_ops()[0]
+    if same:
+        op = replace(op, inputs=(op.inputs[0], op.inputs[0]))
+    return base.Primitive.first_step(primitive, op, xs, y, sc)
+
+
 REST = {
+    "tensor_engine.primitives.base:Primitive.first_step": (
+        Plant(lambda: _derived_scale(table=[1.0, 2.0]), _derived_scale, raises=UnsupportedFirstStepError),
+        Plant(lambda: _derived_scale(excluded="stated"), _derived_scale, raises=UnsupportedFirstStepError),
+        Plant(lambda: _derived_product(2.0), _derived_product, raises=UnsupportedFirstStepError),
+        Plant(lambda: _two_growths(True), lambda: _two_growths(False), raises=UnsupportedFirstStepError),
+        *(Plant(lambda fn=fn: _labelled(fn, True), lambda fn=fn: _labelled(fn, False), raises=UnsupportedFirstStepError)
+          for fn in ("add", "sub", "neg")),
+        Plant(lambda: _residual_step(normalized=True), _residual_step, raises=UnsupportedFirstStepError),
+        Plant(lambda: _residual_step(same=True), _residual_step, raises=UnsupportedFirstStepError)),
     "tensor_engine.grades:Expression.grade": guards(lambda e: e.grade, (STATE,),
                                                     [(grades.Polynomial(STATE, (1, 3), 1),)], grades.GradeError),
     "tensor_engine.grades:Expression.powers_of": guards(lambda e, node: e.powers_of(node), (SIZE, STATE),

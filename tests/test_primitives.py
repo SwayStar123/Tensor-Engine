@@ -1125,19 +1125,6 @@ def test_hyper_residual_states_uncorrelated_features(branch_shared):
     assert UNCORRELATED_SUMMED_COORDINATES in derive_for(g, ADAM).stated
 
 
-@pytest.mark.parametrize("sliced_both,decided", [(True, True), (False, False)])
-def test_uncorrelated_over_several_axes_needs_each_axis_sliced(sliced_both, decided):
-    """Entries differing along two summed axes are uncorrelated only where each axis is sliced by a certified flip: a
-    projection's output over both, not a vector broadcast along one of them."""
-    from tensor_engine import Graph, measurable
-    g = Graph()
-    d_in, a, b = g.dim("in"), g.dim("a", width=1), g.dim("b", width=1)
-    h = g.linear(g.input("x", d_in, encoding="dense"), (a,), "V")
-    t = g.linear(h, (a, b), "W") if sliced_both else g.expand(h, (a, b), "t", new=(1,))
-    g.loss(g.linear(t, g.dim("out"), "head"))
-    assert measurable.uncorrelated_over(measurable.analyse(g), t, (0, 1)) == decided
-
-
 @pytest.mark.parametrize("grown,expected", [(True, {"V", "W_r"}), (False, set())])
 def test_route_score_gradient_regime_rests_on_the_parameters_upstream_of_the_scores(grown, expected):
     """The route's score gradient c <g, v_e - u> / S (a coefficient's, a sum over the value coordinates): the router
@@ -1648,13 +1635,8 @@ def test_the_norm_carry_follows_the_normed_axis_and_declines_where_dims_repeat()
     assert _normed_axes(lambda g, d: Reduction.of(g, (d,), "ln", None, groups=2), lambda d, h: (h, d)) is None
 
 
-def test_the_overlap_carry_is_declared_by_the_allow_list_only():
-    """Exactly these primitives define `Primitive.overlap_carry`; every other one (residuals, the normalised one
-    included, expand, mix, scale, bias, rotary, dropout, routing, ...) refuses by default (grouped maps, pools and
-    unfolds inherit a definition that refuses them: a group of matrices, entries not kept). A plain sum (`add`) is
-    carried by the default, from its term."""
-    allowed = {"act", "attend", "contract", "linear", "norm", "reshape", "softmax", "stop_gradient"}
-    assert {p.kind for p in primitives.PRIMITIVES.values() if "overlap_carry" in vars(type(p))} == allowed
+def test_overlap_carries_only_position_preserving_sums():
+    # test_primitive_hooks guards the absence of overrides; here check the theorem domain.
     from tensor_engine.overlap import Carry, Role
     g = _stream_graph(normalized=False)
     summed = g.add(g.tensors["res"], g.tensors["res"], "twice").producer

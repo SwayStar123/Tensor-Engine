@@ -10,7 +10,7 @@ from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn.scalar import powers
 from ..defn import rules as exponents
-from .base import (NARROWED, ZERO, Dependence, Primitive, Sums, heavier,
+from .base import (Dependence, Primitive, Sums, heavier,
                    rescaled, scaled_tail, subgaussian)
 
 
@@ -87,9 +87,6 @@ class Mul(Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})
 
-    def hidden_after(self, op, hidden):
-        return NARROWED if hidden == ZERO else None     # 0 y = 0 for a finite y, as is w 0; -inf y has y's sign
-
     def linear_inputs(self, op):
         return (0, 1)
 
@@ -101,36 +98,6 @@ class Mul(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], xs[1])
-
-    def constants(self, op, step):
-        a, b = step.constants
-        return (a * b).where((a != 0) & (b != 0), 0.0)
-
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step(self, op, xs, y, sc):
-        from dataclasses import replace
-
-        from ..along import elementwise_size, product
-        from ..step_constants import StepRule, product_stat
-        from ..use_kernels import Uses
-        a, b = xs
-        ua, ub = sc.uses_of(a), sc.uses_of(b)
-        # independent factors: the correlation of the product across uses is the product of the factors' (claims.MUL_FORWARD)
-        out = Uses(ua.within * ub.within, ua.across_matrix * ub.across_matrix)
-        # and so are their second moments along fixed axes (`Graph.mul` takes operands of the output's dims)
-        size = elementwise_size(op, (a.along, b.along), sc.ctx)
-
-        def backward(g):
-            # claims.MUL_FORWARD / MUL_BACKWARD: independent factors; the gradient of one factor is g times the other.
-            # (g o b) . a = g . y with E y^2 = E a^2 E b^2: each factor's gradient keeps g's radial share exactly, its
-            # lost direction y o b (oblique)
-            gsize = elementwise_size(op, (g.along, a.along, b.along), sc.ctx)
-            return tuple(replace(product_stat(sc, to, g, other), along=product(g.along, other.along, gsize),
-                                 oblique=g.projected)
-                         for to, other in zip(op.inputs, (b, a)))
-        # E|ab| = E|a| E|b|
-        return StepRule(backward, abs_mean=a.abs * b.abs, kurt=a.kurt * b.kurt, uses=out, structured=True,
-                        along=product(a.along, b.along, size))
 
     def limit(self, op, model, xs, layer, name):
         a, b = xs       # the broadcast operand's axes, as `Tape.add`'s (a pairwise score tensor's keep "K")

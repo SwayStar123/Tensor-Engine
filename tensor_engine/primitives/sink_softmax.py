@@ -38,10 +38,10 @@ from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Re
                         present)
 from . import softmax
 from ..index_maps import IndexMap, Map
-from .base import (MASKED, ZERO, Dependence, KeyRestriction, PairCounts, Primitive, Sums,
-                   UnsupportedFirstStepError, emptied_rows, gradient_formed, per_entry_support, visible_counts,
+from .base import (MASKED, Dependence, Primitive, Sums,
+                   UnsupportedFirstStepError, gradient_formed, visible_counts,
                    weight_gradient, use_positions)
-from .softmax import MASKS, Mask, RowLaw, readable, row_visibility, softmax_pairs, softmax_sums
+from .softmax import MASKS, Mask, RowLaw, row_visibility, softmax_pairs, softmax_sums
 from .attend import mean_cosine
 
 
@@ -129,18 +129,13 @@ class SinkSoftmax(Primitive):
 
     def sum_rule(self, op, d):
         """A softmax's (`softmax_sums`, the sink one more positive term) and the sink logit's weight gradient over its
-        uses (`weight_gradient`, P_eff the graph's positions): per use -p_sink times the weighted gradient sum."""
+        uses (`weight_gradient`, P_eff the graph's positions): per use -p_sink times the denominator gradient sum."""
         backward = d.grad.get(op.output.name) is not None and (gradient_formed(op, d, 0) or op.param.trainable)
         sums = softmax_sums(op, d, backward)
         if op.param.trainable:
             sums += (weight_gradient(op, d, use_positions(op, d.graph)),)
         return sums
 
-    def visible_keys(self, op):     # hand: the derived `empty` is True where `emptied_rows` says a row can empty
-        return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"]), ZERO, empty=emptied_rows(op))
-
-    def gradient_support(self, op):
-        return per_entry_support(op, frozenset({"keys", "queries", "mask"}))
 
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
@@ -159,10 +154,6 @@ class SinkSoftmax(Primitive):
         # (`Softmax.lipschitz`), max(|ds|, |db|) <= |ds| + |db|, and dropping the sink's weight only lowers it
         return OpBound(("max",), (const(1.0),), const(1.0), "keys_l1", weight=const(1.0),
                        keys=key_count(op, ctx), also={"max": const(1.0)})
-
-    def constants(self, op, step):
-        from .dependence import softmax_constants
-        return softmax_constants(readable(op.attrs["mask"], step.constants[0]), 2, sink=True)
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def predict(self, op, xs, ctx):
@@ -202,10 +193,6 @@ class SinkSoftmax(Primitive):
             return GradientLaw(heads, (Column(1, uses, uses ** 0.5),), sc.ctx.multiplier(op), u, uses, False, ones,
                                coherence=sc.coherence(op, ones, u), mean=mean)
         return StepRule(backward, gradient=gradient, classes=xs[0].score_classes)
-
-    def init(self, op, shape, scale, ctx):
-        import torch
-        return torch.zeros(shape) if op.param.zero_init else super().init(op, shape, scale, ctx)
 
     limit_masked = True
 
@@ -353,4 +340,3 @@ def sink_softmax(scores, sink, causal: bool = False):
     lead = scores.shape[1:-2]
     slot = sink.reshape((1,) + tuple(lead) + (1, 1)).expand(scores.shape[:-1] + (1,))
     return torch.softmax(torch.cat([scores, slot], dim=-1), dim=-1)[..., :-1]
-

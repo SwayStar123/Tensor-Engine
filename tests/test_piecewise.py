@@ -792,18 +792,30 @@ def test_dividing_only_by_attained_forward_terms_is_not_stated(monkeypatch):
     assert stated.at == ("n1",)
 
 
+def _lerp_divisors(weight_scale, orthogonal):
+    """The attained-divisor statements of a lerp of x with a strictly subleading end: a fresh weight's image of x
+    (orthogonal to it) or a scale of x itself."""
+    g = Graph()
+    fixed = g.dim("fixed")
+    x = g.input("x", fixed)
+    small = g.scale(g.linear(x, fixed, "W") if orthogonal else x, -N, "small")
+    mixed = g.lerp(x, small, "mixed", "weight", dims=())
+    g.loss(g.norm(mixed, "read_divisor", gain=False))
+    derivation = derive_for(g, ADAM, init={"weight": weight_scale})
+    assert derivation.forward["mixed"] == ONE
+    return [s.at for s in derivation.stated if s.family == "attained divisors"]
+
+
 @pytest.mark.parametrize("weight_scale", [-N, ONE], ids=["strictly_subleading", "tied"])
 def test_lerp_upper_only_alternative_does_not_poison_an_attained_envelope(weight_scale):
     """A dormant or tied upper-only alternative does not make the selected lerp scale unattained."""
-    g = Graph()
-    x = g.input("x", g.dim("fixed"))
-    small = g.scale(x, -N, "small")
-    mixed = g.lerp(x, small, "mixed", "weight", dims=())
-    g.loss(g.norm(mixed, "read_divisor", gain=False))
+    assert _lerp_divisors(weight_scale, orthogonal=True) == []
 
-    derivation = derive_for(g, ADAM, init={"weight": weight_scale})
-    assert derivation.forward["mixed"] == ONE
-    assert all(s.family != "attained divisors" for s in derivation.stated)
+
+@pytest.mark.parametrize("weight_scale", [-N, ONE], ids=["strictly_subleading", "tied"])
+def test_lerp_lower_needs_orthogonal_ends(weight_scale):
+    """Correlated ends leave `lerp_lower`'s premise unmet: the divisor is stated."""
+    assert _lerp_divisors(weight_scale, orthogonal=False) == [("mixed",)]
 
 
 def test_identical_envelopes_compare_without_semantic_reduction(monkeypatch):
