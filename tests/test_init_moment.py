@@ -154,3 +154,14 @@ def test_fixed_statistic_retains_every_piece():
     # The four incoming couplings in lineage.Coupling order, with/without mean subtraction.
     for centred, expected in [(0, "1 1 2 3"), (1, "3 3 3 3")]:
         assert core.ask(f"init.moment radial 1 1 0 {centred} 1 0 1 0 0 0 0 0 1 0 1 0") == expected
+
+
+def test_fixed_gain_passes_the_flip_but_a_nonzero_shift_does_not():
+    from tensor_engine.primitives.base import centred_write
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    z = g.linear(x, d, "W")
+    scaled = g.gain(z, "scale", ())
+    assert centred_write(scaled, x) == {d}
+    assert centred_write(g.bias(scaled, "bias", zero_init=False), x) is None

@@ -1030,6 +1030,8 @@ def test_model_zoo_reads_correlated_operands_where_its_structure_has_them():
     from tools.desiderata_scan import MODEL_ZOO, _frontend_graph
     found = {name: {c.op for c in correlated_operands(build())[0]} for name, build in MODEL_ZOO.items()}
     copies = {f"{op}{i}" for i in range(3) for op in ("read", "mixed")} | {"collapse"}
+    # From block two, the previous gate's broadcast over the entire growing fan is a shared norm source.
+    copies |= {"X2", "X3"}
     expected = {"completep_transformer": {"act_squared"}, "deep_transformer_tied": {"unembed"},
                 "deep_transformer_tied_depth": {"res_attn", "res_mlp"},
                 "deep_transformer_modern_tied_depth": {"res_attn", "res_mlp"},

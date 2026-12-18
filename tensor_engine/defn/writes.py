@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import NamedTuple
 
 from .. import core, provenance
-from ..primitives.base import PARAM, _upstream_ops, _upstream_params, sign_symmetric_draw
+from ..primitives.base import PARAM, _upstream_ops, _upstream_params, sign_symmetric_draw, unknown_value
 from .memo import dependent
 from .scalar import _list
 
@@ -80,10 +80,15 @@ def _node(t, visit):
             return Witness("z", axes=frozenset(t.dims))
         if kind == "o":
             return Witness("o", frozenset({op.param.name}), frozenset(op.param.out_dims).intersection(t.dims))
-        if op.value_mapped or op.param.pretrained is not None or not provenance.zero_at_init(op.param):
-            return Witness()
+        # A fixed coefficient is unchanged by the input flip; an added
+        # coefficient passes the input only on a certified zero shift.
         if rule.adds_param:
+            from .queries import passes_shift
+            if not passes_shift(op, provenance.zero_at_init(op.param)):
+                return Witness()
             slots = (0,)
+        elif op.value_mapped or unknown_value(op) is not None:
+            return Witness()
     elif rule.sums_operands:
         acc = Witness("z", axes=frozenset(t.dims))
         for i, x in enumerate(op.inputs):
