@@ -3098,3 +3098,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Damping in the derivation grid (2026-12-18).** `moe_fixed_top` (`moe_block(fixed_top=True)`): its built shares
   revisit a state under Adam and nGPT and are damped (weight 1/2), the first golden case to reach damping; the start
   check decides it start-independent (`test_propagation` spies the damped step).
+- **Unsettled shares say why, not where (2026-12-18).** Built shares that never settle are read at the whole change
+  built with "did not settle (they cycle)" or "(within N iterations)" in place of the last iterate, which depends on
+  the path; a cycling map without a fixed point is tested. Exact search for such cycles: todo O40.
