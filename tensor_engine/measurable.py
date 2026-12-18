@@ -266,56 +266,6 @@ def _carries(op: Op, prim, slot: int, axis: int) -> bool:
     return prim.local_along(op, dim, slot) is True or slot == 0 and dim in prim.sign_equivariant(op)
 
 
-def carry_slots(op: Op) -> tuple:
-    """The slots (input indices, `PARAM`) a slice fact may read the output odd in at init, each alone: those declared odd
-    (`Primitive.odd_slots`) and input 0 of an op adding its parameter, which the core takes only where it decides that
-    parameter zero (`GOp.passes`)."""
-    from .primitives import of
-    odd = tuple(of(op).odd_slots(op))
-    return odd + ((0,) if of(op).adds_param and 0 not in odd else ())
-
-
-def _pairs(op: Op, prim, slot: int, axis: int) -> bool:
-    """Whether the op rotates fixed pairs of input ``slot``'s ``axis`` into the same output dim (`index_maps` "rotate"):
-    each pair's entries reach that pair's alone."""
-    x = op.inputs[slot].dims
-    return any(kind == "rotate" and (lo, hi) == (0, 1) and d_in == x[axis] and x.count(d_in) == 1
-               and op.output.dims.count(d_out) == 1
-               for kind, d_out, d_in, lo, hi in prim.index_map(op).inputs[slot].features)
-
-
-def slice_blocks(op: Op) -> tuple[tuple[int, int], ...]:
-    """Per output axis whose carried slice moves in coordinate classes of more than one, the class size (the
-    certificate's `blocks`, `Core/Slices.lean`): 2 where the op rotates fixed pairs (`_pairs`)."""
-    from .primitives import of
-    prim = of(op)
-    return tuple((k, 2) for k, src in slice_carries(op)
-                 if src is not None for slot, axis in [src] if _pairs(op, prim, slot, axis))
-
-
-def slice_carries(op: Op) -> tuple[tuple[int, tuple[int, int] | None], ...]:
-    """Per output axis, the slots whose slice it carries where that slot alone reads the flip (the certificate's
-    `carry`, `Core/Slices.lean`): its parameter (None) where the axis is linked to a parameter axis, an input's axis
-    (slot, axis) where `_carries`, in pairs (`_pairs`, `slice_blocks`) or regrouped (`slice_regroups`); either odd in
-    that slot at init (`carry_slots`)."""
-    from .primitives import of
-    from .primitives.base import PARAM, linked_slots
-    prim = of(op)
-    try:
-        links = linked_slots(op, prim.axis_links(op))
-    except UnlinkedAxes:
-        return ()
-    odd = set(carry_slots(op))
-    out = []
-    for k in range(len(op.output.dims)):
-        linked = links.get(("out", k), ())
-        if op.param is not None and PARAM in odd and any(s[0] == "param" for s in linked):
-            out.append((k, None))
-        out += [(k, (s[1], s[2])) for s in linked if s[0] == "in" and s[1] in odd
-                and (_carries(op, prim, s[1], s[2]) or _pairs(op, prim, s[1], s[2]))]
-    return tuple(out) + tuple((k, (slot, axis)) for k, slot, axis in prim.regroups(op) if slot in odd)
-
-
 def joint_carries(op: Op) -> tuple[tuple[int, tuple[tuple[int, int], ...]], ...]:
     """Per output axis, every input slot's axis it carries, for a parameter-free sum of terms odd each in its own slot
     (`Primitive.flip_sum`): a joint flip of those slots' slices negates the output's entries there and fixes the rest
@@ -341,13 +291,6 @@ def joint_carries(op: Op) -> tuple[tuple[int, tuple[tuple[int, int], ...]], ...]
         else:
             out.append((k, tuple(srcs)))
     return tuple(out)
-
-
-def slice_regroups(op: Op) -> tuple[int, ...]:
-    """The output axes whose carry regroups coordinates (`Primitive.regroups`): only a one-coordinate slice passes
-    (the certificate's `regroup`, `Core/Slices.lean`)."""
-    from .primitives import of
-    return tuple(k for k, slot, _ in of(op).regroups(op) if slot in carry_slots(op))
 
 
 def _uncorrelated(op: Op, prim, sliced: dict, sliced_in: dict) -> frozenset[int]:

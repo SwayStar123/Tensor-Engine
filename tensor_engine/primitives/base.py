@@ -629,14 +629,6 @@ class Primitive:
         defn = term_for(self, op)
         return self.affine(op) if defn is None else affine_term(op, defn)[1]
 
-    def regroups(self, op: Op) -> tuple:
-        """(output axis, input slot, input axis): output axes whose coordinate is a function of that one input axis's
-        alone, one input entry per output entry (a row-major split of one axis).
-        Top: no axis, the hook carries no slice fact. Its term's: `defn.structure.splits`."""
-        from ..defn.structure import splits
-        defn = term_for(self, op)
-        return () if defn is None else splits(op, defn.out)
-
     def sign_equivariant(self, op: Op) -> frozenset:
         """The dims of input 0 along which negating any set of its entries (the other coordinates fixed) negates
         exactly the output entries there and, a parameter being absent or one known value, a permutation of them

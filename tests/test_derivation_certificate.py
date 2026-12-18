@@ -1154,25 +1154,11 @@ def _heads_split_emitted() -> list:
 
 
 @needs_core
-@pytest.mark.parametrize("edit, refused", [
-    (lambda line: line, False),
-    # W_q's and W_k's slices carried no further than the head split
-    (lambda line: re.sub(r" carry=\S+", " carry=-", line) if re.search(r" out=[qk]_heads ", line) else line, True),
-    # the head split would regroup pairs: only one-coordinate slices pass a regroup
-    (lambda line: line.replace(" blocks=- ", " blocks=0.2 ") if re.search(r" out=W_[qk] ", line) else line, True),
-    # pairs before rope's pairs: two partitions meet only where one is trivial
-    (lambda line: line.replace(" blocks=- ", " blocks=1.2 ") if re.search(r" out=[qk]_heads ", line) else line, True),
-])
-def test_split_rotated_scores_read_clt_by_slices(edit, refused):
+def test_split_rotated_scores_read_clt_by_slices():
     """`Slices`: W_q's row slices pass the head split (a regroup) and rope (pairs), so the scores' head_dim sum is
-    a sum of orthogonal pairs, read CLT; each edit breaks that chain and leaves the engine's reading refused."""
-    emitted = _heads_split_emitted()
-    e = emitted[0]
-    lines = [edit(line) if line.startswith("op ") else line for line in e.text.split("\n")]
-    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    report = certificate.check([certificate.Emitted("\n".join(lines), e.variables, bound, e.solution),
-                                *emitted[1:]])[0]
-    assert any("contract reads init coherence" in v for v in report.rejected.values()) == refused
+    a sum of orthogonal pairs, read CLT (the carries are the core's, `Core/SliceParity.lean`)."""
+    report = certificate.check(_heads_split_emitted())[0]
+    assert not any("contract reads init coherence" in v for v in report.rejected.values())
 
 
 _NON_LAZY = "stated " + quote("non-lazy tensor at ", safe="")     # a stated non-lazy member's line

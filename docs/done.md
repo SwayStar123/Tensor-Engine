@@ -3065,3 +3065,15 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   bundled structure (`bundle@<head>`), instance arguments (`inhabited`) and data types (`Measure`, `MeasurableSpace`)
   as non-hypotheses, and fails the dump when it runs out of fuel; a `Serves` side must be one the claim's credit rows
   cover. Ledger 12,595 → 12,110.
+- Certificate `carry` from the term in the core (2026-12-18): `Valued.carries` (`Core/SliceParity.lean`: each term
+  node's parity under a sign flip of any set of one label's coordinates of an input or the parameter, by
+  `Interval.Parity`'s calculus; a parameter that starts at zero is zero under an input's flip). Proved against
+  `Core/TermEval`'s value over ℝ (`sliceParity_sound`, `sliceParity_odd`, `mem_carries`). The op line carries the valued
+  term `vt` (overlap lines too); the sent `carry`, `blocks` and `regroup` and `measurable.slice_carries`,
+  `slice_blocks`, `slice_regroups`, `carry_slots`, `_pairs`, `Primitive.regroups` and `defn.structure.splits` are
+  deleted (the core rejects the fields). Differential over the grid and defn corpus: 1,203 carries equal, 138 gained
+  (attend and contract along every input's own axes, batch norm, position reduces, scans, a zero-query depth_read), one
+  per kind checked by hand against its term; 95 lost (rope pairs and reshape regroups: stage 2; folds, loops, tables,
+  routes, `clamp`; 18 biases with a nonzero bias, which `passes` already refused). Overlap, product and passes answers
+  unchanged on all 81 graphs. Strict what-if: 128 of 355 certified, as before; 78 first blockers move from across
+  overlap to init coherence (rope and reshape together).

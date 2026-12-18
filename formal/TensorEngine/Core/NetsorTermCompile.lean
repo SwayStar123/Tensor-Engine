@@ -10,7 +10,6 @@
    `const`, `gaussian` an i.i.d. zero-mean draw, else `undrawn`), `vd` (each term label's size), and `lossLaw`,
    `lossDim` (`lossLaw`). Proofs: `Proofs/Core/NetsorProg.lean`, `NetsorTerm{Sound,Fwd,Bwd,Passes}.lean`. -/
 import TensorEngine.Core.Netsor
-import TensorEngine.Core.TermEvalApi
 
 namespace TensorEngine.Core.Netsor
 
