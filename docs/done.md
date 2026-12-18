@@ -3095,3 +3095,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `convex_mean_plus_noise` (spread pooling), `route_normalizer` (eps in the denominator), `select_backward_scatter`
   (repeated selection, r fixed) and `dual_step` (blockwise) now prove the side their reading needs under a tagged
   premise; model-gap dispositions for three premises. Ledger 12,110 → 12,097.
+- **Damping in the derivation grid (2026-12-18).** `moe_fixed_top` (`moe_block(fixed_top=True)`): its built shares
+  revisit a state under Adam and nGPT and are damped (weight 1/2), the first golden case to reach damping; the start
+  check decides it start-independent (`test_propagation` spies the damped step).
