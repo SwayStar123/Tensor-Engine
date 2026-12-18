@@ -44,7 +44,7 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import UNIT_BOUND, OpBound, extent, normaliser
-from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr,
+from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X, Absent, Acting, And, Cat, Do, Each, Expr,
                         If, Item, Let, MaxOf, Need, Or, PropagationGain, Ref, Require, Str, Sub, Sum, SumGains, Term,
                         UpdateGains, Under, Var, aligned_gain, claim, param_part, present, present_)
 from ..rulelang import semantics
@@ -153,12 +153,14 @@ def logit_read(dls: Expr) -> Expr:
 # is its source RMS-normalised, so a changed source moves it by at most the unit scale, whatever the source's own change.
 # An input-only call has no parameter scales to establish a zero query.
 VALUE_WEIGHT = If(rulelang.Flag("has_param"), INIT_WEIGHT, SPREAD)
+# At the training scale a trainable query has moved off zero; a frozen one keeps its init weights.
+READ_WEIGHT = If(And(TRAINING, present_(UPDATE)), SPREAD, VALUE_WEIGHT)
 DELTA = Let(
     "gains", UpdateGains(Var("output_size"), ONE_, Str("structure"), matrix.DENSE_POSITIONS, NOTHING),
     Let("key_gain", PropagationGain(Var("output_size"), ONE_, Var("share")),
         # sum_s alpha_s dv_s over the entries (the state's change over n) and the partial sum, then the weights'
         # change; the query's init and grown parts act on the sources' changes
-        Cat(Sum(DX, VALUE_WEIGHT), Each(Sum(Item("change"), VALUE_WEIGHT), first=1),
+        Cat(Sum(DX, READ_WEIGHT), Each(Sum(Item("change"), READ_WEIGHT), first=1),
             Acting(Cat(logit_read(Sum(UPDATE, Ref("gains"))),
                        logit_read(If(CHANGED, Sum(param_part("sigma"), Ref("key_gain")), NOTHING)),
                        logit_read(If(CHANGED, Sum(param_part("grown"), Ref("gains")), NOTHING))),
@@ -203,7 +205,7 @@ class DepthRead(Primitive):
     normalises = (SOURCES, None)        # logits w . RMSNorm(v_s): the query, its parameter, and every source
 
     rule_set = rulelang.RuleSet(
-        "depth_read", forward=FORWARD, delta=DELTA, backward=Each(Sum(G, If(TRAINING, SPREAD, VALUE_WEIGHT))),
+        "depth_read", forward=FORWARD, delta=DELTA, backward=Each(Sum(G, READ_WEIGHT)),
         param_activation=GRADIENT)
     claims = rule_set.claims()
 

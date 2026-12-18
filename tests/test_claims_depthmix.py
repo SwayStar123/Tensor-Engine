@@ -104,12 +104,15 @@ def test_rules_compute_from_the_claims(monkeypatch):
     one = [Mono(), Mono()]
 
     init = rules.Assumptions(gradient_scale="init")
+    at_init = _Ctx()
+    at_init.assumptions = init
 
     def read_rules():
         uniform = (rules.forward(read, one, zero, ctx), rules.delta(read, one, one, frozen, ctx),
-                   rules.backward(read, one, Mono(), zero, None, init))
+                   rules.delta(read, one, one, zero, at_init)[:2], rules.backward(read, one, Mono(), zero, None, init))
+        # a trainable zero query has moved by the training scale; a frozen one has not
         spread = (rules.forward(read, one, random, ctx), rules.delta(read, one, one, random, ctx)[:2],
-                  rules.backward(read, one, Mono(), random, None, init),
+                  rules.delta(read, one, one, zero, ctx)[:2], rules.backward(read, one, Mono(), random, None, init),
                   rules.backward(read, one, Mono(), zero, None, ctx.assumptions))
         return uniform, spread, rules.param_activation(read, one, ctx.assumptions)
 
@@ -117,15 +120,15 @@ def test_rules_compute_from_the_claims(monkeypatch):
         return rules.delta(push, one, [None, Mono()], None, ctx), rules.delta(start, [Mono()], [Mono()], None, ctx)
 
     gradient = Mono.of(width=1)
-    assert read_rules() == (([L(-1)] * 2,) * 3, ([L(-1)] * 2,) * 4, gradient + L(-1))
+    assert read_rules() == (([L(-1)] * 2,) * 4, ([L(-1)] * 2,) * 5, gradient + L(-1))
     stack = stack_rules()
     patch_claim(monkeypatch, rules, "DEPTHMIX_UNIFORM_WEIGHTS", _with_terms(
         DEPTHMIX_UNIFORM_WEIGHTS, ((("sources", F(-2)),),)))
     # Random and training reads must follow the spread claim, not the zero-query identity.
-    assert read_rules() == (([L(-2)] * 2,) * 3, ([L(-1)] * 2,) * 4, gradient + L(-1))
+    assert read_rules() == (([L(-2)] * 2,) * 4, ([L(-1)] * 2,) * 5, gradient + L(-1))
     patch_claim(monkeypatch, rules, "DEPTHMIX_SPREAD_WEIGHTS", _with_terms(
         DEPTHMIX_SPREAD_WEIGHTS, ((("dl", F(1)), ("sources", F(-3))),)))
-    assert read_rules() == (([L(-2)] * 2,) * 3, ([L(-3)] * 2,) * 4, gradient + L(-3))
+    assert read_rules() == (([L(-2)] * 2,) * 4, ([L(-3)] * 2,) * 5, gradient + L(-3))
     assert stack_rules() == stack
 
 
