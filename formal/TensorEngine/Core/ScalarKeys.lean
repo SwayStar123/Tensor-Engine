@@ -216,6 +216,7 @@ def rowAt (prog : Array Node) (reads : Array Term.Node) (i : Nat) : Option (Nat 
   let ⟨.co "div", [e, d]⟩ ← prog[i]? | none
   let r ← Term.normalizer ⟨#[], reads, i, []⟩ (← reads[i]?)
   let (_, shift) ← exponential prog e
+  guard (!(← reads[shift]?).labels.contains r.axis && !(← reads[d]?).labels.contains r.axis)
   let maximum ← if r.extra then do
       let ⟨.co "add", [_,b]⟩ ← prog[d]? | none
       let (s, m) ← exponential prog b

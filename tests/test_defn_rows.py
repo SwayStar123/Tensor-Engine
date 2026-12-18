@@ -123,3 +123,21 @@ def test_unknown_row_analysis_keeps_the_score_rate(monkeypatch):
     pair = t.co("add", out, t.softmax(z, axis))
     monkeypatch.setattr(type(rule), "defn", lambda self, op: t.Defn(pair))
     assert KEY_COUNT_SCORE_RATE in count_rate_stated(op)
+
+
+def test_order_requires_a_shared_shift_and_divisor(monkeypatch):
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    op = g.gain(x, "w", (d,)).producer
+    rule = of(op)
+    axis = t.feature(d)
+    scores = t.Input((axis,), 0)
+    z = torch.tensor([0., 1.])
+    for sink, w in ((t.Param((), start=rule.initial), torch.tensor(0.)),
+                    (t.Param((axis,), start=rule.initial), torch.tensor([0., 20.]))):
+        definition = t.Defn(t.softmax(scores, axis, sink=sink))
+        monkeypatch.setattr(type(rule), "defn", lambda self, op: definition)
+        y = interpret(definition, op, [z], w, None)
+        assert bool(y[0] < y[1]) == (not sink.labels)
+        assert rule.order_preserving(op, d) == bool(y[0] < y[1])
