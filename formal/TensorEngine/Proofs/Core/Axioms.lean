@@ -75,6 +75,17 @@ namespace TensorEngine.Core
 #print axioms Scalar.hazards_sound
 #print axioms Scalar.resolve_sound
 #print axioms Scalar.keyReply_sound
+#print axioms Scalar.diagonal_sound
+#print axioms Scalar.samples_sound
+#print axioms Scalar.Gain.Valid.compose
+#print axioms Scalar.Gain.Valid.divisor
+#print axioms Scalar.gain_action_sound
+#print axioms Scalar.shift_action_sound
+#print axioms Scalar.addition_sound
+#print axioms Scalar.unionEmpty_sound
+#print axioms Scalar.masked_gain_sound
+#print axioms Scalar.masked_product_sound
+#print axioms Scalar.union_support
 #print axioms Scalar.signals_sound
 #print axioms Scalar.analyze_sound
 #print axioms Scalar.keeps_sound

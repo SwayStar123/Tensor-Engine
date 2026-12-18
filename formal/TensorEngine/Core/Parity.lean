@@ -40,6 +40,9 @@ def apply : Parity → Parity
   | zero | even => even
   | _ => unknown
 
+/-- Of any function of several operands: even where every operand is. -/
+def map (ps : List Parity) : Parity := if ps.all isEven then even else unknown
+
 end Parity
 
 /-- Parity alone cannot certify the domain of log1p. -/

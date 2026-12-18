@@ -8143,7 +8143,9 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                 shares = damp_propagation(shares, derived, weight)
             except ScaleTooComplex as error:
                 return bounded() if bound is not None else (derivation, f"are not derived ({error})")
-        return bounded() if bound is not None else (derivation, f"did not settle ({shares})")
+        # the reason names no iterate: where the iteration stopped depends on its path, the whole-change read does not
+        return bounded() if bound is not None else (derivation, "did not settle (they cycle)" if weight != 1 else
+                                                    f"did not settle (within {MAX_FIXED_POINT_ITERATIONS} iterations)")
 
     def run(starts):
         """(the derivation, why its shares are not derived or None, the start its shares were reached from or None,

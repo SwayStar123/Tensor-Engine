@@ -84,9 +84,9 @@ theorem withLimit_grad {c : Cert} {j : ℕ} (h : (withLimit c).1.limit.grad.getD
     certificate (as `prepare` builds it) whose output gradient is read as attained directly (`routeGrad`) reads only
     `limitPremise`, stated for the whole derivation. Its op trains a drawn matrix or vector; the engine's backward rules
     give its output's gradient one form, at every LP point the sum of the gauges of that gradient's compiled row's base
-    constants (`bwdForm_eval`: the rules claim the compiled row's scale), and for a model whose loss is the
-    certificate's proved law under Gaussian init draws with nonzero base constants that row's mean square converges at
-    any rate ideal to a positive limit (`Prog.HomGrad.cv`). -/
+    constants (`bwdForm_eval`: the rules' unknowns part matches the compiled row; axis constants are trusted), and for a
+    model whose loss is the certificate's proved law under Gaussian init draws with nonzero base constants that row's
+    mean square converges at any rate ideal to a positive limit (`Prog.HomGrad.cv`). -/
 theorem gradNode_route_sound {c : Cert} {nd : Gradient.Node Source} {ps : List Source}
     (hn : nd ∈ gradNodes (withLimit c).1) (hg : nd.grad = some ps) :
     ∃ j, ps = [{ premise := limitPremise, site := some (j, .gradient) }] ∧ c.stated.contains limitPremise = true ∧

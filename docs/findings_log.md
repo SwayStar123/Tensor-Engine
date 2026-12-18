@@ -3,6 +3,24 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-18 — Which propagation fallbacks real graphs reach
+
+Follows up 2026-12-17's "untested". Traced: ~880 graph × optimizer (× assumption set) runs over MoE, top-k MoE,
+hourglass-like levels, readout stacks and stacks (fixed-top MoE with 1–2 layers under all 5 optimizers and assumption
+sets), plus the grid, the 27-model zoo and the replicas.
+
+| mechanism | reached by |
+|---|---|
+| damping | `moe_block(fixed_top=True)`, Adam and nGPT (grid: `moe_fixed_top`) |
+| flat-piece shortcut | entered only by `moe_block(shared_act=None, fixed_top=True, layers=2)`, Adam and nGPT, where its candidate is no fixed point: the damped envelope shares cycle (period ~6), extrapolation skips envelopes, the shares are read as the whole change built (reported) |
+| extrapolation | called there, returns None (envelopes); its success path nowhere |
+| scale-cap / search-budget pins | any graph past the bound (tractability: a cheap grid case cannot be); tests lower the bound |
+| `bounded` via `ScaleTooComplex` | a graph past the bound after a non-ascending iterate |
+| `under_read` pins, `bounded` at the iteration limit, restart | none found; not shown unreachable |
+
+None is dead (each is a sound fallback reachable in principle), so none is deleted; their synthetic tests stay
+(`tests/test_propagation.py`).
+
 ## 2026-12-17 — No coefficient moved with the propagation iteration's path on the goldens (observed, not proved)
 
 Every `_derived_propagation` iteration of the 28 grid shards and 9 release replicas traced, then rerun with the path
