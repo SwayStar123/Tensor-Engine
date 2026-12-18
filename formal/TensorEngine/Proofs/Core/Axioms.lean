@@ -295,6 +295,11 @@ namespace TensorEngine.Core.Netsor
 #print axioms train_out_sound
 #print axioms compile_steps
 #print axioms Prog.delta_spec
+#print axioms Prog.delta_bias
+#print axioms Prog.biasAt_sgd
+#print axioms Prog.biasAt_start
+#print axioms Prog.net_seed
+#print axioms Prog.logit_below
 #print axioms train_converge
 #print axioms Prog.pivots
 #print axioms Prog.noKink
@@ -357,6 +362,9 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.shaped_sound
 #print axioms compile_gauge
 #print axioms Prog.delta_gauge
+#print axioms Prog.biasAt_gauge
+#print axioms Prog.net_gauge
+#print axioms Prog.logitAt_gauge
 #print axioms Prog.sgd_gauge
 #print axioms Prog.sgd_val
 #print axioms Prog.sgd_out
