@@ -41,8 +41,8 @@ def propagation_split_identity : Prop :=
     (m p : ℕ) (hr_at_least_one_term : 0 < m) (hr_at_least_one_term : 0 < p),
     ∀ (k : ℝ) (Z : Fin p → Fin m → Ω → ℝ) (b e : Fin m → Ω → ℝ),
     ∀ (hr_measurable : ∀ i j, Measurable (Z i j)),
-    ∀ (hp_propagation_split_s_draw_law : iIndepFun (fun q : Fin p × Fin m => Z q.1 q.2)),
-    ∀ (hp_propagation_split_s_draw_law : ∀ i j, HasLaw (Z i j) (gaussianReal 0 1)),
+    ∀ (hp_propagation_split_s_draw_law : iIndepFun (fun q : Fin p × Fin m => Z q.1 q.2) volume),
+    ∀ (hp_propagation_split_s_draw_law : ∀ i j, HasLaw (Z i j) (gaussianReal 0 1) volume),
     ∀ (hr_memlp_two : ∀ j, MemLp (b j) 2 volume) (hr_memlp_two : ∀ j, MemLp (e j) 2 volume),
     ∀ (hp_unbuilt_change_independence : IndepFun (fun ω (q : Fin p × Fin m) => Z q.1 q.2 ω) (fun ω j => e j ω) volume),
     (∫ ω in Rules.Trained.OpEv Z, Ops.meanSquare p (Ops.linear k (fun i' j => Z i' j ω) (fun j => b j ω + e j ω))
