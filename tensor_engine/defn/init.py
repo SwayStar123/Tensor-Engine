@@ -290,7 +290,7 @@ def init_rows(rule, op, y, over, rows):
                 if not provenance.count_grows(y.count):
                     updates = stream_updates(d.graph).get(op.output.name, [])
                     return rows.kept(op.output, over, rows.of(x, over), updates)
-            match fold.write(y):
+            match fold.residual_ports(y):
                 case t.Input(index=j), weight:
                     b = op.inputs[j]
                     if weight is None:
