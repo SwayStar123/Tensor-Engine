@@ -148,7 +148,7 @@ def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P, axis: C
 
 def bind_axes(layout, dims, features, b=B, p=P, *, pairwise=False, tag="", counted=False):
     """Read each storage axis once, unpacking a packed feature into its ordered factors; ``counted``: the first
-    position too carries its axis's size as its count."""
+    position too carries its axis's size as its count. A batch split over several axes gives each its own label."""
     from ..physical_layout import factors
     placed = tuple(d for axis in layout for d in factors(axis) if isinstance(d, Dim) and d in dims)
     slots = iter(feature_order(dims, placed))
@@ -156,7 +156,7 @@ def bind_axes(layout, dims, features, b=B, p=P, *, pairwise=False, tag="", count
     labels = []
     for i, entry in enumerate(layout):
         if entry == "batch":
-            labels.append(b)
+            labels.append(Label(f"{b.name}{i}{tag}", BATCH) if b in labels else b)
         elif isinstance(entry, Dim):
             labels.append(features[next(slots)] if entry in dims else Label(f"lead{i}", POSITION, entry))
         elif len(parts := factors(entry)) > 1:
