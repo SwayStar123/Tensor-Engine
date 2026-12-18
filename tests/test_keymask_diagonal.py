@@ -12,7 +12,8 @@ from tensor_engine.claims.attainment import InitStructure, Key, attains_table, g
 from tensor_engine.graph import DENSE
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.onset import zero_at_init
-from tensor_engine.primitives.keymask import Keymask, hidden_diagonal, shows_every_row, visible
+from tensor_engine.primitives.base import own_position
+from tensor_engine.primitives.keymask import hidden_diagonal, shows_every_row, visible
 from tensor_engine.provenance import GRAM_ACROSS_POSITIONS
 from tensor_engine.solve import derive_for
 from tensor_engine.validate import SEQ, SMALL_SIZES, conformance, fired, gate
@@ -47,11 +48,11 @@ def test_own_position_is_what_the_mask_executes(T):
     """A window (fixed or Dim count) shows every query its own position, block causality hides it
     from every query, a top-k selection's diagonal depends on the selector's values (undeclared)."""
     for count in (1, 3):
-        assert Keymask.own_position(_mask("window", count)) is True and visible("window", T, T, count).diagonal().all()
-    assert Keymask.own_position(_mask("window", "dim")) is True
-    assert Keymask.own_position(_mask("blocks")) is False
+        assert own_position(_mask("window", count)) is True and visible("window", T, T, count).diagonal().all()
+    assert own_position(_mask("window", "dim")) is True
+    assert own_position(_mask("blocks")) is False
     assert not any(visible("blocks", T, T, block=r).diagonal().any() for r in (1, 2, 3))
-    assert Keymask.own_position(_mask("topk", 1)) is None
+    assert own_position(_mask("topk", 1)) is None
     eye = torch.eye(T)
     assert visible("topk", T, T, 1, selector=eye).diagonal().all()
     if T > 1:
