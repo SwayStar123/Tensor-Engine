@@ -527,21 +527,6 @@ def plain_sum(out):
     return _is(out, "add") and all(isinstance(source(a), Input) and a.labels == out.labels for a in out.args)
 
 
-def splits(op, out):
-    """(output axis, input slot, input axis) of the one feature axis of an input that ``out`` splits row-major into
-    feature axes of their own dims, not named by a graph attribute: each such output axis reads a digit of that axis's
-    coordinate alone."""
-    match out:
-        case Move(args=(Input(index=slot) as x,), ix=Radix(axes=(axis,), outs=outs, extents=extents)):
-            ins = x.labels[len(x.labels) - len(op.inputs[0].dims):]
-            ys = out.labels[len(out.labels) - len(op.output.dims):]
-            own = all(lab in ys and lab.dim is not None and not lab.attr and e == lab.dim
-                      for lab, e in zip(outs, extents))
-            if axis in ins and own:
-                return tuple((q, slot, ins.index(axis)) for q, lab in enumerate(ys) if lab in outs)
-    return ()
-
-
 def _position_move(ix):
     """The position map a move applies, by kind: `radix` (digits), `drop` (a singleton axis), `crop` (zero fill), `pad`
     (reflect, replicate or wrap, which read an input entry again), `range` (an integer or a slice pick) or `table` (a

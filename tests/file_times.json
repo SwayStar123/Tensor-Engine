@@ -2441,7 +2441,6 @@
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.soundness:check_backward_zero]": [0.1, 1],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.soundness:check_bilinear_score]": [18.7, 1],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.soundness:check_changes]": [273.9, 1],
-  "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.soundness:check_constant_param]": [0.1, 1],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.soundness:check_constants]": [3.3, 1],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.soundness:check_contracts_pairs]": [1.6, 1],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.soundness:check_copy_axes]": [0.1, 1],
