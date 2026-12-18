@@ -123,21 +123,23 @@ private theorem program_eval (k : ℕ) (e : ℝ) (x : Mat n) :
 theorem check_sound {s : List Node} {k : ℕ} {base : ℚ} {rows cols : Bool} {f : Facts}
     (ok : check s k base rows cols = some f) (t : ℝ) (ht : 0 < t) (x : Mat n) :
     let e := (base : ℝ) * t
-    s = program k ∧ eval s e x = sinkhorn k e x ∧
+    0 < k ∧ s = program k ∧ eval s e x = sinkhorn k e x ∧
     (∀ i j, 0 < eval s e x i j) ∧
     (f.fixed → e = 0 ∧ ∀ j, ∑ i, eval s e x i j = 1) ∧
     (!f.fixed → 0 < e) ∧
     (∀ p q, eval s e (perm p q x) = perm p q (eval s e x)) ∧
+    ((∀ i l j, x i j = x l j) → ∀ i l j, eval s e x i j = eval s e x l j) ∧
+    ((∀ i j l, x i j = x i l) → ∀ i j l, eval s e x i j = eval s e x i l) ∧
     (f.uniform → (rows → ∀ i l j, x i j = x l j) → (cols → ∀ i j l, x i j = x i l) →
       ∀ i j a b, eval s e x i j = sinkhorn k e (0 : Mat n) a b) := by
   simp [check] at ok
-  obtain ⟨⟨_, hb, rfl⟩, rfl⟩ := ok
+  obtain ⟨⟨hk, hb, rfl⟩, rfl⟩ := ok
   let e := (base : ℝ) * t
   have he : 0 ≤ e := mul_nonneg (by exact_mod_cast hb) ht.le
   have zero (h : decide (base = 0) = true) : e = 0 := by simp [e, of_decide_eq_true h]
   obtain ⟨pos, _, fixed⟩ := sinkhorn_exec_defect e he k x
   simp only [program_eval]
-  refine ⟨trivial, executed .., ?_, ?_, ?_, fun p q => commutes .., ?_⟩
+  refine ⟨hk, trivial, executed .., ?_, ?_, ?_, fun p q => commutes .., ?_, ?_, ?_⟩
   · rwa [executed]
   · intro h
     rw [executed]
@@ -145,6 +147,14 @@ theorem check_sound {s : List Node} {k : ℕ} {base : ℚ} {rows cols : Bool} {f
   · intro positive
     have ne : base ≠ 0 := by simpa using positive
     exact mul_pos (by exact_mod_cast lt_of_le_of_ne hb (Ne.symm ne)) ht
+  · intro same i l j
+    have eq := commutes (schedule k) e (Equiv.swap i l) 1 x
+    rw [show perm (Equiv.swap i l) 1 x = x from funext fun _ => funext fun _ => same _ _ _] at eq
+    simpa [perm] using congrFun (congrFun eq i) j
+  · intro same i j l
+    have eq := commutes (schedule k) e 1 (Equiv.swap j l) x
+    rw [show perm 1 (Equiv.swap j l) x = x from funext fun _ => funext fun _ => same _ _ _] at eq
+    simpa [perm] using congrFun (congrFun eq i) j
   · intro uniform hr hc i j a b
     have eq := commutes (schedule k) e (Equiv.swap i a) (Equiv.swap j b) (0 : Mat n)
     rw [show perm (Equiv.swap i a) (Equiv.swap j b) (0 : Mat n) = 0 from rfl, executed] at eq
