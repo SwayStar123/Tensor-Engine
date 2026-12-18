@@ -9,7 +9,7 @@ from numbers import Integral
 
 import numpy as np
 
-from .. import coordinates, rulelang
+from .. import rulelang
 from ..assumptions import SCALED_REGROUP_DIVISIBLE
 from ..capture import Law
 from ..defn import movement, term
@@ -17,11 +17,10 @@ from ..errors import LimitRefusal, UnlinkedAxes, UnsupportedMeasurementError
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, position_pick, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
-from ..overlap import Carry, Role
 from ..physical_layout import PhysicalLayout, expanded, factors, holds_features
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
 from ..index_maps import IndexMap, Map, Regroup
-from .base import (KEPT, MAPS, NORMALISED, POSITION, SELECTS_ENTRIES, BaseValue,
+from .base import (MAPS, NORMALISED, POSITION, SELECTS_ENTRIES, BaseValue,
                    Dependence, InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, laid_out_pairwise,
                    passes, rescaled)
 from .dependence import Gather
@@ -463,13 +462,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             return None
         return bases[0]._replace(centred=frozenset(), mean_over=frozenset())      # a regroup may merge a copy axis
 
-    def vanishing_order(self, op, orders, n):
-        """A plain feature reshape: S is n of the input's entries; a permutation, select or physical view: not
-        derived."""
-        plain = not {"order", "physical_shape", "physical_index", "physical_identity", "position_index", "select",
-                     "slice"} & set(op.attrs)
-        return orders.of(op.inputs[0], n) if plain else None
-
     def axis_links(self, op):
         """From the executed index map (`run`). A permutation, a select or a traced ``physical_shape`` (row-major,
         keeping its end axes of identical extent) reads the recorded layout. A permutation needs only placement.
@@ -522,19 +514,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
     builders = ("reshape", "slice")
 
     sums = Sums.NONE  # regroups entries
-
-    def pairwise_key_inputs(self, op):
-        # of scores laid out (batch, queries, keys, ...), a selection along the queries (axis 1) or a slice of the
-        # keys (axis 2) keeps the key axis (`key_axis`)
-        axis, index = _selected(op)
-        return (0,) if axis == 1 or axis == 2 and not isinstance(index, Integral) else super().key_inputs(op)
-
-    def key_inputs(self, op):
-        return self.pairwise_key_inputs(op) if laid_out_pairwise(op.inputs[0]) else super().key_inputs(op)
-
-    def key_consumed(self, op):
-        axis, index = _selected(op)      # one key picked of scores laid out (batch, queries, keys, ...)
-        return (0,) if axis == 2 and isinstance(index, Integral) and laid_out_pairwise(op.inputs[0]) else ()
 
     def index_map(self, op):
         # a selection on the position axis (1): an integer removes the axis, a slice keeps the positions it picks; on
@@ -660,23 +639,10 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         return Tail(kept.law, frozenset(d for d in kept.along
                                         if d in op.output.dims and self.local_along(op, d, 0) is True))
 
-    def channel_law(self, op, inner):
-        return inner() if self.keeps_entries(op) else None
-
-    def overlap_carry(self, op, i):
-        # only the identity map: every entry kept (not a pool or unfold), at its own position and coordinate
-        held = coordinates.source(op.inputs[0].name, op.inputs[0].dims)
-        identity = (self.keeps_entries(op) and op.output.dims == op.inputs[0].dims
-                    and self.held_coordinates(op, held) == held)
-        return Carry(Role.SAME) if identity else None
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # moves, selects or windows entries (a pool: an average or a max)
 
-    def hidden_after(self, op, hidden):
-        # a regrouping or feature slice moves feature entries only: each (query, key) keeps its entries; a position
-        # index, an axis order or a physical shape may move them across pairs
-        return None if {"position_index", "physical_index", "order", "physical_shape"} & set(op.attrs) else KEPT
 
     def carried(self, op):
         return op.inputs

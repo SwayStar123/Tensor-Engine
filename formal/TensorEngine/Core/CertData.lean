@@ -10,7 +10,11 @@ import TensorEngine.Core.Overlap
 import TensorEngine.Core.Product
 import TensorEngine.Core.Rank
 import TensorEngine.Core.ScalarApi
+import TensorEngine.Core.ScalarParity
+import TensorEngine.Core.ScalarInit
 import TensorEngine.Core.Selection
+import TensorEngine.Core.SliceParity
+import TensorEngine.Core.TermEvalApi
 import TensorEngine.Generated.Rests
 import TensorEngine.Rules.Gen
 
@@ -55,12 +59,13 @@ structure GOp where
   draw : Bool                             -- its parameter is a sign-symmetric zero-mean draw (`sign_symmetric_draw`)
   unknown : Bool                          -- its parameter's value is unknown at init (`unknown_value`), absent: yes
   psum : Bool                             -- every coordinate it sums over has a parameter axis (`rules.summed_links`)
-  odd : List (Option Nat)                 -- slots odd at init (`Node.odd`, `Primitive.odd_slots`; with `GOp.passes`)
-  carry : List (Nat × Option (Nat × Nat)) -- slice carries (`Node.carry`, `measurable.slice_carries`)
-  sums : List (List (Nat × Nat))          -- summed coordinates' input slots (`Node.sums`, `rules.summed_slots`)
-  blocks : List (Nat × Nat)               -- coordinate class sizes (`Node.blocks`, `measurable.slice_blocks`)
-  regroup : List Nat                      -- regrouping carries (`Node.regroup`, `measurable.slice_regroups`)
-  joint : List (Nat × List (Nat × Nat))   -- joint carries of a sum's slots (`Node.joint`, `measurable.joint_carries`)
+  odd : List (Option Nat)                 -- slots odd at init: `GOp.decideOdd` (set by `parse`; with `GOp.passes`)
+  carry : List (Nat × Option (Nat × Nat)) -- slice carries (`Node.carry`): its valued term's (`Valued.carries`)
+  blocks : List (Nat × Nat)               -- their output axes' class sizes (`Node.blocks`), the same
+  regroup : List Nat                      -- their regrouped output axes (`Node.regroup`), the same
+  sums : List (List (Nat × Nat))          -- summed coordinates' input slots: `GOp.decideSums` (set by `parse`; the
+                                          -- classification is proved, the term's labelling and lookups trusted)
+  joint : List (Nat × List (Nat × Nat))   -- joint carries (`Node.joint`): its valued term's (`Valued.carries`)
   addends : Bool                          -- adds its inputs (and parameter) with constant weights
   group : Option Exp := none              -- the size of the group its reduction runs over, on every axis (`over`)
   moves : Option (List String) := none    -- the position maps its term applies (`position_moves`, `Core/Selection.lean`)
@@ -82,9 +87,10 @@ structure Call where
   fields : Protocol.Fields
 
 /-- Which replay a call is: a forward call (the init forward row of a forward variable), a backward call (the init
-    gradient an op returns to its input), or a change call. -/
+    gradient an op returns to its input), or a change call; or the gradient read (the init gradient at an op's output,
+    `Netsor.limitOps`'s third route, which no call replays). -/
 inductive Pass
-  | forward | backward | change
+  | forward | backward | change | gradient
 deriving DecidableEq
 
 /-- The report's and the replay's name of a pass. -/
@@ -92,6 +98,7 @@ def Pass.name : Pass → String
   | .forward => "forward"
   | .backward => "backward"
   | .change => "change"
+  | .gradient => "gradient"
 
 /-- A premise, the update-path edge or use that read it (`Attained.gradNode`) and the claim resting on it (`claimRests`). -/
 structure Source where
@@ -105,6 +112,8 @@ deriving DecidableEq
 structure Limit where
   mask : List Bool := []
   why : String := ""
+  grad : List Bool := []    -- the ops whose output's init gradient the master theorem reads (`limitOps .gradient`)
+  gradWhy : String := ""    -- why `grad` is empty
 
 /-- The backward route (`Netsor.bwdLift`): the upper bound (`ub` line) on the logits' gain and the ops whose backward
     edges' `bwdPremise` a report relabels (`Solved.liftMask`), or why there is none. No op is marked without a bound. -/
@@ -277,9 +286,12 @@ def addsParam : Rules.Expr → Option Nat
     value map. -/
 def GOp.paramZero (g : GOp) : Bool := g.param.isSome && !g.mapped && Protocol.str g.fields "law" "-" == "zero"
 
-/-- Its term's program (`prog`), decoded. -/
-def GOp.program (g : GOp) : Option (Scalar.Program × Bool × Bool) :=
+/-- Its term's program and labelling (`prog`), decoded. -/
+def GOp.term (g : GOp) : Option ((Scalar.Program × Bool × Bool) × Scalar.Labelling) :=
   g.prog.bind fun t => (ScalarApi.opProgram t).toOption
+
+/-- Its term's program. -/
+def GOp.program (g : GOp) : Option (Scalar.Program × Bool × Bool) := g.term.map (·.1)
 
 /-- Its init value's facts (`Scalar.atInit`) with these inputs' zero flags and its parameter's (`paramZero`). -/
 def GOp.atInit (g : GOp) (zeros : List Bool) : Option Scalar.AtInit :=
@@ -355,11 +367,28 @@ def GOp.decideLive (g : GOp) (later : List GOp) : GOp :=
 /-- Every op's `sends` and `live` (`GOp.decideLive`), from the loss backwards (`decideLives_spec`). -/
 def decideLives (ops : List GOp) : List GOp := ops.foldr (fun g later => g.decideLive later :: later) []
 
+/-- Whether its input `k` is read by column lookup: a graph input (`produced` false) of a lookup encoding. -/
+def GOp.lookup (g : GOp) (produced : String → Bool) (k : Nat) : Bool :=
+  (g.ins[k]?).any (!produced ·) && (g.encs[k]?).any Lookup.encodings.contains
+
+/-- Its `odd`: the slots its term's output is odd in (`Scalar.oddSlots`, `decideOdd_spec`); without a term, none. -/
+def GOp.decideOdd (g : GOp) : GOp :=
+  { g with odd := match g.program with
+    | none => []
+    | some (p, _) => Scalar.oddSlots p g.param.isSome }
+
+/-- Its `sums`: its term's summed coordinates' input slots (`Scalar.summedSlots`, `decideSums_spec`); without a term,
+    `[[]]` (a summed coordinate nothing covers). -/
+def GOp.decideSums (g : GOp) (produced : String → Bool) : GOp :=
+  { g with sums := match g.term with
+    | none => [[]]
+    | some ((p, _), lab) => Scalar.summedSlots p lab (g.lookup produced) }
+
 /-- The op as read by both forward decisions. A zero-init parameter can grow even at a nonzero output. -/
 def GOp.node (g : GOp) (c : Cert) : Dependence.Node :=
   { ins := g.ins, out := g.out, draw := g.draw, psum := g.psum, stream := g.stream, param := g.param,
-    odd := g.odd ++ g.passes.toList.map some, carry := g.carry, sums := g.sums, blocks := g.blocks, regroup := g.regroup,
-    joint := g.joint,
+    odd := g.odd ++ g.passes.toList.map some, carry := g.carry, blocks := g.blocks, regroup := g.regroup,
+    sums := g.sums, joint := g.joint,
     zero := g.zero || g.param.any fun p => !c.vars.contains ("sigma", p) }
 
 /-- Whether the core decides op `j`'s init coherence: its sums CLT (`Core/Coherence.lean`). -/
@@ -402,8 +431,21 @@ def Cert.coreUpperOnly (c : Cert) (j : Nat) : Bool :=
     uncorrelated at init (`Slices.uncorrelated`). -/
 def Cert.uncorrelatedSum (c : Cert) (j : Nat) (g : GOp) : Bool := g.addends && c.uncorr.getD j false
 
-/-- Premise `p` is stated where op output `out` reads it: for the whole derivation or for that op. -/
-def Cert.statedFor (c : Cert) (out p : String) : Bool := c.stated.contains p || c.statedAt.contains (p, out)
+/-- The premise at a row the master theorem reads, in place of what its route replaces: a premise on the whole compiled
+    init program. -/
+def limitPremise : String := "Gaussian init draws"
+
+/-- The premises on the whole model, stated for the whole derivation only. -/
+def wholePremises : List String := [limitPremise]
+
+/-- Premise `p` is stated where op output `out` reads it: for the whole derivation, or for that op unless it is a
+    premise on the whole model (`wholePremises`). -/
+def Cert.statedFor (c : Cert) (out p : String) : Bool :=
+  c.stated.contains p || !wholePremises.contains p && c.statedAt.contains (p, out)
+
+/-- Premise `p` is stated for the whole derivation, or for some op unless it is a premise on the whole model. -/
+def Cert.statedAny (c : Cert) (p : String) : Bool :=
+  c.stated.contains p || !wholePremises.contains p && c.statedAt.any (·.1 == p)
 
 /-- Whether op `g`'s floored-divisor branch (`floorReading` of its `floor_bound` field) rests on its per-op premise
     (`Generated.readingsAt`'s family for the reading, `<family> at <op>`), stated and not decided by the engine. -/
@@ -545,9 +587,6 @@ def Cert.discharged (c : Cert) (op : Nat) (premise : String) : Bool :=
     (c.product.getD op false && premise == productPremise) ||
     ((c.coreAverage op).isSome && c.freeCounts.getD op false && premise == positionPremise) ||
     (c.ops[op]?).any (·.shows premise)
-
-/-- The premise at a row the master theorem reads, in place of what its route replaces. -/
-def limitPremise : String := "Gaussian init draws"
 
 /-- The premise a backward edge's `linear_backward_random` reading rests on: the backward route's to replace. -/
 def bwdPremise : String := "random backward independence"
@@ -786,27 +825,15 @@ def sameField (k v w : String) : Bool :=
 
 private def items (s : String) : List String := if s == "-" then [] else s.splitOn ";"
 
-private def slotOf (s : String) : Except String (Nat × Nat) := do
-  match s.splitOn "." with
-  | [i, a] => pure (← nat i, ← nat a)
-  | _ => throw s!"bad slot {s}"
-
-private def carries (s : String) : Except String (List (Nat × Option (Nat × Nat))) :=
-  (items s).mapM fun c => do
-    match c.splitOn "." with
-    | [k, "p"] => pure (← nat k, none)
-    | [k, i, a] => pure (← nat k, some (← nat i, ← nat a))
-    | _ => throw s!"bad carry {c}"
-
-private def jointCarries (s : String) : Except String (List (Nat × List (Nat × Nat))) :=
-  (items s).mapM fun c => do
-    match c.splitOn "." with
-    | k :: rest => pure (← nat k, ← (".".intercalate rest |>.splitOn ",").mapM slotOf)
-    | [] => throw s!"bad joint {c}"
-
-/-- `?`: a summed coordinate no input slot indexes, which nothing covers. -/
-private def summed (s : String) : Except String (List (List (Nat × Nat))) :=
-  if s == "?" then pure [[]] else (items s).mapM fun c => (c.splitOn ",").mapM slotOf
+/-- Its slice carries, blocks, regroups and joint carries from its valued term (`vt`: `Term.Valued.carries`,
+    `Proofs/Core/SliceParity.lean`), its parameter zero where it starts so (`paramZero`); without a term, none. -/
+private def sliceCarries (f : Protocol.Fields) (param pz : Bool) : Except String Term.Valued.Carries := do
+  if Protocol.str f "vt" "-" == "-" then return ⟨[], [], [], []⟩
+  match Protocol.tokens (← Protocol.pctDecode (Protocol.str f "vt")) with
+  | "term" :: ts => match Term.Valued.parseDims.run ts with
+    | .ok ((t, xs, y), []) => pure (t.carries xs y param pz)
+    | _ => throw "a malformed valued term"
+  | _ => throw "a malformed valued term"
 
 /-- `S`, `L`, `R`, `W`, `V`, `A` (same, lookup, rows, weights, values, sum), `N:axes`, `Q:axes`, `K:axes`, `M:axes:kept` (kept: an
     input axis or `_`), `_` undeclared. -/
@@ -840,13 +867,15 @@ private def oddSlots (s : String) : Except String (List (Option Nat)) :=
   (items s).mapM fun i => if i == "p" then pure none else some <$> nat i
 
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
-    unit=0|1 mapped=0|1 split=0|1 zero=0|1 (without prog) prog=<program>|- draw=0|1 unk=0|1 psum=0|1 odd=p;i|- carry=k.p;k.i.a|- sums=i.a,i.a;..|?|-
-    blocks=k.b;..|- regroup=k;..|- joint=k.i.a,i.a;..|- addends=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono> mv=?|-|k;.. loss=0|1
-    sends=0;1|- live=0|1 (without prog) ign=0|1 cut=p;i|- csum=0|1 osum=0|1` and its op fields, all free of unknowns; a `selects` field is dropped
-    (`fieldsOf` decides it). -/
+    unit=0|1 mapped=0|1 split=0|1 zero=0|1 (without prog) prog=<program>|- vt=<valued term>|- draw=0|1 unk=0|1
+    psum=0|1 addends=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono>
+    mv=?|-|k;.. loss=0|1 sends=0;1|- live=0|1 (without prog) ign=0|1 cut=p;i|- csum=0|1 osum=0|1` and its op fields,
+    all free of unknowns; a `selects` field is dropped (`fieldsOf` decides it). -/
 def gop (tokens : List String) : Except String GOp := do
   let f := Protocol.parseFields tokens
   if let some (key, _) := f.find? (hasDollar ·.2) then throw s!"an unknown in the graph's field {key}"
+  if let some key := ["sums", "odd", "carry", "blocks", "regroup", "joint"].find? (f.lookup · |>.isSome) then
+    throw s!"a sent {key} field (the core decides it)"
   let budget ← Protocol.parseMono (Protocol.str f "budget" "1")
   let factor ← match Protocol.str f "factor" "_" with
     | "_" => pure Option.none
@@ -856,50 +885,50 @@ def gop (tokens : List String) : Except String GOp := do
   let arity := (← names (Protocol.str f "in" "-")).length
   if cut.any fun s => s.elim (Protocol.str f "pname" "_" == "_") (arity ≤ ·) then
     throw "a cut slot the op does not have"
-  pure { ins := (← names (Protocol.str f "in" "-")) ++ (← names (Protocol.str f "reads" "-")),
-         encs := ← names (Protocol.str f "enc" "-"),
-         out := ← Protocol.pctDecode (Protocol.str f "out"),
-         stream := ← match Protocol.str f "stream" "-" with
-           | "-" => pure none
-           | s => some <$> Protocol.pctDecode s,
-         param := ← match Protocol.str f "pname" "_" with
-           | "_" => pure none
-           | s => some <$> Protocol.pctDecode s,
-         factor, budget, unit := Protocol.str f "unit" "0" == "1", mapped := Protocol.str f "mapped" "0" == "1",
-         split := Protocol.str f "split" "0" == "1", draw := Protocol.str f "draw" "0" == "1",
-         zero := Protocol.str f "zero" "1" != "0",
-         prog := ← match Protocol.str f "prog" "-" with
-           | "-" => pure none
-           | t => do
-             let text ← Protocol.pctDecode t
-             let (p, _) ← ScalarApi.opProgram text
-             let param := Protocol.str f "pname" "_" != "_"
-             if p.arity != (← names (Protocol.str f "in" "-")).length ||
-                 (!param && p.nodes.any fun n => match n.op with | .param .. => true | _ => false) then
-               throw "a program not over the op's inputs and parameter"
-             pure (some text),
-         unknown := Protocol.str f "unk" "1" == "1",
-         psum := Protocol.str f "psum" "0" == "1", odd := ← oddSlots (Protocol.str f "odd" "-"),
-         carry := ← carries (Protocol.str f "carry" "-"), sums := ← summed (Protocol.str f "sums" "-"),
-         blocks := ← (items (Protocol.str f "blocks" "-")).mapM slotOf,
-         regroup := ← (items (Protocol.str f "regroup" "-")).mapM nat,
-         joint := ← jointCarries (Protocol.str f "joint" "-"),
-         addends := Protocol.str f "addends" "0" == "1", overlap := ← overlapData f,
-         group := ← match Protocol.str f "grp" "_" with
-           | "_" => pure none
-           | m => some <$> Protocol.parseMono m,
-         moves := match Protocol.str f "mv" "?" with
-           | "?" => none
-           | "-" => some []
-           | m => some (m.splitOn ";"),
-         loss := Protocol.str f "loss" "0" == "1",
-         sends := (← names (Protocol.str f "sends" "-")).map (· == "1"), csum := Protocol.str f "csum" "0" == "1",
-         osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
-         ignored := Protocol.str f "ign" "0" == "1", cut,
-         fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
-           "split", "zero", "prog", "draw", "unk", "psum", "odd", "carry", "sums", "blocks", "regroup", "joint", "addends", "ov", "ovc",
-           "ovf", "ovs", "grp", "mv", "loss", "sends", "csum", "osum", "live", "ign", "cut",
-           "selects"].contains k }
+  let g : GOp :=
+    { ins := (← names (Protocol.str f "in" "-")) ++ (← names (Protocol.str f "reads" "-")),
+      encs := ← names (Protocol.str f "enc" "-"),
+      out := ← Protocol.pctDecode (Protocol.str f "out"),
+      stream := ← match Protocol.str f "stream" "-" with
+        | "-" => pure none
+        | s => some <$> Protocol.pctDecode s,
+      param := ← match Protocol.str f "pname" "_" with
+        | "_" => pure none
+        | s => some <$> Protocol.pctDecode s,
+      factor, budget, unit := Protocol.str f "unit" "0" == "1", mapped := Protocol.str f "mapped" "0" == "1",
+      split := Protocol.str f "split" "0" == "1", draw := Protocol.str f "draw" "0" == "1",
+      zero := Protocol.str f "zero" "1" != "0",
+      prog := ← match Protocol.str f "prog" "-" with
+        | "-" => pure none
+        | t => do
+          let text ← Protocol.pctDecode t
+          let ((p, _), _) ← ScalarApi.opProgram text
+          let param := Protocol.str f "pname" "_" != "_"
+          if p.arity != (← names (Protocol.str f "in" "-")).length ||
+              (!param && p.nodes.any fun n => match n.op with | .param .. => true | _ => false) then
+            throw "a program not over the op's inputs and parameter"
+          pure (some text),
+      unknown := Protocol.str f "unk" "1" == "1",
+      psum := Protocol.str f "psum" "0" == "1", odd := [],
+      carry := [], blocks := [], regroup := [], sums := [[]],
+      joint := [],
+      addends := Protocol.str f "addends" "0" == "1", overlap := ← overlapData f,
+      group := ← match Protocol.str f "grp" "_" with
+        | "_" => pure none
+        | m => some <$> Protocol.parseMono m,
+      moves := match Protocol.str f "mv" "?" with
+        | "?" => none
+        | "-" => some []
+        | m => some (m.splitOn ";"),
+      loss := Protocol.str f "loss" "0" == "1",
+      sends := (← names (Protocol.str f "sends" "-")).map (· == "1"), csum := Protocol.str f "csum" "0" == "1",
+      osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
+      ignored := Protocol.str f "ign" "0" == "1", cut,
+      fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
+        "split", "zero", "prog", "draw", "unk", "psum", "addends", "ov", "ovc", "ovf", "ovs", "grp", "mv",
+        "loss", "sends", "csum", "osum", "live", "ign", "cut", "selects"].contains k }
+  let cs ← sliceCarries f g.param.isSome g.paramZero
+  pure { g with carry := cs.carry, blocks := cs.blocks, regroup := cs.regroup, joint := cs.joint }
 
 def line (c : Cert) (l : String) : Except String Cert := do
   match (l.splitOn " ").filter (!·.isEmpty) with
@@ -959,6 +988,7 @@ def parse (text : String) : Except String Cert := do
                         calls := [], whys := [], assume := [], stated := [], decided := [] }
   let c ← (text.splitOn "\n").foldlM line empty
   let c := { c with ops := decideLives (decideZeros c.ops) }
+  let c : Cert := { c with ops := c.ops.map fun g => (g.decideSums (produced c)).decideOdd }
   if c.whys.length != c.lp.rows.length then throw s!"{c.whys.length} justifications for {c.lp.rows.length} rows"
   let targets := c.lp.steps.map (·.target)
   if targets != c.order then throw "the steps are not the bound lex order"

@@ -23,7 +23,7 @@ def sde_beta_clock_kernel_identity : Prop :=
 /-- Lean: for pairwise independent, mean-zero, unit-variance L2 noise at a frozen parameter (gradients f + s xi_k), E (sum a_k (f + s xi_k))^2 = (f sum a)^2 + s^2 sum a_k^2 exactly. Shipped EMA rows Ops.emaWeights (sum 1): f^2 + s^2 W, W in [max(1/t, (1 - b)/2), 2 max(1/t, 1 - b)]; heavy-ball rows: P^2 (f^2 + s^2 W), P = (1 - b^t)/(1 - b). Witness: two independent Rademacher signs with W > 0. Linear first moment only (not sde_rms_substitution-type nonlinear readouts).
     Used by: sde.FILTERED_RMS, frozen linear first moment: RMS^2 = mean^2 + noise x squared-weight sum, and the heavy-ball partial-sum factor. -/
 def sde_frozen_filter_moments_identity : Prop :=
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (ξ : Fin n → Ω → ℝ),
     (∀ k, MemLp (ξ k) 2) → (∀ k, ∫ ω, ξ k ω = 0) → (∀ k, ∫ ω, ξ k ω ^ 2 = 1) →
     (Pairwise fun i j => IndepFun (ξ i) (ξ j)) →

@@ -99,9 +99,6 @@ class Scan(Primitive):
     def own_stated(self, op, assumptions=None):
         return ((PREFIX_PRODUCT_ROWS,) if op.attrs["fn"] == "prod" else ()) + coupled_examples(op)
 
-    def variant(self, op):
-        return op.attrs["fn"]
-
     def index_map(self, op):
         # over a position axis: the positions before each, on the position axis or another
         if (over := op.attrs["over"]) is not None:       # each coordinate the ones before it along ``over``
@@ -125,9 +122,6 @@ class Scan(Primitive):
 
     def forward_zero(self, op, z, pz):
         return z[0]
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
 
     def init_parity(self, op, xs, sweep):
         # a product of q + 1 entries is odd or even by its row

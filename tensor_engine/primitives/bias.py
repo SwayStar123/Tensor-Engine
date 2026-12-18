@@ -16,9 +16,8 @@ from ..defn import rules as exponents
 from ..defn import pointwise, term
 from .base import (ALL, Sums, KEYS, PARAM, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
                    Primitive, Tail, equal, heavier, pairwise_contractions, param_along,
-                   passes, per_entry_support, released_zeros_stated, rescaled, scaled_tail,
+                   passes, rescaled, scaled_tail,
                    sign_symmetric_draw, stored_std, weight_std)
-from ..netsor import Identity, Outside
 from ..defn.extents import crop_bounds
 
 
@@ -64,17 +63,11 @@ class AddedParameter(Primitive):
 
     rule_set, assumes, _ = exponents.declare("bias", exponents.shift())
 
-    def param_roles(self, op):
-        return ("out",) * len(op.param.shape)               # added: it indexes the output only
-
     def rescaling(self, op):
         return rescaled(op, {0: 1, PARAM: 0}, equal(0, PARAM))     # x + b
 
     def carried(self, op):
         return op.inputs
-
-    def stated(self, op, assumptions=None):
-        return released_zeros_stated(self, op, assumptions)
 
     def dependence(self, op):
         # its input plus its own parameter: no operand pair (todo 10.1: a random bias is no lineage source)
@@ -125,24 +118,6 @@ class AddedParameter(Primitive):
                     to[slot[2]] = outs[0]                   # a bias_dims or out_dims slot
         return tuple(stored), to
 
-    def law(self, op, ins, sweep):
-        return None if _shifts(op, sweep) else ins[0]      # plus zero or an independent Gaussian vector
-
-    # ----- execution --------------------------------------------------------------------------------------------------
-    def netsor(self, op, ctx):
-        if not op.param.zero_init:
-            return Outside(f"bias {op.output.name!r}: {op.param.name!r} is randomly initialised")
-        return Identity()
-
-    def channel_law(self, op, inner):
-        """A zero-init bias is the identity at init."""
-        return inner() if op.param.zero_init and op.param.pretrained is None else None
-
-    def init(self, op, shape, scale, ctx):
-        """Zero, as in practice, unless the graph declares the bias randomly initialised (zero_init=False)."""
-        import torch
-        return torch.zeros(shape) if op.param.zero_init else super().init(op, shape, scale, ctx)
-
     limit_masked = True
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
@@ -151,13 +126,8 @@ class AddedParameter(Primitive):
 
 class Bias(AddedParameter):
     kind = "bias"
-    keeps_span = True         # its vector added: one direction, below `linear.span_rank`'s exponent
     sums_operands = False
     unit_constant = False
-
-    def gradient_support(self, op):
-        # an unsliced bias receives the backward signal at every stored coordinate
-        return None if op.attrs.get("param_slice") is not None else per_entry_support(op, frozenset({"param_slice"}))
 
     builders = ("bias",)
 
@@ -245,13 +215,6 @@ class Bias(AddedParameter):
         key_constant = implicit_keys or not op.attrs.get("bias_dims", op.param.out_dims)
         invisible = POSITION in out or (KEYS in out and key_constant)
         return [passes(out, SHIFTS), ALL if invisible else passes(out)]
-
-    # ----- execution -----------------------------------------------------------------------------------------------
-    def weight_norm(self, op, w, ctx):
-        if op.attrs.get("param_slice") is not None:          # its slice is its block
-            lo, hi = crop_bounds(op, op.attrs["param_slice"], len(w), ctx.size(op.attrs["bias_dims"][0]))
-            w = w[lo:hi]
-        return super().weight_norm(op, w, ctx)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

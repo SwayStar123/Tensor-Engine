@@ -1,7 +1,8 @@
 /- Wire format of the scalar projection. Node numbers are postorder offsets. -/
 import TensorEngine.Core.Protocol
 import TensorEngine.Core.ScalarAffine
-import TensorEngine.Core.ScalarInit
+import TensorEngine.Core.ScalarKeys
+import TensorEngine.Core.ScalarSums
 
 namespace TensorEngine.Core.ScalarApi
 
@@ -110,7 +111,7 @@ def jets : Parser String := do
     throw "invalid jet slots"
   let j := jet s p.nodes
   let dead := (List.range n).map fun i => bit (!j.live.contains i)
-  return String.join (bit j.now :: bit (!j.same) :: dead)
+  return String.join (bit j.now :: bit (!j.same) :: bit (still s p.nodes) :: dead)
 
 def affinity : Parser String := do
   let p ← program
@@ -118,15 +119,29 @@ def affinity : Parser String := do
   let (affine, plain) := Scalar.affinity p
   return bit affine ++ bit plain
 
-/-- A program with its normaliser's key visibility (`masked`, `empty`), as an op line's `prog` field carries it. -/
-def guarded : Parser (Program × Bool × Bool) := do
+/-- Input `k`'s logical axes are none or a permutation of its input node's feature labels. -/
+def placed (p : Program) (features : List Nat) (k : Nat) (axes : List Nat) : Bool :=
+  let node := p.nodes.zipIdx.find? fun (n, _) => match n.op with
+    | .input i _ => i == k
+    | _ => false
+  axes.isEmpty || node.any fun (_, j) => axes.isPerm ((p.labels[j]?.getD []).filter features.contains)
+
+/-- A program with its normaliser's key visibility (`masked`, `empty`) and its labelling (feature labels, whole-axis
+    selections, then per input its label at each logical axis), as an op line's `prog` field carries it. -/
+def guarded : Parser ((Program × Bool × Bool) × Labelling) := do
   let p ← program
   let masked ← flag
   let empty ← flag
+  let features ← ids
+  let whole ← ids
+  let axes ← repeatP ids p.arity
   if !(← get).isEmpty then throw "trailing input"
-  return (p, masked, empty)
+  if !(axes.zipIdx.all fun (ax, k) => placed p features k ax) then throw "an input's axes not its feature labels"
+  if !(whole.all fun j => (p.nodes[j]?).any fun n => n.op matches .sel _) then throw "a whole selection not a sel"
+  return ((p, masked, empty), ⟨features, whole, axes⟩)
 
-def opProgram (text : String) : Except String (Program × Bool × Bool) := guarded.run' (Protocol.tokens text)
+def opProgram (text : String) : Except String ((Program × Bool × Bool) × Labelling) :=
+  guarded.run' (Protocol.tokens text)
 
 def powers : Parser String := do
   let ns ← ids

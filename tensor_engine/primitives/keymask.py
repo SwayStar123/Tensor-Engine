@@ -45,8 +45,8 @@ from ..lipschitz import no_rule, scaled
 from ..overlap import Role, positions, producer, through
 from ..rulelang import DX, G, X, Absent, If, Var, claim, present
 from ..index_maps import FREE, IndexMap, Map, RowSupport, entry, extents, mask_lag
-from .base import (first_order, MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs,
-                   key_position_count, own_first, visible_counts, visible_keys)
+from .base import (first_order, MASKED, Dependence, PairCounts, Primitive, Sums, contracted_pairs,
+                   key_position_count, own_first, own_position, visible_counts, visible_keys)
 from ..errors import DerivationError
 
 Mode = Literal["window", "blocks", "topk"]
@@ -118,7 +118,7 @@ def declared_key_extent(op):
     if extent is None and layout is not None and len(layout) == len(scores.dims) + 3:
         extent = layout[2]
     producer = scores.producer
-    if extent is None and producer is not None and of(producer).contracts_pairs:
+    if extent is None and producer is not None and of(producer).contracts_pairs(producer):
         extent = key_position_count(producer)
     return extent
 
@@ -168,18 +168,6 @@ class Keymask(Primitive):
             return keymask(x, mode, n, r, selector).movedim((-2, -1), (1, 2))
 
         return term.Defn(out, execute)
-
-    def visible_key_extent(self, op):
-        # the term's cap is its mask's count: a one-key row (`RowSupport.singleton`) caps at 1, which the core does not
-        if _support(op).singleton:
-            return 1
-        count, block = op.attrs["count"], op.attrs["block"]
-        if op.attrs["mode"] == "blocks":
-            return None
-        return ("mul", count, block) if op.attrs["mode"] == "topk" and block is not None else count
-
-    def dead_entries(self, op):
-        return op.attrs["mode"] == "topk"       # an unselected key passes no gradient
 
     def multiplicative_inputs(self, op):
         return ((0, 1),) if len(op.inputs) > 1 else ()        # the selector's top-k gates the scores
@@ -324,21 +312,6 @@ class Keymask(Primitive):
     claims = rule_set.claims() + ("KEYMASK_VISIBLE_COUNTS", "KEYMASK_ATTENDING_COUNTS",       # its builder reads
                                   "ROUTED_EFFECTIVE_POSITIONS")                               # the counts
 
-    @staticmethod
-    def own_position(op: Op) -> bool | None:
-        """Whether every query sees its own position on matching axes (None: value dependent)."""
-        mode = op.attrs["mode"]
-        if mode == "window":
-            return True
-        if mode == "blocks":            # k < q // r <= q: never k = q
-            return False
-        return None                     # top-k: the selector decides
-
-    def pair_restriction(self, op):
-        own = shows_every_row(op)
-        return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"], op.attrs.get("given", (False, False))),
-                              MASKED, empty=not own, diagonal=own)
-
     def carried(self, op):
         return op.inputs[:1]                # the scores' coordinates (e.g. heads), entry by entry
 
@@ -476,7 +449,7 @@ def _hiding(op: Op) -> Op | None:
         return None
     pairs, masks = behind
     a, b = (through(t) for t in pairs.inputs)
-    return pairs if a is b and masks == (op,) and Keymask.own_position(op) is False else None
+    return pairs if a is b and masks == (op,) and own_position(op) is False else None
 
 
 def hidden_diagonal(op: Op, assumptions) -> Mono | None:
@@ -507,7 +480,7 @@ def keeps_input_scale(op: Op, assumptions) -> bool:
     if behind is None:
         return False
     pairs, masks = behind
-    shown = [Keymask.own_position(m) for m in masks]
+    shown = [own_position(m) for m in masks]
     windows, blocks = (all(s is kind for s in shown) for kind in (True, False))
     if not (windows or blocks or masks == (op,) and op.attrs["mode"] == "topk"):
         return False
@@ -554,8 +527,8 @@ def shows_every_row(op) -> bool:
     """Whether every query row of a keymask shows a key: a window's (`visible`: query t sees keys t - count < k <= t)
     over unmasked scores whose queries and keys are a contraction's own positions (`Graph.contract` with no key count),
     reached through ops keeping both. The matching extents ensure key t exists."""
-    axes = op.attrs["score_axes"]
-    return Keymask.own_position(op) is True and axes is not None and axes[0] == axes[1] and _own_pairs(op.inputs[0])
+    from . import of
+    return of(op).pair_restriction(op).diagonal
 
 
 def _unchanged_pairs(t) -> tuple[Op, ...]:
@@ -569,7 +542,7 @@ def _unchanged_pairs(t) -> tuple[Op, ...]:
         seen.add(x)
         if (op := x.producer) is None:
             return ()
-        if of(op).contracts_pairs:
+        if of(op).contracts_pairs(op):
             sources.append(op)
             continue
         maps, passed = of(op).index_map(op), of(op).pair_pullback_inputs(op)
@@ -577,11 +550,6 @@ def _unchanged_pairs(t) -> tuple[Op, ...]:
             return ()
         pending.extend(op.inputs[i] for i in passed)
     return tuple(sources)
-
-
-def _own_pairs(t) -> bool:
-    sources = _unchanged_pairs(t)
-    return bool(sources) and all(key_position_count(op) is None for op in sources)
 
 
 def score_axes(graph, scores):

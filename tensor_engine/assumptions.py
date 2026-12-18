@@ -264,7 +264,8 @@ class Stated:
     the claims resting on it (`Claim.rests`) rest on it (empty: every op's). ``reasons``: why the engine states it
     there (e.g. a verdict per parameter), free text shown after the statement. ``convention``: engine bookkeeping, not a
     premise on the user's model or data: a derivation records it in `Derivation.conventions`, never in ``stated``,
-    and a rule never rests on it; not part of its identity."""
+    and a rule never rests on it; not part of its identity. ``whole``: a premise on the whole model, stated for the
+    whole derivation and never for one op (the core's `wholePremises`); not part of its identity."""
     name: str
     statement: str
     special_cases: tuple[str, ...] = ()
@@ -284,6 +285,7 @@ class Stated:
     reasons: tuple[str, ...] = ()
     family: str | None = field(default=None, compare=False, repr=False)
     convention: bool = field(default=False, compare=False, repr=False)
+    whole: bool = field(default=False, compare=False, repr=False)
 
     def __post_init__(self):
         if self.irreducible is not None:
@@ -643,6 +645,17 @@ def nested_share(names, given: bool) -> Stated:
                   "derived).", at=tuple(names))
 
 
+PROPAGATION_START = "built shares' start"
+
+
+def propagation_start(names, bottom: str, whole: str) -> Stated:
+    """``bottom``, ``whole``: what the runs from nothing built and from the whole change built reached (or why not)."""
+    return Stated(PROPAGATION_START,
+                  f"The built shares' iteration is not a monotone ascent and reaches {bottom} from nothing built but, "
+                  f"from the whole change built, {whole}: the rules read the first; no derivation selects it.",
+                  at=tuple(names))
+
+
 READOUT_COHERENCE = "readout coherence"
 READOUT_COHERENCE_GENERIC = "readout coherence, generic constants"
 
@@ -742,10 +755,12 @@ RANDOM_FORWARD_INDEPENDENCE = Stated(
 
 GAUSSIAN_INIT_DRAWS = Stated(
     "Gaussian init draws",
-    "At a drawn matrix that is square (ungrouped), every draw the compiled init program (`Core/Netsor.lean`) reads is "
-    "i.i.d. Gaussian (the default `InitLaw.GAUSSIAN`; a uniform or orthogonal init is an unproved extension) with a "
-    "nonzero base constant: the weights, the input embedding's column and any drawn bias; a zero-law bias reads as "
-    "identically zero. The certificate checker then reads the square op's init forward row through the master theorem.",
+    "Every draw the compiled init program (`Core/Netsor.lean`) reads is i.i.d. Gaussian (the default "
+    "`InitLaw.GAUSSIAN`; a uniform or orthogonal init is an unproved extension) with a nonzero base constant: each "
+    "matrix, the input embedding's column and any drawn bias; a zero-law bias reads as identically zero. The "
+    "certificate checker then reads through the master theorem the init forward rows and output gradients the "
+    "program's class allows (`Netsor.limitOps`; an output gradient where its row tie holds, `gradNode_route_sound`).",
+    whole=True,
 )
 
 SPLIT_DRAW_LAW = Stated(
@@ -886,8 +901,9 @@ REPEATED_SELECTION = Stated(
     "repeated selection",
     "A selection whose fixed table may take an entry twice (a repeated position, or indices of mixed signs) "
     "accumulates the copies' gradients there (`Ops.scatter`, the executed backward): at most r times the injective "
-    "scatter's mean square (Cauchy-Schwarz, r the largest multiplicity), so the scatter's exponent is an upper "
-    "bound, read as attained: the copies' gradients are read as not cancelling.",
+    "scatter's mean square (Cauchy-Schwarz, r the largest multiplicity, fixed: independent of the scaling axes), "
+    "so the scatter's exponent is an upper bound, read as attained: the copies' gradients are read as not "
+    "cancelling.",
 )
 
 INJECTIVE_SELECTION = Stated(
@@ -3109,7 +3125,7 @@ GRAM_ACROSS_POSITIONS = Stated(
     "independent of the values' Gram (`softmax.SCORE_ROWS`); repeated ids repeat their scores, which that law drops, "
     "and it omits the score-value covariance. A keymask hiding a self-contraction's diagonal "
     "(`keymask.hidden_diagonal`) reads its P from the maps' input (Theta(1) for a dense Gram, max(pi, 1 / width) for "
-    "ids), resting on fresh maps (`linear.overlap_carry`) whose entries are zero-mean, uncorrelated and of equal "
+    "ids), resting on fresh maps (`defn.queries.carries`) whose entries are zero-mean, uncorrelated and of equal "
     "variance, a lookup's i.i.d. of fixed kurtosis (not an orthogonal table).")
 
 

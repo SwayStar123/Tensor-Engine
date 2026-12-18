@@ -4,19 +4,17 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
-from fractions import Fraction
 
 import numpy as np
 
-from .. import certified, provenance, rulelang, rules
+from .. import provenance, rulelang, rules
 from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS, Coherence,
                            Stated)
 from ..claims import KEY_POSITION_NULL
-from ..defn import term
+from ..defn import contractions, term
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, factor, key_count, least, spread
-from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr, Flag, If, Input, Str, Sub, Sum,
                         SumGains, Var, activation_gain, claim, present, trained_common)
 from ..index_maps import IndexMap, Map
@@ -59,7 +57,6 @@ class Contract(Primitive):
     carries_copies = True                   # every free axis's slices take the same inner products over ``over``
     sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS,)
-    contracts_pairs = True
     output_factor = True
     bilinear_score = True
 
@@ -81,7 +78,7 @@ class Contract(Primitive):
         def execute(xs, w, ctx):
             from .. import torch_ops
             return torch_ops.contract(xs[0], xs[1], len(op.attrs["over"]), ctx.factor(op))
-        return term.Defn(term.co("mul", scores, term.Fac()), execute)
+        return term.Defn(term.co("mul", scores, term.Fac()), execute, normalise=contractions.summed(scores))
 
     builders = ("contract",)
 
@@ -159,10 +156,6 @@ class Contract(Primitive):
     def carried(self, op):
         return ()                           # a new space (scores over pairs of positions)
 
-    def overlap_carry(self, op, i):
-        free = len(op.output.dims)
-        return Carry((Role.QUERIES, Role.KEYS)[i], tuple(range(free, len(op.inputs[i].dims))))
-
     def dependence(self, op):
         # `predict`'s CLT sum of products of independent operands, E[a_i^2 b_i^2] = E[a^2] E[b^2] (a coherent sum over a
         # growing dim is its own record, `init_parity`), given the block's input as claims.CONTRACT_INIT_FORWARD reads
@@ -229,16 +222,6 @@ class Contract(Primitive):
         a, b = (least(head * x.size_in("rms"), n * x.size_in("max")) for x in xs)
         return OpBound(("rms", "rms"), (c * head * b, c * head * a), c * a * b, "max", keys=key_count(op, ctx))
 
-    def spread_heads(self, op):
-        over = op.attrs["over"]
-        heads = {i: tuple(d for d in t.dims if d not in over) for i, t in enumerate(op.inputs)}
-        return heads if any(heads.values()) else {}
-
-    # ----- execution -----------------------------------------------------------------------------------------------
-    def base_factor(self, op, value, ctx):
-        """Unit scaling's base value: 1/sqrt(size summed over), so a product of unit entries stays unit (CLT)."""
-        size = math.prod(ctx.base_size(d) for d in op.attrs["over"])
-        return certified.times(value, [(Fraction(size), Fraction(-1, 2))])
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

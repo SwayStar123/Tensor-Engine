@@ -7,12 +7,21 @@ masked score, NaN for an entry that varies). It never reads the model's values.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING, Callable, NamedTuple
 
 if TYPE_CHECKING:
     import torch
 
 LABEL = 2.0 ** 32       # copy labels start here: exact in float64, far from any constant an op inserts
+
+
+KNOWN, FINITE, POSITIVE, ANY, NONNEG, LOW = range(6)     # an unknown entry's kind: LOW is finite or -inf
+
+
+class Known(NamedTuple):
+    """An op's output constants: the value (NaN: varies) and the kind of each varying entry (int64, as `Flags` read)."""
+    value: "torch.Tensor"
+    kind: "torch.Tensor"
 
 
 @dataclass(frozen=True)
@@ -25,10 +34,17 @@ class Step:
     constants: list         # the inputs' structural constants (float64 tensors of their shapes; NaN: varies)
     run: Callable           # (inputs, parameter) -> the op's output, the executor's own function
     sources: tuple          # per input: the tape entry that computed its executed tensor (None: a graph input)
+    kinds: tuple = ()       # per input: its varying entries' kinds (`Known.kind`; None: a graph input's, finite)
 
     def same(self, i: int, j: int) -> bool:
         """Whether inputs ``i`` and ``j`` are one executed tensor (so their difference is an exact zero)."""
         return self.sources[i] == self.sources[j] and self.sources[i] is not None
+
+    def kind_of(self, slot: int) -> torch.Tensor:
+        """Input ``slot``'s varying entries' kinds (a graph input's: finite)."""
+        import torch
+        kinds = self.kinds[slot] if self.kinds else None
+        return torch.full(self.shapes[slot], FINITE) if kinds is None else kinds
 
     def nonzero(self, slot: int) -> torch.Tensor:
         """Input ``slot``'s entries that are not an exact structural zero."""

@@ -6,7 +6,6 @@ import math
 from .. import provenance
 from ..exponents import Mono
 from ..graph import Graph, Tensor
-from ..netsor import Identity
 from ..defn import pointwise, term
 from ..defn import rules as exponents
 from .base import (AT_LEAST, EXACT, PREMISED, Base, BaseValue, Dependence, InitRows,
@@ -94,9 +93,6 @@ class Stream(InitRows, BaseValue, Primitive):
     def capture_law(self, op, laws, scales):
         return laws[0]  # the blocks' writes join at `capture.input_laws`
 
-    def netsor(self, op, ctx):
-        return Identity()
-
     def base_value(self, op, bases, graph):
         """At least its start's where every update keeps the stream's mean square (`keeps_stream_moment`): by
         induction over the layers each typical layer's is; centred, and its mean's moment kept, where every update
@@ -159,12 +155,6 @@ class Stream(InitRows, BaseValue, Primitive):
 
     def odd_slots(self, op):
         return (0,)                         # linear in x
-
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule
-        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True,     # the identity
-                        structured=True, along=xs[0].along)
 
     def limit(self, op, model, xs, layer, name):
         return xs[0]

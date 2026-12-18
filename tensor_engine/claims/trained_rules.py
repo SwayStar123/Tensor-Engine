@@ -320,7 +320,7 @@ TRAINED_CONDITIONING = Claim(
                "agrees with a nonnegative integrable g on E, with E[g] <= B (B > 0), has P(f >= t B) <= 1/t + P(E^c). "
                "So the conclusions hold with probability >= 1 - 1/t - P(E^c) on the unconditioned space."),
     terms=(),
-    lean_identity="""∀ {α : Type*} [MeasureSpace α] [IsProbabilityMeasure (volume : Measure α)] (E : Set α),
+    lean_identity="""∀ {α : Type*} [MeasureSpace α] [hd_probability_space : IsProbabilityMeasure (volume : Measure α)] (E : Set α),
   (volume E ≠ 0 → IsProbabilityMeasure (volume[|E] : Measure α)) ∧
   (MeasurableSet E → ∀ f : α → ℝ,
     ∫ ω, f ω ∂(volume[|E] : Measure α) = ((volume E).toReal)⁻¹ * ∫ ω, E.indicator f ω) ∧

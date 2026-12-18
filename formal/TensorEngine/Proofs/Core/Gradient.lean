@@ -1,4 +1,4 @@
-/- Each selected update witness records the premises of a path from a loss to one parameter use.
+/- Each selected update witness records the premises of a path from a loss or a direct gradient to one parameter use.
    The edge and use readings are the node's (`Core/Attained.lean`'s `gradNode`). -/
 import TensorEngine.Core.Gradient
 
@@ -8,9 +8,10 @@ open TensorEngine.Rules
 
 variable {α : Type}
 
-/-- An attained gradient and the premises of the selected path. -/
+/-- An attained gradient and the premises of the selected path: from a loss input or a direct gradient (`grad`). -/
 inductive Reaches (ns : List (Node α)) : String → List α → Prop
   | loss {n : Node α} : n ∈ ns → n.loss = true → Reaches ns n.out []
+  | route {n : Node α} {ps : List α} : n ∈ ns → n.grad = some ps → Reaches ns n.out ps
   | edge {n : Node α} {t : String} {via ps : List α} :
     n ∈ ns → Reaches ns n.out via → (t, some ps) ∈ n.ins.zip n.pass → Reaches ns t (via ++ ps)
 
@@ -35,7 +36,8 @@ theorem attained_sound {ns : List (Node α)} {t : String} {ps : List α}
     split at he
     · cases he
       exact .loss hn (by assumption)
-    · cases he
+    · obtain ⟨ps, hg, rfl⟩ := Option.map_eq_some_iff.mp he
+      exact .route hn hg
   · intro ts ih n hn a ha
     split at ha
     · rename_i via hv

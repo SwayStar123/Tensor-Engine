@@ -815,19 +815,20 @@ def _stated_lean() -> str:
 def draws() -> dict[str, str]:
     """Each kind's own draw at init: "noise" for a draw that is no parameter (a primitive with a
     `Primitive.noise_channel` of its own: a dropout mask), "param" for a parameter whose init is random unless zero
-    (`PARAM_KINDS` without `constant_param`: a matrix applied or a random bias); kinds not listed
+    (`PARAM_KINDS` starting at `Start.DRAW`: a matrix applied or a random bias); kinds not listed
     draw nothing."""
+    from ..defn.term import Start
     from ..primitives import PARAM_KINDS, PRIMITIVES, Primitive
     noisy = {kind for kind, p in PRIMITIVES.items() if type(p).noise_channel is not Primitive.noise_channel}
     return {kind: "noise" if kind in noisy else "param" for kind, p in sorted(PRIMITIVES.items())
-            if kind in noisy or (kind in PARAM_KINDS and not p.constant_param)}
+            if kind in noisy or (kind in PARAM_KINDS and getattr(p, "initial", Start.DRAW) is Start.DRAW)}
 
 
 def _draws_lean() -> str:
     """`draws()` as `drawTable`: what `AbsInt.FOp.src` reads."""
     rows = [f"({json.dumps(kind)}, .{draw})" for kind, draw in draws().items()]
     return "\n".join([_header("the primitives (`claims.obligations.draws`: `Primitive.noise_channel`, `PARAM_KINDS`, "
-                              "`constant_param`)"), "namespace TensorEngine.AbsInt", "",
+                              "`Primitive.initial`)"), "namespace TensorEngine.AbsInt", "",
                       "/-- An op's own draw at init: its parameter's random init part (`param`) or a draw that is no "
                       "parameter\n    (`noise`: a dropout mask). -/",
                       "inductive Draw", "  | param", "  | noise", "",
