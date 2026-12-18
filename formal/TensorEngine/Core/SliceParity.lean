@@ -1,20 +1,23 @@
 /- Slice parity: each node of a valued term (`Core/TermEval`) under flipping the sign of a set of one label's
-   coordinates of one flip target (an op input, or every parameter leaf), the rest fixed: `zero`, `even` (unchanged),
-   `odd` (negated exactly at the flipped coordinates of the label it carries) or `unknown`, by `Interval.Parity`'s
-   calculus (`Core/Parity.lean`). Elementwise nodes follow `parityOps` where every odd operand carries one label; a
-   contraction or reduction keeps a parity along the other labels and, over the carried label, keeps only evenness; a
-   one-operand move keeps an even, zero or unknown parity, and an odd one where it moves no coordinate of the carried
-   label. Along it, two moves keep it: rope's half roll, under a flip closed under it (`pairs`: classes of two, the
-   certificate's `blocks`), and a radix of the flipped label, under a flip of the coordinates whose digit along `dst`
-   lies in a set, which it carries to that digit (the certificate's `regroup`). A node outside `TermEval`'s value
-   semantics (`Valued.nodeOk`) is even where it computes from its operands alone (`ofOperands`) and they are even,
-   else unknown. The certificate's slice carries (`Core/Slices.lean`) are an op's output axes odd under a flip of an
-   input's axis or its parameter along that axis's label (or, regrouped, a digit of it), at init (a parameter that
-   starts at zero is zero under an input's flip). Soundness: `Proofs/Core/SliceParity.lean`, against `TermEval`'s
-   step at the `nodeOk` nodes and any function of the operands' values at the others (`evalWith`). Trusted: the wire
-   (`vt`: the op's term, its inputs' and output's axis labels), that `TermEval`'s step is the op's at the `nodeOk`
-   nodes (torch-differential only on whole `evaluable` terms, `tests/test_lean_differential_term.py`), that the
-   other `ofOperands` nodes compute from their operands, and the parameter's init law (`law`). -/
+   coordinates of one flip target (an op input, every op input, or every parameter leaf), the rest fixed: `zero`,
+   `even` (unchanged), `odd` (negated exactly at the flipped coordinates of the label it carries) or `unknown`, by
+   `Interval.Parity`'s calculus (`Core/Parity.lean`). Elementwise nodes follow `parityOps` where every odd operand
+   carries one label; a contraction or reduction keeps a parity along the other labels and, over the carried label,
+   keeps only evenness; a one-operand move keeps an even, zero or unknown parity, and an odd one where it moves no
+   coordinate of the carried label. Along it, two moves keep it: rope's half roll, under a flip closed under it
+   (`pairs`: the certificate's `blocks`, classes of two), and a radix of the flipped label, under a flip of the
+   coordinates whose digit along `dst` lies in a set, which it carries to that digit (the certificate's `regroup`). A
+   node outside `TermEval`'s value semantics (`Valued.nodeOk`) is even where it computes from its operands alone
+   (`ofOperands`) and they are even, else unknown. The certificate's slice carries (`Core/Slices.lean`) are an op's
+   output axes odd under a flip of an input's axis or its parameter along that axis's label (or, regrouped, a digit of
+   it), its joint carries the same under a flip of every input, at init (a parameter that starts at zero is zero under
+   an input's flip). Soundness: `Proofs/Core/SliceParity.lean`, against `TermEval`'s step at the `nodeOk` nodes and
+   any function of the operands' values at the others (`evalWith`). Trusted: the wire (`vt`: the op's term, its
+   inputs' and output's axis labels), that `TermEval`'s step is the op's at the `nodeOk` nodes (torch-differential
+   only on whole `evaluable` terms, `tests/test_lean_differential_term.py`), that the other `ofOperands` nodes compute
+   from their operands, that a half roll's extent is even (its orbits are then the pairs `blocks` declares; the
+   extent is symbolic on the wire, and rope, the one op that emits one, refuses odd sizes: `Rope.validate_shape`),
+   and the parameter's init law (`law`). -/
 import TensorEngine.Core.Parity
 import TensorEngine.Core.TermEval
 
@@ -22,11 +25,18 @@ namespace TensorEngine.Core.Term
 
 open Interval (Parity parityOps)
 
-/-- A slice-parity question: flip target (op input `some i`, or the parameter leaves) along label `l`, the parameter
-    zero (`pz`), the flip closed under the half roll along `l` (`pairs`), a radix of `l` carried to digit `dst`. -/
+/-- What a flip negates: the parameter leaves, op input `i`, or every op input. -/
+inductive Target where
+  | param
+  | input (i : Nat)
+  | inputs
+  deriving DecidableEq
+
+/-- A slice-parity question: flip target along label `l`, the parameter zero (`pz`), the flip closed under the half
+    roll along `l` (`pairs`), a radix of `l` carried to digit `dst`. -/
 structure Ask where
   pz : Bool
-  tgt : Option Nat
+  tgt : Target
   l : Nat
   pairs : Bool := false
   dst : Option Nat := none
@@ -41,11 +51,12 @@ namespace Valued
 
 variable (t : Valued)
 
-/-- Whether node `n` reads the flip target: op input `i` (`some i`), or a parameter leaf (`none`). -/
-def flipped (tgt : Option Nat) (n : Nat) : Bool :=
+/-- Whether node `n` reads the flip target. -/
+def flipped (tgt : Target) (n : Nat) : Bool :=
   match t.nd n, tgt with
-  | .input j _, some i => j == i
-  | .leaf _, none => t.val n == .param
+  | .input j _, .input i => j == i
+  | .input .., .inputs => true
+  | .leaf _, .param => t.val n == .param
   | _, _ => false
 
 /-- A `co` function's parity where `parityOps` (or `where`'s selection) gives one. -/
@@ -147,27 +158,36 @@ def paramOnce (l : Nat) : Bool :=
     digit along `m` lies in a set. The parameter is zero where it starts so (`pz`: a carry is a fact at init). -/
 def found (xs : List Dims) (param pz : Bool) (m : Nat) : List (Option (Nat × Nat) × Ask) :=
   let first := fun (qs : List Ask) => qs.find? (t.oddAt · m)
-  let both := fun (tgt : Option Nat) (pz : Bool) => first [{ pz, tgt, l := m }, { pz, tgt, l := m, pairs := true }]
-  let own := if param && t.paramOnce m then ((both none false).map (none, ·)).toList else []
+  let both := fun (tgt : Target) (pz : Bool) => first [{ pz, tgt, l := m }, { pz, tgt, l := m, pairs := true }]
+  let own := if param && t.paramOnce m then ((both .param false).map (none, ·)).toList else []
   let ins := xs.zipIdx.filterMap fun (x, i) =>
-    (x.findIdx? (·.2 == m)).bind fun ax => if once x m then (both (some i) pz).map (some (i, ax), ·) else none
+    (x.findIdx? (·.2 == m)).bind fun ax => if once x m then (both (.input i) pz).map (some (i, ax), ·) else none
   let regrouped := xs.zipIdx.flatMap fun (x, i) => x.zipIdx.filterMap fun ((_, l), ax) =>
-    if l != m && once x l then (first [{ pz, tgt := some i, l, dst := some m }]).map (some (i, ax), ·) else none
+    if l != m && once x l then (first [{ pz, tgt := .input i, l, dst := some m }]).map (some (i, ax), ·) else none
   own ++ ins ++ regrouped
 
+/-- Output label `m`'s joint carry: each of two or more inputs' axis labelled once by `m`, where flipping every input
+    along `m` leaves the output odd along `m`. -/
+def jointAt (xs : List Dims) (pz : Bool) (m : Nat) : Option (List (Nat × Nat)) :=
+  if xs.length < 2 || !t.oddAt { pz, tgt := .inputs, l := m } m then none else
+  let srcs := xs.zipIdx.filterMap fun (x, i) => if once x m then (x.findIdx? (·.2 == m)).map (i, ·) else none
+  if srcs.length == xs.length then some srcs else none
+
 /-- An op's slice carries (`Node.carry`), the class sizes of its output axes (`Node.blocks`: 2 where a pair-closed
-    flip made a carry) and the axes a regroup made one of (`Node.regroup`). -/
+    flip made a carry), the axes a regroup made one of (`Node.regroup`) and its joint carries (`Node.joint`). -/
 structure Carries where
   carry : List (Nat × Option (Nat × Nat))
   blocks : List (Nat × Nat)
   regroup : List Nat
+  joint : List (Nat × List (Nat × Nat))
 
-/-- The op's carries: `found` per output axis labelled once. -/
+/-- The op's carries: `found` and `jointAt` per output axis labelled once. -/
 def carries (xs : List Dims) (y : Dims) (param pz : Bool) : Carries :=
   let per := y.zipIdx.map fun ((_, m), k) => (k, if once y m then t.found xs param pz m else [])
   { carry := per.flatMap fun (k, fs) => fs.map fun (e, _) => (k, e),
     blocks := per.filterMap fun (k, fs) => if fs.any (·.2.pairs) then some (k, 2) else none,
-    regroup := per.filterMap fun (k, fs) => if fs.any (·.2.dst.isSome) then some k else none }
+    regroup := per.filterMap fun (k, fs) => if fs.any (·.2.dst.isSome) then some k else none,
+    joint := y.zipIdx.filterMap fun ((_, m), k) => if once y m then (t.jointAt xs pz m).map (k, ·) else none }
 
 end Valued
 

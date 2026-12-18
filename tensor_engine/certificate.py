@@ -148,8 +148,8 @@ def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str
     (`Core/ScalarInit.lean`) and its summed coordinates' input slots (`Core/ScalarSums.lean`); without a term, whether
     its output is exactly zero), its parameter a sign-symmetric draw (`draw`) or of unknown value (`unk`:
     `Core/Product.lean`'s trusted flag) and every coordinate it sums over parameter-indexed, its valued term (`vt`: the
-    core derives its slice carries, `Core/SliceParity.lean`; given ``enc``, its labels' sizes `vd`), its joint carries
-    and its overlap carries."""
+    core derives its slice and joint carries, `Core/SliceParity.lean`; given ``enc``, its labels' sizes `vd`) and its
+    overlap carries."""
     stream = graph.stream_of(op.output).name if solve._in_stream(op) else None
     return {"in": ";".join(token(t.name) for t in op.inputs) or "-",
             "enc": ";".join(token(t.encoding) if t.encoding is not None else "_" for t in op.inputs) or "-",
@@ -161,8 +161,6 @@ def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str
             "unk": "1" if op.param is not None and unknown_value(op) is not None else "0",
             "psum": "1" if op.param is not None and _param_sums(op) else "0",
             **valued_fields(op, enc),
-            "joint": ";".join(f"{k}." + ",".join(f"{i}.{a}" for i, a in srcs)
-                              for k, srcs in measurable.joint_carries(op)) or "-",
             "grp": group(op), "mv": _moves(op), **overlap.fields(op, enc)}
 
 
