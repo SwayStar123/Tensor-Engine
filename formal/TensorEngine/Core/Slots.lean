@@ -1,6 +1,7 @@
 /- Slot algebra of a scalar program. The linear maps include movement and finite sums; products include
    contractions. A scope is one raw slot, or all slots together (not the union of individual oddness). -/
 import TensorEngine.Core.ScalarApi
+import TensorEngine.Core.SlotPolynomial
 
 namespace TensorEngine.Core.Slots
 open Scalar Protocol
@@ -42,6 +43,7 @@ structure Evidence where
   positions : List Nat
   singleton : List Nat
   factors : List Nat
+  predicates : List Nat
   cats : List (Nat × Nat)
   sizes : Array Nat
   counts : Array Nat
@@ -157,10 +159,6 @@ def product (q : Nat) : Bool := match (t.atN q).op with
 def ein (q : Nat) : Bool := match (t.atN q).op with
   | .ein => true
   | _ => false
-def plainNode (n : Node) : Bool := match n.op with
-  | .input .. | .param .. | .copy | .radix | .patch | .cat | .fold | .co "add" => true
-  | _ => false
-
 /-- Axis of a normalized exponential, with identical numerator and summand. -/
 def normalizer (n : Node) : Option Nat :=
   match n with
@@ -267,16 +265,32 @@ def pairs :=
   let s := t.support t.p.nodes
   if t.score then [] else ((t.candidates s).flatMap (t.pairsAt s)).eraseDups
 
-/-- An unchanged input plus an image linear in the parameter and independent of that input. -/
+/-- A direct parameter, its zero-filled linear crop, or a coordinate predicate
+    selecting a table row. Excludes random coefficients, gains and value maps. -/
+def image (j : Nat) :=
+  let w := t.arg j 0
+  match (t.atN j).op with
+  | .param .. => true
+  | .patch | .copy => t.param w
+  | .ein => (t.atN j).args.length == 2 && t.e.predicates.contains w && t.param (t.arg j 1)
+  | _ => false
+
 def adds :=
   let q := t.root
   let i := t.arg q 0
   let j := t.arg q 1
-  t.co q "add" && (t.ls i == t.ls q) && (t.input i).any fun a =>
+  t.co q "add" && (t.ls i == t.ls q) && !t.e.mapped && t.image j && (t.input i).any fun a =>
     t.p.arity == 1 && get (run t.p t.e (· == a) .unknown) j == .fixed &&
     get (run t.p t.e (· == t.p.arity) .unknown) j == .linear
 
-def plain := joint t.p t.e && t.p.nodes.all plainNode
+/-- Only a pointwise sum in the very same coordinates can carry the common
+    slice without a separate transport proof. -/
+def plain :=
+  let q := t.root
+  let i := t.arg q 0
+  let j := t.arg q 1
+  t.co q "add" && t.p.arity == 2 && (t.input i).isSome && (t.input j).isSome &&
+    t.input i != t.input j && t.ls i == t.ls q && t.ls j == t.ls q && joint t.p t.e
 
 /-- Recognize a single parameter action through linear gathers and packing. -/
 def view (q : Nat) : Bool :=
@@ -296,7 +310,7 @@ def matrix :=
     (t.ls w).any (fun l => (t.ls a).contains l && !(t.ls q).contains l) &&
     (t.ls w).any (fun l => !(t.ls a).contains l && (t.ls q).contains l)
 
-def shift := t.co t.root "add" && t.plain
+def shift := t.plain || t.adds
 
 def activation :=
   match t.atN t.root with
@@ -305,8 +319,7 @@ def activation :=
 
 def keepsSign (own : Bool) :=
   let laws := t.e.acts[t.root]?.getD default
-  t.matrix || (t.shift && !own) || (t.activation && laws.2.1 &&
-    (!own || laws.2.2 || laws.1))
+  (!own && (t.matrix || t.shift)) || (t.activation && laws.2.1 && (!own || laws.2.2))
 
 /-- The two certified radial laws require the very same numerator, without centring or groups. -/
 def scalarConst (q : Nat) :=
@@ -363,32 +376,28 @@ def exchange : Action :=
       else .none
     | _, _ => .none
 
-def pointwise :=
-  t.p.nodes.all fun n => match n.op with
-    | .input .. | .co .. | .sharedMul | .stop => true
-    | _ => false
+def occurrences (q dim : Nat) := (t.ls q).filter fun l => t.e.sizes[l]? == some dim
 
 def absorbs (dim : Nat) :=
   let q := t.base t.stripped
   let i := t.arg q 0
   let w := t.arg q 1
-  t.matrix && (t.input i).isSome && dim != 0 &&
-    (t.ls i).any (fun l => t.e.sizes[l]? == some dim && (t.ls w).contains l && !(t.ls q).contains l)
+  t.matrix && t.p.arity == 1 && q == t.stripped && (t.input i).isSome && dim != 0 &&
+    (t.occurrences i dim).length == 1 &&
+    (t.occurrences i dim).any (fun l => (t.ls w).contains l && !(t.ls q).contains l)
 
 structure Reader where
   term : Diagram
   tied : Bool
   pretrained : Bool
   mapped : Bool
-  consumed : Bool
-  peerPair : Bool
 
 def allowed (rs : List Reader) : Bool :=
   match t.exchange with
   | .none => false
   | .same => true
-  | .blocks dim => rs.all fun r => !r.tied && !r.pretrained && !r.mapped && r.term.absorbs dim
-  | .transpose => rs.all fun r => !r.consumed && !r.peerPair && r.term.pointwise
+  | .blocks dim => (t.occurrences t.root dim).length == 1 && rs.all fun r => !r.tied && !r.pretrained && !r.mapped && r.term.absorbs dim
+  | .transpose => rs.isEmpty
 
 end Diagram
 
@@ -402,25 +411,31 @@ def read : Parser Diagram := do
   let positions ← ids
   let singleton ← ids
   let factors ← ids
+  let predicates ← ids
   let cats ← repeatP (Prod.mk <$> nat <*> nat) (← nat)
-  let e ← Evidence.mk mapped ids_ acts.toArray features keys positions singleton factors cats <$>
+  let e ← Evidence.mk mapped ids_ acts.toArray features keys positions singleton factors predicates cats <$>
     (List.toArray <$> ids) <*> (List.toArray <$> ids) <*>
     ids <*> ids <*> ids <*> flag <*> flag
   return diagram p e
 
 def answer : Parser String := do
   let t ← read
-  let readers ← repeatP (Diagram.Reader.mk <$> read <*> flag <*> flag <*> flag <*> flag <*> flag) (← nat)
+  let readers ← repeatP (Diagram.Reader.mk <$> read <*> flag <*> flag <*> flag) (← nat)
   if !(← MonadState.get).isEmpty then throw "trailing slot evidence"
   let slots := (List.range (t.p.arity + 1)).map fun i => match individual t.p t.e i with
     | .linear => "l"
     | .odd => "o"
     | .even => "e"
     | _ => "-"
+  let (gates, pairs) ← if t.p.nodes.all Poly.supported then do
+      let some f := Poly.output t.p | throw "slot polynomial exceeds the exact expansion budget"
+      if !Poly.witnessed f t.p.arity then throw "unwitnessed mixed coefficient in slot polynomial"
+      pure (Poly.gates f t.p.arity, Poly.pairs f t.p.arity)
+    else pure (t.gates, t.pairs)
   let flags := [joint t.p t.e, t.adds, t.score, t.allowed readers, t.plain, t.shift,
     t.keepsSign false, t.keepsSign true, t.activation]
   let numbers := fun (xs : List Nat) => ",".intercalate (xs.map toString)
-  return "|".intercalate [String.join slots, String.join (flags.map ScalarApi.bit), numbers t.gates,
-    ",".intercalate (t.pairs.map fun (a,b) => s!"{a}:{b}"), numbers t.radial]
+  return "|".intercalate [String.join slots, String.join (flags.map ScalarApi.bit), numbers gates,
+    ",".intercalate (pairs.map fun (a,b) => s!"{a}:{b}"), numbers t.radial]
 
 end TensorEngine.Core.Slots

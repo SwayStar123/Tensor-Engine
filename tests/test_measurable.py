@@ -258,7 +258,8 @@ def test_padding_does_not_carry_a_joint_flip_or_an_iid_slice():
     for value in (0., 2.):
         op = graph.spatial_transform(x, f"pad{value}", ("pad", (0, 1), value)).producer
         result = slots.facts(of(op), op)
-        assert result.joint == result.plain == (value == 0.)
+        assert result.joint == (value == 0.)
+        assert not result.plain  # Even a zero-filled move is not a direct coordinate sum.
 
 
 def _spread(graph, factor: int) -> dict:
@@ -433,3 +434,60 @@ def test_mixture_without_a_payload_dimension():
     u = graph.input("u", d, encoding="dense")
     dot = graph.mix(u, v, d, "scalar").producer
     assert set(of(dot).multiplicative_inputs(dot)) == {(0, 1), (1, 0)}
+
+
+def test_gate_values_are_affine_and_their_coefficients_do_not_cancel():
+    from tensor_engine.defn import term
+    graph = Graph()
+    d = graph.dim("d")
+    x, y = (graph.input(name, d, encoding="dense") for name in ("x", "y"))
+    op = graph.mul(x, y, "product").producer
+    ls = term.features((d,))
+    a, b = (term.Input(ls, i) for i in range(2))
+    co = term.co
+    assert slots.read(op, co("mul", co("add", a, b), b)).pairs == ((0, 1),)
+    assert slots.read(op, co("mul", co("sq", a), b)).pairs == ((1, 0),)
+    ab = co("mul", a, b)
+    assert not slots.read(op, co("sub", ab, ab)).pairs
+    gain = graph.gain(x, "gain", (d,)).producer
+    p = term.Param(ls, (("out_dims", 0),))
+    assert not slots.read(gain, co("mul", a, co("sub", p, p))).gates
+
+
+def test_linear_image_alone_does_not_license_slice_or_addend_shortcuts():
+    from tensor_engine.defn import term
+    graph = Graph()
+    d = graph.dim("d")
+    x = graph.input("x", d, encoding="dense")
+    op = graph.bias(x, "bias").producer
+    ls = term.features((d,))
+    a = term.Input(ls, 0)
+    p = term.Param(ls, (("out_dims", 0),))
+    # A shift by a random coefficient times the parameter vanishes at zero but isn't a fixed addend.
+    noise = term.Draw(ls, lambda ctx: None)
+    assert not slots.read(op, term.co("add", a, term.co("mul", noise, p))).adds
+    # Global linearity permits a move; it need not leave each flipped coordinate in place.
+    shifted = term.move(ls, term.Mod(ls[0], ls[0], shift=1), a)
+    assert not slots.read(op, term.co("add", a, shifted)).plain
+
+
+def test_unresolved_polynomial_roles_refuse_instead_of_dropping_factors():
+    from tensor_engine.defn import term
+    g = Graph()
+    d = g.dim("d")
+    x, y = (g.input(name, d, encoding="dense") for name in ("x", "y"))
+    op = g.mul(x, y, "product").producer
+    labels = term.features((d,))
+    a, b = (term.Input(labels, i) for i in range(2))
+    clean = term.co("mul", a, b)
+    assert slots.read(op, clean).pairs == ((0, 1), (1, 0))
+    # A true mixed coefficient hidden at every witness corner must not look independent.
+    expression = clean
+    for root in (1, -1, 2):
+        expression = term.co("mul", expression, term.co("sub", b, term.Const((), root)))
+    with pytest.raises(core.CoreError, match="unwitnessed mixed coefficient"):
+        slots.read(op, expression)
+    for _ in range(6):
+        clean = term.co("sq", clean)
+    with pytest.raises(core.CoreError, match="exact expansion budget"):
+        slots.read(op, clean)

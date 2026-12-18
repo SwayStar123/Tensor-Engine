@@ -685,8 +685,11 @@ def readout_coherence(readouts: dict[str, tuple[str, ...]]) -> tuple[Stated, ...
     out = []
     if covered:
         out.append(Stated(READOUT_COHERENCE, condition + ". For the first step on one sample at one position (which "
-                          "the exponents do not record), one use per matrix, every op and update on dx's path keeps "
-                          "each term's sign, so it is assumed at every base constant. Proved at every depth for the "
+                          "the exponents do not record), one use per matrix, assume the path decomposes into "
+                          "same-vector Gram actions, additive increments and paired monotone slopes, with "
+                          "one-signed inputs to own-update products. These local contributions are nonnegative; "
+                          "their composition and nonvanishing at every base constant are assumptions. "
+                          "Proved at every depth for the "
                           "bias-free MLP with a scalar readout under Soundness.Hyp (claims.SOUNDNESS_STAGE1). Checked "
                           "numerically at the derived exponents over a small grid of init and step constants, k = 2 "
                           "and 3, SGD and Adam, two seeds, for relu, bounded_decay, hardsigmoid, relu6, sqrt_softplus, "

@@ -25,6 +25,7 @@ import TensorEngine.Proofs.Core.Selection
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
 import TensorEngine.Proofs.Core.Shift
+import TensorEngine.Proofs.Core.SlotPolynomial
 import TensorEngine.Proofs.Core.Slots
 import TensorEngine.Proofs.Core.Solver
 import TensorEngine.Proofs.Core.StepBound
@@ -66,6 +67,14 @@ namespace TensorEngine.Core
 #print axioms Scalar.facts_sound
 #print axioms Scalar.Sample.jet_sound
 #print axioms Scalar.Sample.still_sound
+#print axioms Slots.Diagram.shift_sound
+#print axioms Slots.Diagram.absorbs_sound
+#print axioms Slots.Poly.output_sound
+#print axioms Slots.Poly.moves_sound
+#print axioms Slots.Poly.pairs_iff
+#print axioms Slots.Poly.gates_iff
+#print axioms Slots.Poly.affine_value
+#print axioms Slots.Poly.collect_distinct
 #print axioms Slots.individual_sound
 #print axioms Slots.joint_sound
 #print axioms Slots.D.flip

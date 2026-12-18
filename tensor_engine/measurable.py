@@ -234,9 +234,11 @@ def _sliced(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool
         return {}
     algebra = slot_facts(prim, op)
     odd = set(algebra.odd)
+    # At zero the certified parameter image drops out, leaving the input unchanged.
+    direct = algebra.shift if w is None else algebra.plain
     nonzero = [i for i, s in enumerate(ins) if s is not None] + ([PARAM] if w is not None else [])
     single = len(nonzero) - (w is not None and not varies) == 1
-    keeps = single and (algebra.plain or prim.scalar_function(op) is not None)
+    keeps = single and (direct or prim.scalar_function(op) is not None)
     equivariant = prim.sign_equivariant(op)
 
     def level(alike, slot, axis):   # an input slice's alike level at the output
@@ -251,7 +253,7 @@ def _sliced(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool
         for flip in flips:
             readers = [i for i in nonzero if (w.get(flip) is not None if i == PARAM else
                                               atoms[i] is None or flip in atoms[i])]
-            if not readers or (readers != nonzero if algebra.plain else len(readers) != 1 or readers[0] not in odd):
+            if not readers or (readers != nonzero if direct else len(readers) != 1 or readers[0] not in odd):
                 continue
             carried = None
             for slot in readers:

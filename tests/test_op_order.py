@@ -108,7 +108,12 @@ def pair(combine, swap=False, coupled=False, relu=False):
         {"mul": lambda: g.mul(a, b, "m"), "add": lambda: g.add(a, b, "m"), "concat": lambda: joined("m"),
          "lerp": lambda: g.lerp(a, b, "m", "t")}[combine](), k, "R")
     if coupled:
-        y = g.add(y, g.linear(joined("sum") if coupled == "concat" else g.add(a, b, "sum"), k, "S"), "y")
+        other = g.linear(joined("sum") if coupled == "concat" else g.add(a, b, "sum"), k, "S")
+        if coupled == "mixed":
+            y = g.add(y, other, "y")
+        else:
+            # Positive controls need separate losses: only the score transposes under the exchange.
+            g.loss(other, CROSS_ENTROPY)
     g.loss(y, CROSS_ENTROPY)
     return g
 
@@ -601,3 +606,24 @@ def test_an_automorphism_maps_each_tied_weights_initialising_use(swapped):
         g.tensors[t.name] = t
     assert g.params["P"].init_use.inputs[0] is ids and (g.params["Q"].init_use.inputs[0] is x) is swapped
     assert (g.automorphism({"P": "Q", "Q": "P"}) is None) is swapped
+
+
+def test_transpose_does_not_commute_with_an_untransposed_summand():
+    graph = pair("contract", coupled="mixed")
+    q, k = torch.tensor([1, 2]), torch.tensor([3, 5])
+    bias = torch.tensor([0, 20])
+    score = torch.outer(q, k)
+    assert (score + bias).flatten().sort().values.tolist() == [3, 6, 25, 30]
+    assert (score.T + bias).flatten().sort().values.tolist() == [3, 5, 26, 30]
+    assert graph.automorphism({"U": "W", "W": "U"}) is None
+
+
+def test_joined_axis_must_be_the_one_the_readout_contracts():
+    g = Graph()
+    d, k = g.dim("half", width=1), g.dim("joined", width=1)
+    x = g.input("x", g.dim("in"), encoding="dense")
+    u, w = (g.linear(x, (d, k), name) for name in ("U", "W"))
+    joined = g.concat([u, w], (k, k), "joined")
+    z = g.linear(joined, g.dim("out"), "read", over=(k,))
+    g.loss(g.slice(z, (d, z.dims[-1]), "left", select={0: (0, 0.5)}))
+    assert g.automorphism({"U": "W", "W": "U"}) is None

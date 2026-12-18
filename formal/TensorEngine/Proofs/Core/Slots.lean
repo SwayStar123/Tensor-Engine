@@ -477,24 +477,57 @@ theorem score_sound {i : Nat} (h : t.score = true) (hi : i < t.p.arity)
   rw [beq_iff_eq.mp linear] at hh
   exact hh
 
-theorem plain_sound (h : t.plain = true) (exec : Executes R t.p t.e (fun _ => true) f) :
-    (∀ n ∈ t.p.nodes, plainNode n = true) ∧ ∀ x, f (-x) = -f x :=
-  ⟨List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).2, joint_sound exec (Bool.and_eq_true_iff.mp h).1⟩
+/-- The pointwise kernel contract, with a different value per operand and coordinate.
+    A joint flip acts on *one* coordinate at a time; a zero sibling is an exact identity,
+    not merely a second-moment or global parity fact. -/
+theorem plain_sound (h : t.plain = true) :
+    let i := t.arg t.root 0
+    let j := t.arg t.root 1
+    t.co t.root "add" = true ∧ t.p.arity = 2 ∧
+    (t.input i).isSome = true ∧ (t.input j).isSome = true ∧ t.input i ≠ t.input j ∧
+    t.ls i = t.ls t.root ∧ t.ls j = t.ls t.root ∧
+    ∀ x y : ℝ, ∀ hit : Bool,
+      (if hit then -x else x) + (if hit then -y else y) = (if hit then -(x+y) else x+y) ∧
+      x + 0 = x ∧ 0 + y = y := by
+  simp only [plain, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨op,n⟩,i⟩,j⟩,ne⟩,li⟩,lj⟩,_⟩ := h
+  refine ⟨op,n,i,j,ne,li,lj,?_⟩
+  intro x y hit
+  cases hit <;> simp [add_comm]
 
-/-- At parameter zero the added image is zero. The first premise on addition is coordinatewise,
-    including any broadcast or selection already performed by the right operand. -/
-theorem adds_sound {v : Nat → X → A} (h : t.adds = true)
-    (laws : Laws R t.p t.e (· == t.p.arity) 0 v)
-    (add : t.co t.root "add" = true → ∀ x, v t.root x =
-      v (t.arg t.root 0) x + v (t.arg t.root 1) x) :
-    v t.root 0 = v (t.arg t.root 0) 0 := by
+/-- At every input and parameter, not only at parameter zero. The first law evaluates
+    the DAG with the input varying and each choice of weight fixed; the second varies
+    raw storage at input zero. The same linear map works for *all* inputs. -/
+theorem adds_sound {v : Nat → A → X → A} (h : t.adds = true)
+    (xs : ∀ i, t.input (t.arg t.root 0) = some i → ∀ w,
+      Laws R t.p t.e (· == i) 0 (fun k x => v k x w))
+    (ws : Laws R t.p t.e (· == t.p.arity) 0 (fun k w => v k 0 w))
+    (port : ∀ i, t.input (t.arg t.root 0) = some i → ∀ x w, v (t.arg t.root 0) x w = x)
+    (add : t.co t.root "add" = true → ∀ x w, v t.root x w =
+      v (t.arg t.root 0) x w + v (t.arg t.root 1) x w) :
+    t.image (t.arg t.root 1) = true ∧
+    ∃ L : X →ₗ[R] A, (∀ x w, v t.root x w = x + L w) ∧ (∀ x, v t.root x 0 = x) := by
   simp only [adds, Bool.and_eq_true, Option.any_eq_true, beq_iff_eq] at h
-  obtain ⟨⟨hc,_⟩, _, _, _, linear⟩ := h
-  have hh := (sweep_sound (R := R) (d := .unknown) (s := (0 : X → A)) trivial laws).2 (t.arg t.root 1)
-  unfold run at linear
+  obtain ⟨⟨⟨⟨hc,_⟩,_⟩,image⟩, i, hi, ⟨_, fixed⟩, linear⟩ := h
+  have hh := (sweep_sound (R := R) (d := .unknown) (s := (0 : X → A)) trivial ws).2 (t.arg t.root 1)
+  unfold run at linear fixed
   rw [linear] at hh
   obtain ⟨L, he⟩ := hh
-  rw [add hc, he, map_zero, add_zero]
+  have decomposed (x : A) (w : X) : v t.root x w = x + L w := by
+    have hu := (sweep_sound (R := R) (d := .unknown) (s := (0 : A → A)) trivial (xs i hi w)).2 (t.arg t.root 1)
+    rw [fixed] at hu
+    rw [add hc, port i hi]
+    exact congrArg (x + ·) ((hu x 0).trans (he w))
+  exact ⟨image,L,decomposed,fun x => by simp [decomposed]⟩
+
+theorem shift_sound (h : t.shift = true) :
+    t.co t.root "add" = true ∧ (t.plain = true ∨ t.adds = true) := by
+  have cases := Bool.or_eq_true_iff.mp h
+  refine ⟨?_, cases⟩
+  rcases cases with direct | added
+  · exact (plain_sound direct).1
+  · simp only [adds, Bool.and_eq_true] at added
+    exact added.1.1.1.1
 
 theorem normalized_sound {n axis} (h : t.normalizer n = some axis) :
     ∃ i j localOnly single groups nonempty, n = ⟨.co "div", [i,j]⟩ ∧ t.co i "exp" = true ∧
@@ -559,11 +592,12 @@ inductive Symmetry (t : Diagram) (rs : List Reader) : Action → Prop
       t.ls (t.arg t.root 0) = t.ls (t.arg t.root 1) →
       (∀ a b : ℝ, a*b = b*a ∧ a+b = b+a) → Symmetry t rs .same
   | transpose : t.score = true → t.symmetricCounts = true →
-      (∀ r ∈ rs, r.consumed = false ∧ r.peerPair = false ∧ r.term.pointwise = true) →
+      rs = [] →
       (∀ n m : Nat, ∀ q k : Fin n → Fin m → ℝ, ∀ i j,
         (∑ d, q i d * k j d) = ∑ d, k j d * q i d) → Symmetry t rs .transpose
   | blocks {dim} : (t.atN t.root).op = .cat → t.e.inputShapes.eraseDups.length = 1 →
       (t.atN t.root).args.map t.input = (List.range t.p.arity).map some →
+      (t.occurrences t.root dim).length = 1 →
       (∀ r ∈ rs, r.tied = false ∧ r.pretrained = false ∧ r.mapped = false ∧ r.term.absorbs dim = true) →
       (∀ x y : List (List ℝ), x.Perm y → x.flatten.Perm y.flatten) →
       (∀ n : Nat, ∀ σ : Equiv.Perm (Fin n), ∀ W x : Fin n → ℝ,
@@ -593,12 +627,29 @@ theorem exchange_sound {rs} (h : t.allowed rs = true) : Symmetry t rs t.exchange
     · rename_i b
       subst action
       simp only [Bool.and_eq_true, beq_iff_eq] at b
-      exact .blocks op b.1.2 b.2 (by simpa [and_assoc] using h) (fun _ _ hp => hp.flatten)
+      obtain ⟨once, readers⟩ := Bool.and_eq_true_iff.mp h
+      exact .blocks op b.1.2 b.2 (beq_iff_eq.mp once) (by simpa [and_assoc] using readers) (fun _ _ hp => hp.flatten)
         (fun _ σ W x => Equiv.sum_comp σ fun i => W i * x i)
     · subst action
       contradiction
   · subst action
     contradiction
+
+/-- A reachable joined dimension has only one occurrence, and that very occurrence
+    is in the weight but absent at the output. No reindexing between the join and the dot. -/
+theorem absorbs_sound {dim} (h : t.absorbs dim = true) :
+    let i := t.arg t.stripped 0
+    let w := t.arg t.stripped 1
+    (t.input i).isSome = true ∧
+    ∃ l, t.occurrences i dim = [l] ∧ l ∈ t.ls w ∧ l ∉ t.ls t.stripped := by
+  simp only [absorbs, Bool.and_eq_true, beq_iff_eq, List.any_eq_true, List.contains_iff_mem] at h
+  obtain ⟨⟨⟨⟨⟨⟨_,_⟩,eq⟩,inp⟩,_⟩,one⟩, l, mem, hw, ho⟩ := h
+  have single : t.occurrences (t.arg (t.base t.stripped) 0) dim = [l] := by
+    obtain ⟨x,hx⟩ := List.length_eq_one_iff.mp one
+    rw [hx] at mem ⊢
+    simp_all
+  rw [eq] at inp hw ho single
+  exact ⟨inp,l,single,hw,by simpa using ho⟩
 
 /-- A direct matrix action propagates the component along the readout by W Wᵀ. The
     own-update term of W is checked on its *input* by the propagation reader. -/
@@ -613,48 +664,52 @@ theorem gram_nonnegative {n m : Nat} (W : Fin n → Fin m → ℝ) (x : Fin n �
   simp_rw [← mul_assoc, ← Finset.sum_mul]
   simpa [y, mul_comm] using mul_self_nonneg (∑ i, W i j * x i)
 
-/-- The registry's scalar laws, not a premise that coherence holds. -/
+/-- Monotonicity in the activation registry includes decreasing functions. -/
 def Registry (t : Diagram) (φ : ℝ → ℝ) :=
   let laws := t.e.acts[t.root]?.getD default
-  (laws.1 = true → ∀ x, φ (-x) = -φ x) ∧ (laws.2.1 = true → Monotone φ) ∧
+  (laws.2.1 = true → Monotone φ ∨ Antitone φ) ∧
   (laws.2.2 = true → (∀ x, 0 ≤ φ x) ∨ (∀ x, φ x ≤ 0))
 
-/-- The nonnegative component of each local action. For an own update the readout
-    assumption pairs same-side inputs of an odd increasing map; one-signed maps
-    need no pairing. This is a sign, not an attainment or distribution theorem. -/
+def slopeTerm (φ : ℝ → ℝ) (x y : ℝ) := (φ y - φ x) * (y - x)
+
+/-- A local sign reading, exactly as scoped by readout_coherence. Matrix and
+    shift propagation do not prove an own term. A scalar own term has no
+    same-side restriction: the two arguments can be on opposite sides of zero. -/
 inductive Positive (t : Diagram) (φ : ℝ → ℝ) (own : Bool) : Prop
-  | matrix (q i w : Nat) : q = t.base t.stripped → t.ein q = true → t.param w = true → t.arg q 1 = w →
-      t.arg q 0 = i → (t.input (t.base i)).isSome = true → t.e.mapped = false →
+  | matrix : t.matrix = true → own = false →
       (∀ n m : Nat, ∀ W : Fin n → Fin m → ℝ, ∀ x : Fin n → ℝ,
         0 ≤ ∑ a, x a * ∑ j, W a j * ∑ k, W k j * x k) → Positive t φ own
   | shift : t.co t.root "add" = true → own = false →
-      (∀ x y c : ℝ, x ≤ y → x+c ≤ y+c) → Positive t φ own
-  | image : t.activation = true → Monotone φ →
-      (own = true → ∀ x y, (0 ≤ x ∧ 0 ≤ y) ∨ (x ≤ 0 ∧ y ≤ 0) → 0 ≤ φ x * φ y) → Positive t φ own
+      (∀ x y c : ℝ, (y+c) - (x+c) = y-x) → Positive t φ own
+  | image : t.activation = true →
+      (∀ a b c d, 0 ≤ slopeTerm φ a b * slopeTerm φ c d) →
+      (own = true → ∀ x y, 0 ≤ φ x * φ y) → Positive t φ own
 
 theorem keepsSign_sound {own φ} (reg : t.Registry φ) (h : t.keepsSign own = true) :
     Positive t φ own := by
   simp only [keepsSign, Bool.or_eq_true, Bool.and_eq_true] at h
-  rcases h with (mat | ⟨shift, no⟩) | ⟨⟨act, mono⟩, side⟩
-  · simp only [matrix, Bool.and_eq_true] at mat
-    obtain ⟨⟨⟨⟨⟨⟨hm, prod⟩,_⟩,param⟩,inp⟩,_⟩,_⟩ := mat
-    exact .matrix _ _ _ rfl prod param rfl rfl inp (by simpa using hm) (fun _ _ => gram_nonnegative)
-  · exact .shift (Bool.and_eq_true_iff.mp shift).1 (by simpa using no)
-      (fun _ _ c he => add_le_add_left he c)
-  · have le := reg.2.1 mono
-    refine .image act le ?_
-    intro yes x y xy
-    rcases side with (no | signed) | odd
-    · simp [yes] at no
-    · rcases reg.2.2 signed with pos | neg
+  rcases h with ⟨no, mat | shift⟩ | ⟨⟨act, mono⟩, side⟩
+  · exact .matrix mat (by simpa using no) (fun _ _ => gram_nonnegative)
+  · exact .shift (shift_sound shift).1 (by simpa using no) (fun x y c => add_sub_add_right_eq_sub y x c)
+  · refine .image act ?_ ?_
+    · intro a b c d
+      rcases reg.1 mono with inc | dec
+      · have pos (x y : ℝ) : 0 ≤ slopeTerm φ x y := by
+          rcases le_total x y with h | h
+          · exact mul_nonneg (sub_nonneg.mpr (inc h)) (sub_nonneg.mpr h)
+          · exact mul_nonneg_of_nonpos_of_nonpos (sub_nonpos.mpr (inc h)) (sub_nonpos.mpr h)
+        exact mul_nonneg (pos a b) (pos c d)
+      · have neg (x y : ℝ) : slopeTerm φ x y ≤ 0 := by
+          rcases le_total x y with h | h
+          · exact mul_nonpos_of_nonpos_of_nonneg (sub_nonpos.mpr (dec h)) (sub_nonneg.mpr h)
+          · exact mul_nonpos_of_nonneg_of_nonpos (sub_nonneg.mpr (dec h)) (sub_nonpos.mpr h)
+        exact mul_nonneg_of_nonpos_of_nonpos (neg a b) (neg c d)
+    · intro yes x y
+      rcases side with no | signed
+      · simp [yes] at no
+      rcases reg.2 signed with pos | neg
       · exact mul_nonneg (pos x) (pos y)
       · exact mul_nonneg_of_nonpos_of_nonpos (neg x) (neg y)
-    · have h0 := reg.1 odd 0
-      rw [neg_zero] at h0
-      have z : φ 0 = 0 := eq_zero_of_neg_eq h0.symm
-      rcases xy with ⟨hx,hy⟩ | ⟨hx,hy⟩
-      · exact mul_nonneg (z ▸ le hx) (z ▸ le hy)
-      · exact mul_nonneg_of_nonpos_of_nonpos (z ▸ le hx) (z ▸ le hy)
 
 end Diagram
 end TensorEngine.Core.Slots
@@ -674,3 +729,5 @@ end TensorEngine.Core.Slots
 #print axioms TensorEngine.Core.Slots.Diagram.radial_sound
 #print axioms TensorEngine.Core.Slots.Diagram.exchange_sound
 #print axioms TensorEngine.Core.Slots.Diagram.keepsSign_sound
+#print axioms TensorEngine.Core.Slots.Diagram.shift_sound
+#print axioms TensorEngine.Core.Slots.Diagram.absorbs_sound

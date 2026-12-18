@@ -1609,10 +1609,9 @@ class Primitive:
         return defn is not None and bounds.noncancelling(op, defn.out)
 
     def coherence_sign(self, op: Op, own: bool) -> str | None:
-        """Why this op can flip the sign of a change's terms along a readout's init weight, so that its coherence
-        coefficient cancels at particular base constants (`assumptions.readout_coherence`); None: it keeps every
-        term's sign at every constant. ``own``: a trained matrix other than the readout reads the output, so its own
-        update reads x . x' (`provenance.coherent_readouts`)."""
+        """None licenses only the local readout terms in assumption readout_coherence: a same-vector
+        Gram action, an additive increment, or paired scalar slopes; own additionally requires that
+        arbitrary pairs of output values have nonnegative product. Not a proof of attainment."""
         return slot_algebra.coherence(self, op, own)
 
     def equivariant_at(self, op: Op, axis: str) -> bool:

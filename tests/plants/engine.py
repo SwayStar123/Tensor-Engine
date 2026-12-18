@@ -860,7 +860,7 @@ def _missing_slots():
 
 PRIMITIVE_CHECKS = {
     "tensor_engine.primitives.base:Primitive.coherence_sign": Plant(
-        lambda: _activation_sign("gelu"), lambda: _activation_sign("tanh"), core=True),
+        lambda: _activation_sign("tanh"), lambda: _activation_sign("relu"), core=True),
     "tensor_engine.primitives.base:Primitive.bilinear_score": Plant(
         _missing_slots, lambda: of(_linear_op()).bilinear_score(_linear_op()), raises=core.CoreError, core=True),
     "tensor_engine.defn.structure:support": (

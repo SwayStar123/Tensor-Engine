@@ -72,6 +72,7 @@ def _wire(op, out, dims):
             for sort in (term.FEATURE, term.KEY, term.POSITION)]
     single = _list(i for l, i in labels.items() if getattr(l.extent, "extent", l.extent) == 1)
     factors = _list(i for i, t in enumerate(nodes) if isinstance(t, term.Fac))
+    predicates = _list(i for i, t in enumerate(nodes) if isinstance(t, term.Pred))
     cats = _list(f"{i} {labels[t.ix.out]}" for i, t in enumerate(nodes)
                  if isinstance(t, term.Move) and isinstance(t.ix, term.Cat))
     counts, shapes = {}, {}
@@ -87,7 +88,7 @@ def _wire(op, out, dims):
             laws.append("1")
         else:
             laws.append("0")
-    return " ".join([wire, str(int(op.value_mapped)), _list(ids), acts, *axes, single, factors, cats, sizes, named,
+    return " ".join([wire, str(int(op.value_mapped)), _list(ids), acts, *axes, single, factors, predicates, cats, sizes, named,
                      bounded, own, inputs, *laws])
 
 
@@ -125,14 +126,13 @@ def coherence(prim, op, own):
         fn = term_for(prim, op).out.fn.partition("@")[0]
         if not result.keeps:
             return f"{fn} is not monotone"
-        return f"{fn} feeds a trained matrix and is neither odd nor of one sign"
+        return f"{fn} feeds a trained matrix and can change sign"
     return f"{prim.kind} has no sign rule"
 
 
 def permits(graph, op):
     """Encode all direct readers, with the same dimension numbering as the producer."""
     from ..primitives import of
-    from ..primitives.base import key_axis
     if not core.available():
         return False
     dims, readers = {}, []
@@ -140,7 +140,6 @@ def permits(graph, op):
     if definition is None:
         return False
     wire = _wire(op, definition.out, dims)
-    consumed = {id(x) for r in graph.ops for x in r.inputs}
     for r in graph.ops:
         if op.output not in r.inputs:
             continue
@@ -149,8 +148,7 @@ def permits(graph, op):
             return False
         p = r.param
         properties = (p is not None and p.tied, p is not None and p.pretrained is not None,
-                      "parameter_map" in r.attrs, id(r.output) in consumed,
-                      any(key_axis(x) is not False for x in r.inputs if x is not op.output))
+                      "parameter_map" in r.attrs)
         body = _wire(r, decl.out, dims)
         readers.append(" ".join([body, *(str(int(b)) for b in properties)]))
     return _reply(f"slots {wire} {_list(readers)}").swap
