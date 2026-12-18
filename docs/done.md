@@ -3058,3 +3058,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   bundled structure (`bundle@<head>`), instance arguments (`inhabited`) and data types (`Measure`, `MeasurableSpace`)
   as non-hypotheses, and fails the dump when it runs out of fuel; a `Serves` side must be one the claim's credit rows
   cover. Ledger 12,595 → 12,110.
+- **O36 unused declared premises, part 1** (2026-12-18): `newton_schulz_band` no longer rests on a flat spectrum;
+  `convex_mean_plus_noise` (spread pooling), `route_normalizer` (eps in the denominator), `select_backward_scatter`
+  (repeated selection, r fixed) and `dual_step` (blockwise) now prove the side their reading needs under a tagged
+  premise; model-gap dispositions for three premises. Ledger 12,110 → 12,097.

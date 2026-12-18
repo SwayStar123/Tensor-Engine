@@ -554,9 +554,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
        `handoff/hypothesis_tagging.md`) and delete it. `side_premises` unions a side's premises over all its credit
        rows; check per row. Walker: the fuel test pins `statementOpen` only, not `conclusionHeads`, and the two
        walkers count fuel differently; `check_hypotheses` and the plants module docstrings predate `bundle@`.
-    6. The 18 declared premises no theorem uses: 7 theorems weaker than the reading needs (strengthen), 9 premises
-       of the rule reading the claim rather than of the claim (move to the rule), 1 stale (`newton_schulz_band`'s
-       flat spectrum, delete), 2 unclassified; after the gate.
+    6. The 18 declared premises no theorem uses. Landed: `newton_schulz_band`'s flat spectrum dropped; four theorems
+       strengthened to use theirs (`convex_mean_plus_noise`, `route_normalizer`, `select_backward_scatter`,
+       `dual_step`); three model gaps disposed; `weighted_sum_orthogonal` uses "orthogonal mixed terms". Open: the 9
+       premises of the reading rule move with per-read rests (step 5); "stream-gradient independence" is now unused
+       by `weighted_sum_orthogonal`; `dual_step`'s "max over independent blocks" is unmodelled for tied uses.
   - **O37 Verification by the train.** Landed (2026-12-13): per-input stamps (disk_cache entries hold the
     files their build read; the quad table and seed designs already were), `tools/land.py` (a merge train: one full run,
     a reproduced failure blamed on its branch by a prefix scan; no per-branch full run). Open: `Generated/` stays committed (the verified core compiles
