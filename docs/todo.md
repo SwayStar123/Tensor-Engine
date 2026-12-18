@@ -1000,6 +1000,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       contraction and norm premises; 25 of the 27 grid golden shards state it. Recorded: batch statistics on the
       norms' downstream readers, a linear's forward premises on the embedding upstream. Next: log them per row.
     `upstream_stated` premises go by their own reach, outside the closure.
+  - **O40 Exact fixed point of cycling built shares (2026-12-18).** `moe_block(shared_act=None, fixed_top=True,
+    layers=2)`, Adam / nGPT: the held run's shares cycle (gate <-> router, period 3) and are read at the whole change
+    built, stated. Routers fixed, the gate/up shares map per ray as min((rho_n - rho_g)/2 - x, -x, 0), fixed point
+    min(1, granularity^-1/4 n^1/4); a joint one is open. Search: per cone region where every share is one power law,
+    measure the affine map by perturbing each use (one evaluation each), solve x = A x + b in rationals, accept only on
+    exact re-evaluation; else today's read ("none found"). Then grid the graph (findings_log 2026-12-18).
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5.
