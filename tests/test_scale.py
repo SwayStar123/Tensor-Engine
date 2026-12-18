@@ -99,3 +99,23 @@ def test_a_zero_coefficient_has_an_exact_zero_series_at_any_power():
     for power in (None, Mono.of(width=1)):
         op = g.scale(x, power, base_factor=0.0).producer
         assert of(op).jet(op, [Jet.source()]) == Jet.constant(0)
+
+
+def test_affine_lineage_follows_the_slot_multiplied_in_the_term(monkeypatch):
+    from tensor_engine import affine_lineage
+    from tensor_engine.defn import pointwise, term
+
+    g = Graph()
+    d = g.dim("d")
+    a, b = (g.input(name, d, encoding="dense") for name in ("a", "b"))
+    y = g.mul(a, b)
+    op = y.producer
+    op.attrs.update(factor=Mono.of(width=-1), base_factor=2.0)
+
+    def definition(self, op):
+        _, x = pointwise.inputs(op)
+        return term.Defn(term.co("mul", term.Fac(), x), lambda xs, w, ctx: ctx.factor(op) * xs[1])
+
+    monkeypatch.setattr(type(of(op)), "defn", definition)
+    [(source, coeff)] = affine_lineage.terms(y, lambda t: False).items()
+    assert source.source is b and source.power == op.factor and coeff == op.attrs["base_factor"]

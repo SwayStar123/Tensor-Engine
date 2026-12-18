@@ -1693,7 +1693,7 @@ def test_without_the_core_a_relu_stays_kinked(monkeypatch):
     g = Graph()
     x = g.input("x", g.dim("d"), encoding="dense")
     op = g.act(x, "relu").producer
-    scale = g.scale(x, ONE).producer
+    scale = g.scale(op.output, ONE).producer
     monkeypatch.setattr(core, "_LIB", None)
     assert primitives.of(op).kinked(op)
     assert x.name in onset._singular_kinks(g)
