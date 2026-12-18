@@ -66,8 +66,8 @@ ATTENTION_SCORE_SCALE_MOMENT = Claim(
 (""" + PROBABILITY + """
   (T n m d : ℕ) (Wq Wk : Ω → Fin n → Fin d → ℝ) (Wv : Ω → Fin m → Fin d → ℝ) (σq σk σv : ℝ) (j : Fin m)
   (h : Fin T → Fin d → ℝ) (c : ℝ) (s0 : Fin T → ℝ) (t0 : Fin T),
-  ∀ (hp_gaussian_score_moment_regime : IndepFun Wq Wk)
-    (hp_gaussian_score_moment_regime : IndepFun Wv (fun ω => (Wq ω, Wk ω))),
+  ∀ (hp_gaussian_score_moment_regime : IndepFun Wq Wk volume)
+    (hp_gaussian_score_moment_regime : IndepFun Wv (fun ω => (Wq ω, Wk ω)) volume),
   ∀ (hr_memlp_two : ∀ i a, MemLp (fun ω => Wq ω i a) 2 volume)
     (hr_memlp_two : ∀ i a, MemLp (fun ω => Wk ω i a) 2 volume),
   ∀ (hr_memlp_two : ∀ a, MemLp (fun ω => Wv ω j a) 2 volume),
