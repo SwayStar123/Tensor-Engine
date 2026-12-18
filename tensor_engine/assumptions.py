@@ -2038,6 +2038,12 @@ HEAD_AVERAGED_SCORES = Stated(
     "= 2. These results hold at fixed positions S, d and T, on frozen tokens of Gram C, under canonical-rate SGD with "
     "Lipschitz loss derivatives.")
 
+GAUSSIAN_COORDINATES = Stated(
+    "Gaussian coordinates",
+    "The first-step constants read the coordinates of forward tensors and backward signals as independent centred "
+    "Gaussians at their predicted (positive) second moments (`step_constants` assumption (1)): the width limit at "
+    "init, not proved for the executed tensors.")
+
 FIRST_STEP_COHERENCE_RATIOS = Stated(
     "first-step coherence ratios",
     "The function-space coherence factors read ratios of random quadratic forms (gamma^2 / w, the Wishart anisotropy) "

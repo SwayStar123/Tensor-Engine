@@ -66,8 +66,8 @@ import numpy as np
 from scipy.special import gammaln
 
 from . import constants
-from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, SUMMED_LOSS_COTANGENTS,
-                          TARGET_MEAN_INDEPENDENCE, USE_TRACE_ROUNDING, DataLaw, SpectralProbe, Stated)
+from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, GAUSSIAN_COORDINATES,
+                          SUMMED_LOSS_COTANGENTS, TARGET_MEAN_INDEPENDENCE, USE_TRACE_ROUNDING, DataLaw, SpectralProbe, Stated)
 from . import init_law, measurable
 from .along import INDEPENDENT, Along, structured
 from .exponents import Mono
@@ -1642,7 +1642,8 @@ class StepConstants:
         betas = Stated("first-step betas",
                        f"base betas={self.betas}, rendered per group by its clock rules; a momentum filter's first "
                        "step reads them")
-        return self.data.statements() + self.rules_stated + ratios + inputs + probes + self.init_stated + (betas,)
+        return ((GAUSSIAN_COORDINATES,) + self.data.statements() + self.rules_stated + ratios + inputs + probes
+                + self.init_stated + (betas,))
 
     def _selected(self, names):
         return [p for key, p in self.params.items() if names is None or key[0] in names]

@@ -56,7 +56,7 @@ BLOCK_SOFTMAX_WEIGHTS = Claim(
     lean_identity=f"""
 (∀ (n : ℕ) (z : Fin n → ℝ) (k : Fin n), 0 < {_P} ∧ {_P} ≤ 1) ∧
   (∀ (n : ℕ) (z : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n), ∑ k, {_P} = 1) ∧
-  (∀ (n : ℕ) (c : ℝ) (_k : Fin n), Real.exp c / ∑ _j : Fin n, Real.exp c = 1 / (n : ℝ)) ∧
+  (∀ (n : ℕ) (c : ℝ) (hr_at_least_one_term : Fin n), Real.exp c / ∑ _j : Fin n, Real.exp c = 1 / (n : ℝ)) ∧
   ∀ (n : ℕ) (z : Fin n → ℝ) (M : ℝ), (∀ j k, z j - z k ≤ 2 * M) → ∀ k,
     Real.exp (-(2 * M)) / (n : ℝ) ≤ {_P} ∧ {_P} ≤ Real.exp (2 * M) / (n : ℝ)
 """,
@@ -127,7 +127,7 @@ CONVEX_MEAN_PLUS_NOISE = Claim(
   (n : ℕ) (w : Fin n → ℝ) (m s : ℝ) (ξ : Fin n → Ω → ℝ)
   (hr_memlp_two : ∀ j, MemLp (ξ j) 2 volume)
   (hp_uncorrelated_copy_gradients : (∀ j j', j ≠ j' → ∫ ω, ξ j ω * ξ j' ω = 0) ∧ ∀ j, ∫ ω, ξ j ω = 0),
-  (∀ j, ∫ ω, (ξ j ω) ^ 2 = s ^ 2) →
+  ∀ (hp_uncorrelated_copy_gradients : ∀ j, ∫ ω, (ξ j ω) ^ 2 = s ^ 2),
   ∫ ω, (∑ j, w j * (m + ξ j ω)) ^ 2 = (∑ j, w j) ^ 2 * m ^ 2 + (∑ j, w j ^ 2) * s ^ 2) ∧
   (∀ (n : ℕ) (w v : Fin n → ℝ) (lo hi : ℝ) (hd_nonnegative_weights : ∀ j, 0 ≤ w j)
       (hd_weights_sum_to_one : ∑ j, w j = 1),
@@ -174,7 +174,7 @@ SINK_SOFTMAX_NORMALISATION = Claim(
     HasDerivAt (fun t => ∑ j, Real.exp (s j + if j = k then t else 0)
         / (∑ i, Real.exp (s i + if i = k then t else 0) + Real.exp b) * v j)
       (Real.exp (s k) / {_S} * (v k - ∑ j, Real.exp (s j) / {_S} * v j)) 0) ∧
-  (∀ (n : ℕ) (c : ℝ) (_k : Fin n), Real.exp c / (∑ _j : Fin n, Real.exp c + Real.exp c) = 1 / ((n : ℝ) + 1)) ∧
+  (∀ (n : ℕ) (c : ℝ) (hr_at_least_one_term : Fin n), Real.exp c / (∑ _j : Fin n, Real.exp c + Real.exp c) = 1 / ((n : ℝ) + 1)) ∧
   ∀ (n : ℕ) (s : Fin n → ℝ) (b M : ℝ), ∀ (hp_spread_attention_beyond_the_sample : ∀ j k, s j - s k ≤ 2 * M),
     ∀ (hp_spread_attention_beyond_the_sample : ∀ k, s k - b ≤ 2 * M ∧ b - s k ≤ 2 * M),
     ∀ k, Real.exp (-(2 * M)) / ((n : ℝ) + 1) ≤ Real.exp (s k) / {_S} ∧
@@ -247,7 +247,7 @@ KEYMASK_HIDDEN_DIAGONAL = Claim(
 ({PROBABILITY}
     (T n d : ℕ) (factor m σ : ℝ) (x : Fin T → Fin n → ℝ) (W : Fin d → Fin n → Ω → ℝ),
     ∀ (hr_integrable_product : ∀ c c' i j, Integrable (fun ω => W c i ω * W c' j ω) volume),
-    (∀ c c' i j, ∫ ω, W c i ω * W c' j ω = if c = c' ∧ i = j then σ ^ 2 else 0) →
+    ∀ (hf_init_entry_law : ∀ c c' i j, ∫ ω, W c i ω * W c' j ω = if c = c' ∧ i = j then σ ^ 2 else 0),
     ∀ q k : Fin T,
       ∫ ω, {_SCORE} q k = factor * ((d : ℝ) * (m ^ 2 * σ ^ 2 * ∑ i, x q i * x k i)) ∧
       (∀ (hr_memlp_two : MemLp (fun ω => {_SCORE} q k) 2 volume),
@@ -255,19 +255,19 @@ KEYMASK_HIDDEN_DIAGONAL = Claim(
           ≤ (∫ ω, ({_SCORE} q k) ^ 2) * ((∑ i, x q i ^ 2) * ∑ i, x k i ^ 2))) ∧
   ({PROBABILITY}
     (T n d : ℕ) (factor m σ : ℝ) (ids : Fin T → Fin n) (W : Fin d → Fin n → Ω → ℝ),
-    iIndepFun (fun p : Fin d × Fin n => W p.1 p.2) → ∀ (hr_measurable_coordinates : ∀ c i, Measurable (W c i)),
+    ∀ (hf_init_entry_law : iIndepFun (fun p : Fin d × Fin n => W p.1 p.2)), ∀ (hr_measurable_coordinates : ∀ c i, Measurable (W c i)),
     ∀ (hr_memlp_two : ∀ c i, MemLp (W c i) 2 volume),
-    (∀ c i, ∫ ω, W c i ω = 0) → (∀ c i, ∫ ω, W c i ω ^ 2 = σ ^ 2) →
-    ∀ q k : Fin T, ids q ≠ ids k →
+    ∀ (hf_init_entry_law : ∀ c i, ∫ ω, W c i ω = 0), ∀ (hf_init_entry_law : ∀ c i, ∫ ω, W c i ω ^ 2 = σ ^ 2),
+    ∀ q k : Fin T, ∀ (hd_case_split : ids q ≠ ids k),
       let x : Fin T → Fin n → ℝ := fun t i => if i = ids t then 1 else 0
       (∀ t, ∫ ω, {_SCORE} t t = factor * m ^ 2 * ((d : ℝ) * σ ^ 2)) ∧
         ∫ ω, ({_SCORE} q k) ^ 2 = factor ^ 2 * m ^ 4 * ((d : ℝ) * σ ^ 4)) ∧
   {PROBABILITY}
     (T n d : ℕ) (factor m σ μ4 : ℝ) (ids : Fin T → Fin n) (W : Fin d → Fin n → Ω → ℝ),
-    iIndepFun (fun p : Fin d × Fin n => W p.1 p.2) → ∀ (hr_measurable_coordinates : ∀ c i, Measurable (W c i)),
+    ∀ (hf_init_entry_law : iIndepFun (fun p : Fin d × Fin n => W p.1 p.2)), ∀ (hr_measurable_coordinates : ∀ c i, Measurable (W c i)),
     ∀ (hr_memlp_four : ∀ c i, MemLp (W c i) 4 volume),
-    (∀ c i, ∫ ω, W c i ω ^ 2 = σ ^ 2) → (∀ c i, ∫ ω, W c i ω ^ 4 = μ4) →
-    ∀ q k : Fin T, ids q = ids k →
+    ∀ (hf_init_entry_law : ∀ c i, ∫ ω, W c i ω ^ 2 = σ ^ 2), ∀ (hf_init_entry_law : ∀ c i, ∫ ω, W c i ω ^ 4 = μ4),
+    ∀ q k : Fin T, ∀ (hd_case_split : ids q = ids k),
       let x : Fin T → Fin n → ℝ := fun t i => if i = ids t then 1 else 0
       ∫ ω, ({_SCORE} q k) ^ 2 = factor ^ 2 * m ^ 4 * ((d : ℝ) * μ4 + (d : ℝ) * ((d : ℝ) - 1) * σ ^ 4)
 """,

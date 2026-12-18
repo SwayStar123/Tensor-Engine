@@ -16,8 +16,8 @@ def linear_init_forward_identity : Prop :=
     (m n : ℕ) (k s : ℝ) (W : Fin m → Fin n → Ω → ℝ) (x : Fin n → Ω → ℝ) (i : Fin m),
     ∀ (hr_memlp_two : ∀ j, MemLp (W i j) 2 volume),
     ∀ (hr_memlp_two : ∀ j, MemLp (x j) 2 volume),
-    (∀ j j', j ≠ j' → ∫ ω, W i j ω * W i j' ω = 0) →
-    (∀ j, ∫ ω, (W i j ω) ^ 2 = s ^ 2) →
+    ∀ (hf_init_entry_law : ∀ j j', j ≠ j' → ∫ ω, W i j ω * W i j' ω = 0),
+    ∀ (hf_init_entry_law : ∀ j, ∫ ω, (W i j ω) ^ 2 = s ^ 2),
     ∀ (hp_random_forward_independence : IndepFun (fun ω j => W i j ω) (fun ω j => x j ω) volume),
     ∫ ω, (Ops.linear k (fun i' j => W i' j ω) (fun j => x j ω) i) ^ 2
       = k ^ 2 * (s ^ 2 * ∑ j, ∫ ω, (x j ω) ^ 2)
@@ -36,10 +36,10 @@ def linear_init_coherent_identity : Prop :=
     (m n : ℕ) (k c s m4 : ℝ) (W : Fin m → Fin n → Ω → ℝ) (z : Fin n → Ω → ℝ) (i : Fin m),
     ∀ (hr_memlp_four : ∀ j, MemLp (W i j) 4 volume),
     ∀ (hr_memlp_two : ∀ j, MemLp (z j) 2 volume),
-    (∀ j j', j ≠ j' → ∫ ω, W i j ω * W i j' ω = 0) →
-    (∀ j, ∫ ω, (W i j ω) ^ 2 = s ^ 2) →
-    (∀ j j', j ≠ j' → ∫ ω, (W i j ω) ^ 2 * (W i j' ω) ^ 2 = s ^ 4) →
-    (∀ j, ∫ ω, (W i j ω) ^ 4 = m4) →
+    ∀ (hf_init_entry_law : ∀ j j', j ≠ j' → ∫ ω, W i j ω * W i j' ω = 0),
+    ∀ (hf_init_entry_law : ∀ j, ∫ ω, (W i j ω) ^ 2 = s ^ 2),
+    ∀ (hf_init_entry_law : ∀ j j', j ≠ j' → ∫ ω, (W i j ω) ^ 2 * (W i j' ω) ^ 2 = s ^ 4),
+    ∀ (hf_init_entry_law : ∀ j, ∫ ω, (W i j ω) ^ 4 = m4),
     (∀ j, ∫ ω, z j ω = 0) →
     ∀ (hp_own_row_readout : IndepFun (fun ω j => W i j ω) (fun ω j => z j ω) volume),
     ∫ ω, Ops.linear k (fun i' j => W i' j ω) (fun j => c * W i j ω + z j ω) i = k * (c * ((n : ℝ) * s ^ 2)) ∧
@@ -68,10 +68,10 @@ def linear_zero_init_grown_identity : Prop :=
           = ∑ s, ∑ t, (k * ∑ j, v s j * x j) * (k * ∑ j, v t j * x j) * ∑ i', u s i' * u t i') ∧
       (∑ i', (Ops.linear k (fun i'' j => ∑ s, u s i'' * v s j) x i') ^ 2
           ≤ (∑ s, |k * ∑ j, v s j * x j| * Real.sqrt (∑ i', u s i' ^ 2)) ^ 2) ∧
-      ((∀ s t, s ≠ t → ∑ i', u s i' * u t i' = 0) →
+      (∀ (hd_case_split : ∀ s t, s ≠ t → ∑ i', u s i' * u t i' = 0),
         ∑ i', (Ops.linear k (fun i'' j => ∑ s, u s i'' * v s j) x i') ^ 2
           = ∑ s, (k * ∑ j, v s j * x j) ^ 2 * ∑ i', u s i' ^ 2) ∧
-      (∀ u0 : Fin m → ℝ, (∀ s, u s = u0) →
+      (∀ u0 : Fin m → ℝ, ∀ (hd_case_split : ∀ s, u s = u0),
         ∑ i', (Ops.linear k (fun i'' j => ∑ s, u s i'' * v s j) x i') ^ 2
           = (∑ s, k * ∑ j, v s j * x j) ^ 2 * ∑ i', u0 i' ^ 2)) ∧
     (∀ (u : Fin T → Fin m → ℝ) (v : Fin n → ℝ),
@@ -129,7 +129,7 @@ def linear_lookup_rows_identity : Prop :=
       ((c t : ℝ) / (U : ℝ)) ^ 2 * (k ^ 2 * B)) ∧
     (∑ t, c t) = U ∧
     (∀ t, ∀ (hd_read_row : 0 < c t), 1 / (U : ℝ) ≤ (c t : ℝ) / (U : ℝ) ∧ (c t : ℝ) / (U : ℝ) ≤ 1) ∧
-    (Function.Injective ids → ∀ t, (c t : ℝ) / (U : ℝ) ≤ 1 / (U : ℝ))
+    (∀ (hd_case_split : Function.Injective ids), ∀ t, (c t : ℝ) / (U : ℝ) ≤ 1 / (U : ℝ))
 
 /-- Exponent reading of `linear_lookup_rows_identity` (coefficients generated from the engine). -/
 def linear_lookup_rows_scaling : Prop :=
@@ -153,9 +153,9 @@ def linear_backward_random_identity : Prop :=
     (m n : ℕ) (k s : ℝ) (W : Fin m → Fin n → Ω → ℝ) (g : Fin m → Ω → ℝ) (j : Fin n),
     ∀ (hr_memlp_two : ∀ i, MemLp (W i j) 2 volume),
     ∀ (hr_memlp_two : ∀ i, MemLp (g i) 2 volume),
-    (∀ i i', i ≠ i' → ∫ ω, W i j ω * W i' j ω = 0) →
-    (∀ i, ∫ ω, (W i j ω) ^ 2 = s ^ 2) →
-    IndepFun (fun ω i => W i j ω) (fun ω i => g i ω) →
+    ∀ (hf_init_entry_law : ∀ i i', i ≠ i' → ∫ ω, W i j ω * W i' j ω = 0),
+    ∀ (hf_init_entry_law : ∀ i, ∫ ω, (W i j ω) ^ 2 = s ^ 2),
+    ∀ (hp_random_backward_independence : IndepFun (fun ω i => W i j ω) (fun ω i => g i ω)),
     ∫ ω, (Ops.linearT k (fun i' j' => W i' j' ω) (fun i => g i ω) j) ^ 2
       = k ^ 2 * (s ^ 2 * ∑ i, ∫ ω, (g i ω) ^ 2)
 
@@ -191,7 +191,7 @@ def grouped_member_sum_identity : Prop :=
     ∀ (hp_uncorrelated_copy_gradients : ∀ c c', c ≠ c' →
     ∫ ω, (Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ)
         * (Ops.linearT k (fun i j' => W c' i j' ω) (fun i => g c' i ω) j - μ) = 0),
-    (∀ c, ∫ ω, (Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ) = 0) →
+    ∀ (hp_uncorrelated_copy_gradients : ∀ c, ∫ ω, (Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ) = 0),
     ∫ ω, (∑ c, Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j) ^ 2
       = (G : ℝ) ^ 2 * μ ^ 2 + ∑ c, ∫ ω, (Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ) ^ 2
 

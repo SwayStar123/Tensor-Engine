@@ -46,9 +46,14 @@ class Inverted:
 
 
 def probability(p0, ratio):
-    """The drop probability r^2 / (1 + r^2) at noise ratio r = r0 x ``ratio``, r0 that of base probability ``p0``."""
+    """The drop probability r^2 / (1 + r^2) at noise ratio r = r0 x ``ratio``, r0 that of base probability ``p0``.
+    Refused where it rounds to 1: the keep probability q = 1 / (1 + r^2) > 0 the dropout claims read would execute as 0."""
     r = math.sqrt(p0 / (1 - p0)) * ratio
-    return r * r / (1 + r * r)
+    p = r * r / (1 + r * r)
+    if not p < 1:
+        raise ValueError(f"dropout: noise ratio r = {r:.3g} rounds the executed drop probability r^2 / (1 + r^2) to "
+                         "1, a keep probability of 0 (every entry dropped)")
+    return p
 
 
 # mask granularity -> channel

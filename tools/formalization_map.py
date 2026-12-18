@@ -362,6 +362,8 @@ ASSUMPTION_DISPOSITIONS = {
     "every size when no run is declared; it holds no radius (the decay box)",
     "decay step stationarity": "conditional modelling assumption, not proved — a decayed weight's update size stays at "
     "its derived scale through training, and 0 < lr wd < 1",
+    "Gaussian coordinates": "conditional modelling assumption, not proved — the first-step constants read every "
+    "coordinate as an independent centred Gaussian at its predicted second moment (the width limit at init)",
     "first-step coherence ratios": "conditional modelling assumption, not proved: ratio-of-expectations closures and "
     "the matrix Daleckii-Krein step of the first-step diagnostics",
     "summed loss cotangents": "conditional modelling approximation, not proved — two loss inputs' cotangents "
@@ -1635,18 +1637,12 @@ def total_claims(statements) -> frozenset[str]:
 
 # A claim hypothesis maps by its binder's prefix: `hp_<key>` a premise the claim declares (`tag_key`), else a tag below.
 DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, not a premise
-    "probability_space": "the terms are random variables on a probability space",
-    "second_moment_average": "v is defined as the average second moment of the terms",
-    "off_diagonal_average": "c is defined as the average off-diagonal product of the terms",
-    "singular_value_decomposition": "G = U diag(s) V^T with orthonormal columns in U and V is the matrix the step is taken at",
-    "nonnegative_singular_values": "s holds the singular values of G, so nonnegative",
-    "rms_operator_ball": "the dual step's feasible set: the matrices of RMS to RMS operator norm at most 1, by definition",
-    "nonnegative_weights": "the weights are a convex combination's (a softmax's), so nonnegative",
-    "weights_sum_to_one": "the weights are a convex combination's (a softmax's), so they sum to one",
     "batch_gradient": "the stochastic gradient is the batch mean of the per-example gradients",
     "bernoulli_mask": "a keep mask is an indicator with success probability q",
     "block_index": "the term in the finite product is indexed by a block before the horizon",
     "candidate_index": "quantifies over the finite set of candidate breakpoints",
+    "case_split": ("selects the case of the conclusion the statement splits on (equal or distinct ids, orthogonal or "
+                   "identical directions, a literal count)"),
     "causal_position": "the weight is indexed by a position no later than the current scan step",
     "change_exponent": "names the input perturbation's RMS as a power of the scale",
     "clip_branch": "distinguishes the active and inactive branches of the minimum",
@@ -1664,68 +1660,86 @@ DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, 
     "group_index": "the threshold is for one group of the given system",
     "group_partition": "identifies the two subfamilies covering the scalar system",
     "hidden_index": "the entry being masked lies outside the visible set",
+    "invariant_band": "starting points in [0, hi], the interval the quintic maps into itself",
     "key_index": "the key or complete key block being counted is inside the sequence",
     "lookup_multiplicity": "c counts the positions selecting each row",
     "lookup_share": "a row's share of the uses is a nonnegative proportion",
     "noise_scale_curve": "names the step-count curve and its asymptotes in the noise-scale model",
     "nonempty_group": "each group represents a minimum of one or more affine forms",
+    "nonnegative_singular_values": "s holds the singular values of G, so nonnegative",
+    "nonnegative_weights": "the weights are a convex combination's (a softmax's), so nonnegative",
     "norm_envelope": "names a finite collection's norm or mean-square bound, with no prescribed scale",
     "normalized_spectrum": "a singular value divided by the damped Frobenius norm is in the unit interval",
+    "off_diagonal_average": "c is defined as the average off-diagonal product of the terms",
     "other_step": "strict optimality compares against steps other than the optimizer",
     "partial_isometry": "orthonormal rows or columns define the partial isometry in the action formula",
     "perturbation_radius": "names the radius of the comparison in the stated metric",
     "plane_rotation": "c and s define a plane rotation by the unit-circle equation",
+    "positive_amplitude": "a Theta(N^s) scale C N^s has a positive constant C by definition",
     "positive_rescaling": "invariance compares a matrix with a positive scalar multiple on the same ray",
     "positive_scale_base": "the scale whose arbitrary real powers cancel is positive",
     "positive_tolerance": "quantifies the exponent estimate at each positive error tolerance",
     "prefixed_comparison": "leastness compares the candidate against an arbitrary pre-fixed or fixed point",
     "probability_range": "a selection or keep probability belongs to the unit interval",
+    "probability_space": "the terms are random variables on a probability space",
     "quadratic_coefficients": "names the squared gradient, directional curvature and Hessian-covariance trace",
     "quintic_iteration": "defines the quintic and the paired divided-difference recursions",
     "read_row": "a read row occurs at least once",
     "relative_velocity": "w names the relative derivative of the positive input curve",
+    "rms_operator_ball": "the dual step's feasible set: the matrices of RMS to RMS operator norm at most 1, by definition",
     "row_maximum": "names a maximizing index of the softmax row",
     "scan_state": "the scan state starts at zero and follows its one-step recursion",
     "scan_transition": "the transition propagator starts at the identity and composes one scan step at a time",
+    "second_moment_average": "v is defined as the average second moment of the terms",
     "selection_indicator": "a membership indicator takes only the values zero and one",
+    "singular_value_decomposition": "G = U diag(s) V^T with orthonormal columns in U and V is the matrix the step is taken at",
     "sinkhorn_mass": "names bounds on the row, column or total mass of a positive matrix",
     "sinkhorn_positive": "Sinkhorn acts on exponentiated scores and their positive row and column rescalings",
     "softplus_linear_piece": "identifies the linear branch of the thresholded softplus",
+    "softplus_threshold_point": "the thresholded softplus jumps at 20: its derivative exists off that point only",
     "source_domain": "the composition bound compares two points of its source set",
     "sparse_support": "T is the support set outside which the entries vanish",
     "squared_alignment": "c names the squared cosine between the input and cotangent",
     "stream_trajectory": "the two streams compared start together and follow the stated hyperUpdate recursions",
     "subprobability_row": "a Sinkhorn step normalizes by at least the sum of its positive inputs",
     "substochastic": "kernel entries are nonnegative and column masses at most one by definition of substochastic transport",
+    "symmetric_gram": "the form's matrix is the Jacobian's Gram J^T J, symmetric by definition",
     "test_function": "the conditional-mean characterization tests against bounded measurable functions",
     "unit_direction": "the projection is onto the line specified by a unit vector",
     "visible_agreement": "two score vectors represent the same restriction when they agree on the visible set",
     "visible_index": "the entry being bounded belongs to the unmasked part of the row",
+    "weights_sum_to_one": "the weights are a convex combination's (a softmax's), so they sum to one",
 }
 REGULARITY_TAGS = {         # `hr_<key>`: key -> why every executed op meets it
-    "memlp_two": "executed tensors are finite floats, so every term has a finite second moment",
     "at_least_one_term": "every traced count is at least 1",
     "integrable_product": "products of finitely many executed float entries are integrable",
     "measurable_coordinates": "executed tensor coordinates are measurable functions of the draws",
     "memlp_four": "executed tensors are finite floats, so every term has a finite fourth moment",
+    "memlp_two": "executed tensors are finite floats, so every term has a finite second moment",
+    "normalized_residual_epsilon": ("a normalised residual executes at the fixed eps torch_ops.NORMALIZED_EPS > 0, so "
+                                    "the mean square plus eps is positive"),
 }
 FACT_TAGS = {               # `hf_<key>`: key -> the function deciding it (`module.function`)
-    "correlation_at_most_second_moment": "rules._effective_count",     # refuses K_eff < 1, i.e. c > v
     "candidate_search": "fixpoint._least_candidate",
+    "clip_factor": "score_clip.ScoreClip.apply",  # eta = min(1, tau / max(M, 1e-30)) > 0 from tau > 0
+    "clip_threshold": "score_clip.ScoreClip.__init__",  # refuses tau <= 0
+    "correlation_at_most_second_moment": "rules._effective_count",     # refuses K_eff < 1, i.e. c > v
     "decay_log_floor": "activations._bounded_decay_core",
+    "dropout_keep_probability": "defn.mask.probability",  # refuses a drop probability rounding to 1
     "exchangeable_norm_input": "measurable._sliced",
     "exp_exponent_sign": "claims.lipschitz._growth",
     "fixed_weight_sum": "rulelang.vocabulary.fixes_sums",
     "group_threshold": "fixpoint._least",
     "growing_stack": "lipschitz_growth.blocks_product",
+    "init_entry_law": "primitives.base.draw",  # i.i.d. Gaussian / uniform or Haar; else stated (`init_law`)
     "monotone_system": "fixpoint.check_monotone",
     "norm_epsilon": "primitives.norm.Norm.norm",
     "positive_total_exponent": "claims.lipschitz._residual_product",
-    "rendered_beta": "torch_bridge.param_groups",
-    "residual_epsilon": "primitives.residual.Residual.defn",
     "rotation_input_moments": "measurable._uncorrelated",
+    "schedule_beta": "sde.schedule",  # refuses betas outside [0, 1)
     "sinkhorn_epsilon": "primitives.sinkhorn.Sinkhorn.sinkhorn",
     "slice_flip_law": "measurable._sliced",
+    "summable_filter_ratio": "claims.schedules._filter_dc_gain",  # refuses |r| >= 1
     "unit_sinkhorn_columns": "primitives.sinkhorn.Sinkhorn.fixed_sums",
 }
 DATA_TYPES = {              # a bundle's type head -> why it restricts nothing about the engine's inputs

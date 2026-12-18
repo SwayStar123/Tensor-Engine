@@ -12,7 +12,7 @@ namespace TensorEngine
 def dropout_forward_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (q : ℝ) (m x : Ω → ℝ),
-    0 < q → ∀ (hd_probability_range : q ≤ 1),
+    ∀ (hf_dropout_keep_probability : 0 < q), ∀ (hd_probability_range : q ≤ 1),
     ∀ (hr_measurable_coordinates : Measurable m), ∀ (hr_measurable_coordinates : Measurable x),
     ∀ (hr_memlp_two : MemLp x 2 volume),
     ∀ (hd_bernoulli_mask : ∀ ω, m ω = 0 ∨ m ω = 1),
@@ -34,7 +34,7 @@ def dropout_forward_scaling : Prop :=
 def dropout_noise_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (q : ℝ) (m x : Fin n → Ω → ℝ),
-    (0 < q) → ∀ (hd_probability_range : (q ≤ 1)),
+    ∀ (hf_dropout_keep_probability : 0 < q), ∀ (hd_probability_range : (q ≤ 1)),
     ∀ (hr_measurable_coordinates : ∀ i, Measurable (m i)), ∀ (hr_measurable_coordinates : ∀ i, Measurable (x i)),
     ∀ (hr_memlp_two : ∀ i, MemLp (x i) 2 volume),
     ∀ (hd_bernoulli_mask : ∀ i ω, m i ω = 0 ∨ m i ω = 1),
@@ -58,7 +58,7 @@ def dropout_noise_scaling : Prop :=
 def dropout_noise_sum_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (q : ℝ) (m w x : Fin n → Ω → ℝ),
-    0 < q → ∀ (hd_probability_range : q ≤ 1),
+    ∀ (hf_dropout_keep_probability : 0 < q), ∀ (hd_probability_range : q ≤ 1),
     ∀ (hr_measurable_coordinates : ∀ i, Measurable (m i)), ∀ (hr_measurable_coordinates : ∀ i, Measurable (w i)),
     ∀ (hr_measurable_coordinates : ∀ i, Measurable (x i)),
     ∀ (hr_memlp_two : ∀ i, MemLp (fun ω => w i ω * x i ω) 2 volume),
@@ -80,7 +80,7 @@ def dropout_noise_sum_scaling : Prop :=
 def dropout_fresh_pair_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (q : ℝ) (m m' x x' : Fin n → Ω → ℝ),
-    0 < q → ∀ (hd_probability_range : q ≤ 1),
+    ∀ (hf_dropout_keep_probability : 0 < q), ∀ (hd_probability_range : q ≤ 1),
     ∀ (hr_measurable_coordinates : ∀ i, Measurable (m i)), ∀ (hr_measurable_coordinates : ∀ i, Measurable (m' i)),
     ∀ (hr_measurable_coordinates : ∀ i, Measurable (x i)), ∀ (hr_measurable_coordinates : ∀ i, Measurable (x' i)),
     ∀ (hr_memlp_two : ∀ i, MemLp (x i) 2 volume), ∀ (hr_memlp_two : ∀ i, MemLp (x' i) 2 volume),

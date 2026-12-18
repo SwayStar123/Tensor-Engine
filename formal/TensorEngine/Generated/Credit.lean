@@ -279,7 +279,7 @@ def credits : List Credit := [
   ⟨"spectral_entry_scale", .exact, [], [("TensorEngine.spectral_entry_scale_identity_holds", "TensorEngine.spectral_entry_scale_identity"), ("TensorEngine.spectral_entry_scale_scaling_holds", "TensorEngine.spectral_entry_scale_scaling")]⟩,
   ⟨"step_bound", .upper, [], [("TensorEngine.step_bound_identity_holds", "TensorEngine.step_bound_identity")]⟩,
   ⟨"step_first_order_gain", .exact, [], [("TensorEngine.step_first_order_gain_identity_holds", "TensorEngine.step_first_order_gain_identity")]⟩,
-  ⟨"step_gaussian_atoms", .exact, ["Gaussian coordinates: the engine's tensors read as Gaussian at their predicted second moments (`tensor_engine.step_constants` assumption (1))"], [("TensorEngine.step_gaussian_atoms_identity_holds", "TensorEngine.step_gaussian_atoms_identity")]⟩,
+  ⟨"step_gaussian_atoms", .exact, [], [("TensorEngine.step_gaussian_atoms_identity_holds", "TensorEngine.step_gaussian_atoms_identity")]⟩,
   ⟨"stochastic_rounding_variance", .upper, [], [("TensorEngine.stochastic_rounding_variance_identity_holds", "TensorEngine.stochastic_rounding_variance_identity")]⟩,
   ⟨"stream_mean_retention", .lower, ["the averaged bounds of one block: E||mean Y||^2 from the pointwise ||mean Y|| >= r_bar ||mu|| - delta sqrt(S / n), E S' from ||D'|| <= sqrt(n) e ||mu|| + tau sqrt(S), and the centred write's cross terms vanishing in expectation; their pointwise parts are not formalised"], [("TensorEngine.stream_mean_retention_identity_holds", "TensorEngine.stream_mean_retention_identity")]⟩,
   ⟨"substack_stream_bound", .upper, [], [("TensorEngine.substack_stream_bound_identity_holds", "TensorEngine.substack_stream_bound_identity")]⟩,

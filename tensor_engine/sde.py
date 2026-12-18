@@ -956,8 +956,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         return ScheduleExponents(u, u, u, u, u, u, u, u, u, u, exposure, u, u, assumes=(core.UNAVAILABLE,),
                                  response_source="underived", corrector_status=scale.corrector_status)
     betas = None if betas is None else tuple(betas)
-    if betas is not None and len(betas) != 2:
-        raise ValueError("base betas must contain two values")
+    if betas is not None and (len(betas) != 2 or not all(0 <= beta < 1 for beta in betas)):
+        raise ValueError(f"base betas must be two values in [0, 1), got {betas}")
     data = _rule_data(transform)
     memory = checked_memory_class(data.transform.name, data.memory_class, data.keeps_second_moment)
     clocks = data.memory_clocks or MemoryClocks.default(memory)

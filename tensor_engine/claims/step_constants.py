@@ -47,7 +47,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import Callable
 
-from ..assumptions import FIRST_STEP_COHERENCE_RATIOS
+from ..assumptions import FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_COORDINATES
 from .._scalar import exact_ratio, finite_real, integer_count
 from .core import PROBABILITY, Bounds, Claim, _computed, claim_exports
 
@@ -97,8 +97,7 @@ _USED_BY_SIDE = "tensor_engine.step_constants (the first-step gains and function
 STEP_GAUSSIAN_ATOMS = ConstClaim(
     name="step_gaussian_atoms",
     bounds=Bounds.EXACT,    # v != 0: the constant is read at v = 1
-    conditional_on=("Gaussian coordinates: the engine's tensors read as Gaussian at their predicted second moments "
-                    "(`tensor_engine.step_constants` assumption (1))",),
+    rests=(GAUSSIAN_COORDINATES,),
     used_by=_USED_BY_SIDE + ": the sign step's constant E|Z| = sqrt(2/pi)",
     statement=("The Gaussian atoms of a first step. For S ~ N(0, v) (v > 0, `gaussianReal 0 v`): E|S| = sqrt(2/pi) sqrt(v) "
                "(the constant of a sign step: the first-order gain of sign descent on a Gaussian gradient entry of variance v), "
@@ -108,10 +107,10 @@ STEP_GAUSSIAN_ATOMS = ConstClaim(
     terms=(),
     exact=(("sign_mean", SIGN_MEAN),),
     lean_identity="""
-(∀ v : NNReal, v ≠ 0 → ∫ z, |z| ∂(gaussianReal 0 v) = {k_sign_mean} * Real.sqrt v) ∧
+(∀ v : NNReal, ∀ (hp_gaussian_coordinates : v ≠ 0), ∫ z, |z| ∂(gaussianReal 0 v) = {k_sign_mean} * Real.sqrt v) ∧
 (∀ v : NNReal, ∫ z, z ^ 2 ∂(gaussianReal 0 v) = (v : ℝ)) ∧
-(∀ v : NNReal, v ≠ 0 → ∫ z, z * Real.sign z ∂(gaussianReal 0 v) = {k_sign_mean} * Real.sqrt v) ∧
-(∀ v : NNReal, v ≠ 0 → ∀ᵐ z ∂(gaussianReal 0 v), Real.sign z ^ 2 = 1)
+(∀ v : NNReal, ∀ (hp_gaussian_coordinates : v ≠ 0), ∫ z, z * Real.sign z ∂(gaussianReal 0 v) = {k_sign_mean} * Real.sqrt v) ∧
+(∀ v : NNReal, ∀ (hp_gaussian_coordinates : v ≠ 0), ∀ᵐ z ∂(gaussianReal 0 v), Real.sign z ^ 2 = 1)
 """,
 )
 
@@ -182,7 +181,7 @@ STEP_GAIN_GAUSSIAN = ConstClaim(
     exact=(("sign_mean", SIGN_MEAN),),
     lean_identity=PROBABILITY + """
   (m K n : ℕ) (k σ : ℝ) (Z : Fin m → Fin K → Ω → ℝ) (x : Fin K → Fin n → ℝ),
-  (∀ i, AdamPositions.StdNoise (Z i)) →
+  ∀ (hp_gaussian_coordinates : ∀ i, AdamPositions.StdNoise (Z i)),
   (∀ (i : Fin m) (j : Fin n), ∫ ω, |k * ∑ u, (σ * Z i u ω) * x u j|
       = |k| * |σ| * {k_sign_mean} * Real.sqrt (∑ u, x u j ^ 2)) ∧
   (∀ (i : Fin m) (j : Fin n), ∫ ω, (k * ∑ u, (σ * Z i u ω) * x u j) ^ 2 = k ^ 2 * σ ^ 2 * ∑ u, x u j ^ 2) ∧
@@ -190,6 +189,7 @@ STEP_GAIN_GAUSSIAN = ConstClaim(
       = m * (|k| * |σ| * {k_sign_mean}) * ∑ j, Real.sqrt (∑ u, x u j ^ 2)) ∧
   (∫ ω, ∑ i, ∑ j, (k * ∑ u, (σ * Z i u ω) * x u j) ^ 2 = m * (k ^ 2 * σ ^ 2) * ∑ j, ∑ u, x u j ^ 2)
 """,
+    rests=(GAUSSIAN_COORDINATES,),
 )
 
 STEP_FUNCTION_SPACE_SIGN = ConstClaim(
@@ -213,8 +213,8 @@ STEP_FUNCTION_SPACE_SIGN = ConstClaim(
     exact=(("sign_mean", SIGN_MEAN),),
     lean_identity=PROBABILITY + """
   (m V : ℕ) (σ : ℝ) (l : Fin V → ℝ) (Z : Fin m → Fin V → Ω → ℝ) (v : Fin V),
-  0 < σ → ∑ w, l w ^ 2 ≠ 0 →
-  (∀ i, AdamPositions.StdNoise (Z i)) → iIndepFun (fun i ω w => Z i w ω) →
+  ∀ (hp_gaussian_coordinates : 0 < σ), ∑ w, l w ^ 2 ≠ 0 →
+  ∀ (hp_gaussian_coordinates : ∀ i, AdamPositions.StdNoise (Z i)), ∀ (hp_gaussian_coordinates : iIndepFun (fun i ω w => Z i w ω)),
   (∫ ω, ∑ i, (σ * Z i v ω) * Real.sign (∑ w, l w * (σ * Z i w ω))
       = m * ({k_sign_mean} * σ * l v / Real.sqrt (∑ w, l w ^ 2))) ∧
   (∫ ω, (∑ i, (σ * Z i v ω) * Real.sign (∑ w, l w * (σ * Z i w ω))) ^ 2
@@ -222,6 +222,7 @@ STEP_FUNCTION_SPACE_SIGN = ConstClaim(
   (∑ w, l w * (m * ({k_sign_mean} * σ * l w / Real.sqrt (∑ w', l w' ^ 2)))
       = m * ({k_sign_mean} * σ * Real.sqrt (∑ w, l w ^ 2)))
 """,
+    rests=(GAUSSIAN_COORDINATES,),
 )
 
 STEP_NORM_MEAN = ConstClaim(
@@ -242,13 +243,14 @@ STEP_NORM_MEAN = ConstClaim(
     terms=(),
     exact=(("sign_mean", SIGN_MEAN),),
     lean_identity=PROBABILITY + """
-  (K : ℕ) (σ : ℝ) (Z : Fin K → Ω → ℝ), AdamPositions.StdNoise Z →
+  (K : ℕ) (σ : ℝ) (Z : Fin K → Ω → ℝ), ∀ (hp_gaussian_coordinates : AdamPositions.StdNoise Z),
   (∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2) ≤ |σ| * Real.sqrt K) ∧
   (|σ| * K / Real.sqrt (K + 2) ≤ ∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2)) ∧
-  (K = 1 → σ ≠ 0 → ∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2) = |σ| * {k_sign_mean}) ∧
+  (∀ (hd_case_split : K = 1), ∀ (hp_gaussian_coordinates : σ ≠ 0), ∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2) = |σ| * {k_sign_mean}) ∧
   (∀ (hr_at_least_one_term : 0 < K), ∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2) =
     |σ| * (Real.sqrt 2 * Real.Gamma (((K : ℝ) + 1) / 2) / Real.Gamma ((K : ℝ) / 2)))
 """,
+    rests=(GAUSSIAN_COORDINATES,),
 )
 
 def softmax_backward_energies(p):  # boundary: float — numeric step constants
@@ -377,8 +379,8 @@ STEP_FUNCTION_SPACE_COHERENT = ConstClaim(
     formula=shared_energy_factor,
     lean_identity=PROBABILITY + """
   {K R n m : ℕ} (A : Fin K → Fin R → ℝ) (q : Fin K) (J : Fin m → ℝ) (g : Fin m → Fin K → ℝ)
-  (Z : Fin n → Fin R → Ω → ℝ), (∀ j, AdamPositions.StdNoise (Z j)) →
-  iIndepFun (fun j ω l => Z j l ω) → (∀ i, AdamPositions.posVar A (g i) ≠ 0) →
+  (Z : Fin n → Fin R → Ω → ℝ), ∀ (hp_gaussian_coordinates : ∀ j, AdamPositions.StdNoise (Z j)),
+  ∀ (hp_gaussian_coordinates : iIndepFun (fun j ω l => Z j l ω)), ∀ (hp_gaussian_coordinates : ∀ i, AdamPositions.posVar A (g i) ≠ 0),
   (∀ s : ℝ → ℝ, Measurable s → (∀ x, |s x| ≤ 1) →
     (∫ ω, (∑ j, ∑ i, J i * (AdamPositions.lin (A q) (Z j) ω * s (∑ k, g i k * AdamPositions.lin (A k) (Z j) ω))) ^ 2
       = n * (n - 1) * (∑ i, J i * ((AdamPositions.posGamma A (g i) q / AdamPositions.posVar A (g i))
@@ -395,7 +397,7 @@ STEP_FUNCTION_SPACE_COHERENT = ConstClaim(
     ∀ (v : Fin V) (i : Fin m),
       ∫ ω, W q v i ω * ∑ k, S q k * ∑ w, W k w i ω * l k w = σ2 * ∑ k, S q k * ρ q k * l k v)
 """,
-    rests=(FIRST_STEP_COHERENCE_RATIOS,),
+    rests=(FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_COORDINATES),
 )
 
 def wishart_inv_width(w: float, fan_in: float) -> float:  # boundary: float — numeric step constant
@@ -540,13 +542,14 @@ READOUT_COHERENCE = ConstClaim(
     terms=(),
     formula=wishart_inv_width,
     lean_identity=PROBABILITY + """
-  {p n : ℕ} (W : Fin n → Fin p → Ω → ℝ), (∀ a, AdamPositions.StdNoise (W a)) → iIndepFun (fun a ω i => W a i ω) →
-  ∀ (A : Fin p → Fin p → ℝ), (∀ i j, A i j = A j i) →
+  {p n : ℕ} (W : Fin n → Fin p → Ω → ℝ), ∀ (hp_gaussian_coordinates : ∀ a, AdamPositions.StdNoise (W a)),
+  ∀ (hp_gaussian_coordinates : iIndepFun (fun a ω i => W a i ω)),
+  ∀ (A : Fin p → Fin p → ℝ), ∀ (hd_symmetric_gram : ∀ i j, A i j = A j i),
   (∫ ω, ∑ a, ∑ i, ∑ j, W a i ω * A i j * W a j ω = n * ∑ i, A i i) ∧
   (∫ ω, ∑ a, ∑ b, (∑ i, ∑ j, W a i ω * A i j * W b j ω) ^ 2
     = n * (n + 1) * ∑ i, ∑ j, A i j ^ 2 + n * (∑ i, A i i) ^ 2)
 """,
-    rests=(FIRST_STEP_COHERENCE_RATIOS,),
+    rests=(FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_COORDINATES),
 )
 
 CLAIMS = (STEP_GAUSSIAN_ATOMS, STEP_FIRST_ORDER_GAIN, STEP_GAIN_GAUSSIAN, STEP_FUNCTION_SPACE_SIGN, STEP_NORM_MEAN,

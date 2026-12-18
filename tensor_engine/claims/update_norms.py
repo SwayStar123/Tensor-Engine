@@ -215,17 +215,17 @@ QK_CLIP = Claim(
     counts=(),                          # min(1, tau / M): alternatives, not a sum
     terms_kind="alternatives",
     lean_identity="""
-(∀ (d : ℕ) (u v : Fin d → ℝ) (c η α : ℝ), 0 < η →
+(∀ (d : ℕ) (u v : Fin d → ℝ) (c η α : ℝ), ∀ (hf_clip_factor : 0 < η),
   c * dotProduct (η ^ α • u) (η ^ (1 - α) • v) = η * (c * dotProduct u v)) ∧
-(∀ (d e : ℕ) (uc vc : Fin d → ℝ) (ur vr : Fin e → ℝ) (c η : ℝ), 0 ≤ η →
+(∀ (d e : ℕ) (uc vc : Fin d → ℝ) (ur vr : Fin e → ℝ) (c η : ℝ), ∀ (hf_clip_factor : 0 ≤ η),
   c * (dotProduct (Real.sqrt η • uc) (Real.sqrt η • vc) + dotProduct (η • ur) vr)
     = η * (c * (dotProduct uc vc + dotProduct ur vr))) ∧
-(∀ (s M τ : ℝ), 0 < τ → 0 < M → ∀ (hd_clip_maximum : |s| ≤ M),
+(∀ (s M τ : ℝ), ∀ (hf_clip_threshold : 0 < τ), ∀ (hf_clip_factor : 0 < M), ∀ (hd_clip_maximum : |s| ≤ M),
   |min 1 (τ / M) * s| ≤ τ ∧ (∀ (hd_clip_branch : M ≤ τ), min 1 (τ / M) * s = s) ∧ (∀ (hd_clip_branch : τ < M),
   ∀ (hd_clip_maximum : |s| = M), |min 1 (τ / M) * s| = τ))
 """,
     lean_scaling="""
-∀ (N s C τ : ℝ), 1 ≤ N → 0 < C → 0 < τ →
+∀ (N s C τ : ℝ), 1 ≤ N → ∀ (hd_positive_amplitude : 0 < C), ∀ (hf_clip_threshold : 0 < τ),
   min 1 (τ / C) ≤ min 1 (τ / (C * N ^ s)) * max (N ^ ({c0_score} * s)) (N ^ ({c1_score} * s)) ∧
   min 1 (τ / (C * N ^ s)) * max (N ^ ({c0_score} * s)) (N ^ ({c1_score} * s)) ≤ max 1 (τ / C)
 """,

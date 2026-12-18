@@ -24,7 +24,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # the hypotheses every statement below shares: masks are {0, 1}-valued with mean q (so E[m_i^2] = q too)
 _MASKS = """
-  (0 < q) → ∀ (hd_probability_range : (q ≤ 1)),
+  ∀ (hf_dropout_keep_probability : 0 < q), ∀ (hd_probability_range : (q ≤ 1)),
   ∀ (hr_measurable_coordinates : ∀ i, Measurable (m i)), ∀ (hr_measurable_coordinates : ∀ i, Measurable (x i)),
   ∀ (hr_memlp_two : ∀ i, MemLp (x i) 2 volume),
   ∀ (hd_bernoulli_mask : ∀ i ω, m i ω = 0 ∨ m i ω = 1),
@@ -51,7 +51,7 @@ DROPOUT_FORWARD = Claim(
     terms_kind="identity",
     lean_identity=PROBABILITY + """
   (q : ℝ) (m x : Ω → ℝ),
-  0 < q → ∀ (hd_probability_range : q ≤ 1),
+  ∀ (hf_dropout_keep_probability : 0 < q), ∀ (hd_probability_range : q ≤ 1),
   ∀ (hr_measurable_coordinates : Measurable m), ∀ (hr_measurable_coordinates : Measurable x),
   ∀ (hr_memlp_two : MemLp x 2 volume),
   ∀ (hd_bernoulli_mask : ∀ ω, m ω = 0 ∨ m ω = 1),
@@ -125,7 +125,7 @@ DROPOUT_NOISE_SUM = Claim(
     terms=((("size", F(1, 2)), ("w", F(1)), ("x", F(1)), ("ratio", F(1))),),
     lean_identity=PROBABILITY + """
   (n : ℕ) (q : ℝ) (m w x : Fin n → Ω → ℝ),
-  0 < q → ∀ (hd_probability_range : q ≤ 1),
+  ∀ (hf_dropout_keep_probability : 0 < q), ∀ (hd_probability_range : q ≤ 1),
   ∀ (hr_measurable_coordinates : ∀ i, Measurable (m i)), ∀ (hr_measurable_coordinates : ∀ i, Measurable (w i)),
   ∀ (hr_measurable_coordinates : ∀ i, Measurable (x i)),
   ∀ (hr_memlp_two : ∀ i, MemLp (fun ω => w i ω * x i ω) 2 volume),
@@ -162,7 +162,7 @@ DROPOUT_FRESH_PAIR = Claim(
     terms=(),
     lean_identity=PROBABILITY + """
   (n : ℕ) (q : ℝ) (m m' x x' : Fin n → Ω → ℝ),
-  0 < q → ∀ (hd_probability_range : q ≤ 1),
+  ∀ (hf_dropout_keep_probability : 0 < q), ∀ (hd_probability_range : q ≤ 1),
   ∀ (hr_measurable_coordinates : ∀ i, Measurable (m i)), ∀ (hr_measurable_coordinates : ∀ i, Measurable (m' i)),
   ∀ (hr_measurable_coordinates : ∀ i, Measurable (x i)), ∀ (hr_measurable_coordinates : ∀ i, Measurable (x' i)),
   ∀ (hr_memlp_two : ∀ i, MemLp (x i) 2 volume), ∀ (hr_memlp_two : ∀ i, MemLp (x' i) 2 volume),

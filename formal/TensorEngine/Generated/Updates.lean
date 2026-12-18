@@ -49,7 +49,7 @@ def sign_update_coherence_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (m n : ℕ) (k : ℝ) (c : Fin m → ℝ) (v : NNReal) (X : Fin n → Ω → ℝ) (R : Fin m → Fin n → Ω → ℝ)
     (i : Fin m),
-    v ≠ 0 →
+    ∀ (hp_conditionally_gaussian_update_coherence : v ≠ 0),
     ∀ (hp_conditionally_gaussian_update_coherence : iIndepFun (fun j ω => (X j ω, R i j ω)) volume),
     ∀ (hp_conditionally_gaussian_update_coherence : ∀ j, IndepFun (X j) (R i j) volume),
     ∀ (hp_conditionally_gaussian_update_coherence : ∀ j, HasLaw (X j) (gaussianReal 0 1) volume),
@@ -73,7 +73,7 @@ def sign_update_coherence_identity : Prop :=
 
 /-- Exponent reading of `sign_update_coherence_identity` (coefficients generated from the engine). -/
 def sign_update_coherence_scaling : Prop :=
-  ∀ (N f p μ : ℝ), 0 < N → N ^ (-p) ≤ 1 → ∀ (hp_conditionally_gaussian_update_coherence : μ ^ 2 = 2 / Real.pi * N ^ (-p)),
+  ∀ (N f p μ : ℝ), 0 < N → ∀ (hr_at_least_one_term : N ^ (-p) ≤ 1), ∀ (hp_conditionally_gaussian_update_coherence : μ ^ 2 = 2 / Real.pi * N ^ (-p)),
     (1 - 2 / Real.pi) * ((N ^ ((1 : ℝ) * f + ((-1 : ℝ) / 2) * p)) ^ 2 + (N ^ (((1 : ℝ) / 2) * f)) ^ 2)
         ≤ (N ^ f) ^ 2 * μ ^ 2 + N ^ f * (1 - μ ^ 2) ∧
       (N ^ f) ^ 2 * μ ^ 2 + N ^ f * (1 - μ ^ 2)
@@ -124,7 +124,7 @@ def newton_schulz_band_identity : Prop :=
     ∀ (hp_orthogonal_saturated_newton_schulz_branch : ((1 : ℝ) / 500) ≤ t), ∀ (hd_normalized_spectrum : t ≤ 1),
     ((17 : ℝ) / 25) ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧
       (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ ((121 : ℝ) / 100)) ∧
-  (∀ (k : ℕ) (t : ℝ), ∀ (hd_nonnegative_singular_values : 0 ≤ t), ∀ (hd_normalized_spectrum : t ≤ ((121 : ℝ) / 100)),
+  (∀ (k : ℕ) (t : ℝ), ∀ (hd_nonnegative_singular_values : 0 ≤ t), ∀ (hd_invariant_band : t ≤ ((121 : ℝ) / 100)),
     min (((321 : ℝ) / 100) ^ k * t) ((17 : ℝ) / 25) ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧
       (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ ((121 : ℝ) / 100))
 

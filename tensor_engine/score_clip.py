@@ -24,6 +24,7 @@ key) pairs are recorded, causally masked pairs included (a stronger bound than o
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from .assumptions import CLIP_AS_MULTIPLIER
@@ -178,6 +179,8 @@ class ScoreClip:
 
     def __init__(self, model, tau: float = 100.0, alpha: float = 0.5, scores=None):
         from .primitives import of
+        if not 0 < tau < math.inf:
+            raise ValueError(f"QK-Clip threshold tau = {tau} must be positive and finite (claims.QK_CLIP's tau > 0)")
         self.model, self.tau, self.alpha = model, tau, alpha
         graph = model.graph
         ops = [op for op in graph.ops if of(op).bilinear_score and (scores is None or op.output.name in scores)]

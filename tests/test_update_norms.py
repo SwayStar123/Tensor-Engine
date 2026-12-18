@@ -946,6 +946,15 @@ def test_clip_under_engine_rules_binds_by_a_constant_and_is_the_score_multiplier
     assert ScoreClip.assumes == (CLIP_AS_MULTIPLIER,)
 
 
+@pytest.mark.parametrize("tau", [0.0, -1.0, math.nan, math.inf])
+def test_score_clip_refuses_a_threshold_that_is_not_positive_and_finite(tau):
+    """claims.QK_CLIP's clip reads tau > 0 (a factor min(1, tau / M) > 0); tau <= 0 would zero or NaN the weights
+    (the clean case, tau > 0, is every other ScoreClip test)."""
+    from tensor_engine.score_clip import ScoreClip
+    with pytest.raises(ValueError, match="must be positive and finite"):
+        ScoreClip(None, tau=tau)
+
+
 def test_clip_factors_are_empty_without_a_score():
     assert score_clip_factors(derive_for(mlp(), MUON)) == {}
 

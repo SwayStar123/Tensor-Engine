@@ -125,7 +125,7 @@ def sde_decay_displacement_scaling : Prop :=
     Used by: core.schedule (the bias-corrected first moment's noise: noise + averaging / 2) and (the readout's filtered state, averaging = its filter's squared-weight ratio exponent; the Lean statement covers the EMA's).
     Read by (generated): core.schedule. -/
 def sde_filtered_noise_identity : Prop :=
-  ∀ (β : ℝ) (k : ℕ), ∀ (hf_rendered_beta : 0 ≤ β), ∀ (hf_rendered_beta : β < 1), ∀ (hr_at_least_one_term : 0 < k),
+  ∀ (β : ℝ) (k : ℕ), ∀ (hf_schedule_beta : 0 ≤ β), ∀ (hf_schedule_beta : β < 1), ∀ (hr_at_least_one_term : 0 < k),
     ∑ j ∈ Finset.range k, (1 - β) * β ^ j / (1 - β ^ k) = 1 ∧
     max (1 / (k : ℝ)) ((1 - β) / 2) ≤ ∑ j ∈ Finset.range k, ((1 - β) * β ^ j / (1 - β ^ k)) ^ 2 ∧
     ∑ j ∈ Finset.range k, ((1 - β) * β ^ j / (1 - β ^ k)) ^ 2 ≤ 2 * max (1 / (k : ℝ)) (1 - β)
@@ -149,9 +149,9 @@ def sde_step_rms_scaling : Prop :=
     Used by: sde.schedule (step_diffusion = lr + response + gain: one step's batch noise carried over its lifetime).
     Read by (generated): core.schedule. -/
 def sde_step_diffusion_identity : Prop :=
-  (∀ (a c r : ℝ), |r| < 1 → a + ∑' k : ℕ, c * r ^ (k + 1) = a + c * r / (1 - r)) ∧
-  (∀ (β : ℝ), ∀ (hf_rendered_beta : 0 ≤ β), ∀ (hf_rendered_beta : β < 1), (1 - β) + ∑' k : ℕ, (1 - β) * β ^ (k + 1) = 1) ∧
-  (∀ (β : ℝ), ∀ (hf_rendered_beta : 0 ≤ β), ∀ (hf_rendered_beta : β < 1), 1 + ∑' k : ℕ, 1 * β ^ (k + 1) = 1 / (1 - β))
+  (∀ (a c r : ℝ), ∀ (hf_summable_filter_ratio : |r| < 1), a + ∑' k : ℕ, c * r ^ (k + 1) = a + c * r / (1 - r)) ∧
+  (∀ (β : ℝ), ∀ (hf_schedule_beta : 0 ≤ β), ∀ (hf_schedule_beta : β < 1), (1 - β) + ∑' k : ℕ, (1 - β) * β ^ (k + 1) = 1) ∧
+  (∀ (β : ℝ), ∀ (hf_schedule_beta : 0 ≤ β), ∀ (hf_schedule_beta : β < 1), 1 + ∑' k : ℕ, 1 * β ^ (k + 1) = 1 / (1 - β))
 
 /-- Exponent reading of `sde_step_diffusion_identity` (coefficients generated from the engine). -/
 def sde_step_diffusion_scaling : Prop :=
@@ -215,41 +215,41 @@ def gradient_noise_scale_scaling : Prop :=
 def weight_decay_equilibrium_identity : Prop :=
   (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (η wd U : ℝ) (W u : ℕ → E),
     ∀ (hd_decay_recursion : ∀ t, W (t + 1) = (1 - η * wd) • W t - η • u t),
-    (∀ t, inner ℝ (W t) (u t) = 0) →
-    (∀ t, ‖u t‖ = U) →
-    0 < η * wd → η * wd < 2 →
+    ∀ (hp_decay_equilibrium : ∀ t, inner ℝ (W t) (u t) = 0), ∀ (hp_decay_equilibrium : ∀ t, ‖u t‖ = U),
+    ∀ (hp_decay_equilibrium : 0 < η * wd), ∀ (hp_decay_equilibrium : η * wd < 2),
     (∀ t : ℕ, ‖W t‖ ^ 2 - η ^ 2 * U ^ 2 / (1 - (1 - η * wd) ^ 2)
         = (1 - η * wd) ^ (2 * t) * (‖W 0‖ ^ 2 - η ^ 2 * U ^ 2 / (1 - (1 - η * wd) ^ 2))) ∧
     Filter.Tendsto (fun t => ‖W t‖ ^ 2) Filter.atTop (nhds (η ^ 2 * U ^ 2 / (1 - (1 - η * wd) ^ 2)))) ∧
-  (∀ (η U r0 wd : ℝ), 0 < η → 0 < U → 0 < r0 → η * U < r0 →
+  (∀ (η U r0 wd : ℝ), ∀ (hp_decay_equilibrium : 0 < η), ∀ (hp_decay_equilibrium : 0 < U), ∀ (hp_decay_equilibrium : 0 < r0),
+    ∀ (hp_decay_equilibrium : η * U < r0),
     ∀ (hd_equilibrium_solution : wd = (1 - Real.sqrt (1 - (η * U / r0) ^ 2)) / η),
     η ^ 2 * U ^ 2 / (1 - (1 - η * wd) ^ 2) = r0 ^ 2 ∧
     (η * U / r0) ^ 2 / 2 ≤ η * wd ∧ η * wd ≤ (η * U / r0) ^ 2 ∧ 0 < η * wd ∧ η * wd < 2) ∧
   (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (W u : E) (η wd r : ℝ),
-    0 ≤ η * wd → η * wd < 1 →
+    ∀ (hp_decay_equilibrium : 0 ≤ η * wd), ∀ (hp_decay_equilibrium : η * wd < 1),
     (r / ‖W - η • (u + wd • W)‖) • (W - η • (u + wd • W))
       = (r / ‖W - (η / (1 - η * wd)) • u‖) • (W - (η / (1 - η * wd)) • u)) ∧
   (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
       (a η U : ℝ) (W u : ℕ → E) (ρ : ℕ → ℝ),
     ∀ (hd_decay_recursion : ∀ t, W (t + 1) = a • W t - η • u t),
-    (∀ j, inner ℝ (W 0) (u j) = 0) →
-    (∀ i j, inner ℝ (u i) (u j) = U ^ 2 * ρ (Int.natAbs ((i : ℤ) - j))) →
-    ρ 0 = 1 → (∀ d, |ρ d| ≤ 1) → |a| < 1 →
+    ∀ (hp_decay_equilibrium : ∀ j, inner ℝ (W 0) (u j) = 0),
+    ∀ (hp_decay_equilibrium : ∀ i j, inner ℝ (u i) (u j) = U ^ 2 * ρ (Int.natAbs ((i : ℤ) - j))),
+    ∀ (hp_decay_equilibrium : ρ 0 = 1), ∀ (hp_decay_equilibrium : ∀ d, |ρ d| ≤ 1), ∀ (hp_decay_equilibrium : |a| < 1),
     (∀ t, ‖W t‖ ^ 2 = a ^ (2 * t) * ‖W 0‖ ^ 2 + η ^ 2 * U ^ 2 *
       ∑ p ∈ Finset.range t, ∑ q ∈ Finset.range t,
         a ^ (p + q) * ρ (Int.natAbs ((p : ℤ) - q))) ∧
     Summable (fun d : ℕ => a ^ (d + 1) * ρ (d + 1)) ∧
     Filter.Tendsto (fun t => ‖W t‖ ^ 2) Filter.atTop
       (nhds (η ^ 2 * U ^ 2 * (1 + 2 * ∑' d : ℕ, a ^ (d + 1) * ρ (d + 1)) / (1 - a ^ 2)))) ∧
-  (∀ (a κ r : ℝ), |a * r| < 1 →
+  (∀ (a κ r : ℝ), ∀ (hp_decay_equilibrium : |a * r| < 1),
     1 + 2 * ∑' d : ℕ, a ^ (d + 1) * (κ * r ^ (d + 1)) = 1 + 2 * κ * a * r / (1 - a * r)) ∧
   (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
       (a η U κ r : ℝ) (W u : ℕ → E) (ρ : ℕ → ℝ),
     ∀ (hd_decay_recursion : ∀ t, W (t + 1) = a • W t - η • u t),
-    (∀ j, inner ℝ (W 0) (u j) = 0) →
-    (∀ i j, inner ℝ (u i) (u j) = U ^ 2 * ρ (Int.natAbs ((i : ℤ) - j))) →
-    ρ 0 = 1 → (∀ d, |ρ d| ≤ 1) → |a| < 1 →
-    (∀ d, ρ (d + 1) = κ * r ^ (d + 1)) → |r| < 1 →
+    ∀ (hp_decay_equilibrium : ∀ j, inner ℝ (W 0) (u j) = 0),
+    ∀ (hp_decay_equilibrium : ∀ i j, inner ℝ (u i) (u j) = U ^ 2 * ρ (Int.natAbs ((i : ℤ) - j))),
+    ∀ (hp_decay_equilibrium : ρ 0 = 1), ∀ (hp_decay_equilibrium : ∀ d, |ρ d| ≤ 1), ∀ (hp_decay_equilibrium : |a| < 1),
+    ∀ (hp_decay_equilibrium : ∀ d, ρ (d + 1) = κ * r ^ (d + 1)), ∀ (hp_decay_equilibrium : |r| < 1),
     Filter.Tendsto (fun t => ‖W t‖ ^ 2) Filter.atTop
       (nhds (η ^ 2 * U ^ 2 * (1 + 2 * κ * a * r / (1 - a * r)) / (1 - a ^ 2))))
 

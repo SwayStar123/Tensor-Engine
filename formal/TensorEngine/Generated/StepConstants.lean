@@ -12,10 +12,10 @@ namespace TensorEngine
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the sign step's constant E|Z| = sqrt(2/pi).
     Read by (generated): step_constants.sign_mean. -/
 def step_gaussian_atoms_identity : Prop :=
-  (∀ v : NNReal, v ≠ 0 → ∫ z, |z| ∂(gaussianReal 0 v) = (Real.sqrt (2 / Real.pi)) * Real.sqrt v) ∧
+  (∀ v : NNReal, ∀ (hp_gaussian_coordinates : v ≠ 0), ∫ z, |z| ∂(gaussianReal 0 v) = (Real.sqrt (2 / Real.pi)) * Real.sqrt v) ∧
   (∀ v : NNReal, ∫ z, z ^ 2 ∂(gaussianReal 0 v) = (v : ℝ)) ∧
-  (∀ v : NNReal, v ≠ 0 → ∫ z, z * Real.sign z ∂(gaussianReal 0 v) = (Real.sqrt (2 / Real.pi)) * Real.sqrt v) ∧
-  (∀ v : NNReal, v ≠ 0 → ∀ᵐ z ∂(gaussianReal 0 v), Real.sign z ^ 2 = 1)
+  (∀ v : NNReal, ∀ (hp_gaussian_coordinates : v ≠ 0), ∫ z, z * Real.sign z ∂(gaussianReal 0 v) = (Real.sqrt (2 / Real.pi)) * Real.sqrt v) ∧
+  (∀ v : NNReal, ∀ (hp_gaussian_coordinates : v ≠ 0), ∀ᵐ z ∂(gaussianReal 0 v), Real.sign z ^ 2 = 1)
 
 /-- The first-order gain <G, T(G)> and the step's Frobenius norm ||T(G)||_F of each transform for a rank-one gradient G_ij = k delta_i x_j (one use: the backward signal delta of the weight's m outputs times its n inputs), exactly, for every delta, x, k. By `first_step_descent` the loss changes by -eta <G, T(G)> to first order, so this is the first-order loss decrease per unit lr, i.e. the part of the function-space step along the loss gradient (the incoherent part of the step is not in it). One use only: a weight used at K positions has a gradient of rank up to K, which this statement does not cover (the sign gain of such a sum is `step_gain_gaussian`'s expectation; Muon's is not proved). (1) SGD: T(G) = G, <G, G> = k^2 ||delta||_2^2 ||x||_2^2. (2) Sign (Adam at eps = 0, Lion): <G, sign G> = |k| ||delta||_1 ||x||_1 (sign(k delta_i x_j) = sign(k) sign(delta_i) sign(x_j)), and ||sign G||_F^2 = (number of nonzero delta_i) (number of nonzero x_j) for k != 0 (0 for k = 0). (3) Muon, `steps` Newton-Schulz iterations at damping eps: G has the one singular value s = |k| ||delta||_2 ||x||_2 (G = 0 gives 0 = 0), the step is p^steps(t) times the rank-one unit matrix with t = s / (s + eps), so <G, NS(G)> = s p^steps(t) and ||NS(G)||_F^2 = p^steps(t)^2 (p(t) = a t + b t^3 + c t^5, `newton_schulz_spectral`). At eps = 0, t = 1 and p^5(1) lies in [0.69643, 0.69644]: Muon's rank-one step has Frobenius norm 0.6964 (not 1: the quintic does not converge to the polar factor) and gain 0.6964 ||G||_F. The enclosure is proved by exact rational arithmetic. (Muon's momentum at step 1 only rescales G by 1 + mu, which the normalisation removes at eps = 0.)
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): `Identity`, `Elementwise` and `Orthogonal` `first_step` (the gain <G, T(G)> and the step size ||T(G)||_F).
@@ -46,7 +46,7 @@ def step_first_order_gain_identity : Prop :=
 def step_gain_gaussian_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (m K n : ℕ) (k σ : ℝ) (Z : Fin m → Fin K → Ω → ℝ) (x : Fin K → Fin n → ℝ),
-    (∀ i, AdamPositions.StdNoise (Z i)) →
+    ∀ (hp_gaussian_coordinates : ∀ i, AdamPositions.StdNoise (Z i)),
     (∀ (i : Fin m) (j : Fin n), ∫ ω, |k * ∑ u, (σ * Z i u ω) * x u j|
         = |k| * |σ| * (Real.sqrt (2 / Real.pi)) * Real.sqrt (∑ u, x u j ^ 2)) ∧
     (∀ (i : Fin m) (j : Fin n), ∫ ω, (k * ∑ u, (σ * Z i u ω) * x u j) ^ 2 = k ^ 2 * σ ^ 2 * ∑ u, x u j ^ 2) ∧
@@ -60,8 +60,8 @@ def step_gain_gaussian_identity : Prop :=
 def step_function_space_sign_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (m V : ℕ) (σ : ℝ) (l : Fin V → ℝ) (Z : Fin m → Fin V → Ω → ℝ) (v : Fin V),
-    0 < σ → ∑ w, l w ^ 2 ≠ 0 →
-    (∀ i, AdamPositions.StdNoise (Z i)) → iIndepFun (fun i ω w => Z i w ω) →
+    ∀ (hp_gaussian_coordinates : 0 < σ), ∑ w, l w ^ 2 ≠ 0 →
+    ∀ (hp_gaussian_coordinates : ∀ i, AdamPositions.StdNoise (Z i)), ∀ (hp_gaussian_coordinates : iIndepFun (fun i ω w => Z i w ω)),
     (∫ ω, ∑ i, (σ * Z i v ω) * Real.sign (∑ w, l w * (σ * Z i w ω))
         = m * ((Real.sqrt (2 / Real.pi)) * σ * l v / Real.sqrt (∑ w, l w ^ 2))) ∧
     (∫ ω, (∑ i, (σ * Z i v ω) * Real.sign (∑ w, l w * (σ * Z i w ω))) ^ 2
@@ -74,10 +74,10 @@ def step_function_space_sign_identity : Prop :=
     Read by (generated): step_constants.chi_mean. -/
 def step_norm_mean_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
-    (K : ℕ) (σ : ℝ) (Z : Fin K → Ω → ℝ), AdamPositions.StdNoise Z →
+    (K : ℕ) (σ : ℝ) (Z : Fin K → Ω → ℝ), ∀ (hp_gaussian_coordinates : AdamPositions.StdNoise Z),
     (∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2) ≤ |σ| * Real.sqrt K) ∧
     (|σ| * K / Real.sqrt (K + 2) ≤ ∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2)) ∧
-    (K = 1 → σ ≠ 0 → ∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2) = |σ| * (Real.sqrt (2 / Real.pi))) ∧
+    (∀ (hd_case_split : K = 1), ∀ (hp_gaussian_coordinates : σ ≠ 0), ∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2) = |σ| * (Real.sqrt (2 / Real.pi))) ∧
     (∀ (hr_at_least_one_term : 0 < K), ∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2) =
       |σ| * (Real.sqrt 2 * Real.Gamma (((K : ℝ) + 1) / 2) / Real.Gamma ((K : ℝ) / 2)))
 
@@ -125,8 +125,8 @@ def weighted_sum_fourth_moment_identity : Prop :=
 def step_function_space_coherent_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     {K R n m : ℕ} (A : Fin K → Fin R → ℝ) (q : Fin K) (J : Fin m → ℝ) (g : Fin m → Fin K → ℝ)
-    (Z : Fin n → Fin R → Ω → ℝ), (∀ j, AdamPositions.StdNoise (Z j)) →
-    iIndepFun (fun j ω l => Z j l ω) → (∀ i, AdamPositions.posVar A (g i) ≠ 0) →
+    (Z : Fin n → Fin R → Ω → ℝ), ∀ (hp_gaussian_coordinates : ∀ j, AdamPositions.StdNoise (Z j)),
+    ∀ (hp_gaussian_coordinates : iIndepFun (fun j ω l => Z j l ω)), ∀ (hp_gaussian_coordinates : ∀ i, AdamPositions.posVar A (g i) ≠ 0),
     (∀ s : ℝ → ℝ, Measurable s → (∀ x, |s x| ≤ 1) →
       (∫ ω, (∑ j, ∑ i, J i * (AdamPositions.lin (A q) (Z j) ω * s (∑ k, g i k * AdamPositions.lin (A k) (Z j) ω))) ^ 2
         = n * (n - 1) * (∑ i, J i * ((AdamPositions.posGamma A (g i) q / AdamPositions.posVar A (g i))
@@ -148,8 +148,9 @@ def step_function_space_coherent_identity : Prop :=
     Read by (generated): step_constants.wishart_inv_width. -/
 def readout_coherence_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
-    {p n : ℕ} (W : Fin n → Fin p → Ω → ℝ), (∀ a, AdamPositions.StdNoise (W a)) → iIndepFun (fun a ω i => W a i ω) →
-    ∀ (A : Fin p → Fin p → ℝ), (∀ i j, A i j = A j i) →
+    {p n : ℕ} (W : Fin n → Fin p → Ω → ℝ), ∀ (hp_gaussian_coordinates : ∀ a, AdamPositions.StdNoise (W a)),
+    ∀ (hp_gaussian_coordinates : iIndepFun (fun a ω i => W a i ω)),
+    ∀ (A : Fin p → Fin p → ℝ), ∀ (hd_symmetric_gram : ∀ i j, A i j = A j i),
     (∫ ω, ∑ a, ∑ i, ∑ j, W a i ω * A i j * W a j ω = n * ∑ i, A i i) ∧
     (∫ ω, ∑ a, ∑ b, (∑ i, ∑ j, W a i ω * A i j * W b j ω) ^ 2
       = n * (n + 1) * ∑ i, ∑ j, A i j ^ 2 + n * (∑ i, A i i) ^ 2)

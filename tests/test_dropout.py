@@ -253,6 +253,23 @@ def test_mlp_width_noise_at_the_band_edge(key):
     expected_miss(missed, f"offset at the band's edge ({FINDING})")
 
 
+def test_a_ratio_rounding_the_keep_probability_to_zero_is_refused():
+    """The dropout claims read a keep probability q > 0; at a build whose factor rounds r^2 / (1 + r^2) to 1 the
+    executed q would be 0 (every entry dropped, E[y] = 0 != E[x]): the execution refuses (clean: the next lower
+    build runs)."""
+    g = dropout_mlp(depth=1, p=math.nextafter(1.0, 0), ratio=Mono.of(width=Fraction(1, 4)))
+    d = derive_for(g, ADAM)
+    sizes = {"in": 4, "hidden": 4, "out": 4}
+    x = torch.ones(2, 4)
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape(sizes, {"width": 1}, {}))
+    model.train()
+    assert model(None, inputs={"x": x})[0][0].isfinite().all()
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape(sizes, {"width": 16}, {}))
+    model.train()
+    with pytest.raises(ValueError, match="keep probability of 0"):
+        model(None, inputs={"x": x})
+
+
 def test_backward_includes_the_ratio_term_for_a_growing_ratio():
     """The input gradient of a dropout is m g / q: the max of g and g + ratio (claims.DROPOUT_FORWARD with g for x).
     A growing ratio must reach the input's gradient exponent (the rule once returned both terms as if they were two

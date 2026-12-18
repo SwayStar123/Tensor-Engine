@@ -61,7 +61,8 @@ def route_backward_values_scaling : Prop :=
     Used by: the route primitive (normalize=True): the change of the weights' contribution over a step (delta) and the gradient w.r.t. a selected score (backward).
     Read by (generated): primitives.route.Route.rule_set.delta, primitives.route.Route.rule_set.backward. -/
 def route_weight_change_identity : Prop :=
-  ∀ (k : ℕ) (s s' v : Fin k → ℝ), 0 < ∑ j, s j → 0 < ∑ j, s' j →
+  ∀ (k : ℕ) (s s' v : Fin k → ℝ), ∀ (hp_selected_mean_centering : 0 < ∑ j, s j),
+    ∀ (hp_selected_mean_centering : 0 < ∑ j, s' j),
     (∑ j, s' j / (∑ i, s' i) * v j) - (∑ j, s j / (∑ i, s i) * v j)
       = (∑ j, (s' j - s j) * (v j - ∑ i, s i / (∑ l, s l) * v i)) / ∑ i, s' i
 
@@ -132,7 +133,7 @@ def selected_rms_scaling : Prop :=
 def sparse_aligned_sum_identity : Prop :=
   ∀ (n : ℕ) (T : Finset (Fin n)) (u : Fin n → ℝ), ∀ (hd_sparse_support : ∀ i, i ∉ T → u i = 0),
     (∑ i, u i) ^ 2 ≤ (T.card : ℝ) * ∑ i, u i ^ 2 ∧
-    ∀ r : ℝ, (∀ i ∈ T, u i = r) → (∑ i, u i) ^ 2 = (T.card : ℝ) * ∑ i, u i ^ 2
+    ∀ r : ℝ, ∀ (hd_case_split : ∀ i ∈ T, u i = r), (∑ i, u i) ^ 2 = (T.card : ℝ) * ∑ i, u i ^ 2
 
 /-- Exponent reading of `sparse_aligned_sum_identity` (coefficients generated from the engine).
     Conditional: The row blocks of a weight's grown part that receive a gradient (a broadcast group's members, a routed output's blocks) act on it along the shared input's past directions, so their contributions to the input's gradient are aligned (a coherent sum over the active blocks, claims.SPARSE_ALIGNED_SUM attained); blocks trained on unrelated inputs would add incoherently. -/
@@ -209,7 +210,8 @@ def act_softplus_lipschitz_identity : Prop :=
     Conditional: The expected fraction of a softplus / sqrt_softplus input's entries whose step crosses torch's threshold 20 (x_i <= 20 < x_i + d_i or the reverse) is O(E ms(d)), so the delta rule's [dx] is claims.ACT_SOFTPLUS_LIPSCHITZ's bound without a floor; a straddling entry moves by up to tau = log(1 + e^-20) ~ 2e-9 whatever d. With an unbounded input (a Gaussian pre-activation, a nonzero change) entries straddle with positive probability at every N, adding about tau^2 p_X(20) E|d| ~ N^delta to E ms(Delta) (~2e-105 E|d| for unit variance): the hypothesis fails for delta < 0, where the [dx] exponent drops that floor, an approximation. In float32 log1p(e^20) rounds to 20.0: the jump exists only over R and in float64. -/
 def act_softplus_lipschitz_scaling : Prop :=
   ∀ (N δ K : ℝ) (n : ℕ) (x d : Fin n → ℝ), 0 < N → ∀ (hd_change_exponent : Ops.meanSquare n d = (N ^ δ) ^ 2),
-    Ops.meanSquare n (fun i => if (x i ≤ 20 ↔ x i + d i ≤ 20) then (0 : ℝ) else 1) ≤ K * Ops.meanSquare n d →
+    ∀ (hp_rare_threshold_straddles :
+      Ops.meanSquare n (fun i => if (x i ≤ 20 ↔ x i + d i ≤ 20) then (0 : ℝ) else 1) ≤ K * Ops.meanSquare n d),
     Ops.meanSquare n (fun i => Ops.softplus (x i + d i) - Ops.softplus (x i))
       ≤ (2 + 2 * Real.log (1 + Real.exp (-20)) ^ 2 * K) * (N ^ ((1 : ℝ) * δ)) ^ 2 ∧
     Ops.meanSquare n (fun i => Ops.sqrtSoftplus (x i + d i) - Ops.sqrtSoftplus (x i))
@@ -220,7 +222,7 @@ def act_softplus_lipschitz_scaling : Prop :=
     Read by (generated): primitives.act.Act.rule_set.backward.
     Mentioned, not read, by (generated): defn.rules._activation, primitives.act.range_claims. -/
 def act_softplus_backward_identity : Prop :=
-  (∀ x : ℝ, x ≠ 20 → HasDerivAt (fun t => Ops.softplus t) (Ops.softplusVjp 1 x) x ∧
+  (∀ x : ℝ, ∀ (hd_softplus_threshold_point : x ≠ 20), HasDerivAt (fun t => Ops.softplus t) (Ops.softplusVjp 1 x) x ∧
       HasDerivAt (fun t => Ops.sqrtSoftplus t) (Ops.sqrtSoftplusVjp 1 x) x) ∧
     (∀ dy x : ℝ, |Ops.softplusVjp dy x| ≤ |dy| ∧ |Ops.sqrtSoftplusVjp dy x| ≤ |dy| / 2) ∧
     ∀ (n : ℕ) (dy x : Fin n → ℝ),

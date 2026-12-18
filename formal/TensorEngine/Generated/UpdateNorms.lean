@@ -109,18 +109,18 @@ def balanced_rank_one_sign_rank_one_step_is_sign_outer_product : Prop :=
     Used by: update_norms.clip_factor (the clip's factor on a bilinear score, from the score's trained scale) and score_clip.ScoreClip (the executed rescaling).
     Read by (generated): update_norms.clip_factor. -/
 def qk_clip_identity : Prop :=
-  (∀ (d : ℕ) (u v : Fin d → ℝ) (c η α : ℝ), 0 < η →
+  (∀ (d : ℕ) (u v : Fin d → ℝ) (c η α : ℝ), ∀ (hf_clip_factor : 0 < η),
     c * dotProduct (η ^ α • u) (η ^ (1 - α) • v) = η * (c * dotProduct u v)) ∧
-  (∀ (d e : ℕ) (uc vc : Fin d → ℝ) (ur vr : Fin e → ℝ) (c η : ℝ), 0 ≤ η →
+  (∀ (d e : ℕ) (uc vc : Fin d → ℝ) (ur vr : Fin e → ℝ) (c η : ℝ), ∀ (hf_clip_factor : 0 ≤ η),
     c * (dotProduct (Real.sqrt η • uc) (Real.sqrt η • vc) + dotProduct (η • ur) vr)
       = η * (c * (dotProduct uc vc + dotProduct ur vr))) ∧
-  (∀ (s M τ : ℝ), 0 < τ → 0 < M → ∀ (hd_clip_maximum : |s| ≤ M),
+  (∀ (s M τ : ℝ), ∀ (hf_clip_threshold : 0 < τ), ∀ (hf_clip_factor : 0 < M), ∀ (hd_clip_maximum : |s| ≤ M),
     |min 1 (τ / M) * s| ≤ τ ∧ (∀ (hd_clip_branch : M ≤ τ), min 1 (τ / M) * s = s) ∧ (∀ (hd_clip_branch : τ < M),
     ∀ (hd_clip_maximum : |s| = M), |min 1 (τ / M) * s| = τ))
 
 /-- Exponent reading of `qk_clip_identity` (coefficients generated from the engine). -/
 def qk_clip_scaling : Prop :=
-  ∀ (N s C τ : ℝ), 1 ≤ N → 0 < C → 0 < τ →
+  ∀ (N s C τ : ℝ), 1 ≤ N → ∀ (hd_positive_amplitude : 0 < C), ∀ (hf_clip_threshold : 0 < τ),
     min 1 (τ / C) ≤ min 1 (τ / (C * N ^ s)) * max (N ^ ((0 : ℝ) * s)) (N ^ ((1 : ℝ) * s)) ∧
     min 1 (τ / (C * N ^ s)) * max (N ^ ((0 : ℝ) * s)) (N ^ ((1 : ℝ) * s)) ≤ max 1 (τ / C)
 

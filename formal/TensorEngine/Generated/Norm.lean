@@ -164,7 +164,7 @@ def l2_norm_backward_adjoint_identity : Prop :=
     Used by: rules.forward (residual, normalized: [ONE]: renormalised to unit RMS after every block).
     Read by (generated): primitives.residual.Residual.rule_set.forward. -/
 def normalized_residual_forward_identity : Prop :=
-  ∀ (n : ℕ) (eps factor : ℝ) (step x br : Fin n → ℝ), ∀ (hf_residual_epsilon : 0 ≤ eps),
+  ∀ (n : ℕ) (eps factor : ℝ) (step x br : Fin n → ℝ), ∀ (hr_normalized_residual_epsilon : 0 ≤ eps),
     (∀ i, Ops.normResidualMix factor step x br i
         = (1 - factor * step i) * x i + (factor * step i) * br i) ∧
     Ops.meanSquare n (Ops.normResidual eps factor step x br)
@@ -181,7 +181,7 @@ def normalized_residual_forward_scaling : Prop :=
     Read by (generated): primitives.residual.Residual.rule_set.backward. -/
 def normalized_residual_backward_identity : Prop :=
   ∀ (n : ℕ) (eps factor hi : ℝ) (step x br dy vx vb vs : Fin n → ℝ),
-    ∀ (hf_residual_epsilon : 0 < Ops.meanSquare n (Ops.normResidualMix factor step x br) + eps),
+    ∀ (hr_normalized_residual_epsilon : 0 < Ops.meanSquare n (Ops.normResidualMix factor step x br) + eps),
     HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.normResidual eps factor step (fun j => x j + t * vx j) br i)
         (∑ i, Ops.normResidualVjpX eps factor step x br dy i * vx i) 0 ∧
       HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.normResidual eps factor step x (fun j => br j + t * vb j) i)

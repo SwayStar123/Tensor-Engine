@@ -132,7 +132,8 @@ ROUTE_WEIGHT_CHANGE = Claim(
                "it)."),
     terms=((("dscore", F(1)), ("normalizer", F(-1))),),
     lean_identity="""
-∀ (k : ℕ) (s s' v : Fin k → ℝ), 0 < ∑ j, s j → 0 < ∑ j, s' j →
+∀ (k : ℕ) (s s' v : Fin k → ℝ), ∀ (hp_selected_mean_centering : 0 < ∑ j, s j),
+  ∀ (hp_selected_mean_centering : 0 < ∑ j, s' j),
   (∑ j, s' j / (∑ i, s' i) * v j) - (∑ j, s j / (∑ i, s i) * v j)
     = (∑ j, (s' j - s j) * (v j - ∑ i, s i / (∑ l, s l) * v i)) / ∑ i, s' i
 """,
@@ -260,7 +261,7 @@ SPARSE_ALIGNED_SUM = Claim(
     lean_identity="""
 ∀ (n : ℕ) (T : Finset (Fin n)) (u : Fin n → ℝ), ∀ (hd_sparse_support : ∀ i, i ∉ T → u i = 0),
   (∑ i, u i) ^ 2 ≤ (T.card : ℝ) * ∑ i, u i ^ 2 ∧
-  ∀ r : ℝ, (∀ i ∈ T, u i = r) → (∑ i, u i) ^ 2 = (T.card : ℝ) * ∑ i, u i ^ 2
+  ∀ r : ℝ, ∀ (hd_case_split : ∀ i ∈ T, u i = r), (∑ i, u i) ^ 2 = (T.card : ℝ) * ∑ i, u i ^ 2
 """,
     lean_scaling="""
 ∀ (N κ ν ξ : ℝ), 0 < N →
@@ -397,7 +398,8 @@ ACT_SOFTPLUS_LIPSCHITZ = Claim(
 """,
     lean_scaling="""
 ∀ (N δ K : ℝ) (n : ℕ) (x d : Fin n → ℝ), 0 < N → ∀ (hd_change_exponent : Ops.meanSquare n d = (N ^ δ) ^ 2),
-  Ops.meanSquare n (fun i => if (x i ≤ 20 ↔ x i + d i ≤ 20) then (0 : ℝ) else 1) ≤ K * Ops.meanSquare n d →
+  ∀ (hp_rare_threshold_straddles :
+    Ops.meanSquare n (fun i => if (x i ≤ 20 ↔ x i + d i ≤ 20) then (0 : ℝ) else 1) ≤ K * Ops.meanSquare n d),
   Ops.meanSquare n (fun i => Ops.softplus (x i + d i) - Ops.softplus (x i))
     ≤ (2 + 2 * Real.log (1 + Real.exp (-20)) ^ 2 * K) * (N ^ ({c0_dx} * δ)) ^ 2 ∧
   Ops.meanSquare n (fun i => Ops.sqrtSoftplus (x i + d i) - Ops.sqrtSoftplus (x i))
@@ -419,7 +421,7 @@ ACT_SOFTPLUS_BACKWARD = Claim(
                "bound, attained where the derivative is bounded below on the input's range (an O(1) input)."),
     terms=((("g", F(1)),),),
     lean_identity="""
-(∀ x : ℝ, x ≠ 20 → HasDerivAt (fun t => Ops.softplus t) (Ops.softplusVjp 1 x) x ∧
+(∀ x : ℝ, ∀ (hd_softplus_threshold_point : x ≠ 20), HasDerivAt (fun t => Ops.softplus t) (Ops.softplusVjp 1 x) x ∧
     HasDerivAt (fun t => Ops.sqrtSoftplus t) (Ops.sqrtSoftplusVjp 1 x) x) ∧
   (∀ dy x : ℝ, |Ops.softplusVjp dy x| ≤ |dy| ∧ |Ops.sqrtSoftplusVjp dy x| ≤ |dy| / 2) ∧
   ∀ (n : ℕ) (dy x : Fin n → ℝ),

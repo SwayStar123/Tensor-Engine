@@ -108,7 +108,7 @@ SIGN_UPDATE_COHERENCE = Claim(
     lean_identity="(" + PROBABILITY + """
   (m n : ℕ) (k : ℝ) (c : Fin m → ℝ) (v : NNReal) (X : Fin n → Ω → ℝ) (R : Fin m → Fin n → Ω → ℝ)
   (i : Fin m),
-  v ≠ 0 →
+  ∀ (hp_conditionally_gaussian_update_coherence : v ≠ 0),
   ∀ (hp_conditionally_gaussian_update_coherence : iIndepFun (fun j ω => (X j ω, R i j ω)) volume),
   ∀ (hp_conditionally_gaussian_update_coherence : ∀ j, IndepFun (X j) (R i j) volume),
   ∀ (hp_conditionally_gaussian_update_coherence : ∀ j, HasLaw (X j) (gaussianReal 0 1) volume),
@@ -131,7 +131,7 @@ SIGN_UPDATE_COHERENCE = Claim(
   Ops.linear k (fun i' j => ρ * Real.sign (G i' j)) x i = ρ * Ops.linear k (fun i' j => Real.sign (G i' j)) x i
 """,
     lean_scaling="""
-∀ (N f p μ : ℝ), 0 < N → N ^ (-p) ≤ 1 → ∀ (hp_conditionally_gaussian_update_coherence : μ ^ 2 = 2 / Real.pi * N ^ (-p)),
+∀ (N f p μ : ℝ), 0 < N → ∀ (hr_at_least_one_term : N ^ (-p) ≤ 1), ∀ (hp_conditionally_gaussian_update_coherence : μ ^ 2 = 2 / Real.pi * N ^ (-p)),
   (1 - 2 / Real.pi) * ((N ^ ({c0_fan_in} * f + {c0_positions} * p)) ^ 2 + (N ^ ({c1_fan_in} * f)) ^ 2)
       ≤ (N ^ f) ^ 2 * μ ^ 2 + N ^ f * (1 - μ ^ 2) ∧
     (N ^ f) ^ 2 * μ ^ 2 + N ^ f * (1 - μ ^ 2)
@@ -239,7 +239,7 @@ NEWTON_SCHULZ_BAND = Claim(
   ∀ (hp_orthogonal_saturated_newton_schulz_branch : {k_delta} ≤ t), ∀ (hd_normalized_spectrum : t ≤ 1),
   {k_lo} ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧
     (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ {k_hi}) ∧
-(∀ (k : ℕ) (t : ℝ), ∀ (hd_nonnegative_singular_values : 0 ≤ t), ∀ (hd_normalized_spectrum : t ≤ {k_hi}),
+(∀ (k : ℕ) (t : ℝ), ∀ (hd_nonnegative_singular_values : 0 ≤ t), ∀ (hd_invariant_band : t ≤ {k_hi}),
   min ({k_growth} ^ k * t) {k_lo} ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧
     (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ {k_hi})
 """,
