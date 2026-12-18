@@ -1635,6 +1635,8 @@ def total_claims(statements) -> frozenset[str]:
 
 # A claim hypothesis maps by its binder's prefix: `hp_<key>` a premise the claim declares (`tag_key`), else a tag below.
 DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, not a premise
+    "certificate_run": "final names the list returned by the init or step certificate run",
+    "network_execution": "each non-input tensor is defined by executing its node on its inputs at the specified step",
     "probability_space": "the terms are random variables on a probability space",
     "second_moment_average": "v is defined as the average second moment of the terms",
     "off_diagonal_average": "c is defined as the average off-diagonal product of the terms",
@@ -1642,6 +1644,7 @@ DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, 
     "nonnegative_singular_values": "s holds the singular values of G, so nonnegative",
     "rms_operator_ball": "the dual step's feasible set: the matrices of RMS to RMS operator norm at most 1, by definition",
     "nonnegative_weights": "the weights are a convex combination's (a softmax's), so nonnegative",
+    "value_index": "the index into the evaluated list of tensor values is in bounds",
     "weights_sum_to_one": "the weights are a convex combination's (a softmax's), so they sum to one",
 }
 REGULARITY_TAGS = {         # `hr_<key>`: key -> why every executed op meets it
