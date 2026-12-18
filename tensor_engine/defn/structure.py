@@ -487,18 +487,57 @@ def own_gains(op, out):
     return base.OwnGains(gains, "; ".join(sorted(why)) or None)
 
 
+@fact
+def _adjoints(defn):
+    return diff.adjoint(defn)
+
+
+def _bilinear(out):
+    if _is(out, "mul") and isinstance(out.args[1], Fac):
+        out = out.args[0]
+    return (isinstance(out, Ein) or _is(out, "mul")) and all(
+        isinstance(_broadcast_source(t), Input) for t in out.args)
+
+
 def centered(op, defn, xs, grads, g, p, factor, a, sym):
-    """J dg + dJ[dx] g. Relative changes of a smooth slope are first order, kink crossings cost a square root."""
+    """J dg + dJ[dx] g. Read the slice support of the *adjoint*, never of the forward value."""
+    from .. import copies, core
+    from . import copy, keys, scalar
+    # A matrix can introduce the copy axis even when no operand carries it.
+    if op.param is not None and (not core.available() or defn is None or scalar.affine(op, defn)[1]):
+        copies.check_weight(op, sym)
+    whole = [dict.fromkeys(axes, grad) for axes, grad in zip(sym.axes, grads)]
+    if not grads:       # no pullback: still one empty centred result per input
+        return [{} for _ in sym.axes]
+    if not any(sym.axes) or defn is None or not core.available():
+        return whole
     out = defn.out
     act, radial = activation(out), projection(out)
-    if not (act or radial or isinstance(out, Ein) and all(isinstance(t, Input) for t in out.args)):
-        return [dict.fromkeys(axes, grad) for axes, grad in zip(sym.axes, grads)]
-    adjoints = diff.adjoint(defn)
+    if not (scalar.affine(op, defn)[0] or act or radial or _bilinear(out) or keys.keys(op, defn).kind == "weights"):
+        return whole
+    adjoints = _adjoints(defn)
 
     def variation(i, axis):
-        adj = adjoints[i]
-        for j in _inputs(adj):
-            dev = sym.devs[j].get(axis)
+        adj = adjoints.get(i)
+        labels = () if adj is None else tuple(l for l in adj.labels if l.dim and l.dim.name == axis)
+        sources = frozenset().union(*copy.support(op, adj, labels))
+        if not labels or copy.UNKNOWN in sources:
+            yield grads[i]
+            return
+        for source in sorted(sources):
+            if source == copy.COTANGENT:
+                continue        # passed by jacobian
+            if source == copy.WEIGHT:
+                if axis not in sym.param_relative:
+                    yield grads[i]    # indexed through a view of differently named storage
+                elif (relative := sym.param_relative[axis]) is not None:
+                    yield grads[copy.anchor(adjoints, i)] + relative
+                continue
+            j = source - copy.INPUT
+            if axis not in sym.devs[j]:
+                yield grads[i]    # reindexed from outside this flow
+                continue
+            dev = sym.devs[j][axis]
             if dev is None:
                 continue
             relative = dev - xs[j]
@@ -511,9 +550,6 @@ def centered(op, defn, xs, grads, g, p, factor, a, sym):
                     from ..rulelang import semantics
                     share = semantics.quantity(ROOT, op, xs) * 2
                 yield grads[i] + relative + share
-        if sym.param_relative.get(axis) is not None and any(isinstance(t, Param) for t in walk(adj)):
-            yield grads[i] + sym.param_relative[axis]
-    from .. import copies
     return copies.jacobian(op, xs, grads, p, factor, a, sym, variation)
 
 

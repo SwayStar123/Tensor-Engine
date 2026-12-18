@@ -145,7 +145,6 @@ class Keymask(Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    carries_copies = True                   # one mask per position pair for every slice of the dims
 
     def defn(self, op):
         query = term.position(op.attrs["queries"])
