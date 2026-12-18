@@ -1,7 +1,7 @@
-/- The init backward call is linear in the seed (O34, `Core/NetsorLimit.lean`'s backward mask): the backward value at a
-   marked op is `Σ_k s_k` times the same program's value at the unit seed `e_k`, `s` the loss gradient at the readout
+/- The init backward call is linear in the seed (O34, `Core/NetsorLimit.lean`): the backward value at a `HomGrad` row
+   is `Σ_k s_k` times the same program's value at the unit seed `e_k`, `s` the loss gradient at the readout
    (`Prog.val_seed_linear`), so its mean square is a quadratic form in `s` whose Gram matrix converges, with a positive
-   form, through fixed-loss applications of the master theorem (`bwdLimitOps_gram`). The backward lift across the LP's
+   form, through fixed-loss applications of the master theorem (`Prog.HomGrad.gram`). The backward lift across the LP's
    feasible set reads this. -/
 import TensorEngine.Proofs.Core.NetsorBackward
 
@@ -230,13 +230,11 @@ theorem Prog.bwd_linear (hG : p.Good) (W : Idx (p.matrices μ) n → ℝ) :
     rw [e1k]
     rfl
 
-/-- **The backward value at a marked row is linear in the seed**: the gradient's combination of its values at the unit
+/-- **The backward value at a `homRow` is linear in the seed**: the gradient's combination of its values at the unit
     seeds. -/
 theorem Prog.val_seed_linear (hG : p.Good) {t : String} {r : Row}
     (hfind : p.rows.find? (fun r => r.tensor == t && r.backward) = some r)
-    (hrow : (∃ j, r.expr.init p.zeroVec = .g j ∧ p.atInit.bwdHom j = true) ∨
-      ∃ k, r.expr.init p.zeroVec = .mul (.c k) .seed ∧ k < p.params.length)
-    (W : Idx (p.matrices μ) n → ℝ) (i : Fin n) :
+    (hrow : p.atInit.homRow (r.expr.init p.zeroVec) = true) (W : Idx (p.matrices μ) n → ℝ) (i : Fin n) :
     p.val p.zeroVec μ W t true i = ∑ k, p.gradAt μ W k * p.val p.zeroVec (μ.unit (Pi.single k 1)) W t true i := by
   rw [Prog.val_backward W t i hfind, ← p.ev_init μ W r.expr]
   have hu : ∀ k : Fin μ.dOut, p.val p.zeroVec (μ.unit (Pi.single k 1)) W t true i =
@@ -244,12 +242,8 @@ theorem Prog.val_seed_linear (hG : p.Good) {t : String} {r : Row}
     (Prog.val_backward (μ := μ.unit (Pi.single k 1)) W t i hfind).trans
       (p.ev_init (μ.unit (Pi.single k 1)) W r.expr i).symm
   simp only [hu]
-  rcases hrow with ⟨j, hj, hok⟩ | ⟨k, hk, hkl⟩
-  · rw [hj]
-    exact Prog.bwd_linear hG W j (Prog.bwdHom_ok hok) i
-  · rw [hk]
-    exact Prog.cot_linear hG W (ok := fun _ => false) (fun _ h => by cases h)
-      (by simp [Expr.cot, Expr.cotBase, hkl]) i
+  exact Prog.cot_linear hG W (ok := p.atInit.bwdHom) (fun j hj => Prog.bwd_linear hG W j (Prog.bwdHom_ok hj))
+    (Prog.homRow_iff.1 hrow).1 i
 
 /-- The mean square of a bilinear combination of two rows is the quadratic form in its Gram matrix. -/
 theorem ms_expand {d : ℕ} (v : Fin d → ℝ) (B : Fin d → Fin n → ℝ) :
@@ -268,20 +262,17 @@ theorem ms_expand {d : ℕ} (v : Fin d → ℝ) (B : Fin d → Fin n → ℝ) :
   rw [← Finset.mul_sum]
   ring
 
-/-- **The backward row's Gram matrix at the unit seeds**: at a marked op, the Gram matrix
-    `K_n[k,l] = ⟨B_k, B_l⟩ / n` of the backward values at the unit seeds `e_k` converges entrywise to a matrix `K`
-    whose quadratic form is positive at every nonzero seed. Each entry is a fixed-loss application of
-    `bwdLimitOps_cv` (the cross terms by polarisation through the seeds `e_k + e_l`); `Prog.val_seed_linear` makes the
-    mean square at any seed `s` the form `sᵀ K_n s`. -/
-theorem bwdLimitOps_gram {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
-    (hi : (limitOps c .backward)[i]? = some true) (μ : Model) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
-    {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) :
-    ∃ g t, c.ops[i]? = some g ∧ g.ins = [t] ∧ ∃ K : Fin μ.dOut → Fin μ.dOut → ℝ,
+/-- **A `HomGrad` row's Gram matrix at the unit seeds**: the Gram matrix `K_n[k,l] = ⟨B_k, B_l⟩ / n` of the
+    backward values at the unit seeds `e_k` converges entrywise to a matrix `K` whose quadratic form is positive at
+    every nonzero seed. Each entry is a fixed-loss application of `Prog.HomGrad.cv` (the cross terms by polarisation
+    through the seeds `e_k + e_l`); `Prog.val_seed_linear` makes the mean square at any seed `s` the form `sᵀ K_n s`. -/
+theorem Prog.HomGrad.gram {c : Cert} {t : String} {r : Row} (hc : compile c = .ok p) (h : p.HomGrad t r)
+    (μ : Model) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) :
+    ∃ K : Fin μ.dOut → Fin μ.dOut → ℝ,
       (∀ k l, CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val p.zeroVec (μ.unit (Pi.single k 1)) W t true x *
         p.val p.zeroVec (μ.unit (Pi.single l 1)) W t true x) / n) (K k l)) ∧
       ∀ v : Fin μ.dOut → ℝ, v ≠ 0 → 0 < ∑ k, ∑ l, v k * v l * K k l := by
-  obtain ⟨hU, -, -, -, g, t, r, hg, hins, hfind, hrow⟩ := bwdLimitOps_row hc hi
-  have hG := compile_good hc (Prog.unshared_plain hU)
+  have hG := compile_good hc (Prog.unshared_plain h.unshared)
   have lim : ∀ w : Fin μ.dOut → ℝ, ∃ L : ℝ, w ≠ 0 → 0 < L ∧
       CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val p.zeroVec (μ.unit w) W t true x ^ 2) / n) L := by
     intro w
@@ -291,14 +282,12 @@ theorem bwdLimitOps_gram {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ
       by_contra hne
       push Not at hne
       exact hw (funext hne)
-    obtain ⟨g', t', hg', hins', L, hL, cv⟩ := bwdLimitOps_cv hc hi (μ.unit w) continuous_const ⟨r0, hr0⟩ hκ hI
-    obtain rfl : g' = g := Option.some.inj (hg'.symm.trans hg)
-    obtain rfl : t' = t := List.singleton_inj.1 (hins'.symm.trans hins)
+    obtain ⟨L, hL, cv⟩ := h.cv hc (μ.unit w) continuous_const ⟨r0, hr0⟩ hκ hI
     exact ⟨L, fun _ => ⟨hL, cv⟩⟩
   choose L hL using lim
   have lin : ∀ w : Fin μ.dOut → ℝ, ∀ (n : ℕ) (W : Idx (p.matrices μ) n → ℝ) (x : Fin n),
       p.val p.zeroVec (μ.unit w) W t true x = ∑ k, w k * p.val p.zeroVec (μ.unit (Pi.single k 1)) W t true x := fun w n W x =>
-    Prog.val_seed_linear (μ := μ.unit w) hG hfind hrow W x
+    Prog.val_seed_linear (μ := μ.unit w) hG h.find h.row W x
   have ne : ∀ k l : Fin μ.dOut, (Pi.single k 1 + Pi.single l 1 : Fin μ.dOut → ℝ) ≠ 0 := fun k l h => by
     have := congrFun h k
     simp only [Pi.add_apply, Pi.single_apply, Pi.zero_apply] at this
@@ -323,7 +312,7 @@ theorem bwdLimitOps_gram {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ
       (1 / 2 * (L (Pi.single k 1 + Pi.single l 1) - L (Pi.single k 1) - L (Pi.single l 1))) := fun k l =>
     CvI.congr (fun n W => (pol n W k l).symm) ((CvI.const hI.toRateClosed (1 / 2 : ℝ)).mul hI.toRateClosed
       (((hL _ (ne k l)).2.sub hI.toRateClosed (hL _ (one k)).2).sub hI.toRateClosed (hL _ (one l)).2))
-  refine ⟨g, t, hg, hins, fun k l => 1 / 2 * (L (Pi.single k 1 + Pi.single l 1) - L (Pi.single k 1) -
+  refine ⟨fun k l => 1 / 2 * (L (Pi.single k 1 + Pi.single l 1) - L (Pi.single k 1) -
     L (Pi.single l 1)), hK, fun v hv => ?_⟩
   have hq : CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val p.zeroVec (μ.unit v) W t true x ^ 2) / n)
       (∑ k, ∑ l, v k * v l * (1 / 2 * (L (Pi.single k 1 + Pi.single l 1) - L (Pi.single k 1) -
