@@ -60,7 +60,7 @@ theorem Prog.bwd_first (hU : p.unshared = true) (hG : p.Good) {j : ℕ} (hj : p.
     have : ((p.denote p.zeroVec μ).mat t : ℕ) = p.mats.length + p.vectors μ := by
       simp only [Prog.denote, Tape.denote, hmom, Option.map_some, Option.getD_some, Stage.mat]
       exact Nat.mod_eq_of_lt (by
-        have hm : p.matrices μ = p.mats.length + (p.vecs.length + μ.dOut) + 1 := rfl
+        have hm : p.matrices μ = p.mats.length + (p.vecs.length + μ.dOut) + p.biasRows μ.dOut + 1 := rfl
         show p.mats.length + p.vectors μ < p.matrices μ
         omega)
     have h' := congrArg Fin.val hm

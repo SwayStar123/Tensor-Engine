@@ -376,7 +376,7 @@ contract_init_forward_identity_holds 14
 contract_self_diagonal_identity_holds 10
 contract_self_lower_identity_holds 2
 convex_combination_diameter_identity_holds 5
-convex_mean_plus_noise_identity_holds 10
+convex_mean_plus_noise_identity_holds 4
 cross_entropy_exchangeable_gradient_identity_holds 5
 cross_entropy_uniform_gradient_identity_holds 2
 damped_entry_share_identity_holds 7
@@ -410,7 +410,7 @@ dropout_forward_identity_holds 8
 dropout_fresh_pair_identity_holds 14
 dropout_noise_identity_holds 12
 dropout_noise_sum_identity_holds 10
-dual_step_identity_holds 6
+dual_step_identity_holds 4
 dyck_cont_map_witness_identity_holds 3
 dyck_feedback_rate_identity_holds 10
 dyck_feedback_witness_identity_holds 9
@@ -1069,7 +1069,7 @@ route_flip_probability_identity_holds 28
 route_flip_rms_identity_holds 50
 route_flip_scaling_holds 1
 route_forward_identity_holds 2
-route_normalizer_identity_holds 3
+route_normalizer_identity_holds 1
 route_two_scale_identity_holds 19
 route_weight_change_identity_holds 2
 route_weights_split_identity_holds 8
@@ -1102,7 +1102,6 @@ sde_frozen_filter_moments_identity_holds 7
 sde_gradient_noise_identity_holds 5
 sde_step_diffusion_identity_holds 5
 sde_steps_identity_holds 3
-select_backward_scatter_identity_holds 1
 selected_rms_identity_holds 1
 sequential_drift_level_identity_holds 6
 sequential_exact_level_identity_holds 3
@@ -1476,6 +1475,5 @@ vardim_unbalanced_transpose_not_prob_identity_holds 1
 weight_decay_equilibrium_identity_holds 31
 weighted_sum_coherent_identity_holds 1
 weighted_sum_fourth_moment_identity_holds 5
-weighted_sum_orthogonal_identity_holds 2
 zero_branch_ode_alpha_one_identity_holds 4
 zero_gradient_fixed_point_identity_holds 13

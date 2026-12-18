@@ -37,20 +37,22 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   "Calculus first"); each stage deletes what it replaces, tests included. Research: `origin/pro-answers:results/research/`.
   - Propagation-share determinacy (findings_log 2026-12-17): a non-plain run from nothing built is now checked
     against the whole change built (`solve.start_independent`, stated where they differ). Open: a plain `final` ascent
-    from the cheaper step's fixed point is least only above it; give damping, extrapolation, pins and `bounded` a
-    case (none in the goldens).
+    from the cheaper step's fixed point is least only above it. Reach (findings_log 2026-12-18): a small graph for
+    extrapolation's success path, `bounded` at the iteration limit, restart and `under_read` pins, or a proof none
+    exists.
   - Derived `constants` (`defn/constants.py`) is a soundness-critical decision procedure in Python: port it to the
     verified core; IEEE overflow (exp, 3+-factor products) is outside its claim, underflow is not (POSITIVE is
     robust, exp is nonnegative); a varying output's kind travels to the next op through `Known.kind`.
     Port plan (after `first_step`): an abstract instance of `TermEval.Num` with per-op abstraction lemmas; the
     blocker is `decLt`, on which `where`/`sel`/comparisons branch (needs an abstract three-valued `<`).
+    Cover witness (re-review): with two or more extra max operands the bare `Cover.mask` takes the intermediate add's
+    axes in the `Red` output's order (harmless: the operands' `fin` flags already exclude the entries; keep axes on
+    the mask or drop it); a plant that max(-inf, -inf) is not certified finite.
     Open (re-review): a 2-term exact zero of products in an Ein relies on the abstract einsum rounding like the kernel
     (gemm/FMA can leave ~1e-18: `a@b` vs `einsum`); Sel and `winner` near-ties likewise. `soundness.Site.ctx` casts
     integer fixed buffers to the dtype too; `check_constants`' FLOOR-relative tolerance cannot see a tiny nonzero
     where an exact zero is certified. float32 recurrences overflowing at draw scale 1e3 (delta_rule) are outside the
     real-arithmetic claim.
-  - Row witness gap: sink_softmax's shift maxes the row with a sink (max(rowmax, sink)), so its masked-entry zeros
-    are no longer certified; a witness for a max with an extra operand would restore them.
   - `first_step` from the adjoint (`defn/linear_step.py`, increments 1-3: stream, stream_map, stop_gradient, zero,
     scale, add, residual, mul). Next: lerp (its weight is a trained parameter, not a constant:
     `step_constants.combination` needs a weighted-sum law over the parameter's init draw), gain/offset (a parameter
@@ -222,15 +224,26 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   over the ops), `passes` (`Scalar.atInit`'s copy pass; without a term, the `Gen.forwardRules` pass, trusted on the
   emitted `kind`) and `sends` / `live` (`decideLives`: the jet's tangent slots, `Scalar.liveSlots`, reached from the
   loss), `sums` (`Scalar.summedSlots` over the prog's labelling trailer; a term-less op is `[[]]`) and `odd`
-  (`Scalar.oddSlots`, a parity table over the prog; a term-less op is `[]`). For `zero`, `passes`,
-  `sends` and `live`, an op without a term keeps the sent field. Each decided field's Python decider and emitted field go in the same change. Next on the
-  same wire: `carry`; `addends` (still reads `adds_param`, which keeps bias and score_bias on the hook
-  allowlist).
+  (`Scalar.oddSlots`, a parity table over the prog; a term-less op is `[]`), and `carry` (`Valued.carries`, from the
+  valued term `vt`: slice parities proved against `Core/TermEval`; a term-less op is `[]`). For `zero`, `passes`,
+  `sends` and `live`, an op without a term keeps the sent field. Each decided field's Python decider and emitted field
+  go in the same change. Next on the same wire: `addends` (still reads `adds_param`, which keeps bias and score_bias on
+  the hook allowlist).
+  Open on `carry`: `SliceParity.along` accepts a half roll of any extent (an odd extent's orbits are not pairs;
+  only rope emits one and it refuses odd sizes): require an even extent. `Proofs/Core/Slices.lean`'s trust list should
+  say a `blocks` class is an orbit of the op's half roll and a regroup class a digit preimage (`Flip.pairs`/`radix`).
+  Also: unknown on folds and loops (stream, stream_map, depth_stack, delta_rule), affine moves along the
+  label (grouped conv) and a split reusing its input's label. Trust: `TermEval`'s step is the op's at `nodeOk` nodes,
+  but the torch differential (`tests/test_lean_differential_term.py`) covers whole `evaluable` terms only; extend it
+  to the `nodeOk` nodes of the terms `carries` reads (rope's `pow` frequencies are outside it). `joint` stays Python
+  (`measurable.joint_carries`); `measurable._carries` / `_sliced` / `joint_carries` (`Primitive.local_along`,
+  `sign_equivariant`) are a Python twin still feeding `Facts.sliced` / `uncorrelated`: retire onto the core's slice
+  parity. `odd` is the whole-slot case of the slice parity (flip every coordinate); fold `Scalar.oddSlots` into it.
   Open on `odd`: unknown on a fold whose step and stream parities differ (needs count >= 1 on the wire: stream_map
   post_norm), on loops (delta_rule), aliases and the `?` node (pool overlapped). A semantic lemma needs a denotation of
   `Scalar.Program` over ℝ to instance `Interval.parity_sound`'s `Ops.Sound` argument on (none exists; `Core/TermEval`
-  is over `Term`). `Primitive.odd_slots` is a Python twin still feeding `measurable.slice_carries` (53 ops differ;
-  retire with `carry`). `defn/scalar.py` sends a parameter with a `parameter_map` as a leaf where the program reads
+  is over `Term`). `Primitive.odd_slots` is a Python twin still feeding `measurable._sliced` and
+  `effective_positions`. `defn/scalar.py` sends a parameter with a `parameter_map` as a leaf where the program reads
   signs, so that slot is never odd (conservative). `cos` has no `parityOps` entry (unknown on an odd operand).
   Open on `sums`: `summedSlots_spec` omits the whole-axis conjunct (a whole-axis selected coordinate forces `[[]]`);
   cheap cross-check: a `local=1` red's labels must be in `features`. `summedSlots_spec` is structural (the
@@ -255,7 +268,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   (fails for a ReLU on a fixed-size tensor); class A should take eps inside rsqrt. Candidate failing test:
   `onset._live_gradients` moves the parameters upstream of relu(-exp h) at step 1 (`flat_at` reads no sign ceiling).
   Open on `zero`/`passes`: `zeroFallback` should sweep once with no stream held, not set every term's zero false;
-  `measurable.carry_slots`, `affine_lineage` and `_passes_at_init` still read `adds_param`, not the core's pass; two
+  `affine_lineage` and `_passes_at_init` still read `adds_param`, not the core's pass; two
   "parameter zero at init" readings (`provenance.zero_at_init`, the cert's `law`) can disagree;
   `onset.zero_at_init` is a Python twin of `decideZero`; tie `prog` to `Core/Term`.
   Remaining gaps in the recipe rebuild: deep_transformer's shared
@@ -391,7 +404,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     "Gaussian init draws", forward calls only). Stage 2 (SGD tape: `trainCheck`, `train_sound`, `delta_spec`,
     `train_converge`) landed. Next: Adam via FNet; an optimizer-identity field in the certificate (`plain` is trusted as
     momentum- and decay-free SGD); relu `NoKink` at steps >= 1; the engine call site
-    (`Core/Api` calls neither `compile` nor `trainCheck`); readout-bias training; the step-0 backward and the readout
+    (`Core/Api` calls neither `compile` nor `trainCheck`); the step-0 backward and the readout
     (n^-1/2 and `gs=training` reads stay out), proof cleanups the
     review left (`Std.Do`, one forward outcome relation, W-free `InvB`).
     - `limit` from `compileTerm` (H3's scoping, 2026-12-16; `limit`, `limit_masked`, `limit_fluctuation`: 68 hook
@@ -429,12 +442,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
         the trained tape evaluates them) while `Prog.bwd_pivot` needs `p.atInit.bwdOk`. Needed: raw `bwdOk j` and
         `atInit.bwdOk j` agree on backward instructions whose rows read no zero column, or the recursion on init views.
       - `row_tie_marked`'s `p.zvecs = []` goes once raw backward rows are proved free of zero columns.
+      - `CompileSound`'s bias clause reads `(widthDim c).getD ""`: state `∃ D, widthDim c = some D ∧ …`; `addsLeaf`
+        admits a leaf repeating the fixed label ([w, w]), where `effStep`'s `dOut` divisor miscounts.
       - Move `Expr.zeroAt` (EndToEnd) next to `Expr.init` in `Core/Netsor`; its docstring should say it also misses `.g j`
         of a zero input, which `Scope`'s `atInit.gaussFwd` / `bwdOk` exclude.
       - `gaugeOf`'s zero-start case (column κ n^factor times its row, effective rate κ²η, `Env.kappa`) must equal the
         engine's rule (`parameterization.UnitInit.multiplier`: σ None gives 1; `calculus.Optimizer.lr`).
       - Threading the mask put `p.zeroVec` into many Netsor lines: rewrap those over 120 characters.
       - An `inFresh_gauss` lemma for `NetsorTrainKink`'s and `pre1_lead`'s shared gaussianity step.
+      - Readout bias (piece 3: `docs/done.md`): `lrStar`'s bias case (2·gauge, no `+1`: η, not η·n) and `effStep`'s
+        (its value over κ) must equal the engine's rule (clause (4)'s bridge); end_to_end clause (2)'s bias line
+        needs ℓ′ at the limit logits nonzero, as the readout's does. Its d coordinates are stored as d n×n draw
+        blocks (`Prog.biasAt`, a block's mean): a width-free block kind in `Tape` would drop the n² factor.
+        One name for the bias blocks' offset (`Prog.biasBlk`'s base, spelled out in `delta`, `factor`, `ownerOf`).
     - Step-1 backward positivity for relu and silu: `Prog.gateOpen` proves `GateOpen` when every VJP gate reads a
       Gaussian, fresh pre-activation (`Prog.gateFresh`, the `inFresh` test `fwdFresh` uses) under one-signed rates; a
       witness conjunct and `Scope` field. Still to do: the end-to-end consumer of `GateOpen` / `step1_gram_pos`. Gates
@@ -461,8 +481,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
         multi-input readers (a loss's labels): check which grid graphs meet `Reads`.
         `NetsorRowTie` still keys on kind strings (`readsAt`, `Tie.kind`, the `ruleGrad_*` lemmas): derive them from the
         term.
-      - `Valued.addsLeaf` (the readout's zero bias) checks neither that the root's labels equal input 0's nor that the
-        term is evaluable: require both.
       - Lift parked, marking off (`bwdRefusal`); what it needs: `results/pro_prompts/o34_ties.md`, "Parked".
       - Then, with the switch: the bound-independence refusal (a route whose bound's dual reads a marked op's backward
         edge) and the credit-kind claim (a master-theorem lift claim replacing `linear_backward_random` in lifted
@@ -568,9 +586,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
        `handoff/hypothesis_tagging.md`) and delete it. `side_premises` unions a side's premises over all its credit
        rows; check per row. Walker: the fuel test pins `statementOpen` only, not `conclusionHeads`, and the two
        walkers count fuel differently; `check_hypotheses` and the plants module docstrings predate `bundle@`.
-    6. The 18 declared premises no theorem uses: 7 theorems weaker than the reading needs (strengthen), 9 premises
-       of the rule reading the claim rather than of the claim (move to the rule), 1 stale (`newton_schulz_band`'s
-       flat spectrum, delete), 2 unclassified; after the gate.
+    6. The 18 declared premises no theorem uses. Landed: `newton_schulz_band`'s flat spectrum dropped; four theorems
+       strengthened to use theirs (`convex_mean_plus_noise`, `route_normalizer`, `select_backward_scatter`,
+       `dual_step`); three model gaps disposed; `weighted_sum_orthogonal` uses "orthogonal mixed terms". Open: the 9
+       premises of the reading rule move with per-read rests (step 5); "stream-gradient independence" is now unused
+       by `weighted_sum_orthogonal`; `dual_step`'s "max over independent blocks" is unmodelled for tied uses.
   - **O37 Verification by the train.** Landed (2026-12-13): per-input stamps (disk_cache entries hold the
     files their build read; the quad table and seed designs already were), `tools/land.py` (a merge train: one full run,
     a reproduced failure blamed on its branch by a prefix scan; no per-branch full run). Open: `Generated/` stays committed (the verified core compiles
@@ -820,6 +840,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Defn, send the adjoint's shape to the core); depth-read's mixture counts and `positions_law` still walk the depth
     stack (`defn/bases.py`): derive them from the mixture label; the DELTA rule reads stored fans, provenance executed
     ones; a window over one-hot ids keeps gain 1 though its executed fan is the kernel.
+    Family K leftovers: no `hidden_sound` relates `Hidden` (`Core/ScalarKeys.lean`) to the program semantics (`.scaled
+    g`: source·c with `g.Valid c`; `.shifted`: source + c; `.sum`; `.reduced` over the physical key axis; feature motion
+    keeps entries), nor does `CorrectKeys` state the action; `addition_sound` covers 2 parts, the API n.
+    `Primitive.stated` gates LOADED_TABLE_ENTRIES / SHIFTED_ZEROS on proxies (an `add` with a `Buf`; a param or
+    several inputs): the core reply should say whether RELEASED was decided from samples or assumed.
+    `pair_restriction` reads keymask's `score_axes`: derive the matched extents from the term's labels.
     Family S's leftovers (scalar facts from the term): `Hazard.dead .clamp => false` (`Core/ScalarBounds`), though a
     clamp has dead entries; a parameter-map or `Inverted` draw is a sign leaf only when floors are given
     (`defn/scalar.py`): carry the map sign on `param`; the `strict`, `mean` and `shift` core queries are trivial;
@@ -992,6 +1018,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       contraction and norm premises; 25 of the 27 grid golden shards state it. Recorded: batch statistics on the
       norms' downstream readers, a linear's forward premises on the embedding upstream. Next: log them per row.
     `upstream_stated` premises go by their own reach, outside the closure.
+  - **O40 Exact fixed point of cycling built shares (2026-12-18).** `moe_block(shared_act=None, fixed_top=True,
+    layers=2)`, Adam / nGPT: the held run's shares cycle (gate <-> router, period 3) and are read at the whole change
+    built, stated. Routers fixed, the gate/up shares map per ray as min((rho_n - rho_g)/2 - x, -x, 0), fixed point
+    min(1, granularity^-1/4 n^1/4); a joint one is open. Search: per cone region where every share is one power law,
+    measure the affine map by perturbing each use (one evaluation each), solve x = A x + b in rationals, accept only on
+    exact re-evaluation; else today's read ("none found"). Then grid the graph (findings_log 2026-12-18).
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5.

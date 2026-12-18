@@ -83,8 +83,110 @@ structure Layout where
   broadcast : Option (Nat × Nat) := none
   radix : Option (Nat × Nat × Nat) := none
   pad : Option (Nat × Nat × Nat) := none
+  samples : List Rat := []
+  motion : String := "_"
+  physicalKey : Option Nat := none
   rename : Option (Nat × List Nat) := none
   deriving Inhabited
+
+/-- Visibility of the diagonal, conditional on both coordinates existing. -/
+def Guard.diagonal : Guard → Option Bool
+  | .causal => some true
+  | .window _ true => some true
+  | .blocks _ => some false
+  | _ => none
+
+/-- Finite multiplier evidence. Nonzero need not mean one sign across entries. -/
+structure Gain where
+  pos : Bool
+  neg : Bool
+  nz : Bool
+  deriving Inhabited
+
+def Gain.ofSamples (xs : List Rat) : Option Gain :=
+  if xs.isEmpty then none else
+    some ⟨xs.all (0 < ·), xs.all (· < 0), xs.all (· != 0)⟩
+
+def Gain.compose (a b : Gain) : Gain :=
+  ⟨(a.pos && b.pos) || (a.neg && b.neg), (a.pos && b.neg) || (a.neg && b.pos), a.nz && b.nz⟩
+
+def Gain.action (a : Gain) (masked : Bool) : Action :=
+  if masked then if a.pos then .kept else .lost
+  else if a.nz then .kept else .narrowed
+
+def shiftAction (xs : List Rat) (masked : Bool) : Action :=
+  if xs.isEmpty then .lost
+  else if masked || xs.all (· == 0) then .kept
+  else if xs.all (· != 0) then .released else .lost
+
+inductive Hidden
+  | source
+  | scaled (gain : Gain)
+  | shifted (samples : List Rat)
+  | sum
+  | reduced
+  | other
+  deriving Inhabited
+
+def Hidden.action (h : Hidden) (masked : Bool) : Action :=
+  match h with
+  | .source => .kept
+  | .scaled g => g.action masked
+  | .shifted xs => shiftAction xs masked
+  | .sum => if masked then .kept else .released
+  | .reduced => if masked then .lost else .released
+  | .other => .lost
+
+def Hidden.scale (h : Hidden) (g : Gain) : Hidden :=
+  match h with
+  | .source => .scaled g
+  | .scaled a => .scaled (a.compose g)
+  | .reduced => .reduced
+  | _ => .other
+
+/-- Follow the value path, not every subterm: a multiplier inside a normalizer is not a scaling. -/
+def hiddenStep (p : Array Node) (s : Array Layout) (st : Array Hidden) (n : Node) (l : Layout) : Hidden := Id.run do
+  let get := fun i : Nat => st[i]?.getD .other
+  let shape := fun i : Nat => s[i]?.getD default
+  match n with
+  | ⟨.input .., _⟩ => return .source
+  | ⟨.stop, [a]⟩ => return get a
+  | ⟨.red _ axes .., [a]⟩ =>
+    if (shape a).physicalKey.any axes.contains then return .reduced
+  | ⟨.copy, [a]⟩ | ⟨.radix, [a]⟩ | ⟨.patch, [a]⟩ =>
+    if l.motion == "broadcast" then
+      if let .reduced := get a then return .reduced
+    if l.motion == "feature" then return get a
+  | ⟨.co "add", [a,b]⟩ =>
+    if let .source := get a then
+      if let .source := get b then return .sum
+      return .shifted (shape b).samples
+  | ⟨.co "mul", [a,b]⟩ | ⟨.co "div", [a,b]⟩ | ⟨.sharedMul, [a,b]⟩ =>
+    let div := match n.op with | .co "div" => true | _ => false
+    if let some g := Gain.ofSamples (shape b).samples then
+      if !div || g.nz then return (get a).scale g
+    if !div then
+      match p[b]? with
+      | some ⟨.input .., _⟩ | some ⟨.param .., _⟩ | some ⟨.draw, _⟩ =>
+        return (get a).scale ⟨false,false,false⟩
+      | some ⟨.leaf .., _⟩ =>
+        if let .reduced := get a then return .reduced
+      | _ => pure ()
+  | _ => pure ()
+  return .other
+
+def hidden (p : Program) (s : List Layout) : Hidden :=
+  let ns := p.nodes.toArray
+  let ls := s.toArray
+  let st := (p.nodes.zip s).foldl (fun st (n,l) => st.push (hiddenStep ns ls st n l)) #[]
+  st.back?.getD .other
+
+/-- A key join has a witness in any one part. A query join needs every part.
+    Overlapping supports in a sum additionally need noncancellation. -/
+def unionEmpty (alongKeys add : Bool) (parts : List (Bool × Bool × Bool)) : Bool :=
+  if alongKeys then parts.all (·.1) ||
+    (add && !(parts.all (·.2.1) || parts.all (·.2.2)))
+  else parts.any (·.1)
 
 /-- A `stop` node is its operand's value: only gradients tell them apart. -/
 def unstop (prog : Array Node) (i : Nat) : Nat :=
@@ -136,7 +238,8 @@ def maskedInput (prog : Array Node) (n : Node) : Option (Nat × Nat) := do
 
 def weighted (a b out : Layout) : Bool :=
   match a.keys, a.queries with
-  | [k], [q] => b.keys == [k] && b.queries.isEmpty && out.queries == [q] && out.keys.isEmpty &&
+  | [k], q :: shared => b.keys == [k] && b.queries == shared && out.queries == a.queries &&
+      out.keys.isEmpty &&
       a.labels.all (fun l => l == q || b.labels.contains l) &&
       b.labels.all (fun l => l == k || out.labels.contains l) &&
       out.labels.all (fun l => l == q || b.labels.contains l)
@@ -263,6 +366,12 @@ structure KeyReply where
   empty : Bool
   kept : List Nat
   axes : List Nat
+  extra : Hidden
+
+def KeyReply.action (r : KeyReply) (masked : Bool) : Action :=
+  match r.pair with
+  | .plain | .unknown => r.extra.action masked
+  | _ => r.pair.action masked
 
 def keyReply (p : Program) (shapes : List Layout) (own masked empty : Bool) : KeyReply :=
   let hasHidden := p.nodes.any fun n => match n.op with
@@ -272,7 +381,7 @@ def keyReply (p : Program) (shapes : List Layout) (own masked empty : Bool) : Ke
   let axes := match pair with
     | .weighted .. => shapes[(p.nodes.getLast?.getD default).args.headD 0]?.getD default
     | _ => shapes.getLast?.getD default
-  ⟨pair, pair.empty own masked empty, retained shapes, axes.keys.take 1 ++ axes.queries.take 1⟩
+  ⟨pair, pair.empty own masked empty, retained shapes, axes.keys.take 1 ++ axes.queries.take 1, hidden p shapes⟩
 
 /-- A restriction is either released, passed (possibly with empty rows),
     or retained as unknown. Prefer a lost -infinity over a lost zero. -/

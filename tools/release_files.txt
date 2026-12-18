@@ -512,6 +512,7 @@ formal/TensorEngine/Core/ScalarJet.lean
 formal/TensorEngine/Core/ScalarInit.lean
 formal/TensorEngine/Core/ScalarParity.lean
 formal/TensorEngine/Core/ScalarSums.lean
+formal/TensorEngine/Core/SliceParity.lean
 formal/TensorEngine/Core/ScalarKeys.lean
 formal/TensorEngine/Core/ScalarKeysApi.lean
 formal/TensorEngine/Core/ScalarTerm.lean
@@ -1612,6 +1613,7 @@ formal/TensorEngine/Proofs/Core/ScalarFlat.lean
 formal/TensorEngine/Proofs/Core/ScalarInit.lean
 formal/TensorEngine/Proofs/Core/ScalarParity.lean
 formal/TensorEngine/Proofs/Core/ScalarSums.lean
+formal/TensorEngine/Proofs/Core/SliceParity.lean
 formal/TensorEngine/Proofs/Core/ScalarJet.lean
 formal/TensorEngine/Proofs/Core/ScalarKeys.lean
 formal/TensorEngine/Proofs/Core/ScalarProject.lean
@@ -4760,6 +4762,7 @@ tests/golden/derivation/mlp2_relu.txt
 tests/golden/derivation/mlp2_unitbias.txt
 tests/golden/derivation/mlp3_tanh_nobias.txt
 tests/golden/derivation/moe.txt
+tests/golden/derivation/moe_fixed_top.txt
 tests/golden/derivation/moe_unnormalized.txt
 tests/golden/derivation/post_norm.txt
 tests/golden/derivation/preconditioners.txt
