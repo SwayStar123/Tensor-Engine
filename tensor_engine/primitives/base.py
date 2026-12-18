@@ -1631,7 +1631,7 @@ class Primitive:
 
     def equivariant_at(self, op: Op, axis: str) -> bool:
         """`equivariant` along the dims named ``axis`` (a variant of the kind, or a fixed table, may not be)."""
-        return (self.equivariant or alternating.read(self, op) is not None) and copy.alike(op, term_for(self, op), axis)
+        return alternating.read(self, op) is not None or self.equivariant and copy.alike(op, term_for(self, op), axis)
 
     def permutes(self, op: Op, axis: str) -> bool:
         """Whether the op commutes with one permutation of the slices of every dim named ``axis``, its inputs', output's
@@ -1643,8 +1643,9 @@ class Primitive:
         """The output axes (positions) along which its slices are identical, given ``copies`` per input (its axes along
         which its slices are) and whether the parameter is ``shared`` (identical along every axis at init: zero or
         constant, `copies.shared`)."""
-        if len(copies) == 1 and copies[0] and (projection := alternating.read(self, op, copies[0])) and projection.uniform:
-            return frozenset(range(len(op.output.dims)))
+        # Independent row and column swaps preserve each copied slice; uniformity also forgets leading indices.
+        if len(copies) == 1 and copies[0] and (projection := alternating.read(self, op, copies[0])):
+            return frozenset(range(len(op.output.dims))) if projection.uniform else frozenset(copies[0])
         return copy.flow(op, term_for(self, op), copies, shared)
 
     def invariance(self, op: Op, out: frozenset, copies: list[frozenset[int]]) -> list[frozenset]:

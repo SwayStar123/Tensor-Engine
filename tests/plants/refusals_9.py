@@ -352,6 +352,12 @@ def _schedule(shift):
     return alternating.checked(op, out)
 
 
+def _projection_without_core():
+    op = _projection(2)
+    with mock.patch("tensor_engine.core._LIB", None):
+        return of(op).numeric_scales(op, None)
+
+
 def _mixing_scales(conflicting: bool):
     """`Sinkhorn.numeric_scales` of a positive-eps mixing read by one hyper-residual, or by two of different depths."""
     g, stream, mixing, write, branch = _positive_eps_stream()
@@ -464,9 +470,11 @@ SINKHORN = {
     "tensor_engine.primitives.sinkhorn:_copy_defect": guards(_copy_defect, (True,), [(False,)], raises=DerivationError),
     "tensor_engine.primitives.sinkhorn:Sinkhorn.sinkhorn": guards(_sinkhorn_builder, (), [
         ("m",), ("n", "m", 20, 1e-6, "m"), ("n", "n", 0), ("n", "n", 20, -1.0)]),
-    "tensor_engine.defn.alternating:projection": guards(_projection, (2,), [(3,)], DerivationError),
+    "tensor_engine.defn.alternating:matrix": guards(_projection, (2,), [(3,)], DerivationError),
     "tensor_engine.defn.alternating:projection.<locals>.execute": guards(
         _projected_value, (2,), [(3,)], DerivationError),
+    "tensor_engine.defn.alternating:read": Plant(
+        _projection_without_core, lambda: _mixing_scales(False), raises=DerivationError, core=True),
     "tensor_engine.defn.alternating:checked": Plant(
         lambda: _schedule(False), lambda: _schedule(True), fired=lambda value: value is None, core=True),
     "tensor_engine.defn.alternating:numeric_scales": guards(_mixing_scales, (False,), [(True,)], DerivationError),

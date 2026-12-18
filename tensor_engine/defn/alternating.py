@@ -28,11 +28,18 @@ class Regularizer:
         return ctx.numeric(self.op, self.key)
 
 
-def projection(logits, rows, cols, epsilon):
-    """The term and the fused kernel share the count, epsilon binding and trailing matrix axes."""
-    if (logits.labels[-2:] != (rows, cols) or rows.dim.size != cols.dim.size
+def matrix(x, rows, cols):
+    """Check the executed axes before registering an output, and again on layout refresh."""
+    labels = term.laid_out(x, (*term.features(x.dims)[:-2], rows, cols))
+    if (labels[-2:] != (rows, cols) or rows.dim.size != cols.dim.size
             or rows.dim.base_size and cols.dim.base_size and rows.dim.base_size != cols.dim.base_size):
         raise DerivationError("alternating normalisation needs trailing axes of one size")
+    return term.Input(labels, 0)
+
+
+def projection(x, rows, cols, epsilon):
+    """The term and the fused kernel share the count, epsilon binding and trailing matrix axes."""
+    logits = matrix(x, rows, cols)
     eps = term.Const((), epsilon)
 
     def normalise(y, over, name):
@@ -52,39 +59,35 @@ def projection(logits, rows, cols, epsilon):
 
 
 @fact
-def _spine(out):
-    """Peel full-axis divisions and shifts. Send the actual order, not the declared one."""
-    from .rules import softmax_parts
-    match out:
-        case term.Co(fn="div", args=(_, term.Co(fn="add", args=(_, term.Const(
-                labels=(), value=Regularizer() as binding) as eps)))):
-            pass
-        case _:
-            return None
-    if len(out.labels) < 2:
-        return None
+def _regularizer(out):
+    return next((t for t in term.walk(out) if isinstance(t, term.Const) and isinstance(t.value, Regularizer)), None)
+
+
+@fact
+def _wire(out, eps):
+    """Postorder, references relative to the user. Encode even an unused max eligibility mask."""
     rows, cols = out.labels[-2:]
-    if (rows == cols or any(a.sort != term.FEATURE or a.packed for a in (rows, cols))
-            or rows.dim.size != cols.dim.size):
-        return None
-    steps = []
-    first = y = out
-    while y.labels == out.labels:
-        match y:
-            case term.Co(fn="div", args=(x, term.Co(fn="add", args=(term.Red(
-                    how="sum", arg=num, over=(axis,), groups=1), offset)))) if num is x and offset is eps:
-                if axis not in (rows, cols):
-                    return None
-                first = y
-                steps.append("cols" if axis == rows else "rows")
-            case term.Co(fn="add", args=(x, offset)) if offset is eps:
-                steps.append("shift")
-            case _:
-                match softmax_parts(y):
-                    case term.Input(index=0, labels=labels), axis if axis == cols and labels == out.labels:
-                        return binding, rows, cols, first, _list(["softmax", *reversed(steps)])
-                return None
-        y = x
+    shapes = {out.labels: 0, out.labels[:-1]: 1, (*out.labels[:-2], cols): 2}
+    axes = {(cols,): 1, (rows,): 2}
+    nodes = [t for t in term.walk(out) if t is not eps]
+    index = {t: k for k, t in enumerate(nodes)}
+
+    def encode(t):
+        def ref(a):
+            return 0 if a is eps else index[t] - index[a]
+
+        match t:
+            case term.Input(index=i, one_hot=False):
+                return f"in {i}"
+            case term.Stop(arg=x):
+                return f"stop {ref(x)}"
+            case term.Co(fn=fn, args=args, attr=None):
+                return f"co {core._name(fn)} {_list(map(ref, args))}"
+            case term.Red(how=how, over=over, groups=g, first=first, arg=x):
+                return f"red {core._name(how)} {axes.get(over, 0)} {g} {int(first is not None)} {ref(x)}"
+        return "_"
+
+    return _list(f"{shapes.get(t.labels, 3)} {encode(t)}" for t in nodes)
 
 
 @dataclass(frozen=True)
@@ -96,41 +99,45 @@ class Projection:
     iters: int
     fixed: bool
     uniform: bool
-    first: term.Term
 
 
 def read(primitive, op, copies=frozenset()):
     if len(op.inputs) != 1 or op.param is not None or op.inputs[0].dims != op.output.dims:
         return None
     d = term_for(primitive, op)
-    return checked(op, d.out, copies) if d is not None else None
+    if d is None or _regularizer(d.out) is None:
+        return None
+    if not core.available():
+        raise DerivationError(f"{op.output.name}: {core.UNAVAILABLE.name}: cannot verify alternating normalisation")
+    return checked(op, d.out, copies)
 
 
 @dependent
 def checked(op, out, copies=frozenset()):
-    if not core.available() or (parts := _spine(out)) is None:
+    eps_node = _regularizer(out)
+    if eps_node is None or eps_node.labels or eps_node.like is not None or len(out.labels) < 2:
         return None
-    binding, rows, cols, first, wire = parts
-    if binding.op is not op:
+    binding = eps_node.value
+    rows, cols = out.labels[-2:]
+    if (binding.op is not op or rows == cols or any(a.sort != term.FEATURE or a.packed for a in (rows, cols))
+            or rows.dim.size != cols.dim.size):
         return None
     axes = feature_labels(op.output, out.labels)
     row, col = axes.index(rows), axes.index(cols)
     eps = op.attrs[binding.key]
     flags = f"{int(row in copies)} {int(col in copies)}"
-    reply = core.ask(f"alternating {binding.iters} {_number(eps)} {flags} {wire}")
+    reply = core.ask(f"alternating {binding.iters} {_number(eps)} {flags} {_wire(out, eps_node)}")
     if reply == "_":
         return None
     fixed, uniform = reply
     if fixed == "1" and "eps_zero_column_sums_one" not in SINKHORN_EXECUTED.facts:
         return None
-    return Projection(row, rows.dim, binding.key, eps, binding.iters, fixed == "1", uniform == "1", first)
+    return Projection(row, rows.dim, binding.key, eps, binding.iters, fixed == "1", uniform == "1")
 
 
 def scores(primitive, op):
-    """The initial softmax site, even without the core: neither premise may be dropped."""
-    if len(op.inputs) == 1 and (d := term_for(primitive, op)) and (parts := _spine(d.out)):
-        _, _, cols, _, _ = parts
-        return cols.terms, (0,)
+    if projection := read(primitive, op):
+        return projection.rows.size, (0,)
 
 
 def premises(primitive, op):

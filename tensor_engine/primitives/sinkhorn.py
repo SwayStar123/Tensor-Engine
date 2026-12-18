@@ -57,10 +57,9 @@ class Sinkhorn(Primitive):
         """softmax(x) + eps over the columns, its columns normalised, then iters - 1 rounds normalising the rows and the
         columns, each y / (sum + eps)."""
         x, = op.inputs
-        *lead, rows, cols = term.features(x.dims)
+        rows, cols = term.features(x.dims)[-2:]
         rows, cols = replace(rows, attr=("rows", 0)), replace(cols, attr=("cols", 0))
-        logits = term.Input(term.laid_out(x, (*lead, rows, cols)), 0)
-        return alternating.projection(logits, rows, cols, alternating.Regularizer(op, "eps", op.attrs["iters"]))
+        return alternating.projection(x, rows, cols, alternating.Regularizer(op, "eps", op.attrs["iters"]))
 
     builders = ("sinkhorn",)
 
@@ -88,6 +87,7 @@ class Sinkhorn(Primitive):
             raise ValueError(f"sinkhorn {name}: iters must be >= 1")
         if not math.isfinite(eps) or eps < 0:
             raise ValueError(f"sinkhorn {name}: eps must be finite and >= 0")
+        alternating.matrix(logits, *term.features(logits.dims)[-2:])
         return graph._op(Sinkhorn.kind, (logits,), logits.dims, name, rows=rows, cols=cols, iters=iters, eps=eps)
 
     def own_stated(self, op, assumptions=None):
