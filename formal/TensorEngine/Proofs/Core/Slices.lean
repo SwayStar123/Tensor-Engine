@@ -8,7 +8,8 @@
    hypotheses once each term is read as the block or addend, and `Independent`/`Drawn` as the other terms being fixed.
    Trusted, not proved: that the bound graph's declared flips (`draw`, `odd`, carries, joint carries, blocks,
    regroups, summed coordinates) are such measure-preserving involutions, so that `Sliced`/`FlipsAlone` entail
-   `Negates`. A flip of a set of independent draws (each a measure-preserving involution of its own draw) is one; a
+   `Negates`; the carries' semantics is `Proofs/Core/SliceParity.lean`'s (a `blocks` class is an orbit of the op's
+   half roll, `Flip.pairs`; a regroup class the preimage of a digit class, `Flip.radix`). A flip of a set of independent draws (each a measure-preserving involution of its own draw) is one; a
    `joint` fact's union flip fixes slot j's term because slot j reads none of the other slots' draws (`Through`), and
    disjoint draw sets keep a draw from being flipped twice. -/
 import TensorEngine.Core.Slices
