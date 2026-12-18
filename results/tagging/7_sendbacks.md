@@ -1,6 +1,6 @@
 # Hypothesis send-backs: batches 7 and 8
 
-Only remaining ledger entries are listed. Related hypotheses are grouped; counts refer to the Lean dump, not
+The tables list all 277 remaining batch hypotheses across 52 theorems. Related hypotheses are grouped; counts refer to the Lean dump, not
 conjuncts inside an input. An absent mapping is not a finding that a rule is false. Several results are
 conditional lemmas or witnesses, not unconditional engine reads.
 
@@ -8,6 +8,7 @@ conditional lemmas or witnesses, not unconditional engine reads.
 
 - `propagation_split_scaling_holds`: `ς ≤ 0` is used to absorb the built CLT term. The documented share range is
   not a check: `Propagation.__post_init__` deduplicates entries and `rules.propagation_gain` uses the supplied share.
+  A local probe with fan-in n, fan-out 1 and default share n returned gain n² without refusal.
 - `depthmix_uniform_weights_identity_holds`: `DepthRead` uses the uniform exponent for a random query too.
   Bounded logits motivate that exponent but do not imply a zero query. For `depthmix_spread_weights_identity_holds`,
   `FORWARD` and `logit_read` constrain exponents, not pointwise bounds on every logit or change.
@@ -62,7 +63,7 @@ attend_random_weights_identity_holds | P independent of v, common second moment,
 attend_linear_values_identity_holds | orthogonal W entries, common second moment, equal token norms, P independent of W | No such law or token geometry declared.
 attend_spread_product_identity_holds | score spread, causal coverage T ≤ c(q+1), Y ≥ 0 | Scores and query position unrestricted; generic Y need not be nonnegative.
 attend_claims_real_identity_holds | A, r, keys, eff, ag, R | Used axis/exponent data and AttendReal (above).
-attend_claims_spread_identity_holds | A, r, keys, eff, ag, q; ag = keys, SizeTheta, score spread, causal coverage, W orthogonality and common variance, equal token norms, s independent of W, gramMass bound, both ProdBounds | Data/index restrictions; GIA alone does not establish gain, geometry, forward law or product bounds.
+attend_claims_spread_identity_holds | A, r, keys, eff, ag, q; ag = keys, SizeTheta, score spread, causal coverage, W orthogonality and common variance, equal token norms, s independent of W, gramMass bound, both ProdBounds | Axis/exponent data and bundle@- query index q; GIA alone does not establish gain, geometry, forward law or product bounds.
 residual_depth_sums_identity_holds | off-diagonal expected cross terms zero or ≤ c | Neither orthogonality nor the cross bound is automatic.
 forced_response_exact_identity_holds | A | Used continuous linear map family.
 forced_response_near_identity_identity_holds | A | Used continuous linear map family.
@@ -76,7 +77,7 @@ residual_claims_last_matrix_identity_holds | A, r, k; SizeTheta, Upper, mean-zer
 
 Theorem | Hypothesis | Why
 ---|---|---
-mlp_init_forward_identity_holds | independent entries per row, zero means and common second moments at both layers; W1 marginal symmetry; W2 independent of W1 | No such initialization law declared.
+mlp_init_forward_identity_holds | i : Fin p; independent entries per row, zero means and common second moments at both layers; W1 marginal symmetry; W2 independent of W1 | The output index is a used bundle@- binder; no such initialization law declared.
 mlp_init_backward_identity_holds | W1 row independence, second moments, symmetry and a.s. nonzero preactivations; W2 entry independence, zero means and second moments; W2 independent of W1 | Gradient independence does not establish these forward laws.
 residual_depth_bound_identity_holds | second-moment band, α ≥ 1/2, α < 1/2, c·slo ≠ 0 | Branch scale, exponent regimes and nondegeneracy are distinct from centering.
 residual_stream_filtration_identity_holds | independent layers and row entries, zero means and common second moments; α ≥ 1/2, eps = 0, a.s. nonzero stream | No law, depth regime or exact normalization premise.
@@ -94,3 +95,33 @@ attained_damping_floor_identity_holds | c > 0, positive Frobenius norm, c·eps �
 momentum_ledger_identity_holds | P | Used linear projection; linearity is bundled.
 depth_cone_identity_holds | w ≥ 0 | Positive spectral interval does not specify nonnegative scalar weights.
 tied_coherence_identity_holds | G ≠ 0 | An executed gradient can vanish.
+
+## Verification
+
+Ledger 12,097 → 11,900. No statement or proof changes beyond binder names; named measure-theory
+binders spell out the same default `volume` as the existing `equicorrelated_sum` example.
+
+Batch | hp | hd | hr | hf | Tagged | Remaining
+---|---:|---:|---:|---:|---:|---:
+7 | 8 | 59 | 52 | 4 | 123 | 157
+8 | 7 | 22 | 38 | 7 | 74 | 120
+
+New keys:
+- `hd_`: `attention_row`, `conditioning_event`, `depth_multiplier`, `forced_response`, `grid_point`,
+  `grown_block_map`, `history_step`, `instruction_index`, `last_matrix`, `layer_step`, `layer_zero`,
+  `markov_threshold`, `opposite_use`, `position_constant`, `probability_tolerance`, `propagation_result`,
+  `response_index`, `response_space`, `scale_base`, `scaled_draws`, `share_case`, `significand_bits`,
+  `truncation_event`, `unit_rms_update`, `value_index`, `value_projection`
+- `hr_`: `integrable`, `measurable`, `sqrt_width`
+- `hf_`: `adam_beta_range`, `norm_eps_nonnegative`, `optimizer_eps_nonnegative`
+
+Lean: `Build completed successfully (7497 jobs).` Included `PrimCheck.Parse` for the dump, not built by
+`TensorEngine TwoStepCert` alone. All 202 axiom reports in the nine areas match the baseline (Limits and
+DepthMix reprinted against the baseline oleans because the cached build omitted those messages).
+`check_hypotheses`: OK. A second claims write changed nothing.
+
+```text
+lean skips: 0
+--memory-budget: collected units without a memory row (counted at the largest rows) = 0
+======================= 475 passed in 883.67s (0:14:43) ========================
+```
