@@ -333,6 +333,9 @@ class _Composed:
     inner: Callable
     outer: Callable
 
+    def __deepcopy__(self, memo):  # immutable, like the function it is: a copy shares its traced nodes and records
+        return self
+
     def __call__(self, value):
         return self.outer(self.inner(value))
 
