@@ -8,7 +8,7 @@ inductive Op
   | source (slot : Nat)
   | bc
   | radix (axes : List Nat) (outputs : Nat)
-  | crop (axis : Nat) (lo hi : Rat)
+  | crop (axis size : Nat) (scaled : Bool) (lo hi : Rat)
   | pick (axis size : Nat) (index : Int)
   | unknown
   deriving DecidableEq
@@ -17,10 +17,22 @@ inductive Digit
   | own (slot : Nat)
   | copy
   | repeated (slot minor : Nat)
-  | cut (slot axis : Nat) (lo hi : Rat)
+  | cut (slot axis size : Nat) (scaled : Bool) (lo hi : Nat)
   | fixed (slot size index : Nat)
   | spread
   deriving DecidableEq, Inhabited
+
+/-- Nearest integer, ties to even. The wire supplies the products passed to round,
+    not unrounded fractions claimed as endpoints. -/
+def rounded (q : Rat) : Nat :=
+  let n := q.num.toNat
+  let k := n / q.den
+  let r := 2 * (n % q.den)
+  if r < q.den || (r == q.den && k % 2 == 0) then k else k + 1
+
+def validCrop (n : Nat) (scaled : Bool) (lo hi : Rat) : Bool :=
+  0 ≤ lo && rounded lo < rounded hi && rounded hi ≤ n &&
+    (!scaled || (lo.den == 1 && hi.den == 1))
 
 def infer (a : Array Digit) : Op → Digit
   | .source i => .own i
@@ -29,9 +41,10 @@ def infer (a : Array Digit) : Op → Digit
     match a[i]?, a[j]? with
     | some (.own k), some .copy => .repeated k j
     | _, _ => .spread
-  | .crop i lo hi =>
+  | .crop i n scaled lo hi =>
     match a[i]? with
-    | some (.own k) => if 0 ≤ lo && lo < hi && hi ≤ 1 then .cut k i lo hi else .spread
+    | some (.own k) => if validCrop n scaled lo hi then
+        .cut k i n scaled (rounded lo) (rounded hi) else .spread
     | _ => .spread
   | .pick i n x =>
     match a[i]? with
@@ -106,7 +119,7 @@ def parseOp : Parser Op := do
   | "i" => return .source (← nat)
   | "b" => return .bc
   | "r" => return .radix (← ids) (← nat)
-  | "c" => return .crop (← nat) (← rat) (← rat)
+  | "c" => return .crop (← nat) (← nat) (← flag) (← rat) (← rat)
   | "p" => return .pick (← nat) (← nat) (← int)
   | _ => return .unknown
 
@@ -120,7 +133,7 @@ def showDigit : Digit → String
   | .copy => "_"
   | .own i => s!"i {i}"
   | .repeated i _ => s!"r {i}"
-  | .cut i _ l h => s!"c {i} {l.num} {l.den} {h.num} {h.den}"
+  | .cut i _ n _ l h => s!"c {i} {l} {n} {h} {n}"
   | .fixed i n k => s!"p {i} {k} {n} {k+1} {n}"
   | .spread => "?"
 

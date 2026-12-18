@@ -5,7 +5,6 @@ from functools import lru_cache
 from .. import coordinates, core
 from . import structure, term
 from .memo import fact
-from .reads import feature_labels
 
 
 @dataclass(frozen=True)
@@ -52,10 +51,8 @@ def _path(defn):
                 step = "radix"
             case term.Move(args=(x,), ix=term.Drop()):
                 step = "drop"
-            case term.Move(args=(x,), ix=term.Bc(extent=n)):
+            case term.Move(args=(x,), ix=term.Bc(axis=axis, extent=n)) if axis.sort != term.POSITION:
                 step = "unit" if n == 1 else "bc"
-            case term.Move(args=(x,), ix=term.Mod(extent=None)):
-                step = "roll"
             case _:
                 return None
         steps.append(step)
@@ -96,50 +93,44 @@ def _fixes(before, after):
 
 @fact
 def _same_positions(source, out):
-    ids, units = {}, set()
-    if isinstance(out, term.Move) and isinstance(ix := out.ix, term.Radix) and out.args == (source,):
-        if all(l.sort == term.POSITION for l in (*ix.axes, *ix.outs)):
-            if ix.extents and all(n == 1 for n in ix.extents):
-                units.update((*ix.axes, *ix.outs))  # equal product at a valid reshape: all singletons
-            elif len(ix.axes) == len(ix.outs) == 1:
-                ids[ix.axes[0]] = ids[ix.outs[0]] = 1
+    ids = {}
 
     def encode(t):
-        return tuple(0 if l.sort == term.FEATURE else ids.setdefault(l, len(ids) + 1)
-                     for l in t.labels if l not in units)
+        return tuple(0 if l.sort == term.FEATURE else ids.setdefault(l, len(ids) + 1) for l in t.labels)
     return _fixes(encode(source), encode(out))
 
 
 def held_coordinates(op, defn, held):
+    """Use the verified physical digit map. Logical dimension sorting would undo a transpose."""
+    from .images import movement
     view = image(defn)
     if view is None or not view.values():
         return None
     source, out = view.source, defn.out
-    if any(isinstance(t, term.Move) and isinstance(t.ix, term.Mod) for t in term.walk(out)):
-        return None
-    if len(set(source.labels)) != len(source.labels):
-        return None
-    if not any(isinstance(t, term.Move) and isinstance(t.ix, term.Radix) for t in term.walk(out)):
+    if not any(isinstance(t, term.Move) for t in term.walk(out)):
         return held
-    if any(l.sort == term.STORAGE for l in source.labels) or not _same_positions(source, out):
+    if isinstance(out, term.Fold):
         return None
-    x, y = op.inputs[source.index], op.output
-    held_by_label = dict(zip(feature_labels(x, source.labels), held, strict=True))
-    for node in term.walk(out):
-        if not isinstance(node, term.Move) or not isinstance(ix := node.ix, term.Radix):
-            continue
-        if not any(l.sort == term.FEATURE for l in (*ix.axes, *ix.outs)):
-            continue
-        # The instruction supplies both digit orders; matching shapes alone say nothing.
-        if not all(l.sort == term.FEATURE for l in (*ix.axes, *ix.outs)):
+    if not _same_positions(source, out):
+        return None
+    reply = movement(op, defn)
+    if reply == "regroup":
+        # Only the single contiguous radix carries a flat frame. Keep the two
+        # outer runs in storage order and re-factor just the intervening digits.
+        ix = out.ix
+        before = digits(l for l in source.labels if l.sort == term.FEATURE)
+        old, new = digits(ix.axes), digits(ix.outs)
+        lead = before.index(old[0])
+        return coordinates.regrouped(held, lead, len(before) - lead - len(old), tuple(l.dim for l in new))
+    tokens = iter(reply.split())
+    if next(tokens) != "slots":
+        return None
+    result = []
+    for tag in tokens:
+        if tag != "i":
             return None
-        old = tuple(held_by_label[l] for l in digits(ix.axes))
-        new = digits(ix.outs)
-        grouped = coordinates.regrouped(old, 0, 0, tuple(l.dim for l in new))
-        if grouped is None:
-            return None
-        held_by_label.update(zip(new, grouped, strict=True))
-    return tuple(held_by_label[l] for l in feature_labels(y, out.labels))
+        result.append(held[int(next(tokens))])
+    return tuple(result)
 
 
 def digits(labels):

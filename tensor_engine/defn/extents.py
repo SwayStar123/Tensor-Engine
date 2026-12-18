@@ -1,4 +1,7 @@
 """Concrete shape equations of index instructions."""
+import math
+from fractions import Fraction
+
 from ..graph import Dim
 from ..param_geometry import slice_bounds
 from . import term
@@ -18,6 +21,20 @@ def crop_bounds(op, part, stored_size, expected_size):
     if hi - lo != expected_size:
         raise ValueError(f"{owner}slice {part[0]}:{part[1]} has size {hi - lo}, expected {expected_size}")
     return lo, hi
+
+
+def grid(dim, cut):
+    """Fixed axes use their executed size. A proportional cut scales whole grid cells."""
+    if dim.extent is not None:
+        return dim.extent, False
+    return math.lcm(*(Fraction(v).denominator for v in cut)), True
+
+
+def crop_grid(dim, cut, extent):
+    """The shape check and a direct kernel call must enforce the same proportional grid."""
+    unit, scaled = grid(dim, cut)
+    if scaled and extent % unit:
+        raise ValueError(f"proportional crop of {dim} needs a multiple of {unit}")
 
 
 def half_pair(ix):
@@ -40,11 +57,14 @@ def sums(defn, size):
 def validate(op, defn, size):
     if defn is None:
         return
+    from .reads import interval
     where = f"{op.kind} {op.output.name}"
     for d, total in sums(defn, size):
         if size(d) != total:
             raise ValueError(f"{where}: output feature extent {size(d)} does not equal the sum of input extents {total}")
     for ix in instructions(defn):
+        if isinstance(ix, term.Aff) and (cut := interval(ix)) is not None:
+            crop_grid(ix.axis.dim, cut, size(ix.axis.dim))
         if half_pair(ix):
             n = size(ix.axis.dim)
             if n % 2:

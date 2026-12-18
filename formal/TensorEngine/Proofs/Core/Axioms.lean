@@ -16,6 +16,7 @@ import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.ParamUse
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Product
+import TensorEngine.Proofs.Core.Projection
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsLevels
 import TensorEngine.Proofs.Core.ScalarAffine
@@ -41,7 +42,10 @@ import TensorEngine.Proofs.Core.Witness
 
 namespace TensorEngine.Core
 
+#print axioms Projection.place_sound
+#print axioms Projection.paired_sound
 #print axioms AxisImage.coverage
+#print axioms AxisImage.crop_sound
 #print axioms AxisImage.slots_sound
 #print axioms AxisImage.regroup_sound
 #print axioms Transport.analyse_sound

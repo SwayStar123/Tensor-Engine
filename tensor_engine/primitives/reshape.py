@@ -377,7 +377,12 @@ def _reshape(op):
         bounds = term.Aff(src, dst, lo=("mul", -1, ("round", src, lo)),
                           hi=("add", ("round", src, hi), ("mul", -1, src)))
         value = term.move(tuple(dst if l == src else l for l in value.labels), bounds, value)
-    if index is not None:       # a None index inserts a singleton axis the regroup drops: every entry, once
+    if axis is not None and index is None:
+        # The executor inserts before the addressed slot; the old axis is still present.
+        at = axis % len(value.labels)
+        unit = term.Label("insert", term.POSITION, extent=1, width=1)
+        value = term.move((*value.labels[:at], unit, *value.labels[at:]), term.Bc(unit, 1), value)
+    elif index is not None:
         value = _pick(value, axis, index)
     if direct:
         return value
@@ -419,7 +424,10 @@ def _run(op, xs, ctx):
     if select:
         # Feature indices are recorded in the original executor layout; slice them before an integer
         # position selector can remove an axis and shift those indices.
-        lead = value.dim() - len(op.inputs[0].dims)       # batch and position axes in front of the features
+        from ..defn.extents import crop_grid
+        lead = value.dim() - len(op.inputs[0].dims)
+        for k, cut in select.items():
+            crop_grid(op.inputs[0].dims[k], cut, value.shape[lead + k])
         kept = [slice(round(select[k][0] * n), round(select[k][1] * n)) if k in select else slice(None)
                 for k, n in enumerate(value.shape[lead:])]
         value = value[(*[slice(None)] * lead, *kept)]

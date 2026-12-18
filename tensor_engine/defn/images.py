@@ -4,7 +4,7 @@ from fractions import Fraction
 
 from .. import core, lineage
 from . import reads, term, transport
-from .extents import half_pair, instructions
+from .extents import grid, half_pair, instructions
 from .memo import dependent
 
 
@@ -12,15 +12,62 @@ def _features(labels):
     return tuple(d for l in labels if l.sort == term.FEATURE for d in l.packed or (l,))
 
 
-def _placements(op, defn, ins):
-    """Use the core's placement fractions: unlike base sizes alone, they require equal growth."""
-    pieces = []
-    for read, m in zip(ins, reads.reads(op, defn).index_map.inputs, strict=True):
-        placed = [(op.output.dims.index(d), (a, b)) for kind, d, _, a, b in m.features if kind == "place"]
-        if len(placed) != 1:
+@dependent
+def _placements(op, defn):
+    """Cat along a feature axis with one verified placement per operand."""
+    if not transport.joins(op, defn):
+        return None
+    out = defn.out
+    feature = _features(out.labels)
+    if out.ix.out not in feature or any(l.dim is None for l in out.ix.axes):
+        return None
+    if tuple(l.dim for l in feature) != op.output.dims or len(out.ix.axes) != len(op.inputs):
+        return None
+    growth = {}
+    total = out.ix.out.dim.base_size
+    if total is None:
+        return None
+
+    def scale(d):
+        return growth.setdefault(d.size, len(growth))
+    parts = _list(f"{scale(l.dim)} {l.dim.base_size or 0}" for l in out.ix.axes)
+    reply = core.ask(f"transport.project place {total} {scale(out.ix.out.dim)} {parts}")
+    if reply == "_":
+        return None
+    limits = iter(Fraction(int(x), total) for x in reply.split())
+    return feature.index(out.ix.out), tuple(zip(limits, limits, strict=True))
+
+
+@dependent
+def _pair_axis(defn):
+    """Encode all paths, including those outside the candidate half-turn."""
+    nodes = term.walk(defn.out)
+    labels = _features(defn.out.labels)
+    if len(set(labels)) != len(labels):
+        return None
+    indices = {t: j for j, t in enumerate(nodes)}
+    axes = {l: j for j, l in enumerate(labels)}
+    encoded, candidate = [], None
+    for t in nodes:
+        if isinstance(t, term.Input):
+            if t.labels != defn.out.labels:
+                return None
+            edge = "i"
+        elif isinstance(t, (term.Co, term.Const, term.Buf, term.Pred, term.Stop)):
+            edge = "c"
+        elif isinstance(t, term.Move):
+            if half_pair(t.ix) and t.ix.axis in axes:
+                candidate = axes[t.ix.axis]
+                edge = f"h {candidate}"
+            else:
+                edge = "?"
+        else:
             return None
-        pieces.append(lineage.placed(read, *placed[0]))
-    return lineage.merged(pieces)
+        encoded.append(f"{edge} " + _list(indices[a] for a in t.operands))
+    if candidate is None:
+        return None
+    request = f"transport.project pair {candidate} {_list(encoded)} {indices[defn.out]}"
+    return candidate if core.ask(request) == "true" else None
 
 
 def _list(items):
@@ -29,7 +76,7 @@ def _list(items):
 
 
 @dependent
-def _movement(op, defn):
+def movement(op, defn):
     """SSA wire for the physical feature digits. Reuse label occurrences, not dimension names."""
     nodes = term.walk(defn.out)
     src = nodes[0]
@@ -70,8 +117,9 @@ def _movement(op, defn):
             if isinstance(ix, term.Bc):
                 emit(ix.axis, "b")
             elif isinstance(ix, term.Aff) and (cut := reads.interval(ix)) is not None:
-                lo, hi = (reads.boundary(ix.axis, v) for v in cut)
-                emit(ix.window, f"c {k} {lo.numerator} {lo.denominator} {hi.numerator} {hi.denominator}")
+                n, scaled = grid(ix.axis.dim, cut)
+                lo, hi = (Fraction(n * v) for v in cut)
+                emit(ix.window, f"c {k} {n} {int(scaled)} {lo.numerator} {lo.denominator} {hi.numerator} {hi.denominator}")
             elif isinstance(ix, term.Gat) and isinstance(ix.ids, int) and ix.axis.dim is not None:
                 dropped.append(len(program))
                 program.append(f"p {k} {ix.axis.dim.extent or 0} {ix.ids}")
@@ -95,7 +143,7 @@ def _movement(op, defn):
 def _moved(op, defn, read):
     x, = op.inputs
     y = op.output
-    tokens = iter(_movement(op, defn).split())
+    tokens = iter(movement(op, defn).split())
     plan = next(tokens)
     if plan == "spread":
         return lineage.spread(read, y.dims)
@@ -124,22 +172,30 @@ def image(op, defn, ins, carried):
                 isinstance(t, term.Ein) and out.stream in t.args for t in term.walk(out.step)):
             return lineage.merged(lineage.spread(read, op.output.dims) for read in ins)
         if transport.parts(defn) and out.ix.out.sort == term.FEATURE:
-            if (placed := _placements(op, defn, ins)) is not None:
-                return placed
+            if (placed := _placements(op, defn)) is not None:
+                axis, spans = placed
+                return lineage.merged(lineage.placed(read, axis, span)
+                                      for read, span in zip(ins, spans, strict=True))
         if len(ins) == 1:
+            if resized(out):
+                # Fractional nearest is a masked reduction, not a pure Move.
+                read, = ins
+                return lineage.spread(read, op.output.dims)
             moves = instructions(defn)
             if any(map(half_pair, moves)) and not isinstance(out, term.Input):
                 read, = ins
-                m, = reads.reads(op, defn).index_map.inputs
-                for kind, d, _, _, _ in m.features:
-                    if kind == "rotate":
-                        return lineage.paired(read, op.output.dims.index(d))
+                if core.available() and (axis := _pair_axis(defn)) is not None:
+                    return lineage.paired(read, axis)
                 return lineage.spread(read, op.output.dims)
             if isinstance(out, term.Move) and not any(isinstance(ix, term.Aff) and ix.tap for ix in moves):
                 read, = ins
                 return _moved(op, defn, read) if core.available() else lineage.spread(read, op.output.dims)
     return lineage.merged(lineage.onto(l, t.dims, op.output.dims) if t in carried
                           else lineage.spread(l, op.output.dims) for t, l in zip(op.inputs, ins))
+
+
+def resized(out):
+    return any(isinstance(l.extent, tuple) and l.extent[0] == "resize" for l in out.labels)
 
 
 def scale_input(op, defn, dims):
@@ -160,8 +216,10 @@ def scale_input(op, defn, dims):
             return src.index
         return None
     moves = instructions(defn)
-    resized = any(isinstance(l.extent, tuple) and l.extent[0] == "resize" for l in out.labels)
-    if not (isinstance(out, term.Move) or resized or any(map(half_pair, moves))):
+    if resized(out) and any(l.dim in (dims or ()) and isinstance(l.extent, tuple)
+                            and l.extent[0] == "resize" for l in out.labels):
+        return None
+    if not (isinstance(out, term.Move) or resized(out) or any(map(half_pair, moves))):
         return None
     sources = {node.index for node in term.walk(out) if isinstance(node, term.Input)}
     if len(sources) != 1:

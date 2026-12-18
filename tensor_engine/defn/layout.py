@@ -24,6 +24,14 @@ def layout_map(op, defn, layout):
     from ..lipschitz import layout_of
     layouts = [layout, *(layout_of(x) for x in op.inputs[1:])]
     if defn is not None:
+        # A storage permutation acts on slots, even if the hypothetical features
+        # are not in the same slots as the labels bound at graph construction.
+        match defn.out:
+            case term.Move(args=(term.Input() as x,), ix=term.Radix(axes=(), outs=())) as y:
+                slots = {l: j for j, l in enumerate(x.labels)}
+                if len(slots) != len(x.labels) or len(layout) != len(x.labels):
+                    return None
+                return tuple(layout[slots[l]] for l in y.labels)
         for node in term.walk(defn.out):
             if isinstance(node, term.Move):
                 ix = node.ix

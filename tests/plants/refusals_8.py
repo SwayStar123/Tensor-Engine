@@ -923,6 +923,14 @@ def _slice_bounds(expected: int):
     return PRIMITIVES[op.kind].validate_shape(op, ctx)
 
 
+def _crop_extent(n: int):
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    op = g.slice(x, (g.dim("half", width=1),), "cut", select={0: (0, Fraction(1, 2))}).producer
+    return PRIMITIVES[op.kind].validate_shape(op, SimpleNamespace(size=lambda dim: n))
+
+
 def _repeat_extent(want: int):
     g = Graph()
     d, out = g.dim("d"), g.dim("out")
@@ -963,7 +971,9 @@ PRIMITIVE = {
         Plant(_uneven_gate_pass, _gate_law_pass, raises=DerivationError, core=True)),
     "tensor_engine.primitives.rope:Rope.rope": (*_keyed(_rope, [{"fault": "both"}]),
                                                 *_keyed(_rope, [{"fault": "positions"}], DerivationError)),
+    "tensor_engine.defn.extents:crop_grid": guards(_crop_extent, (6,), [(5,)]),
     "tensor_engine.defn.extents:validate": (
+        *guards(_crop_extent, (6,), [(5,)]),
         *guards(_rope_model, (4,), [(3,)]),
         *guards(_slice_bounds, (4,), [(3,)]),
         *guards(_repeat_extent, (4,), [(3,)]),
