@@ -843,6 +843,20 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Without the core `rescaling.placements` drops every site and returns a clean `Placed(())`: return an undecided
     `NoPlacement` so lint says "unchecked". Dropout with `per="example"` and `attention_layout` passes the draw check
     but its rank-4 kernel draws per coordinate: refuse the pair at binding or make the kernel follow the law.
+    Family F's leftovers: `roles` (`_skip_branch`, `map_refusal`, `stream_maps`, `stream_tensors`) and `solve`
+    (`_trained_stream_reads`, `_grown_starts`) still read input 0 as the stream: use `Op.stream_input` and the bound
+    write ports, and test reordered ports end to end. `fold.premise_scale_inputs` expands affine lineage (distinct
+    powers can grow exponentially) only to decide a request: a linear may-copy pass suffices. `fold.depth_share` picks
+    the hyper/residual reading by deferral and takes the last requirement as the depth bound: attach the claim and
+    bound selector to the transfer.
+    Family N's leftovers: the stochastic hypotheses of `InitMoment` (`projected_sound.estimates`/`.slice`,
+    `normRead_sound.lln`, `retain_sound`'s transport, `apart_sound.pairs`/`.fits`) come from Python facts under
+    `PROJECTION_MOMENTS`, not from the core; `defn/init.py`'s `base_value` still matches term shapes in Python
+    (`_coindexed`, `_move`, `_mixture`); a nonempty `copied_along` counts as repeated even beside an independent source.
+    Family H's leftovers: `eps=np.float32(...)` or `iters=True` pass the builder and crash at derive (canonicalise or
+    refuse at construction); `Primitive` calls `alternating.read` in eight hooks; restore the `fixed_sums` and
+    fixed-size declared-decay assertions dropped from `test_copies.py` / `test_streammix.py`; duplicate
+    `#print axioms` lines in `Proofs/Core/Member.lean` and `Alternating.lean`.
 
     Family M's leftovers (parameter uses from the term): `param.support`'s `entry` query only checks label coverage,
     the Python attribute allow-list keyed by the term's root op carries the rest (declare encoded attributes on the
