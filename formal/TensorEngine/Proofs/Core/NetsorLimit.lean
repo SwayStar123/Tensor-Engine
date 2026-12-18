@@ -207,30 +207,37 @@ theorem Prog.val_forward {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (t : Stri
   rw [e, h]
   rfl
 
+/-- An op `limitOps` marks in pass `pass`: the program is in the unshared, kink-free class and `Prog.marked` holds at
+    init. -/
+theorem limitOps_marked {c : Cert} {p : Prog} (hc : compile c = .ok p) {pass : Pass} {i : ℕ}
+    (hi : (limitOps c pass)[i]? = some true) :
+    p.unshared = true ∧ p.atInit.kinkFree = true ∧ ∃ g, c.ops[i]? = some g ∧ p.atInit.marked pass g = true := by
+  simp only [limitOps, Prog.limitOps, hc] at hi
+  split_ifs at hi with hup
+  · simp only [Bool.and_eq_true] at hup
+    simp only [List.getElem?_map, Option.map_eq_some_iff] at hi
+    exact ⟨hup.1, hup.2, hi⟩
+  · simp [List.getElem?_replicate] at hi
+
 /-- The compiled op `g.out`'s row, if `limitOps` marks the op: a forward G-var of a homogeneous chain. -/
 theorem limitOps_row {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c .forward)[i]? = some true) :
     p.unshared = true ∧ p.atInit.kinkFree = true ∧ ∃ g r j, c.ops[i]? = some g ∧
       p.rows.find? (fun r => r.tensor == g.out && !r.backward) = some r ∧ r.expr.init p.zeroVec = .g j ∧ j < p.forward ∧
       p.atInit.homog j = true := by
-  have hrow : (limitOps c .forward)[i]? = some true := hi
-  simp only [limitOps, Prog.limitOps, hc] at hrow
-  split_ifs at hrow with hup
-  · simp only [Bool.and_eq_true] at hup
-    refine ⟨hup.1, hup.2, ?_⟩
-    simp only [List.getElem?_map, Option.map_eq_some_iff, Prog.marked] at hrow
-    obtain ⟨g, hg, hf⟩ := hrow
-    rcases hfind : p.atInit.rows.find? (fun r => r.tensor == g.out && !r.backward) with _ | r'
-    · simp [hfind] at hf
-    · obtain ⟨r, hr, he⟩ := p.atInit_find (fun _ => rfl) hfind
-      rw [hfind] at hf
-      obtain ⟨tn, bw, ex⟩ := r'
-      simp only at he
-      subst he
-      generalize he : r.expr.init p.zeroVec = ex at hf
-      cases ex <;> simp at hf
-      rename_i j
-      exact ⟨g, r, j, hg, hr, he, of_decide_eq_true hf.1, hf.2⟩
-  · simp [List.getElem?_replicate] at hrow
+  obtain ⟨hU, hK, g, hg, hf⟩ := limitOps_marked hc hi
+  refine ⟨hU, hK, ?_⟩
+  simp only [Prog.marked] at hf
+  rcases hfind : p.atInit.rows.find? (fun r => r.tensor == g.out && !r.backward) with _ | r'
+  · simp [hfind] at hf
+  · obtain ⟨r, hr, he⟩ := p.atInit_find (fun _ => rfl) hfind
+    rw [hfind] at hf
+    obtain ⟨tn, bw, ex⟩ := r'
+    simp only at he
+    subst he
+    generalize he : r.expr.init p.zeroVec = ex at hf
+    cases ex <;> simp at hf
+    rename_i j
+    exact ⟨g, r, j, hg, hr, he, of_decide_eq_true hf.1, hf.2⟩
 
 /-- Cross-entropy against class `y`: the loss gradient is `softmax q - e_y`. -/
 def Model.CrossEntropy (μ : Model) (y : Fin μ.dOut) : Prop :=
