@@ -1556,8 +1556,9 @@ class Primitive:
     equivariant: bool = False       # Top: do not derive deviations from this op
 
     def fixed_sums(self, op: Op) -> frozenset[int]:
-        """The output's axes (positions in its dims) whose sum is exactly input-independent in the executed output.
-        Top: every sum read as input-dependent."""
+        """Axes whose executed sum is one constant across all remaining coordinates and inputs (at fixed shape).
+        A slice-dependent sum does not transport copies, even if it is independent of the input.
+        Top: no uniform sum known."""
         return frozenset()
 
     def mixing_bound(self, op: Op, source: str, composition_depth: Mono | None = None) -> MixingBound | None:

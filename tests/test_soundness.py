@@ -999,6 +999,19 @@ def test_the_added_table_control_is_a_real_table_its_own_declaration_passes(monk
     assert isinstance(found, list) and found
 
 
+def test_input_independent_sums_must_agree_across_slices(monkeypatch):
+    """A fixed mask can give unequal column totals even when no input perturbation changes them."""
+    graph = Graph()
+    n = graph.dim("n", base_size=2)
+    op = graph.sinkhorn(graph.input("x", (n, n), encoding="dense"), n, n, "weights", eps=0).producer
+    weights = torch.full((1, 1, 2, 2), 0.5, dtype=torch.float64)
+    site = soundness.Site(None, op, 0, (torch.zeros_like(weights),), None)
+    monkeypatch.setattr(site, "run", lambda xs: weights)
+    assert soundness.check_fixed_sums(site) == []
+    weights[..., 0, 0] = 0
+    assert soundness.check_fixed_sums(site)
+
+
 def test_controls_cover_every_probe():
     assert {fact for fact, *_ in PLANTED} == set(soundness.CHECKS)
 

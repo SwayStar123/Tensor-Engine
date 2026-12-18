@@ -6,7 +6,8 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import Graph, copies, derive_for, solve
+from tensor_engine import Graph, copies, core, derive_for, solve
+from tensor_engine.errors import DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.calculus import ADAM
 from tensor_engine.exponents import Mono, ONE
@@ -34,6 +35,38 @@ def test_generic_copy_graph_derives_its_copies_from_expand():
     d = derive_for(multi_stream(eps=0), ADAM, init_independent_of=("depth",))
     assert d.deviation[("copies", "n")] is None
     assert d.deviation[("X1", "n")] == ONE
+
+
+def test_output_only_copy_axis_still_requires_a_grown_matrix(monkeypatch):
+    """No input carries n, but W[n, e, d] can split it; losing the core must not turn a refusal into a bound."""
+    graph = Graph()
+    d, n, e = graph.dim("d", width=1), graph.dim("n"), graph.dim("e", width=1)
+    x = graph.input("x", d, encoding="dense")
+    op = graph.linear(x, (n, e), "W", zero_init=True).producer
+    sym = copies.OpSymmetry((frozenset(),), ({},), frozenset({"n"}), {"n": None}, ONE, {"n": None},
+                            {"n": None}, frozenset())
+
+    def pull(state):
+        return PRIMITIVES[op.kind].copy_backward(
+            op, [ONE], ONE, ParamScales(None, ONE), ONE, solve.Assumptions(), {}, state)
+
+    for lib in (core._LIB, None):
+        monkeypatch.setattr(core, "_LIB", lib)
+        with pytest.raises(DerivationError, match="zero-initialized per-copy weight W"):
+            pull(sym)
+        assert pull(replace(sym, param_relative={"n": ONE}))[1] == [{}]
+
+
+def test_missing_core_does_not_drop_a_broadcast_flow(monkeypatch):
+    graph = Graph()
+    n, d = graph.dim("n"), graph.dim("d", width=1)
+    x = graph.input("x", d, encoding="dense")
+    expanded = graph.expand(x, (n, d), "copies", new=(0,))
+    graph.bias(expanded, "split", dims=(n, d), zero_init=False)
+    assert copies.flows(graph)[0].axis == "n"
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+        copies.flows(graph)
 
 
 def test_feature_reduction_annihilates_centered_gradient_in_derive_for(monkeypatch):

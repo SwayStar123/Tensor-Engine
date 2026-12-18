@@ -27,14 +27,17 @@ def Shared (v : Nat → Nat → A) (k : Nat) (args : List Nat) :=
 
 /-- The empty map is a literal broadcast. For transport the ordinary bilinear
     law is supplemented by factorisation through the column sum on a
-    source-constant value. -/
+    source-constant value. The fixed_sums contract supplies one sum for
+    every target, not merely a sum independent of the op's inputs. -/
 def Law (v : Nat → Nat → A) (fixed : Nat → Prop) (k : Nat) : Slice → Prop
   | .port s shared => shared = true ∨ fixed s → Constant (v k)
   | .table rows => Same rows → Constant (v k)
   | .apply args => Constant (v k) ∨ Shared v k args
   | .join parts args => Same parts → Constant (v k) ∨ Shared v k args
   | .transport w t s exactSum =>
-    Shared v k [w, t] ∧ (exactSum = true → Constant (v s) → Shared v k [t])
+    Shared v k [w, t] ∧ ∃ (sums : Nat → A) (scale : A → A → A),
+      (exactSum = true → Constant sums) ∧
+      (Constant (v s) → ∀ i, v k i = scale (sums i) (v t i))
   | .unknown => True
 
 variable {v : Nat → Nat → A} {fixed : Nat → Prop} {k : Nat}
@@ -77,8 +80,10 @@ private theorem local_sound {st : Array (List Nat)} {n : Slice}
     split at ok
     · rename_i eq
       simp only [Bool.and_eq_true, List.isEmpty_iff] at eq
-      apply (law.2 eq.1 (h s (by simp [eq.2]))).constant
-      simpa using h t ok
+      obtain ⟨sums, scale, uniformSum, factor⟩ := law.2
+      have image := factor (h s (by simp [eq.2]))
+      intro i j
+      rw [image i, image j, uniformSum eq.1 i j, h t ok i j]
     · apply map [w, t] (.inr law.1)
       simpa using ok
 

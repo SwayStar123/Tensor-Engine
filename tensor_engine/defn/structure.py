@@ -503,6 +503,9 @@ def centered(op, defn, xs, grads, g, p, factor, a, sym):
     """J dg + dJ[dx] g. Read the slice support of the *adjoint*, never of the forward value."""
     from .. import copies, core
     from . import copy, keys, scalar
+    # A matrix can introduce the copy axis even when no operand carries it.
+    if op.param is not None and (not core.available() or defn is None or scalar.affine(op, defn)[1]):
+        copies.check_weight(op, sym)
     whole = [dict.fromkeys(axes, grad) for axes, grad in zip(sym.axes, grads)]
     if not grads:       # no pullback: still one empty centred result per input
         return [{} for _ in sym.axes]
@@ -510,10 +513,7 @@ def centered(op, defn, xs, grads, g, p, factor, a, sym):
         return whole
     out = defn.out
     act, radial = activation(out), projection(out)
-    affine, plain = scalar.affine(op, defn)
-    if plain:
-        copies.check_weight(op, sym)
-    if not (affine or act or radial or _bilinear(out) or keys.keys(op, defn).kind == "weights"):
+    if not (scalar.affine(op, defn)[0] or act or radial or _bilinear(out) or keys.keys(op, defn).kind == "weights"):
         return whole
     adjoints = _adjoints(defn)
 

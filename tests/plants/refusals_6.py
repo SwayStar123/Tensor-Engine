@@ -260,6 +260,15 @@ RULES = {
 
 # ----- small modules --------------------------------------------------------------------------------------------------
 @cache
+def _copy_sources(built):
+    graph = Graph()
+    d, n = graph.dim("d"), graph.dim("n")
+    x = graph.input("x", d, encoding="dense")
+    op = graph.expand(x, (n, d), "copies", new=(0,)).producer
+    with mock.patch.object(core, "_LIB", core._LIB if built else None):
+        return PRIMITIVES[op.kind].copy_axes(op)
+
+
 def _shortconv_centered_case():
     """A shortconv with a zero-initialised per-copy tap matrix, and its copy symmetry's inputs."""
     graph = Graph()
@@ -290,6 +299,8 @@ SMALL = {
         [(-6.0, Uses(np.array([[1.0, -2.0], [-2.0, 1.0]]), 0.0), Uses(np.array([[1.0, 2.0], [2.0, 1.0]]), 0.0), 1,
           "v")]),
     "tensor_engine.backward_scale:band": guards(band, (1, 2.0), [(1, 0.5)]),
+    "tensor_engine.defn.copy:broadcasts": Plant(lambda: _copy_sources(False), lambda: _copy_sources(True),
+                                               raises=DerivationError, core=True),
     "tensor_engine.copies:check_weight": guards(_centered, (ONE,), [(None,)], DerivationError),
 }
 

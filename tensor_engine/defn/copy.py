@@ -6,6 +6,7 @@ all occurrences of a name together, including bound and stored coordinates.
 from functools import lru_cache
 
 from .. import core
+from ..errors import DerivationError
 from . import contractions, diff, term
 from .memo import dependent, fact
 from .reads import feature_labels
@@ -152,6 +153,9 @@ def support(op, out, labels, copies=(), shared=False, axis=None):
 def flow(op, defn, copies, shared):
     if defn is None or not op.output.dims:
         return frozenset()
+    if not core.available():
+        broadcasts(op, defn)    # refuse if we would silently lose a copy source
+        return frozenset()
     out = defn.out
     if not any(copies) and not isinstance(out, term.Move):
         return frozenset()
@@ -206,10 +210,18 @@ def permutes(op, defn, axis):
     return core._truth(_reply("permute 1 " + _list(actions())))
 
 
-@dependent
 def broadcasts(op, defn):
+    """Dropping a source would omit the entire flow, not just forgo a copy equality."""
+    axes = _broadcasts(op, defn)
+    if axes and not core.available():
+        raise DerivationError(f"{op.output.name}: {core.UNAVAILABLE.name}: cannot track broadcast copies")
+    return axes
+
+
+@dependent
+def _broadcasts(op, defn):
     """Pure broadcasts from an input, possibly packing a copy digit behind a source digit."""
-    if defn is None or not core.available():
+    if defn is None:
         return ()
     out = t = defn.out
     axes = {}

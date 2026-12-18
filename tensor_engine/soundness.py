@@ -1142,7 +1142,7 @@ def check_fact_producers(site: Site):
 
 
 def check_fixed_sums(site: Site):
-    """`Primitive.fixed_sums`: the sum over each declared axis does not depend on the input."""
+    """`Primitive.fixed_sums`: one constant across inputs and all slices, up to summation roundoff."""
     axes = of(site.op).fixed_sums(site.op)
     if not axes:
         return None
@@ -1150,10 +1150,10 @@ def check_fixed_sums(site: Site):
 
     def moves(k):       # beyond the rounding of a sum of its summands' scale (a centred norm's sums are 0)
         axis = feature_axis(site.op.output, outs[0], k)
-        a, b = (out.sum(axis) for out in outs)
-        return (~((a - b).abs() <= TOL * scale_of(*outs) * outs[0].shape[axis])).any()
-    return [refute(site, "fixed_sums", f"the sum over output axis {k} depends on the input") for k in sorted(axes)
-            if moves(k)]
+        sums = torch.stack([out.sum(axis) for out in outs])
+        return sums.numel() and not (sums.max() - sums.min() <= TOL * scale_of(*outs) * outs[0].shape[axis])
+    return [refute(site, "fixed_sums", f"the sum over output axis {k} varies with the input or slice")
+            for k in sorted(axes) if moves(k)]
 
 
 def check_order_preserving(site: Site):
