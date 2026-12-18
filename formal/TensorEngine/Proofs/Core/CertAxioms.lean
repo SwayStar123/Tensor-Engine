@@ -48,6 +48,7 @@ namespace TensorEngine.Core.Cert
 #print axioms Term.Valued.sliceParity_odd
 #print axioms Term.Valued.mem_found
 #print axioms Term.Valued.mem_carries
+#print axioms Term.Valued.mem_joint
 #print axioms exactOf_passes
 #print axioms exists_peak
 #print axioms carries_dominates

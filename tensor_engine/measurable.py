@@ -20,8 +20,8 @@ this layer's. Per tensor the analysis keeps
   along the axis are also identically distributed given the rest, so no few entries hold the energy: `IID` from a
   parameter axis indexing the output alone (a linear map's rows), carried by one scalar function per place of that one
   varying slot; `EXCHANGEABLE` where a normalisation over the axis (`sign_equivariant`) maps i.i.d. groups; else None.
-  These facts serve `uncorrelated` and the joint carries (`joint=`); the certificate's slice carries, class sizes and
-  regroups are the verified core's (`Core/SliceParity.lean`);
+  These facts serve `uncorrelated`; the certificate's slice carries, class sizes, regroups and joint carries are the
+  verified core's (`Core/SliceParity.lean`);
 * ``uncorrelated``: the axes along which the tensor's entries differing along that axis alone have zero raw cross
   moments given the data: a sliced axis (the flip negates one of the two), or one a rotation of fixed pairs (an
   `index_maps` "rotate") keeps so, its input sliced and alike along it (`ROPE_PAIR_ZERO_CROSS_MOMENT`).
@@ -268,33 +268,6 @@ def _carries(op: Op, prim, slot: int, axis: int) -> bool:
     """Whether an input slice along ``axis`` reaches the output's entries there alone."""
     dim = op.inputs[slot].dims[axis]
     return prim.local_along(op, dim, slot) is True or slot == 0 and dim in prim.sign_equivariant(op)
-
-
-def joint_carries(op: Op) -> tuple[tuple[int, tuple[tuple[int, int], ...]], ...]:
-    """Per output axis, every input slot's axis it carries, for a parameter-free sum of terms odd each in its own slot
-    (`Primitive.flip_sum`): a joint flip of those slots' slices negates the output's entries there and fixes the rest
-    (the certificate's `joint`, `Core/Slices.lean`)."""
-    from .primitives import of
-    from .primitives.base import linked_slots
-    prim = of(op)
-    if not prim.flip_sum or op.param is not None or len(op.inputs) < 2:
-        return ()
-    try:
-        links = linked_slots(op, prim.axis_links(op))
-    except UnlinkedAxes:
-        return ()
-    out = []
-    for k in range(len(op.output.dims)):
-        srcs = []
-        for slot in range(len(op.inputs)):
-            axes = [s[2] for s in links.get(("out", k), ()) if s[0] == "in" and s[1] == slot
-                    and _carries(op, prim, slot, s[2])]
-            if not axes:
-                break
-            srcs.append((slot, axes[0]))
-        else:
-            out.append((k, tuple(srcs)))
-    return tuple(out)
 
 
 def _uncorrelated(op: Op, prim, sliced: dict, sliced_in: dict) -> frozenset[int]:
