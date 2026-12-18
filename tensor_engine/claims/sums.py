@@ -72,7 +72,7 @@ EQUICORRELATED_SUM = Claim(
     constant_terms=(("aligned_fraction", (0,)), ("independent_fraction", (0,))),     # K_eff: term 0's `effective`
     counts=("size",),                   # effective = 1/c: the rule's correlation, not a traced count
     terms_kind="identity",
-    lean_identity=PROBABILITY.replace("[IsProbabilityMeasure", "[hd_probability_space : IsProbabilityMeasure") + """
+    lean_identity=PROBABILITY + """
   (K : ℕ) (v c : ℝ) (X : Fin K → Ω → ℝ)
   (hr_memlp_two : ∀ j, MemLp (X j) 2 volume)
   (hd_second_moment_average : ∑ j, ∫ ω, (X j ω) ^ 2 = (K : ℝ) * v)

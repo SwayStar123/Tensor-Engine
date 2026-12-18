@@ -24,7 +24,7 @@ def round_nearest_stall_identity : Prop :=
     Read by (generated): precision.rounding.sr_variance, precision.rounding.rounding_variance, precision.rounding.RoundingNoise._bound.
     Mentioned, not read, by (generated): precision.lint._rounding. -/
 def stochastic_rounding_variance_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (t : ℕ) (emin : ℤ) (U : Ω → ℝ) (x w : ℝ), 1 ≤ t → Measurable U →
     (∀ c : ℝ, 0 ≤ c → c ≤ 1 → volume {ω | U ω < c} = ENNReal.ofReal c) →
     let h := Precision.ulp t emin x

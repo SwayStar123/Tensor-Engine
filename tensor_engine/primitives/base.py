@@ -1909,9 +1909,10 @@ class Primitive:
         if self.first_step_excluded is not None:
             raise UnsupportedFirstStepError(self.kind, op, self.first_step_excluded)
         from ..defn.linear_step import step_rule
-        if (rule := step_rule(self.defn(op), op, xs, sc.ctx)) is None:
+        if (rule := step_rule(self.defn(op), op, xs, sc)) is None:
             raise UnsupportedFirstStepError(self.kind, op, "no derived rule applies: its term is not a finite constant "
-                                            "times one input or a fixed zero (`defn.linear_step`)")
+                                            "times one input, a sum of such, a product of two such or a fixed zero "
+                                            "(`defn.linear_step`)")
         return rule
 
     def first_step_reads_along(self, op: Op, xs: list) -> frozenset:

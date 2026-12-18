@@ -9,7 +9,7 @@ namespace TensorEngine
 /-- For pairs (x_j, G_j) independent across j (any law within a pair), E x_j^2 = 1, G_j != 0 almost surely and the common actual response mu = E[x_j sign G_j]: E (sum_j x_j sign G_j)^2 = n + n (n - 1) mu^2 exactly. So the coherent term is governed by mu (P_sign = mu^-2, infinite at mu = 0); the Gaussian model's mu = sqrt(2/pi) rho gives P_sign = (pi/2) P_eff (`sign_update_coherence`).
     Used by: assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE (the coherence a sign update's action reads is the actual response mu, P_sign = mu^-2, not the covariance P_eff). -/
 def sign_response_sum_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     {n : ℕ} (X G : Fin n → Ω → ℝ) (μ : ℝ),
     (∀ j, MemLp (X j) 2) → (∀ j, AEMeasurable (G j)) →
     (∀ j k, j ≠ k → IndepFun (fun ω => (X j ω, G j ω)) (fun ω => (X k ω, G k ω))) →
@@ -19,7 +19,7 @@ def sign_response_sum_identity : Prop :=
 /-- Z_j = x_j sign(G_j) is input coordinate j's term of one output row's action y = sum_j Z_j of a sign update on its tested input (n = fan-in), with reference response scale rho >= 0 and D = n + n^2 rho^2. For `assumptions.TESTED_USE_NONCANCELLATION`, assume a common mean mu = E Z_j across the n terms, take s mu = |mu|, rho = |mu| and a = b = 1: D = n + n^2/P_sign with response count P_sign = mu^-2 (infinite at mu = 0). (a) Z_j pairwise independent in L^2 with tau <= E Z_j^2 <= 1 (tau = 1 for atomless conditional laws, 1/2 under small-ball bounds alone: these interpretations are unformalised) and aligned means a rho <= s E Z_j <= b rho (s^2 = 1, a >= 0; inequalities are hypotheses): tau n + a^2 n (n - 1) rho^2 <= E y^2 <= n + b^2 n (n - 1) rho^2; (b) hence, for rho <= 1, A_* D <= E y^2 <= B_* D with A_* = min(tau/2, a^2), B_* = max(1, b^2); (c) without independence n^2 a^2 rho^2 <= E y^2 <= n^2 only. Identical laws are not needed.
     Used by: assumptions.TESTED_USE_NONCANCELLATION (its root-second-moment reading for independent coordinates; the bound under dependence). -/
 def sign_sum_second_moment_identity : Prop :=
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     {n : ℕ} (Z : Fin n → Ω → ℝ) (s τ a b ρ : ℝ),
     (∀ j, MemLp (Z j) 2) → (∀ j k, j ≠ k → IndepFun (Z j) (Z k)) → s ^ 2 = 1 → 0 ≤ a → 0 ≤ ρ →
     (∀ j, τ ≤ ∫ ω, Z j ω ^ 2 ∧ ∫ ω, Z j ω ^ 2 ≤ 1) →
@@ -29,7 +29,7 @@ def sign_sum_second_moment_identity : Prop :=
   (∀ (n : ℕ) (τ a b ρ H : ℝ), 0 ≤ τ → ρ ^ 2 ≤ 1 →
     τ * n + a ^ 2 * (n * (n - 1)) * ρ ^ 2 ≤ H → H ≤ n + b ^ 2 * (n * (n - 1)) * ρ ^ 2 →
     min (τ / 2) (a ^ 2) * (n + n ^ 2 * ρ ^ 2) ≤ H ∧ H ≤ max 1 (b ^ 2) * (n + n ^ 2 * ρ ^ 2)) ∧
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     {n : ℕ} (Z : Fin n → Ω → ℝ) (s a ρ : ℝ),
     (∀ j, MemLp (Z j) 2) → s ^ 2 = 1 → 0 ≤ a → 0 ≤ ρ →
     (∀ j, ∫ ω, Z j ω ^ 2 ≤ 1) → (∀ j, a * ρ ≤ s * ∫ ω, Z j ω) →
@@ -38,15 +38,15 @@ def sign_sum_second_moment_identity : Prop :=
 /-- Z_j = x_j sign(G_j) is input coordinate j's term of one output row's action y = sum_j Z_j of a sign update on its tested input (n = fan-in), with reference response scale rho >= 0 and D = n + n^2 rho^2. For `assumptions.TESTED_USE_NONCANCELLATION`, assume a common mean mu = E Z_j across the n terms, take s mu = |mu|, rho = |mu| and a = b = 1: D = n + n^2/P_sign with response count P_sign = mu^-2 (infinite at mu = 0). (a) For y in L^4 with central fourth moment E (y - E y)^4 <= K0 (E y^2)^2: E y^4 <= K_* (E y^2)^2, K_* = K0 + 2 sqrt K0 + 3. (b) Paley-Zygmund: if moreover A D <= E y^2, A D > 0, then for 0 < lambda < 1, Pr(y^2 >= lambda A D) >= (1 - lambda)^2 / K_*. (c) Independent coordinates: Z_j independent in L^4 with E Z_j^2 <= 1, E Z_j^4 <= kappa and E Z_j E Z_j^3 >= 0 (conditional symmetry gives both odd moments the sign of c: unformalised) and tau n <= E y^2 (tau > 0) give (a)'s hypothesis with K0 = (kappa + 3) / tau^2. Under dependence (a) and (b) apply with an aggregate certificate in place of (c): E (y - E y)^4 <= K4 n^2 and E y^2 >= (tau - eta) n give K0 = K4 / (tau - eta)^2.
     Used by: assumptions.TESTED_USE_NONCANCELLATION (the fixed-probability reading: a fixed fraction of the prediction with a fixed positive probability, independent coordinates or an aggregate certificate). -/
 def sign_sum_small_ball_identity : Prop :=
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (y : Ω → ℝ) (K0 : ℝ), MemLp y 4 → 0 ≤ K0 →
     ∫ ω, (y ω - ∫ ω', y ω') ^ 4 ≤ K0 * (∫ ω, y ω ^ 2) ^ 2 →
     ∫ ω, y ω ^ 4 ≤ (K0 + 2 * Real.sqrt K0 + 3) * (∫ ω, y ω ^ 2) ^ 2) ∧
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (y : Ω → ℝ) (A D K0 l : ℝ), MemLp y 4 → 0 ≤ K0 → 0 < A * D → A * D ≤ ∫ ω, y ω ^ 2 →
     ∫ ω, (y ω - ∫ ω', y ω') ^ 4 ≤ K0 * (∫ ω, y ω ^ 2) ^ 2 → 0 < l → l < 1 →
     (1 - l) ^ 2 / (K0 + 2 * Real.sqrt K0 + 3) ≤ volume.real {ω | l * (A * D) ≤ y ω ^ 2}) ∧
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     {n : ℕ} (Z : Fin n → Ω → ℝ) (κ τ : ℝ), iIndepFun Z → (∀ j, MemLp (Z j) 4) →
     (∀ j, ∫ ω, Z j ω ^ 2 ≤ 1) → (∀ j, ∫ ω, Z j ω ^ 4 ≤ κ) → (∀ j, 0 ≤ (∫ ω, Z j ω) * ∫ ω, Z j ω ^ 3) →
     0 < τ → τ * n ≤ ∫ ω, (∑ j, Z j ω) ^ 2 →
@@ -55,7 +55,7 @@ def sign_sum_small_ball_identity : Prop :=
 /-- Z_j = x_j sign(G_j) is input coordinate j's term of one output row's action y = sum_j Z_j of a sign update on its tested input (n = fan-in), with reference response scale rho >= 0 and D = n + n^2 rho^2. For `assumptions.TESTED_USE_NONCANCELLATION`, assume a common mean mu = E Z_j across the n terms, take s mu = |mu|, rho = |mu| and a = b = 1: D = n + n^2/P_sign with response count P_sign = mu^-2 (infinite at mu = 0). Z_j pairwise independent in L^2 with E Z_j^2 <= 1 and a rho <= s E Z_j (s^2 = 1, 0 < a <= 1), 0 < delta <= 1: if n rho^2 >= 4 / (a^2 delta) then Pr(y^2 >= a^2 D / 8) >= 1 - delta (Chebyshev about E y, whose size is at least a n rho, against Var y <= n).
     Used by: assumptions.TESTED_USE_NONCANCELLATION (the coherent-regime high-confidence bound: n / P_sign >= 4 / delta, instantiated at a = 1 and rho = |mu|). -/
 def sign_sum_coherent_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     {n : ℕ} (Z : Fin n → Ω → ℝ) (s a ρ δ : ℝ),
     (∀ j, MemLp (Z j) 2) → (∀ j k, j ≠ k → IndepFun (Z j) (Z k)) → s ^ 2 = 1 →
     0 < a → a ≤ 1 → 0 < δ → δ ≤ 1 → 0 ≤ ρ →
@@ -66,7 +66,7 @@ def sign_sum_coherent_identity : Prop :=
 /-- (a) Every-draw noncancellation is false: two independent Rademacher terms (independent Rademacher inputs, c = 0, symmetric remainders) sum to zero with probability exactly 1/2, so no positive threshold is exceeded with probability above 1/2. (b) The kappa^-1/2 order is necessary: x = +-sqrt K with probability 1/(2K) each and 0 otherwise (E x^2 = 1, E x^4 = K), c = 1, any remainder in (-sqrt 3, sqrt 3) (variance 1 when uniform): mu = K^-1/2 for K >= 3, so mu / rho = sqrt(2/K), rho = |c| / sqrt(c^2 + v) here. (c) Scalar marginals do not give noncancellation under dependence: iid Rademacher X_j, n = 2m, balanced signs eps_j, one shared remainder R (R_j = eps_j X_j R; every scalar law meets the scalar hypotheses): y = n 1{|R| < c} for |R| != c, and for R uniform on [-sqrt 3, sqrt 3], Pr(|R| < c) = c / sqrt 3 (0 < c <= sqrt 3), so at c = n^-1/2 (covariance count n + 1) Pr(y != 0) = (3n)^-1/2 -> 0.
     Used by: assumptions.TESTED_USE_NONCANCELLATION and assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE (what they no longer claim: every draw, scalar marginals alone, unbounded kurtosis). -/
 def sign_noncancellation_counterexamples_identity : Prop :=
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (Z₁ Z₂ : Ω → ℝ), IndepFun Z₁ Z₂ → Measurable Z₁ → Measurable Z₂ →
     volume.real {ω | Z₁ ω = 1} = 1 / 2 → volume.real {ω | Z₁ ω = -1} = 1 / 2 →
     volume.real {ω | Z₂ ω = 1} = 1 / 2 → volume.real {ω | Z₂ ω = -1} = 1 / 2 →
