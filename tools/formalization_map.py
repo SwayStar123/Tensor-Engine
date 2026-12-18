@@ -1635,8 +1635,10 @@ def total_claims(statements) -> frozenset[str]:
 
 # A claim hypothesis maps by its binder's prefix: `hp_<key>` a premise the claim declares (`tag_key`), else a tag below.
 DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, not a premise
+    "absolute_bound": "M bounds absolute values, so it is nonnegative wherever the bound is met",
     "attention_row": "P denotes the causal softmax row at the given query and scores",
     "conditioning_event": "conditioning is on a measurable event, of positive mass for a conditional probability",
+    "depth_exponent_case": "selects the conjunct of the residual exponent's regime, alpha at least or below 1/2",
     "depth_multiplier": "a names the residual multiplier c times depth to the power −α",
     "forced_response": "u is the response to forcing d under the given block maps",
     "grid_point": "w denotes a stored value on the floating-point grid",
@@ -1649,6 +1651,7 @@ DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, 
     "markov_threshold": "t is the positive multiple in the tail bound with term 1/t",
     "nonnegative_singular_values": "s holds the singular values of G, so nonnegative",
     "nonnegative_weights": "the weights are a convex combination's (a softmax's), so nonnegative",
+    "nonzero_witness_multiplier": "the witness is built for each nonzero multiplier k, the nondegenerate case it shows",
     "off_diagonal_average": "c is defined as the average off-diagonal product of the terms",
     "opposite_use": "the coefficient is indexed by an opposite use of the same matrix",
     "position_constant": "the tested direction has constant projection across positions by definition",
@@ -1661,6 +1664,7 @@ DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, 
     "scale_base": "N is the positive base of the scaling powers, starting at one for the width family",
     "scaled_draws": "the initial weights are the named draws times their scale, separate from the law of the draws",
     "second_moment_average": "v is defined as the average second moment of the terms",
+    "second_moment_band": "slo and shi name lower and upper bounds of the branches' second moments",
     "share_case": "selects the present or absent case of the optional built share",
     "significand_bits": "the significand bit count includes the implicit leading bit",
     "singular_value_decomposition": "G = U diag(s) V^T with orthonormal columns in U and V is the matrix the step is taken at",
@@ -1669,6 +1673,7 @@ DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, 
     "value_index": "the index into the evaluated list of tensor values is in bounds",
     "value_projection": "V denotes the linear value projection of the given tokens",
     "weights_sum_to_one": "the weights are a convex combination's (a softmax's), so they sum to one",
+    "width_multiplier": "m is the positive width multiplier naming the fans n = m times the block dims",
 }
 REGULARITY_TAGS = {         # `hr_<key>`: key -> why every executed op meets it
     "at_least_one_term": "every traced count is at least 1",
@@ -1681,7 +1686,7 @@ FACT_TAGS = {               # `hf_<key>`: key -> the function deciding it (`modu
     "adam_beta_range": "calculus.check_betas",
     "correlation_at_most_second_moment": "rules._effective_count",     # refuses K_eff < 1, i.e. c > v
     "norm_eps_nonnegative": "primitives.norm.Norm.norm",
-    "optimizer_eps_nonnegative": "torch_optim.EngineOptimizer._validate",
+    "optimizer_eps_nonnegative": "torch_optim.EngineOptimizer._validate",    # refuses at execution, not derivation
 }
 DATA_TYPES = {              # a bundle's type head -> why it restricts nothing about the engine's inputs
     "MeasureTheory.Measure": "universally bound: every measure is admissible; restrictions come as separate tagged hypotheses",

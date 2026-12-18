@@ -51,12 +51,13 @@ DEPTHMIX_SPREAD_WEIGHTS = Claim(
                "reading with weights of scale 1/n (n = N^sources, spread) and a logit change M = N^dl, dl <= 0: "
                "each weight changes by dl - sources."),
     terms=((("dl", F(1)), ("sources", F(-1))),),
+    conditional_on=("query update as a readout",),     # |b_s| <= M: the logit changes' O(1) l2 norm (QUERY_UPDATE)
     lean_identity="""
-∀ (n : ℕ) (a b : Fin n → ℝ) (M : ℝ) (hr_at_least_one_term : 0 < n), 0 ≤ M →
+∀ (n : ℕ) (a b : Fin n → ℝ) (M : ℝ) (hr_at_least_one_term : 0 < n), ∀ (hd_absolute_bound : 0 ≤ M),
   ((∀ s, |a s| ≤ M) → ∀ s,
     Real.exp (-2 * M) / (n : ℝ) ≤ Real.exp (a s) / ∑ t, Real.exp (a t) ∧
     Real.exp (a s) / ∑ t, Real.exp (a t) ≤ Real.exp (2 * M) / (n : ℝ)) ∧
-  ((∀ s, |b s| ≤ M) → ∀ s,
+  (∀ (hp_query_update_as_a_readout : ∀ s, |b s| ≤ M), ∀ s,
     |Real.exp (a s + b s) / ∑ t, Real.exp (a t + b t) - Real.exp (a s) / ∑ t, Real.exp (a t)|
       ≤ Real.exp (a s) / (∑ t, Real.exp (a t)) * (2 * M * Real.exp (2 * M)))
 """,

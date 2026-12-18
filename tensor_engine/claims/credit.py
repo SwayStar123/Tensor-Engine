@@ -62,7 +62,7 @@ BRIDGES = {
     'delta_rule_state_bound': 'conditional',
     'delta_rule_state_cap': 'undeclared',
     'delta_rule_unroll': 'conditional',
-    'depthmix_spread_weights': 'one-sided',
+    'depthmix_spread_weights': 'conditional',
     'depthmix_uniform_weights': 'rule',
     'dropout_forward': 'conditional',
     'dropout_noise': 'conditional',

@@ -77,15 +77,15 @@ def residual_depth_bound_identity : Prop :=
       ∀ (hr_memlp_two : ∀ l, MemLp (b l) 2 volume),
       ∀ (hp_writes_mean_zero_over_depth : ∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0),
       ∀ (hp_writes_mean_zero_over_depth : ∀ l, ∫ ω, b l ω = 0),
-      (∀ l, slo ^ 2 ≤ ∫ ω, (b l ω) ^ 2 ∧ ∫ ω, (b l ω) ^ 2 ≤ shi ^ 2) →
+      ∀ (hd_second_moment_band : ∀ l, slo ^ 2 ≤ ∫ ω, (b l ω) ^ 2 ∧ ∫ ω, (b l ω) ^ 2 ≤ shi ^ 2),
       ∀ (hr_at_least_one_term : 1 ≤ L),
       x0 ^ 2 + (L : ℝ) ^ (1 - 2 * α) * (c ^ 2 * slo ^ 2)
           ≤ ∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2 ∧
         ∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2
           ≤ x0 ^ 2 + (L : ℝ) ^ (1 - 2 * α) * (c ^ 2 * shi ^ 2) ∧
-        (1 / 2 ≤ α →
+        (∀ (hd_depth_exponent_case : 1 / 2 ≤ α),
           ∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2 ≤ x0 ^ 2 + c ^ 2 * shi ^ 2)) ∧
-    ∀ (c α x0 slo M : ℝ), α < 1 / 2 → c * slo ≠ 0 → ∃ L0 : ℕ,
+    ∀ (c α x0 slo M : ℝ), ∀ (hd_depth_exponent_case : α < 1 / 2), c * slo ≠ 0 → ∃ L0 : ℕ,
       ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (L : ℕ) (b : Fin L → Ω → ℝ),
         (∀ l, MemLp (b l) 2) →
         (∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0) →

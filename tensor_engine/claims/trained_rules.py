@@ -183,8 +183,8 @@ PROPAGATION_SPLIT = Claim(
   (m p : ℕ) (hr_at_least_one_term : 0 < m) (hr_at_least_one_term : 0 < p),
   ∀ (k : ℝ) (Z : Fin p → Fin m → Ω → ℝ) (b e : Fin m → Ω → ℝ),
   ∀ (hr_measurable : ∀ i j, Measurable (Z i j)),
-  iIndepFun (fun q : Fin p × Fin m => Z q.1 q.2) →
-  (∀ i j, HasLaw (Z i j) (gaussianReal 0 1)) →
+  ∀ (hp_propagation_split_s_draw_law : iIndepFun (fun q : Fin p × Fin m => Z q.1 q.2)),
+  ∀ (hp_propagation_split_s_draw_law : ∀ i j, HasLaw (Z i j) (gaussianReal 0 1)),
   ∀ (hr_memlp_two : ∀ j, MemLp (b j) 2 volume) (hr_memlp_two : ∀ j, MemLp (e j) 2 volume),
   ∀ (hp_unbuilt_change_independence : IndepFun (fun ω (q : Fin p × Fin m) => Z q.1 q.2 ω) (fun ω j => e j ω) volume),
   (∫ ω in Rules.Trained.OpEv Z, Ops.meanSquare p (Ops.linear k (fun i' j => Z i' j ω) (fun j => b j ω + e j ω))
@@ -193,7 +193,7 @@ PROPAGATION_SPLIT = Claim(
   volume (Rules.Trained.OpEv Z)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (m + p))
 """,
     lean_scaling="""
-∀ (N κ σ fi fo ε ς : ℝ), 1 ≤ N → ∀ (hr_at_least_one_term : 1 ≤ N ^ fi) (hr_at_least_one_term : 1 ≤ N ^ fo), ς ≤ 0 →
+∀ (N κ σ fi fo ε ς : ℝ), 1 ≤ N → 1 ≤ N ^ fi → 1 ≤ N ^ fo → ς ≤ 0 →
   (N ^ ({c0_sigma} * σ + {c0_fan_in} * fi + {c0_fan_out} * fo + {c0_dx} * ε + {c0_factor} * κ + {c0_share} * ς)) ^ 2
       + (N ^ ({c1_sigma} * σ + {c1_fan_in} * fi + {c1_dx} * ε + {c1_factor} * κ)) ^ 2
     ≤ (N ^ κ) ^ 2 * (N ^ σ) ^ 2 * (128 * (N ^ fi * N ^ fi / N ^ fo + N ^ fi) * (N ^ (ε + ς)) ^ 2
@@ -255,7 +255,7 @@ PROPAGATION_ZDOT = Claim(
       Blocks.bRes S K k (S.chI k b) (Blocks.updAt ξ (Blocks.eIdx t (S.chI k b) (S.chO k a)) x)
         = Blocks.bRes S K k (S.chI k b) ξ) →
     ∀ (a : Fin (S.outD k)) (ξ : Fin (K * (D * D)) → ℝ), Blocks.bZdot S K k (S.chO k a) ξ = 0)) ∧
-  (∀ m : ℝ, ∀ (hr_at_least_one_term : 0 < m) (hr_at_least_one_term : 0 < S.dI (S.mat k)) (hr_at_least_one_term : 0 < S.outD k),
+  (∀ m : ℝ, ∀ (hd_width_multiplier : 0 < m) (hr_at_least_one_term : 0 < S.dI (S.mat k)) (hr_at_least_one_term : 0 < S.outD k),
     (S.inD k : ℝ) / S.dI (S.mat k) = (1 / Real.sqrt (m * S.dI (S.mat k))) ^ 2 * (m * S.inD k) ∧
     (S.inD k : ℝ) / S.outD k = (m * S.inD k) / (m * S.outD k))""",
     lean_scaling="""
@@ -276,7 +276,7 @@ PROPAGATION_SPLIT_NONVACUOUS = Claim(
                "degenerate (neither part zero, the built part dependent on W). The `Ops.linear` output's exact second "
                "moment for such b is `transpose_reuse_mixed`'s; this claim is only that the hypotheses are met."),
     terms=(),
-    lean_identity="""∀ (m p : ℕ) (hr_at_least_one_term : 0 < m) (hr_at_least_one_term : 0 < p), ∀ k : ℝ, k ≠ 0 →
+    lean_identity="""∀ (m p : ℕ) (hr_at_least_one_term : 0 < m) (hr_at_least_one_term : 0 < p), ∀ k : ℝ, ∀ (hd_nonzero_witness_multiplier : k ≠ 0),
   ∃ (Ω : Type) (_ : MeasureSpace Ω) (_ : IsProbabilityMeasure (volume : Measure Ω))
     (Z : Fin p → Fin m → Ω → ℝ) (b e : Fin m → Ω → ℝ),
   (∀ i j, Measurable (Z i j)) ∧ iIndepFun (fun q : Fin p × Fin m => Z q.1 q.2) ∧
@@ -323,9 +323,9 @@ TRAINED_CONDITIONING = Claim(
     terms=(),
     lean_identity="""∀ {α : Type*} [MeasureSpace α] [hd_probability_space : IsProbabilityMeasure (volume : Measure α)] (E : Set α),
   (∀ (hd_conditioning_event : volume E ≠ 0), IsProbabilityMeasure (volume[|E] : Measure α)) ∧
-  (∀ (hd_conditioning_event : MeasurableSet E), ∀ f : α → ℝ,
+  (∀ (hr_measurable : MeasurableSet E), ∀ f : α → ℝ,
     ∫ ω, f ω ∂(volume[|E] : Measure α) = ((volume E).toReal)⁻¹ * ∫ ω, E.indicator f ω) ∧
-  (∀ (hd_conditioning_event : MeasurableSet E), ∀ f : α → ℝ, (∀ ω, 0 ≤ f ω) → ∀ B δ : ℝ, ∫ ω, E.indicator f ω ≤ B → δ < 1 →
+  (∀ (hr_measurable : MeasurableSet E), ∀ f : α → ℝ, (∀ ω, 0 ≤ f ω) → ∀ B δ : ℝ, ∫ ω, E.indicator f ω ≤ B → δ < 1 →
     volume.real Eᶜ ≤ δ → ∫ ω, f ω ∂(volume[|E] : Measure α) ≤ B / (1 - δ)) ∧
   (∀ f g : α → ℝ, (∀ ω ∈ E, f ω = g ω) → (∀ ω, 0 ≤ g ω) →
     ∀ (hr_integrable : Integrable g volume), ∀ B t : ℝ, 0 < B → ∀ (hd_markov_threshold : 0 < t),

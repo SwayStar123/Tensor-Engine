@@ -23,9 +23,10 @@ def capture_frame_identity : Prop :=
 /-- For the matrix g that the executed Muon direction `Ops.orthogonalise k eps g` normalises (eps >= 0, as `EngineOptimizer` requires; g is the filtered buffer, the floor's Y): with ||g||_F > 0 (an attained step is nonzero), `attained step magnitude`'s damping clause read at Muon's Frobenius damping, c eps <= ||g||_F for a share c > 0 (any entry, column or singular-pair reading implies it: ||g||_F dominates each), is the `damped normalisation floor` ||g||_F / (||g||_F + eps) >= v0 at v0 = c / (1 + c). The implication is algebra; the reading is the step Lean does not check. The second conjunct is `capture_frame`'s corollary: with it that claim's lower bound (17/25)^2 ||g u||^2 / (||g||_F + eps)^2 on the executed direction's action is at least (17/25)^2 v0^2 ||g u||^2 / ||g||_F^2 for every u. Without ||g||_F > 0 the implication fails (g = 0, eps = 0, where the floor's ratio is 0 in Lean's 0/0 = 0). Nondegenerate instance: g = 1 (1 x 1), eps = 1/2, c = 1 meets every hypothesis and the executed direction's action on u = 1 is positive at every k. Exact real arithmetic: the float execution matches it to rounding only (tests/test_lean_differential_updates.py).
     Used by: assumptions.ATTAINED_STEP_MAGNITUDE entails assumptions.NORMALISATION_FLOOR (`calculus.deduplicated` drops the floor beside it at the same use). -/
 def attained_damping_floor_identity : Prop :=
-  (∀ (m n k : ℕ) (eps c : ℝ) (g : Fin m → Fin n → ℝ) (hf_optimizer_eps_nonnegative : 0 ≤ eps), 0 < c → 0 < Real.sqrt (∑ i, ∑ l, g i l ^ 2) →
+  (∀ (m n k : ℕ) (eps c : ℝ) (g : Fin m → Fin n → ℝ) (hf_optimizer_eps_nonnegative : 0 ≤ eps),
+    ∀ (hp_attained_step_magnitude : 0 < c) (hp_attained_step_magnitude : 0 < Real.sqrt (∑ i, ∑ l, g i l ^ 2)),
     (c * eps ≤ Real.sqrt (∑ i, ∑ l, g i l ^ 2) ↔ c / (1 + c) ≤ Real.sqrt (∑ i, ∑ l, g i l ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps)) ∧
-    (c * eps ≤ Real.sqrt (∑ i, ∑ l, g i l ^ 2) → ∀ u : Fin n → ℝ,
+    (∀ (hp_attained_step_magnitude : c * eps ≤ Real.sqrt (∑ i, ∑ l, g i l ^ 2)), ∀ u : Fin n → ℝ,
       (17 / 25) ^ 2 * (c / (1 + c)) ^ 2 * (∑ i, (∑ l, g i l * u l) ^ 2) / (∑ i, ∑ l, g i l ^ 2)
         ≤ ∑ i, (∑ l, Ops.orthogonalise k eps g i l * u l) ^ 2)) ∧
   ¬ (∀ (m n : ℕ) (eps c : ℝ) (g : Fin m → Fin n → ℝ), 0 ≤ eps → 0 < c →

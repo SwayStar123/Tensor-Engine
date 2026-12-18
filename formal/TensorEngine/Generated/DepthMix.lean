@@ -22,11 +22,11 @@ def depthmix_uniform_weights_scaling : Prop :=
     Used by: the depth_read primitive: the change of its weights when its logits change (the pseudo-query's update), and its weights with bounded logits, within a constant of 1/n (a random pseudo-query's forward).
     Read by (generated): primitives.depth_read.DepthRead.rule_set.delta. -/
 def depthmix_spread_weights_identity : Prop :=
-  ∀ (n : ℕ) (a b : Fin n → ℝ) (M : ℝ) (hr_at_least_one_term : 0 < n), 0 ≤ M →
+  ∀ (n : ℕ) (a b : Fin n → ℝ) (M : ℝ) (hr_at_least_one_term : 0 < n), ∀ (hd_absolute_bound : 0 ≤ M),
     ((∀ s, |a s| ≤ M) → ∀ s,
       Real.exp (-2 * M) / (n : ℝ) ≤ Real.exp (a s) / ∑ t, Real.exp (a t) ∧
       Real.exp (a s) / ∑ t, Real.exp (a t) ≤ Real.exp (2 * M) / (n : ℝ)) ∧
-    ((∀ s, |b s| ≤ M) → ∀ s,
+    (∀ (hp_query_update_as_a_readout : ∀ s, |b s| ≤ M), ∀ s,
       |Real.exp (a s + b s) / ∑ t, Real.exp (a t + b t) - Real.exp (a s) / ∑ t, Real.exp (a t)|
         ≤ Real.exp (a s) / (∑ t, Real.exp (a t)) * (2 * M * Real.exp (2 * M)))
 

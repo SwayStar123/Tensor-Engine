@@ -52,10 +52,12 @@ ATTAINED_DAMPING_FLOOR = Claim(
                "it to rounding only (tests/test_lean_differential_updates.py)."),
     terms=(),
     entails=(("attained step magnitude", "damped normalisation floor"),),
+    conditional_on=("attained step magnitude",),        # read only beside it (`Stated.deduplicates`)
     lean_identity=f"""
-(∀ (m n k : ℕ) (eps c : ℝ) (g : Fin m → Fin n → ℝ) (hf_optimizer_eps_nonnegative : 0 ≤ eps), 0 < c → 0 < {_F} →
+(∀ (m n k : ℕ) (eps c : ℝ) (g : Fin m → Fin n → ℝ) (hf_optimizer_eps_nonnegative : 0 ≤ eps),
+  ∀ (hp_attained_step_magnitude : 0 < c) (hp_attained_step_magnitude : 0 < {_F}),
   (c * eps ≤ {_F} ↔ c / (1 + c) ≤ {_F} / ({_F} + eps)) ∧
-  (c * eps ≤ {_F} → ∀ u : Fin n → ℝ,
+  (∀ (hp_attained_step_magnitude : c * eps ≤ {_F}), ∀ u : Fin n → ℝ,
     (17 / 25) ^ 2 * (c / (1 + c)) ^ 2 * (∑ i, (∑ l, g i l * u l) ^ 2) / (∑ i, ∑ l, g i l ^ 2)
       ≤ ∑ i, (∑ l, Ops.orthogonalise k eps g i l * u l) ^ 2)) ∧
 ¬ (∀ (m n : ℕ) (eps c : ℝ) (g : Fin m → Fin n → ℝ), 0 ≤ eps → 0 < c →

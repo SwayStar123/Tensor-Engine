@@ -187,7 +187,6 @@ atom_arctan_enclosure_identity_holds 2
 atom_cdf_enclosure_identity_holds 2
 atom_gauss_enclosure_identity_holds 2
 atom_sqrt_enclosure_identity_holds 2
-attained_damping_floor_identity_holds 3
 attend_backward_probs_identity_holds 4
 attend_backward_values_identity_holds 4
 attend_claims_real_identity_holds 6
@@ -399,7 +398,7 @@ delta_rule_unroll_identity_holds 4
 depth_coherence_slack_identity_holds 14
 depth_cone_identity_holds 1
 depth_ray_sgd_exponents_identity_holds 1
-depthmix_spread_weights_identity_holds 3
+depthmix_spread_weights_identity_holds 1
 depthmix_uniform_weights_identity_holds 1
 drift_level_identity_holds 6
 dropout_forward_identity_holds 8
@@ -991,9 +990,7 @@ program_stability_identity_holds 6
 program_stability_inputs_identity_holds 17
 program_stability_quantitative_identity_holds 2
 projected_form_identity_holds 3
-propagation_split_identity_holds 2
-propagation_split_nonvacuous_identity_holds 1
-propagation_split_scaling_holds 1
+propagation_split_scaling_holds 3
 propagation_zdot_identity_holds 5
 qk_clip_identity_holds 8
 qk_clip_scaling_holds 2
@@ -1022,7 +1019,7 @@ residual_attention_stream_identity_holds 10
 residual_branch_orthogonal_identity_holds 2
 residual_claims_last_matrix_identity_holds 8
 residual_claims_real_identity_holds 6
-residual_depth_bound_identity_holds 4
+residual_depth_bound_identity_holds 1
 residual_depth_sums_identity_holds 2
 residual_forward_identity_holds 3
 residual_init_depth_identity_holds 12
