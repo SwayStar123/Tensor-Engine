@@ -534,6 +534,7 @@ formal/TensorEngine/Core/Sha256.lean
 formal/TensorEngine/Core/Shift.lean
 formal/TensorEngine/Core/SignLog.lean
 formal/TensorEngine/Core/SignLogApi.lean
+formal/TensorEngine/Core/SliceParity.lean
 formal/TensorEngine/Core/Slices.lean
 formal/TensorEngine/Core/Solver.lean
 formal/TensorEngine/Core/SolverData.lean
@@ -1636,6 +1637,7 @@ formal/TensorEngine/Proofs/Core/Series.lean
 formal/TensorEngine/Proofs/Core/Share.lean
 formal/TensorEngine/Proofs/Core/Shift.lean
 formal/TensorEngine/Proofs/Core/SignLog.lean
+formal/TensorEngine/Proofs/Core/SliceParity.lean
 formal/TensorEngine/Proofs/Core/Slices.lean
 formal/TensorEngine/Proofs/Core/Solver.lean
 formal/TensorEngine/Proofs/Core/StepBound.lean
