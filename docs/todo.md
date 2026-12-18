@@ -550,9 +550,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
        `Serves.lower`). Next: per-read rests (an `hp_` premise stated, or entailed (`Stated.entails`), at every read
        of its side; an attainment premise that assumes a whole leaf covers it: `equicorrelated_sum`'s 73 lower rows
        state alignment, gradient independence or attainment, not the premise by name), per-side rests in the core
-       and an "exact" credit with a conditional lower side split, then migrate the ledger (`core.PROBABILITY`'s
-       binder first) and delete it. Gate holes: a definition the walker runs out of fuel to unfold hides its binders
-       (fail the dump instead); a `Serves` marker's side is not checked against the claim's credited sides.
+       and an "exact" credit with a conditional lower side split, then migrate the ledger (batches:
+       `handoff/hypothesis_tagging.md`) and delete it. `side_premises` unions a side's premises over all its credit
+       rows; check per row. Walker: the fuel test pins `statementOpen` only, not `conclusionHeads`, and the two
+       walkers count fuel differently; `check_hypotheses` and the plants module docstrings predate `bundle@`.
     6. The 18 declared premises no theorem uses: 7 theorems weaker than the reading needs (strengthen), 9 premises
        of the rule reading the claim rather than of the claim (move to the rule), 1 stale (`newton_schulz_band`'s
        flat spectrum, delete), 2 unclassified; after the gate.

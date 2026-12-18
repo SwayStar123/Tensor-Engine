@@ -65,7 +65,7 @@ GAUSSIAN_ROW_ABS_SUM = Claim(
     statement="Expected absolute summed gradient for a fixed Gaussian row.",
     terms=(),
     lean_identity="""
-∀ {Omega : Type} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
+∀ {Omega : Type} [MeasureSpace Omega] [hd_probability_space : IsProbabilityMeasure (volume : Measure Omega)]
   (n K : ℕ) (c : Fin K → ℝ) (Z : Fin n → Fin K → Omega → ℝ) (s : ℝ),
   (∀ r, AdamPositions.StdNoise (Z r)) → 0 < s → (∑ k, c k * c k) ≠ 0 →
   (∫ omega, ∑ r, |∑ k, c k * (s * Z r k omega)|) =
@@ -79,7 +79,7 @@ POSITIVE_PART_SQUARE_JENSEN = Claim(
     statement="Jensen's inequality for the squared positive part.",
     terms=(),
     lean_identity="""
-∀ {Omega : Type} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
+∀ {Omega : Type} [MeasureSpace Omega] [hd_probability_space : IsProbabilityMeasure (volume : Measure Omega)]
   (Y : Omega → ℝ) (C : ℝ), Integrable Y →
   Integrable (fun omega ↦ (max 0 (Y omega - C)) ^ 2) →
   (max 0 ((∫ omega, Y omega) - C)) ^ 2 ≤
@@ -93,7 +93,7 @@ GAUSSIAN_FIXED_DELTA_PAIRING = Claim(
     statement="Damped fixed-row Gaussian action lower bound.",
     terms=(),
     lean_identity="""
-∀ {Omega : Type} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
+∀ {Omega : Type} [MeasureSpace Omega] [hd_probability_space : IsProbabilityMeasure (volume : Measure Omega)]
   (n K : ℕ) (c : Fin K → ℝ) (Z : Fin n → Fin K → Omega → ℝ) (s eps : ℝ),
   (∀ r, AdamPositions.StdNoise (Z r)) → 0 < s → 0 ≤ eps → (∑ k, c k * c k) ≠ 0 →
   n ^ 2 * (max 0 (Real.sqrt (2 / Real.pi) * s - eps / Real.sqrt (∑ k, c k * c k))) ^ 2 ≤
@@ -109,7 +109,7 @@ GAUSSIAN_FIXED_DELTA_PAIRING_ZERO = Claim(
                "coherence lower bound; its magnitude cancels exactly."),
     terms=(),
     lean_identity="""
-∀ {Omega : Type} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
+∀ {Omega : Type} [MeasureSpace Omega] [hd_probability_space : IsProbabilityMeasure (volume : Measure Omega)]
   (n K : ℕ) (c : Fin K → ℝ) (Z : Fin n → Fin K → Omega → ℝ) (s : ℝ),
   (∀ r, AdamPositions.StdNoise (Z r)) → 0 < s → (∑ k, c k * c k) ≠ 0 →
   n ^ 2 * (2 / Real.pi) * s ^ 2 ≤
