@@ -391,7 +391,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     "Gaussian init draws", forward calls only). Stage 2 (SGD tape: `trainCheck`, `train_sound`, `delta_spec`,
     `train_converge`) landed. Next: Adam via FNet; an optimizer-identity field in the certificate (`plain` is trusted as
     momentum- and decay-free SGD); relu `NoKink` at steps >= 1; the engine call site
-    (`Core/Api` calls neither `compile` nor `trainCheck`); readout-bias training; the step-0 backward and the readout
+    (`Core/Api` calls neither `compile` nor `trainCheck`); the step-0 backward and the readout
     (n^-1/2 and `gs=training` reads stay out), proof cleanups the
     review left (`Std.Do`, one forward outcome relation, W-free `InvB`).
     - `limit` from `compileTerm` (H3's scoping, 2026-12-16; `limit`, `limit_masked`, `limit_fluctuation`: 68 hook
@@ -429,12 +429,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
         the trained tape evaluates them) while `Prog.bwd_pivot` needs `p.atInit.bwdOk`. Needed: raw `bwdOk j` and
         `atInit.bwdOk j` agree on backward instructions whose rows read no zero column, or the recursion on init views.
       - `row_tie_marked`'s `p.zvecs = []` goes once raw backward rows are proved free of zero columns.
+      - `CompileSound`'s bias clause reads `(widthDim c).getD ""`: state `∃ D, widthDim c = some D ∧ …`; `addsLeaf`
+        admits a leaf repeating the fixed label ([w, w]), where `effStep`'s `dOut` divisor miscounts.
       - Move `Expr.zeroAt` (EndToEnd) next to `Expr.init` in `Core/Netsor`; its docstring should say it also misses `.g j`
         of a zero input, which `Scope`'s `atInit.gaussFwd` / `bwdOk` exclude.
       - `gaugeOf`'s zero-start case (column κ n^factor times its row, effective rate κ²η, `Env.kappa`) must equal the
         engine's rule (`parameterization.UnitInit.multiplier`: σ None gives 1; `calculus.Optimizer.lr`).
       - Threading the mask put `p.zeroVec` into many Netsor lines: rewrap those over 120 characters.
       - An `inFresh_gauss` lemma for `NetsorTrainKink`'s and `pre1_lead`'s shared gaussianity step.
+      - Readout bias (piece 3: `docs/done.md`): `lrStar`'s bias case (2·gauge, no `+1`: η, not η·n) and `effStep`'s
+        (its value over κ) must equal the engine's rule (clause (4)'s bridge); end_to_end clause (2)'s bias line
+        needs ℓ′ at the limit logits nonzero, as the readout's does. Its d coordinates are stored as d n×n draw
+        blocks (`Prog.biasAt`, a block's mean): a width-free block kind in `Tape` would drop the n² factor.
+        One name for the bias blocks' offset (`Prog.biasBlk`'s base, spelled out in `delta`, `factor`, `ownerOf`).
     - Step-1 backward positivity for relu and silu: `Prog.gateOpen` proves `GateOpen` when every VJP gate reads a
       Gaussian, fresh pre-activation (`Prog.gateFresh`, the `inFresh` test `fwdFresh` uses) under one-signed rates; a
       witness conjunct and `Scope` field. Still to do: the end-to-end consumer of `GateOpen` / `step1_gram_pos`. Gates
@@ -461,8 +468,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
         multi-input readers (a loss's labels): check which grid graphs meet `Reads`.
         `NetsorRowTie` still keys on kind strings (`readsAt`, `Tie.kind`, the `ruleGrad_*` lemmas): derive them from the
         term.
-      - `Valued.addsLeaf` (the readout's zero bias) checks neither that the root's labels equal input 0's nor that the
-        term is evaluable: require both.
       - Lift parked, marking off (`bwdRefusal`); what it needs: `results/pro_prompts/o34_ties.md`, "Parked".
       - Then, with the switch: the bound-independence refusal (a route whose bound's dual reads a marked op's backward
         edge) and the credit-kind claim (a master-theorem lift claim replacing `linear_backward_random` in lifted

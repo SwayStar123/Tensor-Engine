@@ -1628,10 +1628,27 @@ def test_an_input_read_through_storage_labels_leaves_its_axes_unplaced():
     assert core.passes("\n".join(certificate.overlap_lines(g, frozenset()))) == {}
 
 
-def test_the_training_check_refuses_a_trained_readout_bias_by_name():
-    """`trainCheck` takes zero-init hidden biases (`b_in`, `b_h1`) and refuses the readout bias, trained but no program
-    parameter. Fails, not skips, without the core."""
+def test_the_training_check_trains_the_readout_bias():
+    """`trainCheck` takes zero-init hidden biases (`b_in`, `b_h1`) and the readout bias (`Prog.rbias`, a program
+    parameter by the term's structure): mlp2_relu SGD's witness holds in full. Fails, not skips, without the core."""
     _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
     reply = core.ask("witness\n" + emitted.text).split("\n")
-    assert "compiles false: b_out: trained, not a program parameter" in reply, reply
-    assert not any(bias in line for line in reply for bias in ("b_in", "b_h1")), reply
+    assert "compiles true" in reply, reply
+    assert all(line.endswith(" true") for line in reply if line), reply
+
+
+@pytest.mark.parametrize("out, edit, why", [
+    # a scalar bias broadcast over the logits: under cross-entropy it never moves, one bias per logit would
+    ("b_out", lambda line: line.replace("leaf%201%202%20co", "leaf%200%20co"), "b_out: an op after the readout"),
+    ("b_out", lambda line: line.replace(" factor=_ ", " factor=1 "), "b_out: a readout bias with a factor"),
+    ("W_out", lambda line: line.replace(" loss=0 ", " loss=1 "), "several loss inputs"),
+])
+def test_compile_refuses_a_readout_bias_it_cannot_train(out, edit, why):
+    """`compile` trains a readout bias only with one entry per logit, no factor, and the loss reading the bias alone
+    (`lossLaw`: one loss input, so never two biases)."""
+    _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
+    lines = [edit(line) if line.startswith("op ") and f" out={out} " in line else line
+             for line in emitted.text.split("\n")]
+    assert lines != emitted.text.split("\n")
+    reply = core.ask("witness\n" + "\n".join(lines)).split("\n")
+    assert f"compiles false: {why}" in reply, reply

@@ -3079,6 +3079,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   everywhere, clause (1) skips rows identically zero at init (`Expr.zeroAt`), and `gaugeOf` gives a zero-start vector's
   weight scale (its op's factor). `Prog.trainNoKink` and `Prog.train_pivots` hold without `p.zvecs = []`. mlp2_relu SGD
   now stops at `b_out: trained, not a program parameter` (piece 3, readout bias).
+- O34 zero-start piece 3, the readout bias: a loss-read zero-law bias of the readout, one per readout coordinate and
+  without a factor (`Valued.addsLeaf`), is a program parameter SGD trains (`Prog.rbias`, `Prog.biasAt`,
+  `Prog.logitAt`); `CompileSound` states its term is the readout's outputs plus it. mlp2_relu SGD's witness holds in
+  full.
 - **O36 gate batch 0** (2026-12-17): `core.PROBABILITY` tags its measure `hd_probability_space`; the walker reads
   bundled structure (`bundle@<head>`), instance arguments (`inhabited`) and data types (`Measure`, `MeasurableSpace`)
   as non-hypotheses, and fails the dump when it runs out of fuel; a `Serves` side must be one the claim's credit rows

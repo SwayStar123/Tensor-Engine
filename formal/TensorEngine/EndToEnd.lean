@@ -59,16 +59,23 @@ theorem premises_bridge {s : Solved} {p : Prog} {μ : Model} (h : ∀ x ∈ prem
     Opaque until it is a verified-core function the engine calls: clause (4) is its open bridge. -/
 opaque emittedLr : Cert → String → ℚ
 
-/-- The exponent of parameter `q`'s weight scale at op `g`: its gauge (`gauge`, init scale plus factor), or for a
-    zero-start vector, which has no init scale and compiles at exponent 0 (`leafParam`), the op's factor alone: its
-    column is κ n^factor times its row. Undefined where either is. -/
-def gaugeOf (c : Cert) (p : Prog) (g : GOp) (q : String) : Except Refusal ℚ :=
-  if p.zvecs.contains q then factor c g else gauge c g q
+/-- Parameter `q`'s tensor has no width axis: no square matrix, initial vector or readout row of `p` holds it (of the
+    program's parameters, the readout bias, one entry per readout coordinate). -/
+def widthFree (p : Prog) (q : String) : Bool :=
+  !(p.mats.contains q || p.vecs.contains q || p.params.idxOf q == p.scale)
 
-/-- The stored SGD learning-rate exponent `Prog.sgd` applies to `q` at op `g`: effective 2·gauge + 1
-    (`Model.stepAt` with `delta_spec`), less twice the op's factor (stored = effective − 2α, `calculus.py`). -/
+/-- The exponent of parameter `q`'s weight scale at op `g`: its gauge (`gauge`, init scale plus factor), or for a
+    zero-start vector or a width-free parameter (the readout bias, zero law), which have no init scale and compile at
+    exponent 0 (`leafParam`, `Prog.biasAt`), the op's factor alone. Undefined where either is. -/
+def gaugeOf (c : Cert) (p : Prog) (g : GOp) (q : String) : Except Refusal ℚ :=
+  if p.zvecs.contains q || widthFree p q then factor c g else gauge c g q
+
+/-- The stored SGD learning-rate exponent `Prog.sgd` applies to `q` at op `g`: effective 2·gauge + 1 for a width
+    tensor (draw-unit rate η·n, `Model.stepAt` with `delta_spec`), 2·gauge for a width-free one (rate η), less twice
+    the op's factor (stored = effective − 2α, `calculus.py`). -/
 def lrStar (c : Cert) (p : Prog) (g : GOp) (q : String) : Except Refusal ℚ := do
-  pure (2 * (← gaugeOf c p g q) + 1 - 2 * (← factor c g))
+  let w : ℚ := if widthFree p q then 0 else 1
+  pure (2 * (← gaugeOf c p g q) + w - 2 * (← factor c g))
 
 /-! ### Scales in the width limit -/
 
@@ -101,12 +108,15 @@ def _root_.TensorEngine.Core.Netsor.Expr.zeroAt (z : ℕ → Bool) : Netsor.Expr
   | .vjp k dy x => dy.zeroAt z || k == .relu && x.zeroAt z
   | _ => false
 
-/-- The parameter draw block `m` holds: a square matrix, an initial vector or a readout row (`""`: none). -/
+/-- The parameter draw block `m` holds: a square matrix, an initial vector, a readout row or the readout bias (`""`:
+    none). -/
 def ownerOf (p : Prog) (dOut m : ℕ) : String :=
   if m < p.mats.length then p.mats.getD m ""
   else if m < p.mats.length + p.vecs.length then p.vecs.getD (m - p.mats.length) ""
   else if m < p.mats.length + p.vecs.length + dOut then p.params.getD p.scale ""
-  else ""
+  else match p.rbias with
+    | some q => if p.mats.length + p.vecs.length + dOut < m then q else ""
+    | none => ""
 
 /-- The draw with only `q`'s blocks taken from `W'`: `q`'s own step, everything else at `W`. -/
 def ownStep (p : Prog) (μ : Model) {n : ℕ} (q : String) (W W' : Idx (p.matrices μ) n → ℝ) :
@@ -118,11 +128,14 @@ def lrShift (p : Prog) (μ : Model) (n : ℕ) (s : String → ℚ) : Model :=
   { μ with η := fun k => μ.η k * (n : ℝ) ^ (s (p.params.getD k "") : ℝ) }
 
 /-- The mean square of parameter `q`'s effective change (κ n^a times its tensor, `a` its weight scale's exponent) from
-    `θ` to `θ'`: over its n² entries (square), n (initial vector) or n · dOut (readout). -/
+    `θ` to `θ'`: over its n² entries (square), n (initial vector), dOut (width-free: the readout bias, its value
+    `Prog.biasAt` over κ) or n · dOut (readout). -/
 def effStep (p : Prog) (μ : Model) {n : ℕ} (a : ℚ) (q : String) (θ θ' : Idx (p.matrices μ) n → ℝ) : ℝ :=
   (μ.κ (p.params.idxOf q) * (n : ℝ) ^ ((a : ℚ) : ℝ)) ^ 2 *
     if q ∈ p.mats then (∑ i, ∑ j, (p.square μ θ' q i j - p.square μ θ q i j) ^ 2) / (n * n)
     else if q ∈ p.vecs then ms fun i => p.vector noZero μ θ' q i - p.vector noZero μ θ q i
+    else if widthFree p q then
+      (∑ r, (p.biasAt μ θ' r - p.biasAt μ θ r) ^ 2) / (μ.dOut * μ.κ (p.params.idxOf q) ^ 2)
     else (∑ r, ∑ i, (p.readRows noZero μ θ' r i - p.readRows noZero μ θ r i) ^ 2) / (n * μ.dOut)
 
 /-- A competitor parametrization of the compiled network: parameter `q`'s init scale times n^(a q) and its learning
@@ -141,13 +154,15 @@ def Competitor.step (k : Competitor) (p : Prog) (μ : Model) {n : ℕ} (W : Idx 
     Idx (p.matrices μ) n → ℝ :=
   p.sgd noZero (lrShift p μ n k.s) (k.draw p μ (p.start μ W)) t
 
-/-- Every compiled row and readout output of competitor `k`'s run, at init and after its step, is O(1). -/
+/-- Every compiled row (of the network, `Prog.net`), readout output and readout bias of competitor `k`'s run, at init
+    and after its step, is O(1). -/
 def Competitor.Stable (k : Competitor) (p : Prog) (μ : Model) : Prop :=
   ∀ t ≤ 1,
     (∀ r ∈ p.rows, Tight (matsLaw (p.matrices μ)) fun n W =>
-      ms (p.ev noZero (lrShift p μ n k.s) (k.step p μ W t) r.expr)) ∧
-    ∀ i : Fin μ.dOut, Tight (matsLaw (p.matrices μ)) fun n W =>
-      p.out noZero (lrShift p μ n k.s) (k.step p μ W t) i
+      ms (p.net noZero (lrShift p μ n k.s) (k.step p μ W t) r.expr)) ∧
+    ∀ i : Fin μ.dOut, Tight (matsLaw (p.matrices μ)) (fun n W =>
+      p.out noZero (lrShift p μ n k.s) (k.step p μ W t) i) ∧
+      Tight (matsLaw (p.matrices μ)) fun n W => p.biasAt (lrShift p μ n k.s) (k.step p μ W t) i
 
 /-- Competitor `k` realises point `y`: alpha as at `x*`, each sigma moved by its parameter's `a`, each mu the exponent
     at which its parameter's effective step is Θ(1) per entry (`sgdOp`'s reading: mu + factor is that exponent). -/
@@ -242,10 +257,11 @@ theorem Scope.trainNoKink {c : Cert} (hs : Scope c) {p : Prog} (hc : compile c =
     (`premises`) holding (`Premise.holds`), at every rate ideal (`p.Env μ` is `Scope.env`; positive rates give
     `Prog.RateNondeg` by `Prog.rateNondeg_of_sign`, hence its pivots, `Prog.train_pivots`; the two-step tape hits no
     relu kink by `Scope.trainNoKink`):
-    (1) every compiled row (each tensor's forward value and gradient) not identically zero at init (`Expr.zeroAt`) is
-        Θ(1) there, every readout output O(1);
+    (1) every compiled row of the network (`Prog.net`: each tensor's forward value and gradient) not identically zero
+        at init (`Expr.zeroAt`) is Θ(1) there, every readout output O(1);
     (2) each parameter's own first step moves its op's output row by Θ(1), and the readout's moves some output by a
         nonzero limit;
+        the readout bias's moves some loss input (`Prog.logitAt`) by a nonzero limit;
     (3) the identity competitor is stable and realises `x*`, and no stable competitor realising a point that agrees
         with `x*` on the pins and earlier targets of a certified coefficient has a larger value of it;
     (4) each trained parameter's weight scale is defined (`gaugeOf`) and the rule table's learning rates are the ones
@@ -263,7 +279,7 @@ theorem end_to_end (text : String) (c₀ : Cert) (hparse : parse text = .ok c₀
       let law := matsLaw (p.matrices μ)
       -- (1) stable at init
       ((∀ r ∈ p.rows, r.expr.zeroAt p.zeroVec = false →
-          Theta1 I law fun n W => ms (p.ev noZero μ (p.start μ W) r.expr)) ∧
+          Theta1 I law fun n W => ms (p.net noZero μ (p.start μ W) r.expr)) ∧
         ∀ r : Fin μ.dOut, Tight law fun n W => p.out noZero μ (p.start μ W) r) ∧
       -- (2) maximal update
       (∀ g ∈ c.ops, ∀ q, g.param = some q →
@@ -273,7 +289,10 @@ theorem end_to_end (text : String) (c₀ : Cert) (hparse : parse text = .ok c₀
               p.val noZero μ (p.start μ W) g.out false i) ∧
         (readoutOf c g q → ∃ r : Fin μ.dOut, ∃ L ≠ 0,
           CvI I law (fun n W => p.out noZero μ (ownStep p μ q (p.start μ W) (p.sgd noZero μ (p.start μ W) 1)) r -
-            p.out noZero μ (p.start μ W) r) L)) ∧
+            p.out noZero μ (p.start μ W) r) L) ∧
+        (p.rbias = some q → ∃ r : Fin μ.dOut, ∃ L ≠ 0,
+          CvI I law (fun n W => p.logitAt noZero μ (ownStep p μ q (p.start μ W) (p.sgd noZero μ (p.start μ W) 1)) r -
+            p.logitAt noZero μ (p.start μ W) r) L)) ∧
       -- (3) maximal: the derived point is a stable competitor, and no stable competitor beats a certified coefficient
       (Competitor.mk 0 0).Stable p μ ∧ (Competitor.mk 0 0).realises c p μ I c.lp.point ∧
       ∀ (k : Competitor) (y : List ℚ), k.Stable p μ → k.realises c p μ I y →
