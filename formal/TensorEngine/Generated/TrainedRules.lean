@@ -110,14 +110,16 @@ def propagation_zdot_scaling : Prop :=
       = (N ^ ((1 : ℝ) * σ + (1 : ℝ) * fi + ((-1 : ℝ) / 2) * fo + (1 : ℝ) * ε + (1 : ℝ) * κ
           + (1 : ℝ) * ς)) ^ 2
 
-/-- For any exponent vectors fi (fan-in) and fo (fan-out) and any share s (the exponent of the built part of the change relative to the change, or none: nothing is built through W): if the Lean model of `rules.propagation_gain` returns pg, then pg >= fi/2 on every axis, and, when the share is s, pg >= fi - fo/2 + s on every axis (it is their componentwise maximum; claims.PROPAGATION_SPLIT's two terms); with no built part pg = fi/2 exactly. With the whole change built (share 0: the operator-norm bound, `trained_opnorm_gain`) this is the old 'spectral' value max(fi/2, fi - fo/2), an upper bound for the action of the init matrix on every input change, for every shape. A share below 0 (only part of the change is built through W) lowers the coherent term by exactly that share: it is sound only if the built part's size is, which is the hypothesis `nodeHyp_linear_split` takes and the engine derives (`provenance.derive_propagation`); no share is claimed for a change in general.
+/-- For any exponent vectors fi (fan-in) and fo (fan-out) and any share s (the exponent of the built part of the change relative to the change, or none: nothing is built through W): if the Lean model of `rules.propagation_gain` returns pg, then pg >= fi/2 on every axis, and, when the share is s, pg >= fi - fo/2 + s on every axis (it is their componentwise maximum; claims.PROPAGATION_SPLIT's two terms); with no built part pg = fi/2 exactly. For s <= 0 as required by the split, pg also dominates fi/2 + s, the built part's other operator-norm term. With the whole change built (share 0: the operator-norm bound, `trained_opnorm_gain`) this is the old 'spectral' value max(fi/2, fi - fo/2), an upper bound for the action of the init matrix on every input change, for every shape. A share below 0 (only part of the change is built through W) lowers the coherent term by exactly that share: it is sound only if the built part's size is, which is the hypothesis `nodeHyp_linear_split` takes and the engine derives (`provenance.derive_propagation`); no share is claimed for a change in general.
     Used by: `rules.propagation_gain`: the exponent the model returns dominates both terms of `propagation_split` (the CLT gain of the independent part and the coherent gain of the built part), for every fan-in, fan-out and share. -/
 def trained_propagation_gain_identity : Prop :=
   ∀ (fi fo pg : Rules.Exp) (s : Option Rules.Exp),
     Rules.propagationGain fi fo s = pure pg →
     (∀ x, Rules.Exp.get (Rules.Exp.smul (1 / 2) fi) x ≤ Rules.Exp.get pg x) ∧
-    (∀ t, s = some t → ∀ x, Rules.Exp.get (Rules.Exp.add (Rules.Exp.sub fi (Rules.Exp.smul (1 / 2) fo)) t) x
-      ≤ Rules.Exp.get pg x) ∧
+    (∀ t, s = some t → ∀ x,
+      Rules.Exp.get (Rules.Exp.add (Rules.Exp.sub fi (Rules.Exp.smul (1 / 2) fo)) t) x ≤ Rules.Exp.get pg x ∧
+      (∀ (hf_nonpositive_share : ∀ a, Rules.Exp.get t a ≤ 0),
+        Rules.Exp.get (Rules.Exp.smul (1 / 2) fi) x + Rules.Exp.get t x ≤ Rules.Exp.get pg x)) ∧
     (s = none → pg = Rules.Exp.smul (1 / 2) fi)
 
 /-- On a probability space and an event E: (1) if P(E) > 0 the conditional measure P(. | E) is a probability measure; (2) for measurable E, E[f | E] = E[1_E f] / P(E): a bound on the truncated expectation E[1_E f] <= B is a conditional bound B / P(E); (3) for f >= 0, E[1_E f] <= B and P(E^c) <= delta < 1 give E[f | E] <= B / (1 - delta); (4) (Markov with truncation) a quantity f that agrees with a nonnegative integrable g on E, with E[g] <= B (B > 0), has P(f >= t B) <= 1/t + P(E^c). So the conclusions hold with probability >= 1 - 1/t - P(E^c) on the unconditioned space.
