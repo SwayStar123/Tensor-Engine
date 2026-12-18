@@ -69,8 +69,9 @@ def _bound_port(op, depth):
     if axis is None or matrix.dims != (axis, axis) or producer is None:
         return None
     bound = of(producer).mixing_bound(producer, axis.name, depth)
-    if bound is not None and (bound.stated, bound.defect, bound.doubly_stochastic) == (
-            op.attrs.get("mixing_bound"), op.attrs.get("defect"), op.attrs.get("doubly_stochastic")):
+    # Graph.along maps the numeric contract, not the axis names in the premise text.
+    if bound is not None and (bound.defect, bound.doubly_stochastic) == (
+            op.attrs.get("defect"), op.attrs.get("doubly_stochastic")):
         return port
     return None
 
