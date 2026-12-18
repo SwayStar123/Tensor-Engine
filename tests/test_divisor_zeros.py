@@ -132,6 +132,45 @@ def test_a_fully_masked_softmax_row_certifies_nothing():
         assert known[row].isnan().all() and (~known.isnan()).any()
 
 
+def _sink_rows():
+    """A causal sink softmax, its constants rule's view of two queries (the second sees only -inf scores) and the
+    executions at sinks far below, at and far above the scores."""
+    from tensor_engine.primitives import conformance_cases
+    op = next(op for op in conformance_cases()["sink_softmax"].graph().ops if op.kind == "sink_softmax")
+    logits = torch.tensor([[[0.0, 0.0], [float("-inf"), float("-inf")]]], dtype=torch.float64).unsqueeze(-1)
+    return op, logits
+
+
+def test_a_sink_softmax_certifies_the_zeros_of_hidden_and_fully_masked_entries_only_over_its_own_sink():
+    """The sink is in the shift (max(row max, sink)) and the divisor: one of them is the shift, so the divisor is at
+    least 1 and every masked entry is an exact 0, a fully masked row included; a divisor adding another
+    exp(c - shift) is no such sum and certifies none."""
+    from dataclasses import replace
+    from tensor_engine.defn import term
+    from tensor_engine.defn.constants import constants
+    op, logits = _sink_rows()
+    defn = of(op).defn(op)
+    for dtype in (torch.float64, torch.float32):
+        step = _step(op, [logits], tuple(logits.shape), dtype)
+        step = replace(step, w_shape=(1,))
+        known = of(op).constants(op, step).value
+        assert known.isnan().flatten().tolist() == [True, False, False, False]
+        assert (known.flatten()[1:] == 0).all()
+        for sink in (-90.0, 0.0, 90.0):
+            executed = defn.executes_as([logits.to(dtype)], torch.tensor([sink], dtype=dtype), None)
+            assert (executed.flatten()[1:] == 0).all()
+        den = defn.out.args[1]
+        other = term.co("exp", term.co("sub", term.Const((), 0.0), den.args[1].args[0].args[1]))
+        planted = replace(defn.out, args=(defn.out.args[0], replace(den, args=(den.args[0], other))))
+        assert constants(replace(defn, out=planted), op, step).value.isnan().all()
+        # a second operand of the shift varying along the keys (2 x scores): the shift differs per key, no entry is exp(0)
+        scores = defn.out.args[0].args[0].args[0]
+        key = next(label for label in scores.labels if label.name == "k")
+        varying = term.softmax(scores, key, sink=term.co("add", scores, scores))
+        unknown = replace(step, constants=[torch.full_like(logits, float("nan"))])
+        assert constants(replace(defn, out=varying), op, unknown).value.isnan().all()
+
+
 def _route(router: str, eps: float = 0.0):
     from tensor_engine.primitives.route import moe_block
     return next(op for op in moe_block(router=router, eps=eps).ops if op.kind == "route")

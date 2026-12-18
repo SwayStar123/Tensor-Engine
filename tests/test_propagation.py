@@ -439,6 +439,22 @@ def test_an_oscillating_fixed_point_is_found_by_halving_the_step(monkeypatch):
     assert calls[0] == Propagation() and len(calls) <= 5
 
 
+def test_shares_that_cycle_without_a_fixed_point_are_read_as_the_whole_change_built_and_say_so(monkeypatch):
+    """u jumps across -3/8 (below it to -1/4, at or above it to -1/2) and v the other way: no fixed point, and no
+    iterate is above the shares it implies; damped, the shares still cycle. The reason names no iterate."""
+    t = W * F(-3, 8)
+
+    def implied(d):
+        p = d.assumptions.propagation
+        high = t.le(p.share("u"))
+        return Propagation((("u", W * F(-1, 2 if high else 4)), ("v", W * F(-1, 4 if high else 2))))
+    monkeypatch.setattr(solve, "derive_propagation", implied)
+    result = solve._derived_propagation(Assumptions(), _step(None)[0])
+    assert result.assumptions.propagation == Propagation()
+    assert result.issues == [f"{solve.UNSETTLED_SHARES}did not settle (they cycle): read as the whole change built "
+                             "(the operator-norm bound)"]
+
+
 def test_a_pin_taken_at_the_extrapolated_limit_restarts_plain_steps(monkeypatch):
     """u's plain steps oscillate (0 <-> n^-1/2), its damped ones approach n^-1/8 geometrically and are extrapolated
     there; that evaluation caps w, and the pinned map sends u to n^-1/3. The pin is a new map: the next step is plain
@@ -740,7 +756,7 @@ def test_a_final_step_that_never_settles_from_below_reuses_the_default_result(mo
     result = solve._derived_propagation(Assumptions(), step, final=final)
     assert len(calls) == len(set(calls)) == solve.MAX_FIXED_POINT_ITERATIONS and calls[0] == Propagation()
     assert result.issues == [
-        f"{solve.UNSETTLED_SHARES}did not settle ({drift[solve.MAX_FIXED_POINT_ITERATIONS]}): "
+        f"{solve.UNSETTLED_SHARES}did not settle (within {solve.MAX_FIXED_POINT_ITERATIONS} iterations): "
         "read as the whole change built (the operator-norm bound)"]
     assert result.assumptions.propagation == Propagation()
 

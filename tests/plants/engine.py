@@ -1132,7 +1132,8 @@ NOT_CHECKS = {
     "tensor_engine.primitives.base:Primitive.entry_floor": "the default: no entry floor derived",
     "tensor_engine.primitives.base:Primitive.entry_ceiling": "the default: no entry ceiling derived",
     "tensor_engine.primitives.base:Primitive.gradient_support": "the default: support undeclared",
-    "tensor_engine.primitives.base:Primitive.hidden_after": "the default: what the op does to held entries unknown",
+    "tensor_engine.primitives.base:Primitive.hidden_after": "the action on held entries the core derives from the "
+                                                            "term (`defn.keys`), relayed as a label",
     "tensor_engine.primitives.base:Primitive.law": "an output's init law label (gaussian, steady, or none known)",
     "tensor_engine.primitives.base:Primitive.role_path": "an operand's structural path label",
     "tensor_engine.primitives.base:Primitive.variant": "a variant label read off the Defn (`bounds.variant`)",

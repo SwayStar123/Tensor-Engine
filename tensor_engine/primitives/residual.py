@@ -17,12 +17,11 @@ from ..checks import Record
 from ..errors import UnsupportedMeasurementError
 from ..exponents import ONE, Mono, mono_max, ray_label
 from ..graph import Graph, Op, Tensor
-from ..netsor import Combine, Outside
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
 from .base import (AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
                    BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment,
-                   Primitive, Sums, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, equal,
+                   Primitive, Sums, backward_sum, buffers_differ, centred_write, derived_factor, equal,
                    floor_read, identical_share, key_axis, passes, rescaled,
                    stream_depth_sums, undeclared, unknown_value, use_positions, weight_gradient)
 from .base import forward_accumulation
@@ -139,7 +138,7 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     unit_constant = False
     sums = Sums.DECLARED
     equivariant = True
-    constant_param = True                   # starts at ones
+    initial = term.Start.INVERSE_DEPTH
     stream_role = "update"
 
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(fold.writes, 2))
@@ -149,7 +148,7 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
 
     def defn(self, op):
         x, branch = pointwise.inputs(op)
-        weight = pointwise.weight(op) if _normalized(op) else None
+        weight = pointwise.weight(op, self.initial) if _normalized(op) else None
         eps = None
         if weight is not None:
             from ..torch_ops import NORMALIZED_EPS
@@ -205,13 +204,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         if op.param.trainable:
             sums += (weight_gradient(op, d, use_positions(op, d.graph)),)
         return sums
-
-    def netsor(self, op, ctx):
-        if _normalized(op):
-            return Outside(f"residual {op.output.name!r}: a normalised stream update is not a sum")
-        if op.factor is None:
-            return Outside(f"residual {op.output.name!r}: a branch factor the engine derives, with no stated width law")
-        return Combine((1.0, ctx.factor(op)))
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """An ordinary residual has a constant linear VJP; normalized residuals need their own Jacobian rule."""
@@ -418,14 +410,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def flip_parity(self, op, xs, w):
         from ..measurable import odd_in, summed
         return odd_in(xs, w, ()) if _normalized(op) else summed(xs, w)     # stream + factor * branch
-
-    # ----- execution -----------------------------------------------------------------------------------------------
-    def init(self, op, shape, scale, ctx):
-        """A normalised residual's step (nGPT's alpha, its only parameter). Its base value is a convention for the
-        base constant, not derived: at the base shape the steps of all the residual ops along the stream sum to
-        ~1, as for nGPT's alpha ~ 1/n_layers; a traced init starts at its own value (`constant_start`)."""
-        traced = op.param.init_law is not None
-        return constant_start(op, shape, (1.0 if traced else 1 / ctx.base_residuals(op)) * scale, ctx)
 
     def limit(self, op, model, xs, layer, name):
         """x + f branch, or nGPT's h = x + f step (branch - x) renormalised as the executor does (its
