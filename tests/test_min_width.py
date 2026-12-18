@@ -364,7 +364,7 @@ _MP_ACT = {"relu": lambda u: max(u, 0), "tanh": mpmath.tanh, "sigmoid": lambda u
 
 def kernel_reference(act, rms, p=2):
     """E act(rms Z)^p, Z ~ N(0, 1), to ~30 digits: mpmath quadrature in u = rms Z on panels of width <= 4 over
-    [-12 rms, 12 rms] (the tail beyond is below 1e-30 of the value), split at 0 (relu's kink)."""
+    [-12 rms, 12 rms] (the tail beyond is below 1e-27 of the value), split at 0 (relu's kink)."""
     with mpmath.workdps(30):
         r, f = mpmath.mpf(rms), _MP_ACT[act]
         top = 12 * r
