@@ -233,3 +233,31 @@ def test_transport_differential_distinguishes_stop_copy_and_stream_step():
     joined = g.concat([x, x], (g.dims["wide"],), "cat").producer
     assert of(joined).joins_operands(joined)
     assert torch.equal(of(joined).run(joined, [data, -data], None, ctx), torch.cat([data, -data], -1))
+
+
+def test_digit_images_match_executed_crops_and_negative_picks():
+    """The selected feature need not be axis 2 or the only occurrence of its dim."""
+    from types import SimpleNamespace
+
+    import torch
+
+    from tensor_engine.graph import Graph
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("d", base_size=4)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", 2, 3, d)
+    tail = g.slice(x, (g.dim("half", base_size=2),), "tail", select={0: (Fraction(1, 2), 1)})
+    pair = g.input("pair", (d, d), encoding="dense")
+    last = g.slice(pair, (d,), "last")
+    last.producer.attrs["physical_index"] = (-1, -1)
+
+    for t, shape in ((tail, (1, 2, 3, 4)), (last, (1, 2, 4, 4))):
+        op = t.producer
+        source, = op.inputs
+        coords = torch.arange(d.extent).expand(shape)
+        selected = of(op).run(op, [coords], None, SimpleNamespace(size=lambda dim: dim.extent))
+        piece = _piece(of(op).lineage(op, [lineage.source("b", source.dims)], None))
+        lo, hi = piece.image[-1]
+        assert set(range(int(lo * d.extent), int(hi * d.extent))) == set(selected.unique().tolist())
