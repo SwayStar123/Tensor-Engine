@@ -91,7 +91,8 @@ def _mlp_with(hidden_use):
 def test_a_matrix_used_more_than_once_per_step_makes_it_generic(hidden_use, reason):
     """A shared matrix or one applied at a growing number of positions has a gradient of rank above one."""
     (found,) = _coherence(_mlp_with(hidden_use), SGD).values()
-    assert found == (("W_out",), (f"W_out: {reason}",))
+    # Reuse and a sign-changing input to the trained matrix are independent obstructions.
+    assert found == (("W_out",), (f"W_out: {reason}; tanh feeds a trained matrix and can change sign",))
 
 
 def test_each_readout_states_its_own_reasons():
