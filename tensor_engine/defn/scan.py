@@ -211,7 +211,7 @@ def _stated(self, op, assumptions=None):
             + ((CHANNEL_COUPLING,) if coupled else ()))
 
 
-def _decided(op):
+def _decided(op, assumptions):
     """An erasing scan's contraction premise, derived for a unit-L2 key and a write strength within [0, 2] (or none)."""
     from ..primitives.delta_rule import _erasure_contracts
     if not (op.attrs["erase"] and _erasure_contracts(op)):

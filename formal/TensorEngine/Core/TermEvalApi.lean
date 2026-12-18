@@ -43,8 +43,11 @@ def Val.parse : Parser Val := do
   | "pred" => do .pred <$> ixF (← get).length
   | t => throw s!"expected a node value, got '{t}'"
 
-def Valued.parse : Parser Valued := do
-  let (term, _, _) ← termDims
-  pure ⟨term, (← repeatP Val.parse (← nat)).toArray⟩
+/-- The valued term with its op's input dims and output dims (`termDims`). -/
+def Valued.parseDims : Parser (Valued × List Dims × Dims) := do
+  let (term, xs, y) ← termDims
+  pure (⟨term, (← repeatP Val.parse (← nat)).toArray⟩, xs, y)
+
+def Valued.parse : Parser Valued := (·.1) <$> Valued.parseDims
 
 end TensorEngine.Core.Term

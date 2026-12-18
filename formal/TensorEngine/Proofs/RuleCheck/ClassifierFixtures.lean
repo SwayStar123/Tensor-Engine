@@ -1,5 +1,6 @@
 /- Regression fixtures for the statement classifier in `tools/lean_decl_deps.lean`. -/
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
+import Mathlib.MeasureTheory.Measure.Typeclasses.Probability
 import TensorEngine.Rules.Claims.AddForward
 import TensorEngine.Rules.Gains
 import TensorEngine.Proofs.TrainedDeep.ModelBasic
@@ -66,6 +67,9 @@ theorem shape_total (N ξ : ℝ) : N ^ ξ = N ^ ξ := rfl
 theorem shape_base_bound (N ξ : ℝ) (_ : 0 < N) : N ^ ξ = N ^ ξ := rfl
 
 theorem shape_exponent_bound (N ξ : ℝ) (_ : 0 < N) (_ : ξ ≤ 0) : N ^ ξ = N ^ ξ := rfl
+
+theorem shape_named (N ξ : ℝ) : ∀ (hp_a : 0 ≤ N), N = N ∧ ∀ (hd_b : 1 ≤ ξ), ξ = ξ → ξ = ξ :=
+  fun _ => ⟨rfl, fun _ _ => rfl⟩
 
 theorem shape_base_upper_bound (N ξ : ℝ) (_ : N ≤ 1) : N ^ ξ = N ^ ξ := rfl
 
@@ -196,5 +200,32 @@ theorem shape_alias_equation :
   funext fun _ => propext ⟨fun _ => trivial, fun _ _ => rfl⟩
 
 theorem shape_existence : ∃ x : ℝ, x = x := ⟨0, rfl⟩
+
+theorem shape_unused_succ_index (n : ℕ) (_ : Fin (n + 1)) : (1 : ℝ) = 1 := rfl     -- `Nonempty`: restricts nothing
+
+theorem shape_unused_local_instance (ι : Type) [Inhabited ι] (_ : ι) : (1 : ℝ) = 1 := rfl   -- inhabited by a binder
+
+theorem shape_measure {Ω : Type} [MeasurableSpace Ω] (_ : MeasureTheory.Measure Ω) : (1 : ℝ) = 1 := rfl
+
+theorem shape_measure_nnreal [MeasurableSpace NNReal] (_ : MeasureTheory.Measure NNReal) : (1 : ℝ) = 1 := rfl
+
+theorem shape_measure_nnreal_function {Ω : Type} [MeasurableSpace Ω] (_ : NNReal → MeasureTheory.Measure Ω) :
+    (1 : ℝ) = 1 := rfl
+
+theorem shape_measure_proof_function {Ω : Type} [MeasurableSpace Ω] (n : ℕ) (_ : 0 < n → MeasureTheory.Measure Ω) :
+    (1 : ℝ) = 1 := rfl
+
+def FuelRoot0 : Prop := (1 : ℝ) = 1
+def FuelRoot1 : Prop := FuelRoot0
+def FuelRoot2 : Prop := FuelRoot1
+def FuelRoot3 : Prop := FuelRoot2
+def FuelRoot4 : Prop := FuelRoot3
+def FuelRoot5 : Prop := FuelRoot4
+def FuelRoot6 : Prop := FuelRoot5
+def FuelRoot7 : Prop := FuelRoot6
+def FuelRoot8 : Prop := FuelRoot7
+def FuelRoot9 : Prop := FuelRoot8
+
+theorem fuel_exhausting_root : FuelRoot9 := rfl     -- more unfoldings than the walker's fuel
 
 end TensorEngine.Rules

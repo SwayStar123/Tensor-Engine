@@ -774,7 +774,7 @@ def _form(op, decl, spans):
         return "mask", decl.mask
     if decl.rows == 1 and of(op).sums_operands and _unopposed(op):
         return "sum", RowSupport()
-    if of(op).contracts_pairs:
+    if of(op).contracts_pairs(op):
         keys = spans[op.inputs[1]]
         known = keys not in (None, FREE)
         return "scores", RowSupport(0 if known and at_least(keys, 1) else None,

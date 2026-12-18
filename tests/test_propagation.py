@@ -15,7 +15,7 @@ import pytest
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, fixpoint, parameterize, rules,
                            solve)
-from tensor_engine.assumptions import BUILT_SHARE_BOUNDED, Checked, Verdict, nested_share
+from tensor_engine.assumptions import BUILT_SHARE_BOUNDED, PROPAGATION_START, Checked, Verdict, nested_share
 from tensor_engine.errors import ScaleTooComplex
 from tensor_engine import exponents
 from tensor_engine.exponents import ONE, mono_max, mono_min, witness
@@ -25,6 +25,7 @@ from tensor_engine.provenance import (built_parts, contractions, damp_propagatio
 from tensor_engine.rules import ParamScales
 from tensor_engine.rules_data import export_rules, load_rules
 from tensor_engine.model_zoo import models as M
+from tensor_engine.primitives.route import moe_block
 from tests.propagation_cases import derived_from
 
 F = Fraction
@@ -112,7 +113,6 @@ def test_a_routed_stack_reads_its_change_on_the_active_members_rows():
     block-diagonal, each member's change its own (its member fans)."""
     from tensor_engine.primitives import of
     from tensor_engine.primitives.linear import read_fans
-    from tensor_engine.primitives.route import moe_block
     stacks = [op for op in moe_block().ops if op.kind == "grouped"]
     assert {op.attrs["batched"] for op in stacks} == {False, True}
     for op in stacks:
@@ -410,6 +410,7 @@ class _Solved:
     capped_shares: dict = field(default_factory=dict)
     joint_optimality_unchecked: list = field(default_factory=list)
     built_changes: dict = field(default_factory=dict)
+    decided: tuple = ()
 
 
 def _step(maps):
@@ -436,6 +437,22 @@ def test_an_oscillating_fixed_point_is_found_by_halving_the_step(monkeypatch):
     assert result.assumptions.propagation == Propagation((("u", W * F(-1, 4)),))
     assert result.issues == []
     assert calls[0] == Propagation() and len(calls) <= 5
+
+
+def test_shares_that_cycle_without_a_fixed_point_are_read_as_the_whole_change_built_and_say_so(monkeypatch):
+    """u jumps across -3/8 (below it to -1/4, at or above it to -1/2) and v the other way: no fixed point, and no
+    iterate is above the shares it implies; damped, the shares still cycle. The reason names no iterate."""
+    t = W * F(-3, 8)
+
+    def implied(d):
+        p = d.assumptions.propagation
+        high = t.le(p.share("u"))
+        return Propagation((("u", W * F(-1, 2 if high else 4)), ("v", W * F(-1, 4 if high else 2))))
+    monkeypatch.setattr(solve, "derive_propagation", implied)
+    result = solve._derived_propagation(Assumptions(), _step(None)[0])
+    assert result.assumptions.propagation == Propagation()
+    assert result.issues == [f"{solve.UNSETTLED_SHARES}did not settle (they cycle): read as the whole change built "
+                             "(the operator-norm bound)"]
 
 
 def test_a_pin_taken_at_the_extrapolated_limit_restarts_plain_steps(monkeypatch):
@@ -531,6 +548,58 @@ def test_the_descent_is_kept_where_the_changes_differ_with_nothing_built(monkeyp
     result = solve._derived_propagation(Assumptions(), step)
     assert result.assumptions.propagation == Propagation((("u", W * F(-1, 2)),))
     assert calls == [Propagation(), Propagation((("u", None),)), Propagation((("u", W * F(-1, 2)),))]
+
+
+def _stepped(whole):
+    """A fake `derive_propagation` whose ascent from nothing built is taken (u's input changes alike) but is not plain:
+    nothing built implies n^-1/4, which implies n^-1/2, a fixed point; the whole change built implies ``whole``."""
+    targets = {None: F(-1, 4), F(-1, 4): F(-1, 2), F(-1, 2): F(-1, 2), F(0): whole, whole: whole}
+
+    def implied(d):
+        u = d.assumptions.propagation.share("u")
+        d.built_changes = {"u": W}
+        return Propagation((("u", W * targets[None if u is None else u.get("width")]),))
+    return implied
+
+
+def test_a_non_ascending_iteration_reaching_two_fixed_points_states_both(monkeypatch):
+    """From nothing built the iteration falls (n^-1/4 to n^-1/2), so the least fixed point is not shown; the whole
+    change built reaches n^-3/4: the first is returned, stated with both on u's owners, nothing decided."""
+    monkeypatch.setattr(solve, "derive_propagation", _stepped(F(-3, 4)))
+    result = solve._derived_propagation(Assumptions(), _step(None)[0])
+    assert result.assumptions.propagation == Propagation((("u", W * F(-1, 2)),))
+    (premise,) = [s for s in result.stated if s.name == PROPAGATION_START]
+    assert premise.at == ("u",) and "n^(-1/2)" in premise.statement and "n^(-3/4)" in premise.statement
+    assert all(premise in result.param_stated[name] for name in provenance.share_owners(result.graph, "u"))
+    assert not [d for d in result.decided if d.name == PROPAGATION_START]
+
+
+def test_a_non_ascending_iteration_both_starts_agree_on_is_decided(monkeypatch):
+    """Clean case: the whole change built reaches n^-1/2 too: decided, nothing stated."""
+    monkeypatch.setattr(solve, "derive_propagation", _stepped(F(-1, 2)))
+    result = solve._derived_propagation(Assumptions(), _step(None)[0])
+    assert result.assumptions.propagation == Propagation((("u", W * F(-1, 2)),))
+    assert [d.outcome for d in result.decided if d.name == PROPAGATION_START] == ["derived"]
+    assert not [s for s in result.stated if s.name == PROPAGATION_START]
+
+
+def test_a_falling_iteration_records_its_start_decided_and_a_plain_ascent_records_nothing(monkeypatch):
+    """readout_stack's iteration from nothing built rises then falls, fixed-top MoE's revisits a state and is damped
+    (weight 1/2): their starts are decided; mlp's ascent is plain: nothing is decided or stated of its start."""
+    weights = []
+
+    def spied(shares, derived, weight):
+        weights.append(weight)
+        return damp_propagation(shares, derived, weight)
+    falls = derive_for(M.readout_into_stack(), SGD)
+    monkeypatch.setattr(solve, "damp_propagation", spied)
+    damped = derive_for(moe_block(fixed_top=True), ADAM)
+    assert F(1, 2) in weights
+    plain = derive_for(M.mlp(2), SGD)
+    for d in (falls, damped):
+        assert [x.outcome for x in d.decided if x.name == PROPAGATION_START] == ["derived"]
+    assert not [d for d in plain.decided if d.name == PROPAGATION_START]
+    assert not [s for d in (falls, damped, plain) for s in d.stated if s.name == PROPAGATION_START]
 
 
 def test_a_built_part_of_a_built_part_read_at_the_same_share_is_not_monotone_and_the_bound_states_it():
@@ -687,7 +756,7 @@ def test_a_final_step_that_never_settles_from_below_reuses_the_default_result(mo
     result = solve._derived_propagation(Assumptions(), step, final=final)
     assert len(calls) == len(set(calls)) == solve.MAX_FIXED_POINT_ITERATIONS and calls[0] == Propagation()
     assert result.issues == [
-        f"{solve.UNSETTLED_SHARES}did not settle ({drift[solve.MAX_FIXED_POINT_ITERATIONS]}): "
+        f"{solve.UNSETTLED_SHARES}did not settle (within {solve.MAX_FIXED_POINT_ITERATIONS} iterations): "
         "read as the whole change built (the operator-norm bound)"]
     assert result.assumptions.propagation == Propagation()
 
@@ -972,7 +1041,6 @@ def test_a_share_above_its_per_axis_product_under_a_floated_init_is_not_an_under
     """`moe_block` (k fixed) under Adam: W_gate's and W_up's shares are above their per-axis products, but a dim
     crosses the axes (experts up, their width down along granularity), so their inits are solved on the joint rays, not
     held at per-axis products: every requirement holds and nothing is noted kept or pinned."""
-    from tensor_engine.primitives.route import moe_block
     d = derive_for(moe_block(fixed_top=True), ADAM)
     assert d.violations == () and _above_per_axis(d) == {"W_gate", "W_up"}
     assert not {"W_gate", "W_up"} & set(d.held_inits) and d.under_read == {}

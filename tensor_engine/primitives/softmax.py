@@ -19,10 +19,9 @@ from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..defn import term
 from ..graph import Dim, Graph, Tensor, exact_count
 from ..lipschitz import OpBound, const, key_count
-from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
 from ..index_maps import IndexMap, Map, at_least
-from .base import (NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, PairCounts,
+from .base import (KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, PairCounts,
                    Primitive, Sums, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs,
                    finite_keys, forward_accumulation,
                    passes, visible_counts, visible_keys, unmasked)
@@ -131,9 +130,6 @@ class Softmax(Primitive):
         return graph._op(Softmax.kind, (x,), x.dims, name, keys=shown.keys, queries=shown.queries, mask=mask,
                          plain_rows=plain, nonempty_rows=nonempty, **count_attrs(key_count))
 
-    def overlap_carry(self, op, i):
-        return Carry(Role.ROWS) if plain_rows(op.inputs[0]) else None     # its own mask's rows, not masked upstream
-
     rule_set = rulelang.RuleSet(
         "softmax",
         # T weights summing to 1: uniform at init, within e^{+-2M}/T for a score range <= 2M (spread attention: assumed)
@@ -175,21 +171,13 @@ class Softmax(Primitive):
         shifts = _SHIFT_FACTS.get(_mask(op)) in KEY_POSITION_NULL.facts
         return [passes(out) | ({KEYS} if shifts else set())]
 
-    def divisor_nonzero(self, op, z, step=None):
+    def divisor_nonzero(self, op, z):
         """A row's sum of exponentials: nonzero unless every key it reads is masked (-inf), e.g. a fully padded row
         (an unknown logit is taken finite: -inf is a structural constant)."""
-        if step is None:
-            return unmasked(op.inputs[0])
-        return readable(_mask(op), step.constants[0]).any(2, keepdim=True)
+        return unmasked(op.inputs[0])
 
     def backward_zero(self, op, z, pz):
         return [False] * len(op.inputs), None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
-    def entry_floor(self, op, floors):
-        return NONNEGATIVE                  # exponentials over their sum (a masked entry exactly 0)
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
@@ -863,17 +851,3 @@ def visible_rows(mask: Visibility, queries: int, keys: int) -> np.ndarray:
 
 def _empty_rows(visible: np.ndarray) -> np.ndarray:
     return np.flatnonzero(~visible.any(axis=1))
-
-
-def readable(mask: str, constants):
-    """The scores (batch, queries, keys, *lead) a softmax row reads (not -inf), from the scores' structural
-    ``constants``, under the causal mask (key <= query) or none."""
-    import torch
-    if mask not in MASKS:
-        raise ValueError(f"unknown softmax mask {mask!r}")
-    finite = constants != float("-inf")
-    if mask == "none":
-        return finite
-    queries, keys = constants.shape[1:3]
-    causal = torch.ones(queries, keys, dtype=torch.bool).tril()
-    return finite & causal.reshape(1, queries, keys, *[1] * (finite.dim() - 3))

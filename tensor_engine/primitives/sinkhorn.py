@@ -15,8 +15,9 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Regime, Require, Var, claim, present
-from ..index_maps import position_wise
-from .base import Dependence, ForwardSum, MixingBound, Primitive, same_axes
+from ..defn import term
+from ..defn.surface import Surface
+from .base import Dependence, MixingBound, Primitive
 
 ROWS = Var("rows_size")
 
@@ -88,14 +89,25 @@ class Sinkhorn(Primitive):
     assumes = (BOUNDED_LOGITS,)
     normalises = (ROWS, (0,))           # alternating row and column normalisations of exp(logits), rows = cols
 
-    def keeps_entries(self, op):
-        return False
+    def defn(self, op):
+        """softmax(x) + eps over the columns, its columns normalised, then iters - 1 rounds normalising the rows and the
+        columns, each y / (sum + eps)."""
+        x, = op.inputs
+        *lead, rows, cols = term.features(x.dims)
+        rows, cols = replace(rows, attr=("rows", 0)), replace(cols, attr=("cols", 0))
+        logits = term.Input(term.laid_out(x, (*lead, rows, cols)), 0)
+        eps = term.Const((), lambda ctx: ctx.numeric(op, "eps"))     # held to its derived scale
 
-    def axis_links(self, op):
-        links = same_axes(op, [0])                       # rows and cols: the last two axes
-        links[-2].append(("attr", "rows", 0))
-        links[-1].append(("attr", "cols", 0))
-        return links
+        def normalise(y, over, name):
+            return term.co("div", y, term.co("add", term.red("sum", (over,), y, name), eps))
+        y = normalise(term.co("add", term.softmax(logits, cols, "rows"), eps), rows, "columns")
+        for _ in range(op.attrs["iters"] - 1):
+            y = normalise(normalise(y, cols, "rows"), rows, "columns")
+
+        def execute(xs, w, ctx):
+            from ..torch_ops import sinkhorn
+            return sinkhorn(xs[0], op.attrs["iters"], ctx.numeric(op, "eps"))
+        return term.Defn(y, execute)
 
     builders = ("sinkhorn",)
 
@@ -103,14 +115,6 @@ class Sinkhorn(Primitive):
     # one the diagonal scalings annihilate: those sums tend to zero, cancelling beyond independent terms,
     # by a per-sweep factor no rule derives (not `BOUNDED_PARTIAL_SUMS`)
     sums = "its backward normalisation sums (no gain from structure)"
-
-    def forward_sums(self, op):
-        # its rows' and columns' normalisations: every entry in (0, 1], its last step normalising the columns (bounded)
-        return (ForwardSum("rows", op.attrs["rows"].size, True, (("attr", "rows", 0),)),
-                ForwardSum("columns", op.attrs["cols"].size, True, (("attr", "cols", 0),)))
-
-    def index_map(self, op):
-        return position_wise(op)  # projects one position's (rows, cols) logits
 
     def capture_law(self, op, laws, scales):
         return Law.MEAN
@@ -287,15 +291,6 @@ class Sinkhorn(Primitive):
     def dependence(self, op):
         return Dependence()     # a fixed doubly stochastic value at init (1 / rows), whatever its logits
 
-    def forward_zero(self, op, z, pz):
-        return False                        # positive entries
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
 
@@ -338,7 +333,8 @@ class Sinkhorn(Primitive):
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):
-        # in log coordinates the softmax moves an entry by at most 2 max |dz| (its row's spread) and each of the
+        # by hand: the term's rule (`defn.lipschitz`) bounds no sum and no divisor without a fixed floor.
+        # In log coordinates the softmax moves an entry by at most 2 max |dz| (its row's spread) and each of the
         # 2 iters - 1 normalisations x / (sum + eps), eps >= 0, at most doubles that: |d log y| <= 4^iters max |dz|.
         # y >= 0 with column sums below 1, so entries are at most 1 and a column's l2 norm at most 1: |dy| <=
         # y |d log y| integrates to an RMS change of at most 4^iters max |dz| / sqrt(rows)
@@ -346,10 +342,6 @@ class Sinkhorn(Primitive):
         unit = rows ** -0.5
         return OpBound(("max",), (4.0 ** op.attrs["iters"] * unit,), unit,
                        also={"max": const(1.0), "l1": extent(ctx, op.output.dims) / rows})
-
-    def run(self, op, xs, w, ctx):
-        from .. import torch_ops
-        return torch_ops.sinkhorn(xs[0], op.attrs["iters"], ctx.numeric(op, "eps"))
 
     def predict(self, op, xs, ctx):
         return 1.0 / ctx.size(op.attrs["rows"]), 1.0
@@ -360,21 +352,8 @@ class Sinkhorn(Primitive):
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     numeric_args = {"eps": (2, "eps", 1e-6)}
-
-    def traced(self):
-        from .. import torch_ops
-        return (torch_ops.sinkhorn,)
-
-    def trace(self, builder, node, args):
-        from ..errors import FrontendError
-        from ..frontend import Value
-        x = args[0]
-        if len(x.axes) < 2 or x.axes[-1].role != "feat" or x.axes[-2].role != "feat":
-            raise FrontendError(f"{node.name}: sinkhorn over the last two axes, which must be feature axes")
-        iters = builder.literal(node, 1, "iters", 20)[0]
-        eps = builder.numeric(node, "eps")
-        y = builder.g.sinkhorn(x.tensor, x.axes[-2].dim, x.axes[-1].dim, node.name, iters=int(iters), eps=float(eps))
-        return Value(y, list(x.axes))
+    surface = Surface("tensor_engine.torch_ops.sinkhorn", tensors=("logits",),
+                      axes=(("rows", "logits", -2), ("cols", "logits", -1)))
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):

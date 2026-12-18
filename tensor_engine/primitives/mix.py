@@ -248,16 +248,6 @@ class Mix(BaseValue, Primitive):
         return IndexMap((Map(), Map(passes=True)), None, pairs=op.attrs["preserves_value_pairs"],
                         origins=(0, 1))
 
-    def pair_inputs(self, op):
-        if op.attrs.get("keys") is None:
-            return super().pair_inputs(op)
-        return (1,)
-
-    def pair_pullback_inputs(self, op):
-        if op.attrs.get("keys") is None:
-            return super().pair_pullback_inputs(op)
-        values = self.index_map(op).inputs[1]
-        return (1,) if op.attrs["preserves_value_pairs"] and values.kind == values.keys == "identity" else ()
 
     def multiplicative_inputs(self, op):
         return ((1, 0),)

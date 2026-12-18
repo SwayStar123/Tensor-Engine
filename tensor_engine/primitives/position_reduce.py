@@ -13,7 +13,7 @@ from ..graph import count_value
 from ..defn import term
 from ..lipschitz import OpBound, const, no_rule
 from ..index_maps import IndexMap, Map
-from .base import POSITION, RELEASED, ZERO, Dependence, Primitive, Sums, own_first, passes, rescaled
+from .base import POSITION, Dependence, Primitive, Sums, own_first, passes, rescaled
 from ..rulelang import Attr, Need, linear_reduction
 from .feature_reduce import per_count
 from .offset import runtime_leaf
@@ -55,14 +55,6 @@ class PositionReduce(Primitive):
             return IndexMap((Map(("table", tuple(frozenset(j for j, entry in enumerate(row) if entry)
                                                  for row in attrs["table"])), "reduce", passes=True),), None)
         return IndexMap((Map(("reduce", 1 if attrs["keepdim"] else None), "reduce", passes=True),), None)
-
-    def hidden_after(self, op, hidden):
-        # a pairwise (batch, queries, keys, *dims) input summed over its keys has no key axis left (a table keeps one)
-        x = op.inputs[0]
-        layout = x.physical_layout
-        over_keys = layout is not None and len(layout) == 3 + len(x.dims) and op.attrs["operation"] != "table" and \
-            2 in {axis % len(layout) for axis in op.attrs["reduce_axes"]}
-        return RELEASED if hidden == ZERO and over_keys else None
 
     @staticmethod
     def position_reduce(graph, x, name, axes=(1,), keepdim=False, input_shape=None, operation: Operation = "mean",
@@ -127,9 +119,6 @@ class PositionReduce(Primitive):
 
     def forward_zero(self, op, z, pz):
         return z[0]
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
 
     def init_parity(self, op, xs, sweep):
         # over a growing count: coherent unless the entries' mean is derived zero (`provenance.position_mean`; an

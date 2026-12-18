@@ -2,6 +2,7 @@
    supplies an exact unit exponential even if every other term underflows. -/
 import Mathlib.Algebra.Order.BigOperators.Group.List
 import Mathlib.Basic.Real.Basic
+import Mathlib.Tactic.Linarith
 import TensorEngine.Core.ScalarKeys
 
 namespace TensorEngine.Core.Scalar
@@ -132,5 +133,152 @@ theorem resolve_sound (xs : List Held) : Resolves xs (resolve xs) := by
           change false = true at wrong
           contradiction
         · exact Or.inr rfl
+
+theorem diagonal_sound {g : Guard} {b : Bool} (h : g.diagonal = some b)
+    (size : Nat → Nat) (chosen : Nat → Nat → Prop) (q : Nat)
+    (counts : ∀ n, g = .window n true → 0 < size n) :
+    sees size chosen q q g ↔ b = true := by
+  cases g with
+  | causal =>
+    simp [Guard.diagonal] at h
+    simp [sees, ← h]
+  | window n pos =>
+    cases pos
+    · contradiction
+    simp [Guard.diagonal] at h
+    simp [sees, ← h, counts n rfl]
+  | blocks n =>
+    have := Nat.div_le_self q (size n)
+    simp [Guard.diagonal] at h
+    simp [sees, ← h, Nat.not_lt.mpr this]
+  | _ => contradiction
+
+/-- At the codec boundary every executed coordinate has the sign of a representative
+    (minimum, maximum or nearest to zero). The derived scale ratio is strictly positive. -/
+def Represents (xs : List Rat) (x : ℝ) : Prop :=
+  ∃ q ∈ xs, (0 < q ↔ 0 < x) ∧ (q < 0 ↔ x < 0) ∧ (q = 0 ↔ x = 0)
+
+structure Gain.Valid (g : Gain) (x : ℝ) : Prop where
+  pos : g.pos → 0 < x
+  neg : g.neg → x < 0
+  nz : g.nz → x ≠ 0
+
+theorem samples_sound {xs : List Rat} {x : ℝ} {a : Gain}
+    (sample : Represents xs x) (h : Gain.ofSamples xs = some a) : a.Valid x := by
+  obtain ⟨q,hq,p,n,z⟩ := sample
+  unfold Gain.ofSamples at h
+  split at h
+  · contradiction
+  cases h
+  constructor <;> simp only [List.all_eq_true, decide_eq_true_eq, bne_iff_ne]
+  · exact fun f => p.mp (f q hq)
+  · exact fun f => n.mp (f q hq)
+  · exact fun f e => f q hq (z.mpr e)
+
+theorem Gain.Valid.compose {a b : Gain} {x y : ℝ} (h : a.Valid x) (k : b.Valid y) :
+    (a.compose b).Valid (x * y) := by
+  constructor <;> simp only [Gain.compose, Bool.or_eq_true, Bool.and_eq_true]
+  · rintro (p | p)
+    · exact mul_pos (h.pos p.1) (k.pos p.2)
+    · exact mul_pos_of_neg_of_neg (h.neg p.1) (k.neg p.2)
+  · rintro (p | p)
+    · exact mul_neg_of_pos_of_neg (h.pos p.1) (k.neg p.2)
+    · exact mul_neg_of_neg_of_pos (h.neg p.1) (k.pos p.2)
+  · exact fun p => mul_ne_zero (h.nz p.1) (k.nz p.2)
+
+theorem Gain.Valid.divisor {a : Gain} {x : ℝ} (h : a.Valid x) (ok : a.nz) :
+    x ≠ 0 ∧ a.Valid x⁻¹ :=
+  ⟨h.nz ok, fun p => inv_pos.mpr (h.pos p), fun p => inv_lt_zero.mpr (h.neg p),
+    fun p => inv_ne_zero (h.nz p)⟩
+
+/-- Extended-real boundary: -inf times a strictly positive finite number is
+    -inf. A finite multiplier of unknown sign only preserves hidden zeros. -/
+theorem gain_action_sound {a : Gain} {x : ℝ} (h : a.Valid x) :
+    (a.action true = .kept → 0 < x) ∧
+    (a.action false = .kept → ∀ t : ℝ, t * x = 0 ↔ t = 0) ∧
+    (a.action false = .narrowed → ∀ t : ℝ, t = 0 → t * x = 0) := by
+  refine ⟨?_, ?_, fun _ _ ht => by rw [ht, zero_mul]⟩
+  · simpa [Gain.action] using h.pos
+  · intro ok t
+    have nz : a.nz := by simpa [Gain.action] using ok
+    simp [h.nz nz]
+
+theorem shift_action_sound {xs : List Rat} {x : ℝ} (sample : Represents xs x) :
+    (shiftAction xs false = .kept → ∀ t : ℝ, t + x = t) ∧
+    (shiftAction xs false = .released → 0 + x ≠ 0) := by
+  obtain ⟨q,hq,_,_,z⟩ := sample
+  have ne : xs.isEmpty = false := List.isEmpty_eq_false_iff.mpr (List.ne_nil_of_mem hq)
+  simp only [shiftAction, ne, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
+  split
+  · rename_i h
+    have hx := z.mp (eq_of_beq (List.all_eq_true.mp h q hq))
+    simp [hx]
+  split
+  · rename_i h
+    have hx : x ≠ 0 := fun e => (bne_iff_ne.mp (List.all_eq_true.mp h q hq)) (z.mpr e)
+    simp [hx]
+  simp
+
+/-- A witness in either summand survives if their signs agree. -/
+theorem addition_sound {α : Type} (x y : α → ℝ) {ex ey px py nx ny : Bool}
+    (positive : (px → ∀ k, 0 ≤ x k) ∧ (py → ∀ k, 0 ≤ y k))
+    (negative : (nx → ∀ k, x k ≤ 0) ∧ (ny → ∀ k, y k ≤ 0))
+    (witness : (ex = false → ∃ k, x k ≠ 0) ∧ (ey = false → ∃ k, y k ≠ 0))
+    (h : unionEmpty true true [(ex,px,nx),(ey,py,ny)] = false) : ∃ k, x k + y k ≠ 0 := by
+  simp [unionEmpty] at h
+  have someKey : ∃ k, x k ≠ 0 ∨ y k ≠ 0 := by
+    cases ex
+    · obtain ⟨k,hk⟩ := witness.1 rfl
+      exact ⟨k, Or.inl hk⟩
+    obtain ⟨k,hk⟩ := witness.2 (h.1 rfl)
+    exact ⟨k, Or.inr hk⟩
+  obtain ⟨k,hk⟩ := someKey
+  refine ⟨k, fun cancel => ?_⟩
+  have both : x k = 0 ∧ y k = 0 := by
+    by_cases ok : px = true ∧ py = true
+    · have hx := positive.1 ok.1 k
+      have hy := positive.2 ok.2 k
+      constructor <;> linarith
+    · obtain ⟨a,b⟩ := h.2 (by cases px <;> cases py <;> simp_all)
+      have hx := negative.1 a k
+      have hy := negative.2 b k
+      constructor <;> linarith
+  exact hk.elim (· both.1) (· both.2)
+
+theorem unionEmpty_sound (parts : List (Bool × Bool × Bool)) :
+    (unionEmpty true false parts = false → ∃ p ∈ parts, p.1 = false) ∧
+    (unionEmpty false false parts = false → ∀ p ∈ parts, p.1 = false) := by
+  simp [unionEmpty]
+
+/-- The mask sentinel and its negative; zero times either is invalid. -/
+inductive Score
+  | finite (x : ℝ)
+  | mask
+  | plusInf
+  | invalid
+
+noncomputable def Score.scale (c : ℝ) : Score → Score
+  | .finite x => .finite (x * c)
+  | .mask => if 0 < c then .mask else if c < 0 then .plusInf else .invalid
+  | .plusInf => if 0 < c then .plusInf else if c < 0 then .mask else .invalid
+  | .invalid => .invalid
+
+theorem masked_gain_sound {a : Gain} {c : ℝ} (h : a.Valid c)
+    (ok : a.action true = .kept) (x : Score) :
+    Score.scale c x = .mask ↔ x = .mask := by
+  cases x <;> simp [Score.scale, (gain_action_sound h).1 ok]
+
+theorem masked_product_sound {a b : Gain} {u v : ℝ} (hu : a.Valid u) (hv : b.Valid v)
+    (ok : (a.compose b).action true = .kept) (x : Score) :
+    Score.scale v (Score.scale u x) = .mask ↔ x = .mask := by
+  have pos := (gain_action_sound (hu.compose hv)).1 ok
+  rcases mul_pos_iff.mp pos with ⟨p,q⟩ | ⟨p,q⟩
+  · cases x <;> simp [Score.scale, p, q]
+  · cases x <;> simp [Score.scale, p, q, not_lt.mpr p.le, not_lt.mpr q.le]
+
+theorem union_support {α : Type} (a b : α → ℝ) (k : α) (visible : a k + b k ≠ 0) :
+    a k ≠ 0 ∨ b k ≠ 0 := by
+  by_contra! h
+  simp [h] at visible
 
 end TensorEngine.Core.Scalar

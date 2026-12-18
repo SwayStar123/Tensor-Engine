@@ -28,7 +28,7 @@ from ..graph import Graph, Tensor
 from ..defn import rules as exponents
 from ..defn.mask import Inverted, NOISE_CHANNEL, masked, probability
 from ..defn import pointwise, term
-from .base import (NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, rescaled,
+from .base import (Dependence, Primitive, Sums, rescaled,
                    weights_logits)
 
 Per = Literal["coordinate", "example"]
@@ -44,12 +44,6 @@ class Dropout(Primitive):
     kind = "dropout"
     sums_operands = False
     unit_constant = False
-
-    def entry_floor(self, op, floors):
-        return NONNEGATIVE if floors[0] else None       # a sign-preserving mask: kept entries scale, dropped ones are 0
-
-    def entry_ceiling(self, op, floors, ceilings):
-        return ceilings[0]
 
     rule_set, assumes, _ = exponents.declare(kind, exponents.summary(masked, 1))
     claims = rule_set.claims()
@@ -101,9 +95,6 @@ class Dropout(Primitive):
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})  # m x / q
-
-    def hidden_after(self, op, hidden):
-        return NARROWED if hidden == ZERO else None     # a zero weight stays 0, a dropped one joins it; -inf 0 is NaN
 
     def linear_inputs(self, op):
         return (0,)

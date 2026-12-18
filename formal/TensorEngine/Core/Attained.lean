@@ -16,7 +16,6 @@
 import TensorEngine.Core.CertData
 import TensorEngine.Core.Gradient
 import TensorEngine.Generated.Readings
-import TensorEngine.Rules.Gen
 
 namespace TensorEngine.Core.Cert
 

@@ -140,9 +140,6 @@ class SpatialTransform(Gather, Primitive):
     def rescaling(self, op):
         return rescaled(op, {} if inserts_constant(op.attrs["transform"]) else {0: 1})   # zeros or a crop: linear
 
-    def law(self, op, ins, sweep):
-        return None if inserts_constant(op.attrs["transform"]) else super().law(op, ins, sweep)    # padding constants
-
     def coordinate_scale_input(self, op, dims):
         return 0 if self.rescaling(op).homogeneous else None
 
@@ -165,9 +162,6 @@ class SpatialTransform(Gather, Primitive):
 
     def forward_zero(self, op, z, pz):
         return z[0] and not inserts_constant(op.attrs["transform"])
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
 
     def invariance(self, op, out, copies):
         return [passes(out)]

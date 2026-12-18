@@ -16,9 +16,9 @@ from fractions import Fraction
 from .. import constants
 from ..assumptions import Stated
 from ..init_law import InitLaw
-from .memo import fact
+from .memo import dependent, fact
 from ..exponents import ONE
-from ..errors import FirstStepRefused
+from ..errors import DerivationError, FirstStepRefused
 from ..primitives.base import finite_keys, fresh_use, init_value, unknown_value, weight_std
 from . import contractions, term as t
 
@@ -160,6 +160,8 @@ class Radial:
         from .scalar import machine_epsilon
         if not self.clamp and self.floor.value is machine_epsilon:
             return op.attrs["eps"]
+        if not self.clamp and callable(self.floor.value):
+            raise DerivationError(f"{op.kind} {op.output.name}: a floor set at execution has no static value")
         return self.floor ** 2 if self.clamp else self.eps(None)
 
     def eps(self, ctx):
@@ -221,6 +223,18 @@ class Projection:
     out: tuple
     lookup: bool
     window: bool
+    transposed: bool = False
+
+    def gaussian(self, op):
+        """The Gaussian-law premise covers the executed entries, not a nonlinear image or kept tensor."""
+        return unknown_value(op) == "random draw" and not op.value_mapped and op.param.ball is None
+
+    def whole(self, op):
+        """A complete, position-wise map in storage orientation (not a view, routed subset or stack)."""
+        return (not self.transposed and not self.window and not op.param.group_dims
+                and self.fan == op.param.in_dims and self.out == op.param.out_dims
+                and not any(op.attrs.get(k) for k in ("support", "support_over", "batched", "execution_transpose"))
+                and "embedding" not in op.attrs and "parameter_map" not in op.attrs)
 
     def apply(self, op, x, ctx):
         rms = weight_std(op, ctx) * (1.0 if self.lookup else x.rms * math.sqrt(ctx.numel(self.fan)))
@@ -228,8 +242,7 @@ class Projection:
             return Law(rms, x.gram, coords=self.profiled(op, x.coords, rms))
         rows = {}
         if (self.out and rms and getattr(ctx, "init_law", None) == InitLaw.GAUSSIAN and not self.window
-                and unknown_value(op) == "random draw" and fresh_use(op)
-                and not op.value_mapped and op.param.ball is None):
+                and self.gaussian(op) and fresh_use(op)):
             fixed = self.lookup or self.fan in x.rows and x.rows[self.fan].fixed
             for i in range(len(self.out)):
                 dims = self.out[i:]
@@ -253,7 +266,7 @@ class Projection:
     def limit(self, op, source, out):
         """A lookup or CLT over a growing side of a steady input, not a moment or a transpose correction."""
         from .. import provenance
-        if op.param.name in out.zero | out.pretrained or op.output.name in out.zdot:
+        if not self.gaussian(op) or op.param.name in out.zero | out.pretrained or op.output.name in out.zdot:
             return None
         moment = any(c.op == op.output.name and c.coherent for c in out.contractions)
         steady = source is not None and provenance.grows(self.fan) and not moment
@@ -262,37 +275,57 @@ class Projection:
     def order(self, op, orders, n):
         """A Gaussian projection is an independent Gaussian row times its input norm."""
         from ..claims.core import growing
-        if op.param.zero_init or op.param.tied:
+        if not self.gaussian(op) or op.param.tied or self.window or "support" in op.attrs:
             return None
         count = math.inf if any(growing(d.size) for d in self.fan) else orders.numel(self.fan)
         x = orders.of(op.inputs[0], count)
         return None if x is None else min(n, x)
 
     def channel(self, op, inner):
-        if self.lookup or self.window or "embedding" in op.attrs or unknown_value(op) != "random draw":
+        if self.lookup or self.window or "embedding" in op.attrs or not self.gaussian(op):
             return None
         law = inner()
         return None if law is None else law.through(op, self.fan, self.out)
 
 
-def _projection(op, source, w, summed):
-    slots = {lab: getattr(op.param, side)[k] for lab, (side, k) in zip(w.labels, w.slots) if side != "group_dims"}
-    fan = tuple(d for lab, d in slots.items() if lab in summed)
-    out = tuple(d for lab, d in slots.items() if lab not in summed and lab not in source.labels)
-    return Projection(fan, out, isinstance(source, t.Input) and source.one_hot, isinstance(source, t.Move))
+def _projection(product):
+    from .structure import parameter
+    use = parameter(product)
+    return Projection(*use.fans, use.lookup, isinstance(use.source, t.Move), use.transposed)
 
 
-def matrix(op, definition):
-    out = definition.out
-    while isinstance(out, t.Move) and isinstance(out.ix, t.Radix):
-        out, = out.args
-    match out:
+@dependent
+def matrix(op, y):
+    """A factored contraction reading one complete parameter side, possibly in independent groups."""
+    from .matrix import slots, window
+    p = op.param
+    if p is None or not p.is_matrix or len(op.inputs) != 1:
+        return None
+    match y:
         case t.Co(fn="mul", args=(product, t.Fac())):
-            while isinstance(product, t.Move) and isinstance(product.ix, t.Radix):
+            if isinstance(product, t.Move) and isinstance(product.ix, t.Radix):
                 product, = product.args
-            a, w = product.args
-            return _projection(op, a, w, contractions.summed(product))
-    raise NotImplementedError(f"{op.output.name}: not a projection")
+        case _:
+            return None
+    match product:
+        case t.Ein(args=(a, t.Param(differential=None) as w)) if (
+                w.slots == slots(p.out_dims, p.in_dims, p.group_dims) and len(w.labels) == len(w.slots)):
+            if not all(l.sort == t.FEATURE and l.dim is not None for l in w.labels):
+                return None
+            summed = contractions.summed(product)
+            projection = _projection(product)
+            read = "out_dims" if projection.transposed else "in_dims"
+            side = tuple(l for l, slot in zip(w.labels, w.slots) if slot[0] == read)
+            if (not side or summed != side or not set(side) <= set(a.labels)
+                    or any(l in a.labels for l, (s, _) in zip(w.labels, w.slots) if s not in (read, "group_dims"))
+                    or set(product.labels) != (set(a.labels) | set(w.labels)) - set(side)):
+                return None
+            source, frames = window(a, side[-1])
+            if frames and isinstance(source, t.Move) and isinstance(source.ix, t.Radix):
+                source, = source.args
+            if isinstance(source, t.Input) and source.index == 0:
+                return projection
+    return None
 
 
 @dataclass(frozen=True)
@@ -360,7 +393,7 @@ def _ein(y, op, read, ctx):
     a, b = y.args
     summed = set(contractions.summed(y))
     if isinstance(b, t.Param) and summed <= set(b.labels):
-        return _projection(op, a, b, summed).apply(op, read(a), ctx)
+        return _projection(y).apply(op, read(a), ctx)
     if over_keys(y, a, b) and isinstance(a, t.Input):
         score, mask = row_note(op, a.index, ctx)
         return _average(ctx.seq_len, finite_keys(op, ctx), score, mask, _even(read(b), op))

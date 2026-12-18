@@ -1,7 +1,7 @@
 """Finite-dimensional nondegeneracy facts for attention backward at initialisation."""
 from __future__ import annotations
 
-from .core import PROBABILITY_WEIGHTS, Claim, claim_exports
+from .core import PROBABILITY, PROBABILITY_WEIGHTS, Claim, claim_exports
 
 AREA = "AttnBall"
 LEAN_IMPORTS = (
@@ -179,7 +179,7 @@ GAUSSIAN_MATRIX_FOURTH = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+""" + PROBABILITY + """
   (m d : ℕ) (M : Fin m → Fin d → ℝ) (g : Fin d → Ω → ℝ),
   AdamPositions.StdNoise g →
   ∫ ω, (∑ i, (AdamPositions.lin (M i) g ω) ^ 2) ^ 2
@@ -197,7 +197,7 @@ GAUSSIAN_NORM_MOMENTS = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+""" + PROBABILITY + """
   (d : ℕ) (g : Fin d → Ω → ℝ), AdamPositions.StdNoise g →
   (∫ ω, ∑ i, g i ω ^ 2) = d ∧
   (∫ ω, (∑ i, g i ω ^ 2) ^ 2) = d * (d + 2)
@@ -235,7 +235,7 @@ PALEY_ZYGMUND = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+""" + PROBABILITY + """
   (Y : Ω → ℝ) (theta : ℝ), StronglyMeasurable Y → MemLp Y 2 → (∀ ω, 0 ≤ Y ω) →
   0 < ∫ ω, Y ω → 0 ≤ theta → theta < 1 →
   (1 - theta) ^ 2 * (∫ ω, Y ω) ^ 2 / (∫ ω, Y ω ^ 2) ≤
@@ -253,7 +253,7 @@ GAUSSIAN_NORM_SMALL_BALL = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+""" + PROBABILITY + """
   (d : ℕ) (g : Fin d → Ω → ℝ) (theta : ℝ), AdamPositions.StdNoise g →
   (∀ i, StronglyMeasurable (g i)) → 0 < d → 0 ≤ theta → theta < 1 →
   (1 - theta) ^ 2 * d / (d + 2) ≤
@@ -272,7 +272,7 @@ GAUSSIAN_MATRIX_SMALL_BALL = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+""" + PROBABILITY + """
   (m d : ℕ) (M : Fin m → Fin d → ℝ) (g : Fin d → Ω → ℝ) (theta : ℝ),
   AdamPositions.StdNoise g → (∀ j, StronglyMeasurable (g j)) →
   0 < ∑ i, ∑ j, M i j ^ 2 → 0 ≤ theta → theta < 1 →
@@ -423,7 +423,7 @@ ATTENTION_SPREAD_RADIUS_EVENT = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {Omega : Type*} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
+∀ {Omega : Type*} [MeasureSpace Omega] [hd_probability_space : IsProbabilityMeasure (volume : Measure Omega)]
   (S rho2 : Omega → ℝ) (M mu s alpha R : ℝ),
   StronglyMeasurable S → StronglyMeasurable rho2 → Integrable S → Integrable rho2 →
   (∀ w, 0 ≤ S w) → (∀ w, S w ≤ M) → (∀ w, 0 ≤ rho2 w) →
@@ -484,7 +484,7 @@ ATTENTION_QUERY_BACKWARD_ENERGY = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {Omega : Type*} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
+∀ {Omega : Type*} [MeasureSpace Omega] [hd_probability_space : IsProbabilityMeasure (volume : Measure Omega)]
   (K d : ℕ) (vq vk : NNReal) (eps f sigma gq gk : ℝ) (g : Fin (K + 1) → Omega → ℝ),
   AdamPositions.StdNoise g → (∀ j, Measurable (g j)) → 0 < d → 0 < vq → 0 ≤ eps →
   ENNReal.ofReal (gq ^ 2 * sigma ^ 2 * f ^ 2 *
@@ -512,7 +512,7 @@ ATTENTION_QUERY_BACKWARD_ABS = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {Omega : Type*} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
+∀ {Omega : Type*} [MeasureSpace Omega] [hd_probability_space : IsProbabilityMeasure (volume : Measure Omega)]
   (K d : ℕ) (vq vk : NNReal) (eps f sigma gq gk : ℝ) (g : Fin (K + 1) → Omega → ℝ),
   AdamPositions.StdNoise g → (∀ j, Measurable (g j)) → 0 < d → 0 < vq → 0 ≤ eps →
   ENNReal.ofReal (3 / 32 * |gq| * |sigma * f| *
@@ -541,7 +541,7 @@ ATTENTION_QUERY_BACKWARD_ENERGY_UPPER = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {Omega : Type*} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
+∀ {Omega : Type*} [MeasureSpace Omega] [hd_probability_space : IsProbabilityMeasure (volume : Measure Omega)]
   (K d : ℕ) (vq vk : NNReal) (eps f sigma gq gk : ℝ) (g : Fin (K + 1) → Omega → ℝ),
   AdamPositions.StdNoise g → 3 ≤ d → 0 < vq → 0 ≤ eps →
   ∫⁻ w, ENNReal.ofReal (∑ c, Ops.rmsnormGainVjp eps (fun _ ↦ gq)

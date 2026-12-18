@@ -1,5 +1,6 @@
 """Sum over a detached selection. The VJP holds it fixed; a finite change can also cross its boundary."""
-from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST, RESCALED_ROUTED_UPDATE,
+                           ROUTE_CROSSING, SPREAD_ROUTING, UNSPLIT_ROUTER_UPDATE, Decided, Decision)
 from ..errors import DerivationError
 from ..exponents import ONE
 from ..param_geometry import routed_share
@@ -7,8 +8,8 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, 
                         Need, Not, Or, Saturate, Str, Sub, Sum, SumGains, Times, Under, Var, activation_gain, claim,
                         present, present_, str_eq)
 from . import term
-from .memo import fact
 from .rules import JointCapture, Transfer
+from .memo import fact
 
 
 @fact
@@ -122,11 +123,27 @@ D_SCORES = Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), claim(
 D_VALUES = claim("ROUTE_BACKWARD_VALUES", scale=K, weight=WEIGHT, g=G, top=TOP, over=MEMBERS)
 
 
+def _decided(op, assumptions):
+    from ..primitives.route import (_flips, _rescaled_members, _rescaled_reason, _unsplit, _unsplit_reason,
+                                    spread_decided)
+    spread = (Decided(SPREAD_ROUTING.name, Decision.DERIVED, f"{op.output.name}: fixed members, positive scores "
+                      "selected without a bias"),) if spread_decided(op) else ()
+    if unsplit := _unsplit(op, assumptions):       # refused (`_unsplit_router`): a failure, counted unchecked
+        spread += (Decided(UNSPLIT_ROUTER_UPDATE.name, Decision.FAILED, _unsplit_reason(op, unsplit)),)
+    if rescaled := _rescaled_members(op, assumptions):       # refused (`_rescaled_refused`)
+        spread += (Decided(RESCALED_ROUTED_UPDATE.name, Decision.FAILED, _rescaled_reason(op, rescaled)),)
+    if not _flips(op, assumptions):
+        return spread
+    # the flip term's lower sides: route_flip is unattained (`Claim.unattained`), so no rule reads them
+    unread = f"{op.output.name}: route_flip reads only its upper side (`Claim.unattained`)"
+    return spread + tuple(Decided(s.name, Decision.DERIVED, unread) for s in (ROUTE_CROSSING, EXPERT_CONTRAST))
+
+
 def selected(s, v):
     def pull(g):
         yield from s.pull(D_SCORES)
         yield from v.pull(D_VALUES)
-    return Transfer(FORWARD, DELTA, pull, ranks=s.value.index, joint=JointCapture.KNOWN)
+    return Transfer(FORWARD, DELTA, pull, decided=_decided, ranks=s.value.index, joint=JointCapture.KNOWN)
 
 
 def issues(op, assumptions, parts_):

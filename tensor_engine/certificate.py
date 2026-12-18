@@ -26,7 +26,7 @@ from fractions import Fraction
 from . import core, measurable, overlap, primitives, rules, solve
 from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
-from .defn import reads
+from .defn import reads, term
 from .defn.memo import term_for
 from .defn.scalar import guarded
 from .defn.structure import op_position_moves
@@ -117,8 +117,9 @@ def _law(op, zero_params: frozenset[str]) -> str:
         return "zero"
     if p.pretrained is not None:
         return "undrawn"
-    constant = p.init_law == "const" or p.init_law is None and primitives.of(op).constant_param
-    return "const" if constant else "gaussian" if p.init_law in (None, "normal") else "undrawn"
+    if primitives.of(op).constant_param(op):
+        return "const"
+    return "gaussian" if sign_symmetric_draw(op) else "undrawn"
 
 
 def _loss_law(graph, op) -> tuple[str, str]:
@@ -142,26 +143,24 @@ def _moves(op: Op) -> str:
 
 def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str, str]:
     """The fields of ``op`` the core's forward decisions read (`Core/Dependence.lean`'s `Node`, `Core/Overlap.lean`'s
-    `Data`; `graph_lines` describes them): inputs, output, stream (`-`: none), its term's program (`prog`: the core
-    decides from it whether the output is exactly zero and the input it equals at init, `Core/ScalarInit.lean`; without
-    a term, whether its output is exactly zero), its parameter a sign-symmetric draw (`draw`) or of unknown value
-    (`unk`: `Core/Product.lean`'s trusted flag) and every coordinate it sums over parameter-indexed, its slice facts and
-    its overlap carries."""
+    `Data`; `graph_lines` describes them): inputs and their declared encodings, output, stream (`-`: none), its term's
+    program (`prog`: the core decides from it whether the output is exactly zero, the input it equals at init
+    (`Core/ScalarInit.lean`) and its summed coordinates' input slots (`Core/ScalarSums.lean`); without a term, whether
+    its output is exactly zero), its parameter a sign-symmetric draw (`draw`) or of unknown value (`unk`:
+    `Core/Product.lean`'s trusted flag) and every coordinate it sums over parameter-indexed, its valued term (`vt`: the
+    core derives its slice carries, `Core/SliceParity.lean`; given ``enc``, its labels' sizes `vd`), its joint carries
+    and its overlap carries."""
     stream = graph.stream_of(op.output).name if solve._in_stream(op) else None
-    return {"in": ";".join(token(t.name) for t in op.inputs) or "-", "out": token(op.output.name),
+    return {"in": ";".join(token(t.name) for t in op.inputs) or "-",
+            "enc": ";".join(token(t.encoding) if t.encoding is not None else "_" for t in op.inputs) or "-",
+            "out": token(op.output.name),
             "stream": "-" if stream is None else token(stream),
             **({"prog": token(guarded(op, defn))} if (defn := term_for(primitives.of(op), op)) is not None else
                dict(zero="1" if zero else "0")),
             "draw": "1" if op.param is not None and sign_symmetric_draw(op) else "0",
             "unk": "1" if op.param is not None and unknown_value(op) is not None else "0",
             "psum": "1" if op.param is not None and _param_sums(op) else "0",
-            "odd": ";".join("p" if i == PARAM else str(i) for i in primitives.of(op).odd_slots(op)) or "-",
-            "carry": ";".join(f"{k}.p" if src is None else f"{k}.{src[0]}.{src[1]}"
-                              for k, src in measurable.slice_carries(op)) or "-",
-            "sums": "?" if (sums := rules.summed_slots(op)) is None else
-                    ";".join(",".join(f"{i}.{a}" for i, a in c) for c in sums) or "-",
-            "blocks": ";".join(f"{k}.{b}" for k, b in measurable.slice_blocks(op)) or "-",
-            "regroup": ";".join(map(str, measurable.slice_regroups(op))) or "-",
+            **valued_fields(op, enc),
             "joint": ";".join(f"{k}." + ",".join(f"{i}.{a}" for i, a in srcs)
                               for k, srcs in measurable.joint_carries(op)) or "-",
             "grp": group(op), "mv": _moves(op), **overlap.fields(op, enc)}
@@ -174,13 +173,25 @@ def stream_lines(graph) -> list[str]:
             f"{';'.join(token(op.output.name) for op in block.ops)}" for name, block in blocks(graph).items()]
 
 
-def valued_fields(op: Op, enc: Along) -> dict[str, str]:
-    """``op``'s valued term (`vt`: `reads.valued`'s wire, the term `Core/NetsorTermCompile.lean` compiles, trusted like
-    `law`) and its labels' sizes in wire order (`vd`, `_`: no dim)."""
-    if (defn := term_for(primitives.of(op), op)) is None:
-        return {"vt": "-", "vd": "-"}
-    wire, labels = reads.valued(op, defn)
-    return {"vt": token(wire), "vd": ";".join("_" if lab.dim is None else mono(lab.dim.size, enc) for lab in labels)}
+def _valued(op: Op) -> tuple | None:
+    """``op``'s valued term's wire and labels (`reads.valued`); none without a term or for one with storage labels,
+    which the wire has no sort for."""
+    defn = term_for(primitives.of(op), op)
+    if defn is None or any(lab.sort == term.STORAGE for t in term.walk(defn.out) for lab in t.labels):
+        return None
+    return reads.valued(op, defn)
+
+
+def valued_fields(op: Op, enc: Along | None) -> dict[str, str]:
+    """``op``'s valued term (`vt`: `reads.valued`'s wire, the term `Core/NetsorTermCompile.lean` compiles and
+    `Core/SliceParity.lean` reads its slice carries from, trusted like `law`) and, given ``enc``, its labels' sizes in
+    wire order (`vd`, `_`: no dim)."""
+    valued = _valued(op)
+    fields = {"vt": "-" if valued is None else token(valued[0])}
+    if enc is not None:
+        fields["vd"] = "-" if valued is None else ";".join(
+            "_" if lab.dim is None else mono(lab.dim.size, enc) for lab in valued[1])
+    return fields
 
 
 def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params: frozenset[str],
@@ -199,7 +210,6 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
         factor = "_" if not op.has_factor else "free" if op.factor is None else enc(op.factor)
         reads = rules.operands(op)[len(op.inputs):]
         head = {"reads": ";".join(token(t.name) for t in reads) or "-",
-                "enc": ";".join(token(t.encoding) if t.encoding is not None else "_" for t in op.inputs) or "-",
                 "factor": factor, "budget": enc(solve._own_budget(op, maps)),
                 "unit": "1" if op.output in graph.unit_tensors else "0",
                 "mapped": "1" if op.param is not None and op.param.name in mapped else "0",
@@ -216,7 +226,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                         live="1" if op.output.name in live_uses else "0")),
                 "csum": "1" if op.output.name in inputs else "0",
                 "osum": "1" if op.output.name in own else "0",
-                "law": _law(op, zero_params), **valued_fields(op, enc),
+                "law": _law(op, zero_params),
                 **dict(zip(("lossLaw", "lossDim"), _loss_law(graph, op)))}
         fields = {**head, **op_fields(op, a, enc)}
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))
@@ -251,6 +261,11 @@ class Emitted:
     variables: list
     bound_digest: str
     solution: dict
+
+
+def rebound(e: Emitted, lines: list[str]) -> Emitted:
+    """``e`` with certificate ``lines``, a derivation whose bound lines they are."""
+    return replace(e, text="\n".join(lines), bound_digest=digest([line for line in lines if line.startswith(BOUND)]))
 
 
 @dataclass(frozen=True)

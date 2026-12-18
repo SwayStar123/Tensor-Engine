@@ -36,7 +36,7 @@ from ..assumptions import (ACTIVATION_ALIGNMENT, TRAINED_GAIN_READING, Coherence
 from .. import claims as claim_registry
 from ..capture import Law, averaged
 from ..exponents import ONE, Mono, Scale, is_envelope, mono_max, mono_min
-from ..graph import AVERAGED, DENSE, Dim, Graph, Tensor
+from ..graph import DENSE, Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, const, extent, least
 from ..defn import rules as exponents
@@ -418,7 +418,7 @@ class DeltaRule(Primitive):
         memory = op.attrs["memory" if _short_memory(op) else "span"]
         channel = "decay" in ins and len(ins["decay"].dims) > len(lead)
         out = _expression(slots, op.attrs["erase"], channel, lead, dk, dv, memory, term.position(op.attrs["span"]))
-        return term.Defn(out, lambda xs, w, ctx: _scan(op, xs, ctx))
+        return term.Defn(out, lambda xs, w, ctx: _scan(op, xs, ctx), coherence=op.attrs["memory"])
 
     sums = Sums.DECLARED
 
@@ -522,10 +522,6 @@ class DeltaRule(Primitive):
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(scan_rules.unroll, 0))
     claims = rule_set.claims()
-
-    def coherence_count_dims(self, op):
-        # The moment rule's effective memory remains a premise even when the executed horizon grows like the span.
-        return (Dim(AVERAGED, self.dependence(op).averaged),)
 
     def rescaling(self, op):
         # o = sum_s beta_s (q . Phi k_s) v_s: degree one in q, v, k and beta; the erasure's I - beta k k^T ties k and
