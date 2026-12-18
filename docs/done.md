@@ -3054,3 +3054,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   everywhere, clause (1) skips rows identically zero at init (`Expr.zeroAt`), and `gaugeOf` gives a zero-start vector's
   weight scale (its op's factor). `Prog.trainNoKink` and `Prog.train_pivots` hold without `p.zvecs = []`. mlp2_relu SGD
   now stops at `b_out: trained, not a program parameter` (piece 3, readout bias).
+- O34 zero-start piece 3, the readout bias: a loss-read zero-law bias of the readout (`Valued.addsLeaf`, now
+  requiring an evaluable term and equal root and input labels) is a program parameter (`Prog.rbias`, recorded by
+  `fwdOp` through `Entries.bias`; `ZeroBias` carries the link). Its d draw blocks after the moment block hold it
+  (`Prog.biasAt` = κ_b × block mean, zero at `Prog.start`); the network is the model with its loss shifted by it
+  (`Prog.model`, `Prog.net`, `Prog.logitAt`), its step is -η_b κ_b ℓ′ per entry (`delta_spec`, `Prog.delta_bias`),
+  the trained tape reads it through `Prog.logit` (no new stages), and the abc-gauge keeps it (`Prog.factor`'s d,
+  `Gauge.bias`). `end_to_end`: `gaugeOf`, `lrStar`, `ownerOf`, `effStep`, `Competitor.Stable` and a clause (2) line
+  for it. mlp2_relu SGD's witness holds in full.
