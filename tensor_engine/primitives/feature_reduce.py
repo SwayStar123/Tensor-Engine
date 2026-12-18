@@ -146,17 +146,6 @@ class FeatureReduce(Primitive):
             return kept
         return Tail(SUBGAUSSIAN, kept.along) if independent_along(tails[0], over) else None
 
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        from .. import copies, rules
-
-        grads = rules.backward(op, xs, g, p, factor, a)
-        centered = copies.centered(self, op, xs, grads, p, factor, a, sym)
-        reduced = {dim.name for dim in op.attrs["over"]}
-        for axis in sym.axes[0] - sym.out_axes:
-            if axis in reduced:
-                centered[0][axis] = None
-        return grads, centered
-
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # a sum or a mean
 

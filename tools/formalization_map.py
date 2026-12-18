@@ -1649,6 +1649,7 @@ REGULARITY_TAGS = {         # `hr_<key>`: key -> why every executed op meets it
     "at_least_one_term": "every traced count is at least 1",
 }
 FACT_TAGS = {               # `hf_<key>`: key -> the function deciding it (`module.function`)
+    "nonpositive_share": "core.witness",  # Propagation refuses any ray with a positive built share
     "correlation_at_most_second_moment": "rules._effective_count",     # refuses K_eff < 1, i.e. c > v
 }
 DATA_TYPES = {              # a bundle's type head -> why it restricts nothing about the engine's inputs

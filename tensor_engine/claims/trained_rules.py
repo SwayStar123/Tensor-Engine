@@ -294,7 +294,8 @@ TRAINED_PROPAGATION_GAIN = Claim(
                "of the change relative to the change, or none: nothing is built through W): if the Lean model of "
                "`rules.propagation_gain` returns pg, then pg >= fi/2 on every axis, and, when the share is s, "
                "pg >= fi - fo/2 + s on every axis (it is their componentwise maximum; claims.PROPAGATION_SPLIT's two "
-               "terms); with no built part pg = fi/2 exactly. With the whole change built (share 0: the "
+               "terms); with no built part pg = fi/2 exactly. For s <= 0 as required by the split, pg also dominates "
+               "fi/2 + s, the built part's other operator-norm term. With the whole change built (share 0: the "
                "operator-norm bound, `trained_opnorm_gain`) this is the old 'spectral' value max(fi/2, fi - fo/2), an "
                "upper bound for the action of the init matrix on every input change, for every shape. A share below 0 "
                "(only part of the change is built through W) lowers the coherent term by exactly that share: it is "
@@ -304,8 +305,10 @@ TRAINED_PROPAGATION_GAIN = Claim(
     lean_identity="""∀ (fi fo pg : Rules.Exp) (s : Option Rules.Exp),
   Rules.propagationGain fi fo s = pure pg →
   (∀ x, Rules.Exp.get (Rules.Exp.smul (1 / 2) fi) x ≤ Rules.Exp.get pg x) ∧
-  (∀ t, s = some t → ∀ x, Rules.Exp.get (Rules.Exp.add (Rules.Exp.sub fi (Rules.Exp.smul (1 / 2) fo)) t) x
-    ≤ Rules.Exp.get pg x) ∧
+  (∀ t, s = some t → ∀ x,
+    Rules.Exp.get (Rules.Exp.add (Rules.Exp.sub fi (Rules.Exp.smul (1 / 2) fo)) t) x ≤ Rules.Exp.get pg x ∧
+    (∀ (hf_nonpositive_share : ∀ a, Rules.Exp.get t a ≤ 0),
+      Rules.Exp.get (Rules.Exp.smul (1 / 2) fi) x + Rules.Exp.get t x ≤ Rules.Exp.get pg x)) ∧
   (s = none → pg = Rules.Exp.smul (1 / 2) fi)""",
 )
 

@@ -26,8 +26,7 @@ through the Jacobian they share (claim `step_function_space_coherent`; `use_kern
 spectral transforms `ParamStep.coupling`). The constants read from the claims (area StepConstants, proved in Lean): the sign step's
 sqrt(2/pi) (`step_gaussian_atoms`), the expected gains of Gaussian backward signals (`step_gain_gaussian`), Muon's p^5(1)
 (`step_first_order_gain`), the chi mean of an input norm (`step_norm_mean`), the softmax backward second moment
-(`softmax_backward_second_moment`, a sink row's `sink_softmax_backward_second_moment`), the rank-cap bracket of a Muon
-step (`muon_rank_cap`).
+(`softmax_backward_second_moment`, a sink row's `sink_softmax_backward_second_moment`).
 
 Assumptions (each says where a mismatch with a measurement could come from): (1) coordinates of forward tensors and of
 backward signals are Gaussian with the predicted second moments (the width limit at init; `gp_limit`); (2) the backward
@@ -71,13 +70,12 @@ from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, SU
 from . import init_law, measurable
 from .along import INDEPENDENT, Along, structured
 from .exponents import Mono
-from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .param_geometry import is_lookup_input
 from .use_kernels import (Coherence, Template, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
                           mean_offdiagonal, project)
 from .graph import DENSE, POSITION_INDEX, Tensor
 from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN,
-                     MUON_RANK_CAP, READOUT_COHERENCE, QUINTIC_DIVIDED_DIFFERENCE, STEP_GAUSSIAN_ATOMS,
+                     READOUT_COHERENCE, QUINTIC_DIVIDED_DIFFERENCE, STEP_GAUSSIAN_ATOMS,
                      STEP_NORM_MEAN)
 from .errors import FirstStepRefused
 from .objectives import law as objective_law
@@ -1323,23 +1321,6 @@ def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
                                     lambda t: np.array([ns_derivative(steps, float(x)) for x in t]), normalised=True,
                                     divided_difference=lambda s, t: ns_divided_difference(steps, s, t))
     return StepResponse(gain, math.sqrt(float(np.sum(p ** 2))), shared, template)
-
-
-def muon_rank_cap_range(law: GradientLaw, steps: int = NEWTON_SCHULZ_STEPS,
-                        eps: float = NEWTON_SCHULZ_EPS) -> tuple[float, float]:
-    """The bracket lo sqrt(#{d_j >= delta^2}) <= ||NS(G)||_F <= hi sqrt(rank G) of claim `muon_rank_cap` (any gradient;
-    the lower bound needs its ``steps``, else 0), d_j = (s_j / (||G||_F + eps))^2, ``steps`` and ``eps`` by default
-    `newton_schulz.orthogonalise`'s, on `gradient_spectrum`'s draw. Its ||G||_F is sqrt(`law.grad_f2()`), the executed
-    gradient's norm: the backward is seeded with the mean loss's gradient (`LossRead.ms`, as
-    `torch_model.loss_fn`), so eps is added in its units."""
-    hi, lo, delta = (float(MUON_RANK_CAP.value(k)) for k in ("hi", "lo", "delta"))
-    s, frob = gradient_spectrum(law)
-    if frob <= 0:
-        return 0.0, 0.0
-    d = (s / (frob + eps)) ** 2
-    rank = int(np.sum(s > 1e-12 * s.max()))
-    band = float(np.sum(d >= delta ** 2)) if steps >= MUON_RANK_CAP.value("steps") else 0.0
-    return lo * math.sqrt(band), hi * math.sqrt(rank)
 
 
 def spectral_response(law: GradientLaw, power: float) -> StepResponse:

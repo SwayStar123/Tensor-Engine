@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
+from fractions import Fraction
 from functools import partial
 
 from .assumptions import (PRODUCT_SCALE_COEFFICIENT, RANDOM_BACKWARD_INDEPENDENCE,
                           TRAINED_RANDOM_BACKWARD_INDEPENDENCE, Decided, Decision, GradientScale, Stated)
 from .claims import PER_TOKEN_STEP0_BACKWARD
+from .claims.transpose_bounds import band_eps, per_token_u
 from .errors import DerivationError
 from .exponents import ONE, Mono
 
@@ -187,7 +189,7 @@ def _per_token(graph, ops, training: bool, tokens: int | None) -> tuple[float, f
         return "its tokens per step at the base build are unknown"
     (k, out), (d, inp) = oriented(op, True)
     delta = PER_TOKEN_STEP0_BACKWARD.value("delta")
-    u = math.log(3 * tokens / delta)
+    u = per_token_u(tokens, delta)
     if (why := _outgrown(op, u, out, inp)) is not None:
         return why
     eps = float(PER_TOKEN_STEP0_BACKWARD.evaluate(n_in=d, n_out=k, tokens=tokens, delta=delta))
@@ -213,7 +215,7 @@ def _outgrown(op, u: float, out: Mono, inp: Mono) -> str | None:
         for side, fan in fans:
             if (b := fan.get(axis, 0)) < 0:
                 return f"its {side} shrinks along {axis}"
-            if a > b * u:
+            if a > b * Fraction(u):
                 return (f"its tokens per example grow along {axis} as {axis}^{a}, faster than ln(3Q / delta) = "
                         f"{u:.2f} times its {side}'s exponent {b}: eps grows along it")
     return None
@@ -223,8 +225,7 @@ def _family_eps(u: float, n_in: int, n_out: int) -> float:
     """An upper bound on `PER_TOKEN_STEP0_BACKWARD.evaluate` at every build from the base up while u / n does not
     grow (`_outgrown`): its three deviations with -1/n_in dropped and sqrt((n_in - 1) / n_in) <= 1, each then
     increasing in u / n and in 1 / n_in (the base eps alone does not bound the family: -1/n_in rises toward 0)."""
-    x, y = u / n_in, u / n_out
-    return max(1 / n_in + 2 * math.sqrt(x), 2 * math.sqrt(x) + 2 * x, 2 * math.sqrt(y) + 2 * y)
+    return band_eps(u, n_in, n_out, family=True)
 
 
 def _budget(op, queries: int | str, uses: int | None, per_token) -> Budget:

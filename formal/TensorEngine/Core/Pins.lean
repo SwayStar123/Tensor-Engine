@@ -119,7 +119,8 @@ def Solved.lines (s : Solved) (covered : List String)
   let backward := match s.route with
     | .ok (j, mask) => if (outs mask).isEmpty then refused s.lift.why else s!"{encode (outs mask)} {j}"
     | .error why => refused why
-  let limits := [s!"limit forward {forward}", s!"limit backward {backward}"]
+  let gradient := s!"{encode (outs c.limit.grad)} {Protocol.pctEncode c.limit.gradWhy}"
+  let limits := [s!"limit forward {forward}", s!"limit backward {backward}", s!"limit gradient {gradient}"]
   let rejected := (List.range errs.length).filterMap fun i =>
     (errs.getD i none).map fun why => s!"rejected {i} {Protocol.pctEncode why.text}"
   let steps := s.steps.zipIdx.flatMap fun ((target, error), k) =>
