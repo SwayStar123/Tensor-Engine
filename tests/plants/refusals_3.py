@@ -1120,7 +1120,9 @@ EVALUATE = {
 
 
 # ---- the solver's fixed points and its order's solves -----------------------------------------------------------
-_E1, _E2 = Mono.of(width=1).max(Mono.of(depth=1)), Mono.of(width=2).max(Mono.of(depth=-1))
+# max(width, depth) and max(width^2, depth^-1), times width^-3 depth^-2: incomparable shares, <= 0 on every ray
+_E1 = Mono.of(width=-2, depth=-2).max(Mono.of(width=-3, depth=-1))
+_E2 = Mono.of(width=-1, depth=-2).max(Mono.of(width=-3, depth=-3))
 
 
 def _oscillating():

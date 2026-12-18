@@ -131,7 +131,7 @@ def test_propagation_shares_default_to_the_whole_change_built():
 @pytest.mark.parametrize("share", [Mono.of(width=1), Mono.of(width=-1, depth=1)], ids=["growing", "one_ray"])
 def test_a_built_share_positive_on_some_ray_is_refused(share):
     """claims.PROPAGATION_SPLIT reads the built part's share as at most the change (ς <= 0): a share growing on any ray
-    (here width^1, or depth's ray of width^-1 depth) would read W's gain on it as fan_in^2 (codex-tag-7's probe), so
+    (here width^1, or depth's ray of width^-1 depth) would read W's gain on it as fan_in^2, so
     `Propagation` refuses it, as a use's share or the default; width^-1 passes (above)."""
     with pytest.raises(ValueError, match="positive on some ray"):
         Propagation((("W", share),))

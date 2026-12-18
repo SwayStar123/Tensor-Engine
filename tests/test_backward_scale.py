@@ -407,7 +407,8 @@ def test_the_family_eps_bounds_the_claims_eps_at_every_larger_build(n, tokens, a
         assert envelope[-1] > envelope[0]
     else:
         y = u / n_out
-        assert math.isclose(family, 2 * math.sqrt(y) + 2 * y) and math.isclose(family, envelope[0])
+        assert family >= 2 * math.sqrt(y) + 2 * y and math.isclose(family, 2 * math.sqrt(y) + 2 * y)
+        assert math.isclose(family, envelope[0])
 
 
 def test_the_per_step_count_reads_the_steps_batch():

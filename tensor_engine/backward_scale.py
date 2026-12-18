@@ -6,8 +6,8 @@ constant, each the one place a later result changes."""
 from __future__ import annotations
 
 import math
-from fractions import Fraction
 from dataclasses import dataclass, replace
+from fractions import Fraction
 from functools import partial
 
 from .assumptions import (PRODUCT_SCALE_COEFFICIENT, RANDOM_BACKWARD_INDEPENDENCE,
@@ -203,9 +203,10 @@ def _per_token(graph, ops, training: bool, tokens: int | None) -> tuple[float, f
 
 def _outgrown(op, u: float, out: Mono, inp: Mono) -> str | None:
     """Why ln(3Q / delta) / n does not stay at most its base value u / n0 for each fan n along the family, read from
-    the base build up (None: it does; ``u`` rounded down, so a tie refuses). With Q ~ s^a (tokens per example; the batch is the stated premise) and n ~ s^b
-    per axis, u + sum a_i t_i <= u (1 + sum b_i t_i) <= u e^(sum b_i t_i) for all t >= 0 exactly when every
-    a_i <= b_i u; a shrinking fan (b_i < 0) is refused too (`_family_eps` needs n_in not to shrink)."""
+    the base build up (None: it does; ``u`` rounded down and compared exactly, so a tie refuses). With Q ~ s^a (tokens
+    per example; the batch is the stated premise) and n ~ s^b per axis, u + sum a_i t_i <= u (1 + sum b_i t_i) <=
+    u e^(sum b_i t_i) for all t >= 0 exactly when every a_i <= b_i u; a shrinking fan (b_i < 0) is refused too
+    (`_family_eps` needs n_in not to shrink)."""
     from .param_geometry import sequence_uses
     tokens = dict(sequence_uses(op).powers)
     fans = (("fan-in", dict(inp.powers)), ("fan-out", dict(out.powers)))
@@ -214,7 +215,7 @@ def _outgrown(op, u: float, out: Mono, inp: Mono) -> str | None:
         for side, fan in fans:
             if (b := fan.get(axis, 0)) < 0:
                 return f"its {side} shrinks along {axis}"
-            if a > b * u:
+            if a > b * Fraction(u):
                 return (f"its tokens per example grow along {axis} as {axis}^{a}, faster than ln(3Q / delta) = "
                         f"{u:.2f} times its {side}'s exponent {b}: eps grows along it")
     return None
@@ -222,7 +223,7 @@ def _outgrown(op, u: float, out: Mono, inp: Mono) -> str | None:
 
 def _log_count(tokens: int, delta, a):
     """ln(3Q / delta)'s interval at ``a``'s precision."""
-    return a.ln(Fraction(3 * tokens) / Fraction(delta))
+    return a.ln(3 * Fraction(tokens) / Fraction(delta))
 
 
 def _family_eps(tokens: int, delta, n_in: int, n_out: int) -> float:

@@ -15,6 +15,7 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
+from ..certified import directed
 from .core import Bounds, Claim, claim_exports
 
 AREA = "TransposeBounds"
@@ -305,10 +306,8 @@ def _per_token_eps(_, n_in, n_out, tokens, delta):  # boundary: float — numeri
     """The smallest eps `per_token_step0_backward`'s band certifies at failure probability delta, rounded up
     (`certified.directed`, so the float meets the three hypotheses exactly): u = ln(3 Q / delta), the largest of the
     three Laurent-Massart deviations over n_in (chi^2_{n_in - 1} both sides) and n_out."""
-    from ..certified import directed
-
     def eps(a):
-        u = a.ln(Fraction(3 * tokens) / Fraction(delta))
+        u = a.ln(3 * Fraction(tokens) / Fraction(delta))
         root = a.mul(a.value(Fraction(2)), a.sqrt(a.mul(a.value(Fraction(n_in - 1)), u)))
         y = a.div(u, a.value(Fraction(n_out)))
         terms = (a.div(a.add(root, a.value(Fraction(1))), a.value(Fraction(n_in))),
