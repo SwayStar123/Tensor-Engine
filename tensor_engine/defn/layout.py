@@ -32,7 +32,7 @@ def output_layout(op, defn):
         layout = _move(op, defn)
         if layout is not None:
             return layout
-    if not layouts or layouts[0] is None:
+    if not layouts or source_layout(op) is None:
         return None
     return _contract(op, defn) if len(layouts) == 1 else _block_layout(op, defn.out)
 
@@ -60,7 +60,7 @@ def _block_layout(op, out):
 def _contract(op, defn: term.Defn):
     """Carry one input's physical axes through a contraction, replacing features by their output dims."""
     x, = op.inputs
-    layout = x.physical_layout
+    layout = source_layout(op)
     if layout is None:
         return None
     nodes = term.walk(defn.out)
