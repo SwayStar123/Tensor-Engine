@@ -71,6 +71,11 @@ class Propagation:
     def __post_init__(self):
         # one entry per use (the last given wins), in name order: equal assumptions compare equal
         object.__setattr__(self, "shares", tuple(sorted(dict(self.shares).items(), key=lambda item: item[0])))
+        for use, share in (*self.shares, ("the default", self.default)):
+            # claims.PROPAGATION_SPLIT's hypothesis ς <= 0: a built part is at most the whole change, on every ray
+            if share is not None and not share.le(ONE):
+                raise ValueError(f"Propagation: {use}'s share {share} is positive on some ray; the built part of a "
+                                 "change is at most the change (share <= 0)")
 
     def share(self, use: str) -> Mono | Envelope | None:
         return dict(self.shares).get(use, self.default)
