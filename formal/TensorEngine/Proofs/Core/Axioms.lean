@@ -44,6 +44,7 @@ namespace TensorEngine.Core
 #print axioms InitMoment.apart_sound
 #print axioms InitMoment.normRead_sound
 #print axioms InitMoment.coupling_sound
+#print axioms InitMoment.combine_sound
 #print axioms ParamUse.coverage
 #print axioms ParamUse.orientation
 #print axioms ParamUse.outer

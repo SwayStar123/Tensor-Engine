@@ -62,15 +62,8 @@ def order(y, op, orders, n):
 
 def _symmetric(x):
     """A fresh sign-symmetric parameter enters linearly, so its output is sign-symmetric."""
-    from ..primitives import of
-    if x is None or x.param is None or not sign_symmetric_draw(x) or not fresh_use(x):
-        return False
-    from ..primitives.base import term_for
-    definition = term_for(of(x), x)
-    match definition.out:
-        case t.Co(fn="mul", args=(t.Ein(args=(t.Input() | t.Move(), t.Param())), t.Fac())):
-            return True
-    return False
+    from .init import dense
+    return dense(x) is not None and sign_symmetric_draw(x) and fresh_use(x)
 
 
 def base_value(y, op, bases, floored):

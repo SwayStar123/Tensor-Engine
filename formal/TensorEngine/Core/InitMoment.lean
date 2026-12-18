@@ -48,10 +48,31 @@ def coupling (features fixed grows centred : Bool) : Coupling :=
   else if fixed then if centred then .centre else .scale
   else if grows then .cancel else .carry
 
+inductive Level where
+  | unknown | positive | certain
+
+/-- Without conditional probabilities two positive-probability events can be disjoint. -/
+def combine (conditional : Bool) : Level → Level → Level
+  | .unknown, _ | _, .unknown => .unknown
+  | .certain, x | x, .certain => x
+  | .positive, .positive => if conditional then .positive else .unknown
+
 open Protocol in
 def run : Parser String := do
   let bit := fun b : Bool => if b then "1" else "0"
   let result ← match ← token with
+    | "events" => do
+      let conditional ← flag
+      let levels ← repeatP (do
+        match ← token with
+        | "_" => pure Level.unknown
+        | "+" => pure Level.positive
+        | "1" => pure Level.certain
+        | t => throw s!"unknown floor {t}") (← nat)
+      pure <| match levels.foldl (combine conditional) .certain with
+      | .unknown => "_"
+      | .positive => "+"
+      | .certain => "1"
     | "write" => do
       pure <| match retain (← flag) (← flag) (← flag) (← flag) with
       | .unknown => "_"

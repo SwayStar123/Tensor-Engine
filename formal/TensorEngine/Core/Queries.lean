@@ -69,7 +69,7 @@ def proved : List (String × List String) :=
    ("ties", ["TensorEngine.Core.Ties.tie_invariant", "TensorEngine.Core.Ties.tied_trajectory"]),
    ("init.moment", ["TensorEngine.Core.InitMoment.retain_sound", "TensorEngine.Core.InitMoment.projected_sound",
      "TensorEngine.Core.InitMoment.apart_sound", "TensorEngine.Core.InitMoment.normRead_sound",
-     "TensorEngine.Core.InitMoment.coupling_sound"]),
+     "TensorEngine.Core.InitMoment.coupling_sound", "TensorEngine.Core.InitMoment.combine_sound"]),
    ("param.support", ["TensorEngine.Core.ParamUse.coverage", "TensorEngine.Core.ParamUse.orientation",
      "TensorEngine.Core.ParamUse.outer"]),
    ("structure", ["TensorEngine.Core.Structure.Desc.decide_sound", "TensorEngine.Core.Structure.Spec.deterministic"]),

@@ -60,4 +60,24 @@ theorem coupling_sound (features fixed grows centred : Bool) :
       if centred then .centre else .scale) := by
   cases features <;> cases fixed <;> cases grows <;> cases centred <;> simp [coupling]
 
+/-- Lower bounds on the limiting probability of a row floor. -/
+def Holds : Level → ℝ → Prop
+  | .unknown, _ => True
+  | .positive, p => 0 < p
+  | .certain, p => 1 ≤ p
+
+/-- Each fold step preserves the lower probability guarantee, under the chain rule
+    for conditional readings or the union bound on the two failures otherwise. -/
+theorem combine_sound {a b : Level} {p q r : ℝ} {conditional : Bool}
+    (ha : Holds a p) (hb : Holds b q) (h : (if conditional then p * q else p + q - 1) ≤ r) :
+    Holds (combine conditional a b) r := by
+  cases conditional <;> cases a <;> cases b <;> simp [Holds, combine] at *
+  · grind
+  · grind
+  · grind
+  · exact (mul_pos ha hb).trans_le h
+  · exact (mul_pos ha (lt_of_lt_of_le zero_lt_one hb)).trans_le h
+  · exact (mul_pos (lt_of_lt_of_le zero_lt_one ha) hb).trans_le h
+  · exact (one_le_mul_of_one_le_of_one_le ha hb).trans h
+
 end TensorEngine.Core.InitMoment

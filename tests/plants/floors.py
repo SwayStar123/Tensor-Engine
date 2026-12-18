@@ -31,9 +31,6 @@ from tests.plants import Plant, guards
 NOT_CHECKS = {
     "tensor_engine.measurable:weakest": "the weakest of row-floor level labels",
     "tensor_engine.measurable:jointly": "the joint level of row-floor level labels",
-    "tensor_engine.primitives.base:InitRows.init_rows": "unplantable, found by its annotation only: the default always "
-                                                        "raises NotImplementedError (a primitive without a row rule), "
-                                                        "so no clean case returns",
 }
 NONE = {"fired": lambda level: level is None, "silent": lambda level: level is not None}   # None: no floor derived
 

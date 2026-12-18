@@ -11,8 +11,8 @@ from ..netsor import Combine, Outside
 from ..defn import rules as exponents
 from ..index_maps import position_map
 from ..defn import bounds, pointwise, term
-from .base import (KEYS, NONNEGATIVE, POSITION, POSITIVE, BaseValue,
-                   Dependence, InitRows, Primitive, RowMultiple, Sums, fixed_alike,
+from .base import (KEYS, NONNEGATIVE, POSITION, POSITIVE,
+                   Dependence, Primitive, RowMultiple, Sums, fixed_alike,
                    loaded_table_tail, passes, rescaled)
 from .offset import _constant, fixed_table
 
@@ -23,7 +23,7 @@ def _expression(x, table=None, divide=False):
     return term.co("mul", x, term.Fac())
 
 
-class Scale(BaseValue, InitRows, RowMultiple, Primitive):
+class Scale(RowMultiple, Primitive):
     kind = "scale"
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(exponents.fixed, 1))
     claims = rule_set.claims()
@@ -83,12 +83,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     def row_multiple(self, op, over):
         # one nonzero multiplier for every entry (no table)
         return set(op.attrs) <= {"factor", "free_axes", "base_factor"} and bounds.known_scale(op)
-
-    def init_rows(self, op, over, rows):
-        return rows.of(op.inputs[0], over) if self.row_multiple(op, over) else None
-
-    def base_value(self, op, bases, graph):
-        return bases[0] if self.row_multiple(op, ()) else None      # its input's, times its `base_factor`
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # times (or over) fixed values

@@ -4,10 +4,10 @@ from __future__ import annotations
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (init_gain, PARAM, POSITION, SUBGAUSSIAN, BaseValue, Dependence,
+from .base import (init_gain, PARAM, POSITION, SUBGAUSSIAN, Dependence,
                    Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, mapped_parameter,
                    param_along, passes, refuse_unknown_gain, rescaled,
-                   sign_symmetric_draw, unit_start, unknown_value)
+                   sign_symmetric_draw)
 
 
 def aligned(op, w):
@@ -27,7 +27,7 @@ def _expression(a, w):
     return term.co("mul", a, w)
 
 
-class Gain(BaseValue, Primitive):
+class Gain(Primitive):
     kind = "gain"
     rule_set, assumes, _ = exponents.declare(kind, exponents.summary(exponents.diagonal, 1))
     claims = rule_set.claims()
@@ -79,13 +79,6 @@ class Gain(BaseValue, Primitive):
         if sign_symmetric_draw(op):
             return Tail(SUBGAUSSIAN, param_along(op, op.param.shape)) if bounded(tails[0]) else None
         return derived_scale_tail(tails[0])
-
-    def base_value(self, op, bases, graph):
-        """Its input's at a unit start; a drawn gain varies along its own dims, so no mean over them is kept."""
-        if not unit_start(op) or bases[0] is None:
-            return None
-        drawn = unknown_value(op) is not None
-        return bases[0]._replace(mean_over=bases[0].mean_over - set(op.param.out_dims)) if drawn else bases[0]
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, PARAM: 1})  # x * w

@@ -24,9 +24,9 @@ from ..defn.matrix import (
     DELTA, DENSE_POSITIONS as DENSE_POSITIONS, FAN_IN, FAN_OUT, FORWARD, GAINS as GAINS, OWN_GAINS as OWN_GAINS,
     PARAM_ACTIVATION, POSITIONS as POSITIONS, PREFIX as PREFIX, READS_M as READS_M, SPLIT_DELTA as SPLIT_DELTA,
     _USED_FAN_IN as _USED_FAN_IN)
-from .base import (EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
-                   InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
-                   fresh_use, gradient_formed, linked_slots, normalised_over, param_along, passes, rescaled,
+from .base import (MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Dependence,
+                   Primitive, Sums, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
+                   gradient_formed, linked_slots, normalised_over, param_along, passes, rescaled,
                    sign_symmetric_draw, stored_std, unknown_value, use_positions, weight_gradient, weight_std)
 from .base import forward_accumulation
 from .route import support_stated
@@ -257,39 +257,6 @@ class MatrixUse(Primitive):
         # a random matrix on its input, its rows independent of it (a moment of its input: `init_parity`)
         return Dependence()
 
-    def lineage(self, op, ins, sweep):
-        # a use's output is a source named by its parameter (tied uses share it; a zero-init one is the source its
-        # updates build), two uses of a random one one unless `provenance.distinct_uses`. Each entry also reads its
-        # input's norm (E[(w.x)^2 (w'.x)^2] carries E|x|^4): over a fixed summed side all of it, unless one-hot; over a
-        # growing one (a law-of-large-numbers mean square) only the norms the input reads (`lineage.normed`). After the
-        # other orientation it also reads, coordinate by coordinate, the vectors fed to that (W W^T y carries y: the
-        # Z-dot term of a matrix whose sides grow, an O(fixed side / n)^1/2 correlation at a fixed side). An output
-        # axis that is its input's and not the weight's (`axis_links`) reads the same weight entries at every index:
-        # copies along it, read as distinct only where the input's entries along it are uncorrelated
-        # (`provenance.correlated`) and the summed side h grows at least as fast as its count C (W x_c, W x_c' correlate
-        # at an h^-1/2 share, which a product's C^2 pairs lift above its C diagonal terms unless C <= h)
-        p, other, t = op.param, (op.param.name, not op.attrs.get("transpose")), op.inputs[0]
-        links = [{end[0]: end[-1] for end in link} for link in self.axis_links(op)]
-        carried = {link["out"]: link["in"] for link in links if "out" in link and "param" not in link}
-        x = provenance.without_sources(sweep.out.parity[t.name], sweep.out.pretrained)
-        summed = provenance.summed_parity(x, sweep.out)
-
-        def correlated(axis):
-            (shared,) = provenance.repeated_axes(sweep.out.lineage[t.name], t, (axis,))
-            return provenance.correlated(t, summed, shared, sweep.out)
-        side = total_size(summed_side(op))
-        along = tuple(k for k in range(len(op.output.dims)) if k not in carried
-                      or total_size((op.output.dims[k],)).le(side) and not correlated(carried[k]))
-        grows = provenance.grows(summed_side(op))
-        via = frozenset(x.items()) if grows and p.name not in sweep.out.pretrained else None
-        read = [lineage.source(p.name, op.output.dims, via, along)]
-        # `lineage.norms`: the pieces the input reads only through a fixed-size input's norm (`Coupling.NORMED`)
-        if not selects_rows(op):                # its input's norm (over a growing side, only what that already reads)
-            read.append(lineage.normed(lineage.norms(ins[0]) if grows else ins[0], op.output.dims))
-        if other in sweep.out.transposes[op.inputs[0].name]:
-            read += [lineage.onto(sweep.out.lineage[t.name], t.dims, op.output.dims) for t in sweep.fed[other]]
-        return lineage.merged(read)
-
     def law(self, op, ins, sweep):
         # Gaussian: a random matrix's product over a growing side of a steady input (one variance at every position: no
         # position mixture, no fixed-size input's norm), not through its own transpose (the Z-dot term), and not a
@@ -453,7 +420,7 @@ class MatrixUse(Primitive):
         return model.tape.scale(_product(op, model, xs[0], layer, name, f), f, name)
 
 
-class Linear(BaseValue, InitRows, MatrixUse):
+class Linear(MatrixUse):
     kind = "linear"
     assumes = ()
     sums_operands = False
@@ -564,44 +531,6 @@ class Linear(BaseValue, InitRows, MatrixUse):
         side = summed_side(op)
         return MatMul(op.param.name, weight_std(op, ctx) * ctx.factor(op), ctx.numel(side), side, op.param.out_dims)
 
-    def init_rows(self, op, over, rows):
-        """A random draw W its input x is independent of, each entry of the row reading its own slice of W along every
-        dim of ``over``: given x the row's entries are independent, of one variance proportional to |x|^2 over the
-        summed side and of bounded kurtosis (`init_law.ENTRY_KURTOSIS`; an orthogonal draw's are a sphere's), so their
-        mean square is at least half that variance with probability -> 1 as ``over`` grows (Chebyshev) and with a
-        positive one at any size (Paley-Zygmund). |x|^2 is 1 for a lookup of a table with no padding row, else x's
-        own row floor."""
-        facts, y = rows.facts, op.output
-        if not measurable.independent_of_weight(facts, op) or any(
-                op.param.name not in facts.sliced_along(y, k, spread=True)
-                for k in range(len(y.dims) - len(over), len(y.dims))):
-            return None
-        if selects_rows(op):
-            read = None if op.attrs.get("embedding", {}).get("padding_idx") is not None else measurable.EVERY
-        else:
-            read = rows.of(op.inputs[0], summed_side(op))
-        concentrates = measurable.EVERY if provenance.count_grows(total_size(over)) else measurable.SOME
-        return measurable.weakest(read, concentrates)
-
-    def base_value(self, op, bases, graph):
-        """Its input's, a selected column's 1 (`base_gain`): a fresh use (`fresh_use`) of a zero-mean draw at its base
-        gain, summed without a kernel's padded edges; centred and uncorrelated over its output dims (independent
-        zero-mean rows); not through a value-changing map (`Op.value_mapped`). A tied use reads entries drawn at its
-        initialising use's gain (`Param.init_use`): under a unit gauge its multiplier restores its own, else the ratio
-        of the two scales it, so only an equal one is gauge-free (otherwise None, as for a convolutional one's)."""
-        fresh = (sign_symmetric_draw(op) and fresh_use(op) and op.attrs.get("kernel") is None
-                 and not op.value_mapped)
-        found = Base(1.0, EXACT) if selects_rows(op) else bases[0]
-        init = op.param.init_use or op
-        plain = init.kind == op.kind and init.attrs.get("kernel") is None and not init.value_mapped
-        drawn = init is op or plain and _same_gain(init, op)
-        if not (fresh and drawn) or found is None:
-            return None
-        # a copy axis it passes through, mapped alike (mean_k W x_k = W mean_k x_k): not its parameter's own dims, whose
-        # rows are independent draws
-        kept = found.mean_over & set(op.output.dims) - set(op.param.shape)
-        return found._replace(centred=frozenset(fan_dims(op)[1]), mean_over=kept)
-
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..init_law import InitLaw
@@ -707,20 +636,6 @@ class Linear(BaseValue, InitRows, MatrixUse):
             raise UnsupportedFirstStepError(self.kind, op, "a gradient profile (`Stat.profile`) that differs between the "
                                                            "uncontracted coordinates the weight's gradient sums")
         return per_copy[0]
-
-
-def _gain(op) -> float | None:
-    """`Linear.base_gain` from its dims' declared base sizes (None: one not declared)."""
-    sizes = [d.base_size for d in summed_side(op)]
-    return 1.0 if selects_rows(op) else None if None in sizes else math.prod(sizes) ** -0.5
-
-
-def _same_gain(a, b) -> bool:
-    """Whether two uses of one weight read it at one base gain: summed alike over the same dims (whatever their base
-    sizes), or at equal declared gains."""
-    same = sorted(d.name for d in summed_side(a)) == sorted(d.name for d in summed_side(b))
-    gain = _gain(a)
-    return selects_rows(a) == selects_rows(b) and same or gain is not None and gain == _gain(b)
 
 
 def selects_rows(op) -> bool:
