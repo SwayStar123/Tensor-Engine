@@ -1,8 +1,6 @@
 """scale: x times a constant ``factor`` (fixed, or None: a free multiplier the engine derives)."""
 from __future__ import annotations
 
-import math
-
 from ..errors import LimitRefusal
 from ..exponents import Mono
 from ..graph import Graph, Tensor
