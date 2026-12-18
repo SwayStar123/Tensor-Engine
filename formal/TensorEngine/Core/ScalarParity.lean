@@ -29,9 +29,6 @@ def fnParity (f : String) (x : Parity) : Option Parity :=
   | "sign" => parityOps.sign x
   | _ => none
 
-/-- Any function of operands even in the slot is even in it. -/
-def mapParity (ps : List Parity) : Parity := if ps.all (·.isEven) then .even else .unknown
-
 /-- Reductions of one entry, which return it. -/
 def entryReds : List String := ["sum", "mean", "max", "min", "prod"]
 
@@ -51,11 +48,11 @@ def parityOf (arity s : Nat) (st : Array Parity) (n : Node) : Parity :=
   | .co "mul" | .sharedMul => parityOps.mul x y
   | .co "div" => if y == .zero then .unknown else if x == .zero then .even else x.mul y
   | .co "where" => if x.isEven then y.add (get (n.args.getD 2 st.size)) else .unknown
-  | .co f => (if a.length == 1 then fnParity f x else none).getD (mapParity a)
+  | .co f => (if a.length == 1 then fnParity f x else none).getD (Parity.map a)
   | .red how _ _ singleton _ _ =>
-    if how == "sum" || how == "mean" || (singleton && entryReds.contains how) then x else mapParity [x]
+    if how == "sum" || how == "mean" || (singleton && entryReds.contains how) then x else Parity.map [x]
   | .ein => a.foldl Parity.mul .even
-  | .sel _ | .partialSel _ | .clamp _ => mapParity [x]
+  | .sel _ | .partialSel _ | .clamp _ => Parity.map [x]
   | .copy | .radix | .patch | .stop => x
   | .cat => (a.drop 1).foldl Parity.add x
   | .fold => if x == y then x else .unknown
