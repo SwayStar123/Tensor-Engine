@@ -95,29 +95,19 @@ def Prog.gradMarked (p : Prog) (g : GOp) : Bool :=
   | none => false
 
 /-- Whether pass `pass`'s init row of op `g` is read through the master theorem: forward, a homogeneous G-var below the
-    forward pass's end; backward, `bwdMarked`. -/
+    forward pass's end; backward, `bwdMarked`; gradient, `gradMarked`. -/
 def Prog.marked (p : Prog) : Pass → GOp → Bool
   | .forward, g =>
     match p.rows.find? fun r => r.tensor == g.out && !r.backward with
     | some ⟨_, _, .g j⟩ => decide (j < p.forward) && p.homog j
     | _ => false
   | .backward, g => p.bwdMarked g
+  | .gradient, g => p.gradMarked g
   | .change, _ => false
 
 /-- Per op, whether pass `pass` reads it through the master theorem; none outside the unshared, kink-free class. -/
 def Prog.limitOps (p : Prog) (c : Cert) (pass : Pass) : List Bool :=
   if p.unshared && p.atInit.kinkFree then c.ops.map (p.atInit.marked pass) else List.replicate c.ops.length false
-
-/-- Per op, whether its parameter's init gradient is read through the master theorem (`gradMarked`); none outside the
-    unshared, kink-free class. -/
-def Prog.gradOps (p : Prog) (c : Cert) : List Bool :=
-  if p.unshared && p.atInit.kinkFree then c.ops.map p.atInit.gradMarked else List.replicate c.ops.length false
-
-/-- The marks of `Prog.gradOps`; none where `c` does not compile. -/
-def gradOps (c : Cert) : List Bool :=
-  match compile c with
-  | .ok p => p.gradOps c
-  | .error _ => List.replicate c.ops.length false
 
 /-- The marks of `Prog.limitOps`; none where `c` does not compile. -/
 def limitOps (c : Cert) (pass : Pass) : List Bool :=
@@ -143,8 +133,8 @@ def bwdRefusal : String :=
     "seed is correlated with the readout)"
 
 /-- The forward mask over the compiled `r` (a row at an op shown independent is not read through the master theorem: the
-    core shows its premises) and, when empty, its reason; beside it the gradient mask (`gradOps`), which no row reads
-    until its lift across the LP's feasible set is proved (`bwdRefusal`'s gap), and why. -/
+    core shows its premises) and, when empty, its reason; beside it the gradient mask, which no row reads until its lift
+    across the LP's feasible set is proved (`bwdRefusal`'s gap), and why. -/
 def limitOf (c : Cert) (r : Except Refusal Prog) : Limit :=
   match r with
   | .error e => { why := e, gradWhy := e }
@@ -152,7 +142,7 @@ def limitOf (c : Cert) (r : Except Refusal Prog) : Limit :=
     if p.unshared && p.atInit.kinkFree then
       let marks := p.limitOps c .forward
       let mask := (List.range c.ops.length).map fun i => marks.getD i false && !c.indep.getD i false
-      let grad := p.gradOps c
+      let grad := p.limitOps c .gradient
       { mask, why := if mask.any id then "" else "no op's init forward row is read through the master theorem",
         grad, gradWhy := if grad.any id then bwdRefusal
           else "no parameter's init gradient is read through the master theorem" }

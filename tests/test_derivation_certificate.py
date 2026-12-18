@@ -846,7 +846,7 @@ def test_the_core_compiles_past_a_norm(kind):
 @pytest.mark.parametrize("name, gradient", [("mlp2_relu", ("W_in", "b_in", "W_h1", "b_h1")), ("mlp3_tanh_nobias", ())])
 def test_the_core_refuses_any_backward_row_until_its_lift_is_proved(name, gradient):
     """No op's init backward call is read through the master theorem (`bwdRefusal`): some read keeps `backward`. The
-    gradient route marks the parameters of a relu chain (`gradOps`), not a tanh one's, and no row reads it yet."""
+    gradient route (`limitOps .gradient`) marks the parameters of a relu chain, not a tanh one's; no row reads it."""
     backward = assumptions.RANDOM_BACKWARD_INDEPENDENCE.name
     unproved = "lift across the LP's feasible set is unproved"
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS[name](), ADAM))

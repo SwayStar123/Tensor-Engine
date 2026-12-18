@@ -1,5 +1,5 @@
 /- The master theorem at an init gradient row read through it (`Core/NetsorLimit.lean`): a marked op's backward-call
-   row (`limitOps .backward`) or a marked parameter's gradient (`gradOps`), both `Prog.HomGrad`. -/
+   row (`limitOps .backward`) or a marked parameter's gradient (`limitOps .gradient`), both `Prog.HomGrad`. -/
 import TensorEngine.Proofs.Core.NetsorReadout
 import TensorEngine.Proofs.Core.NetsorTrainGauge
 
@@ -311,17 +311,12 @@ theorem bwdLimitOps_row {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
       p.rows.find? (fun r => r.tensor == t && r.backward) = some r ∧
       ((∃ j, r.expr.init p.zeroVec = .g j ∧ p.atInit.bwdHom j = true) ∨
         ∃ k, r.expr.init p.zeroVec = .mul (.c k) .seed ∧ k < p.params.length) := by
-  have hrow : (limitOps c .backward)[i]? = some true := hi
-  simp only [limitOps, Prog.limitOps, hc] at hrow
-  split_ifs at hrow with hup
-  · simp only [Bool.and_eq_true] at hup
-    simp only [List.getElem?_map, Option.map_eq_some_iff, Prog.marked] at hrow
-    obtain ⟨g, hg, hm⟩ := hrow
-    obtain ⟨hh, hro, t, r', hins, hfind, hr⟩ := Prog.bwdMarked_row hm
-    obtain ⟨r, hfind, he⟩ := p.atInit_find (fun _ => rfl) hfind
-    rw [he] at hr
-    exact ⟨hup.1, hup.2, hh, hro, g, t, r, hg, hins, hfind, by simpa using hr⟩
-  · simp [List.getElem?_replicate] at hrow
+  obtain ⟨hU, hK, g, hg, hm⟩ := limitOps_marked hc hi
+  simp only [Prog.marked] at hm
+  obtain ⟨hh, hro, t, r', hins, hfind, hr⟩ := Prog.bwdMarked_row hm
+  obtain ⟨r, hfind, he⟩ := p.atInit_find (fun _ => rfl) hfind
+  rw [he] at hr
+  exact ⟨hU, hK, hh, hro, g, t, r, hg, hins, hfind, by simpa using hr⟩
 
 /-- The compiled value of a tensor's gradient is its row's map, at the first gradient row for it. -/
 theorem Prog.val_backward {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (t : String) (x : Fin n) {r : Row}
@@ -407,8 +402,9 @@ theorem Prog.HomGrad.cv {c : Cert} {t : String} {r : Row} (hc : compile c = .ok 
     have hpos := Prog.cot_pos env hs le_rfl hok (Prog.homRow_iff.1 h.row).1 (Expr.zfree_init _ _) one_ne_zero
     refine lt_of_lt_of_eq hpos (integral_congr_ae (ae_of_all _ fun ξ => ?_))
     have hB : (p.lower μ.dOut (r.expr.init p.zeroVec)).Below μ.dOut 1 (p.denote p.zeroVec μ).K :=
-      Prog.lower_below p μ (fun j hj => by simp only [Prog.gStage]; split_ifs <;> omega) (by omega)
-        (fun _ => hs) _ ((env.good.rows r hr).init p.zeroVec)
+      Prog.lower_below p μ (fun j hj => by
+          simp only [Prog.gStage]
+          split_ifs <;> omega) (by omega) (fun _ => hs) _ ((env.good.rows r hr).init p.zeroVec)
     have hm := Term.eval_congr (μ := μ) (a := (p.denote p.zeroVec μ).K)
       (m := coord fun c : Fin (p.denote p.zeroVec μ).K =>
         pg ((p.denote p.zeroVec μ).star (p.denote p.zeroVec μ).K) 4 c c)

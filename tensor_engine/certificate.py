@@ -277,12 +277,12 @@ class Report:
     pins, claims, premises and whether every replay stays in the proved fragment (`Expr.substFrag`); certified pins
     give their justification; ``bounds``: each upper bound's verdict. ``covered``: the tensors shown covered by the
     non-laziness desideratum. ``indep``:
-    the outputs of uses shown forward independent. ``limit``: per pass (``forward``, ``backward``), the outputs whose
-    init forward rows the core reads through the master theorem, or whose backward edges' random backward independence
-    the reads relabel after the solve (`Core/NetsorLimit.lean`, `relabel`); for the backward pass the index of the
-    route's bound, certified in the strict check (a read relabels only if it holds the bound's pins fixed); for
-    ``gradient``, the outputs of the ops whose parameter's init gradient the core reads through the master theorem
-    (`gradOps`; no row reads it yet, and the reason says why); and why none is, when none is."""
+    the outputs of uses shown forward independent. ``limit``: per pass (``forward``, ``backward``, ``gradient``), the
+    outputs whose init forward rows the core reads through the master theorem, whose backward edges' random backward
+    independence the reads relabel after the solve (`Core/NetsorLimit.lean`, `relabel`), or whose op's parameter's init
+    gradient it reads (no row reads that yet, and the reason says why); for the backward pass the index of the route's
+    bound, certified in the strict check (a read relabels only if it holds the bound's pins fixed); and why none is,
+    when none is."""
     accepted: frozenset
     rows: tuple[int, int] | None
     assume: str

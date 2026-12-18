@@ -322,10 +322,10 @@ def BwdLift (p : Prog) (μ : Model) {I : (ℕ → ℝ≥0∞) → Prop} (κ' η'
         (∑ x, p.val p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor μ.dOut (τ n)) W) t true x ^ 2) /
           (n * (r.expr.init p.zeroVec).facK (e n) (p.atInit.gainK (e n)) ^ 2)) L
 
-/-- **The backward lift.** At a `HomGrad` row, the rescaled model's backward row is `F n` times the seed-weighted sum of the
-    unit-seed rows at `μ` (`Prog.val_gainK`, `Prog.val_seed_linear`; the readout multiplier sits in the seeds' rows, so
-    the loss gradient `s_n` enters once). If `s_n` converges to a nonzero `sinf`, its mean square over `n F²` converges
-    to the positive form `sinfᵀ K sinf`. -/
+/-- **The backward lift.** At a `HomGrad` row, the rescaled model's backward row is `F n` times the seed-weighted sum of
+    the unit-seed rows at `μ` (`Prog.val_gainK`, `Prog.val_seed_linear`; the readout multiplier sits in the seeds' rows,
+    so the loss gradient `s_n` enters once). If `s_n` converges to a nonzero `sinf`, its mean square over `n F²`
+    converges to the positive form `sinfᵀ K sinf`. -/
 theorem Prog.HomGrad.lift {c : Cert} {t : String} {r : Row} (hc : compile c = .ok p) (h : p.HomGrad t r)
     (μ : Model) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
     {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) {κ' η' τ e : ℕ → ℕ → ℝ}

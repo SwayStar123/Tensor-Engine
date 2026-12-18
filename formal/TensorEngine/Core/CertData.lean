@@ -85,9 +85,10 @@ structure Call where
   fields : Protocol.Fields
 
 /-- Which replay a call is: a forward call (the init forward row of a forward variable), a backward call (the init
-    gradient an op returns to its input), or a change call. -/
+    gradient an op returns to its input), or a change call; or the gradient read (an op's parameter's init gradient,
+    `Netsor.limitOps`'s third route, which no call replays). -/
 inductive Pass
-  | forward | backward | change
+  | forward | backward | change | gradient
 deriving DecidableEq
 
 /-- The report's and the replay's name of a pass. -/
@@ -95,6 +96,7 @@ def Pass.name : Pass → String
   | .forward => "forward"
   | .backward => "backward"
   | .change => "change"
+  | .gradient => "gradient"
 
 /-- A premise, the update-path edge or use that read it (`Attained.gradNode`) and the claim resting on it (`claimRests`). -/
 structure Source where
@@ -108,7 +110,7 @@ deriving DecidableEq
 structure Limit where
   mask : List Bool := []
   why : String := ""
-  grad : List Bool := []    -- the ops whose parameter's init gradient the master theorem reads (`Netsor.gradOps`)
+  grad : List Bool := []    -- the ops whose parameter's init gradient the master theorem reads (`limitOps .gradient`)
   gradWhy : String := ""    -- why no row reads `grad`
 
 /-- The backward route (`Netsor.bwdLift`): the upper bound (`ub` line) on the logits' gain and the ops whose backward

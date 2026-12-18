@@ -333,8 +333,8 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.out_gainK
 #print axioms Prog.HomGrad.lift_bounded
 #print axioms bwdLimitOps_lift_bounded
-#print axioms gradOps_sound
-#print axioms gradOps_lift_bounded
+#print axioms gradLimitOps_sound
+#print axioms gradLimitOps_lift_bounded
 #print axioms Expr.facK_atoms
 #print axioms Prog.gainK_atoms
 #print axioms Prog.logit_atoms
