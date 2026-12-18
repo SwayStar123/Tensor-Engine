@@ -16,7 +16,7 @@ from ..defn import rules as exponents
 from ..defn import pointwise, term
 from .base import (ALL, Sums, KEYS, PARAM, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
                    Primitive, Tail, equal, heavier, pairwise_contractions, param_along,
-                   passes, released_zeros_stated, rescaled, scaled_tail,
+                   passes, rescaled, scaled_tail,
                    sign_symmetric_draw, stored_std, weight_std)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
@@ -69,9 +69,6 @@ class AddedParameter(Primitive):
 
     def carried(self, op):
         return op.inputs
-
-    def stated(self, op, assumptions=None):
-        return released_zeros_stated(self, op, assumptions)
 
     def dependence(self, op):
         # its input plus its own parameter: no operand pair (todo 10.1: a random bias is no lineage source)

@@ -10,7 +10,7 @@ from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn.scalar import powers
 from ..defn import rules as exponents
-from .base import (NARROWED, ZERO, Dependence, Primitive, Sums, heavier,
+from .base import (Dependence, Primitive, Sums, heavier,
                    rescaled, scaled_tail, subgaussian)
 
 
@@ -86,9 +86,6 @@ class Mul(Primitive):
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})
-
-    def hidden_after(self, op, hidden):
-        return NARROWED if hidden == ZERO else None     # 0 y = 0 for a finite y, as is w 0; -inf y has y's sign
 
     def linear_inputs(self, op):
         return (0, 1)

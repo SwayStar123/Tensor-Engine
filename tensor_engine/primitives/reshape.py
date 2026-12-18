@@ -21,7 +21,7 @@ from ..overlap import Carry, Role
 from ..physical_layout import PhysicalLayout, expanded, factors, holds_features
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
 from ..index_maps import IndexMap, Map, Regroup
-from .base import (KEPT, MAPS, NORMALISED, POSITION, SELECTS_ENTRIES, BaseValue,
+from .base import (MAPS, NORMALISED, POSITION, SELECTS_ENTRIES, BaseValue,
                    Dependence, InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, laid_out_pairwise,
                    passes, rescaled)
 from .dependence import Gather
@@ -523,19 +523,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
 
     sums = Sums.NONE  # regroups entries
 
-    def pairwise_key_inputs(self, op):
-        # of scores laid out (batch, queries, keys, ...), a selection along the queries (axis 1) or a slice of the
-        # keys (axis 2) keeps the key axis (`key_axis`)
-        axis, index = _selected(op)
-        return (0,) if axis == 1 or axis == 2 and not isinstance(index, Integral) else super().key_inputs(op)
-
-    def key_inputs(self, op):
-        return self.pairwise_key_inputs(op) if laid_out_pairwise(op.inputs[0]) else super().key_inputs(op)
-
-    def key_consumed(self, op):
-        axis, index = _selected(op)      # one key picked of scores laid out (batch, queries, keys, ...)
-        return (0,) if axis == 2 and isinstance(index, Integral) and laid_out_pairwise(op.inputs[0]) else ()
-
     def index_map(self, op):
         # a selection on the position axis (1): an integer removes the axis, a slice keeps the positions it picks; on
         # another lead axis, an unbind or an axis order over a known layout (its slot axes stay the input's slot axes):
@@ -750,11 +737,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
 
     def coordinate_scale_input(self, op, dims):
         return 0 if not op.attrs else None
-
-    def hidden_after(self, op, hidden):
-        # a regrouping or feature slice moves feature entries only: each (query, key) keeps its entries; a position
-        # index, an axis order or a physical shape may move them across pairs
-        return None if {"position_index", "physical_index", "order", "physical_shape"} & set(op.attrs) else KEPT
 
     def carried(self, op):
         return op.inputs

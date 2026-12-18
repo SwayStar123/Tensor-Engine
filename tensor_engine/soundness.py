@@ -1529,7 +1529,7 @@ def check_contracts_pairs(site: Site):
     op, out = site.op, site.run()
     leads = [lead(op.inputs[i], site.xs[i]) for i in site.free]
     gained = lead(op.output, out) is not None and None not in leads and leads and lead(op.output, out) > max(leads)
-    declared = of(op).contracts_pairs
+    declared = of(op).contracts_pairs(op)
     if not (declared or gained):
         return None
     if not gained:

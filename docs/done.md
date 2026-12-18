@@ -3101,3 +3101,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Unsettled shares say why, not where (2026-12-18).** Built shares that never settle are read at the whole change
   built with "did not settle (they cycle)" or "(within N iterations)" in place of the last iterate, which depends on
   the path; a cycling map without a fixed point is tested. Exact search for such cycles: todo O40.
+- **Hooks family K: pairwise reads and hidden entries from the term (2026-12-18).** 34 allowlist entries gone; key
+  restrictions, hidden-entry actions, multiplier signs and row emptiness decided in the core (`Core/ScalarKeys`). Fixes:
+  a zero table divisor no longer preserves a hidden zero, a nonfinite multiplier no longer keeps masked −∞, sink
+  softmax may underflow every ordinary weight, concatenated rows separate key from query joins, a negative-axis
+  integer key pick consumes the key axis. Leftovers: todo O13.

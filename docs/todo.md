@@ -828,6 +828,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Defn, send the adjoint's shape to the core); depth-read's mixture counts and `positions_law` still walk the depth
     stack (`defn/bases.py`): derive them from the mixture label; the DELTA rule reads stored fans, provenance executed
     ones; a window over one-hot ids keeps gain 1 though its executed fan is the kernel.
+    Family K leftovers: no `hidden_sound` relates `Hidden` (`Core/ScalarKeys.lean`) to the program semantics (`.scaled
+    g`: source·c with `g.Valid c`; `.shifted`: source + c; `.sum`; `.reduced` over the physical key axis; feature motion
+    keeps entries), nor does `CorrectKeys` state the action; `addition_sound` covers 2 parts, the API n.
+    `Primitive.stated` gates LOADED_TABLE_ENTRIES / SHIFTED_ZEROS on proxies (an `add` with a `Buf`; a param or
+    several inputs): the core reply should say whether RELEASED was decided from samples or assumed.
+    `pair_restriction` reads keymask's `score_axes`: derive the matched extents from the term's labels.
     Family S's leftovers (scalar facts from the term): `Hazard.dead .clamp => false` (`Core/ScalarBounds`), though a
     clamp has dead entries; a parameter-map or `Inverted` draw is a sign leaf only when floors are given
     (`defn/scalar.py`): carry the map sign on `param`; the `strict`, `mean` and `shift` core queries are trivial;
