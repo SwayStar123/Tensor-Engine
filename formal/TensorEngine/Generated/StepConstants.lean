@@ -61,7 +61,7 @@ def step_function_space_sign_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (m V : ℕ) (σ : ℝ) (l : Fin V → ℝ) (Z : Fin m → Fin V → Ω → ℝ) (v : Fin V),
     ∀ (hp_gaussian_coordinates : 0 < σ), ∑ w, l w ^ 2 ≠ 0 →
-    ∀ (hp_gaussian_coordinates : ∀ i, AdamPositions.StdNoise (Z i)), ∀ (hp_gaussian_coordinates : iIndepFun (fun i ω w => Z i w ω)),
+    ∀ (hp_gaussian_coordinates : ∀ i, AdamPositions.StdNoise (Z i)), ∀ (hp_gaussian_coordinates : iIndepFun (fun i ω w => Z i w ω) volume),
     (∫ ω, ∑ i, (σ * Z i v ω) * Real.sign (∑ w, l w * (σ * Z i w ω))
         = m * ((Real.sqrt (2 / Real.pi)) * σ * l v / Real.sqrt (∑ w, l w ^ 2))) ∧
     (∫ ω, (∑ i, (σ * Z i v ω) * Real.sign (∑ w, l w * (σ * Z i w ω))) ^ 2
@@ -126,7 +126,7 @@ def step_function_space_coherent_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     {K R n m : ℕ} (A : Fin K → Fin R → ℝ) (q : Fin K) (J : Fin m → ℝ) (g : Fin m → Fin K → ℝ)
     (Z : Fin n → Fin R → Ω → ℝ), ∀ (hp_gaussian_coordinates : ∀ j, AdamPositions.StdNoise (Z j)),
-    ∀ (hp_gaussian_coordinates : iIndepFun (fun j ω l => Z j l ω)), ∀ (hp_gaussian_coordinates : ∀ i, AdamPositions.posVar A (g i) ≠ 0),
+    ∀ (hp_gaussian_coordinates : iIndepFun (fun j ω l => Z j l ω) volume), ∀ (hp_gaussian_coordinates : ∀ i, AdamPositions.posVar A (g i) ≠ 0),
     (∀ s : ℝ → ℝ, Measurable s → (∀ x, |s x| ≤ 1) →
       (∫ ω, (∑ j, ∑ i, J i * (AdamPositions.lin (A q) (Z j) ω * s (∑ k, g i k * AdamPositions.lin (A k) (Z j) ω))) ^ 2
         = n * (n - 1) * (∑ i, J i * ((AdamPositions.posGamma A (g i) q / AdamPositions.posVar A (g i))
@@ -149,7 +149,7 @@ def step_function_space_coherent_identity : Prop :=
 def readout_coherence_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     {p n : ℕ} (W : Fin n → Fin p → Ω → ℝ), ∀ (hp_gaussian_coordinates : ∀ a, AdamPositions.StdNoise (W a)),
-    ∀ (hp_gaussian_coordinates : iIndepFun (fun a ω i => W a i ω)),
+    ∀ (hp_gaussian_coordinates : iIndepFun (fun a ω i => W a i ω) volume),
     ∀ (A : Fin p → Fin p → ℝ), ∀ (hd_symmetric_gram : ∀ i j, A i j = A j i),
     (∫ ω, ∑ a, ∑ i, ∑ j, W a i ω * A i j * W a j ω = n * ∑ i, A i i) ∧
     (∫ ω, ∑ a, ∑ b, (∑ i, ∑ j, W a i ω * A i j * W b j ω) ^ 2

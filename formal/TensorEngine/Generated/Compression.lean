@@ -138,7 +138,7 @@ def keymask_hidden_diagonal_identity : Prop :=
             ≤ (∫ ω, (Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t)) (fun t => Ops.linear m (fun c i => W c i ω) (x t)) q k) ^ 2) * ((∑ i, x q i ^ 2) * ∑ i, x k i ^ 2))) ∧
     (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
       (T n d : ℕ) (factor m σ : ℝ) (ids : Fin T → Fin n) (W : Fin d → Fin n → Ω → ℝ),
-      ∀ (hf_init_entry_law : iIndepFun (fun p : Fin d × Fin n => W p.1 p.2)), ∀ (hr_measurable_coordinates : ∀ c i, Measurable (W c i)),
+      ∀ (hf_init_entry_law : iIndepFun (fun p : Fin d × Fin n => W p.1 p.2) volume), ∀ (hr_measurable_coordinates : ∀ c i, Measurable (W c i)),
       ∀ (hr_memlp_two : ∀ c i, MemLp (W c i) 2 volume),
       ∀ (hf_init_entry_law : ∀ c i, ∫ ω, W c i ω = 0), ∀ (hf_init_entry_law : ∀ c i, ∫ ω, W c i ω ^ 2 = σ ^ 2),
       ∀ q k : Fin T, ∀ (hd_case_split : ids q ≠ ids k),
@@ -147,7 +147,7 @@ def keymask_hidden_diagonal_identity : Prop :=
           ∫ ω, (Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t)) (fun t => Ops.linear m (fun c i => W c i ω) (x t)) q k) ^ 2 = factor ^ 2 * m ^ 4 * ((d : ℝ) * σ ^ 4)) ∧
     ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
       (T n d : ℕ) (factor m σ μ4 : ℝ) (ids : Fin T → Fin n) (W : Fin d → Fin n → Ω → ℝ),
-      ∀ (hf_init_entry_law : iIndepFun (fun p : Fin d × Fin n => W p.1 p.2)), ∀ (hr_measurable_coordinates : ∀ c i, Measurable (W c i)),
+      ∀ (hf_init_entry_law : iIndepFun (fun p : Fin d × Fin n => W p.1 p.2) volume), ∀ (hr_measurable_coordinates : ∀ c i, Measurable (W c i)),
       ∀ (hr_memlp_four : ∀ c i, MemLp (W c i) 4 volume),
       ∀ (hf_init_entry_law : ∀ c i, ∫ ω, W c i ω ^ 2 = σ ^ 2), ∀ (hf_init_entry_law : ∀ c i, ∫ ω, W c i ω ^ 4 = μ4),
       ∀ q k : Fin T, ∀ (hd_case_split : ids q = ids k),

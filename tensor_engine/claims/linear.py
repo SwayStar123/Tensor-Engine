@@ -244,7 +244,7 @@ LINEAR_BACKWARD_RANDOM = Claim(
   ∀ (hr_memlp_two : ∀ i, MemLp (g i) 2 volume),
   ∀ (hf_init_entry_law : ∀ i i', i ≠ i' → ∫ ω, W i j ω * W i' j ω = 0),
   ∀ (hf_init_entry_law : ∀ i, ∫ ω, (W i j ω) ^ 2 = s ^ 2),
-  ∀ (hp_random_backward_independence : IndepFun (fun ω i => W i j ω) (fun ω i => g i ω)),
+  ∀ (hp_random_backward_independence : IndepFun (fun ω i => W i j ω) (fun ω i => g i ω) volume),
   ∫ ω, (Ops.linearT k (fun i' j' => W i' j' ω) (fun i => g i ω) j) ^ 2
     = k ^ 2 * (s ^ 2 * ∑ i, ∫ ω, (g i ω) ^ 2)
 """,
