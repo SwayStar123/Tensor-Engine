@@ -76,7 +76,7 @@ from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, SUMMED, Dim
-from ..defn import bounds, contractions, fold, memo, pointwise, term
+from ..defn import bounds, contractions, copy, fold, memo, pointwise, term
 from ..defn.memo import term_for
 from ..defn.surface import Surface, trace as traced_call
 from ..index_maps import POSITION_WISE, IndexMap, position_map, unknown
@@ -85,7 +85,6 @@ from ..defn.scalar import affine as affine_term, divisor, jet, lower, scalar, un
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
-from ..physical_layout import factors
 
 if TYPE_CHECKING:
     import torch
@@ -1255,7 +1254,7 @@ class Primitive:
         """The output axes repeating axis ``k`` of input ``i`` into a larger dim, which `axis_links` does not link: each
         of their entries holds one of its entries, so `provenance.separated` follows the copies there.
         Top: none, the op read as summing them (their mean then derived at it, else a bound)."""
-        return ()
+        return tuple(j for j, src in copy.broadcasts(op, term_for(self, op)) if src == (i, k))
 
     def copy_axes(self, op: Op, repeated: bool = False) -> tuple[int, ...]:
         """Positions of the output's dims along which it is an exact copy of one vector (a broadcast into new axes),
@@ -1264,8 +1263,8 @@ class Primitive:
         (groups of equal slices, e.g. kv heads -> query heads). The op's backward sums the gradients of those copies:
         a common part adds coherently, an independent one as a CLT sum (claims.BROADCAST_BACKWARD_SUM;
         `provenance.copy_common` derives whether the common part exists).
-        Probed: `soundness.check_copy_axes` refutes the default's claim wherever it is false."""
-        return ()
+        Only pure broadcasts and packed repetitions of a term input."""
+        return tuple(j for j, src in copy.broadcasts(op, term_for(self, op)) if repeated or src is None)
 
     def added_table(self, op: Op) -> str | None:
         """The fixed table (a buffer's name) the op adds to its input, if any (`frontend`).
@@ -1615,17 +1614,13 @@ class Primitive:
         return None if defn is None else constants(defn, op, step)
 
     # ----- symmetries: identical copies and the loss's invariances (`onset.invariant_params`) ------------------------
-    # whether the op commutes with any permutation of the slices of each axis it does not mix (no axis is rolled,
-    # shifted or split, no fixed table differs between slices), jointly with its parameter's slices along that axis:
-    # identical slices stay identical (`copy_flow`'s default; per axis: `equivariant_at`)
-    equivariant: bool = False       # Top: `copy_flow` keeps no copies; no invariance is read off them
-    # an op not `equivariant` (its rules read an axis it does not treat alike, e.g. key positions) whose output's linked
-    # axes (`axis_links`) take identical slices to identical slices: `copy_flow`'s default holds for it too
-    carries_copies: bool = False    # Top: `copy_flow` keeps no copies; no invariance is read off them
+    # Whether the deviation rules apply on structurally alike axes (not required for init copies).
+    equivariant: bool = False       # Top: do not derive deviations from this op
 
     def fixed_sums(self, op: Op) -> frozenset[int]:
-        """The output's axes (positions in its dims) whose sum is exactly input-independent in the executed output.
-        Top: every sum read as input-dependent."""
+        """Axes whose executed sum is one constant across all remaining coordinates and inputs (at fixed shape).
+        A slice-dependent sum does not transport copies, even if it is independent of the input.
+        Top: no uniform sum known."""
         return frozenset()
 
     def mixing_bound(self, op: Op, source: str, composition_depth: Mono | None = None) -> MixingBound | None:
@@ -1650,34 +1645,19 @@ class Primitive:
 
     def equivariant_at(self, op: Op, axis: str) -> bool:
         """`equivariant` along the dims named ``axis`` (a variant of the kind, or a fixed table, may not be)."""
-        return self.equivariant
+        return self.equivariant and copy.alike(op, term_for(self, op), axis)
 
     def permutes(self, op: Op, axis: str) -> bool:
         """Whether the op commutes with one permutation of the slices of every dim named ``axis``, its inputs', output's
         and parameter's alike, also where it mixes or reduces that axis (`copies.ties`: `Core/Ties.lean`'s trusted
-        `equivariant`). Top: `equivariant_at`, whose mixes (sums, means, softmaxes, norms over a whole axis,
-        contractions with a parameter indexed by it) are order-free; a kind that splits or repeats the axis says not."""
-        return self.equivariant_at(op, axis)
+        `equivariant`). A slice can stay constant even where a permutation does not commute."""
+        return self.equivariant_at(op, axis) and copy.permutes(op, term_for(self, op), axis)
 
     def copy_flow(self, op: Op, copies: list[frozenset[int]], shared: bool) -> frozenset[int]:
         """The output axes (positions) along which its slices are identical, given ``copies`` per input (its axes along
         which its slices are) and whether the parameter is ``shared`` (identical along every axis at init: zero or
-        constant, `copies.shared`). An equivariant or copy-carrying op keeps an output axis an input carries
-        (`axis_links`) when every input axis linked to it is a copy and, unless shared, no parameter axis is linked to
-        it; an axis no input carries is none (an op creating copies says so itself, e.g. `expand`); another op keeps
-        none."""
-        if not any(copies):
-            return frozenset()
-        linked = linked_slots(op, self.axis_links(op))
-        keep = set()
-        for k in range(len(op.output.dims)):
-            if not (self.carries_copies or self.equivariant_at(op, op.output.dims[k].name)):
-                continue
-            slots = linked.get(("out", k), ())
-            ins = [s for s in slots if s[0] == "in"]
-            if ins and (shared or not any(s[0] == "param" for s in slots)) and all(s[2] in copies[s[1]] for s in ins):
-                keep.add(k)
-        return frozenset(keep)
+        constant, `copies.shared`)."""
+        return copy.flow(op, term_for(self, op), copies, shared)
 
     def invariance(self, op: Op, out: frozenset, copies: list[frozenset[int]]) -> list[frozenset]:
         """The transformations of each operand (the inputs, then the parameter if any) the loss is invariant to, given
@@ -1725,19 +1705,12 @@ class Primitive:
     def copy_backward(self, op: Op, xs: list, g, p, factor, a, numeric_scales, sym) -> tuple[list, list]:
         """The gradients of the inputs (`backward`) and their centered parts along the inputs' copy axes, given the
         copies' state ``sym`` (`copies.OpSymmetry`; a centered part None: copy-constant). An op whose backward
-        annihilates the copy-constant part of an input's gradient returns that centered part as the gradient. The
-        default reads `backward` and,
-        for an op whose Jacobian reads the parameter only (`parameter_jacobian`) `copies.centered` (first order in
-        the parameter's deviations);
-        another op without its own rule bounds a centered part by the whole gradient (`copies.COPY_DEVIATION`)."""
-        from .. import copies, rules
+        annihilates the copy-constant part of an input's gradient returns that centered part as the gradient. Other
+        adjoints without a first-order scale rule keep the whole gradient (`copies.COPY_DEVIATION`)."""
+        from .. import rules
+        from ..defn.structure import centered
         grads = rules.backward(op, xs, g, p, factor, a)
-        if not self.parameter_jacobian(op):
-            from ..defn.structure import centered
-            if (defn := term_for(self, op)) is None:
-                return grads, [dict.fromkeys(axes, grad) for axes, grad in zip(sym.axes, grads)]
-            return grads, centered(op, defn, xs, grads, g, p, factor, a, sym)
-        return grads, copies.centered(self, op, xs, grads, p, factor, a, sym)
+        return grads, centered(op, term_for(self, op), xs, grads, g, p, factor, a, sym)
 
     def centred_mean(self, op: Op) -> str | None:
         """The claim by which, at init, the output of inputs mean zero given the earlier blocks has a mean that is a
@@ -3020,26 +2993,6 @@ def stored_std(op: Op, ctx) -> float:
 def weight_std(op: Op, ctx) -> float:
     """Entry std of an op's effective weight (multiplier x stored) at init, from the rules."""
     return stored_std(op, ctx) * ctx.multiplier(op)
-
-
-def fixed_alike(op: Op, axis: str) -> bool:
-    """Whether ``op``'s fixed table is the same in every slice of each dim named ``axis``: none, one value, or a
-    recorded table (not selected at runtime) broadcast against its input's layout from the trailing axes, constant
-    along each such dim. A named or loaded table records no values."""
-    if {"table", "buffer"} & set(op.attrs):
-        return False
-    if "table_value" not in op.attrs:
-        return True
-    import torch
-    table = torch.as_tensor(op.attrs["table_value"], dtype=torch.float64, device="cpu")
-    if table.unique().numel() <= 1:
-        return True
-    layout = op.inputs[0].physical_layout
-    if "table_selection" in op.attrs or layout is None or table.ndim > len(layout):
-        return False
-    along = [k for k, entry in enumerate(layout[len(layout) - table.ndim:])     # a packed axis carries its factors
-             if any(isinstance(d, Dim) and d.name == axis for d in factors(entry))]
-    return all(bool((table == table.narrow(k, 0, 1)).all()) for k in along)
 
 
 def loaded_table_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:

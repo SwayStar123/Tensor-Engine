@@ -645,10 +645,8 @@ def jacobian(op, xs, grads, p, factor, a, sym, variation, carried_only=False):
 
 def centered(primitive, op: Op, xs: list, grads: list, p, factor, a, sym: OpSymmetry) -> list[dict]:
     """A relative deviation of the coefficient on a carried axis."""
-    if (primitive.parameter_jacobian(op) and op.param is not None and op.param.zero_init and op.param.is_matrix
-            and any(sym.param_relative[k] is None for k in sym.out_axes & sym.param_relative.keys())):
-        raise DerivationError(f"{op.kind} {op.output.name}: centered gradient of zero-initialized per-copy weight "
-                              f"{op.param.name} is undetermined before that weight has grown")
+    if primitive.parameter_jacobian(op):
+        check_weight(op, sym)
 
     def variation(i, axis):
         dev = sym.out_dev.get(axis)
@@ -659,11 +657,8 @@ def centered(primitive, op: Op, xs: list, grads: list, p, factor, a, sym: OpSymm
     return jacobian(op, xs, grads, p, factor, a, sym, variation, carried_only=True)
 
 
-def bilinear_centered(primitive, op: Op, xs: list, g, p, factor, a, sym: OpSymmetry):
-    grads = rules.backward(op, xs, g, p, factor, a)
-
-    def variation(i, axis):
-        dev = sym.devs[1 - i].get(axis)
-        if dev is not None:
-            yield grads[i] + dev - xs[1 - i]
-    return grads, jacobian(op, xs, grads, p, factor, a, sym, variation)
+def check_weight(op, sym):
+    if (op.param is not None and op.param.zero_init and op.param.is_matrix
+            and any(sym.param_relative[k] is None for k in sym.out_axes & sym.param_relative.keys())):
+        raise DerivationError(f"{op.kind} {op.output.name}: centered gradient of zero-initialized per-copy weight "
+                              f"{op.param.name} is undetermined before that weight has grown")
