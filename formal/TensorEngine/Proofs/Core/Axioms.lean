@@ -1,5 +1,6 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
+import TensorEngine.Proofs.Core.Alternating
 import TensorEngine.Proofs.Core.Box
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Copy
@@ -61,6 +62,7 @@ namespace TensorEngine.Core
 #print axioms InitMoment.retain_sound
 #print axioms InitMoment.spread_sound
 #print axioms InitMoment.budget_sound
+#print axioms Alternating.check_sound
 #print axioms Copy.support_sound
 #print axioms Copy.permute_sound
 #print axioms Copy.anchor_sound

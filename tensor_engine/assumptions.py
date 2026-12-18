@@ -2834,11 +2834,11 @@ class Assumptions:
     sinkhorn_defect_decay: declared growth of the Sinkhorn iteration count: the copied-stream column-sum defect
         eps C rho^(K-1), C with any matrix-size factor (claims.SINKHORN_COLUMN_SENSITIVITY: C n-free in l1 over
         the logits, not per entry), is at most c eps prod N_axis^(-gamma_axis), a Mono of the gammas > 0
-        (`Sinkhorn.copy_backward`).
+        (`defn.alternating.copy_backward`).
         Default: fixed K, the defect keeps the gradient's scale. A stated modelling choice, not derived; each axis
         must be a scaling axis of the graph and the graph must have a Sinkhorn with eps > 0 (else `resolve_assumptions`
         raises). On the reachable fixed-size path only whether it is declared matters (the centered part dominates the
-        maximum), the exponents gamma only through `Sinkhorn._source_constant`.
+        maximum), the exponents gamma only through `defn.alternating._source_constant`.
     broadcast_means: per-use overrides for broadcast parameter-gradient means. Missing uses derive exact zeros from
         loss invariances and otherwise state a Theta(1) loss/data mean (`provenance.broadcast_parameter_means`).
     desiderata: the requirements the solver enforces on top of stability, a subset of `DESIDERATA`: "nondegenerate"

@@ -6256,7 +6256,9 @@ def _fill_derived(graph: Graph, assumptions: Assumptions) -> Assumptions:
         if decay.axes - graph.scaling_axes:
             raise DerivationError(f"sinkhorn_defect_decay {decay} names {sorted(decay.axes - graph.scaling_axes)}, "
                                   f"not a scaling axis of the graph ({sorted(graph.scaling_axes)})")
-        if not any(op.kind == "sinkhorn" and op.attrs["eps"] > 0 for op in graph.ops):
+        from .defn import alternating
+        if not any((projection := alternating.read(primitives.of(op), op)) and not projection.fixed
+                   for op in graph.ops):
             raise DerivationError(f"sinkhorn_defect_decay {decay} is declared but the graph has no Sinkhorn with eps > 0")
     if assumptions.depth_tied is None:
         assumptions = replace(assumptions, depth_tied=tuple(roles.depth_tied_residuals(graph)))

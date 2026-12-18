@@ -460,6 +460,7 @@ formal/TensorEngine/Axioms/WidthRegion.lean
 formal/TensorEngine/Axioms/ZeroPivotExec.lean
 formal/TensorEngine/Axioms/ZeroPivotNoGo.lean
 formal/TensorEngine/BroadMathlibImports.txt
+formal/TensorEngine/Core/Alternating.lean
 formal/TensorEngine/Core/Api.lean
 formal/TensorEngine/Core/Attained.lean
 formal/TensorEngine/Core/Box.lean
@@ -1531,6 +1532,7 @@ formal/TensorEngine/Proofs/Composition3/ReuseMoments.lean
 formal/TensorEngine/Proofs/Composition3/ReuseRound3.lean
 formal/TensorEngine/Proofs/Composition3/StepsBound.lean
 formal/TensorEngine/Proofs/Compression.lean
+formal/TensorEngine/Proofs/Core/Alternating.lean
 formal/TensorEngine/Proofs/Core/Axioms.lean
 formal/TensorEngine/Proofs/Core/Box.lean
 formal/TensorEngine/Proofs/Core/Carries.lean
@@ -4494,6 +4496,7 @@ tensor_engine/dataflow.py
 tensor_engine/decay_reading.py
 tensor_engine/defn/__init__.py
 tensor_engine/defn/accumulate.py
+tensor_engine/defn/alternating.py
 tensor_engine/defn/bases.py
 tensor_engine/defn/contractions.py
 tensor_engine/defn/correspondence.py
