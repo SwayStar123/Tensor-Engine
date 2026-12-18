@@ -196,16 +196,21 @@ def test_every_token_of_a_batch_as_large_as_the_width_lies_in_the_per_token_band
 
 @pytest.mark.parametrize("n_out", [4096, 10923])
 def test_the_per_token_release_epsilon_covers_the_smallest_certified_one(n_out):
-    """The evaluator's eps meets the Lean statement's three hypotheses at u = ln(3 Q / delta), one with equality; the
-    release reading's eps (n_in = 4096, Q = 2^18, delta = 10^-6, `TransposeBounds.per_token_release`) is at least it,
-    within 10^-3."""
+    """The evaluator's eps meets the Lean statement's three hypotheses exactly, as rationals at every u in an enclosure
+    of ln(3 Q / delta) (each is monotone in u), one within 10^-9 of equality; the release reading's eps (n_in = 4096,
+    Q = 2^18, delta = 10^-6, `TransposeBounds.per_token_release`) is at least it, within 10^-3."""
+    from tensor_engine.certified import Arithmetic
     constants = dict(PER_TOKEN_STEP0_BACKWARD.constants)
-    n_in, tokens, delta = 4096, 2 ** 18, float(constants["delta"])
+    n_in, tokens, delta = 4096, 2 ** 18, constants["delta"]
     eps = PER_TOKEN_STEP0_BACKWARD.evaluate(n_in=n_in, n_out=n_out, tokens=tokens, delta=delta)
-    u, m = math.log(3 * tokens / delta), n_in - 1
-    slacks = [(m - 2 * math.sqrt(m * u)) - (1 - eps) * n_in, (1 + eps) * n_in - (m + 2 * math.sqrt(m * u) + 2 * u),
-              (1 + eps) * n_out - (n_out + 2 * math.sqrt(n_out * u) + 2 * u)]
-    assert min(slacks) == pytest.approx(0, abs=1e-9) and min(slacks) > -1e-9, slacks
+    e, m = Fraction(eps), n_in - 1
+    low, high = map(Fraction, Arithmetic(60).ln(3 * tokens / delta))
+    # each hypothesis as 2 sqrt(k u) <= r: r >= 0 and r^2 >= 4 k u, hardest at the enclosure's top
+    sides = [(e * n_in - 1, m), (1 + e * n_in - 2 * high, m), (e * n_out - 2 * high, n_out)]
+    assert all(r >= 0 and r * r >= 4 * k * high for r, k in sides), [float(r * r - 4 * k * high) for r, k in sides]
+    assert high - low < Fraction(1, 10 ** 30)
+    slack = min(float(r - 2 * Fraction(math.sqrt(k * low))) for r, k in sides)
+    assert slack < 1e-9, slack
     assert eps <= constants["eps"] < eps + 1e-3, (eps, constants["eps"])
 
 

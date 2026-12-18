@@ -2,6 +2,7 @@
 at the CLT exponent, at init and in training, and what stays stated where not. The executed checks run the shipped
 GraphModel path (`validate`)."""
 import math
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -361,7 +362,7 @@ def test_a_narrow_base_build_or_tokens_outgrowing_the_fans_are_not_certified_per
     """At a 64-wide base build Q = 2^18 tokens leave the family's eps above one, so the band bounds nothing; positions
     per example growing along a context axis the fans do not grow along outgrow them."""
     from tensor_engine.backward_scale import _family_eps
-    family = _family_eps(math.log(3 * TOKENS * 10 ** 6), 64, 64)
+    family = _family_eps(TOKENS, Fraction(1, 10 ** 6), 64, 64)
     narrow = budgets(separated(width=64), INIT)["W"].reason
     assert family >= 1 and narrow.endswith(f"; per token: eps = {family:.2f} >= 1 from the base build up (n_in = 64, "
                                            "Q = 262144): the band bounds nothing there")
@@ -394,18 +395,19 @@ def test_the_family_eps_bounds_the_claims_eps_at_every_larger_build(n, tokens, a
     delta = 1e-6
     u = math.log(3 * tokens / delta)
     n_out = int(aspect * n)
-    family = _family_eps(u, n, n_out)
+    family = _family_eps(tokens, delta, n, n_out)
 
     def eps(s, q):
         return PER_TOKEN_STEP0_BACKWARD.evaluate(n_in=n * s, n_out=n_out * s, tokens=q, delta=delta)
-    envelope = [eps(s, delta / 3 * math.exp(u * s)) for s in (1, 2, 4, 16)]
+    # the boundary Q = delta / 3 e^(u s), shrunk by 2^-40: in floats the boundary itself rounds to either side
+    envelope = [eps(s, delta / 3 * math.exp(u * s) * (1 - 2 ** -40)) for s in (1, 2, 4, 16)]
     assert all(e <= family for e in envelope)
     assert all(eps(s, q) <= family for s in (1, 2, 16, 1024, 2 ** 20) for q in (tokens * s ** u, tokens))
     if aspect > 1:
         assert envelope[-1] > envelope[0]
     else:
         y = u / n_out
-        assert family == 2 * math.sqrt(y) + 2 * y and math.isclose(family, envelope[0])
+        assert math.isclose(family, 2 * math.sqrt(y) + 2 * y) and math.isclose(family, envelope[0])
 
 
 def test_the_per_step_count_reads_the_steps_batch():

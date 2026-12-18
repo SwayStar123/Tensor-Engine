@@ -302,12 +302,20 @@ RADIAL_SHARE_BOUND = Claim(
 
 
 def _per_token_eps(_, n_in, n_out, tokens, delta):  # boundary: float — numeric Laurent-Massart band evaluator
-    """The smallest eps `per_token_step0_backward`'s band certifies at failure probability delta: u = ln(3 Q / delta),
-    the largest of the three Laurent-Massart deviations over n_in (chi^2_{n_in - 1} both sides) and n_out."""
-    u = math.log(3 * tokens / delta)
-    m = n_in - 1
-    return max(1 - (m - 2 * math.sqrt(m * u)) / n_in, (m + 2 * math.sqrt(m * u) + 2 * u) / n_in - 1,
-               2 * math.sqrt(u / n_out) + 2 * u / n_out)
+    """The smallest eps `per_token_step0_backward`'s band certifies at failure probability delta, rounded up
+    (`certified.directed`, so the float meets the three hypotheses exactly): u = ln(3 Q / delta), the largest of the
+    three Laurent-Massart deviations over n_in (chi^2_{n_in - 1} both sides) and n_out."""
+    from ..certified import directed
+
+    def eps(a):
+        u = a.ln(Fraction(3 * tokens) / Fraction(delta))
+        root = a.mul(a.value(Fraction(2)), a.sqrt(a.mul(a.value(Fraction(n_in - 1)), u)))
+        y = a.div(u, a.value(Fraction(n_out)))
+        terms = (a.div(a.add(root, a.value(Fraction(1))), a.value(Fraction(n_in))),
+                 a.div(a.sub(a.add(root, a.add(u, u)), a.value(Fraction(1))), a.value(Fraction(n_in))),
+                 a.add(a.mul(a.value(Fraction(2)), a.sqrt(y)), a.add(y, y)))
+        return max(t[0] for t in terms), max(t[1] for t in terms)
+    return directed(eps, up=True)
 
 
 _PER_TOKEN_SET = """{p | ∃ q, ¬ ((1 - EPS) * N_IN * ∑ i, F q (fun i => ∑ j, p.1 i j * h q p.2 j) p.2 i ^ 2
@@ -354,8 +362,8 @@ PER_TOKEN_STEP0_BACKWARD = Claim(
                "a function of its own token's boundary entry, premised from the declared per-entry laws "
                "`objectives.LAWS`, a supplied cotangent law refused); that the family eps from the base build "
                "(`backward_scale._family_eps`) bounds `evaluate` at every larger build while ln(3Q / delta) / n is "
-               "nonincreasing and n_in does not shrink (a hand argument, tested numerically); and floating-point "
-               "rounding."),
+               "nonincreasing and n_in does not shrink (a hand argument, tested numerically). Both eps are rounded "
+               "up (`certified.directed`), so each float meets the hypotheses exactly."),
     terms=(),
     constants=(("eps", Fraction(177, 1000)), ("delta", Fraction(1, 1000000))),
     evaluator=_per_token_eps,

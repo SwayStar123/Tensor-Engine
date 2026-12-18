@@ -6,11 +6,13 @@ constant, each the one place a later result changes."""
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 from dataclasses import dataclass, replace
 from functools import partial
 
 from .assumptions import (PRODUCT_SCALE_COEFFICIENT, RANDOM_BACKWARD_INDEPENDENCE,
                           TRAINED_RANDOM_BACKWARD_INDEPENDENCE, Decided, Decision, GradientScale, Stated)
+from .certified import directed
 from .claims import PER_TOKEN_STEP0_BACKWARD
 from .errors import DerivationError
 from .exponents import ONE, Mono
@@ -187,11 +189,10 @@ def _per_token(graph, ops, training: bool, tokens: int | None) -> tuple[float, f
         return "its tokens per step at the base build are unknown"
     (k, out), (d, inp) = oriented(op, True)
     delta = PER_TOKEN_STEP0_BACKWARD.value("delta")
-    u = math.log(3 * tokens / delta)
-    if (why := _outgrown(op, u, out, inp)) is not None:
+    if (why := _outgrown(op, directed(partial(_log_count, tokens, delta), up=False), out, inp)) is not None:
         return why
     eps = float(PER_TOKEN_STEP0_BACKWARD.evaluate(n_in=d, n_out=k, tokens=tokens, delta=delta))
-    family = _family_eps(u, d, k)
+    family = _family_eps(tokens, delta, d, k)
     if family >= 1:
         return (f"eps = {family:.2f} >= 1 from the base build up (n_in = {d}, Q = {tokens}): the band bounds nothing "
                 "there")
@@ -202,7 +203,7 @@ def _per_token(graph, ops, training: bool, tokens: int | None) -> tuple[float, f
 
 def _outgrown(op, u: float, out: Mono, inp: Mono) -> str | None:
     """Why ln(3Q / delta) / n does not stay at most its base value u / n0 for each fan n along the family, read from
-    the base build up (None: it does). With Q ~ s^a (tokens per example; the batch is the stated premise) and n ~ s^b
+    the base build up (None: it does; ``u`` rounded down, so a tie refuses). With Q ~ s^a (tokens per example; the batch is the stated premise) and n ~ s^b
     per axis, u + sum a_i t_i <= u (1 + sum b_i t_i) <= u e^(sum b_i t_i) for all t >= 0 exactly when every
     a_i <= b_i u; a shrinking fan (b_i < 0) is refused too (`_family_eps` needs n_in not to shrink)."""
     from .param_geometry import sequence_uses
@@ -219,12 +220,24 @@ def _outgrown(op, u: float, out: Mono, inp: Mono) -> str | None:
     return None
 
 
-def _family_eps(u: float, n_in: int, n_out: int) -> float:
+def _log_count(tokens: int, delta, a):
+    """ln(3Q / delta)'s interval at ``a``'s precision."""
+    return a.ln(Fraction(3 * tokens) / Fraction(delta))
+
+
+def _family_eps(tokens: int, delta, n_in: int, n_out: int) -> float:
     """An upper bound on `PER_TOKEN_STEP0_BACKWARD.evaluate` at every build from the base up while u / n does not
-    grow (`_outgrown`): its three deviations with -1/n_in dropped and sqrt((n_in - 1) / n_in) <= 1, each then
-    increasing in u / n and in 1 / n_in (the base eps alone does not bound the family: -1/n_in rises toward 0)."""
-    x, y = u / n_in, u / n_out
-    return max(1 / n_in + 2 * math.sqrt(x), 2 * math.sqrt(x) + 2 * x, 2 * math.sqrt(y) + 2 * y)
+    grow (`_outgrown`), u = ln(3Q / delta), rounded up (`certified.directed`): its three deviations with -1/n_in dropped
+    and sqrt((n_in - 1) / n_in) <= 1, each then increasing in u / n and in 1 / n_in (the base eps alone does not bound
+    the family: -1/n_in rises toward 0)."""
+    def eps(a):
+        u = _log_count(tokens, delta, a)
+        x, y = a.div(u, a.value(Fraction(n_in))), a.div(u, a.value(Fraction(n_out)))
+        two = a.value(Fraction(2))
+        root_x, root_y = a.mul(two, a.sqrt(x)), a.mul(two, a.sqrt(y))
+        terms = (a.add(a.value(Fraction(1, n_in)), root_x), a.add(root_x, a.add(x, x)), a.add(root_y, a.add(y, y)))
+        return max(t[0] for t in terms), max(t[1] for t in terms)
+    return directed(eps, up=True)
 
 
 def _budget(op, queries: int | str, uses: int | None, per_token) -> Budget:
