@@ -459,6 +459,11 @@ def beta_hypotheses(hypotheses: tuple[BetaHypothesis, ...]) -> str:
     return " → ".join(h.lean() for h in hypotheses)
 
 
+def beta_binders(hypotheses: tuple[BetaHypothesis, ...]) -> str:
+    """`beta_hypotheses` as binders tagged `hf_optimizer_betas` (`calculus.check_betas` decides them)."""
+    return "\n  ".join(f"(hf_optimizer_betas : {p})" for p in beta_hypotheses(hypotheses).split(" → "))
+
+
 B1_RANGE = BetaRange(0, Fraction(0), False, Fraction(1), True)
 B2_RANGE = BetaRange(1, Fraction(0), False, Fraction(1), True)
 # the step is unbounded at b2 = 0 < b1 (dying rows read a1 g / eps): b2 > 0 unless b1 = 0 (P450 T1a Prop 1.4(a), K1)

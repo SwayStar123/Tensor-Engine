@@ -14,7 +14,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Calculus.lean`; p
 `formal/TensorEngine/Proofs/Calculus.lean`."""
 from __future__ import annotations
 
-from .core import ADAM_BETAS, ADAM_BOUND_BETAS, B2_RANGE, Bounds, F, Claim, beta_hypotheses, claim_exports  # noqa: F401
+from .core import ADAM_BOUND_BETAS, B2_RANGE, Bounds, F, Claim, beta_binders, claim_exports
 from .updates import NEWTON_SCHULZ_BAND
 from ..assumptions import (ATTAINED_STEP_MAGNITUDE, EIGENBASIS_DIAGONAL_GRADIENT, FLAT_GRADIENT_SPECTRUM,
                           FLAT_SPECTRUM, NONZERO_SIGN_ARGUMENTS, SPECTRUM_SIZED_EPS)
@@ -27,10 +27,6 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Matrix.HermitianFunctionalCal
 # Hypotheses and recursions shared by the statements about Adam's moments (executed in
 # `torch_optim.EngineOptimizer._direction` / `Transform.execute`): zero-initialised EMAs
 # m_t = b1 m + (1 - b1) g, v_t = b2 v + (1 - b2) g^2, step m_t / (1 - b1^t) / (sqrt(v_t / (1 - b2^t)) + eps).
-
-
-def _checked_betas(domain: str) -> str:
-    return "\n  ".join(f"(hf_optimizer_betas : {p})" for p in domain.split(" → "))
 
 
 def _adam_moments(g: str, m: str, v: str) -> str:
@@ -119,19 +115,20 @@ SPECTRAL_ENTRY_SCALE = Claim(
   (hd_singular_value_decomposition : Matrix.transpose U * U = 1)
   (hd_singular_value_decomposition : Matrix.transpose V * V = 1),
   (∑ i, ∑ j, (U * Matrix.diagonal σ * Matrix.transpose V) i j ^ 2 = ∑ k, σ k ^ 2) ∧
-  (∀ (s : ℝ) (hp_flat_gradient_spectrum : ∀ k, σ k = s),
+  (∀ (s : ℝ) (hp_orthogonal_flat_spectrum : ∀ k, σ k = s),
     ∑ i, ∑ j, (U * Matrix.diagonal σ * Matrix.transpose V) i j ^ 2 = r * s ^ 2)) ∧
-(∀ (k : ℕ) (t : ℝ), 0 ≤ t → t ≤ 1 →
+(∀ (k : ℕ) (t : ℝ) (hd_normalised_singular_value : 0 ≤ t) (hd_normalised_singular_value : t ≤ 1),
   min ({k_growth} ^ k * t) {k_lo} ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧
     (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ min (3.4445 ^ k * t) {k_hi}) ∧
-(∀ (k : ℕ) (tmin t : ℝ), 0 < tmin → {k_lo} ≤ {k_growth} ^ k * tmin → tmin ≤ t → t ≤ 1 →
+(∀ (k : ℕ) (tmin t : ℝ) (hd_band_threshold : 0 < tmin) (hd_band_threshold : {k_lo} ≤ {k_growth} ^ k * tmin)
+    (hd_band_threshold : tmin ≤ t) (hd_normalised_singular_value : t ≤ 1),
   {k_lo} ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧
     (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ {k_hi}) ∧
 (∀ (m n r k : ℕ) (eps tmin : ℝ) (U : Matrix (Fin m) (Fin r) ℝ) (s : Fin r → ℝ) (V : Matrix (Fin n) (Fin r) ℝ)
   (hd_singular_value_decomposition : Matrix.transpose U * U = 1)
   (hd_singular_value_decomposition : Matrix.transpose V * V = 1)
-  (hd_nonnegative_singular_values : ∀ i, 0 ≤ s i) (hf_nonnegative_eps : 0 ≤ eps), 0 < tmin →
-  {k_lo} ≤ {k_growth} ^ k * tmin →
+  (hd_nonnegative_singular_values : ∀ i, 0 ≤ s i) (hf_nonnegative_eps : 0 ≤ eps) (hd_band_threshold : 0 < tmin)
+  (hd_band_threshold : {k_lo} ≤ {k_growth} ^ k * tmin),
   {k_lo} ^ 2 * (∑ i, if 0 < s i ∧ tmin * (Real.sqrt (∑ i', s i' ^ 2) + eps) ≤ s i then (1 : ℝ) else 0)
       ≤ ∑ a, ∑ b, (Matrix.of (Ops.orthogonalise k eps
           (Matrix.of.symm (U * Matrix.diagonal s * Matrix.transpose V)))) a b ^ 2 ∧
@@ -139,8 +136,8 @@ SPECTRAL_ENTRY_SCALE = Claim(
           (Matrix.of.symm (U * Matrix.diagonal s * Matrix.transpose V)))) a b ^ 2
       ≤ {k_hi} ^ 2 * ∑ i, (if s i ≠ 0 then (1 : ℝ) else 0)) ∧
 ∀ (r : ℕ) (s : Fin r → ℝ) (smax eps tmin : ℝ) (hd_nonnegative_singular_values : ∀ i, 0 ≤ s i)
-  (hd_spectral_max : ∀ i, s i ≤ smax), 0 ≤ tmin →
-  ∀ i, tmin * (Real.sqrt r * smax + eps) ≤ s i → tmin * (Real.sqrt (∑ i', s i' ^ 2) + eps) ≤ s i
+  (hd_spectral_max : ∀ i, s i ≤ smax) (hd_band_threshold : 0 ≤ tmin),
+  ∀ i, ∀ (hd_threshold_condition : tmin * (Real.sqrt r * smax + eps) ≤ s i), tmin * (Real.sqrt (∑ i', s i' ^ 2) + eps) ≤ s i
 """,
     lean_scaling="""
 ∀ (N s r fi fo : ℝ), 0 < N →
@@ -224,7 +221,7 @@ def _damped_lines(line: str, inner: str) -> str:
   ({ball('L')}) ∧ {_pair('X', 'L')} = (1 - γ) * (r * {sum_norms}) ∧
   (∀ (B : Matrix (Fin m) (Fin n) ℝ) (hd_norm_ball : {ball('B')}), (1 - γ) * ({_pair('X', 'B')}) ≤ {_pair('X', 'L')}) ∧
   γ ≤ eps * ((Finset.univ.filter (fun {line} => {nonzero})).card : ℝ) / {sum_norms} ∧
-  ∀ μ : ℝ, 0 < μ → (∀ {line}, ∑ {inner}, X i j ^ 2 = 0 ∨ μ ≤ {norm}) → γ ≤ eps / (μ + eps) ∧
+  ∀ (μ : ℝ) (hd_line_norm_floor : 0 < μ) (hd_line_norm_floor : ∀ {line}, ∑ {inner}, X i j ^ 2 = 0 ∨ μ ≤ {norm}), γ ≤ eps / (μ + eps) ∧
     ∀ (B : Matrix (Fin m) (Fin n) ℝ)
       (hd_norm_ball : {ball('B')}), (1 - eps / (μ + eps)) * ({_pair('X', 'B')}) ≤ {_pair('X', 'L')})"""
 
@@ -337,13 +334,13 @@ MAX_NORM_STEP = Claim(
   (hd_feasible_cone : ∀ (t : ℝ) X, P X → 0 ≤ t → P (t • X))
   (hd_use_norm : ∀ j (t : ℝ) X, 0 ≤ t → nrm j (t • X) = t * nrm j X)
   (hd_use_norm : ∀ j X, 0 ≤ nrm j X) (hd_feasible_cone : P D) (hd_norm_ball : nrm k D ≤ 1),
-  (∀ X, P X → nrm k X ≤ 1 → (1 - γ) * ({_pair('G', 'X')}) ≤ {_pair('G', 'D')}) →
-  ∀ (hf_use_norm_bound : ∀ j X, P X → nrm j X ≤ C * nrm k X),
+  ∀ (hd_maximiser_gap : ∀ X, P X → nrm k X ≤ 1 → (1 - γ) * ({_pair('G', 'X')}) ≤ {_pair('G', 'D')})
+  (hf_use_norm_bound : ∀ j X, P X → nrm j X ≤ C * nrm k X),
   ∀ s, ∀ (hd_ball_rescaling : s = max 1 (Finset.univ.sup' ⟨k, Finset.mem_univ k⟩ fun j => nrm j D)),
     P (s⁻¹ • D) ∧ (∀ j, nrm j (s⁻¹ • D) ≤ 1) ∧
     (∀ X, ∀ (hd_feasible_cone : P X) (hd_norm_ball : ∀ j, nrm j X ≤ 1),
       (1 - γ) * ({_pair('G', 'X')}) / max 1 C ≤ {_pair('G', 's⁻¹ • D')}) ∧
-    (∀ (hf_governing_use : C ≤ 1), s = 1 ∧ (∀ j, nrm j D ≤ 1) ∧
+    (∀ (hd_governing_case : C ≤ 1), s = 1 ∧ (∀ j, nrm j D ≤ 1) ∧
       ∀ X, ∀ (hd_feasible_cone : P X) (hd_norm_ball : ∀ j, nrm j X ≤ 1),
         (1 - γ) * ({_pair('G', 'X')}) ≤ {_pair('G', 'D')})) ∧
 {_damped_lines('i', 'j')} ∧
@@ -582,7 +579,7 @@ KRONECKER_SINGULAR_MAP = Claim(
     lean_identity="""
 ∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ) (σ : Fin r → ℝ) (eL eR : ℝ)
   (hd_singular_value_decomposition : Matrix.transpose U * U = 1)
-  (hd_singular_value_decomposition : Matrix.transpose V * V = 1), (∀ k, 0 < σ k) →
+  (hd_singular_value_decomposition : Matrix.transpose V * V = 1) (hd_positive_singular_values : ∀ k, 0 < σ k),
   (U * Matrix.diagonal (fun k => (σ k ^ 2) ^ (-eL)) * Matrix.transpose U)
       * (U * Matrix.diagonal σ * Matrix.transpose V)
       * (V * Matrix.diagonal (fun k => (σ k ^ 2) ^ (-eR)) * Matrix.transpose V)
@@ -628,7 +625,7 @@ ADAM_STEP_BOUND = Claim(
     terms=((("grad", F(0)),),),
     betas=ADAM_BOUND_BETAS,
     lean_identity=f"""
-(∀ (b1 b2 ε : ℝ) {_checked_betas(ADAM_BETAS)} (hf_nonnegative_eps : 0 ≤ ε),
+(∀ (b1 b2 ε : ℝ) {beta_binders(ADAM_BOUND_BETAS)} (hf_nonnegative_eps : 0 ≤ ε),
   ∀ (g m v : ℕ → ℝ) {_adam_moments('g', 'm', 'v')},
     ∀ n : ℕ,
       |m (n + 1) / (1 - b1 ^ (n + 1))| / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε)
@@ -638,17 +635,18 @@ ADAM_STEP_BOUND = Claim(
   (1 - b1) / (1 - b1 ^ (n + 1)) * Real.sqrt ((1 - b2 ^ (n + 1)) / (1 - b2))
       * ∑ k ∈ Finset.range (n + 1), (b1 / Real.sqrt b2) ^ k
     ≤ (1 - b1) / ((1 - b1 / Real.sqrt b2) * Real.sqrt (1 - b2))) ∧
-(∀ (b1 b2 ε : ℝ) {_checked_betas(ADAM_BETAS)},
+(∀ (b1 b2 ε : ℝ) {beta_binders(ADAM_BOUND_BETAS)},
   ∀ (g : ℝ) (m v : ℕ → ℝ) {_adam_moments('(fun _ => g)', 'm', 'v')},
     ∀ n : ℕ, m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε) = g / (|g| + ε)) ∧
-∀ (b1 b2 ε : ℝ) {_checked_betas(ADAM_BETAS)} (hf_nonnegative_eps : 0 ≤ ε),
+∀ (b1 b2 ε : ℝ) {beta_binders(ADAM_BOUND_BETAS)} (hf_nonnegative_eps : 0 ≤ ε),
   ∀ (g m v : ℕ → ℝ) {_adam_moments('g', 'm', 'v')},
-    ∀ (gmin gmax : ℝ), 0 < gmin → (∀ t, gmin ≤ g t ∧ g t ≤ gmax) → ∀ n : ℕ,
+    ∀ (gmin gmax : ℝ) (hp_attained_step_magnitude : 0 < gmin)
+      (hp_attained_step_magnitude : ∀ t, gmin ≤ g t ∧ g t ≤ gmax), ∀ n : ℕ,
       gmin / (gmax + ε) ≤ m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε) ∧
         m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε) ≤ gmax / (gmin + ε)
 """,
     lean_scaling=f"""
-∀ (b1 b2 ε : ℝ), {ADAM_BETAS} →
+∀ (b1 b2 ε : ℝ) {beta_binders(ADAM_BOUND_BETAS)},
   ∀ (N γ : ℝ) (hd_positive_rescaling : 0 < N),
     ∀ (g m v m' v' : ℕ → ℝ) {_adam_moments('g', 'm', 'v')}
       {_adam_moments('(fun t => N ^ γ * g t)', "m'", "v'")},
@@ -682,7 +680,7 @@ SHAMPOO_STEP_BOUND = Claim(
     terms=(),
     betas=ADAM_BOUND_BETAS,
     lean_identity=f"""
-∀ (b1 b2 ε : ℝ), {ADAM_BETAS} → ∀ (hf_nonnegative_eps : 0 ≤ ε),
+∀ (b1 b2 ε : ℝ) {beta_binders(ADAM_BOUND_BETAS)} (hf_nonnegative_eps : 0 ≤ ε),
   ∀ (g m v : ℕ → ℝ) {_adam_moments('g', 'm', 'v')},
     ∀ n : ℕ,
       |m (n + 1) / (1 - b1 ^ (n + 1))| / Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1)) + ε)
@@ -792,13 +790,13 @@ ADAM_DAMPING = Claim(
   (∀ (b1 b2 epsBar etaBar c : ℝ) (hd_positive_rescaling : 0 < c), ∀ (a : ℕ → ℝ) (t : ℕ),
     (etaBar * c) * Ops.adamUpdate b1 b2 (epsBar * c) (fun k => c * a k) t =
       c * (etaBar * Ops.adamUpdate b1 b2 epsBar a t)) ∧
-  (∀ (b1 b2 eps c : ℝ), 0 < eps → ∀ (hd_positive_rescaling : 0 < c), ∀ (a : ℕ → ℝ) (t : ℕ),
+  (∀ (b1 b2 eps c : ℝ) (hd_positive_damping : 0 < eps) (hd_positive_rescaling : 0 < c), ∀ (a : ℕ → ℝ) (t : ℕ),
     |Ops.adamUpdate b1 b2 eps (fun k => c * a k) t - (c / eps) * ∑ k : Fin t, Ops.emaWeights b1 t k * a (k + 1)| ≤
       (c ^ 2 / eps ^ 2) * |∑ k : Fin t, Ops.emaWeights b1 t k * a (k + 1)| *
         Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2))
 """,
     lean_scaling=f"""
-∀ (b2 : ℝ), {beta_hypotheses((B2_RANGE,))} →
+∀ (b2 : ℝ) {beta_binders((B2_RANGE,))},
   ∀ (N γ : ℝ) (hd_positive_rescaling : 0 < N),
     ∀ (g v v' : ℕ → ℝ) (hd_zero_state : v 0 = 0) (hd_zero_state : v' 0 = 0)
       (hd_moment_update : ∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2)
@@ -883,7 +881,7 @@ _OWN_EIGENBASES = """∀ (m n : ℕ) (a : Fin (m + 1) → ℝ) (b : Fin (n + 1) 
     (hd_orthogonal_basis : Matrix.transpose QL * QL = 1) (hd_orthogonal_basis : Matrix.transpose QR * QR = 1)
     (hd_leading_vector : ∀ i, QL i 0 = a i / Real.sqrt (dotProduct a a))
     (hd_leading_vector : ∀ j, QR j 0 = b j / Real.sqrt (dotProduct b b)),
-    ∀ (G : Matrix (Fin (m + 1)) (Fin (n + 1)) ℝ) (hd_outer_product : G = Matrix.vecMulVec a b),"""
+    ∀ (G : Matrix (Fin (m + 1)) (Fin (n + 1)) ℝ), G = Matrix.vecMulVec a b →"""
 # its sign step rotated back is the unit rank-one (a / |a|)(b / |b|)^T
 _UNIT_RANK_ONE_STEP = """∀ i j, (QL
           * Matrix.of (fun k l => ((SignType.sign ((Matrix.transpose QL * G * QR) k l) : SignType) : ℝ))
@@ -1033,12 +1031,13 @@ ROTATED_DAMPING = Claim(
     terms=((("grad", F(1)), ("rotated_out", F(1, 2)), ("rotated_in", F(1, 2))),),
     betas=ADAM_BOUND_BETAS,
     lean_identity=f"""
-(∀ (m n : ℕ) (a : Fin (m + 1) → ℝ) (b : Fin (n + 1) → ℝ), a ≠ 0 → b ≠ 0 → ∀ ε : ℝ, 0 < ε →
+(∀ (m n : ℕ) (a : Fin (m + 1) → ℝ) (b : Fin (n + 1) → ℝ) (hp_the_spread_reduction : a ≠ 0)
+  (hp_the_spread_reduction : b ≠ 0), ∀ (ε : ℝ) (hd_positive_damping : 0 < ε),
   ∀ (QL : Matrix (Fin (m + 1)) (Fin (m + 1)) ℝ) (QR : Matrix (Fin (n + 1)) (Fin (n + 1)) ℝ)
     (hd_orthogonal_basis : Matrix.transpose QL * QL = 1) (hd_orthogonal_basis : Matrix.transpose QR * QR = 1)
     (hd_leading_vector : ∀ i, QL i 0 = a i / Real.sqrt (dotProduct a a))
     (hd_leading_vector : ∀ j, QR j 0 = b j / Real.sqrt (dotProduct b b)),
-    ∀ (G : Matrix (Fin (m + 1)) (Fin (n + 1)) ℝ) (hd_outer_product : G = Matrix.vecMulVec a b),
+    ∀ (G : Matrix (Fin (m + 1)) (Fin (n + 1)) ℝ) (hp_the_spread_reduction : G = Matrix.vecMulVec a b),
       (∀ i j, (QL * Matrix.of (fun k l => (Matrix.transpose QL * G * QR) k l
             / (Real.sqrt ((Matrix.transpose QL * G * QR) k l ^ 2) + ε)) * Matrix.transpose QR) i j
         = Real.sqrt (dotProduct a a) * Real.sqrt (dotProduct b b)
@@ -1049,7 +1048,7 @@ ROTATED_DAMPING = Claim(
         = a i / Real.sqrt (dotProduct a a)
           * (Real.sqrt (dotProduct a a) * b j / (Real.sqrt (dotProduct a a) * |b j| + ε))))
 ∧ (
-∀ (b1 b2 ε : ℝ), {ADAM_BETAS} → ∀ (hf_nonnegative_eps : 0 ≤ ε),
+∀ (b1 b2 ε : ℝ) {beta_binders(ADAM_BOUND_BETAS)} (hf_nonnegative_eps : 0 ≤ ε),
   ∀ (m n : ℕ) (G Mo : ℕ → Matrix (Fin m) (Fin n) ℝ) (V : ℕ → Matrix (Fin m) (Fin n) ℝ)
     (hd_zero_state : Mo 0 = 0) (hd_zero_state : V 0 = 0),
     ∀ (QL : Matrix (Fin m) (Fin m) ℝ) (QR : Matrix (Fin n) (Fin n) ℝ)
@@ -1063,7 +1062,7 @@ ROTATED_DAMPING = Claim(
               * ∑ l ∈ Finset.range (k + 1), (b1 / Real.sqrt b2) ^ l) ^ 2
 )
 ∧ (
-∀ (b2 ε : ℝ) {_checked_betas(B2_RANGE.lean())} (hf_nonnegative_eps : 0 ≤ ε),
+∀ (b2 ε : ℝ) {beta_binders((B2_RANGE,))} (hf_nonnegative_eps : 0 ≤ ε),
   ∀ (m n : ℕ) (G V : ℕ → Matrix (Fin m) (Fin n) ℝ) (hd_zero_state : V 0 = 0),
     ∀ (QL : ℕ → Matrix (Fin m) (Fin m) ℝ) (QR : ℕ → Matrix (Fin n) (Fin n) ℝ)
       (hd_orthogonal_basis : ∀ t, Matrix.transpose (QL t) * QL t = 1)

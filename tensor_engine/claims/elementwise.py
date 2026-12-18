@@ -109,7 +109,7 @@ ACT_BOUNDED_FORWARD = Claim(
   (∀ z : ℝ, |Ops.gelu z| ≤ |z| ∧ |z| * cdf (gaussianReal 0 1) (-|z|) ≤ |Ops.gelu z|) ∧
   (∀ z : ℝ, |Ops.relu6 z| ≤ |z| ∧ |Ops.relu6 z| ≤ 6) ∧
   (∀ z : ℝ, |Ops.hardswish z| ≤ |z| ∧ |z| * (1 / 2 - |z| / 6) ≤ |Ops.hardswish z|) ∧
-  ∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ), (∀ i, |x i| ≤ R) →
+  ∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ) (hd_entry_bound : ∀ i, |x i| ≤ R),
     Ops.meanSquare n (fun i => Ops.tanhAct (x i)) ≤ Ops.meanSquare n x ∧
     Ops.meanSquare n (fun i => Ops.tanhAct (x i)) ≤ 1 ∧
     Ops.meanSquare n x / (1 + R) ^ 2 ≤ Ops.meanSquare n (fun i => Ops.tanhAct (x i)) ∧
@@ -143,10 +143,10 @@ ACT_SIGMOID_FORWARD = Claim(
     terms=((),),
     lean_identity="""
 (∀ z : ℝ, 0 < Ops.sigmoid z ∧ Ops.sigmoid z < 1 ∧ 1 / (1 + Real.exp |z|) ≤ Ops.sigmoid z) ∧
-  (∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n), (∀ i, |x i| ≤ R) →
+  (∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n) (hd_entry_bound : ∀ i, |x i| ≤ R),
     1 / (1 + Real.exp R) ^ 2 ≤ Ops.meanSquare n (fun i => Ops.sigmoid (x i)) ∧
     Ops.meanSquare n (fun i => Ops.sigmoid (x i)) ≤ 1) ∧
-  ∀ (n : ℕ) (M : ℝ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n), Ops.meanSquare n x ≤ M →
+  ∀ (n : ℕ) (M : ℝ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n) (hd_mean_square_bound : Ops.meanSquare n x ≤ M),
     (1 / (1 + Real.exp (Real.sqrt (2 * M + 1)))) ^ 2 / 2 ≤ Ops.meanSquare n (fun i => Ops.sigmoid (x i))
 """,
     lean_scaling="""
@@ -235,7 +235,7 @@ ACT_EXP_FORWARD = Claim(
     terms=((),),
     lean_identity="""
 Ops.Scalar.exp (0 : ℝ) = 1 ∧ (∀ z : ℝ, 0 < Ops.Scalar.exp z) ∧
-  ∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n), (∀ i, |x i| ≤ R) →
+  ∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n) (hp_bounded_input_range : ∀ i, |x i| ≤ R),
     Real.exp (-R) ^ 2 ≤ Ops.meanSquare n (fun i => Ops.Scalar.exp (x i)) ∧
     Ops.meanSquare n (fun i => Ops.Scalar.exp (x i)) ≤ Real.exp R ^ 2
 """,
@@ -255,7 +255,7 @@ ACT_EXP_LIPSCHITZ = Claim(
                "rests on the range (`assumptions.bounded_input_range`)."),
     terms=((("dx", F(1)),),),
     lean_identity="""
-∀ (n : ℕ) (R : ℝ) (x d : Fin n → ℝ), (∀ i, |x i| ≤ R ∧ |x i + d i| ≤ R) →
+∀ (n : ℕ) (R : ℝ) (x d : Fin n → ℝ) (hp_bounded_input_range : ∀ i, |x i| ≤ R ∧ |x i + d i| ≤ R),
   Real.exp (-R) ^ 2 * Ops.meanSquare n d
       ≤ Ops.meanSquare n (fun i => Ops.Scalar.exp (x i + d i) - Ops.Scalar.exp (x i)) ∧
     Ops.meanSquare n (fun i => Ops.Scalar.exp (x i + d i) - Ops.Scalar.exp (x i))
@@ -277,7 +277,7 @@ ACT_EXP_BACKWARD = Claim(
     terms=((("g", F(1)),),),
     lean_identity="""
 (∀ z : ℝ, HasDerivAt Real.exp (Real.exp z) z) ∧ (∀ dy z : ℝ, Ops.expVjp dy z = dy * Real.exp z) ∧
-  ∀ (n : ℕ) (R : ℝ) (dy x : Fin n → ℝ), (∀ i, |x i| ≤ R) →
+  ∀ (n : ℕ) (R : ℝ) (dy x : Fin n → ℝ) (hp_bounded_input_range : ∀ i, |x i| ≤ R),
     Real.exp (-R) ^ 2 * Ops.meanSquare n dy ≤ Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i)) ∧
       Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i)) ≤ Real.exp R ^ 2 * Ops.meanSquare n dy
 """,
@@ -305,8 +305,8 @@ ACT_EXP_SUBGAUSSIAN_FORWARD = Claim(
     terms=((),),
     lean_identity=_PER_ENTRY_LAW + """ (x : Ω → ℝ) (v : ℝ)
   (hr_integrable : Integrable x P) (hr_integrable : Integrable (fun ω => Real.exp (2 * x ω)) P)
-  (hr_integrable : Integrable (fun ω => Real.exp (-2 * x ω)) P),
-  mgf x P 2 ≤ Real.exp (2 * v) → mgf x P (-2) ≤ Real.exp (2 * v) →
+  (hr_integrable : Integrable (fun ω => Real.exp (-2 * x ω)) P)
+  (hp_sub_gaussian_input : mgf x P 2 ≤ Real.exp (2 * v)) (hp_sub_gaussian_input : mgf x P (-2) ≤ Real.exp (2 * v)),
     -v ≤ ∫ ω, x ω ∂P ∧ Real.exp (2 * ∫ ω, x ω ∂P) ≤ ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧
       ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ≤ Real.exp (2 * v)
 """,
@@ -335,10 +335,10 @@ ACT_EXP_SUBGAUSSIAN_CHANGE = Claim(
   (hr_integrable : Integrable (fun ω => Real.exp (4 * x ω)) P)
   (hr_integrable : Integrable (fun ω => Real.exp (4 * (x ω + d ω))) P)
   (hr_integrable : Integrable (fun ω => Real.exp (-4 * x ω)) P)
-  (hr_integrable : Integrable (fun ω => Real.exp (-4 * (x ω + d ω))) P),
-  mgf x P 4 ≤ Real.exp (8 * v) → mgf (fun ω => x ω + d ω) P 4 ≤ Real.exp (8 * v) →
-  mgf x P (-4) ≤ Real.exp (8 * v) → mgf (fun ω => x ω + d ω) P (-4) ≤ Real.exp (8 * v) →
-  0 ≤ k → ∫ ω, d ω ^ 4 ∂P ≤ k ^ 2 * (∫ ω, d ω ^ 2 ∂P) ^ 2 →
+  (hr_integrable : Integrable (fun ω => Real.exp (-4 * (x ω + d ω))) P)
+  (hp_sub_gaussian_input : mgf x P 4 ≤ Real.exp (8 * v)) (hp_sub_gaussian_input : mgf (fun ω => x ω + d ω) P 4 ≤ Real.exp (8 * v))
+  (hp_sub_gaussian_input : mgf x P (-4) ≤ Real.exp (8 * v)) (hp_sub_gaussian_input : mgf (fun ω => x ω + d ω) P (-4) ≤ Real.exp (8 * v))
+  (hp_sub_gaussian_input : 0 ≤ k) (hp_sub_gaussian_input : ∫ ω, d ω ^ 4 ∂P ≤ k ^ 2 * (∫ ω, d ω ^ 2 ∂P) ^ 2),
     Integrable (fun ω => (Ops.Scalar.exp (x ω + d ω) - Ops.Scalar.exp (x ω)) ^ 2) P ∧
     ∫ ω, (Ops.Scalar.exp (x ω + d ω) - Ops.Scalar.exp (x ω)) ^ 2 ∂P ≤ 4 * k * Real.exp (4 * v) * ∫ ω, d ω ^ 2 ∂P ∧
     ∫ ω, d ω ^ 2 ∂P
@@ -364,8 +364,8 @@ ACT_EXP_SUBGAUSSIAN_BACKWARD = Claim(
     lean_identity=_PER_ENTRY_LAW + """ (g x : Ω → ℝ) (v : ℝ)
   (hp_activation_gradient_independence : IndepFun g x P) (hr_memlp_two : MemLp g 2 P) (hr_integrable : Integrable x P)
   (hr_integrable : Integrable (fun ω => Real.exp (2 * x ω)) P)
-  (hr_integrable : Integrable (fun ω => Real.exp (-2 * x ω)) P),
-  mgf x P 2 ≤ Real.exp (2 * v) → mgf x P (-2) ≤ Real.exp (2 * v) →
+  (hr_integrable : Integrable (fun ω => Real.exp (-2 * x ω)) P)
+  (hp_sub_gaussian_input : mgf x P 2 ≤ Real.exp (2 * v)) (hp_sub_gaussian_input : mgf x P (-2) ≤ Real.exp (2 * v)),
     ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P = (∫ ω, g ω ^ 2 ∂P) * ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧
     -v ≤ ∫ ω, x ω ∂P ∧
     Real.exp (2 * ∫ ω, x ω ∂P) * ∫ ω, g ω ^ 2 ∂P ≤ ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P ∧
@@ -392,7 +392,7 @@ ACT_EXP_NONPOSITIVE_FORWARD = Claim(
     lean_identity="""
 (∀ (z : ℝ) (hf_nonpositive_input : z ≤ 0), 0 < Ops.Scalar.exp z ∧ Ops.Scalar.exp z ≤ 1) ∧
   ∀ (n : ℕ) (M : ℝ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n)
-    (hf_nonpositive_input : ∀ i, x i ≤ 0), Ops.meanSquare n x ≤ M →
+    (hf_nonpositive_input : ∀ i, x i ≤ 0) (hp_nonpositive_input : Ops.meanSquare n x ≤ M),
     Real.exp (-Real.sqrt (2 * M + 1)) ^ 2 / 2 ≤ Ops.meanSquare n (fun i => Ops.Scalar.exp (x i)) ∧
     Ops.meanSquare n (fun i => Ops.Scalar.exp (x i)) ≤ 1
 """,
@@ -440,7 +440,7 @@ ACT_EXP_NONPOSITIVE_BACKWARD = Claim(
   """ + _PER_ENTRY_LAW + """ (g x : Ω → ℝ) (M : ℝ)
     (hp_activation_gradient_independence : IndepFun g x P) (hr_memlp_two : MemLp g 2 P)
     (hr_measurable : AEMeasurable x P) (hf_nonpositive_input : ∀ ω, x ω ≤ 0)
-    (hr_integrable : Integrable (fun ω => x ω ^ 2) P), ∫ ω, x ω ^ 2 ∂P ≤ M →
+    (hr_integrable : Integrable (fun ω => x ω ^ 2) P) (hp_nonpositive_input : ∫ ω, x ω ^ 2 ∂P ≤ M),
       ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P = (∫ ω, g ω ^ 2 ∂P) * ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧
       Real.exp (-Real.sqrt (2 * M + 1)) ^ 2 / 2 * ∫ ω, g ω ^ 2 ∂P ≤ ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P
 """),
@@ -1278,8 +1278,8 @@ RESIDUAL_FORWARD = Claim(
     lean_identity=PROBABILITY + """
   (L : ℕ) (a x0 : ℝ) (b : Fin L → Ω → ℝ)
   (hr_memlp_two : ∀ l, MemLp (b l) 2 volume),
-  (∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0) →
-  ∀ (hp_writes_mean_zero_over_depth : ∀ l, ∫ ω, b l ω = 0),
+  ∀ (hp_writes_mean_zero_over_depth : ∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0)
+  (hp_writes_mean_zero_over_depth : ∀ l, ∫ ω, b l ω = 0),
   ∫ ω, (Ops.residualStack a x0 (fun l => b l ω)) ^ 2 = x0 ^ 2 + a ^ 2 * ∑ l, ∫ ω, (b l ω) ^ 2
 """,
     lean_scaling="""

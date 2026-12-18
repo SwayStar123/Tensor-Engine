@@ -314,12 +314,12 @@ ROUTE_FLIP = Claim(
     (F : Fin n → E),
   (∑ e ∈ B, s e • F e) - ∑ e ∈ A, s e • F e
     = (∑ e ∈ B \\ A, s e • F e) - ∑ e ∈ A \\ B, s e • F e) ∧
-(∀ {X ι : Type*} [NormedAddCommGroup X] [NormedSpace ℝ X] (S : X → ι) (K : Set X),
-  (∀ x ∉ K, ∀ᶠ y in nhds x, S y = S x) →
+(∀ {X ι : Type*} [NormedAddCommGroup X] [NormedSpace ℝ X] (S : X → ι) (K : Set X)
+  (hd_locally_constant_selection : ∀ x ∉ K, ∀ᶠ y in nhds x, S y = S x),
   ∀ x u, ∀ (hd_flip_event : S (x + u) ≠ S x), Metric.infDist x K ≤ ‖u‖) ∧
 (∀ {Ω X ι : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [NormedAddCommGroup X] [NormedSpace ℝ X]
-    (S : X → ι) (K : Set X) (x u : Ω → X) (r : ℝ),
-  (∀ y ∉ K, ∀ᶠ z in nhds y, S z = S y) →
+    (S : X → ι) (K : Set X) (x u : Ω → X) (r : ℝ)
+  (hd_locally_constant_selection : ∀ y ∉ K, ∀ᶠ z in nhds y, S z = S y),
   μ {ω | S (x ω + u ω) ≠ S (x ω)} ≤ μ {ω | Metric.infDist (x ω) K ≤ r} + μ {ω | r < ‖u ω‖}) ∧
 (∀ (N k : ℕ) (hf_route_capacity : k ≤ N),
   let S := fun t : Fin N → ℝ => Ops.routeSel (fun e => Real.exp (t e)) k none
@@ -354,14 +354,14 @@ ROUTE_TWO_SCALE = Claim(
     terms=(),
     lean_identity="""
 (∀ {N J : ℕ} (k : ℕ) (S : Finset (Fin N)) (c : Fin J → Fin N → ℝ) (w γ B : Fin J → ℝ) (ρ : Fin N → ℝ) (r : ℝ)
-    (φ : ℝ → ℝ) (hf_monotone_ranking : StrictMono φ) (hd_selection_size : S.card = k) (hw : ∀ j, 0 ≤ w j)
+    (φ : ℝ → ℝ) (hd_ranking_map : StrictMono φ) (hd_selection_size : S.card = k) (hw : ∀ j, 0 ≤ w j)
     (hlex : ∀ e ∈ S, ∀ f ∉ S, ∃ j, (∀ i < j, c i e = c i f) ∧ γ j ≤ c j e - c j f)
     (hc : ∀ j : Fin J, 0 < (j : ℕ) → ∀ e, |c j e| ≤ B j) (hρ : ∀ e, |ρ e| ≤ r)
     (hm : ∀ j, 2 * ∑ i ∈ Finset.Ioi j, w i * B i + 2 * r < w j * γ j),
     RouteFlips.StrictTopK k S (fun e => ∑ j, w j * c j e + ρ e) ∧
       Ops.routeSel (fun e => φ (∑ j, w j * c j e + ρ e)) k none = S) ∧
   (∀ {N : ℕ} (k : ℕ) (S : Finset (Fin N)) (a b R : Fin N → ℝ) (δ γ0 γ1 B u : ℝ) (φ : ℝ → ℝ)
-    (hf_monotone_ranking : StrictMono φ) (hδ : 0 < δ) (hd_selection_size : S.card = k)
+    (hd_ranking_map : StrictMono φ) (hδ : 0 < δ) (hd_selection_size : S.card = k)
     (hlex : ∀ e ∈ S, ∀ f ∉ S, γ0 ≤ a e - a f ∨ (a e = a f ∧ γ1 ≤ b e - b f))
     (hb : ∀ e, |b e| ≤ B) (hR : ∀ e, |R e| ≤ u) (h0 : 2 * δ * (B + u) < γ0) (h1 : 2 * u < γ1),
     RouteFlips.StrictTopK k S (fun e => a e + δ * (b e + R e)) ∧

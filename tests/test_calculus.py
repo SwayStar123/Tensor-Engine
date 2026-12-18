@@ -757,13 +757,15 @@ def _hypotheses():
 
 
 def test_each_claim_states_its_declared_beta_hypotheses_jointly_in_the_statement_reading_the_betas():
-    from tensor_engine.claims.core import beta_hypotheses
+    """As one arrow chain or as one run of `hf_optimizer_betas` binders (`beta_binders`)."""
+    from tensor_engine.claims.core import beta_binders
     assert _hypotheses()
     for claim in {claim for _, claim, _ in _hypotheses()}:
         claim = CLAIMS[claim]
         scaling = claim.lean_scaling or ""
-        reading = scaling if re.search(r"\bb[12]\b", scaling) else claim.lean_identity
-        assert beta_hypotheses(claim.betas) in reading, claim.name
+        reading = " ".join((scaling if re.search(r"\bb[12]\b", scaling) else claim.lean_identity).split())
+        domain = (beta_hypotheses(claim.betas), " ".join(beta_binders(claim.betas).split()))
+        assert any(form in reading for form in domain), claim.name
 
 
 BETAS_IN = [(0.9, 0.99), (0.0, 0.0), (0.0, 0.5), (0.7, 0.5), (0.0, 0.99)]

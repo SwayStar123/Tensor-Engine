@@ -1646,9 +1646,10 @@ DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, 
     "diameter": "D bounds the diameter of the finite value set in the conclusion",
     "dual_bound": "each d is an upper bound on the support function of its use ball",
     "entry_rms": "the entry mean square defines the magnitude of rho",
-    "feasible_cone": "the step belongs to the feasible cone (all matrices or a tangent space)",
+    "feasible_cone": "the step belongs to the feasible cone (all matrices or a tangent space; the executed step is tangent to float64 rounding, modelled exactly)",
     "finite_measure": "the event probabilities are taken under a finite measure",
     "flip_event": "a flip means that the selected sets differ",
+    "governing_case": "the conclusion's case C <= 1, where the governing use bounds every other",
     "flip_support": "the flip part is zero by definition where the selection stays fixed",
     "gram_eigendecomposition": "V and d give the orthonormal eigendecomposition of the Gram matrix",
     "leading_vector": "the own rank-one eigenbasis is written with the normalised factor first",
@@ -1662,8 +1663,9 @@ DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, 
     "normal_pairing": "a normal direction is orthogonal to each tangent competitor",
     "normal_shift": "X denotes the gradient shifted by the normal direction",
     "orthogonal_basis": "the rotation is expressed in orthonormal bases",
-    "outer_product": "G names the outer product of the two supplied vectors",
+    "positive_damping": "an eps-sizing reading concerns a positive damping (it divides by eps; at eps = 0 there is none)",
     "positive_rescaling": "a change of scale multiplies by a positive factor (a power of a positive base)",
+    "ranking_map": "phi is any strictly increasing map of the scores (the statement quantifies over all of them)",
     "reshape": "a reshape reindexes the same entries bijectively",
     "score_tie": "z is the common score at the tie being evaluated",
     "selection_size": "k names the number selected, including the swapped member",
@@ -1688,6 +1690,15 @@ DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, 
     "rms_operator_ball": "the dual step's feasible set: the matrices of RMS to RMS operator norm at most 1, by definition",
     "nonnegative_weights": "the weights are a convex combination's (a softmax's), so nonnegative",
     "weights_sum_to_one": "the weights are a convex combination's (a softmax's), so they sum to one",
+    "band_threshold": "tmin names a threshold k Newton-Schulz steps lift into the band, the conclusion concerning t at or above it",
+    "entry_bound": "R names a bound on the entries' magnitudes (every finite vector has one)",
+    "line_norm_floor": "mu names a positive lower bound on the nonzero lines' norms (the least nonzero norm is one)",
+    "locally_constant_selection": "S ranges over the selection maps locally constant off K (the executed top-k is one, proved beside)",
+    "maximiser_gap": "gamma names D's relative suboptimality over the ball (D a (1 - gamma)-maximiser)",
+    "mean_square_bound": "M names an upper bound on the input's mean square (every finite vector has one)",
+    "normalised_singular_value": "t is a normalised singular value s_i / (||s||_2 + eps), in [0, 1]",
+    "positive_singular_values": "sigma are the compact SVD's singular values, the positive ones (powers taken on the range)",
+    "threshold_condition": "the conjunct shows one threshold condition implies another; the antecedent is its subject",
 }
 REGULARITY_TAGS = {         # `hr_<key>`: key -> why every executed op meets it
     "integrable": "finite float tensors have finite range, so their entries, powers and real exponentials are integrable",
@@ -1696,12 +1707,10 @@ REGULARITY_TAGS = {         # `hr_<key>`: key -> why every executed op meets it
     "at_least_one_term": "every traced count is at least 1",
 }
 FACT_TAGS = {               # `hf_<key>`: key -> the function deciding it (`module.function`)
-    "governing_use": "max_norm.governing",
     "graft_direction": "calculus.Grafted.execute",
     "leaky_slope": "activations.member",
     "margin_exponent": "assumptions.Assumptions.__post_init__",
-    "monotone_ranking": "primitives.route.row_keeping_use",
-    "nonnegative_eps": "torch_optim.EngineOptimizer._validate",
+    "nonnegative_eps": "torch_optim.EngineOptimizer._validate",   # the executed groups; derivation reads no eps value
     "nonpositive_input": "primitives.act.input_regime",
     "optimizer_betas": "calculus.check_betas",
     "positive_input_floor": "primitives.act.range_premises",
@@ -1727,9 +1736,11 @@ COVERS = {"exact": ("upper", "lower"), "upper": ("upper",), "lower": ("lower",),
 
 
 def side_premises(claim) -> dict[str, set[str]]:
-    """The premise keys (`tag_key`) stated at some read of each side of a claim: its own on both, each credit row's
-    conditions on the sides it covers, and the attained rows' readings on the lower side only."""
-    out = {side: set(claim.premises) for side in ("upper", "lower")}
+    """The premise keys (`tag_key`) stated at some read of each side of a claim: its own and its per-op families
+    (`rests.by_family`) on both, each credit row's conditions on the sides it covers, and the attained rows' readings
+    on the lower side only."""
+    families = {family for name, family in rests.by_family() if name == claim.name}    # `<family> at <op>`
+    out = {side: set(claim.premises) | families for side in ("upper", "lower")}
     for kind, conditions, _ in credit_rows(claim):
         for side in COVERS[kind]:
             out[side] |= set(conditions)
