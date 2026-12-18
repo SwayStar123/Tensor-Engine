@@ -35,7 +35,7 @@ certified row, `ub` line or dual is yet shown to have `bwdForm`'s form.
 
 Needed theorem (shape): for a compiled `c`, a marked op `i` and a class rescaling (`BwdClass`, `gaugeGain_bwdClass`)
 whose logits gain is at most B·√n, the marked tensor's mean square over n·F_n² (F_n = `facK` of its row) converges in
-law to sᵀ K s with s = ℓ'(f) and K the backward Gram (`bwdLimitOps_gram`), jointly with the readout's √n-scaled limit
+law to sᵀ K s with s = ℓ'(f) and K the backward Gram (`Prog.HomGrad.gram`), jointly with the readout's √n-scaled limit
 f, and sᵀ K s > 0 a.s. (`Model.CrossEntropy.ne_zero`). Carries over unchanged: `compile_sound` (the rescaled program is the
 engine's network), `row_tie` (its exponent is the rule form's), `gaugeGain_bwdClass`, `compile_sound`. New: the joint
 limit of a seed that is a function of an O(1) random logit and the chain's Gram (a master theorem with the readout's

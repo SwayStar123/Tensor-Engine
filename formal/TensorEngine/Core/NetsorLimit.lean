@@ -4,9 +4,10 @@
    readout's seed, an earlier such G-var, or the VJP of either at a Gaussian pre-activation (the op's backward call's
    result), on a positively homogeneous chain (`Prog.bwdHom`), and the readout's own row `κ · seed`. Forward, the
    checker replaces the forward independence premises there (`restsOn`) by the stated Gaussian init draws; backward, a
-   report relabels a marked edge's random backward independence after the solve (`bwdLift`, `relabel`). Soundness and
-   the gauge lift: `Proofs/Core/Netsor{Limit,Backward}.lean`. -/
-import TensorEngine.Core.NetsorTermCompile
+   report relabels a marked edge's random backward independence after the solve (`bwdLift`, `relabel`); gradient, the
+   update-attainment decision reads a marked op's output gradient as attained under them (`gradNode`) where its row is
+   tied to its rules' form (`Prog.gradTie`). Soundness and the gauge lift: `Proofs/Core/Netsor{Limit,Backward,Grad}`. -/
+import TensorEngine.Core.NetsorRowTie
 
 namespace TensorEngine.Core.Netsor
 
@@ -80,14 +81,29 @@ def Prog.bwdMarked (p : Prog) (g : GOp) : Bool :=
     | _ => false
   | _, _ => false
 
+/-- `e` is a backward input of a positively homogeneous chain (`Prog.bwdHom`'s instruction test) read as a row: the
+    seed or a `bwdHom` G-var, through at most one relu VJP at a homogeneous Gaussian pre-activation. -/
+def Prog.homRow (p : Prog) (e : Expr) : Bool :=
+  e.cot p.params.length p.vecs.length p.forward p.bwdHom && e.cotHom p.forward && e.cotDeps p.bwdHom
+
+/-- Op `g` trains a square matrix or an initial vector whose gradient, the row of `g.out`'s gradient, is a `homRow`,
+    on a program whose forward pass and readout are positively homogeneous. -/
+def Prog.gradMarked (p : Prog) (g : GOp) : Bool :=
+  p.homog p.forward && p.readout.homog p.forward &&
+  match g.param with
+  | some q => (p.mats.contains q || p.vecs.contains q) &&
+    (p.rows.find? fun r => r.tensor == g.out && r.backward).any (p.homRow ·.expr)
+  | none => false
+
 /-- Whether pass `pass`'s init row of op `g` is read through the master theorem: forward, a homogeneous G-var below the
-    forward pass's end; backward, `bwdMarked`. -/
+    forward pass's end; backward, `bwdMarked`; gradient, `gradMarked`. -/
 def Prog.marked (p : Prog) : Pass → GOp → Bool
   | .forward, g =>
     match p.rows.find? fun r => r.tensor == g.out && !r.backward with
     | some ⟨_, _, .g j⟩ => decide (j < p.forward) && p.homog j
     | _ => false
   | .backward, g => p.bwdMarked g
+  | .gradient, g => p.gradMarked g
   | .change, _ => false
 
 /-- Per op, whether pass `pass` reads it through the master theorem; none outside the unshared, kink-free class. -/
@@ -109,17 +125,43 @@ def outside : Except Refusal Prog → Option String
   | .error e => some e
   | .ok p => if p.unshared && p.atInit.kinkFree then none else some (outsideClass p)
 
+/-- Why no backward edge is relabelled: `ub_lift` lifts the compiled program rescaled by `gaugeGain` at each feasible
+    point, `compile_sound` (at `y`) ties that program to the engine's network and `row_tie_marked` each marked row's
+    rule form to its gain, but the gain bound allows order-one logits, whose seed ℓ'(f) is correlated with the readout
+    weights: that lift is unproved. -/
+def bwdRefusal : String :=
+  "the backward row's lift across the LP's feasible set is unproved (its gain bound allows order-one logits, whose " ++
+    "seed is correlated with the readout)"
+
+/-- `e` is a chain gradient row: the seed, a `bwdOk` G-var (`ok`) or a VJP of one, with no sum. -/
+def Expr.chainRow (ok : Nat → Bool) : Expr → Bool
+  | .mul (.c _) .seed => true
+  | .g j => ok j
+  | .vjp _ dy _ => dy.chainRow ok
+  | _ => false
+
+/-- The row tie at op `g`'s output gradient: `Prog.tie` holds, every backward call downstream of `g.out` reads
+    (`readsFrom`) and its gradient row is a chain, so its rules' form is its base constants' gauges (`bwdForm_eval`). -/
+def Prog.gradTie (p : Prog) (c : Cert) (g : GOp) : Bool :=
+  p.tie c && readsFrom c g.out && (p.rowOf g.out true).any (·.chainRow p.bwdOk)
+
 /-- The forward mask over the compiled `r` (a row at an op shown independent is not read through the master theorem: the
-    core shows its premises) and, when empty, its reason. -/
+    core shows its premises) and the gradient mask (`limitOps .gradient` where `Prog.gradTie` holds), each with why it
+    is empty. -/
 def limitOf (c : Cert) (r : Except Refusal Prog) : Limit :=
   match r with
-  | .error e => ⟨[], e⟩
+  | .error e => { why := e, gradWhy := e }
   | .ok p =>
     if p.unshared && p.atInit.kinkFree then
       let marks := p.limitOps c .forward
       let mask := (List.range c.ops.length).map fun i => marks.getD i false && !c.indep.getD i false
-      ⟨mask, if mask.any id then "" else "no op's init forward row is read through the master theorem"⟩
-    else ⟨[], outsideClass p⟩
+      let homs := p.limitOps c .gradient
+      let grad := homs.zipWith (· && p.gradTie c ·) c.ops
+      { mask, why := if mask.any id then "" else "no op's init forward row is read through the master theorem",
+        grad, gradWhy := if grad.any id then ""
+          else if homs.any id then "no init gradient the master theorem reads is tied to its rules' form"
+          else "no parameter's init gradient is read through the master theorem" }
+    else { why := outsideClass p, gradWhy := outsideClass p }
 
 /-- The base constants (by index) whose factors `Expr.facK` multiplies, with multiplicity, `tg` a G-var's. -/
 def Expr.atoms (tg : Nat → List Nat) : Expr → List Nat
@@ -170,14 +212,6 @@ def bwdRoute (c : Cert) (p : Prog) : Option (Nat × List Bool) :=
   if p.unshared && p.atInit.kinkFree then
     (gainForm c p).bind fun f => (c.ubs.findIdx? (sameForm ·.1 f)).map (·, p.limitOps c .backward)
   else none
-
-/-- Why no backward edge is relabelled: `ub_lift` lifts the compiled program rescaled by `gaugeGain` at each feasible
-    point, `compile_sound` (at `y`) ties that program to the engine's network and `row_tie_marked` each marked row's
-    rule form to its gain, but the gain bound allows order-one logits, whose seed ℓ'(f) is correlated with the readout
-    weights: that lift is unproved. -/
-def bwdRefusal : String :=
-  "the backward row's lift across the LP's feasible set is unproved (its gain bound allows order-one logits, whose " ++
-    "seed is correlated with the readout)"
 
 /-- The backward route, decided after the solve (`Solved.lift`); no row's check reads it, so it never changes which rows
     hold. `bwdRoute`'s bound, with no op marked until that link is proved (`bwdRefusal`). -/

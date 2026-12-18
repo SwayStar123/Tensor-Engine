@@ -42,7 +42,7 @@ from .rulecheck_fields import Along, assumption_fields, deviations, group, mono,
 from .uniqueness import Space
 
 UNAVAILABLE = "uncertified (core unavailable)"
-PASSES = ("forward", "backward")     # the passes whose init rows the core may read through the master theorem
+PASSES = ("forward", "backward", "gradient")    # the master theorem routes: init rows per pass, init gradients
 BOUND = ("op ", "stream ", "var ", "axis ", "assume ", "xf ", "order ", "pin ", "given ", "stated ", "decided ")
 
 
@@ -286,11 +286,12 @@ class Report:
     pins, claims, premises and whether every replay stays in the proved fragment (`Expr.substFrag`); certified pins
     give their justification; ``bounds``: each upper bound's verdict. ``covered``: the tensors shown covered by the
     non-laziness desideratum. ``indep``:
-    the outputs of uses shown forward independent. ``limit``: per pass (``forward``, ``backward``), the outputs whose
-    init forward rows the core reads through the master theorem, or whose backward edges' random backward independence
-    the reads relabel after the solve (`Core/NetsorLimit.lean`, `relabel`); for the backward pass the index of the
-    route's bound, certified in the strict check (a read relabels only if it holds the bound's pins fixed); and why
-    none is, when none is."""
+    the outputs of uses shown forward independent. ``limit``: per pass (``forward``, ``backward``, ``gradient``), the
+    outputs whose init forward rows the core reads through the master theorem, whose backward edges' random backward
+    independence the reads relabel after the solve (`Core/NetsorLimit.lean`, `relabel`), or whose op's parameter's init
+    gradient it reads (no row reads that yet, and the reason says why); for the backward pass the index of the route's
+    bound, certified in the strict check (a read relabels only if it holds the bound's pins fixed); and why none is,
+    when none is."""
     accepted: frozenset
     rows: tuple[int, int] | None
     assume: str
@@ -337,16 +338,18 @@ def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
 
 def _premise_lines(d) -> list[str]:
     """The `stated` lines: a premise stated at an op (`Derivation.stated_at`) is stated for those ops, one only a
-    parameter's set holds (`Derivation.param_stated`) for that parameter's uses, any other for the whole derivation."""
+    parameter's set holds (`Derivation.param_stated`) for that parameter's uses, a premise on the whole model
+    (`Stated.whole`) and any other for the whole derivation."""
     facts = measurable.analyse(d.graph)
     scopes: dict = {}
     for op in d.graph.ops:
         for s in d.stated_at(op, facts):
-            scopes.setdefault(s, []).append(op.output.name)
+            if not s.whole:
+                scopes.setdefault(s, []).append(op.output.name)
     for name, held in d.param_stated.items():
         uses = [op.output.name for op in d.graph.ops if op.param is not None and op.param.name == name]
         for s in held:
-            if s not in d.stated:
+            if s not in d.stated and not s.whole:
                 scopes.setdefault(s, []).extend(uses)
     every = dict.fromkeys([*d.stated, *(s for ss in d.param_stated.values() for s in ss)])
     return list(dict.fromkeys(f"stated {token(s.name)}" + ("" if s not in scopes else f" {token(out)}")
@@ -667,6 +670,9 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
                 continue
             case ["limit", "forward" as name, names] if next_pass(name) and names != "-":       # its outputs
                 limit[name] = (_names(names), None, "")
+                continue
+            case ["limit", "gradient" as name, names, why] if next_pass(name) and names != "-":  # outputs, why unread
+                limit[name] = (_names(names), None, _decode(why))
                 continue
             case ["limit", "backward" as name, names, bound] if (
                     next_pass(name) and names != "-" and re.fullmatch(r"[0-9]+", bound)):   # its outputs and bound
