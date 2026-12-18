@@ -4476,6 +4476,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     _descriptor_operators(d, optimizer, geometry)
     readings = _use_crossovers(d, optimizer, geometry)
     _export_premises(d, d.gradient_sized, decided)
+    _tied_updates(d)                # the export re-reads the rows' logs, the tied update's among them
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
     d.issues.extend(overdrive_issues(d, optimizer))
     _state_one_sided_gradients(d, optimizer, geometry)
