@@ -207,7 +207,8 @@ private theorem coefficients_sound (g w : R) (ns : List Pull) :
     rw [vs]
     by_cases e : i = (coefficients ns).size
     · simp [coeff, e] at h
-      simpa [value, Array.getElem?_push, size, e] using linear_sound ih h
+      rw [e, ← size]
+      simpa [value] using linear_sound ih h
     · apply (show value _ i = value (eval g w ns) i by simp [value, Array.getElem?_push, size, e]).trans
       exact ih i a b (by simpa [coeff, Array.getElem?_push, e] using h)
 
@@ -216,7 +217,7 @@ private theorem coefficients_sound (g w : R) (ns : List Pull) :
 theorem anchor_sound {ns : List Pull} {x y : Nat} (h : anchor ns x y) (g w δ : R) :
     value (eval g (w + δ) ns) x - value (eval g w ns) x = value (eval g δ ns) y ∨
     value (eval g (w + δ) ns) x - value (eval g w ns) x = -value (eval g δ ns) y := by
-  unfold anchor at h
+  simp only [anchor] at h
   split at h
   · rename_i a b d hx hy
     simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
