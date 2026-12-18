@@ -77,7 +77,7 @@ from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry, Role
 from ..graph import AVERAGED, DENSE, SUMMED, Dim
-from ..defn import bounds, contractions, memo, pointwise, term
+from ..defn import alternating, bounds, contractions, memo, pointwise, term
 from ..defn.memo import term_for
 from ..defn.surface import Surface, trace as traced_call
 from ..index_maps import POSITION_WISE, IndexMap, position_map, unknown
@@ -548,6 +548,14 @@ class Primitive:
     # its output is its input plus its parameter (x + b): a zero-initialised one passes x at init (`_passes_at_init`)
     adds_param: bool = False    # Top: no pass-through is derived
 
+    def normalisation(self, op):
+        """Count and score slots of an exponential normalisation at this site."""
+        if self.normalises is not None:
+            count, logits = self.normalises
+            return semantics.quantity(count, op), logits
+        if projection := alternating.read(self, op):
+            return projection.rows.size, (0,)
+
     def gradient_order(self, op: Op, i: int | None) -> float | None:
         """The order of the output value's dependence on a change of input ``i`` (None: the op's own parameter, asked
         only of an op with one) at the generic operating point, as `step_damping` reads it: 1 where its first-order
@@ -830,7 +838,8 @@ class Primitive:
         This is the primitive-level hook for constants that are part of an executed op rather than parameters or
         forward multipliers.  The executor applies the returned scale to the attribute's base numeric value.
         """
-        return {}
+        projection = alternating.read(self, op)
+        return alternating.numeric_scales(op, graph, projection) if projection else {}
 
     def input_composition_depth(self, op: Op, input_index: int) -> Mono | None:
         """The repetition depth over which an input's executed effect composes, when declared by this primitive."""
@@ -887,7 +896,7 @@ class Primitive:
 
     def capture_stated(self, op: Op, laws: list, scales: dict) -> tuple[Stated, ...]:
         """Premises used by this op's capture-law result, apart from those carried by its inputs."""
-        return ()
+        return alternating.premises() if alternating.read(self, op) else ()
 
     def unit_l2_over(self, op: Op) -> tuple[tuple, tuple[Stated, ...]] | None:
         """The extents over which the output has unit L2 norm on every input and what that rests on (none: exactly),
@@ -1600,18 +1609,22 @@ class Primitive:
     def fixed_sums(self, op: Op) -> frozenset[int]:
         """The output's axes (positions in its dims) whose sum is exactly input-independent in the executed output.
         Top: every sum read as input-dependent."""
-        return frozenset()
+        projection = alternating.read(self, op)
+        return frozenset({projection.row}) if projection and projection.fixed else frozenset()
 
     def mixing_bound(self, op: Op, source: str, composition_depth: Mono | None = None) -> MixingBound | None:
         """When ``source`` is the summed axis of a stream mixing: how the executed matrix acts (`MixingBound`); None:
         not a stream mixing.
         Top: its readers (mix, hyper-residual) refuse."""
-        return None
+        projection = alternating.read(self, op)
+        return alternating.mixing_bound(projection, source, composition_depth) if projection else None
 
     def noncancelling(self, op: Op) -> bool:
         """Whether an axis-sum of the output has the entries' two-sided scale: entries one-signed and nonvanishing (a
         positive activation, a Sinkhorn matrix).
         Top: not taken."""
+        if alternating.read(self, op):
+            return True
         defn = term_for(self, op)
         return defn is not None and bounds.noncancelling(op, defn.out)
 
@@ -1624,7 +1637,7 @@ class Primitive:
 
     def equivariant_at(self, op: Op, axis: str) -> bool:
         """`equivariant` along the dims named ``axis`` (a variant of the kind, or a fixed table, may not be)."""
-        return self.equivariant
+        return self.equivariant or alternating.read(self, op) is not None
 
     def permutes(self, op: Op, axis: str) -> bool:
         """Whether the op commutes with one permutation of the slices of every dim named ``axis``, its inputs', output's
@@ -1642,6 +1655,8 @@ class Primitive:
         none."""
         if not any(copies):
             return frozenset()
+        if len(copies) == 1 and (projection := alternating.read(self, op, copies[0])):
+            return frozenset(range(len(op.output.dims))) if projection.uniform else frozenset(copies[0])
         linked = linked_slots(op, self.axis_links(op))
         keep = set()
         for k in range(len(op.output.dims)):
@@ -1706,6 +1721,8 @@ class Primitive:
         another op without its own rule bounds a centered part by the whole gradient (`copies.COPY_DEVIATION`)."""
         from .. import copies, rules
         grads = rules.backward(op, xs, g, p, factor, a)
+        if projection := alternating.read(self, op):
+            return alternating.copy_backward(projection, op, xs, grads, g, p, factor, a, numeric_scales, sym)
         if not self.parameter_jacobian(op):
             from ..defn.structure import centered
             if (defn := term_for(self, op)) is None:
@@ -2142,12 +2159,12 @@ def count_rate_stated(op: Op) -> tuple[Stated, ...]:
     """`KEY_COUNT_SCORE_RATE` where ``op`` normalises exp-logits (`Primitive.normalises`) over a count growing along a
     scaling axis and its logits change in training (`trains`)."""
     from . import of
-    normalises = of(op).normalises
+    normalises = of(op).normalisation(op)
     if normalises is None:
         return ()
     count, logits = normalises
     read = range(len(op.inputs)) if logits is None else logits
-    return (KEY_COUNT_SCORE_RATE,) if semantics.quantity(count, op).powers and trains(op, read) else ()
+    return (KEY_COUNT_SCORE_RATE,) if count.powers and trains(op, read) else ()
 
 
 def undeclared(kind: str, sums: str):

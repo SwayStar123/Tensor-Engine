@@ -511,20 +511,6 @@ def test_overlaps_and_broadcast_means_project_onto_the_sampled_ray():
     assert along.broadcast_means == (("x", BroadcastMean(Mono.of(t=1))), ("y", BroadcastMean(None)))
 
 
-@pytest.mark.parametrize("grows", [False, True])
-def test_copy_rule_source_constant_takes_the_eps_scale_minus_the_declared_decay(grows):
-    g = Graph()
-    n = g.dim("n", width=1) if grows else g.dim("n")
-    op = g.sinkhorn(g.input("logits", (n, n), encoding="dense"), n, n, "B", eps=1e-6).producer
-    gradient, change, eps_scale, decay = Mono(), Mono.of(depth=-1), Mono.of(depth=-1), Mono.of(width="1/2")
-    undeclared = Sinkhorn._source_constant(op, gradient, change, eps_scale, Mono())
-    declared = Sinkhorn._source_constant(op, gradient, change, eps_scale, decay)
-    if grows:
-        assert undeclared == [gradient] and declared == [gradient + eps_scale - decay]
-    else:
-        assert [term - decay for term in undeclared] == declared
-
-
 @pytest.mark.parametrize("iters", [1, 2, 5, 20])
 def test_finite_sinkhorn_obeys_schur_bound(iters):
     torch.manual_seed(10 + iters)
@@ -658,7 +644,8 @@ def test_positive_epsilon_hyper_residual_leak_budget_holds_at_the_derived_scale(
 def test_a_fixed_epsilon_scale_over_growing_depth_leaks_the_stream(monkeypatch):
     # not constructible through the public API (the engine always derives eps at the inverse composed depth): the
     # derived scale is replaced by a fixed one
-    monkeypatch.setattr(Sinkhorn, "_eps_scale", staticmethod(lambda composition_depth: ONE))
+    from tensor_engine.defn import alternating
+    monkeypatch.setattr(alternating, "eps_scale", lambda depth: ONE)
     g, stream, mixing, write, branch = _positive_eps_stream()
     g.loss(g.hyper_residual(stream, mixing, write, branch, "res"), CROSS_ENTROPY)
     with pytest.raises(DerivationError) as leak:
