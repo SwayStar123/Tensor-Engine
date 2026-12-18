@@ -1035,6 +1035,10 @@ def test_model_zoo_reads_correlated_operands_where_its_structure_has_them():
                 "deep_transformer_modern_tied_depth": {"res_attn", "res_mlp"},
                 "multi_stream": copies, "multi_stream_sigmoid": copies,
                 "tied_roundtrip": {"Wf", "logits"}, "untied_roundtrip": {"logits"}}
+    # Positive norm floors retain the shared scale of the fixed input (patches in HDiT).
+    expected.update({name: {"res"} for name in ("prenorm_mlp_stack", "prenorm_mlp_stack_gains",
+                                                "prenorm_mlp_stack_normalized")})
+    expected["hdit"] = {f"{stack}.{op}" for stack in ("enc", "dec") for op in ("res_attn", "geglu", "res_ff")}
     # an attention whose weights and values read one token input meets across the keys (`Dependence.across`)
     expected.update({name: {"attn"} for name in ("attention_heads", "attention_head_dim", "attention_norm_unit",
                                                  "attention_scaled", "dropout_attention", "dropout_attention_example")})
