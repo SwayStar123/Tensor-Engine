@@ -109,8 +109,8 @@ POOLED_GATE_ENERGY = Stated(
 INDEPENDENT_INPUTS = Stated(
     "independent scan inputs",
     "`DeltaRule.predict` reads q, k, v, the write strength and the decay independent at each position and the keys' "
-    "channels exchangeable (E[k k^T] isotropic); stated unless every slot reads its own dense source or one shared "
-    "only through maps of growing fan-in (`independent_inputs`). A fixed-size source or bottleneck leaves the keys "
+    "channels exchangeable (E[k k^T] isotropic); stated unless the slots have disjoint dense sources and draws "
+    "and all key fan-ins grow (`defn.scan.independent_inputs`). A finite source or bottleneck leaves the keys "
     "anisotropic of rank <= its size and the slots correlated at each position (`mixer(True)` keys from in = 2: "
     "+2.9% energy, tests/test_channel_law_breakit.py)")
 

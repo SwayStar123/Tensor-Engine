@@ -54,7 +54,7 @@ from ..errors import DerivationError, LimitRefusal
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
-from ..param_geometry import UNRECORDED, op_share, step_uses
+from ..param_geometry import routed_share, UNRECORDED, op_share, step_uses
 from ..defn import reads, selection, term
 from ..defn.selected_updates import spreads, update_stated
 from ..defn import rules as exponents
@@ -78,6 +78,21 @@ def selection_constant(op: Op) -> bool:
     """Whether the normalised weights' simplex has dimension k - 1 = 0 at every size: k fixed at one member, whose
     weight s / s is 1 (s / (s + eps) is not)."""
     return op.attrs["top"] == ONE and top_base(op) == 1 and not op.attrs["eps"]
+
+
+def reference_top(op) -> int:
+    """Route ``op``'s reference k: its top Dim's base size, else the k its exposure was built with."""
+    top = op.attrs["top_dim"]
+    if top is not None:
+        return top.base_size
+    from ..rules import ranked
+    member, = ranked(op).dims
+    return routed_share(member.base_size, op.attrs["exposure_constant"],
+                        f"route {op.output.name}: reference k")
+
+
+def selection_count(op):
+    return op.attrs["top_dim"] or term.ScaledCount(op.attrs["top"], reference_top(op))
 
 
 def top_base(op: Op) -> Fraction:
@@ -178,7 +193,7 @@ class Route(Primitive):
         bias = (term.Buf((n,), lambda ctx: executed_bias(op, ctx.buffer), moving=True)     # aux-free balancing
                 if op.attrs["selection_bias"] else None)
         out = _expression(op.attrs["normalize"], n, s, v, tuple(lab for lab in v.labels if lab != n), bias=bias,
-                          count=selection.selection_count(op),
+                          count=selection_count(op),
                           eps=op.attrs["eps"], scale=op.attrs["base_scale"])
 
         return term.Defn(out, lambda xs, w, ctx: _run(op, xs, ctx))
@@ -436,7 +451,7 @@ def _exposure(name: str, k: Mono, over: Dim, top_base: int) -> dict:
 
 def rebase_routes(graph: Graph, mono_tops: dict[str, int]) -> None:
     """Re-derive every route's exposure at its dims' current base sizes, and its members' (`refresh_routed_support`);
-    ``mono_tops``: the reference k of each route (by output name) whose top is a Mono (`selection.reference_top`)."""
+    ``mono_tops``: the reference k of each route (by output name) whose top is a Mono (`reference_top`)."""
     for op in graph.ops:
         if op.kind == Route.kind:
             top = op.attrs["top_dim"]
@@ -800,7 +815,7 @@ def members_sum(weights, values):
 def executed_k(op, ctx) -> int:
     """The selected count at the current shape: a top Dim's size, or a top Mono's reference count times its value,
     which must be an integer within 1..members (never rounded; the float error of the powers is allowed for)."""
-    count = selection.selection_count(op)
+    count = selection_count(op)
     k = ctx.size(count) if isinstance(count, Dim) else count.resolve(ctx, f"route {op.output.name}")
     members = ctx.size(op.inputs[0].dims[0])
     if not 0 < k <= members:
@@ -895,7 +910,7 @@ def moe_block(router: str = "sigmoid", shared_act: str | None = "silu", normaliz
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     ff = g.dim("ff", width=1, granularity=-1)
     # the reference point is `MOE_BASE`'s: exposure constant k / N = 2 / 4, and k >= 2 so the renormalised router
-    # has a gradient there (`Route.issues`)
+    # has a gradient there (`defn.selection.issues`)
     experts = g.dim("experts", base_size=MOE_BASE["experts"], experts=1, granularity=1)
     top, grows = ((MOE_BASE["experts"], {"experts": 1, "granularity": 1}) if every_member
                   else (MOE_BASE["topk"], {} if fixed_top else {"granularity": 1}))

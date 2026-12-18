@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 
 from .. import claims as claim_registry, coordinates
-from ..graph import Tensor
+from ..graph import Tensor, total_size
 from ..primitives.base import backward_cuts, kept_inputs, read_through, upstream_fact
 from ..assumptions import ACTIVATION_ALIGNMENT, CONTRACTION_PREMISE, EFFECTIVE_MEMORY, Decided, Decision, Stated
 from ..primitives.delta_rule import (UNCORRELATED_SCORES, FIRST_ORDER_CHANGE, INTEGRABLE_READ, GRADIENT_INDEPENDENCE,
@@ -10,7 +10,7 @@ from ..primitives.delta_rule import (UNCORRELATED_SCORES, FIRST_ORDER_CHANGE, IN
 from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Expr, Flag, If,
                         Item, Let, Need, Or, Ref, Regime, Require, Str, Sub, Sum, Term, Under,
                         activation_gain, aligned_gain, claim, present, present_, str_eq)
-from . import term
+from . import evidence, term
 from .memo import fact, term_for
 from .rules import JointCapture, Transfer
 
@@ -202,11 +202,9 @@ def binding(op):
     return transition, transition.bind(op, rec)
 
 
-def shared_gate_sources(inputs, slot: str, law) -> frozenset:
-    """The parameters of ``slot``'s chain upstream of another slot."""
+def _other_sources(inputs, slot):
     from ..solve import upstream_params
-    return law.params & upstream_params([t for name, t in inputs.items() if name != slot])
-
+    return upstream_params([t for name, t in inputs.items() if name != slot])
 
 def gate_laws(op) -> dict:
     """The gates whose per-channel law the init energy reads (the decay; with erasure the write strength, whose energy
@@ -219,24 +217,27 @@ def gate_laws(op) -> dict:
     for slot in ("decay", "beta") if transition.erase else ("decay",):
         if slot in inputs:
             law = channel_law(inputs[slot])
-            shared = law and shared_gate_sources(inputs, slot, law)
-            out[slot] = None if law is None or law.directional or shared - law.grown or law.last in shared else law
+            if law is not None and not law.directional:
+                others = _other_sources(inputs, slot)
+                last = () if law.last is None else (law.last,)
+                if evidence.proves("gate", *evidence.supports(law.params, law.grown, last, others)):
+                    out[slot] = law
+                    continue
+            out[slot] = None
     return out
 
 
 def independent_inputs(inputs) -> bool:
-    """Whether the graph decides `INDEPENDENT_INPUTS`: every slot's `channel_law` chain derives (a direction per group
-    allowed), the keys' through maps of growing fan-in only, and slots sharing a dense source each through such maps."""
-    from ..channel_law import channel_law, growing
+    """Check all slot supports, including dense origins and every shared parameter.
+    Widening alone does not make two readings of the same draw independent."""
+    from ..channel_law import channel_law
     laws = {slot: channel_law(t) for slot, t in inputs.items()}
     if None in laws.values():
         return False
-
-    def wide(law):
-        return all(growing(dims) for dims in law.fan_ins)
-    origins = [law.origin for law in laws.values()]
-    shared = [law for law in laws.values() if origins.count(law.origin) > 1]
-    return wide(laws["k"]) and all(law.fan_ins and wide(law) for law in shared)
+    groups = [((t, "tensor"), (laws[slot].origin, "source"),
+               *((p, "parameter") for p in laws[slot].params)) for slot, t in inputs.items()]
+    fans = [evidence.powers(total_size(ds)) for ds in laws["k"].fan_ins]
+    return evidence.proves("scan", evidence.sequence(evidence.supports(*groups)), evidence.sequence(fans))
 
 
 def _kept_path(tensor: Tensor) -> tuple[list[tuple], Tensor]:
@@ -289,10 +290,9 @@ def erasure_contracts(inputs) -> bool:
     none: 1)."""
     if _unit_key(inputs["k"]) is None:
         return False
-    if "beta" not in inputs:
-        return True
-    bounds = upstream_fact(inputs["beta"], lambda primitive, producer: primitive.value_bounds(producer))
-    return bounds is not None and bounds[0] >= 0 and bounds[1] <= 2
+    bounds = (1, 1) if "beta" not in inputs else upstream_fact(
+        inputs["beta"], lambda primitive, producer: primitive.value_bounds(producer))
+    return bounds is not None and evidence.proves("erasure", *map(evidence.number, bounds))
 
 
 def contraction_certificate(tensor: Tensor):
@@ -309,7 +309,8 @@ def _stated(self, op, assumptions=None):
     laws = gate_laws(op)
     pooled = None in laws.values()
     chained = not pooled and any(law.fan_ins or law.sphere for law in laws.values())
-    limit = chained and any(law.sphere or shared_gate_sources(inputs, slot, law) for slot, law in laws.items())
+    limit = chained and any(law.sphere or not evidence.proves(
+        "apart", *evidence.supports(law.params, _other_sources(inputs, slot))) for slot, law in laws.items())
     coupled = (chained and transition.erase and decay and transition.per == "channel"
                and bool(laws["decay"].fan_ins))
     return (tuple(a for a in self.assumes if transition.erase or decay or a is not EFFECTIVE_MEMORY)

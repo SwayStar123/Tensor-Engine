@@ -21,6 +21,7 @@ import TensorEngine.Core.MehlerApi
 import TensorEngine.Core.MomentApi
 import TensorEngine.Core.ParamUse
 import TensorEngine.Core.ParityApi
+import TensorEngine.Core.Premises
 import TensorEngine.Core.Rank
 import TensorEngine.Core.ReadsApi
 import TensorEngine.Core.ScalarBoundsApi
@@ -66,6 +67,12 @@ def proved : List (String × List String) :=
      "TensorEngine.Core.Scalar.shiftedMean_sound", "TensorEngine.Core.Scalar.strictImage_sound", "TensorEngine.Core.Scalar.known_sound"]),
    ("scalar.flat", ["TensorEngine.Core.Scalar.uniform_sound"]),
    ("support", ["TensorEngine.Core.Support.check_sound", "TensorEngine.Core.Support.check_average"]),
+   ("premise", ["TensorEngine.Core.Premises.apart_sound", "TensorEngine.Core.Premises.disjoint_reads",
+     "TensorEngine.Core.Premises.scan_sound", "TensorEngine.Core.Premises.gate_sound",
+     "TensorEngine.Core.Premises.fresh_sound", "TensorEngine.Core.Premises.covered_sound",
+     "TensorEngine.Core.Premises.discharge_sound", "TensorEngine.Core.Premises.room_sound",
+     "TensorEngine.Core.Premises.erasure_sound", "TensorEngine.Core.Premises.spread_sound",
+     "TensorEngine.Core.Premises.contracted_sound", "TensorEngine.Core.Premises.consumed_sound"]),
    ("copies", ["TensorEngine.Core.Copy.support_sound", "TensorEngine.Core.Copy.permute_sound",
      "TensorEngine.Core.Copy.anchor_sound", "TensorEngine.Core.Copy.contrast_zero"]),
    ("ties", ["TensorEngine.Core.Ties.tie_invariant", "TensorEngine.Core.Ties.tied_trajectory"]),
@@ -127,6 +134,7 @@ def query (request : String) : Except String String :=
     | some "unit-shift" => ScaleApi.shift.run' tokens.tail
     | some "support" => SupportApi.run.run' tokens
     | some "ties" => TiesApi.run.run' tokens
+    | some "premise" => Premises.run.run' tokens.tail
     | some "copies" => Copy.run.run' tokens.tail
     | some "separable" => SeparableApi.run.run' tokens
     | some "sign-log" => SignLogApi.run.run' tokens.tail

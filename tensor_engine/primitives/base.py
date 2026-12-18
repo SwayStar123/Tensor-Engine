@@ -666,7 +666,7 @@ class Primitive:
         upper bound only, where the op uses it in ``graph``. Default: all of them; a primitive whose backward results
         differ in attainment returns fewer."""
         from ..defn import contract_premises
-        return contract_premises.unattained_inputs(_out(self, op), op, claim, graph)
+        return contract_premises.unattained_inputs(self, _out(self, op), op, claim, graph)
 
     def derived_extents(self, op, size) -> dict[str, int]:
         """The extents of the output's dims that the op's execution contract fixes from its inputs' (``size``: a dim's
@@ -1949,12 +1949,12 @@ class Primitive:
                                             "(`defn.linear_step`)")
         return rule
 
-    def first_step_reads_along(self, op: Op, xs: list) -> frozenset:
+    def first_step_reads_along(self, op: Op, xs: list, rule) -> frozenset:
         """The (input, dim name) pairs along which its `first_step` on inputs ``xs`` reads the input's entries'
         correlation (`step_constants.Stat.along`): a provenance record of correlated entries there does not refuse.
         Top: a correlated-entries record refuses."""
         from ..defn import contract_premises
-        return contract_premises.first_step_reads_along(_out(self, op), xs)
+        return contract_premises.first_step_reads_along(_out(self, op), xs, rule)
 
     # ----- Lipschitz certificates (`lipschitz.certify`) -----------------------------------------------------------
     def lipschitz(self, op: Op, xs: list, weight, ctx):

@@ -347,7 +347,15 @@ def independent_where_read(facts: Facts, op: Op, *, activation: Tensor | None = 
         if len(op.inputs) != 1:
             return False
         activation, = op.inputs
-    return activation.name not in facts.grown and independent_of_weight(facts, op, activation=activation)
+    from .defn import evidence
+    atoms = facts.atoms[activation.name]
+    if atoms is None:
+        return False
+    # The same intern table must name the draw and every occurrence in the support.
+    names = {op.param.name: 0}
+    draws = evidence.sequence(names.setdefault(x, len(names)) for x in facts.draws)
+    support = evidence.sequence(names.setdefault(x, len(names)) for x in atoms)
+    return evidence.proves("fresh", 0, draws, support, int(activation.name in facts.grown))
 
 
 def uncorrelated_inputs(facts: Facts, op: Op, live: Sequence[int]) -> Passed:

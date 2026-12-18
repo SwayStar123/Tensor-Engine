@@ -10,7 +10,7 @@ from ..assumptions import (FIXED_COUNT_ROUTER_UPDATE, SPREAD_ROUTING, SUMMED_ROU
 from ..exponents import ONE
 from ..graph import Graph, Op, Tensor
 from ..primitives.base import ALL, LOCAL, PARAM, POSITIVE, entry_floor
-from . import term
+from . import evidence, term
 from .memo import dependent, term_for
 
 
@@ -43,13 +43,16 @@ def spreads(op: Op) -> tuple[Stated, ...]:
 def spread_decided(op: Op) -> bool:
     """Whether route ``op``'s members are fixed in number and its scores, selected without a bias, lie in a bracket
     [a, b] of fixed ratio (claims.ROUTE_NORMALIZER's hypothesis): a floor at a positive constant (`base.entry_floor`)
-    and a cap (`act.capped`). Each is necessary (tests/test_measurable_breakit.py): an uncapped growing part, and a
-    sigmoid of a growing signed sum (no positive floor), spread the selected weights with width."""
-    from ..primitives.act import capped
+    and a finite interval (`Primitive.value_bounds`). An uncapped growing part or a sigmoid of a growing signed sum
+    (no positive floor) spreads the selected weights with width."""
+    from ..primitives import of
     read = binding(op)
-    scores = read.scores
-    return (not provenance.count_grows(read.axis.size) and not read.biased
-            and entry_floor(scores) == POSITIVE and capped(scores))
+    producer = read.scores.producer
+    if producer is None:
+        return False
+    return evidence.proves("spread", evidence.powers(read.axis.size), int(read.biased),
+                           int(entry_floor(read.scores) == POSITIVE),
+                           int(of(producer).value_bounds(producer) is not None))
 
 
 SPLIT_STRUCTURES = {Structure.SIGN, Structure.ALIGNED}       # those `rules.update_gains` splits or sums

@@ -204,12 +204,10 @@ def backward_entries(projection, graph) -> bool:
     over = statistic(square)
     if over is None:
         return False
-    if over.size.powers:
-        # The statistic grows on some axis and shrinks on none.
-        return all(over.size.get(axis) >= 0 for axis in over.size.axes)
+    from . import evidence
     entries = fixed_entries(over, graph)
-    needed = 3 if kind == "layer" else 2
-    return undeclared_fixed_extent(square, graph) if entries is None else entries >= needed
+    assumed = entries is None and undeclared_fixed_extent(square, graph)
+    return evidence.proves("room", evidence.powers(over.size), entries or 0, int(kind == "layer"), int(assumed))
 
 
 def undeclared_fixed_extent(square, graph) -> bool:

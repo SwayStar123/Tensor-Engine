@@ -133,13 +133,15 @@ def contracts_joined_axis(op, readers) -> bool:
     out = term_for(of(op), op).out
     features = [l for l in out.labels if l.sort == term.FEATURE]
     joined = features.index(out.ix.out)
+    from . import evidence
+    ports = []
     for r in readers:
         try:
             groups = of(r).axis_links(r)
         except DerivationError:
             return False
-        linked = [slot for i, t in enumerate(r.inputs) if t is op.output
-                  for group in groups if ("in", i, joined) in group for slot in group]
-        if not any(slot[0] == "param" for slot in linked) or any(slot[0] == "out" for slot in linked):
-            return False
-    return True
+        for i, t in enumerate(r.inputs):
+            if t is op.output:
+                ports.append(evidence.sequence({"param": 1, "out": 2}.get(slot[0], 0)
+                                               for group in groups if ("in", i, joined) in group for slot in group))
+    return evidence.proves("contracted", evidence.sequence(ports))

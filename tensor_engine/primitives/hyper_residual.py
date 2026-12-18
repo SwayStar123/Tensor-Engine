@@ -442,8 +442,8 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         sc.state(STREAM_MOMENTS)
         ctx = sc.ctx
         n, features = ctx.size(op.inputs[0].dims[0]), ctx.numel(op.inputs[3].dims)
-        mixed, mix_back = mixed_stream(sc, op, mixing, stream, n, n, features, 1.0)
-        written, write_back = mixed_stream(sc, op, write, branch, 1, n, features, ctx.factor(op))
+        mixed, mix_back, read = mixed_stream(sc, op, mixing, stream, n, n, features, 1.0)
+        written, write_back, _ = mixed_stream(sc, op, write, branch, 1, n, features, ctx.factor(op))
         parts = [(mixed, mixed.rms ** 2), (written, written.rms ** 2)]
 
         along_parts = [(mixed.along, mixed.rms), (written.along, written.rms)]
@@ -456,7 +456,7 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
             return d_stream, d_mixing, d_write, d_branch
         # a sum: gated where a part is, an atom at 0 only where both parts have one (`Add.first_step`)
         return StepRule(backward, rms=sum_rms(along_parts), kurt=sum_kurtosis(mixed, written),
-                        uses=mix_uses(sc, parts), structured=True, along=summed(along_parts, n),
+                        uses=mix_uses(sc, parts), structured=True, mixed_values=read, along=summed(along_parts, n),
                         **sum_flags([mixed, written]))
 
     # ----- the infinite-width limit ----------------------------------------------------------------------------------

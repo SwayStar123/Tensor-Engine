@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cache
 
-from .. import measurable, provenance, rules
-from ..assumptions import (CONTRACT_FORWARD_PRODUCT_LAW, RANDOM_FORWARD_INDEPENDENCE, UNCORRELATED_SUMMED_COORDINATES,
-                           VANISHING_Z_DOT, Coherence)
+from .. import measurable, provenance, rules, rulelang as r
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_FORWARD_PRODUCT_LAW, RANDOM_FORWARD_INDEPENDENCE,
+                           UNCORRELATED_SUMMED_COORDINATES, VANISHING_Z_DOT, Coherence)
 from ..rulelang import Under
-from . import contractions, normalise, structure, term
+from . import contractions, evidence, normalise, structure, term
 from .memo import fact
 
 
@@ -17,6 +18,7 @@ class Product:
     left: term.Input
     right: term.Input | term.Param
     stream: term.Input | None = None
+    write: tuple[term.Input, term.Input] | None = None
 
     @property
     def scores(self):
@@ -37,10 +39,12 @@ class Product:
 def product(out):
     """The output contraction, or the transport of the incoming state in a fold. A layout can pack
     matrix groups after the contraction, and its input can be a gathered window."""
-    stream = None
     match out:
-        case term.Fold(stream=term.Input() as stream, step=term.Co(fn="add", args=(mixed, _))):
-            out = mixed
+        case term.Fold(stream=term.Input() as state, step=term.Co(fn="add", args=(
+                term.Ein(args=(term.Input() as a, term.Input() as b)) as mix,
+                term.Co(fn="mul", args=(term.Fac(), term.Co(fn="mul", args=(
+                    term.Input() as write, term.Input() as branch))))))) if state in (a, b):
+            return Product(contractions.summed(mix), a, b, state, (write, branch))
         case term.Co(fn="mul", args=(value, term.Fac())):
             out = value
     while isinstance(out, term.Move) and isinstance(out.ix, term.Radix):
@@ -51,8 +55,8 @@ def product(out):
                 a, = a.args
             if isinstance(a, term.Input):
                 return Product(contractions.summed(out), a, weight)
-        case term.Ein(args=(term.Input() as a, term.Input() as b)) if stream is None or stream in (a, b):
-            return Product(contractions.summed(out), a, b, stream)
+        case term.Ein(args=(term.Input() as a, term.Input() as b)):
+            return Product(contractions.summed(out), a, b)
     return None
 
 
@@ -70,20 +74,88 @@ def certificates(out, primitive):
                 if primitive._rests_on(s)}
     if p.scores and primitive._rests_on(CONTRACT_FORWARD_PRODUCT_LAW):
         return {CONTRACT_FORWARD_PRODUCT_LAW: lambda facts, op: op.output.name in facts.product_laws}
-    # Discharge at op scope only for a unique, init-only adjoint obligation.
-    backward = primitive.rule_set.backward
-    if not isinstance(backward, tuple):
+    if p.stream is not None or not isinstance(getattr(primitive, "rule_set", None), r.RuleSet):
         return {}
-    slots = [i for i, g in enumerate(backward) if isinstance(g, Under) and g.init_only
-             and UNCORRELATED_SUMMED_COORDINATES in g.stated]
-    if slots != [p.left.index]:
+    uses = _uses(primitive.rule_set)
+    if not uses:
         return {}
-    w, v = p.left, p.right
-    paired = any(l.sort == term.KEY and l not in w.labels for l in v.labels)
-    features = [l for l in v.labels if l.sort == term.FEATURE]
-    summed = tuple(i for i, l in enumerate(features) if l not in w.labels)
-    return {UNCORRELATED_SUMMED_COORDINATES:
-            lambda facts, op: not paired and measurable.uncorrelated_over(facts, op.inputs[v.index], summed)}
+
+    def uncorrelated_over(facts, op):
+        w, v = p.coefficients()
+        value = op.inputs[v.index]
+        labels = {}
+
+        def label(l):
+            return labels.setdefault(l, len(labels))
+
+        weights = evidence.sequence(label(l) for l in w.labels)
+        axes = []
+        features = (l for l in v.labels if l.sort == term.FEATURE)
+        positions = {l: i for i, l in enumerate(features)}
+        for l in v.labels:
+            i = positions.get(l)
+            uncorrelated = i is not None and measurable.uncorrelated_along(facts, value, i)
+            sliced = i is not None and bool(facts.sliced_along(value, i))
+            axes.append(f"{label(l)} {int(i is not None)} {int(l.sort == term.KEY)} {int(uncorrelated)} {int(sliced)}")
+        return evidence.proves("discharge", w.index, v.index, 0, evidence.sequence(uses), weights,
+                               evidence.sequence(axes), int(value.name in facts.grown))
+
+    return {UNCORRELATED_SUMMED_COORDINATES: uncorrelated_over}
+
+
+def _adjoint(root):
+    """Expose the actual init and training guards of a direct coefficient reading."""
+    match root:
+        case Under(e=Under(e=body) as inner) if UNCORRELATED_SUMMED_COORDINATES in root.stated:
+            call = body.e if isinstance(body, r.MaxOf) else body
+            if (isinstance(call, r.Claim) and not call.present
+                    and call.name in ("COEFFICIENT_GRADIENT", "ATTEND_BACKWARD_PROBS")):
+                args = dict(call.args)
+                noise = args.get("noise")
+                match args.get("mean"):
+                    case r.Sum(parts=(r.Input(index=i), r.Scale(claim="EQUICORRELATED_SUM", name="effective",
+                            e=r.EffectiveCount(size=count, how=r.Str(name="gradient_coherence")), term=0))):
+                        pass
+                    case _:
+                        return None
+                if (isinstance(noise, r.Input) and noise.index == i and args.get("grad") is r.G
+                        and args.get("count") is count and inner.over is not None and root.over is not None):
+                    aligned = COEFFICIENT_GRADIENT_INDEPENDENCE in inner.stated and not inner.init_only
+                    return call, noise.index, aligned
+    return None
+
+
+@cache
+def _uses(program, coefficient_only=False):
+    """All occurrences, including nested reads at any result. Zero denotes unbound scope.
+    A shared subtree need only invalidate the certificate once."""
+    uses, pending, seen = [], [], set()
+    for direction, roots in program.roots():
+        for i, root in enumerate(roots):
+            bound = _adjoint(root) if direction == "backward" else None
+            if bound is None:
+                pending.append(root)
+                continue
+            call, noise, aligned = bound
+            if not coefficient_only or call.name == "COEFFICIENT_GRADIENT":
+                # Preserve expression identity across the claim and both guards.
+                counts = {}
+                refs = [counts.setdefault(id(x), len(counts)) for x in
+                        (dict(call.args)["count"], root.over, root.e.over)]
+                uses.append(f"1 {i} {noise} {int(root.init_only)} {int(aligned)} " + " ".join(map(str, refs)))
+            pending.extend(r.children(call))
+            pending.extend((root.over, root.e.over))
+    while pending:
+        node = pending.pop()
+        if id(node) in seen:
+            continue
+        seen.add(id(node))
+        if (isinstance(node, Under) and UNCORRELATED_SUMMED_COORDINATES in node.stated
+                or isinstance(node, r.Claim) and node.name == "COEFFICIENT_GRADIENT"
+                or isinstance(node, r.Scale) and node.claim == "COEFFICIENT_GRADIENT"):
+            uses.append("0")
+        pending.extend(r.children(node))
+    return tuple(uses)
 
 
 def change_coherence(out, op, trained, assumptions, zero):
@@ -133,21 +205,31 @@ def streamed(p, xs):
             and (x.cov is not None or all(l.dim.extent == 1 for l in p.over) or bool(targets)))
 
 
-def first_step_reads_along(out, xs):
+def first_step_reads_along(out, xs, rule):
+    """Only the value covariance actually consumed by the returned first-step rule."""
     p = product(out)
     if p is not None and p.feature_mix:
         _, values = p.coefficients()
-        if p.stream is not None or streamed(p, xs) and xs[values.index].along.cov is not None:
+        receipt = rule.mixed_values
+        if receipt is not None and evidence.proves("consumed", id(xs[values.index]), id(receipt),
+                                                    int(receipt.along.cov is not None)):
             return frozenset((values.index, l.dim.name) for l in p.over)
     return frozenset()
 
 
-def unattained_inputs(out, op, claim, graph):
+def unattained_inputs(primitive, out, op, claim, graph):
     from ..claims import COEFFICIENT_GRADIENT
-    if claim.name == COEFFICIENT_GRADIENT.name and (p := product(out)) and p.feature_mix:
-        # Only the coefficient acting on a carried state lacks attainment. The branch and
-        # ordinary values use the stated alignment reading, independence at init.
-        return frozenset({p.coefficients()[0].index}) if p.stream is not None else frozenset()
+    if (claim.name == COEFFICIENT_GRADIENT.name and (p := product(out)) and p.feature_mix
+            and isinstance(getattr(primitive, "rule_set", None), r.RuleSet)):
+        uses = evidence.sequence(_uses(primitive.rule_set, coefficient_only=True))
+        w, v = p.coefficients()
+        edges = [f"{w.index} {v.index} {int(p.stream is not None)}"]
+        if p.write is not None:
+            write, branch = p.write
+            edges.append(f"{write.index} {branch.index} 0")
+        return frozenset(i for i in range(len(op.inputs))
+                         if not evidence.proves("covered", evidence.sequence(edges), uses, i))
+
     if (projection := normalise.parts(out)) and claim.name == f"{projection[1]}_norm_backward":
         return frozenset() if normalise.backward_entries(projection, graph) else frozenset({projection[0].index})
     return frozenset(range(max(1, len(op.inputs))))

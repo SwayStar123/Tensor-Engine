@@ -47,21 +47,6 @@ def matches(normalize, parts_):
             and (normalize is None or normalize == parts_[3]))
 
 
-def reference_top(op) -> int:
-    """Route ``op``'s reference k: its top Dim's base size, else the k its exposure was built with."""
-    top = op.attrs["top_dim"]
-    if top is not None:
-        return top.base_size
-    from ..rules import ranked
-    member, = ranked(op).dims
-    return routed_share(member.base_size, op.attrs["exposure_constant"],
-                        f"route {op.output.name}: reference k")
-
-
-def selection_count(op):
-    return op.attrs["top_dim"] or term.ScaledCount(op.attrs["top"], reference_top(op))
-
-
 RECORDED = ("normalize", "top", "exposure_scale", "selects_all", "selection_bias", "eps", "base_scale")
 
 
@@ -69,9 +54,13 @@ def applies(op, parts_):
     if missing := [a for a in RECORDED if a not in op.attrs]:
         raise DerivationError(f"{op.kind} {op.output.name}: a selected sum records no {', '.join(missing)}")
     scores, _, sel, normalized, floor, scale = parts_
+    # Registration is the only boundary where the term is checked against the
+    # rule language's recorded attributes; premise readers use the selection.
+    count = op.attrs["top_dim"] or term.ScaledCount(op.attrs["top"], routed_share(
+        sel.along.dim.base_size, op.attrs["exposure_constant"], f"route {op.output.name}: reference k"))
     return (matches(op.attrs["normalize"], parts_) and sel.labels == scores.labels
             and op.inputs[scores.index].dims == (sel.along.dim,)
-            and sel.executed_k == selection_count(op) and sel.k == op.attrs["top"]
+            and sel.executed_k == count and sel.k == op.attrs["top"]
             and sel.k - sel.along.dim.size == op.attrs["exposure_scale"]
             # A global no-flip certificate must still hold on a ray. A ray alone cannot certify the whole family.
             and (not op.attrs["selects_all"] or sel.every)
@@ -241,7 +230,7 @@ def _selection_readers(scores, readers, roots):
     return sums, None
 
 
-def reselection(op, d, readers, sel, keys):
+def reselection(op, d, readers, selectors, counts, nodes):
     """The held change must cover the value diameter at every convex-combination reader."""
     from .. import provenance
     from ..assumptions import Decided, Decision
@@ -249,8 +238,14 @@ def reselection(op, d, readers, sel, keys):
     def failed(reason):
         return (Decided(RESELECTION_UPPER_BOUND.name, Decision.FAILED, f"{op.output.name}: {reason}"),)
 
-    if sel.k != ONE:
-        return failed(f"top-k count {sel.k} is not fixed")
+    if len(counts) != 1:
+        return failed("no unique key count")
+    keys, = counts
+    for sel in selectors:
+        if not sel.finite or sel.along.sort != term.KEY:
+            return failed("selection outside the finite key support")
+        if sel.k != ONE:
+            return failed(f"top-k count {sel.k} is not fixed")
     if keys != ONE:
         return failed(f"top-k declared key count {keys} is not fixed")
     roots = set(d.graph.loss_inputs + d.graph.return_inputs)
@@ -268,8 +263,17 @@ def reselection(op, d, readers, sel, keys):
             return failed(f"{output.name}: held change {held} falls below the values' scale {scale} on some ray")
 
     from ..claims import CONVEX_COMBINATION_DIAMETER      # cited in the reason, read by no rule
-    sources = provenance.upstream_sources(d.graph, op.inputs[sel.arg.index])
-    dependent = [output.name for output, values in sums if sources & provenance.upstream_sources(d.graph, values)]
+    from . import evidence
+    # Cover every path into visibility, including compound rankings and shared selector nodes.
+    sources = set()
+    for node in nodes:
+        if isinstance(node, term.Input):
+            sources.update(provenance.upstream_sources(d.graph, op.inputs[node.index]))
+    dependent = []
+    for output, values in sums:
+        supports = evidence.supports(sources, provenance.upstream_sources(d.graph, values))
+        if not evidence.proves("apart", *supports):
+            dependent.append(output.name)
     outputs = ", ".join(output.name for output, _ in sums)
     reason = (f"{op.output.name} at {outputs}: convex combinations over fixed key counts and a held change "
               "reaching the values' scale. "

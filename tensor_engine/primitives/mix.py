@@ -58,7 +58,7 @@ STREAM_MOMENTS = Stated(
 def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float):
     """y[t, r] = scale sum_o w[o, t] x[o, r] from second moments (`STREAM_MOMENTS`): w over (over, targets) and x over
     (over) carry their `along.Along`, x's ``rest`` other coordinates are independent. Returns the output's `Stat` and
-    the backward map g -> (dw, dx); ``op`` is the op its refusals name."""
+    the backward map g -> (dw, dx), plus the value input if its explicit covariance was consumed."""
     from ..step_constants import UNPROJECTED, Stat, _correlation, inherited_atoms, product_stat, scaled, varies
     from ..use_kernels import Uses
     mw, mx = w.along.mean, x.along.mean
@@ -129,7 +129,7 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
         return (replace(scaled(dw, abs(scale)), along=dw_along, **UNPROJECTED),
                 replace(scaled(dx, abs(scale)), along=dx_along,
                         radial=g.radial if over == 1 or not g.projected else None))
-    return out, backward
+    return out, backward, x if x.along.cov is not None else None
 
 
 VALUES, OVER = Input(1), Var("over_size")
@@ -452,10 +452,10 @@ class Mix(BaseValue, Primitive):
                                                 "mixing through them, which second moments do not carry")
             ctx = sc.ctx
             sc.state(STREAM_MOMENTS)
-            out, backward = mixed_stream(sc, op, *xs, ctx.numel(op.attrs["over"]), ctx.numel(op.attrs["targets"]),
-                                         ctx.numel(op.inputs[1].dims[len(op.attrs["over"]):]), ctx.factor(op))
+            out, backward, read = mixed_stream(sc, op, *xs, ctx.numel(op.attrs["over"]), ctx.numel(op.attrs["targets"]),
+                                               ctx.numel(op.inputs[1].dims[len(op.attrs["over"]):]), ctx.factor(op))
             return StepRule(backward, rms=out.rms, abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
-                            structured=True, along=out.along, gated=out.gated, atom=out.atom,
+                            structured=True, mixed_values=read, along=out.along, gated=out.gated, atom=out.atom,
                             row_atom=out.row_atom, random_gram=xs[1].random_gram)
         if op.attrs["targets"]:
             raise FirstStepRefused("first-step coefficients of mix with target dims: each value feeds every target")

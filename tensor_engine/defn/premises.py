@@ -89,10 +89,11 @@ def post_solve_premises(out, primitive, op, d, readers):
         return floor_read(op, d, readers)
     match out:
         case term.Co(fn="where", args=(visible, _, _)):
-            for sel in term.walk(visible):
-                if isinstance(sel, term.Sel) and sel.finite and sel.along.sort == term.KEY:
-                    keys = next(l.count for l in out.labels if l.sort == term.KEY)
-                    return selection.reselection(op, d, readers, sel, keys)
+            nodes = term.walk(visible)
+            selectors = [node for node in nodes if isinstance(node, term.Sel)]
+            if selectors:
+                keys = [l.count for l in out.labels if l.sort == term.KEY]
+                return selection.reselection(op, d, readers, selectors, keys, nodes)
         case term.Ein(args=(weights, _)) if contractions.mixture_axis(out):
             # A zero, frozen query never reads the normalised keys for the forward scale.
             if op.param is not None and any(structure.projection(node) for node in term.walk(weights)):
