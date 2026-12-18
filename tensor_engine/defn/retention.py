@@ -11,7 +11,7 @@ from ..primitives.base import (AT_LEAST, EXACT, NONNEGATIVE, POSITIVE, PREMISED,
                                entry_floor)
 from . import fold, term
 from .contractions import summed
-from .memo import term_for
+from .memo import dependent, term_for
 from .scalar import _list, _number
 from .writes import witness
 
@@ -111,10 +111,13 @@ def transport(branch, state, *, mixing=None, coefficients=None, axis=None, depth
 def update(op):
     if not core.available():
         return None
-    return provenance.once_in_scope("init update", id(op), op, lambda: _update(op))
+    state = provenance.memoized_state()
+    zeros = frozenset(name for name, law in state["init"].items() if law == "zero") if state else frozenset()
+    return _update(op, zeros)
 
 
-def _update(op):
+@dependent
+def _update(op, _zeros):
     from ..primitives import of
     definition = term_for(of(op), op)
     y = definition.out if definition else None
@@ -141,8 +144,10 @@ def _update(op):
 
 def step(op, base):
     """A premised start already budgets the loss for every prefix of the stream."""
+    if base is None:
+        return None
     t = update(op)
-    if t is None or base is None:
+    if t is None:
         return None
     if t.spread_axis is None or any(p.check == SINKHORN_RANGE_CHECK and p.source == t.source for p in base.premises):
         return t.kept(base)
