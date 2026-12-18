@@ -55,11 +55,12 @@ def delta_rule_contraction_scaling : Prop :=
     Read by (generated): primitives.delta_rule.DeltaRule.rule_set.delta. -/
 def delta_rule_state_bound_identity : Prop :=
   ∀ {E : Type*} [SeminormedAddCommGroup E] (A : ℕ → E → E) (w S : ℕ → E) (a b : ℝ),
-    0 ≤ a → (∀ t x, ‖A t x‖ ≤ a * ‖x‖) → (∀ t, ‖w t‖ ≤ b) →
+    ∀ (hd_norm_envelope : 0 ≤ a), ∀ (hd_norm_envelope : ∀ t x, ‖A t x‖ ≤ a * ‖x‖),
+    ∀ (hd_norm_envelope : ∀ t, ‖w t‖ ≤ b),
     ∀ (hd_scan_state : S 0 = 0), ∀ (hd_scan_state : ∀ t, S (t + 1) = A t (S t) + w t),
     (∀ t, ‖S t‖ ≤ b * ∑ i ∈ Finset.range t, a ^ i) ∧
-    (a < 1 → ∀ t, ‖S t‖ ≤ b / (1 - a)) ∧
-    (a ≤ 1 → ∀ t, ‖S t‖ ≤ b * t)
+    (∀ (hp_effective_memory : a < 1), ∀ t, ‖S t‖ ≤ b / (1 - a)) ∧
+    (∀ (hp_effective_memory : a ≤ 1), ∀ t, ‖S t‖ ≤ b * t)
 
 /-- Exponent reading of `delta_rule_state_bound_identity` (coefficients generated from the engine). -/
 def delta_rule_state_bound_scaling : Prop :=
@@ -73,7 +74,7 @@ def delta_rule_readout_moment_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (T : ℕ) (a : Fin T → Ω → ℝ) (v : Fin T → ℝ),
     ∀ (hr_memlp_two : ∀ s, MemLp (a s) 2 volume),
-    (∀ s s', s ≠ s' → ∫ ω, a s ω * a s' ω = 0) →
+    ∀ (hp_uncorrelated_scores : ∀ s s', s ≠ s' → ∫ ω, a s ω * a s' ω = 0),
     ∫ ω, (∑ s, a s ω * v s) ^ 2 = ∑ s, v s ^ 2 * ∫ ω, (a s ω) ^ 2 ∧
     ∀ ω, (∑ s, a s ω * v s) ^ 2 ≤ (T : ℝ) * ∑ s, (a s ω * v s) ^ 2
 
@@ -237,8 +238,9 @@ def delta_rule_decay_weights_identity : Prop :=
 
 /-- Exponent reading of `delta_rule_decay_weights_identity` (coefficients generated from the engine). -/
 def delta_rule_decay_weights_scaling : Prop :=
-  ∀ (N g ρ K B S₁ S₂ : ℝ), 0 < B →
-    ∀ (hp_effective_memory : 1 / (1 - ρ) ≤ K * N ^ g), S₁ ≤ B / (1 - ρ) → S₂ ≤ B ^ 2 / (1 - ρ) →
+  ∀ (N g ρ K B S₁ S₂ : ℝ), ∀ (hd_entry_envelope : 0 < B),
+    ∀ (hp_effective_memory : 1 / (1 - ρ) ≤ K * N ^ g), ∀ (hd_identity_bounds : S₁ ≤ B / (1 - ρ)),
+    ∀ (hd_identity_bounds : S₂ ≤ B ^ 2 / (1 - ρ)),
     S₁ / B ≤ K * N ^ ((1 : ℝ) * g) ∧ S₂ / B ^ 2 ≤ K * N ^ ((1 : ℝ) * g)
 
 /-- Write-erasure telescoping of the executed erasing scan (`Ops.deltaRuleScan` with erase = true, decay first then erasure, A_s x = alpha_s (.) x - beta_s k_s (k_s . (alpha_s (.) x))), for any keys, queries, values, write strengths and decay, with the transition products Phi (they exist; Phi(t, t) = id, Phi(t + 1, s) = A_t Phi(t, s)). (1) The read is o_t[j] = sum_{s <= t} w_s v_s[j] with the weights w_s = beta_s (q_t . Phi(t + 1, s + 1) k_s). (2) For |alpha| <= 1, with theta_s = beta_s ||k_s||^2, sum_{s <= t} beta_s (2 - theta_s) (q_t . Phi(t + 1, s + 1) k_s)^2 + ||P^T q_t||^2 <= ||q_t||^2, P the product of the t + 1 transitions (P^T q_t read as sum_i (q_t . P e_i)^2), an equality without decay (alpha = 1): the writes' squared scores and the query's surviving read of the initial state split its energy. (3) Hence for beta_s >= 0 and beta_s <= C (2 - theta_s), sum_s w_s^2 <= C ||q_t||^2, uniformly in t and in the keys; at a constant write strength b and key norm^2 c with 0 < b c < 2, C = b^2 c / h with h = b c (2 - b c): sum_s w_s^2 <= (b^2 c / h) ||q_t||^2. Deterministic (I - A A^T = beta (2 - theta) k k^T + B (I - D^2) B^T >= beta (2 - theta) k k^T, telescoped over the product); no assumption on the keys' law. The weights are the scores of `delta_rule_unroll`. (4) For values independent of the keys, queries, decay and write strengths (fixed in the statement, so the weights are), pairwise orthogonal across positions in L^2 (E[v_s[j] v_s'[j]] = 0, e.g. independent mean-zero) of second moment nu2 per entry: exactly E[o_t[j]^2] = nu2 sum_s w_s^2, at most nu2 C ||q_t||^2, i.e. nu2 b^2 c ||q_t||^2 / h at a constant write strength (nu2 is the per-entry value second moment, w_s carries beta_s: the units of one entry's read, not of a state normalised by beta ||k||^2). Whatever the key anisotropy or training of the keys; values aligned with the weights (trained values) are not covered, and value orthogonality fails at init wherever the input Gram across positions is Theta(1) (`UNCORRELATED_SCORES`); keys that read the values (k = sign(v)) are not covered and can exceed the cap. Exponent reading: the cap is dk / h times one random-key position's b^2 c ||q||^2 / dk, and dk <= K N^g gives dk / h <= (K / theta0^2) N^g for b c in [theta0, 2 - theta0]: the energy horizon has dk's scale.
@@ -256,11 +258,14 @@ def delta_rule_state_cap_identity : Prop :=
     ∀ t : Fin T,
       (∀ j, Ops.deltaRuleScan true q k v α β t j =
         ∑ s : Fin T, if s ≤ t then β s * (∑ i, q t i * Φ (t.val + 1) (s.val + 1) (k s) i) * v s j else 0) ∧
-      ((∀ s i, |α s i| ≤ 1) → ∑ s : Fin T, (if s ≤ t then β s * (2 - β s * ∑ i, k s i ^ 2) * (∑ i, q t i * Φ (t.val + 1) (s.val + 1) (k s) i) ^ 2 else 0) + ∑ i, (∑ l, q t l * Φ (t.val + 1) 0 (Pi.single i 1) l) ^ 2 ≤ ∑ i, q t i ^ 2) ∧
-      ((∀ s i, α s i = 1) → ∑ s : Fin T, (if s ≤ t then β s * (2 - β s * ∑ i, k s i ^ 2) * (∑ i, q t i * Φ (t.val + 1) (s.val + 1) (k s) i) ^ 2 else 0) + ∑ i, (∑ l, q t l * Φ (t.val + 1) 0 (Pi.single i 1) l) ^ 2 = ∑ i, q t i ^ 2) ∧
-      (∀ C : ℝ, 0 ≤ C → (∀ s i, |α s i| ≤ 1) → (∀ s, 0 ≤ β s ∧ β s ≤ C * (2 - β s * ∑ i, k s i ^ 2)) →
+      (∀ (hp_effective_memory : ∀ s i, |α s i| ≤ 1),
+        ∑ s : Fin T, (if s ≤ t then β s * (2 - β s * ∑ i, k s i ^ 2) * (∑ i, q t i * Φ (t.val + 1) (s.val + 1) (k s) i) ^ 2 else 0) + ∑ i, (∑ l, q t l * Φ (t.val + 1) 0 (Pi.single i 1) l) ^ 2 ≤ ∑ i, q t i ^ 2) ∧
+      (∀ (hd_special_case : ∀ s i, α s i = 1), ∑ s : Fin T, (if s ≤ t then β s * (2 - β s * ∑ i, k s i ^ 2) * (∑ i, q t i * Φ (t.val + 1) (s.val + 1) (k s) i) ^ 2 else 0) + ∑ i, (∑ l, q t l * Φ (t.val + 1) 0 (Pi.single i 1) l) ^ 2 = ∑ i, q t i ^ 2) ∧
+      (∀ C : ℝ, ∀ (hd_entry_envelope : 0 ≤ C), ∀ (hp_effective_memory : ∀ s i, |α s i| ≤ 1),
+        ∀ (hp_effective_memory : ∀ s, 0 ≤ β s ∧ β s ≤ C * (2 - β s * ∑ i, k s i ^ 2)),
         ∑ s : Fin T, (if s ≤ t then (β s * (∑ i, q t i * Φ (t.val + 1) (s.val + 1) (k s) i)) ^ 2 else 0) ≤ C * ∑ i, q t i ^ 2) ∧
-      (∀ b c : ℝ, (∀ s i, |α s i| ≤ 1) → (∀ s, β s = b ∧ ∑ i, k s i ^ 2 = c) → ∀ (hp_effective_memory : 0 < b * c),
+      (∀ b c : ℝ, ∀ (hp_effective_memory : ∀ s i, |α s i| ≤ 1),
+        ∀ (hd_special_case : ∀ s, β s = b ∧ ∑ i, k s i ^ 2 = c), ∀ (hp_effective_memory : 0 < b * c),
         ∀ (hp_effective_memory : b * c < 2),
         ∑ s : Fin T, (if s ≤ t then (β s * (∑ i, q t i * Φ (t.val + 1) (s.val + 1) (k s) i)) ^ 2 else 0) ≤ b ^ 2 * c / (b * c * (2 - b * c)) * ∑ i, q t i ^ 2) ∧
       (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (V : Fin T → Fin m → Ω → ℝ)
@@ -268,14 +273,16 @@ def delta_rule_state_cap_identity : Prop :=
         ∫ ω, V s j ω * V s' j ω = 0) →
         (∀ s, ∫ ω, (V s j ω) ^ 2 = ν2) →
         ∫ ω, (Ops.deltaRuleScan true q k (fun s i => V s i ω) α β t j) ^ 2 = ν2 * (∑ s : Fin T, (if s ≤ t then (β s * (∑ i, q t i * Φ (t.val + 1) (s.val + 1) (k s) i)) ^ 2 else 0)) ∧
-        ((∀ s i, |α s i| ≤ 1) → 0 ≤ ν2 → ∀ C : ℝ, 0 ≤ C →
-          (∀ s, 0 ≤ β s ∧ β s ≤ C * (2 - β s * ∑ i, k s i ^ 2)) →
+        (∀ (hp_effective_memory : ∀ s i, |α s i| ≤ 1), ∀ (hd_second_moment_sign : 0 ≤ ν2), ∀ C : ℝ,
+          ∀ (hd_entry_envelope : 0 ≤ C),
+          ∀ (hp_effective_memory : ∀ s, 0 ≤ β s ∧ β s ≤ C * (2 - β s * ∑ i, k s i ^ 2)),
           ∫ ω, (Ops.deltaRuleScan true q k (fun s i => V s i ω) α β t j) ^ 2 ≤ ν2 * (C * ∑ i, q t i ^ 2)))
 
 /-- Exponent reading of `delta_rule_state_cap_identity` (coefficients generated from the engine). -/
 def delta_rule_state_cap_scaling : Prop :=
   ∀ (N g dk b c Q θ₀ K : ℝ), ∀ (hr_at_least_one_term : 0 < dk), ∀ (hp_effective_memory : 0 < θ₀),
-    ∀ (hp_effective_memory : θ₀ ≤ b * c), ∀ (hp_effective_memory : b * c ≤ 2 - θ₀), dk ≤ K * N ^ g →
+    ∀ (hp_effective_memory : θ₀ ≤ b * c), ∀ (hp_effective_memory : b * c ≤ 2 - θ₀),
+    ∀ (hd_count_exponent : dk ≤ K * N ^ g),
     b ^ 2 * c / (b * c * (2 - b * c)) * Q = dk / (b * c * (2 - b * c)) * (b ^ 2 * c * Q / dk) ∧
     dk / (b * c * (2 - b * c)) ≤ K / θ₀ ^ 2 * N ^ ((1 : ℝ) * g)
 
@@ -304,7 +311,7 @@ def shortconv_window_scaling : Prop :=
     Mentioned, not read, by (generated): defn.rules._activation, primitives.act.range_claims. -/
 def bounded_decay_forward_identity : Prop :=
   (∀ x : ℝ, Real.exp (-5) ≤ Ops.boundedDecay x ∧ Ops.boundedDecay x ≤ 1) ∧
-  ∀ (gmin : ℝ), ∀ (hf_decay_log_floor : gmin ≤ 0), ∀ x : ℝ,
+  ∀ (gmin : ℝ), ∀ (hr_decay_log_floor : gmin ≤ 0), ∀ x : ℝ,
     Real.exp gmin ≤ Real.exp (gmin * (1 / (1 + Real.exp (-x)))) ∧
     Real.exp (gmin * (1 / (1 + Real.exp (-x)))) ≤ 1 ∧
     HasDerivAt (fun y : ℝ => Real.exp (gmin * (1 / (1 + Real.exp (-y)))))

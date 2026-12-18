@@ -2426,6 +2426,25 @@ ATTAINED_TRAINING_GRADIENT_SUM = Stated(
     kinds=("bias", "delta_rule", "expand", "score_bias"))
 
 # the conditional rows of the delta rule's memory sums and gradient paths (claims.recurrence, `positivity.ATTAINS`)
+UNCORRELATED_SCORES = Stated(
+    "uncorrelated scores",
+    "At init the scores q_t. Phi(t, s) k_s are pairwise uncorrelated across the positions s they weight and the sums "
+    "over key and value channels are sums of independent mean-zero terms: CLT sums (claims.DELTA_RULE_READOUT_MOMENT). "
+    "Keys and values of one input meet across positions (on paper; tests/test_recurrence.py): for Gaussian projections "
+    "independent of each other and of the inputs, a fixed unit probe and nonnegative weights, the memory sum's mean "
+    "square is n mu, mu = H2 + f (H1^2 - H2) (H1, H2 the weights' sum and sum of squares, f = tr(E[u u^T]^2) over the "
+    "input directions u), so the CLT reading is exact in exponent iff (N - 1) f = O(1), N = H1^2 / H2: at a fixed "
+    "memory, or for diffuse inputs (f ~ 1/d) over a memory of at most d (d >= 9). A fixed-rank signal under spherical "
+    "noise tau has f = 1/d + (||Sigma_z||_F^2 + o(1)) / tau^4: diffuse only while m_tau = O(1/d), i.e. tau^4 >~ d. "
+    "Over a growing memory of a fixed-rank input (f >= 1/r) or of a fixed vocabulary's embedded ids (i.i.d. spherical "
+    "rows, i.i.d. ids, the table independent of the ids: f = pi + (1 - pi) / d, pi the ids' collision chance) it is "
+    "coherent, read so from the graph (`Dependence.across`), as is a k v^T product sharing a mean through "
+    "sign-symmetric data (`Dependence.means`, `provenance.position_mean`); over other inputs (ids, fixed maps) its "
+    "mean is this statement's. A typical input's reading also needs zeta = min(f^1/2, N^-1/2) -> 0. Once trained they "
+    "are read aligned (`TRAINED_MEMORY`). With q and k one tensor the key sum is read aligned at every position: exact "
+    "at its own (claims.DELTA_RULE_SELF_READ), at the others while the keys' Gram across positions is Theta(1), an "
+    "upper bound for keys reading only inputs whose features grow.")
+
 ATTAINED_MEMORY_SUM = Stated(
     "attained memory sum",
     "A delta rule's sums over its memory's positions reach their read scale up to a constant, uniformly along the "

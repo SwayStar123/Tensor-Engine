@@ -50,7 +50,8 @@ each statement), no `Ops.*`."""
 from __future__ import annotations
 
 from ..assumptions import (ATTAINED_ALIGNMENT, ATTAINED_GATE_CHANGE, ATTAINED_GATE_GRADIENT, ATTAINED_MEMORY_SUM,
-                          ATTAINED_SCAN_GRADIENT, ATTAINED_TRAINING_GRADIENT_SUM, CONTRACTION_PREMISE, EFFECTIVE_MEMORY)
+                          ATTAINED_SCAN_GRADIENT, ATTAINED_TRAINING_GRADIENT_SUM, CONTRACTION_PREMISE, EFFECTIVE_MEMORY,
+                          UNCORRELATED_SCORES)
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 from .positivity import Typed
 
@@ -155,11 +156,12 @@ DELTA_RULE_STATE_BOUND = Claim(
     terms=((("memory", F(1)), ("write", F(1))),),
     lean_identity="""
 ∀ {E : Type*} [SeminormedAddCommGroup E] (A : ℕ → E → E) (w S : ℕ → E) (a b : ℝ),
-  0 ≤ a → (∀ t x, ‖A t x‖ ≤ a * ‖x‖) → (∀ t, ‖w t‖ ≤ b) →
+  ∀ (hd_norm_envelope : 0 ≤ a), ∀ (hd_norm_envelope : ∀ t x, ‖A t x‖ ≤ a * ‖x‖),
+  ∀ (hd_norm_envelope : ∀ t, ‖w t‖ ≤ b),
   ∀ (hd_scan_state : S 0 = 0), ∀ (hd_scan_state : ∀ t, S (t + 1) = A t (S t) + w t),
   (∀ t, ‖S t‖ ≤ b * ∑ i ∈ Finset.range t, a ^ i) ∧
-  (a < 1 → ∀ t, ‖S t‖ ≤ b / (1 - a)) ∧
-  (a ≤ 1 → ∀ t, ‖S t‖ ≤ b * t)
+  (∀ (hp_effective_memory : a < 1), ∀ t, ‖S t‖ ≤ b / (1 - a)) ∧
+  (∀ (hp_effective_memory : a ≤ 1), ∀ t, ‖S t‖ ≤ b * t)
 """,
     lean_scaling="""
 ∀ (N μ ω : ℝ), 0 < N →
@@ -195,7 +197,7 @@ DELTA_RULE_READOUT_MOMENT = Claim(
     lean_identity=PROBABILITY + """
   (T : ℕ) (a : Fin T → Ω → ℝ) (v : Fin T → ℝ),
   ∀ (hr_memlp_two : ∀ s, MemLp (a s) 2 volume),
-  (∀ s s', s ≠ s' → ∫ ω, a s ω * a s' ω = 0) →
+  ∀ (hp_uncorrelated_scores : ∀ s s', s ≠ s' → ∫ ω, a s ω * a s' ω = 0),
   ∫ ω, (∑ s, a s ω * v s) ^ 2 = ∑ s, v s ^ 2 * ∫ ω, (a s ω) ^ 2 ∧
   ∀ ω, (∑ s, a s ω * v s) ^ 2 ≤ (T : ℝ) * ∑ s, (a s ω * v s) ^ 2
 """,
@@ -204,7 +206,7 @@ DELTA_RULE_READOUT_MOMENT = Claim(
   N ^ t * (N ^ t * ((N ^ w) ^ 2 * (N ^ ξ) ^ 2)) = (N ^ ({c0_size} * t + {c0_weight} * w + {c0_value} * ξ)) ^ 2 ∧
   N ^ t * ((N ^ w) ^ 2 * (N ^ ξ) ^ 2) = (N ^ ({c1_size} * t + {c1_weight} * w + {c1_value} * ξ)) ^ 2
 """,
-    rests=(ATTAINED_MEMORY_SUM,),
+    rests=(ATTAINED_MEMORY_SUM, UNCORRELATED_SCORES),
 )
 
 DELTA_RULE_SHARED_PROJECTION = Claim(
@@ -491,8 +493,9 @@ DELTA_RULE_DECAY_WEIGHTS = Claim(
   (∀ t x, Φ t t x = x) ∧ """ + _PHI_STEP.format(e="(if erase then 1 else 0) * ") + """)
 """,
     lean_scaling="""
-∀ (N g ρ K B S₁ S₂ : ℝ), 0 < B →
-  ∀ (hp_effective_memory : 1 / (1 - ρ) ≤ K * N ^ g), S₁ ≤ B / (1 - ρ) → S₂ ≤ B ^ 2 / (1 - ρ) →
+∀ (N g ρ K B S₁ S₂ : ℝ), ∀ (hd_entry_envelope : 0 < B),
+  ∀ (hp_effective_memory : 1 / (1 - ρ) ≤ K * N ^ g), ∀ (hd_identity_bounds : S₁ ≤ B / (1 - ρ)),
+  ∀ (hd_identity_bounds : S₂ ≤ B ^ 2 / (1 - ρ)),
   S₁ / B ≤ K * N ^ ({c0_horizon} * g) ∧ S₂ / B ^ 2 ≤ K * N ^ ({c0_horizon} * g)
 """,
     rests=(EFFECTIVE_MEMORY,),
@@ -583,11 +586,14 @@ DELTA_RULE_STATE_CAP = Claim(
   ∀ t : Fin T,
     (∀ j, Ops.deltaRuleScan true q k v α β t j =
       ∑ s : Fin T, if s ≤ t then β s * """ + _WE_X + """ * v s j else 0) ∧
-    ((∀ s i, |α s i| ≤ 1) → """ + _WE_WRITES + " + " + _WE_SURVIVE + """ ≤ ∑ i, q t i ^ 2) ∧
-    ((∀ s i, α s i = 1) → """ + _WE_WRITES + " + " + _WE_SURVIVE + """ = ∑ i, q t i ^ 2) ∧
-    (∀ C : ℝ, 0 ≤ C → (∀ s i, |α s i| ≤ 1) → (∀ s, 0 ≤ β s ∧ β s ≤ C * """ + _WE_THETA + """) →
+    (∀ (hp_effective_memory : ∀ s i, |α s i| ≤ 1),
+      """ + _WE_WRITES + " + " + _WE_SURVIVE + """ ≤ ∑ i, q t i ^ 2) ∧
+    (∀ (hd_special_case : ∀ s i, α s i = 1), """ + _WE_WRITES + " + " + _WE_SURVIVE + """ = ∑ i, q t i ^ 2) ∧
+    (∀ C : ℝ, ∀ (hd_entry_envelope : 0 ≤ C), ∀ (hp_effective_memory : ∀ s i, |α s i| ≤ 1),
+      ∀ (hp_effective_memory : ∀ s, 0 ≤ β s ∧ β s ≤ C * """ + _WE_THETA + """),
       """ + _WE_SQUARES + """ ≤ C * ∑ i, q t i ^ 2) ∧
-    (∀ b c : ℝ, (∀ s i, |α s i| ≤ 1) → (∀ s, β s = b ∧ ∑ i, k s i ^ 2 = c) → ∀ (hp_effective_memory : 0 < b * c),
+    (∀ b c : ℝ, ∀ (hp_effective_memory : ∀ s i, |α s i| ≤ 1),
+      ∀ (hd_special_case : ∀ s, β s = b ∧ ∑ i, k s i ^ 2 = c), ∀ (hp_effective_memory : 0 < b * c),
       ∀ (hp_effective_memory : b * c < 2),
       """ + _WE_SQUARES + """ ≤ b ^ 2 * c / (b * c * (2 - b * c)) * ∑ i, q t i ^ 2) ∧
     (""" + PROBABILITY + """ (V : Fin T → Fin m → Ω → ℝ)
@@ -595,13 +601,15 @@ DELTA_RULE_STATE_CAP = Claim(
       ∫ ω, V s j ω * V s' j ω = 0) →
       (∀ s, ∫ ω, (V s j ω) ^ 2 = ν2) →
       ∫ ω, (Ops.deltaRuleScan true q k (fun s i => V s i ω) α β t j) ^ 2 = ν2 * (""" + _WE_SQUARES + """) ∧
-      ((∀ s i, |α s i| ≤ 1) → 0 ≤ ν2 → ∀ C : ℝ, 0 ≤ C →
-        (∀ s, 0 ≤ β s ∧ β s ≤ C * """ + _WE_THETA + """) →
+      (∀ (hp_effective_memory : ∀ s i, |α s i| ≤ 1), ∀ (hd_second_moment_sign : 0 ≤ ν2), ∀ C : ℝ,
+        ∀ (hd_entry_envelope : 0 ≤ C),
+        ∀ (hp_effective_memory : ∀ s, 0 ≤ β s ∧ β s ≤ C * """ + _WE_THETA + """),
         ∫ ω, (Ops.deltaRuleScan true q k (fun s i => V s i ω) α β t j) ^ 2 ≤ ν2 * (C * ∑ i, q t i ^ 2)))
 """,
     lean_scaling="""
 ∀ (N g dk b c Q θ₀ K : ℝ), ∀ (hr_at_least_one_term : 0 < dk), ∀ (hp_effective_memory : 0 < θ₀),
-  ∀ (hp_effective_memory : θ₀ ≤ b * c), ∀ (hp_effective_memory : b * c ≤ 2 - θ₀), dk ≤ K * N ^ g →
+  ∀ (hp_effective_memory : θ₀ ≤ b * c), ∀ (hp_effective_memory : b * c ≤ 2 - θ₀),
+  ∀ (hd_count_exponent : dk ≤ K * N ^ g),
   b ^ 2 * c / (b * c * (2 - b * c)) * Q = dk / (b * c * (2 - b * c)) * (b ^ 2 * c * Q / dk) ∧
   dk / (b * c * (2 - b * c)) ≤ K / θ₀ ^ 2 * N ^ ({c0_key} * g)
 """,
@@ -621,7 +629,7 @@ BOUNDED_DECAY_FORWARD = Claim(
     terms=((),),
     lean_identity="""
 (∀ x : ℝ, Real.exp (-5) ≤ Ops.boundedDecay x ∧ Ops.boundedDecay x ≤ 1) ∧
-∀ (gmin : ℝ), ∀ (hf_decay_log_floor : gmin ≤ 0), ∀ x : ℝ,
+∀ (gmin : ℝ), ∀ (hr_decay_log_floor : gmin ≤ 0), ∀ x : ℝ,
   Real.exp gmin ≤ Real.exp (gmin * (1 / (1 + Real.exp (-x)))) ∧
   Real.exp (gmin * (1 / (1 + Real.exp (-x)))) ≤ 1 ∧
   HasDerivAt (fun y : ℝ => Real.exp (gmin * (1 / (1 + Real.exp (-y)))))

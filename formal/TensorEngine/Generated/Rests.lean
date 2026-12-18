@@ -52,6 +52,7 @@ def rests : List (String × String) := [
   ("decay_contrast_null", "Gaussian gate seeds"),
   ("delta_rule_contraction", "erasure within its contraction"),
   ("delta_rule_decay_weights", "effective memory"),
+  ("delta_rule_readout_moment", "uncorrelated scores"),
   ("delta_rule_state_bound", "effective memory"),
   ("delta_rule_state_cap", "effective memory"),
   ("delta_rule_unroll", "effective memory"),

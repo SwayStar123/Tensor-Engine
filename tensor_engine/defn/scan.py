@@ -2,8 +2,9 @@
 from dataclasses import dataclass
 
 from .. import claims as claim_registry
-from ..assumptions import ACTIVATION_ALIGNMENT, CONTRACTION_PREMISE, EFFECTIVE_MEMORY, Decided, Decision
-from ..primitives.delta_rule import (UNCORRELATED_SCORES, FIRST_ORDER_CHANGE, INTEGRABLE_READ, GRADIENT_INDEPENDENCE,
+from ..assumptions import (ACTIVATION_ALIGNMENT, CONTRACTION_PREMISE, EFFECTIVE_MEMORY, UNCORRELATED_SCORES, Decided,
+                           Decision)
+from ..primitives.delta_rule import (FIRST_ORDER_CHANGE, INTEGRABLE_READ, GRADIENT_INDEPENDENCE,
                                      TRAINED_MEMORY)
 from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Expr, Flag, If,
                         Item, Let, Need, Or, Ref, Regime, Require, Str, Sub, Sum, Term, Under,

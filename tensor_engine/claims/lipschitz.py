@@ -57,15 +57,18 @@ LIPSCHITZ_COMPOSITION = ConstClaim(
   {Z : σ → Type} [∀ s, PseudoMetricSpace (Z s)] {Y : Type} [PseudoMetricSpace Y]
   (f : (∀ i, X i) → Y) (u : ∀ i, (∀ s, Z s) → X i) (L : ι → ℝ) (K : ι → σ → ℝ)
   (S : Set (∀ i, X i)) (T : Set (∀ s, Z s)),
-  (∀ i, 0 ≤ L i) →
-  (∀ x ∈ S, ∀ x' ∈ S, dist (f x) (f x') ≤ ∑ i, L i * dist (x i) (x' i)) →
-  (∀ i, ∀ z ∈ T, ∀ z' ∈ T, dist (u i z) (u i z') ≤ ∑ s, K i s * dist (z s) (z' s)) →
-  (∀ z ∈ T, (fun i => u i z) ∈ S) →
+  ∀ (hf_nonnegative_bound : ∀ i, 0 ≤ L i),
+  ∀ (hf_op_lipschitz : ∀ x ∈ S, ∀ x' ∈ S, dist (f x) (f x') ≤ ∑ i, L i * dist (x i) (x' i)),
+  ∀ (hf_composed_bounds : ∀ i, ∀ z ∈ T, ∀ z' ∈ T, dist (u i z) (u i z') ≤ ∑ s, K i s * dist (z s) (z' s)),
+  ∀ (hf_composed_bounds : ∀ z ∈ T, (fun i => u i z) ∈ S),
   ∀ z, ∀ (hd_source_domain : z ∈ T), ∀ z', ∀ (hd_source_domain : z' ∈ T),
     dist (f (fun i => u i z)) (f (fun i => u i z')) ≤ ∑ s, (∑ i, L i * K i s) * dist (z s) (z' s)
 """,
 )
 
+# the certified constants' leaves positive and growing at their read exponents (exact and uniform over blocks where
+# read so): `lipschitz_growth.ASSUMED`, which `lipschitz_growth.exponents` returns with every growth
+LEAF_GROWTH = "assumed leaf growth"
 _GROWTH = {"product": sum, "sum": max, "max": max, "min": min}
 
 
@@ -96,6 +99,7 @@ GROWTH_ALGEBRA = ConstClaim(
     used_by=("lipschitz_growth.growth (the exponent of every certified constant along a scaling axis, from its "
              "leaves'; "
              "e^b of an on-range activation's bound, `lipschitz_growth._exp_growth`)"),
+    conditional_on=(LEAF_GROWTH,),
     statement=("Exponent algebra. For f, g : N -> R eventually nonnegative with upper exponents a and b (f(n) <= "
                "n^(a + eps) eventually, for every eps > 0), f g, f + g, min(f, g) and max(f, g) have upper exponents "
                "a + b, max(a, b), min(a, b) and max(a, b). For f, g eventually positive with exponents a and b (limits "
@@ -116,47 +120,56 @@ GROWTH_ALGEBRA = ConstClaim(
     terms=(),
     formula=_growth,
     lean_identity=f"""
-(∀ (f g : ℕ → ℝ) (a b : ℝ), (∀ᶠ n in Filter.atTop, 0 ≤ f n) → (∀ᶠ n in Filter.atTop, 0 ≤ g n) →
-  {_upper("f n", "a")} → {_upper("g n", "b")} →
+(∀ (f g : ℕ → ℝ) (a b : ℝ), ∀ (hp_assumed_leaf_growth : ∀ᶠ n in Filter.atTop, 0 ≤ f n),
+  ∀ (hp_assumed_leaf_growth : ∀ᶠ n in Filter.atTop, 0 ≤ g n),
+  ∀ (hp_assumed_leaf_growth : {_upper("f n", "a")}), ∀ (hp_assumed_leaf_growth : {_upper("g n", "b")}),
   {_upper("f n * g n", "(a + b)")} ∧ {_upper("(f n + g n)", "max a b")} ∧
   {_upper("min (f n) (g n)", "min a b")} ∧ {_upper("max (f n) (g n)", "max a b")}) ∧
-(∀ (f g : ℕ → ℝ) (a b : ℝ), (∀ᶠ n in Filter.atTop, 0 < f n) → (∀ᶠ n in Filter.atTop, 0 < g n) →
-  Filter.Tendsto {_ratio("f n")} Filter.atTop (nhds a) →
-  Filter.Tendsto {_ratio("g n")} Filter.atTop (nhds b) →
+(∀ (f g : ℕ → ℝ) (a b : ℝ), ∀ (hp_assumed_leaf_growth : ∀ᶠ n in Filter.atTop, 0 < f n),
+  ∀ (hp_assumed_leaf_growth : ∀ᶠ n in Filter.atTop, 0 < g n),
+  ∀ (hp_assumed_leaf_growth : Filter.Tendsto {_ratio("f n")} Filter.atTop (nhds a)),
+  ∀ (hp_assumed_leaf_growth : Filter.Tendsto {_ratio("g n")} Filter.atTop (nhds b)),
   Filter.Tendsto {_ratio("f n * g n")} Filter.atTop (nhds (a + b)) ∧
   Filter.Tendsto {_ratio("f n + g n")} Filter.atTop (nhds (max a b)) ∧
   Filter.Tendsto {_ratio("min (f n) (g n)")} Filter.atTop (nhds (min a b)) ∧
   Filter.Tendsto {_ratio("max (f n) (g n)")} Filter.atTop (nhds (max a b))) ∧
-(∀ (f g : ℕ → ℝ) (b : ℝ), (∀ᶠ n in Filter.atTop, 0 < f n) → (∀ᶠ n in Filter.atTop, 0 < g n) →
-  Filter.Tendsto {_ratio("f n")} Filter.atTop Filter.atTop →
-  Filter.Tendsto {_ratio("g n")} Filter.atTop (nhds b) →
+(∀ (f g : ℕ → ℝ) (b : ℝ), ∀ (hp_assumed_leaf_growth : ∀ᶠ n in Filter.atTop, 0 < f n),
+  ∀ (hp_assumed_leaf_growth : ∀ᶠ n in Filter.atTop, 0 < g n),
+  ∀ (hp_assumed_leaf_growth : Filter.Tendsto {_ratio("f n")} Filter.atTop Filter.atTop),
+  ∀ (hp_assumed_leaf_growth : Filter.Tendsto {_ratio("g n")} Filter.atTop (nhds b)),
   Filter.Tendsto {_ratio("f n * g n")} Filter.atTop Filter.atTop ∧
   Filter.Tendsto {_ratio("f n + g n")} Filter.atTop Filter.atTop ∧
   Filter.Tendsto {_ratio("min (f n) (g n)")} Filter.atTop (nhds b) ∧
   Filter.Tendsto {_ratio("max (f n) (g n)")} Filter.atTop Filter.atTop) ∧
-(∀ (f g : ℕ → ℝ), (∀ᶠ n in Filter.atTop, 0 < f n) → (∀ᶠ n in Filter.atTop, 0 < g n) →
-  Filter.Tendsto {_ratio("f n")} Filter.atTop Filter.atTop →
-  Filter.Tendsto {_ratio("g n")} Filter.atTop Filter.atTop →
+(∀ (f g : ℕ → ℝ), ∀ (hp_assumed_leaf_growth : ∀ᶠ n in Filter.atTop, 0 < f n),
+  ∀ (hp_assumed_leaf_growth : ∀ᶠ n in Filter.atTop, 0 < g n),
+  ∀ (hp_assumed_leaf_growth : Filter.Tendsto {_ratio("f n")} Filter.atTop Filter.atTop),
+  ∀ (hp_assumed_leaf_growth : Filter.Tendsto {_ratio("g n")} Filter.atTop Filter.atTop),
   Filter.Tendsto {_ratio("f n * g n")} Filter.atTop Filter.atTop ∧
   Filter.Tendsto {_ratio("f n + g n")} Filter.atTop Filter.atTop ∧
   Filter.Tendsto {_ratio("min (f n) (g n)")} Filter.atTop Filter.atTop ∧
   Filter.Tendsto {_ratio("max (f n) (g n)")} Filter.atTop Filter.atTop) ∧
-(∀ (f g : ℕ → ℝ), (∀ᶠ n in Filter.atTop, 0 < f n) → (∀ᶠ n in Filter.atTop, 0 ≤ g n) →
-  Filter.Tendsto {_ratio("f n")} Filter.atTop Filter.atTop →
+(∀ (f g : ℕ → ℝ), ∀ (hp_assumed_leaf_growth : ∀ᶠ n in Filter.atTop, 0 < f n),
+  ∀ (hp_assumed_leaf_growth : ∀ᶠ n in Filter.atTop, 0 ≤ g n),
+  ∀ (hp_assumed_leaf_growth : Filter.Tendsto {_ratio("f n")} Filter.atTop Filter.atTop),
   Filter.Tendsto {_ratio("f n + g n")} Filter.atTop Filter.atTop ∧
   Filter.Tendsto {_ratio("max (f n) (g n)")} Filter.atTop Filter.atTop) ∧
-(∀ (f g : ℕ → ℝ) (b : ℝ), (∀ᶠ n in Filter.atTop, 0 < f n) →
-  Filter.Tendsto {_ratio("f n")} Filter.atTop Filter.atTop →
-  (∀ δ > 0, ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ (b - δ) ≤ g n) →
+(∀ (f g : ℕ → ℝ) (b : ℝ), ∀ (hp_assumed_leaf_growth : ∀ᶠ n in Filter.atTop, 0 < f n),
+  ∀ (hp_assumed_leaf_growth : Filter.Tendsto {_ratio("f n")} Filter.atTop Filter.atTop),
+  ∀ (hp_assumed_leaf_growth : ∀ δ > 0, ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ (b - δ) ≤ g n),
   Filter.Tendsto {_ratio("f n * g n")} Filter.atTop Filter.atTop) ∧
-(∀ f : ℕ → ℝ, (∀ᶠ n in Filter.atTop, 0 < f n) →
+(∀ f : ℕ → ℝ, ∀ (hp_assumed_leaf_growth : ∀ᶠ n in Filter.atTop, 0 < f n),
   ((∀ k : ℝ, ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ k ≤ f n) ↔ Filter.Tendsto {_ratio("f n")} Filter.atTop Filter.atTop)) ∧
-(∀ (f : ℕ → ℝ) (a : ℝ), (∀ᶠ n in Filter.atTop, 0 < f n) → Filter.Tendsto {_ratio("f n")} Filter.atTop (nhds a) →
+(∀ (f : ℕ → ℝ) (a : ℝ), ∀ (hp_assumed_leaf_growth : ∀ᶠ n in Filter.atTop, 0 < f n),
+  ∀ (hp_assumed_leaf_growth : Filter.Tendsto {_ratio("f n")} Filter.atTop (nhds a)),
   ∀ ε, ∀ (hd_positive_tolerance : ε > 0), ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ (a - ε) ≤ f n ∧ f n ≤ (n : ℝ) ^ (a + ε)) ∧
-(∀ (f : ℕ → ℝ) (C : ℝ), (∀ᶠ n in Filter.atTop, f n ≤ C) → ∀ᶠ n in Filter.atTop, Real.exp (f n) ≤ Real.exp C) ∧
+(∀ (f : ℕ → ℝ) (C : ℝ),
+  ∀ (hf_capped_bound : ∀ᶠ n in Filter.atTop, f n ≤ C), ∀ᶠ n in Filter.atTop, Real.exp (f n) ≤ Real.exp C) ∧
 (∀ (f : ℕ → ℝ) (a : ℝ),
-  ∀ (hf_exp_exponent_sign : a < 0), {_upper("f n", "a")} → ∀ᶠ n in Filter.atTop, Real.exp (f n) ≤ Real.exp 1) ∧
-(∀ (f : ℕ → ℝ) (a : ℝ), ∀ (hf_exp_exponent_sign : 0 < a), (∀ δ > 0, ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ (a - δ) ≤ f n) →
+  ∀ (hf_exp_exponent_sign : a < 0),
+  ∀ (hp_assumed_leaf_growth : {_upper("f n", "a")}), ∀ᶠ n in Filter.atTop, Real.exp (f n) ≤ Real.exp 1) ∧
+(∀ (f : ℕ → ℝ) (a : ℝ), ∀ (hf_exp_exponent_sign : 0 < a),
+  ∀ (hp_assumed_leaf_growth : ∀ δ > 0, ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ (a - δ) ≤ f n),
   ∀ k : ℝ, ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ k ≤ Real.exp (f n))
 """,
 )
@@ -170,11 +183,11 @@ def _residual_product(exponent):
 
 
 _PRODUCT = "∏ i ∈ s n, (1 + c n i)"
-_BLOCKS = "(∀ n, ∀ i ∈ s n, 0 ≤ c n i)"
+_BLOCKS = "∀ (hf_nonnegative_bound : ∀ n, ∀ i ∈ s n, 0 ≤ c n i),"
 
 RESIDUAL_PRODUCT = ConstClaim(
     name="lipschitz_residual_product",
-    conditional_on=("the blocks' constants summing to O(1) (total exponent 0)",),
+    conditional_on=("the blocks' constants summing to O(1) (total exponent 0)", LEAF_GROWTH),
     bounds=Bounds.UPPER,
     used_by=("lipschitz_growth.blocks_product (the product along depth of a stream's blocks' factors 1 + c_l, from the "
              "block count's exponent d > 0 and the per-block exponent, read as exact and uniform over blocks)"),
@@ -193,25 +206,27 @@ RESIDUAL_PRODUCT = ConstClaim(
     terms=(),
     formula=_residual_product,
     lean_identity=f"""
-(∀ (s : Finset ℕ) (c : ℕ → ℝ), (∀ i ∈ s, 0 ≤ c i) →
+(∀ (s : Finset ℕ) (c : ℕ → ℝ), ∀ (hf_nonnegative_bound : ∀ i ∈ s, 0 ≤ c i),
   1 + ∑ i ∈ s, c i ≤ ∏ i ∈ s, (1 + c i) ∧ ∏ i ∈ s, (1 + c i) ≤ Real.exp (∑ i ∈ s, c i) ∧
   Real.exp ((∑ i ∈ s, min (c i) 1) / 2) ≤ ∏ i ∈ s, (1 + c i)) ∧
-(∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (ε a k : ℝ), 0 < ε → 0 < a → {_BLOCKS} →
+(∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (ε a k : ℝ), 0 < ε → 0 < a → {_BLOCKS}
   (∀ᶠ n : ℕ in Filter.atTop, 2 * a * (n : ℝ) ^ ε ≤ ∑ i ∈ s n, min (c n i) 1) →
   ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ k ≤ {_PRODUCT}) ∧
-(∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (A d e : ℝ), 0 < A → ∀ (hf_growing_stack : 0 < d),
-  ∀ (hf_positive_total_exponent : 0 < d + e), {_BLOCKS} →
-  (∀ᶠ n : ℕ in Filter.atTop, A * (n : ℝ) ^ d ≤ (s n).card) →
-  (∀ δ > 0, ∀ᶠ n : ℕ in Filter.atTop, ∀ i ∈ s n, (n : ℝ) ^ (e - δ) ≤ c n i) →
+(∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (A d e : ℝ), ∀ (hd_count_exponent : 0 < A), ∀ (hf_growing_stack : 0 < d),
+  ∀ (hf_positive_total_exponent : 0 < d + e), {_BLOCKS}
+  ∀ (hd_count_exponent : ∀ᶠ n : ℕ in Filter.atTop, A * (n : ℝ) ^ d ≤ (s n).card),
+  ∀ (hp_assumed_leaf_growth : ∀ δ > 0, ∀ᶠ n : ℕ in Filter.atTop, ∀ i ∈ s n, (n : ℝ) ^ (e - δ) ≤ c n i),
   Filter.Tendsto {_ratio(_PRODUCT)} Filter.atTop Filter.atTop) ∧
-(∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (A d γ : ℝ), 0 < A → ∀ (hf_growing_stack : 0 < d), 0 < γ → {_BLOCKS} →
-  (∀ᶠ n : ℕ in Filter.atTop, A * (n : ℝ) ^ d ≤ (s n).card) → (∀ n, ∀ i ∈ s n, γ ≤ c n i) →
+(∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (A d γ : ℝ), ∀ (hd_count_exponent : 0 < A), ∀ (hf_growing_stack : 0 < d),
+  ∀ (hf_constant_part : 0 < γ), {_BLOCKS}
+  ∀ (hd_count_exponent : ∀ᶠ n : ℕ in Filter.atTop, A * (n : ℝ) ^ d ≤ (s n).card),
+  ∀ (hf_constant_part : ∀ n, ∀ i ∈ s n, γ ≤ c n i),
   Filter.Tendsto {_ratio(_PRODUCT)} Filter.atTop Filter.atTop) ∧
-(∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (B d e : ℝ), d + e < 0 → {_BLOCKS} →
-  (∀ᶠ n : ℕ in Filter.atTop, ((s n).card : ℝ) ≤ B * (n : ℝ) ^ d) →
-  (∀ δ > 0, ∀ᶠ n : ℕ in Filter.atTop, ∀ i ∈ s n, c n i ≤ (n : ℝ) ^ (e + δ)) →
+(∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (B d e : ℝ), ∀ (hf_negative_total_exponent : d + e < 0), {_BLOCKS}
+  ∀ (hd_count_exponent : ∀ᶠ n : ℕ in Filter.atTop, ((s n).card : ℝ) ≤ B * (n : ℝ) ^ d),
+  ∀ (hp_assumed_leaf_growth : ∀ δ > 0, ∀ᶠ n : ℕ in Filter.atTop, ∀ i ∈ s n, c n i ≤ (n : ℝ) ^ (e + δ)),
   Filter.Tendsto {_ratio(_PRODUCT)} Filter.atTop (nhds 0)) ∧
-(∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (C : ℝ), {_BLOCKS} →
+(∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (C : ℝ), {_BLOCKS}
   ∀ (hp_the_blocks_constants_summing_to_o_1_total_exponent_0_ : ∀ᶠ n : ℕ in Filter.atTop, ∑ i ∈ s n, c n i ≤ C),
   Filter.Tendsto {_ratio(_PRODUCT)} Filter.atTop (nhds 0))
 """,

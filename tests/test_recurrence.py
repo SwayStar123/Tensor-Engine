@@ -660,7 +660,7 @@ def test_independent_trained_maps_of_zero_gram_inputs_read_coherently():
     coordinate (always 1) give constant q, k, v, and the non-erasing non-decaying scan reads o_t = t, the coherent
     bound."""
     from scipy.linalg import hadamard
-    from tensor_engine.primitives.delta_rule import UNCORRELATED_SCORES
+    from tensor_engine.assumptions import UNCORRELATED_SCORES
     assert "Once trained they are read aligned" in UNCORRELATED_SCORES.statement
     n = 32
     x = torch.tensor(hadamard(n), dtype=torch.float64)

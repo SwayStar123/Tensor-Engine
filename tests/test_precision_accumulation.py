@@ -22,10 +22,10 @@ from tensor_engine.model_zoo.torch_models import MLP
 from tensor_engine.precision.accumulation import accumulation_errors
 from tensor_engine.primitives import PRIMITIVES, of
 from tensor_engine.primitives.base import Accumulation, Primitive, Sums, UndeclaredSums, derived_factor
-from tensor_engine.primitives.delta_rule import UNCORRELATED_SCORES, conformance_graph as delta_rule_graph
+from tensor_engine.primitives.delta_rule import conformance_graph as delta_rule_graph
 from tensor_engine.primitives.depth_read import attnres_graph, source_keys
 from tensor_engine.primitives.feature_reduce import ALIGNED_CHANGES
-from tensor_engine.assumptions import ALIGNED_MEMBERS, SPREAD_POOLING
+from tensor_engine.assumptions import ALIGNED_MEMBERS, SPREAD_POOLING, UNCORRELATED_SCORES
 from tensor_engine.primitives.hyper_residual import FIXED_MIXING, conformance_graph as hyper_graph
 from tensor_engine.primitives.mix import ORTHOGONAL_TERMS
 from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS

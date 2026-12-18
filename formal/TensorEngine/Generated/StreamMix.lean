@@ -104,7 +104,7 @@ def sinkhorn_step_derivative_scaling : Prop :=
     Read by (generated): primitives.sinkhorn.Sinkhorn.fixed_sums, primitives.sinkhorn.Sinkhorn.mixing_bound, primitives.sinkhorn.Sinkhorn._source_constant, primitives.sinkhorn.Sinkhorn.rule_set.forward. -/
 def sinkhorn_executed_identity : Prop :=
   ∀ (n : ℕ) (κ ε ρlo ρhi T m : ℝ) (K : Fin n → Fin n → ℝ) (a b : Fin n → ℝ),
-    ∀ (hd_sinkhorn_positive : ∀ i j, 0 < K i j), (∀ i j k l, K i j ≤ κ * K k l) →
+    ∀ (hd_sinkhorn_positive : ∀ i j, 0 < K i j), ∀ (hd_entry_ratio : ∀ i j k l, K i j ≤ κ * K k l),
     ∀ (hd_sinkhorn_positive : ∀ i, 0 < a i), ∀ (hd_sinkhorn_positive : ∀ j, 0 < b j), ∀ (hf_sinkhorn_epsilon : 0 ≤ ε),
     ∀ (hd_sinkhorn_mass : 0 < ρlo), ∀ (hd_sinkhorn_mass : ∀ i, ρlo ≤ ∑ j, a i * K i j * b j), ∀ (hd_sinkhorn_mass : ∀ i,
     ∑ j, a i * K i j * b j ≤ ρhi),
@@ -145,7 +145,8 @@ def sinkhorn_executed_identity : Prop :=
         Ops.sinkhornRounds ε r (Ops.sinkhornCols ε (Ops.sinkhornSoftmax ε Z')) i j ≤
           Real.exp ((4 : ℝ) ^ (r + 1) * v) *
             Ops.sinkhornRounds ε r (Ops.sinkhornCols ε (Ops.sinkhornSoftmax ε Z)) i j) ∧
-    (∀ (d : ℝ) (A B : Fin n → Fin n → ℝ), ∀ (hd_perturbation_radius : 0 ≤ d), (∀ i j, 0 ≤ A i j) →
+    (∀ (d : ℝ) (A B : Fin n → Fin n → ℝ), ∀ (hd_perturbation_radius : 0 ≤ d),
+      ∀ (hd_sinkhorn_positive : ∀ i j, 0 ≤ A i j),
       ∀ (hd_perturbation_radius : ∀ i j, Real.exp (-d) * A i j ≤ B i j ∧ B i j ≤ Real.exp d * A i j),
       ∀ j, |(∑ i, A i j) - ∑ i, B i j| ≤ (Real.exp d - 1) * ∑ i, A i j) ∧
     (∀ (iters : ℕ) (Z : Fin n → Fin n → ℝ),
@@ -200,8 +201,9 @@ def fixed_sum_annihilation_scaling : Prop :=
     Read by (generated): primitives.hyper_residual.HyperResidual.rule_set.delta. -/
 def hyper_stream_deviation_identity : Prop :=
   ∀ (n d : ℕ) (M : Fin n → Fin n → ℝ) (delta etaLo etaHi R : ℝ) (v : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
-      0 ≤ delta → ∀ (hd_entry_envelope : 0 ≤ R), (∀ j k, delta ≤ M j k) →
-      (∀ k, 1 - etaHi ≤ ∑ j, M j k) → (∀ k, ∑ j, M j k ≤ 1 - etaLo) →
+      ∀ (hd_entry_envelope : 0 ≤ delta), ∀ (hd_entry_envelope : 0 ≤ R),
+      ∀ (hf_sinkhorn_mixing : ∀ j k, delta ≤ M j k), ∀ (hd_sinkhorn_mass : ∀ k, 1 - etaHi ≤ ∑ j, M j k),
+      ∀ (hd_sinkhorn_mass : ∀ k, ∑ j, M j k ≤ 1 - etaLo),
       ∀ (hd_entry_envelope : ∀ j r, |v j r - m r| ≤ R),
       ∀ k r, |(∑ j, M j k * v j r) - (delta * ∑ j, v j r + (1 - n * delta - etaLo) * m r)|
         ≤ (1 - n * delta - etaLo) * R + (etaHi - etaLo) * |m r|
@@ -216,15 +218,17 @@ def hyper_stream_deviation_scaling : Prop :=
     Read by (generated): primitives.hyper_residual.HyperResidual.rule_set.delta, primitives.hyper_residual.HyperResidual.rule_set.backward. -/
 def column_substochastic_transport_identity : Prop :=
   (∀ (n d : ℕ) (M : Fin n → Fin n → ℝ) (v : Fin n → Fin d → ℝ) (B : ℝ),
-      ∀ (hd_substochastic : ∀ j k, 0 ≤ M j k), ∀ (hd_substochastic : ∀ k, ∑ j, M j k ≤ 1), ∀ (hd_entry_envelope : 0 ≤ B),
+      ∀ (hf_sinkhorn_mixing : ∀ j k, 0 ≤ M j k), ∀ (hf_sinkhorn_mixing : ∀ k, ∑ j, M j k ≤ 1),
+      ∀ (hd_entry_envelope : 0 ≤ B),
       ∀ (hd_entry_envelope : ∀ j r, |v j r| ≤ B),
       ∀ k r, |∑ j, M j k * v j r| ≤ B) ∧
     (∀ (n d : ℕ) (M : Fin n → Fin n → ℝ) (g : Fin n → Fin d → ℝ),
-      ∀ (hd_substochastic : ∀ j k, 0 ≤ M j k), ∀ (hd_substochastic : ∀ k, ∑ j, M j k ≤ 1),
+      ∀ (hf_sinkhorn_mixing : ∀ j k, 0 ≤ M j k), ∀ (hf_sinkhorn_mixing : ∀ k, ∑ j, M j k ≤ 1),
       ∀ r, ∑ j, |∑ k, M j k * g k r| ≤ ∑ k, |g k r|) ∧
     ∀ (n : ℕ) (P Q : Fin n → Fin n → ℝ) (a b : ℝ),
-      ∀ (hd_column_mass : 0 ≤ a), ∀ (hd_column_mass : 0 ≤ b), (∀ i j, 0 ≤ P i j) → ∀ (hd_column_mass : ∀ j,
-      ∑ i, P i j ≤ a), (∀ i j, 0 ≤ Q i j) → ∀ (hd_column_mass : ∀ j, ∑ i, Q i j ≤ b),
+      ∀ (hd_column_mass : 0 ≤ a), ∀ (hd_column_mass : 0 ≤ b), ∀ (hf_sinkhorn_mixing : ∀ i j, 0 ≤ P i j),
+      ∀ (hd_column_mass : ∀ j, ∑ i, P i j ≤ a), ∀ (hf_sinkhorn_mixing : ∀ i j, 0 ≤ Q i j),
+      ∀ (hd_column_mass : ∀ j, ∑ i, Q i j ≤ b),
       (∀ i j, 0 ≤ ∑ k, P i k * Q k j) ∧ ∀ j, ∑ i, ∑ k, P i k * Q k j ≤ a * b
 
 /-- Exponent reading of `column_substochastic_transport_identity` (coefficients generated from the engine). -/
@@ -236,9 +240,9 @@ def column_substochastic_transport_scaling : Prop :=
     Used by: the multi-stream residual's forward (the constraint require_le(gap, ONE): the writes summed over depth stay within the stream's scale).
     Read by (generated): primitives.hyper_residual.HyperResidual.rule_set.forward. -/
 def hyper_depth_bound_identity : Prop :=
-  (∀ (L : ℕ) (c α s : ℝ), ∀ (hr_at_least_one_term : 1 ≤ L), 1 / 2 ≤ α →
+  (∀ (L : ℕ) (c α s : ℝ), ∀ (hr_at_least_one_term : 1 ≤ L), ∀ (hd_exponent_regime : 1 / 2 ≤ α),
       (L : ℝ) * ((c * (L : ℝ) ^ (-α)) ^ 2 * s ^ 2) ≤ c ^ 2 * s ^ 2) ∧
-    ∀ (c α s M : ℝ), α < 1 / 2 → c * s ≠ 0 → ∃ L0 : ℕ, ∀ L : ℕ, L0 ≤ L →
+    ∀ (c α s M : ℝ), ∀ (hd_exponent_regime : α < 1 / 2), c * s ≠ 0 → ∃ L0 : ℕ, ∀ L : ℕ, L0 ≤ L →
       M < (L : ℝ) * ((c * (L : ℝ) ^ (-α)) ^ 2 * s ^ 2)
 
 /-- Exponent reading of `hyper_depth_bound_identity` (coefficients generated from the engine). -/
@@ -253,14 +257,14 @@ def hyper_depth_bound_scaling : Prop :=
 def hyper_depth_sum_coherent_identity : Prop :=
   (∀ (L n d : ℕ) (s : ℝ) (M : ℕ → Fin n → Fin n → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ)
       (X Y : ℕ → Fin n → Fin d → ℝ),
-      ∀ (hd_substochastic : ∀ l j k, 0 ≤ M l j k), ∀ (hd_substochastic : ∀ l k, ∑ j, M l j k ≤ 1),
+      ∀ (hf_sinkhorn_mixing : ∀ l j k, 0 ≤ M l j k), ∀ (hf_sinkhorn_mixing : ∀ l k, ∑ j, M l j k ≤ 1),
       ∀ (hd_stream_trajectory : Y 0 = X 0),
       ∀ (hd_stream_trajectory : ∀ l, X (l + 1) = Ops.hyperUpdate s (X l) (M l) (c l) (b l)),
       ∀ (hd_stream_trajectory : ∀ l, Y (l + 1) = Ops.hyperUpdate 0 (Y l) (M l) (c l) (b l)),
       ∑ k, ∑ r, (X L k r - Y L k r) ^ 2
         ≤ (n : ℝ) * L * s ^ 2 * ∑ l ∈ Finset.range L, (∑ k, c l k ^ 2) * ∑ r, b l r ^ 2) ∧
     ∀ (L n d : ℕ) (s : ℝ) (M : ℕ → Fin n → Fin n → ℝ) (b : Fin d → ℝ) (X Y : ℕ → Fin n → Fin d → ℝ),
-      ∀ (hf_unit_sinkhorn_columns : ∀ l k, ∑ j, M l j k = 1), ∀ (hd_stream_trajectory : Y 0 = X 0),
+      ∀ (hd_sharpness_example : ∀ l k, ∑ j, M l j k = 1), ∀ (hd_stream_trajectory : Y 0 = X 0),
       ∀ (hd_stream_trajectory : ∀ l, X (l + 1) = Ops.hyperUpdate s (X l) (M l) (fun _ => 1) b),
       ∀ (hd_stream_trajectory : ∀ l, Y (l + 1) = Ops.hyperUpdate 0 (Y l) (M l) (fun _ => 1) b),
       ∀ k r, X L k r - Y L k r = s * L * b r
