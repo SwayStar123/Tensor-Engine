@@ -245,7 +245,7 @@ class Param(Editable):
     ball: NormBall | None = None    # the columns' norm ball (`Graph.limit_columns`)
     # a traced module's base init ("const", "normal" or "rescaled": `init_law.base_law`); None: its primitive's `init`
     init_law: str | None = None
-    init_constant: float | None = None      # its entries' value under a traced "const" init (`constant_start`)
+    init_constant: float | None = None      # its entries' value under a traced "const" init (`Primitive.init`)
     tied: bool = False              # read by more than one op, or depth-tied
     depth_tied: bool = False        # shared by every layer of its stream's block (`Graph.tie_depth`)
     # the use its entries are drawn at (`base_std`): its first as built, kept through a reorder, a pruning (`reaching`,

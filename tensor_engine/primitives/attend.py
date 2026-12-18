@@ -16,7 +16,6 @@ from ..errors import DerivationError
 from ..exponents import Mono
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, extent, least, spread
-from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
                         Scale, averaged_product_delta, claim, common_part, init_under, trained_common)
 from . import softmax
@@ -75,11 +74,6 @@ class Attend(Primitive):
 
     def multiplicative_inputs(self, op):
         return ((1, 0),)
-
-    def overlap_carry(self, op, i):
-        # the counts its rules sum over: `softmax.VISIBLE`, `softmax.ATTENDING`, `SUMMED`
-        counts = (op.attrs["keys"], op.attrs["queries"], op.output.size - op.inputs[0].size)
-        return Carry(Role.WEIGHTS, counts=counts) if i == 0 else Carry(Role.VALUES)
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         from ..copies import bilinear_centered

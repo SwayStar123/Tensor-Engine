@@ -13,7 +13,6 @@ from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
 from ..graph import DENSE, Graph, Tensor
-from ..overlap import Carry, Role
 from ..defn import pointwise, term
 from ..defn.surface import Surface
 from ..defn import rules as exponents
@@ -59,14 +58,8 @@ class StopGradient(BaseValue, Primitive):
     def value_preserving_inputs(self, op):
         return (0,)                         # its input, detached
 
-    def channel_law(self, op, inner):
-        return inner()
-
     def held_coordinates(self, op, held):
         return held                         # each entry where it was
-
-    def overlap_carry(self, op, i):
-        return Carry(Role.SAME)
 
     def dependence(self, op):
         return Dependence()     # the identity

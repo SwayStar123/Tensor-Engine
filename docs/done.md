@@ -3129,3 +3129,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   a zero table divisor no longer preserves a hidden zero, a nonfinite multiplier no longer keeps masked −∞, sink
   softmax may underflow every ordinary weight, concatenated rows separate key from query joins, a negative-axis
   integer key pick consumes the key axis. Leftovers: todo O13.
+- **Hooks family I: initialisation and projection laws from the term (2026-12-18).** 39 allowlist entries gone; a
+  parameter's start, law and Gaussian projection read from its leaf (`default_start`, `laws.matrix` over the term).
+  Fixes: a [1, −1] scale table now gives NETSOR `Outside` instead of `Combine((1.0,))`; `vector_like` reads the resolved
+  parameter law; attainment requires a drawn start. Leftovers: todo O13.

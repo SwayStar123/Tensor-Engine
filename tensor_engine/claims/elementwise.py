@@ -647,8 +647,8 @@ ACT_LIPSCHITZ_CONSTANTS = (
 ACT_LIPSCHITZ = Claim(
     name="act_lipschitz",
     bounds=Bounds.UPPER,
-    used_by=("rules.delta (act: the change of the output is bounded by the change of the input); Act.netsor (the "
-             "Lipschitz constant L that min_width gives mlp_init_rate)"),
+    used_by=("rules.delta (act: the change of the output is bounded by the change of the input); "
+             "defn.queries.instruction (act: the Lipschitz constant L that min_width gives mlp_init_rate)"),
     statement=("The activations as executed are Lipschitz: |act(a) - act(b)| <= c |a - b| with c the constants "
                "`lipschitz_<activation>` (identity, `Ops.relu6`, `Ops.hardSigmoid`, `Ops.hardswish` "
                "(ATen's x min(max(x + 3, 0), 6) / 6 = x `Ops.hardSigmoid` x), `Ops.gelu`, `Ops.geluTanh`, "
@@ -704,7 +704,7 @@ ACT_RELU_CHANGE = Claim(
     name="act_relu_change",
     bounds=Bounds.EXACT,
     used_by=("rules.delta (act, relu: the output's change is the input's within constants, on a change relu does not "
-             "mask, `assumptions.RELU_CHANGE_UNMASKED`); Act.netsor (its Lipschitz constant)"),
+             "mask, `assumptions.RELU_CHANGE_UNMASKED`); defn.queries.instruction (its Lipschitz constant)"),
     statement=("ReLU as executed (`Ops.relu` = max(x, 0)). Pairing: relu(u) - relu(-u) = u, so Delta(x, d) - "
                "Delta(-x, -d) = d for all x, d, Delta(x, d) = relu(x + d) - relu(x); and |Delta(x, d)| <= |d| "
                "(1-Lipschitz). Hence d^2 <= 2 (Delta(x, d)^2 + Delta(-x, -d)^2) pointwise, and for every measure on "
@@ -752,8 +752,8 @@ ACT_SATURATING_CHANGE = Claim(
     name="act_saturating_change",
     bounds=Bounds.EXACT,
     used_by=("rules.delta (act, tanh and sigmoid: the output's change is the input's within constants, on a change "
-             "that keeps a share of its mass in a bounded range, `assumptions.ACT_CHANGE_IN_RANGE`); Act.netsor (their "
-             "Lipschitz constants)"),
+             "that keeps a share of its mass in a bounded range, `assumptions.ACT_CHANGE_IN_RANGE`); "
+             "defn.queries.instruction (their Lipschitz constants)"),
     statement=("tanh and sigmoid as executed (`Ops.tanhAct`, `Ops.sigmoid`). Their derivatives 1 - tanh^2 and "
                "sigma (1 - sigma) are at most 1 and 1/4 everywhere and, on |y| <= R, at least c(R) = 1 - tanh(R)^2 "
                "resp. sigma(R) (1 - sigma(R)), both positive for every R (the derivatives are even and decrease in "

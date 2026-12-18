@@ -181,7 +181,7 @@ def _port(i):
     return Transfer(r.Input(i), r.Change(i), lambda g: ((i, g),))
 
 
-def _broadcast_parameter(b):
+def broadcast_parameter(b):
     """Broadcast one entry, possibly from a same-scale crop or a fixed row table."""
     match b:
         case term.Param():
@@ -348,7 +348,7 @@ def _coordinate(t, visit):
                            summary(interpolate, 2), w)
         case "mul", (x, term.Param() as w) | (term.Param() as w, x) if set(w.labels) <= set(x.labels):
             return Reading(t, (visit(x),), lambda g, n, k, a: g.gain(a, n, dims(w)), summary(diagonal, 1), w)
-        case "add", (x, w) if set(w.labels) <= set(x.labels) and _broadcast_parameter(w):
+        case "add", (x, w) if set(w.labels) <= set(x.labels) and broadcast_parameter(w):
             return Reading(t, (visit(x),), program.shift(t, w), shift(), w)
         case "add", (x, (term.Const() | term.Buf()) as c):
             return Reading(t, (visit(x),), program.constant(t, c, t.fn), offset())

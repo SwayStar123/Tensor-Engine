@@ -18,7 +18,6 @@ from .base import (ALL, Sums, KEYS, PARAM, POSITION, SHIFTS, SUBGAUSSIAN, Depend
                    Primitive, Tail, equal, heavier, pairwise_contractions, param_along,
                    passes, rescaled, scaled_tail,
                    sign_symmetric_draw, stored_std, weight_std)
-from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 
 
@@ -118,23 +117,6 @@ class AddedParameter(Primitive):
                 if slot[0] in ("param", "attr") and len(outs) == 1:
                     to[slot[2]] = outs[0]                   # a bias_dims or out_dims slot
         return tuple(stored), to
-
-    def law(self, op, ins, sweep):
-        return None if _shifts(op, sweep) else ins[0]      # plus zero or an independent Gaussian vector
-
-    def netsor(self, op, ctx):
-        if not op.param.zero_init:
-            return Outside(f"bias {op.output.name!r}: {op.param.name!r} is randomly initialised")
-        return Identity()
-
-    def channel_law(self, op, inner):
-        """A zero-init bias is the identity at init."""
-        return inner() if op.param.zero_init and op.param.pretrained is None else None
-
-    def init(self, op, shape, scale, ctx):
-        """Zero, as in practice, unless the graph declares the bias randomly initialised (zero_init=False)."""
-        import torch
-        return torch.zeros(shape) if op.param.zero_init else super().init(op, shape, scale, ctx)
 
     limit_masked = True
 

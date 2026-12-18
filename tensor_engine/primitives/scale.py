@@ -7,7 +7,6 @@ from fractions import Fraction
 from ..errors import LimitRefusal
 from ..exponents import Mono
 from ..graph import Graph, Tensor
-from ..netsor import Combine, Outside
 from ..defn import rules as exponents
 from ..index_maps import position_map
 from ..defn import bounds, pointwise, term
@@ -92,11 +91,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # times (or over) fixed values
-
-    def netsor(self, op, ctx):
-        if op.factor is None:
-            return Outside(f"scale {op.output.name!r}: a factor the engine derives, with no stated width law")
-        return Combine((ctx.factor(op),))
 
     def carried(self, op):
         return op.inputs

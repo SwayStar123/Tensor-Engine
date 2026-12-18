@@ -74,8 +74,7 @@ from ..assumptions import (BATCH_COUPLED_STATISTICS, INJECTIVE_SELECTION, KEY_CO
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
-from ..netsor import Outside
-from ..overlap import Carry, Role
+from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, SUMMED, Dim
 from ..defn import alternating, bounds, contractions, memo, pointwise, term
 from ..defn.memo import term_for
@@ -804,12 +803,12 @@ class Primitive:
         return False if defn is None else scalar(op, defn, None, None, (), "exact").rms
 
     def overlap_carry(self, op: Op, i: int) -> Carry | None:
-        """How the output carries input i's values and positions exactly, for P36's overlap read (`overlap.Role`);
-        None (the default): undeclared, so no overlap is read through the op.
-        Top: no overlap is read through the op; a plain sum term without a multiplier carries `Role.SUM`."""
-        from ..defn.structure import plain_sum
+        """How the output carries input i's values and positions exactly, for P36's overlap read (`overlap.Role`),
+        derived from the Defn term (`defn.queries.carries`). Top (None): no overlap is read through the op."""
+        from ..defn.queries import carries
         defn = term_for(self, op)
-        return Carry(Role.SUM) if defn is not None and not op.has_factor and plain_sum(defn.out) else None
+        result = None if defn is None else carries(op, defn.out)
+        return None if result is None else result[i]
 
     def averaging(self, op: Op, i: int) -> Averaging | None:
         """How input i enters the output when the op weights and sums it over positions (None: it does not).
@@ -1004,8 +1003,7 @@ class Primitive:
     # its "factor" attr multiplies its whole output (a constant can fuse in)
     output_factor: bool = False     # Top: the frontend adds a scale op; `rescaling` refuses an unmodelled multiplier
     unit_constant: bool                     # unit scaling divides its output by its predicted init RMS
-    # its parameter, unless zero-initialised, starts with equal entries (a gain's ones), not a random draw (`copies`)
-    constant_param: bool = False    # Probed: `soundness.check_constant_param`
+    initial: term.Start                     # pre-binding declaration for AbsInt's default draw table
     # its output is a bilinear score of two activations (degree one in each, no parameter of its own), e.g. attention's
     # q . k: what a score clip bounds (`score_clip.ScoreClip`, QK-Clip)
     bilinear_score: bool = False    # Top: no score clip is applied or reported for the op
@@ -1377,11 +1375,21 @@ class Primitive:
         at every position) or None (not known: a position mixture, a fixed-size input's norm). Default: a scalar
         function at every place (`scalar_function`) of Gaussian inputs is steady (of steady ones its mean square depends
         on their law at each position); a gather (`dependence.Gather`: its entries copied, at most rearranged) has the
-        law its inputs share, if they are parts of one tensor (read the same sources). Read by `scalar_maps`."""
+        law its inputs share, if they are parts of one tensor (read the same sources). A projection, shift or radial
+        term reads its Defn (`defn.laws.matrix`, `defn.queries.shift_limit`, `defn.queries.limit`). Read by
+        `scalar_maps`."""
         from .dependence import Gather              # cycle: dependence's rules read base's
         from ..defn import laws, queries
-        if (defn := term_for(self, op)) is not None and (r := laws.radial(defn.out)):
-            return queries.limit(r, op, ins)
+        if (defn := term_for(self, op)) is not None:
+            y = defn.out
+            if projection := laws.matrix(op, y):
+                return projection.limit(op, ins[0], sweep.out)
+            if (shift := queries.shift(y)) is not None:
+                return queries.shift_limit(shift, op, ins[0], sweep.out)
+            if r := laws.radial(y):
+                return queries.limit(r, op, ins)
+            if queries.padded(y):
+                return None
         if self.scalar_function(op) is not None:
             return "steady" if all(law == "gaussian" for law in ins) else None
         parts = {frozenset(sweep.out.lineage[t.name]) for t in op.inputs}
@@ -1904,12 +1912,24 @@ class Primitive:
             raise NotImplementedError(self.kind)
         return laws.predict(defn.out, op, xs, ctx)
 
+    def constant_param(self, op: Op) -> bool:
+        """Whether the stored entries start equal, including an explicit traced constant."""
+        return parameter_law(op) in ("zero", "const")
+
     def init(self, op: Op, shape: list[int], scale: float, ctx):
-        """The stored parameter at init, ``scale`` being its rule's init scale: `draw`n at the base std (1 for unit
-        scaling, else the op's base gain) x scale; a traced constant starts as that constant (`constant_start`)."""
-        if op.param.init_law == "const":
-            return constant_start(op, shape, scale, ctx)
-        return draw(op, shape, base_std(op, ctx) * scale, ctx)
+        """Draw at the declared use, unless zero or constant. A traced law replaces the base-depth convention."""
+        import torch
+        law = parameter_law(op, synthetic=True)
+        if law == "zero":
+            return torch.zeros(shape)
+        first = op.param.init_use or op
+        start = default_start(first)
+        if start is term.Start.INVERSE_DEPTH and op.param.init_law is None:
+            scale *= 1 / ctx.base_residuals(first)
+        if law == "const":
+            return torch.ones(shape) * (scale * start_value(first, ctx))
+        std = base_std(first, ctx) if start is term.Start.DRAW else start_value(first, ctx)
+        return draw(first, shape, std * scale, ctx)
 
     def base_gain(self, op: Op, ctx) -> float:
         """The base constant that makes the output O(1) for O(1) weights (e.g. a CLT 1/sqrt(base fan-in)): the base
@@ -1998,9 +2018,9 @@ class Primitive:
 
     # ----- the NETSOR view (`netsor`, `min_width`) ----------------------------------------------------------------
     def netsor(self, op: Op, ctx):
-        """The op at init as a `netsor` instruction (``ctx``: the execution context at the shape), or `netsor.Outside`
-        with the reason it is none (the default: only the ops a width theorem is stated for override it)."""
-        return Outside(f"{self.kind} {op.output.name!r}: not a NETSOR instruction at init")
+        """The term's width-theorem instruction, or an explicit refusal."""
+        from ..defn.queries import instruction
+        return instruction(term_for(self, op), op, ctx)
 
     # ----- the torch frontend (`frontend.trace`) -----------------------------------------------------------------
     # the torch function a model calls for it, bound to its builder (`defn.surface`)
@@ -2906,27 +2926,43 @@ def conditional_mean(t: Tensor, *given: Tensor) -> Fraction | None:
     return rule.conditional_mean(t.producer, given) if rule is not None else None
 
 
-def sign_symmetric_draw(op: Op) -> bool:
-    """Whether op's parameter is a zero-mean random draw at init, so flipping its sign is a symmetry of its law: not
-    zero, constant or pretrained, and either a traced base read zero-mean ("normal": `init_law.base_law`, redrawn by
-    `Traced.init_`) or, with no traced law, the primitive's own `draw` (every engine law is sign symmetric) rather than
-    its `constant_start` (``constant_param``)."""
+@memo.dependent
+def default_start(op: Op) -> term.Start:
+    """The parameter leaf's default. Check the pre-binding declaration used by the per-kind obligations."""
     from . import of
+    primitive = of(op)
+    definition = term_for(primitive, op)
+    starts = {w.start for w in term.walk(definition.out) if isinstance(w, term.Param)}
+    if starts != {getattr(primitive, "initial", term.Start.DRAW)}:
+        raise ValueError(f"{op.output.name}: inconsistent parameter initialisation {starts}")
+    return next(iter(starts))
+
+
+def parameter_law(op: Op, *, synthetic=False) -> str:
+    """Stored law shared by every use. GraphModel synthesises placeholders instead of loading external state."""
     p = op.param
-    return (p.pretrained is None and not p.zero_init
-            and (p.init_law == "normal" if p.init_law is not None else not of(op).constant_param))
+    if not synthetic and p.pretrained is not None:
+        return "pretrained"
+    if p.zero_init:
+        return "zero"
+    if p.init_law is not None and not (synthetic and p.init_law == "rescaled"):
+        return p.init_law
+    return "normal" if default_start(p.init_use or op) is term.Start.DRAW else "const"
+
+
+def sign_symmetric_draw(op: Op) -> bool:
+    """The stored parameter is redrawn from the engine's zero-mean law (each InitLaw is sign symmetric)."""
+    return parameter_law(op) == "normal"
 
 
 def unknown_value(op: Op) -> str | None:
-    """What leaves the value of ``op``'s parameter unknown at init (its sign, its mean): a random draw, a traced init
-    law, a pretrained value; None: known (zero, constant, or a constant parameter's ones)."""
-    from . import of
-    p = op.param
-    if p.pretrained is not None:
-        return "pretrained value"
-    if p.zero_init or p.init_law == "const" or (p.init_law is None and of(op).constant_param):
+    """What leaves a stored parameter's value unknown at init."""
+    law = parameter_law(op)
+    if law in ("zero", "const"):
         return None
-    return "random draw" if sign_symmetric_draw(op) else f"{p.init_law} init"
+    if law == "pretrained":
+        return "pretrained value"
+    return "random draw" if law == "normal" else f"{law} init"
 
 
 def refuse_unknown_gain(op: Op) -> None:
@@ -2947,16 +2983,8 @@ def start_value(op: Op, ctx) -> float:
     return 1.0 if ctx.unit else ctx.base_std.get(p.name, 1.0)
 
 
-def constant_start(op: Op, shape, scale, ctx):
-    """A constant-param primitive's start: ones times ``scale`` times its `start_value`, or, under a traced "normal"
-    law, `draw`n at that RMS."""
-    import torch
-    scale *= start_value(op, ctx)
-    return draw(op, shape, scale, ctx) if op.param.init_law == "normal" else torch.ones(shape) * scale
-
-
 def unit_start(op: Op) -> bool:
-    """Whether a constant-param op's parameter starts at RMS 1 per unit of its base constant (`constant_start`), as it
+    """Whether a constant-param op's parameter starts at RMS 1 per unit of its base constant (`Primitive.init`), as it
     multiplies: not zero, pretrained, a kept module's ("rescaled") or read through a parameter map."""
     p = op.param
     return (not p.zero_init and p.pretrained is None and p.init_law != "rescaled"
@@ -3124,8 +3152,7 @@ def _draws(op: Op) -> frozenset:
     from . import of
     primitive, p = of(op), op.param
     own = set()
-    if p is not None and p.pretrained is None and not p.zero_init and p.init_law != "const" \
-            and (p.init_law is not None or not primitive.constant_param):
+    if p is not None and parameter_law(op) not in ("zero", "const", "pretrained"):
         own.add(("param", p.name))
     if primitive.noise_channel(op) is not None:
         own.add(("noise", op.output.name))
