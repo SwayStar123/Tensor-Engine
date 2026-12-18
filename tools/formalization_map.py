@@ -1635,6 +1635,25 @@ def total_claims(statements) -> frozenset[str]:
 
 # A claim hypothesis maps by its binder's prefix: `hp_<key>` a premise the claim declares (`tag_key`), else a tag below.
 DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, not a premise
+    "batch_index": "b indexes a member of the batch in the conclusion",
+    "batch_map": "σ assigns each expanded example to an index of the original batch",
+    "expanded_batch": "the expanded batch includes at least as many slots as the batch it expands",
+    "gram_eigendecomposition": "V and d name an orthonormal eigenbasis and its eigenvalues for the oriented Gram matrix",
+    "gram_system": "a denotes any solution of the normal equations for the Z-dot coefficients",
+    "larger_width": "the monotonicity comparison is with a width at least as large as the reference width",
+    "layer_index": "l indexes a layer or stream boundary in the stated residual stack",
+    "moment_index": "the program has moments indexed from 0 through its length",
+    "moment_order": "the even moment and its root are indexed by a positive order 2r",
+    "multiplicity": "mult counts the nonzero copies of each example",
+    "other_site": "the unchanged columns are those other than the rewritten site",
+    "positive_tolerance": "convergence in probability or complete convergence tests every positive tolerance",
+    "program_index": "an instruction index is below the program length",
+    "rewrite_site": "the rescaled column is the one at the rewritten site",
+    "step_index": "the step lies within the stated training horizon",
+    "submatrix_dimensions": "the certified top-left block fits inside the ambient square matrix",
+    "tall_matrix": "the tall case uses the Gram matrix of the transpose",
+    "transposed_use": "k denotes a transpose instruction in the sandwich statement",
+    "wide_matrix": "the wide or square case uses the untransposed Gram matrix",
     "probability_space": "the terms are random variables on a probability space",
     "second_moment_average": "v is defined as the average second moment of the terms",
     "off_diagonal_average": "c is defined as the average off-diagonal product of the terms",
@@ -1645,10 +1664,18 @@ DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, 
     "weights_sum_to_one": "the weights are a convex combination's (a softmax's), so they sum to one",
 }
 REGULARITY_TAGS = {         # `hr_<key>`: key -> why every executed op meets it
+    "measurable": "executed operations on finite floating-point tensors are measurable, as are their compositions",
     "memlp_two": "executed tensors are finite floats, so every term has a finite second moment",
     "at_least_one_term": "every traced count is at least 1",
 }
 FACT_TAGS = {               # `hf_<key>`: key -> the function deciding it (`module.function`)
+    "activation_lipschitz": "primitives.act.Act.netsor",
+    "homogeneous_activation": "min_width._analyse",
+    "mse_window": "min_width._Chain._width",
+    "rank_band_steps": "step_constants.muon_rank_cap_range",
+    "residual_input_lipschitz": "min_width._used_once",
+    "rms_window": "min_width._UsedOnce.width",
+    "token_tail_parameter": "backward_scale._per_token",
     "correlation_at_most_second_moment": "rules._effective_count",     # refuses K_eff < 1, i.e. c > v
 }
 DATA_TYPES = {              # a bundle's type head -> why it restricts nothing about the engine's inputs
