@@ -147,7 +147,7 @@ RECORDS = {
         "certificates", "certification", "unsettled", "row_steps", "proof_forms_capped", "reach", "exchanges",
         "exchange_certificates", "uncertified_exchanges", "carried_reads", "met", "deduplicated",
         "conventions", "eps_unsettled", "face_readings", "refusal_only_attainment", "refuted_premises",
-        "op_stated",        # premises stated at each use (`stated_at`): what a rule rests on, not what it executes
+        "op_stated",
         "row_regimes",      # the regimes each row's rule logged, which `_premises_by_rule` places premises on
         "contract"},     # read by parameterize into each `Rule.contract`, which the consumers execute
 }
