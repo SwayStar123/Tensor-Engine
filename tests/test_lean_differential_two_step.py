@@ -42,8 +42,13 @@ def showInstr : Instr → String
   | .inv i => s!"inv {{i}}"
   | .sqrt i => s!"sqrt {{i}}"
   | .exp i => s!"exp {{i}}"
+  | .log1p i => s!"log1p {{i}}"
   | .tanh i => s!"tanh {{i}}"
   | .erf i => s!"erf {{i}}"
+  | .sin i => s!"sin {{i}}"
+  | .softplus i => s!"softplus {{i}}"
+  | .abs i => s!"abs {{i}}"
+  | .sign i => s!"sign {{i}}"
 
 def showSplit (sp : Split) : String :=
   "; ".intercalate (sp.pre.map showInstr) ++ " | " ++ toString sp.preOuts ++ " | " ++
