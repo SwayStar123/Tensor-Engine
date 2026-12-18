@@ -127,6 +127,12 @@ def _ix(e, label) -> str | None:
     return None
 
 
+def boundary(axis, fraction):
+    """Fixed extents use the executed rounded boundary; growing axes retain their limiting fraction."""
+    n = axis.dim.extent if axis.dim is not None else None
+    return Fraction(round(n * fraction), n) if n else Fraction(fraction)
+
+
 def _wire(op, defn, query, tiles, values):
     labels: dict[term.Label, int] = {}
     nodes = term.walk(defn.out)
@@ -149,8 +155,7 @@ def _wire(op, defn, query, tiles, values):
         if isinstance(e, tuple) and len(e) == 3:
             fn, a, b = e
             if fn == "round" and a in labels:
-                n = a.dim.extent if a.dim is not None else None
-                q = Fraction(round(n * b), n) if n else Fraction(b)
+                q = boundary(a, b)
                 return f"r {labels[a]} {q.numerator} {q.denominator}"
             if fn in ("add", "mul", "floordiv"):
                 symbol = {"add": "+", "mul": "*", "floordiv": "/"}[fn]
@@ -409,8 +414,8 @@ def _crop(op):
     if (not isinstance(x, term.Input) or dst.sort != term.FEATURE or dst.dim is None
             or out.labels != tuple(dst if l == src else l for l in x.labels)):
         return None
-    if (part := interval(ix)) is not None:
-        return (op.inputs[0], x.labels.index(src), dst.dim), src, part
+    if (part := interval(ix)) is not None and all(isinstance(v, (int, Fraction)) for v in part):
+        return (op.inputs[0], x.labels.index(src), dst.dim), src, tuple(map(Fraction, part))
     return None
 
 
@@ -420,7 +425,7 @@ def interval(ix):
         return None
     match ix.lo, ix.hi:
         case ("mul", -1, ("round", i, a)), ("add", ("round", j, b), ("mul", -1, k)) if ix.axis == i == j == k:
-            return Fraction(a), Fraction(b)
+            return a, b
     return None
 
 

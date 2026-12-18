@@ -78,7 +78,8 @@ def values(defn):
         if path is None:
             return ()
         source, steps = path
-        return (source.index,) if not {"offset", "bc"}.intersection(steps) else ()
+        aliases = {"start", "replace", "unit", "radix", "identity", "stop"}
+        return (source.index,) if all(s in aliases for s in steps) else ()
     view = image(defn)
     return () if view is None else view.values()
 

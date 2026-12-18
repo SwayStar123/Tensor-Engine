@@ -70,7 +70,7 @@ def _movement(op, defn):
             if isinstance(ix, term.Bc):
                 emit(ix.axis, "b")
             elif isinstance(ix, term.Aff) and (cut := reads.interval(ix)) is not None:
-                lo, hi = cut
+                lo, hi = (reads.boundary(ix.axis, v) for v in cut)
                 emit(ix.window, f"c {k} {lo.numerator} {lo.denominator} {hi.numerator} {hi.denominator}")
             elif isinstance(ix, term.Gat) and isinstance(ix.ids, int) and ix.axis.dim is not None:
                 dropped.append(len(program))

@@ -245,15 +245,15 @@ def test_digit_images_match_executed_crops_and_negative_picks():
     from tensor_engine.primitives import of
 
     g = Graph()
-    d = g.dim("d", base_size=4)
+    d = g.dim("d", base_size=5)
     x = g.input("x", d, encoding="dense")
     x.layout = ("batch", 2, 3, d)
-    tail = g.slice(x, (g.dim("half", base_size=2),), "tail", select={0: (Fraction(1, 2), 1)})
+    tail = g.slice(x, (g.dim("rest", base_size=3),), "tail", select={0: (Fraction(1, 2), 1)})
     pair = g.input("pair", (d, d), encoding="dense")
     last = g.slice(pair, (d,), "last")
     last.producer.attrs["physical_index"] = (-1, -1)
 
-    for t, shape in ((tail, (1, 2, 3, 4)), (last, (1, 2, 4, 4))):
+    for t, shape in ((tail, (1, 2, 3, 5)), (last, (1, 2, 5, 5))):
         op = t.producer
         source, = op.inputs
         coords = torch.arange(d.extent).expand(shape)
