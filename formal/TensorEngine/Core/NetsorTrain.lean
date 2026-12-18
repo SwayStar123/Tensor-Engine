@@ -86,18 +86,20 @@ def Prog.biasSteps {t : Nat} (ls : Fin t → Term) : List Term := match p.rbias 
   | some q => List.ofFn fun s => .mul (.c (p.params.idxOf q)) (.mul (rate2 (p.params.idxOf q)) (ls s))
   | none => []
 
-/-- The loss's input at step `t`: κ y_t (`Prog.yv`) plus the readout bias's steps so far. -/
+/-- The readout's moments y_r at step `t`, `ls s` the loss's input at each earlier step `s`: (1/n) Σ u_{t,r} x̃_t, u_t
+    the rows after `t` steps. -/
+def Prog.yAt (t : Nat) (ls : Fin t → Term) : Term :=
+  addAll (.momR (p.yS d T t)) (List.ofFn fun s : Fin t =>
+    .mul (rate2 p.scale) (.mul (.loss (ls s)) (.mom (p.xS d T t s))))
+
+/-- The loss's input at step `t`: κ y_t (`Prog.yAt`) plus the readout bias's steps so far. -/
 def Prog.logit (t : Nat) : Term :=
-  let y := addAll (.momR (p.yS d T t)) (List.ofFn fun s : Fin t =>
-    .mul (rate2 p.scale) (.mul (.loss (Prog.logit s)) (.mom (p.xS d T t s))))
-  addAll (.mul (.c p.scale) y) (p.biasSteps fun s : Fin t => .loss (Prog.logit s))
+  addAll (.mul (.c p.scale) (p.yAt d T t fun s => Prog.logit s)) (p.biasSteps fun s : Fin t => .loss (Prog.logit s))
 termination_by t
 decreasing_by all_goals exact s.2
 
-/-- The readout's moments y_r at step `t`: (1/n) Σ u_{t,r} x̃_t, u_t the rows after `t` steps. -/
-def Prog.yv (t : Nat) : Term :=
-  addAll (.momR (p.yS d T t)) (List.ofFn fun s : Fin t =>
-    .mul (rate2 p.scale) (.mul (.loss (p.logit d T s)) (.mom (p.xS d T t s))))
+/-- The readout's moments at step `t`. -/
+def Prog.yv (t : Nat) : Term := p.yAt d T t fun s => p.logit d T s
 
 /-- A compiled row at step `t`: the init tape's at `t = 0`, then each G-var, initial vector and seed plus the earlier
     steps' changes. -/

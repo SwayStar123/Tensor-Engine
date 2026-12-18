@@ -299,10 +299,12 @@ theorem gaugeAt_ok (c : Cert) (g : GOp) (q : String) {a : Rat} (h : gauge c g q 
   rfl
 
 
-/-- A bias of the readout's output (its term adds a parameter leaf to it) with a zero init law: the readout's own bias,
+/-- A bias of the readout's output (its term adds a parameter leaf to it, `Valued.addsLeaf`) with a zero init law and
+    no factor: the readout's own bias,
     which `compile` leaves out of the forward rows and, where the loss reads it, records as `p.rbias`. -/
-def ZeroBias (p : Prog) (g g₀ : GOp) : Prop :=
-  (termOf g).any Valued.addsLeaf = true ∧ g.ins = [g₀.out] ∧ Protocol.str g.fields "law" "-" = "zero" ∧
+def ZeroBias (c : Cert) (p : Prog) (D : String) (g g₀ : GOp) : Prop :=
+  (termOf g).any (fun t => Valued.addsLeaf t (axOf c g D t)) = true ∧ g.ins = [g₀.out] ∧
+    Protocol.str g.fields "law" "-" = "zero" ∧ g.factor = none ∧
     (g.loss = true → ∃ q, g.param = some q ∧ p.rbias = some q)
 
 /-- Op `g` is a plain forward op: no stream, mapped, split or unit op and no stopped gradient. -/

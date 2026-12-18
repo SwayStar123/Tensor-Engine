@@ -72,10 +72,9 @@ def noZero : Nat → Bool := fun _ => false
 /-- The readout bias's draw blocks (`Prog.rbias`): one per readout coordinate, none without a bias. -/
 def Prog.biasRows (p : Prog) (d : Nat) : Nat := if p.rbias.isSome then d else 0
 
-/-- The tape with zero mask `z` and `d` readout coordinates: initial vectors (the program's, then the readout's rows), the
-    forward instructions, one moment per readout coordinate, the backward instructions. Its matrices: the square ones, one
-    per initial vector, the moments' one, then the readout bias's blocks, which no stage reads (the network reads them,
-    `Prog.biasAt`). -/
+/-- The tape with zero mask `z` and `d` readout coordinates: initial vectors (the program's, then the readout's rows),
+    the forward instructions, one moment per readout coordinate, the backward instructions. Its last matrices are the
+    readout bias's blocks, which no stage reads (`Prog.biasAt`). -/
 def Prog.tape (p : Prog) (z : Nat → Bool) (d : Nat) : Tape :=
   let V := p.vecs.length + d
   let gvar := fun (i : Instr) =>

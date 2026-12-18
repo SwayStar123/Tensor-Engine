@@ -486,11 +486,13 @@ def weights (t : Valued) : Option (Array Int) :=
     readout V = n^(-1/2) v, v ~ N(0, 1/n), entries n^-1 (`docs/papers/tp4.md`, 1-hidden-layer μP). -/
 def readoutGauge : Rat := -1
 
-/-- Term `t` is evaluable and its one input plus a parameter leaf (a bias), the root an `add` of the two over the
-    input's labels. -/
-def Valued.addsLeaf (t : Valued) : Bool :=
-  let input := fun a => (match t.nd a with | .input 0 _ => true | _ => false) && t.labelsOf a == t.labelsOf t.term.root
-  let leaf := fun a => match t.nd a, t.val a with | .leaf _, .param => true | _, _ => false
+/-- Term `t` (label roles `ax`) is evaluable, its root an `add` of its one input and a parameter leaf (a bias) over one
+    fixed label the leaf has (one bias per readout coordinate), the input over the root's labels. -/
+def Valued.addsLeaf (t : Valued) (ax : Nat → Option Ax) : Bool :=
+  let ls := t.labelsOf t.term.root
+  let input := fun a => (match t.nd a with | .input 0 _ => true | _ => false) && t.labelsOf a == ls
+  let leaf := fun a => (match t.nd a, t.val a with | .leaf _, .param => true | _, _ => false) &&
+    (oneOf ax .fixed ls).any (t.labelsOf a).contains
   t.evaluable && match t.nd t.term.root with
   | .co _ "add" [a, b] => input a && leaf b || input b && leaf a
   | _ => false
@@ -516,9 +518,10 @@ def fwdOp (c : Cert) (D : String) (f : Fwd) : GOp × Nat → m Fwd
     if g.sends.any (!·) then throw s!"{g.out}: a stopped gradient"
     if g.ins.any fun u => produced c u && !(c.ops.take j).any (·.out == u) then throw s!"{g.out}: reads a later op"
     if f.readout.any (g.ins.contains ·.2.1) then
-      if !(termOf g).any Valued.addsLeaf || f.readout.any (g.ins != [·.2.1]) then
+      if !(termOf g).any (fun t => Valued.addsLeaf t (axOf c g D t)) || f.readout.any (g.ins != [·.2.1]) then
         throw s!"{g.out}: an op after the readout"
       if Protocol.str g.fields "law" "-" != "zero" then throw s!"{g.out}: a drawn readout bias"
+      if g.factor.isSome then throw s!"{g.out}: a readout bias with a factor"
       if g.loss then
         let some q := g.param | throw s!"{g.out}: a readout bias without a parameter"
         let _ ← E.const q

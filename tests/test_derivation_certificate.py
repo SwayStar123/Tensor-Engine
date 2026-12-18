@@ -1635,3 +1635,20 @@ def test_the_training_check_trains_the_readout_bias():
     reply = core.ask("witness\n" + emitted.text).split("\n")
     assert "compiles true" in reply, reply
     assert all(line.endswith(" true") for line in reply if line), reply
+
+
+@pytest.mark.parametrize("out, edit, why", [
+    # a scalar bias broadcast over the logits: under cross-entropy it never moves, one bias per logit would
+    ("b_out", lambda line: line.replace("leaf%201%202%20co", "leaf%200%20co"), "b_out: an op after the readout"),
+    ("b_out", lambda line: line.replace(" factor=_ ", " factor=1 "), "b_out: a readout bias with a factor"),
+    ("W_out", lambda line: line.replace(" loss=0 ", " loss=1 "), "several loss inputs"),
+])
+def test_compile_refuses_a_readout_bias_it_cannot_train(out, edit, why):
+    """`compile` trains a readout bias only with one entry per logit, no factor, and the loss reading the bias alone
+    (`lossLaw`: one loss input, so never two biases)."""
+    _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
+    lines = [edit(line) if line.startswith("op ") and f" out={out} " in line else line
+             for line in emitted.text.split("\n")]
+    assert lines != emitted.text.split("\n")
+    reply = core.ask("witness\n" + "\n".join(lines)).split("\n")
+    assert f"compiles false: {why}" in reply, reply

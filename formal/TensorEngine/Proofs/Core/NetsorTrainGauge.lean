@@ -39,8 +39,8 @@ structure Prog.Gauge (p : Prog) (μ : Model) (κ' η' t : ℕ → ℝ) (tro : �
   input : ∀ (k : ℕ) (i : Instr), p.instrs[k]? = some i → i.input.Inv μ.κ κ' (fun x => t (p.mats.length + x)) tro
   readout : p.readout.Inv μ.κ κ' (fun x => t (p.mats.length + x)) tro
   rows : ∀ r ∈ p.rows, r.expr.Inv μ.κ κ' (fun x => t (p.mats.length + x)) tro
-  bias : ∀ m, p.mats.length + p.vecs.length + μ.dOut < m →
-    κ' p.biasK * t m = μ.κ p.biasK ∧ η' p.biasK = t m ^ 2 * μ.η p.biasK
+  bias : ∀ q, p.rbias = some q → ∀ r < μ.dOut, κ' (p.params.idxOf q) * t (p.biasBlk μ r) = μ.κ (p.params.idxOf q) ∧
+    η' (p.params.idxOf q) = t (p.biasBlk μ r) ^ 2 * μ.η (p.params.idxOf q)
 
 /-- The draw factor of matrix `m`, column `m - mats`, the `d` readout rows (and moment block) or the readout bias's
     blocks, from one factor per base constant. -/
@@ -50,7 +50,9 @@ def Prog.factor (p : Prog) (d : ℕ) (τ : ℕ → ℝ) (m : ℕ) : ℝ :=
   | none =>
     match p.vecs[m - p.mats.length]? with
     | some q => τ (p.params.idxOf q)
-    | none => if p.mats.length + p.vecs.length + d < m then τ p.biasK else τ p.scale
+    | none => match p.rbias with
+      | some q => if p.mats.length + p.vecs.length + d < m then τ (p.params.idxOf q) else τ p.scale
+      | none => τ p.scale
 
 variable {d : ℕ}
 
@@ -63,17 +65,23 @@ theorem Prog.factor_vec {p : Prog} {τ : ℕ → ℝ} {i : ℕ} {q : String} (h 
   simp [Prog.factor, h]
 
 theorem Prog.factor_tail {p : Prog} {τ : ℕ → ℝ} {m : ℕ} (hm : p.mats.length + p.vecs.length ≤ m) :
-    p.factor d τ m = if p.mats.length + p.vecs.length + d < m then τ p.biasK else τ p.scale := by
+    p.factor d τ m = match p.rbias with
+      | some q => if p.mats.length + p.vecs.length + d < m then τ (p.params.idxOf q) else τ p.scale
+      | none => τ p.scale := by
   have h : p.vecs.length ≤ m - p.mats.length := by omega
   simp [Prog.factor, List.getElem?_eq_none (show p.mats.length ≤ m by omega), List.getElem?_eq_none h]
 
 theorem Prog.factor_ro {p : Prog} {τ : ℕ → ℝ} {r : ℕ} (hr : r < d) :
     p.factor d τ (p.mats.length + p.vecs.length + r) = τ p.scale := by
-  rw [Prog.factor_tail (by omega), if_neg (by omega)]
+  rw [Prog.factor_tail (by omega)]
+  split
+  · exact if_neg (by omega)
+  · rfl
 
-theorem Prog.factor_bias {p : Prog} {τ : ℕ → ℝ} {m : ℕ} (hm : p.mats.length + p.vecs.length + d < m) :
-    p.factor d τ m = τ p.biasK := by
-  rw [Prog.factor_tail (by omega), if_pos hm]
+theorem Prog.factor_bias {p : Prog} {τ : ℕ → ℝ} {m : ℕ} {q : String} (hq : p.rbias = some q)
+    (hm : p.mats.length + p.vecs.length + d < m) : p.factor d τ m = τ (p.params.idxOf q) := by
+  rw [Prog.factor_tail (by omega), hq]
+  exact if_pos hm
 
 theorem Prog.vecGrad_idx {p : Prog} {j k : ℕ} {g : Expr} (h : p.vecGrad j = some (k, g)) :
     ∃ q, p.vecs[j]? = some q ∧ k = p.params.idxOf q := by
@@ -110,8 +118,10 @@ theorem compile_gauge {c : Cert} {p : Prog} (hc : compile c = .ok p) (hpl : p.pl
   input k i hk := ((compile_shaped hc hpl).instrs k i hk).2.inv τ hκ
   readout := (compile_shaped hc hpl).readout.inv τ hκ
   rows r hr := ((compile_shaped hc hpl).rows r hr).inv τ hκ
-  bias _ hm := by
-    rw [Prog.factor_bias hm]
+  bias _ hq r _ := by
+    rw [Prog.factor_bias hq (show p.mats.length + p.vecs.length + μ.dOut < p.biasBlk μ r by
+      unfold Prog.biasBlk
+      omega)]
     exact ⟨hκ _, hη _⟩
 
 
@@ -253,12 +263,13 @@ omit hG in
 /-- The readout bias is invariant. -/
 theorem Prog.biasAt_gauge (r : Fin μ.dOut) : p.biasAt μ' (scaleDraw t W) r = p.biasAt μ W r := by
   unfold Prog.biasAt
+  rcases hq : p.rbias with _ | q
+  · rfl
+  dsimp only
   by_cases h : p.biasBlk μ r < p.matrices μ
   · have h' : p.biasBlk μ' r < p.matrices μ' := h
     rw [dif_pos h', dif_pos h]
-    have hb := (hg.bias _ (show p.mats.length + p.vecs.length + μ.dOut < p.biasBlk μ r by
-      unfold Prog.biasBlk
-      omega)).1
+    have hb := (hg.bias q hq r r.2).1
     simp only [scaleDraw, ← Finset.mul_sum, Model.rescale_κ]
     rw [← mul_assoc]
     exact congrArg (fun a => a * (∑ i, ∑ j, W (⟨p.biasBlk μ r, h⟩, i, j)) / (n * n)) hb
@@ -341,8 +352,17 @@ theorem Prog.delta_gauge (x : Idx (p.matrices μ) n) :
         rw [dite_eq_right h3', dite_eq_right h3]
         by_cases h4 : p.mats.length + p.vecs.length + μ.dOut < x.1.val
         · have h4' : p.mats.length + p.vecs.length + (μ.rescale κ' η').dOut < x.1.val := h4
-          rw [dite_eq_left h4', dite_eq_left h4, hl]
-          obtain ⟨hκ, hη⟩ := hg.bias _ h4
+          rw [dite_eq_left h4', dite_eq_left h4]
+          rcases hq : p.rbias with _ | q
+          · simp
+          dsimp only
+          rw [hl]
+          have hx := x.1.2
+          simp only [Prog.matrices, Prog.biasRows, hq, Option.isSome_some, ite_true] at hx
+          obtain ⟨hκ, hη⟩ := hg.bias q hq (x.1.val - (p.mats.length + p.vecs.length + μ.dOut) - 1) (by omega)
+          rw [show p.biasBlk μ (x.1.val - (p.mats.length + p.vecs.length + μ.dOut) - 1) = x.1.val by
+            unfold Prog.biasBlk
+            omega] at hκ hη
           dsimp only [Model.rescale]
           rw [hη, ← hκ]
           ring
@@ -377,7 +397,8 @@ theorem Prog.sgd_gauge (s : ℕ) :
     p.sgd z (μ.rescale κ' η') (scaleDraw (p.factor μ.dOut τ) W) s = scaleDraw (p.factor μ.dOut τ) (p.sgd z μ W s) :=
   Prog.iterate_gauge (compile_good hc hpl) (compile_gauge hc hpl τ hκ hη) W s
 
-/-- Every plain compiled program's (no norm) value, forward and gradient, is unchanged at every iterate. -/
+/-- Every plain compiled program's (no norm) rows read at the base model, forward and gradient, are unchanged at every
+    iterate (the network's, `Prog.model`, where the readout bias is zero, as at `s = 0`). -/
 theorem Prog.sgd_val (s : ℕ) (name : String) (bw : Bool) (i : Fin n) :
     p.val z (μ.rescale κ' η') (p.sgd z (μ.rescale κ' η') (scaleDraw (p.factor μ.dOut τ) W) s) name bw i =
       p.val z μ (p.sgd z μ W s) name bw i := by

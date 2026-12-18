@@ -114,7 +114,7 @@ theorem Prog.logit_noVjp (d T : ℕ) : ∀ t, (p.logit d T t).NoVjp := by
   induction t using Nat.strong_induction_on with
   | _ t ih =>
   have hy : (p.yv d T t).NoVjp := by
-    rw [Prog.yv]
+    rw [Prog.yv, Prog.yAt]
     refine Term.noVjp_addAll trivial fun x hx => ?_
     obtain ⟨s, rfl⟩ := List.mem_ofFn.1 hx
     simp only [Term.NoVjp, rate2, true_and, and_true]

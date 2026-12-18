@@ -315,9 +315,9 @@ end Vjp
     readout, its fields agreeing). -/
 def FwdStep (c : Cert) (p : Prog) (D : String) (f f' : Fwd) (g : GOp) (j : Nat) : Prop :=
   Guarded g ∧ (∀ u ∈ g.ins, produced c u = true → ((c.ops.take j).any (·.out == u)) = true) ∧
-  ((∃ r o k e, f.readout = some (r, o, k, e) ∧ (termOf g).any Valued.addsLeaf = true ∧ g.ins = [o] ∧
-      Protocol.str g.fields "law" "-" = "zero" ∧ (g.loss = true → ∃ q, g.param = some q ∧ p.rbias = some q) ∧
-      f' = f) ∨
+  ((∃ r o k e, f.readout = some (r, o, k, e) ∧ (termOf g).any (fun t => Valued.addsLeaf t (axOf c g D t)) = true ∧
+      g.ins = [o] ∧ Protocol.str g.fields "law" "-" = "zero" ∧ g.factor = none ∧
+      (g.loss = true → ∃ q, g.param = some q ∧ p.rbias = some q) ∧ f' = f) ∨
     ∃ t cs, termOf g = some t ∧ t.evaluable = true ∧
       (g.factor = some none → (weights t).bind (·[t.term.root]?) = some 0) ∧
       (ctxOf c g t D).nodes (Entries.lookup p) f.fw = .ok cs ∧
@@ -363,6 +363,7 @@ theorem fwdOp_ok {c : Cert} {p : Prog} {D : String} {f f' : Fwd} {g : GOp} {j : 
   · rw [if_pos hz] at h
     obtain ⟨h4, h⟩ := ite_throw h
     obtain ⟨h5, h⟩ := ite_throw h
+    obtain ⟨h6, h⟩ := ite_throw h
     obtain ⟨hf, hlink⟩ : f' = f ∧ (g.loss = true → ∃ q, g.param = some q ∧ p.rbias = some q) := by
       by_cases hl : g.loss = true
       · rw [if_pos hl] at h
@@ -387,7 +388,7 @@ theorem fwdOp_ok {c : Cert} {p : Prog} {D : String} {f f' : Fwd} {g : GOp} {j : 
       obtain ⟨r, o, k, e⟩ := x
       simp only [hro, Option.any_some, Bool.or_eq_true, bne_iff_ne, ne_eq, not_or, not_not] at h4
       simp only [bne_iff_ne, ne_eq, not_not] at h5
-      exact Or.inl ⟨r, o, k, e, rfl, by simpa using h4.1, h4.2, h5, hlink, hf⟩
+      exact Or.inl ⟨r, o, k, e, rfl, by simpa using h4.1, h4.2, h5, by simpa using h6, hlink, hf⟩
   rw [if_neg hz] at h
   right
   cases ht : termOf g with
@@ -499,7 +500,7 @@ theorem take_any {l : List GOp} {j : Nat} {u : String} (h : ((l.take j).any (·.
 theorem FwdStep.mono {c : Cert} {p : Prog} {D : String} {f f' : Fwd} {g : GOp} {j : Nat}
     (h : FwdStep c p D f f' g j) :
     f.fw <+: f'.fw ∧ f.cls <+: f'.cls ∧ ∀ x, f.readout = some x → f'.readout = some x := by
-  obtain ⟨-, -, ⟨r, o, k, e, -, -, -, -, -, rfl⟩ | ⟨t, cs, -, -, -, -, -, -, hcls, hroot⟩⟩ := h
+  obtain ⟨-, -, ⟨r, o, k, e, -, -, -, -, -, -, rfl⟩ | ⟨t, cs, -, -, -, -, -, -, hcls, hroot⟩⟩ := h
   · exact ⟨List.prefix_refl _, List.prefix_refl _, fun _ h => h⟩
   rw [hcls]
   rcases hroot with ⟨w, e, -, hfw, hro⟩ | ⟨o, k, e, q, u₀, -, hro0, -, -, -, -, -, -, -, hfw, -⟩
@@ -531,7 +532,7 @@ theorem readout_later {c : Cert} {p : Prog} {D : String} :
     rw [List.foldlM_cons, Time.bind_ok] at h
     obtain ⟨f', h1, h2⟩ := h
     rcases readout_later h2 x hx with h' | ⟨g', hg'⟩
-    · obtain ⟨-, -, ⟨r, o, k, e, -, -, -, -, -, rfl⟩ | ⟨t, cs, -, -, -, -, -, -, -, hroot⟩⟩ := fwdOp_ok h1
+    · obtain ⟨-, -, ⟨r, o, k, e, -, -, -, -, -, -, rfl⟩ | ⟨t, cs, -, -, -, -, -, -, -, hroot⟩⟩ := fwdOp_ok h1
       · exact Or.inl h'
       rcases hroot with ⟨w, e, -, -, hro⟩ | ⟨o, k, e, q, u₀, -, -, -, -, -, -, -, -, -, -, hro⟩
       · exact Or.inl (hro ▸ h')
@@ -560,8 +561,8 @@ theorem fw_later {c : Cert} {p : Prog} {D : String} (hnd : (c.ops.map (·.out)).
   have hne : g.out ≠ g'.out := fun he => by
     have := out_idx_inj hnd hg hg' he
     omega
-  obtain ⟨-, -, ⟨_, _, _, _, _, _, _, _, _, rfl⟩ | ⟨_, _, _, _, _, _, _, _, _, ⟨_, _, _, hfw, _⟩ | ⟨_, _, _, _, _, _, _, _, _, _,
-    _, _, _, _, hfw, _⟩⟩⟩ := fwdOp_ok hst
+  obtain ⟨-, -, ⟨_, _, _, _, _, _, _, _, _, _, rfl⟩ | ⟨_, _, _, _, _, _, _, _, _, ⟨_, _, _, hfw, _⟩ |
+    ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hfw, _⟩⟩⟩ := fwdOp_ok hst
   · exact hn
   · rw [hfw, lookup_snoc_ne hne]
     exact hn
@@ -648,7 +649,7 @@ def RoOk (F : Fwd) (r : Nat) (o : String) (kk : Nat) (e : Expr) : Prop :=
     bias, or its classes meet `ClsOk`, it reads no readout before it, and its root is a forward row or the readout. -/
 def OpDone (F : Fwd) (k : Nat) (g : GOp) : Prop :=
   Guarded g ∧ (∀ u ∈ g.ins, produced c u = true → ∃ k' < k, ∃ g', c.ops[k']? = some g' ∧ g'.out = u) ∧
-  ((∃ r kk e g₀, r < k ∧ c.ops[r]? = some g₀ ∧ F.readout = some (r, g₀.out, kk, e) ∧ ZeroBias p g g₀ ∧
+  ((∃ r kk e g₀, r < k ∧ c.ops[r]? = some g₀ ∧ F.readout = some (r, g₀.out, kk, e) ∧ ZeroBias c p D g g₀ ∧
       F.fw.lookup g.out = none) ∨
     ∃ t cs, termOf g = some t ∧ F.cls.lookup g.out = some cs ∧ ClsOk c p μ y W D g t cs ∧
       (∀ x, F.readout = some x → x.1 < k → x.2.1 ∉ g.ins) ∧
@@ -730,12 +731,12 @@ theorem fwd_fold (hn : 0 < n) (hwf : p.Wf) (hnd : (c.ops.map (·.out)).Nodup) (h
   obtain ⟨hgd, htopo, hcase⟩ := S
   have htopo' : ∀ u ∈ g.ins, produced c u = true → ∃ k' < j, ∃ g', c.ops[k']? = some g' ∧ g'.out = u :=
     fun u hu hp => take_any (htopo u hu hp)
-  rcases hcase with ⟨r, o, kk, e, hro, hkind, hins, hlaw, hlink, rfl⟩ |
+  rcases hcase with ⟨r, o, kk, e, hro, hkind, hins, hlaw, hfac0, hlink, rfl⟩ |
     ⟨t, cs, ht, hev, hfac, hcs, hsel, hfree, hcls, hroot⟩
   · obtain ⟨hrj, g₀, -, -, -, -, -, hg₀, ho, -⟩ := I.ro r o kk e hro
     subst ho
     refine ⟨hkeys, fun r' o' kk' e' h' => ?_, hdone ⟨hgd, htopo', Or.inl ⟨r, kk, e, g₀, hrj, hg₀, hm3 _ hro,
-      ⟨hkind, hins, hlaw, hlink⟩, fw_later hnd hg hrest (lookup_none fun h => hfresh _ (Or.inl h) rfl)⟩⟩⟩
+      ⟨hkind, hins, hlaw, hfac0, hlink⟩, fw_later hnd hg hrest (lookup_none fun h => hfresh _ (Or.inl h) rfl)⟩⟩⟩
     obtain ⟨h1, h2⟩ := I.ro r' o' kk' e' h'
     exact ⟨by omega, h2⟩
   have Sg : Setup c p y g t n D := ⟨hn, hwf, List.mem_of_getElem? hg, hsh, hD, hev, by
@@ -925,7 +926,7 @@ theorem yOf_ro {g : GOp} {t : Valued} {cs : Array Cls} (O : ClsOk c p μ y W D g
   have hf := (O.inv _ (by simpa using t.evaluable_root O.setup.ev)).1
   rw [hro] at hf
   obtain ⟨ho, hv⟩ := hf
-  unfold yOf
+  unfold yOf fixedAt
   rw [labelWith_oneOf (by decide) ho]
   show t.v _ t.term.root _ = _
   rw [hv _ (by simp), O.root]
@@ -1206,6 +1207,88 @@ theorem bwd_fold {BW : List (String × Expr)} (hr : termRows F BW = p.rows) {r :
 
 end Bwd
 
+/-! ### The readout bias's term -/
+
+/-- Over labels `lb` among `ls`, whose one non-unit label `w` (of role `r`) `lb` has, the coordinate of role `r` is
+    `w`'s. -/
+theorem coordWith_sub {ax : Nat → Option Ax} {r : Ax} (hr : r ≠ Ax.unit) {ls lb : List Nat} {w : Nat}
+    (h : oneOf ax r ls = some w) (hsub : ∀ l ∈ lb, l ∈ ls) (hw : w ∈ lb) (c : Coord) :
+    coordWith ax r lb (lb.map c) = c w := by
+  obtain ⟨-, hax, -⟩ := oneOf_mem h
+  unfold coordWith
+  rw [zip_map_self, List.find?_map]
+  simp only [Function.comp_def]
+  cases hf : lb.find? (fun l => ax l == some r) with
+  | none => exact absurd hax (by simpa using List.find?_eq_none.1 hf w hw)
+  | some l =>
+    have hl := List.find?_some hf
+    obtain rfl := oneOf_unique hr h (hsub l (List.mem_of_find?_eq_some hf)) (by simpa using hl)
+    rfl
+
+/-- A term that adds a leaf to its input (`Valued.addsLeaf`) is, at fixed coordinate `r`, its input there plus its
+    leaf there. -/
+theorem addsLeaf_eval {t : Valued} {ax : Nat → Option Ax} (h : Valued.addsLeaf t ax = true) {env : Env ℝ}
+    {yo bo : ℕ → ℝ} (hin : ∀ i xs, env.input i xs = yo (coordWith ax Ax.fixed (t.labelsOf t.term.root) xs))
+    (hleaf : ∀ m xs, env.leaf m xs = bo (coordWith ax Ax.fixed (t.labelsOf m) xs)) (r : ℕ) :
+    t.eval env (fun l => if l = labelWith ax Ax.fixed (t.labelsOf t.term.root) then r else 0) = yo r + bo r := by
+  unfold Valued.addsLeaf at h
+  simp only [Bool.and_eq_true] at h
+  obtain ⟨hev, h⟩ := h
+  have hroot := t.evaluable_root hev
+  obtain ⟨hok, hlt, -⟩ := t.evaluable_node hev hroot
+  set ls := t.labelsOf t.term.root
+  set c : Coord := fun l => if l = labelWith ax Ax.fixed ls then r else 0
+  split at h
+  · rename_i ls' a b hnd
+    have hsub : ∀ x ∈ [a, b], ∀ l ∈ t.labelsOf x, l ∈ ls := by
+      unfold Valued.nodeOk at hok
+      rw [hnd] at hok
+      simp only [Bool.and_eq_true, List.all_eq_true] at hok
+      intro x hx l hl
+      have : l ∈ ls' := by simpa using hok.2 x hx l hl
+      simpa [ls, Valued.labelsOf, hnd, Term.Node.labels] using this
+    have hop : ∀ x ∈ [a, b], x < t.term.nodes.size := fun x hx =>
+      (hlt x (by simpa [hnd, Term.Node.operands] using hx)).trans hroot
+    have key : ∀ x z, x ∈ [a, b] → z ∈ [a, b] →
+        (match t.nd x with | .input 0 _ => true | _ => false) = true → t.labelsOf x = ls →
+        (match t.nd z, t.val z with | .leaf _, .param => true | _, _ => false) = true →
+        (oneOf ax .fixed ls).any (t.labelsOf z).contains = true →
+        t.v env x c = yo r ∧ t.v env z c = bo r := by
+      intro x z hx hz hxi hxl hzl hzo
+      obtain ⟨o, ho, hoz⟩ := Option.any_eq_true _ _ |>.1 hzo
+      have hco : c o = r := by simp [c, labelWith_oneOf (by decide) ho]
+      constructor
+      · rw [t.v_fix hev env (hop x hx)]
+        unfold Valued.step
+        split at hxi <;> try cases hxi
+        rename_i ls'' hn
+        rw [hn]
+        simp only
+        rw [hin, ← hco, ← coordWith_sub (by decide) ho (fun l hl => hl) (oneOf_mem ho).1 c]
+        congr 2
+        simp [hxl.symm, Valued.labelsOf, hn, Term.Node.labels]
+      · rw [t.v_fix hev env (hop z hz)]
+        unfold Valued.step
+        split at hzl <;> try cases hzl
+        rename_i lz hn hv
+        rw [hn]
+        simp only [hv]
+        rw [hleaf, ← hco, ← coordWith_sub (by decide) ho (hsub z hz) (by simpa using hoz) c]
+        simp [Valued.labelsOf, hn, Term.Node.labels]
+    show t.v env t.term.root c = _
+    rw [t.v_fix hev env hroot]
+    unfold Valued.step
+    rw [hnd]
+    simp only [Term.Fn.ofName, List.map, Term.Fn.apply]
+    simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with ⟨⟨hai, hal⟩, hbl, hbo⟩ | ⟨⟨hbi, hbl'⟩, hal, hao⟩
+    · obtain ⟨h1, h2⟩ := key a b (by simp) (by simp) hai (by simpa using hal) hbl hbo
+      rw [h1, h2]
+    · obtain ⟨h1, h2⟩ := key b a (by simp) (by simp) hbi (by simpa using hbl') hal hao
+      rw [h1, h2, add_comm]
+  · cases h
+
+
 /-! ### Soundness -/
 
 theorem passes_ok {c : Cert} {p : Prog} {D : String} {f : Fwd} {BW : List (String × Expr)}
@@ -1241,6 +1324,7 @@ theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSo
   simp only [Option.any_some, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hk
   obtain ⟨rfl, rfl⟩ := hk
   intro μ y n hn W
+  simp only [hD, Option.getD_some]
   obtain ⟨hdone, hroOk⟩ := fwd_fold (μ := μ) (y := y) (W := W) hn (Prog.wf_sound hwf) hnd hsh hD hF hr
   have hR := hroOk r o p.scale p.readout hro
   obtain ⟨g₀, q₀, u₀, t₀, cs₀, o', hg₀, hout, hq, hpin, hpout, hgauge, hins, hlu, hidx, ht₀, hcs₀, hre₀⟩ :=
@@ -1250,15 +1334,15 @@ theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSo
   have hanyB : ∀ u, (p.rows.any fun r => r.tensor == u && r.backward) = (BW.lookup u).isSome := fun u => by
     simpa using rows_any_termRows hr u true
   have hzb : ∀ {k r' : Nat} {g g₀' : GOp} {kk' : Nat} {e' : Expr}, c.ops[r']? = some g₀' → f.readout = some (r', g₀'.out, kk', e') →
-      ZeroBias p g g₀' → c.ops[k]? = some g → ZeroBias p g g₀ := fun hg₀' hro' hz _ => by
+      ZeroBias c p D g g₀' → c.ops[k]? = some g → ZeroBias c p D g g₀ := fun hg₀' hro' hz _ => by
     rw [hro] at hro'
     simp only [Option.some.injEq, Prod.mk.injEq] at hro'
     obtain ⟨rfl, -⟩ := hro'
     obtain rfl := Option.some.inj (hg₀.symm.trans hg₀')
     exact hz
   refine ⟨fun g hg i hrow => ?_, g₀, q₀, ⟨List.mem_of_getElem? hg₀, hq, sizeAt_ok c g₀ "pin" hpin,
-    sizeAt_ok c g₀ "pout" hpout⟩, hgauge, fun g hg => ?_, fun g hg => ?_, fun g hg hl => ?_, ⟨t₀, u₀, ht₀, hins, fun r' => ?_⟩,
-    fun u hu i => ?_⟩
+    sizeAt_ok c g₀ "pout" hpout⟩, hgauge, fun g hg => ?_, fun g hg => ?_, fun g hg hl => ?_,
+    ⟨t₀, u₀, ht₀, hins, fun r' => ?_, fun g hg hz hl => ?_⟩, fun u hu i => ?_⟩
   · obtain ⟨k, hk⟩ := List.mem_iff_getElem?.1 hg
     rw [hany] at hrow
     obtain ⟨-, -, ⟨_, _, _, _, _, _, _, _, hnone⟩ | ⟨t, cs, ht, -, O, -, ⟨w, e, hre, hfwe⟩ | ⟨_, _, _, _, _, hnone⟩⟩⟩ :=
@@ -1313,6 +1397,16 @@ theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSo
       exact congrArg (· * _) (readRows_modelAt r' j)
     rw [hs]
     ring
+  · obtain ⟨t, ht, hadd⟩ := Option.any_eq_true _ _ |>.1 hz.1
+    refine ⟨t, ht, fun r' => ?_⟩
+    have hax : axOf c g D t = axAt c g t := by simp [axAt, hD]
+    rw [hax] at hadd
+    have := addsLeaf_eval hadd (env := biasEnv c p μ y W g t (yOf c p μ y W g₀ t₀)) (yo := coord (yOf c p μ y W g₀ t₀))
+      (bo := coord (p.biasAt (modelAt c p μ y n) W)) (fun _ _ => rfl) (fun _ _ => rfl) r'
+    refine this.trans ?_
+    unfold coord
+    rw [dif_pos r'.2]
+    exact congrArg _ (dif_pos r'.2)
   · rw [gaugeAt_ok c g₀ q₀ hgauge, Prog.val_termRows hr (modelAt c p μ y n) W, if_pos rfl]
     exact bwd_fold hnd hdone hr hro hR hB u (by rw [← hanyB]; exact hu) i
 

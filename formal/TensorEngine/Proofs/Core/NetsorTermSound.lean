@@ -94,9 +94,19 @@ def envOf (g : GOp) (t : Valued) : Env ℝ where
 def outCoord (g : GOp) (t : Valued) (i : ℕ) : Coord :=
   fun l => if l = labelWith (axAt c g t) Ax.width (t.labelsOf t.term.root) then i else 0
 
+/-- Op `g`'s output coordinate `r` over its root's fixed label, the rest at 0. -/
+def fixedAt (g : GOp) (t : Valued) (r : ℕ) : Coord :=
+  fun l => if l = labelWith (axAt c g t) Ax.fixed (t.labelsOf t.term.root) then r else 0
+
 /-- The readout op's outputs: its term's value at each readout coordinate. -/
-def yOf (g : GOp) (t : Valued) (r : Fin μ.dOut) : ℝ :=
-  t.eval (envOf c p μ y W g t) fun l => if l = labelWith (axAt c g t) Ax.fixed (t.labelsOf t.term.root) then r else 0
+def yOf (g : GOp) (t : Valued) (r : Fin μ.dOut) : ℝ := t.eval (envOf c p μ y W g t) (fixedAt c g t r)
+
+/-- The readout bias op's environment: its input the readout's outputs `yo`, its parameter leaf the bias's value
+    (`Prog.biasAt`), each at its fixed label's coordinate. -/
+def biasEnv (g : GOp) (t : Valued) (yo : Fin μ.dOut → ℝ) : Env ℝ :=
+  { envOf c p μ y W g t with
+    input := fun _ xs => coord yo (coordWith (axAt c g t) Ax.fixed (t.labelsOf t.term.root) xs)
+    leaf := fun m xs => coord (p.biasAt (modelAt c p μ y n) W) (coordWith (axAt c g t) Ax.fixed (t.labelsOf m) xs) }
 
 /-- The cotangent at op `g`'s output: its gradient row, or on the readout n^-ρ times the loss gradient at its
     outputs. -/
@@ -116,7 +126,8 @@ def vjpOf (g : GOp) (u : String) (ρ : ℚ) (i : ℕ) : ℝ := match termOf g wi
 /-- **The term compiler's soundness statement** (O34 handoff §3), at every LP point `y` (x* is `solved c`), width and
     draw, the program run at `modelAt` (its base constants carrying each parameter's gauge move): each forward row is
     its op's term's value at the op's environment at `y`, multi-input ops included; every op is a forward row, the
-    readout `g₀` (on the μP gauge) or its zero bias, and only the latter two are loss ops; the readout's term is the program's readout;
+    readout `g₀` (on the μP gauge) or its zero bias, and only the latter two are loss ops; the readout's term is the
+    program's readout, and a loss-read bias's term is the readout's outputs plus the bias's value (`Prog.biasAt`);
     each gradient row is the sum over its readers of their terms' VJPs, seeded at the readout by the loss gradient at
     x*'s normalisation. -/
 def CompileSound : Prop :=
@@ -125,10 +136,14 @@ def CompileSound : Prop :=
       ∃ t, termOf g = some t ∧
         p.val p.zeroVec (modelAt c p μ y n) W g.out false i = t.eval (envOf c p μ y W g t) (outCoord c g t i)) ∧
     ∃ g₀ q₀, readoutOf c g₀ q₀ ∧ gauge c g₀ q₀ = .ok readoutGauge ∧ (∀ g ∈ c.ops, Guarded g) ∧
-      (∀ g ∈ c.ops, g = g₀ ∨ (p.rows.any fun r => r.tensor == g.out && !r.backward) = true ∨ ZeroBias p g g₀) ∧
-      (∀ g ∈ c.ops, g.loss = true → g = g₀ ∨ ZeroBias p g g₀) ∧
-      (∃ t₀ u₀, termOf g₀ = some t₀ ∧ g₀.ins = [u₀] ∧ ∀ r, yOf c p μ y W g₀ t₀ r =
+      (∀ g ∈ c.ops, g = g₀ ∨ (p.rows.any fun r => r.tensor == g.out && !r.backward) = true ∨
+        ZeroBias c p ((widthDim c).getD "") g g₀) ∧
+      (∀ g ∈ c.ops, g.loss = true → g = g₀ ∨ ZeroBias c p ((widthDim c).getD "") g g₀) ∧
+      (∃ t₀ u₀, termOf g₀ = some t₀ ∧ g₀.ins = [u₀] ∧ (∀ r, yOf c p μ y W g₀ t₀ r =
         p.readoutAt p.zeroVec (modelAt c p μ y n) W (p.weight c (modelAt c p μ y n) n g₀ q₀) u₀ r) ∧
+        ∀ g ∈ c.ops, ZeroBias c p ((widthDim c).getD "") g g₀ → g.loss = true →
+          ∃ t, termOf g = some t ∧ ∀ r : Fin μ.dOut, t.eval (biasEnv c p μ y W g t (yOf c p μ y W g₀ t₀))
+            (fixedAt c g t r) = yOf c p μ y W g₀ t₀ r + p.biasAt (modelAt c p μ y n) W r) ∧
       ∀ u, (p.rows.any fun r => r.tensor == u && r.backward) = true → ∀ i : Fin n,
         p.val p.zeroVec (modelAt c p μ y n) W u true i = ((c.ops.filter (·.ins.contains u)).map fun g =>
           vjpOf c p μ y W g u (gaugeAt c g₀ q₀) i).sum
