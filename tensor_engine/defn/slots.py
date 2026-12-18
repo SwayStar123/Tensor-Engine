@@ -77,7 +77,7 @@ def _wire(op, out, dims):
     counts, shapes = {}, {}
     sizes = _list(dims.setdefault(l.dim, len(dims) + 1) if l.dim else 0 for l in labels)
     named = _list(counts.setdefault(l.count, len(counts)) for l in labels)
-    bounded = _list(i for l, i in labels.items() if l.extent not in (None, "infer"))
+    bounded = _list(i for l, i in labels.items() if l.attr or l.extent not in (None, "infer"))
     pairs = op.own_pairs
     own = _list(counts.setdefault(c, len(counts)) for c in (() if pairs is None else (pairs.keys, pairs.queries)))
     inputs = _list(shapes.setdefault(x.dims, len(shapes)) for x in op.inputs)

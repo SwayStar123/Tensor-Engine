@@ -420,3 +420,16 @@ def test_missing_and_invalid_slot_programs_do_not_claim_absence(monkeypatch):
     assert set(prim.multiplicative_inputs(op)) == {(0, 1), (1, 0)}
     with pytest.raises(core.CoreError, match="term"):
         prim.bilinear_score(op)
+
+
+def test_mixture_without_a_payload_dimension():
+    graph = Graph()
+    d, target = graph.dim("d"), graph.dim("target")
+    v = graph.input("v", d, encoding="dense")
+    w = graph.input("w", (d, target), encoding="dense")
+    op = graph.mix(w, v, d, "targeted").producer
+    assert of(op).multiplicative_inputs(op) == ((1, 0),)
+    # With no target or value suffix this is a symmetric scalar inner product.
+    u = graph.input("u", d, encoding="dense")
+    dot = graph.mix(u, v, d, "scalar").producer
+    assert set(of(dot).multiplicative_inputs(dot)) == {(0, 1), (1, 0)}

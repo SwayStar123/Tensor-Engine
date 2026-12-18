@@ -45,7 +45,7 @@ structure Evidence where
   cats : List (Nat × Nat)
   sizes : Array Nat
   counts : Array Nat
-  bounded : List Nat
+  boundAxes : List Nat -- an explicit extent or an attribute binding, not a trailing payload axis
   own : List Nat
   inputShapes : List Nat
   rms : Bool
@@ -199,8 +199,12 @@ def carries (q i : Nat) :=
 def orientations (q i j : Nat) (m : Mode) : List Link :=
   let ij := Link.mk q i j m
   let ji := Link.mk q j i m
+  let target := fun a b => (t.ls q).any fun l =>
+    t.e.features.contains l && t.e.boundAxes.contains l && (t.ls a).contains l && !(t.ls b).contains l
   if (t.normalizer (t.atN i)).isSome then [ji]
   else if (t.normalizer (t.atN j)).isSome then [ij]
+  else if t.ein q && target i j && !target j i then [ji]
+  else if t.ein q && target j i && !target i j then [ij]
   else if t.carries q i && !t.carries q j then [ij]
   else if t.carries q j && !t.carries q i then [ji]
   else if t.ein q && (t.ls i).any t.e.positions.contains && !(t.ls j).any t.e.positions.contains then [ji]
@@ -340,7 +344,7 @@ def symmetricCounts :=
   let left := (t.ls i).filter fun l => !(t.ls j).contains l
   let right := (t.ls j).filter fun l => !(t.ls i).contains l
   match left, right with
-  | [a], [b] => !t.e.bounded.contains b && t.e.counts[a]? == t.e.counts[b]? &&
+  | [a], [b] => !t.e.boundAxes.contains a && !t.e.boundAxes.contains b && t.e.counts[a]? == t.e.counts[b]? &&
     t.e.own.eraseDups.length ≤ 1 && (t.ls i).map (fun l => if l == a then b else l) == t.ls j
   | _, _ => false
 

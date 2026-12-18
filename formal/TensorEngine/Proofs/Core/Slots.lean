@@ -374,8 +374,9 @@ def Origin (t : Diagram) (l : Link) : Prop :=
 
 theorem orientations_sound {q i j m l} (h : l ∈ t.orientations q i j m) :
     l = ⟨q,i,j,m⟩ ∨ l = ⟨q,j,i,m⟩ := by
-  unfold orientations at h
-  split_ifs at h <;> simp_all
+  simp only [orientations] at h
+  split_ifs at h <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at h <;>
+    first | exact h | exact .inl h | exact .inr h
 
 theorem links_sound {q l} (h : l ∈ t.links q) : Origin t l := by
   unfold links at h
