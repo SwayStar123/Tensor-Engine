@@ -15,7 +15,7 @@ from tensor_engine.assumptions import FLOOR_ROWS_CHECK, SINKHORN_RANGE_CHECK, fl
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
-from tensor_engine.measurable import EVERY, rows
+from tensor_engine.measurable import EVERY, Rows
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import (STEP_FIELDS, factor_branches, inherited_premises, require_branch,
                                             require_factor_branch)
@@ -64,7 +64,7 @@ def _rows(method: str, *names, level=EVERY):
     """``method`` of `measurable.Rows` on `_sums`'s tensors ``names`` at rows over the first one's last dim (`kept`:
     the second one a step reading the first)."""
     d = _sums()
-    found, t = rows(d), d.graph.tensors
+    found, t = Rows(d), d.graph.tensors   # exercise the rule, not the derivation's cached level
     over = (t[names[0]].dims[-1],)
     if method == "of":
         return found.of(t[names[0]], over)
