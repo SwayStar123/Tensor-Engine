@@ -584,7 +584,7 @@ DELTA_RULE_STATE_CAP = Claim(
       """ + _WE_SQUARES + """ ≤ C * ∑ i, q t i ^ 2) ∧
     (∀ b c : ℝ, (∀ s i, |α s i| ≤ 1) → (∀ s, β s = b ∧ ∑ i, k s i ^ 2 = c) → 0 < b * c → b * c < 2 →
       """ + _WE_SQUARES + """ ≤ b ^ 2 * c / (b * c * (2 - b * c)) * ∑ i, q t i ^ 2) ∧
-    (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (V : Fin T → Fin m → Ω → ℝ)
+    (""" + PROBABILITY + """ (V : Fin T → Fin m → Ω → ℝ)
       (j : Fin m) (ν2 : ℝ), (∀ s, MemLp (V s j) 2) → (∀ s s', s ≠ s' → ∫ ω, V s j ω * V s' j ω = 0) →
       (∀ s, ∫ ω, (V s j ω) ^ 2 = ν2) →
       ∫ ω, (Ops.deltaRuleScan true q k (fun s i => V s i ω) α β t j) ^ 2 = ν2 * (""" + _WE_SQUARES + """) ∧

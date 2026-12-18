@@ -9,7 +9,7 @@ import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.NetsorTrainKink
-import TensorEngine.Proofs.Core.NetsorRowTie
+import TensorEngine.Proofs.Core.NetsorGrad
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.ParamUse
@@ -78,6 +78,17 @@ namespace TensorEngine.Core
 #print axioms Scalar.hazards_sound
 #print axioms Scalar.resolve_sound
 #print axioms Scalar.keyReply_sound
+#print axioms Scalar.diagonal_sound
+#print axioms Scalar.samples_sound
+#print axioms Scalar.Gain.Valid.compose
+#print axioms Scalar.Gain.Valid.divisor
+#print axioms Scalar.gain_action_sound
+#print axioms Scalar.shift_action_sound
+#print axioms Scalar.addition_sound
+#print axioms Scalar.unionEmpty_sound
+#print axioms Scalar.masked_gain_sound
+#print axioms Scalar.masked_product_sound
+#print axioms Scalar.union_support
 #print axioms Scalar.signals_sound
 #print axioms Scalar.analyze_sound
 #print axioms Scalar.keeps_sound
@@ -298,6 +309,11 @@ namespace TensorEngine.Core.Netsor
 #print axioms train_out_sound
 #print axioms compile_steps
 #print axioms Prog.delta_spec
+#print axioms Prog.delta_bias
+#print axioms Prog.biasAt_sgd
+#print axioms Prog.biasAt_start
+#print axioms Prog.net_seed
+#print axioms Prog.logit_below
 #print axioms train_converge
 #print axioms Prog.pivots
 #print axioms Prog.noKink
@@ -315,20 +331,25 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.rateNondeg_of_single
 #print axioms Prog.rateOk_of_sign
 #print axioms Prog.pre1_lead
-#print axioms bwdLimitOps_cv
+#print axioms Prog.HomGrad.cv
 #print axioms bwdLimitOps_sound
 #print axioms Prog.bwd_linear
 #print axioms Prog.val_seed_linear
-#print axioms bwdLimitOps_gram
+#print axioms Prog.HomGrad.gram
 #print axioms Prog.ev_gainK
 #print axioms Prog.bwd_gainK
 #print axioms Prog.val_gainK
-#print axioms bwdLimitOps_lift
-#print axioms bwdLimitOps_lift_logits
-#print axioms bwdLimitOps_lift_value
+#print axioms Prog.HomGrad.lift
+#print axioms Prog.HomGrad.lift_logits
+#print axioms Prog.HomGrad.lift_value
 #print axioms Prog.out_cv
 #print axioms Prog.out_gainK
+#print axioms Prog.HomGrad.lift_bounded
 #print axioms bwdLimitOps_lift_bounded
+#print axioms gradLimitOps_sound
+#print axioms gradLimitOps_lift_bounded
+#print axioms withLimit_grad
+#print axioms gradNode_route_sound
 #print axioms Expr.facK_atoms
 #print axioms Prog.gainK_atoms
 #print axioms Prog.logit_atoms
@@ -342,6 +363,8 @@ namespace TensorEngine.Core.Netsor
 #print axioms bwdOk_chain
 #print axioms tie_sound
 #print axioms Tie.live
+#print axioms readsFrom_sound
+#print axioms chainRow_sound
 #print axioms bwdForm_eval
 #print axioms row_tie
 #print axioms row_tie_gain
@@ -360,6 +383,9 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.shaped_sound
 #print axioms compile_gauge
 #print axioms Prog.delta_gauge
+#print axioms Prog.biasAt_gauge
+#print axioms Prog.net_gauge
+#print axioms Prog.logitAt_gauge
 #print axioms Prog.sgd_gauge
 #print axioms Prog.sgd_val
 #print axioms Prog.sgd_out
@@ -386,7 +412,6 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.gateFresh_refuses
 #print axioms Expr.leaves_mono
 #print axioms Expr.gauss_mono
-#print axioms Expr.reluAll_and
 #print axioms Expr.reluAll_of_vjpFree
 #print axioms Prog.reluAll_iff
 #print axioms Prog.kinkFree_iff
@@ -394,7 +419,7 @@ namespace TensorEngine.Core.Netsor
 #print axioms Term.noVjp_addAll
 #print axioms Term.kinked_addAll
 #print axioms Prog.lower_noVjp
-#print axioms Prog.yv_noVjp
+#print axioms Prog.logit_noVjp
 #print axioms Prog.seed1_noVjp
 #print axioms Prog.pre1_noAtom
 #print axioms Prog.ae_not_kinked1
@@ -413,7 +438,14 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.pivotStar_zero
 #print axioms Prog.zero_phi
 #print axioms Tape.empPivot_zero
-#print axioms trainCheck_zero
+#print axioms Spec.rows_zeroed
+#print axioms Prog.Good.mat_lt
+#print axioms Prog.train_live
+#print axioms Prog.train_zero
+#print axioms Prog.train_start
+#print axioms Prog.trained_zero
+#print axioms Prog.fwd_scale
+#print axioms Prog.ae_not_kinked0
 #print axioms Prog.atInit_nil
 #print axioms Prog.atInit_instr
 #print axioms Prog.atInit_find

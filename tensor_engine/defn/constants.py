@@ -7,7 +7,9 @@ is unknown and possibly non-finite, so a refused term only loses certificates. R
 finite, so IEEE overflow is outside the claim; POSITIVE is robust to underflow (an activation's constant floor, a
 clamp's floor, an exact one), so exp is only nonnegative. A row witness is a slice with one entry proved positive
 (a top-k mask, k >= 1, times a positive finite factor; exp of x minus its slice's finite maximum) or exactly zero (that
-difference); a sum over the slice is then positive."""
+difference); a sum over the slice is then positive. A cover is the same for a shift that maxes the slice's maximum with
+further operands c: the finite shift is one of them, so the exps of x - shift over the slice plus those of c - shift
+sum to at least 1, and a sum over the slice with those exps added is positive."""
 from __future__ import annotations
 
 import math
@@ -33,6 +35,47 @@ class Row(NamedTuple):
     labels: frozenset
     zero: bool
     mask: torch.Tensor
+
+
+class Cover(NamedTuple):
+    """Exps of x - ``shift`` along ``labels`` (empty once summed over them), where ``shift`` maxes x's slice maximum with
+    the ``rest`` terms: wherever ``mask`` (the shift is finite), the entries' sum plus the exps of ``rest`` - ``shift``
+    not yet added is at least 1."""
+    labels: frozenset
+    shift: object
+    rest: tuple
+    mask: torch.Tensor
+
+
+def _unstopped(t):
+    return t.arg if isinstance(t, Stop) else t
+
+
+def _maxed(t) -> list:
+    """The operands of a (nested) binary max."""
+    return [o for a in t.args for o in _maxed(a)] if isinstance(t, Co) and t.fn == "max" else [t]
+
+
+def _shifted(t: Co):
+    """(the slice maximum, the other operands) of the shift ``t`` subtracts from the term it maxes, if it does and no
+    other operand carries one of the slice's labels (else the shift differs per entry and none need be exactly x's)."""
+    operands = _maxed(_unstopped(t.args[1]))
+    rows = [o for o in operands if isinstance(o, Red) and o.how == "max" and o.groups == 1 and o.first is None
+            and o.arg is t.args[0]]
+    if len(rows) != 1:
+        return None
+    rest = tuple(o for o in operands if o is not rows[0])
+    return None if any(set(o.labels) & set(rows[0].over) for o in rest) else (rows[0], rest)
+
+
+def _consumed(cover: Cover, other) -> tuple | None:
+    """The ``rest`` of ``cover`` left once ``other`` (a term) is added, if ``other`` is exp(c - shift) of one of it."""
+    if not (isinstance(other, Co) and other.fn == "exp" and isinstance(other.args[0], Co) and other.args[0].fn == "sub"):
+        return None
+    c, shift = other.args[0].args
+    if _unstopped(shift) is not _unstopped(cover.shift) or not any(c is r for r in cover.rest):
+        return None
+    return tuple(r for r in cover.rest if r is not c)
 
 
 def _product_row(row: Row | None, factor: "Flags") -> Row | None:
@@ -115,7 +158,7 @@ def _unknown(fn: str, a: Flags, b: Flags | None, attr):
         case "log":
             return a.pos & a.fin, no, no
         case "max":
-            return a.fin & b.fin, a.pos | b.pos, a.nonneg | b.nonneg
+            return a.fin & b.low | a.low & b.fin, a.pos | b.pos, a.nonneg | b.nonneg
         case "min":
             return a.fin & b.fin, a.pos & b.pos, a.nonneg & b.nonneg
         case "pow":
@@ -192,6 +235,7 @@ class _Abstract(_Interpreter):
         self.step, self.metas, self.dtype = step, dict(metas or {}), step.ctx.dtype
         self.sources, self.starts, self.scope = step.sources, shared if shared is not None else {}, scope
         self.rows: dict[int, Row] = {}
+        self.covers: dict[int, Cover] = {}
 
     def meta(self, t) -> _Value:
         self.value(t)
@@ -284,6 +328,7 @@ class _Abstract(_Interpreter):
             return self._where_pair(base, vs, ms, fl)
         if (row := self._row(t, base, args, fl)) is not None:
             self.rows[id(t)] = row
+        covered = self._cover(t, base, fl)
         a, b = fl[0], fl[1] if len(fl) > 1 else None
         known = torch.stack([f.known for f in fl]).all(0)
         if t.fn == "winner":
@@ -297,6 +342,8 @@ class _Abstract(_Interpreter):
         v, m = entries(value, known, *_unknown(t.fn, a, b, floor), _low(t.fn, a, b))
         for mask, source in _alias(t.fn, a, b, vs[0], vs[-1]):
             m = torch.where(mask & (m != KNOWN), ms[source], m)
+        if covered is not None:
+            m = torch.where(covered & (m != KNOWN), m >> BITS << BITS | POSITIVE, m)
         return _Value(v, base.axes), m
 
     def _row(self, t: Co, base: _Value, args, fl) -> Row | None:
@@ -307,11 +354,31 @@ class _Abstract(_Interpreter):
                 return _product_row(held[0], fl[1]) or _product_row(held[1], fl[0])
             case "exp" if held[0] is not None and held[0].zero:
                 return Row(held[0].labels, False, held[0].mask)
-            case "sub":
-                shift = t.args[1].arg if isinstance(t.args[1], Stop) else t.args[1]
-                if isinstance(shift, Red) and shift.how == "max" and shift.groups == 1 and shift.first is None \
-                        and shift.arg is t.args[0]:     # x minus its slice's maximum: an exact zero where it is finite
-                    return Row(frozenset(shift.over), True, fl[1].fin)
+            case "sub" if (shifted := _shifted(t)) is not None and not shifted[1]:
+                # x minus its slice's maximum: an exact zero where it is finite
+                return Row(frozenset(shifted[0].over), True, fl[1].fin)
+        return None
+
+    def _cover(self, t: Co, base: _Value, fl) -> torch.Tensor | None:
+        """Records the cover ``t`` carries (see `Cover`) and returns the entries ``t`` is proved positive at: where it
+        adds the last of a summed cover's exps."""
+        shape = base.tensor.shape
+        match t.fn:
+            case "sub" if (shifted := _shifted(t)) is not None and shifted[1]:
+                red, rest = shifted
+                self.covers[id(t)] = Cover(frozenset(red.over), t.args[1], rest, fl[1].fin)
+            case "exp" if (held := self.covers.get(id(t.args[0]))) is not None and held.labels:
+                self.covers[id(t)] = held
+            case "add":
+                for i in (0, 1):
+                    held = self.covers.get(id(t.args[i]))
+                    if held is None or held.labels or (rest := _consumed(held, t.args[1 - i])) is None:
+                        continue
+                    self.covers[id(t)] = held._replace(rest=rest)
+                    if not rest:
+                        mask = _Value(held.mask, self.value(t.args[i]).axes)
+                        return _aligned(mask, base.axes).expand(shape) & torch.stack(
+                            [f.nonneg & f.fin for f in fl]).all(0)
         return None
 
     @staticmethod
@@ -332,6 +399,8 @@ class _Abstract(_Interpreter):
         if t.groups == 1:
             first = t.how == "max" and t.first is not None
             row = self.rows.get(id(t.arg))
+            if (cover := self.covers.get(id(t.arg))) is not None and t.how == "sum" and cover.labels == set(t.over):
+                self.covers[id(t)] = cover._replace(labels=frozenset(), mask=cover.mask.any(axes))
             witness = None if row is None or row.zero or not row.labels <= set(t.over) or t.how not in ("sum", "mean") \
                 else row.mask.any(axes) if axes else row.mask
             v, m = (self._first_max(t, x, mx, axes) if first

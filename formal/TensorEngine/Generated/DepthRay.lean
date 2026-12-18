@@ -133,7 +133,7 @@ def prefix_l2_identity : Prop :=
 /-- If the orthogonal part's squared partial sums ‖Σ_{l<j} ξ_l‖² form a submartingale, then for y > 0 the running maximum of ‖Σ_{l<j}(ξ_l + b_l)‖² over j <= L exceeds y with probability at most 4 (Σ E‖ξ_l‖² + L Σ E‖b_l‖²)/y (Doob plus Markov): the additive L·y slack of `PrefixSlack` is what a martingale maximal bound delivers. The orthogonal part and the drift are abstract: that the network's prop innovations form such a submartingale and its drift is small is open.
     Used by: `assumptions.DEPTH_COHERENCE` / `rules.depth_coherence`: the abstract martingale route to the depth-coherence predicate pathwise (Doob's maximal inequality). -/
 def prefix_max_slack_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {n L : ℕ}
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] {n L : ℕ}
       (ℱ : Filtration ℕ (inferInstance : MeasurableSpace Ω)) (ξ b : ℕ → Ω → EuclideanSpace ℝ (Fin n)),
     (∀ l, MemLp (ξ l) 2 volume) → (∀ l, MemLp (b l) 2 volume) → (∀ l j, l ≠ j → ∫ ω, inner ℝ (ξ l ω) (ξ j ω) = 0) →
     Submartingale (fun j ω => ‖∑ l ∈ Finset.range j, ξ l ω‖ ^ 2) ℱ volume →

@@ -38,7 +38,7 @@ from tensor_engine.relative import LARS, Relative
 from tensor_engine.sde import Undetermined
 from tensor_engine.tp.series import Series
 from tests.plants import Plant, calls, guards
-from tests.step_constants_cases import predict, test_first_step_runs_through_attention_layer_norm_and_an_activation
+from tests.step_constants_cases import predict
 from tests.first_step_graphs import SINK_BASE, sink_attention
 from tests.test_frontend_reach import _Grid
 from tests.test_frontend_refusals import TOKENS, _scores, _trace as _block_trace
@@ -116,17 +116,6 @@ def _eps_statistic(step):
     normalized, _ = stack_ops()
     xs = [torch.randn(2, 4), torch.randn(2, 4)]
     return Residual().eps_statistic(normalized, xs, step, SimpleNamespace(factor=lambda op: 0.5))
-
-
-@cache
-def _residual_step():
-    """A plain residual's first-step arguments, as `step_constants_cases`' attention block's first step reads them."""
-    return calls(Residual, "first_step", test_first_step_runs_through_attention_layer_norm_and_an_activation)[0][0]
-
-
-def _residual_first_step(normalized: bool):
-    primitive, op, *rest = _residual_step()
-    return primitive.first_step(stack_ops()[0] if normalized else op, *rest)
 
 
 class _Sinked(nn.Module):
@@ -714,8 +703,6 @@ PLANTS = {
         lambda: _capture(lambda params: {}), lambda: _capture(dict), raises=ValueError),
     "tensor_engine.primitives.residual:Residual.eps_statistic": Plant(
         lambda: _eps_statistic(None), lambda: _eps_statistic(torch.tensor(0.1)), raises=UnsupportedMeasurementError),
-    "tensor_engine.primitives.residual:Residual.first_step": Plant(
-        lambda: _residual_first_step(True), lambda: _residual_first_step(False), raises=FirstStepRefused),
     "tensor_engine.relative:Relative.__post_init__": tuple(
         Plant(lambda edit=edit: edit(LARS.transform), lambda: replace(LARS.transform, floor=0.5), raises=ValueError)
         for edit in (lambda lars: replace(lars, floor=2.0, ceiling=1.0),
