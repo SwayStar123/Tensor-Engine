@@ -216,9 +216,9 @@ def parameter_labels(x, dims, channel_axis=None, *, name):
     return tuple(features[k] for k in axes)
 
 
-def weight(op) -> term.Param:
+def weight(op, start=term.Start.DRAW) -> term.Param:
     labels = parameter_labels(op.inputs[0], op.param.out_dims, op.attrs.get("channel_axis"), name=op.param.name)
-    return term.Param(labels, tuple(("out_dims", j) for j in range(len(labels))))
+    return term.Param(labels, tuple(("out_dims", j) for j in range(len(labels))), start=start)
 
 
 def carries(out: term.Term) -> bool:

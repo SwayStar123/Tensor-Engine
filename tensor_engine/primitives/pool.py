@@ -154,10 +154,6 @@ class Pool(BaseValue, Primitive):
         return IndexMap((values, replace(values, detached=one_slot(op))), None,
                         uniform=complete, origins=(0,) if complete else ())
 
-    def gradient_order(self, op, i):
-        # one slot a block: neither the logits nor the bias move the output (a softmax over one entry is 1)
-        return None if one_slot(op) and i != 0 else 1
-
     def own_stated(self, op, assumptions=None):
         return super().own_stated(op, assumptions) + (
             () if assumptions is None else rules.value_change_stated(semantics.quantity(SIZE, op), assumptions))
@@ -265,9 +261,6 @@ class Pool(BaseValue, Primitive):
         param_activation=Term(claim("BLOCK_SOFTMAX_DERIVATIVE", v=X, size=SIZE), 0, 1))
     claims = rule_set.claims()
 
-    def param_roles(self, op):
-        return ("out",) + ("diag",) * (len(op.param.shape) - 1)     # a logit per block slot, per channel
-
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # linear in the values; the logits and the bias pinned
 
@@ -289,11 +282,9 @@ class Pool(BaseValue, Primitive):
                           logits=op.inputs[1], across_moment=True, means=(0,))
 
     # ----- structural zeros: sum_j w_j v_j, w = softmax(z + B) is never zero ------------------------------------------
-    def divisor_nonzero(self, op, z, step=None):
+    def divisor_nonzero(self, op, z):
         """A block's softmax sum: nonzero unless all its logits are masked (-inf; an unknown one is taken finite)."""
-        if step is None:
-            return unmasked(op.inputs[1])
-        return _slots(op, step)[3].any(2)
+        return unmasked(op.inputs[1])
 
     def changes(self, op, d, z0, z1, dp, pz0):
         if not (self.divisor_nonzero(op, z0) and self.divisor_nonzero(op, z1)):
@@ -731,18 +722,6 @@ def _sources(t: Tensor) -> set:
     ops = list(Graph.upstream_ops((t,)))
     return ({x for x in (t, *(i for op in ops for i in op.inputs)) if x.producer is None} |
             {op.param.name for op in ops if op.param is not None})
-
-
-def _slots(op, step):
-    """Each output's pool slots (`blocks`): which value and logit entry each slot copies, which values are not exact
-    zeros and which logits are not -inf."""
-    from .dependence import copies, gather_constants
-    ratio, overlap = step.ctx.size(op.attrs["block"]), op.attrs["overlap"]
-    (value_index, _), inserted = copies(lambda xs: blocks(*xs, ratio, None, overlap)[0], step.shapes)
-    values = gather_constants([value_index], inserted, step.constants[:1]) != 0
-    (_, logit_index), inserted = copies(lambda xs: blocks(*xs, ratio, None, overlap)[1], step.shapes)
-    finite = gather_constants([logit_index], inserted, step.constants[1:]) != float("-inf")
-    return value_index, values, logit_index, finite
 
 
 def pool(values, logits, ratio: int, bias=None, overlap: bool = False):

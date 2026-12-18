@@ -22,7 +22,7 @@ from tests.lipschitz_harness import build
 KINDS = ("act", "add", "attend", "bias", "concat", "contract", "delta_rule", "depth_push", "depth_read", "depth_stack",
          "dropout", "expand", "feature_reduce", "feature_softmax", "gain", "grouped", "hyper_residual", "keymask",
          "lerp", "linear", "mix", "mul", "norm", "offset", "pool", "position_reduce", "reshape", "residual", "rope",
-         "route", "scale", "scan", "score_bias", "shortconv", "sink_softmax", "softmax", "spatial_pool",
+         "route", "scale", "scan", "score_bias", "shortconv", "sink_softmax", "sinkhorn", "softmax", "spatial_pool",
          "spatial_transform", "stop_gradient", "stream", "stream_map", "unfold", "zero")
 GRADIENT_KINDS = ("add",)       # the term differentiates as the kernel does: broadcast inputs get their summed gradient
 
@@ -166,9 +166,9 @@ def test_a_norm_whose_named_axes_do_not_hold_its_extents_or_gain_is_refused(name
 
 def test_a_slice_without_coordinates_is_a_plain_regroup_only_where_its_feature_count_is_provably_kept():
     """`Reshape._run` refuses a slice that may change the feature count (which positions it folds in is not recorded):
-    its term regroups the innermost position axis and the features together, so it names no feature-only split; an
-    identical or equally sized feature set is a regroup."""
-    from tensor_engine.defn.structure import selects, splits
+    its term regroups the innermost position axis and the features together; an identical or equally sized feature set
+    is a regroup."""
+    from tensor_engine.defn.structure import selects
     from tensor_engine.graph import Graph
     g = Graph()
     a, b, c = (g.dim(name, width=1, base_size=size) for name, size in (("a", 4), ("b", 8), ("c", 4)))
@@ -177,7 +177,7 @@ def test_a_slice_without_coordinates_is_a_plain_regroup_only_where_its_feature_c
 
     def positions(op):
         return [l for l in of(op).defn(op).out.labels if l.sort == "p"]
-    assert splits(folded, of(folded).defn(folded).out) == () and selects(of(folded).defn(folded).out)
+    assert selects(of(folded).defn(folded).out)
     assert len(positions(folded)) == len(positions(same)) == len(positions(resized)) == 1
     assert positions(folded) != positions(same) == positions(resized)
 

@@ -14,7 +14,8 @@ from ..assumptions import (NONCANCELLING_CHANGE_TERMS, NONCANCELLING_SUM_TERMS, 
 from ..exponents import Affine, Envelope, Mono, Var, is_envelope, is_mono, maxes_reported
 from ..errors import DerivationError
 from ..graph import Graph, Op
-from ..primitives.base import backward_cuts, floor_bound, sign_symmetric_draw
+from ..defn.term import Start
+from ..primitives.base import backward_cuts, default_start, floor_bound, sign_symmetric_draw
 from ..rules import CHANGE_CHANNELS, NOISE_CHANNELS
 from .core import Bounds, attributing, requirement_read, unlogged
 from .positivity import OFFSET_FORWARD_READINGS, READINGS, STRUCTURAL, SYMMETRIC_READS
@@ -312,10 +313,11 @@ class InitStructure:
         for o in graph.ops:
             if o.param is not None:
                 users.setdefault(o.param.name, []).append(o)
-        # the parameters whose sign flip is a symmetry of the init law: fresh, sign-symmetric draws at every use
+        # the parameters whose sign flip is a symmetry of the init law: fresh, sign-symmetric draws at every use whose
+        # term declares a drawn start (a traced draw of a ones-start gain is not one)
         self.symmetric = frozenset(
             name for name, uses in users.items() if self.fresh(uses[0].param)
-            and all(sign_symmetric_draw(o) and not primitives.of(o).constant_param for o in uses))
+            and all(sign_symmetric_draw(o) and default_start(o) is Start.DRAW for o in uses))
         blocks = roles.blocks(graph).values()
         repeated = {o for block in blocks for o in block.ops}
         # an op outside every repeated block runs once: any symmetric source no repeated op uses flips exactly there
@@ -785,12 +787,6 @@ def concrete(term, values: dict[str, object]) -> Affine | None:
     return out
 
 
-def _variant_kinds() -> tuple[str, ...]:
-    """The op kinds whose claims' table rows differ by variant (`Primitive.variant` overridden)."""
-    base = primitives.base.Primitive.variant
-    return tuple(sorted(kind for kind, p in primitives.PRIMITIVES.items() if type(p).variant is not base))
-
-
 def _rests(key, detail: str) -> list[str]:
     """The premises row ``key`` is attained on: its READINGS entry's and those its ``given`` names (`'; '`-joined)."""
     given = re.search(r"(?:^| )given (.+)$", detail)
@@ -806,7 +802,9 @@ def readings_lean() -> str:
     (`positivity.READINGS` and its `given`); the UPPER claims a missing row makes unattained, with their
     term counts; and the claims whose unattainment the op decides (`Claim.unattained`)."""
     from . import CLAIMS
-    variants = _variant_kinds()
+    # Forward roles have no result slots or emitted channels: only a variant carries a prefix.
+    variants = sorted({kind for kind, direction, _, _, role in attains_table()
+                       if direction == "forward" and ": " in role})
     rows = []
     for key, (how, detail) in sorted(attains_table().items()):
         kind, direction, claim, index, role = key

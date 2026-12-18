@@ -131,12 +131,12 @@ section Ev
 
 variable (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ)
 
-theorem Prog.ev_lit (q : ℚ) (i : Fin n) : p.ev μ W (.lit q) i = q := rfl
+theorem Prog.ev_lit (q : ℚ) (i : Fin n) : p.ev p.zeroVec μ W (.lit q) i = q := rfl
 
 theorem Expr.isLit_eq {q : ℚ} {e : Expr} (h : e.isLit q = true) : e = .lit q := by
   cases e <;> simp_all [Expr.isLit]
 
-theorem Prog.ev_plus (a b : Expr) (i : Fin n) : p.ev μ W (a.plus b) i = p.ev μ W a i + p.ev μ W b i := by
+theorem Prog.ev_plus (a b : Expr) (i : Fin n) : p.ev p.zeroVec μ W (a.plus b) i = p.ev p.zeroVec μ W a i + p.ev p.zeroVec μ W b i := by
   unfold Expr.plus
   split_ifs with hb ha
   · rw [Expr.isLit_eq hb, Prog.ev_lit]
@@ -145,7 +145,7 @@ theorem Prog.ev_plus (a b : Expr) (i : Fin n) : p.ev μ W (a.plus b) i = p.ev μ
     simp
   · rfl
 
-theorem Prog.ev_times (a b : Expr) (i : Fin n) : p.ev μ W (a.times b) i = p.ev μ W a i * p.ev μ W b i := by
+theorem Prog.ev_times (a b : Expr) (i : Fin n) : p.ev p.zeroVec μ W (a.times b) i = p.ev p.zeroVec μ W a i * p.ev p.zeroVec μ W b i := by
   unfold Expr.times
   split_ifs with hb ha
   · rw [Expr.isLit_eq hb, Prog.ev_lit]
@@ -154,7 +154,7 @@ theorem Prog.ev_times (a b : Expr) (i : Fin n) : p.ev μ W (a.times b) i = p.ev 
     simp
   · rfl
 
-theorem Expr.sqLike_nonneg : ∀ {e : Expr}, e.sqLike = true → ∀ i : Fin n, 0 ≤ p.ev μ W e i
+theorem Expr.sqLike_nonneg : ∀ {e : Expr}, e.sqLike = true → ∀ i : Fin n, 0 ≤ p.ev p.zeroVec μ W e i
   | .mul a b, h, i => by
     obtain rfl : a = b := by simpa [Expr.sqLike] using h
     exact mul_self_nonneg _
@@ -168,7 +168,7 @@ theorem Expr.sqLike_nonneg : ∀ {e : Expr}, e.sqLike = true → ∀ i : Fin n, 
   | .g _, h, _ | .v _, h, _ | .c _, h, _ | .act _ _, h, _ | .vjp _ _ _, h, _ | .seed, h, _ | .mom _, h, _
   | .map _ _, h, _ => by simp [Expr.sqLike] at h
 
-theorem Expr.nonneg_ev (hwf : p.Wf) : ∀ {e : Expr}, e.nonneg p.instrs = true → ∀ i : Fin n, 0 ≤ p.ev μ W e i
+theorem Expr.nonneg_ev (hwf : p.Wf) : ∀ {e : Expr}, e.nonneg p.instrs = true → ∀ i : Fin n, 0 ≤ p.ev p.zeroVec μ W e i
   | .mom b, h, i => by
     simp only [Expr.nonneg] at h
     cases hb : p.instrs[b]? with
@@ -181,7 +181,7 @@ theorem Expr.nonneg_ev (hwf : p.Wf) : ∀ {e : Expr}, e.nonneg p.instrs = true �
       have hm : p.instrs[b]? = some (Instr.moment ins.input) := by
         rw [hb]
         exact congrArg some (of_decide_eq_true h.1)
-      rw [Prog.ev_mom p μ W hwf hm hbe]
+      rw [Prog.ev_mom (z := p.zeroVec) p μ W hwf hm hbe]
       exact div_nonneg (Finset.sum_nonneg fun j _ => Expr.sqLike_nonneg p μ W h.2 j) (Nat.cast_nonneg n)
   | .add a b, h, i => by
     simp only [Expr.nonneg, Bool.and_eq_true] at h
@@ -199,34 +199,34 @@ section EvAt
 
 variable {c : Cert} {p : Prog} {μ : Model} {y : ℕ → ℝ} {n : ℕ} {W : Idx (p.matrices μ) n → ℝ}
 
-theorem evAt_lit (q : ℚ) (i : Fin n) : p.ev (modelAt c p μ y n) W (.lit q) i = q := rfl
+theorem evAt_lit (q : ℚ) (i : Fin n) : p.ev p.zeroVec (modelAt c p μ y n) W (.lit q) i = q := rfl
 
-theorem evAt_c (k : ℕ) (i : Fin n) : p.ev (modelAt c p μ y n) W (.c k) i = (modelAt c p μ y n).κ k := rfl
+theorem evAt_c (k : ℕ) (i : Fin n) : p.ev p.zeroVec (modelAt c p μ y n) W (.c k) i = (modelAt c p μ y n).κ k := rfl
 
 theorem evAt_mulc (k : ℕ) (e : Expr) (i : Fin n) :
-    p.ev (modelAt c p μ y n) W (.mul (.c k) e) i = (modelAt c p μ y n).κ k * p.ev (modelAt c p μ y n) W e i := rfl
+    p.ev p.zeroVec (modelAt c p μ y n) W (.mul (.c k) e) i = (modelAt c p μ y n).κ k * p.ev p.zeroVec (modelAt c p μ y n) W e i := rfl
 
 theorem evAt_mul (a b : Expr) (i : Fin n) :
-    p.ev (modelAt c p μ y n) W (.mul a b) i = p.ev (modelAt c p μ y n) W a i * p.ev (modelAt c p μ y n) W b i := rfl
+    p.ev p.zeroVec (modelAt c p μ y n) W (.mul a b) i = p.ev p.zeroVec (modelAt c p μ y n) W a i * p.ev p.zeroVec (modelAt c p μ y n) W b i := rfl
 
-theorem evAt_v (j : ℕ) (i : Fin n) : p.ev (modelAt c p μ y n) W (.v j) i = coord (p.exec (modelAt c p μ y n) W i) j :=
+theorem evAt_v (j : ℕ) (i : Fin n) : p.ev p.zeroVec (modelAt c p μ y n) W (.v j) i = coord (p.exec p.zeroVec (modelAt c p μ y n) W i) j :=
   rfl
 
 theorem evAt_add (a b : Expr) (i : Fin n) :
-    p.ev (modelAt c p μ y n) W (.add a b) i = p.ev (modelAt c p μ y n) W a i + p.ev (modelAt c p μ y n) W b i := rfl
+    p.ev p.zeroVec (modelAt c p μ y n) W (.add a b) i = p.ev p.zeroVec (modelAt c p μ y n) W a i + p.ev p.zeroVec (modelAt c p μ y n) W b i := rfl
 
 theorem evAt_act (k : Kernel) (e : Expr) (i : Fin n) :
-    p.ev (modelAt c p μ y n) W (.act k e) i = k.fn (p.ev (modelAt c p μ y n) W e i) := rfl
+    p.ev p.zeroVec (modelAt c p μ y n) W (.act k e) i = k.fn (p.ev p.zeroVec (modelAt c p μ y n) W e i) := rfl
 
 theorem evAt_map (f : ScalarMap) (e : Expr) (i : Fin n) :
-    p.ev (modelAt c p μ y n) W (.map f e) i = f.fn (p.ev (modelAt c p μ y n) W e i) := rfl
+    p.ev p.zeroVec (modelAt c p μ y n) W (.map f e) i = f.fn (p.ev p.zeroVec (modelAt c p μ y n) W e i) := rfl
 
 theorem evAt_plus (a b : Expr) (i : Fin n) :
-    p.ev (modelAt c p μ y n) W (a.plus b) i = p.ev (modelAt c p μ y n) W a i + p.ev (modelAt c p μ y n) W b i :=
+    p.ev p.zeroVec (modelAt c p μ y n) W (a.plus b) i = p.ev p.zeroVec (modelAt c p μ y n) W a i + p.ev p.zeroVec (modelAt c p μ y n) W b i :=
   Prog.ev_plus p (modelAt c p μ y n) W a b i
 
 theorem evAt_times (a b : Expr) (i : Fin n) :
-    p.ev (modelAt c p μ y n) W (a.times b) i = p.ev (modelAt c p μ y n) W a i * p.ev (modelAt c p μ y n) W b i :=
+    p.ev p.zeroVec (modelAt c p μ y n) W (a.times b) i = p.ev p.zeroVec (modelAt c p μ y n) W a i * p.ev p.zeroVec (modelAt c p μ y n) W b i :=
   Prog.ev_times p (modelAt c p μ y n) W a b i
 
 end EvAt
@@ -617,15 +617,15 @@ variable (c : Cert) (p : Prog) (μ : Model) (y : ℕ → ℝ) {n : ℕ} (W : Idx
 def FInv (k : Nat) : Cls → Prop
   | .row w e x => oneOf (axAt c g t) .width (t.labelsOf k) = some w ∧ ∀ (cc : Coord) (h : cc w < n),
       t.v (envOf c p μ y W g t) k cc =
-        (n : ℝ) ^ ((x : ℝ) - nodeMove c y g t k) * p.ev (modelAt c p μ y n) W e ⟨cc w, h⟩
+        (n : ℝ) ^ ((x : ℝ) - nodeMove c y g t k) * p.ev p.zeroVec (modelAt c p μ y n) W e ⟨cc w, h⟩
   | .scal e x => units (axAt c g t) (t.labelsOf k) = true ∧ ∀ (cc : Coord) (i : Fin n),
-      t.v (envOf c p μ y W g t) k cc = (n : ℝ) ^ ((x : ℝ) - nodeMove c y g t k) * p.ev (modelAt c p μ y n) W e i
+      t.v (envOf c p μ y W g t) k cc = (n : ℝ) ^ ((x : ℝ) - nodeMove c y g t k) * p.ev p.zeroVec (modelAt c p μ y n) W e i
   | .param => (∃ ls, t.nd k = .leaf ls) ∧ t.val k = .param
   | .sel f => oneOf (axAt c g t) .fixed (t.labelsOf k) = some f ∧ (∃ i ls, t.nd k = .input i ls) ∧
       ∀ cc, t.v (envOf c p μ y W g t) k cc = 1
   | .ro o kk e x => oneOf (axAt c g t) .fixed (t.labelsOf k) = some o ∧ ∀ (cc : Coord) (h : cc o < μ.dOut),
       t.v (envOf c p μ y W g t) k cc = (n : ℝ) ^ ((x : ℝ) - nodeMove c y g t k) *
-        ((modelAt c p μ y n).κ kk * ((∑ j, p.readRows μ W ⟨cc o, h⟩ j * p.ev (modelAt c p μ y n) W e j) / n))
+        ((modelAt c p μ y n).κ kk * ((∑ j, p.readRows p.zeroVec μ W ⟨cc o, h⟩ j * p.ev p.zeroVec (modelAt c p μ y n) W e j) / n))
 
 /-- What the node lemmas assume of the op: a positive width, a well-formed program, a term in the value semantics
     whose op is the certificate's, with distinct parameters and a move its weights carry. -/
@@ -641,7 +641,7 @@ structure Setup (n : ℕ) (D : String) : Prop where
 /-- The forward rows the node lemmas read: each a produced tensor's row in the program. -/
 def FwOk (fw : List (String × Expr)) : Prop :=
   ∀ u e, fw.lookup u = some e → produced c u = true ∧
-    ∀ i, p.val (modelAt c p μ y n) W u false i = p.ev (modelAt c p μ y n) W e i
+    ∀ i, p.val p.zeroVec (modelAt c p μ y n) W u false i = p.ev p.zeroVec (modelAt c p μ y n) W e i
 
 /-- A contraction of row `a` (width `w`): with a Gaussian matrix leaf `lf` (labels `[b, w]`) over `w` alone, a G-var
     (`b` the node's width) or the readout (`b` its fixed label). -/
@@ -824,12 +824,12 @@ theorem paramAt_leaf {q : String} (hq : g.param = some q) {ls : List Nat} (cc : 
           fun l => (axAt c g t l, cc l) with
       | "const", _ => μ.κ (p.params.idxOf q) * (n : ℝ) ^ sigmaAt c y q
       | "gaussian", [(some Ax.width, i)] | "gaussian", [(some Ax.width, i), (some Ax.fixed, _)] =>
-        μ.κ (p.params.idxOf q) * (n : ℝ) ^ sigmaAt c y q * coord (p.vector μ W q) i
+        μ.κ (p.params.idxOf q) * (n : ℝ) ^ sigmaAt c y q * coord (p.vector p.zeroVec μ W q) i
       | "gaussian", [(some Ax.width, i), (some Ax.width, j)] =>
         μ.κ (p.params.idxOf q) * (n : ℝ) ^ sigmaAt c y q * if h : i < n ∧ j < n then p.square μ W q ⟨i, h.1⟩ ⟨j, h.2⟩ else 0
       | "gaussian", [(some Ax.fixed, r), (some Ax.width, j)] =>
         μ.κ (p.params.idxOf q) * (n : ℝ) ^ sigmaAt c y q *
-          if h : r < μ.dOut ∧ j < n then p.readRows μ W ⟨r, h.1⟩ ⟨j, h.2⟩ else 0
+          if h : r < μ.dOut ∧ j < n then p.readRows p.zeroVec μ W ⟨r, h.1⟩ ⟨j, h.2⟩ else 0
       | _, _ => 0 := by
   unfold paramAt
   rw [hq, Option.getD_some, ← nonunits_map]
@@ -837,18 +837,28 @@ theorem paramAt_leaf {q : String} (hq : g.param = some q) {ls : List Nat} (cc : 
 
 /-- The exponent-0 rows the move keeps: the program reads a vector at `modelAt` as at `μ`. -/
 theorem Prog.ev_col {j : Nat} (hj : j < p.vecs.length) (kk : Nat) (i : Fin n) :
-    p.ev (modelAt c p μ y n) W (.mul (.c kk) (.v j)) i = (modelAt c p μ y n).κ kk * coord (p.exec μ W i) j := by
+    p.ev p.zeroVec (modelAt c p μ y n) W (.mul (.c kk) (.v j)) i = (modelAt c p μ y n).κ kk * coord (p.exec p.zeroVec μ W i) j := by
   rw [evAt_mulc, evAt_v]
   congr 1
   exact Prog.exec_v_resc0 _ _ W (Prog.vecs_lt_vectors hj) i
 
 theorem vector_eq {q : String} {j : Nat} (h : idxIn p.vecs q = .ok j) (i : Fin n) :
-    p.vector μ W q i = coord (p.exec μ W i) j := by
+    p.vector p.zeroVec μ W q i = coord (p.exec p.zeroVec μ W i) j := by
   obtain ⟨hidx, hmem⟩ := idxIn_idxOf h
   simp [Prog.vector, hmem, hidx]
 
 theorem vecs_lt {q : String} {j : Nat} (h : idxIn p.vecs q = .ok j) : j < p.vecs.length :=
   (List.getElem?_eq_some_iff.1 (idxIn_ok h).1).1
+
+/-- The check's vector lookup: the vector's index, and the program starts it at zero as the op's law says. -/
+theorem lookup_vec {q out : String} {z : Bool} {j : Nat} (h : (Entries.lookup p).vec q out z = .ok j) :
+    idxIn p.vecs q = .ok j ∧ p.zvecs.contains q = z := by
+  simp only [Entries.lookup] at h
+  split_ifs at h with hz
+  exact ⟨h, by simpa using hz⟩
+
+theorem zeroVec_idx {q : String} {j : Nat} (h : idxIn p.vecs q = .ok j) : p.zeroVec j = p.zvecs.contains q := by
+  simp [Prog.zeroVec, (idxIn_ok h).1]
 
 theorem inv_leafParam (S : Setup c p y g t n D) {k : Nat} {ls : List Nat} (hk : k < t.term.nodes.size)
     (hnd : t.nd k = .leaf ls) (hv : t.val k = .param) {cl : Cls}
@@ -864,13 +874,29 @@ theorem inv_leafParam (S : Setup c p y g t n D) {k : Nat} {ls : List Nat} (hk : 
   rw [Time.bind_ok] at h
   obtain ⟨q, hq, h⟩ := h
   have hq' : g.param = some q := param_ok hq
-  split_ifs at h with hsh hz hc hgs hnone
-  · -- zero
+  split_ifs at h with hsh hz hw hc hgs hnone
+  · -- zero, a width vector: the column of its zero stage
     simp only [beq_iff_eq] at hz
-    rcases shaped_ok h with ⟨v, -, hv1, rfl⟩ | ⟨-, hu, rfl⟩
-    · refine ⟨by rwa [hls], fun cc hc' => ?_⟩
+    obtain ⟨v, hv1⟩ := Option.isSome_iff_exists.1 hw
+    rw [hv1] at h
+    rw [Time.bind_ok] at h
+    obtain ⟨kk, -, h⟩ := h
+    rw [Time.bind_ok] at h
+    obtain ⟨jv, hjv, h⟩ := h
+    obtain ⟨hjv, hzq⟩ := lookup_vec hjv
+    have hzj : p.zeroVec jv = true := (zeroVec_idx hjv).trans hzq
+    have h0 : ∀ i : Fin n, coord (p.exec p.zeroVec (modelAt c p μ y n) W i) jv = 0 := fun i =>
+      Prog.exec_zero p (modelAt c p μ y n) W ((p.zeroVec_lt hzj).trans_le (Nat.le_add_right _ _)) hzj i
+    rcases shaped_ok h with ⟨v', hvv, -, rfl⟩ | ⟨h', -, -⟩
+    · obtain rfl := Option.some.inj hvv
+      refine ⟨by rwa [hls], fun cc hc' => ?_⟩
       rw [hval, paramAt_leaf hq', filter_oneOf hv1, hz]
-      simp [evAt_lit]
+      simp [evAt_mulc, evAt_v, h0]
+    · cases h'
+  · -- zero, a constant
+    simp only [beq_iff_eq] at hz
+    rcases shaped_ok h with ⟨v, hv, -, rfl⟩ | ⟨-, hu, rfl⟩
+    · simp [hv] at hw
     · refine ⟨by rwa [hls], fun cc i => ?_⟩
       rw [hval, paramAt_leaf hq', filter_units hu, hz]
       simp [evAt_lit]
@@ -898,6 +924,7 @@ theorem inv_leafParam (S : Setup c p y g t n D) {k : Nat} {ls : List Nat} (hk : 
     obtain ⟨kk, hkk, h⟩ := h
     rw [Time.bind_ok] at h
     obtain ⟨jv, hjv, h⟩ := h
+    obtain ⟨hjv, -⟩ := lookup_vec hjv
     rw [Time.bind_ok] at h
     obtain ⟨s, hs, h⟩ := h
     obtain ⟨hidx, hmem⟩ := idxIn_idxOf hkk
@@ -1087,11 +1114,11 @@ theorem inv_einRow (S : Setup c p y g t n D) {k a lf w : Nat} {ls args : List Na
         omega
       refine ⟨by rw [hls]; exact hbo, fun cc hc => ?_⟩
       rw [hv, hδk]
-      rw [Prog.ev_g p (modelAt c p μ y n) W S.wf (k := j') (m := mt) (sc := kk) (e := e) (hins.trans (by simp [hF]))
+      rw [Prog.ev_g (z := p.zeroVec) p (modelAt c p μ y n) W S.wf (k := j') (m := mt) (sc := kk) (e := e) (hins.trans (by simp [hF]))
         hmlt' hbe, if_neg hF, Ops.linear_apply]
       rw [← Fin.sum_univ_eq_sum_range]
       have hrow : ∀ j : Fin n, t.v (envOf c p μ y W g t) a (cc.set a' j) = (n : ℝ) ^ ((x : ℝ) - nodeMove c y g t a) *
-          p.ev (modelAt c p μ y n) W e j := fun j => by
+          p.ev p.zeroVec (modelAt c p μ y n) W e j := fun j => by
         rw [ha.2 _ (by simp)]
         simp
       have hpar : ∀ j : Fin n, t.v (envOf c p μ y W g t) lf (cc.set a' j) =
@@ -1124,11 +1151,11 @@ theorem inv_einRow (S : Setup c p y g t n D) {k a lf w : Nat} {ls args : List Na
       refine ⟨by rw [hls]; exact hbo, fun cc hc => ?_⟩
       rw [hv, hδk, ← Fin.sum_univ_eq_sum_range]
       have hrow : ∀ j : Fin n, t.v (envOf c p μ y W g t) a (cc.set a' j) = (n : ℝ) ^ ((x : ℝ) - nodeMove c y g t a) *
-          p.ev (modelAt c p μ y n) W e j := fun j => by
+          p.ev p.zeroVec (modelAt c p μ y n) W e j := fun j => by
         rw [ha.2 _ (by simp)]
         simp
       have hpar : ∀ j : Fin n, t.v (envOf c p μ y W g t) lf (cc.set a' j) =
-          (modelAt c p μ y n).κ kk * (n : ℝ) ^ ((s : ℝ) - factorMove c y g) * p.readRows μ W ⟨cc b, hc⟩ j := fun j => by
+          (modelAt c p μ y n).κ kk * (n : ℝ) ^ ((s : ℝ) - factorMove c y g) * p.readRows p.zeroVec μ W ⟨cc b, hc⟩ j := fun j => by
         rw [v_param S (hlfk.trans hk) hlf, hlb, paramAt_leaf hq']
         simp only [List.map_cons, List.map_nil, Term.Coord.set_apply, if_neg hbw, ite_true]
         rw [List.filter_cons_of_pos (by simp [hbx]), List.filter_cons_of_pos (by simp [haxw]), List.filter_nil]
@@ -1186,6 +1213,7 @@ theorem inv_einSel (S : Setup c p y g t n D) {k a lf f : Nat} {ls args : List Na
     obtain ⟨kk, hkk, h⟩ := h
     rw [Time.bind_ok] at h
     obtain ⟨jv, hjv, h⟩ := h
+    obtain ⟨hjv, -⟩ := lookup_vec hjv
     rw [Time.bind_ok] at h
     obtain ⟨s, hs, h⟩ := h
     obtain rfl := ((pure_ok_iff _ _).1 h).symm
@@ -1207,7 +1235,7 @@ theorem inv_einSel (S : Setup c p y g t n D) {k a lf f : Nat} {ls args : List Na
 theorem inv_shaped (S : Setup c p y g t n D) {k : Nat} {ls : List Nat} (hls : t.labelsOf k = ls) {w : Option Nat}
     {E : Expr} {X : ℚ} {cl : Cls} (h : (ctxOf c g t D).shaped ls w E X = .ok cl)
     (hval : ∀ (cc : Coord) (i : Fin n), (∀ v, w = some v → cc v = i) →
-      t.v (envOf c p μ y W g t) k cc = (n : ℝ) ^ ((X : ℝ) - nodeMove c y g t k) * p.ev (modelAt c p μ y n) W E i) :
+      t.v (envOf c p μ y W g t) k cc = (n : ℝ) ^ ((X : ℝ) - nodeMove c y g t k) * p.ev p.zeroVec (modelAt c p μ y n) W E i) :
     FInv c p μ y W g t k cl := by
   rcases shaped_ok h with ⟨v, rfl, hv, rfl⟩ | ⟨rfl, hu, rfl⟩
   · exact ⟨by rw [hls, axAt_eq S.wd]; exact hv, fun cc hc => hval cc ⟨cc v, hc⟩ fun v' hv' => by cases hv'; rfl⟩
@@ -1247,7 +1275,7 @@ theorem co_args (S : Setup c p y g t n D) {pre : Array Cls} {args : List Nat}
     (h : List.Forall₂ (fun cl e => (∃ v, cl = .row v e.1 e.2 ∧ w = some v) ∨ cl = .scal e.1 e.2)
       (args.map (pre.getD · default)) es) (cc : Coord) (i : Fin n) (hi : ∀ v, w = some v → cc v = i) :
     List.Forall₂ (fun a (e : Expr × ℚ) => t.v (envOf c p μ y W g t) a cc =
-      (n : ℝ) ^ ((e.2 : ℝ) - nodeMove c y g t a) * p.ev (modelAt c p μ y n) W e.1 i) args es := by
+      (n : ℝ) ^ ((e.2 : ℝ) - nodeMove c y g t a) * p.ev p.zeroVec (modelAt c p μ y n) W e.1 i) args es := by
   induction args generalizing es with
   | nil => cases h; exact .nil
   | cons a args ih =>
@@ -1356,7 +1384,7 @@ theorem inv_act (S : Setup c p y g t n D) {k a : Nat} {ls : List Nat} (hls : t.l
     (hval : ∀ cc, t.v (envOf c p μ y W g t) k cc = K.fn (t.v (envOf c p μ y W g t) a cc))
     (hδ : nodeMove c y g t k = 0 ∧ nodeMove c y g t a = 0)
     (H : ∀ (cc : Coord) (i : Fin n), (∀ v, w = some v → cc v = i) →
-      t.v (envOf c p μ y W g t) a cc = (n : ℝ) ^ ((x : ℝ) - nodeMove c y g t a) * p.ev (modelAt c p μ y n) W e i) :
+      t.v (envOf c p μ y W g t) a cc = (n : ℝ) ^ ((x : ℝ) - nodeMove c y g t a) * p.ev p.zeroVec (modelAt c p μ y n) W e i) :
     FInv c p μ y W g t k cl := by
   unfold Ctx.act at h
   by_cases hx : (x == 0) = true
@@ -1502,7 +1530,7 @@ theorem inv_coRow (S : Setup c p y g t n D) {pre : Array Cls} {k : Nat} {ls : Li
       have hA₁ := hargs a₁ (by simp)
       simp only at h
       refine inv_shaped S hls h fun cc ⟨iv, hiv⟩ hi => ?_
-      have hsv : t.v (envOf c p μ y W g t) s₁ cc = p.ev (modelAt c p μ y n) W e ⟨iv, hiv⟩ := by
+      have hsv : t.v (envOf c p μ y W g t) s₁ cc = p.ev p.zeroVec (modelAt c p μ y n) W e ⟨iv, hiv⟩ := by
         rcases hcs with ⟨w', hw'⟩ | hsc
         · rw [hw'] at hs₁
           have hw'₁ := oneOf_mem hs₁.1
@@ -1654,7 +1682,7 @@ theorem inv_red (S : Setup c p y g t n D) {fw : List (String × Expr)} {pre : Ar
       have h1 : ∀ l ∈ over, l ≠ w → env.ext l = 1 := fun l hl hlw =>
         envOf_ext_unit c p μ y W g t (by rw [axAt_eq S.wd]; exact units_mem hun (List.mem_erase_of_ne hlw |>.2 hl))
       have hsum := boxSum_row env.ext hond hwo (envOf_ext_width c p μ y W g t haxw) h1
-        (G := fun j => (n : ℝ) ^ ((x : ℝ) - nodeMove c y g t a) * p.ev (modelAt c p μ y n) W e j)
+        (G := fun j => (n : ℝ) ^ ((x : ℝ) - nodeMove c y g t a) * p.ev p.zeroVec (modelAt c p μ y n) W e j)
         (P := fun _ => True) (fun c' _ hc' => ha.2 c' hc') (fun _ _ _ _ _ => trivial)
       have hcount := count_row env.ext hond hwo (envOf_ext_width c p μ y W g t haxw) h1
       have hins := (idxIn_ok hbb).1
@@ -1662,7 +1690,7 @@ theorem inv_red (S : Setup c p y g t n D) {fw : List (String × Expr)} {pre : Ar
       rw [hins] at hins'
       obtain rfl := Option.some.inj hins'
       refine ⟨by rw [hls, axAt_eq S.wd]; exact hul, fun cc i => ?_⟩
-      rw [hv, hsum _ trivial, hδ, Prog.ev_mom p (modelAt c p μ y n) W S.wf hins hbe, ← Finset.mul_sum]
+      rw [hv, hsum _ trivial, hδ, Prog.ev_mom (z := p.zeroVec) p (modelAt c p μ y n) W S.wf hins hbe, ← Finset.mul_sum]
       by_cases hm : (ctxOf c g t D).isMean k = true
       · simp only [ctxOf] at hm
         simp only [hm, ite_true]
@@ -1683,7 +1711,7 @@ theorem inv_red (S : Setup c p y g t n D) {fw : List (String × Expr)} {pre : Ar
       have h1 : ∀ l ∈ over, env.ext l = 1 := fun l hl =>
         envOf_ext_unit c p μ y W g t (by rw [axAt_eq S.wd]; exact units_mem hun hl)
       have hbox : boxSum env.ext over (t.v env a) cc = (n : ℝ) ^ ((x : ℝ) - nodeMove c y g t a) *
-          p.ev (modelAt c p μ y n) W e i :=
+          p.ev p.zeroVec (modelAt c p μ y n) W e i :=
         boxSum_ones env.ext h1 (P := fun _ => True) (fun c' _ => ha.2 c' i) (fun _ _ _ _ => trivial) cc trivial
       rw [hv, hbox, hδ, count_ones env.ext h1]
       all_goals simp

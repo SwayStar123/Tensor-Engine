@@ -12,7 +12,7 @@ from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import DENSE, Count, Graph, Reduction
 from tensor_engine.objectives import MSE
 from tensor_engine.primitives import of
-from tensor_engine.primitives.base import term_for
+from tensor_engine.primitives.base import default_start, term_for
 from tests.plants import Plant, guards
 from tests.plants.refusals_3 import context
 from tests.plants.refusals_6 import _model
@@ -304,7 +304,16 @@ def _projected(constant: bool):
     g = Graph()
     op = g.linear(g.input("x", g.dim("d"), encoding=DENSE), g.dim("e"), "W").producer
     op.param.zero_init = constant
-    return laws.matrix(op, of(op).defn(op)).profiled(op, _drawn().coords, 1.0)
+    return laws.matrix(op, of(op).defn(op).out).profiled(op, _drawn().coords, 1.0)
+
+
+def _started(declared):
+    """A linear's parameter start, its kind declaring ``declared`` against the term's drawn leaf."""
+    from unittest import mock
+    g = Graph()
+    op = g.linear(g.input("x", g.dim("d"), encoding=DENSE), g.dim("e"), "W").producer
+    with mock.patch.object(type(of(op)), "initial", declared, create=True):
+        return default_start(op)
 
 
 def _profile(carries: bool):
@@ -353,6 +362,7 @@ LAWS = {
         FirstStepRefused),
     "tensor_engine.defn.laws:_broadcast": guards(_product, (_copies(False),), [(_copies(True),)], FirstStepRefused),
     "tensor_engine.defn.laws:Projection.profiled": guards(_projected, (False,), [(True,)], FirstStepRefused),
+    "tensor_engine.primitives.base:default_start": guards(_started, (term.Start.DRAW,), [(term.Start.ONES,)]),
     "tensor_engine.primitives.base:Primitive.first_step_profile": Plant(
         lambda: _profile(True), lambda: _profile(False)),
     "tensor_engine.torch_model:GraphModel.predicted_rms.<locals>.even": guards(

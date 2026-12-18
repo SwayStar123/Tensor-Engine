@@ -61,6 +61,26 @@ def _nonpositive():
     return g
 
 
+def _cumprod():
+    """A prefix product of 32 positive decays (fixed extent): underflows to zero in float32."""
+    g = Graph()
+    d, e = g.dim("d", width=1), g.dim("e")
+    h = g.linear(g.input("x", d, encoding="dense"), e, "W")
+    g.loss(g.linear(g.scan(g.act(h, "bounded_decay", name="decay"), "product", "prod", -1), g.dim("out"), "head"))
+    return g
+
+
+def _masked_linear():
+    """A linear map reading a top-k keymask's scores: finite or -inf, so its outputs may be infinite or NaN."""
+    g = Graph()
+    d, heads, hd = g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("x", d, encoding="dense"), (heads, hd), "W")
+    selector = g.contract(h, h, over=hd, name="selector")
+    masked = g.keymask(g.contract(h, h, over=hd, name="scores"), "masked", "topk", selector=selector, count=2)
+    g.loss(g.linear(masked, g.dim("out"), "head"))
+    return g
+
+
 def _tabled_offset():
     """An offset adding a recorded fixed table (one entry per feature, distinct) to a projection."""
     g = Graph()
@@ -271,6 +291,8 @@ def _corpus():
     yield "position table", _position_table, {"d": 8, "out": 8}, {}, 8
     yield "window rows", _window_rows, {"d": 8, "heads": 2, "head_dim": 4, "out": 8}, {}, 8
     yield "empty rows", _empty_rows, {"d": 8, "heads": 2, "head_dim": 4, "block": 2, "out": 8}, {}, 8
+    yield "cumulative product", _cumprod, {"d": 8, "e": 32, "out": 8}, {}, 8
+    yield "masked linear", _masked_linear, {"d": 8, "heads": 2, "head_dim": 4, "out": 8}, {}, 8
     yield "tabled offset", _tabled_offset, {"d": 8, "out": 8}, {}, 8
     yield "one-slot pool", _one_slot_pool, {"d": 8, "block": 1, "out": 8}, {}, 8
     yield "one-source read", _one_source_read, {"d": 8, "out": 8}, {}, 8
@@ -560,10 +582,15 @@ def _all_sites():
     return [site for group in sites().values() for site in group]
 
 
+# graphs whose sites read non-finite entries, where only the derived `constants` claim anything about the output
+CONSTANTS_ONLY = {"masked linear": ("constants",)}
+
+
 @functools.cache
 def results() -> list:
     """(site, fact -> refutations or `Skipped`) for every site: the one corpus pass the tests read."""
-    return [(site, soundness.check(site)) for site in _all_sites()]
+    return [(site, soundness.check(site, CONSTANTS_ONLY.get(name))) for name, group in sites().items()
+            for site in group]
 
 
 def _skipped(found) -> bool:
@@ -573,10 +600,6 @@ def _skipped(found) -> bool:
 # declared facts the oracle refutes, by (corpus graph, kind, fact), with their refutations: each a finding
 # (docs/findings.md) or a todo, none silent
 REFUTED = {
-    # route's hand `constants` certifies entries a known zero over a -inf score turns to NaN (todo R10)
-    ("moe_unnormalized", "route", "constants"): {
-        "constants: route 'routed': partly known 2 (model dtype): a certified entry is not executed",
-        "constants: route 'routed': partly known 2 (torch.float32): a certified entry is not executed"},
     # an eps of 1e-50 moves no float64 output
     ("tiny floor", "norm", "eps_moment"): {
         "eps_moment: norm 'floored': its output stays as its eps 1e-50 moves, declared"},
@@ -646,7 +669,6 @@ SKIPPED = {
     ("bias", "local_along"): "n names several axes",
     ("spatial_transform", "extents"): "a feature axis precedes a position axis",
     ("reshape", "extents"): "a feature axis precedes a position axis",
-    ("linear", "constant_param"): "not the use the parameter is initialised at, or a mapped parameter",
     ("grouped", "applies_matrix"): "one output row per member: reach cannot tell a matrix from a per-entry map",
     ("stream_map", "index_map"): "an input read through other ops of the graph (`Map.through`), not this op's run",
 }
@@ -711,13 +733,22 @@ def _table_plant(support):
 
 def _zero_times_inf_table(self, op, step):
     """A table's constants that miss an infinite input reaching an empty row (0 * inf)."""
-    from tensor_engine.primitives.dependence import zero_unless
+    from tensor_engine.primitives.dependence import FINITE, Known, zero_unless
     from tensor_engine.primitives.position_reduce import _tabled
     if op.attrs["operation"] != "table":
         return None
-    return zero_unless(_tabled(op, step.constants[0] != 0) > 0, step.out_shape)
+    return Known(zero_unless(_tabled(op, step.constants[0] != 0) > 0, step.out_shape),
+                 torch.full(step.out_shape, FINITE))
 
 
+def _low_read_finite(self, op, step):
+    """A linear map's constants reading a finite-or-minus-infinity input as finite."""
+    from tensor_engine.primitives.dependence import FINITE, LOW
+    kinds = tuple(None if k is None else k.masked_fill(k == LOW, FINITE) for k in step.kinds)
+    return _LINEAR_CONSTANTS(self, op, replace(step, kinds=kinds))
+
+
+_LINEAR_CONSTANTS = type(PRIMITIVES["linear"]).constants
 _SCAN_MAP = type(PRIMITIVES["scan"]).index_map     # the declared one, for a plant changing feature scans alone
 
 # (fact, kind, Primitive attribute, planted value: a constant or a function of the op): each a wrong declaration
@@ -748,7 +779,7 @@ PLANTED = [
     ("parameter_multiplied_inputs", "bias", "parameter_multiplied_inputs", _plant((0,))),
     ("exchangeable_inputs", "attend", "exchangeable_inputs", _plant((0, 1))),
     ("scalar_function", "norm", "scalar_function", _plant(())),
-    ("dead_entries", "act", "dead_entries", Primitive.dead_entries),                 # relu's off piece
+    ("dead_entries", "act", "dead_entries", _plant(False)),  # The default now detects the off piece.
     ("projects_backward", "norm", "projects_backward", _plant(False)),      # the norm's y <y, g> / n
     ("projects_backward", "residual", "projects_backward", Primitive.projects_backward),     # the default's claim
     ("kinked", "act", "scalar_function", _plant(())),                                      # relu's kink undeclared
@@ -770,14 +801,12 @@ PLANTED = [
     ("flat_at", "depth_read", "flat_at", _plant(lambda op: ([False] * len(op.inputs), True))),  # many sources' query
     ("normalises", "softmax", "normalises", None),                                           # the default's claim
     ("normalises", "sink_softmax", "normalises", None),                                      # a hidden sink's mass
-    ("contracts_pairs", "contract", "contracts_pairs", False),
+    ("contracts_pairs", "contract", "contracts_pairs", _plant(False)),
     ("copy_axes", "expand", "copy_axes", Primitive.copy_axes),                               # the default's claim
     ("unit_l2_over", "norm", "unit_l2_over", Primitive.unit_l2_over),                        # the default's claim
     ("noise_channel", "dropout", "noise_channel", Primitive.noise_channel),                  # the default's claim
     ("eps_moment", "norm", "eps_moment", _plant(None)),                                      # a fixed eps undeclared
     ("added_table", "offset", "added_table", Primitive.added_table),                          # a real fixed table
-    ("constant_param", "linear", "constant_param", True),
-    ("constant_param", "gain", "constant_param", False),                                      # the default's claim
     ("index_map", "stop_gradient", "index_map", _plant(lambda op: IndexMap((Map(),)))),       # its gradient reads none
     ("index_map", "softmax", "index_map", _plant(lambda op: IndexMap((Map(),) * len(op.inputs)))),  # a key mixes
     ("index_map", "zero", "index_map", _plant(lambda op: IndexMap((Map(),)))),                # its output reads none
@@ -801,6 +830,7 @@ PLANTED = [
     ("index_map", "position_reduce", "index_map", _table_plant(
         lambda row: frozenset(j for j, e in enumerate(row) if e) or frozenset(range(len(row))))),   # an empty row
     ("constants", "position_reduce", "constants", _zero_times_inf_table),
+    ("constants", "linear", "constants", _low_read_finite),
     ("index_map", "attend", "index_map", _plant(lambda op: IndexMap((Map(keys="all"), Map("all")), None))),  # a causal
     ("index_map", "keymask", "index_map", _plant(lambda op: IndexMap((Map(),) * len(op.inputs), None))),  # empty rows
     ("index_map", "pool", "index_map", _plant(lambda op: IndexMap((Map(("pick", 0)),) * 2, None))),   # its blocks
@@ -815,7 +845,6 @@ PLANTED = [
     # and change rule of a dividing op
     *((fact, kind, "divisor_nonzero", _plant(True)) for kind in ("norm", "route")
       for fact in ("forward_zero", "backward_zero", "changes")),
-    ("constants", "route", "divisor_nonzero", _plant(True)),    # the derived constants of the other kinds never read it
     ("hidden_after", "act", "hidden_after", _plant(KEPT)),                                   # act(-inf) is finite
     ("hidden_after", "add", "hidden_after", _plant(KEPT)),                                   # 0 + y is not 0
     ("hidden_after", "dropout", "hidden_after", _plant(RELEASED)),                           # dropped zeros stay 0
@@ -853,23 +882,56 @@ def _unfinite_sub(real):
     return unknown
 
 
+def _positive_product(real):
+    """A product of finite arguments read positive (an entry's kind is checked where it is not certified)."""
+    def unknown(fn, a, b, attr):
+        fin, pos, nonneg = real(fn, a, b, attr)
+        return (fin, a.fin & b.fin, a.fin & b.fin) if fn == "mul" else (fin, pos, nonneg)
+    return unknown
+
+
+def _any_factor_row(real):
+    """A positive row entry kept through a product with a factor that may be zero (a relu router's scores)."""
+    return lambda row, factor: row if row is not None and not row.zero else real(row, factor)
+
+
+def _unexact_product(real):
+    """A product of unknown positives read positive (a prefix product of 32 decays underflows in float32)."""
+    from tensor_engine.defn.constants import BITS
+    from tensor_engine.primitives.dependence import NONNEG, POSITIVE
+
+    def summarise(v, m, how, *rest):
+        value, k = real(v, m, how, *rest)
+        if how != "prod":
+            return value, k
+        return value, torch.where(k & (1 << BITS) - 1 == NONNEG, k >> BITS << BITS | POSITIVE, k)
+    return summarise
+
+
 def _unrounded_floor(real):
     """A clamp's floor read as positive whatever the executed dtype rounds it to (float32 rounds 1e-50 to zero)."""
     return lambda fn, a, b, attr: real(fn, a, b, None if attr is None else torch.ones_like(attr))
 
 
-# the derived `constants` (`defn.constants`): each fault, the kind it is seen on, and the function it breaks
-DERIVED_FAULTS = [("_exact", _unfinite_mul, "mul"), ("_unknown", _unfinite_sub, "delta_rule"),
-                  ("_unknown", _unrounded_floor, "norm")]
+# the derived `constants` (`defn.constants`): each fault, the kind it is seen on, the function it breaks and the
+# refutation it draws
+DERIVED_FAULTS = [("_exact", _unfinite_mul, "mul", "a certified entry is not executed"),
+                  ("_unknown", _unfinite_sub, "delta_rule", "a certified entry is not executed"),
+                  ("_unknown", _unrounded_floor, "norm", "a certified entry is not executed"),
+                  ("_unknown", _positive_product, "mul", "an entry is not of its kind"),
+                  ("_summarise", _unexact_product, "scan", "an entry is not of its kind"),
+                  ("_product_row", _any_factor_row, "route", "a certified entry is not executed")]
 
 
-@pytest.mark.parametrize("name, fault, kind", DERIVED_FAULTS, ids=[f"{n}-{k}" for n, _, k in DERIVED_FAULTS])
-def test_a_planted_fault_in_the_derived_constants_is_refuted(monkeypatch, name, fault, kind):
+@pytest.mark.parametrize("name, fault, kind, refutation", DERIVED_FAULTS,
+                         ids=[f"{n}-{k}" for n, _, k, _ in DERIVED_FAULTS])
+def test_a_planted_fault_in_the_derived_constants_is_refuted(monkeypatch, name, fault, kind, refutation):
     from tensor_engine.defn import constants
     of_kind = [site for site in _all_sites() if site.op.kind == kind]
     monkeypatch.setattr(constants, name, fault(getattr(constants, name)))
     assert of_kind
-    assert any(soundness.check(site, ("constants",)).get("constants") for site in of_kind), f"{name} on {kind}"
+    found = [r for site in of_kind for r in soundness.check(site, ("constants",)).get("constants") or ()]
+    assert any(refutation in r for r in found), f"{name} on {kind}"
 
 
 def _inheriting(classes) -> list[str]:
@@ -884,17 +946,16 @@ def test_no_primitive_inherits_another_primitives_facts():
     assert _inheriting(classes + [planted]) == ["Planted(Reshape)"]
 
 
-def test_a_kind_whose_attainment_rows_differ_by_variant_declares_its_variant():
-    """`Primitive.variant` None reads every `ATTAINS` row of the kind for every op of it: a kind with variant-specific
-    rows (a role prefixed by other than an operand name) must declare the variant that selects them."""
-    import re
-    from tensor_engine.claims.attainment import input_names
+def test_variant_prefixes_match_the_executed_terms():
+    """Forward role prefixes must match each op's derived variant, not the class defining the hook."""
+    from tensor_engine.claims.attainment import role_prefix
     from tensor_engine.claims.positivity import ATTAINS
-    from tensor_engine.primitives.base import Primitive
-    operands = {(site.op.kind, f"in{name}") for site in _all_sites() for name in input_names(site.op)}  # input roles
-    prefixes = {(kind, m[1]) for kind, *_, role in ATTAINS if (m := re.match(r"(\w+): ", role))}
-    prefixed = {kind for kind, prefix in prefixes - operands}
-    assert prefixed and all(type(PRIMITIVES[kind]).variant is not Primitive.variant for kind in prefixed)
+    prefixes = {(kind, role.partition(": ")[0] + ": ") for kind, direction, *_, role in ATTAINS
+                if direction == "forward" and ": " in role}
+    kinds = {kind for kind, _ in prefixes}
+    for site in _all_sites():
+        if site.op.kind in kinds:
+            assert (site.op.kind, role_prefix(site.op)) in prefixes
 
 
 def test_a_value_read_claimed_at_a_key_no_row_shows_is_refuted(monkeypatch):
@@ -910,11 +971,11 @@ def test_a_value_read_claimed_at_a_key_no_row_shows_is_refuted(monkeypatch):
 def test_a_window_row_past_the_keys_proves_no_value_read(monkeypatch):
     """Executed: queries past a window's keys show none, their values reached by none; a key restriction calling every
     window row nonempty lets attend's values be read certain there, which the probe refutes."""
-    from tensor_engine.primitives.base import KeyRestriction, PairCounts
     (attend,) = [site for site in sites()["window rows"] if site.op.kind == "attend"]
     assert soundness.check(attend, ("index_map",))["index_map"] == []
-    monkeypatch.setattr(type(PRIMITIVES["keymask"]), "pair_restriction", lambda self, op: KeyRestriction(
-        PairCounts(op.attrs["keys"], op.attrs["queries"]), "-inf", empty=op.attrs["mode"] != "window"))
+    # A sink can empty even a visible row by underflow, so plant false certainty on the weights themselves.
+    weights = attend.op.inputs[0]
+    monkeypatch.setattr(type(of(weights.producer)), "visible_keys", _plant(replace(visible_keys(weights), empty=False)))
     assert soundness.check(attend, ("index_map",))["index_map"]
 
 
@@ -1190,16 +1251,11 @@ def test_a_kept_or_narrowed_restriction_whose_op_moves_keys_is_refuted_at_its_he
     assert soundness.check_hidden_after(site)
 
 
-@pytest.mark.parametrize("graph, kind, old", [
-    ("window over blocks", "keymask", lambda m: ("shows_every_row", lambda op: op.attrs["mode"] == "window"
-                                                 and m._own_pairs(op.inputs[0]))),
-    ("queries joined", "concat", lambda m: ("union_restrictions", lambda parts, hidden, along_keys:
-                                            union_restrictions(parts, hidden, True)))])
-def test_masked_logits_derived_to_show_every_row_a_key_do(monkeypatch, graph, kind, old):
-    """A window over a blocks mask and a queries join inherit empty rows; the old derivations, refuted, did not."""
-    import importlib
-    module = importlib.import_module(f"tensor_engine.primitives.{kind}")
+@pytest.mark.parametrize("graph, kind", [("window over blocks", "keymask"), ("queries joined", "concat")])
+def test_masked_logits_derived_to_show_every_row_a_key_do(monkeypatch, graph, kind):
+    """The executed mask intersection and query join refute a false row witness at the codec boundary."""
     (site,) = [site for site in sites()[graph] if site.op.kind == kind and site.op.output.name in ("masked", "joined")]
-    assert visible_keys(site.op.output).empty and soundness.check_visible_keys(site) is None
-    monkeypatch.setattr(module, *old(module))
+    shown = visible_keys(site.op.output)
+    assert shown.empty and soundness.check_visible_keys(site) is None
+    monkeypatch.setattr(type(PRIMITIVES[kind]), "visible_keys", _plant(replace(shown, empty=False)))
     assert not visible_keys(site.op.output).empty and soundness.check_visible_keys(site)

@@ -194,9 +194,6 @@ class SpatialPool(Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # an average or a max: positively homogeneous of degree one
 
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     sums = Sums.NONE  # a max, or an average over a fixed window of fixed spatial dims: no scaling axis
 
     @staticmethod
@@ -212,12 +209,6 @@ class SpatialPool(Primitive):
                              "requires verified (batch, channel, height, width) axis roles")
         return graph._op(SpatialPool.kind, (x,), x.dims, name, spatial_pool=dict(config),
                          reduced_dims=reduced, input_shape=tuple(input_shape), input_sizes=tuple(input_sizes or ()))
-
-    def kinked(self, op):
-        return "max" in op.attrs["spatial_pool"]["kind"]       # the maximum jumps where two entries cross
-
-    def dead_entries(self, op):
-        return "max" in op.attrs["spatial_pool"]["kind"]       # an entry below its window's maximum passes none
 
     def dependence(self, op):
         return Dependence()     # its moments are not predicted (`predict` raises); a mean over a fixed window

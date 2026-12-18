@@ -34,7 +34,7 @@ from .positivity import COMMON_PART, VALUE_CHANGE_READING, Typed, several
 
 AREA = "Compression"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
-                                 "TensorEngine.Ops")
+                                 "TensorEngine.Ops", "TensorEngine.Serves")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # the softmax weight of slot k over n slots, and its derivative's value (Lean fragments used below)
@@ -116,23 +116,25 @@ CONVEX_MEAN_PLUS_NOISE = Claim(
                "moment s^2, in L^2): exactly E[(sum_j w_j (m + xi_j))^2] = (sum_j w_j)^2 m^2 + (sum_j w_j^2) s^2. "
                "For a convex combination (w >= 0, sum w = 1) the common part m is kept exactly, the output lies "
                "between the smallest and the largest value (no growth), and 1/n <= sum w^2 <= 1 (uniform weights "
-               "give exactly 1/n). Exponent reading with n = N^size, m = N^mean, s = N^noise and spread weights "
-               "(sum w^2 ~ 1/n): max(mean, noise - size/2): independent values average down by n^-1/2, a common "
-               "part does not; sharp weights (sum w^2 ~ 1) would keep the noise (an assumption of the rule)."),
+               "give exactly 1/n); spread weights (each w_j <= b / n) give sum w^2 <= b / n, so it is Theta(1/n). "
+               "Exponent reading with n = N^size, m = N^mean, s = N^noise and spread weights (sum w^2 ~ 1/n): "
+               "max(mean, noise - size/2): independent values average down by n^-1/2, a common part does not; sharp "
+               "weights (sum w^2 ~ 1) would keep the noise (an assumption of the rule)."),
     terms=((("mean", F(1)),), (("noise", F(1)), ("size", F(-1, 2)))),
     counts=("size",),                   # spread weights: sum w^2 ~ 1/n, no constants
     terms_kind="identity",
     lean_identity="(" + PROBABILITY + """
-  (n : ℕ) (w : Fin n → ℝ) (m s : ℝ) (ξ : Fin n → Ω → ℝ),
-  (∀ j, MemLp (ξ j) 2) →
-  (∀ j j', j ≠ j' → ∫ ω, ξ j ω * ξ j' ω = 0) →
-  (∀ j, ∫ ω, ξ j ω = 0) →
+  (n : ℕ) (w : Fin n → ℝ) (m s : ℝ) (ξ : Fin n → Ω → ℝ)
+  (hr_memlp_two : ∀ j, MemLp (ξ j) 2 volume)
+  (hcopies : (∀ j j', j ≠ j' → ∫ ω, ξ j ω * ξ j' ω = 0) ∧ ∀ j, ∫ ω, ξ j ω = 0),
   (∀ j, ∫ ω, (ξ j ω) ^ 2 = s ^ 2) →
   ∫ ω, (∑ j, w j * (m + ξ j ω)) ^ 2 = (∑ j, w j) ^ 2 * m ^ 2 + (∑ j, w j ^ 2) * s ^ 2) ∧
-  (∀ (n : ℕ) (w v : Fin n → ℝ) (lo hi : ℝ), (∀ j, 0 ≤ w j) → ∑ j, w j = 1 →
+  (∀ (n : ℕ) (w v : Fin n → ℝ) (lo hi : ℝ) (hd_nonnegative_weights : ∀ j, 0 ≤ w j)
+      (hd_weights_sum_to_one : ∑ j, w j = 1),
     (∀ j, lo ≤ v j ∧ v j ≤ hi) → lo ≤ ∑ j, w j * v j ∧ ∑ j, w j * v j ≤ hi) ∧
-  (∀ (n : ℕ) (w : Fin n → ℝ), (∀ j, 0 ≤ w j) → ∑ j, w j = 1 →
-    ∑ j, w j ^ 2 ≤ 1 ∧ 1 ≤ (n : ℝ) * ∑ j, w j ^ 2) ∧
+  (∀ (n : ℕ) (w : Fin n → ℝ) (hd_nonnegative_weights : ∀ j, 0 ≤ w j) (hd_weights_sum_to_one : ∑ j, w j = 1),
+    ∑ j, w j ^ 2 ≤ 1 ∧ 1 ≤ (n : ℝ) * ∑ j, w j ^ 2 ∧
+    ∀ b : ℝ, Serves.upper (∀ (hp_spread_pooling : ∀ j, w j ≤ b / (n : ℝ)), ∑ j, w j ^ 2 ≤ b / (n : ℝ))) ∧
   ∀ (n : ℕ), 0 < n → ∑ _j : Fin n, (1 / (n : ℝ)) ^ 2 = 1 / (n : ℝ)
 """,
     lean_scaling="""
@@ -241,7 +243,7 @@ KEYMASK_HIDDEN_DIAGONAL = Claim(
                "lookup; the Lean scaling is only N^x N^o = N^(x + o)."),
     terms=((("x", F(1)), ("overlap", F(1))),),
     lean_identity=f"""
-(∀ {{Ω : Type*}} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+({PROBABILITY}
     (T n d : ℕ) (factor m σ : ℝ) (x : Fin T → Fin n → ℝ) (W : Fin d → Fin n → Ω → ℝ),
     (∀ c c' i j, Integrable (fun ω => W c i ω * W c' j ω)) →
     (∀ c c' i j, ∫ ω, W c i ω * W c' j ω = if c = c' ∧ i = j then σ ^ 2 else 0) →
@@ -250,7 +252,7 @@ KEYMASK_HIDDEN_DIAGONAL = Claim(
       (MemLp (fun ω => {_SCORE} q k) 2 →
         (∫ ω, {_SCORE} q q) * (∫ ω, {_SCORE} k k) * (∑ i, x q i * x k i) ^ 2
           ≤ (∫ ω, ({_SCORE} q k) ^ 2) * ((∑ i, x q i ^ 2) * ∑ i, x k i ^ 2))) ∧
-  (∀ {{Ω : Type*}} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ({PROBABILITY}
     (T n d : ℕ) (factor m σ : ℝ) (ids : Fin T → Fin n) (W : Fin d → Fin n → Ω → ℝ),
     iIndepFun (fun p : Fin d × Fin n => W p.1 p.2) → (∀ c i, Measurable (W c i)) → (∀ c i, MemLp (W c i) 2) →
     (∀ c i, ∫ ω, W c i ω = 0) → (∀ c i, ∫ ω, W c i ω ^ 2 = σ ^ 2) →
@@ -258,7 +260,7 @@ KEYMASK_HIDDEN_DIAGONAL = Claim(
       let x : Fin T → Fin n → ℝ := fun t i => if i = ids t then 1 else 0
       (∀ t, ∫ ω, {_SCORE} t t = factor * m ^ 2 * ((d : ℝ) * σ ^ 2)) ∧
         ∫ ω, ({_SCORE} q k) ^ 2 = factor ^ 2 * m ^ 4 * ((d : ℝ) * σ ^ 4)) ∧
-  ∀ {{Ω : Type*}} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  {PROBABILITY}
     (T n d : ℕ) (factor m σ μ4 : ℝ) (ids : Fin T → Fin n) (W : Fin d → Fin n → Ω → ℝ),
     iIndepFun (fun p : Fin d × Fin n => W p.1 p.2) → (∀ c i, Measurable (W c i)) → (∀ c i, MemLp (W c i) 4) →
     (∀ c i, ∫ ω, W c i ω ^ 2 = σ ^ 2) → (∀ c i, ∫ ω, W c i ω ^ 4 = μ4) →

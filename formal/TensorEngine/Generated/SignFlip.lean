@@ -13,7 +13,7 @@ namespace TensorEngine
     Used by: measurable (`Facts.uncorrelated`: a slice fact's flip negates a tensor's entries at one coordinate of the axis and leaves the others, so two entries differing along it have zero raw cross moment given the data, Ω the parameter draws; `measurable.uncorrelated_along` drops `provenance.UNCORRELATED_COORDINATES` there, stating `finite init product moments`).
     Read by (generated): measurable._uncorrelated. -/
 def slice_flip_zero_cross_moment_identity : Prop :=
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (X Y : Ω → ℝ),
     IdentDistrib (fun ω => (X ω, Y ω)) (fun ω => (-X ω, Y ω)) volume volume →
     Integrable (fun ω => X ω * Y ω) → ∫ ω, X ω * Y ω = 0) ∧
@@ -23,7 +23,7 @@ def slice_flip_zero_cross_moment_identity : Prop :=
 
 /-- Consequence `flip_zero_cross_moment` of `slice_flip_zero_cross_moment_identity`, read by the rules. -/
 def slice_flip_zero_cross_moment_flip_zero_cross_moment : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (X Y : Ω → ℝ),
     IdentDistrib (fun ω => (X ω, Y ω)) (fun ω => (-X ω, Y ω)) volume volume →
     Integrable (fun ω => X ω * Y ω) → ∫ ω, X ω * Y ω = 0
@@ -85,7 +85,7 @@ def norm_sign_equivariant_l2_sign_equivariant : Prop :=
     Used by: measurable (`Facts.uncorrelated`: an op rotating fixed pairs of its one input along a dim, `index_maps` "rotate", keeps the dim's entries uncorrelated given the data, Ω the parameter draws, where the input is sliced along it, zero cross moments, and alike, equal second moments: i.i.d. rows, or a norm's exchangeable groups of them. That a "rotate" feature is `Ops.ropeFreq`'s fixed disjoint pairs is the frontend's recognition, not proved; `finite init product moments` is stated).
     Read by (generated): measurable._uncorrelated. -/
 def rope_pair_zero_cross_moment_identity : Prop :=
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {h : ℕ}
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] {h : ℕ}
     (X : Fin (h + h) → Ω → ℝ) (freq : Fin h → ℝ) (scale : ℝ) (inv : Bool) (t : ℕ) (i : Fin h),
     let Y := fun j ω => Ops.ropeFreq freq scale inv t (fun k => X k ω) j
     Integrable (fun ω => X (Fin.castAdd h i) ω * X (Fin.natAdd h i) ω) →
@@ -95,7 +95,7 @@ def rope_pair_zero_cross_moment_identity : Prop :=
     ∫ ω, Y (Fin.castAdd h i) ω * Y (Fin.natAdd h i) ω = 0 ∧
       ∫ ω, Y (Fin.castAdd h i) ω ^ 2 = ∫ ω, Y (Fin.natAdd h i) ω ^ 2 ∧
       ∫ ω, Y (Fin.castAdd h i) ω ^ 2 = ∫ ω, X (Fin.castAdd h i) ω ^ 2) ∧
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {h : ℕ}
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] {h : ℕ}
     (X X' : Fin (h + h) → Ω → ℝ) (freq freq' : Fin h → ℝ) (scale scale' : ℝ) (inv inv' : Bool) (t t' : ℕ)
     (i i' : Fin h),
     let Y := fun j ω => Ops.ropeFreq freq scale inv t (fun k => X k ω) j
@@ -112,14 +112,14 @@ def rope_pair_zero_cross_moment_identity : Prop :=
     ∫ ω, Y (Fin.castAdd h i) ω * Y' (Fin.natAdd h i') ω = 0 ∧
     ∫ ω, Y (Fin.natAdd h i) ω * Y' (Fin.castAdd h i') ω = 0 ∧
     ∫ ω, Y (Fin.natAdd h i) ω * Y' (Fin.natAdd h i') ω = 0) ∧
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (a b : Ω → ℝ) (c s : ℝ),
     Integrable (fun ω => a ω * b ω) → Integrable (fun ω => a ω ^ 2) → Integrable (fun ω => b ω ^ 2) →
     ∫ ω, a ω * b ω = 0 → ∫ ω, a ω ^ 2 = ∫ ω, b ω ^ 2 → c ^ 2 + s ^ 2 = 1 →
     ∫ ω, (c * a ω - s * b ω) * (s * a ω + c * b ω) = 0 ∧
       ∫ ω, (c * a ω - s * b ω) ^ 2 = ∫ ω, (s * a ω + c * b ω) ^ 2 ∧
       ∫ ω, (c * a ω - s * b ω) ^ 2 = ∫ ω, a ω ^ 2) ∧
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (a b a' b' : Ω → ℝ) (c s c' s' : ℝ),
     Integrable (fun ω => a ω * a' ω) → Integrable (fun ω => a ω * b' ω) →
     Integrable (fun ω => b ω * a' ω) → Integrable (fun ω => b ω * b' ω) →
@@ -137,7 +137,7 @@ def rope_pair_zero_cross_moment_identity : Prop :=
 
 /-- Consequence `rotation_keeps_zero_cross_moments` of `rope_pair_zero_cross_moment_identity`, read by the rules. -/
 def rope_pair_zero_cross_moment_rotation_keeps_zero_cross_moments : Prop :=
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {h : ℕ}
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] {h : ℕ}
     (X : Fin (h + h) → Ω → ℝ) (freq : Fin h → ℝ) (scale : ℝ) (inv : Bool) (t : ℕ) (i : Fin h),
     let Y := fun j ω => Ops.ropeFreq freq scale inv t (fun k => X k ω) j
     Integrable (fun ω => X (Fin.castAdd h i) ω * X (Fin.natAdd h i) ω) →
@@ -147,7 +147,7 @@ def rope_pair_zero_cross_moment_rotation_keeps_zero_cross_moments : Prop :=
     ∫ ω, Y (Fin.castAdd h i) ω * Y (Fin.natAdd h i) ω = 0 ∧
       ∫ ω, Y (Fin.castAdd h i) ω ^ 2 = ∫ ω, Y (Fin.natAdd h i) ω ^ 2 ∧
       ∫ ω, Y (Fin.castAdd h i) ω ^ 2 = ∫ ω, X (Fin.castAdd h i) ω ^ 2) ∧
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {h : ℕ}
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] {h : ℕ}
     (X X' : Fin (h + h) → Ω → ℝ) (freq freq' : Fin h → ℝ) (scale scale' : ℝ) (inv inv' : Bool) (t t' : ℕ)
     (i i' : Fin h),
     let Y := fun j ω => Ops.ropeFreq freq scale inv t (fun k => X k ω) j
@@ -164,14 +164,14 @@ def rope_pair_zero_cross_moment_rotation_keeps_zero_cross_moments : Prop :=
     ∫ ω, Y (Fin.castAdd h i) ω * Y' (Fin.natAdd h i') ω = 0 ∧
     ∫ ω, Y (Fin.natAdd h i) ω * Y' (Fin.castAdd h i') ω = 0 ∧
     ∫ ω, Y (Fin.natAdd h i) ω * Y' (Fin.natAdd h i') ω = 0) ∧
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (a b : Ω → ℝ) (c s : ℝ),
     Integrable (fun ω => a ω * b ω) → Integrable (fun ω => a ω ^ 2) → Integrable (fun ω => b ω ^ 2) →
     ∫ ω, a ω * b ω = 0 → ∫ ω, a ω ^ 2 = ∫ ω, b ω ^ 2 → c ^ 2 + s ^ 2 = 1 →
     ∫ ω, (c * a ω - s * b ω) * (s * a ω + c * b ω) = 0 ∧
       ∫ ω, (c * a ω - s * b ω) ^ 2 = ∫ ω, (s * a ω + c * b ω) ^ 2 ∧
       ∫ ω, (c * a ω - s * b ω) ^ 2 = ∫ ω, a ω ^ 2) ∧
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (a b a' b' : Ω → ℝ) (c s c' s' : ℝ),
     Integrable (fun ω => a ω * a' ω) → Integrable (fun ω => a ω * b' ω) →
     Integrable (fun ω => b ω * a' ω) → Integrable (fun ω => b ω * b' ω) →

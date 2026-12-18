@@ -84,7 +84,6 @@ def rests : List (String × String) := [
   ("muon_rank_cap", "orthogonal saturated Newton-Schulz branch"),
   ("muon_rank_cap", "orthogonal_flat_spectrum"),
   ("newton_schulz_band", "orthogonal saturated Newton-Schulz branch"),
-  ("newton_schulz_band", "orthogonal_flat_spectrum"),
   ("newton_schulz_spectral", "orthogonal saturated Newton-Schulz branch"),
   ("newton_schulz_spectral", "orthogonal_flat_spectrum"),
   ("noncancel_sum", "change terms not anticorrelated"),

@@ -36,8 +36,7 @@ def test_one_position_row_cannot_certify_another(other):
     actual = _compare(op, [data])
     step = _step(op, [data], data.shape)
     assert torch.isnan(actual[:, 0]).all()
-    assert torch.equal(of(op).divisor_nonzero(op, [False], step), actual.isfinite())
-    assert of(op).constants(op, step).isnan().all()
+    assert of(op).constants(op, step).value.isnan().all()
 
 
 @pytest.mark.parametrize("axis", [None, 2, 3])
@@ -78,3 +77,30 @@ def test_equal_head_and_channel_sizes_do_not_collapse_attention_route_or_scan():
     seq = torch.cat((data, -data), dim=1)
     _compare(op, [seq, seq, seq])
 
+
+def test_shared_weight_counts_the_executed_contraction_not_the_storage():
+    """Both uses share one draw, but the sliced use sums only the exposed columns."""
+    from tensor_engine.defn import laws
+    from tensor_engine.frontend import trace
+    from tensor_engine.objectives import CROSS_ENTROPY
+    from tensor_engine.rules_data import base_gains
+
+    class Shared(torch.nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.weight = torch.nn.Parameter(torch.randn(width, width))
+
+        def forward(self, x, y):
+            return (torch.nn.functional.linear(x, self.weight)
+                    + torch.nn.functional.linear(y, self.weight[:, :self.weight.shape[1] // 2]))
+
+    def inputs(m):
+        return tuple(torch.randn(2, n, requires_grad=True) for n in (m.weight.shape[1], m.weight.shape[1] // 2))
+
+    g = trace(Shared, inputs, (16, 32), {"x": "BF", "y": "BF"}, objective=CROSS_ENTROPY).graph
+    gains = base_gains(g, {d.name: d.base_size for d in g.dims.values()})
+    for op, x in zip((o for o in g.ops if o.param), inputs(Shared(16)), strict=True):
+        fan, = laws.matrix(op, of(op).defn(op).out).fan
+        count, = (c for c in of(op).base_counts(op, g) if c.input == "fan_in")
+        assert fan.base_size == count.base == x.shape[1]
+        assert gains[op.output.name] == pytest.approx(x.shape[1] ** -0.5)

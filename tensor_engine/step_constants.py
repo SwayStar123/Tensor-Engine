@@ -70,7 +70,7 @@ from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, SU
                           TARGET_MEAN_INDEPENDENCE, USE_TRACE_ROUNDING, DataLaw, SpectralProbe, Stated)
 from . import init_law, measurable
 from .along import INDEPENDENT, Along, structured
-from .exponents import ONE, Mono
+from .exponents import Mono
 from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .param_geometry import is_lookup_input
 from .use_kernels import (Coherence, Template, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
@@ -330,19 +330,87 @@ def gaussian(ms: float) -> Stat:
     return Stat(math.sqrt(max(ms, 0.0)))
 
 
-def sum_kurtosis(a: Stat, b: Stat) -> float:
-    """The kurtosis of a sum of independent tensors (odd cross moments dropped: both read as symmetric): (m4_a + 6 ms_a ms_b +
-    m4_b) / (ms_a + ms_b)^2."""
-    ma, mb = a.rms ** 2, b.rms ** 2
-    return (a.kurt * ma ** 2 + 6 * ma * mb + b.kurt * mb ** 2) / (ma + mb) ** 2 if ma + mb > 0 else 3.0
+def sum_kurtosis(*parts: Stat) -> float:
+    """The kurtosis of a sum of independent tensors (odd cross moments dropped: all read as symmetric): (Sum m4_i + 6 Sum_{i<j}
+    ms_i ms_j) / (Sum ms_i)^2."""
+    total = sum(x.rms ** 2 for x in parts)
+    fourth, before = 0.0, 0.0
+    for x in parts:
+        ms = x.rms ** 2
+        fourth += 6 * before * ms
+        fourth += x.kurt * ms ** 2
+        before += ms
+    return fourth / total ** 2 if total > 0 else 3.0
 
 
 def scaled(stat: Stat, factor: float) -> Stat:
-    """``stat`` times a constant factor: RMS, mean absolute value and atom floor scale, the kurtosis and the
-    correlations do not."""
+    """``stat`` times a constant factor: RMS, mean absolute value (a Gaussian's stays unset) and atom floor scale, the
+    kurtosis and the correlations do not."""
     atoms = {k: None if a is None else replace(a, floor=factor * factor * a.floor)
              for k, a in (("atom", stat.atom), ("row_atom", stat.row_atom))}
-    return replace(stat, rms=abs(factor) * stat.rms, abs_mean=abs(factor) * stat.abs, **atoms)
+    return replace(stat, rms=abs(factor) * stat.rms,
+                   abs_mean=None if stat.abs_mean is None else abs(factor) * stat.abs_mean, **atoms)
+
+
+def signed(stat: Stat, factor: float) -> Stat:
+    """``stat`` times a constant factor (`scaled`), its derived mean along the fixed axes flipping with the factor's sign."""
+    along = stat.along
+    if factor < 0 and along is not None and along.mean:
+        along = replace(along, mean=-along.mean)
+    return replace(scaled(stat, factor), along=along)
+
+
+def combination(sc: "StepContext", op, xs: Sequence[Stat], coefficients: Sequence[float],
+                growths: Sequence[Mono | None], factors: Sequence[float | None]) -> StepRule:
+    """The rule of y = Sum c_i x_i, ``coefficients`` c_i (growth ``growths[i]``, None: not derived): uses, kurtosis and
+    flags of the summands c_i x_i read as independent (claim ADD_FORWARD). Where every live pair's cross moment vanishes
+    (`measurable.uncorrelated_inputs`) the second moments along the fixed axes add too, and with the means the RMS and each
+    summand's cosine with the sum (ADD_BACKWARD); otherwise those are not derived. ``factors``: each input's cotangent
+    factor (`diff.adjoint`), None for a gradient that does not flow."""
+    from .along import elementwise_size, sum_rms, summand_cosines, summed
+    parts = [signed(x, c) for x, c in zip(xs, coefficients)]
+    uses = mix_uses(sc, [(x, x.rms ** 2) for x in parts]) if sum(x.rms ** 2 for x in parts) > 0 else None
+    live = [i for i, x in enumerate(parts) if x.rms > 0]
+    joint = len(live) < 2 or sc.facts is not None and measurable.uncorrelated_inputs(sc.facts, op, live)
+    alongs = [(x.along, x.rms) for x in parts]
+    cosines = summand_cosines(alongs) if joint else [None] * len(parts)
+
+    def backward(g):
+        return tuple(replace(g, rms=0.0, abs_mean=0.0, kurt=0.0) if f is None
+                     else scaled(g if cosine is None else summand_gradient(g, cosine), abs(f))
+                     for f, cosine in zip(factors, cosines))
+    scales = summand_scales(sc.ctx, op, growths) if any(x.random_gram for x in xs) else None
+    rule = StepRule(backward, kurt=sum_kurtosis(*parts), uses=uses, **sum_flags(parts, scales, sc.ctx))
+    if not joint:
+        return rule
+    along = summed(alongs, elementwise_size(op, [a for a, _ in alongs], sc.ctx))
+    # derived nonzero means add their cross term to the mean square, and to each summand's cosine with the sum
+    means = [None if a is None else a.mean for a, _ in alongs]
+    rms = sum_rms(alongs) if None not in means and any(means) else None
+    return replace(rule, structured=True, along=along, rms=rms)
+
+
+def product_rule(sc: "StepContext", op, a: Stat, b: Stat, cut: Sequence[bool]) -> StepRule:
+    """The rule of y = a b of independent factors (the constants folded into ``a`` and ``b``, the op's first and second input; ``cut``: the factor whose
+    gradient does not flow, claims MUL_FORWARD / MUL_BACKWARD)."""
+    from .along import elementwise_size, product
+    ua, ub = sc.uses_of(a), sc.uses_of(b)
+    # independent factors: the correlation of the product across uses is the product of the factors'
+    out = Uses(ua.within * ub.within, ua.across_matrix * ub.across_matrix)
+    # and so are their second moments along fixed axes (operands of the output's dims)
+    size = elementwise_size(op, (a.along, b.along), sc.ctx)
+
+    def backward(g):
+        # the gradient of one factor is g times the other: (g o b) . a = g . y with E y^2 = E a^2 E b^2, so each keeps
+        # g's radial share exactly, its lost direction y o b (oblique)
+        gsize = elementwise_size(op, (g.along, a.along, b.along), sc.ctx)
+        return tuple(replace(g, rms=0.0, abs_mean=0.0, kurt=0.0) if gone
+                     else replace(product_stat(sc, to, g, other), along=product(g.along, other.along, gsize),
+                                  oblique=g.projected)
+                     for to, other, gone in zip(op.inputs, (b, a), cut))
+    # E|ab| = E|a| E|b|
+    return StepRule(backward, abs_mean=a.abs * b.abs, kurt=a.kurt * b.kurt, uses=out, structured=True,
+                    along=product(a.along, b.along, size))
 
 
 def gaussian_read(sc: "StepContext", to, g: Stat) -> Stat:
@@ -551,12 +619,11 @@ def vanishing(ctx, tensor) -> bool:
     return ctx.forward_scale is not None and vanishes(ctx, ctx.forward_scale(tensor.name))
 
 
-def summand_scales(ctx, summands: Sequence[str], factor: Mono = ONE) -> list[Mono | None]:
-    """Each summand tensor's init scale (`GraphModel.init_growth`; ``factor``: the last summand's multiplier), None
-    where not derived."""
-    scales = [None if ctx.init_growth is None else ctx.init_growth(name) for name in summands]
-    scales[-1] = None if scales[-1] is None else scales[-1] + factor
-    return scales
+def summand_scales(ctx, op, growths: Sequence[Mono | None]) -> list[Mono | None]:
+    """Each input's init scale (`GraphModel.init_growth`) times its coefficient's growth: None where either is not
+    derived."""
+    scales = [None if ctx.init_growth is None else ctx.init_growth(t.name) for t in op.inputs]
+    return [None if scale is None or growth is None else scale + growth for scale, growth in zip(scales, growths)]
 
 
 def union_mass(atoms: Sequence[PointMass]) -> float:

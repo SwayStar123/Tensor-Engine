@@ -1090,12 +1090,15 @@ def test_masked_logits_concatenated_with_other_parts_are_not_derived():
     assert restriction.keys is None and restriction.hidden == MASKED
 
 
-def test_only_a_positive_recorded_scaling_keeps_a_restriction():
+def test_only_a_positive_finite_recorded_scaling_keeps_a_restriction():
+    """Base kept masked logits under an inf factor (``c > 0`` only), though finite logits times inf are +-inf or NaN."""
     g, ops = _keymask_graph("window")
     scale = g.scale(ops["masked"].output, Mono(), "scaled").producer
     keeps = lambda: of(scale).hidden_after(scale, MASKED) == KEPT    # noqa: E731
     assert keeps()
     scale.attrs["base_factor"] = -1.0                       # -inf becomes +inf: no restriction is claimed
+    assert not keeps()
+    scale.attrs["base_factor"] = float("inf")
     assert not keeps()
     scale.attrs["base_factor"] = 1.0
     scale.attrs["table_value"] = [[0.5, 2.0]]
@@ -1121,6 +1124,40 @@ def test_a_finite_recorded_scaling_holds_zero_weights_and_a_zero_one_narrows_the
     scale.attrs["base_factor"] = 1.0
     scale.attrs["table_value"] = [[0.5, float("nan")]]
     assert after() is None
+
+
+def test_hidden_transfer_uses_the_executed_product_and_divisor():
+    """Gain.Valid.compose and gain_action_sound cover the sign cases; check the table and factor wiring."""
+    g, masked, _, _, _ = _window_graph()
+    scale = g.scale(masked, Mono(), "scaled", base_factor=-1.).producer
+    ctx = SimpleNamespace(dtype=DT, factor=lambda op: op.attrs["base_factor"])
+    scale.attrs["table_value"] = [-2.]
+    p = of(scale)
+    data = torch.tensor([float("-inf"), 0., 1.], dtype=DT)
+    assert p.hidden_after(scale, MASKED) == p.hidden_after(scale, ZERO) == KEPT
+    assert torch.equal(p.run(scale, [data], None, ctx), 2 * data)
+    scale.attrs.update(table_value=[0.], table_divide=True)
+    assert p.hidden_after(scale, ZERO) is None and p.run(scale, [data], None, ctx)[1].isnan()
+
+
+def test_concatenating_weight_rows_uses_the_executed_join_axis():
+    """The first half witnesses a key for every query only when joining keys, even after normalisation."""
+    g, masked, _, _, heads = _window_graph()
+    weights = g.softmax(masked, "p", mask="none")
+    dropped = g.dropout(weights, 0.2, "drop")
+    x = torch.eye(2).reshape(1, 2, 2, 1)
+    for name, axis in (("default", None), ("queries", 1), ("keys", 2)):
+        op = g.concat([weights, dropped], (heads,), name, along="positions", physical_axis=axis).producer
+        actual = of(op).run(op, [x, torch.zeros_like(x)], None, None)
+        assert of(op).visible_keys(op).empty == bool((actual == 0).all(2).any())
+
+
+def test_a_sink_can_leave_no_ordinary_weight_even_with_a_visible_key():
+    g, masked, _, _, _ = _window_graph()
+    op = g.sink_softmax(masked, "p").producer
+    row = torch.tensor([[[[0.], [float("-inf")]]]])
+    assert not of(op).run(op, [row], torch.tensor([1000.]), None).any()
+    assert of(op).visible_keys(op).empty
 
 
 def test_a_score_bias_refuses_scores_in_a_physical_layout():
