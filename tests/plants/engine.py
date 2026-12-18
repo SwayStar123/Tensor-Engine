@@ -15,7 +15,7 @@ import pytest
 import torch
 from torch.utils.checkpoint import checkpoint
 
-from tensor_engine import (ADAM, MUON, SGD, Assumptions, BroadcastMean, Graph, Mono, derive_for,
+from tensor_engine import (ADAM, MUON, SGD, Assumptions, BroadcastMean, Graph, Mono, Propagation, derive_for,
                            effective_positions, finite_width, parts, provenance, solve, structural)
 from tensor_engine.along import ALONG_ENTRIES, checked_entries
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked, Verdict
@@ -450,6 +450,14 @@ def _under_read(failed: bool):
     return solve.under_read(d, d.assumptions.propagation)
 
 
+W_HALF = Mono.of(width=Fraction(-1, 2))
+
+
+def _at_shares(share):
+    """A derivation stand-in at u's built share ``share``."""
+    return SimpleNamespace(assumptions=Assumptions(propagation=Propagation((("u", share),))))
+
+
 def _bounded(verdicts) -> bool:
     return any(v.kind is Checked.BOUNDED for v in verdicts.values())
 
@@ -610,6 +618,9 @@ SOLVE = {
         Plant(lambda: solve.eps_mismatch(_adam_transformer(), SHAMPOO2),
               lambda: solve.eps_mismatch(_adam_transformer(), SOAP)),
         Plant(_onset_claimed, lambda: solve.eps_mismatch(_adam_transformer(), SOAP))),
+    "tensor_engine.solve:start_independent": Plant(
+        lambda: solve.start_independent(_at_shares(W_HALF), _at_shares(Mono.of(width=Fraction(-3, 4)))),
+        lambda: solve.start_independent(_at_shares(W_HALF), _at_shares(W_HALF))),
     "tensor_engine.solve:under_read": Plant(lambda: _under_read(True), lambda: _under_read(False), fired=_bounded,
                                             silent=lambda v: bool(v) and not _bounded(v)),
 }

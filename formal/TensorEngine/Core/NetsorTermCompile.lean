@@ -90,6 +90,8 @@ structure Entries (m : Type → Type) where
   vec : String → String → Bool → m Nat
   mat : String → m Nat
   emit : Instr → m Nat
+  /-- Parameter `q` is the readout's zero bias. -/
+  bias : String → m Unit
   instrs : m (List Instr)
   /-- The forward pass ends here. -/
   mark : m Unit
@@ -107,6 +109,7 @@ def Entries.lookup (p : Prog) : Entries (Except Refusal) where
     else throw s!"{q}: its init law {if z then "zero" else "gaussian"} is not the program's"
   mat := idxIn p.mats
   emit := idxIn p.instrs
+  bias q := if p.rbias == some q then pure () else throw s!"{q}: not the program's readout bias"
   instrs := pure p.instrs
   mark := pure ()
 
@@ -130,6 +133,7 @@ def Entries.build : Entries BM where
     q
   mat q := BM.find (·.mats) (fun p => { p with mats := p.mats ++ [q] }) q
   emit i := BM.find (·.instrs) (fun p => { p with instrs := p.instrs ++ [i] }) i
+  bias q := modify fun p => { p with rbias := some q }
   instrs := do pure (← get).instrs
   mark := modify fun p => { p with forward := p.instrs.length }
 
@@ -482,11 +486,14 @@ def weights (t : Valued) : Option (Array Int) :=
     readout V = n^(-1/2) v, v ~ N(0, 1/n), entries n^-1 (`docs/papers/tp4.md`, 1-hidden-layer μP). -/
 def readoutGauge : Rat := -1
 
-/-- Term `t` is its one input plus a parameter leaf (a bias), the root an `add` of the two. -/
-def Valued.addsLeaf (t : Valued) : Bool :=
-  let input := fun a => match t.nd a with | .input 0 _ => true | _ => false
-  let leaf := fun a => match t.nd a, t.val a with | .leaf _, .param => true | _, _ => false
-  match t.nd t.term.root with
+/-- Term `t` (label roles `ax`) is evaluable, its root an `add` of its one input and a parameter leaf (a bias) over one
+    fixed label the leaf has (one bias per readout coordinate), the input over the root's labels. -/
+def Valued.addsLeaf (t : Valued) (ax : Nat → Option Ax) : Bool :=
+  let ls := t.labelsOf t.term.root
+  let input := fun a => (match t.nd a with | .input 0 _ => true | _ => false) && t.labelsOf a == ls
+  let leaf := fun a => (match t.nd a, t.val a with | .leaf _, .param => true | _, _ => false) &&
+    (oneOf ax .fixed ls).any (t.labelsOf a).contains
+  t.evaluable && match t.nd t.term.root with
   | .co _ "add" [a, b] => input a && leaf b || input b && leaf a
   | _ => false
 
@@ -504,16 +511,21 @@ def addGrad (bw : List (String × Expr)) (t : String) (e : Expr) : List (String 
   | Option.none => bw ++ [(t, e)]
 
 /-- One op (index `j`, reading only earlier ops) of the forward pass: its term's nodes; its output a row, the readout,
-    or (reading the readout) its zero bias. -/
+    or (reading the readout) its zero bias, recorded (`Entries.bias`) with a base constant where the loss reads it. -/
 def fwdOp (c : Cert) (D : String) (f : Fwd) : GOp × Nat → m Fwd
   | (g, j) => do
     if g.stream.isSome || g.mapped || g.split || g.unit then throw s!"{g.out}: a stream, mapped, split or unit op"
     if g.sends.any (!·) then throw s!"{g.out}: a stopped gradient"
     if g.ins.any fun u => produced c u && !(c.ops.take j).any (·.out == u) then throw s!"{g.out}: reads a later op"
     if f.readout.any (g.ins.contains ·.2.1) then
-      if !(termOf g).any Valued.addsLeaf || f.readout.any (g.ins != [·.2.1]) then
+      if !(termOf g).any (fun t => Valued.addsLeaf t (axOf c g D t)) || f.readout.any (g.ins != [·.2.1]) then
         throw s!"{g.out}: an op after the readout"
       if Protocol.str g.fields "law" "-" != "zero" then throw s!"{g.out}: a drawn readout bias"
+      if g.factor.isSome then throw s!"{g.out}: a readout bias with a factor"
+      if g.loss then
+        let some q := g.param | throw s!"{g.out}: a readout bias without a parameter"
+        let _ ← E.const q
+        E.bias q
       return f
     let some t := termOf g | throw s!"{g.out}: no valued term"
     if !t.evaluable then throw s!"{g.out}: its term is outside the value semantics"

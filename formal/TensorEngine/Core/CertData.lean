@@ -10,6 +10,7 @@ import TensorEngine.Core.Overlap
 import TensorEngine.Core.Product
 import TensorEngine.Core.Rank
 import TensorEngine.Core.ScalarApi
+import TensorEngine.Core.ScalarParity
 import TensorEngine.Core.ScalarInit
 import TensorEngine.Core.Selection
 import TensorEngine.Generated.Rests
@@ -56,7 +57,7 @@ structure GOp where
   draw : Bool                             -- its parameter is a sign-symmetric zero-mean draw (`sign_symmetric_draw`)
   unknown : Bool                          -- its parameter's value is unknown at init (`unknown_value`), absent: yes
   psum : Bool                             -- every coordinate it sums over has a parameter axis (`rules.summed_links`)
-  odd : List (Option Nat)                 -- slots odd at init (`Node.odd`, `Primitive.odd_slots`; with `GOp.passes`)
+  odd : List (Option Nat)                 -- slots odd at init: `GOp.decideOdd` (set by `parse`; with `GOp.passes`)
   carry : List (Nat × Option (Nat × Nat)) -- slice carries (`Node.carry`, `measurable.slice_carries`)
   sums : List (List (Nat × Nat))          -- summed coordinates' input slots: `GOp.decideSums` (set by `parse`; the
                                           -- classification is proved, the term's labelling and lookups trusted)
@@ -363,6 +364,12 @@ def decideLives (ops : List GOp) : List GOp := ops.foldr (fun g later => g.decid
 /-- Whether its input `k` is read by column lookup: a graph input (`produced` false) of a lookup encoding. -/
 def GOp.lookup (g : GOp) (produced : String → Bool) (k : Nat) : Bool :=
   (g.ins[k]?).any (!produced ·) && (g.encs[k]?).any Lookup.encodings.contains
+
+/-- Its `odd`: the slots its term's output is odd in (`Scalar.oddSlots`, `decideOdd_spec`); without a term, none. -/
+def GOp.decideOdd (g : GOp) : GOp :=
+  { g with odd := match g.program with
+    | none => []
+    | some (p, _) => Scalar.oddSlots p g.param.isSome }
 
 /-- Its `sums`: its term's summed coordinates' input slots (`Scalar.summedSlots`, `decideSums_spec`); without a term,
     `[[]]` (a summed coordinate nothing covers). -/
@@ -852,14 +859,14 @@ private def oddSlots (s : String) : Except String (List (Option Nat)) :=
   (items s).mapM fun i => if i == "p" then pure none else some <$> nat i
 
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
-    unit=0|1 mapped=0|1 split=0|1 zero=0|1 (without prog) prog=<program>|- draw=0|1 unk=0|1 psum=0|1 odd=p;i|- carry=k.p;k.i.a|-
+    unit=0|1 mapped=0|1 split=0|1 zero=0|1 (without prog) prog=<program>|- draw=0|1 unk=0|1 psum=0|1 carry=k.p;k.i.a|-
     blocks=k.b;..|- regroup=k;..|- joint=k.i.a,i.a;..|- addends=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono> mv=?|-|k;.. loss=0|1
     sends=0;1|- live=0|1 (without prog) ign=0|1 cut=p;i|- csum=0|1 osum=0|1` and its op fields, all free of unknowns; a `selects` field is dropped
     (`fieldsOf` decides it). -/
 def gop (tokens : List String) : Except String GOp := do
   let f := Protocol.parseFields tokens
   if let some (key, _) := f.find? (hasDollar ·.2) then throw s!"an unknown in the graph's field {key}"
-  if (f.lookup "sums").isSome then throw "a sent sums field (the core decides it)"
+  if let some key := ["sums", "odd"].find? (f.lookup · |>.isSome) then throw s!"a sent {key} field (the core decides it)"
   let budget ← Protocol.parseMono (Protocol.str f "budget" "1")
   let factor ← match Protocol.str f "factor" "_" with
     | "_" => pure Option.none
@@ -892,7 +899,7 @@ def gop (tokens : List String) : Except String GOp := do
                throw "a program not over the op's inputs and parameter"
              pure (some text),
          unknown := Protocol.str f "unk" "1" == "1",
-         psum := Protocol.str f "psum" "0" == "1", odd := ← oddSlots (Protocol.str f "odd" "-"),
+         psum := Protocol.str f "psum" "0" == "1", odd := [],
          carry := ← carries (Protocol.str f "carry" "-"), sums := [[]],
          blocks := ← (items (Protocol.str f "blocks" "-")).mapM slotOf,
          regroup := ← (items (Protocol.str f "regroup" "-")).mapM nat,
@@ -910,7 +917,7 @@ def gop (tokens : List String) : Except String GOp := do
          osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
          ignored := Protocol.str f "ign" "0" == "1", cut,
          fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
-           "split", "zero", "prog", "draw", "unk", "psum", "odd", "carry", "blocks", "regroup", "joint", "addends", "ov", "ovc",
+           "split", "zero", "prog", "draw", "unk", "psum", "carry", "blocks", "regroup", "joint", "addends", "ov", "ovc",
            "ovf", "ovs", "grp", "mv", "loss", "sends", "csum", "osum", "live", "ign", "cut",
            "selects"].contains k }
 
@@ -972,7 +979,7 @@ def parse (text : String) : Except String Cert := do
                         calls := [], whys := [], assume := [], stated := [], decided := [] }
   let c ← (text.splitOn "\n").foldlM line empty
   let c := { c with ops := decideLives (decideZeros c.ops) }
-  let c : Cert := { c with ops := c.ops.map fun g => g.decideSums (produced c) }
+  let c : Cert := { c with ops := c.ops.map fun g => (g.decideSums (produced c)).decideOdd }
   if c.whys.length != c.lp.rows.length then throw s!"{c.whys.length} justifications for {c.lp.rows.length} rows"
   let targets := c.lp.steps.map (·.target)
   if targets != c.order then throw "the steps are not the bound lex order"

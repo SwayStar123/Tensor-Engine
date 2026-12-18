@@ -643,6 +643,17 @@ def nested_share(names, given: bool) -> Stated:
                   "derived).", at=tuple(names))
 
 
+PROPAGATION_START = "built shares' start"
+
+
+def propagation_start(names, bottom: str, whole: str) -> Stated:
+    """``bottom``, ``whole``: what the runs from nothing built and from the whole change built reached (or why not)."""
+    return Stated(PROPAGATION_START,
+                  f"The built shares' iteration is not a monotone ascent and reaches {bottom} from nothing built but, "
+                  f"from the whole change built, {whole}: the rules read the first; no derivation selects it.",
+                  at=tuple(names))
+
+
 READOUT_COHERENCE = "readout coherence"
 READOUT_COHERENCE_GENERIC = "readout coherence, generic constants"
 
@@ -886,8 +897,9 @@ REPEATED_SELECTION = Stated(
     "repeated selection",
     "A selection whose fixed table may take an entry twice (a repeated position, or indices of mixed signs) "
     "accumulates the copies' gradients there (`Ops.scatter`, the executed backward): at most r times the injective "
-    "scatter's mean square (Cauchy-Schwarz, r the largest multiplicity), so the scatter's exponent is an upper "
-    "bound, read as attained: the copies' gradients are read as not cancelling.",
+    "scatter's mean square (Cauchy-Schwarz, r the largest multiplicity, fixed: independent of the scaling axes), "
+    "so the scatter's exponent is an upper bound, read as attained: the copies' gradients are read as not "
+    "cancelling.",
 )
 
 INJECTIVE_SELECTION = Stated(

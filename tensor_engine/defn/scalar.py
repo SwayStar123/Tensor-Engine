@@ -26,6 +26,8 @@ def machine_epsilon(ctx):
 
 
 def _function(t):
+    # A family member (`fn@value`) is sent by its family's name: a core table keyed by name (`ScalarParity.fnParity`)
+    # must list no family.
     name = t.fn.partition("@")[0]
     if name in _KERNELS and ACTIVATIONS[name].torch is not _KERNELS[name]:
         return "?"

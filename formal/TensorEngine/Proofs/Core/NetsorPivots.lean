@@ -90,7 +90,8 @@ theorem Prog.denote_vec {a m : ℕ} (h : (p.tape p.zeroVec μ.dOut).stages[a]? =
   Tape.denote_vec h
 
 theorem Prog.matrices_gt : p.mats.length < p.matrices μ := by
-  simp [Prog.matrices, Prog.tape]
+  unfold Prog.matrices
+  omega
 
 theorem Prog.fwd_stage (hU : p.unshared = true) {k : ℕ} (hk : k < p.forward) :
     ∃ hl : k < p.instrs.length, (p.tape p.zeroVec μ.dOut).stages[p.vectors μ + k]? =
@@ -104,7 +105,7 @@ theorem Prog.fwd_stage (hU : p.unshared = true) {k : ℕ} (hk : k < p.forward) :
   exact Nat.mod_eq_of_lt ((Prog.unshared_mat hU k hl).trans Prog.matrices_gt)
 
 theorem Prog.vec_mat {a : ℕ} (ha : a < p.vectors μ) : ((p.denote p.zeroVec μ).mat a : ℕ) = p.mats.length + a := by
-  have hm : p.matrices μ = p.mats.length + (p.vecs.length + μ.dOut) + 1 := rfl
+  have hm : p.matrices μ = p.mats.length + (p.vecs.length + μ.dOut) + p.biasRows μ.dOut + 1 := rfl
   have h3 : ((p.denote p.zeroVec μ).mat a : ℕ) = (p.mats.length + a) % p.matrices μ := by
     have hs := p.stage_vecs (z := p.zeroVec) μ.dOut ha
     unfold Prog.vecStage at hs

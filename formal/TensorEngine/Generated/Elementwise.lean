@@ -8,6 +8,7 @@ import TensorEngine.Ops.ElementwiseVjp
 import TensorEngine.OpsReal.Gelu
 import TensorEngine.Ops.GeluTanh
 import TensorEngine.Ops.Gates
+import TensorEngine.Serves
 open MeasureTheory
 open ProbabilityTheory
 
@@ -469,7 +470,7 @@ def act_backward_scaling : Prop :=
     Used by: rules.forward (mul: [a + b]).
     Read by (generated): primitives.mul.Mul.rule_set.forward. -/
 def mul_forward_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (X Y : Ω → ℝ),
     MemLp X 2 →
     MemLp Y 2 →
@@ -494,7 +495,7 @@ def mul_backward_adjoint_identity : Prop :=
     Used by: rules.backward (mul: [g + b, g + a]).
     Read by (generated): primitives.mul.Mul.rule_set.backward. -/
 def mul_backward_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (DY B : Ω → ℝ),
     MemLp DY 2 →
     MemLp B 2 →
@@ -555,7 +556,7 @@ def mul_delta_lower : Prop :=
     Used by: rules.forward (bias: [x, b]; add: [a, b]; offset: [x, 1]).
     Read by (generated): primitives.bias.Bias.rule_set.forward, primitives.add.Add.rule_set.forward, primitives.offset.Offset.rule_set.forward, primitives.score_bias.ScoreBias.rule_set.forward. -/
 def add_forward_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (X Y : Ω → ℝ) (c : ℝ),
     (MemLp X 2 → MemLp Y 2 → ∫ ω, X ω * Y ω = 0 →
       ∫ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2 = (∫ ω, (X ω) ^ 2) + ∫ ω, (Y ω) ^ 2) ∧
@@ -669,7 +670,7 @@ def broadcast_backward_adjoint_identity : Prop :=
     Used by: rules.param_activation (bias, norm) and rules.backward (expand).
     Read by (generated): defn.pointwise.pullback, primitives.linear.Linear.rule_set.param_activation, primitives.bias.Bias.rule_set.param_activation, primitives.expand.Expand.rule_set.backward, primitives.grouped.Grouped.rule_set.param_activation, primitives.score_bias.ScoreBias.rule_set.param_activation. -/
 def broadcast_backward_sum_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (K n : ℕ) (m : ℝ) (ξ : Fin K → Ω → ℝ) (j : Fin n),
     (∀ c, MemLp (ξ c) 2) →
     (∀ c c', c ≠ c' → ∫ ω, ξ c ω * ξ c' ω = 0) →
@@ -687,7 +688,7 @@ def broadcast_backward_sum_scaling : Prop :=
     Used by: rules.param_activation (gain, lerp weight, normalized-residual step).
     Read by (generated): primitives.norm.Norm.rule_set.param_activation, primitives.gain.Gain.rule_set.param_activation, primitives.lerp.Lerp.rule_set.param_activation, primitives.residual.Residual.rule_set.param_activation. -/
 def gain_param_gradient_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (K n : ℕ) (m : ℝ) (ξ : Fin K → Ω → ℝ) (x : Fin K → Fin n → ℝ) (j : Fin n),
     (∀ c, MemLp (ξ c) 2) →
     (∀ c c', c ≠ c' → ∫ ω, ξ c ω * ξ c' ω = 0) →
@@ -706,7 +707,7 @@ def gain_param_gradient_scaling : Prop :=
     Used by: rules.forward (residual: branches summed over depth stay within the stream's scale at init).
     Read by (generated): primitives.residual.Residual.rule_set.forward, primitives.depth_push.DepthPush.rule_set.forward. -/
 def residual_forward_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (L : ℕ) (a x0 : ℝ) (b : Fin L → Ω → ℝ),
     (∀ l, MemLp (b l) 2) →
     (∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0) →
@@ -738,7 +739,7 @@ def residual_backward_scaling : Prop :=
     Used by: rules.forward (lerp: [a, sigma + b, sigma + a]).
     Read by (generated): primitives.lerp.Lerp.rule_set.forward. -/
 def lerp_forward_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (X Y : Ω → ℝ) (w : ℝ),
     (∀ a b : ℝ, Ops.lerpMix a b w = a + w * (b - a)) ∧
     (∀ a b : ℝ, (Ops.lerpMix a b w) ^ 2 ≤ 3 * (a ^ 2 + w ^ 2 * b ^ 2 + w ^ 2 * a ^ 2)) ∧
@@ -835,13 +836,16 @@ def select_forward_scaling : Prop :=
   ∀ (N ξ : ℝ), 0 < N →
     (N ^ ξ) ^ 2 = (N ^ ((1 : ℝ) * ξ)) ^ 2
 
-/-- The backward of a selection of m output entries from n input entries scatter-adds each output gradient into its selected input: n ms(dx) = sum_j (sum_{i: sigma i = j} dy_i)^2. For an injective selection (each entry taken at most once: a range, an integer, a mask, distinct indices, an unbind) n ms(dx) = m ms(dy). The rules read g + (output_size - input_size) / 2, i.e. n ms(dx) = Theta(m ms(dy)); for a selection that may repeat an index its copies' gradients add, so this holds when each entry is taken a bounded number of times (implied by a recorded fixed index table) and there is no cancellation among the copies, the stated premise (`assumptions.REPEATED_SELECTION`, stated whenever the index map may repeat).
+/-- The backward of a selection of m output entries from n input entries scatter-adds each output gradient into its selected input: n ms(dx) = sum_j (sum_{i: sigma i = j} dy_i)^2. For an injective selection (each entry taken at most once: a range, an integer, a mask, distinct indices, an unbind) n ms(dx) = m ms(dy); an entry taken at most r times gives n ms(dx) <= r m ms(dy) (Cauchy-Schwarz over each entry's copies). The rules read g + (output_size - input_size) / 2, i.e. n ms(dx) = Theta(m ms(dy)); for a selection that may repeat an index its copies' gradients add, so this holds when each entry is taken a bounded number of times (implied by a recorded fixed index table) and there is no cancellation among the copies, the stated premise (`assumptions.REPEATED_SELECTION`, stated whenever the index map may repeat).
     Used by: rules.backward (a selection, `Reshape` with `slice`: scatter-add the output gradient into the input).
     Read by (generated): primitives.reshape.Reshape.rule_set.backward. -/
 def select_backward_scatter_identity : Prop :=
   ∀ (m n : ℕ) (σ : Fin m → Fin n) (dy : Fin m → ℝ),
     (n : ℝ) * Ops.meanSquare n (Ops.scatter σ dy) = ∑ j, (∑ i ∈ Finset.univ.filter (fun i => σ i = j), dy i) ^ 2 ∧
-    (Function.Injective σ → (n : ℝ) * Ops.meanSquare n (Ops.scatter σ dy) = (m : ℝ) * Ops.meanSquare m dy)
+    (∀ (hp_injective_selection : Function.Injective σ),
+      (n : ℝ) * Ops.meanSquare n (Ops.scatter σ dy) = (m : ℝ) * Ops.meanSquare m dy) ∧
+    ∀ r : ℕ, Serves.upper (∀ (hp_repeated_selection : ∀ j, (Finset.univ.filter (fun i => σ i = j)).card ≤ r),
+      (n : ℝ) * Ops.meanSquare n (Ops.scatter σ dy) ≤ (r : ℝ) * ((m : ℝ) * Ops.meanSquare m dy))
 
 /-- Exponent reading of `select_backward_scatter_identity` (coefficients generated from the engine). -/
 def select_backward_scatter_scaling : Prop :=

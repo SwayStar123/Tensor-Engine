@@ -64,6 +64,7 @@ structure Prog where
   mats : List String := []         -- each square matrix's parameter
   vecs : List String := []         -- each initial vector's parameter (the readout's rows follow them)
   zvecs : List String := []        -- the initial vectors that start at zero (a zero-law parameter), by parameter
+  rbias : Option String := none    -- the zero-start bias the loss adds to the readout, by parameter
   vecOut : List (String × String) := []   -- each initial vector's parameter and the tensor its op writes
   params : List String := []       -- the base constants' parameters, by index
   instrs : List Instr := []
