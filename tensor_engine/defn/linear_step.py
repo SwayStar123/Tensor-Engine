@@ -1,20 +1,35 @@
-"""First-step coefficients of a deterministic linear op, read from its term: the output is a sum of constants times inputs
-(or a fixed zero) and the adjoint (`diff.adjoint`) gives each input a constant times the cotangent, or none."""
+"""First-step coefficients of an op read from its term and its adjoint (`diff.adjoint`), structurally: a term is a
+constant c times one of the readable forms (c T, T / c, -T, peeled until none is left), each reading its operands as
+linear forms (constants times one input, `_combination`):
+- a sum of forms with a constant or one drawn parameter (a fixed zero: no form),
+- a product of two forms of distinct inputs, a mask draw times a form,
+- a registered scalar function of one form.
+A constant may be the op's own parameter at a known init value, whose gradient the adjoint gives
+(`_parameter_gradient`). An adjoint is read as the seed times a constant times at most one factor (`_cotangent`), which
+must be the term's own partial (`diff.partial`)."""
 from __future__ import annotations
 
 import math
-from dataclasses import replace
+from dataclasses import fields, replace
 from fractions import Fraction
 
+from ..activations import ACTIVATIONS
 from ..exponents import Mono
+from .. import measurable
 from . import diff
-from .term import Co, Const, Fac, Fold, Input, Slot, Stop, Term
+from .mask import Inverted
+from .term import POSITION, Co, Const, Draw, Fac, Fold, Input, Param, Slot, Stop, Term, co, walk
 
 def _divide(a: float, b: float) -> float | None:
     return None if b == 0 else a / b
 
 
 _ARITHMETIC = {"mul": lambda a, b: a * b, "div": _divide, "neg": lambda a: -a}
+
+
+def _alike(a: Term, b: Term) -> bool:
+    """Whether two terms range over the same labels, in any order (a commutative operand order sets the output's)."""
+    return set(a.labels) == set(b.labels)
 
 
 def _constant(t: Term, op, ctx) -> float | None:
@@ -24,6 +39,9 @@ def _constant(t: Term, op, ctx) -> float | None:
     elif isinstance(t, Const):
         value = t.resolve(ctx)
         value = float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+    elif isinstance(t, Param):
+        from ..primitives.base import init_value, unknown_value
+        value = None if t.differential is not None or unknown_value(op) is not None else init_value(op, ctx)
     elif isinstance(t, Co) and t.fn == "ones_like":
         value = 1.0
     elif isinstance(t, Co) and t.fn in _ARITHMETIC:
@@ -40,6 +58,8 @@ def _growth(t: Term, op, ctx) -> Mono | None:
     if isinstance(t, Fac):
         scale = getattr(ctx, "factor_scale", None)
         return None if scale is None else scale(op)
+    if isinstance(t, Param):
+        return None
     if isinstance(t, Const):
         return t.scale if t.scale is not None else None if callable(t.value) else Mono()
     if isinstance(t, Co) and t.fn in _ARITHMETIC:
@@ -57,10 +77,10 @@ def _combination(t: Term, op, ctx) -> dict[int, tuple[float, Mono | None]] | Non
         return _combination(t.arg, op, ctx)
     if isinstance(t, Fold):
         return _combination(t.step, op, ctx)
-    if isinstance(t, Co) and t.fn in ("add", "sub", "neg") and all(a.labels == t.labels for a in t.args):
+    if isinstance(t, Co) and t.fn in ("add", "sub", "neg"):
         parts = [_combination(a, op, ctx) for a in t.args]
-        if None in parts:
-            return None
+        if None in parts or any(not _alike(a, t) and part for a, part in zip(t.args, parts)):
+            return None         # a zero of other labels broadcasts; an input's must be the sum's
         out: dict[int, tuple[float, Mono | None]] = {}
         for k, part in enumerate(parts):
             sign = -1.0 if t.fn == "neg" or t.fn == "sub" and k else 1.0
@@ -72,7 +92,7 @@ def _combination(t: Term, op, ctx) -> dict[int, tuple[float, Mono | None]] | Non
     if isinstance(t, Co) and t.fn in ("mul", "div"):
         for factor, rest in ((t.args[1], t.args[0]), *(((t.args[0], t.args[1]),) if t.fn == "mul" else ())):
             if (c := _constant(factor, op, ctx)) is not None and (inner := _combination(rest, op, ctx)) is not None:
-                if t.labels != rest.labels or c == 0 and t.fn == "div":
+                if not _alike(t, rest) or c == 0 and t.fn == "div":
                     return None
                 if c == 0:
                     return {} if _zero(factor, op, ctx) else None
@@ -95,70 +115,290 @@ def _zero(t: Term, op, ctx) -> bool:
     return isinstance(t, Co) and t.fn == "div" and _zero(t.args[0], op, ctx)
 
 
-def _cotangent_factor(t: Term, op, ctx) -> float | None:
-    """c where an adjoint term is the seed `Slot` times constants, as a product of them with at most one nested such
-    term, else None."""
+def _same(a, b) -> bool:
+    """Whether two terms, or their fields, are structurally equal."""
+    if a is b:
+        return True
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, Term):
+        return all(_same(getattr(a, f.name), getattr(b, f.name)) for f in fields(a))
+    if isinstance(a, tuple):
+        return len(a) == len(b) and all(map(_same, a, b))
+    return a == b
+
+
+def _cotangent(t: Term, op, ctx) -> tuple[float, Term | None] | None:
+    """(c, f) where an adjoint term is the seed `Slot` times the constant c times at most one other factor f (None:
+    none), as nested products in any order; None for any other term."""
     if isinstance(t, Slot):
-        return 1.0
+        return 1.0, None
     if not isinstance(t, diff.Differential):
         return None
-    constants = [(a, _constant(a, op, ctx)) for a in t.args]
-    open_ = [a for a, c in constants if c is None]
-    if len(open_) != 1 or (inner := _cotangent_factor(open_[0], op, ctx)) is None:
-        return None
-    return inner * math.prod(c for _, c in constants if c is not None)
+    c, others, seeded = 1.0, [], False
+    for a in t.args:
+        if (k := _constant(a, op, ctx)) is not None:
+            c *= k
+        elif isinstance(a, (Slot, diff.Differential)):
+            if seeded or (inner := _cotangent(a, op, ctx)) is None:
+                return None
+            seeded, c = True, c * inner[0]
+            others += [] if inner[1] is None else [inner[1]]
+        else:
+            others.append(a)
+    return (c, others[0] if others else None) if seeded and len(others) <= 1 else None
 
 
-def _product(defn, adjoint, op, xs, sc):
-    """The `StepRule` of y = (ca a)(cb b) of two different inputs over the output's labels, each constant times an input,
-    where the adjoint gives each input the seed times the other factor; None for any other term. A factor whose gradient
-    flows must have constant 1 (a constant makes its adjoint a nested product, so (2a) b refuses)."""
-    from ..step_constants import product_rule, signed
-    t = defn.out
-    if not (isinstance(t, Co) and t.fn == "mul" and len(t.args) == 2):
+def _cotangent_factor(t: Term, op, ctx) -> float | None:
+    """c where an adjoint term is the seed times the constant c alone, else None."""
+    read = _cotangent(t, op, ctx)
+    return None if read is None or read[1] is not None else read[0]
+
+
+def _slope(d: Term, t: Co, k: int, op, ctx) -> float | None:
+    """c where the adjoint ``d`` of an input is the seed times the constant c times the partial of ``t`` at its operand
+    ``k`` (`diff.partial`; a constant partial is read with the constants), else None."""
+    read = _cotangent(d, op, ctx)
+    if read is None:
         return None
-    parts = [_combination(a, op, sc.ctx) for a in t.args]
-    if None in parts or any(len(p) != 1 or a.labels != t.labels for p, a in zip(parts, t.args)):
+    c, factor = read
+    partial = diff.partial(t, k)
+    if factor is not None:
+        return c if _same(factor, partial) else None
+    slope = _constant(partial, op, ctx)
+    return None if not slope else c / slope
+
+
+def _form(t: Term, op, ctx) -> tuple[int, float] | None:
+    """(input index, c) where t is c times one input (`_combination`), None for any other term."""
+    found = _combination(t, op, ctx)
+    if found is None or len(found) != 1:
         return None
-    (i, (ca, _)), (j, (cb, _)) = (next(iter(p.items())) for p in parts)
-    if i == j or {i, j} != set(range(len(xs))):
-        return None         # a repeated input is not independent of itself
-    for k, other in ((i, t.args[1]), (j, t.args[0])):
-        d = adjoint.get(k)
-        if d is not None and not (isinstance(d, diff.Differential) and len(d.args) == 2 and isinstance(d.args[0], Slot)
-                                  and d.args[1] is other):
+    (i, (c, _)), = found.items()
+    return i, c
+
+
+def _addends(t: Term, sign: float = 1.0):
+    """The (sign, term) addends of nested sums, differences and negations."""
+    if isinstance(t, Co) and t.fn in ("add", "sub", "neg"):
+        for k, a in enumerate(t.args):
+            yield from _addends(a, -sign if t.fn == "neg" or t.fn == "sub" and k else sign)
+    else:
+        yield sign, t
+
+
+def _split(t: Term, op, ctx):
+    """(k, draws, found) where t is the constant k plus the (sign, `Param`) summands ``draws`` that are not constants
+    plus the linear combination ``found`` of inputs (`_combination`) over t's labels, in any order of the addends; None
+    for any other term."""
+    k, draws, rest = 0.0, [], []
+    for sign, a in _addends(t):
+        if (c := _constant(a, op, ctx)) is not None:
+            k += sign * c
+        elif isinstance(a, Param):
+            draws.append((sign, a))
+        else:
+            rest.append(a if sign > 0 else co("neg", a))
+    if not rest:
+        return k, draws, {}
+    total = co("add", *rest)
+    found = _combination(total, op, ctx) if _alike(total, t) else None
+    return None if found is None else (k, draws, found)
+
+
+def _peel(t: Term, op, ctx) -> tuple[float, Term] | None:
+    """(c, T) where t is the constant c times T over the same labels (c T, T c, T / c or -T), else None. A constant made
+    of the op's parameter is not peeled: its gradient is not the rest's (`_summed` reads it)."""
+    if not isinstance(t, Co):
+        return None
+    if t.fn == "neg":
+        c, rest = -1.0, t.args[0]
+    elif t.fn in ("mul", "div"):
+        operands = ((t.args[1], t.args[0]), *(((t.args[0], t.args[1]),) if t.fn == "mul" else ()))
+        found = next(((c, factor, rest) for factor, rest in operands if (c := _constant(factor, op, ctx)) is not None
+                      and not any(isinstance(n, Param) for n in walk(factor))), None)
+        if found is None:
             return None
-    first, second = sorted(((i, ca), (j, cb)))
-    cut = [adjoint.get(k) is None for k, _ in (first, second)]
-    return product_rule(sc, op, signed(xs[first[0]], first[1]), signed(xs[second[0]], second[1]), cut)
+        c, factor, rest = found
+        if c == 0 and not _zero(factor, op, ctx):
+            return None         # a rounded product underflowed to 0: not a fixed zero
+        c = _divide(1.0, c) if t.fn == "div" else c
+    else:
+        return None
+    return None if c is None or not _alike(rest, t) else (c, rest)
+
+
+def _through(rule, factors):
+    """``rule`` of an op's linear forms of its inputs as a rule of the inputs: each input's gradient is its form's times
+    |c| (``factors``: the adjoint's constants, None for a gradient that does not flow)."""
+    if all(c == 1.0 for c in factors):
+        return rule
+    from ..step_constants import scaled
+
+    def backward(g):
+        return tuple(replace(s, rms=0.0, abs_mean=0.0, kurt=0.0) if c is None else scaled(s, abs(c))
+                     for s, c in zip(rule.backward(g), factors))
+    return replace(rule, backward=backward)
+
+
+def _parameter_gradient(d, op, xs, sc, labels, reference):
+    """The gradient law of the op's parameter from its adjoint ``d`` (a seed over ``labels``): the seed times the
+    constant 1 (the ``reference`` input's uses) or a linear form of one input, summed over the labels the parameter does
+    not vary along; None for any other adjoint."""
+    from ..step_constants import parameter_gradient, signed
+    read = _cotangent(d, op, sc.ctx)
+    if read is None or any(lab.sort == POSITION and lab.dim is not None for lab in labels):
+        return None         # a lead position axis: the uses `sc.uses` and K count are not those of the lead's copies
+    c, factor = read
+    if factor is None:
+        if c != 1.0 or reference is None:
+            return None
+        x, dense = reference, False
+    elif (form := _form(factor, op, sc.ctx)) is not None and set(factor.labels) == set(labels) and c * form[1] != 0:
+        x, dense = signed(xs[form[0]], c * form[1]), True
+    else:
+        return None
+    return parameter_gradient(sc, op, x, d.labels, labels, dense)
+
+
+def _summed(split, adjoint, t, op, xs, sc):
+    """The `StepRule` of y = k + (one parameter drawn at init) + Sum c_i x_i, a constant k and the forms of inputs of
+    ``split`` (`_split`). The draw is zero-mean, independent of the inputs and shared by every use (certified by the
+    graph's facts, `measurable.independent_of_weight`); a constant k shifts one input's law (`shift_rule`; a table is not
+    a number: its profile is not read). None where an adjoint is not the seed times a constant."""
+    from ..primitives.base import unknown_value, weight_std
+    from ..step_constants import Stat, StepRule, combination, drawn_along, fixed_draw, shift_rule, signed
+    ctx = sc.ctx
+    k, draws, found = split
+    factors = [None if (d := adjoint.get(i)) is None else _cotangent_factor(d, op, ctx) for i in range(len(xs))]
+    if any(adjoint.get(i) is not None and c is None for i, c in enumerate(factors)):
+        return None
+    reference = xs[min(found)] if found else None
+    gradient = None if None not in adjoint else _parameter_gradient(adjoint[None], op, xs, sc, t.labels, reference)
+    if None in adjoint and (gradient is None or len(found) > 1):
+        return None
+    if len({op.inputs[i].name for i in found}) < len(found):
+        return None         # one tensor under two inputs: fully correlated summands
+    coefficients = [found[i][0] if i in found else 0.0 for i in range(len(xs))]
+    growths = [found[i][1] if i in found else None for i in range(len(xs))]
+    if draws:
+        if len(draws) > 1:
+            return None
+        sign, b = draws[0]
+        if not (sign > 0 and k == 0 and found and gradient is not None and b.differential is None
+                and unknown_value(op) == "random draw" and not op.value_mapped
+                and sc.facts is not None and measurable.independent_of_weight(sc.facts, op)):
+            return None     # a tied or reread draw may correlate with x
+        std, positions = abs(weight_std(op, ctx)), reference.positions
+        draw = Stat(std, 1.0, uses=sc.constant_uses(positions), positions=positions, random_gram=fixed_draw(op, std),
+                    along=drawn_along(op, ctx, b.labels))
+        return replace(combination(sc, op, xs, coefficients, growths, factors, [draw]), gradient=gradient)
+    if k:
+        if len(xs) != 1 or len(found) != 1:
+            return None
+        (i, (c, _)), = found.items()
+        return replace(_through(shift_rule(sc, op, signed(xs[i], c), k), factors), gradient=gradient)
+    if len(found) > 1:
+        return combination(sc, op, xs, coefficients, growths, factors)
+    carried = StepRule(lambda g: (g,) * len(xs))
+    if not found:
+        return _through(replace(carried, abs_mean=0.0, kurt=0.0, gradient=gradient), factors)
+    (source, (c, _)), = found.items()
+    x = signed(xs[source], c)
+    return _through(replace(carried, abs_mean=x.abs_mean, kurt=x.kurt, inherit=source == 0, gradient=gradient,
+                                 uses=None if source == 0 else x.uses, classes=None if source == 0 else x.score_classes,
+                                 structured=True, along=x.along, atom=x.atom, row_atom=x.row_atom), factors)
+
+
+def _product(t, adjoint, op, xs, sc):
+    """The `StepRule` of y = L1 L2, two linear forms of the two different inputs over the output's labels, each input's
+    adjoint the seed times its form's constant times the other form; None for any other term."""
+    from ..step_constants import product_rule, signed
+    if not (isinstance(t, Co) and t.fn == "mul" and len(t.args) == 2 and len(xs) == 2):
+        return None
+    forms = [_form(a, op, sc.ctx) if _alike(a, t) else None for a in t.args]
+    if None in forms or op.inputs[forms[0][0]].name == op.inputs[forms[1][0]].name:
+        return None         # one tensor under both inputs is not independent of itself
+    factors = {i: None if (d := adjoint.get(i)) is None else _slope(d, t, k, op, sc.ctx)
+               for k, (i, _) in enumerate(forms)}
+    if any(adjoint.get(i) is not None and c is None for i, c in factors.items()):
+        return None
+    (i, ci), (j, cj) = sorted(forms)
+    rule = product_rule(sc, op, signed(xs[i], ci), signed(xs[j], cj), [factors[i] is None, factors[j] is None])
+    return _through(rule, [factors[i], factors[j]])
+
+
+def _registered(fn: str) -> bool:
+    try:
+        ACTIVATIONS[fn]
+    except (KeyError, ValueError):
+        return False
+    return True
+
+
+def _pointwise(t, adjoint, op, xs, sc):
+    """The `StepRule` of y = f(L), a registered scalar function (`activations.ACTIVATIONS`, a family member's key
+    included) of a linear form of the op's one input over the output's labels, the adjoint the seed times the form's
+    constant times f's partial; None for any other term."""
+    from ..step_constants import pointwise_rule, signed
+    if not (isinstance(t, Co) and t.attr is None and len(t.args) == 1 and len(xs) == 1 and _registered(t.fn)
+            and _alike(t.args[0], t) and (form := _form(t.args[0], op, sc.ctx)) is not None):
+        return None
+    i, c = form
+    d = adjoint.get(i)
+    if d is not None and (factor := _slope(d, t, 0, op, sc.ctx)) is None:
+        return None
+    return _through(pointwise_rule(sc, op, signed(xs[i], c), t.fn), [None if d is None else factor])
+
+
+def _masked(t, adjoint, op, xs, sc):
+    """The `StepRule` of y = m L, m a `mask.Inverted` draw (keep probability 1 / E m^2 from the law) and L a linear form of
+    the op's one input, in either order; the identity where it never drops (eval mode); None for any other term."""
+    from ..step_constants import StepRule, mask_rule, signed
+    if not (isinstance(t, Co) and t.fn == "mul" and len(t.args) == 2 and len(xs) == 1):
+        return None
+    for k in range(2):
+        m = t.args[1 - k]
+        if (isinstance(m, Draw) and isinstance(m.law, Inverted) and _alike(t.args[k], t)
+                and (form := _form(t.args[k], op, sc.ctx)) is not None):
+            break
+    else:
+        return None
+    i, c = form
+    d = adjoint.get(i)
+    if d is not None and (factor := _slope(d, t, k, op, sc.ctx)) is None:
+        return None
+    x = signed(xs[i], c)
+    mean, second = m.law.moments(sc.ctx)
+    rule = (StepRule(lambda g: (g,), abs_mean=x.abs, kurt=x.kurt, inherit=True) if second == 1.0
+            else mask_rule(sc, op, x, mean * mean / second, _alike(m, t)))
+    return _through(rule, [None if d is None else factor])
+
+
+def _read(defn, op, xs, sc):
+    t, adjoint = defn.out, diff.adjoint(defn)
+    if (split := _split(t, op, sc.ctx)) is not None and (rule := _summed(split, adjoint, t, op, xs, sc)) is not None:
+        return rule
+    if (peeled := _peel(t, op, sc.ctx)) is not None:
+        from ..step_constants import scale_rule
+        c, inner = peeled
+        rule = _read(replace(defn, out=inner), op, xs, sc)
+        return None if rule is None else scale_rule(rule, c, xs)
+    if None in adjoint:
+        return None         # only `_summed` derives the parameter's gradient
+    return _product(t, adjoint, op, xs, sc) or _pointwise(t, adjoint, op, xs, sc) or _masked(t, adjoint, op, xs, sc)
+
+
+def _drawn_elsewhere(t: Term, op, ctx) -> bool:
+    """Whether a parameter of the term, up to constant factors, is read other than as a summand of a sum."""
+    if (peeled := _peel(t, op, ctx)) is not None:
+        return _drawn_elsewhere(peeled[1], op, ctx)
+    return any(not isinstance(a, Param) and any(isinstance(n, Param) for n in walk(a)) for _, a in _addends(t))
 
 
 def step_rule(defn, op, xs, sc):
-    """The `StepRule` of an op whose term is deterministic linear, a sum of constants times inputs, or a product of two
-    such, None for any other."""
-    from ..step_constants import StepRule, combination, scaled, signed
-    ctx = sc.ctx
-    found = _combination(defn.out, op, ctx)
-    adjoint = diff.adjoint(defn)
-    if found is None:
-        return _product(defn, adjoint, op, xs, sc)
-    factors = [None if (t := adjoint.get(i)) is None else _cotangent_factor(t, op, ctx) for i in range(len(xs))]
-    if any(adjoint.get(i) is not None and c is None for i, c in enumerate(factors)):
-        return None
-    if len(found) > 1:
-        if len({op.inputs[i].name for i in found}) < len(found):
-            return None         # one tensor under two inputs: fully correlated summands
-        coefficients = [found[i][0] if i in found else 0.0 for i in range(len(xs))]
-        return combination(sc, op, xs, coefficients, [found[i][1] if i in found else None for i in range(len(xs))],
-                           factors)
-
-    def backward(g):
-        return tuple(replace(g, rms=0.0, abs_mean=0.0, kurt=0.0) if c is None else scaled(g, abs(c)) for c in factors)
-
-    if not found:
-        return StepRule(backward, abs_mean=0.0, kurt=0.0)
-    (source, (c, _)), = found.items()
-    x = signed(xs[source], c)
-    return StepRule(backward, abs_mean=x.abs_mean, kurt=x.kurt, inherit=source == 0,
-                    uses=None if source == 0 else x.uses, classes=None if source == 0 else x.score_classes,
-                    structured=True, along=x.along)
+    """The `StepRule` of an op whose term is a constant times a readable form (module docstring), None for any other."""
+    from ..primitives.base import refuse_unknown_gain, unknown_value
+    if op.param is not None and unknown_value(op) is not None and _drawn_elsewhere(defn.out, op, sc.ctx):
+        refuse_unknown_gain(op)         # a parameter of unknown value multiplying or composed is a gain
+    return _read(defn, op, xs, sc)

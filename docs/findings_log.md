@@ -3,6 +3,13 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-18 — A bias with a nonzero constant draw was read as a zero-mean draw (now refused)
+
+The old `Bias.first_step` read a constant c != 0 bias (`bias_init` set) as a zero-mean random draw of std c. The derived
+rule (`linear_step._shifted`) reads only a zero-mean draw independent of x, certified by `measurable.independent_of_weight`
+(a tied or reread bias is refused), so such a bias now refuses until a deterministic-summand rule reads it.
+Under a positioned lead axis the derived gradient's K counted the lead copies (2.2x the measured bias response); both
+bias and gain refuse there (observed over 30 seeds, not proved).
 ## 2026-12-18 — A floored norm keeps shared input scale
 
 Two independent growing Gaussian projections of the same scalar x, each RMS-normalised with ε = 1, were read
