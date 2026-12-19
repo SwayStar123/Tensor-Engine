@@ -13,7 +13,8 @@ def mlp_kernel_rate_identity : Prop :=
     (∀ (l : ℕ) (a b : Fin K), RatesPair.kernelK σ φ x (l + 1) a b
         = σ ^ 2 * RatesPair.gaussK (RatesPair.kernelK σ φ x l) (fun y => φ (y a) * φ (y b))) ∧
     (∀ l : ℕ, RatesPair.kernelK σ φ x l = σ ^ 2 • RatesPair.postKernelK σ φ x l)) ∧
-  (∀ (K : ℕ) (S C : Matrix (Fin K) (Fin K) ℝ), Matrix.PosSemidef S → C * Matrix.transpose C = S →
+  (∀ (K : ℕ) (S C : Matrix (Fin K) (Fin K) ℝ), Matrix.PosSemidef S →
+    ∀ (hd_covariance_factor : C * Matrix.transpose C = S),
     ∀ f : (Fin K → ℝ) → ℝ, Continuous f →
       RatesPair.gaussK S f = ∫ z, f (Matrix.mulVec C z) ∂(RatesPair.stdK K)) ∧
   (∀ (A B : ℝ) (K : ℕ) (t lam : ℝ),
@@ -37,8 +38,8 @@ def mlp_kernel_rate_identity : Prop :=
         = 3 * LΨ ^ 2 * K ^ 2 * RatesPair.trK (RatesPair.kernelK σ φ x l)
           + (LΨ ^ 2 * K ^ 3 / (n * RatesPair.trK (RatesPair.kernelK σ φ x l)) + 2 * LΨ ^ 2 * K ^ 2 / lam l)
             * σ ^ 4 * RatesPair.gramConst σ φ L x lam n l)) ∧
-  ∀ (K d0 : ℕ) (x : Fin K → Fin d0 → ℝ) (σ : ℝ) (φ : ℝ → ℝ) (L : ℝ), 0 < K →
-    (∀ y y', |φ y - φ y'| ≤ L * |y - y'|) → ∀ (lam : ℕ → ℝ) (l n : ℕ), 0 < n →
+  ∀ (K d0 : ℕ) (x : Fin K → Fin d0 → ℝ) (σ : ℝ) (φ : ℝ → ℝ) (L : ℝ), ∀ (hr_at_least_one_term : 0 < K),
+    (∀ y y', |φ y - φ y'| ≤ L * |y - y'|) → ∀ (lam : ℕ → ℝ) (l n : ℕ), ∀ (hr_at_least_one_term : 0 < n),
       ((∀ k < l, 0 < lam k ∧
           ∀ v : Fin K → ℝ, lam k * ∑ a, v a ^ 2 ≤ RatesPair.quad (RatesPair.kernelK σ φ x k) v) →
         ∫⁻ ω, ENNReal.ofReal (RatesPair.fro2
@@ -74,7 +75,7 @@ def mlp_pair_rate_unbounded_identity : Prop :=
         ∧ 0 < (Rates.kernel2 σ φ x x' k).b - (Rates.kernel2 σ φ x x' k).c ^ 2 / (Rates.kernel2 σ φ x x' k).a) →
       RatesPair.kernelK σ φ ![x, x'] l = RatesPair.covMat (Rates.kernel2 σ φ x x' l)) ∧
   ∀ (d0 : ℕ) (x x' : Fin d0 → ℝ) (σ : ℝ) (φ : ℝ → ℝ) (L : ℝ), (∀ y y', |φ y - φ y'| ≤ L * |y - y'|) →
-    ∀ (l n : ℕ), 0 < n →
+    ∀ (l n : ℕ), ∀ (hr_at_least_one_term : 0 < n),
       ((∀ k < l, 0 < (Rates.kernel2 σ φ x x' k).a
           ∧ 0 < (Rates.kernel2 σ φ x x' k).b - (Rates.kernel2 σ φ x x' k).c ^ 2 / (Rates.kernel2 σ φ x x' k).a) →
         ∫⁻ z, ENNReal.ofReal ((Rates.meanProd n (Limits.pre d0 n σ φ x l z) (Limits.pre d0 n σ φ x' l z)
@@ -113,8 +114,8 @@ def mlp_training_step_rate_identity : Prop :=
             + 2 * (2 * (1 + Bℓ) * RatesPair.growD φ Lφ M η ξ ξ' ^ 2 * Lφ
                 + RatesPair.growD φ Lφ M η ξ ξ' * |φ 0|) ^ 2 * RatesPair.mom4 d) / 2) ∧
   ∀ {d : ℕ} (φ φ' dloss : ℝ → ℝ) (Lφ M Lℓ Bℓ η : ℝ) (ξ ξ' : Fin d → ℝ),
-    (∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) → Measurable φ' → (∀ x, |φ' x| ≤ M) → (∀ x, |dloss x| ≤ Bℓ) →
-    (∀ x y, |dloss x - dloss y| ≤ Lℓ * |x - y|) → ∀ n : ℕ, 0 < n →
+    (∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) → ∀ (hr_measurable : Measurable φ'), (∀ x, |φ' x| ≤ M) → (∀ x, |dloss x| ≤ Bℓ) →
+    (∀ x y, |dloss x - dloss y| ≤ Lℓ * |x - y|) → ∀ n : ℕ, ∀ (hr_at_least_one_term : 0 < n),
       ∫⁻ E, ENNReal.ofReal |Programs.Training.out φ (1 / n) (Programs.Training.Ue E) (Programs.Training.ve E) ξ|
           ∂(Limits.weightLaw n (d + 1))
         ≤ ENNReal.ofReal ((|φ 0| + Lφ * Programs.Training.inA ξ) * Real.sqrt (RatesPair.mom4 d) / Real.sqrt n) ∧

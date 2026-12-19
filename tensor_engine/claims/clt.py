@@ -447,7 +447,7 @@ MLP_READOUT_TEST_BOUND = Claim(
     lean_identity="""
 ∀ (d0 : ℕ) (x : Fin d0 → ℝ) (σ : ℝ) (φ : ℝ → ℝ) (Lφ : ℝ),
   (∀ y y', |φ y - φ y'| ≤ Lφ * |y - y'|) →
-  ∀ (n : ℕ), 0 < n → ∀ (l : ℕ), 0 < Limits.postKernel σ φ (Ops.meanSquare d0 x) (l + 1) →
+  ∀ (n : ℕ), ∀ (hr_at_least_one_term : 0 < n), ∀ (l : ℕ), 0 < Limits.postKernel σ φ (Ops.meanSquare d0 x) (l + 1) →
   ∀ (H : ℝ → ℝ) (LH : ℝ),
   (∀ y y', |H y - H y'| ≤ LH * |y - y'|) →
   ((∫ p : Limits.Space d0 n (l + 1) × (Fin n → ℝ),
@@ -468,7 +468,7 @@ LINEAR_MLP_READOUT_TEST_BOUND = Claim(
                "expectations by at most sqrt(2)L/sqrt(n). The squared inequality is at most 2L^2/n."),
     terms=(),
     lean_identity="""
-∀ n : ℕ, 0 < n → ∀ (H : ℝ → ℝ) (L : ℝ),
+∀ n : ℕ, ∀ (hr_at_least_one_term : 0 < n), ∀ (H : ℝ → ℝ) (L : ℝ),
   (∀ x y, |H x - H y| ≤ L * |x - y|) →
   ((∫ p : Limits.Space 1 n 1 × (Fin n → ℝ),
     H (Ops.linear (1 / Real.sqrt n) (fun _ : Fin 1 => p.2)
@@ -949,7 +949,7 @@ READOUT_INIT_SECOND_MOMENT = Claim(
                "E f^2 ∝ 1/n = (N^(c w))^2 with c = -1/2, the readout's width exponent."),
     terms=((("width", Fraction(-1, 2)),),),
     lean_identity="""
-∀ {n d : ℕ} {φ : ℝ → ℝ}, Measurable φ → ∀ ξ : Fin d → ℝ,
+∀ {n d : ℕ} {φ : ℝ → ℝ}, ∀ (hr_measurable : Measurable φ), ∀ ξ : Fin d → ℝ,
   MemLp φ 2 (gaussianReal 0 (Programs.Training.gram ξ ξ).toNNReal) →
   ∫ E, Programs.Training.out φ (1 / n) (Programs.Training.Ue E) (Programs.Training.ve E) ξ
       ∂(Limits.weightLaw n (d + 1)) = 0 ∧
@@ -958,7 +958,8 @@ READOUT_INIT_SECOND_MOMENT = Claim(
     = (∫ z, φ z ^ 2 ∂(gaussianReal 0 (Programs.Training.gram ξ ξ).toNNReal)) / n
 """,
     lean_scaling="""
-∀ (n : ℕ) (N w : ℝ), 0 < N → (n : ℝ) = N ^ w → (1 : ℝ) / n = (N ^ ({c0_width} * w)) ^ 2
+∀ (n : ℕ) (N w : ℝ) (hd_scale_base : 0 < N) (hd_width_power : (n : ℝ) = N ^ w),
+  (1 : ℝ) / n = (N ^ ({c0_width} * w)) ^ 2
 """,
 )
 
@@ -983,7 +984,8 @@ TRAINED_READER_TRANSCRIPT = Claim(
                "(c = 0, c2 = 1) and g = 1 recover it."),
     terms=(),
     lean_identity="""
-(∀ {n d : ℕ}, n ≠ 0 → ∀ (dloss : ℝ → ℝ) (ηu ηv : ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (ξ ξ' : Fin d → ℝ),
+(∀ {n d : ℕ} (hr_at_least_one_term : n ≠ 0)
+    (dloss : ℝ → ℝ) (ηu ηv : ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (ξ ξ' : Fin d → ℝ),
     Programs.Training.outAfter id (fun _ => 1) dloss (1 / n) (ηu * n) (ηv * n) U v ξ ξ'
       = Programs.Training.out id (1 / n) U v ξ'
         - ηu * Programs.Training.chi id dloss (1 / n) U v ξ * Programs.Training.gram ξ ξ' * ReadoutL2.qn v
@@ -991,7 +993,8 @@ TRAINED_READER_TRANSCRIPT = Claim(
           * ((∑ i, Programs.Training.hid U ξ i * Programs.Training.hid U ξ' i) / n)
         + ηu * ηv * Programs.Training.chi id dloss (1 / n) U v ξ ^ 2 * Programs.Training.gram ξ ξ'
           * Programs.Training.out id (1 / n) U v ξ) ∧
-(∀ {n d : ℕ}, n ≠ 0 → ∀ (dloss : ℝ → ℝ) (ηu ηv : ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (ξ : Fin d → ℝ),
+(∀ {n d : ℕ} (hr_at_least_one_term : n ≠ 0)
+    (dloss : ℝ → ℝ) (ηu ηv : ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (ξ : Fin d → ℝ),
     ηu * Programs.Training.chi id dloss (1 / n) U v ξ * Programs.Training.gram ξ ξ ≠ 0 →
     ReadoutL2.qn v
       = (Programs.Training.out id (1 / n) U v ξ
@@ -1034,7 +1037,7 @@ SHARED_MATRIX_READOUT_SECOND_MOMENT = Claim(
                "limit is not claimed."),
     terms=(),
     lean_identity="""
-∀ {m n : ℕ}, 0 < m → 0 < n →
+∀ {m n : ℕ}, ∀ (hr_at_least_one_term : 0 < m), ∀ (hr_at_least_one_term : 0 < n),
   (∫ ω, ReadoutL2.sharedReadout m n ω ∂((Limits.weightLaw m n).prod (ReadoutL2.uvLaw n)) = 0 ∧
     ∫ ω, ReadoutL2.sharedReadout m n ω ^ 2 ∂((Limits.weightLaw m n).prod (ReadoutL2.uvLaw n))
       = 1 + ((m : ℝ) + 1) / n) ∧

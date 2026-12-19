@@ -57,7 +57,7 @@ NETSOR_MASTER_RATE = Claim(
   (K : ℕ) (cφ cψ : ℕ → RatesGen.QC) (lam Θ : ℝ),
   RatesGen.PhiReg φ cφ Θ K → RatesGen.PhiReg ψ cψ Θ K → 0 < lam →
   """ + _PIVOTS + """ →
-  (∀ s t q, |Programs.GenX.thetaStarG mat tr σ φ ψ K K s t q| ≤ Θ) →
+  ∀ (hp_bounded_limit_parameters_not_checked_ : ∀ s t q, |Programs.GenX.thetaStarG mat tr σ φ ψ K K s t q| ≤ Θ),
   let cm := RatesGen.cMax (Programs.cls mat tr) K
   (∀ (f : (Fin K → ℝ) → ℝ) (Lf : ℝ) (pf : ℕ), Limits.PseudoLipschitz f Lf pf → |f 0| ≤ Lf →
     ∀ (n : ℕ), 1 ≤ n → ∀ x : ℝ, 0 < x →
@@ -221,7 +221,7 @@ RATE_TO_WIDTH = Claim(
 ∀ {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] (μ : ∀ n, Measure (Ω n)) (X : ∀ n, Ω n → ℝ) (xs : ℝ)
   (r : RatesGen.RC) (F δ : ℝ),
   RatesGen.CvR μ X xs r → 0 < xs → 1 < F → 0 < δ →
-  ∀ n : ℕ, 1 ≤ n → RatesGen.widthMin r xs F δ ≤ n →
+  ∀ n : ℕ, ∀ (hr_at_least_one_term : 1 ≤ n) (hd_width_threshold : RatesGen.widthMin r xs F δ ≤ n),
     μ n {ω | X n ω < xs / F ^ 2 ∨ F ^ 2 * xs < X n ω} ≤ ENNReal.ofReal δ
 """,
 )
@@ -240,12 +240,13 @@ MSE_WINDOW = Claim(
                "integrability side condition."),
     terms=(),
     lean_identity="""
-(∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (X : Ω → ℝ), AEMeasurable X μ →
+(∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (X : Ω → ℝ), ∀ (hr_measurable : AEMeasurable X μ),
   ∀ (xs F M : ℝ) (n : ℕ), 0 < xs → 1 < F →
     ∫⁻ ω, ENNReal.ofReal ((X ω - xs) ^ 2) ∂μ ≤ ENNReal.ofReal (M / n) →
     μ {ω | X ω < xs / F ^ 2 ∨ F ^ 2 * xs < X ω} ≤ ENNReal.ofReal (M / (n * (xs * (1 - 1 / F ^ 2)) ^ 2))) ∧
 (∀ {Ω ι : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (s : Finset ι) (X : ι → Ω → ℝ),
-  (∀ a ∈ s, AEMeasurable (X a) μ) → ∀ (x M w : ι → ℝ) (n : ℕ), (∀ a ∈ s, 0 ≤ w a) →
+  ∀ (hr_measurable : ∀ a ∈ s, AEMeasurable (X a) μ), ∀ (x M w : ι → ℝ) (n : ℕ)
+    (hf_position_weights : ∀ a ∈ s, 0 ≤ w a),
     (∀ a ∈ s, ∫⁻ ω, ENNReal.ofReal ((X a ω - x a) ^ 2) ∂μ ≤ ENNReal.ofReal (M a / n)) →
     ∫⁻ ω, ENNReal.ofReal ((∑ a ∈ s, w a * X a ω - ∑ a ∈ s, w a * x a) ^ 2) ∂μ
       ≤ ENNReal.ofReal ((∑ a ∈ s, w a * Real.sqrt (M a / n)) ^ 2))

@@ -12,7 +12,8 @@ def muon_orthogonalise_core_identity : Prop :=
     Ops.nsStepMatrix a b c (A * R * Matrix.transpose B)
       = A * Programs.GenX.Muon.nsCore a b c (Matrix.transpose A * A) (Matrix.transpose B * B) R
         * Matrix.transpose B) ∧
-  (∀ {n K : ℕ}, 0 < n → ∀ (steps : ℕ) (ε0 : ℝ) (A B : Matrix (Fin n) (Fin K) ℝ) (C : Matrix (Fin K) (Fin K) ℝ),
+  (∀ {n K : ℕ} (hr_at_least_one_term : 0 < n) (steps : ℕ) (ε0 : ℝ)
+      (A B : Matrix (Fin n) (Fin K) ℝ) (C : Matrix (Fin K) (Fin K) ℝ),
     Matrix.of (Ops.orthogonalise steps (ε0 / Real.sqrt n)
         (Matrix.of.symm ((1 / (n * Real.sqrt n)) • (A * C * Matrix.transpose B))))
       = A * ((1 / (n : ℝ)) • Programs.GenX.Muon.coreIter steps (Programs.GenX.Muon.nzExec ε0)
@@ -22,7 +23,7 @@ def muon_orthogonalise_core_identity : Prop :=
     Used by: makes `muon_mlp_t_steps_limit` a statement about T executed Muon steps (validation: tests/test_claims_muon_limit.py, torch training with the shipped EngineOptimizer). -/
 def muon_mlp_t_steps_executed_identity : Prop :=
   ∀ (T : ℕ) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ) {n : ℕ}
-    (Ws : Programs.Idx (Programs.GenX.tK T + 1) n → ℝ) (t : ℕ), t ≤ T →
+    (Ws : Programs.Idx (Programs.GenX.tK T + 1) n → ℝ) (t : ℕ) (hd_step_index : t ≤ T),
     Programs.GenX.netOut act (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).2.1
         (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).1
         (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).2.2.1 ![1, 0]
@@ -46,18 +47,19 @@ def muon_mlp_t_steps_executed_identity : Prop :=
     Used by: validation (tests/test_claims_muon_limit.py): T executed Muon steps on the hidden matrix of an MLP at the infinite-width limit (proved: under the engine's Muon μP rules the training converges to a width-independent limit; that Muon's change of h2 in that limit is nonzero, i.e. Θ(1) per coordinate, is checked numerically, not proved), checked against torch training and the Monte Carlo limit row map. -/
 def muon_mlp_t_steps_limit_identity : Prop :=
   ∀ (T : ℕ) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ),
-    Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) → 0 ≤ ε0 →
+    Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) → ∀ (hf_nonnegative_eps : 0 ≤ ε0),
     (0 < ε0 ∨ ∀ w < T, 0 < Programs.GenX.Muon.tauM T μ (Programs.GenX.Muon.muMomStar T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) w) →
-      (∀ b < Programs.GenX.tK T, ∀ (ε : ℝ), 0 < ε →
+      (∀ b (hd_moment_index : b < Programs.GenX.tK T) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤
             |Programs.GenX.Muon.muMo T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws b - Programs.GenX.Muon.muMomStar T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam b|})
           Filter.atTop (nhds 0)) ∧
-      (∀ (f : (Fin (Programs.GenX.tK T) → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
+      (∀ (f : (Fin (Programs.GenX.tK T) → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
+        ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤ |(∑ i, f
             (Programs.GenX.Muon.muG T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws i)) / n
           - ∫ ξ, f (Programs.GenX.zG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.Muon.muPhi T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) (Programs.GenX.tK T) (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.Muon.muPhi T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) (Programs.GenX.Muon.muPsi T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) (Programs.GenX.tK T) (Programs.GenX.tK T)) ξ) ∂(Programs.stdPi (Programs.GenX.tK T))|})
           Filter.atTop (nhds 0)) ∧
-      (∀ t ≤ T, ∀ (ε : ℝ), 0 < ε →
+      (∀ t (hd_step_index : t ≤ T) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤
             |Programs.GenX.netOut act (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).2.1
                 (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).1
@@ -69,9 +71,10 @@ def muon_mlp_t_steps_limit_identity : Prop :=
     Used by: the empirical distribution of the trained first layer, second layer and readout weights of the executed batch-size-1 Muon network converges at infinite width (the Muon analogue of `adam_mlp_t_steps_limit` (2) and of `muon_batch_trained_averages`). -/
 def muon_mlp_trained_averages_identity : Prop :=
   ∀ (T : ℕ) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ),
-    Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) → 0 ≤ ε0 →
+    Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) → ∀ (hf_nonnegative_eps : 0 ≤ ε0),
     (0 < ε0 ∨ ∀ w < T, 0 < Programs.GenX.Muon.tauM T μ (Programs.GenX.Muon.muMomStar T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) w) →
-    ∀ t ≤ T, ∀ (k : Fin 3) (φ : ℝ → ℝ), Programs.GenX.Lip φ → ∀ ε : ℝ, 0 < ε →
+    ∀ t (hd_step_index : t ≤ T) (k : Fin 3) (φ : ℝ → ℝ), Programs.GenX.Lip φ →
+      ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤
           |(∑ i, φ (Programs.GenX.Muon.trainQ T μ ks act dact dl η lam Ws ε0 k t i)) / n
             - ∫ ξ, φ (Programs.GenX.Muon.trainM T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam k t
@@ -82,20 +85,21 @@ def muon_mlp_trained_averages_identity : Prop :=
     Used by: the pivot structure of the Muon program (no ε0 > 0 limit needs it): τ*_w > 0, which `muon_mlp_t_steps_limit` takes for ε0 = 0, and test functions of every degree. -/
 def muon_mlp_t_steps_pivots_identity : Prop :=
   ∀ (T : ℕ) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ),
-    Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → 0 ≤ ε0 → η ≠ 0 →
+    Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → ∀ (hf_nonnegative_eps : 0 ≤ ε0), η ≠ 0 →
     Function.Injective act → (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ f, dl f ≠ 0) →
     (∃ B, ∀ x, |act x| ≤ B) → μ ≠ -1 →
-    (∀ w < T, 0 < Programs.GenX.Muon.tauM T μ (Programs.GenX.Muon.muMomStar T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) w) ∧
-      (∀ b < Programs.GenX.tK T, ∀ (ε : ℝ), 0 < ε →
+    (∀ w (hd_step_index : w < T), 0 < Programs.GenX.Muon.tauM T μ (Programs.GenX.Muon.muMomStar T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) w) ∧
+      (∀ b (hd_moment_index : b < Programs.GenX.tK T) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤
             |Programs.GenX.Muon.muMo T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws b - Programs.GenX.Muon.muMomStar T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam b|})
           Filter.atTop (nhds 0)) ∧
-      (∀ (f : (Fin (Programs.GenX.tK T) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
+      (∀ (f : (Fin (Programs.GenX.tK T) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p →
+        ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤ |(∑ i, f
             (Programs.GenX.Muon.muG T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws i)) / n
           - ∫ ξ, f (Programs.GenX.zG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.Muon.muPhi T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) (Programs.GenX.tK T) (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.Muon.muPhi T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) (Programs.GenX.Muon.muPsi T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) (Programs.GenX.tK T) (Programs.GenX.tK T)) ξ) ∂(Programs.stdPi (Programs.GenX.tK T))|})
           Filter.atTop (nhds 0)) ∧
-      (∀ t ≤ T, ∀ (ε : ℝ), 0 < ε →
+      (∀ t (hd_step_index : t ≤ T) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤
             |Programs.GenX.netOut act (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).2.1
                 (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).1
@@ -106,7 +110,7 @@ def muon_mlp_t_steps_pivots_identity : Prop :=
 /-- Exact, every width n ≥ 1, every weight value (U, W, v), every ks, λ, ℓ'. Setting: μ = 0, act = id, act' = 1, η = 0 (U and v frozen), ε0 = 0, x0 = (1, 0), network of `muon_mlp_t_steps_executed` (`Programs.GenX.Muon.muRun`). The output after one executed Muon step is f_0 − λ s_ks sign(ℓ'(f_0)) √(V H) with s_ks = `Updates.nsPoly^[ks] 1` ∈ [17/25, 121/100] (Muon's quintic iterated ks times from 1), V = ‖v‖²/n, H = ‖U_·0‖²/n: the Newton-Schulz output is 0-homogeneous, so its size is s_ks whatever the size of the gradient (`coreIter_one_eps0`). Division by 0 reads as 0 and sign 0 = 0 in Lean; these differ from torch (NaN) only on the event ℓ'(f_0) V H = 0, null under the iid Gaussian law for ℓ' = id (`netLawD_out0_null`); for ℓ' = |·|, −|·| the sign is ±1 off f_0 = 0 (`muOut1_limit`).
     Used by: `muon_eps0_degenerate_no_limit`, `muon_eps0_degenerate_undetermined`: the exact executed output of one Muon step at ε0 = 0. -/
 def muon_eps0_one_step_identity : Prop :=
-  ∀ (dl : ℝ → ℝ) (ks : ℕ) (lam : ℝ) {n : ℕ}, 0 < n →
+  ∀ (dl : ℝ → ℝ) (ks : ℕ) (lam : ℝ) {n : ℕ}, ∀ (hr_at_least_one_term : 0 < n),
     ∀ (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)),
       Programs.GenX.netOut id (Programs.GenX.Muon.muRun 0 ks id (fun _ => 1) dl 0 lam 0 θ 1).2.1
           (Programs.GenX.Muon.muRun 0 ks id (fun _ => 1) dl 0 lam 0 θ 1).1
@@ -121,7 +125,7 @@ def muon_eps0_degenerate_no_limit_identity : Prop :=
   ∀ (ks : ℕ) (lam : ℝ), lam ≠ 0 →
     Programs.GenX.Muon.tauM 1 0 (Programs.GenX.Muon.muMomStar 1 0 ks (Programs.GenX.Muon.nzExec 0) id (fun _ => 1) id 0 lam) 0 = 0 ∧
     (∀ c : ℝ, ¬ ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK 1 + 1) n {Ws | ε ≤ |Programs.GenX.netOut id (Programs.GenX.Muon.muState 1 0 ks id (fun _ => 1) id 0 lam Ws 0 1).2.1 (Programs.GenX.Muon.muState 1 0 ks id (fun _ => 1) id 0 lam Ws 0 1).1 (Programs.GenX.Muon.muState 1 0 ks id (fun _ => 1) id 0 lam Ws 0 1).2.2.1 ![1, 0] - c|}) Filter.atTop (nhds 0)) ∧
-    (∀ ε0 : ℝ, 0 < ε0 → (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK 1 + 1) n {Ws | ε ≤ |Programs.GenX.netOut id (Programs.GenX.Muon.muState 1 0 ks id (fun _ => 1) id 0 lam Ws ε0 1).2.1 (Programs.GenX.Muon.muState 1 0 ks id (fun _ => 1) id 0 lam Ws ε0 1).1 (Programs.GenX.Muon.muState 1 0 ks id (fun _ => 1) id 0 lam Ws ε0 1).2.2.1 ![1, 0] - (0)|}) Filter.atTop (nhds 0)))
+    (∀ ε0 : ℝ, 0 < ε0 → (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε), Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK 1 + 1) n {Ws | ε ≤ |Programs.GenX.netOut id (Programs.GenX.Muon.muState 1 0 ks id (fun _ => 1) id 0 lam Ws ε0 1).2.1 (Programs.GenX.Muon.muState 1 0 ks id (fun _ => 1) id 0 lam Ws ε0 1).1 (Programs.GenX.Muon.muState 1 0 ks id (fun _ => 1) id 0 lam Ws ε0 1).2.2.1 ![1, 0] - (0)|}) Filter.atTop (nhds 0)))
 
 /-- The setting of `muon_eps0_degenerate_no_limit`. The hypotheses of `muon_mlp_t_steps_limit` other than the alternative (act, act', ℓ' Lipschitz, act' bounded, ε0 ≥ 0) do not imply its conclusion (3) (the executed output converges to its limit moment f*_1 at t ≤ T): the witness satisfies them, has τ*_0 = 0 and ε0 = 0, and conclusion (3) fails at t = 1.
     Used by: `muon_mlp_t_steps_limit` fails without its hypothesis `0 < ε0 ∨ τ*_w > 0` (witness of `muon_eps0_degenerate_no_limit`). -/
@@ -141,11 +145,11 @@ def muon_tau_alternative_needed_identity : Prop :=
 def muon_eps0_degenerate_undetermined_identity : Prop :=
   ∀ (ks : ℕ) (lam : ℝ), lam ≠ 0 →
     (∀ (nz dl₂ : ℝ → ℝ), dl₂ 0 = 0 →
-      (∀ a ≤ Programs.GenX.tK 1, Programs.GenX.thetaStarG (Programs.GenX.tMat 1) (Programs.GenX.tTr 1) (fun _ => 1) (Programs.GenX.Muon.muPhi 1 0 ks nz id (fun _ => 1) dl₂ 0 lam) (Programs.GenX.Muon.muPsi 1 0 ks nz id (fun _ => 1) dl₂ 0 lam) (Programs.GenX.tK 1) a = Programs.GenX.thetaStarG (Programs.GenX.tMat 1) (Programs.GenX.tTr 1) (fun _ => 1) (Programs.GenX.Muon.muPhi 1 0 ks nz id (fun _ => 1) id 0 lam) (Programs.GenX.Muon.muPsi 1 0 ks nz id (fun _ => 1) id 0 lam) (Programs.GenX.tK 1) a) ∧
-      (∀ b < Programs.GenX.tK 1, Programs.GenX.Muon.muMomStar 1 0 ks nz id (fun _ => 1) dl₂ 0 lam b
+      (∀ a (hd_program_stage : a ≤ Programs.GenX.tK 1), Programs.GenX.thetaStarG (Programs.GenX.tMat 1) (Programs.GenX.tTr 1) (fun _ => 1) (Programs.GenX.Muon.muPhi 1 0 ks nz id (fun _ => 1) dl₂ 0 lam) (Programs.GenX.Muon.muPsi 1 0 ks nz id (fun _ => 1) dl₂ 0 lam) (Programs.GenX.tK 1) a = Programs.GenX.thetaStarG (Programs.GenX.tMat 1) (Programs.GenX.tTr 1) (fun _ => 1) (Programs.GenX.Muon.muPhi 1 0 ks nz id (fun _ => 1) id 0 lam) (Programs.GenX.Muon.muPsi 1 0 ks nz id (fun _ => 1) id 0 lam) (Programs.GenX.tK 1) a) ∧
+      (∀ b (hd_moment_index : b < Programs.GenX.tK 1), Programs.GenX.Muon.muMomStar 1 0 ks nz id (fun _ => 1) dl₂ 0 lam b
         = Programs.GenX.Muon.muMomStar 1 0 ks nz id (fun _ => 1) id 0 lam b)) ∧
     (∀ c : ℝ, ¬ ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK 1 + 1) n {Ws | ε ≤ |Programs.GenX.netOut id (Programs.GenX.Muon.muState 1 0 ks id (fun _ => 1) id 0 lam Ws 0 1).2.1 (Programs.GenX.Muon.muState 1 0 ks id (fun _ => 1) id 0 lam Ws 0 1).1 (Programs.GenX.Muon.muState 1 0 ks id (fun _ => 1) id 0 lam Ws 0 1).2.2.1 ![1, 0] - c|}) Filter.atTop (nhds 0)) ∧
-    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK 1 + 1) n {Ws | ε ≤ |Programs.GenX.netOut id (Programs.GenX.Muon.muState 1 0 ks id (fun _ => 1) (fun x => |x|) 0 lam Ws 0 1).2.1 (Programs.GenX.Muon.muState 1 0 ks id (fun _ => 1) (fun x => |x|) 0 lam Ws 0 1).1 (Programs.GenX.Muon.muState 1 0 ks id (fun _ => 1) (fun x => |x|) 0 lam Ws 0 1).2.2.1 ![1, 0] - (-(lam * Updates.nsPoly^[ks] 1))|}) Filter.atTop (nhds 0)) ∧
-    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK 1 + 1) n {Ws | ε ≤ |Programs.GenX.netOut id (Programs.GenX.Muon.muState 1 0 ks id (fun _ => 1) (fun x => -|x|) 0 lam Ws 0 1).2.1 (Programs.GenX.Muon.muState 1 0 ks id (fun _ => 1) (fun x => -|x|) 0 lam Ws 0 1).1 (Programs.GenX.Muon.muState 1 0 ks id (fun _ => 1) (fun x => -|x|) 0 lam Ws 0 1).2.2.1 ![1, 0] - (lam * Updates.nsPoly^[ks] 1)|}) Filter.atTop (nhds 0))
+    (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε), Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK 1 + 1) n {Ws | ε ≤ |Programs.GenX.netOut id (Programs.GenX.Muon.muState 1 0 ks id (fun _ => 1) (fun x => |x|) 0 lam Ws 0 1).2.1 (Programs.GenX.Muon.muState 1 0 ks id (fun _ => 1) (fun x => |x|) 0 lam Ws 0 1).1 (Programs.GenX.Muon.muState 1 0 ks id (fun _ => 1) (fun x => |x|) 0 lam Ws 0 1).2.2.1 ![1, 0] - (-(lam * Updates.nsPoly^[ks] 1))|}) Filter.atTop (nhds 0)) ∧
+    (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε), Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK 1 + 1) n {Ws | ε ≤ |Programs.GenX.netOut id (Programs.GenX.Muon.muState 1 0 ks id (fun _ => 1) (fun x => -|x|) 0 lam Ws 0 1).2.1 (Programs.GenX.Muon.muState 1 0 ks id (fun _ => 1) (fun x => -|x|) 0 lam Ws 0 1).1 (Programs.GenX.Muon.muState 1 0 ks id (fun _ => 1) (fun x => -|x|) 0 lam Ws 0 1).2.2.1 ![1, 0] - (lam * Updates.nsPoly^[ks] 1)|}) Filter.atTop (nhds 0))
 
 end TensorEngine

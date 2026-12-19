@@ -39,14 +39,14 @@ HYPER_FEEDBACK_EXPANSION = Claim(
     HyperFeedback.feedbackState A B f x L z =
       ∑ k ∈ Finset.range (L + 1), z ^ k • HyperFeedback.feedbackCoeff A B f x L k) ∧
   (∀ {E : Type*} [AddCommGroup E] [Module ℝ E] (A B : ℕ → E →ₗ[ℝ] E) (f : ℕ → E) (x : E) {L k : ℕ},
-    L < k → HyperFeedback.feedbackCoeff A B f x L k = 0) ∧
+    ∀ (hd_excess_passes : L < k), HyperFeedback.feedbackCoeff A B f x L k = 0) ∧
   (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (V : ℕ → E) (L : ℕ) (z : ℝ),
     ‖∑ k ∈ Finset.range (L + 1), z ^ k • V k‖ ^ 2 =
       ∑ i ∈ Finset.range (L + 1), ∑ j ∈ Finset.range (L + 1), inner ℝ (V i) (V j) * z ^ (i + j)) ∧
   (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (V : ℕ → E) (a : ℕ → ℝ) (L : ℕ),
     0 ≤ ∑ i ∈ Finset.range (L + 1), ∑ j ∈ Finset.range (L + 1), a i * a j * inner ℝ (V i) (V j)) ∧
   (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (V V' : ℕ → E) (L : ℕ)
-    (lo hi : ℝ), lo < hi →
+    (lo hi : ℝ), ∀ (hd_open_interval : lo < hi),
     (∀ z ∈ Set.Ioo lo hi,
       ‖∑ k ∈ Finset.range (L + 1), z ^ k • V k‖ ^ 2 =
         ‖∑ k ∈ Finset.range (L + 1), z ^ k • V' k‖ ^ 2) → ∀ s : ℕ,
@@ -88,10 +88,10 @@ HYPER_FEEDBACK_EXPANSION = Claim(
     (∀ l, ContDiff ℝ 1 (Mplus l)) → (∀ l, ContDiff ℝ 1 (cplus l)) →
     (∀ l, ContDiff ℝ 1 (βplus l)) →
     ∀ (Xplus Xminus : ℕ → Fin n → Fin d → ℝ),
-    (∀ l, Xplus (l + 1) = Ops.hyperUpdate (σ l) (Xplus l) (Mplus l (Xplus l))
-      (cplus l (Xplus l)) (βplus l (Xplus l))) →
-    (∀ l, Xminus (l + 1) = Ops.hyperUpdate (σ l) (Xminus l) (Mminus l (Xminus l))
-      (cminus l (Xminus l)) (βminus l (Xminus l))) → ∀ L : ℕ,
+    ∀ (hd_layer_step : ∀ l, Xplus (l + 1) = Ops.hyperUpdate (σ l) (Xplus l) (Mplus l (Xplus l))
+      (cplus l (Xplus l)) (βplus l (Xplus l))),
+    ∀ (hd_layer_step : ∀ l, Xminus (l + 1) = Ops.hyperUpdate (σ l) (Xminus l) (Mminus l (Xminus l))
+      (cminus l (Xminus l)) (βminus l (Xminus l))), ∀ L : ℕ,
     ∃ P Q : ℕ → ℝ → (Fin n → Fin d → ℝ) →L[ℝ] (Fin n → Fin d → ℝ),
       (∀ l, Continuous (P l) ∧ Continuous (Q l)) ∧
       (∀ l t U, P l t U = HyperFeedback.transportPart (σ l) (Mplus l (HyperFeedback.seg Xminus Xplus l t))
@@ -174,10 +174,10 @@ HYPER_FEEDBACK_SECANT = Claim(
     (∀ l, ContDiff ℝ 1 (Mplus l)) → (∀ l, ContDiff ℝ 1 (cplus l)) →
     (∀ l, ContDiff ℝ 1 (βplus l)) →
     ∀ (Xplus Xminus : ℕ → Fin n → Fin d → ℝ),
-    (∀ l, Xplus (l + 1) = Ops.hyperUpdate (σ l) (Xplus l) (Mplus l (Xplus l))
-      (cplus l (Xplus l)) (βplus l (Xplus l))) →
-    (∀ l, Xminus (l + 1) = Ops.hyperUpdate (σ l) (Xminus l) (Mminus l (Xminus l))
-      (cminus l (Xminus l)) (βminus l (Xminus l))) → ∀ L : ℕ,
+    ∀ (hd_layer_step : ∀ l, Xplus (l + 1) = Ops.hyperUpdate (σ l) (Xplus l) (Mplus l (Xplus l))
+      (cplus l (Xplus l)) (βplus l (Xplus l))),
+    ∀ (hd_layer_step : ∀ l, Xminus (l + 1) = Ops.hyperUpdate (σ l) (Xminus l) (Mminus l (Xminus l))
+      (cminus l (Xminus l)) (βminus l (Xminus l))), ∀ L : ℕ,
     ∃ P Q : ℕ → ℝ → (Fin n → Fin d → ℝ) →L[ℝ] (Fin n → Fin d → ℝ),
       (∀ l, Continuous (P l) ∧ Continuous (Q l)) ∧
       (∀ l t U, P l t U = HyperFeedback.transportPart (σ l) (Mplus l (HyperFeedback.seg Xminus Xplus l t))
@@ -206,14 +206,15 @@ HYPER_FEEDBACK_SECANT = Claim(
             (Xplus 0 - Xminus 0) L k) ∧
   (∀ {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] (Xplus Xminus : ℕ → E)
     (A B : ℕ → E →ₗ[ℝ] E) (f : ℕ → E),
-    (∀ l, Xplus (l + 1) - Xminus (l + 1) = (A l + B l) (Xplus l - Xminus l) + f l) →
+    ∀ (hd_forced_response : ∀ l, Xplus (l + 1) - Xminus (l + 1) = (A l + B l) (Xplus l - Xminus l) + f l),
     ∀ L, Xplus L - Xminus L = HyperFeedback.feedbackState A B f (Xplus 0 - Xminus 0) L 1) ∧
   (∀ {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] (Xplus Xminus : ℕ → E)
     (A B : ℕ → E →ₗ[ℝ] E) (f : ℕ → E),
-    (∀ l, Xplus (l + 1) - Xminus (l + 1) = (A l + B l) (Xplus l - Xminus l) + f l) → ∀ L : ℕ,
+    ∀ (hd_forced_response : ∀ l, Xplus (l + 1) - Xminus (l + 1) = (A l + B l) (Xplus l - Xminus l) + f l), ∀ L : ℕ,
     Xplus L - Xminus L =
       ∑ k ∈ Finset.range (L + 1), HyperFeedback.feedbackCoeff A B f (Xplus 0 - Xminus 0) L k) ∧
-  (∀ {n : ℕ} {k : WithTop ℕ∞} (iters : ℕ) {eps : ℝ}, 0 ≤ eps → ContDiff ℝ k (Ops.sinkhorn (n := n) iters eps))
+  (∀ {n : ℕ} {k : WithTop ℕ∞} (iters : ℕ) {eps : ℝ} (hf_sinkhorn_epsilon : 0 ≤ eps),
+    ContDiff ℝ k (Ops.sinkhorn (n := n) iters eps))
 """,
 )
 
@@ -235,12 +236,14 @@ HYPER_FEEDBACK_TRUNCATION = Claim(
     terms=(),
     lean_identity="""
 (∀ {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] (A B : ℕ → E →L[ℝ] E) (f : ℕ → E) (x : E)
-    (a b : ℕ → ℝ) (ha1 : ∀ l, 1 ≤ a l) (hA : ∀ l, ‖A l‖ ≤ a l) (hB : ∀ l, ‖B l‖ ≤ b l) (L k : ℕ),
+    (a b : ℕ → ℝ) (ha1 : ∀ l, 1 ≤ a l)
+    (hd_norm_envelope : ∀ l, ‖A l‖ ≤ a l) (hd_norm_envelope : ∀ l, ‖B l‖ ≤ b l) (L k : ℕ),
     ‖HyperFeedback.feedbackCoeff (fun l => (A l : E →ₗ[ℝ] E)) (fun l => (B l : E →ₗ[ℝ] E)) f x L k‖ ≤
       (‖x‖ + ∑ l ∈ Finset.range L, ‖f l‖) * (∏ l ∈ Finset.range L, a l) *
         (∑ l ∈ Finset.range L, b l / a l) ^ k / k.factorial) ∧
   (∀ {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] (A B : ℕ → E →L[ℝ] E) (f : ℕ → E) (x : E)
-    (a b : ℕ → ℝ) (ha1 : ∀ l, 1 ≤ a l) (hA : ∀ l, ‖A l‖ ≤ a l) (hB : ∀ l, ‖B l‖ ≤ b l) (L r : ℕ) (z : ℝ)
+    (a b : ℕ → ℝ) (ha1 : ∀ l, 1 ≤ a l)
+    (hd_norm_envelope : ∀ l, ‖A l‖ ≤ a l) (hd_norm_envelope : ∀ l, ‖B l‖ ≤ b l) (L r : ℕ) (z : ℝ)
     (hz : 0 ≤ z),
     ‖HyperFeedback.feedbackState (fun l => (A l : E →ₗ[ℝ] E)) (fun l => (B l : E →ₗ[ℝ] E)) f x L z -
         ∑ k ∈ Finset.range (r + 1),
@@ -249,9 +252,10 @@ HYPER_FEEDBACK_TRUNCATION = Claim(
         Real.exp (z * ∑ l ∈ Finset.range L, b l / a l) *
         (z * ∑ l ∈ Finset.range L, b l / a l) ^ (r + 1) / (r + 1).factorial) ∧
   (∀ {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] (A B : ℕ → E →L[ℝ] E) (f : ℕ → E) (x : E)
-    (a b : ℕ → ℝ) (ha1 : ∀ l, 1 ≤ a l) (hA : ∀ l, ‖A l‖ ≤ a l) (hB : ∀ l, ‖B l‖ ≤ b l) (L r : ℕ)
-    (z A0 B0 S0 : ℝ) (hz : 0 ≤ z) (hAs : ∑ l ∈ Finset.range L, (a l - 1) ≤ A0)
-    (hBs : ∑ l ∈ Finset.range L, b l ≤ B0) (hS : ‖x‖ + ∑ l ∈ Finset.range L, ‖f l‖ ≤ S0),
+    (a b : ℕ → ℝ) (ha1 : ∀ l, 1 ≤ a l)
+    (hd_norm_envelope : ∀ l, ‖A l‖ ≤ a l) (hd_norm_envelope : ∀ l, ‖B l‖ ≤ b l) (L r : ℕ)
+    (z A0 B0 S0 : ℝ) (hz : 0 ≤ z) (hd_feedback_budget : ∑ l ∈ Finset.range L, (a l - 1) ≤ A0)
+    (hd_feedback_budget : ∑ l ∈ Finset.range L, b l ≤ B0) (hd_norm_envelope : ‖x‖ + ∑ l ∈ Finset.range L, ‖f l‖ ≤ S0),
     ‖HyperFeedback.feedbackState (fun l => (A l : E →ₗ[ℝ] E)) (fun l => (B l : E →ₗ[ℝ] E)) f x L z -
         ∑ k ∈ Finset.range (r + 1),
           z ^ k • HyperFeedback.feedbackCoeff (fun l => (A l : E →ₗ[ℝ] E)) (fun l => (B l : E →ₗ[ℝ] E)) f x L k‖ ≤
@@ -267,10 +271,10 @@ HYPER_FEEDBACK_TRUNCATION = Claim(
     (∀ l, ContDiff ℝ 1 (Mplus l)) → (∀ l, ContDiff ℝ 1 (cplus l)) →
     (∀ l, ContDiff ℝ 1 (βplus l)) →
     ∀ (Xplus Xminus : ℕ → Fin n → Fin d → ℝ),
-    (∀ l, Xplus (l + 1) = Ops.hyperUpdate (σ l) (Xplus l) (Mplus l (Xplus l))
-      (cplus l (Xplus l)) (βplus l (Xplus l))) →
-    (∀ l, Xminus (l + 1) = Ops.hyperUpdate (σ l) (Xminus l) (Mminus l (Xminus l))
-      (cminus l (Xminus l)) (βminus l (Xminus l))) → ∀ L : ℕ,
+    ∀ (hd_layer_step : ∀ l, Xplus (l + 1) = Ops.hyperUpdate (σ l) (Xplus l) (Mplus l (Xplus l))
+      (cplus l (Xplus l)) (βplus l (Xplus l))),
+    ∀ (hd_layer_step : ∀ l, Xminus (l + 1) = Ops.hyperUpdate (σ l) (Xminus l) (Mminus l (Xminus l))
+      (cminus l (Xminus l)) (βminus l (Xminus l))), ∀ L : ℕ,
     ∃ P Q : ℕ → ℝ → (Fin n → Fin d → ℝ) →L[ℝ] (Fin n → Fin d → ℝ),
       (∀ l, Continuous (P l) ∧ Continuous (Q l)) ∧
       (∀ l t U, P l t U = HyperFeedback.transportPart (σ l) (Mplus l (HyperFeedback.seg Xminus Xplus l t))

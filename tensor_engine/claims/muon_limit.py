@@ -62,7 +62,8 @@ MUON_ORTHOGONALISE_CORE = Claim(
   Ops.nsStepMatrix a b c (A * R * Matrix.transpose B)
     = A * Programs.GenX.Muon.nsCore a b c (Matrix.transpose A * A) (Matrix.transpose B * B) R
       * Matrix.transpose B) ∧
-(∀ {n K : ℕ}, 0 < n → ∀ (steps : ℕ) (ε0 : ℝ) (A B : Matrix (Fin n) (Fin K) ℝ) (C : Matrix (Fin K) (Fin K) ℝ),
+(∀ {n K : ℕ} (hr_at_least_one_term : 0 < n) (steps : ℕ) (ε0 : ℝ)
+    (A B : Matrix (Fin n) (Fin K) ℝ) (C : Matrix (Fin K) (Fin K) ℝ),
   Matrix.of (Ops.orthogonalise steps (ε0 / Real.sqrt n)
       (Matrix.of.symm ((1 / (n * Real.sqrt n)) • (A * C * Matrix.transpose B))))
     = A * ((1 / (n : ℝ)) • Programs.GenX.Muon.coreIter steps (Programs.GenX.Muon.nzExec ε0)
@@ -84,7 +85,7 @@ MUON_MLP_T_STEPS_EXECUTED = Claim(
     terms=(),
     lean_identity="""
 ∀ (T : ℕ) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ) {n : ℕ}
-  (Ws : Programs.Idx (Programs.GenX.tK T + 1) n → ℝ) (t : ℕ), t ≤ T →
+  (Ws : Programs.Idx (Programs.GenX.tK T + 1) n → ℝ) (t : ℕ) (hd_step_index : t ≤ T),
   Programs.GenX.netOut act (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).2.1
       (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).1
       (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).2.2.1 ![1, 0]
@@ -114,18 +115,20 @@ _ZROW = ("Programs.GenX.zG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ =
          + ") (Programs.GenX.tK T) (Programs.GenX.tK T)) ξ")
 
 # The frozen-route hypotheses: regularity, and the executed normalisation continuous at the limit Frobenius moments.
-_REG = """Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) → 0 ≤ ε0 →"""
+_REG = """Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) → """
 _ALT = """(0 < ε0 ∨ ∀ w < T, 0 < Programs.GenX.Muon.tauM T μ (""" + _MS + """) w) →"""
-_HYPS = _REG + "\n  " + _ALT
+_HYPS = _REG + "∀ (hf_nonnegative_eps : 0 ≤ ε0),\n  " + _ALT
 
 # Conclusion (3): the executed network's output after t <= T steps converges to its limit moment.
-_OUT_LIMIT = """(∀ t ≤ T, ∀ (ε : ℝ), 0 < ε →
+_OUT_TAIL = """
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤
           |Programs.GenX.netOut act (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).2.1
               (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).1
               (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).2.2.1 ![1, 0]
             - """ + _MS + """ (Programs.GenX.outIdx T t)|})
         Filter.atTop (nhds 0))"""
+
+_OUT_LIMIT = "(∀ t (hd_step_index : t ≤ T) (ε : ℝ) (hd_positive_tolerance : 0 < ε)," + _OUT_TAIL
 
 _HYPS_TEXT = ("Hypotheses: act, act' (dact), ℓ' (dl) Lipschitz; act' bounded (needed for the stability of the backward "
               "inputs ℓ'(f) v act'(h2); the pivot route did not need it, so an unbounded Lipschitz act' is covered only "
@@ -164,11 +167,12 @@ MUON_MLP_T_STEPS_LIMIT = Claim(
     lean_identity="""
 ∀ (T : ℕ) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ),
   """ + _HYPS + """
-    (∀ b < Programs.GenX.tK T, ∀ (ε : ℝ), 0 < ε →
+    (∀ b (hd_moment_index : b < Programs.GenX.tK T) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤
           |Programs.GenX.Muon.muMo T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws b - """ + _MS + """ b|})
         Filter.atTop (nhds 0)) ∧
-    (∀ (f : (Fin (Programs.GenX.tK T) → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
+    (∀ (f : (Fin (Programs.GenX.tK T) → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
+      ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤ |(∑ i, f
           (Programs.GenX.Muon.muG T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws i)) / n
         - ∫ ξ, f (""" + _ZROW + """) ∂(Programs.stdPi (Programs.GenX.tK T))|})
@@ -197,7 +201,8 @@ MUON_MLP_TRAINED_AVERAGES = Claim(
     lean_identity="""
 ∀ (T : ℕ) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ),
   """ + _HYPS + """
-  ∀ t ≤ T, ∀ (k : Fin 3) (φ : ℝ → ℝ), Programs.GenX.Lip φ → ∀ ε : ℝ, 0 < ε →
+  ∀ t (hd_step_index : t ≤ T) (k : Fin 3) (φ : ℝ → ℝ), Programs.GenX.Lip φ →
+    ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤
         |(∑ i, φ (Programs.GenX.Muon.trainQ T μ ks act dact dl η lam Ws ε0 k t i)) / n
           - ∫ ξ, φ (Programs.GenX.Muon.trainM T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam k t
@@ -221,15 +226,16 @@ MUON_MLP_T_STEPS_PIVOTS = Claim(
     terms=(),
     lean_identity="""
 ∀ (T : ℕ) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ),
-  Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → 0 ≤ ε0 → η ≠ 0 →
+  Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → ∀ (hf_nonnegative_eps : 0 ≤ ε0), η ≠ 0 →
   Function.Injective act → (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ f, dl f ≠ 0) →
   (∃ B, ∀ x, |act x| ≤ B) → μ ≠ -1 →
-  (∀ w < T, 0 < Programs.GenX.Muon.tauM T μ (""" + _MS + """) w) ∧
-    (∀ b < Programs.GenX.tK T, ∀ (ε : ℝ), 0 < ε →
+  (∀ w (hd_step_index : w < T), 0 < Programs.GenX.Muon.tauM T μ (""" + _MS + """) w) ∧
+    (∀ b (hd_moment_index : b < Programs.GenX.tK T) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤
           |Programs.GenX.Muon.muMo T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws b - """ + _MS + """ b|})
         Filter.atTop (nhds 0)) ∧
-    (∀ (f : (Fin (Programs.GenX.tK T) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
+    (∀ (f : (Fin (Programs.GenX.tK T) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p →
+      ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤ |(∑ i, f
           (Programs.GenX.Muon.muG T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws i)) / n
         - ∫ ξ, f (""" + _ZROW + """) ∂(Programs.stdPi (Programs.GenX.tK T))|})
@@ -256,7 +262,8 @@ def _no_limit(dl: str, eps0: str) -> str:
 
 
 def _limit(dl: str, eps0: str, c: str) -> str:
-    return (f"(∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK 1 + 1) n {{Ws | ε ≤ "
+    return (f"(∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε), "
+            f"Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK 1 + 1) n {{Ws | ε ≤ "
             f"|{_fout(dl, eps0)} - ({c})|}}) Filter.atTop (nhds 0))")
 
 
@@ -284,7 +291,7 @@ MUON_EPS0_ONE_STEP = Claim(
                "(`netLawD_out0_null`); for ℓ' = |·|, −|·| the sign is ±1 off f_0 = 0 (`muOut1_limit`)."),
     terms=(),
     lean_identity="""
-∀ (dl : ℝ → ℝ) (ks : ℕ) (lam : ℝ) {n : ℕ}, 0 < n →
+∀ (dl : ℝ → ℝ) (ks : ℕ) (lam : ℝ) {n : ℕ}, ∀ (hr_at_least_one_term : 0 < n),
   ∀ (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)),
     Programs.GenX.netOut id (Programs.GenX.Muon.muRun 0 ks id (fun _ => 1) dl 0 lam 0 θ 1).2.1
         (Programs.GenX.Muon.muRun 0 ks id (fun _ => 1) dl 0 lam 0 θ 1).1
@@ -329,8 +336,8 @@ MUON_TAU_ALTERNATIVE_NEEDED = Claim(
     terms=(),
     lean_identity="""
 ¬ (∀ (T : ℕ) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ),
-  """ + _REG + """
-    """ + _OUT_LIMIT + """)
+  """ + _REG + """0 ≤ ε0 →
+    (∀ t ≤ T, ∀ (ε : ℝ), 0 < ε →""" + _OUT_TAIL + """)
 """,
 )
 
@@ -350,8 +357,8 @@ MUON_EPS0_DEGENERATE_UNDETERMINED = Claim(
     lean_identity="""
 ∀ (ks : ℕ) (lam : ℝ), lam ≠ 0 →
   (∀ (nz dl₂ : ℝ → ℝ), dl₂ 0 = 0 →
-    (∀ a ≤ Programs.GenX.tK 1, """ + _theta("dl₂") + """ a = """ + _theta("id") + """ a) ∧
-    (∀ b < Programs.GenX.tK 1, Programs.GenX.Muon.muMomStar 1 0 ks nz id (fun _ => 1) dl₂ 0 lam b
+    (∀ a (hd_program_stage : a ≤ Programs.GenX.tK 1), """ + _theta("dl₂") + """ a = """ + _theta("id") + """ a) ∧
+    (∀ b (hd_moment_index : b < Programs.GenX.tK 1), Programs.GenX.Muon.muMomStar 1 0 ks nz id (fun _ => 1) dl₂ 0 lam b
       = Programs.GenX.Muon.muMomStar 1 0 ks nz id (fun _ => 1) id 0 lam b)) ∧
   """ + _no_limit("id", "0") + """ ∧
   """ + _limit("(fun x => |x|)", "0", "-(lam * Updates.nsPoly^[ks] 1)") + """ ∧

@@ -170,7 +170,7 @@ def correlated_network_readout_clt_identity : Prop :=
 def mlp_readout_test_bound_identity : Prop :=
   ∀ (d0 : ℕ) (x : Fin d0 → ℝ) (σ : ℝ) (φ : ℝ → ℝ) (Lφ : ℝ),
     (∀ y y', |φ y - φ y'| ≤ Lφ * |y - y'|) →
-    ∀ (n : ℕ), 0 < n → ∀ (l : ℕ), 0 < Limits.postKernel σ φ (Ops.meanSquare d0 x) (l + 1) →
+    ∀ (n : ℕ), ∀ (hr_at_least_one_term : 0 < n), ∀ (l : ℕ), 0 < Limits.postKernel σ φ (Ops.meanSquare d0 x) (l + 1) →
     ∀ (H : ℝ → ℝ) (LH : ℝ),
     (∀ y y', |H y - H y'| ≤ LH * |y - y'|) →
     ((∫ p : Limits.Space d0 n (l + 1) × (Fin n → ℝ),
@@ -184,7 +184,7 @@ def mlp_readout_test_bound_identity : Prop :=
 /-- For the executed two-matrix linear MLP with scalar input one, unit Gaussian initialization, and n>0, L-Lipschitz tests of the CLT-scaled fresh readout differ from their N(0,1) expectations by at most sqrt(2)L/sqrt(n). The squared inequality is at most 2L^2/n.
     Used by: validation of a finite-width Gaussian readout bound with an explicit useful constant. -/
 def linear_mlp_readout_test_bound_identity : Prop :=
-  ∀ n : ℕ, 0 < n → ∀ (H : ℝ → ℝ) (L : ℝ),
+  ∀ n : ℕ, ∀ (hr_at_least_one_term : 0 < n), ∀ (H : ℝ → ℝ) (L : ℝ),
     (∀ x y, |H x - H y| ≤ L * |x - y|) →
     ((∫ p : Limits.Space 1 n 1 × (Fin n → ℝ),
       H (Ops.linear (1 / Real.sqrt n) (fun _ : Fin 1 => p.2)
@@ -450,7 +450,7 @@ def readout_first_chaos_identity : Prop :=
 /-- At every width n, under the engine's iid init `Limits.weightLaw n (d+1)` and readout multiplier m = 1/n, for measurable phi in L2(N(0, |xi|^2/d)): E f = 0 and E f^2 = (1/n) E_Z phi(Z)^2 with Z ~ N(0, |xi|^2/d), f = Training.out phi (1/n) (Ue E) (ve E) xi. Exponent reading: at n = N^w, E f^2 ∝ 1/n = (N^(c w))^2 with c = -1/2, the readout's width exponent.
     Used by: validation (tests/test_claims_clt.py::test_engine_readout_init_exponent_is_the_claimed_second_moment_exponent): exponent equality only: the engine's mu-P readout init exponent is the claim's -1/2. -/
 def readout_init_second_moment_identity : Prop :=
-  ∀ {n d : ℕ} {φ : ℝ → ℝ}, Measurable φ → ∀ ξ : Fin d → ℝ,
+  ∀ {n d : ℕ} {φ : ℝ → ℝ}, ∀ (hr_measurable : Measurable φ), ∀ ξ : Fin d → ℝ,
     MemLp φ 2 (gaussianReal 0 (Programs.Training.gram ξ ξ).toNNReal) →
     ∫ E, Programs.Training.out φ (1 / n) (Programs.Training.Ue E) (Programs.Training.ve E) ξ
         ∂(Limits.weightLaw n (d + 1)) = 0 ∧
@@ -460,12 +460,14 @@ def readout_init_second_moment_identity : Prop :=
 
 /-- Exponent reading of `readout_init_second_moment_identity` (coefficients generated from the engine). -/
 def readout_init_second_moment_scaling : Prop :=
-  ∀ (n : ℕ) (N w : ℝ), 0 < N → (n : ℝ) = N ^ w → (1 : ℝ) / n = (N ^ (((-1 : ℝ) / 2) * w)) ^ 2
+  ∀ (n : ℕ) (N w : ℝ) (hd_scale_base : 0 < N) (hd_width_power : (n : ℝ) = N ^ w),
+    (1 : ℝ) / n = (N ^ (((-1 : ℝ) / 2) * w)) ^ 2
 
 /-- Linear-feature network (phi = id, phi' = 1), m = 1/n, lrU = eta_u n, lrV = eta_v n, h = hid U xi, chi = l'(f_0(xi)), Q(w) = (1/n) sum w_i^2. The executed one-step output on xi' is f_1(xi') = f_0(xi') - eta_u chi <xi,xi'>/d Q(v) - eta_v chi (1/n) sum h_i h'_i + eta_u eta_v chi^2 <xi,xi'>/d f_0(xi), for n != 0, arbitrary dloss. Hence on the training input xi' = xi, eta_u chi |xi|^2/d != 0 makes (f_0, f_1) and (U, xi) determine Q(v); at eta_u = 0, readers with equal f_0 have equal f_1 (algebraic identities, not statements about conditional laws). Under the init law `Limits.weightLaw n (d+1)`, l' continuous and differentiable at 0, g = |xi|^2/d, c = l'(0), c2 = l''(0): sqrt(n) (f_1(xi) + (eta_u + eta_v) g c) => N(0, g (1 - (eta_u + eta_v) g c2 + eta_u eta_v g c^2)^2 + 2 (eta_u^2 + eta_v^2) g^2 c^2); the second term is the even fluctuation of (Q(v), Q(h)), absent when c = 0. This is the engine's mu-P (1/n readout) extension of p24 (3.3), which states z_1 => (1 - eta_u - eta_x) G for a 1/sqrt(n) readout z and loss z^2/2: z = sqrt(n) f, and SGD at lr eta n on l(f) = f^2/2 is SGD at lr eta on z^2/2, so l = f^2/2 (c = 0, c2 = 1) and g = 1 recover it.
     Used by: tp/claim_bridge.py TRAINED_READER_OPEN: for phi = id, after one SGD step the reader norm is observable from the transcript when eta_u chi |xi|^2/d != 0 (sufficient, not necessary), and under the Gaussian init law with l' continuous and differentiable at 0 the centred sqrt(n)-scaled training-input output converges to a Gaussian; beyond that open. -/
 def trained_reader_transcript_identity : Prop :=
-  (∀ {n d : ℕ}, n ≠ 0 → ∀ (dloss : ℝ → ℝ) (ηu ηv : ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (ξ ξ' : Fin d → ℝ),
+  (∀ {n d : ℕ} (hr_at_least_one_term : n ≠ 0)
+      (dloss : ℝ → ℝ) (ηu ηv : ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (ξ ξ' : Fin d → ℝ),
       Programs.Training.outAfter id (fun _ => 1) dloss (1 / n) (ηu * n) (ηv * n) U v ξ ξ'
         = Programs.Training.out id (1 / n) U v ξ'
           - ηu * Programs.Training.chi id dloss (1 / n) U v ξ * Programs.Training.gram ξ ξ' * ReadoutL2.qn v
@@ -473,7 +475,8 @@ def trained_reader_transcript_identity : Prop :=
             * ((∑ i, Programs.Training.hid U ξ i * Programs.Training.hid U ξ' i) / n)
           + ηu * ηv * Programs.Training.chi id dloss (1 / n) U v ξ ^ 2 * Programs.Training.gram ξ ξ'
             * Programs.Training.out id (1 / n) U v ξ) ∧
-  (∀ {n d : ℕ}, n ≠ 0 → ∀ (dloss : ℝ → ℝ) (ηu ηv : ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (ξ : Fin d → ℝ),
+  (∀ {n d : ℕ} (hr_at_least_one_term : n ≠ 0)
+      (dloss : ℝ → ℝ) (ηu ηv : ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (ξ : Fin d → ℝ),
       ηu * Programs.Training.chi id dloss (1 / n) U v ξ * Programs.Training.gram ξ ξ ≠ 0 →
       ReadoutL2.qn v
         = (Programs.Training.out id (1 / n) U v ξ
@@ -501,7 +504,7 @@ def trained_reader_transcript_identity : Prop :=
 /-- W the engine's Gaussian (`normal_`) init array (`Limits.weightLaw m n`, entries scaled by the executed `Ops.linear` factor 1/sqrt(n); the uniform and orthogonal inits change the 2/n term), u, v ~ N(0, I_n) independent of it, F = (1/sqrt(m)) sum_i (Wu)_i (Wv)_i, m, n > 0: E F = 0 and E F^2 = 1 + (m + 1)/n (2 + 1/d for m = n = d). With independent matrices W for u and W' for v: E F = 0 and E F^2 = 1. The excess (m + 1)/n is the rows' cross covariance (1/n per pair i != j, (m - 1)/n in all) plus a row's fourth-moment term 2/n. Exact finite-width second moments; the CLT limit is not claimed.
     Used by: prose only, not read by a rule: tp/tape.py UNREPRESENTED (the limit reports a contraction of two reads of one init matrix rather than give it the independent-read variance 1; this moment's limit, 1 + lim d_out/d_in, is the variance it would need, the limit's Gaussianity is not proved), cited by tests/test_tp_parity.py::test_one_matrix_applied_to_two_independent_vectors_has_no_lln_term_and_its_clt_is_reported. -/
 def shared_matrix_readout_second_moment_identity : Prop :=
-  ∀ {m n : ℕ}, 0 < m → 0 < n →
+  ∀ {m n : ℕ}, ∀ (hr_at_least_one_term : 0 < m), ∀ (hr_at_least_one_term : 0 < n),
     (∫ ω, ReadoutL2.sharedReadout m n ω ∂((Limits.weightLaw m n).prod (ReadoutL2.uvLaw n)) = 0 ∧
       ∫ ω, ReadoutL2.sharedReadout m n ω ^ 2 ∂((Limits.weightLaw m n).prod (ReadoutL2.uvLaw n))
         = 1 + ((m : ℝ) + 1) / n) ∧

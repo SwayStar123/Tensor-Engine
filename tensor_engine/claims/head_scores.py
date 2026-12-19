@@ -21,11 +21,14 @@ HEAD_SOFTMAX_EXTREMES = Claim(
                "probabilistic maxima over heads (ln H / sqrt d at init, the trained powers)."),
     terms=(),
     lean_identity="""
-(∀ {T : ℕ} (q : Fin T) (s : Fin T → ℝ) (j k : Fin T), j ≤ q → k ≤ q →
+(∀ {T : ℕ} (q : Fin T) (s : Fin T → ℝ) (j k : Fin T),
+    ∀ (hd_visible_index : j ≤ q) (hd_visible_index : k ≤ q),
     Ops.causalSoftmaxRow q s k = Ops.causalSoftmaxRow q s j * Real.exp (s k - s j)) ∧
-  (∀ {T : ℕ} (q : Fin T) (s : Fin T → ℝ) (j k : Fin T), j ≤ q → k ≤ q →
+  (∀ {T : ℕ} (q : Fin T) (s : Fin T → ℝ) (j k : Fin T),
+    ∀ (hd_visible_index : j ≤ q) (hd_visible_index : k ≤ q),
     Ops.causalSoftmaxRow q s k ≤ Real.exp (-(s j - s k))) ∧
-  ∀ {T : ℕ} (q : Fin T) (G : Finset (Fin T)) (k : Fin T), (∀ j ∈ G, j ≤ q) → k ∈ G →
+  ∀ {T : ℕ} (q : Fin T) (G : Finset (Fin T)) (k : Fin T),
+    ∀ (hd_visible_index : ∀ j ∈ G, j ≤ q) (hd_tied_key : k ∈ G),
     Filter.Tendsto (fun c => Ops.causalSoftmaxRow q (fun j => if j ∈ G then c else 0) k) Filter.atTop
       (nhds (1 / (G.card : ℝ)))
 """,

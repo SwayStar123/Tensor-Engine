@@ -130,7 +130,7 @@ HEADS_T_STEPS_EXECUTED = Claim(
     §nSc hd (§exSt x η dl Ws t.val) x p q = §mtA x η dl Ws (§Tag.sc hd t p q) ∧
     §nP hd (§exSt x η dl Ws t.val) x p q = §pw (§mtA x η dl Ws) t hd p q ∧
     §bPm dl hd (§exSt x η dl Ws t.val) x p q = §mtA x η dl Ws (§Tag.dp hd t p q) ∧
-    ∀ r : Fin (T + 1), r.val < t.val →
+    ∀ (r : Fin (T + 1)) (hd_earlier_step : r.val < t.val),
       (∑ i, §nH (§exSt x η dl Ws r.val) x q i * §nH (§exSt x η dl Ws t.val) x p i) / n
         = §mtA x η dl Ws (§Tag.gh t r q p)
 """),
@@ -188,12 +188,13 @@ HEADS_LIMIT = Claim(
 (∀ y : ℝ, Programs.GenX.Lip (fun f : ℝ => f - y)) ∧
 ∀ {H S d T : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → ℝ → ℝ), (∀ p, Programs.GenX.Lip (dl p)) →
   (∀ (f : (Fin (Programs.AttnNet.nIns (§numbering H S d T)) → ℝ) → ℝ) (L : ℝ),
-    Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
+    Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.AttnNet.nMat (§numbering H S d T) (4 * H)) n
           {Ws | ε ≤ |(∑ i, f (Programs.AttnNet.pG (§numbering H S d T)
               (§attnSpec x η dl) Ws i)) / n - §hdLimAvg H T x η dl f|})
         Filter.atTop (nhds 0)) ∧
-  (∀ b ≤ Programs.AttnNet.nIns (§numbering H S d T), ∀ (ε : ℝ), 0 < ε →
+  (∀ b (hd_moment_index : b ≤ Programs.AttnNet.nIns (§numbering H S d T))
+      (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw (Programs.AttnNet.nMat (§numbering H S d T) (4 * H)) n
         {Ws | ε ≤ |Programs.GenX.momF (Programs.AttnNet.pPsi (§numbering H S d T) (§attnSpec x η dl))
           (Programs.AttnNet.pG (§numbering H S d T) (§attnSpec x η dl) Ws) b
@@ -242,7 +243,7 @@ HEADS_T_STEPS_LIMIT = Claim(
     Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (§numbering H S d T) (4 * H)) n)
       (fun n Ws => §bPm dl hd (§exSt x η dl Ws t.val) x p q)
       (§hdMomStar H T x η dl ((§numbering H S d T).idx (§Tag.dp hd t p q))) ∧
-    ∀ r : Fin (T + 1), r.val < t.val →
+    ∀ (r : Fin (T + 1)) (hd_earlier_step : r.val < t.val),
       Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (§numbering H S d T) (4 * H)) n)
         (fun n Ws => (∑ i, §nH (§exSt x η dl Ws r.val) x q i * §nH (§exSt x η dl Ws t.val) x p i) / n)
         (§hdMomStar H T x η dl ((§numbering H S d T).idx (§Tag.gh t r q p)))
@@ -322,7 +323,7 @@ HEADS_FIRST_STEP_ATTENTION = Claim(
       (fun n Ws => §bPm dl hd (§exSt x η dl Ws 0) x p q) 0 ∧
     Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (§numbering H S d T) (4 * H)) n)
       (fun n Ws => §bSc dl hd (§exSt x η dl Ws 0) x p q) 0 ∧
-    ∀ t : Fin (T + 1), t.val = 1 →
+    ∀ (t : Fin (T + 1)) (hd_first_update : t.val = 1),
       §hdMomStar H T x η dl ((§numbering H S d T).idx (§Tag.sc hd t p q)) = 0 ∧
       Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (§numbering H S d T) (4 * H)) n)
         (fun n Ws => §nSc hd (§exSt x η dl Ws t.val) x p q) 0 ∧
@@ -358,7 +359,8 @@ HEADS_ONEHOT_EMBEDDING = Claim(
       = §rwA (§oneHotX tok) η dl Ws i ((§numbering H S d T).idx (§Tag.emb c))
         - η * ∑ r : Fin t.val, ∑ p' ∈ Finset.univ.filter (fun p' => tok p' = c),
             §evA (§oneHotX tok) η dl Ws ((§sdA (§oneHotX tok) η dl Ws (§stp t r)).gH p') i) ∧
-  (∀ (i : Fin n) (c : Fin d), (∀ p, tok p ≠ c) → (§exSt (§oneHotX tok) η dl Ws t.val).E i c
+  (∀ (i : Fin n) (c : Fin d) (hd_unused_token : ∀ p, tok p ≠ c),
+    (§exSt (§oneHotX tok) η dl Ws t.val).E i c
       = §rwA (§oneHotX tok) η dl Ws i ((§numbering H S d T).idx (§Tag.emb c)))
 """),
 )
@@ -415,7 +417,7 @@ HEADS_STEP2_LIMIT = Claim(
 (∀ (H : ℕ) (η : ℝ) (hd : Fin H),
   §hdMomStar H 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY §Step2H.e0) ((§numbering H 2 2 2).idx (§Tag.sc hd 2 1 0))
     = 2 * H * η ^ 3 * (60 * H ^ 2 * η ^ 3 - 15 * H * η ^ 2 - 4)) ∧
-(∀ (H : ℕ), 1 ≤ H → ∀ hd : Fin H,
+(∀ (H : ℕ) (hr_at_least_one_term : 1 ≤ H), ∀ hd : Fin H,
   §hdMomStar H 2 Programs.AttnNet.Ch.xI (1 / 2) (Programs.AttnNet.Ch.dlY §Step2H.e0)
       ((§numbering H 2 2 2).idx (§Tag.sc hd 2 1 0)) = H * (30 * H ^ 2 - 15 * H - 16) / 16 ∧
   (H * (30 * H ^ 2 - 15 * H - 16) / 16 : ℝ) ≠ 0 ∧
@@ -470,7 +472,7 @@ HEADS_STEP2_TOKENS = Claim(
       (fun n Ws => (∑ i, §nH (§exSt x η (Programs.AttnNet.Ch.dlY y) Ws ((1 : Fin 3) : ℕ)) x r i
         * §nH (§exSt x η (Programs.AttnNet.Ch.dlY y) Ws ((2 : Fin 3) : ℕ)) x p i) / n)
       (§Step2H.Gam (Programs.AttnNet.Gx x) H η y p r))) ∧
-(∀ (H : ℕ), 1 ≤ H → ∀ hd : Fin H,
+(∀ (H : ℕ) (hr_at_least_one_term : 1 ≤ H), ∀ hd : Fin H,
   §hdMomStar H 2 Programs.AttnNet.Step2G.xRep (1 / 2) (Programs.AttnNet.Ch.dlY Programs.AttnNet.Step2G.e03)
       ((§numbering H 3 2 2).idx (§Tag.sc hd 2 2 2)) = 32 * H * (H ^ 2 + 3) / 81 ∧
   (32 * H * (H ^ 2 + 3) / 81 : ℝ) ≠ 0 ∧

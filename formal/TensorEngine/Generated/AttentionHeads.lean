@@ -23,7 +23,7 @@ def heads_t_steps_executed_identity : Prop :=
       Programs.Heads.nSc hd (Programs.Heads.exSt x η dl Ws t.val) x p q = Programs.Heads.mtA x η dl Ws (Programs.Heads.Tag.sc hd t p q) ∧
       Programs.Heads.nP hd (Programs.Heads.exSt x η dl Ws t.val) x p q = Programs.Heads.pw (Programs.Heads.mtA x η dl Ws) t hd p q ∧
       Programs.Heads.bPm dl hd (Programs.Heads.exSt x η dl Ws t.val) x p q = Programs.Heads.mtA x η dl Ws (Programs.Heads.Tag.dp hd t p q) ∧
-      ∀ r : Fin (T + 1), r.val < t.val →
+      ∀ (r : Fin (T + 1)) (hd_earlier_step : r.val < t.val),
         (∑ i, Programs.Heads.nH (Programs.Heads.exSt x η dl Ws r.val) x q i * Programs.Heads.nH (Programs.Heads.exSt x η dl Ws t.val) x p i) / n
           = Programs.Heads.mtA x η dl Ws (Programs.Heads.Tag.gh t r q p)
 
@@ -40,12 +40,13 @@ def heads_limit_identity : Prop :=
   (∀ y : ℝ, Programs.GenX.Lip (fun f : ℝ => f - y)) ∧
   ∀ {H S d T : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → ℝ → ℝ), (∀ p, Programs.GenX.Lip (dl p)) →
     (∀ (f : (Fin (Programs.AttnNet.nIns (Programs.Heads.numbering H S d T)) → ℝ) → ℝ) (L : ℝ),
-      Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
+      Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         Filter.Tendsto (fun n => Programs.matsLaw (Programs.AttnNet.nMat (Programs.Heads.numbering H S d T) (4 * H)) n
             {Ws | ε ≤ |(∑ i, f (Programs.AttnNet.pG (Programs.Heads.numbering H S d T)
                 (Programs.Heads.attnSpec x η dl) Ws i)) / n - Programs.Heads.hdLimAvg H T x η dl f|})
           Filter.atTop (nhds 0)) ∧
-    (∀ b ≤ Programs.AttnNet.nIns (Programs.Heads.numbering H S d T), ∀ (ε : ℝ), 0 < ε →
+    (∀ b (hd_moment_index : b ≤ Programs.AttnNet.nIns (Programs.Heads.numbering H S d T))
+        (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.AttnNet.nMat (Programs.Heads.numbering H S d T) (4 * H)) n
           {Ws | ε ≤ |Programs.GenX.momF (Programs.AttnNet.pPsi (Programs.Heads.numbering H S d T) (Programs.Heads.attnSpec x η dl))
             (Programs.AttnNet.pG (Programs.Heads.numbering H S d T) (Programs.Heads.attnSpec x η dl) Ws) b
@@ -70,7 +71,7 @@ def heads_t_steps_limit_identity : Prop :=
       Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (Programs.Heads.numbering H S d T) (4 * H)) n)
         (fun n Ws => Programs.Heads.bPm dl hd (Programs.Heads.exSt x η dl Ws t.val) x p q)
         (Programs.Heads.hdMomStar H T x η dl ((Programs.Heads.numbering H S d T).idx (Programs.Heads.Tag.dp hd t p q))) ∧
-      ∀ r : Fin (T + 1), r.val < t.val →
+      ∀ (r : Fin (T + 1)) (hd_earlier_step : r.val < t.val),
         Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (Programs.Heads.numbering H S d T) (4 * H)) n)
           (fun n Ws => (∑ i, Programs.Heads.nH (Programs.Heads.exSt x η dl Ws r.val) x q i * Programs.Heads.nH (Programs.Heads.exSt x η dl Ws t.val) x p i) / n)
           (Programs.Heads.hdMomStar H T x η dl ((Programs.Heads.numbering H S d T).idx (Programs.Heads.Tag.gh t r q p)))
@@ -97,7 +98,7 @@ def heads_first_step_attention_identity : Prop :=
         (fun n Ws => Programs.Heads.bPm dl hd (Programs.Heads.exSt x η dl Ws 0) x p q) 0 ∧
       Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (Programs.Heads.numbering H S d T) (4 * H)) n)
         (fun n Ws => Programs.Heads.bSc dl hd (Programs.Heads.exSt x η dl Ws 0) x p q) 0 ∧
-      ∀ t : Fin (T + 1), t.val = 1 →
+      ∀ (t : Fin (T + 1)) (hd_first_update : t.val = 1),
         Programs.Heads.hdMomStar H T x η dl ((Programs.Heads.numbering H S d T).idx (Programs.Heads.Tag.sc hd t p q)) = 0 ∧
         Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (Programs.Heads.numbering H S d T) (4 * H)) n)
           (fun n Ws => Programs.Heads.nSc hd (Programs.Heads.exSt x η dl Ws t.val) x p q) 0 ∧
@@ -116,7 +117,8 @@ def heads_onehot_embedding_identity : Prop :=
         = Programs.Heads.rwA (Programs.Heads.oneHotX tok) η dl Ws i ((Programs.Heads.numbering H S d T).idx (Programs.Heads.Tag.emb c))
           - η * ∑ r : Fin t.val, ∑ p' ∈ Finset.univ.filter (fun p' => tok p' = c),
               Programs.Heads.evA (Programs.Heads.oneHotX tok) η dl Ws ((Programs.Heads.sdA (Programs.Heads.oneHotX tok) η dl Ws (Programs.Heads.stp t r)).gH p') i) ∧
-    (∀ (i : Fin n) (c : Fin d), (∀ p, tok p ≠ c) → (Programs.Heads.exSt (Programs.Heads.oneHotX tok) η dl Ws t.val).E i c
+    (∀ (i : Fin n) (c : Fin d) (hd_unused_token : ∀ p, tok p ≠ c),
+      (Programs.Heads.exSt (Programs.Heads.oneHotX tok) η dl Ws t.val).E i c
         = Programs.Heads.rwA (Programs.Heads.oneHotX tok) η dl Ws i ((Programs.Heads.numbering H S d T).idx (Programs.Heads.Tag.emb c)))
 
 /-- Setting: H heads, S positions (any H, S), d = S distinct one-hot tokens (x = identity, `Programs.AttnNet.Ch.xI`), T = 2 SGD steps, squared loss dl p f = f - y_p, the network of `heads_limit` (trained embedding), ANY target y (no pivot hypothesis). Limit moments `hdMomStar`: (1) step-1 scores 0 in every head (P = causal uniform window); (2) step-1 outputs f_1 = `Step2H.f1 Step2G.δ` = -4 H eta P P^T c_0 (c_0 = -y); (3) dP_1 = `Step2H.dP1` = -4 eta c_1 g (c_1 = f_1 - y, g = P^T c_0); (4) embedding Grams <H_0p', H_1p> = delta and <H_1r, H_2p> = `Step2H.Gam` (p, r) = delta + eta^2 H g_r (g_p + 4 (P^T c_1)_p): the cross-Gram of steps 1 and 2 is no longer the identity; (5) step-2 scores of every head `Step2H.score2` = -eta (Gam dS_1 + dS_1 Gam^T + 2 Gam dS_1 Gam^T), dS_1 = P (dP_1 - sum dP_1 P). The EXECUTED step-2 scores and Gram <H_1r, H_2p>_n converge in probability to these. For S = 2, y = e_0: score_2(1, 0) = 2 H eta^3 (60 H^2 eta^3 - 15 H eta^2 - 4) for every H (it vanishes at particular eta); at eta = 1/2 it is H (30 H^2 - 15 H - 16) / 16 != 0 for every H >= 1, and the executed score converges to it. Proof: every G-var is a linear form in the Gaussian row of the limit map: a Gaussian part with the Gram of its inputs (`Gm.lin_gauss_cls_eq`, zero pivots allowed, `Gm.gs_horizon`) plus Z-dot terms from earlier opposite-class uses (`Gm.Z_gauss`: W W^T x / n = x + fresh); moments are bilinear forms of two forms (`RE.mstar_eq_bil`), evaluated in program order (`GramH0`-`GramH4`); this claim is the G = delta case of `heads_step2_tokens` (same proof). Limits: limit in probability (no finite-width rate); two SGD steps; distinct one-hot tokens here (any token matrix: `heads_step2_tokens`); squared loss; SGD (no Adam); H, S fixed (nothing about H -> inf or S -> inf).
@@ -150,7 +152,7 @@ def heads_step2_limit_identity : Prop :=
   (∀ (H : ℕ) (η : ℝ) (hd : Fin H),
     Programs.Heads.hdMomStar H 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY Programs.Heads.Step2H.e0) ((Programs.Heads.numbering H 2 2 2).idx (Programs.Heads.Tag.sc hd 2 1 0))
       = 2 * H * η ^ 3 * (60 * H ^ 2 * η ^ 3 - 15 * H * η ^ 2 - 4)) ∧
-  (∀ (H : ℕ), 1 ≤ H → ∀ hd : Fin H,
+  (∀ (H : ℕ) (hr_at_least_one_term : 1 ≤ H), ∀ hd : Fin H,
     Programs.Heads.hdMomStar H 2 Programs.AttnNet.Ch.xI (1 / 2) (Programs.AttnNet.Ch.dlY Programs.Heads.Step2H.e0)
         ((Programs.Heads.numbering H 2 2 2).idx (Programs.Heads.Tag.sc hd 2 1 0)) = H * (30 * H ^ 2 - 15 * H - 16) / 16 ∧
     (H * (30 * H ^ 2 - 15 * H - 16) / 16 : ℝ) ≠ 0 ∧
@@ -184,7 +186,7 @@ def heads_step2_tokens_identity : Prop :=
         (fun n Ws => (∑ i, Programs.Heads.nH (Programs.Heads.exSt x η (Programs.AttnNet.Ch.dlY y) Ws ((1 : Fin 3) : ℕ)) x r i
           * Programs.Heads.nH (Programs.Heads.exSt x η (Programs.AttnNet.Ch.dlY y) Ws ((2 : Fin 3) : ℕ)) x p i) / n)
         (Programs.Heads.Step2H.Gam (Programs.AttnNet.Gx x) H η y p r))) ∧
-  (∀ (H : ℕ), 1 ≤ H → ∀ hd : Fin H,
+  (∀ (H : ℕ) (hr_at_least_one_term : 1 ≤ H), ∀ hd : Fin H,
     Programs.Heads.hdMomStar H 2 Programs.AttnNet.Step2G.xRep (1 / 2) (Programs.AttnNet.Ch.dlY Programs.AttnNet.Step2G.e03)
         ((Programs.Heads.numbering H 3 2 2).idx (Programs.Heads.Tag.sc hd 2 2 2)) = 32 * H * (H ^ 2 + 3) / 81 ∧
     (32 * H * (H ^ 2 + 3) / 81 : ℝ) ≠ 0 ∧

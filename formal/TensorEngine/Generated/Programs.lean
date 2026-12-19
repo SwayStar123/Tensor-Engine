@@ -17,7 +17,7 @@ namespace TensorEngine
 /-- Exact resampling at EVERY width n (no limit, no nondegeneracy). Program (`Programs.gvarsR`): M square n x n matrices W_0, ..., W_(M-1) with iid N(0, 1) entries (one iid family over all entries, `Programs.matsLaw`); instruction k computes the G-var g^k = `Ops.linear (σ_k/√n) W_(mat k) x^k` (the executed op) with x^k_j = φ_k(g^0_j, ..., g^(k-1)_j), a function of ALL earlier G-vars (skip connections, sums and products of branches; initial Gaussian vectors are φ_0 = constant), and the same matrix may be used by any number of instructions, also on inputs that depend on its own earlier outputs (several inputs or positions through one layer, weight tying, recurrence). No transposes. Hypothesis: every φ_k measurable. Then the joint law of the first k G-vars (g^0_i, ..., g^(k-1)_i)_(i<n) equals the law of the resampled program (`Programs.resG`) driven by an n x k array e of iid N(0, 1) entries: g^t = Σ_(s<t) L_ts e^s + L_tt e^t, where L = `Programs.cholRec` of the empirical Gram matrix ⟨x̃^a, x̃^b⟩_n = (1/n) Σ_j x̃^a_j x̃^b_j of the σ-scaled inputs x̃^a = σ_a x^a (`Programs.empGram`) restricted to the instructions of one matrix (L_ts = 0 when mat s ≠ mat t), i.e. the Gram-Schmidt coefficients of the inputs of each matrix (division by 0 read as 0). Proof: specialise the row-wise GenX law to tr ≡ false. With no opposite uses the projections disappear, and a zero pivot contributes zero in every later Cholesky row (`Programs.resGen_false`).
     Used by: validation (tests/test_claims_programs.py): the exact finite-width structure behind the limit of programs with matrix reuse; part (I) of `netsor_reuse_master_theorem`. -/
 def netsor_resample_law_identity : Prop :=
-  ∀ {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ), (∀ k, Measurable (φ k)) →
+  ∀ {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ), ∀ (hr_measurable : ∀ k, Measurable (φ k)),
     ∀ n k : ℕ, (Programs.matsLaw M n).map (Programs.gvarsR mat σ φ n k)
         = (Limits.weightLaw n k).map (Programs.resG mat σ φ n k)
 
@@ -26,7 +26,8 @@ def netsor_resample_law_identity : Prop :=
 def netsor_reuse_master_theorem_identity : Prop :=
   ∀ {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
     (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) →
-    ∀ (k : ℕ) (ψ : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p → ∀ (ε : ℝ), 0 < ε →
+    ∀ (k : ℕ) (ψ : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p →
+      ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw M n
           {Ws | ε ≤ |(∑ i, ψ (Programs.gvarsR mat σ φ n k Ws i)) / n
                     - ∫ ξ, ψ (Programs.mv (Programs.limStage mat σ φ k) ξ) ∂(Programs.stdPi k)|})
@@ -41,7 +42,7 @@ def netsor_reuse_limit_kernel_identity : Prop :=
       ∫ ξ, Programs.mv (Programs.limStage mat σ φ k) ξ a * Programs.mv (Programs.limStage mat σ φ k) ξ b
           ∂(Programs.stdPi k)
         = (if mat a = mat b then Programs.limGram σ φ (Programs.limStage mat σ φ k) a b else 0) ∧
-      ∀ (ε : ℝ), 0 < ε →
+      ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         Filter.Tendsto (fun n => Programs.matsLaw M n
             {Ws | ε ≤ |(∑ i, Programs.gvarsR mat σ φ n k Ws i a * Programs.gvarsR mat σ φ n k Ws i b) / n
                       - (if mat a = mat b then Programs.limGram σ φ (Programs.limStage mat σ φ k) a b else 0)|})
@@ -51,7 +52,7 @@ def netsor_reuse_limit_kernel_identity : Prop :=
     Used by: validation (tests/test_claims_programs.py): the exact finite-width structure of one backward pass at init, behind the gradient-independence question; part (I) of `netsor_transpose_master_theorem`. -/
 def netsor_transpose_resample_law_identity : Prop :=
   ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
-    (∀ k, Measurable (φ k)) →
+    ∀ (hr_measurable : ∀ k, Measurable (φ k)),
     ∀ n k : ℕ, Programs.FwdThenBwd mat tr k → (Programs.matsLaw M n).map (Programs.gvarsT mat tr σ φ n k)
         = (Limits.weightLaw n k).map (Programs.resT mat tr σ φ n k)
 
@@ -62,7 +63,7 @@ def netsor_transpose_master_theorem_identity : Prop :=
     (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) →
     ∀ (k : ℕ), Programs.FwdThenBwd mat tr k →
     ∀ (ψ : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p →
-      (∀ (ε : ℝ), 0 < ε →
+      (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         Filter.Tendsto (fun n => Programs.matsLaw M n
             {Ws | ε ≤ |(∑ i, ψ (Programs.gvarsT mat tr σ φ n k Ws i)) / n
                       - ∫ ξ, ψ (Programs.phiT mat σ φ k (Programs.thetaStar mat tr σ φ k) ξ) ∂(Programs.stdPi k)|})
@@ -87,25 +88,29 @@ def gaussian_stein_identity : Prop :=
 def netsor_transpose_zdot_identity : Prop :=
   ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
     (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) → (∀ k, Differentiable ℝ (φ k)) →
-    ∀ (s t : ℕ) (hst : s < t), mat s = mat t → tr t = true → Programs.FwdThenBwd mat tr (t + 1) →
+    ∀ (s t : ℕ) (hd_instruction_index : s < t), ∀ (hd_opposite_use : mat s = mat t) (hd_transposed_use : tr t = true),
+      Programs.FwdThenBwd mat tr (t + 1) →
       (Programs.thetaStar mat tr σ φ (t + 1) (Fin.last t)).2
-          = (Programs.thetaStar mat tr σ φ t ⟨s, hst⟩).1
+          = (Programs.thetaStar mat tr σ φ t ⟨s, hd_instruction_index⟩).1
               * (∫ ξ, fderiv ℝ (fun ξ' => Programs.inp σ φ t t
-                    (Programs.phiT mat σ φ t (Programs.thetaStar mat tr σ φ t) ξ')) ξ (Pi.single ⟨s, hst⟩ 1)
+                    (Programs.phiT mat σ φ t (Programs.thetaStar mat tr σ φ t) ξ')) ξ
+                      (Pi.single ⟨s, hd_instruction_index⟩ 1)
                   ∂(Programs.stdPi t))
-              / (Programs.thetaStar mat tr σ φ t ⟨s, hst⟩).1 ^ 2 ∧
-      ((Programs.thetaStar mat tr σ φ t ⟨s, hst⟩).1 ≠ 0 →
+              / (Programs.thetaStar mat tr σ φ t ⟨s, hd_instruction_index⟩).1 ^ 2 ∧
+      ((Programs.thetaStar mat tr σ φ t ⟨s, hd_instruction_index⟩).1 ≠ 0 →
         (Programs.thetaStar mat tr σ φ (t + 1) (Fin.last t)).2
           = (∫ ξ, fderiv ℝ (fun ξ' => Programs.inp σ φ t t
-                (Programs.phiT mat σ φ t (Programs.thetaStar mat tr σ φ t) ξ')) ξ (Pi.single ⟨s, hst⟩ 1)
+                (Programs.phiT mat σ φ t (Programs.thetaStar mat tr σ φ t) ξ')) ξ
+                      (Pi.single ⟨s, hd_instruction_index⟩ 1)
               ∂(Programs.stdPi t))
-            / (Programs.thetaStar mat tr σ φ t ⟨s, hst⟩).1) ∧
+            / (Programs.thetaStar mat tr σ φ t ⟨s, hd_instruction_index⟩).1) ∧
       ((∀ (ξ : Fin t → ℝ) (c : ℝ),
           Programs.inp σ φ t t (Programs.phiT mat σ φ t (Programs.thetaStar mat tr σ φ t)
-            (Function.update ξ ⟨s, hst⟩ c))
+            (Function.update ξ ⟨s, hd_instruction_index⟩ c))
             = Programs.inp σ φ t t (Programs.phiT mat σ φ t (Programs.thetaStar mat tr σ φ t) ξ)) →
         (Programs.thetaStar mat tr σ φ (t + 1) (Fin.last t)).2 = 0) ∧
-      ((Programs.thetaStar mat tr σ φ t ⟨s, hst⟩).1 ≠ 0 → (∀ u : Fin t → ℝ, φ t u = u ⟨s, hst⟩) →
+      ((Programs.thetaStar mat tr σ φ t ⟨s, hd_instruction_index⟩).1 ≠ 0 →
+        ∀ (hd_witness_input : ∀ u : Fin t → ℝ, φ t u = u ⟨s, hd_instruction_index⟩),
         (Programs.thetaStar mat tr σ φ (t + 1) (Fin.last t)).2 = σ t)
 
 /-- For a NETSOR program whose first k instructions use distinct matrices (φ pseudo-Lipschitz): (1) at every width n the G-vars of the nested presentation (`Limits.gvars` under `Limits.progLaw`) and of the flat one (`Programs.gvarsR` under `Programs.matsLaw`) have the same law (the first k matrices of the flat family, nested, have law `progLaw`: disjoint coordinates of an iid family are independent, each matrix has iid N(0,1) entries); (2) `Programs.limStage k` is diagonal with diagonal √(progVar) (the limit G-vars are independent N(0, progVar)); (3) E ψ(limStage k ξ) = gaussIter k (progVar k) ψ; (4) hence `Limits.netsor_master` follows from `Programs.netsor_master_reuse_free` by taking distinct matrix indices.
@@ -121,7 +126,8 @@ def netsor_used_once_from_reuse_identity : Prop :=
       (∀ (ψ : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p →
         ∫ ξ, ψ (Programs.mv (Programs.limStage mat σ φ k) ξ) ∂(Programs.stdPi k)
           = Limits.gaussIter k (Limits.progVar σ φ k) ψ)) ∧
-    (∀ k (ψ : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p → ∀ (ε : ℝ), 0 < ε →
+    (∀ k (ψ : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p →
+      ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Limits.progLaw n k {ω | ε ≤ |(∑ i, ψ (Limits.gvars σ φ n k ω i)) / n
           - Limits.gaussIter k (Limits.progVar σ φ k) ψ|}) Filter.atTop (nhds 0))
 
@@ -129,7 +135,7 @@ def netsor_used_once_from_reuse_identity : Prop :=
     Used by: validation (tests/test_claims_programs.py): the exact finite-width structure of general NETSOR⊤ programs (training steps at init, batches through forward and backward passes); part (I) of the general master theorem. -/
 def netsor_general_resample_law_identity : Prop :=
   ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
-    (∀ k, Measurable (φ k)) →
+    ∀ (hr_measurable : ∀ k, Measurable (φ k)),
     ∀ n k : ℕ, (Programs.matsLaw M n).map (Programs.gvarsT mat tr σ φ n k)
         = (Limits.weightLaw n k).map (Programs.resGen mat tr σ φ (n := n) k)
 
@@ -138,7 +144,8 @@ def netsor_general_resample_law_identity : Prop :=
 def netsor_general_master_theorem_identity : Prop :=
   ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
     (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) →
-    ∀ (K : ℕ) (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p → ∀ (ε : ℝ), 0 < ε →
+    ∀ (K : ℕ) (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p →
+      ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw M n
           {Ws | ε ≤ |(∑ i, ψ (Programs.gvarsT mat tr σ φ n K Ws i)) / n
                     - ∫ ξ, ψ (Programs.zG mat tr σ φ K (Programs.thetaStarG mat tr σ φ K K) ξ)
@@ -161,10 +168,13 @@ def netsor_general_special_cases_identity : Prop :=
 /-- (1) `NonDegenerateG` holds for a program OUTSIDE the class FwdThenBwd: one matrix W used forward, then transposed, then forward again (g0 = W 1, g1 = Wᵀ 1, g2 = W x² with x² = φ_2(g0, g1) any input, e.g. g2 = W Wᵀ 1), whenever σ_0, σ_1 ≠ 0 (the reused uses have constant inputs, so their limit pivots are |σ_0|, |σ_1|). (2) GIA fails on a program of class FwdThenBwd whenever σ_2 ≠ 0: the linear backprop program g0 = W0 1, g1 = W1 g0, g2 = W1ᵀ g1 (loss ½‖g1‖² through W1) is of class FwdThenBwd, satisfies `NonDegenerateT` (σ_0, σ_1 ≠ 0), and its Ż coefficient is b*_2 = σ_2, which GIA sets to 0. Witnesses with more reuse need the limit pivots computed (here they are explicit).
     Used by: witnesses for nonzero pivots and failure of gradient independence in the FwdThenBwd class. -/
 def netsor_hypotheses_satisfiable_identity : Prop :=
-  (∀ (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ), (∀ v, φ 0 v = 1) → (∀ v, φ 1 v = 1) → σ 0 ≠ 0 → σ 1 ≠ 0 →
+  (∀ (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ)
+      (hd_witness_input : ∀ v, φ 0 v = 1) (hd_witness_input : ∀ v, φ 1 v = 1), σ 0 ≠ 0 → σ 1 ≠ 0 →
       Programs.NonDegenerateG (fun _ => (0 : Fin 1)) (fun k => decide (k = 1)) σ φ 3 ∧
         ¬ Programs.FwdThenBwd (fun _ => (0 : Fin 1)) (fun k => decide (k = 1)) 3) ∧
-  (∀ (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ), (∀ v, φ 0 v = 1) → (∀ v, φ 1 v = v 0) → (∀ v, φ 2 v = v 1) →
+  (∀ (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ)
+      (hd_witness_input : ∀ v, φ 0 v = 1) (hd_witness_input : ∀ v, φ 1 v = v 0)
+      (hd_witness_input : ∀ v, φ 2 v = v 1),
       σ 0 ≠ 0 → σ 1 ≠ 0 →
       Programs.FwdThenBwd (fun k => if k = 0 then (0 : Fin 2) else 1) (fun k => decide (k = 2)) 3 ∧
         Programs.NonDegenerateT (fun k => if k = 0 then (0 : Fin 2) else 1) (fun k => decide (k = 2)) σ φ 3 ∧
@@ -177,13 +187,14 @@ def netsor_moment_master_theorem_identity : Prop :=
   ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
     Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ →
     ∀ (K : ℕ), Programs.GenX.RankStableG mat tr σ φ ψ K →
-    (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
+    (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p →
+      ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw M n
           {Ws | ε ≤ |(∑ i, f (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws i)) / n
                     - ∫ ξ, f (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ)
                         ∂(Programs.stdPi K)|})
         Filter.atTop (nhds 0)) ∧
-    (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →
+    (∀ b (hd_moment_index : b ≤ K) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw M n
           {Ws | ε ≤ |Programs.GenX.momF ψ (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) b
                     - ∫ ξ, ψ b (fun c : Fin b => Programs.GenX.pg (Programs.GenX.thetaStarG mat tr σ φ ψ K b) 4 c c)
@@ -198,7 +209,7 @@ def netsor_rank_stability_identity : Prop :=
     Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ (K : ℕ),
       (Programs.GenX.NonDegenerateG mat tr σ φ ψ K → Programs.GenX.RankStableG mat tr σ φ ψ K) ∧
       (Programs.GenX.DegMomentFree mat tr σ φ ψ K →
-        (∀ u < K, Programs.cholRec (Programs.cls mat tr)
+        (∀ u (hd_program_index : u < K), Programs.cholRec (Programs.cls mat tr)
             (Programs.GenX.gramG mat tr σ φ u (Programs.GenX.thetaStarG mat tr σ φ ψ K u)) u u = 0 →
           ∃ β : ℕ → ℝ, ∀ (n : ℕ) (Ws : Programs.Idx M n → ℝ) (j : Fin n),
             Programs.GenX.xin (Programs.GenX.xM σ φ ψ) (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n u Ws) u j
@@ -249,13 +260,13 @@ def netsor_moment_master_stable_identity : Prop :=
     (K : ℕ),
     (∀ k < K, Programs.GenX.MsStab (φ k) (fun c : Fin k => Programs.GenX.momStar mat tr σ φ ψ K c)) →
     (∀ b ≤ K, Programs.GenX.AvgStab (ψ b) (fun c : Fin b => Programs.GenX.momStar mat tr σ φ ψ K c)) →
-    (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
+    (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw M n
           {Ws | ε ≤ |(∑ i, f (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws i)) / n
                     - ∫ ξ, f (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ)
                         ∂(Programs.stdPi K)|})
         Filter.atTop (nhds 0)) ∧
-    (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →
+    (∀ b (hd_moment_index : b ≤ K) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw M n
           {Ws | ε ≤ |Programs.GenX.momF ψ (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) b
                     - Programs.GenX.momStar mat tr σ φ ψ K b|})
@@ -266,7 +277,7 @@ def netsor_moment_master_stable_identity : Prop :=
 def netsor_mlp_sgd_step_limit_free_identity : Prop :=
   (∀ (act dact dl : ℝ → ℝ) (ρ s η : ℝ), Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl →
     (∃ B, ∀ x, |dact x| ≤ B) →
-    (∀ (f : (Fin 7 → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
+    (∀ (f : (Fin 7 → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw 5 n {Ws | ε ≤ |(∑ i, f (Programs.GenX.gvarsT Programs.GenX.mlpMat
             Programs.GenX.mlpTr (Programs.GenX.xM (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η)
               (Programs.GenX.mlpPsi act dact dl ρ s η)) n 7 Ws i)) / n
@@ -275,7 +286,7 @@ def netsor_mlp_sgd_step_limit_free_identity : Prop :=
               (Programs.GenX.thetaStarG Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1)
                 (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.mlpPsi act dact dl ρ s η) 7 7) ξ)
             ∂(Programs.stdPi 7)|}) Filter.atTop (nhds 0)) ∧
-    (∀ b ≤ 7, ∀ (ε : ℝ), 0 < ε →
+    (∀ b (hd_moment_index : b ≤ 7) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw 5 n {Ws | ε ≤ |Programs.GenX.momF (Programs.GenX.mlpPsi act dact dl ρ s η)
           (Programs.GenX.gvarsT Programs.GenX.mlpMat Programs.GenX.mlpTr (Programs.GenX.xM (fun _ => 1)
             (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.mlpPsi act dact dl ρ s η)) n 7 Ws) b
@@ -294,7 +305,8 @@ def netsor_mlp_sgd_step_limit_free_identity : Prop :=
 def netsor_mlp_t_steps_free_identity : Prop :=
   ∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ), Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl →
     (∃ B, ∀ x, |dact x| ≤ B) →
-    (∀ (f : (Fin (Programs.GenX.tK T) → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
+    (∀ (f : (Fin (Programs.GenX.tK T) → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
+      ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤ |(∑ i, f
           (Programs.GenX.gvarsT (Programs.GenX.tMat T) (Programs.GenX.tTr T) (Programs.GenX.xM (fun _ => 1)
             (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T)) n (Programs.GenX.tK T) Ws i)) / n
@@ -303,7 +315,7 @@ def netsor_mlp_t_steps_free_identity : Prop :=
             (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1)
               (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T) (Programs.GenX.tK T)
               (Programs.GenX.tK T)) ξ) ∂(Programs.stdPi (Programs.GenX.tK T))|}) Filter.atTop (nhds 0)) ∧
-    (∀ b ≤ Programs.GenX.tK T, ∀ (ε : ℝ), 0 < ε →
+    (∀ b (hd_moment_index : b ≤ Programs.GenX.tK T) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤ |Programs.GenX.momF
           (Programs.GenX.tPsi act dact dl η T)
           (Programs.GenX.gvarsT (Programs.GenX.tMat T) (Programs.GenX.tTr T) (Programs.GenX.xM (fun _ => 1)
@@ -322,7 +334,7 @@ def netsor_mlp_t_steps_free_identity : Prop :=
     Used by: the EXECUTED network's outputs along T μP SGD steps converge at infinite width without the round-2 pivot hypotheses (corollary of `netsor_mlp_t_steps_executed` (1) and `netsor_mlp_t_steps_free`). -/
 def netsor_mlp_t_steps_executed_free_identity : Prop :=
   ∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ), Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl →
-    (∃ B, ∀ x, |dact x| ≤ B) → ∀ t ≤ T, ∀ (ε : ℝ), 0 < ε →
+    (∃ B, ∀ x, |dact x| ≤ B) → ∀ t (hd_step_index : t ≤ T) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤ |Programs.GenX.netOut act
           (Programs.GenX.tState act dact dl η T Ws t).2.1 (Programs.GenX.tState act dact dl η T Ws t).1
           (Programs.GenX.tState act dact dl η T Ws t).2.2 ![1, 0]
@@ -352,12 +364,14 @@ def netsor_first_use_pivot_identity : Prop :=
     Used by: reading the Ż terms of `netsor_moment_master_theorem` / `netsor_general_master_theorem` (the deviation from gradient independence in training steps) as Yang's E ∂/∂Ẑ, for any number of correlated uses. -/
 def netsor_moment_zdot_stein_identity : Prop :=
   ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
-    Programs.GenX.JointPL φ → ∀ {K k t : ℕ} (htk : t < k), Programs.cls mat tr t = Programs.oppClass mat tr k →
+    Programs.GenX.JointPL φ → ∀ {K k t : ℕ} (hd_instruction_index : t < k)
+      (hd_opposite_use : Programs.cls mat tr t = Programs.oppClass mat tr k),
       Programs.GenX.pg (Programs.GenX.thetaStarG mat tr σ φ ψ K (k + 1)) 2 k t
-          = ∫ ξ, ξ ⟨t, htk⟩ * Programs.GenX.resStar mat tr σ φ ψ K k ξ ∂(Programs.stdPi k) ∧
+          = ∫ ξ, ξ ⟨t, hd_instruction_index⟩ * Programs.GenX.resStar mat tr σ φ ψ K k ξ ∂(Programs.stdPi k) ∧
         ((∀ a (v : Fin a → ℝ), Differentiable ℝ (φ a v)) →
           Programs.GenX.pg (Programs.GenX.thetaStarG mat tr σ φ ψ K (k + 1)) 2 k t
-            = ∫ ξ, fderiv ℝ (Programs.GenX.resStar mat tr σ φ ψ K k) ξ (Pi.single ⟨t, htk⟩ 1) ∂(Programs.stdPi k))
+            = ∫ ξ, fderiv ℝ (Programs.GenX.resStar mat tr σ φ ψ K k) ξ
+                (Pi.single ⟨t, hd_instruction_index⟩ 1) ∂(Programs.stdPi k))
 
 /-- Instance of `netsor_moment_master_theorem`: one μP SGD step (learning rate η n on each weight, single sample ξ, loss derivative ℓ' = dl) of x ↦ f = ⟨v, act(W act(U x)/√n)⟩_n, evaluated after the step on ξ̄ = ρ ξ + s ξ⊥ (|ξ| = |ξ⊥| = 1, ξ⊥ ⊥ ξ, so ⟨ξ, ξ̄⟩ = ρ and |ξ̄|² = ρ² + s²; in the executed network ξ = (1, 0), ξ̄ = (ρ, s)) (`Programs.GenX.mlpMat`, `mlpTr`, `mlpPhi`, `mlpPsi`, σ ≡ 1). G-vars: g0 = A1/√n = h1 = Uξ, g1 = B1/√n (Uξ̄ = h̄1 = ρ g0 + s g1), g2 = C1/√n = v, g3 = W act(g0)/√n = h2, g4 = a placeholder (a moment of stage b is available to the inputs of later stages only), g5 = Wᵀ δh2/√n with δh2 = ℓ'(f) v act'(h2) (backward through Wᵀ; δh1 = g5 act'(g0)), g6 = W act(h̄1')/√n with h̄1' = h̄1 − η ρ δh1 (W forward again, on an input that depends on the backward pass); moments m4 = f, m5 = ms(δh2), m6 = ⟨act(h1), act(h̄1')⟩_n, m7 = f' = ⟨v − η ℓ'(f) act(h2), act(h̄2')⟩_n with h̄2' = g6 − η m6 δh2 (= (W'/√n) act(h̄1'), W' = W − η δh2 act(h1)ᵀ/√n). Hypotheses: act, act' (any function dact; it is act' for the SGD reading) and ℓ' Lipschitz, act ≢ 0, dact ≢ 0 and ℓ'(0) ≠ 0 (tanh, gelu, silu; the logistic loss, the squared loss with target y ≠ 0; relu is excluded: act' must be Lipschitz). Then `NonDegenerateG … 7` holds (the only pivots needed are those of the first forward use of W, E act(ξ_0)² > 0, and of the first transposed use, E (ℓ'(m*_4) ξ_2 act'(L*_33 ξ_3))² > 0, with L*_33 > 0 by the first and m*_4 = E[ξ_2 act(L*_33 ξ_3)] = 0, `mlp_m4_zero`: first-of-class pivots, `netsor_first_use_pivot`), so every pseudo-Lipschitz average of the seven G-vars (e.g. the first-layer feature change on ξ̄, h̄1' − h̄1 = −η ρ g5 act'(g0)) and every moment (the output after the step f' = m7) converge in probability to the limit row map values. Continuous functions of these limits converge too (continuous mapping; e.g. the W-induced feature change ms(η m6 δh2) = η² m6² m5), but those are corollaries, not conclusions of this claim. That the program IS the executed SGD step is `netsor_mlp_sgd_step_executed`; the limit is the row-map form (Ż coefficients c*_tk = E[ξ_t res_k], Stein form `netsor_moment_zdot_stein`).
     Used by: validation (tests/test_claims_programs.py): one μP SGD step of an MLP with an n x n hidden matrix at the infinite-width limit (feature learning in the first layer and through W), checked against torch autograd at finite width and the Monte Carlo limit row map. μP SGD here: lr η n on each raw weight, i.e. lr ∝ n on the input layer, Θ(1) on the hidden matrix W/√n and ∝ 1/n on the readout weights v/n (the engine's SGD μP exponents, in this gauge). -/
@@ -366,7 +380,8 @@ def netsor_mlp_sgd_step_limit_identity : Prop :=
     (∃ x, act x ≠ 0) → (∃ y, dact y ≠ 0) → dl 0 ≠ 0 →
     Programs.GenX.NonDegenerateG Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1)
         (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.mlpPsi act dact dl ρ s η) 7 ∧
-    (∀ (f : (Fin 7 → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
+    (∀ (f : (Fin 7 → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p →
+      ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw 5 n {Ws | ε ≤ |(∑ i, f (Programs.GenX.gvarsT Programs.GenX.mlpMat
             Programs.GenX.mlpTr (Programs.GenX.xM (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η)
               (Programs.GenX.mlpPsi act dact dl ρ s η)) n 7 Ws i)) / n
@@ -375,7 +390,7 @@ def netsor_mlp_sgd_step_limit_identity : Prop :=
               (Programs.GenX.thetaStarG Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1)
                 (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.mlpPsi act dact dl ρ s η) 7 7) ξ)
             ∂(Programs.stdPi 7)|}) Filter.atTop (nhds 0)) ∧
-    (∀ b ≤ 7, ∀ (ε : ℝ), 0 < ε →
+    (∀ b (hd_moment_index : b ≤ 7) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw 5 n {Ws | ε ≤ |Programs.GenX.momF (Programs.GenX.mlpPsi act dact dl ρ s η)
           (Programs.GenX.gvarsT Programs.GenX.mlpMat Programs.GenX.mlpTr (Programs.GenX.xM (fun _ => 1)
             (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.mlpPsi act dact dl ρ s η)) n 7 Ws) b
@@ -451,7 +466,7 @@ def netsor_mlp_tanh_logistic_identity : Prop :=
       Programs.GenX.dlogistic 0 ≠ 0) ∧
     (∀ y : ℝ, y ≠ 0 → (∀ f, HasDerivAt (fun f => (f - y) ^ 2 / 2) (f - y) f) ∧ Programs.GenX.Lip (fun f => f - y) ∧
       (fun f => f - y) 0 ≠ 0) ∧
-    ∀ (ρ s η ε : ℝ), 0 < ε →
+    ∀ (ρ s η ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw 5 n {Ws | ε ≤ |Programs.GenX.netOut Real.tanh
           (Programs.GenX.netStepW Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η (Programs.blk Ws 3)
             (Programs.GenX.mlpNetU (Programs.GenX.mlpG Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic ρ s η Ws))
@@ -480,17 +495,18 @@ def netsor_mlp_tanh_logistic_identity : Prop :=
     Used by: checking `NonDegenerateG` for programs that use a matrix several times in the same direction (`netsor_mlp_t_steps`): the pivots of LATER uses of a class. -/
 def netsor_later_use_pivot_identity : Prop :=
   ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
-    Programs.GenX.JointPL φ → ∀ {K u : ℕ}, u < K →
+    Programs.GenX.JointPL φ → ∀ {K u : ℕ}, ∀ (hd_program_index : u < K),
     (∀ s < u, Programs.cls mat tr s = Programs.cls mat tr u →
       Programs.cholRec (Programs.cls mat tr)
         (Programs.GenX.gramG mat tr σ φ u (Programs.GenX.thetaStarG mat tr σ φ ψ K u)) s s ≠ 0) →
     (∫ ξ, Programs.GenX.resStar mat tr σ φ ψ K u ξ * Programs.GenX.resStar mat tr σ φ ψ K u ξ ∂(Programs.stdPi u)
         = Programs.cholRec (Programs.cls mat tr)
             (Programs.GenX.gramG mat tr σ φ u (Programs.GenX.thetaStarG mat tr σ φ ψ K u)) u u ^ 2) ∧
-    ∀ {j : ℕ} (hju : j < u), (∀ s < u, Programs.cls mat tr s = Programs.cls mat tr u → s < j) →
+    ∀ {j : ℕ} (hd_instruction_index : j < u), (∀ s < u, Programs.cls mat tr s = Programs.cls mat tr u → s < j) →
       (∃ (ξ : Fin u → ℝ) (x : ℝ),
         Programs.GenX.inpM σ φ (Programs.GenX.thetaStarG mat tr σ φ ψ K u) u u
-            (Programs.GenX.zG mat tr σ φ u (Programs.GenX.thetaStarG mat tr σ φ ψ K u) (Function.update ξ ⟨j, hju⟩ x))
+            (Programs.GenX.zG mat tr σ φ u (Programs.GenX.thetaStarG mat tr σ φ ψ K u)
+                (Function.update ξ ⟨j, hd_instruction_index⟩ x))
           ≠ Programs.GenX.inpM σ φ (Programs.GenX.thetaStarG mat tr σ φ ψ K u) u u
             (Programs.GenX.zG mat tr σ φ u (Programs.GenX.thetaStarG mat tr σ φ ψ K u) ξ)) →
       Programs.cholRec (Programs.cls mat tr)
@@ -504,7 +520,8 @@ def netsor_mlp_t_steps_identity : Prop :=
     (∃ B, ∀ x, |act x| ≤ B) →
     Programs.GenX.NonDegenerateG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1)
         (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T) (Programs.GenX.tK T) ∧
-    (∀ (f : (Fin (Programs.GenX.tK T) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
+    (∀ (f : (Fin (Programs.GenX.tK T) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p →
+      ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤ |(∑ i, f
           (Programs.GenX.gvarsT (Programs.GenX.tMat T) (Programs.GenX.tTr T) (Programs.GenX.xM (fun _ => 1)
             (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T)) n (Programs.GenX.tK T) Ws i)) / n
@@ -513,7 +530,7 @@ def netsor_mlp_t_steps_identity : Prop :=
             (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1)
               (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T) (Programs.GenX.tK T)
               (Programs.GenX.tK T)) ξ) ∂(Programs.stdPi (Programs.GenX.tK T))|}) Filter.atTop (nhds 0)) ∧
-    (∀ b ≤ Programs.GenX.tK T, ∀ (ε : ℝ), 0 < ε →
+    (∀ b (hd_moment_index : b ≤ Programs.GenX.tK T) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤ |Programs.GenX.momF
           (Programs.GenX.tPsi act dact dl η T)
           (Programs.GenX.gvarsT (Programs.GenX.tMat T) (Programs.GenX.tTr T) (Programs.GenX.xM (fun _ => 1)
@@ -535,13 +552,15 @@ def netsor_mlp_t_steps_identity : Prop :=
     Used by: reading the Ż terms of `netsor_moment_master_theorem` / `netsor_general_master_theorem` exactly as Yang's Ż^(Wᵀy) = Σ_j x^j E[∂y/∂Ẑ^(Wx^j)] (and its transposed counterpart), for any number of correlated uses; with `netsor_moment_zdot_stein`. -/
 def netsor_yang_zdot_identity : Prop :=
   ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
-    Programs.GenX.JointPL φ → ∀ {K k : ℕ}, k < K →
+    Programs.GenX.JointPL φ → ∀ {K k : ℕ}, ∀ (hd_program_index : k < K),
     (∀ t < k, Programs.cls mat tr t = Programs.oppClass mat tr k → Programs.GenX.cholK mat tr σ φ ψ K k t t ≠ 0) →
-    (∀ i < k, Programs.cls mat tr i = Programs.oppClass mat tr k → ∀ j,
+    (∀ i (hd_instruction_index : i < k)
+        (hd_opposite_use : Programs.cls mat tr i = Programs.oppClass mat tr k), ∀ j,
       ∑ s : Fin k, (if Programs.cls mat tr s = Programs.oppClass mat tr k then
         Programs.GenX.cholK mat tr σ φ ψ K k i s * Programs.GenX.yangW mat tr σ φ ψ K k j s else 0)
         = if i = j then 1 else 0) ∧
-    (∀ t < k, Programs.cls mat tr t = Programs.oppClass mat tr k →
+    (∀ t (hd_instruction_index : t < k)
+        (hd_opposite_use : Programs.cls mat tr t = Programs.oppClass mat tr k),
       Programs.GenX.zdotC mat tr σ φ ψ K k t = ∑ i : Fin k, if Programs.cls mat tr i = Programs.oppClass mat tr k then
         Programs.GenX.yangA mat tr σ φ ψ K k i * Programs.GenX.cholK mat tr σ φ ψ K k i t else 0) ∧
     (∀ ξ : Fin k → ℝ,
@@ -552,11 +571,13 @@ def netsor_yang_zdot_identity : Prop :=
           Programs.GenX.yangA mat tr σ φ ψ K k j
             * Programs.GenX.inpM σ φ (Programs.GenX.thetaStarG mat tr σ φ ψ K k) k j
               (Programs.GenX.zG mat tr σ φ k (Programs.GenX.thetaStarG mat tr σ φ ψ K k) ξ) else 0) ∧
-    (∀ j < k, Programs.cls mat tr j = Programs.oppClass mat tr k →
+    (∀ j (hd_instruction_index : j < k)
+        (hd_opposite_use : Programs.cls mat tr j = Programs.oppClass mat tr k),
       Programs.GenX.yangA mat tr σ φ ψ K k j
         = ∫ ξ, (∑ t, Programs.GenX.yangDir mat tr σ φ ψ K k j t * ξ t) * Programs.GenX.resStar mat tr σ φ ψ K k ξ
             ∂(Programs.stdPi k)) ∧
-    ((∀ a (v : Fin a → ℝ), Differentiable ℝ (φ a v)) → ∀ j < k, Programs.cls mat tr j = Programs.oppClass mat tr k →
+    ((∀ a (v : Fin a → ℝ), Differentiable ℝ (φ a v)) → ∀ j (hd_instruction_index : j < k)
+        (hd_opposite_use : Programs.cls mat tr j = Programs.oppClass mat tr k),
       Programs.GenX.yangA mat tr σ φ ψ K k j
         = ∫ ξ, fderiv ℝ (Programs.GenX.resStar mat tr σ φ ψ K k) ξ (Programs.GenX.yangDir mat tr σ φ ψ K k j)
             ∂(Programs.stdPi k))
@@ -566,7 +587,7 @@ def netsor_yang_zdot_identity : Prop :=
 def netsor_zdot_identification_identity : Prop :=
   ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
     Programs.GenX.JointPL φ → ∀ K : ℕ,
-    (∀ i j : ℕ, i < K → j < K →
+    (∀ i j : ℕ, ∀ (hd_program_index : i < K) (hd_program_index : j < K),
       ∫ ξ, Programs.GenX.zHat mat tr σ φ ψ K i ξ * Programs.GenX.zHat mat tr σ φ ψ K j ξ ∂(Programs.stdPi K)
         = if Programs.cls mat tr i = Programs.cls mat tr j then
             Programs.GenX.gramG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) i j else 0) ∧
@@ -574,26 +595,28 @@ def netsor_zdot_identification_identity : Prop :=
       IndepFun (fun ξ (j : Fin K) => if Programs.cls mat tr j = c then Programs.GenX.zHat mat tr σ φ ψ K j ξ else 0)
         (fun ξ (j : Fin K) => if Programs.cls mat tr j = c then 0 else Programs.GenX.zHat mat tr σ φ ψ K j ξ)
         (Programs.stdPi K)) ∧
-    ∀ k (hk : k < K),
-      (∃ b : ℕ → ℝ, ∀ ξ, Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩
+    ∀ k (hd_program_index : k < K),
+      (∃ b : ℕ → ℝ, ∀ ξ,
+        Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hd_program_index⟩
           = Programs.GenX.zHat mat tr σ φ ψ K k ξ + ∑ t : Fin k, if Programs.cls mat tr t = Programs.oppClass mat tr k
               then b t * Programs.GenX.xStar mat tr σ ψ (φ := φ) K t ξ else 0) ∧
-      (∀ t < k, Programs.cls mat tr t = Programs.oppClass mat tr k →
+      (∀ t (hd_instruction_index : t < k)
+        (hd_opposite_use : Programs.cls mat tr t = Programs.oppClass mat tr k),
         ∫ ξ, Programs.GenX.xStar mat tr σ ψ (φ := φ) K t ξ
-            * (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩
+            * (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hd_program_index⟩
               - Programs.GenX.zHat mat tr σ φ ψ K k ξ) ∂(Programs.stdPi K)
           = ∫ ξ, Programs.GenX.zHat mat tr σ φ ψ K t ξ * Programs.GenX.xStar mat tr σ ψ (φ := φ) K k ξ ∂(Programs.stdPi K)) ∧
-      (∀ a : ℕ → ℝ, (∀ t < k, Programs.cls mat tr t = Programs.oppClass mat tr k →
+      (∀ a : ℕ → ℝ, ∀ (hd_gram_system : ∀ t < k, Programs.cls mat tr t = Programs.oppClass mat tr k →
           ∑ t' : Fin k, (if Programs.cls mat tr t' = Programs.oppClass mat tr k then
               a t' * Programs.GenX.gramG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) t t' else 0)
             = ∫ ξ, Programs.GenX.zHat mat tr σ φ ψ K t ξ * Programs.GenX.xStar mat tr σ ψ (φ := φ) K k ξ
-                ∂(Programs.stdPi K)) →
-        ∀ ξ, Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩
+                ∂(Programs.stdPi K)),
+        ∀ ξ, Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hd_program_index⟩
           = Programs.GenX.zHat mat tr σ φ ψ K k ξ + ∑ t : Fin k, if Programs.cls mat tr t = Programs.oppClass mat tr k
               then a t * Programs.GenX.xStar mat tr σ ψ (φ := φ) K t ξ else 0) ∧
       (∀ Φ : (Fin k → ℝ) → ℝ, Differentiable ℝ Φ → (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz Φ L p) →
         (∀ ξ, Programs.GenX.xStar mat tr σ ψ (φ := φ) K k ξ = Φ (fun j : Fin k => Programs.GenX.zHat mat tr σ φ ψ K j ξ)) →
-        ∀ ξ, Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩
+        ∀ ξ, Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hd_program_index⟩
           = Programs.GenX.zHat mat tr σ φ ψ K k ξ + ∑ t : Fin k, if Programs.cls mat tr t = Programs.oppClass mat tr k
               then (∫ η, fderiv ℝ Φ (fun j : Fin k => Programs.GenX.zHat mat tr σ φ ψ K j η) (Pi.single t 1)
                   ∂(Programs.stdPi K)) * Programs.GenX.xStar mat tr σ ψ (φ := φ) K t ξ else 0) ∧
@@ -605,7 +628,7 @@ def netsor_zdot_identification_identity : Prop :=
     Used by: makes `netsor_mlp_t_steps` a statement about T executed SGD steps of the network computed with `Ops.linear` / `Ops.linearT`. -/
 def netsor_mlp_t_steps_executed_identity : Prop :=
   ∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ),
-    (∀ {n : ℕ} (Ws : Programs.Idx (Programs.GenX.tK T + 1) n → ℝ) (t : ℕ), t ≤ T →
+    (∀ {n : ℕ} (Ws : Programs.Idx (Programs.GenX.tK T + 1) n → ℝ) (t : ℕ) (hd_step_index : t ≤ T),
       Programs.GenX.netOut act (Programs.GenX.tState act dact dl η T Ws t).2.1
           (Programs.GenX.tState act dact dl η T Ws t).1 (Programs.GenX.tState act dact dl η T Ws t).2.2 ![1, 0]
         = Programs.GenX.momF (Programs.GenX.tPsi act dact dl η T) (Programs.GenX.tG act dact dl η T Ws)
@@ -622,7 +645,7 @@ def netsor_mlp_t_steps_executed_identity : Prop :=
             (Programs.GenX.tMo act dact dl η T Ws) t)) ∧
     (Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → η ≠ 0 → Function.Injective act →
       (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ f, dl f ≠ 0) → (∃ B, ∀ x, |act x| ≤ B) →
-      ∀ t ≤ T, ∀ (ε : ℝ), 0 < ε →
+      ∀ t (hd_step_index : t ≤ T) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤ |Programs.GenX.netOut act
             (Programs.GenX.tState act dact dl η T Ws t).2.1 (Programs.GenX.tState act dact dl η T Ws t).1
             (Programs.GenX.tState act dact dl η T Ws t).2.2 ![1, 0]
@@ -670,7 +693,7 @@ def training_step_exact_identity : Prop :=
     Used by: validation (tests/test_programs_training.py): stage 4 of the Tensor Programs master theorem, minimal version: the μP limit after one SGD step (TP4) of a one-hidden-layer network; backs the engine's width exponent 0 for the feature change (delta of W_in / h0) and the output change (delta of W_out) under μP SGD, and n^(-1/2) for the output at init (forward of W_out), so χ → ℓ'(0). -/
 def training_step_mup_limit_identity : Prop :=
   ∀ {d : ℕ} (φ φ' dloss : ℝ → ℝ) (Lφ M η : ℝ) (ξ ξ' : Fin d → ℝ),
-    (∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) → Measurable φ' → (∀ x, |φ' x| ≤ M) → ContinuousAt dloss 0 →
+    (∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) → ∀ (hr_measurable : Measurable φ'), (∀ x, |φ' x| ≤ M) → ContinuousAt dloss 0 →
     Programs.CvP (fun n => Limits.weightLaw n (d + 1))
         (fun n E => Programs.Training.chi φ dloss (1 / n) (Programs.Training.Ue E) (Programs.Training.ve E) ξ)
         (dloss 0) ∧
@@ -710,7 +733,7 @@ def training_step_mup_limit_identity : Prop :=
     Used by: validation (tests/test_programs_training.py): the contrast to `training_step_mup_limit`: under NTK scaling the features do not move (lazy training). -/
 def training_step_ntk_contrast_identity : Prop :=
   ∀ {d : ℕ} (φ φ' dloss : ℝ → ℝ) (Lφ M η : ℝ) (ξ ξ' : Fin d → ℝ),
-    (∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) → Measurable φ' → (∀ x, |φ' x| ≤ M) → Continuous dloss →
+    (∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) → ∀ (hr_measurable : Measurable φ'), (∀ x, |φ' x| ≤ M) → Continuous dloss →
     (∀ (n : ℕ) (E : Fin n → Fin (d + 1) → ℝ) (i : Fin n),
       Programs.Training.hidAfter φ φ' dloss (1 / Real.sqrt n) η (Programs.Training.Ue E) (Programs.Training.ve E)
           ξ ξ' i - Programs.Training.hid (Programs.Training.Ue E) ξ' i
@@ -761,8 +784,8 @@ def training_multistep_mup_limit_identity : Prop :=
     Used by: validation (tests/test_programs_training.py): the shipped EngineOptimizer's first parameter update equals Lean's adamDir formula for several bias pairs, and the μP limit of one Adam step of the one-hidden-layer network (Tensor Programs IVb, simplest case); backs the engine's Adam rules for it (lr Θ(1) on the input weights, ε ∝ 1/n for gradients of size 1/n) and the Θ(1) feature change under Adam. -/
 def training_adam_step_limit_identity : Prop :=
   ∀ {d : ℕ} (φ φ' dloss : ℝ → ℝ) (Lφ M β₁ β₂ ε η : ℝ) (ξ ξ' : Fin d → ℝ),
-    (∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) → Measurable φ' → (∀ x, |φ' x| ≤ M) → ContinuousAt dloss 0 →
-    β₁ ≠ 1 → β₂ ≠ 1 → 0 < ε →
+    (∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) → ∀ (hr_measurable : Measurable φ'), (∀ x, |φ' x| ≤ M) → ContinuousAt dloss 0 →
+    ∀ (hf_optimizer_betas : β₁ ≠ 1) (hf_optimizer_betas : β₂ ≠ 1), 0 < ε →
     (∀ g, Programs.Training.adamFirst β₁ β₂ ε g = Programs.Training.adamDir ε g) ∧
     (∀ x y, |Programs.Training.adamDir ε x - Programs.Training.adamDir ε y| ≤ 1 / ε * |x - y|) ∧
     (∀ {n : ℕ} (E : Fin n → Fin (d + 1) → ℝ),
@@ -792,8 +815,9 @@ def training_adam_step_limit_identity : Prop :=
     Used by: validation (tests/test_programs_training.py): EngineOptimizer self-input updates match the coordinatewise formula for ReLU, exact GELU, and SiLU, including sparse and zero-update cases. -/
 def training_adam_feature_positivity_identity : Prop :=
   ∀ {d : ℕ} (φ φ' dloss : ℝ → ℝ) (Lφ M β₁ β₂ η ε : ℝ) (ξ : Fin d → ℝ),
-    (∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) → Measurable φ' → (∀ x, |φ' x| ≤ M) →
-    ContinuousAt dloss 0 → β₁ ≠ 1 → β₂ ≠ 1 → η ≠ 0 → 0 < ε → dloss 0 ≠ 0 → ξ ≠ 0 →
+    (∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) → ∀ (hr_measurable : Measurable φ'), (∀ x, |φ' x| ≤ M) →
+    ContinuousAt dloss 0 → ∀ (hf_optimizer_betas : β₁ ≠ 1) (hf_optimizer_betas : β₂ ≠ 1),
+    η ≠ 0 → 0 < ε → dloss 0 ≠ 0 → ξ ≠ 0 →
     0 < (Programs.stdPi d) {u | φ' (Programs.Training.hinit ξ u) ≠ 0} →
     ∃ c, 0 < c ∧ Programs.CvP (fun n => Limits.weightLaw n (d + 1))
       (fun n E => Ops.meanSquare n (fun i =>
@@ -844,7 +868,8 @@ def training_batch_sgd_limit_identity : Prop :=
 def training_adam_multistep_limit_identity : Prop :=
   ∀ {d : ℕ} (φ φ' : ℝ → ℝ) (dloss : ℕ → ℝ → ℝ) (Lφ η ε β₁ β₂ : ℝ) (B : ℕ) (ξs : ℕ → Fin d → ℝ),
     (∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) → (∀ b, Continuous (dloss b)) →
-    0 ≤ β₁ → β₁ < 1 → 0 ≤ β₂ → β₂ < 1 → 0 < ε →
+    ∀ (hf_optimizer_betas : 0 ≤ β₁) (hf_optimizer_betas : β₁ < 1)
+      (hf_optimizer_betas : 0 ≤ β₂) (hf_optimizer_betas : β₂ < 1), 0 < ε →
     (∀ {n : ℕ} (E : Fin n → Fin (d + 1) → ℝ) (t : ℕ) (i : Fin n),
       (Programs.Training.trajA φ φ' dloss η ε β₁ β₂ B ξs E t).U i
         = (Programs.Training.rsA φ φ' η ε β₁ β₂ B ξs t (Programs.Training.chiHatA φ φ' dloss η ε β₁ β₂ B ξs E) (E i)).u ∧
@@ -862,7 +887,7 @@ def training_adam_multistep_limit_identity : Prop :=
     (∀ p, Programs.Training.thetaStarA φ φ' dloss η ε β₁ β₂ B ξs p = dloss (p % B)
       (∫ r, Programs.Training.fRowA φ φ' η ε β₁ β₂ B ξs p (Programs.Training.thetaStarA φ φ' dloss η ε β₁ β₂ B ξs) r
         ∂(Programs.stdPi (d + 1)))) ∧
-    ((β₂ = 0 → β₁ = 0) → ∀ (t : ℕ) (θ : ℕ → ℝ) (r : Fin (d + 1) → ℝ) (j : Fin d),
+    (∀ (hf_optimizer_betas : (β₂ = 0 → β₁ = 0)), ∀ (t : ℕ) (θ : ℕ → ℝ) (r : Fin (d + 1) → ℝ) (j : Fin d),
       |(Programs.Training.rsA φ φ' η ε β₁ β₂ B ξs t θ r).m j|
         ≤ Programs.Training.momK β₁ β₂ t * (Programs.Training.rsA φ φ' η ε β₁ β₂ B ξs t θ r).N j) ∧
     ((∃ L', ∀ x y, |φ' x - φ' y| ≤ L' * |x - y|) ∨

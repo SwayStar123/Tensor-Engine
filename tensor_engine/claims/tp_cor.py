@@ -84,13 +84,13 @@ GP_MARGINAL = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {T b r : ℕ}
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {T b r : ℕ}
     (I : GaussianInputs C) (S : Spec C) (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ)
     (cls : Fin r → C) (reader : Fin b → Fin r) (scale : Fin r → ℝ)
     (F : Fin b → (Fin (I.d + T) → ℝ) → ℝ)
     (hf : S.Forward T) (hφ : ∀ k < T, ∃ L p, Limits.PseudoLipschitz (fun u => S.σ k * φ k u) L p)
     (hF : ∀ a, ∃ L p, Limits.PseudoLipschitz (F a) L p)
-    (N : ℕ → C → ℕ) (hN : ∀ m c, 0 < N m c)
+    (N : ℕ → C → ℕ) (hr_at_least_one_term : ∀ m c, 0 < N m c)
     (hmin : Tendsto (fun m => minDim (N m)) atTop atTop),
   let A := GP.VariableWidth.coefficients I S φ cls reader scale F
   let G := GP.VariableWidth.kernel I S φ cls reader scale F
@@ -114,13 +114,13 @@ VARDIM_GP_KERNEL_AE = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {T b r : ℕ}
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {T b r : ℕ}
     (I : GaussianInputs C) (S : Spec C) (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ)
     (cls : Fin r → C) (reader : Fin b → Fin r) (scale : Fin r → ℝ)
     (F : Fin b → (Fin (I.d + T) → ℝ) → ℝ)
     (hf : S.Forward T) (hφ : ∀ k < T, ∃ L p, Limits.PseudoLipschitz (fun u => S.σ k * φ k u) L p)
     (hF : ∀ a, ∃ L p, Limits.PseudoLipschitz (F a) L p)
-    (N : ℕ → C → ℕ) (hN : ∀ m c, 0 < N m c)
+    (N : ℕ → C → ℕ) (hr_at_least_one_term : ∀ m c, 0 < N m c)
     {s : ℕ} (hs : (∑' m, ((minDim (N m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞)
     {Ω : Type u} [MeasurableSpace Ω] (ν : Measure Ω)
     (q : ∀ m, Ω → GP.VariableWidth.Sample I S (N m))
@@ -176,7 +176,7 @@ MLP_NTK_AT_INIT = Claim(
     lean_identity="""
 ∀ {L d b : ℕ} {φ Dφ : ℝ → ℝ} (h : NTK.MLP.Activation φ Dφ) (x : Fin b → Fin d → ℝ)
     {Ω : Type u} [MeasurableSpace Ω] (ν : Measure Ω)
-    (w : ∀ n, Ω → NTK.MLP.Param L d n → ℝ) (hm : ∀ n, Measurable (w n))
+    (w : ∀ n, Ω → NTK.MLP.Param L d n → ℝ) (hr_measurable : ∀ n, Measurable (w n))
     (hlaw : ∀ n, ν.map (w n) = stdG (NTK.MLP.Param L d n)),
   ∀ᵐ ω ∂ν, ∀ i j, Tendsto
     (fun n => tangentKernel (NTK.MLP.output φ) (w n ω) (x i) (x j))

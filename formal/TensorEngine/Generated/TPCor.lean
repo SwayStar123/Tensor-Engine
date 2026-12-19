@@ -46,13 +46,13 @@ def netsor_gp_kernel_ae_identity : Prop :=
 /-- In a rectangular forward program with Gaussian initial rows, pseudo-Lipschitz scaled gates and features, and positive class widths with diverging minimum, the fresh class-normalized Gaussian readouts converge jointly in distribution to a centered Gaussian with the full PSD covariance. The covariance uses the classwise feature products for shared readers and is zero across distinct readers. This covers every positive real-ratio schedule (cor:GPConvergence and prop:gaussianDistConvFromMomentConv [L:538–545,3763–3786,3873]).
     Used by: No rule consumes this claim. -/
 def gp_marginal_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {T b r : ℕ}
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {T b r : ℕ}
       (I : GaussianInputs C) (S : Spec C) (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ)
       (cls : Fin r → C) (reader : Fin b → Fin r) (scale : Fin r → ℝ)
       (F : Fin b → (Fin (I.d + T) → ℝ) → ℝ)
       (hf : S.Forward T) (hφ : ∀ k < T, ∃ L p, Limits.PseudoLipschitz (fun u => S.σ k * φ k u) L p)
       (hF : ∀ a, ∃ L p, Limits.PseudoLipschitz (F a) L p)
-      (N : ℕ → C → ℕ) (hN : ∀ m c, 0 < N m c)
+      (N : ℕ → C → ℕ) (hr_at_least_one_term : ∀ m c, 0 < N m c)
       (hmin : Tendsto (fun m => minDim (N m)) atTop atTop),
     let A := GP.VariableWidth.coefficients I S φ cls reader scale F
     let G := GP.VariableWidth.kernel I S φ cls reader scale F
@@ -65,13 +65,13 @@ def gp_marginal_identity : Prop :=
 /-- For the forward rectangular Gaussian-input program with pseudo-Lipschitz scaled gates and features, all conditional readout covariance entries converge almost surely on any coupling with the native per-width laws, when the class widths are positive and some power of the inverse minimum width is summable. This is the summable-schedule kernel conclusion correcting TP1's unrestricted almost-sure VarDim step [L:3771–3786,3811,4104] (P72 Theorem 1(3)).
     Used by: No rule consumes this claim. -/
 def vardim_gp_kernel_ae_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {T b r : ℕ}
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {T b r : ℕ}
       (I : GaussianInputs C) (S : Spec C) (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ)
       (cls : Fin r → C) (reader : Fin b → Fin r) (scale : Fin r → ℝ)
       (F : Fin b → (Fin (I.d + T) → ℝ) → ℝ)
       (hf : S.Forward T) (hφ : ∀ k < T, ∃ L p, Limits.PseudoLipschitz (fun u => S.σ k * φ k u) L p)
       (hF : ∀ a, ∃ L p, Limits.PseudoLipschitz (F a) L p)
-      (N : ℕ → C → ℕ) (hN : ∀ m c, 0 < N m c)
+      (N : ℕ → C → ℕ) (hr_at_least_one_term : ∀ m c, 0 < N m c)
       {s : ℕ} (hs : (∑' m, ((minDim (N m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞)
       {Ω : Type u} [MeasurableSpace Ω] (ν : Measure Ω)
       (q : ∀ m, Ω → GP.VariableWidth.Sample I S (N m))
@@ -102,7 +102,7 @@ def network_ntk_at_init_identity : Prop :=
 def mlp_ntk_at_init_identity : Prop :=
   ∀ {L d b : ℕ} {φ Dφ : ℝ → ℝ} (h : NTK.MLP.Activation φ Dφ) (x : Fin b → Fin d → ℝ)
       {Ω : Type u} [MeasurableSpace Ω] (ν : Measure Ω)
-      (w : ∀ n, Ω → NTK.MLP.Param L d n → ℝ) (hm : ∀ n, Measurable (w n))
+      (w : ∀ n, Ω → NTK.MLP.Param L d n → ℝ) (hr_measurable : ∀ n, Measurable (w n))
       (hlaw : ∀ n, ν.map (w n) = stdG (NTK.MLP.Param L d n)),
     ∀ᵐ ω ∂ν, ∀ i j, Tendsto
       (fun n => tangentKernel (NTK.MLP.output φ) (w n ω) (x i) (x j))
