@@ -4,8 +4,7 @@ import TensorEngine.Proofs.Sphere.Gains
 noncomputable section
 namespace TensorEngine.Sphere
 open scoped RealInnerProductSpace
-variable {E Y : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
-    [NormedAddCommGroup Y] [InnerProductSpace ℝ Y]
+variable {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
 variable {q : E → ℝ} {M G d ε : ℝ} {x y : E}
 
 lemma floor_pair (hq : Gauge q) (d ε : ℝ) (x y : E) :
@@ -65,8 +64,12 @@ theorem endpoints (hq : Gauge q) (hd : 0 < d) (he : 0 < ε)
   have hm := (norm_nonneg _).trans (bound x)
   have hy := hq.nonneg y
   have hR : 0 < R := rate_pos he hy _
-  have hr : 0 < r := by unfold r; positivity
-  have hv : 0 ≤ v := by unfold v; positivity
+  have hr : 0 < r := by
+    unfold r
+    positivity
+  have hv : 0 ≤ v := by
+    unfold v
+    positivity
   have hl : 0 ≤ l := norm_nonneg _
   have ht : 0 ≤ t := (weights hd he hy).2.2.1
   have Hle : H ≤ G * ‖Z‖ := by

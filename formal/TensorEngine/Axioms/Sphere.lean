@@ -12,6 +12,8 @@ namespace TensorEngine
 #print axioms sphere_change_identity_holds
 #print axioms sphere_change_scaling_holds
 #print axioms sphere_change_scalar_holds
+#print axioms sphere_change_guarded_holds
+#print axioms sphere_change_projected_holds
 #print axioms sphere_change_sharp_holds
 #print axioms sphere_change_lower_holds
 #print axioms sphere_backward_identity_holds
@@ -24,13 +26,16 @@ namespace TensorEngine
 #print axioms floored_statistic_scaling_holds
 #print axioms floored_statistic_zero_holds
 #print axioms floored_statistic_dilation_holds
+#print axioms floored_statistic_derivative_dilation_holds
 #print axioms floored_statistic_differential_holds
 #print axioms floored_statistic_gains_holds
+#print axioms floored_statistic_orthogonal_holds
 #print axioms floored_statistic_endpoints_holds
 #print axioms floored_statistic_angular_holds
 #print axioms centred_sphere_identity_holds
 #print axioms centred_sphere_scaling_holds
 #print axioms centred_sphere_lift_holds
+#print axioms centred_sphere_lower_holds
 #print axioms Sphere.oblique
 #print axioms Sphere.floor_pair
 #print axioms Sphere.diff_errors

@@ -1,11 +1,11 @@
 import TensorEngine.Proofs.Sphere.Floor
+import TensorEngine.Proofs.Sphere.Tilt
 
 /-! Matched rank-one selections: the same inequalities apply forward and transposed. -/
 noncomputable section
 namespace TensorEngine.Sphere
 open scoped RealInnerProductSpace
-variable {E Y : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
-    [NormedAddCommGroup Y] [InnerProductSpace ℝ Y]
+variable {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
 variable {d ε s : ℝ} {x w : E}
 
 lemma beta_eq (he : 0 < ε) (hs : 0 ≤ s) (d : ℝ) :
@@ -27,7 +27,9 @@ lemma shift_bound {a b τ σ : ℝ} (ha : 0 ≤ a) (g : E) :
     ‖a • tilt τ x w g - b • tilt σ x w g‖ ≤
       |a - b| * ‖tilt σ x w g‖ + a * |σ - τ| * (‖x‖ * ‖w‖ * ‖g‖) := by
   have eq : a • tilt τ x w g - b • tilt σ x w g =
-      (a - b) • tilt σ x w g + (a * (σ - τ) * ⟪w, g⟫) • x := by unfold tilt; module
+      (a - b) • tilt σ x w g + (a * (σ - τ) * ⟪w, g⟫) • x := by
+    unfold tilt
+    module
   rw [eq]
   apply norm_add_le_of_le
   · rw [norm_smul, Real.norm_eq_abs]
@@ -48,7 +50,9 @@ lemma diff_errors (hd : 0 < d) (he : 0 < ε) (hs : 0 < s) (dot : ⟪w, x⟫ = 1)
   constructor
   · obtain ⟨_, ub, e, _⟩ := decay_error hd (show 0 ≤ ε / s ^ d by positivity)
     rw [← high hd he hs, damp] at ub e
-    have le : rate d ε s ≤ s⁻¹ := by rw [← one_div, le_div_iff₀ hs, mul_comm]; exact ub
+    have le : rate d ε s ≤ s⁻¹ := by
+      rw [← one_div, le_div_iff₀ hs, mul_comm]
+      exact ub
     have err : |rate d ε s - s⁻¹| ≤ s⁻¹ * (ε / s ^ d / d) := by
       rw [abs_sub_comm, abs_of_nonneg (sub_nonneg.mpr le)]
       have h := e.trans (min_le_right _ _)
@@ -63,7 +67,9 @@ lemma diff_errors (hd : 0 < d) (he : 0 < ε) (hs : 0 < s) (dot : ⟪w, x⟫ = 1)
         (by positivity : 0 ≤ ‖x‖ * ‖w‖ * ‖g‖))).trans_eq
     ring
   · obtain ⟨_, ub, e, _⟩ := decay_error hd (show 0 ≤ s ^ d / ε by positivity)
-    have le : rate d ε s ≤ ε ^ (-d⁻¹) := by rw [low he hs.le]; exact mul_le_of_le_one_left (by positivity) ub
+    have le : rate d ε s ≤ ε ^ (-d⁻¹) := by
+      rw [low he hs.le]
+      exact mul_le_of_le_one_left (by positivity) ub
     have err : |rate d ε s - ε ^ (-d⁻¹)| ≤ ε ^ (-d⁻¹) * (s ^ d / ε / d) := by
       rw [abs_sub_comm, abs_of_nonneg (sub_nonneg.mpr le), low he hs.le]
       linarith only [mul_le_mul_of_nonneg_left (e.trans (min_le_right _ _)) (by positivity : 0 ≤ ε ^ (-d⁻¹))]
@@ -100,7 +106,9 @@ lemma crossover_gain (hd : 0 < d) (he : 0 < ε) (hs : 0 ≤ s) (dot : ⟪w, x⟫
     change _ ≤ extreme _ _ * _
     rw [eq]
     have h := weight_le he hs d hb
-    rw [show (1 + b)⁻¹ = 1 - b / (1 + b) by field_simp; ring]
+    rw [show (1 + b)⁻¹ = 1 - b / (1 + b) by
+      field_simp
+      ring]
     linarith
   rw [norm_smul, Real.norm_of_nonneg hp.le, low he hs]
   constructor
@@ -108,9 +116,13 @@ lemma crossover_gain (hd : 0 < d) (he : 0 < ε) (hs : 0 ≤ s) (dot : ⟪w, x⟫
       ((le_max_right _ _).trans (tilt_bounds dot ht.1 ht.2.le g).1)
     have hr := decay_mono hd (by positivity) ((div_le_iff₀ he).mpr hb)
     apply le_trans _ (mul_le_mul (mul_le_mul_of_nonneg_right hr (by positivity : 0 ≤ ε ^ (-d⁻¹))) hl
-      (by positivity) (by unfold decay; positivity))
+      (by positivity) (by
+        unfold decay
+        positivity))
     rw [decay, Real.rpow_add (by positivity), Real.rpow_one, Real.rpow_neg (by positivity : 0 ≤ 1 + b)]
-    exact le_of_eq (by simp only [div_eq_mul_inv, mul_inv_rev]; ring)
+    apply le_of_eq
+    simp only [div_eq_mul_inv, mul_inv_rev]
+    ring
   · have h := (decay_error hd (show 0 ≤ s ^ d / ε by positivity)).2.1
     rw [mul_assoc (ε ^ _) K]
     exact mul_le_mul (mul_le_of_le_one_left (by positivity) h)

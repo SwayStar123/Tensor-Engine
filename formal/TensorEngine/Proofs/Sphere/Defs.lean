@@ -1,6 +1,5 @@
 import Mathlib.Analysis.InnerProductSpace.Adjoint
 import Mathlib.Analysis.InnerProductSpace.Calculus
-import Mathlib.Analysis.SpecialFunctions.Pow.Real
 
 /-! Positive cones, profiles and gauges. The inner product is the chosen one
 (RMS on arrays); restriction to a subspace does not change the divisor. -/

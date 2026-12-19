@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.Sphere.Floor
+import TensorEngine.Proofs.Sphere.Tilt
 import TensorEngine.OpsReal.Norm
 
 /-! Quadratic statistics in the coordinates of the executed norm ops.
@@ -33,32 +34,32 @@ lemma centred_energy (u : Fin n → ℝ) :
   rw [h, remove_sq, dot_row, EuclideanSpace.real_norm_sq_eq, EuclideanSpace.real_norm_sq_eq]
   simp
 
-lemma rate_square {s ε : ℝ} (hs : 0 ≤ s) (he : 0 ≤ ε) (d : ℝ) :
-    rate d ε s ^ 2 = (s ^ d + ε) ^ (-2 / d) := by
-  rw [rate, ← Real.rpow_two, ← Real.rpow_mul (by positivity)]
-  congr 1
+private lemma rate_two {S ε : ℝ} (hs : 0 ≤ S) (he : 0 ≤ ε) :
+    rate 2 ε (Real.sqrt S) = (Real.sqrt (S + ε))⁻¹ := by
+  rw [rate, Real.rpow_two, Real.sq_sqrt hs, Real.rpow_neg (add_nonneg hs he),
+    Real.sqrt_eq_rpow, one_div]
+
+lemma quadratic_entry (S ε g x : ℝ) (hs : 0 ≤ S) (he : 0 ≤ ε) :
+    (x / Real.sqrt (S + ε) * g) ^ 2 = g ^ 2 * x ^ 2 / (S + ε) := by
+  rw [mul_pow, div_pow, Real.sq_sqrt (add_nonneg hs he)]
   ring
 
 /-- At d=2 the power-floor interpolation has a rational MS factor, including zero. -/
-lemma quadratic_entry (S ε g x : ℝ) (hs : 0 ≤ S) (he : 0 ≤ ε) :
-    (x / Real.sqrt (S + ε) * g) ^ 2 = g ^ 2 * x ^ 2 / (S + ε) := by
-  have hp := add_nonneg hs he
-  have h : rate 2 ε (Real.sqrt S) = (Real.sqrt (S + ε))⁻¹ := by
-    rw [rate, Real.rpow_two, Real.sq_sqrt hs, Real.rpow_neg hp,
-      Real.sqrt_eq_rpow, one_div]
-  have e : rate 2 ε (Real.sqrt S) ^ 2 = (S + ε)⁻¹ := by
-    rw [rate_square (Real.sqrt_nonneg _) he, Real.rpow_two, Real.sq_sqrt hs,
-      show (-2 : ℝ) / 2 = -1 by norm_num, Real.rpow_neg_one]
-  rw [div_eq_mul_inv, ← h, mul_pow, mul_pow, e]
-  ring
-
 lemma quadratic_output (x y : Fin n → ℝ) (S c ε g : ℝ) (hs : 0 ≤ S) (he : 0 ≤ ε)
     (stat : (∑ i, x i ^ 2) / c = S)
     (op : ∀ i, y i = x i / Real.sqrt (S + ε) * g) :
     (∑ i, y i ^ 2) / c = g ^ 2 * (S / (S + ε)) ∧ (∑ i, y i ^ 2) / c ≤ g ^ 2 := by
   have eq : (∑ i, y i ^ 2) / c = g ^ 2 * (S / (S + ε)) := by
-    simp_rw [op, quadratic_entry _ _ _ _ hs he]
-    rw [← Finset.sum_div, ← Finset.mul_sum, div_right_comm, mul_div_assoc, stat, mul_div_assoc]
+    have e : damp 2 ε (Real.sqrt S) ^ 2 = S / (S + ε) := by
+      rw [damp_weight (by norm_num) he (Real.sqrt_nonneg _), ← Real.rpow_two,
+        Real.rpow_inv_rpow (by
+          unfold weight
+          positivity) (by norm_num), weight,
+        Real.rpow_two, Real.sq_sqrt hs]
+    rw [← e, damp, mul_pow, Real.sq_sqrt hs, rate_two hs he]
+    simp_rw [op, div_eq_mul_inv, mul_pow]
+    rw [← Finset.sum_mul, ← Finset.sum_mul, ← stat]
+    ring
   exact ⟨eq, eq.le.trans (mul_le_of_le_one_right (sq_nonneg _)
     (div_le_one_of_le₀ (by linarith) (add_nonneg hs he)))⟩
 
@@ -149,7 +150,7 @@ lemma quadratic_backward (u x b : Fin n → ℝ) (S c ε : ℝ)
     have hR : 0 < R := hp
     field_simp
     ring
-  have ht : S / R ≤ 1 := div_le_one_of_le₀ (by unfold R; linarith) hp.le
+  have ht : S / R ≤ 1 := div_le_one_of_le₀ (le_add_of_nonneg_right he) hp.le
   have hR : 0 < R := hp
   have hpos : 0 < 2 - S / R := by linarith
   have proj : ((∑ j, u j ^ 2) - T ^ 2 / ∑ j, x j ^ 2) / (n * R) ≤ meanSquare n b := by

@@ -1,11 +1,10 @@
 import TensorEngine.Proofs.Sphere.Power
-import TensorEngine.Proofs.Sphere.Tilt
+import Mathlib.Tactic.Module
 
 noncomputable section
 namespace TensorEngine.Sphere
 open scoped RealInnerProductSpace
-variable {E Y : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
-    [NormedAddCommGroup Y] [InnerProductSpace ℝ Y]
+variable {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
 variable {q : E → ℝ} {d ε : ℝ} {x w : E}
 
 lemma Gauge.nonneg (hq : Gauge q) (x : E) : 0 ≤ q x := by

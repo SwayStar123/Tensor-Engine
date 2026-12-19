@@ -3,8 +3,7 @@ import TensorEngine.Proofs.Sphere.Basic
 noncomputable section
 namespace TensorEngine.Sphere
 open scoped RealInnerProductSpace
-variable {E Y : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
-    [NormedAddCommGroup Y] [InnerProductSpace ℝ Y]
+variable {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
 
 variable {x w : E}
 
@@ -50,7 +49,9 @@ lemma oblique (dot : ⟪w, x⟫ = 1) (g : E) :
   refine ⟨kill, ?_, ?_, ?_⟩
   · rw [tilt, kill, mul_zero, zero_smul, sub_zero]
   · simp only [tilt, one_mul, sub_eq_zero]
-    exact ⟨fun h => ⟨_, h⟩, by rintro ⟨c, rfl⟩; rw [real_inner_smul_right, dot, mul_one]⟩
+    exact ⟨fun h => ⟨_, h⟩, by
+      rintro ⟨c, rfl⟩
+      rw [real_inner_smul_right, dot, mul_one]⟩
   · have := norm_pos_iff.mpr (left_ne (dot_symm dot))
     rw [tilt, norm_cut, remove_sq, remove, inner_sub_right, real_inner_smul_right, dot]
     field_simp
@@ -119,7 +120,9 @@ lemma tilt_bounds (dot : ⟪w, x⟫ = 1) {τ : ℝ} (ht : 0 ≤ τ) (ht' : τ �
   refine ⟨max_le (tilt_lower ..) ?_, ?_⟩
   · change (s - τ * k) * ‖g‖ ≤ r
     by_contra! h
-    have hpos : 0 < r + s * ‖g‖ := by nlinarith [mul_nonneg ht (show 0 ≤ k * ‖g‖ by unfold k; positivity)]
+    have hpos : 0 < r + s * ‖g‖ := by
+      have hk : 0 ≤ k * ‖g‖ := mul_nonneg (zero_le_one.trans (kappa dot)) hn
+      nlinarith [mul_nonneg ht hk]
     linarith only [he, (abs_le.mp b).1, mul_pos (sub_pos.mpr h) hpos]
   · change r ≤ s * ‖g‖
     by_contra! h
@@ -139,7 +142,9 @@ lemma unit_tangent (hx : x ≠ 0) (dim : 2 ≤ Module.finrank ℝ E) :
     ∃ z, ‖z‖ = 1 ∧ ⟪x, z⟫ = 0 := by
   have rank := (Submodule.span ℝ ({x} : Set E)).finrank_add_finrank_orthogonal
   rw [finrank_span_singleton hx] at rank
-  have h : 0 < Module.finrank ℝ (tangent x) := by unfold tangent; omega
+  have h : 0 < Module.finrank ℝ (tangent x) := by
+    unfold tangent
+    omega
   have := Module.finrank_pos_iff.mp h
   obtain ⟨z, hz⟩ := exists_ne (0 : tangent x)
   exact ⟨dir z, dir_norm (E := tangent x) hz, Submodule.mem_orthogonal_singleton_iff_inner_right.mp (dir z).property⟩
@@ -148,7 +153,9 @@ lemma one_dim (dot : ⟪w, x⟫ = 1) (dim : Module.finrank ℝ E ≤ 1) (τ : �
     tilt τ x w g = (1 - τ) • g := by
   have rank := (Submodule.span ℝ ({w} : Set E)).finrank_add_finrank_orthogonal
   rw [finrank_span_singleton (left_ne dot)] at rank
-  have hz : Module.finrank ℝ (tangent w) = 0 := by unfold tangent; omega
+  have hz : Module.finrank ℝ (tangent w) = 0 := by
+    unfold tangent
+    omega
   have hsub := Module.finrank_zero_iff.mp hz
   have hm : tilt 1 x w g ∈ tangent w :=
     Submodule.mem_orthogonal_singleton_iff_inner_right.mpr (oblique dot g).1
@@ -181,7 +188,9 @@ private lemma extremal (dot : ⟪w, x⟫ = 1) (hk : 1 < ‖x‖ * ‖w‖) {t τ
     unfold c
     field_simp
     linarith only [root]
-  have b : c ^ 2 * ‖w‖ ^ 2 = t ^ 2 * ‖x‖ ^ 2 := by unfold c; field_simp
+  have b : c ^ 2 * ‖w‖ ^ 2 = t ^ 2 * ‖x‖ ^ 2 := by
+    unfold c
+    field_simp
   apply (sq_eq_sq₀ (norm_nonneg _) (by positivity)).mp
   rw [eq, a, mul_pow, sq_abs]
   simp only [g, norm_add_sq_real, norm_smul, Real.norm_eq_abs, mul_pow, sq_abs, real_inner_smul_left,
@@ -198,7 +207,7 @@ theorem attained (dot : ⟪w, x⟫ = 1) (dim : 2 ≤ Module.finrank ℝ E)
   rcases (kappa dot).eq_or_lt with hk | hk
   · have hs : extreme τ (‖x‖ * ‖w‖) = 1 := by nlinarith only [h, u, congrArg (τ * ·) hk]
     obtain ⟨z, hz, hz'⟩ := unit_tangent (left_ne dot) dim
-    refine ⟨⟨z, norm_ne_zero_iff.mp (by rw [hz]; exact one_ne_zero), ?_⟩,
+    refine ⟨⟨z, norm_ne_zero_iff.mp (by simp [hz]), ?_⟩,
       ⟨x, left_ne (dot_symm dot), ?_⟩⟩
     · simp [tilt, hz', hs]
     · rw [hs, ← hk, tilt, dot, mul_one]

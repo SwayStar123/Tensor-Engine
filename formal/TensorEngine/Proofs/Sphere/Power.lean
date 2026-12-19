@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.Sphere.Defs
 import Mathlib.Analysis.SpecialFunctions.Pow.Deriv
-import Mathlib.Analysis.Calculus.Deriv.MeanValue
 
 /-! The two errors are evaluations of the same scalar function at reciprocal ratios. -/
 noncomputable section
@@ -25,18 +24,25 @@ lemma high (hd : 0 < d) (he : 0 < ε) (hs : 0 < s) :
     Real.rpow_rpow_inv hs.le hd.ne']
   field_simp
 
+/-- High-branch interpolation, also with the executable ops' zero-division convention. -/
+lemma damp_weight (hd : 0 < d) (he : 0 ≤ ε) (hs : 0 ≤ s) :
+    damp d ε s = weight d ε s ^ d⁻¹ := by
+  have ht := Real.rpow_nonneg hs d
+  rw [weight, Real.div_rpow ht (add_nonneg ht he), Real.rpow_rpow_inv hs hd.ne', damp, rate,
+    Real.rpow_neg (add_nonneg ht he), div_eq_mul_inv]
+
 lemma weights (hd : 0 < d) (he : 0 < ε) (hs : 0 ≤ s) :
     damp d ε s = weight d ε s ^ d⁻¹ ∧
     decay d (s ^ d / ε) = (1 - weight d ε s) ^ d⁻¹ ∧
     0 ≤ weight d ε s ∧ weight d ε s < 1 := by
   have hs' := Real.rpow_nonneg hs d
   have h : 0 < s ^ d + ε := by positivity
-  unfold weight
-  refine ⟨?_, ?_, by positivity, (div_lt_one h).mpr (by linarith)⟩
-  · rw [Real.div_rpow hs' h.le, Real.rpow_rpow_inv hs hd.ne', damp, rate,
-      Real.rpow_neg h.le, div_eq_mul_inv]
-  · rw [show 1 - s ^ d / (s ^ d + ε) = (1 + s ^ d / ε)⁻¹ by field_simp; ring,
-      decay, Real.rpow_neg_eq_inv_rpow]
+  refine ⟨damp_weight hd he.le hs, ?_, div_nonneg hs' h.le, (div_lt_one h).mpr (by linarith)⟩
+  have eq : 1 - weight d ε s = (1 + s ^ d / ε)⁻¹ := by
+    unfold weight
+    field_simp
+    ring
+  rw [eq, decay, Real.rpow_neg_eq_inv_rpow]
 
 lemma decay_mono (hd : 0 < d) (hs : 0 ≤ s) (h : s ≤ p) : decay d p ≤ decay d s :=
   Real.rpow_le_rpow_of_nonpos (by positivity) (by linarith) (by simp [hd.le])
@@ -52,7 +58,7 @@ lemma decay_diff (hd : 0 < d) (hs : 0 ≤ s) (h : s ≤ p) :
     (fun x hx => (diff x hx.1).continuousAt.continuousWithinAt) (fun x hx => diff x hx.1.le)
   have b : -f' x ≤ 1 / d := by
     have := Real.rpow_le_one_of_one_le_of_nonpos (show 1 ≤ 1 + x by linarith [hx.1])
-      (show -d⁻¹ - 1 ≤ 0 by have := inv_pos.mpr hd; linarith)
+      (show -d⁻¹ - 1 ≤ 0 by linarith [inv_pos.mpr hd])
     unfold f'
     rw [one_div]
     linarith only [mul_le_mul_of_nonneg_left this (inv_pos.mpr hd).le]
@@ -62,11 +68,14 @@ lemma decay_diff (hd : 0 < d) (hs : 0 ≤ s) (h : s ≤ p) :
 lemma decay_error (hd : 0 < d) (hz : 0 ≤ z) :
     0 < decay d z ∧ decay d z ≤ 1 ∧ 1 - decay d z ≤ min 1 (z / d) ∧
     1 - decay d z ^ 2 ≤ min 1 (2 * z / d) := by
-  have hp : 0 < decay d z := by unfold decay; positivity
+  have hp : 0 < decay d z := by
+    unfold decay
+    positivity
   have h : decay d z ≤ 1 := by simpa [decay] using decay_mono hd le_rfl hz
   have e : 1 - decay d z ≤ z / d := by simpa [decay] using decay_diff hd le_rfl hz
-  exact ⟨hp, h, le_min (by linarith) e,
-    le_min (by nlinarith) (by rw [mul_div_assoc]; linarith only [e, sq_nonneg (1 - decay d z)])⟩
+  refine ⟨hp, h, le_min (by linarith) e, le_min (by nlinarith) ?_⟩
+  rw [mul_div_assoc]
+  linarith only [e, sq_nonneg (1 - decay d z)]
 
 lemma rate_anti (hd : 0 < d) (he : 0 < ε) (hs : 0 ≤ s) (h : s ≤ p) :
     rate d ε p ≤ rate d ε s :=
@@ -76,7 +85,9 @@ lemma rate_anti (hd : 0 < d) (he : 0 < ε) (hs : 0 ≤ s) (h : s ≤ p) :
 lemma damp_step (hd : 0 < d) (he : 0 < ε) (hs : 0 ≤ s) (h : s ≤ p) :
     rate d ε p * (1 - weight d ε p) * (p - s) ≤ damp d ε p - damp d ε s ∧
     damp d ε p - damp d ε s ≤ rate d ε p * (p - s) := by
-  refine ⟨?_, by unfold damp; linarith only [mul_le_mul_of_nonneg_left (rate_anti hd he hs h) hs]⟩
+  refine ⟨?_, by
+    unfold damp
+    linarith only [mul_le_mul_of_nonneg_left (rate_anti hd he hs h) hs]⟩
   rcases h.eq_or_lt with rfl | lt
   · simp
   let f' (x : ℝ) := rate d ε x * (1 - weight d ε x)

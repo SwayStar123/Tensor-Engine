@@ -1,11 +1,6 @@
 import TensorEngine.Generated.Sphere
-import TensorEngine.Proofs.Sphere.Basic
 import TensorEngine.Proofs.Sphere.Transfer
-import TensorEngine.Proofs.Sphere.Tilt
 import TensorEngine.Proofs.Sphere.Arc
-import TensorEngine.Proofs.Sphere.Power
-import TensorEngine.Proofs.Sphere.Floor
-import TensorEngine.Proofs.Sphere.Gains
 import TensorEngine.Proofs.Sphere.Endpoints
 import TensorEngine.Proofs.Sphere.Centre
 
@@ -50,13 +45,42 @@ theorem sphere_change_scalar_holds : sphere_change_scalar := by
   · rw [norm_smul, norm_smul, hu, hv, Real.norm_of_nonneg hs', Real.norm_of_nonneg hp']
     linarith [hs.2, hp.2]
 
+theorem sphere_change_guarded_holds : sphere_change_guarded := by
+  intro E _ _ _ x y hx hy k hk guard m M s p L hm hs hp hL cap
+  obtain ⟨_, lo, hi⟩ := sphere_change_scalar_holds _ _ (dir_norm hx) (dir_norm hy) m M s p hm hs hp
+  obtain ⟨a, b⟩ := angles hx hy
+  have below := (mul_le_mul_of_nonneg_left a hm).trans lo
+  have above := cap.trans (mul_le_mul_of_nonneg_left (b k hk guard) hL)
+  exact ⟨pow_le_pow_left₀ (by
+    unfold transverse
+    positivity) below _,
+    le_min (pow_le_pow_left₀ (norm_nonneg _) hi _) (pow_le_pow_left₀ (norm_nonneg _) above _)⟩
+
+theorem sphere_change_projected_holds : sphere_change_projected := by
+  intro E _ _ _ H q hq x y hx hy
+  let P := H.orthogonalProjectionOnto
+  have eq : ‖lift H (radial q) y - lift H (radial q) x‖ =
+      ‖(q (dir (P y)))⁻¹ • dir (P y) - (q (dir (P x)))⁻¹ • dir (P x)‖ := by
+    change ‖radial q (P y) - radial q (P x)‖ = _
+    rw [hq.unit hy, hq.unit hx]
+  dsimp only
+  rw [eq]
+  refine ⟨chord (dir_norm hx) (dir_norm hy) _ _, fun m M L hm a b cap => ?_⟩
+  obtain ⟨_, lo, hi⟩ := sphere_change_scalar_holds _ _ (dir_norm hx) (dir_norm hy) m M _ _ hm a b
+  exact ⟨lo, le_min hi cap, (angles hx hy).2⟩
+
 theorem sphere_change_sharp_holds : sphere_change_sharp := by
   intro E _ _ _ A u v hu hv L a b diff speed
   exact sharp hu hv a b diff speed
 
+private lemma min_power {N : ℝ} (hN : 1 ≤ N) (a b : ℝ) :
+    min (N ^ a) (N ^ b) = N ^ min a b := by
+  have mono : Monotone (fun x : ℝ => N ^ x) := fun _ _ h => Real.rpow_le_rpow_of_exponent_le hN h
+  exact mono.map_min.symm
+
 theorem sphere_change_scaling_holds : sphere_change_scaling := by
   intro N α D hN
-  simp [Real.rpow_add hN]
+  simp only [one_mul, ← Real.rpow_add (zero_lt_one.trans_le hN), min_power hN]
 
 theorem sphere_backward_transfer_holds : sphere_backward_transfer := by
   intro E _ _ _ Y _ _ _ Ω F a ha hΩ h x hx ho hd
@@ -88,10 +112,11 @@ theorem sphere_backward_identity_holds : sphere_backward_identity := by
       (pow_le_pow_left₀ (norm_nonneg _) proj _) (sq_nonneg _))) (sq_nonneg _)
 
 theorem sphere_backward_lower_holds : sphere_backward_lower := by
-  intro E _ _ _ Y _ _ _ Ω F a ha hΩ h x hx ho hd n m hn hm g b ht c C hc gain δ _ share
+  intro E _ _ _ Y _ _ _ Ω F a ha hΩ h x hx ho hd n m hn hm g b ht c C hc gain δ _ share r
+  obtain ⟨eq, low, _⟩ :=
+    sphere_backward_identity_holds Ω F a ha hΩ h x hx ho hd n m hn hm g b ht c C hc gain
   rw [mul_assoc]
-  exact (mul_le_mul_of_nonneg_left share (sq_nonneg _)).trans
-    (sphere_backward_identity_holds Ω F a ha hΩ h x hx ho hd n m hn hm g b ht c C hc gain).2.1
+  exact ⟨(mul_le_mul_of_nonneg_left share (sq_nonneg _)).trans low, eq⟩
 
 theorem sphere_backward_scalar_holds : sphere_backward_scalar := by
   intro E _ _ _ q x w hs ray diff
@@ -123,14 +148,27 @@ theorem floored_statistic_identity_holds : floored_statistic_identity := by
   rw [eq] at e
   have f : floored q d ε x = ((1 - weight d ε (q x)) ^ d⁻¹ * ε ^ (-d⁻¹)) • x := by
     rw [floored, low he hs.le, eq']
-  refine ⟨e, f, ?_, ?_, h.1, h.2.1, l.1, l.2.1, h.2.2.1, l.2.2.1, h.2.2.2, l.2.2.2,
-    fun hi => ?_, fun lo => ?_, fun cross => ?_, fun u v hu hv hu' => ?_⟩
-  · rw [e, norm_smul, Real.norm_eq_abs, mul_pow, sq_abs]
+  have hi (b : ε ≤ q x ^ d) : (2 : ℝ) ^ (-d⁻¹) ≤ weight d ε (q x) ^ d⁻¹ := by
+    rw [← a]
+    simpa [decay, one_add_one_eq_two] using decay_mono hd (by positivity) ((div_le_one hp).mpr b)
+  have lo (b : q x ^ d ≤ ε) : (2 : ℝ) ^ (-d⁻¹) ≤ (1 - weight d ε (q x)) ^ d⁻¹ := by
+    rw [← eq']
+    simpa [decay, one_add_one_eq_two] using decay_mono hd (by positivity) ((div_le_one he).mpr b)
+  have eh := congrArg norm e
+  have el := congrArg norm f
+  rw [norm_smul, Real.norm_of_nonneg h.1.le] at eh
+  rw [norm_smul, Real.norm_of_nonneg (mul_nonneg l.1.le (by positivity)), mul_assoc] at el
+  refine ⟨e, f, ?_, ?_, ?_, ?_, h.1, h.2.1, l.1, l.2.1, h.2.2.1, l.2.2.1, h.2.2.2, l.2.2.2,
+    hi, lo, fun cross => ?_, fun u v hu hv hu' => ?_⟩
+  · rw [eh, mul_pow]
   · rw [f, norm_smul, Real.norm_eq_abs, mul_pow, sq_abs]
-  · rw [← a]
-    simpa [decay, one_add_one_eq_two] using decay_mono hd (by positivity) ((div_le_one hp).mpr hi)
-  · rw [← eq']
-    simpa [decay, one_add_one_eq_two] using decay_mono hd (by positivity) ((div_le_one he).mpr lo)
+  · rcases le_total ε (q x ^ d) with b | b
+    · rw [eh]
+      exact mul_le_mul (hi b) (min_le_left _ _) (by positivity) h.1.le
+    rw [el]
+    exact mul_le_mul (lo b) (min_le_right _ _) (by positivity) l.1.le
+  · exact le_min (eh.le.trans (mul_le_of_le_one_left (norm_nonneg _) h.2.1))
+      (el.le.trans (mul_le_of_le_one_left (by positivity) l.2.1))
   · rw [← a, ← eq', cross, div_self he.ne']
     norm_num [decay]
   · rw [← eq']
@@ -143,7 +181,7 @@ theorem floored_statistic_identity_holds : floored_statistic_identity := by
 
 theorem floored_statistic_scaling_holds : floored_statistic_scaling := by
   intro N α r ξ hN
-  simp [Real.rpow_add hN]
+  simp only [one_mul, ← Real.rpow_add (zero_lt_one.trans_le hN), min_power hN]
 
 theorem floored_statistic_zero_holds : floored_statistic_zero := by
   intro E _ _ _ q hq d ε hd he hc
@@ -153,6 +191,15 @@ theorem floored_statistic_dilation_holds : floored_statistic_dilation := by
   intro E _ _ _ q hq d ε hd he c hc x hx
   refine ⟨scaling hq hd he hc _, ?_, scaling_error hq hd he hc hx⟩
   rw [scaling hq hd (by positivity) hc, mul_div_cancel_left₀ _ (by positivity)]
+
+theorem floored_statistic_derivative_dilation_holds : floored_statistic_derivative_dilation := by
+  intro E _ _ _ q hq d ε hd he c hc x diff
+  have h := diff.hasFDerivAt.comp x ((hasFDerivAt_id (𝕜 := ℝ) x).fun_const_smul c)
+  have e := h.congr_of_eventuallyEq (f₁ := floored q d (ε / c ^ d))
+    (Filter.Eventually.of_forall fun z => (scaling hq hd he hc z).symm)
+  rw [e.fderiv]
+  ext v
+  simp [hc.ne']
 
 theorem floored_statistic_differential_holds : floored_statistic_differential := by
   intro E _ _ _ q hq d ε hd he x w hx diff
@@ -170,6 +217,14 @@ theorem floored_statistic_differential_holds : floored_statistic_differential :=
   · rw [ContinuousLinearMap.adjoint_inner_right, ray, real_inner_smul_left]
   · rw [back, (radial_diff hs diff).2.2]
     exact diff_errors hd he hs (dot_symm dot) g
+
+theorem floored_statistic_orthogonal_holds : floored_statistic_orthogonal := by
+  intro E _ _ _ q hq d ε hd he x w hx diff hw g
+  have back := ((floored_statistic_differential_holds q hq d ε hd he x w hx diff).2.2.2.2.2 g).1
+  have hp := norm_pos_iff.mpr hx
+  rw [back, norm_smul, Real.norm_eq_abs, mul_pow, sq_abs, hw, tilt, smul_smul, norm_cut, remove_sq]
+  field_simp
+  ring
 
 theorem floored_statistic_gains_holds : floored_statistic_gains := by
   intro E _ _ _ q hq d ε hd he x w hx diff
@@ -207,6 +262,13 @@ theorem centred_sphere_lift_holds : centred_sphere_lift := by
 theorem centred_sphere_identity_holds : centred_sphere_identity := by
   intro E _ _ _ H q hq x hx w diff
   exact centred H hq hx diff
+
+theorem centred_sphere_lower_holds : centred_sphere_lower := by
+  intro E _ _ _ H q hq x hx w diff g δ _ share
+  have low := ((centred H hq hx diff).2.2.2.2 g).2.2.2.2.1
+  apply (mul_le_mul_of_nonneg_left share (sq_nonneg _)).trans
+  rw [← mul_pow]
+  exact pow_le_pow_left₀ (mul_nonneg (inv_nonneg.mpr (hq.pos _ hx).le) (norm_nonneg _)) low _
 
 theorem centred_sphere_scaling_holds : centred_sphere_scaling := by
   intro N α γ ξ hN

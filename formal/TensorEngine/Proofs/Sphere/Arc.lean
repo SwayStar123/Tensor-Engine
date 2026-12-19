@@ -6,8 +6,7 @@ import Mathlib.Analysis.Calculus.Deriv.MeanValue
 noncomputable section
 namespace TensorEngine.Sphere
 open scoped RealInnerProductSpace
-variable {E Y : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
-    [NormedAddCommGroup Y] [InnerProductSpace ℝ Y]
+variable {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
 open Real
 
 private lemma arc_bound {a a' : ℝ → ℝ} {θ L K : ℝ} (ht : 0 < θ) (hl : 0 ≤ L) (hk : L < K)
@@ -22,14 +21,16 @@ private lemma arc_bound {a a' : ℝ → ℝ} {θ L K : ℝ} (ht : 0 < θ) (hl : 
   have df (t) : HasDerivAt f (f' t) t := by
     have h : (a t / K) ^ 2 < 1 := by linarith [b t, sq_nonneg (a' t / K)]
     exact (hasDerivAt_arcsin (x := a t / K)
-      (by intro he; rw [he] at h; norm_num at h)
-      (by intro he; rw [he] at h; norm_num at h)).comp t ((diff t).div_const K)
+      (by nlinarith)
+      (by nlinarith)).comp t ((diff t).div_const K)
   obtain ⟨t, _, he⟩ := exists_hasDerivAt_eq_slope f f' ht
     (fun t _ => (df t).continuousAt.continuousWithinAt) (fun t _ => df t)
   have pos := (sq_nonneg _).trans_lt (b t)
   have bound : |f' t| ≤ 1 := by
     apply abs_le_of_sq_le_sq _ zero_le_one
-    rw [show f' t = a' t / K / √(1 - (a t / K) ^ 2) by unfold f'; ring, div_pow,
+    rw [show f' t = a' t / K / √(1 - (a t / K) ^ 2) by
+      unfold f'
+      ring, div_pow,
       sq_sqrt pos.le, one_pow, div_le_one pos]
     exact (b t).le
   rw [he, sub_zero, abs_div, abs_of_pos ht, div_le_one ht] at bound
@@ -42,7 +43,9 @@ private lemma chord_slack {θ K a b : ℝ} (hp : 0 < K)
   let u := arcsin (a / K)
   let v := arcsin (b / K)
   have sine (z : ℝ) (hz : |z| ≤ K) : sin (arcsin (z / K)) = z / K := by
-    have he : |z / K| ≤ 1 := by rw [abs_div, abs_of_pos hp, div_le_one hp]; exact hz
+    have he : |z / K| ≤ 1 := by
+      rw [abs_div, abs_of_pos hp, div_le_one hp]
+      exact hz
     exact sin_arcsin (abs_le.mp he).1 (abs_le.mp he).2
   have hu : sin u = a / K := sine a ha
   have hv : sin v = b / K := sine b hb
@@ -55,8 +58,14 @@ private lemma chord_slack {θ K a b : ℝ} (hp : 0 < K)
   rw [hv] at e₂
   let X := K * cos u
   let Y := K * cos v
-  have cx : X ^ 2 + a ^ 2 = K ^ 2 := by unfold X; field_simp at e₁; linarith only [e₁]
-  have cy : Y ^ 2 + b ^ 2 = K ^ 2 := by unfold Y; field_simp at e₂; linarith only [e₂]
+  have cx : X ^ 2 + a ^ 2 = K ^ 2 := by
+    unfold X
+    field_simp at e₁
+    linarith only [e₁]
+  have cy : Y ^ 2 + b ^ 2 = K ^ 2 := by
+    unfold Y
+    field_simp at e₂
+    linarith only [e₂]
   have hab : 0 ≤ K ^ 2 - a * b := by nlinarith [sq_nonneg (a - b)]
   have hc : K ^ 2 * cos θ ≤ X * Y + a * b := by
     unfold X Y
@@ -78,7 +87,9 @@ theorem sharp {A : E → ℝ} {u v : E} (hu : ‖u‖ = 1) (hv : ‖v‖ = 1) {L
   have hD := norm_pos_iff.mpr (sub_ne_zero.mpr eq)
   have cs : |⟪v, u⟫| ≤ 1 := by simpa [hv, hu] using abs_real_inner_le_norm v u
   obtain ⟨lo, hi⟩ := abs_le.mp cs
-  have D : ‖v - u‖ ^ 2 = 2 - 2 * ⟪v, u⟫ := by rw [norm_sub_sq_real, hv, hu]; ring
+  have D : ‖v - u‖ ^ 2 = 2 - 2 * ⟪v, u⟫ := by
+    rw [norm_sub_sq_real, hv, hu]
+    ring
   rcases lo.eq_or_lt with he | lt
   · have h : ‖v - u‖ = 2 := by nlinarith
     rw [h]
@@ -89,7 +100,10 @@ theorem sharp {A : E → ℝ} {u v : E} (hu : ‖u‖ = 1) (hv : ‖v‖ = 1) {L
   let θ := arccos ⟪v, u⟫
   have ht : 0 < θ := arccos_pos.mpr gt
   have hcos : cos θ = ⟪v, u⟫ := cos_arccos lo hi
-  have hs : 0 < sin θ := by rw [show θ = _ from rfl, sin_arccos]; exact sqrt_pos.mpr (by nlinarith)
+  have hs : 0 < sin θ := by
+    unfold θ
+    rw [sin_arccos]
+    exact sqrt_pos.mpr (by nlinarith)
   let z := (sin θ)⁻¹ • (v - cos θ • u)
   have hz : ‖z‖ = 1 := by
     have e : ‖v - cos θ • u‖ = sin θ := by
@@ -97,7 +111,8 @@ theorem sharp {A : E → ℝ} {u v : E} (hu : ‖u‖ = 1) (hv : ‖v‖ = 1) {L
       rw [norm_sub_sq_real, norm_smul, Real.norm_eq_abs, hu, hv, mul_one, sq_abs,
         real_inner_smul_right, ← hcos]
       linarith only [cos_sq_add_sin_sq θ]
-    rw [show z = _ from rfl, norm_smul, e, Real.norm_of_nonneg (by positivity), inv_mul_cancel₀ hs.ne']
+    unfold z
+    rw [norm_smul, e, Real.norm_of_nonneg (by positivity), inv_mul_cancel₀ hs.ne']
   have huZ : ⟪u, z⟫ = 0 := by
     unfold z
     rw [real_inner_smul_right, inner_sub_right, real_inner_smul_right, real_inner_self_eq_norm_sq,

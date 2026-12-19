@@ -9,8 +9,8 @@ namespace TensorEngine
 /-- Finite-dimensional real inner-product spaces (RMS for arrays). On a nonzero cone, for fixed a > 0, degree zero iff F(x) = a Φ(U), U = x/‖x‖, Φ = F/a. At a tested direction with 0 < b ≤ ‖Φ(U)‖ ≤ B, MS(F(x)) = a²‖Φ(U)‖² lies in [(ab)²,(aB)²].
     Used by: degree-zero transfer (not yet read by rules). -/
 def sphere_value_identity : Prop :=
-  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
-    {Y : Type} [NormedAddCommGroup Y] [InnerProductSpace ℝ Y] [FiniteDimensional ℝ Y]
+  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [hd_rms_space : FiniteDimensional ℝ E]
+    {Y : Type} [NormedAddCommGroup Y] [InnerProductSpace ℝ Y] [hd_rms_space : FiniteDimensional ℝ Y]
     (Ω : Set E) (F : E → Y) (a : ℝ) (hd_norm_scale : 0 < a) (hp_sphere_domain : Cone Ω)
     (hp_sphere_domain : Invariant Ω F) (x : E) (hp_sphere_domain : x ∈ Ω)
     (b B : ℝ) (hp_sphere_profile_bounds : 0 < b)
@@ -24,16 +24,16 @@ def sphere_value_scaling : Prop :=
 
 /-- Consequence `representation` of `sphere_value_identity`, read by the rules. -/
 def sphere_value_representation : Prop :=
-  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
-    {Y : Type} [NormedAddCommGroup Y] [InnerProductSpace ℝ Y] [FiniteDimensional ℝ Y]
+  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [hd_rms_space : FiniteDimensional ℝ E]
+    {Y : Type} [NormedAddCommGroup Y] [InnerProductSpace ℝ Y] [hd_rms_space : FiniteDimensional ℝ Y]
     (Ω : Set E) (F : E → Y) (a : ℝ) (hd_norm_scale : 0 < a) (hp_sphere_domain : Cone Ω),
     Invariant Ω F ↔ ∀ x ∈ Ω, F x = a • profile a F (dir x)
 
-/-- Finite-dimensional real inner-product spaces (RMS for arrays). For two tested rays of a degree-zero map on a nonzero cone, Φ = F/a, a > 0, D the unit chord, ‖Φ‖ ≤ B and profile chord bound J give ‖ΔF‖ ≤ a min(2B, JD) and its square. With α = 1 + ⟪x,y-x⟫/‖x‖² and t = ‖y-αx‖/‖x‖, t/(‖y‖/‖x‖) ≤ D; D ≤ t/k only under α ≥ k > 0. A lower chord j gives ajD. For radii in [m,M], m ≥ 0, the exact squared change is the squared radius difference plus the product times D², hence ≥ m²D². A differentiable scalar profile A on units has chord bound L for A(u)u if endpoint |A| and every unit tangent speed are ≤ L.
+/-- Finite-dimensional real inner-product spaces (RMS for arrays). For two tested rays of a degree-zero map on a nonzero cone, Φ = F/a, a > 0, D the unit chord, ‖Φ‖ ≤ B and profile chord bound J give ‖ΔF‖ ≤ a min(2B, JD) and its square. With α = 1 + ⟪x,y-x⟫/‖x‖² and t = ‖y-αx‖/‖x‖, t/(‖y‖/‖x‖) ≤ D; if α ≥ k > 0 then D ≤ t/k. A lower chord j gives ajD. For radii in [m,M], m ≥ 0, the exact squared change is the squared radius difference plus the product times D², hence ≥ m²D². A differentiable scalar profile A on units has chord bound L for A(u)u if endpoint |A| and every unit tangent speed are ≤ L. The scalar sandwich and guard also apply on nonzero projected endpoints in the inherited metric.
     Used by: degree-zero transfer (not yet read by rules). -/
 def sphere_change_identity : Prop :=
-  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
-    {Y : Type} [NormedAddCommGroup Y] [InnerProductSpace ℝ Y] [FiniteDimensional ℝ Y]
+  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [hd_rms_space : FiniteDimensional ℝ E]
+    {Y : Type} [NormedAddCommGroup Y] [InnerProductSpace ℝ Y] [hd_rms_space : FiniteDimensional ℝ Y]
     (Ω : Set E) (F : E → Y) (a : ℝ) (hd_norm_scale : 0 < a) (hp_sphere_domain : Cone Ω)
     (hp_sphere_domain : Invariant Ω F) (x : E) (hp_sphere_domain : x ∈ Ω)
     (y : E) (hp_sphere_domain : y ∈ Ω)
@@ -44,27 +44,59 @@ def sphere_change_identity : Prop :=
     ‖F y - F x‖ ≤ a * min (2 * B) (J * D) ∧
     ‖F y - F x‖ ^ 2 ≤ a ^ 2 * min (4 * B ^ 2) (J ^ 2 * D ^ 2) ∧
     transverse x y / (‖y‖ / ‖x‖) ≤ D ∧
-    ∀ k : ℝ, ∀ (hd_positive_scale_base : 0 < k) (hp_sphere_domain : k ≤ axial x y),
+    ∀ k : ℝ, ∀ (hd_axial_guard : 0 < k) (hd_axial_guard : k ≤ axial x y),
       D ≤ transverse x y / k ∧ ‖F y - F x‖ ≤ a * min (2 * B) (J * (transverse x y / k))
 
 /-- Exponent reading of `sphere_change_identity` (coefficients generated from the engine). -/
 def sphere_change_scaling : Prop :=
-  ∀ (N α D : ℝ), 0 < N →
-    (N ^ α) ^ 2 = (N ^ ((1 : ℝ) * α)) ^ 2 ∧
-    (N ^ α * N ^ D) ^ 2 = (N ^ ((1 : ℝ) * α + (1 : ℝ) * D)) ^ 2
+  ∀ (N α D : ℝ), 1 ≤ N →
+    min (N ^ α) (N ^ α * N ^ D) = N ^ min ((1 : ℝ) * α) ((1 : ℝ) * α + (1 : ℝ) * D)
 
 /-- Consequence `scalar` of `sphere_change_identity`, read by the rules. -/
 def sphere_change_scalar : Prop :=
-  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
+  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [hd_rms_space : FiniteDimensional ℝ E]
     (u v : E) (hp_sphere_domain : ‖u‖ = 1) (hp_sphere_domain : ‖v‖ = 1)
     (m M s p : ℝ) (hp_sphere_profile_bounds : 0 ≤ m)
     (hp_sphere_profile_bounds : m ≤ s ∧ s ≤ M) (hp_sphere_profile_bounds : m ≤ p ∧ p ≤ M),
     ‖p • v - s • u‖ ^ 2 = (p - s) ^ 2 + p * s * ‖v - u‖ ^ 2 ∧
     m * ‖v - u‖ ≤ ‖p • v - s • u‖ ∧ ‖p • v - s • u‖ ≤ 2 * M
 
+/-- Consequence `guarded` of `sphere_change_identity`, read by the rules. -/
+def sphere_change_guarded : Prop :=
+  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [hd_rms_space : FiniteDimensional ℝ E]
+    (x y : E) (hp_sphere_domain : x ≠ 0) (hp_sphere_domain : y ≠ 0)
+    (k : ℝ) (hd_axial_guard : 0 < k) (hd_axial_guard : k ≤ axial x y)
+    (m M s p L : ℝ) (hp_sphere_profile_bounds : 0 ≤ m)
+    (hp_sphere_profile_bounds : m ≤ s ∧ s ≤ M) (hp_sphere_profile_bounds : m ≤ p ∧ p ≤ M)
+    (hp_sphere_chord : 0 ≤ L)
+    (hp_sphere_chord : ‖p • dir y - s • dir x‖ ≤ L * ‖dir y - dir x‖),
+    (m * (transverse x y / (‖y‖ / ‖x‖))) ^ 2 ≤ ‖p • dir y - s • dir x‖ ^ 2 ∧
+    ‖p • dir y - s • dir x‖ ^ 2 ≤ min ((2 * M) ^ 2) ((L * (transverse x y / k)) ^ 2)
+
+/-- Consequence `projected` of `sphere_change_identity`, read by the rules. -/
+def sphere_change_projected : Prop :=
+  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [hd_rms_space : FiniteDimensional ℝ E]
+    (hd_projection : Submodule ℝ E) (hd_restricted_map : hd_projection → ℝ)
+    (hp_sphere_domain : Gauge hd_restricted_map) (x y : E)
+    (hp_sphere_domain : hd_projection.orthogonalProjectionOnto x ≠ 0)
+    (hp_sphere_domain : hd_projection.orthogonalProjectionOnto y ≠ 0),
+    let P := hd_projection.orthogonalProjectionOnto
+    let q := hd_restricted_map
+    let u := dir (P x)
+    let v := dir (P y)
+    let Z := lift hd_projection (radial q) y - lift hd_projection (radial q) x
+    ‖Z‖ ^ 2 = ((q v)⁻¹ - (q u)⁻¹) ^ 2 + (q v)⁻¹ * (q u)⁻¹ * ‖v - u‖ ^ 2 ∧
+    ∀ (m M L : ℝ) (hp_sphere_profile_bounds : 0 ≤ m)
+      (hp_sphere_profile_bounds : m ≤ (q u)⁻¹ ∧ (q u)⁻¹ ≤ M)
+      (hp_sphere_profile_bounds : m ≤ (q v)⁻¹ ∧ (q v)⁻¹ ≤ M)
+      (hp_sphere_chord : ‖(q v)⁻¹ • v - (q u)⁻¹ • u‖ ≤ L * ‖v - u‖),
+      m * ‖v - u‖ ≤ ‖Z‖ ∧ ‖Z‖ ≤ min (2 * M) (L * ‖v - u‖) ∧
+      ∀ (k : ℝ) (hd_axial_guard : 0 < k) (hd_axial_guard : k ≤ axial (P x) (P y)),
+        ‖v - u‖ ≤ transverse (P x) (P y) / k
+
 /-- Consequence `sharp` of `sphere_change_identity`, read by the rules. -/
 def sphere_change_sharp : Prop :=
-  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
+  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [hd_rms_space : FiniteDimensional ℝ E]
     (A : E → ℝ) (u v : E) (hp_sphere_domain : ‖u‖ = 1) (hp_sphere_domain : ‖v‖ = 1)
     (L : ℝ) (hp_sphere_profile_bounds : |A u| ≤ L) (hp_sphere_profile_bounds : |A v| ≤ L)
     (hp_sphere_domain : ∀ y, ‖y‖ = 1 → DifferentiableAt ℝ A y)
@@ -74,8 +106,8 @@ def sphere_change_sharp : Prop :=
 
 /-- A lower bound of `sphere_change_identity`'s change, on the premises sphere separation. -/
 def sphere_change_lower : Prop :=
-  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
-    {Y : Type} [NormedAddCommGroup Y] [InnerProductSpace ℝ Y] [FiniteDimensional ℝ Y]
+  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [hd_rms_space : FiniteDimensional ℝ E]
+    {Y : Type} [NormedAddCommGroup Y] [InnerProductSpace ℝ Y] [hd_rms_space : FiniteDimensional ℝ Y]
     (Ω : Set E) (F : E → Y) (a : ℝ) (hd_norm_scale : 0 < a) (hp_sphere_domain : Cone Ω)
     (hp_sphere_domain : Invariant Ω F) (x : E) (hp_sphere_domain : x ∈ Ω)
     (y : E) (hp_sphere_domain : y ∈ Ω)
@@ -83,17 +115,17 @@ def sphere_change_lower : Prop :=
     (hp_sphere_separation : j * ‖dir y - dir x‖ ≤ ‖profile a F (dir y) - profile a F (dir x)‖),
     a * (j * ‖dir y - dir x‖) ≤ ‖F y - F x‖
 
-/-- Finite-dimensional real inner-product spaces (RMS for arrays). Degree zero on an open nonzero cone, Φ = F/a differentiable at U = x/‖x‖, a > 0. With T its restriction to U-perp and i inclusion, DF = (a/‖x‖)Ti*, DF* = (a/‖x‖)iT*, orthogonal to x. Adjoint MS is (a/‖x‖)² times the sum of squared left singular coordinates weighted by squared singular values. Coordinate transpose b for RMS divisors n,m is (m/n)DF*g. With positive singular values in [c,C] and λ = ma/n, ‖b‖² is between (λc/‖x‖)² and (λC/‖x‖)² times the squared projection onto im T. Upper uses contraction; lower against all g requires surviving squared share δ. For x/q(x), positive degree-one gauge differentiable at x with log gradient w, ⟪w,x⟫ = 1; q times the derivative is I−xw*, transpose I−wx*, with gains between 1 and ‖x‖‖w‖ on w-perp for the transpose.
+/-- Finite-dimensional real inner-product spaces (RMS for arrays). Degree zero on an open nonzero cone, Φ = F/a differentiable at U = x/‖x‖, a > 0. With T = DΦ(U) restricted to U-perp and i inclusion, DF = (a/‖x‖)Ti*, DF* = (a/‖x‖)iT*, orthogonal to x. Adjoint MS is (a/‖x‖)² times the sum of squared left singular coordinates weighted by squared singular values. Coordinate transpose b for RMS divisors n,m is (m/n)DF*g. With positive singular values in [c,C] and λ = ma/n, ‖b‖² is between (λc/‖x‖)² and (λC/‖x‖)² times the squared projection onto im T. Upper uses contraction; lower against all g requires surviving squared share δ. For x/q(x), positive degree-one gauge differentiable at x with log gradient w, ⟪w,x⟫ = 1; q times the derivative is I−xw*, transpose I−wx*, with gains between 1 and ‖x‖‖w‖ on w-perp for the transpose.
     Used by: degree-zero transfer (not yet read by rules). -/
 def sphere_backward_identity : Prop :=
-  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
-    {Y : Type} [NormedAddCommGroup Y] [InnerProductSpace ℝ Y] [FiniteDimensional ℝ Y]
+  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [hd_rms_space : FiniteDimensional ℝ E]
+    {Y : Type} [NormedAddCommGroup Y] [InnerProductSpace ℝ Y] [hd_rms_space : FiniteDimensional ℝ Y]
     (Ω : Set E) (F : E → Y) (a : ℝ) (hd_norm_scale : 0 < a) (hp_sphere_domain : Cone Ω)
     (hp_sphere_domain : Invariant Ω F) (x : E) (hp_sphere_domain : x ∈ Ω)
     (hp_sphere_domain : IsOpen Ω)
     (hp_sphere_domain : DifferentiableAt ℝ (profile a F) (dir x))
     (n m : ℕ) (hr_at_least_one_term : 0 < n) (hr_at_least_one_term : 0 < m)
-    (g : Y) (b : E) (hp_sphere_domain : TransposeAt (fderiv ℝ F x) n m g b)
+    (g : Y) (b : E) (hd_coordinate_transpose : TransposeAt (fderiv ℝ F x) n m g b)
     (c C : ℝ) (hp_tangential_gains : 0 < c ∧ c ≤ C)
     (hp_tangential_gains : Gains (restricted (profile a F) (dir x)) c C),
     let T := restricted (profile a F) (dir x)
@@ -111,8 +143,8 @@ def sphere_backward_scaling : Prop :=
 
 /-- Consequence `transfer` of `sphere_backward_identity`, read by the rules. -/
 def sphere_backward_transfer : Prop :=
-  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
-    {Y : Type} [NormedAddCommGroup Y] [InnerProductSpace ℝ Y] [FiniteDimensional ℝ Y]
+  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [hd_rms_space : FiniteDimensional ℝ E]
+    {Y : Type} [NormedAddCommGroup Y] [InnerProductSpace ℝ Y] [hd_rms_space : FiniteDimensional ℝ Y]
     (Ω : Set E) (F : E → Y) (a : ℝ) (hd_norm_scale : 0 < a) (hp_sphere_domain : Cone Ω)
     (hp_sphere_domain : Invariant Ω F) (x : E) (hp_sphere_domain : x ∈ Ω)
     (hp_sphere_domain : IsOpen Ω)
@@ -124,8 +156,8 @@ def sphere_backward_transfer : Prop :=
 
 /-- Consequence `spectral` of `sphere_backward_identity`, read by the rules. -/
 def sphere_backward_spectral : Prop :=
-  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
-    {Y : Type} [NormedAddCommGroup Y] [InnerProductSpace ℝ Y] [FiniteDimensional ℝ Y]
+  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [hd_rms_space : FiniteDimensional ℝ E]
+    {Y : Type} [NormedAddCommGroup Y] [InnerProductSpace ℝ Y] [hd_rms_space : FiniteDimensional ℝ Y]
     (Ω : Set E) (F : E → Y) (a : ℝ) (hd_norm_scale : 0 < a) (hp_sphere_domain : Cone Ω)
     (hp_sphere_domain : Invariant Ω F) (x : E) (hp_sphere_domain : x ∈ Ω)
     (hp_sphere_domain : IsOpen Ω)
@@ -137,10 +169,11 @@ def sphere_backward_spectral : Prop :=
 
 /-- Consequence `scalar` of `sphere_backward_identity`, read by the rules. -/
 def sphere_backward_scalar : Prop :=
-  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
-    (q : E → ℝ) (x w : E) (hp_sphere_domain : 0 < q x)
+  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [hd_rms_space : FiniteDimensional ℝ E]
+    (q : E → ℝ) (x hd_log_gradient : E) (hp_sphere_domain : 0 < q x)
     (hp_sphere_domain : ∀ c : ℝ, 0 < c → q (c • x) = c * q x)
-    (hp_sphere_domain : HasFDerivAt q (q x • innerSL ℝ w) x),
+    (hp_sphere_domain : HasFDerivAt q (q x • innerSL ℝ hd_log_gradient) x),
+    let w := hd_log_gradient
     ⟪w, x⟫ = 1 ∧ DifferentiableAt ℝ (radial q) x ∧
     (∀ v, fderiv ℝ (radial q) x v = (q x)⁻¹ • tilt 1 x w v) ∧
     (∀ g, (fderiv ℝ (radial q) x).adjoint g = (q x)⁻¹ • tilt 1 w x g) ∧
@@ -148,24 +181,26 @@ def sphere_backward_scalar : Prop :=
 
 /-- A lower bound of `sphere_backward_identity`'s change, on the premises surviving share. -/
 def sphere_backward_lower : Prop :=
-  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
-    {Y : Type} [NormedAddCommGroup Y] [InnerProductSpace ℝ Y] [FiniteDimensional ℝ Y]
+  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [hd_rms_space : FiniteDimensional ℝ E]
+    {Y : Type} [NormedAddCommGroup Y] [InnerProductSpace ℝ Y] [hd_rms_space : FiniteDimensional ℝ Y]
     (Ω : Set E) (F : E → Y) (a : ℝ) (hd_norm_scale : 0 < a) (hp_sphere_domain : Cone Ω)
     (hp_sphere_domain : Invariant Ω F) (x : E) (hp_sphere_domain : x ∈ Ω)
     (hp_sphere_domain : IsOpen Ω)
     (hp_sphere_domain : DifferentiableAt ℝ (profile a F) (dir x))
     (n m : ℕ) (hr_at_least_one_term : 0 < n) (hr_at_least_one_term : 0 < m)
-    (g : Y) (b : E) (hp_sphere_domain : TransposeAt (fderiv ℝ F x) n m g b)
+    (g : Y) (b : E) (hd_coordinate_transpose : TransposeAt (fderiv ℝ F x) n m g b)
     (c C : ℝ) (hp_tangential_gains : 0 < c ∧ c ≤ C)
     (hp_tangential_gains : Gains (restricted (profile a F) (dir x)) c C)
     (δ : ℝ) (hp_surviving_share : 0 < δ ∧ δ ≤ 1)
     (hp_surviving_share : δ * ‖g‖ ^ 2 ≤ ‖projected (restricted (profile a F) (dir x)) g‖ ^ 2),
-    ((m : ℝ) / n * (a / ‖x‖) * c) ^ 2 * δ * ‖g‖ ^ 2 ≤ ‖b‖ ^ 2
+    let r := (m : ℝ) / n * (a / ‖x‖)
+    (r * c) ^ 2 * δ * ‖g‖ ^ 2 ≤ ‖b‖ ^ 2 ∧
+    b = ((m : ℝ) / n) • (fderiv ℝ F x).adjoint g
 
-/-- Finite-dimensional real inner-product spaces (RMS for arrays). Positive degree-one gauge q (zero at zero), S = q^d, d,ε > 0. For x ≠ 0, t = S/(S+ε), h = t^(1/d), ℓ = (1−t)^(1/d), f = x/q, R = ε^(−1/d), Z = (S+ε)^(−1/d)x = hf = ℓRx, including both MS identities. 1−h and 1−ℓ are bounded by min(1,z/d) for z = ε/S and S/ε respectively; squared-factor errors use 2z/d. The high (S ≥ ε) and low (S ≤ ε) reference norms are attained within 2^(−1/d), including equality at crossover. The derivative at zero is RI for q continuous there. Off zero with log gradient w it is r(I−txw*), r = (S+ε)^(−1/d), radial multiplier 1−t. The facts give scaling, projected and singular backward bounds, matched high/low derivative errors and, with gauge Lipschitz G and ‖f‖ ≤ M, ordered endpoint change bounds through crossover. Angular bounds additionally test the two directions.
+/-- Finite-dimensional real inner-product spaces (RMS for arrays). Positive degree-one gauge q (zero at zero), S = q^d, d,ε > 0. For x ≠ 0, t = S/(S+ε), h = t^(1/d), ℓ = (1−t)^(1/d), f = x/q, R = ε^(−1/d), Z = (S+ε)^(−1/d)x = hf = ℓRx, including both MS identities. 1−h and 1−ℓ are bounded by min(1,z/d) for z = ε/S and S/ε respectively; squared-factor errors use 2z/d. The minimum of the high reference ‖f‖ and low R‖x‖ (rate R) is attained within 2^(−1/d), exact factor at crossover. The derivative at zero is RI for q continuous there. Off zero with log gradient w it is r(I−txw*), r = (S+ε)^(−1/d), radial multiplier 1−t. The facts give scaling, projected and singular backward bounds (with the one-dimensional exception), matched high/low derivative errors and, with gauge Lipschitz G and ‖f‖ ≤ M, ordered endpoint change bounds through crossover. Angular bounds additionally test the two directions.
     Used by: degree-zero transfer (not yet read by rules). -/
 def floored_statistic_identity : Prop :=
-  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
+  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [hd_rms_space : FiniteDimensional ℝ E]
     (q : E → ℝ) (hp_power_floor : Gauge q) (d ε : ℝ)
     (hp_power_floor : 0 < d) (hp_power_floor : 0 < ε)
     (x : E) (hp_power_floor : x ≠ 0),
@@ -177,6 +212,8 @@ def floored_statistic_identity : Prop :=
     let Z := floored q d ε x
     Z = h • radial q x ∧ Z = (l * R) • x ∧
     ‖Z‖ ^ 2 = h ^ 2 * ‖radial q x‖ ^ 2 ∧ ‖Z‖ ^ 2 = (l * R) ^ 2 * ‖x‖ ^ 2 ∧
+    (2 : ℝ) ^ (-d⁻¹) * min ‖radial q x‖ (R * ‖x‖) ≤ ‖Z‖ ∧
+    ‖Z‖ ≤ min ‖radial q x‖ (R * ‖x‖) ∧
     0 < h ∧ h ≤ 1 ∧ 0 < l ∧ l ≤ 1 ∧
     1 - h ≤ min 1 (ε / S / d) ∧ 1 - l ≤ min 1 (S / ε / d) ∧
     1 - h ^ 2 ≤ min 1 (2 * (ε / S) / d) ∧ 1 - l ^ 2 ≤ min 1 (2 * (S / ε) / d) ∧
@@ -189,13 +226,12 @@ def floored_statistic_identity : Prop :=
 
 /-- Exponent reading of `floored_statistic_identity` (coefficients generated from the engine). -/
 def floored_statistic_scaling : Prop :=
-  ∀ (N α r ξ : ℝ), 0 < N →
-    (N ^ α) ^ 2 = (N ^ ((1 : ℝ) * α)) ^ 2 ∧
-    (N ^ r * N ^ ξ) ^ 2 = (N ^ ((1 : ℝ) * r + (1 : ℝ) * ξ)) ^ 2
+  ∀ (N α r ξ : ℝ), 1 ≤ N →
+    min (N ^ α) (N ^ r * N ^ ξ) = N ^ min ((1 : ℝ) * α) ((1 : ℝ) * r + (1 : ℝ) * ξ)
 
 /-- Consequence `zero` of `floored_statistic_identity`, read by the rules. -/
 def floored_statistic_zero : Prop :=
-  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
+  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [hd_rms_space : FiniteDimensional ℝ E]
     (q : E → ℝ) (hp_power_floor : Gauge q) (d ε : ℝ)
     (hp_power_floor : 0 < d) (hp_power_floor : 0 < ε)
     (hp_power_floor : ContinuousAt q 0),
@@ -203,7 +239,7 @@ def floored_statistic_zero : Prop :=
 
 /-- Consequence `dilation` of `floored_statistic_identity`, read by the rules. -/
 def floored_statistic_dilation : Prop :=
-  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
+  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [hd_rms_space : FiniteDimensional ℝ E]
     (q : E → ℝ) (hp_power_floor : Gauge q) (d ε : ℝ)
     (hp_power_floor : 0 < d) (hp_power_floor : 0 < ε)
     (c : ℝ) (hd_positive_rescaling : 0 < c) (x : E) (hp_power_floor : x ≠ 0),
@@ -212,9 +248,18 @@ def floored_statistic_dilation : Prop :=
     ‖floored q d ε (c • x) - floored q d ε x‖ ≤
       ε / (q x ^ d) / d * |c ^ (-d) - 1| * ‖radial q x‖
 
+/-- Consequence `derivative_dilation` of `floored_statistic_identity`, read by the rules. -/
+def floored_statistic_derivative_dilation : Prop :=
+  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [hd_rms_space : FiniteDimensional ℝ E]
+    (q : E → ℝ) (hp_power_floor : Gauge q) (d ε : ℝ)
+    (hp_power_floor : 0 < d) (hp_power_floor : 0 < ε)
+    (c : ℝ) (hd_positive_rescaling : 0 < c) (x : E)
+    (hp_power_floor : DifferentiableAt ℝ (floored q d ε) (c • x)),
+    fderiv ℝ (floored q d ε) (c • x) = c⁻¹ • fderiv ℝ (floored q d (ε / c ^ d)) x
+
 /-- Consequence `differential` of `floored_statistic_identity`, read by the rules. -/
 def floored_statistic_differential : Prop :=
-  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
+  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [hd_rms_space : FiniteDimensional ℝ E]
     (q : E → ℝ) (hp_power_floor : Gauge q) (d ε : ℝ)
     (hp_power_floor : 0 < d) (hp_power_floor : 0 < ε)
     (x w : E) (hp_power_floor : x ≠ 0) (hp_power_floor : HasFDerivAt q (q x • innerSL ℝ w) x),
@@ -232,7 +277,7 @@ def floored_statistic_differential : Prop :=
 
 /-- Consequence `gains` of `floored_statistic_identity`, read by the rules. -/
 def floored_statistic_gains : Prop :=
-  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
+  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [hd_rms_space : FiniteDimensional ℝ E]
     (q : E → ℝ) (hp_power_floor : Gauge q) (d ε : ℝ)
     (hp_power_floor : 0 < d) (hp_power_floor : 0 < ε)
     (x w : E) (hp_power_floor : x ≠ 0) (hp_power_floor : HasFDerivAt q (q x • innerSL ℝ w) x),
@@ -253,9 +298,20 @@ def floored_statistic_gains : Prop :=
       ε ^ (-d⁻¹) / (K * (1 + b) ^ (1 + d⁻¹)) * ‖g‖ ≤ ‖A.adjoint g‖ ∧
       ‖A.adjoint g‖ ≤ ε ^ (-d⁻¹) * K * ‖g‖
 
+/-- Consequence `orthogonal` of `floored_statistic_identity`, read by the rules. -/
+def floored_statistic_orthogonal : Prop :=
+  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [hd_rms_space : FiniteDimensional ℝ E]
+    (q : E → ℝ) (hp_power_floor : Gauge q) (d ε : ℝ)
+    (hp_power_floor : 0 < d) (hp_power_floor : 0 < ε)
+    (x w : E) (hp_power_floor : x ≠ 0) (hp_power_floor : HasFDerivAt q (q x • innerSL ℝ w) x)
+    (hp_power_floor : w = (‖x‖ ^ 2)⁻¹ • x) (g : E),
+    let t := weight d ε (q x)
+    ‖(fderiv ℝ (floored q d ε) x).adjoint g‖ ^ 2 = rate d ε (q x) ^ 2 *
+      (‖remove x g‖ ^ 2 + (1 - t) ^ 2 * (⟪x, g⟫ ^ 2 / ‖x‖ ^ 2))
+
 /-- Consequence `endpoints` of `floored_statistic_identity`, read by the rules. -/
 def floored_statistic_endpoints : Prop :=
-  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
+  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [hd_rms_space : FiniteDimensional ℝ E]
     (q : E → ℝ) (hp_power_floor : Gauge q) (d ε : ℝ)
     (hp_power_floor : 0 < d) (hp_power_floor : 0 < ε)
     (x y : E) (M G : ℝ) (hp_power_floor : ∀ z, ‖radial q z‖ ≤ M)
@@ -278,7 +334,7 @@ def floored_statistic_endpoints : Prop :=
 
 /-- Consequence `angular` of `floored_statistic_identity`, read by the rules. -/
 def floored_statistic_angular : Prop :=
-  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
+  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [hd_rms_space : FiniteDimensional ℝ E]
     (q : E → ℝ) (hp_power_floor : Gauge q) (d ε : ℝ)
     (hp_power_floor : 0 < d) (hp_power_floor : 0 < ε)
     (x y : E) (M G : ℝ) (hp_power_floor : ∀ z, ‖radial q z‖ ≤ M)
@@ -305,14 +361,19 @@ def floored_statistic_angular : Prop :=
     u / d * ‖F‖ + M * (u * max 1 d⁻¹ * ((p - s) / p)) ≤
       u / d * (L * D) + M * (u * max 1 d⁻¹ * (G * ‖y - x‖ / p))
 
-/-- Finite-dimensional real inner-product spaces (RMS for arrays). Orthogonally project onto H (for centring, constants-perp), retaining the original metric. For z = Px ≠ 0, positive degree-one gauge q differentiable there with log gradient w in H, r = 1/q(z), the derivative of z/q(z) maps v to r(I−zw*)Pv. Transpose maps g to r(I−wz*)Pg in H perpendicular to z and x. Kernels require Pv parallel to z and Pg parallel to w respectively. Transpose RMS is between r‖remove w (Pg)‖ and r‖w‖‖z‖‖Pg‖, zero in dimension ≤ 1 of H. The scale reading uses a = ‖z‖/q(z) and bounded obliqueness. Any differentiable map on H, including the floor, lifts with projection on both passes.
+/-- Finite-dimensional real inner-product spaces (RMS for arrays). Orthogonally project onto H (for centring, constants-perp), retaining the original metric. For z = Px ≠ 0, positive degree-one gauge q differentiable there with log gradient w in H, r = 1/q(z), the derivative of z/q(z) maps v to r(I−zw*)Pv. Transpose maps g to r(I−wz*)Pg in H perpendicular to z and x. Kernels require Pv parallel to z and Pg parallel to w respectively. Transpose RMS is between r‖remove w (Pg)‖ and r‖w‖‖z‖‖Pg‖, zero in dimension ≤ 1 of H. The scale reading uses a = ‖z‖/q(z) and bounded obliqueness; surviving squared share δ gives δr²‖g‖² below. Any differentiable map on H, including the floor, lifts with projection on both passes. Projected changes are covered by sphere_change.
     Used by: degree-zero transfer (not yet read by rules). -/
 def centred_sphere_identity : Prop :=
-  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
-    (H : Submodule ℝ E) (q : H → ℝ) (hp_sphere_domain : Gauge q)
-    (x : E) (hp_sphere_domain : H.orthogonalProjectionOnto x ≠ 0) (w : H)
-    (hp_sphere_domain : HasFDerivAt q (q (H.orthogonalProjectionOnto x) • innerSL ℝ w)
-      (H.orthogonalProjectionOnto x)),
+  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [hd_rms_space : FiniteDimensional ℝ E]
+    (hd_projection : Submodule ℝ E) (hd_restricted_map : hd_projection → ℝ)
+    (hp_sphere_domain : Gauge hd_restricted_map)
+    (x : E) (hp_sphere_domain : hd_projection.orthogonalProjectionOnto x ≠ 0) (hd_log_gradient : hd_projection)
+    (hp_sphere_domain : HasFDerivAt hd_restricted_map
+      (hd_restricted_map (hd_projection.orthogonalProjectionOnto x) • innerSL ℝ hd_log_gradient)
+      (hd_projection.orthogonalProjectionOnto x)),
+    let H := hd_projection
+    let q := hd_restricted_map
+    let w := hd_log_gradient
     let P := H.orthogonalProjectionOnto
     let z := P x
     let r := (q z)⁻¹
@@ -334,13 +395,32 @@ def centred_sphere_scaling : Prop :=
 
 /-- Consequence `lift` of `centred_sphere_identity`, read by the rules. -/
 def centred_sphere_lift : Prop :=
-  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
-    (H : Submodule ℝ E) (f : H → H) (x : E)
-    (hp_sphere_domain : DifferentiableAt ℝ f (H.orthogonalProjectionOnto x)),
+  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [hd_rms_space : FiniteDimensional ℝ E]
+    (hd_projection : Submodule ℝ E)
+    (hd_restricted_map : hd_projection → hd_projection) (x : E)
+    (hp_sphere_domain : DifferentiableAt ℝ hd_restricted_map (hd_projection.orthogonalProjectionOnto x)),
+    let H := hd_projection
+    let f := hd_restricted_map
     DifferentiableAt ℝ (lift H f) x ∧
     (∀ v, fderiv ℝ (lift H f) x v =
       (fderiv ℝ f (H.orthogonalProjectionOnto x) (H.orthogonalProjectionOnto v) : H)) ∧
     ∀ g, (fderiv ℝ (lift H f) x).adjoint g =
       ((fderiv ℝ f (H.orthogonalProjectionOnto x)).adjoint (H.orthogonalProjectionOnto g) : H)
+
+/-- A lower bound of `centred_sphere_identity`'s change, on the premises surviving share. -/
+def centred_sphere_lower : Prop :=
+  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [hd_rms_space : FiniteDimensional ℝ E]
+    (hd_projection : Submodule ℝ E) (hd_restricted_map : hd_projection → ℝ)
+    (hp_sphere_domain : Gauge hd_restricted_map)
+    (x : E) (hp_sphere_domain : hd_projection.orthogonalProjectionOnto x ≠ 0) (hd_log_gradient : hd_projection)
+    (hp_sphere_domain : HasFDerivAt hd_restricted_map
+      (hd_restricted_map (hd_projection.orthogonalProjectionOnto x) • innerSL ℝ hd_log_gradient)
+      (hd_projection.orthogonalProjectionOnto x))
+    (g : E) (δ : ℝ) (hp_surviving_share : 0 < δ ∧ δ ≤ 1)
+    (hp_surviving_share : δ * ‖g‖ ^ 2 ≤ ‖remove hd_log_gradient (hd_projection.orthogonalProjectionOnto g)‖ ^ 2),
+    let H := hd_projection
+    let q := hd_restricted_map
+    (q (H.orthogonalProjectionOnto x))⁻¹ ^ 2 * (δ * ‖g‖ ^ 2) ≤
+      ‖(fderiv ℝ (lift H (radial q)) x).adjoint g‖ ^ 2
 
 end TensorEngine

@@ -1,12 +1,12 @@
 import TensorEngine.Proofs.Sphere.Floor
+import TensorEngine.Proofs.Sphere.Tilt
 
 /-! Restrict to the subspace first. In particular the restricted gradient is represented
 there, and the incoming signal is projected there before applying the oblique adjoint. -/
 noncomputable section
 namespace TensorEngine.Sphere
 open scoped RealInnerProductSpace
-variable {E Y : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
-    [NormedAddCommGroup Y] [InnerProductSpace ℝ Y]
+variable {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
 open ContinuousLinearMap
 variable [FiniteDimensional ℝ E]
 

@@ -622,6 +622,7 @@ def fixture_dump(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("fixture_dump")
     roots, areas, dump, demote = tmp / "roots.txt", tmp / "areas.txt", tmp / "deps.txt", tmp / "demote.txt"
     probes = {_NAME(n) for n in _ABOUT_MODEL | _NOT_ABOUT_MODEL | set(_SHAPES)} | set(_SIDED)
+    probes.add("TensorEngine.sphere_backward_identity_holds")  # let-bound conclusion: no Eq type argument
     roots.write_text("".join(f"probe {n} {'Fixtures' if n == _USED else '-'}\n" for n in sorted(probes))
                      + f"user {_USER} Fixtures\nuser {_READER} Fixtures\n"
                      + "".join(f"{group} {_NAME(n)} Fixtures\n" for group, n in _CREDIT_ROOTS), encoding="utf-8")
@@ -631,6 +632,7 @@ def fixture_dump(tmp_path_factory):
     assert build.returncode == 0, failure(build)
     proc = _dump(roots, areas, dump, demote)
     assert proc.returncode == 0, proc.stdout[-3000:] + proc.stderr[-3000:]
+    assert "PANIC at Lean.Expr.getRevArg!" not in proc.stdout + proc.stderr
     return dump, probes, (roots, areas, demote)
 
 
