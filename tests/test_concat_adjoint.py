@@ -717,7 +717,10 @@ def test_a_separate_paired_reader_does_not_change_other_components():
 
 
 def _executed_mix(g, r):
-    vals = {"W": torch.ones(1, 4, 2, requires_grad=True), "v": torch.ones(1, 4, 2, r.extent)}
+    return _executed_reader(g, {"W": torch.ones(1, 4, 2, requires_grad=True), "v": torch.ones(1, 4, 2, r.extent)})
+
+
+def _executed_reader(g, vals):
     ctx = SimpleNamespace(ratios={}, size=lambda d: d.extent, factor=lambda _: 1., dtype=torch.float32)
     for op in g.ops[1:]:
         execute = primitives.of(op).defn(op).executes_as
@@ -1115,3 +1118,110 @@ def test_physical_extent_dags_are_not_hashed_as_trees():
         assert blocks.peers(g)[a.producer] is b.producer
         hash(blocks.boundary(g))
     assert Counted.hits <= len(g.ops)
+
+
+@pytest.mark.parametrize("permuted", [True, False])
+def test_flattening_contracted_features_must_preserve_the_stride_of_the_join(permuted):
+    from tensor_engine.defn import blocks
+    from tensor_engine.objectives import Objective
+    from tensor_engine.onset import gradient_free
+    g = te.Graph()
+    s, p, j, d = [g.dim(n, base_size=k) for n, k in zip("spjd", (4, 2, 4, 2))]
+    dims = (s, p, d)
+    x = g.linear(g.input("src", dims, encoding="dense"), dims, "W")
+    v = g.input("v", dims, encoding="dense")
+    w = g.reshape(v, dims, "w", order=(0, 1, 4, 3, 2)) if permuted else v
+    a = g.concat([x, g.zero(x)], (s, j, d), "A")
+    b = g.concat([g.zero(w), w], (s, j, d), "B")
+    g.loss(g.contract(a, b, (s, j, d), "y"), Objective("mse", None, "mean", "mean"))
+    vals = {"W": torch.ones(1, 4, 4, 2, 2, requires_grad=True), "v": torch.ones(1, 4, 4, 2, 2)}
+    output, grad = _executed_reader(g, vals)
+    assert torch.all(output == (8 if permuted else 0))
+    assert grad.sum() == (128 if permuted else 0)
+    assert ("W" in gradient_free(g)) == (not permuted)
+    rule = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W"]
+    assert (rule.lr is not None) == permuted
+    if permuted:
+        assert blocks.UNRESOLVED in rule.assumes
+
+
+def test_a_rewire_can_create_the_first_pair_after_a_reading_was_cached():
+    from tensor_engine.readings import step_one_orders
+    g, _ = _mix()
+    op = g.loss_inputs[0].producer
+    a, b = op.inputs
+    op.inputs = (a, g.input("initial", b.dims, encoding="dense"))
+    g.loss(b, MSE)
+    d = te.derive_for(g, te.ADAM, Assumptions(gradient_scale="init"))
+    with rule_memo.scope():
+        for fn in (orders, step_one_orders):
+            assert fn(d, te.ADAM).grad[0]["W1"] == te.Mono()
+        op = d.graph.tensors["mix"].producer
+        op.inputs = (op.inputs[0], d.graph.tensors[b.name])
+        assert init_reading(d).grad["W1"] == te.Mono.of(width=-1)
+        for fn in (orders, step_one_orders):
+            assert fn(d, te.ADAM).grad[0]["W1"] == te.Mono.of(width=-1)
+
+
+@pytest.mark.parametrize("mask", ["infinite gain", "masked key"])
+def test_disjointness_requires_unmasked_finite_operands(mask):
+    from tensor_engine.defn import blocks
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = te.Graph()
+    p, j, d = [g.dim(n, base_size=k) for n, k in zip("pjd", (2, 4, 2))]
+    x = g.input("x", p, encoding="dense")
+    v = g.input("v", (p, d), encoding="dense")
+    bad = (g.scale(v, te.Mono(), "bad", base_factor=float("inf")) if mask == "infinite gain"
+           else g.keymask(v, "bad", mode="window", count=1))
+    a = g.concat([g.zero(x), x], (j,), "A")
+    b = g.concat([bad, g.zero(bad)], (j, d), "B")
+    g.loss(g.mix(a, b, j, "read"), MSE)
+    model = GraphModel(g, None, {}, Shape({k: d.base_size for k, d in g.dims.items()}, {}, {}))
+    value = model(None, inputs={"x": torch.ones(1, 4, 2), "v": torch.ones(1, 4, 2, 2)})[0][0]
+    assert value.isnan().any()
+    assert not blocks.guarded(g) and onset(g, strict=False).nonzero["read"] == 0
+    assert blocks.DOMAIN in measurable.stated(a.producer, measurable.analyse(g))
+
+
+def test_unrelated_equal_extent_dags_are_compared_once_per_node():
+    from tensor_engine.defn import blocks
+
+    class Counted(int):
+        hits = 0
+        __hash__ = int.__hash__
+
+        def __eq__(self, value):
+            Counted.hits += 1
+            return super().__eq__(value)
+
+    g = te.Graph()
+    p, j, r, s = [g.dim(n, base_size=k) for n, k in zip("pjrs", (2, 4, 2, 3))]
+    x = g.input("x", p, encoding="dense")
+    v = g.input("v", (p, r), encoding="dense")
+    for tensor in (x, v):
+        size = Counted(2)
+        for _ in range(12):
+            size = ("add", size, size)
+        tensor.layout = ("batch", size, *tensor.dims)
+    u = g.mix(x, v, p, "begin")
+    a = g.concat([u, u], (j,), "A")
+    y = g.input("y", (r, s), encoding="dense")
+    b = g.concat([y, y], (j, s), "B")
+    g.loss(g.mix(a, b, j, "end"), MSE)
+    Counted.hits = 0
+    assert not blocks.readers(g)
+    assert Counted.hits < 2 * 12
+
+
+def test_a_permanent_zero_is_neither_a_noise_source_nor_a_unit_witness():
+    g, y = _two_blocks()
+    for t0 in (g.dropout(y, name="drop"), g.tensors["W"], g.tensors["Z"]):
+        g.loss(t0, MSE)
+    d = te.derive_for(g, te.ADAM)
+    assert init_reading(d).forward["drop"] is None
+    for data in (d, init_reading(d)):
+        assert data.noise.get("drop") is None
+        assert "drop" not in data.noise_ratio()
+    g.require_unit(y)
+    with pytest.raises(DerivationError, match="an exact zero at init cannot have unit scale"):
+        te.derive_for(g, te.ADAM)

@@ -1187,8 +1187,9 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
     # Neither whole operand has to vanish for a labelled contraction to vanish.
     tensors, parameters = blocks.region(derivation.graph)
     masks = onset(derivation.graph, zero, strict=False) if tensors else None
-    block_reading = derivation.block_boundary is not None or blocks.has_candidates(derivation.graph)
-    unchanged = not block_reading or derivation.block_boundary == blocks.boundary(derivation.graph)
+    boundary = blocks.boundary(derivation.graph)
+    block_reading = derivation.block_boundary is not None or boundary is not None
+    unchanged = derivation.block_boundary == boundary
     if not zero and a == derivation.assumptions and unchanged:
         if masks is None or all(masks.nonzero[t] == 0 and masks.grad.get(t) == 1 for t in tensors):
             return derivation
@@ -1249,7 +1250,7 @@ def _zeroed(derivation, now: dict, zero: Collection[str]) -> tuple[dict, set[str
 
 def reading_key(derivation):
     from .defn import blocks
-    return blocks.boundary(derivation.graph) if derivation.block_boundary is not None else core.available()
+    return core.available(), blocks.boundary(derivation.graph)
 
 
 def orders(derivation, optimizer, damping: bool = True, reading=None, peak: dict[str, Scale] | None = None) -> Orders:
@@ -1546,7 +1547,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     geometry = param_geometry(graph)
     trained = [p for p, r in derivation.params.items() if r.mu is not None]      # not frozen or untrained
     zero = zero_init_params(derivation)
-    rebound = derivation.block_boundary is not None and reading_key(derivation) != derivation.block_boundary
+    rebound = reading_key(derivation)[1] != derivation.block_boundary
     dormant = zero - set(trained)       # frozen zero-init: zero for good, never read at its stand-in growth
     stepping = [p for p in trained if optimizer.steps_at_zero_gradient(graph.params[p], geometry[p])]
     on = onset(graph, zero, strict=False, stepping=stepping)

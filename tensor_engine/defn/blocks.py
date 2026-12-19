@@ -26,7 +26,7 @@ MOMENTS = Stated(
 
 DOMAIN = Stated(
     "contraction block domain undetermined",
-    "An upstream divisor or reduction domain is not certified. The block exponents describe only defined, "
+    "An upstream divisor, reduction domain or finite range is not certified. The block exponents describe only defined, "
     "finite executions; no exact disjoint-support, gradient-cut or stillness inference is made here.")
 
 
@@ -59,6 +59,7 @@ def _shapes(join):
     from ..primitives import of
     from .memo import table
     known = table(_shapes)
+    index = known.setdefault(TupleIndex, TupleIndex())
     pending = list(join.inputs)
     while pending:
         t = pending.pop()
@@ -78,8 +79,10 @@ def _shapes(join):
                     shape = inferred
                 elif inferred is not None and len(inferred) == len(shape):
                     shape = tuple(y if isinstance(x, Mono) else x for x, y in zip(shape, inferred))
-        known[t] = None if shape is None else tuple(
-            ("input", t.name, i) if isinstance(k, Mono) else k for i, k in enumerate(shape))
+        # Canonicalize before the next layout rule compares operands. Equal
+        # but independently built extent DAGs must not be compared as trees.
+        known[t] = None if shape is None else index.canonical(tuple(
+            ("input", t.name, i) if isinstance(k, Mono) else k for i, k in enumerate(shape)))
     return known
 
 
@@ -99,8 +102,13 @@ def _wire(join, out, sizes):
             return None
         # A physical permutation may have put a position in a logical feature slot.
         bindings = {l: width(n) for l, n in zip(a.labels, extent, strict=True)}
-        frame = sorted((local.setdefault(l, len(local)), size) for l, size in bindings.items())
-        return f"{local.setdefault(part, len(local))} " + sequence(f"{i} {n}" for i, n in frame)
+        # A flattened reduction needs the stride on either side of the cut,
+        # not just its width. Send the declared feature radices independently.
+        frame = sorted((local.setdefault(l, len(local)), size, width(l.dim) if l.sort == term.FEATURE else size)
+                       for l, size in bindings.items())
+        actual = sequence(f"{i} {n}" for i, n, _ in frame)
+        declared = sequence(f"{i} {n}" for i, _, n in frame)
+        return f"{local.setdefault(part, len(local))} {actual}", declared
 
     axes = out.ix.axes or (out.ix.out,) * len(out.args)
     if any(part.dim is None for part in axes):
@@ -108,7 +116,10 @@ def _wire(join, out, sizes):
     slots = sequence(a.index for a in out.args)
     cuts = tuple(width(part.dim) for part in axes)
     bindings = [placement(a, part) for a, part in zip(out.args, axes, strict=True)]
-    if None in bindings or core.ask(f"blocks.join {slots} {sequence(cuts)} {sequence(bindings)}") != "true":
+    if not bindings or None in bindings:
+        return None
+    actual, declared = map(sequence, zip(*bindings))
+    if core.ask(f"blocks.join {slots} {sequence(cuts)} {actual} {declared}") != "true":
         return None
     # Intern a checked vector once; a reader never reserializes the partition.
     return sizes.setdefault(("cuts", cuts), len(sizes))
@@ -216,9 +227,16 @@ def _undefined(graph, candidates):
         if op.output not in needed:
             continue
         try:
-            if any(t in missing for t in op.inputs) or not of(op).divisor_nonzero(op, [False] * len(op.inputs)):
+            d = term_for(of(op), op)
+            if d is None or any(t in missing for t in op.inputs):
                 missing.add(op.output)
-        except (NotImplementedError, ValueError, ArithmeticError, core.CoreError):
+                continue
+            _, wire, _ = scalar.program(op, d)
+            factor = scalar._number(op.attrs.get("base_factor", 1))
+            if (core.ask(f"blocks.real {factor} {wire}") != "true"
+                    or not of(op).divisor_nonzero(op, [False] * len(op.inputs))):
+                missing.add(op.output)
+        except (NotImplementedError, TypeError, ValueError, ArithmeticError, core.CoreError):
             missing.add(op.output)
     return missing
 
@@ -305,6 +323,8 @@ def _binding(graph, native, length):
 
 
 def boundary(graph):
+    if not has_candidates(graph):
+        return None
     return _binding(graph, core.available(), len(graph.ops)), tuple(graph.objectives.items())
 
 

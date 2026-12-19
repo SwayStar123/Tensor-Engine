@@ -752,7 +752,8 @@ class Derivation(DesiderataReport):
     def noise_ratio(self) -> dict[str, Mono]:
         """Noise-to-signal exponent of every tensor the noise reaches: its noise minus its trained scale. 0: the
         noise is a Theta(1) part of the tensor (its effect does not vanish); negative: it fades with scale."""
-        return {t: n - self.trained(t) for t, n in self.noise.items() if n is not None}
+        return {t: n - signal for t, n in self.noise.items()
+                if n is not None and (signal := self.trained(t)) is not None}
 
     def vanishing(self) -> dict[str, Mono | None]:
         """Tensors that go to zero with scale at init, including exact zeros in a phase reading."""
@@ -2129,6 +2130,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             if exact[out] is not None and (divisor := lower(forward_typed[out], f"divisor {out.name}")):
                 ctx.divisors[out.name] = divisor        # an upper-only one is held or read at the previous solve's
             if out in graph.unit_tensors:
+                if init_zero[out] and out.name in adjoint_blocks.region(graph)[0]:
+                    raise DerivationError(f"{out.name}: an exact zero at init cannot have unit scale")
                 # "Exactly unit" is also a lower bound, which upper-bound variables cannot express.
                 # Use the exact expression when there is one, else the previous solve's exact scales.
                 if exact[out] is None:
@@ -2337,8 +2340,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             for c in noisy:
                 ctx.used_known = False
                 operands = rules.operands(op)
-                noise_terms = _noise_terms(op, [trained[t] for t in operands], [noise[t][c] for t in operands],
-                                           frozen.get(name), ctx, c)
+                noise_terms = [] if out.name in permanent else _noise_terms(
+                    op, [trained[t] for t in operands], [noise[t][c] for t in operands], frozen.get(name), ctx, c)
                 ctx.frozen = ctx.used_known     # rows built from the previous solve's scales
                 if _in_stream(op):
                     stream = graph.stream_of(out).name
@@ -8848,7 +8851,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         return mono_max(change[t][c] for c in channels if change[t][c] is not None)
 
     d = Derivation(graph, assumptions, params, source=graph,
-                   block_boundary=adjoint_blocks.boundary(graph) if adjoint_blocks.has_candidates(graph) else None,
+                   block_boundary=adjoint_blocks.boundary(graph),
                    forward={t.name: v for t, v in fwd.items()},
                    delta={t.name: combined(t, CHANNELS) for t in graph.tensors.values()}, streams=streams,
                    grown_operators={op.output.name: reading for op, reading in grown},
@@ -9084,7 +9087,7 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward
     # An init-only report can expose exact zeros as None. Recompute the concrete
     # steady bound at these scales rather than feeding those markers to the sweep.
     if (forward is None and None not in d.forward.values()
-            and (d.block_boundary is None or adjoint_blocks.boundary(d.graph) == d.block_boundary)):
+            and adjoint_blocks.boundary(d.graph) == d.block_boundary):
         forward = d.forward
     seed = _EvalContext(d.graph, a, d.evaluated_factors)
     seed.low = {t: low[t.name] for t in d.graph.tensors.values() if (low or {}).get(t.name) is not None}
@@ -10658,8 +10661,11 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
             with ctx.rule(op, "forward"):
                 fwd[out] = mono_max(_evaluated_forward(graph, op, fwd, scales, ctx))
         ctx.require_le(fwd[out], ONE, f"{out.name} is O(1) at init", (out.name, "forward"))
-        if out in graph.unit_tensors and fwd[out] != ONE:
-            ctx.issues.append(f"violated: {out.name} is exactly unit scale at init (scale {fwd[out]})")
+        if out in graph.unit_tensors:
+            if zero[out] and out.name in adjoint_blocks.region(graph)[0]:
+                ctx.issues.append(f"violated: {out.name} is exactly zero, not unit scale at init")
+            elif fwd[out] != ONE:
+                ctx.issues.append(f"violated: {out.name} is exactly unit scale at init (scale {fwd[out]})")
         operands = rules.operands(op)
         operand_xs = [fwd[t] for t in operands]
         free = _free(operand_xs, [ctx.low.get(t) for t in operands])
@@ -10849,6 +10855,7 @@ def _propagate_noise(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalCon
         frozen = {name: ParamScales(s.sigma, None, s.grown) for name, s in scales.items()}
         trained = {t: _trained_scale(fwd[t], change[t]) for t in fwd}
         result = {}
+        permanent = adjoint_blocks.permanent(graph)
         for c in _noise_channels(graph):
             streams: dict[str, Mono | None] = {}
             for _ in range(MAX_STREAM_ITERATIONS):
@@ -10857,8 +10864,8 @@ def _propagate_noise(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalCon
                 for op in graph.ops:
                     name = op.param.name if op.param else None
                     operands = rules.operands(op)
-                    terms = _noise_terms(op, [trained[t] for t in operands], [noise[t] for t in operands],
-                                         frozen.get(name), ctx, c)
+                    terms = [] if op.output.name in permanent else _noise_terms(
+                        op, [trained[t] for t in operands], [noise[t] for t in operands], frozen.get(name), ctx, c)
                     if _in_stream(op):
                         stream = graph.stream_of(op.output).name
                         updated[stream] = mono_max(terms + [v for v in (streams.get(stream), updated.get(stream))

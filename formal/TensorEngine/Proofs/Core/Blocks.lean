@@ -4,8 +4,19 @@
 import Mathlib.Data.List.Induction
 import TensorEngine.Core.Blocks
 import TensorEngine.Proofs.Core.Scale
+import TensorEngine.Proofs.Core.ScalarTerm
 
 namespace TensorEngine.Core.Blocks
+
+/-- The mask-free carrier required by the real-valued support and
+    motion laws, in addition to the scalar divisor guard. -/
+theorem realEntries_sound {p : Scalar.Program} (ok : realEntries p) {K v}
+    (run : Scalar.Executes K ⟨.exact,[],none,none,none⟩ p.nodes v) :
+    ∀ i, i < p.nodes.length → ¬v i none := by
+  intro i hi h
+  have bad := Scalar.facts_sound run i none h
+  simp only [realEntries, List.all_eq_true, List.mem_range] at ok
+  simp [Scalar.Contains, ok i hi] at bad
 
 abbrev Coord := Nat → Nat
 abbrev Tensor := Coord → ℝ
@@ -213,13 +224,14 @@ private theorem slot_at (n i : Nat) : ((List.range n)[i]?).getD i = i := by
     copies. Rows range over the common frame, excluding the joined axis. -/
 theorem direct_sound {j : Join} (ok : j.direct) (build : Nat → Nat) :
     let widths := j.sizes.map build
+    j.placements.map Prod.snd = j.declared ∧
     executedWidths j build = widths ∧
     (∀ k x, catAddress j build k x = ((locate widths k).1, (locate widths k).2, x)) ∧
     ∀ pre w post, widths = pre ++ w :: post → ∀ i, i < w → ∀ (rows : Finset Coord) x, x ∈ rows →
       ∀ g, catPull j build rows g (pre.length,i,x) = g (pre.sum+i) x := by
   classical
   simp only [Join.direct, Bool.and_eq_true, beq_iff_eq] at ok
-  obtain ⟨⟨⟨_,slots⟩,cuts⟩,frames⟩ := ok
+  obtain ⟨⟨⟨⟨_,slots⟩,cuts⟩,frames⟩,declared⟩ := ok
   have widths : executedWidths j build = j.sizes.map build := by
     simp [executedWidths,cuts,Function.comp_def]
   have addr (k : Nat) (x : Coord) :
@@ -242,7 +254,7 @@ theorem direct_sound {j : Join} (ok : j.direct) (build : Nat → Nat) :
     change ((f.lookup l).map build != some 1) = true at bad
     rw [same,single] at bad
     simp at bad
-  refine ⟨widths,addr,?_⟩
+  refine ⟨declared,widths,addr,?_⟩
   intro pre w post eq i hi rows x hx g
   have mem : pre.sum + i ∈ Finset.range (executedWidths j build).sum := by
     rw [widths,eq,Finset.mem_range,List.sum_append,List.sum_cons]
@@ -254,6 +266,29 @@ theorem direct_sound {j : Join} (ok : j.direct) (build : Nat → Nat) :
     simp [and_assoc]
   simp only [catPull, pick, ite_and]
   simp [Finset.sum_ite_eq', hx, mem]
+
+/-- Product of radices to the right of a joined label among the axes
+    flattened by a reader. The caller can flatten any ordered suffix. -/
+def stride (build : Nat → Nat) (ls : List Nat) (frame : Frame) :=
+  (ls.map fun l => ((frame.lookup l).map build).getD 1).prod
+
+/-- Flattening in a checked frame and decoding with the declared
+    radices preserves the shared block coordinate. The column inside
+    the suffix is minor, the index on the preceding axes is major. -/
+theorem stride_sound {j : Join} (ok : j.direct) (build : Nat → Nat) (ls : List Nat)
+    {i axis : Nat} {physical declared : Frame} (arg : j.placements[i]? = some (axis, physical))
+    (expected : j.declared[i]? = some declared) (major k minor : Nat)
+    (hk : k < (j.sizes.map build).sum) (hm : minor < stride build ls physical) :
+    let width := (executedWidths j build).sum
+    let flat := minor + (k + major * width) * stride build ls physical
+    flat / stride build ls declared % width = k := by
+  obtain ⟨eq,widths,_⟩ := direct_sound ok build
+  rw [← eq, List.getElem?_map, arg] at expected
+  have same : physical = declared := Option.some.inj (show some physical = some declared from expected)
+  subst declared
+  dsimp only
+  rw [Nat.add_mul_div_right _ _ (by omega : 0 < stride build ls physical),
+      Nat.div_eq_of_lt hm, zero_add, Nat.add_mul_mod_self_right, widths, Nat.mod_eq_of_lt hk]
 
 /-- The actual adjoint commutes with arbitrary coordinate multipliers,
     including masks of any block. No equality of distributions is asserted.

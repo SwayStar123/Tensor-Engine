@@ -922,6 +922,16 @@ def _traced_clip():
     return clip(False)[1].graph
 
 
+def _unit_blocks(disjoint):
+    from tests.test_concat_adjoint import _two_blocks
+    from tensor_engine.objectives import MSE
+    graph, y = _two_blocks(disjoint=disjoint)
+    for tensor in (y, graph.tensors["W"], graph.tensors["Z"]):
+        graph.loss(tensor, MSE)
+    graph.require_unit(y)
+    return _derive(graph)
+
+
 def _unit_sum():
     """mlp's two hidden branches added, the sum required exactly unit scale (a max of two terms)."""
     g = Graph()
@@ -1021,10 +1031,12 @@ DERIVE = {
         ("mlp", [("_known", _changing())])], DerivationError),
         *guards(_derive_with, (), [([_FAILED_CHECK],), ([_FAILED_CHECK], True)],
                 (solve.CertificateValidationError, solve._UnverifiedInits))),
-    "tensor_engine.solve:_build_rows": guards(_derive, ("mlp",), [
-        ("unit_sum",), ("mlp", [("_delta_terms", _minimum_added(solve._delta_terms))]),
-        ("mlp", [("_binding_reads", lambda ctx: [Var("F", "planted")])])], (DerivationError, AssertionError,
-                                                                           EngineBug)),
+    "tensor_engine.solve:_build_rows": (
+        *guards(_derive, ("mlp",), [
+            ("unit_sum",), ("mlp", [("_delta_terms", _minimum_added(solve._delta_terms))]),
+            ("mlp", [("_binding_reads", lambda ctx: [Var("F", "planted")])])],
+            (DerivationError, AssertionError, EngineBug)),
+        Plant(lambda: _unit_blocks(True), lambda: _unit_blocks(False), raises=DerivationError, core=True)),
     "tensor_engine.solve:_check_admitted": guards(_admitted, (), [(False,), (True, {"ln": "zero"})],
                                                   DerivationError),
     "tensor_engine.solve:_pretraining": guards(lambda kind, patches=(): _derive(_pretrained(kind), patches),

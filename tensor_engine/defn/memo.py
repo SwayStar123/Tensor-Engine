@@ -124,6 +124,10 @@ class TupleIndex:
     def __init__(self):
         self.ids = {}
         self.nodes = {}
+        self.values = []
+
+    def canonical(self, root):
+        return self.values[self.key(root)]
 
     def key(self, root):
         pending = [root]
@@ -139,5 +143,8 @@ class TupleIndex:
                 key = tuple(self.nodes[id(v)][1] for v in value)
             else:
                 key = value
-            self.nodes[id(value)] = value, self.ids.setdefault(key, len(self.ids))
+            slot = self.ids.setdefault(key, len(self.ids))
+            if slot == len(self.values):
+                self.values.append(tuple(self.values[k] for k in key) if isinstance(value, tuple) else value)
+            self.nodes[id(value)] = value, slot
         return self.nodes[id(root)][1]

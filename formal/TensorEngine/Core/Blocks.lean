@@ -14,6 +14,7 @@ structure Join where
   slots : List Nat
   sizes : List Nat
   placements : List (Nat × List (Nat × Nat))
+  declared : List (List (Nat × Nat))
 
 /-- The selected Cat label in each argument's own (label, extent) layout. -/
 def Join.cuts (j : Join) := j.placements.map fun (axis, layout) => layout.lookup axis
@@ -24,7 +25,8 @@ def Join.frames (j : Join) := j.placements.map fun (axis, layout) => layout.filt
 
 def Join.direct (j : Join) : Bool :=
   (!j.sizes.isEmpty && j.slots == List.range j.sizes.length) && j.cuts == j.sizes.map some &&
-  j.frames == List.replicate j.sizes.length (j.frames.headD [])
+  j.frames == List.replicate j.sizes.length (j.frames.headD []) &&
+  j.placements.map Prod.snd == j.declared
 
 inductive Weight
   | unknown | fixed | linear
@@ -88,11 +90,23 @@ open Protocol
 def frame : Parser (List (Nat × Nat)) := do
   repeatP (Prod.mk <$> nat <*> nat) (← nat)
 
+/-- A nonzero divisor alone does not exclude masked (-infinity) entries.
+    Require all upstream programs to be real before using exact support. -/
+def realEntries (p : Program) : Bool :=
+  let st := facts ⟨.exact,[],none,none,none⟩ p.nodes
+  (List.range p.nodes.length).all fun i => (atNode st i).range.finite
+
+def domain : Parser String := do
+  let _ ← rat  -- the fixed factor must itself have a real representation
+  let p ← ScalarApi.program
+  if !(← get).isEmpty then throw "trailing input"
+  return toString (realEntries p)
+
 def placement : Parser (Nat × List (Nat × Nat)) := do
   return (← nat, ← frame)
 
 def checkJoin : Parser String := do
-  let j : Join := ⟨← ids, ← ids, ← repeatP placement (← nat)⟩
+  let j : Join := ⟨← ids, ← ids, ← repeatP placement (← nat), ← repeatP frame (← nat)⟩
   if !(← get).isEmpty then throw "trailing input"
   return toString j.direct
 
