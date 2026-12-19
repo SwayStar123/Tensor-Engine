@@ -1,5 +1,6 @@
 """Measure breadth of the calculus, not just acceptance of a spelling in isolation."""
 import ast
+import math
 import subprocess
 from dataclasses import fields, replace
 from fractions import Fraction
@@ -103,6 +104,31 @@ def check_term(name, definition, respelling, table=TERMS):
     assert known[name] == ("respelling" if respelling else "novel", fingerprint(definition))
 
 
+def check_groups(model, groups):
+    assert len(groups) == len(model.params) and {g["name"] for g in groups} == set(model.params)
+    for group in groups:
+        key = group["name"]
+        assert len(group["params"]) == 1 and group["params"][0] is model.params[key]
+        rule = model.rules[key.rsplit("__", 1)[0]]
+        for field in ("lr", "eps", "weight_decay"):
+            assert group[field] == getattr(rule, field).value(model.shape.ratios)
+        assert group["betas"] == (.5, .75)
+
+
+def check_matrices(model, seed):
+    """Replay the iid draws in graph order, scaled by the base fan and the rendered transfer."""
+    rng = torch.Generator().manual_seed(seed)
+    for op in model.graph.ops:
+        p = op.param
+        if p is None or not p.is_matrix:
+            continue
+        stored = model.params[model.key(p.name, 0)]
+        scale = model.rules[p.name].init_std.value(model.shape.ratios)
+        std = scale / math.sqrt(math.prod(d.base_size for d in p.in_dims))
+        expected = torch.randn(stored.shape, generator=rng) * std
+        assert torch.equal(stored, expected), p.name
+
+
 def example(probe, inputs, ratio=1):
     key = t.Label("k", t.KEY)
     ports = [t.Input((t.B, key if i and probe.layout in ("scores", "attention") else t.P,
@@ -150,28 +176,28 @@ def example(probe, inputs, ratio=1):
     def check_expansion(result, rules, start, y, transpose=False):
         g = result.graph
         shape = Shape({k: d.base_size for k, d in g.dims.items()}, ratios, {})
+        draw_seed = 321
         with torch.random.fork_rng(devices=[]):
-            model = GraphModel(g, result, rules, shape).double()
-        # Rendering applies the optimizer branch checks as well as the model's ray restrictions.
-        groups = param_groups(model, 1., 1., ADAM, 1., base_betas=(.5, .75))
-        assert {group["name"] for group in groups} == set(model.params)
-        for group in groups:
-            key = group["name"]
-            rule = rules[key.rsplit("__", 1)[0]]
-            for field in ("lr", "eps", "weight_decay"):
-                assert group[field] == getattr(rule, field).value(ratios)
-            assert group["betas"] == (.5, .75)
+            torch.default_generator.manual_seed(draw_seed)
+            model = GraphModel(g, result, rules, shape)
+        check_matrices(model, draw_seed)
+        model.double()
+        # Rendering applies optimizer branch checks as well as model ray restrictions.
+        check_groups(model, param_groups(model, 1., 1., ADAM, 1., base_betas=(.5, .75)))
         values = {x.name: v for x, v in zip(inputs, xs)}
         leaves = list(xs)
         for op in g.ops[start:]:
             if op.param:
                 stored = model.params[model.key(op.param.name, 0)]
+                source, = params
+                assert op.param.zero_init == probe.zero_init
                 if probe.zero_init:
                     assert not torch.count_nonzero(stored)
-                elif not op.param.is_matrix:
-                    # The learned inverse temperature starts at one, transferred by its init scale.
+                elif source.start is t.Start.ONES:
                     scale = rules[op.param.name].init_std.value(ratios)
                     assert torch.equal(stored, torch.full_like(stored, scale))
+                else:
+                    assert source.start is t.Start.DRAW and op.param.is_matrix
                 with torch.no_grad():
                     stored.copy_(w.mT if transpose else w)
                 leaves.append(stored)
@@ -571,6 +597,15 @@ def test_generality_plants():
 
     with patch.object(GraphModel, "_init", zeroed), pytest.raises(AssertionError):
         run("learned_temperature", NOVEL["learned_temperature"], False)
+    gain = NOVEL["learned_temperature"]
+    draw = replace(gain, term=lambda x: t.softmax(t.co("mul", x, t.Param(())), x.labels[-1]))
+    mismatch = example(draw, inputs)[-1]
+    bank, ports, complete = surround(gain.layout)
+    start = len(bank.ops)
+    temperature = gain.shipped(bank, *ports)
+    gain_result = derive_for(complete(temperature), ADAM)
+    with pytest.raises(AssertionError):
+        mismatch(gain_result, parameterize(gain_result, ADAM), start, temperature)
     random = rows["probe_0"]._replace(sigma=Mono(), init_std=Mono())
     with pytest.raises(AssertionError):
         check_balance({**rows, "probe_0": random}, g, output, bias)
@@ -591,6 +626,26 @@ def test_generality_plants():
     example(half, inputs)[-1](derived, limited, start, output)
     with pytest.raises(DerivationError):
         check(derived, limited, start, output)
+    with torch.random.fork_rng(devices=[]):
+        torch.default_generator.manual_seed(321)
+        model = GraphModel(derived.graph, derived, rules, Shape({k: d.base_size for k, d in g.dims.items()},
+                                                               {"width": 2}, {}))
+    groups = param_groups(model, 1., 1., ADAM, 1., base_betas=(.5, .75))
+    check_groups(model, groups)
+    first, last = groups
+    for bad in ([first], [first, first, last], [first, dict(last, params=first["params"])],
+                [dict(first, params=[]), last], [dict(first, params=first["params"] * 2), last],
+                [dict(first, params=last["params"]), dict(last, params=first["params"])]):
+        with pytest.raises(AssertionError):
+            check_groups(model, bad)
+    check_matrices(model, 321)
+    with torch.no_grad():
+        matrix = model.params[first["name"]]
+        for ratio in (2, 0):
+            matrix.mul_(ratio)
+            with pytest.raises(AssertionError):
+                check_matrices(model, 321)
+
     factor = GraphModel.factor
 
     def scaled(model, op):

@@ -179,7 +179,7 @@ NOVEL = {
     "transposed_weight": Probe(matrix, torch.nn.functional.linear, shipped=linear),
     "cumsum_mixer": Probe(cumsum, lambda x: x.cumsum(1)),
     "sigmoid_attention": Probe(attention, lambda q, k, v: ((q @ k.mT) / 4).sigmoid() @ v, "attention"),
-    "learned_temperature": Probe(lambda x: t.softmax(co("mul", x, t.Param(())), x.labels[-1]),
+    "learned_temperature": Probe(lambda x: t.softmax(co("mul", x, t.Param((), start=t.Start.ONES)), x.labels[-1]),
                                  lambda x, a: (x * a).softmax(-1), mass_axes=(-1,),
                                  shipped=lambda g, x: softmax(g, g.gain(x, "probe_0", ()))),
     "softmax_two_axes": Probe(lambda x: probabilities(x, axes=x.labels[1:]),

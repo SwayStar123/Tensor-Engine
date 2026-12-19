@@ -36,7 +36,7 @@ novel lerp_rewritten 913ac8353f5038feb067
 novel transposed_weight 305343bb526c114d5873
 novel cumsum_mixer fed46ffc7c4a4824b606
 novel sigmoid_attention d106705a9ddc3c2e2de6
-novel learned_temperature 8656df67739a9c19de11
+novel learned_temperature 1c64352347dc3dc5f93b
 novel softmax_two_axes ec95ddee69b244b63221
 novel gated_residual 19ad7dc73ca66366f1d0
 novel rms_pool 61bd60faf5949b5c116c
