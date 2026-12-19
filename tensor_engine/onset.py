@@ -1212,6 +1212,7 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
                 return premises if unchanged else tuple(s for s in premises if s not in (blocks.MOMENTS, blocks.DOMAIN))
 
             e.source = derivation.source
+            e.source_block_boundary = derivation.source_block_boundary
             e.unstepped = derivation.unstepped.copy()
             e.unreached = derivation.unreached
             e.gradient_sized = derivation.gradient_sized

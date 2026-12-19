@@ -8,6 +8,7 @@ class _Scope:
     def __init__(self):
         self.facts = {}
         self.revision = object()
+        self.tables = {}
         self.intrinsic = {}
         self.terms = {}
         self.objects = set()
@@ -101,6 +102,8 @@ def read(owner, key):
 def revision():
     """For graph-dependent rule log replays: the lifetime of the structural facts they consulted."""
     state = _current.get()
+    if state is not None and any(table_key(t) != key for t, key in state.tables.items()):
+        invalidate()
     return None if state is None else state.revision
 
 
@@ -113,6 +116,7 @@ def invalidate(owner=None, key=None):
     state.revision = object()
     if key is None or (id(owner), None) in state.keys or (id(owner), key) in state.keys:
         state.terms.clear()
+        state.tables.clear()
         state.keys.clear()
         state.objects.clear()
         state.alive.clear()
@@ -202,5 +206,14 @@ def table_key(handle):
     if isinstance(value, np.ndarray):
         return value.shape, value.dtype, value.tobytes()
     import torch
-    data = value.detach().cpu().contiguous().reshape(-1).view(torch.uint8)
-    return tuple(value.shape), value.dtype, data.numpy().tobytes()
+    # contiguous() may retain an arbitrary stride (even zero) on a singleton axis.
+    data = value.detach().cpu().reshape(-1).clone(memory_format=torch.contiguous_format)
+    return tuple(value.shape), value.dtype, data.view(torch.uint8).numpy().tobytes()
+
+
+def watch(tables):
+    """The term cache can outlive an in-place write that bypasses Editable."""
+    state = _current.get()
+    if state is not None:
+        for t in tables:
+            state.tables[t] = table_key(t)

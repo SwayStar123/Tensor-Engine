@@ -6,12 +6,13 @@ from functools import lru_cache
 
 from .. import core
 from ..assumptions import (INPUT_PROPORTIONAL_UPDATE, REPRESENTATIVE_SELECTION,
-                           Decided, Decision, Stated)
+                           ZERO_PRODUCTS, Decided, Decision, Stated)
 from ..exponents import Mono, mono_max, representation
 from ..graph import Dim
 from . import diff, layout, normalise, reads, scalar, term
 from .evidence import sequence
-from .memo import IdentityKey, TupleIndex, dependent, fact, invalidate, scope, snapshot, table_key, term_for
+from .memo import (IdentityKey, TupleIndex, dependent, fact, invalidate, revision, scope, snapshot, table_key, term_for,
+                   watch)
 from .run import spread_axes
 
 
@@ -238,6 +239,21 @@ def _connected(pairs, seeds):
     return seen
 
 
+def _fixed_gains(op, nodes):
+    """External gains: the use multiplier and all recorded table entries.
+    The scalar wire itself supplies only a table's signs."""
+    yield scalar._number(op.attrs.get("base_factor", 1))
+    for node in nodes:
+        if isinstance(node, term.Const) and node.table is not None:
+            value = node.value
+        elif isinstance(node, term.Buf) and node.recorded is not None:
+            value = node.recorded
+        else:
+            continue
+        import torch
+        yield from map(scalar._number, torch.as_tensor(value, dtype=torch.float64).reshape(-1).tolist())
+
+
 def _guarded_region(graph, readers):
     """A downstream nonfinite cotangent also invalidates a zero-product cut.
     Restrict exact facts to components whose whole execution is guarded."""
@@ -246,6 +262,8 @@ def _guarded_region(graph, readers):
         return set()
     edges = _dependencies(graph)
     needed = _connected(edges, (op.output for op in readers))
+    _, tables = snapshot([op.attrs for op in graph.ops if op.output in needed])
+    watch(tables)
     missing = set()
     for op in graph.ops:
         if op.output not in needed:
@@ -255,9 +273,9 @@ def _guarded_region(graph, readers):
             if d is None or any(t in missing for t in op.inputs):
                 missing.add(op.output)
                 continue
-            _, wire, _ = scalar.program(op, d, precision="float16")
-            factor = scalar._number(op.attrs.get("base_factor", 1))
-            if (core.ask(f"blocks.real {factor} {wire}") != "true"
+            nodes, wire, _ = scalar.program(op, d, precision="float16")
+            gains = sequence(_fixed_gains(op, nodes))
+            if (core.ask(f"blocks.real {gains} {wire}") != "true"
                     or not of(op).divisor_nonzero(op, [False] * len(op.inputs))):
                 missing.add(op.output)
         except (NotImplementedError, TypeError, ValueError, ArithmeticError, core.CoreError):
@@ -355,6 +373,7 @@ def _binding(graph, native, length):
 
 
 def boundary(graph):
+    revision()
     if not has_candidates(graph):
         return None
     objectives = tuple((t, IdentityKey(o.law) if callable(o.law) else o.law, o.features, o.positions, o.batch)
@@ -382,6 +401,7 @@ def _current(graph):
 
 def readers(graph):
     """Bindings in graph order, sharing a fresh support snapshot at each pass's first reader."""
+    revision()
     cache = {}
     return {op: (i == 0, pair, effects, cache)
             for i, (op, (pair, effects)) in enumerate(_current(graph)[2].items())}
@@ -427,10 +447,12 @@ def peers(graph):
 
 def guarded(graph):
     """Only these restrictions may establish exact gradient cuts."""
+    revision()
     return _current(graph)[3]
 
 
 def region(graph):
+    revision()
     return _current(graph)[4]
 
 
@@ -444,11 +466,13 @@ def _permanent(graph, length):
 
 
 def permanent(graph):
+    revision()
     return _permanent(graph, len(graph.ops)) if _current(graph)[2] else frozenset()
 
 
 def cuts(graph, inactive):
     """Do not reuse proved cuts if the native core is no longer available."""
+    revision()
     return _cuts(graph, inactive) if _current(graph)[2] else {}
 
 
@@ -469,7 +493,9 @@ def _cuts(graph, inactive):
 def stated(graph, op, premises):
     if REPRESENTATIVE_SELECTION not in premises:
         return premises
-    found, pending, _, exact, _ = _current(graph)
+    found, pending, _, exact, (tensors, _) = _current(graph)
+    if op.output.name in tensors and ZERO_PRODUCTS not in premises:
+        premises = (*premises, ZERO_PRODUCTS)
     if op in pending:
         return (*premises, UNRESOLVED)
     if op not in found:
@@ -491,7 +517,10 @@ def keep(powers):
 def check_binding(d, *, export=False):
     """Neither an exported coefficient nor a freeze survives loss of its supporting evidence."""
     from ..errors import DerivationError
-    if (export or d.unstepped) and d.block_boundary != boundary(d.graph):
+    if not export and not d.unstepped:
+        return
+    if (d.block_boundary != boundary(d.graph) or
+            d.source is not None and d.source is not d.graph and d.source_block_boundary != boundary(d.source)):
         unavailable = "" if core.available() else f"{core.UNAVAILABLE.name}: "
         raise DerivationError(f"{unavailable}concat evidence changed since solving; derive again")
 

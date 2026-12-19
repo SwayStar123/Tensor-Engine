@@ -1274,7 +1274,7 @@ def test_losing_the_last_pair_restores_the_consumer_premise():
     assert CONTRACTED_CONCAT_AXIS in te.parameterize(e, te.ADAM)["W1"].assumes
 
 
-@pytest.mark.parametrize("change", ["new loss", "no core"])
+@pytest.mark.parametrize("change", ["new loss", "source", "no core"])
 def test_a_frozen_parameter_requires_its_original_cut(monkeypatch, change):
     g, y = _two_blocks()
     g.loss(y, MSE)
@@ -1282,6 +1282,8 @@ def test_a_frozen_parameter_requires_its_original_cut(monkeypatch, change):
     assert te.parameterize(d, te.ADAM)["W"].lr is None
     if change == "new loss":
         d.graph.loss(d.graph.tensors["W"], MSE)
+    elif change == "source":
+        g.loss(g.tensors["W"], MSE)
     else:
         monkeypatch.setattr(core, "_LIB", None)
     for run in (lambda: init_reading(d), lambda: orders(d, te.ADAM), lambda: te.parameterize(d, te.ADAM)):
@@ -1411,3 +1413,106 @@ def test_a_shared_attr_extent_is_preserved_and_never_pretty_printed_for_caching(
         Counted.hits = 0
         hash(blocks.boundary(g))
         assert not Counted.hits
+
+
+def test_table_changes_refresh_pre_solve_freezes_in_the_same_scope():
+    from tensor_engine.defn import blocks
+    from tensor_engine.onset import gradient_free
+    g, y = _two_blocks(invalid=True)
+    table = torch.zeros(1, 1, 2, 3)
+    g.tensors["bad"].producer.attrs.update(table_value=table, table_divide=False)
+    join = g.tensors["A"].producer
+    join.inputs = join.inputs[::-1]
+    g.loss(y, MSE)
+
+    def coefficients():
+        d = te.derive_for(g, te.ADAM)
+        rules = te.parameterize(d, te.ADAM)
+        return d.grad["W"], rules["W"].lr, rules["Z"].lr
+
+    with rule_memo.scope():
+        assert coefficients() == (None, None, None)
+        table.fill_(1)
+        assert not gradient_free(g) and "y" not in blocks.permanent(g)
+        changed = coefficients()
+    assert changed == coefficients() == (te.Mono(),) * 3
+
+
+@pytest.mark.parametrize("stride", [0, 5])
+def test_one_element_tables_need_not_have_unit_stride(stride):
+    g, y = _two_blocks(invalid=True)
+    g.tensors["bad"].producer.attrs["table_value"] = torch.ones(5).as_strided((1,), (stride,))
+    g.loss(y, MSE)
+    rules = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)
+    assert rules["W"].lr == rules["Z"].lr == te.Mono()
+
+
+def test_a_paired_component_cannot_override_an_outside_domain_refusal():
+    from tests.joint_router import EMPIRICAL_RAY, joint_router
+    g = joint_router(free=True).along(EMPIRICAL_RAY)
+    p, j, r = [g.dim("extra_" + n, base_size=k) for n, k in zip("pjr", (2, 4, 3))]
+    x = g.input("extra_x", p, encoding="dense")
+    v = g.input("extra_v", (p, r), encoding="dense")
+    a = g.concat([x, x], (j,), "A")
+    b = g.concat([v, v], (j, r), "B")
+    g.loss(g.mix(a, b, j, "read"), MSE)
+    d = te.derive_for(g, te.MUON)
+    rules = te.parameterize(d, te.MUON)
+    assert rules.keys() == g.params.keys()
+    assert all(rule.refused == (d.outside_domain.reason,) for rule in rules.values())
+
+
+@pytest.mark.parametrize("gain", [1., 1000.])
+def test_shared_support_requires_a_finite_carrier_even_without_an_exclusive_adjoint(gain):
+    from tensor_engine.assumptions import ZERO_PRODUCTS
+    from tensor_engine.defn import blocks
+    g = te.Graph()
+    p, j, r = [g.dim(n, base_size=k) for n, k in zip("pjr", (2, 4, 3))]
+    x = g.input("x", p, encoding="dense")
+    w = g.linear(x, p, "W")
+    a = g.concat([g.zero(w), w], (j,), "A")
+    z = g.linear(x, (p, r), "Z")
+    big = z
+    data = torch.ones(1, 1, 2, 3, dtype=torch.float16)
+    ctx = SimpleNamespace(dtype=data.dtype, factor=lambda _: 1., size=lambda d: d.extent)
+    for i in range(2):
+        big = g.scale(big, te.Mono(), f"tab{i}")
+        big.producer.attrs.update(table_value=gain)
+        data = primitives.of(big.producer).defn(big.producer).executes_as([data], None, ctx)
+    b = g.concat([big, g.zero(z)], (j, r), "B")
+    y = g.mix(a, b, j, "y")
+    inputs = [torch.tensor([[[0., 0., 1., 1.]]], dtype=data.dtype), torch.cat([data, torch.zeros_like(data)], 2)]
+    out = primitives.of(y.producer).defn(y.producer).executes_as(inputs, None, ctx)
+    v = g.input("v", r, encoding="dense")
+    g.loss(g.linear(g.add(y, g.scale(v, te.Mono.of(width=-1)), "u"), p, "head"), MSE)
+    for tensor in (w, z, a, b):
+        g.loss(tensor, MSE)
+    d = te.derive_for(g, te.ADAM)
+    head = te.parameterize(d, te.ADAM)["head"]
+    if gain == 1.:
+        assert not out.count_nonzero() and "y" in blocks.permanent(g)
+        assert head.init_std == te.Mono.of(width=1) and ZERO_PRODUCTS in head.assumes
+    else:
+        assert out.isnan().all() and "y" not in blocks.permanent(g)
+        assert blocks.UNRESOLVED in head.assumes and head.init_std == te.Mono()
+
+
+def test_the_native_domain_query_handles_a_wide_partition():
+    from tensor_engine.defn import blocks
+    g = te.Graph()
+    n = 256  # the public scalar protocol's countLimit on the backward zero flags
+    p, j, r = [g.dim(name, base_size=k) for name, k in zip("pjr", (2, 2*n, 3))]
+    x = g.input("x", p, encoding="dense")
+    v = g.input("v", (p, r), encoding="dense")
+    a = g.concat([x]*n, (j,), "A")
+    b = g.concat([v]*n, (j, r), "B")
+    g.loss(g.mix(a, b, j, "y"), MSE)
+    assert blocks.guarded(g) == {a.producer: b.producer, b.producer: a.producer}
+    # The native domain wire has no zero flags; test larger arity and nonsequential input numbering.
+    from tensor_engine.defn import scalar
+    axis, piece = t.feature(j), t.feature(p)
+    n = 1024
+    wide = t.move((t.B, t.P, axis), t.Cat(axis, (piece,) * n),
+                  *(t.Input((t.B, t.P, piece), i) for i in reversed(range(n))))
+    _, wire, _ = scalar.program(SimpleNamespace(inputs=[x]*n), t.Defn(wide))
+    assert core.ask(f"blocks.real 0 {wire}") == "true"

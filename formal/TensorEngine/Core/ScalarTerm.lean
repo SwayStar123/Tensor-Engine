@@ -44,11 +44,25 @@ structure Program where
   labels : Array (List Nat)
   deriving Inhabited
 
+/-- For k input occurrences, k buckets of indices below arity have
+    length at most ceil(arity/k) before the first duplicate. O(k+arity)
+    without allocating by an untrusted arity on the wire. -/
+private def distinctInputs (arity : Nat) (xs : List Nat) : Bool := Id.run do
+  let k := xs.length
+  let mut seen : Array (List Nat) := Array.replicate k []
+  for i in xs do
+    if i ≥ arity then return false
+    let bucket := i % k
+    let found := seen[bucket]?.getD []
+    if found.contains i then return false
+    seen := seen.setIfInBounds bucket (i :: found)
+  return true
+
 def Program.valid (p : Program) (count : Nat) : Bool :=
   let slots := p.nodes.filterMap fun n => match n.op with
     | .input k _ => some k
     | _ => none
-  !p.nodes.isEmpty && p.labels.size == p.nodes.length && slots.eraseDups.length == slots.length &&
+  !p.nodes.isEmpty && p.labels.size == p.nodes.length && distinctInputs p.arity slots &&
   p.nodes.zipIdx.all fun (n,i) =>
     let ls := p.labels[i]?.getD []
     let args := n.args

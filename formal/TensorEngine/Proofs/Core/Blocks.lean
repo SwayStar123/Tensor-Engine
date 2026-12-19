@@ -10,13 +10,14 @@ namespace TensorEngine.Core.Blocks
 
 /-- The mask-free carrier required by the real-valued support and
     motion laws, in addition to the scalar divisor guard. -/
-theorem realEntries_sound {gain} {p : Scalar.Program} (ok : realEntries gain p) {K v}
+theorem realEntries_sound {gains} {p : Scalar.Program} (ok : realEntries gains p) {K v}
     (run : Scalar.Executes K ⟨.exact,[],none,none,none⟩ p.nodes v) :
-    (∀ x : ℝ, |(gain : ℝ) * x| ≤ |x|) ∧ ∀ i, i < p.nodes.length → ¬v i none := by
+    (∀ gain ∈ gains, ∀ x : ℝ, |(gain : ℝ) * x| ≤ |x|) ∧ ∀ i, i < p.nodes.length → ¬v i none := by
   simp only [realEntries, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.mem_range] at ok
   constructor
-  · intro x
-    have h : |(gain : ℝ)| ≤ 1 := abs_le.mpr ⟨by exact_mod_cast ok.1.1.1, by exact_mod_cast ok.1.1.2⟩
+  · intro gain mem x
+    obtain ⟨lo,hi⟩ := ok.1.1 gain mem
+    have h : |(gain : ℝ)| ≤ 1 := abs_le.mpr ⟨by exact_mod_cast lo, by exact_mod_cast hi⟩
     rw [abs_mul]
     exact mul_le_of_le_one_left (abs_nonneg _) h
   intro i hi h

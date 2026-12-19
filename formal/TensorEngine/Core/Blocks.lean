@@ -118,16 +118,16 @@ def component : Parser String := do
 
 /-- A nonzero divisor alone does not exclude masked (-infinity) entries.
     Require all upstream programs to be real before using exact support. -/
-def realEntries (gain : Rat) (p : Program) : Bool :=
+def realEntries (gains : List Rat) (p : Program) : Bool :=
   let st := facts ⟨.exact,[],none,none,none⟩ p.nodes
-  decide (-1 ≤ gain ∧ gain ≤ 1) && p.nodes.all (divisor p.nodes.toArray) &&
+  gains.all (fun gain => decide (-1 ≤ gain ∧ gain ≤ 1)) && p.nodes.all (divisor p.nodes.toArray) &&
     (List.range p.nodes.length).all fun i => (atNode st i).range.finite
 
 def domain : Parser String := do
-  let gain ← rat
+  let gains ← repeatP rat (← nat)
   let p ← ScalarApi.program
   if !(← get).isEmpty then throw "trailing input"
-  return toString (realEntries gain p)
+  return toString (realEntries gains p)
 
 /-- For one alternative (a minimum), the signed powers of its zero
     inputs in each monomial. Negative powers are not licensed by a zero

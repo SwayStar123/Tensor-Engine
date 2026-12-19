@@ -557,6 +557,7 @@ class Derivation(DesiderataReport):
     # the keys do not read every field a copy may change
     orders_memo: dict = field(default_factory=IdMemo, init=False, repr=False, compare=False)
     block_boundary: tuple | None = field(default=None, repr=False, compare=False)
+    source_block_boundary: tuple | None = field(default=None, repr=False, compare=False)
     eps_sized: object | None = field(default=None, repr=False, compare=False)    # the optimizer `size_eps` sized for
     # its unsettled reasons (`size_eps`, `_steps_hold`), dropped by a copy for another (`eps_sized_for`)
     eps_unsettled: tuple[str, ...] = field(default=(), repr=False, compare=False)
@@ -5344,6 +5345,7 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
     with _certifying(), scoped(init):     # every step reading the zero set: its own (`provenance.zero_set`)
         derivation = _derive(graph, assumptions, init_independent_of, init, limits=limits)
         derivation.source, derivation.unreached, derivation.unstepped = full, unreached, unstepped
+        derivation.source_block_boundary = adjoint_blocks.boundary(full)
         for name, why in invariant.items():
             if ZERO_PRODUCTS in why:
                 derivation.param_stated[name] = tuple(dict.fromkeys(derivation.param_stated.get(name, ()) + why))

@@ -508,8 +508,6 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     if not isinstance(d, Derivation) or not isinstance(optimizer, Optimizer):
         raise TypeError("parameterize takes derive_for(graph, optimizer)'s Derivation and the same engine optimizer "
                         "descriptor (e.g. tensor_engine.ADAM)")
-    from .defn import blocks
-    blocks.check_binding(d, export=True)
     if refused := d.outside_domain:
         premises, roles = coefficient_premises(d), parameter_roles(d.graph)
         rules = {}
@@ -522,6 +520,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         for name, found in statuses(d, rules, ()).items():
             rules[name].verification = found
         return rules
+    from .defn import blocks
+    blocks.check_binding(d, export=True)
     with claims_computed() as read:
         rules = _rendered(d, optimizer, gauge, training, decay_radius, run, base)
     for name, found in statuses(d, rules, read).items():

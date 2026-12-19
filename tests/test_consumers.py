@@ -147,7 +147,7 @@ RECORDS = {
         "certificates", "certification", "unsettled", "row_steps", "proof_forms_capped", "reach", "exchanges",
         "exchange_certificates", "uncertified_exchanges", "carried_reads", "met", "deduplicated",
         "conventions", "eps_unsettled", "face_readings", "refusal_only_attainment", "refuted_premises",
-        "block_boundary",   # cache key: the graph and placements a solved adjoint was checked against
+        "block_boundary", "source_block_boundary",  # cache keys of the stepped graph and the source of freezes
         "op_stated",        # the premises withheld or recorded at each use, not executable coefficients
         "row_regimes",      # the regimes each row's rule logged, which `_premises_by_rule` places premises on
         "contract"},     # read by parameterize into each `Rule.contract`, which the consumers execute
