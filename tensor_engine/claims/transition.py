@@ -3,8 +3,7 @@ from ..assumptions import Stated
 from .core import Bounds, Claim, F, claim_exports
 
 AREA = "Transition"
-LEAN_IMPORTS = ("Mathlib.Analysis.InnerProductSpace.Basic", "Mathlib.Analysis.SpecialFunctions.Pow.Real",
-                "Mathlib.Algebra.BigOperators.Intervals")
+LEAN_IMPORTS = ("Mathlib.Analysis.InnerProductSpace.Basic", "Mathlib.Analysis.SpecialFunctions.Pow.Real")
 LEAN_OPENS = ("Finset",)
 EXTRA_THEOREMS = ()
 

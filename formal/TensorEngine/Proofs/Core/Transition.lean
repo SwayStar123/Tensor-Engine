@@ -2,8 +2,6 @@ import TensorEngine.Core.Transition
 import Mathlib.Analysis.InnerProductSpace.PiL2
 import Mathlib.Analysis.SpecialFunctions.Sigmoid
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Deriv
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Module
 
 namespace TensorEngine.Core.Transition
 noncomputable section
