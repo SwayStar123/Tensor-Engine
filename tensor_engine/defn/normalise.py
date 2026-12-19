@@ -192,7 +192,8 @@ def _bound(op):
     from .program import require
     out = term_for(of(op), op).out
     p = profile(out)
-    require(p is not None, out, "a verified degree and sphere profile" if core.available() else core.UNAVAILABLE.name)
+    detail = "" if core.available() else f" ({core.UNAVAILABLE.name})"
+    require(p is not None, out, f"a verified normaliser degree and sphere profile{detail}")
     return p
 
 
