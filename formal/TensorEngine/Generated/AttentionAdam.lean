@@ -12,7 +12,8 @@ def attention_adam_rank_s_outer_identity : Prop :=
   ∀ (S t m n : ℕ) (c : Programs.AdamMlp.Cfg) (W₀ : Fin m → Fin n → ℝ)
     (left : Fin t → Fin S → Fin m → ℝ) (right : Fin t → Fin S → Fin n → ℝ)
     (lr scale : ℝ) (x : Fin n → ℝ) (y : Fin m → ℝ),
-    0 ≤ c.β₁ → c.β₁ < 1 → 0 < c.β₂ → c.β₂ < 1 → 0 < c.ε →
+    ∀ (hf_optimizer_betas : 0 ≤ c.β₁) (hf_optimizer_betas : c.β₁ < 1), 0 < c.β₂ →
+    ∀ (hf_optimizer_betas : c.β₂ < 1), 0 < c.ε →
     (∀ i, Ops.linear scale (Programs.AttentionAdam.trained c W₀ left right lr) x i =
       Ops.linear scale W₀ x i - scale * lr * ∑ j, Programs.AttentionAdam.directions c left right i j * x j) ∧
     (∀ j, Ops.linearT scale (Programs.AttentionAdam.trained c W₀ left right lr) y j =
@@ -21,7 +22,7 @@ def attention_adam_rank_s_outer_identity : Prop :=
 /-- When `0 < beta2 < 1` and epsilon is positive, the rank-S scalar-history map is bounded and globally Lipschitz; its Lipschitz constant is at most S times the scalar-history Lipschitz constant.
     Used by: `attention_adam_outer_consistent` and the limit lemmas: Lipschitz outer functions. -/
 def attention_adam_rank_s_outer_regular_identity : Prop :=
-  ∀ (c : Programs.AdamMlp.Cfg), 0 < c.β₂ → c.β₂ < 1 → 0 < c.ε → ∀ (S t : ℕ),
+  ∀ (c : Programs.AdamMlp.Cfg), 0 < c.β₂ → ∀ (hf_optimizer_betas : c.β₂ < 1), 0 < c.ε → ∀ (S t : ℕ),
     (∃ B, 0 ≤ B ∧ ∀ z : Fin t → Fin S → ℝ, |Programs.AttentionAdam.rankSMap c z| ≤ B) ∧
     (∃ L, 0 ≤ L ∧ ∀ z z' : Fin t → Fin S → ℝ,
       |Programs.AttentionAdam.rankSMap c z - Programs.AttentionAdam.rankSMap c z'| ≤ L * ‖z - z'‖)
@@ -32,7 +33,8 @@ def attention_adam_matrix_invariant_identity : Prop :=
   ∀ (S t m n : ℕ) (c : Programs.AdamMlp.Cfg) (lr : ℝ)
     (left : Fin t → Fin S → Fin m → ℝ) (right : Fin t → Fin S → Fin n → ℝ)
     (W₀ : Fin m → Fin n → ℝ),
-    0 ≤ c.β₁ → c.β₁ < 1 → 0 < c.β₂ → c.β₂ < 1 → 0 < c.ε →
+    ∀ (hf_optimizer_betas : 0 ≤ c.β₁) (hf_optimizer_betas : c.β₁ < 1), 0 < c.β₂ →
+    ∀ (hf_optimizer_betas : c.β₂ < 1), 0 < c.ε →
     (Programs.AttentionAdam.matrixRun c lr
       (fun r i j => if h : r < t then ∑ p, left ⟨r, h⟩ p i * right ⟨r, h⟩ p j else 0) W₀ t).weight =
       Programs.AttentionAdam.trained c W₀ left right lr
@@ -43,7 +45,8 @@ def attention_adam_run_executed_identity : Prop :=
   ∀ (c : Programs.AdamMlp.Cfg) (lr eps : Fin 5 → ℝ) (S n : ℕ)
     (dl : Fin S → ℝ → ℝ) (H : Fin S → Fin n → ℝ)
     (W₀ : Programs.AttnNet.NW n) (t : ℕ),
-    0 ≤ c.β₁ → c.β₁ < 1 → 0 < c.β₂ → c.β₂ < 1 → (∀ u, 0 < eps u) →
+    ∀ (hf_optimizer_betas : 0 ≤ c.β₁) (hf_optimizer_betas : c.β₁ < 1), 0 < c.β₂ →
+    ∀ (hf_optimizer_betas : c.β₂ < 1), (∀ u, 0 < eps u) →
     let hist := fun r => (Programs.AttentionAdam.run c lr eps dl H W₀ r).weights
     (Programs.AttentionAdam.run c lr eps dl H W₀ t).WQ =
         Programs.AttentionAdam.matrixRun ({ c with ε := eps 0 }) (lr 0)
@@ -67,7 +70,8 @@ def attention_adam_weights_rank_s_identity : Prop :=
   ∀ (c : Programs.AdamMlp.Cfg) (lr eps : Fin 5 → ℝ) (S n : ℕ)
     (dl : Fin S → ℝ → ℝ) (H : Fin S → Fin n → ℝ)
     (W₀ : Programs.AttnNet.NW n) (t : ℕ),
-    0 ≤ c.β₁ → c.β₁ < 1 → 0 < c.β₂ → c.β₂ < 1 → (∀ u, 0 < eps u) →
+    ∀ (hf_optimizer_betas : 0 ≤ c.β₁) (hf_optimizer_betas : c.β₁ < 1), 0 < c.β₂ →
+    ∀ (hf_optimizer_betas : c.β₂ < 1), (∀ u, 0 < eps u) →
     let hist := fun r ↦ (Programs.AttentionAdam.run c lr eps dl H W₀ r).weights
     let current := (Programs.AttentionAdam.run c lr eps dl H W₀ t).weights
     current.WQ = Programs.AttentionAdam.trained ({ c with ε := eps 0 }) W₀.WQ
@@ -93,7 +97,7 @@ def attention_adam_outer_consistent_identity : Prop :=
     Used by: the infinite-width limit of the attention Adam program (every S, T and loss with Lipschitz ℓ'). -/
 def attention_adam_limit_identity : Prop :=
   ∀ {S d : ℕ} (c : Programs.AttentionAdam.AsNet.Cfg S d) (T : ℕ), Programs.AttentionAdam.AsNet.Reg c →
-    ∀ t ≤ T,
+    ∀ (t : ℕ) (hd_step_index : t ≤ T),
       (∀ p, Programs.InProb.ToConst (M := (Programs.AttentionAdam.AsNet.net c).nMat T) (fun _ Ws => Programs.AttnNet.nF
           (Programs.AttentionAdam.AsNet.exec c T Ws t).weights (Programs.AttentionAdam.AsNet.Htok c T Ws) p) (Programs.AttentionAdam.AsNet.momLim c T t (.f p))) ∧
       (∀ p q, Programs.InProb.ToConst (M := (Programs.AttentionAdam.AsNet.net c).nMat T) (fun _ Ws => Programs.AttnNet.nSc
@@ -108,7 +112,7 @@ def attention_adam_limit_identity : Prop :=
     Used by: the infinite-width limit of the attention Adam program: the trained rows, not only the moments. -/
 def attention_adam_avg_limit_identity : Prop :=
   ∀ {S d : ℕ} (c : Programs.AttentionAdam.AsNet.Cfg S d) (T : ℕ), Programs.AttentionAdam.AsNet.Reg c →
-    ∀ {D : ℕ} (sel : Fin D → Programs.AttentionAdam.AsNet.Fld × ℕ × Fin S), (∀ k, (sel k).2.1 ≤ T) →
+    ∀ {D : ℕ} (sel : Fin D → Programs.AttentionAdam.AsNet.Fld × ℕ × Fin S) (hd_step_index : ∀ k, (sel k).2.1 ≤ T),
     ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
     Programs.InProb.ToConst (M := (Programs.AttentionAdam.AsNet.net c).nMat T)
       (fun n Ws => (∑ i, f fun k => Programs.AttentionAdam.AsNet.fldW c (Programs.AttentionAdam.AsNet.exec c T Ws (sel k).2.1).weights (Programs.AttentionAdam.AsNet.Htok c T Ws)
@@ -118,18 +122,21 @@ def attention_adam_avg_limit_identity : Prop :=
 /-- For every S ≥ 1, d, T ≥ 1 and every loss with Lipschitz ℓ', under `AsNet.Reg`, linearly independent tokens, 0 ≤ β₁ < 1 and η⟨x_0, k_0⟩ ≠ 0 (κ_0,q = Σ_p P_0,pq ℓ'_p(f_0p) at the net's step-0 limit scores and outputs (`kap0`, from `momLim`), k_0 = Σ_q κ_0,q x_q (`kTok`)), the step-1 limit output at position 0 has the sign of −η⟨x_0, k_0⟩: η⟨x_0, k_0⟩ f*_10 < 0. The conclusion is about `momLim c T 1 (.f 0)`, the limit of the executed f_10 (`attention_adam_limit`). f*_10 = E[v_1 Y_10] is a sum of three terms of that sign: the Onsager term of Ŷ_10 = W_O A_10/√n, which runs through the step-0 transposed use of W_O (`bO`, with bA_p = ℓ'_p(f_0p)·bO, whose G-var is v̂_0), the step-1 W_O event at position 0 and the step-0 readout update (`AsNet.out10_sign`). First conjunct: the hypotheses hold at every S ≥ 1 for d = S, the standard-basis tokens, the logistic loss with label 1 at every position (then ⟨x_0, k_0⟩ = κ_0,0 < 0), η = 1, β = (0.9, 0.999), ε = 10⁻³.
     Used by: a sign law of the limit of `attention_adam_limit` (the step-1 output at position 0). -/
 def attention_adam_step1_output_sign_identity : Prop :=
-  (∀ (S : ℕ) [NeZero S], ∃ c : Programs.AttentionAdam.AsNet.Cfg S S, (∀ p, c.dl p = Programs.GenX.ylogistic 1) ∧ Programs.AttentionAdam.AsNet.Reg c ∧
+  (∀ (S : ℕ) [hr_at_least_one_term : NeZero S], ∃ c : Programs.AttentionAdam.AsNet.Cfg S S, (∀ p, c.dl p = Programs.GenX.ylogistic 1) ∧
+    Programs.AttentionAdam.AsNet.Reg c ∧
     LinearIndependent ℝ c.x ∧ 0 ≤ c.adam.β₁ ∧ c.adam.β₁ < 1 ∧ c.adam.η ≠ 0 ∧
     ∀ T, c.adam.η * ∑ b, c.x 0 b * Programs.AttentionAdam.AsNet.kTok c (Programs.AttentionAdam.AsNet.kap0 c T) b ≠ 0) ∧
-  ∀ {S d : ℕ} [NeZero S] (c : Programs.AttentionAdam.AsNet.Cfg S d) (T : ℕ), Programs.AttentionAdam.AsNet.Reg c → LinearIndependent ℝ c.x → 0 ≤ c.adam.β₁ →
-    c.adam.β₁ < 1 → 1 ≤ T →
+  ∀ {S d : ℕ} [hr_at_least_one_term : NeZero S] (c : Programs.AttentionAdam.AsNet.Cfg S d) (T : ℕ), Programs.AttentionAdam.AsNet.Reg c → LinearIndependent ℝ c.x →
+    ∀ (hf_optimizer_betas : 0 ≤ c.adam.β₁),
+    ∀ (hf_optimizer_betas : c.adam.β₁ < 1) (hd_step_index : 1 ≤ T),
     c.adam.η * ∑ b, c.x 0 b * Programs.AttentionAdam.AsNet.kTok c (Programs.AttentionAdam.AsNet.kap0 c T) b ≠ 0 →
     c.adam.η * (∑ b, c.x 0 b * Programs.AttentionAdam.AsNet.kTok c (Programs.AttentionAdam.AsNet.kap0 c T) b) * Programs.AttentionAdam.AsNet.momLim c T 1 (.f 0) < 0
 
 /-- For every configuration with `AsNet.Reg`, every T ≥ 1 and any two distinct positions p ≠ p' (so S ≥ 2), the limit pivots (`Net.piv`) of the step-1 forward uses of W_O at p and p' are not both nonzero. In the net encoding the inputs of the frozen-token uses of W_Q, W_K, W_V repeat at every step, so their pivots vanish (`Net.pRow_repeat`, `Net.not_piv_of_comb`; not part of this claim). This claim is about the W_O forward class, which has no duplicates: for S ≥ 2 and T ≥ 1 the step-1 inputs A_1p = Σ_q P_1,pq (V_0q − η λ_q g(v̂_0)) add at most one direction to span{A_0q}, so at most one step-1 W_O pivot is nonzero, in any order of the step-1 uses. The step-0 W_V gradient is rank one (every position's backward signal is ℓ'_p(f_0p) times the transposed G-var v̂_0 = W_Oᵀ v_0/√n), so the step-1 W_V event at q is G_q(κ v̂_0) with G_q(a) = E[ψ(Σ_p a_p H_p) H_q]; H_q − λ_q c is uncorrelated with c = Σ_p κ_p H_p, hence averages out (reflection symmetry of the Gaussian image law), so G_q(κ y) = λ_q g(y) for one g (`AsNet.Ostar_prop`); span{V_0q} = span{A_0q} since P_0 is lower triangular with positive diagonal. The ideal program is therefore not rank stable even after removing duplicate uses.
     Used by: statement quality: why `attention_adam_limit` uses the frozen ideal program. -/
 def attention_adam_step1_pivot_vanishes_identity : Prop :=
-  ∀ {S d : ℕ} (c : Programs.AttentionAdam.AsNet.Cfg S d) (T : ℕ), 1 ≤ T → Programs.AttentionAdam.AsNet.Reg c → ∀ p p' : Fin S, p ≠ p' →
+  ∀ {S d : ℕ} (c : Programs.AttentionAdam.AsNet.Cfg S d) (T : ℕ) (hd_step_index : 1 ≤ T), Programs.AttentionAdam.AsNet.Reg c → ∀ p p' : Fin S,
+    ∀ (hd_distinct_indices : p ≠ p'),
     ¬ ((Programs.AttentionAdam.AsNet.net c).piv T ((Programs.AttentionAdam.AsNet.net c).slot (.Y p) 1) ∧ (Programs.AttentionAdam.AsNet.net c).piv T ((Programs.AttentionAdam.AsNet.net c).slot (.Y p') 1))
 
 end TensorEngine
