@@ -35,7 +35,7 @@ from tensor_engine.defn.correspondence import placed
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.defn.run import _Interpreter, interpret, is_run
 from tensor_engine.lp import Certificate, SearchCertificate, verify
-from tensor_engine.exponents import Var
+from tensor_engine.exponents import Affine, Var
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import COEFFICIENTS, PastCrossover, Status, unit_rules
 from tensor_engine.primitives import of
@@ -711,6 +711,9 @@ def check_indices(c):
                 branch = reasons + [c.disjunction_whys[i] for i in node.split]
                 pending.extend((child, branch) for child in node.children)
         return
+    # Ordinary solve results and search leaves have no union extension.
+    assert c.base_row_count is None and not c.disjunctions and not c.disjunction_whys and not c.levels, (
+        "unexpected ordinary certificate extension")
     indices((*c.pins, *c.loss), n)
     indices(c.frozen, len(c.rows))
     indices(c.infeasible, len(c.rows))
@@ -734,7 +737,9 @@ def certificate(result, request=None):
         index = {v: i for i, v in enumerate(request.variables)}
         assert c.names == list(map(str, request.variables))
         requested_rows = list(request.rows)
-        if isinstance(c, SearchCertificate):
+        assert all(d.alternatives for d in request.desiderata)
+        if request.desiderata:
+            assert isinstance(c, SearchCertificate), "ordinary certificate omits requested requirements"
             requested_rows += [(d.alternatives[0], d.why) for d in request.desiderata if len(d.alternatives) == 1]
         assert c.whys == [str(why) for _, why in requested_rows], "solver row reason mismatch"
         assert c.disjunction_whys == [d.why for d in request.desiderata if len(d.alternatives) > 1]
@@ -768,12 +773,34 @@ def certificate(result, request=None):
                 assert point[label] == public[label]
 
 
+def check_union(call, lp, base, variables):
+    """These probes have no unmet requirements: certify the whole unrelaxed union."""
+    requirements = tuple(dict.fromkeys((*call.requested, *call.pruning.before)))
+    assert call.desiderata == requirements
+    assert lp.levels == [0] * len(requirements), "relaxed or missing requirement"
+    rows = list(base)
+    choices = []
+    for item in requirements:
+        alternatives = [({variables[v]: Fraction(q) for v, q in expr.coeffs}, -expr.const.at({"width": 1}))
+                        for expr in item.alternatives]
+        assert alternatives
+        if len(alternatives) == 1:
+            rows.extend(alternatives)
+        else:
+            choices.append(alternatives)
+    assert lp.base_row_count == len(rows) and lp.rows[:len(rows)] == rows, "wrong union rows"
+    assert lp.disjunctions == choices, "wrong union disjunctions"
+    for selected, alternatives in zip(lp.rows[len(rows):], choices, strict=True):
+        assert selected in alternatives, "not a selected alternative"
+
+
 def check_pruning(result, calls):
     assert calls and all(call.pruning == result.pruning for call in calls)
-    proofs = [uniqueness.analyse(call).certificate for call in calls]
-    payload = sc.solver_request(result, calls, proofs)
+    # Keep request data independent of the proof producer and serializer.
+    call, = copy.deepcopy(calls)
+    proofs = [uniqueness.analyse(c).certificate for c in calls]
+    payload = sc.solver_request(result, copy.deepcopy(calls), copy.deepcopy(proofs))
     # Require the entire pruning input on the wire, not just an accepted (possibly empty) replay.
-    call, = calls
     variables = {var: i for i, var in enumerate(call.variables)}
     def row_text(row):
         form, bound = row
@@ -782,7 +809,7 @@ def check_pruning(result, calls):
 
     base = _exact_rows([expr for expr, _ in call.rows], variables, {"width": Fraction(1)})
     lp = proofs[0].lp
-    assert lp.rows[:len(base)] == base
+    check_union(call, lp, base, variables)
     assert all(lp.point[variables[v]] == value for v, value in call.solution.items())
     expected = []
     for label, rows in (("before", call.pruning.before), ("after", call.pruning.after)):
@@ -838,9 +865,9 @@ def derive_with_request(graph):
     result = None
     with patch.object(solve, "_pruned", observed):
         calls = sc.capture(derive, returned_only=True)
-    check_pruning(result, calls)
     call, = calls
     request = copy.deepcopy(replace(call, desiderata=call.requested, fixed_point=None))
+    check_pruning(result, calls)
     certificate(result, request)
     return result, request
 
@@ -2518,6 +2545,35 @@ def test_invalid_answers():
         different = derive_for(complete(RESPELLINGS["abs_twice"].reference(other, *ports)), ADAM)
     request = log.of(different).calls[-1]
     certificate(different, request)
+    ordinary, = different.certificates
+    assert isinstance(ordinary, Certificate) and not request.desiderata
+    for changes in (dict(base_row_count=len(ordinary.rows) + 1), dict(levels=[Fraction(-1)])):
+        with pytest.raises(AssertionError, match="ordinary certificate extension"):
+            certificate(replace(different, certificates=(replace(ordinary, **changes),)), request)
+    violated = Desideratum("stability", (Affine.var(Var("sigma", "W_in")) + Mono.of(width=1),), "violated")
+    with pytest.raises(AssertionError, match="omits requested requirements"):
+        certificate(different, request._replace(desiderata=(violated,)))
+    wrong_level = replace(cert, levels=[q + 1 for q in cert.levels])
+    with pytest.raises(AssertionError):
+        certificate(replace(result, certificates=(wrong_level,)))
+
+    for fault in ("omit", "relax", "substitute", "boundary"):
+        def unrelated(call, analyse=uniqueness.analyse):
+            if fault == "omit":
+                return analyse(replace(call, desiderata=()))
+            proof = analyse(call)
+            lp = proof.certificate.lp
+            if fault == "relax":
+                lp.levels[0] = Fraction(-1)
+            elif fault == "boundary":
+                lp.base_row_count += 1
+            else:
+                lp.disjunctions[0][0] = ({}, Fraction(123))
+            return proof
+
+        with patch.object(uniqueness, "analyse", unrelated), pytest.raises(AssertionError, match="union|requirement"):
+            run("phase_gate", NOVEL["phase_gate"], False)
+
     from tensor_engine import solve
 
     def erase_steps(*args, original=solve._pruned, **kwargs):
