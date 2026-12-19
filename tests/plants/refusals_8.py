@@ -945,7 +945,7 @@ def _repeat_extent(want: int):
 
 
 def _offset_first_step(c: float):
-    """`Offset.first_step` of ``x + c`` for a deterministic input x = 1 (RMS 1, mean 1 per RMS, kurtosis 1)."""
+    """The first step of the offset ``x + c`` for a deterministic input x = 1 (RMS 1, mean 1 per RMS, kurtosis 1)."""
     g, x = _dense()
     op = g.offset(x, "y", value=c).producer
     return PRIMITIVES["offset"].first_step(op, [Stat(1.0, kurt=1.0, along=Along(1.0))], None,
@@ -958,7 +958,7 @@ PRIMITIVE = {
     "tensor_engine.primitives.lerp:_root_mean": (
         Plant(lambda: lerp._root_mean(1.0, 1.0, 1e6), lambda: lerp._root_mean(1.0, 1.0, 1.0), raises=FirstStepRefused,
               core=True),),
-    "tensor_engine.primitives.offset:Offset.first_step": guards(_offset_first_step, (0.5,), [(-1.0,)],
+    "tensor_engine.step_constants:shift_rule": guards(_offset_first_step, (0.5,), [(-1.0,)],
                                                                 FirstStepRefused),
     "tensor_engine.step_constants:enclosed_midpoint": guards(
         enclosed_midpoint, ("E x", 1.0, 1.04), [("E x", 1.0, 2.0), ("E x", -1.0, 1.0), ("E x", -2.0, -1.0)],
