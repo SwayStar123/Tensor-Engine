@@ -283,8 +283,9 @@ FLOORED_STATISTIC = Claim(
     ε ^ (-d⁻¹) / (K * (1 + b) ^ (1 + d⁻¹)) * ‖g‖ ≤ ‖A.adjoint g‖ ∧
     ‖A.adjoint g‖ ≤ ε ^ (-d⁻¹) * K * ‖g‖
 """,
-        "orthogonal": _FLOOR_DIFF + """
-  (hp_power_floor : w = (‖x‖ ^ 2)⁻¹ • x) (g : E),
+        "orthogonal": _FLOOR + """
+  (x : E) (hp_power_floor : x ≠ 0)
+  (hp_power_floor : HasFDerivAt q (q x • innerSL ℝ ((‖x‖ ^ 2)⁻¹ • x)) x) (g : E),
   let t := weight d ε (q x)
   ‖(fderiv ℝ (floored q d ε) x).adjoint g‖ ^ 2 = rate d ε (q x) ^ 2 *
     (‖remove x g‖ ^ 2 + (1 - t) ^ 2 * (⟪x, g⟫ ^ 2 / ‖x‖ ^ 2))

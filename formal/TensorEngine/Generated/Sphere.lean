@@ -303,8 +303,8 @@ def floored_statistic_orthogonal : Prop :=
   ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [hd_rms_space : FiniteDimensional ℝ E]
     (q : E → ℝ) (hp_power_floor : Gauge q) (d ε : ℝ)
     (hp_power_floor : 0 < d) (hp_power_floor : 0 < ε)
-    (x w : E) (hp_power_floor : x ≠ 0) (hp_power_floor : HasFDerivAt q (q x • innerSL ℝ w) x)
-    (hp_power_floor : w = (‖x‖ ^ 2)⁻¹ • x) (g : E),
+    (x : E) (hp_power_floor : x ≠ 0)
+    (hp_power_floor : HasFDerivAt q (q x • innerSL ℝ ((‖x‖ ^ 2)⁻¹ • x)) x) (g : E),
     let t := weight d ε (q x)
     ‖(fderiv ℝ (floored q d ε) x).adjoint g‖ ^ 2 = rate d ε (q x) ^ 2 *
       (‖remove x g‖ ^ 2 + (1 - t) ^ 2 * (⟪x, g⟫ ^ 2 / ‖x‖ ^ 2))

@@ -219,10 +219,10 @@ theorem floored_statistic_differential_holds : floored_statistic_differential :=
     exact diff_errors hd he hs (dot_symm dot) g
 
 theorem floored_statistic_orthogonal_holds : floored_statistic_orthogonal := by
-  intro E _ _ _ q hq d ε hd he x w hx diff hw g
-  have back := ((floored_statistic_differential_holds q hq d ε hd he x w hx diff).2.2.2.2.2 g).1
+  intro E _ _ _ q hq d ε hd he x hx diff g
+  have back := ((floored_statistic_differential_holds q hq d ε hd he x _ hx diff).2.2.2.2.2 g).1
   have hp := norm_pos_iff.mpr hx
-  rw [back, norm_smul, Real.norm_eq_abs, mul_pow, sq_abs, hw, tilt, smul_smul, norm_cut, remove_sq]
+  rw [back, norm_smul, Real.norm_eq_abs, mul_pow, sq_abs, tilt, smul_smul, norm_cut, remove_sq]
   field_simp
   ring
 
