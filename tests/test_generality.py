@@ -24,8 +24,9 @@ from unittest.mock import Mock, patch
 import pytest
 import torch
 
-from tensor_engine import ADAM, DerivationError, Graph, Mono, derive_for, measurable, parameterize
+from tensor_engine import ADAM, DerivationError, Graph, Mono, core, derive_for, measurable, parameterize, uniqueness
 from tensor_engine.assumptions import Checked, Decision, Propagation, Stated, Verdict, entry_name
+from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.claims.core import claims_computed
 from tensor_engine.calculus import update_descriptor
 from tensor_engine.defn import term as t
@@ -504,6 +505,8 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
             upstream = torch.randn(expected.shape, generator=rng, dtype=expected.dtype)
             unchanged()
             boundaries = [recorded[key][0] for key in projections]
+            projections[y.name] = local_reference
+            boundaries.append(local)
             left = adjoints(actual, boundaries, upstream)
             right = adjoints(expected, projections.values(), upstream)
             for name, value, a, b in zip(projections, boundaries, left, right, strict=True):
@@ -708,12 +711,25 @@ def certificate(result, request=None):
                 assert point[label] == public[label]
 
 
+def check_pruning(result, calls):
+    assert calls and all(call.pruning == result.pruning for call in calls)
+    proofs = [uniqueness.analyse(call).certificate for call in calls]
+    payload = sc.solver_request(result, calls, proofs)
+    reply = core.request(payload)
+    assert reply.startswith(f"ok solves={len(calls)} "), reply
+
+
 def derive_with_request(graph):
-    with solve_log() as log:
+    def derive():
+        nonlocal result
         result = derive_for(graph, ADAM)
-    solve = log.of(result)
-    assert solve and solve.calls, "no logged solve for the returned point"
-    request = copy.deepcopy(solve.calls[-1])
+        return result
+
+    result = None
+    calls = sc.capture(derive, returned_only=True)
+    check_pruning(result, calls)
+    call, = calls
+    request = copy.deepcopy(replace(call, desiderata=call.requested, fixed_point=None))
     certificate(result, request)
     return result, request
 
@@ -747,6 +763,9 @@ def coefficients(result, rules=None, rendered=None, request=None):
         r = rules[name]
         assert (result.scales[name].sigma, result.scales[name].mu) == (p.sigma, p.mu)
         assert r.shape == " x ".join(d.name for d in p.param.shape)
+        assert all(getattr(r, field) is None for field in ("corrector_status", "offset_certificate_status",
+                                                           "biased_drift", "augmented_state", "memory_class",
+                                                           "response_source"))
         assert r.update == update_descriptor(ADAM, p.param, p.geometry), "wrong update descriptor"
         assert r.stock == "AdamW" and r.update_identity == ("adam", False) and r.exposure == Exposure()
         assert r.role is not None and r.role == roles[name] and set(r.role.gates) <= result.params.keys()
@@ -937,7 +956,16 @@ def match_shipped(actual, reference, aliases=None):
     assert actual.factors == reference.factors == {}
     assert actual.numeric == reference.numeric == {}
     def statement_name(name):
-        return re.sub(r"(?<= at )[^ ]+", lambda m: aliases.get(m[0], m[0]), name)
+        return re.sub(r"(?<= at )\w+", lambda m: aliases.get(m[0], m[0]), name)
+
+    def diagnostic(text):
+        # A site prefix can own a sorted list of reasons whose order changes after renaming.
+        if "; " not in text:
+            return rename(text)
+        site, separator, reasons = text.partition(": ")
+        if not separator:
+            return rename(text)
+        return aliases.get(site, site) + separator + "; ".join(sorted(map(rename, reasons.split("; "))))
 
     def affine(term):
         coeffs = ((replace(v, owner=aliases.get(v.owner, v.owner)), c) for v, c in term.coeffs)
@@ -959,6 +987,10 @@ def match_shipped(actual, reference, aliases=None):
             if s.kind == "desideratum":
                 family, options, frozen, proof = s.evidence
                 return s._replace(evidence=(family, terms(options), frozen, witness(proof)))
+            if s.kind == "choice/broadcast_means":
+                mean, = s.evidence
+                if mean.statistic:
+                    s = s._replace(evidence=(replace(mean, statistic=statement_name(mean.statistic)),))
             if s.kind == "role":
                 key, gates = s.evidence
                 s = s._replace(evidence=(key, tuple(sorted(aliases.get(k, k) for k in gates))))
@@ -975,6 +1007,10 @@ def match_shipped(actual, reference, aliases=None):
                 family, options, frozen, witness = s.evidence
                 return s._replace(name=rename(s.name), evidence=(family, tuple(map(affine, options)), frozen,
                                                                translate(witness)))
+            if s.kind == "choice/broadcast_means":
+                mean, = s.evidence
+                if mean.statistic:
+                    s = s._replace(evidence=(replace(mean, statistic=statement_name(mean.statistic)),))
             if s.kind == "role":
                 key, gates = s.evidence
                 s = s._replace(evidence=(key, tuple(sorted(aliases.get(k, k) for k in gates))))
@@ -992,8 +1028,8 @@ def match_shipped(actual, reference, aliases=None):
             return s._replace(name=aliases.get(s.name, s.name))
         if isinstance(s, Stated):
             # Sites and local diagnostics use op names. The mathematical statement never does.
-            return replace(s, name=statement_name(s.name), at=tuple(sorted(aliases.get(n, n) for n in s.at)),
-                           reasons=tuple(sorted(map(rename, s.reasons))))
+            return replace(s, name=statement_name(s.name), statement=statement_name(s.statement), at=tuple(sorted(aliases.get(n, n) for n in s.at)),
+                           reasons=tuple(sorted(map(diagnostic, s.reasons))))
         return replace(s, reason=rename(s.reason))
 
     memo = {}
@@ -1114,7 +1150,7 @@ def run(name, probe, respelling, registered=None):
 
     def validate(solved, start, output, transpose=False, check_source=False):
         derived, request = solved
-        before = pickle.dumps((derived.certificates, derived.certification))
+        before = pickle.dumps((derived.certificates, derived.certification, derived.pruning))
         # The candidate must consume exactly the coordinates declared by the user.
         assert derived.reads is not None and derived.exempt is not None
         with claims_computed() as rendered:
@@ -1129,7 +1165,7 @@ def run(name, probe, respelling, registered=None):
         if probe.mass_axes:
             normalized = (output.dims[i] for i in probe.mass_axes if -len(output.dims) <= i < 0)
             assert derived.forward[output.name] == -volume(normalized)
-        assert before == pickle.dumps((derived.certificates, derived.certification)), "changed solver certificate"
+        assert before == pickle.dumps((derived.certificates, derived.certification, derived.pruning)), "changed solver certificate"
         return coefficients(derived, rules, rendered, request), snapshots
 
     builder = probe.reference if respelling else probe.shipped
@@ -1597,6 +1633,14 @@ def test_generality_plants():
     with patch.object(GraphModel, "forward", shifted_forward), pytest.raises(AssertionError, match="projected probe"):
         run("learned_temperature", NOVEL["learned_temperature"], False)
 
+    def detached_record(model, *args, forward=GraphModel.forward, **kwargs):
+        logits, records = forward(model, *args, **kwargs)
+        records["probe"][0] = records["probe"][0].clone()
+        return logits, records
+
+    with patch.object(GraphModel, "forward", detached_record), pytest.raises(AssertionError, match="projected adjoint at probe"):
+        run("phase_gate", probe, False)
+
     def disconnect(model, *args, forward=GraphModel.forward, **kwargs):
         for key in list(model.params):
             model.params[key] = torch.nn.Parameter(model.params[key].detach().clone())
@@ -1986,7 +2030,7 @@ def test_reference_layouts():
                                      for k in names.values()})
         with patch.object(re, "sub", wraps=re.sub) as substitutions:
             match_shipped(new, old, names)
-            assert substitutions.call_count == 2 * n
+            assert substitutions.call_count == 3 * n
 
     def residual(reverse):
         g, (a, b), finish = surround("branches")
@@ -2037,6 +2081,20 @@ def test_reference_layouts():
         match_shipped(new._replace(premises={**new.premises, None: old.premises[None]}), old, aliases)
     with pytest.raises(AssertionError):
         match_shipped(new._replace(premises={**new.premises, None: set()}), old, aliases)
+
+    def gain(site):
+        g, (x,), finish = surround("single")
+        scaled = g.gain(x, site, ())
+        y = g.feature_softmax(scaled, x.dims[-1], "probe")
+        return coefficients(derive_checked(finish(y)))
+
+    orig, renamed = gain("probe_0"), gain("extra")
+    mapping = {"probe_0": "extra"}
+    match_shipped(renamed, orig, mapping)
+    changed = {replace(s, statement="unrelated bound") if "at extra" in s.name else s
+               for s in renamed.premises["extra"]}
+    with pytest.raises(AssertionError):
+        match_shipped(renamed._replace(premises={**renamed.premises, "extra": changed}), orig, mapping)
 
     def attention(sites):
         g, (q, k, v), finish = surround("attention")
@@ -2209,6 +2267,13 @@ def test_invalid_answers():
         different = derive_for(complete(RESPELLINGS["abs_twice"].reference(other, *ports)), ADAM)
     request = log.of(different).calls[-1]
     certificate(different, request)
+    from tensor_engine import solve
+
+    def erase_steps(*args, original=solve._pruned, **kwargs):
+        return replace(original(*args, **kwargs), steps=())
+
+    with patch.object(solve, "_pruned", erase_steps), pytest.raises(AssertionError, match="pruning trace"):
+        run("phase_gate", NOVEL["phase_gate"], False)
     original, = different.certificates
     permuted = replace(original, objectives=list(reversed(original.objectives)))
     with pytest.raises(AssertionError, match="certificate objectives"):
@@ -2264,7 +2329,10 @@ def test_invalid_answers():
     with pytest.raises(AssertionError, match="unexpected numeric scale"):
         render_with(dict(numeric_scales={("probe", "base_factor"): (Mono.of(width=1), "planted")}))
 
-    for change in (dict(shape="bad"), dict(stock="SGD"), dict(update_identity=("sgd", False)), dict(exposure=Exposure(Mono.of(width=-1))),
+    for update in (None, (*rule.update[:3], ("incorrect clocks",))):
+        with pytest.raises(AssertionError, match="wrong update descriptor"):
+            coefficients(result, {**rules, "W_in": replace(rule, update=update)})
+    for change in (dict(memory_class="bogus"), dict(shape="bad"), dict(stock="SGD"), dict(update_identity=("sgd", False)), dict(exposure=Exposure(Mono.of(width=-1))),
                    dict(status=Status.UNREACHED), dict(status=Status.FROZEN), dict(param="W_out")):
         with pytest.raises(AssertionError):
             coefficients(result, {**rules, "W_in": replace(rules["W_in"], **change)})
