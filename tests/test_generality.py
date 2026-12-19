@@ -30,7 +30,7 @@ from tensor_engine.defn import term as t
 from tensor_engine.defn.run import _Interpreter, interpret, is_run
 from tensor_engine.lp import Certificate, SearchCertificate, verify
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.parameterization import COEFFICIENTS, PastCrossover, Status
+from tensor_engine.parameterization import COEFFICIENTS, PastCrossover, Status, unit_rules
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import default_start
 from tensor_engine.solve import RayLimit, Violation, _exact_rows, solve_log, unattained_paths
@@ -322,9 +322,11 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
         g = result.graph
         shape = Shape({k: d.base_size for k, d in g.dims.items()}, ratios.copy(), {})
         draw_seed = 321
+        unit = unit_rules(rules)
+        assert not unit, "expected multiplier-free gauge"
         with torch.random.fork_rng(devices=[]):
             torch.default_generator.manual_seed(draw_seed)
-            model = GraphModel(g, result, rules, shape)
+            model = GraphModel(g, result, rules, shape, unit=unit)
         assert all(p.dtype == torch.float32 for p in model.params.values()), "native storage dtype"
         check_matrices(model, draw_seed, ratio=ratio)
         if dtype != torch.float32:
@@ -370,17 +372,30 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
             # Preserve multiplicity: equal forward values can have distinct adjoints at a kink.
             interp = _Interpreter(None, ports, weight, ctx)
             root = interp.value(definition.out).tensor
-            parts = [interp.value(node).tensor for node in t.walk(definition.out, bodies=False)
+            nodes = list(t.walk(definition.out, bodies=False))
+            parts = [interp.value(node).tensor for node in nodes
                      if node is not definition.out and not isinstance(node, (t.Input, t.Param))]
+            logits = [interp.value(node.args[0]).tensor for node in nodes
+                      if isinstance(node, t.Co) and node.fn == "exp"] if probe.mass_axes else []
+            boundary = {tensor.name for tensor in y.producer.inputs}
             # Shared cuts can use a fused kernel with slightly different rounding.
             # Resolve equal-value buckets by exact adjoints; never reuse a witness.
             expected = {}
             for v, grad in zip(parts, adjoints(root, parts, cotangent)):
                 value, active, pull = witness(v, grad)
                 expected.setdefault((value, active), {}).setdefault(pull, []).append(grad[1])
-            for _, v, grad in snapshot.values():
+            for name, (_, v, grad) in snapshot.items():
                 value, active, pull = witness(v, grad)
                 bucket = expected.get((value, active))
+                if not bucket and name in boundary and len(logits) == 1 and probe.mass_axes == (-1,):
+                    # Only the actual logits entering normalization may differ by a row constant.
+                    target, = logits
+                    torch.testing.assert_close(target.softmax(-1), root)
+                    torch.testing.assert_close(v.softmax(-1), output, msg="intermediate absent from source")
+                    offset = v - target
+                    torch.testing.assert_close(offset, offset.mean(-1, keepdim=True).expand_as(offset),
+                                               msg="intermediate absent from source")
+                    bucket = expected.get((value_key(target), active))
                 assert bucket, "intermediate value or adjoint absent from source"
                 key = pull if pull in bucket else next(iter(bucket))
                 if key != pull:
@@ -589,11 +604,15 @@ def certificate(result, request=None):
     if request is not None:
         index = {v: i for i, v in enumerate(request.variables)}
         assert c.names == list(map(str, request.variables))
-        rows = _exact_rows([expr for expr, _ in request.rows], index, c.weights)
+        weights = {request.axis: Fraction(1)} if isinstance(request.axis, str) else request.axis
+        assert weights == c.weights
+        assert set(request.order) | set(request.pinned) <= request.solution.keys()
+        assert all(c.point[index[v]] == value for v, value in request.solution.items())
+        rows = _exact_rows([expr for expr, _ in request.rows], index, weights)
         objectives = [index[v] for v in request.order if v not in request.pinned]
         pins = {index[v]: value for v, value in request.pinned.items() if v in index}
         assert not verify(c, rows=rows, objectives=objectives, pins=pins)
-        assert c.disjunctions == [_exact_rows(d.alternatives, index, c.weights) for d in request.desiderata
+        assert c.disjunctions == [_exact_rows(d.alternatives, index, weights) for d in request.desiderata
                                   if len(d.alternatives) > 1]
     else:
         assert not verify(c)
@@ -635,6 +654,7 @@ def coefficients(result, rules=None, rendered=None):
     for name, p in result.params.items():
         r = rules[name]
         assert (result.scales[name].sigma, result.scales[name].mu) == (p.sigma, p.mu)
+        assert r.shape == " x ".join(d.name for d in p.param.shape)
         assert r.stock == "AdamW" and r.update_identity == ("adam", False) and r.exposure == Exposure()
         assert r.role is not None and r.role == roles[name] and set(r.role.gates) <= result.graph.tensors.keys()
         assert r.status is Status.STEPPED and r.param == name == p.param.name
@@ -1564,6 +1584,10 @@ def test_generality_plants():
     derived = derive_for(finish(output), ADAM)
     rules = parameterize(derived, ADAM)
     check(derived, rules, start, output)
+    with pytest.raises(ValueError, match="rules mix"):
+        check(derived, {**rules, "W_in": replace(rules["W_in"], unit=True)}, start, output)
+    with pytest.raises(AssertionError, match="expected multiplier-free"):
+        check(derived, {k: replace(v, unit=True) for k, v in rules.items()}, start, output)
     excluded = replace(rules["W_in"], ray_limits=(RayLimit("probe", width, "no width growth"),))
     with pytest.raises(DerivationError):
         check(derived, {**rules, "W_in": excluded}, start, output)
@@ -1611,8 +1635,8 @@ def test_generality_plants():
     check_matrices(model, 321)
     with patch.object(GraphModel, "use_multiplier", return_value=0.), pytest.raises(AssertionError):
         check_matrices(model, 321)
-    def never_widen(graph, result, rules, shape, original=GraphModel):
-        return original(graph, result, rules, replace(shape, ratios={"width": 1}))
+    def never_widen(graph, result, rules, shape, original=GraphModel, **kwargs):
+        return original(graph, result, rules, replace(shape, ratios={"width": 1}), **kwargs)
 
     with patch(__name__ + ".GraphModel", side_effect=never_widen), pytest.raises(AssertionError):
         check(derived, rules, start, output)
@@ -1782,6 +1806,17 @@ def test_reference_layouts():
     with pytest.raises(AssertionError):
         match_shipped(reversed_add._replace(premises={**reversed_add.premises,
                                                       "requirements": (rows - {row}) | {faulty}}), forward)
+
+    probe = NOVEL["softmax_temp_hand"]
+    g, inputs, finish = surround(probe.layout)
+    start = len(g.ops)
+    out = probe.shipped(g, *inputs)
+    derived = derive_checked(finish(out))
+    rules = parameterize(derived, ADAM)
+    for dtype in (torch.float32, torch.float64):
+        for ratio in (1, 2):
+            execute = example(probe, inputs, ratio, dtype)[-1]
+            execute(derived, rules, start, out, formula=probe.reference, check_source=True)
 
     def temperature(site):
         g, (x,), finish = surround("single")
@@ -1964,8 +1999,14 @@ def test_invalid_answers():
     other, ports, complete = surround("single")
     with solve_log() as log:
         different = derive_for(complete(RESPELLINGS["abs_twice"].reference(other, *ports)), ADAM)
+    request = log.of(different).calls[-1]
+    certificate(different, request)
     with pytest.raises(AssertionError):
-        certificate(result, log.of(different).calls[-1])
+        certificate(result, request)
+    with pytest.raises(AssertionError):
+        certificate(different, request._replace(axis="depth"))
+    with pytest.raises(AssertionError):
+        certificate(different, request._replace(solution=dict.fromkeys(request.solution, 100)))
     for field in ("reads", "exempt"):
         with pytest.raises(AssertionError):
             coefficients(replace(result, **{field: None}), rules)
@@ -1997,7 +2038,7 @@ def test_invalid_answers():
     with pytest.raises(AssertionError, match="unexpected numeric scale"):
         render_with(dict(numeric_scales={("probe", "base_factor"): (Mono.of(width=1), "planted")}))
 
-    for change in (dict(stock="SGD"), dict(update_identity=("sgd", False)), dict(exposure=Exposure(Mono.of(width=-1))),
+    for change in (dict(shape="bad"), dict(stock="SGD"), dict(update_identity=("sgd", False)), dict(exposure=Exposure(Mono.of(width=-1))),
                    dict(status=Status.UNREACHED), dict(status=Status.FROZEN), dict(param="W_out")):
         with pytest.raises(AssertionError):
             coefficients(result, {**rules, "W_in": replace(rules["W_in"], **change)})
