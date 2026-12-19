@@ -1485,6 +1485,7 @@ def test_ratchet_plants(tmp_path):
         return t.Defn(t.Input((t.B, t.position(Mono.of(**{axis: 1}))), 0))
 
     assert fingerprint(axis_term("width")) != fingerprint(axis_term("n"))
+    registered = {}
     distinct(registered, "by_width", axis_term("width"))
     distinct(registered, "by_n", axis_term("n"))
     port = t.Input((t.B, t.P), 0)
