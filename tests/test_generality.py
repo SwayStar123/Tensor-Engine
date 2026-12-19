@@ -18,6 +18,7 @@ from tests.generality_probes import NOVEL, RESPELLINGS
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 KNOWN = Path(__file__).with_name("generality_known_failures.txt")
+PREMISES = KNOWN.with_name("generality_premises.txt")
 LIBRARY = KNOWN.with_name("generality_probes.py")
 REGISTERED = RESPELLINGS.copy(), NOVEL.copy()
 
@@ -131,40 +132,56 @@ def coefficients(result):
     return Answer(rows, result.factors, result.numeric_scales, premises)
 
 
-def check_balance(rows, width, signal, definition, zero_init=False):
-    """Independent hand check for the deriving variants, in log scales, besides graph equivalence.
+def volume(dims):
+    return sum((d.size for d in dims), Mono())
 
-    Hidden gradients share unit action across width. A diffuse readout input costs 1/width,
-    cancelled by the aligned sum. Shared scalar gradients add diffusely at init, coherently later.
+
+def check_balance(rows, graph, output, probe):
+    """Independent dimensional checks on the reference, not a second solver.
+
+    In these fixed-length models each output adjoint shares unit action over its
+    features. A diffuse probability vector has unit mass, not unit entries.
+    Mono arithmetic adds log-scales.
     """
-    lift, read = rows["W_in"], rows["W_out"]
-    assert lift.sigma == lift.mu == Mono()
-    assert lift.grad + width == Mono()
-    assert read.grad == signal
-    assert read.sigma == read.mu and read.mu + width + signal == Mono()
-    for row in rows.values():
+    for op in graph.ops:
+        p = op.param
+        if p is None:
+            continue
+        row = rows[p.name]
         assert row.multiplier == row.beta1_clock == row.beta2_clock == Mono()
         assert row.init_std == row.sigma and row.lr == row.mu and row.decay + row.lr == Mono()
-    assert lift.eps == lift.grad and read.eps == read.grad
-    # Every current hidden projection has width fan-in, including a split into fixed heads.
-    hidden = rows.keys() - {"W_in", "W_out"}
-    operands = [p for p in t.walk(definition.out) if isinstance(p, t.Param)]
-    if operands:
-        p, = operands
-        extra, = hidden
-        learned = rows[extra]
-        # Contracted axes contribute by CLT at init and coherently on a step. Only
-        # retained parameter axes distinguish entries in the broadcast adjoint.
-        fan = sum((l.dim.size for l in p.labels if l not in definition.out.labels), Mono())
-        copies = width - sum((l.dim.size for l in p.labels if l in definition.out.labels), Mono())
-        assert learned.sigma == (None if zero_init else -fan / 2)
-        assert learned.mu + fan == Mono()
-        assert learned.grad + width == copies and learned.eps + width == copies / 2
-    else:
-        for name in hidden:
-            row = rows[name]
-            assert row.sigma + width / 2 == Mono()
-            assert row.mu == row.grad == row.eps == -width
+        size = volume(op.output.dims)
+        if p.is_matrix:
+            # Aligned updates sum coherently. Hidden init sums diffusely, a fixed
+            # readout starts at its step scale, and each weight VJP reads its input.
+            fan = volume(p.in_dims)
+            signal = -volume(output.dims[-1:]) if probe.unit_mass and any(x is output for x in op.inputs) else Mono()
+            assert row.mu + fan + signal == Mono()
+            assert row.sigma == (row.mu if size == Mono() else row.mu + fan / 2)
+            assert row.eps == row.grad and row.grad + size == signal
+        else:
+            # Diagonal and additive writes: coherent broadcast gradient, diffuse at init.
+            copies = size - volume(p.shape)
+            assert row.sigma == (None if probe.zero_init else Mono())
+            assert row.mu == Mono()
+            assert row.grad + size == copies and row.eps + size == copies / 2
+
+
+def required_premises(text):
+    """Previously stated names by probe and site (* = derivation), independent of both live graphs."""
+    required = set()
+    for line in text.splitlines():
+        if line.startswith("["):
+            sites = line[1:-1].split()
+        else:
+            required.update((site, line) for site in sites)
+    return required
+
+
+def check_premises(name, answer):
+    actual = {(f"{name}:{site or '*'}", s.name) for site, statements in answer.premises.items() for s in statements}
+    needed = {pair for pair in required_premises(PREMISES.read_text()) if pair[0].startswith(name + ":")}
+    assert needed and not needed - actual, needed - actual
 
 
 def match_shipped(actual, reference):
@@ -175,12 +192,10 @@ def match_shipped(actual, reference):
         assert not conditions - actual.premises[name], name
 
 
-def run(probe, respelling):
+def run(name, probe, respelling):
     g, inputs, finish = surround(probe.layout)
     definition, args, compare, check = example(probe, inputs)
     builder = probe.reference if respelling else probe.shipped
-    width = g.dims["d"].size
-    signal = -width if probe.diffuse else Mono()
     if builder:
         ref, ports, reference = surround(probe.layout)
         start = len(ref.ops)
@@ -188,9 +203,13 @@ def run(probe, respelling):
         check(ref, start, shipped, probe.transpose)
         expected = coefficients(derive_for(reference(shipped), ADAM))
         if not respelling:
-            check_balance(expected.rows, width, signal, definition, probe.zero_init)
+            check_balance(expected.rows, ref, shipped, probe)
     if not respelling:
-        compare(probe.reference(*args))
+        target = probe.reference(*args)
+        if probe.unit_mass:
+            mass = target.sum(-1)
+            torch.testing.assert_close(mass, torch.ones_like(mass))
+        compare(target)
     start = len(g.ops)
     try:
         y = g.define(definition, inputs, "probe")
@@ -206,6 +225,7 @@ def run(probe, respelling):
     # Removing a refusal requires an independent reference, never a generic success fallback.
     assert builder, "add a coefficient and premise oracle for this newly supported variant"
     match_shipped(result, expected)
+    check_premises(name, result)
 
 
 def test_generality(request):
@@ -218,7 +238,7 @@ def test_generality(request):
         derived = 0
         for name, probe in family.items():
             try:
-                reason = run(probe, family is RESPELLINGS)
+                reason = run(name, probe, family is RESPELLINGS)
             except Exception as e:
                 e.add_note(name)
                 errors.append(e)
@@ -244,10 +264,20 @@ def inventory(source):
     """Keep term recipes and helpers, ignoring whitespace. Never execute historical source."""
     entries, names = {}, set()
     for node in ast.parse(source).body:
-        if isinstance(node, ast.FunctionDef):
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
+            continue
+        if isinstance(node, (ast.Import, ast.ImportFrom, ast.ClassDef)):
+            entries.setdefault("preamble", []).append(ast.dump(node))
+        elif isinstance(node, ast.FunctionDef):
+            assert node.name not in entries
             entries[node.name] = ast.dump(node)
-        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Dict):
+        else:
+            # Registries are single literal declarations, never populated or patched imperatively.
+            assert isinstance(node, ast.Assign) and isinstance(node.value, ast.Dict)
+            assert len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
             family = node.targets[0].id
+            assert family in ("NOVEL", "RESPELLINGS") and family not in entries
+            entries[family] = True
             for key, spec in zip(node.value.keys, node.value.values):
                 identity = family, ast.literal_eval(key)
                 assert identity not in entries
@@ -278,6 +308,8 @@ def test_known_failures_only_shrink():
     base = git("merge-base", "HEAD", "origin/master")
     if not git("ls-tree", "--name-only", base, "--", path):
         base = "HEAD"  # introducing branch
+    prior = required_premises(git("show", f"{base}:tests/{PREMISES.name}"))
+    assert prior <= required_premises(PREMISES.read_text())
     live = {("RESPELLINGS", name) for name in RESPELLINGS} | {("NOVEL", name) for name in NOVEL}
     ratchet(git("show", f"{base}:tests/{LIBRARY.name}"), LIBRARY.read_text(),
             git("show", f"{base}:{path}").splitlines(), KNOWN.read_text().splitlines(), live)
@@ -287,20 +319,21 @@ def test_generality_plants():
     """Equal outputs need not give equal pullbacks, and equal coefficients need not carry equal premises."""
     probe = NOVEL["phase_gate"]
     g, inputs, finish = surround(probe.layout)
-    definition, (x,), compare, _ = example(probe, inputs)
+    _, (x,), compare, _ = example(probe, inputs)
     y = probe.reference(x)
     compare(y)
     with pytest.raises(AssertionError):
         compare(probe.reference(x) + 1)
     with pytest.raises(AssertionError):
         compare(y.detach() + 0 * x)
-    clean = coefficients(derive_for(finish(probe.shipped(g, *inputs)), ADAM))
+    output = probe.shipped(g, *inputs)
+    clean = coefficients(derive_for(finish(output), ADAM))
     width = g.dims["d"].size
     match_shipped(clean, clean)
-    check_balance(clean.rows, width, Mono(), definition)
+    check_balance(clean.rows, g, output, probe)
     wrong = {**clean.rows, "W_in": clean.rows["W_in"]._replace(eps=width)}
     with pytest.raises(AssertionError):
-        check_balance(wrong, width, Mono(), definition)
+        check_balance(wrong, g, output, probe)
     for fault in (clean._replace(rows=wrong), clean._replace(factors={"probe": width}),
                   clean._replace(numeric={"probe": width})):
         with pytest.raises(AssertionError):
@@ -313,22 +346,38 @@ def test_generality_plants():
             with pytest.raises(AssertionError):
                 match_shipped(clean._replace(premises=premises), clean)
 
+    # Neither a premise shared by both graphs nor one unique to an expansion may silently disappear.
+    check_premises("phase_gate", clean)
+    one = next(iter(clean.premises["W_in"]))
+    dropped = clean._replace(premises={**clean.premises, "W_in": clean.premises["W_in"] - {one}})
+    match_shipped(dropped, dropped)
+    with pytest.raises(AssertionError):
+        check_premises("phase_gate", dropped)
+    extra = RESPELLINGS["abs_twice"]
+    g, inputs, finish = surround(extra.layout)
+    answer = coefficients(derive_for(finish(g.define(example(extra, inputs)[0], inputs, "probe")), ADAM))
+    check_premises("abs_twice", answer)
+    kept = {s for s in answer.premises[None] if s.name != "non-lazy tensor at probe_0"}
+    with pytest.raises(AssertionError):
+        check_premises("abs_twice", answer._replace(premises={**answer.premises, None: kept}))
 
     bias = NOVEL["softmax_bias"]
     g, inputs, finish = surround(bias.layout)
-    definition = example(bias, inputs)[0]
-    rows = coefficients(derive_for(finish(bias.shipped(g, *inputs)), ADAM)).rows
-    check_balance(rows, width, -width, definition, bias.zero_init)
+    output = bias.shipped(g, *inputs)
+    rows = coefficients(derive_for(finish(output), ADAM)).rows
+    check_balance(rows, g, output, bias)
     random = rows["probe_0"]._replace(sigma=Mono(), init_std=Mono())
     with pytest.raises(AssertionError):
-        check_balance({**rows, "probe_0": random}, width, -width, definition, bias.zero_init)
+        check_balance({**rows, "probe_0": random}, g, output, bias)
 
 
 def test_ratchet_plants():
-    old = 'def f(x): return x + x\nNOVEL = {"a": Probe(f, r, diffuse=True, shipped=h), "b": Probe(g, s)}'
+    old = 'def f(x): return x + x\nNOVEL = {"a": Probe(f, r, unit_mass=True, shipped=h), "b": Probe(g, s)}'
     live = {("NOVEL", "a"), ("NOVEL", "b")}
     ratchet(old, old, ["a"], [], live)
-    for change in (old.replace("x + x", "x"), old.replace("g, s", "f, r"), old.replace("g, s", "g, r"),
+    for change in (old + '\nRESPELLINGS["rms_div"] = RESPELLINGS["abs_twice"]',
+                   old + '\nalias = NOVEL\nalias["a"] = alias["b"]',
+                   old.replace("x + x", "x"), old.replace("g, s", "f, r"), old.replace("g, s", "g, r"),
                    old.replace("True", "False"), old.replace(", shipped=h", "")):
         with pytest.raises(AssertionError):
             ratchet(old, change, ["a"], [], live)

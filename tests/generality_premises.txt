@@ -1,0 +1,63 @@
+[phase_gate:* phase_gate:W_in phase_gate:W_out smooth_clip:* smooth_clip:W_in smooth_clip:W_out softmax_capped:* softmax_capped:W_in softmax_capped:W_out]
+Gaussian activation input
+activation change in range
+[abs_twice:* abs_twice:W_in abs_twice:W_out phase_gate:* phase_gate:W_in phase_gate:W_out smooth_clip:* smooth_clip:W_in smooth_clip:W_out softmax_capped:* softmax_capped:W_in softmax_capped:W_out]
+activation gradient independence
+[abs_twice:* abs_twice:W_in abs_twice:W_out learned_temperature:* learned_temperature:W_in learned_temperature:W_out learned_temperature:probe_0 phase_gate:* phase_gate:W_in phase_gate:W_out smooth_clip:* smooth_clip:W_in smooth_clip:W_out softmax_bias:* softmax_bias:W_in softmax_bias:W_out softmax_bias:probe_0 softmax_capped:* softmax_capped:W_in softmax_capped:W_out]
+attained accumulated update
+attained grown action on a new vector
+attained step magnitude
+change terms not anticorrelated
+conditionally Gaussian update coherence
+declared P_eff
+dense gradient support
+dense gradient support beyond the sample
+product scale coefficient
+propagation split's draw law
+summed backward noncancellation
+tested-use noncancellation
+unbuilt change independence
+[learned_temperature:* learned_temperature:probe_0]
+attained change not cancelled
+broadcast gradient mean at probe_0
+eps below the trained gradient
+eps-damped onset
+one-sided gradient coefficients
+use-sum noncancellation
+use-sum noncancellation beyond the sample
+[softmax_bias:* softmax_bias:W_in softmax_bias:W_out softmax_bias:probe_0]
+attained training-scale gradient sum
+orthogonal addends
+random forward independence
+vanishing Z-dot
+[learned_temperature:*]
+attainment step undetermined
+[abs_twice:* learned_temperature:* phase_gate:* smooth_clip:* softmax_bias:* softmax_capped:*]
+canonical built part
+conditional projection moments
+non-lazy tensor at W_out
+non-lazy tensor at probe
+readout coherence, generic constants
+[abs_twice:W_in abs_twice:W_out learned_temperature:W_in learned_temperature:W_out learned_temperature:probe_0 phase_gate:W_in phase_gate:W_out smooth_clip:W_in smooth_clip:W_out softmax_bias:W_in softmax_bias:W_out softmax_bias:probe_0 softmax_capped:W_in softmax_capped:W_out]
+decay equilibrium
+decay step stationarity
+[learned_temperature:* softmax_bias:* softmax_capped:*]
+independent data coordinates
+[abs_twice:* abs_twice:W_in abs_twice:W_out]
+init kinks at bounded density
+[learned_temperature:* learned_temperature:W_in learned_temperature:W_out learned_temperature:probe_0 softmax_bias:* softmax_bias:W_in softmax_bias:W_out softmax_bias:probe_0 softmax_capped:* softmax_capped:W_in softmax_capped:W_out]
+key-count score rate
+spread feature softmax
+spread feature softmax derivative
+[learned_temperature:* learned_temperature:W_in learned_temperature:W_out learned_temperature:probe_0]
+multiplier scale bounds
+product change moments
+uncorrelated copy gradients
+[abs_twice:* phase_gate:* smooth_clip:*]
+non-lazy tensor at probe_0
+[phase_gate:* smooth_clip:* softmax_capped:*]
+nondegenerate read at W_in (input 0, input) at probe_0
+[learned_temperature:* phase_gate:* smooth_clip:* softmax_bias:* softmax_capped:*]
+nondegenerate read at probe_0 (input 0, input) at probe
+[smooth_clip:* smooth_clip:W_in smooth_clip:W_out]
+symmetric activation input
