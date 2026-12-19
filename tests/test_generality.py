@@ -199,6 +199,12 @@ def check_matrices(model, seed, *, ratio=2):
             torch.testing.assert_close(a, b)
 
 
+def project(x, weight, contracted):
+    """Project trailing features; pooling can leave just the batch in front."""
+    flat = x.flatten(-contracted)
+    return torch.nn.functional.linear(flat, weight.reshape(-1, flat.size(-1)))
+
+
 def example(probe, inputs, ratio=1):
     key = t.Label("k", t.KEY)
     ports = [t.Input((t.B, key if i and probe.layout in ("scores", "attention") else t.P,
@@ -253,32 +259,46 @@ def example(probe, inputs, ratio=1):
             model = GraphModel(g, result, rules, shape)
         check_matrices(model, draw_seed, ratio=ratio)
         model.double()
+        snapshot = {k: v.detach().clone().requires_grad_() for k, v in model.params.items()}
+
+        def unchanged():
+            assert model.params.keys() == snapshot.keys()
+            for k, initial in snapshot.items():
+                assert torch.equal(model.params[k], initial), f"modified parameter {k}"
+
         # Rendering applies optimizer branch checks as well as model ray restrictions.
         writers = {x.name for x in inputs} if probe.stream_write else set()
         check_groups(model, param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75)), writers, ratio=ratio)
 
-        def whole(weight=None):
+        unchanged()
+
+        def whole(weight_key=None):
             # Independently wire the complete classifier, including the attention read and final head.
-            def project(x, name):
-                matrix = model.params[model.key(name, 0)]
-                return torch.nn.functional.linear(x.flatten(2), matrix.reshape(-1, x.flatten(2).size(-1)))
+            def linear(x, name):
+                matrix = snapshot[model.key(name, 0)]
+                return project(x, matrix, len(g.params[name].in_dims))
+
+            weight = snapshot[weight_key] if weight_key else None
+            if transpose:
+                weight = weight.mT
 
             data = sample((g.dims["feats"],), (2, 3))
-            h = project(data, "W_in")
-            ports = [h if port.name == "W_in" else project(h, port.name).reshape_as(sampled)
+            h = linear(data, "W_in")
+            ports = [h if port.name == "W_in" else linear(h, port.name).reshape_as(sampled)
                      for port, sampled in zip(inputs, xs)]
             target = interpret(definition, None, ports, weight, ctx)
             if probe.layout == "scores":
-                target = target.softmax(-1) @ project(h, "v")
+                target = target.softmax(-1) @ linear(h, "v")
             if probe.layout == "split":
-                target = project(target, "merge")
-            expected = project(target, "W_out")
+                target = linear(target, "merge")
+            expected = linear(target, "W_out")
             (actual,), _ = model(None, inputs={"x": data})
             torch.testing.assert_close(actual, expected)
             upstream = torch.randn(expected.shape, generator=rng, dtype=expected.dtype)
-            leaves = [data, *model.parameters()]
+            unchanged()
+            leaves = [data, *(model.params[k] for k in snapshot)]
             for a, b in zip(torch.autograd.grad(actual, leaves, upstream),
-                            torch.autograd.grad(expected, leaves, upstream), strict=True):
+                            torch.autograd.grad(expected, [data, *snapshot.values()], upstream), strict=True):
                 torch.testing.assert_close(a, b)
 
         intermediates = {}
@@ -297,7 +317,8 @@ def example(probe, inputs, ratio=1):
             whole()
             return intermediates
         op = next(op for op in g.ops[start:] if op.param)
-        stored = model.params[model.key(op.param.name, 0)]
+        weight_key = model.key(op.param.name, 0)
+        stored = model.params[weight_key]
         source, = params
         assert op.param.zero_init == probe.zero_init
         if probe.zero_init:
@@ -310,11 +331,12 @@ def example(probe, inputs, ratio=1):
         # A zero-valued operand still has a pullback. Check it before sampling a trained value.
         initial = (stored.mT if transpose else stored).detach().clone().requires_grad_()
         compare(execute(), [*xs, stored], transpose, interpret(definition, None, xs, initial, ctx), [*xs, initial])
-        whole(stored.mT if transpose else stored)
+        whole(weight_key)
         with torch.no_grad():
             stored.copy_(w.mT if transpose else w)
+            snapshot[weight_key].copy_(w.mT if transpose else w)
         compare(execute(), [*xs, stored], transpose)
-        whole(stored.mT if transpose else stored)
+        whole(weight_key)
         return intermediates
 
     return definition, args, compare, check_expansion
@@ -410,6 +432,10 @@ def coefficients(result, rules=None):
         assert not any(d.outcome == Decision.FAILED for d in decisions)
         premises[key] = set(decisions)
     premises["gradients"] = gradient_evidence(result)
+    premises["conventions"] = set(result.conventions)
+    premises["gradient_sized"] = {GradientBound(name, "gradient-sized", ()) for name in result.gradient_sized}
+    premises["claims"] = {GradientBound(name, "claim", ()) for name in result.claims_read}
+    premises["refutations"] = {GradientBound(site, "refuted", (reason,)) for site, reason in result.refuted_premises}
     assert all(op.factor == Mono() for op in result.graph.ops if op.has_factor)
     channels = ("forward", "attained_forward", "grad", "delta", "own", "attained_delta", "unattained_delta",
                 "attained_own")
@@ -536,7 +562,7 @@ def match_shipped(actual, reference, aliases=None):
                  for s in actual.premises[other]}
         required = {corresponding(s) for s in conditions}
         assert not required - found, (name, required - found)
-        if name == "gradients":
+        if name in ("gradients", "gradient_sized", "refutations"):
             assert required == found
         if name == "crossovers":
             # Additional intermediate sites have independent baseline entries.
@@ -836,12 +862,28 @@ def test_generality_plants():
     with patch(__name__ + ".derive_for", side_effect=bypass), pytest.raises(AssertionError):
         run("phase_gate", probe, False)
 
+    def erase(model, *args, render=param_groups, **kwargs):
+        groups = render(model, *args, **kwargs)
+        with torch.no_grad():
+            for value in model.params.values():
+                value.zero_()
+        return groups
+
+    with patch(__name__ + ".param_groups", side_effect=erase), pytest.raises(AssertionError, match="modified parameter"):
+        run("phase_gate", probe, False)
+
     bias = NOVEL["softmax_bias"]
     g, inputs, finish = surround(bias.layout)
     output = bias.shipped(g, *inputs)
     derived = derive_for(finish(output), ADAM)
     answer = coefficients(derived)
     check_premises("softmax_bias", answer)
+    for fault in (dict(conventions=()), dict(gradient_sized=frozenset()), dict(claims_read=frozenset())):
+        omitted = coefficients(replace(derived, **fault))
+        with pytest.raises(AssertionError):
+            match_shipped(omitted, answer)
+        with pytest.raises(AssertionError):
+            check_premises("softmax_bias", omitted)
     local = {**derived.op_stated, "probe_0": tuple(s for s in derived.op_stated["probe_0"]
                                                    if s.name != "orthogonal addends")}
     with pytest.raises(AssertionError):
@@ -1014,6 +1056,10 @@ def test_gradient_evidence_is_shared():
 
 
 def test_reference_layouts():
+    pooled = NOVEL["rms_pool"].reference(torch.arange(96.).view(2, 3, 16))
+    weight = torch.arange(80.).view(5, 16)
+    torch.testing.assert_close(project(pooled, weight, 1), pooled @ weight.mT)
+
     def repeated_abs(count):
         g, inputs, finish = surround("single")
         start = len(g.ops)
