@@ -231,6 +231,12 @@ def power_norm(graph, x, name, out, over, eps):
     return graph._op(Norm.kind, (x,), x.dims, name, over=over, norm_kind="power", eps=eps, profile=out)
 
 
+def _quadratic(op):
+    from . import of
+    p = radial.profile(term_for(of(op), op).out)
+    return p is not None and p.quadratic
+
+
 class Norm(Primitive):
     kind = "norm"
     sums_operands = False
@@ -345,6 +351,8 @@ class Norm(Primitive):
 
     def capture_law(self, op, laws, scales):
         # a per-position rescale keeps a frame or a mean; centring removes the mean's component along all-ones
+        if not _quadratic(op):
+            return Law.UNKNOWN
         if op.attrs["norm_kind"] == "layer" and laws[0] is Law.MEAN:
             return Law.UNKNOWN
         return laws[0]
@@ -356,6 +364,8 @@ class Norm(Primitive):
         # or positions (BatchNorm, GroupNorm) sees a different factor per position
         # centring over features alone removes a shift the same at every feature; over batch / position entries alone
         # (one statistic per feature: BatchNorm), a shift the same at every position (a bias before it)
+        if not _quadratic(op):
+            return [passes(out)] * (1 + (op.param is not None))
         position_wise = not couples_slots(op)
         if op.attrs["norm_kind"] != "layer":
             centred = set()
@@ -373,6 +383,8 @@ class Norm(Primitive):
     def rescaling(self, op):
         # its gain scales it; degree 0 in x (`exactly_scale_free`, else while its floor is negligible). On the
         # floor-bound branch x is pinned: G x / sqrt(eps) is degree 1 only as m / eps -> 0, which no rule reads
+        if not _quadratic(op):
+            return super().rescaling(op)
         if floor_bound(op):
             return rescaled(op, {PARAM: 1})
         return rescaled(op, {0: 0, PARAM: 1},
@@ -393,7 +405,7 @@ class Norm(Primitive):
         # almost surely at init: `NORMALISED` over them. A statistic over positions or batch bounds only their mean
         over = op.attrs["over"].extents
         constant = op.param is None or not op.param.zero_init and unknown_value(op) is None
-        if "profile" in op.attrs or couples_slots(op) or not constant or not all(isinstance(extent, Dim) for extent in over):
+        if not _quadratic(op) or couples_slots(op) or not constant or not all(isinstance(extent, Dim) for extent in over):
             return None
         return Tail(NORMALISED, over=frozenset(over))
 
@@ -404,7 +416,7 @@ class Norm(Primitive):
     # ----- execution -----------------------------------------------------------------------------------------------
     def predict(self, op, xs, ctx):
         kind = op.attrs["norm_kind"]
-        if "profile" in op.attrs:
+        if not _quadratic(op):
             raise DerivationError(f"{op.output.name}: the power mean needs its own row moment law")
         if kind != "l2" and (why := not_feature_statistics(op)):
             raise DerivationError(why)
@@ -415,7 +427,7 @@ class Norm(Primitive):
         from ..along import Along, fixed_dims
         from ..step_constants import (GAUSSIAN_ROWS, GradientLaw, StepRule, Stat, chi2_mean, dense_columns, scaled,
                                       with_profile)
-        if "profile" in op.attrs:
+        if not _quadratic(op):
             raise FirstStepRefused("a power mean needs joint moments of its direction and radius")
         refuse_unknown_gain(op)
         kind = op.attrs["norm_kind"]
@@ -582,7 +594,7 @@ class Norm(Primitive):
     def limit(self, op, model, xs, layer, name):
         """The normalisation (the executor's, without its gain), then the gain as a product. An L2 norm over growing
         dims divides by a sum over them: true sum = r^power x coef x the particles' sum."""
-        if "profile" in op.attrs:
+        if not _quadratic(op):
             raise LimitRefusal(f"{name}: no power-mean limit law")
         axes = model.act_axes(op.output)
         reduction = op.attrs["over"]

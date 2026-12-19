@@ -9,15 +9,15 @@ from .. import affine_lineage, core, measurable, provenance
 from ..checks import Record
 from ..graph import Count, Dim, Graph, Reduction, exact_count
 
-from .memo import fact, term_for
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, LAYER_NORM_UNCORRELATED, NONZERO_NORM_ROWS,
-                           POWER_FLOOR, SPHERE_DOMAIN, SPHERE_PROFILE_BOUNDS, SURVIVING_SHARE, Stated)
+                           POWER_FLOOR, SPHERE_DOMAIN, SPHERE_PROFILE_BOUNDS, Stated)
 from ..exponents import ONE
 from ..primitives.base import Primitive
 from ..rulelang import (NOTHING, ONE_, UPDATE, Absent, Cat, Do, Flag, If, Input, Let, Need, Ref, Regime, Saturate,
                         Sub, Sum, Term, Var, claim)
 from ..rulelang.vocabulary import FLAGS, VARS
 from . import term
+from .memo import fact, term_for
 from .rules import Transfer, broadcast
 
 
@@ -57,6 +57,12 @@ class Profile:
     def accepts(self, op):
         """Bind the physical sizes used by the rule to the same groups as the term."""
         if not isinstance(self.source, term.Input) or (self.gain is None) != (op.param is None):
+            return False
+        from .scalar import machine_epsilon
+        floor = self.floor.value if self.floor is not None else self.clamp or 0
+        expected = machine_epsilon if op.attrs.get("default_eps") else op.attrs.get("eps")
+        if (floor != expected or (self.clamp is not None) != bool(op.attrs.get("clamp"))
+                or (None if self.constant is None else self.constant.value) != op.attrs.get("constant_gain")):
             return False
         reduction = op.attrs.get("over")
         if reduction is None or statistic(self.moment) != reduction or self.moment.groups != reduction.groups:
@@ -227,7 +233,7 @@ ROW_SCALES = Stated(
     "Each tested group has projected RMS comparable to the input RMS. Its absolute power mean "
     "(or maximum) on unit directions is bounded above and away from zero. The high-branch "
     "statistic is at least a constant times its floor. Gradient and change estimates use the "
-    "full-sphere upper gains, not a lower bound at those orders.")
+    "full-sphere upper gains, not a lower bound at those orders; no cotangent share is inferred.")
 
 
 def through_floor(nominal):
@@ -238,15 +244,10 @@ def through_floor(nominal):
 def _stated(self, op, assumptions=None):
     stated = Primitive.own_stated(self, op, assumptions) + (NONZERO_NORM_ROWS,)
     p = _bound(op)
-    if p.centred:
-        stated += (LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE)
-    elif p.quadratic:
-        stated += (BOUNDED_RADIAL_SHARE,)
-    if not p.quadratic:
-        stated += (SPHERE_DOMAIN, SPHERE_PROFILE_BOUNDS, ROW_SCALES, SURVIVING_SHARE)
-        if p.floored:
-            stated += (POWER_FLOOR,)
-    return stated
+    if p.quadratic:
+        return stated + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if p.centred else (BOUNDED_RADIAL_SHARE,))
+    # A growing tangent cap has no matching lower from a surviving share alone.
+    return stated + (SPHERE_DOMAIN, SPHERE_PROFILE_BOUNDS, ROW_SCALES) + ((POWER_FLOOR,) if p.floored else ())
 
 
 def normalise(x):
