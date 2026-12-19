@@ -5,8 +5,7 @@ Lean proofs are under `formal/TensorEngine/Proofs/TrainedStack/`; exclusions are
 from __future__ import annotations
 
 from .core import Bounds, Claim, DEPTH_SUM, DRAW_INDEPENDENT_HISTORY, History, claim_exports  # noqa: F401
-from .trained_deep import (_GAUSS, _MEAS_HYPS, _ONE_CONCL, _HALF_CONCL, _SCOPE, _SCOPE_GAIN, _SEMANTICS, _SYM_MEAS,
-                           _UNION, _W, _binders)
+from .trained_deep import _GAUSS, _SCOPE, _SCOPE_GAIN, _SEMANTICS, _UNION, _W
 
 AREA = "TrainedStack"
 LEAN_IMPORTS: tuple[str, ...] = (
@@ -94,14 +93,14 @@ _MUON = (
     "Only the operator norm of Muon's direction is used (at most 1.21 for every input, kernel-checked in "
     "`UpdateActions`): no orthogonality of the direction, no bounded entries. ")
 
-_BINDERS = """∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
-  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+_STACK_BINDERS = """∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
+  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)]
+    [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (d0 n m d3 : ℝ → ℕ) (M : Rules.TrainedDeep.PNNet Ω d0 n m d3) (Lb : ℝ → ℕ),
-  Rules.TrainedDeep.PNCore0 M Lb A r {kexp} →
-  Rules.TrainedDeep.PNMuon M A r ({us}) →
+{history}
   ∀ (Ze : ∀ N, Fin (n N) → Fin (d0 N) → Ω N → ℝ) (Za : ℕ → ∀ N, Fin (m N) → Fin (n N) → Ω N → ℝ)
     (Zb : ℕ → ∀ N, Fin (n N) → Fin (m N) → Ω N → ℝ) (Zo : ∀ N, Fin (d3 N) → Fin (n N) → Ω N → ℝ),
-  Rules.TrainedDeep.PNIsGauss M Lb Ze Za Zb Zo →{extra}
+  ∀ (hd_scaled_draws : Rules.TrainedDeep.PNIsGauss M Lb Ze Za Zb Zo),{extra}
   (∀ N, iIndepFun (fun q : Fin (n N) × Fin (d0 N) => Ze N q.1 q.2)) →
   (∀ N i j, HasLaw (Ze N i j) (gaussianReal 0 1)) →
   (∀ N, ∀ l < Lb N, iIndepFun (fun q : Fin (m N) × Fin (n N) => Za l N q.1 q.2)) →
@@ -111,7 +110,31 @@ _BINDERS = """∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) �
   (∀ N, iIndepFun (fun q : Fin (d3 N) × Fin (n N) => Zo N q.1 q.2)) →
   (∀ N i j, HasLaw (Zo N i j) (gaussianReal 0 1)) →"""
 
-_SYM_EXTRA = """ Rules.TrainedDeep.PNMeas M →
+_MUON_HISTORY = """  Rules.TrainedDeep.PNCore0 M Lb A r {kexp} →
+  Rules.TrainedDeep.PNMuon M A r ({us}) →"""
+_BINDERS = _STACK_BINDERS.replace("{history}", _MUON_HISTORY)
+
+
+def _adam_binders(extra: str, kexp: str, mu: str) -> str:
+    history = f"  Rules.TrainedDeep.PNBase0 M Lb A r {mu} {kexp} →"
+    return _STACK_BINDERS.format(history=history, extra=extra)
+
+
+_MEAS_HYPS = """
+  ∀ (hr_measurable : ∀ N i j, Measurable (Ze N i j))
+    (hr_measurable : ∀ N, ∀ l < Lb N, ∀ i j, Measurable (Za l N i j))
+    (hr_measurable : ∀ N, ∀ l < Lb N, ∀ i j, Measurable (Zb l N i j))
+    (hr_measurable : ∀ N i j, Measurable (Zo N i j)),"""
+
+_CONCL = """
+  (Rules.EvaluatesTo 1 Rules.PreNorm.ops{suffix} Rules.PreNorm.vals{suffix} ∧
+    ∀ i (hd_value_index : i < Rules.PreNorm.vals{suffix}.length),
+      Rules.ChangeR A r (M.q (Rules.TrainedDeep.PNEvent Lb Ze Za Zb Zo) Lb i) Rules.PreNorm.vals{suffix}[i]) ∧
+  """ + _UNION
+_ONE_CONCL = _CONCL.format(suffix="")
+_HALF_CONCL = _CONCL.format(suffix="Half")
+
+_SYM_EXTRA = """ ∀ (hr_measurable : Rules.TrainedDeep.PNMeas M),
   (∀ N, ∀ l < Lb N, Rules.TrainedDeep.BSym M (Rules.TrainedDeep.PNEvent Lb Ze Za Zb Zo) N l) →""" + _MEAS_HYPS
 
 _HDEPTH_EXTRA = " Rules.TrainedDeep.PNHalf0 M Lb (Rules.TrainedDeep.PNEvent Lb Ze Za Zb Zo) →" + _MEAS_HYPS
@@ -147,10 +170,12 @@ MUON_STEP_OPBOUND = Claim(
                "operator norm, `UpdateActions`.) This is the bound the stack theorems read from Muon in place of Adam's "
                "bounded entries."),
     terms=(),
-    lean_identity="""∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    lean_identity="""∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)]
+    [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (m' nn : ℝ → ℕ) (L : Rules.LinLayer Ω m' nn) (ks : ℕ) (ε : ℝ) (t : ℕ)
-    (η : ℕ → ℝ → ℝ), Rules.TrainedDeep.MuonStep L ks ε t η → 0 ≤ ε → 1 ≤ t → ∀ (ηm : ℝ → ℝ),
-  (∀ s, 1 ≤ s → s ≤ t → ∀ N, |η s N| ≤ ηm N) → ∀ (N : ℝ) (ω : Ω N),
+    (η : ℕ → ℝ → ℝ) (hd_muon_history : Rules.TrainedDeep.MuonStep L ks ε t η)
+    (hf_nonnegative_eps : 0 ≤ ε) (hd_history_step : 1 ≤ t) (ηm : ℝ → ℝ)
+    (hd_step_envelope : ∀ s, 1 ≤ s → s ≤ t → ∀ N, |η s N| ≤ ηm N), ∀ (N : ℝ) (ω : Ω N),
     Rules.Actions.OpBound (L.ΔW N ω) ((121 / 100 * ηm N) ^ 2) ∧
     Rules.Actions.OpBound (L.G N ω) ((max 1 ((t : ℝ) - 1)) ^ 2 * (121 / 100 * ηm N) ^ 2)""",
 )
@@ -244,7 +269,7 @@ PRENORM_MUON_TRAINED_NONVACUOUS = Claim(
                "independent of the init weights and of a loss); gradient-based Muon trajectories are not shown to "
                "satisfy the alpha = 1/2 symmetry."),
     terms=(),
-    lean_identity=f"""∀ (ks : ℕ) (ε : ℝ), 0 ≤ ε → ∀ (t : ℕ), 1 ≤ t → ∀ c : ℝ,
+    lean_identity=f"""∀ (ks : ℕ) (ε : ℝ) (hf_nonnegative_eps : 0 ≤ ε), ∀ (t : ℕ) (hd_history_step : 1 ≤ t), ∀ c : ℝ,
   Rules.TrainedDeep.PNCore0 ({_W}.muonNet ks ε t c) {_W}.Lb {_W}.A {_W}.r (Rules.PreNorm.depth (-1)) ∧
   Rules.TrainedDeep.PNCore0 ({_W}.muonNetH ks ε t c) {_W}.Lb {_W}.A {_W}.r (Rules.PreNorm.depth (-1/2)) ∧
   Rules.TrainedDeep.PNIsGauss ({_W}.muonNet ks ε t c) {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo ∧
@@ -254,16 +279,16 @@ PRENORM_MUON_TRAINED_NONVACUOUS = Claim(
   Rules.TrainedDeep.PNMuon ({_W}.muonNet ks ε t c) {_W}.A {_W}.r 0 ∧
   Rules.TrainedDeep.PNMuon ({_W}.muonNetH ks ε t c) {_W}.A {_W}.r
     (2 * Rules.Exp.val {_W}.A {_W}.r (Rules.PreNorm.depth (-1/2))) ∧
-  (c ≠ 0 → ∀ a N : ℝ, 0 < N →
+  (c ≠ 0 → ∀ (a N : ℝ) (hd_scale_base : 0 < N),
     ({_W}.Hist.muon ks ε t c a).stE N ≠ 0 ∧ ({_W}.Hist.muon ks ε t c a).stA N ≠ 0 ∧
     ({_W}.Hist.muon ks ε t c a).stB N ≠ 0 ∧ ({_W}.Hist.muon ks ε t c a).stO N ≠ 0 ∧
-    (2 ≤ t → ({_W}.Hist.muon ks ε t c a).grE N ≠ 0 ∧ ({_W}.Hist.muon ks ε t c a).grA N ≠ 0 ∧
+    (∀ (hd_grown_history : 2 ≤ t), ({_W}.Hist.muon ks ε t c a).grE N ≠ 0 ∧ ({_W}.Hist.muon ks ε t c a).grA N ≠ 0 ∧
       ({_W}.Hist.muon ks ε t c a).grB N ≠ 0 ∧ ({_W}.Hist.muon ks ε t c a).grO N ≠ 0)) ∧
-  (Rules.EvaluatesTo 1 Rules.PreNorm.ops Rules.PreNorm.vals ∧ ∀ i (hi : i < Rules.PreNorm.vals.length),
+  (Rules.EvaluatesTo 1 Rules.PreNorm.ops Rules.PreNorm.vals ∧ ∀ i (hd_value_index : i < Rules.PreNorm.vals.length),
     Rules.ChangeR {_W}.A {_W}.r
       (({_W}.muonNet ks ε t c).q (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i)
       Rules.PreNorm.vals[i]) ∧
-  (Rules.EvaluatesTo 1 Rules.PreNorm.opsHalf Rules.PreNorm.valsHalf ∧ ∀ i (hi : i < Rules.PreNorm.valsHalf.length),
+  (Rules.EvaluatesTo 1 Rules.PreNorm.opsHalf Rules.PreNorm.valsHalf ∧ ∀ i (hd_value_index : i < Rules.PreNorm.valsHalf.length),
     Rules.ChangeR {_W}.A {_W}.r
       (({_W}.muonNetH ks ε t c).q (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i)
       Rules.PreNorm.valsHalf[i])""",
@@ -318,7 +343,8 @@ _GHDEPTH_TEXT = (
 _GBIND = (" ∀ (gb : ℕ → Rules.TrainedDeep.GainVec Ω n) (gf : Rules.TrainedDeep.GainVec Ω n),\n"
           "  Rules.TrainedDeep.PNGainAdam gb gf {us} →")
 
-_GSYM = (" Rules.TrainedDeep.PNMeas M → (∀ l, Rules.TrainedDeep.GainMeas (gb l)) → Rules.TrainedDeep.GainMeas gf →\n"
+_GSYM = (" ∀ (hr_measurable : Rules.TrainedDeep.PNMeas M) (hr_measurable : ∀ l, Rules.TrainedDeep.GainMeas (gb l))\n"
+         "    (hr_measurable : Rules.TrainedDeep.GainMeas gf),\n"
          "  (∀ N, ∀ l < Lb N, ∃ τ : Ω N ≃ᵐ Ω N, Rules.TrainedDeep.BSymAt M (Rules.TrainedDeep.PNEvent Lb Ze Za Zb Zo) N l τ ∧\n"
          "    ∀ j, Rules.TrainedDeep.GainFix (gb j) N τ) →")
 
@@ -343,7 +369,7 @@ PRENORM_GAIN_ADAM_TRAINED_ALPHA_ONE = Claim(
                "engine's evaluation of the gain-free graph, and E fails with probability at most the union bound. No "
                "orthogonality hypothesis. " + _GAIN_REL + _SCOPE_GAIN + _GAIN_NOTCOV),
     terms=(),
-    lean_identity=_binders(_GBIND.format(us="0"), "(Rules.PreNorm.depth (-1))", "(Rules.PreNorm.width (-1))") + _ONE_ABS,
+    lean_identity=_adam_binders(_GBIND.format(us="0"), "(Rules.PreNorm.depth (-1))", "(Rules.PreNorm.width (-1))") + _ONE_ABS,
 )
 
 PRENORM_GAIN_ADAM_TRAINED_ALPHA_HALF = Claim(
@@ -361,7 +387,7 @@ PRENORM_GAIN_ADAM_TRAINED_ALPHA_HALF = Claim(
                "(`prenorm_half_of_gs_hdepth`: `stream_half` on the absorbed network's gains). " + _GAIN_REL + _SCOPE_GAIN +
                _GAIN_NOTCOV),
     terms=(),
-    lean_identity=_binders(_GBIND.format(us="(2 * Rules.Exp.val A r (Rules.PreNorm.depth (-1/2)))") + _GHDEPTH,
+    lean_identity=_adam_binders(_GBIND.format(us="(2 * Rules.Exp.val A r (Rules.PreNorm.depth (-1/2)))") + _GHDEPTH,
                            "(Rules.PreNorm.depth (-1/2))", "Rules.TrainedDeep.muHalf") + _HALF_ABS,
 )
 
@@ -382,28 +408,13 @@ PRENORM_GAIN_ADAM_TRAINED_ALPHA_HALF_SYM = Claim(
                "`PreNorm.opsHalf`. " + _SYM_CAVEAT + _GAIN_REL + _SCOPE_GAIN +
                _GAIN_NOTCOV),
     terms=(),
-    lean_identity=_binders(_GBIND.format(us="(2 * Rules.Exp.val A r (Rules.PreNorm.depth (-1/2)))") + _MEAS_HYPS + _GSYM,
+    lean_identity=_adam_binders(_GBIND.format(us="(2 * Rules.Exp.val A r (Rules.PreNorm.depth (-1/2)))") + _MEAS_HYPS + _GSYM,
                            "(Rules.PreNorm.depth (-1/2))", "Rules.TrainedDeep.muHalf") + _HALF_ABS,
 )
 
-_BINDERS_MIX = """∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
-  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
-    (d0 n m d3 : ℝ → ℕ) (M : Rules.TrainedDeep.PNNet Ω d0 n m d3) (Lb : ℝ → ℕ),
-  Rules.TrainedDeep.PNCore0 M Lb A r {kexp} →
-  Rules.TrainedDeep.PNMuon M A r ({us}) →
+_BINDERS_MIX = _STACK_BINDERS.replace("{history}", _MUON_HISTORY + """
   ∀ (gb : ℕ → Rules.TrainedDeep.GainVec Ω n) (gf : Rules.TrainedDeep.GainVec Ω n),
-  Rules.TrainedDeep.PNGainAdam gb gf ({us}) →
-  ∀ (Ze : ∀ N, Fin (n N) → Fin (d0 N) → Ω N → ℝ) (Za : ℕ → ∀ N, Fin (m N) → Fin (n N) → Ω N → ℝ)
-    (Zb : ℕ → ∀ N, Fin (n N) → Fin (m N) → Ω N → ℝ) (Zo : ∀ N, Fin (d3 N) → Fin (n N) → Ω N → ℝ),
-  Rules.TrainedDeep.PNIsGauss M Lb Ze Za Zb Zo →{extra}
-  (∀ N, iIndepFun (fun q : Fin (n N) × Fin (d0 N) => Ze N q.1 q.2)) →
-  (∀ N i j, HasLaw (Ze N i j) (gaussianReal 0 1)) →
-  (∀ N, ∀ l < Lb N, iIndepFun (fun q : Fin (m N) × Fin (n N) => Za l N q.1 q.2)) →
-  (∀ N, ∀ l < Lb N, ∀ i j, HasLaw (Za l N i j) (gaussianReal 0 1)) →
-  (∀ N, ∀ l < Lb N, iIndepFun (fun q : Fin (n N) × Fin (m N) => Zb l N q.1 q.2)) →
-  (∀ N, ∀ l < Lb N, ∀ i j, HasLaw (Zb l N i j) (gaussianReal 0 1)) →
-  (∀ N, iIndepFun (fun q : Fin (d3 N) × Fin (n N) => Zo N q.1 q.2)) →
-  (∀ N i j, HasLaw (Zo N i j) (gaussianReal 0 1)) →"""
+  Rules.TrainedDeep.PNGainAdam gb gf ({us}) →""")
 
 PRENORM_GAIN_MUON_TRAINED = Claim(
     name="prenorm_gain_muon_trained",
@@ -464,27 +475,28 @@ PRENORM_GAIN_TRAINED_NONVACUOUS = Claim(
                "histories are deterministic and do not depend on the init weights; a gradient-based history is not shown "
                "to satisfy the symmetry (it does not)."),
     terms=(),
-    lean_identity=f"""∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 ^ 2 < b2 → b2 < 1 → 0 ≤ ε → ∀ (t : ℕ), 1 ≤ t → ∀ c : ℝ,
-  (c ≠ 0 → ∀ N : ℝ, 0 < N →
-    ({_W}.gstep b1 b2 ε t c 0 N ≠ 0 ∧ (2 ≤ t → {_W}.ggrown b1 b2 ε t c 0 N ≠ 0)) ∧
-    ({_W}.gstep b1 b2 ε t c (-(1 / 2)) N ≠ 0 ∧ (2 ≤ t → {_W}.ggrown b1 b2 ε t c (-(1 / 2)) N ≠ 0))) ∧
-  ((Rules.EvaluatesTo 1 Rules.PreNorm.ops Rules.PreNorm.vals ∧ ∀ i (hi : i < Rules.PreNorm.vals.length),
+    lean_identity=f"""∀ (b1 b2 ε : ℝ) (hf_optimizer_betas : 0 ≤ b1), b1 ^ 2 < b2 →
+  ∀ (hf_optimizer_betas : b2 < 1) (hf_nonnegative_eps : 0 ≤ ε), ∀ (t : ℕ) (hd_history_step : 1 ≤ t), ∀ c : ℝ,
+  (c ≠ 0 → ∀ (N : ℝ) (hd_scale_base : 0 < N),
+    ({_W}.gstep b1 b2 ε t c 0 N ≠ 0 ∧ (∀ (hd_grown_history : 2 ≤ t), {_W}.ggrown b1 b2 ε t c 0 N ≠ 0)) ∧
+    ({_W}.gstep b1 b2 ε t c (-(1 / 2)) N ≠ 0 ∧ (∀ (hd_grown_history : 2 ≤ t), {_W}.ggrown b1 b2 ε t c (-(1 / 2)) N ≠ 0))) ∧
+  ((Rules.EvaluatesTo 1 Rules.PreNorm.ops Rules.PreNorm.vals ∧ ∀ i (hd_value_index : i < Rules.PreNorm.vals.length),
     Rules.ChangeR {_W}.A {_W}.r
       ((({_W}.histNet b1 b2 ε t c).absorb (fun _ => {_W}.gainHist b1 b2 ε t c 0) ({_W}.gainHist b1 b2 ε t c 0)).q
         (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i) Rules.PreNorm.vals[i]) ∧
     {_UNION_W}) ∧
-  ((Rules.EvaluatesTo 1 Rules.PreNorm.opsHalf Rules.PreNorm.valsHalf ∧ ∀ i (hi : i < Rules.PreNorm.valsHalf.length),
+  ((Rules.EvaluatesTo 1 Rules.PreNorm.opsHalf Rules.PreNorm.valsHalf ∧ ∀ i (hd_value_index : i < Rules.PreNorm.valsHalf.length),
     Rules.ChangeR {_W}.A {_W}.r
       ((({_W}.histNetH b1 b2 ε t c).absorb (fun _ => {_W}.gainHist b1 b2 ε t c (-(1 / 2))) ({_W}.gainHist b1 b2 ε t c 0)).q
         (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i) Rules.PreNorm.valsHalf[i]) ∧
     {_UNION_W}) ∧
-  ∀ (ks : ℕ) (εm : ℝ), 0 ≤ εm →
-  ((Rules.EvaluatesTo 1 Rules.PreNorm.ops Rules.PreNorm.vals ∧ ∀ i (hi : i < Rules.PreNorm.vals.length),
+  ∀ (ks : ℕ) (εm : ℝ) (hf_nonnegative_eps : 0 ≤ εm),
+  ((Rules.EvaluatesTo 1 Rules.PreNorm.ops Rules.PreNorm.vals ∧ ∀ i (hd_value_index : i < Rules.PreNorm.vals.length),
     Rules.ChangeR {_W}.A {_W}.r
       ((({_W}.muonNet ks εm t c).absorb (fun _ => {_W}.gainHist b1 b2 ε t c 0) ({_W}.gainHist b1 b2 ε t c 0)).q
         (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i) Rules.PreNorm.vals[i]) ∧
     {_UNION_W}) ∧
-  ((Rules.EvaluatesTo 1 Rules.PreNorm.opsHalf Rules.PreNorm.valsHalf ∧ ∀ i (hi : i < Rules.PreNorm.valsHalf.length),
+  ((Rules.EvaluatesTo 1 Rules.PreNorm.opsHalf Rules.PreNorm.valsHalf ∧ ∀ i (hd_value_index : i < Rules.PreNorm.valsHalf.length),
     Rules.ChangeR {_W}.A {_W}.r
       ((({_W}.muonNetH ks εm t c).absorb (fun _ => {_W}.gainHist b1 b2 ε t c (-(1 / 2)))
         ({_W}.gainHist b1 b2 ε t c 0)).q
@@ -522,8 +534,10 @@ PRENORM_HDEPTH_TRAINED_NONVACUOUS = Claim(
                "HDEPTH, and it does not show that the init-map parts' mean squares (the right side of HDEPTH) are "
                "nonzero."),
     terms=(),
-    lean_identity=f"""∀ (ks : ℕ) (εm : ℝ), 0 ≤ εm → ∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 ^ 2 < b2 → b2 < 1 → 0 ≤ ε →
-  ∀ (t : ℕ), 1 ≤ t → ∀ c : ℝ,
+    lean_identity=f"""∀ (ks : ℕ) (εm : ℝ) (hf_nonnegative_eps : 0 ≤ εm),
+  ∀ (b1 b2 ε : ℝ) (hf_optimizer_betas : 0 ≤ b1), b1 ^ 2 < b2 →
+  ∀ (hf_optimizer_betas : b2 < 1) (hf_nonnegative_eps : 0 ≤ ε),
+  ∀ (t : ℕ) (hd_history_step : 1 ≤ t), ∀ c : ℝ,
   Rules.TrainedDeep.PNCore0 {_MH} {_W}.Lb {_W}.A {_W}.r (Rules.PreNorm.depth (-1/2)) ∧
   Rules.TrainedDeep.PNMuon {_MH} {_W}.A {_W}.r {_US_W} ∧
   Rules.TrainedDeep.PNIsGauss {_MH} {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo ∧
@@ -533,17 +547,17 @@ PRENORM_HDEPTH_TRAINED_NONVACUOUS = Claim(
   Rules.TrainedDeep.PNHalf0 {_MH} {_W}.Lb {_EV_W} ∧
   Rules.TrainedDeep.PNHalfG0 {_AH} {_W}.Lb {_EV_W} {_GB} {_GF} ∧
   Rules.TrainedDeep.PNHalfG0 {_MH} {_W}.Lb {_EV_W} {_GB} {_GF} ∧
-  (c ≠ 0 → ∀ N : ℝ, 0 < N →
+  (c ≠ 0 → ∀ (N : ℝ) (hd_scale_base : 0 < N),
     ({_W}.Hist.muon ks εm t c (-(1 / 2))).stE N ≠ 0 ∧ ({_W}.Hist.muon ks εm t c (-(1 / 2))).stA N ≠ 0 ∧
     ({_W}.Hist.muon ks εm t c (-(1 / 2))).stB N ≠ 0 ∧ ({_W}.Hist.muon ks εm t c (-(1 / 2))).stO N ≠ 0 ∧
     ({_W}.Hist.adamHalf b1 b2 ε t c).stE N ≠ 0 ∧ ({_W}.Hist.adamHalf b1 b2 ε t c).stA N ≠ 0 ∧
     ({_W}.Hist.adamHalf b1 b2 ε t c).stB N ≠ 0 ∧ ({_W}.Hist.adamHalf b1 b2 ε t c).stO N ≠ 0 ∧
     {_W}.gstep b1 b2 ε t c (-(1 / 2)) N ≠ 0) ∧
-  (Rules.EvaluatesTo 1 Rules.PreNorm.opsHalf Rules.PreNorm.valsHalf ∧ ∀ i (hi : i < Rules.PreNorm.valsHalf.length),
+  (Rules.EvaluatesTo 1 Rules.PreNorm.opsHalf Rules.PreNorm.valsHalf ∧ ∀ i (hd_value_index : i < Rules.PreNorm.valsHalf.length),
     Rules.ChangeR {_W}.A {_W}.r ({_MH}.q {_EV_W} {_W}.Lb i) Rules.PreNorm.valsHalf[i]) ∧
-  (Rules.EvaluatesTo 1 Rules.PreNorm.opsHalf Rules.PreNorm.valsHalf ∧ ∀ i (hi : i < Rules.PreNorm.valsHalf.length),
+  (Rules.EvaluatesTo 1 Rules.PreNorm.opsHalf Rules.PreNorm.valsHalf ∧ ∀ i (hd_value_index : i < Rules.PreNorm.valsHalf.length),
     Rules.ChangeR {_W}.A {_W}.r (({_AH}.absorb {_GB} {_GF}).q {_EV_W} {_W}.Lb i) Rules.PreNorm.valsHalf[i]) ∧
-  (Rules.EvaluatesTo 1 Rules.PreNorm.opsHalf Rules.PreNorm.valsHalf ∧ ∀ i (hi : i < Rules.PreNorm.valsHalf.length),
+  (Rules.EvaluatesTo 1 Rules.PreNorm.opsHalf Rules.PreNorm.valsHalf ∧ ∀ i (hd_value_index : i < Rules.PreNorm.valsHalf.length),
     Rules.ChangeR {_W}.A {_W}.r (({_MH}.absorb {_GB} {_GF}).q {_EV_W} {_W}.Lb i) Rules.PreNorm.valsHalf[i])""",
 )
 
@@ -577,15 +591,18 @@ SUBSTACK_STREAM_BOUND = Claim(
                "(2) the base-point stream stays bounded, mxs x_j <= 2 mxs x_0 + 2 k² L² F, when the output bound holds. alpha = 1/2 is "
                "not covered (it needs the incoherence of the propagated changes, `prenorm_transformer_alpha_half_trained`)."),
     terms=(),
-    lean_identity="""(∀ (T n : ℕ) (S : ℕ → Rules.TrainedDeep.Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ) (F U0 U1 Λ S0 c1 c2 : ℝ) (L : ℕ),
-    0 < L → 0 ≤ U0 → 0 ≤ U1 → 0 ≤ Λ → k ^ 2 * (L : ℝ) ^ 2 * Λ ≤ c1 → k ^ 2 * (L : ℝ) ^ 2 * (U0 + U1) ≤ c2 →
+    lean_identity="""(∀ (T n : ℕ) (S : ℕ → Rules.TrainedDeep.Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ) (F U0 U1 Λ S0 c1 c2 : ℝ) (L : ℕ)
+    (hr_at_least_one_term : 0 < L) (hd_channel_bound : 0 ≤ U0) (hd_channel_bound : 0 ≤ U1) (hd_channel_bound : 0 ≤ Λ)
+    (hd_depth_envelope : k ^ 2 * (L : ℝ) ^ 2 * Λ ≤ c1)
+    (hd_depth_envelope : k ^ 2 * (L : ℝ) ^ 2 * (U0 + U1) ≤ c2),
     (4 * Rules.TrainedDeep.mxs T n s0 + 4 * c2) * Real.exp (4 * c1) ≤ S0 →
     (∀ l < L, (∀ l' ≤ l, Rules.TrainedDeep.mxs T n (Rules.TrainedDeep.subs S k x0 s0 l') ≤ S0) →
       Rules.TrainedDeep.SubOK S k x0 s0 F U0 U1 Λ l) →
-    ∀ j ≤ L, Rules.TrainedDeep.mxs T n (Rules.TrainedDeep.subs S k x0 s0 j) ≤
+    ∀ j (hd_layer_index : j ≤ L), Rules.TrainedDeep.mxs T n (Rules.TrainedDeep.subs S k x0 s0 j) ≤
       (4 * Rules.TrainedDeep.mxs T n s0 + 4 * c2) * Real.exp (4 * c1)) ∧
-  (∀ (T n : ℕ) (S : ℕ → Rules.TrainedDeep.Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ) (F U0 U1 Λ : ℝ) (L : ℕ), 0 ≤ F →
-    (∀ l < L, Rules.TrainedDeep.SubOK S k x0 s0 F U0 U1 Λ l) → ∀ j ≤ L,
+  (∀ (T n : ℕ) (S : ℕ → Rules.TrainedDeep.Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ) (F U0 U1 Λ : ℝ) (L : ℕ)
+    (hd_channel_bound : 0 ≤ F),
+    (∀ l < L, Rules.TrainedDeep.SubOK S k x0 s0 F U0 U1 Λ l) → ∀ j (hd_layer_index : j ≤ L),
       Rules.TrainedDeep.mxs T n (Rules.TrainedDeep.subx S k x0 s0 j) ≤
         2 * Rules.TrainedDeep.mxs T n x0 + 2 * (k ^ 2 * ((L : ℝ) ^ 2 * F)))""",
 )
@@ -605,7 +622,8 @@ ATTENTION_OPS_GLOBAL = Claim(
     lean_identity="""(∀ (n : ℕ) (eps : ℝ), 0 < eps → ∀ (x y : Fin n → ℝ),
     Rules.TrainedDeep.ms n (fun i => Ops.rmsnorm eps x i - Ops.rmsnorm eps y i) ≤
       Rules.TrainedDeep.ms n (fun i => x i - y i) / eps) ∧
-  (∀ (T : ℕ) (i : Fin T) (a d : Fin T → ℝ) (m M : ℝ), (∀ j ≤ i, m ≤ d j ∧ d j ≤ M) →
+  (∀ (T : ℕ) (i : Fin T) (a d : Fin T → ℝ) (m M : ℝ)
+    (hd_step_envelope : ∀ j ≤ i, m ≤ d j ∧ d j ≤ M),
     ∑ j, |Ops.causalSoftmaxRow i (fun k => a k + d k) j - Ops.causalSoftmaxRow i a j| ≤ (M - m) / 2)""",
 )
 
@@ -638,8 +656,8 @@ ATTENTION_SCORE_FEATURES = Claim(
                "mean-square bounds over the n coordinates."),
     terms=(),
     lean_identity="""(∀ n : ℕ, Rules.TrainedDeep.FeatG n id 1 ∧ Rules.TrainedDeep.FeatS n id id 0) ∧
-  ∀ (n H D : ℕ) (e : Fin n ≃ Fin H × Fin D) (eps : ℝ), 0 < eps → ∀ (γ γ' : Fin D → ℝ) (Γ δ : ℝ), (∀ o, |γ o| ≤ Γ) →
-    (∀ o, |γ' o - γ o| ≤ δ) →
+  ∀ (n H D : ℕ) (e : Fin n ≃ Fin H × Fin D) (eps : ℝ), 0 < eps → ∀ (γ γ' : Fin D → ℝ) (Γ δ : ℝ)
+    (hd_entry_envelope : ∀ o, |γ o| ≤ Γ) (hd_entry_envelope : ∀ o, |γ' o - γ o| ≤ δ),
     Rules.TrainedDeep.FeatG n (Rules.TrainedDeep.qkNorm e eps γ) (Γ / Real.sqrt eps) ∧
       Rules.TrainedDeep.FeatS n (Rules.TrainedDeep.qkNorm e eps γ) (Rules.TrainedDeep.qkNorm e eps γ') (δ / Real.sqrt eps)""",
 )
@@ -672,7 +690,7 @@ ATTENTION_SUBLAYER_BOUNDS = Claim(
   Rules.TrainedDeep.ms n ((Rules.TrainedDeep.attnSub c e θ θ').b x i) ≤ K.F H ∧
   Rules.TrainedDeep.ms n ((Rules.TrainedDeep.attnSub c e θ θ').db x s 0 i) ≤ K.U0 H ∧
   Rules.TrainedDeep.ms n ((Rules.TrainedDeep.attnSub c e θ θ').db x s 1 i) ≤ K.U1 c n H ∧
-  ∀ Dv : ℝ, (∀ j ≤ i, Rules.TrainedDeep.ms n (s j) ≤ Dv) →
+  ∀ (Dv : ℝ) (hd_norm_envelope : ∀ j ≤ i, Rules.TrainedDeep.ms n (s j) ≤ Dv),
     Rules.TrainedDeep.ms n ((Rules.TrainedDeep.attnSub c e θ θ').db x s 2 i) ≤ K.Λ c n H * Dv""",
 )
 
@@ -721,10 +739,12 @@ PRENORM_TRANSFORMER_TRAINED_ALPHA_ONE = Claim(
                "the readout, the loss, and training time growing with width or depth are not covered."),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
-  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)]
+    [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (d0 n m D : ℝ → ℕ) (H : ℕ) (Mt : Rules.TrainedDeep.PNTf Ω d0 n m H D) (Lb : ℝ → ℕ),
   Rules.TrainedDeep.PTAdamW Mt Lb A r (Rules.PreNorm.width (-1)) (Rules.PreNorm.depth (-1)) 0 →
-  ∀ (Z : Rules.TrainedDeep.PTZ Ω d0 n m), Rules.TrainedDeep.PTIsGauss Mt Lb Z → Rules.TrainedDeep.PTLaw Lb Z → ∀ Cx : ℝ,
+  ∀ (Z : Rules.TrainedDeep.PTZ Ω d0 n m) (hd_scaled_draws : Rules.TrainedDeep.PTIsGauss Mt Lb Z),
+  Rules.TrainedDeep.PTLaw Lb Z → ∀ Cx : ℝ,
   (∃ S Xs : ℝ, ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ Rules.TrainedDeep.PTEvent Lb Z N, ∀ (T : ℕ) (X : Fin T → Fin (d0 N) → ℝ),
     (∀ i, Rules.TrainedDeep.ms (d0 N) (X i) ≤ Cx) → ∀ j ≤ 2 * Lb N,
       Rules.TrainedDeep.mxs T (n N) (fun i a => Mt.fwd true N ω X j i a - Mt.fwd false N ω X j i a) ≤ S ∧
@@ -752,10 +772,11 @@ PRENORM_TRANSFORMER_HYPOTHESES_SATISFIABLE = Claim(
                "one QK gain entry (unused by plain attention) have nonzero steps at every width. This establishes hypothesis "
                "satisfiability, not a positive stream displacement."),
     terms=(),
-    lean_identity=f"""∀ (H : ℕ), 0 < H → ∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 ^ 2 < b2 → b2 < 1 → 0 < ε → ∀ (t : ℕ), 1 ≤ t →
+    lean_identity=f"""∀ (H : ℕ) (hr_at_least_one_term : 0 < H) (b1 b2 ε : ℝ) (hf_optimizer_betas : 0 ≤ b1),
+  b1 ^ 2 < b2 → ∀ (hf_optimizer_betas : b2 < 1), 0 < ε → ∀ (t : ℕ) (hd_history_step : 1 ≤ t),
   ∀ (c w : ℝ) (qk : Option ℝ), (∀ e, qk = some e → 0 < e) → ∀ (φ : ℝ → ℝ) (Lφ : ℝ), Rules.TrainedDeep.ActOK φ Lφ →
   ∀ Cx : ℝ,
-  (c ≠ 0 → ∀ N : ℝ, 0 < N → ∀ (ω : {_TW}.Om H N) (i j : Fin ({_TW}.nW H N)) (o : Fin ({_TW}.Dh N)),
+  (c ≠ 0 → ∀ (N : ℝ) (hd_scale_base : 0 < N), ∀ (ω : {_TW}.Om H N) (i j : Fin ({_TW}.nW H N)) (o : Fin ({_TW}.Dh N)),
     (({_TW}.net H b1 b2 ε t c 0 qk φ ({_TW}.frozen H)).Wq 0).ΔW N ω i j ≠ 0 ∧
     (({_TW}.net H b1 b2 ε t c 0 qk φ ({_TW}.frozen H)).gq 0).Δ N ω o ≠ 0) ∧
   ∀ g : {_TW}.Grad H, 0 ≤ c * w → c * w ≤ 2 →
@@ -780,7 +801,8 @@ SUBSTACK_NONVACUOUS = Claim(
                "hypotheses of `substack_stream_bound` hold for every n, T and depth L >= 1 with the SAME constants, and the stream's "
                "change obeys mxs s_j <= 4 mxs s_0 exp(16 c² / eps) for all j <= L, uniformly in the depth."),
     terms=(),
-    lean_identity="""∀ (T n L : ℕ), 0 < L → ∀ (eps : ℝ), 0 < eps → ∀ (c : ℝ) (x0 s0 : Fin T → Fin n → ℝ), ∀ j ≤ L,
+    lean_identity="""∀ (T n L : ℕ) (hr_at_least_one_term : 0 < L), ∀ (eps : ℝ), 0 < eps → ∀ (c : ℝ) (x0 s0 : Fin T → Fin n → ℝ),
+  ∀ j (hd_layer_index : j ≤ L),
   Rules.TrainedDeep.mxs T n (Rules.TrainedDeep.subs (fun _ => Rules.TrainedDeep.normSub T n eps c) (1 / (L : ℝ)) x0 s0 j) ≤
     (4 * Rules.TrainedDeep.mxs T n s0 + 4 * 0) * Real.exp (4 * (c ^ 2 * (4 / eps)))""",
 )
@@ -805,8 +827,9 @@ PRENORM_TRANSFORMER_ALPHA_HALF_REDUCTION = Claim(
                "decays are O(1) and not multiples of Q_l. `prenorm_transformer_alpha_half_trained` avoids the split."),
     terms=(),
     lean_identity="""∀ (Ω : ℝ → Type) (d0 n m D : ℝ → ℕ) (H : ℕ) (Mt : Rules.TrainedDeep.PNTf Ω d0 n m H D) (N : ℝ) (ω : Ω N)
-    (T : ℕ) (X : Fin T → Fin (d0 N) → ℝ) (L : ℕ), 0 < L → ∀ (c2 γ K0 R KE : ℝ), 0 ≤ K0 → 0 ≤ R →
-  Mt.kres N ^ 2 * (L : ℝ) ^ 2 * R ≤ KE →
+    (T : ℕ) (X : Fin T → Fin (d0 N) → ℝ) (L : ℕ) (hr_at_least_one_term : 0 < L), ∀ (c2 γ K0 R KE : ℝ)
+    (hd_channel_bound : 0 ≤ K0) (hd_channel_bound : 0 ≤ R)
+    (hd_depth_envelope : Mt.kres N ^ 2 * (L : ℝ) ^ 2 * R ≤ KE),
   (∀ j ≤ L, Mt.kres N ^ 2 * Rules.TrainedDeep.mxs T (n N) (Rules.TrainedDeep.subsum (Mt.blocks T N ω) (Mt.kres N)
       (Mt.emb false N ω X) (fun i a => Mt.emb true N ω X i a - Mt.emb false N ω X i a) j 0)
     + Mt.kres N ^ 2 * Rules.TrainedDeep.mxs T (n N) (Rules.TrainedDeep.subsum (Mt.blocks T N ω) (Mt.kres N)
@@ -818,7 +841,7 @@ PRENORM_TRANSFORMER_ALPHA_HALF_REDUCTION = Claim(
   (∀ l < L, Rules.TrainedDeep.mxs T (n N) (Rules.TrainedDeep.remProp (Mt.blocks T N ω) (Mt.kres N) (Mt.emb false N ω X)
       (fun i a => Mt.emb true N ω X i a - Mt.emb false N ω X i a) γ l)
     ≤ R * Rules.TrainedDeep.mxs T (n N) (fun i a => Mt.fwd true N ω X l i a - Mt.fwd false N ω X l i a)) →
-  ∀ j ≤ L, Rules.TrainedDeep.mxs T (n N) (fun i a => Mt.fwd true N ω X j i a - Mt.fwd false N ω X j i a)
+  ∀ j (hd_layer_index : j ≤ L), Rules.TrainedDeep.mxs T (n N) (fun i a => Mt.fwd true N ω X j i a - Mt.fwd false N ω X j i a)
     ≤ (4 * Rules.TrainedDeep.mxs T (n N) (fun i a => Mt.emb true N ω X i a - Mt.emb false N ω X i a) + 4 * c2)
       * Real.exp (4 * (2 * γ ^ 2 * K0 + 2 * KE))""",
 )
@@ -833,7 +856,7 @@ ALPHA_HALF_CERTIFICATE_DEPTH = Claim(
                "Σ y_l² (lambda_max(B) <= K/L) and tr B = Σ |u_l|² >= β > 0, then L <= K T n / β (B has rank <= T n). A "
                "non-lazy stack (tr B of order one) meets the certificate at a fixed T n only up to depth O(T n)."),
     terms=(),
-    lean_identity="""∀ (T n L : ℕ), 0 < L → ∀ (u : ℕ → Fin T → Fin n → ℝ) (K β : ℝ), 0 < β →
+    lean_identity="""∀ (T n L : ℕ) (hr_at_least_one_term : 0 < L), ∀ (u : ℕ → Fin T → Fin n → ℝ) (K β : ℝ), 0 < β →
   β ≤ ∑ l ∈ Finset.range L, Rules.TrainedDeep.fro T n (u l) →
   (∀ y : ℕ → ℝ, Rules.TrainedDeep.fro T n (fun i a => ∑ l ∈ Finset.range L, y l * u l i a)
     ≤ K / L * ∑ l ∈ Finset.range L, y l ^ 2) →
@@ -854,7 +877,8 @@ ALPHA_HALF_PREFIX_FROM_CROSS = Claim(
                "depth-uniform b is a width-first hypothesis. Not proved for gradient histories."),
     terms=(),
     lean_identity="""∀ (T n : ℕ) (S : ℕ → Rules.TrainedDeep.Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ)
-    (v : ℕ → Fin T → Fin n → ℝ) (L : ℕ), 0 < L → ∀ (a b : ℝ), 0 ≤ a → 0 ≤ b →
+    (v : ℕ → Fin T → Fin n → ℝ) (L : ℕ) (hr_at_least_one_term : 0 < L), ∀ (a b : ℝ)
+    (hd_channel_bound : 0 ≤ a), 0 ≤ b →
   (∀ j < L, ∀ i, Rules.TrainedDeep.ms n (fun c => k * v j i c)
     ≤ a / L * Rules.TrainedDeep.mxs T n (Rules.TrainedDeep.subs S k x0 s0 j)) →
   (∀ J ≤ L, ∀ i, ∑ j ∈ Finset.range J, Rules.TrainedDeep.crossN (fun c => ∑ l ∈ Finset.range j, k * v l i c)
@@ -885,10 +909,11 @@ PRENORM_TRANSFORMER_ALPHA_HALF_TRAINED = Claim(
                "bounds remain hypotheses for gradient histories."),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
-  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)]
+    [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (d0 n m D : ℝ → ℕ) (H : ℕ) (Mt : Rules.TrainedDeep.PNTf Ω d0 n m H D) (Lb : ℝ → ℕ) (E : ∀ N, Set (Ω N))
     (mu kexp : Rules.Exp) (uG : ℝ), Rules.TrainedDeep.PTAdamW Mt Lb A r mu kexp uG → Rules.TrainedDeep.PTHop Mt Lb E →
-  ∀ (Cx c2 K : ℝ), 0 ≤ K →
+  ∀ (Cx c2 K : ℝ) (hd_channel_bound : 0 ≤ K),
   ∃ S : ℝ, ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ (T : ℕ) (X : Fin T → Fin (d0 N) → ℝ),
     (∀ i, Rules.TrainedDeep.ms (d0 N) (X i) ≤ Cx) →
     """ + _OWN,
@@ -903,13 +928,14 @@ PRENORM_TRANSFORMER_ALPHA_HALF_SYM_PREFIX = Claim(
                "expectation at one token. This does not cover gradient histories or provide a symmetry witness."),
     terms=(),
     lean_identity="""∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] (d0 n m D : ℝ → ℕ) (H : ℕ)
-    (Mt : Rules.TrainedDeep.PNTf Ω d0 n m H D) (N : ℝ) (E : Set (Ω N)), MeasurableSet E →
+    (Mt : Rules.TrainedDeep.PNTf Ω d0 n m H D) (N : ℝ) (E : Set (Ω N)) (hd_measurable_event : MeasurableSet E),
   ∀ (T : ℕ) (X : Fin T → Fin (d0 N) → ℝ) (i : Fin T) (J L : ℕ) (a : ℝ) (τ : ℕ → Ω N ≃ᵐ Ω N),
   (∀ l < J, MeasurePreserving (τ l) volume volume) → (∀ l < J, ∀ ω, τ l ω ∈ E ↔ ω ∈ E) →
-  (∀ l < J, Mt.TfSym N (τ l) l) → (∀ l < J, Measurable fun ω => Mt.kQ N ω X i l) →
-  (∀ l < J, Integrable (E.indicator fun ω => Rules.TrainedDeep.ms (n N) (Mt.kQ N ω X i l))) →
-  (∀ l < J, Integrable (E.indicator fun ω => Rules.TrainedDeep.mxs T (n N)
-    (fun j c => Mt.fwd true N ω X l j c - Mt.fwd false N ω X l j c))) →
+  (∀ l < J, Mt.TfSym N (τ l) l) →
+  ∀ (hr_measurable : ∀ l < J, Measurable fun ω => Mt.kQ N ω X i l)
+    (hr_integrable : ∀ l < J, Integrable (E.indicator fun ω => Rules.TrainedDeep.ms (n N) (Mt.kQ N ω X i l)))
+    (hr_integrable : ∀ l < J, Integrable (E.indicator fun ω => Rules.TrainedDeep.mxs T (n N)
+      (fun j c => Mt.fwd true N ω X l j c - Mt.fwd false N ω X l j c))),
   (∀ l < J, ∀ ω ∈ E, Rules.TrainedDeep.ms (n N) (Mt.kQ N ω X i l)
     ≤ a / L * Rules.TrainedDeep.mxs T (n N) (fun j c => Mt.fwd true N ω X l j c - Mt.fwd false N ω X l j c)) →
   ∫ ω, E.indicator (fun ω => Rules.TrainedDeep.ms (n N) (fun c => ∑ l ∈ Finset.range J, Mt.kQ N ω X i l c)) ω
@@ -933,9 +959,10 @@ PRENORM_TRANSFORMER_ALPHA_HALF_CONDITIONAL_BOUND = Claim(
                "`prenorm_transformer_alpha_half_trained` holds for it conditional on the own sums and prefix bound. "
                "Those antecedents are not witnessed and no positive stream displacement is claimed."),
     terms=(),
-    lean_identity=f"""∀ (H : ℕ), 0 < H → ∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 ^ 2 < b2 → b2 < 1 → 0 < ε → ∀ (t : ℕ), 1 ≤ t →
+    lean_identity=f"""∀ (H : ℕ) (hr_at_least_one_term : 0 < H) (b1 b2 ε : ℝ) (hf_optimizer_betas : 0 ≤ b1),
+  b1 ^ 2 < b2 → ∀ (hf_optimizer_betas : b2 < 1), 0 < ε → ∀ (t : ℕ) (hd_history_step : 1 ≤ t),
   ∀ (c w : ℝ), 0 ≤ c * w → c * w ≤ 2 → ∀ (qk : Option ℝ), (∀ e, qk = some e → 0 < e) → ∀ (φ : ℝ → ℝ) (Lφ : ℝ),
-  Rules.TrainedDeep.ActOK φ Lφ → ∀ (g : {_TW}.Grad H) (Cx c2 K : ℝ), 0 ≤ K →
+  Rules.TrainedDeep.ActOK φ Lφ → ∀ (g : {_TW}.Grad H) (Cx c2 K : ℝ) (hd_channel_bound : 0 ≤ K),
   Rules.TrainedDeep.PTAdamW ({_HW}) Rules.TrainedDeep.Witness.Lb Rules.TrainedDeep.Witness.A Rules.TrainedDeep.Witness.r
     (Rules.PreNorm.width (-1)) (Rules.PreNorm.depth (-1/2)) 0 ∧
   ∃ S : ℝ, ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ Rules.TrainedDeep.PTEvent Rules.TrainedDeep.Witness.Lb ({_TW}.zs H) N,
@@ -983,10 +1010,11 @@ PRENORM_STREAM_INIT_PART_ONE = Claim(
                "(k^2 L^2 = O(1)); there the depth^-1/2 reading is the engine's stated independence assumption "
                "(`DEPTH_COHERENCE`), not a theorem. Not covered: learned norm gains, alpha = 1/2. " + _SCOPE),
     terms=(),
-    lean_identity=("(" + _binders(_SYM_MEAS, "(Rules.PreNorm.depth (-1))", "(Rules.PreNorm.width (-1))") + _SP_CONCL
+    lean_identity=("(" + _adam_binders(_SYM_EXTRA, "(Rules.PreNorm.depth (-1))", "(Rules.PreNorm.width (-1))") + _SP_CONCL
                    + ") ∧\n(" + _BINDERS.format(kexp="(Rules.PreNorm.depth (-1))", us="0", extra=_SYM_EXTRA)
                    + _SP_CONCL + f""") ∧
-(∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 → 0 ≤ ε → ∀ (t : ℕ), 1 ≤ t → ∀ c : ℝ,
+(∀ (b1 b2 ε : ℝ) (hf_optimizer_betas : 0 ≤ b1) (hf_optimizer_betas : b1 < 1), 0 < b2 →
+  ∀ (hf_optimizer_betas : b2 < 1) (hf_nonnegative_eps : 0 ≤ ε), ∀ (t : ℕ) (hd_history_step : 1 ≤ t), ∀ c : ℝ,
   ∃ B : ℝ → ℝ, Rules.Upper {_W}.A {_W}.r B (Rules.PreNorm.depth (-1/2)) ∧ ∀ N : ℝ, 1 ≤ N → ∀ j ≤ {_W}.Lb N,
     Rules.TrainedDeep.EQT (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo)
         (fun N ω => ({_W}.histNet b1 b2 ε t c).ssP N ω j) N ≤ B N ∧
