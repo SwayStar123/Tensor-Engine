@@ -367,10 +367,14 @@ def coefficients(result, rules=None):
         | {GradientBound(n, "tensor", ()) for n in tensors}
         | {GradientBound(n, "cut", (index,)) for n, index in result.unattained_cuts})
     assert all(op.factor == Mono() for op in result.graph.ops if op.has_factor)
-    channels = ("forward", "grad", "delta", "own", "attained_delta", "unattained_delta",
+    channels = ("forward", "attained_forward", "grad", "delta", "own", "attained_delta", "unattained_delta",
                 "attained_own")
     scales = {site: {k: getattr(result, k)[site] for k in channels if site in getattr(result, k)}
               for site in result.graph.tensors}
+    for site, values in scales.items():
+        values.update(exempt=site in (result.exempt or ()), refusal_only=site in result.refusal_only_attainment)
+    premises["crossovers"] = {GradientBound(site, "crossover", (quantity, tuple(records)))
+                               for (quantity, site), records in result.crossovers.items()}
     premises["tensor_scales"] = {GradientBound(site, "channels", tuple(values.items()))
                                  for site, values in scales.items()}
     return Answer(rows, result.factors, result.numeric_scales, premises, scales)
@@ -460,19 +464,24 @@ def match_shipped(actual, reference, aliases=None):
     assert actual.numeric == reference.numeric == {}
     def corresponding(s):
         if isinstance(s, GradientBound):
+            if s.kind == "crossover":
+                quantity, records = s.evidence
+                records = tuple(replace(c, tensor=aliases.get(c.tensor, c.tensor),
+                                        under=tuple(map(corresponding, c.under))) for c in records)
+                s = s._replace(evidence=(quantity, records))
             return s._replace(name=aliases.get(s.name, s.name))
         if isinstance(s, Stated):
             # Sites and local diagnostics use op names. The mathematical statement never does.
-            return replace(s, name=rename(s.name) if s.at else s.name,
-                           at=tuple(aliases.get(n, n) for n in s.at),
-                           reasons=tuple(map(rename, s.reasons)))
+            name = re.sub(r"(?<= at )[^ ]+", lambda m: aliases.get(m[0], m[0]), s.name)
+            return replace(s, name=name, at=tuple(sorted(aliases.get(n, n) for n in s.at)),
+                           reasons=tuple(sorted(map(rename, s.reasons))))
         return replace(s, reason=rename(s.reason))
 
     for name, conditions in reference.premises.items():
         found = actual.premises[rename(name)]
         required = {corresponding(s) for s in conditions}
         assert not required - found, name
-        if name == "gradients":
+        if name in ("gradients", "crossovers"):
             assert required == found
 
 
@@ -782,7 +791,13 @@ def test_generality_plants():
     qualified = coefficients(gain_result)
     promoted = coefficients(replace(gain_result, unattained_grads=(frozenset(), frozenset())))
     check_premises("learned_temperature", qualified)
-    for fault in (dict(forward={**gain_result.forward, "probe": Mono()}), dict(unattained_delta={})):
+    key = ("delta", "probe")
+    cross = replace(gain_result.crossovers[key][0], kind="alternatives", crossover=1.5)
+    attained = gain_result.attained_forward
+    for fault in (dict(forward={**gain_result.forward, "probe": Mono()}), dict(unattained_delta={}),
+                  dict(attained_forward={**attained, "probe": gain_result.forward["probe"]}),
+                  dict(attained_forward={}), dict(refusal_only_attainment=frozenset({"probe"})),
+                  dict(exempt=()), dict(crossovers={}), dict(crossovers={**gain_result.crossovers, key: (cross,)})):
         wrong = coefficients(replace(gain_result, **fault))
         with pytest.raises(AssertionError):
             match_shipped(wrong, qualified)
@@ -901,6 +916,22 @@ def test_reference_layouts():
     changed = {replace(s, statement="unrelated") if "score" in s.statement else s for s in new.premises[None]}
     with pytest.raises(AssertionError):
         match_shipped(new._replace(premises={**new.premises, None: changed}), old, aliases)
+
+    def skip(gated, names):
+        g, ports, finish = surround("branches" if gated else "single")
+        a = ports[0]
+        if gated:
+            delta = g.mul(g.act(a, "sigmoid", names[0]), ports[1], names[1])
+        else:
+            delta = g.act(a, "sin", names[0])
+        return coefficients(derive_for(finish(g.add(a, delta, "probe")), ADAM))
+
+    for sites in (("change",), ("gate", "change")):
+        aliases = {key: f"probe_{i}" for i, key in enumerate(sites)}
+        left, right = (skip(len(sites) == 2, labels) for labels in (sites, list(aliases.values())))
+        match_shipped(right, left, aliases)
+        with pytest.raises(AssertionError):
+            match_shipped(right._replace(premises={**right.premises, None: set()}), left, aliases)
 
     pair = RESPELLINGS["scores_ein"]
     g, inputs, finish = surround(pair.layout)
