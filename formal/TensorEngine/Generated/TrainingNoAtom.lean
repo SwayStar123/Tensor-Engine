@@ -30,7 +30,8 @@ def training_batch_sgd_relu_limit_identity : Prop :=
     (∀ (s : ℕ) (c : ℕ → ℝ), (∀ b < B, c b = α ∨ c b = β) →
       η ^ 2 * ∑ j, (∑ b ∈ Finset.range B, Programs.Training.thetaStarB (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) dloss η B ξs (s * B + b) * c b * ξs b j) ^ 2
         ≠ (B : ℝ) ^ 2 * d) →
-      (∀ s b, b < B → Programs.stdPi (d + 1) {r | Programs.Training.hu (Programs.Training.rsB (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) η B ξs s
+      (∀ (s b : ℕ) (hd_batch_index : b < B),
+        Programs.stdPi (d + 1) {r | Programs.Training.hu (Programs.Training.rsB (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) η B ξs s
         (Programs.Training.thetaStarB (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) dloss η B ξs) r).1 (ξs b) = 0} = 0) ∧
       (∀ p, Programs.CvP (fun n => Limits.weightLaw n (d + 1))
           (fun _ E => Programs.Training.chiHatB (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) dloss η B ξs E p)
@@ -54,7 +55,8 @@ def training_batch_sgd_relu_limit_bounded_identity : Prop :=
   ∀ {d : ℕ} (α β η M : ℝ) (dloss : ℕ → ℝ → ℝ) (B : ℕ) (ξs : ℕ → Fin d → ℝ),
     (∀ b, Continuous (dloss b)) → (∀ b x, |dloss b x| ≤ M) → (∀ b < B, ξs b ≠ 0) →
     η ^ 2 * M ^ 2 * (max |α| |β|) ^ 2 * ∑ b ∈ Finset.range B, ∑ j, ξs b j ^ 2 < B * d →
-      (∀ s b, b < B → Programs.stdPi (d + 1) {r | Programs.Training.hu (Programs.Training.rsB (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) η B ξs s
+      (∀ (s b : ℕ) (hd_batch_index : b < B),
+        Programs.stdPi (d + 1) {r | Programs.Training.hu (Programs.Training.rsB (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) η B ξs s
         (Programs.Training.thetaStarB (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) dloss η B ξs) r).1 (ξs b) = 0} = 0) ∧
       (∀ p, Programs.CvP (fun n => Limits.weightLaw n (d + 1))
           (fun _ E => Programs.Training.chiHatB (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) dloss η B ξs E p)
@@ -76,22 +78,25 @@ def training_batch_sgd_relu_limit_bounded_identity : Prop :=
     Used by: `training_batch_sgd_relu_limit` for a finite horizon: the nondegeneracy condition is needed only for the first T steps, so a degenerate step after the horizon does not affect the statement. -/
 def training_batch_sgd_relu_limit_horizon_identity : Prop :=
   ∀ {d : ℕ} (α β η : ℝ) (dloss : ℕ → ℝ → ℝ) (B : ℕ) (ξs : ℕ → Fin d → ℝ) (T : ℕ),
-    0 < B → (∀ b, Continuous (dloss b)) → (∀ b < B, ξs b ≠ 0) →
+    ∀ (hr_at_least_one_term : 0 < B), (∀ b, Continuous (dloss b)) → (∀ b < B, ξs b ≠ 0) →
     (∀ s < T, ∀ (c : ℕ → ℝ), (∀ b < B, c b = α ∨ c b = β) →
       η ^ 2 * ∑ j, (∑ b ∈ Finset.range B, Programs.Training.thetaStarB (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) dloss η B ξs (s * B + b) * c b * ξs b j) ^ 2
         ≠ (B : ℝ) ^ 2 * d) →
-      (∀ s b, b < B → s < T → Programs.stdPi (d + 1) {r | Programs.Training.hu (Programs.Training.rsB (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) η B ξs s
+      (∀ (s b : ℕ) (hd_batch_index : b < B) (hd_step_index : s < T),
+        Programs.stdPi (d + 1) {r | Programs.Training.hu (Programs.Training.rsB (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) η B ξs s
         (Programs.Training.thetaStarB (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) dloss η B ξs) r).1 (ξs b) = 0} = 0) ∧
-      (∀ p, p ≤ T * B → Programs.CvP (fun n => Limits.weightLaw n (d + 1))
+      (∀ (p : ℕ) (hd_step_index : p ≤ T * B), Programs.CvP (fun n => Limits.weightLaw n (d + 1))
           (fun _ E => Programs.Training.chiHatB (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) dloss η B ξs E p)
           (Programs.Training.thetaStarB (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) dloss η B ξs p)) ∧
-      (∀ (t : ℕ) (x : Fin d → ℝ), t ≤ T → Programs.CvP (fun n => Limits.weightLaw n (d + 1))
+      (∀ (t : ℕ) (x : Fin d → ℝ) (hd_step_index : t ≤ T),
+        Programs.CvP (fun n => Limits.weightLaw n (d + 1))
           (fun n E => Programs.Training.out (Programs.TrainNoAtom.twoSlope α β) (1 / n) (Programs.Training.trajB (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) dloss η B ξs E t).1
             (Programs.Training.trajB (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) dloss η B ξs E t).2 x)
           (∫ r, (Programs.Training.rsB (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) η B ξs t (Programs.Training.thetaStarB (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) dloss η B ξs) r).2
             * (Programs.TrainNoAtom.twoSlope α β) (Programs.Training.hu (Programs.Training.rsB (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) η B ξs t
                 (Programs.Training.thetaStarB (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) dloss η B ξs) r).1 x) ∂(Programs.stdPi (d + 1)))) ∧
-      (∀ (t : ℕ) (x : Fin d → ℝ), t ≤ T → Programs.CvP (fun n => Limits.weightLaw n (d + 1))
+      (∀ (t : ℕ) (x : Fin d → ℝ) (hd_step_index : t ≤ T),
+        Programs.CvP (fun n => Limits.weightLaw n (d + 1))
           (fun n E => Ops.meanSquare n (fun i => Programs.Training.hid
             (Programs.Training.trajB (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) dloss η B ξs E t).1 x i - Programs.Training.hid (Programs.Training.Ue E) x i))
           (∫ r, (Programs.Training.hu (Programs.Training.rsB (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) η B ξs t
@@ -102,16 +107,19 @@ def training_batch_sgd_relu_limit_horizon_identity : Prop :=
     Used by: validation (tests/test_claims_training_noatom.py): the Tensor Programs IV limit of T Adam steps of a relu-type network with the no-atom hypothesis of `training_adam_multistep_limit` proved instead of assumed, in the regime a_T < 1 (the Adam update, as a function of the initial row, is a contraction perturbation of the identity). -/
 def training_adam_relu_limit_horizon_identity : Prop :=
   ∀ {d : ℕ} (α β η ε β₁ β₂ M : ℝ) (dloss : ℕ → ℝ → ℝ) (B : ℕ) (ξs : ℕ → Fin d → ℝ) (T : ℕ),
-    0 < B → (∀ b, Continuous (dloss b)) → 0 ≤ M →
+    ∀ (hr_at_least_one_term : 0 < B), (∀ b, Continuous (dloss b)) → 0 ≤ M →
     (∀ p < T * B, |Programs.Training.thetaStarA (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) dloss η ε β₁ β₂ B ξs p| ≤ M) → (∀ b < B, ξs b ≠ 0) →
-    0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < ε →
+    ∀ (hf_optimizer_betas : 0 ≤ β₁) (hf_optimizer_betas : β₁ < 1),
+    0 < β₂ → ∀ (hf_optimizer_betas : β₂ < 1), 0 < ε →
     (Programs.TrainNoAtom.lipSeq (Programs.TrainNoAtom.wBound α β M B ξs) η β₁ β₂ ε T).1 < 1 →
-      (∀ s b, b < B → s < T → Programs.stdPi (d + 1) {r | Programs.Training.hu (Programs.Training.rsA (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) η ε β₁ β₂ B ξs s
+      (∀ (s b : ℕ) (hd_batch_index : b < B) (hd_step_index : s < T),
+        Programs.stdPi (d + 1) {r | Programs.Training.hu (Programs.Training.rsA (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) η ε β₁ β₂ B ξs s
         (Programs.Training.thetaStarA (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) dloss η ε β₁ β₂ B ξs) r).u (ξs b) = 0} = 0) ∧
-      (∀ p, p ≤ T * B → Programs.CvP (fun n => Limits.weightLaw n (d + 1))
+      (∀ (p : ℕ) (hd_step_index : p ≤ T * B), Programs.CvP (fun n => Limits.weightLaw n (d + 1))
           (fun _ E => Programs.Training.chiHatA (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) dloss η ε β₁ β₂ B ξs E p)
           (Programs.Training.thetaStarA (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) dloss η ε β₁ β₂ B ξs p)) ∧
-      (∀ (t : ℕ) (x : Fin d → ℝ), t ≤ T → Programs.CvP (fun n => Limits.weightLaw n (d + 1))
+      (∀ (t : ℕ) (x : Fin d → ℝ) (hd_step_index : t ≤ T),
+        Programs.CvP (fun n => Limits.weightLaw n (d + 1))
           (fun n E => Programs.Training.out (Programs.TrainNoAtom.twoSlope α β) (1 / n)
             (Programs.Training.trajA (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) dloss η ε β₁ β₂ B ξs E t).U
             (Programs.Training.trajA (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) dloss η ε β₁ β₂ B ξs E t).v x)
@@ -119,7 +127,8 @@ def training_adam_relu_limit_horizon_identity : Prop :=
               (Programs.Training.thetaStarA (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) dloss η ε β₁ β₂ B ξs) r).v
             * (Programs.TrainNoAtom.twoSlope α β) (Programs.Training.hu (Programs.Training.rsA (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) η ε β₁ β₂ B ξs t
                 (Programs.Training.thetaStarA (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) dloss η ε β₁ β₂ B ξs) r).u x) ∂(Programs.stdPi (d + 1)))) ∧
-      (∀ (t : ℕ) (x : Fin d → ℝ), t ≤ T → Programs.CvP (fun n => Limits.weightLaw n (d + 1))
+      (∀ (t : ℕ) (x : Fin d → ℝ) (hd_step_index : t ≤ T),
+        Programs.CvP (fun n => Limits.weightLaw n (d + 1))
           (fun n E => Ops.meanSquare n (fun i => Programs.Training.hid
             (Programs.Training.trajA (Programs.TrainNoAtom.twoSlope α β) (Programs.TrainNoAtom.slope α β) dloss η ε β₁ β₂ B ξs E t).U x i
             - Programs.Training.hid (Programs.Training.Ue E) x i))

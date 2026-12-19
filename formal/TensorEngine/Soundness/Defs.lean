@@ -25,7 +25,7 @@ def BigOP (μ : ∀ n, Measure (Ω n)) (X : ∀ n, Ω n → ℝ) (e : ℝ) : Pro
 
 /-- `X ≳ Y` in probability: for some `b > 0`, `X < b Y` has probability at most `δ` eventually. -/
 def AboveP (μ : ∀ n, Measure (Ω n)) (X Y : ∀ n, Ω n → ℝ) : Prop :=
-  ∀ δ : ENNReal, 0 < δ → ∃ b : ℝ, 0 < b ∧ ∀ᶠ n in atTop, μ n {ω | X n ω < b * Y n ω} ≤ δ
+  ∀ (δ : ENNReal) (hd_positive_tolerance : 0 < δ), ∃ b : ℝ, 0 < b ∧ ∀ᶠ n in atTop, μ n {ω | X n ω < b * Y n ω} ≤ δ
 
 /-- `X = Θ_P(n^e)`. -/
 def ThetaP (μ : ∀ n, Measure (Ω n)) (X : ∀ n, Ω n → ℝ) (e : ℝ) : Prop :=
@@ -36,7 +36,8 @@ end Rates
 /-- `y ∈ S`, and every `p ∈ S` agreeing with `y` on the first `j` coordinates of `order` is at most `y` at the next
     (`Solver.LexMax`, over any set). -/
 def LexMax {ι : Type*} (S : Set (ι → ℝ)) (order : List ι) (y : ι → ℝ) : Prop :=
-  y ∈ S ∧ ∀ (j : ℕ) (hj : j < order.length), ∀ p ∈ S, (∀ i ∈ order.take j, p i = y i) →
+  y ∈ S ∧ ∀ (j : ℕ) (hd_objective_index : j < order.length) (p : ι → ℝ) (hd_lex_competitor : p ∈ S)
+      (hd_lex_prefix : ∀ i ∈ order.take j, p i = y i),
     p order[j] ≤ y order[j]
 
 /-! ### The executed depth-k MLP -/

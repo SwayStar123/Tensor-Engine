@@ -70,7 +70,7 @@ TP4B_SGD_HISTORY = Claim(
     terms=(),
     lean_identity="""
 ∀ {H d n B : ℕ} (p : AbcdParam (H+1)) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
-    (η : ℝ) (ε : ℕ → Rows B → Rows B) (hn : 0 < n) (z : Draw H d n) (t : ℕ),
+    (η : ℝ) (ε : ℕ → Rows B → Rows B) (hr_at_least_one_term : 0 < n) (z : Draw H d n) (t : ℕ),
   let R : Routine H B := ⟨η, fun _ s g => g (Fin.last s), ε⟩
   let abc := p.toSgd
   history p φ ξ R 0 (plain H d) z t =
@@ -316,7 +316,7 @@ TP4B_UNIFORM_UNIQUE = Claim(
                "Remark 2.8.25 [TP4b:1744–1750]."),
     terms=(),
     lean_identity="""
-∀ {L : ℕ} [NeZero L] (p : AbcdParam L) {s : ℝ} (hs : 0 ≤ s) (hs' : s ≤ 1/2),
+∀ {L : ℕ} [hd_hidden_depth : NeZero L] (p : AbcdParam L) {s : ℝ} (hs : 0 ≤ s) (hs' : s ≤ 1/2),
   p.UniformConditions s ↔ (uniform L s).Equivalent p
 """,
 )
@@ -478,7 +478,7 @@ TP4B_MU_BAR_ENERGY = Claim(
     lean_identity="""
 ∀ {H d B : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
     (hs : Smooth φ R) (ρ : ℝ) (γ : Gains H) (t : ℕ) (l : Layer H)
-    (A : KetTable H d B) (hA : Represents A φ ξ R ρ)
+    (A : KetTable H d B) (hd_readout_table : Represents A φ ξ R ρ)
     (m : Fin (H+1) → Bool → Measure (SiteValues t B))
     (hm : ∀ k b, RowKet (trainedRow φ ξ R ρ γ k b) (m k b)),
   let χ := fun s : Fin (t+1) => R.error s.val (fun a => (A γ s.val (.logit a)).ket)
@@ -557,7 +557,7 @@ TP4B_CLIP_MULTIPLIER_LIMIT = Claim(
     lean_identity="""
 ∀ {H d B T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
     (hs : Smooth φ R) (ρ : ℝ) (s : Fin (T+1)) (χ : Fin (s.val+1) → Rows B)
-    (l : Layer H) (θ : ℝ) (hθ : 0 < θ)
+    (l : Layer H) (θ : ℝ) (hf_update_clip_threshold : 0 < θ)
     {S : Type u} [MeasurableSpace S] {μ : Measure S} (Z : (n : ℕ) → S → Draw H d n)
     (hZ : ∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n)),
   let q := Real.sqrt ((∫ v, NT.response R.Q l s.val χ v ^ 2 ∂NT.tangent H T φ ξ ρ l) /

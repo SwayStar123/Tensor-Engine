@@ -36,7 +36,7 @@ def tp4b_history_shift_identity : Prop :=
     Used by: No rule consumes this claim. -/
 def tp4b_sgd_history_identity : Prop :=
   ∀ {H d n B : ℕ} (p : AbcdParam (H+1)) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
-      (η : ℝ) (ε : ℕ → Rows B → Rows B) (hn : 0 < n) (z : Draw H d n) (t : ℕ),
+      (η : ℝ) (ε : ℕ → Rows B → Rows B) (hr_at_least_one_term : 0 < n) (z : Draw H d n) (t : ℕ),
     let R : Routine H B := ⟨η, fun _ s g => g (Fin.last s), ε⟩
     let abc := p.toSgd
     history p φ ξ R 0 (plain H d) z t =
@@ -153,7 +153,7 @@ def tp4b_endpoint_readout_radius_identity : Prop :=
 /-- At positive hidden depth and 0 ≤ s ≤ 1/2, UP_s is unique modulo layerwise abcd shifts under the initialization exponent conditions, hidden radii s, readout radius zero and readout initialization exponent 1−s. The zero corrects “and $r_{L+1}=1$” in Remark 2.8.25 [TP4b:1744–1750].
     Used by: No rule consumes this claim. -/
 def tp4b_uniform_unique_identity : Prop :=
-  ∀ {L : ℕ} [NeZero L] (p : AbcdParam L) {s : ℝ} (hs : 0 ≤ s) (hs' : s ≤ 1/2),
+  ∀ {L : ℕ} [hd_hidden_depth : NeZero L] (p : AbcdParam L) {s : ℝ} (hs : 0 ≤ s) (hs' : s ≤ 1/2),
     p.UniformConditions s ↔ (uniform L s).Equivalent p
 
 /-- For any experiment, abcd tuple, time, layer, width and draw, a schedule with zero current error map has zero current mean-square optimizer input. Setup 2.3.1 permits that error [TP4b:655–660], so a per-routine reading of “the input to $Q_{_{t}}^{l}$ is $\Theta(1)$ for every $l \in [L]$” [TP4b:1498–1502] requires correction.
@@ -250,7 +250,7 @@ def tp4b_nt_transport_identity : Prop :=
 def tp4b_mu_bar_energy_identity : Prop :=
   ∀ {H d B : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
       (hs : Smooth φ R) (ρ : ℝ) (γ : Gains H) (t : ℕ) (l : Layer H)
-      (A : KetTable H d B) (hA : Represents A φ ξ R ρ)
+      (A : KetTable H d B) (hd_readout_table : Represents A φ ξ R ρ)
       (m : Fin (H+1) → Bool → Measure (SiteValues t B))
       (hm : ∀ k b, RowKet (trainedRow φ ξ R ρ γ k b) (m k b)),
     let χ := fun s : Fin (t+1) => R.error s.val (fun a => (A γ s.val (.logit a)).ket)
@@ -298,7 +298,7 @@ def tp4b_clipped_nt_transport_identity : Prop :=
 def tp4b_clip_multiplier_limit_identity : Prop :=
   ∀ {H d B T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
       (hs : Smooth φ R) (ρ : ℝ) (s : Fin (T+1)) (χ : Fin (s.val+1) → Rows B)
-      (l : Layer H) (θ : ℝ) (hθ : 0 < θ)
+      (l : Layer H) (θ : ℝ) (hf_update_clip_threshold : 0 < θ)
       {S : Type u} [MeasurableSpace S] {μ : Measure S} (Z : (n : ℕ) → S → Draw H d n)
       (hZ : ∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n)),
     let q := Real.sqrt ((∫ v, NT.response R.Q l s.val χ v ^ 2 ∂NT.tangent H T φ ξ ρ l) /

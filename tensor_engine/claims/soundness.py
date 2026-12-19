@@ -67,7 +67,7 @@ SOUNDNESS_HYP_WITNESS = Claim(
                "one-signed (>= 0), C^1, Lipschitz, Lipschitz derivative with no zero, l C^1 with l'(0) = -1 and a "
                "null zero set of l')."),
     terms=(),
-    lean_identity=("∀ (k d : ℕ), 1 ≤ k → ∀ (x : Fin d → ℝ), x ≠ 0 → ∀ (c : Soundness.Coord k → ℝ), "
+    lean_identity=("∀ (k d : ℕ) (hd_hidden_depth : 1 ≤ k), ∀ (x : Fin d → ℝ), x ≠ 0 → ∀ (c : Soundness.Coord k → ℝ), "
                    "(∀ i, 0 < c i) → ∀ (ε₀ : ℝ), 0 < ε₀ → ∀ (opt : Soundness.Opt), "
                    "Soundness.Hyp (⟨x, Real.arctan, fun y => (y - 1) ^ 2 / 2, opt, c, ε₀⟩ : Soundness.Setup k d) ∧ "
                    "Soundness.Hyp (⟨x, fun y => Real.log (1 + Real.exp y), fun y => (y - 1) ^ 2 / 2, opt, c, ε₀⟩ : "

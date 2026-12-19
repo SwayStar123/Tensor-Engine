@@ -151,7 +151,8 @@ TRANSFORMER_ADAM_GRADIENT = Claim(
 ∀ (c : {X}.Cfg) (K : Set ℝ), 0 < c.εN → (∀ u ∈ K, {_AN}.LipAt c.act u) → (∀ u ∉ K, HasDerivAt c.act (c.dact u) u) →
   (∀ (p : Fin c.S) (f : Fin c.O → ℝ), HasFDerivAt (c.loss p)
     (∑ o : Fin c.O, c.dl p f o • ContinuousLinearMap.proj (R := ℝ) (φ := fun _ : Fin c.O => ℝ) o) f) →
-  ∀ {{n : ℕ}}, 0 < n → ∀ (W : {X}.Mat c.L c.H → Fin n → Fin n → ℝ) (w : {X}.Vec c.L c.d c.O → Fin n → ℝ)
+  ∀ {{n : ℕ}} (hr_at_least_one_term : 0 < n),
+  ∀ (W : {X}.Mat c.L c.H → Fin n → Fin n → ℝ) (w : {X}.Vec c.L c.d c.O → Fin n → ℝ)
     (dW : {X}.Mat c.L c.H → Fin n → Fin n → ℝ) (dw : {X}.Vec c.L c.d c.O → Fin n → ℝ),
   let bad := {{s : ℝ | ¬ HasDerivAt
     (fun s : ℝ => ∑ p : Fin c.S, c.loss p (({X}.Weights.ofIR (W + s • dW) (w + s • dw)).f p))
@@ -195,7 +196,7 @@ def _limit_program() -> str:
     arr = f"(x : ℕ) (Ws : Programs.Idx ({_NET}.nMat T) x → ℝ)"
     return f"""
 ∀ {{c : {X}.Cfg}}, {X}.Reg c → ∀ (T : ℕ),
-  (∀ t ≤ T,
+  (∀ (t : ℕ) (hd_step_index : t ≤ T),
     (∀ (p : Fin c.S) (o : Fin c.O), {to_const} (fun {arr} => ({X}.runW c T Ws t).f p o)
       ({X}.momLim c T t ({X}.FTag.f p o))) ∧
     (∀ (l : Fin c.L) (h : Fin c.H) (p q : Fin c.S), {to_const} (fun {arr} => (({X}.runW c T Ws t).fwd l).sc h p q)
@@ -204,10 +205,11 @@ def _limit_program() -> str:
       (Ops.causalSoftmaxRow p (fun j : Fin c.S => {X}.momLim c T t ({X}.FTag.s l h p j)) q)) ∧
     (∀ (l : Fin (c.L + 1)) (p : Fin c.S), {to_const} (fun {arr} => Programs.Stab.ms (({X}.runW c T Ws t).x l p))
       ({X}.momLim c T t ({X}.FTag.msx l p))) ∧
-    (t + 1 ≤ T → ∀ (g : {X}.Group c.L c.H) (p : Fin c.S), {to_const}
+    (∀ (hd_step_index : t + 1 ≤ T) (g : {X}.Group c.L c.H) (p : Fin c.S), {to_const}
       (fun {arr} => Programs.Stab.ms (({X}.runW c T Ws t).own ({X}.runW c T Ws (t + 1)) g p))
       ({X}.ownLim c T t g p))) ∧
-  ∀ {{D : ℕ}} (sel : Fin D → {X}.Fld c.L c.H c.S c.O × ℕ), (∀ d : Fin D, (sel d).2 ≤ T) →
+  ∀ {{D : ℕ}} (sel : Fin D → {X}.Fld c.L c.H c.S c.O × ℕ)
+      (hd_step_index : ∀ d : Fin D, (sel d).2 ≤ T),
     ∀ (F : (Fin D → ℝ) → ℝ) (K : ℝ), Limits.PseudoLipschitz F K 1 →
       {to_const} (fun (n : ℕ) (Ws : Programs.Idx ({_NET}.nMat T) n → ℝ) =>
         (∑ i : Fin n, F fun d : Fin D => ({X}.runW c T Ws (sel d).2).fld (sel d).1 i) / n)
@@ -278,7 +280,7 @@ TRANSFORMER_ADAM_QK_STEP1 = Claim(
                "network's own iid initialization is `transformer_adam_qk_step1_law`. Not covered: step ≥ 2 (open)."),
     terms=(),
     lean_identity=f"""
-∀ {{c : {X}.Cfg}}, {X}.Reg c → ∀ {{T : ℕ}}, 1 ≤ T → ∀ (l : Fin c.L) (h : Fin c.H),
+∀ {{c : {X}.Cfg}}, {X}.Reg c → ∀ {{T : ℕ}} (hd_step_index : 1 ≤ T) (l : Fin c.L) (h : Fin c.H),
   Programs.InProb.ToConst (fun {_QK_ARR} => ∑ p : Fin c.S, Programs.Stab.ms
     ({X}.own1 c T ({X}.Mat.q l h) ({_RE}.row ({_FW} ({X}.FTag.a l p))) Ws)) 0 ∧
   Programs.InProb.ToConst (fun {_QK_ARR} => ∑ p : Fin c.S, Programs.Stab.ms

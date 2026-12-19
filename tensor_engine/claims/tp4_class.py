@@ -40,7 +40,7 @@ TP4_MUP_CHARACTERIZATION = Claim(
                "TP4 Thm 5.6 (thm:MUPvertex, [TP4:1009–1013]), making the omitted modulo explicit [TP4:967,1012]."),
     terms=(),
     lean_identity="""
-∀ {L : ℕ} [hL : NeZero L] (p : AbcParam L), p.FullyMaximal ↔ SameOrbit (muP L) p
+∀ {L : ℕ} [hd_hidden_depth : NeZero L] (p : AbcParam L), p.FullyMaximal ↔ SameOrbit (muP L) p
 """,
 )
 
@@ -52,7 +52,7 @@ TP4_MUP_LITERAL_COUNTEREXAMPLE = Claim(
                "test tight. The uniqueness in thm:MUPvertex [TP4:1012] uses the quotient of [TP4:967,2503]."),
     terms=(),
     lean_identity="""
-∀ {L : ℕ} [hL : NeZero L],
+∀ {L : ℕ} [hd_hidden_depth : NeZero L],
   (muP L).FullyMaximal ∧ ((muP L).shift 1).FullyMaximal ∧ (muP L).shift 1 ≠ muP L
 """,
 )
@@ -66,7 +66,7 @@ TP4_NTP_CHARACTERIZATION = Claim(
                "exponent condition [MP:278] for the initial GP clause of thm:NTPvertex [TP4:2524–2530]."),
     terms=(),
     lean_identity="""
-∀ {L : ℕ} [hL : NeZero L] (p : AbcParam L),
+∀ {L : ℕ} [hd_hidden_depth : NeZero L] (p : AbcParam L),
   p.UniformMaximal ∧ p.CriticalReadoutInit ↔ SameOrbit (ntp L) p
 """,
 )
@@ -81,7 +81,7 @@ TP4_UNIFORM_CHARACTERIZATION = Claim(
                "including the readout (thm:uniformparam, [TP4:2532–2537], §9a-16)."),
     terms=(),
     lean_identity="""
-∀ {L : ℕ} [hL : NeZero L] (p : AbcParam L) (t : ℝ),
+∀ {L : ℕ} [hd_hidden_depth : NeZero L] (p : AbcParam L) (t : ℝ),
   p.UniformMaximal ∧ p.r = t ↔ t ∈ Set.Icc (0 : ℝ) (1 / 2) ∧ SameOrbit (uniform L t) p
 """,
 )
@@ -94,7 +94,7 @@ TP4_STANDARD_POSITIVE_RATE = Claim(
                "TP4 Thm 4.1 [TP4:829–831,895–898]."),
     terms=(),
     lean_identity="""
-∀ {L : ℕ} [hL : NeZero L] {c : ℝ} (h : (standard L c).Pseudostable),
+∀ {L : ℕ} [hd_hidden_depth : NeZero L] {c : ℝ} (h : (standard L c).Pseudostable),
   1 ≤ c ∧ 0 < (standard L c).r
 """,
 )
@@ -157,7 +157,7 @@ TP4_QUOTIENT_CHART = Claim(
                "hidden i [MP:49–75, TP4:2502–2505]."),
     terms=(),
     lean_identity="""
-∀ {L : ℕ} [hL : NeZero L],
+∀ {L : ℕ} [hd_hidden_depth : NeZero L],
   (∀ p q : AbcParam L, p.Pseudostable → q.Pseudostable → (coords p = coords q ↔ SameOrbit p q)) ∧
   (∀ x ∈ poly L, ∃ p : AbcParam L, p.Pseudostable ∧ coords p = x)
 """,
@@ -172,7 +172,7 @@ TP4_STABLE_POLYHEDRON = Claim(
                "facets."),
     terms=(),
     lean_identity="""
-∀ {L : ℕ} [hL : NeZero L],
+∀ {L : ℕ} [hd_hidden_depth : NeZero L],
   Convex ℝ (poly L) ∧ affineSpan ℝ (poly L) = ⊤ ∧ ¬ Bornology.IsBounded (poly L)
 """,
 )
@@ -186,7 +186,7 @@ TP4_NONTRIVIAL_FACETS_UNBOUNDED = Claim(
                "[TP4:2506–2508,2510–2511]."),
     terms=(),
     lean_identity="""
-∀ {L : ℕ} [hL : NeZero L],
+∀ {L : ℕ} [hd_hidden_depth : NeZero L],
   ¬ Bornology.IsBounded (updateFacet L) ∧ ∀ i : Fin L, ¬ Bornology.IsBounded (initFacet i)
 """,
 )
@@ -198,7 +198,7 @@ TP4_UPDATE_FACET_SPAN = Claim(
                "the hyperplane y = 1 [TP4:711–713,2510]."),
     terms=(),
     lean_identity="""
-∀ {L : ℕ} [hL : NeZero L],
+∀ {L : ℕ} [hd_hidden_depth : NeZero L],
   IsExposed ℝ (poly L) (updateFacet L) ∧
   (affineSpan ℝ (updateFacet L) : Set (Coord L)) = {q | q.2.1 = 1}
 """,
@@ -213,10 +213,10 @@ TP4_INIT_FACET_SPAN = Claim(
                "with the update face and correcting the two-facet count [TP4:2510]."),
     terms=(),
     lean_identity="""
-∀ {L : ℕ} [hL : NeZero L] (i : Fin L),
+∀ {L : ℕ} [hd_hidden_depth : NeZero L] (i : Fin L),
   IsExposed ℝ (poly L) (initFacet i) ∧
   (affineSpan ℝ (initFacet i) : Set (Coord L)) = {q | 2 * q.1 + q.2.2 i = 1} ∧
-  initFacet i ≠ updateFacet L ∧ ∀ j : Fin L, j ≠ i → initFacet i ≠ initFacet j
+  initFacet i ≠ updateFacet L ∧ ∀ (j : Fin L) (hd_distinct_indices : j ≠ i), initFacet i ≠ initFacet j
 """,
 )
 
@@ -230,7 +230,7 @@ TP4_NONTRIVIAL_FACETS = Claim(
                "[TP4:2510] at the exponent level (thm:nontriviality, [TP4:711–713, MP:84–87])."),
     terms=(),
     lean_identity="""
-∀ {L : ℕ} [hL : NeZero L] {p : AbcParam L} (h : p.Pseudostable),
+∀ {L : ℕ} [hd_hidden_depth : NeZero L] {p : AbcParam L} (h : p.Pseudostable),
   (p.ReadoutMaxUpdate ↔ coords p ∈ updateFacet L) ∧
   (p.ReadoutMaxInit ↔ ∃ i : Fin L, coords p ∈ initFacet i) ∧
   (p.ReadoutTight ↔ coords p ∈ updateFacet L ∪ ⋃ i : Fin L, initFacet i)
@@ -269,7 +269,7 @@ TP4_UNIFORM_SLICE = Claim(
                "directions. The two-facet description applies on this slice [TP4:2541–2543,2554–2559]."),
     terms=(),
     lean_identity="""
-∀ {L : ℕ} [hL : NeZero L],
+∀ {L : ℕ} [hd_hidden_depth : NeZero L],
   BijOn (uniformLift L) (poly 1) {q ∈ poly L | ∀ i j : Fin L, q.2.2 i = q.2.2 j} ∧
   ∀ q : Coord 1, (uniformLift L q ∈ poly L ↔ q ∈ poly 1) ∧
     (∀ i : Fin L, uniformLift L q ∈ initFacet i ↔ q ∈ initFacet (0 : Fin 1)) ∧
@@ -285,7 +285,7 @@ TP4_UNIFORM_EXPOSED_EDGE = Claim(
                "μP and NTP quotient coordinates [TP4:2513,2550–2553]."),
     terms=(),
     lean_identity="""
-∀ {L : ℕ} [hL : NeZero L],
+∀ {L : ℕ} [hd_hidden_depth : NeZero L],
   IsExposed ℝ (poly L) (segment ℝ (coords (muP L)) (coords (ntp L))) ∧
   uniformEdge L = segment ℝ (coords (muP L)) (coords (ntp L)) ∧
   coords (muP L) ≠ coords (ntp L)
@@ -299,7 +299,7 @@ TP4_MUP_NTP_VERTICES = Claim(
                "points of the pseudostable polyhedron [TP4:2513]."),
     terms=(),
     lean_identity="""
-∀ {L : ℕ} [hL : NeZero L],
+∀ {L : ℕ} [hd_hidden_depth : NeZero L],
   coords (muP L) ∈ (poly L).extremePoints ℝ ∧ coords (ntp L) ∈ (poly L).extremePoints ℝ
 """,
 )
@@ -336,7 +336,7 @@ TP4_STABLE_OF_CONDITIONS = Claim(
                "readout cost 1/2 [MP:32–46, 56–75, 384–409, 606–611]."),
     terms=(),
     lean_identity="""
-∀ {k d : ℕ} [NeZero d] (N : Network k d), Smooth N.act → (∃ x, N.act x ≠ 0) →
+∀ {k d : ℕ} [hr_at_least_one_term : NeZero d] (N : Network k d), Smooth N.act → (∃ x, N.act x ≠ 0) →
   N.param.Pseudostable → Stable N
 """,
 )
@@ -349,7 +349,7 @@ TP4_STABILITY_IFF = Claim(
                "finite input panel [TP4:685–702, MP:20–22, 32–75, 384–409]."),
     terms=(),
     lean_identity="""
-∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [NeZero d],
+∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [hr_at_least_one_term : NeZero d],
   ∀ᶠ φ in paperActivations, Stable (model p d φ) ↔ p.Pseudostable
 """,
 )
@@ -361,7 +361,7 @@ TP4_UNIFORM_STABLE = Claim(
                "endpoint with its Gaussian initial logits [TP4:685–702, 2532–2537]."),
     terms=(),
     lean_identity="""
-∀ (k d : ℕ) [NeZero d] {t : ℝ}, t ∈ Set.Icc (0 : ℝ) (1 / 2) →
+∀ (k d : ℕ) [hr_at_least_one_term : NeZero d] {t : ℝ}, t ∈ Set.Icc (0 : ℝ) (1 / 2) →
   ∀ᶠ φ in paperActivations, Stable (model (uniform (k + 1) t) d φ)
 """,
 )
@@ -375,7 +375,7 @@ TP4_NTP_KERNEL = Claim(
                "[TP4:745–747, MP:384–409, 725–736]."),
     terms=(),
     lean_identity="""
-∀ (k d : ℕ) [NeZero d], ∀ᶠ φ in paperActivations, let N := model (ntp (k + 1)) d φ
+∀ (k d : ℕ) [hr_at_least_one_term : NeZero d], ∀ᶠ φ in paperActivations, let N := model (ntp (k + 1)) d φ
   Stable N ∧ PositiveKernel (tangentKernel N) ∧ 0 < tangentKernel N 1 1 ∧
   ∃ (law : ProbabilityMeasure (Input d → ℝ)) (q : NNReal), q ≠ 0 ∧
     (law : Measure (Input d → ℝ)).map (fun g => g 1) = ProbabilityTheory.gaussianReal 0 q ∧
@@ -473,7 +473,7 @@ TP4_NONTRIVIAL_OF_READOUT_TIGHT = Claim(
                "region [MP:84–87, 766–772, 1079–1085]."),
     terms=(),
     lean_identity="""
-∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [NeZero d], p.Pseudostable → p.ReadoutTight →
+∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [hr_at_least_one_term : NeZero d], p.Pseudostable → p.ReadoutTight →
   ∀ᶠ φ in paperActivations, Analytic.Nontrivial (model p d φ)
 """,
 )
@@ -485,7 +485,7 @@ TP4_MAXIMAL_OF_RATE_ZERO = Claim(
                "input at which the local weight action has order one almost surely [TP4:983–991, 1001–1007]."),
     terms=(),
     lean_identity="""
-∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [NeZero d], p.Pseudostable →
+∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [hr_at_least_one_term : NeZero d], p.Pseudostable →
   ∀ a : Action k, Action.rate p a = 0 → ∀ᶠ φ in paperActivations, Maximal (model p d φ) a
 """,
 )
@@ -498,7 +498,7 @@ TP4_NONTRIVIALITY_IFF = Claim(
                "same criterion characterizes almost-sure nontriviality [TP4:711–713, MP:80–87]."),
     terms=(),
     lean_identity="""
-∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [NeZero d], p.Pseudostable →
+∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [hr_at_least_one_term : NeZero d], p.Pseudostable →
   ∀ᶠ φ in paperActivations, let N := model p d φ
     (¬ TrivialInProbability N ↔ p.ReadoutTight) ∧
     (1 / 2 < p.initCost (Fin.last _) → (Analytic.Nontrivial N ↔ p.ReadoutTight))
@@ -513,7 +513,7 @@ TP4_MOVES_OF_ZERO_PREFIX = Claim(
                "The witness satisfies both the starred (panel-envelope) and the width-uniform lower bounds [MP:89–128, 1086–1104]."),
     terms=(),
     lean_identity="""
-∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [NeZero d], p.Pseudostable →
+∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [hr_at_least_one_term : NeZero d], p.Pseudostable →
   ∀ l : Layer k, prefixRate p l = 0 → ∀ᶠ φ in paperActivations, ∀ kind o,
     UniformMoves (model p d φ) kind o l ∧ Moves (model p d φ) kind o l
 """,
@@ -528,7 +528,7 @@ TP4_FEATURE_LEARNING_IFF = Claim(
                "[TP4:720–732, MP:89–128]."),
     terms=(),
     lean_identity="""
-∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [NeZero d], p.Pseudostable →
+∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [hr_at_least_one_term : NeZero d], p.Pseudostable →
   ∀ᶠ φ in paperActivations,
     (Moves (model p d φ) .post .displacement (Fin.last k) ↔ p.r = 0) ∧
     (Moves (model p d φ) .post .kernel (Fin.last k) ↔ p.r = 0)
@@ -546,7 +546,7 @@ TP4_KERNEL_REGIME_IFF = Claim(
                "there is open [TP4:745–747, MP:133–141, 725–765]."),
     terms=(),
     lean_identity="""
-∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [NeZero d], p.Pseudostable →
+∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [hr_at_least_one_term : NeZero d], p.Pseudostable →
   ∀ᶠ φ in paperActivations, Analytic.Nontrivial (model p d φ) →
     (KernelRegime (model p d φ) ↔ 0 < p.r)
 """,
@@ -560,7 +560,7 @@ TP4_DYNAMICAL_DICHOTOMY = Claim(
                "distribution [TP4:766–768, MP:183–185]."),
     terms=(),
     lean_identity="""
-∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [NeZero d], p.Pseudostable →
+∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [hr_at_least_one_term : NeZero d], p.Pseudostable →
   ∀ᶠ φ in paperActivations, Analytic.Nontrivial (model p d φ) →
     (Moves (model p d φ) .post .displacement (Fin.last k) ∨ KernelRegime (model p d φ)) ∧
     ¬ (Moves (model p d φ) .post .displacement (Fin.last k) ∧ KernelRegime (model p d φ))
@@ -578,7 +578,7 @@ TP4_CLASSIFICATION = Claim(
                "and 2a_out+c = 1, the recursion uses the last-layer feature covariance [MP:146–178]."),
     terms=(),
     lean_identity="""
-∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [NeZero d],
+∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [hr_at_least_one_term : NeZero d],
   p.Pseudostable → ∀ᶠ φ in paperActivations, Analytic.Nontrivial (model p d φ) →
     (∀ l kind o, UniformMoves (model p d φ) kind o l ↔ prefixRate p l = 0) ∧
     (1 / 2 < p.initCost (Fin.last _) → UniformLayerClassification (model p d φ)) ∧
@@ -598,7 +598,7 @@ TP4_MAXIMAL_HIDDEN_IFF = Claim(
                "(TP4 Prop 5.3, prop:maximalupdate [TP4:983–991])."),
     terms=(),
     lean_identity="""
-∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [NeZero d], p.Pseudostable → ∀ l : Layer k,
+∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [hr_at_least_one_term : NeZero d], p.Pseudostable → ∀ l : Layer k,
   ∀ᶠ φ in paperActivations,
     (Maximal (model p d φ) (.hidden l) ↔ p.layerR l = 0)
 """,
@@ -612,7 +612,7 @@ TP4_MAXIMAL_READOUT_IFF = Claim(
                "[TP4:1001–1007])."),
     terms=(),
     lean_identity="""
-∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [NeZero d], p.Pseudostable →
+∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [hr_at_least_one_term : NeZero d], p.Pseudostable →
   ∀ᶠ φ in paperActivations,
     (Maximal (model p d φ) .readout ↔ p.stepCost (Fin.last _) = 1) ∧
     (Maximal (model p d φ) .initialReadout ↔ p.initCost (Fin.last _) + p.r = 1)
@@ -627,7 +627,7 @@ TP4_MAXIMAL_MUP_ORBIT = Claim(
                "network, thm:MUPvertex [TP4:1010–1013], modulo §9a-17)."),
     terms=(),
     lean_identity="""
-∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [NeZero d], p.Pseudostable →
+∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [hr_at_least_one_term : NeZero d], p.Pseudostable →
   ∀ᶠ φ in paperActivations,
     (((∀ l, Maximal (model p d φ) (.hidden l)) ∧ Maximal (model p d φ) .readout ∧
       Maximal (model p d φ) .initialReadout) ↔ SameOrbit (muP (k + 1)) p)
@@ -663,7 +663,7 @@ TP4_STANDARD_PARAMETRIZATION = Claim(
                "input one when c = 1 and is zero when c > 1 [TP4:829–831, 895–898]."),
     terms=(),
     lean_identity="""
-∀ (k d : ℕ) [NeZero d] (c : ℝ), ∀ᶠ φ in paperActivations, let N := model (standard (k + 1) c) d φ
+∀ (k d : ℕ) [hr_at_least_one_term : NeZero d] (c : ℝ), ∀ᶠ φ in paperActivations, let N := model (standard (k + 1) c) d φ
   ((∀ u t ξ, FiniteSecondLimit (logits N u t ξ)) → 1 ≤ c) ∧
   ((∀ u, PolySlope u → ∀ t ξ, FiniteSecondLimit (logits N u t ξ)) ↔ 1 ≤ c) ∧
   (1 ≤ c → Stable N ∧ PositiveKernel (tangentKernel N) ∧ KernelDynamics N (tangentKernel N) ∧
@@ -683,7 +683,7 @@ TP4_ENGINE_STEP = Claim(
     terms=(),
     lean_identity="""
 ∀ {k d n : ℕ} (p : AbcParam (k + 1)) (φ : ℝ → ℝ), Differentiable ℝ φ →
-  ∀ (u : Routine d) (t : ℕ) (w : Weights k d n), 0 < n → ∀ g : Fin (k + 2) → ℝ,
+  ∀ (u : Routine d) (t : ℕ) (w : Weights k d n), ∀ (hr_at_least_one_term : 0 < n), ∀ g : Fin (k + 2) → ℝ,
     parameters (w.step φ p u t) = parameters w +
       (engineSetup φ u t).shipStep g (engineExponents p g) (parameters w)
 """,
@@ -700,7 +700,7 @@ TP4_CERTIFIED_MATRIX_TRAJECTORY = Claim(
     terms=(),
     lean_identity="""
 ∀ {d n : ℕ}, MeasurePreserving (engineDraw (k := 1) (d := d) (n := n)) (drawLaw 1 d n) (Soundness.law 2 d n) ∧
-  ∀ (φ : ℝ → ℝ), Differentiable ℝ φ → ∀ (u : Routine d) (z : Draw 1 d n), 0 < n →
+  ∀ (φ : ℝ → ℝ), Differentiable ℝ φ → ∀ (u : Routine d) (z : Draw 1 d n), ∀ (hr_at_least_one_term : 0 < n),
     ∀ t : ℕ, engineTrajectory φ u (grad solution) certifiedMatrixExponents z t =
       parameters (trajectory (muP 2) φ u z t)
 """,
@@ -715,7 +715,7 @@ TP4_TRAJECTORY_MUP = Claim(
     terms=(),
     lean_identity="""
 ∀ {d n : ℕ} (φ : ℝ → ℝ) (u : Routine d) (ξ : Input d) (loss : ℝ → ℝ),
-  (∀ t, u.sample t = ξ) → (∀ t, u.loss t = loss) → 0 < n → ∀ (z : Draw 0 d n) (t : ℕ),
+  (∀ t, u.sample t = ξ) → (∀ t, u.loss t = loss) → ∀ (hr_at_least_one_term : 0 < n), ∀ (z : Draw 0 d n) (t : ℕ),
     (trajectory (muP 1) φ u z t).input = (Programs.Training.traj φ (deriv φ) (deriv loss) u.η ξ z.1 t).1 ∧
     (trajectory (muP 1) φ u z t).readout =
       (fun i => (1 / n : ℝ) * (Programs.Training.traj φ (deriv φ) (deriv loss) u.η ξ z.1 t).2 i) ∧

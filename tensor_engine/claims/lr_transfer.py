@@ -206,13 +206,14 @@ TANH_ARGMIN_SET_TRANSFER = Claim(
                "No uniqueness hypothesis."),
     terms=(),
     lean_identity="""
-∀ (y a b : ℝ) (T t : ℕ), a ≤ b → t ≤ T →
+∀ (y a b : ℝ) (T t : ℕ) (hd_argmin_interval : a ≤ b) (hd_step_index : t ≤ T),
   (LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t y) a b).Nonempty ∧
   (∃ eta : ∀ n, (Programs.Idx (Programs.GenX.tK T + 1) n → ℝ) → ℝ, ∀ n Ws,
     LearningRateTransfer.IsArgminOn (LearningRateTransfer.executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t y n Ws) a b (eta n Ws)) ∧
   ∀ eta : ∀ n, (Programs.Idx (Programs.GenX.tK T + 1) n → ℝ) → ℝ,
-    (∀ n Ws, LearningRateTransfer.IsArgminOn (LearningRateTransfer.executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t y n Ws) a b (eta n Ws)) →
-    ∀ δ > 0, Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | δ ≤ Metric.infDist (eta n Ws)
+    ∀ (hd_argmin : ∀ n Ws, LearningRateTransfer.IsArgminOn
+        (LearningRateTransfer.executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t y n Ws) a b (eta n Ws)),
+    ∀ (δ : ℝ) (hd_positive_tolerance : δ > 0), Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | δ ≤ Metric.infDist (eta n Ws)
       (LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t y) a b)}) atTop (𝓝 0)
 """,
 )
@@ -227,7 +228,8 @@ TANH_CROSSING_ZERO_STABILITY = Claim(
                "bracket [1/2, 2]); for T ≥ 2 no instance is formalised."),
     terms=(),
     lean_identity="""
-(∀ (y ξ h a b : ℝ) (T t : ℕ), 0 < h → a ≤ ξ - h → ξ + h ≤ b → t ≤ T →
+(∀ (y ξ h a b : ℝ) (T t : ℕ) (hd_crossing_bracket : 0 < h) (hd_crossing_bracket : a ≤ ξ - h)
+    (hd_crossing_bracket : ξ + h ≤ b) (hd_step_index : t ≤ T),
   (LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t (ξ - h) - y) * (LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t (ξ + h) - y) < 0 →
   Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ¬ ∃ ζ ∈ Ioo (ξ - h) (ξ + h),
     LearningRateTransfer.executedOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t n Ws ζ = y}) atTop (𝓝 0) ∧
@@ -253,7 +255,7 @@ TANH_HORIZON_NONCOLLAPSE = Claim(
     terms=(),
     lean_identity="""
 2 / 3 ≤ LearningRateTransfer.Instance.K ∧ LearningRateTransfer.Instance.K ≤ 1 ∧
-∀ (y : ℝ) (T t : ℕ), t ≤ T →
+∀ (y : ℝ) (T t : ℕ) (hd_step_index : t ≤ T),
   LearningRateTransfer.Expansion.etaOne y t = 1 / (27 * (|y| + 3) * (t + 1)) ∧
   LearningRateTransfer.Expansion.firstOrderC y 36 t =
     2 * (50000 + 442 * 36) * (27 * (|y| + 3) * t) * Real.sqrt (27 * (|y| + 3) * t) ∧
@@ -261,14 +263,15 @@ TANH_HORIZON_NONCOLLAPSE = Claim(
     |LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t η - t * η * y * LearningRateTransfer.Instance.K| ≤
       LearningRateTransfer.Expansion.firstOrderC y 36 t * |η| * Real.sqrt |η| + 20 * t * (η * y) ^ 2) ∧
   HasDerivAt (LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t) (t * y * LearningRateTransfer.Instance.K) 0 ∧
-  ∀ b : ℝ, y ≠ 0 → 0 < b → 1 ≤ t →
+  ∀ b : ℝ, y ≠ 0 → ∀ (hd_argmin_window : 0 < b) (hd_history_step : 1 ≤ t),
     LearningRateTransfer.Expansion.horizonRadius y b t = min b (min (LearningRateTransfer.Expansion.etaOne y t)
       (min (1 / (120 * |y|)) ((t * |y| / (6 * LearningRateTransfer.Expansion.firstOrderC y 36 t)) ^ 2))) / 16 ∧
     0 < LearningRateTransfer.Expansion.horizonRadius y b t ∧
     (LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t y) 0 b).Nonempty ∧
     LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t y) 0 b ⊆ Ioc (LearningRateTransfer.Expansion.horizonRadius y b t) b ∧
     ∀ eta : ∀ n, (Programs.Idx (Programs.GenX.tK T + 1) n → ℝ) → ℝ,
-      (∀ n Ws, LearningRateTransfer.IsArgminOn (LearningRateTransfer.executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t y n Ws) 0 b (eta n Ws)) →
+      ∀ (hd_argmin : ∀ n Ws, LearningRateTransfer.IsArgminOn
+        (LearningRateTransfer.executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t y n Ws) 0 b (eta n Ws)),
       Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n
         {Ws | eta n Ws ≤ LearningRateTransfer.Expansion.horizonRadius y b t}) atTop (𝓝 0)
 """,
@@ -286,12 +289,13 @@ TANH_ONE_STEP_NONCOLLAPSE = Claim(
     lean_identity="""
 ∀ y : ℝ,
   (∀ η : ℝ, |LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 η - η * y * LearningRateTransfer.Instance.K| ≤ 20 * (η * y) ^ 2) ∧
-  (∀ b : ℝ, y ≠ 0 → 0 < b →
+  (∀ b : ℝ, y ≠ 0 → ∀ (hd_argmin_window : 0 < b),
     LearningRateTransfer.Instance.nonCollapseRadius y b = min b (min (1 / (60 * |y|)) (1 / 2)) / 16 ∧
     0 < LearningRateTransfer.Instance.nonCollapseRadius y b ∧
     LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 y) 0 b ⊆ Ioc (LearningRateTransfer.Instance.nonCollapseRadius y b) b ∧
     ∀ eta : ∀ n, (Programs.Idx (Programs.GenX.tK 1 + 1) n → ℝ) → ℝ,
-      (∀ n Ws, LearningRateTransfer.IsArgminOn (LearningRateTransfer.executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 y n Ws) 0 b (eta n Ws)) →
+      ∀ (hd_argmin : ∀ n Ws, LearningRateTransfer.IsArgminOn
+        (LearningRateTransfer.executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 y n Ws) 0 b (eta n Ws)),
       Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK 1 + 1) n
         {Ws | eta n Ws ≤ LearningRateTransfer.Instance.nonCollapseRadius y b}) atTop (𝓝 0)) ∧
   ∀ b : ℝ, 0 < |y| → |y| < 1 / 240 → 2 ≤ b → b ≤ 1 / (60 * |y|) →
@@ -316,13 +320,13 @@ SP_TANH_MIN_ARGMIN_RATE = Claim(
                "when Kδ ≥ 1/2), D_3(0) ≈ 1.4e8; D_T grows like T²·4^T, so for T ≥ 4 only at impractical width"),
     terms=(),
     lean_identity="""
-∀ T : ℕ, 1 ≤ T → ∀ y ηbar : ℝ, 0 < ηbar → ∀ n : ℕ,
+∀ (T : ℕ) (hd_history_step : 1 ≤ T) (y ηbar : ℝ) (hd_argmin_window : 0 < ηbar), ∀ n : ℕ,
   Measurable (LearningRateTransfer.minArgmin (LearningRateTransfer.SPTanh.genxLoss y T n) 0 ηbar) ∧
   (∀ Ws, LearningRateTransfer.IsArgminOn (LearningRateTransfer.SPTanh.genxLoss y T n Ws) 0 ηbar
     (LearningRateTransfer.minArgmin (LearningRateTransfer.SPTanh.genxLoss y T n) 0 ηbar Ws)) ∧
-  (∀ Ws η, LearningRateTransfer.IsArgminOn (LearningRateTransfer.SPTanh.genxLoss y T n Ws) 0 ηbar η →
+  (∀ Ws η, ∀ (hd_argmin : LearningRateTransfer.IsArgminOn (LearningRateTransfer.SPTanh.genxLoss y T n Ws) 0 ηbar η),
     LearningRateTransfer.minArgmin (LearningRateTransfer.SPTanh.genxLoss y T n) 0 ηbar Ws ≤ η) ∧
-  (2 / (LearningRateTransfer.SPTanh.K * ηbar) ≤ n → ∀ δ : ℝ, 0 < δ →
+  (∀ (hd_large_width : 2 / (LearningRateTransfer.SPTanh.K * ηbar) ≤ n) (δ : ℝ) (hd_positive_tolerance : 0 < δ),
     Programs.matsLaw 3 n {Ws | δ < |n * LearningRateTransfer.minArgmin (LearningRateTransfer.SPTanh.genxLoss y T n)
       0 ηbar Ws - 1 / LearningRateTransfer.SPTanh.K|}
       ≤ ENNReal.ofReal (LearningRateTransfer.SPTanh.rateConst T y
@@ -339,7 +343,7 @@ SP_TANH_NO_UNIFORM_TRANSFER = Claim(
                "decided here"),
     terms=(),
     lean_identity="""
-∀ T : ℕ, 1 ≤ T → ∀ y ηbar : ℝ, 0 < ηbar →
+∀ (T : ℕ) (hd_history_step : 1 ≤ T) (y ηbar : ℝ) (hd_argmin_window : 0 < ηbar),
   ¬ ∃ ηStar > 0, ∀ eta : ∀ n, (Programs.Idx 3 n → ℝ) → ℝ, (∀ n, Measurable (eta n)) →
     (∀ n Ws, LearningRateTransfer.IsArgminOn (LearningRateTransfer.SPTanh.genxLoss y T n Ws) 0 ηbar (eta n Ws)) →
     Programs.CvP (fun n => Programs.matsLaw 3 n) eta ηStar

@@ -89,7 +89,8 @@ TRAINING_NOATOM_SGD = Claim(
 )
 
 _LIMIT_CONCLUSION = """
-    (∀ s b, b < B → Programs.stdPi (d + 1) {r | Programs.Training.hu (Programs.Training.rsB @φ @φ' η B ξs s
+    (∀ (s b : ℕ) (hd_batch_index : b < B),
+      Programs.stdPi (d + 1) {r | Programs.Training.hu (Programs.Training.rsB @φ @φ' η B ξs s
       (Programs.Training.thetaStarB @φ @φ' dloss η B ξs) r).1 (ξs b) = 0} = 0) ∧
     (∀ p, Programs.CvP (fun n => Limits.weightLaw n (d + 1))
         (fun _ E => Programs.Training.chiHatB @φ @φ' dloss η B ξs E p)
@@ -168,18 +169,21 @@ TRAINING_BATCH_SGD_RELU_LIMIT_BOUNDED = Claim(
 )
 
 _HORIZON_SGD_CONCLUSION = """
-    (∀ s b, b < B → s < T → Programs.stdPi (d + 1) {r | Programs.Training.hu (Programs.Training.rsB @φ @φ' η B ξs s
+    (∀ (s b : ℕ) (hd_batch_index : b < B) (hd_step_index : s < T),
+      Programs.stdPi (d + 1) {r | Programs.Training.hu (Programs.Training.rsB @φ @φ' η B ξs s
       (Programs.Training.thetaStarB @φ @φ' dloss η B ξs) r).1 (ξs b) = 0} = 0) ∧
-    (∀ p, p ≤ T * B → Programs.CvP (fun n => Limits.weightLaw n (d + 1))
+    (∀ (p : ℕ) (hd_step_index : p ≤ T * B), Programs.CvP (fun n => Limits.weightLaw n (d + 1))
         (fun _ E => Programs.Training.chiHatB @φ @φ' dloss η B ξs E p)
         (Programs.Training.thetaStarB @φ @φ' dloss η B ξs p)) ∧
-    (∀ (t : ℕ) (x : Fin d → ℝ), t ≤ T → Programs.CvP (fun n => Limits.weightLaw n (d + 1))
+    (∀ (t : ℕ) (x : Fin d → ℝ) (hd_step_index : t ≤ T),
+      Programs.CvP (fun n => Limits.weightLaw n (d + 1))
         (fun n E => Programs.Training.out @φ (1 / n) (Programs.Training.trajB @φ @φ' dloss η B ξs E t).1
           (Programs.Training.trajB @φ @φ' dloss η B ξs E t).2 x)
         (∫ r, (Programs.Training.rsB @φ @φ' η B ξs t (Programs.Training.thetaStarB @φ @φ' dloss η B ξs) r).2
           * @φ (Programs.Training.hu (Programs.Training.rsB @φ @φ' η B ξs t
               (Programs.Training.thetaStarB @φ @φ' dloss η B ξs) r).1 x) ∂(Programs.stdPi (d + 1)))) ∧
-    (∀ (t : ℕ) (x : Fin d → ℝ), t ≤ T → Programs.CvP (fun n => Limits.weightLaw n (d + 1))
+    (∀ (t : ℕ) (x : Fin d → ℝ) (hd_step_index : t ≤ T),
+      Programs.CvP (fun n => Limits.weightLaw n (d + 1))
         (fun n E => Ops.meanSquare n (fun i => Programs.Training.hid
           (Programs.Training.trajB @φ @φ' dloss η B ξs E t).1 x i - Programs.Training.hid (Programs.Training.Ue E) x i))
         (∫ r, (Programs.Training.hu (Programs.Training.rsB @φ @φ' η B ξs t
@@ -204,19 +208,21 @@ TRAINING_BATCH_SGD_RELU_LIMIT_HORIZON = Claim(
     terms=(),
     lean_identity=_lean("""
 ∀ {d : ℕ} (α β η : ℝ) (dloss : ℕ → ℝ → ℝ) (B : ℕ) (ξs : ℕ → Fin d → ℝ) (T : ℕ),
-  0 < B → (∀ b, Continuous (dloss b)) → (∀ b < B, ξs b ≠ 0) →
+  ∀ (hr_at_least_one_term : 0 < B), (∀ b, Continuous (dloss b)) → (∀ b < B, ξs b ≠ 0) →
   (∀ s < T, ∀ (c : ℕ → ℝ), (∀ b < B, c b = α ∨ c b = β) →
     η ^ 2 * ∑ j, (∑ b ∈ Finset.range B, Programs.Training.thetaStarB @φ @φ' dloss η B ξs (s * B + b) * c b * ξs b j) ^ 2
       ≠ (B : ℝ) ^ 2 * d) →""" + _HORIZON_SGD_CONCLUSION),
 )
 
 _HORIZON_ADAM_CONCLUSION = """
-    (∀ s b, b < B → s < T → Programs.stdPi (d + 1) {r | Programs.Training.hu (Programs.Training.rsA @φ @φ' η ε β₁ β₂ B ξs s
+    (∀ (s b : ℕ) (hd_batch_index : b < B) (hd_step_index : s < T),
+      Programs.stdPi (d + 1) {r | Programs.Training.hu (Programs.Training.rsA @φ @φ' η ε β₁ β₂ B ξs s
       (Programs.Training.thetaStarA @φ @φ' dloss η ε β₁ β₂ B ξs) r).u (ξs b) = 0} = 0) ∧
-    (∀ p, p ≤ T * B → Programs.CvP (fun n => Limits.weightLaw n (d + 1))
+    (∀ (p : ℕ) (hd_step_index : p ≤ T * B), Programs.CvP (fun n => Limits.weightLaw n (d + 1))
         (fun _ E => Programs.Training.chiHatA @φ @φ' dloss η ε β₁ β₂ B ξs E p)
         (Programs.Training.thetaStarA @φ @φ' dloss η ε β₁ β₂ B ξs p)) ∧
-    (∀ (t : ℕ) (x : Fin d → ℝ), t ≤ T → Programs.CvP (fun n => Limits.weightLaw n (d + 1))
+    (∀ (t : ℕ) (x : Fin d → ℝ) (hd_step_index : t ≤ T),
+      Programs.CvP (fun n => Limits.weightLaw n (d + 1))
         (fun n E => Programs.Training.out @φ (1 / n)
           (Programs.Training.trajA @φ @φ' dloss η ε β₁ β₂ B ξs E t).U
           (Programs.Training.trajA @φ @φ' dloss η ε β₁ β₂ B ξs E t).v x)
@@ -224,7 +230,8 @@ _HORIZON_ADAM_CONCLUSION = """
             (Programs.Training.thetaStarA @φ @φ' dloss η ε β₁ β₂ B ξs) r).v
           * @φ (Programs.Training.hu (Programs.Training.rsA @φ @φ' η ε β₁ β₂ B ξs t
               (Programs.Training.thetaStarA @φ @φ' dloss η ε β₁ β₂ B ξs) r).u x) ∂(Programs.stdPi (d + 1)))) ∧
-    (∀ (t : ℕ) (x : Fin d → ℝ), t ≤ T → Programs.CvP (fun n => Limits.weightLaw n (d + 1))
+    (∀ (t : ℕ) (x : Fin d → ℝ) (hd_step_index : t ≤ T),
+      Programs.CvP (fun n => Limits.weightLaw n (d + 1))
         (fun n E => Ops.meanSquare n (fun i => Programs.Training.hid
           (Programs.Training.trajA @φ @φ' dloss η ε β₁ β₂ B ξs E t).U x i
           - Programs.Training.hid (Programs.Training.Ue E) x i))
@@ -268,9 +275,10 @@ TRAINING_ADAM_RELU_LIMIT_HORIZON = Claim(
     terms=(),
     lean_identity=_lean("""
 ∀ {d : ℕ} (α β η ε β₁ β₂ M : ℝ) (dloss : ℕ → ℝ → ℝ) (B : ℕ) (ξs : ℕ → Fin d → ℝ) (T : ℕ),
-  0 < B → (∀ b, Continuous (dloss b)) → 0 ≤ M →
+  ∀ (hr_at_least_one_term : 0 < B), (∀ b, Continuous (dloss b)) → 0 ≤ M →
   (∀ p < T * B, |Programs.Training.thetaStarA @φ @φ' dloss η ε β₁ β₂ B ξs p| ≤ M) → (∀ b < B, ξs b ≠ 0) →
-  0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < ε →
+  ∀ (hf_optimizer_betas : 0 ≤ β₁) (hf_optimizer_betas : β₁ < 1),
+  0 < β₂ → ∀ (hf_optimizer_betas : β₂ < 1), 0 < ε →
   (Programs.TrainNoAtom.lipSeq (Programs.TrainNoAtom.wBound α β M B ξs) η β₁ β₂ ε T).1 < 1 →""" + _HORIZON_ADAM_CONCLUSION),
 )
 

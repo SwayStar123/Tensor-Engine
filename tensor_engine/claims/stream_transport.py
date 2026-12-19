@@ -33,10 +33,12 @@ STREAM_TRANSPORT_DOOB_INTERVALS = Claim(
                "moment bound uniform in L; the RMS clauses; every trained point."),
     terms=(),
     lean_identity="""
-∀ {Ω R : Type} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ] [NormedRing R] [NormedAlgebra ℝ R]
-  [CompleteSpace R] [MeasurableSpace R] [BorelSpace R] [SecondCountableTopology R] (A : ℕ → Ω → R) (lam : ℝ),
+∀ {Ω R : Type} [MeasurableSpace Ω] (μ : Measure Ω) [hd_probability_space : IsProbabilityMeasure μ]
+  [NormedRing R] [NormedAlgebra ℝ R]
+  [hd_complete_space : CompleteSpace R] [MeasurableSpace R] [hd_borel_space : BorelSpace R]
+  [hd_second_countable : SecondCountableTopology R] (A : ℕ → Ω → R) (lam : ℝ),
   (∀ j, Measurable (A j)) → ProbabilityTheory.iIndepFun A μ → (∀ j, Integrable (A j) μ) → lam ≠ 0 →
-  (∀ j, ∫ ω, A j ω ∂μ = lam • (1 : R)) → ∀ (p : ℝ), 1 < p → ∀ L : ℕ,
+  (∀ j, ∫ ω, A j ω ∂μ = lam • (1 : R)) → ∀ (p : ℝ) (hd_doob_order : 1 < p), ∀ L : ℕ,
   ∫⁻ ω, ⨆ l, ⨆ m, ⨆ (_ : l ≤ m ∧ m ≤ L), ENNReal.ofReal (StreamTransport.gnorm A lam l m ω ^ p) ∂μ ≤
     ENNReal.ofReal ((p / (p - 1)) ^ (2 * p)) * ∫⁻ ω, ENNReal.ofReal (StreamTransport.gnorm A lam 0 L ω ^ p) ∂μ
 """,
@@ -51,13 +53,15 @@ STREAM_TRANSPORT_FRAME_CHANGE = Claim(
                "||Ã_(l+k-1)...Ã_l|| = ||A_(l+k-1)...A_l|| for k >= 1. Deterministic."),
     terms=(),
     lean_identity="""
-∀ {V E : Type} [NormedAddCommGroup V] [InnerProductSpace ℝ V] [CompleteSpace V] [NormedAddCommGroup E]
-  [InnerProductSpace ℝ E] [CompleteSpace E] (A : ℕ → E →L[ℝ] E) (Q : ℕ → V →L[ℝ] E),
-  (∀ j, ContinuousLinearMap.adjoint (Q j) ∘L Q j = 1) →
+∀ {V E : Type} [NormedAddCommGroup V] [InnerProductSpace ℝ V]
+  [hd_complete_space : CompleteSpace V] [NormedAddCommGroup E]
+  [InnerProductSpace ℝ E] [hd_complete_space : CompleteSpace E] (A : ℕ → E →L[ℝ] E) (Q : ℕ → V →L[ℝ] E),
+  ∀ (hd_frame_isometry : ∀ j, ContinuousLinearMap.adjoint (Q j) ∘L Q j = 1),
   (∀ j, Q (j + 1) ∘L ContinuousLinearMap.adjoint (Q (j + 1)) ∘L A j ∘L Q j = A j ∘L Q j) →
   (∀ l k, ‖StreamTransport.seg (StreamTransport.frameMap A Q) l k‖ = ‖StreamTransport.seg A l k ∘L Q l‖) ∧
     ((∀ j, A j ∘L Q j ∘L ContinuousLinearMap.adjoint (Q j) = A j) →
-      ∀ l k, 0 < k → ‖StreamTransport.seg (StreamTransport.frameMap A Q) l k‖ = ‖StreamTransport.seg A l k‖)
+      ∀ (l k : ℕ) (hd_nonempty_segment : 0 < k),
+        ‖StreamTransport.seg (StreamTransport.frameMap A Q) l k‖ = ‖StreamTransport.seg A l k‖)
 """,
 )
 
@@ -70,7 +74,7 @@ STREAM_TRANSPORT_SCALAR_MEAN = Claim(
     terms=(),
     lean_identity="""
 ∀ {Ω V : Type} [MeasurableSpace Ω] (μ : Measure Ω) [NormedAddCommGroup V] [InnerProductSpace ℝ V]
-  [MeasurableSpace (V →L[ℝ] V)] [BorelSpace (V →L[ℝ] V)] (B : Ω → V →L[ℝ] V),
+  [MeasurableSpace (V →L[ℝ] V)] [hd_borel_space : BorelSpace (V →L[ℝ] V)] (B : Ω → V →L[ℝ] V),
   (∀ v : V, ProbabilityTheory.IdentDistrib B
     (fun ω => ((ℝ ∙ v).reflection : V →L[ℝ] V) ∘L B ω ∘L ((ℝ ∙ v).reflection : V →L[ℝ] V)) μ μ) →
   ∃ c : ℝ, ∫ ω, B ω ∂μ = c • (1 : V →L[ℝ] V)
@@ -98,14 +102,19 @@ STREAM_TRANSPORT_MOVING_FRAME = Claim(
                "proved), fixed h_0, stream eps > 0, the endpoint moment bound uniform in L, every trained point."),
     terms=(),
     lean_identity="""
-∀ {E V W Ω : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [CompleteSpace E] [NormedAddCommGroup V]
-  [InnerProductSpace ℝ V] [CompleteSpace V] [MeasurableSpace W] [MeasurableSpace E] [MeasurableSpace (E →L[ℝ] E)]
-  [BorelSpace (E →L[ℝ] E)] [SecondCountableTopology (E →L[ℝ] E)] [MeasurableSpace (V →L[ℝ] V)]
-  [BorelSpace (V →L[ℝ] V)] [SecondCountableTopology (V →L[ℝ] V)] [MeasurableSpace Ω] (μ : Measure Ω)
-  [IsProbabilityMeasure μ] (act : (E →L[ℝ] E) → W → W) (F : E → W → E) (J : E → W → E →L[ℝ] E)
+∀ {E V W Ω : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [hd_complete_space : CompleteSpace E]
+  [NormedAddCommGroup V]
+  [InnerProductSpace ℝ V] [hd_complete_space : CompleteSpace V]
+  [MeasurableSpace W] [MeasurableSpace E] [MeasurableSpace (E →L[ℝ] E)]
+  [hd_borel_space : BorelSpace (E →L[ℝ] E)] [hd_second_countable : SecondCountableTopology (E →L[ℝ] E)]
+  [MeasurableSpace (V →L[ℝ] V)]
+  [hd_borel_space : BorelSpace (V →L[ℝ] V)] [hd_second_countable : SecondCountableTopology (V →L[ℝ] V)]
+  [MeasurableSpace Ω] (μ : Measure Ω)
+  [hd_probability_space : IsProbabilityMeasure μ] (act : (E →L[ℝ] E) → W → W)
+  (F : E → W → E) (J : E → W → E →L[ℝ] E)
   (R : E → E → E →L[ℝ] E) (e : E) (ι : V →L[ℝ] E) (r : ℝ) (Wt : ℕ → Ω → W) (h0 : E) (O0 : E →L[ℝ] E),
-  ContinuousLinearMap.adjoint ι ∘L ι = 1 → (∀ x, inner ℝ e (ι x) = 0) →
-  (∀ y, inner ℝ e y = 0 → ι (ContinuousLinearMap.adjoint ι y) = y) →
+  ∀ (hd_frame_isometry : ContinuousLinearMap.adjoint ι ∘L ι = 1) (hd_frame_range : ∀ x, inner ℝ e (ι x) = 0)
+    (hd_frame_range : ∀ y, inner ℝ e y = 0 → ι (ContinuousLinearMap.adjoint ι y) = y),
   (∀ U ∈ unitary (E →L[ℝ] E), ∀ h w, F (U h) (act U w) = U (F h w)) →
   (∀ U ∈ unitary (E →L[ℝ] E), ∀ h w, J (U h) (act U w) = U * J h w * star U) →
   (∀ U ∈ unitary (E →L[ℝ] E), ∀ h h', R (U h) (U h') = U * R h h' * star U) →
@@ -118,7 +127,7 @@ STREAM_TRANSPORT_MOVING_FRAME = Claim(
   (∀ j, ProbabilityTheory.IdentDistrib (Wt j) (Wt 0) μ μ) →
   (∀ U ∈ unitary (E →L[ℝ] E), (μ.map (Wt 0)).map (act U) = μ.map (Wt 0)) →
   Integrable (fun ω => J (r • e) (Wt 0 ω)) μ →
-  O0 ∈ unitary (E →L[ℝ] E) → star O0 h0 = r • e →
+  ∀ (hd_orthogonal_basis : O0 ∈ unitary (E →L[ℝ] E)) (hd_initial_frame : star O0 h0 = r • e),
   ∃ lam : ℝ, ProbabilityTheory.iIndepFun (fun j ω => StreamTransport.frameMap
       (fun i => J (StreamTransport.blockState F R h0 O0 Wt i ω).1 (Wt i ω))
       (fun i => (StreamTransport.blockState F R h0 O0 Wt i ω).2 ∘L ι) j) μ ∧

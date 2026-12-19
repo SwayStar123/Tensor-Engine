@@ -19,9 +19,10 @@ TWO_USE_WIDTH_REGION = Claim(
     ),
     terms=(),
     lean_identity="""
-(∀ {a b : ℕ → ℕ} (ha : ∀ j, 0 < a j) (hb : ∀ j, 0 < b j),
+(∀ {a b : ℕ → ℕ} (hr_at_least_one_term : ∀ j, 0 < a j) (hr_column_width : ∀ j, 0 < b j),
   Tendsto (fun j => min (a j) (b j)) atTop atTop →
-  List.TFAE [WidthRegion.TwoUseFast a b ha hb, WidthRegion.TwoUseProb a b ha hb,
+  List.TFAE [WidthRegion.TwoUseFast a b hr_at_least_one_term hr_column_width,
+    WidthRegion.TwoUseProb a b hr_at_least_one_term hr_column_width,
     Tendsto (fun j => Real.log (1 + √((a j : ℝ) / b j)) / Real.log (min (a j) (b j) : ℕ)) atTop (𝓝 0)]) ∧
 WidthRegion.TwoUseUniform
 """,

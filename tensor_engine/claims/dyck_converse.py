@@ -12,11 +12,11 @@ LEAN_OPENS: tuple[str, ...] = (
 EXTRA_THEOREMS = ("vardim_stein_inner_witness",)
 
 _TREE = """
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ} (U : Usage C M 0) {k r : ℕ}
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_width_classes : Nonempty C] {M : ℕ} (U : Usage C M 0) {k r : ℕ}
     (T : Refocusing U k r)"""
 _CUT = """
     (_ : ∀ j ∈ T.derive.chain.tail, U.skeleton.mat j ≠ U.skeleton.mat r)
-    (u : ℕ), u ∈ T.derive.chain →"""
+    (u : ℕ) (hd_chain_cut : u ∈ T.derive.chain),"""
 
 
 def _failure(chain: str, end: str, cut: str, power: str, floor: str, guard: str = "0 < p → ") -> str:

@@ -24,7 +24,7 @@ TP3_SEMICIRCLE_TRACE_MOMENTS = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
+∀ {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [hd_probability_space : IsProbabilityMeasure P]
     (X : SquareDraw P 1) (k : ℕ),
   ASLimit P (fun n ω => normalizedTrace (goe (X.weight n ω 0) ^ k)) (semicircleMoment k)
 """,
@@ -41,7 +41,7 @@ TP3_SEMICIRCLE_ESD = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] (X : SquareDraw P 1),
+∀ {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [hd_probability_space : IsProbabilityMeasure P] (X : SquareDraw P 1),
   WeakAS P (fun n ω => esd (goe_hermitian (X.weight n ω 0))) semicircleLaw
 """,
 )
@@ -58,7 +58,7 @@ TP3_MARCHENKO_PASTUR_TRACE_MOMENTS = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {m : ℕ → ℕ}
+∀ {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [hd_probability_space : IsProbabilityMeasure P] {m : ℕ → ℕ}
     (X : RectDraw P m) {ρ : ℝ} (h : Aspect m ρ) (k : ℕ),
   ASLimit P (fun n ω => normalizedTrace (wishart (X.raw n ω) ^ k)) (narayanaMoment ρ k)
 """,
@@ -93,7 +93,7 @@ TP3_MARCHENKO_PASTUR_ESD = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {m : ℕ → ℕ}
+∀ {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [hd_probability_space : IsProbabilityMeasure P] {m : ℕ → ℕ}
     (X : RectDraw P m) {ρ : ℝ} (h : Aspect m ρ),
   WeakAS P (fun n ω => esd (wishart_hermitian (X.raw n ω))) (marchenkoPastur ρ)
 """,
@@ -114,7 +114,7 @@ TP3_GAUSSIAN_DIAGONAL_FREE = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {Ω : Type u} [MeasurableSpace Ω] {M D : ℕ} {P : Measure Ω} [IsProbabilityMeasure P]
+∀ {Ω : Type u} [MeasurableSpace Ω] {M D : ℕ} {P : Measure Ω} [hd_probability_space : IsProbabilityMeasure P]
     (X : SquareDraw P M) (b : (n : ℕ) → Ω → Fin D → Fin (n + 1) → ℝ)
     (R : ℝ) (hb : ∀ n ω d i, |b n ω d i| ≤ R) (σ : Fin M → ℝ),
   AsymptoticallyFree P (fun n ω w => σ w • X.weight n ω w)
@@ -135,7 +135,7 @@ TP3_GAUSSIAN_DETERMINISTIC_FREE = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {Ω : Type u} [MeasurableSpace Ω] {M D : ℕ} {P : Measure Ω} [IsProbabilityMeasure P]
+∀ {Ω : Type u} [MeasurableSpace Ω] {M D : ℕ} {P : Measure Ω} [hd_probability_space : IsProbabilityMeasure P]
     (X : SquareDraw P M) (B : (n : ℕ) → Fin D → Square (n + 1))
     (R : ℝ) (hB : ∀ n d, Programs.Stab.OpNormLe (B n d) R) (σ : Fin M → ℝ),
   AsymptoticallyFree P (fun n ω w => σ w • X.weight n ω w) (fun n _ => B n)
@@ -182,8 +182,8 @@ TP3_BODY_GRAM_TRACE_MOMENTS = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {d : ℕ} {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
-    {s : ℕ} (X : MLPDraw P d s) (hd : 0 < d) {φ g : ℝ → ℝ}
+∀ {d : ℕ} {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [hd_probability_space : IsProbabilityMeasure P]
+    {s : ℕ} (X : MLPDraw P d s) (hr_at_least_one_term : 0 < d) {φ g : ℝ → ℝ}
     (hg : GateData φ g) (x : Fin d → ℝ) (k : ℕ),
   ASLimit P (fun n ω => normalizedTrace (bodyGram φ g x s (X.raw n ω) ^ k))
     (productMoments (fun j : Fin s => gateMoment φ g x j) k)
@@ -201,8 +201,8 @@ TP3_MLP_BODY_GATE_SPECTRA = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {d : ℕ} {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
-    {s : ℕ} (X : MLPDraw P d s) (hd : 0 < d) {φ g : ℝ → ℝ}
+∀ {d : ℕ} {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [hd_probability_space : IsProbabilityMeasure P]
+    {s : ℕ} (X : MLPDraw P d s) (hr_at_least_one_term : 0 < d) {φ g : ℝ → ℝ}
     (hg : GateData φ g) (x : Fin d → ℝ),
   let μ := fun n ω => esd (bodyGram_hermitian φ g x s (X.raw n ω))
   ∃! ν : Measure ℝ, (CompactLaw ν ∧ (∀ᵐ y ∂ν, 0 ≤ y) ∧
@@ -223,8 +223,8 @@ TP3_MLP_BODY_DERIVATIVE_ESD = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {d : ℕ} {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
-    {s : ℕ} (X : MLPDraw P d s) (hd : 0 < d) {φ g : ℝ → ℝ}
+∀ {d : ℕ} {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [hd_probability_space : IsProbabilityMeasure P]
+    {s : ℕ} (X : MLPDraw P d s) (hr_at_least_one_term : 0 < d) {φ g : ℝ → ℝ}
     (hg : GateData φ g) (x : Fin d → ℝ) (hder : ∀ᵐ z ∂volume, HasDerivAt φ (g z) z)
     (hzero : ∀ j : Fin s, 0 < Limits.kernel 1 φ ((∑ i, x i ^ 2) / d) j ∨ HasDerivAt φ (g 0) 0),
   let μ := fun n ω => esd (Matrix.isHermitian_conjTranspose_mul_self

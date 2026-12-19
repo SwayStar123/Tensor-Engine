@@ -151,7 +151,8 @@ def BackpropDeloc (k : ℕ) : Prop := ∀ (d : ℕ) (S : Setup k d), Hyp S → �
 
 /-- Nondegeneracy at init, exactly: at every width n ≥ 1 and every p, no weight's gradient vanishes and ℓ'(f₀) ≠ 0,
     almost surely. -/
-def NonDeg (k : ℕ) : Prop := ∀ (d : ℕ) (S : Setup k d), Hyp S → ∀ n : ℕ, 0 < n → ∀ p : Coord k → ℝ,
+def NonDeg (k : ℕ) : Prop := ∀ (d : ℕ) (S : Setup k d), Hyp S →
+    ∀ (n : ℕ) (hr_at_least_one_term : 0 < n) (p : Coord k → ℝ),
   (∀ l : Fin (k + 1), law k d n {z | layerRms (S.grad (S.init p z)) l = 0} = 0) ∧
     law k d n {z | deriv S.ℓ (S.f0 p z) = 0} = 0
 

@@ -15,8 +15,8 @@ namespace TensorEngine
     Used by: Limits of the TP calculator’s moving-centre prediction for transposes, not a shipped rule. -/
 def vardim_borel_tower_identity : Prop :=
   open BorelFeedback.VarDim BorelFeedback.VarDim.Tower Programs VardimReal VardimReal.Forward VardimRate in
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M k r : ℕ} {U : Usage C M 0}
-    (W : Witness U k r) {R δ : ℝ}, 0 ≤ R → 0 < δ →
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [hd_width_classes : Nonempty C] {M k r : ℕ} {U : Usage C M 0}
+    (W : Witness U k r) {R δ : ℝ}, 0 ≤ R → ∀ (hd_positive_tolerance : 0 < δ),
     ∃ c : ℝ≥0∞, 0 < c ∧ ∃ N : ℕ, ∀ n : PosProfile C, N ≤ minDim n.1 →
       bounded n R W.tree.derive →
       2 * W.qStar n * (1+δ) * Real.log^[(W.widths n).length] ((W.widths n).getLastD 0 : ℝ) ≤
@@ -43,7 +43,7 @@ def vardim_borel_slice_identity : Prop :=
     Used by: Limits of the TP calculator’s moving-centre prediction for transposes, not a shipped rule. -/
 def vardim_tower_window_identity : Prop :=
   open BorelFeedback.VarDim BorelFeedback.VarDim.Tower Programs VardimReal VardimReal.Forward VardimRate in
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M k r : ℕ} {U : Usage C M 0}
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [hd_width_classes : Nonempty C] {M k r : ℕ} {U : Usage C M 0}
     (W : Witness U k r) {R t : ℝ}, 0 ≤ R → 1 < t →
     ∃ c : ℝ≥0∞, 0 < c ∧ ∃ N : ℕ, ∀ n : PosProfile C, N ≤ minDim n.1 →
       bounded n R W.tree.derive → 2 < W.tree.monomial U n →
@@ -61,8 +61,8 @@ def vardim_shifted_variance_identity : Prop :=
     Used by: Limits of the TP calculator’s moving-centre prediction for transposes, not a shipped rule. -/
 def vardim_polynomial_pivot_floor_identity : Prop :=
   open BorelFeedback.VarDim BorelFeedback.VarDim.Tower Programs Programs.Measurable in
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} (P : Program C M 0),
-    Once P.mat P.tr K → (∀ i, Measurable fun u => P.gate i u 0) →
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [hd_width_classes : Nonempty C] {M K : ℕ} (P : Program C M 0),
+    Once P.mat P.tr K → ∀ (hr_measurable : ∀ i, Measurable fun u => P.gate i u 0),
     (∀ i, PolyBounded fun u => P.gate i u 0) →
     (∀ j < K, Leading (fun u => P.gate j u 0)) →
     ∃ c : ℝ, 0 < c ∧ ∀ γ j, j < K → c ≤ P.pivot ⟨1, γ⟩ j
@@ -71,8 +71,8 @@ def vardim_polynomial_pivot_floor_identity : Prop :=
     Used by: Limits of the TP calculator’s moving-centre prediction for transposes, not a shipped rule. -/
 def vardim_borel_pivot_floor_identity : Prop :=
   open BorelFeedback.VarDim BorelFeedback.VarDim.Tower Programs Programs.Measurable in
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} (P : Program C M 0),
-    Once P.mat P.tr K → (∀ i, Measurable fun u => P.gate i u 0) →
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [hd_width_classes : Nonempty C] {M K : ℕ} (P : Program C M 0),
+    Once P.mat P.tr K → ∀ (hr_measurable : ∀ i, Measurable fun u => P.gate i u 0),
     (∀ i, PolyBounded fun u => P.gate i u 0) →
     (∀ j < K, ¬ (fun u => P.gate j u 0) =ᵐ[stdPi j] 0) →
     ∀ a : ℕ, ∃ B : ℝ, 0 < B ∧ ∃ d : ℕ, ∀ γ Λ, 1 ≤ Λ →

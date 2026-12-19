@@ -12,20 +12,20 @@ universe u
 /-- At size N = n+1, let A = W+Wᵀ with iid N(0,1/(2N)) entries of W. For each fixed k ≥ 0, tr(A^k)/N converges almost surely to the Catalan number C_(k/2) for even k and to zero for odd k. The draws at different sizes may be coupled arbitrarily [S:14–22, S:202–208].
     Used by: No rule consumes this claim. -/
 def tp3_semicircle_trace_moments_identity : Prop :=
-  ∀ {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
+  ∀ {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [hd_probability_space : IsProbabilityMeasure P]
       (X : SquareDraw P 1) (k : ℕ),
     ASLimit P (fun n ω => normalizedTrace (goe (X.weight n ω 0) ^ k)) (semicircleMoment k)
 
 /-- For the symmetrization W+Wᵀ of an iid N(0,1/(2N)) array at each size N = n+1, almost surely the empirical eigenvalue averages converge to their integrals against the semicircle law of radius 2 simultaneously for all compactly supported continuous tests, under any coupling across sizes (thm:semicircleLawGOE [S:14–22, R:11–15]).
     Used by: No rule consumes this claim. -/
 def tp3_semicircle_esd_identity : Prop :=
-  ∀ {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] (X : SquareDraw P 1),
+  ∀ {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [hd_probability_space : IsProbabilityMeasure P] (X : SquareDraw P 1),
     WeakAS P (fun n ω => esd (goe_hermitian (X.weight n ω 0))) semicircleLaw
 
 /-- For A of size m by N with iid N(0,1/N) entries, m positive and m/N → ρ > 0 as N = n+1 grows, tr((AAᵀ)^k)/m converges almost surely under any coupling across sizes, for each fixed k. The limit is 1 at k = 0 and the Narayana polynomial with coefficient binom(k,j) binom(k,j+1)/k at ρ^j for 0 ≤ j < k. The divisor m corrects the printed column normalization (tp3_wishart_column_normalization; eq:MPMomentConverge [MP:14–39, MP:141–153]).
     Used by: No rule consumes this claim. -/
 def tp3_marchenko_pastur_trace_moments_identity : Prop :=
-  ∀ {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {m : ℕ → ℕ}
+  ∀ {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [hd_probability_space : IsProbabilityMeasure P] {m : ℕ → ℕ}
       (X : RectDraw P m) {ρ : ℝ} (h : Aspect m ρ) (k : ℕ),
     ASLimit P (fun n ω => normalizedTrace (wishart (X.raw n ω) ^ k)) (narayanaMoment ρ k)
 
@@ -40,14 +40,14 @@ def tp3_wishart_column_normalization_identity : Prop :=
 /-- For A of size m by N with iid N(0,1/N) entries, m positive and m/N → ρ > 0 as N = n+1 grows, almost surely the row empirical eigenvalue averages of AAᵀ converge simultaneously for all compactly supported continuous tests under any coupling across sizes. The limit law is MP(ρ), with support in {0} ∪ [(1−√ρ)²,(1+√ρ)²] and zero atom of mass max(0,1−1/ρ) (eqn:MPdefn [MP:11–21, R:11–15]).
     Used by: No rule consumes this claim. -/
 def tp3_marchenko_pastur_esd_identity : Prop :=
-  ∀ {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {m : ℕ → ℕ}
+  ∀ {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [hd_probability_space : IsProbabilityMeasure P] {m : ℕ → ℕ}
       (X : RectDraw P m) {ρ : ℝ} (h : Aspect m ρ),
     WeakAS P (fun n ω => esd (wishart_hermitian (X.raw n ω))) (marchenkoPastur ρ)
 
 /-- At square width N = n+1, use finitely many independent weights with iid N(0,σ_w²/N) entries. All diagonals in a fixed finite family may depend on the draw ω, with a uniform bound on their entries across widths and outcomes. Each weight and its transpose generate one algebra, and all diagonals generate one further algebra. For each fixed nonempty alternating word of polynomial blocks centered by their finite-width normalized traces, the normalized trace of the product converges almost surely to zero under any coupling across widths. Bounded program diagonals are a special case, stated in TP3's form as netsor_asymptotically_free (thm:FreeIndependencePrinciple [F:10–47, FP:204–207, J:64–66]).
     Used by: No rule consumes this claim. -/
 def tp3_gaussian_diagonal_free_identity : Prop :=
-  ∀ {Ω : Type u} [MeasurableSpace Ω] {M D : ℕ} {P : Measure Ω} [IsProbabilityMeasure P]
+  ∀ {Ω : Type u} [MeasurableSpace Ω] {M D : ℕ} {P : Measure Ω} [hd_probability_space : IsProbabilityMeasure P]
       (X : SquareDraw P M) (b : (n : ℕ) → Ω → Fin D → Fin (n + 1) → ℝ)
       (R : ℝ) (hb : ∀ n ω d i, |b n ω d i| ≤ R) (σ : Fin M → ℝ),
     AsymptoticallyFree P (fun n ω w => σ w • X.weight n ω w)
@@ -56,7 +56,7 @@ def tp3_gaussian_diagonal_free_identity : Prop :=
 /-- At square width N = n+1, use finitely many independent weights with iid N(0,σ_w²/N) entries and any fixed finite family of real deterministic matrices with a common operator-norm bound. Each weight and its transpose generate one algebra, and the deterministic matrices generate one algebra. For each fixed nonempty alternating word of polynomial blocks, the normalized trace of the product of blocks centered by their finite-width normalized traces converges almost surely to zero under any coupling across widths. This uses TP3's centering criterion [F:10–27, FP:204–207].
     Used by: No rule consumes this claim. -/
 def tp3_gaussian_deterministic_free_identity : Prop :=
-  ∀ {Ω : Type u} [MeasurableSpace Ω] {M D : ℕ} {P : Measure Ω} [IsProbabilityMeasure P]
+  ∀ {Ω : Type u} [MeasurableSpace Ω] {M D : ℕ} {P : Measure Ω} [hd_probability_space : IsProbabilityMeasure P]
       (X : SquareDraw P M) (B : (n : ℕ) → Fin D → Square (n + 1))
       (R : ℝ) (hB : ∀ n d, Programs.Stab.OpNormLe (B n d) R) (σ : Fin M → ℝ),
     AsymptoticallyFree P (fun n ω w => σ w • X.weight n ω w) (fun n _ => B n)
@@ -73,8 +73,8 @@ def tp3_independent_sign_diagonals_counterexample_identity : Prop :=
 /-- For a Gaussian MLP with positive input dimension d, fixed input x and s square transitions at width N = n+1, the first-layer weights have variance 1/d and the independent body weights variance 1/N. Use a measurable polynomially bounded activation φ and a bounded measurable gate g, forming J from the successive weight matrices and gates on the executed preactivations. For every fixed k, tr((JᵀJ)^k)/N converges almost surely under any coupling across widths to the noncrossing moment formula for the laws of g(Z_j)² and one MP(1) per transition (classically the moments of their ⊠ convolution; that identification is not formalised). Each Z_j is centered Gaussian with variance from the forward recursion starting at ‖x‖²/d [N:60, J:39, J:46–58]. The squared gate corrects [J:79–81].
     Used by: No rule consumes this claim. -/
 def tp3_body_gram_trace_moments_identity : Prop :=
-  ∀ {d : ℕ} {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
-      {s : ℕ} (X : MLPDraw P d s) (hd : 0 < d) {φ g : ℝ → ℝ}
+  ∀ {d : ℕ} {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [hd_probability_space : IsProbabilityMeasure P]
+      {s : ℕ} (X : MLPDraw P d s) (hr_at_least_one_term : 0 < d) {φ g : ℝ → ℝ}
       (hg : GateData φ g) (x : Fin d → ℝ) (k : ℕ),
     ASLimit P (fun n ω => normalizedTrace (bodyGram φ g x s (X.raw n ω) ^ k))
       (productMoments (fun j : Fin s => gateMoment φ g x j) k)
@@ -82,8 +82,8 @@ def tp3_body_gram_trace_moments_identity : Prop :=
 /-- Same model as tp3_body_gram_trace_moments. The Gram ESD of the body gate product and its singular-value ESD converge almost surely for all compactly supported continuous tests simultaneously. The Gram limit is the unique compactly supported law on [0,∞) whose moments are those limits; the singular-value limit is its square-root pushforward [J:39, J:73–83, R:11–15].
     Used by: No rule consumes this claim. -/
 def tp3_mlp_body_gate_spectra_identity : Prop :=
-  ∀ {d : ℕ} {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
-      {s : ℕ} (X : MLPDraw P d s) (hd : 0 < d) {φ g : ℝ → ℝ}
+  ∀ {d : ℕ} {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [hd_probability_space : IsProbabilityMeasure P]
+      {s : ℕ} (X : MLPDraw P d s) (hr_at_least_one_term : 0 < d) {φ g : ℝ → ℝ}
       (hg : GateData φ g) (x : Fin d → ℝ),
     let μ := fun n ω => esd (bodyGram_hermitian φ g x s (X.raw n ω))
     ∃! ν : Measure ℝ, (CompactLaw ν ∧ (∀ᵐ y ∂ν, 0 ≤ y) ∧
@@ -93,8 +93,8 @@ def tp3_mlp_body_gate_spectra_identity : Prop :=
 /-- Same model as tp3_body_gram_trace_moments. Require g to equal the classical derivative of φ Lebesgue-almost everywhere, and at zero if any gated layer has zero limiting preactivation variance. Almost surely, at all large widths the body map from the first to the last preactivation is differentiable at the executed first preactivation, and its derivative has the Gram and singular-value limits of tp3_mlp_body_gate_spectra [J:39, J:73–83, R:11–15].
     Used by: No rule consumes this claim. -/
 def tp3_mlp_body_derivative_esd_identity : Prop :=
-  ∀ {d : ℕ} {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
-      {s : ℕ} (X : MLPDraw P d s) (hd : 0 < d) {φ g : ℝ → ℝ}
+  ∀ {d : ℕ} {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [hd_probability_space : IsProbabilityMeasure P]
+      {s : ℕ} (X : MLPDraw P d s) (hr_at_least_one_term : 0 < d) {φ g : ℝ → ℝ}
       (hg : GateData φ g) (x : Fin d → ℝ) (hder : ∀ᵐ z ∂volume, HasDerivAt φ (g z) z)
       (hzero : ∀ j : Fin s, 0 < Limits.kernel 1 φ ((∑ i, x i ^ 2) / d) j ∨ HasDerivAt φ (g 0) 0),
     let μ := fun n ω => esd (Matrix.isHermitian_conjTranspose_mul_self

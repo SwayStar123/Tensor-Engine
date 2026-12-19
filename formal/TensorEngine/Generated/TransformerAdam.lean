@@ -50,7 +50,8 @@ def transformer_adam_gradient_identity : Prop :=
   ∀ (c : Programs.Transformer.Cfg) (K : Set ℝ), 0 < c.εN → (∀ u ∈ K, Programs.AdamNet.LipAt c.act u) → (∀ u ∉ K, HasDerivAt c.act (c.dact u) u) →
     (∀ (p : Fin c.S) (f : Fin c.O → ℝ), HasFDerivAt (c.loss p)
       (∑ o : Fin c.O, c.dl p f o • ContinuousLinearMap.proj (R := ℝ) (φ := fun _ : Fin c.O => ℝ) o) f) →
-    ∀ {n : ℕ}, 0 < n → ∀ (W : Programs.Transformer.Mat c.L c.H → Fin n → Fin n → ℝ) (w : Programs.Transformer.Vec c.L c.d c.O → Fin n → ℝ)
+    ∀ {n : ℕ} (hr_at_least_one_term : 0 < n),
+    ∀ (W : Programs.Transformer.Mat c.L c.H → Fin n → Fin n → ℝ) (w : Programs.Transformer.Vec c.L c.d c.O → Fin n → ℝ)
       (dW : Programs.Transformer.Mat c.L c.H → Fin n → Fin n → ℝ) (dw : Programs.Transformer.Vec c.L c.d c.O → Fin n → ℝ),
     let bad := {s : ℝ | ¬ HasDerivAt
       (fun s : ℝ => ∑ p : Fin c.S, c.loss p ((Programs.Transformer.Weights.ofIR (W + s • dW) (w + s • dw)).f p))
@@ -73,7 +74,7 @@ def transformer_adam_spec_identity : Prop :=
     Used by: `derive_for` + `parameterize` on `deep_transformer(qk_norm=False, scale_heads=False)` under ADAM (per-group init / lr / eps width and depth exponents, residual L^-1 and scores n^-1 factors), which tests/test_claims_transformer_adam.py pins; the Lean gauge is tied to the shipped `EngineOptimizer` through a Python transcription of the Lean run (the differential test), not by executing the Lean; W_q / W_k's eps excepted: the shipped engine sizes them at their init reading, n^-1/2 below `Cfg.epsN`'s (the training gradient), which these statements do not cover: the engine's per-group init, lr, residual and scores exponents keep the executed network's training dynamics finite at a fixed depth (the upper side; ε > 0 is assumed); the instance of `adam_net_mom_limit`, `adam_net_avg_limit`, `adam_net_own_limit` and `adam_net_vown_limit`. -/
 def transformer_adam_limit_program_identity : Prop :=
   ∀ {c : Programs.Transformer.Cfg}, Programs.Transformer.Reg c → ∀ (T : ℕ),
-    (∀ t ≤ T,
+    (∀ (t : ℕ) (hd_step_index : t ≤ T),
       (∀ (p : Fin c.S) (o : Fin c.O), Programs.InProb.ToConst (fun (x : ℕ) (Ws : Programs.Idx ((Programs.Transformer.tfF c).net.nMat T) x → ℝ) => (Programs.Transformer.runW c T Ws t).f p o)
         (Programs.Transformer.momLim c T t (Programs.Transformer.FTag.f p o))) ∧
       (∀ (l : Fin c.L) (h : Fin c.H) (p q : Fin c.S), Programs.InProb.ToConst (fun (x : ℕ) (Ws : Programs.Idx ((Programs.Transformer.tfF c).net.nMat T) x → ℝ) => ((Programs.Transformer.runW c T Ws t).fwd l).sc h p q)
@@ -82,10 +83,11 @@ def transformer_adam_limit_program_identity : Prop :=
         (Ops.causalSoftmaxRow p (fun j : Fin c.S => Programs.Transformer.momLim c T t (Programs.Transformer.FTag.s l h p j)) q)) ∧
       (∀ (l : Fin (c.L + 1)) (p : Fin c.S), Programs.InProb.ToConst (fun (x : ℕ) (Ws : Programs.Idx ((Programs.Transformer.tfF c).net.nMat T) x → ℝ) => Programs.Stab.ms ((Programs.Transformer.runW c T Ws t).x l p))
         (Programs.Transformer.momLim c T t (Programs.Transformer.FTag.msx l p))) ∧
-      (t + 1 ≤ T → ∀ (g : Programs.Transformer.Group c.L c.H) (p : Fin c.S), Programs.InProb.ToConst
+      (∀ (hd_step_index : t + 1 ≤ T) (g : Programs.Transformer.Group c.L c.H) (p : Fin c.S), Programs.InProb.ToConst
         (fun (x : ℕ) (Ws : Programs.Idx ((Programs.Transformer.tfF c).net.nMat T) x → ℝ) => Programs.Stab.ms ((Programs.Transformer.runW c T Ws t).own (Programs.Transformer.runW c T Ws (t + 1)) g p))
         (Programs.Transformer.ownLim c T t g p))) ∧
-    ∀ {D : ℕ} (sel : Fin D → Programs.Transformer.Fld c.L c.H c.S c.O × ℕ), (∀ d : Fin D, (sel d).2 ≤ T) →
+    ∀ {D : ℕ} (sel : Fin D → Programs.Transformer.Fld c.L c.H c.S c.O × ℕ)
+        (hd_step_index : ∀ d : Fin D, (sel d).2 ≤ T),
       ∀ (F : (Fin D → ℝ) → ℝ) (K : ℝ), Limits.PseudoLipschitz F K 1 →
         Programs.InProb.ToConst (fun (n : ℕ) (Ws : Programs.Idx ((Programs.Transformer.tfF c).net.nMat T) n → ℝ) =>
           (∑ i : Fin n, F fun d : Fin D => (Programs.Transformer.runW c T Ws (sel d).2).fld (sel d).1 i) / n)
@@ -99,7 +101,7 @@ def transformer_adam_limit_identity : Prop :=
 /-- Probabilistic. For the network of `transformer_adam_limit_program` from the program's arrays, under `Reg`: every ℓ_p' Lipschitz, act Lipschitz, act' bounded and Lipschitz, ε_norm > 0, 0 < β₂ < 1 (β₁ any real: where β₁^t = 1 the update is 0, outside the shipped range), every group epsilon positive; the lrs and c₀ are arbitrary, every T ≥ 1, every lr, layer l and head h: Σ_p ms of the step-1 own updates (W_1 − W_0) a_1p/√n of W_Q^{lh} and W_K^{lh} → 0, the step-1 score moments ⟨q_1p, k_1r⟩_n → 0 and the step-1 attention weights → the causal-uniform 1/(p + 1) on keys q ≤ p. Mechanism: under R → −R the step-0 forward rows are even and every backward row odd, so ⟨∂L/∂A, V⟩ → 0 and the softmax backward vanishes; Adam with ε > 0 maps a vanishing gradient to a vanishing update in the limit (heuristically it binds only for n ≳ (C/ε₀)², C = O(1)); then under W_Q^{lh} → −W_Q^{lh} the step-1 query is odd and the key even (`adam_net_parity`). Stated for the program's arrays; the network's own iid initialization is `transformer_adam_qk_step1_law`. Not covered: step ≥ 2 (open).
     Used by: the engine's ε rule for W_q / W_k of `deep_transformer(qk_norm=False, scale_heads=False)` under ADAM tracks the training-scale gradient (`gradient_scale = TRAINING`: the attention backward ⟨∂L/∂A, V⟩ adds coherently, `ATTEND_BACKWARD_PROBS`); at step 1 that gradient is at the init (incoherent) scale and → 0, so in the width limit at fixed ε₀ Adam damps the update. Heuristic estimate (not proved): the normalised update is ~ C/(ε₀√n) with C = O(1) (the L in ε cancels the residual factor c₀/L), so the limit binds only for n ≳ (C/ε₀)², astronomical at the default ε₀ = 1e-12; at practical widths the step-1 update is plausibly sign-like. A finding (docs/findings_log.md 2026-10-31). Instance of `adam_net_parity`. -/
 def transformer_adam_qk_step1_identity : Prop :=
-  ∀ {c : Programs.Transformer.Cfg}, Programs.Transformer.Reg c → ∀ {T : ℕ}, 1 ≤ T → ∀ (l : Fin c.L) (h : Fin c.H),
+  ∀ {c : Programs.Transformer.Cfg}, Programs.Transformer.Reg c → ∀ {T : ℕ} (hd_step_index : 1 ≤ T) (l : Fin c.L) (h : Fin c.H),
     Programs.InProb.ToConst (fun (x : ℕ) (Ws : Programs.Idx ((Programs.Transformer.tfF c).net.nMat T) x → ℝ) => ∑ p : Fin c.S, Programs.Stab.ms
       (Programs.Transformer.own1 c T (Programs.Transformer.Mat.q l h) (Programs.AdamNet.RE.row ((Programs.Transformer.tfF c).fw (Programs.Transformer.FTag.a l p))) Ws)) 0 ∧
     Programs.InProb.ToConst (fun (x : ℕ) (Ws : Programs.Idx ((Programs.Transformer.tfF c).net.nMat T) x → ℝ) => ∑ p : Fin c.S, Programs.Stab.ms

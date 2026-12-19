@@ -15,12 +15,12 @@ _USE = "Limits of the TP calculator’s moving-centre prediction for transposes,
 
 _TREE = """
 open BorelFeedback.VarDim BorelFeedback.VarDim.Tower Programs VardimReal VardimReal.Forward VardimRate in
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M k r : ℕ} {U : Usage C M 0}
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_width_classes : Nonempty C] {M k r : ℕ} {U : Usage C M 0}
   (W : Witness U k r)"""
 _PROGRAM = """
 open BorelFeedback.VarDim BorelFeedback.VarDim.Tower Programs Programs.Measurable in
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} (P : Program C M 0),
-  Once P.mat P.tr K → (∀ i, Measurable fun u => P.gate i u 0) →
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_width_classes : Nonempty C] {M K : ℕ} (P : Program C M 0),
+  Once P.mat P.tr K → ∀ (hr_measurable : ∀ i, Measurable fun u => P.gate i u 0),
   (∀ i, PolyBounded fun u => P.gate i u 0) →"""
 
 VARDIM_BOREL_TOWER = Claim(
@@ -31,7 +31,7 @@ VARDIM_BOREL_TOWER = Claim(
                "Gaussian init. The constant c comes from crude ½ caps; the paper gives P(bad) → 1."),
     bounds=Bounds.LOWER,
     terms=(),
-    lean_identity=_TREE + """ {R δ : ℝ}, 0 ≤ R → 0 < δ →
+    lean_identity=_TREE + """ {R δ : ℝ}, 0 ≤ R → ∀ (hd_positive_tolerance : 0 < δ),
   ∃ c : ℝ≥0∞, 0 < c ∧ ∃ N : ℕ, ∀ n : PosProfile C, N ≤ minDim n.1 →
     bounded n R W.tree.derive →
     2 * W.qStar n * (1+δ) * Real.log^[(W.widths n).length] ((W.widths n).getLastD 0 : ℝ) ≤
