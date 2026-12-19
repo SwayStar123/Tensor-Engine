@@ -38,11 +38,12 @@ from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.assumptions import (ATTAINED_ACCUMULATED_UPDATE, ATTAINED_ALIGNMENT,
                                        ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, ATTAINED_STEP_ACTION,
                                        ATTAINED_TRAINING_GRADIENT_SUM, BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE,
-                                       Beta, LOSS_INVARIANT_PARAMETER, Structure)
+                                       Beta, Structure)
 from tensor_engine.claims import attainment
 from tensor_engine.claims.core import Bounds
 from tensor_engine.nondegeneracy import witnesses
 from tensor_engine.onset import zero_at_init
+from tensor_engine.parameterization import Status
 from tensor_engine.provenance import grows, memoized
 from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE_LOWER, CONTRACT_SELF_LOWER,
                                              L2_NORM_BACKWARD_LOWER_INIT, L2_NORM_OUTPUT_LOWER, LERP_LOWER,
@@ -1259,8 +1260,9 @@ def test_the_spread_premises_are_exported_on_the_rules_reading_the_softmax_rows(
     """The weight bound (`SPREAD_MEMBERS`, on every row of the softmax) is in `Rule.assumes` of every rule reading
     them, the router readout W_out's included (its gradient reads the weights' forward); the derivative premise, charged
     over several members, in those reading its change or backward rows: W_logits's, the embedding's, and W_out's (its
-    training-scale gradient reads the weights' change). Over one member the weights are 1: what is upstream is
-    loss-invariant, its rule unstepped, and W_out reads the weight bound alone."""
+    training-scale gradient reads the weights' change). Over one member the rows are flat (the core's singleton cut,
+    `rows.flat_at`; exactly zero as torch executes it too): what is upstream is unstepped on no premise, and W_out
+    reads the weight bound alone."""
     g = Graph()
     n = g.dim("members", **members)
     x = g.norm(g.linear(g.input("tokens", g.dim("vocab")), g.dim("source", width=1), "embed"), "ln")
@@ -1269,7 +1271,8 @@ def test_the_spread_premises_are_exported_on_the_rules_reading_the_softmax_rows(
     for name in ("W_logits", "embed"):
         assert (positivity.SPREAD_MEMBERS in found[name].assumes) is spread, name
         assert (positivity.SPREAD_MEMBERS_DERIVATIVE in found[name].assumes) is spread, name
-        assert (LOSS_INVARIANT_PARAMETER in found[name].assumes) is not spread, name
+        assert (found[name].status is Status.UNSTEPPED) is not spread, name
+        assert (not found[name].assumes) is not spread, name
     assert positivity.SPREAD_MEMBERS in found["W_out"].assumes
     assert (positivity.SPREAD_MEMBERS_DERIVATIVE in found["W_out"].assumes) is spread
 
