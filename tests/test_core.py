@@ -687,3 +687,25 @@ def test_the_core_replies_where_no_theorem_pins_the_reply(request_, reply):
 ], ids=["missing_label", "self_edge", "forward_edge", "duplicate_input"])
 def test_malformed_term_reads_never_return_a_map(request_):
     assert core.request("reads.term " + request_) == "error malformed term DAG"
+
+
+def test_consumed_reply_fields_have_registered_proofs():
+    from tests.core_replies import QUERIES, covered, reads
+    registered = set(covered(QUERIES.read_text(encoding="utf8"), core.proved()))
+    assert not (reads() - registered)
+
+
+def test_reply_audit_charges_reads_not_just_the_query_or_the_record():
+    from tests.core_replies import QUERIES, boundary, consumed, covered
+    registered = set(covered(QUERIES.read_text(encoding="utf8"), core.proved()))
+    api = boundary((FORMAL.parent / "tensor_engine/core.py").read_text(encoding="utf8"))
+    clean = """from tensor_engine.core import time_round as step
+def run():
+    result = step()
+    alias = result
+    return alias.grown, core.step_bound().lag
+"""
+    assert consumed(clean, api) == {"TimeState.grown", "StepBound.lag"} <= registered
+    plant = clean.replace("alias.grown", "alias.unproved").replace("().lag", "().grown")
+    assert consumed(plant, api) - registered == {"TimeState.unproved", "StepBound.grown"}
+    assert "TimeState.grown" not in set(covered(QUERIES.read_text(encoding="utf8"), {"time.round": ("unrelated",)}))

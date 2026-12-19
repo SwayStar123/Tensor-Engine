@@ -45,6 +45,8 @@ import TensorEngine.Core.VanishApi
 namespace TensorEngine.Core.Api
 
 /-- Each theorem guarantees only its stated property of a typed reply, not the entire op or its codec.
+    `-- covers QUERY THEOREM RECORD FIELDS...` names Python projections of that property.
+    For roundTrip this is serialization of the state, not the correctness of its dynamics.
     Checked in `Proofs/Core/Axioms.lean`. Not `cert`: rule replay need not be the rule model's term. -/
 def proved : List (String × List String) :=
   let scale := fun (ts : List String) => ts.map ("TensorEngine.Core.Scale." ++ ·)
@@ -60,26 +62,46 @@ def proved : List (String × List String) :=
    ("reads.seed", reads "seedAt_holds"), ("reads.seedev", reads "seedEventually_holds"),
    ("reads.atleast", reads "atLeastAt_sound"), ("reads.mask", reads "maskLag_sound" ++ reads "mask_shows"),
    ("reads.member", ["TensorEngine.Core.Term.Member.covers_all"]),
+   -- covers alternating check_sound alternating.Projection row rows key eps iters fixed uniform
    ("alternating", ["TensorEngine.Core.Alternating.check_sound"]),
+   -- covers scalar analyze_sound scalar.Facts safe floor dominated rms keeps lower upper bounds
    ("scalar", ["TensorEngine.Core.Scalar.analyze_sound", "TensorEngine.Core.Scalar.facts_sound",
      "TensorEngine.Core.Scalar.keeps_sound", "TensorEngine.Core.Scalar.softmax_safe"]),
    ("transport.project", ["TensorEngine.Core.Projection.paired_sound", "TensorEngine.Core.Projection.place_sound"]),
    ("transport.axes", ["TensorEngine.Core.AxisImage.slots_sound", "TensorEngine.Core.AxisImage.coverage",
                       "TensorEngine.Core.AxisImage.regroup_sound", "TensorEngine.Core.AxisImage.crop_sound"]),
+   -- covers transport analyse_sound transport.Image single source transpose unchanged
    ("transport", ["TensorEngine.Core.Transport.analyse_sound"]),
    ("transport.fixes", ["TensorEngine.Core.Transport.fixes_sound"]),
    ("separate", ["TensorEngine.Core.Transport.separate_sound"]),
+   -- covers scalar.row rowReply_sound rows.Row axis inputs flat direct ordered
    ("scalar.row", ["TensorEngine.Core.Scalar.rowReply_sound"]),
    ("scalar.direction", ["TensorEngine.Core.Scalar.direction_sound"]),
    ("scalar.window", ["TensorEngine.Core.Scalar.windowGuard_sound"]),
    ("scalar.pass", ["TensorEngine.Core.Scalar.resolve_sound", "TensorEngine.Core.Scalar.addition_sound",
                     "TensorEngine.Core.Scalar.unionEmpty_sound", "TensorEngine.Core.Scalar.union_support"]),
+   -- covers scalar.keys keyReply_sound keys.Keys kind empty masked zero inputs cap read count queries retained diagonal addition
    ("scalar.keys", ["TensorEngine.Core.Scalar.keyReply_sound", "TensorEngine.Core.Scalar.diagonal_sound",
                     "TensorEngine.Core.Scalar.gain_action_sound", "TensorEngine.Core.Scalar.masked_gain_sound",
                     "TensorEngine.Core.Scalar.shift_action_sound"]),
    ("scalar.powers", ["TensorEngine.Core.Scalar.multiplicities_sound"]),
+   -- covers scalar.jet Sample.jet_sound scalar.Jet zero changes dead
+   -- covers scalar.jet Sample.still_sound scalar.Jet still
    ("scalar.jet", ["TensorEngine.Core.Scalar.Sample.jet_sound", "TensorEngine.Core.Scalar.Sample.still_sound"]),
    ("scalar.affine", ["TensorEngine.Core.Scalar.affinity_sound", "TensorEngine.Core.Scalar.plain_sound"]),
+   -- covers slots individual_sound slots.Facts linear odd even
+   -- covers slots joint_sound slots.Facts joint
+   -- covers slots Diagram.keepsSign_sound slots.Facts keeps own activation
+   -- covers slots Diagram.adds_sound slots.Facts adds
+   -- covers slots Diagram.score_sound slots.Facts score
+   -- covers slots Diagram.plain_sound slots.Facts plain
+   -- covers slots Diagram.shift_sound slots.Facts shift
+   -- covers slots Diagram.gates_sound slots.Facts gates
+   -- covers slots Diagram.pairs_sound slots.Facts pairs
+   -- covers slots Diagram.radial_sound slots.Facts radial
+   -- covers slots Diagram.exchange_sound slots.Facts swap
+   -- covers slots Poly.gates_iff slots.Facts gates
+   -- covers slots Poly.pairs_iff slots.Facts pairs
    ("slots", [
      "TensorEngine.Core.Slots.Diagram.shift_sound",
      "TensorEngine.Core.Slots.Diagram.absorbs_sound",
@@ -105,11 +127,16 @@ def proved : List (String × List String) :=
      "TensorEngine.Core.Slots.Diagram.radial_sound",
      "TensorEngine.Core.Slots.Diagram.exchange_sound",
      "TensorEngine.Core.Slots.Diagram.keepsSign_sound"]),
+   -- covers scalar.bounds scaled_sound bounds.Scaled lower upper known
+   -- covers scalar.bounds carriesStrict_sound bounds.Scaled strict
    ("scalar.bounds", ["TensorEngine.Core.Scalar.scaled_sound", "TensorEngine.Core.Scalar.carriesStrict_sound",
      "TensorEngine.Core.Scalar.hazards_sound", "TensorEngine.Core.Scalar.evenPart_sound",
      "TensorEngine.Core.Scalar.shiftedMean_sound", "TensorEngine.Core.Scalar.strictImage_sound", "TensorEngine.Core.Scalar.known_sound"]),
    ("scalar.flat", ["TensorEngine.Core.Scalar.uniform_sound"]),
    ("scalar.series", ["TensorEngine.Core.ScalarMap.Series.compute_sound"]),
+   -- covers scalar.map degree_sound entrywise.Program output_factor
+   -- covers scalar.map scalar_sound entrywise.Program out breakpoints series
+   -- covers scalar.map multiple_sound entrywise.Program multiplier
    ("scalar.map", ["TensorEngine.Core.ScalarMap.degree_sound", "TensorEngine.Core.ScalarMap.scalar_sound",
      "TensorEngine.Core.ScalarMap.multiple_sound"]),
    ("support", ["TensorEngine.Core.Support.check_sound", "TensorEngine.Core.Support.check_average"]),
@@ -122,6 +149,7 @@ def proved : List (String × List String) :=
    ("copies", ["TensorEngine.Core.Copy.support_sound", "TensorEngine.Core.Copy.permute_sound",
      "TensorEngine.Core.Copy.anchor_sound", "TensorEngine.Core.Copy.contrast_zero"]),
    ("ties", ["TensorEngine.Core.Ties.tie_invariant", "TensorEngine.Core.Ties.tied_trajectory"]),
+   -- covers init.moment retain_sound retention.Transport centred axis source bound
    ("init.moment", (["opposite_sound", "uncorrelated_sound",
       "combine_sound", "events_sound", "fresh_sound", "projected_sound",
       "shift_sound", "apart_sound", "normRead_sound", "projection_sound",
@@ -150,12 +178,23 @@ def proved : List (String × List String) :=
      "Program.schedule_damping", "Program.schedule_premises", "Program.schedule_offset", "Program.offset_sound"]),
    ("box.corner", ["TensorEngine.Core.Box.corner_sound", "TensorEngine.Core.Box.corner_init"]),
    ("time.class", time ["staircase_collapse", "staircase_feedback"]),
+   -- covers time.round round_roundTrip TimeState text grown history update attained history_upper bounded inflated
+   -- covers time.round sval_stepOrder TimeState update
+   -- covers time.round sval_merge TimeState grown history
    ("time.round", time ["sval_stepOrder", "sval_compact", "sval_merge", "round_roundTrip"] ++
      scale ["sval_neg", "wf_neg", "sval_smul", "wf_smul", "sval_sub", "wf_sub"]),
    ("time.clock", time ["clock_average", "clock_class", "clock_growing", "clock_batch", "clock_crossing",
      "clock_crossing_moves", "clock_no_average"]),
+   -- covers time.filter Filter.report_total FilterReport total
+   -- covers time.filter Filter.report_ratio FilterReport ratio
+   -- covers time.filter Filter.report_moves FilterReport moves
+   -- covers time.filter Filter.report_carried FilterReport carried
+   -- covers time.filter Filter.report_nonneg FilterReport nonneg
    ("time.filter", time ["Filter.report_defined", "Filter.report_total", "Filter.report_ratio",
      "Filter.report_nonneg", "Filter.report_negative", "Filter.report_moves", "Filter.report_carried"]),
+   -- covers time.stepbound stepBound_bounded StepBound verdict constant
+   -- covers time.stepbound stepBound_unsupported StepBound verdict lag
+   -- covers time.stepbound stepBound_growing StepBound verdict ratios
    ("time.stepbound", time ["stepBound_bounded", "stepBound_unsupported", "stepBound_growing",
      "stepBound_growing_unbounded", "stepBound_unsupported_unbounded"]),
    ("quad.cells", interval ["cellsInt_mem"]),

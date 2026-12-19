@@ -1,0 +1,159 @@
+# Exact sites (one line per occurrence); only delete. Arithmetic tags collide with kind names.
+defn/accumulate.py:_positive: t.fn == 'mul'  # Arithmetic constructor tags overlap primitive spellings.
+defn/accumulate.py:_statistic: t.fn == 'add'  # Arithmetic constructor tags overlap primitive spellings.
+defn/accumulate.py:_entry: t.fn in ('mul', 'div')  # Arithmetic constructor tags overlap primitive spellings.
+defn/accumulate.py:_value: t.fn in ('mul', 'div')  # Arithmetic constructor tags overlap primitive spellings.
+defn/accumulate.py:_value: t.fn == 'mul'  # Arithmetic constructor tags overlap primitive spellings.
+defn/accumulate.py:_value: t.fn == 'mul'  # Arithmetic constructor tags overlap primitive spellings.
+defn/alternating.py:read: op.inputs[0]  # Unary projection uses the first input shape.
+defn/bases.py:base_counts: op.inputs[0]  # Depth count follows the first stream.
+defn/bases.py:refreshed_positions: span_rank(op, *use_axes(op))  # refreshed_positions calls the kind module directly.
+defn/bases.py:refreshed_positions: use_axes(op)  # refreshed_positions calls the kind module directly.
+defn/bases.py:positions_law: most_sources(op, graph, ratios)  # positions_law calls the kind module directly.
+defn/bases.py:positions_law: _whole(uses * size.factor(ratios), f"{op.output.name}'s uses")  # positions_law calls the kind module directly.
+defn/bounds.py:variant: input_regime(fn, op.inputs[out.args[0].index])  # variant calls the kind module directly.
+defn/constants.py:_unknown: 'mul'  # Arithmetic constructor tags overlap primitive spellings.
+defn/constants.py:_unknown: 'add'  # Arithmetic constructor tags overlap primitive spellings.
+defn/constants.py:_low: 'add' | 'max' | 'min'  # Arithmetic constructor tags overlap primitive spellings.
+defn/constants.py:_low: 'mul'  # Arithmetic constructor tags overlap primitive spellings.
+defn/constants.py:_exact: 'mul'  # Arithmetic constructor tags overlap primitive spellings.
+defn/constants.py:_exact: 'add'  # Arithmetic constructor tags overlap primitive spellings.
+defn/constants.py:_alias: 'add'  # Arithmetic constructor tags overlap primitive spellings.
+defn/constants.py:_alias: 'mul'  # Arithmetic constructor tags overlap primitive spellings.
+defn/constants.py:_co_pair: t.fn in ('add', 'sub')  # Arithmetic constructor tags overlap primitive spellings.
+defn/constants.py:_row: 'mul'  # Arithmetic constructor tags overlap primitive spellings.
+defn/constants.py:_cover: 'add'  # Arithmetic constructor tags overlap primitive spellings.
+defn/contract_premises.py:certificates: op.output.name in facts.product_laws  # Output name identifies an entry in the graph facts.
+defn/contract_premises.py:_adjoint: call.name in ('COEFFICIENT_GRADIENT', 'ATTEND_BACKWARD_PROBS')  # Gradient evidence recognises a named claim.
+defn/contract_premises.py:_uses: call.name == 'COEFFICIENT_GRADIENT'  # Gradient evidence recognises a named claim.
+defn/contract_premises.py:_uses: node.name == 'COEFFICIENT_GRADIENT'  # Gradient evidence recognises a named claim.
+defn/contract_premises.py:_uses: node.claim == 'COEFFICIENT_GRADIENT'  # Gradient evidence recognises a named claim.
+defn/contract_premises.py:unattained_inputs: claim.name == COEFFICIENT_GRADIENT.name  # Gradient evidence recognises a named claim.
+defn/contract_premises.py:unattained_inputs: claim.name == f'{projection[1]}_norm_backward'  # Gradient evidence recognises a named claim.
+defn/contractions.py:fold_sum: step.fn in ('add', 'sub')  # Arithmetic constructor tags overlap primitive spellings.
+defn/contractions.py:mixture_axis: out.arg.fn == 'mul'  # Arithmetic constructor tags overlap primitive spellings.
+defn/contractions.py:pairs: out.fn == 'mul'  # Arithmetic constructor tags overlap primitive spellings.
+defn/correspondence.py:agrees: actual.fn == 'mul'  # Arithmetic constructor tags overlap primitive spellings.
+defn/correspondence.py:agrees.same: a.fn == 'mul'  # Arithmetic constructor tags overlap primitive spellings.
+defn/counts.py:_support: t.fn == 'mul'  # Arithmetic constructor tags overlap primitive spellings.
+defn/diff.py:_partial: fn == 'mul'  # Arithmetic constructor tags overlap primitive spellings.
+defn/diff.py:_partial: fn in ('add', 'sub', 'neg', 'identity')  # Arithmetic constructor tags overlap primitive spellings.
+defn/entrywise.py:_wire.encode: t.fn in ('neg', 'sq', 'add', 'sub', 'mul')  # Arithmetic constructor tags overlap primitive spellings.
+defn/fold.py:scale: self.mode == 'add'  # Arithmetic constructor tags overlap primitive spellings.
+defn/fold.py:residual_ports: step.fn != 'mul'  # Arithmetic constructor tags overlap primitive spellings.
+defn/init.py:_project: op.inputs[0]  # Moment rule assumes the projected operand is first.
+defn/init.py:_fresh_map: op.inputs[0]  # Moment rule assumes the projected operand is first.
+defn/init.py:_shared_fresh_maps: values.inputs[0]  # Moment rule assumes the projected operand is first.
+defn/init.py:_shared_fresh_maps: logits.inputs[0]  # Moment rule assumes the projected operand is first.
+defn/init.py:_projection_rows: op.inputs[0]  # Moment rule assumes the projected operand is first.
+defn/init.py:_projection_rows: op.inputs[0]  # Moment rule assumes the projected operand is first.
+defn/init.py:init_rows: op.inputs[0]  # Moment rule assumes the projected operand is first.
+defn/key_sum.py:score_sizes: softmax.softmax_of(op.inputs[slot])  # score_sizes calls the kind module directly.
+defn/key_sum.py:score_sizes: normaliser.inputs[0]  # Normaliser expects scores first.
+defn/key_sum.py:score_stated: op.output.name in dict(assumptions.across_overlaps or ())  # Output name identifies an entry in the graph facts.
+defn/key_sum.py:averaging: softmax.softmax_of(probs)  # averaging calls the kind module directly.
+defn/key_sum.py:averaging: softmax.plain_rows(normalizer.inputs[0])  # averaging calls the kind module directly.
+defn/key_sum.py:averaging: normalizer.inputs[0]  # Normaliser expects scores first.
+defn/keys.py:_motion: ix.lo[:2] == ('mul', -1)  # Arithmetic constructor tags overlap primitive spellings.
+defn/keys.py:_motion: ix.hi[-1] == ('mul', -1, ix.axis)  # Arithmetic constructor tags overlap primitive spellings.
+defn/laws.py:_normalised: reduction_count(op, ctx)  # _normalised calls the kind module directly.
+defn/laws.py:limit: op.output.name in out.zdot  # Output name identifies an entry in the graph facts.
+defn/laws.py:limit: c.op == op.output.name  # Output name identifies an entry in the graph facts.
+defn/laws.py:order: op.inputs[0]  # Order rule reads the leading operand.
+defn/laws.py:_average: attend_out(queries, keys, score, values.rms, gram.rho, mask)  # _average calls the kind module directly.
+defn/laws.py:_average: row_law(visible_rows(mask, queries, keys), score, ATTEND_DEGREE, sink=mask.sink)  # _average calls the kind module directly.
+defn/laws.py:_average: visible_rows(mask, queries, keys)  # _average calls the kind module directly.
+defn/laws.py:_average: output_moments(values.rms, cov)  # _average calls the kind module directly.
+defn/laws.py:_expand: fn == 'add'  # Arithmetic constructor tags overlap primitive spellings.
+defn/layout.py:layout_map: op.inputs[1:]  # Physical layout starts at the leading operand.
+defn/layout.py:_block_layout: op.inputs[0]  # Physical layout starts at the leading operand.
+defn/layout.py:_contract: inputs[0]  # Physical layout starts at the leading operand.
+defn/layout.py:_move: size == 'infer'  # Extent expression may contain arithmetic tags.
+defn/linear_step.py:_constant: t.fn in _ARITHMETIC  # Arithmetic constructor tags overlap primitive spellings.
+defn/linear_step.py:_growth: t.fn in _ARITHMETIC  # Arithmetic constructor tags overlap primitive spellings.
+defn/linear_step.py:_growth: t.fn == 'mul'  # Arithmetic constructor tags overlap primitive spellings.
+defn/linear_step.py:_combination: t.fn in ('add', 'sub', 'neg')  # Arithmetic constructor tags overlap primitive spellings.
+defn/linear_step.py:_combination: t.fn in ('mul', 'div')  # Arithmetic constructor tags overlap primitive spellings.
+defn/linear_step.py:_combination: t.fn == 'mul'  # Arithmetic constructor tags overlap primitive spellings.
+defn/linear_step.py:_combination: t.fn == 'mul'  # Arithmetic constructor tags overlap primitive spellings.
+defn/linear_step.py:_combination: t.fn == 'mul'  # Arithmetic constructor tags overlap primitive spellings.
+defn/linear_step.py:_product: t.fn == 'mul'  # Arithmetic constructor tags overlap primitive spellings.
+defn/lipschitz.py:_growth: fn == 'mul'  # Arithmetic constructor tags overlap primitive spellings.
+defn/lipschitz.py:co: fn in ('add', 'sub')  # Arithmetic constructor tags overlap primitive spellings.
+defn/lipschitz.py:co: fn == 'mul'  # Arithmetic constructor tags overlap primitive spellings.
+defn/lipschitz.py:interval: fn == 'add'  # Arithmetic constructor tags overlap primitive spellings.
+defn/lipschitz.py:act: input_regime(fn, self.op.inputs[arg.index])  # act calls the kind module directly.
+defn/matrix.py:matches_lookup: op.inputs[0]  # Lookup ids assumed first.
+defn/matrix.py:stated: read_fans(op)  # stated calls the kind module directly.
+defn/matrix.py:stated: selects_rows(op)  # stated calls the kind module directly.
+defn/matrix.py:stated: selects_rows(op)  # stated calls the kind module directly.
+defn/matrix.py:stated: lookup_law(op)  # stated calls the kind module directly.
+defn/matrix.py:stated: op.inputs[0]  # Lookup ids assumed first.
+defn/pointwise.py:_singleton: tensor.producer.inputs[0]  # Coordinate placement uses the first layout.
+defn/pointwise.py:inputs: op.inputs[0]  # Coordinate placement uses the first layout.
+defn/pointwise.py:weight: op.inputs[0]  # Coordinate placement uses the first layout.
+defn/pointwise.py:_added: t.fn in ('add', 'sub', 'neg', 'identity')  # Arithmetic constructor tags overlap primitive spellings.
+defn/program.py:constant.build: op == 'add'  # Arithmetic constructor tags overlap primitive spellings.
+defn/program.py:constant.build: op == 'mul'  # Arithmetic constructor tags overlap primitive spellings.
+defn/queries.py:channel: not_feature_statistics(op)  # channel calls the kind module directly.
+defn/queries.py:order: op.inputs[0]  # Query assumes a leading value operand.
+defn/queries.py:order: reduction_count(op, orders.ctx)  # order calls the kind module directly.
+defn/queries.py:instruction: lipschitz_claim(fn)  # instruction calls the kind module directly.
+defn/queries.py:carries: op.inputs[0]  # Query assumes a leading value operand.
+defn/queries.py:carries: op.inputs[0]  # Query assumes a leading value operand.
+defn/queries.py:carries: op.inputs[0]  # Query assumes a leading value operand.
+defn/queries.py:carries: plain_rows(x)  # carries calls the kind module directly.
+defn/reads.py:_ix: op in _BIN  # Arithmetic constructor tags overlap primitive spellings.
+defn/reads.py:_ix: op in ('add', 'mul', 'and')  # Arithmetic constructor tags overlap primitive spellings.
+defn/reads.py:_wire.size: fn in ('add', 'mul', 'floordiv')  # Arithmetic constructor tags overlap primitive spellings.
+defn/reads.py:_wire.label: (extent.base_size or 0) >= 2  # Extent expression may contain arithmetic tags.
+defn/reads.py:_wire.label: extent not in (None, 'infer')  # Extent expression may contain arithmetic tags.
+defn/reads.py:_wire.label: op.inputs[0]  # Read map anchors the first input.
+defn/reads.py:_crop: op.inputs[0]  # Read map anchors the first input.
+defn/rec.py:moments: gate_atoms(laws.get('beta'), (beta, rho_beta), ctx)  # moments calls the kind module directly.
+defn/rec.py:moments: gate_atoms(laws.get('decay'), (alpha, rho_alpha), ctx)  # moments calls the kind module directly.
+defn/rec.py:moments: energy_grows(lam, dk * kap, sas[2], wa, mean_field)  # moments calls the kind module directly.
+defn/retention.py:update: law == 'zero'  # Zero start or hidden-value tag overlaps a kind.
+defn/rules.py:_binary: fn == 'mul'  # Arithmetic constructor tags overlap primitive spellings.
+defn/rules.py:_binary: fn == 'mul'  # Arithmetic constructor tags overlap primitive spellings.
+defn/rules.py:_activation_stated: lipschitz_claim(fn)  # _activation_stated calls the kind module directly.
+defn/rules.py:_activation_stated: ranged(fn)  # _activation_stated calls the kind module directly.
+defn/rules.py:_activation_stated: range_premises(op.output.name, fn, op.inputs[0])  # _activation_stated calls the kind module directly.
+defn/rules.py:_activation_stated: op.inputs[0]  # Activation range assumes a unary application.
+defn/rules.py:_activation_stated: op.inputs[0]  # Activation range assumes a unary application.
+defn/rules.py:_activation_stated: unranged(op.output.name, fn, op.inputs[0])  # _activation_stated calls the kind module directly.
+defn/rules.py:_coordinate: executed(op)  # _coordinate calls the kind module directly.
+defn/rules.py:_coordinate: fn == 'add'  # Arithmetic constructor tags overlap primitive spellings.
+defn/rules.py:_instruction: t.arg.labels == term.co('mul', a, b).labels  # Arithmetic constructor tags overlap primitive spellings.
+defn/run.py:_pred.ev: op in ('add', 'mul', 'and')  # Arithmetic constructor tags overlap primitive spellings.
+defn/scalar.py:_encode.instruction: t.fn == 'mul'  # Arithmetic constructor tags overlap primitive spellings.
+defn/scalar.py:_operands: out.fn == 'mul'  # Arithmetic constructor tags overlap primitive spellings.
+defn/stochastic.py:_project: op.inputs[0]  # Matrix lineage assumes activation first.
+defn/stochastic.py:_project: op.output.name not in out.zeros  # Output name identifies an entry in the graph facts.
+defn/structure.py:core: t.fn == 'mul'  # Arithmetic constructor tags overlap primitive spellings.
+defn/structure.py:_factor: t.fn == 'mul'  # Arithmetic constructor tags overlap primitive spellings.
+primitives/base.py:stated: defn.out.fn == 'add'  # Arithmetic constructor tags overlap primitive spellings.
+primitives/base.py:stated: self.hidden_after(op, ZERO) == RELEASED  # stated calls the kind module directly.
+primitives/base.py:stated: r.hidden == ZERO  # Zero start or hidden-value tag overlaps a kind.
+primitives/base.py:reads_rows: op.inputs[0]  # reads_rows assumes a leading slot.
+primitives/base.py:pair_inputs: self.hidden_after(op, ZERO) in (KEPT, NARROWED)  # pair_inputs calls the kind module directly.
+primitives/base.py:pair_restriction: view.inputs[0]  # pair_restriction assumes a leading slot.
+primitives/base.py:visible_keys: op.inputs[0]  # visible_keys assumes a leading slot.
+primitives/base.py:visible_keys: r.hidden == ZERO  # Zero start or hidden-value tag overlaps a kind.
+primitives/base.py:derived_invariance: SCALE not in out  # Invariance or source tag overlaps a kind.
+primitives/base.py:constant_param: parameter_law(op) in ('zero', 'const')  # constant_param calls the kind module directly.
+primitives/base.py:init: law == 'zero'  # Zero start or hidden-value tag overlaps a kind.
+primitives/base.py:refresh_use_attrs: op.output.name in members  # Output name identifies an entry in the graph facts.
+primitives/base.py:rederive_positions: op.inputs[0]  # rederive_positions assumes a leading slot.
+primitives/base.py:weight_gradient: support_stated(op)  # weight_gradient calls the kind module directly.
+primitives/base.py:reads_scale: SCALE not in kind  # Invariance or source tag overlaps a kind.
+primitives/base.py:identical_share: op.inputs[0]  # identical_share assumes a leading slot.
+primitives/base.py:buffers_differ: name not in d.buffered_means  # Output name identifies an entry in the graph facts.
+primitives/base.py:buffers_differ: k != name  # Output name identifies an entry in the graph facts.
+primitives/base.py:buffers_differ: k != name  # Output name identifies an entry in the graph facts.
+primitives/base.py:buffers_differ: n != name  # Output name identifies an entry in the graph facts.
+primitives/base.py:unknown_value: law in ('zero', 'const')  # Zero start or hidden-value tag overlaps a kind.
+primitives/base.py:independent_operands: STREAMED in s | seen  # Invariance or source tag overlaps a kind.
+primitives/base.py:_draws: parameter_law(op) not in ('zero', 'const', 'pretrained')  # _draws calls the kind module directly.
+primitives/base.py:_joined_keys: hidden == ZERO  # Zero start or hidden-value tag overlaps a kind.
+primitives/base.py:score_source: op.inputs[0]  # score_source assumes a leading slot.

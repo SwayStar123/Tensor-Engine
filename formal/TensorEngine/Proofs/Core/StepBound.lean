@@ -450,6 +450,7 @@ theorem ratio_form (c x ρ B : ℝ) (k : ℕ) (hρ : 0 < ρ) (hB : 0 < B) :
 
 theorem verdict_growing {a b : RFilter} {r ρ : Rat} (h : verdict a b = .growing r ρ)
     (hnz : ∀ t ∈ a.tails, t.1 ≠ 0) :
+    ((∃ c, (c, r) ∈ a.tails) ∧ (∃ d, (d, ρ) ∈ b.tails) ∧ ρ ≤ r ^ 2) ∧
     (∀ k, 0 ≤ b.weight k) ∧ (∀ k, a.weight k ≠ 0 → 0 < b.weight k) ∧
       ∃ (δ : ℝ) (N : ℕ), 0 < δ ∧ ∀ k ≥ N, δ ≤ (a.weight k : ℝ) ^ 2 / (b.weight k : ℝ) := by
   unfold verdict at h
@@ -483,7 +484,7 @@ theorem verdict_growing {a b : RFilter} {r ρ : Rat} (h : verdict a b = .growing
   · simp [hfilt] at h
   swap
   · simp [hfilt] at h
-  clear h
+  obtain ⟨rfl, rfl⟩ : t.2 = r ∧ top.2 = ρ := by simpa [hfilt] using h
   obtain ⟨hmem, hmax⟩ := peak_spec hpk
   obtain ⟨hd, hρ0, hρ1⟩ := RFilter.positive_tail hb top hmem
   have hbk : ∀ k, max a.heads.length b.heads.length ≤ k → top.1 * top.2 ^ k ≤ b.weight k := by
@@ -494,14 +495,18 @@ theorem verdict_growing {a b : RFilter} {r ρ : Rat} (h : verdict a b = .growing
       positivity) hmem
   have hpos : ∀ k, max a.heads.length b.heads.length ≤ k → 0 < b.weight k := fun k hk =>
     lt_of_lt_of_le (by positivity) (hbk k hk)
-  refine ⟨hnn, fun k ha => ?_, ?_⟩
-  · by_cases hk : k < max a.heads.length b.heads.length
-    · exact hlt k hk ha
-    · exact hpos k (not_lt.1 hk)
   -- the unique top numerator tail
   have htm : t ∈ a.tails ∧ magnitude t.2 = topMagnitude a.tails := by
     have := List.mem_filter.1 (hfilt ▸ List.mem_cons_self : t ∈ a.tails.filter _)
     exact ⟨this.1, by simpa using this.2⟩
+  -- The two ratios printed by check_betas are the actual normalized tails witnessing growth.
+  have ratios : top.2 ≤ t.2 ^ 2 := by
+    rw [← sq_abs, ← magnitude_eq, htm.2]
+    exact not_lt.1 hq
+  refine ⟨⟨⟨t.1, htm.1⟩, ⟨top.1, hmem⟩, ratios⟩, hnn, fun k ha => ?_, ?_⟩
+  · by_cases hk : k < max a.heads.length b.heads.length
+    · exact hlt k hk ha
+    · exact hpos k (not_lt.1 hk)
   set R := a.tails.filter (fun s => !(magnitude s.2 == topMagnitude a.tails)) with hR
   have hRlt : ∀ s ∈ R, |(s.2 : ℝ)| < |(t.2 : ℝ)| := by
     intro s hs
@@ -517,10 +522,8 @@ theorem verdict_growing {a b : RFilter} {r ρ : Rat} (h : verdict a b = .growing
     rw [tailSum_split (fun s => magnitude s.2 == topMagnitude a.tails) k a.tails, hfilt, tailSum_cons]
     simp [tailSum, hR]
   have hρ_le : (top.2 : ℝ) ≤ |(t.2 : ℝ)| ^ 2 := by
-    have : top.2 ≤ |t.2| ^ 2 := by
-      rw [← magnitude_eq, htm.2]
-      exact not_lt.1 hq
-    exact_mod_cast this
+    rw [sq_abs]
+    exact_mod_cast ratios
   have hρ : (0 : ℝ) < top.2 := by exact_mod_cast hρ0
   have hr0 : 0 < |(t.2 : ℝ)| :=
     lt_of_le_of_ne (abs_nonneg _) fun h0 => by
@@ -629,19 +632,20 @@ theorem stepBound_unsupported {a b : RFilter} {k : Nat} (h : stepBound a b = .un
   exact ⟨fun j => by exact_mod_cast hn j, this⟩
 
 theorem stepBound_growing {a b : RFilter} {r ρ : Rat} (h : stepBound a b = .growing r ρ) :
+    ((∃ c, (c, r) ∈ a.normal.tails) ∧ (∃ d, (d, ρ) ∈ b.normal.tails) ∧ ρ ≤ r ^ 2) ∧
     (∀ k, 0 ≤ (b.weight k : ℝ)) ∧ ∀ M : ℝ, ∃ (t : ℕ) (x : ℕ → ℝ),
       M * ∑ k ∈ range t, (b.weight k : ℝ) * x k ^ 2 < (∑ k ∈ range t, (a.weight k : ℝ) * x k) ^ 2 := by
-  obtain ⟨hb, hab, δ, N, hδ, hN⟩ := verdict_growing h (RFilter.normal_coeff a)
+  obtain ⟨ratios, hb, hab, δ, N, hδ, hN⟩ := verdict_growing h (RFilter.normal_coeff a)
   simp only [RFilter.weight_normal] at hb hab hN
   have hb' : ∀ k, 0 ≤ (b.weight k : ℝ) := fun k => by exact_mod_cast hb k
-  exact ⟨hb', grow (fun k => (a.weight k : ℝ)) (fun k => (b.weight k : ℝ)) hb'
+  exact ⟨ratios, hb', grow (fun k => (a.weight k : ℝ)) (fun k => (b.weight k : ℝ)) hb'
     (fun k ha => by exact_mod_cast hab k (by exact_mod_cast ha)) δ hδ N hN⟩
 
 /-! ### The refusals: the verdict, then claim `step_bound` (e) -/
 
 theorem stepBound_growing_diverges {a b : RFilter} {r ρ : Rat} (h : stepBound a b = .growing r ρ) :
     (∀ k, 0 ≤ (b.weight k : ℝ)) ∧ ∀ B : ℝ, ∃ t, B < ∑ k ∈ range t, (a.weight k : ℝ) ^ 2 / (b.weight k : ℝ) := by
-  obtain ⟨hb, -, δ, N, hδ, hN⟩ := verdict_growing h (RFilter.normal_coeff a)
+  obtain ⟨-, hb, -, δ, N, hδ, hN⟩ := verdict_growing h (RFilter.normal_coeff a)
   simp only [RFilter.weight_normal] at hb hN
   have hb' : ∀ k, 0 ≤ (b.weight k : ℝ) := fun k => by exact_mod_cast hb k
   refine ⟨hb', fun B => ?_⟩

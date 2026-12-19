@@ -14,6 +14,9 @@ import ast
 import inspect
 import json
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 from tensor_engine.primitives import KINDS, PRIMITIVES
 from tensor_engine.primitives.base import Primitive
@@ -253,3 +256,102 @@ def test_the_dispatch_scan_fires_on_every_form_and_is_silent_on_clean_sources():
     assert dispatch_problems(found, {"f.py": {"linear": 1, "act": 1}}) == []
     assert "act named 1 times (allowed 0)" in dispatch_problems(found, {"f.py": {"linear": 1}})[0]
     assert "delete the shrunk entry" in dispatch_problems(found, {"f.py": {"linear": 2, "act": 1}})[0]
+
+
+def test_derivations_do_not_dispatch_on_names_helpers_or_operand_positions():
+    from tests.derivation_sites import current, differences
+    ledger = (ROOT / "tools/derivation_sites.txt").read_text(encoding="utf8")
+    assert not differences(current(), ledger)
+
+
+def test_derivation_scan_catches_dispatch_but_permits_structural_readers():
+    from tests.derivation_sites import differences, sites
+    clean = """def read(op, term):
+    return op.inputs[term.index] if term.fn == "exp" else None
+"""
+    assert not sites("reader.py", clean)
+    plants = [
+        "op.output.name == target", "op.kind == other", "op.name in choices", "type(op).__name__ == tag", "claim.name not in allowed",
+        "token in ('linear', 'extra')", "op.inputs[0]", "inputs[-1]", "of(op)._lookup(op)",
+        "from ..primitives.linear import _helper as f\nf(op)", "from ..primitives import act\nact._private(op)",
+        "node.claim == dynamic", "k = op.kind\nk in tags", "xs = op.inputs\nxs[1]",
+    ]
+    for plant in plants:
+        found = sites("reader.py", plant)
+        (hit,) = found.elements()
+        line = hit + "  # old site"
+        assert not differences(found, line)
+        assert differences(found + found, line) == [f"new: {hit}"]
+        assert differences(found - found, line) == [f"remove from ledger: {hit}"]
+
+
+# Shrink only. test_defn_reads.UNDECLARED_USES: at these uses the fallback misses the graph's refusal.
+UNDECLARED = {
+    "grid_deep_modern_tied_pos": [
+        f"norm.accumulations {op}: returned sums despite native refusal: {op}: P_eff positions exceeds the hard "
+        f"use count {uses}; declare the graph's uses (the per-step positions) as well as its positions"
+        for op, uses in (("ln_attn", 1), ("q_norm", "n"), ("k_norm", "n"))]
+}
+
+
+def _cases():
+    from tests.defn_corpus import corpus, drawn
+    from tests.derivation_grid import BASE_BUILDS, GRAPHS
+    for name, case in corpus(KINDS).items():
+        yield pytest.param(*case, id=name)
+    for name, make in GRAPHS.items():
+        # test_defn_reads also probes non-executable graphs: HDiT's fixed tables have no buffer values.
+        yield pytest.param(make, BASE_BUILDS[name][0], None if name == "hdit" else drawn(5), id="grid_" + name)
+
+
+@pytest.mark.parametrize("make,base,inputs", _cases())
+def test_derived_hooks_without_core(make, base, inputs, monkeypatch, request):
+    from tests.defn_corpus import graph
+    from tests.derived_hooks import audit
+    from tests.lipschitz_harness import build
+
+    g = graph(make)
+    if base is None:
+        base = {k: d.base_size for k, d in g.dims.items() if d.base_size is not None}
+    model = build(g, base=base)
+    model.tape = []
+    if inputs is not None:
+        model(None, inputs=inputs(model))
+        assert model.tape
+    hooks = sorted(n for n, f in vars(Primitive).items() if inspect.isfunction(f)
+                   and not n.startswith("_") and n not in NOT_RULES and not ALLOWED["hooks"].get(n))
+    case = request.node.callspec.id
+    found = audit(model, hooks, monkeypatch)
+    assert sorted(found) == sorted(UNDECLARED.get(case, ())), case
+
+
+def test_no_core_guard_catches_a_tighter_bound_and_a_new_decision(monkeypatch):
+    from tensor_engine import Mono, core
+    from tensor_engine.assumptions import Decided, Decision
+    from tests.derived_hooks import compare
+
+    op = SimpleNamespace(kind="planted", output=SimpleNamespace(name="score"))
+    decided = Decided("alignment", Decision.DERIVED, "no evidence")
+
+    def calls(bound, facts):
+        return [(op, "forward", lambda: [Mono.of(width="-1/2") if core.available() else bound], ()),
+                (op, "decided", lambda: () if core.available() else facts, ())]
+
+    assert not compare(calls(Mono(), (core.UNAVAILABLE,)), None, monkeypatch)
+    bound, fact = compare(calls(Mono.of(width=-1), (decided,)), None, monkeypatch)
+    assert "planted.forward score" in bound and "planted.decided score" in fact
+
+
+def test_adversarial_terms_without_core(monkeypatch):
+    import torch
+
+    from tests.defn_corpus import ADVERSARIAL
+    from tests.derived_hooks import compare
+
+    ctx = SimpleNamespace(dtype=torch.float64, factor=lambda op: 1.0, size=lambda d: d.base_size,
+                          ratios={}, buffer=lambda n: None)
+    for name, make in ADVERSARIAL.items():
+        op, xs, w = make()
+        p = PRIMITIVES[op.kind]
+        cases = [(op, "run", p.run, (op, xs, w, ctx)), (op, "axis_links", p.axis_links, (op,))]
+        assert not compare(cases, None, monkeypatch), name
