@@ -476,8 +476,13 @@ def test_a_kink_whose_input_is_not_affine_in_the_tensor_rejects():
     assert set(found) == {"mul", "add_3"} and set(model.scalar_maps) == {"mul"}
     rms, _ = model.scalar_maps["mul"].moments((1.0, 0.0), model.ctx, lambda o: 1.0)
     assert rms == pytest.approx(math.sqrt(3 + 6 * 0.3025 ** 2 + 0.3025 ** 4), rel=1e-12)
-    with pytest.raises(DerivationError) as error:
+    # Coords now refuses the shifted operands first; unit inputs isolate the original non-affine kink.
+    with pytest.raises(DerivationError) as shifted:
         model.predicted_rms(4)
+    assert str(shifted.value) == ("add: its entries are uneven or have a mean (`laws.Coords`), which this "
+                                  "init moment reads as even and mean zero")
+    with pytest.raises(DerivationError) as error:
+        model.predicted_rms(4, unit_inputs=True)
     assert str(error.value) == str(found["add_3"]) + ": its init moment has no rule for correlated operands"
 
 
