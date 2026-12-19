@@ -1,4 +1,11 @@
-"""Measure breadth of the calculus, not just acceptance of a spelling in isolation."""
+"""Generality of user-written Defn terms under width transfer with Adam.
+
+The score counts only successful, checked derivations. Known refusals stay in the
+denominator, including non-law diagnostics such as a failure to match a hand rule.
+Graph references are independent of define; both builds are also checked against execution.
+The evidence snapshots protect the assumptions behind the measured coefficients, not a
+claim that these finite examples prove a general law.
+"""
 import ast
 import math
 import pickle
@@ -16,7 +23,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, DerivationError, Graph, Mono, derive_for, measurable, parameterize
-from tensor_engine.assumptions import Decision, Stated
+from tensor_engine.assumptions import Decision, Propagation, Stated, entry_name
 from tensor_engine.claims.core import claims_computed
 from tensor_engine.defn import term as t
 from tensor_engine.defn.run import interpret
@@ -24,7 +31,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import COEFFICIENTS, PastCrossover, Status
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import default_start
-from tensor_engine.solve import RayLimit, unattained_paths
+from tensor_engine.solve import RayLimit, Violation, unattained_paths
 from tensor_engine.provenance import memoized, zero_set
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import Context
@@ -437,10 +444,32 @@ def gradient_evidence(result):
     return bounds
 
 
+def evaluated(result):
+    trained = result.trained_uses
+    return {GradientBound(name, "scales", (scales.sigma, scales.mu, scales.grown,
+                                                             name in result.gradient_uses, name in trained))
+                              for name, scales in result.scales.items()}
+
+
+def choices(owner, prefix=""):
+    """Read the graph's effective modelling choices using the declared name-bearing fields."""
+    for field in fields(owner):
+        key = prefix + field.name
+        value = getattr(owner, field.name)
+        if field.metadata.get("nested") and value is not None:
+            yield from choices(value, key + ".")
+        elif field.metadata.get("names") and value is not None:
+            yield GradientBound(key, "overrides", ())
+            for item in value:
+                yield GradientBound(entry_name(item), "choice/" + key, item[1:] if isinstance(item, tuple) else ())
+        else:
+            yield GradientBound(key, "choice", (value,))
+
+
 def coefficients(result, rules=None):
     assert result.reads is not None and result.exempt is not None
     assert not result.coupled_unmet and not result.desiderata_conflicts
-    assert not result.unsettled and not result.issues and not result.unsound
+    assert not result.unsettled and not result.issues and not result.unsound and not result.violations
     assert result.outside_domain is None and not result.ray_limits
     assert result.factors == {} and result.numeric_scales == {}
     if rules is None:
@@ -498,15 +527,12 @@ def coefficients(result, rules=None):
         premises[key] = set(decisions)
     premises.update({f"row/{quantity}/{key}": records(regimes)
                      for (quantity, key), regimes in result.row_regimes.items()})
-    trained = result.trained_uses
     premises["requirements"] = {GradientBound(row.why, "desideratum",
                                               (row.family, row.alternatives, row.frozen, row.witness))
                                 for row in result.desiderata_built}
     premises["enforcement"] = {GradientBound(key, kind, tuple(values))
                                for kind in ("enforced", "bound") for key, values in getattr(result, kind).items()}
-    premises["evaluated"] = {GradientBound(name, "scales", (scales.sigma, scales.mu, scales.grown,
-                                                             name in result.gradient_uses, name in trained))
-                              for name, scales in result.scales.items()}
+    premises["evaluated"] = evaluated(result)
     regimes = result.regimes()
     premises["reads"] = {GradientBound(r.op, "read", (r, r.forward, r.change, r.enforced,
                                                        tuple(sorted(regimes[r].items())) if isinstance(regimes[r], dict)
@@ -515,6 +541,8 @@ def coefficients(result, rules=None):
     premises["gradient_qualifications"] = {
         GradientBound(k, "conditional gradient", (p.unproven, p.proven_grad, p.grad_peak, p.eps_gradient,
                                                    p.layer_grads, p.structure)) for k, p in result.params.items()}
+    premises["model"] = set(choices(result.assumptions))
+    premises["built"] = {GradientBound(k, "built change", (value,)) for k, value in result.built_changes.items()}
     premises["assumed"] = {GradientBound(text, "assumed", ()) for text in result.assumed}
     premises["conventions"] = records(result.conventions)
     premises["gradient_sized"] = {GradientBound(name, "gradient-sized", ()) for name in result.gradient_sized}
@@ -644,7 +672,7 @@ def match_shipped(actual, reference, aliases=None):
     def rename(text):
         if not aliases or text is None:
             return text
-        return re.sub(r"\b\w+\b", lambda m: aliases.get(m[0], m[0]), text)
+        return re.sub(r"(?:^|(?<=by )|(?<=at ))\w+\b", lambda m: aliases.get(m[0], m[0]), text)
 
     assert actual.rows == {aliases.get(k, k): v for k, v in reference.rows.items()}
     for key, channels in reference.tensors.items():
@@ -655,20 +683,25 @@ def match_shipped(actual, reference, aliases=None):
     def statement_name(name):
         return re.sub(r"(?<= at )[^ ]+", lambda m: aliases.get(m[0], m[0]), name)
 
+    def affine(term):
+        coeffs = ((replace(v, owner=aliases.get(v.owner, v.owner)), c) for v, c in term.coeffs)
+        return replace(term, coeffs=tuple(sorted(coeffs, key=lambda pair: (pair[0].kind, pair[0].owner))))
+
+    def translate(witness):
+        if witness is None or not aliases:
+            return witness
+        return replace(witness, use=rename(witness.use), terms=tuple(map(affine, witness.terms)))
+
     def corresponding(s):
         if isinstance(s, GradientBound):
             if s.kind == "required by every coefficient":
                 return s._replace(name=statement_name(s.name))
+            if s.kind == "desideratum":
+                family, options, frozen, witness = s.evidence
+                return s._replace(name=rename(s.name), evidence=(family, tuple(map(affine, options)), frozen,
+                                                               translate(witness)))
             if s.kind == "read":
                 r, forward, change, enforced, verdict = s.evidence
-                def translate(witness):
-                    if witness is None or not aliases:
-                        return witness
-                    terms = []
-                    for term in witness.terms:
-                        coeffs = tuple((replace(v, owner=rename(v.owner)), c) for v, c in term.coeffs)
-                        terms.append(replace(term, coeffs=tuple(sorted(coeffs, key=lambda pair: (pair[0].kind, pair[0].owner)))))
-                    return replace(witness, use=rename(witness.use), terms=tuple(terms))
                 r = replace(r, op=aliases.get(r.op, r.op), tensor=aliases.get(r.tensor, r.tensor))
                 s = s._replace(evidence=(r, translate(forward), translate(change), enforced, verdict))
             if s.kind == "conditional epsilon":
@@ -702,7 +735,7 @@ def match_shipped(actual, reference, aliases=None):
         required = {corresponding(s) for s in conditions}
         missing = {evidence_key(s, memo) for s in required} - {evidence_key(s, memo) for s in found}
         assert not missing, (name, missing)
-        if name in ("gradients", "gradient_sized", "refutations", "assumed", "gradient_qualifications", "evaluated"):
+        if name in ("gradients", "gradient_sized", "refutations", "assumed", "gradient_qualifications", "evaluated", "model"):
             assert required == found
         if name == "crossovers":
             # Additional intermediate sites have independent baseline entries.
@@ -1007,6 +1040,15 @@ def test_generality_plants():
     row = {k: v for k, v in derivation.row_regimes.items() if k != ("delta", "probe")}
     for fault in (dict(reads=()), dict(reads=no_witness), dict(row_regimes=row)):
         altered = coefficients(replace(derivation, **fault))
+        with pytest.raises(AssertionError):
+            match_shipped(altered, clean)
+        with pytest.raises(AssertionError):
+            check_premises("phase_gate", altered)
+
+    for change in (dict(propagation=Propagation(default=None)), dict(desiderata=()), dict(gradient_scale="init"),
+                   dict(propagation=Propagation(shares=(("probe", -width),)))):
+        modified = replace(derivation, assumptions=replace(derivation.assumptions, **change))
+        altered = coefficients(modified)
         with pytest.raises(AssertionError):
             match_shipped(altered, clean)
         with pytest.raises(AssertionError):
@@ -1354,8 +1396,9 @@ def test_gradient_evidence_is_shared():
         exempt = Exemptions(result.graph.tensors)
         trained = Mock(wraps=type(result).trained_uses.fget)
         with patch.object(type(result), "trained_uses", property(trained)):
-            answer = coefficients(replace(result, exempt=exempt))
+            assert {row.name for row in evaluated(result)} == set(result.params)
         trained.assert_called_once()
+        answer = coefficients(replace(result, exempt=exempt))
         assert all(row["exempt"] for row in answer.tensors.values())
         assert exempt.visits == len(exempt)
 
@@ -1576,6 +1619,9 @@ def test_invalid_answers():
             match_shipped(wrong, clean)
         with pytest.raises(AssertionError):
             check_premises("ref/rms_user", wrong)
+    violation = Violation("probe", "forward", "unstable", Mono.of(width=1))
+    with pytest.raises(AssertionError):
+        coefficients(replace(result, violations=(violation,)), rules)
     for field in ("reads", "exempt"):
         with pytest.raises(AssertionError):
             coefficients(replace(result, **{field: None}), rules)
