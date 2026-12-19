@@ -689,9 +689,8 @@ def test_a_second_lookup_of_a_tied_weight_derives_the_rules_of_one(optimizer):
     """The share variable `M[ln:shared]` is built in some solves of a derive and not others, so the solves' variables
     differ: a solve's certificates are sampled only against its own variables. The rules and issues are those of one
     lookup (the norm's input is named `sum`, not `embed`); the premises of the sum's change row embed's change crosses
-    are carried, those the single lookup's own change replay does not already state gained, and so is its forward
-    row's: both addends read embed's rows, which coincide where the tokens do, so no proved moment reply discharges
-    orthogonal addends."""
+    are carried, those the single lookup's own change replay does not already state gained; and the sum's forward row's
+    orthogonal addends: both addends read embed's rows, which coincide where the tokens do."""
     two = derive_for(_tied_head(_normed, extra=_second_lookup), optimizer)
     one = derive_for(_tied_head(_normed), optimizer)
     two_rules, one_rules = parameterize(two, optimizer), parameterize(one, optimizer)
