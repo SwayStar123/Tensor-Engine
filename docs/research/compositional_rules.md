@@ -41,7 +41,7 @@ The maximal `Co` subterm whose leaves are one tensor `x` and constants is a scal
 `act` op whose `Activation` is computed from the expression**, so every existing act hook (limit, lipschitz, parity,
 tails, first step) works unchanged. Derived fields, each a fold over the expression:
 
-- **charts** (P494, answered, not yet refereed): per sign (x > 0, x < 0) at ∞ and at 0, a signed leading record
+- **charts** (P494, refereed: transfer and charts accepted; the sum and s = 0 decisions need their own statements): per sign (x > 0, x < 0) at ∞ and at 0, a signed leading record
   (coefficient A, degree h, error constant B, gap η), propagated by substitution for composition, multiplication for
   products, exact cancellation for sums and real powers with domain checks; bounded parts by an interval range fold
   (a range missing 0 gives a lower bound). Degree-only closure is refuted (x₊ inside y₊ vs (−y)₊), so signs are
