@@ -1187,8 +1187,11 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
     # Neither whole operand has to vanish for a labelled contraction to vanish.
     tensors, parameters = blocks.region(derivation.graph)
     masks = onset(derivation.graph, zero, strict=False) if tensors else None
-    if not zero and masks is None and a == derivation.assumptions:
-        return derivation
+    block_reading = blocks.has_candidates(derivation.graph)
+    same_core = core.available() or core.UNAVAILABLE in derivation.stated
+    if not zero and a == derivation.assumptions and (same_core or not block_reading):
+        if masks is None or all(masks.nonzero[t] == 0 and masks.grad.get(t) == 1 for t in tensors):
+            return derivation
     at, axes = _zeroed(derivation, derivation.scales, zero)
 
     def limit(v):
@@ -1196,6 +1199,18 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
 
     with provenance.scoped(provenance.zero_set(derivation)):
         e = evaluate_resolved(derivation.graph, at, a, derivation.evaluated_factors, limit=limit, onset_masks=masks)
+        if block_reading:
+            # evaluate_resolved is an internal, unqualified sweep. Publish this phase's
+            # readings without discarding the requirements of the scales being reread.
+            from .solve import _export_premises
+            if same_core:
+                e.stated = tuple(dict.fromkeys(derivation.stated + e.stated))
+                e.param_stated = dict(derivation.param_stated)
+                e.op_stated = dict(derivation.op_stated)
+                e.decided = tuple(dict.fromkeys(derivation.decided + e.decided))
+            else:
+                e.stated += (core.UNAVAILABLE,)
+            _export_premises(e, derivation.gradient_sized, zero=provenance.zero_set(derivation))
 
     def read(t, v):
         return None if t in tensors and masks.grad.get(t) != 1 else limit(v)
@@ -1304,7 +1319,7 @@ def _scoped(derivation, optimizer, damping: bool, reading, peak: dict[str, Scale
 def _orders(derivation, optimizer, damping: bool, reading, peak: dict[str, Scale]) -> Orders:
     # both recurrences start from one reading and steady state (`rule_memo.once`: the second replays its logs)
     read = (derivation.graph, rule_memo.token(derivation.assumptions), derivation.scales, derivation.forward,
-            derivation.evaluated_factors, reading, optimizer)
+            derivation.evaluated_factors, reading, optimizer, core.available())
     def start():
         return rule_memo.once(("orders start", *map(id, read)), read, lambda: _start(derivation, reading))
     out = _recurrence(derivation, optimizer, damping, start, peak, aligned=True)

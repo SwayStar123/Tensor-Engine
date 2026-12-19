@@ -431,7 +431,7 @@ PLANTS = LAWS | {"tensor_engine.primitives.depth_stack:_lead": guards(
           # a gain over dims the trailing executed axes do not hold has no labelling
           "tensor_engine.primitives.norm:_gain_labels": guards(_norm, (), [("ee", True, "e", (3,), 4, "o")]),
           # a tensor with more or fewer axes than the labels it is read with (no run among them, or two) has no reading
-          "tensor_engine.defn.run:_spread": guards(_spread, (2,), [(3,), (1,), (4, 2)]),
+          "tensor_engine.defn.run:spread_axes": guards(_spread, (2,), [(3,), (1,), (4, 2)]),
           # reduction axes of no recorded rank, out of its range or not one per extent, or a trailing reduction wider than its
           # rank, name no executed axes
           "tensor_engine.graph:Reduction.__post_init__": guards(_ranked, (3,), [(None,), (0,), (3, (0, 1)), (0, None)]),

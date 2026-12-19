@@ -28,7 +28,8 @@ UNRESOLVED = Stated(
     "concat block gradients undetermined",
     "A reader combines feature joins without a verified common partition and slice adjoint for every use. "
     "Whole-gradient estimates here require representative slices; they need not even bound individual "
-    "blocks and do not establish undamped onset.")
+    "blocks and do not establish undamped onset. Where both partitions have many distinct partners, "
+    "exact disjoint support and first motion may also be undetermined.")
 
 
 def _join(op):
@@ -110,7 +111,7 @@ def _slots(tensor, labels, rank):
     """Keep the label boundaries as well as the physical axes. In particular an
     inferred run occupying no axes is not interchangeable with an absent run."""
     indices = {l: i for i, l in enumerate(reads.feature_labels(tensor, labels), 1)}
-    return sequence(f"{indices.get(l, 0)} {n}" for l, n in spread_axes(rank, labels))
+    return sequence(v for l, n in spread_axes(rank, labels) for v in (indices.get(l, 0), n))
 
 
 @lru_cache(maxsize=4096)
@@ -237,7 +238,23 @@ def _plans(graph, native, length):
                 effects = core.ask(f"blocks.effects {axis} {wire}").split()
                 pair = tuple(join for join, _ in parts)
                 forward[reader] = (pair, effects)
+    # Charge a full comparison to its two input edges and each partition's share of its slots.
+    # This always pays for a sole reader (including transport), irrespective of loss seeds.
+    mates = defaultdict(set)
+    for (a, b), _ in forward.values():
+        mates[a].add(b)
+        mates[b].add(a)
+    for reader, ((a, b), _) in list(forward.items()):
+        n, m, k = len(mates[a]), len(mates[b]), len(a.inputs)
+        if k * n * m > 2 * n * m + k * (n + m):
+            # Neither total adjoint can have an exclusive path. Keep the unresolved statement.
+            del forward[reader]
     return found, pending, forward
+
+
+def has_candidates(graph):
+    found, pending, _ = _current(graph)
+    return bool(found or pending)
 
 
 def _current(graph):

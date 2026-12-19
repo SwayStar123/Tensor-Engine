@@ -701,3 +701,114 @@ def test_a_separate_paired_reader_does_not_change_other_components():
         return d.grad["head"], init_reading(d).params["head"].grad, rule.lr, rule.eps
 
     assert standalone(_mix()[0]) == standalone(te.Graph())
+
+
+@pytest.mark.parametrize("keep", [False, True])
+def test_the_value_operand_cannot_lose_a_position_and_pair_its_feature_instead(keep):
+    from tensor_engine.defn import blocks
+    from tensor_engine.onset import gradient_free
+    g = te.Graph()
+    p, j, r = [g.dim(name, base_size=k) for name, k in zip("pjr", (2, 4, 4))]
+    x = g.linear(g.input("src", p, encoding="dense"), p, "W")
+    v = g.input("v", (p, r), encoding="dense")
+    u = g.position_reduce(v, "avg", keepdim=keep)
+    a = g.concat([x, g.zero(x)], (j,), "A")
+    b = g.concat([g.zero(u), u], (j, r), "B")
+    g.loss(g.mix(a, b, j, "y"), MSE)
+    vals = {"W": torch.ones(1, 4, 2, requires_grad=True), "v": torch.ones(1, 4, 2, 4)}
+    ctx = SimpleNamespace(ratios={}, size=lambda d: d.extent, factor=lambda _: 1., dtype=torch.float32)
+    for op in g.ops[1:]:
+        execute = primitives.of(op).defn(op).executes_as
+        vals[op.output.name] = execute([vals[tensor.name] for tensor in op.inputs], None, ctx)
+    grad, = torch.autograd.grad(vals["y"].sum(), vals["W"])
+    expected = torch.zeros_like(grad)
+    if not keep:
+        assert vals["y"].tolist() == [[0., 0., 2., 2.]]
+        expected[:, 2:] = 1
+    assert torch.equal(grad, expected)
+    assert (onset(g).nonzero["y"] is None) == ("W" in gradient_free(g)) == keep
+    rule = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W"]
+    assert (rule.lr is None) == keep
+    if not keep:
+        assert blocks.UNRESOLVED in rule.assumes
+
+
+@pytest.mark.parametrize("phase", ["init", "training"])
+def test_rereading_keeps_the_qualified_gradient(phase):
+    from tensor_engine.defn import blocks
+    g, _ = _mix()
+    d = init_reading(te.derive_for(g, te.ADAM, Assumptions(gradient_scale=phase)))
+    assert d.grad["W1"] == te.Mono.of(width=-1)
+    assert {blocks.MOMENTS, EPS_DAMPED_ONSET} <= set(d.param_stated["W1"]) & set(d.stated)
+    assert {"concat block restriction", "concat block scales"} <= {r.name for r in d.decided}
+
+
+def test_no_native_reading_survives_core_removal(monkeypatch):
+    from tensor_engine.defn import blocks
+    from tensor_engine.readings import step_one_orders
+    g, _ = _mix()
+    d = te.derive_for(g, te.ADAM, Assumptions(gradient_scale="init"))
+    with rule_memo.scope():
+        for read in (orders, step_one_orders):
+            for damping in (False, True):
+                assert read(d, te.ADAM, damping).grad[0]["W1"] == te.Mono.of(width=-1)
+        monkeypatch.setattr(core, "_LIB", None)
+        fallback = init_reading(d)
+        assert fallback.grad["W1"] == te.Mono()
+        assert {core.UNAVAILABLE, blocks.UNRESOLVED} <= set(fallback.stated)
+        assert blocks.MOMENTS not in fallback.stated
+        for cold in (False, True):
+            if cold:
+                d.orders_memo.clear()
+            for read in (orders, step_one_orders):
+                for damping in (False, True):
+                    with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+                        read(d, te.ADAM, damping)
+
+
+@pytest.mark.parametrize("n", [3, 9])
+def test_a_dense_reader_graph_does_not_rescan_each_partition_per_partner(n):
+    from tensor_engine.defn import blocks
+    g = te.Graph()
+    p, j, l, r = [g.dim(name, base_size=k) for name, k in zip("pjlr", (2, 2*n, 3, 5))]
+    x = g.input("x", (p, l), encoding="dense")
+    y = g.input("y", (p, r), encoding="dense")
+    left = [g.concat([x]*n, (j, l), f"A{i}") for i in range(n)]
+    right = [g.concat([y]*n, (j, r), f"B{i}") for i in range(n)]
+    for a in left:
+        for b in right:
+            g.loss(g.mix(a, b, j, a.name + b.name), MSE)
+    with rule_memo.scope():
+        assert not blocks.peers(g)
+        plans = blocks.readers(g)
+        if n == 9:
+            # Even distinct masks must fit in the input-edge budget.
+            assert not plans
+            op = left[0].producer
+            assert blocks.UNRESOLVED in blocks.stated(g, op, primitives.of(op).stated(op))
+        else:
+            assert set(plans) == {tensor.producer for tensor in g.loss_inputs}
+            seen = []
+            for binding in plans.values():
+                assert not blocks.disjoint(binding, lambda t: seen.append(t) or False)
+            assert seen.count(x) == seen.count(y) == n*n
+            assert all(blocks.disjoint(binding, lambda t: t is x) for binding in plans.values())
+
+
+def test_reader_bias_is_not_shared_with_the_partitions_support_cache(monkeypatch):
+    from tensor_engine.defn import blocks
+    g, _ = _mix()
+    first = g.loss_inputs[0].producer
+    a, b = first.inputs
+    second = g.mix(a, b, a.dims[0], "other").producer
+    prim = primitives.of(first)
+    definition = prim.defn(first)
+    biased = t.Defn(t.co("add", definition.out, t.Const((), 1.)))
+    monkeypatch.setattr(prim, "defn", {first: definition, second: biased}.__getitem__)
+    plans = blocks.readers(g)
+    ctx = SimpleNamespace(factor=lambda _: 1., dtype=torch.float32)
+    inputs = [torch.zeros(1, 1, 7, 2), torch.ones(1, 1, 7, 5)]
+    for op, value in [(first, 0), (second, 1)]:
+        actual = interpret(prim.defn(op), op, inputs, None, ctx)
+        assert torch.all(actual == value)
+        assert blocks.disjoint(plans[op], lambda t: t in a.producer.inputs) == (value == 0)
