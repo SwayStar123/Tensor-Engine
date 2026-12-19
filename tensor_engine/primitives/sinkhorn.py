@@ -225,12 +225,12 @@ class Sinkhorn(Primitive):
         rows = op.attrs["rows"]
         retention = None if rows.base_size is None else functools.partial(mean_retention, rows.base_size, eps, iters)
         if scale is None:
-            return MixingBound((Stated("finite Sinkhorn mixing", text + "; eps = 0 makes the column sums exactly one, "
-                                       "so a change of the mixing annihilates copies (claims.FIXED_SUM_ANNIHILATION)"),),
-                               None, retention=retention)
+            exact = Stated("finite Sinkhorn mixing", text + "; eps = 0 makes the column sums exactly one, "
+                           "so a change of the mixing annihilates copies (claims.FIXED_SUM_ANNIHILATION)")
+            return MixingBound((BOUNDED_LOGITS, exact), None, retention=retention)
         stated = Stated("finite Sinkhorn mixing with eps", text + f"; the numeric eps has scale {scale}")
         defect = mono_max(rules._present(SINKHORN_EXECUTED, eps=scale, change=ONE) if fixed_size else [ONE])
-        return MixingBound((stated, self._leakage(rows, iters, eps, scale)), defect, retention=retention)
+        return MixingBound((BOUNDED_LOGITS, stated, self._leakage(rows, iters, eps, scale)), defect, retention=retention)
 
     @staticmethod
     def _leakage(rows, iters, eps, scale) -> Stated:

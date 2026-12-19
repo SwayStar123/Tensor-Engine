@@ -195,6 +195,12 @@ STATED_FACTORIES = {"assumptions.per_op": 0}
 
 # Audited dispositions keyed by assumption name; tests require complete coverage.
 ASSUMPTION_DISPOSITIONS = {
+    "independent product factors": "conditional init law — stated unless the core separates the random sources",
+    "orthogonal addends": "conditional init law — stated unless the core shows a vanishing cross moment",
+    "exp change moments": "conditional moment bounds — neither the changed input's tails nor kurtosis follows from init",
+    "nonzero norm rows": "conditional domain restriction — without a floor the row statistic must be positive",
+    "balanced row energy": "conditional attainment — a thresholded row has zero RMS, not unit RMS",
+    "route flip jump bounds": "conditional jump scale on flips — the margin law controls frequency, not jump size",
     "a shared input's Gram across positions": "conditional modelling assumption — averages meeting across positions through one input are read coherent while that input's Gram is Theta(1) in mean square; the rank bound it rests on is proved (claims.DELTA_RULE_SHARED_PROJECTION), its size is a data-law statistic",
     "position Gram at its mean": "conditional modelling assumption, not proved: a cross-position kernel reads the expected Gram; at joint Gaussian entries its relative variance is (1 + rho^2)/n, shared latent scales and lookup collisions need not obey it",
     "row energy at its mean": "conditional modelling assumption, not proved: a nonlinear read without a finite radial integral takes the row energy at its mean; relative variance (kurtosis - 1)/n for independent entries",
@@ -1839,6 +1845,8 @@ FACT_TAGS = {               # `hf_<key>`: key -> the function deciding it (`modu
     "nonpositive_share": "core.witness",  # Propagation refuses any ray with a positive built share
     "norm_epsilon": "primitives.norm.Norm.norm",
     "optimizer_betas": "calculus.check_betas",
+    "positive_clip_threshold": "score_clip.ScoreClip.__init__",
+    "positive_drop_keep": "defn.mask.probability",
     "positive_input_floor": "primitives.act.range_premises",
     "positive_total_exponent": "claims.lipschitz._residual_product",
     "power_direction": "calculus.Kronecker.also_reads",     # reads the power bound only at positive total power

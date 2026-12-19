@@ -3,7 +3,7 @@
 (normalised, exp scores, no bias) only where a statement names it; bias and `normalize = False` are not covered."""
 from __future__ import annotations
 
-from ..assumptions import ROUTE_MARGIN, SELECTION_BIAS, TWO_SCALE_SELECTION, UNCORRELATED_MEMBERS
+from ..assumptions import FLIP_JUMP_BOUNDS, ROUTE_MARGIN, SELECTION_BIAS, TWO_SCALE_SELECTION, UNCORRELATED_MEMBERS
 from .core import F, Bounds, Claim, claim_exports
 
 AREA = "RouteFlips"
@@ -119,6 +119,7 @@ CONVEX_COMBINATION_DIAMETER = Claim(
 
 ROUTE_FLIP_RMS = Claim(
     name="route_flip_rms",
+    rests=(FLIP_JUMP_BOUNDS,),
     used_by=("defn.selection.FLIP (the size of the flip part: RMS proportional to sqrt p; unbiased selection only)"),
     statement=("The flip part j vanishes off the flip event Phi, so E j^2 = E[j^2; Phi]; if that is within "
                "[jlo^2 p, jhi^2 p], p = P(Phi), the RMS of j is within [jlo, jhi] sqrt p. With |j| <= D, "
@@ -140,30 +141,30 @@ ROUTE_FLIP_RMS = Claim(
     lean_identity="""
 (∀ {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
     (j : Ω → ℝ) (Φ : Set Ω) (hr_measurable : MeasurableSet Φ) (hd_flip_support : ∀ ω ∉ Φ, j ω = 0) (jlo jhi : ℝ)
-    (hjlo : 0 ≤ jlo) (hjhi : 0 ≤ jhi)
-    (hlo : jlo ^ 2 * (μ Φ).toReal ≤ ∫ ω in Φ, j ω ^ 2 ∂μ)
-    (hhi : ∫ ω in Φ, j ω ^ 2 ∂μ ≤ jhi ^ 2 * (μ Φ).toReal),
+    (hp_route_flip_jump_bounds : 0 ≤ jlo) (hp_route_flip_jump_bounds : 0 ≤ jhi)
+    (hp_route_flip_jump_bounds : jlo ^ 2 * (μ Φ).toReal ≤ ∫ ω in Φ, j ω ^ 2 ∂μ)
+    (hp_route_flip_jump_bounds : ∫ ω in Φ, j ω ^ 2 ∂μ ≤ jhi ^ 2 * (μ Φ).toReal),
     (∫ ω, j ω ^ 2 ∂μ = ∫ ω in Φ, j ω ^ 2 ∂μ) ∧
       jlo * Real.sqrt (μ Φ).toReal ≤ Real.sqrt (∫ ω, j ω ^ 2 ∂μ) ∧
       Real.sqrt (∫ ω, j ω ^ 2 ∂μ) ≤ jhi * Real.sqrt (μ Φ).toReal) ∧
   (∀ {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [hd_probability_space : IsProbabilityMeasure μ]
     (j D : Ω → ℝ) (Φ : Set Ω) (hr_measurable : MeasurableSet Φ) (hr_measurable : Measurable D)
     (hr_integrable : Integrable (fun ω => D ω ^ 2) μ) (hr_measurable : AEStronglyMeasurable j μ)
-    (hjD : ∀ ω, |j ω| ≤ D ω) (hd_flip_support : ∀ ω ∉ Φ, j ω = 0) (R : ℝ) (hd_tail_threshold : 0 ≤ R),
+    (hp_route_flip_jump_bounds : ∀ ω, |j ω| ≤ D ω) (hd_flip_support : ∀ ω ∉ Φ, j ω = 0) (R : ℝ) (hd_tail_threshold : 0 ≤ R),
     ∫ ω, j ω ^ 2 ∂μ ≤ R ^ 2 * (μ Φ).toReal + ∫ ω in {ω | R < D ω}, D ω ^ 2 ∂μ) ∧
   (∀ {E : ℕ} {V : Type*} [NormedAddCommGroup V] [InnerProductSpace ℝ V] (k : ℕ) (hr_at_least_one_term : 0 < k)
     (A B : Finset (Fin E)) (s' : Fin E → ℝ)
     (F' : Fin E → V) (lam Lam B0 : ℝ) (hd_selection_size : A.card = k)
     (hd_top_k : RouteFlips.TopK k B s') (hd_flip_event : A ≠ B)
-    (hspan : ∀ i ∈ A ∪ B, ∀ j ∈ A ∪ B, s' i - s' j ≤ B0)
-    (hgram : ∀ x : Fin E → ℝ, (∀ e ∉ A ∪ B, x e = 0) → ∑ e, x e = 0 →
+    (hp_route_flip_jump_bounds : ∀ i ∈ A ∪ B, ∀ j ∈ A ∪ B, s' i - s' j ≤ B0)
+    (hp_route_flip_jump_bounds : ∀ x : Fin E → ℝ, (∀ e ∉ A ∪ B, x e = 0) → ∑ e, x e = 0 →
       lam * ∑ e, x e ^ 2 ≤ ‖∑ e, x e • F' e‖ ^ 2 ∧ ‖∑ e, x e • F' e‖ ^ 2 ≤ Lam * ∑ e, x e ^ 2),
     2 * lam * Real.exp (-2 * B0) / k ^ 2 ≤ ‖RouteFlips.routed B s' F' - RouteFlips.routed A s' F'‖ ^ 2 ∧
       ‖RouteFlips.routed B s' F' - RouteFlips.routed A s' F'‖ ^ 2 ≤ 2 * Lam) ∧
   (∀ {T : ℕ} (hr_at_least_one_term : 0 < T) (J : Fin T → ℝ) (flip : Finset (Fin T)) (jLower jUpper : ℝ)
-    (hjLower : 0 ≤ jLower) (hjUpper : 0 ≤ jUpper)
+    (hp_route_flip_jump_bounds : 0 ≤ jLower) (hp_route_flip_jump_bounds : 0 ≤ jUpper)
     (hd_flip_support : ∀ t ∉ flip, J t = 0)
-    (hon : ∀ t ∈ flip, jLower ≤ |J t| ∧ |J t| ≤ jUpper),
+    (hp_route_flip_jump_bounds : ∀ t ∈ flip, jLower ≤ |J t| ∧ |J t| ≤ jUpper),
     jLower * Real.sqrt (flip.card / (T : ℝ)) ≤ Real.sqrt ((∑ t, (J t) ^ 2) / T) ∧
       Real.sqrt ((∑ t, (J t) ^ 2) / T) ≤ jUpper * Real.sqrt (flip.card / (T : ℝ))) ∧
   (∀ {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [hd_probability_space : IsProbabilityMeasure μ]
@@ -181,13 +182,13 @@ ROUTE_FLIP_RMS = Claim(
   (∀ {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [hd_probability_space : IsProbabilityMeasure μ]
     {E : ℕ} {V : Type*} [NormedAddCommGroup V] [InnerProductSpace ℝ V]
     (k : ℕ) (hr_at_least_one_term : 0 < k) (A B : Ω → Finset (Fin E)) (s' : Ω → Fin E → ℝ) (F' : Ω → Fin E → V)
-    (lam Lam B0 : ℝ) (hLam : 0 ≤ Lam) (G : Set Ω) (hd_measurable_event : MeasurableSet G)
+    (lam Lam B0 : ℝ) (hp_route_flip_jump_bounds : 0 ≤ Lam) (G : Set Ω) (hd_measurable_event : MeasurableSet G)
     (hr_measurable : MeasurableSet {ω | B ω ≠ A ω}) (hd_selection_size : ∀ ω, (A ω).card = k)
     (hd_top_k : ∀ ω, RouteFlips.TopK k (B ω) (s' ω))
     (hr_integrable : Integrable
       (fun ω => ‖RouteFlips.routed (B ω) (s' ω) (F' ω) - RouteFlips.routed (A ω) (s' ω) (F' ω)‖ ^ 2) μ)
-    (hspan : ∀ ω ∈ G, ∀ i ∈ A ω ∪ B ω, ∀ j ∈ A ω ∪ B ω, s' ω i - s' ω j ≤ B0)
-    (hgram : ∀ ω ∈ G, ∀ x : Fin E → ℝ, (∀ e ∉ A ω ∪ B ω, x e = 0) → ∑ e, x e = 0 →
+    (hp_route_flip_jump_bounds : ∀ ω ∈ G, ∀ i ∈ A ω ∪ B ω, ∀ j ∈ A ω ∪ B ω, s' ω i - s' ω j ≤ B0)
+    (hp_route_flip_jump_bounds : ∀ ω ∈ G, ∀ x : Fin E → ℝ, (∀ e ∉ A ω ∪ B ω, x e = 0) → ∑ e, x e = 0 →
       lam * ∑ e, x e ^ 2 ≤ ‖∑ e, x e • F' ω e‖ ^ 2 ∧ ‖∑ e, x e • F' ω e‖ ^ 2 ≤ Lam * ∑ e, x e ^ 2),
     2 * lam * Real.exp (-2 * B0) / k ^ 2 *
         ((μ {ω | B ω ≠ A ω}).toReal - (μ ({ω | B ω ≠ A ω} \\ G)).toReal) ≤
@@ -201,7 +202,7 @@ ROUTE_FLIP_RMS = Claim(
       ∑ e, x e ^ 2) ∧
   (∀ {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [hd_probability_space : IsProbabilityMeasure μ]
     {N D : ℕ} (k : ℕ) (hr_at_least_one_term : 0 < k) (hf_route_capacity : k ≤ N) (scale : ℝ) (s s' : Ω → Fin N → ℝ)
-    (v' : Ω → Fin N → Fin D → ℝ) (lam Lam B0 : ℝ) (hLam : 0 ≤ Lam) (G : Set Ω) (hd_measurable_event : MeasurableSet G),
+    (v' : Ω → Fin N → Fin D → ℝ) (lam Lam B0 : ℝ) (hp_route_flip_jump_bounds : 0 ≤ Lam) (G : Set Ω) (hd_measurable_event : MeasurableSet G),
     let A := fun ω => Ops.routeSel (fun e => Real.exp (s ω e)) k none
     let B := fun ω => Ops.routeSel (fun e => Real.exp (s' ω e)) k none
     let F' := fun ω e => (WithLp.toLp 2 (v' ω e) : EuclideanSpace ℝ (Fin D))
@@ -209,9 +210,9 @@ ROUTE_FLIP_RMS = Claim(
       EuclideanSpace ℝ (Fin D)) - scale • RouteFlips.routed (A ω) (s' ω) (F' ω)
     ∀ (hr_measurable : MeasurableSet {ω | B ω ≠ A ω})
     (hr_integrable : Integrable (fun ω => ‖J ω‖ ^ 2) μ),
-    (∀ ω ∈ G, ∀ i ∈ A ω ∪ B ω, ∀ j ∈ A ω ∪ B ω, s' ω i - s' ω j ≤ B0) →
-    (∀ ω ∈ G, ∀ x : Fin N → ℝ, (∀ e ∉ A ω ∪ B ω, x e = 0) → ∑ e, x e = 0 →
-      lam * ∑ e, x e ^ 2 ≤ ‖∑ e, x e • F' ω e‖ ^ 2 ∧ ‖∑ e, x e • F' ω e‖ ^ 2 ≤ Lam * ∑ e, x e ^ 2) →
+    ∀ (hp_route_flip_jump_bounds : ∀ ω ∈ G, ∀ i ∈ A ω ∪ B ω, ∀ j ∈ A ω ∪ B ω, s' ω i - s' ω j ≤ B0),
+    ∀ (hp_route_flip_jump_bounds : ∀ ω ∈ G, ∀ x : Fin N → ℝ, (∀ e ∉ A ω ∪ B ω, x e = 0) → ∑ e, x e = 0 →
+      lam * ∑ e, x e ^ 2 ≤ ‖∑ e, x e • F' ω e‖ ^ 2 ∧ ‖∑ e, x e • F' ω e‖ ^ 2 ≤ Lam * ∑ e, x e ^ 2),
     2 * (scale ^ 2 * lam) * Real.exp (-2 * B0) / k ^ 2 *
         ((μ {ω | B ω ≠ A ω}).toReal - (μ ({ω | B ω ≠ A ω} \\ G)).toReal) ≤ ∫ ω, ‖J ω‖ ^ 2 ∂μ ∧
       ∫ ω, ‖J ω‖ ^ 2 ∂μ ≤
@@ -281,7 +282,7 @@ ROUTE_FLIP_PROBABILITY = Claim(
 
 # why the flip reading is an upper bound only (`Claim.unattained`): its readings read upper_only whatever their role,
 # which the margin exponent scales (`attainment.Table`)
-_UNATTAINED = ("the jump is read at the swapped members' routed sum (`uncorrelated selected members`), attained only "
+_UNATTAINED = ("the jump is read at the swapped members' routed sum (`route flip jump bounds`), attained only "
                "under route_flip_rms's Gram hypothesis (the post-step members' Gram form at least lambda > 0 on "
                "zero-sum weights over A u B, p22 eq. 13: not checked, impossible where the value dimension "
                "D < |A u B| - 1) and the crossing's lower side (a step within the margin reverses the cutoff pair "
@@ -303,7 +304,7 @@ ROUTE_FLIP = Claim(
                "swapped fraction min(1, (r / tau)^beta) = beta min(0, step - margin) for N >= 1, beta > 0 (the scaling "
                "below), beta the stated margin law's (`route margin`: route_flip_probability's b). The jump = the "
                "routed sum over the swapped members (route_forward's when all k swap) is a stated reading "
-               "(`uncorrelated selected members`), not proved: route_flip_rms bounds the conditional jump above by "
+               "(`route flip jump bounds`), not proved: route_flip_rms bounds the conditional jump above by "
                "the Gram form, below only under its Gram hypothesis. Stated, not proved: the margin law and that "
                "jump scale; the lower sides (the Gram hypothesis, the crossing) are not read (`Claim.unattained`)."),
     terms=((("jump", F(1)), ("excess", F(1, 2))),),
@@ -332,7 +333,7 @@ route_change_split_identity.{0, 0, 0, 0, 0, 0, 0} ∧ route_flip_rms_identity.{0
 ∀ (N j r τ β : ℝ), 1 ≤ N → ∀ (hf_margin_exponent : 0 < β),
   (N ^ j) ^ 2 * min 1 ((N ^ r / N ^ τ) ^ β) = (N ^ ({c0_jump} * j + {c0_excess} * (β * min 0 (r - τ)))) ^ 2
 """,
-    rests=(ROUTE_MARGIN, UNCORRELATED_MEMBERS, SELECTION_BIAS),
+    rests=(ROUTE_MARGIN, FLIP_JUMP_BOUNDS, UNCORRELATED_MEMBERS, SELECTION_BIAS),
 )
 
 ROUTE_TWO_SCALE = Claim(

@@ -1451,6 +1451,39 @@ MOMENTUM_NONCANCELLATION = Stated(
     "coefficients of different steps do not cancel.",
 )
 
+INDEPENDENT_FACTORS = Stated(
+    "independent product factors",
+    "At init the two entries of an elementwise product are independent. Shared random inputs can violate this "
+    "even for projections with independent weights: conditional independence alone does not factor the moments.")
+
+ORTHOGONAL_ADDENDS = Stated(
+    "orthogonal addends",
+    "At init the entries X and Y added have E[XY] = 0 (for a fixed offset, E[X] = 0). Independence only "
+    "suffices with a centred summand.")
+
+EXP_CHANGE_MOMENTS = Stated(
+    "exp change moments",
+    "For exp on a sub-Gaussian input x, the changed input x + d also has E exp(±4(x + d)) <= exp(8v) and "
+    "E d^4 <= k^2 (E d^2)^2 for nonnegative v, k bounded uniformly in size.")
+
+NONZERO_NORM_ROWS = Stated(
+    "nonzero norm rows",
+    "Every normalising denominator is positive: with zero epsilon every row has nonzero energy, after "
+    "centering for a centred norm (no constant row).")
+
+BALANCED_ROW_ENERGY = Stated(
+    "balanced row energy",
+    "Each row read at unit RMS has nonzero energy at the last normalisation (columns when balancing out): "
+    "its initial norm exceeds tau times the mean. Thresholded rows instead stay zero.")
+
+FLIP_JUMP_BOUNDS = Stated(
+    "route flip jump bounds",
+    "On flipping tokens the post-step jump has conditional RMS at most the swapped members' routed scale, "
+    "with a nonnegative jump envelope. The Gram bracket uses bounded score span on the union of selections "
+    "and bounded post-step Gram form on zero-sum weights there (nonnegative upper constant). A positive lower "
+    "Gram bound and matching lower jump bounds would be needed for attainment, not read by the upper rule.")
+
+
 PRODUCT_CHANGE_MOMENTS = Stated(
     "product change moments",
     "Each term of a product's change (da b, a db, da db) has mean square within constant factors of the product of its "

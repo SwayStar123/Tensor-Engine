@@ -3,8 +3,9 @@
 The numerator reappears in the derivative: the input VJP subtracts the radial component and, for
 centring, the constant. Treating the two factors as independent would lose the projection.
 """
-from .memo import fact
-from ..assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, LAYER_NORM_UNCORRELATED
+from .memo import fact, term_for
+from .scalar import scalar
+from ..assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, LAYER_NORM_UNCORRELATED, NONZERO_NORM_ROWS
 from ..exponents import ONE
 from ..primitives.base import Primitive
 from ..rulelang import (NOTHING, ONE_, UPDATE, Absent, Cat, Do, Flag, If, Input, Let, Need, Ref, Regime, Saturate,
@@ -79,6 +80,8 @@ def through_floor(nominal):
 def _stated(self, op, assumptions=None):
     centred = op.attrs["norm_kind"] in CENTRED.values     # its backward also annihilates the constant exactly
     stated = Primitive.own_stated(self, op, assumptions)
+    if scalar(op, term_for(self, op)).floor is not True:
+        stated += (NONZERO_NORM_ROWS,)
     return (tuple(a for a in stated if not centred or a is not BOUNDED_RADIAL_SHARE)
             + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ()))
 

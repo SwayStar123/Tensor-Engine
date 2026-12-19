@@ -581,12 +581,42 @@ def selectionPremise : String := "injective selection"
     (`Selection.once`). -/
 def GOp.shows (g : GOp) (premise : String) : Bool := premise == selectionPremise && Selection.once g.moves
 
+/-- The op's moment premise shown by its program or draw graph. A constant offset is an extra,
+    non-flipping addend, so its sole input must itself flip. Position indices are deterministic at each
+    coordinate; no two other data inputs are presumed independent. -/
+def Cert.moment (c : Cert) (j : Nat) : Option String := do
+  let g ← c.ops[j]?
+  let ns := c.ops.map (·.node c)
+  match Protocol.str g.fields "kind" "" with
+  | "norm" =>
+    let (p, masked, empty) ← g.program
+    guard ((Scalar.analyze p ⟨.exact, [], none, none, none⟩ masked empty).value.floor == some true)
+    return "nonzero norm rows"
+  | "mul" =>
+    let [x, y] := g.ins | none
+    let fixed := c.ops.flatMap fun o => (o.ins.zip o.encs).filterMap fun (t, e) =>
+      if e == "position_index" then some t else none
+    let apart := Product.isolated (c.ops.map (·.productOp c)) c.streams fixed
+    guard (apart x y || apart y x)
+    return "independent product factors"
+  | "offset" | "add" | "bias" | "score_bias" =>
+    let a := Dependence.analyse ns c.streams
+    guard (a.grown.any fun ts => !ts.contains g.out)
+    if g.ins.length == 1 && g.param.isNone then
+      let x ← g.ins.head?
+      guard (!((Slices.facts ns c.streams a).at x).isEmpty)
+    else guard (c.uncorr.getD j false)
+    return "orthogonal addends"
+  | _ => none
+
 /-- Whether the core shows `premise` at op `op` (`indep`, `product`, `averages`, `freeCounts`, the op's moves). -/
 def Cert.discharged (c : Cert) (op : Nat) (premise : String) : Bool :=
   (c.indep.getD op false && independentPremises.contains premise) ||
     (c.product.getD op false && premise == productPremise) ||
     ((c.coreAverage op).isSome && c.freeCounts.getD op false && premise == positionPremise) ||
-    (c.ops[op]?).any (·.shows premise)
+    (c.ops[op]?).any (·.shows premise) ||
+    (["orthogonal addends", "independent product factors", "nonzero norm rows"].contains premise &&
+      c.moment op == some premise)
 
 /-- The premise a backward edge's `linear_backward_random` reading rests on: the backward route's to replace. -/
 def bwdPremise : String := "random backward independence"

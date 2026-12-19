@@ -71,6 +71,12 @@ class Facts:
         from . import certificate               # cycle: the certificate reads measurable
         return core.product_laws("\n".join(certificate.overlap_lines(self.graph, self.zero)))
 
+    @cached_property
+    def moments(self) -> dict[str, str]:
+        """Init product and sum laws and positive norm floors shown by the core (`Cert.moment`)."""
+        from . import certificate
+        return core.moment_facts("\n".join(certificate.overlap_lines(self.graph, self.zero)))
+
     def independent(self, t: Tensor, atom: str) -> bool:
         """Whether ``t`` is a function of atoms other than ``atom`` (so independent of it)."""
         atoms = self.atoms[t.name]
