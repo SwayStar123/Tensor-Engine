@@ -4788,7 +4788,11 @@ def _power_prefixes(builds, stack_of):
                 if x in remaining:
                     remaining.remove(x)
                     todo.append(x)
-        if len(inputs) != 1:
+        if len(inputs) == 1:
+            source, = inputs
+            for node in component:
+                inner[node] = inner[node], source
+        else:
             for node in component:
                 del inner[node]
     return inner
@@ -7288,11 +7292,12 @@ class _Builder:
         if not args and "input" in n1.kwargs:        # torch's first tensor passed by keyword
             args = [self.val(n1.kwargs["input"])]
         if n1 in self.power_prefix:
-            x = self.val(n1.all_input_nodes[0])
+            fn, source = self.power_prefix[n1]
+            x = self.val(source)
             if isinstance(x, Value) and x.kind == "float":
                 from .defn.term import Const, co
                 operands = (self.scalar_input(a, x) if isinstance(a, fx.Node) else Const((), a) for a in n1.args)
-                self.scalar_terms[n1] = co(self.power_prefix[n1], *operands)
+                self.scalar_terms[n1] = co(fn, *operands)
                 return x
         if t is multiplier:
             bound = inspect.signature(multiplier).bind(*n1.args, **n1.kwargs).arguments

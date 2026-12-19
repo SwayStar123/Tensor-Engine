@@ -14,10 +14,6 @@ class Pointwise(Primitive):
     sums_operands = False
     unit_constant = False
 
-    @staticmethod
-    def _build(g, x, name, local):
-        return g._op(Pointwise.kind, (x,), x.dims, name, region=local)
-
     def defn(self, op):
         out = op.attrs["region"]
         return term.Defn(out, lambda xs, w, ctx: interpret(term.Defn(out), op, xs, w, ctx), origins=(0,))
@@ -35,6 +31,11 @@ class Pointwise(Primitive):
         from ..validate import ConformanceCase, SMALL_SIZES
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES,
                                kwargs=(("base", {"in": 16, "d": 32, "out": 8}),))
+
+
+def build(graph, x, name, local):
+    regions.profile(local, x)
+    return graph._op(Pointwise.kind, (x,), x.dims, name, region=local)
 
 
 def conformance_graph():

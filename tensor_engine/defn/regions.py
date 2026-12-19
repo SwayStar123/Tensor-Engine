@@ -43,9 +43,8 @@ def builder(out, base):
             out, "a scalar expression on one dense tensor and fixed literals")
 
     def build(g, name, factor, x):
-        from ..primitives.pointwise import Pointwise
-        profile(local, x)
-        return Pointwise._build(g, x, name, local)
+        from ..primitives import pointwise
+        return pointwise.build(g, x, name, local)
     return build
 
 
