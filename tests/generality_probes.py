@@ -190,7 +190,7 @@ NOVEL = {
     "lerp_rewritten": Probe(lerp, lambda x, a: torch.lerp(x, x.tanh(), a),
                             stream_write=True, shipped=lambda g, x: g.lerp(x, g.act(x, "tanh", "target"), "probe", "probe", x.dims)),
     "transposed_weight": Probe(matrix, torch.nn.functional.linear, shipped=linear),
-    "cumsum_mixer": Probe(cumsum, lambda x: x.cumsum(1)),
+    "cumsum_mixer": Probe(cumsum, lambda x: x.cumsum(1), shipped=lambda g, x: g.scan(x, "probe", "sum", 1)),
     "sigmoid_attention": Probe(attention, lambda q, k, v: ((q @ k.mT) / 4).sigmoid() @ v, "attention",
                                shipped=score_gate),
     "learned_temperature": Probe(lambda x: t.softmax(co("mul", x, t.Param((), start=t.Start.ONES)), x.labels[-1]),

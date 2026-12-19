@@ -452,8 +452,9 @@ def coefficients(result, rules=None):
                 "attained_own")
     scales = {site: {k: getattr(result, k)[site] for k in channels if site in getattr(result, k)}
               for site in result.graph.tensors}
+    exempt = frozenset(result.exempt or ())
     for site, values in scales.items():
-        values.update(exempt=site in (result.exempt or ()), refusal_only=site in result.refusal_only_attainment)
+        values.update(exempt=site in exempt, refusal_only=site in result.refusal_only_attainment)
     premises["crossovers"] = {GradientBound(site, "crossover", (quantity, tuple(records)))
                                for (quantity, site), records in result.crossovers.items()}
     premises["tensor_scales"] = {GradientBound(site, "channels", tuple(values.items()))
@@ -520,21 +521,33 @@ def premise_index():
     return index
 
 
-def evidence_key(s):
+def evidence_key(s, memo=None):
     """Stated's normal equality omits classification, scope and links to other obligations."""
+    if memo is None:
+        memo = {}
+
+    def link(record):
+        if record is None:
+            return None
+        if id(record) not in memo:
+            key = evidence_key(record, memo)
+            memo[id(record)] = record, sha256(repr(key).encode()).hexdigest()
+        return memo[id(record)][1]
+
     if isinstance(s, Stated):
-        links = tuple(x.name if x is not None else None for x in (s.trained, s.summed, s.remainder))
+        links = tuple(map(link, (s.trained, s.summed, s.remainder)))
         rise = (s.rise.__module__, s.rise.__qualname__) if s.rise is not None else None
         return (s, s.family, s.convention, s.whole, s.gradient_rank, s.counted_rank, s.rank_floor,
-                links, tuple((child.name, claim) for child, claim in s.entails), rise)
+                links, tuple((link(child), claim) for child, claim in s.entails), rise)
     if isinstance(s, GradientBound) and s.kind == "crossover":
-        return (s, tuple(tuple(map(evidence_key, c.under)) for c in s.evidence[1]))
+        return (s, tuple(tuple(map(link, c.under)) for c in s.evidence[1]))
     return s
 
 
 def check_premises(name, answer):
     # Stated's record includes its mathematical statement, evidence and application sites.
-    actual = {(f"{name}:{site or '*'}", f"{s.name} {sha256(repr(evidence_key(s)).encode()).hexdigest()[:20]}")
+    memo = {}
+    actual = {(f"{name}:{site or '*'}", f"{s.name} {sha256(repr(evidence_key(s, memo)).encode()).hexdigest()[:20]}")
               for site, statements in answer.premises.items() for s in statements}
     needed = premise_index()[name]
     assert needed == actual, (needed - actual, actual - needed)
@@ -571,6 +584,7 @@ def match_shipped(actual, reference, aliases=None):
                            reasons=tuple(sorted(map(rename, s.reasons))))
         return replace(s, reason=rename(s.reason))
 
+    memo = {}
     for name, conditions in reference.premises.items():
         if name == "verification":
             # Evidence may include additional sites. Each graph's full record is pinned separately.
@@ -584,7 +598,7 @@ def match_shipped(actual, reference, aliases=None):
         found = {replace(s, at=tuple(sorted(s.at)), reasons=tuple(sorted(s.reasons))) if isinstance(s, Stated) else s
                  for s in actual.premises[other]}
         required = {corresponding(s) for s in conditions}
-        missing = {evidence_key(s) for s in required} - {evidence_key(s) for s in found}
+        missing = {evidence_key(s, memo) for s in required} - {evidence_key(s, memo) for s in found}
         assert not missing, (name, missing)
         if name in ("gradients", "gradient_sized", "refutations"):
             assert required == found
@@ -848,6 +862,15 @@ def test_generality_plants():
             with pytest.raises(AssertionError):
                 match_shipped(clean._replace(premises=premises), clean)
 
+    support = next(s for s in clean.premises["W_in"] if s.name == "dense gradient support")
+    changed = replace(support, remainder=replace(support.remainder, statement="unrelated"))
+    altered = (clean.premises["W_in"] - {support}) | {changed}
+    fault = clean._replace(premises={**clean.premises, "W_in": altered})
+    with pytest.raises(AssertionError):
+        match_shipped(fault, clean)
+    with pytest.raises(AssertionError):
+        check_premises("phase_gate", fault)
+
     convention = min(clean.premises["conventions"], key=repr)
     for change in (dict(convention=False), dict(family="unrelated"), dict(whole=not convention.whole)):
         altered = (clean.premises["conventions"] - {convention}) | {replace(convention, **change)}
@@ -1079,6 +1102,17 @@ def test_generality_plants():
 
 
 def test_gradient_evidence_is_shared():
+    class Exemptions(tuple):
+        visits = 0
+
+        def __iter__(self):
+            for value in super().__iter__():
+                self.visits += 1
+                yield value
+
+        def __contains__(self, value):
+            return any(item == value for item in self)
+
     for count in (2, 8):
         g, (x,), finish = surround("single")
         for i in range(count):
@@ -1089,6 +1123,10 @@ def test_gradient_evidence_is_shared():
             evidence = gradient_evidence(result)
             assert all(GradientBound(f"gain_{i}", "parameter", ()) in evidence for i in range(count))
             paths.assert_called_once()
+        exempt = Exemptions(result.graph.tensors)
+        answer = coefficients(replace(result, exempt=exempt))
+        assert all(row["exempt"] for row in answer.tensors.values())
+        assert exempt.visits == len(exempt)
 
 
 def test_reference_layouts():
