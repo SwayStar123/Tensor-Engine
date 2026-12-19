@@ -358,22 +358,24 @@ probe 70e6d6eba2f56d03c333
 probe af6922658db03f8fc8cc
 [abs_twice:tensor_scales ref/abs_max:tensor_scales ref/abs_relu:tensor_scales ref/abs_twice:tensor_scales ref/gelu_tanh_hand:tensor_scales ref/lerp_rewritten:tensor_scales ref/sigmoid_attention:tensor_scales ref/silu_gate:tensor_scales ref/silu_tanh:tensor_scales ref/swish_hand:tensor_scales]
 probe b6a7692ea8f8a4c428df
+[ref/lerp_rewritten:gradients]
+probe c70a898636ed2b1e6b69
+probe faedeebbdf0f87139c45
 [ref/sigmoid_attention:crossovers]
 probe d001701b16183259df21
 products 8a1bb62d2eb77a6e101b
 score 2ce0bf05bd4344c65ecc
-[ref/lerp_rewritten:gradients]
-probe d1bba98727cf44cc33ad
 [learned_temperature:tensor_scales ref/learned_temperature:tensor_scales]
 probe_0 0c2023a911e439f32194
 [ref/softmax_bias:tensor_scales ref/softmax_capped:tensor_scales softmax_bias:tensor_scales softmax_capped:tensor_scales]
 probe_0 323056620769bbeff9bf
 [learned_temperature:qualification ref/learned_temperature:qualification ref/softmax_bias:qualification softmax_bias:qualification]
 probe_0 3dffcf5df9f8c2ccecf5
-[learned_temperature:gradients ref/learned_temperature:gradients]
-probe_0 5f4ed77ee215a5159d7e
 [abs_twice:crossovers learned_temperature:crossovers phase_gate:crossovers ref/learned_temperature:crossovers ref/phase_gate:crossovers ref/smooth_clip:crossovers ref/softmax_bias:crossovers ref/softmax_capped:crossovers smooth_clip:crossovers softmax_bias:crossovers softmax_capped:crossovers]
 probe_0 8fee51334534370e26de
+[learned_temperature:gradients ref/learned_temperature:gradients]
+probe_0 afda5e95790a27fb1083
+probe_0 e8ea4f93904f88c65716
 [abs_twice:tensor_scales phase_gate:tensor_scales ref/phase_gate:tensor_scales ref/smooth_clip:tensor_scales smooth_clip:tensor_scales]
 probe_0 f34e1ed738a5c6eab0c0
 [learned_temperature:* learned_temperature:W_in learned_temperature:W_out learned_temperature:effective/probe_0 learned_temperature:param/W_in learned_temperature:param/W_out learned_temperature:param/probe_0 learned_temperature:probe_0 ref/gated_residual:* ref/gated_residual:W_in ref/gated_residual:W_out ref/gated_residual:a ref/gated_residual:b ref/gated_residual:effective/change ref/gated_residual:param/W_in ref/gated_residual:param/W_out ref/gated_residual:param/a ref/gated_residual:param/b ref/glu_tanh:* ref/glu_tanh:W_in ref/glu_tanh:W_out ref/glu_tanh:a ref/glu_tanh:b ref/glu_tanh:effective/probe ref/glu_tanh:param/W_in ref/glu_tanh:param/W_out ref/glu_tanh:param/a ref/glu_tanh:param/b ref/learned_temperature:* ref/learned_temperature:W_in ref/learned_temperature:W_out ref/learned_temperature:effective/probe_0 ref/learned_temperature:param/W_in ref/learned_temperature:param/W_out ref/learned_temperature:param/probe_0 ref/learned_temperature:probe_0 ref/lerp_rewritten:* ref/lerp_rewritten:W_in ref/lerp_rewritten:W_out ref/lerp_rewritten:effective/probe ref/lerp_rewritten:param/W_in ref/lerp_rewritten:param/W_out ref/lerp_rewritten:param/probe ref/lerp_rewritten:probe ref/scores_ein:* ref/scores_ein:W_in ref/scores_ein:W_out ref/scores_ein:effective/mix ref/scores_ein:effective/probe ref/scores_ein:k ref/scores_ein:param/W_in ref/scores_ein:param/W_out ref/scores_ein:param/k ref/scores_ein:param/q ref/scores_ein:param/v ref/scores_ein:q ref/scores_ein:v ref/scores_reduce:* ref/scores_reduce:W_in ref/scores_reduce:W_out ref/scores_reduce:effective/mix ref/scores_reduce:effective/probe ref/scores_reduce:k ref/scores_reduce:param/W_in ref/scores_reduce:param/W_out ref/scores_reduce:param/k ref/scores_reduce:param/q ref/scores_reduce:param/v ref/scores_reduce:q ref/scores_reduce:v ref/sigmoid_attention:* ref/sigmoid_attention:W_in ref/sigmoid_attention:W_out ref/sigmoid_attention:effective/probe ref/sigmoid_attention:effective/products ref/sigmoid_attention:k ref/sigmoid_attention:param/W_in ref/sigmoid_attention:param/W_out ref/sigmoid_attention:param/k ref/sigmoid_attention:param/q ref/sigmoid_attention:param/v ref/sigmoid_attention:q ref/sigmoid_attention:v]

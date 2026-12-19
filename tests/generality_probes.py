@@ -22,6 +22,7 @@ class Probe:
     stream_write: bool = False  # input projections touch an additive stream
     zero_init: bool = False  # independent expectation for a learned operand
     mass_axes: tuple[int, ...] = ()  # axes of a probability simplex
+    correspondence: tuple = ()  # explicitly justified internal site correspondences
     shipped: Callable | None = None  # independent graph decomposition where available
 
 

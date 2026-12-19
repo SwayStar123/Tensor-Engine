@@ -23,7 +23,8 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import COEFFICIENTS, PastCrossover, Status
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import default_start
-from tensor_engine.solve import RayLimit, unattained_reasons
+from tensor_engine.solve import RayLimit, unattained_paths
+from tensor_engine.provenance import memoized, zero_set
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import Context
 from tensor_engine.verification import Level, charged
@@ -346,6 +347,25 @@ class Answer(NamedTuple):
     tensors: dict
 
 
+def gradient_evidence(result):
+    """Retain cut evidence where it originates, not copied onto every upstream parameter."""
+    weak, tensors = result.unattained_grads
+    bounds = ({GradientBound(n, "parameter", ()) for n in weak}
+              | {GradientBound(n, "tensor", ()) for n in tensors}
+              | {GradientBound(n, "cut", (index,)) for n, index in result.unattained_cuts})
+    graph = result.graph
+    zero = {name for name, p in result.params.items() if p.sigma is None and p.mu is not None}
+    with memoized(zero_set(result)):
+        paths = unattained_paths(graph, result.assumptions, zero)
+    names = {id(op): op.output.name for op in graph.ops}
+    for key, reasons in paths.why.items():
+        if isinstance(key, tuple):
+            bounds.add(GradientBound(names[key[0]], "edge", (key[1], *reasons)))
+        else:
+            bounds.add(GradientBound(key, "use", tuple(reasons)))
+    return bounds
+
+
 def coefficients(result, rules=None):
     assert not result.unsettled and not result.issues and not result.unsound
     assert result.outside_domain is None and not result.ray_limits
@@ -385,11 +405,7 @@ def coefficients(result, rules=None):
     for key, decisions in [("obligations", result.decided), *((f"rule/{k}", r.decided) for k, r in rules.items())]:
         assert not any(d.outcome == Decision.FAILED for d in decisions)
         premises[key] = set(decisions)
-    weak, tensors = result.unattained_grads
-    premises["gradients"] = (
-        {GradientBound(n, "parameter", unattained_reasons(result, n)) for n in weak}
-        | {GradientBound(n, "tensor", ()) for n in tensors}
-        | {GradientBound(n, "cut", (index,)) for n, index in result.unattained_cuts})
+    premises["gradients"] = gradient_evidence(result)
     assert all(op.factor == Mono() for op in result.graph.ops if op.has_factor)
     channels = ("forward", "attained_forward", "grad", "delta", "own", "attained_delta", "unattained_delta",
                 "attained_own")
@@ -474,8 +490,7 @@ def check_premises(name, answer):
 def match_shipped(actual, reference, aliases=None):
     # Compare corresponding expansion sites, including names embedded in local statements.
     aliases = aliases or {}
-    private = {site for site, target in aliases.items() if target is None}
-    aliases = {key: value for key, value in aliases.items() if value is not None}
+    assert all(aliases.values()), "unmapped site: provide an explicit correspondence"
 
     def rename(text):
         if not aliases or text is None:
@@ -484,8 +499,7 @@ def match_shipped(actual, reference, aliases=None):
 
     assert actual.rows == {aliases.get(k, k): v for k, v in reference.rows.items()}
     for key, channels in reference.tensors.items():
-        if key not in private:
-            assert actual.tensors[aliases.get(key, key)] == channels, key
+        assert actual.tensors[aliases.get(key, key)] == channels, key
     # All these graphs use fixed multipliers and literals, no free factors or transferred constants.
     assert actual.factors == reference.factors == {}
     assert actual.numeric == reference.numeric == {}
@@ -504,13 +518,6 @@ def match_shipped(actual, reference, aliases=None):
                            reasons=tuple(sorted(map(rename, s.reasons))))
         return replace(s, reason=rename(s.reason))
 
-    def internal(s):
-        if isinstance(s, GradientBound):
-            return s.name in private and s.name not in reference.rows
-        if isinstance(s, Stated):
-            return s.at and all(key in private for key in s.at)
-        return s.reason.partition(":")[0] in private
-
     for name, conditions in reference.premises.items():
         if name == "verification":
             # Evidence may include additional sites. Each graph's full record is pinned separately.
@@ -519,21 +526,17 @@ def match_shipped(actual, reference, aliases=None):
                 for field, proof in record.evidence:
                     assert evidence[aliases.get(record.name, record.name)][field].level == proof.level
             continue
-        # A fused or differently shifted decomposition need not repeat internal obligations.
-        # Both sets of evidence are checked against their own baselines in run().
         owner, sep, site = (name or "").rpartition("/")
-        if owner in ("op", "effective") and site in private:
-            continue
         other = owner + sep + aliases.get(site, site) if name else name
         found = {replace(s, at=tuple(sorted(s.at)), reasons=tuple(sorted(s.reasons))) if isinstance(s, Stated) else s
                  for s in actual.premises[other]}
-        required = {corresponding(s) for s in conditions if not internal(s)}
+        required = {corresponding(s) for s in conditions}
         assert not required - found, (name, required - found)
         if name == "gradients":
             assert required == found
         if name == "crossovers":
             # Additional intermediate sites have independent baseline entries.
-            sites = {aliases.get(k, k) for k in reference.tensors if k not in private}
+            sites = {aliases.get(k, k) for k in reference.tensors}
             assert all(item.name not in sites for item in found - required)
 
 
@@ -548,14 +551,18 @@ def site_key(sites, key):
                  for group in sites)
 
 
-def site_map(reference, candidate):
+def site_map(reference, candidate, declared=()):
+    """Matching samples suggest renamings only. Never drop a scale or obligation on a mismatch."""
     available = {}
     for key in candidate[0]:
         available.setdefault(site_key(candidate, key), []).append(key)
-    aliases = {}
+    aliases = dict(declared)
     for key in reversed(reference[0]):
+        if key in aliases:
+            continue
         owners = available.get(site_key(reference, key))
-        target = owners.pop() if owners else None
+        assert owners, f"declare correspondence for {key}"
+        target = owners.pop()
         if key != target:
             aliases[key] = target
     return aliases
@@ -618,7 +625,7 @@ def run(name, probe, respelling):
     result, expanded = validate(derivation, start, y)
     # Removing a refusal requires an independent reference, never a generic success fallback.
     assert builder, "add a coefficient and premise oracle for this newly supported variant"
-    aliases = site_map(sites, expanded)
+    aliases = site_map(sites, expanded, probe.correspondence)
     check_premises(name, result)
     match_shipped(result, expected, aliases)
 
@@ -759,7 +766,7 @@ def test_generality_plants():
     for site in (None, "W_in", "crossovers"):
         removed = clean._replace(premises={**clean.premises, site: set()})
         with pytest.raises(AssertionError):
-            match_shipped(removed, clean, {"probe_0": None})
+            match_shipped(removed, clean)
     check_balance(clean.rows, g, output, probe)
     wrong = {**clean.rows, "W_in": clean.rows["W_in"]._replace(eps=width)}
     with pytest.raises(AssertionError):
@@ -977,6 +984,19 @@ def test_generality_plants():
         check(derived, rules, start, output)
 
 
+def test_gradient_evidence_is_shared():
+    for count in (2, 8):
+        g, (x,), finish = surround("single")
+        for i in range(count):
+            x = g.gain(x, f"gain_{i}", ())
+        result = derive_for(finish(x), ADAM)
+        assert {f"gain_{i}" for i in range(count)} <= result.unattained_grads[0]
+        with patch(__name__ + ".unattained_paths", wraps=unattained_paths) as paths:
+            evidence = gradient_evidence(result)
+            assert all(GradientBound(f"gain_{i}", "parameter", ()) in evidence for i in range(count))
+            paths.assert_called_once()
+
+
 def test_reference_layouts():
     def repeated_abs(count):
         g, inputs, finish = surround("single")
@@ -994,19 +1014,19 @@ def test_reference_layouts():
     single, left_sites = repeated_abs(1)
     double, right_sites = repeated_abs(2)
     match_shipped(double, single, site_map(left_sites, right_sites))
-    match_shipped(single, double, site_map(right_sites, left_sites))
+    # Idempotence: both abs sites in the long graph correspond to the same value.
+    match_shipped(single, double, site_map(right_sites, left_sites, {"site_1": "site_0"}))
     shifted = []
     for sites in left_sites:
         x = sites["site_0"][1]
         z = x - x.amax(-1, keepdim=True)
         torch.testing.assert_close(x.softmax(-1), z.softmax(-1))
         shifted.append({"shift": (False, z)})
-    for alternative in (shifted, [{}, {}]):
-        aliases = site_map(left_sites, alternative)
-        assert aliases == {"site_0": None}
-        match_shipped(single, single, aliases)
-        with pytest.raises(AssertionError):
-            match_shipped(single._replace(rows={}), single, aliases)
+    # The scale and the read by the final softmax still need a witness across a shift.
+    with pytest.raises(AssertionError):
+        site_map(left_sites, shifted)
+    aliases = site_map(left_sites, shifted, {"site_0": "shift"})
+    assert aliases == {"site_0": "shift"}
 
     # Reversed site order must still index each value exactly once per graph.
     for n in (16, 32):
@@ -1030,6 +1050,12 @@ def test_reference_layouts():
 
     old, new = temperature("temp"), temperature("probe_0")
     aliases = {"temp": "probe_0"}
+    no_read = {s for s in new.premises[None] if "nondegenerate read at probe_0" not in s.name}
+    assert no_read != new.premises[None]
+    with pytest.raises(AssertionError):
+        match_shipped(new._replace(premises={**new.premises, None: no_read}), old, aliases)
+    with pytest.raises(AssertionError):
+        match_shipped(new, old, {"temp": None})
     match_shipped(new, old, aliases)
     with pytest.raises(AssertionError):
         match_shipped(new._replace(premises={**new.premises, None: old.premises[None]}), old, aliases)
