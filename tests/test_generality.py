@@ -180,12 +180,13 @@ def example(probe, inputs, ratio=1):
     seed = torch.randn(actual.shape, generator=rng, dtype=actual.dtype)
     args = xs if w is None else [*xs, w]
 
-    def compare(expected, leaves=args, transpose=False):
-        torch.testing.assert_close(actual, expected)
-        gradients = list(torch.autograd.grad(expected, leaves, seed))
+    def compare(expected, leaves=args, transpose=False, source=actual, sources=args):
+        torch.testing.assert_close(source, expected)
+        gradients = list(torch.autograd.grad(expected, leaves, seed, allow_unused=True))
+        assert all(g is not None for g in gradients), "missing pullback"
         if transpose:
             gradients[-1] = gradients[-1].mT
-        for a, b in zip(torch.autograd.grad(actual, args, seed, retain_graph=True), gradients, strict=True):
+        for a, b in zip(torch.autograd.grad(source, sources, seed, retain_graph=True), gradients, strict=True):
             torch.testing.assert_close(a, b)
 
     def check_expansion(result, rules, start, y, transpose=False):
@@ -199,27 +200,34 @@ def example(probe, inputs, ratio=1):
         model.double()
         # Rendering applies optimizer branch checks as well as model ray restrictions.
         check_groups(model, param_groups(model, 1., 1., ADAM, 1., base_betas=(.5, .75)))
-        values = {x.name: v for x, v in zip(inputs, xs)}
-        leaves = list(xs)
-        for op in g.ops[start:]:
-            if op.param:
-                stored = model.params[model.key(op.param.name, 0)]
-                source, = params
-                assert op.param.zero_init == probe.zero_init
-                if probe.zero_init:
-                    assert not torch.count_nonzero(stored)
-                elif source.start is t.Start.ONES:
-                    scale = rules[op.param.name].init_std.value(ratios)
-                    assert torch.equal(stored, torch.full_like(stored, scale))
-                else:
-                    assert source.start is t.Start.DRAW and op.param.is_matrix
-                with torch.no_grad():
-                    stored.copy_(w.mT if transpose else w)
-                leaves.append(stored)
-            values[op.output.name] = model.execute(op, [values[x.name] for x in op.inputs], 0)
-            if op.output.name == y.name:
-                break
-        compare(values[y.name], leaves, transpose)
+        def execute():
+            values = {x.name: v for x, v in zip(inputs, xs)}
+            for op in g.ops[start:]:
+                values[op.output.name] = model.execute(op, [values[x.name] for x in op.inputs], 0)
+                if op.output.name == y.name:
+                    return values[y.name]
+            raise AssertionError(y.name)
+
+        if not params:
+            compare(execute())
+            return
+        op = next(op for op in g.ops[start:] if op.param)
+        stored = model.params[model.key(op.param.name, 0)]
+        source, = params
+        assert op.param.zero_init == probe.zero_init
+        if probe.zero_init:
+            assert not torch.count_nonzero(stored)
+        elif source.start is t.Start.ONES:
+            scale = rules[op.param.name].init_std.value(ratios)
+            assert torch.equal(stored, torch.full_like(stored, scale))
+        else:
+            assert source.start is t.Start.DRAW and op.param.is_matrix
+        # A zero-valued operand still has a pullback. Check it before sampling a trained value.
+        initial = (stored.mT if transpose else stored).detach().clone().requires_grad_()
+        compare(execute(), [*xs, stored], transpose, interpret(definition, None, xs, initial, ctx), [*xs, initial])
+        with torch.no_grad():
+            stored.copy_(w.mT if transpose else w)
+        compare(execute(), [*xs, stored], transpose)
 
     return definition, args, compare, check_expansion
 
@@ -246,7 +254,7 @@ class Answer(NamedTuple):
 
 def coefficients(result, rules=None):
     assert not result.unsettled and not result.issues and not result.unsound
-    assert result.outside_domain is None
+    assert result.outside_domain is None and not result.ray_limits
     assert result.factors == {} and result.numeric_scales == {}
     if rules is None:
         rules = parameterize(result, ADAM)
@@ -254,7 +262,7 @@ def coefficients(result, rules=None):
     rows = {}
     for name, p in result.params.items():
         r = rules[name]
-        assert not r.refused
+        assert not r.refused and not r.past_crossover and not r.ray_limits and not r.lr_crossovers
         row = Coefficients(p.sigma, p.mu, p.grad, r.multiplier, r.init_std, r.lr, r.eps, r.weight_decay,
                            r.one_minus_beta1, r.one_minus_beta2)
         assert all(isinstance(v, Mono) or v is None and k in ("sigma", "init_std") for k, v in row._asdict().items())
@@ -269,7 +277,7 @@ def coefficients(result, rules=None):
         premises[f"effective/{op.output.name}"] = set(result.stated_at(op, facts))
     for key, decisions in [("obligations", result.decided), *((f"rule/{k}", r.decided) for k, r in rules.items())]:
         assert not any(d.outcome == Decision.FAILED for d in decisions)
-        premises[key] = {d for d in decisions if d.outcome == Decision.UNDECIDED}
+        premises[key] = {d for d in decisions if d.outcome in (Decision.UNDECIDED, Decision.BOUNDED)}
     assert all(op.factor == Mono() for op in result.graph.ops if op.has_factor)
     return Answer(rows, result.factors, result.numeric_scales, premises)
 
@@ -600,6 +608,14 @@ def test_generality_plants():
 
     with patch.object(GraphModel, "_init", shift), pytest.raises(AssertionError):
         run("softmax_bias", bias, False)
+    def skip_zero(model, op, xs, layer, execute=GraphModel.execute):
+        if op.param and op.param.zero_init and not torch.count_nonzero(model.used_parameter(op, layer)):
+            return xs[0]
+        return execute(model, op, xs, layer)
+
+    with patch.object(GraphModel, "execute", skip_zero), pytest.raises(AssertionError, match="missing pullback"):
+        run("softmax_bias", bias, False)
+
     def zeroed(model, op):
         value = initialize(model, op)
         if not op.param.is_matrix:
@@ -699,9 +715,25 @@ def test_invalid_answers():
         with patch(__name__ + ".derive_for", return_value=replace(result, **extra)), pytest.raises(AssertionError):
             run("rms_user", probe, True)
 
-    decision = result.decided[0]
+    limit = RayLimit("probe", Mono.of(width=1), "no width growth")
+    past = PastCrossover(("lr",), "probe", "width", "past", 3., "eps-dominated", None, (("width", Fraction(1)),))
     with pytest.raises(AssertionError):
-        coefficients(replace(result, decided=(replace(decision, outcome=Decision.FAILED),)), rules)
+        coefficients(replace(result, ray_limits=(limit,)), rules)
+    for fault in (dict(past_crossover=(past,)), dict(ray_limits=(limit,)), dict(lr_crossovers=(past,))):
+        with pytest.raises(AssertionError):
+            coefficients(result, {**rules, "W_in": replace(rules["W_in"], **fault)})
+    decision = next(d for d in result.decided if d.outcome == Decision.DERIVED)
+    bounded = replace(decision, outcome=Decision.BOUNDED)
+    downgrade = coefficients(replace(result, decided=(bounded,)), rules)
+    rule_downgrade = coefficients(result, {**rules, "W_in": replace(rules["W_in"], decided=(bounded,))})
+    for answer in (downgrade, rule_downgrade):
+        with pytest.raises(AssertionError):
+            check_premises("ref/rms_user", answer)
+    failed = replace(decision, outcome=Decision.FAILED)
+    with pytest.raises(AssertionError):
+        coefficients(replace(result, decided=(failed,)), rules)
+    with pytest.raises(AssertionError):
+        coefficients(result, {**rules, "W_in": replace(rules["W_in"], decided=(failed,))})
     branch, ports, complete = surround("branches")
     baseline = RESPELLINGS["residual_ab"].reference(branch, *ports)
     d = derive_for(complete(baseline), ADAM)
