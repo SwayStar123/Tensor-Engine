@@ -323,6 +323,10 @@ class ParameterMap:
     axes: tuple[int | None, ...] = field(default=(), repr=False)
     sign: int | None = None      # of every mapped value at every parameter value: +1 (>= 0), -1 (<= 0) (`_map_sign`)
 
+    def __deepcopy__(self, memo):
+        # immutable, and ``apply`` reads the trace (its fx nodes, whose export metadata holds fake tensors): shared
+        return self
+
 
 def _identity(value):
     return value
@@ -5014,7 +5018,10 @@ class _Builder:
         return ("input", *next(same, (name, k)))
 
     def input_layout(self, t: Tensor, axes) -> tuple:
-        """Graph input ``t``'s layout from its traced axes, each position axis at its recorded extent."""
+        """Graph input ``t``'s layout from its traced axes, each position axis at its recorded extent; a per-sample
+        feature vector keeps the one position `Graph.input` lays out a dense (batch, features) input at."""
+        if [axis.role for axis in axes] == ["batch", "feat"]:
+            return t.layout
         return tuple("batch" if axis.role == "batch" else axis.dim if axis.role == "feat"
                      else self.extent_entry(t.name, k) for k, axis in enumerate(axes))
 

@@ -177,8 +177,11 @@ class Modulate(nn.Module):
         self.cond = nn.Linear(8, 3 * width)
         self.attn = nn.MultiheadAttention(width, 2, batch_first=True)
 
+    def tokens(self, x):
+        return self.patch(x).flatten(2).transpose(1, 2)
+
     def forward(self, x, c):
-        h = self.patch(x).flatten(2).transpose(1, 2)
+        h = self.tokens(x)
         shift, scale, gate = self.cond(c).chunk(3, dim=1)
         m = MODULATE[self.form](self.norm(h), shift, scale)
         return h + gate.unsqueeze(1) * self.attn(m, m, m, need_weights=False)[0]
@@ -186,6 +189,21 @@ class Modulate(nn.Module):
 
 def modulate_example(_model):
     return torch.randn(2, 4, 8, 8), torch.randn(2, 8)
+
+
+class TokenModulate(Modulate):
+    """`Modulate` of linearly embedded tokens, whose number ``positions`` may grow with a scaling axis."""
+
+    def __init__(self, width, form, positions):
+        super().__init__(width, form)
+        self.patch, self.positions = nn.Linear(4, width), int(positions)
+
+    def tokens(self, x):
+        return self.patch(x)
+
+
+def token_modulate_example(model):
+    return torch.randn(2, model.positions, 4), torch.randn(2, 8)
 
 
 # ----- GNN: a node's features copied onto the pairwise (receiver, sender) grid --------------------------------------

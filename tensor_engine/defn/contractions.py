@@ -51,10 +51,15 @@ def tap_counts(defn: term.Defn):
 
 
 def summed(t):
-    """The axes bound by a reduction or contraction."""
+    """The axes bound by a reduction or contraction; a packed feature axis binds its factors (`term.bind_axes`)."""
     if isinstance(t, term.Red):
-        return t.over
-    return tuple(dict.fromkeys(lab for a in t.args for lab in a.labels if lab not in t.labels))
+        return tuple(_unpacked(t.over))
+    kept = set(_unpacked(t.labels))
+    return tuple(dict.fromkeys(lab for a in t.args for lab in _unpacked(a.labels) if lab not in kept))
+
+
+def _unpacked(labels):
+    return (u for lab in labels for u in lab.packed or (lab,))
 
 
 def centred_source(square):
