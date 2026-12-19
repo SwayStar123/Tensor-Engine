@@ -879,3 +879,97 @@ def test_overlapping_concat_prefixes_visit_each_leading_map_once():
     with patch.object(concat, "term_for", wraps=concat.term_for) as visit:
         assert not blocks.peers(g)
         assert [c.args[1] for c in visit.call_args_list] == [part.producer for part in reversed(xs[1:])]
+
+
+def test_rebinding_one_term_must_recheck_the_broadcast_frame():
+    from tensor_engine.defn import blocks
+    g = te.Graph()
+    p, j, l = [t.feature(g.dim(n, base_size=k)) for n, k in zip("pjl", (2, 4, 3))]
+    r = t.feature(l.dim, "second")
+
+    def side(name, positions):
+        xs = [g.input(f"{name}{i}", (p.dim, l.dim), encoding="dense") for i in range(2)]
+        for x, n in zip(xs, positions):
+            x.layout = ("batch", n, p.dim, l.dim)
+        return SimpleNamespace(inputs=xs, output=g.input(name, (j.dim, l.dim), encoding="dense"))
+
+    a, b = side("a", (4, 4)), side("b", (1, 4))
+    reader = SimpleNamespace(inputs=(a.output, b.output))
+    join = t.move((t.B, t.P, j, l), t.Cat(j, (p, p)), *(t.Input((t.B, t.P, p, l), i) for i in (0, 1)))
+    d = t.Defn(t.ein((t.B, t.P, l, r), t.Input((t.B, t.P, j, l), 0), t.Input((t.B, t.P, j, r), 1)))
+    xs = [torch.ones(1, k, 2, 3, requires_grad=True) for k in (4, 4, 1, 4)]
+    values = [interpret(t.Defn(join), None, v, None, None) for v in (xs[:2], xs[2:])]
+    grad = torch.autograd.grad(interpret(d, reader, values, None, None).sum(), xs[2:])
+    assert torch.all(grad[0] == 12) and torch.all(grad[1] == 3)
+    assert blocks._pair(reader, d, 1, [(a, join), (b, join)]) != "true"
+    b.inputs[0].layout = b.inputs[1].layout
+    assert blocks._pair(reader, d, 1, [(a, join), (b, join)]) == "true"
+
+
+def test_an_unbound_run_is_rejected_only_once_per_partition():
+    from tensor_engine.defn import blocks
+    from unittest.mock import patch
+    g = te.Graph()
+    n = 9
+    p, j, l, r = [g.dim(name, base_size=k) for name, k in zip("pjlr", (2, 2*n, 3, 5))]
+    x = g.input("x", (p, l), encoding="dense")
+    y = g.input("y", (p, r), encoding="dense")
+    for tensor in (x, y):
+        tensor.layout = ("batch", 2, 3, *tensor.dims)
+    a = g.concat([x] * n, (j, l), "A")
+    b = g.concat([y] * n, (j, r), "B")
+    for i in range(n):
+        g.loss(g.mix(a, b, j, f"out{i}"), MSE)
+    with patch.object(blocks, "_wire", wraps=blocks._wire) as read, rule_memo.scope():
+        assert not blocks.readers(g)
+        assert blocks.unresolved(g) == {a.producer, b.producer}
+        assert [c.args[0] for c in read.call_args_list] == [a.producer]
+
+
+def test_rewiring_a_cut_invalidates_rereading_even_without_a_new_op():
+    from tensor_engine.defn import blocks
+    from tensor_engine.readings import step_one_orders
+    g, _ = _mix()
+    d = te.derive_for(g, te.ADAM, Assumptions(gradient_scale="init"))
+
+    def read():
+        return (init_reading(d).grad["W1"], orders(d, te.ADAM).grad[0]["W1"],
+                step_one_orders(d, te.ADAM).grad[0]["W1"])
+
+    with rule_memo.scope():
+        assert read() == (te.Mono.of(width=-1),) * 3
+        join = d.graph.tensors["mix_1"].producer
+        join.inputs = tuple(reversed(join.inputs))
+        assert not blocks.peers(d.graph)
+        assert read() == (te.Mono(),) * 3
+        assert blocks.UNRESOLVED in init_reading(d).param_stated["W1"]
+        d.orders_memo.clear()
+        assert read() == (te.Mono(),) * 3
+
+
+@pytest.mark.parametrize("mask", ["zero", "stop"])
+def test_a_phase_view_keeps_refusals_and_can_still_be_parameterized(mask):
+    from tests.plants.premise_violations import model
+    from tensor_engine.assumptions import BOUNDED_CENTRED_SHARE
+    g = model()
+    p, j, l, r = [g.dim(n, base_size=k) for n, k in zip("pjlr", (2, 4, 3, 5))]
+    x = g.input("src", g.dims["in"], encoding="dense")
+    if mask == "stop":
+        x = g.stop_gradient(x, "stopped")
+
+    def join(dim, name):
+        v = g.linear(x, (p, dim), name + "0")
+        second = g.zero(v) if mask == "zero" and name == "a" else g.linear(x, (p, dim), name + "1")
+        return g.concat([v, second], (j, dim), name)
+
+    g.loss(g.mix(join(l, "a"), join(r, "b"), j, "read"), MSE)
+    d = te.derive_for(g, te.ADAM, Assumptions(gradient_scale="init"))
+    old = te.parameterize(d, te.ADAM)
+    e = init_reading(d)
+    if mask == "zero":
+        assert e.forward["zero(a0)"] is None
+    assert ("y", BOUNDED_CENTRED_SHARE.name) in e.refuted_premises
+    assert BOUNDED_CENTRED_SHARE not in e.stated + e.param_stated["W_in"]
+    new = te.parameterize(e, te.ADAM)
+    assert old["W_in"].refused and old["W_in"].refused == new["W_in"].refused
+    assert new["a0"].eps == old["a0"].eps == te.Mono()

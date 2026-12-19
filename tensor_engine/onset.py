@@ -1202,7 +1202,7 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
         if block_reading:
             # evaluate_resolved is an internal, unqualified sweep. Publish this phase's
             # readings without discarding the requirements of the scales being reread.
-            from .solve import _export_premises, _state_upstream_premises
+            from .solve import _export_premises, _state_upstream_premises, _withhold_refuted
 
             def retained(premises):
                 return premises if unchanged else tuple(s for s in premises if s != blocks.MOMENTS)
@@ -1210,6 +1210,10 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
             e.stated = tuple(dict.fromkeys(retained(derivation.stated) + e.stated))
             e.param_stated = {p: retained(ps) for p, ps in derivation.param_stated.items()}
             e.op_stated = {t: retained(ps) for t, ps in derivation.op_stated.items()}
+            # The reread cannot restore a coefficient the underlying solve refused.
+            e.issues = derivation.issues + [issue for issue in e.issues if issue not in derivation.issues]
+            e.unsettled = tuple(dict.fromkeys(derivation.unsettled + e.unsettled))
+            _withhold_refuted(e, derivation.refuted_premises)
             if unchanged:
                 e.decided = tuple(dict.fromkeys(derivation.decided + e.decided))
             else:
@@ -1648,7 +1652,8 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         # ``reading`` too: it changes how changes and gradients are read, not the forward)
         still_zero = {p for p in zero_init if grown[p] is None}
         nonzero = {t for t in graph.tensors if on.nonzero[t] is not None and on.nonzero[t] < k}
-        plain = not dormant and all(grown[p] == scales[p].grown for p in zero_init)
+        plain = not dormant and None not in derivation.forward.values() and all(
+            grown[p] == scales[p].grown for p in zero_init)
         forward = derivation.forward if plain else _forward_at(derivation, now, before, still_zero | dormant, nonzero)
         if aligned and raising and k > 1 and recur & kept.keys():
             attained = {p: None if (p, 0) in prev.inflated else prev.attained.get((p, 0)) for p in trained}

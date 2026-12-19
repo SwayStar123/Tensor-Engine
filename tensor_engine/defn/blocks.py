@@ -145,15 +145,20 @@ def _pair(reader, d, i, joins, *, bindings=None):
             axis = _axis(join, out, ports[k])
             if axis not in labels:
                 return None
-            if out not in cache:
-                cache[out] = _wire(join, out, sizes)
+            # A shared term can be applied to different physical input frames.
+            key = join.output, out
+            if key not in cache:
+                try:
+                    cache[key] = _wire(join, out, sizes)
+                except (NotImplementedError, ValueError, core.CoreError):
+                    cache[key] = None  # unsupported placement: do not retry for each reader
             axes.append(labels[axis])
-            if cache[out] is None:
-                return "unknown"
+            if cache[key] is None:
+                return None
             rank = len(out.labels)
             source = _slots(join.output, out.labels, rank)
             target = _slots(reader.inputs[k], ports[k].labels, rank)
-            sides.append(f"{cache[out]} {source} {target}")
+            sides.append(f"{cache[key]} {source} {target}")
         return _reply(axes[i], sides[i], axes[j], sides[j], f"{i} {j} {shapes} {wire}")
     except (NotImplementedError, ValueError, core.CoreError):
         return None  # no labelled adjoint or no binding through this placement
@@ -238,8 +243,9 @@ def _plans(graph, native, length):
                 effects = core.ask(f"blocks.effects {axis} {wire}").split()
                 pair = tuple(join for join, _ in parts)
                 forward[reader] = (pair, effects)
-    # Charge a full comparison to its two input edges and each partition's share of its slots.
-    # This always pays for a sole reader (including transport), irrespective of loss seeds.
+    # A comparison costs k slots. Charge 2 to its input edges and k/n + k/m
+    # to the two partitions (fractional shares per distinct partner). This sums
+    # to at most the graph's edge count and always covers a sole reader.
     mates = defaultdict(set)
     for (a, b), _ in forward.values():
         mates[a].add(b)
@@ -252,9 +258,18 @@ def _plans(graph, native, length):
     return found, pending, forward
 
 
+@dependent
+def _binding(graph, native, length):
+    """A solved proof also depends on placements absent from canonical op ordering."""
+    from ..primitives import of
+    _plans(graph, native, length)  # observe the records before memoising in this structural scope
+    placements = tuple((t, t.layout, t.placement, t.encoding) for t in graph.tensors.values())
+    definitions = tuple(getattr(f, "__func__", f) for op in graph.ops for f in (of(op).defn,))
+    return native, graph._content_key(), placements, definitions, repr(graph.counts), repr(graph.objectives)
+
+
 def boundary(graph):
-    """The loss seeds and consumer graph supporting a solved single-reader certificate."""
-    return core.available(), len(graph.ops), tuple(graph.loss_inputs)
+    return _binding(graph, core.available(), len(graph.ops))
 
 
 def has_candidates(graph):

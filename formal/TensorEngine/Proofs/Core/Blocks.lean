@@ -151,13 +151,109 @@ private theorem weights_sound {s : Layout} {src fixed u v t p like ns} {c : Nat 
         (fun _ _ h => keeps h)
     exact ok i
 
-/-- Exact, ordered cuts in the source slots and no broadcast on
-    any other label. This part is independent of every consumer. -/
-theorem direct_sound {j : Join} (ok : j.direct) :
-    j.slots = List.range j.sizes.length ∧ j.cuts = j.sizes.map some ∧
-    j.frames = List.replicate j.sizes.length (j.frames.headD []) := by
+/-- Row-major Cat on the joined label. Coordinates outside the shape
+    go to a sentinel slot; tensors are zero-extended there. -/
+def locate : List Nat → Nat → Nat × Nat
+  | [], k => (0,k)
+  | w :: widths, k =>
+    if k < w then (0,k) else
+      let p := locate widths (k-w)
+      (p.1+1,p.2)
+
+private theorem located (pre : List Nat) (w : Nat) (post : List Nat) (i : Nat) (hi : i < w) (k : Nat) :
+    locate (pre ++ w :: post) k = (pre.length,i) ↔ k = pre.sum + i := by
+  induction pre generalizing k with
+  | nil =>
+    by_cases h : k < w
+    · simp [locate,h]
+    simp [locate,h]
+    omega
+  | cons n pre ih =>
+    by_cases h : k < n
+    · simp [locate,h]
+      omega
+    have e := ih (k-n)
+    rw [List.cons_append, locate, ite_eq_right h]
+    simp only [List.length_cons, List.sum_cons, Prod.mk.injEq, Nat.succ.injEq]
+    rw [← Prod.mk.injEq, Prod.mk.eta, e]
+    omega
+
+abbrev Frame := List (Nat × Nat)
+
+/-- Aligned labelled coordinates: collapse singleton axes expanded to the
+    common row. Axis names and lengths are the decoded placement keys. -/
+def expandRow (build : Nat → Nat) (part : Frame) (frames : List Frame) (x : Coord) : Coord :=
+  fun l => if (part.lookup l).map build = some 1 ∧
+    frames.any (fun f => (f.lookup l).map build != some 1) then 0 else x l
+
+def executedWidths (j : Join) (build : Nat → Nat) := j.cuts.map fun n => (n.map build).getD 0
+
+def catAddress (j : Join) (build : Nat → Nat) (k : Nat) (x : Coord) :=
+  let p := locate (executedWidths j build) k
+  let common := j.frames.headD []
+  ((j.slots[p.1]?).getD p.1, p.2, expandRow build ((j.frames[p.1]?).getD common) j.frames x)
+
+/-- Transpose of gather: sum the output cotangents at *all* addresses
+    reading this input entry, including any broadcast copies. -/
+noncomputable def catPull (j : Join) (build : Nat → Nat) (rows : Finset Coord)
+    (g : Nat → Tensor) (input : Nat × Nat × Coord) : ℝ := by
+  classical
+  exact ∑ k ∈ Finset.range (executedWidths j build).sum, ∑ y ∈ rows,
+    if catAddress j build k y = input then g k y else 0
+
+private theorem slot_at (n i : Nat) : ((List.range n)[i]?).getD i = i := by
+  by_cases h : i < n
+  · rw [List.getElem?_range h]
+    rfl
+  rw [List.getElem?_eq_none (by simpa using Nat.le_of_not_gt h : (List.range n).length ≤ i)]
+  rfl
+
+/-- At every build the executed Cat reads exactly the indicated block
+    and local coordinate. The transpose is restriction, not a sum over
+    copies. Rows range over the common frame, excluding the joined axis. -/
+theorem direct_sound {j : Join} (ok : j.direct) (build : Nat → Nat) :
+    let widths := j.sizes.map build
+    executedWidths j build = widths ∧
+    (∀ k x, catAddress j build k x = ((locate widths k).1, (locate widths k).2, x)) ∧
+    ∀ pre w post, widths = pre ++ w :: post → ∀ i, i < w → ∀ (rows : Finset Coord) x, x ∈ rows →
+      ∀ g, catPull j build rows g (pre.length,i,x) = g (pre.sum+i) x := by
+  classical
   simp only [Join.direct, Bool.and_eq_true, beq_iff_eq] at ok
-  exact ⟨ok.1.1.2,ok.1.2,ok.2⟩
+  obtain ⟨⟨⟨_,slots⟩,cuts⟩,frames⟩ := ok
+  have widths : executedWidths j build = j.sizes.map build := by
+    simp [executedWidths,cuts,Function.comp_def]
+  have addr (k : Nat) (x : Coord) :
+      catAddress j build k x = ((locate (j.sizes.map build) k).1, (locate (j.sizes.map build) k).2, x) := by
+    unfold catAddress
+    simp only [widths, slots, slot_at]
+    generalize (locate (j.sizes.map build) k).1 = n
+    have row : (j.frames[n]?).getD (j.frames.headD []) = j.frames.headD [] := by
+      conv => lhs; arg 1; rw [frames, List.getElem?_replicate]
+      split <;> rfl
+    simp only [row]
+    congr 2
+    funext l
+    simp only [expandRow]
+    apply ite_eq_right
+    rintro ⟨single,h⟩
+    obtain ⟨f,mem,bad⟩ := List.any_eq_true.mp h
+    rw [frames] at mem
+    have same := (List.mem_replicate.mp mem).2
+    change ((f.lookup l).map build != some 1) = true at bad
+    rw [same,single] at bad
+    simp at bad
+  refine ⟨widths,addr,?_⟩
+  intro pre w post eq i hi rows x hx g
+  have mem : pre.sum + i ∈ Finset.range (executedWidths j build).sum := by
+    rw [widths,eq,Finset.mem_range,List.sum_append,List.sum_cons]
+    omega
+  have pick (k : Nat) (y : Coord) :
+      catAddress j build k y = (pre.length,i,x) ↔ k = pre.sum+i ∧ y = x := by
+    rw [addr,eq,← located pre w post i hi k]
+    cases locate (pre ++ w :: post) k
+    simp [and_assoc]
+  simp only [catPull, pick, ite_and]
+  simp [Finset.sum_ite_eq', hx, mem]
 
 /-- The actual adjoint commutes with arbitrary coordinate multipliers,
     including masks of any block. No equality of distributions is asserted.
@@ -353,9 +449,9 @@ private theorem needs_sound {s : Layout} {block} {mask : Mask} {v : Nat → Tens
 /-- At every layout of the shared cuts proved by paired_sound, disjoint
     supports force an exact zero, even when the joined label is reduced. -/
 theorem disjoint_sound {axis mask} {p : Scalar.Program} (ok : disjoint mask) (bound : restricts axis p)
-    (total : Nat) (size : Nat → Nat → Nat) (block : Nat → Nat) (v : Nat → Tensor)
+    (widths : List Nat) (size : Nat → Nat → Nat) (v : Nat → Tensor)
     (run : ∀ pre n tail, p.nodes = pre ++ n :: tail →
-      Forward ⟨axis,total,p.labels,size⟩ block mask v pre.length (factor n)) :
+      Forward ⟨axis,widths.sum,p.labels,size⟩ (fun k => (locate widths k).1) mask v pre.length (factor n)) :
     ∀ q, v (p.nodes.length-1) q = 0 := by
   simp only [disjoint, List.all_eq_true, Bool.or_eq_true] at ok
   obtain ⟨size',h⟩ := needs_sound ok run
@@ -472,15 +568,15 @@ private theorem motions_sound {s : Layout} {m : Nat → Motion} {u v : Nat → T
     exact prev i
 
 theorem still_sound {axis ms} {p : Scalar.Program} (ok : still ms) (bound : preserves axis p)
-    (total : Nat) (size : Nat → Nat → Nat) (block : Nat → Nat) (u v : Nat → Tensor)
+    (widths : List Nat) (size : Nat → Nat → Nat) (u v : Nat → Tensor)
     (run : ∀ pre n tail, p.nodes = pre ++ n :: tail →
-      Endpoints ⟨axis,total,p.labels,size⟩ (fun i => ms[block i]?.getD ⟨true,true,true⟩)
+      Endpoints ⟨axis,widths.sum,p.labels,size⟩ (fun i => ms[(locate widths i).1]?.getD ⟨true,true,true⟩)
         u v pre.length (change n)) :
     u (p.nodes.length-1) = v (p.nodes.length-1) := by
   simp only [still, List.all_eq_true] at ok
-  have valid : ∀ i, (ms[block i]?.getD ⟨true,true,true⟩).ok := by
+  have valid : ∀ i, (ms[(locate widths i).1]?.getD ⟨true,true,true⟩).ok := by
     intro i
-    cases e : ms[block i]? with
+    cases e : ms[(locate widths i).1]? with
     | none => rfl
     | some a => exact ok a (List.mem_of_getElem? e)
   obtain ⟨size',h⟩ := motions_sound valid run

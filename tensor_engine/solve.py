@@ -4801,8 +4801,13 @@ def _post_solve_premises(d: Derivation) -> None:
                     refuted.add((op.output.name, premise.name))
             elif premise not in d.stated:
                 d.stated += (premise,)
+    _withhold_refuted(d, refuted)
+
+
+def _withhold_refuted(d, refuted):
     if refuted:
-        d.refuted_premises = frozenset(refuted)
+        d.refuted_premises |= frozenset(refuted)
+        refuted = d.refuted_premises
         still_open = {s.name for op in d.graph.ops for s in primitives.of(op).stated(op, d.assumptions)
                       if (op.output.name, s.name) not in refuted}
         withheld = {name for _, name in refuted} - still_open
@@ -9065,7 +9070,10 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward
     inputs a rule falls in (`_EvalContext.fell`), ``attained`` each tensor's attained change with whether its unattained
     part is none or shown below it (`uncancelled`). Refused with `BoxDiverges` where every issue rests on boxes
     (`_refused`)."""
-    forward = d.forward if forward is None else forward
+    # An init-only report can expose exact zeros as None. Recompute the concrete
+    # steady bound at these scales rather than feeding those markers to the sweep.
+    if forward is None and None not in d.forward.values():
+        forward = d.forward
     seed = _EvalContext(d.graph, a, d.evaluated_factors)
     seed.low = {t: low[t.name] for t in d.graph.tensors.values() if (low or {}).get(t.name) is not None}
     seed.fell = fell
