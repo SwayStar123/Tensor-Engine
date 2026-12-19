@@ -18,11 +18,11 @@ end as named terms (presets are data); the checker reads a rule from the op's te
 | `Param` | σ / UPDATE / broadcast-summed gradient (`rules.broadcast`) | GAIN_PARAM_GRADIENT, BROADCAST_BACKWARD_SUM | uncorrelated copy gradients |
 | `Const`, `Buf` | fixed scale, no change, no pull | GAIN_FORWARD (K) | known scale, else MULTIPLIER_SCALE_BOUNDS |
 | `Fac` | k / — / — | — | inserted by `define`, never written by a user |
-| `Co` univariate region | §2 (a derived `Activation`) | registry leaves' claims; **POWER_ENVELOPE**, **JET** | law small-ball |
+| `Co` univariate region | §2 (a derived `Activation`) | registry leaves' claims; **CHART_TRANSFER** | law small-ball |
 | `Co add`, `sub` | max / max / g each (sub: the subtrahend's sign flips no exponent) | ADD_* | orthogonal addends (core) else non-cancellation stated |
 | `Co mul` | a+b / MUL_DELTA / g+other | MUL_* (independent, core); **MONOMIAL_LAW** | §3 |
 | `Co div` | α − β / quotient rule / g − β, g + α − 2β | **MONOMIAL_LAW** at (1, −1) | §3 |
-| `Co pow c` (sq, sqrt, rsqrt, reciprocal) | homogeneous degree c | **POWER_ENVELOPE** at c | c<1: inverse moment |
+| `Co pow c` (sq, sqrt, rsqrt, reciprocal) | homogeneous degree c | **CHART_TRANSFER** at c | c<1: inverse moment |
 | `Red sum/mean` | coherent / incoherent count | existing reduction claims | independence along the axis (core) |
 | `Red max` | ≤ input; pull to the winner | **MAX_REDUCE** (upper; attained on a law) | tie split stated |
 | `Ein` (any arity ≥2) | product law per operand pair, CLT/LLN by summed count | MUL_*, matrix claims | independence (core) else MONOMIAL_LAW |
@@ -41,18 +41,24 @@ The maximal `Co` subterm whose leaves are one tensor `x` and constants is a scal
 `act` op whose `Activation` is computed from the expression**, so every existing act hook (limit, lipschitz, parity,
 tails, first step) works unchanged. Derived fields, each a fold over the expression:
 
-- **envelope at ∞** (per side): |φ(x)| ≍ |x|^d⁺ / |x|^d⁻; degrees multiply under composition, add under products, max
-  under sums (non-cancellation decided below); bounded leaves have degree 0, `exp` has none (growing input refused).
-- **jet at 0**: order k₀ of vanishing and the leading coefficient (`scalar.jet` today).
-- **Lipschitz / derivative envelope**: φ′ by `diff`, its envelope by the same fold; parity (odd/even) compositional.
-- **law constants**: E φ(Z)², E φ′(Z)², E φ(Z) under the stated input law, by quadrature (theory-only rule:
-  quadrature over the assumed law, never a fit). Non-cancellation of a sum or product inside φ is `E φ(Z)² > 0`.
+- **charts** (P494, answered, not yet refereed): per sign (x > 0, x < 0) at ∞ and at 0, a signed leading record
+  (coefficient A, degree h, error constant B, gap η), propagated by substitution for composition, multiplication for
+  products, exact cancellation for sums and real powers with domain checks; bounded parts by an interval range fold
+  (a range missing 0 gives a lower bound). Degree-only closure is refuted (x₊ inside y₊ vs (−y)₊), so signs are
+  carried. `exp` has no chart at ∞ (growing input refused); `log` has no power (refused by name).
+- **derivative**: φ′ by `diff`, charted by the same fold, for the change (a path or endpoint chart on the pair) and the
+  backward; parity compositional.
+- **law constants**: E φ(Z)², E φ′(Z)² under the stated input law, by quadrature (theory-only: quadrature over the
+  assumed law, never a fit).
 
-Value exponent at input scale s: s·max(d⁺, d⁻) for s>0, 0 for s=0, s·k₀ for s<0; change and backward from φ′'s.
-**POWER_ENVELOPE** (P494) states the transfer from envelopes to mean-square exponents with constants depending only on
-the envelope, a moment bound and a small-ball bound of the normalised input. The registry stays as the table of leaves
-(registry-keyed tables are allowed); hand `scale` labels (`homogeneous` / `bounded_input`) become derived for
-compositions and checked for leaves.
+Exponent at input scale s (one transfer principle: an upper majorant certificate and a lower mass event): s > 0, the
+top degree d of the signs carrying mass, all signs of degree d alike and the others no higher, with a 2d-th moment
+bound; s < 0, the lowest local degree likewise; s = 0, Θ(1) iff E φ(Z)² > 0 under joint convergence with tail control.
+Anything else returns a bound or unknown. Polynomials with abs and ReLU are a complete decidable subclass (exact
+polynomial charts); no total algorithm exists beyond such a fixed certificate language, so a refusal names the missing
+certificate. Registry leaves supply their charts and claims; the hand `scale` labels (`homogeneous` /
+`bounded_input`) become derived for compositions and checked for leaves. The claim is one parameterised theorem,
+**CHART_TRANSFER**, instantiated per region.
 
 ## 3. Dependent products and quotients
 
@@ -136,7 +142,7 @@ Probe sets: the gate's respellings (R) and novel ops (N); counts are the gate's 
 | step | lands | deletes | probes it should turn |
 |---|---|---|---|
 | 1 | canonical form; metadata-free define / agrees | correspondence exceptions; operand-order loops in `structure.core`; Const-placement arms (rules.py:369-372 collapse to one) | R: rms_*, half_*, residual_ba, linear_* |
-| 2 | §2 derived activations; P494 claims | single-Input activation arm; frontend `FRACTIONAL_POWER` / pow refusals | R: silu_exp, sigmoid_tanh, gelu_tanh_hand, relu_max, abs_relu; N: swish_hand, softsign, sine_skip, smooth_clip, phase_gate, rms_pool |
+| 2 | §2 derived activations; CHART_TRANSFER (P494) | single-Input activation arm; frontend `FRACTIONAL_POWER` / pow refusals | R: silu_exp, sigmoid_tanh, gelu_tanh_hand, relu_max, abs_relu; N: swish_hand, softsign, sine_skip, smooth_clip, phase_gate, rms_pool |
 | 3 | leaf `Param` / `Const` transfers; §3 laws; P495 claims | gain, shift, offset, lerp, scale arms (rules.py:356-372) and `diagonal` / `interpolate` / `fixed` as builders | N: glu_tanh, gated_residual, parallel_act, scaled_residual, lerp_rewritten |
 | 4 | degree reader (with R2) + scalar normaliser; P496 claims | §4 (i) list | R: layer_*; N: rms_two_axes, powermean4, mean_abs_norm |
 | 5 | shift + range readers, ratio regions | §4 (ii) list; softmax / feature_softmax / sink_softmax as distinct builders | R: softmax_*; N: softmax_bias, softmax_temp*, learned_temperature, softmax_two_axes, softmax_capped |
