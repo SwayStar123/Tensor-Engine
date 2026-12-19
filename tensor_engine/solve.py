@@ -556,6 +556,7 @@ class Derivation(DesiderataReport):
     # `onset.orders` and readings memoised on this derivation; every copy (`dataclasses.replace`) starts its own, since
     # the keys do not read every field a copy may change
     orders_memo: dict = field(default_factory=IdMemo, init=False, repr=False, compare=False)
+    block_boundary: tuple | None = field(default=None, repr=False, compare=False)
     eps_sized: object | None = field(default=None, repr=False, compare=False)    # the optimizer `size_eps` sized for
     # its unsettled reasons (`size_eps`, `_steps_hold`), dropped by a copy for another (`eps_sized_for`)
     eps_unsettled: tuple[str, ...] = field(default=(), repr=False, compare=False)
@@ -4855,11 +4856,13 @@ def _concat_built(d: Derivation, optimizer, geometry, op: Op) -> list | None:
     return [mono_max(alike + [p + d.trained(t.name) - x_cat for p in proportional]) for t in op.inputs]
 
 
-def _state_upstream_premises(d: Derivation, optimizer) -> None:
+def _state_upstream_premises(d: Derivation, optimizer, uses=None) -> None:
     """State each op's `Primitive.upstream_stated` premises, at any gradient scale, on the trainable parameters
     upstream of it, and record its decided obligations and its refusals (with or without a parameter upstream: a
     refusal names the parameters it concerns)."""
     for op in d.graph.ops:
+        if uses is not None and op not in uses:
+            continue
         names = upstream_params(list(primitives.of(op).premise_reach(op, d.graph))) & d.params.keys()
         for premise in primitives.of(op).upstream_stated(op, d, optimizer):
             if isinstance(premise, NotDerived):
@@ -8829,6 +8832,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         return mono_max(change[t][c] for c in channels if change[t][c] is not None)
 
     d = Derivation(graph, assumptions, params, source=graph,
+                   block_boundary=adjoint_blocks.boundary(graph) if adjoint_blocks.has_candidates(graph) else None,
                    forward={t.name: v for t, v in fwd.items()},
                    delta={t.name: combined(t, CHANNELS) for t in graph.tensors.values()}, streams=streams,
                    grown_operators={op.output.name: reading for op, reading in grown},

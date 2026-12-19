@@ -111,7 +111,7 @@ def _slots(tensor, labels, rank):
     """Keep the label boundaries as well as the physical axes. In particular an
     inferred run occupying no axes is not interchangeable with an absent run."""
     indices = {l: i for i, l in enumerate(reads.feature_labels(tensor, labels), 1)}
-    return sequence(v for l, n in spread_axes(rank, labels) for v in (indices.get(l, 0), n))
+    return sequence(f"{indices.get(l, 0)} {n}" for l, n in spread_axes(rank, labels))
 
 
 @lru_cache(maxsize=4096)
@@ -252,9 +252,18 @@ def _plans(graph, native, length):
     return found, pending, forward
 
 
+def boundary(graph):
+    """The loss seeds and consumer graph supporting a solved single-reader certificate."""
+    return core.available(), len(graph.ops), tuple(graph.loss_inputs)
+
+
 def has_candidates(graph):
     found, pending, _ = _current(graph)
     return bool(found or pending)
+
+
+def unresolved(graph):
+    return _current(graph)[1]
 
 
 def _current(graph):

@@ -70,24 +70,33 @@ def weights (f : Nat → Node → Kernel) (ns : List Node) :=
 structure Port where
   axis : Nat
   cuts : Nat
-  output : List Nat
-  input : List Nat
+  output : List (Nat × Nat)
+  input : List (Nat × Nat)
+
+/-- (feature slot or 0, number of physical axes). An extra row label
+    on one side requires a proof of where the executor inserts a
+    broadcast axis on the other. Do not infer this from feature cuts. -/
+def Port.rows (a : Port) := a.input.filter fun slot => slot.1 == 0
 
 def paired (a b : Port) (target peer : Nat) (like : Array Nat) (p : Program) : Bool :=
-  a.output == a.input && b.output == b.input && a.axis == b.axis && a.cuts == b.cuts &&
+  a.output == a.input && b.output == b.input && a.rows == b.rows &&
+  a.axis == b.axis && a.cuts == b.cuts &&
   (weights (kernel target peer b.axis like p.labels) p.nodes).back? == some .linear
 
 open Protocol
 
+def frame : Parser (List (Nat × Nat)) := do
+  repeatP (Prod.mk <$> nat <*> nat) (← nat)
+
 def placement : Parser (Nat × List (Nat × Nat)) := do
-  return (← nat, ← repeatP (Prod.mk <$> nat <*> nat) (← nat))
+  return (← nat, ← frame)
 
 def checkJoin : Parser String := do
   let j : Join := ⟨← ids, ← ids, ← repeatP placement (← nat)⟩
   if !(← get).isEmpty then throw "trailing input"
   return toString j.direct
 
-def port : Parser Port := do return ⟨← nat, ← nat, ← ids, ← ids⟩
+def port : Parser Port := do return ⟨← nat, ← nat, ← frame, ← frame⟩
 
 /-- All outgoing edges, in reverse topological order. Only an
     independently verified uniform multiple is wired as a transport. -/

@@ -509,7 +509,7 @@ def test_a_shared_partition_is_bound_and_swept_once():
     for op in g.ops:
         if op in plans:
             assert not blocks.disjoint(plans[op], zero)
-    assert seen == ["a", "b"] * n
+    assert seen == ["a"] * n + ["b"] * n  # one complete support row per join, reusable across pairings
     before = dict.fromkeys(g.tensors, False)
     after = before.copy()
     changed = dict.fromkeys(g.tensors, True)
@@ -703,6 +703,16 @@ def test_a_separate_paired_reader_does_not_change_other_components():
     assert standalone(_mix()[0]) == standalone(te.Graph())
 
 
+def _executed_mix(g, r):
+    vals = {"W": torch.ones(1, 4, 2, requires_grad=True), "v": torch.ones(1, 4, 2, r.extent)}
+    ctx = SimpleNamespace(ratios={}, size=lambda d: d.extent, factor=lambda _: 1., dtype=torch.float32)
+    for op in g.ops[1:]:
+        execute = primitives.of(op).defn(op).executes_as
+        vals[op.output.name] = execute([vals[tensor.name] for tensor in op.inputs], None, ctx)
+    grad, = torch.autograd.grad(vals["y"].sum(), vals["W"])
+    return vals["y"], grad
+
+
 @pytest.mark.parametrize("keep", [False, True])
 def test_the_value_operand_cannot_lose_a_position_and_pair_its_feature_instead(keep):
     from tensor_engine.defn import blocks
@@ -715,15 +725,10 @@ def test_the_value_operand_cannot_lose_a_position_and_pair_its_feature_instead(k
     a = g.concat([x, g.zero(x)], (j,), "A")
     b = g.concat([g.zero(u), u], (j, r), "B")
     g.loss(g.mix(a, b, j, "y"), MSE)
-    vals = {"W": torch.ones(1, 4, 2, requires_grad=True), "v": torch.ones(1, 4, 2, 4)}
-    ctx = SimpleNamespace(ratios={}, size=lambda d: d.extent, factor=lambda _: 1., dtype=torch.float32)
-    for op in g.ops[1:]:
-        execute = primitives.of(op).defn(op).executes_as
-        vals[op.output.name] = execute([vals[tensor.name] for tensor in op.inputs], None, ctx)
-    grad, = torch.autograd.grad(vals["y"].sum(), vals["W"])
+    output, grad = _executed_mix(g, r)
     expected = torch.zeros_like(grad)
     if not keep:
-        assert vals["y"].tolist() == [[0., 0., 2., 2.]]
+        assert output.tolist() == [[0., 0., 2., 2.]]
         expected[:, 2:] = 1
     assert torch.equal(grad, expected)
     assert (onset(g).nonzero["y"] is None) == ("W" in gradient_free(g)) == keep
@@ -757,6 +762,10 @@ def test_no_native_reading_survives_core_removal(monkeypatch):
         assert fallback.grad["W1"] == te.Mono()
         assert {core.UNAVAILABLE, blocks.UNRESOLVED} <= set(fallback.stated)
         assert blocks.MOMENTS not in fallback.stated
+        assert set(d.stated) - {blocks.MOMENTS} <= set(fallback.stated)
+        assert set(d.param_stated["W1"]) - {blocks.MOMENTS} <= set(fallback.param_stated["W1"])
+        assert CONTRACTED_CONCAT_AXIS in fallback.param_stated["W1"]
+        assert not any(row.name == "concat block restriction" for row in fallback.decided)
         for cold in (False, True):
             if cold:
                 d.orders_memo.clear()
@@ -812,3 +821,61 @@ def test_reader_bias_is_not_shared_with_the_partitions_support_cache(monkeypatch
         actual = interpret(prim.defn(op), op, inputs, None, ctx)
         assert torch.all(actual == value)
         assert blocks.disjoint(plans[op], lambda t: t in a.producer.inputs) == (value == 0)
+
+
+def test_an_inserted_key_needs_a_matching_query_slot():
+    from tensor_engine.defn import blocks
+    from tensor_engine.onset import gradient_free
+    g = te.Graph()
+    p, j, r = [g.dim(name, base_size=k) for name, k in zip("pjr", (2, 4, 3))]
+    x = g.linear(g.input("src", p, encoding="dense"), p, "W")
+    v = g.input("v", (p, r), encoding="dense")
+    u = g.position_reduce(x, "avg", keepdim=False)
+    a = g.concat([u, g.zero(u)], (j,), "A")
+    b = g.concat([g.zero(v), v], (j, r), "B")
+    g.loss(g.mix(a, b, j, "y", keys=te.Mono()), MSE)
+    _, grad = _executed_mix(g, r)
+    assert torch.all(grad == 1.5)
+    assert onset(g).nonzero["y"] == 0 and not gradient_free(g)
+    rule = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W"]
+    assert rule.lr == te.Mono() and blocks.UNRESOLVED in rule.assumes
+
+
+def test_a_solved_adjoint_loses_exclusivity_when_its_loss_boundary_changes():
+    from tensor_engine.defn import blocks
+    from tensor_engine.readings import step_one_orders
+    g, _ = _mix()
+    d = te.derive_for(g, te.ADAM, Assumptions(gradient_scale="init"))
+
+    def check(expected):
+        reading = init_reading(d)
+        assert reading.grad["W1"] == expected
+        for read in (orders, step_one_orders):
+            assert read(d, te.ADAM).grad[0]["W1"] == expected
+        return reading
+
+    with rule_memo.scope():
+        assert blocks.MOMENTS in check(te.Mono.of(width=-1)).stated
+        d.graph.loss(d.graph.tensors["mix_0"], MSE)
+        current = check(te.Mono())
+        assert blocks.UNRESOLVED in current.param_stated["W1"]
+        assert not any(r.name == "concat block restriction" and "mix_0" in r.reason for r in current.decided)
+        d.orders_memo.clear()
+        check(te.Mono())
+
+
+def test_overlapping_concat_prefixes_visit_each_leading_map_once():
+    from tensor_engine.defn import blocks
+    from tensor_engine.primitives import concat
+    from unittest.mock import patch
+    g = te.Graph()
+    p, j = g.dim("p", base_size=2), g.dim("j", base_size=4)
+    x = g.input("x", p, encoding="dense")
+    xs = [x]
+    for i in range(8):
+        xs.append(g.scale(xs[-1], te.Mono(), f"map{i}"))
+    for i, part in enumerate(reversed(xs[1:])):
+        g.concat([part, xs[-1]], (j,), f"join{i}")
+    with patch.object(concat, "term_for", wraps=concat.term_for) as visit:
+        assert not blocks.peers(g)
+        assert [c.args[1] for c in visit.call_args_list] == [part.producer for part in reversed(xs[1:])]

@@ -1187,9 +1187,9 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
     # Neither whole operand has to vanish for a labelled contraction to vanish.
     tensors, parameters = blocks.region(derivation.graph)
     masks = onset(derivation.graph, zero, strict=False) if tensors else None
-    block_reading = blocks.has_candidates(derivation.graph)
-    same_core = core.available() or core.UNAVAILABLE in derivation.stated
-    if not zero and a == derivation.assumptions and (same_core or not block_reading):
+    block_reading = derivation.block_boundary is not None or blocks.has_candidates(derivation.graph)
+    unchanged = not block_reading or derivation.block_boundary == blocks.boundary(derivation.graph)
+    if not zero and a == derivation.assumptions and unchanged:
         if masks is None or all(masks.nonzero[t] == 0 and masks.grad.get(t) == 1 for t in tensors):
             return derivation
     at, axes = _zeroed(derivation, derivation.scales, zero)
@@ -1202,14 +1202,20 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
         if block_reading:
             # evaluate_resolved is an internal, unqualified sweep. Publish this phase's
             # readings without discarding the requirements of the scales being reread.
-            from .solve import _export_premises
-            if same_core:
-                e.stated = tuple(dict.fromkeys(derivation.stated + e.stated))
-                e.param_stated = dict(derivation.param_stated)
-                e.op_stated = dict(derivation.op_stated)
+            from .solve import _export_premises, _state_upstream_premises
+
+            def retained(premises):
+                return premises if unchanged else tuple(s for s in premises if s != blocks.MOMENTS)
+
+            e.stated = tuple(dict.fromkeys(retained(derivation.stated) + e.stated))
+            e.param_stated = {p: retained(ps) for p, ps in derivation.param_stated.items()}
+            e.op_stated = {t: retained(ps) for t, ps in derivation.op_stated.items()}
+            if unchanged:
                 e.decided = tuple(dict.fromkeys(derivation.decided + e.decided))
             else:
-                e.stated += (core.UNAVAILABLE,)
+                if not core.available():
+                    e.stated += (core.UNAVAILABLE,)
+                _state_upstream_premises(e, None, uses=blocks.unresolved(e.graph))
             _export_premises(e, derivation.gradient_sized, zero=provenance.zero_set(derivation))
 
     def read(t, v):
@@ -1235,6 +1241,11 @@ def _zeroed(derivation, now: dict, zero: Collection[str]) -> tuple[dict, set[str
              for p, s in now.items()}, set(zetas.values()))
 
 
+def reading_key(derivation):
+    from .defn import blocks
+    return blocks.boundary(derivation.graph) if derivation.block_boundary is not None else core.available()
+
+
 def orders(derivation, optimizer, damping: bool = True, reading=None, peak: dict[str, Scale] | None = None) -> Orders:
     """Stepwise orders through the fixed point; ``damping`` damps each step below its eps size (`_eps_at`); ``peak``:
     the gradient each gradient-linear step is sized at (default `Optimizer.step_gradient`'s, under
@@ -1247,7 +1258,8 @@ def orders(derivation, optimizer, damping: bool = True, reading=None, peak: dict
     orders whose fixed point the training-scale reading sets are `Orders.trained_alignment` (`TRAINED_ALIGNMENT`);
     memoised on the derivation (`Derivation.orders_memo`)."""
     read = (derivation.graph, derivation.assumptions, derivation.params, derivation.scales, derivation.forward,
-            derivation.evaluated_factors, optimizer, reading, core.available())
+            derivation.evaluated_factors, optimizer, reading)
+    boundary = reading_key(derivation)
     if peak is None:
         linear = {p: r for p, r in derivation.params.items()
                   if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry)}
@@ -1255,11 +1267,11 @@ def orders(derivation, optimizer, damping: bool = True, reading=None, peak: dict
                 if derivation.assumptions.gradient_scale is not GradientScale.TRAINING
                 or all(r.grad_peak is not None for r in linear.values()) else peak_gradients(derivation, optimizer))
     sized = tuple(sorted(peak.items()))
-    key, memo = (*map(id, read), damping, _eps_key(derivation, optimizer, damping), sized), derivation.orders_memo
+    key, memo = (*map(id, read), boundary, damping, _eps_key(derivation, optimizer, damping), sized), derivation.orders_memo
     if key not in memo:
         free = None
         if damping:     # the undamped recurrence, as memoised if read already (not memoised here)
-            free_key = (*map(id, read), False, _eps_key(derivation, optimizer, False), sized)
+            free_key = (*map(id, read), boundary, False, _eps_key(derivation, optimizer, False), sized)
             try:
                 free = (memo[free_key][1] if free_key in memo
                         else _scoped(derivation, optimizer, False, reading, peak))
@@ -1319,9 +1331,9 @@ def _scoped(derivation, optimizer, damping: bool, reading, peak: dict[str, Scale
 def _orders(derivation, optimizer, damping: bool, reading, peak: dict[str, Scale]) -> Orders:
     # both recurrences start from one reading and steady state (`rule_memo.once`: the second replays its logs)
     read = (derivation.graph, rule_memo.token(derivation.assumptions), derivation.scales, derivation.forward,
-            derivation.evaluated_factors, reading, optimizer, core.available())
+            derivation.evaluated_factors, reading, optimizer)
     def start():
-        return rule_memo.once(("orders start", *map(id, read)), read, lambda: _start(derivation, reading))
+        return rule_memo.once(("orders start", *map(id, read), reading_key(derivation)), read, lambda: _start(derivation, reading))
     out = _recurrence(derivation, optimizer, damping, start, peak, aligned=True)
 
     def unraised():     # may run after `_scoped` exits: reopen its scopes

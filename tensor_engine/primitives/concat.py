@@ -8,7 +8,7 @@ from typing import Literal, get_args
 import numpy as np
 
 from ..defn import movement, term
-from ..defn.memo import term_for
+from ..defn.memo import table, term_for
 from .. import provenance, rulelang
 from ..assumptions import (INPUT_PROPORTIONAL_UPDATE, REPRESENTATIVE_SELECTION, GradientScale,
                            Stated)
@@ -84,7 +84,8 @@ def _exact_lead(x, n):
 def _lead_source(t):
     """Trace a trailing-feature map to the tensor supplying its leading axes."""
     from . import of
-    while (op := t.producer) is not None and len(op.inputs) == 1:
+    known, path = table(_lead_source), []
+    while t not in known and (op := t.producer) is not None and len(op.inputs) == 1:
         defn = term_for(of(op), op)
         if defn is None:
             break
@@ -98,8 +99,12 @@ def _lead_source(t):
             break
         if any(isinstance(n, term.Move) and isinstance(n.ix, term.Cat) for n in nodes):
             break
+        path.append(t)
         t = op.inputs[0]
-    return t
+    source = known.setdefault(t, t)
+    for part in path:
+        known[part] = source
+    return source
 
 
 def _broadcast(inputs, lead, args):

@@ -167,11 +167,12 @@ theorem paired_sound {a b target peer like} {p : Scalar.Program} (ok : paired a 
     (run : Executes ⟨b.axis,((cuts b.cuts).map build).sum,p.labels,size⟩ src fixed u target peer like p.nodes)
     (scaled : Executes ⟨b.axis,((cuts b.cuts).map build).sum,p.labels,size⟩
       (scaleAt b.axis c src) fixed v target peer like p.nodes) :
-    a.axis = b.axis ∧ a.output = a.input ∧ b.output = b.input ∧ cuts a.cuts = cuts b.cuts ∧
+    a.axis = b.axis ∧ a.output = a.input ∧ b.output = b.input ∧ a.rows = b.rows ∧
+    cuts a.cuts = cuts b.cuts ∧
     v (p.nodes.length-1) = scaleAt b.axis c (u (p.nodes.length-1)) := by
   simp only [paired, Bool.and_eq_true, beq_iff_eq] at ok
-  obtain ⟨⟨⟨⟨ha,hb⟩,axis⟩,sizes⟩,last⟩ := ok
-  refine ⟨axis,ha,hb,congrArg cuts sizes,?_⟩
+  obtain ⟨⟨⟨⟨⟨ha,hb⟩,rows⟩,axis⟩,sizes⟩,last⟩ := ok
+  refine ⟨axis,ha,hb,rows,congrArg cuts sizes,?_⟩
   obtain ⟨size',h⟩ := weights_sound run scaled
   rw [Array.back?_eq_getElem?,size'] at last
   specialize h (p.nodes.length-1)
