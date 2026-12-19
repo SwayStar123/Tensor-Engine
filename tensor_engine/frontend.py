@@ -1696,6 +1696,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     builder.result.unscaled = tuple(Unscaled(name, builder.node_tensors(readers), law)
                                     for name, readers, law in builder.unscaled)
     _check_families_consumed(models, builder.attached)
+    _check_batch_unsplit(builder.g)
     builder.result.forward = TracedForward(tuple(forward), traced_links, probes, example, use_export)
     builder.g.stated.extend(traced_power_law(a, v) for a, v in axes.items() if v[2] != v[1])
     builder.g.stated.extend(structural_depth(a, deeper[a][1] if check and a in deeper else None)
@@ -1832,6 +1833,15 @@ def _check_families_consumed(models: list[nn.Module], attached: set[str]) -> Non
     if declared - buffers or declared - attached:
         raise FrontendError(f"tensor_engine_buffer_families keys {sorted(declared - buffers)} are not module buffers "
                             f"and keys {sorted(declared & buffers - attached)} are read by no traced op")
+
+
+def _check_batch_unsplit(graph: Graph) -> None:
+    """No recorded view splits the batch into several axes: the split's extent is not recorded, so it neither replays
+    nor derives (a more specific refusal on the way, e.g. a fixed score table, is raised first)."""
+    for op in graph.ops:
+        if "physical_shape" in op.attrs and list(op.attrs["physical_shape"]).count("batch") > 1:
+            raise FrontendError(f"{op.output.name}: a view splitting the batch into several axes is not modelled (the "
+                                "split's extent is not recorded)")
 
 
 def _sharing_key(outside: Mapping[str, frozenset[str]], name: str) -> str:
