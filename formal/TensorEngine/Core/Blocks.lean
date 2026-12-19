@@ -19,8 +19,13 @@ structure Join where
 /-- The selected Cat label in each argument's own (label, extent) layout. -/
 def Join.cuts (j : Join) := j.placements.map fun (axis, layout) => layout.lookup axis
 
+/-- A Cat pullback is restriction, not a sum over broadcast copies,
+    only when all other labelled extents agree (including positions). -/
+def Join.frames (j : Join) := j.placements.map fun (axis, layout) => layout.filter (fun (entry : Nat × Nat) => entry.1 != axis)
+
 def Join.direct (j : Join) : Bool :=
-  (!j.sizes.isEmpty && j.slots == List.range j.sizes.length) && j.cuts == j.sizes.map some
+  (!j.sizes.isEmpty && j.slots == List.range j.sizes.length) && j.cuts == j.sizes.map some &&
+  j.frames == List.replicate j.sizes.length (j.frames.headD [])
 
 inductive Weight
   | unknown | fixed | linear
@@ -61,10 +66,8 @@ def step (st : Array Weight) (op : Kernel) : Weight :=
 def weights (f : Nat → Node → Kernel) (ns : List Node) :=
   ns.foldl (fun st n => st.push (step st (f st.size n))) #[]
 
-/-- All occurrences (including loss seeds) count. A second reader need
-    not preserve this partition and its gain cannot be inferred here. -/
-def paired (a b : Join) (uses target peer : Nat) (like : Array Nat) (p : Program) : Bool :=
-  uses == 1 && a.direct && b.direct && a.axis == b.axis && a.sizes == b.sizes &&
+def paired (a b : Join) (target peer : Nat) (like : Array Nat) (p : Program) : Bool :=
+  a.direct && b.direct && a.axis == b.axis && a.sizes == b.sizes &&
   (weights (kernel target peer b.axis like p.labels) p.nodes).back? == some .linear
 
 open Protocol
@@ -74,10 +77,17 @@ def placement : Parser (Nat × List (Nat × Nat)) := do
 
 def readJoin : Parser Join := do return ⟨← nat, ← ids, ← ids, ← repeatP placement (← nat)⟩
 
+/-- Count all uses including seeds along a path. Multiple uses bar
+    interpreting the total adjoint, never a forward support analysis. -/
+def single (uses : Nat) := uses == 1
+
 def run : Parser String := do
-  let ok := paired (← readJoin) (← readJoin) (← nat) (← nat) (← nat) (← ids).toArray (← ScalarApi.program)
+  let a ← readJoin
+  let b ← readJoin
+  let one := single (← nat)
+  let ok := paired a b (← nat) (← nat) (← ids).toArray (← ScalarApi.program)
   if !(← get).isEmpty then throw "trailing input"
-  return toString ok
+  return if ok then (if one then "both" else "forward") else "unknown"
 
 /-- Compare a block with its size-weighted whole on *all* scaling rays.
     The gain of the normalized adjoint is common only under the block law. -/
@@ -129,6 +139,58 @@ def disjoint (axis : Nat) (mask : Mask) (p : Program) : Bool :=
 
 def forward : Parser String := do
   let ok := disjoint (← nat) (← repeatP (Prod.mk <$> flag <*> flag) (← nat)) (← ScalarApi.program)
+  if !(← get).isEmpty then throw "trailing input"
+  return toString ok
+
+/-- Finite changes. At each coordinate the left stays zero, the right
+    stays zero, or both stay fixed. A one-sided value keeps that side's
+    property up to the product that consumes its label. -/
+structure Motion where
+  left : Bool
+  right : Bool
+  fixed : Bool
+
+def Motion.ok (m : Motion) := m.left || m.right || m.fixed
+
+def moving (keep : Bool) : Need → Need → Need
+  | .any, _ | _, .any => .any
+  | .left, .right | .right, .left | .zero, .zero => .zero
+  | .zero, b | b, _ => if keep then b else .any
+
+inductive Change
+  | fixed | input (right : Bool) | times (i j : Nat) | other
+
+def change (n : Node) : Change :=
+  match n.op, n.args with
+  | .const _, [] | .leaf _ true, [] => .fixed
+  | _, _ => match factor n with
+    | .input b => .input b
+    | .times i j => .times i j
+    | .other => .other
+
+def propagate (st : Array Need) (keep : Bool) : Change → Need
+  | .fixed => .zero
+  | .input b => if keep then (if b then .right else .left) else .any
+  | .times i j => moving keep (st[i]?.getD .any) (st[j]?.getD .any)
+  | .other => .any
+
+def motions (axis : Nat) (ls : Array (List Nat)) (ns : List Node) :=
+  ns.foldl (fun st n => st.push (propagate st ((ls[st.size]?.getD []).contains axis) (change n))) #[]
+
+def still (axis : Nat) (ms : List Motion) (p : Program) :=
+  ms.all Motion.ok && (motions axis p.labels p.nodes).back? == some .zero
+
+def motion : Parser Motion := do
+  let a ← flag
+  let b ← flag
+  let da ← flag
+  let x ← flag
+  let y ← flag
+  let db ← flag
+  return ⟨a && b, x && y, !da && !db⟩
+
+def changes : Parser String := do
+  let ok := still (← nat) (← repeatP motion (← nat)) (← ScalarApi.program)
   if !(← get).isEmpty then throw "trailing input"
   return toString ok
 

@@ -187,7 +187,7 @@ def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
     readers = blocks.readers(graph)
 
     def rule(op, values):
-        if op in readers and blocks.disjoint(op, readers[op], lambda t: values[t.name] == ZERO_VALUE):
+        if op in readers and blocks.disjoint(readers[op], lambda t: values[t.name] == ZERO_VALUE):
             return ZERO_VALUE
         pz = pzero[op.param.name] if op.param else None
         xs = [values[t.name] for t in op.inputs]
@@ -242,7 +242,7 @@ def _blocks(graph: Graph, pzero: dict[str, bool], every_step: bool = False) -> C
                 zero[out] = of(op).forward_zero(op, [zero[t.name] for t in op.inputs],
                                                 pzero[op.param.name] if op.param else None)
                 if op in readers:
-                    zero[out] |= adjoints.disjoint(op, readers[op], lambda t: zero[t.name])
+                    zero[out] |= adjoints.disjoint(readers[op], lambda t: zero[t.name])
                 copies[out] = (frozenset(range(len(op.output.dims))) if zero[out] else
                                of(op).copy_flow(op, [copies[t.name] for t in op.inputs],
                                                 op.param is None if every_step else
@@ -796,7 +796,12 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True, stepping:
 def _step_changes(graph: Graph, pz0: dict[str, bool], z0: dict[str, bool], z1: dict[str, bool],
                   steps: Collection[str]) -> dict[str, bool]:
     """First motion on the finite trajectory assumed by ZERO_PRODUCTS, including survival of eps."""
+    from .defn import blocks
+    readers = blocks.readers(graph)
+
     def rule(op, d):
+        if op in readers and blocks.still(readers[op], d, z0, z1):
+            return False
         p = op.param.name if op.param else None
         return of(op).changes(op, [d[t.name] for t in op.inputs], [z0[t.name] for t in op.inputs],
                               [z1[t.name] for t in op.inputs], p in steps, pz0[p] if p else None)
@@ -1155,6 +1160,7 @@ def init_forward(derivation) -> dict[str, Scale | None]:
     return {t: None if exact[t] else v for t, v in forward.items()}
 
 
+@structural.scope()
 def init_reading(derivation, gradient_scale=GradientScale.INIT):
     """``derivation``'s forward, gradient and parameter-gradient rows under ``gradient_scale`` with each
     `zero_init_params` one exactly zero (`_zeroed`), each the limit zeta -> infinity (`_vanishing`; None where it
@@ -1163,7 +1169,10 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
     `NoLimit` where a row has none."""
     zero = zero_init_params(derivation)
     a = replace(derivation.assumptions, gradient_scale=gradient_scale)
-    if not zero and a == derivation.assumptions:
+    from .defn import blocks
+    # Neither whole operand has to vanish for a labelled contraction to vanish.
+    masks = onset(derivation.graph, zero, strict=False) if blocks.readers(derivation.graph) else None
+    if not zero and masks is None and a == derivation.assumptions:
         return derivation
     at, axes = _zeroed(derivation, derivation.scales, zero)
 
@@ -1172,10 +1181,18 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
 
     with provenance.scoped(provenance.zero_set(derivation)):
         e = evaluate_resolved(derivation.graph, at, a, derivation.evaluated_factors, limit=limit)
-    return replace(e, forward={t: limit(v) for t, v in e.forward.items()},
-                   grad={t: limit(v) for t, v in e.grad.items()},
-                   tensor_layers={t: tuple(map(limit, found)) for t, found in e.tensor_layers.items()},
-                   params={p: replace(r, grad=limit(r.grad), layer_grads=tuple(map(limit, r.layer_grads)))
+    def read(t, v):
+        return None if masks and masks.grad.get(t) != 1 else limit(v)
+
+    def gradient(p, v):
+        return None if masks and e.params[p].param.trainable and masks.update.get(p) != 1 else limit(v)
+
+    return replace(e, forward={t: None if masks and masks.nonzero[t] != 0 else limit(v)
+                               for t, v in e.forward.items()},
+                   grad={t: read(t, v) for t, v in e.grad.items()},
+                   tensor_layers={t: tuple(read(t, v) for v in found) for t, found in e.tensor_layers.items()},
+                   params={p: replace(r, grad=gradient(p, r.grad),
+                                      layer_grads=tuple(gradient(p, v) for v in r.layer_grads))
                            for p, r in e.params.items()})
 
 

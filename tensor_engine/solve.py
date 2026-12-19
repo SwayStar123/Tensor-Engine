@@ -2053,6 +2053,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
         ctx.deviations.update({(t, flow.axis): trained[t] for t in copies.inputs(graph, flow)})
         ctx.deviation_parts.update({(t, flow.axis): (fwd[t], None) for t in copies.inputs(graph, flow)})
 
+    block_readers = adjoint_blocks.readers(graph)
     for op in graph.ops:
         out = op.output
         name = op.param.name if op.param else None
@@ -2086,6 +2087,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                                       for t in affine_terms])
             init_zero[out] = primitives.of(op).forward_zero(
                 op, [init_zero[t] for t in op.inputs], name in zero if name is not None else None)
+            if op in block_readers:
+                init_zero[out] |= adjoint_blocks.disjoint(block_readers[op], init_zero.__getitem__)
             forward_terms_of[out] = forward_terms
             if out in imposed_ancestors:
                 forward_alternatives[out] = typed(_forward_paths(op, forward_terms, forward_alternatives), upper,
@@ -3034,6 +3037,7 @@ def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized, d
     return found
 
 
+@structural.scope()
 def forward_premises(d: Derivation, name: str) -> tuple[Stated, ...]:
     """What tensor ``name``'s init order rests on: the premises under its forward row and the rows it rests on, those on
     its cone's rows (`_row_premises`: a positivity reading sits on its op's gradient rows) and the init law's

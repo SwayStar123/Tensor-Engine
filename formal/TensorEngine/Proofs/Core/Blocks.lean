@@ -153,22 +153,26 @@ private theorem weights_sound {s : Layout} {src fixed u v t p like ns} {c : Nat 
 
 /-- The actual adjoint commutes with arbitrary coordinate multipliers,
     including masks of any block. No equality of distributions is asserted. -/
-theorem paired_sound {a b uses target peer like} {p : Scalar.Program} (ok : paired a b uses target peer like p)
+theorem paired_sound {a b target peer like} {p : Scalar.Program} (ok : paired a b target peer like p)
     (build : Nat → Nat) (size : Nat → Nat → Nat) {c : Nat → ℝ} {src fixed u v}
     (run : Executes ⟨b.axis,(b.sizes.map build).sum,p.labels,size⟩ src fixed u target peer like p.nodes)
     (scaled : Executes ⟨b.axis,(b.sizes.map build).sum,p.labels,size⟩
       (scaleAt b.axis c src) fixed v target peer like p.nodes) :
-    uses = 1 ∧ a.axis = b.axis ∧ a.slots = List.range a.sizes.length ∧ b.slots = List.range b.sizes.length ∧
+    a.axis = b.axis ∧ a.slots = List.range a.sizes.length ∧ b.slots = List.range b.sizes.length ∧
     a.cuts = a.sizes.map some ∧ b.cuts = b.sizes.map some ∧
+    a.frames = List.replicate a.sizes.length (a.frames.headD []) ∧
+    b.frames = List.replicate b.sizes.length (b.frames.headD []) ∧
     a.sizes = b.sizes ∧ v (p.nodes.length-1) = scaleAt b.axis c (u (p.nodes.length-1)) := by
   simp only [paired, Join.direct, Bool.and_eq_true, beq_iff_eq] at ok
-  obtain ⟨⟨⟨⟨⟨hu,⟨_,ha⟩,ca⟩,⟨_,hb⟩,cb⟩,axis⟩,sizes⟩,last⟩ := ok
-  refine ⟨hu,axis,ha,hb,ca,cb,sizes,?_⟩
+  obtain ⟨⟨⟨⟨⟨⟨⟨_,ha⟩,ca⟩,fa⟩,⟨⟨_,hb⟩,cb⟩,fb⟩,axis⟩,sizes⟩,last⟩ := ok
+  refine ⟨axis,ha,hb,ca,cb,fa,fb,sizes,?_⟩
   obtain ⟨size',h⟩ := weights_sound run scaled
   rw [Array.back?_eq_getElem?,size'] at last
   specialize h (p.nodes.length-1)
   rw [last] at h
   exact h
+
+theorem single_sound {uses} (h : single uses) : uses = 1 := beq_iff_eq.mp h
 
 open Scale
 
@@ -305,5 +309,130 @@ theorem disjoint_sound {axis mask} {p : Scalar.Program} (ok : disjoint axis mask
   specialize h (p.nodes.length-1)
   rw [last] at h
   exact fun q => h q trivial
+
+/-- For changes .zero means zero difference. A left or right factor
+    also vanishes at both endpoints wherever that side stays zero. -/
+def Stable (m : Motion) (x y : ℝ) : Need → Prop
+  | .any => True
+  | .zero => x = y
+  | .left => (m.left → x = 0 ∧ y = 0) ∧ (m.fixed → x = y)
+  | .right => (m.right → x = 0 ∧ y = 0) ∧ (m.fixed → x = y)
+
+private theorem times_stable {m n : Motion} {keep : Bool} (same : keep → m = n)
+    (ok : n.ok) {a b : Need} {x y u v : ℝ} (h : Stable n x y a) (k : Stable n u v b) :
+    Stable m (x*u) (y*v) (moving keep a b) := by
+  simp only [Motion.ok, Bool.or_eq_true] at ok
+  cases keep
+  · cases a <;> cases b <;> simp [Stable, moving] at h k ⊢ <;> grind
+  · rw [same rfl]
+    cases a <;> cases b <;> simp [Stable, moving] at h k ⊢ <;> grind
+
+private theorem stable_box {s : Layout} {ls : List Nat} {f g : Tensor} {q : Coord} {span n m}
+    (h : ∀ x : Coord, (s.axis ∉ ls → q s.axis = x s.axis) → Stable m (f x) (g x) n) :
+    Stable m (box span f ls q) (box span g ls q) n := by
+  have eq (e : ∀ x : Coord, (s.axis ∉ ls → q s.axis = x s.axis) → f x = g x) :
+      box span f ls q = box span g ls q := by
+    clear h
+    induction ls generalizing q with
+    | nil => exact e q (fun _ => rfl)
+    | cons l ls ih =>
+      rw [box, box]
+      congr 1
+      apply List.map_congr_left
+      intro i _
+      apply ih
+      intro x hx
+      apply e x
+      simp only [List.mem_cons, not_or]
+      intro a
+      simpa [Function.update_of_ne a.1] using hx a.2
+  cases n with
+  | any => trivial
+  | zero => exact eq h
+  | left | right =>
+    constructor
+    · intro a
+      exact ⟨zero_box (s := s) (fun x hx => ((h x hx).1 a).1),
+             zero_box (s := s) (fun x hx => ((h x hx).1 a).2)⟩
+    · intro a
+      exact eq fun x hx => (h x hx).2 a
+
+def Endpoints (s : Layout) (m : Nat → Motion) (u v : Nat → Tensor) (k : Nat) : Change → Prop
+  | .fixed => u k = v k
+  | .input b => ∀ x : Coord, Stable (m (x s.axis)) (u k x) (v k x) (if b then .right else .left)
+  | .times i j => u k = product s k i j (u i) (u j) ∧ v k = product s k i j (v i) (v j)
+  | .other => True
+
+private theorem propagate_sound {s : Layout} {m : Nat → Motion} {u v : Nat → Tensor} {st : Array Need} {op}
+    (ok : ∀ i, (m i).ok)
+    (ih : ∀ i (x : Coord), Stable (m (x s.axis)) (u i x) (v i x) (st[i]?.getD .any))
+    (h : Endpoints s m u v st.size op) (q : Coord) :
+    Stable (m (q s.axis)) (u st.size q) (v st.size q)
+      (propagate st ((s.labels[st.size]?.getD []).contains s.axis) op) := by
+  cases op with
+  | other => trivial
+  | fixed => exact congrFun h q
+  | input b =>
+    simp only [propagate]
+    split
+    · exact h q
+    trivial
+  | times i j =>
+    simp only [Endpoints] at h
+    rw [h.1,h.2]
+    apply stable_box (s := s)
+    intro x hx
+    have same : (s.labels[st.size]?.getD []).contains s.axis → m (q s.axis) = m (x s.axis) := by
+      intro mem
+      apply congrArg m
+      apply hx
+      have hm := List.contains_iff_mem.mp mem
+      simp [Layout.over, hm, Layout.dim, Layout.span]
+    have a := ih i (s.arg st.size i j x)
+    have b := ih j (s.arg st.size j i x)
+    rw [arg_axis] at a b
+    exact times_stable same (ok _) a b
+
+private theorem motions_sound {s : Layout} {m : Nat → Motion} {u v : Nat → Tensor} {ns}
+    (ok : ∀ i, (m i).ok)
+    (run : ∀ pre n tail, ns = pre ++ n :: tail → Endpoints s m u v pre.length (change n)) :
+    let w := motions s.axis s.labels ns
+    w.size = ns.length ∧ ∀ i (x : Coord), Stable (m (x s.axis)) (u i x) (v i x) (w[i]?.getD .any) := by
+  induction ns using List.reverseRecOn with
+  | nil => exact ⟨rfl,fun _ _ => by simp [motions,Stable]⟩
+  | append_singleton pre n ih =>
+    obtain ⟨size,prev⟩ := ih (fun l a r eq => run l a (r ++ [n]) (by simp [eq]))
+    let w := motions s.axis s.labels pre
+    have eq : motions s.axis s.labels (pre ++ [n]) = w.push
+        (propagate w ((s.labels[w.size]?.getD []).contains s.axis) (change n)) := by
+      simp [w,motions,List.foldl_append]
+    dsimp only
+    rw [eq]
+    refine ⟨by simp [w, size],fun i => ?_⟩
+    rw [Array.getElem?_push]
+    split
+    · rename_i e
+      subst i
+      exact propagate_sound ok prev (by dsimp only [w]; rw [size]; exact run pre n [] rfl)
+    exact prev i
+
+theorem still_sound {axis ms} {p : Scalar.Program} (ok : still axis ms p)
+    (total : Nat) (size : Nat → Nat → Nat) (block : Nat → Nat) (u v : Nat → Tensor)
+    (run : ∀ pre n tail, p.nodes = pre ++ n :: tail →
+      Endpoints ⟨axis,total,p.labels,size⟩ (fun i => ms[block i]?.getD ⟨true,true,true⟩)
+        u v pre.length (change n)) :
+    u (p.nodes.length-1) = v (p.nodes.length-1) := by
+  simp only [still, Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at ok
+  have valid : ∀ i, (ms[block i]?.getD ⟨true,true,true⟩).ok := by
+    intro i
+    cases e : ms[block i]? with
+    | none => rfl
+    | some a => exact ok.1 a (List.mem_of_getElem? e)
+  obtain ⟨size',h⟩ := motions_sound valid run
+  have last := ok.2
+  rw [Array.back?_eq_getElem?,size'] at last
+  specialize h (p.nodes.length-1)
+  rw [last] at h
+  exact funext h
 
 end TensorEngine.Core.Blocks

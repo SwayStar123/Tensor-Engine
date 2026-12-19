@@ -15,7 +15,8 @@ from tensor_engine.defn import blocks, term as t
 from tensor_engine.errors import DerivationError
 from tensor_engine.defn.run import interpret
 from tensor_engine.objectives import MSE
-from tensor_engine.onset import _live_gradients, _values, init_reading, onset, orders
+from tensor_engine.onset import (_blocks, _live_gradients, _values, changed_alone, init_forward, init_reading,
+                                 onset, orders)
 
 
 class Pair(nn.Module):
@@ -263,9 +264,14 @@ def test_evaluate_reuses_the_plan_through_premise_export(monkeypatch):
     checked = solve.evaluate(g, d.scales, d.assumptions)
     assert checked.grad == d.grad and blocks.MOMENTS in checked.stated
     assert visits == Counter(op.output.name for op in g.ops)
+    from tensor_engine import certificate
+    for run in (lambda: certificate._premise_lines(d), lambda: solve.forward_premises(d, "mix")):
+        visits.clear()
+        run()
+        assert visits == Counter(op.output.name for op in d.graph.ops)
 
 
-def test_complementary_zeros_delay_the_head_or_leave_an_exact_saddle():
+def test_complementary_zeros_delay_the_head_or_leave_an_exact_saddle(monkeypatch):
     g = te.Graph()
     x = g.input("x", g.dim("in", base_size=3), encoding="dense")
     part, joint = g.dim("p", base_size=2), g.dim("j", base_size=4)
@@ -282,6 +288,20 @@ def test_complementary_zeros_delay_the_head_or_leave_an_exact_saddle():
     assert start.update == {"W0": 1, "W1": 2, "V0": 2, "V1": 1, "head": 2}
     stuck = onset(g, zero=("head",), strict=False)
     assert stuck.nonzero["response"] is None and set(stuck.never) == set(g.params)
+    assert "response" not in changed_alone(g, "W1")
+    d = te.derive_for(g, te.ADAM)
+    reading = init_reading(d)
+    assert init_forward(d)["response"] is reading.forward["response"] is None
+    assert reading.params["head"].grad is orders(d, te.ADAM).grad[0]["head"] is None
+    for name in ("W", "V"):
+        g.loss(g.tensors[name], MSE)
+    assert onset(g).update["head"] == 2
+    zero = {name: p.zero_init for name, p in g.params.items()}
+    monkeypatch.setattr(core, "_LIB", None)
+    with rule_memo.scope(fresh=True):
+        assert _values(g, zero)["response"] is None
+        with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+            _blocks(g, zero)
 
 
 def test_a_reordered_cat_uses_its_own_cuts_not_the_output_slot():
@@ -291,6 +311,8 @@ def test_a_reordered_cat_uses_its_own_cuts_not_the_output_slot():
 
     def side(name, label, parts):
         xs = [g.input(f"{name}{i}", (label.dim, p.dim), encoding="dense") for i, p in enumerate(parts)]
+        for x in xs:
+            x.layout = ("batch", 1, *x.dims)
         args = [t.Input((t.B, t.P, label, p), i) for i, p in enumerate(parts)]
         out = g.input(name, (joined.dim, label.dim), encoding="dense")
         return SimpleNamespace(inputs=xs, output=out), t.move((t.B, t.P, joined, label), t.Cat(joined, parts), *args)
@@ -300,7 +322,7 @@ def test_a_reordered_cat_uses_its_own_cuts_not_the_output_slot():
     a, b = [t.Input((t.B, t.P, joined, label), i) for i, label in enumerate((left, right))]
     product = t.ein((t.B, t.P, left, right), a, b)
     d = t.Defn(product)
-    assert not blocks._paired(reader, d, 0, joins, 1)
+    assert blocks._pair(reader, d, 0, joins, 1) == "unknown"
     xs = [torch.ones(1, 1, 3, n, requires_grad=True) for n in (2, 4, 4, 2)]
     xs[-1] = torch.zeros_like(xs[-1])
     terms = [interpret(t.Defn(out), None, values, None, None)
@@ -311,7 +333,7 @@ def test_a_reordered_cat_uses_its_own_cuts_not_the_output_slot():
     reader.inputs[1] = joins[1][0].output
     # A shared intermediate with the multiplier on the left still restricts exactly.
     out = t.co("mul", t.Fac(), t.co("add", product, product))
-    assert blocks._paired(reader, t.Defn(out), 0, joins, 1)
+    assert blocks._pair(reader, t.Defn(out), 0, joins, 1) == "both"
     ctx = SimpleNamespace(factor=lambda _: 3., dtype=torch.float32)
     inputs = [torch.ones(1, 1, 3, n, requires_grad=True) for n in (2, 4, 2, 4)]
     inputs[-1] = torch.zeros_like(inputs[-1])
@@ -319,3 +341,49 @@ def test_a_reordered_cat_uses_its_own_cuts_not_the_output_slot():
              for (_, node), args in zip(joins, (inputs[:2], inputs[2:]))]
     grads = torch.autograd.grad(interpret(t.Defn(out), reader, terms, None, ctx).sum(), inputs[:2])
     assert torch.all(grads[0] == 18) and torch.all(grads[1] == 0)
+    # A broadcast multiplies the first Cat pullback even when all feature cuts align.
+    joins[0][0].inputs[1].layout = ("batch", 4, left.dim, v.dim)
+    assert blocks._pair(reader, d, 0, joins, 1) == "unknown"
+    xs = [torch.ones(1, n, 3, k, requires_grad=True) for n, k in ((1, 2), (4, 4), (4, 2), (4, 4))]
+    terms = [interpret(t.Defn(node), None, args, None, ctx)
+             for (_, node), args in zip(joins, (xs[:2], xs[2:]))]
+    grads = torch.autograd.grad(interpret(d, reader, terms, None, ctx).sum(), xs[:2])
+    assert torch.all(grads[0] == 12) and torch.all(grads[1] == 3)
+
+
+def test_disjoint_support_also_stays_zero_when_other_losses_move_both_operands():
+    g = te.Graph()
+    p, j = g.dim("p", base_size=2), g.dim("j", base_size=4)
+    left, right = g.dim("left", base_size=3), g.dim("right", base_size=5)
+    x = g.input("x", g.dim("in", base_size=2), encoding="dense")
+    a, b = [g.linear(x, (p, d), n) for d, n in [(left, "a"), (right, "b")]]
+    y = g.mix(g.concat([a, g.zero(a)], (j, left), "A"), g.concat([g.zero(b), b], (j, right), "B"), j, "y")
+    for t0 in (y, a, b):
+        g.loss(t0, MSE)
+    start = onset(g)
+    assert start.nonzero["y"] is start.change["y"] is None
+    assert "y" not in changed_alone(g, "a")
+    assert orders(te.derive_for(g, te.ADAM), te.ADAM).delta[0]["y"] is None
+
+
+@pytest.mark.parametrize("transport", ["identity", "balanced", "unknown"])
+def test_a_uniform_gain_transports_the_partition_and_an_unknown_map_keeps_the_warning(transport):
+    g = te.Graph()
+    p, j, l, r = [g.dim(name, base_size=n) for name, n in zip(("p", "j", "l", "r"), (2, 4, 3, 5))]
+    x = g.input("x", g.dim("x", base_size=3), encoding="dense")
+    a = g.concat([g.linear(x, (p, l), "a"), g.linear(x, (p, l), "b")], (j, l), "A")
+    small = te.Mono.of(width=-1)
+    b = g.concat([g.linear(x, (p, r), "c"), g.scale(g.linear(x, (p, r), "d"), small)], (j, r), "B")
+    if transport == "identity":
+        b = g.scale(b, te.Mono())
+    elif transport == "balanced":
+        a = g.scale(g.scale(a, small), -small)
+    else:
+        b = g.act(b, "sigmoid")
+    g.loss(g.mix(a, b, j, "response"), MSE)
+    rule = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["b"]
+    if transport == "unknown":
+        assert blocks.UNRESOLVED in rule.assumes
+    else:
+        assert onset(g, zero=("d",)).update["b"] == 2
+        assert rule.eps == small and blocks.MOMENTS in rule.assumes

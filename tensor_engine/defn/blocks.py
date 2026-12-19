@@ -7,10 +7,10 @@ from functools import lru_cache
 from .. import core
 from ..assumptions import (INPUT_PROPORTIONAL_UPDATE, REPRESENTATIVE_SELECTION,
                            Decided, Decision, Stated)
-from ..exponents import mono_max, representation
-from . import diff, reads, scalar, term
+from ..exponents import Mono, mono_max, representation
+from . import diff, layout, normalise, reads, scalar, term
 from .evidence import sequence
-from .memo import dependent, term_for
+from .memo import dependent, scope, term_for
 
 
 MOMENTS = Stated(
@@ -43,7 +43,32 @@ def _axis(join, out, leaf):
     return reads.feature_labels(join.output, leaf.labels)[axis]
 
 
-def _wire(join, out, leaf, labels, sizes):
+def _shapes(joins):
+    """Use actual input-axis symbols, not equal position powers, in the layout calculus."""
+    from ..primitives import of
+    from .memo import table
+    known = table(_shapes)
+    pending = [x for op, _ in joins for x in op.inputs]
+    while pending:
+        t = pending.pop()
+        if t in known:
+            continue
+        shape = t.physical_layout
+        op = t.producer
+        if op and (shape is None or any(isinstance(k, Mono) for k in shape)):
+            missing = [x for x in op.inputs if x not in known]
+            if missing:
+                pending.extend([t, *missing])
+                continue
+            d = term_for(of(op), op)
+            if d is not None and all(known[x] is not None for x in op.inputs):
+                shape = layout.output_layout(op, d, [known[x] for x in op.inputs])
+        known[t] = None if shape is None else tuple(
+            ("input", t.name, i) if isinstance(k, Mono) else k for i, k in enumerate(shape))
+    return known
+
+
+def _wire(join, out, leaf, labels, sizes, shapes):
     label = _axis(join, out, leaf)
     if label not in labels or not all(isinstance(a, term.Input) for a in out.args):
         return None
@@ -54,47 +79,57 @@ def _wire(join, out, leaf, labels, sizes):
 
     def placement(a, part):
         x = join.inputs[a.index]
+        extent = shapes[x]
+        if extent is None or len(extent) != len(a.labels):
+            return None
         ls = reads.feature_labels(x, a.labels)
-        layout = sequence(f"{local.setdefault(l, len(local))} {width(d)}" for l, d in zip(ls, x.dims, strict=True))
-        return f"{local.setdefault(part, len(local))} {layout}"
+        bindings = {l: width(d) for l, d in zip(ls, x.dims, strict=True)}
+        for l, n in zip(a.labels, extent, strict=True):
+            if l.sort != term.FEATURE:
+                bindings[l] = sizes.setdefault(("extent", n), len(sizes))
+        frame = sorted((local.setdefault(l, len(local)), size) for l, size in bindings.items())
+        return f"{local.setdefault(part, len(local))} " + sequence(f"{i} {n}" for i, n in frame)
 
     axes = out.ix.axes or (out.ix.out,) * len(out.args)
     if any(part.dim is None for part in axes):
         return None
     slots = sequence(a.index for a in out.args)
     cuts = sequence(width(part.dim) for part in axes)
-    bindings = sequence(placement(a, part) for a, part in zip(out.args, axes, strict=True))
-    return f"{labels[label]} {slots} {cuts} {bindings}"
+    bindings = [placement(a, part) for a, part in zip(out.args, axes, strict=True)]
+    return None if None in bindings else f"{labels[label]} {slots} {cuts} {sequence(bindings)}"
 
 
 @lru_cache(maxsize=4096)
-def _proved(message):
-    return core.ask("blocks " + message) == "true"
+def _reply(message):
+    return core.ask("blocks " + message)
 
 
-def _paired(reader, d, i, joins, uses):
+def _pair(reader, d, i, joins, uses):
     j = 1 - i
     leaves = [n for n in term.walk(d.out) if isinstance(n, term.Input)]
     ports = {n.index: n for n in leaves}
     if len(leaves) != 2 or i not in ports or j not in ports:
-        return False
+        return None
     try:
         adj = diff.adjoint(d).get(i)
         if adj is None:
-            return False
+            return None
         nodes, wire, labels = scalar.program(reader, term.Defn(adj))
         # A Differential sums back to its like operand's shape, not necessarily the einsum result shape.
         shapes = sequence(0 if not isinstance(n, diff.Differential) else
                           n.like.index + 1 if isinstance(n.like, term.Input) else len(reader.inputs) + 1
                           for n in nodes)
         sizes = {}
-        sides = [_wire(join, out, ports[k], labels, sizes) for k, (join, out) in enumerate(joins)]
-        return None not in sides and _proved(f"{sides[i]} {sides[j]} {uses} {i} {j} {shapes} {wire}")
+        extents = _shapes(joins)
+        sides = [_wire(join, out, ports[k], labels, sizes, extents) for k, (join, out) in enumerate(joins)]
+        if None not in sides:
+            return _reply(f"{sides[i]} {sides[j]} {uses} {i} {j} {shapes} {wire}")
     except (NotImplementedError, ValueError, core.CoreError):
-        return False  # no labelled adjoint or no binding through this placement
+        return None  # no labelled adjoint or no binding through this placement
 
 
 @dependent
+@scope()
 def _plans(graph, native, length):
     """Count every read, including a loss on the concat and repeated operands of one instruction."""
     from ..primitives import of
@@ -105,24 +140,37 @@ def _plans(graph, native, length):
         if (out := _join(op)) is not None:
             joins[op.output] = (op, out)
     found, pending, forward = {}, set(), {}
+    extra, unresolved = Counter(), set()
     for reader in graph.ops:
         parts = [joins[t] for t in reader.inputs if t in joins]
-        if len(parts) < 2:
+        if not parts:
             continue
         d = term_for(of(reader), reader)
-        if d is None or isinstance(d.out, term.Move):
-            continue  # a layout does not multiply the joined inputs
-        for i, (op, _) in enumerate(parts):
-            # Charge the two wires to one single-use join, never rescan a shared wide peer for a narrow one.
-            if (native and len(reader.inputs) == 2 and uses[op.output] == 1
-                    and len(op.inputs) == len(parts[1 - i][0].inputs) and _paired(reader, d, i, parts, uses[op.output])):
+        if len(reader.inputs) == 1:
+            x, = reader.inputs
+            if x.dims == reader.output.dims:
+                joins[reader.output] = parts[0]
+                extra[reader.output] = extra[x] + uses[x] - 1
+                if (x in unresolved or not native or d is None or reader.param
+                        or not normalise.multiple(reader, d.out, ())):
+                    unresolved.add(reader.output)
+            continue
+        if len(parts) < 2 or d is None or isinstance(d.out, term.Move):
+            continue
+        for i, (op, out) in enumerate(parts):
+            verdict = None
+            if (native and len(reader.inputs) == 2 and len(op.inputs) == len(parts[1 - i][0].inputs)
+                    and not any(t in unresolved for t in reader.inputs)):
+                x = reader.inputs[i]
+                verdict = _pair(reader, d, i, parts, uses[x] + extra[x])
+            if verdict == "both":
                 found[op] = parts[1 - i][0]
-                if reader not in forward:
-                    nodes, wire, labels = scalar.program(reader, d)
-                    leaf = next(n for n in nodes if isinstance(n, term.Input) and n.index == i)
-                    forward[reader] = (labels[_axis(op, parts[i][1], leaf)], wire)
             else:
                 pending.add(op)
+            if verdict in ("both", "forward") and reader not in forward:
+                nodes, wire, labels = scalar.program(reader, d)
+                leaf = next(n for n in nodes if isinstance(n, term.Input) and n.index == i)
+                forward[reader] = (labels[_axis(op, out, leaf)], wire, tuple(join.inputs for join, _ in parts))
     return found, pending, forward
 
 
@@ -134,12 +182,22 @@ def readers(graph):
     return _current(graph)[2]
 
 
-def disjoint(op, program, zero):
+def disjoint(program, zero):
     """The full labelled product vanishes where the nonzero blocks cannot overlap."""
-    axis, wire = program
-    pairs = zip(*(x.producer.inputs for x in op.inputs), strict=True)
+    axis, wire, inputs = program
+    pairs = zip(*inputs, strict=True)
     mask = sequence(f"{int(zero(a))} {int(zero(b))}" for a, b in pairs)
     return core.ask(f"blocks.disjoint {axis} {mask} {wire}") == "true"
+
+
+def still(program, changed, before, after):
+    """Two endpoint zero facts and the motion flag for each part of each operand."""
+    axis, wire, inputs = program
+
+    def flags(t):
+        return f"{int(before[t.name])} {int(after[t.name])} {int(changed[t.name])}"
+    mask = sequence(f"{flags(a)} {flags(b)}" for a, b in zip(*inputs, strict=True))
+    return core.ask(f"blocks.still {axis} {mask} {wire}") == "true"
 
 
 def peers(graph):
@@ -177,7 +235,7 @@ def _comparison(x, whole):
         answer = core.ask(f"blocks.alike {core.encode(representation(x))} {core.encode(representation(whole))}")
     except core.CoreError:
         return "undecided"  # outside the scale codec's limits
-    return f"{x} vs {whole}: {answer}"
+    return answer if answer == "undecided" else f"{x} vs {whole}: {answer}"
 
 
 def whole(join, values):
@@ -204,17 +262,21 @@ def readings(d):
     except DerivationError:
         forward = None
     dead = permanent(d.graph)
-    reasons = []
+    reasons, unresolved = [], []
     for op, peer in paired.items():
         initial = (_profile(peer, forward.__getitem__, ()) if forward is not None
                    else ["undecided"] * len(peer.inputs))
         training = _profile(peer, d.trained, dead)
         parts = [f"{t.name} paired with {other.name} (init {init}, training {trained})"
                  for t, other, init, trained in zip(op.inputs, peer.inputs, initial, training, strict=True)]
-        reasons.append(f"{op.output.name}: " + ", ".join(parts))
+        (unresolved if "undecided" in initial + training else reasons).append(
+            f"{op.output.name}: " + ", ".join(parts))
     yield Decided("concat block restriction", Decision.DERIVED,
-                  f"Adjoints restrict to matching blocks; comparisons to the whole under {MOMENTS.name}: "
-                  + "; ".join(reasons))
+                  "Adjoints restrict to matching blocks: " + ", ".join(op.output.name for op in paired))
+    for comparisons, outcome in ((reasons, Decision.DERIVED), (unresolved, Decision.UNDECIDED)):
+        if comparisons:
+            yield Decided("concat block scales", outcome,
+                          f"Comparisons to the whole under {MOMENTS.name}: " + "; ".join(comparisons))
 
 
 def pull(peer, scale, g, inactive, *, reported=False):

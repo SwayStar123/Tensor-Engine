@@ -62,9 +62,10 @@ def proved : List (String × List String) :=
    ("reads.atleast", reads "atLeastAt_sound"), ("reads.mask", reads "maskLag_sound" ++ reads "mask_shows"),
    ("reads.member", ["TensorEngine.Core.Term.Member.covers_all"]),
    ("alternating", ["TensorEngine.Core.Alternating.check_sound"]),
-   ("blocks", ["TensorEngine.Core.Blocks.paired_sound"]),
+   ("blocks", ["TensorEngine.Core.Blocks.paired_sound", "TensorEngine.Core.Blocks.single_sound"]),
    ("blocks.alike", ["TensorEngine.Core.Blocks.alike_sound"]),
    ("blocks.disjoint", ["TensorEngine.Core.Blocks.disjoint_sound"]),
+   ("blocks.still", ["TensorEngine.Core.Blocks.still_sound"]),
    ("scalar", ["TensorEngine.Core.Scalar.analyze_sound", "TensorEngine.Core.Scalar.facts_sound",
      "TensorEngine.Core.Scalar.keeps_sound", "TensorEngine.Core.Scalar.softmax_safe"]),
    ("transport.project", ["TensorEngine.Core.Projection.paired_sound", "TensorEngine.Core.Projection.place_sound"]),
@@ -213,6 +214,7 @@ def query (request : String) : Except String String :=
     | some "blocks" => Blocks.run.run' tokens.tail
     | some "blocks.alike" => Blocks.compareBlock.run' tokens.tail
     | some "blocks.disjoint" => Blocks.forward.run' tokens.tail
+    | some "blocks.still" => Blocks.changes.run' tokens.tail
     | some "box.corner" => Box.run.run' tokens
     | some "unit-shift" => ScaleApi.shift.run' tokens.tail
     | some "support" => SupportApi.run.run' tokens
