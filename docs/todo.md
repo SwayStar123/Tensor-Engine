@@ -1515,6 +1515,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **Parameter maps capture whole fx nodes.** The `_apply_parameter_operation` partials (frontend.py, the layout and
+  value maps) capture the node, the record and module views, so a traced graph does not pickle (`_Composed`'s docstring
+  says it does) and each map retains the base build's record; capture the op's target and arguments only.
 - **`gathers` licenses an unchanged layout.** `defn/layout.layout_map` reads `PositionMap.gathers` as "same layout",
   false for a feature unbind or a position pick (the removed axis stays; latent: `lipschitz.layout_of` refuses a changed
   dim count). `index_maps._gathers` inspects only the top `Move`, sound only because Reshape alone emits "regroup"; let

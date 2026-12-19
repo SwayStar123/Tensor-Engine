@@ -405,7 +405,7 @@ class Concat(Gather, Primitive):
 def _joined_axis(op, rank: int) -> int:
     """The lead axis a positions concat joins, its parts of ``rank`` axes: recorded (a negative one counted from the
     rank), else a pairwise part's keys or its positions (`_lead_axis`); refused where the parts are placed differently
-    (one placement binds them all)."""
+    (one placement binds them all) or the recorded axis is beyond their rank, as torch.cat refuses it."""
     pairwise = rank == 3 + len(op.output.dims)
     placed = {tuple((lab.sort, lab.dim) for lab in movement.axes(layout, pairwise))
               for x in op.inputs if (layout := term.placement(x)) is not None}
@@ -413,6 +413,9 @@ def _joined_axis(op, rank: int) -> int:
         raise DerivationError(f"concat along positions of {op.output.name}: its parts are placed differently")
     axis = op.attrs.get("physical_axis")
     if axis is not None:
+        if not -rank <= axis < rank:
+            raise DerivationError(f"concat along positions of {op.output.name}: axis {axis} is beyond its parts' "
+                                  f"{rank} axes")
         return axis % rank
     sort = term.KEY if pairwise else term.POSITION
     if (axis := _lead_axis(op, rank, sort)) is None:
