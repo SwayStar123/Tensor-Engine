@@ -75,7 +75,7 @@ def _combination(t: Term, op, ctx) -> dict[int, tuple[float, Mono | None]] | Non
                 if t.labels != rest.labels or c == 0 and t.fn == "div":
                     return None
                 if c == 0:
-                    return {}
+                    return {} if _zero(factor, op, ctx) else None
                 g = _growth(factor, op, ctx)
                 g = None if g is None else g if t.fn == "mul" else -g
                 return {i: (v * c if t.fn == "mul" else v / c, None if q is None or g is None else q + g)
