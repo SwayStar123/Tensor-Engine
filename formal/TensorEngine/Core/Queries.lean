@@ -15,12 +15,16 @@
    `structure <descriptor>` answers the update structure (`Core/Structure.lean`: `aligned`, `flat` or `sign`),
    `rank <descriptor>` its update rank (`Core/Rank.lean`: `_`, `exact` or a mono); `proved` answers the table
    `proved`. -/
+import TensorEngine.Core.Alternating
 import TensorEngine.Core.Box
+import TensorEngine.Core.InitMoment
 import TensorEngine.Core.CopyApi
+import TensorEngine.Core.Fold
 import TensorEngine.Core.MehlerApi
 import TensorEngine.Core.MomentApi
 import TensorEngine.Core.ParamUse
 import TensorEngine.Core.ParityApi
+import TensorEngine.Core.Premises
 import TensorEngine.Core.Rank
 import TensorEngine.Core.ReadsApi
 import TensorEngine.Core.ScalarBoundsApi
@@ -52,8 +56,12 @@ def proved : List (String × List String) :=
    ("reads.seed", reads "seedAt_holds"), ("reads.seedev", reads "seedEventually_holds"),
    ("reads.atleast", reads "atLeastAt_sound"), ("reads.mask", reads "maskLag_sound" ++ reads "mask_shows"),
    ("reads.member", ["TensorEngine.Core.Term.Member.covers_all"]),
+   ("alternating", ["TensorEngine.Core.Alternating.check_sound"]),
    ("scalar", ["TensorEngine.Core.Scalar.analyze_sound", "TensorEngine.Core.Scalar.facts_sound",
      "TensorEngine.Core.Scalar.keeps_sound", "TensorEngine.Core.Scalar.softmax_safe"]),
+   ("scalar.row", ["TensorEngine.Core.Scalar.rowReply_sound"]),
+   ("scalar.direction", ["TensorEngine.Core.Scalar.direction_sound"]),
+   ("scalar.window", ["TensorEngine.Core.Scalar.windowGuard_sound"]),
    ("scalar.pass", ["TensorEngine.Core.Scalar.resolve_sound", "TensorEngine.Core.Scalar.addition_sound",
                     "TensorEngine.Core.Scalar.unionEmpty_sound", "TensorEngine.Core.Scalar.union_support"]),
    ("scalar.keys", ["TensorEngine.Core.Scalar.keyReply_sound", "TensorEngine.Core.Scalar.diagonal_sound",
@@ -70,9 +78,23 @@ def proved : List (String × List String) :=
    ("scalar.map", ["TensorEngine.Core.ScalarMap.degree_sound", "TensorEngine.Core.ScalarMap.scalar_sound",
      "TensorEngine.Core.ScalarMap.multiple_sound"]),
    ("support", ["TensorEngine.Core.Support.check_sound", "TensorEngine.Core.Support.check_average"]),
+   ("premise", ["TensorEngine.Core.Premises.apart_sound", "TensorEngine.Core.Premises.disjoint_reads",
+     "TensorEngine.Core.Premises.scan_sound", "TensorEngine.Core.Premises.gate_sound",
+     "TensorEngine.Core.Premises.fresh_sound", "TensorEngine.Core.Premises.covered_sound",
+     "TensorEngine.Core.Premises.discharge_sound", "TensorEngine.Core.Premises.room_sound",
+     "TensorEngine.Core.Premises.erasure_sound", "TensorEngine.Core.Premises.spread_sound",
+     "TensorEngine.Core.Premises.contracted_sound", "TensorEngine.Core.Premises.consumed_sound"]),
    ("copies", ["TensorEngine.Core.Copy.support_sound", "TensorEngine.Core.Copy.permute_sound",
      "TensorEngine.Core.Copy.anchor_sound", "TensorEngine.Core.Copy.contrast_zero"]),
    ("ties", ["TensorEngine.Core.Ties.tie_invariant", "TensorEngine.Core.Ties.tied_trajectory"]),
+   ("init.moment", (["opposite_sound", "uncorrelated_sound",
+      "combine_sound", "events_sound", "fresh_sound", "projected_sound",
+      "shift_sound", "apart_sound", "normRead_sound", "projection_sound",
+      "coupling_sound", "transfer_sound", "leaf_sound", "conditioned_sound",
+      "addWrite_sound", "pass_sound", "retain_sound", "spread_sound",
+      "budget_sound"]).map ("TensorEngine.Core.InitMoment." ++ ·)),
+   ("fold", ["TensorEngine.Core.Fold.decide_sound"]),
+   ("fold.history", ["TensorEngine.Core.Fold.history_sound"]),
    ("param.support", ["TensorEngine.Core.ParamUse.coverage", "TensorEngine.Core.ParamUse.orientation",
      "TensorEngine.Core.ParamUse.outer"]),
    ("structure", ["TensorEngine.Core.Structure.Desc.decide_sound", "TensorEngine.Core.Structure.Spec.deterministic"]),
@@ -117,9 +139,15 @@ def cells : Protocol.Parser String := do
 def query (request : String) : Except String String :=
   let tokens : List String := Protocol.tokens request
   match tokens.head? with
+    | some "fold" => Fold.reply.run' tokens.tail
+    | some "fold.history" => Fold.direction.run' tokens.tail
+    | some "alternating" => Alternating.query.run' tokens.tail
     | some "scalar" => ScalarApi.run.run' tokens.tail
     | some "scalar.keys" => ScalarKeysApi.keys.run' tokens.tail
     | some "scalar.pass" => ScalarKeysApi.restrictions.run' tokens.tail
+    | some "scalar.row" => ScalarApi.row.run' tokens.tail
+    | some "scalar.direction" => ScalarApi.rowDirection.run' tokens.tail
+    | some "scalar.window" => ScalarApi.window.run' tokens.tail
     | some "scalar.powers" => ScalarApi.powers.run' tokens.tail
     | some "scalar.jet" => ScalarApi.jets.run' tokens.tail
     | some "scalar.affine" => ScalarApi.affinity.run' tokens.tail
@@ -133,9 +161,11 @@ def query (request : String) : Except String String :=
     | some "unit-shift" => ScaleApi.shift.run' tokens.tail
     | some "support" => SupportApi.run.run' tokens
     | some "ties" => TiesApi.run.run' tokens
+    | some "premise" => Premises.run.run' tokens.tail
     | some "copies" => Copy.run.run' tokens.tail
     | some "separable" => SeparableApi.run.run' tokens
     | some "sign-log" => SignLogApi.run.run' tokens.tail
+    | some "init.moment" => InitMoment.run.run' tokens.tail
     | some "param.support" => ParamUse.run.run' tokens.tail
     | some "structure" => (Structure.Desc.parse tokens.tail).map (·.decide.str)
     | some "rank" => (Structure.Desc.parse tokens.tail).map (·.rank.str)

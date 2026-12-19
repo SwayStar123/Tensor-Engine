@@ -8,7 +8,7 @@ import torch.nn.functional as F
 
 from tensor_engine import ADAM, Mono, derive_for
 from tensor_engine.graph import DENSE, Graph
-from tensor_engine.primitives.stream_map import TRANSPORT
+from tensor_engine.defn.fold import TRANSPORT
 from tensor_engine.roles import IDENTITY, NORMALISER, maps_stream, stream_maps
 from tests.test_stream_map import ADMITTED, REFUSED, TRAINED, stack
 

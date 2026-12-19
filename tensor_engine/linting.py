@@ -263,7 +263,7 @@ def _fading(graph, derivation) -> list[Finding]:
     derived and the change sum alone vanishes, the update is reported unchecked."""
     found, block = [], blocks(graph)
     for op in graph.ops:
-        if of(op).stream_role != "update":
+        if op.stream_role != "update":
             continue
         start = graph.stream_of(op.output).producer
         out, name = op.output.name, start.output.name

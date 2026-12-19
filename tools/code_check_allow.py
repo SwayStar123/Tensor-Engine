@@ -45,7 +45,6 @@ ITER_TOL = 'todo: calibrated tolerance bands; an iteration convergence band, not
 KNOWN_MISS = 'a listed known miss (tests/known_misses.py) xfailed by hand; XPASS fails'
 KRONECKER = '#451: Kronecker exponents typed float, rationalised two ways'
 MC_TOL = 'todo: calibrated tolerance bands; a hand-picked band on a Monte Carlo statistic'
-MISPLACED = "todo: a measurement hook in base.py's rule region; move it below the execution marker"
 MODULE_CONST = 'a numeric module constant (execution, report or evaluator value), not an exact quantity'
 NEW_ATTR = 'todo: an attrs default surfaced by the rework (optional key or dead default: classify)'
 NEW_TOL = 'todo: calibrated tolerance bands; a hand-picked band on a value drawn through a helper'
@@ -144,11 +143,8 @@ BENIGN: tuple[Site, ...] = (
     Site('float-equality', 'tensor_engine/primitives/norm.py', 'Norm.norm', 'constant_gain != 1.0', 1, EXACT_GUARD),
     Site('float-equality', 'tensor_engine/primitives/pool.py', 'Pool.first_step', 'weight_std(op, sc.ctx) != 0.0', 1,
          EXACT_GUARD),
-    Site('float-equality', 'tensor_engine/primitives/pool.py', '_slots',
-         "gather_constants([logit_index], inserted, step.constants[1:]) != float('-inf')", 1, INF),
     Site('float-equality', 'tensor_engine/primitives/rope.py', 'Rope.rope', 'base != ROPE_BASE', 1, EXACT_GUARD),
     Site('float-equality', 'tensor_engine/primitives/score_bias.py', 'ScoreBias.predict', 'std == 0.0', 1, EXACT_GUARD),
-    Site('float-equality', 'tensor_engine/primitives/softmax.py', 'readable', "constants != float('-inf')", 1, INF),
     Site('float-equality', 'tensor_engine/step_constants.py', 'ParamStep.ratio_closure', 'self.share != 0.0', 1,
          EXACT_GUARD),
     Site('float-equality', 'tensor_engine/step_constants.py', '_compose', 'g.rms == 0.0', 1, EXACT_GUARD),
@@ -230,8 +226,6 @@ BENIGN: tuple[Site, ...] = (
          PROBE),
     Site('swallow-except', 'tensor_engine/frontend.py', '_rotate_half_sign',
          'except (LookupError, TypeError, IndexError, ValueError, RuntimeError): return None', 1, PROBE),
-    Site('swallow-except', 'tensor_engine/primitives/norm.py', '_fixed_entries', 'except LookupError: return None', 1,
-         PROBE),
     Site('swallow-except', 'tensor_engine/rule_memo.py', '_Entry.holds', 'except KeyError: return False', 1, PROBE),
     Site('swallow-except', 'tensor_engine/rulelang/vocabulary.py', '_stack_depth', 'except ValueError: return None', 1,
          PROBE),
@@ -328,7 +322,6 @@ DEFECTS: tuple[Site, ...] = (
          'pytest.approx(_lifted_modes(steps, k), rel=0.15)', 1, MC_TOL),
     Site('bare-tolerance', 'tests/test_update_norms.py', 'test_rank_one_gradient_rms_by_shape_and_by_actual',
          'pytest.approx(0.2 / math.sqrt(rows) * newton_schulz_polynomial(1.0), rel=0.001)', 1, ITER_TOL),
-    Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.capture_stated', 'return ()', 1, UNSTATED),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.deferred_inputs', 'return ()',
          1, STREAM_UPDATE),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.derived_extents', 'return {}', 1, PLUMBING),
@@ -338,9 +331,6 @@ DEFECTS: tuple[Site, ...] = (
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.param_stated', 'return ()', 1, UNSTATED),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.parameter_scaled_inputs', 'return ()',
          1, IMPOSED_SCALE),
-    Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.post_solve_premises', 'return ()',
-         1, UNSTATED),
-    Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.upstream_stated', 'return ()', 1, UNSTATED),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.variant', 'return None', 1, PLUMBING),
     Site('dead-code', 'tensor_engine/uniqueness.py', 'undetermined', 'def undetermined', 1, DEAD_TODO),
     Site('duplicate-function', 'tensor_engine/model_zoo/torch_models.py', 'Llama.forward', 'def forward', 1, TEST_DUP),
@@ -472,17 +462,11 @@ DEFECTS: tuple[Site, ...] = (
     Site('numeric-in-derivation', 'tensor_engine/primitives/dependence.py', 'copies', 'torch.randperm', 1, REACHED),
     Site('numeric-in-derivation', 'tensor_engine/primitives/keymask.py', 'Visibility.mask', 'np.random.default_rng', 1,
          REACHED),
-    Site('numeric-in-derivation', 'tensor_engine/primitives/norm.py', 'Norm.eps_statistic', 'import torch', 1,
-         MISPLACED),
-    Site('numeric-in-derivation', 'tensor_engine/primitives/norm.py', 'Norm.tangential_fraction', 'import torch', 1,
-         MISPLACED),
     Site('ruff-F401', 'tensor_engine/claims/gaussian.py', '<module>', '`.core.F` imported but unused', 1, UNUSED),
     Site('ruff-F401', 'tensor_engine/claims/gaussian.py', '<module>', '`.core.PROBABILITY` imported but unused', 1,
          UNUSED),
     Site('ruff-F401', 'tensor_engine/tp/series.py', '<module>', '`..provenance.odd_product` imported but unused', 1,
          UNUSED),
-    Site('ruff-F401', 'tests/test_channel_law_breakit.py', '<module>', '`math` imported but unused', 1,
-         UNUSED_TEST_IMPORT),
     Site('ruff-F401', 'tests/test_claims.py', '<module>', '`tests.lean_runner.LAKE` imported but unused', 1,
          UNUSED_TEST_IMPORT),
     Site('ruff-F401', 'tests/test_claims_adam_batch.py', 'test_gram_pivots_are_nonzero', '`sys` imported but unused', 1,
@@ -690,8 +674,6 @@ DEFECTS: tuple[Site, ...] = (
     Site('star-import', 'tensor_engine/claims/__init__.py', '<module>', 'from .tp4b_mu import *', 1, STAR),
     Site('star-import', 'tensor_engine/claims/__init__.py', '<module>', 'from .tp_cor import *', 1, STAR),
     Site('star-import', 'tensor_engine/claims/__init__.py', '<module>', 'from .tp_rmt import *', 1, STAR),
-    Site('attrs-default', 'tensor_engine/primitives/bias.py', 'AddedParameter.lineage', "op.attrs.get('param_slice')",
-         1, NEW_ATTR),
     Site('attrs-default', 'tensor_engine/primitives/linear.py', 'MatrixUse.invariance', "op.attrs.get('spatial')", 1,
          NEW_ATTR),
 )

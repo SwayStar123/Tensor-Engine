@@ -79,7 +79,7 @@ from .crossover import BaseCount, Crossover, Rise
 from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, lower_premises,
                               premised_base, backward_cuts, loss_key_count, pairwise_contractions,
                               positions_stated, sum_growth_limits, unknown_value, use_positions)
-from .primitives.concat import contracts_joined_axis
+from .defn.contractions import contracts_joined_axis
 from .primitives.base import ForwardSum, StreamHorizon, UndeclaredSums, gain_paths, refresh_use_attrs, term_for
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, SearchRows, desideratum_level,
@@ -131,7 +131,7 @@ from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
 from .calculus import ManifoldStep, Optimizer, RowBlocks, counted_rank, flat_rank_premise, read_rank
 from .contract import Contract, update_contract
-from .provenance import (DILUTED_READS, NONCANCELLING, PRE_FIXED_READ, WHOLE_CHANGE_READ, ReadRegimes,
+from .provenance import (PROJECTION_MOMENTS, DILUTED_READS, NONCANCELLING, PRE_FIXED_READ, WHOLE_CHANGE_READ, ReadRegimes,
                          across_overlaps, core_overlaps, along_ray, gradient_premises, backward_regimes, backward_regimes_at,
                          broadcast_parameter_means, built_ceilings, capped_share, coherent_averages, CopySum,
                          bounded_copy_sums, coherent_copies_stated, coherent_reads, contractions, copy_common,
@@ -2585,7 +2585,7 @@ def _objective_segments(graph: Graph, zero: set[str], streams=frozenset()) -> li
 
     for op in graph.canonical_ops():
         order = []
-        if primitives.of(op).stream_role == "start" and op.output.name in streams:
+        if op.stream_role == "start" and op.output.name in streams:
             order.extend((Var("Sprop", op.output.name), Var("S", op.output.name)))
         p = op.param
         if p is not None and p.name not in seen and p.name not in late:   # a shared parameter: at its first use
@@ -5730,7 +5730,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
     fixed.update(dict.fromkeys(pinned, ONE))
     grown = {name: g for name, (_, g) in pretraining.items()}
     known: dict[str, Mono] = {}
-    streams = frozenset(op.output.name for op in graph.ops if primitives.of(op).stream_role == "start")
+    streams = frozenset(op.output.name for op in graph.ops if op.stream_role == "start")
     derive_starts = assumptions.grown_starts is None
     if derive_starts:
         assumptions = replace(assumptions, grown_starts=())
@@ -6256,7 +6256,9 @@ def _fill_derived(graph: Graph, assumptions: Assumptions) -> Assumptions:
         if decay.axes - graph.scaling_axes:
             raise DerivationError(f"sinkhorn_defect_decay {decay} names {sorted(decay.axes - graph.scaling_axes)}, "
                                   f"not a scaling axis of the graph ({sorted(graph.scaling_axes)})")
-        if not any(op.kind == "sinkhorn" and op.attrs["eps"] > 0 for op in graph.ops):
+        from .defn import alternating
+        if not any((projection := alternating.read(primitives.of(op), op)) and not projection.fixed
+                   for op in graph.ops):
             raise DerivationError(f"sinkhorn_defect_decay {decay} is declared but the graph has no Sinkhorn with eps > 0")
     if assumptions.depth_tied is None:
         assumptions = replace(assumptions, depth_tied=tuple(roles.depth_tied_residuals(graph)))
@@ -9526,6 +9528,8 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
               *_diluted_reads(graph, assumptions),
               *_undecided_reads(graph, assumptions), *_clt_premises(graph, assumptions),
               *(s for op in graph.ops for read in primitives.of(op).regime_reads(op) for s in read.assumes)]
+    if any(op.param is not None and op.param.is_matrix for op in graph.ops):
+        stated.append(PROJECTION_MOMENTS)
     growing = _growing_updates(graph)
     if any(change[op.output][Channel.PROP] is not None for op in growing):
         stated.append(DEPTH_COHERENCE)
@@ -9559,7 +9563,7 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
 
 def _growing_updates(graph: Graph) -> list[Op]:
     """The stream updates whose stream's depth sum grows."""
-    return [op for op in graph.ops if primitives.of(op).stream_role == "update"
+    return [op for op in graph.ops if op.stream_role == "update"
             and rules.sum_grows(primitives.of(start := graph.stream_of(op.output).producer).stream_depth(start))]
 
 
@@ -10225,7 +10229,7 @@ def _own_walk(target: Op, carriers: list[Op], fwd: dict, algebra: OwnExponents, 
         folded = frozenset({f"{op.kind} {op.output.name}: its blocks' writes read aligned over depth, an upper bound "
                             "where a coefficient above is not certified"})
         once = (rule.gains(xs, fwd[op.output], replace(algebra, fresh=op.attrs["stream"]))     # a write read once
-                if primitives.of(op).stream_role == "update" else gains)
+                if op.stream_role == "update" else gains)
         terms: dict = {}
         for t, g, g1 in zip(op.inputs, gains, once):
             for gp, gp1 in zip(gain_paths(g), gain_paths(g1)):
@@ -10236,7 +10240,7 @@ def _own_walk(target: Op, carriers: list[Op], fwd: dict, algebra: OwnExponents, 
         for c, whys in carried.get(op.output, ()):
             terms[c] = terms.get(c, frozenset()) | whys
         own[op.output] = terms
-        if primitives.of(op).stream_role == "update" and terms:
+        if op.stream_role == "update" and terms:
             start = Graph.stream_of(op.output)
             written[start] = written.get(start, frozenset()) | frozenset(terms.items())
     return own, written
@@ -10441,13 +10445,13 @@ def _own_fractions(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, Para
 
 def _summed_streams(graph: Graph) -> frozenset[str]:
     """The streams whose accumulated change has no lower-bound justification (`_accumulation_checked`)."""
-    return frozenset(op.output.name for op in graph.ops if primitives.of(op).stream_role == "start"
+    return frozenset(op.output.name for op in graph.ops if op.stream_role == "start"
                      and not _accumulation_checked(graph, op.output.name))
 
 
 def _stream_writes(graph: Graph, stream: str) -> list[str]:
     """The writes ``stream`` accumulates: each update op's non-stream operands."""
-    return [t.name for op in graph.ops if primitives.of(op).stream_role == "update"
+    return [t.name for op in graph.ops if op.stream_role == "update"
             and graph.stream_of(op.output).name == stream
             for t in op.inputs if t.producer is None or not _in_stream(t.producer)]
 
@@ -10464,7 +10468,7 @@ def _accumulation_checked(graph: Graph, stream: str) -> Passed:
                                    or any(moving(x) for x in op.inputs))
     summands = 0
     for op in graph.ops:
-        role = primitives.of(op).stream_role
+        role = op.stream_role
         if role in ("update", "start") and graph.stream_of(op.output).name == stream:
             summands += role == "update" or moving(op.inputs[0])
     return summands <= 1
@@ -10529,7 +10533,7 @@ def _own_budget(op: Op, maps: dict[int, Mono]) -> Mono:
 def _in_stream(op: Op) -> bool:
     """Whether the op is part of a residual stream (`Primitive.stream_role`): its output carries the stream's single
     accumulated change."""
-    return primitives.of(op).stream_role is not None
+    return op.stream_role is not None
 
 
 def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, streams: dict[str, Mono],
@@ -10690,7 +10694,7 @@ TRAINED_STREAM = ":trained stream"   # the variable an update op reads its strea
 def _start_change(op: Op, change: dict, assumptions: Assumptions, zero_writes: bool) -> list:
     """The change of the stream's start, which an update op whose writes are all zero at init (read at their grown size)
     bounds them against besides the stream's init, where that start outgrows its init (`Assumptions.grown_starts`)."""
-    if primitives.of(op).stream_role != "update" or not zero_writes:
+    if op.stream_role != "update" or not zero_writes:
         return []
     stream = Graph.stream_of(op.output)
     if stream.name not in (assumptions.grown_starts or ()):
@@ -10725,7 +10729,7 @@ def _trained_stream_reads(graph: Graph, d: Derivation) -> dict[str, Mono]:
     by the variable's owner."""
     reads = {}
     for op in graph.ops:
-        stream = Graph.stream_of(op.output) if primitives.of(op).stream_role == "update" else None
+        stream = Graph.stream_of(op.output) if op.stream_role == "update" else None
         if stream is not None and stream.name in (d.assumptions.grown_starts or ()):
             change = d.delta[stream.producer.inputs[0].name]
             changes = [] if change is None else [change]
@@ -10743,7 +10747,7 @@ def _grown_starts(graph: Graph, d: Derivation) -> tuple[str, ...]:
     def grown(t: Tensor) -> bool:
         return d.delta[t.name] is not None and not d.delta[t.name].le(d.forward[t.name])
     return tuple(sorted(op.output.name for op in graph.ops
-                        if primitives.of(op).stream_role == "start" and grown(op.inputs[0])))
+                        if op.stream_role == "start" and grown(op.inputs[0])))
 
 
 def _trained_scale(fwd: Mono, change: dict) -> Mono:

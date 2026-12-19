@@ -172,7 +172,7 @@ def _lookup(op, zero: frozenset) -> tuple:
         name = producer.output.name
         if producer.param is not None and op.param is not None and producer.param.name == op.param.name:
             return None, f"its input is built from its own parameter (at {name})"
-        if primitive.stream_role is not None:
+        if producer.stream_role is not None:
             return None, f"{name} is a residual stream's, which carries every block's writes"
         source = producer.inputs[0] if len(producer.inputs) == 1 else None
         if source is not None and source.producer is None and source.encoding == ONE_HOT:

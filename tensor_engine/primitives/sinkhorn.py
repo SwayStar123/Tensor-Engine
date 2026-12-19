@@ -1,23 +1,22 @@
 """Finite DeepSeek Sinkhorn ending in an epsilon-regularised column normalization."""
 from __future__ import annotations
 
-import functools
 import math
 from dataclasses import replace
 
 from ..objectives import CROSS_ENTROPY
-from .. import provenance, rulelang, rules
+from .. import provenance, rulelang
 from ..capture import Law
 from ..assumptions import BOUNDED_LOGITS, Stated
-from ..claims import SINKHORN_COLUMN_SENSITIVITY, SINKHORN_EXECUTED
+from ..claims import SINKHORN_COLUMN_SENSITIVITY
 from ..errors import DerivationError
-from ..exponents import ONE, Mono, mono_max
+from ..exponents import Mono
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Regime, Require, Var, claim, present
-from ..defn import term
+from ..defn import alternating, term
 from ..defn.surface import Surface
-from .base import Dependence, MixingBound, Primitive
+from .base import Dependence, Primitive
 
 ROWS = Var("rows_size")
 
@@ -48,66 +47,19 @@ def _copy_defect(op, decay) -> tuple[Stated, ...]:
                    "matrix size"),)
 
 
-def retention_terms(n: int, eps: float, iters: int, h: float) -> tuple[float, float, float] | None:
-    """Under every logit within +-h, with n streams: (e, delta, tau), the final column sums' defect (in [1 - e, 1)),
-    the row sums' (within delta of 1, claims.SINKHORN_ROW_DEFECT) and the bound on ||P M^T P|| over the centred
-    vectors (claims.STREAM_MEAN_RETENTION); None where 4 exp(8 h) eps > 1."""
-    m = 1 / (4 * math.exp(8 * h))           # SINKHORN_EXECUTED: the pre-step sums' floor and n times the least entry
-    if eps > m:
-        return None
-    e, g, lam = eps / (m + eps), math.log1p(eps / m), math.tanh(h)
-    # the row sums' Hilbert distance to 1 after the initial column step and iters - 1 rounds
-    decay = lam ** (2 * (iters - 1))
-    d = decay * lam * 4 * h + g * (1 - decay) / (1 - lam)
-    delta = max(math.expm1(d), 1 - (1 - e) * math.exp(-d))
-    return e, delta, math.sqrt((1 - m) * (1 + delta - m))
-
-
-@functools.cache
-def mean_retention(n: int, eps: float, iters: int, h: float) -> float | None:
-    """A lower bound rho on one block's factor on a spread-bounded stream's (`stream.spread_bounded`) mean square,
-    E||mean Y||^2 >= rho E||mean X||^2, when every logit is within +-h, with n streams (claims.STREAM_MEAN_RETENTION at
-    K = n (n - 1), one K for every mixing of a stream so blocks compose, phi and theta its `closed_form`); None where
-    `retention_terms` has none, a defect is zero (eps = 0: no positive theta attains the closed form), the invariant
-    fails or n = 1 (the proved closed form needs x > 0; a scalar stream is not claimed)."""
-    if n < 2:
-        return None
-    found = retention_terms(n, eps, iters, h)
-    if found is None or 0 in found[:2]:
-        return None
-    e, delta, tau = found
-    x = math.sqrt(n - 1)                    # sqrt(K / n)
-    root = 1 - delta - delta * x
-    return root * root if root > 0 and tau + e / x <= root else None
-
-
 class Sinkhorn(Primitive):
     kind = "sinkhorn"
     sums_operands = False
     unit_constant = False
-    layout_preserving = True
     assumes = (BOUNDED_LOGITS,)
-    normalises = (ROWS, (0,))           # alternating row and column normalisations of exp(logits), rows = cols
 
     def defn(self, op):
         """softmax(x) + eps over the columns, its columns normalised, then iters - 1 rounds normalising the rows and the
         columns, each y / (sum + eps)."""
         x, = op.inputs
-        *lead, rows, cols = term.features(x.dims)
+        rows, cols = term.features(x.dims)[-2:]
         rows, cols = replace(rows, attr=("rows", 0)), replace(cols, attr=("cols", 0))
-        logits = term.Input(term.laid_out(x, (*lead, rows, cols)), 0)
-        eps = term.Const((), lambda ctx: ctx.numeric(op, "eps"))     # held to its derived scale
-
-        def normalise(y, over, name):
-            return term.co("div", y, term.co("add", term.red("sum", (over,), y, name), eps))
-        y = normalise(term.co("add", term.softmax(logits, cols, "rows"), eps), rows, "columns")
-        for _ in range(op.attrs["iters"] - 1):
-            y = normalise(normalise(y, cols, "rows"), rows, "columns")
-
-        def execute(xs, w, ctx):
-            from ..torch_ops import sinkhorn
-            return sinkhorn(xs[0], op.attrs["iters"], ctx.numeric(op, "eps"))
-        return term.Defn(y, execute)
+        return alternating.projection(x, rows, cols, alternating.Regularizer(op, "eps", op.attrs["iters"]))
 
     builders = ("sinkhorn",)
 
@@ -122,24 +74,6 @@ class Sinkhorn(Primitive):
     def capture_inputs(self, op, laws, scales):
         return ()
 
-    def capture_stated(self, op, laws, scales):
-        return (BOUNDED_LOGITS,)
-
-    def equivariant_at(self, op, axis):
-        """A square matrix is equivariant only to the same permutation on both axes."""
-        return op.attrs["rows"] == op.attrs["cols"]
-
-    def copy_flow(self, op, copies, shared):
-        """Each normalisation treats identical slices alike, so the leading axes and the rows stay copies. Logits
-        constant along the column axis are the matrix 1/n after the first softmax, whatever they are, and each later
-        step maps a constant c to c/(n c + eps): one matrix at every index of every axis. Logits constant along the row
-        axis are that too at eps = 0 (every column normalises to 1/n); eps > 0 leaves each column its own value."""
-        c, = copies
-        rank = len(op.output.dims)
-        if rank - 1 in c or (rank - 2 in c and op.attrs["eps"] == 0):
-            return frozenset(range(rank))
-        return frozenset(c)
-
     @staticmethod
     def sinkhorn(graph: Graph, logits: Tensor, rows: Dim, cols: Dim, name: str, iters: int = 20,
                  eps: float = 1e-6) -> Tensor:
@@ -151,8 +85,9 @@ class Sinkhorn(Primitive):
             raise ValueError(f"sinkhorn {name}: a square projection needs rows and cols of one size")
         if iters < 1:
             raise ValueError(f"sinkhorn {name}: iters must be >= 1")
-        if eps < 0:
-            raise ValueError(f"sinkhorn {name}: eps must be >= 0")
+        if not math.isfinite(eps) or eps < 0:
+            raise ValueError(f"sinkhorn {name}: eps must be finite and >= 0")
+        alternating.matrix(logits, *term.features(logits.dims)[-2:])
         return graph._op(Sinkhorn.kind, (logits,), logits.dims, name, rows=rows, cols=cols, iters=iters, eps=eps)
 
     def own_stated(self, op, assumptions=None):
@@ -161,34 +96,6 @@ class Sinkhorn(Primitive):
             return own
         decay = Mono() if assumptions is None else assumptions.sinkhorn_defect_decay
         return own + (POSITIVE_EPS_TRANSFER, *_copy_defect(op, decay))
-
-    def numeric_scales(self, op, graph):
-        if op.attrs["eps"] == 0:
-            return {}
-        from . import of
-        depths = []
-        for consumer in graph.ops:
-            for index, input_ in enumerate(consumer.inputs):
-                if input_ == op.output:
-                    depth = of(consumer).input_composition_depth(consumer, index)
-                    if depth is not None:
-                        depths.append(depth)
-        distinct = set(depths)
-        if len(distinct) > 1:
-            requirements = ", ".join(sorted(map(str, distinct)))
-            raise DerivationError(f"sinkhorn {op.output.name}: conflicting composed-depth requirements {requirements}")
-        depth = next(iter(distinct), None)
-        if depth is None or not depth.powers:
-            return {}
-        return {"eps": (self._eps_scale(depth),
-                        f"{op.output.name}.eps scales as the inverse of the composed mixing depth so eps * depth "
-                        "stays fixed (positive-epsilon Sinkhorn mean retention)")}
-
-    @staticmethod
-    def _eps_scale(composition_depth):
-        if composition_depth is None:
-            return ONE
-        return -composition_depth
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(
@@ -202,88 +109,6 @@ class Sinkhorn(Primitive):
         # the adjoint of the change map: the same bound
         backward=(claim("SINKHORN_STEP_DERIVATIVE", v=G, size=ROWS),))
     claims = rule_set.claims() + ("SINKHORN_COLUMN_SENSITIVITY",)     # the copy rule reads its fact
-
-    def fixed_sums(self, op):
-        # the final column step makes the sums over the row axis s / (s + eps): exactly one only for eps = 0
-        exact = "eps_zero_column_sums_one" in SINKHORN_EXECUTED.facts
-        return frozenset({len(op.output.dims) - 2}) if op.attrs["eps"] == 0 and exact else frozenset()  # rows: 2nd last
-
-    def mixing_bound(self, op, source, composition_depth=None):
-        if source != op.attrs["rows"].name:
-            return None
-        iters, eps = op.attrs["iters"], op.attrs["eps"]
-        scale = None if eps == 0 else self._eps_scale(composition_depth)
-        fixed_size = not op.attrs["rows"].size.powers
-        reading = ("the matrix size is constant, so its dimension factors are O(1) and "
-                   "SINKHORN_EXECUTED gives eps + change" if fixed_size else
-                   "the matrix size scales, so SINKHORN_EXECUTED supplies no eps-tightened change exponent and the "
-                   "whole-change bound is used")
-        text = ("Under bounded logits and 4 exp(8H) eps <= 1, entries are uniformly Theta(1/n), deviations contract "
-                "geometrically, and SINKHORN_EXECUTED's defect-sensitivity bound makes the column-defect variation "
-                "eps times an iters-fixed function of the logit change "
-                f"(iters={iters}, eps={eps:g}; {reading}; SINKHORN_EXECUTED)")
-        rows = op.attrs["rows"]
-        retention = None if rows.base_size is None else functools.partial(mean_retention, rows.base_size, eps, iters)
-        if scale is None:
-            exact = Stated("finite Sinkhorn mixing", text + "; eps = 0 makes the column sums exactly one, "
-                           "so a change of the mixing annihilates copies (claims.FIXED_SUM_ANNIHILATION)")
-            return MixingBound((BOUNDED_LOGITS, exact), None, retention=retention)
-        stated = Stated("finite Sinkhorn mixing with eps", text + f"; the numeric eps has scale {scale}")
-        defect = mono_max(rules._present(SINKHORN_EXECUTED, eps=scale, change=ONE) if fixed_size else [ONE])
-        return MixingBound((BOUNDED_LOGITS, stated, self._leakage(rows, iters, eps, scale)), defect, retention=retention)
-
-    @staticmethod
-    def _leakage(rows, iters, eps, scale) -> Stated:
-        """The consensus part's per-block retention under the column eps-defect: exact for identical copies (a
-        copy-constant stream), a leading-order reading with disagreement. Proved special cases, which do not discharge
-        it: for every iters the column sums are at most ``bound``; for iters >= 2 the cap n/(n+eps) holds for every
-        logit (SINKHORN_LEAKAGE) and SINKHORN_STACK_SUP gives the write-free collapse (the "only if"); the
-        leading-order reading with disagreement is not proved."""
-        n = rows.base_size
-        bound = "1 - eps/(n(1+n eps)+eps)" if n is None else f"{1 - eps / (n * (1 + n * eps) + eps):.12g}"
-        cap = bound if iters == 1 else "n/(n+eps) (SINKHORN_LEAKAGE)"
-        bounds = "" if iters == 1 else f"; at most {bound} for every iters"
-        size = "" if n is None else f", n={n}"
-        text = (f"under bounded sinkhorn logits, per block the consensus of identical copies (a copy-constant stream; "
-                f"with disagreement at leading order) keeps between 1 - eps/(m+eps) and "
-                f"{cap} (m >= 1/(4 exp(8H)) the pre-final column-sum floor, SINKHORN_EXECUTED; iters={iters}, "
-                f"eps={eps:g}{size}{bounds}), ~ 1 - eps near a doubly stochastic mixing (m ~ 1). Over L blocks the "
-                "loss is <= eta if 4 exp(8H) L eps <= eta (L eps <= eta at m ~ 1) and only if cap^L >= 1 - eta")
-        if scale.powers:
-            tail = "; the transfer keeps eps times the composed depth fixed: the loss is a fixed factor, not vanishing"
-        else:
-            tail = "; eps does not shrink with depth: the loss grows with L (depth limit zero, gpt-6-pro p21 Lemma 2)"
-        if iters == 1:
-            return Stated("Sinkhorn leakage over depth", text + tail)
-        return Stated("Sinkhorn leakage over depth", text + tail,
-                      special_cases=("sinkhorn_leakage", "sinkhorn_stack_sup"))
-
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        """The logits' gradient on copies along the rows is the source-centered reading. Exact column sums (eps = 0)
-        annihilate the source-constant part; with eps > 0 it is the copy defect times the cotangent
-        (`_source_constant`): eps times a K-fixed constant for a fixed iteration count, contracted by the declared
-        growth (`Assumptions.sinkhorn_defect_decay`) otherwise (eps C rho^(K-1) in l1: SINKHORN_COLUMN_SENSITIVITY)."""
-        grads = rules.backward(op, xs, g, p, factor, a)
-        axis = op.attrs["rows"].name
-        scale = None if op.attrs["eps"] == 0 else numeric_scales.get((op.output.name, "eps"), ONE)
-        decay = a.sinkhorn_defect_decay
-        centered = dict.fromkeys(sym.axes[0], grads[0])
-        if axis in sym.out_axes:
-            part = sym.centered[axis]
-            constant = [] if scale is None else self._source_constant(op, grads[0], g, scale, decay)
-            terms = ([] if part is None else rules.backward(op, xs, part, p, factor, a)) + constant
-            centered[axis] = mono_max(terms) if terms else None
-            grads[0] = centered[axis]
-        return grads, [centered]
-
-    @staticmethod
-    def _source_constant(op, grad, g, scale, decay) -> list:
-        """The copy rule's source-constant terms for eps > 0 (``scale``: the eps scale). The proved per-column bound
-        absorbs dimension factors only for a fixed-size matrix; otherwise the whole gradient bounds it. A declared
-        ``decay`` contracts the defect (and puts the eps scale on the untightened bound)."""
-        if op.attrs["rows"].size.powers:
-            return [grad + scale - decay] if decay.powers else [grad]
-        return [term - decay for term in rules._present(SINKHORN_EXECUTED, eps=scale, change=g)]
 
     def carried(self, op):
         return ()                           # weights over streams, not the logits' coordinates
@@ -327,9 +152,6 @@ class Sinkhorn(Primitive):
         return StepRule(backward, abs_mean=out.mean, kurt=out.fourth / ms ** 2,
                         uses=mapped_uses(z, moments.forward_correlation(iters, eps, sigma)), rms=math.sqrt(ms),
                         structured=True, along=along)
-
-    def noncancelling(self, op):
-        return True                         # positive entries: exp of the logits, then positive normalisations
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):

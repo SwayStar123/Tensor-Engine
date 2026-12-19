@@ -37,7 +37,7 @@ from tensor_engine.primitives.spatial_pool import SpatialPool, _max_pool_winners
 from tensor_engine.relative import LARS, Relative
 from tensor_engine.sde import Undetermined
 from tensor_engine.tp.series import Series
-from tests.plants import Plant, calls
+from tests.plants import Plant, calls, guards
 from tests.step_constants_cases import predict
 from tests.first_step_graphs import SINK_BASE, sink_attention
 from tests.test_frontend_reach import _Grid
@@ -88,6 +88,21 @@ def stack_ops():
     (_, normalized, scales), _ = calls(Residual, "capture_write_scale",
                                        lambda: derive_for(prenorm_mlp_stack(stream="normalized"), ADAM))[0]
     return normalized, scales
+
+
+def _write_scope(fault):
+    from tensor_engine import core
+    from tensor_engine.defn import term
+    op, _ = stack_ops()
+    primitive = Residual()
+    if fault == "unavailable":
+        with mock.patch.object(core, "_LIB", None):
+            return primitive.deferred_inputs(op)
+    if fault == "unsupported":
+        out = primitive.defn(op).out
+        with mock.patch.object(primitive, "defn", return_value=term.Defn(replace(out, step=term.co("sq", out.step)))):
+            return primitive.deferred_inputs(op)
+    return primitive.deferred_inputs(op)
 
 
 def _capture(params):
@@ -683,10 +698,11 @@ PLANTS = {
         Plant(lambda start=start: _depth_read(start),
               lambda: _depth_read(lambda g, x: g.depth_stack(x, "stack")), raises=ValueError)
         for start in (lambda g, x: x, lambda g, x: g.stream(x, "stream", depth=Mono.of(depth=1)))),
-    "tensor_engine.primitives.residual:Residual.capture_write_scale": Plant(
+    "tensor_engine.defn.fold:_scope": guards(_write_scope, (None,), [("unavailable",), ("unsupported",)], DerivationError),
+    "tensor_engine.defn.fold:Write.scale": Plant(
         lambda: _capture(lambda params: {}), lambda: _capture(dict), raises=ValueError),
-    "tensor_engine.primitives.residual:Residual.eps_statistic": Plant(
-        lambda: _eps_statistic(None), lambda: _eps_statistic(torch.tensor(0.1)), raises=UnsupportedMeasurementError),
+    "tensor_engine.defn.normalise:measure": Plant(
+        lambda: _eps_statistic(None), lambda: _eps_statistic(torch.full((4,), 0.1)), raises=UnsupportedMeasurementError),
     "tensor_engine.relative:Relative.__post_init__": tuple(
         Plant(lambda edit=edit: edit(LARS.transform), lambda: replace(LARS.transform, floor=0.5), raises=ValueError)
         for edit in (lambda lars: replace(lars, floor=2.0, ceiling=1.0),
@@ -726,6 +742,8 @@ PLANTS |= {f"tensor_engine.frontend:_Builder.{method}": tuple(
     for method, (clean, faults) in BUILDER.items()}
 
 NOT_CHECKS = {
+    "tensor_engine.primitives.base:Primitive.stream_role":
+        "the pre-binding role label, not a verdict; Graph._op checks it against the term (refusals_8)",
     "tensor_engine.primitives.spatial_pool:SpatialPool.predict":
         "unplantable: refuses unconditionally (no moment rule), so no input returns",
     "tensor_engine.primitives.spatial_pool:SpatialPool.limit_fluctuation":

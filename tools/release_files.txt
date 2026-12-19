@@ -460,6 +460,7 @@ formal/TensorEngine/Axioms/WidthRegion.lean
 formal/TensorEngine/Axioms/ZeroPivotExec.lean
 formal/TensorEngine/Axioms/ZeroPivotNoGo.lean
 formal/TensorEngine/BroadMathlibImports.txt
+formal/TensorEngine/Core/Alternating.lean
 formal/TensorEngine/Core/Api.lean
 formal/TensorEngine/Core/Attained.lean
 formal/TensorEngine/Core/Box.lean
@@ -475,9 +476,11 @@ formal/TensorEngine/Core/Divisor.lean
 formal/TensorEngine/Core/Dyadic.lean
 formal/TensorEngine/Core/Elementary.lean
 formal/TensorEngine/Core/Envelope.lean
+formal/TensorEngine/Core/Fold.lean
 formal/TensorEngine/Core/Gauss.lean
 formal/TensorEngine/Core/GaussApi.lean
 formal/TensorEngine/Core/Gradient.lean
+formal/TensorEngine/Core/InitMoment.lean
 formal/TensorEngine/Core/Lazy.lean
 formal/TensorEngine/Core/Linear.lean
 formal/TensorEngine/Core/Lookup.lean
@@ -512,6 +515,8 @@ formal/TensorEngine/Core/ScalarJet.lean
 formal/TensorEngine/Core/ScalarInit.lean
 formal/TensorEngine/Core/ScalarMap.lean
 formal/TensorEngine/Core/ScalarParity.lean
+formal/TensorEngine/Core/ScalarDirection.lean
+formal/TensorEngine/Core/ScalarRows.lean
 formal/TensorEngine/Core/ScalarSeries.lean
 formal/TensorEngine/Core/ScalarSums.lean
 formal/TensorEngine/Core/SliceParity.lean
@@ -1529,6 +1534,7 @@ formal/TensorEngine/Proofs/Composition3/ReuseMoments.lean
 formal/TensorEngine/Proofs/Composition3/ReuseRound3.lean
 formal/TensorEngine/Proofs/Composition3/StepsBound.lean
 formal/TensorEngine/Proofs/Compression.lean
+formal/TensorEngine/Proofs/Core/Alternating.lean
 formal/TensorEngine/Proofs/Core/Axioms.lean
 formal/TensorEngine/Proofs/Core/Box.lean
 formal/TensorEngine/Proofs/Core/Carries.lean
@@ -1546,11 +1552,13 @@ formal/TensorEngine/Proofs/Core/Elementary.lean
 formal/TensorEngine/Proofs/Core/Envelope.lean
 formal/TensorEngine/Proofs/Core/Erf.lean
 formal/TensorEngine/Proofs/Core/Floor.lean
+formal/TensorEngine/Proofs/Core/Fold.lean
 formal/TensorEngine/Proofs/Core/Gauss.lean
 formal/TensorEngine/Proofs/Core/Gradient.lean
 formal/TensorEngine/Proofs/Core/HermiteDensity.lean
 formal/TensorEngine/Proofs/Core/HermiteDeriv.lean
 formal/TensorEngine/Proofs/Core/HermiteGauss.lean
+formal/TensorEngine/Proofs/Core/InitMoment.lean
 formal/TensorEngine/Proofs/Core/Lookup.lean
 formal/TensorEngine/Proofs/Core/Meaning.lean
 formal/TensorEngine/Proofs/Core/Mehler.lean
@@ -1616,6 +1624,8 @@ formal/TensorEngine/Proofs/Core/ScalarFlat.lean
 formal/TensorEngine/Proofs/Core/ScalarInit.lean
 formal/TensorEngine/Proofs/Core/ScalarMap.lean
 formal/TensorEngine/Proofs/Core/ScalarParity.lean
+formal/TensorEngine/Proofs/Core/ScalarDirection.lean
+formal/TensorEngine/Proofs/Core/ScalarRows.lean
 formal/TensorEngine/Proofs/Core/ScalarSeries.lean
 formal/TensorEngine/Proofs/Core/ScalarSums.lean
 formal/TensorEngine/Proofs/Core/SliceParity.lean
@@ -4490,6 +4500,7 @@ tensor_engine/dataflow.py
 tensor_engine/decay_reading.py
 tensor_engine/defn/__init__.py
 tensor_engine/defn/accumulate.py
+tensor_engine/defn/alternating.py
 tensor_engine/defn/bases.py
 tensor_engine/defn/contractions.py
 tensor_engine/defn/correspondence.py
@@ -4497,6 +4508,7 @@ tensor_engine/defn/counts.py
 tensor_engine/defn/diff.py
 tensor_engine/defn/entrywise.py
 tensor_engine/defn/fold.py
+tensor_engine/defn/init.py
 tensor_engine/defn/key_sum.py
 tensor_engine/defn/keys.py
 tensor_engine/defn/laws.py
@@ -4512,14 +4524,18 @@ tensor_engine/defn/program.py
 tensor_engine/defn/queries.py
 tensor_engine/defn/reads.py
 tensor_engine/defn/rec.py
+tensor_engine/defn/retention.py
+tensor_engine/defn/rows.py
 tensor_engine/defn/rules.py
 tensor_engine/defn/run.py
 tensor_engine/defn/scalar.py
 tensor_engine/defn/scan.py
 tensor_engine/defn/selection.py
+tensor_engine/defn/stochastic.py
 tensor_engine/defn/structure.py
 tensor_engine/defn/surface.py
 tensor_engine/defn/term.py
+tensor_engine/defn/writes.py
 tensor_engine/depth_law.py
 tensor_engine/desiderata.py
 tensor_engine/dual.py
@@ -5032,6 +5048,7 @@ tests/test_decay_reading.py
 tests/test_defn.py
 tests/test_defn_axes.py
 tests/test_defn_reads.py
+tests/test_defn_rows.py
 tests/test_defn_rules.py
 tests/test_defn_scalar_map.py
 tests/test_delta_mixers.py
@@ -5136,6 +5153,7 @@ tests/test_identity_streams.py
 tests/test_imposed_scale.py
 tests/test_init.py
 tests/test_init_law.py
+tests/test_init_moment.py
 tests/test_input_set.py
 tests/test_interval_upper.py
 tests/test_intervals.py

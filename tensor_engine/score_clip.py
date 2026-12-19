@@ -57,7 +57,7 @@ def scaling_param(graph: Graph, t: Tensor, uses: dict[str, int] | None = None) -
     from .primitives.base import PARAM
     uses = _uses(graph) if uses is None else uses
     op = t.producer
-    if op is None or of(op).stream_role == "start":       # past the first block, a stream is not its start's input
+    if op is None or op.stream_role == "start":       # past the first block, a stream is not its start's input
         return None
     homogeneous = of(op).rescaling(op).homogeneous
     if PARAM in homogeneous and op.param is not None and uses[op.param.name] == 1:

@@ -17,7 +17,7 @@ from ..exponents import ONE
 from ..graph import Graph, Tensor
 from ..defn import rules as exponents
 from ..defn import term
-from .base import (ALL, BOUNDED, POSITIVE, BaseValue,
+from .base import (ALL, BOUNDED, POSITIVE,
                    Dependence, Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, passes, rescaled,
                    subgaussian, NONPOSITIVE, entry_ceiling)
 
@@ -194,7 +194,7 @@ def _run(op, x):
     return torch_ops.act(x, executed(op))
 
 
-class Act(BaseValue, Primitive):
+class Act(Primitive):
     kind = "act"
     _, assumes, own_stated = _registered()
     sums_operands = False
@@ -260,8 +260,6 @@ class Act(BaseValue, Primitive):
     def held_coordinates(self, op, held):
         return held                         # each entry where it was
 
-    def order_preserving(self, op, dim):
-        return ACTIVATIONS[op.attrs["fn"]].strictly_monotone
 
     def invariance(self, op, out, copies):
         # an activation returning its input unchanged passes every change as it is
@@ -289,11 +287,6 @@ class Act(BaseValue, Primitive):
     def dependence(self, op):
         # a function of its one input at each coordinate (the input's law: the activation rules' Gaussian reading)
         return Dependence()
-
-    def flat_at(self, op, values, graph):
-        # phi'(c) == 0 exactly and as executed in every dtype
-        c, act = values[0], ACTIVATIONS[executed(op)]
-        return [c is not None and all(act.derivative_vanishes(x, dtype) for x, dtype in c.points())], False
 
     def init_parity(self, op, xs, sweep):
         return xs[0] if ACTIVATIONS[op.attrs["fn"]].odd else provenance.par_generic(xs[0])
