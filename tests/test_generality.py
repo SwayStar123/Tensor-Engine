@@ -91,6 +91,8 @@ def fingerprint(definition, *, structural=False):
     indexes, labels = {}, {}
 
     def freeze(value):
+        if structural and type(value) in (int, float) and math.isfinite(value):
+            return Fraction(value)
         if structural and isinstance(value, t.Label):
             # Alpha-renaming preserves which axes are shared and which are contracted.
             return (labels.setdefault(value, len(labels)), value.sort, value.dim, value.count,
@@ -440,10 +442,12 @@ def coefficients(result, rules=None):
     if rules is None:
         rules = parameterize(result, ADAM)
     assert rules.keys() == result.params.keys()
+    assert result.scales.keys() == result.params.keys() and result.evaluated_factors == result.factors
     required = {s.name for s in charged(result, rules)}
     rows = {}
     for name, p in result.params.items():
         r = rules[name]
+        assert (result.scales[name].sigma, result.scales[name].mu) == (p.sigma, p.mu)
         assert r.status is Status.STEPPED and r.param == name == p.param.name
         assert not r.refused and not r.past_crossover and not r.ray_limits and not r.lr_crossovers
         row = Coefficients(p.sigma, p.mu, p.grad, r.multiplier, r.init_std, r.lr, r.eps, r.weight_decay,
@@ -488,6 +492,15 @@ def coefficients(result, rules=None):
     for key, decisions in [("obligations", result.decided), *((f"rule/{k}", r.decided) for k, r in rules.items())]:
         assert not any(d.outcome == Decision.FAILED for d in decisions)
         premises[key] = set(decisions)
+    premises.update({f"row/{quantity}/{key}": records(regimes)
+                     for (quantity, key), regimes in result.row_regimes.items()})
+    premises["evaluated"] = {GradientBound(name, "scales", (scales.sigma, scales.mu, scales.grown,
+                                                             name in result.gradient_uses, name in result.trained_uses))
+                              for name, scales in result.scales.items()}
+    regimes = result.regimes()
+    premises["reads"] = {GradientBound(r.op, "read", (r, r.forward, r.change, r.enforced,
+                                                       tuple(sorted(regimes[r].items())) if isinstance(regimes[r], dict)
+                                                       else regimes[r])) for r in result.reads}
     premises["gradients"] = gradient_evidence(result)
     premises["gradient_qualifications"] = {
         GradientBound(k, "conditional gradient", (p.unproven, p.proven_grad, p.grad_peak, p.eps_gradient,
@@ -635,6 +648,12 @@ def match_shipped(actual, reference, aliases=None):
         if isinstance(s, GradientBound):
             if s.kind == "required by every coefficient":
                 return s._replace(name=statement_name(s.name))
+            if s.kind == "read":
+                r, forward, change, enforced, verdict = s.evidence
+                def translate(witness):
+                    return None if witness is None else replace(witness, use=rename(witness.use))
+                r = replace(r, op=aliases.get(r.op, r.op), tensor=aliases.get(r.tensor, r.tensor))
+                s = s._replace(evidence=(r, translate(forward), translate(change), enforced, verdict))
             if s.kind == "conditional epsilon":
                 s = s._replace(evidence=tuple((corresponding(p), scale) for p, scale in s.evidence))
             if s.kind == "crossover":
@@ -660,12 +679,13 @@ def match_shipped(actual, reference, aliases=None):
             continue
         owner, sep, site = (name or "").rpartition("/")
         other = owner + sep + aliases.get(site, site) if name else name
+        assert other in actual.premises, other
         found = {replace(s, at=tuple(sorted(s.at)), reasons=tuple(sorted(s.reasons))) if isinstance(s, Stated) else s
                  for s in actual.premises[other]}
         required = {corresponding(s) for s in conditions}
         missing = {evidence_key(s, memo) for s in required} - {evidence_key(s, memo) for s in found}
         assert not missing, (name, missing)
-        if name in ("gradients", "gradient_sized", "refutations", "assumed", "gradient_qualifications"):
+        if name in ("gradients", "gradient_sized", "refutations", "assumed", "gradient_qualifications", "evaluated"):
             assert required == found
         if name == "crossovers":
             # Additional intermediate sites have independent baseline entries.
@@ -960,6 +980,20 @@ def test_generality_plants():
     assert repr(alias) == repr(-width) and digest(alias) != digest(-width)
     with pytest.raises(AssertionError):
         check_premises("phase_gate", coefficients(replace(derivation, grad={**derivation.grad, "W_in": alias})))
+    for field in ("sigma", "mu", "grown"):
+        changed = replace(derivation.scales["W_out"], **{field: Mono.of(width=99)})
+        fault = replace(derivation, scales={**derivation.scales, "W_out": changed})
+        with pytest.raises(AssertionError):
+            match_shipped(coefficients(fault), clean)
+    no_witness = tuple(replace(read, forward=None, change=None) for read in derivation.reads)
+    row = {k: v for k, v in derivation.row_regimes.items() if k != ("delta", "probe")}
+    for fault in (dict(reads=()), dict(reads=no_witness), dict(row_regimes=row)):
+        altered = coefficients(replace(derivation, **fault))
+        with pytest.raises(AssertionError):
+            match_shipped(altered, clean)
+        with pytest.raises(AssertionError):
+            check_premises("phase_gate", altered)
+
     for fault in (dict(assumed=["missing hypothesis"]), dict(params={**derivation.params,
                   "W_in": replace(derivation.params["W_in"], unproven=True, proven_grad=None)})):
         altered = coefficients(replace(derivation, **fault))
@@ -1611,6 +1645,10 @@ def test_ratchet_plants(tmp_path):
     distinct(registered, "independent", t.Defn(t.co("mul", operand, replace(operand))))
     registered = {}
     distinct(registered, "rms_user", rms)
+    half = example(RESPELLINGS["half_div"], inputs)[0]
+    distinct(registered, "half_div", half)
+    with pytest.raises(AssertionError, match="duplicates"):
+        distinct(registered, "float", t.Defn(t.co("div", half.out.args[0], t.Const((), 2.))))
     cap = example(NOVEL["softmax_capped"], inputs)[0]
     distinct(registered, "softmax_capped", cap)
     numerator, denominator = cap.out.args
