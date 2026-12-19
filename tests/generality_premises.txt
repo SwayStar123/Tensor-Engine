@@ -74,3 +74,37 @@ readout coherence, generic constants aef84bcbbc368070dde3
 spread feature softmax derivative 7b0f47d5c94ff15e32e9
 [smooth_clip:* smooth_clip:W_in smooth_clip:W_out]
 symmetric activation input 1f9c5f38b43b7e3d0480
+[ref/rms_user ref/rms_div ref/rms_eps_first ref/rms_xx ref/rms_inverse_first]
+reference premises d650c65dae8569761fc4
+[ref/layer_hand ref/layer_div]
+reference premises 70d552e498e7032811ea
+[ref/softmax_noshift ref/softmax_mean_shift ref/softmax_live_max]
+reference premises 9acffcb3bafcd08c18ae
+[ref/half_mul ref/half_div ref/half_left]
+reference premises 1bbf47c21d90d31a35b1
+[ref/gelu_tanh_hand]
+reference premises 240cf696c44bae08f979
+[ref/silu_gate ref/silu_tanh ref/swish_hand]
+reference premises 13c200f6612d74dd563c
+[ref/abs_twice ref/abs_max ref/abs_relu]
+reference premises 6aa2378ff75de7d7e44b
+[ref/sigmoid_tanh]
+reference premises 63cbcd4aca597504772e
+[ref/residual_ab ref/residual_ba]
+reference premises 2a8d138de7caa12cafcf
+[ref/linear_transpose ref/linear_weight_first ref/transposed_weight]
+reference premises 2761fa9e5bb747f7bf91
+[ref/scores_ein ref/scores_reduce]
+reference premises 4f21558a9b06c2bf7467
+[ref/softmax_bias]
+reference premises 2e1383fe2c7395fd4f33
+[ref/rms_two_axes]
+reference premises 7d1751b12e1ce3c6a5b3
+[ref/learned_temperature]
+reference premises 020d0728772809e871ef
+[ref/smooth_clip]
+reference premises a3d83fb9ae27a8d64887
+[ref/phase_gate]
+reference premises 7e9a77974916aa33c07b
+[ref/softmax_capped]
+reference premises 90c2d835c157f06d801d

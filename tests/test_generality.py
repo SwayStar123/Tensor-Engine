@@ -2,6 +2,7 @@
 import ast
 import subprocess
 from dataclasses import fields, replace
+from functools import cache
 from hashlib import sha256
 from pathlib import Path
 from typing import NamedTuple
@@ -80,15 +81,24 @@ def fingerprint(definition):
     return sha256(repr(dag).encode()).hexdigest()[:20]
 
 
-def check_term(name, definition, respelling, table=TERMS):
-    family = "respelling" if respelling else "novel"
-    expected = fingerprint(definition)
-    matches = []
-    for line in table.read_text().splitlines():
+def term_index(text):
+    known, digests = {}, set()
+    for line in text.splitlines():
         cohort, key, digest = line.split()
-        if key == name or digest == expected:
-            matches.append((cohort, key, digest))
-    assert matches == [(family, name, expected)]
+        assert key not in known and digest not in digests, line
+        known[key] = (cohort, digest)
+        digests.add(digest)
+    return known
+
+
+@cache
+def registered_terms():
+    return term_index(TERMS.read_text())
+
+
+def check_term(name, definition, respelling, table=TERMS):
+    known = registered_terms() if table == TERMS else term_index(table.read_text())
+    assert known[name] == ("respelling" if respelling else "novel", fingerprint(definition))
 
 
 def example(probe, inputs, ratio=1):
@@ -145,6 +155,8 @@ def example(probe, inputs, ratio=1):
         for op in g.ops[start:]:
             if op.param:
                 stored = model.params[model.key(op.param.name, 0)]
+                if probe.zero_init:
+                    assert not torch.count_nonzero(stored)
                 with torch.no_grad():
                     stored.copy_(w.mT if transpose else w)
                 leaves.append(stored)
@@ -253,11 +265,26 @@ def required_premises(text):
     return required
 
 
+@cache
+def premise_index():
+    index = {}
+    for site, line in required_premises(PREMISES.read_text()):
+        index.setdefault(site.partition(":")[0], set()).add((site, line))
+    return index
+
+
+def check_reference(name, answer):
+    # Shipped references have their own obligations even when the user term is refused.
+    signature = sorted((site or "*", repr(s)) for site, items in answer.premises.items() for s in items)
+    key = f"ref/{name}"
+    assert premise_index()[key] == {(key, "reference premises " + sha256(repr(signature).encode()).hexdigest()[:20])}
+
+
 def check_premises(name, answer):
     # Stated's record includes its mathematical statement, evidence and application sites.
     actual = {(f"{name}:{site or '*'}", f"{s.name} {sha256(repr(s).encode()).hexdigest()[:20]}")
               for site, statements in answer.premises.items() for s in statements}
-    needed = {pair for pair in required_premises(PREMISES.read_text()) if pair[0].startswith(name + ":")}
+    needed = premise_index()[name]
     assert needed == actual, (needed - actual, actual - needed)
 
 
@@ -293,6 +320,7 @@ def run(name, probe, respelling):
         shipped = builder(ref, *ports)
         expected = validate(derive_for(reference(shipped), ADAM), start, shipped, probe.transpose)
         check_balance(expected.rows, ref, shipped, probe)
+        check_reference(name, expected)
     if not respelling:
         compare(probe.reference(*args))
         wide_compare(probe.reference(*wide_args))
@@ -315,6 +343,7 @@ def run(name, probe, respelling):
 
 def test_generality(request):
     assert (RESPELLINGS, NOVEL) == REGISTERED
+    assert registered_terms().keys() == RESPELLINGS.keys() | NOVEL.keys()
     assert not RESPELLINGS.keys() & NOVEL.keys()
     errors = []
     failures = {}
@@ -507,10 +536,19 @@ def test_generality_plants():
             check_premises("softmax_bias", coefficients(derived))
     rows = answer.rows
     check_balance(rows, g, output, bias)
+    initialize = GraphModel._init
+
+    def shift(model, op):
+        value = initialize(model, op)
+        with torch.no_grad():
+            value.add_(1)
+        return value
+
+    with patch.object(GraphModel, "_init", shift), pytest.raises(AssertionError):
+        run("softmax_bias", bias, False)
     random = rows["probe_0"]._replace(sigma=Mono(), init_std=Mono())
     with pytest.raises(AssertionError):
         check_balance({**rows, "probe_0": random}, g, output, bias)
-
 
     half = RESPELLINGS["half_mul"]
     g, inputs, finish = surround(half.layout)
@@ -530,6 +568,31 @@ def test_generality_plants():
 
     with patch.object(GraphModel, "factor", scaled), pytest.raises(AssertionError):
         check(derived, rules, start, output)
+
+
+def test_invalid_answers():
+    probe = RESPELLINGS["rms_user"]
+    g, inputs, finish = surround(probe.layout)
+    result = derive_for(finish(probe.reference(g, *inputs)), ADAM)
+    rules = parameterize(result, ADAM)
+    clean = coefficients(result, rules)
+    check_reference("rms_user", clean)
+    for fault in (dict(unsettled=("unsettled",)), dict(issues=["invalid"]), dict(unsound={("param", "W_in"): ()}),
+                  dict(outside_domain="outside")):
+        with pytest.raises(AssertionError):
+            coefficients(replace(result, **fault), rules)
+    for fault in ({"W_in": rules["W_in"]}, {**rules, "W_in": replace(rules["W_in"], refused=("refused",))},
+                  {**rules, "W_in": replace(rules["W_in"], lr=None)}):
+        with pytest.raises(AssertionError):
+            coefficients(result, fault)
+
+    def missing_reference(*args, original=coefficients):
+        answer = original(*args)
+        kept = {s for s in answer.premises[None] if "radial share" not in s.name}
+        return answer._replace(premises={**answer.premises, None: kept})
+
+    with patch(__name__ + ".coefficients", side_effect=missing_reference), pytest.raises(AssertionError):
+        run("rms_user", probe, True)
 
 
 def test_ratchet_plants(tmp_path):
