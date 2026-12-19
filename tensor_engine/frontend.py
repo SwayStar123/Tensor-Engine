@@ -75,6 +75,7 @@ from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, SPREAD_IDS, WI
                           traced_power_law)
 from .buffers import BufferFamily
 from .checks import Fired
+from .defn.surface import numeric_args
 from .errors import DerivationError, FrontendError
 from .read_log import REGISTRIES, Reads, kind_of
 from .forward_check import (REMEDY, Fold, Law, Rounded, TracedForward, Unscaled, check, entries, links, qualified,
@@ -98,7 +99,7 @@ from .param_geometry import contracted
 from . import roundoff
 from .parameterization import (STEP_FIELDS, Rule, Status, factor_branches, require_branch,
                                require_factor_branch, rule_for, unit_rules)
-from .primitives import PRIMITIVES, of, traced_functions
+from .primitives import of, traced_functions
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
 from .primitives.offset import selected_table, slot_rows, table_axes
 from .primitives.route import Run
@@ -817,7 +818,7 @@ class Traced:
     # engine name -> (the base build's value before any forward, each axis' extent: fixed, a graph dim's name, or None
     # growing as no dim) of each module buffer the graph loads from outside every stack
     buffers: dict[str, tuple[torch.Tensor, tuple[int | str | None, ...]]] = field(default_factory=dict)
-    # (op, attribute) of a numeric constant (`Primitive.numeric_args`) -> its exponent per axis over the probes: the
+    # (op, attribute) of a numeric constant (`defn.surface.numeric_args`) -> its exponent per axis over the probes: the
     # forward's own law, which setup holds to the derived scale (`setup_plan`)
     numeric_laws: dict[tuple[str, str], dict[str, Fraction]] = field(default_factory=dict)
 
@@ -1698,6 +1699,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     builder.result.unscaled = tuple(Unscaled(name, builder.node_tensors(readers), law)
                                     for name, readers, law in builder.unscaled)
     _check_families_consumed(models, builder.attached)
+    _check_batch_unsplit(builder.g)
     builder.result.forward = TracedForward(tuple(forward), traced_links, probes, example, use_export)
     builder.g.stated.extend(traced_power_law(a, v) for a, v in axes.items() if v[2] != v[1])
     builder.g.stated.extend(structural_depth(a, deeper[a][1] if check and a in deeper else None)
@@ -1834,6 +1836,15 @@ def _check_families_consumed(models: list[nn.Module], attached: set[str]) -> Non
     if declared - buffers or declared - attached:
         raise FrontendError(f"tensor_engine_buffer_families keys {sorted(declared - buffers)} are not module buffers "
                             f"and keys {sorted(declared & buffers - attached)} are read by no traced op")
+
+
+def _check_batch_unsplit(graph: Graph) -> None:
+    """No recorded view splits the batch into several axes: the split's extent is not recorded, so it neither replays
+    nor derives (a more specific refusal on the way, e.g. a fixed score table, is raised first)."""
+    for op in graph.ops:
+        if "physical_shape" in op.attrs and list(op.attrs["physical_shape"]).count("batch") > 1:
+            raise FrontendError(f"{op.output.name}: a view splitting the batch into several axes is not modelled (the "
+                                "split's extent is not recorded)")
 
 
 def _sharing_key(outside: Mapping[str, frozenset[str]], name: str) -> str:
@@ -2914,7 +2925,7 @@ def _meta_leaf(value):
 def trace_form(gm: fx.GraphModule, masked: frozenset[tuple[str, str]] = frozenset()) -> tuple:
     """``gm``'s nodes as two traces compare (`_form_leaf`): each one's op, name, target, arguments and `FORM_META`
     (Dynamo's module ids, keys of ``nn_module_stack``, by their order of appearance); the numeric constants ``masked``
-    ((node name, attribute): `Primitive.numeric_args`) left out."""
+    ((node name, attribute): `defn.surface.numeric_args`) left out."""
     ids: dict = {}
 
     def meta(key, value):
@@ -2925,7 +2936,7 @@ def trace_form(gm: fx.GraphModule, masked: frozenset[tuple[str, str]] = frozense
     def arguments(n) -> tuple:
         args, kwargs = list(n.args), dict(n.kwargs)
         primitive = traced_functions().get(n.target) if masked and n.op == "call_function" else None
-        for argument, (index, key, _) in (primitive.numeric_args if primitive is not None else {}).items():
+        for argument, (index, key, _) in numeric_args(primitive).items():
             if (n.name, argument) in masked:
                 kwargs.pop(key, None)
                 args[index:index + 1] = [None] * (len(args) > index)
@@ -4599,13 +4610,13 @@ def _block_graph(gm: fx.GraphModule, path: str, nodes: list, buffers: set[str]) 
 
 
 def _numeric_sites(gm: fx.GraphModule, block_of: Callable) -> list[tuple[tuple, fx.Node, str, Any]]:
-    """Each numeric constant (`Primitive.numeric_args`) of ``gm``'s traced calls: (its key, its call, the attribute,
+    """Each numeric constant (`defn.surface.numeric_args`) of ``gm``'s traced calls: (its key, its call, the attribute,
     its value), keyed by (its stack or None, the call's target, its place among those in its block, the attribute),
     which the blocks of one stack share."""
     found, seen = [], Counter()
     for node in gm.graph.nodes:
         primitive = traced_functions().get(node.target) if node.op == "call_function" else None
-        for argument, (index, key, default) in (primitive.numeric_args if primitive is not None else {}).items():
+        for argument, (index, key, default) in numeric_args(primitive).items():
             block = block_of(node)
             seen[block, node.target, argument] += 1
             value = node.kwargs.get(key, node.args[index] if len(node.args) > index else default)
@@ -4651,7 +4662,7 @@ def _marked(node: fx.Node, args: tuple, kwargs: tuple) -> tuple[tuple, tuple]:
     """A call's encoded ``args`` and ``kwargs`` (`_fx_key`) with its numeric constants marked `_Numeric`: read through
     their law (`_Builder.numeric`), not compared across builds of other depths (`_across_builds`)."""
     primitive = traced_functions().get(node.target) if node.op == "call_function" else None
-    for index, key, _ in primitive.numeric_args.values() if primitive is not None else ():
+    for index, key, _ in numeric_args(primitive).values():
         args = tuple(_Numeric(a) if k == index else a for k, a in enumerate(args))
         kwargs = tuple((k, _Numeric(a) if k == key else a) for k, a in kwargs)
     return args, kwargs
@@ -4659,7 +4670,7 @@ def _marked(node: fx.Node, args: tuple, kwargs: tuple) -> tuple[tuple, tuple]:
 
 @dataclass(frozen=True)
 class _Numeric:
-    """A numeric constant's value in a block's signature (`Primitive.numeric_args`): the blocks of one build hold it
+    """A numeric constant's value in a block's signature (`defn.surface.numeric_args`): the blocks of one build hold it
     equal; builds of other depths may not (a constant of the total depth), which its law over the probes reads."""
     value: Any
 
@@ -5164,10 +5175,10 @@ class _Builder:
         return tuple(one(node, record) for node, record in zip(self.groups[n.name], self.records))
 
     def numeric(self, n, argument: str):
-        """The base build's value of numeric constant ``argument`` of traced call ``n`` (`Primitive.numeric_args`),
+        """The base build's value of numeric constant ``argument`` of traced call ``n`` (`defn.surface.numeric_args`),
         read through its power law over the probes (continued at each target build) and recorded as the forward's own
         law (`Traced.numeric_laws`), which setup holds to the derived scale."""
-        index, key, default = traced_functions()[n.target].numeric_args[argument]
+        index, key, default = numeric_args(traced_functions()[n.target])[argument]
         values = self.literal(n, index, key, default)
         depths = self.numeric_depths.get((n.name, argument), {})      # every probe at base depth 1
         points = [dict.fromkeys(depths, 1)] * self.probe_count + [point for _, point in self.targets]
@@ -5225,7 +5236,7 @@ class _Builder:
         x = self.values[source]
         depth = Mono.of(**{self.stacks[prefix]: 1})
         producer = x.tensor.producer
-        if producer is not None and of(producer).stream_role == "start" and not self._updated(x.tensor):
+        if producer is not None and producer.stream_role == "start" and not self._updated(x.tensor):
             producer.attrs["depth"] = depth
             self.streams[prefix] = x
         else:
@@ -6670,11 +6681,23 @@ class _Builder:
         self.current_node = n.name
         return selected[0]
 
+    def bind_dropout(self, node, x, rates, training, per: str, name: str | None = None):
+        """``x`` through the dropout the call (or module) is in each build: ``rates`` and ``training`` per build, base
+        first (the op is named ``name``, default the node's). Identity when no build drops."""
+        if len(set(training)) != 1:
+            raise FrontendError(f"{node.name}: the training flag differs between builds")
+        if not training[0] or all(p == 0 for p in rates):
+            return x
+        if any(not 0 < p < 1 for p in rates):
+            raise FrontendError(f"{node.name}: dropout rates {rates} must all be in (0, 1) (or all 0)")
+        ratio = self.factor(*(math.sqrt(p / (1 - p)) for p in rates))
+        return replace(x, tensor=self.g.dropout(x.tensor, float(rates[0]), name=name or node.name, ratio=ratio,
+                                                per=per))       # an entrywise mask keeps the layout
+
     def dropout_module(self, n, x: Value, mod, path: str) -> Value:
         """`nn.Dropout` at each build's rate and mode."""
         rates = [m[path].p for m in self.modules]
-        return PRIMITIVES["dropout"].dropped(self, n, x, rates, [m[path].training for m in self.modules],
-                                             "coordinate")
+        return self.bind_dropout(n, x, rates, [m[path].training for m in self.modules], "coordinate")
 
     def score_mask(self, n, x: Value, mask, fills: tuple, true_means_visible: bool) -> Value:
         """``x.masked_fill(mask, -inf)`` or ``torch.where(mask, x, -inf)`` at a fixed ``mask`` (the fill may be the
@@ -6800,8 +6823,8 @@ class _Builder:
         if bias is not None:
             scores = bias(scores, prefix + "_bias")
         probs = self.g.softmax(scores, prefix + "_probs", mask=mask, keys=keys, queries=attending, key_count=count)
-        probs = PRIMITIVES["dropout"].dropped(
-            self, n, Value(probs, []), dropout, training, "coordinate", prefix + "_probs_drop").tensor
+        probs = self.bind_dropout(
+            n, Value(probs, []), dropout, training, "coordinate", prefix + "_probs_drop").tensor
         if attention_layout and any(rate != 0 for rate in dropout):
             probs.producer.attrs["attention_layout"] = True
         reason = f"internal to the fused attention {n.name}" + (f", whose {obstacle}" if obstacle else "")
@@ -8801,7 +8824,7 @@ class _Builder:
             return x        # an exact no-op, as adding zero (`add_constant`)
         factor = self.factor(*(float(v) for v in cs))
         producer = x.tensor.producer
-        if producer is not None and of(producer).stream_role is not None:
+        if producer is not None and producer.stream_role is not None:
             raise FrontendError(f"{n.name}: a constant times the residual stream (e.g. (x + f(x)) * c) rescales the "
                                 "stream at every block, a depth-dependent scale the engine does not model")
         # Fuse a constant into the op that just produced x when that op's multiplier scales its whole output
@@ -8815,7 +8838,7 @@ class _Builder:
                    and self.values[node.name].tensor is x.tensor}
         external_users = {user for alias in aliases for user in alias.users if user not in aliases}
         single_use = source_node in aliases and external_users == {n}
-        if producer is not None and of(producer).output_factor and producer.has_factor \
+        if producer is not None and producer.has_factor and of(producer).output_factor(producer) \
                 and producer.factor is not None and single_use:
             producer.attrs["factor"] = producer.factor + factor
             producer.attrs["base_factor"] = producer.attrs.get("base_factor", 1.0) * float(cs[0])
@@ -9750,7 +9773,7 @@ class _Builder:
         dimensions = tuple(dim % rank for dim, rank in zip(dimensions, ranks))
         dim = dimensions[0]
         if x.axes[dim].role in ("batch", "pos"):
-            # unlaid parts store the batch at axis 0, and the executor joins their last stored position axis by default
+            # unlaid parts store the batch at axis 0 and one position axis, which the executor joins by default
             # (`_joined_axis`); any other axis is laid out
             unlaid = all(v.physical_axes is None for v in floats)
             batch = unlaid and x.axes[dim].role == "batch"

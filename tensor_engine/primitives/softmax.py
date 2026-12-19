@@ -15,17 +15,16 @@ from .. import core, provenance, rulelang, rules, softmax_moments
 from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
 from ..claims import KEY_POSITION_NULL
 from ..errors import DerivationError, LimitRefusal
-from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
+from ..exponents import ONE, Mono, is_mono, mono_min
 from ..defn import term
 from ..graph import Dim, Graph, Tensor, exact_count
 from ..lipschitz import OpBound, const, key_count
-from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
 from ..index_maps import IndexMap, Map, at_least
 from .base import (KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, PairCounts,
                    Primitive, Sums, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs,
                    finite_keys, forward_accumulation,
-                   passes, visible_counts, visible_keys, unmasked)
+                   passes, visible_counts, visible_keys)
 from ..softmax_moments import KEY, class_moments, coefficients, mobius, set_partitions
 from .keymask import Visibility, declared_key_extent, score_axes
 
@@ -82,10 +81,8 @@ class Softmax(Primitive):
     kind = "softmax"
     sums_operands = False
     unit_constant = False
-    carries_copies = True                   # normalises over key positions, alike for every slice of its dims
     sums = Sums.DECLARED
     assumes = (SPREAD_ATTENTION,)
-    normalises = (VISIBLE, (0,))
 
     def defn(self, op):
         return term.Defn(row_weights(op), lambda xs, w, ctx: softmax(xs[0], _mask(op)))
@@ -131,9 +128,6 @@ class Softmax(Primitive):
         return graph._op(Softmax.kind, (x,), x.dims, name, keys=shown.keys, queries=shown.queries, mask=mask,
                          plain_rows=plain, nonempty_rows=nonempty, **count_attrs(key_count))
 
-    def overlap_carry(self, op, i):
-        return Carry(Role.ROWS) if plain_rows(op.inputs[0]) else None     # its own mask's rows, not masked upstream
-
     rule_set = rulelang.RuleSet(
         "softmax",
         # T weights summing to 1: uniform at init, within e^{+-2M}/T for a score range <= 2M (spread attention: assumed)
@@ -146,39 +140,17 @@ class Softmax(Primitive):
         backward=(claim("SOFTMAX_DERIVATIVE", v=G, keys=VISIBLE),))
     claims = rule_set.claims() + ("KEY_POSITION_NULL",)       # its invariance reads the shift facts
 
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        """First-order centering of the smooth softmax Jacobian applied to the cotangent."""
-
-        grads = rules.backward(op, xs, g, p, factor, a)
-        centered = [{}]
-        for axis in sym.axes[0]:
-            part = sym.centered.get(axis)
-            terms = [] if part is None else rules.backward(op, xs, part, p, factor, a)
-            dev = sym.devs[0].get(axis)
-            if dev is not None:
-                terms.append(grads[0] + dev - xs[0])
-            centered[0][axis] = mono_max(terms) if terms else None
-        return grads, centered
-
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
 
     def dependence(self, op):
         return Dependence()     # scores' rows read as independent: covered by its stated assumption
 
-    def logits(self, op):
-        return op.inputs[0]
-
     def invariance(self, op, out, copies):
         # softmax(s + c) = softmax(s) for any c constant along the keys (claims.KEY_POSITION_NULL, per mask; a mask
         # without a proved fact gets none)
         shifts = _SHIFT_FACTS.get(_mask(op)) in KEY_POSITION_NULL.facts
         return [passes(out) | ({KEYS} if shifts else set())]
-
-    def divisor_nonzero(self, op, z):
-        """A row's sum of exponentials: nonzero unless every key it reads is masked (-inf), e.g. a fully padded row
-        (an unknown logit is taken finite: -inf is a structural constant)."""
-        return unmasked(op.inputs[0])
 
     def backward_zero(self, op, z, pz):
         return [False] * len(op.inputs), None

@@ -93,7 +93,7 @@ def flows(graph: Graph) -> tuple[Flow, ...]:
     names = dict.fromkeys(op.output.dims[j].name for op in graph.ops for j in of(op).copy_axes(op))
     streams: dict[str, list[str]] = {}       # stream start -> its update ops' outputs (the typical layer carries them)
     for op in graph.ops:
-        if of(op).stream_role == "update":
+        if op.stream_role == "update":
             streams.setdefault(Graph.stream_of(op.output).name, []).append(op.output.name)
     out = []
     for axis in names:
@@ -156,7 +156,7 @@ def deviating_streams(graph: Graph, tensors, exact, per_copy: dict) -> frozenset
     """The streams (by start) a deviation reaches: from every op that deviates at init (on the axis, off its exact
     copies) or updates a trainable per-copy parameter, through its consumers and each stream's feedback (one of its ops
     deviating, its start does: later blocks read the earlier blocks' writes), to a fixed point."""
-    stream = {op.output.name: Graph.stream_of(op.output).name for op in graph.ops if of(op).stream_role is not None}
+    stream = {op.output.name: Graph.stream_of(op.output).name for op in graph.ops if op.stream_role is not None}
     sources = {op.output.name for op in graph.ops
                if (op.output.name in tensors and op.output.name not in exact)
                or (op.param is not None and op.param.name in per_copy and graph.params[op.param.name].trainable)}
@@ -181,7 +181,7 @@ def stream_updates(graph: Graph) -> dict[str, list[Tensor]]:
     """The residual-update outputs added to each stream."""
     residuals: dict[str, list[Tensor]] = {}
     for op in graph.ops:
-        if of(op).stream_role == "update":
+        if op.stream_role == "update":
             residuals.setdefault(Graph.stream_of(op.output).name, []).append(op.output)
     return residuals
 
@@ -645,10 +645,8 @@ def jacobian(op, xs, grads, p, factor, a, sym, variation, carried_only=False):
 
 def centered(primitive, op: Op, xs: list, grads: list, p, factor, a, sym: OpSymmetry) -> list[dict]:
     """A relative deviation of the coefficient on a carried axis."""
-    if (primitive.parameter_jacobian(op) and op.param is not None and op.param.zero_init and op.param.is_matrix
-            and any(sym.param_relative[k] is None for k in sym.out_axes & sym.param_relative.keys())):
-        raise DerivationError(f"{op.kind} {op.output.name}: centered gradient of zero-initialized per-copy weight "
-                              f"{op.param.name} is undetermined before that weight has grown")
+    if primitive.parameter_jacobian(op):
+        check_weight(op, sym)
 
     def variation(i, axis):
         dev = sym.out_dev.get(axis)
@@ -659,11 +657,8 @@ def centered(primitive, op: Op, xs: list, grads: list, p, factor, a, sym: OpSymm
     return jacobian(op, xs, grads, p, factor, a, sym, variation, carried_only=True)
 
 
-def bilinear_centered(primitive, op: Op, xs: list, g, p, factor, a, sym: OpSymmetry):
-    grads = rules.backward(op, xs, g, p, factor, a)
-
-    def variation(i, axis):
-        dev = sym.devs[1 - i].get(axis)
-        if dev is not None:
-            yield grads[i] + dev - xs[1 - i]
-    return grads, jacobian(op, xs, grads, p, factor, a, sym, variation)
+def check_weight(op, sym):
+    if (op.param is not None and op.param.zero_init and op.param.is_matrix
+            and any(sym.param_relative[k] is None for k in sym.out_axes & sym.param_relative.keys())):
+        raise DerivationError(f"{op.kind} {op.output.name}: centered gradient of zero-initialized per-copy weight "
+                              f"{op.param.name} is undetermined before that weight has grown")

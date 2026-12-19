@@ -44,7 +44,7 @@ from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.primitives.stop_gradient import stop_gradient
 from tensor_engine.step_constants import GAUSSIAN_ROWS, PointMass, Stat, StepContext
 from tensor_engine.tangent import normal, steepest
-from tensor_engine.torch_ops import delta_rule      # bare name: fx autowrap sees module globals only
+from tensor_engine.torch_ops import delta_rule, sinkhorn      # bare name: fx autowrap sees module globals only
 from tensor_engine.tp.series import Series
 from tensor_engine.tp.tape import Layout, Node, Tape
 from tensor_engine.unit_ball import UnitBall
@@ -332,7 +332,35 @@ def _atom(floor=0.0):
     return PointMass(0.5, floor)
 
 
+def _projection_floor(dynamic):
+    from tensor_engine.defn.laws import radial
+    _, op = _normed()
+    row = radial(primitives.of(op).defn(op).out)
+    if dynamic:
+        row = replace(row, floor=replace(row.floor, value=lambda ctx: ctx.eps))
+    return row.against(op)
+
+
+def _normaliser_refusal(groups):
+    from tensor_engine.defn.laws import radial
+    _, op = _normed(groups=groups)
+    row = radial(primitives.of(op).defn(op).out)
+    walk = lipschitz_term._Walk(op, [], None, context(), "rms")
+    walk.normalisers = 1
+    return walk.refusal(row.source, row.square, row.against(op))
+
+
+def _numerator(normalised):
+    graph, op = _normed()
+    if not normalised:
+        op = graph.act(op.inputs[0], "tanh").producer
+    return lipschitz_term.numerator_rms(primitives.of(op), op, [torch.ones(2, 3, 4)], None, context())
+
+
 NORM = {
+    "tensor_engine.defn.laws:Radial.against": guards(_projection_floor, (False,), [(True,)], DerivationError),
+    "tensor_engine.defn.lipschitz:_Walk.refusal": Plant(lambda: _normaliser_refusal(2), lambda: _normaliser_refusal(1)),
+    "tensor_engine.defn.lipschitz:numerator_rms": guards(_numerator, (True,), [(False,)]),
     "tensor_engine.primitives.norm:Norm.norm": guards(lambda options: _norm_of(**options), ({"kind": "l2"},), [
         ({"kind": "frobenius"},), ({"eps": -1.0},), ({"eps": math.inf},), ({"clamp": True},),
         ({"kind": "l2", "clamp": True, "default_eps": True},)]),
@@ -404,7 +432,6 @@ SCORE_BIAS = {
     "tensor_engine.primitives.score_bias:ScoreBias.score_bias": guards(lambda o: _score_bias(**o), ({},), [
         ({"growing": True},), ({"layout": True},), ({"rows_width": 1},), ({"index": []},), ({"index": [[0, 1], [0]]},)],
         (DerivationError, DerivationError, DerivationError, ValueError, ValueError)),
-    "tensor_engine.primitives.score_bias:ScoreBias.validate_shape": guards(_validate_shape, (2,), [(1,)]),
     "tensor_engine.primitives.score_bias:ScoreBias.limit": guards(_score_bias_limit, (True,), [(False,)],
                                                                   LimitRefusal),
     "tensor_engine.primitives.grouped:Grouped.grouped": guards(_grouped, (True,), [(False,)]),
@@ -481,6 +508,25 @@ def _surface_axes(extra: bool):
     return surface._axes(labels + ((term.Label("unread", term.FEATURE),) if extra else ()), reads, "conv")
 
 
+class _Projected(torch.nn.Module):
+    """x -> a fixed linear to four features -> Sinkhorn over them as 2 x 2 (``square``) or over (positions,
+    features)."""
+
+    def __init__(self, width: int, square: bool = True):
+        super().__init__()
+        self.square = square
+        self.w = torch.nn.Linear(3, 4)
+
+    def forward(self, x):
+        h = self.w(x)
+        return sinkhorn(h.view(h.size(0), h.size(1), 2, 2) if self.square else h)
+
+
+def _trace_projected(square: bool):
+    return trace(lambda width: _Projected(width, square), lambda m: (torch.randn(2, 6, 3),), (4, 8), {"x": "BTF"},
+                 check=False)
+
+
 class _Detached(torch.nn.Module):
     """A lookup of token ids, detached after it, or before it at ``ids`` (no traced tensor: ids are not embedded)."""
 
@@ -501,8 +547,10 @@ TRACES = {
     "tensor_engine.primitives.grouped:Grouped.trace": guards(_traced, ("grouped",), [
         ("grouped_buffer",), ("grouped_rank4",), ("grouped_batched",), ("grouped_fan_in",), ("grouped_extra",)],
         FrontendError),
+    # Sinkhorn now binds its two feature axes through the shared surface.
     "tensor_engine.defn.surface:trace": (*guards(_traced, ("conv",), [("conv_buffer",)], FrontendError),
                                          *guards(_traced_scan, (), [("differs",)], FrontendError),
+                                         *guards(_trace_projected, (True,), [(False,)], FrontendError),
                                          *guards(_traced_detached, (False,), [(True,)], FrontendError)),
     "tensor_engine.defn.surface:_reads": (*guards(_traced, ("conv",), [("conv_layout",), ("conv_tbf",)], FrontendError),
                                           *guards(_traced_scan, (), [("transposed",), (None, "BTTF")], FrontendError)),
@@ -1120,7 +1168,13 @@ EVALUATE = {
 
 
 # ---- the solver's fixed points and its order's solves -----------------------------------------------------------
-_E1, _E2 = Mono.of(width=1).max(Mono.of(depth=1)), Mono.of(width=2).max(Mono.of(depth=-1))
+# Incomparable envelopes, both valid shares on every ray.
+_E1, _E2 = Mono.of(width=-1).max(Mono.of(depth=-2)), Mono.of(width=-2).max(Mono.of(depth=-1))
+
+
+def _unverified_share():
+    with mock.patch.object(core, "_LIB", None):
+        return Propagation(default=_E1)
 
 
 def _oscillating():
@@ -1196,6 +1250,10 @@ _NO_ROW = (Affine(Mono.of(width=-1)), "planted: always met")
 _EMPTY_ROW = (Affine(Mono.of(width=1)), "planted: never met")
 
 FIXED_POINTS = {
+    "tensor_engine.assumptions:Propagation.__post_init__": (
+        Plant(lambda: Propagation(default=Mono.of(width=1)), lambda: Propagation(default=_E1),
+              raises=ValueError, core=True),
+        Plant(_unverified_share, lambda: Propagation(default=_E1), raises=ValueError, core=True)),
     "tensor_engine.solve:_derived_propagation.<locals>.iterate": (
         Plant(lambda: _share_steps(True), lambda: _share_steps(False), raises=ScaleTooComplex),
         Plant(_oscillating, lambda: _share_steps(False), raises=solve._UnverifiedInits)),

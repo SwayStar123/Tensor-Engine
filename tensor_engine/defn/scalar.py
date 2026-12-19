@@ -89,8 +89,8 @@ def _dtype(precision: str):
 @dependent
 def _encode(op, out, floors, ceilings, precision):
     from ..primitives import of
-    from ..primitives.base import unknown_value
-    nodes = term.walk(out)
+    from .bounds import fixed_gain
+    nodes = term.walk(out, auxiliary=True)
     index = {x: j for j, x in enumerate(nodes)}
     slots = {s: a for t in nodes if isinstance(t, term.Rec) for s, a in zip(t.at, t.args)}
     labels = {lab: i for i, lab in enumerate(dict.fromkeys(l for t in nodes for l in t.labels))}
@@ -140,8 +140,7 @@ def _encode(op, out, floors, ceilings, precision):
         if isinstance(t, term.Param):
             if floors and (mapping := op.attrs.get("parameter_map")) is not None:
                 return f"leaf {int(mapping.sign == 1)} {int(mapping.sign == -1)} 0 0 0"
-            fixed = not op.param.zero_init and unknown_value(op) is None
-            return f"param {len(op.inputs)} {int(fixed)}"
+            return f"param {len(op.inputs)} {int(fixed_gain(op))}"
         if isinstance(t, term.Const):
             if t.value is machine_epsilon:
                 return "eps"
@@ -179,6 +178,8 @@ def _encode(op, out, floors, ceilings, precision):
                     return "square"
             return "co " + _function(t)
         if isinstance(t, term.Red):
+            if t.first is not None:
+                return "?"   # eligibility can exclude the maximum: not a full-row reduction
             sizes = [_extent(lab) for lab in t.over]
             nonempty = all(map(_nonempty, t.over))
             local = all(lab.sort == term.FEATURE for lab in t.over)
@@ -212,6 +213,8 @@ def _encode(op, out, floors, ceilings, precision):
         return "?"
 
     def args(t):
+        if isinstance(t, term.Red) and t.first is not None:
+            return t.arg, t.first
         if isinstance(t, term.Fold):
             return t.step, t.stream
         if t in slots:
@@ -245,7 +248,7 @@ def scalar(op, defn, floors=None, ceilings=None, zeros=(), precision="exact"):
 @dependent
 def _scalar(op, defn, floors, ceilings, zeros, precision):
     nodes, wire, _ = _encode(op, defn.out, floors, ceilings, precision)
-    return _reply(f"scalar {precision} {_list(map(int, zeros))} {wire} {_visibility(op, nodes)} 0 0")
+    return _reply(f"scalar {precision} {_list(map(int, zeros))} {wire} {_visibility(op, defn, nodes)} 0 0")
 
 
 def _port(arg, out):
@@ -311,17 +314,40 @@ def lower(op, defn, floors, precision="exact"):
     return bound
 
 
-def _visibility(op, nodes):
-    from ..primitives.base import visible_keys
-    shown = visible_keys(op.inputs[0]) if any(isinstance(t, term.Red) and t.how == "max" for t in nodes) else None
-    masked = shown is not None and shown.hidden == "-inf"
-    key_rows = all(l.sort == term.KEY for t in nodes if isinstance(t, term.Red) and t.how == "max" for l in t.over)
-    empty = shown is not None and (not key_rows or shown.empty or shown.pairs is None)
+def _visibility(op, defn, nodes):
+    from ..primitives.base import MASKED, visible_keys
+    from .rows import row
+    if not any(isinstance(t, term.Red) and t.how == "max" for t in nodes):
+        return "0 0"
+    r = row(op, defn)
+    if r is None or len(r.inputs) != 1:
+        return "1 1"   # no single row restriction to supply
+    slot, = r.inputs
+    shown = visible_keys(op.inputs[slot])
+    masked = shown is not None and shown.hidden == MASKED
+    empty = shown is not None and (r.axis.sort != term.KEY or shown.empty or shown.pairs is None)
     return f"{int(masked)} {int(empty)}"
 
 
 def divisor(op, defn, z):
-    return core.available() and _guard(op, defn, tuple(map(bool, z))).safe
+    return core.available() and _guard(op, defn, tuple(map(bool, z)))
+
+
+@dependent
+def _window(op, defn):
+    """Supply raw mask and layout evidence. Only a nonempty piece on the summed axis can witness a joined row."""
+    from ..primitives.base import MASKED, visible_keys
+    nodes, wire, labels = program(op, defn)
+    index = {x: j for j, x in enumerate(nodes)}
+    masked = _list(int(h is not None and h.hidden == MASKED) for h in map(visible_keys, op.inputs))
+    pieces, pads = [], []
+    for j, t in enumerate(nodes):
+        move = isinstance(t, term.Move)
+        pads.append(int(move and isinstance(t.ix, term.Aff) and math.isinf(t.ix.fill) and t.ix.fill < 0))
+        if move and isinstance(t.ix, term.Cat):
+            axes = t.ix.axes or (t.ix.out,) * len(t.args)
+            pieces.extend(f"{j} {labels[t.ix.out]} {index[x]}" for x, a in zip(t.args, axes) if _nonempty(a))
+    return core.ask(f"scalar.window {wire} {masked} {_list(pieces)} {_list(pads)}")
 
 
 @dependent
@@ -334,13 +360,16 @@ def _guarded(op, defn, precision):
                 isinstance(t.args[0], term.Input) for t in nodes)
     if signs:
         _, wire, _ = program(op, defn, [entry_floor(t, precision) for t in op.inputs], precision=precision)
-    return nodes, wire, _visibility(op, nodes)
+    return nodes, wire, _visibility(op, defn, nodes)
 
 
 @dependent
 def _guard(op, defn, z):
+    if isinstance(defn.out, term.Red) and defn.out.how == "sum":
+        if (window := _window(op, defn)) != "_":
+            return window == "1"
     _, wire, visibility = _guarded(op, defn, "exact")
-    return _reply(f"scalar exact {_list(map(int, z))} {wire} {visibility} 0 0")
+    return _reply(f"scalar exact {_list(map(int, z))} {wire} {visibility} 0 0").safe
 
 
 def guarded(op, defn) -> str:
@@ -416,11 +445,26 @@ def _bits(request):
     return affine == "1", plain == "1"
 
 
-def uniform(defn, values):
+def uniform(op, defn, values):
     from ..uniform_value import Uniform
     if not core.available():
         return None
+    from .structure import added
+    from .entrywise import program
     t = defn.out
+    if isinstance(added(t), term.Const) and not op.has_factor:
+        from ..jets import Jet
+        slot, = (a.index for a in t.args if isinstance(a, term.Input))
+        x = values[slot]
+        if x is not None:
+            inputs = [Jet.constant(0)] * len(values)
+            inputs[slot] = Jet.constant(x.exact)
+            if series := program(op, t).jet(inputs):
+                def execute(v):
+                    xs = [None] * len(values)
+                    xs[slot] = v
+                    return defn.executes_as(xs, None, None)
+                return x.through(execute, series.value[0])
     if isinstance(t, term.Co) and len(t.args) == 1 and isinstance(t.args[0], term.Input):
         v = values[t.args[0].index]
         if v is not None:

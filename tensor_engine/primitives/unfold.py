@@ -25,11 +25,9 @@ class Unfold(Gather, Primitive):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    tp_layout_transform = True
     first_step_excluded = "unfold requires first-step gradient statistics"
     builders = ("unfold",)
     rule_set = rulelang.identity("unfold")        # each output entry is an input entry
-    carries_copies = True                   # its linked channel axis takes identical slices to identical slices
 
     sums = Sums.NONE  # a gather: its backward adds a fixed window of overlapping copies, not a scaling axis
 
@@ -147,7 +145,7 @@ class Unfold(Gather, Primitive):
                 out = term.move((term.B, packed, flat), term.Radix((channel, tap), (packed,), ("infer",)), out)
         else:
             raise ValueError(f"{op.output.name}: unknown unfold kind {config['kind']!r}")
-        return term.Defn(out, execute)
+        return term.Defn(out, execute, tape_layout=True)
 
     def predict(self, op, xs, ctx):
         raise FirstStepRefused(f"{op.output.name}: unfold moment statistics are not implemented")

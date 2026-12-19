@@ -35,10 +35,8 @@ class PositionReduce(Primitive):
     sums_operands = False
     unit_constant = False
     first_step_excluded = "position reduction requires first-step gradient statistics"
-    carries_copies = True                   # reduces over positions, alike for every slice of its dims
     claims = ("EQUICORRELATED_SUM",)
     builders = ("position_reduce",)
-    output_factor = True
     assumes = (INDEPENDENT_POSITIONS,)
 
     sums = Sums.DECLARED
@@ -128,9 +126,6 @@ class PositionReduce(Primitive):
             provenance.record_sum(op, sweep.out, self.count_dims(op), (mean[0] != provenance.ZERO,), ((),), mean)
         return xs[0]
 
-    def odd_slots(self, op):
-        return (0,)                         # linear in x
-
     def lipschitz_layouts(self, op):
         return True                    # the builder only reduces verified position axes
 
@@ -169,7 +164,7 @@ class PositionReduce(Primitive):
                         kept = (*out.labels[:i], axis, *out.labels[i:])
                         out = term.move(kept, term.Bc(axis, 1), out)
             if how == "mean":
-                out = term.co("mul", out, term.Const((), lambda ctx: attrs["size"].value(ctx.ratios),
+                out = term.co("mul", out, term.Const((), term.FixedRead(lambda ctx: attrs["size"].value(ctx.ratios)),
                                                            scale=attrs["size"]))
         return term.Defn(term.co("mul", out, term.Fac()), lambda xs, w, ctx: _reduce(op, xs[0], ctx))
 

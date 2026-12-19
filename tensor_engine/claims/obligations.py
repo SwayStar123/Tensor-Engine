@@ -163,18 +163,34 @@ class Obligation:
 def identity_kinds(stage: str) -> tuple[str, ...]:
     """The kinds whose generated rule is the input's (forward `input 0` at init; change `change 0` at step) and that
     have an op returning its input's values (`Primitive.value_preserving_inputs`, probed on an op of the kind without
-    attributes: the rule filter runs first, and an identity kind's declaration must not depend on attributes); at step
+    execution attributes, binding only the stream count); at step
     not a stream op (`stream_role`: the engine gives it the stream's change, not its rule's)."""
+    from ..exponents import ONE
     from ..graph import Graph, Op
     from ..primitives import PRIMITIVES
     from ..rulelang import Change, Input
     from ..rulelang.lean import dispatch
     direction, leaf = ("forward", Input) if stage == "init" else ("delta", Change)
+
+    class Probe(dict):
+        def __missing__(self, key):
+            raise KeyError(self, key)
+
+    def identity(kind):
+        primitive = PRIMITIVES[kind]
+        attrs = Probe(depth=ONE) if primitive.stream_role == "start" else Probe()
+        try:
+            return primitive.value_preserving_inputs(Op(kind, (x,), x, attrs=attrs)) == (0,)
+        except KeyError as error:
+            if not error.args or error.args[0] is not attrs:
+                raise
+            return False  # an instruction requiring extra execution attributes is not an unconditional identity
+
     graph = Graph()
     x = graph.input("x", graph.dim("d", width=1))
     return tuple(kind for kind, rs in dispatch()[direction].items()
                  if isinstance(rule := getattr(rs, direction), leaf) and rule.index == 0
-                 and PRIMITIVES[kind].value_preserving_inputs(Op(kind, (x,), x)) == (0,)
+                 and identity(kind)
                  and (stage == "init" or PRIMITIVES[kind].stream_role is None))
 
 
@@ -798,20 +814,21 @@ def _stated_lean() -> str:
 
 def draws() -> dict[str, str]:
     """Each kind's own draw at init: "noise" for a draw that is no parameter (a primitive with a
-    `Primitive.noise_channel` of its own: a dropout mask), "param" for a parameter whose init is random unless zero
-    (`PARAM_KINDS` without `constant_param`: a matrix applied or a random bias); kinds not listed
+    declared `Primitive.draw_law`: a dropout mask), "param" for a parameter whose init is random unless zero
+    (`PARAM_KINDS` starting at `Start.DRAW`: a matrix applied or a random bias); kinds not listed
     draw nothing."""
-    from ..primitives import PARAM_KINDS, PRIMITIVES, Primitive
-    noisy = {kind for kind, p in PRIMITIVES.items() if type(p).noise_channel is not Primitive.noise_channel}
+    from ..defn.term import Start
+    from ..primitives import PARAM_KINDS, PRIMITIVES
+    noisy = {kind for kind, p in PRIMITIVES.items() if hasattr(p, "draw_law")}
     return {kind: "noise" if kind in noisy else "param" for kind, p in sorted(PRIMITIVES.items())
-            if kind in noisy or (kind in PARAM_KINDS and not p.constant_param)}
+            if kind in noisy or (kind in PARAM_KINDS and getattr(p, "initial", Start.DRAW) is Start.DRAW)}
 
 
 def _draws_lean() -> str:
     """`draws()` as `drawTable`: what `AbsInt.FOp.src` reads."""
     rows = [f"({json.dumps(kind)}, .{draw})" for kind, draw in draws().items()]
     return "\n".join([_header("the primitives (`claims.obligations.draws`: `Primitive.noise_channel`, `PARAM_KINDS`, "
-                              "`constant_param`)"), "namespace TensorEngine.AbsInt", "",
+                              "`Primitive.initial`)"), "namespace TensorEngine.AbsInt", "",
                       "/-- An op's own draw at init: its parameter's random init part (`param`) or a draw that is no "
                       "parameter\n    (`noise`: a dropout mask). -/",
                       "inductive Draw", "  | param", "  | noise", "",

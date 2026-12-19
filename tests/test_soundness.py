@@ -669,7 +669,6 @@ SKIPPED = {
     ("bias", "local_along"): "n names several axes",
     ("spatial_transform", "extents"): "a feature axis precedes a position axis",
     ("reshape", "extents"): "a feature axis precedes a position axis",
-    ("linear", "constant_param"): "not the use the parameter is initialised at, or a mapped parameter",
     ("grouped", "applies_matrix"): "one output row per member: reach cannot tell a matrix from a per-entry map",
     ("stream_map", "index_map"): "an input read through other ops of the graph (`Map.through`), not this op's run",
 }
@@ -771,18 +770,18 @@ PLANTED = [
     ("linear_inputs", "act", "linear_inputs", _plant((0,))),
     ("applies_matrix", "gain", "applies_matrix", _plant(True)),
     ("applies_matrix", "linear", "applies_matrix", _plant(False)),
-    ("bilinear_score", "residual", "bilinear_score", True),
+    ("bilinear_score", "residual", "bilinear_score", _plant(True)),
     ("odd_slots", "act", "odd_slots", _plant((0,))),
     ("affine", "norm", "affine", _plant(True)),
     ("rescaling", "act", "rescaling", _plant(lambda op: rescaled(op, {0: 2}))),
     ("multiplicative_inputs", "add", "multiplicative_inputs", _plant(((0, 1),))),
-    ("multiplicative_inputs", "pool", "multiplicative_inputs", Primitive.multiplicative_inputs),     # the default
+    ("multiplicative_inputs", "pool", "multiplicative_inputs", _plant(())),     # the default
     ("parameter_multiplied_inputs", "bias", "parameter_multiplied_inputs", _plant((0,))),
     ("exchangeable_inputs", "attend", "exchangeable_inputs", _plant((0, 1))),
     ("scalar_function", "norm", "scalar_function", _plant(())),
     ("dead_entries", "act", "dead_entries", _plant(False)),  # The default now detects the off piece.
     ("projects_backward", "norm", "projects_backward", _plant(False)),      # the norm's y <y, g> / n
-    ("projects_backward", "residual", "projects_backward", Primitive.projects_backward),     # the default's claim
+    ("projects_backward", "residual", "projects_backward", _plant(False)),
     ("kinked", "act", "scalar_function", _plant(())),                                      # relu's kink undeclared
     ("kinked", "add", "scalar_function", _plant((0.0,))),                                  # a kink a sum lacks
     ("noncancelling", "linear", "noncancelling", _plant(True)),
@@ -800,16 +799,14 @@ PLANTED = [
     ("flat_at", "act", "flat_at", _plant(lambda op: ([False] * len(op.inputs), False))),  # relu at -1 is flat
     ("flat_at", "linear", "flat_at", _plant(lambda op: ([True] * len(op.inputs), False))),
     ("flat_at", "depth_read", "flat_at", _plant(lambda op: ([False] * len(op.inputs), True))),  # many sources' query
-    ("normalises", "softmax", "normalises", None),                                           # the default's claim
-    ("normalises", "sink_softmax", "normalises", None),                                      # a hidden sink's mass
+    ("normalises", "softmax", "normalisation", _plant(None)),
+    ("normalises", "sink_softmax", "normalisation", _plant(None)),
     ("contracts_pairs", "contract", "contracts_pairs", _plant(False)),
-    ("copy_axes", "expand", "copy_axes", Primitive.copy_axes),                               # the default's claim
-    ("unit_l2_over", "norm", "unit_l2_over", Primitive.unit_l2_over),                        # the default's claim
-    ("noise_channel", "dropout", "noise_channel", Primitive.noise_channel),                  # the default's claim
+    ("copy_axes", "expand", "copy_axes", _plant(())),     # omit the broadcast: the default now derives it
+    ("unit_l2_over", "norm", "unit_l2_over", _plant(None)),
+    ("noise_channel", "dropout", "noise_channel", _plant(None)),                           # hide a real draw
     ("eps_moment", "norm", "eps_moment", _plant(None)),                                      # a fixed eps undeclared
-    ("added_table", "offset", "added_table", Primitive.added_table),                          # a real fixed table
-    ("constant_param", "linear", "constant_param", True),
-    ("constant_param", "gain", "constant_param", False),                                      # the default's claim
+    ("added_table", "offset", "added_table", _plant(None)),                              # hide a real fixed table
     ("index_map", "stop_gradient", "index_map", _plant(lambda op: IndexMap((Map(),)))),       # its gradient reads none
     ("index_map", "softmax", "index_map", _plant(lambda op: IndexMap((Map(),) * len(op.inputs)))),  # a key mixes
     ("index_map", "zero", "index_map", _plant(lambda op: IndexMap((Map(),)))),                # its output reads none
@@ -990,22 +987,27 @@ def test_a_pool_read_claimed_at_its_dropped_tail_is_refuted(monkeypatch):
     monkeypatch.setattr(type(PRIMITIVES["pool"]), "index_map", _plant(lambda op: IndexMap((Map("all"),) * len(op.inputs), None)))
     found = [r for site in pools for r in soundness.check_index_map(site) or ()]
     assert found and all("output position every misses input" in r and "[4]" in r for r in found), found
-def test_the_added_table_control_is_a_real_table_its_own_declaration_passes(monkeypatch):
-    """The tabled offset's own declaration names its table and is not refuted; the base default (no table) is."""
-    (site,) = [site for site in sites()["tabled offset"] if site.op.kind == "offset"]
-    assert not soundness.check(site, ("added_table",)).get("added_table")
-    monkeypatch.setattr(type(PRIMITIVES["offset"]), "added_table", Primitive.added_table)
-    found = soundness.check(site, ("added_table",))["added_table"]
-    assert isinstance(found, list) and found
+
+
+def test_input_independent_sums_must_agree_across_slices(monkeypatch):
+    """A fixed mask can give unequal column totals even when no input perturbation changes them."""
+    graph = Graph()
+    n = graph.dim("n", base_size=2)
+    op = graph.sinkhorn(graph.input("x", (n, n), encoding="dense"), n, n, "weights", eps=0).producer
+    weights = torch.full((1, 1, 2, 2), 0.5, dtype=torch.float64)
+    site = soundness.Site(None, op, 0, (torch.zeros_like(weights),), None)
+    monkeypatch.setattr(site, "run", lambda xs: weights)
+    assert soundness.check_fixed_sums(site) == []
+    weights[..., 0, 0] = 0
+    assert soundness.check_fixed_sums(site)
 
 
 def test_controls_cover_every_probe():
     assert {fact for fact, *_ in PLANTED} == set(soundness.CHECKS)
 
 
-def test_every_probed_default_has_a_control_where_the_default_is_wrong():
-    """A `Primitive` hook whose constant default is admitted as `Probed:` (`tools.code_check`, rule constant-hook) names
-    a probe, and a control has a kind rely on that default where it is false (the probe must refute it)."""
+def test_no_primitive_default_relies_on_a_probe():
+    """The last Probed: default, multiplicative_inputs, is now derived from the term's slots."""
     import ast
     import inspect
     from pathlib import Path
@@ -1019,12 +1021,7 @@ def test_every_probed_default_has_a_control_where_the_default_is_wrong():
     probed |= {(n.target if isinstance(n, ast.AnnAssign) else n.targets[0]).id: m[2] for n in cls.body
                if isinstance(n, (ast.Assign, ast.AnnAssign)) and (m := code_check.JUSTIFIED.search(" ".join(
                    source.comments.get(k, "").lstrip("# ") for k in range(n.lineno, n.end_lineno + 1)))) and m[2]}
-    assert probed
-    for hook, fact in probed.items():
-        base = getattr(Primitive, hook)
-        assert fact in soundness.CHECKS, hook
-        assert any(f == fact and (value is base if attribute == hook else getattr(type(PRIMITIVES[kind]), hook) is base)
-                   for f, kind, attribute, value in PLANTED), f"no control plants {hook}'s default where it is wrong"
+    assert not probed, probed
 
 
 def test_a_violation_only_after_the_first_layer_is_refuted(monkeypatch):

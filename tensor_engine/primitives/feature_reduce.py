@@ -49,7 +49,6 @@ class FeatureReduce(Primitive):
     claims = ("EQUICORRELATED_SUM",)
     equivariant = True                      # a fixed sum over its reduced dims, alike for every slice of the rest
     builders = ("feature_reduce",)
-    output_factor = True
     assumes = (ALIGNED_CHANGES,)
     # `init_parity` reads a sum coherent (an upper bound) along dims its entries may share a source or a mean along
     rule_set = linear_reduction("feature_reduce", SIZE, coherent=True)
@@ -72,11 +71,6 @@ class FeatureReduce(Primitive):
         kept = ([(i, axis) for i, axis in enumerate(slots) if axis not in reduced] if op.attrs["keepdim"]
                 else list(enumerate(axis for axis in slots if axis not in reduced)))
         return [[("out", i), slots[axis]] for i, axis in kept] + list(self.reduction_links(op))
-
-    def reduction_links(self, op):
-        slots = self._layout_slots(op)
-        return tuple((slot, ("attr", "over", i)) for i, axis in enumerate(op.attrs["reduce_axes"])
-                     if isinstance(slot := slots.get(axis), tuple))
 
     sums = Sums.DECLARED
 
@@ -145,17 +139,6 @@ class FeatureReduce(Primitive):
         if bounded(kept) and op.factor is not None and op.factor.le(-total_size(over)):
             return kept
         return Tail(SUBGAUSSIAN, kept.along) if independent_along(tails[0], over) else None
-
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        from .. import copies, rules
-
-        grads = rules.backward(op, xs, g, p, factor, a)
-        centered = copies.centered(self, op, xs, grads, p, factor, a, sym)
-        reduced = {dim.name for dim in op.attrs["over"]}
-        for axis in sym.axes[0] - sym.out_axes:
-            if axis in reduced:
-                centered[0][axis] = None
-        return grads, centered
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # a sum or a mean

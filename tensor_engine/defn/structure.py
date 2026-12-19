@@ -24,108 +24,18 @@ def _is(t, *fns):
     return isinstance(t, Co) and t.fn in fns
 
 
+def added(out):
+    """The fixed leaf added to an input, if any."""
+    if _is(out, "add") and len(out.args) == 2 and any(isinstance(a, Input) for a in out.args):
+        return next((a for a in out.args if isinstance(a, (Const, Buf))), None)
+    return None
+
+
 def activation(out):
     if isinstance(out, Co) and len(out.args) == 1 and isinstance(out.args[0], Input):
         if out.fn.partition("@")[0] in ACTIVATIONS:
             return ACTIVATIONS[out.fn]
     return None
-
-
-@fact
-def scalar(out):
-    if act := activation(out):
-        return act.breakpoints
-    for t in walk(out):
-        if t.labels != out.labels or not (isinstance(t, (Input, Stop)) or _is(t, "mul", "add", "sub", "neg", "sq")):
-            return None
-    return ()
-
-
-def jet(out, xs):
-    if act := activation(out):
-        return xs[out.args[0].index].composed(act.taylor)
-    if scalar(out) is None:
-        return None
-    values = {}
-    for t in walk(out):
-        if isinstance(t, Input):
-            values[t] = xs[t.index]
-        elif isinstance(t, Stop):
-            values[t] = values[t.arg].detached()
-        else:
-            x, *rest = (values[a] for a in t.args)
-            if t.fn in ("mul", "sq"):
-                values[t] = x * (rest[0] if rest else x)
-            elif t.fn == "neg":
-                values[t] = x.scaled(-1)
-            else:
-                values[t] = x + (rest[0] if t.fn == "add" else rest[0].scaled(-1))
-    return values[out]
-
-
-def _degree(out, env):
-    """0 independent, 1 homogeneous linear, 2 unknown. For a scan prove a state invariant from the zero start."""
-    for t in walk(out, bodies=False):
-        if t in env:
-            continue
-        ds = [env[a] for a in t.operands]
-        d = 2 if any(ds) else 0
-        if isinstance(t, Ein) or _is(t, "mul"):
-            d = min(2, sum(ds))
-        elif _is(t, "add", "sub", "identity", "neg") or isinstance(t, Move) and not getattr(t.ix, "fill", 0):
-            if len(set(ds)) == 1:
-                d = ds[0]
-        elif _is(t, "where") and not ds[0] and isinstance(t.args[1], Const) and t.args[1].value == 0:
-            d = ds[2]
-        elif _is(t, "div") and ds[1] == 0:
-            d = ds[0]
-        elif isinstance(t, Red) and t.how in ("mean", "sum") or isinstance(t, (Fold, Stop)):
-            d = ds[0]
-        elif isinstance(t, Rec):
-            slots = dict(zip(t.at, ds))
-            for state in (0, 1):
-                body = {**slots, t.state: state}
-                if _degree(t.next, body) == state:
-                    d = _degree(t.out, body)
-                    break
-        env[t] = d
-    return env[out]
-
-
-@fact
-def linear_inputs(out):
-    leaves = {t: t.index if isinstance(t, Input) else base.PARAM for t in walk(out) if isinstance(t, (Input, Param))}
-    return tuple(i for i in sorted(set(leaves.values()), key=lambda i: (i == base.PARAM, i))
-                 if _degree(out, {t: int(j == i) for t, j in leaves.items()}) == 1)
-
-
-@fact
-def _inputs(out):
-    return sorted({x.index for x in walk(out) if isinstance(x, Input)})
-
-
-@fact
-def multiplicative_inputs(out):
-    """A weighted sum carries the values' features. In a scan they are written into the state before readout."""
-    for t in reversed(walk(out)):
-        if isinstance(t, Rec):
-            values = [a for a, slot in zip(t.args, t.at) if slot in walk(t.next) and slot.labels == t.out.labels]
-            factors = _inputs(t)
-        elif isinstance(t, Ein) and len(t.args) == 2:
-            values = [a for a in t.args if all(l in a.labels for l in t.labels if l.sort == FEATURE)]
-            factors = _inputs(t)
-        else:
-            continue
-        if len(values) == 1 and isinstance(values[0], Input):
-            i = values[0].index
-            return tuple((i, j) for j in factors if i != j)
-    return ()
-
-
-@fact
-def multiplied(out):
-    return tuple(dict.fromkeys(i for t in walk(out) if _is(t, "mul") for a, b in (t.args, t.args[::-1])
-                               if isinstance(b, Param) for i in _inputs(a)))
 
 
 @dataclass(frozen=True)
@@ -487,18 +397,57 @@ def own_gains(op, out):
     return base.OwnGains(gains, "; ".join(sorted(why)) or None)
 
 
+@fact
+def _adjoints(defn):
+    return diff.adjoint(defn)
+
+
+def _bilinear(out):
+    if _is(out, "mul") and isinstance(out.args[1], Fac):
+        out = out.args[0]
+    return (isinstance(out, Ein) or _is(out, "mul")) and all(
+        isinstance(_broadcast_source(t), Input) for t in out.args)
+
+
 def centered(op, defn, xs, grads, g, p, factor, a, sym):
-    """J dg + dJ[dx] g. Relative changes of a smooth slope are first order, kink crossings cost a square root."""
+    """J dg + dJ[dx] g. Read the slice support of the *adjoint*, never of the forward value."""
+    from .. import copies, core
+    from . import copy, keys, scalar
+    # A matrix can introduce the copy axis even when no operand carries it.
+    if op.param is not None and (not core.available() or defn is None or scalar.affine(op, defn)[1]):
+        copies.check_weight(op, sym)
+    whole = [dict.fromkeys(axes, grad) for axes, grad in zip(sym.axes, grads)]
+    if not grads:       # no pullback: still one empty centred result per input
+        return [{} for _ in sym.axes]
+    if not any(sym.axes) or defn is None or not core.available():
+        return whole
     out = defn.out
     act, radial = activation(out), projection(out)
-    if not (act or radial or isinstance(out, Ein) and all(isinstance(t, Input) for t in out.args)):
-        return [dict.fromkeys(axes, grad) for axes, grad in zip(sym.axes, grads)]
-    adjoints = diff.adjoint(defn)
+    if not (scalar.affine(op, defn)[0] or act or radial or _bilinear(out) or keys.keys(op, defn).kind == "weights"):
+        return whole
+    adjoints = _adjoints(defn)
 
     def variation(i, axis):
-        adj = adjoints[i]
-        for j in _inputs(adj):
-            dev = sym.devs[j].get(axis)
+        adj = adjoints.get(i)
+        labels = () if adj is None else tuple(l for l in adj.labels if l.dim and l.dim.name == axis)
+        sources = frozenset().union(*copy.support(op, adj, labels))
+        if not labels or copy.UNKNOWN in sources:
+            yield grads[i]
+            return
+        for source in sorted(sources):
+            if source == copy.COTANGENT:
+                continue        # passed by jacobian
+            if source == copy.WEIGHT:
+                if axis not in sym.param_relative:
+                    yield grads[i]    # indexed through a view of differently named storage
+                elif (relative := sym.param_relative[axis]) is not None:
+                    yield grads[copy.anchor(adjoints, i)] + relative
+                continue
+            j = source - copy.INPUT
+            if axis not in sym.devs[j]:
+                yield grads[i]    # reindexed from outside this flow
+                continue
+            dev = sym.devs[j][axis]
             if dev is None:
                 continue
             relative = dev - xs[j]
@@ -511,9 +460,6 @@ def centered(op, defn, xs, grads, g, p, factor, a, sym):
                     from ..rulelang import semantics
                     share = semantics.quantity(ROOT, op, xs) * 2
                 yield grads[i] + relative + share
-        if sym.param_relative.get(axis) is not None and any(isinstance(t, Param) for t in walk(adj)):
-            yield grads[i] + sym.param_relative[axis]
-    from .. import copies
     return copies.jacobian(op, xs, grads, p, factor, a, sym, variation)
 
 

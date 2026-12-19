@@ -174,8 +174,6 @@ class SpatialPool(Primitive):
     sums_operands = False
     unit_constant = False
     first_step_excluded = "spatial pooling requires first-step gradient statistics"
-    tp_layout_transform = True
-    carries_copies = True                   # channel by channel: identical channels pool alike
     builders = ("spatial_pool",)
 
     def index_map(self, op):
@@ -190,9 +188,6 @@ class SpatialPool(Primitive):
 
     def local_along(self, op, dim, index):
         return dim in op.inputs[0].dims     # a channel's entries pool into that channel, over a fixed window
-
-    def linear_inputs(self, op):
-        return () if "max" in op.attrs["spatial_pool"]["kind"] else (0,)      # an average is linear, a max is not
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # an average or a max: positively homogeneous of degree one
@@ -223,10 +218,6 @@ class SpatialPool(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0]) if "max" in op.attrs["spatial_pool"]["kind"] else xs[0]
-
-    def flip_parity(self, op, xs, w):
-        generic = "max" in op.attrs["spatial_pool"]["kind"]
-        return provenance.par_generic(*filter(None, xs)) if generic else super().flip_parity(op, xs, w)
 
     def lipschitz_layouts(self, op):
         return True                    # checks its channel axis
@@ -262,7 +253,7 @@ class SpatialPool(Primitive):
                 out = _adaptive(out, i, size, maximum)
         else:
             out = _fixed(out, config, maximum)
-        return term.Defn(out, execute)
+        return term.Defn(out, execute, tape_layout=True)
 
     def predict(self, op, xs, ctx):
         raise FirstStepRefused(f"{op.output.name}: spatial pooling moment statistics are not implemented")

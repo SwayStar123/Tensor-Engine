@@ -3,6 +3,24 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-18 — A bias with a nonzero constant draw was read as a zero-mean draw (now refused)
+
+The old `Bias.first_step` read a constant c != 0 bias (`bias_init` set) as a zero-mean random draw of std c. The derived
+rule (`linear_step._shifted`) reads only a zero-mean draw independent of x, certified by `measurable.independent_of_weight`
+(a tied or reread bias is refused), so such a bias now refuses until a deterministic-summand rule reads it.
+Under a positioned lead axis the derived gradient's K counted the lead copies (2.2x the measured bias response); both
+bias and gain refuse there (observed over 30 seeds, not proved).
+## 2026-12-18 — A floored norm keeps shared input scale
+
+Two independent growing Gaussian projections of the same scalar x, each RMS-normalised with ε = 1, were read
+as independent: lineage dropped x. Their conditional powers both converge to x²/(x²+1), so the product power
+exceeds the independent reading by the variance of that ratio. Drop a norm-only read only for a common scale
+and a homogeneous divisor (`Core.InitMoment.coupling_sound`; `test_lineage.py`).
+
+Repeating the scalar across a growing fan still gives exactly x² as its mean square. Growth alone cannot
+drop that source. The projection reading now checks for an index without broadcast sources and states
+conditional concentration and the row estimates it needs (`PROJECTION_MOMENTS`; `test_init_moment.py`).
+
 ## 2026-12-18 — Which propagation fallbacks real graphs reach
 
 Follows up 2026-12-17's "untested". Traced: ~880 graph × optimizer (× assumption set) runs over MoE, top-k MoE,

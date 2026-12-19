@@ -122,7 +122,7 @@ def _between(op: Op, i: int) -> str | None:
     """Why ``op`` cannot sit between a pair's factors on its input ``i`` (None: it can)."""
     if backward_cuts(op)[0][i]:
         return "stops the gradient"
-    if of(op).stream_role is not None:
+    if op.stream_role is not None:
         return "enters the depth-repeated stream, whose other blocks feed back into the mode"
     return "trains" if op.param is not None and op.param.trainable else None
 
@@ -348,7 +348,7 @@ def symmetric_pairs(d: Derivation) -> list[tuple[str, str, str]]:
             if first.param is None or last.param is None or first.param is last.param or not all(
                     op.param.name in stepped for op in (first, last)):
                 continue
-            equal = d.params[last.param.name].sigma is None or of(last).constant_param
+            equal = d.params[last.param.name].sigma is None or of(last).constant_param(last)
             axes = param_spaces(union, first.param) & param_spaces(union, last.param)
             axes -= spaces(last.output, range(len(last.output.dims))).keys()
             candidates = spaces(first.output, copied.get(first.output.name, ())) if equal else {}

@@ -207,13 +207,16 @@ def asRead (n : Node) (ls : List Nat) : Term.Node :=
   | .red how axes _ _ _ _, [a] => .red ls axes a (how == "sum")
   | _, _ => .leaf ls
 
+def readNodes (prog : Array Node) (ls : Array (List Nat)) :=
+  (prog.zip ls).map fun (n,l) => asRead n l
+
 /-- Beyond the sum rule, require the same maximum subtracted from every logit.
     Otherwise all the exponentials might underflow together. -/
-def normalizedRow (prog : Array Node) (ls : Array (List Nat)) (i : Nat) : Option (Nat × Nat × Bool) := do
+def rowAt (prog : Array Node) (reads : Array Term.Node) (i : Nat) : Option (Nat × Nat × Bool) := do
   let ⟨.co "div", [e, d]⟩ ← prog[i]? | none
-  let reads := (prog.zip ls).map fun (n,l) => asRead n l
   let r ← Term.normalizer ⟨#[], reads, i, []⟩ (← reads[i]?)
   let (_, shift) ← exponential prog e
+  guard (!(← reads[shift]?).labels.contains r.axis && !(← reads[d]?).labels.contains r.axis)
   let maximum ← if r.extra then do
       let ⟨.co "add", [_,b]⟩ ← prog[d]? | none
       let (s, m) ← exponential prog b
@@ -226,6 +229,9 @@ def normalizedRow (prog : Array Node) (ls : Array (List Nat)) (i : Nat) : Option
   let ⟨.red "max" [j] _ _ 1 true, [src]⟩ ← prog[maximum]? | none
   guard (j == r.axis && src == r.logits)
   return (r.logits, r.axis, r.extra)
+
+def normalizedRow (prog : Array Node) (ls : Array (List Nat)) (i : Nat) : Option (Nat × Nat × Bool) :=
+  rowAt prog (readNodes prog ls) i
 
 def inputAt (prog : Array Node) (i : Nat) : Option Nat := do
   let ⟨.input k _, _⟩ ← prog[i]? | none

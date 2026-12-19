@@ -798,7 +798,7 @@ def check_applies_matrix(site: Site):
 
 def check_bilinear_score(site: Site):
     """`Primitive.bilinear_score`: linear in each of its two activation inputs."""
-    if not of(site.op).bilinear_score:
+    if not of(site.op).bilinear_score(site.op):
         return None
     g = torch.Generator().manual_seed(6)
     if len(site.op.inputs) != 2 or site.free != [0, 1]:
@@ -1008,7 +1008,7 @@ def check_multiplicative_inputs(site: Site):
     pairs = prim.multiplicative_inputs(op)
     found = [refute(site, "multiplicative_inputs", f"input {v} is not linear with a part input {f} moves")
              for v, f in pairs if not (_linear_part(site, v, g) and _modulates(site, v, f, g))]
-    if prim.bilinear_score:
+    if prim.bilinear_score(op):
         return found
     paired = {i for pair in pairs for i in pair}
     for v in [v for v in site.free if v not in paired and _linear_part(site, v, g)]:
@@ -1142,7 +1142,7 @@ def check_fact_producers(site: Site):
 
 
 def check_fixed_sums(site: Site):
-    """`Primitive.fixed_sums`: the sum over each declared axis does not depend on the input."""
+    """`Primitive.fixed_sums`: one constant across inputs and all slices, up to summation roundoff."""
     axes = of(site.op).fixed_sums(site.op)
     if not axes:
         return None
@@ -1150,10 +1150,10 @@ def check_fixed_sums(site: Site):
 
     def moves(k):       # beyond the rounding of a sum of its summands' scale (a centred norm's sums are 0)
         axis = feature_axis(site.op.output, outs[0], k)
-        a, b = (out.sum(axis) for out in outs)
-        return (~((a - b).abs() <= TOL * scale_of(*outs) * outs[0].shape[axis])).any()
-    return [refute(site, "fixed_sums", f"the sum over output axis {k} depends on the input") for k in sorted(axes)
-            if moves(k)]
+        sums = torch.stack([out.sum(axis) for out in outs])
+        return sums.numel() and not (sums.max() - sums.min() <= TOL * scale_of(*outs) * outs[0].shape[axis])
+    return [refute(site, "fixed_sums", f"the sum over output axis {k} varies with the input or slice")
+            for k in sorted(axes) if moves(k)]
 
 
 def check_order_preserving(site: Site):
@@ -1457,22 +1457,6 @@ def check_noise_channel(site: Site):
         refute(site, "noise_channel", "the output depends on the random state")]
 
 
-def check_constant_param(site: Site):
-    """`Primitive.constant_param`: a parameter not zero-initialised starts with equal entries exactly where it is
-    declared constant."""
-    op = site.op
-    if op.param is None or op.param.zero_init or site.w.numel() < 2:
-        return None
-    if site.model.first_use[op.param.name] is not op or "parameter_map" in op.attrs:
-        return Skipped("not the use the parameter is initialised at, or a mapped parameter")
-    stored = site.model.params[site.model._key(op, site.layer)].detach()
-    equal = bool((stored == stored.flatten()[0]).all())
-    if equal != of(op).constant_param:
-        return [refute(site, "constant_param", f"declared {of(op).constant_param}, init entries "
-                                               f"{'equal' if equal else 'differ'}")]
-    return []
-
-
 def _axes_sum_to_one(out) -> list[int]:
     """The axes of size > 1 along which ``out``'s entries are nonnegative and sum to one at every other index."""
     finite = torch.isfinite(out).all()
@@ -1513,7 +1497,7 @@ def check_normalises(site: Site):
     """`Primitive.normalises` (default None): an op whose output is a distribution along some axis at a moved point,
     summing to one or less a hidden mass (a sink's, `_shared_divisor_axes`), declares the normalisation it is (a
     declared one is not probed: its count and logits are theory's)."""
-    if of(site.op).normalises is not None or not site.free:
+    if of(site.op).normalisation(site.op) is not None or not site.free:
         return None
     w = None if site.w is None else site.w + noise_like(site.w, torch.Generator().manual_seed(18))
     xs = other_point(site, torch.Generator().manual_seed(18))
@@ -1613,7 +1597,7 @@ CHECKS = {f.__name__.removeprefix("check_"): f for f in (
     check_unit_l2_over, check_fact_producers, check_fixed_sums, check_order_preserving,
     check_value_preserving_inputs, check_forward_zero,
     check_backward_zero, check_constants, check_changes, check_flat_at, check_normalises, check_contracts_pairs,
-    check_noise_channel, check_constant_param, check_eps_moment, check_added_table, check_dead_entries,
+    check_noise_channel, check_eps_moment, check_added_table, check_dead_entries,
     check_projects_backward, check_kinked, check_hidden_after, check_visible_keys)}
 
 

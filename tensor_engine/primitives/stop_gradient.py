@@ -13,27 +13,22 @@ from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
 from ..graph import DENSE, Graph, Tensor
-from ..overlap import Carry, Role
 from ..defn import pointwise, term
 from ..defn.surface import Surface
 from ..defn import rules as exponents
-from .base import BaseValue, Dependence, Primitive, Sums
+from .base import Dependence, Primitive, Sums
 
 
 def _expression(x):
     return term.Stop(x)
 
 
-class StopGradient(BaseValue, Primitive):
+class StopGradient(Primitive):
     kind = "stop_gradient"
     rule_set, assumes, _ = exponents.declare(kind, exponents.stopped(),
                                             forward_homogeneity="forwardPrim_stopGradient_homogeneous")
     sums_operands = False
     unit_constant = False
-    carries_copies = True                   # the identity forward
-
-    def base_value(self, op, bases, graph):
-        return bases[0]                     # the identity forward
 
     builders = ("stop_gradient",)
     surface = Surface("tensor_engine.primitives.stop_gradient.stop_gradient", tensors=("x",))
@@ -56,17 +51,6 @@ class StopGradient(BaseValue, Primitive):
     def carried(self, op):
         return op.inputs
 
-    def value_preserving_inputs(self, op):
-        return (0,)                         # its input, detached
-
-    def channel_law(self, op, inner):
-        return inner()
-
-    def held_coordinates(self, op, held):
-        return held                         # each entry where it was
-
-    def overlap_carry(self, op, i):
-        return Carry(Role.SAME)
 
     def dependence(self, op):
         return Dependence()     # the identity
@@ -74,16 +58,7 @@ class StopGradient(BaseValue, Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
-    def odd_slots(self, op):
-        return (0,)                         # linear in x
-
     # ----- execution -------------------------------------------------------------------------------------------------
-    def scalar_function(self, op):
-        return ()
-
-    def jet(self, op, xs):
-        return xs[0].detached()
-
     limit_masked = True
 
     def limit(self, op, model, xs, layer, name):

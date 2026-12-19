@@ -7,15 +7,13 @@ from dataclasses import replace
 
 import numpy as np
 
-from .. import provenance, rulelang, rules
-from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS, Coherence,
-                           Stated)
+from .. import provenance, rulelang
+from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS, Stated)
 from ..claims import KEY_POSITION_NULL
 from ..defn import contractions, term
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, factor, key_count, least, spread
-from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr, Flag, If, Input, Str, Sub, Sum,
                         SumGains, Var, activation_gain, claim, present, trained_common)
 from ..index_maps import IndexMap, Map
@@ -55,11 +53,8 @@ class Contract(Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    carries_copies = True                   # every free axis's slices take the same inner products over ``over``
     sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS,)
-    output_factor = True
-    bilinear_score = True
 
     def index_map(self, op):
         # A visible query under a key restriction witnesses some key, not which one.
@@ -82,10 +77,6 @@ class Contract(Primitive):
         return term.Defn(term.co("mul", scores, term.Fac()), execute, normalise=contractions.summed(scores))
 
     builders = ("contract",)
-
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        from ..copies import bilinear_centered
-        return bilinear_centered(self, op, xs, g, p, factor, a, sym)
 
     @staticmethod
     def contract(graph: Graph, a: Tensor, b: Tensor, over: Dim | tuple[Dim, ...], name: str,
@@ -140,26 +131,11 @@ class Contract(Primitive):
             return super().own_stated(op, assumptions)
         return super().own_stated(op, assumptions) + (CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS)
 
-    def certificates(self, op):
-        return {CONTRACT_FORWARD_PRODUCT_LAW: lambda facts, op: op.output.name in facts.product_laws}
-
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})  # bilinear, times a fixed factor
 
-    def exchangeable_inputs(self, op):
-        """Exchanging the operands transposes the (query, key) pairs: the rules read them alike where the keys and the
-        queries are counted alike."""
-        pairs = op.own_pairs
-        alike = (op.attrs["keys"] == op.attrs["queries"] and "position_count" not in op.attrs
-                 and (pairs is None or pairs.keys == pairs.queries))
-        return (0, 1) if alike else ()
-
     def carried(self, op):
         return ()                           # a new space (scores over pairs of positions)
-
-    def overlap_carry(self, op, i):
-        free = len(op.output.dims)
-        return Carry((Role.QUERIES, Role.KEYS)[i], tuple(range(free, len(op.inputs[i].dims))))
 
     def dependence(self, op):
         # `predict`'s CLT sum of products of independent operands, E[a_i^2 b_i^2] = E[a^2] E[b^2] (a coherent sum over a
@@ -208,15 +184,6 @@ class Contract(Primitive):
         sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
                                                              reason, a is b, lineage=True, diluted=diluted))
         return provenance.own_mixed(provenance.par_mul(xs[0], xs[1]))
-
-    def change_coherence(self, op, trained, assumptions, zero):
-        if not provenance.grows(op.attrs["over"]):
-            return None
-        q, k = op.inputs
-        derived = Coherence.ALIGNED if (trained[q.name] or trained[k.name]) else Coherence.INDEPENDENT
-        reason = "dq ~ sum_k dS k, dk ~ sum_q dS q" if derived == Coherence.ALIGNED else "operands not trained"
-        return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
-                                          rules.activation_alignment(op, assumptions), reason)
 
     def lipschitz(self, op, xs, weight, ctx):
         # per score entry |c a_h . b_h| <= |c| ||a_h|| ||b_h|| (Cauchy-Schwarz over the n contracted features; a head's

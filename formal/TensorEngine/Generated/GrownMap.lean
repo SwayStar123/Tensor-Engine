@@ -9,13 +9,14 @@ namespace TensorEngine
     Used by: rules.grown_operator: a tested gain at the ceiling fan_in bounds the grown map's update operator, one below the floor is refuted as its operator scale.
     Read by (generated): rules.grown_operator. -/
 def normalized_update_operator_identity : Prop :=
-  (∀ (m n : ℕ) (U : Fin m → Fin n → ℝ), 0 < m → 0 < n → ∑ i, ∑ j, U i j ^ 2 = (m : ℝ) * n →
+  (∀ (m n : ℕ) (U : Fin m → Fin n → ℝ) (hr_at_least_one_term : 0 < m) (hr_at_least_one_term : 0 < n)
+      (hd_unit_rms_update : ∑ i, ∑ j, U i j ^ 2 = (m : ℝ) * n),
     (∀ u : Fin n → ℝ, ∑ i, (∑ j, U i j * u j) ^ 2 ≤ ((m : ℝ) * n) * ∑ j, u j ^ 2) ∧
     (∃ u : Fin n → ℝ, ∑ j, u j ^ 2 = 1 ∧ (m : ℝ) ≤ ∑ i, (∑ j, U i j * u j) ^ 2) ∧
     (∃ u : Fin n → ℝ, ∑ j, u j ^ 2 = 1 ∧ (n : ℝ) ≤ ∑ i, (∑ j, U i j * u j) ^ 2) ∧
     ((∃ u : Fin n → ℝ, ∑ j, u j ^ 2 = 1 ∧ ∑ i, (∑ j, U i j * u j) ^ 2 = (m : ℝ) * n) ↔
       ∃ (a : Fin m → ℝ) (b : Fin n → ℝ), ∀ i j, U i j = a i * b j)) ∧
-  ∀ (m n : ℕ), 0 < m → 0 < n → ∃ U : Fin m → Fin n → ℝ, ∑ i, ∑ j, U i j ^ 2 = (m : ℝ) * n ∧
+  ∀ (m n : ℕ) (hr_at_least_one_term : 0 < m) (hr_at_least_one_term : 0 < n), ∃ U : Fin m → Fin n → ℝ, ∑ i, ∑ j, U i j ^ 2 = (m : ℝ) * n ∧
     ∃ u : Fin n → ℝ, ∑ j, u j ^ 2 = 1 ∧ ∑ i, (∑ j, U i j * u j) ^ 2 = (m : ℝ) * n
 
 /-- Exponent reading of `normalized_update_operator_identity` (coefficients generated from the engine). -/
@@ -41,7 +42,8 @@ def grown_block_jacobian_identity : Prop :=
 def grown_step_certificate_identity : Prop :=
   (∀ {E F : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] [NormedAddCommGroup F] [NormedSpace ℝ F]
       (W1 U1 : E →L[ℝ] F) (W2 U2 : F →L[ℝ] E) (D D0 : F →L[ℝ] F) (η1 η2 κ κ0 β G M R s L : ℝ),
-      1 ≤ L → 1 ≤ s → 0 ≤ β → 0 ≤ M → 0 ≤ R → ‖D‖ ≤ β → ‖W1‖ ≤ G → ‖W2‖ ≤ G → |κ| ≤ κ0 →
+      ∀ (hr_at_least_one_term : 1 ≤ L) (hr_sqrt_width : 1 ≤ s),
+      0 ≤ β → 0 ≤ M → 0 ≤ R → ‖D‖ ≤ β → ‖W1‖ ≤ G → ‖W2‖ ≤ G → |κ| ≤ κ0 →
       |η1| * ‖U1‖ ≤ 1 / (L * s) → |η2| * ‖U2‖ ≤ 1 / L → ‖D - D0‖ ≤ M * s * (|η1| * ‖U1‖) * R →
       ‖κ • ((W2 + η2 • U2).comp (D.comp (W1 + η1 • U1)) - W2.comp (D0.comp W1))‖ ≤
         κ0 * (β * (2 * G + 1) + G ^ 2 * M * R) / L) ∧
@@ -62,9 +64,12 @@ def grown_depth_certificate_identity : Prop :=
         |η1 L l| * ‖W2 L l‖ * ‖U1 L l‖ + |η1 L l * η2 L l| * ‖U1 L l‖ * ‖U2 L l‖) +
         ‖W2 L l‖ * ‖W1 L l‖ * ‖D L l - D0 L l‖) ≤ K / L) →
     ∀ A : ℕ → ℕ → E →L[ℝ] E,
-    (∀ L l, A L l = 1 + κ L l • ((W2 L l + η2 L l • U2 L l).comp ((D L l).comp (W1 L l + η1 L l • U1 L l)) -
-        (W2 L l).comp ((D0 L l).comp (W1 L l)))) →
-    ∀ {L : ℕ}, 1 ≤ L → ∀ d u : ℕ → E, (∀ l < L, u (l + 1) = A L l (u l) + d l) → ∀ {m : ℕ}, m ≤ L →
+    ∀ (hd_grown_block_map : ∀ L l, A L l = 1 + κ L l •
+      ((W2 L l + η2 L l • U2 L l).comp ((D L l).comp (W1 L l + η1 L l • U1 L l)) -
+        (W2 L l).comp ((D0 L l).comp (W1 L l)))),
+    ∀ {L : ℕ} (hr_at_least_one_term : 1 ≤ L), ∀ d u : ℕ → E,
+      ∀ (hd_forced_response : ∀ l < L, u (l + 1) = A L l (u l) + d l),
+      ∀ {m : ℕ} (hd_response_index : m ≤ L),
       ‖u m‖ ≤ Real.sqrt 2 * Real.exp K * Real.sqrt (HDepth.forcingSq L (u 0) d)
 
 end TensorEngine

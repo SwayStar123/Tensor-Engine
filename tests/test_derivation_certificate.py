@@ -227,8 +227,9 @@ def test_a_step_reading_an_attained_change_reports_the_premises_that_attain_it()
 
 
 def test_an_ops_own_premise_is_stated_for_that_op_only():
-    """E2: a premise an op's hooks state is emitted per stating op, never for the whole derivation; one only a
-    parameter's set holds is emitted for that parameter's uses."""
+    """E2: a premise an op's hooks state is emitted per stating op, never for the whole derivation, unless it is a
+    premise on the whole model (`Stated.whole`), emitted for the whole derivation only; one only a parameter's set
+    holds is emitted for that parameter's uses."""
     derivation, emitted = _emitted()
     lines = [line.split()[1:] for line in emitted.text.split("\n") if line.startswith("stated ")]
     scoped = {}
@@ -238,8 +239,9 @@ def test_an_ops_own_premise_is_stated_for_that_op_only():
     own = {}
     for op in derivation.graph.ops:
         for s in measurable.stated(op, facts, derivation.assumptions):
-            own.setdefault(certificate.token(s.name), set()).add(certificate.token(op.output.name))
-    assert own
+            outs = {None} if s.whole else {certificate.token(op.output.name)}
+            own.setdefault(certificate.token(s.name), set()).update(outs)
+    assert own and {None} in own.values()
     for name, outs in own.items():
         assert scoped[name] == outs, name
     global_names = {certificate.token(s.name) for s in derivation.stated}
@@ -752,15 +754,19 @@ def test_the_cores_limit_route_names_are_the_engines():
              for key in ("limitPremise", "bwdPremise")}
     assert names == {"limitPremise": assumptions.GAUSSIAN_INIT_DRAWS.name,
                      "bwdPremise": assumptions.RANDOM_BACKWARD_INDEPENDENCE.name}
+    # the premises on the whole model: the engine emits them unscoped, the core reads them only so
+    whole = re.search(r"def wholePremises : List String := \[([^\]]*)\]", source).group(1).split(", ")
+    assert {names[k] for k in whole} == {s.name for s in vars(assumptions).values()
+                                         if isinstance(s, assumptions.Stated) and s.whole}
 
 
 def _verdict(report, name: str) -> str:
     return {str(v): verdict for v, verdict in report.verdicts.items()}[name]
 
 
-def _unstated(e, premises: set[str], op: str):
-    """``e`` checked with ``premises`` no longer stated for ``op``."""
-    dropped = {f"stated {quote(p, safe='')} {op}" for p in premises}
+def _unstated(e, premises: set[str], op: str | None):
+    """``e`` checked with ``premises`` no longer stated for ``op`` (None: for the whole derivation)."""
+    dropped = {f"stated {quote(p, safe='')}" + (f" {op}" if op else "") for p in premises}
     lines = [line for line in e.text.split("\n") if line not in dropped]
     assert len(lines) == len(e.text.split("\n")) - len(premises)
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
@@ -787,8 +793,8 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     assert _verdict(without, "sigma[W_h1]") == _verdict(without, "mu[W_h1]") == "certified"
     f = str(e.variables.index(Var("F", "W_h1")))
     rows = {i for i, why in enumerate(plants._of(e.text.split("\n"), "why ")) if why.split()[1:3] == ["rule", f]}
-    lawless = _unstated(e, {law}, "W_h1").rejected
-    why = f"linear_init_forward rests on {law}, not stated"  # stated at no other op of mlp2_relu
+    lawless = _unstated(e, {law}, None).rejected
+    why = f"linear_init_forward rests on {law}, not stated"
     refused = {i for i in rows if lawless.get(i, "").endswith(why)}
     assert refused and not refused & without.rejected.keys()
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_unitbias"](), SGD))
@@ -813,7 +819,7 @@ def test_the_core_compiles_a_norm_and_states_its_limit_class_undecided(kind, gai
     _, (e,) = certificate.emit(lambda: derive_for(_norm_net(kind=kind, gain=gain), ADAM))
     report, = certificate.check([e])
     undecided = ((), None, "a norm's limit class is not yet decided")
-    assert report.limit == {"forward": undecided, "backward": undecided}
+    assert report.limit == {"forward": undecided, "backward": undecided, "gradient": undecided}
 
 
 @needs_core
@@ -839,19 +845,34 @@ def test_the_core_compiles_past_a_norm(kind):
     _, (e,) = certificate.emit(lambda: derive_for(_norm_net("W_up", kind=kind), ADAM))
     report, = certificate.check([e])
     refused = ((), None, "W_up: W_up is not square")
-    assert report.limit == {"forward": refused, "backward": refused}
+    assert report.limit == {"forward": refused, "backward": refused, "gradient": refused}
+
+
+@cache
+def _adam_report(name: str) -> certificate.Report:
+    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS[name](), ADAM))
+    return certificate.check([e])[0]
 
 
 @needs_core
-@pytest.mark.parametrize("name", ["mlp2_relu", "mlp3_tanh_nobias"])
-def test_the_core_refuses_any_backward_row_until_its_lift_is_proved(name):
-    """No op's init backward call is read through the master theorem (`bwdRefusal`): some read keeps `backward`."""
-    backward = assumptions.RANDOM_BACKWARD_INDEPENDENCE.name
-    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS[name](), ADAM))
-    report, = certificate.check([e])
+def test_the_core_refuses_any_backward_row_until_its_lift_is_proved():
+    """No op's init backward call is read through the master theorem (`bwdRefusal`), even where a route has a bound."""
+    report = _adam_report("mlp2_relu")
     assert report.limit["backward"][:2] == ((), None)
     assert "lift across the LP's feasible set is unproved" in report.limit["backward"][2]
-    assert any(backward in premises for _, premises in report.reads.values())
+
+
+@needs_core
+@pytest.mark.parametrize("name, gradient", [("mlp2_relu", ("W_in", "b_in", "W_h1", "b_h1")), ("mlp3_tanh_nobias", ())])
+def test_the_gradient_route_reads_a_relu_chains_output_gradients_without_random_backward_independence(name, gradient):
+    """The gradient route (`limitOps .gradient`, its row tie `Prog.gradTie`) marks the parameters of a relu chain, not
+    a tanh one's: the update-attainment decision reads the marked output gradients as attained under the Gaussian init
+    draws (`gradNode_route_sound`), so the relu chain's reads drop random backward independence, the tanh's keep it."""
+    backward = assumptions.RANDOM_BACKWARD_INDEPENDENCE.name
+    report = _adam_report(name)
+    assert report.limit["gradient"][0] == gradient
+    assert (report.limit["gradient"][2] == "") == bool(gradient)
+    assert any(backward in premises for _, premises in report.reads.values()) != bool(gradient)
 
 
 @needs_core
@@ -1213,20 +1234,19 @@ def _two_embeddings(second: str) -> Graph:
 
 
 @needs_core
-@pytest.mark.parametrize("second, joint, certified", [
-    ("two", True, True),
-    ("two", False, False),      # each embedding's joint fact dropped: the sum of the normed embeddings may cancel
-    ("same", True, False),      # x + x has no joint fact: its addends share a draw
+@pytest.mark.parametrize("second, certified", [
+    ("two", True),
+    ("same", False),            # x + x has no joint fact: its addends share a draw
 ])
-def test_a_sum_of_independent_lookups_is_sliced_by_their_joint_flip(second, joint, certified):
-    """`Slices.jointFacts`: flipping wte's and wpe's column together negates the embedding's, the norm carries it,
-    so the two normed embeddings are uncorrelated addends with an exact scale (`Cert.uncorrelatedSum`) and the last
-    norm is shown non-lazy; without the joint fact, or with a shared draw, the sum has no exact scale. The norms'
-    non-lazy members, which the engine states (their changes' roles are unattained), are left out: the core decides."""
+def test_a_sum_of_independent_lookups_is_sliced_by_their_joint_flip(second, certified):
+    """`Slices.jointFacts`: flipping wte's and wpe's column together negates the embedding's (the core's joint carry,
+    `Valued.jointAt`), the norm carries it, so the two normed embeddings are uncorrelated addends with an exact scale
+    (`Cert.uncorrelatedSum`) and the last norm is shown non-lazy; with a shared draw the sum has no exact scale. The
+    norms' non-lazy members, which the engine states (their changes' roles are unattained), are left out: the core
+    decides."""
     emitted = certificate.emit(lambda: derive_for(_two_embeddings(second), ADAM))[1]
     e = emitted[0]
-    lines = [re.sub(r" joint=\S+", " joint=-", line) if line.startswith("op ") and not joint else line
-             for line in e.text.split("\n") if not line.startswith(_NON_LAZY)]
+    lines = [line for line in e.text.split("\n") if not line.startswith(_NON_LAZY)]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
     emitted = [certificate.Emitted("\n".join(lines), e.variables, bound, e.solution), *emitted[1:]]
     verdicts = [v for r in checked(emitted, ACCEPTED_CREDIT) for v in r.verdicts.values()]

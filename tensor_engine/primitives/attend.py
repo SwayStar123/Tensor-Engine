@@ -7,7 +7,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from .. import measurable, provenance, rulelang
+from .. import provenance, rulelang
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, SPREAD_ATTENTION,
                            UNCORRELATED_SUMMED_COORDINATES, VALUE_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE)
 from ..capture import averaged
@@ -16,7 +16,6 @@ from ..errors import DerivationError
 from ..exponents import Mono
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, extent, least, spread
-from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
                         Scale, averaged_product_delta, claim, common_part, init_under, trained_common)
 from . import softmax
@@ -43,7 +42,6 @@ def _expression(key, query, heads, tail):
 class Attend(Primitive):
     kind = "attend"
     sums_operands = False
-    carries_copies = True                   # the key weights are shared by every slice of the value axes
     sums = Sums.DECLARED
     # keys averaged at init; the change (claims.MUL_DELTA); the values' decomposition (claims.ATTEND_MEAN_PLUS_NOISE)
     assumes = (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS, VALUE_INDEPENDENCE)
@@ -67,23 +65,6 @@ class Attend(Primitive):
     builders = ("attend",)
 
     own_stated = score_stated
-
-    def certificates(self, op):
-        summed = tuple(range(len(op.inputs[0].dims), len(op.inputs[1].dims)))     # the values' dims probs lack
-        return {**super().certificates(op), UNCORRELATED_SUMMED_COORDINATES:
-                lambda facts, op: measurable.uncorrelated_over(facts, op.inputs[1], summed)}
-
-    def multiplicative_inputs(self, op):
-        return ((1, 0),)
-
-    def overlap_carry(self, op, i):
-        # the counts its rules sum over: `softmax.VISIBLE`, `softmax.ATTENDING`, `SUMMED`
-        counts = (op.attrs["keys"], op.attrs["queries"], op.output.size - op.inputs[0].size)
-        return Carry(Role.WEIGHTS, counts=counts) if i == 0 else Carry(Role.VALUES)
-
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        from ..copies import bilinear_centered
-        return bilinear_centered(self, op, xs, g, p, factor, a, sym)
 
     @staticmethod
     def attend(graph: Graph, probs: Tensor, v: Tensor, name: str, keys: Mono | None = None,
@@ -137,9 +118,6 @@ class Attend(Primitive):
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})  # sum_k p_k v_k: bilinear
-
-    def linear_inputs(self, op):
-        return (0, 1)  # sum_k p_k v_k: bilinear in the probabilities and values
 
     def carried(self, op):
         return op.inputs[1:]                # mixes the values' coordinates over positions

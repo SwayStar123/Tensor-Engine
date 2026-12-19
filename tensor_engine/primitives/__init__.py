@@ -6,6 +6,7 @@ builders (the `Graph` methods that add its ops) are installed on `Graph` by `ins
 from __future__ import annotations
 
 from .. import rules
+from ..defn import slots
 from .act import Act
 from .add import Add
 from .attend import Attend
@@ -81,7 +82,7 @@ check_rule_sets(PRIMITIVES)
 # the kinds with a parameter-gradient rule (`Primitive.param_activation`): those whose ops can carry a parameter
 PARAM_KINDS = frozenset(kind for kind, p in PRIMITIVES.items() if p.defines("param_activation"))
 # the names of every claim the rules read: the primitives' and the shared helpers' (`rules.HELPER_CLAIMS`)
-CLAIMS_USED = frozenset(rules.HELPER_CLAIMS).union(*(p.claims for p in PRIMITIVES.values()))
+CLAIMS_USED = frozenset(rules.HELPER_CLAIMS).union(slots.CLAIMS, *(p.claims for p in PRIMITIVES.values()))
 rules.bind_claims(CLAIMS_USED)      # each readable from rules by name (tests patch claims there)
 
 
@@ -94,12 +95,8 @@ def of(op) -> Primitive:
 
 
 def differs_at_init(op) -> bool:
-    """Whether the op's parameter takes different values in its copies (per block, per copy) at init: a random draw
-    (not zero-initialised; a traced init law other than "const", else not ``constant_param``) or pretrained."""
-    p = op.param
-    if p.pretrained is not None:
-        return True
-    return not p.zero_init and (p.init_law != "const" if p.init_law is not None else not of(op).constant_param)
+    """May the parameter differ between copies at init (including a pretrained or kept value)?"""
+    return not of(op).constant_param(op)
 
 
 def _declared_homogeneity(primitive) -> str | None:

@@ -84,7 +84,7 @@ ADAM_BATCH_OUTER_CONSISTENT = Claim(
     terms=(),
     lean_identity=lean_ns("""
 ∀ {d : ℕ} (c : §Cfg d) (T : ℕ) (e : Programs.GenX.NonSmooth.PExpr 1), §RegA c →
-  (∃ B, ∀ x, |c.dact x| ≤ B) → e.LipWF → (∀ x, e.eval ![x] = c.dact x) →
+  (∃ B, ∀ x, |c.dact x| ≤ B) → e.LipWF → ∀ (hd_derivative_expression : ∀ x, e.eval ![x] = c.dact x),
   §OuterPL (§Fstar c T) ∧ §OuterPL (§Gstar c T) ∧ §Consistent c T (§Fstar c T) (§Gstar c T)
 """),
 )
@@ -101,14 +101,15 @@ def _pivot(use: str, d: str = "d", rel: str = "≠ 0") -> str:
 TRANSPOSED_PIVOT = _pivot("§bI c.B d t b")
 
 _LIMIT = lean_ns("""
-  (∀ t : ℕ, t ≤ T → ∀ b < c.B, ∀ ε : ℝ, 0 < ε →
+  (∀ (t : ℕ) (hd_step_index : t ≤ T) (b : ℕ) (hd_batch_index : b < c.B) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw (§K c.B d T + 1) n {Ws | ε ≤ |BatchLimit.netOut c.act
         (§run c (§init c T Ws) t).W (§run c (§init c T Ws) t).U (§run c (§init c T Ws) t).v (c.xs b)
       - ∫ ξ, §vv c (§uStar c T (§Fstar c T) (§Gstar c T) ξ) (§zStar c T (§Fstar c T) (§Gstar c T) ξ) t
           * c.act (§h2 c (§uStar c T (§Fstar c T) (§Gstar c T) ξ) (§zStar c T (§Fstar c T) (§Gstar c T) ξ) t b)
           ∂(Programs.stdPi (§K c.B d T))|}) Filter.atTop (nhds 0)) ∧
-  (∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ), (∀ e, (sel e).2.1 ≤ T) → (∀ e, (sel e).2.2 < c.B) →
-    ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+  (∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ) (hd_step_index : ∀ e, (sel e).2.1 ≤ T)
+    (hd_batch_index : ∀ e, (sel e).2.2 < c.B),
+    ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw (§K c.B d T + 1) n {Ws | ε ≤ |(∑ i, f fun e =>
         §netQ c T Ws (sel e).1 (sel e).2.1 (sel e).2.2 i) / n
       - ∫ ξ, f (fun e => §trainQ c (sel e).1 (sel e).2.1 (sel e).2.2
@@ -146,7 +147,7 @@ ADAM_BATCH_PW_LIMIT = Claim(
     terms=(),
     lean_identity=lean_ns("""
 ∀ {d : ℕ} (c : §Cfg d) (T : ℕ) (e : Programs.GenX.NonSmooth.PExpr 1), §RegA c →
-  (∃ B, ∀ x, |c.dact x| ≤ B) → e.LipWF → (∀ x, e.eval ![x] = c.dact x) →
+  (∃ B, ∀ x, |c.dact x| ≤ B) → e.LipWF → ∀ (hd_derivative_expression : ∀ x, e.eval ![x] = c.dact x),
   §KinkFree c T e (§Fstar c T) (§Gstar c T) →""") + _LIMIT + "\n",
 )
 
@@ -174,9 +175,11 @@ _OUT_STAR = lean_ns("""∫ ξ, §vv c (§uStar c T (§Fstar c T) (§Gstar c T) �
       ∂(Programs.stdPi (§K c.B d T))""")
 _DL_STAR = "(∀ t : ℕ, t ≤ T → ∀ b < c.B, c.dl b (" + _OUT_STAR + ") ≠ 0)"
 _DL_STAR_RELU = _DL_STAR.replace("t ≤ T", "t < T")  # relu: no transposed use at step T is needed
-RELU_HYP = lean_ns("""c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav →
-  (∀ b < c.B, Programs.GenX.Lip (c.dl b)) → """) + _DL_STAR_RELU + lean_ns(""" → c.η ≠ 0 → 0 ≤ c.β₁ → c.β₁ < 1 → 0 < c.β₂ →
-  c.β₂ < 1 → 0 < c.ε → (∀ b < c.B, c.xs b ≠ 0) →
+RELU_HYP = lean_ns("""∀
+  (hd_relu_activation : c.act = Ops.relu) (hd_relu_derivative : c.dact = Programs.GenX.NonSmooth.heav),
+  (∀ b < c.B, Programs.GenX.Lip (c.dl b)) → """) + _DL_STAR_RELU + lean_ns(""" → c.η ≠ 0 →
+  ∀ (hf_optimizer_betas : 0 ≤ c.β₁) (hf_optimizer_betas : c.β₁ < 1), 0 < c.β₂ →
+  ∀ (hf_optimizer_betas : c.β₂ < 1), 0 < c.ε → (∀ b < c.B, c.xs b ≠ 0) →
   (∀ b < c.B, ∀ b' < c.B, b ≠ b' → ∀ j, c.xs b j * c.xs b' j = 0) →""")
 
 _RELU_NET = ("Network and conclusion of `adam_batch_pw_limit` with act = `Ops.relu` and act' = relu' = 1[· > 0] = "
@@ -197,8 +200,10 @@ ADAM_BATCH_RELU_LIMIT = Claim(
                "`adam_batch_relu_limit_network_law`."),
     terms=(),
     lean_identity=lean_ns("""
-∀ {d : ℕ} (c : §Cfg d) (T : ℕ), c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav →
-  (∀ b < c.B, Programs.GenX.Lip (c.dl b)) → 0 < c.β₂ → c.β₂ < 1 → 0 < c.ε → §NullTop c T →""") + _LIMIT + "\n",
+∀ {d : ℕ} (c : §Cfg d) (T : ℕ)
+  (hd_relu_activation : c.act = Ops.relu) (hd_relu_derivative : c.dact = Programs.GenX.NonSmooth.heav),
+  (∀ b < c.B, Programs.GenX.Lip (c.dl b)) → 0 < c.β₂ →
+  ∀ (hf_optimizer_betas : c.β₂ < 1), 0 < c.ε → §NullTop c T →""") + _LIMIT + "\n",
 )
 
 _RELU_DISJ = ("Hypotheses: act = relu, act' = relu' = `NonSmooth.heav`, ℓ'_b Lipschitz (b < B) and nonzero at the "
@@ -275,7 +280,7 @@ ADAM_BATCH_PIVOTS = Claim(
 ∀ {d : ℕ} (c : §Cfg d) (T : ℕ), §Reg c → (∃ y1 y2, c.dact y1 ≠ c.dact y2) →
   """) + _DL_STAR + lean_ns(""" →
   (∀ t : ℕ, t ≤ T → ∀ b < c.B, """) + _FPIV + lean_ns(""") →
-  ∀ t : ℕ, t ≤ T → ∀ b < c.B, """) + TRANSPOSED_PIVOT + "\n",
+  ∀ (t : ℕ) (hd_step_index : t ≤ T) (b : ℕ) (hd_batch_index : b < c.B), """) + TRANSPOSED_PIVOT + "\n",
 )
 
 ADAM_BATCH_TANH_LOGISTIC = Claim(
@@ -289,8 +294,8 @@ ADAM_BATCH_TANH_LOGISTIC = Claim(
                "zero, antipodal) and labels."),
     terms=(),
     lean_identity=lean_ns("""
-∀ {d : ℕ} (B : ℕ) (hB : 0 < B) (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ e0 : ℝ),
-  0 < β₂ → β₂ < 1 → 0 < e0 → §Reg (§tanhCfg B hB ys xs η β₁ β₂ e0)
+∀ {d : ℕ} (B : ℕ) (hr_at_least_one_term : 0 < B) (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ e0 : ℝ),
+  0 < β₂ → ∀ (hf_optimizer_betas : β₂ < 1), 0 < e0 → §Reg (§tanhCfg B hr_at_least_one_term ys xs η β₁ β₂ e0)
 """),
 )
 
@@ -312,8 +317,9 @@ ADAM_BATCH_DIAG_PIVOTS = Claim(
     terms=(),
     lean_identity=lean_ns("""
 ∀ {d : ℕ} (c : §Cfg d) (T : ℕ), §Reg c → """) + _DIAG + lean_ns(""" → c.η ≠ 0 → Function.Injective c.act →
-  (∀ x, c.dact x ≠ 0) → (∃ y1 y2, c.dact y1 ≠ c.dact y2) → """) + _DL_STAR + lean_ns(""" → 0 ≤ c.β₁ → c.β₁ < 1 →
-  ∀ t : ℕ, t ≤ T → ∀ b < c.B, (""") + _FPIV + ") ∧\n    (" + TRANSPOSED_PIVOT + ")\n",
+  (∀ x, c.dact x ≠ 0) → (∃ y1 y2, c.dact y1 ≠ c.dact y2) → """) + _DL_STAR + lean_ns(""" →
+  ∀ (hf_optimizer_betas : 0 ≤ c.β₁) (hf_optimizer_betas : c.β₁ < 1),
+  ∀ (t : ℕ) (hd_step_index : t ≤ T) (b : ℕ) (hd_batch_index : b < c.B), (""") + _FPIV + ") ∧\n    (" + TRANSPOSED_PIVOT + ")\n",
 )
 
 _GRAM = lean_ns("""(Matrix.of fun a b : Fin c.B => ∑ j, c.xs a j * c.xs b j).det ≠ 0""")
@@ -334,7 +340,9 @@ ADAM_BATCH_GRAM_PIVOTS = Claim(
     lean_identity=lean_ns("""
 ∀ {d : ℕ} (c : §Cfg d) (T : ℕ), §Reg c → """) + _GRAM + lean_ns(""" → (∀ x, HasDerivAt c.act (c.dact x) x) →
   c.η ≠ 0 → (∀ x, c.dact x ≠ 0) → (∃ y1 y2, c.dact y1 ≠ c.dact y2) →
-  """) + _DL_STAR + lean_ns(""" → 0 ≤ c.β₁ → c.β₁ < 1 → ∀ t : ℕ, t ≤ T → ∀ b < c.B, (""") + _FPIV + ") ∧\n    (" + TRANSPOSED_PIVOT + ")\n",
+  """) + _DL_STAR + lean_ns(""" →
+  ∀ (hf_optimizer_betas : 0 ≤ c.β₁) (hf_optimizer_betas : c.β₁ < 1)
+    (t : ℕ) (hd_step_index : t ≤ T) (b : ℕ) (hd_batch_index : b < c.B), (""") + _FPIV + ") ∧\n    (" + TRANSPOSED_PIVOT + ")\n",
 )
 
 _SEP = lean_ns("""§RidgeSep c.dact c.xs c.B""")
@@ -356,7 +364,9 @@ ADAM_BATCH_SEP_PIVOTS = Claim(
     lean_identity=lean_ns("""
 ∀ {d : ℕ} (c : §Cfg d) (T : ℕ), §Reg c → """) + _SEP + lean_ns(""" → (∀ x, HasDerivAt c.act (c.dact x) x) →
   c.η ≠ 0 → (∀ x, c.dact x ≠ 0) → (∃ y1 y2, c.dact y1 ≠ c.dact y2) →
-  """) + _DL_STAR + lean_ns(""" → 0 ≤ c.β₁ → c.β₁ < 1 → ∀ t : ℕ, t ≤ T → ∀ b < c.B, (""") + _FPIV + ") ∧\n    (" + TRANSPOSED_PIVOT + ")\n",
+  """) + _DL_STAR + lean_ns(""" →
+  ∀ (hf_optimizer_betas : 0 ≤ c.β₁) (hf_optimizer_betas : c.β₁ < 1)
+    (t : ℕ) (hd_step_index : t ≤ T) (b : ℕ) (hd_batch_index : b < c.B), (""") + _FPIV + ") ∧\n    (" + TRANSPOSED_PIVOT + ")\n",
 )
 
 ADAM_BATCH_TANH_DEPENDENT = Claim(
@@ -375,9 +385,10 @@ ADAM_BATCH_TANH_DEPENDENT = Claim(
                "at B = 2."),
     terms=(),
     lean_identity=lean_ns("""
-(∀ {d : ℕ} (B : ℕ) (hB : 0 < B) (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ e0 : ℝ) (T : ℕ),
-  (∀ b < B, ys b ≠ 0) → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < e0 → §SignDistinct B xs →
-  let c := §tanhCfg B hB ys xs η β₁ β₂ e0
+(∀ {d : ℕ} (B : ℕ) (hr_at_least_one_term : 0 < B) (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ e0 : ℝ) (T : ℕ),
+  (∀ b < B, ys b ≠ 0) → η ≠ 0 →
+  ∀ (hf_optimizer_betas : 0 ≤ β₁) (hf_optimizer_betas : β₁ < 1), 0 < β₂ → ∀ (hf_optimizer_betas : β₂ < 1), 0 < e0 → §SignDistinct B xs →
+  let c := §tanhCfg B hr_at_least_one_term ys xs η β₁ β₂ e0
   ∀ t : ℕ, t ≤ T → ∀ b < c.B, (""") + _FPIV + ") ∧\n    (" + TRANSPOSED_PIVOT + lean_ns(""")) ∧
 ((∀ B : ℕ, §SignDistinct B §depXs) ∧ (Matrix.of fun a b : Fin 2 => ∑ j, §depXs a j * §depXs b j).det = 0)
 """),
@@ -403,7 +414,7 @@ ADAM_BATCH_DEDUP = Claim(
     lean_identity=lean_ns("""
 ∀ {d : ℕ} (c c' : §Cfg d) (σ : ℕ → ℕ) (s : ℕ → ℝ), §Dedup c c' σ s →
   (∀ {n : ℕ} (S0 : §Net n d) (t : ℕ), §run c' S0 t = §run c S0 t) ∧
-  (c'.B ≤ c.B → ∀ (T t b : ℕ) (L : ℝ), b < c.B →
+  (c'.B ≤ c.B → ∀ (T t b : ℕ) (L : ℝ) (hd_batch_index : b < c.B),
     Programs.InProb.ToConst (M := §K c'.B d T + 1) (fun (n : ℕ) (Ws : Programs.Idx (§K c'.B d T + 1) n → ℝ) =>
       """) + _OUT.format(act="c'.act", c="c'", x="c'.xs (σ b)") + lean_ns(""") L →
     Programs.InProb.ToConst (M := §K c.B d T + 1) (fun (n : ℕ) (Ws : Programs.Idx (§K c.B d T + 1) n → ℝ) =>
@@ -426,7 +437,7 @@ ADAM_BATCH_DEDUP_QUANTITIES = Claim(
                "(`qIdx` reads v). The finite-width identification behind the empirical averages of expanded batches."),
     terms=(),
     lean_identity=lean_ns("""
-∀ {d n : ℕ} (c c' : §Cfg d) (σ : ℕ → ℕ) (s : ℕ → ℝ), §Dedup c c' σ s → ∀ (S : §Net n d) (b : ℕ), b < c.B →
+∀ {d n : ℕ} (c c' : §Cfg d) (σ : ℕ → ℕ) (s : ℕ → ℝ), §Dedup c c' σ s → ∀ (S : §Net n d) (b : ℕ) (hd_batch_index : b < c.B),
   ∀ r : ℝ, (s b ≠ 0 → ∀ f, c.dl b (s b * f) = s b * r * c'.dl (σ b) f) → ∀ (k : Fin 5) (i : Fin n),
   ![BatchLimit.netH1 S.U (c.xs b) i, c.act (BatchLimit.netH1 S.U (c.xs b) i),
     BatchLimit.netH2 c.act S.W S.U (c.xs b) i, S.v i,
@@ -438,8 +449,9 @@ ADAM_BATCH_DEDUP_QUANTITIES = Claim(
 """),
 )
 
-_SGN = lean_ns("""(∀ b < B, σ b < B') → (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → (∀ b < B, s b ≠ 0 → s b * ys b = κ (σ b)) →
-  (∀ u < B', ((Finset.range B).filter fun b => σ b = u ∧ s b ≠ 0).card = mult u) →""")
+_SGN = lean_ns("""∀ (hd_batch_map : ∀ b < B, σ b < B'),
+  (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → (∀ b < B, s b ≠ 0 → s b * ys b = κ (σ b)) →
+  ∀ (hd_multiplicity : ∀ u < B', ((Finset.range B).filter fun b => σ b = u ∧ s b ≠ 0).card = mult u),""")
 
 ADAM_BATCH_TANH_WEIGHTED = Claim(
     name="adam_batch_tanh_weighted",
@@ -453,12 +465,14 @@ ADAM_BATCH_TANH_WEIGHTED = Claim(
                "weighted pivots and limit: `adam_batch_tanh_weighted_limit`."),
     terms=(),
     lean_identity=lean_ns("""
-∀ {d : ℕ} (B B' : ℕ) (hB : 0 < B) (hB' : 0 < B') (σ mult : ℕ → ℕ) (s ys κ : ℕ → ℝ) (xs : ℕ → Fin d → ℝ)
+∀ {d : ℕ} (B B' : ℕ) (hr_at_least_one_term : 0 < B) (hr_class_batch_nonempty : 0 < B')
+  (σ mult : ℕ → ℕ) (s ys κ : ℕ → ℝ)
+  (xs : ℕ → Fin d → ℝ)
   (η β₁ β₂ e0 : ℝ),
   """) + _SGN + lean_ns("""
   ∀ {n : ℕ} (S : §Net n d) (t : ℕ),
-    §run (§weightedTanhCfg B' hB' κ xs (fun u => (B' : ℝ) * mult u / B) η β₁ β₂ e0) S t =
-      §run (§expCfg hB σ s ys xs η β₁ β₂ e0) S t
+    §run (§weightedTanhCfg B' hr_class_batch_nonempty κ xs (fun u => (B' : ℝ) * mult u / B) η β₁ β₂ e0) S t =
+      §run (§expCfg hr_at_least_one_term σ s ys xs η β₁ β₂ e0) S t
 """),
 )
 
@@ -482,12 +496,14 @@ ADAM_BATCH_TANH_WEIGHTED_LIMIT = Claim(
                "`adam_batch_cancel_pivot_zero` (4))."),
     terms=(),
     lean_identity=lean_ns("""
-(∀ {d : ℕ} (B B' : ℕ) (hB : 0 < B) (hB' : 0 < B') (σ mult : ℕ → ℕ) (s ys κ : ℕ → ℝ) (xs : ℕ → Fin d → ℝ)
+(∀ {d : ℕ} (B B' : ℕ) (hr_at_least_one_term : 0 < B) (hr_class_batch_nonempty : 0 < B')
+  (σ mult : ℕ → ℕ) (s ys κ : ℕ → ℝ)
+  (xs : ℕ → Fin d → ℝ)
   (η β₁ β₂ e0 : ℝ) (T : ℕ),
   """) + _SGN + lean_ns("""
-  (∀ u < B', 0 < mult u) → 0 < β₂ → β₂ < 1 → 0 < e0 →
-  let c := §wCfg B hB' mult κ xs η β₁ β₂ e0
-  let ce := §expCfg hB σ s ys xs η β₁ β₂ e0
+  (∀ u < B', 0 < mult u) → 0 < β₂ → ∀ (hf_optimizer_betas : β₂ < 1), 0 < e0 →
+  let c := §wCfg B hr_class_batch_nonempty mult κ xs η β₁ β₂ e0
+  let ce := §expCfg hr_at_least_one_term σ s ys xs η β₁ β₂ e0
   ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ), (∀ e, (sel e).2.1 ≤ T) → (∀ e, (sel e).2.2 < B) →
     ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
     Programs.InProb.ToConst (M := §K B d T + 1)
@@ -505,7 +521,7 @@ ADAM_BATCH_TANH_WEIGHTED_LIMIT = Claim(
 """),
 )
 
-_AGG = lean_ns("(§aggTanhCfg B hB' σ s ys xs η β₁ β₂ e0)")
+_AGG = lean_ns("(§aggTanhCfg B hr_class_batch_nonempty σ s ys xs η β₁ β₂ e0)")
 
 
 ADAM_BATCH_CANCEL_PIVOT_ZERO = Claim(
@@ -534,40 +550,49 @@ ADAM_BATCH_CANCEL_PIVOT_ZERO = Claim(
                "avoids 0 there."),
     terms=(),
     lean_identity=lean_ns("""
-(∀ {d : ℕ} (c : §Cfg d) (T : ℕ), §Reg c → ∀ b < c.B,
+(∀ {d : ℕ} (c : §Cfg d) (T : ℕ), §Reg c → ∀ (b : ℕ) (hd_batch_index : b < c.B),
   """) + _OUT_STAR.replace(") t\n", ") 0\n").replace(") t b)", ") 0 b)") + lean_ns(""" = 0 ∧ (c.dl b 0 = 0 →
     """) + _pivot("§bI c.B d 0 b", rel="= 0") + lean_ns(""")) ∧
-(∀ {d : ℕ} (B B' : ℕ) (hB : 0 < B) (hB' : 0 < B') (σ : ℕ → ℕ) (s ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ)
-  (η β₁ β₂ e0 : ℝ), (∀ b < B, σ b < B') → (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → 0 < β₂ → β₂ < 1 → 0 < e0 →
-  §Dedup (§expCfg hB σ s ys xs η β₁ β₂ e0) """) + _AGG + lean_ns(""" σ s ∧ §Reg """) + _AGG + lean_ns(""" ∧
-    ∀ u < B', ∑ b ∈ (Finset.range B).filter (fun b => σ b = u), s b * ys b = 0 →
+(∀ {d : ℕ} (B B' : ℕ) (hr_at_least_one_term : 0 < B) (hr_class_batch_nonempty : 0 < B')
+  (σ : ℕ → ℕ) (s ys : ℕ → ℝ)
+  (xs : ℕ → Fin d → ℝ)
+  (η β₁ β₂ e0 : ℝ) (hd_batch_map : ∀ b < B, σ b < B'),
+  (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → 0 < β₂ →
+  ∀ (hf_optimizer_betas : β₂ < 1), 0 < e0 →
+  §Dedup (§expCfg hr_at_least_one_term σ s ys xs η β₁ β₂ e0) """) + _AGG + lean_ns(""" σ s ∧ §Reg """) + _AGG + lean_ns(""" ∧
+    ∀ (u : ℕ) (hd_batch_index : u < B'), ∑ b ∈ (Finset.range B).filter (fun b => σ b = u), s b * ys b = 0 →
       ∀ T : ℕ, let c := """) + _AGG + lean_ns("""
       """) + _pivot("§bI c.B d 0 u", rel="= 0").replace("\n", "\n    ") + lean_ns(""") ∧
-(§SignDistinct 2 §depXs ∧ ∀ (η β₁ β₂ e0 : ℝ) (T : ℕ), 0 < β₂ → β₂ < 1 → 0 < e0 →
+(§SignDistinct 2 §depXs ∧ ∀ (η β₁ β₂ e0 : ℝ) (T : ℕ), 0 < β₂ → ∀ (hf_optimizer_betas : β₂ < 1), 0 < e0 →
   let σ : ℕ → ℕ := fun b => if b = 0 then 0 else 1
   let s : ℕ → ℝ := fun b => if b = 2 then -1 else 1
   let c := §aggTanhCfg 3 two_pos σ s (fun _ => 1) §depXs η β₁ β₂ e0
   §Dedup (§expCfg three_pos σ s (fun _ => 1) §depXs η β₁ β₂ e0) c σ s ∧ §Reg c ∧ c.dl 0 0 ≠ 0 ∧ c.dl 1 0 = 0 ∧
     """) + _pivot("§bI c.B 1 0 1", "1", "= 0") + " ∧\n    " + _pivot("§bI c.B 1 0 0", "1") + lean_ns(""") ∧
-(∀ {d : ℕ} (B B' : ℕ) (hB : 0 < B) (hB' : 0 < B') (σ : ℕ → ℕ) (s ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ)
-  (η β₁ β₂ e0 : ℝ) (T : ℕ), (∀ b < B, σ b < B') → (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → B' ≤ B →
-  0 < β₂ → β₂ < 1 → 0 < e0 →
+(∀ {d : ℕ} (B B' : ℕ) (hr_at_least_one_term : 0 < B) (hr_class_batch_nonempty : 0 < B')
+  (σ : ℕ → ℕ) (s ys : ℕ → ℝ)
+  (xs : ℕ → Fin d → ℝ)
+  (η β₁ β₂ e0 : ℝ) (T : ℕ) (hd_batch_map : ∀ b < B, σ b < B'), (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → B' ≤ B →
+  0 < β₂ → ∀ (hf_optimizer_betas : β₂ < 1), 0 < e0 →
   let c := """) + _AGG + lean_ns("""
   ∀ t : ℕ, t ≤ T → ∀ b < B, ∀ ε : ℝ, 0 < ε →
     Filter.Tendsto (fun n => Programs.matsLaw (§K B d T + 1) n {Ws | ε ≤ |BatchLimit.netOut Real.tanh
-        (§run (§expCfg hB σ s ys xs η β₁ β₂ e0) (§init (§expCfg hB σ s ys xs η β₁ β₂ e0) T Ws) t).W
-        (§run (§expCfg hB σ s ys xs η β₁ β₂ e0) (§init (§expCfg hB σ s ys xs η β₁ β₂ e0) T Ws) t).U
-        (§run (§expCfg hB σ s ys xs η β₁ β₂ e0) (§init (§expCfg hB σ s ys xs η β₁ β₂ e0) T Ws) t).v
+        (§run (§expCfg hr_at_least_one_term σ s ys xs η β₁ β₂ e0) (§init (§expCfg hr_at_least_one_term σ s ys xs η β₁ β₂ e0) T Ws) t).W
+        (§run (§expCfg hr_at_least_one_term σ s ys xs η β₁ β₂ e0) (§init (§expCfg hr_at_least_one_term σ s ys xs η β₁ β₂ e0) T Ws) t).U
+        (§run (§expCfg hr_at_least_one_term σ s ys xs η β₁ β₂ e0) (§init (§expCfg hr_at_least_one_term σ s ys xs η β₁ β₂ e0) T Ws) t).v
         (fun j => s b * xs (σ b) j)
       - s b * ∫ ξ, §vv c (§uStar c T (§Fstar c T) (§Gstar c T) ξ) (§zStar c T (§Fstar c T) (§Gstar c T) ξ) t
           * Real.tanh (§h2 c (§uStar c T (§Fstar c T) (§Gstar c T) ξ) (§zStar c T (§Fstar c T) (§Gstar c T) ξ) t
             (σ b)) ∂(Programs.stdPi (§K B' d T))|}) Filter.atTop (nhds 0)) ∧
-(∀ {d : ℕ} (B B' : ℕ) (hB' : 0 < B') (σ : ℕ → ℕ) (s ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ e0 : ℝ) (T : ℕ),
-  §SignDistinct B' xs → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < e0 →
+(∀ {d : ℕ} (B B' : ℕ) (hr_class_batch_nonempty : 0 < B')
+  (σ : ℕ → ℕ) (s ys : ℕ → ℝ)
+  (xs : ℕ → Fin d → ℝ) (η β₁ β₂ e0 : ℝ) (T : ℕ),
+  §SignDistinct B' xs → η ≠ 0 →
+  ∀ (hf_optimizer_betas : 0 ≤ β₁) (hf_optimizer_betas : β₁ < 1), 0 < β₂ → ∀ (hf_optimizer_betas : β₂ < 1), 0 < e0 →
   let c := """) + _AGG + lean_ns("""
   """) + _DL_STAR + lean_ns(""" →
   ∀ t : ℕ, t ≤ T → ∀ b < c.B, (""") + _FPIV + ") ∧\n    (" + TRANSPOSED_PIVOT + lean_ns(""")) ∧
-(∀ {d : ℕ} (xs : ℕ → Fin d → ℝ) (β₁ β₂ e0 : ℝ) (T : ℕ), 0 < β₂ → β₂ < 1 → 0 < e0 →
+(∀ {d : ℕ} (xs : ℕ → Fin d → ℝ) (β₁ β₂ e0 : ℝ) (T : ℕ), 0 < β₂ → ∀ (hf_optimizer_betas : β₂ < 1), 0 < e0 →
   ∃ η₀ > 0, ∀ η : ℝ, |η| ≤ η₀ →
     let c := §aggTanhCfg 9 one_pos (fun _ => 0) §wS (fun _ => 1) xs η β₁ β₂ e0
     ∑ b ∈ Finset.range 9, §wS b * 1 ≠ 0 ∧ """) + _DL_STAR.replace("t b)", "t b)") + lean_ns(""")

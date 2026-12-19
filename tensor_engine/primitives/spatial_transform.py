@@ -4,12 +4,12 @@ from __future__ import annotations
 from ..objectives import CROSS_ENTROPY
 from ..defn import movement, term
 from ..defn.layout import source_layout
-from .. import lineage, provenance, rulelang
+from .. import provenance, rulelang
 from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE
-from ..graph import DENSE, Dim, count_value
+from ..graph import DENSE, count_value
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, scaled
-from ..physical_layout import PhysicalLayout, factors, fixed_extent
+from ..physical_layout import PhysicalLayout
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
 from ..index_maps import IndexMap, Map, lead_axes, position_wise, unknown
 from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled
@@ -73,31 +73,10 @@ class SpatialTransform(Gather, Primitive):
     sums_operands = False
     unit_constant = False
     first_step_excluded = "spatial transform requires first-step gradient statistics"
-    tp_layout_transform = True
     builders = ("spatial_transform",)
 
     def affine(self, op):
         return True
-
-    def output_layout(self, op):
-        shape = list(op.attrs["input_shape"] or op.inputs[0].physical_layout or ())
-        if not shape:
-            return None
-        transform = op.attrs["transform"]
-        if transform[0] == "pad":
-            for k, (before, after) in enumerate(zip(transform[1][::2], transform[1][1::2])):
-                if before != 0 or after != 0:
-                    axis = len(shape) - 1 - k
-                    if shape[axis] == "batch" or any(isinstance(d, Dim) for d in factors(shape[axis])):
-                        return None
-                    shape[axis] = fixed_extent(("add", shape[axis], before, after))
-        elif transform[0] == "interpolate":
-            scales = transform[1] if isinstance(transform[1], (tuple, list)) else [transform[1]] * (len(shape) - 2)
-            for axis, scale in enumerate(scales, 2):
-                if any(isinstance(d, Dim) for d in factors(shape[axis])):
-                    return None
-                shape[axis] = fixed_extent(("resize", shape[axis], scale))
-        return tuple(shape)
 
     sums = Sums.NONE  # padding, resizing, a roll: its backward adds a fixed window of copies, not a scaling axis
 
@@ -127,38 +106,18 @@ class SpatialTransform(Gather, Primitive):
                              "permute" if rolled & set(keys) else "identity", passes=rolled <= {*positions, *keys}),),
                         None)
 
-    def layout_map(self, op, layout):
-        # a constant resize, or a pad or crop by fixed amounts, shifts an extent by a constant factor or offset: the
-        # axes (and which grow with the input) stay; runtime amounts (`count_value`) leave the extent unknown
-        transform = op.attrs["transform"]
-        fixed = transform[0] != "pad" or all(isinstance(amount, int) for amount in transform[1])
-        return layout if fixed else None
-
     rule_set = rulelang.RuleSet("spatial_transform", forward=Cat(Input(0), If(Flag("inserts_constant"), ONE_, NOTHING)),
                                delta=DX, backward=(G,))
 
     def rescaling(self, op):
         return rescaled(op, {} if inserts_constant(op.attrs["transform"]) else {0: 1})   # zeros or a crop: linear
 
-    def law(self, op, ins, sweep):
-        return None if inserts_constant(op.attrs["transform"]) else super().law(op, ins, sweep)    # padding constants
-
-    def coordinate_scale_input(self, op, dims):
-        return 0 if self.rescaling(op).homogeneous else None
 
     def carried(self, op):
         return op.inputs
 
     def dependence(self, op):
         return Dependence()     # its input's entries rearranged
-
-    def lineage(self, op, ins, sweep):
-        # lineage indexes every graph Dim (feature or spatial): moving one, or an unrecorded layout, spreads the reads;
-        # a batch or fixed-size axis is not a Dim, its entries untracked
-        shape = op.attrs["input_shape"]
-        moves = not shape or any(isinstance(d, Dim) for a in _moved_axes(op.attrs["transform"], len(shape))
-                                 for d in factors(shape[a]))
-        return lineage.spread(ins[0], op.output.dims) if moves else ins[0]
 
     def own_gains(self, op):
         return own_first(MOVES_COORDINATES)
@@ -171,10 +130,6 @@ class SpatialTransform(Gather, Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0]) if inserts_constant(op.attrs["transform"]) else xs[0]
-
-    def flip_parity(self, op, xs, w):
-        generic = inserts_constant(op.attrs["transform"])
-        return provenance.par_generic(*filter(None, xs)) if generic else super().flip_parity(op, xs, w)
 
     def lipschitz_layouts(self, op):
         return True                    # checks its channel axis
@@ -237,7 +192,7 @@ class SpatialTransform(Gather, Primitive):
                 out = _nearest(out, i, factor)
         else:
             raise ValueError(f"{op.output.name}: unknown spatial transform {transform[0]!r}")
-        return term.Defn(out, execute)
+        return term.Defn(out, execute, tape_layout=True)
 
     def predict(self, op, xs, ctx):
         raise FirstStepRefused(f"{op.output.name}: spatial-transform moment statistics are not implemented")

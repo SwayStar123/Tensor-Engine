@@ -6,48 +6,27 @@ from .. import provenance, rulelang
 from ..capture import join_scaled, leading_indices
 from ..defn import pointwise, term
 from ..graph import Graph, Tensor
-from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import (AT_LEAST, EXACT, FEATURES, SHIFTS, BaseValue, Dependence, InitRows, Primitive,
-                   Sums, centred_write, equal, heavier, passes, rescaled, same_axes, scaled_tail, zero_write)
+from .base import (FEATURES, SHIFTS, Dependence, Primitive,
+                   Sums, equal, heavier, passes, rescaled, same_axes, scaled_tail)
 
 
-class Add(BaseValue, InitRows, Primitive):
+class Add(Primitive):
     kind = "add"
     assumes = ()
     unit_constant = False
-    flip_sum = True
     equivariant = True
     sums_operands = True
-
-    def base_value(self, op, bases, graph):
-        """A term's own beside a zero write (`zero_write`); at least an exact or lower-bounded term's beside a centred
-        write (`centred_write`: E |a + b|^2 = E |a|^2 + E |b|^2); else not derived."""
-        if len(op.inputs) != 2:
-            return None
-        for i, base in enumerate(bases):
-            other = op.inputs[1 - i]
-            if base is None or other.dims != op.output.dims:
-                continue
-            if zero_write(other):
-                return base
-            write = centred_write(other, op.inputs[i])
-            if write is not None and base.side in (EXACT, AT_LEAST):
-                return base._replace(side=AT_LEAST, lower=None, centred=base.centred & write)
-        return None
 
     def axis_links(self, op):
         return same_axes(op, [0, 1])
 
     def defn(self, op):
-        return term.Defn(term.co("add", *pointwise.inputs(op)), lambda xs, w, ctx: self.jet(op, xs))
+        return term.Defn(term.co("add", *pointwise.inputs(op)), lambda xs, w, ctx: xs[0] + xs[1])
 
     builders = ("add",)
 
     sums = Sums.NONE  # two operands: an O(1) sum, not an accumulation
-
-    def exchangeable_inputs(self, op):
-        return (0, 1)           # a + b = b + a
 
     @staticmethod
     def add(graph: Graph, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:
@@ -81,27 +60,11 @@ class Add(BaseValue, InitRows, Primitive):
         # claims.ADD_FORWARD's orthogonal parts, `mix`, the first step's sum_kurtosis
         return Dependence(((0, 1),), sum=True)
 
-    def netsor(self, op, ctx):
-        return Combine((1.0, 1.0))
-
-    def coherence_sign(self, op, own):
-        # the coefficient is linear in the change; a sum fed to a trained matrix has no sign rule for x . x'
-        return f"{op.output.name} feeds a trained matrix and has no sign rule" if own else None
-
     def invariance(self, op, out, copies):
         return [passes(out, SHIFTS | {FEATURES})] * len(op.inputs)     # a summand's shift is the sum's
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], xs[1])
-
-    def init_rows(self, op, over, rows):
-        return rows.summed([(t, rows.d.forward[t.name]) for t in op.inputs], over)
-
-    def scalar_function(self, op):
-        return ()
-
-    def jet(self, op, xs):
-        return xs[0] + xs[1]
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.add(xs[0], xs[1], name)

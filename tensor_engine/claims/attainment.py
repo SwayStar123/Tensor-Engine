@@ -14,7 +14,8 @@ from ..assumptions import (NONCANCELLING_CHANGE_TERMS, NONCANCELLING_SUM_TERMS, 
 from ..exponents import Affine, Envelope, Mono, Var, is_envelope, is_mono, maxes_reported
 from ..errors import DerivationError
 from ..graph import Graph, Op
-from ..primitives.base import backward_cuts, floor_bound, sign_symmetric_draw
+from ..defn.term import Start
+from ..primitives.base import backward_cuts, default_start, floor_bound, sign_symmetric_draw
 from ..rules import CHANGE_CHANNELS, NOISE_CHANNELS
 from .core import Bounds, attributing, requirement_read, unlogged
 from .positivity import OFFSET_FORWARD_READINGS, READINGS, STRUCTURAL, SYMMETRIC_READS
@@ -312,10 +313,11 @@ class InitStructure:
         for o in graph.ops:
             if o.param is not None:
                 users.setdefault(o.param.name, []).append(o)
-        # the parameters whose sign flip is a symmetry of the init law: fresh, sign-symmetric draws at every use
+        # the parameters whose sign flip is a symmetry of the init law: fresh, sign-symmetric draws at every use whose
+        # term declares a drawn start (a traced draw of a ones-start gain is not one)
         self.symmetric = frozenset(
             name for name, uses in users.items() if self.fresh(uses[0].param)
-            and all(sign_symmetric_draw(o) and not primitives.of(o).constant_param for o in uses))
+            and all(sign_symmetric_draw(o) and default_start(o) is Start.DRAW for o in uses))
         blocks = roles.blocks(graph).values()
         repeated = {o for block in blocks for o in block.ops}
         # an op outside every repeated block runs once: any symmetric source no repeated op uses flips exactly there
@@ -363,9 +365,9 @@ class InitStructure:
         if not self.nonzero(t) or t.producer is None:
             return False
         op = t.producer
-        if primitives.of(op).stream_role == "start":
+        if op.stream_role == "start":
             updates = [o for o in self.graph.ops
-                       if primitives.of(o).stream_role == "update" and self.graph.stream_of(o.output) is t]
+                       if o.stream_role == "update" and self.graph.stream_of(o.output) is t]
             return self.renormalised(op.inputs[0]) and all(o in self._renormalising for o in updates)
         return op in self._renormalising
 

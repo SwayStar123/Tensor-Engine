@@ -6,7 +6,8 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import Graph, copies, derive_for, solve
+from tensor_engine import Graph, copies, core, derive_for, solve
+from tensor_engine.errors import DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.calculus import ADAM
 from tensor_engine.exponents import Mono, ONE
@@ -36,6 +37,68 @@ def test_generic_copy_graph_derives_its_copies_from_expand():
     assert d.deviation[("X1", "n")] == ONE
 
 
+def test_output_only_copy_axis_still_requires_a_grown_matrix(monkeypatch):
+    """No input carries n, but W[n, e, d] can split it; losing the core must not turn a refusal into a bound."""
+    graph = Graph()
+    d, n, e = graph.dim("d", width=1), graph.dim("n"), graph.dim("e", width=1)
+    x = graph.input("x", d, encoding="dense")
+    op = graph.linear(x, (n, e), "W", zero_init=True).producer
+    sym = copies.OpSymmetry((frozenset(),), ({},), frozenset({"n"}), {"n": None}, ONE, {"n": None},
+                            {"n": None}, frozenset())
+
+    def pull(state):
+        return PRIMITIVES[op.kind].copy_backward(
+            op, [ONE], ONE, ParamScales(None, ONE), ONE, solve.Assumptions(), {}, state)
+
+    for lib in (core._LIB, None):
+        monkeypatch.setattr(core, "_LIB", lib)
+        with pytest.raises(DerivationError, match="zero-initialized per-copy weight W"):
+            pull(sym)
+        assert pull(replace(sym, param_relative={"n": ONE}))[1] == [{}]
+
+
+def test_missing_core_does_not_drop_a_broadcast_flow(monkeypatch):
+    graph = Graph()
+    n, d = graph.dim("n"), graph.dim("d", width=1)
+    x = graph.input("x", d, encoding="dense")
+    expanded = graph.expand(x, (n, d), "copies", new=(0,))
+    graph.bias(expanded, "split", dims=(n, d), zero_init=False)
+    assert copies.flows(graph)[0].axis == "n"
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+        copies.flows(graph)
+
+
+def test_missing_core_refuses_copies_it_cannot_track(monkeypatch):
+    """A join of one singleton makes copies with no broadcast, and an op keeps or drops an input's: without the core
+    both are unknown, not absent (`onset` refuses on copies)."""
+    graph = Graph()
+    s, members = graph.dim("s", base_size=1), graph.dim("members", base_size=4)
+    x = graph.input("x", s, encoding="dense")
+    joined = graph.concat([x] * 4, (members,), "copies").producer
+    scaled = graph.scale(joined.output, name="scaled").producer
+    rule = PRIMITIVES[joined.kind]
+    assert rule.copy_flow(joined, [frozenset()] * 4, True) == {0}
+    assert PRIMITIVES[scaled.kind].copy_flow(scaled, [frozenset({0})], True) == {0}
+    monkeypatch.setattr(core, "_LIB", None)
+    for op, ins in ((joined, [frozenset()] * 4), (scaled, [frozenset({0})])):
+        with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+            PRIMITIVES[op.kind].copy_flow(op, ins, True)
+
+
+def test_a_first_winner_is_not_read_one_slice_at_a_time():
+    """`diff`'s first eligible maximum makes equal entries a one-hot pullback: along its labels the slices are not
+    copies; along another label it acts slice by slice."""
+    from tensor_engine.defn import copy, term
+    graph = Graph()
+    n, d = graph.dim("n", base_size=3), graph.dim("d", width=1)
+    op = graph.scale(graph.input("x", (n, d), encoding="dense"), name="y").producer
+    ln, ld = term.features(op.inputs[0].dims)
+    x = term.Input((ln, ld), 0)
+    along, off = copy.support(op, term.co("winner", x, x, attr=(ln,)), (ln, ld), (frozenset({0, 1}),), True)
+    assert copy.UNKNOWN in along and not off
+
+
 def test_feature_reduction_annihilates_centered_gradient_in_derive_for(monkeypatch):
     graph = Graph()
     copies_dim, features = graph.dim("n"), graph.dim("d", width=1)
@@ -60,9 +123,6 @@ def test_feature_reduction_annihilates_centered_gradient_in_derive_for(monkeypat
     assert derivation.grad["mixed"] == Mono.of(width=Fraction(-1, 2))
 
 
-PERTURBATION = Fraction(-1, 2)      # width exponent of the measured inputs' part that varies over the copies
-
-
 def test_rope_rotary_copy_axis_keeps_the_whole_gradient_bound():
     """A constant cotangent is not constant after rotations that vary along the centered axis."""
     from tensor_engine.torch_ops import rope
@@ -79,6 +139,9 @@ def test_rope_rotary_copy_axis_keeps_the_whole_gradient_bound():
     _, predicted = PRIMITIVES["rope"].copy_backward(
         op, [ONE], ONE, None, None, solve.Assumptions(), {}, sym)
     assert predicted[0]["n"] == ONE
+
+
+PERTURBATION = Fraction(-1, 2)      # width exponent of the measured inputs' part that varies over the copies
 
 
 def _lerp_rule(centered_cotangent):
@@ -192,11 +255,6 @@ def test_sinkhorn_exact_and_finite_residuals_match_theory():
                        (projected.sum(-2) - 1).abs().max().item())
         assert residual > 1e-15
 
-    for eps, fixed in ((0.0, True), (1e-6, False)):
-        sinkhorn_op = next(op for op in multi_stream(eps=eps).ops if op.kind == "sinkhorn")
-        rows = len(sinkhorn_op.output.dims) - 2
-        assert Sinkhorn().fixed_sums(sinkhorn_op) == ({rows} if fixed else set())
-
 
 def test_positive_epsilon_sinkhorn_has_no_fixed_sum_derivative():
     torch.manual_seed(11)
@@ -297,6 +355,7 @@ def test_width_constant_positive_epsilon_sinkhorn_keeps_source_constant_cotangen
 
 
 def test_positive_epsilon_sinkhorn_growing_size_uses_whole_gradient_bound():
+    """Only declared iteration growth absorbs the growing matrix's dimension factors."""
     graph = Graph()
     streams = graph.dim("streams", width=1)
     projected = graph.sinkhorn(graph.input("logits", (streams, streams), encoding="dense"),
@@ -312,6 +371,13 @@ def test_positive_epsilon_sinkhorn_growing_size_uses_whole_gradient_bound():
 
     assert grads[0] == Mono.of(width=-1)
     assert centered[0][streams.name] == grads[0]
+
+    decay = Mono.of(width="1/2")
+    scale = Mono.of(depth=-1)
+    contracted, _ = Sinkhorn().copy_backward(
+        op, [ONE], ONE, None, None, solve.Assumptions(sinkhorn_defect_decay=decay),
+        {("projected", "eps"): scale}, sym)
+    assert contracted[0] == grads[0] + scale - decay
 
 
 def test_fixed_size_sinkhorn_source_constant_vjp_is_linear_in_epsilon():
@@ -561,6 +627,9 @@ def test_copy_axes_are_positions_not_names():
     assert (exact["rows"], exact["copies"], exact["W_shared"], exact["repeated"], exact["repeated_copies"],
             exact["trailing"], exact["sliced"], exact["sliced_zero"]) == ({0}, {0}, {0}, frozenset(), {0}, {1},
                                                                           frozenset(), {1})
+    # Per-copy storage with a different name still varies: the deviation flow must not call it exact.
+    flow = next(f for f in copies.flows(g) if f.axis == "n")
+    assert "sliced" not in flow.derived and "sliced_zero" not in flow.derived
     assert copies.computed(g) == {"W_shared": {0}, "sliced_zero": {1}}     # a created or repeated copy is none
     sizes = {"n": 4, "d": 3, "kv": 2, "heads": 4}
     for tensor in (rows, repeated):

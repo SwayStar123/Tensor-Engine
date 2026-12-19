@@ -216,9 +216,9 @@ def parameter_labels(x, dims, channel_axis=None, *, name):
     return tuple(features[k] for k in axes)
 
 
-def weight(op) -> term.Param:
+def weight(op, start=term.Start.DRAW) -> term.Param:
     labels = parameter_labels(op.inputs[0], op.param.out_dims, op.attrs.get("channel_axis"), name=op.param.name)
-    return term.Param(labels, tuple(("out_dims", j) for j in range(len(labels))))
+    return term.Param(labels, tuple(("out_dims", j) for j in range(len(labels))), start=start)
 
 
 def carries(out: term.Term) -> bool:
@@ -270,7 +270,7 @@ def same_coordinates(out: term.Term, *, layout=False) -> bool:
 def sources(op, out) -> tuple[int, ...]:
     """The inputs a coordinatewise ``out`` retains the live position sources of: all, none of those a zero-initialised
     parameter multiplies."""
-    from .structure import multiplied
-    if not same_coordinates(out) or op.param is not None and op.param.zero_init and multiplied(out):
+    from .slots import read
+    if not same_coordinates(out) or op.param is not None and op.param.zero_init and read(op, out).gates:
         return ()
     return tuple(range(len(op.inputs)))

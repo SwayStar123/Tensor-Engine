@@ -138,8 +138,9 @@ def orthogonal_saturated_branch() -> Stated:
     return Stated(
         "orthogonal saturated Newton-Schulz branch",
         f"Fixed-K Muon (K = {NEWTON_SCHULZ_STEPS} executed Newton-Schulz steps) reads ||O||_F^2 ~ r over its r counted "
-        "singular directions. The upper half holds for every input (||O||_F^2 <= (121/100)^2 min(m, n), `muon_rank_cap` "
-        "(1)); the lower half is stated: a Theta(1) fraction of them has the damped value t = s / (||M||_F + eps) >= "
+        "singular directions. The upper half holds for every input (||O||_F^2 <= (121/100)^2 min(m, n), "
+        "`RankCap.orthogonalise_frobenius_le`); the lower half is stated: a Theta(1) fraction of them has the "
+        "damped value t = s / (||M||_F + eps) >= "
         f"delta = {delta}, which maps into [lo, hi] = [{lo}, {hi}] (a smaller t only to >= min(({growth})^K t, lo), "
         f"below the band: the linear crossover is a^-K = {1 / NEWTON_SCHULZ_LINEAR_GAIN:.3g}). It fails past a "
         "width-independent rank window: #{t_k >= delta} delta^2 <= sum t_k^2 <= 1, so at most "

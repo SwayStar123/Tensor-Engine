@@ -6,9 +6,9 @@ namespace TensorEngine
 
 /-- A softmax mixture over n >= 1 sources with logits w . u_s and a zero pseudo-query w = 0 has, exactly, weights alpha_s = 1 / n for every source s (exp(0) / (n exp(0))), whatever the keys u_s, so the read sum_s alpha_s v_s is the mean (1 / n) sum_s v_s of its sources. Exponent reading with n = N^sources: each weight's scale is -sources.
     Used by: the depth_read primitive at a zero pseudo-query: its forward and change (the stack's state, the sum of its entries, and the in-block partial sum, each over n) and the gradient each read sends to each source.
-    Read by (generated): primitives.depth_read.DepthRead.rule_set.forward, primitives.depth_read.DepthRead.rule_set.delta, primitives.depth_read.DepthRead.rule_set.backward, primitives.depth_read.DepthRead.rule_set.param_activation. -/
+    Read by (generated): primitives.depth_read.DepthRead.rule_set.forward, primitives.depth_read.DepthRead.rule_set.delta, primitives.depth_read.DepthRead.rule_set.backward. -/
 def depthmix_uniform_weights_identity : Prop :=
-  ∀ (n d : ℕ) (w : Fin d → ℝ) (u v : Fin n → Fin d → ℝ), 0 < n →
+  ∀ (n d : ℕ) (w : Fin d → ℝ) (u v : Fin n → Fin d → ℝ) (hr_at_least_one_term : 0 < n),
     (∀ i, w i = 0) →
     (∀ s, Real.exp (∑ i, w i * u s i) / ∑ t, Real.exp (∑ i, w i * u t i) = 1 / (n : ℝ)) ∧
     (∀ j, ∑ s, Real.exp (∑ i, w i * u s i) / (∑ t, Real.exp (∑ i, w i * u t i)) * v s j
@@ -19,10 +19,10 @@ def depthmix_uniform_weights_scaling : Prop :=
   ∀ (N k : ℝ), 0 < N → 1 / N ^ k = N ^ ((-1 : ℝ) * k)
 
 /-- Softmax weights alpha_s(a) = exp(a_s) / sum_t exp(a_t) over n >= 1 sources: (1) if every logit has |a_s| <= M then e^{-2M} / n <= alpha_s <= e^{2M} / n (spread over the sources); (2) for any logits a and a change b with every |b_s| <= M, |alpha_s(a + b) - alpha_s(a)| <= alpha_s(a) 2 M e^{2M} (the ratio alpha_s(a + b) / alpha_s(a) lies in [e^{-2M}, e^{2M}], and e^{2M} - 1 <= 2 M e^{2M}). Exponent reading with weights of scale 1/n (n = N^sources, spread) and a logit change M = N^dl, dl <= 0: each weight changes by dl - sources.
-    Used by: the depth_read primitive: the change of its weights when its logits change (the pseudo-query's update), and its weights with bounded logits, within a constant of 1/n (a random pseudo-query's forward).
-    Read by (generated): primitives.depth_read.DepthRead.rule_set.delta. -/
+    Used by: the depth_read primitive: the change of its weights when its logits change (the pseudo-query's update), and its weights with bounded logits, within a constant of 1/n (random or trained query).
+    Read by (generated): primitives.depth_read.DepthRead.rule_set.forward, primitives.depth_read.DepthRead.rule_set.delta, primitives.depth_read.DepthRead.rule_set.backward, primitives.depth_read.DepthRead.rule_set.param_activation. -/
 def depthmix_spread_weights_identity : Prop :=
-  ∀ (n : ℕ) (a b : Fin n → ℝ) (M : ℝ), 0 < n → 0 ≤ M →
+  ∀ (n : ℕ) (a b : Fin n → ℝ) (M : ℝ) (hr_at_least_one_term : 0 < n), 0 ≤ M →
     ((∀ s, |a s| ≤ M) → ∀ s,
       Real.exp (-2 * M) / (n : ℝ) ≤ Real.exp (a s) / ∑ t, Real.exp (a t) ∧
       Real.exp (a s) / ∑ t, Real.exp (a t) ≤ Real.exp (2 * M) / (n : ℝ)) ∧

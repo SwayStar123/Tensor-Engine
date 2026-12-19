@@ -12,18 +12,19 @@ from dataclasses import replace
 import numpy as np
 
 from ..defn import term
-from .. import lineage, rulelang
+from .. import rulelang
 from ..along import ALONG_ENTRIES, INDEPENDENT, Along, fixed_size, structured
 from ..assumptions import UNCORRELATED_COPY_GRADIENTS
+from ..defn.extents import check_repeat
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
-from .base import (ANY, FEATURES, MOVES_COORDINATES, SHIFTS, BaseValue, Dependence, Primitive, Sums,
+from .base import (ANY, FEATURES, MOVES_COORDINATES, SHIFTS, Dependence, Primitive, Sums,
                    UnsupportedFirstStepError, own_first, passes, rescaled)
 from .dependence import Gather
 
 
-class Expand(BaseValue, Gather, Primitive):
+class Expand(Gather, Primitive):
     kind = "expand"
     assumes = ()
     sums_operands = False
@@ -31,28 +32,7 @@ class Expand(BaseValue, Gather, Primitive):
     sums = Sums.DECLARED
     equivariant = True
 
-    def permutes(self, op, axis):
-        """Not along a repeat (an output axis repeating another input axis's features): permuting one side alone."""
-        x, out = op.inputs[0].dims, op.output.dims
-        return super().permutes(op, axis) and not any(i is not None and out[j] != x[i] and axis in (out[j].name, x[i].name)
-                       for j, i in enumerate(op.attrs["sources"]))
-
-    def repeats(self, op, i, k):
-        x, out = op.inputs[0].dims, op.output.dims
-        return tuple(j for j, src in enumerate(op.attrs["sources"]) if src == k and out[j] != x[k])
-
     builders = ("expand",)
-
-    def base_value(self, op, bases, graph):
-        """Its input's: every entry is copied equally often (the copies correlated); along a new axis of copies their
-        mean is the input itself. A dim the output holds twice names no one axis: no mean over it."""
-        if bases[0] is None:
-            return None
-        x, out = op.inputs[0].dims, op.output.dims
-        pairs = [(d, i) for d, i in zip(out, op.attrs["sources"]) if out.count(d) == 1]
-        new = {d for d, i in pairs if i is None and d not in x}
-        kept = {d for d, i in pairs if i is not None and d == x[i] and d in bases[0].mean_over}    # carried, not repeated
-        return bases[0]._replace(centred=frozenset(), mean_over=frozenset(new | kept))
 
     @staticmethod
     def expand(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, *, new: tuple[int, ...]) -> Tensor:
@@ -67,12 +47,6 @@ class Expand(BaseValue, Gather, Primitive):
 
     def capture_law(self, op, laws, scales):
         return laws[0]
-
-    def lineage(self, op, ins, sweep):
-        # x's pieces, the new axes copies of them; an axis larger than its source repeats it
-        linked = {link[0][1] for link in self.axis_links(op)}
-        sources = op.attrs["sources"]
-        return lineage.copied(ins[0], sources, frozenset(j for j, i in enumerate(sources) if i is not None) - linked)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     # the gradient of a repeated feature sums over its copies (claims.BROADCAST_BACKWARD_SUM): coherently where it is
@@ -106,20 +80,6 @@ class Expand(BaseValue, Gather, Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
-    def copy_flow(self, op, copies, shared):
-        """The new axes the input is copied along, and those copying (or repeating: groups of equal slices) an input
-        axis it is a copy along."""
-        return frozenset(j for j, i in enumerate(op.attrs["sources"])
-                         if i is None or i in copies[0] or op.inputs[0].dims[i].extent == 1)
-
-    def exact_quantities(self, op):
-        return ("forward", "delta")     # copies; the gradient sums over them
-
-    def copy_axes(self, op, repeated=False):
-        ins, outs = op.inputs[0].dims, op.output.dims
-        return tuple(j for j, src in enumerate(op.attrs["sources"])
-                     if src is None or (repeated and outs[j] is not ins[src]))
-
     def lipschitz(self, op, xs, weight, ctx):
         # every feature copied equally often: a slot's RMS, largest entry and key sums are kept, its l1 norm multiplied
         x = xs[0]
@@ -127,13 +87,6 @@ class Expand(BaseValue, Gather, Primitive):
         k = {n: copies if n == "l1" else UNIT_BOUND for n in (x.norm, *x.also)}
         return OpBound((x.norm,), (k[x.norm],), k[x.norm] * x.size, x.norm, keys=x.keys,
                        also={n: k[n] * b for n, b in x.also.items()})
-
-    def validate_shape(self, op, ctx) -> None:
-        x = op.inputs[0].dims
-        for j, i in enumerate(op.attrs["sources"]):
-            if i is not None:
-                out = op.output.dims[j]
-                check_repeat(f"expand {op.output.name}", x[i], out, ctx.size(x[i]), ctx.size(out))
 
     def defn(self, op):
         def execute(xs, w, ctx):
@@ -300,14 +253,6 @@ def placed_sources(n_in: int, n_out: int, new: tuple[int, ...]) -> list:
         raise ValueError(f"expand: new axes {new} do not take {n_in} input axes to {n_out}")
     kept = iter(range(n_in))
     return [None if j in new else next(kept) for j in range(n_out)]
-
-
-def check_repeat(where: str, source: Dim, out: Dim, have: int | None, want: int | None) -> None:
-    """Refuse an output dim that is not whole repeats of its source, by exponents and by known extents."""
-    if not source.size.le(out.size):
-        raise ValueError(f"{where}: {out} ({out.size}) grows slower than its source {source} ({source.size})")
-    if None not in (have, want) and want % have:
-        raise ValueError(f"{where}: {out} ({want}) is not a multiple of its source {source}'s size ({have})")
 
 
 def expand_copies(x, sources: tuple, out_dims: tuple, size):

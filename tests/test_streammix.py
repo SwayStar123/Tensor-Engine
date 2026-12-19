@@ -511,20 +511,6 @@ def test_overlaps_and_broadcast_means_project_onto_the_sampled_ray():
     assert along.broadcast_means == (("x", BroadcastMean(Mono.of(t=1))), ("y", BroadcastMean(None)))
 
 
-@pytest.mark.parametrize("grows", [False, True])
-def test_copy_rule_source_constant_takes_the_eps_scale_minus_the_declared_decay(grows):
-    g = Graph()
-    n = g.dim("n", width=1) if grows else g.dim("n")
-    op = g.sinkhorn(g.input("logits", (n, n), encoding="dense"), n, n, "B", eps=1e-6).producer
-    gradient, change, eps_scale, decay = Mono(), Mono.of(depth=-1), Mono.of(depth=-1), Mono.of(width="1/2")
-    undeclared = Sinkhorn._source_constant(op, gradient, change, eps_scale, Mono())
-    declared = Sinkhorn._source_constant(op, gradient, change, eps_scale, decay)
-    if grows:
-        assert undeclared == [gradient] and declared == [gradient + eps_scale - decay]
-    else:
-        assert [term - decay for term in undeclared] == declared
-
-
 @pytest.mark.parametrize("iters", [1, 2, 5, 20])
 def test_finite_sinkhorn_obeys_schur_bound(iters):
     torch.manual_seed(10 + iters)
@@ -658,7 +644,8 @@ def test_positive_epsilon_hyper_residual_leak_budget_holds_at_the_derived_scale(
 def test_a_fixed_epsilon_scale_over_growing_depth_leaks_the_stream(monkeypatch):
     # not constructible through the public API (the engine always derives eps at the inverse composed depth): the
     # derived scale is replaced by a fixed one
-    monkeypatch.setattr(Sinkhorn, "_eps_scale", staticmethod(lambda composition_depth: ONE))
+    from tensor_engine.defn import alternating
+    monkeypatch.setattr(alternating, "eps_scale", lambda depth: ONE)
     g, stream, mixing, write, branch = _positive_eps_stream()
     g.loss(g.hyper_residual(stream, mixing, write, branch, "res"), CROSS_ENTROPY)
     with pytest.raises(DerivationError) as leak:
@@ -1013,7 +1000,7 @@ def test_score_clip_rejects_a_one_sided_decoupled_split():
 
     traced = trace(MLAKey, TOKENS, (32, 64), {"idx": "BT"})
     model, _ = _build_check_graph(traced, MLAKey(32))
-    (score,) = [op for op in traced.graph.ops if of(op).bilinear_score]
+    (score,) = [op for op in traced.graph.ops if of(op).bilinear_score(op)]
     with pytest.raises(DerivationError, match="contracted feature concatenations must occur on both score operands"):
         ScoreClip(model, tau=1.0)
 
@@ -1079,3 +1066,63 @@ def test_head_sum_over_pair_scores_derives_and_executes():
     assert quantity(SUMMED, op) == g.counts.seq
     # the head sum keeps the pair values' key axis, the attention consumes it (`key_axis`)
     assert key_axis(g.tensors["index"]) is True and key_axis(g.tensors["attn"]) is False
+
+
+def test_composed_epsilon_cannot_lose_its_transfer_without_the_core(monkeypatch):
+    from tensor_engine import core
+    g, stream, mixing, write, branch = _positive_eps_stream()
+    result = g.hyper_residual(stream, mixing, write, branch, "res")
+    g.loss(result, CROSS_ENTROPY)
+    assert result.producer.attrs["defect"] == Mono.of(depth=-1)
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.raises(DerivationError, match="verified core unavailable"):
+        of(mixing.producer).numeric_scales(mixing.producer, g)
+    with pytest.raises(DerivationError, match="verified core unavailable"):
+        derive(g)
+
+
+def test_an_ineligible_max_is_not_the_executed_row_softmax():
+    from dataclasses import replace
+    from types import SimpleNamespace
+    from tensor_engine.defn import alternating, term
+    from tensor_engine.defn.run import interpret
+    g = Graph()
+    n = g.dim("n")
+    op = g.sinkhorn(g.input("x", (n, n), encoding="dense"), n, n, "y", iters=1, eps=0.).producer
+    d = of(op).defn(op)
+    shifted, denominator = d.out.args
+    soft, eps = shifted.args
+    exp, total = soft.args
+    x, stop = exp.args[0].args
+    restricted = term.Stop(replace(stop.arg, first=term.Const((), 0.)))
+    ex = term.co("exp", term.co("sub", x, restricted))
+    y = term.co("add", term.co("div", ex, replace(total, arg=ex)), eps)
+    out = term.co("div", y, term.co("add", replace(denominator.args[0], arg=y), eps))
+    ctx = SimpleNamespace(dtype=torch.float64, numeric=lambda op, key: op.attrs[key])
+    assert interpret(term.Defn(out), op, [torch.zeros(1, 1, 2, 2)], None, ctx).isnan().all()
+    assert alternating.checked(op, d.out).fixed
+    assert alternating.checked(op, out) is None
+
+
+def test_read_requests_use_the_entire_alternating_dag():
+    from tensor_engine.defn import reads
+    g = Graph()
+    b, n, m = g.dim("b"), g.dim("n"), g.dim("m")
+    op = g.sinkhorn(g.input("x", (b, n, m), encoding="dense"), n, m, "y", iters=200).producer
+    d = of(op).defn(op)
+    assert of(op).equivariant_at(op, n.name)
+    assert of(op).copy_flow(op, [frozenset({1})], True) == {1}
+    for query in ("reads.term", "reads.member"):
+        assert reads._encode(op, d, query) == reads._wire(op, d, query, None, False)[0]
+    assert not reads.covers_members(op, d, 0, b)
+    assert reads.covers_members(op, d, 0, n) and reads.covers_members(op, d, 0, m)
+
+
+def test_rejected_matrix_does_not_consume_the_output_name():
+    g = Graph()
+    n, m = g.dim("n", base_size=2), g.dim("m", base_size=3)
+    bad = g.input("bad", (n, m), encoding="dense")
+    with pytest.raises(DerivationError, match="trailing axes"):
+        g.sinkhorn(bad, n, m, "p")
+    ok = g.input("ok", (n, n), encoding="dense")
+    assert g.sinkhorn(ok, n, n, "p") is g.tensors["p"]

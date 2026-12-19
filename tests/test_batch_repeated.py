@@ -168,6 +168,6 @@ def test_muon_unequal_multiplicities_equal_the_weighted_distinct_batch(n):
 
 
 def test_muon_claim_registered():
-    from tensor_engine.claims import MUON_BATCH_REPEATED, MUON_BATCH_TANH_WEIGHTED, MUON_RANK_CAP
-    assert MUON_BATCH_REPEATED in AREAS["MuonBatch"].CLAIMS and MUON_RANK_CAP in AREAS["MuonBatch"].CLAIMS
+    from tensor_engine.claims import MUON_BATCH_REPEATED, MUON_BATCH_TANH_WEIGHTED
+    assert MUON_BATCH_REPEATED in AREAS["MuonBatch"].CLAIMS
     assert MUON_BATCH_TANH_WEIGHTED in AREAS["MuonBatch"].CLAIMS

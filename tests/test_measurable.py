@@ -26,14 +26,13 @@ from dataclasses import replace
 import pytest
 import torch
 
-from tensor_engine import Graph, Mono, measurable, roles
+from tensor_engine import Graph, Mono, core, measurable, roles
+from tensor_engine.defn import slots
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.primitives import PRIMITIVES, conformance_cases, of
-from tensor_engine.primitives.base import PARAM
-from tensor_engine.provenance import Parity
+from tensor_engine.primitives import conformance_cases, of
+from tensor_engine.primitives.base import parameter_law
 from tests.derivation_grid import GRAPHS
-from tensor_engine.torch_model import GraphModel
-from tests.measurable_cases import BASE, BATCH, EXECUTED, SEQ, SIZE, build, case, case_tapes, copies, make_case
+from tests.measurable_cases import BASE, BATCH, EXECUTED, SEQ, SIZE, build, case, copies, make_case
 
 # pretrained_deep's one certified flip is the input embedding: it reaches every tensor, none is invariant to it
 NO_INVARIANT_TENSOR = {"pretrained_deep"}
@@ -73,15 +72,16 @@ def test_dependence(case):
 
 @pytest.mark.parametrize("gain_first", [True, False])
 def test_dependence_on_a_parameter_stored_apart_inside_and_outside_its_block(gain_first):
-    """b read outside a repeated block and inside it: execution draws copy 0 at the outside use and the others at the
-    block's (`test_measurable_traps._split_storage`); redrawing every copy as execution draws it moves exactly what the
-    analysis says may depend on b, and moves the block's branch."""
+    """b read outside a repeated block and inside it (`test_measurable_traps._split_storage`): redrawing every copy as
+    execution draws it moves exactly what the analysis says may depend on b, and moves the block's branch exactly where
+    b's stored law (its first use's, `parameter_law`) is a random draw: the gain's ones redraw equal."""
     from tests.test_measurable_traps import _split_storage
     graph, inside = _split_storage(gain_first)
     name, exp, facts, layers, local = make_case(f"split storage {gain_first}", graph)
     check_dependence(name, exp, facts, layers, local)
     moved = exp.redraw("b", None)
-    assert any(not torch.equal(a, b) for a, b in zip(exp.base[inside.name], moved[inside.name]))
+    random = parameter_law(inside.producer, synthetic=True) == "normal"
+    assert any(not torch.equal(a, b) for a, b in zip(exp.base[inside.name], moved[inside.name])) is random
 
 
 def check_dependence(name, exp, facts, layers, local):
@@ -192,41 +192,75 @@ def test_slices_imply_odd(case):
     assert claims, name
 
 
-def test_odd_slots_and_flip_sums_hold_numerically():
-    """`Primitive.odd_slots`: negating one such slot (an input, or the parameter: `PARAM`) alone negates the output; a
-    `flip_sum` op whose `flip_parity` certifies a common odd parity is negated when all its slots are."""
-    odd_kinds, sum_kinds, declared, seen = set(), set(), set(), set()
-    for kind, model, tape in case_tapes():
+def test_slot_parities_against_the_executor():
+    from tests.measurable_cases import case_tapes
+    from tensor_engine.primitives.base import PARAM
+    from tensor_engine.provenance import Parity
+
+    for _, model, tape in case_tapes():
         for op, layer, xs, out in tape:
             prim = of(op)
-            seen.add(op.kind)
             if prim.noise_channel(op) is not None:
                 continue
+            facts = slots.facts(prim, op)
             w = None if op.param is None else model.used_parameter(op, layer)
             ctx = replace(model.ctx, buffer=lambda n, layer=layer: model.fixed_buffer(n, layer))
 
-            def run(xs, w):
+            def flip(group):
+                inputs = [-x if i in group else x for i, x in enumerate(xs)]
                 with torch.no_grad():
-                    return prim.run(op, xs, w, ctx)
+                    return prim.run(op, inputs, -w if PARAM in group else w, ctx)
 
-            def flipped(slots):
-                return run([-x if i in slots else x for i, x in enumerate(xs)], -w if PARAM in slots else w)
-            odd = tuple(slot for slot in prim.odd_slots(op) if slot != PARAM or w is not None)   # a gain-less norm
-            if odd or prim.flip_sum:
-                declared.add(op.kind)
-            for slot in odd:
-                assert negated(out, flipped({slot})), (op.kind, op.output.name, slot)
-                odd_kinds.add(op.kind)
-            odd_parity = Parity.of({"k": -1})
-            if prim.flip_sum and prim.flip_parity(op, [odd_parity] * len(xs), None if w is None else odd_parity
-                                                  ).get("k") == -1:
-                assert negated(out, flipped(set(range(len(xs))) | ({PARAM} if w is not None else set()))), \
-                    (op.kind, op.output.name)
-                sum_kinds.add(op.kind)
-    print(f"odd-slot kinds exercised: {sorted(odd_kinds)}\nflip-sum kinds exercised: {sorted(sum_kinds)}")
-    assert seen == set(PRIMITIVES), set(PRIMITIVES) - seen
-    assert declared == odd_kinds | sum_kinds, declared - (odd_kinds | sum_kinds)
-    assert odd_kinds and sum_kinds
+            for i in facts.odd:
+                assert negated(out, flip({i})), (op.output.name, i)
+            for i in facts.even:
+                assert torch.equal(out, flip({i})), (op.output.name, i)
+            if facts.joint:
+                group = set(range(len(xs))) | ({PARAM} if w is not None else set())
+                assert negated(out, flip(group)), op.output.name
+                odd = Parity.of({"k": -1})
+                assert prim.flip_parity(op, [odd] * len(xs), None if w is None else odd).get("k") == -1
+
+
+def test_gain_free_projection_has_no_parameter_slot():
+    graph = Graph()
+    x = graph.input("x", graph.dim("d", width=1), encoding="dense")
+    op = graph.norm(x, "projection", gain=False).producer
+    # Master now decides certificate parity separately; the primitive still must not invent a parameter.
+    assert of(op).odd_slots(op) == (0,)
+
+
+def test_no_core_does_not_clear_gate_tags_or_silently_disable_score_clipping(monkeypatch):
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    x, y = (graph.input(name, d, encoding="dense") for name in ("x", "y"))
+    product = graph.mul(x, y, "product").producer
+    score = graph.contract(x, y, d, "score").producer
+    assert of(score).bilinear_score(score)
+    assert of(product).linear_inputs(product) == (0, 1)
+    monkeypatch.setattr(core, "_LIB", None)
+    assert not of(product).linear_inputs(product) and not of(product).odd_slots(product)
+    assert set(of(product).multiplicative_inputs(product)) == {(0, 1), (1, 0)}
+    with pytest.raises(core.CoreError, match="verified core"):
+        of(score).bilinear_score(score)
+
+
+def test_shared_sinkhorn_steps_are_not_unfolded_as_a_tree():
+    graph = Graph()
+    d = graph.dim("d")
+    x = graph.input("x", (d, d), encoding="dense")
+    op = graph.sinkhorn(x, d, d, "sink", iters=20).producer
+    assert not of(op).odd_slots(op) and not of(op).linear_inputs(op)
+
+
+def test_padding_does_not_carry_a_joint_flip_or_an_iid_slice():
+    graph = Graph()
+    x = graph.input("x", graph.dim("d", width=1), encoding="dense")
+    for value in (0., 2.):
+        op = graph.spatial_transform(x, f"pad{value}", ("pad", (0, 1), value)).producer
+        result = slots.facts(of(op), op)
+        assert result.joint == (value == 0.)
+        assert not result.plain  # Even a zero-filled move is not a direct coordinate sum.
 
 
 def _spread(graph, factor: int) -> dict:
@@ -295,7 +329,7 @@ def test_a_one_hot_gains_energy_is_one_entry():
 
 
 def _allocations():
-    """(label, graph builder) of every way a parameter's storage keys are drawn: a first use outside a block then
+    """(label, graph builder) of every way a parameter's storage keys are allocated: a first use outside a block then
     inside, inside then outside, two streams of different depths, depth-tied sharing, a scan in a block, tied and
     transposed reuse (the grid's tied head), and every executed grid graph."""
     from tests import test_measurable_traps as T
@@ -307,33 +341,148 @@ def _allocations():
 
 
 @pytest.mark.parametrize("label, make", _allocations(), ids=[label for label, _ in _allocations()])
-def test_parameter_values_cover_every_copy_execution_draws(label, make, monkeypatch):
-    """`GraphModel.initial_params` itself, observed: the op drawing each stored key (wrapping `GraphModel._init`) at every
-    combination of 1 to 3 blocks per stream. The analysis' value of a parameter (`measurable._values`, which does not
-    know the depths and so reads every copy a block could draw) is known only if every drawn copy is, and a random
-    draw only if every drawn copy is one: may-dependence and flips never miss a copy. Each case with a parameter drawn
-    per layer draws more than one copy of it."""
-    from tensor_engine.primitives.base import unknown_value
+def test_parameter_values_cover_every_copy_execution_draws(label, make):
+    """Every stored copy `GraphModel.initial_params` draws, at every combination of 1 to 3 blocks per stream, read from
+    its tensor: the analysis' value of a parameter (`measurable._values`) is known only if every copy is constant, and
+    a random draw only if no copy of more than one entry is: may-dependence and flips never miss a copy. Each case
+    with a parameter drawn per layer draws more than one copy of it."""
     from itertools import product
-    drawing = []
-    original = GraphModel._init
-    monkeypatch.setattr(GraphModel, "_init", lambda self, op: drawing.append(op) or original(self, op))
     streams = list(roles.blocks(make()))
     per_layer = any(op.param is not None and op.param.name not in make().depth_tied
                     for block in roles.blocks(make()).values() for op in block.ops)
     multi = False
     for depths in product((1, 2, 3), repeat=len(streams)):
-        drawing.clear()
         model, _ = build(make(), base_depth=dict(zip(streams, depths)))
-        keys = list(model.params.keys())
-        assert len(drawing) == len(keys), label
-        kinds: dict[str, set] = {}
-        for key, op in zip(keys, drawing):
-            kinds.setdefault(key.rsplit("__", 1)[0], set()).add(unknown_value(op))
+        stored: dict[str, list] = {}
+        for key, value in model.params.items():
+            stored.setdefault(key.rsplit("__", 1)[0], []).append(value.detach().flatten())
         graph = model.graph
-        values = measurable._values(graph, measurable.provenance.zero_params(graph, {}), roles.blocks(graph))
-        for name, drawn in kinds.items():
-            assert values[name] is not None or drawn == {None}, (label, depths, name, drawn)
-            assert values[name] != "random draw" or drawn == {"random draw"}, (label, depths, name, drawn)
-        multi |= any(len([k for k in keys if k.startswith(f"{n}__")]) > 1 for n in kinds)
+        values = measurable._values(graph, measurable.provenance.zero_params(graph, {}))
+        for name, drawn in stored.items():
+            constant = [x.unique().numel() == 1 for x in drawn]
+            assert values[name] is not None or all(constant), (label, depths, name)
+            assert values[name] != "random draw" or not any(c and x.numel() > 1 for c, x in zip(constant, drawn)), \
+                (label, depths, name)
+        multi |= any(len(drawn) > 1 for drawn in stored.values())
     assert multi == per_layer, label
+
+
+def test_even_input_stays_invariant_under_a_source_flip():
+    from tensor_engine.provenance import Parity
+    graph = Graph()
+    x = graph.input("x", graph.dim("d"), encoding="dense")
+    op = graph.act(x, "abs", name="magnitude").producer
+    v = torch.tensor([[-2., 1.]])
+    prim = of(op)
+    assert torch.equal(prim.run(op, [v], None, None), prim.run(op, [-v], None, None))
+    assert prim.flip_parity(op, [Parity.of({"k": -1})], None) == {}
+
+
+def test_the_interpolation_step_modulates_both_terms_but_only_scales_the_write():
+    from tests.test_primitives import _stream_graph
+    op = _stream_graph(normalized=True).tensors["res"].producer
+    assert set(of(op).parameter_multiplied_inputs(op)) == {0, 1}
+    assert of(op).parameter_scaled_inputs(op) == (1,)
+
+
+def test_score_symmetry_reads_the_term_not_builder_attributes(monkeypatch):
+    from tensor_engine.defn import term
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    x, y = (graph.input(name, d, encoding="dense") for name in ("x", "y"))
+    op = graph.add(x, y, "site").producer
+    prim = of(op)
+    q = term.position(Mono())
+    f = term.feature(d)
+    for count in (Mono(), Mono.of(length=1)):
+        k = term.Label("key", term.KEY, count=count)
+        score = term.ein((term.B, q, k), term.Input((term.B, q, f), 0), term.Input((term.B, k, f), 1))
+        monkeypatch.setattr(prim, "defn", lambda _, score=score: term.Defn(score))
+        assert prim.bilinear_score(op)
+        assert bool(prim.exchangeable_inputs(op)) == (count == q.count)
+
+
+def test_missing_and_invalid_slot_programs_do_not_claim_absence(monkeypatch):
+    from tensor_engine.defn import term
+    graph = Graph()
+    d = graph.dim("d")
+    x = graph.input("x", d, encoding="dense")
+    op = graph.mul(x, x, "square").producer
+    prim = of(op)
+    with pytest.raises(core.CoreError, match="invalid scalar program"):
+        slots.read(op, term.Input((term.B, term.B), 0))
+    monkeypatch.setattr(prim, "defn", lambda _: None)
+    assert not prim.odd_slots(op) and not prim.linear_inputs(op)
+    assert set(prim.multiplicative_inputs(op)) == {(0, 1), (1, 0)}
+    with pytest.raises(core.CoreError, match="term"):
+        prim.bilinear_score(op)
+
+
+def test_mixture_without_a_payload_dimension():
+    graph = Graph()
+    d, target = graph.dim("d"), graph.dim("target")
+    v = graph.input("v", d, encoding="dense")
+    w = graph.input("w", (d, target), encoding="dense")
+    op = graph.mix(w, v, d, "targeted").producer
+    assert of(op).multiplicative_inputs(op) == ((1, 0),)
+    # With no target or value suffix this is a symmetric scalar inner product.
+    u = graph.input("u", d, encoding="dense")
+    dot = graph.mix(u, v, d, "scalar").producer
+    assert set(of(dot).multiplicative_inputs(dot)) == {(0, 1), (1, 0)}
+
+
+def test_gate_values_are_affine_and_their_coefficients_do_not_cancel():
+    from tensor_engine.defn import term
+    graph = Graph()
+    d = graph.dim("d")
+    x, y = (graph.input(name, d, encoding="dense") for name in ("x", "y"))
+    op = graph.mul(x, y, "product").producer
+    ls = term.features((d,))
+    a, b = (term.Input(ls, i) for i in range(2))
+    co = term.co
+    assert slots.read(op, co("mul", co("add", a, b), b)).pairs == ((0, 1),)
+    assert slots.read(op, co("mul", co("sq", a), b)).pairs == ((1, 0),)
+    ab = co("mul", a, b)
+    assert not slots.read(op, co("sub", ab, ab)).pairs
+    gain = graph.gain(x, "gain", (d,)).producer
+    p = term.Param(ls, (("out_dims", 0),))
+    assert not slots.read(gain, co("mul", a, co("sub", p, p))).gates
+
+
+def test_linear_image_alone_does_not_license_slice_or_addend_shortcuts():
+    from tensor_engine.defn import term
+    graph = Graph()
+    d = graph.dim("d")
+    x = graph.input("x", d, encoding="dense")
+    op = graph.bias(x, "bias").producer
+    ls = term.features((d,))
+    a = term.Input(ls, 0)
+    p = term.Param(ls, (("out_dims", 0),))
+    # A shift by a random coefficient times the parameter vanishes at zero but isn't a fixed addend.
+    noise = term.Draw(ls, lambda ctx: None)
+    assert not slots.read(op, term.co("add", a, term.co("mul", noise, p))).adds
+    # Global linearity permits a move; it need not leave each flipped coordinate in place.
+    shifted = term.move(ls, term.Mod(ls[0], ls[0], shift=1), a)
+    assert not slots.read(op, term.co("add", a, shifted)).plain
+
+
+def test_unresolved_polynomial_roles_refuse_instead_of_dropping_factors():
+    from tensor_engine.defn import term
+    g = Graph()
+    d = g.dim("d")
+    x, y = (g.input(name, d, encoding="dense") for name in ("x", "y"))
+    op = g.mul(x, y, "product").producer
+    labels = term.features((d,))
+    a, b = (term.Input(labels, i) for i in range(2))
+    clean = term.co("mul", a, b)
+    assert slots.read(op, clean).pairs == ((0, 1), (1, 0))
+    # A true mixed coefficient hidden at every witness corner must not look independent.
+    expression = clean
+    for root in (1, -1, 2):
+        expression = term.co("mul", expression, term.co("sub", b, term.Const((), root)))
+    with pytest.raises(core.CoreError, match="unwitnessed mixed coefficient"):
+        slots.read(op, expression)
+    for _ in range(6):
+        clean = term.co("sq", clean)
+    with pytest.raises(core.CoreError, match="exact expansion budget"):
+        slots.read(op, clean)

@@ -269,10 +269,10 @@ def test_claims_statements():
     piv = MUON_BATCH_PIVOTS.lean_identity
     hyps, concl = piv.split("μ ≠ -1 →", 1)
     assert "FwdCond C act dact" in hyps and "tauB" not in hyps
-    assert "(∀ w < C.T, 0 < Programs.GenX.MuonBatch.tauB" in concl and "Limits.PseudoLipschitz f L p" in concl
+    assert "(∀ w (hd_step_index : w < C.T), 0 < Programs.GenX.MuonBatch.tauB" in concl and "Limits.PseudoLipschitz f L p" in concl
     # non-vacuity: every T and B >= 1 has a configuration with a nonsingular Gram matrix (the standard basis) and
     # tanh / logistic meet the activation hypotheses
-    assert "∀ T B : ℕ, 0 < B → ∃ C" in MUON_BATCH_WITNESS.lean_identity
+    assert "∀ T B : ℕ, ∀ (hr_at_least_one_term : 0 < B),\n  ∃ C" in MUON_BATCH_WITNESS.lean_identity
     X = np.eye(5)
     assert abs(np.linalg.det(X @ X.T) - 1) < 1e-12
 

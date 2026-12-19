@@ -18,8 +18,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _FLIP = PROBABILITY + """
   (X Y : Ω → ℝ),
-  IdentDistrib (fun ω => (X ω, Y ω)) (fun ω => (-X ω, Y ω)) volume volume →
-  Integrable (fun ω => X ω * Y ω) → ∫ ω, X ω * Y ω = 0"""
+  ∀ (hf_slice_flip_law : IdentDistrib (fun ω => (X ω, Y ω)) (fun ω => (-X ω, Y ω)) volume volume),
+  ∀ (hp_finite_init_product_moments : Integrable (fun ω => X ω * Y ω) volume), ∫ ω, X ω * Y ω = 0"""
 
 SLICE_FLIP_ZERO_CROSS_MOMENT = Claim(
     name="slice_flip_zero_cross_moment",
@@ -59,14 +59,14 @@ def _equivariant(op: str) -> str:
   ({perm.format(f=op, g="")}) ∧ ({perm.format(f=gain, g=" (fun _ => c)")})) ∧
 (∀ {{Ω : Type*}} [MeasureSpace Ω] {{n m : ℕ}} (eps c : ℝ) (σ : Equiv.Perm (Fin n)) (x : Ω → Fin n → ℝ)
   (z : Ω → Fin m → ℝ),
-  IdentDistrib (fun ω => (x ω, z ω)) (fun ω => (fun j => x ω (σ j), z ω)) volume volume →
+  ∀ (hf_exchangeable_norm_input : IdentDistrib (fun ω => (x ω, z ω)) (fun ω => (fun j => x ω (σ j), z ω)) volume volume),
   {law.format(f=op, g="")} ∧
   {law.format(f=gain, g=" (fun _ => c)")})"""
 
 
 NORM_SIGN_EQUIVARIANT = Claim(
     name="norm_sign_equivariant",
-    used_by=("primitives.norm.Norm.sign_equivariant (an uncentred rms / l2 norm with an added eps over one group, "
+    used_by=("defn.slots.equivariant (an uncentred rms / l2 norm with an added eps over one group, "
              "its gain absent or one known value: a slice flip passes it in `measurable`, and the group's entries "
              "it maps from `measurable.IID` rows leave `measurable.EXCHANGEABLE`: their joint law given the rest is "
              "invariant under every permutation of the group, so they share their law and second moment. i.i.d. "
@@ -121,17 +121,23 @@ _ROPE_CROSS = """(""" + PROBABILITY + """ {h : ℕ}
 
 _ROTATION_WITHIN = """(""" + PROBABILITY + """
   (a b : Ω → ℝ) (c s : ℝ),
-  Integrable (fun ω => a ω * b ω) → Integrable (fun ω => a ω ^ 2) → Integrable (fun ω => b ω ^ 2) →
-  ∫ ω, a ω * b ω = 0 → ∫ ω, a ω ^ 2 = ∫ ω, b ω ^ 2 → c ^ 2 + s ^ 2 = 1 →
+  ∀ (hp_finite_init_product_moments : Integrable (fun ω => a ω * b ω) volume),
+  ∀ (hp_finite_init_product_moments : Integrable (fun ω => a ω ^ 2) volume),
+  ∀ (hp_finite_init_product_moments : Integrable (fun ω => b ω ^ 2) volume),
+  ∀ (hf_rotation_input_moments : ∫ ω, a ω * b ω = 0), ∀ (hf_rotation_input_moments : ∫ ω, a ω ^ 2 = ∫ ω, b ω ^ 2),
+  ∀ (hd_plane_rotation : c ^ 2 + s ^ 2 = 1),
   ∫ ω, (c * a ω - s * b ω) * (s * a ω + c * b ω) = 0 ∧
     ∫ ω, (c * a ω - s * b ω) ^ 2 = ∫ ω, (s * a ω + c * b ω) ^ 2 ∧
     ∫ ω, (c * a ω - s * b ω) ^ 2 = ∫ ω, a ω ^ 2)"""
 
 _ROTATION_CROSS = """(""" + PROBABILITY + """
   (a b a' b' : Ω → ℝ) (c s c' s' : ℝ),
-  Integrable (fun ω => a ω * a' ω) → Integrable (fun ω => a ω * b' ω) →
-  Integrable (fun ω => b ω * a' ω) → Integrable (fun ω => b ω * b' ω) →
-  ∫ ω, a ω * a' ω = 0 → ∫ ω, a ω * b' ω = 0 → ∫ ω, b ω * a' ω = 0 → ∫ ω, b ω * b' ω = 0 →
+  ∀ (hp_finite_init_product_moments : Integrable (fun ω => a ω * a' ω) volume),
+  ∀ (hp_finite_init_product_moments : Integrable (fun ω => a ω * b' ω) volume),
+  ∀ (hp_finite_init_product_moments : Integrable (fun ω => b ω * a' ω) volume),
+  ∀ (hp_finite_init_product_moments : Integrable (fun ω => b ω * b' ω) volume),
+  ∀ (hf_rotation_input_moments : ∫ ω, a ω * a' ω = 0), ∀ (hf_rotation_input_moments : ∫ ω, a ω * b' ω = 0),
+  ∀ (hf_rotation_input_moments : ∫ ω, b ω * a' ω = 0), ∀ (hf_rotation_input_moments : ∫ ω, b ω * b' ω = 0),
   ∫ ω, (c * a ω - s * b ω) * (c' * a' ω - s' * b' ω) = 0 ∧
   ∫ ω, (c * a ω - s * b ω) * (s' * a' ω + c' * b' ω) = 0 ∧
   ∫ ω, (s * a ω + c * b ω) * (c' * a' ω - s' * b' ω) = 0 ∧

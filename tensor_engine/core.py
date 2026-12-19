@@ -365,16 +365,28 @@ def _passes_reply(lines: str) -> str:
     return ask("passes\n" + lines)
 
 
-def _no_passes(lines: str) -> dict:
-    """The fallback's answer: no op passes an input."""
+def _no_graph_facts(lines: str) -> dict:
+    """The fallback shows neither pass-throughs nor moment facts."""
     return {}
 
 
-@verified(_no_passes)
+@verified(_no_graph_facts)
 def passes(lines: str) -> dict[str, int]:
     """The input each op of a bound graph's lines (`certificate.overlap_lines`) equals at init by adding an exactly zero
     parameter, by output name (`GOp.passes`, `Proofs/Core/Cert.lean`: `passes_spec`)."""
     return {_unname(name): int(i) for name, i in (row.split(" ") for row in _passes_reply(lines).splitlines())}
+
+
+@lru_cache(maxsize=256)
+def _moment_reply(lines: str) -> str:
+    return ask("moments\n" + lines)
+
+
+@verified(_no_graph_facts)
+def moment_facts(lines: str) -> dict[str, str]:
+    """Output -> moment premise discharged by the certificate checker on these bound graph lines."""
+    return {_unname(name): _unname(premise) for name, premise in
+            (row.split(" ") for row in _moment_reply(lines).splitlines())}
 
 
 @lru_cache(maxsize=256)
@@ -788,7 +800,7 @@ def replay(log: Path) -> int:
     differences = 0
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
-        if text.startswith(("reads.", "structure ", "rank ", "time.", "unit-shift ", "sign-log ")):
+        if text.startswith(("reads.", "fold ", "fold.", "structure ", "rank ", "time.", "unit-shift ", "sign-log ")):
             if request(text) != logged:
                 differences += 1
                 print(f"{text}\n  logged: {logged}\n  core:   {request(text)}")

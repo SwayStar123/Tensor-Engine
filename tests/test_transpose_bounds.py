@@ -7,6 +7,7 @@ Where a replaced statement predicted otherwise, that prediction lies outside the
 import functools
 import itertools
 import math
+from decimal import Decimal
 from fractions import Fraction
 
 import pytest
@@ -196,16 +197,27 @@ def test_every_token_of_a_batch_as_large_as_the_width_lies_in_the_per_token_band
 
 @pytest.mark.parametrize("n_out", [4096, 10923])
 def test_the_per_token_release_epsilon_covers_the_smallest_certified_one(n_out):
-    """The evaluator's eps meets the Lean statement's three hypotheses at u = ln(3 Q / delta), one with equality; the
+    """The evaluator's eps meets the Lean statement's three hypotheses at outward-rounded u and eps; the
     release reading's eps (n_in = 4096, Q = 2^18, delta = 10^-6, `TransposeBounds.per_token_release`) is at least it,
     within 10^-3."""
+    from tensor_engine.backward_scale import _family_eps
+    from tensor_engine.claims.transpose_bounds import per_token_u
     constants = dict(PER_TOKEN_STEP0_BACKWARD.constants)
     n_in, tokens, delta = 4096, 2 ** 18, float(constants["delta"])
     eps = PER_TOKEN_STEP0_BACKWARD.evaluate(n_in=n_in, n_out=n_out, tokens=tokens, delta=delta)
-    u, m = math.log(3 * tokens / delta), n_in - 1
-    slacks = [(m - 2 * math.sqrt(m * u)) - (1 - eps) * n_in, (1 + eps) * n_in - (m + 2 * math.sqrt(m * u) + 2 * u),
-              (1 + eps) * n_out - (n_out + 2 * math.sqrt(n_out * u) + 2 * u)]
-    assert min(slacks) == pytest.approx(0, abs=1e-9) and min(slacks) > -1e-9, slacks
+    u = per_token_u(tokens, delta)
+    assert 3 * tokens * Decimal(-u).exp() <= Decimal(delta)
+    # A float tolerance hid a negative slack: check the unsquared signs and squared inequalities exactly.
+    t = Fraction(u)
+
+    def covers(bound, m):
+        r = Fraction(bound)
+        gaps = ((r * n_in - 1, 4 * m * t), ((1 + r) * n_in - m - 2 * t, 4 * m * t),
+                (r * n_out - 2 * t, 4 * n_out * t))
+        return all(gap >= 0 and gap ** 2 >= square for gap, square in gaps)
+
+    for bound, m in ((eps, n_in - 1), (_family_eps(u, n_in, n_out), n_in)):
+        assert covers(bound, m) and not covers(math.nextafter(bound, -math.inf), m)
     assert eps <= constants["eps"] < eps + 1e-3, (eps, constants["eps"])
 
 

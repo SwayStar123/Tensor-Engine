@@ -7,6 +7,8 @@ from fractions import Fraction
 from functools import lru_cache
 from numbers import Real
 
+import numpy as np
+
 from .. import core
 from ..activations import ACTIVATIONS
 from ..graph import total_size
@@ -87,13 +89,30 @@ def scaled(op, out, floors=(), ceilings=()):
     stats = _extrema(table)
     if not core.available() or stats is None or not all(map(math.isfinite, (base, *stats))):
         return Scaled()
-    numbers = " ".join(map(_number, (base, *stats)))
     lower = floors[i] if floors else None
     upper = bool(ceilings and ceilings[i])
     growth = lower == "positive" and op.factor is not None and core.le(-total_size(dims), op.factor)
+    return _multiplier(base, stats, divide, lower, upper, growth, dims)
+
+
+def _multiplier(base, stats, divide, lower, upper, growth, dims):
+    numbers = " ".join(map(_number, (base, *stats)))
     nn, pos, np, known, strict = _ask(f"mul {numbers} {int(divide)} {lower or '_'} {int(upper)} 0 {int(growth)}")
     return Scaled("positive" if pos == "1" else "nonnegative" if nn == "1" else None,
                   "nonpositive" if np == "1" else None, known == "1", strict == "1" and not dims)
+
+
+def known_scalar(value):
+    """The multiplier test with no table."""
+    return (core.available() and isinstance(value, Real) and math.isfinite(value)
+            and _multiplier(value, (1, 1, 1), False, None, False, False, ()).known)
+
+
+def fixed_gain(op):
+    """A known, nonzero constant at init, including an explicit traced initialiser."""
+    from ..primitives.base import parameter_law
+    return (not op.value_mapped and parameter_law(op) == "const"
+            and (op.param.init_law is None or known_scalar(op.param.init_constant)))
 
 
 def known_scale(op, out=None):
@@ -125,7 +144,9 @@ def noncancelling(op, out):
 def centred_mean(out):
     a = image(out)
     if a is not None and a.scale == "homogeneous" and core.available():
-        if _ask(f"mean {_number(a.numpy(1.))} {_number(a.numpy(-1.))}") == "1":
+        # Elementwise kernels may return a rank-zero array; pass its scalar to the exact encoder.
+        positive, negative = (np.asarray(a.numpy(x)).item() for x in (1., -1.))
+        if _ask(f"mean {_number(positive)} {_number(negative)}") == "1":
             return "claims.ACT_HOMOGENEOUS_MEAN"
     return None
 

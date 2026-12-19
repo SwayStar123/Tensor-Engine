@@ -12,7 +12,7 @@ from ..rulelang import BOUNDED_CHANGE, DX, NOTHING, G, If, Do, Regime, Require, 
 from ..index_maps import IndexMap, Map
 from ..defn import term
 from .base import (first_order, NORMALISED, Dependence, Primitive, Sums, bounded, coupled_examples,
-                   feature_axis, own_first, passes, rescaled, restricted)
+                   own_first, passes, rescaled, restricted)
 from ..errors import DerivationError, FirstStepRefused
 
 PRODUCT = StrIn(Str("fn"), ("prod",))
@@ -50,16 +50,7 @@ class Scan(Primitive):
     first_step_excluded = "scan requires first-step gradient statistics along its axis"
 
     builders = ("scan",)
-    layout_preserving = True
-    carries_copies = True                   # every slice of the other axes is scanned alike
 
-    def copy_flow(self, op, copies, shared):
-        """Copies along every axis but a scanned feature axis (prefix sums or products of equal slices differ)."""
-        keep = super().copy_flow(op, copies, shared)
-        if op.attrs["over"] is None:                    # along positions: no feature axis is scanned
-            return keep
-        x = op.inputs[0]
-        return keep - {feature_axis(x.physical_layout, x.dims, op.attrs["axis"])}
     assumes = (PREFIX_PRODUCT_ROWS,)
     rule_set = RULE_SET
 

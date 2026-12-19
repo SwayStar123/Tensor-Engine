@@ -1015,8 +1015,7 @@ def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int]
     blocks, each matrix use's outer-product terms per step (its input's executed lead entries, `_lead_entries`, times
     its `input_set.further_uses`' base sizes; none recorded where they cannot be counted). A rank "auto" is then read
     at the measured counts (`calculus.read_rank`, which refuses an unknown one)."""
-    from .defn.selection import reference_top
-    from .primitives.route import Route, rebase_routes
+    from .primitives.route import Route, rebase_routes, reference_top
     for d in graph.dims.values():
         d.validate_extent(base[d.name])
     mono_tops = {op.output.name: reference_top(op) for op in graph.ops
@@ -1235,7 +1234,7 @@ def _distinct_inputs(graph, x, values, executions: int, reason: str) -> int:
     or a stream's (its start, then each earlier layer's block output), or one computed before the block (read by
     every layer)."""
     xs = values(x)
-    if x.producer is not None and of(x.producer).stream_role == "start" and len(xs) != executions:
+    if x.producer is not None and x.producer.stream_role == "start" and len(xs) != executions:
         out = roles.blocks(graph)[x.name].output
         try:
             xs = [*xs[:1], *values(out)[:executions - 1]]
@@ -4616,7 +4615,7 @@ def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, 
 def _literal_starts(graph) -> dict[str, str]:
     """Each stream start with its input: it stands for a typical layer in the engine's sweeps but is recorded literally,
     so its measured change and gradient tracking are its input's."""
-    return {op.output.name: op.inputs[0].name for op in graph.ops if of(op).stream_role == "start"}
+    return {op.output.name: op.inputs[0].name for op in graph.ops if op.stream_role == "start"}
 
 
 def _structural_zeros(graph) -> Callable[[str, str], bool]:

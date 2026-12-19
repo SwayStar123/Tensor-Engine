@@ -9,8 +9,8 @@ import numpy as np
 
 from ..defn import movement, term
 from ..defn.memo import term_for
-from .. import lineage, provenance, rulelang
-from ..assumptions import (CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE, REPRESENTATIVE_SELECTION, GradientScale,
+from .. import provenance, rulelang
+from ..assumptions import (INPUT_PROPORTIONAL_UPDATE, REPRESENTATIVE_SELECTION, GradientScale,
                            Stated)
 from ..capture import join_scaled, leading_indices
 from ..errors import DerivationError, LimitRefusal
@@ -120,40 +120,13 @@ def _broadcast(inputs, lead, args):
     return args
 
 
-def contracts_joined_axis(op: Op, readers: list[Op]) -> bool:
-    """Whether every reader of the feature concat ``op`` contracts its joined axis against a weight (its axis links,
-    `Primitive.axis_links`, tie that axis to a parameter's and to no output axis), whose random and grown parts mix the
-    rows: a reader passing it through leaves each part's slice to the downstream rows' gradients."""
-    from . import of
-    (joined,) = attr_axes(of(op), op, None, "axis")
-    for r in readers:
-        try:
-            groups = of(r).axis_links(r)
-        except DerivationError:
-            return False
-        linked = [slot for i, t in enumerate(r.inputs) if t is op.output
-                  for group in groups if ("in", i, joined) in group for slot in group]
-        if not any(slot[0] == "param" for slot in linked) or any(slot[0] == "out" for slot in linked):
-            return False
-    return True
-
-
 class Concat(Gather, Primitive):
     kind = "concat"
     sums_operands = False
     unit_constant = False
-    carries_copies = True                   # the parts' slices along each kept axis are joined alike
-    joins_operands = True
 
     def first_step_profile(self, op):
         return MAPS     # `Stat.profile`: each part its coordinates
-
-    def copy_flow(self, op, copies, shared):
-        keep = super().copy_flow(op, copies, shared)
-        if (j := op.attrs.get("joined")) is not None and len(set(op.inputs)) == 1:
-            if j in copies[0] or op.inputs[0].dims[j].extent == 1:
-                return keep | {j}
-        return keep
 
     rule_set = rulelang.RuleSet(
         "concat", forward=FORWARD,
@@ -163,26 +136,19 @@ class Concat(Gather, Primitive):
     claims = rule_set.claims()
     assumes = (INPUT_PROPORTIONAL_UPDATE,)
 
-    def upstream_stated(self, op, d, optimizer):
-        """`CONTRACTED_CONCAT_AXIS` where a reader does not contract the joined axis (`contracts_joined_axis`); a concat
-        only on the loss has unit, alike slices (`UNIT_LOSS_GRADIENT`)."""
-        if INPUT_PROPORTIONAL_UPDATE not in self.stated(op):        # a positions concat has no joined feature axis
-            return ()
-        readers = [r for r in d.graph.ops if op.output in r.inputs]
-        return () if contracts_joined_axis(op, readers) else (CONTRACTED_CONCAT_AXIS,)
-
     builders = ("concat",)
 
     sums = Sums.NONE  # joins operands
 
     def index_map(self, op):
-        # joined on the position axis (1), part i's positions follow the previous parts' (`index_maps` places each read
+        # joined on the position axis, part i's positions follow the previous parts' (`index_maps` places each read
         # one); on another lead axis (a pairwise tensor's keys, the batch), the parts' positions are the output's; on
         # the features, part i's joined dim lands at its fraction of the output's (`_placed`), the others shared
         n = len(op.inputs)
         if op.attrs["along"] == "positions":
-            axis = _joined_axis(op, _rank(op.inputs[0]))
-            if axis == 1:
+            rank = _rank(op.inputs[0])
+            axis = _joined_axis(op, rank)
+            if axis == _lead_axis(op, rank, term.POSITION):
                 return IndexMap(tuple(Map(("part", i), passes=True) for i in range(n)), None)
             return IndexMap((Map(keys="part", passes=True, row_use="partition" if axis == 2 else ""),) * n, None)
         placed = _placed(self, op)
@@ -190,21 +156,6 @@ class Concat(Gather, Primitive):
             return IndexMap((Map(unsure=True),) * n)      # where each part sits is not known: no read is certain
         return IndexMap(tuple(Map(features=(relation,), passes=True) for relation in placed), uniform=True,
                         origins=tuple(range(n)))
-
-    def output_layout(self, op):
-        # the parts' layouts agree off the joined axis (the executor's, `run`), whose extent is their sum
-        if op.attrs["along"] != "positions":
-            return None
-        layouts = [x.physical_layout for x in op.inputs]
-        if any(layout is None for layout in layouts):
-            return None
-        lead, axis = len(layouts[0]) - len(op.output.dims), _joined_axis(op, len(layouts[0]))
-        if axis >= lead or any(len(layout) != len(layouts[0]) or layout[lead:] != op.output.dims for layout in layouts):
-            return None
-        rest = [layout[:axis] + layout[axis + 1:] for layout in layouts]
-        if any(r != rest[0] for r in rest):
-            return None
-        return (*layouts[0][:axis], ("add", *(layout[axis] for layout in layouts)), *layouts[0][axis + 1:])
 
     @staticmethod
     def concat(graph: Graph, xs: list[Tensor], dims: tuple[Dim, ...], name: str, along: Along = "features",
@@ -243,11 +194,6 @@ class Concat(Gather, Primitive):
     def local_along(self, op, dim, index):
         return dim != op.attrs.get("axis")          # the parts sit side by side along the concatenated axis only
 
-    def exchangeable_inputs(self, op):
-        """Feature parts of equal dims: permuting them permutes the output's features, which its rules read alike."""
-        alike = op.attrs["along"] == "features" and len({x.dims for x in op.inputs}) == 1
-        return tuple(range(len(op.inputs))) if alike else ()
-
     def invariance(self, op, out, copies):
         # along features a shift of one part, the same at every position, is one of the output; along positions not
         return [passes(out, () if op.attrs.get("along") == "positions" else SHIFTS)] * len(op.inputs)
@@ -268,35 +214,6 @@ class Concat(Gather, Primitive):
 
     def dependence(self, op):
         return Dependence()     # its inputs side by side: the mean of their second moments
-
-    def lineage(self, op, ins, sweep):
-        """Along features each part sits at its fraction of the axis (from the parts' traced extents); else spread."""
-        if op.attrs["along"] != "features":
-            return super().lineage(op, ins, sweep)
-        (axis,) = attr_axes(self, op, None, "axis")
-        extents = [t.dims[axis].base_size for t in op.inputs]
-        if None in extents:
-            return super().lineage(op, ins, sweep)
-        starts = np.cumsum([0, *extents]).tolist()
-        return lineage.merged(lineage.placed(l, axis, (Fraction(s, starts[-1]), Fraction(s + n, starts[-1])))
-                              for l, s, n in zip(ins, starts, extents))
-
-    def derived_extents(self, op, size):
-        if op.attrs.get("along") == "positions":
-            return {}
-        (axis,) = attr_axes(self, op, None, "axis")
-        return {op.attrs["axis"].name: sum(size(x.dims[axis]) for x in op.inputs)}
-
-    def validate_shape(self, op, ctx) -> None:
-        if op.attrs.get("along") == "positions":
-            return
-        output = op.attrs["axis"]
-        input_extent = self.derived_extents(op, ctx.size)[output.name]
-        if ctx.size(output) != input_extent:
-            raise ValueError(
-                f"concat {op.output.name}: output feature extent {ctx.size(output)} does not equal "
-                f"the sum of input extents {input_extent}"
-            )
 
     def own_gains(self, op):
         return own_sum(MOVES_COORDINATES)
@@ -487,11 +404,31 @@ class Concat(Gather, Primitive):
 
 def _joined_axis(op, rank: int) -> int:
     """The lead axis a positions concat joins, its parts of ``rank`` axes: recorded (a negative one counted from the
-    rank), else a pairwise part's keys (2: (batch, queries, keys, *dims)) or the positions (1)."""
+    rank), else a pairwise part's keys or its positions (`_lead_axis`); refused where the parts are placed differently
+    (one placement binds them all)."""
+    pairwise = rank == 3 + len(op.output.dims)
+    placed = {tuple((lab.sort, lab.dim) for lab in movement.axes(layout, pairwise))
+              for x in op.inputs if (layout := term.placement(x)) is not None}
+    if len(placed) > 1:
+        raise DerivationError(f"concat along positions of {op.output.name}: its parts are placed differently")
     axis = op.attrs.get("physical_axis")
-    if axis is None:
-        return 2 if rank == 3 + len(op.output.dims) else 1
-    return axis % rank
+    if axis is not None:
+        return axis % rank
+    sort = term.KEY if pairwise else term.POSITION
+    if (axis := _lead_axis(op, rank, sort)) is None:
+        raise DerivationError(f"concat along positions of {op.output.name}: {op.inputs[0].name}'s placement has no "
+                              f"{sort} axis to join")
+    return axis
+
+
+def _lead_axis(op, rank: int, sort: str) -> int | None:
+    """The parts' first axis of ``sort`` (positions or keys; None: none), in their placement's order where recorded (a
+    conv's output is channels-first), else in (batch, positions, *dims) or (batch, queries, keys, *dims)."""
+    pairwise = rank == 3 + len(op.output.dims)
+    layout = term.placement(op.inputs[0])
+    if layout is None:
+        return 2 if sort == term.KEY else 1
+    return next((i for i, lab in enumerate(movement.axes(layout, pairwise)) if lab.sort == sort), None)
 
 
 def _rank(t) -> int:

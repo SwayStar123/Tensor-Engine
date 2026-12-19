@@ -27,7 +27,8 @@ def muon_batch_gradient_identity : Prop :=
     Used by: makes `muon_batch_limit` a statement about T executed Muon steps on a batch (validation: tests/test_claims_muon_batch.py, torch training with the shipped EngineOptimizer on the batch-mean loss). -/
 def muon_batch_executed_identity : Prop :=
   ∀ (C : Programs.GenX.MuonBatch.Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ) {n : ℕ}
-    (Ws : Programs.Idx (C.lay.tK + 1) n → ℝ), 0 < C.B → ∀ t ≤ C.T, ∀ b < C.B,
+    (Ws : Programs.Idx (C.lay.tK + 1) n → ℝ), ∀ (hr_at_least_one_term : 0 < C.B),
+    ∀ t (hd_step_index : t ≤ C.T), ∀ b (hd_batch_index : b < C.B),
     BatchLimit.netOut act (Programs.GenX.MuonBatch.muState C μ ks act dact dl η lam Ws ε0 t).2.1 (Programs.GenX.MuonBatch.muState C μ ks act dact dl η lam Ws ε0 t).1
         (Programs.GenX.MuonBatch.muState C μ ks act dact dl η lam Ws ε0 t).2.2.1 (C.x b)
       = Programs.GenX.MuonBatch.muMo C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws (C.lay.outIdx (t * C.B + b)) ∧
@@ -49,13 +50,15 @@ def muon_batch_executed_identity : Prop :=
     Used by: validation (tests/test_claims_muon_batch.py): T executed Muon steps with batch size B on the hidden matrix of an MLP at the infinite-width limit (proved: under the engine's Muon μP rules the training converges to a width-independent limit; that Muon's change of h2 in that limit is nonzero, i.e. Θ(1) per coordinate, is checked numerically, not proved), checked against torch training and the Monte Carlo limit row map. -/
 def muon_batch_limit_identity : Prop :=
   ∀ (C : Programs.GenX.MuonBatch.Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ),
-    0 < C.B → Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) →
+    ∀ (hr_at_least_one_term : 0 < C.B),
+    Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) →
     (∃ B, ∀ x, |dact x| ≤ B) → 0 ≤ ε0 → (0 < ε0 ∨ ∀ w < C.T, 0 < Programs.GenX.MuonBatch.tauB C μ (Programs.GenX.MuonBatch.muMomStar C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) w) →
-    (∀ b < C.lay.tK, ∀ (ε : ℝ), 0 < ε →
+    (∀ b (hd_program_index : b < C.lay.tK), ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
             |Programs.GenX.MuonBatch.muMo C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws b - Programs.GenX.MuonBatch.muMomStar C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam b|})
           Filter.atTop (nhds 0)) ∧
-      (∀ (f : (Fin C.lay.tK → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
+      (∀ (f : (Fin C.lay.tK → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
+        ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤ |(∑ i, f
             (Programs.GenX.MuonBatch.muG C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws i)) / n
           - ∫ ξ, f (Programs.GenX.zG C.lay.tMat C.lay.tTr (fun _ => 1)
@@ -64,7 +67,8 @@ def muon_batch_limit_identity : Prop :=
                 (Programs.GenX.MuonBatch.muPhi C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam)
                 (Programs.GenX.MuonBatch.muPsi C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) C.lay.tK C.lay.tK) ξ) ∂(Programs.stdPi C.lay.tK)|})
           Filter.atTop (nhds 0)) ∧
-      (∀ t ≤ C.T, ∀ b < C.B, ∀ (ε : ℝ), 0 < ε →
+      (∀ t (hd_step_index : t ≤ C.T), ∀ b (hd_batch_index : b < C.B),
+        ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
             |BatchLimit.netOut act (Programs.GenX.MuonBatch.muState C μ ks act dact dl η lam Ws ε0 t).2.1 (Programs.GenX.MuonBatch.muState C μ ks act dact dl η lam Ws ε0 t).1
                 (Programs.GenX.MuonBatch.muState C μ ks act dact dl η lam Ws ε0 t).2.2.1 (C.x b)
@@ -75,16 +79,17 @@ def muon_batch_limit_identity : Prop :=
     Used by: the pivot structure of the batch Muon program (no ε0 > 0 limit needs it): τ*_w > 0, which `muon_batch_limit` takes for ε0 = 0, and test functions of every degree. -/
 def muon_batch_pivots_identity : Prop :=
   (∀ (C : Programs.GenX.MuonBatch.Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ),
-    0 < C.B → Programs.GenX.MuonBatch.FwdCond C act dact →
+    ∀ (hr_at_least_one_term : 0 < C.B), Programs.GenX.MuonBatch.FwdCond C act dact →
     Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) → 0 ≤ ε0 → η ≠ 0 →
     (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ b < C.B, ∀ f, dl b f ≠ 0) →
     (∃ B, ∀ x, |act x| ≤ B) → μ ≠ -1 →
-    (∀ w < C.T, 0 < Programs.GenX.MuonBatch.tauB C μ (Programs.GenX.MuonBatch.muMomStar C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) w) ∧
-      (∀ b < C.lay.tK, ∀ (ε : ℝ), 0 < ε →
+    (∀ w (hd_step_index : w < C.T), 0 < Programs.GenX.MuonBatch.tauB C μ (Programs.GenX.MuonBatch.muMomStar C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) w) ∧
+      (∀ b (hd_program_index : b < C.lay.tK), ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
             |Programs.GenX.MuonBatch.muMo C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws b - Programs.GenX.MuonBatch.muMomStar C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam b|})
           Filter.atTop (nhds 0)) ∧
-      (∀ (f : (Fin C.lay.tK → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
+      (∀ (f : (Fin C.lay.tK → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p →
+        ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤ |(∑ i, f
             (Programs.GenX.MuonBatch.muG C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws i)) / n
           - ∫ ξ, f (Programs.GenX.zG C.lay.tMat C.lay.tTr (fun _ => 1)
@@ -93,7 +98,8 @@ def muon_batch_pivots_identity : Prop :=
                 (Programs.GenX.MuonBatch.muPhi C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam)
                 (Programs.GenX.MuonBatch.muPsi C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) C.lay.tK C.lay.tK) ξ) ∂(Programs.stdPi C.lay.tK)|})
           Filter.atTop (nhds 0)) ∧
-      (∀ t ≤ C.T, ∀ b < C.B, ∀ (ε : ℝ), 0 < ε →
+      (∀ t (hd_step_index : t ≤ C.T), ∀ b (hd_batch_index : b < C.B),
+        ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
             |BatchLimit.netOut act (Programs.GenX.MuonBatch.muState C μ ks act dact dl η lam Ws ε0 t).2.1 (Programs.GenX.MuonBatch.muState C μ ks act dact dl η lam Ws ε0 t).1
                 (Programs.GenX.MuonBatch.muState C μ ks act dact dl η lam Ws ε0 t).2.2.1 (C.x b)
@@ -107,9 +113,11 @@ def muon_batch_pivots_identity : Prop :=
     Used by: the empirical distribution of the trained first layer, second layer and readout weights of the executed batch Muon network converges at infinite width (the Muon analogue of `batch_mlp_trained_averages`). -/
 def muon_batch_trained_averages_identity : Prop :=
   ∀ (C : Programs.GenX.MuonBatch.Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ),
-    0 < C.B → Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) →
+    ∀ (hr_at_least_one_term : 0 < C.B),
+    Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) →
     (∃ B, ∀ x, |dact x| ≤ B) → 0 ≤ ε0 → (0 < ε0 ∨ ∀ w < C.T, 0 < Programs.GenX.MuonBatch.tauB C μ (Programs.GenX.MuonBatch.muMomStar C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) w) →
-    ∀ t ≤ C.T, ∀ b < C.B, ∀ (k : Fin 3) (φ : ℝ → ℝ), Programs.GenX.Lip φ → ∀ ε : ℝ, 0 < ε →
+    ∀ t (hd_step_index : t ≤ C.T), ∀ b (hd_batch_index : b < C.B),
+      ∀ (k : Fin 3) (φ : ℝ → ℝ), Programs.GenX.Lip φ → ∀ ε : ℝ, ∀ (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
           |(∑ i, φ (Programs.GenX.MuonBatch.trainQ C μ ks act dact dl η lam ε0 Ws k t b i)) / n
             - ∫ ξ, φ (Programs.GenX.MuonBatch.trainB C μ ks act dact dl η lam (Programs.GenX.Muon.nzExec ε0) k t b
@@ -124,7 +132,8 @@ def muon_batch_trained_averages_identity : Prop :=
 /-- Non-vacuity witness for `muon_batch_limit` and `muon_batch_pivots`: for EVERY number of steps T and EVERY batch size B ≥ 1 there is a configuration (T steps, batch size B, input dimension d = B, inputs the standard basis vectors e_0, ..., e_(B−1) of ℝ^B, so the Gram matrix is the identity) whose Gram matrix is nonsingular, and tanh with the logistic loss (act = tanh, act' = 1 − tanh², ℓ'_b = `dlogistic` for every b) satisfies every activation hypothesis of both: act, act', ℓ' Lipschitz; act' bounded (|1 − tanh²| ≤ 1); act injective and bounded; act' never 0 and not constant; ℓ' never 0. The scalar hypotheses are witnessed too: ε0 = 1 (0 ≤ 1 and 0 < 1, so `muon_batch_limit` needs no condition on the limit), η = 1 (1 ≠ 0), μ = 0 (0 ≠ −1), and ε0 = 0 for `muon_batch_pivots`. The pivot hypotheses mention the batch size B only through the nonsingular Gram matrix, so this family discharges them along B → ∞ and T → ∞; the width n is the limit variable of the theorems themselves (n : ℕ).
     Used by: non-vacuity of `muon_batch_limit` and of the nonsingular-Gram branch of `muon_batch_pivots` (every hypothesis is met on the growing family T, B → ∞). -/
 def muon_batch_witness_identity : Prop :=
-  ∀ T B : ℕ, 0 < B → ∃ C : Programs.GenX.MuonBatch.Cfg, C.T = T ∧ C.B = B ∧ 0 < C.B ∧ (Matrix.of fun a b : Fin C.B => C.ker a b).det ≠ 0 ∧
+  ∀ T B : ℕ, ∀ (hr_at_least_one_term : 0 < B),
+    ∃ C : Programs.GenX.MuonBatch.Cfg, C.T = T ∧ C.B = B ∧ 0 < C.B ∧ (Matrix.of fun a b : Fin C.B => C.ker a b).det ≠ 0 ∧
     Programs.GenX.Lip Real.tanh ∧ Programs.GenX.Lip (fun y => 1 - Real.tanh y ^ 2) ∧
     (∀ b : ℕ, Programs.GenX.Lip ((fun _ : ℕ => Programs.GenX.dlogistic) b)) ∧ Function.Injective Real.tanh ∧
     (∀ x, 1 - Real.tanh x ^ 2 ≠ 0) ∧ (∃ y1 y2, 1 - Real.tanh y1 ^ 2 ≠ 1 - Real.tanh y2 ^ 2) ∧
@@ -132,46 +141,29 @@ def muon_batch_witness_identity : Prop :=
     (∃ B' : ℝ, ∀ x, |Real.tanh x| ≤ B') ∧ (∃ B' : ℝ, ∀ x, |1 - Real.tanh x ^ 2| ≤ B') ∧ (0 : ℝ) ≤ 1 ∧ (0 : ℝ) < 1 ∧
     (0 : ℝ) ≤ 0 ∧ (1 : ℝ) ≠ 0 ∧ (0 : ℝ) ≠ -1
 
-/-- Rank-capped Muon, exact finite-size statements about the executed direction `Ops.orthogonalise steps eps g` (`torch_optim.orthogonalise`: Frobenius-normalise by ‖g‖_F + eps, then `steps` Newton-Schulz quintic steps; any shape, any g, any steps, eps ≥ 0), with the constants delta, lo, hi of `newton_schulz_band` (1/500, 17/25, 121/100). With X = `normalised eps g` = g/(‖g‖_F + eps): (1) RANK CAP. If rank g ≤ R then ‖orthogonalise g‖_F² ≤ hi² R: the update's entries have mean square at most hi² R/(m n), whatever the spectrum of g (the sum over the eigenvalues d_j of the oriented Gram matrix of φ^steps(d_j), φ(t) = t (a + b t + c t²)², φ(0) = 0, φ^k ≤ hi² on [0, 1]; at most rank-many d_j are nonzero). In the TP regime (R = batch x positions x momentum horizon, fixed) this is the rank-one-like scale O(1/n) of `muon_batch_limit` (the momentum has (w + 1) B columns): entries sqrt(R)/n for a square matrix, against the full-rank 1/sqrt(n); for R ≥ min(m, n) the bound is the vacuous-in-R hi² min(m, n). (2) BAND LOWER BOUND. With steps ≥ 5, every eigenvalue d_j ≥ delta² of the oriented Gram matrix (wide or square g: XᵀX; tall g: X Xᵀ, the executed op orthogonalises the transpose) contributes at least lo² to ‖orthogonalise g‖_F² (`newton_schulz_band` on sqrt(d_j)): ‖orthogonalise g‖_F² ≥ lo² #{j : d_j ≥ delta²}. For a g of flat spectrum over r directions the normalised singular values are 1/sqrt(r) ≥ delta iff r ≤ 250000, so ‖O‖_F² ∈ [lo² r, hi² r] = [0.46 r, 1.46 r] in that width-independent window: the 'r = min(R, m, n)' reading of `Orthogonal.entry` is accurate to those constants there. Beyond it, or for a decaying spectrum, this bound counts only the directions with d_j ≥ delta²; the smaller ones grow at least 321/100-fold per step (`newton_schulz_band` (2)) but need not reach the band, and the effective rank can be smaller than min(R, m, n) (the `orthogonal_flat_spectrum` assumption). (3) The eigendecomposition in (2) exists for every g, wide or tall (spectral theorem on XᵀX for m ≤ n, on X Xᵀ for n < m), so the hypotheses of (2) are not vacuous. NOT shown: that R is the hard number of per-step outer-product terms (a graph / data input, `Graph(uses=...)`), the momentum history's lift of the rank (`calculus.LAG_LIFT`, derived from the filter and the quintic), and anything about training dynamics.
-    Used by: `calculus.Orthogonal` with a rank cap (`rank=R`; `rank="auto"` reads it with `calculus.read_rank`): the entries of the flat update are sqrt(r/(m n)), r = min(R, m, n); `muon_actions` (its rank-independent product Gq qmu) and `flat_update_action` (the action of a rank-r orthonormal-column update).
-    Read by (generated): step_constants.muon_rank_cap_range. -/
-def muon_rank_cap_identity : Prop :=
-  ∀ {m n : ℕ} (steps : ℕ) (eps : ℝ), 0 ≤ eps → ∀ (g : Fin m → Fin n → ℝ),
-    (∀ R : ℕ, (Matrix.of g).rank ≤ R → ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2 ≤ ((121 : ℝ) / 100) ^ 2 * R) ∧
-    (m ≤ n → ∃ (V : Matrix (Fin n) (Fin n) ℝ) (d : Fin n → ℝ), Matrix.transpose V * V = 1 ∧
-      Matrix.transpose (Rules.Actions.RankCap.normalised eps g) * Rules.Actions.RankCap.normalised eps g = V * Matrix.diagonal d * Matrix.transpose V) ∧
-    (n < m → ∃ (V : Matrix (Fin m) (Fin m) ℝ) (d : Fin m → ℝ), Matrix.transpose V * V = 1 ∧
-      Rules.Actions.RankCap.normalised eps g * Matrix.transpose (Rules.Actions.RankCap.normalised eps g)
-        = V * Matrix.diagonal d * Matrix.transpose V) ∧
-    (m ≤ n → 5 ≤ steps → ∀ (V : Matrix (Fin n) (Fin n) ℝ) (d : Fin n → ℝ), Matrix.transpose V * V = 1 →
-      Matrix.transpose (Rules.Actions.RankCap.normalised eps g) * Rules.Actions.RankCap.normalised eps g = V * Matrix.diagonal d * Matrix.transpose V →
-      ((17 : ℝ) / 25) ^ 2 * ((Finset.univ.filter fun j => ((1 : ℝ) / 500) ^ 2 ≤ d j).card : ℝ)
-        ≤ ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2) ∧
-    (n < m → 5 ≤ steps → ∀ (V : Matrix (Fin m) (Fin m) ℝ) (d : Fin m → ℝ), Matrix.transpose V * V = 1 →
-      Rules.Actions.RankCap.normalised eps g * Matrix.transpose (Rules.Actions.RankCap.normalised eps g) = V * Matrix.diagonal d * Matrix.transpose V →
-      ((17 : ℝ) / 25) ^ 2 * ((Finset.univ.filter fun j => ((1 : ℝ) / 500) ^ 2 ≤ d j).card : ℝ)
-        ≤ ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2)
-
 /-- (1) Exact, every width n, T, μ, ks, λ, η, ε0 and per-sample losses: an EXPANDED batch (`MuonBatch.expCfg C B σ s`: the same T and d, B samples, sample b has the input s_b x_(σ b) of the distinct batch C, B_C ≤ B, with signs s_b such that act(s_b z) = s_b act(z) and, if s_b ≠ 0, act'(s_b z) = act'(z): copies (s_b = 1, any act), antipodal copies (s_b = −1, act odd, act' even) and zero inputs (s_b = 0, act(0) = 0)) with per-sample loss derivatives ℓ'_b trains exactly like C with the aggregated derivatives ℓ̃'_u(f) = (B_C/B) Σ_(σ b = u) s_b ℓ'_b(s_b f) (`Programs.Agg`): each per-sample gradient is s_b ℓ'_b(s_b f) times the class's gradient for the loss derivative 1 (`BatchLimit.netGrad*_smul`), so the executed state (SGD on U and v, Muon on W: they see the gradients only) after t steps from the initial arrays is the same (`muState_exp`; the expanded batch's program has more instructions, its initial arrays are those of the smaller program because the first d + 1 columns are row sums of the matrices 1..d + 1: `muRw_init`). (2) The m-fold repetition (`repCfg m C`, σ b = b/m, sample b with the loss derivative of its class): under the hypotheses of `muon_batch_limit` for the DISTINCT batch C (no input condition; for ε0 = 0, τ*_w > 0 of the distinct batch), the executed output of the repeated batch on the input of sample b after t ≤ T steps converges in probability to the limit moment of the distinct batch at the class b/m, for every m ≥ 1 (`muon_rep_output_limit`: `muon_batch_limit` for C and the exact identity (1); the smaller family of Gaussian matrices is a marginal of the larger one: `matsLaw_restrict_le`). (3) For m ≥ 2 the repeated batch has a SINGULAR Gram matrix (`rep_gram_singular`) and zero forward pivots, a case `muon_batch_pivots` excludes; the witness family (standard basis, any T and B ≥ 1, any m ≥ 2) has the distinct batch's Gram matrix nonsingular and the repeated one's singular. Unequal multiplicities, and repeats of dependent distinct inputs (B > d): `muon_batch_tanh_weighted` (also antipodal and zero inputs). The statement is about the output; the other trained quantities of the distinct batch transfer the same way (not formalized).
     Used by: repeated inputs in a batch: the limit of `muon_batch_limit` of a batch in which a sample is repeated (its forward pivots are zero) is the distinct batch's. -/
 def muon_batch_repeated_identity : Prop :=
-  (∀ (C : Programs.GenX.MuonBatch.Cfg) (B : ℕ) (σ : ℕ → ℕ) (s : ℕ → ℝ) (dl dl' : ℕ → ℝ → ℝ) (act dact : ℝ → ℝ) (hB : 0 < C.B)
-     (hle : C.B ≤ B), Programs.Agg C.B B σ s dl dl' → (∀ b < B, ∀ z, act (s b * z) = s b * act z) →
+  (∀ (C : Programs.GenX.MuonBatch.Cfg) (B : ℕ) (σ : ℕ → ℕ) (s : ℕ → ℝ) (dl dl' : ℕ → ℝ → ℝ) (act dact : ℝ → ℝ) (hr_at_least_one_term : 0 < C.B)
+     (hd_expanded_batch : C.B ≤ B), Programs.Agg C.B B σ s dl dl' → (∀ b < B, ∀ z, act (s b * z) = s b * act z) →
      (∀ b < B, s b ≠ 0 → ∀ z, dact (s b * z) = dact z) → ∀ (μ : ℝ) (ks : ℕ) (η lam ε0 : ℝ) {n : ℕ}
      (Ws : Programs.Idx ((Programs.GenX.MuonBatch.expCfg C B σ s).lay.tK + 1) n → ℝ) (t : ℕ),
      Programs.GenX.MuonBatch.muState (Programs.GenX.MuonBatch.expCfg C B σ s) μ ks act dact dl η lam Ws ε0 t
-       = Programs.GenX.MuonBatch.muState C μ ks act dact dl' η lam (Programs.resWs (Programs.GenX.MuonBatch.tK_mono C σ s hle) Ws) ε0 t) ∧
-  (∀ (C : Programs.GenX.MuonBatch.Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ) (m : ℕ), 0 < m →
-    0 < C.B → Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) →
+       = Programs.GenX.MuonBatch.muState C μ ks act dact dl' η lam (Programs.resWs (Programs.GenX.MuonBatch.tK_mono C σ s hd_expanded_batch) Ws) ε0 t) ∧
+  (∀ (C : Programs.GenX.MuonBatch.Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ) (m : ℕ),
+    ∀ (hr_at_least_one_term : 0 < m),
+    ∀ (hr_at_least_one_term : 0 < C.B),
+    Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) →
     (∃ B, ∀ x, |dact x| ≤ B) → 0 ≤ ε0 → (0 < ε0 ∨ ∀ w < C.T, 0 < Programs.GenX.MuonBatch.tauB C μ (Programs.GenX.MuonBatch.muMomStar C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) w) →
-    ∀ t ≤ C.T, ∀ b < m * C.B, ∀ (ε : ℝ), 0 < ε →
+    ∀ t (hd_step_index : t ≤ C.T), ∀ b (hd_batch_index : b < m * C.B),
+        ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw ((Programs.GenX.MuonBatch.repCfg m C).lay.tK + 1) n {Ws | ε ≤
           |BatchLimit.netOut act (Programs.GenX.MuonBatch.muState (Programs.GenX.MuonBatch.repCfg m C) μ ks act dact (fun b => dl (b / m)) η lam Ws ε0 t).2.1
               (Programs.GenX.MuonBatch.muState (Programs.GenX.MuonBatch.repCfg m C) μ ks act dact (fun b => dl (b / m)) η lam Ws ε0 t).1
               (Programs.GenX.MuonBatch.muState (Programs.GenX.MuonBatch.repCfg m C) μ ks act dact (fun b => dl (b / m)) η lam Ws ε0 t).2.2.1 ((Programs.GenX.MuonBatch.repCfg m C).x b)
             - Programs.GenX.MuonBatch.muMomStar C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam (C.lay.outIdx (t * C.B + b / m))|})
         Filter.atTop (nhds 0)) ∧
-  (∀ T B' m : ℕ, 0 < B' → 2 ≤ m →
+  (∀ T B' m : ℕ, ∀ (hr_at_least_one_term : 0 < B'), 2 ≤ m →
     (Matrix.of fun a b : Fin (Programs.GenX.MuonBatch.witnessCfg T B').B => (Programs.GenX.MuonBatch.witnessCfg T B').ker a b).det ≠ 0 ∧
     (Matrix.of fun a b : Fin (Programs.GenX.MuonBatch.repCfg m (Programs.GenX.MuonBatch.witnessCfg T B')).B => (Programs.GenX.MuonBatch.repCfg m (Programs.GenX.MuonBatch.witnessCfg T B')).ker a b).det = 0)
 
@@ -179,13 +171,15 @@ def muon_batch_repeated_identity : Prop :=
     Used by: the limit of `muon_batch_limit` in closed form through a smaller distinct batch: repeated, antipodal and zero inputs, unequal multiplicities. -/
 def muon_batch_tanh_weighted_identity : Prop :=
   (∀ (C : Programs.GenX.MuonBatch.Cfg) (B : ℕ) (σ mult : ℕ → ℕ) (s ys κ : ℕ → ℝ) (μ : ℝ) (ks : ℕ) (η lam ε0 : ℝ),
-    (∀ b < B, σ b < C.B) → (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → (∀ b < B, s b ≠ 0 → s b * ys b = κ (σ b)) →
-    (∀ u < C.B, ((Finset.range B).filter fun b => σ b = u ∧ s b ≠ 0).card = mult u) →
-    (∀ u < C.B, 0 < mult u) → 0 < C.B → 0 ≤ ε0 →
+    ∀ (hd_batch_map : ∀ b < B, σ b < C.B),
+    (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → (∀ b < B, s b ≠ 0 → s b * ys b = κ (σ b)) →
+    ∀ (hd_multiplicity : ∀ u < C.B, ((Finset.range B).filter fun b => σ b = u ∧ s b ≠ 0).card = mult u),
+    (∀ u < C.B, 0 < mult u) → ∀ (hr_at_least_one_term : 0 < C.B), 0 ≤ ε0 →
     (0 < ε0 ∨ (∀ w < C.T, 0 < Programs.GenX.MuonBatch.tauB C μ (Programs.GenX.MuonBatch.muMomStar C μ ks (Programs.GenX.Muon.nzExec ε0) Real.tanh (fun y => 1 - Real.tanh y ^ 2)
       (fun u f => (C.B : ℝ) * mult u / B * Programs.GenX.ylogistic (κ u) f) η lam) w) ∨
       (Programs.AdamBatch.SignDistinct C.B C.x ∧ (∀ u < C.B, κ u ≠ 0) ∧ η ≠ 0 ∧ μ ≠ -1)) →
-    ∀ t ≤ C.T, ∀ b < B, ∀ (ε : ℝ), 0 < ε →
+    ∀ t (hd_step_index : t ≤ C.T), ∀ b (hd_batch_index : b < B),
+        ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw ((Programs.GenX.MuonBatch.expCfg C B σ s).lay.tK + 1) n {Ws | ε ≤
           |BatchLimit.netOut Real.tanh (Programs.GenX.MuonBatch.muState (Programs.GenX.MuonBatch.expCfg C B σ s) μ ks Real.tanh (fun y => 1 - Real.tanh y ^ 2) (fun b => Programs.GenX.ylogistic (ys b)) η lam Ws ε0 t).2.1 (Programs.GenX.MuonBatch.muState (Programs.GenX.MuonBatch.expCfg C B σ s) μ ks Real.tanh (fun y => 1 - Real.tanh y ^ 2) (fun b => Programs.GenX.ylogistic (ys b)) η lam Ws ε0 t).1
               (Programs.GenX.MuonBatch.muState (Programs.GenX.MuonBatch.expCfg C B σ s) μ ks Real.tanh (fun y => 1 - Real.tanh y ^ 2) (fun b => Programs.GenX.ylogistic (ys b)) η lam Ws ε0 t).2.2.1 ((Programs.GenX.MuonBatch.expCfg C B σ s).x b)

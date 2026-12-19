@@ -26,13 +26,14 @@ from torch import nn
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, parameterize, rules, validate
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import KEPT, MASKED, NARROWED, ZERO, KeyRestriction
-from tensor_engine.primitives.keymask import (RESELECTION_UPPER_BOUND, RESELECTION_VALUE_SCALE, SELECTION_FIXED,
+from tensor_engine.defn.selection import RESELECTION_UPPER_BOUND, RESELECTION_VALUE_SCALE
+from tensor_engine.primitives.keymask import (SELECTION_FIXED,
                                               TYPICAL_MASK_COUNTS, Visibility, keymask, objective, visible)
 from tensor_engine.primitives.pool import pool
 from tensor_engine.primitives.sink_softmax import sink_softmax
 from tensor_engine.primitives.softmax import noted_visibility
 from tensor_engine.primitives.stop_gradient import stop_gradient
-from tensor_engine.provenance import correlated_operands
+from tensor_engine.provenance import GIVEN_INPUT, correlated_operands
 from tensor_engine.solve import resolve_assumptions
 
 from . import bands
@@ -1587,7 +1588,7 @@ def test_predicted_rms_rejects_attention_whose_values_are_its_keys():
         "far: keymask reads scores_far and selector as independent at init, but both read 'x' at the same coordinates",
         "grouped: keymask reads scores_grouped and selector as independent at init, but both read 'x' at the same "
         "coordinates",
-        "attended: attend reads probs and values as independent at init, but both read 'W_kv', 'W_z', 'x' at the same "
+        "attended: attend reads probs and values as independent at init, but both read 'W_kv', 'W_z' at the same "
         "coordinates"]
     d = derive_for(g, ADAM)
     base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
@@ -1643,7 +1644,10 @@ def test_predicted_rms_runs_through_the_new_primitives():
     """From i.i.d. input coordinates nothing is read through a shared fixed-size norm: the prediction runs; from a
     fixed-size input the selector and its scores share its norm (findings 2026-11-01) and reject."""
     from tensor_engine.torch_model import GraphModel, Shape
-    assert [c.op for c in correlated_operands(_v4_graph(False))[0]] == ["far", "attended"]
+    found, stated = correlated_operands(_v4_graph(False))
+    assert [c.op for c in found] == ["far"]
+    # the values read x only through a random map of its fixed features: attend reads them given x
+    assert "attended" in next(s.at for s in stated if s.name == GIVEN_INPUT.name)
     g = _v4_graph(True)
     assert correlated_operands(g)[0] == []
     d = derive_for(g, ADAM)

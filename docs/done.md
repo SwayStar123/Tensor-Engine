@@ -3066,6 +3066,27 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   a `Mono` (the multiplier's, a Const's stated scale), None where not stated. add and residual lose their overrides
   (allowlist 27 -> 25); lerp keeps its (a trained weight, not a constant). Fixes a `None + Mono` crash of the
   hand rules on a random-gram stream without a derived init scale.
+- `first_step` from the adjoint, increment 4 (2026-12-18): `linear_step` reads a registered scalar function (`Co` keyed in
+  `ACTIVATIONS`) of one input whose adjoint is the seed times f'(x); `step_constants.pointwise_rule` is act's old rule
+  verbatim, now keyed by the term's function (75 real calls and 342 constructed variants identical in every field and
+  backward statistic). act loses its override (allowlist 24 -> 23). The rule read its input centred, so an input
+  with a derived nonzero mean (an offset, a relu's output) was silently read as N(0, rms^2) (wrong moments, maps and
+  output mean); it now refuses.
+- `first_step` from the adjoint, increment 5 (2026-12-18): bias and gain. A parameter at a known init value is a
+  constant of the term (`linear_step._constant`: zero for a zero-init bias, a gain's `init_value`), a drawn bias is
+  `step_constants.combination` with an independent draw summand (`drawn_along`: fixed dims it does not vary along repeat
+  its entries), and the parameter's `GradientLaw` is `step_constants.parameter_gradient` from its adjoint (seed times
+  the constant 1 or the input, summed over the labels it does not vary along: rows, copies and columns from the
+  labels; the `parameter_map` derivative and the stored std read from the op). bias and gain lose their overrides
+  (allowlist 23 -> 21). A sliced or nonzero-constant bias and a drawn gain refuse; a gain at
+  x.rms 0 is read at its value (the hand rule read 0); a one-summand sum keeps its input's atom (floor scaled, zero
+  kept), as the hand bias did.
+- `first_step` from the adjoint, increment 6 (2026-12-18): offset and dropout. `linear_step` reads x + c for a scalar c of
+  the term's numbers (`step_constants.shift_rule`, the offset's exact E|x + c|, kurtosis and along sums) and x times a
+  `mask.Inverted` draw (`mask_rule`: q from the law's second moment, atoms, per-coordinate uses; the identity where
+  the law never drops, as in eval). A table (`Buf`, labelled `Const`) refuses, as the hand rule did; a per-example draw
+  and a mask on attention probabilities (`ctx.notes`, a fact of the neighbouring op) stay refusals. Zero offset is the
+  identity (keeps x's uses and zero atoms). Allowlist 21 -> 19.
 - Certificate `odd` from the term in the core (2026-12-17): `GOp.decideOdd` / `Scalar.oddSlots`
   (`Core/ScalarParity.lean`: `Interval.Parity`'s calculus over the prog, `zero` added to it with its proof, functions
   from `parityOps`; `Activation.odd` is now the core's parity of its program); `mem_oddSlots_some` / `_none`,
@@ -3129,3 +3150,20 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   a zero table divisor no longer preserves a hidden zero, a nonfinite multiplier no longer keeps masked −∞, sink
   softmax may underflow every ordinary weight, concatenated rows separate key from query joins, a negative-axis
   integer key pick consumes the key axis. Leftovers: todo O13.
+- Certificate `joint` from the term in the core (2026-12-18): `Valued.jointAt` asks the slice parity with every op
+  input flipped along an output label (`Target.inputs`), two or more inputs each carrying it once; `mem_joint`.
+  `measurable.joint_carries` and the `joint=` emission are deleted (the core rejects the field). Differential over the
+  grid and defn corpus: 50 equal, 7 gained (broadcast adds, lerps: linear in the joint flip), 6 lost (a three-edge
+  `part` concat and depth_push's fold, outside `TermEval`); carries, overlap, product and passes unchanged on all 82
+  graphs; strict what-if identical to master (128 of 355). A half roll's even extent is a stated trust (symbolic on
+  the wire; `Rope.validate_shape`), and the slice trust lists name a block class a half-roll orbit, a regroup class a
+  digit preimage.
+- **Hooks family I: initialisation and projection laws from the term (2026-12-18).** 39 allowlist entries gone; a
+  parameter's start, law and Gaussian projection read from its leaf (`default_start`, `laws.matrix` over the term).
+  Fixes: a [1, −1] scale table now gives NETSOR `Outside` instead of `Combine((1.0,))`; `vector_like` reads the resolved
+  parameter law; attainment requires a drawn start. Leftovers: todo O13.
+- `first_step` structural over the term (2026-12-19): `linear_step` reads a constant times a sum of linear forms with a
+  constant or one drawn parameter, a product of two forms of distinct inputs, a mask draw times a form, or a registered
+  function of a form; operands in any order and spelling, adjoints as the seed times a constant times the term's own
+  partial (`diff.partial`), inputs by identity, refusals naming the law. `step_constants.scale_rule`;
+  `tests/test_first_step_respellings.py` (the one-shape matchers derived 12 of its 44).

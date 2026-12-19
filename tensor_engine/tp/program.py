@@ -618,7 +618,7 @@ class LimitModel:
     # ----- forward ----------------------------------------------------------------------------
     def _key(self, t: Tensor, layer: int, block: str | None) -> tuple:
         op = t.producer
-        if op is not None and of(op).stream_role == "start" and t.name in self.blocks:
+        if op is not None and op.stream_role == "start" and t.name in self.blocks:
             last = self.blocks[t.name].output.name
             if block == t.name:
                 return (t.name, 0) if layer == 0 else (last, layer - 1)
@@ -907,7 +907,9 @@ class LimitModel:
         carries_noncanonical = any(tensor.physical_layout is not None
                                    and node.axes != ("B", "P", *tensor.dims)
                                    for tensor, node in zip(op.inputs, xs))
-        if carries_noncanonical and op.output.physical_layout is None and not primitive.tp_layout_transform:
+        from ..defn.memo import term_for
+        if (carries_noncanonical and op.output.physical_layout is None
+                and ((defn := term_for(primitive, op)) is None or not defn.tape_layout)):
             raise LimitRefusal(f"{op.kind} {op.output.name}@{layer}: TP physical layout for output "
                                f"{op.output.name!r} is unverified")
         if not primitive.limit_masked and any(x.mask is not None for x in xs):

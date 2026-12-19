@@ -232,7 +232,7 @@ def placements(derivation, optimizer, ignored: Iterable[str] = ()) -> Placed | N
     for op in ops:
         if op.param is not None:
             uses.setdefault(op.param.name, []).append(op)
-    sites = [op for op in ops if op.has_factor and not op.is_free_scale and of(op).output_factor
+    sites = [op for op in ops if op.has_factor and not op.is_free_scale and of(op).output_factor(op)
              and (op.param is None or len(uses[op.param.name]) > 1)]
     if not sites:
         return Placed(())
@@ -291,7 +291,7 @@ def _difference(derivation, free, optimizer, fixed: dict[str, Mono], derived: di
     multipliers = {**fixed, **derivation.factors}
     for op in derivation.graph.ops:
         name = op.output.name
-        if name in multipliers and multipliers[name] != derived[name] and not of(op).output_factor:
+        if name in multipliers and multipliers[name] != derived[name] and not of(op).output_factor(op):
             return NoPlacement(f"the derived multiplier of {op.kind} {name!r} moves inside the op, which the sweep "
                                "does not model (`Primitive.output_factor`)", False)
     difference = {(FACTOR, name): factor - derived[name] for name, factor in multipliers.items()}
@@ -337,7 +337,7 @@ def _report(derivation, optimizer, fixed: dict[str, Mono], derived: dict[str, Mo
     """The difference's components along the loss's rescalings, each moving a fixed multiplier, as `Placement`s."""
     graph = derivation.graph
     coordinates = [op for op in graph.canonical_ops()
-                   if (FACTOR, op.output.name) in difference and of(op).output_factor]
+                   if (FACTOR, op.output.name) in difference and of(op).output_factor(op)]
     names, constraints, forms, assumed = _sweep(graph, optimizer, coordinates)
     reduced, projected_out = _projected(graph, names, constraints, ignored)
     difference = {key: m for key, m in difference.items() if m != ONE and key not in projected_out}

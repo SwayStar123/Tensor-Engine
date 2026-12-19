@@ -20,8 +20,8 @@ this layer's. Per tensor the analysis keeps
   along the axis are also identically distributed given the rest, so no few entries hold the energy: `IID` from a
   parameter axis indexing the output alone (a linear map's rows), carried by one scalar function per place of that one
   varying slot; `EXCHANGEABLE` where a normalisation over the axis (`sign_equivariant`) maps i.i.d. groups; else None.
-  These facts serve `uncorrelated` and the joint carries (`joint=`); the certificate's slice carries, class sizes and
-  regroups are the verified core's (`Core/SliceParity.lean`);
+  These facts serve `uncorrelated`; the certificate's slice carries, class sizes, regroups and joint carries are the
+  verified core's (`Core/SliceParity.lean`);
 * ``uncorrelated``: the axes along which the tensor's entries differing along that axis alone have zero raw cross
   moments given the data: a sliced axis (the flip negates one of the two), or one a rotation of fixed pairs (an
   `index_maps` "rotate") keeps so, its input sliced and alike along it (`ROPE_PAIR_ZERO_CROSS_MOMENT`).
@@ -41,6 +41,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 
 from . import core, provenance
+from .defn.slots import facts as slot_facts
 from .checks import Passed
 from .claims import ROPE_PAIR_ZERO_CROSS_MOMENT, SLICE_FLIP_ZERO_CROSS_MOMENT
 from .errors import UnlinkedAxes
@@ -71,6 +72,12 @@ class Facts:
         from . import certificate               # cycle: the certificate reads measurable
         return core.product_laws("\n".join(certificate.overlap_lines(self.graph, self.zero)))
 
+    @cached_property
+    def moments(self) -> dict[str, str]:
+        """Init product and sum laws and positive norm floors shown by the core (`Cert.moment`)."""
+        from . import certificate
+        return core.moment_facts("\n".join(certificate.overlap_lines(self.graph, self.zero)))
+
     def independent(self, t: Tensor, atom: str) -> bool:
         """Whether ``t`` is a function of atoms other than ``atom`` (so independent of it)."""
         atoms = self.atoms[t.name]
@@ -97,24 +104,14 @@ def analyse(graph: Graph, init: dict | None = None) -> Facts:
     return provenance._cached("measurable", graph, init, lambda given: _analyse(graph, given))
 
 
-def _values(graph: Graph, zero: frozenset, blocks) -> dict[str, str | None]:
-    """Each parameter's value at init over every storage copy execution may draw (`GraphModel.initial_params` draws
-    each unseen (parameter, layer) key at the first use reaching it): copy 0 at its first use, and, the depths unknown
-    here, further copies at any use inside a repeated block (a deeper stream reaches new layers; a depth-tied parameter
-    has copy 0 only). `unknown_value`'s kind where all these agree, None where every one is known (zero, or a
-    constant), "mixed init" where they differ: an atom, but no draw of one law."""
+def _values(graph: Graph, zero: frozenset) -> dict[str, str | None]:
+    """Each parameter's value at init (`unknown_value`'s kind; None where known: zero, or a constant), one law over
+    every storage copy (each copy is drawn by its first use's law, `Param.init_use`)."""
     from .primitives.base import unknown_value
-    inside = {id(op) for block in blocks.values() for op in block.ops}
-    drawing: dict[str, list[Op]] = {}
-    for op in graph.ops:
-        if op.param is not None:
-            uses = drawing.setdefault(op.param.name, [])
-            if not uses or id(op) in inside and not op.param.depth_tied:
-                uses.append(op)
     values = {}
-    for name, ops in drawing.items():
-        kinds = {unknown_value(o) for o in ops}
-        values[name] = None if name in zero else kinds.pop() if len(kinds) == 1 else "mixed init"
+    for op in graph.ops:
+        if op.param is not None and op.param.name not in values:
+            values[op.param.name] = None if op.param.name in zero else unknown_value(op)
     return values
 
 
@@ -136,7 +133,7 @@ def _analyse(graph: Graph, init: dict) -> Facts:
     zero = provenance.zero_params(graph, init)
     zeros = onset.zero_at_init(graph, zero)[1]
     streams = blocks(graph)
-    values = _values(graph, zero, streams)
+    values = _values(graph, zero)
     draws = _random_draws(values)
     flips = _certified_flips(graph, draws)
     local = {name: provenance.local_sources(graph, block) for name, block in streams.items()}
@@ -219,7 +216,7 @@ def _sliced(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool
     """The output's slicing facts (module docstring) under ``flips`` (those it is odd under) from its inputs' (None: an
     exactly zero input) and its parameter's parity ``w`` (None: none, or zero; ``varies``: it is not one known value).
     An input's entries stay alike where it is the op's only varying slot and the op is one scalar function per place
-    or a sum (`Primitive.scalar_function`, `Primitive.flip_sum`); through a normalisation over the axis
+    or a sum (`Primitive.scalar_function`, `Core.Slots`); through a normalisation over the axis
     (`Primitive.sign_equivariant`) i.i.d. ones become exchangeable. Through a sum every nonzero term must carry the
     slice to the output axis; otherwise exactly one odd slot (`Primitive.odd_slots`) reads the flip and carries its
     slice: an input locally (`Primitive.local_along`) or through a sign-equivariant dim, the parameter where the output
@@ -231,10 +228,13 @@ def _sliced(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool
         links = linked_slots(op, prim.axis_links(op))
     except UnlinkedAxes:                               # positions not derived (an unrecorded layout): no slice facts
         return {}
-    odd = set(prim.odd_slots(op))
+    algebra = slot_facts(prim, op)
+    odd = set(algebra.odd)
+    # At zero the certified parameter image drops out, leaving the input unchanged.
+    direct = algebra.shift if w is None else algebra.plain
     nonzero = [i for i, s in enumerate(ins) if s is not None] + ([PARAM] if w is not None else [])
     single = len(nonzero) - (w is not None and not varies) == 1
-    keeps = single and (prim.flip_sum or prim.scalar_function(op) is not None)
+    keeps = single and (direct or prim.scalar_function(op) is not None)
     equivariant = prim.sign_equivariant(op)
 
     def level(alike, slot, axis):   # an input slice's alike level at the output
@@ -249,7 +249,7 @@ def _sliced(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool
         for flip in flips:
             readers = [i for i in nonzero if (w.get(flip) is not None if i == PARAM else
                                               atoms[i] is None or flip in atoms[i])]
-            if not readers or (readers != nonzero if prim.flip_sum else len(readers) != 1 or readers[0] not in odd):
+            if not readers or (readers != nonzero if direct else len(readers) != 1 or readers[0] not in odd):
                 continue
             carried = None
             for slot in readers:
@@ -270,33 +270,6 @@ def _carries(op: Op, prim, slot: int, axis: int) -> bool:
     return prim.local_along(op, dim, slot) is True or slot == 0 and dim in prim.sign_equivariant(op)
 
 
-def joint_carries(op: Op) -> tuple[tuple[int, tuple[tuple[int, int], ...]], ...]:
-    """Per output axis, every input slot's axis it carries, for a parameter-free sum of terms odd each in its own slot
-    (`Primitive.flip_sum`): a joint flip of those slots' slices negates the output's entries there and fixes the rest
-    (the certificate's `joint`, `Core/Slices.lean`)."""
-    from .primitives import of
-    from .primitives.base import linked_slots
-    prim = of(op)
-    if not prim.flip_sum or op.param is not None or len(op.inputs) < 2:
-        return ()
-    try:
-        links = linked_slots(op, prim.axis_links(op))
-    except UnlinkedAxes:
-        return ()
-    out = []
-    for k in range(len(op.output.dims)):
-        srcs = []
-        for slot in range(len(op.inputs)):
-            axes = [s[2] for s in links.get(("out", k), ()) if s[0] == "in" and s[1] == slot
-                    and _carries(op, prim, slot, s[2])]
-            if not axes:
-                break
-            srcs.append((slot, axes[0]))
-        else:
-            out.append((k, tuple(srcs)))
-    return tuple(out)
-
-
 def _uncorrelated(op: Op, prim, sliced: dict, sliced_in: dict) -> frozenset[int]:
     """The output's uncorrelated axes (module docstring) from its slice facts and its one input's (``sliced_in``)."""
     if "flip_zero_cross_moment" not in SLICE_FLIP_ZERO_CROSS_MOMENT.facts:
@@ -312,14 +285,14 @@ def _uncorrelated(op: Op, prim, sliced: dict, sliced_in: dict) -> frozenset[int]
     return frozenset(axes)
 
 
-def odd_in(xs: list[Mapping | None], w: Mapping | None, odd) -> Parity:
-    """The parity of a function odd in each slot of ``odd`` alone (input indices, `PARAM`), the rest fixed, and generic
-    in the others; None: an exactly zero slot (skipped)."""
+def odd_in(xs: list[Mapping | None], w: Mapping | None, odd, even) -> Parity:
+    """The parity of a function odd in each slot of ``odd`` alone (input indices, `PARAM`), even in each of
+    ``even``, generic elsewhere; None: an exactly zero slot (skipped)."""
     from .primitives.base import PARAM
     out = Parity()
     for slot, p in [*enumerate(xs), (PARAM, w)]:
         if p is not None:
-            out = par_mul(out, p if slot in odd else par_generic(p))
+            out = par_mul(out, p if slot in odd else par_mul(p, p) if slot in even else par_generic(p))
     return out
 
 
@@ -338,10 +311,12 @@ def stated(op: Op, facts: Facts, assumptions=None) -> tuple:
     """``op``'s stated readings (`Primitive.stated`, and given ``assumptions`` its trained parameter's own gradient
     reading's, `provenance.own_reading`) without those its certificates discharge at this use."""
     from .primitives import of
+    from .assumptions import NONZERO_NORM_ROWS
     found = discharged(op, facts)
     trained = assumptions is not None and op.param is not None and op.param.trainable
     own = provenance.own_reading(op, assumptions)[1] if trained else ()
-    return tuple(s for s in dict.fromkeys(of(op).stated(op, assumptions) + own) if s not in found)
+    return tuple(s for s in dict.fromkeys(of(op).stated(op, assumptions) + own) if s not in found
+                 and not (s is NONZERO_NORM_ROWS and facts.moments.get(op.output.name) == s.name))
 
 
 def discharged(op: Op, facts: Facts) -> set:
@@ -360,15 +335,29 @@ def decided(op: Op, facts: Facts, assumptions=None) -> tuple:
                  for s, holds in of(op).certificates(op).items() if s in stated and holds(facts, op))
 
 
-def independent_of_weight(facts: Facts, op: Op) -> bool:
+def independent_of_weight(facts: Facts, op: Op, *, activation: Tensor | None = None) -> bool:
     """A use's weight is a random draw its input is independent of at init: W x is exactly the CLT product there."""
-    return op.param.name in facts.draws and facts.independent(op.inputs[0], op.param.name)
+    if activation is None:
+        activation, = op.inputs
+    return op.param.name in facts.draws and facts.independent(activation, op.param.name)
 
 
-def independent_where_read(facts: Facts, op: Op) -> Passed:
+def independent_where_read(facts: Facts, op: Op, *, activation: Tensor | None = None) -> Passed:
     """`independent_of_weight`, its input not grown (`Facts.grown`): a grown input is built through the weight's
     transpose where the rules read it."""
-    return op.inputs[0].name not in facts.grown and independent_of_weight(facts, op)
+    if activation is None:
+        if len(op.inputs) != 1:
+            return False
+        activation, = op.inputs
+    from .defn import evidence
+    atoms = facts.atoms[activation.name]
+    if atoms is None:
+        return False
+    # The same intern table must name the draw and every occurrence in the support.
+    names = {op.param.name: 0}
+    draws = evidence.sequence(names.setdefault(x, len(names)) for x in facts.draws)
+    support = evidence.sequence(names.setdefault(x, len(names)) for x in atoms)
+    return evidence.proves("fresh", 0, draws, support, int(activation.name in facts.grown))
 
 
 def uncorrelated_inputs(facts: Facts, op: Op, live: Sequence[int]) -> Passed:
@@ -451,20 +440,37 @@ def selects_once(facts: Facts, op: Op) -> Passed:
 EVERY, SOME = "every row", "a share of rows"
 
 
+def symbol(level):
+    return {None: "_", EVERY: "1", SOME: "+"}[level]
+
+
+def level(reply):
+    return {"_": None, "1": EVERY, "+": SOME}[reply]
+
+
+def _events(conditional, levels):
+    """Compose the event guarantees by the chain rule or by a union bound on failures."""
+    from .defn.init import ask
+    from .defn.scalar import _list
+    if not core.available():
+        return None
+    return level(ask(f"events {int(conditional)} {_list(map(symbol, levels))}"))
+
+
 def weakest(*levels: str | None) -> str | None:
-    """The level of events each given the ones before it (None: one has none)."""
-    return None if None in levels else SOME if SOME in levels else EVERY
+    """Each event is conditional on the previous ones."""
+    return _events(True, levels)
 
 
 def jointly(*levels: str | None) -> str | None:
-    """The level of events holding together with no order between them: two of positive probability may be disjoint."""
-    return None if list(levels).count(SOME) > 1 else weakest(*levels)
+    """Only marginal probabilities are available."""
+    return _events(False, levels)
 
 
 class Rows:
     """Row floors at init in ``d``. A row of a tensor is its entries over trailing dims ``over``, M its second moment.
     `of` is EVERY where each row has M >= c E M with probability -> 1 as ``over`` grows, SOME where with a probability
-    bounded below at every size, None where neither is derived: one rule per producer (`InitRows`), none
+    bounded below at every size, None where neither is derived: from the producer's `init_rows`, none
     for a graph input or an exactly zero tensor. Relative to E M, never to an epsilon."""
 
     def __init__(self, d):
@@ -477,13 +483,14 @@ class Rows:
 
     def of(self, t: Tensor, over: tuple) -> str | None:
         from .primitives import of
-        from .primitives.base import InitRows
+        if not core.available():
+            return None
         key = (t.name, tuple(over))
         if key not in self._found:
             rows = bool(over) and t.producer is not None and not self.zeros[t.name] and t.dims[-len(over):] == key[1]
-            rule = of(t.producer) if rows else None     # an op without a row rule (`InitRows`): none derived
+            rule = of(t.producer) if rows else None
             with provenance.scoped(self.init):
-                self._found[key] = rule.init_rows(t.producer, key[1], self) if isinstance(rule, InitRows) else None
+                self._found[key] = rule.init_rows(t.producer, key[1], self) if rule is not None else None
         return self._found[key]
 
     def kept(self, t: Tensor, over: tuple, level: str | None, steps: list[Tensor]) -> str | None:
@@ -502,13 +509,11 @@ class Rows:
     def fresh(self, b: Tensor, others: list[Tensor], over: tuple) -> str | None:
         """Whether ``b`` is a fresh write beside ``others``: a certified flip W the others are independent of negates
         its entries one index at a time along a dim of ``over`` (through producers keeping each row's direction,
-        `RowMultiple`). The signs along that dim are then independent and symmetric given the others, so E
+        `Primitive.row_multiple`). The signs along that dim are then independent and symmetric given the others, so E
         cos^2(x, b) <= 1 / the dim's size and P(x . b >= 0) >= 1/2: EVERY (the dim grows), SOME (a fixed one)."""
         from .primitives import of
-        from .primitives.base import RowMultiple
         with provenance.scoped(self.init):
-            while b.producer is not None and isinstance(rule := of(b.producer), RowMultiple) and rule.row_multiple(
-                    b.producer, over):
+            while b.producer is not None and of(b.producer).row_multiple(b.producer, over):
                 b = b.producer.inputs[0]
             found = {EVERY if provenance.count_grows(b.dims[k].size) else SOME
                      for k in range(len(b.dims) - len(over), len(b.dims))

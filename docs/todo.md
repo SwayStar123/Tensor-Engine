@@ -53,16 +53,32 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     integer fixed buffers to the dtype too; `check_constants`' FLOOR-relative tolerance cannot see a tiny nonzero
     where an exact zero is certified. float32 recurrences overflowing at draw scale 1e3 (delta_rule) are outside the
     real-arithmetic claim.
-  - `first_step` from the adjoint (`defn/linear_step.py`, increments 1-3: stream, stream_map, stop_gradient, zero,
-    scale, add, residual, mul). Next: lerp (its weight is a trained parameter, not a constant:
-    `step_constants.combination` needs a weighted-sum law over the parameter's init draw), gain/offset (a parameter
-    factor), dropout (mask law),
-    act (slope), bias/linear/norm (Param adjoints: `GradientLaw`). expand/reshape need, starting with the bijective
-    regroup: (1) a Move reading of the term as an entry map (position and feature parts, by multiplicity); (2) one
-    gather rule that expand's covariance sum and reshape's profile scatter instantiate; (3) multiplicity-based
-    coherent/bounded and projected-radial laws in place of `sources`/dims reads; (4) position `Uses` restriction on
-    the term's lead labels. mul with a broadcast operand (a singleton batch/position axis `pointwise.inputs` wraps in a
-    `Move`) now refuses: it needs the Move reading (1); the hand rule read the broadcast factor's uses as if unrepeated.
+  - Row witness gap: sink_softmax's shift maxes the row with a sink (max(rowmax, sink)), so its masked-entry zeros
+    are no longer certified; a witness for a max with an extra operand would restore them.
+  - Bias/gain first step, restore: a sliced zero-init bias (`param_slice`) now refuses; a bias or gain under a
+    positioned lead axis (a layout's extra leading dim) refuses, where the hand gain read 0.77 against a measured 2.10
+    (30 seeds): count the lead copies in `sc.uses` / `constant_uses` and `parameter_gradient`'s K together, then lift
+    the refusal. Tests to add: a tied bias read in parallel branches merged by an op that does not refuse correlated
+    operands; a graph-level sequential tied bias (`param_name=`) for the reread plant, which only edits `facts.atoms`.
+  - Offset first step of a fixed table (`Buf`, labelled `Const`) refuses: read its mean, mean square and profile along
+    positions from the leaf (the zero-or-constant bias is the scalar case).
+  - `first_step` from the adjoint (`defn/linear_step.py`, structural over the term; `parameter_gradient` still reads
+    `op.attrs["parameter_map"]`: carry its derivative as `Param.differential` from the builders, and let `reads`, `laws`,
+    `constants`, `program` and `_constant` accept it): stream, stream_map, stop_gradient, zero,
+    scale, add, residual, mul, act, bias, gain, offset, dropout). Not derived yet: `x + x`, `Stop(f) y + x`, a known-init
+    `x + 2w`, `Fold` outside `_combination`, `2x + 2w`, `x + 2w`, `x - w` (a scaled or negated drawn bias: refused as a "gain", derivable with std |c| sigma), `scale_rule` / `_through` populations; plant `_scaled_parameter` accepts the superclass `FirstStepRefused`. Next: lerp (its weight is a trained parameter, not a constant:
+    `step_constants.combination` needs a weighted-sum law over the parameter's init draw), linear/norm (Param adjoints: `GradientLaw`, `parameter_gradient` for the vector parameters).
+    `step_constants.pointwise_rule` reads its input centred and refuses a derived nonzero mean; the means-aware
+    series (refereed P491: coefficients of f(mu + sigma z) per Hermite degree, a certified tail) would change
+    `act_rms/abs/kurtosis`, the derivative's three, both correlation maps, the output mean (nonzero for an odd f),
+    the zero pieces' mass and the input-correlation conversion from the raw correlation to the fluctuations'. A mean
+    not derived (`Along().mean` None, `along` None) is still read zero, with no `Stated`: state it or derive it (a
+    relu output's abs/rms shows its mean). expand/reshape need, starting with the bijective regroup: (1) a Move
+    reading of the term as an entry map (position and feature parts, by multiplicity); (2) one gather rule that
+    expand's covariance sum and reshape's profile scatter instantiate; (3) multiplicity-based coherent/bounded and
+    projected-radial laws in place of `sources`/dims reads; (4) position `Uses` restriction on the term's lead
+    labels. mul with a broadcast operand (a singleton batch/position axis `pointwise.inputs` wraps in a `Move`) now
+    refuses: it needs the Move reading (1); the hand rule read the broadcast factor's uses as if unrepeated.
   - `concat` (two unplaced position labels) and `linear` (grouped conv) keep their hand `constants`: their terms are
     refused.
   - **Term value semantics (lead sms0kc; groups 1-2 landed, build against this).** `Core/TermEval.lean`: `Valued` = `Term` + per-node `Val` (leaf source
@@ -224,21 +240,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   over the ops), `passes` (`Scalar.atInit`'s copy pass; without a term, the `Gen.forwardRules` pass, trusted on the
   emitted `kind`) and `sends` / `live` (`decideLives`: the jet's tangent slots, `Scalar.liveSlots`, reached from the
   loss), `sums` (`Scalar.summedSlots` over the prog's labelling trailer; a term-less op is `[[]]`) and `odd`
-  (`Scalar.oddSlots`, a parity table over the prog; a term-less op is `[]`), and `carry` (`Valued.carries`, from the
-  valued term `vt`: slice parities proved against `Core/TermEval`; a term-less op is `[]`). For `zero`, `passes`,
-  `sends` and `live`, an op without a term keeps the sent field. Each decided field's Python decider and emitted field
-  go in the same change. Next on the same wire: `addends` (still reads `adds_param`, which keeps bias and score_bias on
-  the hook allowlist).
-  Open on `carry`: `SliceParity.along` accepts a half roll of any extent (an odd extent's orbits are not pairs;
-  only rope emits one and it refuses odd sizes): require an even extent. `Proofs/Core/Slices.lean`'s trust list should
-  say a `blocks` class is an orbit of the op's half roll and a regroup class a digit preimage (`Flip.pairs`/`radix`).
-  Also: unknown on folds and loops (stream, stream_map, depth_stack, delta_rule), affine moves along the
+  (`Scalar.oddSlots`, a parity table over the prog; a term-less op is `[]`), and `carry` / `joint`
+  (`Valued.carries`, from the valued term `vt`: slice parities proved against `Core/TermEval`; a term-less op is
+  `[]`). For `zero`, `passes`, `sends` and `live`, an op without a term keeps the sent field. Each decided field's
+  Python decider and emitted field go in the same change. Next on the same wire: `addends` (still reads `adds_param`,
+  which keeps bias and score_bias on the hook allowlist).
+  Open on `carry`: unknown on folds and loops (stream, stream_map, depth_stack, delta_rule), affine moves along the
   label (grouped conv) and a split reusing its input's label. Trust: `TermEval`'s step is the op's at `nodeOk` nodes,
   but the torch differential (`tests/test_lean_differential_term.py`) covers whole `evaluable` terms only; extend it
-  to the `nodeOk` nodes of the terms `carries` reads (rope's `pow` frequencies are outside it). `joint` stays Python
-  (`measurable.joint_carries`); `measurable._carries` / `_sliced` / `joint_carries` (`Primitive.local_along`,
-  `sign_equivariant`) are a Python twin still feeding `Facts.sliced` / `uncorrelated`: retire onto the core's slice
-  parity. `odd` is the whole-slot case of the slice parity (flip every coordinate); fold `Scalar.oddSlots` into it.
+  to the `nodeOk` nodes of the terms `carries` reads (rope's `pow` frequencies are outside it). A half roll's extent
+  is trusted even (symbolic on the wire; `Rope.validate_shape` refuses odd sizes): put the size on the wire to check
+  it. `Facts.sliced`/`uncorrelated` still decide carriage in Python (`_carries`/`_sliced`: local_along,
+  sign_equivariant, odd_slots, flip_sum); retire after a core decision of the alike level (IID/EXCHANGEABLE).
+  `odd` is the whole-slot case of the slice parity (flip every coordinate); fold `Scalar.oddSlots` into it.
   Open on `odd`: unknown on a fold whose step and stream parities differ (needs count >= 1 on the wire: stream_map
   post_norm), on loops (delta_rule), aliases and the `?` node (pool overlapped). A semantic lemma needs a denotation of
   `Scalar.Program` over ℝ to instance `Interval.parity_sound`'s `Ops.Sound` argument on (none exists; `Core/TermEval`
@@ -462,6 +476,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       `gateFresh_refuses` does not pin which conjunct refuses (pair it with a near-identical accepted program).
       `unshared_refuses` and `kinkFree_refuses` do not state that the other conjuncts hold.
     - The witness test hard-codes the conjunct names; derive them from the core if the list grows.
+    - Gradient route: `gradNode` reads a `limitOps .gradient`-marked op's output gradient as attained under
+      `limitPremise` where its row tie holds (`Prog.gradTie`; `gradNode_route_sound`, at x*); an RBI knock costs
+      mlp2_relu no row (sgd, adam). Open: the Θ_p lift (`bwdRefusal`) for LPs with backward-row variables (Adam, ngpt);
+      `limitPremise` (whole-model, `Stated.whole`) is stated only where a square layer's hook states it
+      (`provenance.limit_square`).
     - Backward lift across the feasible set (O34): pieces 1, 2, 3a (`NetsorGain`: exact gain on `bwdHom` chains,
       `out_cv`, `bwdLimitOps_lift_bounded`) and 3b (`ub` lines: a form's bound over the whole feasible set, verdict
       `ubVerdict`, `certified_ub`; `certificate._upper_bounds` emits the loss input's chain of draws) landed, and the
@@ -474,13 +493,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       sizes: `results/pro_prompts/o34_ties.md`):
       - Point-to-network tie: proved (`compile_sound` at `y`, `gaugeGain_bwdClass`; `Proofs/Core/NetsorTie.lean`).
       - Row tie: proved (`row_tie`, `row_tie_gain`, `row_tie_marked`; `Proofs/Core/NetsorRowTie.lean`), under `Reads`
-        on the ops downstream of the row's tensor and `Prog.tie` (false on residual adds, whose rows sum). `Prog.tie`
-        is a Bool in `Proofs/` that nothing runs: decide it in the core before `row_tie_marked` backs RBI relabelling.
-        No Lean witness of `compile c = .ok p ∧ Reads c t`: no core-`Cert` fixture exists, and kernel evaluation of
-        `compile` and `fieldsOf` needs `native_decide`. `readsAt` fails on a linear op without a factor and on
-        multi-input readers (a loss's labels): check which grid graphs meet `Reads`.
+        on the ops downstream of the row's tensor and `Prog.tie` (false on residual adds, whose rows sum). Both are
+        decided in the core (`Core/NetsorRowTie.lean`, `readsFrom_sound`) and read by the gradient route
+        (`Prog.gradTie`); `row_tie_marked` reads them once RBI relabelling switches on. `readsAt` fails on a linear op
+        without a factor and on multi-input readers (a loss's labels): check which grid graphs meet `Reads`.
         `NetsorRowTie` still keys on kind strings (`readsAt`, `Tie.kind`, the `ruleGrad_*` lemmas): derive them from the
-        term.
+        term. `tieAt`'s `layer` trusts a square layer's `pout`: require size 1 and state the full-exponent tie;
+        derive `wholePremises` (Lean) from `Stated.whole` (Python).
       - Lift parked, marking off (`bwdRefusal`); what it needs: `results/pro_prompts/o34_ties.md`, "Parked".
       - Then, with the switch: the bound-independence refusal (a route whose bound's dual reads a marked op's backward
         edge) and the credit-kind claim (a master-theorem lift claim replacing `linear_backward_random` in lifted
@@ -507,9 +526,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       drawn readout bias 19, compiles 21. Unrolling blocks or a norm rule alone compiles none: every such graph also
       has residual add, attention or mul. A norm needs scalars in `Prog` (P485 Theorem 3′; F1–F3 open). Counter:
       `tools/derivation_certificate.py <graph> --optimizer <o> --knock <premise>` (repeatable). Master 11b66ef6b4,
-      sgd + adam, 24 of 25 graphs (hdit > 5 min): 710 rows lost (sgd 311, adam 399), 578 ≥; mlp2_relu sgd: rows 21
-      (W_h1), 31, 32 (b_h1), 64 (non_lazy W_in); muon / hyperp / ngpt not re-run. Replace the inline re-digests in
-      `tests/test_derivation_certificate.py` with `certificate.rebound`.
+      sgd + adam, 24 of 25 graphs (hdit > 5 min): 710 rows lost (sgd 311, adam 399), 578 ≥; with the gradient
+      route in `gradNode` behind its row tie: 701 (sgd 307, adam 394; mlp2_relu none); muon / hyperp / ngpt not re-run. Replace the
+      inline re-digests in `tests/test_derivation_certificate.py` with `certificate.rebound`.
     - Moments and scalar maps in `Prog` (landed): `Expr.lit/mom/map`,
       `ScalarMap.rsqrt ε` (ε > 0: x ↦ 1/√(max x 0 + ε)), moment instructions (`Instr.mom`, a `.mom` tape stage),
       `Term.lit/smap` with their regularity, `Prog.plain` (a program with a moment is outside the limit class: "a
@@ -835,11 +854,38 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (a strided conv reads top, its locality undetermined); a `Rec` along a label spanning several axes reads `pfx`
     as identity (none today: delta_rule's runs along one); the soundness oracle probes no `key_consumed`, `passes`
     or `axis_links` and skips `tests/defn_corpus.py`, the unproved term rules' only execution check.
+    Family A's leftovers: `ScalarMap` and `ScalarSeries` prove factor decomposition and exact series on the
+    projected DAG. The Python encoding and registered activation Taylor data remain boundary assumptions.
+    Without the core `rescaling.placements` drops every site and returns a clean `Placed(())`: return an undecided
+    `NoPlacement` so lint says "unchecked". Dropout with `per="example"` and `attention_layout` passes the draw check
+    but its rank-4 kernel draws per coordinate: refuse the pair at binding or make the kernel follow the law.
+    Family F's leftovers: `roles` (`_skip_branch`, `map_refusal`, `stream_maps`, `stream_tensors`) and `solve`
+    (`_trained_stream_reads`, `_grown_starts`) still read input 0 as the stream: use `Op.stream_input` and the bound
+    write ports, and test reordered ports end to end. `fold.premise_scale_inputs` expands affine lineage (distinct
+    powers can grow exponentially) only to decide a request: a linear may-copy pass suffices. `fold.depth_share` picks
+    the hyper/residual reading by deferral and takes the last requirement as the depth bound: attach the claim and
+    bound selector to the transfer.
+    Family H's leftovers: `eps=np.float32(...)` or `iters=True` pass the builder and crash at derive (canonicalise or
+    refuse at construction); `Primitive` calls `alternating.read` in eight hooks; restore the `fixed_sums` and
+    fixed-size declared-decay assertions dropped from `test_copies.py` / `test_streammix.py`; duplicate
+    `#print axioms` lines in `Proofs/Core/Member.lean` and `Alternating.lean`.
+    Family P's leftovers: `Core.Premises` decides the final combination, but its inputs (occurrence collection in
+    `_uses`/`_adjoint`, `uncorrelated_along`, `sliced_along`, channel-law supports, upstream sources, value bounds) are
+    still Python facts; `contract_premises.certificates` passes the ordinal among FEATURE labels where a tensor axis is
+    expected; `scan.independent_inputs` now states `INDEPENDENT_INPUTS` for q, k, v built from one shared input (master
+    accepted distinct growing-fan-in maps: restore with a core-checked independent-draw witness); `spread_decided`
+    accepts any `value_bounds` (needs negative controls); `selection` still compares terms to route attrs; the
+    per-weight peeling in `premises.py` is quadratic.
+
     Family M's leftovers (parameter uses from the term): `param.support`'s `entry` query only checks label coverage,
     the Python attribute allow-list keyed by the term's root op carries the rest (declare encoded attributes on the
     Defn, send the adjoint's shape to the core); depth-read's mixture counts and `positions_law` still walk the depth
     stack (`defn/bases.py`): derive them from the mixture label; the DELTA rule reads stored fans, provenance executed
     ones; a window over one-hot ids keeps gain 1 though its executed fan is the kernel.
+    Family I's leftovers: generic code still reads kind attributes (`Projection.whole`: support, support_over, batched,
+    execution_transpose, embedding, parameter_map; `instruction`: embedding; `queries.carries`: norm's `over`): derive
+    them from the term or layout; `default_start`'s check against `Primitive.initial` is circular for gain, norm and
+    residual (both come from the kind).
     Family K leftovers: no `hidden_sound` relates `Hidden` (`Core/ScalarKeys.lean`) to the program semantics (`.scaled
     g`: source·c with `g.Valid c`; `.shifted`: source + c; `.sum`; `.reduced` over the physical key axis; feature motion
     keeps entries), nor does `CorrectKeys` state the action; `addition_sound` covers 2 parts, the API n.
@@ -1469,6 +1515,25 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **`gathers` licenses an unchanged layout.** `defn/layout.layout_map` reads `PositionMap.gathers` as "same layout",
+  false for a feature unbind or a position pick (the removed axis stays; latent: `lipschitz.layout_of` refuses a changed
+  dim count). `index_maps._gathers` inspects only the top `Move`, sound only because Reshape alone emits "regroup"; let
+  Reshape state the fact.
+- **Pooled-values attention RMS ~15% low.** Values `concat(v, pool(v, ...))` (correlated across keys) predict
+  `attended` ~15% below the measured RMS (i.i.d. or fixed input);
+  `test_predicted_rms_runs_through_the_new_primitives` gates only `kv_pooled`. Derive the rule or list a known miss. Also: the K=V refusal names zero-init `W_z` as shared (only
+  `W_kv` couples at init), and `GIVEN_INPUT`'s text says both sides read the input only through its norm (one suffices).
+- **Add's exponent needs only no cancellation.** Two lookups of one weight state `ORTHOGONAL_ADDENDS` (false where
+  tokens coincide), though the exponent needs only E[XY] ≥ 0, structural for shared input-independent rows. Discharge
+  the exponent reading by that fact; keep the premise where the √2 constant is consumed.
+- **Pairwise labels with a split batch.** `term.leading` / `term.pair` in pairwise mode hard-code `(B, query, key)`,
+  wrong for a layout with several batch axes (unreachable today: `frontend._check_batch_unsplit` refuses one).
+- **Positions-concat placements, unplaced parts.** `_joined_axis` refuses parts placed differently but skips a part
+  with no placement (unreachable today: every grid op output is placed); refuse a mix of placed and unplaced parts. Its
+  signature reads a packed feature axis as `dim=None`, so two packings of the same factors compare alike.
+- **Graph inputs as normed lineage sources.** codex-N's projection lineage (`defn.stochastic._project`) adds a
+  dense graph input's norm to every nonzero projection reading it; master routed graph inputs to INDEPENDENT_DATA.
+  Only the zero-projection case was fixed (2026-12-19); decide whether two nonzero maps of one input may meet.
 - **Non-lazy premises past a width-growing horizon are stated without it.** readout_stack's lr / init / eps / decay
   rest on non-lazy tensors whose change `Orders.first` never reaches at a fixed step (findings_log 2026-12-16); state
   the horizon (steps growing with the width) as a premise of the coefficients that read them, or refute the premise in
@@ -1938,6 +2003,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 ## Verification (Lean)
 
 Detail: `formalization.md` "Open work by todo item", one heading per number.
+- **Sorry scan blind to cached modules.** `test_lake_build_everything` reads `sorry` from lake's replayed warnings; a
+  module the artifact cache delivered replays none. Scan with `#print axioms` over every declaration instead.
 - **Cut labels.** Prove every `sel` on a path from an arc's operands has its label in `besides` (`Core/Term.lean`;
   `wholeDims` / `cutKept` rely on it, unproved).
 - **Zero moving leaf.** `ScalarJet.propagate` makes a zero-sign leaf nil whatever its `fixed`; gate it on `fixed` (latent:

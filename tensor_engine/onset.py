@@ -136,7 +136,7 @@ def _stream_ops(graph: Graph) -> dict[str, list[Op]]:
     """The ops updating each stream (by the stream-start tensor's name)."""
     out: dict[str, list[Op]] = {}
     for op in graph.ops:
-        if of(op).stream_role == "update":
+        if op.stream_role == "update":
             out.setdefault(Graph.stream_of(op.output).name, []).append(op)
     return out
 
@@ -151,7 +151,7 @@ def forward_sweep(graph: Graph, rule, start: Callable[[str], bool], combine) -> 
     for _ in range(len(graph.ops) + 2):
         for op in graph.ops:
             value = rule(op, flags)
-            if of(op).stream_role == "start" and previous:
+            if op.stream_role == "start" and previous:
                 stream_ops = residuals.get(op.output.name, ())
                 value = combine(value, previous, op, stream_ops)
             flags[op.output.name] = value
@@ -1373,12 +1373,17 @@ def _moved_by(graph, params: set[str]) -> set[str]:
 
 
 def _singular_kinks(graph) -> list[str]:
-    """The inputs of kinked ops (`Primitive.scalar_function`) that are not an affine function of one Gaussian tensor
-    (`scalar_maps.scalar_map_of`): their density at the kink is not shown bounded (`INIT_KINK_DENSITY`)."""
+    """Scalar breakpoints whose input density is not shown bounded (`INIT_KINK_DENSITY`).
+    Selection margins and norm floors are not scalar breakpoints. Without the core we cannot exclude either."""
     from .scalar_maps import scalar_map_of      # cycle: scalar_maps reads provenance, which reads solve
     prov = provenance.init_provenance(graph)
-    return list(dict.fromkeys(op.inputs[0].name for op in graph.ops if of(op).scalar_function(op)
-                              and scalar_map_of(graph, op, prov, lambda t: False) is None))
+
+    def scalar_kink(op):
+        p = of(op)
+        return p.kinked(op) and (not core.available() or p.scalar_function(op) is not None)
+
+    return list(dict.fromkeys(t.name for op in graph.ops if scalar_kink(op)
+                              and scalar_map_of(graph, op, prov, lambda t: False) is None for t in op.inputs))
 
 
 def _falls_reads(derivation, t: str, boxed: set[bool], x0: Scale | None, change: Scale | None,
