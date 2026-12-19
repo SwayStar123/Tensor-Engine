@@ -1258,9 +1258,9 @@ def test_the_spread_premises_are_exported_on_the_rules_reading_the_softmax_rows(
     """The weight bound (`SPREAD_MEMBERS`, on every row of the softmax) is in `Rule.assumes` of every rule reading
     them, the router readout W_out's included (its gradient reads the weights' forward); the derivative premise, charged
     over several members, in those reading its change or backward rows: W_logits's, the embedding's, and W_out's (its
-    training-scale gradient reads the weights' change). Over one member the weights are 1 and the rows flat (the core's
-    singleton cut, `rows.flat_at`): what is upstream gets no gradient in any arithmetic, its rule unstepped on no
-    premise, and W_out reads the weight bound alone."""
+    training-scale gradient reads the weights' change). Over one member the rows are flat (the core's singleton cut,
+    `rows.flat_at`; exactly zero as torch executes it too): what is upstream is unstepped on no premise, and W_out
+    reads the weight bound alone."""
     g = Graph()
     n = g.dim("members", **members)
     x = g.norm(g.linear(g.input("tokens", g.dim("vocab")), g.dim("source", width=1), "embed"), "ln")
@@ -1269,7 +1269,8 @@ def test_the_spread_premises_are_exported_on_the_rules_reading_the_softmax_rows(
     for name in ("W_logits", "embed"):
         assert (positivity.SPREAD_MEMBERS in found[name].assumes) is spread, name
         assert (positivity.SPREAD_MEMBERS_DERIVATIVE in found[name].assumes) is spread, name
-        assert (found[name].status is Status.UNSTEPPED and not found[name].assumes) is not spread, name
+        assert (found[name].status is Status.UNSTEPPED) is not spread, name
+        assert (not found[name].assumes) is not spread, name
     assert positivity.SPREAD_MEMBERS in found["W_out"].assumes
     assert (positivity.SPREAD_MEMBERS_DERIVATIVE in found["W_out"].assumes) is spread
 
