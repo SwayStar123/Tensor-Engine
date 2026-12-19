@@ -364,7 +364,9 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
 
         def capture(values, flags, output, cotangent, ports, weight):
             grads = adjoints(output, values.values(), cotangent)
-            snapshot = {name: (flags[name], value.detach().clone(), grad)
+            boundary = {tensor.name for tensor in y.producer.inputs}
+            normalized = output.detach().clone() if probe.mass_axes == (-1,) else None
+            snapshot = {name: (flags[name], value.detach().clone(), grad, normalized if name in boundary else None)
                         for (name, value), grad in zip(values.items(), grads, strict=True)}
             intermediates.append(snapshot)
             if not check_source or not snapshot:
@@ -377,14 +379,13 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
                      if node is not definition.out and not isinstance(node, (t.Input, t.Param))]
             logits = [interp.value(node.args[0]).tensor for node in nodes
                       if isinstance(node, t.Co) and node.fn == "exp"] if probe.mass_axes else []
-            boundary = {tensor.name for tensor in y.producer.inputs}
             # Shared cuts can use a fused kernel with slightly different rounding.
             # Resolve equal-value buckets by exact adjoints; never reuse a witness.
             expected = {}
             for v, grad in zip(parts, adjoints(root, parts, cotangent)):
                 value, active, pull = witness(v, grad)
                 expected.setdefault((value, active), {}).setdefault(pull, []).append(grad[1])
-            for name, (_, v, grad) in snapshot.items():
+            for name, (_, v, grad, _) in snapshot.items():
                 value, active, pull = witness(v, grad)
                 bucket = expected.get((value, active))
                 if not bucket and name in boundary and len(logits) == 1 and probe.mass_axes == (-1,):
@@ -423,6 +424,7 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
                 target = interpret(definition, None, ports, weight, ctx)
             else:
                 target = formula(*ports) if weight is None else formula(*ports, weight)
+            local_reference = target
             if probe.layout == "scores":
                 target = target.softmax(-1) @ linear(h, "v")
             if probe.layout == "split":
@@ -431,6 +433,14 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
             (actual,), recorded = model(None, inputs={"x": data}, record=True, retain_grad=True)
             flags = {key: record[0] for key, record in intermediates[-1].items()}
             local = recorded[y.name][0]
+            torch.testing.assert_close(local, local_reference, msg="wrong projected probe output")
+            if probe.mass_axes:
+                check_mass(local, probe.mass_axes)
+            # Check the probe boundary itself: downstream operations could compensate.
+            left = adjoints(local, [data, *original.values()], seed)
+            right = adjoints(local_reference, [data, *snapshot.values()], seed)
+            for a, b in zip(left, right, strict=True):
+                torch.testing.assert_close(a, b)
             capture({key: recorded[key][0] for key in flags}, flags, local, seed, ports, weight)
             torch.testing.assert_close(actual, expected)
             upstream = torch.randn(expected.shape, generator=rng, dtype=expected.dtype)
@@ -617,11 +627,20 @@ def certificate(result, request=None):
     else:
         assert not verify(c)
     point = dict(zip(c.names, c.point, strict=True))
+    primal = dict(enumerate(c.point))
+    gradients = {f"grad[{name}]": p.grad.at(c.weights) for name, p in result.params.items()}
+    assert c.samples == gradients and c.sample_inputs.keys() == gradients.keys()
+    assert all(data == primal for data in c.sample_inputs.values())
+    assert result.outside_domain is None
+    public = result.rules_along(c.weights)
+    assert isinstance(public, dict)
     for name, row in result.params.items():
         for key in ("sigma", "mu"):
             scale = getattr(row, key)
+            label = f"{key}[{name}]"
+            assert public[label] == (None if scale is None else scale.at(c.weights))
             if scale is not None:
-                assert point[f"{key}[{name}]"] == scale.at(c.weights)
+                assert point[label] == public[label]
 
 
 def derive_checked(graph):
@@ -948,7 +967,14 @@ def value_key(value):
 
 def site_key(sites, key):
     """Only align like-for-like internals. External outputs and parameters are always compared."""
-    return tuple((group[key][0], value_key(group[key][1])) for group in sites)
+    def signature(site):
+        parameter, value, *extra = site
+        grad = None
+        if extra:
+            active, derivative = extra[0]
+            grad = active, None if derivative is None else value_key(derivative)
+        return parameter, value_key(value), grad
+    return tuple(signature(group[key]) for group in sites)
 
 
 def site_map(reference, candidate, declared=(), *, shift_axes=()):
@@ -966,7 +992,10 @@ def site_map(reference, candidate, declared=(), *, shift_axes=()):
             assert source in left and target in right and left[source][0] == right[target][0]
             x, y = left[source][1], right[target][1]
             assert x.shape == y.shape and x.dtype == y.dtype
-            if shift_axes and not left[source][0]:
+            if shift_axes == (-1,) and not left[source][0] and not torch.equal(x, y):
+                for record in (left[source], right[target]):
+                    assert len(record) == 4 and record[3] is not None, "missing normalization witness"
+                    torch.testing.assert_close(record[1].softmax(-1), record[3])
                 offset = x - y
                 torch.testing.assert_close(offset, offset.mean(shift_axes, keepdim=True).expand_as(offset))
             else:
@@ -982,7 +1011,7 @@ def site_map(reference, candidate, declared=(), *, shift_axes=()):
     for source in reference[0]:
         target = aliases.get(source, source)
         for left, right in zip(reference, candidate, strict=True):
-            for a, b in zip(left[source][2:], right[target][2:], strict=True):
+            for a, b in zip(left[source][2:3], right[target][2:3], strict=True):
                 torch.testing.assert_close(a, b)
     return aliases
 
@@ -1404,7 +1433,7 @@ def test_generality_plants():
     def clipped(x, fn, act=torch_ops.act):
         return act(x.clamp(-3, 3) if fn == "silu" else x, fn)
 
-    with patch.object(torch_ops, "act", clipped), pytest.raises(AssertionError, match="not close"):
+    with patch.object(torch_ops, "act", clipped), pytest.raises(AssertionError, match="projected probe output"):
         run("smooth_clip", NOVEL["smooth_clip"], False)
 
     def compensate(graph, definition, inputs, name, define=Graph.define):
@@ -1434,6 +1463,15 @@ def test_generality_plants():
 
     with patch.object(GraphModel, "execute", shared_compensation), pytest.raises(AssertionError, match="absent from source"):
         run("phase_gate", probe, False)
+
+    def shifted_forward(model, *args, forward=GraphModel.forward, **kwargs):
+        logits, records = forward(model, *args, **kwargs)
+        if model.shape.ratios["width"] == 2:
+            records["probe"][0] = records["probe"][0] + 1 / 32
+        return logits, records
+
+    with patch.object(GraphModel, "forward", shifted_forward), pytest.raises(AssertionError, match="projected probe"):
+        run("learned_temperature", NOVEL["learned_temperature"], False)
 
     def disconnect(model, *args, forward=GraphModel.forward, **kwargs):
         for key in list(model.params):
@@ -1740,7 +1778,7 @@ def test_reference_layouts():
         output = g.feature_softmax(y, y.dims[-1], "probe")
         derived = derive_for(finish(output), ADAM)
         rules = parameterize(derived, ADAM)
-        probe = replace(RESPELLINGS["abs_twice"], term=lambda x: t.softmax(t.co("abs", x), x.labels[-1]))
+        probe = replace(RESPELLINGS["abs_twice"], mass_axes=(-1,), term=lambda x: t.softmax(t.co("abs", x), x.labels[-1]))
         sites = [snapshot for ratio in (1, 2)
                  for snapshot in example(probe, inputs, ratio)[-1](derived, rules, start, output)]
         return coefficients(derived, rules), sites
@@ -1762,7 +1800,7 @@ def test_reference_layouts():
         x = sites["site_0"][1]
         z = x - x.amax(-1, keepdim=True)
         torch.testing.assert_close(x.softmax(-1), z.softmax(-1))
-        shifted.append({"shift": (False, z, sites["site_0"][2])})
+        shifted.append({"shift": (False, z, sites["site_0"][2], z.softmax(-1))})
     # The scale and the read by the final softmax still need a witness across a shift.
     with pytest.raises(AssertionError):
         site_map(left_sites, shifted)
@@ -1773,6 +1811,13 @@ def test_reference_layouts():
             site_map(left_sites, [{"shift": (False, wrong)}, shifted[1]], {"site_0": "shift"}, shift_axes=(-1,))
     aliases = site_map(left_sites, shifted, {"site_0": "shift"}, shift_axes=(-1,))
     assert aliases == {"site_0": "shift"}
+    # A shift before sigmoid is not a logit shift at the normalization boundary.
+    x = torch.tensor([[-2., 0., 1.]])
+    nonlinear = [{"a": (False, value, (True, x), value.sigmoid().softmax(-1))} for value in (x, x + 2)]
+    with pytest.raises(AssertionError):
+        site_map(nonlinear[:1], nonlinear[1:], {"a": "a"}, shift_axes=(-1,))
+    tied = {"a": (False, x, (True, x)), "b": (False, x, (True, x * 2))}
+    assert not site_map([tied], [dict(reversed(tied.items()))])
     for invalid in ({"site_0": "W_in"}, {"absent": "shift"}):
         with pytest.raises(AssertionError):
             site_map(left_sites, shifted, invalid)
@@ -1988,6 +2033,13 @@ def test_invalid_answers():
     violation = Violation("probe", "forward", "unstable", Mono.of(width=1))
     with pytest.raises(AssertionError):
         coefficients(replace(result, violations=(violation,)), rules)
+    cert, = result.certificates
+    for changes in (dict(samples={}), dict(sample_inputs={}), dict(samples={**cert.samples, "grad[W_in]": 99}),
+                    dict(sample_inputs={**cert.sample_inputs, "grad[W_in]": {0: Fraction(99)}})):
+        with pytest.raises(AssertionError):
+            certificate(replace(result, certificates=(replace(cert, **changes),)))
+    with patch.object(type(result), "rules_along", return_value=None), pytest.raises(AssertionError):
+        certificate(result)
     empty = Certificate("width", [], [], [], [], [], [], weights={"width": Fraction(1)})
     with pytest.raises(AssertionError):
         certificate(replace(result, certificates=(empty,)))
