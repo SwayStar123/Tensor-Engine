@@ -230,14 +230,19 @@ def _gathers(op: Op, m: IndexMap) -> bool:
         return all(x.kind == "part" for x in m.inputs)
     if m.inputs[0].kind != "regroup":
         return True
-    # Permuting intact axes moves whole slots. Splitting a position radix can pack several slots into a row.
+    # Permuting intact axes or selecting along a feature moves whole slots. Splitting a position radix can pack several
+    # slots into a row.
     defn = term_for(of(op), op)
     if defn is None:
         return True
     if op.inputs[0].physical_layout is None:
         return False
     out = defn.out
-    return isinstance(out, term.Move) and isinstance(out.ix, term.Radix) and not out.ix.axes and not out.ix.outs
+    if not isinstance(out, term.Move):
+        return False
+    ix = out.ix
+    return (isinstance(ix, term.Radix) and not ix.axes and not ix.outs
+            or isinstance(ix, term.Gat) and ix.axis.sort == term.FEATURE)
 
 
 def position_map(op: Op) -> PositionMap:

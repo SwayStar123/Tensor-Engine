@@ -689,7 +689,8 @@ def test_a_second_lookup_of_a_tied_weight_derives_the_rules_of_one(optimizer):
     """The share variable `M[ln:shared]` is built in some solves of a derive and not others, so the solves' variables
     differ: a solve's certificates are sampled only against its own variables. The rules and issues are those of one
     lookup (the norm's input is named `sum`, not `embed`); the premises of the sum's change row embed's change crosses
-    are carried, those the single lookup's own change replay does not already state gained."""
+    are carried, those the single lookup's own change replay does not already state gained; and the sum's forward row's
+    orthogonal addends: both addends read embed's rows, which coincide where the tokens do."""
     two = derive_for(_tied_head(_normed, extra=_second_lookup), optimizer)
     one = derive_for(_tied_head(_normed), optimizer)
     two_rules, one_rules = parameterize(two, optimizer), parameterize(one, optimizer)
@@ -698,7 +699,7 @@ def test_a_second_lookup_of_a_tied_weight_derives_the_rules_of_one(optimizer):
         assert replace(two_rules[name], assumes=()) == replace(one_rules[name], assumes=()), name
         assert set(one_rules[name].assumes) <= set(two_rules[name].assumes)
         two_names, one_names = ({s.name for s in r[name].assumes} for r in (two_rules, one_rules))
-        readings = sum_change_readings(two, "sum")
+        readings = sum_change_readings(two, "sum") | {r.name for r in two.row_regimes[("forward", "sum")]}
         assert readings <= two_names
         assert two_names - one_names == readings - one_names
     assert [i.replace("input sum", "input embed") for i in two.issues] == one.issues
