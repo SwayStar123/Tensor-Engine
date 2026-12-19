@@ -323,6 +323,10 @@ class ParameterMap:
     axes: tuple[int | None, ...] = field(default=(), repr=False)
     sign: int | None = None      # of every mapped value at every parameter value: +1 (>= 0), -1 (<= 0) (`_map_sign`)
 
+    def __deepcopy__(self, memo):
+        # immutable, and ``apply`` reads the trace (its fx nodes, whose export metadata holds fake tensors): shared
+        return self
+
 
 def _identity(value):
     return value
