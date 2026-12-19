@@ -24,8 +24,8 @@ from unittest.mock import Mock, patch
 import pytest
 import torch
 
-from tensor_engine import ADAM, DerivationError, Graph, Mono, core, derive_for, measurable, parameterize, uniqueness
-from tensor_engine.assumptions import Checked, Decision, Propagation, Stated, Verdict, entry_name
+from tensor_engine import ADAM, DerivationError, Graph, Mono, core, derive_for, measurable, parameterize, solve, uniqueness
+from tensor_engine.assumptions import Checked, Decision, Deduplicated, Propagation, Stated, Verdict, entry_name
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.claims.core import claims_computed
 from tensor_engine.calculus import update_descriptor
@@ -725,8 +725,15 @@ def derive_with_request(graph):
         result = derive_for(graph, ADAM)
         return result
 
+    def observed(rows, prune=solve._pruned):
+        before = canonical(rows)
+        trace = prune(rows)
+        assert before == canonical(trace.before), "pruning changed original requirements"
+        return trace
+
     result = None
-    calls = sc.capture(derive, returned_only=True)
+    with patch.object(solve, "_pruned", observed):
+        calls = sc.capture(derive, returned_only=True)
     check_pruning(result, calls)
     call, = calls
     request = copy.deepcopy(replace(call, desiderata=call.requested, fixed_point=None))
@@ -745,6 +752,8 @@ def coefficients(result, rules=None, rendered=None, request=None):
     assert result.reads is not None and result.exempt is not None
     assert not result.coupled_unmet and not result.desiderata_conflicts
     assert not result.unstepped and not result.unreached
+    assert not result.capture, "unexpected input capture for plain Adam"
+    assert result.deduplicated.keys() <= result.params.keys()
     assert not result.unsettled and not result.issues and not result.unsound and not result.violations
     assert result.outside_domain is None and not result.ray_limits
     assert result.factors == {}, "unexpected free factor"
@@ -766,6 +775,11 @@ def coefficients(result, rules=None, rendered=None, request=None):
         assert all(getattr(r, field) is None for field in ("corrector_status", "offset_certificate_status",
                                                            "biased_drift", "augmented_state", "memory_class",
                                                            "response_source"))
+        assert r.capture is None, "unexpected rendered input capture"
+        assert canonical(r.deduplicated) == canonical(result.deduplicated.get(name, ())), "changed discharge"
+        for child, parent, claim in r.deduplicated:
+            assert parent in r.assumes and child.name not in {s.name for s in r.assumes}
+            assert parent.deduplicates(child) and parent.entailment(child) == claim
         assert r.update == update_descriptor(ADAM, p.param, p.geometry), "wrong update descriptor"
         assert r.stock == "AdamW" and r.update_identity == ("adam", False) and r.exposure == Exposure()
         assert r.role is not None and r.role == roles[name] and set(r.role.gates) <= result.params.keys()
@@ -815,6 +829,11 @@ def coefficients(result, rules=None, rendered=None, request=None):
         premises[key] = set(decisions)
     premises.update({f"row/{quantity}/{key}": records(regimes)
                      for (quantity, key), regimes in result.row_regimes.items()})
+    premises["discharges"] = {GradientBound(k, "discharged", tuple(items))
+                              for k, items in result.deduplicated.items() if items}
+    premises["requested"] = {GradientBound(row.why, "desideratum",
+                                           (row.family, row.alternatives, row.frozen, row.witness))
+                             for row in result.pruning.before}
     premises["requirements"] = {GradientBound(row.why, "desideratum",
                                               (row.family, row.alternatives, row.frozen, row.witness))
                                 for row in result.desiderata_built}
@@ -1055,7 +1074,7 @@ def match_shipped(actual, reference, aliases=None):
         required = {corresponding(s) for s in conditions}
         missing = {comparison_key(s) for s in required} - {comparison_key(s) for s in found}
         assert not missing, (name, missing)
-        if name in ("exchanges", "gradients", "gradient_sized", "refutations", "assumed", "gradient_qualifications", "evaluated", "model", "roles", "operators"):
+        if name in ("exchanges", "gradients", "gradient_sized", "refutations", "assumed", "gradient_qualifications", "evaluated", "model", "roles", "operators", "discharges"):
             assert required == found
         if name == "crossovers":
             # Additional intermediate sites have independent baseline entries.
@@ -1391,7 +1410,7 @@ def test_generality_plants():
     alias = Mono.of(n=-1)
     assert repr(alias) == repr(-width) and digest(alias) != digest(-width)
     with pytest.raises(AssertionError):
-        check_premises("phase_gate", coefficients(replace(derivation, grad={**derivation.grad, "W_in": alias})))
+        check_premises("ref/phase_gate", coefficients(replace(derivation, grad={**derivation.grad, "W_in": alias})))
     for field in ("sigma", "mu", "grown"):
         changed = replace(derivation.scales["W_out"], **{field: Mono.of(width=99)})
         fault = replace(derivation, scales={**derivation.scales, "W_out": changed})
@@ -1404,7 +1423,7 @@ def test_generality_plants():
         with pytest.raises(AssertionError):
             match_shipped(altered, clean)
         with pytest.raises(AssertionError):
-            check_premises("phase_gate", altered)
+            check_premises("ref/phase_gate", altered)
 
     for change in (dict(propagation=Propagation(default=None)), dict(desiderata=()), dict(gradient_scale="init"),
                    dict(propagation=Propagation(shares=(("probe", -width),)))):
@@ -1413,7 +1432,7 @@ def test_generality_plants():
         with pytest.raises(AssertionError):
             match_shipped(altered, clean)
         with pytest.raises(AssertionError):
-            check_premises("phase_gate", altered)
+            check_premises("ref/phase_gate", altered)
 
     for fault in (dict(assumed=["missing hypothesis"]), dict(params={**derivation.params,
                   "W_in": replace(derivation.params["W_in"], unproven=True, proven_grad=None)})):
@@ -1422,7 +1441,7 @@ def test_generality_plants():
             with pytest.raises(AssertionError):
                 match_shipped(left, right)
         with pytest.raises(AssertionError):
-            check_premises("phase_gate", altered)
+            check_premises("ref/phase_gate", altered)
 
     from tensor_engine.calculus import Elementwise
 
@@ -1449,7 +1468,7 @@ def test_generality_plants():
     conditioned = replace(rule, qualified_by=(support,))
     baseline = coefficients(derivation, {**rules, "W_in": conditioned})
     match_shipped(baseline, baseline)
-    pinned = evidence_rows("phase_gate", baseline)
+    pinned = evidence_rows("ref/phase_gate", baseline)
     for duplicate in (replace(support, remainder=None), replace(support, whole=not support.whole),
                       replace(support, family="unrelated")):
         modified = replace(conditioned, qualified_by=(duplicate,))
@@ -1457,7 +1476,7 @@ def test_generality_plants():
         with pytest.raises(AssertionError):
             match_shipped(altered, baseline)
         with pytest.raises(AssertionError):
-            check_premises("phase_gate", altered, pinned)
+            check_premises("ref/phase_gate", altered, pinned)
 
         def strip_nested(graph, result, values, shape, original=GraphModel, **kwargs):
             old = values["W_in"]
@@ -1475,7 +1494,7 @@ def test_generality_plants():
     with pytest.raises(AssertionError):
         match_shipped(fault, clean)
     with pytest.raises(AssertionError):
-        check_premises("phase_gate", fault)
+        check_premises("ref/phase_gate", fault)
 
     convention = min(clean.premises["conventions"], key=repr)
     for change in (dict(convention=False), dict(family="unrelated"), dict(whole=not convention.whole)):
@@ -1484,19 +1503,19 @@ def test_generality_plants():
         with pytest.raises(AssertionError):
             match_shipped(fault, clean)
         with pytest.raises(AssertionError):
-            check_premises("phase_gate", fault)
+            check_premises("ref/phase_gate", fault)
 
     # Neither a premise shared by both graphs nor one unique to an expansion may silently disappear.
-    check_premises("phase_gate", clean)
+    check_premises("ref/phase_gate", clean)
     extended = replace(derivation, stated=(*derivation.stated, Stated("extra guard", "additional condition")))
     added = coefficients(extended)
-    before, after = (evidence_rows("phase_gate", a) for a in (clean, added))
+    before, after = (evidence_rows("ref/phase_gate", a) for a in (clean, added))
     retain_evidence(before, after)
-    check_premises("phase_gate", added, after)
+    check_premises("ref/phase_gate", added, after)
     with pytest.raises(AssertionError):
-        check_premises("phase_gate", added, before)
+        check_premises("ref/phase_gate", added, before)
     with pytest.raises(AssertionError):
-        check_premises("phase_gate", clean, after)
+        check_premises("ref/phase_gate", clean, after)
     with pytest.raises(AssertionError):
         retain_evidence(after, before)
     extended_rules = parameterize(extended, ADAM)
@@ -1506,19 +1525,19 @@ def test_generality_plants():
     with pytest.raises(AssertionError):
         coefficients(extended, {**extended_rules, "W_in": wrong})
     with patch.dict(BRIDGES, {"act_lipschitz": "one-sided"}):
-        old = evidence_rows("phase_gate", coefficients(derivation))
+        old = evidence_rows("ref/phase_gate", coefficients(derivation))
     with patch.dict(BRIDGES, {"act_lipschitz": "rule"}):
         upgraded = coefficients(derivation)
-        current = evidence_rows("phase_gate", upgraded)
+        current = evidence_rows("ref/phase_gate", upgraded)
         assert current < old
         retain_evidence(old, current)
-        check_premises("phase_gate", upgraded, current)
+        check_premises("ref/phase_gate", upgraded, current)
     with patch.dict(BRIDGES, {"act_lipschitz": "one-sided"}):
         downgrade = coefficients(derivation)
         with pytest.raises(AssertionError):
-            check_premises("phase_gate", downgrade, current)
+            check_premises("ref/phase_gate", downgrade, current)
         with pytest.raises(AssertionError):
-            retain_evidence(current, evidence_rows("phase_gate", downgrade))
+            retain_evidence(current, evidence_rows("ref/phase_gate", downgrade))
         with pytest.raises(AssertionError):
             retain_evidence(old, current)
     one = min(clean.premises["W_in"], key=repr)
@@ -1527,11 +1546,17 @@ def test_generality_plants():
         dropped = clean._replace(premises={**clean.premises, "W_in": partial})
         match_shipped(dropped, dropped)
         with pytest.raises(AssertionError):
-            check_premises("phase_gate", dropped)
+            check_premises("ref/phase_gate", dropped)
     extra = RESPELLINGS["abs_twice"]
     g, inputs, finish = surround(extra.layout)
     answer = coefficients(derive_for(finish(g.define(example(extra, inputs)[0], inputs, "probe")), ADAM))
     check_premises("abs_twice", answer)
+    shipped, (port,), classifier = surround(extra.layout)
+    reference = coefficients(derive_for(classifier(extra.reference(shipped, port)), ADAM))
+    check_premises("ref/abs_twice", reference)
+    assert reference.premises[None] != answer.premises[None]
+    with pytest.raises(AssertionError):
+        check_premises("abs_twice", reference)
     kept = {s for s in answer.premises[None] if s.name != "non-lazy tensor at probe_0"}
     with pytest.raises(AssertionError):
         check_premises("abs_twice", answer._replace(premises={**answer.premises, None: kept}))
@@ -1669,23 +1694,23 @@ def test_generality_plants():
     output = bias.shipped(g, *inputs)
     derived = derive_for(finish(output), ADAM)
     answer = coefficients(derived)
-    check_premises("softmax_bias", answer)
+    check_premises("ref/softmax_bias", answer)
     for fault in (dict(conventions=()), dict(gradient_sized=frozenset()), dict(claims_read=frozenset())):
         omitted = coefficients(replace(derived, **fault))
         with pytest.raises(AssertionError):
             match_shipped(omitted, answer)
         with pytest.raises(AssertionError):
-            check_premises("softmax_bias", omitted)
+            check_premises("ref/softmax_bias", omitted)
     local = {**derived.op_stated, "probe_0": tuple(s for s in derived.op_stated["probe_0"]
                                                    if s.name != "orthogonal addends")}
     with pytest.raises(AssertionError):
-        check_premises("softmax_bias", coefficients(replace(derived, op_stated=local)))
+        check_premises("ref/softmax_bias", coefficients(replace(derived, op_stated=local)))
     refuted = derived.refuted_premises | {("probe_0", "orthogonal addends")}
     with pytest.raises(AssertionError):
-        check_premises("softmax_bias", coefficients(replace(derived, refuted_premises=refuted)))
+        check_premises("ref/softmax_bias", coefficients(replace(derived, refuted_premises=refuted)))
     with patch.object(measurable, "stated", return_value=()):
         with pytest.raises(AssertionError):
-            check_premises("softmax_bias", coefficients(derived))
+            check_premises("ref/softmax_bias", coefficients(derived))
     rows = answer.rows
     check_balance(rows, g, output, bias)
     initialize = GraphModel._init
@@ -1753,7 +1778,7 @@ def test_generality_plants():
         mismatch(gain_result, parameterize(gain_result, ADAM), start, temperature)
     qualified = coefficients(gain_result)
     promoted = coefficients(replace(gain_result, unattained_grads=(frozenset(), frozenset())))
-    check_premises("learned_temperature", qualified)
+    check_premises("ref/learned_temperature", qualified)
     key = ("delta", "probe")
     cross = replace(gain_result.crossovers[key][0], kind="alternatives", crossover=1.5)
     attained = gain_result.attained_forward
@@ -1765,7 +1790,7 @@ def test_generality_plants():
         with pytest.raises(AssertionError):
             match_shipped(wrong, qualified)
         with pytest.raises(AssertionError):
-            check_premises("learned_temperature", wrong)
+            check_premises("ref/learned_temperature", wrong)
     check_balance(qualified.rows, bank, temperature, gain, ports)
     vector = qualified.rows["probe_0"]._replace(grad=-width, eps=-width)
     with pytest.raises(AssertionError):
@@ -1777,7 +1802,7 @@ def test_generality_plants():
     with pytest.raises(AssertionError):
         match_shipped(promoted, qualified)
     with pytest.raises(AssertionError):
-        check_premises("learned_temperature", promoted)
+        check_premises("ref/learned_temperature", promoted)
     random = rows["probe_0"]._replace(sigma=Mono(), init_std=Mono())
     with pytest.raises(AssertionError):
         check_balance({**rows, "probe_0": random}, g, output, bias)
@@ -2233,6 +2258,15 @@ def test_invalid_answers():
     with pytest.raises(AssertionError):
         check_premises("ref/rms_user", stripped)
     rule = rules["W_in"]
+    bogus = (Deduplicated(rule.assumes[0], rule.assumes[1], "bogus"),)
+    with pytest.raises(AssertionError, match="changed discharge"):
+        coefficients(result, {**rules, "W_in": replace(rule, deduplicated=bogus)})
+    with pytest.raises(AssertionError, match="changed discharge"):
+        coefficients(replace(result, deduplicated={"W_in": bogus}), rules)
+    with pytest.raises(AssertionError, match="unexpected rendered input capture"):
+        coefficients(result, {**rules, "W_in": replace(rule, capture=object())})
+    with pytest.raises(AssertionError, match="unexpected input capture"):
+        coefficients(replace(result, capture={"W_in": object()}), rules)
     for change in (dict(level=Level.PROVED), dict(stated=())):
         bad = replace(rule, verification={**rule.verification, "eps": replace(rule.verification["eps"], **change)})
         with pytest.raises(AssertionError):
@@ -2273,6 +2307,13 @@ def test_invalid_answers():
         return replace(original(*args, **kwargs), steps=())
 
     with patch.object(solve, "_pruned", erase_steps), pytest.raises(AssertionError, match="pruning trace"):
+        run("phase_gate", NOVEL["phase_gate"], False)
+
+    def fake_empty(*args, original=solve._pruned, **kwargs):
+        trace = original(*args, **kwargs)
+        return replace(trace, before=trace.after, steps=())
+
+    with patch.object(solve, "_pruned", fake_empty), pytest.raises(AssertionError, match="original requirements"):
         run("phase_gate", NOVEL["phase_gate"], False)
     original, = different.certificates
     permuted = replace(original, objectives=list(reversed(original.objectives)))

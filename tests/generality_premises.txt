@@ -117,19 +117,17 @@ W_in f35ce9b019d43b093589
 W_in f5b44b31d8812d3f60c1
 k d70e8085a40faeefc45e
 q 0376deb3740ede92b5ca
-[ref/sine_skip:requirements]
+[ref/sine_skip:requested ref/sine_skip:requirements]
 W_in is Theta(1) in training (read by change) 5cbaa114d5f89a5c3698
 probe's own change is not below its init scale d2142a688dffa61f7516
-[ref/gelu_tanh_hand:requirements ref/sigmoid_tanh:requirements ref/silu_gate:requirements ref/silu_tanh:requirements ref/softmax_live_max:requirements ref/softmax_mean_shift:requirements ref/softmax_noshift:requirements ref/swish_hand:requirements]
+[ref/gelu_tanh_hand:requested ref/gelu_tanh_hand:requirements ref/sigmoid_tanh:requested ref/sigmoid_tanh:requirements ref/silu_gate:requested ref/silu_gate:requirements ref/silu_tanh:requested ref/silu_tanh:requirements ref/softmax_live_max:requested ref/softmax_live_max:requirements ref/softmax_mean_shift:requested ref/softmax_mean_shift:requirements ref/softmax_noshift:requested ref/softmax_noshift:requirements ref/swish_hand:requested ref/swish_hand:requirements]
 W_in is Theta(1) in training (read by probe) f01e7a4d375bc14185cb
-[ref/softmax_capped:requirements softmax_capped:requirements]
+[phase_gate:requested ref/phase_gate:requested ref/smooth_clip:requested ref/softmax_capped:requested ref/softmax_capped:requirements smooth_clip:requested softmax_capped:requested softmax_capped:requirements]
 W_in is Theta(1) in training (read by probe_0) 574cd1f43fcff00b06be
-probe_0 is Theta(1) in training (read by probe) 90f25c2712d84405a4d2
-probe_0's own change is not below its init scale 8359b7b10ebc5a9dc303
-[ref/lerp_rewritten:requirements]
+[ref/lerp_rewritten:requested ref/lerp_rewritten:requirements]
 W_in is Theta(1) in training (read by target) 24088a82600bc2c5742f
 target's own change is not below its init scale 1c3524f4940ad7cb76a0
-[abs_twice:requirements learned_temperature:requirements phase_gate:requirements ref/abs_max:requirements ref/abs_relu:requirements ref/abs_twice:requirements ref/cumsum_mixer:requirements ref/gated_residual:requirements ref/gelu_tanh_hand:requirements ref/glu_tanh:requirements ref/half_div:requirements ref/half_left:requirements ref/half_mul:requirements ref/layer_div:requirements ref/layer_hand:requirements ref/learned_temperature:requirements ref/lerp_rewritten:requirements ref/linear_transpose:requirements ref/linear_weight_first:requirements ref/parallel_act:requirements ref/phase_gate:requirements ref/residual_ab:requirements ref/residual_ba:requirements ref/rms_div:requirements ref/rms_eps_first:requirements ref/rms_inverse_first:requirements ref/rms_two_axes:requirements ref/rms_user:requirements ref/rms_xx:requirements ref/scores_ein:requirements ref/scores_reduce:requirements ref/sigmoid_attention:requirements ref/sigmoid_tanh:requirements ref/silu_gate:requirements ref/silu_tanh:requirements ref/sine_skip:requirements ref/smooth_clip:requirements ref/softmax_bias:requirements ref/softmax_capped:requirements ref/softmax_live_max:requirements ref/softmax_mean_shift:requirements ref/softmax_noshift:requirements ref/softmax_temp:requirements ref/softmax_temp_hand:requirements ref/swish_hand:requirements ref/temp_extra_exp:requirements ref/temp_inner_simplex:requirements ref/temp_reordered:requirements ref/transposed_weight:requirements smooth_clip:requirements softmax_bias:requirements softmax_capped:requirements]
+[abs_twice:requested abs_twice:requirements learned_temperature:requested learned_temperature:requirements phase_gate:requested phase_gate:requirements ref/abs_max:requested ref/abs_max:requirements ref/abs_relu:requested ref/abs_relu:requirements ref/abs_twice:requested ref/abs_twice:requirements ref/cumsum_mixer:requested ref/cumsum_mixer:requirements ref/gated_residual:requested ref/gated_residual:requirements ref/gelu_tanh_hand:requested ref/gelu_tanh_hand:requirements ref/glu_tanh:requested ref/glu_tanh:requirements ref/half_div:requested ref/half_div:requirements ref/half_left:requested ref/half_left:requirements ref/half_mul:requested ref/half_mul:requirements ref/layer_div:requested ref/layer_div:requirements ref/layer_hand:requested ref/layer_hand:requirements ref/learned_temperature:requested ref/learned_temperature:requirements ref/lerp_rewritten:requested ref/lerp_rewritten:requirements ref/linear_transpose:requested ref/linear_transpose:requirements ref/linear_weight_first:requested ref/linear_weight_first:requirements ref/parallel_act:requested ref/parallel_act:requirements ref/phase_gate:requested ref/phase_gate:requirements ref/residual_ab:requested ref/residual_ab:requirements ref/residual_ba:requested ref/residual_ba:requirements ref/rms_div:requested ref/rms_div:requirements ref/rms_eps_first:requested ref/rms_eps_first:requirements ref/rms_inverse_first:requested ref/rms_inverse_first:requirements ref/rms_two_axes:requested ref/rms_two_axes:requirements ref/rms_user:requested ref/rms_user:requirements ref/rms_xx:requested ref/rms_xx:requirements ref/scores_ein:requested ref/scores_ein:requirements ref/scores_reduce:requested ref/scores_reduce:requirements ref/sigmoid_attention:requested ref/sigmoid_attention:requirements ref/sigmoid_tanh:requested ref/sigmoid_tanh:requirements ref/silu_gate:requested ref/silu_gate:requirements ref/silu_tanh:requested ref/silu_tanh:requirements ref/sine_skip:requested ref/sine_skip:requirements ref/smooth_clip:requested ref/smooth_clip:requirements ref/softmax_bias:requested ref/softmax_bias:requirements ref/softmax_capped:requested ref/softmax_capped:requirements ref/softmax_live_max:requested ref/softmax_live_max:requirements ref/softmax_mean_shift:requested ref/softmax_mean_shift:requirements ref/softmax_noshift:requested ref/softmax_noshift:requirements ref/softmax_temp:requested ref/softmax_temp:requirements ref/softmax_temp_hand:requested ref/softmax_temp_hand:requirements ref/swish_hand:requested ref/swish_hand:requirements ref/temp_extra_exp:requested ref/temp_extra_exp:requirements ref/temp_inner_simplex:requested ref/temp_inner_simplex:requirements ref/temp_reordered:requested ref/temp_reordered:requirements ref/transposed_weight:requested ref/transposed_weight:requirements smooth_clip:requested smooth_clip:requirements softmax_bias:requested softmax_bias:requirements softmax_capped:requested softmax_capped:requirements]
 W_in's own change is not below its init scale ab38f52c885a1829565b
 [ref/scores_ein:crossovers ref/scores_reduce:crossovers ref/sigmoid_attention:crossovers]
 W_out 434024d67eac181ca346
@@ -203,11 +201,10 @@ b 8e6686e0790c1df8112f
 [ref/gated_residual:gradient_qualifications ref/glu_tanh:gradient_qualifications ref/parallel_act:gradient_qualifications ref/residual_ab:gradient_qualifications ref/residual_ba:gradient_qualifications]
 a c8bcfb87997a4ac203b3
 b 664d25548369b225d171
-[ref/gated_residual:requirements]
+[ref/gated_residual:requested ref/gated_residual:requirements]
 a is Theta(1) in training (read by gate) d065e8b1c091d6a701e3
-change's own change is not below its init scale 6107ee278d45cb79457c
 gate's own change is not below its init scale 9449b67995f7192dfaec
-[ref/parallel_act:requirements]
+[ref/parallel_act:requested ref/parallel_act:requirements]
 a is Theta(1) in training (read by left) a53a2a04f8923e8810cb
 probe's own change is not below its init scale 43af4f68536eff8b3971
 probe's own change is not below its init scale 91cb85c7277dcd18569f
@@ -378,7 +375,7 @@ contract_backward_keys b4393e36b1e4817b8cc5
 contract_backward_queries e0e6e845cf57e4891a64
 contract_init_forward 1888784c4d9e6a482840
 equicorrelated_sum bf9237086f556f1e6cee
-[ref/glu_tanh:requirements ref/parallel_act:requirements]
+[ref/glu_tanh:requested ref/glu_tanh:requirements ref/parallel_act:requested ref/parallel_act:requirements]
 b is Theta(1) in training (read by right) 4cc9d3452769b09e0ba0
 right's own change is not below its init scale 69ae3d8c6338a4020a85
 [ref/gated_residual:charged ref/glu_tanh:charged ref/linear_transpose:charged ref/linear_weight_first:charged ref/parallel_act:charged ref/residual_ab:charged ref/residual_ba:charged ref/rms_two_axes:charged ref/scores_ein:charged ref/scores_reduce:charged ref/sigmoid_attention:charged ref/transposed_weight:charged]
@@ -420,6 +417,12 @@ change bdacfd3324118e4ad7ee
 [ref/gated_residual:tensor_scales]
 change c77cf9f7970a5d03a551
 gate 22cca028b70c5e8ff4b8
+[ref/gated_residual:requirements]
+change's own change is not below its init scale 6107ee278d45cb79457c
+[ref/gated_residual:requested]
+change's own change is not below its init scale ac52f1268e4cd40d6521
+probe's own change is not below its init scale 36162b09d8ad721178c9
+probe's own change is not below its init scale 3d632067e09d9d401858
 [ref/gated_residual:* ref/gated_residual:W_in ref/gated_residual:a ref/gated_residual:param/W_in ref/gated_residual:param/a]
 consumer-sum noncancellation 17dd8f6cd09044078343
 [ref/glu_tanh:* ref/glu_tanh:W_in ref/glu_tanh:param/W_in ref/lerp_rewritten:* ref/lerp_rewritten:W_in ref/lerp_rewritten:param/W_in ref/parallel_act:* ref/parallel_act:W_in ref/parallel_act:param/W_in ref/residual_ab:* ref/residual_ab:W_in ref/residual_ab:param/W_in ref/residual_ba:* ref/residual_ba:W_in ref/residual_ba:param/W_in ref/sine_skip:* ref/sine_skip:W_in ref/sine_skip:param/W_in]
@@ -774,26 +777,26 @@ score 907b6facb64a89c233d2
 probe e3de9d044150866d0bf1
 [ref/lerp_rewritten:qualification ref/linear_transpose:qualification ref/linear_weight_first:qualification ref/transposed_weight:qualification]
 probe f7c34156180447cc7845
-[ref/scores_ein:requirements ref/scores_reduce:requirements]
+[ref/scores_ein:requested ref/scores_ein:requirements ref/scores_reduce:requested ref/scores_reduce:requirements]
 probe is Theta(1) in training (read by weights) 52ac5e94e4d7aa96f05c
 probe's own change is not below its init scale f70a8f4f35095de3bb4c
 weights's own change is not below its init scale d78c3ec74d889aece644
-[phase_gate:requirements ref/phase_gate:requirements]
+[phase_gate:requested phase_gate:requirements ref/phase_gate:requested ref/phase_gate:requirements]
 probe's own change is not below its init scale 16a995076405593ac992
-[ref/layer_div:requirements ref/layer_hand:requirements ref/rms_div:requirements ref/rms_eps_first:requirements ref/rms_inverse_first:requirements ref/rms_user:requirements ref/rms_xx:requirements]
+[ref/layer_div:requested ref/layer_div:requirements ref/layer_hand:requested ref/layer_hand:requirements ref/rms_div:requested ref/rms_div:requirements ref/rms_eps_first:requested ref/rms_eps_first:requirements ref/rms_inverse_first:requested ref/rms_inverse_first:requirements ref/rms_user:requested ref/rms_user:requirements ref/rms_xx:requested ref/rms_xx:requirements]
 probe's own change is not below its init scale 26fb54ef4da0a26f4dcc
-[ref/smooth_clip:requirements smooth_clip:requirements]
+[ref/smooth_clip:requested ref/smooth_clip:requirements smooth_clip:requested smooth_clip:requirements]
 probe's own change is not below its init scale 38c33162f68a77add14b
-[ref/cumsum_mixer:requirements ref/half_div:requirements ref/half_left:requirements ref/half_mul:requirements]
+[ref/cumsum_mixer:requested ref/cumsum_mixer:requirements ref/half_div:requested ref/half_div:requirements ref/half_left:requested ref/half_left:requirements ref/half_mul:requested ref/half_mul:requirements]
 probe's own change is not below its init scale 59899b41641b82a1a98f
-[ref/residual_ab:requirements ref/residual_ba:requirements]
+[ref/residual_ab:requested ref/residual_ab:requirements ref/residual_ba:requested ref/residual_ba:requirements]
 probe's own change is not below its init scale 7814a8272d53e4488b9c
 probe's own change is not below its init scale 8bb81a5602bc7c2559b6
-[ref/sigmoid_tanh:requirements]
+[ref/sigmoid_tanh:requested ref/sigmoid_tanh:requirements]
 probe's own change is not below its init scale b76589df770877c269f4
-[ref/glu_tanh:requirements]
+[ref/glu_tanh:requested ref/glu_tanh:requirements]
 probe's own change is not below its init scale f01366c02da6eb1ff29e
-[ref/rms_two_axes:requirements]
+[ref/rms_two_axes:requested ref/rms_two_axes:requirements]
 probe's own change is not below its init scale fffa9b5480d63629ac52
 [learned_temperature:qualification ref/learned_temperature:qualification ref/softmax_bias:qualification softmax_bias:qualification]
 probe_0 01a52ba3d32139447c7d
@@ -835,13 +838,20 @@ probe_0 ea8b499a8340c9f83779
 probe_0 f8910881c5004f33d9df
 [ref/softmax_bias:gradient_qualifications softmax_bias:gradient_qualifications]
 probe_0 fa6c5393ef1a045df6e5
-[phase_gate:requirements ref/phase_gate:requirements ref/smooth_clip:requirements smooth_clip:requirements]
+[ref/softmax_bias:requested softmax_bias:requested]
+probe_0 is Theta(1) in training (read by probe) 239a9912a2f071dbc122
+probe_0's own change is not below its init scale 12e224b2eb83ff8a2194
+[phase_gate:requested phase_gate:requirements ref/phase_gate:requested ref/phase_gate:requirements ref/smooth_clip:requested ref/smooth_clip:requirements smooth_clip:requested smooth_clip:requirements]
 probe_0 is Theta(1) in training (read by probe) 7402a23964eb9df64fae
 [ref/softmax_bias:requirements softmax_bias:requirements]
 probe_0 is Theta(1) in training (read by probe) 76d9de14470e6a8f470b
-probe_0's own change is not below its init scale a948331c7b39b74a7236
-[learned_temperature:requirements ref/learned_temperature:requirements]
+[ref/softmax_capped:requested ref/softmax_capped:requirements softmax_capped:requested softmax_capped:requirements]
+probe_0 is Theta(1) in training (read by probe) 90f25c2712d84405a4d2
+probe_0's own change is not below its init scale 8359b7b10ebc5a9dc303
+[learned_temperature:requested learned_temperature:requirements ref/learned_temperature:requested ref/learned_temperature:requirements]
 probe_0 is Theta(1) in training (read by probe) f4635a3808429ef7b4c1
+[ref/softmax_bias:requested ref/softmax_bias:requirements softmax_bias:requested softmax_bias:requirements]
+probe_0's own change is not below its init scale a948331c7b39b74a7236
 [learned_temperature:* learned_temperature:W_in learned_temperature:W_out learned_temperature:effective/probe_0 learned_temperature:param/W_in learned_temperature:param/W_out learned_temperature:param/probe_0 learned_temperature:probe_0 ref/gated_residual:* ref/gated_residual:W_in ref/gated_residual:W_out ref/gated_residual:a ref/gated_residual:b ref/gated_residual:effective/change ref/gated_residual:param/W_in ref/gated_residual:param/W_out ref/gated_residual:param/a ref/gated_residual:param/b ref/glu_tanh:* ref/glu_tanh:W_in ref/glu_tanh:W_out ref/glu_tanh:a ref/glu_tanh:b ref/glu_tanh:effective/probe ref/glu_tanh:param/W_in ref/glu_tanh:param/W_out ref/glu_tanh:param/a ref/glu_tanh:param/b ref/learned_temperature:* ref/learned_temperature:W_in ref/learned_temperature:W_out ref/learned_temperature:effective/probe_0 ref/learned_temperature:param/W_in ref/learned_temperature:param/W_out ref/learned_temperature:param/probe_0 ref/learned_temperature:probe_0 ref/lerp_rewritten:* ref/lerp_rewritten:W_in ref/lerp_rewritten:W_out ref/lerp_rewritten:effective/probe ref/lerp_rewritten:param/W_in ref/lerp_rewritten:param/W_out ref/lerp_rewritten:param/probe ref/lerp_rewritten:probe ref/scores_ein:* ref/scores_ein:W_in ref/scores_ein:W_out ref/scores_ein:effective/mix ref/scores_ein:effective/probe ref/scores_ein:k ref/scores_ein:param/W_in ref/scores_ein:param/W_out ref/scores_ein:param/k ref/scores_ein:param/q ref/scores_ein:param/v ref/scores_ein:q ref/scores_ein:v ref/scores_reduce:* ref/scores_reduce:W_in ref/scores_reduce:W_out ref/scores_reduce:effective/mix ref/scores_reduce:effective/probe ref/scores_reduce:k ref/scores_reduce:param/W_in ref/scores_reduce:param/W_out ref/scores_reduce:param/k ref/scores_reduce:param/q ref/scores_reduce:param/v ref/scores_reduce:q ref/scores_reduce:v ref/sigmoid_attention:* ref/sigmoid_attention:W_in ref/sigmoid_attention:W_out ref/sigmoid_attention:effective/probe ref/sigmoid_attention:effective/products ref/sigmoid_attention:k ref/sigmoid_attention:param/W_in ref/sigmoid_attention:param/W_out ref/sigmoid_attention:param/k ref/sigmoid_attention:param/q ref/sigmoid_attention:param/v ref/sigmoid_attention:q ref/sigmoid_attention:v]
 product change moments 7e0c77199e315f9e04af
 [learned_temperature:charged ref/gated_residual:charged ref/glu_tanh:charged ref/learned_temperature:charged ref/lerp_rewritten:charged ref/scores_ein:charged ref/scores_reduce:charged ref/sigmoid_attention:charged]
@@ -850,7 +860,7 @@ product change moments d350b2e29bc6eb546624
 products 06716fdbb71f0c219516
 score ca874d6846596472b788
 weights 5f51c248629d951b2f74
-[ref/sigmoid_attention:requirements]
+[ref/sigmoid_attention:requested ref/sigmoid_attention:requirements]
 products's own change is not below its init scale 7fc0a61c82b059fc21af
 score is Theta(1) in training (read by weights) e1b9270d81efd1a6c85e
 score's own change is not below its init scale c50105b5734966564aa2
@@ -954,7 +964,7 @@ target c6af3a001b6d415b6b0a
 temp 1dcbe6cf58d72d938388
 [ref/softmax_temp:crossovers ref/softmax_temp_hand:crossovers ref/temp_extra_exp:crossovers ref/temp_inner_simplex:crossovers ref/temp_reordered:crossovers]
 temp 1e831e1433a98e426304
-[ref/softmax_temp:requirements ref/softmax_temp_hand:requirements ref/temp_extra_exp:requirements ref/temp_inner_simplex:requirements ref/temp_reordered:requirements]
+[ref/softmax_temp:requested ref/softmax_temp:requirements ref/softmax_temp_hand:requested ref/softmax_temp_hand:requirements ref/temp_extra_exp:requested ref/temp_extra_exp:requirements ref/temp_inner_simplex:requested ref/temp_inner_simplex:requirements ref/temp_reordered:requested ref/temp_reordered:requirements]
 temp is Theta(1) in training (read by probe) 73dcb3b7fee765aa714a
 temp's own change is not below its init scale 65e07fa0428f026604dc
 [learned_temperature:* learned_temperature:param/probe_0 learned_temperature:probe_0 ref/learned_temperature:* ref/learned_temperature:param/probe_0 ref/learned_temperature:probe_0 ref/scores_ein:* ref/scores_ein:W_out ref/scores_ein:param/W_out ref/scores_reduce:* ref/scores_reduce:W_out ref/scores_reduce:param/W_out ref/sigmoid_attention:* ref/sigmoid_attention:W_out ref/sigmoid_attention:param/W_out]
