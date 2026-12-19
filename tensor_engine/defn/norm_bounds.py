@@ -15,6 +15,7 @@ from ..param_geometry import use_norm
 from . import term
 from .memo import term_for
 from .reads import valued
+from .structure import parameter
 
 
 @dataclass(frozen=True)
@@ -53,10 +54,11 @@ def _wire(op, definition, ctx):
     from ..primitives.base import visible_keys
     body, labels = valued(op, definition, "norm.bounds")
     nodes = term.walk(definition.out)
-    geometry = "_ 0 0"
+    geometry = "_ 0 0 0"
     if op.param is not None:
         norm = use_norm(op)
-        geometry = f"{norm.kind} {int(norm.slice is not None)} {ctx.numel(op.param.shape)}"
+        crop = parameter(definition.out).crop
+        geometry = f"{norm.kind} {int(norm.slice is not None)} {int(crop is not None)} {ctx.numel(op.param.shape)}"
     masks = (str(int(visible_keys(t) is not None)) for t in op.inputs)
     return " ".join((body, geometry, *masks, str(len(labels)), *(str(_extent(l, ctx)) for l in labels),
                      *(_extra(node, ctx) for node in nodes))), len(nodes)

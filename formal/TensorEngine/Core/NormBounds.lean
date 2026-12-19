@@ -121,9 +121,21 @@ def program (t : Valued) (d : Data) :=
   (List.range t.term.nodes.size).foldl
     (fun p n => p.push (step t d (p.getD · bad) n)) (#[] : Array Cell)
 
+def Line.valid (n ports : Nat) : Line → Bool
+  | .source i _ => i ≤ ports
+  | .plus a b | .times a b _ | .unit a b => a < n && b < n
+  | .copy a | .scale a _ => a < n
+  | .join as => as.all (· < n)
+  | _ => true
+
+def checked (p : Array Cell) (d : Data) : Bool :=
+  (List.range p.size).all fun n =>
+    let z := p.getD n bad
+    decide (z.mode ≠ .unknown) && z.line.valid n d.ports
+
 def read (t : Valued) (d : Data) : Option (Array Cell) :=
   let p := program t d
-  if t.term.root + 1 = t.term.nodes.size ∧ (p.getD t.term.root bad).mode.abs then some p else none
+  if t.term.root + 1 = t.term.nodes.size ∧ (p.getD t.term.root bad).mode.abs ∧ checked p d then some p else none
 
 def Line.text : Line → String
   | .constant q => s!"c {q.num} {q.den}"
@@ -139,15 +151,22 @@ def Line.text : Line → String
 def extra : Parser Extra := do
   match ← token with
   | "_" => pure .plain
-  | "!" => pure .blocked
+  | "first" | "differential" | "moving" | "attribute" => pure .blocked
   | "c" => .scalar <$> rat
   | "k" => return .select (← nat) (← flag)
   | _ => throw "unknown norm observation"
 
 def answer : Parser String := do
   let (t, xs, _) ← Valued.parseDims
-  let d : Data := ⟨xs.length, ← nat, (← ids).toArray, (← repeatP extra t.term.nodes.size).toArray⟩
+  let kind ← token
+  let sliced ← flag
+  let cropped ← flag
+  let stored ← nat
+  let masked ← repeatP flag xs.length
+  let weight := if !sliced && !cropped && ["spectral","columns","rows","sign"].contains kind then stored else 0
+  let d : Data := ⟨xs.length, weight, (← ids).toArray, (← repeatP extra t.term.nodes.size).toArray⟩
   unless (← get).isEmpty do throw "trailing norm observations"
+  if masked.contains true then return "?"
   match read t d with
   | none => pure "?"
   | some p => pure (";".intercalate (p.toList.map (·.line.text)))

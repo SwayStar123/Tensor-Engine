@@ -424,7 +424,7 @@ lemma leaf_sound {v : Val} {obs : Extra} (h : Leaf d src f obs x y v) :
     Holds src f j p q x y (leaf d obs v) := by
   cases v <;> try exact True.intro
   case param =>
-    unfold leaf
+    simp only [leaf]
     split
     · exact ⟨h.1.entry,h.2.1.entry,h.2.2.entry⟩
     exact True.intro
@@ -497,7 +497,8 @@ lemma rule_sound (hs : Sizes d e) (hc : Valid e c) (h : Facts m j e P Q)
     Holds src f j (atC P c) (atC Q c) (P n c) (Q n c) (rule t d m n) := by
   unfold rule
   unfold RunsAt at run
-  split <;> rename_i hn <;> rw [hn] at run
+  split <;> try exact True.intro
+  all_goals rename_i hn; rw [hn] at run
   · split
     · simpa only [Holds, Line.eval, Good, Nat.cast_one, scale_one] using run
     exact True.intro
@@ -528,7 +529,6 @@ lemma rule_sound (hs : Sizes d e) (hc : Valid e c) (h : Facts m j e P Q)
   · rw [run.1,run.2]
     exact red_sound hs hc h _ _ _
   · exact select_sound hs hc run
-  exact True.intro
 
 /-- Exact arithmetic meaning of the reply, one line per instruction. -/
 def Render (p : Array Cell) (src : Nat → Jet) (f : ℝ) (j : Nat → Jet) :=
@@ -541,7 +541,8 @@ lemma program_size (t : Valued) (d : Data) : (program t d).size = t.term.nodes.s
   intro l
   induction l using List.reverseRecOn with
   | nil => rfl
-  | append_singleton => simp [List.foldl_append,*]
+  | append_singleton => simp only [List.foldl_append, List.foldl_cons, List.foldl_nil, Array.size_push, List.length_append,
+      List.length_singleton, *]
 
 lemma fix (t : Valued) (d : Data) {n : Nat} (hn : n < t.term.nodes.size) :
     (program t d).getD n bad = step t d ((program t d).getD · bad) n := by
@@ -572,6 +573,7 @@ theorem read_sound {reply : Array Cell} (yes : read t d = some reply)
         intro hn z hz
         have h : Facts (fun a => if a < n then ((program t d).getD a bad).mode else .unknown) j e P Q := by
           intro w hw a
+          dsimp only
           split
           next ha => exact ih a ha (ha.trans hn) w hw
           exact True.intro
@@ -580,5 +582,170 @@ theorem read_sound {reply : Array Cell} (yes : read t d = some reply)
         split
         · exact True.intro
         exact rule_sound hs hz h (run n hn z hz)
-    exact (facts _ (by omega) _ hc).abs ht.2
+    exact (facts _ (by omega) _ hc).abs ht.2.1
   contradiction
+
+/-- On the TermEval domain these are the only hypotheses beyond the two source balls:
+    the geometry/values of the supplied leaves and the wire's axes and extents. -/
+theorem eval_sound {reply : Array Cell} (yes : read t d = some reply)
+    (ht : t.evaluable) (A B : Env ℝ) (same : B.ext = A.ext) (hs : Sizes d A.ext)
+    (axes : ∀ n ls a ax act, t.nd n = .move ls [(a,ax,act)] → ∀ l ∈ ax, l ∈ t.labelsOf a)
+    (inputs : ∀ n i ls, t.nd n = .input i ls → ∀ z, Valid A.ext z →
+      Abs (src i) (A.input i (ls.map z)) (B.input i (ls.map z)))
+    (leaves : ∀ n ls, t.nd n = .leaf ls → ∀ z, Valid A.ext z →
+      Leaf d src f (d.info n) (t.v A n z) (t.v B n z) (t.val n))
+    (render : Render reply src f j) (hc : Valid A.ext c) :
+    Abs (j t.term.root) (t.eval A c) (t.eval B c) := by
+  apply read_sound (P := t.v A) (Q := t.v B) yes hs _ render hc
+  intro n hn z hz
+  have ha := t.v_fix ht A hn
+  have hb := t.v_fix ht B hn
+  have ok := (t.evaluable_node ht hn).1
+  unfold Valued.step at ha hb
+  unfold Valued.nodeOk at ok
+  unfold RunsAt
+  cases h : t.nd n <;> rw [h] at ha hb ok <;> try exact True.intro
+  case input i ls =>
+    rw [ha,hb]
+    exact inputs _ _ _ h z hz
+  case leaf => exact leaves _ _ h z hz
+  case stop => exact ⟨congrFun ha z, congrFun hb z⟩
+  case co ls fn args =>
+    rw [ha,hb]
+    cases he : Fn.ofName fn <;> simp [he, Both, applyFn] <;> exact ⟨rfl,rfl⟩
+  case ein =>
+    rw [ha,hb,same]
+    exact ⟨rfl,rfl⟩
+  case red =>
+    rw [ha,hb,same]
+    cases t.val n <;> try exact ⟨rfl,rfl⟩
+    case how w => cases w <;> simp [Both, redValue, Ops.ofNat_real]
+  case move ls es =>
+    obtain _ | ⟨⟨a,ax,act⟩, _ | ⟨b,bs⟩⟩ := es
+    · simp at ok
+    · intro u hu
+      rw [ha,hb,same]
+      simp only [readAt]
+      cases he : t.pull A.ext n a ax act u with
+      | none => exact Or.inl ⟨rfl,rfl⟩
+      | some v =>
+        refine Or.inr ⟨a, by simp, v, ?_, rfl,rfl⟩
+        intro l
+        by_cases hl : l ∈ ax
+        · exact t.pull_some he l (axes _ _ _ _ _ h l hl)
+        rw [t.pull_not_mem he l hl]
+        exact hu l
+    · simp at ok
+  all_goals simp at ok
+
+
+/- The reverse renderer solves a triangular system. Each local coefficient is
+   the line's change for a basis impulse (including all repeated edges). -/
+def Line.inRange (N K : Nat) : Line → Prop
+  | .source i _ => i < K
+  | .plus a b | .times a b _ | .unit a b => a < N ∧ b < N
+  | .copy a | .scale a _ => a < N
+  | .join as => ∀ a ∈ as, a < N
+  | _ => True
+
+lemma Line.valid_inRange {l : Line} {n N k : Nat} (h : l.valid n k) (hn : n < N) : l.inRange N (k+1) := by
+  cases l <;> simp [Line.inRange,Line.valid] at h ⊢ <;> try omega
+  exact fun a ha => (h _ ha).trans hn
+
+def Line.part (j : Nat → Jet) (port : Bool) (i : Nat) (l : Line) :=
+  (l.eval (fun k => ⟨0,if port ∧ k = i then 1 else 0⟩) 0
+    (fun k => ⟨(j k).s,if ¬port ∧ k = i then 1 else 0⟩)).d
+
+lemma parts {N K : Nat} (l : Line) (ok : l.inRange N K) :
+    (l.eval src f j).d =
+    ∑ i ∈ range N, l.part j false i * (j i).d +
+    ∑ i ∈ range K, l.part j true i * (src i).d := by
+  cases l
+  case join as =>
+    induction as with
+    | nil => simp [Line.part,Line.eval]
+    | cons a as ih =>
+      have ha := ok a (by simp)
+      have hh := ih (fun i hi => ok i (List.mem_cons_of_mem _ hi))
+      simp [Line.part,Line.eval] at hh
+      simp [Line.part,Line.eval,add_mul,sum_add_distrib,ha,hh]
+  all_goals
+    try simp only [Line.inRange] at ok
+    try
+      have ha := And.left ok
+      have hb := And.right ok
+    simp [Line.part, Line.eval, Jet.scale, Jet.add, Jet.mul, mul_add, add_mul, sum_add_distrib,
+      ite_mul, mul_ite, *] <;> ring
+
+def Reverse (p : Array Cell) (j : Nat → Jet) (root : Nat) (adj : Nat → ℝ) :=
+  ∀ i < p.size, adj i = (if root = i then 1 else 0) +
+    ∑ n ∈ range p.size, adj n * (p.getD n bad).line.part j false i
+
+def lip (p : Array Cell) (j : Nat → Jet) (adj : Nat → ℝ) (i : Nat) :=
+  ∑ n ∈ range p.size, adj n * (p.getD n bad).line.part j true i
+
+lemma transpose {K root : Nat} {reply : Array Cell} {adj : Nat → ℝ} (hr : root < reply.size)
+    (indices : ∀ n < reply.size, (reply.getD n bad).line.inRange reply.size K)
+    (render : Render reply src f j) (rev : Reverse reply j root adj) :
+    (j root).d = ∑ i ∈ range K, lip reply j adj i * (src i).d := by
+  let a := fun n i => adj n * (reply.getD n bad).line.part j false i * (j i).d
+  let b := fun n i => adj n * (reply.getD n bad).line.part j true i * (src i).d
+  let total := ∑ n ∈ range reply.size, adj n * (j n).d
+  have forward : total = ∑ n ∈ range reply.size, (∑ i ∈ range reply.size, a n i) +
+      ∑ n ∈ range reply.size, ∑ i ∈ range K, b n i := by
+    rw [← sum_add_distrib]
+    apply sum_congr rfl
+    intro n hn
+    have he := congrArg Jet.d (render n (mem_range.mp hn))
+    rw [he, parts _ (indices _ (mem_range.mp hn))]
+    simp only [mul_add,mul_sum, a,b,mul_assoc]
+  have backward : total = (j root).d + ∑ n ∈ range reply.size, ∑ i ∈ range reply.size, a n i := by
+    rw [sum_comm]
+    have eq : (j root).d = ∑ i ∈ range reply.size, (if root = i then (1:ℝ) else 0) * (j i).d :=
+      by simp [ite_mul, hr]
+    rw [eq,← sum_add_distrib]
+    apply sum_congr rfl
+    intro i hi
+    rw [rev i (mem_range.mp hi),add_mul,sum_mul]
+  rw [← add_left_cancel_iff (a := ∑ n ∈ range reply.size, ∑ i ∈ range reply.size, a n i)]
+  rw [add_comm _ (j root).d, ← backward, forward]
+  simp only [lip, sum_mul]
+  rw [sum_comm (s := range K)]
+
+/-- The rendered size at both points and the sum of input constants times
+    max distances, plus the weight constant times its use-norm distance. -/
+theorem certificate_sound {reply : Array Cell} {adj : Nat → ℝ} (yes : read t d = some reply)
+    (hs : Sizes d e) (run : ∀ n < t.term.nodes.size, ∀ z, Valid e z → RunsAt t d src f e P Q n z)
+    (render : Render reply src f j) (rev : Reverse reply j t.term.root adj) (hc : Valid e c) :
+    |P t.term.root c| ≤ (j t.term.root).s ∧ |Q t.term.root c| ≤ (j t.term.root).s ∧
+    |P t.term.root c - Q t.term.root c| ≤
+      (∑ i ∈ range d.ports, lip reply j adj i * (src i).d) +
+        lip reply j adj d.ports * (src d.ports).d := by
+  have hr : t.term.root < reply.size := by
+    unfold read at yes
+    dsimp only at yes
+    split at yes
+    · cases yes
+      rw [program_size]
+      omega
+    contradiction
+  have indices : ∀ n < reply.size, (reply.getD n bad).line.inRange reply.size (d.ports+1) := by
+    unfold read at yes
+    dsimp only at yes
+    split at yes
+    next ht =>
+      cases yes
+      intro n hn
+      have hh := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp ht.2.2 n (mem_range.mpr hn))).2
+      exact Line.valid_inRange hh hn
+    contradiction
+  have h := read_sound yes hs run render hc
+  rw [← sum_range_succ, ← transpose hr indices render rev]
+  exact ⟨h.left,h.right,h.diff⟩
+
+#print axioms certificate_sound
+
+#print axioms read_sound
+#print axioms eval_sound
+end
+end TensorEngine.Core.NormBounds
