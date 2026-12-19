@@ -39,6 +39,7 @@ from . import rests
 from . import (act_lower, adam_limit, attention, calculus, coefficients, composition, elementwise, gaussian, limits,
                linear, muon_limit, nonsmooth, norm, pairing, positivity, programs, rates, rulecheck, schedules, solver,
                stability, steps, sums, updates)
+from . import sphere
 from . import dropout
 from . import gate_level
 from . import recurrence
@@ -142,6 +143,7 @@ from .limits import *             # noqa: F401,F403
 from .linear import *             # noqa: F401,F403
 from .muon_limit import *        # noqa: F401,F403
 from .nonsmooth import *         # noqa: F401,F403
+from .sphere import *  # noqa: F401,F403
 from .norm import *               # noqa: F401,F403
 from .pairing import *           # noqa: F401,F403
 from .positivity import *        # noqa: F401,F403
@@ -289,7 +291,7 @@ from .dyck_tracking import (DYCK_POPULATION as DYCK_POPULATION,
                             VARDIM_DYCK_MOMENT_FREE_RATE as VARDIM_DYCK_MOMENT_FREE_RATE)
 from .core import DEFAULT_LIBRARY, Claim  # noqa: F401  (after the star imports, which also bind these names)
 
-AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates, calculus, schedules, solver,
+AREAS = {m.AREA: m for m in (sums, linear, norm, sphere, attention, elementwise, updates, calculus, schedules, solver,
                              composition, steps, gaussian, limits, programs, rulecheck, positivity, act_lower, pairing,
                              coefficients, stability, adam_limit, muon_limit, nonsmooth, rates, dropout,
                              batch_limit, adam_batch, muon_batch, adam_relu, attention_adam, norm_limit, norm_adam, residual_limit,
