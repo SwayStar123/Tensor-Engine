@@ -591,17 +591,18 @@ def evidence_key(s, memo=None):
     return s
 
 
-def check_premises(name, answer):
+def evidence_rows(name, answer):
     # Stated's record includes its mathematical statement, evidence and application sites.
     memo = {}
     actual = {(f"{name}:{site or '*'}", f"{s.name} {digest(evidence_key(s, memo))}")
               for site, statements in answer.premises.items() for s in statements}
-    needed = {pair for pair in premise_index()[name]
-              if pair[0] != f"{name}:uncredited" or not credited(pair[1].rsplit(" ", 1)[0])}
-    additional = {(f"{name}:{site or '*'}", f"{s.name} {digest(evidence_key(s, memo))}")
-                  for site, statements in answer.premises.items() for s in statements
-                  if isinstance(s, Stated) or site == "charged"}
-    assert needed <= actual and actual - needed <= additional, (needed - actual, actual - needed)
+    return actual
+
+
+def check_premises(name, answer, baseline=None):
+    actual = evidence_rows(name, answer)
+    needed = premise_index()[name] if baseline is None else baseline
+    assert actual == needed, (needed - actual, actual - needed)
 
 
 def match_shipped(actual, reference, aliases=None):
@@ -679,16 +680,25 @@ def site_key(sites, key):
                  for group in sites)
 
 
-def site_map(reference, candidate, declared=()):
-    """Matching samples suggest renamings only. Never drop a scale or obligation on a mismatch."""
-    available = {}
-    for key in candidate[0]:
-        available.setdefault(site_key(candidate, key), []).append(key)
+def site_map(reference, candidate, declared=(), *, shift_axes=()):
+    """A target used twice needs two explicit witnesses. Only a simplex permits a row-constant shift."""
     aliases = dict(declared)
     assert len(aliases) == len(declared)
+    reserved = set(aliases.values())
+    available = {}
+    for key in candidate[0]:
+        if key not in reserved:
+            available.setdefault(site_key(candidate, key), []).append(key)
     for source, target in aliases.items():
         for left, right in zip(reference, candidate, strict=True):
             assert source in left and target in right and left[source][0] == right[target][0]
+            x, y = left[source][1], right[target][1]
+            assert x.shape == y.shape and x.dtype == y.dtype
+            if shift_axes and not left[source][0]:
+                offset = x - y
+                torch.testing.assert_close(offset, offset.mean(shift_axes, keepdim=True).expand_as(offset))
+            else:
+                torch.testing.assert_close(x, y)
     for key in reversed(reference[0]):
         if key in aliases:
             continue
@@ -763,7 +773,7 @@ def run(name, probe, respelling, registered=None):
     result, expanded = validate(derivation, start, y)
     # Removing a refusal requires an independent reference, never a generic success fallback.
     assert builder, "add a coefficient and premise oracle for this newly supported variant"
-    aliases = site_map(sites, expanded, probe.correspondence)
+    aliases = site_map(sites, expanded, probe.correspondence, shift_axes=probe.mass_axes)
     check_premises(name, result)
     match_shipped(result, expected, aliases)
 
@@ -868,6 +878,18 @@ def retain(old, current):
     assert old <= current
 
 
+def retain_evidence(old, current):
+    # Claims gaining verified credit leave the gap list. Subsequent loss of that credit is a regression.
+    def gaps(rows):
+        return {(site, entry) for site, entry in rows if site.endswith(":uncredited")}
+
+    prior = {site.partition(":")[0] for site, _ in old}
+    old_gaps, current_gaps = gaps(old), gaps(current)
+    retain(old - old_gaps, current)
+    assert all(credited(entry.rsplit(" ", 1)[0]) for _, entry in old_gaps - current_gaps)
+    assert not {site for site, _ in current_gaps - old_gaps if site.partition(":")[0] in prior}
+
+
 def test_known_failures_only_shrink():
     """Same merge-base ratchet as the repository code-check allowlist."""
     def git(*args):
@@ -880,7 +902,7 @@ def test_known_failures_only_shrink():
         if not git("ls-tree", "--name-only", base, "--", path):
             return  # introducing squash, not yet committed
     prior = required_premises(git("show", f"{base}:tests/{PREMISES.name}"))
-    retain(prior, required_premises(PREMISES.read_text()))
+    retain_evidence(prior, required_premises(PREMISES.read_text()))
     retain(set(git("show", f"{base}:tests/{TERMS.name}").splitlines()), set(TERMS.read_text().splitlines()))
     live = {("RESPELLINGS", name) for name in RESPELLINGS} | {("NOVEL", name) for name in NOVEL}
     ratchet(git("show", f"{base}:tests/{LIBRARY.name}"), LIBRARY.read_text(),
@@ -957,18 +979,38 @@ def test_generality_plants():
     # Neither a premise shared by both graphs nor one unique to an expansion may silently disappear.
     check_premises("phase_gate", clean)
     extended = replace(derivation, stated=(*derivation.stated, Stated("extra guard", "additional condition")))
-    check_premises("phase_gate", coefficients(extended))
+    added = coefficients(extended)
+    before, after = (evidence_rows("phase_gate", a) for a in (clean, added))
+    retain_evidence(before, after)
+    check_premises("phase_gate", added, after)
+    with pytest.raises(AssertionError):
+        check_premises("phase_gate", added, before)
+    with pytest.raises(AssertionError):
+        check_premises("phase_gate", clean, after)
+    with pytest.raises(AssertionError):
+        retain_evidence(after, before)
     extended_rules = parameterize(extended, ADAM)
     credit = extended_rules["W_in"].verification
     reduced = replace(credit["eps"], stated=tuple(x for x in credit["eps"].stated if x != "extra guard"))
     wrong = replace(extended_rules["W_in"], verification={**credit, "eps": reduced})
     with pytest.raises(AssertionError):
         coefficients(extended, {**extended_rules, "W_in": wrong})
+    with patch.dict(BRIDGES, {"act_lipschitz": "one-sided"}):
+        old = evidence_rows("phase_gate", coefficients(derivation))
     with patch.dict(BRIDGES, {"act_lipschitz": "rule"}):
         upgraded = coefficients(derivation)
-        check_premises("phase_gate", upgraded)
-    with patch.dict(BRIDGES, {"act_lipschitz": "one-sided"}), pytest.raises(AssertionError):
-        check_premises("phase_gate", upgraded)
+        current = evidence_rows("phase_gate", upgraded)
+        assert current < old
+        retain_evidence(old, current)
+        check_premises("phase_gate", upgraded, current)
+    with patch.dict(BRIDGES, {"act_lipschitz": "one-sided"}):
+        downgrade = coefficients(derivation)
+        with pytest.raises(AssertionError):
+            check_premises("phase_gate", downgrade, current)
+        with pytest.raises(AssertionError):
+            retain_evidence(current, evidence_rows("phase_gate", downgrade))
+        with pytest.raises(AssertionError):
+            retain_evidence(old, current)
     one = min(clean.premises["W_in"], key=repr)
     for changed in (set(), {replace(one, statement="unrelated", at=())}):
         partial = (clean.premises["W_in"] - {one}) | changed
@@ -1252,7 +1294,9 @@ def test_reference_layouts():
     double, right_sites = repeated_abs(2)
     match_shipped(double, single, site_map(left_sites, right_sites))
     # Idempotence: both abs sites in the long graph correspond to the same value.
-    match_shipped(single, double, site_map(right_sites, left_sites, {"site_1": "site_0"}))
+    with pytest.raises(AssertionError):
+        site_map(right_sites, left_sites, {"site_1": "site_0"})
+    match_shipped(single, double, site_map(right_sites, left_sites, {"site_0": "site_0", "site_1": "site_0"}))
     shifted = []
     for sites in left_sites:
         x = sites["site_0"][1]
@@ -1262,7 +1306,12 @@ def test_reference_layouts():
     # The scale and the read by the final softmax still need a witness across a shift.
     with pytest.raises(AssertionError):
         site_map(left_sites, shifted)
-    aliases = site_map(left_sites, shifted, {"site_0": "shift"})
+    with pytest.raises(AssertionError):
+        site_map(left_sites, shifted, {"site_0": "shift"})
+    for wrong in (torch.zeros(5), torch.zeros_like(shifted[0]["shift"][1])):
+        with pytest.raises(AssertionError):
+            site_map(left_sites, [{"shift": (False, wrong)}, shifted[1]], {"site_0": "shift"}, shift_axes=(-1,))
+    aliases = site_map(left_sites, shifted, {"site_0": "shift"}, shift_axes=(-1,))
     assert aliases == {"site_0": "shift"}
     for invalid in ({"site_0": "W_in"}, {"absent": "shift"}):
         with pytest.raises(AssertionError):
