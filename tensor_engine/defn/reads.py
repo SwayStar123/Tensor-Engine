@@ -273,6 +273,8 @@ def _wire(op, defn, query, tiles, values):
             if t.reverse:
                 raise DerivationError("cannot issue forward reads for a reversed recurrence")
             return f"rec {own} {ns(t.args)} {ids[id(t.state)]} {ns(t.at)} {ids[id(t.next)]} {ids[id(t.out)]}"
+        if query == "transition":
+            raise DerivationError(f"the transition wire does not encode {type(t).__name__}")
         raise TypeError(f"{op.kind}: no read encoding of {type(t).__name__}")
 
     body = [node(t) for t in nodes]
