@@ -1,10 +1,10 @@
 [phase_gate:* phase_gate:W_in phase_gate:W_out phase_gate:param/W_in phase_gate:param/W_out ref/glu_tanh:* ref/glu_tanh:W_in ref/glu_tanh:W_out ref/glu_tanh:a ref/glu_tanh:b ref/glu_tanh:param/W_in ref/glu_tanh:param/W_out ref/glu_tanh:param/a ref/glu_tanh:param/b ref/lerp_rewritten:* ref/lerp_rewritten:W_in ref/lerp_rewritten:W_out ref/lerp_rewritten:param/W_in ref/lerp_rewritten:param/W_out ref/lerp_rewritten:param/probe ref/lerp_rewritten:probe ref/parallel_act:* ref/parallel_act:W_in ref/parallel_act:W_out ref/parallel_act:a ref/parallel_act:b ref/parallel_act:param/W_in ref/parallel_act:param/W_out ref/parallel_act:param/a ref/parallel_act:param/b ref/phase_gate:* ref/phase_gate:W_in ref/phase_gate:W_out ref/phase_gate:param/W_in ref/phase_gate:param/W_out ref/sine_skip:* ref/sine_skip:W_in ref/sine_skip:W_out ref/sine_skip:param/W_in ref/sine_skip:param/W_out ref/smooth_clip:* ref/smooth_clip:W_in ref/smooth_clip:W_out ref/smooth_clip:param/W_in ref/smooth_clip:param/W_out ref/softmax_capped:* ref/softmax_capped:W_in ref/softmax_capped:W_out ref/softmax_capped:param/W_in ref/softmax_capped:param/W_out smooth_clip:* smooth_clip:W_in smooth_clip:W_out smooth_clip:param/W_in smooth_clip:param/W_out softmax_capped:* softmax_capped:W_in softmax_capped:W_out softmax_capped:param/W_in softmax_capped:param/W_out]
-Gaussian activation input 3a130c984d6820f4b4c7
+Gaussian activation input 10d9aeaa6ec4df2642bf
 [ref/gated_residual:* ref/gated_residual:W_in ref/gated_residual:W_out ref/gated_residual:a ref/gated_residual:b ref/gated_residual:effective/a ref/gated_residual:effective/b ref/gated_residual:param/W_in ref/gated_residual:param/W_out ref/gated_residual:param/a ref/gated_residual:param/b ref/glu_tanh:* ref/glu_tanh:W_in ref/glu_tanh:W_out ref/glu_tanh:a ref/glu_tanh:b ref/glu_tanh:effective/a ref/glu_tanh:effective/b ref/glu_tanh:param/W_in ref/glu_tanh:param/W_out ref/glu_tanh:param/a ref/glu_tanh:param/b ref/linear_transpose:* ref/linear_transpose:W_in ref/linear_transpose:W_out ref/linear_transpose:effective/probe ref/linear_transpose:param/W_in ref/linear_transpose:param/W_out ref/linear_transpose:param/probe ref/linear_transpose:probe ref/linear_weight_first:* ref/linear_weight_first:W_in ref/linear_weight_first:W_out ref/linear_weight_first:effective/probe ref/linear_weight_first:param/W_in ref/linear_weight_first:param/W_out ref/linear_weight_first:param/probe ref/linear_weight_first:probe ref/parallel_act:* ref/parallel_act:W_in ref/parallel_act:W_out ref/parallel_act:a ref/parallel_act:b ref/parallel_act:effective/a ref/parallel_act:effective/b ref/parallel_act:param/W_in ref/parallel_act:param/W_out ref/parallel_act:param/a ref/parallel_act:param/b ref/residual_ab:* ref/residual_ab:W_in ref/residual_ab:W_out ref/residual_ab:a ref/residual_ab:b ref/residual_ab:effective/a ref/residual_ab:effective/b ref/residual_ab:param/W_in ref/residual_ab:param/W_out ref/residual_ab:param/a ref/residual_ab:param/b ref/residual_ba:* ref/residual_ba:W_in ref/residual_ba:W_out ref/residual_ba:a ref/residual_ba:b ref/residual_ba:effective/a ref/residual_ba:effective/b ref/residual_ba:param/W_in ref/residual_ba:param/W_out ref/residual_ba:param/a ref/residual_ba:param/b ref/scores_ein:* ref/scores_ein:W_in ref/scores_ein:W_out ref/scores_ein:effective/k ref/scores_ein:effective/q ref/scores_ein:effective/v ref/scores_ein:k ref/scores_ein:param/W_in ref/scores_ein:param/W_out ref/scores_ein:param/k ref/scores_ein:param/q ref/scores_ein:param/v ref/scores_ein:q ref/scores_ein:v ref/scores_reduce:* ref/scores_reduce:W_in ref/scores_reduce:W_out ref/scores_reduce:effective/k ref/scores_reduce:effective/q ref/scores_reduce:effective/v ref/scores_reduce:k ref/scores_reduce:param/W_in ref/scores_reduce:param/W_out ref/scores_reduce:param/k ref/scores_reduce:param/q ref/scores_reduce:param/v ref/scores_reduce:q ref/scores_reduce:v ref/sigmoid_attention:* ref/sigmoid_attention:W_in ref/sigmoid_attention:W_out ref/sigmoid_attention:effective/k ref/sigmoid_attention:effective/q ref/sigmoid_attention:effective/v ref/sigmoid_attention:k ref/sigmoid_attention:param/W_in ref/sigmoid_attention:param/W_out ref/sigmoid_attention:param/k ref/sigmoid_attention:param/q ref/sigmoid_attention:param/v ref/sigmoid_attention:q ref/sigmoid_attention:v ref/transposed_weight:* ref/transposed_weight:W_in ref/transposed_weight:W_out ref/transposed_weight:effective/probe ref/transposed_weight:param/W_in ref/transposed_weight:param/W_out ref/transposed_weight:param/probe ref/transposed_weight:probe]
-Gaussian init draws 914852eb5e3228c32408
+Gaussian init draws 9c0f29281e24bef110dd
 [ref/layer_div:* ref/layer_div:W_in ref/layer_div:W_out ref/layer_div:effective/probe ref/layer_div:param/W_in ref/layer_div:param/W_out ref/layer_hand:* ref/layer_hand:W_in ref/layer_hand:W_out ref/layer_hand:effective/probe ref/layer_hand:param/W_in ref/layer_hand:param/W_out]
-LayerNorm uncorrelated coordinates 46c354d753200e62b494
-bounded centred share bacd63950562f23223e3
+LayerNorm uncorrelated coordinates 4f0f9ecb23f083eb4156
+bounded centred share d3d0b9818b00d7aea8c4
 [ref/sigmoid_attention:verification]
 W_in 08f3d0fa661c16acfa35
 W_out d0b95b2a123e589adad4
@@ -34,6 +34,8 @@ W_out 85b4234f14e4ce7b96bc
 [ref/sigmoid_tanh:verification]
 W_in 46d205c258a780d45449
 W_out a515d4bf046ef2003698
+[abs_twice:crossovers learned_temperature:crossovers phase_gate:crossovers ref/abs_max:crossovers ref/abs_relu:crossovers ref/abs_twice:crossovers ref/gated_residual:crossovers ref/gelu_tanh_hand:crossovers ref/glu_tanh:crossovers ref/half_div:crossovers ref/half_left:crossovers ref/half_mul:crossovers ref/layer_div:crossovers ref/layer_hand:crossovers ref/learned_temperature:crossovers ref/lerp_rewritten:crossovers ref/linear_transpose:crossovers ref/linear_weight_first:crossovers ref/parallel_act:crossovers ref/phase_gate:crossovers ref/residual_ab:crossovers ref/residual_ba:crossovers ref/rms_div:crossovers ref/rms_eps_first:crossovers ref/rms_inverse_first:crossovers ref/rms_two_axes:crossovers ref/rms_user:crossovers ref/rms_xx:crossovers ref/scores_ein:crossovers ref/scores_reduce:crossovers ref/sigmoid_attention:crossovers ref/sigmoid_tanh:crossovers ref/silu_gate:crossovers ref/silu_tanh:crossovers ref/sine_skip:crossovers ref/smooth_clip:crossovers ref/softmax_bias:crossovers ref/softmax_capped:crossovers ref/softmax_live_max:crossovers ref/softmax_mean_shift:crossovers ref/softmax_noshift:crossovers ref/softmax_temp:crossovers ref/softmax_temp_hand:crossovers ref/swish_hand:crossovers ref/transposed_weight:crossovers smooth_clip:crossovers softmax_bias:crossovers softmax_capped:crossovers]
+W_in 4a441d9e01d6ed2fa751
 [phase_gate:verification ref/phase_gate:verification]
 W_in 4d593f26f83e9ca83378
 W_out 7cf1a4d5a450e2b0e2da
@@ -110,33 +112,31 @@ W_out e8ff830aa8b44b3bf485
 k d00c1a8b58473c78a742
 q 27a6b75ff747523f563a
 v c207308733e9403b314e
-[abs_twice:crossovers learned_temperature:crossovers phase_gate:crossovers ref/abs_max:crossovers ref/abs_relu:crossovers ref/abs_twice:crossovers ref/gated_residual:crossovers ref/gelu_tanh_hand:crossovers ref/glu_tanh:crossovers ref/half_div:crossovers ref/half_left:crossovers ref/half_mul:crossovers ref/layer_div:crossovers ref/layer_hand:crossovers ref/learned_temperature:crossovers ref/lerp_rewritten:crossovers ref/linear_transpose:crossovers ref/linear_weight_first:crossovers ref/parallel_act:crossovers ref/phase_gate:crossovers ref/residual_ab:crossovers ref/residual_ba:crossovers ref/rms_div:crossovers ref/rms_eps_first:crossovers ref/rms_inverse_first:crossovers ref/rms_two_axes:crossovers ref/rms_user:crossovers ref/rms_xx:crossovers ref/scores_ein:crossovers ref/scores_reduce:crossovers ref/sigmoid_attention:crossovers ref/sigmoid_tanh:crossovers ref/silu_gate:crossovers ref/silu_tanh:crossovers ref/sine_skip:crossovers ref/smooth_clip:crossovers ref/softmax_bias:crossovers ref/softmax_capped:crossovers ref/softmax_live_max:crossovers ref/softmax_mean_shift:crossovers ref/softmax_noshift:crossovers ref/softmax_temp:crossovers ref/softmax_temp_hand:crossovers ref/swish_hand:crossovers ref/transposed_weight:crossovers smooth_clip:crossovers softmax_bias:crossovers softmax_capped:crossovers]
-W_in f2132ebb4d80c192f3c6
-[ref/rms_two_axes:crossovers]
-W_out 36de85461be955c5872b
-merge b395a836e64d91fd38c1
-probe 1032fcbb4076bef27dbb
-split 47b6735b9b3aebcf1b20
+[ref/scores_ein:crossovers ref/scores_reduce:crossovers ref/sigmoid_attention:crossovers]
+W_out 1743e297914a8ee9b4b1
+k ef98489789e752ec73cf
+q 04e6bd586834edb06a8d
+v c650f9a51c3bc80ba4d4
+weights b3f2090b49658ba0f8ec
 [ref/gated_residual:crossovers ref/glu_tanh:crossovers ref/parallel_act:crossovers ref/residual_ab:crossovers ref/residual_ba:crossovers]
-W_out 47eae1d3e7e1c2dd7e43
-a e8d44b02ac2ac647bfb3
-b c7706d9d3f48b6e729e7
-probe 910bbf88c019a0bafcb4
+W_out 21191fe3291d314c2a90
+a 22fb4c6d119548e57adc
+b d372fea09a6cebf98b8e
+probe 19e159e552893782281e
+[ref/rms_two_axes:crossovers]
+W_out 371abe5dfc6c1f1ff84c
+merge 7c24ad68b69b4a78732d
+probe bd33a447836e823e93ac
+split 5946eff03b235e3e04c8
 [abs_twice:tensor_scales learned_temperature:tensor_scales phase_gate:tensor_scales ref/abs_max:tensor_scales ref/abs_relu:tensor_scales ref/abs_twice:tensor_scales ref/gated_residual:tensor_scales ref/gelu_tanh_hand:tensor_scales ref/glu_tanh:tensor_scales ref/half_div:tensor_scales ref/half_left:tensor_scales ref/half_mul:tensor_scales ref/layer_div:tensor_scales ref/layer_hand:tensor_scales ref/learned_temperature:tensor_scales ref/lerp_rewritten:tensor_scales ref/linear_transpose:tensor_scales ref/linear_weight_first:tensor_scales ref/parallel_act:tensor_scales ref/phase_gate:tensor_scales ref/residual_ab:tensor_scales ref/residual_ba:tensor_scales ref/rms_div:tensor_scales ref/rms_eps_first:tensor_scales ref/rms_inverse_first:tensor_scales ref/rms_two_axes:tensor_scales ref/rms_user:tensor_scales ref/rms_xx:tensor_scales ref/scores_ein:tensor_scales ref/scores_reduce:tensor_scales ref/sigmoid_attention:tensor_scales ref/sigmoid_tanh:tensor_scales ref/silu_gate:tensor_scales ref/silu_tanh:tensor_scales ref/sine_skip:tensor_scales ref/smooth_clip:tensor_scales ref/softmax_bias:tensor_scales ref/softmax_capped:tensor_scales ref/softmax_live_max:tensor_scales ref/softmax_mean_shift:tensor_scales ref/softmax_noshift:tensor_scales ref/softmax_temp:tensor_scales ref/softmax_temp_hand:tensor_scales ref/swish_hand:tensor_scales ref/transposed_weight:tensor_scales smooth_clip:tensor_scales softmax_bias:tensor_scales softmax_capped:tensor_scales]
 W_out 640ba0a98a942f009ee2
 x 89a0222fc045ec071b02
 [abs_twice:crossovers learned_temperature:crossovers phase_gate:crossovers ref/abs_max:crossovers ref/abs_relu:crossovers ref/abs_twice:crossovers ref/gelu_tanh_hand:crossovers ref/half_div:crossovers ref/half_left:crossovers ref/half_mul:crossovers ref/layer_div:crossovers ref/layer_hand:crossovers ref/learned_temperature:crossovers ref/lerp_rewritten:crossovers ref/phase_gate:crossovers ref/rms_div:crossovers ref/rms_eps_first:crossovers ref/rms_inverse_first:crossovers ref/rms_user:crossovers ref/rms_xx:crossovers ref/sigmoid_tanh:crossovers ref/silu_gate:crossovers ref/silu_tanh:crossovers ref/sine_skip:crossovers ref/smooth_clip:crossovers ref/softmax_bias:crossovers ref/softmax_capped:crossovers ref/softmax_live_max:crossovers ref/softmax_mean_shift:crossovers ref/softmax_noshift:crossovers ref/softmax_temp:crossovers ref/softmax_temp_hand:crossovers ref/swish_hand:crossovers smooth_clip:crossovers softmax_bias:crossovers softmax_capped:crossovers]
-W_out eedad09fca76bcfa5c4e
-probe 78c6003a1b56241a014f
+W_out 8d6116029804a8794f9d
+probe 00e077918036e843ecfd
 [ref/linear_transpose:crossovers ref/linear_weight_first:crossovers ref/transposed_weight:crossovers]
-W_out f65d67bc7e81213ae219
-probe b7be7300535fa81d2529
-[ref/scores_ein:crossovers ref/scores_reduce:crossovers ref/sigmoid_attention:crossovers]
-W_out ffa6d352ab15a61db926
-k 4a3dbb3161afcd96b358
-q b1fe3df562b6e8475e46
-v 42629460b518c9c47874
-weights 09bdfa3acc18073ee2c4
+W_out f7607713b47b66887a45
+probe 3a716956fc03b0aa1ae1
 [ref/gated_residual:qualification ref/glu_tanh:qualification ref/parallel_act:qualification ref/residual_ab:qualification ref/residual_ba:qualification]
 a 5174c56048efdfd329d5
 b 58a1a890fe30e45cf72c
@@ -159,15 +159,15 @@ act_saturating_change 22dab5ecb1888e2bb302
 [phase_gate:claims ref/gated_residual:claims ref/phase_gate:claims ref/sigmoid_attention:claims ref/sigmoid_tanh:claims]
 act_sigmoid_forward 70f165b44b95f40903a8
 [ref/scores_ein:* ref/scores_ein:W_in ref/scores_ein:W_out ref/scores_ein:k ref/scores_ein:param/W_in ref/scores_ein:param/W_out ref/scores_ein:param/k ref/scores_ein:param/q ref/scores_ein:param/v ref/scores_ein:q ref/scores_ein:v ref/scores_reduce:* ref/scores_reduce:W_in ref/scores_reduce:W_out ref/scores_reduce:k ref/scores_reduce:param/W_in ref/scores_reduce:param/W_out ref/scores_reduce:param/k ref/scores_reduce:param/q ref/scores_reduce:param/v ref/scores_reduce:q ref/scores_reduce:v ref/sigmoid_attention:* ref/sigmoid_attention:W_in ref/sigmoid_attention:W_out ref/sigmoid_attention:k ref/sigmoid_attention:param/W_in ref/sigmoid_attention:param/W_out ref/sigmoid_attention:param/k ref/sigmoid_attention:param/q ref/sigmoid_attention:param/v ref/sigmoid_attention:q ref/sigmoid_attention:v]
-activation alignment e8cc891b02f2003b71a2
-attained alignment e55a3f87852bedc3e4bf
-attained score scale 78921aa6251956889de8
-coefficient-gradient independence b126459eb962e9210292
-summed terms not anticorrelated 90e185233ae4248740ce
+activation alignment 8c3172b1d5f5e03b238c
+attained alignment ceb29628d4d02dbdaa69
+attained score scale 7605df317b16e78299e7
+coefficient-gradient independence 83b91b52bdf30994b1f5
+summed terms not anticorrelated 46d64088e9225cc64ed1
 [phase_gate:* phase_gate:W_in phase_gate:W_out phase_gate:effective/probe phase_gate:param/W_in phase_gate:param/W_out ref/gated_residual:* ref/gated_residual:W_in ref/gated_residual:W_out ref/gated_residual:a ref/gated_residual:b ref/gated_residual:effective/gate ref/gated_residual:param/W_in ref/gated_residual:param/W_out ref/gated_residual:param/a ref/gated_residual:param/b ref/glu_tanh:* ref/glu_tanh:W_in ref/glu_tanh:W_out ref/glu_tanh:a ref/glu_tanh:b ref/glu_tanh:effective/right ref/glu_tanh:param/W_in ref/glu_tanh:param/W_out ref/glu_tanh:param/a ref/glu_tanh:param/b ref/lerp_rewritten:* ref/lerp_rewritten:W_in ref/lerp_rewritten:W_out ref/lerp_rewritten:effective/target ref/lerp_rewritten:param/W_in ref/lerp_rewritten:param/W_out ref/lerp_rewritten:param/probe ref/lerp_rewritten:probe ref/parallel_act:* ref/parallel_act:W_in ref/parallel_act:W_out ref/parallel_act:a ref/parallel_act:b ref/parallel_act:effective/right ref/parallel_act:param/W_in ref/parallel_act:param/W_out ref/parallel_act:param/a ref/parallel_act:param/b ref/phase_gate:* ref/phase_gate:W_in ref/phase_gate:W_out ref/phase_gate:effective/probe ref/phase_gate:param/W_in ref/phase_gate:param/W_out ref/sigmoid_attention:* ref/sigmoid_attention:W_in ref/sigmoid_attention:W_out ref/sigmoid_attention:effective/weights ref/sigmoid_attention:k ref/sigmoid_attention:param/W_in ref/sigmoid_attention:param/W_out ref/sigmoid_attention:param/k ref/sigmoid_attention:param/q ref/sigmoid_attention:param/v ref/sigmoid_attention:q ref/sigmoid_attention:v ref/sigmoid_tanh:* ref/sigmoid_tanh:W_in ref/sigmoid_tanh:W_out ref/sigmoid_tanh:effective/probe ref/sigmoid_tanh:param/W_in ref/sigmoid_tanh:param/W_out ref/smooth_clip:* ref/smooth_clip:W_in ref/smooth_clip:W_out ref/smooth_clip:effective/probe ref/smooth_clip:param/W_in ref/smooth_clip:param/W_out ref/softmax_capped:* ref/softmax_capped:W_in ref/softmax_capped:W_out ref/softmax_capped:effective/probe_0 ref/softmax_capped:param/W_in ref/softmax_capped:param/W_out smooth_clip:* smooth_clip:W_in smooth_clip:W_out smooth_clip:effective/probe smooth_clip:param/W_in smooth_clip:param/W_out softmax_capped:* softmax_capped:W_in softmax_capped:W_out softmax_capped:effective/probe_0 softmax_capped:param/W_in softmax_capped:param/W_out]
-activation change in range 68e01f58b30bbb35b196
+activation change in range 81d144926d1b1bec3eeb
 [abs_twice:* abs_twice:W_in abs_twice:W_out abs_twice:param/W_in abs_twice:param/W_out phase_gate:* phase_gate:W_in phase_gate:W_out phase_gate:param/W_in phase_gate:param/W_out ref/abs_max:* ref/abs_max:W_in ref/abs_max:W_out ref/abs_max:param/W_in ref/abs_max:param/W_out ref/abs_relu:* ref/abs_relu:W_in ref/abs_relu:W_out ref/abs_relu:param/W_in ref/abs_relu:param/W_out ref/abs_twice:* ref/abs_twice:W_in ref/abs_twice:W_out ref/abs_twice:param/W_in ref/abs_twice:param/W_out ref/gated_residual:* ref/gated_residual:W_in ref/gated_residual:W_out ref/gated_residual:a ref/gated_residual:b ref/gated_residual:param/W_in ref/gated_residual:param/W_out ref/gated_residual:param/a ref/gated_residual:param/b ref/gelu_tanh_hand:* ref/gelu_tanh_hand:W_in ref/gelu_tanh_hand:W_out ref/gelu_tanh_hand:param/W_in ref/gelu_tanh_hand:param/W_out ref/glu_tanh:* ref/glu_tanh:W_in ref/glu_tanh:W_out ref/glu_tanh:a ref/glu_tanh:b ref/glu_tanh:param/W_in ref/glu_tanh:param/W_out ref/glu_tanh:param/a ref/glu_tanh:param/b ref/lerp_rewritten:* ref/lerp_rewritten:W_in ref/lerp_rewritten:W_out ref/lerp_rewritten:param/W_in ref/lerp_rewritten:param/W_out ref/lerp_rewritten:param/probe ref/lerp_rewritten:probe ref/parallel_act:* ref/parallel_act:W_in ref/parallel_act:W_out ref/parallel_act:a ref/parallel_act:b ref/parallel_act:param/W_in ref/parallel_act:param/W_out ref/parallel_act:param/a ref/parallel_act:param/b ref/phase_gate:* ref/phase_gate:W_in ref/phase_gate:W_out ref/phase_gate:param/W_in ref/phase_gate:param/W_out ref/sigmoid_attention:* ref/sigmoid_attention:W_in ref/sigmoid_attention:W_out ref/sigmoid_attention:k ref/sigmoid_attention:param/W_in ref/sigmoid_attention:param/W_out ref/sigmoid_attention:param/k ref/sigmoid_attention:param/q ref/sigmoid_attention:param/v ref/sigmoid_attention:q ref/sigmoid_attention:v ref/sigmoid_tanh:* ref/sigmoid_tanh:W_in ref/sigmoid_tanh:W_out ref/sigmoid_tanh:param/W_in ref/sigmoid_tanh:param/W_out ref/silu_gate:* ref/silu_gate:W_in ref/silu_gate:W_out ref/silu_gate:param/W_in ref/silu_gate:param/W_out ref/silu_tanh:* ref/silu_tanh:W_in ref/silu_tanh:W_out ref/silu_tanh:param/W_in ref/silu_tanh:param/W_out ref/sine_skip:* ref/sine_skip:W_in ref/sine_skip:W_out ref/sine_skip:param/W_in ref/sine_skip:param/W_out ref/smooth_clip:* ref/smooth_clip:W_in ref/smooth_clip:W_out ref/smooth_clip:param/W_in ref/smooth_clip:param/W_out ref/softmax_capped:* ref/softmax_capped:W_in ref/softmax_capped:W_out ref/softmax_capped:param/W_in ref/softmax_capped:param/W_out ref/swish_hand:* ref/swish_hand:W_in ref/swish_hand:W_out ref/swish_hand:param/W_in ref/swish_hand:param/W_out smooth_clip:* smooth_clip:W_in smooth_clip:W_out smooth_clip:param/W_in smooth_clip:param/W_out softmax_capped:* softmax_capped:W_in softmax_capped:W_out softmax_capped:param/W_in softmax_capped:param/W_out]
-activation gradient independence 3acd2b400499a431529c
+activation gradient independence 921e82f8b01cc2300a95
 [abs_twice:claims learned_temperature:claims phase_gate:claims ref/abs_max:claims ref/abs_relu:claims ref/abs_twice:claims ref/gated_residual:claims ref/gelu_tanh_hand:claims ref/glu_tanh:claims ref/half_div:claims ref/half_left:claims ref/half_mul:claims ref/layer_div:claims ref/layer_hand:claims ref/learned_temperature:claims ref/lerp_rewritten:claims ref/linear_transpose:claims ref/linear_weight_first:claims ref/parallel_act:claims ref/phase_gate:claims ref/residual_ab:claims ref/residual_ba:claims ref/rms_div:claims ref/rms_eps_first:claims ref/rms_inverse_first:claims ref/rms_two_axes:claims ref/rms_user:claims ref/rms_xx:claims ref/scores_ein:claims ref/scores_reduce:claims ref/sigmoid_attention:claims ref/sigmoid_tanh:claims ref/silu_gate:claims ref/silu_tanh:claims ref/sine_skip:claims ref/smooth_clip:claims ref/softmax_bias:claims ref/softmax_capped:claims ref/softmax_live_max:claims ref/softmax_mean_shift:claims ref/softmax_noshift:claims ref/softmax_temp:claims ref/softmax_temp_hand:claims ref/swish_hand:claims ref/transposed_weight:claims smooth_clip:claims softmax_bias:claims softmax_capped:claims]
 adam_damping 1391261738d4abed0f9f
 adam_step_bound 781a1b5e7df378a95853
@@ -181,43 +181,43 @@ add_backward 69002b0c5bd84e40891c
 add_bound 8cb4792db7a25dfabd46
 add_forward 4cfdb30f3ebe969a396d
 [ref/scores_ein:* ref/scores_reduce:*]
-aligned head change 0210111852df7156dfa9
-non-lazy tensor at mix 5c4440547190d20dd27b
-non-lazy tensor at weights deee53223bb60782e194
-nondegenerate read at probe (input 0, input) at weights dca05e6e832efd975f32
-operands read given their shared input 66d02d22be8750920d9f
-readout coherence, generic constants a3da58af7e10ac17a383
+aligned head change fda29ee05133cab83200
+non-lazy tensor at mix caee69a3b3e72ec67300
+non-lazy tensor at weights 862363c9eb1f99d50d9c
+nondegenerate read at probe (input 0, input) at weights b8613bb3f1a0e591c198
+operands read given their shared input 44ba6cdacf9181ab0a67
+readout coherence, generic constants 352d300dec23f5308a6c
 [ref/scores_ein:* ref/scores_ein:k ref/scores_ein:param/k ref/scores_ein:param/q ref/scores_ein:q ref/scores_reduce:* ref/scores_reduce:k ref/scores_reduce:param/k ref/scores_reduce:param/q ref/scores_reduce:q]
-at least two visible keys 61c72f03f64d78fad1ae
-attained change not cancelled 6b7e6c92647cd380a98a
+at least two visible keys 434453136ab08756d35b
+attained change not cancelled 454dc59ca8c80e581adb
 [abs_twice:* abs_twice:W_in abs_twice:W_out abs_twice:param/W_in abs_twice:param/W_out learned_temperature:* learned_temperature:W_in learned_temperature:W_out learned_temperature:param/W_in learned_temperature:param/W_out learned_temperature:param/probe_0 learned_temperature:probe_0 phase_gate:* phase_gate:W_in phase_gate:W_out phase_gate:param/W_in phase_gate:param/W_out ref/abs_max:* ref/abs_max:W_in ref/abs_max:W_out ref/abs_max:param/W_in ref/abs_max:param/W_out ref/abs_relu:* ref/abs_relu:W_in ref/abs_relu:W_out ref/abs_relu:param/W_in ref/abs_relu:param/W_out ref/abs_twice:* ref/abs_twice:W_in ref/abs_twice:W_out ref/abs_twice:param/W_in ref/abs_twice:param/W_out ref/gated_residual:* ref/gated_residual:W_in ref/gated_residual:W_out ref/gated_residual:a ref/gated_residual:b ref/gated_residual:param/W_in ref/gated_residual:param/W_out ref/gated_residual:param/a ref/gated_residual:param/b ref/gelu_tanh_hand:* ref/gelu_tanh_hand:W_in ref/gelu_tanh_hand:W_out ref/gelu_tanh_hand:param/W_in ref/gelu_tanh_hand:param/W_out ref/glu_tanh:* ref/glu_tanh:W_in ref/glu_tanh:W_out ref/glu_tanh:a ref/glu_tanh:b ref/glu_tanh:param/W_in ref/glu_tanh:param/W_out ref/glu_tanh:param/a ref/glu_tanh:param/b ref/half_div:* ref/half_div:W_in ref/half_div:W_out ref/half_div:param/W_in ref/half_div:param/W_out ref/half_left:* ref/half_left:W_in ref/half_left:W_out ref/half_left:param/W_in ref/half_left:param/W_out ref/half_mul:* ref/half_mul:W_in ref/half_mul:W_out ref/half_mul:param/W_in ref/half_mul:param/W_out ref/layer_div:* ref/layer_div:W_in ref/layer_div:W_out ref/layer_div:param/W_in ref/layer_div:param/W_out ref/layer_hand:* ref/layer_hand:W_in ref/layer_hand:W_out ref/layer_hand:param/W_in ref/layer_hand:param/W_out ref/learned_temperature:* ref/learned_temperature:W_in ref/learned_temperature:W_out ref/learned_temperature:param/W_in ref/learned_temperature:param/W_out ref/learned_temperature:param/probe_0 ref/learned_temperature:probe_0 ref/lerp_rewritten:* ref/lerp_rewritten:W_in ref/lerp_rewritten:W_out ref/lerp_rewritten:param/W_in ref/lerp_rewritten:param/W_out ref/lerp_rewritten:param/probe ref/lerp_rewritten:probe ref/linear_transpose:* ref/linear_transpose:W_in ref/linear_transpose:W_out ref/linear_transpose:param/W_in ref/linear_transpose:param/W_out ref/linear_transpose:param/probe ref/linear_transpose:probe ref/linear_weight_first:* ref/linear_weight_first:W_in ref/linear_weight_first:W_out ref/linear_weight_first:param/W_in ref/linear_weight_first:param/W_out ref/linear_weight_first:param/probe ref/linear_weight_first:probe ref/parallel_act:* ref/parallel_act:W_in ref/parallel_act:W_out ref/parallel_act:a ref/parallel_act:b ref/parallel_act:param/W_in ref/parallel_act:param/W_out ref/parallel_act:param/a ref/parallel_act:param/b ref/phase_gate:* ref/phase_gate:W_in ref/phase_gate:W_out ref/phase_gate:param/W_in ref/phase_gate:param/W_out ref/residual_ab:* ref/residual_ab:W_in ref/residual_ab:W_out ref/residual_ab:a ref/residual_ab:b ref/residual_ab:param/W_in ref/residual_ab:param/W_out ref/residual_ab:param/a ref/residual_ab:param/b ref/residual_ba:* ref/residual_ba:W_in ref/residual_ba:W_out ref/residual_ba:a ref/residual_ba:b ref/residual_ba:param/W_in ref/residual_ba:param/W_out ref/residual_ba:param/a ref/residual_ba:param/b ref/rms_div:* ref/rms_div:W_in ref/rms_div:W_out ref/rms_div:param/W_in ref/rms_div:param/W_out ref/rms_eps_first:* ref/rms_eps_first:W_in ref/rms_eps_first:W_out ref/rms_eps_first:param/W_in ref/rms_eps_first:param/W_out ref/rms_inverse_first:* ref/rms_inverse_first:W_in ref/rms_inverse_first:W_out ref/rms_inverse_first:param/W_in ref/rms_inverse_first:param/W_out ref/rms_two_axes:* ref/rms_two_axes:W_in ref/rms_two_axes:W_out ref/rms_two_axes:merge ref/rms_two_axes:param/W_in ref/rms_two_axes:param/W_out ref/rms_two_axes:param/merge ref/rms_two_axes:param/split ref/rms_two_axes:split ref/rms_user:* ref/rms_user:W_in ref/rms_user:W_out ref/rms_user:param/W_in ref/rms_user:param/W_out ref/rms_xx:* ref/rms_xx:W_in ref/rms_xx:W_out ref/rms_xx:param/W_in ref/rms_xx:param/W_out ref/scores_ein:* ref/scores_ein:W_in ref/scores_ein:W_out ref/scores_ein:k ref/scores_ein:param/W_in ref/scores_ein:param/W_out ref/scores_ein:param/k ref/scores_ein:param/q ref/scores_ein:param/v ref/scores_ein:q ref/scores_ein:v ref/scores_reduce:* ref/scores_reduce:W_in ref/scores_reduce:W_out ref/scores_reduce:k ref/scores_reduce:param/W_in ref/scores_reduce:param/W_out ref/scores_reduce:param/k ref/scores_reduce:param/q ref/scores_reduce:param/v ref/scores_reduce:q ref/scores_reduce:v ref/sigmoid_attention:* ref/sigmoid_attention:W_in ref/sigmoid_attention:W_out ref/sigmoid_attention:k ref/sigmoid_attention:param/W_in ref/sigmoid_attention:param/W_out ref/sigmoid_attention:param/k ref/sigmoid_attention:param/q ref/sigmoid_attention:param/v ref/sigmoid_attention:q ref/sigmoid_attention:v ref/sigmoid_tanh:* ref/sigmoid_tanh:W_in ref/sigmoid_tanh:W_out ref/sigmoid_tanh:param/W_in ref/sigmoid_tanh:param/W_out ref/silu_gate:* ref/silu_gate:W_in ref/silu_gate:W_out ref/silu_gate:param/W_in ref/silu_gate:param/W_out ref/silu_tanh:* ref/silu_tanh:W_in ref/silu_tanh:W_out ref/silu_tanh:param/W_in ref/silu_tanh:param/W_out ref/sine_skip:* ref/sine_skip:W_in ref/sine_skip:W_out ref/sine_skip:param/W_in ref/sine_skip:param/W_out ref/smooth_clip:* ref/smooth_clip:W_in ref/smooth_clip:W_out ref/smooth_clip:param/W_in ref/smooth_clip:param/W_out ref/softmax_bias:* ref/softmax_bias:W_in ref/softmax_bias:W_out ref/softmax_bias:param/W_in ref/softmax_bias:param/W_out ref/softmax_bias:param/probe_0 ref/softmax_bias:probe_0 ref/softmax_capped:* ref/softmax_capped:W_in ref/softmax_capped:W_out ref/softmax_capped:param/W_in ref/softmax_capped:param/W_out ref/softmax_live_max:* ref/softmax_live_max:W_in ref/softmax_live_max:W_out ref/softmax_live_max:param/W_in ref/softmax_live_max:param/W_out ref/softmax_mean_shift:* ref/softmax_mean_shift:W_in ref/softmax_mean_shift:W_out ref/softmax_mean_shift:param/W_in ref/softmax_mean_shift:param/W_out ref/softmax_noshift:* ref/softmax_noshift:W_in ref/softmax_noshift:W_out ref/softmax_noshift:param/W_in ref/softmax_noshift:param/W_out ref/softmax_temp:* ref/softmax_temp:W_in ref/softmax_temp:W_out ref/softmax_temp:param/W_in ref/softmax_temp:param/W_out ref/softmax_temp_hand:* ref/softmax_temp_hand:W_in ref/softmax_temp_hand:W_out ref/softmax_temp_hand:param/W_in ref/softmax_temp_hand:param/W_out ref/swish_hand:* ref/swish_hand:W_in ref/swish_hand:W_out ref/swish_hand:param/W_in ref/swish_hand:param/W_out ref/transposed_weight:* ref/transposed_weight:W_in ref/transposed_weight:W_out ref/transposed_weight:param/W_in ref/transposed_weight:param/W_out ref/transposed_weight:param/probe ref/transposed_weight:probe smooth_clip:* smooth_clip:W_in smooth_clip:W_out smooth_clip:param/W_in smooth_clip:param/W_out softmax_bias:* softmax_bias:W_in softmax_bias:W_out softmax_bias:param/W_in softmax_bias:param/W_out softmax_bias:param/probe_0 softmax_bias:probe_0 softmax_capped:* softmax_capped:W_in softmax_capped:W_out softmax_capped:param/W_in softmax_capped:param/W_out]
-attained accumulated update 2cbc69fdd854367a9573
-attained grown action on a new vector 6cea61f29c2da3a19d0a
-attained step magnitude 2ba855f1a2f8688f7f3e
-change terms not anticorrelated 6e8c4ea3c73d62aeaba0
-conditionally Gaussian update coherence d69334425b9275520411
-dense gradient support 3be3292f7ab552e275d2
-dense gradient support beyond the sample 268ed1fa3161230f0cdd
-product scale coefficient 31d7d802d2c532ffcd9b
-propagation split's draw law 168e4fe50c544aac9c3b
-summed backward noncancellation a71caac4e742d15511e9
-unbuilt change independence 8f2faa26cefa83b303e6
-[ref/residual_ab:* ref/residual_ab:a ref/residual_ab:b ref/residual_ab:param/a ref/residual_ab:param/b ref/residual_ba:* ref/residual_ba:a ref/residual_ba:b ref/residual_ba:param/a ref/residual_ba:param/b ref/sine_skip:* ref/sine_skip:W_in ref/sine_skip:param/W_in]
-attained change not cancelled 0fe19227dea9f334f748
-[learned_temperature:* learned_temperature:param/probe_0 learned_temperature:probe_0 ref/learned_temperature:* ref/learned_temperature:param/probe_0 ref/learned_temperature:probe_0]
-attained change not cancelled 3dabd84af94813b9da7c
-broadcast gradient mean at probe_0 dde959dd3ec6c7a3ea5e
-one-sided gradient coefficients f09b39d1519aee36510f
-[ref/glu_tanh:* ref/glu_tanh:a ref/glu_tanh:b ref/glu_tanh:param/a ref/glu_tanh:param/b ref/parallel_act:* ref/parallel_act:a ref/parallel_act:b ref/parallel_act:param/a ref/parallel_act:param/b]
-attained change not cancelled 815f5cbecdd5789e4150
+attained accumulated update 32e90ec704c6e747f4b2
+attained grown action on a new vector 54ed270930c3a10b5354
+attained step magnitude 538457e4b7987db89667
+change terms not anticorrelated f0abb58b5d2cbaa78068
+conditionally Gaussian update coherence 283b811eca7156336748
+dense gradient support beyond the sample 9791d60514a49be9980e
+dense gradient support db7a98e92a917bc74af7
+product scale coefficient db667a8e6e519ff65e91
+propagation split's draw law fcd45b86b176eee990d9
+summed backward noncancellation f169abec32daffe76e30
+unbuilt change independence 230822389f0d30ac60c6
 [ref/sigmoid_attention:* ref/sigmoid_attention:k ref/sigmoid_attention:param/k ref/sigmoid_attention:param/q ref/sigmoid_attention:q]
-attained change not cancelled a8a091d9d4cbdc669ed4
+attained change not cancelled 1c70612ee9144e61c492
 [ref/gated_residual:* ref/gated_residual:a ref/gated_residual:b ref/gated_residual:param/a ref/gated_residual:param/b]
-attained change not cancelled b9ad95b697b8163f645a
+attained change not cancelled 4ea8a1f0a5718560201a
+[ref/glu_tanh:* ref/glu_tanh:a ref/glu_tanh:b ref/glu_tanh:param/a ref/glu_tanh:param/b ref/parallel_act:* ref/parallel_act:a ref/parallel_act:b ref/parallel_act:param/a ref/parallel_act:param/b]
+attained change not cancelled 8cef89cf4635c052641f
+[ref/residual_ab:* ref/residual_ab:a ref/residual_ab:b ref/residual_ab:param/a ref/residual_ab:param/b ref/residual_ba:* ref/residual_ba:a ref/residual_ba:b ref/residual_ba:param/a ref/residual_ba:param/b ref/sine_skip:* ref/sine_skip:W_in ref/sine_skip:param/W_in]
+attained change not cancelled aa1ca007d1e290b566a1
+[learned_temperature:* learned_temperature:param/probe_0 learned_temperature:probe_0 ref/learned_temperature:* ref/learned_temperature:param/probe_0 ref/learned_temperature:probe_0]
+attained change not cancelled f645326d88a65da295c2
+broadcast gradient mean at probe_0 583391adf7f9bc9f9c42
+one-sided gradient coefficients 46d90325475f855be486
 [ref/softmax_bias:* ref/softmax_bias:W_in ref/softmax_bias:W_out ref/softmax_bias:param/W_in ref/softmax_bias:param/W_out ref/softmax_bias:param/probe_0 ref/softmax_bias:probe_0 softmax_bias:* softmax_bias:W_in softmax_bias:W_out softmax_bias:param/W_in softmax_bias:param/W_out softmax_bias:param/probe_0 softmax_bias:probe_0]
-attained training-scale gradient sum e2e0a9ef670655f6a28c
+attained training-scale gradient sum 88edeac5a50b6bd8e5b4
 [learned_temperature:* ref/learned_temperature:* ref/scores_ein:* ref/scores_reduce:* ref/sigmoid_attention:*]
-attainment step undetermined 20ad0e4b794ac65cd5a1
+attainment step undetermined 6354b9acce2d5d4d1693
 [ref/scores_ein:claims ref/scores_reduce:claims ref/sigmoid_attention:claims]
 attend_backward_probs ddaa4d458d6fd3f3416f
 attend_backward_values 980fa8a2d5416489432b
@@ -228,60 +228,60 @@ contract_init_forward c7facfbd53860b752064
 equicorrelated_sum dff54fa745752fc914e1
 weight_decay_equilibrium 122583db97b373267bad
 [ref/gated_residual:* ref/gated_residual:W_in ref/gated_residual:W_out ref/gated_residual:a ref/gated_residual:b ref/gated_residual:param/W_in ref/gated_residual:param/W_out ref/gated_residual:param/a ref/gated_residual:param/b ref/glu_tanh:* ref/glu_tanh:W_in ref/glu_tanh:W_out ref/glu_tanh:a ref/glu_tanh:b ref/glu_tanh:param/W_in ref/glu_tanh:param/W_out ref/glu_tanh:param/a ref/glu_tanh:param/b ref/linear_transpose:* ref/linear_transpose:W_in ref/linear_transpose:W_out ref/linear_transpose:param/W_in ref/linear_transpose:param/W_out ref/linear_transpose:param/probe ref/linear_transpose:probe ref/linear_weight_first:* ref/linear_weight_first:W_in ref/linear_weight_first:W_out ref/linear_weight_first:param/W_in ref/linear_weight_first:param/W_out ref/linear_weight_first:param/probe ref/linear_weight_first:probe ref/parallel_act:* ref/parallel_act:W_in ref/parallel_act:W_out ref/parallel_act:a ref/parallel_act:b ref/parallel_act:param/W_in ref/parallel_act:param/W_out ref/parallel_act:param/a ref/parallel_act:param/b ref/residual_ab:* ref/residual_ab:W_in ref/residual_ab:W_out ref/residual_ab:a ref/residual_ab:b ref/residual_ab:param/W_in ref/residual_ab:param/W_out ref/residual_ab:param/a ref/residual_ab:param/b ref/residual_ba:* ref/residual_ba:W_in ref/residual_ba:W_out ref/residual_ba:a ref/residual_ba:b ref/residual_ba:param/W_in ref/residual_ba:param/W_out ref/residual_ba:param/a ref/residual_ba:param/b ref/rms_two_axes:* ref/rms_two_axes:W_in ref/rms_two_axes:W_out ref/rms_two_axes:merge ref/rms_two_axes:param/W_in ref/rms_two_axes:param/W_out ref/rms_two_axes:param/merge ref/rms_two_axes:param/split ref/rms_two_axes:split ref/scores_ein:* ref/scores_ein:W_in ref/scores_ein:W_out ref/scores_ein:k ref/scores_ein:param/W_in ref/scores_ein:param/W_out ref/scores_ein:param/k ref/scores_ein:param/q ref/scores_ein:param/v ref/scores_ein:q ref/scores_ein:v ref/scores_reduce:* ref/scores_reduce:W_in ref/scores_reduce:W_out ref/scores_reduce:k ref/scores_reduce:param/W_in ref/scores_reduce:param/W_out ref/scores_reduce:param/k ref/scores_reduce:param/q ref/scores_reduce:param/v ref/scores_reduce:q ref/scores_reduce:v ref/sigmoid_attention:* ref/sigmoid_attention:W_in ref/sigmoid_attention:W_out ref/sigmoid_attention:k ref/sigmoid_attention:param/W_in ref/sigmoid_attention:param/W_out ref/sigmoid_attention:param/k ref/sigmoid_attention:param/q ref/sigmoid_attention:param/v ref/sigmoid_attention:q ref/sigmoid_attention:v ref/transposed_weight:* ref/transposed_weight:W_in ref/transposed_weight:W_out ref/transposed_weight:param/W_in ref/transposed_weight:param/W_out ref/transposed_weight:param/probe ref/transposed_weight:probe]
-backward alignment e6186fef85ae0f7bc062
-trained random backward independence 08d7f42082c4bd3089bb
+backward alignment 1fb3bde02c1d999637e9
+trained random backward independence 0a2d8337730c71956bfa
 [learned_temperature:claims ref/learned_temperature:claims ref/softmax_bias:claims ref/softmax_capped:claims ref/softmax_live_max:claims ref/softmax_mean_shift:claims ref/softmax_noshift:claims ref/softmax_temp:claims ref/softmax_temp_hand:claims softmax_bias:claims softmax_capped:claims]
 block_softmax_derivative 34a8d66a73c19ac3137e
 block_softmax_weights 67c993161f9dc12b5961
 [ref/rms_div:* ref/rms_div:W_in ref/rms_div:W_out ref/rms_div:effective/probe ref/rms_div:param/W_in ref/rms_div:param/W_out ref/rms_eps_first:* ref/rms_eps_first:W_in ref/rms_eps_first:W_out ref/rms_eps_first:effective/probe ref/rms_eps_first:param/W_in ref/rms_eps_first:param/W_out ref/rms_inverse_first:* ref/rms_inverse_first:W_in ref/rms_inverse_first:W_out ref/rms_inverse_first:effective/probe ref/rms_inverse_first:param/W_in ref/rms_inverse_first:param/W_out ref/rms_two_axes:* ref/rms_two_axes:W_in ref/rms_two_axes:W_out ref/rms_two_axes:effective/probe ref/rms_two_axes:merge ref/rms_two_axes:param/W_in ref/rms_two_axes:param/W_out ref/rms_two_axes:param/merge ref/rms_two_axes:param/split ref/rms_two_axes:split ref/rms_user:* ref/rms_user:W_in ref/rms_user:W_out ref/rms_user:effective/probe ref/rms_user:param/W_in ref/rms_user:param/W_out ref/rms_xx:* ref/rms_xx:W_in ref/rms_xx:W_out ref/rms_xx:effective/probe ref/rms_xx:param/W_in ref/rms_xx:param/W_out]
-bounded radial share a4495665465679d82198
-bounded radial share beyond the sample 2e795209c49f6083ad7b
+bounded radial share 67093004638c6c3f5f1c
+bounded radial share beyond the sample e63e436487695f417528
 [abs_twice:* learned_temperature:* phase_gate:* ref/abs_max:* ref/abs_relu:* ref/abs_twice:* ref/gated_residual:* ref/gelu_tanh_hand:* ref/glu_tanh:* ref/half_div:* ref/half_left:* ref/half_mul:* ref/layer_div:* ref/layer_hand:* ref/learned_temperature:* ref/lerp_rewritten:* ref/linear_transpose:* ref/linear_weight_first:* ref/parallel_act:* ref/phase_gate:* ref/residual_ab:* ref/residual_ba:* ref/rms_div:* ref/rms_eps_first:* ref/rms_inverse_first:* ref/rms_two_axes:* ref/rms_user:* ref/rms_xx:* ref/scores_ein:* ref/scores_reduce:* ref/sigmoid_attention:* ref/sigmoid_tanh:* ref/silu_gate:* ref/silu_tanh:* ref/sine_skip:* ref/smooth_clip:* ref/softmax_bias:* ref/softmax_capped:* ref/softmax_live_max:* ref/softmax_mean_shift:* ref/softmax_noshift:* ref/softmax_temp:* ref/softmax_temp_hand:* ref/swish_hand:* ref/transposed_weight:* smooth_clip:* softmax_bias:* softmax_capped:*]
-canonical built part 64438170e4739925296f
-conditional projection moments 18d6b1a03ae2f903027d
-non-lazy tensor at W_out 36acca7ebdf41ad9564a
+canonical built part a77228e90fbf92b57326
+conditional projection moments ad210818fed9850b2822
+non-lazy tensor at W_out 9f79e3bddaa0e4ae7605
 [ref/gated_residual:tensor_scales]
 change 1a4f46c8bd6159aa06bd
 gate 7ec98f3a9dcd3f435488
-[ref/gated_residual:crossovers]
-change 44b2a1e007a286f89933
-gate 4a74e0334a6cba64b4eb
 [ref/sine_skip:tensor_scales]
 change 5a05c6ea5e2495289c25
 [ref/sine_skip:crossovers]
-change ec5ec5ffe99ece1e076b
-[ref/scores_ein:* ref/scores_ein:W_in ref/scores_ein:param/W_in ref/scores_reduce:* ref/scores_reduce:W_in ref/scores_reduce:param/W_in ref/sigmoid_attention:* ref/sigmoid_attention:W_in ref/sigmoid_attention:param/W_in]
-consumer-sum noncancellation 39692ecefe67cc78539c
-[ref/glu_tanh:* ref/glu_tanh:W_in ref/glu_tanh:param/W_in ref/lerp_rewritten:* ref/lerp_rewritten:W_in ref/lerp_rewritten:param/W_in ref/parallel_act:* ref/parallel_act:W_in ref/parallel_act:param/W_in ref/residual_ab:* ref/residual_ab:W_in ref/residual_ab:param/W_in ref/residual_ba:* ref/residual_ba:W_in ref/residual_ba:param/W_in ref/sine_skip:* ref/sine_skip:W_in ref/sine_skip:param/W_in]
-consumer-sum noncancellation 775e938ecf89a04d879f
+change 97efbe466eee686dda10
+[ref/gated_residual:crossovers]
+change bcfae6dd9b48b936c8d8
+gate be52a341cb5b206756f6
 [ref/gated_residual:* ref/gated_residual:W_in ref/gated_residual:a ref/gated_residual:param/W_in ref/gated_residual:param/a]
-consumer-sum noncancellation bff12ba77731a6803589
+consumer-sum noncancellation 0e51a7aa8d4c4af4118d
+[ref/glu_tanh:* ref/glu_tanh:W_in ref/glu_tanh:param/W_in ref/lerp_rewritten:* ref/lerp_rewritten:W_in ref/lerp_rewritten:param/W_in ref/parallel_act:* ref/parallel_act:W_in ref/parallel_act:param/W_in ref/residual_ab:* ref/residual_ab:W_in ref/residual_ab:param/W_in ref/residual_ba:* ref/residual_ba:W_in ref/residual_ba:param/W_in ref/sine_skip:* ref/sine_skip:W_in ref/sine_skip:param/W_in]
+consumer-sum noncancellation 3faa55c81df43f05e751
+[ref/scores_ein:* ref/scores_ein:W_in ref/scores_ein:param/W_in ref/scores_reduce:* ref/scores_reduce:W_in ref/scores_reduce:param/W_in ref/sigmoid_attention:* ref/sigmoid_attention:W_in ref/sigmoid_attention:param/W_in]
+consumer-sum noncancellation d06934ee7f7bce97d8e7
 [ref/scores_ein:* ref/scores_ein:W_in ref/scores_ein:W_out ref/scores_ein:effective/probe ref/scores_ein:k ref/scores_ein:param/W_in ref/scores_ein:param/W_out ref/scores_ein:param/k ref/scores_ein:param/q ref/scores_ein:param/v ref/scores_ein:q ref/scores_ein:v ref/scores_reduce:* ref/scores_reduce:W_in ref/scores_reduce:W_out ref/scores_reduce:effective/probe ref/scores_reduce:k ref/scores_reduce:param/W_in ref/scores_reduce:param/W_out ref/scores_reduce:param/k ref/scores_reduce:param/q ref/scores_reduce:param/v ref/scores_reduce:q ref/scores_reduce:v ref/sigmoid_attention:* ref/sigmoid_attention:W_in ref/sigmoid_attention:W_out ref/sigmoid_attention:effective/products ref/sigmoid_attention:k ref/sigmoid_attention:param/W_in ref/sigmoid_attention:param/W_out ref/sigmoid_attention:param/k ref/sigmoid_attention:param/q ref/sigmoid_attention:param/v ref/sigmoid_attention:q ref/sigmoid_attention:v]
-contraction forward moments b3abab5ca9a7a2b30201
+contraction forward moments 5ee44efbf0bfed6d4f98
 [ref/sigmoid_attention:obligations]
 contraction forward product law 522c3d7329e31f868856
 multiplier scale bounds 489cb8133d75edb8e923
 [ref/scores_ein:obligations ref/scores_reduce:obligations]
 contraction forward product law e45c904c83a96e2736ea
 [ref/gated_residual:*]
-correlated operands do not cancel 07a251d4da01fcb33fd9
-nondegenerate read at a (input 0, input) at gate e2c453f975cc1b27bbff
+correlated operands do not cancel 2d9493f4bbc9d7469d7a
+nondegenerate read at a (input 0, input) at gate 718640fed0572494f57e
 [ref/glu_tanh:* ref/lerp_rewritten:* ref/parallel_act:* ref/residual_ab:* ref/residual_ba:* ref/sine_skip:*]
-correlated operands do not cancel 399acd00c56195761f07
+correlated operands do not cancel b7d9527a27ae12c0d328
 [abs_twice:W_in abs_twice:W_out learned_temperature:W_in learned_temperature:W_out learned_temperature:probe_0 phase_gate:W_in phase_gate:W_out ref/abs_max:W_in ref/abs_max:W_out ref/abs_relu:W_in ref/abs_relu:W_out ref/abs_twice:W_in ref/abs_twice:W_out ref/gated_residual:W_in ref/gated_residual:W_out ref/gated_residual:a ref/gated_residual:b ref/gelu_tanh_hand:W_in ref/gelu_tanh_hand:W_out ref/glu_tanh:W_in ref/glu_tanh:W_out ref/glu_tanh:a ref/glu_tanh:b ref/half_div:W_in ref/half_div:W_out ref/half_left:W_in ref/half_left:W_out ref/half_mul:W_in ref/half_mul:W_out ref/layer_div:W_in ref/layer_div:W_out ref/layer_hand:W_in ref/layer_hand:W_out ref/learned_temperature:W_in ref/learned_temperature:W_out ref/learned_temperature:probe_0 ref/lerp_rewritten:W_in ref/lerp_rewritten:W_out ref/lerp_rewritten:probe ref/linear_transpose:W_in ref/linear_transpose:W_out ref/linear_transpose:probe ref/linear_weight_first:W_in ref/linear_weight_first:W_out ref/linear_weight_first:probe ref/parallel_act:W_in ref/parallel_act:W_out ref/parallel_act:a ref/parallel_act:b ref/phase_gate:W_in ref/phase_gate:W_out ref/residual_ab:W_in ref/residual_ab:W_out ref/residual_ab:a ref/residual_ab:b ref/residual_ba:W_in ref/residual_ba:W_out ref/residual_ba:a ref/residual_ba:b ref/rms_div:W_in ref/rms_div:W_out ref/rms_eps_first:W_in ref/rms_eps_first:W_out ref/rms_inverse_first:W_in ref/rms_inverse_first:W_out ref/rms_two_axes:W_in ref/rms_two_axes:W_out ref/rms_two_axes:merge ref/rms_two_axes:split ref/rms_user:W_in ref/rms_user:W_out ref/rms_xx:W_in ref/rms_xx:W_out ref/scores_ein:W_in ref/scores_ein:W_out ref/scores_ein:k ref/scores_ein:q ref/scores_ein:v ref/scores_reduce:W_in ref/scores_reduce:W_out ref/scores_reduce:k ref/scores_reduce:q ref/scores_reduce:v ref/sigmoid_attention:W_in ref/sigmoid_attention:W_out ref/sigmoid_attention:k ref/sigmoid_attention:q ref/sigmoid_attention:v ref/sigmoid_tanh:W_in ref/sigmoid_tanh:W_out ref/silu_gate:W_in ref/silu_gate:W_out ref/silu_tanh:W_in ref/silu_tanh:W_out ref/sine_skip:W_in ref/sine_skip:W_out ref/smooth_clip:W_in ref/smooth_clip:W_out ref/softmax_bias:W_in ref/softmax_bias:W_out ref/softmax_bias:probe_0 ref/softmax_capped:W_in ref/softmax_capped:W_out ref/softmax_live_max:W_in ref/softmax_live_max:W_out ref/softmax_mean_shift:W_in ref/softmax_mean_shift:W_out ref/softmax_noshift:W_in ref/softmax_noshift:W_out ref/softmax_temp:W_in ref/softmax_temp:W_out ref/softmax_temp_hand:W_in ref/softmax_temp_hand:W_out ref/swish_hand:W_in ref/swish_hand:W_out ref/transposed_weight:W_in ref/transposed_weight:W_out ref/transposed_weight:probe smooth_clip:W_in smooth_clip:W_out softmax_bias:W_in softmax_bias:W_out softmax_bias:probe_0 softmax_capped:W_in softmax_capped:W_out]
-decay equilibrium 4e08933b742e6110aee8
-decay step stationarity 39414d334215f4a77d7d
+decay equilibrium 00efaeed7038bd23bfc8
+decay step stationarity 159d50c90d324d8125d7
 [abs_twice:* abs_twice:W_in abs_twice:W_out abs_twice:effective/W_out abs_twice:param/W_in abs_twice:param/W_out learned_temperature:* learned_temperature:W_in learned_temperature:W_out learned_temperature:effective/W_out learned_temperature:param/W_in learned_temperature:param/W_out learned_temperature:param/probe_0 learned_temperature:probe_0 phase_gate:* phase_gate:W_in phase_gate:W_out phase_gate:effective/W_out phase_gate:param/W_in phase_gate:param/W_out ref/abs_max:* ref/abs_max:W_in ref/abs_max:W_out ref/abs_max:effective/W_out ref/abs_max:param/W_in ref/abs_max:param/W_out ref/abs_relu:* ref/abs_relu:W_in ref/abs_relu:W_out ref/abs_relu:effective/W_out ref/abs_relu:param/W_in ref/abs_relu:param/W_out ref/abs_twice:* ref/abs_twice:W_in ref/abs_twice:W_out ref/abs_twice:effective/W_out ref/abs_twice:param/W_in ref/abs_twice:param/W_out ref/gated_residual:* ref/gated_residual:W_in ref/gated_residual:W_out ref/gated_residual:a ref/gated_residual:b ref/gated_residual:effective/W_out ref/gated_residual:effective/a ref/gated_residual:effective/b ref/gated_residual:param/W_in ref/gated_residual:param/W_out ref/gated_residual:param/a ref/gated_residual:param/b ref/gelu_tanh_hand:* ref/gelu_tanh_hand:W_in ref/gelu_tanh_hand:W_out ref/gelu_tanh_hand:effective/W_out ref/gelu_tanh_hand:param/W_in ref/gelu_tanh_hand:param/W_out ref/glu_tanh:* ref/glu_tanh:W_in ref/glu_tanh:W_out ref/glu_tanh:a ref/glu_tanh:b ref/glu_tanh:effective/W_out ref/glu_tanh:effective/a ref/glu_tanh:effective/b ref/glu_tanh:param/W_in ref/glu_tanh:param/W_out ref/glu_tanh:param/a ref/glu_tanh:param/b ref/half_div:* ref/half_div:W_in ref/half_div:W_out ref/half_div:effective/W_out ref/half_div:param/W_in ref/half_div:param/W_out ref/half_left:* ref/half_left:W_in ref/half_left:W_out ref/half_left:effective/W_out ref/half_left:param/W_in ref/half_left:param/W_out ref/half_mul:* ref/half_mul:W_in ref/half_mul:W_out ref/half_mul:effective/W_out ref/half_mul:param/W_in ref/half_mul:param/W_out ref/layer_div:* ref/layer_div:W_in ref/layer_div:W_out ref/layer_div:effective/W_out ref/layer_div:param/W_in ref/layer_div:param/W_out ref/layer_hand:* ref/layer_hand:W_in ref/layer_hand:W_out ref/layer_hand:effective/W_out ref/layer_hand:param/W_in ref/layer_hand:param/W_out ref/learned_temperature:* ref/learned_temperature:W_in ref/learned_temperature:W_out ref/learned_temperature:effective/W_out ref/learned_temperature:param/W_in ref/learned_temperature:param/W_out ref/learned_temperature:param/probe_0 ref/learned_temperature:probe_0 ref/lerp_rewritten:* ref/lerp_rewritten:W_in ref/lerp_rewritten:W_out ref/lerp_rewritten:effective/W_out ref/lerp_rewritten:param/W_in ref/lerp_rewritten:param/W_out ref/lerp_rewritten:param/probe ref/lerp_rewritten:probe ref/linear_transpose:* ref/linear_transpose:W_in ref/linear_transpose:W_out ref/linear_transpose:effective/W_out ref/linear_transpose:effective/probe ref/linear_transpose:param/W_in ref/linear_transpose:param/W_out ref/linear_transpose:param/probe ref/linear_transpose:probe ref/linear_weight_first:* ref/linear_weight_first:W_in ref/linear_weight_first:W_out ref/linear_weight_first:effective/W_out ref/linear_weight_first:effective/probe ref/linear_weight_first:param/W_in ref/linear_weight_first:param/W_out ref/linear_weight_first:param/probe ref/linear_weight_first:probe ref/parallel_act:* ref/parallel_act:W_in ref/parallel_act:W_out ref/parallel_act:a ref/parallel_act:b ref/parallel_act:effective/W_out ref/parallel_act:effective/a ref/parallel_act:effective/b ref/parallel_act:param/W_in ref/parallel_act:param/W_out ref/parallel_act:param/a ref/parallel_act:param/b ref/phase_gate:* ref/phase_gate:W_in ref/phase_gate:W_out ref/phase_gate:effective/W_out ref/phase_gate:param/W_in ref/phase_gate:param/W_out ref/residual_ab:* ref/residual_ab:W_in ref/residual_ab:W_out ref/residual_ab:a ref/residual_ab:b ref/residual_ab:effective/W_out ref/residual_ab:effective/a ref/residual_ab:effective/b ref/residual_ab:param/W_in ref/residual_ab:param/W_out ref/residual_ab:param/a ref/residual_ab:param/b ref/residual_ba:* ref/residual_ba:W_in ref/residual_ba:W_out ref/residual_ba:a ref/residual_ba:b ref/residual_ba:effective/W_out ref/residual_ba:effective/a ref/residual_ba:effective/b ref/residual_ba:param/W_in ref/residual_ba:param/W_out ref/residual_ba:param/a ref/residual_ba:param/b ref/rms_div:* ref/rms_div:W_in ref/rms_div:W_out ref/rms_div:effective/W_out ref/rms_div:param/W_in ref/rms_div:param/W_out ref/rms_eps_first:* ref/rms_eps_first:W_in ref/rms_eps_first:W_out ref/rms_eps_first:effective/W_out ref/rms_eps_first:param/W_in ref/rms_eps_first:param/W_out ref/rms_inverse_first:* ref/rms_inverse_first:W_in ref/rms_inverse_first:W_out ref/rms_inverse_first:effective/W_out ref/rms_inverse_first:param/W_in ref/rms_inverse_first:param/W_out ref/rms_two_axes:* ref/rms_two_axes:W_in ref/rms_two_axes:W_out ref/rms_two_axes:effective/W_out ref/rms_two_axes:effective/merge ref/rms_two_axes:effective/split ref/rms_two_axes:merge ref/rms_two_axes:param/W_in ref/rms_two_axes:param/W_out ref/rms_two_axes:param/merge ref/rms_two_axes:param/split ref/rms_two_axes:split ref/rms_user:* ref/rms_user:W_in ref/rms_user:W_out ref/rms_user:effective/W_out ref/rms_user:param/W_in ref/rms_user:param/W_out ref/rms_xx:* ref/rms_xx:W_in ref/rms_xx:W_out ref/rms_xx:effective/W_out ref/rms_xx:param/W_in ref/rms_xx:param/W_out ref/scores_ein:* ref/scores_ein:W_in ref/scores_ein:W_out ref/scores_ein:effective/W_out ref/scores_ein:effective/k ref/scores_ein:effective/q ref/scores_ein:effective/v ref/scores_ein:k ref/scores_ein:param/W_in ref/scores_ein:param/W_out ref/scores_ein:param/k ref/scores_ein:param/q ref/scores_ein:param/v ref/scores_ein:q ref/scores_ein:v ref/scores_reduce:* ref/scores_reduce:W_in ref/scores_reduce:W_out ref/scores_reduce:effective/W_out ref/scores_reduce:effective/k ref/scores_reduce:effective/q ref/scores_reduce:effective/v ref/scores_reduce:k ref/scores_reduce:param/W_in ref/scores_reduce:param/W_out ref/scores_reduce:param/k ref/scores_reduce:param/q ref/scores_reduce:param/v ref/scores_reduce:q ref/scores_reduce:v ref/sigmoid_attention:* ref/sigmoid_attention:W_in ref/sigmoid_attention:W_out ref/sigmoid_attention:effective/W_out ref/sigmoid_attention:effective/k ref/sigmoid_attention:effective/q ref/sigmoid_attention:effective/v ref/sigmoid_attention:k ref/sigmoid_attention:param/W_in ref/sigmoid_attention:param/W_out ref/sigmoid_attention:param/k ref/sigmoid_attention:param/q ref/sigmoid_attention:param/v ref/sigmoid_attention:q ref/sigmoid_attention:v ref/sigmoid_tanh:* ref/sigmoid_tanh:W_in ref/sigmoid_tanh:W_out ref/sigmoid_tanh:effective/W_out ref/sigmoid_tanh:param/W_in ref/sigmoid_tanh:param/W_out ref/silu_gate:* ref/silu_gate:W_in ref/silu_gate:W_out ref/silu_gate:effective/W_out ref/silu_gate:param/W_in ref/silu_gate:param/W_out ref/silu_tanh:* ref/silu_tanh:W_in ref/silu_tanh:W_out ref/silu_tanh:effective/W_out ref/silu_tanh:param/W_in ref/silu_tanh:param/W_out ref/sine_skip:* ref/sine_skip:W_in ref/sine_skip:W_out ref/sine_skip:effective/W_out ref/sine_skip:param/W_in ref/sine_skip:param/W_out ref/smooth_clip:* ref/smooth_clip:W_in ref/smooth_clip:W_out ref/smooth_clip:effective/W_out ref/smooth_clip:param/W_in ref/smooth_clip:param/W_out ref/softmax_bias:* ref/softmax_bias:W_in ref/softmax_bias:W_out ref/softmax_bias:effective/W_out ref/softmax_bias:param/W_in ref/softmax_bias:param/W_out ref/softmax_bias:param/probe_0 ref/softmax_bias:probe_0 ref/softmax_capped:* ref/softmax_capped:W_in ref/softmax_capped:W_out ref/softmax_capped:effective/W_out ref/softmax_capped:param/W_in ref/softmax_capped:param/W_out ref/softmax_live_max:* ref/softmax_live_max:W_in ref/softmax_live_max:W_out ref/softmax_live_max:effective/W_out ref/softmax_live_max:param/W_in ref/softmax_live_max:param/W_out ref/softmax_mean_shift:* ref/softmax_mean_shift:W_in ref/softmax_mean_shift:W_out ref/softmax_mean_shift:effective/W_out ref/softmax_mean_shift:param/W_in ref/softmax_mean_shift:param/W_out ref/softmax_noshift:* ref/softmax_noshift:W_in ref/softmax_noshift:W_out ref/softmax_noshift:effective/W_out ref/softmax_noshift:param/W_in ref/softmax_noshift:param/W_out ref/softmax_temp:* ref/softmax_temp:W_in ref/softmax_temp:W_out ref/softmax_temp:effective/W_out ref/softmax_temp:param/W_in ref/softmax_temp:param/W_out ref/softmax_temp_hand:* ref/softmax_temp_hand:W_in ref/softmax_temp_hand:W_out ref/softmax_temp_hand:effective/W_out ref/softmax_temp_hand:param/W_in ref/softmax_temp_hand:param/W_out ref/swish_hand:* ref/swish_hand:W_in ref/swish_hand:W_out ref/swish_hand:effective/W_out ref/swish_hand:param/W_in ref/swish_hand:param/W_out ref/transposed_weight:* ref/transposed_weight:W_in ref/transposed_weight:W_out ref/transposed_weight:effective/W_out ref/transposed_weight:effective/probe ref/transposed_weight:param/W_in ref/transposed_weight:param/W_out ref/transposed_weight:param/probe ref/transposed_weight:probe smooth_clip:* smooth_clip:W_in smooth_clip:W_out smooth_clip:effective/W_out smooth_clip:param/W_in smooth_clip:param/W_out softmax_bias:* softmax_bias:W_in softmax_bias:W_out softmax_bias:effective/W_out softmax_bias:param/W_in softmax_bias:param/W_out softmax_bias:param/probe_0 softmax_bias:probe_0 softmax_capped:* softmax_capped:W_in softmax_capped:W_out softmax_capped:effective/W_out softmax_capped:param/W_in softmax_capped:param/W_out]
-declared P_eff cdbecfe84161a4a8dd46
-tested-use noncancellation ab430158e6b316b065b5
+declared P_eff 9d86c7462b77bfd16c0b
+tested-use noncancellation d442e81ec928a25d6de0
 [abs_twice:conventions learned_temperature:conventions phase_gate:conventions ref/abs_max:conventions ref/abs_relu:conventions ref/abs_twice:conventions ref/gated_residual:conventions ref/gelu_tanh_hand:conventions ref/glu_tanh:conventions ref/half_div:conventions ref/half_left:conventions ref/half_mul:conventions ref/layer_div:conventions ref/layer_hand:conventions ref/learned_temperature:conventions ref/lerp_rewritten:conventions ref/linear_transpose:conventions ref/linear_weight_first:conventions ref/parallel_act:conventions ref/phase_gate:conventions ref/residual_ab:conventions ref/residual_ba:conventions ref/rms_div:conventions ref/rms_eps_first:conventions ref/rms_inverse_first:conventions ref/rms_two_axes:conventions ref/rms_user:conventions ref/rms_xx:conventions ref/scores_ein:conventions ref/scores_reduce:conventions ref/sigmoid_attention:conventions ref/sigmoid_tanh:conventions ref/silu_gate:conventions ref/silu_tanh:conventions ref/sine_skip:conventions ref/smooth_clip:conventions ref/softmax_bias:conventions ref/softmax_capped:conventions ref/softmax_live_max:conventions ref/softmax_mean_shift:conventions ref/softmax_noshift:conventions ref/softmax_temp:conventions ref/softmax_temp_hand:conventions ref/swish_hand:conventions ref/transposed_weight:conventions smooth_clip:conventions softmax_bias:conventions softmax_capped:conventions]
-diagnostic crossover constant 52b74bdccd5704bafa15
+diagnostic crossover constant 59d0d8003c72b16fa4e4
 [learned_temperature:* learned_temperature:param/probe_0 learned_temperature:probe_0 ref/learned_temperature:* ref/learned_temperature:param/probe_0 ref/learned_temperature:probe_0 ref/scores_ein:* ref/scores_ein:k ref/scores_ein:param/k ref/scores_ein:param/q ref/scores_ein:q ref/scores_reduce:* ref/scores_reduce:k ref/scores_reduce:param/k ref/scores_reduce:param/q ref/scores_reduce:q ref/sigmoid_attention:* ref/sigmoid_attention:k ref/sigmoid_attention:param/k ref/sigmoid_attention:param/q ref/sigmoid_attention:q]
-eps below the trained gradient 7ee3084665c51db8a90f
+eps below the trained gradient 9119bb6028e96c8dcf5f
 [learned_temperature:* learned_temperature:param/probe_0 learned_temperature:probe_0 ref/learned_temperature:* ref/learned_temperature:param/probe_0 ref/learned_temperature:probe_0 ref/lerp_rewritten:* ref/lerp_rewritten:param/probe ref/lerp_rewritten:probe]
-eps-damped onset a7cd079df7b778f193be
+eps-damped onset 20e110230c016b662030
 [ref/scores_ein:* ref/scores_ein:k ref/scores_ein:q ref/scores_reduce:* ref/scores_reduce:k ref/scores_reduce:q ref/sigmoid_attention:* ref/sigmoid_attention:k ref/sigmoid_attention:q]
-exchange execution arithmetic b39144efbee080728946
+exchange execution arithmetic 16ed7983227676ca3380
 [ref/scores_ein:obligations ref/scores_reduce:obligations ref/sigmoid_attention:obligations]
 exchange midpoint f94c857c2108e6573867
 random backward independence eaa418952034d3957f78
@@ -289,18 +289,18 @@ random forward independence 21a24f415abae488b62a
 trained random backward independence ad00dd9e0437f72c48ed
 vanishing Z-dot 10934f73c6e90db88d25
 [ref/layer_div:* ref/layer_hand:* ref/rms_div:* ref/rms_eps_first:* ref/rms_inverse_first:* ref/rms_two_axes:* ref/rms_user:* ref/rms_xx:*]
-floored divisor attenuation attained at init dccf1835140a0eb09584
-floored divisor attenuation attained in training ed433379119b0495ede7
-floored divisor gradient at its mean moment at init b66e4d15dfbef7ef6548
-floored divisor gradient at its mean moment in training 17ddfce182e5df3c404b
+floored divisor attenuation attained at init 0bca0804975256a9e99b
+floored divisor attenuation attained in training f08e5f5577075008a2ef
+floored divisor gradient at its mean moment at init dedbb0b4f1f1c95708b9
+floored divisor gradient at its mean moment in training 7c78ce5b176e9ac14939
 [ref/rms_two_axes:*]
-floored divisor eps-free branch at probe 317f0484ae675d490c99
-non-lazy tensor at merge 98649be6603c98108973
-non-lazy tensor at split a61de42c3d50aab91298
-readout coherence, generic constants 18b4c57eec13cd283fe1
+floored divisor eps-free branch at probe 3637cb34e170b9e23790
+non-lazy tensor at merge fba392e2b1d3d9b36746
+non-lazy tensor at split 43d90e3d2b5946b3f7ea
+readout coherence, generic constants e1de9e459af097cb2cf8
 [ref/layer_div:* ref/layer_hand:* ref/rms_div:* ref/rms_eps_first:* ref/rms_inverse_first:* ref/rms_user:* ref/rms_xx:*]
-floored divisor eps-free branch at probe 52078deda30584f97ab4
-readout coherence, generic constants 6281b3125efb7a635da3
+floored divisor eps-free branch at probe a12f90e47b560c873bc2
+readout coherence, generic constants 52c15f750be075e459ee
 [learned_temperature:claims ref/half_div:claims ref/half_left:claims ref/half_mul:claims ref/learned_temperature:claims ref/sigmoid_attention:claims ref/softmax_temp:claims ref/softmax_temp_hand:claims]
 gain_backward 165a9e371e46b4e148b2
 gain_forward 5ef722e66f4e881a3867
@@ -309,17 +309,17 @@ gain_delta 5cf7c3677b37b35f56c2
 [learned_temperature:claims ref/learned_temperature:claims ref/lerp_rewritten:claims]
 gain_param_gradient 437cf8e49a938caec5d4
 [ref/scores_ein:* ref/scores_reduce:* ref/sigmoid_attention:*]
-gradient independence 79a6adc6afdb40a5a196
-non-lazy tensor at k 9dd4641df2d51d6b90c1
-non-lazy tensor at q a54c6c45dca61c603fd5
-non-lazy tensor at v 1416065c253514dabd49
-values-gradient independence 1aaac7fb113179b2b0f0
+gradient independence 64c8947601d43d8a7d39
+non-lazy tensor at k 677b25e4ea594dbc944c
+non-lazy tensor at q a28aaeac0149941f9da9
+non-lazy tensor at v 253d95f1e0e1557e008e
+values-gradient independence c98e3db70dd36ea9ffed
 [learned_temperature:* ref/learned_temperature:* ref/softmax_bias:* ref/softmax_capped:* ref/softmax_live_max:* ref/softmax_mean_shift:* ref/softmax_noshift:* ref/softmax_temp:* ref/softmax_temp_hand:* softmax_bias:* softmax_capped:*]
-independent data coordinates 7ffcefb377b5c2acf436
+independent data coordinates 86fe5932797ac8680e89
 [ref/gated_residual:* ref/gated_residual:W_in ref/gated_residual:W_out ref/gated_residual:a ref/gated_residual:b ref/gated_residual:effective/change ref/gated_residual:op/change ref/gated_residual:param/W_in ref/gated_residual:param/W_out ref/gated_residual:param/a ref/gated_residual:param/b ref/glu_tanh:* ref/glu_tanh:W_in ref/glu_tanh:W_out ref/glu_tanh:a ref/glu_tanh:b ref/glu_tanh:effective/probe ref/glu_tanh:op/probe ref/glu_tanh:param/W_in ref/glu_tanh:param/W_out ref/glu_tanh:param/a ref/glu_tanh:param/b]
-independent product factors 1e00b292d62458af65ce
+independent product factors 81d90463534f131b175b
 [abs_twice:* abs_twice:W_in abs_twice:W_out abs_twice:param/W_in abs_twice:param/W_out ref/abs_max:* ref/abs_max:W_in ref/abs_max:W_out ref/abs_max:param/W_in ref/abs_max:param/W_out ref/abs_relu:* ref/abs_relu:W_in ref/abs_relu:W_out ref/abs_relu:param/W_in ref/abs_relu:param/W_out ref/abs_twice:* ref/abs_twice:W_in ref/abs_twice:W_out ref/abs_twice:param/W_in ref/abs_twice:param/W_out]
-init kinks at bounded density 55794fc9a29afb380193
+init kinks at bounded density 5c232bd1b1b4c416720c
 [ref/scores_ein:qualification ref/scores_reduce:qualification ref/sigmoid_attention:qualification]
 k 14c9eb315c097f6f9f85
 q 556b20747e14b19f1d50
@@ -333,14 +333,14 @@ k b2a387dce88a119a4590
 q 0d5f8fee1ba83260f5d6
 v 9020dd3e47a7e6931be5
 [learned_temperature:* learned_temperature:W_in learned_temperature:W_out learned_temperature:effective/probe learned_temperature:param/W_in learned_temperature:param/W_out learned_temperature:param/probe_0 learned_temperature:probe_0 ref/learned_temperature:* ref/learned_temperature:W_in ref/learned_temperature:W_out ref/learned_temperature:effective/probe ref/learned_temperature:param/W_in ref/learned_temperature:param/W_out ref/learned_temperature:param/probe_0 ref/learned_temperature:probe_0 ref/softmax_bias:* ref/softmax_bias:W_in ref/softmax_bias:W_out ref/softmax_bias:effective/probe ref/softmax_bias:param/W_in ref/softmax_bias:param/W_out ref/softmax_bias:param/probe_0 ref/softmax_bias:probe_0 ref/softmax_capped:* ref/softmax_capped:W_in ref/softmax_capped:W_out ref/softmax_capped:effective/probe ref/softmax_capped:param/W_in ref/softmax_capped:param/W_out ref/softmax_live_max:* ref/softmax_live_max:W_in ref/softmax_live_max:W_out ref/softmax_live_max:effective/probe ref/softmax_live_max:param/W_in ref/softmax_live_max:param/W_out ref/softmax_mean_shift:* ref/softmax_mean_shift:W_in ref/softmax_mean_shift:W_out ref/softmax_mean_shift:effective/probe ref/softmax_mean_shift:param/W_in ref/softmax_mean_shift:param/W_out ref/softmax_noshift:* ref/softmax_noshift:W_in ref/softmax_noshift:W_out ref/softmax_noshift:effective/probe ref/softmax_noshift:param/W_in ref/softmax_noshift:param/W_out ref/softmax_temp:* ref/softmax_temp:W_in ref/softmax_temp:W_out ref/softmax_temp:effective/probe ref/softmax_temp:param/W_in ref/softmax_temp:param/W_out ref/softmax_temp_hand:* ref/softmax_temp_hand:W_in ref/softmax_temp_hand:W_out ref/softmax_temp_hand:effective/probe ref/softmax_temp_hand:param/W_in ref/softmax_temp_hand:param/W_out softmax_bias:* softmax_bias:W_in softmax_bias:W_out softmax_bias:effective/probe softmax_bias:param/W_in softmax_bias:param/W_out softmax_bias:param/probe_0 softmax_bias:probe_0 softmax_capped:* softmax_capped:W_in softmax_capped:W_out softmax_capped:effective/probe softmax_capped:param/W_in softmax_capped:param/W_out]
-key-count score rate b57633ee6ebb23119006
-spread feature softmax 9781c77c90bb29ac71e2
+key-count score rate 84350a7584cf010aedda
+spread feature softmax 10f2c52fcbd304125782
 [ref/layer_div:claims ref/layer_hand:claims]
 layer_norm_backward c7453c151915b2e04e66
 [ref/parallel_act:tensor_scales]
 left 37e438f3eeed97972b5c
 [ref/parallel_act:crossovers]
-left 4784ac83e46f90ff0bb8
+left 65f3cad59d0f8148ba16
 [ref/lerp_rewritten:claims]
 lerp_backward 154237a63cbca417c2e3
 lerp_delta 22cee8a5708b10238f30
@@ -355,8 +355,8 @@ split 6bfb240c4b71df45a2d0
 merge dccbef54ba3728a03c28
 split f4515ebe5e36f413d494
 [ref/scores_ein:crossovers ref/scores_reduce:crossovers]
-mix a5f5c245fa9d38a1b38c
-probe 5f9fd622e8bfddebc918
+mix 17af7b7112d3afa61765
+probe 3bcdcc9897dc9d3e7028
 [ref/scores_ein:tensor_scales ref/scores_reduce:tensor_scales]
 mix c965f9726e8a4bc937df
 probe 2f801096f042286e4fcb
@@ -366,57 +366,61 @@ mul_backward c0cdf2433942a6b4d6c1
 mul_forward f30e32b28716a7002a6f
 [ref/gated_residual:claims ref/glu_tanh:claims ref/scores_ein:claims ref/scores_reduce:claims ref/sigmoid_attention:claims]
 mul_delta 837736ce2df401481bbb
-[learned_temperature:* learned_temperature:W_in learned_temperature:W_out learned_temperature:effective/probe_0 learned_temperature:param/W_in learned_temperature:param/W_out learned_temperature:param/probe_0 learned_temperature:probe_0 ref/learned_temperature:* ref/learned_temperature:W_in ref/learned_temperature:W_out ref/learned_temperature:effective/probe_0 ref/learned_temperature:param/W_in ref/learned_temperature:param/W_out ref/learned_temperature:param/probe_0 ref/learned_temperature:probe_0]
-multiplier scale bounds 89781778cefeacb0569d
-uncorrelated copy gradients 6d38d1a4bc2b05177658
 [ref/softmax_temp:obligations ref/softmax_temp_hand:obligations]
 multiplier scale bounds b0400a11eeb552cfca1e
 [ref/half_div:obligations ref/half_left:obligations ref/half_mul:obligations]
 multiplier scale bounds d41afcfa7957145813da
+[learned_temperature:* learned_temperature:W_in learned_temperature:W_out learned_temperature:effective/probe_0 learned_temperature:param/W_in learned_temperature:param/W_out learned_temperature:param/probe_0 learned_temperature:probe_0 ref/learned_temperature:* ref/learned_temperature:W_in ref/learned_temperature:W_out ref/learned_temperature:effective/probe_0 ref/learned_temperature:param/W_in ref/learned_temperature:param/W_out ref/learned_temperature:param/probe_0 ref/learned_temperature:probe_0]
+multiplier scale bounds decc8d81c2bd3258875c
+uncorrelated copy gradients 9bbfe88ed0639740eaac
 [ref/gated_residual:* ref/glu_tanh:* ref/parallel_act:* ref/residual_ab:* ref/residual_ba:*]
-non-lazy tensor at a 82602b6f432ac02c50cb
-non-lazy tensor at b e8a990ffb3854c550d85
+non-lazy tensor at a d06a88d083ebbb1575d7
+non-lazy tensor at b 3e38b6cfed76b573d29f
 [ref/sine_skip:*]
-non-lazy tensor at change 1e2dea50ff9e7f7a4f9c
-nondegenerate read at W_in (input 0, input) at change ac14b662782a77485a80
+non-lazy tensor at change 27a1f1d46927f7e516a7
+nondegenerate read at W_in (input 0, input) at change 5a8c5b8ddd325c2e622d
 [ref/parallel_act:*]
-non-lazy tensor at left fe33ab41cabe21add44c
-nondegenerate read at a (input 0, input) at left dbcc24b24a4a1e516e86
-readout coherence, generic constants 93854966440b80324ef4
+non-lazy tensor at left 56da9bd769bf98640f6a
+nondegenerate read at a (input 0, input) at left 1e20aaa70a7d081cd1a4
+readout coherence, generic constants aefce2b0ce708163f6ef
 [abs_twice:* learned_temperature:* phase_gate:* ref/abs_max:* ref/abs_relu:* ref/abs_twice:* ref/gelu_tanh_hand:* ref/layer_div:* ref/layer_hand:* ref/learned_temperature:* ref/lerp_rewritten:* ref/linear_transpose:* ref/linear_weight_first:* ref/phase_gate:* ref/rms_div:* ref/rms_eps_first:* ref/rms_inverse_first:* ref/rms_two_axes:* ref/rms_user:* ref/rms_xx:* ref/sigmoid_attention:* ref/silu_gate:* ref/silu_tanh:* ref/smooth_clip:* ref/softmax_bias:* ref/softmax_capped:* ref/softmax_live_max:* ref/softmax_mean_shift:* ref/softmax_noshift:* ref/softmax_temp:* ref/softmax_temp_hand:* ref/swish_hand:* ref/transposed_weight:* smooth_clip:* softmax_bias:* softmax_capped:*]
-non-lazy tensor at probe d56c52a9ac7038bbe5cd
+non-lazy tensor at probe 41639d1a4db723fea83b
 [abs_twice:* phase_gate:* ref/phase_gate:* ref/smooth_clip:* smooth_clip:*]
-non-lazy tensor at probe_0 e479005871742f991613
+non-lazy tensor at probe_0 95247d2d05b2263e2bc4
 [ref/gelu_tanh_hand:* ref/sigmoid_tanh:* ref/silu_gate:* ref/silu_tanh:* ref/softmax_live_max:* ref/softmax_mean_shift:* ref/softmax_noshift:* ref/swish_hand:*]
-nondegenerate read at W_in (input 0, input) at probe f73e796c7547fb00bbc8
+nondegenerate read at W_in (input 0, input) at probe e51ccf01524820be8283
 [phase_gate:* ref/phase_gate:* ref/smooth_clip:* ref/softmax_capped:* smooth_clip:* softmax_capped:*]
-nondegenerate read at W_in (input 0, input) at probe_0 6090eb65c6b1b090ee0f
+nondegenerate read at W_in (input 0, input) at probe_0 7ca0c420d79e11e6d0da
 [ref/lerp_rewritten:*]
-nondegenerate read at W_in (input 0, input) at target a9f1a3c4c39a03dcd04c
-readout coherence, generic constants 6ee215997fdf1ab79a0c
+nondegenerate read at W_in (input 0, input) at target 1a5e968f2363a2c66e20
+readout coherence, generic constants de3bced22270e706c68e
 [ref/glu_tanh:* ref/parallel_act:*]
-nondegenerate read at b (input 0, input) at right 4b1fb5c9c0181688cb95
+nondegenerate read at b (input 0, input) at right c62eaa5b37424cbe16bb
 [learned_temperature:* phase_gate:* ref/learned_temperature:* ref/phase_gate:* ref/smooth_clip:* ref/softmax_bias:* ref/softmax_capped:* smooth_clip:* softmax_bias:* softmax_capped:*]
-nondegenerate read at probe_0 (input 0, input) at probe 81a1e00511f823db4663
+nondegenerate read at probe_0 (input 0, input) at probe 69d38d18dcdd34e1782a
 [ref/sigmoid_attention:*]
-nondegenerate read at score (input 0, input) at weights db48e22978dc0262a75c
-operands read given their shared input 9e73373d3ef00cb15f36
-readout coherence, generic constants 67a844d3b21a4e22e2ef
+nondegenerate read at score (input 0, input) at weights 2f61910db9391f0c97b1
+operands read given their shared input 845d1d7c87667d3e5925
+readout coherence, generic constants 7afc0a59f8dfd91b06fc
 [ref/softmax_temp:* ref/softmax_temp_hand:*]
-nondegenerate read at temp (input 0, input) at probe 54e5a00110f1ce839714
-readout coherence, generic constants 3b727dfa37c7a83447f2
+nondegenerate read at temp (input 0, input) at probe 305e728edfc130d34b96
+readout coherence, generic constants 5c369425fd6bdda9d5f6
 [ref/layer_div:* ref/layer_div:W_in ref/layer_div:W_out ref/layer_div:param/W_in ref/layer_div:param/W_out ref/layer_hand:* ref/layer_hand:W_in ref/layer_hand:W_out ref/layer_hand:param/W_in ref/layer_hand:param/W_out ref/rms_div:* ref/rms_div:W_in ref/rms_div:W_out ref/rms_div:param/W_in ref/rms_div:param/W_out ref/rms_eps_first:* ref/rms_eps_first:W_in ref/rms_eps_first:W_out ref/rms_eps_first:param/W_in ref/rms_eps_first:param/W_out ref/rms_inverse_first:* ref/rms_inverse_first:W_in ref/rms_inverse_first:W_out ref/rms_inverse_first:param/W_in ref/rms_inverse_first:param/W_out ref/rms_two_axes:* ref/rms_two_axes:W_in ref/rms_two_axes:W_out ref/rms_two_axes:merge ref/rms_two_axes:param/W_in ref/rms_two_axes:param/W_out ref/rms_two_axes:param/merge ref/rms_two_axes:param/split ref/rms_two_axes:split ref/rms_user:* ref/rms_user:W_in ref/rms_user:W_out ref/rms_user:param/W_in ref/rms_user:param/W_out ref/rms_xx:* ref/rms_xx:W_in ref/rms_xx:W_out ref/rms_xx:param/W_in ref/rms_xx:param/W_out]
-normaliser input not cancelled, generic constants d02e40abf74346be434e
+normaliser input not cancelled, generic constants 87912da2067499ad1ba3
 [ref/lerp_rewritten:* ref/lerp_rewritten:param/probe ref/lerp_rewritten:probe]
-one-sided gradient coefficients aa5f797c8a894e9fbcb1
+one-sided gradient coefficients ba93f85328d45924b66f
 [ref/sine_skip:* ref/sine_skip:W_in ref/sine_skip:W_out ref/sine_skip:effective/probe ref/sine_skip:op/probe ref/sine_skip:param/W_in ref/sine_skip:param/W_out ref/softmax_bias:* ref/softmax_bias:W_in ref/softmax_bias:W_out ref/softmax_bias:effective/probe_0 ref/softmax_bias:op/probe_0 ref/softmax_bias:param/W_in ref/softmax_bias:param/W_out ref/softmax_bias:param/probe_0 ref/softmax_bias:probe_0 softmax_bias:* softmax_bias:W_in softmax_bias:W_out softmax_bias:effective/probe_0 softmax_bias:op/probe_0 softmax_bias:param/W_in softmax_bias:param/W_out softmax_bias:param/probe_0 softmax_bias:probe_0]
-orthogonal addends 598a8a776531ce920e43
+orthogonal addends 1cb79436060b42f99dd4
 [ref/gated_residual:obligations ref/parallel_act:obligations ref/residual_ab:obligations ref/residual_ba:obligations]
 orthogonal addends 9465f825eed966bc3235
 [learned_temperature:conventions ref/gated_residual:conventions ref/glu_tanh:conventions ref/layer_div:conventions ref/layer_hand:conventions ref/learned_temperature:conventions ref/lerp_rewritten:conventions ref/linear_transpose:conventions ref/linear_weight_first:conventions ref/parallel_act:conventions ref/residual_ab:conventions ref/residual_ba:conventions ref/rms_div:conventions ref/rms_eps_first:conventions ref/rms_inverse_first:conventions ref/rms_two_axes:conventions ref/rms_user:conventions ref/rms_xx:conventions ref/scores_ein:conventions ref/scores_reduce:conventions ref/sigmoid_attention:conventions ref/softmax_bias:conventions ref/softmax_capped:conventions ref/softmax_live_max:conventions ref/softmax_mean_shift:conventions ref/softmax_noshift:conventions ref/softmax_temp:conventions ref/softmax_temp_hand:conventions ref/transposed_weight:conventions softmax_bias:conventions softmax_capped:conventions]
-premises read broadly 6a55c48ba869b9a843bd
+premises read broadly fccce435da784d9e9d01
 [ref/lerp_rewritten:qualification ref/linear_transpose:qualification ref/linear_weight_first:qualification ref/transposed_weight:qualification]
 probe 0e2e6b1842a71cd8802d
+[ref/sigmoid_attention:crossovers]
+probe 22d3623bbe59daa7c70f
+products 37cecf21292e70f34e4a
+score e6021f17f0d1c9f921a8
 [ref/gated_residual:tensor_scales ref/glu_tanh:tensor_scales ref/parallel_act:tensor_scales ref/residual_ab:tensor_scales ref/residual_ba:tensor_scales ref/sine_skip:tensor_scales]
 probe 22ff53a660c7d2ddd285
 [learned_temperature:tensor_scales ref/learned_temperature:tensor_scales ref/softmax_bias:tensor_scales ref/softmax_capped:tensor_scales ref/softmax_live_max:tensor_scales ref/softmax_mean_shift:tensor_scales ref/softmax_noshift:tensor_scales ref/softmax_temp:tensor_scales ref/softmax_temp_hand:tensor_scales softmax_bias:tensor_scales softmax_capped:tensor_scales]
@@ -432,10 +436,6 @@ probe b6a7692ea8f8a4c428df
 [ref/lerp_rewritten:gradients]
 probe c70a898636ed2b1e6b69
 probe faedeebbdf0f87139c45
-[ref/sigmoid_attention:crossovers]
-probe d001701b16183259df21
-products 8a1bb62d2eb77a6e101b
-score 2ce0bf05bd4344c65ecc
 [ref/lerp_rewritten:gradient_sized ref/linear_transpose:gradient_sized ref/linear_weight_first:gradient_sized ref/transposed_weight:gradient_sized]
 probe da68b260b4fb5cf6f251
 [learned_temperature:tensor_scales ref/learned_temperature:tensor_scales]
@@ -445,7 +445,7 @@ probe_0 323056620769bbeff9bf
 [learned_temperature:qualification ref/learned_temperature:qualification ref/softmax_bias:qualification softmax_bias:qualification]
 probe_0 3dffcf5df9f8c2ccecf5
 [abs_twice:crossovers learned_temperature:crossovers phase_gate:crossovers ref/learned_temperature:crossovers ref/phase_gate:crossovers ref/smooth_clip:crossovers ref/softmax_bias:crossovers ref/softmax_capped:crossovers smooth_clip:crossovers softmax_bias:crossovers softmax_capped:crossovers]
-probe_0 8fee51334534370e26de
+probe_0 9cdb838f042c19a05ba4
 [learned_temperature:gradients ref/learned_temperature:gradients]
 probe_0 afda5e95790a27fb1083
 probe_0 e8ea4f93904f88c65716
@@ -454,7 +454,7 @@ probe_0 b2656f96e7b928f26e5a
 [abs_twice:tensor_scales phase_gate:tensor_scales ref/phase_gate:tensor_scales ref/smooth_clip:tensor_scales smooth_clip:tensor_scales]
 probe_0 f34e1ed738a5c6eab0c0
 [learned_temperature:* learned_temperature:W_in learned_temperature:W_out learned_temperature:effective/probe_0 learned_temperature:param/W_in learned_temperature:param/W_out learned_temperature:param/probe_0 learned_temperature:probe_0 ref/gated_residual:* ref/gated_residual:W_in ref/gated_residual:W_out ref/gated_residual:a ref/gated_residual:b ref/gated_residual:effective/change ref/gated_residual:param/W_in ref/gated_residual:param/W_out ref/gated_residual:param/a ref/gated_residual:param/b ref/glu_tanh:* ref/glu_tanh:W_in ref/glu_tanh:W_out ref/glu_tanh:a ref/glu_tanh:b ref/glu_tanh:effective/probe ref/glu_tanh:param/W_in ref/glu_tanh:param/W_out ref/glu_tanh:param/a ref/glu_tanh:param/b ref/learned_temperature:* ref/learned_temperature:W_in ref/learned_temperature:W_out ref/learned_temperature:effective/probe_0 ref/learned_temperature:param/W_in ref/learned_temperature:param/W_out ref/learned_temperature:param/probe_0 ref/learned_temperature:probe_0 ref/lerp_rewritten:* ref/lerp_rewritten:W_in ref/lerp_rewritten:W_out ref/lerp_rewritten:effective/probe ref/lerp_rewritten:param/W_in ref/lerp_rewritten:param/W_out ref/lerp_rewritten:param/probe ref/lerp_rewritten:probe ref/scores_ein:* ref/scores_ein:W_in ref/scores_ein:W_out ref/scores_ein:effective/mix ref/scores_ein:effective/probe ref/scores_ein:k ref/scores_ein:param/W_in ref/scores_ein:param/W_out ref/scores_ein:param/k ref/scores_ein:param/q ref/scores_ein:param/v ref/scores_ein:q ref/scores_ein:v ref/scores_reduce:* ref/scores_reduce:W_in ref/scores_reduce:W_out ref/scores_reduce:effective/mix ref/scores_reduce:effective/probe ref/scores_reduce:k ref/scores_reduce:param/W_in ref/scores_reduce:param/W_out ref/scores_reduce:param/k ref/scores_reduce:param/q ref/scores_reduce:param/v ref/scores_reduce:q ref/scores_reduce:v ref/sigmoid_attention:* ref/sigmoid_attention:W_in ref/sigmoid_attention:W_out ref/sigmoid_attention:effective/probe ref/sigmoid_attention:effective/products ref/sigmoid_attention:k ref/sigmoid_attention:param/W_in ref/sigmoid_attention:param/W_out ref/sigmoid_attention:param/k ref/sigmoid_attention:param/q ref/sigmoid_attention:param/v ref/sigmoid_attention:q ref/sigmoid_attention:v]
-product change moments 17535263d7fd3c04a20d
+product change moments 513b7432b8223e6d98f7
 [ref/sigmoid_attention:tensor_scales]
 products d360a07f23dfdeb79a04
 score bee78c9c1ac627f0dce7
@@ -464,6 +464,8 @@ random backward independence 2e3d9f9369d5dccf2a01
 random forward independence d8eda6ab273451c4f740
 trained random backward independence 6a8abcdbe90a736bf3f8
 vanishing Z-dot c0e802b6fd71609fdccf
+[ref/gated_residual:* ref/gated_residual:W_in ref/gated_residual:param/W_in ref/glu_tanh:* ref/glu_tanh:W_in ref/glu_tanh:param/W_in ref/linear_transpose:* ref/linear_transpose:W_in ref/linear_transpose:param/W_in ref/linear_weight_first:* ref/linear_weight_first:W_in ref/linear_weight_first:param/W_in ref/parallel_act:* ref/parallel_act:W_in ref/parallel_act:param/W_in ref/residual_ab:* ref/residual_ab:W_in ref/residual_ab:param/W_in ref/residual_ba:* ref/residual_ba:W_in ref/residual_ba:param/W_in ref/rms_two_axes:* ref/rms_two_axes:W_in ref/rms_two_axes:param/W_in ref/rms_two_axes:param/split ref/rms_two_axes:split ref/scores_ein:* ref/scores_ein:W_in ref/scores_ein:param/W_in ref/scores_reduce:* ref/scores_reduce:W_in ref/scores_reduce:param/W_in ref/sigmoid_attention:* ref/sigmoid_attention:W_in ref/sigmoid_attention:param/W_in ref/transposed_weight:* ref/transposed_weight:W_in ref/transposed_weight:param/W_in]
+random backward independence 5df417a6eb8752ed8697
 [ref/linear_transpose:obligations ref/linear_weight_first:obligations ref/transposed_weight:obligations]
 random backward independence aeaf6a8c29b9bb1aff36
 random forward independence 9bd7705c2bc7a6885f66
@@ -474,8 +476,6 @@ random backward independence cbbd84c18a4ca4d05b62
 random forward independence 5d2b7b8bd57a779eb6f0
 trained random backward independence e27cad018f9a0e6cefa9
 vanishing Z-dot 9e76a3822961cf4582bb
-[ref/gated_residual:* ref/gated_residual:W_in ref/gated_residual:param/W_in ref/glu_tanh:* ref/glu_tanh:W_in ref/glu_tanh:param/W_in ref/linear_transpose:* ref/linear_transpose:W_in ref/linear_transpose:param/W_in ref/linear_weight_first:* ref/linear_weight_first:W_in ref/linear_weight_first:param/W_in ref/parallel_act:* ref/parallel_act:W_in ref/parallel_act:param/W_in ref/residual_ab:* ref/residual_ab:W_in ref/residual_ab:param/W_in ref/residual_ba:* ref/residual_ba:W_in ref/residual_ba:param/W_in ref/rms_two_axes:* ref/rms_two_axes:W_in ref/rms_two_axes:param/W_in ref/rms_two_axes:param/split ref/rms_two_axes:split ref/scores_ein:* ref/scores_ein:W_in ref/scores_ein:param/W_in ref/scores_reduce:* ref/scores_reduce:W_in ref/scores_reduce:param/W_in ref/sigmoid_attention:* ref/sigmoid_attention:W_in ref/sigmoid_attention:param/W_in ref/transposed_weight:* ref/transposed_weight:W_in ref/transposed_weight:param/W_in]
-random backward independence f2c6a96189dedc5d92a1
 [abs_twice:obligations learned_temperature:obligations phase_gate:obligations ref/abs_max:obligations ref/abs_relu:obligations ref/abs_twice:obligations ref/gated_residual:obligations ref/gelu_tanh_hand:obligations ref/glu_tanh:obligations ref/half_div:obligations ref/half_left:obligations ref/half_mul:obligations ref/layer_div:obligations ref/layer_hand:obligations ref/learned_temperature:obligations ref/lerp_rewritten:obligations ref/linear_transpose:obligations ref/linear_weight_first:obligations ref/parallel_act:obligations ref/phase_gate:obligations ref/residual_ab:obligations ref/residual_ba:obligations ref/rms_div:obligations ref/rms_eps_first:obligations ref/rms_inverse_first:obligations ref/rms_two_axes:obligations ref/rms_user:obligations ref/rms_xx:obligations ref/scores_ein:obligations ref/scores_reduce:obligations ref/sigmoid_attention:obligations ref/sigmoid_tanh:obligations ref/silu_gate:obligations ref/silu_tanh:obligations ref/sine_skip:obligations ref/smooth_clip:obligations ref/softmax_bias:obligations ref/softmax_capped:obligations ref/softmax_live_max:obligations ref/softmax_mean_shift:obligations ref/softmax_noshift:obligations ref/softmax_temp:obligations ref/softmax_temp_hand:obligations ref/swish_hand:obligations ref/transposed_weight:obligations smooth_clip:obligations softmax_bias:obligations softmax_capped:obligations]
 random backward independence f8ecb3a215c833b9f55c
 trained random backward independence 8c48a4d335f9687d8e67
@@ -486,34 +486,34 @@ vanishing Z-dot 0647085643f8ecb6d06a
 random forward independence 8e72d2dabe8bf4a68203
 vanishing Z-dot 3239980e04b97839f66e
 [ref/softmax_bias:* ref/softmax_bias:W_in ref/softmax_bias:W_out ref/softmax_bias:effective/W_out ref/softmax_bias:param/W_in ref/softmax_bias:param/W_out ref/softmax_bias:param/probe_0 ref/softmax_bias:probe_0 softmax_bias:* softmax_bias:W_in softmax_bias:W_out softmax_bias:effective/W_out softmax_bias:param/W_in softmax_bias:param/W_out softmax_bias:param/probe_0 softmax_bias:probe_0]
-random forward independence 914ea32afd8cffd20218
-vanishing Z-dot 379045afe8d1e913a49a
+random forward independence eba91f2a01b420df4fca
+vanishing Z-dot 920c1979d682468b17ae
 [ref/scores_ein:* ref/scores_ein:k ref/scores_ein:param/k ref/scores_ein:param/q ref/scores_ein:param/v ref/scores_ein:q ref/scores_ein:v ref/scores_reduce:* ref/scores_reduce:k ref/scores_reduce:param/k ref/scores_reduce:param/q ref/scores_reduce:param/v ref/scores_reduce:q ref/scores_reduce:v ref/sigmoid_attention:* ref/sigmoid_attention:k ref/sigmoid_attention:param/k ref/sigmoid_attention:param/q ref/sigmoid_attention:param/v ref/sigmoid_attention:q ref/sigmoid_attention:v]
-rank-stable limit 49791cad30bfe6e9b479
+rank-stable limit 2380b7cab29daedfd7c3
 [ref/sigmoid_tanh:*]
-readout coherence cbaeb3575f2f530f186a
-[abs_twice:* ref/abs_max:* ref/abs_relu:* ref/abs_twice:*]
-readout coherence, generic constants 4798f5db3fa9e510070a
-[ref/linear_transpose:* ref/linear_weight_first:* ref/residual_ab:* ref/residual_ba:* ref/transposed_weight:*]
-readout coherence, generic constants 51bf1e3c4201c496c83d
-[learned_temperature:* ref/learned_temperature:*]
-readout coherence, generic constants 5d289cbbc982fa1eb69a
-[ref/silu_gate:* ref/silu_tanh:* ref/smooth_clip:* ref/swish_hand:* smooth_clip:*]
-readout coherence, generic constants 63ff20e6c11dcab737ea
-[ref/gated_residual:* ref/glu_tanh:*]
-readout coherence, generic constants 72ba671dc58614dbcb44
-[phase_gate:* ref/phase_gate:* ref/sine_skip:*]
-readout coherence, generic constants 84a4a4d3ef2657af4049
-[ref/gelu_tanh_hand:*]
-readout coherence, generic constants a74d1fd717cb374eb81a
-[ref/softmax_bias:* ref/softmax_capped:* ref/softmax_live_max:* ref/softmax_mean_shift:* ref/softmax_noshift:* softmax_bias:* softmax_capped:*]
-readout coherence, generic constants aef84bcbbc368070dde3
+readout coherence ecb5f3e7df45d0beb352
 [ref/half_div:* ref/half_left:* ref/half_mul:*]
-readout coherence, generic constants ea6e22f85fb1f1d75584
-[ref/glu_tanh:crossovers ref/parallel_act:crossovers]
-right 12497ba074c9c447e436
+readout coherence, generic constants 03f15656288074e04317
+[ref/gelu_tanh_hand:*]
+readout coherence, generic constants 3f9b117bf4dcc49ed9a9
+[ref/gated_residual:* ref/glu_tanh:*]
+readout coherence, generic constants 46bc3fe0fb3256d72d26
+[ref/silu_gate:* ref/silu_tanh:* ref/smooth_clip:* ref/swish_hand:* smooth_clip:*]
+readout coherence, generic constants 5b2cf337082b494be0cb
+[phase_gate:* ref/phase_gate:* ref/sine_skip:*]
+readout coherence, generic constants 5ff48b2afd15be62147b
+[learned_temperature:* ref/learned_temperature:*]
+readout coherence, generic constants 6d964669452468774f2d
+[ref/softmax_bias:* ref/softmax_capped:* ref/softmax_live_max:* ref/softmax_mean_shift:* ref/softmax_noshift:* softmax_bias:* softmax_capped:*]
+readout coherence, generic constants 759b6837a066e968b70d
+[abs_twice:* ref/abs_max:* ref/abs_relu:* ref/abs_twice:*]
+readout coherence, generic constants bd635556366719372921
+[ref/linear_transpose:* ref/linear_weight_first:* ref/residual_ab:* ref/residual_ba:* ref/transposed_weight:*]
+readout coherence, generic constants e6d7343f42426c2aa6bb
 [ref/glu_tanh:tensor_scales ref/parallel_act:tensor_scales]
 right 331e1fdeb1f2792aea31
+[ref/glu_tanh:crossovers ref/parallel_act:crossovers]
+right 53836520de3cbb4cfdc9
 [ref/rms_div:claims ref/rms_eps_first:claims ref/rms_inverse_first:claims ref/rms_two_axes:claims ref/rms_user:claims ref/rms_xx:claims]
 rms_norm_backward 201f14b2a3395134f909
 [ref/layer_div:claims ref/layer_hand:claims ref/rms_div:claims ref/rms_eps_first:claims ref/rms_inverse_first:claims ref/rms_two_axes:claims ref/rms_user:claims ref/rms_xx:claims]
@@ -522,22 +522,22 @@ rms_norm_output 981044e38a063ecddebe
 softmax_derivative 8ee2092786088ae8a214
 softmax_uniform_init dd53cd4df79788eaf2ac
 [ref/scores_ein:* ref/scores_ein:W_in ref/scores_ein:W_out ref/scores_ein:effective/mix ref/scores_ein:effective/weights ref/scores_ein:k ref/scores_ein:param/W_in ref/scores_ein:param/W_out ref/scores_ein:param/k ref/scores_ein:param/q ref/scores_ein:param/v ref/scores_ein:q ref/scores_ein:v ref/scores_reduce:* ref/scores_reduce:W_in ref/scores_reduce:W_out ref/scores_reduce:effective/mix ref/scores_reduce:effective/weights ref/scores_reduce:k ref/scores_reduce:param/W_in ref/scores_reduce:param/W_out ref/scores_reduce:param/k ref/scores_reduce:param/q ref/scores_reduce:param/v ref/scores_reduce:q ref/scores_reduce:v ref/sigmoid_attention:* ref/sigmoid_attention:W_in ref/sigmoid_attention:W_out ref/sigmoid_attention:effective/probe ref/sigmoid_attention:k ref/sigmoid_attention:param/W_in ref/sigmoid_attention:param/W_out ref/sigmoid_attention:param/k ref/sigmoid_attention:param/q ref/sigmoid_attention:param/v ref/sigmoid_attention:q ref/sigmoid_attention:v]
-spread attention 38fef7f2289c971d2f8a
-spread attention beyond the sample e09e81ec3141c3d9df25
+spread attention 83f2d124334a6d10de9e
+spread attention beyond the sample a2f31bea7f7b7c31c4c8
 [learned_temperature:* learned_temperature:W_in learned_temperature:W_out learned_temperature:param/W_in learned_temperature:param/W_out learned_temperature:param/probe_0 learned_temperature:probe_0 ref/learned_temperature:* ref/learned_temperature:W_in ref/learned_temperature:W_out ref/learned_temperature:param/W_in ref/learned_temperature:param/W_out ref/learned_temperature:param/probe_0 ref/learned_temperature:probe_0 ref/softmax_bias:* ref/softmax_bias:W_in ref/softmax_bias:W_out ref/softmax_bias:param/W_in ref/softmax_bias:param/W_out ref/softmax_bias:param/probe_0 ref/softmax_bias:probe_0 ref/softmax_capped:* ref/softmax_capped:W_in ref/softmax_capped:W_out ref/softmax_capped:param/W_in ref/softmax_capped:param/W_out ref/softmax_live_max:* ref/softmax_live_max:W_in ref/softmax_live_max:W_out ref/softmax_live_max:param/W_in ref/softmax_live_max:param/W_out ref/softmax_mean_shift:* ref/softmax_mean_shift:W_in ref/softmax_mean_shift:W_out ref/softmax_mean_shift:param/W_in ref/softmax_mean_shift:param/W_out ref/softmax_noshift:* ref/softmax_noshift:W_in ref/softmax_noshift:W_out ref/softmax_noshift:param/W_in ref/softmax_noshift:param/W_out ref/softmax_temp:* ref/softmax_temp:W_in ref/softmax_temp:W_out ref/softmax_temp:param/W_in ref/softmax_temp:param/W_out ref/softmax_temp_hand:* ref/softmax_temp_hand:W_in ref/softmax_temp_hand:W_out ref/softmax_temp_hand:param/W_in ref/softmax_temp_hand:param/W_out softmax_bias:* softmax_bias:W_in softmax_bias:W_out softmax_bias:param/W_in softmax_bias:param/W_out softmax_bias:param/probe_0 softmax_bias:probe_0 softmax_capped:* softmax_capped:W_in softmax_capped:W_out softmax_capped:param/W_in softmax_capped:param/W_out]
-spread feature softmax derivative 7b0f47d5c94ff15e32e9
+spread feature softmax derivative d889b6d39e468e5dbee9
 [ref/parallel_act:* ref/parallel_act:W_in ref/parallel_act:W_out ref/parallel_act:a ref/parallel_act:b ref/parallel_act:param/W_in ref/parallel_act:param/W_out ref/parallel_act:param/a ref/parallel_act:param/b ref/silu_gate:* ref/silu_gate:W_in ref/silu_gate:W_out ref/silu_gate:param/W_in ref/silu_gate:param/W_out ref/silu_tanh:* ref/silu_tanh:W_in ref/silu_tanh:W_out ref/silu_tanh:param/W_in ref/silu_tanh:param/W_out ref/smooth_clip:* ref/smooth_clip:W_in ref/smooth_clip:W_out ref/smooth_clip:param/W_in ref/smooth_clip:param/W_out ref/swish_hand:* ref/swish_hand:W_in ref/swish_hand:W_out ref/swish_hand:param/W_in ref/swish_hand:param/W_out smooth_clip:* smooth_clip:W_in smooth_clip:W_out smooth_clip:param/W_in smooth_clip:param/W_out]
-symmetric activation input 1f9c5f38b43b7e3d0480
+symmetric activation input 8372bec0c4103aaa8c64
+[ref/lerp_rewritten:crossovers]
+target 3575fbfe566ec9670ea3
 [ref/lerp_rewritten:tensor_scales]
 target a83df512d8f89de6b134
-[ref/lerp_rewritten:crossovers]
-target eea92abf5575f906681d
 [ref/softmax_temp:crossovers ref/softmax_temp_hand:crossovers]
-temp 740d3baa4564612df2a8
+temp 5d2785d3def7a4d81e1e
 [ref/softmax_temp:tensor_scales ref/softmax_temp_hand:tensor_scales]
 temp a06b247665511b80c4be
 [learned_temperature:* learned_temperature:param/probe_0 learned_temperature:probe_0 ref/learned_temperature:* ref/learned_temperature:param/probe_0 ref/learned_temperature:probe_0 ref/scores_ein:* ref/scores_ein:W_out ref/scores_ein:param/W_out ref/scores_reduce:* ref/scores_reduce:W_out ref/scores_reduce:param/W_out ref/sigmoid_attention:* ref/sigmoid_attention:W_out ref/sigmoid_attention:param/W_out]
-use-sum noncancellation a6e553c6a8fd56054d19
-use-sum noncancellation beyond the sample c6e16f13f1ee117faf4c
+use-sum noncancellation 19ead1532a3bd6d51a6d
+use-sum noncancellation beyond the sample 966799e5a96049dc0682
 [ref/scores_ein:* ref/scores_ein:W_in ref/scores_ein:W_out ref/scores_ein:effective/mix ref/scores_ein:k ref/scores_ein:param/W_in ref/scores_ein:param/W_out ref/scores_ein:param/k ref/scores_ein:param/q ref/scores_ein:param/v ref/scores_ein:q ref/scores_ein:v ref/scores_reduce:* ref/scores_reduce:W_in ref/scores_reduce:W_out ref/scores_reduce:effective/mix ref/scores_reduce:k ref/scores_reduce:param/W_in ref/scores_reduce:param/W_out ref/scores_reduce:param/k ref/scores_reduce:param/q ref/scores_reduce:param/v ref/scores_reduce:q ref/scores_reduce:v ref/sigmoid_attention:* ref/sigmoid_attention:W_in ref/sigmoid_attention:W_out ref/sigmoid_attention:effective/probe ref/sigmoid_attention:k ref/sigmoid_attention:param/W_in ref/sigmoid_attention:param/W_out ref/sigmoid_attention:param/k ref/sigmoid_attention:param/q ref/sigmoid_attention:param/v ref/sigmoid_attention:q ref/sigmoid_attention:v]
-value independence 3afce9ea50ed99e376c2
+value independence 2e8bac180763428a1f73

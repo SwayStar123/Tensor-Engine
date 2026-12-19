@@ -66,10 +66,13 @@ def surround(layout):
     return g, inputs[:2] if layout == "scores" else inputs, finish
 
 
-def fingerprint(definition):
-    indexes = {}
+def fingerprint(definition, *, structural=False):
+    indexes, labels = {}, {}
 
     def freeze(value):
+        if structural and isinstance(value, t.Label):
+            # Alpha-renaming preserves which axes are shared and which are contracted.
+            return (labels.setdefault(value, len(labels)), value.sort, value.dim, value.width)
         if isinstance(value, t.Term):
             return indexes[id(value)]
         if isinstance(value, tuple):
@@ -80,7 +83,9 @@ def fingerprint(definition):
 
     def record(node):
         indexes[id(node)] = len(dag)
-        dag.append((type(node).__name__, tuple((f.name, freeze(getattr(node, f.name))) for f in fields(node))))
+        annotations = {"name", "statistic", "slots", "axes"} if structural else set()
+        dag.append((type(node).__name__, tuple((f.name, freeze(getattr(node, f.name))) for f in fields(node)
+                                               if f.name not in annotations)))
 
     for node in t.walk(definition.out, auxiliary=True):
         if isinstance(node, t.Rec):
@@ -106,6 +111,12 @@ def term_index(text):
 @cache
 def registered_terms():
     return term_index(TERMS.read_text())
+
+
+def distinct(registered, name, definition):
+    key = fingerprint(definition, structural=True)
+    assert key not in registered, f"{name} duplicates {registered.get(key)}"
+    registered[key] = name
 
 
 def check_term(name, definition, respelling, table=TERMS):
@@ -509,9 +520,21 @@ def premise_index():
     return index
 
 
+def evidence_key(s):
+    """Stated's normal equality omits classification, scope and links to other obligations."""
+    if isinstance(s, Stated):
+        links = tuple(x.name if x is not None else None for x in (s.trained, s.summed, s.remainder))
+        rise = (s.rise.__module__, s.rise.__qualname__) if s.rise is not None else None
+        return (s, s.family, s.convention, s.whole, s.gradient_rank, s.counted_rank, s.rank_floor,
+                links, tuple((child.name, claim) for child, claim in s.entails), rise)
+    if isinstance(s, GradientBound) and s.kind == "crossover":
+        return (s, tuple(tuple(map(evidence_key, c.under)) for c in s.evidence[1]))
+    return s
+
+
 def check_premises(name, answer):
     # Stated's record includes its mathematical statement, evidence and application sites.
-    actual = {(f"{name}:{site or '*'}", f"{s.name} {sha256(repr(s).encode()).hexdigest()[:20]}")
+    actual = {(f"{name}:{site or '*'}", f"{s.name} {sha256(repr(evidence_key(s)).encode()).hexdigest()[:20]}")
               for site, statements in answer.premises.items() for s in statements}
     needed = premise_index()[name]
     assert needed == actual, (needed - actual, actual - needed)
@@ -561,7 +584,8 @@ def match_shipped(actual, reference, aliases=None):
         found = {replace(s, at=tuple(sorted(s.at)), reasons=tuple(sorted(s.reasons))) if isinstance(s, Stated) else s
                  for s in actual.premises[other]}
         required = {corresponding(s) for s in conditions}
-        assert not required - found, (name, required - found)
+        missing = {evidence_key(s) for s in required} - {evidence_key(s) for s in found}
+        assert not missing, (name, missing)
         if name in ("gradients", "gradient_sized", "refutations"):
             assert required == found
         if name == "crossovers":
@@ -617,11 +641,13 @@ def register(g, definition, inputs):
         raise
 
 
-def run(name, probe, respelling):
+def run(name, probe, respelling, registered=None):
     g, inputs, finish = surround(probe.layout)
     definition, args, compare, check = example(probe, inputs)
     _, wide_args, wide_compare, wide_check = example(probe, inputs, ratio=2)
     check_term(name, definition, respelling)
+    if registered is not None:
+        distinct(registered, name, definition)
 
     def validate(derived, start, output):
         # A transposed use changes logical coordinates, not GraphModel's stored Adam layout.
@@ -670,13 +696,14 @@ def test_generality(request):
     assert registered_terms().keys() == RESPELLINGS.keys() | NOVEL.keys()
     assert not RESPELLINGS.keys() & NOVEL.keys()
     errors = []
+    registered = {}
     failures = {}
     counts = []
     for family in (RESPELLINGS, NOVEL):
         derived = 0
         for name, probe in family.items():
             try:
-                reason = run(name, probe, family is RESPELLINGS)
+                reason = run(name, probe, family is RESPELLINGS, registered)
             except Exception as e:
                 e.add_note(name)
                 errors.append(e)
@@ -820,6 +847,15 @@ def test_generality_plants():
             premises = {**clean.premises, site: (required - {one}) | changed}
             with pytest.raises(AssertionError):
                 match_shipped(clean._replace(premises=premises), clean)
+
+    convention = min(clean.premises["conventions"], key=repr)
+    for change in (dict(convention=False), dict(family="unrelated"), dict(whole=not convention.whole)):
+        altered = (clean.premises["conventions"] - {convention}) | {replace(convention, **change)}
+        fault = clean._replace(premises={**clean.premises, "conventions": altered})
+        with pytest.raises(AssertionError):
+            match_shipped(fault, clean)
+        with pytest.raises(AssertionError):
+            check_premises("phase_gate", fault)
 
     # Neither a premise shared by both graphs nor one unique to an expansion may silently disappear.
     check_premises("phase_gate", clean)
@@ -1317,6 +1353,15 @@ def test_ratchet_plants(tmp_path):
     _, inputs, _ = surround("single")
     rms = example(RESPELLINGS["rms_user"], inputs)[0]
     check_term("rms_user", rms, True)
+    registered = {}
+    distinct(registered, "rms_user", rms)
+    cap = example(NOVEL["softmax_capped"], inputs)[0]
+    distinct(registered, "softmax_capped", cap)
+    numerator, denominator = cap.out.args
+    clone = t.Defn(t.co("div", numerator, replace(denominator, name="renamed")))
+    assert fingerprint(clone) != fingerprint(cap)
+    with pytest.raises(AssertionError, match="duplicates"):
+        distinct(registered, "renamed", clone)
     with pytest.raises(AssertionError):
         check_term("rms_eps_first", rms, True)
 
