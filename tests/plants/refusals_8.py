@@ -116,6 +116,12 @@ def _reduced(g, x, extents, executed=None, groups=1):
     return Reduction.of(g, tuple(g.dims["d"] if e == "d" else e for e in extents), "r", executed, groups)
 
 
+def _stream_role(hint):
+    g, x = _dense()
+    with mock.patch.object(PRIMITIVES["stream"], "stream_hint", hint):
+        return g.stream(x, "stream", depth=Mono())
+
+
 def _after_reduction(reduce: bool):
     g, x = _dense(Mono.of(seq=1))
     return g.linear(g.position_reduce(x, "m", axes=(1,), keepdim=True) if reduce else x, g.dims["d"], "W")
@@ -137,8 +143,9 @@ SHIFTED_IDS = SimpleNamespace(name="shifted", encoding="one_hot", dims=(VOCAB,),
     VOCAB, Mono(), 0, 8, 1, False, torch.int64, ((8, 8),), ((None, lambda t: t - 1),)))
 GRAPH = {
     "tensor_engine.graph:Dim.validate_extent": guards(Dim("d", Mono(), 4).validate_extent, (4,), [(5,)]),
-    "tensor_engine.graph:Graph._op": Plant(lambda: _after_reduction(True), lambda: _after_reduction(False),
-                                           raises=DerivationError),
+    "tensor_engine.graph:Graph._op": (
+        *guards(_after_reduction, (False,), [(True,)], DerivationError),
+        *guards(_stream_role, ("start",), [("update",)], AssertionError)),
     "tensor_engine.graph:Graph._param": (
         *_graph_guard(_parameter, ("V", False), [("W", True, Dim("e", Mono(), 2)), ("W", False)]),
         *_graph_guard(_traced_constant, (1.0,), [(None,)])),

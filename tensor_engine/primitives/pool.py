@@ -39,7 +39,7 @@ import sys
 import numpy as np
 
 from .. import gram_softmax, provenance, rulelang, rules
-from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, POOL_OUTPUT_CHECK, PRODUCT_CHANGE_MOMENTS, SPREAD_POOLING,
+from ..assumptions import (POOL_OUTPUT_CHECK, PRODUCT_CHANGE_MOMENTS, SPREAD_POOLING,
                            TRAINED_GAIN_READING,
                            Coherence, JointLaw, Stated)
 from ..capture import Law, averaged
@@ -214,9 +214,6 @@ class Pool(BaseValue, Primitive):
 
     def capture_inputs(self, op, laws, scales):
         return (0,)
-
-    def capture_stated(self, op, laws, scales):
-        return (JOINT_CAPTURE_INDEPENDENCE,) if self.capture_law(op, laws, scales) is not Law.UNKNOWN else ()
 
     def sum_rule(self, op, d):
         """Over a block's n slots: the softmax's normaliser (positive terms: aligned), the weighted values (terms the

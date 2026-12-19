@@ -156,6 +156,10 @@ DEPTH_RESIDUAL_SHARE = Stated(
     "The residual direction has a depth-uniform positive share rho* in every block gradient.")
 
 
+class CaptureScales(dict):
+    """Tensor scales with the factor and parameter scales of the same sweep."""
+
+
 def input_laws(graph: Graph, scales: dict[str, Mono], factors: dict[str, Mono] | None = None,
                param_scales: dict[str, Mono] | None = None, assumptions=None,
                stated: dict[str, tuple[Stated, ...]] | None = None) -> dict[str, Law]:
@@ -169,8 +173,6 @@ def input_laws(graph: Graph, scales: dict[str, Mono], factors: dict[str, Mono] |
         t = graph.tensors[name]
         return Law.DIFFUSE if t.encoding == DENSE else Law.FRAME if is_lookup_input(t) and not lookup_ids(t).axes \
             else Law.UNKNOWN
-    class CaptureScales(dict):
-        pass
 
     @dataclass(frozen=True)
     class Result:

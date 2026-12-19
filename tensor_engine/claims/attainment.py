@@ -365,9 +365,9 @@ class InitStructure:
         if not self.nonzero(t) or t.producer is None:
             return False
         op = t.producer
-        if primitives.of(op).stream_role == "start":
+        if op.stream_role == "start":
             updates = [o for o in self.graph.ops
-                       if primitives.of(o).stream_role == "update" and self.graph.stream_of(o.output) is t]
+                       if o.stream_role == "update" and self.graph.stream_of(o.output) is t]
             return self.renormalised(op.inputs[0]) and all(o in self._renormalising for o in updates)
         return op in self._renormalising
 

@@ -101,7 +101,7 @@ ROUTE_CHANGE_SPLIT = Claim(
 CONVEX_COMBINATION_DIAMETER = Claim(
     name="convex_combination_diameter",
     bounds=Bounds.UPPER,
-    used_by="Keymask.post_solve_premises (bounds the output change due to re-selection by the value diameter)",
+    used_by="defn.selection.reselection (bounds the output change due to re-selection by the value diameter)",
     statement=("For probability vectors p and q on one finite index set and values F with all pairwise distances "
                "at most D, the norm of sum_i p_i F_i minus sum_i q_i F_i is at most D. For re-selection, p and q "
                "are supported on the old and new visible sets, respectively, with post-step values in both sums. "

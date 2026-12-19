@@ -9,7 +9,7 @@ namespace TensorEngine
 
 /-- k selected scores s_j in [a, b] with 0 < a (positive router scores, e.g. a sigmoid or sqrt(softplus) of O(1) logits): the normaliser S = sum_j s_j lies in [k a, k b]; the normalised weights w_j = s_j / S sum to 1 exactly, so c w sums to the route scale c exactly, and each lies in [a / (k b), b / (k a)]. The executed weights are s_j / (S + eps), eps >= 0, S + eps <= (1 + C) S (the premise `normaliser eps`: eps <= C S): S + eps in [k a, (1 + C) k b], the weights sum to between 1 / (1 + C) and 1, each in [a / ((1 + C) k b), b / (k a)]. Deterministic. Exponent reading with k = N^top and the scores of scale N^score at a fixed ratio b / a (spread routing weights, stated by the route primitive unless decided): S has scale top + score, so each weight has scale score - (top + score) = -top.
     Used by: the route primitive (normalize=True): the normaliser S = sum of the selected scores, whose scale the rules read as top + score, and the weights w_e = s_e / S, read as score - S = -top.
-    Read by (generated): primitives.route.Route.rule_set.forward, primitives.route.Route.rule_set.delta, primitives.route.Route.rule_set.backward. -/
+    Read by (generated): defn.selection.upstream, primitives.route.Route.rule_set.forward, primitives.route.Route.rule_set.delta, primitives.route.Route.rule_set.backward. -/
 def route_normalizer_identity : Prop :=
   ∀ (k : ℕ) (a b c : ℝ) (s : Fin k → ℝ), ∀ (hr_at_least_one_term : 0 < k),
     ∀ (hp_spread_routing_weights : 0 < a ∧ ∀ j, a ≤ s j ∧ s j ≤ b),

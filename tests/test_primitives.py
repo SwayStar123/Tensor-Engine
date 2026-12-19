@@ -47,7 +47,7 @@ def _prediction(op):
         return primitives.of(node).predict(node, [(1.0, 0.0)] * len(node.inputs), ctx)
 
     for x in op.inputs:
-        if x.producer and primitives.of(x.producer).normalises:
+        if x.producer and primitives.of(x.producer).normalisation(x.producer):
             predict(x.producer)
     return predict(op)
 

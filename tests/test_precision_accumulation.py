@@ -594,10 +594,10 @@ def _derived(graph, scale):
 
 def _scan_declared(op):
     """A scan's declared memory: its read memory where the whole transition contracts, else its span."""
-    from tensor_engine.primitives.delta_rule import _contraction_certificate, _erasure_contracts
+    from tensor_engine.defn.scan import contraction_certificate, erasure_contracts
     slots = op.attrs["slots"]
-    certified = ("decay" in slots and _contraction_certificate(op.inputs[slots.index("decay")]) is not None
-                 and (not op.attrs["erase"] or _erasure_contracts(op)))
+    certified = ("decay" in slots and contraction_certificate(op.inputs[slots.index("decay")]) is not None
+                 and (not op.attrs["erase"] or erasure_contracts(dict(zip(slots, op.inputs)))))
     return op.attrs["memory" if certified else "span"]
 
 

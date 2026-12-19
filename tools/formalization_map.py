@@ -556,7 +556,7 @@ ASSUMPTION_DISPOSITIONS = {
     "expert contrast": "decided, never stated (`Derivation.decided`) — derived: the flip term's lower side, which `claims.route_flips.ROUTE_FLIP` (`Claim.unattained`) never reads",
     "gradient-linear step onset": "decided, never stated (`Derivation.decided`) — each step's shortfall below a peak-sized step's update, exact at step 1 and bounded by the smaller bracket of onset's recurrence after (`solve._peak_onset`): derived where none, bounded otherwise (a refused or cut recurrence leaves the derivation unsettled)",
     "route crossing": "decided, never stated (`Derivation.decided`) — derived: the flip term's lower side, which `claims.route_flips.ROUTE_FLIP` (`Claim.unattained`) never reads",
-    "contracted concat axis": "conditional modelling assumption — stated at any gradient scale, on the parameters upstream of a feature concat a reader does not contract along its joined axis (`concat.contracts_joined_axis`, from `Primitive.axis_links`): its parts' slices then follow the downstream rows' gradients (tests/test_rule_findings.py section 7)",
+    "contracted concat axis": "conditional modelling assumption — stated at any gradient scale, on the parameters upstream of a feature concat a reader does not contract along its joined axis (`contractions.contracts_joined_axis`, from `Primitive.axis_links`): its parts' slices then follow the downstream rows' gradients (tests/test_rule_findings.py section 7)",
     "input-proportional consumer update": "conditional modelling assumption — holds for SGD / Muon consumers, a column-normalised (Adam, sign, Lion) one violates it; decided where `solve._concat_built` derives the slices the readers build (a reading above them reported `assumptions.NotMaximal`); stated otherwise (tests/test_rule_findings.py section 7)",
     "bounded sinkhorn logits": "conditional modelling assumption — bounded logits are a numerical regime, not a consequence of the graph",
     "clip_as_multiplier": "conditional modelling assumption — clipping is linear only while its data-dependent factor is treated as fixed; held by `score_clip.ScoreClip.assumes`, reported with every graph using it",
@@ -675,7 +675,7 @@ ASSUMPTION_DISPOSITIONS = {
                              "engine's grown-map depth sum is attained"),
     "joint capture independence": "conditional modelling assumption — data-dependent weights, selections and product factors can correlate with the values they act on",
     "pooled gate energy": ("conditional modelling approximation — a delta-rule gate whose per-channel law is not "
-                           "derived (`primitives.delta_rule.gate_laws`) is read at its pooled moments; persistent unequal channel laws "
+                           "derived (`defn.scan.gate_laws`) is read at its pooled moments; persistent unequal channel laws "
                            "(a fixed-rank producer, P54) move the init energy either way"),
     "erasure channel coupling": ("conditional modelling approximation — an erasing scan's cross-channel coupling of a "
                                  "per-channel decay is read at its channel law's mean"),
@@ -1311,7 +1311,7 @@ RESEARCH_AREA_REASONS = {
     "VardimPoincare": "Gaussian Poincare and Lipschitz moment research for the pseudo-Lipschitz VarDim theorem, not a shipped rule",
     "VardimUniform": "research infrastructure for the pseudo-Lipschitz VarDim uniform-moment theorem, not a shipped rule",
     "VardimPL": "research infrastructure for the pseudo-Lipschitz VarDim master theorem (round D), not a shipped rule",
-    "HyperDepth": "executed Sinkhorn leakage, the sup-norm stack bound and consensus bounds on the executed stack; the per-op Sinkhorn leakage assumption (`Sinkhorn._leakage`) lists the first two as special cases, nothing reads the consensus claim, not a rule",
+    "HyperDepth": "executed Sinkhorn leakage, the sup-norm stack bound and consensus bounds on the executed stack; the per-op Sinkhorn leakage assumption (`defn.alternating._leakage`) lists the first two as special cases, nothing reads the consensus claim, not a rule",
     "Readouts": ("aligned-update exponent at a readout, a consequence of the stated update-input alignment that "
                  "`rules.tested_use_stated` records where `rules.update_gains` reads an aligned update (no rule "
                  "computes from it), and supporting lemmas toward p20 (in-law coupled composition) nothing cites"),
@@ -1831,7 +1831,7 @@ FACT_TAGS = {               # `hf_<key>`: key -> the function deciding it (`modu
     "homogeneous_activation": "min_width._analyse",
     "leaky_slope": "activations.member",
     "margin_exponent": "assumptions.Assumptions.__post_init__",
-    "monotone_ranking": "primitives.route.row_keeping_use",
+    "monotone_ranking": "selected_updates.row_keeping_use",
     "monotone_system": "fixpoint.check_monotone",
     "mse_window": "min_width._Chain._width",
     "nonnegative_eps": "torch_optim.EngineOptimizer._validate",
