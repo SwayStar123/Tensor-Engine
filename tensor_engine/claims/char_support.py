@@ -38,11 +38,12 @@ C2_CHARACTER_SUPPORT = Claim(
     ∀ pair : R →+ R →+ P,
       (∃ (T : Finset ℕ) (c : ℕ → P), 0 ∉ T ∧ ∀ σ, Signs σ → """ + _SUM.format(flip="σ") + """ =
         ∑ χ ∈ T, sgn σ χ • c χ) ∧
-      ∀ N, (∀ p, Instr.gen p ∈ prog → p < N) →
+      ∀ N (hd_generator_range : ∀ p, Instr.gen p ∈ prog → p < N),
         ∑ A ∈ (range N).powerset, """ + _SUM.format(flip="(flipSet A)") + """ = 0) ∧
   (∀ {R : Type} [CommRing R] [Algebra ℚ R] {E : Type} [NormedAddCommGroup E] [NormedSpace ℝ E]
     (prog : List Instr) (a b N : ℕ) (pair : R →+ R →+ E) {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω)
-    (I : Ω → Interp R) (φ : Finset ℕ → Ω ≃ᵐ Ω), check prog a b = .ok true → (∀ p, Instr.gen p ∈ prog → p < N) →
+    (I : Ω → Interp R) (φ : Finset ℕ → Ω ≃ᵐ Ω), check prog a b = .ok true →
+    ∀ (hd_generator_range : ∀ p, Instr.gen p ∈ prog → p < N),
     (∀ ω k (hk : k < prog.length), (I ω).Parity k prog[k]) → (∀ A, MeasurePreserving (φ A) μ μ) →
     (∀ A ⊆ range N, ∀ ω, I (φ A ω) = (I ω).flip prog (flipSet A)) →
     Integrable (fun ω => """ + _SUM.format(flip="1").replace("values I", "values (I ω)") + """) μ →
