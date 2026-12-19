@@ -18,7 +18,8 @@ ATTENTION_ADAM_RANK_S_OUTER = Claim(
 ∀ (S t m n : ℕ) (c : Programs.AdamMlp.Cfg) (W₀ : Fin m → Fin n → ℝ)
   (left : Fin t → Fin S → Fin m → ℝ) (right : Fin t → Fin S → Fin n → ℝ)
   (lr scale : ℝ) (x : Fin n → ℝ) (y : Fin m → ℝ),
-  0 ≤ c.β₁ → c.β₁ < 1 → 0 < c.β₂ → c.β₂ < 1 → 0 < c.ε →
+  ∀ (hf_optimizer_betas : 0 ≤ c.β₁) (hf_optimizer_betas : c.β₁ < 1), 0 < c.β₂ →
+  ∀ (hf_optimizer_betas : c.β₂ < 1), 0 < c.ε →
   (∀ i, Ops.linear scale (Programs.AttentionAdam.trained c W₀ left right lr) x i =
     Ops.linear scale W₀ x i - scale * lr * ∑ j, Programs.AttentionAdam.directions c left right i j * x j) ∧
   (∀ j, Ops.linearT scale (Programs.AttentionAdam.trained c W₀ left right lr) y j =
@@ -33,7 +34,7 @@ ATTENTION_ADAM_RANK_S_OUTER_REGULAR = Claim(
                "Lipschitz; its Lipschitz constant is at most S times the scalar-history Lipschitz constant."),
     terms=(),
     lean_identity="""
-∀ (c : Programs.AdamMlp.Cfg), 0 < c.β₂ → c.β₂ < 1 → 0 < c.ε → ∀ (S t : ℕ),
+∀ (c : Programs.AdamMlp.Cfg), 0 < c.β₂ → ∀ (hf_optimizer_betas : c.β₂ < 1), 0 < c.ε → ∀ (S t : ℕ),
   (∃ B, 0 ≤ B ∧ ∀ z : Fin t → Fin S → ℝ, |Programs.AttentionAdam.rankSMap c z| ≤ B) ∧
   (∃ L, 0 ≤ L ∧ ∀ z z' : Fin t → Fin S → ℝ,
     |Programs.AttentionAdam.rankSMap c z - Programs.AttentionAdam.rankSMap c z'| ≤ L * ‖z - z'‖)
@@ -50,7 +51,8 @@ ATTENTION_ADAM_MATRIX_INVARIANT = Claim(
 ∀ (S t m n : ℕ) (c : Programs.AdamMlp.Cfg) (lr : ℝ)
   (left : Fin t → Fin S → Fin m → ℝ) (right : Fin t → Fin S → Fin n → ℝ)
   (W₀ : Fin m → Fin n → ℝ),
-  0 ≤ c.β₁ → c.β₁ < 1 → 0 < c.β₂ → c.β₂ < 1 → 0 < c.ε →
+  ∀ (hf_optimizer_betas : 0 ≤ c.β₁) (hf_optimizer_betas : c.β₁ < 1), 0 < c.β₂ →
+  ∀ (hf_optimizer_betas : c.β₂ < 1), 0 < c.ε →
   (Programs.AttentionAdam.matrixRun c lr
     (fun r i j => if h : r < t then ∑ p, left ⟨r, h⟩ p i * right ⟨r, h⟩ p j else 0) W₀ t).weight =
     Programs.AttentionAdam.trained c W₀ left right lr
@@ -67,7 +69,8 @@ ATTENTION_ADAM_RUN_EXECUTED = Claim(
 ∀ (c : Programs.AdamMlp.Cfg) (lr eps : Fin 5 → ℝ) (S n : ℕ)
   (dl : Fin S → ℝ → ℝ) (H : Fin S → Fin n → ℝ)
   (W₀ : Programs.AttnNet.NW n) (t : ℕ),
-  0 ≤ c.β₁ → c.β₁ < 1 → 0 < c.β₂ → c.β₂ < 1 → (∀ u, 0 < eps u) →
+  ∀ (hf_optimizer_betas : 0 ≤ c.β₁) (hf_optimizer_betas : c.β₁ < 1), 0 < c.β₂ →
+  ∀ (hf_optimizer_betas : c.β₂ < 1), (∀ u, 0 < eps u) →
   let hist := fun r => (Programs.AttentionAdam.run c lr eps dl H W₀ r).weights
   (Programs.AttentionAdam.run c lr eps dl H W₀ t).WQ =
       Programs.AttentionAdam.matrixRun ({ c with ε := eps 0 }) (lr 0)
@@ -97,7 +100,8 @@ ATTENTION_ADAM_WEIGHTS_RANK_S = Claim(
 ∀ (c : Programs.AdamMlp.Cfg) (lr eps : Fin 5 → ℝ) (S n : ℕ)
   (dl : Fin S → ℝ → ℝ) (H : Fin S → Fin n → ℝ)
   (W₀ : Programs.AttnNet.NW n) (t : ℕ),
-  0 ≤ c.β₁ → c.β₁ < 1 → 0 < c.β₂ → c.β₂ < 1 → (∀ u, 0 < eps u) →
+  ∀ (hf_optimizer_betas : 0 ≤ c.β₁) (hf_optimizer_betas : c.β₁ < 1), 0 < c.β₂ →
+  ∀ (hf_optimizer_betas : c.β₂ < 1), (∀ u, 0 < eps u) →
   let hist := fun r ↦ (Programs.AttentionAdam.run c lr eps dl H W₀ r).weights
   let current := (Programs.AttentionAdam.run c lr eps dl H W₀ t).weights
   current.WQ = Programs.AttentionAdam.trained ({ c with ε := eps 0 }) W₀.WQ
@@ -173,7 +177,7 @@ ATTENTION_ADAM_LIMIT = Claim(
     terms=(),
     lean_identity=f"""
 ∀ {{S d : ℕ}} (c : {_P}.Cfg S d) (T : ℕ), {_P}.Reg c →
-  ∀ t ≤ T,{_limits("T")}
+  ∀ (t : ℕ) (hd_step_index : t ≤ T),{_limits("T")}
 """,
 )
 
@@ -192,7 +196,7 @@ ATTENTION_ADAM_AVG_LIMIT = Claim(
     terms=(),
     lean_identity=f"""
 ∀ {{S d : ℕ}} (c : {_P}.Cfg S d) (T : ℕ), {_P}.Reg c →
-  ∀ {{D : ℕ}} (sel : Fin D → {_P}.Fld × ℕ × Fin S), (∀ k, (sel k).2.1 ≤ T) →
+  ∀ {{D : ℕ}} (sel : Fin D → {_P}.Fld × ℕ × Fin S) (hd_step_index : ∀ k, (sel k).2.1 ≤ T),
   ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
   Programs.InProb.ToConst (M := ({_P}.net c).nMat T)
     (fun n Ws => (∑ i, f fun k => {_P}.fldW c ({_P}.exec c T Ws (sel k).2.1).weights ({_P}.Htok c T Ws)
@@ -217,11 +221,13 @@ ATTENTION_ADAM_STEP1_OUTPUT_SIGN = Claim(
                "⟨x_0, k_0⟩ = κ_0,0 < 0), η = 1, β = (0.9, 0.999), ε = 10⁻³."),
     terms=(),
     lean_identity=f"""
-(∀ (S : ℕ) [NeZero S], ∃ c : {_P}.Cfg S S, (∀ p, c.dl p = Programs.GenX.ylogistic 1) ∧ {_P}.Reg c ∧
+(∀ (S : ℕ) [hr_at_least_one_term : NeZero S], ∃ c : {_P}.Cfg S S, (∀ p, c.dl p = Programs.GenX.ylogistic 1) ∧
+  {_P}.Reg c ∧
   LinearIndependent ℝ c.x ∧ 0 ≤ c.adam.β₁ ∧ c.adam.β₁ < 1 ∧ c.adam.η ≠ 0 ∧
   ∀ T, c.adam.η * ∑ b, c.x 0 b * {_P}.kTok c ({_P}.kap0 c T) b ≠ 0) ∧
-∀ {{S d : ℕ}} [NeZero S] (c : {_P}.Cfg S d) (T : ℕ), {_P}.Reg c → LinearIndependent ℝ c.x → 0 ≤ c.adam.β₁ →
-  c.adam.β₁ < 1 → 1 ≤ T →
+∀ {{S d : ℕ}} [hr_at_least_one_term : NeZero S] (c : {_P}.Cfg S d) (T : ℕ), {_P}.Reg c → LinearIndependent ℝ c.x →
+  ∀ (hf_optimizer_betas : 0 ≤ c.adam.β₁),
+  ∀ (hf_optimizer_betas : c.adam.β₁ < 1) (hd_step_index : 1 ≤ T),
   c.adam.η * ∑ b, c.x 0 b * {_P}.kTok c ({_P}.kap0 c T) b ≠ 0 →
   c.adam.η * (∑ b, c.x 0 b * {_P}.kTok c ({_P}.kap0 c T) b) * {_P}.momLim c T 1 (.f 0) < 0
 """,
@@ -245,7 +251,8 @@ ATTENTION_ADAM_STEP1_PIVOT_VANISHES = Claim(
                "even after removing duplicate uses."),
     terms=(),
     lean_identity=f"""
-∀ {{S d : ℕ}} (c : {_P}.Cfg S d) (T : ℕ), 1 ≤ T → {_P}.Reg c → ∀ p p' : Fin S, p ≠ p' →
+∀ {{S d : ℕ}} (c : {_P}.Cfg S d) (T : ℕ) (hd_step_index : 1 ≤ T), {_P}.Reg c → ∀ p p' : Fin S,
+  ∀ (hd_distinct_indices : p ≠ p'),
   ¬ (({_P}.net c).piv T (({_P}.net c).slot (.Y p) 1) ∧ ({_P}.net c).piv T (({_P}.net c).slot (.Y p') 1))
 """,
 )
