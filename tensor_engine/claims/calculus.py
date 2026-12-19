@@ -29,7 +29,7 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Matrix.HermitianFunctionalCal
 # m_t = b1 m + (1 - b1) g, v_t = b2 v + (1 - b2) g^2, step m_t / (1 - b1^t) / (sqrt(v_t / (1 - b2^t)) + eps).
 
 
-def _checked_betas(domain: str) -> str:
+def _beta_hypotheses(domain: str) -> str:
     return "\n  ".join(f"(hf_optimizer_betas : {p})" for p in domain.split(" → "))
 
 
@@ -628,7 +628,7 @@ ADAM_STEP_BOUND = Claim(
     terms=((("grad", F(0)),),),
     betas=ADAM_BOUND_BETAS,
     lean_identity=f"""
-(∀ (b1 b2 ε : ℝ) {_checked_betas(ADAM_BETAS)} (hf_nonnegative_eps : 0 ≤ ε),
+(∀ (b1 b2 ε : ℝ) {_beta_hypotheses(ADAM_BETAS)} (hf_nonnegative_eps : 0 ≤ ε),
   ∀ (g m v : ℕ → ℝ) {_adam_moments('g', 'm', 'v')},
     ∀ n : ℕ,
       |m (n + 1) / (1 - b1 ^ (n + 1))| / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε)
@@ -638,10 +638,10 @@ ADAM_STEP_BOUND = Claim(
   (1 - b1) / (1 - b1 ^ (n + 1)) * Real.sqrt ((1 - b2 ^ (n + 1)) / (1 - b2))
       * ∑ k ∈ Finset.range (n + 1), (b1 / Real.sqrt b2) ^ k
     ≤ (1 - b1) / ((1 - b1 / Real.sqrt b2) * Real.sqrt (1 - b2))) ∧
-(∀ (b1 b2 ε : ℝ) {_checked_betas(ADAM_BETAS)},
+(∀ (b1 b2 ε : ℝ) {_beta_hypotheses(ADAM_BETAS)},
   ∀ (g : ℝ) (m v : ℕ → ℝ) {_adam_moments('(fun _ => g)', 'm', 'v')},
     ∀ n : ℕ, m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε) = g / (|g| + ε)) ∧
-∀ (b1 b2 ε : ℝ) {_checked_betas(ADAM_BETAS)} (hf_nonnegative_eps : 0 ≤ ε),
+∀ (b1 b2 ε : ℝ) {_beta_hypotheses(ADAM_BETAS)} (hf_nonnegative_eps : 0 ≤ ε),
   ∀ (g m v : ℕ → ℝ) {_adam_moments('g', 'm', 'v')},
     ∀ (gmin gmax : ℝ), 0 < gmin → (∀ t, gmin ≤ g t ∧ g t ≤ gmax) → ∀ n : ℕ,
       gmin / (gmax + ε) ≤ m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε) ∧
@@ -1063,7 +1063,7 @@ ROTATED_DAMPING = Claim(
               * ∑ l ∈ Finset.range (k + 1), (b1 / Real.sqrt b2) ^ l) ^ 2
 )
 ∧ (
-∀ (b2 ε : ℝ) {_checked_betas(B2_RANGE.lean())} (hf_nonnegative_eps : 0 ≤ ε),
+∀ (b2 ε : ℝ) {_beta_hypotheses(B2_RANGE.lean())} (hf_nonnegative_eps : 0 ≤ ε),
   ∀ (m n : ℕ) (G V : ℕ → Matrix (Fin m) (Fin n) ℝ) (hd_zero_state : V 0 = 0),
     ∀ (QL : ℕ → Matrix (Fin m) (Fin m) ℝ) (QR : ℕ → Matrix (Fin n) (Fin n) ℝ)
       (hd_orthogonal_basis : ∀ t, Matrix.transpose (QL t) * QL t = 1)

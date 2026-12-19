@@ -1714,7 +1714,7 @@ def test_change_claims_retire_the_lipschitz_upper_only_reading():
 def test_a_feature_mean_rests_on_its_terms_not_anticorrelated(source):
     """`equicorrelated_sum`'s CLT term is attained only on `NONCANCELLING_SUM_TERMS`: discharged over a projection's
     coordinates (W's row flips make them uncorrelated), stated over a layer norm's with a gain (they sum to 0 at init),
-    and decided failed over a gainless one's (`Norm.fixed_sums`: they always sum to 0): the rows read unattained."""
+    and decided failed over a gainless one's (`Primitive.fixed_sums`: they always sum to 0): the rows read unattained."""
     from tensor_engine import derive
     from tensor_engine.assumptions import NONCANCELLING_SUM_TERMS
     from tensor_engine.graph import DENSE
@@ -1740,7 +1740,7 @@ def _read_stated(build):
 
 
 def test_a_two_axis_reduction_over_a_multi_dim_layer_norm_is_not_decided_held():
-    """A gainless layer norm over two dims sums to 0 in total, though not along either alone (`Norm.fixed_sums` is
+    """A gainless layer norm over two dims sums to 0 in total, though not along either alone (`Primitive.fixed_sums` is
     empty): the pairs differing in both reduced axes are not certified uncorrelated, so the premise stays stated."""
     from tensor_engine.graph import DENSE
 

@@ -196,6 +196,8 @@ STATED_FACTORIES = {"assumptions.per_op": 0}
 # Audited dispositions keyed by assumption name; tests require complete coverage.
 ASSUMPTION_DISPOSITIONS = {
     "independent product factors": "conditional init law — stated unless the core separates the random sources",
+    "conditional projection moments": "conditional init law — row concentration and Gaussian limits require the "
+                                      "stated independence, symmetry and moment bounds, not growth alone",
     "orthogonal addends": "conditional init law — stated unless the core shows a vanishing cross moment",
     "exp change moments": "conditional moment bounds — neither the changed input's tails nor kurtosis follows from init",
     "nonzero norm rows": "conditional domain restriction — without a floor the row statistic must be positive",
