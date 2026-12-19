@@ -141,13 +141,14 @@ class Concat(Gather, Primitive):
     sums = Sums.NONE  # joins operands
 
     def index_map(self, op):
-        # joined on the position axis (1), part i's positions follow the previous parts' (`index_maps` places each read
+        # joined on the position axis, part i's positions follow the previous parts' (`index_maps` places each read
         # one); on another lead axis (a pairwise tensor's keys, the batch), the parts' positions are the output's; on
         # the features, part i's joined dim lands at its fraction of the output's (`_placed`), the others shared
         n = len(op.inputs)
         if op.attrs["along"] == "positions":
-            axis = _joined_axis(op, _rank(op.inputs[0]))
-            if axis == 1:
+            rank = _rank(op.inputs[0])
+            axis = _joined_axis(op, rank)
+            if axis == _lead_axis(op, rank, term.POSITION):
                 return IndexMap(tuple(Map(("part", i), passes=True) for i in range(n)), None)
             return IndexMap((Map(keys="part", passes=True, row_use="partition" if axis == 2 else ""),) * n, None)
         placed = _placed(self, op)
@@ -403,11 +404,25 @@ class Concat(Gather, Primitive):
 
 def _joined_axis(op, rank: int) -> int:
     """The lead axis a positions concat joins, its parts of ``rank`` axes: recorded (a negative one counted from the
-    rank), else a pairwise part's keys (2: (batch, queries, keys, *dims)) or the positions (1)."""
+    rank), else a pairwise part's keys or its positions (`_lead_axis`)."""
     axis = op.attrs.get("physical_axis")
-    if axis is None:
-        return 2 if rank == 3 + len(op.output.dims) else 1
-    return axis % rank
+    if axis is not None:
+        return axis % rank
+    sort = term.KEY if rank == 3 + len(op.output.dims) else term.POSITION
+    if (axis := _lead_axis(op, rank, sort)) is None:
+        raise DerivationError(f"concat along positions of {op.output.name}: {op.inputs[0].name}'s placement has no "
+                              f"{sort} axis to join")
+    return axis
+
+
+def _lead_axis(op, rank: int, sort: str) -> int | None:
+    """The parts' first axis of ``sort`` (positions or keys; None: none), in their placement's order where recorded (a
+    conv's output is channels-first), else in (batch, positions, *dims) or (batch, queries, keys, *dims)."""
+    pairwise = rank == 3 + len(op.output.dims)
+    layout = term.placement(op.inputs[0])
+    if layout is None:
+        return 2 if sort == term.KEY else 1
+    return next((i for i, lab in enumerate(movement.axes(layout, pairwise)) if lab.sort == sort), None)
 
 
 def _rank(t) -> int:
