@@ -304,16 +304,17 @@ def _rows(op, y):
     from .rows import row
     if not (result := ratio(y)):
         return False
-    logits, axes = result
-    if len(axes) != 1 or axes[0].sort != t.KEY:
+    logits, axes = result.logits, result.axes
+    if result.sink is not None or len(axes) != 1 or axes[0].sort != t.KEY:
         return False
     if isinstance(logits, t.Input):
         return logits.index == 0
     support = row(op, t.Defn(y))
     if support is None or support.direct != 0 or support.axis != axes[0]:
         return False
-    return any(isinstance(p, t.Pred) and tuple(l.sort for l in p.labels) == (t.POSITION, t.KEY)
-               for p in logits.operands)
+    return (any(isinstance(a, t.Input) and a.labels == y.labels for a in logits.operands)
+            and any(isinstance(p, t.Pred) and {l.sort for l in p.labels} == {t.POSITION, t.KEY}
+                    for p in logits.operands))
 
 
 @dependent

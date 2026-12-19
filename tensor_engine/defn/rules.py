@@ -260,8 +260,8 @@ class _Ratio(Reading):
     def bind(self, graph, inputs, name, factor=ONE):
         from .bounds import ratio
         row = ratio(self.source)
-        require(row and len(row[1]) == 1, self.source, "a certified translation of the actual logits")
-        logits, (axis,) = row
+        require(row and not row.sink and len(row.axes) == 1, self.source, "a certified translation of the actual logits")
+        logits, (axis,) = row.logits, row.axes
         operand, = self.operands
         if operand.source is not logits:
             operand = replace(operand, original=logits)
@@ -272,8 +272,8 @@ class _Ratio(Reading):
 def softmax_parts(t):
     """Single-axis logit port for the pooled-window lower bound."""
     from .bounds import ratio
-    if (row := ratio(t)) and len(row[1]) == 1:
-        return row[0], row[1][0]
+    if (row := ratio(t)) and row.sink is None and len(row.axes) == 1:
+        return row.logits, row.axes[0]
     return None
 
 
@@ -347,15 +347,15 @@ def _coordinate(t, visit):
         s, v, *_ = parts
         return Reading(t, (visit(s), visit(v)), program.selected(t, parts), summary(selection.selected, 2),
                        domain=lambda op: selection.applies(op, parts))
-    from .bounds import ratio, sink_row
-    if pair := sink_row(t):
-        x, sink = pair
-        return Reading(t, (visit(x),), lambda g, n, k, a: g.sink_softmax(a, n, sink=n, mask="none"), resource=sink)
+    from .bounds import ratio
     if row := ratio(t):
-        x, axes = row
+        x, axes = row.logits, row.axes
         require(len(axes) == 1, t, "a joint feature softmax over these axes")
         axis, = axes
         if axis.sort == term.KEY:
+            if row.sink is not None:
+                return Reading(t, (visit(x),), lambda g, n, k, a: g.sink_softmax(a, n, sink=n, mask="none"),
+                               resource=row.sink)
             return _Ratio(t, (visit(x),), lambda g, n, k, a: g.softmax(a, n, mask="none"))
         require(axis.sort == term.FEATURE and x.labels[-1] == axis, t, "a softmax along a trailing feature")
         return _Ratio(t, (visit(x),), lambda g, n, k, a: g.feature_softmax(a, axis.dim, n))

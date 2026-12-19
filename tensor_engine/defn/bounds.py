@@ -241,6 +241,13 @@ def _certificate(out, axes):
             and result.value == result.held == core.Shift("invariant"))
 
 
+@dataclass(frozen=True)
+class Ratio:
+    logits: term.Term
+    axes: tuple
+    sink: term.Param | None = None
+
+
 @fact
 def ratio(t):
     """Read the simplex on a local port. Check the original region and the map outside a proposed translation."""
@@ -249,8 +256,10 @@ def ratio(t):
         return None
     mass, total, extra = parts
     z = _exponent(mass)
-    if z is None or extra is not None or not z.labels == mass.labels == t.labels:
+    if z is None or not z.labels == mass.labels == t.labels:
         return None
+    if extra is not None:
+        return _extra_slot(t, z, total, extra)
     axes = total.over
     cut, source = _translation(z, axes)
     port = term.Input(source.labels, 0)
@@ -258,21 +267,17 @@ def ratio(t):
         return None
     if cut is not source and not _certificate(_local(t, {cut: port}), axes):
         return None
-    return _local(z, {cut: source}), axes
+    return Ratio(_local(z, {cut: source}), axes)
 
 
-@fact
-def sink_row(t):
+def _extra_slot(t, z, total, extra):
     """An extra slot is not a simplex on the keys. Scalar.row binds the common maximum and the sink."""
     from .correspondence import _local
     from .rows import row
     from ..graph import Op, Param
-    if not core.available() or not (parts := own_sum(t)):
+    if len(total.over) != 1 or total.over[0].sort != term.KEY:
         return None
-    mass, total, extra = parts
-    if extra is None or len(total.over) != 1 or total.over[0].sort != term.KEY:
-        return None
-    z, b = _exponent(mass), _exponent(extra)
+    b = _exponent(extra)
     if not all(isinstance(x, term.Co) and x.fn == "sub" and len(x.args) == 2 for x in (z, b)):
         return None
     logits, offset = z.args
@@ -283,10 +288,10 @@ def sink_row(t):
     slot = _port(logits.labels)
     # Scalar.row encodes the total before its extra slot, independent of canonical operand order.
     den = replace(t.args[1], args=(total, extra))
-    local = _local(replace(t, args=(mass, den)), {logits: term.Input(logits.labels, 0), sink: sink})
+    local = _local(replace(t, args=(total.arg, den)), {logits: term.Input(logits.labels, 0), sink: sink})
     param = Param("sink", _port(sink.labels).dims, zero_init=True)
     if local is not None and (r := row(Op("", (slot,), slot, param), term.Defn(local))) and r.direct == 0:
-        return logits, sink
+        return Ratio(logits, total.over, sink)
     return None
 
 
@@ -300,7 +305,12 @@ def _events(out):
             continue
         seen.add(id(t))
         row = ratio(t)
-        todo.extend((row[0],) if row else sink_row(t) or term.children(t))
+        if row:
+            todo.append(row.logits)
+            if row.sink is not None:
+                todo.append(row.sink)
+        else:
+            todo.extend(term.children(t))
         if isinstance(t, term.Red) and t.first is not None:
             todo.append(t.first)
         if isinstance(t, term.Sel):
