@@ -10,11 +10,12 @@ from unittest.mock import patch
 import pytest
 import torch
 
-from tensor_engine import ADAM, DerivationError, Graph, Mono, derive_for, parameterize
+from tensor_engine import ADAM, DerivationError, Graph, Mono, derive_for, measurable, parameterize
 from tensor_engine.defn import term as t
 from tensor_engine.defn.run import interpret
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.primitives import of
+from tensor_engine.solve import RayLimit
+from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import Context
 from tests.generality_probes import NOVEL, RESPELLINGS
 
@@ -126,19 +127,31 @@ def example(probe, inputs, ratio=1):
     seed = torch.randn(actual.shape, generator=rng, dtype=actual.dtype)
     args = xs if w is None else [*xs, w]
 
-    def compare(expected):
+    def compare(expected, leaves=args, transpose=False):
         torch.testing.assert_close(actual, expected)
-        for a, b in zip(torch.autograd.grad(actual, args, seed, retain_graph=True),
-                        torch.autograd.grad(expected, args, seed)):
+        gradients = list(torch.autograd.grad(expected, leaves, seed))
+        if transpose:
+            gradients[-1] = gradients[-1].mT
+        for a, b in zip(torch.autograd.grad(actual, args, seed, retain_graph=True), gradients, strict=True):
             torch.testing.assert_close(a, b)
 
-    def check_expansion(g, start, y, transpose=False):
-        weight = w.mT if transpose else w
+    def check_expansion(result, rules, start, y, transpose=False):
+        g = result.graph
+        shape = Shape({k: d.base_size for k, d in g.dims.items()}, ratios, {})
+        with torch.random.fork_rng(devices=[]):
+            model = GraphModel(g, result, rules, shape).double()
         values = {x.name: v for x, v in zip(inputs, xs)}
+        leaves = list(xs)
         for op in g.ops[start:]:
-            operands = [values[x.name] for x in op.inputs]
-            values[op.output.name] = of(op).run(op, operands, weight if op.param else None, ctx)
-        compare(values[y.name])
+            if op.param:
+                stored = model.params[model.key(op.param.name, 0)]
+                with torch.no_grad():
+                    stored.copy_(w.mT if transpose else w)
+                leaves.append(stored)
+            values[op.output.name] = model.execute(op, [values[x.name] for x in op.inputs], 0)
+            if op.output is y:
+                break
+        compare(values[y.name], leaves, transpose)
 
     return definition, args, compare, check_expansion
 
@@ -163,10 +176,11 @@ class Answer(NamedTuple):
     premises: dict
 
 
-def coefficients(result):
+def coefficients(result, rules=None):
     assert not result.unsettled and not result.issues and not result.unsound
     assert result.outside_domain is None
-    rules = parameterize(result, ADAM)
+    if rules is None:
+        rules = parameterize(result, ADAM)
     assert rules.keys() == result.params.keys()
     rows = {}
     for name, p in result.params.items():
@@ -181,6 +195,9 @@ def coefficients(result):
     premises[None] = set(result.stated)
     assert all(premises.values())
     premises.update({f"op/{key}": set(items) for key, items in result.op_stated.items() if items})
+    facts = measurable.analyse(result.graph)
+    for op in result.graph.ops:
+        premises[f"effective/{op.output.name}"] = set(result.stated_at(op, facts))
     assert all(op.factor == Mono() for op in result.graph.ops if op.has_factor)
     return Answer(rows, result.factors, result.numeric_scales, premises)
 
@@ -263,14 +280,18 @@ def run(name, probe, respelling):
     definition, args, compare, check = example(probe, inputs)
     _, wide_args, wide_compare, wide_check = example(probe, inputs, ratio=2)
     check_term(name, definition, respelling)
+    def validate(derived, start, output, transpose=False):
+        rules = parameterize(derived, ADAM)
+        check(derived, rules, start, output, transpose)
+        wide_check(derived, rules, start, output, transpose)
+        return coefficients(derived, rules)
+
     builder = probe.reference if respelling else probe.shipped
     if builder:
         ref, ports, reference = surround(probe.layout)
         start = len(ref.ops)
         shipped = builder(ref, *ports)
-        check(ref, start, shipped, probe.transpose)
-        wide_check(ref, start, shipped, probe.transpose)
-        expected = coefficients(derive_for(reference(shipped), ADAM))
+        expected = validate(derive_for(reference(shipped), ADAM), start, shipped, probe.transpose)
         check_balance(expected.rows, ref, shipped, probe)
     if not respelling:
         compare(probe.reference(*args))
@@ -280,14 +301,12 @@ def run(name, probe, respelling):
         y = g.define(definition, inputs, "probe")
     except DerivationError as e:
         return f"define: {e}"
-    check(g, start, y)
-    wide_check(g, start, y)
     finish(y)
     try:
         derivation = derive_for(g, ADAM)
     except DerivationError as e:
         return f"derive: {e}"
-    result = coefficients(derivation)
+    result = validate(derivation, start, y)
     # Removing a refusal requires an independent reference, never a generic success fallback.
     assert builder, "add a coefficient and premise oracle for this newly supported variant"
     match_shipped(result, expected)
@@ -357,6 +376,17 @@ def inventory(source):
             assert family in ("NOVEL", "RESPELLINGS") and family not in entries
             entries[family] = True
             for key, spec in zip(node.value.keys, node.value.values):
+                assert isinstance(spec.func, ast.Name) and spec.func.id == "Probe"
+                for value in [*spec.args, *(kw.value for kw in spec.keywords)]:
+                    if isinstance(value, ast.Lambda):
+                        assert not value.args.defaults and not value.args.kw_defaults
+                    elif isinstance(value, ast.Call):
+                        assert isinstance(value.func, ast.Name) and value.func.id == "act"
+                        assert len(value.args) == 1 and isinstance(value.args[0], ast.Constant) and not value.keywords
+                    elif not isinstance(value, (ast.Name, ast.Attribute)):
+                        ast.literal_eval(value)
+                    else:
+                        assert not any(isinstance(n, ast.Call) for n in ast.walk(value))
                 identity = family, ast.literal_eval(key)
                 assert identity not in entries
                 names.add(identity)
@@ -390,6 +420,8 @@ def test_known_failures_only_shrink():
     base = git("merge-base", "HEAD", "origin/master")
     if not git("ls-tree", "--name-only", base, "--", path):
         base = "HEAD"  # introducing branch
+        if not git("ls-tree", "--name-only", base, "--", path):
+            return  # introducing squash, not yet committed
     prior = required_premises(git("show", f"{base}:tests/{PREMISES.name}"))
     retain(prior, required_premises(PREMISES.read_text()))
     retain(set(git("show", f"{base}:tests/{TERMS.name}").splitlines()), set(TERMS.read_text().splitlines()))
@@ -467,6 +499,12 @@ def test_generality_plants():
                                                    if s.name != "orthogonal addends")}
     with pytest.raises(AssertionError):
         check_premises("softmax_bias", coefficients(replace(derived, op_stated=local)))
+    refuted = derived.refuted_premises | {("probe_0", "orthogonal addends")}
+    with pytest.raises(AssertionError):
+        check_premises("softmax_bias", coefficients(replace(derived, refuted_premises=refuted)))
+    with patch.object(measurable, "stated", return_value=()):
+        with pytest.raises(AssertionError):
+            check_premises("softmax_bias", coefficients(derived))
     rows = answer.rows
     check_balance(rows, g, output, bias)
     random = rows["probe_0"]._replace(sigma=Mono(), init_std=Mono())
@@ -479,10 +517,15 @@ def test_generality_plants():
     start = len(g.ops)
     output = half.reference(g, *inputs)
     check = example(half, inputs, ratio=2)[-1]
-    check(g, start, output)
+    derived = derive_for(finish(output), ADAM)
+    rules = parameterize(derived, ADAM)
+    check(derived, rules, start, output)
+    excluded = replace(rules["W_in"], ray_limits=(RayLimit("probe", width, "no width growth"),))
+    with pytest.raises(DerivationError):
+        check(derived, {**rules, "W_in": excluded}, start, output)
     output.producer.attrs["factor"] = width
     with pytest.raises(AssertionError):
-        check(g, start, output)
+        check(derived, rules, start, output)
 
 
 def test_ratchet_plants(tmp_path):
@@ -526,6 +569,7 @@ def test_ratchet_plants(tmp_path):
                    old + '\ndef swap(x: globals()["NOVEL"].update(a=g)): pass',
                    old + '\ndef swap(x=f()): pass', old + '\n@f\ndef swap(): pass',
                    old + '\nalias = NOVEL\nalias["a"] = alias["b"]',
+                   old.replace("g, s", 'g, s, shipped=globals()["NOVEL"].update(a=g)'),
                    old.replace("x + x", "x"), old.replace("g, s", "f, r"), old.replace("g, s", "g, r"),
                    old.replace("True", "False"), old.replace(", shipped=h", "")):
         with pytest.raises(AssertionError):
