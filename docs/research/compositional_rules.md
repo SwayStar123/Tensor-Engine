@@ -20,12 +20,12 @@ end as named terms (presets are data); the checker reads a rule from the op's te
 | `Fac` | k / — / — | — | inserted by `define`, never written by a user |
 | `Co` univariate region | §2 (a derived `Activation`) | registry leaves' claims; **POWER_ENVELOPE**, **JET** | law small-ball |
 | `Co add`, `sub` | max / max / g each (sub: the subtrahend's sign flips no exponent) | ADD_* | orthogonal addends (core) else non-cancellation stated |
-| `Co mul` | a+b / MUL_DELTA / g+other | MUL_* (independent, core); **DEP_PRODUCT** | §3 |
-| `Co div` | α − β / quotient rule / g − β, g + α − 2β | **QUOTIENT** | §3 |
+| `Co mul` | a+b / MUL_DELTA / g+other | MUL_* (independent, core); **MONOMIAL_LAW** | §3 |
+| `Co div` | α − β / quotient rule / g − β, g + α − 2β | **MONOMIAL_LAW** at (1, −1) | §3 |
 | `Co pow c` (sq, sqrt, rsqrt, reciprocal) | homogeneous degree c | **POWER_ENVELOPE** at c | c<1: inverse moment |
 | `Red sum/mean` | coherent / incoherent count | existing reduction claims | independence along the axis (core) |
 | `Red max` | ≤ input; pull to the winner | **MAX_REDUCE** (upper; attained on a law) | tie split stated |
-| `Ein` (any arity ≥2) | product law per operand pair, CLT/LLN by summed count | MUL_*, matrix claims | independence (core) else DEP_PRODUCT |
+| `Ein` (any arity ≥2) | product law per operand pair, CLT/LLN by summed count | MUL_*, matrix claims | independence (core) else MONOMIAL_LAW |
 | `Move` | index-map transport (`reads`) | existing movement claims | — |
 | `Stop`, `Draw`, `Sel` | port with no pull / fresh law / detached indicator | existing | Sel: margin law stays a refusal outside a selected sum |
 | `Fold`, `Rec` | §4 (iii) | existing stream claims; **NONEXPANSIVE_TRANSITION** | — |
@@ -57,15 +57,19 @@ compositions and checked for leaves.
 ## 3. Dependent products and quotients
 
 `program.product`'s source-disjointness refusal becomes law selection: the core proves independence → MUL_*; otherwise
-**DEP_PRODUCT**; univariate products (x·σ(x), x·x) never reach it (§2).
+**MONOMIAL_LAW**; univariate products (x·σ(x), x·x) never reach it (§2).
 
-- **DEP_PRODUCT** (P495). For any coupling of X, Y with normalised X̃ = X/‖X‖₂, Ỹ: (upper) E(XY)² ≤ ‖X̃‖₄²‖Ỹ‖₄²·EX²·EY²;
-  (lower) P(|X̃| ≥ a, |Ỹ| ≥ b) ≥ p ⇒ E(XY)² ≥ a²b²p·EX²·EY². Exponent α+β both ways under N-uniform premises; the
-  mean-square-over-n version (`Ops.meanSquare`). Premises: bounded normalised fourth moments (stated, or decided from
-  the law) and the joint small-ball (stated; decided by quadrature when both factors are functions of one limit law).
-- **QUOTIENT** (P495). Y ≠ 0 a.s. (upper) E(X/Y)² ≤ ‖X̃‖_{2p}²‖Ỹ⁻¹‖_{2q}²·EX²/EY², 1/p+1/q = 1; (lower) ‖X̃‖₄ ≤ K,
-  ‖Ỹ‖₂ = 1 ⇒ E(X/Y)² ≥ c(K)·EX²/EY² (truncation). The denominator carries the inverse-moment
-  premise; a positive floor (y ≥ √ε) discharges it deterministically on the floor branch.
+One parameterised theorem covers products, quotients and powers (P495, answered, not yet refereed): **MONOMIAL_LAW**.
+For M = Π|X_i|^{k_i} under any coupling, with U_i = |X_i|/‖X_i‖₂:
+- (upper) ‖M‖₂ / Π‖X_i‖₂^{k_i} ≤ Π‖U_i^{k_i}‖_{2/w_i} for weights w_i ≥ 0, Σw_i ≤ 1 (generalised Hölder); a negative
+  power's factor is an inverse moment, the only premise a denominator needs;
+- (lower) P(U_i ≥ a_i for every k_i > 0) ≥ π ⇒ ‖M‖₂ / Π‖X_i‖₂^{k_i} ≥ π^{(1+b₋)/2} Π_{k_i>0} a_i^{k_i}, b₋ = Σ_{k_i<0} |k_i|:
+  a joint small-ball on the numerator factors only (no denominator small-ball);
+- exponent Σ k_i α_i under N-uniform premises; the exact node interface is 0 < c ≤ E Π U_i^{2k_i} ≤ C.
+The joint small-ball is decided when the factors converge jointly in law: it holds iff the limit factors are
+simultaneously nonzero with positive probability (quadrature over the stated law); marginal convergence does not
+suffice (refuted). The same-row quotient needs no inverse moment: ms(x / √(m + ε)) = m / (m + ε) exactly, between
+1/(D + e) and 1/(1 + e) with D a fourth-moment bound and e = ε / E m. MUL_* stays the exact independent case.
 
 ## 4. Invariant readers (replace the spelling recognisers)
 
@@ -75,11 +79,15 @@ transfer parameterised by the fact, never by a builder chosen from the shape.
 **(i) Degree** (shared with hooks packet R2's `ScaleAction`; one reader, not two). deg_i(t) ∈ ℚ ∪ {⊥} per input:
 leaves 0/1, `pow c` multiplies, mul/Ein add, add needs equal degrees, Red keeps, registry leaves their envelope degree
 if exactly homogeneous; `add(·, Const ε)` gives "degree d up to a floor", recorded as two branches (today's
-`FLOOR_BOUND`). Theorem: t(c·x_i) = c^{deg} t(x) for c>0 on its domain. **Scalar normaliser** (P496): out = x·r(x) with
-deg r = −1 and r constant along the reduced labels (labels, not spelling) ⇒ Euler Dr·x = −r, so Df = r(I − x wᵀ) with
-wᵀx = 1: the value is read at unit input scale; a radial change moves nothing; the backward is ⊥ x, upper ‖g‖/‖x‖, lower
-r‖g_⊥w‖ (`BOUNDED_RADIAL_SHARE`, generalised to w); the floor gives the second branch and the crossover. Covers RMS, L2,
-LayerNorm (centred x, see (ii)), x/mean|x|, x/m₄^{1/4}, multi-axis statistics.
+`FLOOR_BOUND`). Theorem: t(c·x_i) = c^{deg} t(x) for c>0 on its domain.
+**Degree-0 region** (P496, answered, not yet refereed: the sphere-profile theorem). A map with degree 0 in x is F(x) = a·Φ(x/|x|) (a the profile's known scale, e.g. n^{-1/2}
+for an L2 statistic); value: a·|Φ| on the direction law; change ≤ a·min(2 sup|Φ|, J·D) with J the profile's chord
+Lipschitz constant and D the chordal distance of the two directions (D ≤ t/α for α = 1 + [x, Δ]/|x|² > 0: the
+unrestricted ‖Δ_⊥‖/‖x‖ bound is refuted); backward DF(x)*g = (a/|x|)·T_U* g ⊥ x through the tangential differential,
+two-sided on its image under a surviving-share premise (`BOUNDED_RADIAL_SHARE` generalised). For x·r(x) with r of degree
+−1, T_U is r(I − x wᵀ), wᵀx = 1, restricted to U^⊥ (singular values ≥ 1). A floor on a positive-degree statistic gives
+two branches with exact interpolation errors and the crossover; LayerNorm is the same on the centred map, off constant
+rows. Covers RMS, L2, LayerNorm (centred x, see (ii)), x/mean|x|, x/m₄^{1/4}, multi-axis statistics.
 Deletes `normalise.parts`, `structure.core` / `_statistic` / `projection`, the `_coordinate` normalise arm,
 `normalise.applies`, the L2 / CENTRED string flags (sum vs mean is the reduction's count exponent).
 
