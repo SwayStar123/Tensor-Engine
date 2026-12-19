@@ -9,7 +9,7 @@ that very program. Compound programs are checked one wire at a time; no rule is 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, is_dataclass, replace
 from enum import Enum, auto
 from functools import cache
 
@@ -20,6 +20,7 @@ from ..exponents import ONE
 from ..assumptions import Stated, MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
 from ..rulelang import G, ONE_, SIGMA, Acting, Cat, MaxOf, Var, claim, present
 from . import contractions, program, structure, term
+from .canonical import canonical
 from .mask import Inverted
 from .program import Reading, dims, require
 
@@ -268,22 +269,21 @@ def _contraction(t, product, visit):
     from . import key_sum, matrix
     a, b = product.args
     scaled = product is not t
-    if isinstance(a, term.Param):
-        a, b = b, a
-        product = replace(product, args=(a, b))
     if isinstance(b, term.Param):
+        # A fresh declaration has no storage slots yet. Allocate the builder's output side first.
+        weight = b
         if not b.slots:
-            sides = ["out_dims" if lab in product.labels else "in_dims" for lab in b.labels]
-            slots = tuple((side, sides[:i].count(side)) for i, side in enumerate(sides))
-            weight = replace(b, slots=slots)
-        else:
-            weight = b
+            read = contractions.summed(product)
+            written = tuple(l for l in product.labels if l not in a.labels)
+            require(b.labels in (written + read, read + written), t, "a full input and output side for the matrix action")
+            weight = replace(b, labels=written + read, slots=matrix.slots(written, read))
         # The local matrix theorem sees the operand as one input, not its producer's parameter axes.
         port = term.Input(a.labels, 0)
         local = replace(product, args=(port, weight))
         require(matrix.contracts(local), t, "a full input and output side for the matrix action")
-        source, frames = matrix.window(a, b.labels[-1])
-        return Reading(t, (visit(source),), program.matmul(product, scaled, frames), summary(matrix.contraction, 1), b,
+        source, frames = matrix.window(a, weight.labels[-1])
+        build = program.matmul(replace(product, args=(a, weight)), scaled, frames)
+        return Reading(t, (visit(source),), build, summary(matrix.contraction, 1), b,
                        domain=lambda op: matrix.applies(op, product, source))
     if a.labels == b.labels:
         multiplied = term.co("mul", a, b)
@@ -346,29 +346,30 @@ def _coordinate(t, visit):
             from ..primitives.act import executed
             return Reading(t, (visit(x),), program.activation(fn), activation(),
                            domain=lambda op: executed(op) == fn)
-        case "mul", (term.Ein(args=(a, b)) as e, term.Fac()) if isinstance(a, term.Param) or isinstance(b, term.Param):
+        case "mul", (term.Ein(args=(_, term.Param())) as e, term.Fac()):
             return _contraction(t, e, visit)
         case "mul", (x, term.Draw(law=Inverted() as law) as draw) if draw.labels == law.axes(x.labels):
             from .mask import masked
             per = law.per
             return Reading(t, (visit(x),), program.mask(t, law, per), summary(masked, 1), draw,
                            domain=lambda op: op.attrs.get("per") == per)
+        # A table divisor is not a scalar literal; the fixed-table kernel still divides.
         case "mul", (term.Co(fn="mul" | "div" as op, args=(x, c)), term.Fac()) if (
                 all(isinstance(a, (term.Const, term.Buf, term.Co)) for a in term.walk(c))):
             return Reading(t, (visit(x),), program.constant(t, c, op, scaled=True), summary(fixed, 1))
-        case "mul", (x, term.Fac()) | (term.Fac(), x):
+        case "mul", (x, term.Fac()):
             return Reading(t, (visit(x),), lambda g, n, k, a: g.scale(a, k, n), summary(fixed, 1))
-        case "add", (a, term.Co(fn="mul", args=(term.Param() as w, term.Co(fn="sub", args=(b, start))))) if (
+        case "add", (a, term.Co(fn="mul", args=(term.Co(fn="sub", args=(b, start)), term.Param() as w))) if (
                 start is a and a.labels == b.labels and set(w.labels) <= set(a.labels)):
             return Reading(t, (visit(a), visit(b)), lambda g, n, k, x, y: g.lerp(x, y, n, n, dims(w)),
                            summary(interpolate, 2), w)
-        case "mul", (x, term.Param() as w) | (term.Param() as w, x) if set(w.labels) <= set(x.labels):
+        case "mul", (x, term.Param() as w) if set(w.labels) <= set(x.labels):
             return Reading(t, (visit(x),), lambda g, n, k, a: g.gain(a, n, dims(w)), summary(diagonal, 1), w)
         case "add", (x, w) if set(w.labels) <= set(x.labels) and broadcast_parameter(w):
             return Reading(t, (visit(x),), program.shift(t, w), shift(), w)
         case "add", (x, (term.Const() | term.Buf()) as c):
             return Reading(t, (visit(x),), program.constant(t, c, t.fn), offset())
-        case "mul" | "div", (x, (term.Const() | term.Buf()) as c):
+        case "mul", (x, (term.Const() | term.Buf()) as c):
             return Reading(t, (visit(x),), program.constant(t, c, t.fn), summary(fixed, 1))
         case "add" | "mul" as fn, (a, b) if a.labels == b.labels:
             build = (lambda g, n, k, x, y: g.add(x, y, n)) if fn == "add" else program.product(t)
@@ -396,12 +397,6 @@ def _instruction(t, visit):
             return _fold(t, visit)
         case term.Ein(args=(_, _)):
             return _contraction(t, t, visit)
-        case term.Red(how="sum", arg=term.Co(fn="mul", args=(a, b)), groups=1) if (
-                t.over and a.labels != b.labels and set(t.over) <= set(a.labels) & set(b.labels)):
-            require(t.arg.labels == term.co("mul", a, b).labels and len(set(t.over)) == len(t.over)
-                    and t.labels == tuple(l for l in t.arg.labels if l not in t.over), t,
-                    "an exact sum of the labelled product")
-            return visit(term.ein(t.labels, a, b))
         case term.Red(how="sum" | "mean", groups=1) if t.over:
             return Reading(t, (visit(t.arg),), program.reduction(t))
         case term.Move():
@@ -437,12 +432,18 @@ def _peer_source(t):
 
 def read(t: term.Term) -> Reading:
     """A rule circuit. Summary cuts expose operand terms, so producers may themselves be compound."""
-    known = {}
+    known, sources = {}, {}
+    # Scope and selection readers bind the exact shared body, outside TermEval's arithmetic.
+    if not any(isinstance(x, (term.Fold, term.Rec, term.Sel)) for x in term.walk(t)):
+        proposal = canonical(t, sources=sources, port=_peer_source)
+        sources[proposal] = t
+        t = proposal
 
     def visit(node):
         if node not in known:
             cell = _instruction(node, lambda x: visit(_peer_source(x)))
-            known[node] = cell if cell.node is node else replace(cell, original=node)
+            original = sources.get(node, node)
+            known[node] = cell if cell.node is original else replace(cell, original=original)
         return known[node]
     return visit(t)
 
@@ -459,11 +460,30 @@ def _export(name, result, forward_homogeneity):
     return rules, result.assumes, result.stated or Primitive.own_stated
 
 
+@cache
+def _matches(declared, transfer):
+    """Rulelang expressions have identity equality. Compare the entire shared program, including claim arguments."""
+    @cache
+    def same(a, b):
+        if type(a) is not type(b):
+            return False
+        if a is b:
+            return True
+        if isinstance(a, tuple):
+            return len(a) == len(b) and all(same(x, y) for x, y in zip(a, b))
+        if is_dataclass(a):
+            return all(same(getattr(a, f.name), getattr(b, f.name)) for f in fields(a))
+        return a == b
+
+    return same(declared, transfer.rule_set(declared.name, declared.forward_homogeneity))
+
+
 def instantiate(op, out, declared, *, requested=None):
     """Select the local theorem on the actual node. A lowering must supply the same theorem."""
     if declared.source is None:
         if requested is not None:
-            require(requested.transfer is None, out, "the declared hand rule, not an instruction transfer")
+            require(requested.transfer is None or _matches(declared, requested.transfer), out,
+                    "the same claim program as the declared hand rule")
         return declared
     from . import pointwise
     from .correspondence import labelled

@@ -1696,15 +1696,17 @@ noncomputable def gradPair (env : Env ℝ) (dy : Tensor ℝ) (d : Dir) (n : Nat)
     | _ => pair env.ext ls (fun c => t.vjpLeaf env dy n (ls.map c)) fun c => d.leaf n (ls.map c)
   | _ => 0
 
-/-- Over ℝ, `vjpInput` and `vjpLeaf` are the derivative of `eval` with each `stop` held (torch's `detach`): along any
-    perturbation `d` of the inputs and supplied leaves, the output paired with `dy` moves by Σ over input nodes of
-    ⟪vjpInput, d.input⟫ plus Σ over supplied leaves of ⟪vjpLeaf, d.leaf⟫, wherever every `co` node is
-    differentiable. -/
-theorem vjp_hasDerivAt (ht : t.evaluable) (env : Env ℝ) (hs : t.Smooth env) {dy : Tensor ℝ}
+/-- The reverse sweep as a functional of all input and supplied-leaf directions, including at kinks. -/
+noncomputable def vjp (env : Env ℝ) (dy : Tensor ℝ) (d : Dir) : ℝ :=
+  ∑ n ∈ range t.term.nodes.size, t.gradPair env dy d n
+
+lemma vjp_eq (ht : t.evaluable) (env : Env ℝ) {dy : Tensor ℝ}
     (hdy : Reads dy (· ∈ t.labelsOf t.term.root)) (d : Dir) :
-    HasDerivAt (fun s => pair env.ext (t.labelsOf t.term.root) dy (t.evalHeld env (env.shift d s)))
-      (∑ n ∈ range t.term.nodes.size, t.gradPair env dy d n) 0 := by
-  refine (t.vjp_hasDerivAt_nodes ht env hs hdy d).congr_deriv (sum_congr rfl fun n hn => ?_)
+    t.vjp env dy d = pair env.ext (t.labelsOf t.term.root) dy (t.tangent env d t.term.root) := by
+  rw [(t.cotangents_inv ht env d hdy).2.2]
+  simp only [vjp, ledger, Nat.not_lt_zero, ↓reduceIte]
+  symm
+  refine sum_congr rfl fun n hn => ?_
   have hn := mem_range.1 hn
   have hrd := (t.cotangents_inv ht env d hdy).2.1 n
   have hnd := (t.evaluable_node ht hn).2.2
@@ -1720,6 +1722,18 @@ theorem vjp_hasDerivAt (ht : t.evaluable) (env : Env ℝ) (hs : t.Smooth env) {d
     simp only [labelsOf, h, Node.labels] at hput
     simp only [vjpLeaf, labelsOf, h, Node.labels, hput]
 
+
+/-- Over ℝ, `vjpInput` and `vjpLeaf` are the derivative of `eval` with each `stop` held (torch's `detach`): along any
+    perturbation `d` of the inputs and supplied leaves, the output paired with `dy` moves by Σ over input nodes of
+    ⟪vjpInput, d.input⟫ plus Σ over supplied leaves of ⟪vjpLeaf, d.leaf⟫, wherever every `co` node is
+    differentiable. -/
+theorem vjp_hasDerivAt (ht : t.evaluable) (env : Env ℝ) (hs : t.Smooth env) {dy : Tensor ℝ}
+    (hdy : Reads dy (· ∈ t.labelsOf t.term.root)) (d : Dir) :
+    HasDerivAt (fun s => pair env.ext (t.labelsOf t.term.root) dy (t.evalHeld env (env.shift d s)))
+      (∑ n ∈ range t.term.nodes.size, t.gradPair env dy d n) 0 := by
+  have hI := t.cotangents_inv ht env d hdy
+  refine (t.vjp_hasDerivAt_nodes ht env hs hdy d).congr_deriv ?_
+  simpa [ledger, vjp] using hI.2.2.symm.trans (t.vjp_eq ht env hdy d).symm
 
 /-- For a term without `stop` nodes, `vjp_hasDerivAt` with `eval` itself. -/
 theorem vjp_hasDerivAt_eval (ht : t.evaluable) (hst : t.StopFree) (env : Env ℝ) (hs : t.Smooth env)
