@@ -326,6 +326,10 @@ class Coefficients(NamedTuple):
     decay: Mono
     beta1_clock: Mono
     beta2_clock: Mono
+    step_share: object
+    qualified_by: tuple
+    decay_reading: object
+    decay_readings: tuple
 
 
 class GradientBound(NamedTuple):
@@ -356,8 +360,9 @@ def coefficients(result, rules=None):
         assert r.status is Status.STEPPED and r.param == name == p.param.name
         assert not r.refused and not r.past_crossover and not r.ray_limits and not r.lr_crossovers
         row = Coefficients(p.sigma, p.mu, p.grad, r.multiplier, r.init_std, r.lr, r.eps, r.weight_decay,
-                           r.one_minus_beta1, r.one_minus_beta2)
-        assert all(isinstance(v, Mono) or v is None and k in ("sigma", "init_std") for k, v in row._asdict().items())
+                           r.one_minus_beta1, r.one_minus_beta2, r.step_share, r.qualified_by,
+                           r.decay_reading, r.decay_readings)
+        assert all(isinstance(v, Mono) or v is None and k in ("sigma", "init_std") for k, v in list(row._asdict().items())[:10])
         assert r.verification.keys() == {k for k in COEFFICIENTS if getattr(r, k) is not None}
         for credit in r.verification.values():
             assert credit.level == Level.STATED and set(credit.stated) == required
@@ -367,6 +372,9 @@ def coefficients(result, rules=None):
     premises = {name: set(rule.assumes) for name, rule in rules.items()}
     premises[None] = set(result.stated)
     premises.update({f"param/{k}": set(v) for k, v in result.param_stated.items() if v})
+    premises["qualification"] = {GradientBound(name, "scope", (r.step_share, r.qualified_by,
+                                                               r.decay_reading, r.decay_readings))
+                                  for name, r in rules.items()}
     premises["verification"] = {GradientBound(name, "proof", tuple(sorted(rule.verification.items())))
                                 for name, rule in rules.items()}
     assert all(premises.values())
@@ -472,9 +480,9 @@ def match_shipped(actual, reference, aliases=None):
     def rename(text):
         if not aliases or text is None:
             return text
-        return re.sub(r"\b(?:" + "|".join(map(re.escape, aliases)) + r")\b", lambda m: aliases[m[0]], text)
+        return re.sub(r"\b\w+\b", lambda m: aliases.get(m[0], m[0]), text)
 
-    assert actual.rows == {rename(k): v for k, v in reference.rows.items()}
+    assert actual.rows == {aliases.get(k, k): v for k, v in reference.rows.items()}
     for key, channels in reference.tensors.items():
         if key not in private:
             assert actual.tensors[aliases.get(key, key)] == channels, key
@@ -496,27 +504,36 @@ def match_shipped(actual, reference, aliases=None):
                            reasons=tuple(sorted(map(rename, s.reasons))))
         return replace(s, reason=rename(s.reason))
 
+    def internal(s):
+        if isinstance(s, GradientBound):
+            return s.name in private and s.name not in reference.rows
+        if isinstance(s, Stated):
+            return s.at and all(key in private for key in s.at)
+        return s.reason.partition(":")[0] in private
+
     for name, conditions in reference.premises.items():
         if name == "verification":
             # Evidence may include additional sites. Each graph's full record is pinned separately.
             evidence = {r.name: dict(r.evidence) for r in actual.premises[name]}
             for record in conditions:
                 for field, proof in record.evidence:
-                    assert evidence[rename(record.name)][field].level == proof.level
+                    assert evidence[aliases.get(record.name, record.name)][field].level == proof.level
             continue
         # A fused or differently shifted decomposition need not repeat internal obligations.
         # Both sets of evidence are checked against their own baselines in run().
-        if private:
+        owner, sep, site = (name or "").rpartition("/")
+        if owner in ("op", "effective") and site in private:
             continue
+        other = owner + sep + aliases.get(site, site) if name else name
         found = {replace(s, at=tuple(sorted(s.at)), reasons=tuple(sorted(s.reasons))) if isinstance(s, Stated) else s
-                 for s in actual.premises[rename(name)]}
-        required = {corresponding(s) for s in conditions}
+                 for s in actual.premises[other]}
+        required = {corresponding(s) for s in conditions if not internal(s)}
         assert not required - found, (name, required - found)
         if name == "gradients":
             assert required == found
         if name == "crossovers":
             # Additional intermediate sites have independent baseline entries.
-            sites = {aliases.get(k, k) for k in reference.tensors}
+            sites = {aliases.get(k, k) for k in reference.tensors if k not in private}
             assert all(item.name not in sites for item in found - required)
 
 
@@ -739,6 +756,10 @@ def test_generality_plants():
     clean = coefficients(derive_for(finish(output), ADAM))
     width = g.dims["d"].size
     match_shipped(clean, clean)
+    for site in (None, "W_in", "crossovers"):
+        removed = clean._replace(premises={**clean.premises, site: set()})
+        with pytest.raises(AssertionError):
+            match_shipped(removed, clean, {"probe_0": None})
     check_balance(clean.rows, g, output, probe)
     wrong = {**clean.rows, "W_in": clean.rows["W_in"]._replace(eps=width)}
     with pytest.raises(AssertionError):
@@ -993,6 +1014,14 @@ def test_reference_layouts():
         with patch(__name__ + ".site_key", wraps=site_key) as visits:
             assert not site_map([sites], [dict(reversed(sites.items()))])
             assert visits.call_count == 2 * n
+        names = {f"node_{i}": f"other_{i}" for i in range(n)}
+        old = Answer({}, {}, {}, {k: {Stated("local", "fixed", at=(k,), reasons=(k + ": use",))}
+                                  for k in names}, {})
+        new = old._replace(premises={k: {Stated("local", "fixed", at=(k,), reasons=(k + ": use",))}
+                                     for k in names.values()})
+        with patch.object(re, "escape", wraps=re.escape) as escapes:
+            match_shipped(new, old, names)
+            assert escapes.call_count <= n
 
     def temperature(site):
         g, (x,), finish = surround("single")
@@ -1119,6 +1148,13 @@ def test_invalid_answers():
         bad = replace(rule, verification={**rule.verification, "eps": replace(rule.verification["eps"], **change)})
         with pytest.raises(AssertionError):
             coefficients(result, {**rules, "W_in": bad})
+    for change in (dict(step_share=Mono.of(width=-99)), dict(qualified_by=(Stated("bad", "bad"),)),
+                   dict(decay_readings=("bad",)), dict(decay_reading="bad")):
+        wrong = coefficients(result, {**rules, "W_in": replace(rule, **change)})
+        with pytest.raises(AssertionError):
+            match_shipped(wrong, clean)
+        with pytest.raises(AssertionError):
+            check_premises("ref/rms_user", wrong)
     for fault in (dict(unsettled=("unsettled",)), dict(issues=["invalid"]), dict(unsound={("param", "W_in"): ()}),
                   dict(outside_domain="outside")):
         with pytest.raises(AssertionError):

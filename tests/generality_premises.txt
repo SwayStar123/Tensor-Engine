@@ -11,6 +11,9 @@ W_out d0b95b2a123e589adad4
 k 0edcf25f9b454855939c
 q 0b4c3080972b41250f45
 v 1f7c631daed55ca1e0e4
+[abs_twice:qualification learned_temperature:qualification phase_gate:qualification ref/abs_max:qualification ref/abs_relu:qualification ref/abs_twice:qualification ref/gated_residual:qualification ref/gelu_tanh_hand:qualification ref/glu_tanh:qualification ref/half_div:qualification ref/half_left:qualification ref/half_mul:qualification ref/layer_div:qualification ref/layer_hand:qualification ref/learned_temperature:qualification ref/lerp_rewritten:qualification ref/linear_transpose:qualification ref/linear_weight_first:qualification ref/parallel_act:qualification ref/phase_gate:qualification ref/residual_ab:qualification ref/residual_ba:qualification ref/rms_div:qualification ref/rms_eps_first:qualification ref/rms_inverse_first:qualification ref/rms_two_axes:qualification ref/rms_user:qualification ref/rms_xx:qualification ref/scores_ein:qualification ref/scores_reduce:qualification ref/sigmoid_attention:qualification ref/sigmoid_tanh:qualification ref/silu_gate:qualification ref/silu_tanh:qualification ref/sine_skip:qualification ref/smooth_clip:qualification ref/softmax_bias:qualification ref/softmax_capped:qualification ref/softmax_live_max:qualification ref/softmax_mean_shift:qualification ref/softmax_noshift:qualification ref/softmax_temp:qualification ref/softmax_temp_hand:qualification ref/swish_hand:qualification ref/transposed_weight:qualification smooth_clip:qualification softmax_bias:qualification softmax_capped:qualification]
+W_in 12ee1bf9fde08ec132e8
+W_out f55528a0fc2ae7381937
 [ref/softmax_temp:verification ref/softmax_temp_hand:verification]
 W_in 19ffc7dfd3373309c47a
 W_out e825519ac879c92f01ba
@@ -131,6 +134,9 @@ k 4a3dbb3161afcd96b358
 q b1fe3df562b6e8475e46
 v 42629460b518c9c47874
 weights 09bdfa3acc18073ee2c4
+[ref/gated_residual:qualification ref/glu_tanh:qualification ref/parallel_act:qualification ref/residual_ab:qualification ref/residual_ba:qualification]
+a 5174c56048efdfd329d5
+b 58a1a890fe30e45cf72c
 [ref/gated_residual:tensor_scales ref/glu_tanh:tensor_scales ref/parallel_act:tensor_scales ref/residual_ab:tensor_scales ref/residual_ba:tensor_scales]
 a f32072bf62013df55a6b
 b e17822d6cb9c2b76300e
@@ -263,6 +269,10 @@ independent data coordinates 7ffcefb377b5c2acf436
 independent product factors 1e00b292d62458af65ce
 [abs_twice:* abs_twice:W_in abs_twice:W_out abs_twice:param/W_in abs_twice:param/W_out ref/abs_max:* ref/abs_max:W_in ref/abs_max:W_out ref/abs_max:param/W_in ref/abs_max:param/W_out ref/abs_relu:* ref/abs_relu:W_in ref/abs_relu:W_out ref/abs_relu:param/W_in ref/abs_relu:param/W_out ref/abs_twice:* ref/abs_twice:W_in ref/abs_twice:W_out ref/abs_twice:param/W_in ref/abs_twice:param/W_out]
 init kinks at bounded density 55794fc9a29afb380193
+[ref/scores_ein:qualification ref/scores_reduce:qualification ref/sigmoid_attention:qualification]
+k 14c9eb315c097f6f9f85
+q 556b20747e14b19f1d50
+v 5231b8b2a07afe044576
 [ref/scores_ein:tensor_scales ref/scores_reduce:tensor_scales ref/sigmoid_attention:tensor_scales]
 k b2a387dce88a119a4590
 q 0d5f8fee1ba83260f5d6
@@ -274,6 +284,9 @@ spread feature softmax 9781c77c90bb29ac71e2
 left 37e438f3eeed97972b5c
 [ref/parallel_act:crossovers]
 left 4784ac83e46f90ff0bb8
+[ref/rms_two_axes:qualification]
+merge b97d3872cf7f577a8e5d
+split 6bfb240c4b71df45a2d0
 [ref/rms_two_axes:tensor_scales]
 merge dccbef54ba3728a03c28
 split f4515ebe5e36f413d494
@@ -331,6 +344,8 @@ one-sided gradient coefficients aa5f797c8a894e9fbcb1
 orthogonal addends 598a8a776531ce920e43
 [ref/gated_residual:obligations ref/parallel_act:obligations ref/residual_ab:obligations ref/residual_ba:obligations]
 orthogonal addends 9465f825eed966bc3235
+[ref/lerp_rewritten:qualification ref/linear_transpose:qualification ref/linear_weight_first:qualification ref/transposed_weight:qualification]
+probe 0e2e6b1842a71cd8802d
 [ref/gated_residual:tensor_scales ref/glu_tanh:tensor_scales ref/parallel_act:tensor_scales ref/residual_ab:tensor_scales ref/residual_ba:tensor_scales ref/sine_skip:tensor_scales]
 probe 22ff53a660c7d2ddd285
 [learned_temperature:tensor_scales ref/learned_temperature:tensor_scales ref/softmax_bias:tensor_scales ref/softmax_capped:tensor_scales ref/softmax_live_max:tensor_scales ref/softmax_mean_shift:tensor_scales ref/softmax_noshift:tensor_scales ref/softmax_temp:tensor_scales ref/softmax_temp_hand:tensor_scales softmax_bias:tensor_scales softmax_capped:tensor_scales]
@@ -353,6 +368,8 @@ probe d1bba98727cf44cc33ad
 probe_0 0c2023a911e439f32194
 [ref/softmax_bias:tensor_scales ref/softmax_capped:tensor_scales softmax_bias:tensor_scales softmax_capped:tensor_scales]
 probe_0 323056620769bbeff9bf
+[learned_temperature:qualification ref/learned_temperature:qualification ref/softmax_bias:qualification softmax_bias:qualification]
+probe_0 3dffcf5df9f8c2ccecf5
 [learned_temperature:gradients ref/learned_temperature:gradients]
 probe_0 5f4ed77ee215a5159d7e
 [abs_twice:crossovers learned_temperature:crossovers phase_gate:crossovers ref/learned_temperature:crossovers ref/phase_gate:crossovers ref/smooth_clip:crossovers ref/softmax_bias:crossovers ref/softmax_capped:crossovers smooth_clip:crossovers softmax_bias:crossovers softmax_capped:crossovers]
