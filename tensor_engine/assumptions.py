@@ -1459,6 +1459,33 @@ INDEPENDENT_FACTORS = Stated(
     "At init the two entries of an elementwise product are independent. Shared random inputs can violate this "
     "even for projections with independent weights: conditional independence alone does not factor the moments.")
 
+MONOMIAL_DOMAIN = Stated(
+    "monomial domain",
+    "Each factor has positive finite RMS and every negative-power factor is nonzero almost surely.")
+
+MONOMIAL_MOMENTS = Stated(
+    "monomial moments",
+    "For some nonnegative weights summing to at most one, the L^(2/w_i) norms of (|X_i|/RMS(X_i))^k_i "
+    "are bounded uniformly in width (essential supremum at zero weight).")
+
+MONOMIAL_INTEGRABILITY = Stated(
+    "monomial integrability",
+    "The normalised product has finite second moment at each width (implied by monomial moments).")
+
+MONOMIAL_SMALL_BALL = Stated(
+    "monomial small ball",
+    "With probability at least π > 0, simultaneously |X_i| ≥ a_i RMS(X_i) for all k_i > 0, "
+    "with π and the positive a_i uniform in width.")
+
+MONOMIAL_SCALES = Stated(
+    "monomial scales",
+    "For fixed arity and powers each input RMS is between positive constant multiples of N^α_i.")
+
+ROW_QUOTIENT_MOMENTS = Stated(
+    "row quotient moments",
+    "The floor is nonnegative, the row mean square m has positive finite expectation and E[(m/E[m])^2] "
+    "is bounded uniformly in width.")
+
 ORTHOGONAL_ADDENDS = Stated(
     "orthogonal addends",
     "At init the entries X and Y added have E[XY] = 0 (for a fixed offset, E[X] = 0). Independence only "
