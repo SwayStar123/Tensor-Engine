@@ -11,9 +11,9 @@ namespace TensorEngine
 def sign_response_sum_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     {n : ℕ} (X G : Fin n → Ω → ℝ) (μ : ℝ),
-    ∀ (hr_memlp_two : ∀ j, MemLp (X j) 2) (hr_measurable : ∀ j, AEMeasurable (G j)),
+    ∀ (hr_memlp_two : ∀ j, MemLp (X j) 2 volume) (hr_measurable : ∀ j, AEMeasurable (G j) volume),
     ∀ (hp_conditionally_gaussian_update_coherence :
-      ∀ j k, j ≠ k → IndepFun (fun ω => (X j ω, G j ω)) (fun ω => (X k ω, G k ω))),
+      ∀ j k, j ≠ k → IndepFun (fun ω => (X j ω, G j ω)) (fun ω => (X k ω, G k ω)) volume),
     ∀ (hp_conditionally_gaussian_update_coherence : ∀ j, ∫ ω, X j ω ^ 2 = 1)
       (hp_conditionally_gaussian_update_coherence : ∀ j, ∀ᵐ ω, G j ω ≠ 0)
       (hp_conditionally_gaussian_update_coherence : ∀ j, ∫ ω, X j ω * Real.sign (G j ω) = μ),
@@ -24,7 +24,7 @@ def sign_response_sum_identity : Prop :=
 def sign_sum_second_moment_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     {n : ℕ} (Z : Fin n → Ω → ℝ) (s τ a b ρ : ℝ),
-    ∀ (hr_memlp_two : ∀ j, MemLp (Z j) 2), (∀ j k, j ≠ k → IndepFun (Z j) (Z k)) →
+    ∀ (hr_memlp_two : ∀ j, MemLp (Z j) 2 volume), (∀ j k, j ≠ k → IndepFun (Z j) (Z k)) →
     ∀ (hd_response_sign : s ^ 2 = 1), 0 ≤ a → 0 ≤ ρ →
     (∀ j, τ ≤ ∫ ω, Z j ω ^ 2 ∧ ∫ ω, Z j ω ^ 2 ≤ 1) →
     (∀ j, a * ρ ≤ s * ∫ ω, Z j ω ∧ s * ∫ ω, Z j ω ≤ b * ρ) →
@@ -35,7 +35,7 @@ def sign_sum_second_moment_identity : Prop :=
     min (τ / 2) (a ^ 2) * (n + n ^ 2 * ρ ^ 2) ≤ H ∧ H ≤ max 1 (b ^ 2) * (n + n ^ 2 * ρ ^ 2)) ∧
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     {n : ℕ} (Z : Fin n → Ω → ℝ) (s a ρ : ℝ),
-    ∀ (hr_memlp_two : ∀ j, MemLp (Z j) 2) (hd_response_sign : s ^ 2 = 1), 0 ≤ a → 0 ≤ ρ →
+    ∀ (hr_memlp_two : ∀ j, MemLp (Z j) 2 volume) (hd_response_sign : s ^ 2 = 1), 0 ≤ a → 0 ≤ ρ →
     (∀ j, ∫ ω, Z j ω ^ 2 ≤ 1) → (∀ j, a * ρ ≤ s * ∫ ω, Z j ω) →
     (n : ℝ) ^ 2 * a ^ 2 * ρ ^ 2 ≤ ∫ ω, (∑ j, Z j ω) ^ 2 ∧ ∫ ω, (∑ j, Z j ω) ^ 2 ≤ (n : ℝ) ^ 2
 
@@ -43,16 +43,16 @@ def sign_sum_second_moment_identity : Prop :=
     Used by: assumptions.TESTED_USE_NONCANCELLATION (the fixed-probability reading: a fixed fraction of the prediction with a fixed positive probability, independent coordinates or an aggregate certificate). -/
 def sign_sum_small_ball_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
-    (y : Ω → ℝ) (K0 : ℝ) (hr_memlp_four : MemLp y 4), 0 ≤ K0 →
+    (y : Ω → ℝ) (K0 : ℝ) (hr_memlp_four : MemLp y 4 volume), 0 ≤ K0 →
     ∫ ω, (y ω - ∫ ω', y ω') ^ 4 ≤ K0 * (∫ ω, y ω ^ 2) ^ 2 →
     ∫ ω, y ω ^ 4 ≤ (K0 + 2 * Real.sqrt K0 + 3) * (∫ ω, y ω ^ 2) ^ 2) ∧
   (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
-    (y : Ω → ℝ) (A D K0 l : ℝ) (hr_memlp_four : MemLp y 4), 0 ≤ K0 → 0 < A * D → A * D ≤ ∫ ω, y ω ^ 2 →
+    (y : Ω → ℝ) (A D K0 l : ℝ) (hr_memlp_four : MemLp y 4 volume), 0 ≤ K0 → 0 < A * D → A * D ≤ ∫ ω, y ω ^ 2 →
     ∫ ω, (y ω - ∫ ω', y ω') ^ 4 ≤ K0 * (∫ ω, y ω ^ 2) ^ 2 → ∀ (hd_small_ball_fraction : 0 < l)
       (hd_small_ball_fraction : l < 1),
     (1 - l) ^ 2 / (K0 + 2 * Real.sqrt K0 + 3) ≤ volume.real {ω | l * (A * D) ≤ y ω ^ 2}) ∧
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
-    {n : ℕ} (Z : Fin n → Ω → ℝ) (κ τ : ℝ), iIndepFun Z → ∀ (hr_memlp_four : ∀ j, MemLp (Z j) 4),
+    {n : ℕ} (Z : Fin n → Ω → ℝ) (κ τ : ℝ), iIndepFun Z → ∀ (hr_memlp_four : ∀ j, MemLp (Z j) 4 volume),
     (∀ j, ∫ ω, Z j ω ^ 2 ≤ 1) → (∀ j, ∫ ω, Z j ω ^ 4 ≤ κ) → (∀ j, 0 ≤ (∫ ω, Z j ω) * ∫ ω, Z j ω ^ 3) →
     0 < τ → τ * n ≤ ∫ ω, (∑ j, Z j ω) ^ 2 →
     ∫ ω, (∑ j, Z j ω - ∫ ω', ∑ j, Z j ω') ^ 4 ≤ (κ + 3) / τ ^ 2 * (∫ ω, (∑ j, Z j ω) ^ 2) ^ 2
@@ -62,7 +62,7 @@ def sign_sum_small_ball_identity : Prop :=
 def sign_sum_coherent_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     {n : ℕ} (Z : Fin n → Ω → ℝ) (s a ρ δ : ℝ),
-    ∀ (hr_memlp_two : ∀ j, MemLp (Z j) 2), (∀ j k, j ≠ k → IndepFun (Z j) (Z k)) → ∀ (hd_response_sign : s ^ 2 = 1),
+    ∀ (hr_memlp_two : ∀ j, MemLp (Z j) 2 volume), (∀ j k, j ≠ k → IndepFun (Z j) (Z k)) → ∀ (hd_response_sign : s ^ 2 = 1),
     0 < a → a ≤ 1 → ∀ (hd_confidence_level : 0 < δ) (hd_confidence_level : δ ≤ 1), 0 ≤ ρ →
     (∀ j, ∫ ω, Z j ω ^ 2 ≤ 1) → (∀ j, a * ρ ≤ s * ∫ ω, Z j ω) →
     4 ≤ a ^ 2 * δ * (n * ρ ^ 2) →
