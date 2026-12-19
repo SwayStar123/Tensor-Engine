@@ -691,13 +691,20 @@ def check_indices(c):
         for form, _ in alternatives:
             indices(form, n)
     if isinstance(c, SearchCertificate):
-        pending = [c.tree]
+        assert len(c.disjunction_whys) == len(c.disjunctions)
+        pending = [(c.tree, c.whys)]
         while pending:
-            node = pending.pop()
+            node, reasons = pending.pop()
             indices(node.split or (), len(c.disjunctions))
             if node.leaf is not None:
-                check_indices(node.leaf)
-            pending.extend(node.children)
+                leaf = node.leaf
+                assert leaf.names == c.names and leaf.whys == reasons, "wrong search leaf metadata"
+                assert leaf.label == c.label and leaf.weights == c.weights and leaf.pin_values == c.pin_values
+                assert leaf.objectives == ([] if leaf.infeasible else c.objectives), "wrong search objectives"
+                check_indices(leaf)
+            else:
+                branch = reasons + [c.disjunction_whys[i] for i in node.split]
+                pending.extend((child, branch) for child in node.children)
         return
     indices((*c.pins, *c.loss), n)
     indices(c.frozen, len(c.rows))
@@ -712,7 +719,7 @@ def certificate(result, request=None):
     assert len(result.certificates) == 1
     c, = result.certificates
     check_indices(c)
-    assert len(c.whys) == len(c.rows), "missing certificate row reasons"
+    assert len(c.whys) == len(c.rows) and all(c.whys), "missing certificate row reasons"
     assert c.label == "width" and c.weights == {"width": 1}
     assert c.point and c.rows and c.objectives and len(set(c.names)) == len(c.names)
     stages = len(c.steps) if isinstance(c, Certificate) else 0
@@ -721,6 +728,8 @@ def certificate(result, request=None):
     if request is not None:
         index = {v: i for i, v in enumerate(request.variables)}
         assert c.names == list(map(str, request.variables))
+        assert c.whys == [str(why) for _, why in request.rows], "solver row reason mismatch"
+        assert c.disjunction_whys == [d.why for d in request.desiderata if len(d.alternatives) > 1]
         weights = {request.axis: Fraction(1)} if isinstance(request.axis, str) else request.axis
         assert weights == c.weights
         assert set(request.order) | set(request.pinned) <= request.solution.keys()
@@ -786,8 +795,29 @@ def check_pruning(result, calls):
     assert [s for s in lines if s.startswith(("before ", "after "))] == expected, "missing pruning trace"
     steps = [s.split()[:3] for s in lines if s.startswith("prune ")]
     assert steps == [["prune", s.kind, str(s.position)] for s in call.pruning.steps], "wrong pruning steps"
+    assert lines.count("solve") == 1
+    assert lines == [line.strip() for line in lines]
+    assert [s for s in solve_lines if s.startswith("row ")] == ["row " + row_text(r) for r in lp.rows]
+    assert [s for s in solve_lines if s.startswith("base ")] == [f"base {len(base)}"]
+    assert [s for s in solve_lines if s.startswith("pin ")] == [f"pin {i}" for i in lp.pins]
+    assert set(lp.pins) == {variables[v] for v in call.pinned if v in variables}
+    assert [target for target, _ in lp.steps] == [variables[v] for v in call.order if v not in call.pinned]
+    assert [s for s in solve_lines if s.startswith("step ")] == [
+        f"step {target} {sc.form_text(form)}" for target, form in lp.steps]
+    # Require the canonical complete bundle too: neither missing nor additional wire blocks.
+    searches = [c for c in result.certificates if isinstance(c, SearchCertificate)]
+    envelopes = sc.envelope_rules(result, calls)
+    full = ["solver", *sc._solve_lines(call, proofs[0])]
+    for search in searches:
+        full.extend(sc._search_lines(search))
+    for envelope in envelopes:
+        full.extend(sc._envelope_lines(envelope))
+    if call.fixed_point:
+        full.extend(sc._fixed_point_lines(sc.fixed_point(*call.fixed_point)))
+    assert lines == full and lines.count("search") == len(searches), "changed solver bundle"
     reply = core.request(payload)
-    assert reply.startswith(f"ok solves={len(calls)} "), reply
+    assert reply == (f"ok solves=1 searches={len(searches)} envelopes={len(envelopes)} "
+                     f"fixed={int(bool(call.fixed_point))}"), reply
 
 
 def derive_with_request(graph):
@@ -1119,8 +1149,12 @@ def match_shipped(actual, reference, aliases=None):
                 s = s._replace(evidence=(quantity, records))
             return s._replace(name=aliases.get(s.name, s.name))
         if isinstance(s, Stated):
-            # Sites and local diagnostics use op names. The mathematical statement never does.
-            return replace(s, name=statement_name(s.name), statement=statement_name(s.statement), at=tuple(sorted(aliases.get(n, n) for n in s.at)),
+            # Only the broadcast statistic explicitly interpolates its use in mathematical text.
+            statement = s.statement
+            if s.name.startswith(solve.BROADCAST_MEAN_PREFIX):
+                site = s.name.removeprefix(solve.BROADCAST_MEAN_PREFIX)
+                statement = statement.replace(f" at {site} is ", f" at {aliases.get(site, site)} is ", 1)
+            return replace(s, name=statement_name(s.name), statement=statement, at=tuple(sorted(aliases.get(n, n) for n in s.at)),
                            reasons=tuple(sorted(map(diagnostic, s.reasons))))
         return replace(s, reason=rename(s.reason))
 
@@ -2161,7 +2195,7 @@ def test_reference_layouts():
                                      for k in names.values()})
         with patch.object(re, "sub", wraps=re.sub) as substitutions:
             match_shipped(new, old, names)
-            assert substitutions.call_count == 3 * n
+            assert substitutions.call_count == 2 * n  # only the name and site diagnostic are translated
 
     def residual(reverse):
         g, (a, b), finish = surround("branches")
@@ -2193,6 +2227,17 @@ def test_reference_layouts():
         alternate = NOVEL[name]
         execute = example(alternate, inputs, ratio=2)[-1]
         execute(derived, rules, start, out, formula=alternate.reference, check_source=True)
+
+    original_text = "Derivative at zero is finite"
+    condition = Stated("smoothness", original_text, at=("zero",))
+    original = Answer({}, {}, {}, {None: {condition}}, {})
+    for text in (original_text, "Derivative at one is finite"):
+        translated = original._replace(premises={None: {replace(condition, statement=text, at=("one",))}})
+        if text == original_text:
+            match_shipped(translated, original, {"zero": "one"})
+        else:
+            with pytest.raises(AssertionError):
+                match_shipped(translated, original, {"zero": "one"})
 
     def temperature(site):
         g, (x,), finish = surround("single")
@@ -2391,6 +2436,15 @@ def test_invalid_answers():
     with pytest.raises(AssertionError):
         coefficients(replace(result, violations=(violation,)), rules)
     cert, = result.certificates
+    assert isinstance(cert, SearchCertificate)
+    for field in ("names", "whys", "objectives", "weights"):
+        changed = copy.deepcopy(cert)
+        leaf = changed.tree
+        while leaf.leaf is None:
+            leaf = leaf.children[0]
+        setattr(leaf.leaf, field, {} if field == "weights" else [])
+        with pytest.raises(AssertionError):
+            certificate(replace(result, certificates=(changed,)))
     for changes in (dict(samples={}), dict(sample_inputs={}), dict(samples={**cert.samples, "grad[W_in]": 99}),
                     dict(sample_inputs={**cert.sample_inputs, "grad[W_in]": {0: Fraction(99)}})):
         with pytest.raises(AssertionError):
@@ -2402,6 +2456,18 @@ def test_invalid_answers():
         certificate(replace(result, certificates=(empty,)))
     with pytest.raises(AssertionError):
         certificate(replace(result, certification=("solves=0",)))
+    for payload_fault in ("pin", "row", "whitespace", "search"):
+        def corrupt_bundle(*args, original=sc.solver_request):
+            text = original(*args)
+            if payload_fault == "search":
+                assert "\nsearch\n" in text
+                return text.split("\nsearch\n")[0]
+            extra = {"pin": "pin 12", "row": "row 0 -", "whitespace": " before 0 -\n after 0 -"}
+            return text.replace("\nsolve\n", "\nsolve\n" + extra[payload_fault] + "\n", 1)
+
+        with patch.object(sc, "solver_request", corrupt_bundle), pytest.raises(AssertionError):
+            derive_checked(g)
+
     altered = replace(result.params["W_in"], mu=Mono.of(width=-3))
     with pytest.raises(AssertionError):
         certificate(replace(result, params={**result.params, "W_in": altered}))
@@ -2463,6 +2529,9 @@ def test_invalid_answers():
         check_indices(replace(original, frozen=[len(original.rows)]))
     with pytest.raises(AssertionError, match="row reasons"):
         certificate(replace(different, certificates=(replace(original, whys=[]),)))
+    for why in ("", "unrelated"):
+        with pytest.raises(AssertionError):
+            certificate(replace(different, certificates=(replace(original, whys=[why]*len(original.whys)),)), request)
     permuted = replace(original, objectives=list(reversed(original.objectives)))
     with pytest.raises(AssertionError, match="certificate objectives"):
         certificate(replace(different, certificates=(permuted,)), request)
