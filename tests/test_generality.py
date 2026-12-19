@@ -10,7 +10,7 @@ from functools import cache
 from hashlib import sha256
 from pathlib import Path
 from typing import NamedTuple
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 import torch
@@ -300,8 +300,10 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
         with torch.random.fork_rng(devices=[]):
             torch.default_generator.manual_seed(draw_seed)
             model = GraphModel(g, result, rules, shape)
+        assert all(p.dtype == torch.float32 for p in model.params.values()), "native storage dtype"
         check_matrices(model, draw_seed, ratio=ratio)
-        model.to(dtype=dtype)
+        if dtype != torch.float32:
+            model.to(dtype=dtype)
         snapshot = {k: v.detach().clone().requires_grad_() for k, v in model.params.items()}
 
         def unchanged():
@@ -436,6 +438,8 @@ def gradient_evidence(result):
 
 
 def coefficients(result, rules=None):
+    assert result.reads is not None and result.exempt is not None
+    assert not result.coupled_unmet and not result.desiderata_conflicts
     assert not result.unsettled and not result.issues and not result.unsound
     assert result.outside_domain is None and not result.ray_limits
     assert result.factors == {} and result.numeric_scales == {}
@@ -494,8 +498,14 @@ def coefficients(result, rules=None):
         premises[key] = set(decisions)
     premises.update({f"row/{quantity}/{key}": records(regimes)
                      for (quantity, key), regimes in result.row_regimes.items()})
+    trained = result.trained_uses
+    premises["requirements"] = {GradientBound(row.why, "desideratum",
+                                              (row.family, row.alternatives, row.frozen, row.witness))
+                                for row in result.desiderata_built}
+    premises["enforcement"] = {GradientBound(key, kind, tuple(values))
+                               for kind in ("enforced", "bound") for key, values in getattr(result, kind).items()}
     premises["evaluated"] = {GradientBound(name, "scales", (scales.sigma, scales.mu, scales.grown,
-                                                             name in result.gradient_uses, name in result.trained_uses))
+                                                             name in result.gradient_uses, name in trained))
                               for name, scales in result.scales.items()}
     regimes = result.regimes()
     premises["reads"] = {GradientBound(r.op, "read", (r, r.forward, r.change, r.enforced,
@@ -515,7 +525,8 @@ def coefficients(result, rules=None):
                 "attained_own")
     scales = {site: {k: getattr(result, k)[site] for k in channels if site in getattr(result, k)}
               for site in result.graph.tensors}
-    exempt = frozenset(result.exempt or ())
+    exempt = frozenset(result.exempt)
+    assert not replace(result, exempt=exempt).unmet()
     for site, values in scales.items():
         values.update(exempt=site in exempt, refusal_only=site in result.refusal_only_attainment)
     premises["crossovers"] = {GradientBound(site, "crossover", (quantity, tuple(records)))
@@ -767,6 +778,7 @@ def run(name, probe, respelling, registered=None):
 
     def validate(derived, start, output, transpose=False):
         # The candidate must consume exactly the coordinates declared by the user.
+        assert derived.reads is not None and derived.exempt is not None
         with claims_computed() as rendered:
             rules = parameterize(derived, ADAM)
         # Reconstruct the applicable credit from the actual claim reads, even on first acceptance.
@@ -1174,6 +1186,14 @@ def test_generality_plants():
 
     with patch.object(GraphModel, "_init", shift), pytest.raises(AssertionError):
         run("softmax_bias", bias, False)
+
+    def mixed(model, op):
+        value = initialize(model, op)
+        return torch.nn.Parameter(value.double()) if op.param.zero_init else value
+
+    with patch.object(GraphModel, "_init", mixed), pytest.raises(AssertionError, match="native storage dtype"):
+        run("softmax_bias", bias, False)
+
     def skip_zero(model, op, xs, layer, execute=GraphModel.execute):
         if op.param and op.param.zero_init and not torch.count_nonzero(model.used_parameter(op, layer)):
             return xs[0]
@@ -1332,7 +1352,10 @@ def test_gradient_evidence_is_shared():
             assert all(GradientBound(f"gain_{i}", "parameter", ()) in evidence for i in range(count))
             paths.assert_called_once()
         exempt = Exemptions(result.graph.tensors)
-        answer = coefficients(replace(result, exempt=exempt))
+        trained = Mock(wraps=type(result).trained_uses.fget)
+        with patch.object(type(result), "trained_uses", property(trained)):
+            answer = coefficients(replace(result, exempt=exempt))
+        trained.assert_called_once()
         assert all(row["exempt"] for row in answer.tensors.values())
         assert exempt.visits == len(exempt)
 
@@ -1553,6 +1576,16 @@ def test_invalid_answers():
             match_shipped(wrong, clean)
         with pytest.raises(AssertionError):
             check_premises("ref/rms_user", wrong)
+    for field in ("reads", "exempt"):
+        with pytest.raises(AssertionError):
+            coefficients(replace(result, **{field: None}), rules)
+    for field in ("desiderata_conflicts", "coupled_unmet"):
+        with pytest.raises(AssertionError):
+            coefficients(replace(result, **{field: {"width": "abandoned"}}), rules)
+    for i in range(len(result.desiderata_built)):
+        without = result.desiderata_built[:i] + result.desiderata_built[i + 1:]
+        with pytest.raises(AssertionError):
+            check_premises("ref/rms_user", coefficients(replace(result, desiderata_built=without), rules))
     for fault in (dict(unsettled=("unsettled",)), dict(issues=["invalid"]), dict(unsound={("param", "W_in"): ()}),
                   dict(outside_domain="outside")):
         with pytest.raises(AssertionError):
