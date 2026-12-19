@@ -478,11 +478,16 @@ def match_shipped(actual, reference, aliases=None):
         return replace(s, reason=rename(s.reason))
 
     for name, conditions in reference.premises.items():
-        found = actual.premises[rename(name)]
+        found = {replace(s, at=tuple(sorted(s.at)), reasons=tuple(sorted(s.reasons))) if isinstance(s, Stated) else s
+                 for s in actual.premises[rename(name)]}
         required = {corresponding(s) for s in conditions}
-        assert not required - found, name
-        if name in ("gradients", "crossovers"):
+        assert not required - found, (name, required - found)
+        if name == "gradients":
             assert required == found
+        if name == "crossovers":
+            # Additional intermediate sites have independent baseline entries.
+            sites = {aliases.get(k, k) for k in reference.tensors}
+            assert all(item.name not in sites for item in found - required)
 
 
 def check_mass(target, axes):
