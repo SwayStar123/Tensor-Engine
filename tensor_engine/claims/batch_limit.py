@@ -90,7 +90,9 @@ BATCH_MLP_T_STEPS_EXECUTED = Claim(
                "(their gradients never enter). " + _INIT),
     terms=(),
     lean_identity="""
-∀ (c : BatchLimit.Cfg) (n : ℕ) (Ws : Programs.Idx (c.K + 1) n → ℝ) (t : ℕ), t ≤ c.T → c.tInv Ws t ∧ ∀ b : ℕ, b < c.P →
+∀ (c : BatchLimit.Cfg) (n : ℕ) (Ws : Programs.Idx (c.K + 1) n → ℝ) (t : ℕ)
+    (hd_step_index : t ≤ c.T),
+  c.tInv Ws t ∧ ∀ (b : ℕ) (hd_example_index : b < c.P),
   BatchLimit.netOut c.act (c.tState Ws t).2.1 (c.tState Ws t).1 (c.tState Ws t).2.2 (c.inp b)
       = Programs.GenX.momF c.tPsi (c.tG Ws) (c.outIdx (t * c.P + b)) ∧
   (∀ i, BatchLimit.netH1 (c.tState Ws t).1 (c.inp b) i = c.h1F (c.tRw Ws i) (c.tMo Ws) (t * c.P + b)) ∧
@@ -114,10 +116,10 @@ BATCH_MLP_T_STEPS_FREE = Claim(
     lean_identity="""
 ∀ (c : BatchLimit.Cfg), Programs.GenX.Lip c.act → Programs.GenX.Lip c.dact → (∃ B, ∀ x, |c.dact x| ≤ B) →
   (∀ b, Programs.GenX.Lip (c.dl b)) →
-  (∀ (f : (Fin c.K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+  (∀ (f : (Fin c.K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |c.avgEmp Ws f - c.avgLim f|})
       Filter.atTop (nhds 0)) ∧
-  (∀ b ≤ c.K, ∀ ε : ℝ, 0 < ε →
+  (∀ (b : ℕ) (hd_moment_index : b ≤ c.K) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
       {Ws | ε ≤ |Programs.GenX.momF c.tPsi (c.tG Ws) b - c.momLim b|}) Filter.atTop (nhds 0))
 """,
@@ -135,7 +137,9 @@ BATCH_MLP_T_STEPS_EXECUTED_FREE = Claim(
     terms=(),
     lean_identity="""
 ∀ (c : BatchLimit.Cfg), Programs.GenX.Lip c.act → Programs.GenX.Lip c.dact → (∃ B, ∀ x, |c.dact x| ≤ B) →
-  (∀ b, Programs.GenX.Lip (c.dl b)) → ∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ ε : ℝ, 0 < ε →
+  (∀ b, Programs.GenX.Lip (c.dl b)) →
+  ∀ (t : ℕ) (hd_step_index : t ≤ c.T) (b : ℕ) (hd_example_index : b < c.P)
+      (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |BatchLimit.netOut c.act
         (c.tState Ws t).2.1 (c.tState Ws t).1 (c.tState Ws t).2.2 (c.inp b)
       - c.momLim (c.outIdx (t * c.P + b))|}) Filter.atTop (nhds 0)
@@ -158,14 +162,19 @@ BATCH_MLP_TRAINED_AVERAGES = Claim(
     terms=(),
     lean_identity="""
 ∀ (c : BatchLimit.Cfg), Programs.GenX.Lip c.act → Programs.GenX.Lip c.dact → (∃ B, ∀ x, |c.dact x| ≤ B) →
-  (∀ b, Programs.GenX.Lip (c.dl b)) → ∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ φ : ℝ → ℝ, Programs.GenX.Lip φ →
-    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (BatchLimit.netH1
+  (∀ b, Programs.GenX.Lip (c.dl b)) →
+  ∀ (t : ℕ) (hd_step_index : t ≤ c.T) (b : ℕ) (hd_example_index : b < c.P) (φ : ℝ → ℝ),
+    Programs.GenX.Lip φ →
+    (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+      Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (BatchLimit.netH1
         (c.tState Ws t).1 (c.inp b) i)) / n
       - ∫ ξ, φ (c.h1F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0)) ∧
-    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (BatchLimit.netH2 c.act
+    (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+      Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (BatchLimit.netH2 c.act
         (c.tState Ws t).2.1 (c.tState Ws t).1 (c.inp b) i)) / n
       - ∫ ξ, φ (c.h2F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0)) ∧
-    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ ((c.tState Ws t).2.2 i)) / n
+    (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+      Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ ((c.tState Ws t).2.2 i)) / n
       - ∫ ξ, φ (c.vF (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0))
 """,
 )
@@ -173,25 +182,32 @@ BATCH_MLP_TRAINED_AVERAGES = Claim(
 _NS = "Programs.GenX.NonSmooth"
 
 _LIMIT_CONCL = f"""
-    (∀ (f : (Fin c.K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+    (∀ (f : (Fin c.K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {{Ws | ε ≤ |c.avgEmp Ws f - c.avgLim f|}})
         Filter.atTop (nhds 0)) ∧
-    (∀ b ≤ c.K, ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
+    (∀ (b : ℕ) (hd_moment_index : b ≤ c.K) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+      Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
       {{Ws | ε ≤ |Programs.GenX.momF c.tPsi (c.tG Ws) b - c.momLim b|}}) Filter.atTop (nhds 0)) ∧
-    (∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
+    (∀ (t : ℕ) (hd_step_index : t ≤ c.T) (b : ℕ) (hd_example_index : b < c.P)
+      (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+      Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
       {{Ws | ε ≤ |BatchLimit.netOut c.act (c.tState Ws t).2.1 (c.tState Ws t).1 (c.tState Ws t).2.2 (c.inp b)
         - c.momLim (c.outIdx (t * c.P + b))|}}) Filter.atTop (nhds 0))
 """.strip("\n")
 
 _AVG_CONCL = f"""
-  ∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ φ : ℝ → ℝ, Programs.GenX.Lip φ →
-    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {{Ws | ε ≤ |(∑ i, φ (BatchLimit.netH1
+  ∀ (t : ℕ) (hd_step_index : t ≤ c.T) (b : ℕ) (hd_example_index : b < c.P) (φ : ℝ → ℝ),
+    Programs.GenX.Lip φ →
+    (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+      Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {{Ws | ε ≤ |(∑ i, φ (BatchLimit.netH1
         (c.tState Ws t).1 (c.inp b) i)) / n
       - ∫ ξ, φ (c.h1F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}}) Filter.atTop (nhds 0)) ∧
-    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {{Ws | ε ≤ |(∑ i, φ (BatchLimit.netH2 c.act
+    (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+      Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {{Ws | ε ≤ |(∑ i, φ (BatchLimit.netH2 c.act
         (c.tState Ws t).2.1 (c.tState Ws t).1 (c.inp b) i)) / n
       - ∫ ξ, φ (c.h2F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}}) Filter.atTop (nhds 0)) ∧
-    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {{Ws | ε ≤ |(∑ i, φ ((c.tState Ws t).2.2 i)) / n
+    (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+      Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {{Ws | ε ≤ |(∑ i, φ ((c.tState Ws t).2.2 i)) / n
       - ∫ ξ, φ (c.vF (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}}) Filter.atTop (nhds 0))
 """.strip("\n")
 
@@ -216,19 +232,23 @@ BATCH_RELU_MLP_T_STEPS = Claim(
                "two runs (generic and repeated input). " + _INIT),
     terms=(),
     lean_identity=f"""
-∀ (c : BatchLimit.Cfg), c.act = Ops.relu → c.dact = {_NS}.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
+∀ (c : BatchLimit.Cfg) (hd_relu_activation : c.act = Ops.relu) (hd_relu_derivative : c.dact = {_NS}.heav),
+  (∀ b, Programs.GenX.Lip (c.dl b)) →
   {_NS}.pwFun c.tPhiE = c.tPhi ∧ {_NS}.pwFun c.tPsiE = c.tPsi ∧
-  ({_NS}.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K →
-    (∀ (f : (Fin c.K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+  (∀ (hp_no_atom_at_0_of_any_kink_argument_kinksok_ : {_NS}.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K),
+    (∀ (f : (Fin c.K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {{Ws | ε ≤ |c.avgEmp Ws f - c.avgLim f|}})
         Filter.atTop (nhds 0)) ∧
-    (∀ b ≤ c.K, ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
+    (∀ (b : ℕ) (hd_moment_index : b ≤ c.K) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+      Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
       {{Ws | ε ≤ |Programs.GenX.momF c.tPsi (c.tG Ws) b - c.momLim b|}}) Filter.atTop (nhds 0)) ∧
-    (∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
+    (∀ (t : ℕ) (hd_step_index : t ≤ c.T) (b : ℕ) (hd_example_index : b < c.P)
+      (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+      Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
       {{Ws | ε ≤ |BatchLimit.netOut c.act (c.tState Ws t).2.1 (c.tState Ws t).1 (c.tState Ws t).2.2 (c.inp b)
         - c.momLim (c.outIdx (t * c.P + b))|}}) Filter.atTop (nhds 0)) ∧
     (Programs.GenX.NonDegenerateG c.tMat c.tTr (fun _ => 1) c.tPhi c.tPsi c.K →
-      ∀ (f : (Fin c.K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ ε : ℝ, 0 < ε →
+      ∀ (f : (Fin c.K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {{Ws | ε ≤ |c.avgEmp Ws f - c.avgLim f|}})
           Filter.atTop (nhds 0)))
 """,
@@ -248,7 +268,8 @@ BATCH_RELU_TRAINED_AVERAGES = Claim(
                "`Cfg.zRow ξ`, m* = `Cfg.mStar`, as in `batch_mlp_trained_averages`). " + _INIT),
     terms=(),
     lean_identity=f"""
-∀ (c : BatchLimit.Cfg), c.act = Ops.relu → c.dact = {_NS}.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
+∀ (c : BatchLimit.Cfg) (hd_relu_activation : c.act = Ops.relu) (hd_relu_derivative : c.dact = {_NS}.heav),
+  (∀ b, Programs.GenX.Lip (c.dl b)) →
   {_NS}.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K →
 {_AVG_CONCL}
 """,
@@ -267,7 +288,8 @@ FRESH_COVER = ("Freshness is witnessed for B = 1 at every T, for B = 2 at T = 1 
 _COVER = ("No `NonDegenerateG` is assumed; freshness, a pivot-like condition on the limit Cholesky factor, replaces "
           "it. T ≥ 2 histories in which a step cancels (e.g. a repeated input with conflicting labels) fail freshness "
           "and stay open; T = 1 is covered completely by the `_one_step` claims. " + FRESH_COVER)
-_FRESH_HYPS = f"""c.act = Ops.relu → c.dact = {_NS}.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
+_FRESH_HYPS = f"""∀ (hd_relu_activation : c.act = Ops.relu) (hd_relu_derivative : c.dact = {_NS}.heav),
+  (∀ b, Programs.GenX.Lip (c.dl b)) →
   (0 < c.T → ∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0) → c.FwdFresh → c.BwdFresh →"""
 _KO = f"{_NS}.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K"
 
@@ -285,7 +307,8 @@ BATCH_RELU_KINKS_OK = Claim(
     lean_identity=f"""
 (∀ (c : BatchLimit.Cfg), {_FRESH_HYPS}
     {_KO}) ∧
-  (∀ (c : BatchLimit.Cfg), 0 < c.T → ∀ b < c.P, (∀ j : Fin c.d, c.X b j = 0) → ¬ {_KO}) ∧
+  (∀ (c : BatchLimit.Cfg), 0 < c.T → ∀ (b : ℕ) (hd_example_index : b < c.P),
+    (∀ j : Fin c.d, c.X b j = 0) → ¬ {_KO}) ∧
   (∀ (c : BatchLimit.Cfg), Programs.GenX.NonDegenerateG c.tMat c.tTr (fun _ => 1) c.tPhi c.tPsi c.K →
     c.cholL (c.fIdx (c.nb - 1)) (c.fIdx (c.nb - 1)) ≠ 0 → c.FwdFresh ∧ c.BwdFresh)
 """,
@@ -320,7 +343,9 @@ BATCH_RELU_TRAINED_AVERAGES_FRESH = Claim(
 """,
 )
 
-_ONE_HYPS = f"""c.T = 1 → c.act = Ops.relu → c.dact = {_NS}.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
+_ONE_HYPS = f"""∀ (hd_one_step : c.T = 1) (hd_relu_activation : c.act = Ops.relu)
+  (hd_relu_derivative : c.dact = {_NS}.heav),
+  (∀ b, Programs.GenX.Lip (c.dl b)) →
   (∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0) →"""
 _HX1 = "hX: " + _HX_BODY
 
@@ -334,7 +359,9 @@ BATCH_RELU_KINKS_OK_ONE_STEP = Claim(
                "`batch_relu_kinks_ok`, which concerns the syntactic hypothesis, not the limit."),
     terms=(),
     lean_identity=f"""
-∀ (c : BatchLimit.Cfg), c.T = 1 → c.act = Ops.relu → c.dact = {_NS}.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
+∀ (c : BatchLimit.Cfg) (hd_one_step : c.T = 1) (hd_relu_activation : c.act = Ops.relu)
+  (hd_relu_derivative : c.dact = {_NS}.heav),
+  (∀ b, Programs.GenX.Lip (c.dl b)) →
   ({_KO} ↔ ∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0)
 """,
 )
@@ -387,7 +414,7 @@ BATCH_RELU_FRESH_WITNESS = Claim(
     (BatchLimit.cfg1 dl η T).FwdFresh ∧ (BatchLimit.cfg1 dl η T).BwdFresh ∧
     (BatchLimit.cfg1 dl η T).act = Ops.relu ∧ (BatchLimit.cfg1 dl η T).dact = {_NS}.heav ∧
     (∀ b, Programs.GenX.Lip ((BatchLimit.cfg1 dl η T).dl b)) ∧
-    (0 < (BatchLimit.cfg1 dl η T).T → ∀ b < (BatchLimit.cfg1 dl η T).P,
+    (0 < (BatchLimit.cfg1 dl η T).T → ∀ (b : ℕ) (hd_example_index : b < (BatchLimit.cfg1 dl η T).P),
       ∃ j : Fin (BatchLimit.cfg1 dl η T).d, (BatchLimit.cfg1 dl η T).X b j ≠ 0)) ∧
   {_C2}.FwdFresh ∧ {_C2}.BwdFresh ∧ {_C2}.η ≠ 0 ∧
   (∃ (s : ℕ) (S : Finset ℕ), {_C2}.P ≤ s ∧ s < {_C2}.nb ∧
@@ -402,7 +429,7 @@ BATCH_RELU_FRESH_WITNESS = Claim(
     (∀ q ∈ S, {_W2}.cut s - {_W2}.P ≤ q ∧ q < {_W2}.cut s ∧ {_W2}.ex q < {_W2}.B) ∧
     (∃ q ∈ S, {_W2}.gram ({_W2}.ex q) ({_W2}.ex s) ≠ 0)) ∧
   {_W2}.act = Ops.relu ∧ {_W2}.dact = {_NS}.heav ∧ (∀ b, Programs.GenX.Lip ({_W2}.dl b)) ∧
-  (0 < {_W2}.T → ∀ b < {_W2}.P, ∃ j : Fin {_W2}.d, {_W2}.X b j ≠ 0)
+  (0 < {_W2}.T → ∀ (b : ℕ) (hd_example_index : b < {_W2}.P), ∃ j : Fin {_W2}.d, {_W2}.X b j ≠ 0)
 """,
 )
 
@@ -424,8 +451,8 @@ BATCH_MLP_TANH_LOGISTIC = Claim(
     lean_identity="""
 (∀ y f : ℝ, HasDerivAt (fun f => Programs.GenX.logistic (y * f)) (BatchLimit.dlogY y f) f) ∧
   (∀ y : ℝ, Programs.GenX.Lip (BatchLimit.dlogY y)) ∧
-  ∀ (d B E T : ℕ) (hB : 0 < B) (X : ℕ → ℕ → ℝ) (y : ℕ → ℝ) (η : ℝ),
-    let c := BatchLimit.tanhCfg d B E T hB X y η
+  ∀ (d B E T : ℕ) (hr_at_least_one_term : 0 < B) (X : ℕ → ℕ → ℝ) (y : ℕ → ℝ) (η : ℝ),
+    let c := BatchLimit.tanhCfg d B E T hr_at_least_one_term X y η
     ∀ t ≤ T, ∀ b : ℕ, b < B + E → ∀ ε : ℝ, 0 < ε →
       Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |BatchLimit.netOut Real.tanh
           (c.tState Ws t).2.1 (c.tState Ws t).1 (c.tState Ws t).2.2 (c.inp b)
@@ -433,8 +460,8 @@ BATCH_MLP_TANH_LOGISTIC = Claim(
 """,
 )
 
-_EXP = "(BatchLimit.tanhCfg d B 0 T hB (fun b j => s b * X (σ b) j) ys η)"
-_WCFG = "(BatchLimit.wTanhCfg d B' T hB' X κ (fun u => (B' : ℝ) * mult u / B) η)"
+_EXP = "(BatchLimit.tanhCfg d B 0 T hr_at_least_one_term (fun b j => s b * X (σ b) j) ys η)"
+_WCFG = "(BatchLimit.wTanhCfg d B' T hr_class_batch_nonempty X κ (fun u => (B' : ℝ) * mult u / B) η)"
 
 BATCH_MLP_TANH_WEIGHTED = Claim(
     name="batch_mlp_tanh_weighted",
@@ -456,21 +483,26 @@ BATCH_MLP_TANH_WEIGHTED = Claim(
                "with the weighted distinct batch's limit."),
     terms=(),
     lean_identity=f"""
-(∀ (c : BatchLimit.Cfg) (B : ℕ) (hB : 0 < B) (σ : ℕ → ℕ) (s : ℕ → ℝ) (dl : ℕ → ℝ → ℝ) (hE : c.E = 0)
-  (hle : c.B ≤ B), Programs.Agg c.B B σ s dl c.dl → (∀ b < B, ∀ z, c.act (s b * z) = s b * c.act z) →
+(∀ (c : BatchLimit.Cfg) (B : ℕ) (hr_at_least_one_term : 0 < B) (σ : ℕ → ℕ) (s : ℕ → ℝ) (dl : ℕ → ℝ → ℝ)
+  (hd_no_evaluation_inputs : c.E = 0) (hd_expanded_batch : c.B ≤ B)
+  (hd_aggregate_loss : Programs.Agg c.B B σ s dl c.dl), (∀ b < B, ∀ z, c.act (s b * z) = s b * c.act z) →
   (∀ b < B, s b ≠ 0 → ∀ z, c.dact (s b * z) = c.dact z) →
-  (∀ {{n : ℕ}} (Ws : Programs.Idx ((c.expCfg hB σ s dl).K + 1) n → ℝ) (t : ℕ),
-    (c.expCfg hB σ s dl).tState Ws t = c.tState (Programs.resWs (c.K_mono hB σ s dl hE hle) Ws) t) ∧
+  (∀ {{n : ℕ}} (Ws : Programs.Idx ((c.expCfg hr_at_least_one_term σ s dl).K + 1) n → ℝ) (t : ℕ),
+    (c.expCfg hr_at_least_one_term σ s dl).tState Ws t =
+      c.tState (Programs.resWs (c.K_mono hr_at_least_one_term σ s dl hd_no_evaluation_inputs hd_expanded_batch) Ws) t) ∧
   (Programs.GenX.Lip c.act → Programs.GenX.Lip c.dact → (∃ L, ∀ x, |c.dact x| ≤ L) →
-    (∀ u, Programs.GenX.Lip (c.dl u)) → ∀ t ≤ c.T, ∀ b < B, ∀ ε : ℝ, 0 < ε →
-    Filter.Tendsto (fun n => Programs.matsLaw ((c.expCfg hB σ s dl).K + 1) n {{Ws | ε ≤ |BatchLimit.netOut c.act
-        ((c.expCfg hB σ s dl).tState Ws t).2.1 ((c.expCfg hB σ s dl).tState Ws t).1
-        ((c.expCfg hB σ s dl).tState Ws t).2.2 ((c.expCfg hB σ s dl).inp b)
+    (∀ u, Programs.GenX.Lip (c.dl u)) → ∀ (t : ℕ) (hd_step_index : t ≤ c.T) (b : ℕ) (hd_batch_index : b < B)
+      (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+    Filter.Tendsto (fun n => Programs.matsLaw ((c.expCfg hr_at_least_one_term σ s dl).K + 1) n {{Ws | ε ≤ |BatchLimit.netOut c.act
+        ((c.expCfg hr_at_least_one_term σ s dl).tState Ws t).2.1 ((c.expCfg hr_at_least_one_term σ s dl).tState Ws t).1
+        ((c.expCfg hr_at_least_one_term σ s dl).tState Ws t).2.2 ((c.expCfg hr_at_least_one_term σ s dl).inp b)
       - s b * c.momLim (c.outIdx (t * c.P + σ b))|}}) Filter.atTop (nhds 0))) ∧
-(∀ (d B B' T : ℕ) (hB : 0 < B) (hB' : 0 < B') (σ mult : ℕ → ℕ) (s ys κ : ℕ → ℝ) (X : ℕ → ℕ → ℝ) (η : ℝ),
-  (∀ b < B, σ b < B') → (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → (∀ b < B, s b ≠ 0 → s b * ys b = κ (σ b)) →
-  (∀ u < B', ((Finset.range B).filter fun b => σ b = u ∧ s b ≠ 0).card = mult u) →
-  (∀ u < B', 0 < mult u) → ∀ t ≤ T, ∀ b < B, ∀ ε : ℝ, 0 < ε →
+(∀ (d B B' T : ℕ) (hr_at_least_one_term : 0 < B) (hr_class_batch_nonempty : 0 < B')
+  (σ mult : ℕ → ℕ) (s ys κ : ℕ → ℝ) (X : ℕ → ℕ → ℝ) (η : ℝ)
+  (hd_batch_map : ∀ b < B, σ b < B'), (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → (∀ b < B, s b ≠ 0 → s b * ys b = κ (σ b)) →
+  ∀ (hd_multiplicity : ∀ u < B', ((Finset.range B).filter fun b => σ b = u ∧ s b ≠ 0).card = mult u),
+  (∀ u < B', 0 < mult u) → ∀ (t : ℕ) (hd_step_index : t ≤ T) (b : ℕ) (hd_batch_index : b < B)
+      (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw ({_EXP}.K + 1) n {{Ws | ε ≤ |BatchLimit.netOut Real.tanh
         ({_EXP}.tState Ws t).2.1 ({_EXP}.tState Ws t).1 ({_EXP}.tState Ws t).2.2 ({_EXP}.inp b)
       - s b * {_WCFG}.momLim ({_WCFG}.outIdx (t * B' + σ b))|}}) Filter.atTop (nhds 0))
