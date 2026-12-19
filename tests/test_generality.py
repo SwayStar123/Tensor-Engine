@@ -30,6 +30,7 @@ from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.claims.core import claims_computed
 from tensor_engine.calculus import update_descriptor
 from tensor_engine.defn import term as t
+from tensor_engine.desiderata import Desideratum
 from tensor_engine.defn.correspondence import placed
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.defn.run import _Interpreter, interpret, is_run
@@ -48,6 +49,7 @@ from tensor_engine.torch_ops import Context
 from tensor_engine.verification import BRIDGES, Level, charged, credited, statuses
 from tensor_engine.torch_optim import EngineOptimizer, layout_item, stored_layout
 from tests.generality_probes import NOVEL, RESPELLINGS
+from tests.generality_wire import check_bundle
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 KNOWN = Path(__file__).with_name("generality_known_failures.txt")
@@ -374,20 +376,23 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
             model = GraphModel(g, result, rules, shape, unit=unit)
         assert all(p.dtype == torch.float32 for p in model.params.values()), "native storage dtype"
         assert rule_snapshot(model.rules) == before, "model changed rendered rules"
-        check_matrices(model, draw_seed, ratio=ratio, expected_rules=expected_rules)
-        snapshot = {k: v.detach().clone().to(dtype=dtype).requires_grad_() for k, v in model.params.items()}
-        if dtype != torch.float32:
-            model.to(dtype=dtype)
         original = dict(model.params.items())
-        assert original.keys() == snapshot.keys() and all(
-            v.dtype == dtype and torch.equal(v, snapshot[k]) for k, v in original.items()), "conversion changed init"
+        snapshot = {k: v.detach().clone() for k, v in original.items()}
 
         def unchanged():
             assert rule_snapshot(model.rules) == before, "model changed rendered rules"
             assert set(model.params) == snapshot.keys()
             for k, initial in snapshot.items():
                 assert model.params[k] is original[k], f"replaced parameter {k}"
-                assert torch.equal(model.params[k], initial), f"modified parameter {k}"
+                assert model.params[k].dtype == initial.dtype and torch.equal(model.params[k], initial), (
+                    f"modified parameter {k}")
+
+        check_matrices(model, draw_seed, ratio=ratio, expected_rules=expected_rules)
+        unchanged()
+        snapshot = {k: v.to(dtype=dtype).requires_grad_() for k, v in snapshot.items()}
+        if dtype != torch.float32:
+            model.to(dtype=dtype)
+        unchanged()
 
         # Rendering applies optimizer branch checks as well as model ray restrictions.
         writers = {x.name for x in inputs} if probe.stream_write else set()
@@ -728,13 +733,16 @@ def certificate(result, request=None):
     if request is not None:
         index = {v: i for i, v in enumerate(request.variables)}
         assert c.names == list(map(str, request.variables))
-        assert c.whys == [str(why) for _, why in request.rows], "solver row reason mismatch"
+        requested_rows = list(request.rows)
+        if isinstance(c, SearchCertificate):
+            requested_rows += [(d.alternatives[0], d.why) for d in request.desiderata if len(d.alternatives) == 1]
+        assert c.whys == [str(why) for _, why in requested_rows], "solver row reason mismatch"
         assert c.disjunction_whys == [d.why for d in request.desiderata if len(d.alternatives) > 1]
         weights = {request.axis: Fraction(1)} if isinstance(request.axis, str) else request.axis
         assert weights == c.weights
         assert set(request.order) | set(request.pinned) <= request.solution.keys()
         assert all(c.point[index[v]] == value for v, value in request.solution.items())
-        rows = _exact_rows([expr for expr, _ in request.rows], index, weights)
+        rows = _exact_rows([expr for expr, _ in requested_rows], index, weights)
         objectives = [index[v] for v in request.order if v not in request.pinned]
         pins = {index[v]: value for v, value in request.pinned.items() if v in index}
         assert c.objectives == objectives, "certificate objectives differ from request"
@@ -807,14 +815,9 @@ def check_pruning(result, calls):
     # Require the canonical complete bundle too: neither missing nor additional wire blocks.
     searches = [c for c in result.certificates if isinstance(c, SearchCertificate)]
     envelopes = sc.envelope_rules(result, calls)
-    full = ["solver", *sc._solve_lines(call, proofs[0])]
-    for search in searches:
-        full.extend(sc._search_lines(search))
-    for envelope in envelopes:
-        full.extend(sc._envelope_lines(envelope))
-    if call.fixed_point:
-        full.extend(sc._fixed_point_lines(sc.fixed_point(*call.fixed_point)))
-    assert lines == full and lines.count("search") == len(searches), "changed solver bundle"
+    assert not envelopes and not call.fixed_point, "expected a single width LP with no fixed-point extension"
+    assert lines.count("search") == len(searches), "changed solver bundle"
+    check_bundle(payload, proofs[0], searches, len(base))
     reply = core.request(payload)
     assert reply == (f"ok solves=1 searches={len(searches)} envelopes={len(envelopes)} "
                      f"fixed={int(bool(call.fixed_point))}"), reply
@@ -1071,7 +1074,9 @@ def match_shipped(actual, reference, aliases=None):
     def rename(text):
         if not aliases or text is None:
             return text
-        return re.sub(r"(?:^|(?<=by )|(?<=at ))\w+\b", lambda m: aliases.get(m[0], m[0]), text)
+        # Only the site slots of diagnostics, never a free-standing mathematical "at ...".
+        return re.sub(r"(?:^\w+(?=:| is Theta| used more|'s own)|(?<=read by )\w+|(?<=\) at )\w+)",
+                      lambda m: aliases.get(m[0], m[0]), text)
 
     assert canonical(actual.rows) == canonical({aliases.get(k, k): v for k, v in reference.rows.items()})
     for key, channels in reference.tensors.items():
@@ -1080,7 +1085,9 @@ def match_shipped(actual, reference, aliases=None):
     assert actual.factors == reference.factors == {}
     assert actual.numeric == reference.numeric == {}
     def statement_name(name):
-        return re.sub(r"(?<= at )\w+", lambda m: aliases.get(m[0], m[0]), name)
+        if name.startswith(("nondegenerate read at ", "non-lazy tensor at ", solve.BROADCAST_MEAN_PREFIX)):
+            return re.sub(r"(?<= at )\w+", lambda m: aliases.get(m[0], m[0]), name)
+        return name
 
     def diagnostic(text):
         # A site prefix can own a sorted list of reasons whose order changes after renaming.
@@ -1127,7 +1134,11 @@ def match_shipped(actual, reference, aliases=None):
             if s.kind == "choice/broadcast_means":
                 mean, = s.evidence
                 if mean.statistic:
-                    s = s._replace(evidence=(replace(mean, statistic=statement_name(mean.statistic)),))
+                    old = f" at {s.name}"
+                    text = mean.statistic
+                    if text.endswith(old):
+                        text = text[:-len(old)] + f" at {aliases.get(s.name, s.name)}"
+                    s = s._replace(evidence=(replace(mean, statistic=text),))
             if s.kind == "geometry" and s.name in aliases:
                 geometry, = s.evidence
                 norm = geometry.norm
@@ -1790,6 +1801,16 @@ def test_generality_plants():
     with patch.object(GraphModel, "forward", disconnect), pytest.raises(AssertionError, match="replaced parameter"):
         run("phase_gate", probe, False)
 
+    def substitute_during_matrix(model, op, *args, execute=GraphModel.execute, **kwargs):
+        output = execute(model, op, *args, **kwargs)
+        if op.output.name == "W_in":
+            key = model.key(op.param.name, 0)
+            model.params[key] = torch.nn.Parameter(model.params[key].detach().clone())
+        return output
+
+    with patch.object(GraphModel, "execute", substitute_during_matrix), pytest.raises(AssertionError, match="replaced parameter"):
+        run("phase_gate", probe, False)
+
     def erase(model, *args, render=param_groups, **kwargs):
         groups = render(model, *args, **kwargs)
         with torch.no_grad():
@@ -2020,7 +2041,7 @@ def test_generality_plants():
                 value.zero_()
         return model
 
-    with patch.object(GraphModel, "to", zero_conversion), pytest.raises(AssertionError, match="conversion changed init"):
+    with patch.object(GraphModel, "to", zero_conversion), pytest.raises(AssertionError, match="modified parameter"):
         check(derived, rules, start, output)
 
     def never_widen(graph, result, rules, shape, original=GraphModel, **kwargs):
@@ -2195,7 +2216,7 @@ def test_reference_layouts():
                                      for k in names.values()})
         with patch.object(re, "sub", wraps=re.sub) as substitutions:
             match_shipped(new, old, names)
-            assert substitutions.call_count == 2 * n  # only the name and site diagnostic are translated
+            assert substitutions.call_count == n  # one structured site diagnostic per premise
 
     def residual(reverse):
         g, (a, b), finish = surround("branches")
@@ -2238,6 +2259,14 @@ def test_reference_layouts():
         else:
             with pytest.raises(AssertionError):
                 match_shipped(translated, original, {"zero": "one"})
+
+    from tensor_engine.assumptions import Decided
+    for premise in (Decided("smooth", Decision.DERIVED, original_text), Stated(original_text, "fixed")):
+        direct = Answer({}, {}, {}, {None: {premise}}, {})
+        match_shipped(direct, direct, {"zero": "one"})
+        change = {"reason" if isinstance(premise, Decided) else "name": "Derivative at one is finite"}
+        with pytest.raises(AssertionError):
+            match_shipped(direct._replace(premises={None: {replace(premise, **change)}}), direct, {"zero": "one"})
 
     def temperature(site):
         g, (x,), finish = surround("single")
@@ -2382,7 +2411,7 @@ def test_reference_layouts():
 def test_invalid_answers():
     probe = RESPELLINGS["rms_user"]
     g, inputs, finish = surround(probe.layout)
-    result = derive_for(finish(probe.reference(g, *inputs)), ADAM)
+    result, request = derive_with_request(finish(probe.reference(g, *inputs)))
     rules = parameterize(result, ADAM)
     clean = coefficients(result, rules)
     check_premises("ref/rms_user", clean)
@@ -2437,6 +2466,15 @@ def test_invalid_answers():
         coefficients(replace(result, violations=(violation,)), rules)
     cert, = result.certificates
     assert isinstance(cert, SearchCertificate)
+    # Moving the last base constraint to a singleton requirement preserves the same search.
+    expr, why = request.rows[-1]
+    singleton = Desideratum("stability", (expr,), str(why))
+    equivalent = replace(request, rows=request.rows[:-1], desiderata=(*request.desiderata, singleton))
+    certificate(result, equivalent)
+    # The unmodified search would silently omit an additional singleton.
+    extra = Desideratum("stability", (expr,), "independently required")
+    with pytest.raises(AssertionError, match="solver row reason mismatch"):
+        certificate(result, replace(request, desiderata=(*request.desiderata, extra)))
     for field in ("names", "whys", "objectives", "weights"):
         changed = copy.deepcopy(cert)
         leaf = changed.tree
@@ -2456,6 +2494,10 @@ def test_invalid_answers():
         certificate(replace(result, certificates=(empty,)))
     with pytest.raises(AssertionError):
         certificate(replace(result, certification=("solves=0",)))
+    with patch.object(sc, "_search_lines", return_value=["search", "obj -", "result 0", "tree L"]):
+        with pytest.raises(AssertionError, match="solver block"):
+            derive_checked(g)
+
     for payload_fault in ("pin", "row", "whitespace", "search"):
         def corrupt_bundle(*args, original=sc.solver_request):
             text = original(*args)
