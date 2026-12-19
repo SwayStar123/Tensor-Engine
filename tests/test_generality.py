@@ -1081,18 +1081,6 @@ def match_shipped(actual, reference, aliases=None):
             if s.kind == "desideratum":
                 family, options, frozen, proof = s.evidence
                 return s._replace(evidence=(family, terms(options), frozen, witness(proof)))
-            if s.kind == "choice/broadcast_means":
-                mean, = s.evidence
-                if mean.statistic:
-                    s = s._replace(evidence=(replace(mean, statistic=statement_name(mean.statistic)),))
-            if s.kind == "geometry" and s.name in aliases:
-                geometry, = s.evidence
-                norm = geometry.norm
-                reason = re.sub(r"\b" + re.escape(s.name) + r"\b", lambda _: aliases[s.name], norm.reason)
-                s = s._replace(evidence=(replace(geometry, norm=replace(norm, reason=reason)),))
-            if s.kind == "role":
-                key, gates = s.evidence
-                s = s._replace(evidence=(key, tuple(sorted(aliases.get(k, k) for k in gates))))
             if s.kind == "read":
                 r, forward, change, enforced, verdict = s.evidence
                 return s._replace(evidence=(r, witness(forward), witness(change), enforced, verdict))
