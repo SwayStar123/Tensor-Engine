@@ -193,41 +193,17 @@ def keeps_span(op):
     return isinstance(coefficient, Param) and p.affine(op)
 
 
-@fact
 def projection(out):
-    """Identify the radial subtraction: a value divided by the root of its own reduced square (`core`), times any
-    trailing Param or Const factors."""
-    while _is(out, "mul") and isinstance(out.args[1], (Param, Const)):
-        out = out.args[0]
-    found = core(out)
-    return None if found is None else found[1]
+    from .normalise import profile
+    p = profile(out)
+    return p.moment if p and p.quadratic else None
 
 
-@fact
 def core(t):
-    """A value times its inverse root statistic, or divided by a clamped root."""
-    if not _is(t, "mul", "div"):
-        return None
-    u, root = t.args
-    eps = 0.
-    if t.fn == "div":
-        if not _is(root, "clamp") or not _is(root.args[0], "sqrt", "sqrt0"):
-            return None
-        root, eps = root.args[0], root.attr
-    elif not _is(root, "rsqrt"):
-        return None
-    s = root.args[0]
-    if _statistic(s, u):
-        return u, s, eps, True
-    if t.fn == "mul" and _is(s, "add"):
-        square, added = s.args
-        if isinstance(added, Const) and _statistic(square, u):
-            return u, square, added, False
-    return None
-
-
-def _statistic(s, u) -> bool:
-    return isinstance(s, Red) and _is(s.arg, "sq") and s.arg.args[0] is u
+    from .normalise import profile
+    p = profile(t)
+    if p and p.quadratic and p.gain is None and p.constant is None:
+        return p.numerator, p.moment, p.floor or p.clamp or 0., p.floor is None
 
 
 TABLE = "a fixed table's entries scale it (read at exponent 0: a buffer growing with width is not covered)"

@@ -1,113 +1,283 @@
-"""A ratio to the root of the numerator's own quadratic statistic.
-
-The numerator reappears in the derivative: the input VJP subtracts the radial component and, for
-centring, the constant. Treating the two factors as independent would lose the projection.
-"""
+"""Positive-ray profiles, their transfers and row measurements."""
 import math
+from dataclasses import dataclass, replace
+from fractions import Fraction
+from types import SimpleNamespace
 from typing import Annotated
 
-from .. import affine_lineage, measurable, provenance
+from .. import affine_lineage, core, measurable, provenance
 from ..checks import Record
 from ..graph import Count, Dim, Graph, Reduction, exact_count
 
-from .memo import fact
-from ..assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, LAYER_NORM_UNCORRELATED, NONZERO_NORM_ROWS
+from .memo import fact, term_for
+from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, LAYER_NORM_UNCORRELATED, NONZERO_NORM_ROWS,
+                           POWER_FLOOR, SPHERE_DOMAIN, SPHERE_PROFILE_BOUNDS, SURVIVING_SHARE, Stated)
 from ..exponents import ONE
 from ..primitives.base import Primitive
 from ..rulelang import (NOTHING, ONE_, UPDATE, Absent, Cat, Do, Flag, If, Input, Let, Need, Ref, Regime, Saturate,
-                        Str, Sub, Sum, Term, Var, claim, str_eq)
-from . import contractions, term
+                        Sub, Sum, Term, Var, claim)
+from ..rulelang.vocabulary import FLAGS, VARS
+from . import term
 from .rules import Transfer, broadcast
-from .structure import core
+
+
+@dataclass(frozen=True)
+class Profile:
+    """A row map before any gain. The reduction and both powers refer to the same group."""
+    source: term.Term
+    numerator: term.Term
+    moment: term.Red
+    power: Fraction
+    floor: term.Const | None
+    floored: bool
+    clamp: float | None = None
+    gain: term.Param | None = None
+    constant: term.Const | None = None
+
+    @property
+    def centred(self):
+        return self.source is not self.numerator
+
+    @property
+    def quadratic(self):
+        return self.power == 2 and self.moment.how != "max"
+
+    @property
+    def comparison(self):
+        """P499 §1: n exponents of a, b, B, and the common chord and tangent cap h/l²."""
+        inv = Fraction(1, self.power) if self.moment.how != "max" else Fraction()
+        s = inv - Fraction(1, 2)
+        b, cap = min(s, 0), max(s, 0)
+        return (-inv if self.moment.how == "sum" else 0), b, cap, 2 * cap - b
+
+    @property
+    def size(self):
+        return sum((l.terms for l in self.moment.over), ONE)
+
+    def accepts(self, op):
+        """Bind the physical sizes used by the rule to the same groups as the term."""
+        if not isinstance(self.source, term.Input) or (self.gain is None) != (op.param is None):
+            return False
+        reduction = op.attrs.get("over")
+        if reduction is None or statistic(self.moment) != reduction or self.moment.groups != reduction.groups:
+            return False
+        # A packed position run can stand for several executed axes.
+        first, rank = {}, 0
+        for label in self.source.labels:
+            first[label] = rank
+            rank += label.width or 1
+        axes = tuple(i for l in self.moment.over for i in range(first[l], first[l] + (l.width or 1)))
+        return axes == reduction.executed(rank) and self.size == reduction.size
+
+
+def _degree(out):
+    """The wire reads only the arity for this one-port, movement-free region."""
+    result = core.degrees(SimpleNamespace(inputs=(None,)), term.Defn(out))
+    if result is not None:
+        return result.inputs[0]
 
 
 @fact
-def parts(t):
-    """Cut the projection at its numerator, not at the leaves of the surrounding program."""
-    constant = gain = None
-    match t:
-        case term.Co(fn="mul", args=(y, term.Const(labels=()) as constant)):
-            t = y
-    match t:
-        case term.Co(fn="mul", args=(y, term.Param() as weight)) if set(weight.labels) <= set(y.labels):
-            gain, t = weight, y
-    found = core(t)
-    if found is None:
+def _magnitude(t, u):
+    """The only allowed entry maps generate absolute powers. Read the exponent from the core."""
+    if isinstance(t, term.Co) and t.fn in ("abs", "sq") and len(t.args) == 1:
+        return t.args[0] is u or _magnitude(t.args[0], u)
+    return False
+
+
+def _centre(u, moment):
+    if isinstance(u, term.Co) and u.fn == "sub" and len(u.args) == 2:
+        x, projection = u.args
+        if (isinstance(projection, term.Red) and projection.how == "mean" and projection.arg is x
+                and projection.over == moment.over and projection.groups == moment.groups):
+            return x
+    return u
+
+
+@fact
+def _statistic_base(t):
+    if isinstance(t, term.Co) and t.fn in ("sqrt", "sqrt0", "rsqrt", "reciprocal") and len(t.args) == 1:
+        return _statistic_base(t.args[0])
+    return t
+
+
+def _gauge(out, u, r):
+    """A single joint reduction; unary scalar functions preserve its group labels."""
+    from .correspondence import _local
+    clamp = floor = None
+    if isinstance(r, term.Co) and r.fn == "clamp" and len(r.args) == 1:
+        clamp = r.attr
+        root, = r.args
+        if (clamp is None or out.fn != "div" or not isinstance(root, term.Co)
+                or root.fn not in ("sqrt", "sqrt0") or len(root.args) != 1):
+            return None
+        r, = root.args
+    else:
+        r = _statistic_base(r)
+        if isinstance(r, term.Co) and r.fn == "add" and len(r.args) == 2:
+            r, floor = r.args
+            if not isinstance(floor, term.Const) or floor.labels or floor.like is not None:
+                return None
+    if (not isinstance(r, term.Red) or not r.over or r.how not in ("sum", "mean", "max")
+            or r.first is not None or r.arg is u or r.arg.labels != u.labels):
         return None
-    x, square, eps, clamp = found
-    if square.how not in ("sum", "mean") or not clamp and eps.labels:
+    # Grouped reductions repeat along the split axis, but only within one group.
+    if r.labels != term.red(r.how, r.over, r.arg, groups=r.groups).labels:
         return None
-    kind = "l2" if square.how == "sum" else "rms"
-    if kind == "rms" and (source := contractions.centred_source(square)) is not None:
-        x, kind = source, "layer"
-    return x, kind, square, gain, constant, eps, clamp
+    if not _magnitude(r.arg, u):
+        return None
+    source = _centre(u, r)
+    ports = {source: term.Input(source.labels, 0)}
+    p = _degree(_local(r, ports))
+    if not isinstance(p, Fraction):
+        return None
+    if clamp is not None:
+        # A hard maximum is not an additive floor. Check its two restrictions separately.
+        if p != 2 or r.how != "sum":
+            return None
+        high = _local(term.co("div", u, root), ports)
+        low = _local(term.co("div", u, term.Const((), clamp)), ports)
+        if _degree(high) != 0 or _degree(low) != 1:
+            return None
+        return Profile(source, u, r, p, floor, False, clamp)
+    degree = _degree(_local(out, ports))
+    floored = isinstance(degree, core.FloorDegree)
+    if floored:
+        if floor is None or degree.signal.degree != 0 or degree.dominant.degree != 1:
+            return None
+    elif degree != 0:
+        return None
+    return Profile(source, u, r, p, floor, floored)
 
 
-def matches(variant, parts_):
-    return (isinstance(parts_[0], term.Input)
-            and (variant is None or variant == parts_[1]))
+@fact
+def profile(out):
+    """Propose a scalar gauge; the local degree and labelled correspondence license the cut."""
+    if not isinstance(out, term.Co) or out.fn not in ("mul", "div") or len(out.args) != 2:
+        return None
+    a, b = out.args
+    if out.labels != a.labels:
+        return None
+    product = out.fn == "mul"
+    if product and isinstance(b, (term.Param, term.Const)):
+        inner = profile(a)
+        if inner is None:
+            return None
+        if isinstance(b, term.Param) and inner.gain is None:
+            return replace(inner, gain=b)
+        if isinstance(b, term.Const) and not b.labels and inner.constant is None:
+            return replace(inner, constant=b)
+        return None
+    return _gauge(out, a, b)
 
 
-def applies(op, parts_):
-    from .scalar import machine_epsilon
-    x, _, square, gain, constant, floor, clamp = parts_
-    reduction = op.attrs["over"]
-    first = {l: sum(m.width or 1 for m in x.labels[:k]) for k, l in enumerate(x.labels)}
-    axes = tuple(a for l in square.over if l in first for a in range(first[l], first[l] + (l.width or 1)))
-    return (matches(op.attrs["norm_kind"], parts_) and (gain is not None) == (op.param is not None)
-            and (square.statistic is None or square.statistic == reduction) and square.groups == reduction.groups
-            and axes == reduction.executed(sum(l.width or 1 for l in x.labels))
-            and all(l in first for l in square.over) and sum((l.terms for l in square.over), ONE) == reduction.size
-            and bool(op.attrs.get("clamp")) == clamp
-            and (floor if clamp else floor.value) == (
-                machine_epsilon if op.attrs.get("default_eps") else op.attrs["eps"])
-            and (None if constant is None else constant.value) == op.attrs.get("constant_gain"))
+@fact
+def parts(out):
+    """Quadratic data for moment and measurement consumers, never a power-mean approximation."""
+    p = profile(out)
+    if not p or not p.quadratic:
+        return None
+    kind = "layer" if p.centred else "l2" if p.moment.how == "sum" else "rms"
+    return p.source, kind, p.moment, p.gain, p.constant, p.floor or p.clamp or 0., p.floor is None
+
+
+def _bound(op):
+    from ..errors import DerivationError
+    from ..primitives import of
+    if not core.available():
+        raise DerivationError(f"{op.output.name}: {core.UNAVAILABLE.name}; cannot establish normaliser degree")
+    p = profile(term_for(of(op), op).out)
+    if p is None:
+        raise DerivationError(f"{op.output.name}: need a verified degree and sphere profile")
+    return p
+
+
+def _scale(env):
+    p = _bound(env.op)
+    return p.size * p.comparison[0]
+
+
+def _speed(env):
+    p = _bound(env.op)
+    return p.size * p.comparison[3]
+
+
+# Local readings of the same term that supplied the transfer (including during an axis sweep).
+VARS["profile_scale"] = _scale
+VARS["profile_speed"] = _speed
+FLAGS["orthogonal_profile"] = lambda env: _bound(env.op).quadratic
+FLAGS["sum_statistic"] = lambda env: _bound(env.op).moment.how == "sum"
+FLAGS["projected_input"] = lambda env: _bound(env.op).centred
+FLAGS["power_floor"] = lambda env: _bound(env.op).floored
 
 
 HAS_GAIN, ZERO_GAIN, FLOOR_BOUND = Flag("has_param"), Flag("zero_gain"), Flag("floor_bound")
-L2, CENTRED = str_eq(Str("norm_kind"), "l2"), str_eq(Str("norm_kind"), "layer")
 GAIN = If(HAS_GAIN, Need(Var("sigma"), "the norm gain's sigma"), ONE_)
-# a unit-L2 norm over D entries makes each entry D^-1/2 (unit-RMS: 1) (claims.L2_NORM_OUTPUT)
-L2_SHIFT = If(L2, Term(claim("L2_NORM_OUTPUT", gain=ONE_, size=Var("over_size")), 0, 1), ONE_)
-# the length of a unit-L2 norm's output vector: size / 2 (unit-RMS: 1)
-L2_LENGTH = Sub(ONE_, L2_SHIFT)
-# its gain's (claims.RMS_NORM_OUTPUT, for any input), then the unit-L2 conversion
-OUTPUT = Sum(Term(claim("RMS_NORM_OUTPUT", gain=GAIN), 0, 1), L2_SHIFT)
-# the root of the moment m the floor is added to (`Norm.eps_moment`): the input's RMS, an l2 norm's vector length
-ROOT = Sum(Input(0), L2_LENGTH)
+ORTHOGONAL = Flag("orthogonal_profile")
+SUMMED = Flag("sum_statistic")
+PROJECTED = Flag("projected_input")
+L2_SHIFT = If(SUMMED, Term(claim("L2_NORM_OUTPUT", gain=ONE_, size=Var("over_size")), 0, 1), ONE_)
+SHIFT = If(ORTHOGONAL, L2_SHIFT, Var("profile_scale"))
+LENGTH = Sub(ONE_, SHIFT)
+ROOT = Sum(Input(0), LENGTH)
+OUTPUT = If(ORTHOGONAL, Sum(Term(claim("RMS_NORM_OUTPUT", gain=GAIN), 0, 1), L2_SHIFT),
+            claim("SPHERE_VALUE", a=Sum(GAIN, SHIFT)))
+ROW_SCALES = Stated(
+    "power statistic row scales",
+    "Each tested group has projected RMS comparable to the input RMS. Its absolute power mean "
+    "(or maximum) on unit directions is bounded above and away from zero. The high-branch "
+    "statistic is at least a constant times its floor. Gradient and change estimates use the "
+    "full-sphere upper gains, not a lower bound at those orders.")
 
 
 def through_floor(nominal):
-    """On the floor branch the divisor is constant. Restore the root factor cancelled in the eps-free
-    reading (RMS_NORM_OUTPUT); floor_attained states when the resulting upper bound is attained."""
+    """The input-dependent part of the denominator is absent on the low branch."""
     return If(FLOOR_BOUND, Sum(nominal, ROOT), nominal)
 
 
 def _stated(self, op, assumptions=None):
-    centred = op.attrs["norm_kind"] in CENTRED.values     # its backward also annihilates the constant exactly
     stated = Primitive.own_stated(self, op, assumptions) + (NONZERO_NORM_ROWS,)
-    return (tuple(a for a in stated if not centred or a is not BOUNDED_RADIAL_SHARE)
-            + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ()))
+    p = _bound(op)
+    if p.centred:
+        stated += (LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE)
+    elif p.quadratic:
+        stated += (BOUNDED_RADIAL_SHARE,)
+    if not p.quadratic:
+        stated += (SPHERE_DOMAIN, SPHERE_PROFILE_BOUNDS, ROW_SCALES, SURVIVING_SHARE)
+        if p.floored:
+            stated += (POWER_FLOOR,)
+    return stated
 
 
 def normalise(x):
-    """The relative change, capped at a full rotation. A gain update uses the unit upper bound."""
-    value = Do(Regime(x.value.index, "input", False, L2_LENGTH, divisor=True), through_floor(OUTPUT))
-    moved = through_floor(Sub(Sum(Ref("gain"), x.change), x.value))
-    relative = If(Absent(x.change), NOTHING, Saturate(moved, Ref("gain")))
+    """The chord and tangent bounds are upper estimates, not gradient survival tests."""
+    floor = claim("FLOORED_STATISTIC", reference=OUTPUT, rate=GAIN, x=x.value)
+    exact = If(FLOOR_BOUND, Term(floor, 1, 2), Term(floor, 0, 2))
+    # The quadratic corollaries retain the exact floor and share readings used by positivity.
+    value = Do(Regime(x.value.index, "input", False, LENGTH, divisor=True),
+               If(ORTHOGONAL, through_floor(OUTPUT), If(Flag("power_floor"), exact, OUTPUT)))
+    chord = Sum(Var("profile_speed"), Sub(x.change, x.value))
+    bounds = claim("SPHERE_CHANGE", a=Ref("gain"), chord=chord)
+    moved = through_floor(If(ORTHOGONAL, Sub(Sum(Ref("gain"), x.change), x.value), Term(bounds, 1, 2)))
+    cap = If(ORTHOGONAL, Ref("gain"), Term(bounds, 0, 2))
+    relative = If(Absent(x.change), NOTHING, Saturate(moved, cap))
     change = If(ZERO_GAIN, NOTHING, Let("gain", OUTPUT, Cat(relative, through_floor(UPDATE))))
 
     def pull(g):
+        a = Sum(GAIN, SHIFT)
+        grad = If(PROJECTED, claim("CENTRED_SPHERE", a=a, g=g, centred=x.value),
+                  claim("SPHERE_BACKWARD", a=a, g=g, x=x.value, inputs=ONE_, outputs=ONE_))
         args = dict(g=g, gain=GAIN, x=x.value)
-        grad = If(L2, claim("L2_NORM_BACKWARD", g=g, gain=GAIN, size=Var("over_size"), x=x.value),
-                  If(CENTRED, claim("LAYER_NORM_BACKWARD", **args), claim("RMS_NORM_BACKWARD", **args)))
-        return x.pull(through_floor(grad))
-    return Transfer(value, change, pull, (BOUNDED_RADIAL_SHARE,), broadcast(through_floor(L2_SHIFT)), _stated)
+        projection = If(SUMMED, claim("L2_NORM_BACKWARD", size=Var("over_size"), **args),
+                        If(PROJECTED, claim("LAYER_NORM_BACKWARD", **args), claim("RMS_NORM_BACKWARD", **args)))
+        return x.pull(through_floor(If(ORTHOGONAL, projection, Sum(grad, Var("profile_speed")))))
+    return Transfer(value, change, pull, (), broadcast(through_floor(SHIFT)), _stated)
 
 
 @fact
 def sites(out):
-    return tuple(t for t in term.walk(out, bodies=False) if core(t) is not None)
+    return tuple(t for t in term.walk(out, bodies=False)
+                 if (p := profile(t)) and p.quadratic and p.gain is None and p.constant is None)
 
 
 @fact

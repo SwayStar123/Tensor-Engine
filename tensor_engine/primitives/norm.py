@@ -224,6 +224,13 @@ def _gain_labels(dims: tuple, channel: int | None, name: str, order: tuple, entr
     return gain
 
 
+def power_norm(graph, x, name, out, over, eps):
+    """Keep the labelled local term when there is no fused kernel for the gauge."""
+    if not 0 <= eps < math.inf:
+        raise DerivationError(f"{name}: a power floor needs finite nonnegative epsilon")
+    return graph._op(Norm.kind, (x,), x.dims, name, over=over, norm_kind="power", eps=eps, profile=out)
+
+
 class Norm(Primitive):
     kind = "norm"
     sums_operands = False
@@ -238,6 +245,9 @@ class Norm(Primitive):
     def defn(self, op):
         """x (centred: x - mean x) over its root mean square (an l2 norm's root sum of squares, clamped below at eps
         or eps added to the square), over the reduction's entries (one statistic per group), times the gain."""
+        if (out := op.attrs.get("profile")) is not None:
+            from ..defn.run import interpret
+            return term.Defn(out, lambda xs, w, ctx: interpret(term.Defn(out), op, xs, w, ctx), origins=(0,))
         reduction, kind = op.attrs["over"], op.attrs["norm_kind"]
         labels, over, entries = _labels(op.inputs[0], reduction, op.attrs.get("channel_axis"), op.output.name)
         y = xs = term.Input(labels, 0)
@@ -269,7 +279,8 @@ class Norm(Primitive):
     claims = rule_set.claims() + ("CENTRED_MEAN_SQUARE",)
 
     def sum_rule(self, op, d):
-        if reason := radial.centred_share_failure(op, d, radial.parts(term_for(self, op).out)):
+        projection = radial.parts(term_for(self, op).out)
+        if projection and (reason := radial.centred_share_failure(op, d, projection)):
             why, ray = reason
             where = f" on ray {ray}" if ray else ""
             undeclared(op.kind, f"{BOUNDED_CENTRED_SHARE.name}{where}: {why}")
@@ -382,7 +393,7 @@ class Norm(Primitive):
         # almost surely at init: `NORMALISED` over them. A statistic over positions or batch bounds only their mean
         over = op.attrs["over"].extents
         constant = op.param is None or not op.param.zero_init and unknown_value(op) is None
-        if couples_slots(op) or not constant or not all(isinstance(extent, Dim) for extent in over):
+        if "profile" in op.attrs or couples_slots(op) or not constant or not all(isinstance(extent, Dim) for extent in over):
             return None
         return Tail(NORMALISED, over=frozenset(over))
 
@@ -393,6 +404,8 @@ class Norm(Primitive):
     # ----- execution -----------------------------------------------------------------------------------------------
     def predict(self, op, xs, ctx):
         kind = op.attrs["norm_kind"]
+        if "profile" in op.attrs:
+            raise DerivationError(f"{op.output.name}: the power mean needs its own row moment law")
         if kind != "l2" and (why := not_feature_statistics(op)):
             raise DerivationError(why)
         return super().predict(op, xs, ctx)
@@ -402,6 +415,8 @@ class Norm(Primitive):
         from ..along import Along, fixed_dims
         from ..step_constants import (GAUSSIAN_ROWS, GradientLaw, StepRule, Stat, chi2_mean, dense_columns, scaled,
                                       with_profile)
+        if "profile" in op.attrs:
+            raise FirstStepRefused("a power mean needs joint moments of its direction and radius")
         refuse_unknown_gain(op)
         kind = op.attrs["norm_kind"]
         if why := not_feature_statistics(op):
@@ -567,6 +582,8 @@ class Norm(Primitive):
     def limit(self, op, model, xs, layer, name):
         """The normalisation (the executor's, without its gain), then the gain as a product. An L2 norm over growing
         dims divides by a sum over them: true sum = r^power x coef x the particles' sum."""
+        if "profile" in op.attrs:
+            raise LimitRefusal(f"{name}: no power-mean limit law")
         axes = model.act_axes(op.output)
         reduction = op.attrs["over"]
         over, clamp = reduction.extents, op.attrs.get("clamp", False)

@@ -137,18 +137,31 @@ def activation(fn):
     return build
 
 
-def projection(t, parts):
-    _, kind, square, gain, fixed, floor, clamp = parts
-    constant = fixed.value if fixed is not None else 1.
-    eps = floor if clamp else floor.value
-
+def projection(t, profile):
     def build(g, name, factor, x):
-        over = tuple(l.dim for l in square.over)
-        require(not callable(eps) and not callable(constant) and square.groups == 1
-                and all(over) and square.arg.labels[-len(over):] == square.over, t,
-                "a fixed floor and a trailing feature statistic")
+        from ..graph import Reduction
+        from ..primitives.norm import power_norm
+        from .canonical import number
+        from .correspondence import _local
+        moment = profile.moment
+        axes = moment.over
+        dims_ = tuple(l.dim for l in axes)
+        require(all(dims_) and moment.arg.labels[-len(axes):] == axes, t, "a trailing feature statistic")
+        over = Reduction.of(g, dims_, name, groups=moment.groups)
+        eps = number(profile.floor) if profile.floor else profile.clamp or 0
+        gain = profile.gain
+        constant = number(profile.constant) if profile.constant else 1
+        require(eps is not None and constant is not None, t, "a fixed floor and gain")
+        if not profile.quadratic:
+            require(gain is None and profile.constant is None, t,
+                    "a gain law for this gauge")
+            port = profile.source
+            local = _local(t, {port: term.Input(port.labels, 0)})
+            require(local is not None, t, "one input for the whole scalar gauge")
+            return power_norm(g, x, name, local, over, float(eps))
+        kind = "layer" if profile.centred else "l2" if moment.how == "sum" else "rms"
         return g.norm(x, name, gain=gain is not None, over=over, gain_dims=dims(gain) if gain else None,
-                      kind=kind, eps=eps, clamp=clamp, constant_gain=constant)
+                      kind=kind, eps=float(eps), clamp=profile.clamp is not None, constant_gain=float(constant))
     return build
 
 

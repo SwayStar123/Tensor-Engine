@@ -327,10 +327,9 @@ def _fold(t, visit):
 
 def _coordinate(t, visit):
     from . import normalise, selection
-    if parts := normalise.parts(t):
-        x, _, _, gain, *_ = parts
-        return Reading(t, (visit(x),), program.projection(t, parts), summary(normalise.normalise, 1), gain,
-                       domain=lambda op: normalise.applies(op, parts))
+    if profile := normalise.profile(t):
+        return Reading(t, (visit(profile.source),), program.projection(t, profile), summary(normalise.normalise, 1),
+                       profile.gain, domain=profile.accepts)
     if parts := selection.parts(t):
         s, v, *_ = parts
         return Reading(t, (visit(s), visit(v)), program.selected(t, parts), summary(selection.selected, 2),
