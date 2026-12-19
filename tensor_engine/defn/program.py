@@ -151,7 +151,8 @@ def projection(t, profile):
         eps = number(profile.floor) if profile.floor else profile.clamp or 0
         gain = profile.gain
         constant = number(profile.constant) if profile.constant else 1
-        require(eps is not None and constant is not None, t, "a fixed floor and gain")
+        require(eps is not None and 0 <= eps < math.inf and constant is not None, t,
+                "a fixed nonnegative finite floor and a fixed gain")
         if not profile.quadratic:
             require(gain is None and profile.constant is None, t,
                     "a gain law for this gauge")

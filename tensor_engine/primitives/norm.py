@@ -226,8 +226,6 @@ def _gain_labels(dims: tuple, channel: int | None, name: str, order: tuple, entr
 
 def power_norm(graph, x, name, out, over, eps):
     """Keep the labelled local term when there is no fused kernel for the gauge."""
-    if not 0 <= eps < math.inf:
-        raise DerivationError(f"{name}: a power floor needs finite nonnegative epsilon")
     return graph._op(Norm.kind, (x,), x.dims, name, over=over, norm_kind="power", eps=eps, profile=out)
 
 
@@ -416,8 +414,6 @@ class Norm(Primitive):
     # ----- execution -----------------------------------------------------------------------------------------------
     def predict(self, op, xs, ctx):
         kind = op.attrs["norm_kind"]
-        if not _quadratic(op):
-            raise DerivationError(f"{op.output.name}: the power mean needs its own row moment law")
         if kind != "l2" and (why := not_feature_statistics(op)):
             raise DerivationError(why)
         return super().predict(op, xs, ctx)
@@ -428,7 +424,7 @@ class Norm(Primitive):
         from ..step_constants import (GAUSSIAN_ROWS, GradientLaw, StepRule, Stat, chi2_mean, dense_columns, scaled,
                                       with_profile)
         if not _quadratic(op):
-            raise FirstStepRefused("a power mean needs joint moments of its direction and radius")
+            return super().first_step(op, xs, y, sc)
         refuse_unknown_gain(op)
         kind = op.attrs["norm_kind"]
         if why := not_feature_statistics(op):
@@ -595,7 +591,7 @@ class Norm(Primitive):
         """The normalisation (the executor's, without its gain), then the gain as a product. An L2 norm over growing
         dims divides by a sum over them: true sum = r^power x coef x the particles' sum."""
         if not _quadratic(op):
-            raise LimitRefusal(f"{name}: no power-mean limit law")
+            return super().limit(op, model, xs, layer, name)
         axes = model.act_axes(op.output)
         reduction = op.attrs["over"]
         over, clamp = reduction.extents, op.attrs.get("clamp", False)

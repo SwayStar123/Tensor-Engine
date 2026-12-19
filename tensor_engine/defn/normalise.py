@@ -188,13 +188,11 @@ def parts(out):
 
 
 def _bound(op):
-    from ..errors import DerivationError
     from ..primitives import of
-    if not core.available():
-        raise DerivationError(f"{op.output.name}: {core.UNAVAILABLE.name}; cannot establish normaliser degree")
-    p = profile(term_for(of(op), op).out)
-    if p is None:
-        raise DerivationError(f"{op.output.name}: need a verified degree and sphere profile")
+    from .program import require
+    out = term_for(of(op), op).out
+    p = profile(out)
+    require(p is not None, out, "a verified degree and sphere profile" if core.available() else core.UNAVAILABLE.name)
     return p
 
 
@@ -244,8 +242,11 @@ def through_floor(nominal):
 def _stated(self, op, assumptions=None):
     stated = Primitive.own_stated(self, op, assumptions) + (NONZERO_NORM_ROWS,)
     p = _bound(op)
+    if p.quadratic and not p.centred:
+        return stated
+    stated = tuple(a for a in stated if a is not BOUNDED_RADIAL_SHARE)
     if p.quadratic:
-        return stated + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if p.centred else (BOUNDED_RADIAL_SHARE,))
+        return stated + (LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE)
     # A growing tangent cap has no matching lower from a surviving share alone.
     return stated + (SPHERE_DOMAIN, SPHERE_PROFILE_BOUNDS, ROW_SCALES) + ((POWER_FLOOR,) if p.floored else ())
 
@@ -272,7 +273,7 @@ def normalise(x):
         projection = If(SUMMED, claim("L2_NORM_BACKWARD", size=Var("over_size"), **args),
                         If(PROJECTED, claim("LAYER_NORM_BACKWARD", **args), claim("RMS_NORM_BACKWARD", **args)))
         return x.pull(through_floor(If(ORTHOGONAL, projection, Sum(grad, Var("profile_speed")))))
-    return Transfer(value, change, pull, (), broadcast(through_floor(SHIFT)), _stated)
+    return Transfer(value, change, pull, (BOUNDED_RADIAL_SHARE,), broadcast(through_floor(SHIFT)), _stated)
 
 
 @fact
