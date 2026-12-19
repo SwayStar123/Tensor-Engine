@@ -282,6 +282,7 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
     w = None
     if params:
         p, = params
+        assert not probe.zero_init or p.start is t.Start.DRAW, "zero init overrides explicit start"
         w = sample(l.dim for l in p.labels)
     ctx = Context(size, lambda d: d.base_size, factor, lambda op: 1., lambda op: 1., lambda op: 1, {},
                   ratios=ratios, dtype=dtype)
@@ -466,6 +467,29 @@ def choices(owner, prefix=""):
             yield GradientBound(key, "choice", (value,))
 
 
+def exchange_evidence(result):
+    certified = {c.params: c.stated for c in result.exchange_certificates}
+    assert len(certified) == len(result.exchange_certificates)
+    reasons = result.uncertified_exchanges
+    assert not certified.keys() & reasons.keys()
+    assert certified.keys() | reasons.keys() == {e.params for e in result.exchanges}
+    decisions = {d.name: d.reason for d in result.decided if d.outcome == Decision.DERIVED}
+    records = set()
+    for exchange in result.exchanges:
+        names, obligation = exchange.params, exchange.stated
+        assert names == obligation.at and set(names) <= result.params.keys()
+        if names in certified:
+            assert evidence_key(certified[names]) == evidence_key(obligation)
+            assert ", ".join(names) + ":" in decisions.get(obligation.name, "")
+            assert obligation not in result.stated
+        else:
+            assert reasons[names] and obligation in result.stated
+        records.add(GradientBound(obligation.name, "exchange",
+                                  (names, exchange.orders, evidence_key(obligation), reasons.get(names))))
+    assert len(records) == len(result.exchanges)
+    return records
+
+
 def coefficients(result, rules=None):
     assert result.reads is not None and result.exempt is not None
     assert not result.coupled_unmet and not result.desiderata_conflicts
@@ -537,6 +561,7 @@ def coefficients(result, rules=None):
     premises["reads"] = {GradientBound(r.op, "read", (r, r.forward, r.change, r.enforced,
                                                        tuple(sorted(regimes[r].items())) if isinstance(regimes[r], dict)
                                                        else regimes[r])) for r in result.reads}
+    premises["exchanges"] = exchange_evidence(result)
     premises["gradients"] = gradient_evidence(result)
     premises["gradient_qualifications"] = {
         GradientBound(k, "conditional gradient", (p.unproven, p.proven_grad, p.grad_peak, p.eps_gradient,
@@ -735,7 +760,7 @@ def match_shipped(actual, reference, aliases=None):
         required = {corresponding(s) for s in conditions}
         missing = {evidence_key(s, memo) for s in required} - {evidence_key(s, memo) for s in found}
         assert not missing, (name, missing)
-        if name in ("gradients", "gradient_sized", "refutations", "assumed", "gradient_qualifications", "evaluated", "model"):
+        if name in ("exchanges", "gradients", "gradient_sized", "refutations", "assumed", "gradient_qualifications", "evaluated", "model"):
             assert required == found
         if name == "crossovers":
             # Additional intermediate sites have independent baseline entries.
@@ -1195,6 +1220,11 @@ def test_generality_plants():
 
     bias = NOVEL["softmax_bias"]
     g, inputs, finish = surround(bias.layout)
+    contradictory = replace(bias, term=lambda x: t.softmax(
+        t.co("add", x, t.Param(x.labels[-1:], start=t.Start.ONES)), x.labels[-1]))
+    with pytest.raises(AssertionError, match="zero init overrides"):
+        example(contradictory, inputs)
+    example(replace(contradictory, zero_init=False), inputs)
     output = bias.shipped(g, *inputs)
     derived = derive_for(finish(output), ADAM)
     answer = coefficients(derived)
@@ -1521,6 +1551,17 @@ def test_reference_layouts():
     rows = clean.rows
     check_balance(rows, g, scores, pair, inputs)
     check_premises("ref/scores_ein", clean)
+    certificate, = result.exchange_certificates
+    exchange, = result.exchanges
+    altered = replace(certificate, stated=Stated("wrong", "wrong"))
+    for fault in (dict(exchange_certificates=(altered,)), dict(exchange_certificates=()),
+                  dict(decided=tuple(d for d in result.decided if d.name != exchange.stated.name)),
+                  dict(exchanges=()), dict(uncertified_exchanges={exchange.params: "conflicting result"})):
+        with pytest.raises(AssertionError):
+            exchange_evidence(replace(result, **fault))
+    with pytest.raises(AssertionError):
+        doubled = replace(result, exchanges=(replace(exchange, orders=exchange.orders * 2),))
+        check_premises("ref/scores_ein", coefficients(doubled))
     for name in ("q", "k"):
         p = result.params[name]
         premise, bound = p.eps_support[0]

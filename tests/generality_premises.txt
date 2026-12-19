@@ -397,6 +397,8 @@ eps-damped onset fbfb651cb6703c6a40d2
 one-sided gradient coefficients 5e23a0034311dfb589b9
 [ref/scores_ein:* ref/scores_ein:k ref/scores_ein:q ref/scores_reduce:* ref/scores_reduce:k ref/scores_reduce:q ref/sigmoid_attention:* ref/sigmoid_attention:k ref/sigmoid_attention:q]
 exchange execution arithmetic fb2701dfe008504ccfbf
+[ref/scores_ein:exchanges ref/scores_reduce:exchanges ref/sigmoid_attention:exchanges]
+exchange midpoint 361e59eeeea60e55b910
 [ref/scores_ein:obligations ref/scores_reduce:obligations ref/sigmoid_attention:obligations]
 exchange midpoint 9dbd9b12f53abd20b8cc
 random backward independence 47485e830eceddfb656b
