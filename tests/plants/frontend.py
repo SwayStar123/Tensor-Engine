@@ -27,6 +27,7 @@ from tests.test_frontend_postnorm import (DECLARED, Early, GatedBlock, LaterGate
                                          example as postnorm_example, stack)
 from tests.test_generality_audit_frontend import TOKENS as PAIRED_TOKENS, _TiedNorms
 from tests.test_lint import _unscaled
+from tests.test_physical_layouts import IMAGES, WS, Windows
 
 
 class _Unconvertible(MLP):
@@ -163,6 +164,24 @@ def _balled_multipliers():
 
 def _families(keys: list[str]):
     return trace(_tabled(keys), lambda _: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"}, check=False)
+
+
+class _SplitRows(Windows):
+    """Window rows read through a view splitting them, with the batch, into (rows / 4, 4) when ``split``."""
+    def __init__(self, width, split):
+        super().__init__(width, "partition")
+        self.split = split
+
+    def forward(self, x):
+        x = self.patch(x).permute(0, 2, 3, 1)
+        b, hh, ww, c = x.shape
+        s = x.view(b, hh // WS, WS, ww // WS, WS, c).permute(0, 1, 3, 2, 4, 5).reshape(-1, WS * WS, c)
+        t = s.view(s.shape[0] // 4, 4, WS * WS, c) if self.split else s
+        return self.head(self.fc(t)).mean()
+
+
+def _split_rows(split: bool):
+    return trace(lambda width: _SplitRows(width, split), IMAGES, (8, 16), {"x": "BCHW"}, check=False)
 
 
 def _tied(tied):
@@ -424,6 +443,8 @@ PLANTS = {
         for fault in (lambda: _multipliers(True), _mapped_multipliers, _balled_multipliers)),
     "tensor_engine.frontend:_check_families_consumed": Plant(
         fault=lambda: _families(["table", "ghost"]), clean=lambda: _families(["table"]), raises=FrontendError),
+    "tensor_engine.frontend:_check_batch_unsplit": Plant(
+        fault=lambda: _split_rows(True), clean=lambda: _split_rows(False), raises=FrontendError),
     "tensor_engine.frontend:_check_parameter_sharing": Plant(
         fault=lambda: _tied(lambda width: width == 16), clean=lambda: _tied(lambda width: False),
         raises=FrontendError),
