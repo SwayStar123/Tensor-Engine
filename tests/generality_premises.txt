@@ -5,10 +5,105 @@ Gaussian init draws 914852eb5e3228c32408
 [ref/layer_div:* ref/layer_div:W_in ref/layer_div:W_out ref/layer_div:effective/probe ref/layer_hand:* ref/layer_hand:W_in ref/layer_hand:W_out ref/layer_hand:effective/probe]
 LayerNorm uncorrelated coordinates 46c354d753200e62b494
 bounded centred share bacd63950562f23223e3
+[ref/sigmoid_attention:verification]
+W_in 08f3d0fa661c16acfa35
+W_out d0b95b2a123e589adad4
+k 0edcf25f9b454855939c
+q 0b4c3080972b41250f45
+v 1f7c631daed55ca1e0e4
+[ref/softmax_temp:verification ref/softmax_temp_hand:verification]
+W_in 19ffc7dfd3373309c47a
+W_out e825519ac879c92f01ba
+[ref/layer_div:verification ref/layer_hand:verification]
+W_in 1e6a7797decf8ba1fb6f
+W_out 895989910a63f74aaeac
+[ref/linear_transpose:verification ref/linear_weight_first:verification ref/transposed_weight:verification]
+W_in 21bfd4c19aae5bd81ee5
+W_out 7e8c572e097ca713fdfc
+probe e4cc33ecba5c2d513171
+[learned_temperature:verification ref/learned_temperature:verification]
+W_in 29f9e696a37efcb00abe
+W_out 4210599a6b6c05e1ce9c
+probe_0 29ce278c80e6f5e65af4
+[abs_twice:verification]
+W_in 3ee090eb2be3d5fe225f
+W_out 85b4234f14e4ce7b96bc
+[ref/sigmoid_tanh:verification]
+W_in 46d205c258a780d45449
+W_out a515d4bf046ef2003698
+[phase_gate:verification ref/phase_gate:verification]
+W_in 4d593f26f83e9ca83378
+W_out 7cf1a4d5a450e2b0e2da
+[ref/half_div:verification ref/half_left:verification ref/half_mul:verification]
+W_in 623e7cfeac28d0b3d339
+W_out e2a567f1fa8d44a82c3b
 [abs_twice:tensor_scales learned_temperature:tensor_scales phase_gate:tensor_scales ref/abs_max:tensor_scales ref/abs_relu:tensor_scales ref/abs_twice:tensor_scales ref/gated_residual:tensor_scales ref/gelu_tanh_hand:tensor_scales ref/glu_tanh:tensor_scales ref/half_div:tensor_scales ref/half_left:tensor_scales ref/half_mul:tensor_scales ref/learned_temperature:tensor_scales ref/lerp_rewritten:tensor_scales ref/linear_transpose:tensor_scales ref/linear_weight_first:tensor_scales ref/parallel_act:tensor_scales ref/phase_gate:tensor_scales ref/residual_ab:tensor_scales ref/residual_ba:tensor_scales ref/scores_ein:tensor_scales ref/scores_reduce:tensor_scales ref/sigmoid_attention:tensor_scales ref/sigmoid_tanh:tensor_scales ref/silu_gate:tensor_scales ref/silu_tanh:tensor_scales ref/sine_skip:tensor_scales ref/smooth_clip:tensor_scales ref/softmax_bias:tensor_scales ref/softmax_capped:tensor_scales ref/softmax_live_max:tensor_scales ref/softmax_mean_shift:tensor_scales ref/softmax_noshift:tensor_scales ref/softmax_temp:tensor_scales ref/softmax_temp_hand:tensor_scales ref/swish_hand:tensor_scales ref/transposed_weight:tensor_scales smooth_clip:tensor_scales softmax_bias:tensor_scales softmax_capped:tensor_scales]
 W_in 7382eb5d3b211bd0fddf
+[ref/glu_tanh:verification]
+W_in 82c9fa43f8af3fa75cbc
+W_out 0e353d57608bca667e7b
+a 39e37a963d7121f0b0d7
+b 72fd372d596c5d7432e3
+[ref/rms_two_axes:verification]
+W_in 902cf7a2cf870951b5df
+W_out 093c52f793049bbfda47
+merge 05ab57ab888f747a866e
+split 9b1a6bbffbe73249642f
+[ref/abs_max:verification ref/abs_relu:verification ref/abs_twice:verification]
+W_in 911dfca9349cf814cfd7
+W_out 0813c8b4014866f345f1
+[ref/silu_gate:verification ref/silu_tanh:verification ref/swish_hand:verification]
+W_in 94c944e552d7b5bc18a0
+W_out 2cbe9695fba28975724a
+[ref/gelu_tanh_hand:verification]
+W_in 95945b4d907a22652a54
+W_out 04036487931f8795f420
+[ref/sine_skip:verification]
+W_in a7a0f12eeddbaa85c5a3
+W_out 0551e433873b053132ca
+[ref/residual_ab:verification ref/residual_ba:verification]
+W_in ab98004d696702d8e8a8
+W_out e139dc4521f38abea2e1
+a d36b6f7c6cba9f501e8f
+b 903f08ed3511a8c82b36
+[ref/smooth_clip:verification smooth_clip:verification]
+W_in ac3b8e9d2d4802fbae53
+W_out 118ae68c4ee94918632a
+[ref/rms_div:verification ref/rms_eps_first:verification ref/rms_inverse_first:verification ref/rms_user:verification ref/rms_xx:verification]
+W_in ae6f83d65c2dfe4d5c03
+W_out e9699f79b843eae5dfd1
+[ref/parallel_act:verification]
+W_in c122f52925b8f8713802
+W_out 10ba7b3dd06b62d2b5cb
+a ec42e80a09906cd5d85e
+b 6b855f1ff7200ef9a5b6
+[ref/softmax_capped:verification softmax_capped:verification]
+W_in ca9769ff4154fa73a8e9
+W_out ba060124f78c61080efe
+[ref/gated_residual:verification]
+W_in cae63976718c95a245c7
+W_out 106901ae997b79539008
+a de0e31c0510cb9265b01
+b 81673331c392c7dda4e0
+[ref/softmax_live_max:verification ref/softmax_mean_shift:verification ref/softmax_noshift:verification]
+W_in cbda6350d68e92bab83b
+W_out eee808760210d6044008
+[ref/lerp_rewritten:verification]
+W_in d27fcffb42137cc6840b
+W_out 33a78847e45556208dfd
+probe adbcd7defc9428dd54aa
+[ref/softmax_bias:verification softmax_bias:verification]
+W_in d47c16e4605a7c18f9d1
+W_out 8e9d788fba195c7c49cf
+probe_0 2d0602e90979ab271362
 [ref/layer_div:tensor_scales ref/layer_hand:tensor_scales ref/rms_div:tensor_scales ref/rms_eps_first:tensor_scales ref/rms_inverse_first:tensor_scales ref/rms_two_axes:tensor_scales ref/rms_user:tensor_scales ref/rms_xx:tensor_scales]
 W_in e62453431c24d8e3bdae
+[ref/scores_ein:verification ref/scores_reduce:verification]
+W_in e6269abea50c6d0dd329
+W_out e8ff830aa8b44b3bf485
+k d00c1a8b58473c78a742
+q 27a6b75ff747523f563a
+v c207308733e9403b314e
 [abs_twice:crossovers learned_temperature:crossovers phase_gate:crossovers ref/abs_max:crossovers ref/abs_relu:crossovers ref/abs_twice:crossovers ref/gated_residual:crossovers ref/gelu_tanh_hand:crossovers ref/glu_tanh:crossovers ref/half_div:crossovers ref/half_left:crossovers ref/half_mul:crossovers ref/layer_div:crossovers ref/layer_hand:crossovers ref/learned_temperature:crossovers ref/lerp_rewritten:crossovers ref/linear_transpose:crossovers ref/linear_weight_first:crossovers ref/parallel_act:crossovers ref/phase_gate:crossovers ref/residual_ab:crossovers ref/residual_ba:crossovers ref/rms_div:crossovers ref/rms_eps_first:crossovers ref/rms_inverse_first:crossovers ref/rms_two_axes:crossovers ref/rms_user:crossovers ref/rms_xx:crossovers ref/scores_ein:crossovers ref/scores_reduce:crossovers ref/sigmoid_attention:crossovers ref/sigmoid_tanh:crossovers ref/silu_gate:crossovers ref/silu_tanh:crossovers ref/sine_skip:crossovers ref/smooth_clip:crossovers ref/softmax_bias:crossovers ref/softmax_capped:crossovers ref/softmax_live_max:crossovers ref/softmax_mean_shift:crossovers ref/softmax_noshift:crossovers ref/softmax_temp:crossovers ref/softmax_temp_hand:crossovers ref/swish_hand:crossovers ref/transposed_weight:crossovers smooth_clip:crossovers softmax_bias:crossovers softmax_capped:crossovers]
 W_in f2132ebb4d80c192f3c6
 [ref/rms_two_axes:crossovers]

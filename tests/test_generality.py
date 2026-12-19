@@ -19,12 +19,13 @@ from tensor_engine.assumptions import Decision, Stated
 from tensor_engine.defn import term as t
 from tensor_engine.defn.run import interpret
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.parameterization import PastCrossover, Status
+from tensor_engine.parameterization import COEFFICIENTS, PastCrossover, Status
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import default_start
 from tensor_engine.solve import RayLimit, unattained_reasons
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import Context
+from tensor_engine.verification import Level, charged
 from tensor_engine.torch_optim import EngineOptimizer, layout_item, stored_layout
 from tests.generality_probes import NOVEL, RESPELLINGS
 
@@ -127,6 +128,8 @@ def check_groups(model, groups, writers=()):
         for field, base in (("lr", .125), ("eps", 2**-10), ("weight_decay", .25)):
             assert group[field] == transferred(getattr(rule, field), model.shape.ratios, base)
         assert group["betas"] == (.5, .75)
+        assert group["verification"] == {k: v.level.value for k, v in rule.verification.items()
+                                         if k not in ("init_std", "multiplier")}
         assert group["contract"] == (*rule.contract.update, layout_item(group))
     check_steps(groups)
 
@@ -272,18 +275,21 @@ def example(probe, inputs, ratio=1):
                             torch.autograd.grad(expected, leaves, upstream), strict=True):
                 torch.testing.assert_close(a, b)
 
+        intermediates = {}
+
         def execute():
             values = {x.name: v for x, v in zip(inputs, xs)}
             for op in g.ops[start:]:
                 values[op.output.name] = model.execute(op, [values[x.name] for x in op.inputs], 0)
                 if op.output.name == y.name:
                     return values[y.name]
+                intermediates[op.output.name] = (op.param is not None, values[op.output.name].detach())
             raise AssertionError(y.name)
 
         if not params:
             compare(execute())
             whole()
-            return
+            return intermediates
         op = next(op for op in g.ops[start:] if op.param)
         stored = model.params[model.key(op.param.name, 0)]
         source, = params
@@ -303,6 +309,7 @@ def example(probe, inputs, ratio=1):
             stored.copy_(w.mT if transpose else w)
         compare(execute(), [*xs, stored], transpose)
         whole(stored.mT if transpose else stored)
+        return intermediates
 
     return definition, args, compare, check_expansion
 
@@ -341,6 +348,7 @@ def coefficients(result, rules=None):
     if rules is None:
         rules = parameterize(result, ADAM)
     assert rules.keys() == result.params.keys()
+    required = {s.name for s in charged(result, rules)}
     rows = {}
     for name, p in result.params.items():
         r = rules[name]
@@ -349,10 +357,16 @@ def coefficients(result, rules=None):
         row = Coefficients(p.sigma, p.mu, p.grad, r.multiplier, r.init_std, r.lr, r.eps, r.weight_decay,
                            r.one_minus_beta1, r.one_minus_beta2)
         assert all(isinstance(v, Mono) or v is None and k in ("sigma", "init_std") for k, v in row._asdict().items())
+        assert r.verification.keys() == {k for k in COEFFICIENTS if getattr(r, k) is not None}
+        for credit in r.verification.values():
+            assert credit.level == Level.STATED and set(credit.stated) == required
+            assert not credit.misses and not credit.issues
         rows[name] = row
     # References name corresponding sites identically. Compare whole Stated records, not just tags.
     premises = {name: set(rule.assumes) for name, rule in rules.items()}
     premises[None] = set(result.stated)
+    premises["verification"] = {GradientBound(name, "proof", tuple(sorted(rule.verification.items())))
+                                for name, rule in rules.items()}
     assert all(premises.values())
     premises.update({f"op/{key}": set(items) for key, items in result.op_stated.items() if items})
     facts = measurable.analyse(result.graph)
@@ -478,6 +492,13 @@ def match_shipped(actual, reference, aliases=None):
         return replace(s, reason=rename(s.reason))
 
     for name, conditions in reference.premises.items():
+        if name == "verification":
+            # Evidence may include additional sites. Each graph's full record is pinned separately.
+            for record in conditions:
+                other, = (r for r in actual.premises[name] if r.name == rename(record.name))
+                for field, proof in record.evidence:
+                    assert dict(other.evidence)[field].level == proof.level
+            continue
         found = {replace(s, at=tuple(sorted(s.at)), reasons=tuple(sorted(s.reasons))) if isinstance(s, Stated) else s
                  for s in actual.premises[rename(name)]}
         required = {corresponding(s) for s in conditions}
@@ -495,6 +516,26 @@ def check_mass(target, axes):
     torch.testing.assert_close(mass, torch.ones_like(mass))
 
 
+def site_map(reference, candidate):
+    """Match intermediate values and parameter ownership at both widths, nearest the output first."""
+    unused = list(reversed(candidate[0]))
+    aliases = {}
+    for key in reversed(reference[0]):
+        for other in unused:
+            if all(left[key][0] == right[other][0] and torch.equal(left[key][1], right[other][1])
+                   for left, right in zip(reference, candidate, strict=True)):
+                aliases[key] = other
+                unused.remove(other)
+                break
+        else:
+            raise AssertionError(f"no corresponding value for reference site {key}")
+    return {key: value for key, value in aliases.items() if key != value}
+
+
+def graph_state(graph):
+    return graph._content_key(), graph.params.copy(), graph.tensors.copy(), graph.base_uses.copy()
+
+
 def run(name, probe, respelling):
     g, inputs, finish = surround(probe.layout)
     definition, args, compare, check = example(probe, inputs)
@@ -507,40 +548,40 @@ def run(name, probe, respelling):
         flipped = use.param is not None and use.param.is_matrix and of(use).param_transposed(use)
         transpose = probe.transpose != flipped
         rules = parameterize(derived, ADAM)
-        check(derived, rules, start, output, transpose)
-        wide_check(derived, rules, start, output, transpose)
+        base = check(derived, rules, start, output, transpose)
+        wide = wide_check(derived, rules, start, output, transpose)
         if probe.mass_axes:
             normalized = (output.dims[i] for i in probe.mass_axes if -len(output.dims) <= i < 0)
             assert derived.forward[output.name] == -volume(normalized)
-        return coefficients(derived, rules)
+        return coefficients(derived, rules), (base, wide)
 
     builder = probe.reference if respelling else probe.shipped
     if builder:
         ref, ports, reference = surround(probe.layout)
         start = len(ref.ops)
         shipped = builder(ref, *ports)
-        sites = [op.output.name for op in ref.ops[start:-1]]
-        expected = validate(derive_for(reference(shipped), ADAM), start, shipped)
+        expected, sites = validate(derive_for(reference(shipped), ADAM), start, shipped)
         check_balance(expected.rows, ref, shipped, probe, ports)
         check_premises(f"ref/{name}", expected)
     if not respelling:
         compare(probe.reference(*args))
         wide_compare(probe.reference(*wide_args))
     start = len(g.ops)
+    before = graph_state(g)
     try:
         y = g.define(definition, inputs, "probe")
     except DerivationError as e:
+        assert graph_state(g) == before, "failed definition changed its graph"
         return f"define: {e}"
-    expanded = [op.output.name for op in g.ops[start:-1]]
     finish(y)
     try:
         derivation = derive_for(g, ADAM)
     except DerivationError as e:
         return f"derive: {e}"
-    result = validate(derivation, start, y)
+    result, expanded = validate(derivation, start, y)
     # Removing a refusal requires an independent reference, never a generic success fallback.
     assert builder, "add a coefficient and premise oracle for this newly supported variant"
-    aliases = {a: b for a, b in zip(sites, expanded, strict=True) if a != b} if sites else {}
+    aliases = site_map(sites, expanded)
     match_shipped(result, expected, aliases)
     check_premises(name, result)
 
@@ -847,6 +888,8 @@ def test_generality_plants():
     groups = param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75))
     check_groups(model, groups)
     first, last = groups
+    with pytest.raises(AssertionError):
+        check_groups(model, [dict(first, verification={**first["verification"], "eps": "proved"}), last])
     malformed = dict(first, member_shape=(1, 3))
     malformed["contract"] = (*first["contract"][:-1], layout_item(malformed))
     with pytest.raises(AssertionError):
@@ -894,6 +937,25 @@ def test_generality_plants():
 
 
 def test_reference_layouts():
+    def repeated_abs(count):
+        g, inputs, finish = surround("single")
+        start = len(g.ops)
+        y = inputs[0]
+        for i in range(count):
+            y = g.act(y, "abs", f"site_{i}")
+        output = g.feature_softmax(y, y.dims[-1], "probe")
+        derived = derive_for(finish(output), ADAM)
+        rules = parameterize(derived, ADAM)
+        probe = replace(RESPELLINGS["abs_twice"], term=lambda x: t.softmax(t.co("abs", x), x.labels[-1]))
+        sites = [example(probe, inputs, ratio)[-1](derived, rules, start, output) for ratio in (1, 2)]
+        return coefficients(derived, rules), sites
+
+    single, left_sites = repeated_abs(1)
+    double, right_sites = repeated_abs(2)
+    match_shipped(double, single, site_map(left_sites, right_sites))
+    with pytest.raises(AssertionError):
+        site_map(left_sites, [{}, {}])
+
     def temperature(site):
         g, (x,), finish = surround("single")
         scaled = g.scale(x, Mono(), site, base_factor=.5)
@@ -993,6 +1055,20 @@ def test_invalid_answers():
     rules = parameterize(result, ADAM)
     clean = coefficients(result, rules)
     check_premises("ref/rms_user", clean)
+    def leak(graph, definition, inputs, name, original=Graph.define):
+        try:
+            return original(graph, definition, inputs, name)
+        except DerivationError:
+            graph.bias(inputs[0], "leaked")
+            raise
+
+    with patch.object(Graph, "define", leak), pytest.raises(AssertionError, match="changed its graph"):
+        run("rms_user", probe, True)
+    rule = rules["W_in"]
+    for change in (dict(level=Level.PROVED), dict(stated=())):
+        bad = replace(rule, verification={**rule.verification, "eps": replace(rule.verification["eps"], **change)})
+        with pytest.raises(AssertionError):
+            coefficients(result, {**rules, "W_in": bad})
     for fault in (dict(unsettled=("unsettled",)), dict(issues=["invalid"]), dict(unsound={("param", "W_in"): ()}),
                   dict(outside_domain="outside")):
         with pytest.raises(AssertionError):
