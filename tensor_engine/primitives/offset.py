@@ -2,14 +2,12 @@
 from __future__ import annotations
 
 import math
-from fractions import Fraction
 
 from .. import provenance
 from ..buffers import BufferFamily
 from ..capture import shifted
 from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..graph import Dim, Graph, Tensor, count_value
-from ..uniform_value import ZERO_VALUE
 from ..defn import rules as exponents
 from ..defn import pointwise, term
 from .base import (SHIFTS,
@@ -64,23 +62,8 @@ class Offset(Primitive):
 
     entry_tail = loaded_table_tail
 
-    @staticmethod
-    def recorded(op):
-        """The offset's recorded constant (NaN when it is a buffer's: its entries are not recorded)."""
-        return op.attrs.get("value", op.attrs.get("table_value", math.nan))
-
     def exact_quantities(self, op):
         return ("grad", "delta")        # x + c: the same change and gradient, not the same value
-
-    def added_table(self, op):
-        return op.attrs.get("table")
-
-    def scalar_function(self, op):
-        return () if "value" in op.attrs else None        # a scalar c, not a table
-
-    def jet(self, op, xs):
-        from ..jets import Jet
-        return xs[0] + Jet.constant(op.attrs["value"])     # the executed float, exactly
 
     def carried(self, op):
         return op.inputs
@@ -90,14 +73,6 @@ class Offset(Primitive):
 
     def invariance(self, op, out, copies):
         return [passes(out, SHIFTS)]        # (x + s) + c = (x + c) + s: the identity Jacobian passes every shift
-
-    def forward_value(self, op, values, pz):
-        x, c = values[0], op.attrs.get("value")
-        if self.forward_zero(op, [x is not None and x.zero], pz):
-            return ZERO_VALUE
-        if x is None or c is None or op.has_factor or not math.isfinite(float(c)):
-            return None
-        return x.through(lambda t: self.run(op, [t], None, None), x.exact + Fraction(float(c)))      # as `_constant`
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], {})
@@ -190,16 +165,17 @@ class Offset(Primitive):
 def fixed_table(op, x, floor=None):
     """An input-layout table: recorded values, or a buffer or runtime selection read at runtime extents (``floor``: a
     buffer's stated one; a selection's recorded source holds every entry it reads)."""
+    source = term.Table(op.attrs.get("table"))
     if "table_value" in op.attrs and not {"table_selection", "buffer"} & op.attrs.keys():
         table = op.attrs["table_value"]
-        return term.Const(() if isinstance(table, (int, float)) else x.labels, table)
+        return term.Const(() if isinstance(table, (int, float)) else x.labels, table, table=source)
 
     def value(ctx, whole=False):
         import torch
         return _constant(op, torch.empty((), dtype=ctx.dtype), ctx, whole)
 
-    return term.Buf(x.labels, value, floor, None if "buffer" in op.attrs else op.attrs.get("table_value"),
-                    whole=lambda ctx: value(ctx, True))
+    return term.Buf(x.labels, term.FixedRead(value), floor, None if "buffer" in op.attrs else op.attrs.get("table_value"),
+                    whole=lambda ctx: value(ctx, True), table=source)
 
 
 def slot_rows(shape, features: list[int], values=None) -> int:

@@ -61,7 +61,7 @@ LIPSCHITZ_COMPOSITION = ConstClaim(
   (∀ x ∈ S, ∀ x' ∈ S, dist (f x) (f x') ≤ ∑ i, L i * dist (x i) (x' i)) →
   (∀ i, ∀ z ∈ T, ∀ z' ∈ T, dist (u i z) (u i z') ≤ ∑ s, K i s * dist (z s) (z' s)) →
   (∀ z ∈ T, (fun i => u i z) ∈ S) →
-  ∀ z ∈ T, ∀ z' ∈ T,
+  ∀ z, ∀ (hd_source_domain : z ∈ T), ∀ z', ∀ (hd_source_domain : z' ∈ T),
     dist (f (fun i => u i z)) (f (fun i => u i z')) ≤ ∑ s, (∑ i, L i * K i s) * dist (z s) (z' s)
 """,
 )
@@ -88,7 +88,7 @@ def _ratio(f: str) -> str:
 
 def _upper(f: str, a: str) -> str:
     """The Lean statement that f has upper exponent a."""
-    return f"(∀ ε > 0, ∀ᶠ n : ℕ in Filter.atTop, {f} ≤ (n : ℝ) ^ ({a} + ε))"
+    return f"(∀ ε, ∀ (hd_positive_tolerance : ε > 0), ∀ᶠ n : ℕ in Filter.atTop, {f} ≤ (n : ℝ) ^ ({a} + ε))"
 
 
 GROWTH_ALGEBRA = ConstClaim(
@@ -152,10 +152,11 @@ GROWTH_ALGEBRA = ConstClaim(
 (∀ f : ℕ → ℝ, (∀ᶠ n in Filter.atTop, 0 < f n) →
   ((∀ k : ℝ, ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ k ≤ f n) ↔ Filter.Tendsto {_ratio("f n")} Filter.atTop Filter.atTop)) ∧
 (∀ (f : ℕ → ℝ) (a : ℝ), (∀ᶠ n in Filter.atTop, 0 < f n) → Filter.Tendsto {_ratio("f n")} Filter.atTop (nhds a) →
-  ∀ ε > 0, ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ (a - ε) ≤ f n ∧ f n ≤ (n : ℝ) ^ (a + ε)) ∧
+  ∀ ε, ∀ (hd_positive_tolerance : ε > 0), ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ (a - ε) ≤ f n ∧ f n ≤ (n : ℝ) ^ (a + ε)) ∧
 (∀ (f : ℕ → ℝ) (C : ℝ), (∀ᶠ n in Filter.atTop, f n ≤ C) → ∀ᶠ n in Filter.atTop, Real.exp (f n) ≤ Real.exp C) ∧
-(∀ (f : ℕ → ℝ) (a : ℝ), a < 0 → {_upper("f n", "a")} → ∀ᶠ n in Filter.atTop, Real.exp (f n) ≤ Real.exp 1) ∧
-(∀ (f : ℕ → ℝ) (a : ℝ), 0 < a → (∀ δ > 0, ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ (a - δ) ≤ f n) →
+(∀ (f : ℕ → ℝ) (a : ℝ),
+  ∀ (hf_exp_exponent_sign : a < 0), {_upper("f n", "a")} → ∀ᶠ n in Filter.atTop, Real.exp (f n) ≤ Real.exp 1) ∧
+(∀ (f : ℕ → ℝ) (a : ℝ), ∀ (hf_exp_exponent_sign : 0 < a), (∀ δ > 0, ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ (a - δ) ≤ f n) →
   ∀ k : ℝ, ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ k ≤ Real.exp (f n))
 """,
 )
@@ -198,11 +199,12 @@ RESIDUAL_PRODUCT = ConstClaim(
 (∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (ε a k : ℝ), 0 < ε → 0 < a → {_BLOCKS} →
   (∀ᶠ n : ℕ in Filter.atTop, 2 * a * (n : ℝ) ^ ε ≤ ∑ i ∈ s n, min (c n i) 1) →
   ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ k ≤ {_PRODUCT}) ∧
-(∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (A d e : ℝ), 0 < A → 0 < d → 0 < d + e → {_BLOCKS} →
+(∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (A d e : ℝ), 0 < A → ∀ (hf_growing_stack : 0 < d),
+  ∀ (hf_positive_total_exponent : 0 < d + e), {_BLOCKS} →
   (∀ᶠ n : ℕ in Filter.atTop, A * (n : ℝ) ^ d ≤ (s n).card) →
   (∀ δ > 0, ∀ᶠ n : ℕ in Filter.atTop, ∀ i ∈ s n, (n : ℝ) ^ (e - δ) ≤ c n i) →
   Filter.Tendsto {_ratio(_PRODUCT)} Filter.atTop Filter.atTop) ∧
-(∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (A d γ : ℝ), 0 < A → 0 < d → 0 < γ → {_BLOCKS} →
+(∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (A d γ : ℝ), 0 < A → ∀ (hf_growing_stack : 0 < d), 0 < γ → {_BLOCKS} →
   (∀ᶠ n : ℕ in Filter.atTop, A * (n : ℝ) ^ d ≤ (s n).card) → (∀ n, ∀ i ∈ s n, γ ≤ c n i) →
   Filter.Tendsto {_ratio(_PRODUCT)} Filter.atTop Filter.atTop) ∧
 (∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (B d e : ℝ), d + e < 0 → {_BLOCKS} →
@@ -210,7 +212,7 @@ RESIDUAL_PRODUCT = ConstClaim(
   (∀ δ > 0, ∀ᶠ n : ℕ in Filter.atTop, ∀ i ∈ s n, c n i ≤ (n : ℝ) ^ (e + δ)) →
   Filter.Tendsto {_ratio(_PRODUCT)} Filter.atTop (nhds 0)) ∧
 (∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (C : ℝ), {_BLOCKS} →
-  (∀ᶠ n : ℕ in Filter.atTop, ∑ i ∈ s n, c n i ≤ C) →
+  ∀ (hp_the_blocks_constants_summing_to_o_1_total_exponent_0_ : ∀ᶠ n : ℕ in Filter.atTop, ∑ i ∈ s n, c n i ≤ C),
   Filter.Tendsto {_ratio(_PRODUCT)} Filter.atTop (nhds 0))
 """,
 )
@@ -244,7 +246,7 @@ STACK_RECURRENCE = ConstClaim(
 (∀ (a b : ℕ → ℝ) (x0 : ℝ) (L : ℕ), (∀ l, 1 ≤ a l) → (∀ l, 0 ≤ b l) → 0 ≤ x0 →
   (∏ l ∈ Finset.range L, a l) * x0 ≤ {_SOLUTION} ∧ x0 + ∑ j ∈ Finset.range L, b j ≤ {_SOLUTION} ∧
   {_SOLUTION} ≤ (∏ l ∈ Finset.range L, a l) * (x0 + ∑ j ∈ Finset.range L, b j) ∧
-  ∀ j < L, b j ≤ b j * ∏ l ∈ Finset.Ico (j + 1) L, a l ∧
+  ∀ j, ∀ (hd_block_index : j < L), b j ≤ b j * ∏ l ∈ Finset.Ico (j + 1) L, a l ∧
     b j * ∏ l ∈ Finset.Ico (j + 1) L, a l ≤ {_SOLUTION} ∧
     b j * ∏ l ∈ Finset.Ico (j + 1) L, a l ≤ (∏ l ∈ Finset.range L, a l) * b j)
 """,

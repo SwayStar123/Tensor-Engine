@@ -15,8 +15,8 @@ namespace TensorEngine
 def slice_flip_zero_cross_moment_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (X Y : Ω → ℝ),
-    IdentDistrib (fun ω => (X ω, Y ω)) (fun ω => (-X ω, Y ω)) volume volume →
-    Integrable (fun ω => X ω * Y ω) → ∫ ω, X ω * Y ω = 0) ∧
+    ∀ (hf_slice_flip_law : IdentDistrib (fun ω => (X ω, Y ω)) (fun ω => (-X ω, Y ω)) volume volume),
+    ∀ (hp_finite_init_product_moments : Integrable (fun ω => X ω * Y ω) volume), ∫ ω, X ω * Y ω = 0) ∧
     ∃ (Ω : Type) (_ : MeasureSpace Ω) (_ : IsProbabilityMeasure (volume : Measure Ω)) (X Y : Ω → ℝ),
       IdentDistrib (fun ω => (X ω, Y ω)) (fun ω => (-X ω, Y ω)) volume volume ∧
       Integrable (fun ω => X ω * Y ω) ∧ ∫ ω, X ω ^ 2 = 1 ∧ ∫ ω, Y ω = 1 ∧ Y = fun ω => X ω ^ 2
@@ -25,8 +25,8 @@ def slice_flip_zero_cross_moment_identity : Prop :=
 def slice_flip_zero_cross_moment_flip_zero_cross_moment : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (X Y : Ω → ℝ),
-    IdentDistrib (fun ω => (X ω, Y ω)) (fun ω => (-X ω, Y ω)) volume volume →
-    Integrable (fun ω => X ω * Y ω) → ∫ ω, X ω * Y ω = 0
+    ∀ (hf_slice_flip_law : IdentDistrib (fun ω => (X ω, Y ω)) (fun ω => (-X ω, Y ω)) volume volume),
+    ∀ (hp_finite_init_product_moments : Integrable (fun ω => X ω * Y ω) volume), ∫ ω, X ω * Y ω = 0
 
 /-- Over ℝ, for every eps, as executed (`Ops.rmsnorm`, `Ops.rmsnormGain`: x_i / sqrt(mean_j x_j^2 + eps) (* g_i); `Ops.l2norm`, `Ops.l2normGain`: x_i / sqrt(sum_j x_j^2 + eps) (* g_i)): negating the entries of any set S of the group negates exactly the outputs in S and leaves the others (any gain g); and permuting the entries by any σ permutes the outputs by σ (no gain, or a constant one c). So a random group x exchangeable under σ jointly with the rest z, (x, z) =d (x ∘ σ, z), maps to outputs so exchangeable (the norm is measurable). One fact per kind; centring (LayerNorm), a clamped eps and split groups are not covered. Non-vacuous: x = (X, -X), X ~ N(0, 1), is exchangeable under the swap and not equal to its swap, E (x_0 - x_1)^2 = 4.
     Used by: primitives.norm.Norm.sign_equivariant (an uncentred rms / l2 norm with an added eps over one group, its gain absent or one known value: a slice flip passes it in `measurable`, and the group's entries it maps from `measurable.IID` rows leave `measurable.EXCHANGEABLE`: their joint law given the rest is invariant under every permutation of the group, so they share their law and second moment. i.i.d. rows independent of the rest are exchangeable so, the elementary step the fact starts from, which is not formalised).
@@ -39,7 +39,7 @@ def norm_sign_equivariant_identity : Prop :=
     (Ops.rmsnorm eps (fun j => x (σ j)) i = Ops.rmsnorm eps x (σ i)) ∧ (Ops.rmsnormGain eps (fun _ => c) (fun j => x (σ j)) i = Ops.rmsnormGain eps (fun _ => c) x (σ i))) ∧
   (∀ {Ω : Type*} [MeasureSpace Ω] {n m : ℕ} (eps c : ℝ) (σ : Equiv.Perm (Fin n)) (x : Ω → Fin n → ℝ)
     (z : Ω → Fin m → ℝ),
-    IdentDistrib (fun ω => (x ω, z ω)) (fun ω => (fun j => x ω (σ j), z ω)) volume volume →
+    ∀ (hf_exchangeable_norm_input : IdentDistrib (fun ω => (x ω, z ω)) (fun ω => (fun j => x ω (σ j), z ω)) volume volume),
     IdentDistrib (fun ω => (Ops.rmsnorm eps (x ω), z ω)) (fun ω => (fun j => Ops.rmsnorm eps (x ω) (σ j), z ω)) volume volume ∧
     IdentDistrib (fun ω => (Ops.rmsnormGain eps (fun _ => c) (x ω), z ω)) (fun ω => (fun j => Ops.rmsnormGain eps (fun _ => c) (x ω) (σ j), z ω)) volume volume)) ∧
   (
@@ -49,7 +49,7 @@ def norm_sign_equivariant_identity : Prop :=
     (Ops.l2norm eps (fun j => x (σ j)) i = Ops.l2norm eps x (σ i)) ∧ (Ops.l2normGain eps (fun _ => c) (fun j => x (σ j)) i = Ops.l2normGain eps (fun _ => c) x (σ i))) ∧
   (∀ {Ω : Type*} [MeasureSpace Ω] {n m : ℕ} (eps c : ℝ) (σ : Equiv.Perm (Fin n)) (x : Ω → Fin n → ℝ)
     (z : Ω → Fin m → ℝ),
-    IdentDistrib (fun ω => (x ω, z ω)) (fun ω => (fun j => x ω (σ j), z ω)) volume volume →
+    ∀ (hf_exchangeable_norm_input : IdentDistrib (fun ω => (x ω, z ω)) (fun ω => (fun j => x ω (σ j), z ω)) volume volume),
     IdentDistrib (fun ω => (Ops.l2norm eps (x ω), z ω)) (fun ω => (fun j => Ops.l2norm eps (x ω) (σ j), z ω)) volume volume ∧
     IdentDistrib (fun ω => (Ops.l2normGain eps (fun _ => c) (x ω), z ω)) (fun ω => (fun j => Ops.l2normGain eps (fun _ => c) (x ω) (σ j), z ω)) volume volume)) ∧
   ∃ (Ω : Type) (_ : MeasureSpace Ω) (_ : IsProbabilityMeasure (volume : Measure Ω)) (x : Ω → Fin 2 → ℝ)
@@ -65,7 +65,7 @@ def norm_sign_equivariant_rms_sign_equivariant : Prop :=
     (Ops.rmsnorm eps (fun j => x (σ j)) i = Ops.rmsnorm eps x (σ i)) ∧ (Ops.rmsnormGain eps (fun _ => c) (fun j => x (σ j)) i = Ops.rmsnormGain eps (fun _ => c) x (σ i))) ∧
   (∀ {Ω : Type*} [MeasureSpace Ω] {n m : ℕ} (eps c : ℝ) (σ : Equiv.Perm (Fin n)) (x : Ω → Fin n → ℝ)
     (z : Ω → Fin m → ℝ),
-    IdentDistrib (fun ω => (x ω, z ω)) (fun ω => (fun j => x ω (σ j), z ω)) volume volume →
+    ∀ (hf_exchangeable_norm_input : IdentDistrib (fun ω => (x ω, z ω)) (fun ω => (fun j => x ω (σ j), z ω)) volume volume),
     IdentDistrib (fun ω => (Ops.rmsnorm eps (x ω), z ω)) (fun ω => (fun j => Ops.rmsnorm eps (x ω) (σ j), z ω)) volume volume ∧
     IdentDistrib (fun ω => (Ops.rmsnormGain eps (fun _ => c) (x ω), z ω)) (fun ω => (fun j => Ops.rmsnormGain eps (fun _ => c) (x ω) (σ j), z ω)) volume volume)
 
@@ -77,7 +77,7 @@ def norm_sign_equivariant_l2_sign_equivariant : Prop :=
     (Ops.l2norm eps (fun j => x (σ j)) i = Ops.l2norm eps x (σ i)) ∧ (Ops.l2normGain eps (fun _ => c) (fun j => x (σ j)) i = Ops.l2normGain eps (fun _ => c) x (σ i))) ∧
   (∀ {Ω : Type*} [MeasureSpace Ω] {n m : ℕ} (eps c : ℝ) (σ : Equiv.Perm (Fin n)) (x : Ω → Fin n → ℝ)
     (z : Ω → Fin m → ℝ),
-    IdentDistrib (fun ω => (x ω, z ω)) (fun ω => (fun j => x ω (σ j), z ω)) volume volume →
+    ∀ (hf_exchangeable_norm_input : IdentDistrib (fun ω => (x ω, z ω)) (fun ω => (fun j => x ω (σ j), z ω)) volume volume),
     IdentDistrib (fun ω => (Ops.l2norm eps (x ω), z ω)) (fun ω => (fun j => Ops.l2norm eps (x ω) (σ j), z ω)) volume volume ∧
     IdentDistrib (fun ω => (Ops.l2normGain eps (fun _ => c) (x ω), z ω)) (fun ω => (fun j => Ops.l2normGain eps (fun _ => c) (x ω) (σ j), z ω)) volume volume)
 
@@ -114,16 +114,22 @@ def rope_pair_zero_cross_moment_identity : Prop :=
     ∫ ω, Y (Fin.natAdd h i) ω * Y' (Fin.natAdd h i') ω = 0) ∧
   (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (a b : Ω → ℝ) (c s : ℝ),
-    Integrable (fun ω => a ω * b ω) → Integrable (fun ω => a ω ^ 2) → Integrable (fun ω => b ω ^ 2) →
-    ∫ ω, a ω * b ω = 0 → ∫ ω, a ω ^ 2 = ∫ ω, b ω ^ 2 → c ^ 2 + s ^ 2 = 1 →
+    ∀ (hp_finite_init_product_moments : Integrable (fun ω => a ω * b ω) volume),
+    ∀ (hp_finite_init_product_moments : Integrable (fun ω => a ω ^ 2) volume),
+    ∀ (hp_finite_init_product_moments : Integrable (fun ω => b ω ^ 2) volume),
+    ∀ (hf_rotation_input_moments : ∫ ω, a ω * b ω = 0), ∀ (hf_rotation_input_moments : ∫ ω, a ω ^ 2 = ∫ ω, b ω ^ 2),
+    ∀ (hd_plane_rotation : c ^ 2 + s ^ 2 = 1),
     ∫ ω, (c * a ω - s * b ω) * (s * a ω + c * b ω) = 0 ∧
       ∫ ω, (c * a ω - s * b ω) ^ 2 = ∫ ω, (s * a ω + c * b ω) ^ 2 ∧
       ∫ ω, (c * a ω - s * b ω) ^ 2 = ∫ ω, a ω ^ 2) ∧
   (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (a b a' b' : Ω → ℝ) (c s c' s' : ℝ),
-    Integrable (fun ω => a ω * a' ω) → Integrable (fun ω => a ω * b' ω) →
-    Integrable (fun ω => b ω * a' ω) → Integrable (fun ω => b ω * b' ω) →
-    ∫ ω, a ω * a' ω = 0 → ∫ ω, a ω * b' ω = 0 → ∫ ω, b ω * a' ω = 0 → ∫ ω, b ω * b' ω = 0 →
+    ∀ (hp_finite_init_product_moments : Integrable (fun ω => a ω * a' ω) volume),
+    ∀ (hp_finite_init_product_moments : Integrable (fun ω => a ω * b' ω) volume),
+    ∀ (hp_finite_init_product_moments : Integrable (fun ω => b ω * a' ω) volume),
+    ∀ (hp_finite_init_product_moments : Integrable (fun ω => b ω * b' ω) volume),
+    ∀ (hf_rotation_input_moments : ∫ ω, a ω * a' ω = 0), ∀ (hf_rotation_input_moments : ∫ ω, a ω * b' ω = 0),
+    ∀ (hf_rotation_input_moments : ∫ ω, b ω * a' ω = 0), ∀ (hf_rotation_input_moments : ∫ ω, b ω * b' ω = 0),
     ∫ ω, (c * a ω - s * b ω) * (c' * a' ω - s' * b' ω) = 0 ∧
     ∫ ω, (c * a ω - s * b ω) * (s' * a' ω + c' * b' ω) = 0 ∧
     ∫ ω, (s * a ω + c * b ω) * (c' * a' ω - s' * b' ω) = 0 ∧
@@ -166,16 +172,22 @@ def rope_pair_zero_cross_moment_rotation_keeps_zero_cross_moments : Prop :=
     ∫ ω, Y (Fin.natAdd h i) ω * Y' (Fin.natAdd h i') ω = 0) ∧
   (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (a b : Ω → ℝ) (c s : ℝ),
-    Integrable (fun ω => a ω * b ω) → Integrable (fun ω => a ω ^ 2) → Integrable (fun ω => b ω ^ 2) →
-    ∫ ω, a ω * b ω = 0 → ∫ ω, a ω ^ 2 = ∫ ω, b ω ^ 2 → c ^ 2 + s ^ 2 = 1 →
+    ∀ (hp_finite_init_product_moments : Integrable (fun ω => a ω * b ω) volume),
+    ∀ (hp_finite_init_product_moments : Integrable (fun ω => a ω ^ 2) volume),
+    ∀ (hp_finite_init_product_moments : Integrable (fun ω => b ω ^ 2) volume),
+    ∀ (hf_rotation_input_moments : ∫ ω, a ω * b ω = 0), ∀ (hf_rotation_input_moments : ∫ ω, a ω ^ 2 = ∫ ω, b ω ^ 2),
+    ∀ (hd_plane_rotation : c ^ 2 + s ^ 2 = 1),
     ∫ ω, (c * a ω - s * b ω) * (s * a ω + c * b ω) = 0 ∧
       ∫ ω, (c * a ω - s * b ω) ^ 2 = ∫ ω, (s * a ω + c * b ω) ^ 2 ∧
       ∫ ω, (c * a ω - s * b ω) ^ 2 = ∫ ω, a ω ^ 2) ∧
   (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (a b a' b' : Ω → ℝ) (c s c' s' : ℝ),
-    Integrable (fun ω => a ω * a' ω) → Integrable (fun ω => a ω * b' ω) →
-    Integrable (fun ω => b ω * a' ω) → Integrable (fun ω => b ω * b' ω) →
-    ∫ ω, a ω * a' ω = 0 → ∫ ω, a ω * b' ω = 0 → ∫ ω, b ω * a' ω = 0 → ∫ ω, b ω * b' ω = 0 →
+    ∀ (hp_finite_init_product_moments : Integrable (fun ω => a ω * a' ω) volume),
+    ∀ (hp_finite_init_product_moments : Integrable (fun ω => a ω * b' ω) volume),
+    ∀ (hp_finite_init_product_moments : Integrable (fun ω => b ω * a' ω) volume),
+    ∀ (hp_finite_init_product_moments : Integrable (fun ω => b ω * b' ω) volume),
+    ∀ (hf_rotation_input_moments : ∫ ω, a ω * a' ω = 0), ∀ (hf_rotation_input_moments : ∫ ω, a ω * b' ω = 0),
+    ∀ (hf_rotation_input_moments : ∫ ω, b ω * a' ω = 0), ∀ (hf_rotation_input_moments : ∫ ω, b ω * b' ω = 0),
     ∫ ω, (c * a ω - s * b ω) * (c' * a' ω - s' * b' ω) = 0 ∧
     ∫ ω, (c * a ω - s * b ω) * (s' * a' ω + c' * b' ω) = 0 ∧
     ∫ ω, (s * a ω + c * b ω) * (c' * a' ω - s' * b' ω) = 0 ∧

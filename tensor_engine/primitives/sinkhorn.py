@@ -351,8 +351,7 @@ class Sinkhorn(Primitive):
         return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
-    numeric_args = {"eps": (2, "eps", 1e-6)}
-    surface = Surface("tensor_engine.torch_ops.sinkhorn", tensors=("logits",),
+    surface = Surface("tensor_engine.torch_ops.sinkhorn", tensors=("logits",), numeric=("eps",),
                       axes=(("rows", "logits", -2), ("cols", "logits", -1)))
 
     # ----- validation ----------------------------------------------------------------------------------------------

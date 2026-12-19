@@ -23,7 +23,7 @@ class Add(Primitive):
         return same_axes(op, [0, 1])
 
     def defn(self, op):
-        return term.Defn(term.co("add", *pointwise.inputs(op)), lambda xs, w, ctx: self.jet(op, xs))
+        return term.Defn(term.co("add", *pointwise.inputs(op)), lambda xs, w, ctx: xs[0] + xs[1])
 
     builders = ("add",)
 
@@ -73,12 +73,6 @@ class Add(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], xs[1])
-
-    def scalar_function(self, op):
-        return ()
-
-    def jet(self, op, xs):
-        return xs[0] + xs[1]
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.add(xs[0], xs[1], name)

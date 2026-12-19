@@ -1125,7 +1125,7 @@ NOT_CHECKS = {
     "tensor_engine.solve:_near_identity_checks": "the near-identity requirement labels of an op's change rule, a "
                                                  "lookup; `_bounds_grown_response` decides",
     "tensor_engine.primitives:_declared_homogeneity": "the theorem a primitive's rule set attaches to its forward",
-    "tensor_engine.primitives.base:Primitive.added_table": "the default: no fixed table added",
+    "tensor_engine.primitives.base:Primitive.added_table": "the external name on the added fixed leaf",
     "tensor_engine.primitives.base:Primitive.centred_mean": "a claim name read off the Defn (`bounds.centred_mean`)",
     "tensor_engine.primitives.base:Primitive.coherence_sign": "the conservative base default, constant: an op "
                                                               "without its own sign rule is read as able to flip signs",

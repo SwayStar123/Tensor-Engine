@@ -8,7 +8,7 @@ namespace TensorEngine
     Used by: the depth_read primitive at a zero pseudo-query: its forward and change (the stack's state, the sum of its entries, and the in-block partial sum, each over n) and the gradient each read sends to each source.
     Read by (generated): primitives.depth_read.DepthRead.rule_set.forward, primitives.depth_read.DepthRead.rule_set.delta, primitives.depth_read.DepthRead.rule_set.backward. -/
 def depthmix_uniform_weights_identity : Prop :=
-  ∀ (n d : ℕ) (w : Fin d → ℝ) (u v : Fin n → Fin d → ℝ), 0 < n →
+  ∀ (n d : ℕ) (w : Fin d → ℝ) (u v : Fin n → Fin d → ℝ) (hr_at_least_one_term : 0 < n),
     (∀ i, w i = 0) →
     (∀ s, Real.exp (∑ i, w i * u s i) / ∑ t, Real.exp (∑ i, w i * u t i) = 1 / (n : ℝ)) ∧
     (∀ j, ∑ s, Real.exp (∑ i, w i * u s i) / (∑ t, Real.exp (∑ i, w i * u t i)) * v s j
@@ -22,7 +22,7 @@ def depthmix_uniform_weights_scaling : Prop :=
     Used by: the depth_read primitive: the change of its weights when its logits change (the pseudo-query's update), and its weights with bounded logits, within a constant of 1/n (random or trained query).
     Read by (generated): primitives.depth_read.DepthRead.rule_set.forward, primitives.depth_read.DepthRead.rule_set.delta, primitives.depth_read.DepthRead.rule_set.backward, primitives.depth_read.DepthRead.rule_set.param_activation. -/
 def depthmix_spread_weights_identity : Prop :=
-  ∀ (n : ℕ) (a b : Fin n → ℝ) (M : ℝ), 0 < n → 0 ≤ M →
+  ∀ (n : ℕ) (a b : Fin n → ℝ) (M : ℝ) (hr_at_least_one_term : 0 < n), 0 ≤ M →
     ((∀ s, |a s| ≤ M) → ∀ s,
       Real.exp (-2 * M) / (n : ℝ) ≤ Real.exp (a s) / ∑ t, Real.exp (a t) ∧
       Real.exp (a s) / ∑ t, Real.exp (a t) ≤ Real.exp (2 * M) / (n : ℝ)) ∧

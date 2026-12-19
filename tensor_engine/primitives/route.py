@@ -324,7 +324,6 @@ class Route(Primitive):
         "top-k routing sends each expert a data-dependent fraction of the positions, so an expert's "
         "parameters are used at batch x seq x top / experts positions, not the uniform batch x seq of "
         "`StepContext.uses`, and the selected weights depend on the router's scores")
-    output_factor = True
 
     def defn(self, op):
         """c sum over the k members of the largest scores (plus a selection bias) of their score (over eps plus the
@@ -333,7 +332,7 @@ class Route(Primitive):
         n, *d = term.features(values.dims)
         s = term.Input(term.laid_out(scores, (n,)), 0)
         v = term.Input(term.laid_out(values, (n, *d)), 1)
-        bias = (term.Buf((n,), lambda ctx: executed_bias(op, ctx.buffer), moving=True)     # aux-free balancing
+        bias = (term.Buf((n,), term.FixedRead(lambda ctx: executed_bias(op, ctx.buffer)), moving=True)
                 if op.attrs["selection_bias"] else None)
         out = _expression(op.attrs["normalize"], n, s, v, tuple(lab for lab in v.labels if lab != n), bias=bias,
                           count=selection.selection_count(op),

@@ -11,7 +11,7 @@ namespace TensorEngine
     Read by (generated): precision.accumulation._error, precision.lint._swamped, precision.stagnation.fixes.
     Mentioned, not read, by (generated): precision.lint._stagnation, precision.stagnation.stagnation. -/
 def round_nearest_stall_identity : Prop :=
-  ∀ (t : ℕ) (emin : ℤ) (w d : ℝ), 1 ≤ t → Precision.OnGrid t emin w →
+  ∀ (t : ℕ) (emin : ℤ) (w d : ℝ) (hd_significand_bits : 1 ≤ t) (hd_grid_point : Precision.OnGrid t emin w),
     let u : ℝ := ((2 : ℝ) ^ t)⁻¹
     (|d| < ((1 : ℝ) / 2) * u * |w| →
       ∀ g, Precision.OnGrid t emin g → g ≠ w → |(w + d) - w| < |(w + d) - g|) ∧
@@ -25,7 +25,7 @@ def round_nearest_stall_identity : Prop :=
     Mentioned, not read, by (generated): precision.lint._rounding. -/
 def stochastic_rounding_variance_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
-    (t : ℕ) (emin : ℤ) (U : Ω → ℝ) (x w : ℝ), 1 ≤ t → Measurable U →
+    (t : ℕ) (emin : ℤ) (U : Ω → ℝ) (x w : ℝ) (hd_significand_bits : 1 ≤ t) (hr_measurable : Measurable U),
     (∀ c : ℝ, 0 ≤ c → c ≤ 1 → volume {ω | U ω < c} = ENNReal.ofReal c) →
     let h := Precision.ulp t emin x
     let a : ℝ := ⌊|x| / h⌋ * h

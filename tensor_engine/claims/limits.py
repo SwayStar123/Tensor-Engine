@@ -36,7 +36,7 @@ MLP_LAYER_CONCENTRATION = Claim(
                "No exponent reading (the mean is `linear_init_forward` summed over rows)."),
     terms=(),
     lean_identity="""
-∀ (m d : ℕ) (σ : ℝ) (a : Fin d → ℝ), 0 < m →
+∀ (m d : ℕ) (σ : ℝ) (a : Fin d → ℝ) (hr_at_least_one_term : 0 < m),
   (Limits.weightLaw m d).map (fun W => Ops.linear (σ / Real.sqrt d) W a)
       = Measure.pi (fun _ : Fin m => gaussianReal 0 (σ ^ 2 * Ops.meanSquare d a).toNNReal) ∧
     ∫ W, Ops.meanSquare m (Ops.linear (σ / Real.sqrt d) W a) ∂(Limits.weightLaw m d)
@@ -77,7 +77,7 @@ MLP_GAUSSIAN_PROCESS_LIMIT = Claim(
     lean_identity="""
 ∀ (d0 : ℕ) (x : Fin d0 → ℝ) (σ : ℝ) (φ : ℝ → ℝ) (Cφ : ℝ) (pφ : ℕ),
   Continuous φ → (∀ y, |φ y| ≤ Cφ * (1 + |y| ^ pφ)) →
-  (∀ (l : ℕ) (ε : ℝ), 0 < ε →
+  (∀ (l : ℕ) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Limits.law d0 n (l + 1)
         {z | ε ≤ |Ops.meanSquare n (Limits.pre d0 n σ φ x l z) - Limits.kernel σ φ (Ops.meanSquare d0 x) l|})
       Filter.atTop (nhds 0) ∧
@@ -89,7 +89,7 @@ MLP_GAUSSIAN_PROCESS_LIMIT = Claim(
   (σ ≠ 0 → 0 < Ops.meanSquare d0 x → (∃ y, φ y ≠ 0) → ∀ l, 0 < Limits.kernel σ φ (Ops.meanSquare d0 x) l)
 """,
     lean_scaling="""
-∀ (L : ℕ) (N f σe κ ξ : ℝ), 0 < N → σe + κ = -(f / 2) →
+∀ (L : ℕ) (N f σe κ ξ : ℝ) (hd_scale_base : 0 < N), σe + κ = -(f / 2) →
   (N ^ (Nat.iterate (fun ξ' => {c0_sigma} * σe + {c0_fan_in} * f + {c0_x} * ξ' + {c0_factor} * κ) L ξ)) ^ 2
     = (N ^ ξ) ^ 2
 """,
@@ -127,7 +127,7 @@ NETSOR_MASTER_THEOREM = Claim(
   (∀ (k : ℕ) (m : Fin k), Limits.progVar σ φ (k + 1) m.castSucc = Limits.progVar σ φ k m) ∧
   (∀ k : ℕ, (Limits.progVar σ φ (k + 1) (Fin.last k) : ℝ)
       = σ k ^ 2 * ∫ u, φ k u ^ 2 ∂(Measure.pi fun m => gaussianReal 0 (Limits.progVar σ φ k m))) ∧
-  ∀ (k : ℕ) (ψ : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p → ∀ (ε : ℝ), 0 < ε →
+  ∀ (k : ℕ) (ψ : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Limits.progLaw n k
         {ω | ε ≤ |(∑ i, ψ (Limits.gvars σ φ n k ω i)) / n
                   - ∫ u, ψ u ∂(Measure.pi fun m => gaussianReal 0 (Limits.progVar σ φ k m))|})
