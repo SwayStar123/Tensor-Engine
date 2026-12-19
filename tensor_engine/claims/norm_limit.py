@@ -71,12 +71,12 @@ NORM_MLP_T_STEPS_LIMIT = Claim(
     lean_identity="""
 ∀ (act dact dl s : ℝ → ℝ) (η γ : ℝ) (T : ℕ), Programs.GenX.Lip act → Programs.GenX.Lip dact →
   Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) → Programs.GenX.Lip s →
-  (∀ (f : (Fin (Programs.NormNet.kN T) → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ζ : ℝ), 0 < ζ →
+  (∀ (f : (Fin (Programs.NormNet.kN T) → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ζ : ℝ) (hd_positive_tolerance : 0 < ζ),
     Filter.Tendsto (fun n => Programs.matsLaw (Programs.NormNet.kN T + 1) n
         {Ws | ζ ≤ |(∑ i, f (Programs.NormNet.GN act dact dl s η γ T Ws i)) / n
           - ∫ ξ, f (Programs.NormNet.zStarN act dact dl s η γ T ξ) ∂(Programs.stdPi (Programs.NormNet.kN T))|})
       Filter.atTop (nhds 0)) ∧
-  (∀ b ≤ Programs.NormNet.kN T, ∀ (ζ : ℝ), 0 < ζ →
+  (∀ b (hd_moment_index : b ≤ Programs.NormNet.kN T) (ζ : ℝ) (hd_positive_tolerance : 0 < ζ),
     Filter.Tendsto (fun n => Programs.matsLaw (Programs.NormNet.kN T + 1) n
         {Ws | ζ ≤ |Programs.NormNet.MoN act dact dl s η γ T Ws b
           - Programs.NormNet.momStarN act dact dl s η γ T b|}) Filter.atTop (nhds 0))
@@ -103,8 +103,8 @@ NORM_MLP_T_STEPS_EXECUTED = Claim(
                "program's Gaussian arrays)."),
     terms=(),
     lean_identity="""
-∀ (act dact dl : ℝ → ℝ) (ε η γ : ℝ) (T : ℕ) {n : ℕ} (Ws : Programs.Idx (Programs.NormNet.kN T + 1) n → ℝ) (t : ℕ),
-  t ≤ T →
+∀ (act dact dl : ℝ → ℝ) (ε η γ : ℝ) (T : ℕ) {n : ℕ} (Ws : Programs.Idx (Programs.NormNet.kN T + 1) n → ℝ) (t : ℕ)
+  (hd_step_index : t ≤ T),
   let st := Programs.NormNet.stateN act dact dl (Programs.NormNet.sN ε) ε η γ T Ws t
   let Rw := fun i => Programs.NormNet.RwN act dact dl (Programs.NormNet.sN ε) η γ T Ws i
   let Mo := Programs.NormNet.MoN act dact dl (Programs.NormNet.sN ε) η γ T Ws
@@ -151,7 +151,7 @@ NORM_MLP_GRADIENT_IS_DERIVATIVE = Claim(
       (Programs.NormNet.netGradWN act dact dl ε g W U v x i j) 0) ∧
   (∀ j, HasDerivAt (fun t => ℓ (Programs.NormNet.netOutN act ε (fun k => g k + if k = j then t else 0) W U v x))
       (Programs.NormNet.netGradGN act dact dl ε g W U v x j) 0) ∧
-  (0 < n → 0 < Ops.meanSquare n (Programs.NormNet.netAN act U x) + ε → ∀ (i : Fin n) (j : Fin 2),
+  (∀ (hr_at_least_one_term : 0 < n), 0 < Ops.meanSquare n (Programs.NormNet.netAN act U x) + ε → ∀ (i : Fin n) (j : Fin 2),
     HasDerivAt (fun t => ℓ (Programs.NormNet.netOutN act ε g W
       (fun k l => U k l + if k = i ∧ l = j then t else 0) v x))
       (Programs.NormNet.netGradUN act dact dl ε g W U v x i j) 0)
@@ -206,7 +206,7 @@ NORM_MLP_EXECUTED_LIMITS = Claim(
     terms=(),
     lean_identity="""
 ∀ (act dact dl : ℝ → ℝ) (η γ ε : ℝ) (T : ℕ), Programs.GenX.Lip act → Programs.GenX.Lip dact →
-  (∃ B, ∀ x, |dact x| ≤ B) → Programs.GenX.Lip dl → 0 < ε → ∀ t ≤ T,
+  (∃ B, ∀ x, |dact x| ≤ B) → Programs.GenX.Lip dl → 0 < ε → ∀ t (hd_step_index : t ≤ T),
   let μs := Programs.NormNet.momStarN act dact dl (Programs.NormNet.sN ε) η γ T (Programs.NormNet.muI T t)
   let τs := Programs.NormNet.momStarN act dact dl (Programs.NormNet.sN ε) η γ T (Programs.NormNet.tauI T t)
   let υs := Programs.NormNet.momStarN act dact dl (Programs.NormNet.sN ε) η γ T (Programs.NormNet.upI T t)
@@ -272,15 +272,15 @@ NORM_L2_GAUGE = Claim(
                "the RMS network, proved only at init, `norm_mlp_init_eps0`)."),
     terms=(),
     lean_identity="""
-(∀ {n : ℕ}, 0 < n → ∀ (eps : ℝ) (g x : Fin n → ℝ) (i : Fin n),
+(∀ {n : ℕ} (hr_at_least_one_term : 0 < n) (eps : ℝ) (g x : Fin n → ℝ) (i : Fin n),
     Ops.l2normGain (n * eps) g x i = Ops.rmsnormGain eps g x i / Real.sqrt n) ∧
-  (∀ {n : ℕ}, 0 < n → ∀ (eps : ℝ) (u x : Fin n → ℝ) (i : Fin n),
+  (∀ {n : ℕ} (hr_at_least_one_term : 0 < n) (eps : ℝ) (u x : Fin n → ℝ) (i : Fin n),
     Ops.l2normVjp (n * eps) u x i = Ops.rmsnormVjp eps u x i / Real.sqrt n) ∧
-  (∀ (act dact dl : ℝ → ℝ) (ε : ℝ) {n : ℕ}, 0 < n → ∀ (g : Fin n → ℝ) (W : Fin n → Fin n → ℝ)
+  (∀ (act dact dl : ℝ → ℝ) (ε : ℝ) {n : ℕ} (hr_at_least_one_term : 0 < n) (g : Fin n → ℝ) (W : Fin n → Fin n → ℝ)
     (U : Fin n → Fin 2 → ℝ) (v : Fin n → ℝ) (x : Fin 2 → ℝ) (i : Fin n),
     Programs.NormNet.netH2L act ε g W U x i = Programs.NormNet.netH2N act ε g W U x i ∧
     Programs.NormNet.netDAL act dact dl ε g W U v x i = Programs.NormNet.netDAN act dact dl ε g W U v x i) ∧
-  (∀ (act dact dl s : ℝ → ℝ) (ε η γ : ℝ) (T : ℕ) {n : ℕ}, 0 < n →
+  (∀ (act dact dl s : ℝ → ℝ) (ε η γ : ℝ) (T : ℕ) {n : ℕ} (hr_at_least_one_term : 0 < n),
     ∀ (Ws : Programs.Idx (Programs.NormNet.kN T + 1) n → ℝ)
     (t : ℕ), Programs.NormNet.stateL act dact dl s ε η γ T Ws t = Programs.NormNet.stateN act dact dl s ε η γ T Ws t)
 """,
@@ -391,7 +391,7 @@ NORM_MLP_TANH_LOGISTIC = Claim(
   Programs.GenX.Lip Real.tanh ∧ Programs.GenX.Lip (fun y => 1 - Real.tanh y ^ 2) ∧
   Programs.GenX.Lip Programs.GenX.dlogistic ∧ (∃ B, ∀ x, |1 - Real.tanh x ^ 2| ≤ B) ∧ (∃ x, Real.tanh x ≠ 0) ∧
   (∀ ε : ℝ, 0 < ε → Programs.GenX.Lip (Programs.NormNet.sN ε))) ∧
-  (∀ (η γ ε : ℝ) (T : ℕ), 0 < ε → ∀ t ≤ T,
+  (∀ (η γ ε : ℝ) (T : ℕ), 0 < ε → ∀ t (hd_step_index : t ≤ T),
     Programs.CvP (fun n => Programs.matsLaw (Programs.NormNet.kN T + 1) n) (fun n Ws => Programs.NormNet.netOutN Real.tanh ε (fun _ => γ)
       (Programs.NormNet.stateN Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic (Programs.NormNet.sN ε) ε η γ T Ws t).2.1
       (Programs.NormNet.stateN Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic (Programs.NormNet.sN ε) ε η γ T Ws t).1

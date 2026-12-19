@@ -55,15 +55,15 @@ NONSMOOTH_NO_ATOM = Claim(
                "norm of the part of x not explained by the earlier inputs of W) is nonzero."),
     terms=(),
     lean_identity="""
-(∀ {k : ℕ} (j : Fin k) {S : Set (Fin k → ℝ)}, MeasurableSet S →
+(∀ {k : ℕ} (j : Fin k) {S : Set (Fin k → ℝ)} (hd_measurable_event : MeasurableSet S),
     (∀ ξ : Fin k → ℝ, ∃ a b : ℝ, a ≠ 0 ∧ ∀ x, Function.update ξ j x ∈ S → a * x + b = 0) →
     Programs.stdPi k S = 0) ∧
-  (∀ {k : ℕ} (j : Fin k) {κ : (Fin k → ℝ) → ℝ}, Measurable κ →
+  (∀ {k : ℕ} (j : Fin k) {κ : (Fin k → ℝ) → ℝ} (hr_measurable : Measurable κ),
     (∀ ξ, ∃ a b : ℝ, a ≠ 0 ∧ ∀ x, κ (Function.update ξ j x) = a * x + b) →
-    ∀ {N : Set ℝ}, MeasurableSet N → volume N = 0 → Programs.stdPi k (κ ⁻¹' N) = 0) ∧
+    ∀ {N : Set ℝ} (hd_measurable_event : MeasurableSet N) (hd_null_set : volume N = 0), Programs.stdPi k (κ ⁻¹' N) = 0) ∧
   (∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
-    (∀ a (m : Fin a → ℝ), Measurable (φ a m)) → ∀ {u : ℕ} (θ : Programs.GenX.ParG u) (j : Fin u),
-    Programs.GenX.pg θ 0 j j ≠ 0 → ∀ {N : Set ℝ}, MeasurableSet N → volume N = 0 →
+    ∀ (hr_measurable : ∀ a (m : Fin a → ℝ), Measurable (φ a m)), ∀ {u : ℕ} (θ : Programs.GenX.ParG u) (j : Fin u),
+    Programs.GenX.pg θ 0 j j ≠ 0 → ∀ {N : Set ℝ} (hd_measurable_event : MeasurableSet N) (hd_null_set : volume N = 0),
       Programs.stdPi u ((fun ξ => Programs.GenX.zG mat tr σ φ u θ ξ j) ⁻¹' N) = 0)
 """,
 )
@@ -108,20 +108,20 @@ NETSOR_PIECEWISE_MASTER_THEOREM = Claim(
   (∀ (f : {NS}.PExpr K), f.WF →
     f.NoKinkAtom (Programs.stdPi K) (Programs.GenX.zG mat tr σ ({NS}.pwFun eφ) K
       (Programs.GenX.thetaStarG mat tr σ ({NS}.pwFun eφ) ({NS}.pwFun eψ) K K)) →
-    ∀ (ε : ℝ), 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw M n
+    ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε), Filter.Tendsto (fun n => Programs.matsLaw M n
         {{Ws | ε ≤ |(∑ i, f.eval (Programs.GenX.gvarsT mat tr
               (Programs.GenX.xM σ ({NS}.pwFun eφ) ({NS}.pwFun eψ)) n K Ws i)) / n
           - ∫ ξ, f.eval (Programs.GenX.zG mat tr σ ({NS}.pwFun eφ) K
               (Programs.GenX.thetaStarG mat tr σ ({NS}.pwFun eφ) ({NS}.pwFun eψ) K K) ξ) ∂(Programs.stdPi K)|}})
       Filter.atTop (nhds 0)) ∧
-  (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
+  (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw M n
         {{Ws | ε ≤ |(∑ i, f (Programs.GenX.gvarsT mat tr
               (Programs.GenX.xM σ ({NS}.pwFun eφ) ({NS}.pwFun eψ)) n K Ws i)) / n
           - ∫ ξ, f (Programs.GenX.zG mat tr σ ({NS}.pwFun eφ) K
               (Programs.GenX.thetaStarG mat tr σ ({NS}.pwFun eφ) ({NS}.pwFun eψ) K K) ξ) ∂(Programs.stdPi K)|}})
       Filter.atTop (nhds 0)) ∧
-  (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →
+  (∀ b (hd_moment_index : b ≤ K) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw M n
         {{Ws | ε ≤ |Programs.GenX.momF ({NS}.pwFun eψ) (Programs.GenX.gvarsT mat tr
               (Programs.GenX.xM σ ({NS}.pwFun eφ) ({NS}.pwFun eψ)) n K Ws) b
@@ -201,14 +201,14 @@ NETSOR_PIECEWISE_MASTER_FROZEN = Claim(
     (fun c : Fin k => {_MSTAR} c)) →
   (∀ b ≤ K, Programs.GenX.AvgStabAlong (fun n Ws => {_frz('n', 'b')}) ({NS}.pwFun eψ b)
     (fun c : Fin b => {_MSTAR} c)) →
-  (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
+  (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw M n
         {{Ws | ε ≤ |(∑ i, f (Programs.GenX.gvarsT mat tr
               (Programs.GenX.xM σ ({NS}.pwFun eφ) ({NS}.pwFun eψ)) n K Ws i)) / n
           - ∫ ξ, f (Programs.GenX.zG mat tr σ ({NS}.pwFun eφ) K
               (Programs.GenX.thetaStarG mat tr σ ({NS}.pwFun eφ) ({NS}.pwFun eψ) K K) ξ) ∂(Programs.stdPi K)|}})
       Filter.atTop (nhds 0)) ∧
-  (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →
+  (∀ b (hd_moment_index : b ≤ K) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw M n
         {{Ws | ε ≤ |Programs.GenX.momF ({NS}.pwFun eψ) (Programs.GenX.gvarsT mat tr
               (Programs.GenX.xM σ ({NS}.pwFun eφ) ({NS}.pwFun eψ)) n K Ws) b - {_MSTAR} b|}})
@@ -234,12 +234,13 @@ NETSOR_GIA_DIAGONAL_LIMIT = Claim(
 ∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
   {{K : ℕ}} (ℓ : ℕ → ℝ),
   (∀ a b, a < K → b < K → Programs.cls mat tr a = Programs.cls mat tr b → a = b) →
-  (∀ c < K, 0 ≤ ℓ c ∧ ℓ c ^ 2 = ∫ ξ, (σ c * φ c 0 ({NS}.diagRow ℓ ξ)) ^ 2 ∂(Programs.stdPi c)) →
+  ∀ (hd_diagonal_scale : ∀ c < K, 0 ≤ ℓ c ∧ ℓ c ^ 2 =
+      ∫ ξ, (σ c * φ c 0 ({NS}.diagRow ℓ ξ)) ^ 2 ∂(Programs.stdPi c)),
   (∀ k < K, ∀ t : Fin k, Programs.cls mat tr t = Programs.oppClass mat tr k →
     ∫ ξ : Fin k → ℝ, ξ t * (σ k * φ k 0 ({NS}.diagRow ℓ ξ)) ∂(Programs.stdPi k) = 0) →
-  (∀ k ≤ K, ∀ ξ, Programs.GenX.zG mat tr σ φ k (Programs.GenX.thetaStarG mat tr σ φ Programs.GenX.psi0 K k) ξ
+  (∀ k (hd_program_stage : k ≤ K), ∀ ξ, Programs.GenX.zG mat tr σ φ k (Programs.GenX.thetaStarG mat tr σ φ Programs.GenX.psi0 K k) ξ
       = {NS}.diagRow ℓ ξ) ∧
-  (∀ c < K, Programs.cholRec (Programs.cls mat tr)
+  (∀ c (hd_program_index : c < K), Programs.cholRec (Programs.cls mat tr)
       (Programs.GenX.gramG mat tr σ φ c (Programs.GenX.thetaStarG mat tr σ φ Programs.GenX.psi0 K c)) c c = ℓ c)
 """,
 )
@@ -273,25 +274,25 @@ NETSOR_RELU_MLP_INIT = Claim(
   Programs.GenX.NonDegenerateG ({NS}.mlpMat D) ({NS}.mlpTr D) ({NS}.mlpSig s0 σw) ({NS}.pwFun ({NS}.mlpPhiE D))
       ({NS}.pwFun {NS}.mlpPsiE) ({NS}.mlpK D) ∧
   {NS}.KinksOK ({NS}.mlpMat D) ({NS}.mlpTr D) ({NS}.mlpSig s0 σw) ({NS}.mlpPhiE D) {NS}.mlpPsiE ({NS}.mlpK D) ∧
-  (∀ k ≤ {NS}.mlpK D, ∀ ξ, Programs.GenX.zG ({NS}.mlpMat D) ({NS}.mlpTr D) ({NS}.mlpSig s0 σw)
+  (∀ k (hd_program_stage : k ≤ {NS}.mlpK D), ∀ ξ, Programs.GenX.zG ({NS}.mlpMat D) ({NS}.mlpTr D) ({NS}.mlpSig s0 σw)
       ({NS}.pwFun ({NS}.mlpPhiE D)) k
       (Programs.GenX.thetaStarG ({NS}.mlpMat D) ({NS}.mlpTr D) ({NS}.mlpSig s0 σw) ({NS}.pwFun ({NS}.mlpPhiE D))
         ({NS}.pwFun {NS}.mlpPsiE) ({NS}.mlpK D) k) ξ = {NS}.diagRow ({NS}.mlpEll D s0 σw) ξ) ∧
   (∀ f : {NS}.PExpr ({NS}.mlpK D), f.WF →
-    f.NoKinkAtom (Programs.stdPi ({NS}.mlpK D)) ({NS}.diagRow ({NS}.mlpEll D s0 σw)) → ∀ (ε : ℝ), 0 < ε →
+    f.NoKinkAtom (Programs.stdPi ({NS}.mlpK D)) ({NS}.diagRow ({NS}.mlpEll D s0 σw)) → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw (D + 2) n {{Ws | ε ≤ |(∑ i, f.eval (Programs.GenX.gvarsT
         ({NS}.mlpMat D) ({NS}.mlpTr D) (Programs.GenX.xM ({NS}.mlpSig s0 σw) ({NS}.pwFun ({NS}.mlpPhiE D))
           ({NS}.pwFun {NS}.mlpPsiE)) n ({NS}.mlpK D) Ws i)) / n
       - ∫ ξ, f.eval ({NS}.diagRow ({NS}.mlpEll D s0 σw) ξ) ∂(Programs.stdPi ({NS}.mlpK D))|}})
       Filter.atTop (nhds 0)) ∧
-  (∀ l ≤ D, {NS}.mlpEll D s0 σw (l + 1) ^ 2 = s0 ^ 2 * (σw ^ 2 / 2) ^ l) ∧
+  (∀ l (hd_layer_index : l ≤ D), {NS}.mlpEll D s0 σw (l + 1) ^ 2 = s0 ^ 2 * (σw ^ 2 / 2) ^ l) ∧
   (∀ j, {NS}.mlpEll D s0 σw (D + 2 + j) ^ 2 = (σw ^ 2 / 2) ^ (j + 1)) ∧
-  (∀ (c : Fin ({NS}.mlpK D)) (ε : ℝ), 0 < ε →
+  (∀ (c : Fin ({NS}.mlpK D)) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw (D + 2) n {{Ws | ε ≤ |(∑ i, (Programs.GenX.gvarsT
         ({NS}.mlpMat D) ({NS}.mlpTr D) (Programs.GenX.xM ({NS}.mlpSig s0 σw) ({NS}.pwFun ({NS}.mlpPhiE D))
           ({NS}.pwFun {NS}.mlpPsiE)) n ({NS}.mlpK D) Ws i c) ^ 2) / n - {NS}.mlpEll D s0 σw c ^ 2|}})
       Filter.atTop (nhds 0)) ∧
-  (∀ (c : Fin ({NS}.mlpK D)) (ε : ℝ), 0 < ε →
+  (∀ (c : Fin ({NS}.mlpK D)) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw (D + 2) n {{Ws | ε ≤ |(∑ i, {NS}.heav (Programs.GenX.gvarsT
         ({NS}.mlpMat D) ({NS}.mlpTr D) (Programs.GenX.xM ({NS}.mlpSig s0 σw) ({NS}.pwFun ({NS}.mlpPhiE D))
           ({NS}.pwFun {NS}.mlpPsiE)) n ({NS}.mlpK D) Ws i c)) / n - 1 / 2|}})
@@ -350,14 +351,14 @@ NETSOR_RELU_MLP_T_STEPS = Claim(
   {NS}.pwFun ({NS}.tPhiE dl η T) = {_GX}.tPhi Ops.relu {NS}.heav dl η T ∧
   {NS}.pwFun ({NS}.tPsiE dl η T) = {_GX}.tPsi Ops.relu {NS}.heav dl η T ∧
   {NS}.KinksOK ({_GX}.tMat T) ({_GX}.tTr T) (fun _ => 1) ({NS}.tPhiE dl η T) ({NS}.tPsiE dl η T) ({_GX}.tK T) ∧
-  (∀ (f : (Fin ({_GX}.tK T) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
+  (∀ (f : (Fin ({_GX}.tK T) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw ({_GX}.tK T + 1) n {{Ws | ε ≤ |(∑ i, f ({_GX}.gvarsT ({_GX}.tMat T)
         ({_GX}.tTr T) ({_GX}.xM (fun _ => 1) ({_GX}.tPhi Ops.relu {NS}.heav dl η T)
           ({_GX}.tPsi Ops.relu {NS}.heav dl η T)) n ({_GX}.tK T) Ws i)) / n
       - ∫ ξ, f ({_GX}.zG ({_GX}.tMat T) ({_GX}.tTr T) (fun _ => 1) ({_GX}.tPhi Ops.relu {NS}.heav dl η T)
           ({_GX}.tK T) {_tth('(' + _GX + '.tK T)')} ξ) ∂(Programs.stdPi ({_GX}.tK T))|}})
       Filter.atTop (nhds 0)) ∧
-  (∀ b ≤ {_GX}.tK T, ∀ (ε : ℝ), 0 < ε →
+  (∀ b (hd_moment_index : b ≤ {_GX}.tK T) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw ({_GX}.tK T + 1) n {{Ws | ε ≤ |{_GX}.momF
         ({_GX}.tPsi Ops.relu {NS}.heav dl η T) ({_GX}.gvarsT ({_GX}.tMat T) ({_GX}.tTr T)
           ({_GX}.xM (fun _ => 1) ({_GX}.tPhi Ops.relu {NS}.heav dl η T) ({_GX}.tPsi Ops.relu {NS}.heav dl η T)) n
@@ -366,7 +367,7 @@ NETSOR_RELU_MLP_T_STEPS = Claim(
           (fun c : Fin b => {_GX}.pg {_tth('b')} 4 c c)
           ({_GX}.zG ({_GX}.tMat T) ({_GX}.tTr T) (fun _ => 1) ({_GX}.tPhi Ops.relu {NS}.heav dl η T) b
             {_tth('b')} ξ) ∂(Programs.stdPi b)|}}) Filter.atTop (nhds 0)) ∧
-  (∀ t ≤ T, ∀ (ε : ℝ), 0 < ε →
+  (∀ t (hd_step_index : t ≤ T) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw ({_GX}.tK T + 1) n {{Ws | ε ≤ |{_GX}.netOut Ops.relu
         ({_GX}.tState Ops.relu {NS}.heav dl η T Ws t).2.1 ({_GX}.tState Ops.relu {NS}.heav dl η T Ws t).1
         ({_GX}.tState Ops.relu {NS}.heav dl η T Ws t).2.2 ![1, 0]
@@ -405,12 +406,12 @@ NETSOR_PARAM_CONTROLLED_MASTER = Claim(
     lean_identity=f"""
 (∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K : ℕ),
   {NS}.ClassA mat tr σ φ ψ K → {_GXA}.RankStableG mat tr σ φ ψ K →
-  (∀ (f : (Fin K → ℝ) → ℝ), Measurable f → {NS}.RegAt f ({_GXA}.zG mat tr σ φ K ({_TSA} K)) →
-    ∀ (ε : ℝ), 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw M n
+  (∀ (f : (Fin K → ℝ) → ℝ) (hr_measurable : Measurable f), {NS}.RegAt f ({_GXA}.zG mat tr σ φ K ({_TSA} K)) →
+    ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε), Filter.Tendsto (fun n => Programs.matsLaw M n
         {{Ws | ε ≤ |(∑ i, f ({_GXA}.gvarsT mat tr ({_GXA}.xM σ φ ψ) n K Ws i)) / n
           - ∫ ξ, f ({_GXA}.zG mat tr σ φ K ({_TSA} K) ξ) ∂(Programs.stdPi K)|}})
       Filter.atTop (nhds 0)) ∧
-  (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →
+  (∀ b (hd_moment_index : b ≤ K) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw M n
         {{Ws | ε ≤ |{_GXA}.momF ψ ({_GXA}.gvarsT mat tr ({_GXA}.xM σ φ ψ) n K Ws) b
           - ∫ ξ, ψ b (fun c : Fin b => {_GXA}.pg ({_TSA} b) 4 c c)
@@ -441,7 +442,7 @@ NETSOR_PC_MASTER = Claim(
     terms=(),
     lean_identity=r"""
 ∀ {I : (ℕ → ENNReal) → Prop} {s : ℕ} (_hI : RateIdeal I s) {M : ℕ} (p : Spec M)
-    (_hA : ClassALoc p) {k : ℕ} (_hk : k ≤ p.K) (_hP : p.pivots I k),
+    (_hA : ClassALoc p) {k : ℕ} (hd_program_stage : k ≤ p.K) (_hP : p.pivots I k),
   (∀ i j q, CvI I (fun n => Limits.weightLaw n k) (fun n E => p.hat k n E i j q) (p.star k i j q)) ∧
   ∀ f : (Fin (k + 1) → ℝ) → (Fin k → ℝ) → ℝ, LocalRegAt f (fun b => p.mstar b) (p.row k) →
     CvI I (matsLaw M) (fun n W => (∑ i, f (fun b => p.moment k b n W) (p.rows k n W i)) / n)
@@ -458,8 +459,8 @@ NETSOR_PC_UNIFORM_STAGE_OFF_RANK = Claim(
                "and C may depend on s. Rank failures themselves need not be rare."),
     terms=(),
     lean_identity=r"""
-∀ {M l : ℕ} (e : ExtSpec M l) {s : ℕ} (_he : ExtLocal e) (k : ℕ) (_hk : k ≤ e.K),
-  ∀ ε > 0, ∃ δ > 0, ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ θ, ‖θ - e.center‖ ≤ δ → ∀ n ≥ 1,
+∀ {M l : ℕ} (e : ExtSpec M l) {s : ℕ} (_he : ExtLocal e) (k : ℕ) (hd_program_stage : k ≤ e.K),
+  ∀ ε (hd_positive_tolerance : ε > 0), ∃ δ > 0, ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ θ, ‖θ - e.center‖ ≤ δ → ∀ n ≥ 1,
     Limits.weightLaw n k ({E | ε ≤ ‖(e.atParam θ).hat k n E - e.limit.star k‖} \ resampledRank e θ k n)
       ≤ C / (n : ENNReal)^s
 """,
@@ -472,8 +473,8 @@ NETSOR_PC_GLOBAL_STAGE_PROB = Claim(
                "converge in probability. The final Gaussian readout allows tests of the realised terminal moment."),
     terms=(),
     lean_identity=r"""
-GlobalStage ProbRate ∧ (∀ {M : ℕ} (p : Spec M), p.Global → ∀ k ≤ p.K, p.pivots ProbRate k →
-      ∀ k' ≤ k, ∀ s t q, CvI ProbRate (fun n => Limits.weightLaw n k')
+GlobalStage ProbRate ∧ (∀ {M : ℕ} (p : Spec M), p.Global → ∀ k (hd_program_stage : k ≤ p.K), p.pivots ProbRate k →
+      ∀ k' (hd_program_stage : k' ≤ k), ∀ s t q, CvI ProbRate (fun n => Limits.weightLaw n k')
         (fun _ E => thetaHatG p.mat p.tr p.σ p.φ p.ψ p.K k' E s t q) (p.star k' s t q))
 """,
 )
@@ -488,8 +489,8 @@ NETSOR_PC_GLOBAL_STAGE_RATE = Claim(
     lean_identity=r"""
 ∀ {I : (ℕ → ENNReal) → Prop}
 {s : ℕ} (_hI : RateIdeal I s),
-  GlobalStage I ∧ (∀ {M : ℕ} (p : Spec M), p.Global → ∀ k ≤ p.K, p.pivots I k →
-      ∀ k' ≤ k, ∀ s t q, CvI I (fun n => Limits.weightLaw n k')
+  GlobalStage I ∧ (∀ {M : ℕ} (p : Spec M), p.Global → ∀ k (hd_program_stage : k ≤ p.K), p.pivots I k →
+      ∀ k' (hd_program_stage : k' ≤ k), ∀ s t q, CvI I (fun n => Limits.weightLaw n k')
         (fun _ E => thetaHatG p.mat p.tr p.σ p.φ p.ψ p.K k' E s t q) (p.star k' s t q))
 """,
 )
@@ -547,7 +548,7 @@ NETSOR_PC_FROZEN_STAR_BRIDGE = Claim(
     terms=(),
     lean_identity=r"""
 ∀ {M : ℕ} (p : Spec M)
-{k : ℕ} (_hk : k ≤ p.K),
+{k : ℕ} (hd_program_stage : k ≤ p.K),
   RelP (Programs.thetaStarG p.mat p.tr p.σ p.frozen p.K k) (p.star k) ∧
     p.frozenRow k = p.row k
 """,
@@ -561,9 +562,9 @@ NETSOR_PC_ZG_EQ_ZROW_AE = Claim(
     lean_identity=r"""
 ∀ {M : ℕ} (p : Spec M)
 {T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
-    (_hT : Programs.Measurable.TestClass p.mat p.tr p.σ p.frozen 1 T) (_hφ : ∀ a, Measurable (p.frozen a))
+    (_hT : Programs.Measurable.TestClass p.mat p.tr p.σ p.frozen 1 T) (hr_measurable : ∀ a, Measurable (p.frozen a))
     (_hφT : ∀ a, T a (p.frozen a)),
-  ∀ k ≤ p.K,
+  ∀ k (hd_program_stage : k ≤ p.K),
     p.frozenRow k =ᵐ[stdPi k] Programs.Measurable.zRow p.mat p.tr p.σ p.frozen 1 k
 """,
 )
@@ -576,8 +577,8 @@ NETSOR_PC_LIMLAW_FROZEN_EQ_MAP_ZG = Claim(
     lean_identity=r"""
 ∀ {M : ℕ} (p : Spec M)
 {T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
-    (_hT : Programs.Measurable.TestClass p.mat p.tr p.σ p.frozen 1 T) (_hφ : ∀ a, Measurable (p.frozen a))
-    (_hφT : ∀ a, T a (p.frozen a)) {k : ℕ} (_hk : k ≤ p.K),
+    (_hT : Programs.Measurable.TestClass p.mat p.tr p.σ p.frozen 1 T) (hr_measurable : ∀ a, Measurable (p.frozen a))
+    (_hφT : ∀ a, T a (p.frozen a)) {k : ℕ} (hd_program_stage : k ≤ p.K),
   Programs.Measurable.limLaw p.mat p.tr p.σ p.frozen 1 k = (stdPi k).map (p.row k)
 """,
 )
@@ -590,7 +591,7 @@ NETSOR_PC_UNIFORM_OFF_RANK = Claim(
     terms=(),
     lean_identity=r"""
 ∀ {M l : ℕ} (e : ExtSpec M l) {s : ℕ}
-(_he : ExtLocal e) (f : e.Test) (_hf : e.LocalTest f) (ε : ℝ) (_hε : 0 < ε),
+(_he : ExtLocal e) (f : e.Test) (_hf : e.LocalTest f) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
   ∃ δ > 0, ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ θ, ‖θ - e.center‖ < δ → ∀ n ≥ 1,
       matsLaw M n ({W | ε ≤ |e.average f θ n W - e.expect f|} \ e.badRank θ e.K n)
         ≤ C / (n : ENNReal)^s
@@ -604,11 +605,11 @@ NETSOR_PC_INDEPENDENT_OFF_RANK = Claim(
                "outside rank failure and the parameter tail have probability at most C/nˢ for every order s."),
     terms=(),
     lean_identity=r"""
-∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ}
+∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [hd_probability_space : IsProbabilityMeasure P] {M l : ℕ}
     (e : ExtSpec M l) {s : ℕ} (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
-(_he : ExtLocal e) (_hΘ : ∀ n, Measurable (Θ n))
+(_he : ExtLocal e) (hr_measurable : ∀ n, Measurable (Θ n))
     (_hInd : ∀ n, IndepFun (Θ n) (W.weights n) P)
-    (f : e.Test) (_hf : e.LocalTest f) (ε : ℝ) (_hε : 0 < ε),
+    (f : e.Test) (_hf : e.LocalTest f) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
   ∃ δ > 0, ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n ≥ 1,
       P ({ω | ε ≤ |e.average f (Θ n ω) n (W.weights n ω) - e.expect f|} \
         ({ω | W.weights n ω ∈ e.badRank (Θ n ω) e.K n} ∪ {ω | δ ≤ ‖Θ n ω - e.center‖}))
@@ -623,7 +624,7 @@ NETSOR_PC_EXTERNAL_TEST_TRANSFER = Claim(
                "share the program randomness."),
     terms=(),
     lean_identity=r"""
-∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
+∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [hd_probability_space : IsProbabilityMeasure P]
     {k l : ℕ} {I : (ℕ → ENNReal) → Prop} (d : TestData Ω k l)
 {s : ℕ} (_hI : RateIdeal I s) (f : (Fin l → ℝ) → (Fin k → ℝ) → ℝ)
     (_hMom : ∀ q : ℕ, Integrable (fun ξ => (1 + ‖d.limit ξ‖)^q) (stdPi k))
@@ -647,10 +648,10 @@ NETSOR_PC_INTERNAL_INDEPENDENT_RATE = Claim(
                "ideal of parameter and rank deviations."),
     terms=(),
     lean_identity=r"""
-∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ}
+∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [hd_probability_space : IsProbabilityMeasure P] {M l : ℕ}
     (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ) {I : (ℕ → ENNReal) → Prop}
 (_he : ExtLocal e) {s : ℕ} (_hI : RateIdeal I s)
-    (_hm : ∀ n, Measurable (Θ n)) (_hi : ∀ n, IndepFun (Θ n) (W.weights n) P)
+    (hr_measurable : ∀ n, Measurable (Θ n)) (_hi : ∀ n, IndepFun (Θ n) (W.weights n) P)
     (_hΘ : ParamCvI I P Θ e.center)
     (_hR : I fun n => P {ω | W.weights n ω ∈ e.badRank (Θ n ω) e.K n}),
   ExtConclusion e I W Θ
@@ -667,7 +668,7 @@ NETSOR_PC_INTERNAL_MOMENTS_RATE = Claim(
     lean_identity=r"""
 ∀ {M l : ℕ} (e : ExtSpec M l) {I : (ℕ → ENNReal) → Prop}
 (_he : ExtLocal e) {s : ℕ} (_hI : RateIdeal I s)
-    (H : (k : ℕ) → (Fin k → ℝ) → Fin l → ℝ) (_hm : ∀ a, Measurable (H a))
+    (H : (k : ℕ) → (Fin k → ℝ) → Fin l → ℝ) (hr_measurable : ∀ a, Measurable (H a))
     (_hH : ∀ a ≤ e.K, ContinuousAt (H a) (fun b => e.limit.mstar b) ∧
       H a (fun b => e.limit.mstar b) = e.center)
     (_hR : (e.internalize H).rank I),
@@ -696,9 +697,9 @@ NETSOR_PC_INTERNAL_INDEPENDENT_AS = Claim(
                "parameters converge almost surely."),
     terms=(),
     lean_identity=r"""
-∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
+∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [hd_probability_space : IsProbabilityMeasure P]
     {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
-(_he : ExtLocal e) (_hm : ∀ n, Measurable (Θ n))
+(_he : ExtLocal e) (hr_measurable : ∀ n, Measurable (Θ n))
     (_hi : ∀ n, IndepFun (Θ n) (W.weights n) P) (_hΘ : ConvergesAS P Θ e.center)
     (_hR : EventualRank e W Θ),
   ExtConclusionAS e W Θ
@@ -712,7 +713,7 @@ NETSOR_PC_EXTERNAL_READOUT_AS = Claim(
                "dependent external readout parameters."),
     terms=(),
     lean_identity=r"""
-∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
+∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [hd_probability_space : IsProbabilityMeasure P]
     {M l : ℕ} (p : Spec M) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
 (θ₀ : Fin l → ℝ) (_hA : ClassALoc p) (_hΘ : ConvergesAS P Θ θ₀)
     (_hR : EventualRank (p.withReadoutParam (0 : Fin 0 → ℝ)) W (fun _ _ => 0)),
@@ -727,7 +728,7 @@ NETSOR_PC_PIVOT_ZERO_OF_RANKS_A = Claim(
     terms=(),
     lean_identity=r"""
 ∀ {M : ℕ} (p : Spec M)
-(_hA : ClassALoc p) {u n : ℕ} (_hu : u < p.K) (_h0 : p.pivotStar u = 0)
+(_hA : ClassALoc p) {u n : ℕ} (hd_program_index : u < p.K) (_h0 : p.pivotStar u = 0)
     (X : Idx M n → ℝ)
     (_h₁ : (Matrix.of fun (i : Fin n) (t : (insert u (earlier p.mat p.tr u) : Finset ℕ)) =>
       p.input u t n X i).rank =
@@ -745,7 +746,7 @@ NETSOR_PC_YANG_PROBABILITY = Claim(
     statement="Yang rank stability on any coupling gives convergence in probability of local moment and test averages.",
     terms=(),
     lean_identity=r"""
-∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M : ℕ} (p : Spec M) (W : Coupling M Ω P)
+∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [hd_probability_space : IsProbabilityMeasure P] {M : ℕ} (p : Spec M) (W : Coupling M Ω P)
 (_hA : ClassALoc p)
     (_hY : YangRankStable p.mat p.tr p.σ p.φ p.ψ P W.weights p.K),
   p.rank ProbRate ∧ LocalConclusion p ProbRate
@@ -774,7 +775,7 @@ NETSOR_PC_GOODBAD_SPLIT_MIXED = Claim(
                "closeness and tight selected moments."),
     terms=(),
     lean_identity=r"""
-∀ {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)]
+∀ {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} [hd_probability_space : ∀ n, IsProbabilityMeasure (μ n)]
     {A : Type*} [NormedAddCommGroup A] [MeasurableSpace A] {k : ℕ}
     {S : Set ℕ} {q : ℕ} {f : A → (Fin k → ℝ) → ℝ} {m₀ : A}
     {m : ∀ n, Ω n → A} {G F : ∀ n, Ω n → Fin n → Fin k → ℝ} {z : (Fin k → ℝ) → Fin k → ℝ}
@@ -840,7 +841,7 @@ NETSOR_PC_LINQUAD_MASTER = Claim(
                "frozen limits, without rank stability."),
     terms=(),
     lean_identity=r"""
-∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
+∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [hd_probability_space : IsProbabilityMeasure P]
     {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
 (_he : ExtLocal e)
     (_hΘ : ParamCvI ProbRate P Θ e.center)
@@ -863,7 +864,7 @@ NETSOR_PC_DRIVEN_MIXED_MASTER = Claim(
                "No other rank hypothesis is required."),
     terms=(),
     lean_identity=r"""
-∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
+∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [hd_probability_space : IsProbabilityMeasure P]
     {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
 (_he : ExtLocal e)
     (_hΘ : ParamCvI ProbRate P Θ e.center) (S : Set ℕ) (_hS : DrivenOpp e W Θ S)

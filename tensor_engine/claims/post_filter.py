@@ -16,7 +16,7 @@ FILTER_MOMENTS = Claim(
                "N_cov are positive and satisfy their denominator-cleared relations when B>0."),
     terms=(),
     lean_identity="""
-∀ (μ B : ℝ), 0 ≤ μ → μ < 1 → 0 < B →
+∀ (μ B : ℝ), 0 ≤ μ → μ < 1 → ∀ (hr_at_least_one_term : 0 < B),
   let w : ℕ → ℝ := fun j => match j with
     | 0 => 1 - μ ^ 2
     | k + 1 => (1 - μ) * μ ^ (k + 2)
@@ -78,7 +78,7 @@ SIGN_RESPONSE = Claim(
     lean_identity="""
 ∀ (s : ℝ), 0 < s →
   HasDerivAt (fun f => 2 * Ops.normCdf (f / s) - 1) (Real.sqrt (2 / Real.pi) / s) 0 ∧
-  (∀ f : ℝ, |f| < s → (Real.sign (f + s) + Real.sign (f - s)) / 2 = 0) ∧
+  (∀ (f : ℝ) (hd_sign_interval : |f| < s), (Real.sign (f + s) + Real.sign (f - s)) / 2 = 0) ∧
   HasDerivAt (fun f => (Real.sign (f + s) + Real.sign (f - s)) / 2) 0 0
 """,
 )
@@ -104,7 +104,7 @@ MUON_SCALE = Claim(
                "Lean op returns 0 where torch returns NaN."),
     terms=(),
     lean_identity="""
-∀ (m n steps : ℕ) (c eps : ℝ) (g : Fin m → Fin n → ℝ), 0 < c →
+∀ (m n steps : ℕ) (c eps : ℝ) (g : Fin m → Fin n → ℝ) (hd_positive_rescaling : 0 < c),
   Ops.orthogonalise steps (c * eps) (c • g) = Ops.orthogonalise steps eps g
 """,
 )
@@ -118,7 +118,7 @@ MUON_ZERO_MEAN = Claim(
     terms=(),
     lean_identity="""
 ∀ (m n steps : ℕ) (eps : ℝ), 0 < eps → ∀ μ : MeasureTheory.Measure (Fin m → Fin n → ℝ),
-  MeasureTheory.IsProbabilityMeasure μ → μ.map (fun g => -g) = μ →
+  ∀ (hd_probability_space : MeasureTheory.IsProbabilityMeasure μ), μ.map (fun g => -g) = μ →
   MeasureTheory.Integrable (fun g => Ops.orthogonalise steps eps g) μ ∧
   MeasureTheory.integral μ (fun g => Ops.orthogonalise steps eps g) = 0
 """,
@@ -134,7 +134,8 @@ MUON_DESCENT_MEAN = Claim(
                "integrability and E[‖G‖_F²/(‖G‖_F + eps)] > 0."),
     terms=(),
     lean_identity="""
-∀ (m n steps : ℕ) (eps : ℝ) (v : NNReal), 0 < eps → v ≠ 0 → 0 < m → 0 < n →
+∀ (m n steps : ℕ) (eps : ℝ) (v : NNReal), 0 < eps → v ≠ 0 →
+  ∀ (hr_at_least_one_term : 0 < m) (hr_at_least_one_term : 0 < n),
   let μ : MeasureTheory.Measure (Fin m → Fin n → ℝ) :=
     MeasureTheory.Measure.pi fun _ => MeasureTheory.Measure.pi fun _ => ProbabilityTheory.gaussianReal 0 v
   let D : (Fin m → Fin n → ℝ) → ℝ := fun g =>
@@ -156,7 +157,8 @@ MUON_SUSCEPTIBILITY_TRACE = Claim(
                "E<G, orthogonalise(G)>/v, and this trace is at least (17/25) E[‖G‖_F²/(‖G‖_F + eps)]/v > 0."),
     terms=(),
     lean_identity="""
-∀ (m n steps : ℕ) (eps : ℝ) (v : NNReal), 0 < eps → v ≠ 0 → 0 < m → 0 < n →
+∀ (m n steps : ℕ) (eps : ℝ) (v : NNReal), 0 < eps → v ≠ 0 →
+  ∀ (hr_at_least_one_term : 0 < m) (hr_at_least_one_term : 0 < n),
   let μ : MeasureTheory.Measure (Fin m → Fin n → ℝ) :=
     MeasureTheory.Measure.pi fun _ => MeasureTheory.Measure.pi fun _ => ProbabilityTheory.gaussianReal 0 v
   let D : (Fin m → Fin n → ℝ) → ℝ := fun g =>

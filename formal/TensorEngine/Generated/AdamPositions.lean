@@ -13,7 +13,7 @@ namespace TensorEngine
 def positions_stein_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     {R : ℕ} (Z : Fin R → Ω → ℝ), AdamPositions.StdNoise Z → ∀ (a b : Fin R → ℝ), ∑ l, a l * a l ≠ 0 →
-      (∀ s : ℝ → ℝ, Measurable s → (∀ x, |s x| ≤ 1) →
+      (∀ (s : ℝ → ℝ) (hr_measurable : Measurable s), (∀ x, |s x| ≤ 1) →
         ∫ ω, AdamPositions.lin b Z ω * s (AdamPositions.lin a Z ω)
           = ((∑ l, a l * b l) / ∑ l, a l * a l) * ∫ ω, AdamPositions.lin a Z ω * s (AdamPositions.lin a Z ω)) ∧
       ∫ ω, AdamPositions.lin b Z ω * Real.sign (AdamPositions.lin a Z ω)
@@ -29,7 +29,7 @@ def positions_sign_action_identity : Prop :=
         = n * (n - 1) * ((2 / Real.pi) * AdamPositions.posGamma A g q ^ 2 / AdamPositions.posVar A g) + n * AdamPositions.gram A q q) ∧
     (∀ j, (∫ ω, AdamPositions.lin (A q) (Z j) ω * Real.sign (∑ k, g k * AdamPositions.lin (A k) (Z j) ω)) ^ 2
         = (2 / Real.pi) * AdamPositions.posGamma A g q ^ 2 / AdamPositions.posVar A g) ∧
-    (0 < n →
+    (∀ (hr_at_least_one_term : 0 < n),
       ∫ ω, ((∑ j, AdamPositions.lin (A q) (Z j) ω * Real.sign (∑ k, g k * AdamPositions.lin (A k) (Z j) ω)) / n
           - Real.sqrt (2 / Real.pi) * AdamPositions.posGamma A g q / Real.sqrt (AdamPositions.posVar A g)) ^ 2
         = (AdamPositions.gram A q q - (2 / Real.pi) * AdamPositions.posGamma A g q ^ 2 / AdamPositions.posVar A g) / n)
@@ -39,8 +39,8 @@ def positions_sign_action_identity : Prop :=
 def positions_step_bound_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     {n R K : ℕ} (A : Fin K → Fin R → ℝ) (g : Fin K → ℝ) (q : Fin K) (Z : Fin n → Fin R → Ω → ℝ),
-    (∀ j, AdamPositions.StdNoise (Z j)) → iIndepFun (fun j ω l => Z j l ω) → AdamPositions.posVar A g ≠ 0 → 0 < n →
-    (∀ s : ℝ → ℝ, Measurable s → (∀ x, |s x| ≤ 1) →
+    (∀ j, AdamPositions.StdNoise (Z j)) → iIndepFun (fun j ω l => Z j l ω) → AdamPositions.posVar A g ≠ 0 → ∀ (hr_at_least_one_term : 0 < n),
+    (∀ (s : ℝ → ℝ) (hr_measurable : Measurable s), (∀ x, |s x| ≤ 1) →
       (∫ ω, (∑ j, AdamPositions.lin (A q) (Z j) ω * s (∑ k, g k * AdamPositions.lin (A k) (Z j) ω)) ^ 2
           = n * (n - 1) * ((AdamPositions.posGamma A g q / AdamPositions.posVar A g) * AdamPositions.coherentMean s (AdamPositions.posVar A g)) ^ 2
             + ∑ j, ∫ ω, (AdamPositions.lin (A q) (Z j) ω * s (∑ k, g k * AdamPositions.lin (A k) (Z j) ω)) ^ 2) ∧
@@ -69,7 +69,7 @@ def positions_linear_step_identity : Prop :=
     (∫ ω, (∑ j, AdamPositions.lin (A q) (Z j) ω * AdamPositions.linearFirst ε
         (∑ k, g k * AdamPositions.lin (A k) (Z j) ω)) ^ 2
       = (n * AdamPositions.gram A q q * AdamPositions.posVar A g + n * (n + 1) * AdamPositions.posGamma A g q ^ 2) / ε ^ 2) ∧
-    (0 < n → ∫ ω, ((∑ j, AdamPositions.lin (A q) (Z j) ω * AdamPositions.linearFirst ε
+    (∀ (hr_at_least_one_term : 0 < n), ∫ ω, ((∑ j, AdamPositions.lin (A q) (Z j) ω * AdamPositions.linearFirst ε
         (∑ k, g k * AdamPositions.lin (A k) (Z j) ω)) / n - AdamPositions.posGamma A g q / ε) ^ 2
       = (AdamPositions.gram A q q * AdamPositions.posVar A g + AdamPositions.posGamma A g q ^ 2) / (n * ε ^ 2))
 
@@ -85,7 +85,7 @@ def positions_effective_identity : Prop :=
   (∀ (K : ℕ) (ρ : ℝ), 0 ≤ ρ → ρ ≤ 1 → ∀ q : Fin K,
       AdamPositions.posGamma (AdamPositions.equiMat K ρ) (fun _ => 1) q = 1 + (K - 1) * ρ ∧
       AdamPositions.posVar (AdamPositions.equiMat K ρ) (fun _ => 1) = K * (1 + (K - 1) * ρ) ∧ AdamPositions.gram (AdamPositions.equiMat K ρ) q q = 1) ∧
-  (∀ (K : ℕ) (ρ : ℝ), 1 ≤ K → 0 < ρ → ρ ≤ 1 →
+  (∀ (K : ℕ) (ρ : ℝ) (hr_at_least_one_term : 1 ≤ K), 0 < ρ → ρ ≤ 1 →
       1 ≤ (K : ℝ) / (1 + (K - 1) * ρ) ∧ (K : ℝ) / (1 + (K - 1) * ρ) ≤ K ∧ (K : ℝ) / (1 + (K - 1) * ρ) ≤ 1 / ρ) ∧
   (∀ (n : ℕ), 2 ≤ n → ∀ S c : ℝ, 0 ≤ S → 0 ≤ c →
       (1 / Real.pi) * (n * S + n ^ 2 * c) ≤ n * (n - 1) * ((2 / Real.pi) * c) + n * S ∧
@@ -96,10 +96,10 @@ def positions_effective_identity : Prop :=
 def positions_witness_identity : Prop :=
   ∀ n R : ℕ, (∀ j : Fin n, AdamPositions.StdNoise (AdamPositions.noise n R j)) ∧
       iIndepFun (fun j (ω : AdamPositions.NoiseSpace n R) l => AdamPositions.noise n R j l ω) ∧
-      (R = 2 → ∫ ω : AdamPositions.NoiseSpace n 2, (∑ j, AdamPositions.lin (AdamPositions.idMat 2 0) (AdamPositions.noise n 2 j) ω *
+      (∀ (hd_two_positions : R = 2), ∫ ω : AdamPositions.NoiseSpace n 2, (∑ j, AdamPositions.lin (AdamPositions.idMat 2 0) (AdamPositions.noise n 2 j) ω *
           Real.sign (∑ k, (fun _ : Fin 2 => (1 : ℝ)) k * AdamPositions.lin (AdamPositions.idMat 2 k) (AdamPositions.noise n 2 j) ω)) ^ 2
         = n * (n - 1) * (1 / Real.pi) + n) ∧
-      (0 < n → AdamPositions.posGamma (AdamPositions.idMat 2) (fun _ => (1 : ℝ)) 0 = 1 ∧
+      (∀ (hr_at_least_one_term : 0 < n), AdamPositions.posGamma (AdamPositions.idMat 2) (fun _ => (1 : ℝ)) 0 = 1 ∧
         AdamPositions.posVar (AdamPositions.idMat 2) (fun _ => (1 : ℝ)) = 2 ∧
         ∫ ω : AdamPositions.NoiseSpace n 2, (∑ j, AdamPositions.lin (AdamPositions.idMat 2 0) (AdamPositions.noise n 2 j) ω *
             AdamPositions.linearFirst 1 (∑ k, (fun _ : Fin 2 => (1 : ℝ)) k *

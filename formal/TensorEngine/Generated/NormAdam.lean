@@ -11,7 +11,7 @@ namespace TensorEngine
     Used by: the limit outer functions of `norm_mlp_adam_t_steps_limit` exist (its ideal program is well defined). -/
 def norm_mlp_adam_outer_consistent_identity : Prop :=
   ∀ (c : Programs.NormAdam.Cfg) (T : ℕ) (e : Programs.GenX.NonSmooth.PExpr 1), Programs.AdamMlp.RegA c.adam →
-    (∃ B, ∀ x, |c.dact x| ≤ B) → 0 < c.εNorm → e.LipWF → (∀ x, e.eval ![x] = c.dact x) →
+    (∃ B, ∀ x, |c.dact x| ≤ B) → 0 < c.εNorm → e.LipWF → ∀ (hd_derivative_expression : ∀ x, e.eval ![x] = c.dact x),
     Programs.AdamMlp.OuterPL (Programs.NormAdamExec.Fstar c T) ∧ Programs.AdamMlp.OuterPL (Programs.NormAdamExec.Gstar c T) ∧
       Programs.NormAdamExec.Consistent c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T)
 
@@ -19,13 +19,13 @@ def norm_mlp_adam_outer_consistent_identity : Prop :=
     Used by: the act-generic limit of T executed μP Adam steps of a network with an RMS normalisation and a trained gain: `norm_mlp_adam_t_steps_limit` (Lipschitz act') is its instance, and relu' = step(var 0) is covered when its no-atom hypothesis holds (it does for relu: `norm_mlp_adam_relu_limit`). -/
 def norm_mlp_adam_pw_limit_identity : Prop :=
   ∀ (c : Programs.NormAdam.Cfg) (T : ℕ) (e : Programs.GenX.NonSmooth.PExpr 1), Programs.AdamMlp.RegA c.adam →
-    (∃ B, ∀ x, |c.dact x| ≤ B) → e.LipWF → (∀ x, e.eval ![x] = c.dact x) → 0 < c.εNorm →
+    (∃ B, ∀ x, |c.dact x| ≤ B) → e.LipWF → ∀ (hd_derivative_expression : ∀ x, e.eval ![x] = c.dact x), 0 < c.εNorm →
     Programs.NormAdamExec.KinkFree c T e (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) →
-    (∀ t : ℕ, t ≤ T → ∀ ε : ℝ, 0 < ε →
+    (∀ (t : ℕ) (hd_step_index : t ≤ T) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.NormAdamExec.K T + 1) n {Ws | ε ≤ |Programs.NormAdam.outN c (Programs.NormAdam.run c (Programs.NormAdamExec.init c T Ws) t)
         - ∫ ξ, Programs.NormAdamExec.vv c (Programs.NormAdamExec.uStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) (Programs.NormAdamExec.zStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) t * c.act (Programs.NormAdamExec.h2 c (Programs.NormAdamExec.uStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) (Programs.NormAdamExec.zStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) t) ∂(Programs.stdPi (Programs.NormAdamExec.K T))|}) Filter.atTop (nhds 0)) ∧
-    (∀ {D : ℕ} (sel : Fin D → Fin 6 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ),
-      Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+    (∀ {D : ℕ} (sel : Fin D → Fin 6 × ℕ) (hd_step_index : ∀ d, (sel d).2 ≤ T) (f : (Fin D → ℝ) → ℝ) (L : ℝ),
+      Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.NormAdamExec.K T + 1) n {Ws | ε ≤ |(∑ i, f fun d =>
           Programs.NormAdamExec.netQ c T Ws (sel d).1 (sel d).2 i) / n
         - ∫ ξ, f (fun d => Programs.NormAdamExec.trainQ c (sel d).1 (sel d).2 (Programs.NormAdamExec.uStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) (Programs.NormAdamExec.zStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ)) ∂(Programs.stdPi (Programs.NormAdamExec.K T))|})
@@ -36,11 +36,11 @@ def norm_mlp_adam_pw_limit_identity : Prop :=
 def norm_mlp_adam_t_steps_limit_identity : Prop :=
   ∀ (c : Programs.NormAdam.Cfg) (T : ℕ), Programs.AdamMlp.RegA c.adam → (∃ B, ∀ x, |c.dact x| ≤ B) →
     Programs.GenX.Lip c.dact → 0 < c.εNorm →
-    (∀ t : ℕ, t ≤ T → ∀ ε : ℝ, 0 < ε →
+    (∀ (t : ℕ) (hd_step_index : t ≤ T) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.NormAdamExec.K T + 1) n {Ws | ε ≤ |Programs.NormAdam.outN c (Programs.NormAdam.run c (Programs.NormAdamExec.init c T Ws) t)
         - ∫ ξ, Programs.NormAdamExec.vv c (Programs.NormAdamExec.uStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) (Programs.NormAdamExec.zStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) t * c.act (Programs.NormAdamExec.h2 c (Programs.NormAdamExec.uStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) (Programs.NormAdamExec.zStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) t) ∂(Programs.stdPi (Programs.NormAdamExec.K T))|}) Filter.atTop (nhds 0)) ∧
-    (∀ {D : ℕ} (sel : Fin D → Fin 6 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ),
-      Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+    (∀ {D : ℕ} (sel : Fin D → Fin 6 × ℕ) (hd_step_index : ∀ d, (sel d).2 ≤ T) (f : (Fin D → ℝ) → ℝ) (L : ℝ),
+      Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.NormAdamExec.K T + 1) n {Ws | ε ≤ |(∑ i, f fun d =>
           Programs.NormAdamExec.netQ c T Ws (sel d).1 (sel d).2 i) / n
         - ∫ ξ, f (fun d => Programs.NormAdamExec.trainQ c (sel d).1 (sel d).2 (Programs.NormAdamExec.uStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) (Programs.NormAdamExec.zStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ)) ∂(Programs.stdPi (Programs.NormAdamExec.K T))|})
@@ -52,20 +52,20 @@ def norm_mlp_adam_pivots_identity : Prop :=
   ∀ (c : Programs.NormAdam.Cfg) (T : ℕ), Programs.AdamMlp.Reg c.adam → 0 < c.εNorm → c.η ≠ 0 → c.γ ≠ 0 →
     Function.Injective c.act →
     (∀ x, c.dact x ≠ 0) → (∃ y1 y2, c.dact y1 ≠ c.dact y2) →
-    (∀ t < T, c.dl (Programs.NormAdamExec.fLim c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) t) ≠ 0) → 0 ≤ c.β₁ → c.β₁ < 1 →
-    Programs.NormAdamExec.AllPivots c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T)
+    (∀ t < T, c.dl (Programs.NormAdamExec.fLim c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) t) ≠ 0) →
+    ∀ (hf_optimizer_betas : 0 ≤ c.β₁) (hf_optimizer_betas : c.β₁ < 1), Programs.NormAdamExec.AllPivots c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T)
 
 /-- For c = `NormAdamExec.tanhCfg` (tanh, 1 − tanh², `GenX.dlogistic`, η, β₁, β₂, ε_Adam, ε_norm, γ, η_G) with 0 < β₂ < 1, ε_Adam > 0: `AdamMlp.Reg c.adam` holds, so with ε_norm > 0 the limits of `norm_mlp_adam_t_steps_limit` hold for every η, β₁, γ and η_G (for Lean's update; it is torch's when 1 − β₁^t ≠ 0); if also η ≠ 0, γ ≠ 0 and 0 ≤ β₁ < 1, every T has `AllPivots` (any η_G, frozen included; `allPivots_tanhCfg`, which needs ε_norm > 0).
     Used by: non-vacuity of `norm_mlp_adam_t_steps_limit` and `norm_mlp_adam_t_steps_network_law` (tanh with the logistic loss, every η, β₁, γ, η_G) and of `norm_mlp_adam_pivots`. -/
 def norm_mlp_adam_tanh_logistic_identity : Prop :=
-  ∀ (η β₁ β₂ εA εN γ ηG : ℝ) (T : ℕ), 0 < β₂ → β₂ < 1 → 0 < εA →
+  ∀ (η β₁ β₂ εA εN γ ηG : ℝ) (T : ℕ), 0 < β₂ → ∀ (hf_optimizer_betas : β₂ < 1), 0 < εA →
     let c := Programs.NormAdamExec.tanhCfg η β₁ β₂ εA εN γ ηG
     Programs.AdamMlp.Reg c.adam ∧ (0 < εN → η ≠ 0 → γ ≠ 0 → 0 ≤ β₁ → β₁ < 1 → Programs.NormAdamExec.AllPivots c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T))
 
 /-- For c = `NormAdamExec.sigmoidCfg` (σ = `Real.sigmoid` > 0, σ (1 − σ), `GenX.dlogistic`, η, β₁, β₂, ε_Adam, ε_norm, γ, η_G) with 0 < β₂ < 1, ε_Adam > 0: `AdamMlp.Reg c.adam` holds (`sigmoid_hyps`: σ and σ (1 − σ) Lipschitz and bounded), so with ε_norm > 0 the limits of `norm_mlp_adam_t_steps_limit` hold for every η, β₁, γ and η_G (for Lean's update; it is torch's when 1 − β₁^t ≠ 0); if also η ≠ 0, γ ≠ 0 and 0 ≤ β₁ < 1, every T has `AllPivots` (any η_G, frozen included; σ (1 − σ) never 0 and not constant, σ injective).
     Used by: non-vacuity of `norm_mlp_adam_pivots` for an act without a zero, and of `norm_mlp_adam_t_steps_limit` for sigmoid with the logistic loss. -/
 def norm_mlp_adam_sigmoid_logistic_identity : Prop :=
-  ∀ (η β₁ β₂ εA εN γ ηG : ℝ) (T : ℕ), 0 < β₂ → β₂ < 1 → 0 < εA →
+  ∀ (η β₁ β₂ εA εN γ ηG : ℝ) (T : ℕ), 0 < β₂ → ∀ (hf_optimizer_betas : β₂ < 1), 0 < εA →
     let c := Programs.NormAdamExec.sigmoidCfg η β₁ β₂ εA εN γ ηG
     Programs.AdamMlp.Reg c.adam ∧ (0 < εN → η ≠ 0 → γ ≠ 0 → 0 ≤ β₁ → β₁ < 1 → Programs.NormAdamExec.AllPivots c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T))
 
@@ -73,8 +73,8 @@ def norm_mlp_adam_sigmoid_logistic_identity : Prop :=
     Used by: the act-generic limit of `norm_mlp_adam_pw_limit` without the norm epsilon: the engine's μP Adam rules keep the training of a network with an exact RMS normalisation (ε_norm = 0) finite and width-independent for act' a piecewise expression; `norm_mlp_adam_eps0_limit` is its instance. -/
 def norm_mlp_adam_pw_eps0_limit_identity : Prop :=
   ∀ (c : Programs.NormAdam.Cfg) (T : ℕ) (e : Programs.GenX.NonSmooth.PExpr 1), Programs.AdamMlp.RegA c.adam →
-    (∃ B, ∀ x, |c.dact x| ≤ B) → e.LipWF → (∀ x, e.eval ![x] = c.dact x) → 0 ≤ c.εNorm →
-    (∃ y₀ m : ℝ, 0 < m ∧ ((∀ y, y₀ ≤ y → m ≤ |c.act y|) ∨ ∀ y, y ≤ y₀ → m ≤ |c.act y|)) →
+    (∃ B, ∀ x, |c.dact x| ≤ B) → e.LipWF → ∀ (hd_derivative_expression : ∀ x, e.eval ![x] = c.dact x),
+    ∀ (hf_norm_epsilon : 0 ≤ c.εNorm), (∃ y₀ m : ℝ, 0 < m ∧ ((∀ y, y₀ ≤ y → m ≤ |c.act y|) ∨ ∀ y, y ≤ y₀ → m ≤ |c.act y|)) →
     (∃ δ₁ : ℝ, 0 < δ₁ ∧ ∀ δ : ℝ, 0 < δ → δ ≤ δ₁ →
       Programs.NormAdamExec.KinkFree (Programs.NormAdamExec.clip c δ) T e (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T)) →
     ∃ δ₀ : ℝ, 0 < δ₀ ∧ ∀ δ : ℝ, 0 < δ → δ ≤ δ₀ →
@@ -82,11 +82,11 @@ def norm_mlp_adam_pw_eps0_limit_identity : Prop :=
       = ∫ ξ', Programs.NormAdamExec.aa (Programs.NormAdamExec.clip c δ) (Programs.NormAdamExec.uStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ') (Programs.NormAdamExec.zStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ') t ^ 2 ∂(Programs.stdPi (Programs.NormAdamExec.K T))) ∧
     Filter.Tendsto (fun n => Programs.matsLaw (Programs.NormAdamExec.K T + 1) n
       {Ws | ∃ t : ℕ, t ≤ T ∧ Ops.meanSquare n (Programs.NormAdam.actN c (Programs.NormAdam.run c (Programs.NormAdamExec.init c T Ws) t)) < δ}) Filter.atTop (nhds 0) ∧
-    (∀ t : ℕ, t ≤ T → ∀ ε : ℝ, 0 < ε →
+    (∀ (t : ℕ) (hd_step_index : t ≤ T) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.NormAdamExec.K T + 1) n {Ws | ε ≤ |Programs.NormAdam.outN c (Programs.NormAdam.run c (Programs.NormAdamExec.init c T Ws) t)
         - ∫ ξ, Programs.NormAdamExec.vv (Programs.NormAdamExec.clip c δ) (Programs.NormAdamExec.uStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) (Programs.NormAdamExec.zStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) t * c.act (Programs.NormAdamExec.h2 (Programs.NormAdamExec.clip c δ) (Programs.NormAdamExec.uStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) (Programs.NormAdamExec.zStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) t) ∂(Programs.stdPi (Programs.NormAdamExec.K T))|}) Filter.atTop (nhds 0)) ∧
-    (∀ {D : ℕ} (sel : Fin D → Fin 6 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ),
-      Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+    (∀ {D : ℕ} (sel : Fin D → Fin 6 × ℕ) (hd_step_index : ∀ d, (sel d).2 ≤ T) (f : (Fin D → ℝ) → ℝ) (L : ℝ),
+      Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.NormAdamExec.K T + 1) n {Ws | ε ≤ |(∑ i, f fun d =>
           Programs.NormAdamExec.netQ c T Ws (sel d).1 (sel d).2 i) / n
         - ∫ ξ, f (fun d => Programs.NormAdamExec.trainQ (Programs.NormAdamExec.clip c δ) (sel d).1 (sel d).2 (Programs.NormAdamExec.uStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) (Programs.NormAdamExec.zStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ)) ∂(Programs.stdPi (Programs.NormAdamExec.K T))|})
@@ -95,18 +95,18 @@ def norm_mlp_adam_pw_eps0_limit_identity : Prop :=
 /-- The instance of `norm_mlp_adam_pw_eps0_limit` with the step-free expression e = `fnE act' (var 0)` (no kink, so its no-atom hypothesis holds for every δ): ε_norm ≥ 0, `AdamMlp.RegA c.adam`, act' bounded and Lipschitz (act need not be bounded), act bounded away from 0 on a half-line. Conclusion as `norm_mlp_adam_pw_eps0_limit`; relu: `norm_mlp_adam_relu_eps0_limit`.
     Used by: the infinite-width limit of `norm_mlp_adam_t_steps_limit` without the norm epsilon: the engine's μP Adam rules keep the training of a network with an exact RMS normalisation (ε_norm = 0) finite and width-independent. -/
 def norm_mlp_adam_eps0_limit_identity : Prop :=
-  ∀ (c : Programs.NormAdam.Cfg) (T : ℕ), Programs.AdamMlp.RegA c.adam → (∃ B, ∀ x, |c.dact x| ≤ B) → Programs.GenX.Lip c.dact → 0 ≤ c.εNorm →
+  ∀ (c : Programs.NormAdam.Cfg) (T : ℕ), Programs.AdamMlp.RegA c.adam → (∃ B, ∀ x, |c.dact x| ≤ B) → Programs.GenX.Lip c.dact → ∀ (hf_norm_epsilon : 0 ≤ c.εNorm),
     (∃ y₀ m : ℝ, 0 < m ∧ ((∀ y, y₀ ≤ y → m ≤ |c.act y|) ∨ ∀ y, y ≤ y₀ → m ≤ |c.act y|)) →
     ∃ δ₀ : ℝ, 0 < δ₀ ∧ ∀ δ : ℝ, 0 < δ → δ ≤ δ₀ →
     (∀ t : ℕ, t ≤ T → ∀ ξ, δ < (Programs.NormAdamExec.zStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) (5 * t) ∧ (Programs.NormAdamExec.zStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) (5 * t)
       = ∫ ξ', Programs.NormAdamExec.aa (Programs.NormAdamExec.clip c δ) (Programs.NormAdamExec.uStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ') (Programs.NormAdamExec.zStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ') t ^ 2 ∂(Programs.stdPi (Programs.NormAdamExec.K T))) ∧
     Filter.Tendsto (fun n => Programs.matsLaw (Programs.NormAdamExec.K T + 1) n
       {Ws | ∃ t : ℕ, t ≤ T ∧ Ops.meanSquare n (Programs.NormAdam.actN c (Programs.NormAdam.run c (Programs.NormAdamExec.init c T Ws) t)) < δ}) Filter.atTop (nhds 0) ∧
-    (∀ t : ℕ, t ≤ T → ∀ ε : ℝ, 0 < ε →
+    (∀ (t : ℕ) (hd_step_index : t ≤ T) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.NormAdamExec.K T + 1) n {Ws | ε ≤ |Programs.NormAdam.outN c (Programs.NormAdam.run c (Programs.NormAdamExec.init c T Ws) t)
         - ∫ ξ, Programs.NormAdamExec.vv (Programs.NormAdamExec.clip c δ) (Programs.NormAdamExec.uStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) (Programs.NormAdamExec.zStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) t * c.act (Programs.NormAdamExec.h2 (Programs.NormAdamExec.clip c δ) (Programs.NormAdamExec.uStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) (Programs.NormAdamExec.zStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) t) ∂(Programs.stdPi (Programs.NormAdamExec.K T))|}) Filter.atTop (nhds 0)) ∧
-    (∀ {D : ℕ} (sel : Fin D → Fin 6 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ),
-      Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+    (∀ {D : ℕ} (sel : Fin D → Fin 6 × ℕ) (hd_step_index : ∀ d, (sel d).2 ≤ T) (f : (Fin D → ℝ) → ℝ) (L : ℝ),
+      Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.NormAdamExec.K T + 1) n {Ws | ε ≤ |(∑ i, f fun d =>
           Programs.NormAdamExec.netQ c T Ws (sel d).1 (sel d).2 i) / n
         - ∫ ξ, f (fun d => Programs.NormAdamExec.trainQ (Programs.NormAdamExec.clip c δ) (sel d).1 (sel d).2 (Programs.NormAdamExec.uStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) (Programs.NormAdamExec.zStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ)) ∂(Programs.stdPi (Programs.NormAdamExec.K T))|})
@@ -115,7 +115,7 @@ def norm_mlp_adam_eps0_limit_identity : Prop :=
 /-- For c = `NormAdamExec.tanhCfg` with any η, β₁, γ, η_G, ε_norm and 0 < β₂ < 1, ε_Adam > 0: `AdamMlp.Reg c.adam` holds (it implies `RegA` and the act' hypotheses of `norm_mlp_adam_eps0_limit`) and |tanh y| ≥ 1/2 for y ≥ 1 (`tanh_eps0_hyps`, `ActLower.half_le_abs_tanh`).
     Used by: non-vacuity of `norm_mlp_adam_eps0_limit` and `norm_mlp_adam_eps0_network_law`: tanh with the logistic loss meets their hypotheses at every ε_norm ≥ 0 (ε_norm = 0 included). -/
 def norm_mlp_adam_tanh_eps0_identity : Prop :=
-  ∀ (η β₁ β₂ εA εN γ ηG : ℝ) (T : ℕ), 0 < β₂ → β₂ < 1 → 0 < εA →
+  ∀ (η β₁ β₂ εA εN γ ηG : ℝ) (T : ℕ), 0 < β₂ → ∀ (hf_optimizer_betas : β₂ < 1), 0 < εA →
     let c := Programs.NormAdamExec.tanhCfg η β₁ β₂ εA εN γ ηG
     Programs.AdamMlp.Reg c.adam ∧
       ∃ y₀ m : ℝ, 0 < m ∧ ((∀ y, y₀ ≤ y → m ≤ |c.act y|) ∨ ∀ y, y ≤ y₀ → m ≤ |c.act y|)
@@ -123,18 +123,20 @@ def norm_mlp_adam_tanh_eps0_identity : Prop :=
 /-- For a program p of `norm_mlp_adam_pw_limit` with ANY norm scale (every hypothesis is on p, `NormAdamExec.Cfg` with its scale: the network's program or `clip c δ`): `NormAdamExec.RegA p` (the scale Lipschitz and positive), act = `Ops.relu`, act' = 1[· > 0] = `NonSmooth.heav` (relu'(0) = 0 as torch), ℓ' Lipschitz and nonzero at the limit outputs f*_t = E[v*_t relu(h2*_t)] of the program (t < T; implied by ℓ' never 0, as for the logistic loss), η ≠ 0 or η_G ≠ 0 (a proof device, `sep_cond`: not both frozen; at η = η_G = 0 nothing trains and the limit is the initial forward pass, not excluded by theory), γ ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε_Adam > 0, any T. Then for the constructed pair the limit pre-activations h1*_r (r < T) and h2*_t (t ≤ T) have no atom at 0 (`NormAdamExec.NullTop`). The no-atom hypothesis is a sufficient proof device, not a claim that the limit fails without it. ℓ' ≠ 0 at the limit outputs (excluding, e.g., the squared loss with a limit output at its target), η ≠ 0 or η_G ≠ 0 and 0 ≤ β₁ are used only to prove it; γ ≠ 0 is used by it (γ = 0 makes x1_0 ≡ 0 and h2*_0 ≡ 0, an atom at 0; not formalized). Proof: the nonzero pivots (`relu_piv_all`) make h2*_t affine and the level sets of h1*, g* null along a Gaussian coordinate (`Proofs/NormAdam/ReluNull.lean`).
     Used by: discharges the no-atom hypothesis (`KinkFree` of e = step(var 0), `kinkFree_step_iff`) of `norm_mlp_adam_pw_limit` for relu, for every program scale and so for `clip c δ` at every δ > 0 (`norm_mlp_adam_relu_eps0_limit`). -/
 def norm_mlp_adam_relu_null_top_identity : Prop :=
-  ∀ (p : Programs.NormAdamExec.Cfg) (T : ℕ), Programs.NormAdamExec.RegA p → p.act = Ops.relu → p.dact = Programs.GenX.NonSmooth.heav →
-    (∀ t : ℕ, t < T → p.dl (∫ ξ, Programs.NormAdamExec.vv p (Programs.NormAdamExec.uStar p T (Programs.NormAdamExec.Fstar p T) (Programs.NormAdamExec.Gstar p T) ξ) (Programs.NormAdamExec.zStar p T (Programs.NormAdamExec.Fstar p T) (Programs.NormAdamExec.Gstar p T) ξ) t * p.act (Programs.NormAdamExec.h2 p (Programs.NormAdamExec.uStar p T (Programs.NormAdamExec.Fstar p T) (Programs.NormAdamExec.Gstar p T) ξ) (Programs.NormAdamExec.zStar p T (Programs.NormAdamExec.Fstar p T) (Programs.NormAdamExec.Gstar p T) ξ) t) ∂(Programs.stdPi (Programs.NormAdamExec.K T))) ≠ 0) → (p.η ≠ 0 ∨ p.ηG ≠ 0) → p.γ ≠ 0 → 0 ≤ p.β₁ → p.β₁ < 1 → Programs.NormAdamExec.NullTop p T
+  ∀ (p : Programs.NormAdamExec.Cfg) (T : ℕ), Programs.NormAdamExec.RegA p →
+    ∀ (hd_relu_activation : p.act = Ops.relu) (hd_relu_derivative : p.dact = Programs.GenX.NonSmooth.heav),
+    (∀ t : ℕ, t < T → p.dl (∫ ξ, Programs.NormAdamExec.vv p (Programs.NormAdamExec.uStar p T (Programs.NormAdamExec.Fstar p T) (Programs.NormAdamExec.Gstar p T) ξ) (Programs.NormAdamExec.zStar p T (Programs.NormAdamExec.Fstar p T) (Programs.NormAdamExec.Gstar p T) ξ) t * p.act (Programs.NormAdamExec.h2 p (Programs.NormAdamExec.uStar p T (Programs.NormAdamExec.Fstar p T) (Programs.NormAdamExec.Gstar p T) ξ) (Programs.NormAdamExec.zStar p T (Programs.NormAdamExec.Fstar p T) (Programs.NormAdamExec.Gstar p T) ξ) t) ∂(Programs.stdPi (Programs.NormAdamExec.K T))) ≠ 0) → (p.η ≠ 0 ∨ p.ηG ≠ 0) → p.γ ≠ 0 →
+    ∀ (hf_optimizer_betas : 0 ≤ p.β₁) (hf_optimizer_betas : p.β₁ < 1), Programs.NormAdamExec.NullTop p T
 
 /-- The instance of `norm_mlp_adam_pw_limit` with e = step(var 0) whose no-atom hypothesis is `norm_mlp_adam_relu_null_top` (for the network's program, ε_norm > 0): the network of `norm_mlp_adam_pw_limit` with act = `Ops.relu`, act' = 1[· > 0] = `NonSmooth.heav` (relu'(0) = 0 as torch), ℓ' Lipschitz and nonzero at the limit outputs f*_t = E[v*_t relu(h2*_t)] of the program (t < T; implied by ℓ' never 0, as for the logistic loss), η ≠ 0 or η_G ≠ 0 (a proof device, `sep_cond`: not both frozen; at η = η_G = 0 nothing trains and the limit is the initial forward pass, not excluded by theory), γ ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε_Adam > 0, any T and ε_norm > 0. Conclusions and proof as `norm_mlp_adam_pw_limit`. The no-atom hypothesis is a sufficient proof device, not a claim that the limit fails without it. ℓ' ≠ 0 at the limit outputs (excluding, e.g., the squared loss with a limit output at its target), η ≠ 0 or η_G ≠ 0 and 0 ≤ β₁ are used only to prove it; γ ≠ 0 is used by it (γ = 0 makes x1_0 ≡ 0 and h2*_0 ≡ 0, an atom at 0; not formalized). ε_norm = 0: `norm_mlp_adam_relu_eps0_limit`. Trained on the single input x0 = (1, 0), batch 1.
     Used by: the infinite-width limit of T executed μP Adam steps of a relu network with an RMS normalisation and a trained gain, with no atom hypothesis (only the ranges of `norm_mlp_adam_relu_null_top`, which include ℓ' ≠ 0 at the limit outputs): the engine's μP Adam rules keep its training finite and width-independent (validation: tests/test_claims_norm_adam.py). -/
 def norm_mlp_adam_relu_limit_identity : Prop :=
-  ∀ (c : Programs.NormAdam.Cfg) (T : ℕ), c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav → Programs.GenX.Lip c.dl → (∀ t : ℕ, t < T → c.dl (∫ ξ, Programs.NormAdamExec.vv c (Programs.NormAdamExec.uStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) (Programs.NormAdamExec.zStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) t * c.act (Programs.NormAdamExec.h2 c (Programs.NormAdamExec.uStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) (Programs.NormAdamExec.zStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) t) ∂(Programs.stdPi (Programs.NormAdamExec.K T))) ≠ 0) → (c.η ≠ 0 ∨ c.ηG ≠ 0) → c.γ ≠ 0 → 0 ≤ c.β₁ → c.β₁ < 1 → 0 < c.β₂ → c.β₂ < 1 → 0 < c.εAdam → 0 < c.εNorm →
-    (∀ t : ℕ, t ≤ T → ∀ ε : ℝ, 0 < ε →
+  ∀ (c : Programs.NormAdam.Cfg) (T : ℕ), ∀ (hd_relu_activation : c.act = Ops.relu) (hd_relu_derivative : c.dact = Programs.GenX.NonSmooth.heav), Programs.GenX.Lip c.dl → (∀ t : ℕ, t < T → c.dl (∫ ξ, Programs.NormAdamExec.vv c (Programs.NormAdamExec.uStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) (Programs.NormAdamExec.zStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) t * c.act (Programs.NormAdamExec.h2 c (Programs.NormAdamExec.uStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) (Programs.NormAdamExec.zStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) t) ∂(Programs.stdPi (Programs.NormAdamExec.K T))) ≠ 0) → (c.η ≠ 0 ∨ c.ηG ≠ 0) → c.γ ≠ 0 → ∀ (hf_optimizer_betas : 0 ≤ c.β₁) (hf_optimizer_betas : c.β₁ < 1), 0 < c.β₂ → ∀ (hf_optimizer_betas : c.β₂ < 1), 0 < c.εAdam → 0 < c.εNorm →
+    (∀ (t : ℕ) (hd_step_index : t ≤ T) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.NormAdamExec.K T + 1) n {Ws | ε ≤ |Programs.NormAdam.outN c (Programs.NormAdam.run c (Programs.NormAdamExec.init c T Ws) t)
         - ∫ ξ, Programs.NormAdamExec.vv c (Programs.NormAdamExec.uStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) (Programs.NormAdamExec.zStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) t * c.act (Programs.NormAdamExec.h2 c (Programs.NormAdamExec.uStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) (Programs.NormAdamExec.zStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) t) ∂(Programs.stdPi (Programs.NormAdamExec.K T))|}) Filter.atTop (nhds 0)) ∧
-    (∀ {D : ℕ} (sel : Fin D → Fin 6 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ),
-      Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+    (∀ {D : ℕ} (sel : Fin D → Fin 6 × ℕ) (hd_step_index : ∀ d, (sel d).2 ≤ T) (f : (Fin D → ℝ) → ℝ) (L : ℝ),
+      Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.NormAdamExec.K T + 1) n {Ws | ε ≤ |(∑ i, f fun d =>
           Programs.NormAdamExec.netQ c T Ws (sel d).1 (sel d).2 i) / n
         - ∫ ξ, f (fun d => Programs.NormAdamExec.trainQ c (sel d).1 (sel d).2 (Programs.NormAdamExec.uStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) (Programs.NormAdamExec.zStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ)) ∂(Programs.stdPi (Programs.NormAdamExec.K T))|})
@@ -143,17 +145,17 @@ def norm_mlp_adam_relu_limit_identity : Prop :=
 /-- The instance of `norm_mlp_adam_pw_eps0_limit` with e = step(var 0): the network of `norm_mlp_adam_pw_limit` with act = `Ops.relu`, act' = 1[· > 0] = `NonSmooth.heav` (relu'(0) = 0 as torch), ℓ' Lipschitz and nonzero at the limit outputs f*_t = E[v*_t relu(h2*_t)] of the program (t < T; implied by ℓ' never 0, as for the logistic loss), η ≠ 0 or η_G ≠ 0 (a proof device, `sep_cond`: not both frozen; at η = η_G = 0 nothing trains and the limit is the initial forward pass, not excluded by theory), γ ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε_Adam > 0, any T and ε_norm ≥ 0 (ε_norm = 0 included). relu meets the half-line bound (|relu y| ≥ 1 for y ≥ 1, y₀ = m = 1) and the no-atom hypothesis holds for every clipped program `clip c δ` (`norm_mlp_adam_relu_null_top` at p = `clip c δ`), so here ℓ' ≠ 0 is asked at the limit outputs of `clip c δ` for all small floors 0 < δ ≤ δ₁ (the programs the no-atom argument runs on; these are not the network's own outputs when the clip is active, so ℓ' never 0 is the only discharge proved). Conclusion and route as `norm_mlp_adam_pw_eps0_limit`. The no-atom hypothesis is a sufficient proof device, not a claim that the limit fails without it. ℓ' ≠ 0 at the limit outputs (excluding, e.g., the squared loss with a limit output at its target), η ≠ 0 or η_G ≠ 0 and 0 ≤ β₁ are used only to prove it; γ ≠ 0 is used by it (γ = 0 makes x1_0 ≡ 0 and h2*_0 ≡ 0, an atom at 0; not formalized). Trained on the single input x0 = (1, 0), batch 1.
     Used by: the relu limit of `norm_mlp_adam_relu_limit` without the norm epsilon: the engine's μP Adam rules keep the training of a relu network with an exact RMS normalisation (ε_norm = 0) finite and width-independent. -/
 def norm_mlp_adam_relu_eps0_limit_identity : Prop :=
-  ∀ (c : Programs.NormAdam.Cfg) (T : ℕ), c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav → Programs.GenX.Lip c.dl → (∃ δ₁ : ℝ, 0 < δ₁ ∧ ∀ δ : ℝ, 0 < δ → δ ≤ δ₁ → ∀ t : ℕ, t < T → c.dl (∫ ξ, Programs.NormAdamExec.vv (Programs.NormAdamExec.clip c δ) (Programs.NormAdamExec.uStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) (Programs.NormAdamExec.zStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) t * c.act (Programs.NormAdamExec.h2 (Programs.NormAdamExec.clip c δ) (Programs.NormAdamExec.uStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) (Programs.NormAdamExec.zStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) t) ∂(Programs.stdPi (Programs.NormAdamExec.K T))) ≠ 0) → (c.η ≠ 0 ∨ c.ηG ≠ 0) → c.γ ≠ 0 → 0 ≤ c.β₁ → c.β₁ < 1 → 0 < c.β₂ → c.β₂ < 1 → 0 < c.εAdam → 0 ≤ c.εNorm →
+  ∀ (c : Programs.NormAdam.Cfg) (T : ℕ), ∀ (hd_relu_activation : c.act = Ops.relu) (hd_relu_derivative : c.dact = Programs.GenX.NonSmooth.heav), Programs.GenX.Lip c.dl → (∃ δ₁ : ℝ, 0 < δ₁ ∧ ∀ δ : ℝ, 0 < δ → δ ≤ δ₁ → ∀ t : ℕ, t < T → c.dl (∫ ξ, Programs.NormAdamExec.vv (Programs.NormAdamExec.clip c δ) (Programs.NormAdamExec.uStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) (Programs.NormAdamExec.zStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) t * c.act (Programs.NormAdamExec.h2 (Programs.NormAdamExec.clip c δ) (Programs.NormAdamExec.uStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) (Programs.NormAdamExec.zStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) t) ∂(Programs.stdPi (Programs.NormAdamExec.K T))) ≠ 0) → (c.η ≠ 0 ∨ c.ηG ≠ 0) → c.γ ≠ 0 → ∀ (hf_optimizer_betas : 0 ≤ c.β₁) (hf_optimizer_betas : c.β₁ < 1), 0 < c.β₂ → ∀ (hf_optimizer_betas : c.β₂ < 1), 0 < c.εAdam → ∀ (hf_norm_epsilon : 0 ≤ c.εNorm),
     ∃ δ₀ : ℝ, 0 < δ₀ ∧ ∀ δ : ℝ, 0 < δ → δ ≤ δ₀ →
     (∀ t : ℕ, t ≤ T → ∀ ξ, δ < (Programs.NormAdamExec.zStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) (5 * t) ∧ (Programs.NormAdamExec.zStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) (5 * t)
       = ∫ ξ', Programs.NormAdamExec.aa (Programs.NormAdamExec.clip c δ) (Programs.NormAdamExec.uStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ') (Programs.NormAdamExec.zStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ') t ^ 2 ∂(Programs.stdPi (Programs.NormAdamExec.K T))) ∧
     Filter.Tendsto (fun n => Programs.matsLaw (Programs.NormAdamExec.K T + 1) n
       {Ws | ∃ t : ℕ, t ≤ T ∧ Ops.meanSquare n (Programs.NormAdam.actN c (Programs.NormAdam.run c (Programs.NormAdamExec.init c T Ws) t)) < δ}) Filter.atTop (nhds 0) ∧
-    (∀ t : ℕ, t ≤ T → ∀ ε : ℝ, 0 < ε →
+    (∀ (t : ℕ) (hd_step_index : t ≤ T) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.NormAdamExec.K T + 1) n {Ws | ε ≤ |Programs.NormAdam.outN c (Programs.NormAdam.run c (Programs.NormAdamExec.init c T Ws) t)
         - ∫ ξ, Programs.NormAdamExec.vv (Programs.NormAdamExec.clip c δ) (Programs.NormAdamExec.uStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) (Programs.NormAdamExec.zStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) t * c.act (Programs.NormAdamExec.h2 (Programs.NormAdamExec.clip c δ) (Programs.NormAdamExec.uStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) (Programs.NormAdamExec.zStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) t) ∂(Programs.stdPi (Programs.NormAdamExec.K T))|}) Filter.atTop (nhds 0)) ∧
-    (∀ {D : ℕ} (sel : Fin D → Fin 6 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ),
-      Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+    (∀ {D : ℕ} (sel : Fin D → Fin 6 × ℕ) (hd_step_index : ∀ d, (sel d).2 ≤ T) (f : (Fin D → ℝ) → ℝ) (L : ℝ),
+      Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.NormAdamExec.K T + 1) n {Ws | ε ≤ |(∑ i, f fun d =>
           Programs.NormAdamExec.netQ c T Ws (sel d).1 (sel d).2 i) / n
         - ∫ ξ, f (fun d => Programs.NormAdamExec.trainQ (Programs.NormAdamExec.clip c δ) (sel d).1 (sel d).2 (Programs.NormAdamExec.uStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) (Programs.NormAdamExec.zStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ)) ∂(Programs.stdPi (Programs.NormAdamExec.K T))|})
@@ -170,7 +172,7 @@ def norm_mlp_adam_relu_logistic_identity : Prop :=
     Used by: the moment clauses of the executed run that `NormAdamExec.AsNet.toIR_run` identifies with the net's, for an arbitrary start with zero Adam moments. -/
 def norm_mlp_adam_moments_executed_identity : Prop :=
   ∀ (c : Programs.NormAdam.Cfg) {n : ℕ} (S₀ : Programs.NormAdam.Net n),
-    Programs.NormAdam.zeroMoments S₀ → ∀ t : ℕ,
+    ∀ (hd_zero_state : Programs.NormAdam.zeroMoments S₀), ∀ t : ℕ,
       (∀ i j, (Programs.NormAdam.run c S₀ t).mU i j = Programs.AdamMlp.ema c.β₁
         (fun r : Fin t => Programs.NormAdam.gradU c (Programs.NormAdam.run c S₀ r) i j)) ∧
       (∀ i j, (Programs.NormAdam.run c S₀ t).wU i j = Programs.AdamMlp.ema c.β₂ (fun r : Fin t =>

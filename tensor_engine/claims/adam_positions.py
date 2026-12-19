@@ -68,7 +68,7 @@ POSITIONS_STEIN = Claim(
     terms=(),
     lean_identity=PROBABILITY + _l("""
   {R : ℕ} (Z : Fin R → Ω → ℝ), §StdNoise Z → ∀ (a b : Fin R → ℝ), ∑ l, a l * a l ≠ 0 →
-    (∀ s : ℝ → ℝ, Measurable s → (∀ x, |s x| ≤ 1) →
+    (∀ (s : ℝ → ℝ) (hr_measurable : Measurable s), (∀ x, |s x| ≤ 1) →
       ∫ ω, §lin b Z ω * s (§lin a Z ω)
         = ((∑ l, a l * b l) / ∑ l, a l * a l) * ∫ ω, §lin a Z ω * s (§lin a Z ω)) ∧
     ∫ ω, §lin b Z ω * Real.sign (§lin a Z ω)
@@ -104,7 +104,7 @@ POSITIONS_SIGN_ACTION = Claim(
       = n * (n - 1) * ((2 / Real.pi) * §posGamma A g q ^ 2 / §posVar A g) + n * §gram A q q) ∧
   (∀ j, (∫ ω, §lin (A q) (Z j) ω * Real.sign (∑ k, g k * §lin (A k) (Z j) ω)) ^ 2
       = (2 / Real.pi) * §posGamma A g q ^ 2 / §posVar A g) ∧
-  (0 < n →
+  (∀ (hr_at_least_one_term : 0 < n),
     ∫ ω, ((∑ j, §lin (A q) (Z j) ω * Real.sign (∑ k, g k * §lin (A k) (Z j) ω)) / n
         - Real.sqrt (2 / Real.pi) * §posGamma A g q / Real.sqrt (§posVar A g)) ^ 2
       = (§gram A q q - (2 / Real.pi) * §posGamma A g q ^ 2 / §posVar A g) / n)
@@ -131,8 +131,8 @@ POSITIONS_STEP_BOUND = Claim(
     terms=(),
     lean_identity=PROBABILITY + _l("""
   {n R K : ℕ} (A : Fin K → Fin R → ℝ) (g : Fin K → ℝ) (q : Fin K) (Z : Fin n → Fin R → Ω → ℝ),
-  (∀ j, §StdNoise (Z j)) → iIndepFun (fun j ω l => Z j l ω) → §posVar A g ≠ 0 → 0 < n →
-  (∀ s : ℝ → ℝ, Measurable s → (∀ x, |s x| ≤ 1) →
+  (∀ j, §StdNoise (Z j)) → iIndepFun (fun j ω l => Z j l ω) → §posVar A g ≠ 0 → ∀ (hr_at_least_one_term : 0 < n),
+  (∀ (s : ℝ → ℝ) (hr_measurable : Measurable s), (∀ x, |s x| ≤ 1) →
     (∫ ω, (∑ j, §lin (A q) (Z j) ω * s (∑ k, g k * §lin (A k) (Z j) ω)) ^ 2
         = n * (n - 1) * ((§posGamma A g q / §posVar A g) * §coherentMean s (§posVar A g)) ^ 2
           + ∑ j, ∫ ω, (§lin (A q) (Z j) ω * s (∑ k, g k * §lin (A k) (Z j) ω)) ^ 2) ∧
@@ -168,7 +168,7 @@ POSITIONS_LINEAR_STEP = Claim(
   (∫ ω, (∑ j, §lin (A q) (Z j) ω * §linearFirst ε
       (∑ k, g k * §lin (A k) (Z j) ω)) ^ 2
     = (n * §gram A q q * §posVar A g + n * (n + 1) * §posGamma A g q ^ 2) / ε ^ 2) ∧
-  (0 < n → ∫ ω, ((∑ j, §lin (A q) (Z j) ω * §linearFirst ε
+  (∀ (hr_at_least_one_term : 0 < n), ∫ ω, ((∑ j, §lin (A q) (Z j) ω * §linearFirst ε
       (∑ k, g k * §lin (A k) (Z j) ω)) / n - §posGamma A g q / ε) ^ 2
     = (§gram A q q * §posVar A g + §posGamma A g q ^ 2) / (n * ε ^ 2))
 """),
@@ -208,7 +208,7 @@ POSITIONS_EFFECTIVE = Claim(
 (∀ (K : ℕ) (ρ : ℝ), 0 ≤ ρ → ρ ≤ 1 → ∀ q : Fin K,
     §posGamma (§equiMat K ρ) (fun _ => 1) q = 1 + (K - 1) * ρ ∧
     §posVar (§equiMat K ρ) (fun _ => 1) = K * (1 + (K - 1) * ρ) ∧ §gram (§equiMat K ρ) q q = 1) ∧
-(∀ (K : ℕ) (ρ : ℝ), 1 ≤ K → 0 < ρ → ρ ≤ 1 →
+(∀ (K : ℕ) (ρ : ℝ) (hr_at_least_one_term : 1 ≤ K), 0 < ρ → ρ ≤ 1 →
     1 ≤ (K : ℝ) / (1 + (K - 1) * ρ) ∧ (K : ℝ) / (1 + (K - 1) * ρ) ≤ K ∧ (K : ℝ) / (1 + (K - 1) * ρ) ≤ 1 / ρ) ∧
 (∀ (n : ℕ), 2 ≤ n → ∀ S c : ℝ, 0 ≤ S → 0 ≤ c →
     (1 / Real.pi) * (n * S + n ^ 2 * c) ≤ n * (n - 1) * ((2 / Real.pi) * c) + n * S ∧
@@ -226,10 +226,10 @@ POSITIONS_WITNESS = Claim(
     lean_identity=_l("""
 ∀ n R : ℕ, (∀ j : Fin n, §StdNoise (§noise n R j)) ∧
     iIndepFun (fun j (ω : §NoiseSpace n R) l => §noise n R j l ω) ∧
-    (R = 2 → ∫ ω : §NoiseSpace n 2, (∑ j, §lin (§idMat 2 0) (§noise n 2 j) ω *
+    (∀ (hd_two_positions : R = 2), ∫ ω : §NoiseSpace n 2, (∑ j, §lin (§idMat 2 0) (§noise n 2 j) ω *
         Real.sign (∑ k, (fun _ : Fin 2 => (1 : ℝ)) k * §lin (§idMat 2 k) (§noise n 2 j) ω)) ^ 2
       = n * (n - 1) * (1 / Real.pi) + n) ∧
-    (0 < n → §posGamma (§idMat 2) (fun _ => (1 : ℝ)) 0 = 1 ∧
+    (∀ (hr_at_least_one_term : 0 < n), §posGamma (§idMat 2) (fun _ => (1 : ℝ)) 0 = 1 ∧
       §posVar (§idMat 2) (fun _ => (1 : ℝ)) = 2 ∧
       ∫ ω : §NoiseSpace n 2, (∑ j, §lin (§idMat 2 0) (§noise n 2 j) ω *
           §linearFirst 1 (∑ k, (fun _ : Fin 2 => (1 : ℝ)) k *

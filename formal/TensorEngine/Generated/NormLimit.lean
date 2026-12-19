@@ -13,12 +13,12 @@ namespace TensorEngine
 def norm_mlp_t_steps_limit_identity : Prop :=
   ∀ (act dact dl s : ℝ → ℝ) (η γ : ℝ) (T : ℕ), Programs.GenX.Lip act → Programs.GenX.Lip dact →
     Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) → Programs.GenX.Lip s →
-    (∀ (f : (Fin (Programs.NormNet.kN T) → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ζ : ℝ), 0 < ζ →
+    (∀ (f : (Fin (Programs.NormNet.kN T) → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ζ : ℝ) (hd_positive_tolerance : 0 < ζ),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.NormNet.kN T + 1) n
           {Ws | ζ ≤ |(∑ i, f (Programs.NormNet.GN act dact dl s η γ T Ws i)) / n
             - ∫ ξ, f (Programs.NormNet.zStarN act dact dl s η γ T ξ) ∂(Programs.stdPi (Programs.NormNet.kN T))|})
         Filter.atTop (nhds 0)) ∧
-    (∀ b ≤ Programs.NormNet.kN T, ∀ (ζ : ℝ), 0 < ζ →
+    (∀ b (hd_moment_index : b ≤ Programs.NormNet.kN T) (ζ : ℝ) (hd_positive_tolerance : 0 < ζ),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.NormNet.kN T + 1) n
           {Ws | ζ ≤ |Programs.NormNet.MoN act dact dl s η γ T Ws b
             - Programs.NormNet.momStarN act dact dl s η γ T b|}) Filter.atTop (nhds 0))
@@ -26,8 +26,8 @@ def norm_mlp_t_steps_limit_identity : Prop :=
 /-- Exact, every width n, every weight value. Network (`Programs.NormNet`, single input x0 = (1, 0), |x0| = 1): f = ⟨v, act(W x1/√n)⟩_n with x1 = `Ops.rmsnormGain ε g` of a = act(h1), h1 = U x (x1_i = g_i a_i / sqrt(ms(a) + ε), ms = mean square, ε inside the root; a norm placed before the hidden matrix, the pre-norm placement of the engine), U : n × 2, W : n × n, v : n (`NormNet.netX1`, `netH2N`, `netOutN`: the forward pass by the executed ops, readout multiplier 1/n, μP), trained by T SGD steps with learning rate η n on U, W and v (`NormNet.stateN`; one step `netStepUN`, `netStepWN`, `netStepVN`). The backward pass is δh2 = ℓ'(f) v act'(h2), δx1 = `Ops.linearT (1/√n) W δh2`, and through the norm dA = `Ops.rmsnormGainVjp ε g δx1 a` (the executed norm backward: u/r − a ⟨u, a⟩_n/r³, u = g ⊙ δx1, r = sqrt(ms(a) + ε)); ∂L/∂v_i = ℓ'(f) act(h2_i)/n, ∂L/∂W_ij = δh2_i x1_j/(n√n), ∂L/∂U_ij = act'(h1_i) dA_i x_j/n and ∂L/∂g_j = δx1_j rms(a)_j/n (`netGradGN`) are the coordinate derivatives of ℓ(f) (`norm_mlp_gradient_is_derivative`). The trained network's gain is frozen at the constant g = (γ, ..., γ) (`stateN`). NETSOR⊤+ program (`NormNet.phiN`, `psiN`, `GN`; `kN T = 2 + (2T + 7)(T + 1)` instructions; matrix 0 = W_0 used forward on x1_t at `fI t` and transposed on δh2_t at `bI t` for every t ≤ T, every other instruction has its own fresh matrix with constant input 1 and hosts a moment; block t = μ_t = ms(act(h1_t)), ⟨x1_r, x1_t⟩ (r < t), the forward use of W, f_t = ⟨v_t, act(h2_t)⟩_n, ⟨δh2_r, δh2_t⟩ (r < t), the transposed use, τ_t = ⟨γ δx1_t, act(h1_t)⟩_n, υ_t = ms(γ δx1_t), D_t = ms(dA_t)): the network's U = [g0, 0], v = g1, W = W_0 and every later quantity are functions of the G-vars of W_0 and of these scalar moments; the norm enters the inputs only through the coefficient s(μ_t) of the moment μ_t (x1_t = γ act(h1_t) s(μ_t)) and, in h1_(t+1) = h1_t − η act'(h1_t) dA_t, through dA_t = γ δx1_t s(μ_t) − act(h1_t) τ_t s(μ_t)³. With the program's arrays as weights (`NormNet.stateN`: U = [g0, 0], W = W_0 (matrix 0), v = g1; the program with the scale s = `sN ε` (`ε` any real, division as in Lean: 1/0 = 0 on both sides), after t ≤ T executed SGD steps: the output on the training input is the program's moment f_t, the first layer is h1_t (`NormNet.h1N`), the executed norm output is x1_t = γ act(h1_t) s(μ_t) (`x1N`), the second layer is h2_t, the readout weights are v_t, the backprop signals are δh2_t = ℓ'(f_t) v_t act'(h2_t), δx1_t (`dxN`: the G-var of the transposed use of W_0 minus η Σ_(r<t) q_rt x1_r) and, through the executed norm backward `Ops.rmsnormGainVjp`, dA_t (`dAN`), and the mean square of the norm's input is the moment μ_t. Proof: induction over t on the invariant W_t x/√n = W_0 x/√n − η Σ_(s<t) ⟨x1_s, x⟩_n δh2_s and its transpose (`NormNet.invN_succ`), with the norm's backward identified by `Ops.rmsnormVjp_apply`; the weights of the step are the gradient formulas of `norm_mlp_gradient_is_derivative`. Not formalized: that U = [A𝟙/√n, 0], v = C𝟙/√n (row sums of iid N(0, 1) matrices) have iid N(0, 1) entries (the network is initialized from the program's Gaussian arrays).
     Used by: makes `norm_mlp_executed_limits` a statement about the executed network (`Ops.linear`, `Ops.rmsnormGain`, `Ops.rmsnormGainVjp`); tests/test_claims_norm_limit.py::test_program_is_executed_sgd checks it against torch autograd. -/
 def norm_mlp_t_steps_executed_identity : Prop :=
-  ∀ (act dact dl : ℝ → ℝ) (ε η γ : ℝ) (T : ℕ) {n : ℕ} (Ws : Programs.Idx (Programs.NormNet.kN T + 1) n → ℝ) (t : ℕ),
-    t ≤ T →
+  ∀ (act dact dl : ℝ → ℝ) (ε η γ : ℝ) (T : ℕ) {n : ℕ} (Ws : Programs.Idx (Programs.NormNet.kN T + 1) n → ℝ) (t : ℕ)
+    (hd_step_index : t ≤ T),
     let st := Programs.NormNet.stateN act dact dl (Programs.NormNet.sN ε) ε η γ T Ws t
     let Rw := fun i => Programs.NormNet.RwN act dact dl (Programs.NormNet.sN ε) η γ T Ws i
     let Mo := Programs.NormNet.MoN act dact dl (Programs.NormNet.sN ε) η γ T Ws
@@ -59,7 +59,7 @@ def norm_mlp_gradient_is_derivative_identity : Prop :=
         (Programs.NormNet.netGradWN act dact dl ε g W U v x i j) 0) ∧
     (∀ j, HasDerivAt (fun t => ℓ (Programs.NormNet.netOutN act ε (fun k => g k + if k = j then t else 0) W U v x))
         (Programs.NormNet.netGradGN act dact dl ε g W U v x j) 0) ∧
-    (0 < n → 0 < Ops.meanSquare n (Programs.NormNet.netAN act U x) + ε → ∀ (i : Fin n) (j : Fin 2),
+    (∀ (hr_at_least_one_term : 0 < n), 0 < Ops.meanSquare n (Programs.NormNet.netAN act U x) + ε → ∀ (i : Fin n) (j : Fin 2),
       HasDerivAt (fun t => ℓ (Programs.NormNet.netOutN act ε g W
         (fun k l => U k l + if k = i ∧ l = j then t else 0) v x))
         (Programs.NormNet.netGradUN act dact dl ε g W U v x i j) 0)
@@ -74,7 +74,7 @@ def norm_mlp_init_scale_identity : Prop :=
     Used by: validation (tests/test_claims_norm_limit.py::test_limit_numeric, test_norm_rules_in_the_limit): the engine's norm rules `rms_norm_output` (output scale = the gain's, exponent 0 here) and `rms_norm_backward` (backward gain 1/sqrt(ms + ε); the radial correction −τ² (μ + 2ε)/(μ + ε)³) hold at infinite width, at init (t = 0) and along training (t ≤ T). -/
 def norm_mlp_executed_limits_identity : Prop :=
   ∀ (act dact dl : ℝ → ℝ) (η γ ε : ℝ) (T : ℕ), Programs.GenX.Lip act → Programs.GenX.Lip dact →
-    (∃ B, ∀ x, |dact x| ≤ B) → Programs.GenX.Lip dl → 0 < ε → ∀ t ≤ T,
+    (∃ B, ∀ x, |dact x| ≤ B) → Programs.GenX.Lip dl → 0 < ε → ∀ t (hd_step_index : t ≤ T),
     let μs := Programs.NormNet.momStarN act dact dl (Programs.NormNet.sN ε) η γ T (Programs.NormNet.muI T t)
     let τs := Programs.NormNet.momStarN act dact dl (Programs.NormNet.sN ε) η γ T (Programs.NormNet.tauI T t)
     let υs := Programs.NormNet.momStarN act dact dl (Programs.NormNet.sN ε) η γ T (Programs.NormNet.upI T t)
@@ -162,15 +162,15 @@ def norm_mlp_init_backward_attained_identity : Prop :=
 /-- For n > 0 and any ε̄: (1) the executed unit-L2 norm `Ops.l2normGain (n ε̄) g x` (x_i/sqrt(Σ x² + n ε̄) g_i; its entries are n^(-1/2) times those of the RMSNorm) is `Ops.rmsnormGain ε̄ g x` / √n, entrywise, and (2) its backward map is `Ops.l2normVjp (n ε̄) u x` = `Ops.rmsnormVjp ε̄ u x` / √n. (3) Hence the L2-normalised network whose hidden layer applies W to the L2 output WITHOUT the 1/√n multiplier (the L2 norm supplies the √n: h2 = `Ops.linear 1 W (l2normGain (n ε̄) g a)`, `NormNet.netH2L`) has, pointwise at any weights and gain, exactly the RMS network's second layer h2 (`netH2N`), and its executed backward through `Ops.l2normGainVjp` of the gradient `Ops.linearT 1 W δh2` at the L2 output (= √n δx1, `NormNet.netDAL`) is exactly dA (`netDAN`). (4) So the SGD training of the L2 network (`NormNet.stateL`: the executed L2 gradients, same init and learning rates) equals the RMS network's `stateN` at every step, and inherits `norm_mlp_t_steps_executed` / `norm_mlp_executed_limits` with eps = n ε̄. The gain γ is frozen (not trained) and the L2 backward formulas are the executed ops' VJPs written by hand, not proved to be derivatives of the L2 loss (unlike the RMS network's `netGrad*N`; (2), (3) tie them to those). In the engine's reading the L2 output has exponent gain − size/2 and backward g + gain − size/2 − x; here size/2 is exactly the 1/√n between the two gauges. Not covered: the engine's executed L2 norm has a FIXED eps (ε̄ = eps/n → 0 with the width: the ε = 0 limit of the RMS network, proved only at init, `norm_mlp_init_eps0`).
     Used by: validation: the L2 gauge's training equals the RMS network's (exponents from `l2_norm_output` / `l2_norm_backward`). -/
 def norm_l2_gauge_identity : Prop :=
-  (∀ {n : ℕ}, 0 < n → ∀ (eps : ℝ) (g x : Fin n → ℝ) (i : Fin n),
+  (∀ {n : ℕ} (hr_at_least_one_term : 0 < n) (eps : ℝ) (g x : Fin n → ℝ) (i : Fin n),
       Ops.l2normGain (n * eps) g x i = Ops.rmsnormGain eps g x i / Real.sqrt n) ∧
-    (∀ {n : ℕ}, 0 < n → ∀ (eps : ℝ) (u x : Fin n → ℝ) (i : Fin n),
+    (∀ {n : ℕ} (hr_at_least_one_term : 0 < n) (eps : ℝ) (u x : Fin n → ℝ) (i : Fin n),
       Ops.l2normVjp (n * eps) u x i = Ops.rmsnormVjp eps u x i / Real.sqrt n) ∧
-    (∀ (act dact dl : ℝ → ℝ) (ε : ℝ) {n : ℕ}, 0 < n → ∀ (g : Fin n → ℝ) (W : Fin n → Fin n → ℝ)
+    (∀ (act dact dl : ℝ → ℝ) (ε : ℝ) {n : ℕ} (hr_at_least_one_term : 0 < n) (g : Fin n → ℝ) (W : Fin n → Fin n → ℝ)
       (U : Fin n → Fin 2 → ℝ) (v : Fin n → ℝ) (x : Fin 2 → ℝ) (i : Fin n),
       Programs.NormNet.netH2L act ε g W U x i = Programs.NormNet.netH2N act ε g W U x i ∧
       Programs.NormNet.netDAL act dact dl ε g W U v x i = Programs.NormNet.netDAN act dact dl ε g W U v x i) ∧
-    (∀ (act dact dl s : ℝ → ℝ) (ε η γ : ℝ) (T : ℕ) {n : ℕ}, 0 < n →
+    (∀ (act dact dl s : ℝ → ℝ) (ε η γ : ℝ) (T : ℕ) {n : ℕ} (hr_at_least_one_term : 0 < n),
       ∀ (Ws : Programs.Idx (Programs.NormNet.kN T + 1) n → ℝ)
       (t : ℕ), Programs.NormNet.stateL act dact dl s ε η γ T Ws t = Programs.NormNet.stateN act dact dl s ε η γ T Ws t)
 
@@ -181,7 +181,7 @@ def norm_mlp_tanh_logistic_identity : Prop :=
     Programs.GenX.Lip Real.tanh ∧ Programs.GenX.Lip (fun y => 1 - Real.tanh y ^ 2) ∧
     Programs.GenX.Lip Programs.GenX.dlogistic ∧ (∃ B, ∀ x, |1 - Real.tanh x ^ 2| ≤ B) ∧ (∃ x, Real.tanh x ≠ 0) ∧
     (∀ ε : ℝ, 0 < ε → Programs.GenX.Lip (Programs.NormNet.sN ε))) ∧
-    (∀ (η γ ε : ℝ) (T : ℕ), 0 < ε → ∀ t ≤ T,
+    (∀ (η γ ε : ℝ) (T : ℕ), 0 < ε → ∀ t (hd_step_index : t ≤ T),
       Programs.CvP (fun n => Programs.matsLaw (Programs.NormNet.kN T + 1) n) (fun n Ws => Programs.NormNet.netOutN Real.tanh ε (fun _ => γ)
         (Programs.NormNet.stateN Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic (Programs.NormNet.sN ε) ε η γ T Ws t).2.1
         (Programs.NormNet.stateN Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic (Programs.NormNet.sN ε) ε η γ T Ws t).1

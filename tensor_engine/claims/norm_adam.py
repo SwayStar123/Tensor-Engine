@@ -43,11 +43,11 @@ _PIVOTS = f"{P}.AllPivots c T {_FG}"
 def _limits(q: str) -> str:
     """The output and averages of the network c converge to the limit of program q."""
     us, zs = _us(q), _zs(q)
-    return f"""(∀ t : ℕ, t ≤ T → ∀ ε : ℝ, 0 < ε →
+    return f"""(∀ (t : ℕ) (hd_step_index : t ≤ T) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw ({P}.K T + 1) n {{Ws | ε ≤ |Programs.NormAdam.outN c {_S}
       - ∫ ξ, {P}.vv {q} {us} {zs} t * c.act ({P}.h2 {q} {us} {zs} t) ∂(Programs.stdPi ({P}.K T))|}}) Filter.atTop (nhds 0)) ∧
-  (∀ {{D : ℕ}} (sel : Fin D → Fin 6 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ),
-    Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+  (∀ {{D : ℕ}} (sel : Fin D → Fin 6 × ℕ) (hd_step_index : ∀ d, (sel d).2 ≤ T) (f : (Fin D → ℝ) → ℝ) (L : ℝ),
+    Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw ({P}.K T + 1) n {{Ws | ε ≤ |(∑ i, f fun d =>
         {P}.netQ c T Ws (sel d).1 (sel d).2 i) / n
       - ∫ ξ, f (fun d => {P}.trainQ {q} (sel d).1 (sel d).2 {us} {zs}) ∂(Programs.stdPi ({P}.K T))|}})
@@ -72,7 +72,7 @@ _EPS0 = f"""{EPS0_FLOOR}
     {{Ws | ∃ t : ℕ, t ≤ T ∧ Ops.meanSquare n (Programs.NormAdam.actN c {_S}) < δ}}) Filter.atTop (nhds 0) ∧
   {_limits(_CLIP)}"""
 
-_HPAR = """∀ (η β₁ β₂ εA εN γ ηG : ℝ) (T : ℕ), 0 < β₂ → β₂ < 1 → 0 < εA →"""
+_HPAR = """∀ (η β₁ β₂ εA εN γ ηG : ℝ) (T : ℕ), 0 < β₂ → ∀ (hf_optimizer_betas : β₂ < 1), 0 < εA →"""
 # The extra hyperparameter conditions of the tanh and sigmoid pivots.
 _PIV_HPAR = "η ≠ 0 → γ ≠ 0 → 0 ≤ β₁ → β₁ < 1 →"
 _TANH_C = f"let c := {P}.tanhCfg η β₁ β₂ εA εN γ ηG"
@@ -127,7 +127,7 @@ NORM_MLP_ADAM_OUTER_CONSISTENT = Claim(
     terms=(),
     lean_identity=f"""
 ∀ (c : Programs.NormAdam.Cfg) (T : ℕ) (e : Programs.GenX.NonSmooth.PExpr 1), Programs.AdamMlp.RegA c.adam →
-  (∃ B, ∀ x, |c.dact x| ≤ B) → 0 < c.εNorm → e.LipWF → (∀ x, e.eval ![x] = c.dact x) →
+  (∃ B, ∀ x, |c.dact x| ≤ B) → 0 < c.εNorm → e.LipWF → ∀ (hd_derivative_expression : ∀ x, e.eval ![x] = c.dact x),
   Programs.AdamMlp.OuterPL ({P}.Fstar c T) ∧ Programs.AdamMlp.OuterPL ({P}.Gstar c T) ∧
     {P}.Consistent c T ({P}.Fstar c T) ({P}.Gstar c T)
 """,
@@ -155,7 +155,7 @@ NORM_MLP_ADAM_PW_LIMIT = Claim(
     terms=(),
     lean_identity=f"""
 ∀ (c : Programs.NormAdam.Cfg) (T : ℕ) (e : Programs.GenX.NonSmooth.PExpr 1), Programs.AdamMlp.RegA c.adam →
-  (∃ B, ∀ x, |c.dact x| ≤ B) → e.LipWF → (∀ x, e.eval ![x] = c.dact x) → 0 < c.εNorm →
+  (∃ B, ∀ x, |c.dact x| ≤ B) → e.LipWF → ∀ (hd_derivative_expression : ∀ x, e.eval ![x] = c.dact x), 0 < c.εNorm →
   {P}.KinkFree c T e ({P}.Fstar c T) ({P}.Gstar c T) →
   {_LIMITS}
 """,
@@ -200,8 +200,8 @@ NORM_MLP_ADAM_PIVOTS = Claim(
 ∀ (c : Programs.NormAdam.Cfg) (T : ℕ), Programs.AdamMlp.Reg c.adam → 0 < c.εNorm → c.η ≠ 0 → c.γ ≠ 0 →
   Function.Injective c.act →
   (∀ x, c.dact x ≠ 0) → (∃ y1 y2, c.dact y1 ≠ c.dact y2) →
-  (∀ t < T, c.dl ({P}.fLim c T {_FG} t) ≠ 0) → 0 ≤ c.β₁ → c.β₁ < 1 →
-  {_PIVOTS}
+  (∀ t < T, c.dl ({P}.fLim c T {_FG} t) ≠ 0) →
+  ∀ (hf_optimizer_betas : 0 ≤ c.β₁) (hf_optimizer_betas : c.β₁ < 1), {_PIVOTS}
 """,
 )
 
@@ -261,13 +261,16 @@ NORM_MLP_ADAM_PW_EPS0_LIMIT = Claim(
     terms=(),
     lean_identity=f"""
 ∀ (c : Programs.NormAdam.Cfg) (T : ℕ) (e : Programs.GenX.NonSmooth.PExpr 1), Programs.AdamMlp.RegA c.adam →
-  (∃ B, ∀ x, |c.dact x| ≤ B) → e.LipWF → (∀ x, e.eval ![x] = c.dact x) → 0 ≤ c.εNorm →
-  {_HALF_LINE}
+  (∃ B, ∀ x, |c.dact x| ≤ B) → e.LipWF → ∀ (hd_derivative_expression : ∀ x, e.eval ![x] = c.dact x),
+  ∀ (hf_norm_epsilon : 0 ≤ c.εNorm), {_HALF_LINE}
   (∃ δ₁ : ℝ, 0 < δ₁ ∧ ∀ δ : ℝ, 0 < δ → δ ≤ δ₁ →
     {P}.KinkFree {_CLIP} T e ({P}.Fstar {_CLIP} T) ({P}.Gstar {_CLIP} T)) →
   {_EPS0}
 """,
 )
+
+# NetLaw consumes the untagged fragments too.
+_EPS0_NORM = EPS0_HYPS.replace("0 ≤ c.εNorm →", "∀ (hf_norm_epsilon : 0 ≤ c.εNorm),")
 
 NORM_MLP_ADAM_EPS0_LIMIT = Claim(
     name="norm_mlp_adam_eps0_limit",
@@ -280,7 +283,7 @@ NORM_MLP_ADAM_EPS0_LIMIT = Claim(
                "as `norm_mlp_adam_pw_eps0_limit`; relu: `norm_mlp_adam_relu_eps0_limit`."),
     terms=(),
     lean_identity=f"""
-∀ (c : Programs.NormAdam.Cfg) (T : ℕ), {EPS0_HYPS}
+∀ (c : Programs.NormAdam.Cfg) (T : ℕ), {_EPS0_NORM}
   {_EPS0}
 """,
 )
@@ -341,10 +344,19 @@ NORM_MLP_ADAM_RELU_NULL_TOP = Claim(
                "and the level sets of h1*, g* null along a Gaussian coordinate (`Proofs/NormAdam/ReluNull.lean`)."),
     terms=(),
     lean_identity=f"""
-∀ (p : {P}.Cfg) (T : ℕ), {P}.RegA p → p.act = Ops.relu → p.dact = Programs.GenX.NonSmooth.heav →
-  {dl_star_n("p", "p")} → (p.η ≠ 0 ∨ p.ηG ≠ 0) → p.γ ≠ 0 → 0 ≤ p.β₁ → p.β₁ < 1 → {P}.NullTop p T
+∀ (p : {P}.Cfg) (T : ℕ), {P}.RegA p →
+  ∀ (hd_relu_activation : p.act = Ops.relu) (hd_relu_derivative : p.dact = Programs.GenX.NonSmooth.heav),
+  {dl_star_n("p", "p")} → (p.η ≠ 0 ∨ p.ηG ≠ 0) → p.γ ≠ 0 →
+  ∀ (hf_optimizer_betas : 0 ≤ p.β₁) (hf_optimizer_betas : p.β₁ < 1), {P}.NullTop p T
 """,
 )
+
+def _relu_norm(hyp: str) -> str:
+    return (hyp.replace("c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav →",
+                        "∀ (hd_relu_activation : c.act = Ops.relu) (hd_relu_derivative : c.dact = Programs.GenX.NonSmooth.heav),")
+            .replace("0 ≤ c.β₁ → c.β₁ < 1 →", "∀ (hf_optimizer_betas : 0 ≤ c.β₁) (hf_optimizer_betas : c.β₁ < 1),")
+            .replace("c.β₂ < 1 →", "∀ (hf_optimizer_betas : c.β₂ < 1),"))
+
 
 NORM_MLP_ADAM_RELU_LIMIT = Claim(
     name="norm_mlp_adam_relu_limit",
@@ -359,7 +371,7 @@ NORM_MLP_ADAM_RELU_LIMIT = Claim(
                "Trained on the single input x0 = (1, 0), batch 1."),
     terms=(),
     lean_identity=f"""
-∀ (c : Programs.NormAdam.Cfg) (T : ℕ), {RELU_HYP_L} 0 < c.εNorm →
+∀ (c : Programs.NormAdam.Cfg) (T : ℕ), {_relu_norm(RELU_HYP_L)} 0 < c.εNorm →
   {_LIMITS}
 """,
 )
@@ -378,7 +390,7 @@ NORM_MLP_ADAM_RELU_EPS0_LIMIT = Claim(
                "active, so ℓ' never 0 is the only discharge proved). Conclusion and route as `norm_mlp_adam_pw_eps0_limit`. " + _RELU_DEVICES + "Trained on the single input x0 = (1, 0), batch 1."),
     terms=(),
     lean_identity=f"""
-∀ (c : Programs.NormAdam.Cfg) (T : ℕ), {RELU_HYP_L0} 0 ≤ c.εNorm →
+∀ (c : Programs.NormAdam.Cfg) (T : ℕ), {_relu_norm(RELU_HYP_L0)} ∀ (hf_norm_epsilon : 0 ≤ c.εNorm),
   {_EPS0}
 """,
 )
@@ -410,7 +422,7 @@ NORM_MLP_ADAM_MOMENTS_EXECUTED = Claim(
     terms=(),
     lean_identity="""
 ∀ (c : Programs.NormAdam.Cfg) {n : ℕ} (S₀ : Programs.NormAdam.Net n),
-  Programs.NormAdam.zeroMoments S₀ → ∀ t : ℕ,
+  ∀ (hd_zero_state : Programs.NormAdam.zeroMoments S₀), ∀ t : ℕ,
     (∀ i j, (Programs.NormAdam.run c S₀ t).mU i j = Programs.AdamMlp.ema c.β₁
       (fun r : Fin t => Programs.NormAdam.gradU c (Programs.NormAdam.run c S₀ r) i j)) ∧
     (∀ i j, (Programs.NormAdam.run c S₀ t).wU i j = Programs.AdamMlp.ema c.β₂ (fun r : Fin t =>
