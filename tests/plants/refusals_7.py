@@ -554,7 +554,7 @@ def _mixed_stream_backward(gradient):
     ctx = SimpleNamespace(size=lambda dim: MHC_BASE[dim.name],
                           numel=lambda dims: math.prod(MHC_BASE[dim.name] for dim in dims), factor=lambda op: 1.0)
     sc = StepContext(ctx, batch=1, seq_len=1, tracked=frozenset())
-    _, backward = mixed_stream(sc, op, Stat(1.0, along=Along(0.5)), Stat(1.0, along=Along(0.0)), 1, 4, 256, 1.0)
+    _, backward, _ = mixed_stream(sc, op, Stat(1.0, along=Along(0.5)), Stat(1.0, along=Along(0.0)), 1, 4, 256, 1.0)
     return backward(Stat(1.0, **{"along": Along(0.0, np.eye(4)), "radial": 1.0, **gradient}))
 
 

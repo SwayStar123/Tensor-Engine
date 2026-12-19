@@ -7,7 +7,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from .. import measurable, provenance, rulelang
+from .. import provenance, rulelang
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, SPREAD_ATTENTION,
                            UNCORRELATED_SUMMED_COORDINATES, VALUE_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE)
 from ..capture import averaged
@@ -65,11 +65,6 @@ class Attend(Primitive):
     builders = ("attend",)
 
     own_stated = score_stated
-
-    def certificates(self, op):
-        summed = tuple(range(len(op.inputs[0].dims), len(op.inputs[1].dims)))     # the values' dims probs lack
-        return {**super().certificates(op), UNCORRELATED_SUMMED_COORDINATES:
-                lambda facts, op: measurable.uncorrelated_over(facts, op.inputs[1], summed)}
 
     def multiplicative_inputs(self, op):
         return ((1, 0),)

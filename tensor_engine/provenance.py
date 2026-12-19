@@ -582,7 +582,6 @@ SWEEP_BUDGET = 16           # sweeps a stream's lineage gets to settle in (the z
 
 def _init_provenance(graph: Graph, zero: frozenset) -> InitProvenance:
     from . import onset                     # cycle: onset reads provenance
-    from .primitives import of              # cycle: the primitives import provenance
     from .roles import blocks
     graph = graph.executed()                # a stream start read after its block is its final stream
     zeros = frozenset(name for name, flag in onset.zero_at_init(graph, zero)[1].items() if flag)
@@ -600,7 +599,7 @@ def _init_provenance(graph: Graph, zero: frozenset) -> InitProvenance:
             out.moving = sorted({k for parity, _, data in changed.values() for k in parity | data})
             out.unsettled = {name: sorted(lin) for name, (_, lin, _) in changed.items() if lin}
             out.writes = {name: without_sources(lineage.merged(out.lineage[t.name] for op in block.ops
-                                                               if of(op).stream_role == "update"
+                                                               if op.stream_role == "update"
                                                                for t in op.inputs[1:]), local[name])
                           for name, block in streams.items()}
             out.reads = _reads(graph, streams, out.deterministic)

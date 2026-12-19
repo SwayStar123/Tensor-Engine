@@ -799,8 +799,8 @@ PLANTED = [
     ("flat_at", "act", "flat_at", _plant(lambda op: ([False] * len(op.inputs), False))),  # relu at -1 is flat
     ("flat_at", "linear", "flat_at", _plant(lambda op: ([True] * len(op.inputs), False))),
     ("flat_at", "depth_read", "flat_at", _plant(lambda op: ([False] * len(op.inputs), True))),  # many sources' query
-    ("normalises", "softmax", "normalises", _plant(None)),
-    ("normalises", "sink_softmax", "normalises", _plant(None)),
+    ("normalises", "softmax", "normalisation", _plant(None)),
+    ("normalises", "sink_softmax", "normalisation", _plant(None)),
     ("contracts_pairs", "contract", "contracts_pairs", _plant(False)),
     ("copy_axes", "expand", "copy_axes", _plant(())),     # omit the broadcast: the default now derives it
     ("unit_l2_over", "norm", "unit_l2_over", _plant(None)),

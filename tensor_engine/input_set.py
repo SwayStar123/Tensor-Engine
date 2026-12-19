@@ -84,12 +84,12 @@ def _factors(graph: Graph) -> tuple[dict[str, Factors], dict[str, Bound]]:
             if op.output.name in unordered or any(t.name not in factors for t in op.inputs):
                 continue
             reads = _reads(op, factors, counts)
-            if of(op).stream_role == "start":
+            if op.stream_role == "start":
                 reads = _union(reads, written.get(op.output.name, frozenset()))
             factors[op.output.name] = reads
         writes: dict[str, Factors] = {}
         for op in graph.ops:
-            if of(op).stream_role == "update":
+            if op.stream_role == "update":
                 start = Graph.stream_of(op.output).name
                 if op.output.name not in factors:
                     unordered.add(start)
@@ -116,7 +116,7 @@ def drifting(graph: Graph) -> set[str]:
         for op in graph.ops:
             if (op.param is not None and op.param.trainable) or any(t.name in out for t in op.inputs):
                 out.add(op.output.name)
-            if of(op).stream_role == "update" and op.output.name in out:
+            if op.stream_role == "update" and op.output.name in out:
                 out.add(Graph.stream_of(op.output).name)
         if len(out) == known:
             return out

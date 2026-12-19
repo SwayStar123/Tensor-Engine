@@ -58,9 +58,9 @@ def _encode(op: Op, defn: term.Defn, query="reads.term", *, tiles=None) -> str:
     return _wire(op, defn, query, tiles, False)[0]
 
 
-def valued(op: Op, defn: term.Defn) -> tuple[str, tuple[term.Label, ...]]:
+def valued(op: Op, defn: term.Defn, query="term") -> tuple[str, tuple[term.Label, ...]]:
     """The term's wire with each node's value data (`Core/TermEvalApi.lean`), and its labels in wire order."""
-    return _wire(op, defn, "term", None, True)
+    return _wire(op, defn, query, None, True)
 
 
 def _value(t, label) -> str:
@@ -325,6 +325,10 @@ def _wire(op, defn, query, tiles, values):
     def index(lab):
         return labels.setdefault(lab, len(labels))
     vals = [str(len(nodes)), *(_value(t, index) for t in nodes)] if values else []
+    if query in ("fold", "fold.history"):
+        # A Bc's executed multiplicity is its own expression, not its label's extent.
+        vals.extend(f"1 {index(t.ix.axis)} {size(t.ix.extent)}"
+                    if isinstance(t, term.Move) and isinstance(t.ix, term.Bc) else "0" for t in nodes)
     return " ".join([query, str(len(labels)), *map(label, labels), str(len(masks)), *masks,
                      str(len(body)), *body, str(ids[id(defn.out)]), str(len(xs)), *xs, y, *vals]), tuple(labels)
 

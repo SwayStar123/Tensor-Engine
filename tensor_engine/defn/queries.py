@@ -217,10 +217,10 @@ def composed_moment(out, op, ins):
     """Lower scale of every statistic, without a base estimate for accumulated or interpolated values."""
     from ..exponents import Mono, mono_min
     from . import contractions, fold, normalise
-    r = normalise.statistic(out)
+    r = normalise.row_statistic(out)
     if not r or r.summed or r.centred:
         return None
-    if isinstance(out, t.Fold) and (pair := fold.write(out)) and pair[1] is not None:
+    if isinstance(out, t.Fold) and (pair := fold.residual_ports(out)) and pair[1] is not None:
         # Under UNCORRELATED_WRITES, min_c ((1-c)^2 X + c^2 B) = XB/(X+B) >= min(X,B)/2.
         state, branch = _sources(out.stream), _sources(pair[0])
         if len(state) != 1 or len(branch) != 1:
@@ -273,14 +273,16 @@ def instruction(definition, op, ctx):
     elif isinstance(y, t.Fold):
         if y.step is y.stream and isinstance(y.stream, t.Input):
             return Identity()
-        if write := fold.write(y):
+        if write := fold.residual_ports(y):
             branch, weight = write
             if weight is not None:
                 return Outside(f"{name}: a normalised stream update is not a sum")
             if op.factor is None:
                 return Outside(f"{name}: a branch factor the engine derives, with no stated width law")
-            if isinstance(y.stream, t.Input) and isinstance(branch, t.Input) and (y.stream.index, branch.index) == (0, 1):
-                return Combine((1.0, ctx.factor(op)))
+            if isinstance(y.stream, t.Input) and isinstance(branch, t.Input):
+                ports = range(len(op.inputs))
+                if {y.stream.index, branch.index} == set(ports) and len(ports) == 2:
+                    return Combine(tuple(1.0 if i == y.stream.index else ctx.factor(op) for i in ports))
     elif plain_sum(y):
         # an input summed k times has coefficient k
         reads = [next(x.index for x in t.walk(a) if isinstance(x, t.Input)) for a in y.args]

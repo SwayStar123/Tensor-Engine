@@ -3,6 +3,13 @@
 The numerator reappears in the derivative: the input VJP subtracts the radial component and, for
 centring, the constant. Treating the two factors as independent would lose the projection.
 """
+import math
+from typing import Annotated
+
+from .. import affine_lineage, measurable, provenance
+from ..checks import Record
+from ..graph import Count, Dim, Graph, Reduction, exact_count
+
 from .memo import fact
 from ..assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, LAYER_NORM_UNCORRELATED
 from ..exponents import ONE
@@ -48,7 +55,7 @@ def applies(op, parts_):
     first = {l: sum(m.width or 1 for m in x.labels[:k]) for k, l in enumerate(x.labels)}
     axes = tuple(a for l in square.over if l in first for a in range(first[l], first[l] + (l.width or 1)))
     return (matches(op.attrs["norm_kind"], parts_) and (gain is not None) == (op.param is not None)
-            and square.groups == reduction.groups
+            and (square.statistic is None or square.statistic == reduction) and square.groups == reduction.groups
             and axes == reduction.executed(sum(l.width or 1 for l in x.labels))
             and all(l in first for l in square.over) and sum((l.terms for l in square.over), ONE) == reduction.size
             and bool(op.attrs.get("clamp")) == clamp
@@ -111,7 +118,7 @@ def projected(out):
 
 
 @fact
-def statistic(out):
+def row_statistic(out):
     """The one statistic to validate, even below a contraction."""
     from .laws import radial
     found = sites(out)
@@ -120,8 +127,8 @@ def statistic(out):
 
 @fact
 def interpolation(out):
-    from .fold import write
-    if isinstance(out, term.Fold) and (pair := write(out)) and pair[1] is not None:
+    from .fold import residual_ports
+    if isinstance(out, term.Fold) and (pair := residual_ports(out)) and pair[1] is not None:
         return projected(out)
 
 
@@ -212,3 +219,115 @@ def tangential(r, use):
     fraction = (total((u - total(u * x) / norm_x * x) ** 2) / norm_u).sqrt()
     fraction = torch.where(norm_x > 0, fraction, 1.0)
     return torch.where(norm_u > 0, fraction, torch.nan), int(total(torch.ones_like(x)).flatten()[0])
+
+
+def statistic(square):
+    """A position label can bundle several executed counts, recorded on the reduction."""
+    if square.statistic is not None:
+        return square.statistic
+    if all(l.dim is not None for l in square.over):
+        return Reduction(tuple(l.dim for l in square.over), groups=square.groups)
+    return None
+
+
+def fixed_entries(over, graph=None, undeclared: int | None = None) -> int | None:
+    """Entries per statistic when every reduced extent is structurally fixed and known; ``undeclared``: the size read
+    for a fixed dimension without a declared extent (None: unknown, the result None)."""
+    if any(e.scale != ONE for e in over.extents if isinstance(e, Count)):
+        return None
+
+    positions = graph.counts.position_extents if graph is not None else None
+    entries = [exact_count(e if isinstance(e, Dim) else e.expr, positions=positions, undeclared=undeclared)
+               for e in over.extents]
+    return None if None in entries else math.prod(entries) // over.groups
+
+
+def copy_statistic_axes(x, over):
+    """Logical feature axes of a feature-only statistic, checked against its executed layout when known."""
+    layout = x.physical_layout
+    if layout is None or any(not isinstance(e, Dim) or x.dims.count(e) != 1 for e in over.extents):
+        return frozenset()
+    axes = over.executed(len(layout))
+    if len(axes) != len(over.extents) or any(
+            axis < 0 or axis >= len(layout) or layout[axis] != dim for axis, dim in zip(axes, over.extents)):
+        return frozenset()
+    return frozenset(x.dims.index(e) for e in over.extents)
+
+
+def _copied_at_executed_depth(op, source, graph, recurrence, axes) -> bool:
+    """Use only guaranteed block reads from the finite prefix and cycle."""
+    from .. import roles
+    from ..primitives import of
+    x = source.name
+
+    def copied(state):
+        zeros, copies = state
+        return not zeros[x] and axes <= copies[x]
+
+    ancestors = Graph.upstream_ops([source])
+    streams = {graph.stream_of(o.output).name for o in ancestors if of(o).stream_role is not None}
+    if not streams:
+        return copied(recurrence.states[0])
+    if len(streams) != 1:
+        return False                     # no aligned block index for two independent executions
+    (name,) = streams
+    block = roles.blocks(graph).get(name)
+    if block is None:
+        return copied(recurrence.states[0])
+    depth = of(block.stream.producer).stream_depth(block.stream.producer)
+    declared = graph.base_depths.get(name)
+    count = max(1, declared or 1)
+    if op in block.ops:
+        # Nonnegative powers never execute fewer blocks than the declared reference count.
+        executed = count if all(power >= 0 for _, power in depth.powers) else 1
+        return any(map(copied, recurrence.states[:executed]))
+    if declared is not None and depth == ONE:
+        return copied(recurrence.at(count - 1))
+    # An unknown final index can use only facts that hold throughout the recurrence.
+    return all(map(copied, recurrence.states))
+
+
+def centred_share_failure(op, d, projection) -> Annotated[tuple[str, str | None] | None, Record]:
+    """Centring removes a leading uniform term and contracts the remainder's upper RMS."""
+    source, kind, square, *_ = projection
+    if kind != "layer":
+        return None
+    x = op.inputs[source.index]
+    rows = measurable.rows(d)
+    with provenance.scoped(rows.init):
+        terms = affine_lineage.terms(x, lambda t: rows.zeros[t.name])
+    for constant in (t for t in terms if t.source is None):
+        rest = terms.keys() - {constant}
+        why = f"{x.name}: centring removes its nonzero constant at init"
+        if not rest:
+            return why, None
+        if ray := affine_lineage.smaller_ray(rest, d.forward, constant.power):
+            return why + " and leaves only a smaller RMS", ray
+    axes = copy_statistic_axes(x, square.statistic) if square.statistic is not None else ()
+    if axes and rows.exact(x):
+        from ..onset import copies_at_init
+        zero = frozenset(p for p, scales in d.scales.items() if scales.sigma is None)
+        # Each depth entry describes the whole tensor, not a feature/position subregion.
+        if _copied_at_executed_depth(op, x, d.graph, copies_at_init(d.graph, zero), axes):
+            return f"{x.name}: every entry in each statistic is an exact copy at an executed read at init", None
+    return None
+
+
+def backward_entries(projection, graph) -> bool:
+    """Room for a tangential gradient: three entries when centred, two otherwise (or a growing statistic). A fixed group
+    of undeclared extent is read as having them, a stated premise (`assumptions.FIXED_NORM_GROUP_ENTRIES`)."""
+    _, kind, square, *_ = projection
+    over = statistic(square)
+    if over is None:
+        return False
+    from . import evidence
+    entries = fixed_entries(over, graph)
+    assumed = entries is None and undeclared_fixed_extent(square, graph)
+    return evidence.proves("room", evidence.powers(over.size), entries or 0, int(kind == "layer"), int(assumed))
+
+
+def undeclared_fixed_extent(square, graph) -> bool:
+    """Whether the statistic is over a fixed group whose only unknown is a dimension without a declared extent."""
+    over = statistic(square)
+    return (over is not None and fixed_entries(over, graph) is None
+            and fixed_entries(over, graph, undeclared=1) is not None)

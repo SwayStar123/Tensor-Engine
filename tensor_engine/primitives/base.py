@@ -76,7 +76,7 @@ from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, SUMMED, Dim
-from ..defn import bounds, contractions, copy, memo, pointwise, term
+from ..defn import alternating, bounds, contractions, copy, fold, memo, pointwise, term
 from ..defn.memo import term_for
 from ..defn.entrywise import read as scalar_program
 from ..defn.surface import Surface, trace as traced_call
@@ -502,7 +502,7 @@ def kept_inputs(op: Op) -> tuple[int, ...]:
     first (each block replaces the stream with its output, `GraphModel._walk`)."""
     from . import of
     primitive = of(op)
-    return () if primitive.stream_role is not None else primitive.value_preserving_inputs(op)
+    return () if op.stream_role is not None else primitive.value_preserving_inputs(op)
 
 
 _FACT_READS: contextvars.ContextVar = contextvars.ContextVar("fact_reads", default=None)
@@ -538,6 +538,11 @@ def first_order(self, op: Op, i: int | None) -> int:
 
 SELECTS_ENTRIES = Flag("selects_entries")     # the rule language's selection of entries (`rulelang.vocabulary`)
 
+def _out(primitive, op):
+    definition = term_for(primitive, op)
+    return None if definition is None else definition.out
+
+
 class Primitive:
     kind: str                               # the `Op.kind` it handles (every primitive declares these four)
     # names of the claims its module holds or its rules name (`CLAIMS_USED`)
@@ -552,6 +557,14 @@ class Primitive:
     sums: Sums | str | None               # stated by every primitive; a str names undeclared sums (they raise)
     # its output is its input plus its parameter (x + b): a zero-initialised one passes x at init (`_passes_at_init`)
     adds_param: bool = False    # Top: no pass-through is derived
+
+    def normalisation(self, op):
+        """Count and score slots of an exponential normalisation at this site."""
+        from ..defn.rows import row
+        if found := alternating.scores(self, op):
+            return found
+        if (d := term_for(self, op)) and (r := row(op, d)):
+            return r.axis.terms, r.inputs
 
     def gradient_order(self, op: Op, i: int | None) -> float | None:
         """The order of the output value's dependence on a change of input ``i`` (None: the op's own parameter, asked
@@ -655,7 +668,8 @@ class Primitive:
         derivation (`solve`): a warning that reads no scale or context (anything that does is a rule's, in its rule
         set). Entries may be typed `ParamIssue`s (`NotDerived`, `NotMaximal`).
         Top: no diagnostic."""
-        return ()
+        from ..defn import premises
+        return premises.issues(term_for(self, op), op, assumptions)
 
     def regime_reads(self, op) -> tuple[RegimeRead, ...]:
         """Every operand read of this variant, declared or the rule set's (for introspection), with a re-selecting
@@ -667,7 +681,8 @@ class Primitive:
         """The inputs whose results (their gradient, and the op's output) rest on ``claim`` (`Claim.unattained`) as an
         upper bound only, where the op uses it in ``graph``. Default: all of them; a primitive whose backward results
         differ in attainment returns fewer."""
-        return frozenset(range(max(1, len(op.inputs))))
+        from ..defn import contract_premises
+        return contract_premises.unattained_inputs(self, _out(self, op), op, claim, graph)
 
     def derived_extents(self, op, size) -> dict[str, int]:
         """The extents of the output's dims that the op's execution contract fixes from its inputs' (``size``: a dim's
@@ -727,8 +742,11 @@ class Primitive:
         """The readings of `stated` a fact of `measurable` discharges at this use: reading -> query(facts, op).
         Top: none: nothing is discharged; a kind whose claims rest on the scatter's injectivity and whose term selects
         discharges it (`measurable.selects_once`)."""
-        selects = self._rests_on(INJECTIVE_SELECTION) and self._selects(op)
-        return {INJECTIVE_SELECTION: measurable.selects_once} if selects else {}
+        from ..defn import contract_premises
+        found = contract_premises.certificates(_out(self, op), self)
+        if self._rests_on(INJECTIVE_SELECTION) and self._selects(op):
+            found[INJECTIVE_SELECTION] = measurable.selects_once
+        return found
 
     def state_projection(self, op: Op, i: int) -> tuple[tuple[int, ...], Stated] | None:
         """Where its output is the direction of the state of the history stream at input ``i`` (a re-weighting of its
@@ -736,7 +754,8 @@ class Primitive:
         inputs whose sources that projection removes, read at the stream's writes' depth sum (`solve.state_reads`),
         and what this rests on. None: its output is not the state's direction.
         Top: no projection removes no source from `solve.state_reads`."""
-        return None
+        premise = self.rule_set.state_direction
+        return None if premise is None else fold.state_projection(op, term_for(self, op), i, premise)
 
     def base_counts(self, op: Op, graph) -> tuple:
         """The counts its rules pass to claims (`crossover.BaseCount`), with their values at the trace's base build
@@ -829,31 +848,40 @@ class Primitive:
         This is the primitive-level hook for constants that are part of an executed op rather than parameters or
         forward multipliers.  The executor applies the returned scale to the attribute's base numeric value.
         """
-        return {}
+        projection = alternating.read(self, op)
+        return alternating.numeric_scales(op, graph, projection) if projection else {}
 
     def input_composition_depth(self, op: Op, input_index: int) -> Mono | None:
         """The repetition depth over which an input's executed effect composes, when declared by this primitive."""
-        return None
+        write = fold.update(self, op)
+        return write.depth if write and input_index in write.deferred else None
 
     def param_stated(self, op: Op) -> tuple[Stated, ...]:
         """Assumptions used by parameters in the repeated block containing this op."""
-        return ()
+        from ..assumptions import NORMALIZED_STREAM_TRANSPORT
+        return (NORMALIZED_STREAM_TRANSPORT,) if self.param_is_multiplier(op) else ()
 
     def upstream_stated(self, op: Op, d, optimizer) -> tuple[Stated | Decided | NotDerived, ...]:
         """Premises this op's rules rest on in the derivation ``d`` under ``optimizer``, carried by the trainable
         parameters upstream of it (`param_stated`), obligations it decided there (`Derivation.decided`) and the
         coefficients its solved scales refuse (`Derivation.issues`)."""
-        return ()
+        from ..defn import premises
+        return premises.upstream_stated(_out(self, op), self, op, d, optimizer)
 
     def premise_reach(self, op: Op, graph) -> tuple[Tensor, ...]:
         """The tensors whose upstream trainable parameters carry `upstream_stated`'s premises: the op's inputs, unless
         a change also reaches it another way (a repeated block's feedback)."""
+        from ..roles import blocks
+        write = fold.update(self, op)
+        if write and write.mode == "replace":
+            return (blocks(graph)[graph.stream_of(op.output).name].output,)
         return op.inputs
 
     def post_solve_premises(self, op: Op, d: Derivation,
                             readers: Mapping[Tensor, list[Op]]) -> tuple[Stated | Decided | NotDerived, ...]:
         """Premises and decisions at the solved scales; a failure paired with a refusal replaces that use's premise."""
-        return ()
+        from ..defn import premises
+        return premises.post_solve_premises(_out(self, op), self, op, d, readers)
 
     def contraction_certificate(self, op: Op):
         """A certificate bounding this op's output in a named execution dtype.
@@ -870,11 +898,16 @@ class Primitive:
 
     def capture_write_scale(self, op: Op, scales: dict[str, Mono]) -> Mono:
         """Scale of this stream op's contribution to its stream fixed point."""
-        return scales[op.output.name]
+        write = fold.update(self, op)
+        return write.scale(op, scales) if write else scales[op.output.name]
 
     def capture_write_law(self, op: Op, laws: list, scales: dict) -> Law:
         """Law of the quantity this stream op writes, before it is combined with the carried stream."""
-        return self.capture_law(op, laws, scales)
+        from ..capture import join
+        write = fold.update(self, op)
+        if not write:
+            return self.capture_law(op, laws, scales)
+        return join(*(laws[i] for i in write.subjects))
 
     def capture_inputs(self, op: Op, laws: list, scales: dict) -> tuple[int, ...]:
         """Operands whose established laws are used to establish this op's capture law."""
@@ -882,11 +915,14 @@ class Primitive:
 
     def capture_write_inputs(self, op: Op, laws: list, scales: dict) -> tuple[int, ...]:
         """Operands whose established laws are used to establish this stream write's law."""
-        return self.capture_inputs(op, laws, scales)
+        write = fold.update(self, op)
+        return write.subjects if write else self.capture_inputs(op, laws, scales)
 
     def capture_stated(self, op: Op, laws: list, scales: dict) -> tuple[Stated, ...]:
         """Premises used by this op's capture-law result, apart from those carried by its inputs."""
-        return ()
+        from ..defn import premises
+        found = alternating.premises(self, op) + premises.capture_stated(_out(self, op), self, op, laws, scales)
+        return tuple(dict.fromkeys(found))
 
     def unit_l2_over(self, op: Op) -> tuple[tuple, tuple[Stated, ...]] | None:
         """The extents over which the output has unit L2 norm on every input and what that rests on (none: exactly),
@@ -929,12 +965,6 @@ class Primitive:
         cuts the input's gradient.
         Top: no exact coordinate map; its readers derive none."""
         return None
-
-    def normalises(self, op):
-        """Count and score input slots of an exponential row (including internal weights)."""
-        from ..defn.rows import row
-        if (d := term_for(self, op)) and (r := row(op, d)):
-            return r.axis.terms, r.inputs
 
     def logits(self, op: Op) -> Tensor | None:
         """The tensor whose scale sets the output's departure from uniform where an average reads it as weights (a
@@ -1014,7 +1044,14 @@ class Primitive:
     # "start": begins a residual stream; its output stands for the stream at a typical layer (`Graph.stream`).
     # "update": adds a block's branch into the stream that is its input 0, once per block (`Graph.residual`).
     # The solver gives every stream op's output the stream's single accumulated change.
-    stream_role: str | None = None      # Top: not a stream op; the solver reads its own rules, no shared change
+    stream_hint: str
+
+    @property
+    def stream_role(self) -> str | None:
+        """For tracing and claim enumeration before binding. Graph._op checks this against the Fold.
+        Top: absent only on a non-stream term; no shared change."""
+        return self.stream_hint if hasattr(self, "stream_hint") else None
+
     # for a stream start: its stream keeps every block's write as an entry that every later block reads (a depth
     # stack), not one tensor each block adds into: a read of it at block l sees l entries (`solve.earliest_layer`).
     # Every stream start declares it
@@ -1133,12 +1170,14 @@ class Primitive:
         """For a stream-updating op: the inputs whose (block-local) parameters act only on what earlier blocks wrote
         into the stream, so the solver maximises them after this op's write (`solve._objective_order`), as the
         unrolled network orders them. E.g. a multi-stream residual's mixing and write vector."""
-        return ()
+        write = fold.update(self, op)
+        return write.deferred if write else ()
 
     def parameter_scaled_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs whose contribution is multiplied by this op's parameter in the solver's imposed-scale sense
         (`solve`); default: none."""
-        return ()
+        write = fold.update(self, op)
+        return write.scaled if write else ()
 
     def parameter_multiplied_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs multiplied elementwise by this op's own trainable parameter (a gate of the groups feeding them,
@@ -1189,11 +1228,15 @@ class Primitive:
 
     def stream_depth(self, op: Op):
         """For a stream-starting op (``stream_role`` "start"): how its number of blocks grows (a `Mono`)."""
+        if op.stream_role == "start":
+            return term_for(self, op).out.count
         raise NotImplementedError(f"{self.kind} does not start a stream")
 
     def depth_share(self, op: Op, derivation) -> DepthShare:
         """For a stream update (``stream_role`` "update"): its L blocks' writes summed over depth as its rules sum them,
         from ``derivation``'s scales."""
+        if write := fold.update(self, op):
+            return fold.depth_share(self, op, derivation, write)
         raise NotImplementedError(f"{self.kind} defines no depth sum of its blocks' writes")
 
     def depth_rules(self, op: Op, derivation, dxs: list, one_block: bool = False) -> tuple[list, list]:
@@ -1293,7 +1336,7 @@ class Primitive:
     def premise_scale_inputs(self, op: Op, zero) -> tuple[Tensor, ...]:
         """Additional inputs whose attained scales a post-solve premise check may read.
         Top: no extra attainment is requested."""
-        return ()
+        return fold.premise_scale_inputs(op, fold.update(self, op), zero)
 
     def jet(self, op: Op, xs: list):
         """For a `scalar_function` op, its output's `jets.Jet` from its inputs' (exact series in one tensor at 0, the
@@ -1433,7 +1476,7 @@ class Primitive:
         """Whether the op's parameter acts as a multiplier rather than an init scale (`derive`'s
         ``init_independent_of`` then leaves it free).
         Top: an init scale is pinned where the user asks, which can only over-constrain the solve."""
-        return False
+        return bool(self.parameter_scaled_inputs(op))
 
     def contracts_pairs(self, op: Op) -> bool:
         """A contraction forming all pairs of positions (its backward sums over the pairs read)."""
@@ -1633,18 +1676,22 @@ class Primitive:
         """Axes whose executed sum is one constant across all remaining coordinates and inputs (at fixed shape).
         A slice-dependent sum does not transport copies, even if it is independent of the input.
         Top: no uniform sum known."""
-        return frozenset()
+        projection = alternating.read(self, op)
+        return frozenset({projection.row}) if projection and projection.fixed else frozenset()
 
     def mixing_bound(self, op: Op, source: str, composition_depth: Mono | None = None) -> MixingBound | None:
         """When ``source`` is the summed axis of a stream mixing: how the executed matrix acts (`MixingBound`); None:
         not a stream mixing.
         Top: its readers (mix, hyper-residual) refuse."""
-        return None
+        projection = alternating.read(self, op)
+        return alternating.mixing_bound(projection, source, composition_depth) if projection else None
 
     def noncancelling(self, op: Op) -> bool:
         """Whether an axis-sum of the output has the entries' two-sided scale: entries one-signed and nonvanishing (a
         positive activation, a Sinkhorn matrix).
         Top: not taken."""
+        if alternating.read(self, op):
+            return True
         defn = term_for(self, op)
         return defn is not None and bounds.noncancelling(op, defn.out)
 
@@ -1657,7 +1704,7 @@ class Primitive:
 
     def equivariant_at(self, op: Op, axis: str) -> bool:
         """`equivariant` along the dims named ``axis`` (a variant of the kind, or a fixed table, may not be)."""
-        return self.equivariant and copy.alike(op, term_for(self, op), axis)
+        return alternating.read(self, op) is not None or self.equivariant and copy.alike(op, term_for(self, op), axis)
 
     def permutes(self, op: Op, axis: str) -> bool:
         """Whether the op commutes with one permutation of the slices of every dim named ``axis``, its inputs', output's
@@ -1669,6 +1716,9 @@ class Primitive:
         """The output axes (positions) along which its slices are identical, given ``copies`` per input (its axes along
         which its slices are) and whether the parameter is ``shared`` (identical along every axis at init: zero or
         constant, `copies.shared`)."""
+        # Independent row and column swaps preserve each copied slice; uniformity also forgets leading indices.
+        if len(copies) == 1 and copies[0] and (projection := alternating.read(self, op, copies[0])):
+            return frozenset(range(len(op.output.dims))) if projection.uniform else frozenset(copies[0])
         return copy.flow(op, term_for(self, op), copies, shared)
 
     def invariance(self, op: Op, out: frozenset, copies: list[frozenset[int]]) -> list[frozenset]:
@@ -1722,6 +1772,8 @@ class Primitive:
         from .. import rules
         from ..defn.structure import centered
         grads = rules.backward(op, xs, g, p, factor, a)
+        if projection := alternating.read(self, op):
+            return alternating.copy_backward(projection, op, xs, grads, g, p, factor, a, numeric_scales, sym)
         return grads, centered(op, term_for(self, op), xs, grads, g, p, factor, a, sym)
 
     def centred_mean(self, op: Op) -> str | None:
@@ -1890,7 +1942,8 @@ class Primitive:
         """How a contraction over a growing dim acts on changes in training (`provenance.change_coherence`), or None
         for an op that sums over no growing dim.
         Top: the op is left off a report; nothing is derived from it."""
-        return None
+        from ..defn import contract_premises
+        return contract_premises.change_coherence(_out(self, op), op, trained, assumptions, zero)
 
     # ----- execution (`torch_model.GraphModel`) ------------------------------------------------------------------
     def eps_statistic(self, op: Op, xs: list, w, ctx) -> tuple | None:
@@ -1900,8 +1953,8 @@ class Primitive:
         0.0), None where `eps_moment` is. On a user's module ``w`` and ``ctx`` are None; a statistic that needs ``w``
         then raises `errors.UnsupportedMeasurementError`.
         Top: `validate` raises where `eps_moment` declares an epsilon and this answers None."""
-        from ..defn.normalise import measure, statistic
-        if (d := term_for(self, op)) and (r := statistic(d.out)):
+        from ..defn.normalise import measure, row_statistic
+        if (d := term_for(self, op)) and (r := row_statistic(d.out)):
             return measure(r, op, xs, w, ctx)
 
     def tangential_fraction(self, op: Op, use) -> tuple | None:
@@ -1998,11 +2051,12 @@ class Primitive:
                                             "(`defn.linear_step`)")
         return rule
 
-    def first_step_reads_along(self, op: Op, xs: list) -> frozenset:
+    def first_step_reads_along(self, op: Op, xs: list, rule) -> frozenset:
         """The (input, dim name) pairs along which its `first_step` on inputs ``xs`` reads the input's entries'
         correlation (`step_constants.Stat.along`): a provenance record of correlated entries there does not refuse.
         Top: a correlated-entries record refuses."""
-        return frozenset()
+        from ..defn import contract_premises
+        return contract_premises.first_step_reads_along(_out(self, op), xs, rule)
 
     # ----- Lipschitz certificates (`lipschitz.certify`) -----------------------------------------------------------
     def lipschitz(self, op: Op, xs: list, weight, ctx):
@@ -2186,16 +2240,17 @@ def trains(op: Op, inputs) -> bool:
 
 
 def count_rate_stated(op: Op) -> tuple[Stated, ...]:
-    """`KEY_COUNT_SCORE_RATE` where ``op`` normalises exp-logits (`Primitive.normalises`) over a count growing along a
+    """`KEY_COUNT_SCORE_RATE` where ``op`` normalises exp-logits (`Primitive.normalisation`) over a count growing along a
     scaling axis and its logits change in training (`trains`)."""
     from . import of
-    normalises = of(op).normalises(op)
+    normalises = of(op).normalisation(op)
     if normalises is None:
         from ..defn.rows import candidate
         d = term_for(of(op), op)
         return (KEY_COUNT_SCORE_RATE,) if d and candidate(d.out) else ()
     count, logits = normalises
-    return (KEY_COUNT_SCORE_RATE,) if count.powers and trains(op, logits) else ()
+    read = range(len(op.inputs)) if logits is None else logits
+    return (KEY_COUNT_SCORE_RATE,) if count.powers and trains(op, read) else ()
 
 
 def undeclared(kind: str, sums: str):
@@ -2879,11 +2934,10 @@ def fresh_use(op: Op) -> bool:
     or a tied one's use upstream of its others; a depth-tied one never (its later layers read it), nor one reading a
     stream (`Primitive.stream_role`): its value is the last layer's, which a use in the block may compute (the
     back-edge no producer records)."""
-    from . import of
     p = op.param
     if not p.tied:
         return True
-    return not p.depth_tied and not any(o.param is not None and o.param.name == p.name or of(o).stream_role is not None
+    return not p.depth_tied and not any(o.param is not None and o.param.name == p.name or o.stream_role is not None
                                         for x in op.inputs for o in _upstream_ops(x))
 
 
@@ -3139,7 +3193,7 @@ def _draws(op: Op) -> frozenset:
         own.add(("param", p.name))
     if primitive.noise_channel(op) is not None:
         own.add(("noise", op.output.name))
-    if primitive.stream_role is not None:
+    if op.stream_role is not None:
         own.add(STREAMED)
     return frozenset(own)
 
