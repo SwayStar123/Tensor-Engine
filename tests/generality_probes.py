@@ -20,7 +20,7 @@ class Probe:
     layout: str = "single"  # surrounding projections
     transpose: bool = False  # shipped linear stores (out, in)
     zero_init: bool = False  # independent expectation for a learned operand
-    unit_mass: bool = False   # probability vector over the last axis
+    mass_axes: tuple[int, ...] = ()  # axes of a probability simplex
     shipped: Callable | None = None  # independent graph decomposition where available
 
 
@@ -165,11 +165,11 @@ def temperature(x):
 # These three get BOTH the variant oracle and a shipped-graph check.
 NOVEL = {
     "softmax_bias": Probe(lambda x: t.softmax(co("add", x, t.Param(x.labels[-1:])), x.labels[-1]),
-                          lambda x, b: (x + b).softmax(-1), unit_mass=True, zero_init=True,
+                          lambda x, b: (x + b).softmax(-1), mass_axes=(-1,), zero_init=True,
                           shipped=lambda g, x: softmax(g, g.bias(x, "probe_0", zero_init=True))),
     "rms_two_axes": Probe(norm, lambda x: torch.nn.functional.rms_norm(x, x.shape[-2:], eps=1e-6), "split", shipped=rms),
-    "softmax_temp": Probe(lambda x: t.softmax(co("div", x, c(2)), x.labels[-1]), temperature, unit_mass=True),
-    "softmax_temp_hand": Probe(temp_hand, temperature, unit_mass=True),
+    "softmax_temp": Probe(lambda x: t.softmax(co("div", x, c(2)), x.labels[-1]), temperature, mass_axes=(-1,)),
+    "softmax_temp_hand": Probe(temp_hand, temperature, mass_axes=(-1,)),
     "powermean4": Probe(powermean4, lambda x: x / (x.pow(4).mean(-1, True) + 1e-6).pow(.25)),
     "glu_tanh": Probe(lambda a, b: co("mul", a, co("tanh", b)), lambda a, b: a * b.tanh(), "branches"),
     "swish_hand": Probe(lambda x: co("mul", x, co("sigmoid", x)), torch.nn.functional.silu, shipped=act("silu")),
@@ -180,10 +180,10 @@ NOVEL = {
     "cumsum_mixer": Probe(cumsum, lambda x: x.cumsum(1)),
     "sigmoid_attention": Probe(attention, lambda q, k, v: ((q @ k.mT) / 4).sigmoid() @ v, "attention"),
     "learned_temperature": Probe(lambda x: t.softmax(co("mul", x, t.Param(())), x.labels[-1]),
-                                 lambda x, a: (x * a).softmax(-1), unit_mass=True,
+                                 lambda x, a: (x * a).softmax(-1), mass_axes=(-1,),
                                  shipped=lambda g, x: softmax(g, g.gain(x, "probe_0", ()))),
     "softmax_two_axes": Probe(lambda x: probabilities(x, axes=x.labels[1:]),
-                              lambda x: x.flatten(1).softmax(-1).view_as(x), unit_mass=True),
+                              lambda x: x.flatten(1).softmax(-1).view_as(x), mass_axes=(-2, -1)),
     "gated_residual": Probe(lambda a, b: co("add", a, co("mul", co("sigmoid", a), b)),
                             lambda a, b: a + a.sigmoid() * b, "branches"),
     "rms_pool": Probe(lambda x: co("sqrt", red("mean", (t.P,), co("sq", x))),
@@ -197,7 +197,7 @@ NOVEL = {
     "parallel_act": Probe(lambda a, b: co("add", co("gelu", a), co("tanh", b)),
                           lambda a, b: torch.nn.functional.gelu(a) + b.tanh(), "branches"),
     "softmax_capped": Probe(lambda x: t.softmax(co("tanh", x), x.labels[-1]),
-                            lambda x: x.tanh().softmax(-1), unit_mass=True,
+                            lambda x: x.tanh().softmax(-1), mass_axes=(-1,),
                             shipped=lambda g, x: softmax(g, g.act(x, "tanh", "probe_0"))),
     "mean_abs_norm": Probe(lambda x: co("div", x, co("add", red("mean", x.labels[2:], co("abs", x)), c(1e-6))),
                            lambda x: x / (x.abs().mean(-1, True) + 1e-6)),

@@ -1,63 +1,71 @@
 [phase_gate:* phase_gate:W_in phase_gate:W_out smooth_clip:* smooth_clip:W_in smooth_clip:W_out softmax_capped:* softmax_capped:W_in softmax_capped:W_out]
-Gaussian activation input
-activation change in range
+Gaussian activation input 3a130c984d6820f4b4c7
+activation change in range 68e01f58b30bbb35b196
 [abs_twice:* abs_twice:W_in abs_twice:W_out phase_gate:* phase_gate:W_in phase_gate:W_out smooth_clip:* smooth_clip:W_in smooth_clip:W_out softmax_capped:* softmax_capped:W_in softmax_capped:W_out]
-activation gradient independence
+activation gradient independence 3acd2b400499a431529c
 [abs_twice:* abs_twice:W_in abs_twice:W_out learned_temperature:* learned_temperature:W_in learned_temperature:W_out learned_temperature:probe_0 phase_gate:* phase_gate:W_in phase_gate:W_out smooth_clip:* smooth_clip:W_in smooth_clip:W_out softmax_bias:* softmax_bias:W_in softmax_bias:W_out softmax_bias:probe_0 softmax_capped:* softmax_capped:W_in softmax_capped:W_out]
-attained accumulated update
-attained grown action on a new vector
-attained step magnitude
-change terms not anticorrelated
-conditionally Gaussian update coherence
-declared P_eff
-dense gradient support
-dense gradient support beyond the sample
-product scale coefficient
-propagation split's draw law
-summed backward noncancellation
-tested-use noncancellation
-unbuilt change independence
+attained accumulated update 2cbc69fdd854367a9573
+attained grown action on a new vector 6cea61f29c2da3a19d0a
+attained step magnitude 2ba855f1a2f8688f7f3e
+change terms not anticorrelated 6e8c4ea3c73d62aeaba0
+conditionally Gaussian update coherence d69334425b9275520411
+declared P_eff cdbecfe84161a4a8dd46
+dense gradient support 3be3292f7ab552e275d2
+dense gradient support beyond the sample 268ed1fa3161230f0cdd
+product scale coefficient 31d7d802d2c532ffcd9b
+propagation split's draw law 168e4fe50c544aac9c3b
+summed backward noncancellation a71caac4e742d15511e9
+tested-use noncancellation ab430158e6b316b065b5
+unbuilt change independence 8f2faa26cefa83b303e6
 [learned_temperature:* learned_temperature:probe_0]
-attained change not cancelled
-broadcast gradient mean at probe_0
-eps below the trained gradient
-eps-damped onset
-one-sided gradient coefficients
-use-sum noncancellation
-use-sum noncancellation beyond the sample
+attained change not cancelled 3dabd84af94813b9da7c
+broadcast gradient mean at probe_0 dde959dd3ec6c7a3ea5e
+eps below the trained gradient 7ee3084665c51db8a90f
+eps-damped onset a7cd079df7b778f193be
+one-sided gradient coefficients f09b39d1519aee36510f
+use-sum noncancellation a6e553c6a8fd56054d19
+use-sum noncancellation beyond the sample c6e16f13f1ee117faf4c
 [softmax_bias:* softmax_bias:W_in softmax_bias:W_out softmax_bias:probe_0]
-attained training-scale gradient sum
-orthogonal addends
-random forward independence
-vanishing Z-dot
+attained training-scale gradient sum e2e0a9ef670655f6a28c
+orthogonal addends 598a8a776531ce920e43
+random forward independence 914ea32afd8cffd20218
+vanishing Z-dot 379045afe8d1e913a49a
 [learned_temperature:*]
-attainment step undetermined
+attainment step undetermined 20ad0e4b794ac65cd5a1
+readout coherence, generic constants 5d289cbbc982fa1eb69a
 [abs_twice:* learned_temperature:* phase_gate:* smooth_clip:* softmax_bias:* softmax_capped:*]
-canonical built part
-conditional projection moments
-non-lazy tensor at W_out
-non-lazy tensor at probe
-readout coherence, generic constants
+canonical built part 64438170e4739925296f
+conditional projection moments 18d6b1a03ae2f903027d
+non-lazy tensor at W_out 36acca7ebdf41ad9564a
+non-lazy tensor at probe d56c52a9ac7038bbe5cd
 [abs_twice:W_in abs_twice:W_out learned_temperature:W_in learned_temperature:W_out learned_temperature:probe_0 phase_gate:W_in phase_gate:W_out smooth_clip:W_in smooth_clip:W_out softmax_bias:W_in softmax_bias:W_out softmax_bias:probe_0 softmax_capped:W_in softmax_capped:W_out]
-decay equilibrium
-decay step stationarity
+decay equilibrium 4e08933b742e6110aee8
+decay step stationarity 39414d334215f4a77d7d
 [learned_temperature:* softmax_bias:* softmax_capped:*]
-independent data coordinates
+independent data coordinates 7ffcefb377b5c2acf436
 [abs_twice:* abs_twice:W_in abs_twice:W_out]
-init kinks at bounded density
+init kinks at bounded density 55794fc9a29afb380193
 [learned_temperature:* learned_temperature:W_in learned_temperature:W_out learned_temperature:probe_0 softmax_bias:* softmax_bias:W_in softmax_bias:W_out softmax_bias:probe_0 softmax_capped:* softmax_capped:W_in softmax_capped:W_out]
-key-count score rate
-spread feature softmax
-spread feature softmax derivative
+key-count score rate b57633ee6ebb23119006
+spread feature softmax 9781c77c90bb29ac71e2
+spread feature softmax derivative 7b0f47d5c94ff15e32e9
 [learned_temperature:* learned_temperature:W_in learned_temperature:W_out learned_temperature:probe_0]
-multiplier scale bounds
-product change moments
-uncorrelated copy gradients
+multiplier scale bounds 89781778cefeacb0569d
+product change moments 17535263d7fd3c04a20d
+uncorrelated copy gradients 6d38d1a4bc2b05177658
 [abs_twice:* phase_gate:* smooth_clip:*]
-non-lazy tensor at probe_0
+non-lazy tensor at probe_0 e479005871742f991613
 [phase_gate:* smooth_clip:* softmax_capped:*]
-nondegenerate read at W_in (input 0, input) at probe_0
+nondegenerate read at W_in (input 0, input) at probe_0 6090eb65c6b1b090ee0f
 [learned_temperature:* phase_gate:* smooth_clip:* softmax_bias:* softmax_capped:*]
-nondegenerate read at probe_0 (input 0, input) at probe
+nondegenerate read at probe_0 (input 0, input) at probe 81a1e00511f823db4663
+[abs_twice:*]
+readout coherence, generic constants 4798f5db3fa9e510070a
+[smooth_clip:*]
+readout coherence, generic constants 63ff20e6c11dcab737ea
+[phase_gate:*]
+readout coherence, generic constants 84a4a4d3ef2657af4049
+[softmax_bias:* softmax_capped:*]
+readout coherence, generic constants aef84bcbbc368070dde3
 [smooth_clip:* smooth_clip:W_in smooth_clip:W_out]
-symmetric activation input
+symmetric activation input 1f9c5f38b43b7e3d0480

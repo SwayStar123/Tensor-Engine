@@ -2,6 +2,7 @@
 import ast
 import subprocess
 from dataclasses import replace
+from hashlib import sha256
 from pathlib import Path
 from typing import NamedTuple
 
@@ -155,7 +156,9 @@ def check_balance(rows, graph, output, probe):
             # Aligned updates sum coherently. Hidden init sums diffusely, a fixed
             # readout starts at its step scale, and each weight VJP reads its input.
             fan = volume(p.in_dims)
-            signal = -volume(output.dims[-1:]) if probe.unit_mass and any(x is output for x in op.inputs) else Mono()
+            # Sequence length is fixed here; only normalized feature axes grow.
+            axes = [output.dims[i] for i in probe.mass_axes if -len(output.dims) <= i < 0]
+            signal = -volume(axes) if any(x is output for x in op.inputs) else Mono()
             assert row.mu + fan + signal == Mono()
             assert row.sigma == (row.mu if size == Mono() else row.mu + fan / 2)
             assert row.eps == row.grad and row.grad + size == signal
@@ -168,7 +171,7 @@ def check_balance(rows, graph, output, probe):
 
 
 def required_premises(text):
-    """Previously stated names by probe and site (* = derivation), independent of both live graphs."""
+    """Previously stated premises by probe and site (* = derivation), independent of both live graphs."""
     required = set()
     for line in text.splitlines():
         if line.startswith("["):
@@ -179,7 +182,9 @@ def required_premises(text):
 
 
 def check_premises(name, answer):
-    actual = {(f"{name}:{site or '*'}", s.name) for site, statements in answer.premises.items() for s in statements}
+    # Stated's record includes its mathematical statement, evidence and application sites.
+    actual = {(f"{name}:{site or '*'}", f"{s.name} {sha256(repr(s).encode()).hexdigest()[:20]}")
+              for site, statements in answer.premises.items() for s in statements}
     needed = {pair for pair in required_premises(PREMISES.read_text()) if pair[0].startswith(name + ":")}
     assert needed and not needed - actual, needed - actual
 
@@ -206,8 +211,8 @@ def run(name, probe, respelling):
             check_balance(expected.rows, ref, shipped, probe)
     if not respelling:
         target = probe.reference(*args)
-        if probe.unit_mass:
-            mass = target.sum(-1)
+        if probe.mass_axes:
+            mass = target.sum(probe.mass_axes)
             torch.testing.assert_close(mass, torch.ones_like(mass))
         compare(target)
     start = len(g.ops)
@@ -250,9 +255,12 @@ def test_generality(request):
         counts.append(f"{derived}/{len(family)}")
     summary = f"generality: respellings {counts[0]}, novel {counts[1]}"
     request.node.user_properties.append(("generality", summary))
+    try:
+        check_refusals([f"{k} {v}" for k, v in failures.items()], KNOWN.read_text().splitlines())
+    except AssertionError as mismatch:
+        errors.append(mismatch)
     if errors:
         raise ExceptionGroup(summary, errors)
-    check_refusals([f"{k} {v}" for k, v in failures.items()], KNOWN.read_text().splitlines())
 
 
 def check_refusals(found, allowed):
@@ -263,13 +271,21 @@ def check_refusals(found, allowed):
 def inventory(source):
     """Keep term recipes and helpers, ignoring whitespace. Never execute historical source."""
     entries, names = {}, set()
-    for node in ast.parse(source).body:
+    module = ast.parse(source)
+    registries = {"RESPELLINGS", "NOVEL"}
+    imports = {a.asname or a.name.split(".")[0] for a in ast.walk(module) if isinstance(a, ast.alias)}
+    # The library only declares probes. Not even a new helper may read or mutate a registry.
+    assert not any(isinstance(n, ast.Name) and n.id in registries and isinstance(n.ctx, ast.Load)
+                   for n in ast.walk(module))
+    for node in module.body:
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
             continue
         if isinstance(node, (ast.Import, ast.ImportFrom, ast.ClassDef)):
             entries.setdefault("preamble", []).append(ast.dump(node))
         elif isinstance(node, ast.FunctionDef):
-            assert node.name not in entries
+            assert node.name not in entries and node.name not in imports | registries | {"Probe"}
+            assert not node.decorator_list
+            assert all(isinstance(d, ast.Constant) for d in node.args.defaults + node.args.kw_defaults)
             entries[node.name] = ast.dump(node)
         else:
             # Registries are single literal declarations, never populated or patched imperatively.
@@ -340,7 +356,7 @@ def test_generality_plants():
             match_shipped(fault, clean)
     for site in (None, "W_in"):
         required = clean.premises[site]
-        one = next(iter(required))
+        one = min(required, key=repr)
         for changed in (set(), {replace(one, statement="unrelated")}):
             premises = {**clean.premises, site: (required - {one}) | changed}
             with pytest.raises(AssertionError):
@@ -348,11 +364,13 @@ def test_generality_plants():
 
     # Neither a premise shared by both graphs nor one unique to an expansion may silently disappear.
     check_premises("phase_gate", clean)
-    one = next(iter(clean.premises["W_in"]))
-    dropped = clean._replace(premises={**clean.premises, "W_in": clean.premises["W_in"] - {one}})
-    match_shipped(dropped, dropped)
-    with pytest.raises(AssertionError):
-        check_premises("phase_gate", dropped)
+    one = min(clean.premises["W_in"], key=repr)
+    for changed in (set(), {replace(one, statement="unrelated", at=())}):
+        partial = (clean.premises["W_in"] - {one}) | changed
+        dropped = clean._replace(premises={**clean.premises, "W_in": partial})
+        match_shipped(dropped, dropped)
+        with pytest.raises(AssertionError):
+            check_premises("phase_gate", dropped)
     extra = RESPELLINGS["abs_twice"]
     g, inputs, finish = surround(extra.layout)
     answer = coefficients(derive_for(finish(g.define(example(extra, inputs)[0], inputs, "probe")), ADAM))
@@ -376,6 +394,8 @@ def test_ratchet_plants():
     live = {("NOVEL", "a"), ("NOVEL", "b")}
     ratchet(old, old, ["a"], [], live)
     for change in (old + '\nRESPELLINGS["rms_div"] = RESPELLINGS["abs_twice"]',
+                   old + '\ndef swap(x=RESPELLINGS.update(rms_eps_first=RESPELLINGS["rms_user"])): pass',
+                   old + '\ndef swap(x=f()): pass', old + '\n@f\ndef swap(): pass',
                    old + '\nalias = NOVEL\nalias["a"] = alias["b"]',
                    old.replace("x + x", "x"), old.replace("g, s", "f, r"), old.replace("g, s", "g, r"),
                    old.replace("True", "False"), old.replace(", shipped=h", "")):
