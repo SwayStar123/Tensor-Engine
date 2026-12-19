@@ -94,7 +94,7 @@ BLOCK_RESAMPLE_LAW = Claim(
                "weights (`Blocks.measurable_bvars`), and `block_embedding_exact`."),
     terms=(),
     lean_identity="""
-∀ {D : ℕ} (S : Blocks.Spec D), Blocks.BlockMeas S → ∀ m K : ℕ,
+∀ {D : ℕ} (S : Blocks.Spec D), ∀ (hr_measurable : Blocks.BlockMeas S), ∀ m K : ℕ,
   (Blocks.denseLaw S m).map (fun Wd => Blocks.bvars S m Wd K)
     = (Limits.weightLaw m (K * (D * D))).map (fun E =>
         Blocks.asmArr (Programs.GenX.resGen (Blocks.eMat S) (Blocks.eTr S)
@@ -135,7 +135,7 @@ BLOCK_MASTER_THEOREM = Claim(
 ∀ {D : ℕ} (S : Blocks.Spec D), Blocks.BlockPL S → ∀ (K : ℕ),
   Programs.GenX.RankStableG (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) (K * (D * D)) →
   ∀ (f : (Fin K → Fin D → ℝ) → ℝ), (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Blocks.blockFlat f) L p) →
-  ∀ (ε : ℝ), 0 < ε →
+  ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun m => Blocks.denseLaw S m
         {Wd | ε ≤ |(∑ j, f (Blocks.bvars S m Wd K j)) / m - Blocks.blockLimit S K f|})
       Filter.atTop (nhds 0)
@@ -155,7 +155,7 @@ BLOCK_MOMENTS = Claim(
     lean_identity="""
 ∀ {D : ℕ} (S : Blocks.Spec D), Blocks.BlockPL S → ∀ (K : ℕ),
   Programs.GenX.RankStableG (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) (K * (D * D)) →
-  ∀ {b : ℕ}, b ≤ K → ∀ (ε : ℝ), 0 < ε →
+  ∀ {b : ℕ}, ∀ (hd_moment_index : b ≤ K), ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun m => Blocks.denseLaw S m
         {Wd | ε ≤ |Blocks.bmom S m (Blocks.bvars S m Wd K) b - Blocks.blockMomLimit S K b|})
       Filter.atTop (nhds 0)
@@ -177,7 +177,7 @@ BLOCK_MASTER_FREE = Claim(
     lean_identity="""
 ∀ {D : ℕ} (S : Blocks.Spec D), Blocks.BlockPL S → Blocks.BlockMomentFree S → ∀ (K : ℕ)
   (f : (Fin K → Fin D → ℝ) → ℝ), (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Blocks.blockFlat f) L p) →
-  ∀ (ε : ℝ), 0 < ε →
+  ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun m => Blocks.denseLaw S m
         {Wd | ε ≤ |(∑ j, f (Blocks.bvars S m Wd K j)) / m - Blocks.blockLimit S K f|})
       Filter.atTop (nhds 0)
@@ -211,7 +211,7 @@ BLOCK_SQUARE_CASE = Claim(
     Blocks.eψ (Blocks.squareSpec mat tr σ φ ψ) = ψ) ∧
   (Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ K : ℕ, Programs.GenX.RankStableG mat tr σ φ ψ K →
     Blocks.SqMaster mat tr σ φ ψ K) ∧
-  (Blocks.JointMeas φ → Blocks.JointMeas ψ → ∀ n k : ℕ,
+  (∀ (hr_measurable : Blocks.JointMeas φ), ∀ (hr_measurable : Blocks.JointMeas ψ), ∀ n k : ℕ,
     (Programs.matsLaw M n).map (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n k)
       = (Limits.weightLaw n k).map (Programs.GenX.resGen mat tr (Programs.GenX.xM σ φ ψ) k))
 """,
@@ -241,18 +241,18 @@ BLOCK_ZDOT_RATIO = Claim(
                "scales with n_out / n_in. Nondegenerate: nonzero limit, d ≠ 1 allowed, rate explicit."),
     terms=(),
     lean_identity="""
-∀ (d : ℕ) (hd : 0 < d),
-  Blocks.BlockPL (Blocks.expSpec d hd) ∧ Blocks.BlockMomentFree (Blocks.expSpec d hd) ∧
-  (∀ (m : ℕ), 0 < m → ∀ Wd : Blocks.DIdx (Blocks.expSpec d hd) m → ℝ,
-    (∑ j, Blocks.expTest d hd (Blocks.bvars (Blocks.expSpec d hd) m Wd 2 j)) / m
-      = (d : ℝ) * Ops.meanSquare (m * d) (Blocks.expG1 d m hd Wd)) ∧
-  (∀ (m : ℕ), 0 < m →
-    ∫ Wd, (Ops.meanSquare (m * d) (Blocks.expG1 d m hd Wd) - 1) ^ 2 ∂(Blocks.denseLaw (Blocks.expSpec d hd) m)
+∀ (d : ℕ) (hr_block_width : 0 < d),
+  Blocks.BlockPL (Blocks.expSpec d hr_block_width) ∧ Blocks.BlockMomentFree (Blocks.expSpec d hr_block_width) ∧
+  (∀ (m : ℕ), ∀ (hr_at_least_one_term : 0 < m), ∀ Wd : Blocks.DIdx (Blocks.expSpec d hr_block_width) m → ℝ,
+    (∑ j, Blocks.expTest d hr_block_width (Blocks.bvars (Blocks.expSpec d hr_block_width) m Wd 2 j)) / m
+      = (d : ℝ) * Ops.meanSquare (m * d) (Blocks.expG1 d m hr_block_width Wd)) ∧
+  (∀ (m : ℕ), ∀ (hr_at_least_one_term : 0 < m),
+    ∫ Wd, (Ops.meanSquare (m * d) (Blocks.expG1 d m hr_block_width Wd) - 1) ^ 2 ∂(Blocks.denseLaw (Blocks.expSpec d hr_block_width) m)
       = 2 / ((m : ℝ) * d)) ∧
-  (∀ (ε : ℝ), 0 < ε → Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.expSpec d hd) m
-      {Wd | ε ≤ |(∑ j, Blocks.expTest d hd (Blocks.bvars (Blocks.expSpec d hd) m Wd 2 j)) / m - d|})
+  (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε), Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.expSpec d hr_block_width) m
+      {Wd | ε ≤ |(∑ j, Blocks.expTest d hr_block_width (Blocks.bvars (Blocks.expSpec d hr_block_width) m Wd 2 j)) / m - d|})
     Filter.atTop (nhds 0)) ∧
-  Blocks.blockLimit (Blocks.expSpec d hd) 2 (Blocks.expTest d hd) = d
+  Blocks.blockLimit (Blocks.expSpec d hr_block_width) 2 (Blocks.expTest d hr_block_width) = d
 """,
 )
 
@@ -288,13 +288,13 @@ BLOCK_ATTENTION_HEADS = Claim(
                "attention (the trained limit `heads_t_steps_limit` is for head_dim = n, H fixed)."),
     terms=(),
     lean_identity="""
-∀ (S g dh : ℕ) (τ : ℝ) (hS : 0 < S) (hg : 0 < g) (hdh : 0 < dh),
-  Blocks.BlockPL (Blocks.headsSpec S g dh τ hS hg hdh) ∧ Blocks.BlockMomentFree (Blocks.headsSpec S g dh τ hS hg hdh) ∧
+∀ (S g dh : ℕ) (τ : ℝ) (hr_at_least_one_term : 0 < S) (hr_group_count : 0 < g) (hr_block_width : 0 < dh),
+  Blocks.BlockPL (Blocks.headsSpec S g dh τ hr_at_least_one_term hr_group_count hr_block_width) ∧ Blocks.BlockMomentFree (Blocks.headsSpec S g dh τ hr_at_least_one_term hr_group_count hr_block_width) ∧
   ∀ (K : ℕ) (f : (Fin K → Fin (g * dh) → ℝ) → ℝ),
-    (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Blocks.blockFlat f) L p) → ∀ (ε : ℝ), 0 < ε →
-    Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.headsSpec S g dh τ hS hg hdh) m
-        {Wd | ε ≤ |(∑ j, f (Blocks.bvars (Blocks.headsSpec S g dh τ hS hg hdh) m Wd K j)) / m
-                    - Blocks.blockLimit (Blocks.headsSpec S g dh τ hS hg hdh) K f|})
+    (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Blocks.blockFlat f) L p) → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+    Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.headsSpec S g dh τ hr_at_least_one_term hr_group_count hr_block_width) m
+        {Wd | ε ≤ |(∑ j, f (Blocks.bvars (Blocks.headsSpec S g dh τ hr_at_least_one_term hr_group_count hr_block_width) m Wd K j)) / m
+                    - Blocks.blockLimit (Blocks.headsSpec S g dh τ hr_at_least_one_term hr_group_count hr_block_width) K f|})
       Filter.atTop (nhds 0)
 """,
 )
@@ -320,15 +320,15 @@ BLOCK_MOE_EXPERTS = Claim(
                "witness for this layer is `block_moe_expert_witness`."),
     terms=(),
     lean_identity="""
-∀ (ds df : ℕ) (act gate : ℝ → ℝ) (hds : 0 < ds) (hdf : 0 < df) (Ca Cg : ℝ), 0 ≤ Ca → 0 ≤ Cg →
+∀ (ds df : ℕ) (act gate : ℝ → ℝ) (hr_input_width : 0 < ds) (hr_block_width : 0 < df) (Ca Cg : ℝ), 0 ≤ Ca → 0 ≤ Cg →
   (∀ x y, |act x - act y| ≤ Ca * |x - y|) → (∀ x y, |gate x - gate y| ≤ Cg * |x - y|) →
-  Blocks.BlockPL (Blocks.moeSpec ds df act gate hds hdf) ∧
-  Blocks.BlockMomentFree (Blocks.moeSpec ds df act gate hds hdf) ∧
+  Blocks.BlockPL (Blocks.moeSpec ds df act gate hr_input_width hr_block_width) ∧
+  Blocks.BlockMomentFree (Blocks.moeSpec ds df act gate hr_input_width hr_block_width) ∧
   ∀ (K : ℕ) (f : (Fin K → Fin (max ds df) → ℝ) → ℝ),
-    (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Blocks.blockFlat f) L p) → ∀ (ε : ℝ), 0 < ε →
-    Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.moeSpec ds df act gate hds hdf) m
-        {Wd | ε ≤ |(∑ j, f (Blocks.bvars (Blocks.moeSpec ds df act gate hds hdf) m Wd K j)) / m
-                    - Blocks.blockLimit (Blocks.moeSpec ds df act gate hds hdf) K f|})
+    (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Blocks.blockFlat f) L p) → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+    Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.moeSpec ds df act gate hr_input_width hr_block_width) m
+        {Wd | ε ≤ |(∑ j, f (Blocks.bvars (Blocks.moeSpec ds df act gate hr_input_width hr_block_width) m Wd K j)) / m
+                    - Blocks.blockLimit (Blocks.moeSpec ds df act gate hr_input_width hr_block_width) K f|})
       Filter.atTop (nhds 0)
 """,
 )
@@ -356,7 +356,7 @@ BLOCK_ATTENTION_WITNESS = Claim(
 ∀ (dh : ℕ) (hdh : 2 ≤ dh) (τ : ℝ), τ ≠ 0 →
   Blocks.BlockPL (Blocks.attnWit dh hdh) ∧ Blocks.BlockMomentFree (Blocks.attnWit dh hdh) ∧
   0 < Blocks.blockLimit (Blocks.attnWit dh hdh) 6 (Blocks.attnTest dh τ) ∧
-  ∀ (ε : ℝ), 0 < ε →
+  ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.attnWit dh hdh) m
         {Wd | ε ≤ |(∑ j, Blocks.attnTest dh τ (Blocks.bvars (Blocks.attnWit dh hdh) m Wd 6 j)) / m
                     - Blocks.blockLimit (Blocks.attnWit dh hdh) 6 (Blocks.attnTest dh τ)|})
@@ -396,8 +396,8 @@ BLOCK_MQA = Claim(
     terms=(),
     lean_identity="""
 ∀ (dh : ℕ) (hdh : 2 ≤ dh),
-  (∀ (S : Blocks.MqaStat dh), Measurable (fun x : (Fin 2 → Fin dh → ℝ) × (Fin 6 → Fin dh → ℝ) => S x.1 x.2) →
-    ∀ (B : ℝ), (∀ K r, |S K r| ≤ B) → ∀ (ε : ℝ), 0 < ε →
+  (∀ (S : Blocks.MqaStat dh), ∀ (hr_measurable : Measurable (fun x : (Fin 2 → Fin dh → ℝ) × (Fin 6 → Fin dh → ℝ) => S x.1 x.2)),
+    ∀ (B : ℝ), (∀ K r, |S K r| ≤ B) → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun m => Blocks.mqaLaw dh hdh m
           {w | ε ≤ |Blocks.mqaAvgG dh hdh S m w - Blocks.mqaLimG dh S m w.1|}) Filter.atTop (nhds 0)) ∧
   (∀ (τ : ℝ), τ ≠ 0 →
@@ -436,13 +436,13 @@ BLOCK_ATTENTION_BACKWARD = Claim(
                "softmax (training limit not redone at fixed head_dim)."),
     terms=(),
     lean_identity="""
-∀ (S g dh : ℕ) (τ : ℝ) (hS : 0 < S) (hg : 0 < g) (hdh : 0 < dh),
-  Blocks.BlockPL (Blocks.backSpec S g dh τ hS hg hdh) ∧ Blocks.BlockMomentFree (Blocks.backSpec S g dh τ hS hg hdh) ∧
+∀ (S g dh : ℕ) (τ : ℝ) (hr_at_least_one_term : 0 < S) (hr_group_count : 0 < g) (hr_block_width : 0 < dh),
+  Blocks.BlockPL (Blocks.backSpec S g dh τ hr_at_least_one_term hr_group_count hr_block_width) ∧ Blocks.BlockMomentFree (Blocks.backSpec S g dh τ hr_at_least_one_term hr_group_count hr_block_width) ∧
   ∀ (K : ℕ) (f : (Fin K → Fin (g * dh) → ℝ) → ℝ),
-    (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Blocks.blockFlat f) L p) → ∀ (ε : ℝ), 0 < ε →
-    Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.backSpec S g dh τ hS hg hdh) m
-        {Wd | ε ≤ |(∑ j, f (Blocks.bvars (Blocks.backSpec S g dh τ hS hg hdh) m Wd K j)) / m
-                    - Blocks.blockLimit (Blocks.backSpec S g dh τ hS hg hdh) K f|})
+    (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Blocks.blockFlat f) L p) → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+    Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.backSpec S g dh τ hr_at_least_one_term hr_group_count hr_block_width) m
+        {Wd | ε ≤ |(∑ j, f (Blocks.bvars (Blocks.backSpec S g dh τ hr_at_least_one_term hr_group_count hr_block_width) m Wd K j)) / m
+                    - Blocks.blockLimit (Blocks.backSpec S g dh τ hr_at_least_one_term hr_group_count hr_block_width) K f|})
       Filter.atTop (nhds 0)
 """,
 )
@@ -469,15 +469,15 @@ BLOCK_ZDOT_STEIN = Claim(
                "ξ_t (as in the square statement)."),
     terms=(),
     lean_identity="""
-∀ {D : ℕ} (S : Blocks.Spec D), Blocks.BlockPL S → ∀ {K k t : ℕ} (htk : t < k),
-  Programs.cls (Blocks.eMat S) (Blocks.eTr S) t = Programs.oppClass (Blocks.eMat S) (Blocks.eTr S) k →
+∀ {D : ℕ} (S : Blocks.Spec D), Blocks.BlockPL S → ∀ {K k t : ℕ} (hd_instruction_index : t < k),
+  ∀ (hd_opposite_use : Programs.cls (Blocks.eMat S) (Blocks.eTr S) t = Programs.oppClass (Blocks.eMat S) (Blocks.eTr S) k),
   Programs.GenX.pg (Programs.GenX.thetaStarG (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) K (k + 1)) 2 k t
-      = ∫ ξ, ξ ⟨t, htk⟩ * Programs.GenX.resStar (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) K k ξ
+      = ∫ ξ, ξ ⟨t, hd_instruction_index⟩ * Programs.GenX.resStar (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) K k ξ
           ∂(Programs.stdPi k) ∧
   ((∀ a (v : Fin a → ℝ), Differentiable ℝ (Blocks.eφ S a v)) →
     Programs.GenX.pg (Programs.GenX.thetaStarG (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) K (k + 1)) 2 k t
       = ∫ ξ, fderiv ℝ (Programs.GenX.resStar (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) K k) ξ
-          (Pi.single ⟨t, htk⟩ 1) ∂(Programs.stdPi k))
+          (Pi.single ⟨t, hd_instruction_index⟩ 1) ∂(Programs.stdPi k))
 """,
 )
 
@@ -513,13 +513,13 @@ BLOCK_TRAIN_EXEC = Claim(
                "backward ops, and they ARE the gradient of the loss (`block_train_grad`)."),
     terms=(),
     lean_identity="""
-∀ (S dh T : ℕ) (τ η : ℝ) (ys : Fin S → ℝ) (hdh : 0 < dh) (m : ℕ) (Wd : Blocks.DIdx (Blocks.trainSpec S dh hdh) m → ℝ),
-  0 < m → ∀ t : ℕ, t ≤ T + 1 →
-    (∀ p p', Blocks.tsMom hdh T τ η ys Wd t (Blocks.idxG p p') = Blocks.eGram (Blocks.exX hdh Wd) p p') ∧
-    (∀ (s : Fin (T + 1)) (p : Fin S), (s : ℕ) < t →
-      Blocks.tsMom hdh T τ η ys Wd t (Blocks.idxF s p) = Blocks.eF S dh m τ (Blocks.exX hdh Wd) (Blocks.exRun hdh τ η ys Wd s) p) ∧
-    ∀ j : Fin m, Blocks.stateAt S dh T τ η ys (Blocks.joint (Blocks.tsMom hdh T τ η ys Wd t)
-        (Blocks.bvars (Blocks.trainSpec S dh hdh) m Wd (4 * S + 1) j)) t = Blocks.exState hdh τ η ys Wd t j
+∀ (S dh T : ℕ) (τ η : ℝ) (ys : Fin S → ℝ) (hr_block_width : 0 < dh) (m : ℕ) (Wd : Blocks.DIdx (Blocks.trainSpec S dh hr_block_width) m → ℝ),
+  ∀ (hr_at_least_one_term : 0 < m), ∀ t : ℕ, ∀ (hd_step_index : t ≤ T + 1),
+    (∀ p p', Blocks.tsMom hr_block_width T τ η ys Wd t (Blocks.idxG p p') = Blocks.eGram (Blocks.exX hr_block_width Wd) p p') ∧
+    (∀ (s : Fin (T + 1)) (p : Fin S), ∀ (hd_step_index : (s : ℕ) < t),
+      Blocks.tsMom hr_block_width T τ η ys Wd t (Blocks.idxF s p) = Blocks.eF S dh m τ (Blocks.exX hr_block_width Wd) (Blocks.exRun hr_block_width τ η ys Wd s) p) ∧
+    ∀ j : Fin m, Blocks.stateAt S dh T τ η ys (Blocks.joint (Blocks.tsMom hr_block_width T τ η ys Wd t)
+        (Blocks.bvars (Blocks.trainSpec S dh hr_block_width) m Wd (4 * S + 1) j)) t = Blocks.exState hr_block_width τ η ys Wd t j
 """,
 )
 
@@ -552,15 +552,15 @@ BLOCK_TRAIN_LIMIT = Claim(
                "a matrix applied to a moment-dependent vector), several layers, Adam, GQA / MQA training, S → ∞."),
     terms=(),
     lean_identity="""
-∀ (S dh T : ℕ) (τ η : ℝ) (ys : Fin S → ℝ) (hdh : 0 < dh),
-  (∀ p p', Blocks.BCvP (Blocks.trainSpec S dh hdh) (fun m W => Blocks.eGram (Blocks.exX hdh W) p p') (Blocks.tsGs hdh p p')) ∧
-  (∀ (t : ℕ) (ht : t < T + 1) (p : Fin S), Blocks.BCvP (Blocks.trainSpec S dh hdh)
-    (fun m W => Blocks.eF S dh m τ (Blocks.exX hdh W) (Blocks.exRun hdh τ η ys W t) p)
-    (Blocks.tsLim hdh T τ η ys (t + 1) (Blocks.idxF ⟨t, ht⟩ p))) ∧
-  ∀ (g : (Fin (S * dh + S * dh + S * dh + dh) → ℝ) → ℝ), Blocks.PLx g → ∀ t, t ≤ T + 1 →
-    Blocks.BCvP (Blocks.trainSpec S dh hdh) (fun m W => (∑ j, g (Blocks.tsVec (Blocks.exState hdh τ η ys W t j))) / m)
-      (Blocks.blockLimit (Blocks.trainSpec S dh hdh) (4 * S + 1)
-        (fun r => g (Blocks.tsVec (Blocks.stateAt S dh T τ η ys (Blocks.joint (Blocks.tsLim hdh T τ η ys t) r) t))))
+∀ (S dh T : ℕ) (τ η : ℝ) (ys : Fin S → ℝ) (hr_block_width : 0 < dh),
+  (∀ p p', Blocks.BCvP (Blocks.trainSpec S dh hr_block_width) (fun m W => Blocks.eGram (Blocks.exX hr_block_width W) p p') (Blocks.tsGs hr_block_width p p')) ∧
+  (∀ (t : ℕ) (hd_step_index : t < T + 1) (p : Fin S), Blocks.BCvP (Blocks.trainSpec S dh hr_block_width)
+    (fun m W => Blocks.eF S dh m τ (Blocks.exX hr_block_width W) (Blocks.exRun hr_block_width τ η ys W t) p)
+    (Blocks.tsLim hr_block_width T τ η ys (t + 1) (Blocks.idxF ⟨t, hd_step_index⟩ p))) ∧
+  ∀ (g : (Fin (S * dh + S * dh + S * dh + dh) → ℝ) → ℝ), Blocks.PLx g → ∀ t, ∀ (hd_step_index : t ≤ T + 1),
+    Blocks.BCvP (Blocks.trainSpec S dh hr_block_width) (fun m W => (∑ j, g (Blocks.tsVec (Blocks.exState hr_block_width τ η ys W t j))) / m)
+      (Blocks.blockLimit (Blocks.trainSpec S dh hr_block_width) (4 * S + 1)
+        (fun r => g (Blocks.tsVec (Blocks.stateAt S dh T τ η ys (Blocks.joint (Blocks.tsLim hr_block_width T τ η ys t) r) t))))
 """,
 )
 
@@ -599,23 +599,23 @@ BLOCK_TRAIN_ALL_ONE = Claim(
                "program (the frozen-stream witness `block_train_witness` covers the Q, K, V, O part)."),
     terms=(),
     lean_identity="""
-∀ (S dh : ℕ) (τ η : ℝ) (ys : Fin S → ℝ) (hdh : 0 < dh),
-  (∀ (m : ℕ) (Wd : Blocks.DIdx (Blocks.allSpec S dh τ hdh) m → ℝ), 0 < m →
-    Blocks.aMomSeq S dh τ η ys hdh 2 m Wd = Blocks.aExMom S dh τ η ys hdh Wd 2 ∧
-    ∀ j : Fin m, Blocks.aSt1 S dh τ η ys (Blocks.joint (Blocks.aMomSeq S dh τ η ys hdh 2 m Wd)
-        (Blocks.bvars (Blocks.allSpec S dh τ hdh) m Wd (Blocks.aK S) j))
-      = Blocks.aState S dh m (Blocks.aW1 S dh τ η ys hdh Wd) j) ∧
+∀ (S dh : ℕ) (τ η : ℝ) (ys : Fin S → ℝ) (hr_block_width : 0 < dh),
+  (∀ (m : ℕ) (Wd : Blocks.DIdx (Blocks.allSpec S dh τ hr_block_width) m → ℝ), ∀ (hr_at_least_one_term : 0 < m),
+    Blocks.aMomSeq S dh τ η ys hr_block_width 2 m Wd = Blocks.aExMom S dh τ η ys hr_block_width Wd 2 ∧
+    ∀ j : Fin m, Blocks.aSt1 S dh τ η ys (Blocks.joint (Blocks.aMomSeq S dh τ η ys hr_block_width 2 m Wd)
+        (Blocks.bvars (Blocks.allSpec S dh τ hr_block_width) m Wd (Blocks.aK S) j))
+      = Blocks.aState S dh m (Blocks.aW1 S dh τ η ys hr_block_width Wd) j) ∧
   (∀ (g : (Fin (S * dh + S * dh + S * dh + S * dh + dh) → ℝ) → ℝ), Blocks.PLx g →
-    Blocks.BCvP (Blocks.allSpec S dh τ hdh)
-      (fun m W => (∑ j, g (Blocks.aVec S dh (Blocks.aState S dh m (Blocks.aW1 S dh τ η ys hdh W) j))) / m)
-      (Blocks.blockLimit (Blocks.allSpec S dh τ hdh) (Blocks.aK S)
-        (fun r => g (Blocks.aVec S dh (Blocks.aSt1 S dh τ η ys (Blocks.joint (Blocks.aMomLim S dh τ η ys hdh 2) r)))))) ∧
-  (∀ p : Fin S, Blocks.BCvP (Blocks.allSpec S dh τ hdh) (fun m W => Blocks.aF S dh m τ (Blocks.aW0 S dh τ hdh W) p)
-    (Blocks.aMomLim S dh τ η ys hdh 2 ⟨p, by simp only [Blocks.aN]; omega⟩)) ∧
-  (∀ p : Fin S, Blocks.BCvP (Blocks.allSpec S dh τ hdh)
-    (fun m W => Blocks.aF S dh m τ (Blocks.aW1 S dh τ η ys hdh W) p)
-    (Blocks.blockLimit (Blocks.allSpec S dh τ hdh) (Blocks.aK S)
-      (fun r => Blocks.aOutStat S dh τ p (Blocks.aSt1 S dh τ η ys (Blocks.joint (Blocks.aMomLim S dh τ η ys hdh 2) r)))))
+    Blocks.BCvP (Blocks.allSpec S dh τ hr_block_width)
+      (fun m W => (∑ j, g (Blocks.aVec S dh (Blocks.aState S dh m (Blocks.aW1 S dh τ η ys hr_block_width W) j))) / m)
+      (Blocks.blockLimit (Blocks.allSpec S dh τ hr_block_width) (Blocks.aK S)
+        (fun r => g (Blocks.aVec S dh (Blocks.aSt1 S dh τ η ys (Blocks.joint (Blocks.aMomLim S dh τ η ys hr_block_width 2) r)))))) ∧
+  (∀ p : Fin S, Blocks.BCvP (Blocks.allSpec S dh τ hr_block_width) (fun m W => Blocks.aF S dh m τ (Blocks.aW0 S dh τ hr_block_width W) p)
+    (Blocks.aMomLim S dh τ η ys hr_block_width 2 ⟨p, by simp only [Blocks.aN]; omega⟩)) ∧
+  (∀ p : Fin S, Blocks.BCvP (Blocks.allSpec S dh τ hr_block_width)
+    (fun m W => Blocks.aF S dh m τ (Blocks.aW1 S dh τ η ys hr_block_width W) p)
+    (Blocks.blockLimit (Blocks.allSpec S dh τ hr_block_width) (Blocks.aK S)
+      (fun r => Blocks.aOutStat S dh τ p (Blocks.aSt1 S dh τ η ys (Blocks.joint (Blocks.aMomLim S dh τ η ys hr_block_width 2) r)))))
 """,
 )
 
@@ -669,22 +669,22 @@ BLOCK_TRAIN_WITNESS = Claim(
                "for the deterministic stream)."),
     terms=(),
     lean_identity="""
-∀ (S dh T : ℕ) (hdh : 0 < dh) (hS : 0 < S) (hSd : S ≤ dh) (τ η : ℝ) (ys : Fin S → ℝ),
-  (∀ p, Blocks.twMom1 S dh hdh T τ η ys (Blocks.idxF (⟨0, Nat.succ_pos T⟩ : Fin (T + 1)) p) = 0) ∧
+∀ (S dh T : ℕ) (hr_block_width : 0 < dh) (hr_at_least_one_term : 0 < S) (hSd : S ≤ dh) (τ η : ℝ) (ys : Fin S → ℝ),
+  (∀ p, Blocks.twMom1 S dh hr_block_width T τ η ys (Blocks.idxF (⟨0, Nat.succ_pos T⟩ : Fin (T + 1)) p) = 0) ∧
   (η ≠ 0 → ys ⟨S - 1, by omega⟩ ≠ 0 →
-    0 < Blocks.twLimit S dh hdh hS T τ η ys ∧
-    Blocks.BCvP (Blocks.trainWit S dh hdh) (fun m W => (∑ j, Blocks.twStat hdh hS T τ η ys
-        (Blocks.joint (Blocks.momSeq (Blocks.trainWit S dh hdh) (4 * S + 1) (Blocks.momN S T) (Blocks.trPsi S dh T τ η ys)
+    0 < Blocks.twLimit S dh hr_block_width hr_at_least_one_term T τ η ys ∧
+    Blocks.BCvP (Blocks.trainWit S dh hr_block_width) (fun m W => (∑ j, Blocks.twStat hr_block_width hr_at_least_one_term T τ η ys
+        (Blocks.joint (Blocks.momSeq (Blocks.trainWit S dh hr_block_width) (4 * S + 1) (Blocks.momN S T) (Blocks.trPsi S dh T τ η ys)
           (fun m W => Blocks.trMom0 S T (Blocks.twGram S)) 1 m W)
-          (Blocks.bvars (Blocks.trainWit S dh hdh) m W (4 * S + 1) j))) / m)
-      (Blocks.twLimit S dh hdh hS T τ η ys)) ∧
+          (Blocks.bvars (Blocks.trainWit S dh hr_block_width) m W (4 * S + 1) j))) / m)
+      (Blocks.twLimit S dh hr_block_width hr_at_least_one_term T τ η ys)) ∧
   (2 ≤ S → η ≠ 0 → τ ≠ 0 → ys ⟨S - 1, by omega⟩ ≠ 0 →
-    0 < Blocks.twAttnLimit hdh hS T τ η ys ∧
-    Blocks.BCvP (Blocks.trainWit S dh hdh) (fun m W => (∑ j, Blocks.twAttnStat hS T τ η ys
-        (Blocks.joint (Blocks.momSeq (Blocks.trainWit S dh hdh) (4 * S + 1) (Blocks.momN S T) (Blocks.trPsi S dh T τ η ys)
+    0 < Blocks.twAttnLimit hr_block_width hr_at_least_one_term T τ η ys ∧
+    Blocks.BCvP (Blocks.trainWit S dh hr_block_width) (fun m W => (∑ j, Blocks.twAttnStat hr_at_least_one_term T τ η ys
+        (Blocks.joint (Blocks.momSeq (Blocks.trainWit S dh hr_block_width) (4 * S + 1) (Blocks.momN S T) (Blocks.trPsi S dh T τ η ys)
           (fun m W => Blocks.trMom0 S T (Blocks.twGram S)) 1 m W)
-          (Blocks.bvars (Blocks.trainWit S dh hdh) m W (4 * S + 1) j))) / m)
-      (Blocks.twAttnLimit hdh hS T τ η ys))
+          (Blocks.bvars (Blocks.trainWit S dh hr_block_width) m W (4 * S + 1) j))) / m)
+      (Blocks.twAttnLimit hr_block_width hr_at_least_one_term T τ η ys))
 """,
 )
 
@@ -708,15 +708,15 @@ BLOCK_MOE_GROUP = Claim(
                "`block_master_piecewise` with the no-tie hypothesis proved for the Gaussian limit logits)."),
     terms=(),
     lean_identity="""
-∀ (ds df N : ℕ) (act : ℝ → ℝ) (hds : 0 < ds) (hdf : 0 < df) (hN : 0 < N) (Ca : ℝ), 0 ≤ Ca →
+∀ (ds df N : ℕ) (act : ℝ → ℝ) (hr_input_width : 0 < ds) (hr_block_width : 0 < df) (hr_at_least_one_term : 0 < N) (Ca : ℝ), 0 ≤ Ca →
   (∀ x y, |act x - act y| ≤ Ca * |x - y|) →
-  Blocks.BlockPL (Blocks.moeGroupSpec ds df N act hds hdf hN) ∧
-  Blocks.BlockMomentFree (Blocks.moeGroupSpec ds df N act hds hdf hN) ∧
+  Blocks.BlockPL (Blocks.moeGroupSpec ds df N act hr_input_width hr_block_width hr_at_least_one_term) ∧
+  Blocks.BlockMomentFree (Blocks.moeGroupSpec ds df N act hr_input_width hr_block_width hr_at_least_one_term) ∧
   ∀ (K : ℕ) (f : (Fin K → Fin (ds + N * df + N) → ℝ) → ℝ),
-    (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Blocks.blockFlat f) L p) → ∀ (ε : ℝ), 0 < ε →
-    Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.moeGroupSpec ds df N act hds hdf hN) m
-        {Wd | ε ≤ |(∑ j, f (Blocks.bvars (Blocks.moeGroupSpec ds df N act hds hdf hN) m Wd K j)) / m
-                    - Blocks.blockLimit (Blocks.moeGroupSpec ds df N act hds hdf hN) K f|})
+    (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Blocks.blockFlat f) L p) → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+    Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.moeGroupSpec ds df N act hr_input_width hr_block_width hr_at_least_one_term) m
+        {Wd | ε ≤ |(∑ j, f (Blocks.bvars (Blocks.moeGroupSpec ds df N act hr_input_width hr_block_width hr_at_least_one_term) m Wd K j)) / m
+                    - Blocks.blockLimit (Blocks.moeGroupSpec ds df N act hr_input_width hr_block_width hr_at_least_one_term) K f|})
       Filter.atTop (nhds 0)
 """,
 )
@@ -740,14 +740,14 @@ BLOCK_MOE_NORM = Claim(
                "hypothesis M* ≠ 0 is stated, not derived (it holds for strictly positive gates)."),
     terms=(),
     lean_identity="""
-∀ (ds df : ℕ) (act gate : ℝ → ℝ) (hds : 0 < ds) (hdf : 0 < df) (Ca Cg : ℝ), 0 ≤ Ca → 0 ≤ Cg →
+∀ (ds df : ℕ) (act gate : ℝ → ℝ) (hr_input_width : 0 < ds) (hr_block_width : 0 < df) (Ca Cg : ℝ), 0 ≤ Ca → 0 ≤ Cg →
   (∀ x y, |act x - act y| ≤ Ca * |x - y|) → (∀ x y, |gate x - gate y| ≤ Cg * |x - y|) → ∀ (c : ℕ),
-  Blocks.blockLimit (Blocks.moeSpec ds df act gate hds hdf) 4 (fun r => gate (Blocks.rdc r 1 0)) ≠ 0 →
-  Blocks.BCvP (Blocks.moeSpec ds df act gate hds hdf)
-    (fun m W => ((∑ j, (Blocks.rdc (Blocks.bvars (Blocks.moeSpec ds df act gate hds hdf) m W 4 j) 3 c) ^ 2) / m)
-      / ((∑ j, gate (Blocks.rdc (Blocks.bvars (Blocks.moeSpec ds df act gate hds hdf) m W 4 j) 1 0)) / m) ^ 2)
-    (Blocks.blockLimit (Blocks.moeSpec ds df act gate hds hdf) 4 (fun r => (Blocks.rdc r 3 c) ^ 2)
-      / (Blocks.blockLimit (Blocks.moeSpec ds df act gate hds hdf) 4 (fun r => gate (Blocks.rdc r 1 0))) ^ 2)
+  ∀ (hp_m_0 : Blocks.blockLimit (Blocks.moeSpec ds df act gate hr_input_width hr_block_width) 4 (fun r => gate (Blocks.rdc r 1 0)) ≠ 0),
+  Blocks.BCvP (Blocks.moeSpec ds df act gate hr_input_width hr_block_width)
+    (fun m W => ((∑ j, (Blocks.rdc (Blocks.bvars (Blocks.moeSpec ds df act gate hr_input_width hr_block_width) m W 4 j) 3 c) ^ 2) / m)
+      / ((∑ j, gate (Blocks.rdc (Blocks.bvars (Blocks.moeSpec ds df act gate hr_input_width hr_block_width) m W 4 j) 1 0)) / m) ^ 2)
+    (Blocks.blockLimit (Blocks.moeSpec ds df act gate hr_input_width hr_block_width) 4 (fun r => (Blocks.rdc r 3 c) ^ 2)
+      / (Blocks.blockLimit (Blocks.moeSpec ds df act gate hr_input_width hr_block_width) 4 (fun r => gate (Blocks.rdc r 1 0))) ^ 2)
 """,
 )
 
@@ -773,7 +773,7 @@ BLOCK_GQA_WITNESS = Claim(
     terms=(),
     lean_identity="""
 ∀ (dh : ℕ) (hdh : 2 ≤ dh) (τ : ℝ), τ ≠ 0 →
-  (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.attnWit dh hdh) m
+  (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε), Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.attnWit dh hdh) m
       {Wd | ε ≤ |(∑ j, (Blocks.gqaStat τ 0 1 (Blocks.bvars (Blocks.attnWit dh hdh) m Wd 6 j)
             * Blocks.gqaStat τ 4 5 (Blocks.bvars (Blocks.attnWit dh hdh) m Wd 6 j))) / m
           - Blocks.blockLimit (Blocks.attnWit dh hdh) 6 (fun r => Blocks.gqaStat τ 0 1 r * Blocks.gqaStat τ 4 5 r)|})
@@ -802,8 +802,8 @@ BLOCK_GQA_GROUPS = Claim(
                "statistics of more than two heads, training."),
     terms=(),
     lean_identity="""
-∀ (g dh : ℕ) (hdh : 2 ≤ dh) (hg : 1 ≤ g) (τ : ℝ), τ ≠ 0 → ∀ (h0 a b : Fin g), a ≠ b →
-  (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.attnWit (g * dh) (by nlinarith)) m
+∀ (g dh : ℕ) (hdh : 2 ≤ dh) (hr_group_count : 1 ≤ g) (τ : ℝ), τ ≠ 0 → ∀ (h0 a b : Fin g), ∀ (hd_distinct_indices : a ≠ b),
+  (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε), Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.attnWit (g * dh) (by nlinarith)) m
       {Wd | ε ≤ |(∑ j, (Blocks.gqHead dh τ h0 a (Blocks.bvars (Blocks.attnWit (g * dh) (by nlinarith)) m Wd 6 j)
             * Blocks.gqHead dh τ h0 b (Blocks.bvars (Blocks.attnWit (g * dh) (by nlinarith)) m Wd 6 j))) / m
           - Blocks.blockLimit (Blocks.attnWit (g * dh) (by nlinarith)) 6
@@ -836,9 +836,9 @@ BLOCK_MQA_KEY_GROUPS = Claim(
                "blocks of equal size n; the number of heads is G n only."),
     terms=(),
     lean_identity="""
-∀ (dh : ℕ) (hdh : 2 ≤ dh) (G : ℕ), 0 < G →
-  (∀ (S : Blocks.MqaStat dh), Measurable (fun x : (Fin 2 → Fin dh → ℝ) × (Fin 6 → Fin dh → ℝ) => S x.1 x.2) →
-    ∀ (B : ℝ), (∀ K r, |S K r| ≤ B) → ∀ ε : ℝ, 0 < ε →
+∀ (dh : ℕ) (hdh : 2 ≤ dh) (G : ℕ), ∀ (hr_at_least_one_term : 0 < G),
+  (∀ (S : Blocks.MqaStat dh), ∀ (hr_measurable : Measurable (fun x : (Fin 2 → Fin dh → ℝ) × (Fin 6 → Fin dh → ℝ) => S x.1 x.2)),
+    ∀ (B : ℝ), (∀ K r, |S K r| ≤ B) → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Blocks.mqaGLaw dh hdh G n
       {w | ε ≤ |Blocks.mqaGAvg dh hdh G n S w - Blocks.mqaGLim dh hdh G n S w|}) Filter.atTop (nhds 0)) ∧
   (∀ τ : ℝ, τ ≠ 0 → ¬ ∃ c : ℝ, ∀ ε > 0, Filter.Tendsto (fun n => Blocks.mqaGLaw dh hdh G n
@@ -875,7 +875,7 @@ BLOCK_RANDOM_STREAM = Claim(
     terms=(),
     lean_identity="""
 ∀ (dh : ℕ) (hdh : 2 ≤ dh) (τ : ℝ),
-  (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.trainSpec 2 dh (by omega)) m
+  (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε), Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.trainSpec 2 dh (by omega)) m
       {Wd | ε ≤ |(∑ j, Blocks.rsStat dh τ (Blocks.bvars (Blocks.trainSpec 2 dh (by omega)) m Wd 9 j)) / m
           - Blocks.blockLimit (Blocks.attnWit dh hdh) 6 (Blocks.attnTest dh τ)|}) Filter.atTop (nhds 0)) ∧
   Blocks.blockLimit (Blocks.trainSpec 2 dh (by omega)) 9 (Blocks.rsStat dh τ)
@@ -911,13 +911,13 @@ BLOCK_RANDOM_STREAM_GENERAL = Claim(
                "training steps on the random stream."),
     terms=(),
     lean_identity="""
-∀ (S d dh : ℕ) (τ : ℝ) (xh : Fin S → Fin d → ℝ) (hdh : 0 < dh) (H : (Fin 3 → Fin S → Fin dh → ℝ) → ℝ),
+∀ (S d dh : ℕ) (τ : ℝ) (xh : Fin S → Fin d → ℝ) (hr_block_width : 0 < dh) (H : (Fin 3 → Fin S → Fin dh → ℝ) → ℝ),
   Continuous H → ∀ (B : ℝ), 0 ≤ B → (∀ y, |H y| ≤ B) →
   (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz
       (Blocks.blockFlat (fun r : Fin (d + 4 * S) → Fin dh → ℝ => H (Blocks.qkvRows r))) L p) →
-  Blocks.blockLimit (Blocks.rgSpec S d dh τ xh hdh) (d + 4 * S) (fun r => H (Blocks.qkvRows r))
+  Blocks.blockLimit (Blocks.rgSpec S d dh τ xh hr_block_width) (d + 4 * S) (fun r => H (Blocks.qkvRows r))
       = ∫ ζ, H (fun a p b => ∑ c, xh p c * ζ ((a, b), c)) ∂(Programs.stdG (Blocks.RIdx dh × Fin d)) ∧
-  Blocks.blockLimit (Blocks.rgSpec S d dh τ xh hdh) (d + 4 * S) (fun r => H (Blocks.qkvRows r))
+  Blocks.blockLimit (Blocks.rgSpec S d dh τ xh hr_block_width) (d + 4 * S) (fun r => H (Blocks.qkvRows r))
       = ∫ y, H (fun a p b => WithLp.ofLp y ((a, b), p))
           ∂(multivariateGaussian 0 (Blocks.kronK (ι := Blocks.RIdx dh) (fun p q => ∑ c, xh p c * xh q c)))
 """,
@@ -934,12 +934,12 @@ BLOCK_RANDOM_KERNEL = Claim(
                "(`Blocks.rg_kernel_limit`, from `block_random_stream_general`). NOT covered: unbounded statistics."),
     terms=(),
     lean_identity="""
-∀ (S dh : ℕ) (τ : ℝ) (hdh : 0 < dh) (K : Matrix (Fin S) (Fin S) ℝ), K.PosSemidef →
+∀ (S dh : ℕ) (τ : ℝ) (hr_block_width : 0 < dh) (K : Matrix (Fin S) (Fin S) ℝ), K.PosSemidef →
   ∃ xh : Fin S → Fin S → ℝ, (∀ p q, ∑ c, xh p c * xh q c = K p q) ∧
     ∀ (H : (Fin 3 → Fin S → Fin dh → ℝ) → ℝ), Continuous H → ∀ {B : ℝ}, 0 ≤ B → (∀ y, |H y| ≤ B) →
       (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz
           (Blocks.blockFlat (fun r : Fin (S + 4 * S) → Fin dh → ℝ => H (Blocks.qkvRows r))) L p) →
-      Blocks.blockLimit (Blocks.rgSpec S S dh τ xh hdh) (S + 4 * S) (fun r => H (Blocks.qkvRows r))
+      Blocks.blockLimit (Blocks.rgSpec S S dh τ xh hr_block_width) (S + 4 * S) (fun r => H (Blocks.qkvRows r))
         = ∫ y, H (fun a p b => WithLp.ofLp y ((a, b), p)) ∂(multivariateGaussian 0 (Blocks.kronK (ι := Blocks.RIdx dh) K))
 """,
 )
@@ -964,16 +964,16 @@ BLOCK_RANDOM_OUT = Claim(
                "joint statistics of q / k / v and y rows."),
     terms=(),
     lean_identity="""
-∀ (S d dh : ℕ) (τ : ℝ) (xh : Fin S → Fin d → ℝ) (hdh : 0 < dh) (H : (Fin S → Fin dh → ℝ) → ℝ),
+∀ (S d dh : ℕ) (τ : ℝ) (xh : Fin S → Fin d → ℝ) (hr_block_width : 0 < dh) (H : (Fin S → Fin dh → ℝ) → ℝ),
   Continuous H → ∀ (B : ℝ), 0 ≤ B → (∀ y, |H y| ≤ B) →
   (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz
       (Blocks.blockFlat (fun r : Fin (d + 4 * S) → Fin dh → ℝ => H (Blocks.outRows r))) L p) →
-  Blocks.blockLimit (Blocks.rgSpec S d dh τ xh hdh) (d + 4 * S) (fun r => H (Blocks.outRows r))
+  Blocks.blockLimit (Blocks.rgSpec S d dh τ xh hr_block_width) (d + 4 * S) (fun r => H (Blocks.outRows r))
       = ∫ y, H (fun p b => WithLp.ofLp y (b, p))
-          ∂(multivariateGaussian 0 (Blocks.kronK (ι := Fin dh) (Blocks.Ko S d dh τ xh hdh))) ∧
-  (Blocks.Ko S d dh τ xh hdh).PosSemidef ∧
-  ∀ p q : Fin S, ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.rgSpec S d dh τ xh hdh) m
-      {W | ε ≤ |Blocks.gramO W p q - Blocks.Ko S d dh τ xh hdh p q|}) Filter.atTop (nhds 0)
+          ∂(multivariateGaussian 0 (Blocks.kronK (ι := Fin dh) (Blocks.Ko S d dh τ xh hr_block_width))) ∧
+  (Blocks.Ko S d dh τ xh hr_block_width).PosSemidef ∧
+  ∀ p q : Fin S, ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε), Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.rgSpec S d dh τ xh hr_block_width) m
+      {W | ε ≤ |Blocks.gramO W p q - Blocks.Ko S d dh τ xh hr_block_width p q|}) Filter.atTop (nhds 0)
 """,
 )
 
@@ -998,15 +998,15 @@ BLOCK_CLASS_ZDOT = Claim(
                "for the activation-expansion family."),
     terms=(),
     lean_identity="""
-∀ {D : ℕ} (S : Blocks.Spec D) (m : ℕ) (W : Blocks.DIdx S m → ℝ) {t k K : ℕ} (htK : t < K) (hkK : k < K),
-  S.mat t = S.mat k → S.tr t = false → S.tr k = true →
-  (∑ j : Fin m, ∑ b : Fin (S.dI (S.mat k)), Blocks.bvars S m W K j ⟨k, hkK⟩ (Fin.castLE (S.hI (S.mat k)) b)
+∀ {D : ℕ} (S : Blocks.Spec D) (m : ℕ) (W : Blocks.DIdx S m → ℝ) {t k K : ℕ} (hd_instruction_index : t < K) (hd_program_index : k < K),
+  ∀ (hd_opposite_use : S.mat t = S.mat k), ∀ (hd_opposite_use : S.tr t = false), ∀ (hd_opposite_use : S.tr k = true),
+  (∑ j : Fin m, ∑ b : Fin (S.dI (S.mat k)), Blocks.bvars S m W K j ⟨k, hd_program_index⟩ (Fin.castLE (S.hI (S.mat k)) b)
         * Blocks.binp S m (Blocks.bvars S m W t) j (Fin.castLE (S.hI (S.mat k)) b)
       = ∑ j : Fin m, ∑ a : Fin (S.dO (S.mat k)), Blocks.binp S m (Blocks.bvars S m W k) j (Fin.castLE (S.hO (S.mat k)) a)
-        * Blocks.bvars S m W K j ⟨t, htK⟩ (Fin.castLE (S.hO (S.mat k)) a)) ∧
+        * Blocks.bvars S m W K j ⟨t, hd_instruction_index⟩ (Fin.castLE (S.hO (S.mat k)) a)) ∧
   (Blocks.BlockPL S → Blocks.BlockMomentFree S →
-    Blocks.blockLimit S K (Blocks.zLeft (S := S) t k htK.le hkK)
-      = Blocks.blockLimit S K (Blocks.zRight (S := S) t k htK hkK.le))
+    Blocks.blockLimit S K (Blocks.zLeft (S := S) t k hd_instruction_index.le hd_program_index)
+      = Blocks.blockLimit S K (Blocks.zRight (S := S) t k hd_instruction_index hd_program_index.le))
 """,
 )
 
@@ -1033,19 +1033,19 @@ BLOCK_CLASS_ZDOT_EXPANSION = Claim(
                "several transposed uses, or an activation that is not Lipschitz."),
     terms=(),
     lean_identity="""
-∀ (d : ℕ) (hd : 0 < d) (act : ℝ → ℝ) (Ca : ℝ), 0 ≤ Ca → (∀ x y, |act x - act y| ≤ Ca * |x - y|) →
-  (Blocks.blockLimit (Blocks.expActSpec d hd act) 2
-      (Blocks.zLeft (S := Blocks.expActSpec d hd act) 0 1 (by norm_num) (by norm_num))
+∀ (d : ℕ) (hr_block_width : 0 < d) (act : ℝ → ℝ) (Ca : ℝ), 0 ≤ Ca → (∀ x y, |act x - act y| ≤ Ca * |x - y|) →
+  (Blocks.blockLimit (Blocks.expActSpec d hr_block_width act) 2
+      (Blocks.zLeft (S := Blocks.expActSpec d hr_block_width act) 0 1 (by norm_num) (by norm_num))
     = d * ∫ x, act x * x ∂(ProbabilityTheory.gaussianReal 0 1)) ∧
   (∀ act' : ℝ → ℝ, (∀ x, HasDerivAt act (act' x) x) → (∀ x, |act' x| ≤ Ca) →
-    Blocks.blockLimit (Blocks.expActSpec d hd act) 2
-      (Blocks.zLeft (S := Blocks.expActSpec d hd act) 0 1 (by norm_num) (by norm_num))
+    Blocks.blockLimit (Blocks.expActSpec d hr_block_width act) 2
+      (Blocks.zLeft (S := Blocks.expActSpec d hr_block_width act) 0 1 (by norm_num) (by norm_num))
     = d * ∫ x, act' x ∂(ProbabilityTheory.gaussianReal 0 1)) ∧
-  Blocks.blockLimit (Blocks.expActSpec d hd id) 2
-      (Blocks.zLeft (S := Blocks.expActSpec d hd id) 0 1 (by norm_num) (by norm_num)) = d ∧
-  (∀ m : ℕ, 0 < m → ∀ j : Fin m,
-    ∫ W, Blocks.bvars (Blocks.expActSpec d hd id) m W 2 j ⟨1, by norm_num⟩ ⟨0, hd⟩
-        ∂(Blocks.denseLaw (Blocks.expActSpec d hd id) m)
+  Blocks.blockLimit (Blocks.expActSpec d hr_block_width id) 2
+      (Blocks.zLeft (S := Blocks.expActSpec d hr_block_width id) 0 1 (by norm_num) (by norm_num)) = d ∧
+  (∀ m : ℕ, ∀ (hr_at_least_one_term : 0 < m), ∀ j : Fin m,
+    ∫ W, Blocks.bvars (Blocks.expActSpec d hr_block_width id) m W 2 j ⟨1, by norm_num⟩ ⟨0, hr_block_width⟩
+        ∂(Blocks.denseLaw (Blocks.expActSpec d hr_block_width id) m)
       = (1 / Real.sqrt ((m * 1 : ℕ) : ℝ)) ^ 2 * (((m * d : ℕ) : ℝ) * 1 ^ 2) * 1)
 """,
 )
@@ -1082,7 +1082,7 @@ BLOCK_MASTER_PIECEWISE = Claim(
     Blocks.BlockKinksOK P K →
     ∀ (f : Programs.GenX.NonSmooth.PExpr (K * D)), f.WF →
       f.NoKinkAtom (Programs.stdPi (K * (D * D))) (fun ξ => Blocks.flatB (Blocks.blockZ S K ξ)) →
-      ∀ (ε : ℝ), 0 < ε →
+      ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun m => Blocks.denseLaw S m
           {Wd | ε ≤ |(∑ j, f.eval (Blocks.flatB (Blocks.bvars S m Wd K j))) / m
             - ∫ ξ, f.eval (Blocks.flatB (Blocks.blockZ S K ξ)) ∂(Programs.stdPi (K * (D * D)))|})
@@ -1109,11 +1109,11 @@ BLOCK_SINGLE_USE = Claim(
     lean_identity="""
 (∀ {D : ℕ} (S : Blocks.Spec D) (K : ℕ), Blocks.SingleUse S K → (∀ k m u, S.Ψ k m u = 0) →
   Programs.GenX.RankStableG (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) (K * (D * D)) ∧
-  ∀ k ≤ K * (D * D), ∀ ξ, Programs.GenX.zG (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) k
+  ∀ k (hd_program_prefix : k ≤ K * (D * D)), ∀ ξ, Programs.GenX.zG (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) k
       (Programs.GenX.thetaStarG (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S)
         (K * (D * D)) k) ξ
     = Programs.GenX.NonSmooth.diagRow (Blocks.bell S) ξ) ∧
-(∀ {D : ℕ} (ℓ : ℕ → ℝ) {n : ℕ} (t : ℕ) (e e' : Fin D), e' ≠ e → t * (D * D) + D * e' < n →
+(∀ {D : ℕ} (ℓ : ℕ → ℝ) {n : ℕ} (t : ℕ) (e e' : Fin D), ∀ (hd_distinct_indices : e' ≠ e), ∀ (hd_channel_index : t * (D * D) + D * e' < n),
   ℓ (t * (D * D) + D * e') ≠ 0 →
   Programs.stdPi n {ξ | Blocks.asmRow D (Programs.GenX.NonSmooth.diagRow ℓ ξ) t e'
       + (-1) * Blocks.asmRow D (Programs.GenX.NonSmooth.diagRow ℓ ξ) t e = 0} = 0)
@@ -1171,20 +1171,20 @@ BLOCK_MOE_TOPK = Claim(
                "definition `topSet` does not model (irrelevant: no ties a.s. in the limit)."),
     terms=(),
     lean_identity="""
-∀ (ds df N kk : ℕ) (h : Finset (Fin N) → Fin N → (Fin N → ℝ) → ℝ) (act : ℝ → ℝ) (hds : 0 < ds)
+∀ (ds df N kk : ℕ) (h : Finset (Fin N) → Fin N → (Fin N → ℝ) → ℝ) (act : ℝ → ℝ) (hr_input_width : 0 < ds)
   (hh : ∀ A e, ∃ C, ∀ r r', |h A e r - h A e r'| ≤ C * ‖r - r'‖) (Ca : ℝ) (hCa : 0 ≤ Ca)
   (ha : ∀ x y, |act x - act y| ≤ Ca * |x - y|),
-  Blocks.BlockKinksOK (Blocks.moeTopPW ds df N kk hds hh Ca hCa ha) 4 ∧
-  (∀ e e' : Fin N, e' ≠ e → Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N)))
-      {ξ | Blocks.lgLim ds df N (Blocks.moeTopSpec ds df N kk h act hds) ξ e'
-        + (-1) * Blocks.lgLim ds df N (Blocks.moeTopSpec ds df N kk h act hds) ξ e = 0} = 0) ∧
+  Blocks.BlockKinksOK (Blocks.moeTopPW ds df N kk hr_input_width hh Ca hCa ha) 4 ∧
+  (∀ e e' : Fin N, ∀ (hd_distinct_indices : e' ≠ e), Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N)))
+      {ξ | Blocks.lgLim ds df N (Blocks.moeTopSpec ds df N kk h act hr_input_width) ξ e'
+        + (-1) * Blocks.lgLim ds df N (Blocks.moeTopSpec ds df N kk h act hr_input_width) ξ e = 0} = 0) ∧
   ∀ (f : Programs.GenX.NonSmooth.PExpr (4 * (ds + N * df + N))), f.WF →
     f.NoKinkAtom (Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))
-      (fun ξ => Blocks.flatB (Blocks.blockZ (Blocks.moeTopSpec ds df N kk h act hds) 4 ξ)) →
-    ∀ (ε : ℝ), 0 < ε →
-    Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.moeTopSpec ds df N kk h act hds) m
-        {Wd | ε ≤ |(∑ j, f.eval (Blocks.flatB (Blocks.bvars (Blocks.moeTopSpec ds df N kk h act hds) m Wd 4 j))) / m
-          - ∫ ξ, f.eval (Blocks.flatB (Blocks.blockZ (Blocks.moeTopSpec ds df N kk h act hds) 4 ξ))
+      (fun ξ => Blocks.flatB (Blocks.blockZ (Blocks.moeTopSpec ds df N kk h act hr_input_width) 4 ξ)) →
+    ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+    Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.moeTopSpec ds df N kk h act hr_input_width) m
+        {Wd | ε ≤ |(∑ j, f.eval (Blocks.flatB (Blocks.bvars (Blocks.moeTopSpec ds df N kk h act hr_input_width) m Wd 4 j))) / m
+          - ∫ ξ, f.eval (Blocks.flatB (Blocks.blockZ (Blocks.moeTopSpec ds df N kk h act hr_input_width) 4 ξ))
               ∂(Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))|}) Filter.atTop (nhds 0)
 """,
 )
@@ -1203,17 +1203,17 @@ BLOCK_MOE_TOPK_WITNESS = Claim(
                "is k/N; that value is checked numerically, not proved.)"),
     terms=(),
     lean_identity="""
-∀ (ds df N kk : ℕ) (h : Finset (Fin N) → Fin N → (Fin N → ℝ) → ℝ) (act : ℝ → ℝ) (hds : 0 < ds),
+∀ (ds df N kk : ℕ) (h : Finset (Fin N) → Fin N → (Fin N → ℝ) → ℝ) (act : ℝ → ℝ) (hr_input_width : 0 < ds),
   (∀ A e, ∃ C, ∀ r r', |h A e r - h A e r'| ≤ C * ‖r - r'‖) → ∀ (Ca : ℝ), 0 ≤ Ca →
   (∀ x y, |act x - act y| ≤ Ca * |x - y|) → 1 ≤ kk → kk < N → ∀ (e0 : Fin N),
-  (∀ ε > 0, Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.moeTopSpec ds df N kk h act hds) m
-      {Wd | ε ≤ |(∑ j, Blocks.selInd kk (fun e => Blocks.rdc (Blocks.bvars (Blocks.moeTopSpec ds df N kk h act hds)
+  (∀ (ε : ℝ) (hd_positive_tolerance : ε > 0), Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.moeTopSpec ds df N kk h act hr_input_width) m
+      {Wd | ε ≤ |(∑ j, Blocks.selInd kk (fun e => Blocks.rdc (Blocks.bvars (Blocks.moeTopSpec ds df N kk h act hr_input_width)
             m Wd 4 j) 1 e) e0) / m
-        - ∫ ξ, Blocks.selInd kk (Blocks.lgLim ds df N (Blocks.moeTopSpec ds df N kk h act hds) ξ) e0
+        - ∫ ξ, Blocks.selInd kk (Blocks.lgLim ds df N (Blocks.moeTopSpec ds df N kk h act hr_input_width) ξ) e0
             ∂(Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))|}) Filter.atTop (nhds 0)) ∧
-  0 < ∫ ξ, Blocks.selInd kk (Blocks.lgLim ds df N (Blocks.moeTopSpec ds df N kk h act hds) ξ) e0
+  0 < ∫ ξ, Blocks.selInd kk (Blocks.lgLim ds df N (Blocks.moeTopSpec ds df N kk h act hr_input_width) ξ) e0
       ∂(Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N)))) ∧
-  ∫ ξ, Blocks.selInd kk (Blocks.lgLim ds df N (Blocks.moeTopSpec ds df N kk h act hds) ξ) e0
+  ∫ ξ, Blocks.selInd kk (Blocks.lgLim ds df N (Blocks.moeTopSpec ds df N kk h act hr_input_width) ξ) e0
       ∂(Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N)))) < 1
 """,
 )
@@ -1238,12 +1238,12 @@ BLOCK_MOE_SHARED_ROUTER = Claim(
                "conditional law of the logits N(0, R Rᵀ / d) concentrates.)"),
     terms=(),
     lean_identity="""
-(∀ {N d : ℕ} {F : (Fin N × Fin d → ℝ) → (Fin d → ℝ) → ℝ}, Measurable (Function.uncurry F) → ∀ {B : ℝ},
-  (∀ R x, |F R x| ≤ B) → ∀ {m : ℕ}, 0 < m → ∀ {ε : ℝ}, 0 < ε →
+(∀ {N d : ℕ} {F : (Fin N × Fin d → ℝ) → (Fin d → ℝ) → ℝ}, ∀ (hr_measurable : Measurable (Function.uncurry F)), ∀ {B : ℝ},
+  (∀ R x, |F R x| ≤ B) → ∀ {m : ℕ}, ∀ (hr_at_least_one_term : 0 < m), ∀ {ε : ℝ}, ∀ (hd_positive_tolerance : 0 < ε),
   Blocks.srLaw N d m {w | ε ≤ |Blocks.srAvg F w - Blocks.condMean F w.1|} ≤ ENNReal.ofReal (B ^ 2 / (m * ε ^ 2))) ∧
-(∀ {N d k : ℕ}, 1 ≤ k → k < N → ∀ (e0 : Fin N), 0 < d →
+(∀ {N d k : ℕ}, 1 ≤ k → k < N → ∀ (e0 : Fin N), ∀ (hr_at_least_one_term : 0 < d),
   ¬ ∃ c : ℝ, ∀ᵐ R ∂(Programs.stdG (Fin N × Fin d)), Blocks.condMean (Blocks.srStat k e0) R = c) ∧
-(∀ {N d k : ℕ}, 1 ≤ k → k < N → ∀ (e0 : Fin N), 0 < d →
+(∀ {N d k : ℕ}, 1 ≤ k → k < N → ∀ (e0 : Fin N), ∀ (hr_at_least_one_term : 0 < d),
   ¬ ∃ c : ℝ, ∀ ε > 0, Filter.Tendsto (fun m => Blocks.srLaw N d m {w | ε ≤ |Blocks.srAvg (Blocks.srStat k e0) w - c|})
     Filter.atTop (nhds 0))
 """,
@@ -1263,14 +1263,14 @@ BLOCK_MOE_EXPERT_WITNESS = Claim(
                "Gaussian integral of a nonzero continuous square."),
     terms=(),
     lean_identity="""
-∀ (ds df : ℕ) (act gate : ℝ → ℝ) (hds : 0 < ds) (hdf : 0 < df) (Ca Cg : ℝ), 0 ≤ Ca → 0 ≤ Cg →
+∀ (ds df : ℕ) (act gate : ℝ → ℝ) (hr_input_width : 0 < ds) (hr_block_width : 0 < df) (Ca Cg : ℝ), 0 ≤ Ca → 0 ≤ Cg →
   (∀ x y, |act x - act y| ≤ Ca * |x - y|) → (∀ x y, |gate x - gate y| ≤ Cg * |x - y|) →
   (∃ x, gate x ≠ 0) → (∃ y, act y ≠ 0) →
-  (∀ ε > 0, Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.moeSpec ds df act gate hds hdf) m
-      {Wd | ε ≤ |(∑ j, (Blocks.rdc (Blocks.bvars (Blocks.moeSpec ds df act gate hds hdf) m Wd 4 j) 3 0) ^ 2) / m
-        - Blocks.blockLimit (Blocks.moeSpec ds df act gate hds hdf) 4 (fun r => (Blocks.rdc r 3 0) ^ 2)|})
+  (∀ (ε : ℝ) (hd_positive_tolerance : ε > 0), Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.moeSpec ds df act gate hr_input_width hr_block_width) m
+      {Wd | ε ≤ |(∑ j, (Blocks.rdc (Blocks.bvars (Blocks.moeSpec ds df act gate hr_input_width hr_block_width) m Wd 4 j) 3 0) ^ 2) / m
+        - Blocks.blockLimit (Blocks.moeSpec ds df act gate hr_input_width hr_block_width) 4 (fun r => (Blocks.rdc r 3 0) ^ 2)|})
       Filter.atTop (nhds 0)) ∧
-  0 < Blocks.blockLimit (Blocks.moeSpec ds df act gate hds hdf) 4 (fun r => (Blocks.rdc r 3 0) ^ 2)
+  0 < Blocks.blockLimit (Blocks.moeSpec ds df act gate hr_input_width hr_block_width) 4 (fun r => (Blocks.rdc r 3 0) ^ 2)
 """,
 )
 
@@ -1295,7 +1295,7 @@ BLOCK_MASTER_STAT_PIECEWISE = Claim(
   Blocks.BlockKinksOK P K →
   ∀ (Fh : Programs.GenX.NonSmooth.PExpr (N + K * D)), Fh.WF → ∀ (μs : Fin N → ℝ),
   Fh.NoKinkAtom (Programs.stdPi (K * (D * D))) (fun ξ => Blocks.joint μs (Blocks.blockZ S K ξ)) →
-  ∀ (Mm : ∀ m, (Fin m → Fin K → Fin D → ℝ) → Fin N → ℝ), (∀ m, Measurable (Mm m)) →
+  ∀ (Mm : ∀ m, (Fin m → Fin K → Fin D → ℝ) → Fin N → ℝ), ∀ (hr_measurable : (∀ m, Measurable (Mm m))),
   (∀ i, Blocks.BCvP S (fun m W => Mm m (Blocks.bvars S m W K) i) (μs i)) →
   Blocks.BCvP S (fun m W => (∑ j, Fh.eval (Blocks.joint (Mm m (Blocks.bvars S m W K)) (Blocks.bvars S m W K j))) / m)
     (∫ ξ, Fh.eval (Blocks.joint μs (Blocks.blockZ S K ξ)) ∂(Programs.stdPi (K * (D * D))))
@@ -1332,19 +1332,19 @@ BLOCK_MOE_TRAIN_STEP = Claim(
                "`Blocks.mtMom_bcvp`). Convergence in probability, no rate; one step only."),
     terms=(),
     lean_identity="""
-∀ (ds df N kk : ℕ) (η ys : ℝ) (act act' : ℝ → ℝ) (hds : 0 < ds), 0 < df → ∀ (Ca Cd : ℝ), 0 ≤ Ca →
+∀ (ds df N kk : ℕ) (η ys : ℝ) (act act' : ℝ → ℝ) (hr_input_width : 0 < ds), ∀ (hr_at_least_one_term : 0 < df), ∀ (Ca Cd : ℝ), 0 ≤ Ca →
   (∀ x y, |act x - act y| ≤ Ca * |x - y|) → MeasureTheory.volume {x : ℝ | act x = 0} = 0 → 0 ≤ Cd →
   (∀ x y, |act' x - act' y| ≤ Cd * |x - y|) →
   (∀ μv : Fin 2 → ℝ, Blocks.R1NoTie df (N := N) kk η ys (act := act) (Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))
-    (fun ξ => Blocks.joint μv (Blocks.blockZ (Blocks.mtSpec ds df N hds) 4 ξ))) ∧
-  Blocks.BCvP (Blocks.mtSpec ds df N hds) (fun m W => (∑ j, Blocks.f1v (ds := ds) df N kk η ys act act'
-      (Blocks.joint (Blocks.mtMom df N kk act m (Blocks.bvars (Blocks.mtSpec ds df N hds) m W 4)) (Blocks.bvars (Blocks.mtSpec ds df N hds) m W 4 j))) / m)
-    (∫ ξ, Blocks.f1v (ds := ds) df N kk η ys act act' (Blocks.joint (Blocks.mtMomLim hds df N kk act) (Blocks.blockZ (Blocks.mtSpec ds df N hds) 4 ξ))
+    (fun ξ => Blocks.joint μv (Blocks.blockZ (Blocks.mtSpec ds df N hr_input_width) 4 ξ))) ∧
+  Blocks.BCvP (Blocks.mtSpec ds df N hr_input_width) (fun m W => (∑ j, Blocks.f1v (ds := ds) df N kk η ys act act'
+      (Blocks.joint (Blocks.mtMom df N kk act m (Blocks.bvars (Blocks.mtSpec ds df N hr_input_width) m W 4)) (Blocks.bvars (Blocks.mtSpec ds df N hr_input_width) m W 4 j))) / m)
+    (∫ ξ, Blocks.f1v (ds := ds) df N kk η ys act act' (Blocks.joint (Blocks.mtMomLim hr_input_width df N kk act) (Blocks.blockZ (Blocks.mtSpec ds df N hr_input_width) 4 ξ))
       ∂(Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))) ∧
-  ∀ e0 : Fin N, Blocks.BCvP (Blocks.mtSpec ds df N hds) (fun m W => (∑ j, Blocks.selInd kk (Blocks.r1v df N kk η ys act
-      (Blocks.joint (Blocks.mtMom df N kk act m (Blocks.bvars (Blocks.mtSpec ds df N hds) m W 4)) (Blocks.bvars (Blocks.mtSpec ds df N hds) m W 4 j))) e0) / m)
-    (∫ ξ, Blocks.selInd kk (Blocks.r1v df N kk η ys act (Blocks.joint (Blocks.mtMomLim hds df N kk act)
-      (Blocks.blockZ (Blocks.mtSpec ds df N hds) 4 ξ))) e0 ∂(Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N)))))
+  ∀ e0 : Fin N, Blocks.BCvP (Blocks.mtSpec ds df N hr_input_width) (fun m W => (∑ j, Blocks.selInd kk (Blocks.r1v df N kk η ys act
+      (Blocks.joint (Blocks.mtMom df N kk act m (Blocks.bvars (Blocks.mtSpec ds df N hr_input_width) m W 4)) (Blocks.bvars (Blocks.mtSpec ds df N hr_input_width) m W 4 j))) e0) / m)
+    (∫ ξ, Blocks.selInd kk (Blocks.r1v df N kk η ys act (Blocks.joint (Blocks.mtMomLim hr_input_width df N kk act)
+      (Blocks.blockZ (Blocks.mtSpec ds df N hr_input_width) 4 ξ))) e0 ∂(Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N)))))
 """,
 )
 
@@ -1363,25 +1363,25 @@ BLOCK_MOE_TRAIN_EXEC = Claim(
                "backward is the gradient a.s.: `block_moe_train_grad`."),
     terms=(),
     lean_identity="""
-∀ (ds df N kk : ℕ) (η ys : ℝ) (act act' : ℝ → ℝ) (hds : 0 < ds),
-  (∀ (m : ℕ) (Wd : Blocks.DIdx (Blocks.mtSpec ds df N hds) m → ℝ), 0 < m →
+∀ (ds df N kk : ℕ) (η ys : ℝ) (act act' : ℝ → ℝ) (hr_input_width : 0 < ds),
+  (∀ (m : ℕ) (Wd : Blocks.DIdx (Blocks.mtSpec ds df N hr_input_width) m → ℝ), ∀ (hr_at_least_one_term : 0 < m),
     (∀ (j : Fin m) (e : Fin N),
-      Blocks.mxR (Blocks.mtX hds Wd) (Blocks.mxStep kk η ys act act' (Blocks.mtX hds Wd) (Blocks.mtW0 hds Wd))
+      Blocks.mxR (Blocks.mtX hr_input_width Wd) (Blocks.mxStep kk η ys act act' (Blocks.mtX hr_input_width Wd) (Blocks.mtW0 hr_input_width Wd))
           (finProdFinEquiv (j, e))
-        = Blocks.r1v df N kk η ys act (Blocks.joint (Blocks.mtMom df N kk act m (Blocks.bvars (Blocks.mtSpec ds df N hds) m Wd 4))
-            (Blocks.bvars (Blocks.mtSpec ds df N hds) m Wd 4 j)) e) ∧
-    (0 < N * df → Blocks.mxF kk act (Blocks.mtX hds Wd) (Blocks.mxStep kk η ys act act' (Blocks.mtX hds Wd) (Blocks.mtW0 hds Wd))
-        = (∑ j, Blocks.f1v (ds := ds) df N kk η ys act act' (Blocks.joint (Blocks.mtMom df N kk act m (Blocks.bvars (Blocks.mtSpec ds df N hds) m Wd 4))
-            (Blocks.bvars (Blocks.mtSpec ds df N hds) m Wd 4 j))) / m)) ∧
-  (0 < df → 0 < N → ∀ (Ca Cd : ℝ), 0 ≤ Ca → (∀ x y, |act x - act y| ≤ Ca * |x - y|) →
+        = Blocks.r1v df N kk η ys act (Blocks.joint (Blocks.mtMom df N kk act m (Blocks.bvars (Blocks.mtSpec ds df N hr_input_width) m Wd 4))
+            (Blocks.bvars (Blocks.mtSpec ds df N hr_input_width) m Wd 4 j)) e) ∧
+    (∀ (hr_at_least_one_term : 0 < N * df), Blocks.mxF kk act (Blocks.mtX hr_input_width Wd) (Blocks.mxStep kk η ys act act' (Blocks.mtX hr_input_width Wd) (Blocks.mtW0 hr_input_width Wd))
+        = (∑ j, Blocks.f1v (ds := ds) df N kk η ys act act' (Blocks.joint (Blocks.mtMom df N kk act m (Blocks.bvars (Blocks.mtSpec ds df N hr_input_width) m Wd 4))
+            (Blocks.bvars (Blocks.mtSpec ds df N hr_input_width) m Wd 4 j))) / m)) ∧
+  (∀ (hr_at_least_one_term : 0 < df), ∀ (hr_at_least_one_term : 0 < N), ∀ (Ca Cd : ℝ), 0 ≤ Ca → (∀ x y, |act x - act y| ≤ Ca * |x - y|) →
     MeasureTheory.volume {x : ℝ | act x = 0} = 0 → 0 ≤ Cd → (∀ x y, |act' x - act' y| ≤ Cd * |x - y|) →
-    Blocks.BCvP (Blocks.mtSpec ds df N hds) (fun m W => Blocks.mxF kk act (Blocks.mtX hds W) (Blocks.mxStep kk η ys act act' (Blocks.mtX hds W) (Blocks.mtW0 hds W)))
-      (∫ ξ, Blocks.f1v (ds := ds) df N kk η ys act act' (Blocks.joint (Blocks.mtMomLim hds df N kk act) (Blocks.blockZ (Blocks.mtSpec ds df N hds) 4 ξ))
+    Blocks.BCvP (Blocks.mtSpec ds df N hr_input_width) (fun m W => Blocks.mxF kk act (Blocks.mtX hr_input_width W) (Blocks.mxStep kk η ys act act' (Blocks.mtX hr_input_width W) (Blocks.mtW0 hr_input_width W)))
+      (∫ ξ, Blocks.f1v (ds := ds) df N kk η ys act act' (Blocks.joint (Blocks.mtMomLim hr_input_width df N kk act) (Blocks.blockZ (Blocks.mtSpec ds df N hr_input_width) 4 ξ))
         ∂(Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))) ∧
-    ∀ e0 : Fin N, Blocks.BCvP (Blocks.mtSpec ds df N hds) (fun m W => (∑ j, Blocks.selInd kk
-        (Blocks.mxRB (Blocks.mtX hds W) (Blocks.mxStep kk η ys act act' (Blocks.mtX hds W) (Blocks.mtW0 hds W)) j) e0) / m)
-      (∫ ξ, Blocks.selInd kk (Blocks.r1v df N kk η ys act (Blocks.joint (Blocks.mtMomLim hds df N kk act)
-        (Blocks.blockZ (Blocks.mtSpec ds df N hds) 4 ξ))) e0 ∂(Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))))
+    ∀ e0 : Fin N, Blocks.BCvP (Blocks.mtSpec ds df N hr_input_width) (fun m W => (∑ j, Blocks.selInd kk
+        (Blocks.mxRB (Blocks.mtX hr_input_width W) (Blocks.mxStep kk η ys act act' (Blocks.mtX hr_input_width W) (Blocks.mtW0 hr_input_width W)) j) e0) / m)
+      (∫ ξ, Blocks.selInd kk (Blocks.r1v df N kk η ys act (Blocks.joint (Blocks.mtMomLim hr_input_width df N kk act)
+        (Blocks.blockZ (Blocks.mtSpec ds df N hr_input_width) 4 ξ))) e0 ∂(Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))))
 """,
 )
 
@@ -1411,11 +1411,11 @@ BLOCK_MOE_TRAIN_GRAD = Claim(
   (∀ j e e', e ≠ e' → Blocks.mxRB x W j e ≠ Blocks.mxRB x W j e') →
   (∀ q, HasDerivAt act (act' (Blocks.mxU x W q)) (Blocks.mxU x W q)) →
   HasDerivAt (fun t => Blocks.lossM kk ys act x (W.line D t)) ((Blocks.mxGrad kk ys act act' x W).dot D) 0) ∧
-(∀ {ds df N : ℕ} (hds : 0 < ds) {m : ℕ} (kk : ℕ) (ys : ℝ) (act act' : ℝ → ℝ), 0 < m →
+(∀ {ds df N : ℕ} (hr_input_width : 0 < ds) {m : ℕ} (kk : ℕ) (ys : ℝ) (act act' : ℝ → ℝ), ∀ (hr_at_least_one_term : 0 < m),
   (∀ u, u ≠ 0 → HasDerivAt act (act' u) u) →
-  ∀ᵐ W ∂(Blocks.denseLaw (Blocks.mtSpec ds df N hds) m), ∀ D : Blocks.MW m ds df N,
-    HasDerivAt (fun t => Blocks.lossM kk ys act (Blocks.mtX hds W) ((Blocks.mtW0 hds W).line D t))
-      ((Blocks.mxGrad kk ys act act' (Blocks.mtX hds W) (Blocks.mtW0 hds W)).dot D) 0)
+  ∀ᵐ W ∂(Blocks.denseLaw (Blocks.mtSpec ds df N hr_input_width) m), ∀ D : Blocks.MW m ds df N,
+    HasDerivAt (fun t => Blocks.lossM kk ys act (Blocks.mtX hr_input_width W) ((Blocks.mtW0 hr_input_width W).line D t))
+      ((Blocks.mxGrad kk ys act act' (Blocks.mtX hr_input_width W) (Blocks.mtW0 hr_input_width W)).dot D) 0)
 """,
 )
 
@@ -1435,27 +1435,27 @@ BLOCK_RECT_ZDOT = Claim(
                "uncorrelated) when the earlier class pivots are nonzero."),
     terms=(),
     lean_identity="""
-(∀ {D : ℕ} (S : Blocks.Spec D) (hPL : Blocks.BlockPL S) (hlab : Blocks.LabInj S) {K k : ℕ} (hk : k < K) (a : Fin (S.outD k)) (b : Fin (S.inD k)) (ξ : Fin (K * (D * D)) → ℝ),
+(∀ {D : ℕ} (S : Blocks.Spec D) (hPL : Blocks.BlockPL S) (hlab : Blocks.LabInj S) {K k : ℕ} (hd_program_index : k < K) (a : Fin (S.outD k)) (b : Fin (S.inD k)) (ξ : Fin (K * (D * D)) → ℝ),
    Programs.GenX.resStar (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) (K * (D * D)) (Blocks.eIdx k (S.chO k a) (S.chI k b))
-         (fun i => ξ (Fin.castLE (Blocks.eIdx_lt hk _ _).le i))
+         (fun i => ξ (Fin.castLE (Blocks.eIdx_lt hd_program_index _ _).le i))
        = Blocks.bRes S K k (S.chI k b) ξ / Real.sqrt (S.dI (S.mat k)))
 ∧
-(∀ {D : ℕ} (S : Blocks.Spec D) (hPL : Blocks.BlockPL S) (hlab : Blocks.LabInj S) {K k : ℕ} (hk : k < K) (a : Fin (S.outD k)),
+(∀ {D : ℕ} (S : Blocks.Spec D) (hPL : Blocks.BlockPL S) (hlab : Blocks.LabInj S) {K k : ℕ} (hd_program_index : k < K) (a : Fin (S.outD k)),
    (∀ ξ : Fin (K * (D * D)) → ℝ, Blocks.bZdot S K k (S.chO k a) ξ
        = ∑ t : Fin k, if Blocks.OppUse S t k then Blocks.bZdotC S K k t (S.chO k a) * Blocks.bDir S K (S.chO k a) ξ t else 0) ∧
-     ∀ t : ℕ, t < k → Blocks.OppUse S t k →
+     ∀ t : ℕ, ∀ (hd_instruction_index : t < k), ∀ (hd_opposite_use : Blocks.OppUse S t k),
        Blocks.bZdotC S K k t (S.chO k a)
          = (∑ b : Fin (S.inD k), Blocks.bProj S K k t (S.chO k a) (S.chI k b)) / Real.sqrt (S.dI (S.mat k)))
 ∧
-(∀ {D : ℕ} (S : Blocks.Spec D) (hPL : Blocks.BlockPL S) (hlab : Blocks.LabInj S) {K k : ℕ} (hk : k < K) (hpiv : ∀ t < k, Blocks.OppUse S t k → Blocks.cChol S K k t t ≠ 0),
+(∀ {D : ℕ} (S : Blocks.Spec D) (hPL : Blocks.BlockPL S) (hlab : Blocks.LabInj S) {K k : ℕ} (hd_program_index : k < K) (hpiv : ∀ t < k, Blocks.OppUse S t k → Blocks.cChol S K k t t ≠ 0),
    ∀ (a : Fin (S.outD k)) (ξ : Fin (K * (D * D)) → ℝ), Blocks.bZdot S K k (S.chO k a) ξ
        = ∑ t : Fin k, if Blocks.OppUse S t k then Blocks.cZdotC S K k t * Blocks.cDir S K k (S.chO k a) ξ t else 0)
 ∧
-(∀ {D : ℕ} (S : Blocks.Spec D) (hPL : Blocks.BlockPL S) (hlab : Blocks.LabInj S) {K k : ℕ} (hk : k < K),
-   (∀ t u : Fin k, Blocks.OppUse S t k → Blocks.OppUse S u k →
+(∀ {D : ℕ} (S : Blocks.Spec D) (hPL : Blocks.BlockPL S) (hlab : Blocks.LabInj S) {K k : ℕ} (hd_program_index : k < K),
+   (∀ t u : Fin k, ∀ (hd_opposite_use : Blocks.OppUse S t k), ∀ (hd_opposite_use : Blocks.OppUse S u k),
        (∑ a : Fin (S.outD k), ∫ ξ, Blocks.cDir S K k (S.chO k a) ξ t * Blocks.cDir S K k (S.chO k a) ξ u ∂(Programs.stdPi (K * (D * D))))
            / S.outD k = if t = u ∧ Blocks.cChol S K k t t ≠ 0 then 1 else 0) ∧
-     (∀ (b : Fin (S.inD k)) (t u : Fin k), Blocks.OppUse S t k → Blocks.OppUse S u k →
+     (∀ (b : Fin (S.inD k)) (t u : Fin k), ∀ (hd_opposite_use : Blocks.OppUse S t k), ∀ (hd_opposite_use : Blocks.OppUse S u k),
        ∫ ξ, Blocks.cXi S K k (S.chI k b) ξ t * Blocks.cXi S K k (S.chI k b) ξ u ∂(Programs.stdPi (K * (D * D)))
          = if t = u ∧ Blocks.cChol S K k t t ≠ 0 then 1 else 0))
 """,
@@ -1475,23 +1475,23 @@ BLOCK_RECT_ZDOT_WITNESS = Claim(
                "class coefficient and Ż term dO / dI, gain bound with equality at inD / dI = dO / dI, summed limit dO."),
     terms=(),
     lean_identity="""
-(∀ (dO dI : ℕ) (hO : 0 < dO) (hI : 0 < dI),
-   Blocks.BlockPL (Blocks.rzSpec dO dI hO) ∧ Blocks.BlockMomentFree (Blocks.rzSpec dO dI hO) ∧ Blocks.LabInj (Blocks.rzSpec dO dI hO) ∧
-     Blocks.cChol (Blocks.rzSpec dO dI hO) 2 1 0 0 = 1 ∧ (Blocks.rzSpec dO dI hO).outD 1 = dO ∧ (Blocks.rzSpec dO dI hO).inD 1 = dI ∧
-     Blocks.cZdotC (Blocks.rzSpec dO dI hO) 2 1 0 = 1 ∧
-     (∀ (a : Fin ((Blocks.rzSpec dO dI hO).outD 1)) (ξ : Fin (2 * ((dO + dI) * (dO + dI))) → ℝ),
-       Blocks.bZdot (Blocks.rzSpec dO dI hO) 2 1 ((Blocks.rzSpec dO dI hO).chO 1 a) ξ = 1) ∧
-     ∑ b : Fin ((Blocks.rzSpec dO dI hO).inD 1), Blocks.bBuilt (Blocks.rzSpec dO dI hO) 2 1 ((Blocks.rzSpec dO dI hO).chI 1 b) = dO ∧
-     ∑ b : Fin ((Blocks.rzSpec dO dI hO).inD 1),
-       ∫ ξ, Blocks.bRes (Blocks.rzSpec dO dI hO) 2 1 ((Blocks.rzSpec dO dI hO).chI 1 b) ξ ^ 2 ∂(Programs.stdPi (2 * ((dO + dI) * (dO + dI)))) = dO ∧
-     (∑ a : Fin ((Blocks.rzSpec dO dI hO).outD 1), ∫ ξ, Blocks.bZdot (Blocks.rzSpec dO dI hO) 2 1 ((Blocks.rzSpec dO dI hO).chO 1 a) ξ ^ 2
+(∀ (dO dI : ℕ) (hr_block_width : 0 < dO) (hr_input_width : 0 < dI),
+   Blocks.BlockPL (Blocks.rzSpec dO dI hr_block_width) ∧ Blocks.BlockMomentFree (Blocks.rzSpec dO dI hr_block_width) ∧ Blocks.LabInj (Blocks.rzSpec dO dI hr_block_width) ∧
+     Blocks.cChol (Blocks.rzSpec dO dI hr_block_width) 2 1 0 0 = 1 ∧ (Blocks.rzSpec dO dI hr_block_width).outD 1 = dO ∧ (Blocks.rzSpec dO dI hr_block_width).inD 1 = dI ∧
+     Blocks.cZdotC (Blocks.rzSpec dO dI hr_block_width) 2 1 0 = 1 ∧
+     (∀ (a : Fin ((Blocks.rzSpec dO dI hr_block_width).outD 1)) (ξ : Fin (2 * ((dO + dI) * (dO + dI))) → ℝ),
+       Blocks.bZdot (Blocks.rzSpec dO dI hr_block_width) 2 1 ((Blocks.rzSpec dO dI hr_block_width).chO 1 a) ξ = 1) ∧
+     ∑ b : Fin ((Blocks.rzSpec dO dI hr_block_width).inD 1), Blocks.bBuilt (Blocks.rzSpec dO dI hr_block_width) 2 1 ((Blocks.rzSpec dO dI hr_block_width).chI 1 b) = dO ∧
+     ∑ b : Fin ((Blocks.rzSpec dO dI hr_block_width).inD 1),
+       ∫ ξ, Blocks.bRes (Blocks.rzSpec dO dI hr_block_width) 2 1 ((Blocks.rzSpec dO dI hr_block_width).chI 1 b) ξ ^ 2 ∂(Programs.stdPi (2 * ((dO + dI) * (dO + dI)))) = dO ∧
+     (∑ a : Fin ((Blocks.rzSpec dO dI hr_block_width).outD 1), ∫ ξ, Blocks.bZdot (Blocks.rzSpec dO dI hr_block_width) 2 1 ((Blocks.rzSpec dO dI hr_block_width).chO 1 a) ξ ^ 2
          ∂(Programs.stdPi (2 * ((dO + dI) * (dO + dI))))) / dO
        = (dI : ℝ) / dI * ((dI : ℝ) / dO)
-         * ((∑ b : Fin ((Blocks.rzSpec dO dI hO).inD 1), Blocks.bBuilt (Blocks.rzSpec dO dI hO) 2 1 ((Blocks.rzSpec dO dI hO).chI 1 b)) / dI) ∧
-     Blocks.blockLimit (Blocks.rzSpec dO dI hO) 2
-       (fun r => ∑ a : Fin ((Blocks.rzSpec dO dI hO).outD 1), r 1 ((Blocks.rzSpec dO dI hO).chO 1 a)) = dO)
+         * ((∑ b : Fin ((Blocks.rzSpec dO dI hr_block_width).inD 1), Blocks.bBuilt (Blocks.rzSpec dO dI hr_block_width) 2 1 ((Blocks.rzSpec dO dI hr_block_width).chI 1 b)) / dI) ∧
+     Blocks.blockLimit (Blocks.rzSpec dO dI hr_block_width) 2
+       (fun r => ∑ a : Fin ((Blocks.rzSpec dO dI hr_block_width).outD 1), r 1 ((Blocks.rzSpec dO dI hr_block_width).chO 1 a)) = dO)
 ∧
-(∀ (dI : ℕ) (hI : 0 < dI),
+(∀ (dI : ℕ) (hr_input_width : 0 < dI),
    Blocks.BlockPL (Blocks.prSpec dI) ∧ Blocks.BlockMomentFree (Blocks.prSpec dI) ∧ Blocks.LabInj (Blocks.prSpec dI) ∧ (Blocks.prSpec dI).outD 1 = 2 ∧
      (∀ (a : Fin ((Blocks.prSpec dI).outD 1)) (ξ : Fin (2 * ((2 + dI) * (2 + dI))) → ℝ),
        Blocks.bInp (Blocks.prSpec dI) 2 0 ((Blocks.prSpec dI).chO 1 a) ξ = Blocks.prc a) ∧
@@ -1501,7 +1501,7 @@ BLOCK_RECT_ZDOT_WITNESS = Claim(
        Blocks.bZdot (Blocks.prSpec dI) 2 1 ((Blocks.prSpec dI).chO 1 a) ξ = Blocks.prc a) ∧
      ∀ a : Fin ((Blocks.prSpec dI).outD 1), Blocks.blockLimit (Blocks.prSpec dI) 2 (fun r => r 1 ((Blocks.prSpec dI).chO 1 a)) = Blocks.prc a)
 ∧
-(∀ (dI : ℕ) (hI : 0 < dI),
+(∀ (dI : ℕ) (hr_input_width : 0 < dI),
    Blocks.BlockPL (Blocks.pr2Spec dI) ∧ Blocks.BlockMomentFree (Blocks.pr2Spec dI) ∧ Blocks.LabInj (Blocks.pr2Spec dI) ∧ (Blocks.pr2Spec dI).outD 3 = 2 ∧
      Blocks.cChol (Blocks.pr2Spec dI) 4 3 1 1 = Real.sqrt (5 / 2) ∧ Blocks.cChol (Blocks.pr2Spec dI) 4 3 2 1 = Real.sqrt (5 / 2) ∧
      Blocks.cChol (Blocks.pr2Spec dI) 4 3 2 2 = 1 ∧ Blocks.cZdotC (Blocks.pr2Spec dI) 4 3 1 = Real.sqrt 10 ∧ Blocks.cZdotC (Blocks.pr2Spec dI) 4 3 2 = 1 ∧
@@ -1511,21 +1511,21 @@ BLOCK_RECT_ZDOT_WITNESS = Claim(
      ∀ a : Fin ((Blocks.pr2Spec dI).outD 3),
        Blocks.blockLimit (Blocks.pr2Spec dI) 4 (fun r => r 3 ((Blocks.pr2Spec dI).chO 3 a)) = 2 * Blocks.prc a)
 ∧
-(∀ (dO dI : ℕ) (hO : 0 < dO) (hI : 0 < dI),
-   Blocks.BlockPL (Blocks.rtSpec dO dI hO) ∧ Blocks.BlockMomentFree (Blocks.rtSpec dO dI hO) ∧ Blocks.LabInj (Blocks.rtSpec dO dI hO) ∧
-     Blocks.cChol (Blocks.rtSpec dO dI hO) 2 1 0 0 = 1 ∧ (Blocks.rtSpec dO dI hO).outD 1 = dI ∧ (Blocks.rtSpec dO dI hO).inD 1 = dO ∧
-     Blocks.cZdotC (Blocks.rtSpec dO dI hO) 2 1 0 = (dO : ℝ) / dI ∧
-     (∀ (a : Fin ((Blocks.rtSpec dO dI hO).outD 1)) (ξ : Fin (2 * ((dO + dI) * (dO + dI))) → ℝ),
-       Blocks.bZdot (Blocks.rtSpec dO dI hO) 2 1 ((Blocks.rtSpec dO dI hO).chO 1 a) ξ = (dO : ℝ) / dI) ∧
-     ∑ b : Fin ((Blocks.rtSpec dO dI hO).inD 1), Blocks.bBuilt (Blocks.rtSpec dO dI hO) 2 1 ((Blocks.rtSpec dO dI hO).chI 1 b) = dO ∧
-     ∑ b : Fin ((Blocks.rtSpec dO dI hO).inD 1),
-       ∫ ξ, Blocks.bRes (Blocks.rtSpec dO dI hO) 2 1 ((Blocks.rtSpec dO dI hO).chI 1 b) ξ ^ 2 ∂(Programs.stdPi (2 * ((dO + dI) * (dO + dI)))) = dO ∧
-     (∑ a : Fin ((Blocks.rtSpec dO dI hO).outD 1), ∫ ξ, Blocks.bZdot (Blocks.rtSpec dO dI hO) 2 1 ((Blocks.rtSpec dO dI hO).chO 1 a) ξ ^ 2
+(∀ (dO dI : ℕ) (hr_block_width : 0 < dO) (hr_input_width : 0 < dI),
+   Blocks.BlockPL (Blocks.rtSpec dO dI hr_block_width) ∧ Blocks.BlockMomentFree (Blocks.rtSpec dO dI hr_block_width) ∧ Blocks.LabInj (Blocks.rtSpec dO dI hr_block_width) ∧
+     Blocks.cChol (Blocks.rtSpec dO dI hr_block_width) 2 1 0 0 = 1 ∧ (Blocks.rtSpec dO dI hr_block_width).outD 1 = dI ∧ (Blocks.rtSpec dO dI hr_block_width).inD 1 = dO ∧
+     Blocks.cZdotC (Blocks.rtSpec dO dI hr_block_width) 2 1 0 = (dO : ℝ) / dI ∧
+     (∀ (a : Fin ((Blocks.rtSpec dO dI hr_block_width).outD 1)) (ξ : Fin (2 * ((dO + dI) * (dO + dI))) → ℝ),
+       Blocks.bZdot (Blocks.rtSpec dO dI hr_block_width) 2 1 ((Blocks.rtSpec dO dI hr_block_width).chO 1 a) ξ = (dO : ℝ) / dI) ∧
+     ∑ b : Fin ((Blocks.rtSpec dO dI hr_block_width).inD 1), Blocks.bBuilt (Blocks.rtSpec dO dI hr_block_width) 2 1 ((Blocks.rtSpec dO dI hr_block_width).chI 1 b) = dO ∧
+     ∑ b : Fin ((Blocks.rtSpec dO dI hr_block_width).inD 1),
+       ∫ ξ, Blocks.bRes (Blocks.rtSpec dO dI hr_block_width) 2 1 ((Blocks.rtSpec dO dI hr_block_width).chI 1 b) ξ ^ 2 ∂(Programs.stdPi (2 * ((dO + dI) * (dO + dI)))) = dO ∧
+     (∑ a : Fin ((Blocks.rtSpec dO dI hr_block_width).outD 1), ∫ ξ, Blocks.bZdot (Blocks.rtSpec dO dI hr_block_width) 2 1 ((Blocks.rtSpec dO dI hr_block_width).chO 1 a) ξ ^ 2
          ∂(Programs.stdPi (2 * ((dO + dI) * (dO + dI))))) / dI
        = (dO : ℝ) / dI * ((dO : ℝ) / dI)
-         * ((∑ b : Fin ((Blocks.rtSpec dO dI hO).inD 1), Blocks.bBuilt (Blocks.rtSpec dO dI hO) 2 1 ((Blocks.rtSpec dO dI hO).chI 1 b)) / dO) ∧
-     Blocks.blockLimit (Blocks.rtSpec dO dI hO) 2
-       (fun r => ∑ a : Fin ((Blocks.rtSpec dO dI hO).outD 1), r 1 ((Blocks.rtSpec dO dI hO).chO 1 a)) = dO)
+         * ((∑ b : Fin ((Blocks.rtSpec dO dI hr_block_width).inD 1), Blocks.bBuilt (Blocks.rtSpec dO dI hr_block_width) 2 1 ((Blocks.rtSpec dO dI hr_block_width).chI 1 b)) / dO) ∧
+     Blocks.blockLimit (Blocks.rtSpec dO dI hr_block_width) 2
+       (fun r => ∑ a : Fin ((Blocks.rtSpec dO dI hr_block_width).outD 1), r 1 ((Blocks.rtSpec dO dI hr_block_width).chO 1 a)) = dO)
 """,
 )
 
@@ -1541,7 +1541,7 @@ BLOCK_RAY_WITNESS = Claim(
            (fun i => act (Ops.linear (1 / Real.sqrt (nI n)) U (fun _ => 1) i)) j) / nI n
          = (nO n : ℝ) / nI n * ((∑ i, act (Ops.linear (1 / Real.sqrt (nI n)) U (fun _ => 1) i)
              * Ops.linear (1 / Real.sqrt (nI n)) U (fun _ => 1) i) / nO n)) ∧
-     ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Limits.weightLaw (nO n) (nI n)
+     ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε), Filter.Tendsto (fun n => Limits.weightLaw (nO n) (nI n)
        {U | ε ≤ |(∑ j, Ops.linearT (1 / Real.sqrt (nI n)) U
            (fun i => act (Ops.linear (1 / Real.sqrt (nI n)) U (fun _ => 1) i)) j) / nI n
          - ρ * ∫ x, act x * x ∂(gaussianReal 0 1)|}) Filter.atTop (nhds 0))
@@ -1549,7 +1549,7 @@ BLOCK_RAY_WITNESS = Claim(
 (∀ (n : ℕ → Fin Blocks.rayP.C → ℕ) (ρ : Fin Blocks.rayP.C → ℝ) (hρ : ∀ c, 0 < ρ c) (hn : ∀ c, Filter.Tendsto (fun N => (n N c : ℝ) / N) Filter.atTop (nhds (ρ c))),
    (∀ N (W : Blocks.CIdx Blocks.rayP (n N) → ℝ), Blocks.cAvg Blocks.rayP (n N) W 2 1 (fun r => r 1)
        = (n N 0 : ℝ) / n N 1 * ((∑ i : Fin (n N 0), Blocks.cvars Blocks.rayP (n N) W 2 0 i ^ 2) / n N 0)) ∧
-     ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun N => Blocks.cLaw Blocks.rayP (n N)
+     ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε), Filter.Tendsto (fun N => Blocks.cLaw Blocks.rayP (n N)
        {W | ε ≤ |Blocks.cAvg Blocks.rayP (n N) W 2 1 (fun r => r 1) - ρ 0 / ρ 1|}) Filter.atTop (nhds 0))
 """,
 )
@@ -1560,9 +1560,9 @@ BLOCK_RAY_TRANSFER = Claim(
     statement=("Transfer of the block limit to dimension-class programs (`Blocks.CSpec`: classes of sizes n_c, matrices dense n_(rowC) x n_(colC) iid N(0, 1)). (1) `class_ray_transfer`: with Lipschitz nonlinearities and class sizes n_c(N) = d_c m(N) + o(m(N)), m(N) -> ∞, the class-c average of any pseudo-Lipschitz (degree 1) test function converges in probability to the limit of the block program of exact sizes d_c m (`toBlock`). (2) `class_ray_transfer_real`: for bounded Lipschitz nonlinearities and test functions and any real ratios n_c(N) / N -> ρ_c > 0 the class average converges in probability to a deterministic L, and L is the limit of the block limits of every rational approximation d_c(j) / q(j) -> ρ_c. (3) `class_ray_witness_block`: the block program of `rayP` (`block_ray_witness`) at exact sizes d has the class-1 limit d_0 / d_1, the limit object of (1) for that witness. Programs with an unbounded nonlinearity are covered by (1) at rational ratios only. The nonzero instances on irrational ratios are the witnesses of `block_ray_witness` (unbounded test functions and transposed outputs), outside (2)'s bounded hypotheses; a bounded nonzero witness of (2) is open."),
     terms=(),
     lean_identity="""
-(∀ (P : Blocks.CSpec) {D : ℕ} (d : Fin P.C → ℕ) (hD : 0 < D) (hdD : ∀ c, d c ≤ D) (hd : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k)) (n : ℕ → Fin P.C → ℕ) (m : ℕ → ℕ) (hm : Filter.Tendsto m Filter.atTop Filter.atTop) (hn : ∀ c, Filter.Tendsto (fun N => ((n N c : ℝ) - d c * m N) / m N) Filter.atTop (nhds 0)) (K : ℕ) (c : Fin P.C) (f : (Fin K → ℝ) → ℝ) (L : ℝ) (hf : Limits.PseudoLipschitz f L 1) (ε : ℝ) (hε : 0 < ε),
+(∀ (P : Blocks.CSpec) {D : ℕ} (d : Fin P.C → ℕ) (hr_at_least_one_term : 0 < D) (hd_block_padding : ∀ c, d c ≤ D) (hr_block_width : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k)) (n : ℕ → Fin P.C → ℕ) (m : ℕ → ℕ) (hm : Filter.Tendsto m Filter.atTop Filter.atTop) (hn : ∀ c, Filter.Tendsto (fun N => ((n N c : ℝ) - d c * m N) / m N) Filter.atTop (nhds 0)) (K : ℕ) (c : Fin P.C) (f : (Fin K → ℝ) → ℝ) (L : ℝ) (hf : Limits.PseudoLipschitz f L 1) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
    Filter.Tendsto (fun N => Blocks.cLaw P (n N)
-       {W | ε ≤ |Blocks.cAvg P (n N) W K c f - Blocks.blockLimit (Blocks.toBlock P d hD hdD) K (Blocks.classTest P d hdD c f)|})
+       {W | ε ≤ |Blocks.cAvg P (n N) W K c f - Blocks.blockLimit (Blocks.toBlock P d hr_at_least_one_term hd_block_padding) K (Blocks.classTest P d hd_block_padding c f)|})
        Filter.atTop (nhds 0))
 ∧
 (∀ (P : Blocks.CSpec) (hφ : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k)) (hφb : ∀ k, ∃ B : ℝ, ∀ u, |P.φ k u| ≤ B) (n : ℕ → Fin P.C → ℕ) (ρ : Fin P.C → ℝ) (hρ : ∀ c, 0 < ρ c) (hn : ∀ c, Filter.Tendsto (fun N => (n N c : ℝ) / N) Filter.atTop (nhds (ρ c))) (K : ℕ) (c : Fin P.C) (f : (Fin K → ℝ) → ℝ) (Lf : NNReal) (hf : LipschitzWith Lf f) (hfb : ∃ B : ℝ, ∀ u, |f u| ≤ B),
@@ -1573,8 +1573,8 @@ BLOCK_RAY_TRANSFER = Claim(
          Filter.Tendsto (fun j => Blocks.blockLimit (Blocks.toBlock P (d j) (hD j) (hdD j)) K (Blocks.classTest P (d j) (hdD j) c f))
            Filter.atTop (nhds L))
 ∧
-(∀ (d : Fin Blocks.rayP.C → ℕ) (hd : ∀ c, 0 < d c) {D : ℕ} (hD : 0 < D) (hdD : ∀ c, d c ≤ D),
-   Blocks.blockLimit (Blocks.toBlock Blocks.rayP d hD hdD) 2 (Blocks.classTest Blocks.rayP d hdD 1 (fun r : Fin 2 → ℝ => r 1)) = (d 0 : ℝ) / d 1)
+(∀ (d : Fin Blocks.rayP.C → ℕ) (hr_block_width : ∀ c, 0 < d c) {D : ℕ} (hr_at_least_one_term : 0 < D) (hd_block_padding : ∀ c, d c ≤ D),
+   Blocks.blockLimit (Blocks.toBlock Blocks.rayP d hr_at_least_one_term hd_block_padding) 2 (Blocks.classTest Blocks.rayP d hd_block_padding 1 (fun r : Fin 2 → ℝ => r 1)) = (d 0 : ℝ) / d 1)
 """,
 )
 
