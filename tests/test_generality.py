@@ -18,11 +18,11 @@ from tensor_engine.assumptions import Decision
 from tensor_engine.defn import term as t
 from tensor_engine.defn.run import interpret
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.parameterization import PastCrossover
+from tensor_engine.parameterization import PastCrossover, Status
 from tensor_engine.solve import RayLimit
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import Context
-from tensor_engine.torch_optim import EngineOptimizer, layout_item
+from tensor_engine.torch_optim import EngineOptimizer, layout_item, stored_layout
 from tests.generality_probes import NOVEL, RESPELLINGS
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -107,17 +107,42 @@ def check_term(name, definition, respelling, table=TERMS):
     assert known[name] == ("respelling" if respelling else "novel", fingerprint(definition))
 
 
+def transferred(mono, ratios, base=1.):
+    """Independent evaluation: the widths and base coefficients here are powers of two."""
+    return base * math.prod(ratios[axis] ** float(power) for axis, power in mono.powers)
+
+
 def check_groups(model, groups):
     assert len(groups) == len(model.params) and {g["name"] for g in groups} == set(model.params)
     for group in groups:
         key = group["name"]
         assert len(group["params"]) == 1 and group["params"][0] is model.params[key]
-        rule = model.rules[key.rsplit("__", 1)[0]]
-        for field, base in (("lr", .125), ("eps", .001), ("weight_decay", .25)):
-            assert group[field] == getattr(rule, field).value(model.shape.ratios, base)
+        name = key.rsplit("__", 1)[0]
+        rule, parameter = model.rules[name], model.graph.params[name]
+        assert stored_layout(group) == dict(group_ndim=len(parameter.group_dims), out_ndim=len(parameter.out_dims),
+                                            side="in", transposed=False, member_shape=None)
+        for field, base in (("lr", .125), ("eps", 2**-10), ("weight_decay", .25)):
+            assert group[field] == transferred(getattr(rule, field), model.shape.ratios, base)
         assert group["betas"] == (.5, .75)
         assert group["contract"] == (*rule.contract.update, layout_item(group))
-    EngineOptimizer([dict(group) for group in groups])
+    check_steps(groups)
+
+
+def check_steps(groups):
+    """Exercise the rendered layouts on independent copies; compare the first and a stateful update."""
+    actual = EngineOptimizer([dict(g, params=[torch.nn.Parameter(g["params"][0].detach().clone())]) for g in groups])
+    expected = torch.optim.AdamW([dict(params=[torch.nn.Parameter(g["params"][0].detach().clone())],
+                                       **{k: g[k] for k in ("lr", "eps", "betas", "weight_decay")}) for g in groups])
+    pairs = [(a["params"][0], b["params"][0]) for a, b in zip(actual.param_groups, expected.param_groups, strict=True)]
+    generator = torch.Generator().manual_seed(411)
+    for _ in range(2):
+        for a, b in pairs:
+            a.grad = torch.randn(a.shape, generator=generator, dtype=a.dtype)
+            b.grad = a.grad.clone()
+        actual.step()
+        expected.step()
+        for a, b in pairs:
+            torch.testing.assert_close(a, b)
 
 
 def check_matrices(model, seed):
@@ -128,9 +153,9 @@ def check_matrices(model, seed):
         if p is None or not p.is_matrix:
             continue
         stored = model.params[model.key(p.name, 0)]
-        scale = model.rules[p.name].init_std.value(model.shape.ratios)
+        scale = transferred(model.rules[p.name].init_std, model.shape.ratios)
         std = scale / math.sqrt(math.prod(d.base_size for d in p.in_dims))
-        shape = tuple(int(d.size.value(model.shape.ratios, d.base_size)) for d in p.shape)
+        shape = tuple(int(transferred(d.size, model.shape.ratios, d.base_size)) for d in p.shape)
         assert tuple(stored.shape) == shape
         expected = torch.randn(shape, generator=rng) * std
         assert torch.equal(stored, expected), p.name
@@ -157,7 +182,7 @@ def example(probe, inputs, ratio=1):
     ratios = {"width": ratio}
 
     def size(d):
-        return int(d.size.value(ratios, d.base_size))
+        return int(transferred(d.size, ratios, d.base_size))
 
     def factor(op):
         return op.factor.value(ratios, op.attrs.get("base_factor", 1.))
@@ -202,7 +227,7 @@ def example(probe, inputs, ratio=1):
         check_matrices(model, draw_seed)
         model.double()
         # Rendering applies optimizer branch checks as well as model ray restrictions.
-        check_groups(model, param_groups(model, .125, .001, ADAM, .25, base_betas=(.5, .75)))
+        check_groups(model, param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75)))
 
         def whole(weight=None):
             # Independently wire the complete classifier, including the attention read and final head.
@@ -247,7 +272,7 @@ def example(probe, inputs, ratio=1):
         if probe.zero_init:
             assert not torch.count_nonzero(stored)
         elif source.start is t.Start.ONES:
-            scale = rules[op.param.name].init_std.value(ratios)
+            scale = transferred(rules[op.param.name].init_std, ratios)
             assert torch.equal(stored, torch.full_like(stored, scale))
         else:
             assert source.start is t.Start.DRAW and op.param.is_matrix
@@ -293,6 +318,7 @@ def coefficients(result, rules=None):
     rows = {}
     for name, p in result.params.items():
         r = rules[name]
+        assert r.status is Status.STEPPED and r.param == name == p.param.name
         assert not r.refused and not r.past_crossover and not r.ray_limits and not r.lr_crossovers
         row = Coefficients(p.sigma, p.mu, p.grad, r.multiplier, r.init_std, r.lr, r.eps, r.weight_decay,
                            r.one_minus_beta1, r.one_minus_beta2)
@@ -697,9 +723,17 @@ def test_generality_plants():
         torch.default_generator.manual_seed(321)
         model = GraphModel(derived.graph, derived, rules, Shape({k: d.base_size for k, d in g.dims.items()},
                                                                {"width": 2}, {}))
-    groups = param_groups(model, .125, .001, ADAM, .25, base_betas=(.5, .75))
+    groups = param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75))
     check_groups(model, groups)
     first, last = groups
+    malformed = dict(first, member_shape=(1, 3))
+    malformed["contract"] = (*first["contract"][:-1], layout_item(malformed))
+    with pytest.raises(AssertionError):
+        check_groups(model, [malformed, last])
+    with patch.object(EngineOptimizer, "step", return_value=None), pytest.raises(AssertionError):
+        check_steps(groups)
+    with patch.object(Mono, "value", lambda self, ratios, scale=1.: scale), pytest.raises(AssertionError):
+        check_groups(model, param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75)))
     with pytest.raises(ValueError, match="derive for the optimizer"):
         check_groups(model, [dict(first, gradient_coupled_l2=True), last])
     with pytest.raises(AssertionError):
@@ -758,6 +792,9 @@ def test_invalid_answers():
         with patch(__name__ + ".derive_for", return_value=replace(result, **extra)), pytest.raises(AssertionError):
             run("rms_user", probe, True)
 
+    for change in (dict(status=Status.UNREACHED), dict(status=Status.FROZEN), dict(param="W_out")):
+        with pytest.raises(AssertionError):
+            coefficients(result, {**rules, "W_in": replace(rules["W_in"], **change)})
     limit = RayLimit("probe", Mono.of(width=1), "no width growth")
     past = PastCrossover(("lr",), "probe", "width", "past", 3., "eps-dominated", None, (("width", Fraction(1)),))
     with pytest.raises(AssertionError):
