@@ -15,6 +15,20 @@ def _context(dtype):
     return SimpleNamespace(dtype=dtype, factor=lambda op: 1., size=lambda d: d.base_size, ratios={}, buffer=None)
 
 
+def test_unknown_layout_loses_constants_but_a_failing_value_is_not_unknown():
+    from tensor_engine.defn import term
+    from tensor_engine.defn.constants import constants
+    step = _step(None, [], ())
+    assert constants(term.Defn(term.Const((term.B,), 1)), None, step) is None
+    assert constants(term.Defn(term.Slot(())), None, step) is None
+    for error in (ValueError, NotImplementedError):
+        def broken(ctx):
+            raise error("broken constant")
+
+        with pytest.raises(error, match="broken constant"):
+            constants(term.Defn(term.Const((), broken)), None, step)
+
+
 def _compare(op, xs, weight=None):
     ctx = _context(xs[0].dtype)
     primitive = of(op)
@@ -105,3 +119,13 @@ def test_shared_weight_counts_the_executed_contraction_not_the_storage():
         count, = (c for c in of(op).base_counts(op, g) if c.input == "fan_in")
         assert fan.base_size == count.base == x.shape[1]
         assert gains[op.output.name] == pytest.approx(x.shape[1] ** -0.5)
+
+
+def test_a_linear_step_reads_a_fixed_zero_from_its_literals_not_a_rounded_value():
+    """A zero literal makes a fixed zero, alone or as a factor; a product that underflows to 0.0 is refused, alone or
+    as a factor (it is not zero)."""
+    from tensor_engine.defn.linear_step import _combination
+    from tensor_engine.defn.term import Co, Const, Input
+    x, zero, tiny = Input((), 0), Const((), 0.0), Co((), "mul", (Const((), 1e-200), Const((), 1e-200)))
+    assert _combination(zero, None, None) == {} and _combination(Co((), "mul", (x, zero)), None, None) == {}
+    assert _combination(tiny, None, None) is None and _combination(Co((), "mul", (x, tiny)), None, None) is None

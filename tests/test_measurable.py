@@ -30,8 +30,8 @@ from tensor_engine import Graph, Mono, core, measurable, roles
 from tensor_engine.defn import slots
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import conformance_cases, of
+from tensor_engine.primitives.base import parameter_law
 from tests.derivation_grid import GRAPHS
-from tensor_engine.torch_model import GraphModel
 from tests.measurable_cases import BASE, BATCH, EXECUTED, SEQ, SIZE, build, case, copies, make_case
 
 # pretrained_deep's one certified flip is the input embedding: it reaches every tensor, none is invariant to it
@@ -72,15 +72,16 @@ def test_dependence(case):
 
 @pytest.mark.parametrize("gain_first", [True, False])
 def test_dependence_on_a_parameter_stored_apart_inside_and_outside_its_block(gain_first):
-    """b read outside a repeated block and inside it: execution draws copy 0 at the outside use and the others at the
-    block's (`test_measurable_traps._split_storage`); redrawing every copy as execution draws it moves exactly what the
-    analysis says may depend on b, and moves the block's branch."""
+    """b read outside a repeated block and inside it (`test_measurable_traps._split_storage`): redrawing every copy as
+    execution draws it moves exactly what the analysis says may depend on b, and moves the block's branch exactly where
+    b's stored law (its first use's, `parameter_law`) is a random draw: the gain's ones redraw equal."""
     from tests.test_measurable_traps import _split_storage
     graph, inside = _split_storage(gain_first)
     name, exp, facts, layers, local = make_case(f"split storage {gain_first}", graph)
     check_dependence(name, exp, facts, layers, local)
     moved = exp.redraw("b", None)
-    assert any(not torch.equal(a, b) for a, b in zip(exp.base[inside.name], moved[inside.name]))
+    random = parameter_law(inside.producer, synthetic=True) == "normal"
+    assert any(not torch.equal(a, b) for a, b in zip(exp.base[inside.name], moved[inside.name])) is random
 
 
 def check_dependence(name, exp, facts, layers, local):
@@ -328,7 +329,7 @@ def test_a_one_hot_gains_energy_is_one_entry():
 
 
 def _allocations():
-    """(label, graph builder) of every way a parameter's storage keys are drawn: a first use outside a block then
+    """(label, graph builder) of every way a parameter's storage keys are allocated: a first use outside a block then
     inside, inside then outside, two streams of different depths, depth-tied sharing, a scan in a block, tied and
     transposed reuse (the grid's tied head), and every executed grid graph."""
     from tests import test_measurable_traps as T
@@ -340,35 +341,29 @@ def _allocations():
 
 
 @pytest.mark.parametrize("label, make", _allocations(), ids=[label for label, _ in _allocations()])
-def test_parameter_values_cover_every_copy_execution_draws(label, make, monkeypatch):
-    """`GraphModel.initial_params` itself, observed: the op drawing each stored key (wrapping `GraphModel._init`) at every
-    combination of 1 to 3 blocks per stream. The analysis' value of a parameter (`measurable._values`, which does not
-    know the depths and so reads every copy a block could draw) is known only if every drawn copy is, and a random
-    draw only if every drawn copy is one: may-dependence and flips never miss a copy. Each case with a parameter drawn
-    per layer draws more than one copy of it."""
-    from tensor_engine.primitives.base import unknown_value
+def test_parameter_values_cover_every_copy_execution_draws(label, make):
+    """Every stored copy `GraphModel.initial_params` draws, at every combination of 1 to 3 blocks per stream, read from
+    its tensor: the analysis' value of a parameter (`measurable._values`) is known only if every copy is constant, and
+    a random draw only if no copy of more than one entry is: may-dependence and flips never miss a copy. Each case
+    with a parameter drawn per layer draws more than one copy of it."""
     from itertools import product
-    drawing = []
-    original = GraphModel._init
-    monkeypatch.setattr(GraphModel, "_init", lambda self, op: drawing.append(op) or original(self, op))
     streams = list(roles.blocks(make()))
     per_layer = any(op.param is not None and op.param.name not in make().depth_tied
                     for block in roles.blocks(make()).values() for op in block.ops)
     multi = False
     for depths in product((1, 2, 3), repeat=len(streams)):
-        drawing.clear()
         model, _ = build(make(), base_depth=dict(zip(streams, depths)))
-        keys = list(model.params.keys())
-        assert len(drawing) == len(keys), label
-        kinds: dict[str, set] = {}
-        for key, op in zip(keys, drawing):
-            kinds.setdefault(key.rsplit("__", 1)[0], set()).add(unknown_value(op))
+        stored: dict[str, list] = {}
+        for key, value in model.params.items():
+            stored.setdefault(key.rsplit("__", 1)[0], []).append(value.detach().flatten())
         graph = model.graph
-        values = measurable._values(graph, measurable.provenance.zero_params(graph, {}), roles.blocks(graph))
-        for name, drawn in kinds.items():
-            assert values[name] is not None or drawn == {None}, (label, depths, name, drawn)
-            assert values[name] != "random draw" or drawn == {"random draw"}, (label, depths, name, drawn)
-        multi |= any(len([k for k in keys if k.startswith(f"{n}__")]) > 1 for n in kinds)
+        values = measurable._values(graph, measurable.provenance.zero_params(graph, {}))
+        for name, drawn in stored.items():
+            constant = [x.unique().numel() == 1 for x in drawn]
+            assert values[name] is not None or all(constant), (label, depths, name)
+            assert values[name] != "random draw" or not any(c and x.numel() > 1 for c, x in zip(constant, drawn)), \
+                (label, depths, name)
+        multi |= any(len(drawn) > 1 for drawn in stored.values())
     assert multi == per_layer, label
 
 

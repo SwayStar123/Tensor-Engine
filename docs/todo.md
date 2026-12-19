@@ -1499,10 +1499,20 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
-- **Positions-concat part labels crash slot reads (family L regression).** Since 2e0665dd31 an act after a
-  positions concat reads labels `(b, part0, p)` whose `part0` is a FEATURE label without a dim
-  (`Concat.defn`'s positions branch), so `reads.feature_labels` raises in `axis_links` and 10
-  `tests/test_claims_positivity.py` setups error (they pass before B+L, fail at codex-L ffab8fa85d).
+- **`gathers` licenses an unchanged layout.** `defn/layout.layout_map` reads `PositionMap.gathers` as "same layout",
+  false for a feature unbind or a position pick (the removed axis stays; latent: `lipschitz.layout_of` refuses a changed
+  dim count). `index_maps._gathers` inspects only the top `Move`, sound only because Reshape alone emits "regroup"; let
+  Reshape state the fact.
+- **Pooled-values attention RMS ~15% low.** Values `concat(v, pool(v, ...))` (correlated across keys) predict
+  `attended` ~15% below the measured RMS (i.i.d. or fixed input); `test_predicted_rms_runs_through_the_new_primitives` gates only
+  `kv_pooled`. Derive the rule or list a known miss. Also: the K=V refusal names zero-init `W_z` as shared (only
+  `W_kv` couples at init), and `GIVEN_INPUT`'s text says both sides read the input only through its norm (one suffices).
+- **Add's exponent needs only no cancellation.** Two lookups of one weight state `ORTHOGONAL_ADDENDS` (false where
+  tokens coincide), though the exponent needs only E[XY] ≥ 0, structural for shared input-independent rows. Discharge
+  the exponent reading by that fact; keep the premise where the √2 constant is consumed.
+- **Positions-concat placements, unplaced parts.** `_joined_axis` refuses parts placed differently but skips a part
+  with no placement (unreachable today: every grid op output is placed); refuse a mix of placed and unplaced parts. Its
+  signature reads a packed feature axis as `dim=None`, so two packings of the same factors compare alike.
 - **Graph inputs as normed lineage sources.** codex-N's projection lineage (`defn.stochastic._project`) adds a
   dense graph input's norm to every nonzero projection reading it; master routed graph inputs to INDEPENDENT_DATA.
   Only the zero-projection case was fixed (2026-12-19); decide whether two nonzero maps of one input may meet.
@@ -1975,6 +1985,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 ## Verification (Lean)
 
 Detail: `formalization.md` "Open work by todo item", one heading per number.
+- **Sorry scan blind to cached modules.** `test_lake_build_everything` reads `sorry` from lake's replayed warnings; a
+  module the artifact cache delivered replays none. Scan with `#print axioms` over every declaration instead.
 - **Cut labels.** Prove every `sel` on a path from an arc's operands has its label in `besides` (`Core/Term.lean`;
   `wholeDims` / `cutKept` rely on it, unproved).
 - **Zero moving leaf.** `ScalarJet.propagate` makes a zero-sign leaf nil whatever its `fixed`; gate it on `fixed` (latent:

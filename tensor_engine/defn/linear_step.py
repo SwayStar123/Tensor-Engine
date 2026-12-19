@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
+from fractions import Fraction
 
 from ..exponents import Mono
 from . import diff
@@ -74,13 +75,24 @@ def _combination(t: Term, op, ctx) -> dict[int, tuple[float, Mono | None]] | Non
                 if t.labels != rest.labels or c == 0 and t.fn == "div":
                     return None
                 if c == 0:
-                    return {}
+                    return {} if _zero(factor, op, ctx) else None
                 g = _growth(factor, op, ctx)
                 g = None if g is None else g if t.fn == "mul" else -g
                 return {i: (v * c if t.fn == "mul" else v / c, None if q is None or g is None else q + g)
                         for i, (v, q) in inner.items()}
         return None
-    return {} if _constant(t, op, ctx) == 0.0 else None
+    return {} if _constant(t, op, ctx) is not None and _zero(t, op, ctx) else None
+
+
+def _zero(t: Term, op, ctx) -> bool:
+    """Whether a finite constant term is exactly zero, decided on its literals (a rounded product can underflow to 0):
+    a zero literal, or a product, quotient or negation whose numerator has one."""
+    if isinstance(t, Const):
+        value = t.resolve(ctx)
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and Fraction(value) == 0
+    if isinstance(t, Co) and t.fn in ("mul", "neg"):
+        return any(_zero(a, op, ctx) for a in t.args)
+    return isinstance(t, Co) and t.fn == "div" and _zero(t.args[0], op, ctx)
 
 
 def _cotangent_factor(t: Term, op, ctx) -> float | None:
