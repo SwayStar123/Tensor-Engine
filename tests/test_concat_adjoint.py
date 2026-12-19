@@ -235,7 +235,23 @@ def test_evaluate_reuses_the_plan_through_premise_export(monkeypatch):
         d = g.dim(name, base_size=width)
         return g.concat([g.linear(x, (part, d), f"{name}{i}") for i in range(2)], (joint, d), name)
 
-    g.loss(g.mix(join("a", 3), join("b", 4), joint, "response"), MSE)
+    for i in range(3):
+        g.loss(g.mix(join(f"a{i}", 3), join(f"b{i}", 4), joint, f"response{i}"), MSE)
+    # The number of loss-list traversals must not grow with the number of premise reads.
+    scans = []
+    original = type(g.loss_inputs).__iter__
+
+    def scan(values):
+        if values is g.loss_inputs:
+            scans.append(values)
+        return original(values)
+    with rule_memo.scope(fresh=True), monkeypatch.context() as patch:
+        patch.setattr(type(g.loss_inputs), "__iter__", scan)
+        for op in g.ops:
+            if op in blocks.peers(g):
+                assert blocks.MOMENTS in blocks.stated(g, op, primitives.of(op).stated(op))
+        assert scans == [g.loss_inputs]
+
     d = te.derive_for(g, te.ADAM)
     visits = Counter()
     read = blocks._join
@@ -247,3 +263,59 @@ def test_evaluate_reuses_the_plan_through_premise_export(monkeypatch):
     checked = solve.evaluate(g, d.scales, d.assumptions)
     assert checked.grad == d.grad and blocks.MOMENTS in checked.stated
     assert visits == Counter(op.output.name for op in g.ops)
+
+
+def test_complementary_zeros_delay_the_head_or_leave_an_exact_saddle():
+    g = te.Graph()
+    x = g.input("x", g.dim("in", base_size=3), encoding="dense")
+    part, joint = g.dim("p", base_size=2), g.dim("j", base_size=4)
+
+    def join(name, n, zero):
+        d = g.dim(name, base_size=n)
+        return g.concat([g.linear(x, (part, d), f"{name}{i}", zero_init=i == zero)
+                         for i in range(2)], (joint, d), name)
+
+    y = g.mix(join("W", 5, 0), join("V", 6, 1), joint, "response")
+    g.loss(g.linear(y, g.dim("out", base_size=3), "head"), MSE)
+    start = onset(g)
+    assert start.nonzero["response"] == 1
+    assert start.update == {"W0": 1, "W1": 2, "V0": 2, "V1": 1, "head": 2}
+    stuck = onset(g, zero=("head",), strict=False)
+    assert stuck.nonzero["response"] is None and set(stuck.never) == set(g.params)
+
+
+def test_a_reordered_cat_uses_its_own_cuts_not_the_output_slot():
+    g = te.Graph()
+    joined, left, right, u, v = [t.feature(g.dim(name, base_size=n)) for name, n in
+                                 (("j", 6), ("a", 3), ("b", 3), ("u", 2), ("v", 4))]
+
+    def side(name, label, parts):
+        xs = [g.input(f"{name}{i}", (label.dim, p.dim), encoding="dense") for i, p in enumerate(parts)]
+        args = [t.Input((t.B, t.P, label, p), i) for i, p in enumerate(parts)]
+        out = g.input(name, (joined.dim, label.dim), encoding="dense")
+        return SimpleNamespace(inputs=xs, output=out), t.move((t.B, t.P, joined, label), t.Cat(joined, parts), *args)
+
+    joins = [side("A", left, (u, v)), side("B", right, (v, u))]
+    reader = SimpleNamespace(inputs=[op.output for op, _ in joins])
+    a, b = [t.Input((t.B, t.P, joined, label), i) for i, label in enumerate((left, right))]
+    product = t.ein((t.B, t.P, left, right), a, b)
+    d = t.Defn(product)
+    assert not blocks._paired(reader, d, 0, joins, 1)
+    xs = [torch.ones(1, 1, 3, n, requires_grad=True) for n in (2, 4, 4, 2)]
+    xs[-1] = torch.zeros_like(xs[-1])
+    terms = [interpret(t.Defn(out), None, values, None, None)
+             for (_, out), values in zip(joins, (xs[:2], xs[2:]))]
+    grad, = torch.autograd.grad(interpret(d, None, terms, None, None).sum(), xs[1])
+    assert grad[0, 0, 0].tolist() == [3., 3., 0., 0.]  # straddles the supposedly zero block
+    joins[1] = side("C", right, (u, v))
+    reader.inputs[1] = joins[1][0].output
+    # A shared intermediate with the multiplier on the left still restricts exactly.
+    out = t.co("mul", t.Fac(), t.co("add", product, product))
+    assert blocks._paired(reader, t.Defn(out), 0, joins, 1)
+    ctx = SimpleNamespace(factor=lambda _: 3., dtype=torch.float32)
+    inputs = [torch.ones(1, 1, 3, n, requires_grad=True) for n in (2, 4, 2, 4)]
+    inputs[-1] = torch.zeros_like(inputs[-1])
+    terms = [interpret(t.Defn(node), None, args, None, ctx)
+             for (_, node), args in zip(joins, (inputs[:2], inputs[2:]))]
+    grads = torch.autograd.grad(interpret(t.Defn(out), reader, terms, None, ctx).sum(), inputs[:2])
+    assert torch.all(grads[0] == 18) and torch.all(grads[1] == 0)

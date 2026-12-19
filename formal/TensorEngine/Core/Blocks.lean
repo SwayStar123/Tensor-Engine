@@ -14,9 +14,13 @@ structure Join where
   axis : Nat
   slots : List Nat
   sizes : List Nat
+  placements : List (Nat × List (Nat × Nat))
+
+/-- The selected Cat label in each argument's own (label, extent) layout. -/
+def Join.cuts (j : Join) := j.placements.map fun (axis, layout) => layout.lookup axis
 
 def Join.direct (j : Join) : Bool :=
-  !j.sizes.isEmpty && j.slots == List.range j.sizes.length
+  (!j.sizes.isEmpty && j.slots == List.range j.sizes.length) && j.cuts == j.sizes.map some
 
 inductive Weight
   | unknown | fixed | linear
@@ -65,7 +69,10 @@ def paired (a b : Join) (uses target peer : Nat) (like : Array Nat) (p : Program
 
 open Protocol
 
-def readJoin : Parser Join := do return ⟨← nat, ← ids, ← ids⟩
+def placement : Parser (Nat × List (Nat × Nat)) := do
+  return (← nat, ← repeatP (Prod.mk <$> nat <*> nat) (← nat))
+
+def readJoin : Parser Join := do return ⟨← nat, ← ids, ← ids, ← repeatP placement (← nat)⟩
 
 def run : Parser String := do
   let ok := paired (← readJoin) (← readJoin) (← nat) (← nat) (← nat) (← ids).toArray (← ScalarApi.program)
@@ -84,5 +91,45 @@ def compareBlock : Parser String := do
   let ok := alike (← ScaleCodec.scale) (← ScaleCodec.scale)
   if !(← get).isEmpty then throw "trailing input"
   return ok.elim "undecided" (fun b => if b then "equal" else "unequal")
+
+/-- A value can require one operand at its joined coordinate, even
+    after reducing other labels. Intersect *before* eliminating this one. -/
+inductive Need
+  | any | left | right | zero
+  deriving DecidableEq, Inhabited
+
+def meet (keep : Bool) : Need → Need → Need
+  | .zero, _ | _, .zero | .left, .right | .right, .left => .zero
+  | .any, b | b, _ => if keep then b else .any
+
+inductive Factor
+  | input (right : Bool)
+  | times (i j : Nat)
+  | other
+
+def factor (n : Node) : Factor :=
+  match n.op, n.args with
+  | .input 0 _, [] => .input false
+  | .input 1 _, [] => .input true
+  | .ein, [i,j] | .co "mul", [i,j] => .times i j
+  | _, _ => .other
+
+def requireAt (st : Array Need) (keep : Bool) : Factor → Need
+  | .input right => if keep then (if right then .right else .left) else .any
+  | .times i j => meet keep (st[i]?.getD .any) (st[j]?.getD .any)
+  | .other => .any
+
+def needs (axis : Nat) (ls : Array (List Nat)) (ns : List Node) :=
+  ns.foldl (fun st n => st.push (requireAt st ((ls[st.size]?.getD []).contains axis) (factor n))) #[]
+
+abbrev Mask := List (Bool × Bool)
+
+def disjoint (axis : Nat) (mask : Mask) (p : Program) : Bool :=
+  (mask.all fun pair => pair.1 || pair.2) && (needs axis p.labels p.nodes).back? == some .zero
+
+def forward : Parser String := do
+  let ok := disjoint (← nat) (← repeatP (Prod.mk <$> flag <*> flag) (← nat)) (← ScalarApi.program)
+  if !(← get).isEmpty then throw "trailing input"
+  return toString ok
 
 end TensorEngine.Core.Blocks

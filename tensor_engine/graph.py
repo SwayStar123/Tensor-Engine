@@ -24,7 +24,7 @@ from fractions import Fraction
 from collections.abc import Callable
 from typing import Any, Union
 
-from .attributes import Editable
+from .attributes import Editable, EditableList
 from .assumptions import Stated
 from .errors import DerivationError
 from .exponents import ONE, RESERVED_AXIS_PREFIXES, Mono, Number, is_mono
@@ -492,7 +492,7 @@ class Graph:
         self.dims: dict[str, Dim] = {}
         self.params: dict[str, Param] = {}
         self.tensors: dict[str, Tensor] = {}
-        self.loss_inputs: list[Tensor] = []
+        self._loss_inputs = EditableList()
         self.objectives: dict[Tensor, Objective] = {}  # loss input -> its objective (`loss`)
         self.return_inputs: list[Tensor] = []
         self.unit_tensors: list[Tensor] = []
@@ -639,6 +639,16 @@ class Graph:
         if op.param.ball not in (None, ball):
             raise ValueError(f"parameter {op.param.name!r} already has the norm ball {op.param.ball}, not {ball}")
         op.param.ball = ball
+
+    @property
+    def loss_inputs(self) -> list[Tensor]:
+        return self._loss_inputs
+
+    @loss_inputs.setter
+    def loss_inputs(self, values):
+        from .defn.memo import invalidate
+        invalidate()   # a changed boundary invalidates single-reader proofs, as do edits in place
+        self._loss_inputs = EditableList(values)
 
     def loss(self, logits: Tensor, objective: Objective | None = None) -> None:
         """Mark ``logits`` as a loss boundary, read under ``objective`` (`objectives.Objective`: its law and its

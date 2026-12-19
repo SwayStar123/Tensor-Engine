@@ -159,10 +159,11 @@ theorem paired_sound {a b uses target peer like} {p : Scalar.Program} (ok : pair
     (scaled : Executes ⟨b.axis,(b.sizes.map build).sum,p.labels,size⟩
       (scaleAt b.axis c src) fixed v target peer like p.nodes) :
     uses = 1 ∧ a.axis = b.axis ∧ a.slots = List.range a.sizes.length ∧ b.slots = List.range b.sizes.length ∧
+    a.cuts = a.sizes.map some ∧ b.cuts = b.sizes.map some ∧
     a.sizes = b.sizes ∧ v (p.nodes.length-1) = scaleAt b.axis c (u (p.nodes.length-1)) := by
   simp only [paired, Join.direct, Bool.and_eq_true, beq_iff_eq] at ok
-  obtain ⟨⟨⟨⟨⟨hu,_,ha⟩,_,hb⟩,axis⟩,sizes⟩,last⟩ := ok
-  refine ⟨hu,axis,ha,hb,sizes,?_⟩
+  obtain ⟨⟨⟨⟨⟨hu,⟨_,ha⟩,ca⟩,⟨_,hb⟩,cb⟩,axis⟩,sizes⟩,last⟩ := ok
+  refine ⟨hu,axis,ha,hb,ca,cb,sizes,?_⟩
   obtain ⟨size',h⟩ := weights_sound run scaled
   rw [Array.back?_eq_getElem?,size'] at last
   specialize h (p.nodes.length-1)
@@ -194,5 +195,115 @@ theorem alike_sound {x whole : Scale} {b : Bool} (ok : alike x whole = some b)
     cases ok
     exact ⟨by simp, fun e => (lt.ne (e _ hr)).elim⟩
   · cases ok
+
+
+/-- For a fixed joined coordinate, which results are forced zero? -/
+def Off (mask : Mask) (block : Nat) : Need → Prop
+  | .any => False
+  | .left => (mask[block]?.getD (true,true)).1 = true
+  | .right => (mask[block]?.getD (true,true)).2 = true
+  | .zero => True
+
+private theorem meet_off {mask : Mask} (apart : ∀ m ∈ mask, m.1 = true ∨ m.2 = true)
+    {x y : Nat} {keep : Bool} (same : keep → x = y) {a b : Need}
+    (h : Off mask x (meet keep a b)) : Off mask y a ∨ Off mask y b := by
+  have dis : (mask[y]?.getD (true,true)).1 = true ∨ (mask[y]?.getD (true,true)).2 = true := by
+    cases e : mask[y]? with
+    | none => exact Or.inl rfl
+    | some m => exact apart m (List.mem_of_getElem? e)
+  cases keep
+  · cases a <;> cases b <;> simp [Off, meet] at h ⊢ <;> tauto
+  · rw [same rfl] at h
+    cases a <;> cases b <;> simp [Off, meet] at h ⊢ <;> tauto
+
+private theorem zero_box {s : Layout} {ls : List Nat} {f : Tensor} {q : Coord} {span}
+    (h : ∀ x : Coord, (s.axis ∉ ls → q s.axis = x s.axis) → f x = 0) : box span f ls q = 0 := by
+  induction ls generalizing q with
+  | nil => exact h q (fun _ => rfl)
+  | cons l ls ih =>
+    have hz (n : Nat) : box span f ls (Function.update q l n) = 0 := by
+      apply ih
+      intro x hx
+      apply h x
+      simp only [List.mem_cons, not_or]
+      intro e
+      simpa [Function.update_of_ne e.1] using hx e.2
+    simp [box, hz]
+
+/-- Only sources and products can supply a zero certificate. A supporting
+    source is zero off its live blocks; no law about the live entries. -/
+def Forward (s : Layout) (block : Nat → Nat) (mask : Mask) (v : Nat → Tensor) (k : Nat) : Factor → Prop
+  | .input b => ∀ x : Coord, Off mask (block (x s.axis)) (if b then .right else .left) → v k x = 0
+  | .times i j => v k = product s k i j (v i) (v j)
+  | .other => True
+
+def Forced (s : Layout) (block : Nat → Nat) (mask : Mask) (x : Tensor) (n : Need) :=
+  ∀ q : Coord, Off mask (block (q s.axis)) n → x q = 0
+
+private theorem require_sound {s : Layout} {block} {mask : Mask} {v : Nat → Tensor} {st : Array Need} {op}
+    (apart : ∀ m ∈ mask, m.1 = true ∨ m.2 = true)
+    (ih : ∀ i, Forced s block mask (v i) (st[i]?.getD .any))
+    (h : Forward s block mask v st.size op) :
+    Forced s block mask (v st.size) (requireAt st ((s.labels[st.size]?.getD []).contains s.axis) op) := by
+  intro q hq
+  cases op with
+  | other => contradiction
+  | input b =>
+    simp only [requireAt] at hq
+    split at hq
+    · cases b <;> exact h q hq
+    contradiction
+  | times i j =>
+    simp only [Forward] at h
+    rw [h]
+    apply zero_box (s := s)
+    intro x hx
+    have same : (s.labels[st.size]?.getD []).contains s.axis → block (q s.axis) = block (x s.axis) := by
+      intro mem
+      apply congrArg block
+      apply hx
+      have hm := List.contains_iff_mem.mp mem
+      simp [Layout.over, hm, Layout.dim, Layout.span]
+    rcases meet_off apart same (a := st[i]?.getD .any) (b := st[j]?.getD .any) hq with a | b
+    · exact mul_eq_zero_of_left (ih i _ (by simpa only [arg_axis] using a)) _
+    · exact mul_eq_zero_of_right _ (ih j _ (by simpa only [arg_axis] using b))
+
+private theorem needs_sound {s : Layout} {block} {mask : Mask} {v : Nat → Tensor} {ns}
+    (apart : ∀ m ∈ mask, m.1 = true ∨ m.2 = true)
+    (run : ∀ pre n tail, ns = pre ++ n :: tail → Forward s block mask v pre.length (factor n)) :
+    let w := needs s.axis s.labels ns
+    w.size = ns.length ∧ ∀ i, Forced s block mask (v i) (w[i]?.getD .any) := by
+  induction ns using List.reverseRecOn with
+  | nil => exact ⟨rfl,fun _ => by simp [needs,Forced,Off]⟩
+  | append_singleton pre n ih =>
+    obtain ⟨size,ok⟩ := ih (fun l m r eq => run l m (r ++ [n]) (by simp [eq]))
+    let w := needs s.axis s.labels pre
+    have eq : needs s.axis s.labels (pre ++ [n]) = w.push
+        (requireAt w ((s.labels[w.size]?.getD []).contains s.axis) (factor n)) := by
+      simp [w,needs,List.foldl_append]
+    dsimp only
+    rw [eq]
+    refine ⟨by simp [w, size],fun i => ?_⟩
+    rw [Array.getElem?_push]
+    split
+    · rename_i e
+      subst i
+      exact require_sound apart ok (by dsimp only [w]; rw [size]; exact run pre n [] rfl)
+    exact ok i
+
+/-- At every layout of the shared cuts proved by paired_sound, disjoint
+    supports force an exact zero, even when the joined label is reduced. -/
+theorem disjoint_sound {axis mask} {p : Scalar.Program} (ok : disjoint axis mask p)
+    (total : Nat) (size : Nat → Nat → Nat) (block : Nat → Nat) (v : Nat → Tensor)
+    (run : ∀ pre n tail, p.nodes = pre ++ n :: tail →
+      Forward ⟨axis,total,p.labels,size⟩ block mask v pre.length (factor n)) :
+    ∀ q, v (p.nodes.length-1) q = 0 := by
+  simp only [disjoint, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, Bool.or_eq_true] at ok
+  obtain ⟨size',h⟩ := needs_sound ok.1 run
+  have last := ok.2
+  rw [Array.back?_eq_getElem?,size'] at last
+  specialize h (p.nodes.length-1)
+  rw [last] at h
+  exact fun q => h q trivial
 
 end TensorEngine.Core.Blocks

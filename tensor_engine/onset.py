@@ -183,7 +183,12 @@ def _zero_flags(values: dict) -> dict[str, bool]:
 
 def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
     """By tensor name, its one value at every entry where known (`Primitive.forward_value`; a stream's only if zero)."""
+    from .defn import blocks
+    readers = blocks.readers(graph)
+
     def rule(op, values):
+        if op in readers and blocks.disjoint(op, readers[op], lambda t: values[t.name] == ZERO_VALUE):
+            return ZERO_VALUE
         pz = pzero[op.param.name] if op.param else None
         xs = [values[t.name] for t in op.inputs]
         return of(op).forward_value(op, xs, pz)
@@ -220,6 +225,8 @@ def _blocks(graph: Graph, pzero: dict[str, bool], every_step: bool = False) -> C
 
     Each block reads the previous block's updates. With every_step, only parameter-free ops keep copies.
     """
+    from .defn import blocks as adjoints
+    readers = adjoints.readers(graph)
     last = {name: ops[-1].output.name for name, ops in _stream_ops(graph).items()}
     inputs = [t.name for t in graph.tensors.values() if t.producer is None]
     starts: dict[str, tuple[bool, frozenset[int]]] = {}
@@ -234,6 +241,8 @@ def _blocks(graph: Graph, pzero: dict[str, bool], every_step: bool = False) -> C
             else:
                 zero[out] = of(op).forward_zero(op, [zero[t.name] for t in op.inputs],
                                                 pzero[op.param.name] if op.param else None)
+                if op in readers:
+                    zero[out] |= adjoints.disjoint(op, readers[op], lambda t: zero[t.name])
                 copies[out] = (frozenset(range(len(op.output.dims))) if zero[out] else
                                of(op).copy_flow(op, [copies[t.name] for t in op.inputs],
                                                 op.param is None if every_step else

@@ -5,7 +5,7 @@ from collections import Counter
 from functools import lru_cache
 
 from .. import core
-from ..assumptions import (CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE, REPRESENTATIVE_SELECTION,
+from ..assumptions import (INPUT_PROPORTIONAL_UPDATE, REPRESENTATIVE_SELECTION,
                            Decided, Decision, Stated)
 from ..exponents import mono_max, representation
 from . import diff, reads, scalar, term
@@ -37,16 +37,34 @@ def _join(op):
     return None
 
 
-def _wire(join, out, leaf, labels, sizes):
-    """Bind the physical Cat label through its logical slot to this particular occurrence in the adjoint."""
+def _axis(join, out, leaf):
+    """Bind the physical Cat label through its logical slot to this particular occurrence in the reader."""
     axis = reads.feature_labels(join.output, out.labels).index(out.ix.out)
-    label = reads.feature_labels(join.output, leaf.labels)[axis]
-    if label not in labels:
+    return reads.feature_labels(join.output, leaf.labels)[axis]
+
+
+def _wire(join, out, leaf, labels, sizes):
+    label = _axis(join, out, leaf)
+    if label not in labels or not all(isinstance(a, term.Input) for a in out.args):
         return None
-    slots = sequence(a.index if isinstance(a, term.Input) else len(join.inputs) for a in out.args)
-    dims = (t.dims[axis] for t in join.inputs)
-    cuts = sequence(sizes.setdefault(d if d.extent is None else d.extent, len(sizes)) for d in dims)
-    return f"{labels[label]} {slots} {cuts}"
+    local = {}
+
+    def width(d):
+        return sizes.setdefault(d if d.extent is None else d.extent, len(sizes))
+
+    def placement(a, part):
+        x = join.inputs[a.index]
+        ls = reads.feature_labels(x, a.labels)
+        layout = sequence(f"{local.setdefault(l, len(local))} {width(d)}" for l, d in zip(ls, x.dims, strict=True))
+        return f"{local.setdefault(part, len(local))} {layout}"
+
+    axes = out.ix.axes or (out.ix.out,) * len(out.args)
+    if any(part.dim is None for part in axes):
+        return None
+    slots = sequence(a.index for a in out.args)
+    cuts = sequence(width(part.dim) for part in axes)
+    bindings = sequence(placement(a, part) for a, part in zip(out.args, axes, strict=True))
+    return f"{labels[label]} {slots} {cuts} {bindings}"
 
 
 @lru_cache(maxsize=4096)
@@ -77,16 +95,16 @@ def _paired(reader, d, i, joins, uses):
 
 
 @dependent
-def _plans(graph, native, length, losses):
+def _plans(graph, native, length):
     """Count every read, including a loss on the concat and repeated operands of one instruction."""
     from ..primitives import of
-    uses = Counter(losses)
+    uses = Counter(graph.loss_inputs)
     joins = {}
     for op in graph.ops:
         uses.update(op.inputs)
         if (out := _join(op)) is not None:
             joins[op.output] = (op, out)
-    found, pending = {}, set()
+    found, pending, forward = {}, set(), {}
     for reader in graph.ops:
         parts = [joins[t] for t in reader.inputs if t in joins]
         if len(parts) < 2:
@@ -99,14 +117,29 @@ def _plans(graph, native, length, losses):
             if (native and len(reader.inputs) == 2 and uses[op.output] == 1
                     and len(op.inputs) == len(parts[1 - i][0].inputs) and _paired(reader, d, i, parts, uses[op.output])):
                 found[op] = parts[1 - i][0]
+                if reader not in forward:
+                    nodes, wire, labels = scalar.program(reader, d)
+                    leaf = next(n for n in nodes if isinstance(n, term.Input) and n.index == i)
+                    forward[reader] = (labels[_axis(op, parts[i][1], leaf)], wire)
             else:
                 pending.add(op)
-    return found, pending
+    return found, pending, forward
 
 
 def _current(graph):
-    # Appending ops and loss seeds need not edit any observed term (memo.invalidate).
-    return _plans(graph, core.available(), len(graph.ops), tuple(graph.loss_inputs))
+    return _plans(graph, core.available(), len(graph.ops))
+
+
+def readers(graph):
+    return _current(graph)[2]
+
+
+def disjoint(op, program, zero):
+    """The full labelled product vanishes where the nonzero blocks cannot overlap."""
+    axis, wire = program
+    pairs = zip(*(x.producer.inputs for x in op.inputs), strict=True)
+    mask = sequence(f"{int(zero(a))} {int(zero(b))}" for a, b in pairs)
+    return core.ask(f"blocks.disjoint {axis} {mask} {wire}") == "true"
 
 
 def peers(graph):
@@ -129,7 +162,7 @@ def permanent(graph):
 def stated(graph, op, premises):
     if REPRESENTATIVE_SELECTION not in premises:
         return premises
-    found, pending = _current(graph)
+    found, pending, _ = _current(graph)
     if op in pending:
         return (*premises, UNRESOLVED)
     if op not in found:
@@ -171,15 +204,17 @@ def readings(d):
     except DerivationError:
         forward = None
     dead = permanent(d.graph)
+    reasons = []
     for op, peer in paired.items():
         initial = (_profile(peer, forward.__getitem__, ()) if forward is not None
                    else ["undecided"] * len(peer.inputs))
         training = _profile(peer, d.trained, dead)
         parts = [f"{t.name} paired with {other.name} (init {init}, training {trained})"
                  for t, other, init, trained in zip(op.inputs, peer.inputs, initial, training, strict=True)]
-        yield Decided(CONTRACTED_CONCAT_AXIS.name, Decision.DERIVED,
-                      f"{op.output.name}: adjoint restricts to matching blocks; comparison to the whole under "
-                      f"{MOMENTS.name}: " + ", ".join(parts))
+        reasons.append(f"{op.output.name}: " + ", ".join(parts))
+    yield Decided("concat block restriction", Decision.DERIVED,
+                  f"Adjoints restrict to matching blocks; comparisons to the whole under {MOMENTS.name}: "
+                  + "; ".join(reasons))
 
 
 def pull(peer, scale, g, inactive, *, reported=False):

@@ -4901,9 +4901,7 @@ def _concat_consumers(d: Derivation, optimizer, geometry) -> frozenset:
     undecided, decisions, decided = False, [], set()
     paired = adjoint_blocks.peers(graph)
     for op in concats:
-        if peer := paired.get(op):
-            decisions.append((Decision.DERIVED, f"{op.output.name}: the adjoint reads corresponding blocks of "
-                                                f"{peer.output.name}, not an input-proportional update"))
+        if op in paired:   # a block restriction, not a premise about a weight's updates
             continue
         g = d.grad[op.output.name]
         built = None if g is None else _concat_built(d, optimizer, geometry, op)

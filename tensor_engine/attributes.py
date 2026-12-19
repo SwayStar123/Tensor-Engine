@@ -6,7 +6,7 @@ def _owned(x):
     if type(x) is dict:
         return _Nested(x)
     if type(x) is list:
-        return _List(map(_owned, x))
+        return EditableList(map(_owned, x))
     if type(x) is tuple:
         return tuple(map(_owned, x))
     return x
@@ -98,7 +98,7 @@ class _Nested(Attributes):
         invalidate()
 
 
-class _List(list):
+class EditableList(list):
     def __deepcopy__(self, memo):
         from copy import deepcopy
         clone = type(self)()
