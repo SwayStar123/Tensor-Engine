@@ -17,7 +17,7 @@ from ..exponents import ONE
 from ..graph import Graph, Tensor
 from ..defn import rules as exponents
 from ..defn import term
-from .base import (ALL, BOUNDED, POSITIVE, BaseValue,
+from .base import (ALL, BOUNDED, POSITIVE,
                    Dependence, Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, passes, rescaled,
                    subgaussian, NONPOSITIVE, entry_ceiling)
 
@@ -194,7 +194,7 @@ def _run(op, x):
     return torch_ops.act(x, executed(op))
 
 
-class Act(BaseValue, Primitive):
+class Act(Primitive):
     kind = "act"
     _, assumes, own_stated = _registered()
     sums_operands = False

@@ -7,33 +7,17 @@ from ..capture import join_scaled, leading_indices
 from ..defn import pointwise, term
 from ..graph import Graph, Tensor
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import (AT_LEAST, EXACT, FEATURES, SHIFTS, BaseValue, Dependence, InitRows, Primitive,
-                   Sums, centred_write, equal, heavier, passes, rescaled, same_axes, scaled_tail, zero_write)
+from .base import (FEATURES, SHIFTS, Dependence, Primitive,
+                   Sums, equal, heavier, passes, rescaled, same_axes, scaled_tail)
 
 
-class Add(BaseValue, InitRows, Primitive):
+class Add(Primitive):
     kind = "add"
     assumes = ()
     unit_constant = False
     flip_sum = True
     equivariant = True
     sums_operands = True
-
-    def base_value(self, op, bases, graph):
-        """A term's own beside a zero write (`zero_write`); at least an exact or lower-bounded term's beside a centred
-        write (`centred_write`: E |a + b|^2 = E |a|^2 + E |b|^2); else not derived."""
-        if len(op.inputs) != 2:
-            return None
-        for i, base in enumerate(bases):
-            other = op.inputs[1 - i]
-            if base is None or other.dims != op.output.dims:
-                continue
-            if zero_write(other):
-                return base
-            write = centred_write(other, op.inputs[i])
-            if write is not None and base.side in (EXACT, AT_LEAST):
-                return base._replace(side=AT_LEAST, lower=None, centred=base.centred & write)
-        return None
 
     def axis_links(self, op):
         return same_axes(op, [0, 1])
@@ -89,9 +73,6 @@ class Add(BaseValue, InitRows, Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], xs[1])
-
-    def init_rows(self, op, over, rows):
-        return rows.summed([(t, rows.d.forward[t.name]) for t in op.inputs], over)
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.add(xs[0], xs[1], name)

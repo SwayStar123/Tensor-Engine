@@ -17,6 +17,7 @@
    `proved`. -/
 import TensorEngine.Core.Alternating
 import TensorEngine.Core.Box
+import TensorEngine.Core.InitMoment
 import TensorEngine.Core.CopyApi
 import TensorEngine.Core.Fold
 import TensorEngine.Core.MehlerApi
@@ -86,6 +87,12 @@ def proved : List (String × List String) :=
    ("copies", ["TensorEngine.Core.Copy.support_sound", "TensorEngine.Core.Copy.permute_sound",
      "TensorEngine.Core.Copy.anchor_sound", "TensorEngine.Core.Copy.contrast_zero"]),
    ("ties", ["TensorEngine.Core.Ties.tie_invariant", "TensorEngine.Core.Ties.tied_trajectory"]),
+   ("init.moment", (["opposite_sound", "uncorrelated_sound",
+      "combine_sound", "events_sound", "fresh_sound", "projected_sound",
+      "shift_sound", "apart_sound", "normRead_sound", "projection_sound",
+      "coupling_sound", "transfer_sound", "leaf_sound", "conditioned_sound",
+      "addWrite_sound", "pass_sound", "retain_sound", "spread_sound",
+      "budget_sound"]).map ("TensorEngine.Core.InitMoment." ++ ·)),
    ("fold", ["TensorEngine.Core.Fold.decide_sound"]),
    ("fold.history", ["TensorEngine.Core.Fold.history_sound"]),
    ("param.support", ["TensorEngine.Core.ParamUse.coverage", "TensorEngine.Core.ParamUse.orientation",
@@ -158,6 +165,7 @@ def query (request : String) : Except String String :=
     | some "copies" => Copy.run.run' tokens.tail
     | some "separable" => SeparableApi.run.run' tokens
     | some "sign-log" => SignLogApi.run.run' tokens.tail
+    | some "init.moment" => InitMoment.run.run' tokens.tail
     | some "param.support" => ParamUse.run.run' tokens.tail
     | some "structure" => (Structure.Desc.parse tokens.tail).map (·.decide.str)
     | some "rank" => (Structure.Desc.parse tokens.tail).map (·.rank.str)

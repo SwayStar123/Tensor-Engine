@@ -1499,6 +1499,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **Graph inputs as normed lineage sources.** codex-N's projection lineage (`defn.stochastic._project`) adds a
+  dense graph input's norm to every nonzero projection reading it; master routed graph inputs to INDEPENDENT_DATA.
+  Only the zero-projection case was fixed (2026-12-19); decide whether two nonzero maps of one input may meet.
 - **Non-lazy premises past a width-growing horizon are stated without it.** readout_stack's lr / init / eps / decay
   rest on non-lazy tensors whose change `Orders.first` never reaches at a fixed step (findings_log 2026-12-16); state
   the horizon (steps growing with the width) as a premise of the coefficients that read them, or refute the premise in

@@ -674,8 +674,6 @@ DEFECTS: tuple[Site, ...] = (
     Site('star-import', 'tensor_engine/claims/__init__.py', '<module>', 'from .tp4b_mu import *', 1, STAR),
     Site('star-import', 'tensor_engine/claims/__init__.py', '<module>', 'from .tp_cor import *', 1, STAR),
     Site('star-import', 'tensor_engine/claims/__init__.py', '<module>', 'from .tp_rmt import *', 1, STAR),
-    Site('attrs-default', 'tensor_engine/primitives/bias.py', 'AddedParameter.lineage', "op.attrs.get('param_slice')",
-         1, NEW_ATTR),
     Site('attrs-default', 'tensor_engine/primitives/linear.py', 'MatrixUse.invariance', "op.attrs.get('spatial')", 1,
          NEW_ATTR),
 )

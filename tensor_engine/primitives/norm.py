@@ -7,7 +7,7 @@ from dataclasses import replace
 from fractions import Fraction
 from typing import Literal, get_args
 
-from .. import lineage, provenance, rules
+from .. import rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS, FIXED_EPS_PARTICLES,
                            LAYER_NORM_UNCORRELATED, NORM_EPS_NEGLIGIBLE, NORMALISER_TAIL,
                            SHARED_BATCH_MEAN, Coherence, Stated)
@@ -21,7 +21,7 @@ from ..defn.scalar import machine_epsilon
 from ..defn import accumulate, normalise as radial, term
 from ..defn import rules as exponents
 from .base import (Accumulation, backward_sum, gradient_formed, init_gain, ANY, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
-                   BaseValue, Dependence, InitRows, Primitive, Sums, Tail,
+                   Dependence, Primitive, Sums, Tail,
                    UnsupportedFirstStepError, couples_slots, floor_bound, mapped_parameter, passes, refuse_unknown_gain, rescaled, term_for, undeclared, unknown_value,
                    use_positions, weight_gradient)
 
@@ -227,7 +227,7 @@ def _gain_labels(dims: tuple, channel: int | None, name: str, order: tuple, entr
     return gain
 
 
-class Norm(BaseValue, InitRows, Primitive):
+class Norm(Primitive):
     kind = "norm"
     sums_operands = False
     unit_constant = False
@@ -308,11 +308,6 @@ class Norm(BaseValue, InitRows, Primitive):
         centred = (op.attrs["norm_kind"] == "layer" and over.axes is None and len(over.extents) == 1
                    and isinstance(over.extents[0], Dim))
         return frozenset({len(op.output.dims) - 1}) if centred and op.param is None else frozenset()
-
-    def init_rows(self, op, over, rows):
-        # its row's moment is c^2 A(m), A(m) = m / D^2 increasing with A(t m) >= t A(m) for t <= 1 and E A <= A(E m)
-        # (concave): m >= t E m gives A(m) >= t E A, the input's floor
-        return rows.of(op.inputs[0], over) if self.row_multiple(op, over) else None
 
 
     @staticmethod
@@ -400,15 +395,6 @@ class Norm(BaseValue, InitRows, Primitive):
         # layer norm passes its input's cross-position correlation, which centring changes
         # (LAYER_NORM_UNCORRELATED, stated)
         return Dependence()
-
-    def lineage(self, op, ins, sweep):
-        # a statistic over a fixed-size group of feature coordinates couples them at O(1 / size) (over a growing one it
-        # is a law-of-large-numbers constant in the width limit); subtracting its mean correlates them
-        if _feature_group(op) == "fixed":
-            return lineage.coupled(ins[0], lineage.Coupling.CENTRED if op.attrs["norm_kind"] == "layer"
-                                   else lineage.Coupling.SCALED)
-        read = super().lineage(op, ins, sweep)
-        return lineage.unnormed(read) if _feature_group(op) == "growing" else read   # dividing out its input's norm
 
     def entry_tail(self, op, tails):
         # a per-position statistic over feature dims with a constant gain g bounds each group's mean square by g^2
@@ -968,11 +954,3 @@ def reduction_count(op, ctx) -> int:
     over = op.attrs["over"]
     return ctx.numel([e for e in over.extents if isinstance(e, Dim)]) // over.groups \
         * math.prod(ctx.position_count(e.expr) for e in over.extents if not isinstance(e, Dim))
-
-
-def _feature_group(op) -> str | None:
-    """Whether the norm's statistic is over a "fixed" or "growing" group of feature coordinates (None: other axes)."""
-    over = op.attrs["over"]
-    if not all(isinstance(extent, Dim) for extent in over.extents):
-        return None
-    return "fixed" if over.size == ONE else "growing" if provenance.grows(over.extents) else None
