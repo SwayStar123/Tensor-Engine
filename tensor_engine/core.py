@@ -169,6 +169,43 @@ def _fraction(q: Fraction) -> str:
     return " ".join(map(_integer, _parts(q)))
 
 
+def _transition_port(x) -> str:
+    """Direct producer contracts, in the producer's logical feature order."""
+    from .defn.memo import term_for
+    from .defn.reads import valued
+    from .primitives import of
+    from .primitives.base import read_through
+    if x.producer is None:
+        return "0 0"
+    p = of(x.producer)
+    producer = term_for(p, x.producer)
+    bounds = p.value_bounds(x.producer)
+    read_through((x.producer,))
+    body = "0"
+    if producer is not None:
+        wire, _ = valued(x.producer, producer, "transition")
+        body = "1 " + wire.partition(" ")[2]
+    band = "0" if bounds is None else "1 " + " ".join(_fraction(Fraction(q)) for q in bounds)
+    return f"{body} {band}"
+
+
+@verified(lambda op, definition: None)
+def transition_radius(op, definition) -> Fraction | None:
+    """Real state gain on the declared layout and producer intervals, or None (not evidence of expansion).
+    The core verifies unit-ball normalisation directly on the valued producer or inline term."""
+    from .defn.reads import valued
+    try:
+        wire, _ = valued(op, definition, "transition")
+        answer = ask(" ".join([wire, *map(_transition_port, op.inputs)]))
+        if answer == "_":
+            return None
+        num, den = answer.split()
+        return Fraction(int(num, 0), int(den, 0))
+    except (DerivationError, CoreError):
+        # The valued wire excludes e.g. reversed scans and slots absent from the DAG.
+        return None
+
+
 def _mono(m: Mono) -> str:
     return " ".join([str(len(m._powers)), *(f"{_name(a)} {_fraction(p)}" for a, p in m._powers)])
 

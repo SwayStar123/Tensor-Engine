@@ -42,6 +42,7 @@ from . import (act_lower, adam_limit, attention, calculus, coefficients, composi
 from . import dropout
 from . import gate_level
 from . import recurrence
+from . import transition
 from . import depthmix
 # round 4
 from . import (adam_batch, adam_relu, attention_adam, attention_limit, batch_limit, erf_bridge, muon_batch, norm_adam, norm_limit,
@@ -156,6 +157,7 @@ from .sums import *               # noqa: F401,F403
 from .updates import *            # noqa: F401,F403
 from .dropout import *  # noqa: F401,F403
 from .recurrence import *  # noqa: F401,F403
+from .transition import *  # noqa: F401,F403
 from .depthmix import *  # noqa: F401,F403
 from .adam_batch import *  # noqa: F401,F403
 from .adam_relu import *  # noqa: F401,F403
@@ -296,7 +298,7 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              attention_limit, stable_degree, training_noatom, rates_pair, erf_bridge,
                              update_actions, trained_rules, rule_bundles,
                              trained_deep, trained_attention, prenorm_limit, attention_heads, trained_stack,
-                             adam_positions, recurrence, streammix, routing, update_norms, compression, depthmix,
+                             adam_positions, recurrence, transition, streammix, routing, update_norms, compression, depthmix,
                              blocks, step_constants, position_pairing, capture, post_filter, attention_ball, shift_exp,
                              net_law, lora_onset, lipschitz, no_rank, outer, programs_as, bplike_plus,
                              programs_measurable, programs_modes, universality, adam_net,
