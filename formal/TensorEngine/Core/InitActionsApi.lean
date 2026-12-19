@@ -43,12 +43,16 @@ def run : Parser String := do
   let h ← History.mk <$> flag <*> flag
   let rows ← repeatP (repeatP parity (arity + 1)) (← nat)
   if !(← getThe (List String)).isEmpty then throw "trailing init actions"
-  let feed := if matrix && !zero then
-    (update l ns h (inputGrows && outputGrows)).map describe
-  else some "-"
-  let some f := feed | return "?"
-  let signs := String.join (rows.map fun row => code (action row.toArray ns))
-  return "|".intercalate (signs :: f :: (sites l ns).map render)
+  let use := update l ns h (inputGrows && outputGrows)
+  if matrix && !zero && use.isNone then return "?"
+  let feed := if matrix && !zero then (use.map describe).getD "?" else "-"
+  let sums := sites l ns
+  let wide := sums.any fun s => !s.axes.isEmpty
+  let reuse := use.any (·.opposite)
+  let signs := String.join (rows.map fun row =>
+    let p := action row.toArray ns
+    code p ++ code (expose wide reuse (row.getLast? == some .odd) p))
+  return "|".intercalate (signs :: feed :: sums.map render)
 
 /-- Standalone test boundary until Queries imports run. -/
 @[export te_init_actions]

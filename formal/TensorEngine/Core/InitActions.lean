@@ -168,4 +168,15 @@ def update (l : Layout) (ns : List Node) (h : History) (both : Bool) : Option Up
   let seen := h.has (!f.transposed)
   return ⟨f, seen, both && seen⟩
 
+/-- Finite sign information safe to expose through the old two-bitset interface.
+    In particular, do not turn an exact weight flip into a CLT witness, or
+    represent a zero by one arbitrarily chosen parity. No own-key credit. -/
+def expose (growing reuse weight : Bool) (p : Parity) : Parity :=
+  if reuse || (weight && growing) || p == .zero then .unknown else p
+
+/-- Only for a fresh Gaussian *leaf*, never a transpose correction or a
+    finite post-matmul tensor. The missing law evidence is not a yes. -/
+def ownLeaf (freshGram sameFamily : Bool) : Parity :=
+  if freshGram then (if sameFamily then .odd else .even) else .unknown
+
 end TensorEngine.Core.InitActions

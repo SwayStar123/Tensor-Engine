@@ -1,3 +1,5 @@
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.MeasureTheory.Measure.Prod
 import Mathlib.Data.List.Induction
 import Mathlib.Algebra.Group.Hom.Instances
 import TensorEngine.Core.InitActions
@@ -12,7 +14,7 @@ the non-linear reductions; draws are coupled and moving buffers are opaque. -/
 
 namespace TensorEngine.Core.InitActions
 open Scalar
-open Interval (Parity)
+open TensorEngine.Core.Interval (Parity)
 
 variable {A : Type} [AddCommGroup A]
 
@@ -280,7 +282,76 @@ theorem update_sound {l : Layout} {ns : List Node} {h : History} {both : Bool} {
     subst u
     exact ⟨⟨s,eq,candidate_sound hc⟩,rfl,rfl⟩
 
+theorem expose_sound {ports : Row} {v : Tape A} {ns} (run : Prefix ports ns v)
+    (wide reuse weight : Bool) :
+    Holds (expose wide reuse weight (action ports ns)) (val v (ns.length - 1)) := by
+  unfold expose
+  split
+  · trivial
+  · exact action_sound run
+
+open MeasureTheory
+
+/-- One coordinate of a sum at a fixed output entry. Index by the actual
+    instruction and all bound labels so repeated equal dimensions stay distinct. -/
+abbrev Terms (Ω : Type) := Nat → (Nat → Nat) → Ω → ℝ
+
+/-- The optional stated premise on an axis. A *single* global parity of
+    the operand does not supply these pair-dependent symmetries. -/
+def Apart {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω) (x : Terms Ω) (i a : Nat) : Prop :=
+  ∀ c d : Nat → Nat, c a ≠ d a → Integrable (fun z => x i c z * x i d z) μ ∧
+    ∃ t : Ω → Ω, Measurable t ∧ μ.map t = μ ∧
+      (∀ z, x i c (t z) = -x i c z) ∧ (∀ z, x i d (t z) = x i d z)
+
+/-- The only conditional CLT reading allowed for a recorded axis: vanishing
+    cross moments, not attainment, a Gaussian approximation, or independence. -/
+theorem sum_sound {Ω : Type} [MeasurableSpace Ω] {μ : Measure Ω} {x : Terms Ω}
+    {l : Layout} {ns : List Node} {s : Site} {a : Nat}
+    (record : s ∈ sites l ns) (axis : a ∈ s.axes) (law : Apart μ x s.index a) :
+    (∃ n, ns[s.index]? = some n ∧ isSum n ∧ a ∈ bound l s.index n ∧ l.growing[a]?.getD false) ∧
+    ∀ c d : Nat → Nat, c a ≠ d a → (∫ z, x s.index c z * x s.index d z ∂μ) = 0 := by
+  constructor
+  · obtain ⟨n,h,k,e⟩ := sites_exact.mp record
+    rw [e] at axis
+    exact ⟨n,h,k,List.mem_filter.mp axis⟩
+  intro c d diff
+  obtain ⟨integrable,t,ht,fixed,left,right⟩ := law c d diff
+  have move := integral_map (f := fun z => x s.index c z * x s.index d z)
+      ht.aemeasurable (by rw [fixed]; exact integrable.aestronglyMeasurable)
+  simp only [fixed, left, right, neg_mul, integral_neg] at move
+  exact CharZero.eq_neg_self_iff.mp move
+
+/-- Limit only. The other families have law μ and symmetry t. The fresh
+    innovations have symmetric law ν, independent of them (product); G is
+    the fixed factor of the deterministic limiting Gram for the WHOLE family.
+    Thus the leaf action holds jointly in distribution, not just marginally. -/
+theorem ownLeaf_sound {X : Type} [MeasurableSpace X] [MeasurableSpace A]
+    (μ : Measure X) (ν : Measure A) [SFinite μ] [SFinite ν]
+    (t : X → X) (G : A →+ A)
+    (ht : Measurable t) (hG : Measurable G) (hn : Measurable (fun z : A => -z))
+    (other : μ.map t = μ) (symm : ν.map (fun z => -z) = ν) (same : Bool) :
+    let flip := fun z : A => if same then -z else z
+    (∀ z, Holds (ownLeaf true same) (fun b => if b then G (flip z) else G z)) ∧
+    (μ.prod ν).map (Prod.map t (G ∘ flip)) = (μ.prod ν).map (Prod.map id G) := by
+  intro flip
+  have inv : ν.map flip = ν := by
+    cases same
+    · exact Measure.map_id
+    · exact symm
+  have hf : Measurable flip := by
+    cases same
+    · exact measurable_id
+    · exact hn
+  refine ⟨fun z => ?_, ?_⟩
+  · cases same <;> simp [ownLeaf, Holds, flip]
+  · rw [← Measure.map_prod_map μ ν ht (hG.comp hf),
+        ← Measure.map_prod_map μ ν measurable_id hG, other, Measure.map_id,
+        ← Measure.map_map hG hf, inv]
+
 #print axioms action_sound
+#print axioms expose_sound
+#print axioms ownLeaf_sound
+#print axioms sum_sound
 #print axioms sites_exact
 #print axioms sites_ordered
 #print axioms ein_axes
