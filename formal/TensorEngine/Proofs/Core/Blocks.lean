@@ -178,7 +178,55 @@ theorem paired_sound {a b target peer like} {p : Scalar.Program} (ok : paired a 
   rw [last] at h
   exact h
 
-theorem single_sound {uses} (h : single uses) : uses = 1 := beq_iff_eq.mp h
+/-- The actual adjoint sum at one coordinate. A transport's scalar
+    multiplier is fixed and nonzero (the scalar.direction certificate
+    and the stated transport law). Nothing is assumed about loss seeds. -/
+def contribution (seed grad read : Nat → Tensor) (gain : Nat → ℝ)
+    (i : Nat) (q : Coord) : Use → ℝ
+  | .seed => seed i q
+  | .reader k => read k q
+  | .transport j => gain j * grad j q
+
+def Sums (rows : List (List Use)) (seed grad read : Nat → Tensor) (gain : Nat → ℝ) :=
+  ∀ l es r, rows = l ++ es :: r →
+    ∀ q, grad l.length q = (es.map (contribution seed grad read gain l.length q)).sum
+
+private theorem flow_sound {rows : List (List Use)} {seed grad read gain}
+    (law : Sums rows seed grad read gain) (nz : ∀ j, gain j ≠ 0) :
+    (flow rows).size = rows.length ∧ ∀ i k, (flow rows)[i]?.join = some k →
+      ∃ c : ℝ, c ≠ 0 ∧ ∀ q, grad i q = c * read k q := by
+  induction rows using List.reverseRecOn with
+  | nil => exact ⟨rfl, fun _ _ h => by simp [flow] at h⟩
+  | append_singleton pre es ih =>
+    obtain ⟨size,prev⟩ := ih (fun l a r eq => law l a (r ++ [es]) (by simp [eq]))
+    have eq : flow (pre ++ [es]) = (flow pre).push (uniqueUse (flow pre) es) := by
+      simp [flow, List.foldl_append]
+    rw [eq]
+    refine ⟨by simp [size],fun i k h => ?_⟩
+    rw [Array.getElem?_push] at h
+    split at h
+    · rename_i e
+      subst i
+      rw [size]
+      have row := law pre es [] rfl
+      have u : uniqueUse (flow pre) es = some k := h
+      clear h
+      unfold uniqueUse at u
+      split at u
+      · cases u
+        exact ⟨1,one_ne_zero,fun q => by simp [row,contribution]⟩
+      · rename_i j
+        obtain ⟨c,hc,step⟩ := prev j k u
+        exact ⟨gain j * c,mul_ne_zero (nz j) hc,fun q => by rw [row]; simp [contribution,step,mul_assoc]⟩
+      contradiction
+    exact prev i k h
+
+/-- A returned occurrence supplies the entire gradient up to one common
+    multiplier, not just a contribution to a sum with another path or a seed. -/
+theorem single_sound {rows : List (List Use)} {i k : Nat} (ok : (flow rows)[i]?.join = some k)
+    {seed grad read gain} (law : Sums rows seed grad read gain) (nz : ∀ j, gain j ≠ 0) :
+    ∃ c : ℝ, c ≠ 0 ∧ ∀ q, grad i q = c * read k q :=
+  (flow_sound law nz).2 i k ok
 
 open Scale
 

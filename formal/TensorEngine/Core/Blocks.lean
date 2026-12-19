@@ -89,17 +89,40 @@ def checkJoin : Parser String := do
 
 def port : Parser Port := do return ⟨← nat, ← nat, ← ids, ← ids⟩
 
-/-- Count all uses including seeds along a path. Multiple uses bar
-    interpreting the total adjoint, never a forward support analysis. -/
-def single (uses : Nat) := uses == 1
+/-- All outgoing edges, in reverse topological order. Only an
+    independently verified uniform multiple is wired as a transport. -/
+inductive Use
+  | seed
+  | reader (occurrence : Nat)
+  | transport (next : Nat)
+  deriving Inhabited
+
+def uniqueUse (st : Array (Option Nat)) : List Use → Option Nat
+  | [.reader i] => some i
+  | [.transport i] => st[i]?.join
+  | _ => none
+
+def flow (rows : List (List Use)) :=
+  rows.foldl (fun st es => st.push (uniqueUse st es)) #[]
+
+def readUse : Parser Use := do
+  match ← token with
+  | "s" => return .seed
+  | "r" => return .reader (← nat)
+  | "t" => return .transport (← nat)
+  | _ => throw "invalid use"
+
+def routes : Parser String := do
+  let rows ← repeatP (do repeatP readUse (← nat)) (← nat)
+  if !(← get).isEmpty then throw "trailing input"
+  return " ".intercalate ((flow rows).toList.map fun x => x.elim "_" toString)
 
 def run : Parser String := do
   let a ← port
   let b ← port
-  let one := single (← nat)
   let ok := paired a b (← nat) (← nat) (← ids).toArray (← ScalarApi.program)
   if !(← get).isEmpty then throw "trailing input"
-  return if ok then (if one then "both" else "forward") else "unknown"
+  return toString ok
 
 /-- Compare a block with its size-weighted whole on *all* scaling rays.
     The gain of the normalized adjoint is common only under the block law. -/

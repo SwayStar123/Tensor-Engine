@@ -1,7 +1,6 @@
 """Restrict a reader's adjoint to paired feature partitions."""
 from __future__ import annotations
 
-from collections import Counter
 from functools import lru_cache
 
 from .. import core
@@ -116,7 +115,7 @@ def _reply(axis, a, peer_axis, b, message):
     return core.ask(f"blocks {axis} {a} {peer_axis} {b} {message}")
 
 
-def _pair(reader, d, i, joins, uses, *, bindings=None):
+def _pair(reader, d, i, joins, *, bindings=None):
     j = 1 - i
     leaves = [n for n in term.walk(d.out) if isinstance(n, term.Input)]
     ports = {n.index: n for n in leaves}
@@ -145,52 +144,73 @@ def _pair(reader, d, i, joins, uses, *, bindings=None):
             source = _slots(join.output, out.labels)
             target = _slots(reader.inputs[k], ports[k].labels)
             sides.append(f"{cache[out]} {source} {target}")
-        return _reply(axes[i], sides[i], axes[j], sides[j], f"{uses} {i} {j} {shapes} {wire}")
+        return _reply(axes[i], sides[i], axes[j], sides[j], f"{i} {j} {shapes} {wire}")
     except (NotImplementedError, ValueError, core.CoreError):
         return None  # no labelled adjoint or no binding through this placement
+
+
+def _exclusive(graph, transports):
+    """Supply all uses (losses and input occurrences), not just candidate consumers."""
+    rows = {op.output: [] for op in reversed(graph.ops)}
+    ids = {x: i for i, x in enumerate(rows)}
+    ports = []
+    for x in graph.loss_inputs:
+        if x in rows:
+            rows[x].append("s")
+    for op in graph.ops:
+        for i, x in enumerate(op.inputs):
+            if x not in rows:
+                continue
+            if op in transports:
+                rows[x].append(f"t {ids[op.output]}")
+            else:
+                rows[x].append(f"r {len(ports)}")
+                ports.append((op, i))
+    wire = sequence(sequence(row) for row in rows.values())
+    reply = core.ask(f"blocks.flow {wire}").split()
+    return {t: ports[int(k)] for t, k in zip(rows, reply, strict=True) if k != "_"}
 
 
 @dependent
 @scope()
 def _plans(graph, native, length):
-    """Count every read, including a loss on the concat and repeated operands of one instruction."""
+    """Trace the two partitions, retaining unknown transports for explicit qualification."""
     from ..primitives import of
-    uses = Counter(graph.loss_inputs)
-    joins = {}
+    joins, transports, unresolved = {}, set(), set()
+    candidates = []
     for op in graph.ops:
-        uses.update(op.inputs)
         if (out := _join(op)) is not None:
             joins[op.output] = (op, out)
-    found, pending, forward = {}, set(), {}
-    extra, unresolved = Counter(), set()
-    bindings, leaders = ({}, {}), {}
-    for reader in graph.ops:
-        parts = [joins[t] for t in reader.inputs if t in joins]
+            continue
+        parts = [joins[t] for t in op.inputs if t in joins]
         if not parts:
             continue
-        d = term_for(of(reader), reader)
-        if len(reader.inputs) == 1:
-            x, = reader.inputs
-            if x.dims == reader.output.dims:
-                joins[reader.output] = parts[0]
-                extra[reader.output] = extra[x] + uses[x] - 1
-                if (x in unresolved or not native or d is None or reader.param
-                        or not normalise.multiple(reader, d.out, ())):
-                    unresolved.add(reader.output)
-            continue
-        if len(parts) < 2 or d is None or isinstance(d.out, term.Move):
-            continue
+        d = term_for(of(op), op)
+        if len(op.inputs) == 1:
+            x, = op.inputs
+            if x.dims == op.output.dims:
+                joins[op.output] = parts[0]
+                if (x not in unresolved and native and d is not None and op.param is None
+                        and normalise.multiple(op, d.out, ())):
+                    transports.add(op)
+                else:
+                    unresolved.add(op.output)
+        elif len(parts) >= 2 and d is not None and not isinstance(d.out, term.Move):
+            candidates.append((op, d, parts))
+
+    exclusive = _exclusive(graph, transports) if candidates and native else {}
+    found, pending, forward = {}, set(), {}
+    bindings, leaders = ({}, {}), {}
+    for reader, d, parts in candidates:
         for i, (op, out) in enumerate(parts):
-            verdict = None
-            if (native and len(reader.inputs) == 2 and len(op.inputs) == len(parts[1 - i][0].inputs)
-                    and not any(t in unresolved for t in reader.inputs)):
-                x = reader.inputs[i]
-                verdict = _pair(reader, d, i, parts, uses[x] + extra[x], bindings=bindings)
-            if verdict == "both":
+            matched = (native and len(reader.inputs) == 2 and len(op.inputs) == len(parts[1 - i][0].inputs)
+                       and not any(t in unresolved for t in reader.inputs)
+                       and _pair(reader, d, i, parts, bindings=bindings) == "true")
+            if matched and exclusive.get(op.output) == (reader, i):
                 found[op] = parts[1 - i][0]
             else:
                 pending.add(op)
-            if verdict in ("both", "forward") and reader not in forward:
+            if matched and reader not in forward:
                 nodes, wire, labels = scalar.program(reader, d)
                 leaf = next(n for n in nodes if isinstance(n, term.Input) and n.index == i)
                 program = (labels[_axis(op, out, leaf)], wire, tuple(join for join, _ in parts))

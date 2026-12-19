@@ -11,7 +11,7 @@ from tensor_engine import core, measurable, primitives, rule_memo, solve
 from tensor_engine.assumptions import (CONTRACTED_CONCAT_AXIS, EPS_DAMPED_ONSET, INPUT_PROPORTIONAL_UPDATE,
                                        REPRESENTATIVE_SELECTION, Assumptions)
 from tensor_engine.calculus import ADAM_MINI
-from tensor_engine.defn import blocks, term as t
+from tensor_engine.defn import term as t
 from tensor_engine.errors import DerivationError
 from tensor_engine.defn.run import interpret
 from tensor_engine.objectives import MSE
@@ -76,16 +76,21 @@ def _mix(form="ein", power=-1, mismatch=False, grow=0):
     cuts = tuple(t.feature(g.dim(f"part{i}", base_size=k, width=grow if not i else 0))
                  for i, k in enumerate((3, 4)))
     joined = t.feature(g.dim("joint", base_size=7, width=grow))
+    # Exercise distinct reader coordinate programs: grouped contraction, two free value
+    # axes, and a vector of weights with no target axis (operands reversed).
+    group = (t.feature(g.dim("bank", base_size=3)),) if form == "rectified" else ()
+    extra = (t.feature(g.dim("channel", base_size=3)),) if form == "sum" else ()
     inputs = []
 
-    def join(label, axes, prefix):
+    def join(labels, axes, prefix):
         x = g.input(prefix + "x", source, encoding="dense")
         args = []
         for i, axis in enumerate(axes):
-            y = g.linear(x, (axis.dim, label.dim), f"{prefix}{i}")
+            dims = tuple(l.dim for l in (*group, axis, *labels))
+            y = g.linear(x, dims, f"{prefix}{i}")
             if prefix == "V" and i == 1:
                 y = g.scale(y, te.Mono.of(width=power), name="scaled")
-            args.append(t.Input((t.B, t.P, axis, label), len(inputs)))
+            args.append(t.Input((t.B, t.P, *group, axis, *labels), len(inputs)))
             inputs.append(y)
         if prefix == "V":
             if form == "rectified":
@@ -94,16 +99,16 @@ def _mix(form="ein", power=-1, mismatch=False, grow=0):
                 args[1] = t.co("silu", args[1])
             if form == "reverse":
                 args[0] = t.co("tanh", args[0])
-        return t.move((t.B, t.P, joined, label), t.Cat(joined, axes), *args)
+        return t.move((t.B, t.P, *group, joined, *labels), t.Cat(joined, axes), *args)
 
-    a = join(left, cuts, "W")
-    b = join(right, cuts[::-1] if mismatch else cuts, "V")
+    a = join((left,), cuts, "W")
+    b = join(() if form == "reverse" else (right, *extra), cuts[::-1] if mismatch else cuts, "V")
     if form == "dot":
         out = t.ein((t.B, t.P, left), a, b)
     elif form == "sum":
         out = t.red("sum", (joined,), t.co("mul", a, b))
     elif form == "reverse":
-        out = t.ein((t.B, t.P, right, left), b, a)
+        out = t.ein((t.B, t.P, left), b, a)
     else:
         out = t.ein((t.B, t.P, left, right), a, b)
     definition = t.Defn(out)
@@ -117,15 +122,18 @@ def test_the_executed_block_sets_its_own_adjoint_scale(form, power, opt):
     g, definition = _mix(form, power)
     d = te.derive_for(g, opt)
     rules = te.parameterize(d, opt)
-    # With a unit seed and constant peer entries, every W gradient sums five equal terms.
-    xs = [torch.ones(1, 1, n, k, dtype=torch.float64, requires_grad=True) for k in (2, 5) for n in (3, 4)]
+    ports = sorted((n for n in t.walk(definition.out) if isinstance(n, t.Input)), key=lambda n: n.index)
+    xs = [torch.ones(1, 1, *(l.dim.extent for l in n.labels[2:]), dtype=torch.float64, requires_grad=True)
+          for n in ports]
     xs[-1] = xs[-1] * 2.**power
     y = interpret(definition, None, xs, None, None)
     a, b = torch.autograd.grad(y.sum(), xs[:2])
     va = xs[2].tanh() if form == "reverse" else xs[2]
     vb = torch.nn.functional.silu(xs[3]) if form == "sum" else xs[3]
-    torch.testing.assert_close(a, va.sum(-1, keepdim=True).expand_as(a))
-    torch.testing.assert_close(b, vb.sum(-1, keepdim=True).expand_as(b))
+    for grad, value in ((a, va), (b, vb)):
+        # Every free value coordinate is summed by the pullback.
+        expected = value.reshape(*grad.shape[:-1], -1).sum(-1, keepdim=True)
+        torch.testing.assert_close(grad, expected.expand_as(grad))
     assert d.grad["W1"] == te.Mono.of(width=power)
     # These are the exported estimates; the one-sided reader has no undamped-onset certificate.
     assert d.params["W1"].eps_gradient is None and EPS_DAMPED_ONSET in rules["W1"].assumes
@@ -185,6 +193,7 @@ def test_a_zero_block_contributes_nothing_to_a_shared_input_before_it_grows(perm
 
 
 def test_a_retained_product_axis_requires_a_cotangent_law():
+    from tensor_engine.defn import blocks
     g, definition = _mix("dot")
     # Same-label products lower to a pointwise kernel and a separate reduction.
     xs = [torch.ones(1, 1, n, 2, requires_grad=True) for n in (3, 4, 3, 4)]
@@ -203,6 +212,7 @@ def test_same_total_but_different_cuts_do_not_pair():
 
 
 def test_without_core_unequal_blocks_are_not_certified(monkeypatch):
+    from tensor_engine.defn import blocks
     g, _ = _mix()
     assert blocks.peers(g)
     monkeypatch.setattr(core, "_LIB", None)
@@ -226,6 +236,7 @@ def test_without_core_unequal_blocks_are_not_certified(monkeypatch):
 
 
 def test_evaluate_reuses_the_plan_through_premise_export(monkeypatch):
+    from tensor_engine.defn import blocks
     from collections import Counter
     g, _ = _mix()
     # Another independent pair of joins in the same graph.
@@ -309,6 +320,7 @@ def test_complementary_zeros_delay_the_head_or_leave_an_exact_saddle(monkeypatch
 
 
 def test_a_reordered_cat_uses_its_own_cuts_not_the_output_slot():
+    from tensor_engine.defn import blocks
     g = te.Graph()
     joined, left, right, u, v = [t.feature(g.dim(name, base_size=n)) for name, n in
                                  (("j", 6), ("a", 3), ("b", 3), ("u", 2), ("v", 4))]
@@ -326,7 +338,7 @@ def test_a_reordered_cat_uses_its_own_cuts_not_the_output_slot():
     a, b = [t.Input((t.B, t.P, joined, label), i) for i, label in enumerate((left, right))]
     product = t.ein((t.B, t.P, left, right), a, b)
     d = t.Defn(product)
-    assert blocks._pair(reader, d, 0, joins, 1) == "unknown"
+    assert blocks._pair(reader, d, 0, joins) != "true"
     xs = [torch.ones(1, 1, 3, n, requires_grad=True) for n in (2, 4, 4, 2)]
     xs[-1] = torch.zeros_like(xs[-1])
     terms = [interpret(t.Defn(out), None, values, None, None)
@@ -337,7 +349,7 @@ def test_a_reordered_cat_uses_its_own_cuts_not_the_output_slot():
     reader.inputs[1] = joins[1][0].output
     # A shared intermediate with the multiplier on the left still restricts exactly.
     out = t.co("mul", t.Fac(), t.co("add", product, product))
-    assert blocks._pair(reader, t.Defn(out), 0, joins, 1) == "both"
+    assert blocks._pair(reader, t.Defn(out), 0, joins) == "true"
     ctx = SimpleNamespace(factor=lambda _: 3., dtype=torch.float32)
     inputs = [torch.ones(1, 1, 3, n, requires_grad=True) for n in (2, 4, 2, 4)]
     inputs[-1] = torch.zeros_like(inputs[-1])
@@ -347,7 +359,7 @@ def test_a_reordered_cat_uses_its_own_cuts_not_the_output_slot():
     assert torch.all(grads[0] == 18) and torch.all(grads[1] == 0)
     # A broadcast multiplies the first Cat pullback even when all feature cuts align.
     joins[0][0].inputs[1].layout = ("batch", 4, left.dim, v.dim)
-    assert blocks._pair(reader, d, 0, joins, 1) == "unknown"
+    assert blocks._pair(reader, d, 0, joins) != "true"
     xs = [torch.ones(1, n, 3, k, requires_grad=True) for n, k in ((1, 2), (4, 4), (4, 2), (4, 4))]
     terms = [interpret(t.Defn(node), None, args, None, ctx)
              for (_, node), args in zip(joins, (xs[:2], xs[2:]))]
@@ -372,6 +384,7 @@ def test_disjoint_support_also_stays_zero_when_other_losses_move_both_operands()
 
 @pytest.mark.parametrize("transport", ["identity", "balanced", "unknown"])
 def test_a_uniform_gain_transports_the_partition_and_an_unknown_map_keeps_the_warning(transport):
+    from tensor_engine.defn import blocks
     g = te.Graph()
     p, j, l, r = [g.dim(name, base_size=n) for name, n in zip(("p", "j", "l", "r"), (2, 4, 3, 5))]
     x = g.input("x", g.dim("x", base_size=3), encoding="dense")
@@ -394,6 +407,7 @@ def test_a_uniform_gain_transports_the_partition_and_an_unknown_map_keeps_the_wa
 
 
 def test_a_permuted_position_is_not_the_declared_feature_cut():
+    from tensor_engine.defn import blocks
     g = te.Graph()
     p, j, l, r = [g.dim(name, base_size=n) for name, n in zip("pjlr", (2, 2, 3, 5))]
     x = g.input("x", (p, l), encoding="dense")
@@ -459,6 +473,7 @@ def test_a_dead_reader_does_not_swamp_a_live_path(path):
 
 
 def test_a_shared_partition_is_bound_and_swept_once():
+    from tensor_engine.defn import blocks
     from unittest.mock import patch
     g = te.Graph()
     n = 8
@@ -467,9 +482,14 @@ def test_a_shared_partition_is_bound_and_swept_once():
     b = g.concat([g.input("b", (p, r), encoding="dense")] * n, (j, r), "B")
     for i in range(n):
         g.loss(g.mix(a, b, j, f"out{i}"), MSE)
-    with patch.object(blocks, "_wire", wraps=blocks._wire) as wire:
+        if i < n - 1:
+            a = g.scale(a, te.Mono(), name=f"view{i}")
+    blocks._reply.cache_clear()
+    with patch.object(core, "ask", wraps=core.ask) as ask:
         plans = blocks.readers(g)
-        assert [c.args[0].output.name for c in wire.call_args_list] == ["A", "B"]
+    requests = [c.args[0].split()[0] for c in ask.call_args_list if c.args[0].startswith("blocks")]
+    assert requests == ["blocks.flow", "blocks.join", "blocks.join", "blocks", "blocks"]
+    assert not blocks.peers(g)  # auxiliary readers through the gain chain
     seen = []
 
     def zero(x):
@@ -480,3 +500,82 @@ def test_a_shared_partition_is_bound_and_swept_once():
         if op in plans:
             assert not blocks.disjoint(plans[op], zero)
     assert seen == ["a", "b"] * n
+
+
+def test_permanent_zero_peer_is_unused_not_an_initialization_saddle():
+    from tensor_engine.onset import gradient_cuts, gradient_free
+    g = te.Graph()
+    p, j, l, r = [g.dim(name, base_size=k) for name, k in zip("pjlr", (2, 4, 5, 6))]
+    x = g.input("x", g.dim("in", base_size=3), encoding="dense")
+    a = g.concat([g.linear(x, (p, l), "a"), g.linear(x, (p, l), "b")], (j, l), "A")
+    c = g.linear(x, (p, r), "c")
+    b = g.concat([c, g.zero(c)], (j, r), "B")
+    g.loss(g.mix(a, b, j, "read"), MSE)
+    start = onset(g)
+    assert start.unused == ["b"] and start.never == []
+    assert gradient_free(g) == {"b"} and gradient_cuts(g)[1]["A"] == {1}
+    rules = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)
+    assert rules["b"].lr is rules["b"].eps is None
+    assert rules["a"].lr == rules["c"].lr == te.Mono()
+
+
+@pytest.mark.parametrize("keep", [False, True])
+def test_a_removed_position_cannot_shift_the_readers_contracted_axis(keep):
+    from tensor_engine.defn import blocks
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = te.Graph()
+    p, j, r = [g.dim(name, base_size=k) for name, k in zip("pjr", (2, 4, 3))]
+    x = g.input("x", p, encoding="dense")
+    v = g.input("v", (p, r), encoding="dense")
+    u = g.position_reduce(x, "avg", keepdim=keep)
+    a = g.concat([u, g.zero(u)], (j,), "A")
+    b = g.concat([g.zero(v), v], (j, r), "B")
+    y = g.mix(a, b, j, "y")
+    g.loss(y, MSE)
+    model = GraphModel(g, None, {}, Shape({k: d.base_size for k, d in g.dims.items()}, {}, {}))
+    data = torch.ones(1, 4, 2, requires_grad=True)
+    value = model(None, inputs={"x": data, "v": torch.ones(1, 4, 2, 3)})[0][0]
+    grad, = torch.autograd.grad(value.sum(), data)
+    # Without the position slot the kernel sums positions instead of features, leaving the last two rows live.
+    target = torch.zeros_like(value)
+    if not keep:
+        target[:, 2:] = 2
+    assert torch.equal(value, target) and torch.all(grad == (0 if keep else 1.5))
+    assert (onset(g).nonzero["y"] is None) == keep
+    assert (a.producer in blocks.peers(g)) == keep
+    if not keep:
+        assert blocks.UNRESOLVED in measurable.stated(a.producer, measurable.analyse(g))
+
+
+@pytest.mark.parametrize("form", ["reversed", "shared", "split_gain", "reduction"])
+def test_distinct_labelled_reader_programs_reach_the_export(monkeypatch, form):
+    from tensor_engine.defn import blocks
+    # The public lowering canonicalizes einsums. Substitute equivalent kernels at its
+    # Defn boundary so the adjoint checker actually sees different instructions.
+    g, _ = _mix()
+    op = g.loss_inputs[0].producer
+    prim = primitives.of(op)
+    original = prim.defn(op)
+    product, gain = original.out.args
+    a, b = product.args
+    if form == "shared":
+        value = t.co("mul", t.co("add", product, product), t.co("mul", gain, t.Const((), 0.5)))
+    elif form == "split_gain":
+        value = t.co("mul", t.co("mul", product, t.Const((), 2.)), t.co("mul", gain, t.Const((), 0.5)))
+    elif form == "reversed":
+        value = t.co("mul", gain, t.ein(product.labels, b, a))
+    else:
+        value = t.co("mul", t.red("sum", (a.labels[2],), t.co("mul", a, b)), gain)
+    definition = t.Defn(value)
+    ctx = SimpleNamespace(factor=lambda _: 2., dtype=torch.float64)
+    xs = [torch.randn(1, 2, 7, n, requires_grad=True, dtype=ctx.dtype) for n in (2, 5)]
+    actual = interpret(definition, op, xs, None, ctx)
+    expected = original.executes_as(xs, None, ctx)
+    torch.testing.assert_close(actual, expected)
+    torch.testing.assert_close(torch.autograd.grad(actual.sum(), xs), torch.autograd.grad(expected.sum(), xs))
+    monkeypatch.setattr(prim, "defn", lambda _: definition)
+    rule = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W1"]
+    if form == "reduction":
+        assert blocks.UNRESOLVED in rule.assumes  # no certified transpose of this explicit reduction
+    else:
+        assert rule.eps == te.Mono.of(width=-1) and blocks.MOMENTS in rule.assumes
