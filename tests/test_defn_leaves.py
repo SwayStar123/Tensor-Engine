@@ -100,8 +100,9 @@ def test_product_law(monkeypatch, apart, native):
 
 def test_refuse_uncertified_denominator():
     g, xs, (a, b) = _graph(True)
-    with pytest.raises(DerivationError, match="denominator"):
-        g.define(t.Defn(co("div", a, b)), xs, "quotient")
+    for denominator in (b, t.Const((), 0.), t.Const(a.labels, 0., like=a)):
+        with pytest.raises(DerivationError, match="denominator"):
+            g.define(t.Defn(co("div", a, denominator)), xs, "quotient")
     assert g.define(t.Defn(co("div", a, t.Const((), 2))), xs, "half").dims == xs[0].dims
     assert rules.read(t.Param(a.labels[-1:])).transfer.parameter is not None
 
@@ -136,3 +137,16 @@ def test_an_incorrect_negative_edge_is_not_subtraction(monkeypatch):
             g.define(definition, xs, "out")
     assert "out_neg" not in g.tensors
     assert g.define(definition, xs, "out").dims == xs[0].dims
+
+
+def test_fused_action_proof_requires_the_composed_program():
+    g, xs, (a, b) = _graph(True)
+    op = g.lerp(*xs, "out", "weight", xs[0].dims).producer
+    declared = of(op).rule_set
+
+    def expression(operation):
+        return co("add", a, co("mul", t.Param(a.labels[-1:]), co(operation, b, a)))
+
+    assert rules.instantiate(op, expression("sub"), declared) is declared
+    with pytest.raises(DerivationError, match="registered instruction"):
+        rules.instantiate(op, expression("add"), declared)

@@ -20,7 +20,7 @@ from ..exponents import ONE
 from ..assumptions import Stated, MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
 from ..rulelang import G, ONE_, SIGMA, Acting, Cat, MaxOf, Var, claim, present
 from . import contractions, program, structure, term
-from .canonical import canonical, number
+from .canonical import canonical
 from .mask import Inverted
 from .program import Reading, require
 
@@ -85,7 +85,7 @@ def _binary(fn, a, b, independent=False):
                     yield from operand.pull(g, weighted)
 
         parameter = _join(a.parameter, b.parameter)
-        return Transfer(value, change, pull, assumptions, parameter)
+        return Transfer(value, change, pull, assumptions, parameter, draw=a.draw or b.draw)
 
     if fn == "mul" and b.change is r.NOTHING:
         if a.unscaled is not None and b.value is r.K:
@@ -111,7 +111,7 @@ def _binary(fn, a, b, independent=False):
         return Transfer(claim("GAIN_FORWARD", sigma=SIGMA, x=a.value),
                         Acting(change, init=(0,), grown=(2,), decorrelates=b.draw), pull,
                         assumptions + (PRODUCT_CHANGE_MOMENTS,) + (() if b.draw else (MULTIPLIER_SCALE_BOUNDS,)),
-                        _join(_times(a.parameter, SIGMA), broadcast(_single(a.value))))
+                        _join(_times(a.parameter, SIGMA), broadcast(_single(a.value))), draw=b.draw)
 
     def product(x, y):
         return r.Under(MONOMIAL_EXPONENT.rests, claim("MONOMIAL_EXPONENT", partial=x, factor=y))
@@ -391,7 +391,8 @@ def _coordinate(t, visit, local):
         case "add" | "sub" | "mul" | "div" as fn, (a, b) if t.attr is None:
             if fn == "div":
                 # Literal reciprocals have already been folded. Table bounds belong to the registered kernel.
-                require(isinstance(b, (term.Const, term.Buf)) and number(b) is None, t,
+                require(isinstance(b, (term.Const, term.Buf)) and
+                        (b.table is not None or isinstance(b.value, term.FixedRead)), t,
                         "a certified nonzero denominator and inverse moments at both endpoints")
             args = visit(a), visit(b)
             if all(arg.transfer is _constant(ONE_) for arg in args):
@@ -512,7 +513,7 @@ def select_products(graph, products):
 
 # A fused proof covers the same paths in a single claim (and keeps its per-term attainment witnesses).
 TO_END = r.Term(claim("LERP_BACKWARD", g=G, sigma=SIGMA), 0, 1)
-_PACKED = {}
+_DECLARED = {}
 
 
 def _pack(transfer, ports, forward, delta, weighted):
@@ -531,28 +532,24 @@ def _pack(transfer, ports, forward, delta, weighted):
     acted = sorted({i for i, g in paths if g is weighted})
     gradient = broadcast(MaxOf(Cat(*(_port(i).value for i in acted))))
     return replace(transfer, value=value,
-                   change=Acting(change, routes("sigma"), routes("grown"), decorrelates=True),
+                   change=Acting(change, routes("sigma"), routes("grown"), decorrelates=transfer.draw),
                    pull=lambda g: paths, parameter=gradient)
 
 
 def arithmetic(name, expression, *leaves, pack=None):
     """Export the same term the kernel declares, with abstract ports and storage."""
     transfer = read(expression(*leaves), local=True).transfer
-    if pack is not None:
-        _PACKED[transfer] = _pack(transfer, *pack)
-    return declare(name, transfer)
-
-
-def declare(name: str, result: Transfer, forward_homogeneity=None):
-    return _export(name, _PACKED.get(result, result), forward_homogeneity)
+    return declare(name, transfer, pack=pack)
 
 
 @cache
-def _export(name, result, forward_homogeneity):
-    """The rule language and premise readers of an instruction, shared by export and instantiation."""
+def declare(name: str, result: Transfer, forward_homogeneity=None, *, pack=None):
+    """Retain the compositional program for the identity check, even for a fused replay claim."""
     from ..primitives.base import Primitive
-    rules = result.rule_set(name, forward_homogeneity, source=result.pull.__module__)
-    return rules, result.assumes, result.stated or Primitive.own_stated
+    program = result if pack is None else _pack(result, *pack)
+    rules = program.rule_set(name, forward_homogeneity, source=program.pull.__module__)
+    _DECLARED[rules] = result
+    return rules, program.assumes, program.stated or Primitive.own_stated
 
 
 @cache
@@ -594,10 +591,9 @@ def instantiate(op, out, declared, *, requested=None):
             out, "one local instruction with the op's actual input ports")
     if requested is not None:
         require(requested.transfer is cell.transfer, out, "the transfer of this exact instruction")
-    result, _, _ = declare(declared.name, cell.transfer, declared.forward_homogeneity)
-    require(result is declared, out, "the registered instruction's claim and premises")
+    require(_DECLARED.get(declared) is cell.transfer, out, "the registered instruction's claim and premises")
     require((not isinstance(out, term.Fold) or out.count == op.attrs["depth"])
             and (cell.domain is None or cell.domain(op)), out, "the theorem's actual labelled arguments")
     if cell.transfer.coupled is not None and op.attrs.get("monomial"):
         return declare(declared.name, cell.transfer.coupled)[0]
-    return result
+    return declared
