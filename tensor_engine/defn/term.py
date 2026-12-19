@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from enum import Enum, auto
+from types import SimpleNamespace
 from dataclasses import dataclass, field
 
 from ..errors import DerivationError
@@ -211,11 +212,28 @@ class Fac(Term):
     labels: tuple[Label, ...] = ()
 
 
+@dataclass(frozen=True)
+class FixedRead:
+    """A shape or table callback that receives no op multiplier."""
+    read: Callable
+
+    def __call__(self, ctx):
+        fields = ("ratios", "dtype", "size", "buffer", "runtime_size")
+        return self.read(SimpleNamespace(**{k: getattr(ctx, k) for k in fields if hasattr(ctx, k)}))
+
+
+@dataclass(frozen=True)
+class Table:
+    """A fixed tensor source, even if recorded as one number. Only externally named sources have a name."""
+    name: str | None
+
+
 @dataclass(frozen=True, eq=False)
 class Const(Term):
     value: object = None        # fixed or ctx -> its value
     like: Input | None = None   # shape only
     scale: Mono | None = None   # a ctx -> value's growth exponent (None: not stated)
+    table: Table | None = None
 
     def resolve(self, ctx):
         return self.value(ctx) if callable(self.value) else self.value
@@ -228,6 +246,7 @@ class Buf(Term):
     recorded: object = None     # values holding every entry it reads (a runtime selection's source), else None
     moving: bool = False        # updated between training steps (not held fixed like the batch)
     whole: Callable | None = None   # ctx -> values holding every entry it reads at any extent (None: ``value``'s)
+    table: Table | None = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -534,13 +553,14 @@ def red(how: str, over: tuple[Label, ...], arg: Term, name: str | None = None, g
                how, over, arg, name, groups, axes, first)
 
 
-def walk(t: Term, *, bodies: bool = True, eligibility: bool = False):
-    """Every term below ``t`` (itself included, a `Rec`'s body unless excluded), each once, operands first."""
-    return _walk(t, bodies, eligibility)
+def walk(t: Term, *, bodies: bool = True, auxiliary: bool = False):
+    """Each node once, operands first. Include recurrence bodies by default; ``auxiliary`` also visits
+    max eligibility masks and parameter differentials."""
+    return _walk(t, bodies, auxiliary)
 
 
 @fact
-def _walk(t, bodies, eligibility):
+def _walk(t, bodies, auxiliary):
     seen: dict[int, Term] = {}
 
     active = set()
@@ -557,16 +577,19 @@ def _walk(t, bodies, eligibility):
             raise DerivationError("cycle in a definition; use Rec for recurrence")
         active.add(id(x))
         stack.append((x, True))
-        if eligibility and isinstance(x, Red) and x.first is not None:
-            stack.append((x.first, False))
-        stack.extend((a, False) for a in reversed(children(x, bodies)))
+        stack.extend((a, False) for a in reversed(children(x, bodies, auxiliary)))
     return tuple(seen.values())
 
 
-def children(x: Term, bodies: bool = True) -> tuple[Term, ...]:
+def children(x: Term, bodies: bool = True, auxiliary: bool = False) -> tuple[Term, ...]:
     """The terms `walk` visits directly below ``x``, in its order."""
     below = (*x.operands, *((x.stream,) if isinstance(x, Fold) else ()),
              *((x.like,) if isinstance(x, Const) and x.like is not None else ()))
+    if auxiliary:
+        if isinstance(x, Red) and x.first is not None:
+            below += (x.first,)
+        if isinstance(x, Param) and x.differential is not None:
+            below += (x.differential,)
     return (*below, x.next, x.out) if bodies and isinstance(x, Rec) else below
 
 

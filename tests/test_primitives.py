@@ -1684,3 +1684,41 @@ def test_a_positions_concat_on_unplaced_parts_links_every_axis_of_its_parts():
     op = g.concat(parts, (d,), "joined", along="positions", physical_axis=1).producer
     links = primitives.PRIMITIVES["concat"].axis_links(op)
     assert links == [[("out", 0), ("in", 0, 0), ("in", 1, 0)]]
+
+
+def test_without_the_core_a_relu_stays_kinked(monkeypatch):
+    from tensor_engine import Graph, core, onset
+    from tensor_engine.jets import Jet
+
+    g = Graph()
+    x = g.input("x", g.dim("d"), encoding="dense")
+    op = g.act(x, "relu").producer
+    scale = g.scale(op.output, ONE).producer
+    norm = g.norm(scale.output, "n", kind="l2", clamp=True, eps=1e-5, gain=False).producer
+    assert primitives.of(norm).kinked(norm) and primitives.of(norm).scalar_function(norm) is None
+    assert onset._singular_kinks(g) == [x.name]  # the floor is a kink in the norm, not in each scalar input
+    monkeypatch.setattr(core, "_LIB", None)
+    assert primitives.of(op).kinked(op)
+    assert {x.name, scale.output.name} <= set(onset._singular_kinks(g))
+    p = primitives.of(scale)
+    assert p.scalar_function(scale) is None and p.jet(scale, [Jet.source()]) is None
+    assert p.scalar_multiplier(scale) is None and not p.output_factor(scale)
+
+
+def test_sinkhorn_scalar_map_finishes_on_the_shared_iteration_dag(tmp_path):
+    """The native call cannot be interrupted by a Python alarm. Bound a fresh process, including startup."""
+    import os
+    import subprocess
+    import sys
+
+    log = tmp_path / "queries"
+    subprocess.run([sys.executable, "-c", """
+from tensor_engine import Graph
+from tensor_engine.primitives import of
+g = Graph()
+r, c = g.dim("r", base_size=4), g.dim("c", base_size=4)
+x = g.input("logits", (r, c), encoding="dense")
+op = g.sinkhorn(x, r, c, "mixing", iters=20).producer
+assert of(op).scalar_function(op) is None
+"""], check=True, timeout=60, env={**os.environ, "TE_CORE_LOG": str(log)})
+    assert any(line.startswith("scalar.map ") and line.endswith("\tok 0 0 0 _") for line in log.read_text().splitlines())

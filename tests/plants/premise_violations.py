@@ -1,11 +1,14 @@
 """Structural refutations: the same primitives on fault and clean graphs."""
-from tensor_engine import ADAM, Graph, derive_for
-from tensor_engine.affine_lineage import Term, identically_zero, smaller_ray
+from unittest.mock import patch
+
+from tensor_engine import ADAM, Graph, core, derive_for
+from tensor_engine.affine_lineage import Term, identically_zero, smaller_ray, terms
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono, ONE, mono_max, nonnegative_ray
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.norm import _centred_share_failure
 from tensor_engine.primitives.residual import _write_correlation_failure
-from tests.plants import Plant
+from tests.plants import Plant, guards
 
 
 def model(*, written=False, fault=True, shrink=Mono.of(width=-1), eps=0.0, residue=True, wrapper=None):
@@ -76,7 +79,14 @@ def _identically_zero(**kwargs):
     return identically_zero(cancelled(**kwargs).tensors["diff"])
 
 
+def _echo(available):
+    graph = model(written=True, residue=False)
+    with patch.object(core, "_LIB", core._LIB if available else None):
+        return terms(graph.tensors["echo"], lambda t: False)
+
+
 PLANTS = {
+    "tensor_engine.affine_lineage:terms": guards(_echo, (True,), [(False,)], DerivationError),
     "tensor_engine.affine_lineage:identically_zero": (Plant(_identically_zero, lambda: _identically_zero(factor=-0.5)),
                                                       Plant(_identically_zero,
                                                             lambda: _identically_zero(power=Mono.of(width=-1)))),

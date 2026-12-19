@@ -78,6 +78,7 @@ from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, SUMMED, Dim
 from ..defn import bounds, contractions, copy, memo, pointwise, term
 from ..defn.memo import term_for
+from ..defn.entrywise import read as scalar_program
 from ..defn.surface import Surface, trace as traced_call
 from ..index_maps import POSITION_WISE, IndexMap, position_map, unknown
 from ..defn.keys import keys as derived_keys, propagate as propagate_keys, union_empty
@@ -822,10 +823,6 @@ class Primitive:
         view = contractions.pairs(defn)
         return averaging(op, defn.out) if view.weights and i == view.weights[1] else None
 
-    # attribute -> (position, keyword, default) of the traced call's argument holding a numeric constant
-    # `numeric_scales` may move: the frontend reads it through a power law over the probes (`_Builder.numeric`)
-    numeric_args: dict[str, tuple[int, str, float]] = {}    # Top: an op without numeric constants moves none
-
     def numeric_scales(self, op: Op, graph) -> dict[str, tuple[Mono, str]]:
         """Derived scales of numeric attributes, keyed by attribute name.
 
@@ -1027,8 +1024,6 @@ class Primitive:
     # concatenates its operands: no structure of its own in a role path
     joins_operands: bool = False    # Top: `solve._carry` withholds a source met twice; `role_path` keeps a label
     sums_operands: bool                     # adds its operands (possibly weighted): x + f(x) through it is a skip
-    # its "factor" attr multiplies its whole output (a constant can fuse in)
-    output_factor: bool = False     # Top: the frontend adds a scale op; `rescaling` refuses an unmodelled multiplier
     unit_constant: bool                     # unit scaling divides its output by its predicted init RMS
     initial: term.Start                     # pre-binding declaration for AbsInt's default draw table
     # its output is a bilinear score of two activations (degree one in each, no parameter of its own), e.g. attention's
@@ -1065,12 +1060,15 @@ class Primitive:
         p = use(op)
         return p.matrix and p.lookup and len(p.labels("in")) == len(op.inputs[0].dims) == 1
 
+    draw_law: type    # the law of its fresh draws, for kind-level claim enumeration
+
     def noise_channel(self, op: Op):
         """The noise channel (`rules.NOISE_CHANNELS`) the op injects a fresh-per-step perturbation into (e.g. a dropout
         mask), or None. Its delta rule gives the injected noise when called in that channel; `solve` sweeps the noise
-        channels only for graphs with such a source, so other graphs are untouched.
-        Probed: `soundness.check_noise_channel` refutes the default's claim wherever it is false."""
-        return None
+        channels only for graphs with such a source, so other graphs are untouched."""
+        from ..defn.mask import channel
+        defn = term_for(self, op)
+        return channel(defn.out if defn else None, getattr(type(self), "draw_law", None))
 
     def param_roles(self, op: Op) -> tuple[str, ...]:
         """How the op applies each stored axis of its parameter (`Param.shape` order), from which the parameter's norm
@@ -1277,14 +1275,20 @@ class Primitive:
         return tuple(j for j, src in copy.broadcasts(op, term_for(self, op)) if repeated or src is None)
 
     def added_table(self, op: Op) -> str | None:
-        """The fixed table (a buffer's name) the op adds to its input, if any (`frontend`).
-        Probed: `soundness.check_added_table` refutes the default's claim wherever it is false."""
-        return None
+        """The fixed table (a buffer's name) the op adds to its input, if any (`frontend`)."""
+        from ..defn.structure import added
+        defn = term_for(self, op)
+        leaf = added(defn.out) if defn else None
+        return leaf.table.name if leaf and leaf.table else None
+
+    def output_factor(self, op: Op) -> bool:
+        """Whether the op's factor multiplies its entire output exactly once."""
+        return scalar_program(self, op).output_factor
 
     def scalar_multiplier(self, op: Op):
-        """The exact finite scalar coefficient and fixed power multiplying input 0.
+        """The input slot, exact finite scalar coefficient and fixed power of a scalar multiple.
         Top: no exact scalar multiple is known."""
-        return None
+        return scalar_program(self, op).multiplier
 
     def premise_scale_inputs(self, op: Op, zero) -> tuple[Tensor, ...]:
         """Additional inputs whose attained scales a post-solve premise check may read.
@@ -1295,18 +1299,14 @@ class Primitive:
         """For a `scalar_function` op, its output's `jets.Jet` from its inputs' (exact series in one tensor at 0, the
         executed pullback included); None where no exact expansion is stated.
         Top: no exact expansion; its readers refuse."""
-        from ..defn.structure import jet
-        defn = term_for(self, op)
-        return None if defn is None else jet(defn.out, xs)
+        return scalar_program(self, op).jet(xs)
 
     def scalar_function(self, op: Op) -> tuple[float, ...] | None:
         """If the output is one fixed scalar function of the inputs' entries at the same place, the same at every place
         (no parameter, table or randomness), which `run` evaluates on tensors of any shape (`scalar_maps`): the values
         of its one input where it is not smooth, else (); None otherwise.
         Top: not read as a scalar map."""
-        from ..defn.structure import scalar
-        defn = term_for(self, op)
-        return None if defn is None else scalar(defn.out)
+        return scalar_program(self, op).breakpoints
 
     def kinked(self, op: Op) -> bool:
         """Whether a derivative read through the op jumps (not pseudo-Lipschitz: `kernel_regularity`). Includes
@@ -1605,7 +1605,7 @@ class Primitive:
         if self.forward_zero(op, [v is not None and v.zero for v in values], pz):
             return ZERO_VALUE
         defn = term_for(self, op)
-        return None if defn is None else uniform(defn, values)
+        return None if defn is None else uniform(op, defn, values)
 
     def flat_at(self, op: Op, values: list, graph: Graph) -> tuple[list[bool], bool]:
         """(per input, the parameter's) whether the output's Jacobian in it is exactly zero in ``graph`` at the inputs'

@@ -56,7 +56,6 @@ class Contract(Primitive):
     gradient_order = first_order
     sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS,)
-    output_factor = True
     bilinear_score = True
 
     def index_map(self, op):

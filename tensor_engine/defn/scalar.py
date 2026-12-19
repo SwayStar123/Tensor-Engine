@@ -90,7 +90,7 @@ def _dtype(precision: str):
 def _encode(op, out, floors, ceilings, precision):
     from ..primitives import of
     from .bounds import fixed_gain
-    nodes = term.walk(out, eligibility=True)
+    nodes = term.walk(out, auxiliary=True)
     index = {x: j for j, x in enumerate(nodes)}
     slots = {s: a for t in nodes if isinstance(t, term.Rec) for s, a in zip(t.at, t.args)}
     labels = {lab: i for i, lab in enumerate(dict.fromkeys(l for t in nodes for l in t.labels))}
@@ -445,11 +445,26 @@ def _bits(request):
     return affine == "1", plain == "1"
 
 
-def uniform(defn, values):
+def uniform(op, defn, values):
     from ..uniform_value import Uniform
     if not core.available():
         return None
+    from .structure import added
+    from .entrywise import program
     t = defn.out
+    if isinstance(added(t), term.Const) and not op.has_factor:
+        from ..jets import Jet
+        slot, = (a.index for a in t.args if isinstance(a, term.Input))
+        x = values[slot]
+        if x is not None:
+            inputs = [Jet.constant(0)] * len(values)
+            inputs[slot] = Jet.constant(x.exact)
+            if series := program(op, t).jet(inputs):
+                def execute(v):
+                    xs = [None] * len(values)
+                    xs[slot] = v
+                    return defn.executes_as(xs, None, None)
+                return x.through(execute, series.value[0])
     if isinstance(t, term.Co) and len(t.args) == 1 and isinstance(t.args[0], term.Input):
         v = values[t.args[0].index]
         if v is not None:

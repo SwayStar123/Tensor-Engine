@@ -94,12 +94,6 @@ class Mul(Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], xs[1])
 
-    def scalar_function(self, op):
-        return ()
-
-    def jet(self, op, xs):
-        return xs[0] * xs[1]
-
     def limit(self, op, model, xs, layer, name):
         a, b = xs       # the broadcast operand's axes, as `Tape.add`'s (a pairwise score tensor's keep "K")
         return model.tape.bilinear(model.fn(op), a, b, a.axes if len(a.axes) >= len(b.axes) else b.axes, name=name)

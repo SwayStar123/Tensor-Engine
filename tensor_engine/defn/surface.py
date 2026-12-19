@@ -20,8 +20,8 @@ class Surface:
     (builder argument, axis) of a dim read off that parameter's shape; ``axes``: (builder argument, tensor, axis) of a
     dim read off a traced tensor's feature axis; ``fixed``: builder arguments the call fixes;
     ``leading``: the roles the function hard-codes on its tensors' first axes (a term reading the recorded layout
-    does not). A numeric constant (`Primitive.numeric_args`) is read through its law over the builds
-    (`_Builder.numeric`); every other argument is passed to the builder by its name, one value in every build."""
+    does not); ``numeric``: arguments read through their law over the builds (`_Builder.numeric`);
+    every other argument is passed to the builder by its name, one value in every build."""
     function: str
     tensors: tuple[str, ...] = ()
     param: tuple[str, str] | None = None
@@ -29,6 +29,7 @@ class Surface:
     axes: tuple[tuple[str, str, int], ...] = ()
     fixed: tuple[tuple[str, Any], ...] = ()
     leading: tuple[str, ...] = ()
+    numeric: tuple[str, ...] = ()
 
     def resolve(self):
         return resolve(self.function)
@@ -37,6 +38,15 @@ class Surface:
     def traced(self) -> tuple[str, ...]:
         """The arguments read as traced values: its tensors and its parameter."""
         return self.tensors + (() if self.param is None else self.param[:1])
+
+
+def numeric_args(primitive):
+    """Position, keyword and default of each scalable constant in the executed signature."""
+    surface = primitive.surface if primitive is not None else None
+    if not surface or not surface.numeric:
+        return {}
+    params = _signature(surface.resolve()).parameters
+    return {name: (tuple(params).index(name), name, params[name].default) for name in surface.numeric}
 
 
 def trace(primitive, builder, node):
@@ -75,7 +85,7 @@ def trace(primitive, builder, node):
             raise FrontendError(f"{node.name}: {function.__name__}'s {name} must have a feature axis at {axis}")
         kwargs[into] = found.dim
     for index, (name, parameter) in enumerate(parameters.items()):
-        if name in primitive.numeric_args:
+        if name in surface.numeric:
             kwargs[name] = builder.numeric(node, name)
         elif name not in surface.traced:
             position = None if parameter.kind == parameter.KEYWORD_ONLY else index

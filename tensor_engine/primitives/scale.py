@@ -1,9 +1,6 @@
 """scale: x times a constant ``factor`` (fixed, or None: a free multiplier the engine derives)."""
 from __future__ import annotations
 
-import math
-from fractions import Fraction
-
 from ..errors import LimitRefusal
 from ..exponents import Mono
 from ..graph import Graph, Tensor
@@ -29,7 +26,6 @@ class Scale(BaseValue, InitRows, Primitive):
     sums_operands = False
     unit_constant = False
     equivariant = True
-    output_factor = True
 
     builders = ("scale",)
 
@@ -47,7 +43,7 @@ class Scale(BaseValue, InitRows, Primitive):
             def unit(ctx):
                 import torch
                 return torch.ones((), dtype=ctx.dtype)
-            table = term.Buf(x.labels, unit, POSITIVE)
+            table = term.Buf(x.labels, term.FixedRead(unit), POSITIVE)
         out = _expression(x, table, op.attrs.get("table_divide"))
 
         def execute(xs, w, ctx):
@@ -102,21 +98,6 @@ class Scale(BaseValue, InitRows, Primitive):
 
     def odd_slots(self, op):
         return (0,)                         # linear in x
-
-    def scalar_function(self, op):
-        return None if "buffer" in op.attrs or "table_value" in op.attrs else ()
-
-    def scalar_multiplier(self, op):
-        coef = op.attrs.get("base_factor", 1.0)
-        if self.scalar_function(op) != () or not math.isfinite(coef):
-            return None
-        if not coef:
-            return Fraction(0), Mono()     # zero at every shape, regardless of the free multiplier's power
-        return None if op.factor is None else (Fraction(coef), op.factor)
-
-    def jet(self, op, xs):
-        # a fixed factor of no growth times its executed base value, exactly; a derived or growing one has none
-        return xs[0].scaled(op.attrs.get("base_factor", 1.0)) if op.attrs.get("factor") == Mono() else None
 
     limit_masked = True
 

@@ -199,7 +199,6 @@ class Mix(BaseValue, Primitive):
     gradient_order = first_order
     equivariant = True                      # permuting copies jointly in the weights and values permutes the output
     assumes = (PRODUCT_CHANGE_MOMENTS,)
-    output_factor = True
 
     def own_stated(self, op, assumptions=None):
         return super().own_stated(op, assumptions) + ((ORTHOGONAL_TERMS,) * (not coherent_sum(op, assumptions, OVER)))

@@ -27,6 +27,7 @@ from tensor_engine.calculus import (H, Chain, Elementwise, Kronecker, MemoryCloc
 from tensor_engine.contract import update_contract
 from tensor_engine.claims import CLAIMS
 from tensor_engine.copies import OpSymmetry
+from tensor_engine.defn.mask import channel, Inverted
 from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError, LimitRefusal, UnlinkedAxes, \
     UnsupportedMeasurementError
 from tensor_engine.exponents import ONE
@@ -36,7 +37,8 @@ from tensor_engine.model_zoo.models import dropout_mlp, mlp, prenorm_mlp_stack, 
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.primitives import PRIMITIVES, offset as offset_module
 from tensor_engine.primitives.base import UnsupportedFirstStepError
-from tensor_engine.primitives.dropout import Dropout, drop_path
+from tensor_engine.frontend import _Builder
+from tensor_engine.primitives.dropout import drop_path
 from tensor_engine.rulelang import MaxOf, Str, UpdateGains, Var, lean
 from tensor_engine.sde import Exposure, TrainingScale, parameter_exposures, parameter_schedules, schedule
 from tensor_engine import step_constants as sc_module
@@ -611,11 +613,13 @@ def _dropout_limit(exponent, per):
 
 
 DROPOUT = {
+    "tensor_engine.defn.mask:channel": guards(
+        lambda law: channel(PRIMITIVES["dropout"].defn(_dropout_op()).out, law), (Inverted,), [(None,)]),
     "tensor_engine.primitives.dropout:Dropout.dropout": guards(
         lambda kw: Graph().dropout(Graph().input("x", Graph().dim("d")), **kw), ({},), [({"per": "bogus"},),
                                                                                     ({"p": 1.0},)]),
-    "tensor_engine.primitives.dropout:Dropout.dropped": guards(
-        lambda rates, training: Dropout.dropped(None, SimpleNamespace(name="drop"), "x", rates, training, "example"),
+    "tensor_engine.frontend:_Builder.bind_dropout": guards(
+        lambda rates, training: _Builder.bind_dropout(None, SimpleNamespace(name="drop"), "x", rates, training, "example"),
         ((0.1,), (False,)), [((0.1, 0.1), (True, False)), ((1.5,), (True,))], FrontendError),
     "tensor_engine.primitives.dropout:Dropout.first_step": guards(_dropout_first_step, (), [("example",),
                                                                                             ("coordinate", True)],

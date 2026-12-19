@@ -20,7 +20,7 @@ class Row:
 @fact
 def candidate(out):
     """Unknown row analyses must not suppress a score premise or substitute the weight scale."""
-    nodes = term.walk(out, eligibility=True)
+    nodes = term.walk(out, auxiliary=True)
     return contractions.has_exponential(nodes) and any(isinstance(n, term.Co) and n.fn == "div" for n in nodes)
 
 
