@@ -2425,3 +2425,22 @@ def test_a_position_concat_layout_reads_its_physical_axis(axis):
     op = g.concat(parts, (f,), "cat", along="positions", physical_axis=axis).producer
     joined = ("batch", ("add", *(part.physical_layout[1] for part in parts)), f)
     assert Concat().output_layout(op) == (joined if axis in (1, -2) else None)
+
+
+_TRAILING_NORMS = {"layer_norm": lambda y: F.layer_norm(y, y.shape[-1:]),
+                   "rms_norm": lambda y: F.rms_norm(y, y.shape[-1:]), "normalize": lambda y: F.normalize(y, dim=-1)}
+
+
+@pytest.mark.parametrize("norm", list(_TRAILING_NORMS))
+def test_a_trailing_norm_of_flattened_tokens_gets_the_rules_of_the_unflattened_norm(norm):
+    """A norm over rows of tokens flattened into the batch (a metadata-only view) reduces its stored tensor's trailing
+    axis, so it derives the rules of the same norm over the (batch, positions, features) tokens."""
+    def body(flat):
+        def run(self, y):
+            b, t, d = y.shape
+            return _TRAILING_NORMS[norm](y.reshape(-1, d) if flat else y).view(b, t, d)
+        return run
+    rules = [parameterize(derive_for(_trace(body(flat), objective=CROSS_ENTROPY).graph, ADAM), ADAM)
+             for flat in (True, False)]
+    fields = lambda r: {k: [str(getattr(rule, f)) for f in COMPARED] for k, rule in r.items()}  # noqa: E731
+    assert fields(rules[0]) == fields(rules[1])
