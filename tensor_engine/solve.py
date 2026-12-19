@@ -10516,7 +10516,7 @@ def _carry(op: Op, xs: list, carried_of: dict[Tensor, _Carried], ctx, exact: dic
     if not reads:
         return None
     sources = [s for carried in reads for s in carried.sources]
-    twice = () if primitives.of(op).joins_operands else (s for s in sources if sources.count(s) > 1)
+    twice = () if primitives.of(op).joins_operands(op) else (s for s in sources if sources.count(s) > 1)
     met = tuple(dict.fromkeys((*twice, *(s for carried in reads for s in carried.met))))
     kept = {t: carried_of[t].change for t in rules.operands(op) if t in carried_of
             and not set(carried_of[t].sources) & set(met)}

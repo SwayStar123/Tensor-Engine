@@ -159,6 +159,16 @@ def _linear_chain(stop: bool = False):
     return g
 
 
+def test_a_pair_factor_must_be_linear_in_raw_storage():
+    import torch
+    from tensor_engine.frontend import ParameterMap
+    graph = _linear_chain()
+    assert pair_path(graph, "W_1", "W_2") == []
+    graph.ops[0].attrs["parameter_map"] = ParameterMap(1., 1., torch.exp, value_changing=True)
+    with pytest.raises(NotAPair, match="not linear in its parameter"):
+        pair_path(graph, "W_1", "W_2")
+
+
 def _residual_pair(branch_scale=None, frozen: bool = False):
     """Pre-norm residual stack whose block is two linear maps with nothing between them (``frozen``: a frozen
     d_ff x d_ff matrix W_f)."""
