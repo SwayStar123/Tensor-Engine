@@ -4729,15 +4729,16 @@ def _permutation_order(node: fx.Node, rank: int) -> list[int]:
     raise FrontendError(f"{node.name}: unsupported permutation operation {name}")
 
 
-def _power_prefixes(builds):
-    """Keep fixed arithmetic feeding a fractional or inverse power together, up to a shared tensor."""
+def _power_prefixes(builds, stack_of):
+    """Fixed pointwise DAGs whose only consumers are fractional or inverse powers."""
+    def signature(a):
+        return tuple(v.name if isinstance(v, fx.Node) else v for v in a.args)
+
     pending, inner = set(), {}
     for group in reversed(list(zip(*builds))):
         n = group[0]
-        if len(n.all_input_nodes) != 1 or any(a.kwargs for a in group):
+        if not n.all_input_nodes or any(a.kwargs for a in group):
             continue
-        def signature(a):
-            return tuple(v.name if isinstance(v, fx.Node) else v for v in a.args)
         if any(type(v) not in (int, float) and not isinstance(v, fx.Node) for a in group for v in a.args):
             continue
         if any(signature(a) != signature(n) for a in group[1:]):
@@ -4753,11 +4754,33 @@ def _power_prefixes(builds):
                 pending.add(n)
         if key == "rsqrt":
             pending.add(n)
-        if not n.users or not pending.issuperset(n.users):
+        if not n.users or not pending.issuperset(n.users) or any(stack_of(u) != stack_of(n) for u in n.users):
             continue
         if key in ("mul", "add", "sub", "pow", "square", "neg", "rsqrt"):
             inner[n] = "sq" if key == "square" else key
-            pending.add(n)
+        else:
+            fn = (ACTIVATION_METHODS.get(n.target) if n.op == "call_method" else
+                  ACTIVATION_FUNCTIONS.get(n.target, {}).get(()))
+            if not fn or len(n.args) != 1 or ACTIVATIONS[fn].floored or ACTIVATIONS[fn].on_range:
+                continue
+            inner[n] = fn
+        pending.add(n)
+
+    # Defer a whole component or none of it: no unmaterialized operand can leak to another use.
+    remaining = set(inner)
+    while remaining:
+        todo, component, inputs = [remaining.pop()], set(), set()
+        while todo:
+            node = todo.pop()
+            component.add(node)
+            inputs.update(x for x in node.all_input_nodes if x not in inner)
+            for x in (*node.all_input_nodes, *node.users):
+                if x in remaining:
+                    remaining.remove(x)
+                    todo.append(x)
+        if len(inputs) != 1:
+            for node in component:
+                del inner[node]
     return inner
 
 
@@ -5446,7 +5469,7 @@ class _Builder:
             if any((n.op, n.target, n.name) != (group[0].op, group[0].target, group[0].name) for n in group):
                 raise FrontendError(f"the builds trace differently at {group[0].name}")
         self.find_stream_inputs(nodes[0])
-        self.power_prefix = _power_prefixes(nodes)
+        self.power_prefix = _power_prefixes(nodes, self.stack_of)
         self.scalar_terms = {}
         self.reject_runtime_masks(nodes[0])
         writes = {}     # a base-build node -> a write that changes it while another node reads it, in any build
@@ -7255,12 +7278,10 @@ class _Builder:
         if not args and "input" in n1.kwargs:        # torch's first tensor passed by keyword
             args = [self.val(n1.kwargs["input"])]
         if n1 in self.power_prefix:
-            source, = n1.all_input_nodes
-            x = self.val(source)
+            x = self.val(n1.all_input_nodes[0])
             if isinstance(x, Value) and x.kind == "float":
                 from .defn.term import Const, co
-                base = self.scalar_input(source, x)
-                operands = (base if a is source else Const((), a) for a in n1.args)
+                operands = (self.scalar_input(a, x) if isinstance(a, fx.Node) else Const((), a) for a in n1.args)
                 self.scalar_terms[n1] = co(self.power_prefix[n1], *operands)
                 return x
         if t is multiplier:
@@ -8888,9 +8909,9 @@ class _Builder:
 
     def scalar_input(self, source, x):
         from .defn import term
-        if source in self.scalar_terms:
-            return self.scalar_terms[source]
-        return term.Input(term.laid_out(x.tensor, term.features(x.tensor.dims)), 0)
+        if source not in self.scalar_terms:
+            self.scalar_terms[source] = term.Input(term.laid_out(x.tensor, term.features(x.tensor.dims)), 0)
+        return self.scalar_terms[source]
 
     def power_region(self, n, x, exponent=None):
         from .defn.term import Const, Defn, co
@@ -8901,8 +8922,7 @@ class _Builder:
         return replace(x, tensor=self.g.define(Defn(out), [x.tensor], n.name))
 
     def power(self, n, args) -> Value:
-        """``x ** k`` (``pow``, ``square``) for a literal integer k >= 1: exactly the product of k copies of x, traced
-        as that chain of `mul` ops, whose rules read the correlated operands (no rule of its own)."""
+        """Positive integers keep the product lowering. Other literal powers need a scalar region."""
         x, exponent = args[0], self.val(node_argument(n, "exponent", 1))
         if not isinstance(x, Value):
             raise FrontendError(f"{n.name}: a power of a literal base (c ** x) is not supported; write it as "

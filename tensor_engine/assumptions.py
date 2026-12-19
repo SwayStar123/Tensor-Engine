@@ -1493,7 +1493,7 @@ CHART_LAW = Stated(
     "normalized multiplier (one or upstream gradient) has bounded moment of order twice chart growth and fixed "
     "mass on an annulus on the chart's attaining signs. At unit scale its second moment of the observable "
     "converges with tail control to a positive constant times the program's moment (standard Gaussian; unit point "
-    "mass for nonnegative statistics). This requires domain validity, no singular atoms, the necessary inverse "
+    "mass on the known sign for one-sided inputs). This requires domain validity, no singular atoms, inverse "
     "moments and comparability under any threshold or kink conventions. For changes, paths obey FTC and their signed "
     "secants times normalized changes have second moment comparable to that of slopes at the larger endpoint "
     "scale weighted by normalized changes under these same conditions (no cancellation or inactive path).",

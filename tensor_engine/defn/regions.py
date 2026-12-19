@@ -14,6 +14,9 @@ from .canonical import number
 from .correspondence import _local
 from .program import require
 
+# Charts and quadrature contracts cover the shipped functions, not replacements under their names.
+_REGISTERED = dict(ACTIVATIONS)
+
 
 def cuts(out):
     """The unique tensor frontier of each Co, stopping at a mixed node. None denotes a closed scalar."""
@@ -79,27 +82,46 @@ class Profile:
 
 
 def profile(out, x):
-    from ..primitives.base import entry_floor, NONNEGATIVE, POSITIVE
+    from ..param_geometry import is_lookup_input
+    from ..primitives.base import entry_ceiling, entry_floor, NONNEGATIVE, NONPOSITIVE, POSITIVE
     require(core.available(), out, core.UNAVAILABLE.name + ": cannot certify a scalar region")
-    return _profile(out, entry_floor(x) in (POSITIVE, NONNEGATIVE))
+    require(not is_lookup_input(x), out, "a dense input law rather than lookup ids")
+    for key in _registered_keys(out):
+        require(ACTIVATIONS.get(key) is _REGISTERED[key], out, f"a chart certificate for the replacement of {key}")
+    positive = entry_floor(x) in (POSITIVE, NONNEGATIVE)
+    negative = entry_ceiling(x) == NONPOSITIVE
+    require(not (positive and negative), out, "a nonzero input law for a scalar chart")
+    return _profile(out, 1 if positive else -1 if negative else None)
 
 
 @lru_cache(maxsize=512)
-def _profile(out, positive):
+def _registered_keys(out):
+    return {n.fn for n in term.walk(out) if isinstance(n, term.Co) and n.fn in _REGISTERED}
+
+
+@lru_cache(maxsize=512)
+def _profile(out, side):
     for n in term.walk(out):
         if isinstance(n, term.Co):
             binary = n.fn in ("add", "sub", "mul", "div", "pow", "max", "min")
-            require(n.attr is None and len(n.args) == 1 + binary and
+            require(n.attr is None and n.fn not in ("share", "slope") and len(n.args) == 1 + binary and
                     (n.fn != "pow" or number(n.args[1]) is not None), n, "a literal scalar chart instruction")
     slope = diff.scalar(out)
     require(slope is not None, out, "a nonzero derivative certificate")
     pair = out, slope
-    germ = tuple(core.chart(f, -1) for f in pair)
-    tail = tuple(core.chart(f, 1) for f in pair)
+
+    def chart(f, s):
+        c = core.chart(f, s)
+        if c is None or side is None or (c.positive if side == 1 else c.negative):
+            return c
+        return None  # all lower witnesses are on an excluded sign
+
+    germ = tuple(chart(f, -1) for f in pair)
+    tail = tuple(chart(f, 1) for f in pair)
     # A two-sided Gaussian has positive mass on every chart annulus and all polynomial moments.
-    # Otherwise ask quadrature, including for the positive-statistic point-law reference.
-    if positive or any(a is None and b is None for a, b in zip(germ, tail)):
-        _unit(pair, positive)
+    # Otherwise ask quadrature, including for the one-sided point-law reference.
+    if side is not None or any(a is None and b is None for a, b in zip(germ, tail)):
+        _unit(pair, side)
     if None in germ:
         if None in tail:
             return Profile("unit", Fraction(), Fraction())
@@ -110,10 +132,10 @@ def _profile(out, positive):
     return Profile("free", *degrees, *(c.degree if c.degree != d else None for c, d in zip(tail, degrees)))
 
 
-def _unit(pair, positive):
+def _unit(pair, side):
     """Certify strictly positive moments, not a floating sample of a possibly cancelling expression."""
     b = gauss_quad.Program()
-    x = b.rat(1) if positive else b.var()
+    x = b.var() if side is None else b.rat(side)
     slots = {}
     for n in term.walk(term.Ein((), pair))[:-1]:
         if isinstance(n, term.Input):
@@ -123,7 +145,7 @@ def _unit(pair, positive):
         else:
             slots[n] = _instruction(b, n, *(slots[a] for a in n.args))
     try:
-        bounds = gauss_quad.expectations(b, [b.sq(slots[a]) for a in pair], tolerance=1e-3)
+        bounds = gauss_quad.expectations(b, [b.sq(slots[a]) for a in pair], sizes=lambda _: (1, 1), tolerance=1e-3)
     except DerivationError as e:
         raise DerivationError(f"missing unit scalar chart certificate: {e}") from e
     for what, (lo, _) in zip(("value", "derivative"), bounds):

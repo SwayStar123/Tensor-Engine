@@ -125,21 +125,46 @@ def test_cancelled_observable_needs_a_positive_law_certificate():
 
 def test_no_core_region_refuses_registered_still_derives(monkeypatch):
     g, h, x = _lift()
-    monkeypatch.setattr(core, "available", lambda: False)
+    monkeypatch.setattr(core, "_LIB", None)
     with pytest.raises(DerivationError, match="core unavailable"):
         g.define(t.Defn(co("sq", x)), [h], "sq")
     _coefficients(g, g.define(t.Defn(co("relu", x)), [h], "named"))
 
 
-def test_exp_needs_a_growing_certificate():
+@pytest.mark.parametrize("expr,sign,reason", [
+    pytest.param(lambda x: co("exp", co("identity", x)), 1, "growing scalar chart certificate", id="exp"),
+    pytest.param(lambda x: co("sub", co("mul", c(6), co("sub", x, co("sin", x))), co("pow", x, c(3))),
+                 -1, "shrinking value or slope chart", id="beyond_cubic"),
+])
+def test_uncertified_regime_refuses(expr, sign, reason):
     from tests.test_claims_elementwise import _Ctx
 
     class Fixed(_Ctx):
-        def require_le(self, expr, bound, why):
-            if not expr.le(bound):
+        def require_le(self, value, bound, why):
+            if not value.le(bound):
                 raise DerivationError(why)
 
     g, h, x = _lift()
-    op = g.define(t.Defn(co("exp", co("identity", x))), [h], "exp").producer
-    with pytest.raises(DerivationError, match="growing scalar chart certificate"):
-        rules.forward(op, [Mono.of(width=1)], None, Fixed())
+    op = g.define(t.Defn(expr(x)), [h], "region").producer
+    with pytest.raises(DerivationError, match=reason):
+        rules.forward(op, [Mono.of(width=sign)], None, Fixed())
+
+
+def test_each_side_of_a_polynomial_reads_its_own_degree():
+    from tests.test_claims_elementwise import _Ctx
+    g, h, x = _lift()
+    op = g.define(t.Defn(co("add", x, co("pow", x, c(3)))), [h], "skip").producer
+    width = Mono.of(width=1)
+    from tensor_engine.exponents import mono_max
+    assert mono_max(rules.forward(op, [width], None, _Ctx())) == width*3
+    assert mono_max(rules.forward(op, [-width], None, _Ctx())) == -width
+
+
+def test_replacing_an_executor_invalidates_the_cached_profile(monkeypatch):
+    from tensor_engine.activations import ACTIVATIONS
+    from tests.test_claims_elementwise import _Ctx
+    g, h, x = _lift()
+    op = g.define(t.Defn(co("mul", x, co("sigmoid", x))), [h], "gate").producer
+    monkeypatch.setitem(ACTIVATIONS, "sigmoid", replace(ACTIVATIONS["sigmoid"], torch=torch.square))
+    with pytest.raises(DerivationError, match="replacement of sigmoid"):
+        rules.forward(op, [Mono()], None, _Ctx())
