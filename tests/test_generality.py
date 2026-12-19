@@ -17,6 +17,7 @@ import torch
 
 from tensor_engine import ADAM, DerivationError, Graph, Mono, derive_for, measurable, parameterize
 from tensor_engine.assumptions import Decision, Stated
+from tensor_engine.claims.core import claims_computed
 from tensor_engine.defn import term as t
 from tensor_engine.defn.run import interpret
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -27,7 +28,7 @@ from tensor_engine.solve import RayLimit, unattained_paths
 from tensor_engine.provenance import memoized, zero_set
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import Context
-from tensor_engine.verification import BRIDGES, Level, charged, credited
+from tensor_engine.verification import BRIDGES, Level, charged, credited, statuses
 from tensor_engine.torch_optim import EngineOptimizer, layout_item, stored_layout
 from tests.generality_probes import NOVEL, RESPELLINGS
 
@@ -98,6 +99,8 @@ def fingerprint(definition, *, structural=False):
             return indexes[id(value)]
         if isinstance(value, tuple):
             return tuple(map(freeze, value))
+        if structural and is_dataclass(value):
+            return (type(value).__qualname__, tuple((f.name, freeze(getattr(value, f.name))) for f in fields(value)))
         return value
 
     dag, pure = [], {}
@@ -486,6 +489,10 @@ def coefficients(result, rules=None):
         assert not any(d.outcome == Decision.FAILED for d in decisions)
         premises[key] = set(decisions)
     premises["gradients"] = gradient_evidence(result)
+    premises["gradient_qualifications"] = {
+        GradientBound(k, "conditional gradient", (p.unproven, p.proven_grad, p.grad_peak, p.eps_gradient,
+                                                   p.layer_grads, p.structure)) for k, p in result.params.items()}
+    premises["assumed"] = {GradientBound(text, "assumed", ()) for text in result.assumed}
     premises["conventions"] = records(result.conventions)
     premises["gradient_sized"] = {GradientBound(name, "gradient-sized", ()) for name in result.gradient_sized}
     premises["claims"] = {GradientBound(name, "claim", ()) for name in result.claims_read}
@@ -644,9 +651,6 @@ def match_shipped(actual, reference, aliases=None):
 
     memo = {}
     for name, conditions in reference.premises.items():
-        if name == "uncredited":
-            # Which claims a decomposition needs is local to it; both credit floors are checked independently.
-            continue
         if name == "verification":
             # Evidence may include additional sites. Each graph's full record is pinned separately.
             evidence = {r.name: dict(r.evidence) for r in actual.premises[name]}
@@ -661,7 +665,7 @@ def match_shipped(actual, reference, aliases=None):
         required = {corresponding(s) for s in conditions}
         missing = {evidence_key(s, memo) for s in required} - {evidence_key(s, memo) for s in found}
         assert not missing, (name, missing)
-        if name in ("gradients", "gradient_sized", "refutations"):
+        if name in ("gradients", "gradient_sized", "refutations", "assumed", "gradient_qualifications"):
             assert required == found
         if name == "crossovers":
             # Additional intermediate sites have independent baseline entries.
@@ -737,7 +741,11 @@ def run(name, probe, respelling, registered=None):
 
     def validate(derived, start, output, transpose=False):
         # The candidate must consume exactly the coordinates declared by the user.
-        rules = parameterize(derived, ADAM)
+        with claims_computed() as rendered:
+            rules = parameterize(derived, ADAM)
+        # Reconstruct the applicable credit from the actual claim reads, even on first acceptance.
+        expected_credit = statuses(derived, rules, rendered)
+        assert all(r.verification == expected_credit[k] for k, r in rules.items()), "incorrect proof credit"
         for _, _, _, execute in single:
             execute(derived, rules, start, output, transpose)
         base = check(derived, rules, start, output, transpose)
@@ -952,6 +960,23 @@ def test_generality_plants():
     assert repr(alias) == repr(-width) and digest(alias) != digest(-width)
     with pytest.raises(AssertionError):
         check_premises("phase_gate", coefficients(replace(derivation, grad={**derivation.grad, "W_in": alias})))
+    for fault in (dict(assumed=["missing hypothesis"]), dict(params={**derivation.params,
+                  "W_in": replace(derivation.params["W_in"], unproven=True, proven_grad=None)})):
+        altered = coefficients(replace(derivation, **fault))
+        for left, right in ((clean, altered), (altered, clean)):
+            with pytest.raises(AssertionError):
+                match_shipped(left, right)
+        with pytest.raises(AssertionError):
+            check_premises("phase_gate", altered)
+
+    def false_credit(*args, original=parameterize):
+        rendered = original(*args)
+        for rule in rendered.values():
+            rule.verification = {k: replace(v, uncredited=()) for k, v in rule.verification.items()}
+        return rendered
+
+    with patch(__name__ + ".parameterize", side_effect=false_credit), pytest.raises(AssertionError, match="proof credit"):
+        run("phase_gate", probe, False)
     support = next(s for s in clean.premises["W_in"] if s.name == "dense gradient support")
     rules = parameterize(derivation, ADAM)
     rule = rules["W_in"]
@@ -1563,6 +1588,14 @@ def test_ratchet_plants(tmp_path):
 
     assert fingerprint(axis_term("width")) != fingerprint(axis_term("n"))
     registered = {}
+    def roll(label, shift):
+        out = t.Label(label, t.POSITION)
+        return t.Defn(t.move((t.B, out), t.Mod(t.P, out, shift), t.Input((t.B, t.P), 0)))
+
+    distinct(registered, "first", roll("i", 1))
+    distinct(registered, "other shift", roll("i", 2))
+    with pytest.raises(AssertionError, match="duplicates"):
+        distinct(registered, "renamed", roll("j", 1))
     distinct(registered, "by_width", axis_term("width"))
     distinct(registered, "by_n", axis_term("n"))
     port = t.Input((t.B, t.P), 0)
