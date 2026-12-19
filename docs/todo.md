@@ -860,6 +860,18 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     accepted distinct growing-fan-in maps: restore with a core-checked independent-draw witness); `spread_decided`
     accepts any `value_bounds` (needs negative controls); `selection` still compares terms to route attrs; the
     per-weight peeling in `premises.py` is quadratic.
+    Family B's leftovers: for non-polynomial terms a multi-source value operand yields no gate pairs (refuse or
+    return all pairs); `Symmetry.transpose`/`blocks` and `Positive.matrix`/`shift` bundle guards with unrelated
+    identities, credit them as guards only; `defn/slots.py` tests the Linear-private `embedding` attribute and splats
+    nine anonymous reply flags; a keys-first score Ein reads `score=False` (derive roles from labels); terminal loss or
+    return consumers of a concat are not readers that must absorb the block permutation; `Core/Slots.lean` keeps its
+    own parity table beside `Core/ScalarParity.lean`.
+    Family L's leftovers: `layout_map` falls back to the input layout when a hypothetical layout does not rebind
+    (unreachable through `lipschitz.layout_of`, which needs equal dim counts; None there means the default layout, so
+    an "unknown" result needs its own value); the start/replace source, pointwise-edge classification, `parts()`
+    ownership and `scale_input` are decided in Python from the term's shape; `regroup_sound` proves the list
+    decomposition, not the row-major offset relation `lineage.regrouped` uses; `claims.obligations`' `Probe(dict)`
+    KeyError hack should be a declared transfer property.
 
     Family M's leftovers (parameter uses from the term): `param.support`'s `entry` query only checks label coverage,
     the Python attribute allow-list keyed by the term's root op carries the rest (declare encoded attributes on the

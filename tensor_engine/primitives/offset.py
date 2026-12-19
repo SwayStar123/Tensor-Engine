@@ -62,8 +62,6 @@ class Offset(Primitive):
 
     entry_tail = loaded_table_tail
 
-    def exact_quantities(self, op):
-        return ("grad", "delta")        # x + c: the same change and gradient, not the same value
 
     def carried(self, op):
         return op.inputs

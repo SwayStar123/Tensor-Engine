@@ -328,7 +328,6 @@ DEFECTS: tuple[Site, ...] = (
          'pytest.approx(0.2 / math.sqrt(rows) * newton_schulz_polynomial(1.0), rel=0.001)', 1, ITER_TOL),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.deferred_inputs', 'return ()',
          1, STREAM_UPDATE),
-    Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.derived_extents', 'return {}', 1, PLUMBING),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.input_composition_depth', 'return None',
          1, COMPOSITION_DEPTH),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.numeric_scales', 'return {}', 1, PLUMBING),

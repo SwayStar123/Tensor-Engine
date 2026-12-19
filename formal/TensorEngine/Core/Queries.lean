@@ -16,6 +16,7 @@
    `rank <descriptor>` its update rank (`Core/Rank.lean`: `_`, `exact` or a mono); `proved` answers the table
    `proved`. -/
 import TensorEngine.Core.Alternating
+import TensorEngine.Core.AxisImage
 import TensorEngine.Core.Box
 import TensorEngine.Core.CopyApi
 import TensorEngine.Core.Fold
@@ -24,6 +25,7 @@ import TensorEngine.Core.MomentApi
 import TensorEngine.Core.ParamUse
 import TensorEngine.Core.ParityApi
 import TensorEngine.Core.Premises
+import TensorEngine.Core.Projection
 import TensorEngine.Core.Rank
 import TensorEngine.Core.ReadsApi
 import TensorEngine.Core.ScalarBoundsApi
@@ -36,6 +38,7 @@ import TensorEngine.Core.Slots
 import TensorEngine.Core.SupportApi
 import TensorEngine.Core.TiesApi
 import TensorEngine.Core.TimeProgramApi
+import TensorEngine.Core.Transport
 import TensorEngine.Core.VanishApi
 
 namespace TensorEngine.Core.Api
@@ -59,6 +62,12 @@ def proved : List (String × List String) :=
    ("alternating", ["TensorEngine.Core.Alternating.check_sound"]),
    ("scalar", ["TensorEngine.Core.Scalar.analyze_sound", "TensorEngine.Core.Scalar.facts_sound",
      "TensorEngine.Core.Scalar.keeps_sound", "TensorEngine.Core.Scalar.softmax_safe"]),
+   ("transport.project", ["TensorEngine.Core.Projection.paired_sound", "TensorEngine.Core.Projection.place_sound"]),
+   ("transport.axes", ["TensorEngine.Core.AxisImage.slots_sound", "TensorEngine.Core.AxisImage.coverage",
+                      "TensorEngine.Core.AxisImage.regroup_sound", "TensorEngine.Core.AxisImage.crop_sound"]),
+   ("transport", ["TensorEngine.Core.Transport.analyse_sound"]),
+   ("transport.fixes", ["TensorEngine.Core.Transport.fixes_sound"]),
+   ("separate", ["TensorEngine.Core.Transport.separate_sound"]),
    ("scalar.pass", ["TensorEngine.Core.Scalar.resolve_sound", "TensorEngine.Core.Scalar.addition_sound",
                     "TensorEngine.Core.Scalar.unionEmpty_sound", "TensorEngine.Core.Scalar.union_support"]),
    ("scalar.keys", ["TensorEngine.Core.Scalar.keyReply_sound", "TensorEngine.Core.Scalar.diagonal_sound",
@@ -158,6 +167,17 @@ def query (request : String) : Except String String :=
     | some "fold" => Fold.reply.run' tokens.tail
     | some "fold.history" => Fold.direction.run' tokens.tail
     | some "alternating" => Alternating.query.run' tokens.tail
+    | some "transport.project" => Projection.run.run' tokens.tail
+    | some "transport.axes" => AxisImage.run.run' tokens.tail
+    | some "transport" => Transport.answer tokens.tail
+    | some "transport.fixes" => (do
+        let src ← Protocol.ids
+        let dst ← Protocol.ids
+        pure (toString (Transport.fixes src dst)) : Protocol.Parser String).run' tokens.tail
+    | some "separate" => (do
+        let n ← Protocol.nat
+        let parts ← Protocol.ids
+        pure (toString (Transport.separate n parts)) : Protocol.Parser String).run' tokens.tail
     | some "scalar" => ScalarApi.run.run' tokens.tail
     | some "scalar.keys" => ScalarKeysApi.keys.run' tokens.tail
     | some "scalar.pass" => ScalarKeysApi.restrictions.run' tokens.tail

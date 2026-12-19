@@ -254,11 +254,6 @@ class Act(BaseValue, Primitive):
             return tails[0] if bounded(tails[0]) else None
         return tails[0]
 
-    def value_preserving_inputs(self, op):
-        return (0,) if ACTIVATIONS[op.attrs["fn"]].preserves_values else ()
-
-    def held_coordinates(self, op, held):
-        return held                         # each entry where it was
 
     def order_preserving(self, op, dim):
         return ACTIVATIONS[op.attrs["fn"]].strictly_monotone

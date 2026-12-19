@@ -63,7 +63,7 @@ from enum import Enum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Callable, Mapping, NamedTuple
 
-from .. import core, lineage, measurable, provenance, rules
+from .. import core, measurable, provenance, rules
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..param_geometry import sequence_uses
 from ..rulelang import Flag, semantics
@@ -544,7 +544,6 @@ class Primitive:
     # output has exactly the physical axes shared by every activation input
     layout_preserving: bool = False     # Top: `output_layout` establishes none
     # TP rule validates and converts a physical layout to its tape layout
-    tp_layout_transform: bool = False   # Top: `tp.program` refuses a noncanonical layout the op does not convert
     sums: Sums | str | None               # stated by every primitive; a str names undeclared sums (they raise)
     # a normalisation of exp-logits: (its count's expression, the inputs its logits read; None: every input)
     normalises: tuple[Any, tuple[int, ...] | None] | None = None    # Probed: `soundness.check_normalises`
@@ -591,10 +590,8 @@ class Primitive:
         has it and the op keeps their positions or gathers them, `index_maps.position_map`); None where the op does not
         determine it.
         `lipschitz.layout_of` applies it down a chain of unrecorded layouts."""
-        from ..lipschitz import layout_of
-        positions = position_map(op)
-        kept = positions.gathers or positions.keeps
-        return layout if kept and all(layout_of(x) == layout for x in op.inputs[1:]) else None
+        from ..defn.layout import layout_map
+        return layout_map(op, term_for(self, op), layout)
 
     def defn(self, op: Op) -> "Defn | None":
         """The op as one term (`defn.term`), from which its execution and reads derive (`run`, `index_map`,
@@ -681,10 +678,13 @@ class Primitive:
     def derived_extents(self, op, size) -> dict[str, int]:
         """The extents of the output's dims that the op's execution contract fixes from its inputs' (``size``: a dim's
         extent), by dim name: what `validate_shape` demands where none is declared. Default: none."""
-        return {}
+        from ..defn.extents import sums
+        return {d.name: n for d, n in sums(term_for(self, op), size)}
 
     def validate_shape(self, op, ctx) -> None:
         """Reject an op whose concrete feature dimensions violate its execution contract."""
+        from ..defn.extents import validate
+        validate(op, term_for(self, op), ctx.size)
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         """The assumptions this op's rules make (reported by `Derivation.stated`): `own_stated`, each with its
@@ -921,7 +921,8 @@ class Primitive:
     def value_preserving_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs whose values this op returns unchanged, for following structural facts upstream.
         Top: no input's values are read through the op."""
-        return ()
+        from ..defn.transport import values
+        return values(term_for(self, op))
 
     def fact_producers(self, op: Op, assumptions: Assumptions) -> frozenset[Op]:
         """The producers whose executed values the op's forward sums and issues read through value facts, as those
@@ -949,7 +950,8 @@ class Primitive:
         the same positions; None: no exact map (the default). Its backward is the map's transpose unless `backward_zero`
         cuts the input's gradient.
         Top: no exact coordinate map; its readers derive none."""
-        return None
+        from ..defn.transport import held_coordinates
+        return held_coordinates(op, term_for(self, op), held)
 
     def logits(self, op: Op) -> Tensor | None:
         """The tensor whose scale sets the output's departure from uniform where an average reads it as weights (a
@@ -1027,9 +1029,13 @@ class Primitive:
     # Every stream start declares it
     keeps_writes: bool
     # why the primitive has no `first_step` rule
-    first_step_excluded: str | None = None      # Top: none, so a kind without a derived rule refuses
-    # concatenates its operands: no structure of its own in a role path
-    joins_operands: bool = False    # Top: `solve._carry` withholds a source met twice; `role_path` keeps a label
+    first_step_excluded: str | None = None      # Top: none, so a missing `first_step` rule raises
+
+    def joins_operands(self, op):
+        """One disjoint output part per operand: simultaneous reads cannot cancel."""
+        from ..defn.transport import joins
+        return joins(op, term_for(self, op))
+
     sums_operands: bool                     # adds its operands (possibly weighted): x + f(x) through it is a skip
     unit_constant: bool                     # unit scaling divides its output by its predicted init RMS
     initial: term.Start                     # pre-binding declaration for AbsInt's default draw table
@@ -1056,7 +1062,9 @@ class Primitive:
     def coordinate_scale_input(self, op: Op, dims: set) -> int | None:
         """Input whose independent ``dims`` scales remain independent at the output; default: none.
         Top: no input's scales are retained (`score_clip` keeps no rows)."""
-        return None
+        from ..defn.images import scale_input
+        slot = scale_input(op, term_for(self, op), dims)
+        return slot if slot is not None and slot in self.rescaling(op).homogeneous else None
 
     def reads_rows(self, op: Op) -> bool:
         """Whether the op reads its lone input, built from token ids, by row lookup: the TP limit then holds that input
@@ -1187,7 +1195,7 @@ class Primitive:
         variant = self.variant(op)
         # A variant-free unary op (linear, reshape, norm, gain), a sum or a concatenation adds no structure to the path
         # (a parameter's multiplication of the path is a gate, `parameter_multiplied_inputs`, not a path label).
-        if (len(op.inputs) == 1 and variant is None) or self.sums_operands or self.joins_operands:
+        if (len(op.inputs) == 1 and variant is None) or self.sums_operands or self.joins_operands(op):
             return None
         label = f"{self.kind}[{input_index}]"
         return label + (f"={variant}" if variant else "")
@@ -1228,7 +1236,9 @@ class Primitive:
 
     def reduction_links(self, op: Op) -> tuple[tuple, ...]:
         """Coordinate links for `ForwardSum.axes`, even where no complete retained-axis map is known."""
-        return self.axis_links(op)
+        from ..defn.reads import reduction_links
+        links = reduction_links(op, term_for(self, op))
+        return self.axis_links(op) if links is None else links
 
     def keeps_entries(self, op: Op) -> bool | None:
         """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to
@@ -1265,7 +1275,14 @@ class Primitive:
         """Which of forward / grad / delta of the output equal those of the node holding the input, entry for entry
         (a layout step the frontend measures through that node); default: none.
         Top: the frontend measures nothing through the input node."""
-        return ()
+        from ..defn.transport import image
+        from ..defn.term import Fold
+        defn = term_for(self, op)
+        # A step's value does not identify a whole stream's changes or transpose.
+        if len(op.inputs) != 1 or defn is None or isinstance(defn.out, Fold):
+            return ()
+        view = image(defn)
+        return () if view is None else view.exact()
 
     def repeats(self, op: Op, i: int, k: int) -> tuple[int, ...]:
         """The output axes repeating axis ``k`` of input ``i`` into a larger dim, which `axis_links` does not link: each
@@ -1435,9 +1452,8 @@ class Primitive:
         """The output's source lineage (`lineage`) from the inputs' (as `provenance.summed_reads` hands them; ``sweep``:
         `provenance.init_provenance`'s state): a carried input of the output's dims hands its pieces on, any other input
         is spread over the output."""
-        carried = self.carried(op)
-        return lineage.merged(lineage.onto(l, t.dims, op.output.dims) if t in carried
-                              else lineage.spread(l, op.output.dims) for t, l in zip(op.inputs, ins))
+        from ..defn.images import image
+        return image(op, term_for(self, op), ins, self.carried(op))
 
     def param_is_multiplier(self, op: Op) -> bool:
         """Whether the op's parameter acts as a multiplier rather than an init scale (`derive`'s
