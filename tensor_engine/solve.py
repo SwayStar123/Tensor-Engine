@@ -79,6 +79,7 @@ from .crossover import BaseCount, Crossover, Rise
 from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, lower_premises,
                               premised_base, backward_cuts, loss_key_count, pairwise_contractions,
                               positions_stated, sum_growth_limits, unknown_value, use_positions)
+from .defn import blocks as adjoint_blocks
 from .defn.contractions import contracts_joined_axis
 from .primitives.base import ForwardSum, StreamHorizon, UndeclaredSums, gain_paths, refresh_use_attrs, term_for
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
@@ -4780,6 +4781,8 @@ def _post_solve_premises(d: Derivation) -> None:
     for op in d.graph.ops:
         for t in dict.fromkeys(op.inputs):
             readers[t].append(op)
+    for premise in adjoint_blocks.readings(d):
+        decide(d, premise, premise.outcome, premise.reason)
     refuted = set()
     for op in d.graph.ops:
         found = primitives.of(op).post_solve_premises(op, d, readers)
@@ -4896,7 +4899,12 @@ def _concat_consumers(d: Derivation, optimizer, geometry) -> frozenset:
     graph = d.graph
     concats = [op for op in graph.ops if INPUT_PROPORTIONAL_UPDATE in primitives.of(op).stated(op, d.assumptions)]
     undecided, decisions, decided = False, [], set()
+    paired = adjoint_blocks.peers(graph)
     for op in concats:
+        if peer := paired.get(op):
+            decisions.append((Decision.DERIVED, f"{op.output.name}: the adjoint reads corresponding blocks of "
+                                                f"{peer.output.name}, not an input-proportional update"))
+            continue
         g = d.grad[op.output.name]
         built = None if g is None else _concat_built(d, optimizer, geometry, op)
         undecided |= built is None and g is not None
@@ -4972,6 +4980,8 @@ def _state_consumer_sums(d: Derivation) -> None:
     scale = (lambda t: d.forward[t.name]) if init else (lambda t: d.trained(t.name))
     zero = {name for name, p in graph.params.items() if p.zero_init}
     unattained, cut = _unattained(graph, zero, a), unattained_paths(graph, a, zero).edges
+    paired = adjoint_blocks.peers(graph)
+    inactive = adjoint_blocks.permanent(graph)
     found: dict[Tensor, list[tuple[Op, Mono, Mono | None]]] = {}
     for op in graph.ops:
         g = d.grad.get(op.output.name)
@@ -4981,11 +4991,16 @@ def _state_consumer_sums(d: Derivation) -> None:
         factor = (op.factor if op.factor is not None else d.evaluated_factors[op.output.name]) if op.has_factor else None
         xs = [scale(t) for t in op.inputs]
 
-        def run(op=op, xs=xs, g=g, p=p, factor=factor):
-            return {i: [] if gx is None else [gx] for i, gx in enumerate(rules.backward(op, xs, g, p, factor, a))}
+        def gradients():
+            if op in paired:
+                return adjoint_blocks.pull(paired[op], scale, g, inactive, reported=True)
+            return rules.backward(op, xs, g, p, factor, a)
+
+        def run():
+            return {i: [] if gx is None else [gx] for i, gx in enumerate(gradients())}
         typed = typed_run(unattained, op, "backward", run)
         attained = typed is not None and op.output.name not in d.unattained_grads[1]
-        for i, (t, gx) in enumerate(zip(op.inputs, rules.backward(op, xs, g, p, factor, a))):
+        for i, (t, gx) in enumerate(zip(op.inputs, gradients())):
             if gx is None:
                 continue
             lo = typed.lo.get(i) if attained and (id(op), i) not in cut else None
@@ -7702,6 +7717,7 @@ class _EvalContext(_Channels):
         # by tensor, a lower bound on its forward each rule reads it at too, the result the largest over the box's
         # corners (`_corners`): onset's interval recurrence (`onset._recurrence`)
         self.low: dict[Tensor, Scale] = {} if like is None else like.low
+        self.inactive = frozenset() if like is None else like.inactive
         # where given, by input tensor some rule falls in (`_falls`), whether it was read with a lower bound (True) or
         # at its upper order alone (False), at some read
         self.fell: dict[str, set[bool]] | None = None if like is None else like.fell
@@ -7805,6 +7821,7 @@ class _EvalContext(_Channels):
 MAX_STREAM_ITERATIONS = 200
 
 
+@structural.scope()
 def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions = Assumptions(),
              factors: dict[str, Mono] | None = None, unsettled: bool = False) -> Derivation:
     """Propagate concrete (sigma, mu) exponents through the graph and check every desideratum.
@@ -9013,12 +9030,14 @@ def _param_grads(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, seen: 
 def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward: dict[str, Mono] | None = None,
           layers: bool = True, forward_at=None, earliest: dict[str, ParamScales] | None = None,
           low: dict[str, Scale] | None = None, fell: dict[str, set[bool]] | None = None,
-          attained: dict[str, tuple[Scale, bool]] | None = None) -> tuple[dict, dict, dict, dict]:
+          attained: dict[str, tuple[Scale, bool]] | None = None,
+          inactive: frozenset[str] = frozenset()) -> tuple[dict, dict, dict, dict]:
     """(change, tensor gradient, parameter gradient, layer readings) scales by name of a training state of ``d``'s
     parameterization under ``a``: a gradient the largest over its stream blocks' layers, with ``layers`` each
     parameter's that read differently (`_read_earliest`, whose violations the derivation reports; refused where a
     block's earliest layer gives no reading; none without ``layers``). ``scales``: each parameter's accumulated update
     as its grown part, the update being taken as mu (None: none; a zero-init parameter with neither is exactly zero).
+    ``inactive``: exact zeros whose forward is a stand-in, not a live block of an adjoint.
     ``forward``: the state's forward scales (default ``d``'s; `onset.orders` passes each step's, `forward_scales`),
     ``forward_at`` the same at the earliest layer (`earliest_layer`), whose copies' parameters are at ``earliest``
     (default ``scales``: grown as the representative's). ``low``: by tensor name, a lower bound on its forward the rules
@@ -9030,6 +9049,7 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward
     seed = _EvalContext(d.graph, a, d.evaluated_factors)
     seed.low = {t: low[t.name] for t in d.graph.tensors.values() if (low or {}).get(t.name) is not None}
     seed.fell = fell
+    seed.inactive = inactive
     # open (todo O6): an onset state's regimes reach no derivation's stated list, as `Orders.stated` does not
     ctx, fwd, change, _ = _sweep(d.graph, scales, a, d.evaluated_factors, forward=forward, like=seed)
     if attained is not None:
@@ -10936,6 +10956,8 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         contributions[t].extend(values)
         for a in axes(t):
             parts.setdefault((t, a), []).extend(values)
+    paired = adjoint_blocks.peers(graph)
+    inactive = ctx.inactive | adjoint_blocks.permanent(graph)
     grad: dict[Tensor, Mono | None] = {}
     centered: dict[tuple, Mono | None] = {}
     for op in reversed(graph.ops):
@@ -10969,6 +10991,16 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         free = _free(xs, [ctx.low.get(t) for t in op.inputs])
 
         def run(corners, op=op, g=g, p=p, factor=factor):
+            if op in paired:
+                values = adjoint_blocks.pull(paired[op], fwd.__getitem__, g, inactive)
+                # Centering a block is bounded by the block. Retain the copy rule's exact nulls.
+                if symmetry is None:
+                    return values, [{} for _ in values]
+                out = {a: centered[(op.output, a)] for a in axes(op.output)}
+                _, parts = rules.copy_backward(op, corners[0], g, p, factor, ctx.assumptions, ctx.numeric_scales,
+                                               symmetry.at(op, fwd[op.output], out))
+                return values, [{a: v if c is not None else None for a, c in part.items()}
+                                for part, v in zip(parts, values, strict=True)]
             if symmetry is None:
                 return (_largest([rules.backward(op, xs, g, p, factor, ctx.assumptions) for xs in corners]),
                         [{} for _ in op.inputs])
@@ -10982,6 +11014,8 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         free = _falling(lambda xs, run=run: run([xs])[0], xs, free)
         corners = _corners(xs, free)
         gxs, cxs = run(corners)
+        if op in paired:
+            grad[op.output] = adjoint_blocks.whole(op, gxs)
         if free:
             _boxed(ctx, op, [t.name for t in op.inputs], stream_of.get(op), free, gxs,
                    lambda xs, run=run: run([xs])[0], xs)
@@ -10990,6 +11024,8 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         u = mono_max(elsewhere[op.output]) if _partial(positions.get(op.output)) and elsewhere[op.output] else None
 
         def unread_run(corners=corners, op=op, u=u, p=p, factor=factor):
+            if op in paired:
+                return adjoint_blocks.pull(paired[op], fwd.__getitem__, u, inactive)
             return _largest([rules.backward(op, xs, u, p, factor, ctx.assumptions) for xs in corners])
         uxs = unread_run() if u is not None else [None] * len(op.inputs)
         lowered = None

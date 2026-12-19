@@ -624,6 +624,8 @@ def _live_gradients(graph: Graph, values: dict, pzero: dict[str, bool], null: fr
     the loss is invariant to in its parameter, `Invariances.null_uses`), and the zero flags of every tensor's loss
     gradient (an ``ignored`` tensor's, one the loss is invariant to, is zero), at the tensors' known ``values``
     (`_values`; None: not known one), read by `Primitive.backward_zero` (as zero flags) and `Primitive.flat_at`."""
+    from .defn.blocks import peers
+    paired = peers(graph)
     z = _zero_flags(values)
     gzero = {t: True for t in graph.tensors}
     for t in graph.loss_inputs:             # d(cross-entropy)/d(logits) = p - onehot, never zero
@@ -638,6 +640,8 @@ def _live_gradients(graph: Graph, values: dict, pzero: dict[str, bool], null: fr
                                                  pzero[op.param.name] if op.param else None)
         flats, param_flat = of(op).flat_at(op, [values[t.name] for t in op.inputs], graph)
         flags = [f or flat for f, flat in zip(flags, flats)]
+        if op in paired:   # restriction to an exactly zero peer block is zero (Blocks.paired_sound, c = 0)
+            flags = [flag or z[t.name] for flag, t in zip(flags, paired[op].inputs, strict=True)]
         param_zero = param_zero or (param_flat if param_zero is not None else None)
         for t, flag in zip(op.inputs, flags):
             gzero[t.name] = gzero[t.name] and flag
@@ -1494,7 +1498,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         while True:
             token = rule_memo.token(a)      # kept with the entry: its id is in the key
             key = (rule_memo.scales_key(at_scales), rule_memo.scales_key(kwargs.get("earliest")), _map_key(forward),
-                   _map_key(low), id(token), kwargs.get("layers", True), at_early)
+                   _map_key(low), id(token), kwargs.get("layers", True), at_early, kwargs.get("inactive"))
             if key in states:
                 _, found, falls = states[key]
                 if fell is not None:
@@ -1594,7 +1598,8 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
 
         # the same state's forward at a block's earliest layer (`solve.earliest_layer`)
         at_early = None if plain and early == grown else (frozenset(still_zero | dormant), frozenset(nonzero))
-        _, tensor_grad, grads, layers = boxed_state(now, before, forward, at_early, earliest=now_early)
+        _, tensor_grad, grads, layers = boxed_state(now, before, forward, at_early, earliest=now_early,
+                                                   inactive=frozenset(graph.tensors.keys() - nonzero))
         grads = {p: grads.get(p) if on.update[p] is not None and on.update[p] <= k else None for p in trained}
         # each copy steps at its own reading, damped where its eps binds: the representative's, the earliest one's
         upper = _upper_reads(graph, {p for p, _ in prev.inflated}, trained)

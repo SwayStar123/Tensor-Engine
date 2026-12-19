@@ -7,7 +7,7 @@ from .. import provenance
 from ..assumptions import (BOUNDED_CENTRED_SHARE, CONTRACTED_CONCAT_AXIS, FIXED_NORM_GROUP_ENTRIES,
                            INPUT_PROPORTIONAL_UPDATE, JOINT_CAPTURE_INDEPENDENCE, UNCORRELATED_WRITES)
 from ..capture import Law
-from . import contractions, fold, normalise, rules, scan, selection, structure, term
+from . import blocks, contractions, fold, normalise, rules, scan, selection, structure, term
 from .contract_premises import product
 from .memo import fact
 
@@ -63,6 +63,8 @@ def upstream_stated(out, primitive, op, d, optimizer):
         stream, value = fold.ports(out, out.step)
         return () if op.inputs[value] is op.inputs[stream] else (fold.TRANSPORT,)
     if isinstance(out, term.Move) and isinstance(out.ix, term.Cat) and INPUT_PROPORTIONAL_UPDATE in primitive.stated(op):
+        if op in blocks.peers(d.graph):
+            return ()
         readers = [r for r in d.graph.ops if op.output in r.inputs]
         return () if contractions.contracts_joined_axis(op, readers) else (CONTRACTED_CONCAT_AXIS,)
     # The copy adjoint can use scale invariance only for a collapse (no target features).

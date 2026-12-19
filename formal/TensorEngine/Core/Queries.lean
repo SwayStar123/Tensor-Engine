@@ -17,6 +17,7 @@
    `proved`. -/
 import TensorEngine.Core.Alternating
 import TensorEngine.Core.AxisImage
+import TensorEngine.Core.Blocks
 import TensorEngine.Core.Box
 import TensorEngine.Core.InitMoment
 import TensorEngine.Core.CopyApi
@@ -61,6 +62,8 @@ def proved : List (String × List String) :=
    ("reads.atleast", reads "atLeastAt_sound"), ("reads.mask", reads "maskLag_sound" ++ reads "mask_shows"),
    ("reads.member", ["TensorEngine.Core.Term.Member.covers_all"]),
    ("alternating", ["TensorEngine.Core.Alternating.check_sound"]),
+   ("blocks", ["TensorEngine.Core.Blocks.paired_sound"]),
+   ("blocks.alike", ["TensorEngine.Core.Blocks.alike_sound"]),
    ("scalar", ["TensorEngine.Core.Scalar.analyze_sound", "TensorEngine.Core.Scalar.facts_sound",
      "TensorEngine.Core.Scalar.keeps_sound", "TensorEngine.Core.Scalar.softmax_safe"]),
    ("transport.project", ["TensorEngine.Core.Projection.paired_sound", "TensorEngine.Core.Projection.place_sound"]),
@@ -206,6 +209,8 @@ def query (request : String) : Except String String :=
     | some "scalar.map" => ScalarMap.run.run' tokens.tail
     | some "quad.cells" => cells.run' tokens.tail
     | some "time.schedule" | some "time.dominant" | some "time.clip" => TimeProgramApi.run.run' tokens
+    | some "blocks" => Blocks.run.run' tokens.tail
+    | some "blocks.alike" => Blocks.compareBlock.run' tokens.tail
     | some "box.corner" => Box.run.run' tokens
     | some "unit-shift" => ScaleApi.shift.run' tokens.tail
     | some "support" => SupportApi.run.run' tokens

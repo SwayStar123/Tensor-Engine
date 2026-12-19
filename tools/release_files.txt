@@ -469,6 +469,7 @@ formal/TensorEngine/Core/Alternating.lean
 formal/TensorEngine/Core/Api.lean
 formal/TensorEngine/Core/Attained.lean
 formal/TensorEngine/Core/AxisImage.lean
+formal/TensorEngine/Core/Blocks.lean
 formal/TensorEngine/Core/Box.lean
 formal/TensorEngine/Core/Carries.lean
 formal/TensorEngine/Core/Cell.lean
@@ -1554,6 +1555,7 @@ formal/TensorEngine/Proofs/Compression.lean
 formal/TensorEngine/Proofs/Core/Alternating.lean
 formal/TensorEngine/Proofs/Core/Axioms.lean
 formal/TensorEngine/Proofs/Core/AxisImage.lean
+formal/TensorEngine/Proofs/Core/Blocks.lean
 formal/TensorEngine/Proofs/Core/Box.lean
 formal/TensorEngine/Proofs/Core/Carries.lean
 formal/TensorEngine/Proofs/Core/Cell.lean
@@ -4530,6 +4532,7 @@ tensor_engine/defn/__init__.py
 tensor_engine/defn/accumulate.py
 tensor_engine/defn/alternating.py
 tensor_engine/defn/bases.py
+tensor_engine/defn/blocks.py
 tensor_engine/defn/bounds.py
 tensor_engine/defn/constants.py
 tensor_engine/defn/contract_premises.py
@@ -5069,6 +5072,7 @@ tests/test_coherence.py
 tests/test_community_model_corpus.py
 tests/test_compounding_bias.py
 tests/test_compression.py
+tests/test_concat_adjoint.py
 tests/test_conformance.py
 tests/test_conformance_cases.py
 tests/test_conformance_coverage.py

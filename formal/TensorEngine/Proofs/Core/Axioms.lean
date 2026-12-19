@@ -2,6 +2,7 @@
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Alternating
 import TensorEngine.Proofs.Core.AxisImage
+import TensorEngine.Proofs.Core.Blocks
 import TensorEngine.Proofs.Core.Box
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Copy
@@ -78,6 +79,8 @@ namespace TensorEngine.Core
 #print axioms InitMoment.retain_sound
 #print axioms InitMoment.spread_sound
 #print axioms InitMoment.budget_sound
+#print axioms Blocks.paired_sound
+#print axioms Blocks.alike_sound
 #print axioms Alternating.check_sound
 #print axioms Premises.apart_sound
 #print axioms Premises.disjoint_reads

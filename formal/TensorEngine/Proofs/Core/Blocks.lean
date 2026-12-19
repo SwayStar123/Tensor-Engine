@@ -1,0 +1,198 @@
+/- Restrict the adjoint encoded by defn.blocks. Coordinates are assigned
+   by label, as in TermEval. The shape at a Differential is its "like"
+   shape (defn.run._ein), not the shape of the intermediate einsum. -/
+import Mathlib.Data.List.Induction
+import TensorEngine.Core.Blocks
+import TensorEngine.Proofs.Core.Scale
+
+namespace TensorEngine.Core.Blocks
+
+abbrev Coord := Nat → Nat
+abbrev Tensor := Coord → ℝ
+
+/-- Executed extents, one for a missing axis. The checked label is
+    already expanded to the joint width (unused coordinates ignored).
+    The source is the peer join. Ordinary products inherit its extent;
+    a Differential retaining the label must target the matching join. -/
+structure Layout where
+  axis : Nat
+  total : Nat
+  labels : Array (List Nat)
+  size : Nat → Nat → Nat
+
+def Layout.dim (s : Layout) (i l : Nat) : Nat :=
+  if l = s.axis then s.total else s.size i l
+
+def Layout.span (s : Layout) (i j l : Nat) : Nat :=
+  if s.dim i l = 1 then s.dim j l else s.dim i l
+
+/-- Operand coordinate after expansion to the common shape. -/
+def Layout.arg (s : Layout) (k i j : Nat) (x : Coord) : Coord :=
+  fun l => if s.dim i l = 1 ∧ (s.span i j l ≠ 1 ∨ s.dim k l ≠ 1) then 0 else x l
+
+/-- Contracted axes and singleton targets of sum_to_size. Expansion
+    from singleton operands to a larger target just repeats the value. -/
+def Layout.over (s : Layout) (k i j : Nat) :=
+  (((s.labels[i]?.getD []) ++ (s.labels[j]?.getD [])).eraseDups).filter fun l =>
+    !(s.labels[k]?.getD []).contains l || (s.dim k l == 1 && s.span i j l != 1)
+
+def box (span : Nat → Nat) (f : Tensor) : List Nat → Tensor
+  | [], x => f x
+  | l :: ls, x => ((List.range (span l)).map fun n => box span f ls (Function.update x l n)).sum
+
+def product (s : Layout) (k i j : Nat) (a b : Tensor) : Tensor :=
+  box (s.span i j) (fun x => a (s.arg k i j x) * b (s.arg k j i x)) (s.over k i j)
+
+/-- Evaluation of one node of the labelled VJP. Fixed values include
+    the seed; unsupported nodes are unconstrained in both executions. -/
+def Eval (s : Layout) (src : Tensor) (fixed v : Nat → Tensor) (k : Nat) : Kernel → Prop
+  | .unknown => True
+  | .fixed => v k = fixed k
+  | .source => v k = src
+  | .product i j => v k = product s k i j (v i) (v j)
+  | .plus i j sub => v k = fun x =>
+    let a := v i (s.arg k i j x)
+    let b := v j (s.arg k j i x)
+    if sub then a - b else a + b
+
+def scaleAt (axis : Nat) (c : Nat → ℝ) (u : Tensor) : Tensor := fun x => c (x axis) * u x
+
+def Holds (axis : Nat) (c : Nat → ℝ) (x y : Tensor) : Weight → Prop
+  | .unknown => True
+  | .fixed => y = x
+  | .linear => y = scaleAt axis c x
+
+private theorem scale_box {axis : Nat} (c : Nat → ℝ) (span : Nat → Nat) (f : Tensor)
+    {ls : List Nat} (h : axis ∉ ls) :
+    box span (scaleAt axis c f) ls = scaleAt axis c (box span f ls) := by
+  induction ls with
+  | nil => rfl
+  | cons l ls ih =>
+    simp only [List.mem_cons, not_or] at h
+    funext x
+    rw [box, ih h.2]
+    simp [scaleAt, box, Function.update_of_ne h.1, List.sum_map_mul_left]
+
+@[simp] private theorem arg_axis (s : Layout) (k i j : Nat) (x : Coord) :
+    s.arg k i j x s.axis = x s.axis := by
+  simp [Layout.arg, Layout.span, Layout.dim]
+
+private theorem keeps {s : Layout} {k i j t p like n}
+    (h : kernel t p s.axis like s.labels k n = .product i j) : s.axis ∉ s.over k i j := by
+  simp only [kernel] at h
+  split at h <;> (try split at h) <;> try contradiction
+  all_goals
+    rename_i cond
+    obtain ⟨rfl,rfl⟩ := Kernel.product.inj h
+    have e := beq_iff_eq.mp (Bool.and_eq_true_iff.mp cond).1
+    have eq := congrArg (· = true) e
+    simp [Layout.over, Layout.span, Layout.dim] at eq ⊢
+    tauto
+
+private theorem step_sound {s : Layout} {c : Nat → ℝ} {u v : Nat → Tensor} {src fixed}
+    {st : Array Weight} {op}
+    (ih : ∀ i, Holds s.axis c (u i) (v i) (st[i]?.getD .unknown))
+    (h : Eval s src fixed u st.size op) (h' : Eval s (scaleAt s.axis c src) fixed v st.size op)
+    (keep : ∀ i j, op = .product i j → s.axis ∉ s.over st.size i j) :
+    Holds s.axis c (u st.size) (v st.size) (step st op) := by
+  cases op with
+  | unknown => trivial
+  | fixed | source => simp [Eval] at h h'; simp [step, Holds, h, h']
+  | product i j =>
+    have hi := ih i
+    have hj := ih j
+    generalize ei : st[i]?.getD .unknown = a at hi
+    generalize ej : st[j]?.getD .unknown = b at hj
+    simp only [Eval] at h h'
+    cases a <;> cases b <;> simp [step, ei, ej, Holds, h, h'] at hi hj ⊢
+    · rw [hi, hj]
+    all_goals
+      rw [hi, hj, product, product, ← scale_box _ _ _ (keep i j rfl)]
+      congr 1
+      funext x
+      simp [scaleAt, mul_left_comm, mul_assoc]
+  | plus i j sub =>
+    simp only [step]
+    split
+    · rename_i e
+      have hi := ih i
+      have hj := ih j
+      rw [← beq_iff_eq.mp e] at hj
+      generalize st[i]?.getD .unknown = a at *
+      simp only [Eval] at h h'
+      cases a <;> simp [Holds, h, h'] at hi hj ⊢
+      all_goals funext x; cases sub <;> simp [hi, hj, scaleAt, mul_add, mul_sub]
+    trivial
+
+def Executes (s : Layout) (src : Tensor) (fixed v : Nat → Tensor) (t p : Nat) (like : Array Nat)
+    (ns : List Scalar.Node) :=
+  ∀ l n r, ns = l ++ n :: r → Eval s src fixed v l.length (kernel t p s.axis like s.labels l.length n)
+
+private theorem weights_sound {s : Layout} {src fixed u v t p like ns} {c : Nat → ℝ}
+    (a : Executes s src fixed u t p like ns) (b : Executes s (scaleAt s.axis c src) fixed v t p like ns) :
+    let w := weights (kernel t p s.axis like s.labels) ns
+    w.size = ns.length ∧ ∀ i, Holds s.axis c (u i) (v i) (w[i]?.getD .unknown) := by
+  let f := kernel t p s.axis like s.labels
+  induction ns using List.reverseRecOn with
+  | nil => exact ⟨rfl,fun _ => by simp [weights,Holds]⟩
+  | append_singleton pre n ih =>
+    obtain ⟨size,ok⟩ := ih (fun l m r eq => a l m (r ++ [n]) (by simp [eq]))
+      (fun l m r eq => b l m (r ++ [n]) (by simp [eq]))
+    have eq : weights f (pre ++ [n]) = (weights f pre).push
+        (step (weights f pre) (f (weights f pre).size n)) := by simp [weights,List.foldl_append]
+    dsimp only
+    rw [eq]
+    refine ⟨by simp [f, size],fun i => ?_⟩
+    rw [Array.getElem?_push]
+    split
+    · rename_i e
+      subst i
+      exact step_sound ok (by rw [size]; exact a pre n [] rfl) (by rw [size]; exact b pre n [] rfl)
+        (fun _ _ h => keeps h)
+    exact ok i
+
+/-- The actual adjoint commutes with arbitrary coordinate multipliers,
+    including masks of any block. No equality of distributions is asserted. -/
+theorem paired_sound {a b uses target peer like} {p : Scalar.Program} (ok : paired a b uses target peer like p)
+    (build : Nat → Nat) (size : Nat → Nat → Nat) {c : Nat → ℝ} {src fixed u v}
+    (run : Executes ⟨b.axis,(b.sizes.map build).sum,p.labels,size⟩ src fixed u target peer like p.nodes)
+    (scaled : Executes ⟨b.axis,(b.sizes.map build).sum,p.labels,size⟩
+      (scaleAt b.axis c src) fixed v target peer like p.nodes) :
+    uses = 1 ∧ a.axis = b.axis ∧ a.slots = List.range a.sizes.length ∧ b.slots = List.range b.sizes.length ∧
+    a.sizes = b.sizes ∧ v (p.nodes.length-1) = scaleAt b.axis c (u (p.nodes.length-1)) := by
+  simp only [paired, Join.direct, Bool.and_eq_true, beq_iff_eq] at ok
+  obtain ⟨⟨⟨⟨⟨hu,_,ha⟩,_,hb⟩,axis⟩,sizes⟩,last⟩ := ok
+  refine ⟨hu,axis,ha,hb,sizes,?_⟩
+  obtain ⟨size',h⟩ := weights_sound run scaled
+  rw [Array.back?_eq_getElem?,size'] at last
+  specialize h (p.nodes.length-1)
+  rw [last] at h
+  exact h
+
+open Scale
+
+/-- Under the same normalized adjoint gain on each block, its exponent is
+    G + (x - whole). Even equality at all single-axis readings would not
+    suffice: either this equals G everywhere or it differs on some ray. -/
+theorem alike_sound {x whole : Scale} {b : Bool} (ok : alike x whole = some b)
+    {axes : Finset String} (covers : ∀ a ∈ x.axes ++ whole.axes, a ∈ axes)
+    (G : (String → ℝ) → ℝ) :
+    b = true ↔ ∀ r : String → ℝ, (∀ a, 0 ≤ r a) →
+      G r + (sval axes r x - sval axes r whole) = G r := by
+  simp only [add_eq_left, sub_eq_zero]
+  unfold alike at ok
+  split at ok
+  · rename_i h k
+    simp only [Option.some.injEq] at ok
+    exact ⟨fun _ r hr => le_antisymm (le_true h hr) (le_true k hr), fun _ => ok.symm⟩
+  · have h := ‹x.le whole = .ok false›
+    obtain ⟨w,hr,lt⟩ := le_false h covers
+    cases ok
+    exact ⟨by simp, fun e => (lt.ne (e _ hr).symm).elim⟩
+  · have h := ‹whole.le x = .ok false›
+    obtain ⟨w,hr,lt⟩ := le_false h (A := axes) (by simpa [List.mem_append, or_comm] using covers)
+    cases ok
+    exact ⟨by simp, fun e => (lt.ne (e _ hr)).elim⟩
+  · cases ok
+
+end TensorEngine.Core.Blocks

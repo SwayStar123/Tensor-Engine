@@ -312,10 +312,12 @@ def stated(op: Op, facts: Facts, assumptions=None) -> tuple:
     reading's, `provenance.own_reading`) without those its certificates discharge at this use."""
     from .primitives import of
     from .assumptions import NONZERO_NORM_ROWS
+    from .defn import blocks
     found = discharged(op, facts)
     trained = assumptions is not None and op.param is not None and op.param.trainable
     own = provenance.own_reading(op, assumptions)[1] if trained else ()
-    return tuple(s for s in dict.fromkeys(of(op).stated(op, assumptions) + own) if s not in found
+    premises = blocks.stated(facts.graph, op, of(op).stated(op, assumptions))
+    return tuple(s for s in dict.fromkeys(premises + own) if s not in found
                  and not (s is NONZERO_NORM_ROWS and facts.moments.get(op.output.name) == s.name))
 
 
