@@ -3,13 +3,10 @@
    when the claim has an exponent reading) per claim; `TensorEngine/Axioms/Norm.lean` checks they use no
    `sorry`. -/
 import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Analysis.Calculus.Deriv.Add
-import Mathlib.Analysis.Calculus.Deriv.Inv
-import Mathlib.Analysis.Calculus.Deriv.Mul
+import TensorEngine.Proofs.Sphere.Quadratic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Norm
-import TensorEngine.OpsReal.Norm
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.ElementwiseBasic
 
@@ -26,99 +23,9 @@ theorem rms_norm_output_scaling_holds : rms_norm_output_scaling := by
 
 theorem rms_norm_output_identity_holds : rms_norm_output_identity := by
   intro n eps g x heps
-  have hms := meanSquare_nonneg n x
-  have hpos : 0 ≤ meanSquare n x + eps := by linarith
-  have hR : Real.sqrt (meanSquare n x + eps) ^ 2 = meanSquare n x + eps := Real.sq_sqrt hpos
-  have hout : meanSquare n (rmsnormGain eps (fun _ => g) x)
-      = g ^ 2 * (meanSquare n x / (meanSquare n x + eps)) := by
-    have key : ∀ i, (rmsnormGain eps (fun _ => g) x i) ^ 2
-        = g ^ 2 / (meanSquare n x + eps) * x i ^ 2 := by
-      intro i
-      rw [rmsnormGain_apply, mul_pow, div_pow, hR]
-      ring
-    rw [meanSquare_eq n (rmsnormGain eps (fun _ => g) x), Finset.sum_congr rfl fun i _ => key i,
-      ← Finset.mul_sum, mul_div_assoc, ← meanSquare_eq]
-    ring
-  refine ⟨hout, ?_⟩
-  rw [hout]
-  exact mul_le_of_le_one_right (sq_nonneg g) (div_le_one_of_le₀ (by linarith) hpos)
-
-/-! ### Backward of the norms: squared size of `u / r - x (u . x) / (c r^3)` -/
-
-/-- Expansion of `Σ (a u_i - b x_i)²`. -/
-private lemma sum_sq_comb {n : ℕ} (u x : Fin n → ℝ) (a b : ℝ) :
-    ∑ i, (a * u i - b * x i) ^ 2
-      = a ^ 2 * ∑ i, u i ^ 2 - 2 * a * b * ∑ i, u i * x i + b ^ 2 * ∑ i, x i ^ 2 := by
-  rw [Finset.mul_sum, Finset.mul_sum, Finset.mul_sum, ← Finset.sum_sub_distrib,
-    ← Finset.sum_add_distrib]
-  exact Finset.sum_congr rfl fun i _ => by ring
-
-/-- The common algebra of both norms' backward maps: `Σ (u_i / r - x_i T / (c r³))²`, T = Σ u x. -/
-private lemma vjp_sq_sum {n : ℕ} (u x : Fin n → ℝ) (r c : ℝ) (hr : 0 < r) (hc : c ≠ 0) :
-    ∑ i, (u i / r - x i * (∑ j, u j * x j) / (c * r ^ 3)) ^ 2
-      = (∑ i, u i ^ 2) / r ^ 2
-        - (∑ j, u j * x j) ^ 2 * (2 - (∑ i, x i ^ 2) / (c * r ^ 2)) / (c * (r ^ 2) ^ 2) := by
-  have h1 : ∀ i, u i / r - x i * (∑ j, u j * x j) / (c * r ^ 3)
-      = (1 / r) * u i - ((∑ j, u j * x j) / (c * r ^ 3)) * x i := by
-    intro i; ring
-  simp_rw [h1]
-  rw [sum_sq_comb]
-  have hr' : r ≠ 0 := hr.ne'
-  field_simp
-  ring
-
-/-- Directional derivative of `t ↦ Σ u_i (x_i + t v_i) / sqrt(a Σ (x_j + t v_j)² + eps)` at 0, the common
-    form of both norms' forward maps paired with a fixed gradient `u`. -/
-private lemma hasDerivAt_norm_pairing {n : ℕ} (u x v : Fin n → ℝ) (a eps : ℝ)
-    (hR : 0 < a * ∑ j, x j ^ 2 + eps) :
-    HasDerivAt
-      (fun t : ℝ => ∑ i, u i * ((x i + t * v i) / Real.sqrt (a * ∑ j, (x j + t * v j) ^ 2 + eps)))
-      (∑ j, (u j / Real.sqrt (a * ∑ i, x i ^ 2 + eps)
-        - x j * (a * ∑ i, u i * x i) / Real.sqrt (a * ∑ i, x i ^ 2 + eps) ^ 3) * v j) 0 := by
-  set R := a * ∑ j, x j ^ 2 + eps with hRdef
-  set r := Real.sqrt R with hrdef
-  have hr : 0 < r := Real.sqrt_pos.mpr hR
-  have hr2 : r ^ 2 = R := Real.sq_sqrt hR.le
-  -- derivative of the radicand
-  have hterm : ∀ j, HasDerivAt (fun t : ℝ => (x j + t * v j) ^ 2) (2 * x j * v j) 0 := by
-    intro j
-    have h : HasDerivAt (fun t : ℝ => x j + t * v j) (v j) 0 := by
-      simpa using ((hasDerivAt_id (0 : ℝ)).mul_const (v j)).const_add (x j)
-    simpa [mul_assoc] using h.fun_pow 2
-  have hq : HasDerivAt (fun t : ℝ => a * ∑ j, (x j + t * v j) ^ 2 + eps)
-      (a * ∑ j, 2 * x j * v j) 0 := by
-    have hs := HasDerivAt.fun_sum (u := Finset.univ) fun j _ => hterm j
-    simpa using (hs.const_mul a).add_const eps
-  have hq0 : (a * ∑ j, (x j + (0 : ℝ) * v j) ^ 2 + eps) = R := by simp [hRdef]
-  have hsq : HasDerivAt (fun t : ℝ => Real.sqrt (a * ∑ j, (x j + t * v j) ^ 2 + eps))
-      ((a * ∑ j, 2 * x j * v j) / (2 * r)) 0 := by
-    have := hq.sqrt (by rw [hq0]; exact hR.ne')
-    simpa [hq0, hrdef] using this
-  have hnum : ∀ i, HasDerivAt (fun t : ℝ => x i + t * v i) (v i) 0 := by
-    intro i
-    simpa using ((hasDerivAt_id (0 : ℝ)).mul_const (v i)).const_add (x i)
-  have hdiv : ∀ i, HasDerivAt
-      (fun t : ℝ => u i * ((x i + t * v i) / Real.sqrt (a * ∑ j, (x j + t * v j) ^ 2 + eps)))
-      (u i * ((v i * r - x i * ((a * ∑ j, 2 * x j * v j) / (2 * r))) / r ^ 2)) 0 := by
-    intro i
-    have := ((hnum i).div hsq (by simpa [hq0, hrdef] using hr.ne')).const_mul (u i)
-    simpa [hq0, hrdef] using this
-  have hsum := HasDerivAt.fun_sum (u := Finset.univ) fun i _ => hdiv i
-  refine hsum.congr_deriv ?_
-  -- the derivative values agree
-  have hSxv : ∑ j, 2 * x j * v j = 2 * ∑ j, x j * v j := by
-    rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun j _ => by ring
-  have hL : ∀ i, u i * ((v i * r - x i * ((a * ∑ j, 2 * x j * v j) / (2 * r))) / r ^ 2)
-      = u i * v i / r - (u i * x i) * (a * (∑ j, x j * v j) / r ^ 3) := by
-    intro i
-    rw [hSxv]
-    field_simp
-  have hR' : ∀ j, (u j / r - x j * (a * ∑ i, u i * x i) / r ^ 3) * v j
-      = u j * v j / r - (x j * v j) * (a * (∑ i, u i * x i) / r ^ 3) := by
-    intro j; ring
-  simp_rw [hL, hR']
-  rw [Finset.sum_sub_distrib, Finset.sum_sub_distrib, ← Finset.sum_mul, ← Finset.sum_mul]
-  ring
+  rw [meanSquare_eq n (rmsnormGain _ _ _)]
+  exact Sphere.quadratic_output x _ _ n eps g (meanSquare_nonneg n x) heps
+    (meanSquare_eq n x).symm (rmsnormGain_apply _ _ _)
 
 /-! ### Non-uniform gain -/
 
@@ -139,11 +46,10 @@ theorem rms_norm_output_nonuniform_identity_holds : rms_norm_output_nonuniform_i
     rw [meanSquare_eq]; field_simp
   have hS : 0 < ∑ j, x j ^ 2 := by rw [hSdef]; positivity
   have hR : 0 < meanSquare n x + eps := by linarith
-  have hR2 : Real.sqrt (meanSquare n x + eps) ^ 2 = meanSquare n x + eps := Real.sq_sqrt hR.le
   have key : ∀ i, (rmsnormGain eps g x i) ^ 2 = g i ^ 2 * x i ^ 2 / (meanSquare n x + eps) := by
     intro i
-    rw [rmsnormGain_apply, mul_pow, div_pow, hR2]
-    ring
+    rw [rmsnormGain_apply]
+    exact Sphere.quadratic_entry _ _ _ _ hms.le heps
   have hout : meanSquare n (rmsnormGain eps g x)
       = (∑ i, g i ^ 2 * x i ^ 2) / (n * (meanSquare n x + eps)) := by
     rw [meanSquare_eq, Finset.sum_congr rfl fun i _ => key i, ← Finset.sum_div]
@@ -185,65 +91,12 @@ theorem rms_norm_backward_scaling_holds : rms_norm_backward_scaling := by
 theorem rms_norm_backward_identity_holds : rms_norm_backward_identity := by
   intro n eps u x hn heps hR
   have hnpos : (0 : ℝ) < n := Nat.cast_pos.mpr hn
-  have hms := meanSquare_nonneg n x
-  set R := meanSquare n x + eps with hRdef
-  set r := Real.sqrt R with hrdef
-  have hr : 0 < r := Real.sqrt_pos.mpr hR
-  have hr2 : r ^ 2 = R := Real.sq_sqrt hR.le
-  have hSx : ∑ j, x j ^ 2 = n * meanSquare n x := by
-    rw [meanSquare_eq]; field_simp
-  have hvs : ∑ i, (rmsnormVjp eps u x i) ^ 2
-      = ∑ i, (u i / r - x i * (∑ j, u j * x j) / ((n : ℝ) * r ^ 3)) ^ 2 :=
-    Finset.sum_congr rfl fun i _ => by rw [rmsnormVjp_apply]
-  have hsum := vjp_sq_sum u x r n hr hnpos.ne'
-  have hfrac : meanSquare n x / R ≤ 1 := div_le_one_of_le₀ (by linarith) hR.le
-  have heq : meanSquare n (rmsnormVjp eps u x)
-      = meanSquare n u / R
-        - (∑ j, u j * x j) ^ 2 * (2 - meanSquare n x / R) / ((n : ℝ) ^ 2 * R ^ 2) := by
-    rw [meanSquare_eq n (rmsnormVjp eps u x), hvs, hsum, hr2, hSx, meanSquare_eq n u]
-    have hRne : R ≠ 0 := hR.ne'
+  have stat : ∑ i, x i ^ 2 = n * meanSquare n x := by
+    rw [meanSquare_eq]
     field_simp
-  have hE : 0 ≤ (∑ j, u j * x j) ^ 2 * (2 - meanSquare n x / R) / ((n : ℝ) ^ 2 * R ^ 2) :=
-    div_nonneg (mul_nonneg (sq_nonneg _) (by linarith)) (by positivity)
-  have hSu : ∑ j, u j ^ 2 = n * meanSquare n u := by
-    rw [meanSquare_eq]; field_simp
-  -- the deficit at radial share c: c (ms/R)(2 - ms/R) mean(u²)/R
-  have hdef : ∀ c : ℝ, c * ((∑ j, u j ^ 2) * ∑ j, x j ^ 2) * (2 - meanSquare n x / R) / ((n : ℝ) ^ 2 * R ^ 2)
-      = c * (meanSquare n x / R) * (2 - meanSquare n x / R) * (meanSquare n u / R) := by
-    intro c
-    rw [hSx, hSu]
-    have hRne : R ≠ 0 := hR.ne'
-    field_simp
-  refine ⟨heq, ?_, ?_, fun c hc => ?_, fun c hc0 hc => ?_⟩
-  rotate_left 2
-  · rw [heq, hc, hdef c]; ring
-  · have hr1 : meanSquare n x / R * (2 - meanSquare n x / R) ≤ 1 := by
-      nlinarith [sq_nonneg (1 - meanSquare n x / R)]
-    have hmuR : 0 ≤ meanSquare n u / R := div_nonneg (meanSquare_nonneg n u) hR.le
-    have h1 : (∑ j, u j * x j) ^ 2 * (2 - meanSquare n x / R) / ((n : ℝ) ^ 2 * R ^ 2)
-        ≤ c * ((∑ j, u j ^ 2) * ∑ j, x j ^ 2) * (2 - meanSquare n x / R) / ((n : ℝ) ^ 2 * R ^ 2) :=
-      div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_right hc (by linarith)) (by positivity)
-    have h2 : c * (meanSquare n x / R) * (2 - meanSquare n x / R) * (meanSquare n u / R)
-        ≤ c * (meanSquare n u / R) := by
-      have := mul_le_mul_of_nonneg_left hr1 hc0
-      nlinarith [mul_le_mul_of_nonneg_right this hmuR]
-    rw [hdef c] at h1
-    rw [heq]; linarith
-  · rw [heq]; linarith
-  · constructor
-    · intro h
-      rw [heq] at h
-      have h0 : (∑ j, u j * x j) ^ 2 * (2 - meanSquare n x / R) / ((n : ℝ) ^ 2 * R ^ 2) = 0 := by
-        linarith
-      rw [div_eq_zero_iff] at h0
-      rcases h0 with h0 | h0
-      · rcases mul_eq_zero.mp h0 with h1 | h1
-        · exact pow_eq_zero_iff (two_ne_zero) |>.mp h1
-        · linarith
-      · exfalso; have : (0 : ℝ) < (n : ℝ) ^ 2 * R ^ 2 := by positivity
-        linarith
-    · intro h
-      rw [heq, h]; simp
+  obtain ⟨eq, up, iff', share, low, _⟩ :=
+    Sphere.quadratic_backward u x _ _ n eps hnpos hnpos heps hR stat (rmsnormVjp_apply eps u x)
+  exact ⟨by simpa only [sq (n : ℝ)] using eq, up, iff', share, low⟩
 
 theorem rms_norm_backward_adjoint_identity_holds : rms_norm_backward_adjoint_identity := by
   intro n eps g dy x v hR
@@ -251,7 +104,7 @@ theorem rms_norm_backward_adjoint_identity_holds : rms_norm_backward_adjoint_ide
     rw [meanSquare_eq, div_eq_inv_mul]
   have hR' : 0 < (n : ℝ)⁻¹ * ∑ j, x j ^ 2 + eps := by rwa [hms] at hR
   constructor
-  · have key := hasDerivAt_norm_pairing (fun i => dy i * g i) x v (n : ℝ)⁻¹ eps hR'
+  · have key := Sphere.pairing_row (fun i => dy i * g i) x v (n : ℝ)⁻¹ eps hR'
     refine HasDerivAt.congr_deriv (key.congr_of_eventuallyEq ?_) ?_
     · refine Filter.Eventually.of_forall fun t => ?_
       refine Finset.sum_congr rfl fun i _ => ?_
@@ -260,7 +113,7 @@ theorem rms_norm_backward_adjoint_identity_holds : rms_norm_backward_adjoint_ide
     · refine Finset.sum_congr rfl fun j _ => ?_
       simp only [rmsnormGainVjp, rmsnormVjp_apply, hms]
       ring
-  · have key := hasDerivAt_norm_pairing dy x v (n : ℝ)⁻¹ eps hR'
+  · have key := Sphere.pairing_row dy x v (n : ℝ)⁻¹ eps hR'
     refine HasDerivAt.congr_deriv (key.congr_of_eventuallyEq ?_) ?_
     · refine Filter.Eventually.of_forall fun t => ?_
       refine Finset.sum_congr rfl fun i _ => ?_
@@ -306,11 +159,7 @@ theorem centre_const (n : ℕ) (a : ℝ) : centre n (fun _ => a) = fun _ => 0 :=
 
 /-- ∑ (centre u)² = ∑ u² - (∑ u)² / n. -/
 theorem sum_sq_centre (n : ℕ) (u : Fin n → ℝ) : ∑ j, centre n u j ^ 2 = ∑ j, u j ^ 2 - (∑ j, u j) ^ 2 / n := by
-  have h := centre_dot_of_sum_zero n u (centre n u) (centre_sum n u)
-  simp only [sq]
-  rw [h]
-  simp only [centre_apply, mul_sub, Finset.sum_sub_distrib, ← Finset.sum_mul]
-  ring
+  exact Sphere.centred_energy u
 
 /-- `layernormVjp` is `rmsnormVjp` of the centred gradient at the centred input. -/
 theorem layernormVjp_eq {n : ℕ} (eps : ℝ) (u x : Fin n → ℝ) :
@@ -334,49 +183,23 @@ theorem layer_norm_backward_identity_holds : layer_norm_backward_identity := by
   have hnpos : (0 : ℝ) < n := Nat.cast_pos.mpr hn
   have hz := centre_sum n x
   have hT : ∑ j, centre n u j * centre n x j = ∑ j, u j * centre n x j := centre_dot_of_sum_zero n u _ hz
-  obtain ⟨heq, hup, -, -, -⟩ := rms_norm_backward_identity_holds n eps (centre n u) (centre n x) hn heps hR
-  rw [← layernormVjp_eq] at heq hup
-  rw [hT] at heq
-  set R := meanSquare n (centre n x) + eps with hRdef
-  set m := meanSquare n (centre n x) with hmdef
-  set T := ∑ j, u j * centre n x j with hTdef
-  have hm := meanSquare_nonneg n (centre n x)
-  have hcu : meanSquare n (centre n u) = (∑ j, u j ^ 2 - (∑ j, u j) ^ 2 / n) / n := by
-    rw [meanSquare_eq, sum_sq_centre]
-  have hu : meanSquare n u = (∑ j, u j ^ 2) / n := meanSquare_eq n u
-  have hZ : ∑ j, centre n x j ^ 2 = n * m := by
-    rw [hmdef, meanSquare_eq]; field_simp
-  refine ⟨heq, hup.trans (div_le_div_of_nonneg_right ?_ hR.le), fun a => ?_, fun c hc => ?_⟩
-  · rw [hcu, hu]
-    exact div_le_div_of_nonneg_right (by have := sq_nonneg (∑ j, u j); have := div_nonneg this hnpos.le; linarith)
-      hnpos.le
+  have stat : ∑ i, centre n x i ^ 2 = n * meanSquare n (centre n x) := by
+    rw [meanSquare_eq]
+    field_simp
+  obtain ⟨eq, up, _, _, _, proj⟩ := Sphere.quadratic_backward (centre n u) (centre n x) _ _ n eps
+    hnpos hnpos heps hR stat (rmsnormVjp_apply eps _ _)
+  rw [← layernormVjp_eq] at eq up proj
+  rw [hT] at eq proj
+  refine ⟨by simpa only [sq (n : ℝ)] using eq, up.trans (div_le_div_of_nonneg_right ?_ hR.le),
+    fun a => ?_, fun c hc => ?_⟩
+  · rw [meanSquare_eq, meanSquare_eq, sum_sq_centre]
+    exact div_le_div_of_nonneg_right (sub_le_self _ (by positivity)) hnpos.le
   · rw [layernormVjp_eq, centre_const]
     funext i
     simp [rmsnormVjp_apply]
-  -- the radial loss T² (2 - m/R) / (n R) is at most T² / |z|²
-  have hK : T ^ 2 * (2 - m / R) / (n * R) ≤ T ^ 2 / ∑ j, centre n x j ^ 2 := by
-    rcases (Finset.sum_nonneg fun j (_ : j ∈ Finset.univ) => sq_nonneg (centre n x j)).eq_or_lt with h0 | h0
-    · have hz0 : ∀ j, centre n x j = 0 := fun j =>
-        pow_eq_zero_iff two_ne_zero |>.mp ((Finset.sum_eq_zero_iff_of_nonneg fun j _ => sq_nonneg _).mp h0.symm j
-          (Finset.mem_univ j))
-      have : T = 0 := by simp [hTdef, hz0]
-      simp [this]
-    · have hmpos : 0 < m := by rw [hZ] at h0; exact pos_of_mul_pos_right h0 hnpos.le
-      have hρ : m / R * (2 - m / R) ≤ 1 := by nlinarith [sq_nonneg (1 - m / R)]
-      rw [hZ, div_le_div_iff₀ (by positivity) (by positivity)]
-      calc T ^ 2 * (2 - m / R) * (n * m) = T ^ 2 * n * R * (m / R * (2 - m / R)) := by
-            field_simp
-        _ ≤ T ^ 2 * n * R * 1 := mul_le_mul_of_nonneg_left hρ (by positivity)
-        _ = T ^ 2 * (n * R) := by ring
-  have hlow : (1 - c) * ∑ j, u j ^ 2 ≤ ∑ j, u j ^ 2 - (∑ j, u j) ^ 2 / n - T ^ 2 * (2 - m / R) / (n * R) := by
-    linarith
-  have hrhs : meanSquare n (centre n u) / R - T ^ 2 * (2 - m / R) / ((n : ℝ) ^ 2 * R ^ 2)
-      = (∑ j, u j ^ 2 - (∑ j, u j) ^ 2 / n - T ^ 2 * (2 - m / R) / (n * R)) / (n * R) := by
-    rw [hcu]
-    field_simp
-  rw [heq, hrhs, hu, show (1 - c) * ((∑ j, u j ^ 2) / n / R) = (1 - c) * (∑ j, u j ^ 2) / (n * R) by
-    field_simp]
-  exact div_le_div_of_nonneg_right hlow (by positivity)
+  · apply le_trans _ proj
+    rw [meanSquare_eq, sum_sq_centre, div_div, ← mul_div_assoc]
+    exact div_le_div_of_nonneg_right (by linarith only [hc]) (by positivity)
 
 theorem layer_norm_backward_adjoint_identity_holds : layer_norm_backward_adjoint_identity := by
   intro n eps g dy x v _ hR
@@ -402,21 +225,10 @@ theorem l2_norm_output_scaling_holds : l2_norm_output_scaling := by
 
 theorem l2_norm_output_identity_holds : l2_norm_output_identity := by
   intro n eps g x heps
-  have hS := sumSq_nonneg n x
-  have hR : 0 ≤ ∑ j, x j ^ 2 + eps := by rw [← sumSq_eq]; linarith
-  have hR2 : Real.sqrt (∑ j, x j ^ 2 + eps) ^ 2 = ∑ j, x j ^ 2 + eps := Real.sq_sqrt hR
-  have key : ∀ i, (l2normGain eps (fun _ => g) x i) ^ 2 = g ^ 2 * x i ^ 2 / (∑ j, x j ^ 2 + eps) := by
-    intro i
-    rw [l2normGain_apply, mul_pow, div_pow, hR2]
-    ring
-  have hsum : ∑ i, (l2normGain eps (fun _ => g) x i) ^ 2
-      = g ^ 2 * (sumSq n x / (sumSq n x + eps)) := by
-    rw [sumSq_eq, Finset.sum_congr rfl fun i _ => key i, ← Finset.sum_div, ← Finset.mul_sum, mul_div_assoc]
-  refine ⟨hsum, ?_, ?_⟩
-  · rw [hsum]
-    exact mul_le_of_le_one_right (sq_nonneg g)
-      (div_le_one_of_le₀ (by linarith) (by rw [← sumSq_eq] at hR; exact hR))
-  · rw [meanSquare_eq, hsum]
+  have h := Sphere.quadratic_output x (l2normGain eps (fun _ => g) x) _ 1 eps g (sumSq_nonneg n x)
+    heps (by rw [div_one, sumSq_eq]) (fun i => by rw [l2normGain_apply, sumSq_eq])
+  simp only [div_one] at h
+  exact ⟨h.1, h.2, by rw [meanSquare_eq, h.1]⟩
 
 theorem l2_norm_backward_scaling_holds : l2_norm_backward_scaling := by
   intro N β γ f ξ hN
@@ -427,65 +239,10 @@ theorem l2_norm_backward_scaling_holds : l2_norm_backward_scaling := by
 theorem l2_norm_backward_identity_holds : l2_norm_backward_identity := by
   intro n eps u x hn heps hR
   have hnpos : (0 : ℝ) < n := Nat.cast_pos.mpr hn
-  have hS := sumSq_nonneg n x
-  set R := sumSq n x + eps with hRdef
-  set r := Real.sqrt (∑ j, x j ^ 2 + eps) with hrdef
-  have hRsum : ∑ j, x j ^ 2 + eps = R := by rw [hRdef, sumSq_eq]
-  have hr : 0 < r := Real.sqrt_pos.mpr (by rw [hRsum]; exact hR)
-  have hr2 : r ^ 2 = R := by rw [hrdef, Real.sq_sqrt (by rw [hRsum]; exact hR.le), hRsum]
-  have hvs : ∑ i, (l2normVjp eps u x i) ^ 2
-      = ∑ i, (u i / r - x i * (∑ j, u j * x j) / (1 * r ^ 3)) ^ 2 :=
-    Finset.sum_congr rfl fun i _ => by rw [l2normVjp_apply, one_mul]
-  have hsum := vjp_sq_sum u x r 1 hr one_ne_zero
-  have hSx : ∑ j, x j ^ 2 = sumSq n x := (sumSq_eq n x).symm
-  have hfrac : sumSq n x / R ≤ 1 := div_le_one_of_le₀ (by linarith) hR.le
-  have heq : meanSquare n (l2normVjp eps u x)
-      = meanSquare n u / R
-        - (∑ j, u j * x j) ^ 2 * (2 - sumSq n x / R) / ((n : ℝ) * R ^ 2) := by
-    rw [meanSquare_eq n (l2normVjp eps u x), hvs, hsum, hr2, hSx, meanSquare_eq n u]
-    have hRne : R ≠ 0 := hR.ne'
-    field_simp
-  have hE : 0 ≤ (∑ j, u j * x j) ^ 2 * (2 - sumSq n x / R) / ((n : ℝ) * R ^ 2) :=
-    div_nonneg (mul_nonneg (sq_nonneg _) (by linarith)) (by positivity)
-  have hSu : ∑ j, u j ^ 2 = n * meanSquare n u := by
-    rw [meanSquare_eq]; field_simp
-  -- the deficit at radial share c: c (S/R)(2 - S/R) mean(u²)/R
-  have hdef : ∀ c : ℝ, c * ((∑ j, u j ^ 2) * ∑ j, x j ^ 2) * (2 - sumSq n x / R) / ((n : ℝ) * R ^ 2)
-      = c * (sumSq n x / R) * (2 - sumSq n x / R) * (meanSquare n u / R) := by
-    intro c
-    rw [hSx, hSu]
-    have hRne : R ≠ 0 := hR.ne'
-    field_simp
-  refine ⟨heq, ?_, ?_, fun c hc => ?_, fun c hc0 hc => ?_⟩
-  rotate_left 2
-  · rw [heq, hc, hdef c]; ring
-  · have hr1 : sumSq n x / R * (2 - sumSq n x / R) ≤ 1 := by
-      nlinarith [sq_nonneg (1 - sumSq n x / R)]
-    have hmuR : 0 ≤ meanSquare n u / R := div_nonneg (meanSquare_nonneg n u) hR.le
-    have h1 : (∑ j, u j * x j) ^ 2 * (2 - sumSq n x / R) / ((n : ℝ) * R ^ 2)
-        ≤ c * ((∑ j, u j ^ 2) * ∑ j, x j ^ 2) * (2 - sumSq n x / R) / ((n : ℝ) * R ^ 2) :=
-      div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_right hc (by linarith)) (by positivity)
-    have h2 : c * (sumSq n x / R) * (2 - sumSq n x / R) * (meanSquare n u / R)
-        ≤ c * (meanSquare n u / R) := by
-      have := mul_le_mul_of_nonneg_left hr1 hc0
-      nlinarith [mul_le_mul_of_nonneg_right this hmuR]
-    rw [hdef c] at h1
-    rw [heq]; linarith
-  · rw [heq]; linarith
-  · constructor
-    · intro h
-      rw [heq] at h
-      have h0 : (∑ j, u j * x j) ^ 2 * (2 - sumSq n x / R) / ((n : ℝ) * R ^ 2) = 0 := by
-        linarith
-      rw [div_eq_zero_iff] at h0
-      rcases h0 with h0 | h0
-      · rcases mul_eq_zero.mp h0 with h1 | h1
-        · exact pow_eq_zero_iff (two_ne_zero) |>.mp h1
-        · linarith
-      · exfalso; have : (0 : ℝ) < (n : ℝ) * R ^ 2 := by positivity
-        linarith
-    · intro h
-      rw [heq, h]; simp
+  obtain ⟨eq, up, iff', share, low, _⟩ := Sphere.quadratic_backward u x (l2normVjp eps u x)
+    _ 1 eps hnpos zero_lt_one heps hR (by rw [one_mul, sumSq_eq])
+    (fun i => by rw [l2normVjp_apply, sumSq_eq, one_mul])
+  exact ⟨by simpa only [mul_one] using eq, up, iff', share, low⟩
 
 theorem l2_norm_backward_adjoint_identity_holds : l2_norm_backward_adjoint_identity := by
   intro n eps g dy x v hR
@@ -493,7 +250,7 @@ theorem l2_norm_backward_adjoint_identity_holds : l2_norm_backward_adjoint_ident
     rw [sumSq_eq, one_mul]
   have hR' : 0 < 1 * ∑ j, x j ^ 2 + eps := by rwa [hsq] at hR
   constructor
-  · have key := hasDerivAt_norm_pairing (fun i => dy i * g i) x v 1 eps hR'
+  · have key := Sphere.pairing_row (fun i => dy i * g i) x v 1 eps hR'
     refine HasDerivAt.congr_deriv (key.congr_of_eventuallyEq ?_) ?_
     · refine Filter.Eventually.of_forall fun t => ?_
       refine Finset.sum_congr rfl fun i _ => ?_
@@ -501,7 +258,7 @@ theorem l2_norm_backward_adjoint_identity_holds : l2_norm_backward_adjoint_ident
       ring
     · refine Finset.sum_congr rfl fun j _ => ?_
       simp only [l2normGainVjp, l2normVjp_apply, one_mul]
-  · have key := hasDerivAt_norm_pairing dy x v 1 eps hR'
+  · have key := Sphere.pairing_row dy x v 1 eps hR'
     refine HasDerivAt.congr_deriv (key.congr_of_eventuallyEq ?_) ?_
     · refine Filter.Eventually.of_forall fun t => ?_
       refine Finset.sum_congr rfl fun i _ => ?_
@@ -519,24 +276,12 @@ theorem normalized_residual_forward_identity_holds : normalized_residual_forward
   intro n eps factor step x br heps
   refine ⟨fun i => by simp only [normResidualMix]; ring, ?_⟩
   set h := normResidualMix factor step x br with hh
-  have hms := meanSquare_nonneg n h
-  have hpos : 0 ≤ meanSquare n h + eps := by linarith
-  have hR : Real.sqrt (meanSquare n h + eps) ^ 2 = meanSquare n h + eps := Real.sq_sqrt hpos
-  have hout : meanSquare n (normResidual eps factor step x br) = meanSquare n h / (meanSquare n h + eps) := by
-    have key : ∀ i, (normResidual eps factor step x br i) ^ 2 = 1 / (meanSquare n h + eps) * h i ^ 2 := by
-      intro i
-      rw [normResidual, rmsnorm_apply, div_pow, hR]
-      ring
-    rw [meanSquare_eq n (normResidual eps factor step x br), Finset.sum_congr rfl fun i _ => key i,
-      ← Finset.mul_sum, mul_div_assoc, ← meanSquare_eq]
-    ring
-  refine ⟨hout, ?_⟩
-  rw [hout]
-  exact div_le_one_of_le₀ (by linarith) hpos
+  have unit : rmsnormGain eps (fun _ => 1) h = rmsnorm eps h := by
+    funext i
+    rw [rmsnormGain_apply, rmsnorm_apply, mul_one]
+  rw [normResidual, ← hh]
+  simpa only [unit, one_pow, one_mul] using rms_norm_output_identity_holds n eps 1 h heps
 
-/-! ### Backward of the normalised residual (through the RMS norm of area Norm) -/
-
-/-- The RMS norm's derivative (area Norm's `rms_norm_backward_adjoint`) along an affine family `h + t w`. -/
 lemma normResidual_hasDerivAt {n : ℕ} (eps : ℝ) (dy h w : Fin n → ℝ) (hR : 0 < meanSquare n h + eps)
     (F : ℝ → Fin n → ℝ) (hF : ∀ t, F t = fun j => h j + t * w j) :
     HasDerivAt (fun t : ℝ => ∑ i, dy i * rmsnorm eps (F t) i) (∑ j, rmsnormVjp eps dy h j * w j) 0 := by

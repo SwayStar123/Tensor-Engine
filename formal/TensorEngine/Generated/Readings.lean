@@ -1105,12 +1105,15 @@ def upperClaims : List (String × Nat) := [
 /-- The claims an op decides the unattainment of (`Claim.unattained`) and the structural conditions its decision comes
     to, where the core makes it (none: it does not). -/
 def unattainedClaims : List (String × List String) := [
+  ("centred_sphere", []),
   ("coefficient_gradient", []),
   ("l2_norm_backward", ["two entries"]),
   ("layer_norm_backward", ["three centred entries"]),
   ("rms_norm_backward", ["two entries"]),
   ("route_flip", []),
-  ("sinkhorn_step_derivative", [])
+  ("sinkhorn_step_derivative", []),
+  ("sphere_backward", []),
+  ("sphere_change", [])
 ]
 
 /-- The premise under which a lower replay of a change may keep its attained terms only. -/
