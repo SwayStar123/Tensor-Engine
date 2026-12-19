@@ -16,7 +16,7 @@ from tensor_engine.defn.term import Const, Draw, walk
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Dim
 from tensor_engine.primitives import of
-from tests.defn_corpus import ADVERSARIAL, REFUSING, corpus, graph, head_selection, write_fold
+from tests.defn_corpus import ADVERSARIAL, REFUSING, corpus, graph, head_selection
 from tests.lipschitz_harness import build
 
 KINDS = ("act", "add", "attend", "bias", "concat", "contract", "delta_rule", "depth_push", "depth_read", "depth_stack",
@@ -80,22 +80,6 @@ def _constant_scales_hold(defn, ctx, g):
     for t in walk(defn.out):
         if isinstance(t, Const) and t.scale is not None:
             assert t.resolve(grown) / t.resolve(ctx) == pytest.approx(t.scale.factor(ratios), rel=1e-12), t
-
-
-def test_a_fold_of_a_write_runs_as_the_residual_kernel():
-    """A fold's step is the residual kernel's value on every (unnormalised) residual of the zoo's deep transformer."""
-    make, base, inputs = corpus(())["deep"]
-    model = build(graph(make), base=base)
-    model.tape = []
-    model(None, inputs=inputs(model))
-    residuals = [(op, layer, xs, out) for op, layer, xs, out in model.tape
-                 if op.kind == "residual" and not op.attrs.get("normalized")]
-    assert residuals
-    for op, layer, xs, out in residuals:
-        ctx = replace(model.ctx, buffer=lambda n, layer=layer: model.fixed_buffer(n, layer))
-        y = interpret(write_fold(op), op, xs, None, ctx)
-        torch.testing.assert_close(y, out, rtol=0, atol=1e-12 * max(out.abs().max().item(), 1.0),
-                                   msg=lambda m, op=op: f"{op.output.name}: {m}")
 
 
 def _executed_axes(t, rank: int) -> list[int]:

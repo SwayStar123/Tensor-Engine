@@ -51,7 +51,6 @@ class FeatureSoftmax(Primitive):
         "a softmax over the groups of a position axis mixes positions: the weights' law over each group and their "
         "covariance across positions are not derived")
     assumes = (SPREAD_MEMBERS,)
-    normalises = (OVER, (0,))
 
     def defn(self, op):
         x, = op.inputs
@@ -102,9 +101,6 @@ class FeatureSoftmax(Primitive):
     def own_gains(self, op):
         return own_first("it mixes positions, which hold other rows") if "groups" in op.attrs else None
 
-    def logits(self, op):
-        return op.inputs[0]
-
     @staticmethod
     def feature_softmax(graph: Graph, x: Tensor, over: Dim, name: str) -> Tensor:
         """Softmax of ``x`` along its last dim ``over``, executed along the last axis."""
@@ -147,9 +143,6 @@ class FeatureSoftmax(Primitive):
         if dim != op.attrs["over"]:
             return True
         return SCALE if op.output.dims == (dim,) else False
-
-    def order_preserving(self, op, dim):
-        return dim == op.attrs["over"]          # e^x_e over one normaliser per position
 
     rule_set = rulelang.RuleSet(
         "feature_softmax",

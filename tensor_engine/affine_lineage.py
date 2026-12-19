@@ -8,7 +8,8 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 from typing import TYPE_CHECKING
 
-from . import coordinates, provenance
+from . import coordinates, core, provenance
+from .errors import DerivationError
 from .checks import Fired
 from .exponents import ONE, mono_max, nonnegative_ray, ray_label, witness
 from .jets import Jet
@@ -27,6 +28,8 @@ class Term:
 
 def terms(t: Tensor, zero, *, stop: Tensor | None = None) -> dict[Term, Fraction]:
     """Scalar affine terms at init; coordinate maps stay attached to nonconstant terms."""
+    if not core.available():
+        raise DerivationError(f"{core.UNAVAILABLE.name}: cannot rule out a refuted affine premise at {t.name}")
     return _Lineage(zero, stop).read(t)
 
 
@@ -56,15 +59,15 @@ class _Lineage:
         if t is self.stop or op is None or self.fixed and op.param is not None:
             return leaf
         p = of(op)
-        if p.stream_role is not None:
+        if op.stream_role is not None:
             return leaf
         if p.adds_param(op) and op.param is not None and not op.value_mapped and provenance.zero_at_init(op.param):
             return self.read(op.inputs[0])
         if multiplier := p.scalar_multiplier(op):
-            coef, power = multiplier
+            slot, coef, power = multiplier
             if not coef:
                 return {}
-            return {replace(term, power=term.power + power): c * coef for term, c in self.read(op.inputs[0]).items()}
+            return {replace(term, power=term.power + power): c * coef for term, c in self.read(op.inputs[slot]).items()}
         if scalar_cone_op(op) and p.affine(op) and p.scalar_function(op) == () and not op.has_factor:
             affine = self.affine(op, p)
             return leaf if affine is None else affine

@@ -83,7 +83,8 @@ BOUNDED_MATRIX_ACTION = Claim(
   ∑ i, (∑ j, W i j * u j) ^ 2 ≤ (∑ i, ∑ j, W i j ^ 2) * ∑ j, u j ^ 2) ∧
 (∀ (m n : ℕ) (q : ℝ) (W : Fin m → Fin n → ℝ), (∀ i j, W i j ^ 2 ≤ q) → ∀ u : Fin n → ℝ,
   ∑ i, (∑ j, W i j * u j) ^ 2 ≤ (m * n * q) * ∑ j, u j ^ 2) ∧
-(∀ (m n : ℕ) (k s2 : ℝ) (W : Fin m → Fin n → ℝ), 0 < m → 0 < n →
+(∀ (m n : ℕ) (k s2 : ℝ) (W : Fin m → Fin n → ℝ)
+  (hr_at_least_one_term : 0 < m) (hr_at_least_one_term : 0 < n),
   (∀ u : Fin n → ℝ, ∑ i, (∑ j, W i j * u j) ^ 2 ≤ s2 * ∑ j, u j ^ 2) →
   ∀ u : Fin n → ℝ, Ops.meanSquare m (Ops.linear k W u) ≤ k ^ 2 * (s2 * ((n : ℝ) / m)) * Ops.meanSquare n u) ∧
 (∀ (m n T : ℕ) (W : Fin T → Fin m → Fin n → ℝ) (s2 : Fin T → ℝ),
@@ -113,7 +114,7 @@ MUON_OPERATOR_NORM = Claim(
                "real arithmetic: the float execution matches it to rounding only (tests/test_lean_differential_updates.py)."),
     terms=(),
     lean_identity="""
-∀ (m n steps : ℕ) (eps : ℝ), 0 ≤ eps → ∀ (g : Fin m → Fin n → ℝ) (u : Fin n → ℝ),
+∀ (m n steps : ℕ) (eps : ℝ) (hf_nonnegative_eps : 0 ≤ eps) (g : Fin m → Fin n → ℝ) (u : Fin n → ℝ),
   ∑ i, (∑ j, Ops.orthogonalise steps eps g i j * u j) ^ 2 ≤ (121 / 100) ^ 2 * ∑ j, u j ^ 2
 """,
     rests=(FLAT_SPECTRUM,),
@@ -147,11 +148,11 @@ POWER_DIRECTION_BOUND = Claim(
     terms=(),
     betas=(*ADAM_BOUND_BETAS, BetaPowerStep()),
     lean_identity=f"""
-(∀ (b1 b2 ε e : ℝ), 0 < e → e ≤ 1 / 2 → {ADAM_BETAS} → {BetaPowerStep().lean()} → 0 ≤ ε →
-  ∀ (g : ℕ → ℝ) (M : ℝ), (∀ k, |g k| ≤ M) → ∀ t : ℕ,
+(∀ (b1 b2 ε e : ℝ) (hf_power_direction : 0 < e), e ≤ 1 / 2 → {ADAM_BETAS} → {BetaPowerStep().lean()} →
+  ∀ (hf_nonnegative_eps : 0 ≤ ε) (g : ℕ → ℝ) (M : ℝ), (∀ k, |g k| ≤ M) → ∀ t : ℕ,
     |Rules.Actions.powerDir b1 b2 ε e g t| ≤ Rules.Actions.powerBound b1 b2 e * M ^ (1 - 2 * e)) ∧
-(∀ (b1 b2 ε e : ℝ), 1 / 2 ≤ e → {ADAM_BETAS} → {BetaPowerStep().lean()} → 0 ≤ ε →
-  ∀ (g : ℕ → ℝ) (μ : ℝ), 0 < μ → (∀ k, μ ≤ |g k|) → ∀ t : ℕ,
+(∀ (b1 b2 ε e : ℝ), 1 / 2 ≤ e → {ADAM_BETAS} → {BetaPowerStep().lean()} →
+  ∀ (hf_nonnegative_eps : 0 ≤ ε) (g : ℕ → ℝ) (μ : ℝ), 0 < μ → (∀ k, μ ≤ |g k|) → ∀ t : ℕ,
     |Rules.Actions.powerDir b1 b2 ε e g t| ≤ Rules.Actions.adamBound b1 b2 * μ ^ (1 - 2 * e)) ∧
 (∀ (b1 b2 e : ℝ), 0 < e → 0 < b2 → b2 < 1 → b2 ^ e < b1 → b1 < 1 → ∀ M : ℝ,
   ∃ t : ℕ, M < Rules.Actions.powerDir b1 b2 0 e (fun k => if k = 0 then 1 else 0) t) ∧
@@ -186,29 +187,35 @@ ADAM_CLOCK_BOUND = Claim(
 (∀ (b1 b2 ε : ℝ) (g : ℕ → ℝ) (t : ℕ), Rules.Actions.adamDir b1 b2 ε g t = Ops.adamUpdate b1 b2 ε (fun k => g (k - 1)) t) ∧
 (∀ (a b ε : ℝ) (g : ℕ → ℝ) (t : ℕ),
   Rules.Actions.adamDirS (fun _ => a) (fun _ => b) ε g t = Rules.Actions.adamDir a b ε g t) ∧
-(∀ (a b : ℕ → ℝ) (C ε : ℝ), 0 ≤ C → 0 ≤ ε → ∀ t : ℕ, 1 ≤ t → (∀ i < t, 0 ≤ a i) → (∀ i < t, a i < 1) →
+(∀ (a b : ℕ → ℝ) (C ε : ℝ), 0 ≤ C → ∀ (hf_nonnegative_eps : 0 ≤ ε) (t : ℕ) (hd_step_count : 1 ≤ t),
+  (∀ i < t, 0 ≤ a i) → (∀ i < t, a i < 1) →
   (∀ i < t, 0 < b i) → (∀ i < t, b i < 1) → (∀ i < t, (1 - a i) ^ 2 ≤ C * ((1 - b i) * (1 - a i ^ 2 / b i))) →
   ∀ g : ℕ → ℝ, |Rules.Actions.adamDirS a b ε g t| ≤ Real.sqrt C) ∧
-(∀ (a b ε lam : ℝ), 0 < b → b < 1 → 0 ≤ lam → ∀ t : ℕ, 1 ≤ t →
+(∀ (a b ε lam : ℝ), 0 < b → ∀ (hf_optimizer_betas : b < 1), 0 ≤ lam → ∀ (t : ℕ) (hd_step_count : 1 ≤ t),
   Rules.Actions.adamDir a b ε (fun k => lam * (Rules.Actions.adamW a t k / Rules.Actions.adamW b t k)) t
     = lam * Rules.Actions.adamCS a b t ^ 2 / (lam * Rules.Actions.adamCS a b t + ε)) ∧
-(∀ (a b ε : ℝ), 0 < b → b < 1 → 0 ≤ ε → ∀ t : ℕ, 1 ≤ t → ∀ δ : ℝ, 0 < δ →
+(∀ (a b ε : ℝ), 0 < b → ∀ (hf_optimizer_betas : b < 1) (hf_nonnegative_eps : 0 ≤ ε) (t : ℕ) (hd_step_count : 1 ≤ t)
+  (δ : ℝ) (hd_approximation_gap : 0 < δ),
   ∃ g : ℕ → ℝ, Rules.Actions.adamCS a b t - δ < |Rules.Actions.adamDir a b ε g t|) ∧
-(∀ (a b : ℝ), 0 ≤ a → a < 1 → 0 < b → b < 1 → ∀ t : ℕ, 1 ≤ t →
+(∀ (a b : ℝ) (hf_optimizer_betas : 0 ≤ a) (hf_optimizer_betas : a < 1), 0 < b →
+  ∀ (hf_optimizer_betas : b < 1) (t : ℕ) (hd_step_count : 1 ≤ t),
   Rules.Actions.adamCS a b t ^ 2 = (1 - a) ^ 2 * (1 - b ^ t) / ((1 - a ^ t) ^ 2 * (1 - b)) *
     ∑ j ∈ Finset.range t, (a ^ 2 / b) ^ j) ∧
-(∀ (a b ε : ℝ), 0 ≤ a → a ^ 2 < b → b < 1 → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ), 1 ≤ t →
+(∀ (a b ε : ℝ) (hf_optimizer_betas : 0 ≤ a), a ^ 2 < b →
+  ∀ (hf_optimizer_betas : b < 1) (hf_nonnegative_eps : 0 ≤ ε) (g : ℕ → ℝ) (t : ℕ) (hd_step_count : 1 ≤ t),
   |Rules.Actions.adamDir a b ε g t| ≤ Real.sqrt (Rules.Actions.adamK a b)) ∧
-(∀ (a b : ℝ), 0 ≤ a → a ^ 2 < b → b < 1 →
+(∀ (a b : ℝ) (hf_optimizer_betas : 0 ≤ a), a ^ 2 < b → ∀ (hf_optimizer_betas : b < 1),
   Filter.Tendsto (fun t => Rules.Actions.adamCS a b t ^ 2) Filter.atTop (nhds (Rules.Actions.adamK a b))) ∧
-(∀ (a b : ℝ), 0 ≤ a → a < 1 → 0 < b → b < 1 → b ≤ a ^ 2 → ∀ M : ℝ,
+(∀ (a b : ℝ) (hf_optimizer_betas : 0 ≤ a) (hf_optimizer_betas : a < 1), 0 < b → ∀ (hf_optimizer_betas : b < 1), b ≤ a ^ 2 → ∀ M : ℝ,
   ∃ t g, 1 ≤ t ∧ M < |Rules.Actions.adamDir a b 0 g t|) ∧
 (∀ (κ h : ℝ), h ≠ 0 → κ ≠ 0 → Rules.Actions.adamK (1 - h) (1 - κ * h) = Rules.Actions.clockK κ h) ∧
-(∀ (κm κp h0 ε : ℝ), 0 < κm → κm ≤ κp → h0 ≤ 1 → κp * h0 < 1 → h0 < 2 - κp → 0 ≤ ε →
-  ∀ (h κ : ℕ → ℝ) (t : ℕ), 1 ≤ t → (∀ i < t, 0 < h i ∧ h i ≤ h0) → (∀ i < t, κm ≤ κ i ∧ κ i ≤ κp) →
+(∀ (κm κp h0 ε : ℝ), 0 < κm → κm ≤ κp → h0 ≤ 1 → κp * h0 < 1 → h0 < 2 - κp → ∀ (hf_nonnegative_eps : 0 ≤ ε),
+  ∀ (h κ : ℕ → ℝ) (t : ℕ) (hd_step_count : 1 ≤ t),
+  (∀ i < t, 0 < h i ∧ h i ≤ h0) → (∀ i < t, κm ≤ κ i ∧ κ i ≤ κp) →
   ∀ g : ℕ → ℝ, |Rules.Actions.adamDirS (fun i => 1 - h i) (fun i => 1 - κ i * h i) ε g t|
     ≤ Real.sqrt (max (Rules.Actions.clockK κm h0) (Rules.Actions.clockK κp h0))) ∧
-(∀ (κ ε : ℝ), 0 < κ → κ ≤ 1 → 0 ≤ ε → ∀ (h : ℕ → ℝ) (t : ℕ), 1 ≤ t → (∀ i < t, 0 < h i) →
+(∀ (κ ε : ℝ), 0 < κ → κ ≤ 1 → ∀ (hf_nonnegative_eps : 0 ≤ ε) (h : ℕ → ℝ) (t : ℕ) (hd_step_count : 1 ≤ t),
+  (∀ i < t, 0 < h i) →
   (∀ i < t, h i ≤ 1) → (∀ i < t, κ * h i < 1) → ∀ g : ℕ → ℝ,
   |Rules.Actions.adamDirS (fun i => 1 - h i) (fun i => 1 - κ * h i) ε g t| ≤ (Real.sqrt κ)⁻¹) ∧
 (∃ κ h₀ : ℝ, 0 < κ ∧ κ < 2 ∧ 0 < h₀ ∧ h₀ ≤ 1 ∧ κ * h₀ < 1 ∧
@@ -263,23 +270,26 @@ STEP_BOUND = Claim(
 (∀ (t : ℕ) (a b : ℕ → ℝ), (∀ k < t, 0 < b k) →
   (∑ k ∈ Finset.range t, a k * (a k / b k)) ^ 2
     = (∑ k ∈ Finset.range t, a k ^ 2 / b k) * ∑ k ∈ Finset.range t, b k * (a k / b k) ^ 2) ∧
-(∀ (t : ℕ) (a b x : ℕ → ℝ) (ε : ℝ), (∀ k < t, 0 ≤ b k) → (∀ k < t, a k ≠ 0 → 0 < b k) → 0 ≤ ε →
+(∀ (t : ℕ) (a b x : ℕ → ℝ) (ε : ℝ), (∀ k < t, 0 ≤ b k) → (∀ k < t, a k ≠ 0 → 0 < b k) →
+  ∀ (hf_nonnegative_eps : 0 ≤ ε),
   |(∑ k ∈ Finset.range t, a k * x k) / (Real.sqrt (∑ k ∈ Finset.range t, b k * x k ^ 2) + ε)|
     ≤ Real.sqrt (∑ k ∈ Finset.range t, a k ^ 2 / b k)) ∧
-(∀ (t : ℕ) (a b x : ℕ → ℝ) (ε e : ℝ), (∀ k < t, 0 ≤ b k) → (∀ k < t, a k ≠ 0 → 0 < b k) → 0 ≤ ε → 0 < e →
+(∀ (t : ℕ) (a b x : ℕ → ℝ) (ε e : ℝ), (∀ k < t, 0 ≤ b k) → (∀ k < t, a k ≠ 0 → 0 < b k) →
+  ∀ (hf_nonnegative_eps : 0 ≤ ε), 0 < e →
   0 < ∑ k ∈ Finset.range t, b k * x k ^ 2 →
   |∑ k ∈ Finset.range t, a k * x k| / (∑ k ∈ Finset.range t, b k * x k ^ 2 + ε) ^ e
       ≤ Real.sqrt (∑ k ∈ Finset.range t, a k ^ 2 / b k) * (∑ k ∈ Finset.range t, b k * x k ^ 2) ^ (1 / 2 - e) ∧
   |∑ k ∈ Finset.range t, a k * x k| / ((∑ k ∈ Finset.range t, b k * x k ^ 2) ^ e + ε)
       ≤ Real.sqrt (∑ k ∈ Finset.range t, a k ^ 2 / b k) * (∑ k ∈ Finset.range t, b k * x k ^ 2) ^ (1 / 2 - e)) ∧
-(∀ (t : ℕ) (a b x : ℕ → ℝ) (p q : ℝ), p.HolderConjugate q → (∀ k < t, 0 ≤ b k) → (∀ k < t, a k ≠ 0 → 0 < b k) →
+(∀ (t : ℕ) (a b x : ℕ → ℝ) (p q : ℝ) (hd_holder_pair : p.HolderConjugate q),
+  (∀ k < t, 0 ≤ b k) → (∀ k < t, a k ≠ 0 → 0 < b k) →
   |∑ k ∈ Finset.range t, a k * x k|
     ≤ (∑ k ∈ Finset.range t, |a k| ^ q * b k ^ (1 - q)) ^ (1 / q) * (∑ k ∈ Finset.range t, b k * |x k| ^ p) ^ (1 / p)) ∧
 (∀ (a b : ℕ → ℝ) (a' b' : ℕ → ℕ → ℝ) (φ : ℕ → ℝ → ℝ) (T : Set ℕ) (m mb M Φ : ℝ), 0 < m → 0 < mb → 0 < M →
-  (∀ k, 0 ≤ b k) → 0 < b 0 → (∀ n, ∃ t ∈ T, n ≤ t) →
+  ∀ (hf_step_refusal : ∀ k, 0 ≤ b k), 0 < b 0 → (∀ n, ∃ t ∈ T, n ≤ t) →
   (∀ t ∈ T, ∀ k < t, m * a k ^ 2 ≤ a' t k * a k) → (∀ t ∈ T, ∀ k < t, mb * b k ≤ b' t k ∧ b' t k ≤ M * b k) →
   (∀ t ∈ T, ∀ v, mb / M ≤ v → v ≤ 1 → 0 < φ t v ∧ φ t v ≤ Φ) →
-  ((∀ B : ℝ, ∃ t, B < ∑ k ∈ Finset.range t, a k ^ 2 / b k) ∨ ∃ k, a k ≠ 0 ∧ b k = 0) →
+  ∀ (hf_step_refusal : (∀ B : ℝ, ∃ t, B < ∑ k ∈ Finset.range t, a k ^ 2 / b k) ∨ ∃ k, a k ≠ 0 ∧ b k = 0),
   ∀ B : ℝ, ∃ t ∈ T, ∃ x : ℕ → ℝ, mb / M ≤ ∑ k ∈ Finset.range t, b' t k * x k ^ 2 ∧
     ∑ k ∈ Finset.range t, b' t k * x k ^ 2 ≤ 1 ∧
     B < |∑ k ∈ Finset.range t, a' t k * x k| / φ t (∑ k ∈ Finset.range t, b' t k * x k ^ 2)) ∧
@@ -290,7 +300,8 @@ STEP_BOUND = Claim(
     ≤ Real.sqrt (∑ k ∈ Finset.range t, a₁ k ^ 2 / b k) + α * Real.sqrt (∑ k ∈ Finset.range t, a₂ k ^ 2 / b k)) ∧
 (∀ (b1 b2 ε : ℝ) (g : ℕ → ℝ) (t : ℕ),
   Rules.Actions.adamDir b1 b2 ε g t = Ops.adamUpdate b1 b2 ε (fun k => g (k - 1)) t) ∧
-(∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ), 1 ≤ t →
+(∀ (b1 b2 ε : ℝ) (hf_optimizer_betas : 0 ≤ b1) (hf_optimizer_betas : b1 < 1), 0 < b2 →
+  ∀ (hf_optimizer_betas : b2 < 1) (hf_nonnegative_eps : 0 ≤ ε) (g : ℕ → ℝ) (t : ℕ) (hd_step_count : 1 ≤ t),
   |Rules.Actions.adamDir b1 b2 ε g t| ≤ Rules.Actions.adamCS b1 b2 t)
 """,
 )
@@ -316,9 +327,11 @@ SIGN_ROW_ACTION = Claim(
     terms=(),
     lean_identity=PROBABILITY + """
   {n : ℕ} (X W : Fin n → Ω → ℝ) (b P : ℝ), 0 < P →
-  (∀ j, MemLp (X j) 2) → (∀ j, AEStronglyMeasurable (W j) volume) → (∀ j ω, |W j ω| ≤ b) →
+  ∀ (hr_memlp_two : ∀ j, MemLp (X j) 2 volume) (hr_measurable : ∀ j, AEStronglyMeasurable (W j) volume),
+  (∀ j ω, |W j ω| ≤ b) →
   iIndepFun (fun j ω => (X j ω, W j ω)) →
-  (∀ j, (∫ ω, W j ω * X j ω) ^ 2 ≤ b ^ 2 / P * ∫ ω, X j ω ^ 2) →
+  ∀ (hp_independence_across_positions_and_weak_correlation_in_a_trained_network :
+    ∀ j, (∫ ω, W j ω * X j ω) ^ 2 ≤ b ^ 2 / P * ∫ ω, X j ω ^ 2),
   ∫ ω, (∑ j, W j ω * X j ω) ^ 2 ≤ b ^ 2 * (1 + n / P) * ∑ j, ∫ ω, X j ω ^ 2
 """,
 )

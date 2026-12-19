@@ -7,9 +7,8 @@ from dataclasses import replace
 
 import numpy as np
 
-from .. import provenance, rulelang, rules
-from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS, Coherence,
-                           Stated)
+from .. import provenance, rulelang
+from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS, Stated)
 from ..claims import KEY_POSITION_NULL
 from ..defn import contractions, term
 from ..exponents import ONE, Mono
@@ -56,7 +55,6 @@ class Contract(Primitive):
     gradient_order = first_order
     sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS,)
-    output_factor = True
 
     def index_map(self, op):
         # A visible query under a key restriction witnesses some key, not which one.
@@ -133,9 +131,6 @@ class Contract(Primitive):
             return super().own_stated(op, assumptions)
         return super().own_stated(op, assumptions) + (CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS)
 
-    def certificates(self, op):
-        return {CONTRACT_FORWARD_PRODUCT_LAW: lambda facts, op: op.output.name in facts.product_laws}
-
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})  # bilinear, times a fixed factor
 
@@ -189,15 +184,6 @@ class Contract(Primitive):
         sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
                                                              reason, a is b, lineage=True, diluted=diluted))
         return provenance.own_mixed(provenance.par_mul(xs[0], xs[1]))
-
-    def change_coherence(self, op, trained, assumptions, zero):
-        if not provenance.grows(op.attrs["over"]):
-            return None
-        q, k = op.inputs
-        derived = Coherence.ALIGNED if (trained[q.name] or trained[k.name]) else Coherence.INDEPENDENT
-        reason = "dq ~ sum_k dS k, dk ~ sum_q dS q" if derived == Coherence.ALIGNED else "operands not trained"
-        return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
-                                          rules.activation_alignment(op, assumptions), reason)
 
     def lipschitz(self, op, xs, weight, ctx):
         # per score entry |c a_h . b_h| <= |c| ||a_h|| ||b_h|| (Cauchy-Schwarz over the n contracted features; a head's

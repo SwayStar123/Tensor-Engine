@@ -1,6 +1,8 @@
 /- Wire format of the scalar projection. Node numbers are postorder offsets. -/
 import TensorEngine.Core.Protocol
 import TensorEngine.Core.ScalarAffine
+import TensorEngine.Core.ScalarRows
+import TensorEngine.Core.ScalarDirection
 import TensorEngine.Core.ScalarKeys
 import TensorEngine.Core.ScalarSums
 
@@ -156,5 +158,33 @@ def uniform : Parser String := do
   match uniformValues fn values with
   | none => return "_"
   | some qs => return " ".intercalate (qs.map fun q => toString q.num ++ "/" ++ toString q.den)
+
+/-- The extra layout facts used by the guard on weighted windows. -/
+def window : Parser String := do
+  let p ← program
+  let masked ← boundedList flag
+  let pieces ← repeatP (Prod.mk <$> nat <*> (Prod.mk <$> nat <*> nat)) (← nat)
+  let pads ← boundedList flag
+  if pads.length != p.nodes.length || masked.length != p.arity || !(← get).isEmpty then throw "invalid window evidence"
+  return (windowGuard ⟨masked.toArray, pieces, pads.toArray⟩ p).elim "_" bit
+
+def rowDirection : Parser String := do
+  let p ← program
+  let axes ← ids
+  let factors ← boundedList flag
+  let base ← rat
+  if factors.length != p.nodes.length || !(← get).isEmpty then throw "invalid factor evidence"
+  return bit (direction p ⟨axes, factors.toArray, base⟩)
+
+def row : Parser String := do
+  let p ← program
+  let fixed ← repeatP (Prod.mk <$> nat <*> nat) (← nat)
+  let starts ← repeatP (Scalar.Insert.mk <$> nat <*> nat <*> nat <*> nat <*> nat) (← nat)
+  let states ← ids
+  if !(← get).isEmpty then throw "trailing input"
+  let some r := rowReply p ⟨fixed,starts,states⟩ | return "_"
+  let bits := fun (xs : Array Bool) => String.join (xs.toList.map bit)
+  return " ".intercalate [toString r.site.weight, toString r.site.scores, toString r.site.axis,
+    bits r.used, bits r.flat, r.direct.elim "_" toString, bit r.ordered]
 
 end TensorEngine.Core.ScalarApi

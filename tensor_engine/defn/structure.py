@@ -24,43 +24,18 @@ def _is(t, *fns):
     return isinstance(t, Co) and t.fn in fns
 
 
+def added(out):
+    """The fixed leaf added to an input, if any."""
+    if _is(out, "add") and len(out.args) == 2 and any(isinstance(a, Input) for a in out.args):
+        return next((a for a in out.args if isinstance(a, (Const, Buf))), None)
+    return None
+
+
 def activation(out):
     if isinstance(out, Co) and len(out.args) == 1 and isinstance(out.args[0], Input):
         if out.fn.partition("@")[0] in ACTIVATIONS:
             return ACTIVATIONS[out.fn]
     return None
-
-
-@fact
-def scalar(out):
-    if act := activation(out):
-        return act.breakpoints
-    for t in walk(out):
-        if t.labels != out.labels or not (isinstance(t, (Input, Stop)) or _is(t, "mul", "add", "sub", "neg", "sq")):
-            return None
-    return ()
-
-
-def jet(out, xs):
-    if act := activation(out):
-        return xs[out.args[0].index].composed(act.taylor)
-    if scalar(out) is None:
-        return None
-    values = {}
-    for t in walk(out):
-        if isinstance(t, Input):
-            values[t] = xs[t.index]
-        elif isinstance(t, Stop):
-            values[t] = values[t.arg].detached()
-        else:
-            x, *rest = (values[a] for a in t.args)
-            if t.fn in ("mul", "sq"):
-                values[t] = x * (rest[0] if rest else x)
-            elif t.fn == "neg":
-                values[t] = x.scaled(-1)
-            else:
-                values[t] = x + (rest[0] if t.fn == "add" else rest[0].scaled(-1))
-    return values[out]
 
 
 @dataclass(frozen=True)

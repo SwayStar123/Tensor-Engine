@@ -10,7 +10,7 @@ import numpy as np
 from ..defn import movement, term
 from ..defn.memo import term_for
 from .. import lineage, provenance, rulelang
-from ..assumptions import (CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE, REPRESENTATIVE_SELECTION, GradientScale,
+from ..assumptions import (INPUT_PROPORTIONAL_UPDATE, REPRESENTATIVE_SELECTION, GradientScale,
                            Stated)
 from ..capture import join_scaled, leading_indices
 from ..errors import DerivationError, LimitRefusal
@@ -120,24 +120,6 @@ def _broadcast(inputs, lead, args):
     return args
 
 
-def contracts_joined_axis(op: Op, readers: list[Op]) -> bool:
-    """Whether every reader of the feature concat ``op`` contracts its joined axis against a weight (its axis links,
-    `Primitive.axis_links`, tie that axis to a parameter's and to no output axis), whose random and grown parts mix the
-    rows: a reader passing it through leaves each part's slice to the downstream rows' gradients."""
-    from . import of
-    (joined,) = attr_axes(of(op), op, None, "axis")
-    for r in readers:
-        try:
-            groups = of(r).axis_links(r)
-        except DerivationError:
-            return False
-        linked = [slot for i, t in enumerate(r.inputs) if t is op.output
-                  for group in groups if ("in", i, joined) in group for slot in group]
-        if not any(slot[0] == "param" for slot in linked) or any(slot[0] == "out" for slot in linked):
-            return False
-    return True
-
-
 class Concat(Gather, Primitive):
     kind = "concat"
     sums_operands = False
@@ -154,14 +136,6 @@ class Concat(Gather, Primitive):
                          MaxOf(Cat(SLICE, Sub(Sum(SLICE, Item("input")), MaxOf(FORWARD)))), SLICE)))
     claims = rule_set.claims()
     assumes = (INPUT_PROPORTIONAL_UPDATE,)
-
-    def upstream_stated(self, op, d, optimizer):
-        """`CONTRACTED_CONCAT_AXIS` where a reader does not contract the joined axis (`contracts_joined_axis`); a concat
-        only on the loss has unit, alike slices (`UNIT_LOSS_GRADIENT`)."""
-        if INPUT_PROPORTIONAL_UPDATE not in self.stated(op):        # a positions concat has no joined feature axis
-            return ()
-        readers = [r for r in d.graph.ops if op.output in r.inputs]
-        return () if contracts_joined_axis(op, readers) else (CONTRACTED_CONCAT_AXIS,)
 
     builders = ("concat",)
 

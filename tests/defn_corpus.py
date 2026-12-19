@@ -475,15 +475,6 @@ VARIANTS = {**{f"delta_rule_{decay}_{beta}_{erase}": (lambda decay=decay, beta=b
 """name -> (graph, base sizes (None: the graph's own), its inputs for the model)."""
 
 
-def write_fold(op):
-    """The residual write of ``op`` as a fold over its blocks: the stream plus the engine's factor times the branch."""
-    from tensor_engine.defn import term
-    labels = (term.B, term.P, *term.features(op.output.dims))
-    stream, branch = term.Input(labels, 0), term.Input(labels, 1)
-    step = term.co("add", stream, term.co("mul", branch, term.Fac()))
-    return term.Defn(term.Fold(labels, step, stream, op.attrs["depth"]))
-
-
 def graph(make):
     graph = make()
     return graph[0] if isinstance(graph, tuple) else graph

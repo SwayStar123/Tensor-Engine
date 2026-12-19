@@ -294,14 +294,13 @@ def _ablations(derivation: Derivation):
     graph = derivation.graph
     parameters = tuple(dict.fromkeys(op.param.name for op in graph.ops if op.param is not None))
     parameter_uses = tuple(op.output.name for op in graph.ops if op.param is not None)
-    from .primitives import of
     with scoped(zero_set(derivation)):       # the graph read at the derivation's zero set
         overlaps, coherent = across_overlaps(graph), coherent_at_init(graph, every=True)
     structural_items = {
         "across_overlaps": overlaps,
-        "depth_tied": tuple(op.output.name for op in graph.ops if of(op).stream_role == "update"),
+        "depth_tied": tuple(op.output.name for op in graph.ops if op.stream_role == "update"),
         "copy_common": tuple(op.output.name for op in graph.ops),
-        "grown_starts": tuple(op.output.name for op in graph.ops if of(op).stream_role == "start"),
+        "grown_starts": tuple(op.output.name for op in graph.ops if op.stream_role == "start"),
     }
     # a member's label key: across_overlaps holds (op, Mono) pairs, the rest names
     member_key = {"across_overlaps": lambda pair: pair[0]}

@@ -520,6 +520,7 @@
     "common part of copy sum at scaled_dot_product_attention_3_value_shared",
     "common part of copy sum at scaled_dot_product_attention_key_shared",
     "common part of copy sum at scaled_dot_product_attention_value_shared",
+    "conditional projection moments",
     "conditionally Gaussian update coherence",
     "consumer-sum noncancellation",
     "contraction forward moments",

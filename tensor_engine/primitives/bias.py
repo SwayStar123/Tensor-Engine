@@ -6,10 +6,9 @@ from fractions import Fraction
 
 import numpy as np
 
-from .. import lineage, provenance
+from .. import provenance
 from ..along import Along, checked_entries, fixed_dims, structured, summand_cosines
 from ..capture import shifted
-from ..errors import DerivationError
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..defn import rules as exponents
@@ -81,40 +80,13 @@ class AddedParameter(Primitive):
             return provenance.par_merge(xs[0], provenance.source(op.param.name))
         if _shifts(op, sweep):
             return provenance.par_generic(xs[0])
-        # a draw broadcast along an output axis no stored axis is added along (`_stored_axes`) adds one entry at several
+        # a draw broadcast along an output axis no stored axis is added along (`stored_axes`) adds one entry at several
         # coordinates: no one coordinate's own values flip it
         if not _draw(op, sweep):
             return xs[0]
-        broadcast = set(range(len(op.output.dims))) - set(self._stored_axes(op)[1])
+        from ..defn.stochastic import stored_axes
+        broadcast = set(range(len(op.output.dims))) - set().union(*stored_axes(op)[1])
         return provenance.own_mixed(xs[0]) if broadcast else xs[0]
-
-    def lineage(self, op, ins, sweep):
-        # a draw is read as its own entries (a later copy or reread of them correlates them): each stored axis on the
-        # output axis it is added along (`axis_links`), copies along the others, leading ones none indexes gathered (a
-        # table read at fixed rows), a sliced one in its block of the stored parameter
-        read = super().lineage(op, ins, sweep)
-        if not _draw(op, sweep):
-            return read
-        stored, to = self._stored_axes(op)
-        gathered = next((k for k, t in enumerate(to) if t is not None), len(to))
-        along = tuple(to[gathered:])
-        if None in along:
-            raise DerivationError(f"bias {op.output.name!r}: stored axes {stored} added along output axes {to}: the "
-                             "unlinked ones must lead (gathered rows)")
-        bias = lineage.source(op.param.name, op.output.dims, along=along,
-                              block=op.attrs.get("param_slice") or lineage.WHOLE, gathered=stored[:gathered])
-        return lineage.merged([read, bias])
-
-    def _stored_axes(self, op) -> tuple[tuple, list]:
-        """The stored dims read (a sliced bias: its slice's) and the output axis each is added along (None: none)."""
-        stored = op.attrs["bias_dims"] if op.attrs.get("param_slice") is not None else op.param.out_dims
-        to = [None] * len(stored)
-        for group in self.axis_links(op):
-            outs = [s[1] for s in group if s[0] == "out"] or [s[2] for s in group if s[0] == "in"]  # x's axes are y's
-            for slot in group:
-                if slot[0] in ("param", "attr") and len(outs) == 1:
-                    to[slot[2]] = outs[0]                   # a bias_dims or out_dims slot
-        return tuple(stored), to
 
     limit_masked = True
 

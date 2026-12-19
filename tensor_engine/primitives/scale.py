@@ -1,17 +1,14 @@
 """scale: x times a constant ``factor`` (fixed, or None: a free multiplier the engine derives)."""
 from __future__ import annotations
 
-import math
-from fractions import Fraction
-
 from ..errors import LimitRefusal
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..defn import rules as exponents
 from ..index_maps import position_map
 from ..defn import bounds, pointwise, term
-from .base import (KEYS, NONNEGATIVE, POSITION, POSITIVE, BaseValue,
-                   Dependence, InitRows, Primitive, RowMultiple, Sums,
+from .base import (KEYS, NONNEGATIVE, POSITION, POSITIVE,
+                   Dependence, Primitive, Sums,
                    loaded_table_tail, passes, rescaled)
 from .offset import _constant, fixed_table
 
@@ -22,14 +19,13 @@ def _expression(x, table=None, divide=False):
     return term.co("mul", x, term.Fac())
 
 
-class Scale(BaseValue, InitRows, RowMultiple, Primitive):
+class Scale(Primitive):
     kind = "scale"
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(exponents.fixed, 1))
     claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
     equivariant = True
-    output_factor = True
 
     builders = ("scale",)
 
@@ -47,7 +43,7 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
             def unit(ctx):
                 import torch
                 return torch.ones((), dtype=ctx.dtype)
-            table = term.Buf(x.labels, unit, POSITIVE)
+            table = term.Buf(x.labels, term.FixedRead(unit), POSITIVE)
         out = _expression(x, table, op.attrs.get("table_divide"))
 
         def execute(xs, w, ctx):
@@ -76,16 +72,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
 
     entry_tail = loaded_table_tail
 
-    def row_multiple(self, op, over):
-        # one nonzero multiplier for every entry (no table)
-        return set(op.attrs) <= {"factor", "free_axes", "base_factor"} and bounds.known_scale(op)
-
-    def init_rows(self, op, over, rows):
-        return rows.of(op.inputs[0], over) if self.row_multiple(op, over) else None
-
-    def base_value(self, op, bases, graph):
-        return bases[0] if self.row_multiple(op, ()) else None      # its input's, times its `base_factor`
-
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # times (or over) fixed values
 
@@ -103,21 +89,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]
-
-    def scalar_function(self, op):
-        return None if "buffer" in op.attrs or "table_value" in op.attrs else ()
-
-    def scalar_multiplier(self, op):
-        coef = op.attrs.get("base_factor", 1.0)
-        if self.scalar_function(op) != () or not math.isfinite(coef):
-            return None
-        if not coef:
-            return Fraction(0), Mono()     # zero at every shape, regardless of the free multiplier's power
-        return None if op.factor is None else (Fraction(coef), op.factor)
-
-    def jet(self, op, xs):
-        # a fixed factor of no growth times its executed base value, exactly; a derived or growing one has none
-        return xs[0].scaled(op.attrs.get("base_factor", 1.0)) if op.attrs.get("factor") == Mono() else None
 
     limit_masked = True
 

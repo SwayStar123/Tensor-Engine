@@ -16,22 +16,19 @@ from ..graph import DENSE, Graph, Tensor
 from ..defn import pointwise, term
 from ..defn.surface import Surface
 from ..defn import rules as exponents
-from .base import BaseValue, Dependence, Primitive, Sums
+from .base import Dependence, Primitive, Sums
 
 
 def _expression(x):
     return term.Stop(x)
 
 
-class StopGradient(BaseValue, Primitive):
+class StopGradient(Primitive):
     kind = "stop_gradient"
     rule_set, assumes, _ = exponents.declare(kind, exponents.stopped(),
                                             forward_homogeneity="forwardPrim_stopGradient_homogeneous")
     sums_operands = False
     unit_constant = False
-
-    def base_value(self, op, bases, graph):
-        return bases[0]                     # the identity forward
 
     builders = ("stop_gradient",)
     surface = Surface("tensor_engine.primitives.stop_gradient.stop_gradient", tensors=("x",))
@@ -67,12 +64,6 @@ class StopGradient(BaseValue, Primitive):
         return xs[0]
 
     # ----- execution -------------------------------------------------------------------------------------------------
-    def scalar_function(self, op):
-        return ()
-
-    def jet(self, op, xs):
-        return xs[0].detached()
-
     limit_masked = True
 
     def limit(self, op, model, xs, layer, name):

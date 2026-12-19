@@ -19,12 +19,12 @@ CAPTURE_FRAME = Claim(
     terms=(),
     constants=(("lower", F(17, 25)), ("upper", F(121, 100))),
     lean_identity="""
-∀ (m n N k : ℕ) (eps γ : ℝ) (g : Fin m → Fin n → ℝ) (x : Fin N → Fin n → ℝ), 0 ≤ eps →
+∀ (m n N k : ℕ) (eps γ : ℝ) (g : Fin m → Fin n → ℝ) (x : Fin N → Fin n → ℝ) (hf_nonnegative_eps : 0 ≤ eps),
   (∀ u : Fin n → ℝ,
     {k_lower} ^ 2 * (∑ i, (∑ l, g i l * u l) ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps) ^ 2
         ≤ ∑ i, (∑ l, Ops.orthogonalise k eps g i l * u l) ^ 2 ∧
       ∑ i, (∑ l, Ops.orthogonalise k eps g i l * u l) ^ 2 ≤ {k_upper} ^ 2 * ∑ l, u l ^ 2) ∧
-  ((∀ i, γ * ∑ l, g i l ^ 2 ≤ ∑ j, (∑ l, g i l * x j l) ^ 2) →
+  (∀ (hp_own_frame_gap : ∀ i, γ * ∑ l, g i l ^ 2 ≤ ∑ j, (∑ l, g i l * x j l) ^ 2),
     {k_lower} ^ 2 * γ * (∑ i, ∑ l, g i l ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps) ^ 2
       ≤ ∑ j, ∑ i, (∑ l, Ops.orthogonalise k eps g i l * x j l) ^ 2)
 """,
@@ -53,7 +53,7 @@ ATTAINED_DAMPING_FLOOR = Claim(
     terms=(),
     entails=(("attained step magnitude", "damped normalisation floor"),),
     lean_identity=f"""
-(∀ (m n k : ℕ) (eps c : ℝ) (g : Fin m → Fin n → ℝ), 0 ≤ eps → 0 < c → 0 < {_F} →
+(∀ (m n k : ℕ) (eps c : ℝ) (g : Fin m → Fin n → ℝ) (hf_nonnegative_eps : 0 ≤ eps), 0 < c → 0 < {_F} →
   (c * eps ≤ {_F} ↔ c / (1 + c) ≤ {_F} / ({_F} + eps)) ∧
   (c * eps ≤ {_F} → ∀ u : Fin n → ℝ,
     (17 / 25) ^ 2 * (c / (1 + c)) ^ 2 * (∑ i, (∑ l, g i l * u l) ^ 2) / (∑ i, ∑ l, g i l ^ 2)
@@ -73,7 +73,7 @@ CAPTURE_DESCENT = Claim(
     terms=(),
     constants=(("lower", F(17, 25)),),
     lean_identity="""
-∀ (m n k : ℕ) (eps : ℝ) (g : Fin m → Fin n → ℝ), 0 ≤ eps →
+∀ (m n k : ℕ) (eps : ℝ) (g : Fin m → Fin n → ℝ) (hf_nonnegative_eps : 0 ≤ eps),
   {k_lower} * (∑ i, ∑ l, g i l ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps)
     ≤ ∑ i, ∑ l, g i l * Ops.orthogonalise k eps g i l
 """,
@@ -87,7 +87,8 @@ LINEAR_MEAN_DECOMPOSITION = Claim(
                "position-mean term and centred remainder."),
     terms=(),
     lean_identity="""
-∀ (m n N : ℕ), 0 < N → ∀ (k : ℝ) (y : Fin N → Fin m → ℝ) (x : Fin N → Fin n → ℝ) (i : Fin m) (l : Fin n),
+∀ (m n N : ℕ) (hr_at_least_one_term : 0 < N),
+  ∀ (k : ℝ) (y : Fin N → Fin m → ℝ) (x : Fin N → Fin n → ℝ) (i : Fin m) (l : Fin n),
   Ops.linearWeightVjp k y x i l =
     (N : ℝ) * k * ((N : ℝ)⁻¹ * ∑ j, y j i) * ((N : ℝ)⁻¹ * ∑ j, x j l) +
       k * ∑ j, y j i * (x j l - (N : ℝ)⁻¹ * ∑ j', x j' l)
@@ -146,7 +147,7 @@ _CONTRACT_SHIFT = """∀ (Tq Tk d : ℕ) (k : ℝ) (a : Fin Tq → Fin d → ℝ
 # softmax weights p (rows summing to one) and inputs x whose every position has the same component c along v
 _KEY_SOFTMAX_GRADIENT = """∀ (T dk n : ℕ) (p g : Fin T → Fin T → ℝ) (q : Fin T → Fin dk → ℝ) (x : Fin T → Fin n → ℝ)
     (v : Fin n → ℝ) (c : ℝ),
-  (∀ i, ∑ j, p i j = 1) → (∀ j, ∑ l, x j l * v l = c) →"""
+  ∀ (hd_weights_sum_to_one : ∀ i, ∑ j, p i j = 1) (hd_position_constant : ∀ j, ∑ l, x j l * v l = c),"""
 # the key projection's gradient, the softmax VJP written inline (not Ops's backward maps), annihilates v
 _POSITION_NULL = "∀ a, ∑ l, (∑ j, (∑ i, p i j * (g i j - ∑ j', p i j' * g i j') * q i a) * x j l) * v l = 0"
 
@@ -183,7 +184,9 @@ CONE_BOUND = Claim(
     statement="The weighted Kantorovich inequality gives the stated cone-coherence bound.",
     terms=(),
     lean_identity="""
-∀ (r : ℕ) (w lam : Fin r → ℝ) (a b : ℝ), 0 < a → a ≤ b → (∀ i, 0 ≤ w i) → (∀ i, a ≤ lam i ∧ lam i ≤ b) →
+∀ (r : ℕ) (w lam : Fin r → ℝ) (a b : ℝ)
+    (hp_depth_cone_geometry : 0 < a) (hp_depth_cone_geometry : a ≤ b),
+  (∀ i, 0 ≤ w i) → ∀ (hp_depth_cone_geometry : ∀ i, a ≤ lam i ∧ lam i ≤ b),
   4 * a * b * (∑ i, w i) * (∑ i, w i * lam i ^ 2) ≤ (a + b) ^ 2 * (∑ i, w i * lam i) ^ 2
 """,
     rests=(DEPTH_CONE_GEOMETRY,),
@@ -196,7 +199,7 @@ TIED_COHERENCE = Claim(
                "descends on the sum of use-site gradients -G and 2G but ascends at the first use."),
     terms=(),
     lean_identity="""
-∀ (m n : ℕ) (eps : ℝ) (G : Fin m → Fin n → ℝ), 0 ≤ eps → G ≠ 0 →
+∀ (m n : ℕ) (eps : ℝ) (G : Fin m → Fin n → ℝ) (hf_nonnegative_eps : 0 ≤ eps), G ≠ 0 →
   let u := Ops.orthogonalise 5 eps G
   0 < ∑ i, ∑ j, G i j * u i j ∧
   ∑ i, ∑ j, (-G i j) * u i j < 0 ∧

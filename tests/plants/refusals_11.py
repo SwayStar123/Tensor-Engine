@@ -635,7 +635,8 @@ def _leaf():
 def _smallest_ratio(plain: bool, x0):
     """The eps margin of the stack's renormalised residual, or of a ``plain`` one (which states none), at ``x0``."""
     op = next(op for op in prenorm_mlp_stack().ops if op.kind == "residual") if plain else stack_ops()[0]
-    return V._smallest_ratio(op, [([x0, torch.randn(2, 4)], torch.tensor(0.1), SimpleNamespace(factor=lambda op: 0.5))])
+    params = torch.full((4,), 0.1)
+    return V._smallest_ratio(op, [([x0, torch.randn(2, 4)], params, SimpleNamespace(factor=lambda op: 0.5))])
 
 
 VALIDATE = {

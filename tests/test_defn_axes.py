@@ -36,7 +36,8 @@ def test_one_position_row_cannot_certify_another(other):
     actual = _compare(op, [data])
     step = _step(op, [data], data.shape)
     assert torch.isnan(actual[:, 0]).all()
-    assert of(op).constants(op, step).value.isnan().all()
+    # With every input recorded the constants interpreter knows each nonsingular row, not just its zero pattern.
+    torch.testing.assert_close(of(op).constants(op, step).value, actual, rtol=0, atol=0, equal_nan=True)
 
 
 @pytest.mark.parametrize("axis", [None, 2, 3])

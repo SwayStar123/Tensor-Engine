@@ -1141,7 +1141,7 @@ NOT_CHECKS = {
     "tensor_engine.solve:_near_identity_checks": "the near-identity requirement labels of an op's change rule, a "
                                                  "lookup; `_bounds_grown_response` decides",
     "tensor_engine.primitives:_declared_homogeneity": "the theorem a primitive's rule set attaches to its forward",
-    "tensor_engine.primitives.base:Primitive.added_table": "the default: no fixed table added",
+    "tensor_engine.primitives.base:Primitive.added_table": "the external name on the added fixed leaf",
     "tensor_engine.primitives.base:Primitive.centred_mean": "a claim name read off the Defn (`bounds.centred_mean`)",
     "tensor_engine.primitives.base:Primitive.entry_floor": "the default: no entry floor derived",
     "tensor_engine.primitives.base:Primitive.entry_ceiling": "the default: no entry ceiling derived",
@@ -1154,5 +1154,4 @@ NOT_CHECKS = {
     "tensor_engine.primitives.base:entry_floor": "a tensor's entry floor label (positive, nonnegative or none)",
     "tensor_engine.primitives.base:entry_ceiling": "a tensor's entry ceiling label (nonpositive or none)",
     "tensor_engine.primitives.base:unknown_value": "what leaves a parameter's value unknown at init, as a label",
-    "tensor_engine.primitives.norm:_feature_group": "a norm statistic's feature group label (fixed or growing)",
 }

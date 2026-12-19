@@ -1,11 +1,14 @@
 """Structural refutations: the same primitives on fault and clean graphs."""
-from tensor_engine import ADAM, Graph, derive_for
-from tensor_engine.affine_lineage import Term, identically_zero, smaller_ray
+from unittest.mock import patch
+
+from tensor_engine import ADAM, Graph, core, derive_for
+from tensor_engine.affine_lineage import Term, identically_zero, smaller_ray, terms
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono, ONE, mono_max, nonnegative_ray
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.primitives.norm import _centred_share_failure
-from tensor_engine.primitives.residual import _write_correlation_failure
-from tests.plants import Plant
+from tensor_engine.defn import normalise, fold
+from tensor_engine.primitives import of
+from tests.plants import Plant, guards
 
 
 def model(*, written=False, fault=True, shrink=Mono.of(width=-1), eps=0.0, residue=True, wrapper=None):
@@ -48,7 +51,9 @@ def model(*, written=False, fault=True, shrink=Mono.of(width=-1), eps=0.0, resid
 def _plant(written, reading, **clean):
     def run(**kwargs):
         d = derive_for(model(written=written, **kwargs), ADAM)
-        return reading(d.graph.tensors["y"].producer, d)
+        op = d.graph.tensors["y"].producer
+        out = of(op).defn(op).out
+        return reading(fold.projected_write(op, out), d) if written else reading(op, d, normalise.parts(out))
     return Plant(run, lambda: run(**clean), fired=bool, silent=lambda reason: not reason)
 
 
@@ -76,7 +81,14 @@ def _identically_zero(**kwargs):
     return identically_zero(cancelled(**kwargs).tensors["diff"])
 
 
+def _echo(available):
+    graph = model(written=True, residue=False)
+    with patch.object(core, "_LIB", core._LIB if available else None):
+        return terms(graph.tensors["echo"], lambda t: False)
+
+
 PLANTS = {
+    "tensor_engine.affine_lineage:terms": guards(_echo, (True,), [(False,)], DerivationError),
     "tensor_engine.affine_lineage:identically_zero": (Plant(_identically_zero, lambda: _identically_zero(factor=-0.5)),
                                                       Plant(_identically_zero,
                                                             lambda: _identically_zero(power=Mono.of(width=-1)))),
@@ -84,7 +96,7 @@ PLANTS = {
     "tensor_engine.exponents:nonnegative_ray": Plant(
         lambda: _equality_ray(ONE), lambda: _equality_ray(Mono.of(width=1, heads=1)),
         fired=bool, silent=lambda ray: ray is None),
-    "tensor_engine.primitives.norm:_centred_share_failure": (_plant(False, _centred_share_failure, fault=False),
-                                                       _plant(False, _centred_share_failure, shrink=ONE)),
-    "tensor_engine.primitives.residual:_write_correlation_failure": _plant(True, _write_correlation_failure, fault=False),
+    "tensor_engine.defn.normalise:centred_share_failure": (_plant(False, normalise.centred_share_failure, fault=False),
+                                                       _plant(False, normalise.centred_share_failure, shrink=ONE)),
+    "tensor_engine.defn.fold:write_correlation_failure": _plant(True, fold.write_correlation_failure, fault=False),
 }

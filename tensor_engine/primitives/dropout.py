@@ -26,22 +26,22 @@ from ..errors import FirstStepRefused, LimitRefusal
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..defn import rules as exponents
-from ..defn.mask import Inverted, NOISE_CHANNEL, masked, probability
+from ..defn.mask import Inverted, masked, probability
 from ..defn import pointwise, term
-from .base import (Dependence, Primitive, Sums, rescaled,
-                   weights_logits)
+from .base import Dependence, Primitive, Sums, rescaled
 
 Per = Literal["coordinate", "example"]
 PER = get_args(Per)
 
 
-def _expression(x, law, per_example):
-    draw = term.Draw(x.labels[:1] if per_example else x.labels, law)
+def _expression(x, law):
+    draw = term.Draw(law.axes(x.labels), law)
     return term.co("mul", x, draw)
 
 
 class Dropout(Primitive):
     kind = "dropout"
+    draw_law = Inverted
     sums_operands = False
     unit_constant = False
 
@@ -52,12 +52,10 @@ class Dropout(Primitive):
 
     def defn(self, op):
         x, = pointwise.inputs(op)
-        per_example = op.attrs["per"] == "example"
-
         fixed = op.factor == ONE and "base_factor" not in op.attrs
-        law = Inverted(probability(op.attrs["p"], 1.) if fixed else op.attrs["p"],
-                       bool(op.attrs.get("attention_layout")), None if fixed else op)
-        out = _expression(x, law, per_example)
+        law = self.draw_law(probability(op.attrs["p"], 1.) if fixed else op.attrs["p"],
+                            bool(op.attrs.get("attention_layout")), None if fixed else op, op.attrs["per"])
+        out = _expression(x, law)
 
         def execute(xs, w, ctx):
             from .. import torch_ops
@@ -90,9 +88,6 @@ class Dropout(Primitive):
     def capture_law(self, op, laws, scales):
         return averaged(laws[0])             # fresh masks: a dictionary's mean stays, its finite support does not
 
-    def noise_channel(self, op):
-        return NOISE_CHANNEL[op.attrs["per"]]
-
     def rescaling(self, op):
         return rescaled(op, {0: 1})  # m x / q
 
@@ -101,9 +96,6 @@ class Dropout(Primitive):
 
     def dependence(self, op):
         return Dependence()     # a mask drawn independently of every source
-
-    def logits(self, op):
-        return weights_logits(op.inputs[0])    # the mask's departure is independent of every source
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # odd in x; the mask is independent of every source
@@ -202,22 +194,7 @@ class Dropout(Primitive):
             if set(arg(2, "mode")) != {"row"}:
                 raise FrontendError(f"{node.name}: stochastic depth with one mask for the whole batch (mode 'batch') is "
                                     "not per-example dropout; only mode 'row' is supported")
-        return self.dropped(builder, node, args[0], rates, training, per)
-
-    @staticmethod
-    def dropped(builder, node, x, rates, training, per: str, name: str | None = None):
-        """``x`` through the dropout the call (or module) is in each build: ``rates`` and ``training`` per build, base
-        first (the op is named ``name``, default the node's). Identity when no build drops."""
-        from ..errors import FrontendError
-        if len(set(training)) != 1:
-            raise FrontendError(f"{node.name}: the training flag differs between builds")
-        if not training[0] or all(p == 0 for p in rates):
-            return x
-        if any(not 0 < p < 1 for p in rates):
-            raise FrontendError(f"{node.name}: dropout rates {rates} must all be in (0, 1) (or all 0)")
-        ratio = builder.factor(*(math.sqrt(p / (1 - p)) for p in rates))
-        return replace(x, tensor=builder.g.dropout(x.tensor, float(rates[0]), name=name or node.name, ratio=ratio,
-                                                   per=per))       # an entrywise mask keeps the layout
+        return builder.bind_dropout(node, args[0], rates, training, per)
 
     # ----- validation ------------------------------------------------------------------------------------------------
     def conformance_case(self):
