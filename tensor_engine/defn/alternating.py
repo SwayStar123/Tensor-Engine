@@ -7,7 +7,7 @@ import math
 from dataclasses import dataclass
 
 from .. import core, rules
-from ..assumptions import Stated
+from ..assumptions import BOUNDED_LOGITS, Stated
 from ..claims import SINKHORN_EXECUTED
 from ..errors import DerivationError
 from ..exponents import ONE, mono_max
@@ -240,12 +240,12 @@ def mixing_bound(projection, source, composition_depth):
             f"(iters={iters}, eps={eps:g}; {reading}; SINKHORN_EXECUTED)")
     retention = None if rows.base_size is None else functools.partial(mean_retention, rows.base_size, eps, iters)
     if scale is None:
-        return MixingBound((Stated("finite Sinkhorn mixing", text + "; eps = 0 makes the column sums exactly one, "
+        return MixingBound((BOUNDED_LOGITS, Stated("finite Sinkhorn mixing", text + "; eps = 0 makes the column sums exactly one, "
                                    "so a change of the mixing annihilates copies (claims.FIXED_SUM_ANNIHILATION)"),),
                            None, retention=retention)
     stated = Stated("finite Sinkhorn mixing with eps", text + f"; the numeric eps has scale {scale}")
     defect = mono_max(rules._present(SINKHORN_EXECUTED, eps=scale, change=ONE) if fixed_size else [ONE])
-    return MixingBound((stated, _leakage(rows, iters, eps, scale)), defect, retention=retention)
+    return MixingBound((BOUNDED_LOGITS, stated, _leakage(rows, iters, eps, scale)), defect, retention=retention)
 
 
 def _leakage(rows, iters, eps, scale) -> Stated:

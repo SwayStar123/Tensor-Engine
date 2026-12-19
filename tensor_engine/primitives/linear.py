@@ -210,19 +210,12 @@ class MatrixUse(Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 1, PARAM: 1})  # W x (a convolution, a lookup): degree one in x and in W
 
-    def linear_inputs(self, op):
-        return ("param",) if "embedding" in op.attrs else (0, "param")    # a lookup is linear in the table only
-
     def carried(self, op):
         return ()                           # a new coordinate space
 
     def dependence(self, op):
         # a random matrix on its input, its rows independent of it (a moment of its input: `init_parity`)
         return Dependence()
-
-    def coherence_sign(self, op, own):
-        # W0 W0^T is PSD; the own update dW (`Transform.keeps_sign`) reads x . x', its input's producer's rule
-        return None
 
     # ----- structural zeros: y = W x, dx = W^T g, dW = g x^T --------------------------------------------------------
     def invariance(self, op, out, copies):

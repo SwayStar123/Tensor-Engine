@@ -7,11 +7,13 @@ from __future__ import annotations
 
 from functools import cache
 
-from ..assumptions import ROUTE_MARGIN
+from ..assumptions import (EXP_CHANGE_MOMENTS, FLIP_JUMP_BOUNDS, INDEPENDENT_FACTORS,
+                           ORTHOGONAL_ADDENDS, ROUTE_MARGIN)
 
 # the premises of `Claim.rests` stated only where a read logs them (`Claim._read_rests`); every other keeps its hand
 # sites (O36)
-DERIVED: frozenset[str] = frozenset({ROUTE_MARGIN.name})
+MOMENTS = frozenset({INDEPENDENT_FACTORS.name, ORTHOGONAL_ADDENDS.name})
+DERIVED = MOMENTS | {ROUTE_MARGIN.name, EXP_CHANGE_MOMENTS.name, FLIP_JUMP_BOUNDS.name}
 
 
 @cache

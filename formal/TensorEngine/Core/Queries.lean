@@ -35,6 +35,7 @@ import TensorEngine.Core.ScalarSeries
 import TensorEngine.Core.ScaleApi
 import TensorEngine.Core.SeparableApi
 import TensorEngine.Core.SignLogApi
+import TensorEngine.Core.Slots
 import TensorEngine.Core.SupportApi
 import TensorEngine.Core.TiesApi
 import TensorEngine.Core.TimeProgramApi
@@ -79,6 +80,31 @@ def proved : List (String × List String) :=
    ("scalar.powers", ["TensorEngine.Core.Scalar.multiplicities_sound"]),
    ("scalar.jet", ["TensorEngine.Core.Scalar.Sample.jet_sound", "TensorEngine.Core.Scalar.Sample.still_sound"]),
    ("scalar.affine", ["TensorEngine.Core.Scalar.affinity_sound", "TensorEngine.Core.Scalar.plain_sound"]),
+   ("slots", [
+     "TensorEngine.Core.Slots.Diagram.shift_sound",
+     "TensorEngine.Core.Slots.Diagram.absorbs_sound",
+     "TensorEngine.Core.Slots.Poly.output_sound",
+     "TensorEngine.Core.Slots.Poly.moves_sound",
+     "TensorEngine.Core.Slots.Poly.pairs_iff",
+     "TensorEngine.Core.Slots.Poly.gates_iff",
+     "TensorEngine.Core.Slots.Poly.affine_value",
+     "TensorEngine.Core.Slots.Poly.collect_distinct",
+     "TensorEngine.Core.Slots.individual_sound",
+     "TensorEngine.Core.Slots.joint_sound",
+     "TensorEngine.Core.Slots.D.flip",
+     "TensorEngine.Core.Slots.Diagram.gates_complete",
+     "TensorEngine.Core.Slots.Diagram.pairs_complete",
+     "TensorEngine.Core.Slots.Diagram.score_sound",
+     "TensorEngine.Core.Slots.Diagram.adds_sound",
+     "TensorEngine.Core.Slots.Diagram.plain_sound",
+     "TensorEngine.Core.Slots.Diagram.gates_sound",
+     "TensorEngine.Core.Slots.Diagram.pairs_sound",
+     "TensorEngine.Core.Slots.Diagram.carries_sound",
+     "TensorEngine.Core.Slots.Diagram.normalized_sound",
+     "TensorEngine.Core.Slots.Diagram.unitWeight_sound",
+     "TensorEngine.Core.Slots.Diagram.radial_sound",
+     "TensorEngine.Core.Slots.Diagram.exchange_sound",
+     "TensorEngine.Core.Slots.Diagram.keepsSign_sound"]),
    ("scalar.bounds", ["TensorEngine.Core.Scalar.scaled_sound", "TensorEngine.Core.Scalar.carriesStrict_sound",
      "TensorEngine.Core.Scalar.hazards_sound", "TensorEngine.Core.Scalar.evenPart_sound",
      "TensorEngine.Core.Scalar.shiftedMean_sound", "TensorEngine.Core.Scalar.strictImage_sound", "TensorEngine.Core.Scalar.known_sound"]),
@@ -110,6 +136,8 @@ def proved : List (String × List String) :=
    ("rank", ["TensorEngine.Core.Structure.Desc.rank_sound", "TensorEngine.Core.Structure.RankSpec.deterministic"]),
    ("separable", ["TensorEngine.Core.Separable.run_agrees"]),
    ("sign-log", ["TensorEngine.Core.signLog_sound"]),
+   ("moments", ["TensorEngine.Core.Cert.moment_sound_mul", "TensorEngine.Core.Cert.moment_sound_add",
+     "TensorEngine.Core.Cert.moment_sound_norm"]),
    ("moment", ["TensorEngine.Core.Moment.sound"]),
    ("mehler", ["TensorEngine.Core.Mehler.sound",
                "TensorEngine.Core.HermiteGauss.correlation_mem_enclosure"]),
@@ -171,6 +199,7 @@ def query (request : String) : Except String String :=
     | some "scalar.powers" => ScalarApi.powers.run' tokens.tail
     | some "scalar.jet" => ScalarApi.jets.run' tokens.tail
     | some "scalar.affine" => ScalarApi.affinity.run' tokens.tail
+    | some "slots" => Slots.answer.run' tokens.tail
     | some "scalar.bounds" => ScalarApi.bounds.run' tokens.tail
     | some "scalar.flat" => ScalarApi.uniform.run' tokens.tail
     | some "scalar.series" => ScalarMap.Series.run.run' tokens.tail

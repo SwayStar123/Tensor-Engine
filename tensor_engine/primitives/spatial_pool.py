@@ -189,9 +189,6 @@ class SpatialPool(Primitive):
     def local_along(self, op, dim, index):
         return dim in op.inputs[0].dims     # a channel's entries pool into that channel, over a fixed window
 
-    def linear_inputs(self, op):
-        return () if "max" in op.attrs["spatial_pool"]["kind"] else (0,)      # an average is linear, a max is not
-
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # an average or a max: positively homogeneous of degree one
 
@@ -221,10 +218,6 @@ class SpatialPool(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0]) if "max" in op.attrs["spatial_pool"]["kind"] else xs[0]
-
-    def flip_parity(self, op, xs, w):
-        generic = "max" in op.attrs["spatial_pool"]["kind"]
-        return provenance.par_generic(*filter(None, xs)) if generic else super().flip_parity(op, xs, w)
 
     def lipschitz_layouts(self, op):
         return True                    # checks its channel axis

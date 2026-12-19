@@ -62,9 +62,6 @@ class Stream(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
-    def odd_slots(self, op):
-        return (0,)                         # linear in x
-
     def limit(self, op, model, xs, layer, name):
         return xs[0]
 

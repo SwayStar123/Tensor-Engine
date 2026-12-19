@@ -49,7 +49,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Absent, And
                         semantics)
 from ..defn import term
 from ..index_maps import IndexMap, Map
-from .base import (PARAM, Accumulation, Dependence, Primitive,
+from .base import (Accumulation, Dependence, Primitive,
                    Sums, UnsupportedFirstStepError, backward_coherence, rescaled, stored_std,
                    weight_gradient, weight_std, use_positions)
 from .base import forward_accumulation
@@ -198,13 +198,6 @@ class Pool(Primitive):
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # linear in the values; the logits and the bias pinned
-
-    def multiplicative_inputs(self, op):
-        # the logits' softmax weights multiply the values, and so does the bias added to the logits (a gate, as W_z);
-        # one slot a block: the weights are 1, nothing modulates the values
-        if one_slot(op):
-            return ()
-        return ((0, 1),) + (((0, PARAM),) if op.param is not None else ())
 
     def carried(self, op):
         return () if op.attrs["overlap"] else op.inputs[:1]    # per channel (overlap: two halves into one)

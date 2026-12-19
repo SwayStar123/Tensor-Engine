@@ -460,9 +460,6 @@ class Reshape(Gather, Primitive):
     def first_step_profile(self, op):
         return MAPS     # `Stat.profile`: a selection pads it; a regroup keeps its order
 
-    def odd_slots(self, op):
-        return (0,)                         # moves, selects or pads entries: -x maps to minus the same map
-
     def axis_links(self, op):
         """From the executed index map (`run`). A permutation, a select or a traced ``physical_shape`` (row-major,
         keeping its end axes of identical extent) reads the recorded layout. A permutation needs only placement.

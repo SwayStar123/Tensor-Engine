@@ -178,9 +178,11 @@ class ScoreClip:
 
     def __init__(self, model, tau: float = 100.0, alpha: float = 0.5, scores=None):
         from .primitives import of
+        if not 0 < tau < float("inf"):
+            raise ValueError(f"ScoreClip tau must be finite and positive, got {tau}")
         self.model, self.tau, self.alpha = model, tau, alpha
         graph = model.graph
-        ops = [op for op in graph.ops if of(op).bilinear_score and (scores is None or op.output.name in scores)]
+        ops = [op for op in graph.ops if of(op).bilinear_score(op) and (scores is None or op.output.name in scores)]
         plans = {op: clip_plan(graph, op, alpha) for op in ops}
         self.unclippable = sorted(op.output.name for op, plan in plans.items() if not plan.entries)
         self.plans = {op: plan for op, plan in plans.items() if plan.entries}

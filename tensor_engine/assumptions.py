@@ -685,8 +685,11 @@ def readout_coherence(readouts: dict[str, tuple[str, ...]]) -> tuple[Stated, ...
     out = []
     if covered:
         out.append(Stated(READOUT_COHERENCE, condition + ". For the first step on one sample at one position (which "
-                          "the exponents do not record), one use per matrix, every op and update on dx's path keeps "
-                          "each term's sign, so it is assumed at every base constant. Proved at every depth for the "
+                          "the exponents do not record), one use per matrix, assume the path decomposes into "
+                          "same-vector Gram actions, additive increments and paired monotone slopes, with "
+                          "one-signed inputs to own-update products. These local contributions are nonnegative; "
+                          "their composition and nonvanishing at every base constant are assumptions. "
+                          "Proved at every depth for the "
                           "bias-free MLP with a scalar readout under Soundness.Hyp (claims.SOUNDNESS_STAGE1). Checked "
                           "numerically at the derived exponents over a small grid of init and step constants, k = 2 "
                           "and 3, SGD and Adam, two seeds, for relu, bounded_decay, hardsigmoid, relu6, sqrt_softplus, "
@@ -1450,6 +1453,39 @@ MOMENTUM_NONCANCELLATION = Stated(
     "The leading exponent of the filtered gradient numerator is the largest exponent in its history; leading "
     "coefficients of different steps do not cancel.",
 )
+
+INDEPENDENT_FACTORS = Stated(
+    "independent product factors",
+    "At init the two entries of an elementwise product are independent. Shared random inputs can violate this "
+    "even for projections with independent weights: conditional independence alone does not factor the moments.")
+
+ORTHOGONAL_ADDENDS = Stated(
+    "orthogonal addends",
+    "At init the entries X and Y added have E[XY] = 0 (for a fixed offset, E[X] = 0). Independence only "
+    "suffices with a centred summand.")
+
+EXP_CHANGE_MOMENTS = Stated(
+    "exp change moments",
+    "For exp on a sub-Gaussian input x, the changed input x + d also has E exp(±4(x + d)) <= exp(8v) and "
+    "E d^4 <= k^2 (E d^2)^2 for nonnegative v, k bounded uniformly in size.")
+
+NONZERO_NORM_ROWS = Stated(
+    "nonzero norm rows",
+    "Every normalising denominator is positive: with zero epsilon every row has nonzero energy, after "
+    "centering for a centred norm (no constant row).")
+
+BALANCED_ROW_ENERGY = Stated(
+    "balanced row energy",
+    "Each row read at unit RMS has nonzero energy at the last normalisation (columns when balancing out): "
+    "its initial norm exceeds tau times the mean. Thresholded rows instead stay zero.")
+
+FLIP_JUMP_BOUNDS = Stated(
+    "route flip jump bounds",
+    "On flipping tokens the post-step jump has conditional RMS at most the swapped members' routed scale, "
+    "with a nonnegative jump envelope. The Gram bracket uses bounded score span on the union of selections "
+    "and bounded post-step Gram form on zero-sum weights there (nonnegative upper constant). A positive lower "
+    "Gram bound and matching lower jump bounds would be needed for attainment, not read by the upper rule.")
+
 
 PRODUCT_CHANGE_MOMENTS = Stated(
     "product change moments",

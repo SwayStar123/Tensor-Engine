@@ -581,12 +581,58 @@ def selectionPremise : String := "injective selection"
     (`Selection.once`). -/
 def GOp.shows (g : GOp) (premise : String) : Bool := premise == selectionPremise && Selection.once g.moves
 
+def Cert.positions (c : Cert) : List String :=
+  c.ops.flatMap fun o => (o.ins.zip o.encs).filterMap fun (t, e) =>
+    if e == "position_index" then some t else none
+
+/-- All denominators, not just the first reported floor. -/
+def normDivisor (n : Scalar.Node) : Option Nat :=
+  match n.op with
+  | .co "rsqrt" => n.args[0]?
+  | .co "div" => n.args[1]?
+  | _ => none
+
+def normPositive (p : Scalar.Program) : Bool :=
+  let ds := p.nodes.filterMap normDivisor
+  let st := Scalar.facts ⟨.exact, [], none, none, none⟩ p.nodes
+  !ds.isEmpty && ds.all fun i => (Scalar.atNode st i).sign.pos
+
+def Cert.apart (c : Cert) (x y : String) : Bool :=
+  Product.isolated (c.ops.map (·.productOp c)) c.streams c.positions x y
+
+def Cert.orthogonal (c : Cert) (g : GOp) : Bool :=
+  let ns := c.ops.map (·.node c)
+  let a := Dependence.analyse ns c.streams
+  let fs := Slices.facts ns c.streams a
+  (a.grown.any fun ts => !ts.contains g.out) &&
+    match g.ins, g.param with
+    | [x], none => !(fs.at x).isEmpty  -- fixed offset
+    | [_, _], none | [_], some _ => Slices.uncorrelated a fs (g.node c)
+    | _, _ => false
+
+/-- The op's moment premise shown by its program or draw graph. -/
+def Cert.moment (c : Cert) (j : Nat) : Option String := do
+  let g ← c.ops[j]?
+  let kind := Protocol.str g.fields "kind" ""
+  if kind == "norm" then
+    guard (g.program.any fun (p, _, _) => normPositive p)
+    return "nonzero norm rows"
+  else if kind == "mul" then
+    let [x, y] := g.ins | none
+    guard (c.apart x y || c.apart y x)
+    return "independent product factors"
+  else
+    guard (["offset", "add", "bias", "score_bias"].contains kind && c.orthogonal g)
+    return "orthogonal addends"
+
 /-- Whether the core shows `premise` at op `op` (`indep`, `product`, `averages`, `freeCounts`, the op's moves). -/
 def Cert.discharged (c : Cert) (op : Nat) (premise : String) : Bool :=
   (c.indep.getD op false && independentPremises.contains premise) ||
     (c.product.getD op false && premise == productPremise) ||
     ((c.coreAverage op).isSome && c.freeCounts.getD op false && premise == positionPremise) ||
-    (c.ops[op]?).any (·.shows premise)
+    (c.ops[op]?).any (·.shows premise) ||
+    (["orthogonal addends", "independent product factors", "nonzero norm rows"].contains premise &&
+      c.moment op == some premise)
 
 /-- The premise a backward edge's `linear_backward_random` reading rests on: the backward route's to replace. -/
 def bwdPremise : String := "random backward independence"

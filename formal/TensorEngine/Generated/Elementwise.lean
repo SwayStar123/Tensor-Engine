@@ -191,9 +191,9 @@ def act_exp_subgaussian_change_identity : Prop :=
     (hr_integrable : Integrable (fun ω => Real.exp (4 * (x ω + d ω))) P)
     (hr_integrable : Integrable (fun ω => Real.exp (-4 * x ω)) P)
     (hr_integrable : Integrable (fun ω => Real.exp (-4 * (x ω + d ω))) P),
-    mgf x P 4 ≤ Real.exp (8 * v) → mgf (fun ω => x ω + d ω) P 4 ≤ Real.exp (8 * v) →
-    mgf x P (-4) ≤ Real.exp (8 * v) → mgf (fun ω => x ω + d ω) P (-4) ≤ Real.exp (8 * v) →
-    0 ≤ k → ∫ ω, d ω ^ 4 ∂P ≤ k ^ 2 * (∫ ω, d ω ^ 2 ∂P) ^ 2 →
+    mgf x P 4 ≤ Real.exp (8 * v) → ∀ (hp_exp_change_moments : mgf (fun ω => x ω + d ω) P 4 ≤ Real.exp (8 * v)),
+    mgf x P (-4) ≤ Real.exp (8 * v) → ∀ (hp_exp_change_moments : mgf (fun ω => x ω + d ω) P (-4) ≤ Real.exp (8 * v)),
+    ∀ (hp_exp_change_moments : 0 ≤ k) (hp_exp_change_moments : ∫ ω, d ω ^ 4 ∂P ≤ k ^ 2 * (∫ ω, d ω ^ 2 ∂P) ^ 2),
       Integrable (fun ω => (Ops.Scalar.exp (x ω + d ω) - Ops.Scalar.exp (x ω)) ^ 2) P ∧
       ∫ ω, (Ops.Scalar.exp (x ω + d ω) - Ops.Scalar.exp (x ω)) ^ 2 ∂P ≤ 4 * k * Real.exp (4 * v) * ∫ ω, d ω ^ 2 ∂P ∧
       ∫ ω, d ω ^ 2 ∂P
@@ -488,9 +488,9 @@ def mul_forward_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (X Y : Ω → ℝ)
     (hr_memlp_two : MemLp X 2 volume)
-    (hr_memlp_two : MemLp Y 2 volume),
-    IndepFun X Y →
-    ∫ ω, (Ops.mulElem (X ω) (Y ω)) ^ 2 = (∫ ω, (X ω) ^ 2) * ∫ ω, (Y ω) ^ 2
+    (hr_memlp_two : MemLp Y 2 volume)
+    (hp_independent_product_factors : IndepFun X Y volume),
+    (∫ ω : Ω, (Ops.mulElem (X ω) (Y ω)) ^ 2) = (∫ ω : Ω, (X ω) ^ 2) * ∫ ω : Ω, (Y ω) ^ 2
 
 /-- Exponent reading of `mul_forward_identity` (coefficients generated from the engine). -/
 def mul_forward_scaling : Prop :=
@@ -576,9 +576,11 @@ def mul_delta_lower : Prop :=
 def add_forward_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (X Y : Ω → ℝ) (c : ℝ),
-    (∀ (hr_memlp_two : MemLp X 2 volume) (hr_memlp_two : MemLp Y 2 volume), ∫ ω, X ω * Y ω = 0 →
+    (∀ (hr_memlp_two : MemLp X 2 volume) (hr_memlp_two : MemLp Y 2 volume),
+      ∀ (hp_orthogonal_addends : ∫ ω, X ω * Y ω = 0),
       ∫ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2 = (∫ ω, (X ω) ^ 2) + ∫ ω, (Y ω) ^ 2) ∧
-    (∀ (hr_memlp_two : MemLp X 2 volume), ∫ ω, X ω = 0 → ∫ ω, (Ops.offsetBy (X ω) c) ^ 2 = (∫ ω, (X ω) ^ 2) + c ^ 2)
+    (∀ (hr_memlp_two : MemLp X 2 volume), ∀ (hp_orthogonal_addends : ∫ ω, X ω = 0),
+      ∫ ω, (Ops.offsetBy (X ω) c) ^ 2 = (∫ ω, (X ω) ^ 2) + c ^ 2)
 
 /-- Exponent reading of `add_forward_identity` (coefficients generated from the engine). -/
 def add_forward_scaling : Prop :=

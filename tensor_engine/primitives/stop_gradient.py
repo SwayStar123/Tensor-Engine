@@ -58,9 +58,6 @@ class StopGradient(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
-    def odd_slots(self, op):
-        return (0,)                         # linear in x
-
     # ----- execution -------------------------------------------------------------------------------------------------
     limit_masked = True
 

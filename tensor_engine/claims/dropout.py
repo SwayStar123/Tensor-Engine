@@ -24,7 +24,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # the hypotheses every statement below shares: masks are {0, 1}-valued with mean q (so E[m_i^2] = q too)
 _MASKS = """
-  (0 < q) → ∀ (hd_probability_range : (q ≤ 1)),
+  ∀ (hf_positive_drop_keep : 0 < q), ∀ (hd_probability_range : (q ≤ 1)),
   ∀ (hr_measurable : ∀ i, Measurable (m i)), ∀ (hr_measurable : ∀ i, Measurable (x i)),
   ∀ (hr_memlp_two : ∀ i, MemLp (x i) 2 volume),
   ∀ (hd_bernoulli_mask : ∀ i ω, m i ω = 0 ∨ m i ω = 1),
@@ -51,7 +51,7 @@ DROPOUT_FORWARD = Claim(
     terms_kind="identity",
     lean_identity=PROBABILITY + """
   (q : ℝ) (m x : Ω → ℝ),
-  0 < q → ∀ (hd_probability_range : q ≤ 1),
+  ∀ (hf_positive_drop_keep : 0 < q), ∀ (hd_probability_range : q ≤ 1),
   ∀ (hr_measurable : Measurable m), ∀ (hr_measurable : Measurable x),
   ∀ (hr_memlp_two : MemLp x 2 volume),
   ∀ (hd_bernoulli_mask : ∀ ω, m ω = 0 ∨ m ω = 1),

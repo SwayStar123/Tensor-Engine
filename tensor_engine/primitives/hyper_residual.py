@@ -143,9 +143,6 @@ class HyperResidual(Primitive):
     def index_map(self, op):
         return position_wise(op, origins=(0,))  # mixes the streams of one position
 
-    def multiplicative_inputs(self, op):
-        return ((0, 1), (3, 2))
-
     @staticmethod
     def hyper_residual(graph: Graph, stream: Tensor, mixing: Tensor, write: Tensor, branch: Tensor, name: str,
                        scale: Mono | None = None, free_axes: tuple[str, ...] | None = None) -> Tensor:
