@@ -221,6 +221,8 @@ def opInfo (f : Fields) : Except String OpInfo := do
            inputSizes := ← list f "insizes", inFeatures := ← optList f "infeat",
            outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate",
            selects := bool f "selects", readShare := ← opt f "read_share", meanCollision := ← opt f "mean_collision",
+           chartMode := str f "chart_mode", chartValue := str f "chart_value", chartSlope := str f "chart_slope",
+           chartValueOuter := str f "chart_value_outer", chartSlopeOuter := str f "chart_slope_outer",
            hiddenDiagonal := ← opt f "hidden_diagonal",
            slots := ← (if str f "slots" "-" == "-" then pure [] else
              ((str f "slots").splitOn "|").mapM pctDecode),

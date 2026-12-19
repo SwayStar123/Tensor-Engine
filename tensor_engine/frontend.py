@@ -432,9 +432,6 @@ GATHERED_USE = ("a parameter table read at a fixed index table (e.g. relative-po
                 "only added to attention scores, as a learned score bias")
 GATHERED_MAP = ("an op on a parameter table read at a fixed index table must copy its entries or fill fixed values "
                 "(a layout change, a mask fill)")
-FRACTIONAL_POWER = ("a non-integer or negative power is finite and Lipschitz only on an input bounded away from 0 (a "
-                    "non-integer one is NaN below 0, a negative power is unbounded near it); only sqrt has a rule (on "
-                    "a floored input, `activations.ACTIVATIONS['sqrt']`): write x ** 0.5 as torch.sqrt(x)")
 # a learned linear map over positions (MLP-Mixer's token mixing) would need its own primitive: positions are implicit
 TOKEN_MIXING = ("{} (a learned map over positions, e.g. MLP-Mixer token mixing) needs a primitive the engine does "
                 "not have")
@@ -4732,6 +4729,38 @@ def _permutation_order(node: fx.Node, rank: int) -> list[int]:
     raise FrontendError(f"{node.name}: unsupported permutation operation {name}")
 
 
+def _power_prefixes(builds):
+    """Keep fixed arithmetic feeding a fractional or inverse power together, up to a shared tensor."""
+    pending, inner = set(), {}
+    for group in reversed(list(zip(*builds))):
+        n = group[0]
+        if len(n.all_input_nodes) != 1 or any(a.kwargs for a in group):
+            continue
+        def signature(a):
+            return tuple(v.name if isinstance(v, fx.Node) else v for v in a.args)
+        if any(type(v) not in (int, float) and not isinstance(v, fx.Node) for a in group for v in a.args):
+            continue
+        if any(signature(a) != signature(n) for a in group[1:]):
+            continue
+        key = op_key(n)
+        if key == "pow":
+            if len(n.args) != 2 or not isinstance(n.args[0], fx.Node) or type(n.args[1]) not in (int, float):
+                continue
+            k = n.args[1]
+            if not math.isfinite(k) or not k:
+                continue
+            if k < 1 or k != int(k):
+                pending.add(n)
+        if key == "rsqrt":
+            pending.add(n)
+        if not n.users or not pending.issuperset(n.users):
+            continue
+        if key in ("mul", "add", "sub", "pow", "square", "neg", "rsqrt"):
+            inner[n] = "sq" if key == "square" else key
+            pending.add(n)
+    return inner
+
+
 class _Builder:
     def __init__(self, axes, models, gms, records, exact_records, layouts, free, stacks, outside, rotary, redraw,
                  carried, pretrained=None, objective=None, targets=(), read_log: Reads | None = None):
@@ -5417,6 +5446,8 @@ class _Builder:
             if any((n.op, n.target, n.name) != (group[0].op, group[0].target, group[0].name) for n in group):
                 raise FrontendError(f"the builds trace differently at {group[0].name}")
         self.find_stream_inputs(nodes[0])
+        self.power_prefix = _power_prefixes(nodes)
+        self.scalar_terms = {}
         self.reject_runtime_masks(nodes[0])
         writes = {}     # a base-build node -> a write that changes it while another node reads it, in any build
         for build, record in zip(nodes, self.records):
@@ -5447,6 +5478,8 @@ class _Builder:
                 self.start_stream(self.current_stack, n1)
             value = self.visit(n1)
             self.values[n1.name] = value
+            if n1 in self.scalar_terms:
+                continue  # no materialized tensor until the region's output
             if not n1.users:
                 self.hand_on(None, n1)
             for op in self.g.ops[first_op:]:
@@ -7221,6 +7254,15 @@ class _Builder:
         args = [self.val(a) for a in n1.args]
         if not args and "input" in n1.kwargs:        # torch's first tensor passed by keyword
             args = [self.val(n1.kwargs["input"])]
+        if n1 in self.power_prefix:
+            source, = n1.all_input_nodes
+            x = self.val(source)
+            if isinstance(x, Value) and x.kind == "float":
+                from .defn.term import Const, co
+                base = self.scalar_input(source, x)
+                operands = (base if a is source else Const((), a) for a in n1.args)
+                self.scalar_terms[n1] = co(self.power_prefix[n1], *operands)
+                return x
         if t is multiplier:
             bound = inspect.signature(multiplier).bind(*n1.args, **n1.kwargs).arguments
             x, name = self.val(bound["x"]), bound["name"]
@@ -7282,8 +7324,7 @@ class _Builder:
         if t in (torch.pow, operator.pow, torch.square) or t in ("pow", "square"):
             return self.power(n1, args)
         if t is torch.rsqrt or t == "rsqrt":
-            raise FrontendError(f"{n1.name}: rsqrt of a computed tensor has no scale rule: {FRACTIONAL_POWER} "
-                                "(a hand-written RMS norm x * rsqrt(mean(x ** 2) + eps) traces as F.rms_norm)")
+            return self.power_region(n1, args[0])
         if t is torch.lerp:
             return self.lerp(n1, args)
         if t is F.group_norm:
@@ -8845,6 +8886,20 @@ class _Builder:
             raise FrontendError(f"{n.name}: parameter varies along a position axis")
         return varied
 
+    def scalar_input(self, source, x):
+        from .defn import term
+        if source in self.scalar_terms:
+            return self.scalar_terms[source]
+        return term.Input(term.laid_out(x.tensor, term.features(x.tensor.dims)), 0)
+
+    def power_region(self, n, x, exponent=None):
+        from .defn.term import Const, Defn, co
+        if not isinstance(x, Value) or x.kind != "float":
+            raise FrontendError(f"{n.name}: expected a computed floating tensor")
+        arg = self.scalar_input(node_argument(n, "input", 0), x)
+        out = co("rsqrt", arg) if exponent is None else co("pow", arg, Const((), exponent))
+        return replace(x, tensor=self.g.define(Defn(out), [x.tensor], n.name))
+
     def power(self, n, args) -> Value:
         """``x ** k`` (``pow``, ``square``) for a literal integer k >= 1: exactly the product of k copies of x, traced
         as that chain of `mul` ops, whose rules read the correlated operands (no rule of its own)."""
@@ -8864,9 +8919,10 @@ class _Builder:
             raise FrontendError(f"{n.name}: the exponent of pow varies with a scaling axis (read from a shape or the "
                                 f"configuration): {ks}")
         k = ks[0]
-        if isinstance(k, bool) or not isinstance(k, numbers.Real) or k != int(k) or k < 1:
-            raise FrontendError(f"{n.name}: x ** {k!r} has no scale rule: only literal integer powers k >= 1 (the "
-                                f"product of k copies) are supported; {FRACTIONAL_POWER}")
+        if isinstance(k, bool) or not isinstance(k, numbers.Real) or not math.isfinite(k) or not k:
+            raise FrontendError(f"{n.name}: need a finite nonzero literal exponent")
+        if k != int(k) or k < 1:
+            return self.power_region(n, x, k)
         y = x.tensor
         for i in range(2, int(k) + 1):
             y = self.g.mul(y, x.tensor, n.name if i == k else f"{n.name}_power{i}")

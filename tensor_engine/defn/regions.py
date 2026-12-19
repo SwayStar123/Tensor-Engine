@@ -1,0 +1,167 @@
+"""One scalar DAG, its differential, and the laws on which the chart exponents are read."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from fractions import Fraction
+from functools import lru_cache
+
+from .. import core, gauss_quad, rulelang as r
+from ..activations import ACTIVATIONS
+from ..assumptions import CHART_LAW
+from ..errors import DerivationError
+from . import diff, term
+from .canonical import number
+from .correspondence import _local
+from .program import require
+
+
+def cuts(out):
+    """The unique tensor frontier of each Co, stopping at a mixed node. None denotes a closed scalar."""
+    source = {}
+    for x in term.walk(out):
+        if number(x) is not None:
+            source[x] = None
+        elif isinstance(x, term.Co) and x.attr is None:
+            leaves = {source[a] for a in x.args if source[a] is not None}
+            source[x] = next(iter(leaves), None) if len(leaves) <= 1 else x
+        else:
+            source[x] = x
+    return source
+
+
+def builder(out, base):
+    """Execute the user's subgraph, not reassociated products from the proposal."""
+    port = term.Input(base.labels, 0)
+    leaves = {(base.index, base.labels, base.one_hot): port} if isinstance(base, term.Input) else {}
+    local = _local(out, {base: port}, leaves)
+    require(local is not None and not getattr(base, "one_hot", False) and
+            all(isinstance(n, (term.Co, term.Input)) or number(n) is not None for n in term.walk(local)),
+            out, "a scalar expression on one dense tensor and fixed literals")
+
+    def build(g, name, factor, x):
+        from ..primitives.pointwise import Pointwise
+        profile(local, x)
+        return Pointwise._build(g, x, name, local)
+    return build
+
+
+def transfer(x):
+    from .rules import Transfer
+    mode = r.Str("chart_mode")
+    bounded = r.StrIn(mode, ("bounded", "unit"))
+    regime = r.If(bounded, r.Regime(x.value.index, "input (no growing scalar chart certificate)"), r.NOTHING)
+    pin = r.If(r.StrIn(mode, ("unit", "growing")), r.Require(r.Sub(r.ONE_, x.value),
+               "{name}: missing shrinking value or slope chart; need a nonshrinking input"), r.NOTHING)
+    bound = r.If(bounded, r.Require(x.change, "{name}: missing growing derivative chart; need O(1) changes"),
+                 r.NOTHING)
+
+    def apply(factor, arg, degree):
+        d = r.Str(degree)
+        outer = r.Str(degree + "_outer")
+        power = r.If(r.str_eq(d, "flat"), r.ONE_, r.Times(arg, d))
+        # Where the slopes increase across zero, the exact profile is the maximum of the two lines.
+        extra = r.If(r.str_eq(outer, "same"), r.NOTHING, r.Times(arg, outer))
+        return r.present("CHART_TRANSFER", factor=factor, profile=r.Cat(power, extra))
+
+    value = apply(r.ONE_, x.value, "chart_value")
+    change = apply(x.change, r.Cat(x.value, x.change), "chart_slope")
+    return Transfer(r.Do(regime, r.Do(pin, value)), r.Do(bound, change),
+                    lambda g: x.pull(apply(g, x.value, "chart_slope")), (CHART_LAW,))
+
+
+@dataclass(frozen=True)
+class Profile:
+    mode: str
+    value: Fraction
+    slope: Fraction
+    value_outer: Fraction | None = None
+    slope_outer: Fraction | None = None
+
+
+def profile(out, x):
+    from ..primitives.base import entry_floor, NONNEGATIVE, POSITIVE
+    require(core.available(), out, core.UNAVAILABLE.name + ": cannot certify a scalar region")
+    return _profile(out, entry_floor(x) in (POSITIVE, NONNEGATIVE))
+
+
+@lru_cache(maxsize=512)
+def _profile(out, positive):
+    for n in term.walk(out):
+        if isinstance(n, term.Co):
+            binary = n.fn in ("add", "sub", "mul", "div", "pow", "max", "min")
+            require(n.attr is None and len(n.args) == 1 + binary and
+                    (n.fn != "pow" or number(n.args[1]) is not None), n, "a literal scalar chart instruction")
+    slope = diff.scalar(out)
+    require(slope is not None, out, "a nonzero derivative certificate")
+    pair = out, slope
+    germ = tuple(core.chart(f, -1) for f in pair)
+    tail = tuple(core.chart(f, 1) for f in pair)
+    # A two-sided Gaussian has positive mass on every chart annulus and all polynomial moments.
+    # Otherwise ask quadrature, including for the positive-statistic point-law reference.
+    if positive or any(a is None and b is None for a, b in zip(germ, tail)):
+        _unit(pair, positive)
+    if None in germ:
+        if None in tail:
+            return Profile("unit", Fraction(), Fraction())
+        return Profile("growing", *(c.degree for c in tail))
+    degrees = tuple(c.degree for c in germ)
+    if any(c is None or c.degree < d for c, d in zip(tail, degrees)):
+        return Profile("bounded", *degrees)
+    return Profile("free", *degrees, *(c.degree if c.degree != d else None for c, d in zip(tail, degrees)))
+
+
+def _unit(pair, positive):
+    """Certify strictly positive moments, not a floating sample of a possibly cancelling expression."""
+    b = gauss_quad.Program()
+    x = b.rat(1) if positive else b.var()
+    slots = {}
+    for n in term.walk(term.Ein((), pair))[:-1]:
+        if isinstance(n, term.Input):
+            slots[n] = x
+        elif (q := number(n)) is not None:
+            slots[n] = b.rat(q)
+        else:
+            slots[n] = _instruction(b, n, *(slots[a] for a in n.args))
+    try:
+        bounds = gauss_quad.expectations(b, [b.sq(slots[a]) for a in pair], tolerance=1e-3)
+    except DerivationError as e:
+        raise DerivationError(f"missing unit scalar chart certificate: {e}") from e
+    for what, (lo, _) in zip(("value", "derivative"), bounds):
+        require(lo > 0, pair[0], f"a positive {what} second-moment certificate (possible cancellation)")
+
+
+def _instruction(b, n, x, y=None):
+    fn = n.fn
+    if fn in ("add", "sub", "mul"):
+        return getattr(b, fn)(x, y)
+    if fn == "div":
+        return b.mul(x, b.inv(y))
+    if fn == "reciprocal":
+        return b.inv(x)
+    if fn == "rsqrt":
+        return b.inv(b.sqrt(x))
+    if fn in ("sq", "sqrt", "neg"):
+        return getattr(b, fn)(x)
+    if fn == "pow":
+        q = number(n.args[1])
+        require(q is not None and q.denominator & (q.denominator - 1) == 0, n, "a dyadic power certificate")
+        if not q:
+            return b.rat(1)
+        for _ in range(q.denominator.bit_length() - 1):
+            x = b.sqrt(x)
+        return b.power(b.inv(x) if q < 0 else x, abs(q.numerator))
+    if fn == "cos":
+        return b.sin(b.add(x, b.scaled(Fraction(1, 2), b.pi())))
+    if fn in ("max", "min"):
+        return b.scaled(Fraction(1, 2), getattr(b, "add" if fn == "max" else "sub")(b.add(x, y), b.abs(b.sub(x, y))))
+    if fn == "share":
+        return b.scaled(Fraction(1, 2), b.add(b.rat(1), b.sign(b.sub(x, y) if n.attr == "max" else b.sub(y, x))))
+    if fn == "slope":
+        key, _ = n.attr
+        require(key in ACTIVATIONS, n, "an executed activation derivative certificate")
+        if key == "relu":
+            sign = b.sign(x)
+            return b.scaled(Fraction(1, 2), b.add(sign, b.sq(sign)))
+        return b.derivative(gauss_quad._activation(key, b, x), x)
+    require(y is None and fn in ACTIVATIONS, n, "a scalar chart and quadrature certificate")
+    return gauss_quad._activation(fn, b, x)

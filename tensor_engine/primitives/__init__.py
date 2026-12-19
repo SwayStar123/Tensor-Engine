@@ -33,6 +33,7 @@ from .mul import Mul
 from .norm import Norm
 from .offset import Offset
 from .pool import Pool
+from .pointwise import Pointwise
 from .position_reduce import PositionReduce
 from .reshape import Reshape
 from .residual import Residual
@@ -58,7 +59,7 @@ PRIMITIVES: dict[str, Primitive] = {p.kind: p for p in (
     Expand(), Concat(), Contract(), Softmax(), Attend(), Residual(), Dropout(), DeltaRule(), ShortConv(),
     Mix(), Sinkhorn(), HyperResidual(), Grouped(), Route(), Pool(), Keymask(), SinkSoftmax(), StopGradient(),
     DepthStack(), DepthPush(), DepthRead(), SpatialPool(), SpatialTransform(), Unfold(), PositionReduce(),
-    FeatureReduce(), FeatureSoftmax(), Zero(), ScoreBias(), Scan(), StreamMap())}
+    FeatureReduce(), FeatureSoftmax(), Zero(), ScoreBias(), Scan(), StreamMap(), Pointwise())}
 KINDS = frozenset(PRIMITIVES)
 
 

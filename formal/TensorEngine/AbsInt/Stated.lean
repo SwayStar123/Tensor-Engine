@@ -20,6 +20,7 @@ def statedTable : List (String × List String) :=
    ("mix", ["product change moments"]),
    ("mul", ["product change moments"]),
    ("norm", ["bounded radial share"]),
+   ("pointwise", ["scalar chart law"]),
    ("pool", ["spread pooling", "product change moments"]),
    ("position_reduce", ["position-reduction initialization independence and trained-change coherence"]),
    ("route", ["uncorrelated selected members", "balanced exposure", "product change moments"]),

@@ -43,6 +43,7 @@ def rests : List (String × String) := [
   ("capture_frame", "own-frame gap"),
   ("centred_mean_square", "LayerNorm uncorrelated coordinates"),
   ("certified_rejection_level", "Gaussian gate seeds"),
+  ("chart_transfer", "scalar chart law"),
   ("coefficient_gradient", "coefficient-gradient independence"),
   ("contract_backward_keys", "gradient independence"),
   ("contract_backward_queries", "gradient independence"),

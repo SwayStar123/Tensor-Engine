@@ -43,6 +43,7 @@ BRIDGES = {
     'bounded_decay_forward': 'rule',
     'broadcast_backward_sum': 'conditional',
     'centred_mean_square': 'undeclared',
+    'chart_transfer': 'conditional',
     'coefficient_gradient': 'conditional',
     'column_substochastic_transport': 'one-sided',
     'concat_forward': 'rule',
