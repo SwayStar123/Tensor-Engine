@@ -17,7 +17,7 @@ DATA = next(iter(fm.DATA_TYPES))
 BUNDLE = fm.Hypothesis("bundle@-", "-", (0,), "i : Fin n")          # an unused index of no known `Nonempty` type
 INHABITED = fm.Hypothesis("inhabited", "-", (0,), "i : Fin (n + 1)")
 DATA_BUNDLE = fm.Hypothesis(f"bundle@{DATA}", "-", (0,), "μ : Measure Ω")
-OTHER_BUNDLE = fm.Hypothesis("bundle@Other.Structure", "-", (0,), "c : Other.Structure")
+OTHER_BUNDLE = fm.Hypothesis("bundle@UnlistedStructure", "-", (0,), "c : UnlistedStructure")
 # one hypothesis per listed tag, so that nothing listed is unused
 LISTED = [fm.Hypothesis("input", f"{prefix}_{key}", (0,), key) for prefix, tags in
           (("hd", fm.DEFINITION_TAGS), ("hr", fm.REGULARITY_TAGS), ("hf", fm.FACT_TAGS)) for key in tags
