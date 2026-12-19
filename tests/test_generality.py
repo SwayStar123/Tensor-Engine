@@ -63,18 +63,22 @@ def fingerprint(definition):
         return value
 
     dag = []
-    for node in t.walk(definition.out):
+    for node in t.walk(definition.out, auxiliary=True):
         indexes.setdefault(id(node), len(indexes))
         dag.append((type(node).__name__, tuple((f.name, freeze(getattr(node, f.name))) for f in fields(node))))
     assert "0x" not in repr(dag)
     return sha256(repr(dag).encode()).hexdigest()[:20]
 
 
-def check_term(name, definition, respelling):
+def check_term(name, definition, respelling, table=TERMS):
     family = "respelling" if respelling else "novel"
-    prefix = f"{family} {name} "
-    entries = [line for line in TERMS.read_text().splitlines() if line.startswith(prefix)]
-    assert entries == [prefix + fingerprint(definition)]
+    expected = fingerprint(definition)
+    matches = []
+    for line in table.read_text().splitlines():
+        cohort, key, digest = line.split()
+        if cohort == family and (key == name or digest == expected):
+            matches.append((key, digest))
+    assert matches == [(name, expected)]
 
 
 def example(probe, inputs):
@@ -100,6 +104,8 @@ def example(probe, inputs):
     ctx = Context(lambda d: d.base_size, lambda d: d.base_size, lambda op: op.attrs.get("base_factor", 1.),
                   lambda op: 1., lambda op: 1., lambda op: 1, {}, dtype=torch.float64)
     actual = interpret(definition, None, xs, w, ctx)
+    if probe.mass_axes:
+        check_mass(actual, probe.mass_axes)
     seed = torch.randn(actual.shape, generator=rng, dtype=actual.dtype)
     args = xs if w is None else [*xs, w]
 
@@ -221,8 +227,9 @@ def check_premises(name, answer):
 
 def match_shipped(actual, reference):
     assert actual.rows == reference.rows
-    assert actual.factors == reference.factors
-    assert actual.numeric == reference.numeric
+    # All these graphs use fixed multipliers and literals, no free factors or transferred constants.
+    assert actual.factors == reference.factors == {}
+    assert actual.numeric == reference.numeric == {}
     for name, conditions in reference.premises.items():
         assert not conditions - actual.premises[name], name
 
@@ -245,10 +252,7 @@ def run(name, probe, respelling):
         expected = coefficients(derive_for(reference(shipped), ADAM))
         check_balance(expected.rows, ref, shipped, probe)
     if not respelling:
-        target = probe.reference(*args)
-        if probe.mass_axes:
-            check_mass(target, probe.mass_axes)
-        compare(target)
+        compare(probe.reference(*args))
     start = len(g.ops)
     try:
         y = g.define(definition, inputs, "probe")
@@ -394,6 +398,9 @@ def test_generality_plants():
                   clean._replace(numeric={"probe": width})):
         with pytest.raises(AssertionError):
             match_shipped(fault, clean)
+    for shared in (clean._replace(factors={"probe": width}), clean._replace(numeric={"probe": width})):
+        with pytest.raises(AssertionError):
+            match_shipped(shared, shared)
     for site in (None, "W_in"):
         required = clean.premises[site]
         one = min(required, key=repr)
@@ -437,7 +444,7 @@ def test_generality_plants():
         check_balance({**rows, "probe_0": random}, g, output, bias)
 
 
-def test_ratchet_plants():
+def test_ratchet_plants(tmp_path):
     weights = torch.full((2, 3, 4), 1 / 12)
     check_mass(weights, (-2, -1))
     with pytest.raises(AssertionError):
@@ -453,6 +460,18 @@ def test_ratchet_plants():
     check_term("rms_user", rms, True)
     with pytest.raises(AssertionError):
         check_term("rms_eps_first", rms, True)
+
+    table = tmp_path / "fingerprints"
+    entry = f"respelling rms_user {fingerprint(rms)}"
+    table.write_text(entry)
+    check_term("rms_user", rms, True, table)
+    for conflict in ("respelling rms_user other", entry.replace("rms_user", "copy")):
+        table.write_text(entry + "\n" + conflict)
+        with pytest.raises(AssertionError):
+            check_term("rms_user", rms, True, table)
+    x = t.Input((t.B, t.P), 0)
+    maximum = t.red("max", (t.P,), x, first=t.co("abs", x))
+    assert fingerprint(t.Defn(maximum)) != fingerprint(t.Defn(replace(maximum, first=t.co("neg", x))))
 
     old = 'def f(x): return x + x\nNOVEL = {"a": Probe(f, r, unit_mass=True, shipped=h), "b": Probe(g, s)}'
     live = {("NOVEL", "a"), ("NOVEL", "b")}
