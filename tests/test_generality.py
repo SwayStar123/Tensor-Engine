@@ -78,19 +78,33 @@ def surround(layout):
     return g, inputs[:2] if layout == "scores" else inputs, finish
 
 
-def canonical(value):
-    """Never use a monomial's display spelling as an axis identity, even in nested evidence."""
+def canonical(value, memo=None):
+    """Keep actual axes and exact powers; include even the non-comparing links of nested Stated records."""
+    if memo is None:
+        memo = {}
+
+    def visit(x):
+        return canonical(x, memo)
+
     if isinstance(value, Mono):
         return ("Mono", tuple((axis, p.numerator, p.denominator) for axis, p in value.powers))
+    if isinstance(value, Stated):
+        if id(value) not in memo:
+            # Hash child records once, not the expanded tree of shared obligations.
+            payload = tuple((f.name, visit(getattr(value, f.name))) for f in fields(value))
+            memo[id(value)] = value, ("Stated", value.name, sha256(repr(payload).encode()).hexdigest())
+        return memo[id(value)][1]
     if is_dataclass(value) and not isinstance(value, type):
-        return (type(value).__qualname__, tuple((f.name, canonical(getattr(value, f.name)))
+        return (type(value).__qualname__, tuple((f.name, visit(getattr(value, f.name)))
                                                for f in fields(value) if f.repr or f.compare))
     if isinstance(value, (tuple, list)):
-        return tuple(map(canonical, value))
+        return tuple(map(visit, value))
     if isinstance(value, dict):
-        return tuple(sorted(((canonical(k), canonical(v)) for k, v in value.items()), key=repr))
+        return tuple(sorted(((visit(k), visit(v)) for k, v in value.items()), key=repr))
     if isinstance(value, (set, frozenset)):
-        return tuple(sorted(map(canonical, value), key=repr))
+        return tuple(sorted(map(visit, value), key=repr))
+    if callable(value):
+        return value.__module__, value.__qualname__
     return value
 
 
@@ -273,7 +287,8 @@ def project(x, weight, contracted):
 
 def rule_snapshot(rules):
     """Include fields excluded from Rule equality (notably contract and verification)."""
-    return {name: {f.name: canonical(getattr(rule, f.name)) for f in fields(rule)}
+    memo = {}
+    return {name: {f.name: canonical(getattr(rule, f.name), memo) for f in fields(rule)}
             for name, rule in rules.items()}
 
 
@@ -849,30 +864,10 @@ def premise_index():
 
 
 def evidence_key(s, memo=None):
-    """Stated's normal equality omits classification, scope and links to other obligations."""
-    if memo is None:
-        memo = {}
-
-    def link(record):
-        if record is None:
-            return None
-        if id(record) not in memo:
-            key = evidence_key(record, memo)
-            memo[id(record)] = record, digest(key)
-        return memo[id(record)][1]
-
-    if isinstance(s, Stated):
-        links = tuple(map(link, (s.trained, s.summed, s.remainder)))
-        rise = (s.rise.__module__, s.rise.__qualname__) if s.rise is not None else None
-        return (s, s.family, s.convention, s.whole, s.gradient_rank, s.counted_rank, s.rank_floor,
-                links, tuple((link(child), claim) for child, claim in s.entails), rise)
     if isinstance(s, GradientBound) and s.kind == "proof":
-        return s._replace(evidence=tuple((k, replace(v, uncredited=(), stated=())) for k, v in s.evidence))
-    if isinstance(s, GradientBound) and s.kind == "conditional epsilon":
-        return (s, tuple(link(p) for p, _ in s.evidence))
-    if isinstance(s, GradientBound) and s.kind == "crossover":
-        return (s, tuple(tuple(map(link, c.under)) for c in s.evidence[1]))
-    return s
+        # Claim gaps and the individual premise links have their own ratchets.
+        s = s._replace(evidence=tuple((k, replace(v, uncredited=(), stated=())) for k, v in s.evidence))
+    return canonical(s, memo)
 
 
 def evidence_rows(name, answer):
@@ -899,7 +894,7 @@ def match_shipped(actual, reference, aliases=None):
             return text
         return re.sub(r"(?:^|(?<=by )|(?<=at ))\w+\b", lambda m: aliases.get(m[0], m[0]), text)
 
-    assert actual.rows == {aliases.get(k, k): v for k, v in reference.rows.items()}
+    assert canonical(actual.rows) == canonical({aliases.get(k, k): v for k, v in reference.rows.items()})
     for key, channels in reference.tensors.items():
         assert actual.tensors[aliases.get(key, key)] == channels, key
     # All these graphs use fixed multipliers and literals, no free factors or transferred constants.
