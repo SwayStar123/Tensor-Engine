@@ -22,6 +22,7 @@ from tensor_engine.parameterization import PastCrossover
 from tensor_engine.solve import RayLimit
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import Context
+from tensor_engine.torch_optim import EngineOptimizer
 from tests.generality_probes import NOVEL, RESPELLINGS
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -112,9 +113,11 @@ def check_groups(model, groups):
         key = group["name"]
         assert len(group["params"]) == 1 and group["params"][0] is model.params[key]
         rule = model.rules[key.rsplit("__", 1)[0]]
-        for field in ("lr", "eps", "weight_decay"):
-            assert group[field] == getattr(rule, field).value(model.shape.ratios)
+        for field, base in (("lr", .125), ("eps", .001), ("weight_decay", .25)):
+            assert group[field] == getattr(rule, field).value(model.shape.ratios, base)
         assert group["betas"] == (.5, .75)
+        assert group["contract"] == rule.contract.update
+    EngineOptimizer([dict(group) for group in groups])
 
 
 def check_matrices(model, seed):
@@ -199,7 +202,32 @@ def example(probe, inputs, ratio=1):
         check_matrices(model, draw_seed)
         model.double()
         # Rendering applies optimizer branch checks as well as model ray restrictions.
-        check_groups(model, param_groups(model, 1., 1., ADAM, 1., base_betas=(.5, .75)))
+        check_groups(model, param_groups(model, .125, .001, ADAM, .25, base_betas=(.5, .75)))
+
+        def whole(weight=None):
+            # Independently wire the complete classifier, including the attention read and final head.
+            def project(x, name):
+                matrix = model.params[model.key(name, 0)]
+                return torch.nn.functional.linear(x.flatten(2), matrix.reshape(-1, x.flatten(2).size(-1)))
+
+            data = sample((g.dims["feats"],), (2, 3))
+            h = project(data, "W_in")
+            ports = [h if port.name == "W_in" else project(h, port.name).reshape_as(sampled)
+                     for port, sampled in zip(inputs, xs)]
+            target = interpret(definition, None, ports, weight, ctx)
+            if probe.layout == "scores":
+                target = target.softmax(-1) @ project(h, "v")
+            if probe.layout == "split":
+                target = project(target, "merge")
+            expected = project(target, "W_out")
+            (actual,), _ = model(None, inputs={"x": data})
+            torch.testing.assert_close(actual, expected)
+            upstream = torch.randn(expected.shape, generator=rng, dtype=expected.dtype)
+            leaves = [data, *model.parameters()]
+            for a, b in zip(torch.autograd.grad(actual, leaves, upstream),
+                            torch.autograd.grad(expected, leaves, upstream), strict=True):
+                torch.testing.assert_close(a, b)
+
         def execute():
             values = {x.name: v for x, v in zip(inputs, xs)}
             for op in g.ops[start:]:
@@ -210,6 +238,7 @@ def example(probe, inputs, ratio=1):
 
         if not params:
             compare(execute())
+            whole()
             return
         op = next(op for op in g.ops[start:] if op.param)
         stored = model.params[model.key(op.param.name, 0)]
@@ -225,9 +254,11 @@ def example(probe, inputs, ratio=1):
         # A zero-valued operand still has a pullback. Check it before sampling a trained value.
         initial = (stored.mT if transpose else stored).detach().clone().requires_grad_()
         compare(execute(), [*xs, stored], transpose, interpret(definition, None, xs, initial, ctx), [*xs, initial])
+        whole(stored.mT if transpose else stored)
         with torch.no_grad():
             stored.copy_(w.mT if transpose else w)
         compare(execute(), [*xs, stored], transpose)
+        whole(stored.mT if transpose else stored)
 
     return definition, args, compare, check_expansion
 
@@ -579,6 +610,14 @@ def test_generality_plants():
     with patch(__name__ + ".parameterize", side_effect=corrupt), pytest.raises(AssertionError):
         run("abs_twice", extra, True)
 
+    def bypass(*args, original=derive_for):
+        result = original(*args)
+        result.graph.tensors["W_out"].producer.inputs = (result.graph.tensors["W_in"],)
+        return result
+
+    with patch(__name__ + ".derive_for", side_effect=bypass), pytest.raises(AssertionError):
+        run("phase_gate", probe, False)
+
     bias = NOVEL["softmax_bias"]
     g, inputs, finish = surround(bias.layout)
     output = bias.shipped(g, *inputs)
@@ -658,9 +697,13 @@ def test_generality_plants():
         torch.default_generator.manual_seed(321)
         model = GraphModel(derived.graph, derived, rules, Shape({k: d.base_size for k, d in g.dims.items()},
                                                                {"width": 2}, {}))
-    groups = param_groups(model, 1., 1., ADAM, 1., base_betas=(.5, .75))
+    groups = param_groups(model, .125, .001, ADAM, .25, base_betas=(.5, .75))
     check_groups(model, groups)
     first, last = groups
+    with pytest.raises(ValueError, match="derive for the optimizer"):
+        check_groups(model, [dict(first, gradient_coupled_l2=True), last])
+    with pytest.raises(AssertionError):
+        check_groups(model, [dict(first, contract=()), last])
     for key in ("lr", "eps", "weight_decay", "betas"):
         with pytest.raises(AssertionError):
             check_groups(model, [{**first, key: (.1, .2) if key == "betas" else first[key] * 2}, last])
