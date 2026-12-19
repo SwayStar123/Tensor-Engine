@@ -177,8 +177,9 @@ def image(op, defn, ins, carried):
                 return lineage.merged(lineage.placed(read, axis, span)
                                       for read, span in zip(ins, spans, strict=True))
         if len(ins) == 1:
-            if resized(out):
-                # Fractional nearest is a masked reduction, not a pure Move.
+            if resized(out) and (not isinstance(out, term.Move) or not op.attrs.get("input_shape")):
+                # A masked reduction or unbound resize lacks a digit map. A placed integer
+                # resize goes through the same verified broadcast/radix pass as any view.
                 read, = ins
                 return lineage.spread(read, op.output.dims)
             moves = instructions(defn)
