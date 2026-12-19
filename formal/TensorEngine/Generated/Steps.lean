@@ -41,7 +41,7 @@ def transpose_reuse_action_identity : Prop :=
     (∀ j, ∫ ω, (Ops.linearT k (fun i' j' => W i' j' ω) dy j) ^ 2 = k ^ 2 * (s ^ 2 * ∑ i, dy i ^ 2)) ∧
     ∑ i, ∫ ω, (Ops.linear k (fun i' j => W i' j ω) (Ops.linearT k (fun i' j => W i' j ω) dy) i) ^ 2
       = k ^ 4 * ((m : ℝ) * ((((m : ℝ) + p - 2) * s ^ 4 + μ4) * ∑ i, dy i ^ 2)) ∧
-    (0 < p → 0 < m → s ^ 4 ≤ μ4) ∧
+    (∀ (hr_at_least_one_term : 0 < p), ∀ (hr_at_least_one_term : 0 < m), s ^ 4 ≤ μ4) ∧
     (∀ X : Fin m → Ω → ℝ, (∀ j, MemLp (X j) 2) →
       IndepFun (fun ω (q : Fin p × Fin m) => W q.1 q.2 ω) (fun ω j => X j ω) →
       (∀ j, ∫ ω, (X j ω) ^ 2 = k ^ 2 * (s ^ 2 * ∑ i, dy i ^ 2)) →
@@ -50,7 +50,7 @@ def transpose_reuse_action_identity : Prop :=
 
 /-- Exponent reading of `transpose_reuse_action_identity` (coefficients generated from the engine). -/
 def transpose_reuse_action_scaling : Prop :=
-  ∀ (N σ fi fo υ κ r : ℝ), 0 < N → 1 ≤ N ^ fi → 1 ≤ N ^ fo → 1 ≤ r →
+  ∀ (N σ fi fo υ κ r : ℝ), 0 < N → ∀ (hr_at_least_one_term : 1 ≤ N ^ fi), ∀ (hr_at_least_one_term : 1 ≤ N ^ fo), 1 ≤ r →
     ((N ^ ((1 : ℝ) * σ + (1 : ℝ) * fi + ((-1 : ℝ) / 2) * fo + (1 : ℝ) * υ + (1 : ℝ) * κ)) ^ 2
         + (N ^ ((1 : ℝ) * σ + ((1 : ℝ) / 2) * fi + (1 : ℝ) * υ + (1 : ℝ) * κ)) ^ 2) / 2
       ≤ (N ^ κ) ^ 2 * (N ^ σ) ^ 2 * (N ^ υ) ^ 2

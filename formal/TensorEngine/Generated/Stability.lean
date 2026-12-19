@@ -30,7 +30,7 @@ def program_stability_identity : Prop :=
     (∀ s : Fin K, Programs.Stab.MsToZero (fun n Ws i => G n Ws i s - G' n Ws i s)) →
     (∀ δ : ENNReal, 0 < δ → ∃ B : ℝ, ∀ᶠ n in Filter.atTop,
         Programs.matsLaw M n {Ws | B < (∑ i, ‖G n Ws i‖ ^ 2) / n} ≤ δ) →
-    ∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+    ∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, ∀ (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw M n
         {Ws | ε ≤ |(∑ i, f (G' n Ws i)) / n - (∑ i, f (G n Ws i)) / n|}) Filter.atTop (nhds 0))
 
@@ -45,7 +45,7 @@ def program_stability_quantitative_identity : Prop :=
         ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw M n
           {Ws | θ k + ε ≤ Programs.Stab.ms (Programs.GenX.xin X (Programs.GenX.gvarsT mat tr X n k Ws) k
             - Programs.GenX.xin X' (Programs.GenX.gvarsT mat tr X' n k Ws) k)}) Filter.atTop (nhds 0)) →
-    ∀ s : Fin K, ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw M n
+    ∀ s : Fin K, ∀ ε : ℝ, ∀ (hd_positive_tolerance : 0 < ε), Filter.Tendsto (fun n => Programs.matsLaw M n
       {Ws | 64 * θ s + ε ≤ Programs.Stab.ms (fun i =>
         Programs.GenX.gvarsT mat tr X n K Ws i s - Programs.GenX.gvarsT mat tr X' n K Ws i s)})
       Filter.atTop (nhds 0)
@@ -55,7 +55,7 @@ def program_stability_quantitative_identity : Prop :=
 def program_stability_inputs_identity : Prop :=
   (∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X X' : Programs.GenX.InMap) (K : ℕ)
       (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (L : ℕ → ℝ), (∀ k u v, |φ k u - φ k v| ≤ L k * ‖u - v‖) →
-    (∀ (n k : ℕ) (G : Fin n → Fin k → ℝ) (i : Fin n), X k G i = φ k (G i)) →
+    ∀ (hd_row_input : ∀ (n k : ℕ) (G : Fin n → Fin k → ℝ) (i : Fin n), X k G i = φ k (G i)),
     (∀ k < K, Programs.Stab.MsToZero (fun n Ws i =>
         φ k (Programs.GenX.gvarsT mat tr X' n k Ws i) - X' k (Programs.GenX.gvarsT mat tr X' n k Ws) i)) →
     ∀ s : Fin K, Programs.Stab.MsToZero (fun n Ws i =>
@@ -74,10 +74,10 @@ def program_stability_inputs_identity : Prop :=
     (∀ R ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw M n
         {Ws | ε ≤ |(∑ i, max (A n Ws i ^ 2 - R ^ 2) 0) / n - cR R|}) Filter.atTop (nhds 0)) →
     (∀ η : ℝ, 0 < η → ∃ R, cR R < η) →
-    ∀ η : ℝ, 0 < η → ∃ R : ℝ, Filter.Tendsto (fun n => Programs.matsLaw M n
+    ∀ η : ℝ, ∀ (hd_positive_tolerance : 0 < η), ∃ R : ℝ, Filter.Tendsto (fun n => Programs.matsLaw M n
         {Ws | η ≤ (∑ i, if R < |A n Ws i| then A n Ws i ^ 2 else 0) / n}) Filter.atTop (nhds 0)) ∧
   (∀ {K : ℕ} (c : Fin K) (R : ℝ), Limits.PseudoLipschitz (fun u : Fin K → ℝ => max (u c ^ 2 - R ^ 2) 0) 1 1) ∧
   (∀ {α : Type} [MeasurableSpace α] (μ : Measure α) (f : α → ℝ), Integrable (fun x => f x ^ 2) μ →
-    ∀ η : ℝ, 0 < η → ∃ R : ℝ, ∫ x, max (f x ^ 2 - R ^ 2) 0 ∂μ < η)
+    ∀ η : ℝ, ∀ (hd_positive_tolerance : 0 < η), ∃ R : ℝ, ∫ x, max (f x ^ 2 - R ^ 2) 0 ∂μ < η)
 
 end TensorEngine

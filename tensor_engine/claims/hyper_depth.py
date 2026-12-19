@@ -19,7 +19,8 @@ SINKHORN_LEAKAGE = Claim(
                "n/(n+eps), so each column leaks at least eps/(n+eps) of a copy-constant stream."),
     terms=(),
     lean_identity="""
-∀ {n iters : ℕ} {eps : ℝ}, 1 ≤ n → 0 < eps → 2 ≤ iters → ∀ (Z : Fin n → Fin n → ℝ) (j : Fin n),
+∀ {n iters : ℕ} {eps : ℝ}, ∀ (hr_at_least_one_term : 1 ≤ n), ∀ (hf_leakage_epsilon : 0 < eps),
+  ∀ (hf_leakage_rounds : 2 ≤ iters), ∀ (Z : Fin n → Fin n → ℝ) (j : Fin n),
   ∑ i, Ops.sinkhorn iters eps Z i j ≤ (n : ℝ) / (n + eps)
 """,
 )
@@ -38,14 +39,16 @@ SINKHORN_STACK_SUP = Claim(
                "n/(n+eps), so a copy-constant stream halves about n = 4 times sooner (~6.9e5 blocks)."),
     terms=(),
     lean_identity="""
-(∀ {n d iters : ℕ} {eps σ : ℝ}, 0 < eps → 2 ≤ iters → ∀ (Z : ℕ → Fin n → Fin n → ℝ)
+(∀ {n d iters : ℕ} {eps σ : ℝ}, ∀ (hf_leakage_epsilon : 0 < eps), ∀ (hf_leakage_rounds : 2 ≤ iters),
+  ∀ (Z : ℕ → Fin n → Fin n → ℝ)
     (X : ℕ → Fin n → Fin d → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ),
-    (∀ l, X (l + 1) = Ops.hyperUpdate σ (X l) (Ops.sinkhorn iters eps (Z l)) (c l) (b l)) →
+    ∀ (hd_layer_step : ∀ l, X (l + 1) = Ops.hyperUpdate σ (X l) (Ops.sinkhorn iters eps (Z l)) (c l) (b l)),
     ∀ l, ‖X l‖ ≤ ((n : ℝ) / (n + eps)) ^ l * ‖X 0‖ +
       ∑ j ∈ Finset.range l, ((n : ℝ) / (n + eps)) ^ (l - 1 - j) * ‖fun k r => σ * (c j k * b j r)‖) ∧
-  (∀ {n d iters : ℕ} {eps σ : ℝ}, 0 < eps → 2 ≤ iters → ∀ (Z : ℕ → Fin n → Fin n → ℝ)
+  (∀ {n d iters : ℕ} {eps σ : ℝ}, ∀ (hf_leakage_epsilon : 0 < eps), ∀ (hf_leakage_rounds : 2 ≤ iters),
+    ∀ (Z : ℕ → Fin n → Fin n → ℝ)
     (X : ℕ → Fin n → Fin d → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ) (W : ℝ),
-    (∀ l, X (l + 1) = Ops.hyperUpdate σ (X l) (Ops.sinkhorn iters eps (Z l)) (c l) (b l)) →
+    ∀ (hd_layer_step : ∀ l, X (l + 1) = Ops.hyperUpdate σ (X l) (Ops.sinkhorn iters eps (Z l)) (c l) (b l)),
     (∀ j, ‖fun k r => σ * (c j k * b j r)‖ ≤ W) →
     ∀ l, ‖X l‖ ≤ ((n : ℝ) / (n + eps)) ^ l * ‖X 0‖ + W * ((n + eps) / eps))
 """,
@@ -73,35 +76,39 @@ SINKHORN_STACK_CONSENSUS = Claim(
                "SINKHORN_STACK_SUP's radius the forcing sqrt(n d) 4 eps R is positive."),
     terms=(),
     lean_identity="""
-(∀ {n iters : ℕ} {eps H : ℝ}, 1 ≤ n → 2 ≤ iters → 0 ≤ eps → 4 * Real.exp (8 * H) * eps ≤ 1 →
+(∀ {n iters : ℕ} {eps H : ℝ}, ∀ (hr_at_least_one_term : 1 ≤ n), 2 ≤ iters →
+  ∀ (hf_sinkhorn_epsilon : 0 ≤ eps), 4 * Real.exp (8 * H) * eps ≤ 1 →
     ∀ (Z : Fin n → Fin n → ℝ), (∀ i j, |Z i j| ≤ H) →
     ∀ j, |∑ i, Ops.sinkhorn iters eps Z i j - 1| ≤ 4 * Real.exp (8 * H) * eps) ∧
-  (∀ {n d iters : ℕ} (L : ℕ) {eps H : ℝ}, 1 ≤ n → 2 ≤ iters → 0 ≤ eps → 4 * Real.exp (8 * H) * eps ≤ 1 →
+  (∀ {n d iters : ℕ} (L : ℕ) {eps H : ℝ}, ∀ (hr_at_least_one_term : 1 ≤ n), 2 ≤ iters →
+    ∀ (hf_sinkhorn_epsilon : 0 ≤ eps), 4 * Real.exp (8 * H) * eps ≤ 1 →
     ∀ (Z : ℕ → Fin n → Fin n → ℝ) (X : ℕ → Fin n → Fin d → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ)
       (σ g hβ hγ W0 R : ℝ),
     (∀ l i j, |Z l i j| ≤ H) → 0 < g → 0 < hβ → g * hβ ≤ 1 → 0 ≤ W0 → 0 ≤ hγ → (∀ l, ‖X l‖ ≤ R) →
-    (∀ l, X (l + 1) = Ops.hyperUpdate σ (X l) (Ops.sinkhorn iters eps (Z l)) (c l) (b l)) →
+    ∀ (hd_layer_step : ∀ l, X (l + 1) = Ops.hyperUpdate σ (X l) (Ops.sinkhorn iters eps (Z l)) (c l) (b l)),
     (∀ l (v : Fin n → ℝ), ∑ j, v j = 0 →
       ∑ k, (∑ j, Ops.sinkhorn iters eps (Z l) j k * v j) ^ 2 ≤ (1 - g * hβ) ^ 2 * ∑ j, v j ^ 2) →
     (∀ l, |σ| * Real.sqrt (∑ k, (c l k - (n : ℝ)⁻¹ * ∑ j, c l j) ^ 2) *
       Real.sqrt (∑ r, b l r ^ 2) ≤ hγ * W0) →
-    (∀ l ≤ L, HyperDepth.frob (HyperDepth.dev (X l)) ≤ (1 - g * hβ) ^ l * HyperDepth.frob (HyperDepth.dev (X 0)) +
+    (∀ l (hd_layer_index : l ≤ L), HyperDepth.frob (HyperDepth.dev (X l)) ≤ (1 - g * hβ) ^ l * HyperDepth.frob (HyperDepth.dev (X 0)) +
         (hγ * W0 + Real.sqrt n * Real.sqrt d * (4 * Real.exp (8 * H) * eps * R)) / (g * hβ)) ∧
       hβ * ∑ l ∈ Finset.range L, HyperDepth.frob (HyperDepth.dev (X l)) ≤
         (HyperDepth.frob (HyperDepth.dev (X 0)) +
           L * (hγ * W0 + Real.sqrt n * Real.sqrt d * (4 * Real.exp (8 * H) * eps * R))) / g) ∧
-  (∀ {n d iters : ℕ} (L : ℕ) {eps H : ℝ}, 1 ≤ n → 2 ≤ iters → 0 ≤ eps → 4 * Real.exp (8 * H) * eps ≤ 1 →
+  (∀ {n d iters : ℕ} (L : ℕ) {eps H : ℝ}, ∀ (hr_at_least_one_term : 1 ≤ n), 2 ≤ iters →
+    ∀ (hf_sinkhorn_epsilon : 0 ≤ eps), 4 * Real.exp (8 * H) * eps ≤ 1 →
     ∀ (Z : ℕ → Fin n → Fin n → ℝ) (X : ℕ → Fin n → Fin d → ℝ) (Dm : ℕ → Fin n → Fin n → ℝ)
       (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ) (σ g hβ hγ W0 R DM α : ℝ),
     (∀ l i j, |Z l i j| ≤ H) → 0 < g → 0 < hβ → g * hβ ≤ 1 → 0 ≤ DM * α → (∀ l, ‖X l‖ ≤ R) →
-    (∀ l, X (l + 1) = Ops.hyperUpdate σ (X l) (Ops.sinkhorn iters eps (Z l)) (c l) (b l)) →
+    ∀ (hd_layer_step : ∀ l, X (l + 1) = Ops.hyperUpdate σ (X l) (Ops.sinkhorn iters eps (Z l)) (c l) (b l)),
     (∀ l (v : Fin n → ℝ), ∑ j, v j = 0 →
       ∑ k, (∑ j, Ops.sinkhorn iters eps (Z l) j k * v j) ^ 2 ≤ (1 - g * hβ) ^ 2 * ∑ j, v j ^ 2) →
     (∀ l, |σ| * Real.sqrt (∑ k, (c l k - (n : ℝ)⁻¹ * ∑ j, c l j) ^ 2) *
       Real.sqrt (∑ r, b l r ^ 2) ≤ hγ * W0) →
     (∀ l k, ∑ j, Dm l j k = 0) →
-    (∀ l (v : Fin n → ℝ), ∑ j, v j = 0 →
-      ∑ k, (∑ j, Dm l j k * v j) ^ 2 ≤ (DM * α * hβ) ^ 2 * ∑ j, v j ^ 2) →
+    ∀ (hp_the_feedback_operator_s_norm_bound_not_from_the_sinkhorn_jacobian_ :
+      ∀ l (v : Fin n → ℝ), ∑ j, v j = 0 →
+      ∑ k, (∑ j, Dm l j k * v j) ^ 2 ≤ (DM * α * hβ) ^ 2 * ∑ j, v j ^ 2),
     ∑ l ∈ Finset.range L, HyperDepth.frob (fun k r => ∑ j, Dm l j k * X l j r) ≤
       (DM * α / g) * (HyperDepth.frob (HyperDepth.dev (X 0)) +
         L * (hγ * W0 + Real.sqrt n * Real.sqrt d * (4 * Real.exp (8 * H) * eps * R))))
@@ -129,10 +136,11 @@ SINKHORN_ROW_DEFECT = Claim(
                "lies within delta = max(exp(d) - 1, 1 - (1 - e) exp(-d)) of 1."),
     terms=(),
     lean_identity="""
-(∀ (q g D0 : ℝ) (D : ℕ → ℝ), 0 ≤ q → q < 1 → D 0 ≤ D0 →
-    (∀ t, D (t + 1) ≤ q * (q * D t + g) + g) →
+(∀ (q g D0 : ℝ) (D : ℕ → ℝ), 0 ≤ q → q < 1 → ∀ (hd_initial_bound : D 0 ≤ D0),
+    ∀ (hp_each_round_s_step_on_the_row_sums_hilbert_distance_to_1_from_birkhoff_s_contraction_of_hilbert_s_projective_metric_by_tanh_delta_4_birkhoff_1957_bushell_1973_not_formalised :
+      ∀ t, D (t + 1) ≤ q * (q * D t + g) + g),
     ∀ t, D t ≤ q ^ (2 * t) * D0 + g * (1 - q ^ (2 * t)) / (1 - q)) ∧
-  (∀ (n : ℕ) (r : Fin n → ℝ) (d e : ℝ), 0 < n →
+  (∀ (n : ℕ) (r : Fin n → ℝ) (d e : ℝ), ∀ (hr_at_least_one_term : 0 < n),
     (∀ i j, r i ≤ Real.exp d * r j) → (1 - e) * n ≤ ∑ i, r i → ∑ i, r i ≤ n →
     ∀ j, 1 - e ≤ Real.exp d * r j ∧ r j ≤ Real.exp d)
 """,
@@ -165,15 +173,19 @@ STREAM_MEAN_RETENTION = Claim(
     lean_identity="""
 (∀ (a b φ y : ℝ), 0 ≤ a → 0 ≤ b → 0 < φ → φ ≤ 1 → a - b ≤ y → 0 ≤ y →
     φ * ((1 - φ) * a ^ 2) - (1 - φ) * b ^ 2 ≤ φ * y ^ 2) ∧
-  (∀ (n K τ e δ φ θ ρ a s a' s' W : ℝ), 1 ≤ n → 0 < φ → φ ≤ 1 → 0 < θ → 0 ≤ a → 0 ≤ W →
+  (∀ (n K τ e δ φ θ ρ a s a' s' W : ℝ), ∀ (hr_at_least_one_term : 1 ≤ n), 0 < φ → φ ≤ 1 → 0 < θ → 0 ≤ a → 0 ≤ W →
     n * (n - 1) ≤ K → s ≤ K * a →
-    ρ = (1 - φ) * (1 - δ) ^ 2 - (1 / φ - 1) * (δ ^ 2 * K / n) →
-    (1 - φ) * (1 - δ) ^ 2 * a - (1 / φ - 1) * (δ ^ 2 / n) * s ≤ a' →
-    s' ≤ (1 + 1 / θ) * n * e ^ 2 * a + (1 + θ) * τ ^ 2 * s →
+    ∀ (hd_retention_parameters : ρ = (1 - φ) * (1 - δ) ^ 2 - (1 / φ - 1) * (δ ^ 2 * K / n)),
+    ∀ (hp_the_averaged_bounds_of_one_block_e_mean_y_2_from_the_pointwise_mean_y_r_bar_mu_delta_sqrt_s_n_e_s_from_d_sqrt_n_e_mu_tau_sqrt_s_and_the_centred_write_s_cross_terms_vanishing_in_expectation_their_pointwise_parts_are_not_formalised :
+      (1 - φ) * (1 - δ) ^ 2 * a - (1 / φ - 1) * (δ ^ 2 / n) * s ≤ a'),
+    ∀ (hp_the_averaged_bounds_of_one_block_e_mean_y_2_from_the_pointwise_mean_y_r_bar_mu_delta_sqrt_s_n_e_s_from_d_sqrt_n_e_mu_tau_sqrt_s_and_the_centred_write_s_cross_terms_vanishing_in_expectation_their_pointwise_parts_are_not_formalised :
+      s' ≤ (1 + 1 / θ) * n * e ^ 2 * a + (1 + θ) * τ ^ 2 * s),
     (1 + θ) * τ ^ 2 * K + (1 + 1 / θ) * n * e ^ 2 ≤ K * ρ →
     ρ * a ≤ a' + W ∧ s' + n * (n - 1) * W ≤ K * (a' + W)) ∧
-  (∀ (n δ e τ x φ θ : ℝ), 1 ≤ n → 0 < δ → 0 < e → 0 < τ → 0 < x → 0 < 1 - δ - δ * x →
-    τ + e / x ≤ 1 - δ - δ * x → φ = δ * x / (1 - δ) → θ = e / (τ * x) →
+  (∀ (n δ e τ x φ θ : ℝ), ∀ (hr_at_least_one_term : 1 ≤ n), 0 < δ → 0 < e → 0 < τ → ∀ (hf_mean_retention : 0 < x),
+    ∀ (hf_mean_retention : 0 < 1 - δ - δ * x),
+    ∀ (hf_mean_retention : τ + e / x ≤ 1 - δ - δ * x), ∀ (hd_retention_parameters : φ = δ * x / (1 - δ)),
+      ∀ (hd_retention_parameters : θ = e / (τ * x)),
     0 < φ ∧ φ ≤ 1 ∧ 0 < θ ∧
       (1 - φ) * (1 - δ) ^ 2 - (1 / φ - 1) * (δ ^ 2 * (n * x ^ 2) / n) = (1 - δ - δ * x) ^ 2 ∧
       (1 + θ) * τ ^ 2 * (n * x ^ 2) + (1 + 1 / θ) * n * e ^ 2 ≤ n * x ^ 2 * (1 - δ - δ * x) ^ 2)

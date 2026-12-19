@@ -45,14 +45,15 @@ SOFTMAX_REPEATED_KEY_SPREAD = Claim(
   (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (M : ℝ),
     (∀ j k, j ≤ q → k ≤ q → s j - s k ≤ 2 * M) →
     Real.exp (-(2 * M)) * {_K} ≤ 1 / ∑ k, Ops.causalSoftmaxRow q s k ^ 2) ∧
-  ∀ (m : ℕ) (q : Fin (2 * m)), (q : ℕ) + 1 = 2 * m →
+  ∀ (m : ℕ) (q : Fin (2 * m)), ∀ (hd_final_query : (q : ℕ) + 1 = 2 * m),
     (∀ t : ℝ,
-      (∀ j k, j ≤ q → k ≤ q → decide ((j : ℕ) < m) = decide ((k : ℕ) < m) → {_TWO} j = {_TWO} k) ∧
-      (∀ k, k ≤ q → 1 / 2 * {_K}
+      (∀ j k, ∀ (hd_visible_index : j ≤ q) (hd_visible_index : k ≤ q),
+        ∀ (hd_same_key_class : decide ((j : ℕ) < m) = decide ((k : ℕ) < m)), {_TWO} j = {_TWO} k) ∧
+      (∀ k, ∀ (hd_visible_index : k ≤ q), 1 / 2 * {_K}
         ≤ ((Finset.univ.filter fun j => j ≤ q ∧ decide ((j : ℕ) < m) = decide ((k : ℕ) < m)).card : ℝ)) ∧
       ∀ k, Ops.causalSoftmaxRow q {_TWO} k
         = (if (k : ℕ) < m then Real.exp t else 1) / ((m : ℝ) * (Real.exp t + 1))) ∧
-    ∀ c : ℝ, c < 1 → ∃ t : ℝ, ∀ k : Fin (2 * m), (k : ℕ) < m →
+    ∀ c : ℝ, ∀ (hd_sharpness_threshold : c < 1), ∃ t : ℝ, ∀ k : Fin (2 * m), (k : ℕ) < m →
       c * (1 / (1 / 2 * {_K})) < Ops.causalSoftmaxRow q {_TWO} k
 """,
 )
@@ -74,26 +75,29 @@ SOFTMAX_DERIVATIVE_NONCANCELLATION = Claim(
                "at some t."),
     terms=(),
     lean_identity=f"""
-(∀ (T : ℕ) (q : Fin T) (s v : Fin T → ℝ) (a b : ℝ), 0 ≤ a →
-    (∀ k, k ≤ q → a / {_K} ≤ Ops.causalSoftmaxRow q s k ∧ Ops.causalSoftmaxRow q s k ≤ b / {_K}) →
+(∀ (T : ℕ) (q : Fin T) (s v : Fin T → ℝ) (a b : ℝ), ∀ (hp_spread_attention_beyond_the_sample : 0 ≤ a),
+    ∀ (hp_spread_attention_beyond_the_sample :
+      ∀ k, k ≤ q → a / {_K} ≤ Ops.causalSoftmaxRow q s k ∧ Ops.causalSoftmaxRow q s k ≤ b / {_K}),
     (a / {_K}) ^ 2 * {_DEV} ≤ {_DS} ∧ {_DS} ≤ (b / {_K}) ^ 2 * {_DEV}) ∧
-  (∀ (T : ℕ) (q : Fin T) (s v : Fin T → ℝ) (a b ε : ℝ), 0 ≤ a → 0 ≤ ε →
-    (∀ k, k ≤ q → a / {_K} ≤ Ops.causalSoftmaxRow q s k ∧ Ops.causalSoftmaxRow q s k ≤ b / {_K}) →
-    ε ^ 2 * {_NRM} ≤ {_DEV} →
+  (∀ (T : ℕ) (q : Fin T) (s v : Fin T → ℝ) (a b ε : ℝ), ∀ (hp_spread_attention_beyond_the_sample : 0 ≤ a),
+    ∀ (hp_spread_attention_beyond_the_sample : 0 ≤ ε),
+    ∀ (hp_spread_attention_beyond_the_sample :
+      ∀ k, k ≤ q → a / {_K} ≤ Ops.causalSoftmaxRow q s k ∧ Ops.causalSoftmaxRow q s k ≤ b / {_K}),
+    ∀ (hp_spread_attention_beyond_the_sample : ε ^ 2 * {_NRM} ≤ {_DEV}),
     (a * ε / {_K}) ^ 2 * {_NRM} ≤ {_DS} ∧ {_DS} ≤ (b / {_K}) ^ 2 * {_NRM}) ∧
-  (∀ (T : ℕ) (q : Fin T) (s v : Fin T → ℝ) (b c0 : ℝ), 0 < b →
-    (∀ k, k ≤ q → Ops.causalSoftmaxRow q s k ≤ b / {_K}) →
+  (∀ (T : ℕ) (q : Fin T) (s v : Fin T → ℝ) (b c0 : ℝ), ∀ (hp_spread_attention_beyond_the_sample : 0 < b),
+    ∀ (hp_spread_attention_beyond_the_sample : ∀ k, k ≤ q → Ops.causalSoftmaxRow q s k ≤ b / {_K}),
     (c0 / {_K}) ^ 2 * {_NRM} ≤ {_DS} → (c0 / b) ^ 2 * {_NRM} ≤ {_DEV}) ∧
   (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (c : ℝ) (k : Fin T),
     Ops.causalSoftmaxBackRow q s (fun _ => c) k = 0) ∧
-  ∀ (m : ℕ) (q : Fin (2 * m)), (q : ℕ) + 1 = 2 * m →
+  ∀ (m : ℕ) (q : Fin (2 * m)), ∀ (hd_final_query : (q : ℕ) + 1 = 2 * m),
     (∀ t : ℝ,
       (∀ k, Ops.causalSoftmaxRow q {_TWO} k ≤ 2 / {_K}) ∧
       (∑ j, if j ≤ q then {_SIGN} j else 0) = 0 ∧
       ∑ k, Ops.causalSoftmaxBackRow q {_TWO} {_SIGN} k ^ 2
         = (4 * (Real.exp t / (Real.exp t + 1)) * (1 / (Real.exp t + 1))) ^ 2 / {_K} ^ 2
           * ∑ k, (if k ≤ q then {_SIGN} k ^ 2 else 0)) ∧
-    ∀ c : ℝ, 0 < c → ∃ t : ℝ,
+    ∀ c : ℝ, ∀ (hd_positive_tolerance : 0 < c), ∃ t : ℝ,
       ∑ k, Ops.causalSoftmaxBackRow q {_TWO} {_SIGN} k ^ 2
         < (c / {_K}) ^ 2 * ∑ k, (if k ≤ q then {_SIGN} k ^ 2 else 0)
 """,
@@ -115,14 +119,16 @@ SOFTMAX_SCORE_COMPARISON = Claim(
                "s' = 0 have P_k > c P'_k."),
     terms=(),
     lean_identity=f"""
-(∀ (T : ℕ) (q : Fin T) (s s' : Fin T → ℝ) (r : ℝ), 0 ≤ r → (∀ j, j ≤ q → |s j - s' j| ≤ r) →
-    (∀ k, k ≤ q → Real.exp (-(2 * r)) * {_PW2} k ≤ {_PW} k ∧ {_PW} k ≤ Real.exp (2 * r) * {_PW2} k) ∧
+(∀ (T : ℕ) (q : Fin T) (s s' : Fin T → ℝ) (r : ℝ), ∀ (hd_perturbation_radius : 0 ≤ r),
+  ∀ (hd_perturbation_radius : (∀ j, j ≤ q → |s j - s' j| ≤ r)),
+    (∀ k, ∀ (hd_visible_index : k ≤ q), Real.exp (-(2 * r)) * {_PW2} k ≤ {_PW} k ∧ {_PW} k ≤ Real.exp (2 * r) * {_PW2} k) ∧
     (Real.exp (-(4 * r)) * (1 / ∑ k, {_PW2} k ^ 2) ≤ 1 / ∑ k, {_PW} k ^ 2 ∧
       1 / ∑ k, {_PW} k ^ 2 ≤ Real.exp (4 * r) * (1 / ∑ k, {_PW2} k ^ 2)) ∧
-    ∀ pm pm' : ℝ, ((∃ k, k ≤ q ∧ {_PW} k = pm) ∧ ∀ k, k ≤ q → {_PW} k ≤ pm) →
-      ((∃ k, k ≤ q ∧ {_PW2} k = pm') ∧ ∀ k, k ≤ q → {_PW2} k ≤ pm') →
+    ∀ pm pm' : ℝ, ∀ (hd_row_maximum : ((∃ k, k ≤ q ∧ {_PW} k = pm) ∧ ∀ k, k ≤ q → {_PW} k ≤ pm)),
+      ∀ (hd_row_maximum : ((∃ k, k ≤ q ∧ {_PW2} k = pm') ∧ ∀ k, k ≤ q → {_PW2} k ≤ pm')),
       Real.exp (-(2 * r)) * pm' ≤ pm ∧ pm ≤ Real.exp (2 * r) * pm') ∧
-  ∀ r : ℝ, 0 < r → ∀ c : ℝ, c < Real.exp (2 * r) → ∃ (n : ℕ) (s : Fin (n + 1) → ℝ), (∀ j, |s j| ≤ r) ∧
+  ∀ r : ℝ, ∀ (hd_perturbation_radius : 0 < r), ∀ c : ℝ, ∀ (hd_sharpness_threshold : c < Real.exp (2 * r)),
+    ∃ (n : ℕ) (s : Fin (n + 1) → ℝ), (∀ j, |s j| ≤ r) ∧
     c * Ops.causalSoftmaxRow (Fin.last n) (fun _ => 0) (Fin.last n) < Ops.causalSoftmaxRow (Fin.last n) s (Fin.last n)
 """,
 )
@@ -145,22 +151,23 @@ SOFTMAX_CONCENTRATION = Claim(
                "and the outside mass 1 / (e^t + 1) is below its bound m e^{-t}."),
     terms=(),
     lean_identity=f"""
-(∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (A : Finset (Fin T)), (∀ k ∈ A, k ≤ q) →
-    0 < ∑ k ∈ A, {_PW} k → 1 / ∑ k, {_PW} k ^ 2 ≤ (A.card : ℝ) / (∑ k ∈ A, {_PW} k) ^ 2) ∧
-  (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (pm : ℝ), ((∃ k, k ≤ q ∧ {_PW} k = pm) ∧ ∀ k, k ≤ q → {_PW} k ≤ pm) →
+(∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (A : Finset (Fin T)), ∀ (hd_visible_index : ∀ k ∈ A, k ≤ q),
+    ∀ (hd_subset_mass : 0 < ∑ k ∈ A, {_PW} k), 1 / ∑ k, {_PW} k ^ 2 ≤ (A.card : ℝ) / (∑ k ∈ A, {_PW} k) ^ 2) ∧
+  (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (pm : ℝ), ∀ (hd_row_maximum : ((∃ k, k ≤ q ∧ {_PW} k = pm) ∧
+    ∀ k, k ≤ q → {_PW} k ≤ pm)),
     ∑ k, {_PW} k ^ 2 ≤ pm) ∧
-  (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (A : Finset (Fin T)) (top : Fin T), top ≤ q →
+  (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (A : Finset (Fin T)) (top : Fin T), ∀ (hd_visible_index : top ≤ q),
     ({_OUT}) ≤ ∑ j, if j ≤ q ∧ j ∉ A then Real.exp (s j - s top) else 0) ∧
-  (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (top : Fin T) (h : ℝ), top ≤ q →
+  (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (top : Fin T) (h : ℝ), ∀ (hd_visible_index : top ≤ q),
     (∑ k, if k ≤ q ∧ s k ≤ s top - h then {_PW} k else 0)
       ≤ ((Finset.univ.filter fun k => k ≤ q ∧ s k ≤ s top - h).card : ℝ) * Real.exp (-h)) ∧
-  ∀ (m : ℕ) (q : Fin (2 * m)), (q : ℕ) + 1 = 2 * m → ∀ t : ℝ,
-    (∀ k ∈ {_A}, k ≤ q) ∧ (∃ k, k ≤ q ∧ k ∉ {_A}) ∧
+  ∀ (m : ℕ) (q : Fin (2 * m)), ∀ (hd_final_query : (q : ℕ) + 1 = 2 * m), ∀ t : ℝ,
+    (∀ k (hd_first_key_class : k ∈ {_A}), k ≤ q) ∧ (∃ k, k ≤ q ∧ k ∉ {_A}) ∧
     {_MA} = Real.exp t / (Real.exp t + 1) ∧
     1 / ∑ k, Ops.causalSoftmaxRow q {_TWO} k ^ 2
       = (m : ℝ) * (Real.exp t + 1) ^ 2 / (Real.exp t ^ 2 + 1) ∧
     1 / ∑ k, Ops.causalSoftmaxRow q {_TWO} k ^ 2 < ({_A}.card : ℝ) / {_MA} ^ 2 ∧
-    (∀ top : Fin (2 * m), (top : ℕ) = 0 →
+    (∀ top : Fin (2 * m), ∀ (hd_first_key_class : (top : ℕ) = 0),
       (∑ k, if k ≤ q ∧ k ∉ {_A} then Ops.causalSoftmaxRow q {_TWO} k else 0) = 1 / (Real.exp t + 1) ∧
       1 / (Real.exp t + 1) < ∑ j, if j ≤ q ∧ j ∉ {_A} then Real.exp ({_TWO} j - {_TWO} top) else 0)
 """,

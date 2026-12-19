@@ -19,7 +19,7 @@ SDE_FIXED_STATIONARY_STATE = Claim(
                "parameter)."),
     terms=(),
     lean_identity="""
-∀ (b S : ℝ) (x : ℤ → ℝ), 0 ≤ b → b < 1 → (∀ j, |x j| ≤ S) →
+∀ (b S : ℝ) (x : ℤ → ℝ), ∀ (hf_rendered_beta : 0 ≤ b), ∀ (hf_rendered_beta : b < 1), (∀ j, |x j| ≤ S) →
   let M : (ℤ → ℝ) → ℤ → ℝ := fun x t => (1 - b) * ∑' j : ℕ, b ^ j * x (t - j)
   (∀ t, |M x t| ≤ S) ∧
   (∀ t, M x (t + 1) = b * M x t + (1 - b) * x (t + 1)) ∧
@@ -38,9 +38,11 @@ SDE_ADAM_ENTRANCE = Claim(
                "weighted mean of g_k^2 (>= lambda if every g_k^2 >= lambda). This is not the slow or hybrid limit."),
     terms=(),
     lean_identity="""
-(∀ (b1 b2 e G : ℝ) (g : ℕ → ℝ) (t : ℕ), 0 ≤ b1 → b1 < 1 → 0 ≤ b2 → b2 < 1 → 0 < e → 1 ≤ t →
-  (∀ k, 1 ≤ k → k ≤ t → |g k| ≤ G) → |Ops.adamUpdate b1 b2 e g t| ≤ G / e) ∧
-(∀ (b2 lam : ℝ) (g : ℕ → ℝ) (t : ℕ), 0 ≤ b2 → b2 < 1 → 1 ≤ t → (∀ k, 1 ≤ k → k ≤ t → lam ≤ g k ^ 2) →
+(∀ (b1 b2 e G : ℝ) (g : ℕ → ℝ) (t : ℕ), ∀ (hf_optimizer_betas : 0 ≤ b1), ∀ (hf_optimizer_betas : b1 < 1),
+  ∀ (hf_optimizer_betas : 0 ≤ b2), ∀ (hf_optimizer_betas : b2 < 1), 0 < e → ∀ (hd_step_count : 1 ≤ t),
+  ∀ (hd_step_envelope : (∀ k, 1 ≤ k → k ≤ t → |g k| ≤ G)), |Ops.adamUpdate b1 b2 e g t| ≤ G / e) ∧
+(∀ (b2 lam : ℝ) (g : ℕ → ℝ) (t : ℕ), ∀ (hf_optimizer_betas : 0 ≤ b2), ∀ (hf_optimizer_betas : b2 < 1),
+  ∀ (hd_step_count : 1 ≤ t), ∀ (hd_step_envelope : (∀ k, 1 ≤ k → k ≤ t → lam ≤ g k ^ 2)),
   lam ≤ Ops.adamEma b2 (fun k => (1 - b2) * g k * g k) t / Ops.biasCorrection b2 t) ∧
 ∃ (b1 b2 e : ℝ) (g : ℕ → ℝ) (t : ℕ), 0 ≤ b1 ∧ b1 < 1 ∧ 0 ≤ b2 ∧ b2 < 1 ∧ 0 < e ∧ 1 ≤ t ∧
   |Ops.adamUpdate b1 b2 e g t| < 1 / e ∧ 0 < |Ops.adamUpdate b1 b2 e g t|

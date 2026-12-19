@@ -31,9 +31,9 @@ def shift_gaussian_moments_identity : Prop :=
     Used by: smooth-shift SGD coefficient certificates. -/
 def shift_sgd_expectation_identity : Prop :=
   ∀ (F F' : ℝ → ℝ) (S2 B c : ℝ),
-    (∀ x, HasDerivAt F (F' x) x) →
-    (∀ x y, |F' x - F' y| ≤ S2 * |x - y|) →
-    Measurable F' → (∀ x, |F' x| ≤ B) → 0 ≤ c →
+    ∀ (hf_shift_readout : ∀ x, HasDerivAt F (F' x) x),
+    ∀ (hf_shift_readout : ∀ x y, |F' x - F' y| ≤ S2 * |x - y|),
+    ∀ (hr_measurable : Measurable F'), ∀ (hf_shift_readout : (∀ x, |F' x| ≤ B)), 0 ≤ c →
     ∀ (v τ : NNReal), τ ≠ 0 →
       ((((c * τ) * τ) * (∫ s, F' s ^ 2 ∂(ProbabilityTheory.gaussianReal 0 v))) * (1 - (((S2 * Real.sqrt (2 / Real.pi)) * c) * τ))) ≤
         -(∫ z : ℝ × ℝ, z.2 * (F (z.1 - c * F' z.1 * z.2) - F z.1)
@@ -44,10 +44,10 @@ def shift_sgd_expectation_identity : Prop :=
     Used by: smooth-shift Adam coefficient certificates. -/
 def shift_adam_expectation_identity : Prop :=
   ∀ (F F' : ℝ → ℝ) (S2 B k η ε : ℝ),
-    (∀ x, HasDerivAt F (F' x) x) →
-    (∀ x y, |F' x - F' y| ≤ S2 * |x - y|) →
-    Measurable F' → (∀ x, |F' x| ≤ B) → 0 < B →
-    0 ≤ k → 0 ≤ η → 0 ≤ ε →
+    ∀ (hf_shift_readout : ∀ x, HasDerivAt F (F' x) x),
+    ∀ (hf_shift_readout : ∀ x y, |F' x - F' y| ≤ S2 * |x - y|),
+    ∀ (hr_measurable : Measurable F'), ∀ (hf_shift_readout : (∀ x, |F' x| ≤ B)), ∀ (hf_shift_readout : 0 < B),
+    ∀ (hf_shift_multiplier : 0 ≤ k), 0 ≤ η → ∀ (hf_nonnegative_eps : 0 ≤ ε),
     ∀ (v τ : NNReal), τ ≠ 0 →
       (η * ((((k * Real.sqrt (2 / Real.pi)) * τ) * (((∫ s, F' s ^ 2 ∂(ProbabilityTheory.gaussianReal 0 v)) / B) - (((S2 * k) * η) * (1 / 2 : ℝ)))) - ε)) ≤
         -(∫ z : ℝ × ℝ, z.2 *
@@ -59,9 +59,10 @@ def shift_adam_expectation_identity : Prop :=
     Used by: monotone-shift Adam coefficient certificates: pointwise shift bound. -/
 def shift_monotone_pointwise_identity : Prop :=
   ∀ (F F' : ℝ → ℝ) (S2 s u m L : ℝ),
-    (∀ x, HasDerivAt F (F' x) x) →
-    (∀ x y, |F' x - F' y| ≤ S2 * |x - y|) →
-    Monotone F → (∀ x, 0 ≤ F' x) → 0 ≤ m → (u = 0 → m = 0) → 0 ≤ L →
+    ∀ (hf_shift_readout : ∀ x, HasDerivAt F (F' x) x),
+    ∀ (hf_shift_readout : ∀ x y, |F' x - F' y| ≤ S2 * |x - y|),
+    ∀ (hf_shift_readout : Monotone F), ∀ (hf_shift_readout : (∀ x, 0 ≤ F' x)), 0 ≤ m → (u = 0 → m = 0) →
+      ∀ (hf_shift_readout : 0 ≤ L),
     min m L * max (F' s - L * S2 / 2) 0 ≤
       |F (s - Real.sign u * m) - F s|
 
@@ -69,10 +70,12 @@ def shift_monotone_pointwise_identity : Prop :=
     Used by: monotone-shift Adam coefficient certificates: product-Gaussian expectation. -/
 def shift_monotone_expectation_identity : Prop :=
   ∀ (F F' : ℝ → ℝ) (S2 B k η ε L : ℝ),
-    (∀ x, HasDerivAt F (F' x) x) →
-    (∀ x y, |F' x - F' y| ≤ S2 * |x - y|) →
-    Measurable F' → (∀ x, 0 ≤ F' x) → (∀ x, F' x ≤ B) → 0 < B →
-    0 < k → 0 ≤ η → 0 ≤ ε → 0 < L → L ≤ k * η / 2 →
+    ∀ (hf_shift_readout : ∀ x, HasDerivAt F (F' x) x),
+    ∀ (hf_shift_readout : ∀ x y, |F' x - F' y| ≤ S2 * |x - y|),
+    ∀ (hr_measurable : Measurable F'), ∀ (hf_shift_readout : (∀ x, 0 ≤ F' x)), ∀ (hf_shift_readout : (∀ x, F' x ≤ B)),
+      ∀ (hf_shift_readout : 0 < B),
+    ∀ (hf_shift_multiplier : 0 < k), 0 ≤ η → ∀ (hf_nonnegative_eps : 0 ≤ ε), ∀ (hf_shift_readout : 0 < L),
+      ∀ (hf_shift_readout : L ≤ k * η / 2),
     ∀ (v τ : NNReal), τ ≠ 0 →
       ((L * ((((k * Real.sqrt (2 / Real.pi)) * τ) * (((∫ s, F' s ^ 2 ∂(ProbabilityTheory.gaussianReal 0 v)) / B) - ((L * S2) * (1 / 2 : ℝ)))) - ε)) / k) ≤
         -(∫ z : ℝ × ℝ, z.2 *

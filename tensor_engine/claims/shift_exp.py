@@ -109,9 +109,9 @@ SHIFT_SGD_EXPECTATION = Claim(
     terms=(),
     lean_identity=f"""
 ∀ (F F' : ℝ → ℝ) (S2 B c : ℝ),
-  (∀ x, HasDerivAt F (F' x) x) →
-  (∀ x y, |F' x - F' y| ≤ S2 * |x - y|) →
-  Measurable F' → (∀ x, |F' x| ≤ B) → 0 ≤ c →
+  ∀ (hf_shift_readout : ∀ x, HasDerivAt F (F' x) x),
+  ∀ (hf_shift_readout : ∀ x y, |F' x - F' y| ≤ S2 * |x - y|),
+  ∀ (hr_measurable : Measurable F'), ∀ (hf_shift_readout : (∀ x, |F' x| ≤ B)), 0 ≤ c →
   ∀ (v τ : NNReal), τ ≠ 0 →
     {render_lean(sgd_expectation_bound(c=Q(theta("c")), tau=Q(theta("tau")), moment=Q(theta("moment")), derivative_lipschitz=Q(theta("S2")), gaussian_abs=Q(theta("gaussian_abs"))).e, {"c": "c", "tau": "τ", "moment": "(∫ s, F' s ^ 2 ∂(ProbabilityTheory.gaussianReal 0 v))", "S2": "S2", "gaussian_abs": "Real.sqrt (2 / Real.pi)"})} ≤
       -(∫ z : ℝ × ℝ, z.2 * (F (z.1 - c * F' z.1 * z.2) - F z.1)
@@ -127,10 +127,10 @@ SHIFT_ADAM_EXPECTATION = Claim(
     terms=(),
     lean_identity=f"""
 ∀ (F F' : ℝ → ℝ) (S2 B k η ε : ℝ),
-  (∀ x, HasDerivAt F (F' x) x) →
-  (∀ x y, |F' x - F' y| ≤ S2 * |x - y|) →
-  Measurable F' → (∀ x, |F' x| ≤ B) → 0 < B →
-  0 ≤ k → 0 ≤ η → 0 ≤ ε →
+  ∀ (hf_shift_readout : ∀ x, HasDerivAt F (F' x) x),
+  ∀ (hf_shift_readout : ∀ x y, |F' x - F' y| ≤ S2 * |x - y|),
+  ∀ (hr_measurable : Measurable F'), ∀ (hf_shift_readout : (∀ x, |F' x| ≤ B)), ∀ (hf_shift_readout : 0 < B),
+  ∀ (hf_shift_multiplier : 0 ≤ k), 0 ≤ η → ∀ (hf_nonnegative_eps : 0 ≤ ε),
   ∀ (v τ : NNReal), τ ≠ 0 →
     {render_lean(adam_expectation_bound(k=Q(theta("k")), eta=Q(theta("eta")), eps=Q(theta("eps")), tau=Q(theta("tau")), moment=Q(theta("moment")), derivative_sup=Q(theta("B")), derivative_lipschitz=Q(theta("S2")), gaussian_abs=Q(theta("gaussian_abs"))).e, {"k": "k", "eta": "η", "eps": "ε", "tau": "τ", "moment": "(∫ s, F' s ^ 2 ∂(ProbabilityTheory.gaussianReal 0 v))", "B": "B", "S2": "S2", "gaussian_abs": "Real.sqrt (2 / Real.pi)"})} ≤
       -(∫ z : ℝ × ℝ, z.2 *
@@ -147,9 +147,10 @@ SHIFT_MONOTONE_POINTWISE = Claim(
     terms=(),
     lean_identity="""
 ∀ (F F' : ℝ → ℝ) (S2 s u m L : ℝ),
-  (∀ x, HasDerivAt F (F' x) x) →
-  (∀ x y, |F' x - F' y| ≤ S2 * |x - y|) →
-  Monotone F → (∀ x, 0 ≤ F' x) → 0 ≤ m → (u = 0 → m = 0) → 0 ≤ L →
+  ∀ (hf_shift_readout : ∀ x, HasDerivAt F (F' x) x),
+  ∀ (hf_shift_readout : ∀ x y, |F' x - F' y| ≤ S2 * |x - y|),
+  ∀ (hf_shift_readout : Monotone F), ∀ (hf_shift_readout : (∀ x, 0 ≤ F' x)), 0 ≤ m → (u = 0 → m = 0) →
+    ∀ (hf_shift_readout : 0 ≤ L),
   min m L * max (F' s - L * S2 / 2) 0 ≤
     |F (s - Real.sign u * m) - F s|
 """,
@@ -162,10 +163,12 @@ SHIFT_MONOTONE_EXPECTATION = Claim(
     terms=(),
     lean_identity=f"""
 ∀ (F F' : ℝ → ℝ) (S2 B k η ε L : ℝ),
-  (∀ x, HasDerivAt F (F' x) x) →
-  (∀ x y, |F' x - F' y| ≤ S2 * |x - y|) →
-  Measurable F' → (∀ x, 0 ≤ F' x) → (∀ x, F' x ≤ B) → 0 < B →
-  0 < k → 0 ≤ η → 0 ≤ ε → 0 < L → L ≤ k * η / 2 →
+  ∀ (hf_shift_readout : ∀ x, HasDerivAt F (F' x) x),
+  ∀ (hf_shift_readout : ∀ x y, |F' x - F' y| ≤ S2 * |x - y|),
+  ∀ (hr_measurable : Measurable F'), ∀ (hf_shift_readout : (∀ x, 0 ≤ F' x)), ∀ (hf_shift_readout : (∀ x, F' x ≤ B)),
+    ∀ (hf_shift_readout : 0 < B),
+  ∀ (hf_shift_multiplier : 0 < k), 0 ≤ η → ∀ (hf_nonnegative_eps : 0 ≤ ε), ∀ (hf_shift_readout : 0 < L),
+    ∀ (hf_shift_readout : L ≤ k * η / 2),
   ∀ (v τ : NNReal), τ ≠ 0 →
     {render_lean(monotone_expectation_bound(k=Q(theta("k")), eps=Q(theta("eps")), tau=Q(theta("tau")), moment=Q(theta("moment")), derivative_sup=Q(theta("B")), derivative_lipschitz=Q(theta("S2")), selected_l=Q(theta("L")), gaussian_abs=Q(theta("gaussian_abs"))).e, {"k": "k", "L": "L", "eps": "ε", "tau": "τ", "moment": "(∫ s, F' s ^ 2 ∂(ProbabilityTheory.gaussianReal 0 v))", "B": "B", "S2": "S2", "gaussian_abs": "Real.sqrt (2 / Real.pi)"})} ≤
       -(∫ z : ℝ × ℝ, z.2 *

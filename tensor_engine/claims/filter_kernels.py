@@ -19,9 +19,10 @@ SDE_BETA_CLOCK_KERNEL = Claim(
                "nonzero). Linear EMA kernels only; no weak error for nonlinear solutions."),
     terms=(),
     lean_identity="""
-(∀ (g g' : ℝ) (n : ℕ), 0 < g → 0 < g' → g ≤ 1 → g' ≤ 1 →
+(∀ (g g' : ℝ) (n : ℕ), ∀ (hf_rendered_beta : 0 < g), ∀ (hf_rendered_beta : 0 < g'), ∀ (hf_rendered_beta : g ≤ 1),
+  ∀ (hf_rendered_beta : g' ≤ 1),
   ∑ j ∈ Finset.range n, |g * (1 - g) ^ j - g' * (1 - g') ^ j| ≤ 2 * |g - g'| / min g g') ∧
-(∀ (r q : ℝ), 0 < r → 0 < q → (8 * r + 4) * q ≤ 1 →
+(∀ (r q : ℝ), 0 < r → ∀ (hf_rendered_beta : 0 < q), (8 * r + 4) * q ≤ 1 →
   |(1 - q) ^ r - (1 - r * q)| ≤ (4 * r ^ 2 + 2 * r) * q ^ 2 ∧
   ∀ n : ℕ, ∑ j ∈ Finset.range n,
     |(r * q) * (1 - r * q) ^ j - (1 - (1 - q) ^ r) * (1 - (1 - (1 - q) ^ r)) ^ j| ≤ (16 * r + 8) * q
@@ -47,7 +48,7 @@ SDE_FROZEN_FILTER_MOMENTS = Claim(
   (Pairwise fun i j => IndepFun (ξ i) (ξ j)) →
   (∀ (a : Fin n → ℝ) (f s : ℝ),
     ∫ ω, (∑ k, a k * (f + s * ξ k ω)) ^ 2 = (f * ∑ k, a k) ^ 2 + s ^ 2 * ∑ k, a k ^ 2) ∧
-  (1 ≤ n → ∀ (b f s : ℝ), 0 ≤ b → b < 1 →
+  (∀ (hd_step_count : 1 ≤ n), ∀ (b f s : ℝ), ∀ (hf_rendered_beta : 0 ≤ b), ∀ (hf_rendered_beta : b < 1),
     let W := ∑ k, Ops.emaWeights b n k ^ 2
     let P := (1 - b ^ n) / (1 - b)
     (∫ ω, (∑ k, Ops.emaWeights b n k * (f + s * ξ k ω)) ^ 2 = f ^ 2 + s ^ 2 * W) ∧

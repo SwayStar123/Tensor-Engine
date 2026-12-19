@@ -12,48 +12,52 @@ def prenorm_init_depth_identity : Prop :=
       ∀ l : ℕ, Programs.PreNorm.preQ act ε γ s0 c (l + 1) = Programs.PreNorm.preQ act ε γ s0 c l
         + c ^ 2 * Programs.ResNet.Fsq act (γ ^ 2 * (Programs.PreNorm.preQ act ε γ s0 c l
           / (Programs.PreNorm.preQ act ε γ s0 c l + ε)))) ∧
-    (∀ (act : ℝ → ℝ) (ε γ s0 C' C : ℝ), 0 ≤ ε → (∀ q : ℝ, 0 ≤ q → C' * q ≤ Programs.ResNet.Fsq act q) →
-      (∀ q : ℝ, 0 ≤ q → Programs.ResNet.Fsq act q ≤ C * q) → 0 ≤ C' → ∀ (c0 α : ℝ) {L : ℕ}, 1 ≤ L → ∀ {l : ℕ}, l ≤ L →
+    (∀ (act : ℝ → ℝ) (ε γ s0 C' C : ℝ), ∀ (hf_norm_epsilon : 0 ≤ ε), (∀ q : ℝ, 0 ≤ q → C' * q ≤ Programs.ResNet.Fsq act q) →
+      (∀ q : ℝ, 0 ≤ q → Programs.ResNet.Fsq act q ≤ C * q) → 0 ≤ C' → ∀ (c0 α : ℝ) {L : ℕ},
+        ∀ (hr_at_least_one_term : 1 ≤ L), ∀ {l : ℕ}, ∀ (hd_layer_index : l ≤ L),
         (s0 ^ 2 + l * ((L : ℝ) ^ (-α)) ^ 2 * (c0 ^ 2 * (C' * γ ^ 2 * (s0 ^ 2 / (s0 ^ 2 + ε))))
             ≤ Programs.PreNorm.preQ act ε γ s0 (c0 * (L : ℝ) ^ (-α)) l ∧
           Programs.PreNorm.preQ act ε γ s0 (c0 * (L : ℝ) ^ (-α)) l
             ≤ s0 ^ 2 + l * ((L : ℝ) ^ (-α)) ^ 2 * (c0 ^ 2 * (C * γ ^ 2))) ∧
         (1 / 2 ≤ α → Programs.PreNorm.preQ act ε γ s0 (c0 * (L : ℝ) ^ (-α)) l ≤ s0 ^ 2 + c0 ^ 2 * (C * γ ^ 2))) ∧
-    (∀ (act : ℝ → ℝ) (ε γ s0 c0 α C' : ℝ), 0 ≤ ε → s0 ≠ 0 → c0 ≠ 0 → γ ≠ 0 → 0 < C' →
+    (∀ (act : ℝ → ℝ) (ε γ s0 c0 α C' : ℝ), ∀ (hf_norm_epsilon : 0 ≤ ε), s0 ≠ 0 → c0 ≠ 0 → γ ≠ 0 → 0 < C' →
       (∀ q : ℝ, 0 ≤ q → C' * q ≤ Programs.ResNet.Fsq act q) → α < 1 / 2 → ∀ B : ℝ, ∃ L0 : ℕ, ∀ L : ℕ, L0 ≤ L → 1 ≤ L →
         B < Programs.PreNorm.preQ act ε γ s0 (c0 * (L : ℝ) ^ (-α)) L) ∧
     (∀ (act : ℝ → ℝ) (γ s0 c : ℝ), s0 ≠ 0 → ∀ l : ℕ,
       Programs.PreNorm.preQ act 0 γ s0 c l = s0 ^ 2 + l * c ^ 2 * Programs.ResNet.Fsq act (γ ^ 2)) ∧
-    (∀ (act : ℝ → ℝ) (γ s0 : ℝ), s0 ≠ 0 → ∀ (c0 : ℝ) {L : ℕ}, 1 ≤ L →
+    (∀ (act : ℝ → ℝ) (γ s0 : ℝ), s0 ≠ 0 → ∀ (c0 : ℝ) {L : ℕ}, ∀ (hr_at_least_one_term : 1 ≤ L),
       Programs.PreNorm.preQ act 0 γ s0 (c0 * (L : ℝ) ^ (-(1 / 2 : ℝ))) L
         = s0 ^ 2 + c0 ^ 2 * Programs.ResNet.Fsq act (γ ^ 2)) ∧
     (∀ (γ s0 c : ℝ), s0 ≠ 0 → ∀ l : ℕ, Programs.PreNorm.preQ Ops.relu 0 γ s0 c l = s0 ^ 2 + l * c ^ 2 * γ ^ 2 / 2) ∧
-    (∀ q : ℝ, 0 ≤ q → 1 / 2 * q ≤ Programs.ResNet.Fsq Ops.relu q ∧ Programs.ResNet.Fsq Ops.relu q ≤ 1 / 2 * q)
+    (∀ q : ℝ,
+      ∀ (hd_variance_domain : 0 ≤ q), 1 / 2 * q ≤ Programs.ResNet.Fsq Ops.relu q ∧ Programs.ResNet.Fsq Ops.relu q ≤ 1 / 2 * q)
 
 /-- Network (`Programs.PreNorm`, width n, L blocks): the embedding vector u : n, blocks W_0, ..., W_(L-1) : n × n, readout v : n; forward as executed: x_0 = u, a_l = `PreNorm.nz` ε γ x_l = `Ops.rmsnormGain` ε (γ, ..., γ) x_l, x_(l+1) = `Ops.residualAdd` x_l (`Ops.linear` (1/√n) W_l (act a_l)) c (`netX`), f = `Ops.linear` (1/n) [v] x_L (`netOut`), loss ℓ(f). One SGD step with learning rate η n per weight group (η_u on u, η_W on every block, η_v on v; the gradient is the backprop recursion δ_L = ℓ'(f) v, δ_l = δ_(l+1) + `Ops.rmsnormGainVjp` ε γ (c act'(a_l) ⊙ `Ops.linearT` (1/√n) W_l δ_(l+1)) x_l (`netDk`, the executed norm backward), ∂L/∂u = δ_0/n, ∂L/∂W_l,ij = c δ_(l+1),i act(a_l,j)/(n√n), ∂L/∂v = ℓ'(f) x_L/n: the derivatives of ℓ ∘ f, `prenorm_sgd_gradients`; `netStep`). The gain γ is a fixed scalar (not trained) and there is no final norm before the readout. Gauge: the μP unit gauge of the MLP programs (u, v and the blocks have iid N(0, 1) entries, the 1/√n multiplier is fused into `Ops.linear`, learning rate η n); the engine's SGD rule for the imposed multiplier c = c0 L^-α is this network with η_W = η0 L^(2α−1), η_u = η_v = η0 (a torch run in the engine's own gauge, W' = W/√n and v' = v/n, is this run: tests/test_claims_prenorm_limit.py::test_engine_rules). At INITIALISATION: the T = 0 training program (`Programs.PreNorm.rPhi`, `rPsi`, ... of `prenorm_t_steps_executed` with T = 0, all learning rates 0 and act' = ℓ' = 0, which do not enter the forward stream; the master theorem needs them Lipschitz), sc = `NormNet.sN` ε, started from the program's Gaussian arrays: u = g^0 (iid N(0, s0²) coordinates: the embedding U x of a fixed input encoded as an initial G-var), W_l = matrix l (iid N(0, 1) entries). Hypotheses: ε > 0, act Lipschitz (`Programs.GenX.Lip`); every L, c, γ, s0, σv. (1) EXACT, at every width and weight value: the executed stream x_l (l ≤ L) is the program's G-var combination `x0Row`: x_l = g_0 + c Σ_(j<l) g_(iF j 0) (u plus c times the G-vars W_j z_j/√n of the forward uses of the blocks; no moment enters at step 0; `val_x0`, `rState_exec`). (2) Let q_0 = s0², q_(l+1) = q_l + c² Fsq act (γ² q_l/(q_l + ε)) (`preQ`, `prenorm_init_depth`). For every l ≤ L, every degree-1 pseudo-Lipschitz f (`ResNet.PL1 f Lf 1`: |f x − f y| ≤ Lf (1 + |x| + |y|)|x − y|; f = z² gives the mean square, every Lipschitz f is included) and ζ > 0: P(|(1/n) Σ_i f(x_l,i) − E f(√q_l Z)| ≥ ζ) → 0 as n → ∞ (Z ~ N(0, 1)): the stream's coordinates are N(0, q_l) in the limit with the explicit recursion. (3) For l < L (the norm's input) ms(x_l) → q_l in probability. Proof: the master theorem for the program (`preT_limit`, applied to f ∘ `x0Row`, pseudo-Lipschitz of degree 1: `pl_x0Row`) gives the limit under the row map `zG`; at step 0 every instruction that enters `x0Row` is the FIRST use of its matrix (`first_use_iF`), so its coordinate of the row map is its pivot times its own standard Gaussian coordinate (`zG_first_use`), pivot² = the limit Gram entry E[act(γ sc(M*) x_j)²] with x_j a combination of earlier DISTINCT coordinates (hence N(0, q_j)) and sc(M*) = 1/sqrt(q_j + ε), i.e. `preFsq`; induction over the depth gives M*(l,0) = q_l (`momStar_iM_preQ`) and the law of the stream (`x0Row_law`, `Stab.map_sum_gaussian`). The Gaussian weights are the stated hypothesis (not an approximation); the limit is in probability, with no rate, at FIXED depth (the recursion's dependence on L is `prenorm_init_depth`); σw is absorbed in c. The test functions have degree 1 only (the GenX master theorem); the plain NETSOR program of `residual_init_limit` handles every degree but has no moment instructions. The limit moment at the readout slot l = L is the output moment (0), the stream's law at l = L is still given by (2). Not covered: ε = 0 (the scale is not Lipschitz; the recursion `prenorm_init_depth` holds for ε ≥ 0 but its identification with the executed stream does not), a trained gain, a final norm, depth growing with the width.
     Used by: validation of the engine's norm rule `rms_norm_output` and of the pre-norm depth recursion at the infinite-width limit (tests/test_claims_prenorm_limit.py::test_init_stream_follows_the_limit_recursion): the executed pre-norm stream's coordinates converge to N(0, q_l) with the explicit recursion of `prenorm_init_depth`. -/
 def prenorm_init_limit_identity : Prop :=
   ∀ (act : ℝ → ℝ) (c γ s0 σv ε : ℝ) (L : ℕ), 0 < ε → Programs.GenX.Lip act →
-    (∀ (n : ℕ) (Ws : Programs.Idx (L + 3) n → ℝ) (l : ℕ), l ≤ L → ∀ i,
+    (∀ (n : ℕ) (Ws : Programs.Idx (L + 3) n → ℝ) (l : ℕ), ∀ (hd_layer_index : l ≤ L), ∀ i,
       Programs.PreNorm.netX act ε γ c (Programs.PreNorm.rState act (fun _ => (0 : ℝ)) (fun _ => (0 : ℝ)) (Programs.NormNet.sN ε) ε c 0 0 0 γ s0 σv L 0 Ws 0).2.1 (Programs.PreNorm.rState act (fun _ => (0 : ℝ)) (fun _ => (0 : ℝ)) (Programs.NormNet.sN ε) ε c 0 0 0 γ s0 σv L 0 Ws 0).1 l i = Programs.PreNorm.x0Row c L 0 l
         (Programs.PreNorm.rG act (fun _ => (0 : ℝ)) (fun _ => (0 : ℝ)) (Programs.NormNet.sN ε) c 0 0 0 γ s0 σv L 0 Ws i)) ∧
-    (∀ (f : ℝ → ℝ) (Lf : ℝ), 0 ≤ Lf → Programs.ResNet.PL1 f Lf 1 → ∀ l : ℕ, l ≤ L → ∀ ζ : ℝ, 0 < ζ →
+    (∀ (f : ℝ → ℝ) (Lf : ℝ), 0 ≤ Lf → Programs.ResNet.PL1 f Lf 1 → ∀ l : ℕ, ∀ (hd_layer_index : l ≤ L), ∀ ζ : ℝ,
+      ∀ (hd_positive_tolerance : 0 < ζ),
       Filter.Tendsto (fun n => Programs.matsLaw (L + 3) n {Ws | ζ ≤ |(∑ i, f (Programs.PreNorm.netX act ε γ c (Programs.PreNorm.rState act (fun _ => (0 : ℝ)) (fun _ => (0 : ℝ)) (Programs.NormNet.sN ε) ε c 0 0 0 γ s0 σv L 0 Ws 0).2.1 (Programs.PreNorm.rState act (fun _ => (0 : ℝ)) (fun _ => (0 : ℝ)) (Programs.NormNet.sN ε) ε c 0 0 0 γ s0 σv L 0 Ws 0).1 l i)) / n
           - Limits.gaussAvg f (Programs.PreNorm.preQ act ε γ s0 c l).toNNReal|}) Filter.atTop (nhds 0)) ∧
-    (∀ l : ℕ, l < L → ∀ ζ : ℝ, 0 < ζ →
+    (∀ l : ℕ, ∀ (hd_layer_index : l < L), ∀ ζ : ℝ, ∀ (hd_positive_tolerance : 0 < ζ),
       Filter.Tendsto (fun n => Programs.matsLaw (L + 3) n {Ws | ζ ≤ |Ops.meanSquare n (Programs.PreNorm.netX act ε γ c (Programs.PreNorm.rState act (fun _ => (0 : ℝ)) (fun _ => (0 : ℝ)) (Programs.NormNet.sN ε) ε c 0 0 0 γ s0 σv L 0 Ws 0).2.1 (Programs.PreNorm.rState act (fun _ => (0 : ℝ)) (fun _ => (0 : ℝ)) (Programs.NormNet.sN ε) ε c 0 0 0 γ s0 σv L 0 Ws 0).1 l)
           - Programs.PreNorm.preQ act ε γ s0 c l|}) Filter.atTop (nhds 0))
 
 /-- Network (`Programs.PreNorm`, width n, L blocks): the embedding vector u : n, blocks W_0, ..., W_(L-1) : n × n, readout v : n; forward as executed: x_0 = u, a_l = `PreNorm.nz` ε γ x_l = `Ops.rmsnormGain` ε (γ, ..., γ) x_l, x_(l+1) = `Ops.residualAdd` x_l (`Ops.linear` (1/√n) W_l (act a_l)) c (`netX`), f = `Ops.linear` (1/n) [v] x_L (`netOut`), loss ℓ(f). One SGD step with learning rate η n per weight group (η_u on u, η_W on every block, η_v on v; the gradient is the backprop recursion δ_L = ℓ'(f) v, δ_l = δ_(l+1) + `Ops.rmsnormGainVjp` ε γ (c act'(a_l) ⊙ `Ops.linearT` (1/√n) W_l δ_(l+1)) x_l (`netDk`, the executed norm backward), ∂L/∂u = δ_0/n, ∂L/∂W_l,ij = c δ_(l+1),i act(a_l,j)/(n√n), ∂L/∂v = ℓ'(f) x_L/n: the derivatives of ℓ ∘ f, `prenorm_sgd_gradients`; `netStep`). The gain γ is a fixed scalar (not trained) and there is no final norm before the readout. Gauge: the μP unit gauge of the MLP programs (u, v and the blocks have iid N(0, 1) entries, the 1/√n multiplier is fused into `Ops.linear`, learning rate η n); the engine's SGD rule for the imposed multiplier c = c0 L^-α is this network with η_W = η0 L^(2α−1), η_u = η_v = η0 (a torch run in the engine's own gauge, W' = W/√n and v' = v/n, is this run: tests/test_claims_prenorm_limit.py::test_engine_rules). The program (`Programs.PreNorm.rPhi`, `rPsi`, `rMat`, `rTr`, `rSig`, layout `Layout.lean`: instructions 0, 1 are u and v; then T + 1 steps, in each, for every block the norm moment M(l,t) = ms(x_l^t) (hosted before the use that reads it), the Gram moments P(l,r,t) = ⟨z_l^r, z_l^t⟩_n, z = act(γ sc(M) x), and the forward use of W_l on z_l^t (G-var W_l z_l^t/√n); the output moment f_t = ⟨v_t, x_L^t⟩_n; for every block downwards the Gram moments Q(l,r,t) = ⟨δ_(l+1)^r, δ_(l+1)^t⟩_n, the transposed use of W_l on δ_(l+1)^t and the radial moment τ(l,t) = ⟨w_l^t, x_l^t⟩_n, w_l^t = c act'(a_l^t) ⊙ (the gradient arriving through W_l); matrix l is W_l, matrices L, L+1 give u, v, every other instruction uses one dummy matrix on the constant 1) is a `GenX` program: its inputs are the row recursion `Programs.PreNorm.val` of earlier G-vars and moments, with the norm's scale function sc = `NormNet.sN` ε (sN ε m = 1/sqrt(max m 0 + ε)) and the norm's Jacobian in the backward rows, δ_l = δ_(l+1) + γ sc(M)(w_l − x_l sc(M)² τ). Exact statement, every width n, every weight value (Ws = the program's arrays), NO hypothesis on act, act', ℓ', ε > 0: starting the executed network from the program's arrays (u = g^0, W_l = matrix l, v = g^1; `rState`), after t ≤ T executed SGD steps (1) the output is the program's moment f_t, (2) the stream x_l (l ≤ L) is `val` of the program's rows and moments at (t, l), (3) the readout weights are `val` at (t, L+1). Proof: induction over steps of an invariant on the weights (u = x_0^t, v = v_t, and each block acts on any vector as its initial value minus the sum of its own rank-one updates with the branch inputs z_l^s, forward and transposed, `rInv`); the executed norm output of x_l^t is γ sc(M(l,t)) x_l^t because the moment M(l,t) IS ms(x_l^t) (`rMo_M`, `nz_eq`, the scale hypothesis `ScaleOK` holds for sN ε), and the executed norm backward `Ops.rmsnormGainVjp` of the branch gradient is γ sc(M)(w − x sc(M)² τ) with τ the program's radial moment (`vjp_eq`, `rMo_A`); the G-var of a use is the executed `Ops.linear` / `Ops.linearT` of the INITIAL matrix on the input's rows (`rG_iF`, `rG_iB`: the program reads a prefix of the rows, `val_congr`, `zRow_congr`, `wRow_congr`). Not covered: the law of u, v in network form (the program's arrays are the weights by definition, as in the residual and MLP programs), a trained or per-coordinate gain, a final norm before the readout, ε = 0 (the scale 1/sqrt(M) is not Lipschitz at 0), batch size > 1.
     Used by: makes `prenorm_t_steps_limit` a statement about T EXECUTED SGD steps of the pre-norm residual network (tests/test_claims_prenorm_limit.py: transcription of the row recursion `Programs.PreNorm.val`, finite width, against torch autograd). -/
 def prenorm_t_steps_executed_identity : Prop :=
-  ∀ (act dact dl : ℝ → ℝ) (c ηu ηW ηv γ s0 σv ε : ℝ) (L T n : ℕ) (Ws : Programs.Idx (L + 3) n → ℝ) (t : ℕ), 0 < ε → t ≤ T →
+  ∀ (act dact dl : ℝ → ℝ) (c ηu ηW ηv γ s0 σv ε : ℝ) (L T n : ℕ) (Ws : Programs.Idx (L + 3) n → ℝ) (t : ℕ), 0 < ε →
+    ∀ (hd_step_index : t ≤ T),
     Programs.PreNorm.netOut act ε γ c L
         (Programs.PreNorm.rState act dact dl (Programs.NormNet.sN ε) ε c ηu ηW ηv γ s0 σv L T Ws t).2.1
         (Programs.PreNorm.rState act dact dl (Programs.NormNet.sN ε) ε c ηu ηW ηv γ s0 σv L T Ws t).1
         (Programs.PreNorm.rState act dact dl (Programs.NormNet.sN ε) ε c ηu ηW ηv γ s0 σv L T Ws t).2.2
       = Programs.PreNorm.rMo act dact dl (Programs.NormNet.sN ε) c ηu ηW ηv γ s0 σv L T Ws (Programs.PreNorm.iO L T t) ∧
-    (∀ l, l ≤ L → ∀ i, Programs.PreNorm.netX act ε γ c
+    (∀ l, ∀ (hd_layer_index : l ≤ L), ∀ i, Programs.PreNorm.netX act ε γ c
         (Programs.PreNorm.rState act dact dl (Programs.NormNet.sN ε) ε c ηu ηW ηv γ s0 σv L T Ws t).2.1
         (Programs.PreNorm.rState act dact dl (Programs.NormNet.sN ε) ε c ηu ηW ηv γ s0 σv L T Ws t).1 l i
       = Programs.PreNorm.val act dact dl (Programs.NormNet.sN ε) c ηu ηW ηv γ L T
@@ -73,7 +77,7 @@ def prenorm_sgd_gradients_identity : Prop :=
           (Programs.PreNorm.gradU act dact dl ε γ c L W u v i) 0) ∧
       (∀ i : Fin n, HasDerivAt (fun t => ℓ (Programs.PreNorm.netOut act ε γ c L W u (fun k => v k + if k = i then t else 0)))
           (Programs.PreNorm.gradV act dl ε γ c L W u v i) 0) ∧
-      (∀ l, l < L → ∀ i j : Fin n, HasDerivAt (fun t => ℓ (Programs.PreNorm.netOut act ε γ c L
+      (∀ l, ∀ (hd_layer_index : l < L), ∀ i j : Fin n, HasDerivAt (fun t => ℓ (Programs.PreNorm.netOut act ε γ c L
             (fun l' k m => W l' k m + if l' = l ∧ k = i ∧ m = j then t else 0) u v))
           (Programs.PreNorm.gradW act dact dl ε γ c L W u v l i j) 0)
 
@@ -82,22 +86,23 @@ def prenorm_sgd_gradients_identity : Prop :=
 def prenorm_t_steps_limit_identity : Prop :=
   (∀ (act dact dl : ℝ → ℝ) (B c ηu ηW ηv γ s0 σv ε : ℝ) (L T : ℕ), Programs.GenX.Lip act → Programs.GenX.Lip dact →
     (∀ x, |dact x| ≤ B) → Programs.GenX.Lip dl → 0 < ε →
-    (∀ (f : (Fin (Programs.PreNorm.tK L T) → ℝ) → ℝ) (Lf : ℝ), Limits.PseudoLipschitz f Lf 1 → ∀ ζ : ℝ, 0 < ζ →
+    (∀ (f : (Fin (Programs.PreNorm.tK L T) → ℝ) → ℝ) (Lf : ℝ), Limits.PseudoLipschitz f Lf 1 → ∀ ζ : ℝ,
+      ∀ (hd_positive_tolerance : 0 < ζ),
       Filter.Tendsto (fun n => Programs.matsLaw (L + 3) n {Ws | ζ ≤ |(∑ i, f ((Programs.GenX.gvarsT (Programs.PreNorm.rMat L T) (Programs.PreNorm.rTr L T) (Programs.GenX.xM (Programs.PreNorm.rSig s0 σv) (Programs.PreNorm.rPhi act dact dl (Programs.NormNet.sN ε) c ηu ηW ηv γ L T) (Programs.PreNorm.rPsi act dact dl (Programs.NormNet.sN ε) c ηu ηW ηv γ L T)) n (Programs.PreNorm.tK L T) Ws) i)) / n
           - ∫ ξ, f (Programs.GenX.zG (Programs.PreNorm.rMat L T) (Programs.PreNorm.rTr L T) (Programs.PreNorm.rSig s0 σv) (Programs.PreNorm.rPhi act dact dl (Programs.NormNet.sN ε) c ηu ηW ηv γ L T)
               (Programs.PreNorm.tK L T) (Programs.GenX.thetaStarG (Programs.PreNorm.rMat L T) (Programs.PreNorm.rTr L T) (Programs.PreNorm.rSig s0 σv) (Programs.PreNorm.rPhi act dact dl (Programs.NormNet.sN ε) c ηu ηW ηv γ L T) (Programs.PreNorm.rPsi act dact dl (Programs.NormNet.sN ε) c ηu ηW ηv γ L T) (Programs.PreNorm.tK L T) (Programs.PreNorm.tK L T)) ξ) ∂(Programs.stdPi (Programs.PreNorm.tK L T))|})
         Filter.atTop (nhds 0)) ∧
-    (∀ b ≤ Programs.PreNorm.tK L T, ∀ ζ : ℝ, 0 < ζ →
+    (∀ b (hd_moment_index : b ≤ Programs.PreNorm.tK L T), ∀ ζ : ℝ, ∀ (hd_positive_tolerance : 0 < ζ),
       Filter.Tendsto (fun n => Programs.matsLaw (L + 3) n {Ws | ζ ≤ |Programs.GenX.momF (Programs.PreNorm.rPsi act dact dl (Programs.NormNet.sN ε) c ηu ηW ηv γ L T) (Programs.GenX.gvarsT (Programs.PreNorm.rMat L T) (Programs.PreNorm.rTr L T) (Programs.GenX.xM (Programs.PreNorm.rSig s0 σv) (Programs.PreNorm.rPhi act dact dl (Programs.NormNet.sN ε) c ηu ηW ηv γ L T) (Programs.PreNorm.rPsi act dact dl (Programs.NormNet.sN ε) c ηu ηW ηv γ L T)) n (Programs.PreNorm.tK L T) Ws) b
           - Programs.GenX.momStar (Programs.PreNorm.rMat L T) (Programs.PreNorm.rTr L T) (Programs.PreNorm.rSig s0 σv) (Programs.PreNorm.rPhi act dact dl (Programs.NormNet.sN ε) c ηu ηW ηv γ L T) (Programs.PreNorm.rPsi act dact dl (Programs.NormNet.sN ε) c ηu ηW ηv γ L T) (Programs.PreNorm.tK L T) b|}) Filter.atTop (nhds 0)) ∧
-    (∀ t ≤ T, ∀ ζ : ℝ, 0 < ζ →
+    (∀ t (hd_step_index : t ≤ T), ∀ ζ : ℝ, ∀ (hd_positive_tolerance : 0 < ζ),
       Filter.Tendsto (fun n => Programs.matsLaw (L + 3) n {Ws | ζ ≤ |Programs.PreNorm.netOut act ε γ c L (Programs.PreNorm.rState act dact dl (Programs.NormNet.sN ε) ε c ηu ηW ηv γ s0 σv L T Ws t).2.1 (Programs.PreNorm.rState act dact dl (Programs.NormNet.sN ε) ε c ηu ηW ηv γ s0 σv L T Ws t).1 (Programs.PreNorm.rState act dact dl (Programs.NormNet.sN ε) ε c ηu ηW ηv γ s0 σv L T Ws t).2.2
           - Programs.GenX.momStar (Programs.PreNorm.rMat L T) (Programs.PreNorm.rTr L T) (Programs.PreNorm.rSig s0 σv) (Programs.PreNorm.rPhi act dact dl (Programs.NormNet.sN ε) c ηu ηW ηv γ L T) (Programs.PreNorm.rPsi act dact dl (Programs.NormNet.sN ε) c ηu ηW ηv γ L T) (Programs.PreNorm.tK L T) (Programs.PreNorm.iO L T t)|}) Filter.atTop (nhds 0)) ∧
-    (∀ t ≤ T, ∀ l, l < L → ∀ ζ : ℝ, 0 < ζ →
+    (∀ t (hd_step_index : t ≤ T), ∀ l, ∀ (hd_layer_index : l < L), ∀ ζ : ℝ, ∀ (hd_positive_tolerance : 0 < ζ),
       Filter.Tendsto (fun n => Programs.matsLaw (L + 3) n {Ws | ζ ≤ |Ops.meanSquare n
           (Programs.PreNorm.netX act ε γ c (Programs.PreNorm.rState act dact dl (Programs.NormNet.sN ε) ε c ηu ηW ηv γ s0 σv L T Ws t).2.1 (Programs.PreNorm.rState act dact dl (Programs.NormNet.sN ε) ε c ηu ηW ηv γ s0 σv L T Ws t).1 l)
           - Programs.GenX.momStar (Programs.PreNorm.rMat L T) (Programs.PreNorm.rTr L T) (Programs.PreNorm.rSig s0 σv) (Programs.PreNorm.rPhi act dact dl (Programs.NormNet.sN ε) c ηu ηW ηv γ L T) (Programs.PreNorm.rPsi act dact dl (Programs.NormNet.sN ε) c ηu ηW ηv γ L T) (Programs.PreNorm.tK L T) (Programs.PreNorm.iM L T l t)|}) Filter.atTop (nhds 0)) ∧
-    (∀ (n : ℕ) (Ws : Programs.Idx (L + 3) n → ℝ), ∀ t ≤ T, ∀ l, l < L →
+    (∀ (n : ℕ) (Ws : Programs.Idx (L + 3) n → ℝ), ∀ t (hd_step_index : t ≤ T), ∀ l, ∀ (hd_layer_index : l < L),
       Ops.meanSquare n (Programs.PreNorm.nz ε γ (Programs.PreNorm.netX act ε γ c (Programs.PreNorm.rState act dact dl (Programs.NormNet.sN ε) ε c ηu ηW ηv γ s0 σv L T Ws t).2.1 (Programs.PreNorm.rState act dact dl (Programs.NormNet.sN ε) ε c ηu ηW ηv γ s0 σv L T Ws t).1 l))
         = γ ^ 2 * ((Programs.PreNorm.rMo act dact dl (Programs.NormNet.sN ε) c ηu ηW ηv γ s0 σv L T Ws) (Programs.PreNorm.iM L T l t) / ((Programs.PreNorm.rMo act dact dl (Programs.NormNet.sN ε) c ηu ηW ηv γ s0 σv L T Ws) (Programs.PreNorm.iM L T l t) + ε)))) ∧
     (Programs.GenX.Lip Real.tanh ∧ Programs.GenX.Lip (fun y => 1 - Real.tanh y ^ 2) ∧
@@ -110,21 +115,22 @@ def prenorm_step_depth_uniform_identity : Prop :=
   ∀ (act dact dl : ℝ → ℝ) (A Bd Bl : ℝ), Programs.ResNet.Bounds act dact dl A Bd Bl →
     (∀ (ε γ c ηu ηW ηv : ℝ) (L n : ℕ) (W : ℕ → Fin n → Fin n → ℝ) (u v : Fin n → ℝ), 0 < ε →
       (∀ l, l < L → Programs.Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) 8) → ∀ (S Θ : ℝ),
-        |c| * L ≤ S → |c| * (|ηW| * |c|) * L ≤ Θ →
+        ∀ (hd_depth_envelope : |c| * L ≤ S), ∀ (hd_depth_envelope : |c| * (|ηW| * |c|) * L ≤ Θ),
         Programs.ResNet.nrm (fun i => Programs.PreNorm.netX act ε γ c (Programs.PreNorm.netStep act dact dl ε γ c L ηu ηW ηv (u, W, v)).2.1 (Programs.PreNorm.netStep act dact dl ε γ c L ηu ηW ηv (u, W, v)).1 L i - Programs.PreNorm.netX act ε γ c W u L i) ≤ Real.exp (8 * S * A * (2 * |γ| / Real.sqrt ε))
           * ((|ηu| + Θ * (A * A * γ ^ 2)) * (Real.exp (8 * S * Bd * (2 * |γ| / Real.sqrt ε)) * (Bl * Programs.ResNet.nrm v)))) ∧
     (∀ (L n : ℕ), Programs.matsLaw (L + 3) n {Ws | ¬ ∀ l, l < L → Programs.Stab.OpNormLe (fun i j => Programs.PreNorm.rW0 L Ws l i j / Real.sqrt n) 8} ≤ ENNReal.ofReal (L * (81 * Real.exp (-8)) ^ n)) ∧
     (∀ L : ℕ, Filter.Tendsto (fun n => Programs.matsLaw (L + 3) n {Ws | ¬ ∀ l, l < L → Programs.Stab.OpNormLe (fun i j => Programs.PreNorm.rW0 L Ws l i j / Real.sqrt n) 8}) Filter.atTop (nhds 0)) ∧
     Programs.ResNet.Bounds Ops.relu (fun x => if 0 < x then (1 : ℝ) else 0) Programs.GenX.dlogistic 1 1 1 ∧
-    (∀ (c0 η0 α : ℝ), 0 ≤ c0 → 0 ≤ η0 → ∀ {L : ℕ}, 1 ≤ L →
+    (∀ (c0 η0 α : ℝ), 0 ≤ c0 → 0 ≤ η0 → ∀ {L : ℕ}, ∀ (hr_at_least_one_term : 1 ≤ L),
       |c0 * (L : ℝ) ^ (-α)| * (|η0 * (L : ℝ) ^ (2 * α - 1)| * |c0 * (L : ℝ) ^ (-α)|) * L = c0 ^ 2 * η0) ∧
-    (∀ (c0 : ℝ), 0 ≤ c0 → ∀ {L : ℕ}, 1 ≤ L → |c0 * (L : ℝ) ^ (-(1 : ℝ))| * L = c0)
+    (∀ (c0 : ℝ), 0 ≤ c0 → ∀ {L : ℕ}, ∀ (hr_at_least_one_term : 1 ≤ L), |c0 * (L : ℝ) ^ (-(1 : ℝ))| * L = c0)
 
 /-- Network (`Programs.PreNorm`, width n, L blocks): the embedding vector u : n, blocks W_0, ..., W_(L-1) : n × n, readout v : n; forward as executed: x_0 = u, a_l = `PreNorm.nz` ε γ x_l = `Ops.rmsnormGain` ε (γ, ..., γ) x_l, x_(l+1) = `Ops.residualAdd` x_l (`Ops.linear` (1/√n) W_l (act a_l)) c (`netX`), f = `Ops.linear` (1/n) [v] x_L (`netOut`), loss ℓ(f). One SGD step with learning rate η n per weight group (η_u on u, η_W on every block, η_v on v; the gradient is the backprop recursion δ_L = ℓ'(f) v, δ_l = δ_(l+1) + `Ops.rmsnormGainVjp` ε γ (c act'(a_l) ⊙ `Ops.linearT` (1/√n) W_l δ_(l+1)) x_l (`netDk`, the executed norm backward), ∂L/∂u = δ_0/n, ∂L/∂W_l,ij = c δ_(l+1),i act(a_l,j)/(n√n), ∂L/∂v = ℓ'(f) x_L/n: the derivatives of ℓ ∘ f, `prenorm_sgd_gradients`; `netStep`). The gain γ is a fixed scalar (not trained) and there is no final norm before the readout. Gauge: the μP unit gauge of the MLP programs (u, v and the blocks have iid N(0, 1) entries, the 1/√n multiplier is fused into `Ops.linear`, learning rate η n); the engine's SGD rule for the imposed multiplier c = c0 L^-α is this network with η_W = η0 L^(2α−1), η_u = η_v = η0 (a torch run in the engine's own gauge, W' = W/√n and v' = v/n, is this run: tests/test_claims_prenorm_limit.py::test_engine_rules). Hypotheses: `Programs.ResNet.Bounds` (act(0) = 0, act A-Lipschitz, |act'| ≤ B_d, |ℓ'| ≤ B_ℓ); ε > 0; c0, η0 ≥ 0; any depth L ≥ 1; c = c0 L^-1, η_W = η0 L, η_u = η0, any η_v; weights with ‖W_l/√n‖ ≤ 8 for all l < L. Conclusion: nrm(x_L^1 − x_L^0) ≤ exp(8 c0 A K) (η0 + c0² η0 A² γ²) exp(8 c0 B_d K) B_ℓ nrm(v), K = 2|γ|/√ε: depends on c0, η0, A, B_d, B_ℓ, γ, ε, nrm v only, NOT on L, n or nrm u. The event holds except with probability ≤ L (81 e^(-8))^n (`gaussian_matrix_operator_norm`, union bound), positive iff n > ln L/(8 − ln 81) ≈ 0.28 ln L: the bound is depth-uniform for width ≳ ln L, not only at fixed L. A worst-case (spectral) bound for ONE step, with the 1/√ε worst case of the norm's Jacobian; α < 1 is not covered (see `prenorm_step_depth_uniform`).
     Used by: corollary of `prenorm_step_depth_uniform` at the engine's α = 1 rule for the pre-norm stream (c = c0/L, η_W = η0 L, η_u = η0): the one-step change of the stream is bounded independently of the depth. -/
 def prenorm_step_alpha1_uniform_identity : Prop :=
   ∀ (act dact dl : ℝ → ℝ) (A Bd Bl : ℝ), Programs.ResNet.Bounds act dact dl A Bd Bl →
-    (∀ (ε γ c0 η0 ηv : ℝ), 0 < ε → 0 ≤ c0 → 0 ≤ η0 → ∀ {L : ℕ}, 1 ≤ L → ∀ {n : ℕ} (W : ℕ → Fin n → Fin n → ℝ)
+    (∀ (ε γ c0 η0 ηv : ℝ), 0 < ε → 0 ≤ c0 → 0 ≤ η0 → ∀ {L : ℕ}, ∀ (hr_at_least_one_term : 1 ≤ L),
+      ∀ {n : ℕ} (W : ℕ → Fin n → Fin n → ℝ)
       (u v : Fin n → ℝ), (∀ l, l < L → Programs.Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) 8) →
       Programs.ResNet.nrm (fun i => Programs.PreNorm.netX act ε γ (c0 * (L : ℝ) ^ (-(1 : ℝ)))
           (Programs.PreNorm.netStep act dact dl ε γ (c0 * (L : ℝ) ^ (-(1 : ℝ))) L η0 (η0 * L) ηv (u, W, v)).2.1
@@ -138,18 +144,20 @@ def prenorm_step_alpha1_uniform_identity : Prop :=
     Used by: the depth claim of the engine's SGD rule for the pre-norm stream at the engine's own eps (tests/test_claims_prenorm_limit.py: the bound against the measured change at eps = 1e-12, and against the worst-case bound of `prenorm_step_depth_uniform`). -/
 def prenorm_step_depth_uniform_scaled_identity : Prop :=
   ∀ (act dact dl : ℝ → ℝ) (A Bd Bl : ℝ), Programs.ResNet.Bounds act dact dl A Bd Bl →
-    (∀ (ε γ c ηu ηW ηv ρ : ℝ) (L n : ℕ) (W : ℕ → Fin n → Fin n → ℝ) (u v : Fin n → ℝ), 0 ≤ ε → 0 < ρ →
+    (∀ (ε γ c ηu ηW ηv ρ : ℝ) (L n : ℕ) (W : ℕ → Fin n → Fin n → ℝ) (u v : Fin n → ℝ), ∀ (hf_norm_epsilon : 0 ≤ ε), 0 < ρ →
       (∀ l, l < L → Programs.Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) 8) →
       (∀ l, l < L → ρ ≤ Programs.ResNet.nrm (Programs.PreNorm.netX act ε γ c W u l)) → ∀ (S Θ : ℝ),
-        |c| * L ≤ S → |c| * (|ηW| * |c|) * L ≤ Θ →
+        ∀ (hd_depth_envelope : |c| * L ≤ S), ∀ (hd_depth_envelope : |c| * (|ηW| * |c|) * L ≤ Θ),
         Programs.ResNet.nrm (fun i => Programs.PreNorm.netX act ε γ c (Programs.PreNorm.netStep act dact dl ε γ c L ηu ηW ηv (u, W, v)).2.1 (Programs.PreNorm.netStep act dact dl ε γ c L ηu ηW ηv (u, W, v)).1 L i - Programs.PreNorm.netX act ε γ c W u L i) ≤ Real.exp (8 * S * A * (2 * |γ| / ρ))
           * ((|ηu| + Θ * (A * A * γ ^ 2)) * (Real.exp (8 * S * Bd * (2 * |γ| / ρ)) * (Bl * Programs.ResNet.nrm v)))) ∧
-    (∀ (ε γ c ηu ηW ηv ρ : ℝ) (L n : ℕ) (W : ℕ → Fin n → Fin n → ℝ) (u v : Fin n → ℝ), 0 ≤ ε → 0 < ρ →
+    (∀ (ε γ c ηu ηW ηv ρ : ℝ) (L n : ℕ) (W : ℕ → Fin n → Fin n → ℝ) (u v : Fin n → ℝ), ∀ (hf_norm_epsilon : 0 ≤ ε), 0 < ρ →
       (∀ l, l < L → Programs.Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) 8) → ∀ (S Θ : ℝ),
-        |c| * L ≤ S → |c| * (|ηW| * |c|) * L ≤ Θ → ρ + 8 * S * A * |γ| ≤ Programs.ResNet.nrm u →
+        ∀ (hd_depth_envelope : |c| * L ≤ S),
+          ∀ (hd_depth_envelope : |c| * (|ηW| * |c|) * L ≤ Θ), ρ + 8 * S * A * |γ| ≤ Programs.ResNet.nrm u →
         Programs.ResNet.nrm (fun i => Programs.PreNorm.netX act ε γ c (Programs.PreNorm.netStep act dact dl ε γ c L ηu ηW ηv (u, W, v)).2.1 (Programs.PreNorm.netStep act dact dl ε γ c L ηu ηW ηv (u, W, v)).1 L i - Programs.PreNorm.netX act ε γ c W u L i) ≤ Real.exp (8 * S * A * (2 * |γ| / ρ))
           * ((|ηu| + Θ * (A * A * γ ^ 2)) * (Real.exp (8 * S * Bd * (2 * |γ| / ρ)) * (Bl * Programs.ResNet.nrm v)))) ∧
-    (∀ (act' : ℝ → ℝ) (c γ s0 σv ε : ℝ) (L : ℕ), 0 < ε → Programs.GenX.Lip act' → 0 < L → ∀ m : ℝ, 0 ≤ m → m < |s0| →
+    (∀ (act' : ℝ → ℝ) (c γ s0 σv ε : ℝ) (L : ℕ), 0 < ε → Programs.GenX.Lip act' → ∀ (hr_at_least_one_term : 0 < L),
+      ∀ m : ℝ, 0 ≤ m → m < |s0| →
       Filter.Tendsto (fun n => Programs.matsLaw (L + 3) n {Ws | ¬ ((∀ l, l < L → Programs.Stab.OpNormLe (fun i j => Programs.PreNorm.rW0 L Ws l i j / Real.sqrt n) 8) ∧ m ≤ Programs.ResNet.nrm (Programs.PreNorm.rState act' (fun _ => (0 : ℝ)) (fun _ => (0 : ℝ)) (Programs.NormNet.sN ε) ε c 0 0 0 γ s0 σv L 0 Ws 0).1)})
         Filter.atTop (nhds 0)) ∧
     (∀ (act' : ℝ → ℝ) (c γ s0 σv ε : ℝ) (L : ℕ), 0 < ε → Programs.GenX.Lip act' → ∀ ρ : ℝ, 0 ≤ ρ → ρ < |s0| →
@@ -160,7 +168,8 @@ def prenorm_step_depth_uniform_scaled_identity : Prop :=
     Used by: corollary of `prenorm_step_depth_uniform_scaled` at the engine's α = 1 rule for the pre-norm stream (c = c0/L, η_W = η0 L, η_u = η0) at the engine's own eps: the one-step change of the stream is bounded independently of the depth, with K = 2|γ|/ρ. -/
 def prenorm_step_alpha1_uniform_scaled_identity : Prop :=
   ∀ (act dact dl : ℝ → ℝ) (A Bd Bl : ℝ), Programs.ResNet.Bounds act dact dl A Bd Bl →
-    ∀ (ε γ c0 η0 ηv ρ : ℝ), 0 ≤ ε → 0 < ρ → 0 ≤ c0 → 0 ≤ η0 → ∀ {L : ℕ}, 1 ≤ L → ∀ {n : ℕ} (W : ℕ → Fin n → Fin n → ℝ)
+    ∀ (ε γ c0 η0 ηv ρ : ℝ), ∀ (hf_norm_epsilon : 0 ≤ ε), 0 < ρ → 0 ≤ c0 → 0 ≤ η0 → ∀ {L : ℕ},
+      ∀ (hr_at_least_one_term : 1 ≤ L), ∀ {n : ℕ} (W : ℕ → Fin n → Fin n → ℝ)
       (u v : Fin n → ℝ), (∀ l, l < L → Programs.Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) 8) →
       ρ + 8 * c0 * A * |γ| ≤ Programs.ResNet.nrm u →
       Programs.ResNet.nrm (fun i => Programs.PreNorm.netX act ε γ (c0 * (L : ℝ) ^ (-(1 : ℝ)))
@@ -173,22 +182,22 @@ def prenorm_step_alpha1_uniform_scaled_identity : Prop :=
 /-- The limit recursion `prenorm_init_depth` at l = L, with explicit constants (the sandwich of `prenorm_init_depth` (2), using L (L^-alpha)^2 = L^(1-2 alpha)). (1) For every real alpha, every L >= 1, eps >= 0, when C' q <= Fsq act q <= C q on q >= 0 (0 <= C'): c0² C' γ² (s0²/(s0² + ε)) L^(1-2α) <= q_L − s0² <= c0² C γ² L^(1-2α): the increment of the stream's mean square over the whole depth is Theta(L^(1-2α)) with these constants (relu: C = C' = 1/2). (2) alpha = 1/2: the increment is Theta(1) INDEPENDENT of the depth (between c0² C' γ² s0²/(s0² + ε) and c0² C γ²): the stream's scale changes by a depth-independent amount (Complete(d)P's alpha = 1/2: the summed branch contributions are Theta(1) at init, a non-trivial signal), and `prenorm_init_depth` (3) gives q_l <= s0² + c0² C γ² for every l <= L. (3) alpha > 1/2: q_L → s0² as L → ∞ (the increment is at most c0² C γ² L^(1-2α) → 0 and q_L >= s0²): at alpha > 1/2 (CompleteP's alpha = 1 included) the stream keeps its embedding scale at init: the blocks' summed contribution vanishes with depth, which is why the blocks' updates, not their init, carry the signal there (`prenorm_depth_incoherence`). (4) relu, eps = 0, s0 ≠ 0: q_L − s0² = (c0² γ²/2) L^(1-2α) EXACTLY, every L, every alpha. These are statements about the n → ∞ limit recursion as a function of L (the executed stream converges to it at fixed L, `prenorm_init_limit`), not a double limit; the lower constant needs s0 ≠ 0, c0 ≠ 0, γ ≠ 0, C' > 0 to be positive. Not covered: the Euler-scheme limit L → ∞ at alpha = 1/2 (an ODE q' = c0² F(q)), a trained gain, a final norm.
     Used by: the forward depth exponent of the pre-norm stream for the imposed multiplier c0 L^-alpha, alpha in [1/2, 1] (CompleteP alpha = 1 and Complete(d)P alpha = 1/2 and everything between): the stream's mean-square INCREMENT over the whole depth is Theta(L^(1-2 alpha)), the stream itself Theta(1) (tests/test_claims_prenorm_depth.py: executed networks, the recursion with relu / tanh). -/
 def prenorm_init_depth_theta_identity : Prop :=
-  (∀ (act : ℝ → ℝ) (ε γ s0 C' C : ℝ), 0 ≤ ε → (∀ q : ℝ, 0 ≤ q → C' * q ≤ Programs.ResNet.Fsq act q) →
-      (∀ q : ℝ, 0 ≤ q → Programs.ResNet.Fsq act q ≤ C * q) → 0 ≤ C' → ∀ (c0 α : ℝ) {L : ℕ}, 1 ≤ L →
+  (∀ (act : ℝ → ℝ) (ε γ s0 C' C : ℝ), ∀ (hf_norm_epsilon : 0 ≤ ε), (∀ q : ℝ, 0 ≤ q → C' * q ≤ Programs.ResNet.Fsq act q) →
+      (∀ q : ℝ, 0 ≤ q → Programs.ResNet.Fsq act q ≤ C * q) → 0 ≤ C' → ∀ (c0 α : ℝ) {L : ℕ}, ∀ (hr_at_least_one_term : 1 ≤ L),
         c0 ^ 2 * (C' * γ ^ 2 * (s0 ^ 2 / (s0 ^ 2 + ε))) * (L : ℝ) ^ (1 - 2 * α)
             ≤ Programs.PreNorm.preQ act ε γ s0 (c0 * (L : ℝ) ^ (-α)) L - s0 ^ 2 ∧
           Programs.PreNorm.preQ act ε γ s0 (c0 * (L : ℝ) ^ (-α)) L - s0 ^ 2
             ≤ c0 ^ 2 * (C * γ ^ 2) * (L : ℝ) ^ (1 - 2 * α)) ∧
-    (∀ (act : ℝ → ℝ) (ε γ s0 C' C : ℝ), 0 ≤ ε → (∀ q : ℝ, 0 ≤ q → C' * q ≤ Programs.ResNet.Fsq act q) →
-      (∀ q : ℝ, 0 ≤ q → Programs.ResNet.Fsq act q ≤ C * q) → 0 ≤ C' → ∀ (c0 : ℝ) {L : ℕ}, 1 ≤ L →
+    (∀ (act : ℝ → ℝ) (ε γ s0 C' C : ℝ), ∀ (hf_norm_epsilon : 0 ≤ ε), (∀ q : ℝ, 0 ≤ q → C' * q ≤ Programs.ResNet.Fsq act q) →
+      (∀ q : ℝ, 0 ≤ q → Programs.ResNet.Fsq act q ≤ C * q) → 0 ≤ C' → ∀ (c0 : ℝ) {L : ℕ}, ∀ (hr_at_least_one_term : 1 ≤ L),
         c0 ^ 2 * (C' * γ ^ 2 * (s0 ^ 2 / (s0 ^ 2 + ε)))
             ≤ Programs.PreNorm.preQ act ε γ s0 (c0 * (L : ℝ) ^ (-(1 / 2 : ℝ))) L - s0 ^ 2 ∧
           Programs.PreNorm.preQ act ε γ s0 (c0 * (L : ℝ) ^ (-(1 / 2 : ℝ))) L - s0 ^ 2 ≤ c0 ^ 2 * (C * γ ^ 2)) ∧
-    (∀ (act : ℝ → ℝ) (ε γ s0 C : ℝ), 0 ≤ ε → (∀ q : ℝ, 0 ≤ q → Programs.ResNet.Fsq act q ≤ C * q) →
+    (∀ (act : ℝ → ℝ) (ε γ s0 C : ℝ), ∀ (hf_norm_epsilon : 0 ≤ ε), (∀ q : ℝ, 0 ≤ q → Programs.ResNet.Fsq act q ≤ C * q) →
       ∀ (c0 : ℝ) {α : ℝ}, 1 / 2 < α →
         Filter.Tendsto (fun L : ℕ => Programs.PreNorm.preQ act ε γ s0 (c0 * (L : ℝ) ^ (-α)) L) Filter.atTop
           (nhds (s0 ^ 2))) ∧
-    (∀ (γ s0 c0 α : ℝ), s0 ≠ 0 → ∀ {L : ℕ}, 1 ≤ L →
+    (∀ (γ s0 c0 α : ℝ), s0 ≠ 0 → ∀ {L : ℕ}, ∀ (hr_at_least_one_term : 1 ≤ L),
       Programs.PreNorm.preQ Ops.relu 0 γ s0 (c0 * (L : ℝ) ^ (-α)) L - s0 ^ 2
         = c0 ^ 2 * γ ^ 2 / 2 * (L : ℝ) ^ (1 - 2 * α))
 
@@ -198,19 +207,20 @@ def prenorm_t_steps_eps0_identity : Prop :=
   (∀ (act dact dl : ℝ → ℝ) (B c ηu ηW ηv γ s0 σv δ : ℝ) (L T : ℕ), Programs.GenX.Lip act → Programs.GenX.Lip dact →
     (∀ x, |dact x| ≤ B) → Programs.GenX.Lip dl → 0 < δ →
     (∀ t ≤ T, ∀ l < L, δ < (Programs.PreNorm.momSD act dact dl c ηu ηW ηv γ s0 σv δ L T (Programs.PreNorm.iM L T l t))) →
-    (∀ t ≤ T, Programs.CvP (fun n => Programs.matsLaw (L + 3) n)
+    (∀ t (hd_step_index : t ≤ T), Programs.CvP (fun n => Programs.matsLaw (L + 3) n)
         (fun n Ws => Programs.PreNorm.netOut act 0 γ c L (Programs.PreNorm.rState act dact dl (Programs.NormNet.sD δ) 0 c ηu ηW ηv γ s0 σv L T Ws t).2.1 (Programs.PreNorm.rState act dact dl (Programs.NormNet.sD δ) 0 c ηu ηW ηv γ s0 σv L T Ws t).1 (Programs.PreNorm.rState act dact dl (Programs.NormNet.sD δ) 0 c ηu ηW ηv γ s0 σv L T Ws t).2.2)
         (Programs.PreNorm.momSD act dact dl c ηu ηW ηv γ s0 σv δ L T (Programs.PreNorm.iO L T t))) ∧
-    (∀ t ≤ T, ∀ l < L, Programs.CvP (fun n => Programs.matsLaw (L + 3) n)
+    (∀ t (hd_step_index : t ≤ T), ∀ l (hd_layer_index : l < L), Programs.CvP (fun n => Programs.matsLaw (L + 3) n)
         (fun n Ws => Ops.meanSquare n (Programs.PreNorm.netX act 0 γ c (Programs.PreNorm.rState act dact dl (Programs.NormNet.sD δ) 0 c ηu ηW ηv γ s0 σv L T Ws t).2.1 (Programs.PreNorm.rState act dact dl (Programs.NormNet.sD δ) 0 c ηu ηW ηv γ s0 σv L T Ws t).1 l))
         (Programs.PreNorm.momSD act dact dl c ηu ηW ηv γ s0 σv δ L T (Programs.PreNorm.iM L T l t))) ∧
     Filter.Tendsto (fun n => Programs.matsLaw (L + 3) n
         {Ws | ¬ Programs.PreNorm.GoodMom act dact dl c ηu ηW ηv γ s0 σv δ L T Ws}) Filter.atTop (nhds 0)) ∧
     (∀ (act dact dl : ℝ → ℝ) (c ηu ηW ηv γ s0 σv δ : ℝ) (L T : ℕ), 0 < δ → ∀ (n : ℕ) (Ws : Programs.Idx (L + 3) n → ℝ),
-      Programs.PreNorm.GoodMom act dact dl c ηu ηW ηv γ s0 σv δ L T Ws → ∀ t ≤ T, ∀ l < L,
+      ∀ (hd_truncation_event : Programs.PreNorm.GoodMom act dact dl c ηu ηW ηv γ s0 σv δ L T Ws),
+        ∀ t (hd_step_index : t ≤ T), ∀ l (hd_layer_index : l < L),
         Ops.meanSquare n (Programs.PreNorm.nz 0 γ (Programs.PreNorm.netX act 0 γ c (Programs.PreNorm.rState act dact dl (Programs.NormNet.sD δ) 0 c ηu ηW ηv γ s0 σv L T Ws t).2.1 (Programs.PreNorm.rState act dact dl (Programs.NormNet.sD δ) 0 c ηu ηW ηv γ s0 σv L T Ws t).1 l))
           = γ ^ 2) ∧
-    (∀ (act : ℝ → ℝ) (c γ s0 σv : ℝ) (L : ℕ), Programs.GenX.Lip act → s0 ≠ 0 → ∀ l < L,
+    (∀ (act : ℝ → ℝ) (c γ s0 σv : ℝ) (L : ℕ), Programs.GenX.Lip act → s0 ≠ 0 → ∀ l (hd_layer_index : l < L),
       Programs.CvP (fun n => Programs.matsLaw (L + 3) n)
         (fun n Ws => Ops.meanSquare n (Programs.PreNorm.netX act 0 γ c (Programs.PreNorm.rState act (fun _ : ℝ => (0 : ℝ)) (fun _ : ℝ => (0 : ℝ)) (Programs.NormNet.sD (s0 ^ 2 / 2)) 0 c 0 0 0 γ s0 σv L 0 Ws 0).2.1 (Programs.PreNorm.rState act (fun _ : ℝ => (0 : ℝ)) (fun _ : ℝ => (0 : ℝ)) (Programs.NormNet.sD (s0 ^ 2 / 2)) 0 c 0 0 0 γ s0 σv L 0 Ws 0).1 l))
         (Programs.PreNorm.preQ act 0 γ s0 c l))
@@ -232,18 +242,23 @@ def prenorm_depth_incoherence_identity : Prop :=
             * Real.exp (L * (128 * c ^ 2 * κ * A ^ 2 * (2 * |γ| / Real.sqrt ε) ^ 2))) ∧
     (∀ (act dact dl : ℝ → ℝ) (A Bd Bl : ℝ), Programs.ResNet.Bounds act dact dl A Bd Bl →
       ∀ (ε γ c ηu ηW ηv D κ κ0 c0 η0 α : ℝ) (L n : ℕ) (W : ℕ → Fin n → Fin n → ℝ) (u v : Fin n → ℝ), 0 < ε →
-        (∀ l, l < L → Programs.Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) 8) → 0 ≤ κ → 0 ≤ c0 → 0 ≤ η0 → 1 ≤ L →
-        c = c0 * (L : ℝ) ^ (-α) → ηW = η0 * (L : ℝ) ^ (2 * α - 1) → ηu = η0 → κ ≤ κ0 * (L : ℝ) ^ (2 * α - 1) →
+        (∀ l, l < L → Programs.Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) 8) → 0 ≤ κ → 0 ≤ c0 → 0 ≤ η0 →
+          ∀ (hr_at_least_one_term : 1 ≤ L),
+        ∀ (hd_depth_multiplier : c = c0 * (L : ℝ) ^ (-α)), ∀ (hd_depth_rates : ηW = η0 * (L : ℝ) ^ (2 * α - 1)),
+          ∀ (hd_depth_rates : ηu = η0), κ ≤ κ0 * (L : ℝ) ^ (2 * α - 1) →
         (∀ k, k ≤ L → Programs.ResNet.nrm (Programs.PreNorm.netDk act dact dl ε γ c L W u v k) ≤ D) → (∀ j, j ≤ L → Programs.ResNet.nrm (fun i => ∑ l ∈ Finset.range j, Programs.PreNorm.propBlk act dact dl ε γ c ηu ηW ηv L W u v l i) ^ 2 ≤ κ * ∑ l ∈ Finset.range j, Programs.ResNet.nrm (Programs.PreNorm.propBlk act dact dl ε γ c ηu ηW ηv L W u v l) ^ 2) →
         Programs.ResNet.nrm (Programs.PreNorm.dlt act dact dl ε γ c ηu ηW ηv L W u v L) ^ 2
           ≤ 2 * (η0 * D + c0 ^ 2 * η0 * (A * A * γ ^ 2) * D) ^ 2
             * Real.exp (128 * (κ0 * c0 ^ 2) * A ^ 2 * (2 * |γ| / Real.sqrt ε) ^ 2)) ∧
-    (∀ (act dact dl : ℝ → ℝ) (ε γ c ηu ηW ηv : ℝ) (L n : ℕ) (W : ℕ → Fin n → Fin n → ℝ) (u v : Fin n → ℝ) (j : ℕ), j ≤ L →
+    (∀ (act dact dl : ℝ → ℝ) (ε γ c ηu ηW ηv : ℝ) (L n : ℕ) (W : ℕ → Fin n → Fin n → ℝ) (u v : Fin n → ℝ) (j : ℕ),
+      ∀ (hd_layer_index : j ≤ L),
       Programs.ResNet.nrm (fun i => ∑ l ∈ Finset.range j, Programs.PreNorm.propBlk act dact dl ε γ c ηu ηW ηv L W u v l i) ^ 2 ≤ (L : ℝ) * ∑ l ∈ Finset.range j, Programs.ResNet.nrm (Programs.PreNorm.propBlk act dact dl ε γ c ηu ηW ηv L W u v l) ^ 2) ∧
     (∀ (act dact dl : ℝ → ℝ) (A Bd Bl : ℝ), Programs.ResNet.Bounds act dact dl A Bd Bl →
       ∀ (ε γ c ηu ηW ηv D c0 η0 : ℝ) (L n : ℕ) (W : ℕ → Fin n → Fin n → ℝ) (u v : Fin n → ℝ), 0 < ε →
-        (∀ l, l < L → Programs.Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) 8) → 0 ≤ c0 → 0 ≤ η0 → 1 ≤ L →
-        c = c0 * (L : ℝ) ^ (-(1 : ℝ)) → ηW = η0 * (L : ℝ) ^ (2 * (1 : ℝ) - 1) → ηu = η0 → (∀ k, k ≤ L → Programs.ResNet.nrm (Programs.PreNorm.netDk act dact dl ε γ c L W u v k) ≤ D) →
+        (∀ l, l < L → Programs.Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) 8) → 0 ≤ c0 → 0 ≤ η0 →
+          ∀ (hr_at_least_one_term : 1 ≤ L),
+        ∀ (hd_depth_multiplier : c = c0 * (L : ℝ) ^ (-(1 : ℝ))),
+          ∀ (hd_depth_rates : ηW = η0 * (L : ℝ) ^ (2 * (1 : ℝ) - 1)), ∀ (hd_depth_rates : ηu = η0), (∀ k, k ≤ L → Programs.ResNet.nrm (Programs.PreNorm.netDk act dact dl ε γ c L W u v k) ≤ D) →
         Programs.ResNet.nrm (Programs.PreNorm.dlt act dact dl ε γ c ηu ηW ηv L W u v L) ^ 2
           ≤ 2 * (η0 * D + c0 ^ 2 * η0 * (A * A * γ ^ 2) * D) ^ 2
             * Real.exp (128 * (1 * c0 ^ 2) * A ^ 2 * (2 * |γ| / Real.sqrt ε) ^ 2))

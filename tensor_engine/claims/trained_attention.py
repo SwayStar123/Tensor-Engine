@@ -136,8 +136,10 @@ TRAINED_ATTENTION_ADAM_ENTRIES = Claim(
                "retraction."),
     terms=(),
     lean_identity="""∀ (m nn : ℕ) (dW G : Fin m → Fin nn → ℝ) (b1 b2 ε : ℝ) (t : ℕ) (η : ℕ → ℝ),
-  Rules.TrainedAttn.AdamMat dW G b1 b2 ε t η → 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 → 0 ≤ ε → 1 ≤ t →
-  ∀ ηm : ℝ, (∀ s, 1 ≤ s → s ≤ t → |η s| ≤ ηm) →
+  ∀ (hd_adam_history : Rules.TrainedAttn.AdamMat dW G b1 b2 ε t η), ∀ (hf_optimizer_betas : 0 ≤ b1),
+    ∀ (hf_optimizer_betas : b1 < 1), 0 < b2 → ∀ (hf_optimizer_betas : b2 < 1), ∀ (hf_nonnegative_eps : 0 ≤ ε),
+    ∀ (hd_history_step : 1 ≤ t),
+  ∀ ηm : ℝ, ∀ (hd_step_envelope : ∀ s, 1 ≤ s → s ≤ t → |η s| ≤ ηm),
     (∀ i j, |dW i j| ≤ ηm * Rules.Actions.adamCSMax b1 b2 t) ∧
     (∀ i j, |G i j| ≤ t * ηm * Rules.Actions.adamCSMax b1 b2 t)""",
 )
@@ -196,7 +198,7 @@ TRAINED_ATTENTION_HEADS_FINDING = Claim(
                "adversarial one-head concentration is not decided here: a concentrated head saturates its own row, "
                "but its contribution to the head-averaged ms(dP) is diluted by 1/H."),
     terms=(),
-    lean_identity="""∀ (H D : ℕ) (hH : 0 < H) (hD : 0 < D) (s : ℝ), s ≠ 0 →
+    lean_identity="""∀ (H D : ℕ) (hH : 0 < H) (hD : 0 < D) (s : ℝ), ∀ (hd_witness_size : s ≠ 0),
   Rules.TrainedAttn.OpB (H * D) (H * D) (64 * s ^ 2) (Rules.TrainedAttn.oneRow hH hD s) ∧
   Rules.TrainedAttn.headSq (Ops.linear 1 (Rules.TrainedAttn.oneRow hH hD s) (fun _ => (1 : ℝ))) (⟨0, hH⟩ : Fin H)
     = (H : ℝ) * ((D : ℝ) * Ops.meanSquare (H * D) (Ops.linear 1 (Rules.TrainedAttn.oneRow hH hD s) (fun _ => (1 : ℝ)))) ∧
@@ -222,7 +224,7 @@ RULE_MODEL_ATTN_HD_ADAM_TRAINED = Claim(
                "`BaseFwd` and `ChangeR` for every tensor of the evaluation of `AttnHd.ops`. " + _NOT_COVERED),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
-  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (p : Rules.TrainedAttn.Par) (V H D T : ℝ → ℕ)
     (net : ∀ N, Ω N → Rules.TrainedAttn.Inst (V N) (H N) (D N) (T N)) (E : ∀ N, Set (Ω N)) (β KS KZ KU : ℝ),
   Rules.TrainedAttn.Scales A r p V H D T (Rules.Attn.width 1) (Rules.Attn.width (-1)) →
@@ -254,7 +256,7 @@ RULE_MODEL_ATTN_HD_ADAM_TRAINED_NATURAL = Claim(
                "`trained_attention_gaussian_witness` both are bounded (`trained_attention_lower_event`). " + _NOT_COVERED),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
-  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (p : Rules.TrainedAttn.Par) (V H D T : ℝ → ℕ)
     (net : ∀ N, Ω N → Rules.TrainedAttn.Inst (V N) (H N) (D N) (T N))
     (Ze : ∀ N, Fin (H N * D N) → Fin (V N) → Ω N → ℝ)
@@ -262,8 +264,8 @@ RULE_MODEL_ATTN_HD_ADAM_TRAINED_NATURAL = Claim(
     (Zu : ∀ N, Fin (V N) → Fin (H N * D N) → Ω N → ℝ) (β KS KZ KU : ℝ),
   Rules.TrainedAttn.Scales A r p V H D T (Rules.Attn.width 1) (Rules.Attn.width (-1)) →
   Rules.TrainedAttn.Struct net p → Rules.TrainedAttn.AdamNet net p →
-  Rules.TrainedAttn.GaussInit net p Ze Zq Zk Zv Zo Zu →
-  ∀ (E : ∀ N, Set (Ω N)), (∀ N, MeasurableSet (E N)) →
+  ∀ (hd_scaled_draws : Rules.TrainedAttn.GaussInit net p Ze Zq Zk Zv Zo Zu),
+  ∀ (E : ∀ N, Set (Ω N)), ∀ (hd_measurable_event : ∀ N, MeasurableSet (E N)),
   (∀ N, E N ⊆ Rules.TrainedAttn.GaussAll Ze Zq Zk Zv Zo Zu N ∩ Rules.TrainedAttn.LowEv net p N) →
   Rules.TrainedAttn.BaseOnly A r p V H D T net E β KS KZ KU → (∀ N : ℝ, 1 ≤ N → (H N : ℝ) ≤ β) →
     ∃ M0 M1 : ℝ, Rules.TrainedAttn.Realised A r p V H D T net E β KS M0 M1 ∧
@@ -284,7 +286,7 @@ TRAINED_ATTENTION_GAUSSIAN_EVENT = Claim(
                "assumed (the tail bound uses the Gaussian law). Measurability of the event is not claimed here "
                "(`rule_model_attn_hd_adam_trained_natural` takes a measurable E inside it)."),
     terms=(),
-    lean_identity="""∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    lean_identity="""∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (V H D : ℝ → ℕ) (Ze : ∀ N, Fin (H N * D N) → Fin (V N) → Ω N → ℝ)
     (Zq Zk Zv Zo : ∀ N, Fin (H N * D N) → Fin (H N * D N) → Ω N → ℝ)
     (Zu : ∀ N, Fin (V N) → Fin (H N * D N) → Ω N → ℝ),
@@ -330,7 +332,7 @@ RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED = Claim(
                "`Realised`, `BaseFwd` and `ChangeR` for every tensor of the evaluation of `Attn.ops`. " + _NOT_COVERED),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
-  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (p : Rules.TrainedAttn.Par) (V H D T : ℝ → ℕ)
     (net : ∀ N, Ω N → Rules.TrainedAttn.Inst (V N) (H N) (D N) (T N)) (E : ∀ N, Set (Ω N)) (β KS KZ KU : ℝ),
   Rules.TrainedAttn.Scales A r p V H D T Rules.Exp.one Rules.Exp.one →
@@ -339,7 +341,7 @@ RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED = Claim(
   (∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ c hd s, |(net N ω).dS c hd s| ≤ M1) →
     Rules.TrainedAttn.Realised A r p V H D T net E β KS M0 M1 ∧
       Rules.TrainedAttn.BaseFwd A r p V H D T net E β KS KU M0 M1 ∧
-      Rules.EvaluatesTo 1 Rules.Attn.ops Rules.Attn.vals ∧ ∀ i (hi : i < Rules.Attn.vals.length),
+      Rules.EvaluatesTo 1 Rules.Attn.ops Rules.Attn.vals ∧ ∀ i (hd_value_index : i < Rules.Attn.vals.length),
         Rules.ChangeR A r (Rules.TrainedAttn.qAll A r p V H D T net E β KS KU M0 M1 i) Rules.Attn.vals[i]""",
 )
 
@@ -358,7 +360,7 @@ RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL = Claim(
                "operator-norm event). " + _NOT_COVERED),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
-  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (p : Rules.TrainedAttn.Par) (V H D T : ℝ → ℕ)
     (net : ∀ N, Ω N → Rules.TrainedAttn.Inst (V N) (H N) (D N) (T N))
     (Ze : ∀ N, Fin (H N * D N) → Fin (V N) → Ω N → ℝ)
@@ -366,8 +368,8 @@ RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL = Claim(
     (Zu : ∀ N, Fin (V N) → Fin (H N * D N) → Ω N → ℝ) (β KS KZ KU : ℝ),
   Rules.TrainedAttn.Scales A r p V H D T Rules.Exp.one Rules.Exp.one →
   Rules.TrainedAttn.Struct net p → Rules.TrainedAttn.AdamNet net p →
-  Rules.TrainedAttn.GaussInit net p Ze Zq Zk Zv Zo Zu →
-  ∀ (E : ∀ N, Set (Ω N)), (∀ N, MeasurableSet (E N)) →
+  ∀ (hd_scaled_draws : Rules.TrainedAttn.GaussInit net p Ze Zq Zk Zv Zo Zu),
+  ∀ (E : ∀ N, Set (Ω N)), ∀ (hd_measurable_event : ∀ N, MeasurableSet (E N)),
   (∀ N, E N ⊆ Rules.TrainedAttn.GaussAll Ze Zq Zk Zv Zo Zu N ∩ Rules.TrainedAttn.LowEv net p N) →
   Rules.TrainedAttn.BaseOnly A r p V H D T net E β KS KZ KU →
   (∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, Rules.TrainedAttn.HeadSup β (Rules.TrainedAttn.q3 A r p V H D)
@@ -376,7 +378,7 @@ RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL = Claim(
   (∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ c hd s, |(net N ω).dS c hd s| ≤ M1) →
     Rules.TrainedAttn.Realised A r p V H D T net E β KS M0 M1 ∧
       Rules.TrainedAttn.BaseFwd A r p V H D T net E β KS KU M0 M1 ∧
-      Rules.EvaluatesTo 1 Rules.Attn.ops Rules.Attn.vals ∧ ∀ i (hi : i < Rules.Attn.vals.length),
+      Rules.EvaluatesTo 1 Rules.Attn.ops Rules.Attn.vals ∧ ∀ i (hd_value_index : i < Rules.Attn.vals.length),
         Rules.ChangeR A r (Rules.TrainedAttn.qAll A r p V H D T net E β KS KU M0 M1 i) Rules.Attn.vals[i]""",
 )
 
@@ -424,7 +426,7 @@ TRAINED_ATTENTION_NONVACUOUS = Claim(
     Rules.TrainedAttn.Witness.net Rules.TrainedAttn.Witness.E 1 1 1 1 ∧
   Rules.TrainedAttn.Struct Rules.TrainedAttn.Witness.net Rules.TrainedAttn.Witness.p ∧
   Rules.TrainedAttn.AdamNet Rules.TrainedAttn.Witness.net Rules.TrainedAttn.Witness.p ∧
-  (∀ N : ℝ, 1 ≤ N → (Rules.TrainedAttn.Witness.H N : ℝ) ≤ 1) ∧
+  (∀ N : ℝ, ∀ (hd_scale_ray : 1 ≤ N), (Rules.TrainedAttn.Witness.H N : ℝ) ≤ 1) ∧
   Rules.SizeTheta Rules.TrainedAttn.Witness.A Rules.TrainedAttn.Witness.r Rules.TrainedAttn.Witness.D
     (Rules.Attn.width 1) ∧
   0 < Rules.Exp.val Rules.TrainedAttn.Witness.A Rules.TrainedAttn.Witness.r (Rules.Attn.width 1) ∧
@@ -453,8 +455,8 @@ TRAINED_ATTENTION_CHI_LOWER = Claim(
                "Gaussian embedding, entries sE Z_i with sE = ke = 1) this is the event ms(embed) < 1/2. Exact "
                "constants; nothing about the value of the tail beyond this bound."),
     terms=(),
-    lean_identity="""∀ {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ] (n : ℕ) (Z : Fin n → Ω → ℝ),
-  iIndepFun Z μ → (∀ i, Measurable (Z i)) → (∀ i, HasLaw (Z i) (gaussianReal 0 1) μ) →
+    lean_identity="""∀ {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω) [hd_probability_space : IsProbabilityMeasure μ] (n : ℕ) (Z : Fin n → Ω → ℝ),
+  iIndepFun Z μ → ∀ (hr_measurable : (∀ i, Measurable (Z i))), (∀ i, HasLaw (Z i) (gaussianReal 0 1) μ) →
     μ.real {ω | ∑ i, Z i ω ^ 2 ≤ (n : ℝ) / 2} ≤ (Real.exp (1 / 4) / Real.sqrt 2) ^ n""",
 )
 
@@ -476,8 +478,8 @@ TRAINED_ATTENTION_GLIN = Claim(
                "without separating the input's law)."),
     terms=(),
     lean_identity="""∀ {ι : Type} [Fintype ι] [DecidableEq ι] {α : Type} [Fintype α] [DecidableEq α] (idx : α → ι),
-  Function.Injective idx → ∀ (c : α → (ι → ℝ) → ℝ), (∀ a, Measurable (c a)) →
-  (∀ a, MemLp (c a) 2 (Rules.Trained.Witness.gaussPi ι)) →
+  ∀ (hd_column_inclusion : Function.Injective idx), ∀ (c : α → (ι → ℝ) → ℝ), ∀ (hr_measurable : (∀ a, Measurable (c a))),
+  ∀ (hr_memlp_two : ∀ a, MemLp (c a) 2 (Rules.Trained.Witness.gaussPi ι)),
   (∀ a (x y : ι → ℝ), (∀ s, s ∉ Set.range idx → x s = y s) → c a x = c a y) →
     Integrable (fun x => (∑ a, c a x * x (idx a)) ^ 2) (Rules.Trained.Witness.gaussPi ι) ∧
       ∫ x, (∑ a, c a x * x (idx a)) ^ 2 ∂(Rules.Trained.Witness.gaussPi ι) = ∑ a, ∫ x, c a x ^ 2 ∂(Rules.Trained.Witness.gaussPi ι)""",
@@ -511,7 +513,7 @@ Rules.TrainedAttn.Scales Rules.TrainedAttn.Gw.A Rules.TrainedAttn.Gw.r Rules.Tra
   Rules.TrainedAttn.BaseOnly Rules.TrainedAttn.Gw.A Rules.TrainedAttn.Gw.r Rules.TrainedAttn.Gw.p
     Rules.TrainedAttn.Gw.V Rules.TrainedAttn.Gw.H Rules.TrainedAttn.Gw.D Rules.TrainedAttn.Gw.T Rules.TrainedAttn.Gw.net
     Rules.TrainedAttn.Gw.Ev (Rules.TrainedAttn.Gw.Cfg.Hn : ℝ) 1 8 1 ∧
-  (∀ N : ℝ, 1 ≤ N → (Rules.TrainedAttn.Gw.H N : ℝ) ≤ (Rules.TrainedAttn.Gw.Cfg.Hn : ℝ)) ∧
+  (∀ N : ℝ, ∀ (hd_scale_ray : 1 ≤ N), (Rules.TrainedAttn.Gw.H N : ℝ) ≤ (Rules.TrainedAttn.Gw.Cfg.Hn : ℝ)) ∧
   ∃ M0 M1 : ℝ, Rules.TrainedAttn.Realised Rules.TrainedAttn.Gw.A Rules.TrainedAttn.Gw.r Rules.TrainedAttn.Gw.p
       Rules.TrainedAttn.Gw.V Rules.TrainedAttn.Gw.H Rules.TrainedAttn.Gw.D Rules.TrainedAttn.Gw.T
       Rules.TrainedAttn.Gw.net Rules.TrainedAttn.Gw.Ev (Rules.TrainedAttn.Gw.Cfg.Hn : ℝ) 1 M0 M1 ∧
@@ -560,11 +562,11 @@ TRAINED_ATTENTION_LOWER_EVENT = Claim(
       + (Rules.TrainedAttn.Gw.H N : ℝ) * (Rules.TrainedAttn.Gw.T N : ℝ) *
         ((1 / (Rules.TrainedAttn.Gw.D N : ℝ)) ^ 2 * (Rules.TrainedAttn.Gw.D N : ℝ) *
           (((Rules.TrainedAttn.Gw.H N * Rules.TrainedAttn.Gw.D N : ℕ) : ℝ) ^ 2 / N ^ 2))) ∧
-  (∀ N : ℝ, (Rules.TrainedAttn.Gw.Cfg.Tn : ℝ) ≤ N →
+  (∀ N : ℝ, ∀ (hd_scale_ray : (Rules.TrainedAttn.Gw.Cfg.Tn : ℝ) ≤ N),
     volume (Rules.TrainedAttn.Gw.Ev N)ᶜ ≤ ENNReal.ofReal (Rules.TrainedAttn.Gw.probBound N)) ∧
   Filter.Tendsto Rules.TrainedAttn.Gw.probBound Filter.atTop (nhds 0) ∧
-  (∀ N : ℝ, 5 / 2 * (Rules.TrainedAttn.Gw.Cfg.Tn : ℝ) * (Rules.TrainedAttn.Gw.Cfg.Hn : ℝ)
-      * (22 + 5 / 4 * (Rules.TrainedAttn.Gw.Cfg.Hn : ℝ) ^ 2) ≤ N →
+  (∀ N : ℝ, ∀ (hd_scale_ray : 5 / 2 * (Rules.TrainedAttn.Gw.Cfg.Tn : ℝ) * (Rules.TrainedAttn.Gw.Cfg.Hn : ℝ)
+      * (22 + 5 / 4 * (Rules.TrainedAttn.Gw.Cfg.Hn : ℝ) ^ 2) ≤ N),
     Rules.TrainedAttn.Gw.probBound N ≤ 1 / 2 ∧ (Rules.TrainedAttn.Gw.Cfg.Tn : ℝ) ≤ N ∧
       (1 : ENNReal) / 2 ≤ volume (Rules.TrainedAttn.Gw.Ev N))
 """,

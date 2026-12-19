@@ -22,7 +22,7 @@ def adam_negative_susceptibility_identity : Prop :=
 /-- Lean: for any probability law, E sign(xi + r) = mu(xi > -r) - mu(xi < -r). Concrete laws: uniform on [-1, 1] has F'(0) = 1/2, R'(0) = 1; Rademacher (variance 1, fourth moment 1) has F'(0) = 0, R'(0) = 0; mass 1/2 at 0 and 1/4 at +-sqrt 2 gives R not differentiable at 0. The general R'(0) = 2 F'(0) criterion is not formalised.
     Used by: sde.SIGN_SUSCEPTIBILITY: the sign readout's mean response and its slope at 0. -/
 def sign_response_cdf_identity : Prop :=
-  (∀ (μ : Measure ℝ) [IsProbabilityMeasure μ] (r : ℝ),
+  (∀ (μ : Measure ℝ) [hd_probability_space : IsProbabilityMeasure μ] (r : ℝ),
     ∫ x, Real.sign (x + r) ∂μ = μ.real (Set.Ioi (-r)) - μ.real (Set.Iio (-r))) ∧
   (let μ : Measure ℝ := ENNReal.ofReal (1 / 2) • volume.restrict (Set.Icc (-1 : ℝ) 1)
    IsProbabilityMeasure μ ∧ HasDerivAt (fun x => μ.real (Set.Iic x)) (1 / 2) 0 ∧

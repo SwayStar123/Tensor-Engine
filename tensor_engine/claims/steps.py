@@ -103,7 +103,7 @@ TRANSPOSE_REUSE_ACTION = Claim(
   (∀ j, ∫ ω, (Ops.linearT k (fun i' j' => W i' j' ω) dy j) ^ 2 = k ^ 2 * (s ^ 2 * ∑ i, dy i ^ 2)) ∧
   ∑ i, ∫ ω, (Ops.linear k (fun i' j => W i' j ω) (Ops.linearT k (fun i' j => W i' j ω) dy) i) ^ 2
     = k ^ 4 * ((m : ℝ) * ((((m : ℝ) + p - 2) * s ^ 4 + μ4) * ∑ i, dy i ^ 2)) ∧
-  (0 < p → 0 < m → s ^ 4 ≤ μ4) ∧
+  (∀ (hr_at_least_one_term : 0 < p), ∀ (hr_at_least_one_term : 0 < m), s ^ 4 ≤ μ4) ∧
   (∀ X : Fin m → Ω → ℝ, (∀ j, MemLp (X j) 2) →
     IndepFun (fun ω (q : Fin p × Fin m) => W q.1 q.2 ω) (fun ω j => X j ω) →
     (∀ j, ∫ ω, (X j ω) ^ 2 = k ^ 2 * (s ^ 2 * ∑ i, dy i ^ 2)) →
@@ -111,7 +111,7 @@ TRANSPOSE_REUSE_ACTION = Claim(
       = k ^ 4 * (s ^ 4 * ((m : ℝ) * p * ∑ i, dy i ^ 2)))
 """,
     lean_scaling="""
-∀ (N σ fi fo υ κ r : ℝ), 0 < N → 1 ≤ N ^ fi → 1 ≤ N ^ fo → 1 ≤ r →
+∀ (N σ fi fo υ κ r : ℝ), 0 < N → ∀ (hr_at_least_one_term : 1 ≤ N ^ fi), ∀ (hr_at_least_one_term : 1 ≤ N ^ fo), 1 ≤ r →
   ((N ^ ({c0_sigma} * σ + {c0_fan_in} * fi + {c0_fan_out} * fo + {c0_dx} * υ + {c0_factor} * κ)) ^ 2
       + (N ^ ({c1_sigma} * σ + {c1_fan_in} * fi + {c1_dx} * υ + {c1_factor} * κ)) ^ 2) / 2
     ≤ (N ^ κ) ^ 2 * (N ^ σ) ^ 2 * (N ^ υ) ^ 2

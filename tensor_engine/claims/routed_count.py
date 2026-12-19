@@ -25,7 +25,7 @@ ROUTED_COUNT_BOUNDS = Claim(
   (k : ℝ) * ∑ e, a e ⬝ᵥ a e - (∑ e, a e) ⬝ᵥ (∑ e, a e)
     = ∑ e, ∑ f, if e < f then (a e - a f) ⬝ᵥ (a e - a f) else 0) ∧
 (""" + PROBABILITY + """ {k D : ℕ} (X : Fin k → Ω → Fin D → ℝ),
-  (∀ e i, MemLp (fun ω => X e ω i) 2) →
+  ∀ (hr_memlp_two : ∀ e i, MemLp (fun ω => X e ω i) 2),
   let Q : ℝ := ∫ ω, ∑ e, X e ω ⬝ᵥ X e ω
   let S : ℝ := ∫ ω, (∑ e, X e ω) ⬝ᵥ (∑ e, X e ω)
   let ρ : ℝ := (∫ ω, ∑ e, ∑ f, if e = f then 0 else X e ω ⬝ᵥ X f ω) / (((k : ℝ) - 1) * Q)
@@ -48,7 +48,8 @@ REFLECTION_ODD_CROSS_ZERO = Claim(
     terms=(),
     lean_identity="(" + PROBABILITY + """ {E : Type*} [MeasurableSpace E] {D : ℕ} (W : Ω → E) (σ : E → E)
     (Xe Xf : E → Fin D → ℝ),
-  Measurable σ → Measurable Xe → Measurable Xf → IdentDistrib (fun ω => σ (W ω)) W →
+  ∀ (hr_measurable : Measurable σ), ∀ (hr_measurable : Measurable Xe),
+    ∀ (hr_measurable : Measurable Xf), IdentDistrib (fun ω => σ (W ω)) W →
   (∀ w, Xe (σ w) = -Xe w) → (∀ w, Xf (σ w) = Xf w) →
   ∫ ω, Xe (W ω) ⬝ᵥ Xf (W ω) = 0)
 """,

@@ -190,10 +190,10 @@ RULE_MODEL_GRAPH_SOUND = Claim(
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ) (q : Nat → ℝ → ℝ) (nodes : List Rules.GNode)
     (env final : List Rules.Exp),
-  Rules.propagate env nodes = some final →
+  ∀ (hd_rule_result : Rules.propagate env nodes = some final),
   (∀ i (hi : i < env.length), Rules.Upper A r (q i) env[i]) →
   (∀ k (hk : k < nodes.length), Rules.LocalSound A r nodes[k] (nodes[k].inputs.map q) (q (env.length + k))) →
-  ∀ i (hi : i < final.length), Rules.Upper A r (q i) final[i]""",
+  ∀ i (hd_value_index : i < final.length), Rules.Upper A r (q i) final[i]""",
 )
 
 RULE_MODEL_FORWARD_GRAPH_FROM_CLAIMS = Claim(
@@ -238,11 +238,11 @@ RULE_MODEL_FORWARD_GRAPH_FROM_CLAIMS = Claim(
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
   ∀ (q : Nat → ℝ → ℝ) (ops : List Rules.FOp) (env final : List Rules.Exp),
-  Rules.propagate env (ops.map fun o => Rules.forwardNode o.op o.inputs o.p o.ctx) = some final →
+  ∀ (hd_rule_result : Rules.propagate env (ops.map fun o => Rules.forwardNode o.op o.inputs o.p o.ctx) = some final),
   (∀ i (hi : i < env.length), Rules.Upper A r (q i) env[i]) →
   (∀ k (hk : k < ops.length), Rules.FwdHyp A r ops[k].op ops[k].p ops[k].ctx (ops[k].inputs.map q)
     (q (env.length + k))) →
-  ∀ i (hi : i < final.length), Rules.Upper A r (q i) final[i]""",
+  ∀ i (hd_value_index : i < final.length), Rules.Upper A r (q i) final[i]""",
 )
 
 RULE_LANGUAGE_SOUND = Claim(
@@ -268,7 +268,8 @@ RULE_LANGUAGE_SOUND = Claim(
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
   ∀ (env : Rules.Env) (e : Rules.Expr) (q : ℝ → ℝ), Rules.Reads A r env e q →
-  ∀ s ts s', (Rules.eval env e).run s = .ok (ts, s') → Rules.ChecksHold s' → Rules.UpperSum A r q ts""",
+  ∀ s ts s',
+    ∀ (hd_rule_result : (Rules.eval env e).run s = .ok (ts, s')), Rules.ChecksHold s' → Rules.UpperSum A r q ts""",
 )
 
 RULE_MODEL_EVALUATE_SOUND = Claim(
@@ -330,10 +331,10 @@ RULE_MODEL_EVALUATE_SOUND = Claim(
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
   ∀ (q : Nat → Rules.ChangeQ) (ops : List Rules.GOp) (nIn : Nat) (vals : List Rules.ChangeVal)
     (S : Rules.Streams) (k : Nat),
-  Rules.evaluateStreams true ops (Rules.inputVals nIn) Rules.MAX_STREAM_ITERATIONS [] 0 = some (vals, S, true, k) →
+  ∀ (hd_rule_result : Rules.evaluateStreams true ops (Rules.inputVals nIn) Rules.MAX_STREAM_ITERATIONS [] 0 = some (vals, S, true, k)),
   (∀ i, i < nIn → Rules.ChangeR A r (q i) (Rules.Exp.one, none, none, none, none)) →
   (∀ j (hj : j < ops.length), Rules.NodeHyp A r ops[j] (ops[j].inputs.map q) (q (nIn + j))) →
-  (∀ i (hi : i < vals.length), Rules.ChangeR A r (q i) vals[i]) ∧
+  (∀ i (hd_value_index : i < vals.length), Rules.ChangeR A r (q i) vals[i]) ∧
     Rules.sweep true ops (Rules.inputVals nIn) S = some (vals, S) ∧ k ≤ Rules.MAX_STREAM_ITERATIONS""",
 )
 
@@ -383,10 +384,10 @@ RULE_MODEL_MLP2_REAL = Claim(
         "satisfiable on a growing ray: rule_model_mlp2_real_nonvacuous."),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
-  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (d0 n1 n2 n3 : ℝ → ℕ) (M : Rules.Mlp2Net Ω d0 n1 n2 n3),
   M.Claims A r → Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧
-    ∀ i (hi : i < Rules.Mlp2.vals.length), Rules.ChangeR A r (M.q i) Rules.Mlp2.vals[i]""",
+    ∀ i (hd_value_index : i < Rules.Mlp2.vals.length), Rules.ChangeR A r (M.q i) Rules.Mlp2.vals[i]""",
 )
 
 RULE_MODEL_MLP2_REAL_NONVACUOUS = Claim(
@@ -421,7 +422,7 @@ RULE_MODEL_MLP2_REAL_NONVACUOUS = Claim(
   Rules.SizeTheta Rules.wA Rules.wr Rules.wn2 (Rules.Mlp2.width 1) ∧
   (∀ a, 0 ≤ Rules.wr a) ∧
   (Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧
-    ∀ i (hi : i < Rules.Mlp2.vals.length),
+    ∀ i (hd_value_index : i < Rules.Mlp2.vals.length),
       Rules.ChangeR Rules.wA Rules.wr (Rules.witnessNet.q i) Rules.Mlp2.vals[i]) ∧
   (∀ (c v : ℝ), 0 < c → 0 < v → ¬ ∃ n : ℝ → ℕ, ∀ N : ℝ, 1 ≤ N → (n N : ℝ) = c * N ^ v)""",
 )
@@ -457,8 +458,8 @@ RULE_MODEL_PRETRAINED_HEAD_NONVACUOUS = Claim(
   (Rules.forwardNode Rules.GrownWitness.headOp [0] Rules.GrownWitness.headP Rules.GrownWitness.headCtx).rule
       [Rules.Exp.one] = some Rules.Exp.one ∧
   Rules.Upper Rules.wA Rules.wr Rules.GrownWitness.qy Rules.Exp.one ∧
-  (∀ N : ℝ, 1 ≤ N → 1 ≤ Rules.GrownWitness.qy N) ∧
-  (∀ N : ℝ, 1 ≤ N → Rules.GrownWitness.qb N ≤ 3 / N)""",
+  (∀ N : ℝ, ∀ (hd_scale_ray : 1 ≤ N), 1 ≤ Rules.GrownWitness.qy N) ∧
+  (∀ N : ℝ, ∀ (hd_scale_ray : 1 ≤ N), Rules.GrownWitness.qb N ≤ 3 / N)""",
 )
 
 CLAIMS: tuple[Claim, ...] = (RULE_MODEL_GRAPH_SOUND, RULE_MODEL_FORWARD_GRAPH_FROM_CLAIMS, RULE_MODEL_EVALUATE_SOUND,

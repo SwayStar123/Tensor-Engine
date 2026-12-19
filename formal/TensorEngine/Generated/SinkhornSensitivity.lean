@@ -11,23 +11,29 @@ namespace TensorEngine
     Mentioned, not read, by (generated): primitives.sinkhorn._copy_defect, primitives.sinkhorn.Sinkhorn. -/
 def sinkhorn_column_sensitivity_identity : Prop :=
   (∀ (n : ℕ) (ε H : ℝ) (K : ℕ) (Z E : Fin n → Fin n → ℝ) (i j : Fin n),
-    1 ≤ n → 0 < ε → ε < 1 → 1 ≤ K → (∀ a b, |Z a b| ≤ H) → (∀ a b, |E a b| ≤ 1) →
+    ∀ (hr_at_least_one_term : 1 ≤ n), 0 < ε → ∀ (hp_bounded_sinkhorn_logits : ε < 1), ∀ (hf_sinkhorn_iterations : 1 ≤ K),
+      ∀ (hp_bounded_sinkhorn_logits : (∀ a b, |Z a b| ≤ H)), ∀ (hd_unit_perturbation : (∀ a b, |E a b| ≤ 1)),
     ∃ d : ℝ, HasDerivAt (fun s : ℝ => Real.log (Ops.sinkhorn K ε (fun a b => Z a b + s * E a b) i j)) d 0 ∧
       |d| ≤ 2 + 8 / SinkhornSensitivity.sinkGap ε H) ∧
   (∀ (n : ℕ) (ε H : ℝ) (K : ℕ) (Z : Fin n → Fin n → ℝ) (j : Fin n),
-    1 ≤ n → 0 < ε → ε < 1 → 2 ≤ K → (∀ a b, |Z a b| ≤ H) →
+    ∀ (hr_at_least_one_term : 1 ≤ n), 0 < ε → ∀ (hp_bounded_sinkhorn_logits : ε < 1), 2 ≤ K →
+      ∀ (hp_bounded_sinkhorn_logits : (∀ a b, |Z a b| ≤ H)),
     |∑ i, Ops.sinkhorn K ε Z i j - (1 - ε)| ≤
       ε * SinkhornSensitivity.sinkD ε H / (SinkhornSensitivity.sinkFloor ε H + ε) *
         SinkhornSensitivity.sinkQ ε H ^ (K - 2)) ∧
   (∀ (n : ℕ) (ε H : ℝ) (K : ℕ) (Z E : Fin n → Fin n → ℝ) (j : Fin n),
-    1 ≤ n → 0 < ε → ε ≤ 1 / 2 → 1 ≤ K → (∀ a b, |Z a b| ≤ H) → (∀ a b, |E a b| ≤ 1) →
+    ∀ (hr_at_least_one_term : 1 ≤ n), 0 < ε → ∀ (hp_bounded_sinkhorn_logits : ε ≤ 1 / 2),
+      ∀ (hf_sinkhorn_iterations : 1 ≤ K), ∀ (hp_bounded_sinkhorn_logits : (∀ a b, |Z a b| ≤ H)),
+      ∀ (hd_unit_perturbation : (∀ a b, |E a b| ≤ 1)),
     ∃ d : ℝ, HasDerivAt (fun s : ℝ => ∑ i, Ops.sinkhorn K ε (fun a b => Z a b + s * E a b) i j) d 0 ∧
       |d| ≤ ε * SinkhornSensitivity.sinkC1Bar H * (1 - 1 / (SinkhornSensitivity.sinkR (H + 1) + 1) ^ 5) ^ (K - 1))
 
 /-- Consequence `column_sum_sensitivity` of `sinkhorn_column_sensitivity_identity`, read by the rules. -/
 def sinkhorn_column_sensitivity_column_sum_sensitivity : Prop :=
   (∀ (n : ℕ) (ε H : ℝ) (K : ℕ) (Z E : Fin n → Fin n → ℝ) (j : Fin n),
-    1 ≤ n → 0 < ε → ε ≤ 1 / 2 → 1 ≤ K → (∀ a b, |Z a b| ≤ H) → (∀ a b, |E a b| ≤ 1) →
+    ∀ (hr_at_least_one_term : 1 ≤ n), 0 < ε → ∀ (hp_bounded_sinkhorn_logits : ε ≤ 1 / 2),
+      ∀ (hf_sinkhorn_iterations : 1 ≤ K), ∀ (hp_bounded_sinkhorn_logits : (∀ a b, |Z a b| ≤ H)),
+      ∀ (hd_unit_perturbation : (∀ a b, |E a b| ≤ 1)),
     ∃ d : ℝ, HasDerivAt (fun s : ℝ => ∑ i, Ops.sinkhorn K ε (fun a b => Z a b + s * E a b) i j) d 0 ∧
       |d| ≤ ε * SinkhornSensitivity.sinkC1Bar H * (1 - 1 / (SinkhornSensitivity.sinkR (H + 1) + 1) ^ 5) ^ (K - 1))
 

@@ -9,14 +9,15 @@ namespace TensorEngine
     Used by: validation of the engine's depth rule for the no-norm residual stream at the infinite-width limit (tests/test_claims_residual_limit.py): the executed residual stream is the NETSOR program, its coordinates converge to N(0, q_l) with the explicit recursion q_(l+1) = q_l + c² σw² E act(√q_l Z)²: the Θ(1) stream scale the rules assume. -/
 def residual_init_limit_identity : Prop :=
   ∀ (act : ℝ → ℝ) (s0 σw σv c : ℝ) (L : ℕ),
-    (∀ {n : ℕ} (l : ℕ), l ≤ L → ∀ (ω : Limits.PSpace n (l + 1)) (i : Fin n),
+    (∀ {n : ℕ} (l : ℕ), ∀ (hd_layer_index : l ≤ L), ∀ (ω : Limits.PSpace n (l + 1)) (i : Fin n),
       Programs.ResNet.execX act s0 σw c l ω i = Programs.ResNet.strmL c
         (Limits.gvars (Programs.ResNet.initσ s0 σw σv L) (Programs.ResNet.initφ act c L) n (l + 1) ω i)) ∧
     Programs.ResNet.resQ act s0 σw c 0 = s0 ^ 2 ∧
     (∀ l : ℕ, Programs.ResNet.resQ act s0 σw c (l + 1) = Programs.ResNet.resQ act s0 σw c l
       + c ^ 2 * σw ^ 2 * Limits.gaussAvg (fun z => act z ^ 2) (Programs.ResNet.resQ act s0 σw c l).toNNReal) ∧
     (∀ {La : ℝ} {pa : ℕ}, 0 ≤ La → Programs.ResNet.PL1 act La pa →
-      ∀ l : ℕ, l ≤ L → ∀ (f : ℝ → ℝ) (Lf : ℝ) (pf : ℕ), 0 ≤ Lf → Programs.ResNet.PL1 f Lf pf → ∀ ε : ℝ, 0 < ε →
+      ∀ l : ℕ, ∀ (hd_layer_index : l ≤ L), ∀ (f : ℝ → ℝ) (Lf : ℝ) (pf : ℕ), 0 ≤ Lf → Programs.ResNet.PL1 f Lf pf → ∀ ε : ℝ,
+        ∀ (hd_positive_tolerance : 0 < ε),
         Filter.Tendsto (fun n => Limits.progLaw n (l + 1)
           {ω | ε ≤ |(∑ i, f (Programs.ResNet.execX act s0 σw c l ω i)) / n
             - Limits.gaussAvg f (Programs.ResNet.resQ act s0 σw c l).toNNReal|}) Filter.atTop (nhds 0))
@@ -26,7 +27,7 @@ def residual_init_limit_identity : Prop :=
 def residual_init_depth_identity : Prop :=
   (∀ (act : ℝ → ℝ) (s0 σw c0 α C' C : ℝ),
     (∀ q : ℝ, 0 ≤ q → C' * q ≤ Programs.ResNet.Fsq act q) → (∀ q : ℝ, 0 ≤ q → Programs.ResNet.Fsq act q ≤ C * q) →
-    0 ≤ C' → ∀ {L : ℕ}, 1 ≤ L → ∀ {l : ℕ}, l ≤ L →
+    0 ≤ C' → ∀ {L : ℕ}, ∀ (hr_at_least_one_term : 1 ≤ L), ∀ {l : ℕ}, ∀ (hd_layer_index : l ≤ L),
       s0 ^ 2 * (1 + C' * (c0 ^ 2 * σw ^ 2) * ((l : ℝ) / L) * (L : ℝ) ^ (1 - 2 * α))
           ≤ Programs.ResNet.resQ act s0 σw (c0 * (L : ℝ) ^ (-α)) l ∧
         Programs.ResNet.resQ act s0 σw (c0 * (L : ℝ) ^ (-α)) l
@@ -39,17 +40,20 @@ def residual_init_depth_identity : Prop :=
     (∀ (s0 σw c : ℝ) (l : ℕ), Programs.ResNet.resQ Ops.relu s0 σw c l
         = s0 ^ 2 * (1 + c ^ 2 * σw ^ 2 * (1 / 2)) ^ l) ∧
     Programs.ResNet.PL1 Ops.relu 1 0 ∧
-    (∀ q : ℝ, 0 ≤ q → 1 / 2 * q ≤ Programs.ResNet.Fsq Ops.relu q ∧ Programs.ResNet.Fsq Ops.relu q ≤ 1 / 2 * q)
+    (∀ q : ℝ,
+      ∀ (hd_variance_domain : 0 ≤ q), 1 / 2 * q ≤ Programs.ResNet.Fsq Ops.relu q ∧ Programs.ResNet.Fsq Ops.relu q ≤ 1 / 2 * q)
 
 /-- Network (`Programs.ResNet`, width n, L blocks): the embedding vector u : n (the embedding U x of a fixed unit input), blocks W_0, ..., W_(L-1) : n × n, readout v : n; forward as executed, x_0 = u, x_(l+1) = `Ops.residualAdd` x_l (`Ops.linear` (1/√n) W_l (act x_l)) c (`netX`), f = `Ops.linear` (1/n) [v] x_L (`netOut`), loss ℓ(f). One SGD step with learning rate η n per weight group (η_u on u, η_W on every block, η_v on v; the gradient is the backprop recursion δ_L = ℓ'(f) v, δ_l = δ_(l+1) + c act'(x_l) ⊙ `Ops.linearT` (1/√n) W_l δ_(l+1), `netDk`; ∂L/∂u = δ_0/n, ∂L/∂W_l,ij = c δ_(l+1),i act(x_l,j)/(n√n), ∂L/∂v = ℓ'(f) x_L/n: these are the derivatives of ℓ ∘ f, `residual_sgd_gradients`; `netStep`). The hidden init std is the unit gauge (matrices N(0,1) with the multiplier 1/√n fused into `Ops.linear`; the engine's σ_W = n^-1/2); u = g^0 and v = g^1 are initial G-vars (iid N(s0²), N(σv²) coordinates), as in the MLP programs. The engine's SGD rule for an imposed multiplier c = c0 L^-α is η_W = η0 L^(2α-1), η_u = η_v = η0 (tests/test_claims_residual_limit.py checks the table and a torch run in the engine's gauge). NO NORMALISATION in the branch (pre-norm not covered): the claim is about the no-norm residual graph, whose engine rule (η_W = η0 L^(2α−1), unit init) is the one quoted. A branch with a trained weight upstream of its stream-writer (e.g. a two-matrix MLP branch, with or without a norm) gets an init factor L^(α−1) on the writer when α < 1 is imposed and init is free (effective branch scale L^-1 for every α); the single-matrix branch here has none (its W is lazy for α < 1 instead). The program (`Programs.ResNet.rPhi`, `rPsi`, `rMat`, `rTr`, `rSig`, layout `Layout.lean`: instructions 0, 1 are u and v; then T + 1 steps, in each the forward uses of W_0..W_(L-1) on act(x_l^t) (G-var W_l act(x_l^t)/√n), the output moment f_t = ⟨v_t, x_L^t⟩_n, the transposed uses of W_(L-1)..W_0 on δ_(l+1)^t, and the Gram moments P(l,r,t) = ⟨act x_l^r, act x_l^t⟩_n and Q(l,r,t) = ⟨δ_(l+1)^r, δ_(l+1)^t⟩_n hosted before the use that reads them; matrix l is W_l, matrices L and L+1 give u and v, every other instruction uses one dummy matrix on the constant 1) is a `GenX` program: its inputs are the row recursion `Programs.ResNet.val` of earlier G-vars and moments. Exact statement, every width n, every weight value (Ws = the program's arrays), NO hypothesis on act, act', ℓ': starting the executed network from the program's arrays (u = g^0, W_l = matrix l, v = g^1; `rState`), after t ≤ T executed SGD steps (`rState t`) (1) the output is the program's moment f_t (`rMo` at `iO t`), (2) the stream x_l (l ≤ L) is `val` of the program's rows and moments at (t, l), (3) the readout weights are `val` at (t, L+1). Proof: induction over steps of an invariant on the weights (u = x_0^t, v = v_t, and each block acts on any vector as its initial value minus the sum of its own rank-one updates, forward and transposed, `rInv`); the G-var of a use is the executed `Ops.linear` / `Ops.linearT` of the INITIAL matrix on the input's rows (`rG_iF`, `rG_iB`: the program reads a prefix of the rows, `val_congr`), the moments are the Gram averages (`rMo_P`, `rMo_Q`, `rMo_O`). Not covered: the law of u, v in network form (the program's arrays are the weights by definition, as in the MLP programs), a normalisation inside the branch (pre-norm), batch size > 1.
     Used by: makes `residual_t_steps_limit` a statement about T EXECUTED SGD steps of the no-norm residual network (tests/test_claims_residual_limit.py: transcription of the row recursion `Programs.ResNet.val`, finite width). -/
 def residual_t_steps_executed_identity : Prop :=
-  ∀ (act dact dl : ℝ → ℝ) (c ηu ηW ηv s0 σv : ℝ) (L T n : ℕ) (Ws : Programs.Idx (L + 3) n → ℝ) (t : ℕ), t ≤ T →
+  ∀ (act dact dl : ℝ → ℝ) (c ηu ηW ηv s0 σv : ℝ) (L T n : ℕ) (Ws : Programs.Idx (L + 3) n → ℝ) (t : ℕ),
+    ∀ (hd_step_index : t ≤ T),
     Programs.ResNet.netOut act c L (Programs.ResNet.rState act dact dl c ηu ηW ηv s0 σv L T Ws t).2.1
         (Programs.ResNet.rState act dact dl c ηu ηW ηv s0 σv L T Ws t).1
         (Programs.ResNet.rState act dact dl c ηu ηW ηv s0 σv L T Ws t).2.2
       = Programs.ResNet.rMo act dact dl c ηu ηW ηv s0 σv L T Ws (Programs.ResNet.iO L T t) ∧
-    (∀ l, l ≤ L → ∀ i, Programs.ResNet.netX act c (Programs.ResNet.rState act dact dl c ηu ηW ηv s0 σv L T Ws t).2.1
+    (∀ l, ∀ (hd_layer_index : l ≤ L),
+      ∀ i, Programs.ResNet.netX act c (Programs.ResNet.rState act dact dl c ηu ηW ηv s0 σv L T Ws t).2.1
         (Programs.ResNet.rState act dact dl c ηu ηW ηv s0 σv L T Ws t).1 l i
       = Programs.ResNet.val act dact dl c ηu ηW ηv L T
           (Programs.ResNet.rRw act dact dl c ηu ηW ηv s0 σv L T Ws i)
@@ -68,7 +72,7 @@ def residual_sgd_gradients_identity : Prop :=
           (Programs.ResNet.gradU act dact dl c L W u v i) 0) ∧
       (∀ i : Fin n, HasDerivAt (fun t => ℓ (Programs.ResNet.netOut act c L W u (fun k => v k + if k = i then t else 0)))
           (Programs.ResNet.gradV act dl c L W u v i) 0) ∧
-      (∀ l, l < L → ∀ i j : Fin n, HasDerivAt (fun t => ℓ (Programs.ResNet.netOut act c L
+      (∀ l, ∀ (hd_layer_index : l < L), ∀ i j : Fin n, HasDerivAt (fun t => ℓ (Programs.ResNet.netOut act c L
             (fun l' k m => W l' k m + if l' = l ∧ k = i ∧ m = j then t else 0) u v))
           (Programs.ResNet.gradW act dact dl c L W u v l i j) 0)
 
@@ -77,7 +81,8 @@ def residual_sgd_gradients_identity : Prop :=
 def residual_t_steps_limit_identity : Prop :=
   (∀ (act dact dl : ℝ → ℝ) (B c ηu ηW ηv s0 σv : ℝ) (L T : ℕ), Programs.GenX.Lip act → Programs.GenX.Lip dact →
     (∀ x, |dact x| ≤ B) → Programs.GenX.Lip dl →
-    (∀ (f : (Fin (Programs.ResNet.tK L T) → ℝ) → ℝ) (Lf : ℝ), Limits.PseudoLipschitz f Lf 1 → ∀ ε : ℝ, 0 < ε →
+    (∀ (f : (Fin (Programs.ResNet.tK L T) → ℝ) → ℝ) (Lf : ℝ), Limits.PseudoLipschitz f Lf 1 → ∀ ε : ℝ,
+      ∀ (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (L + 3) n {Ws | ε ≤ |(∑ i, f (Programs.GenX.gvarsT
           (Programs.ResNet.rMat L T) (Programs.ResNet.rTr L T) (Programs.GenX.xM (Programs.ResNet.rSig s0 σv)
             (Programs.ResNet.rPhi act dact dl c ηu ηW ηv L T) (Programs.ResNet.rPsi act dact dl c ηu ηW ηv L T))
@@ -88,7 +93,7 @@ def residual_t_steps_limit_identity : Prop :=
               (Programs.ResNet.rPhi act dact dl c ηu ηW ηv L T) (Programs.ResNet.rPsi act dact dl c ηu ηW ηv L T)
               (Programs.ResNet.tK L T) (Programs.ResNet.tK L T)) ξ) ∂(Programs.stdPi (Programs.ResNet.tK L T))|})
         Filter.atTop (nhds 0)) ∧
-    (∀ b ≤ Programs.ResNet.tK L T, ∀ ε : ℝ, 0 < ε →
+    (∀ b (hd_moment_index : b ≤ Programs.ResNet.tK L T), ∀ ε : ℝ, ∀ (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (L + 3) n {Ws | ε ≤ |Programs.GenX.momF
           (Programs.ResNet.rPsi act dact dl c ηu ηW ηv L T)
           (Programs.GenX.gvarsT (Programs.ResNet.rMat L T) (Programs.ResNet.rTr L T)
@@ -97,7 +102,7 @@ def residual_t_steps_limit_identity : Prop :=
         - Programs.GenX.momStar (Programs.ResNet.rMat L T) (Programs.ResNet.rTr L T) (Programs.ResNet.rSig s0 σv)
             (Programs.ResNet.rPhi act dact dl c ηu ηW ηv L T) (Programs.ResNet.rPsi act dact dl c ηu ηW ηv L T)
             (Programs.ResNet.tK L T) b|}) Filter.atTop (nhds 0)) ∧
-    (∀ t ≤ T, ∀ ε : ℝ, 0 < ε →
+    (∀ t (hd_step_index : t ≤ T), ∀ ε : ℝ, ∀ (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (L + 3) n {Ws | ε ≤ |Programs.ResNet.netOut act c L
           (Programs.ResNet.rState act dact dl c ηu ηW ηv s0 σv L T Ws t).2.1
           (Programs.ResNet.rState act dact dl c ηu ηW ηv s0 σv L T Ws t).1
@@ -114,7 +119,7 @@ def residual_step_depth_uniform_identity : Prop :=
   ∀ (act dact dl : ℝ → ℝ) (A Bd Bl : ℝ), Programs.ResNet.Bounds act dact dl A Bd Bl →
     (∀ (c ηu ηW ηv : ℝ) (L n : ℕ) (W : ℕ → Fin n → Fin n → ℝ) (u v : Fin n → ℝ),
       (∀ l, l < L → Programs.Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) 8) → ∀ (S Θ : ℝ),
-        |c| * L ≤ S → |c| * (|ηW| * |c|) * L ≤ Θ →
+        ∀ (hd_depth_envelope : |c| * L ≤ S), ∀ (hd_depth_envelope : |c| * (|ηW| * |c|) * L ≤ Θ),
         Programs.ResNet.nrm (fun i => Programs.ResNet.netX act c
             (Programs.ResNet.netStep act dact dl c L ηu ηW ηv (u, W, v)).2.1
             (Programs.ResNet.netStep act dact dl c L ηu ηW ηv (u, W, v)).1 L i - Programs.ResNet.netX act c W u L i)
@@ -128,15 +133,16 @@ def residual_step_depth_uniform_identity : Prop :=
     (∀ L : ℕ, Filter.Tendsto (fun n => Programs.matsLaw (L + 3) n {Ws | ¬ ∀ l, l < L → Programs.Stab.OpNormLe
         (fun i j => Programs.ResNet.rW0 L Ws l i j / Real.sqrt n) 8}) Filter.atTop (nhds 0)) ∧
     Programs.ResNet.Bounds Ops.relu (fun x => if 0 < x then (1 : ℝ) else 0) Programs.GenX.dlogistic 1 1 1 ∧
-    (∀ (c0 η0 α : ℝ), 0 ≤ c0 → 0 ≤ η0 → ∀ {L : ℕ}, 1 ≤ L →
+    (∀ (c0 η0 α : ℝ), 0 ≤ c0 → 0 ≤ η0 → ∀ {L : ℕ}, ∀ (hr_at_least_one_term : 1 ≤ L),
       |c0 * (L : ℝ) ^ (-α)| * (|η0 * (L : ℝ) ^ (2 * α - 1)| * |c0 * (L : ℝ) ^ (-α)|) * L = c0 ^ 2 * η0) ∧
-    (∀ (c0 : ℝ), 0 ≤ c0 → ∀ {L : ℕ}, 1 ≤ L → |c0 * (L : ℝ) ^ (-(1 : ℝ))| * L = c0)
+    (∀ (c0 : ℝ), 0 ≤ c0 → ∀ {L : ℕ}, ∀ (hr_at_least_one_term : 1 ≤ L), |c0 * (L : ℝ) ^ (-(1 : ℝ))| * L = c0)
 
 /-- Network (`Programs.ResNet`, width n, L blocks): the embedding vector u : n (the embedding U x of a fixed unit input), blocks W_0, ..., W_(L-1) : n × n, readout v : n; forward as executed, x_0 = u, x_(l+1) = `Ops.residualAdd` x_l (`Ops.linear` (1/√n) W_l (act x_l)) c (`netX`), f = `Ops.linear` (1/n) [v] x_L (`netOut`), loss ℓ(f). One SGD step with learning rate η n per weight group (η_u on u, η_W on every block, η_v on v; the gradient is the backprop recursion δ_L = ℓ'(f) v, δ_l = δ_(l+1) + c act'(x_l) ⊙ `Ops.linearT` (1/√n) W_l δ_(l+1), `netDk`; ∂L/∂u = δ_0/n, ∂L/∂W_l,ij = c δ_(l+1),i act(x_l,j)/(n√n), ∂L/∂v = ℓ'(f) x_L/n: these are the derivatives of ℓ ∘ f, `residual_sgd_gradients`; `netStep`). The hidden init std is the unit gauge (matrices N(0,1) with the multiplier 1/√n fused into `Ops.linear`; the engine's σ_W = n^-1/2); u = g^0 and v = g^1 are initial G-vars (iid N(s0²), N(σv²) coordinates), as in the MLP programs. The engine's SGD rule for an imposed multiplier c = c0 L^-α is η_W = η0 L^(2α-1), η_u = η_v = η0 (tests/test_claims_residual_limit.py checks the table and a torch run in the engine's gauge). NO NORMALISATION in the branch (pre-norm not covered): the claim is about the no-norm residual graph, whose engine rule (η_W = η0 L^(2α−1), unit init) is the one quoted. A branch with a trained weight upstream of its stream-writer (e.g. a two-matrix MLP branch, with or without a norm) gets an init factor L^(α−1) on the writer when α < 1 is imposed and init is free (effective branch scale L^-1 for every α); the single-matrix branch here has none (its W is lazy for α < 1 instead). Hypotheses: `Programs.ResNet.Bounds` (act(0) = 0, act A-Lipschitz, |act'| ≤ B_d, |ℓ'| ≤ B_ℓ); c0, η0 ≥ 0; any depth L ≥ 1; c = c0 L^-1, η_W = η0 L, η_u = η0, any η_v; weights with ‖W_l/√n‖ ≤ 8 for all l < L. Conclusion: nrm(x_L^1 − x_L^0) ≤ K, K = exp(8 c0 A + c0² η0 D̄ A² X̄)(η0 D̄ + c0² η0 D̄ A² X̄²), D̄ = exp(8 c0 B_d) B_ℓ nrm(v), X̄ = exp(8 c0 A) nrm(u): K depends on c0, η0, A, B_d, B_ℓ, nrm u, nrm v only, NOT on L or n. The event holds except with probability ≤ L (81 e^(-8))^n (`gaussian_matrix_operator_norm`, union bound), i.e. with probability ≥ 1 − L (81 e^(-8))^n, which is positive iff n > ln L/(8 − ln 81) ≈ 0.28 ln L: the bound is depth-uniform for width ≳ ln L, not only at fixed L. A worst-case (spectral) bound for ONE step; α < 1 is not covered (see `residual_step_depth_uniform`).
     Used by: corollary of `residual_step_depth_uniform` at the engine's α = 1 rule for the no-norm residual stream (c = c0/L, η_W = η0 L, η_u = η0): the one-step change of the stream is bounded independently of the depth. -/
 def residual_step_alpha1_uniform_identity : Prop :=
   ∀ (act dact dl : ℝ → ℝ) (A Bd Bl : ℝ), Programs.ResNet.Bounds act dact dl A Bd Bl →
-    (∀ (c0 η0 ηv : ℝ), 0 ≤ c0 → 0 ≤ η0 → ∀ {L : ℕ}, 1 ≤ L → ∀ {n : ℕ} (W : ℕ → Fin n → Fin n → ℝ) (u v : Fin n → ℝ),
+    (∀ (c0 η0 ηv : ℝ), 0 ≤ c0 → 0 ≤ η0 → ∀ {L : ℕ}, ∀ (hr_at_least_one_term : 1 ≤ L),
+      ∀ {n : ℕ} (W : ℕ → Fin n → Fin n → ℝ) (u v : Fin n → ℝ),
       (∀ l, l < L → Programs.Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) 8) →
       Programs.ResNet.nrm (fun i => Programs.ResNet.netX act (c0 * (L : ℝ) ^ (-(1 : ℝ)))
           (Programs.ResNet.netStep act dact dl (c0 * (L : ℝ) ^ (-(1 : ℝ))) L η0 (η0 * L) ηv (u, W, v)).2.1

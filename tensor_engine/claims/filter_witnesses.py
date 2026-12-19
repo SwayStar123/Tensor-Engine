@@ -38,7 +38,7 @@ SIGN_RESPONSE_CDF = Claim(
                "R'(0) = 2 F'(0) criterion is not formalised."),
     terms=(),
     lean_identity="""
-(∀ (μ : Measure ℝ) [IsProbabilityMeasure μ] (r : ℝ),
+(∀ (μ : Measure ℝ) [hd_probability_space : IsProbabilityMeasure μ] (r : ℝ),
   ∫ x, Real.sign (x + r) ∂μ = μ.real (Set.Ioi (-r)) - μ.real (Set.Iio (-r))) ∧
 (let μ : Measure ℝ := ENNReal.ofReal (1 / 2) • volume.restrict (Set.Icc (-1 : ℝ) 1)
  IsProbabilityMeasure μ ∧ HasDerivAt (fun x => μ.real (Set.Iic x)) (1 / 2) 0 ∧
