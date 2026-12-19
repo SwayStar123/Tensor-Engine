@@ -253,11 +253,14 @@ def _move(op, defn, layouts):
         if not isinstance(t, term.Move):
             continue
         ix = t.ix
-        if isinstance(ix, term.Gat) and ix.out is not None:
-            if ix.axis not in axes:
+        if isinstance(ix, term.Gat):
+            # Leave batch roles, dropped axes and rounded strides to a recorded execution layout.
+            if ix.axis not in axes or ix.axis.sort == term.BATCH or ix.out is None:
                 return None
             n, = axes[ix.axis]
             if isinstance(ix.ids, slice):
+                if ix.ids.step not in (None, 1):
+                    return None
                 axes[ix.out] = (fixed_extent(("slice", n, ix.ids.start, ix.ids.stop, ix.ids.step)),)
             else:
                 axes[ix.out] = (len(ix.ids),)
