@@ -44,12 +44,13 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import UNIT_BOUND, OpBound, extent, normaliser
-from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr,
+from ..rulelang import (DX, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr,
                         If, Item, Let, MaxOf, Need, Or, PropagationGain, Ref, Require, Str, Sub, Sum, SumGains, Term,
                         UpdateGains, Under, Var, aligned_gain, claim, param_part, present, present_)
 from ..rulelang import semantics
 from ..defn import term
 from ..defn import matrix
+from ..defn.rules import Transfer
 from ..index_maps import position_wise
 from .base import (first_order, UNIT, Dependence, Primitive, Sums, backward_sum, floor_read,
                    gradient_formed, product_sum, weight_gradient, use_positions, declared_positions)
@@ -202,9 +203,8 @@ class DepthRead(Primitive):
     assumes = (QUERY_UPDATE,)
     normalises = (SOURCES, None)        # logits w . RMSNorm(v_s): the query, its parameter, and every source
 
-    rule_set = rulelang.RuleSet(
-        "depth_read", forward=FORWARD, delta=DELTA, backward=Each(Sum(G, If(TRAINING, SPREAD, VALUE_WEIGHT))),
-        param_activation=GRADIENT)
+    rule_set = Transfer(FORWARD, DELTA, lambda g: Each(Sum(g, If(TRAINING, SPREAD, VALUE_WEIGHT))),
+                        parameter=GRADIENT, state_direction=STATE_DIRECTION).rule_set(kind)
     claims = rule_set.claims()
 
     builders = ("depth_read",)
@@ -239,12 +239,6 @@ class DepthRead(Primitive):
             sums += (backward_sum("query gradient", n, d),
                      weight_gradient(op, d, use_positions(op, d.graph)))
         return sums
-
-    def state_projection(self, op, i):
-        """The stack, whose start entry carries the state alone; the partial sum too where it is the start's value
-        (one key twice: Euler removes both)."""
-        start = stack_start(op.inputs[0]).inputs[0]
-        return tuple(j for j, t in enumerate(op.inputs) if j == i or t is start), STATE_DIRECTION
 
     def own_stated(self, op, assumptions=None):
         """Conditions behind depth mixing and the query update's action on tested keys."""

@@ -12,13 +12,12 @@ two never meet.
 from __future__ import annotations
 
 from ..assumptions import Stated
-from ..exponents import Mono, mono_max
+from ..exponents import Mono
 from ..graph import DENSE, Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
-from .base import (Dependence, DepthShare, Primitive, Sums, rescaled)
-from .residual import SUMMED_BOUND
+from .base import (Dependence, Primitive, Sums, rescaled)
 
 TRANSPORT = Stated(
     "stream map transport",
@@ -47,7 +46,7 @@ class StreamMap(Primitive):
     sums_operands = False
     unit_constant = False
     equivariant = True
-    stream_role = "update"
+    stream_hint = "update"
 
     builders = ("stream_map",)
 
@@ -76,24 +75,6 @@ class StreamMap(Primitive):
         """`TRANSPORT`, carried by the parameters whose changes pass through the map (`premise_reach`); the stream
         itself needs none."""
         return () if op.inputs[1] is op.inputs[0] else (TRANSPORT,)
-
-    def premise_reach(self, op, graph):
-        """The stream after its block's last update: every write into the stream reaches the map, those after it
-        through the next block."""
-        from ..roles import blocks
-        return (blocks(graph)[graph.stream_of(op.output).name].output,)
-
-    def depth_share(self, op, derivation):
-        """The changes the L maps' own parameters build, summed as the rule sums them; none at init."""
-        stream, value = op.inputs
-        own = derivation.own[value.name]
-        dxs = [None, own]
-        _, changes = self.depth_rules(op, derivation, dxs)
-        _, one_changes = self.depth_rules(op, derivation, dxs, one_block=True)
-        return DepthShare(stream, () if own is None else (value,), derivation.forward[value.name],
-                          mono_max(one_changes) if one_changes else None, None,
-                          mono_max(changes) if changes else None,
-                          "not derived: the map's write x -> T(x) - x is a difference of equal scales", SUMMED_BOUND)
 
     def capture_law(self, op, laws, scales):
         return laws[1]
