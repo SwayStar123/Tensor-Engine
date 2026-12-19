@@ -373,10 +373,12 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
         assert all(p.dtype == torch.float32 for p in model.params.values()), "native storage dtype"
         assert rule_snapshot(model.rules) == before, "model changed rendered rules"
         check_matrices(model, draw_seed, ratio=ratio, expected_rules=expected_rules)
+        snapshot = {k: v.detach().clone().to(dtype=dtype).requires_grad_() for k, v in model.params.items()}
         if dtype != torch.float32:
             model.to(dtype=dtype)
         original = dict(model.params.items())
-        snapshot = {k: v.detach().clone().requires_grad_() for k, v in original.items()}
+        assert original.keys() == snapshot.keys() and all(
+            v.dtype == dtype and torch.equal(v, snapshot[k]) for k, v in original.items()), "conversion changed init"
 
         def unchanged():
             assert rule_snapshot(model.rules) == before, "model changed rendered rules"
@@ -752,12 +754,25 @@ def check_pruning(result, calls):
     # Require the entire pruning input on the wire, not just an accepted (possibly empty) replay.
     call, = calls
     variables = {var: i for i, var in enumerate(call.variables)}
+    def row_text(row):
+        form, bound = row
+        entries = ",".join(f"{i}:{c}" for i, c in sorted(form.items()) if c)
+        return f"{bound} {entries or '-'}"
+
+    base = _exact_rows([expr for expr, _ in call.rows], variables, {"width": Fraction(1)})
+    lp = proofs[0].lp
+    assert lp.rows[:len(base)] == base
+    assert all(lp.point[variables[v]] == value for v, value in call.solution.items())
     expected = []
     for label, rows in (("before", call.pruning.before), ("after", call.pruning.after)):
         for row in rows:
             forms = _exact_rows(row.alternatives, variables, {"width": Fraction(1)})
-            expected.append(f"{label} {sc._rows(forms)}")
+            expected.append(label + " " + " ".join(map(row_text, forms)))
     lines = payload.splitlines()
+    assert lines[:2] == ["solver", "solve"]
+    assert lines[2:2 + len(lp.rows)] == ["row " + row_text(r) for r in lp.rows], "solver wire rows changed"
+    assert lines[2 + len(lp.rows)] == f"base {len(base)}", "wrong solver base count"
+    assert [s for s in lines if s.startswith("point ")][0] == "point " + " ".join(map(str, lp.point))
     assert [s for s in lines if s.startswith(("before ", "after "))] == expected, "missing pruning trace"
     steps = [s.split()[:3] for s in lines if s.startswith("prune ")]
     assert steps == [["prune", s.kind, str(s.position)] for s in call.pruning.steps], "wrong pruning steps"
@@ -1943,6 +1958,16 @@ def test_generality_plants():
         with patch(__name__ + ".GraphModel", side_effect=strip_metadata), pytest.raises(AssertionError, match="changed rendered"):
             check(derived, rules, start, output)
 
+    def zero_conversion(model, *args, original=GraphModel.to, **kwargs):
+        original(model, *args, **kwargs)
+        with torch.no_grad():
+            for value in model.params.values():
+                value.zero_()
+        return model
+
+    with patch.object(GraphModel, "to", zero_conversion), pytest.raises(AssertionError, match="conversion changed init"):
+        check(derived, rules, start, output)
+
     def never_widen(graph, result, rules, shape, original=GraphModel, **kwargs):
         return original(graph, result, rules, replace(shape, ratios={"width": 1}), **kwargs)
 
@@ -2371,6 +2396,18 @@ def test_invalid_answers():
 
     with patch.object(sc, "_pruning_lines", return_value=[]), pytest.raises(AssertionError, match="missing pruning trace"):
         run("phase_gate", NOVEL["phase_gate"], False)
+
+    def wrong_wire(*args, original=sc.solver_request):
+        lines = original(*args).splitlines()
+        i = next(i for i, line in enumerate(lines) if line.startswith(prefix + " "))
+        fields = lines[i].split()
+        fields[1] = str(Fraction(fields[1]) + 1)
+        lines[i] = " ".join(fields)
+        return "\n".join(lines)
+
+    for prefix, reason in (("row", "solver wire rows"), ("base", "solver base count")):
+        with patch.object(sc, "solver_request", wrong_wire), pytest.raises(AssertionError, match=reason):
+            run("phase_gate", NOVEL["phase_gate"], False)
 
     def wrap_row(*args, original=derive_for):
         result = original(*args)
