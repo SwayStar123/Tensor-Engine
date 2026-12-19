@@ -21,7 +21,7 @@ from ..defn.scalar import machine_epsilon
 from ..defn import accumulate, normalise as radial, term
 from ..defn import rules as exponents
 from .base import (Accumulation, backward_sum, gradient_formed, init_gain, ANY, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
-                   BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, Sums, Tail,
+                   BaseValue, Dependence, InitRows, Primitive, Sums, Tail,
                    UnsupportedFirstStepError, couples_slots, floor_bound, mapped_parameter, passes, refuse_unknown_gain, rescaled, term_for, undeclared, unknown_value,
                    use_positions, weight_gradient)
 
@@ -227,7 +227,7 @@ def _gain_labels(dims: tuple, channel: int | None, name: str, order: tuple, entr
     return gain
 
 
-class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
+class Norm(BaseValue, InitRows, Primitive):
     kind = "norm"
     sums_operands = False
     unit_constant = False
@@ -309,21 +309,11 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                    and isinstance(over.extents[0], Dim))
         return frozenset({len(op.output.dims) - 1}) if centred and op.param is None else frozenset()
 
-    def row_multiple(self, op, over):
-        """An uncentred norm over exactly ``over`` (its trailing feature dims, one group) with a known nonzero gain
-        the same on every entry: y = c x / D."""
-        reduction = op.attrs["over"]
-        known = op.param is None or (unknown_value(op) is None and not op.param.zero_init)
-        return (op.attrs["norm_kind"] != "layer" and reduction.axes is None and reduction.groups == 1
-                and reduction.extents == over and known and op.attrs.get("constant_gain", 1.0) != 0)
-
     def init_rows(self, op, over, rows):
         # its row's moment is c^2 A(m), A(m) = m / D^2 increasing with A(t m) >= t A(m) for t <= 1 and E A <= A(E m)
         # (concave): m >= t E m gives A(m) >= t E A, the input's floor
         return rows.of(op.inputs[0], over) if self.row_multiple(op, over) else None
 
-    def floor_rows(self, op):
-        return op.attrs["over"].extents
 
     @staticmethod
     def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | Reduction | None = None,
@@ -394,12 +384,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         single = _centred_single(op)
         return [passes(out) | centred | scale | ({ANY} if single else set())] + [passes(out)] * (op.param is not None)
 
-    def exactly_scale_free(self, op):
-        """Whether the output is exactly degree 0 in the input: the divisor has no floor. An added eps passes the
-        share rho = eps / (m + eps) of a rescaling (x . dF/dx = rho F(x)), the dtype's machine eps included; a clamp is
-        degree 0 only on rows strictly above it, which no certificate bounds in training."""
-        return self.floored(op) is False
-
     def rescaling(self, op):
         # its gain scales it; degree 0 in x (`exactly_scale_free`, else while its floor is negligible). On the
         # floor-bound branch x is pinned: G x / sqrt(eps) is degree 1 only as m / eps -> 0, which no rule reads
@@ -436,48 +420,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             return None
         return Tail(NORMALISED, over=frozenset(over))
 
-    def unit_l2_over(self, op):
-        over = op.attrs["over"]
-        unit = (op.attrs["norm_kind"] == "l2" and op.param is None and over.groups == 1
-                and over.axes is None and op.attrs.get("constant_gain", 1.0) == 1.0)
-        if not unit or floor_bound(op):        # at its floor the output is x / eps, below unit
-            return None
-        return over.extents, self.rescaling(op).stated.get(0, ())
-
-    def eps_statistic(self, op, xs, w, ctx):
-        import torch
-
-        from ..torch_ops import per_group
-        reduction = op.attrs["over"]
-
-        def per_statistic(t, reduce):       # one entry per statistic
-            return per_group(t, reduction.executed(t.dim()), reduction.split(t.dim()), reduce)
-        x, kind, eps, floor = xs[0].double(), op.attrs["norm_kind"], _eps(op), 0.0
-        if kind == "layer":
-            # centring n entries in the recorded dtype (unit roundoff u) errs by at most n u max|x| per entry: below
-            # that squared, a statistic is indistinguishable from a constant row's zero
-            size = per_statistic(x.abs(), lambda g, axes: g.amax(axes, keepdim=True))
-            floor = (x.numel() // size.numel() * torch.finfo(xs[0].dtype).eps / 2 * size) ** 2
-            x = x - _per_statistic(op, x, lambda g, axes: g.mean(axes, keepdim=True))
-        moment = per_statistic(x.pow(2), lambda g, axes: (g.sum if kind == "l2" else g.mean)(axes, keepdim=True))
-        return moment, eps * eps if op.attrs.get("clamp") else eps, floor    # a clamp compares the root with eps
-
-    def tangential_fraction(self, op, use):
-        if op.attrs["norm_kind"] == "layer":
-            return None                     # a centred norm states `bounded centred share` instead
-        import torch
-
-        def total(t):                       # per statistic, broadcast back
-            return _per_statistic(op, t, lambda g, axes: g.sum(axes, keepdim=True))
-        x = use.inputs[0].double()
-        with torch.no_grad():
-            # the op at a constant input: its gain times one positive factor per statistic, which the fraction cancels
-            u = use.run([torch.ones_like(use.inputs[0])]).double() * use.grad.double()
-        norm_u, norm_x = total(u * u), total(x * x)
-        fraction = (total((u - total(u * x) / norm_x * x) ** 2) / norm_u).sqrt()
-        # a zero input leaves nothing radial to remove: u passes whole
-        fraction = torch.where(norm_x > 0, fraction, 1.0)
-        return torch.where(norm_u > 0, fraction, torch.nan), int(total(torch.ones_like(x)).flatten()[0])
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # x / rms(x) is odd; a gain multiplies, independent of x

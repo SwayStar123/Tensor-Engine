@@ -701,8 +701,8 @@ PLANTS = {
     "tensor_engine.defn.fold:_scope": guards(_write_scope, (None,), [("unavailable",), ("unsupported",)], DerivationError),
     "tensor_engine.defn.fold:Write.scale": Plant(
         lambda: _capture(lambda params: {}), lambda: _capture(dict), raises=ValueError),
-    "tensor_engine.primitives.residual:Residual.eps_statistic": Plant(
-        lambda: _eps_statistic(None), lambda: _eps_statistic(torch.tensor(0.1)), raises=UnsupportedMeasurementError),
+    "tensor_engine.defn.normalise:measure": Plant(
+        lambda: _eps_statistic(None), lambda: _eps_statistic(torch.full((4,), 0.1)), raises=UnsupportedMeasurementError),
     "tensor_engine.relative:Relative.__post_init__": tuple(
         Plant(lambda edit=edit: edit(LARS.transform), lambda: replace(LARS.transform, floor=0.5), raises=ValueError)
         for edit in (lambda lars: replace(lars, floor=2.0, ceiling=1.0),

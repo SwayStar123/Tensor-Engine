@@ -26,8 +26,7 @@ from tensor_engine.graph import Graph
 from tensor_engine.kernel_regularity import two_sided_hidden
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.model_zoo.models import deep_transformer, tied_roundtrip
-from tensor_engine.primitives import PRIMITIVES, depth_read, of
-from tensor_engine.primitives.base import Primitive
+from tensor_engine.primitives import depth_read, of
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
 from tensor_engine.primitives.base import (AT_LEAST, AT_MOST, EXACT, UNIT, Base, above_floor, declared_base,
                                           floor_bound, fresh_use)
@@ -51,13 +50,6 @@ def test_the_diagnostic_checks_no_assumption_and_the_lower_side_is_stated_with_i
         init = floor_attained(side, "ln_f")
         assert init.rung is Rung.STATED and init.remainder.rung is Rung.STATED
         assert stated.index(init.remainder) == stated.index(init) + 1
-
-
-def test_every_primitive_with_an_eps_moment_executes_its_statistic():
-    with_moment = [p for p in PRIMITIVES.values() if type(p).eps_moment is not Primitive.eps_moment]
-    assert with_moment
-    for p in with_moment:
-        assert type(p).eps_statistic is not Primitive.eps_statistic, p.kind
 
 
 def _shipped(graph, base, depth=None, **kwargs):

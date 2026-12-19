@@ -195,7 +195,16 @@ def margin_reads(op: Op) -> tuple[RegimeRead, ...]:
 def weights_logits(t: Tensor) -> Tensor | None:
     """`Primitive.logits` of ``t``'s producer (None for a graph input)."""
     from . import of
-    return None if t.producer is None else of(t.producer).logits(t.producer)
+    from ..defn import rows
+    if (op := t.producer) is None:
+        return None
+    rule = of(op)
+    logits = rule.logits(op)
+    if logits is None and (d := term_for(rule, op)):
+        if rows.candidate(d.out) and rows.row(op, d) is None:
+            why = core.UNAVAILABLE.name if not core.available() else f"unknown exponential row at {t.name}"
+            raise DerivationError(f"{why}: the score-value overlap needs the verified source of the weights' logits")
+    return logits
 
 
 def _stored_transposed(op: Op) -> bool:
@@ -546,17 +555,16 @@ class Primitive:
     # TP rule validates and converts a physical layout to its tape layout
     tp_layout_transform: bool = False   # Top: `tp.program` refuses a noncanonical layout the op does not convert
     sums: Sums | str | None               # stated by every primitive; a str names undeclared sums (they raise)
-    # a normalisation of exp-logits: (its count's expression, the inputs its logits read; None: every input)
-    normalises: tuple[Any, tuple[int, ...] | None] | None = None    # Probed: `soundness.check_normalises`
     # its output is its input plus its parameter (x + b): a zero-initialised one passes x at init (`_passes_at_init`)
     adds_param: bool = False    # Top: no pass-through is derived
 
     def normalisation(self, op):
         """Count and score slots of an exponential normalisation at this site."""
-        if self.normalises is not None:
-            count, logits = self.normalises
-            return semantics.quantity(count, op), logits
-        return alternating.scores(self, op)
+        from ..defn.rows import row
+        if found := alternating.scores(self, op):
+            return found
+        if (d := term_for(self, op)) and (r := row(op, d)):
+            return r.axis.terms, r.inputs
 
     def gradient_order(self, op: Op, i: int | None) -> float | None:
         """The order of the output value's dependence on a change of input ``i`` (None: the op's own parameter, asked
@@ -771,25 +779,26 @@ class Primitive:
         `EXACT`, `AT_MOST`, `AT_LEAST`, or `UNIT` where it is not derived), None: no epsilon."""
         from ..defn import laws, queries
         defn = term_for(self, op)
-        if defn is not None and (r := laws.radial(defn.out)) and self.floored(op):
-            return queries.eps_moment(r, op, ins, bases)
-        return None
+        if defn is None:
+            return None
+        if r := laws.radial(defn.out):
+            return queries.eps_moment(r, op, ins, bases) if self.floored(op) else None
+        return queries.composed_moment(defn.out, op, ins)
 
-    def eps_statistic(self, op: Op, xs: list, w, ctx) -> tuple | None:
-        """`eps_moment` executed (`validate.norm_eps_dominance`): (per entry of each statistic, the quantity the op adds
-        its fixed epsilon to, in float64 from its executed inputs ``xs`` as recorded and used parameter ``w``; that
-        epsilon as traced (`default_eps`); the rounding floor at or below which a statistic is a zero one, per entry or
-        0.0), None where `eps_moment` is. On a user's module ``w`` and ``ctx`` are None; a statistic that needs ``w``
-        then raises `errors.UnsupportedMeasurementError`.
-        Top: `validate` raises where `eps_moment` declares an epsilon and this answers None."""
-        return None
+    def exactly_scale_free(self, op):
+        return self.floored(op) is False
 
-    def tangential_fraction(self, op: Op, use) -> tuple | None:
-        """At one `validate.Use` of an op stating `assumptions.BOUNDED_RADIAL_SHARE`: (per input entry, its statistic's
-        |u orthogonal to the input| / |u|, u the gain times the output gradient, in float64: 1 for a zero input, NaN
-        for a zero u; the entries per statistic); None for an op stating none.
-        Top: `validate` raises where a stating op answers None."""
-        return None
+    def floor_rows(self, op):
+        """Rows whose moment is the output projection's statistic."""
+        from ..defn.normalise import projected, trailing
+        if (d := term_for(self, op)) and (r := projected(d.out)):
+            return trailing(r)
+
+    def row_multiple(self, op, over):
+        """Each row over the trailing dims is its input row times one nonzero scalar."""
+        from ..defn.normalise import multiple
+        d = term_for(self, op)
+        return d is not None and multiple(op, d.out, over)
 
     def floored(self, op: Op, precision: str = "exact") -> bool | None:
         """A positive norm floor (None: no norm). Where the core decides nothing a norm is floored unless proven not,
@@ -799,8 +808,8 @@ class Primitive:
             return None
         floor = scalar(op, defn, None, None, (), precision).floor
         if floor is core.UNKNOWN:
-            from ..defn import laws
-            return None if laws.radial(defn.out) is None else True
+            from ..defn.normalise import projected
+            return None if projected(defn.out) is None else True
         return floor
 
     def renormalises_output(self, op: Op) -> bool:
@@ -809,8 +818,13 @@ class Primitive:
         primitive with this property answers (the RMS norm, a residual that renormalises its sum);
         `attainment.InitStructure` also requires m not identically zero; that m >= eps holds on the eps-free
         branch is `assumptions.floor_attained`."""
+        from ..defn.normalise import interpolation
         defn = term_for(self, op)
-        return False if defn is None else scalar(op, defn, None, None, (), "exact").rms
+        if defn is None or not core.available():
+            return False
+        if r := interpolation(defn.out):
+            return not r.clamp and not r.summed and not r.gains
+        return scalar(op, defn).rms
 
     def overlap_carry(self, op: Op, i: int) -> Carry | None:
         """How the output carries input i's values and positions exactly, for P36's overlap read (`overlap.Role`),
@@ -912,9 +926,12 @@ class Primitive:
 
     def unit_l2_over(self, op: Op) -> tuple[tuple, tuple[Stated, ...]] | None:
         """The extents over which the output has unit L2 norm on every input and what that rests on (none: exactly),
-        or None.
-        Probed: `soundness.check_unit_l2_over` refutes the default's claim wherever it is false."""
-        return None
+        or None."""
+        from ..defn import laws, normalise, term
+        if core.available() and (d := term_for(self, op)) and (r := laws.radial(d.out)) and r.summed:
+            unit = all(isinstance(g, term.Const) and g.value == 1 for g in r.gains)
+            if unit and (over := normalise.trailing(r)) and not floor_bound(op):
+                return over, self.rescaling(op).stated.get(r.source.index, ())
 
     def value_preserving_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs whose values this op returns unchanged, for following structural facts upstream.
@@ -952,6 +969,14 @@ class Primitive:
     def logits(self, op: Op) -> Tensor | None:
         """The tensor whose scale sets the output's departure from uniform where an average reads it as weights (a
         softmax's logits); None: not derived. Default: a value-preserving input's."""
+        from ..defn import term
+        from ..defn.rows import row
+        if d := term_for(self, op):
+            if (r := row(op, d)) and (i := r.direct) is not None:
+                return op.inputs[i]
+            match d.out:
+                case term.Co(fn="mul", args=(term.Input(index=i), term.Draw())):
+                    return weights_logits(op.inputs[i])
         kept = self.value_preserving_inputs(op)
         return weights_logits(op.inputs[kept[0]]) if kept else None
 
@@ -961,6 +986,13 @@ class Primitive:
         top-k cutoff becomes the bottom-k one, at the same margin scale): what a top-k reads
         (`rules.ranking_tensor`).
         Top: the ranking walk stops at the op and ranks its output itself."""
+        from ..defn import bounds
+        from ..defn.rows import row
+        if d := term_for(self, op):
+            if image := bounds.image(d.out):
+                return image.strictly_monotone
+            if r := row(op, d):
+                return r.ordered and r.axis.dim == dim
         return False
 
     # ----- theory (`rules`): exponents are `Mono`, or `Affine` while the solver builds its linear program ----------
@@ -1336,11 +1368,10 @@ class Primitive:
     def projects_backward(self, op: Op) -> bool:
         """Whether its backward subtracts its output's share of the output gradient over a group (a normalisation's
         y <y, dy> / n), so an entry whose output gradient is exactly 0 gets one (CLT-scale over a growing group)
-        (`kernel_regularity`).
-        Probed: `soundness.check_projects_backward`."""
-        from ..defn.structure import projection
+        (`kernel_regularity`)."""
+        from ..defn.normalise import projected
         defn = term_for(self, op)
-        return defn is not None and projection(defn.out) is not None
+        return defn is not None and projected(defn.out) is not None
 
     def variant(self, op: Op) -> str | None:
         """Which of the primitive's variants the op is, where its claims differ by variant (an activation's
@@ -1621,7 +1652,10 @@ class Primitive:
 
     def flat_at(self, op: Op, values: list, graph: Graph) -> tuple[list[bool], bool]:
         """(per input, the parameter's) whether the output's Jacobian in it is exactly zero in ``graph`` at the inputs'
-        one values (`forward_value`'s; None: not known one), beyond `backward_zero`. Default: nowhere."""
+        one values (`forward_value`'s; None: not known one), beyond `backward_zero`."""
+        from ..defn import rows
+        if d := term_for(self, op):
+            return rows.flat_at(op, d, values, graph)
         return [False] * len(op.inputs), False
 
     # ----- index-level liveness (`liveness`, helpers in `dependence`) ------------------------------------------------
@@ -1801,6 +1835,10 @@ class Primitive:
             return any(z) and self.eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is not None
         if not core.available():
             return any(z)       # a zero input may leave an epsilon-set normaliser, unless the core proves none
+        from ..defn import normalise, term
+        if r := normalise.interpolation(defn.out):
+            # A learned step may vanish. At that endpoint test the actual numerator, not the branch.
+            return self.floored(op) is not False and jet(op, term.Defn(r.source), z, True).zero
         return scalar(op, defn, None, None, z, "exact").dominated
 
     # ----- sign-flip parity at every width (`measurable`) ---------------------------------------------------------
@@ -1908,6 +1946,26 @@ class Primitive:
         return contract_premises.change_coherence(_out(self, op), op, trained, assumptions, zero)
 
     # ----- execution (`torch_model.GraphModel`) ------------------------------------------------------------------
+    def eps_statistic(self, op: Op, xs: list, w, ctx) -> tuple | None:
+        """`eps_moment` executed (`validate.norm_eps_dominance`): (per entry of each statistic, the quantity the op adds
+        its fixed epsilon to, in float64 from its executed inputs ``xs`` as recorded and used parameter ``w``; that
+        epsilon as traced (`default_eps`); the rounding floor at or below which a statistic is a zero one, per entry or
+        0.0), None where `eps_moment` is. On a user's module ``w`` and ``ctx`` are None; a statistic that needs ``w``
+        then raises `errors.UnsupportedMeasurementError`.
+        Top: `validate` raises where `eps_moment` declares an epsilon and this answers None."""
+        from ..defn.normalise import measure, row_statistic
+        if (d := term_for(self, op)) and (r := row_statistic(d.out)):
+            return measure(r, op, xs, w, ctx)
+
+    def tangential_fraction(self, op: Op, use) -> tuple | None:
+        """At one `validate.Use` of an op stating `assumptions.BOUNDED_RADIAL_SHARE`: (per input entry, its statistic's
+        |u orthogonal to the input| / |u|, u the gain times the output gradient, in float64: 1 for a zero input, NaN
+        for a zero u; the entries per statistic); None for an op stating none.
+        Top: `validate` raises where a stating op answers None."""
+        from ..defn import laws, normalise
+        if d := term_for(self, op):
+            return normalise.tangential(laws.radial(d.out), use)
+
     def run(self, op: Op, xs: list, w, ctx):
         """The output from the input values and the parameter as used (multiplier x stored; None without one): its
         term's kernel (`Defn.executes_as`)."""
@@ -2182,12 +2240,14 @@ def trains(op: Op, inputs) -> bool:
 
 
 def count_rate_stated(op: Op) -> tuple[Stated, ...]:
-    """`KEY_COUNT_SCORE_RATE` where ``op`` normalises exp-logits (`Primitive.normalises`) over a count growing along a
+    """`KEY_COUNT_SCORE_RATE` where ``op`` normalises exp-logits (`Primitive.normalisation`) over a count growing along a
     scaling axis and its logits change in training (`trains`)."""
     from . import of
     normalises = of(op).normalisation(op)
     if normalises is None:
-        return ()
+        from ..defn.rows import candidate
+        d = term_for(of(op), op)
+        return (KEY_COUNT_SCORE_RATE,) if d and candidate(d.out) else ()
     count, logits = normalises
     read = range(len(op.inputs)) if logits is None else logits
     return (KEY_COUNT_SCORE_RATE,) if count.powers and trains(op, read) else ()
@@ -2364,14 +2424,6 @@ class Premise(NamedTuple):
     bound: float | None = None
 
 
-class FloorRows:
-    """The rows a floored divisor's moment is carried over (`floor_certificate`)."""
-
-    def floor_rows(self, op: Op) -> tuple | None:
-        """The trailing dims over which its output's rows carry the floored divisor's moment (None: not derived)."""
-        raise NotImplementedError(f"{type(self).__name__} inherits floor_rows without its rule")
-
-
 class InitRows:
     """A rule for its output rows' floor at init (`measurable.Rows`)."""
 
@@ -2379,15 +2431,6 @@ class InitRows:
         """The floor of its output's rows over the trailing dims ``over`` at init (`measurable.Rows`: EVERY, SOME, or
         None: none derived), from its inputs' (``rows.of``)."""
         raise NotImplementedError(f"{type(self).__name__} inherits init_rows without its rule")
-
-
-class RowMultiple:
-    """A rule for keeping each output row a multiple of its input 0's (`measurable.Rows.fresh`)."""
-
-    def row_multiple(self, op: Op, over: tuple) -> bool:
-        """Whether each row of its output over the trailing dims ``over`` is that row of its input 0 times one nonzero
-        number (which may read the row)."""
-        raise NotImplementedError(f"{type(self).__name__} inherits row_multiple without its rule")
 
 
 class Base(NamedTuple):
@@ -2543,11 +2586,11 @@ def floor_bound(op: Op) -> bool:
 
 def floor_certificate(op: Op, d: Derivation, side: str) -> str | None:
     """Why ``side`` (`assumptions.FLOOR_SIDES`) of ``op``'s floored divisor is attained at init (None: stated): the
-    output side from its rows' floor (`FloorRows`, `measurable.Rows`); the gradient side reads a joint law
+    output side from its rows' floor (`Primitive.floor_rows`, `measurable.Rows`); the gradient side reads a joint law
     no row floor gives."""
     from . import of
     rule = of(op)
-    over = rule.floor_rows(op) if isinstance(rule, FloorRows) else None
+    over = rule.floor_rows(op)
     level = measurable.rows(d).of(op.output, over) if side == "output" and over else None
     if level is None:
         return None
@@ -3490,13 +3533,6 @@ def contracted_pairs(t) -> PairCounts | None:
     """Unrestricted scores' largest source counts, with the output query scale where broadcast."""
     counts = [PairCounts(own_counts(op).keys, queries) for op, queries in _pair_sources(t)]
     return _largest_pair_counts(counts) if counts else None
-
-
-def unmasked(t: Tensor) -> bool:
-    """Whether no row of logits ``t`` may be all masked (-inf), so a softmax's sum over a row, the max-subtracted sum of
-    exponentials (at least 1), is nonzero: no masked key restriction reaches it (`visible_keys`)."""
-    restriction = visible_keys(t)
-    return restriction is None or restriction.hidden != MASKED
 
 
 def score_source(t):
