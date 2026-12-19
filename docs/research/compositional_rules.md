@@ -65,7 +65,7 @@ certificate. Registry leaves supply their charts and claims; the hand `scale` la
 `program.product`'s source-disjointness refusal becomes law selection: the core proves independence → MUL_*; otherwise
 **MONOMIAL_LAW**; univariate products (x·σ(x), x·x) never reach it (§2).
 
-One parameterised theorem covers products, quotients and powers (P495, answered, not yet refereed): **MONOMIAL_LAW**.
+One parameterised theorem covers products, quotients and powers (P495, refereed: accepted): **MONOMIAL_LAW**.
 For M = Π|X_i|^{k_i} under any coupling, with U_i = |X_i|/‖X_i‖₂:
 - (upper) ‖M‖₂ / Π‖X_i‖₂^{k_i} ≤ Π‖U_i^{k_i}‖_{2/w_i} for weights w_i ≥ 0, Σw_i ≤ 1 (generalised Hölder); a negative
   power's factor is an inverse moment, the only premise a denominator needs;
@@ -86,11 +86,13 @@ transfer parameterised by the fact, never by a builder chosen from the shape.
 leaves 0/1, `pow c` multiplies, mul/Ein add, add needs equal degrees, Red keeps, registry leaves their envelope degree
 if exactly homogeneous; `add(·, Const ε)` gives "degree d up to a floor", recorded as two branches (today's
 `FLOOR_BOUND`). Theorem: t(c·x_i) = c^{deg} t(x) for c>0 on its domain.
-**Degree-0 region** (P496, answered, not yet refereed: the sphere-profile theorem). A map with degree 0 in x is F(x) = a·Φ(x/|x|) (a the profile's known scale, e.g. n^{-1/2}
+**Degree-0 region** (P496, refereed: core accepted; the sphere-profile theorem). A map with degree 0 in x is F(x) = a·Φ(x/|x|) (a the profile's known scale, e.g. n^{-1/2}
 for an L2 statistic); value: a·|Φ| on the direction law; change ≤ a·min(2 sup|Φ|, J·D) with J the profile's chord
 Lipschitz constant and D the chordal distance of the two directions (D ≤ t/α for α = 1 + [x, Δ]/|x|² > 0: the
 unrestricted ‖Δ_⊥‖/‖x‖ bound is refuted); backward DF(x)*g = (a/|x|)·T_U* g ⊥ x through the tangential differential,
-two-sided on its image under a surviving-share premise (`BOUNDED_RADIAL_SHARE` generalised). For x·r(x) with r of degree
+two-sided on its image under a surviving-share premise (`BOUNDED_RADIAL_SHARE` generalised). Degree and labels give the
+form only: the profile's value bounds, J and the tangential singular values are certified from the region (the value by
+composition at unit scale, J and T_U from its derivative), never inferred (referee). For x·r(x) with r of degree
 −1, T_U is r(I − x wᵀ), wᵀx = 1, restricted to U^⊥ (singular values ≥ 1). A floor on a positive-degree statistic gives
 two branches with exact interpolation errors and the crossover; LayerNorm is the same on the centred map, off constant
 rows. Covers RMS, L2, LayerNorm (centred x, see (ii)), x/mean|x|, x/m₄^{1/4}, multi-axis statistics.
@@ -107,7 +109,7 @@ with key/feature role from the label sort. Deletes `softmax_parts` (rules.py:256
 patterns at rules.py:200 and queries.py:304, and `selection.parts` (a selected sum is Sel times a ratio).
 
 **(iii) State affinity** for `Rec`: next = A(at)·state + u(at) by the degree fold in the state slot (≤ 1) and `diff`
-for A. **NONEXPANSIVE_TRANSITION** (P497, answered, not yet refereed): the exact one-step test is A*A ⪯ r²I; it is
+for A. **NONEXPANSIVE_TRANSITION** (P497, refereed: core accepted): the exact one-step test is A*A ⪯ r²I; it is
 compositional (products multiply bounds, orthogonal sums take the max, convex mixtures, isometries, I − VCV* with
 ‖I − C‖ ≤ 1, I − βkkᵀ iff 0 ≤ β‖k‖² ≤ 2, diag(g) iff |g| ≤ 1; the range fold supplies g, (i) supplies ‖k‖). From the
 transition alone the memory is L = min(T, H) (H = 1/(1−ρ)), coherent L², incoherent L in mean square, and erasure does
