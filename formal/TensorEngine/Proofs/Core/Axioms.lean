@@ -39,7 +39,6 @@ import TensorEngine.Proofs.Core.Slots
 import TensorEngine.Proofs.Core.Solver
 import TensorEngine.Proofs.Core.StepBound
 import TensorEngine.Proofs.Core.Support
-import TensorEngine.Proofs.Core.Term
 import TensorEngine.Proofs.Core.Ties
 import TensorEngine.Proofs.Core.TimeProgramPremises
 import TensorEngine.Proofs.Core.TimeStep

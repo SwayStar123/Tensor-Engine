@@ -140,7 +140,8 @@ def _wire(op, defn, query, tiles, values):
     ids = {id(t): k for k, t in enumerate(nodes)}
 
     def ls(labs) -> str:
-        labs = tuple(u for lab in labs for u in lab.packed or (lab,))
+        if query != "degrees":  # Value indexing uses the physical (possibly packed) axis.
+            labs = tuple(u for lab in labs for u in lab.packed or (lab,))
         return " ".join([str(len(labs)), *(str(labels.setdefault(lab, len(labels))) for lab in labs)])
 
     def ns(ts) -> str:
@@ -261,6 +262,8 @@ def _wire(op, defn, query, tiles, values):
         if isinstance(t, term.Sel):
             return f"sel {own} {labels.setdefault(t.along, len(labels))} {ids[id(t.arg)]}"
         if isinstance(t, term.Move):
+            if query == "degrees" and isinstance(t.ix, term.Cat):
+                return f"cat {own} {ns(t.args)}"
             return f"move {own} {len(t.args)} {movement(t)}"
         if isinstance(t, term.Rec):
             if t.reverse and query != "degrees":
@@ -275,6 +278,7 @@ def _wire(op, defn, query, tiles, values):
         pairs = zip(t.dims, feature_labels(t, labs))
         slots = (f"{core._name(d.name)} {labels.setdefault(lab, len(labels))}" for d, lab in pairs)
         return " ".join([str(len(t.dims)), *slots])
+
     scales = {}
 
     def label(lab):
@@ -326,7 +330,8 @@ def _wire(op, defn, query, tiles, values):
         # Value-only: no graph-axis correspondence or key masks. Include the
         # product and grouped reductions outside the reverse-mode vocabulary.
         vals = [_value(t, index, value_only=True) for t in nodes]
-        extra = ["const" if isinstance(t, term.Const) else
+        extra = [f"pad {core._name(t.ix.mode)}" if isinstance(t, term.Move) and isinstance(t.ix, term.Aff) else
+                 "const" if isinstance(t, term.Const) else
                  "group" if isinstance(t, term.Red) and t.groups != 1 else
                  "prod" if isinstance(t, term.Red) and t.how == "prod" else "_" for t in nodes]
         return " ".join([query, str(len(op.inputs)), str(len(labels)), *map(label, labels),

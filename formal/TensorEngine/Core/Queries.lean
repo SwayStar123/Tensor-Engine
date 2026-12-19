@@ -29,7 +29,6 @@ import TensorEngine.Core.ParityApi
 import TensorEngine.Core.Premises
 import TensorEngine.Core.Projection
 import TensorEngine.Core.Rank
-import TensorEngine.Core.ReadsApi
 import TensorEngine.Core.ScalarBoundsApi
 import TensorEngine.Core.ScalarKeysApi
 import TensorEngine.Core.ScalarSeries

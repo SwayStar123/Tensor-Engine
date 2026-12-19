@@ -2,6 +2,7 @@
    can factor out either s's power or ε's. Keep the two residual powers on
    the *edges* of the addition: shared operands elsewhere remain untouched.
    Soundness, including the two exact interpolation identities: Proofs/Core/Degree. -/
+import TensorEngine.Core.ScaleCodec
 import TensorEngine.Core.TermEvalApi
 
 namespace TensorEngine.Core.Degree
@@ -16,6 +17,7 @@ structure Fact where
   literal : Option Rat := none
   constant : Bool := false
   shift : Shift := (0, 0)
+  anchored : Bool := false
   deriving Inhabited
 
 def known (d : Rat) : Fact := {degree := some d}
@@ -83,7 +85,7 @@ def total (get : Nat → Fact) : List Nat → Option Rat
 
 /-- Value data absent from the VJP wire: products, group indexing and nonliteral constants. -/
 inductive Extra where
-  | prod | group | const | none
+  | prod | group | const | pad (mode : String) | none
   deriving BEq, Inhabited
 
 structure Diagram extends Valued where
@@ -107,9 +109,12 @@ def reduction (t : Diagram) (n : Nat) (over : List Nat) (x : Rat) : Fact :=
 
 /-- A fixed gather (possibly from different operands), with zero outside.
     The wire only carries the tap order of an affine window for zero padding. -/
-def movable (v : Val) (edge : Movement) : Bool :=
+def movable (v : Val) (tag : Extra) (edge : Movement) : Bool :=
   match edge.2.2 with
-  | .affine .. => match v with | .flip _ => true | _ => false
+  | .affine .. => match v, tag with
+    | .flip _, _ => true
+    | _, .pad mode => ["circular","reflect","replicate"].contains mode
+    | _, _ => false
   | _ => true
 
 def common : List (Option Rat) → Option Rat
@@ -133,16 +138,29 @@ def transfer (t : Diagram) (i : Slot) (dominant : Bool) (get : Nat → Fact) (n 
   | .co _ name args => coordinate dominant (function name) get args
   | .ein _ args => {degree := total get args}
   | .red _ over a _ => match (get a).degree with
-    | some x => reduction t n over x
+    | some x => if t.tag n == .prod && !(get a).anchored then {} else reduction t n over x
     | none => {}
   | .move _ es =>
-    if es.all (movable (t.val n)) then {degree := common (es.map fun e => (get e.1).degree)} else {}
+    if es.all (movable (t.val n) (t.tag n)) then {degree := common (es.map fun e => (get e.1).degree)} else {}
   | .sel _ _ a => if (get a).degree == some 0 then known 0 else {}
   | _ => {}
 
+/-- Fixed labels are input shape contracts. A Move can resize even a
+    *retained* label, and supplied tensors can introduce their own extents.
+    Use a product count only in a region still on the input lattice. -/
+def anchored (get : Nat → Fact) (nd : Node) : Bool :=
+  match nd with
+  | .input .. => true
+  | .move .. => false
+  | .leaf ls | .draw ls | .shape ls _ | .table ls .. | .pred ls _ => ls.isEmpty
+  | _ => nd.operands.all fun a => (get a).anchored
+
+def advance (t : Diagram) (i : Slot) (dom : Bool) (get : Nat → Fact) (n : Nat) : Fact :=
+  {transfer t i dom get n with anchored := anchored get (t.nd n)}
+
 def scan (t : Diagram) (i : Slot) (dominant : Bool) : Array Fact :=
   (List.range t.term.nodes.size).foldl
-    (fun ds n => ds.push (transfer t i dominant (ds.getD · {}) n)) #[]
+    (fun ds n => ds.push (advance t i dominant (ds.getD · {}) n)) #[]
 
 structure Profile where
   degree : Rat
@@ -164,7 +182,7 @@ def read (t : Diagram) (i : Slot) : Option Answer := do
 
 open Protocol
 
-def showRat (q : Rat) := s!"{q.num}/{q.den}"
+def showRat (q : Rat) := s!"{ScaleCodec.showInt q.num} {ScaleCodec.showInt q.den}"
 
 def Profile.tokens (p : Profile) : List String :=
   showRat p.degree :: toString p.shifts.size ::
@@ -175,17 +193,27 @@ def tokensOf : Option Answer → List String
   | some (.exact d) => [showRat d]
   | some (.floor a b) => "floor" :: a.tokens ++ b.tokens
 
+/-- Cat needs just the operands: its routing is arbitrary in the theorem.
+    Repeating every part axis on every edge would be quadratic. -/
+def parseNode : Parser Node := do
+  if (← get).head? == some "cat" then
+    let _ ← token
+    let ls ← ids
+    return .move ls ((← ids).map fun a => (a, [], .unknown))
+  ReadsApi.node
+
 /-- The valued wire without read-specific masks or dimension links. Multiple
     Input nodes can name the same scaled slot. -/
 def run : Parser String := do
   let arity ← nat
   let labels ← repeatP ReadsApi.label (← nat)
-  let nodes ← repeatP ReadsApi.node (← nat)
+  let nodes ← repeatP parseNode (← nat)
   let t : Term := ⟨labels.toArray, nodes.toArray, nodes.length - 1, []⟩
   let vs ← repeatP Val.parse nodes.length
   let extra ← repeatP (do
     match ← token with
     | "prod" => pure Extra.prod
+    | "pad" => Extra.pad <$> token
     | "const" => pure Extra.const
     | "group" => pure Extra.group
     | "_" => pure Extra.none
@@ -194,6 +222,7 @@ def run : Parser String := do
   let slots := (List.range arity).map some ++ [none]
   let valid := nodes.zipIdx.all fun (nd, n) => match nd with
     | .input j _ => j < arity
+    | .move .. => nd.refs.all (· < n)
     | .red _ over .. => nd.valid t [] n && over.Nodup
     | _ => nd.valid t [] n
   if !valid then return " ".intercalate (slots.map fun _ => "_")

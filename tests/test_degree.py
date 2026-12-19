@@ -6,7 +6,7 @@ import pytest
 import torch
 
 from tensor_engine import Graph, core
-from tensor_engine.defn import term as t
+from tensor_engine.defn import reads, term as t
 from tensor_engine.defn.run import interpret
 from tensor_engine.primitives import of
 
@@ -118,6 +118,42 @@ def test_fixed_product_count_and_unfixed_count():
     assert core.degrees(op, t.Defn(t.red("prod", (t.B,), x))).inputs == (None,)
 
 
+def test_product_count_never_uses_a_resized_labels_original_extent():
+    op, x = unary()
+    axis = x.labels[1]
+    for shorter in (t.Gat(axis, axis, (0, 1)), t.Mod(axis, axis, extent=2)):
+        z = t.co("abs", t.move(x.labels, shorter, x))
+        product = t.Defn(t.red("prod", (axis,), z))
+        assert core.degrees(op, product).inputs == (None,)
+        a, b = [interpret(product, op, [c * X], None, CTX) for c in (1, 2)]
+        torch.testing.assert_close(b, 4 * a)
+
+
+def test_packed_roll_and_wide_join():
+    op, _ = unary()
+    a, b = (t.Label(k, t.FEATURE, extent=2) for k in ("a", "b"))
+    ab = t.Label("ab", t.FEATURE, extent=4, packed=(a, b))
+    x = t.Input((t.B, ab), 0)
+    rolled = t.move(x.labels, t.Mod(ab, ab, shift=1), x)
+    check(op, t.Defn(rolled), [X], (1,))
+
+    def join(n):
+        return t.Defn(t.move(x.labels, t.Cat(ab), *([x] * n)))
+
+    check(op, join(64), [X], (1,))
+    assert core.degrees(op, t.Defn(t.red("prod", (ab,), join(2).out))).inputs == (None,)
+    sizes = [len(reads.valued(op, join(n), "degrees")[0].split()) for n in (32, 64)]
+    assert sizes[1] <= 2 * sizes[0]
+
+
+def test_power_degree_round_trips_above_the_decimal_digit_limit():
+    op, x = unary()
+    out = t.co("abs", x)
+    for _ in range(15):
+        out = t.co("pow", out, t.Const((), 1.e-300))
+    assert core.degrees(op, t.Defn(out)).inputs == (Fraction(1.e-300) ** 15,)
+
+
 def test_move_and_selection_at_fixed_draw():
     op, x = unary()
     axis = x.labels[1]
@@ -144,12 +180,11 @@ def test_nonzero_padding_is_not_a_linear_move():
     op, x = unary()
     axis = x.labels[1]
     out = t.Label("padded", t.ENTRIES)
-    for fill in (0., 1.):
-        moved = t.move((t.B, out), t.Aff(axis, out, lo=1, fill=fill), x)
-        if fill:
-            assert core.degrees(op, t.Defn(moved)).inputs == (None,)
-        else:
-            check(op, t.Defn(moved), [X], (1,))
+    for mode in ("zeros", "reflect", "circular", "replicate"):
+        moved = t.move((t.B, out), t.Aff(axis, out, lo=1, mode=mode), x)
+        check(op, t.Defn(moved), [X], (1,))
+    padded = t.move((t.B, out), t.Aff(axis, out, lo=1, fill=1.), x)
+    assert core.degrees(op, t.Defn(padded)).inputs == (None,)
 
 
 def test_no_core_does_not_claim_homogeneity(monkeypatch):

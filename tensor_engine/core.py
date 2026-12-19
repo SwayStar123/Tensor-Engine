@@ -163,16 +163,19 @@ def degrees(op, defn) -> Degrees | None:
     wire, _ = valued(op, defn, "degrees")
     tokens = iter(ask(wire).split())
 
+    def number():
+        return Fraction(int(next(tokens), 0), int(next(tokens), 0))
+
     def profile():
-        d = Fraction(next(tokens))
-        shifts = tuple((Fraction(next(tokens)), Fraction(next(tokens))) for _ in range(int(next(tokens))))
+        d = number()
+        shifts = tuple((number(), number()) for _ in range(int(next(tokens))))
         return DegreeProfile(d, shifts)
 
     def slot():
         token = next(tokens)
         if token == "floor":
             return FloorDegree(profile(), profile())
-        return None if token == "_" else Fraction(token)
+        return None if token == "_" else Fraction(int(token, 0), int(next(tokens), 0))
 
     return Degrees(tuple(slot() for _ in op.inputs), slot())
 

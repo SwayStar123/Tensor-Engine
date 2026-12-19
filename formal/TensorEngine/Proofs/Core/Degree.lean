@@ -24,6 +24,7 @@ structure Context where
   scalar : Nat → List ℝ → ℝ
   select : Nat → Tensor ℝ → Tensor ℝ
   route : Nat → Coord → Option (Nat × Coord)
+  ext : Nat → Nat → Nat  -- node-local extents (a move may resize a label)
   groupSize : Nat → Nat → Nat
   groupAt : Nat → Coord → Coord → Coord
 
@@ -59,19 +60,21 @@ def routed (ctx : Context) (n : Nat) (args : List (Tensor ℝ)) (p : Coord) : �
 
 def step (t : Diagram) (ctx : Context) (e : Env ℝ) (c : ℝ) (s : Shift)
     (get : Nat → Tensor ℝ) (n : Nat) : Tensor ℝ :=
+  let localEnv := {e with ext := ctx.ext n}
   match t.nd n with
   | .co _ name args => fun p => apply ctx n c s (function name) (args.map (get · p))
   | .sel _ _ a => ctx.select n (get a)
   | .table ls .. | .shape ls _ => fun p => e.leaf n (ls.map p)
   | .move _ es =>
-    if t.nodeOk n then t.step e get n else routed ctx n (es.map fun edge => get edge.1)
+    if t.nodeOk n then t.step localEnv get n else routed ctx n (es.map fun edge => get edge.1)
   | .red _ over a _ =>
+    -- Only products on the original input grid can be certified.
     if t.tag n == .prod then boxProd e.ext over (get a) else fun p =>
       let grouped := t.tag n == .group
-      let ext := if grouped then ctx.groupSize n else e.ext
+      let ext := if grouped then ctx.groupSize n else ctx.ext n
       let at_ := if grouped then ctx.groupAt n p else id
       t.step {e with ext} (fun j q => get j (at_ q)) n p
-  | _ => t.step e get n
+  | _ => t.step localEnv get n
 
 def evaluate (t : Diagram) (ctx : Context) (e : Env ℝ) (c : ℝ) (shifts : Nat → Shift) : Tensor ℝ :=
   build (fun _ => 0) (fun get n => step t ctx e c (shifts n) get n) t.term.nodes.size t.term.root
@@ -388,7 +391,7 @@ private lemma transfer_sound {t : Diagram} {e : Env ℝ} (ht : Domain t e)
   cases h : t.nd n <;> simp only [h, Node.operands] at ih
   case co => exact (by simpa only [step, transfer, h] using coordinate_sound ctx n hc dom _ ds v w _ ih)
   case ein ls args =>
-    simp only [Valid, transfer, h, step, Valued.step, scale]
+    simp only [Valid, transfer, h, step, Valued.step]
     exact ⟨fun d hd => sum_scale _ _ _ _ _ (total_sound hc ds v w args ih d hd), by simp⟩
   case input j ls =>
     by_cases hj : i = some j <;> simp [Valid, transfer, step, Valued.step, scale, h, known, hj]
@@ -397,7 +400,7 @@ private lemma transfer_sound {t : Diagram} {e : Env ℝ} (ht : Domain t e)
       simp [Valid, transfer, step, Valued.step, h, hv, scale, known, literal_real, parameter]
     cases i <;> simp
   case pred =>
-    cases hv : t.val n <;> simp [Valid, transfer, step, h, known, Valued.step, scale, hv]
+    cases hv : t.val n <;> simp [Valid, transfer, step, h, known, Valued.step, hv]
   case stop ls a =>
     simp only [Valid, transfer, step, Valued.step, h]
     exact ⟨(ih a (by simp)).1, by simp⟩
@@ -415,6 +418,9 @@ private lemma transfer_sound {t : Diagram} {e : Env ℝ} (ht : Domain t e)
     | none => simp [Valid]
     | some x =>
       have hw := (ih a (by simp)).1 x hx
+      simp only
+      split
+      · simp [Valid]
       simp only [reduction]
       split
       · split
@@ -424,7 +430,7 @@ private lemma transfer_sound {t : Diagram} {e : Env ℝ} (ht : Domain t e)
         · simp [Valid]
       · cases hv : t.val n <;> try simp [Valid]
         rename_i how
-        cases how <;> simp [known, Valued.step, h, hv, scale]
+        cases how <;> simp [known, Valued.step, h, hv]
         · exact fun p => sum_scale _ _ _ _ _ (fun _ => hw _) _
         · intro p
           rw [← mul_div_assoc]
@@ -444,7 +450,7 @@ private lemma transfer_sound {t : Diagram} {e : Env ℝ} (ht : Domain t e)
       split
       · rename_i ok
         rcases edges with _ | ⟨⟨a,axes,act⟩, _ | rest⟩ <;> simp [Valued.nodeOk, h] at ok
-        simp only [Valued.step, h, scale, readAt]
+        simp only [Valued.step, h, readAt]
         split
         · exact hw a (by simp) _
         · simp
@@ -471,10 +477,21 @@ private lemma transfer_congr (t : Diagram) (i : Slot) (dom : Bool) (n : Nat)
   · congr 3
     exact List.map_congr_left fun (e : Movement) he => congrArg Fact.degree (h _ e.2.1 e.2.2 he)
 
+private lemma advance_congr (t : Diagram) (i : Slot) (dom : Bool) (n : Nat)
+    (f g : Nat → Fact) (h : ∀ a ∈ (t.nd n).operands, f a = g a) :
+    advance t i dom f n = advance t i dom g n := by
+  have ha : anchored f (t.nd n) = anchored g (t.nd n) := by
+    unfold anchored
+    split <;> try rfl
+    rw [Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]
+    exact forall_congr' fun a => forall_congr' fun ha => by rw [h a ha]
+  unfold advance
+  rw [ha, transfer_congr t i dom n f g h]
+
 private lemma step_congr (t : Diagram) (ctx : Context) (e : Env ℝ) (c : ℝ) (s : Shift)
     (n : Nat) (f g : Nat → Tensor ℝ) (h : ∀ a ∈ (t.nd n).operands, f a = g a) :
     step t ctx e c s f n = step t ctx e c s g n := by
-  have hs := t.step_congr e n h
+  have hs := t.step_congr {e with ext := ctx.ext n} n h
   unfold step
   split <;> simp_all [Node.operands]
   · funext p
@@ -494,9 +511,9 @@ private lemma profile_sound {t : Diagram} {e : Env ℝ} (ht : Domain t e)
   have inv (n : Nat) (hn : n < t.term.nodes.size) : Valid c (ds n) (v n) (w n) := by
     induction n using Nat.strong_induction_on with
     | h n ih =>
-      have hd : ds n = transfer t i dom ds n :=
-        build_eq ({} : Fact) (transfer t i dom) _ (fun m hm f g h =>
-          transfer_congr _ _ _ _ f g fun a ha => h a (ht.earlier m hm a ha)) hn
+      have hd : ds n = advance t i dom ds n :=
+        build_eq ({} : Fact) (advance t i dom) _ (fun m hm f g h =>
+          advance_congr _ _ _ _ f g fun a ha => h a (ht.earlier m hm a ha)) hn
       have stepEq (e' : Env ℝ) (k : ℝ) (s : Nat → Shift) :=
         build_eq (fun _ => 0) (fun get n => step t ctx e' k (s n) get n) t.term.nodes.size
           (fun m hm f g h => step_congr _ _ _ _ _ _ f g fun a ha => h a (ht.earlier m hm a ha)) hn
@@ -533,11 +550,11 @@ private lemma unshifted (t : Diagram) (ctx : Context) (e : Env ℝ) (c : ℝ) :
     Neither new reduction (grouped or product) occurs in that vocabulary. -/
 theorem eval_agrees {t : Diagram} (ht : t.evaluable)
     (htags : ∀ n < t.term.nodes.size, t.tag n ≠ .group ∧ t.tag n ≠ .prod)
-    (ctx : Context) (e : Env ℝ) : eval t ctx e = t.eval e := by
+    (ctx : Context) (e : Env ℝ) (grid : ctx.ext = fun _ => e.ext) : eval t ctx e = t.eval e := by
   have hs (n : Nat) (hn : n < t.term.nodes.size) (get : Nat → Tensor ℝ) :
       step t ctx e 1 (0,0) get n = t.step e get n := by
     have ok := (t.evaluable_node ht hn).1
-    unfold step
+    simp only [step, grid]
     split <;> try rfl
     · rename_i ls name args he
       simp only [Valued.step, he]
