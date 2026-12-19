@@ -417,7 +417,8 @@ def gradient_cut(graph: Graph) -> frozenset[str]:
     """The `gradient_free` parameters whose every gradient path is cut by the graph's structure (a stop-gradient, a
     detached use), through no invariance: their gradient is zero in any arithmetic."""
     # (cut is a subset of gradient_free, so no `zero` argument is needed)
-    reached, _ = _live_gradients(graph, dict.fromkeys(graph.tensors), dict.fromkeys(graph.params, False))
+    reached, _ = _live_gradients(graph, dict.fromkeys(graph.tensors), dict.fromkeys(graph.params, False),
+                                 structural_only=True)
     return loss_read(graph) - reached
 
 
@@ -638,16 +639,17 @@ def _alone_streams(graph: Graph) -> list[tuple[frozenset[str], frozenset[str]]]:
 
 
 def _live_gradients(graph: Graph, values: dict, pzero: dict[str, bool], null: frozenset[str] = frozenset(),
-                    ignored: frozenset[str] = frozenset()) -> tuple[set[str], dict[str, bool]]:
+                    ignored: frozenset[str] = frozenset(), *, structural_only=False) -> tuple[set[str], dict[str, bool]]:
     """Parameters whose loss gradient is not identically zero (a shared parameter: any use but a ``null`` one, a use
     the loss is invariant to in its parameter, `Invariances.null_uses`), and the zero flags of every tensor's loss
     gradient (an ``ignored`` tensor's, one the loss is invariant to, is zero), at the tensors' known ``values``
     (`_values`; None: not known one), read by `Primitive.backward_zero` (as zero flags) and `Primitive.flat_at`."""
     from .defn.blocks import guarded, permanent
-    paired = guarded(graph)
-    # The all-parameters-live reading still has permanent zeros, e.g. a zero peer block.
+    paired = {} if structural_only else guarded(graph)
+    # A conditional zero product is not an unconditional graph cut.
     z = _zero_flags(values)
-    z.update(dict.fromkeys(permanent(graph), True))
+    if not structural_only:
+        z.update(dict.fromkeys(permanent(graph), True))
     gzero = {t: True for t in graph.tensors}
     for t in graph.loss_inputs:             # d(cross-entropy)/d(logits) = p - onehot, never zero
         gzero[t.name] = False
@@ -1209,6 +1211,10 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
             def retained(premises):
                 return premises if unchanged else tuple(s for s in premises if s not in (blocks.MOMENTS, blocks.DOMAIN))
 
+            e.source = derivation.source
+            e.unstepped = derivation.unstepped.copy()
+            e.unreached = derivation.unreached
+            e.gradient_sized = derivation.gradient_sized
             e.stated = tuple(dict.fromkeys(retained(derivation.stated) + e.stated))
             e.param_stated = {p: retained(ps) for p, ps in derivation.param_stated.items()}
             e.op_stated = {t: retained(ps) for t, ps in derivation.op_stated.items()}

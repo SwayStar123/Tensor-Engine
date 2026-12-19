@@ -217,14 +217,18 @@ def _transport(op, definition):
         return False
 
 
-def _connected(graph, seeds):
-    """Value, cotangent and shared parameter dependencies, in both directions."""
+def _dependencies(graph):
+    """Op endpoints and shared parameters, by their graph identities."""
+    return [(op.output, source) for op in graph.ops
+            for source in (op.inputs if op.param is None else (*op.inputs, op.param.name))]
+
+
+def _connected(pairs, seeds):
+    """Propose a closed set; only the checked proposal can enable a mask."""
     edges = defaultdict(list)
-    for op in graph.ops:
-        sources = op.inputs if op.param is None else (*op.inputs, op.param.name)
-        for source in sources:
-            edges[op.output].append(source)
-            edges[source].append(op.output)
+    for left, right in pairs:
+        edges[left].append(right)
+        edges[right].append(left)
     todo, seen = list(seeds), set()
     while todo:
         node = todo.pop()
@@ -234,11 +238,14 @@ def _connected(graph, seeds):
     return seen
 
 
-def _undefined(graph, candidates):
+def _guarded_region(graph, readers):
     """A downstream nonfinite cotangent also invalidates a zero-product cut.
     Restrict exact facts to components whose whole execution is guarded."""
     from ..primitives import of
-    needed = _connected(graph, (op.output for op, _, _ in candidates))
+    if not readers:
+        return set()
+    edges = _dependencies(graph)
+    needed = _connected(edges, (op.output for op in readers))
     missing = set()
     for op in graph.ops:
         if op.output not in needed:
@@ -255,7 +262,12 @@ def _undefined(graph, candidates):
                 missing.add(op.output)
         except (NotImplementedError, TypeError, ValueError, ArithmeticError, core.CoreError):
             missing.add(op.output)
-    return _connected(graph, missing) if missing else set()
+    marked = needed - _connected(edges, missing) if missing else needed
+    ids = {x: i for i, x in enumerate((*graph.tensors.values(), *graph.params))}
+    wire = sequence(f"{ids[x]} {ids[y]}" for x, y in edges)
+    claims = sequence(int(x in marked) for x in ids)
+    guards = sequence(int(x in needed and x not in missing) for x in ids)
+    return marked if core.ask(f"blocks.component {claims} {guards} {wire}") == "true" else set()
 
 
 @dependent
@@ -290,8 +302,7 @@ def _plans(graph, native, length):
             else:
                 unresolved.add(op.output)
     exclusive = _exclusive(graph, transports) if candidates and native else {}
-    undefined = _undefined(graph, candidates) if candidates and native else set()
-    found, pending, forward, guarded = {}, set(), {}, {}
+    found, pending, forward = {}, set(), {}
     bindings = {}, {}
     for reader, d, parts in candidates:
         effects = None
@@ -305,12 +316,9 @@ def _plans(graph, native, length):
                 axis = labels[_axis(op, out, leaf)]
                 effects = core.ask(f"blocks.effects {axis} {wire}").split()
                 pair = tuple(join for join, _ in parts)
-                if reader.output not in undefined:
-                    forward[reader] = (pair, effects)
+                forward[reader] = (pair, effects)
             if matched and effects == ["true", "true"] and exclusive.get(op.output) == (reader, i):
                 found[op] = parts[1 - i][0]
-                if reader in forward:
-                    guarded[op] = found[op]
             else:
                 pending.add(op)
     # A comparison costs k slots. Charge 2 to its input edges and k/n + k/m
@@ -325,7 +333,11 @@ def _plans(graph, native, length):
         if k * n * m > 2 * n * m + k * (n + m):
             # Neither total adjoint can have an exclusive path. Keep the unresolved statement.
             del forward[reader]
-    return found, pending, forward, guarded
+    seen = _guarded_region(graph, forward)
+    region = (frozenset(t.name for t in graph.tensors.values() if t in seen),
+              frozenset(p for p in graph.params if p in seen))
+    return (found, pending, {op: v for op, v in forward.items() if op.output in seen},
+            {op: peer for op, peer in found.items() if op.output in seen}, region)
 
 
 @dependent
@@ -348,7 +360,7 @@ def boundary(graph):
 
 
 def has_candidates(graph):
-    found, pending, _, _ = _current(graph)
+    found, pending, _, _, _ = _current(graph)
     return bool(found or pending)
 
 
@@ -411,19 +423,8 @@ def guarded(graph):
     return _current(graph)[3]
 
 
-@dependent
-def _region(graph, native, length):
-    """Only apply block masks in components that use them. Shared parameter uses connect components."""
-    readers = _plans(graph, native, length)[2]
-    if not readers:
-        return frozenset(), frozenset()
-    seen = _connected(graph, (op.output for op in readers))
-    return (frozenset(t.name for t in graph.tensors.values() if t in seen),
-            frozenset(p for p in graph.params if p in seen))
-
-
 def region(graph):
-    return _region(graph, core.available(), len(graph.ops))
+    return _current(graph)[4]
 
 
 @dependent
@@ -461,7 +462,7 @@ def _cuts(graph, inactive):
 def stated(graph, op, premises):
     if REPRESENTATIVE_SELECTION not in premises:
         return premises
-    found, pending, _, exact = _current(graph)
+    found, pending, _, exact, _ = _current(graph)
     if op in pending:
         return (*premises, UNRESOLVED)
     if op not in found:
@@ -480,12 +481,12 @@ def keep(powers):
     return result == "true"
 
 
-def check_binding(d):
-    """A dropped or frozen parameter cannot be restored by rereading the solved scales."""
+def check_binding(d, *, export=False):
+    """Neither an exported coefficient nor a freeze survives loss of its supporting evidence."""
     from ..errors import DerivationError
-    if d.unstepped and d.block_boundary != boundary(d.graph):
+    if (export or d.unstepped) and d.block_boundary != boundary(d.graph):
         unavailable = "" if core.available() else f"{core.UNAVAILABLE.name}: "
-        raise DerivationError(f"{unavailable}concat evidence changed after freezing parameters; derive again")
+        raise DerivationError(f"{unavailable}concat evidence changed since solving; derive again")
 
 
 def _comparison(x, whole):

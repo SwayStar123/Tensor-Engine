@@ -16,12 +16,56 @@ theorem realEntries_sound {gain} {p : Scalar.Program} (ok : realEntries gain p) 
   simp only [realEntries, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.mem_range] at ok
   constructor
   · intro x
-    have h : |(gain : ℝ)| ≤ 1 := abs_le.mpr ⟨by exact_mod_cast ok.1.1, by exact_mod_cast ok.1.2⟩
+    have h : |(gain : ℝ)| ≤ 1 := abs_le.mpr ⟨by exact_mod_cast ok.1.1.1, by exact_mod_cast ok.1.1.2⟩
     rw [abs_mul]
     exact mul_le_of_le_one_left (abs_nonneg _) h
   intro i hi h
   have bad := Scalar.facts_sound run i none h
   simp [Scalar.Contains, ok.2 i hi] at bad
+
+/-- Edges run both ways: a cotangent can depend on the result of a
+    consumer and two tensor uses can depend on the same parameter. -/
+inductive Connected (edges : List (Nat × Nat)) : Nat → Nat → Prop
+  | refl (i) : Connected edges i i
+  | edge {i j} : (i,j) ∈ edges → Connected edges i j
+  | symm {i j} : Connected edges i j → Connected edges j i
+  | trans {i j k} : Connected edges i j → Connected edges j k → Connected edges i k
+
+theorem covers_sound {marked good edges} (ok : covers marked good edges)
+    {i j : Nat} (start : marked[i]?.getD false) (path : Connected edges i j) :
+    marked[j]?.getD false ∧ good[j]?.getD false := by
+  simp only [covers, Bool.and_eq_true, List.all_eq_true, List.mem_range, beq_iff_eq] at ok
+  have same {a b : Nat} (p : Connected edges a b) :
+      marked[a]?.getD false = marked[b]?.getD false := by
+    induction p with
+    | refl => rfl
+    | edge h => exact ok.2 _ h
+    | symm _ ih => exact ih.symm
+    | trans _ _ left right => exact left.trans right
+  have hj : marked[j]?.getD false := (same path).symm.trans start
+  have hlt : j < marked.size := by
+    by_contra h
+    rw [Array.getElem?_eq_none (Nat.le_of_not_gt h)] at hj
+    contradiction
+  exact ⟨hj, by simpa [hj] using ok.1 _ hlt⟩
+
+theorem divisor_sound {p : Scalar.Program} {gain} (ok : realEntries gain p)
+    {i j : Nat} (read : (⟨.co "div", [i,j]⟩ : Scalar.Node) ∈ p.nodes) :
+    ∃ (q : ℚ) (args : List Nat), p.nodes.toArray[j]? = some ⟨.const q, args⟩ ∧
+      ∀ x : ℝ, |x / (q : ℝ)| ≤ |x| := by
+  simp only [realEntries, Bool.and_eq_true, List.all_eq_true] at ok
+  have safe := ok.1.2 _ read
+  simp only [divisor] at safe
+  split at safe
+  · rename_i q args h
+    have mag : (1 : ℝ) ≤ |(q : ℝ)| := by
+      rcases of_decide_eq_true safe with hn | hp
+      · exact le_trans (by exact_mod_cast neg_le_neg hn : (1 : ℝ) ≤ -(q : ℝ)) (neg_le_abs _)
+      · exact le_trans (by exact_mod_cast hp : (1 : ℝ) ≤ (q : ℝ)) (le_abs_self _)
+    refine ⟨q,args,h,fun x => ?_⟩
+    rw [abs_div]
+    exact div_le_self (abs_nonneg _) mag
+  contradiction
 
 /-- Along a ray, a vanishing input has log-scale -t times its own
     positive rate. The LP and evaluated rows use the same sign convention. -/

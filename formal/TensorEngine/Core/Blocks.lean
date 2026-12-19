@@ -90,11 +90,37 @@ open Protocol
 def frame : Parser (List (Nat × Nat)) := do
   repeatP (Prod.mk <$> nat <*> nat) (← nat)
 
+/-- A real-valued scalar with noncontracting denominator magnitude
+    cannot introduce amplification by division. Unknown divisors require
+    a separate numerical domain argument, even when they are nonzero. -/
+def divisor (ns : Array Node) (n : Node) : Bool :=
+  match n.op, n.args with
+  | .co "div", [_,j] =>
+    match ns[j]? with
+    | some ⟨.const q, _⟩ => decide (q ≤ -1 ∨ 1 ≤ q)
+    | _ => false
+  | .co "rsqrt", _ => false
+  | _, _ => true
+
+/-- Verify a proposed union of connected components, including all
+    data edges and shared parameter uses. Extra unproved dependencies
+    can only shrink this union. -/
+def covers (marked good : Array Bool) (edges : List (Nat × Nat)) :=
+  (List.range marked.size).all (fun i => !(marked[i]?.getD false) || good[i]?.getD false) &&
+  edges.all (fun e => marked[e.1]?.getD false == marked[e.2]?.getD false)
+
+def component : Parser String := do
+  let marked ← repeatP flag (← nat)
+  let good ← repeatP flag (← nat)
+  let edges ← frame
+  if !(← get).isEmpty then throw "trailing input"
+  return toString (covers marked.toArray good.toArray edges)
+
 /-- A nonzero divisor alone does not exclude masked (-infinity) entries.
     Require all upstream programs to be real before using exact support. -/
 def realEntries (gain : Rat) (p : Program) : Bool :=
   let st := facts ⟨.exact,[],none,none,none⟩ p.nodes
-  decide (-1 ≤ gain ∧ gain ≤ 1) &&
+  decide (-1 ≤ gain ∧ gain ≤ 1) && p.nodes.all (divisor p.nodes.toArray) &&
     (List.range p.nodes.length).all fun i => (atNode st i).range.finite
 
 def domain : Parser String := do

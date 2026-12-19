@@ -5344,6 +5344,9 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
     with _certifying(), scoped(init):     # every step reading the zero set: its own (`provenance.zero_set`)
         derivation = _derive(graph, assumptions, init_independent_of, init, limits=limits)
         derivation.source, derivation.unreached, derivation.unstepped = full, unreached, unstepped
+        for name, why in invariant.items():
+            if ZERO_PRODUCTS in why:
+                derivation.param_stated[name] = tuple(dict.fromkeys(derivation.param_stated.get(name, ()) + why))
         for name in (n for n, why in invariant.items() if not why):     # cut by the structure alone: nothing stated
             decide(derivation, GRADIENT_CUT_PARAMETER, Decision.DERIVED,
                    f"{name}: every gradient path is cut by the graph's structure (`onset.gradient_cut`)")
@@ -6097,8 +6100,10 @@ def unstepped_graph(graph: Graph, init: dict | None
             _bypass(g, op)
         del g.params[name]
     cut, through = gradient_cut(graph), invariances(graph, dominated=eps_dominated(graph, zero)).reliance
+    affected = adjoint_blocks.region(graph)[1]
     return _refreshed(g, init), unreached, {
-        name: () if name in cut else (LOSS_INVARIANT_PARAMETER, *reliance[name])
+        name: () if name in cut else (ZERO_PRODUCTS, *through.get(name, ())) if name in affected and name not in reliance
+        else (LOSS_INVARIANT_PARAMETER, *reliance[name])
         if name in reliance else (GRADIENT_CUT_PARAMETER, *through.get(name, ())) for name in ignored}
 
 
