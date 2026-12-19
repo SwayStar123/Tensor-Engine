@@ -269,7 +269,7 @@ def _scalar_partial(t, i):
     if t.fn in ("sqrt", "rsqrt"):
         q = .5 if t.fn == "sqrt" else -.5
         return co("mul", _literal(q), co("pow", t.args[0], _literal(q - 1)))
-    return _partial(t, i)
+    return partial(t, i)
 
 
 def scalar(out: Co):
