@@ -478,7 +478,9 @@ COMPANIONS = {
         "out": _Derived(lambda a: (a["graph"].dims["kept"],)), "axes": (3,)},
     ("norm", "clamp", True): {"kind": "l2"},
     ("pool", "overlap", True): {"out": _Derived(lambda a: a["values"].dims)},
-    ("concat", "along", "positions"): {"dims": _Derived(lambda a: a["xs"][0].dims)},
+    # parts placed alike (a positions concat binds every part with one placement)
+    ("concat", "along", "positions"): {"dims": _Derived(lambda a: a["xs"][0].dims), "xs": _Derived(
+        lambda a: [a["xs"][0], *(a["graph"].act(a["xs"][0], "sigmoid", f"part{i}") for i in range(1, len(a["xs"])))])},
     ("keymask", "mode", "window"): {"selector": None, "block": None, "count": 4},
     ("keymask", "mode", "blocks"): {"selector": None, "count": None, "block": _Derived(lambda a: a["graph"].dim("variant_block"))},
     ("keymask", "mode", "topk"): {"selector": _Derived(lambda a: a["scores"]), "block": None, "count": 4},
