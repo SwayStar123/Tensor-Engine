@@ -525,7 +525,7 @@
   "tensor_engine/defn/scan.py": "f9925980d319f458d4401b3714347bab524b9c084d743a7ed9b6a976dc8da300",
   "tensor_engine/defn/selection.py": "77520399a75c5cd8db840eaac48833e77fdfcb69bea4666fc10e3c4faae30ce2",
   "tensor_engine/defn/slots.py": "5d595dda716009b881fc8df86e0973eacc3636710e4445b5c0912d0580db74fc",
-  "tensor_engine/defn/structure.py": "33dc67bbc890cc46bb96dde517111a383d6020aff5b2c3d21102ef048d6ec891",
+  "tensor_engine/defn/structure.py": "4186d25092a327a8f85df75cdbb0b3ff31cf9f7531e4fc0d7bc032811f53006b",
   "tensor_engine/defn/surface.py": "18a4df34a0fae130f05bc41fa091824b7bb4c5477a15c5a2d331594be7a53e3f",
   "tensor_engine/defn/term.py": "a59135216d373a4110aedce6759d433b39a7e60c4066daf16ff53105b66c46e9",
   "tensor_engine/desiderata.py": "b500a08722afce64695a026ec8e81cb032ce0a07d47d08ecb57b538f10a94e36",
