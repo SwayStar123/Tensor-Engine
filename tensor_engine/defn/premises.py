@@ -9,7 +9,7 @@ from ..assumptions import (BOUNDED_CENTRED_SHARE, CONTRACTED_CONCAT_AXIS, FIXED_
 from ..capture import Law
 from . import blocks, contractions, fold, normalise, rules, scan, selection, structure, term
 from .contract_premises import product
-from .memo import fact
+from .memo import dependent, fact
 
 
 @fact
@@ -53,6 +53,15 @@ def issues(definition, op, assumptions):
     return ()
 
 
+@dependent
+def _consumers(graph, length):
+    by_tensor = {}
+    for reader in graph.ops:
+        for tensor in dict.fromkeys(reader.inputs):
+            by_tensor.setdefault(tensor, []).append(reader)
+    return by_tensor
+
+
 def upstream_stated(out, primitive, op, d, optimizer):
     if selected := selection.parts(out):
         return selection.upstream(op, d, optimizer, selected)
@@ -65,7 +74,7 @@ def upstream_stated(out, primitive, op, d, optimizer):
     if isinstance(out, term.Move) and isinstance(out.ix, term.Cat) and INPUT_PROPORTIONAL_UPDATE in primitive.stated(op):
         if op in blocks.peers(d.graph):
             return ()
-        readers = [r for r in d.graph.ops if op.output in r.inputs]
+        readers = _consumers(d.graph, len(d.graph.ops)).get(op.output, ())
         return () if contractions.contracts_joined_axis(op, readers) else (CONTRACTED_CONCAT_AXIS,)
     # The copy adjoint can use scale invariance only for a collapse (no target features).
     if (p := product(out)) and p.feature_mix and p.stream is None and not any(

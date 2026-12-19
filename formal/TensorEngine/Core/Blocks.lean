@@ -92,15 +92,29 @@ def frame : Parser (List (Nat × Nat)) := do
 
 /-- A nonzero divisor alone does not exclude masked (-infinity) entries.
     Require all upstream programs to be real before using exact support. -/
-def realEntries (p : Program) : Bool :=
+def realEntries (gain : Rat) (p : Program) : Bool :=
   let st := facts ⟨.exact,[],none,none,none⟩ p.nodes
-  (List.range p.nodes.length).all fun i => (atNode st i).range.finite
+  decide (-1 ≤ gain ∧ gain ≤ 1) &&
+    (List.range p.nodes.length).all fun i => (atNode st i).range.finite
 
 def domain : Parser String := do
-  let _ ← rat  -- the fixed factor must itself have a real representation
+  let gain ← rat
   let p ← ScalarApi.program
   if !(← get).isEmpty then throw "trailing input"
-  return toString (realEntries p)
+  return toString (realEntries gain p)
+
+/-- For one alternative (a minimum), the signed powers of its zero
+    inputs in each monomial. Negative powers are not licensed by a zero
+    fact, even alongside positive powers of other zeros. -/
+def project (powers : List (List Rat)) : Option Bool :=
+  if powers.all (fun ps => ps.all fun q => decide (0 ≤ q)) then
+    some (powers.all fun ps => ps.all fun q => q == 0)
+  else none
+
+def limit : Parser String := do
+  let powers ← repeatP (do repeatP rat (← nat)) (← nat)
+  if !(← get).isEmpty then throw "trailing input"
+  return (project powers).elim "?" toString
 
 def placement : Parser (Nat × List (Nat × Nat)) := do
   return (← nat, ← frame)

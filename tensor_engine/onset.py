@@ -1184,6 +1184,7 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
     zero = zero_init_params(derivation)
     a = replace(derivation.assumptions, gradient_scale=gradient_scale)
     from .defn import blocks
+    blocks.check_binding(derivation)
     # Neither whole operand has to vanish for a labelled contraction to vanish.
     tensors, parameters = blocks.region(derivation.graph)
     masks = onset(derivation.graph, zero, strict=False) if tensors else None
@@ -1222,7 +1223,9 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
                     _post_solve_premises(e)
                 else:
                     e.stated += (core.UNAVAILABLE,)
-                _state_upstream_premises(e, None, uses=blocks.unresolved(e.graph))
+                optimizer = derivation.eps_sized
+                uses = blocks.joins(e.graph) if optimizer is None else None
+                _state_upstream_premises(e, optimizer, uses=uses)
             _export_premises(e, derivation.gradient_sized, zero=provenance.zero_set(derivation))
 
     def read(t, v):
@@ -1250,6 +1253,7 @@ def _zeroed(derivation, now: dict, zero: Collection[str]) -> tuple[dict, set[str
 
 def reading_key(derivation):
     from .defn import blocks
+    blocks.check_binding(derivation)
     return core.available(), blocks.boundary(derivation.graph)
 
 

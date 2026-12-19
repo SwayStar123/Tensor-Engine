@@ -2080,8 +2080,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             # A positive power of an identically zero operand contributes no term
             # to a live maximum. Keep the concrete bound for a zero output itself.
             if permanent and out.name not in permanent:
-                remaining = [t for t in raw_forward_terms if not isinstance(t, Affine) or not any(
-                    v.kind == "F" and v.owner in permanent and c > 0 for v, c in t.coeffs)]
+                remaining = [t for t in raw_forward_terms if not isinstance(t, Affine) or adjoint_blocks.keep(
+                    [[c for v, c in t.coeffs if v.kind == "F" and v.owner in permanent]])]
                 raw_forward_terms = remaining or raw_forward_terms
             forward_terms = [ctx.sound(t) for t in raw_forward_terms]
             ctx.operands = None
@@ -10443,8 +10443,8 @@ def _evaluated_forward(graph: Graph, op: Op, fwd: dict[Tensor, Mono], scales: di
     terms = read(xs, ctx)
     if ctx.inactive and op.output.name not in ctx.inactive:
         # Keep the steady stand-in for the zero tensor's own requirements but not in a live
-        # consumer's maximum. Use the same vanishing-axis calculus as a zero-initialized weight.
-        from .onset import _vanishing as project
+        # consumer's maximum. The same verified limit as the LP, with negative
+        # powers of the vanishing axes corresponding to positive operand powers.
         operands = rules.operands(op)
         zeros = {t: f":inactive:{t.name}" for t in operands if t.name in ctx.inactive}
         if zeros:
@@ -10452,9 +10452,13 @@ def _evaluated_forward(graph: Graph, op: Op, fwd: dict[Tensor, Mono], scales: di
                       for t, x in zip(operands, xs, strict=True)]
             scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
             with scratch.rule(op, "forward"):
-                value, _ = project(mono_max(read(tagged, scratch)), set(zeros.values()))
-            if value is not None:
-                return [value]
+                value = mono_max(read(tagged, scratch))
+            axes = set(zeros.values())
+            groups = value.groups if is_envelope(value) else ((value,),)
+            kept = [group for group in groups if adjoint_blocks.keep(
+                [[-q for name, q in m.powers if name in axes] for m in group])]
+            if kept:
+                return [normal(kept)]
     return terms
 
 

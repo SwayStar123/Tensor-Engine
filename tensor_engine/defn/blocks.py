@@ -11,7 +11,7 @@ from ..exponents import Mono, mono_max, representation
 from ..graph import Dim
 from . import diff, layout, normalise, reads, scalar, term
 from .evidence import sequence
-from .memo import TupleIndex, dependent, fact, scope, term_for
+from .memo import IdentityKey, TupleIndex, dependent, fact, scope, term_for
 from .run import spread_axes
 
 
@@ -21,12 +21,14 @@ MOMENTS = Stated(
     "peer block: after dividing out that block's RMS, the gain has the whole sum's order. This does not follow "
     "from matching cuts: a block with a different positional covariance can cancel or sum coherently. The "
     "reader's whole forward and change moment bounds need not be attained by heterogeneous blocks. "
-    "Scalar transports use the same fixed nonzero gain at both endpoints and on the adjoint.")
+    "Scalar transports use the same fixed nonzero gain at both endpoints and on the adjoint. As with exact "
+    "zero products, support results require all intermediate values and cotangents to be finite and divisors "
+    "nonzero in the executed dtype; they do not prove numerical range for arbitrary data or parameters.")
 
 
 DOMAIN = Stated(
     "contraction block domain undetermined",
-    "An upstream divisor, reduction domain or finite range is not certified. The block exponents describe only defined, "
+    "A divisor, reduction domain or finite range on a connected path is not certified. The exponents require defined, "
     "finite executions; no exact disjoint-support, gradient-cut or stillness inference is made here.")
 
 
@@ -215,13 +217,28 @@ def _transport(op, definition):
         return False
 
 
+def _connected(graph, seeds):
+    """Value, cotangent and shared parameter dependencies, in both directions."""
+    edges = defaultdict(list)
+    for op in graph.ops:
+        sources = op.inputs if op.param is None else (*op.inputs, op.param.name)
+        for source in sources:
+            edges[op.output].append(source)
+            edges[source].append(op.output)
+    todo, seen = list(seeds), set()
+    while todo:
+        node = todo.pop()
+        if node not in seen:
+            seen.add(node)
+            todo.extend(edges[node])
+    return seen
+
+
 def _undefined(graph, candidates):
-    """The real-valued support proofs require every upstream divisor guard."""
+    """A downstream nonfinite cotangent also invalidates a zero-product cut.
+    Restrict exact facts to components whose whole execution is guarded."""
     from ..primitives import of
-    needed = {op.output for op, _, _ in candidates}
-    for op in reversed(graph.ops):
-        if op.output in needed:
-            needed.update(op.inputs)
+    needed = _connected(graph, (op.output for op, _, _ in candidates))
     missing = set()
     for op in graph.ops:
         if op.output not in needed:
@@ -231,14 +248,14 @@ def _undefined(graph, candidates):
             if d is None or any(t in missing for t in op.inputs):
                 missing.add(op.output)
                 continue
-            _, wire, _ = scalar.program(op, d)
+            _, wire, _ = scalar.program(op, d, precision="float16")
             factor = scalar._number(op.attrs.get("base_factor", 1))
             if (core.ask(f"blocks.real {factor} {wire}") != "true"
                     or not of(op).divisor_nonzero(op, [False] * len(op.inputs))):
                 missing.add(op.output)
         except (NotImplementedError, TypeError, ValueError, ArithmeticError, core.CoreError):
             missing.add(op.output)
-    return missing
+    return _connected(graph, missing) if missing else set()
 
 
 @dependent
@@ -318,14 +335,16 @@ def _binding(graph, native, length):
     _plans(graph, native, length)  # observe the records before memoising in this structural scope
     index = TupleIndex()
     placements = tuple((t, index.key(t.layout), index.key(t.placement), t.encoding) for t in graph.tensors.values())
-    definitions = tuple(getattr(f, "__func__", f) for op in graph.ops for f in (of(op).defn,))
+    definitions = tuple(IdentityKey(getattr(f, "__func__", f)) for op in graph.ops for f in (of(op).defn,))
     return native, graph._content_key(), placements, tuple(index.ids), definitions, repr(graph.counts)
 
 
 def boundary(graph):
     if not has_candidates(graph):
         return None
-    return _binding(graph, core.available(), len(graph.ops)), tuple(graph.objectives.items())
+    objectives = tuple((t, IdentityKey(o.law) if callable(o.law) else o.law, o.features, o.positions, o.batch)
+                       for t, o in graph.objectives.items())
+    return _binding(graph, core.available(), len(graph.ops)), objectives
 
 
 def has_candidates(graph):
@@ -333,8 +352,9 @@ def has_candidates(graph):
     return bool(found or pending)
 
 
-def unresolved(graph):
-    return _current(graph)[1]
+def joins(graph):
+    """Recheck every surviving join on a rebind, even one whose partner disappeared."""
+    return {op for op in graph.ops if _join(op) is not None}
 
 
 def _current(graph):
@@ -397,18 +417,7 @@ def _region(graph, native, length):
     readers = _plans(graph, native, length)[2]
     if not readers:
         return frozenset(), frozenset()
-    edges = defaultdict(list)
-    for op in graph.ops:
-        sources = op.inputs if op.param is None else (*op.inputs, op.param.name)
-        for source in sources:
-            edges[op.output].append(source)
-            edges[source].append(op.output)
-    todo, seen = [op.output for op in readers], set()
-    while todo:
-        node = todo.pop()
-        if node not in seen:
-            seen.add(node)
-            todo.extend(edges[node])
+    seen = _connected(graph, (op.output for op in readers))
     return (frozenset(t.name for t in graph.tensors.values() if t in seen),
             frozenset(p for p in graph.params if p in seen))
 
@@ -461,6 +470,24 @@ def stated(graph, op, premises):
     return retained + ((MOMENTS,) if op in exact else (MOMENTS, DOMAIN))
 
 
+def keep(powers):
+    """One max alternative, described by each monomial's powers of inactive inputs."""
+    from ..onset import NoLimit
+    wire = sequence(sequence(scalar._number(q) for q in row) for row in powers)
+    result = core.ask(f"blocks.project {wire}")
+    if result == "?":
+        raise NoLimit("inactive block in a divisor: no verified finite limit")
+    return result == "true"
+
+
+def check_binding(d):
+    """A dropped or frozen parameter cannot be restored by rereading the solved scales."""
+    from ..errors import DerivationError
+    if d.unstepped and d.block_boundary != boundary(d.graph):
+        unavailable = "" if core.available() else f"{core.UNAVAILABLE.name}: "
+        raise DerivationError(f"{unavailable}concat evidence changed after freezing parameters; derive again")
+
+
 def _comparison(x, whole):
     if x is None or whole is None:
         return "undecided"
@@ -495,11 +522,12 @@ def readings(d):
     except DerivationError:
         forward = None
     dead = permanent(d.graph)
+    exact = guarded(d.graph)
     reasons, unresolved = [], []
     for op, peer in paired.items():
         initial = (_profile(peer, forward.__getitem__, ()) if forward is not None
                    else ["undecided"] * len(peer.inputs))
-        training = _profile(peer, d.trained, dead)
+        training = _profile(peer, d.trained, dead) if op in exact else ["undecided"] * len(peer.inputs)
         parts = [f"{t.name} paired with {other.name} (init {init}, training {trained})"
                  for t, other, init, trained in zip(op.inputs, peer.inputs, initial, training, strict=True)]
         (unresolved if "undecided" in initial + training else reasons).append(

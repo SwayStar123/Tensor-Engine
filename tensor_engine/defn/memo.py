@@ -148,3 +148,17 @@ class TupleIndex:
                 self.values.append(tuple(self.values[k] for k in key) if isinstance(value, tuple) else value)
             self.nodes[id(value)] = value, slot
         return self.nodes[id(root)][1]
+
+
+class IdentityKey:
+    """Hold a callable by identity, independent of user-defined equality and hashing."""
+    __slots__ = ("value",)
+
+    def __init__(self, value):
+        self.value = value
+
+    def __hash__(self):
+        return id(self.value)
+
+    def __eq__(self, other):
+        return isinstance(other, IdentityKey) and self.value is other.value

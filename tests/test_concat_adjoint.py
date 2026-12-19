@@ -940,7 +940,8 @@ def test_an_unbound_run_is_rejected_only_once_per_partition():
         g.loss(g.mix(a, b, j, f"out{i}"), MSE)
     with patch.object(blocks, "_wire", wraps=blocks._wire) as read, rule_memo.scope():
         assert not blocks.readers(g)
-        assert blocks.unresolved(g) == {a.producer, b.producer}
+        assert all(blocks.UNRESOLVED in blocks.stated(g, op, primitives.of(op).stated(op))
+                   for op in (a.producer, b.producer))
         assert [c.args[0] for c in read.call_args_list] == [a.producer]
 
 
@@ -1163,7 +1164,7 @@ def test_a_rewire_can_create_the_first_pair_after_a_reading_was_cached():
             assert fn(d, te.ADAM).grad[0]["W1"] == te.Mono.of(width=-1)
 
 
-@pytest.mark.parametrize("mask", ["infinite gain", "masked key"])
+@pytest.mark.parametrize("mask", ["infinite gain", "float32 overflow", "gain chain", "masked key"])
 def test_disjointness_requires_unmasked_finite_operands(mask):
     from tensor_engine.defn import blocks
     from tensor_engine.torch_model import GraphModel, Shape
@@ -1171,8 +1172,13 @@ def test_disjointness_requires_unmasked_finite_operands(mask):
     p, j, d = [g.dim(n, base_size=k) for n, k in zip("pjd", (2, 4, 2))]
     x = g.input("x", p, encoding="dense")
     v = g.input("v", (p, d), encoding="dense")
-    bad = (g.scale(v, te.Mono(), "bad", base_factor=float("inf")) if mask == "infinite gain"
-           else g.keymask(v, "bad", mode="window", count=1))
+    if mask == "masked key":
+        bad = g.keymask(v, "bad", mode="window", count=1)
+    else:
+        bad = v
+        gains = {"infinite gain": [float("inf")], "float32 overflow": [1e39], "gain chain": [1e20, 1e20]}
+        for i, gain in enumerate(gains[mask]):
+            bad = g.scale(bad, te.Mono(), f"bad{i}", base_factor=gain)
     a = g.concat([g.zero(x), x], (j,), "A")
     b = g.concat([bad, g.zero(bad)], (j, d), "B")
     g.loss(g.mix(a, b, j, "read"), MSE)
@@ -1225,3 +1231,95 @@ def test_a_permanent_zero_is_neither_a_noise_source_nor_a_unit_witness():
     g.require_unit(y)
     with pytest.raises(DerivationError, match="an exact zero at init cannot have unit scale"):
         te.derive_for(g, te.ADAM)
+
+
+@pytest.mark.parametrize("divisor", [0., 1.])
+def test_gradient_cut_needs_the_entire_cotangent_path(divisor):
+    from tensor_engine.onset import gradient_cut
+    g, y = _two_blocks()
+    u = g.linear(g.tensors["x"], y.dims, "U")
+    v = g.scale(u, te.Mono(), "v")
+    v.producer.attrs.update(table_value=divisor, table_divide=True)
+    product = g.mul(v, y, "product")
+    for tensor in (g.tensors["W"], g.tensors["Z"], product):
+        g.loss(tensor, MSE)
+    ctx = SimpleNamespace(dtype=torch.float32, size=lambda d: d.extent, factor=lambda _: 1.)
+    data = torch.ones(1, 1, 3, requires_grad=True)
+    value = primitives.of(v.producer).defn(v.producer).executes_as([data], None, ctx)
+    result = primitives.of(product.producer).defn(product.producer).executes_as(
+        [value, torch.zeros_like(data)], None, ctx)
+    grad, = torch.autograd.grad(result.sum(), data)
+    assert (grad == 0).all() if divisor else grad.isnan().all()
+    assert ("U" in gradient_cut(g)) == bool(divisor)
+    rule = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["U"]
+    assert (rule.lr is None) == bool(divisor)
+
+
+def test_losing_the_last_pair_restores_the_consumer_premise():
+    g, _ = _mix()
+    d = te.derive_for(g, te.ADAM, Assumptions(gradient_scale="init"))
+    a, b = d.graph.loss_inputs[0].producer.inputs
+    d.graph.loss_inputs[0].producer.inputs = (a, d.graph.input("plain", b.dims, encoding="dense"))
+    d.graph.loss(b, MSE)
+    e = init_reading(d)
+    assert e.grad["W1"] == te.Mono()
+    assert CONTRACTED_CONCAT_AXIS in te.parameterize(e, te.ADAM)["W1"].assumes
+
+
+@pytest.mark.parametrize("change", ["new loss", "no core"])
+def test_a_frozen_parameter_requires_its_original_cut(monkeypatch, change):
+    g, y = _two_blocks()
+    g.loss(y, MSE)
+    d = te.derive_for(g, te.ADAM)
+    assert te.parameterize(d, te.ADAM)["W"].lr is None
+    if change == "new loss":
+        d.graph.loss(d.graph.tensors["W"], MSE)
+    else:
+        monkeypatch.setattr(core, "_LIB", None)
+    for run in (lambda: init_reading(d), lambda: orders(d, te.ADAM), lambda: te.parameterize(d, te.ADAM)):
+        with pytest.raises(DerivationError, match="concat evidence changed"):
+            run()
+
+
+def test_a_callable_loss_does_not_need_to_be_hashable():
+    from dataclasses import dataclass
+    from tensor_engine.objectives import Objective
+
+    @dataclass
+    class Law:
+        def __call__(self, y, targets):
+            return y - targets
+
+    g, y = _two_blocks(disjoint=False)
+    g.loss(y, Objective(Law(), "mean", "mean", "mean"))
+    d = te.derive_for(g, te.ADAM)
+    assert orders(d, te.ADAM).grad[0]["W"] == d.grad["W"] == te.Mono()
+
+
+def test_qualification_indexes_mismatched_join_consumers_once():
+    from tensor_engine.defn import blocks
+
+    class Tracked(list):
+        visits = 0
+
+        def __iter__(self):
+            for op in list.__iter__(self):
+                self.visits += 1
+                yield op
+
+    g = te.Graph()
+    p, q, j, d = [g.dim(name, base_size=k) for name, k in zip("pqjd", (2, 3, 5, 4))]
+    x = g.input("x", p, encoding="dense")
+    for i in range(8):
+        a = g.concat([g.linear(x, p, f"W{i}"), g.linear(x, q, f"U{i}")], (j,), f"A{i}")
+        b = g.concat([g.linear(x, (q, d), f"Z{i}"), g.linear(x, (p, d), f"T{i}")], (j, d), f"B{i}")
+        g.loss(g.mix(a, b, j, f"out{i}"), MSE)
+    g.ops = Tracked(g.ops)
+    with rule_memo.scope():
+        joins = blocks.joins(g)
+        assert not blocks.peers(g)
+        g.ops.visits = 0
+        e = SimpleNamespace(graph=g, params=g.params, stated=(), param_stated={})
+        solve._state_upstream_premises(e, None, uses=joins)
+        assert g.ops.visits == 2 * len(g.ops)
+        assert all(CONTRACTED_CONCAT_AXIS in e.param_stated[p] for p in g.params)

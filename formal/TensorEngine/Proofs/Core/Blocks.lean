@@ -10,13 +10,69 @@ namespace TensorEngine.Core.Blocks
 
 /-- The mask-free carrier required by the real-valued support and
     motion laws, in addition to the scalar divisor guard. -/
-theorem realEntries_sound {p : Scalar.Program} (ok : realEntries p) {K v}
+theorem realEntries_sound {gain} {p : Scalar.Program} (ok : realEntries gain p) {K v}
     (run : Scalar.Executes K ⟨.exact,[],none,none,none⟩ p.nodes v) :
-    ∀ i, i < p.nodes.length → ¬v i none := by
+    (∀ x : ℝ, |(gain : ℝ) * x| ≤ |x|) ∧ ∀ i, i < p.nodes.length → ¬v i none := by
+  simp only [realEntries, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.mem_range] at ok
+  constructor
+  · intro x
+    have h : |(gain : ℝ)| ≤ 1 := abs_le.mpr ⟨by exact_mod_cast ok.1.1, by exact_mod_cast ok.1.2⟩
+    rw [abs_mul]
+    exact mul_le_of_le_one_left (abs_nonneg _) h
   intro i hi h
   have bad := Scalar.facts_sound run i none h
-  simp only [realEntries, List.all_eq_true, List.mem_range] at ok
-  simp [Scalar.Contains, ok i hi] at bad
+  simp [Scalar.Contains, ok.2 i hi] at bad
+
+/-- Along a ray, a vanishing input has log-scale -t times its own
+    positive rate. The LP and evaluated rows use the same sign convention. -/
+def charge : List ℚ → (Nat → ℝ) → ℝ
+  | [], _ => 0
+  | q :: ps, r => (q : ℝ) * r 0 + charge ps (fun i => r (i+1))
+
+private theorem charge_sign (ps : List ℚ) (r : Nat → ℝ) (pos : ∀ i, 0 < r i)
+    (ok : ∀ q ∈ ps, 0 ≤ q) :
+    0 ≤ charge ps r ∧ (charge ps r = 0 ↔ ∀ q ∈ ps, q = 0) := by
+  induction ps generalizing r with
+  | nil => simp [charge]
+  | cons q ps ih =>
+    simp only [List.forall_mem_cons] at ok ⊢
+    obtain ⟨le,eq⟩ := ih (fun i => r (i+1)) (fun i => pos _) ok.2
+    have nonneg : 0 ≤ (q : ℝ) * r 0 := mul_nonneg (by exact_mod_cast ok.1) (pos 0).le
+    rw [charge]
+    refine ⟨add_nonneg nonneg le, ?_⟩
+    rw [add_eq_zero_iff_of_nonneg nonneg le, eq, mul_eq_zero]
+    simp [(pos 0).ne']
+
+/-- For an arbitrary threshold, the minimum of the terms eventually
+    reaches it exactly when the alternative is kept and its finite
+    terms reach it. A maximum over alternatives is their disjunction.
+    In particular no positive power can license dropping a divisor. -/
+theorem project_sound {ps keep} (ok : project ps = some keep)
+    (r : List ℚ → Nat → ℝ) (pos : ∀ p i, 0 < r p i) (base : List ℚ → ℝ) (level : ℝ) :
+    ∃ T : ℝ, ∀ t ≥ T,
+      (∀ p ∈ ps, level ≤ base p - t * charge p (r p)) ↔
+      keep = true ∧ ∀ p ∈ ps, level ≤ base p := by
+  unfold project at ok
+  split at ok
+  · rename_i valid
+    simp only [List.all_eq_true, decide_eq_true_eq] at valid
+    have signs := fun p hp => charge_sign p (r p) (pos p) (valid p hp)
+    have iff : keep = true ↔ ∀ p ∈ ps, charge p (r p) = 0 := by
+      cases ok
+      simp only [List.all_eq_true, beq_iff_eq]
+      exact forall_congr' fun p => forall_congr' fun hp => (signs p hp).2.symm
+    by_cases h : keep = true
+    · refine ⟨0,fun t _ => ?_⟩
+      simp only [h, true_and]
+      exact forall_congr' fun p => forall_congr' fun hp => by rw [iff.mp h p hp,mul_zero,sub_zero]
+    have missing := mt iff.mpr h
+    obtain ⟨p,hp⟩ := not_forall.mp missing
+    obtain ⟨mem,ne⟩ := not_forall.mp hp
+    have gt := lt_of_le_of_ne (signs p mem).1 (Ne.symm ne)
+    refine ⟨(base p - level) / charge p (r p) + 1, fun t ht => ⟨fun all => ?_,fun keep => (h keep.1).elim⟩⟩
+    have large := (div_lt_iff₀ gt).mp (lt_of_lt_of_le (lt_add_one _) ht)
+    exact (large.not_ge (le_sub_comm.mp (all p mem))).elim
+  contradiction
 
 abbrev Coord := Nat → Nat
 abbrev Tensor := Coord → ℝ

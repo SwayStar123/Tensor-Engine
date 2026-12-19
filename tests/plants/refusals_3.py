@@ -20,7 +20,7 @@ import tensor_engine
 from tensor_engine import core, lipschitz as L, lipschitz_growth as G, onset, primitives, rule_memo, solve, torch_ops
 from tensor_engine.assumptions import Propagation
 from tensor_engine.claims.step_constants import quintic_divided_difference
-from tensor_engine.defn import lipschitz as lipschitz_term
+from tensor_engine.defn import blocks, lipschitz as lipschitz_term
 from tensor_engine.dual import Dual
 from tensor_engine.errors import (DerivationError, EngineBug, FirstStepRefused, FrontendError, LimitRefusal,
                                   ScaleTooComplex, UnsupportedMeasurementError)
@@ -922,6 +922,17 @@ def _traced_clip():
     return clip(False)[1].graph
 
 
+def _frozen_blocks(edit):
+    from tests.test_concat_adjoint import _two_blocks
+    from tensor_engine.objectives import MSE
+    graph, y = _two_blocks()
+    graph.loss(y, MSE)
+    d = _derive(graph)
+    if edit:
+        d.graph.loss(d.graph.tensors["W"], MSE)
+    return blocks.check_binding(d)
+
+
 def _unit_blocks(disjoint):
     from tests.test_concat_adjoint import _two_blocks
     from tensor_engine.objectives import MSE
@@ -1031,6 +1042,10 @@ DERIVE = {
         ("mlp", [("_known", _changing())])], DerivationError),
         *guards(_derive_with, (), [([_FAILED_CHECK],), ([_FAILED_CHECK], True)],
                 (solve.CertificateValidationError, solve._UnverifiedInits))),
+    "tensor_engine.defn.blocks:keep": Plant(
+        lambda: blocks.keep([[1, -1]]), lambda: blocks.keep([[1]]), raises=onset.NoLimit, core=True),
+    "tensor_engine.defn.blocks:check_binding": Plant(
+        lambda: _frozen_blocks(True), lambda: _frozen_blocks(False), raises=DerivationError, core=True),
     "tensor_engine.solve:_build_rows": (
         *guards(_derive, ("mlp",), [
             ("unit_sum",), ("mlp", [("_delta_terms", _minimum_added(solve._delta_terms))]),
