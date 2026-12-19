@@ -321,6 +321,7 @@ FIXED_SUM_ANNIHILATION = Claim(
 
 HYPER_STREAM_DEVIATION = Claim(
     name="hyper_stream_deviation",
+    rests=(BOUNDED_LOGITS,),
     bounds=Bounds.UPPER,
     used_by=("the multi-stream residual's deviation (`Channel.DEVIATION`) and mixing change: the streams' deviation "
              "from their mean over streams is the earlier blocks' contracted, one block's write and the column sums' "
@@ -336,8 +337,10 @@ HYPER_STREAM_DEVIATION = Claim(
     terms=((("eps", F(1)), ("change", F(1)), ("mean", F(1))),),
     lean_identity="""
 ∀ (n d : ℕ) (M : Fin n → Fin n → ℝ) (delta etaLo etaHi R : ℝ) (v : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
-    0 ≤ delta → ∀ (hd_entry_envelope : 0 ≤ R), (∀ j k, delta ≤ M j k) →
-    (∀ k, 1 - etaHi ≤ ∑ j, M j k) → (∀ k, ∑ j, M j k ≤ 1 - etaLo) →
+    ∀ (hp_bounded_sinkhorn_logits : 0 ≤ delta) (hd_entry_envelope : 0 ≤ R)
+      (hp_bounded_sinkhorn_logits : ∀ j k, delta ≤ M j k)
+      (hp_bounded_sinkhorn_logits : ∀ k, 1 - etaHi ≤ ∑ j, M j k)
+      (hp_bounded_sinkhorn_logits : ∀ k, ∑ j, M j k ≤ 1 - etaLo),
     ∀ (hd_entry_envelope : ∀ j r, |v j r - m r| ≤ R),
     ∀ k r, |(∑ j, M j k * v j r) - (delta * ∑ j, v j r + (1 - n * delta - etaLo) * m r)|
       ≤ (1 - n * delta - etaLo) * R + (etaHi - etaLo) * |m r|

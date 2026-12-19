@@ -127,6 +127,8 @@ def proved : List (String × List String) :=
    ("rank", ["TensorEngine.Core.Structure.Desc.rank_sound", "TensorEngine.Core.Structure.RankSpec.deterministic"]),
    ("separable", ["TensorEngine.Core.Separable.run_agrees"]),
    ("sign-log", ["TensorEngine.Core.signLog_sound"]),
+   ("moments", ["TensorEngine.Core.Cert.moment_sound_mul", "TensorEngine.Core.Cert.moment_sound_add",
+     "TensorEngine.Core.Cert.moment_sound_norm"]),
    ("moment", ["TensorEngine.Core.Moment.sound"]),
    ("mehler", ["TensorEngine.Core.Mehler.sound",
                "TensorEngine.Core.HermiteGauss.correlation_mem_enclosure"]),

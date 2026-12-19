@@ -10,6 +10,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Norm.lean`; proof
 `formal/TensorEngine/Proofs/Norm.lean`."""
 from __future__ import annotations
 
+from ..assumptions import NONZERO_NORM_ROWS
 from .core import Bounds, F, Claim, claim_exports
 
 AREA = "Norm"
@@ -79,6 +80,7 @@ RMS_NORM_OUTPUT_NONUNIFORM = Claim(
 
 RMS_NORM_BACKWARD = Claim(
     name="rms_norm_backward",
+    rests=(NONZERO_NORM_ROWS,),
     bounds=Bounds.UPPER,
     unattained="backward attainment needs two entries per statistic (defn.contract_premises.unattained_inputs)",
     used_by="rules.backward (norm, rms kind: gradient = gain times the output gradient over the input RMS)",
@@ -111,7 +113,7 @@ RMS_NORM_BACKWARD = Claim(
     terms=((("g", F(1)), ("gain", F(1)), ("x", F(-1))),),
     lean_identity="""
 ∀ (n : ℕ) (eps : ℝ) (u x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n),
-  ∀ (hf_norm_epsilon : 0 ≤ eps), 0 < Ops.meanSquare n x + eps →
+  ∀ (hf_norm_epsilon : 0 ≤ eps), ∀ (hp_nonzero_norm_rows : 0 < Ops.meanSquare n x + eps),
   Ops.meanSquare n (Ops.rmsnormVjp eps u x)
       = Ops.meanSquare n u / (Ops.meanSquare n x + eps)
         - (∑ j, u j * x j) ^ 2 * (2 - Ops.meanSquare n x / (Ops.meanSquare n x + eps))
@@ -136,6 +138,7 @@ RMS_NORM_BACKWARD = Claim(
 
 RMS_NORM_BACKWARD_ADJOINT = Claim(
     name="rms_norm_backward_adjoint",
+    rests=(NONZERO_NORM_ROWS,),
     used_by="rules.backward (norm, rms kind: `Ops.rmsnormGainVjp` / `Ops.rmsnormVjp` are the true backward maps)",
     statement=("`Ops.rmsnormGainVjp eps g dy x` (and, without a gain, `Ops.rmsnormVjp eps dy x`) is the "
                "vector-Jacobian product of the forward op as executed: for every direction v the derivative "
@@ -144,7 +147,7 @@ RMS_NORM_BACKWARD_ADJOINT = Claim(
                "differentiable there). Deterministic. No exponent reading."),
     terms=(),
     lean_identity="""
-∀ (n : ℕ) (eps : ℝ) (g dy x v : Fin n → ℝ), 0 < Ops.meanSquare n x + eps →
+∀ (n : ℕ) (eps : ℝ) (g dy x v : Fin n → ℝ), ∀ (hp_nonzero_norm_rows : 0 < Ops.meanSquare n x + eps),
   HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.rmsnormGain eps g (fun j => x j + t * v j) i)
       (∑ j, Ops.rmsnormGainVjp eps g dy x j * v j) 0 ∧
     HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.rmsnorm eps (fun j => x j + t * v j) i)
@@ -154,6 +157,7 @@ RMS_NORM_BACKWARD_ADJOINT = Claim(
 
 LAYER_NORM_BACKWARD = Claim(
     name="layer_norm_backward",
+    rests=(NONZERO_NORM_ROWS,),
     bounds=Bounds.UPPER,
     unattained="backward attainment needs three centred entries per statistic (defn.contract_premises.unattained_inputs)",
     used_by="rules.backward (norm, centred (layer) kind: gradient = gain times the output gradient over the centred RMS)",
@@ -172,7 +176,7 @@ LAYER_NORM_BACKWARD = Claim(
     terms=((("g", F(1)), ("gain", F(1)), ("x", F(-1))),),
     lean_identity="""
 ∀ (n : ℕ) (eps : ℝ) (u x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n),
-  ∀ (hf_norm_epsilon : 0 ≤ eps), 0 < Ops.meanSquare n (Ops.centre n x) + eps →
+  ∀ (hf_norm_epsilon : 0 ≤ eps), ∀ (hp_nonzero_norm_rows : 0 < Ops.meanSquare n (Ops.centre n x) + eps),
   Ops.meanSquare n (Ops.layernormVjp eps u x)
       = Ops.meanSquare n (Ops.centre n u) / (Ops.meanSquare n (Ops.centre n x) + eps)
         - (∑ j, u j * Ops.centre n x j) ^ 2
@@ -194,6 +198,7 @@ LAYER_NORM_BACKWARD = Claim(
 
 LAYER_NORM_BACKWARD_ADJOINT = Claim(
     name="layer_norm_backward_adjoint",
+    rests=(NONZERO_NORM_ROWS,),
     used_by="rules.backward (norm, centred kind: `Ops.layernormGainVjp` / `Ops.layernormVjp` are the true backward maps)",
     statement=("`Ops.layernormGainVjp eps g dy x` (without a gain `Ops.layernormVjp eps dy x`) is the vector-Jacobian "
                "product of `Ops.layernormGain` (`Ops.layernorm`) as executed: for every direction v the derivative at "
@@ -202,7 +207,7 @@ LAYER_NORM_BACKWARD_ADJOINT = Claim(
     terms=(),
     lean_identity="""
 ∀ (n : ℕ) (eps : ℝ) (g dy x v : Fin n → ℝ),
-  ∀ (hr_at_least_one_term : 0 < n), 0 < Ops.meanSquare n (Ops.centre n x) + eps →
+  ∀ (hr_at_least_one_term : 0 < n), ∀ (hp_nonzero_norm_rows : 0 < Ops.meanSquare n (Ops.centre n x) + eps),
   HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.layernormGain eps g (fun j => x j + t * v j) i)
       (∑ j, Ops.layernormGainVjp eps g dy x j * v j) 0 ∧
     HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.layernorm eps (fun j => x j + t * v j) i)
@@ -239,6 +244,7 @@ L2_NORM_OUTPUT = Claim(
 
 L2_NORM_BACKWARD = Claim(
     name="l2_norm_backward",
+    rests=(NONZERO_NORM_ROWS,),
     bounds=Bounds.UPPER,
     unattained="backward attainment needs two entries per statistic (defn.contract_premises.unattained_inputs)",
     used_by="rules.backward (norm, l2 kind: g + gain + L2_SHIFT - x)",
@@ -260,7 +266,7 @@ L2_NORM_BACKWARD = Claim(
     terms=((("g", F(1)), ("gain", F(1)), ("size", F(-1, 2)), ("x", F(-1))),),
     lean_identity="""
 ∀ (n : ℕ) (eps : ℝ) (u x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n),
-  ∀ (hf_norm_epsilon : 0 ≤ eps), 0 < Ops.sumSq n x + eps →
+  ∀ (hf_norm_epsilon : 0 ≤ eps), ∀ (hp_nonzero_norm_rows : 0 < Ops.sumSq n x + eps),
   Ops.meanSquare n (Ops.l2normVjp eps u x)
       = Ops.meanSquare n u / (Ops.sumSq n x + eps)
         - (∑ j, u j * x j) ^ 2 * (2 - Ops.sumSq n x / (Ops.sumSq n x + eps))
@@ -284,6 +290,7 @@ L2_NORM_BACKWARD = Claim(
 
 L2_NORM_BACKWARD_ADJOINT = Claim(
     name="l2_norm_backward_adjoint",
+    rests=(NONZERO_NORM_ROWS,),
     used_by="rules.backward (norm, l2 kind: `Ops.l2normGainVjp` / `Ops.l2normVjp` are the true backward maps)",
     statement=("`Ops.l2normGainVjp eps g dy x` (without a gain, `Ops.l2normVjp eps dy x`) is the "
                "vector-Jacobian product of the executed unit-L2 norm: for every direction v the derivative "
@@ -292,7 +299,7 @@ L2_NORM_BACKWARD_ADJOINT = Claim(
                "reading."),
     terms=(),
     lean_identity="""
-∀ (n : ℕ) (eps : ℝ) (g dy x v : Fin n → ℝ), 0 < Ops.sumSq n x + eps →
+∀ (n : ℕ) (eps : ℝ) (g dy x v : Fin n → ℝ), ∀ (hp_nonzero_norm_rows : 0 < Ops.sumSq n x + eps),
   HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.l2normGain eps g (fun j => x j + t * v j) i)
       (∑ j, Ops.l2normGainVjp eps g dy x j * v j) 0 ∧
     HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.l2norm eps (fun j => x j + t * v j) i)

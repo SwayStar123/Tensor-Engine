@@ -12,7 +12,7 @@ namespace TensorEngine
 def dropout_forward_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (q : ℝ) (m x : Ω → ℝ),
-    0 < q → ∀ (hd_probability_range : q ≤ 1),
+    ∀ (hf_positive_drop_keep : 0 < q), ∀ (hd_probability_range : q ≤ 1),
     ∀ (hr_measurable : Measurable m), ∀ (hr_measurable : Measurable x),
     ∀ (hr_memlp_two : MemLp x 2 volume),
     ∀ (hd_bernoulli_mask : ∀ ω, m ω = 0 ∨ m ω = 1),
@@ -34,7 +34,7 @@ def dropout_forward_scaling : Prop :=
 def dropout_noise_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (q : ℝ) (m x : Fin n → Ω → ℝ),
-    (0 < q) → ∀ (hd_probability_range : (q ≤ 1)),
+    ∀ (hf_positive_drop_keep : 0 < q), ∀ (hd_probability_range : (q ≤ 1)),
     ∀ (hr_measurable : ∀ i, Measurable (m i)), ∀ (hr_measurable : ∀ i, Measurable (x i)),
     ∀ (hr_memlp_two : ∀ i, MemLp (x i) 2 volume),
     ∀ (hd_bernoulli_mask : ∀ i ω, m i ω = 0 ∨ m i ω = 1),
