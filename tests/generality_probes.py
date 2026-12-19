@@ -19,6 +19,7 @@ class Probe:
     reference: Callable
     layout: str = "single"  # surrounding projections
     transpose: bool = False  # shipped linear stores (out, in)
+    zero_init: bool = False  # independent expectation for a learned operand
     diffuse: bool = False   # entries of order 1/width rather than 1
     shipped: Callable | None = None  # independent graph decomposition where available
 
@@ -164,8 +165,8 @@ def temperature(x):
 # These three get BOTH the variant oracle and a shipped-graph check.
 NOVEL = {
     "softmax_bias": Probe(lambda x: t.softmax(co("add", x, t.Param(x.labels[-1:])), x.labels[-1]),
-                          lambda x, b: (x + b).softmax(-1), diffuse=True,
-                          shipped=lambda g, x: softmax(g, g.bias(x, "probe_0"))),
+                          lambda x, b: (x + b).softmax(-1), diffuse=True, zero_init=True,
+                          shipped=lambda g, x: softmax(g, g.bias(x, "probe_0", zero_init=True))),
     "rms_two_axes": Probe(norm, lambda x: torch.nn.functional.rms_norm(x, x.shape[-2:], eps=1e-6), "split", shipped=rms),
     "softmax_temp": Probe(lambda x: t.softmax(co("div", x, c(2)), x.labels[-1]), temperature, diffuse=True),
     "softmax_temp_hand": Probe(temp_hand, temperature, diffuse=True),

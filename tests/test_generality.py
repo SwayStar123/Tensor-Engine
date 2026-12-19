@@ -131,7 +131,7 @@ def coefficients(result):
     return Answer(rows, result.factors, result.numeric_scales, premises)
 
 
-def check_balance(rows, width, signal, definition):
+def check_balance(rows, width, signal, definition, zero_init=False):
     """Independent hand check for the deriving variants, in log scales, besides graph equivalence.
 
     Hidden gradients share unit action across width. A diffuse readout input costs 1/width,
@@ -146,15 +146,25 @@ def check_balance(rows, width, signal, definition):
         assert row.multiplier == row.beta1_clock == row.beta2_clock == Mono()
         assert row.init_std == row.sigma and row.lr == row.mu and row.decay + row.lr == Mono()
     assert lift.eps == lift.grad and read.eps == read.grad
-    # The current successful trainable variants each broadcast one parameter over the stream.
+    # Every current hidden projection has width fan-in, including a split into fixed heads.
+    hidden = rows.keys() - {"W_in", "W_out"}
     operands = [p for p in t.walk(definition.out) if isinstance(p, t.Param)]
     if operands:
         p, = operands
-        extra, = rows.keys() - {"W_in", "W_out"}
+        extra, = hidden
         learned = rows[extra]
-        copies = width - sum((label.dim.size for label in p.labels), Mono())
-        assert learned.mu == Mono()
+        # Contracted axes contribute by CLT at init and coherently on a step. Only
+        # retained parameter axes distinguish entries in the broadcast adjoint.
+        fan = sum((l.dim.size for l in p.labels if l not in definition.out.labels), Mono())
+        copies = width - sum((l.dim.size for l in p.labels if l in definition.out.labels), Mono())
+        assert learned.sigma == (None if zero_init else -fan / 2)
+        assert learned.mu + fan == Mono()
         assert learned.grad + width == copies and learned.eps + width == copies / 2
+    else:
+        for name in hidden:
+            row = rows[name]
+            assert row.sigma + width / 2 == Mono()
+            assert row.mu == row.grad == row.eps == -width
 
 
 def match_shipped(actual, reference):
@@ -169,11 +179,16 @@ def run(probe, respelling):
     g, inputs, finish = surround(probe.layout)
     definition, args, compare, check = example(probe, inputs)
     builder = probe.reference if respelling else probe.shipped
+    width = g.dims["d"].size
+    signal = -width if probe.diffuse else Mono()
     if builder:
         ref, ports, reference = surround(probe.layout)
         start = len(ref.ops)
         shipped = builder(ref, *ports)
         check(ref, start, shipped, probe.transpose)
+        expected = coefficients(derive_for(reference(shipped), ADAM))
+        if not respelling:
+            check_balance(expected.rows, width, signal, definition, probe.zero_init)
     if not respelling:
         compare(probe.reference(*args))
     start = len(g.ops)
@@ -190,10 +205,7 @@ def run(probe, respelling):
     result = coefficients(derivation)
     # Removing a refusal requires an independent reference, never a generic success fallback.
     assert builder, "add a coefficient and premise oracle for this newly supported variant"
-    match_shipped(result, coefficients(derive_for(reference(shipped), ADAM)))
-    if not respelling:
-        width = g.dims["d"].size
-        check_balance(result.rows, width, -width if probe.diffuse else Mono(), definition)
+    match_shipped(result, expected)
 
 
 def test_generality(request):
@@ -230,7 +242,7 @@ def check_refusals(found, allowed):
 
 def inventory(source):
     """Keep term recipes and helpers, ignoring whitespace. Never execute historical source."""
-    entries = {}
+    entries, names = {}, set()
     for node in ast.parse(source).body:
         if isinstance(node, ast.FunctionDef):
             entries[node.name] = ast.dump(node)
@@ -239,14 +251,21 @@ def inventory(source):
             for key, spec in zip(node.value.keys, node.value.values):
                 identity = family, ast.literal_eval(key)
                 assert identity not in entries
-                # A new reference oracle may be added when a refusal starts deriving.
-                entries[identity] = ast.dump(spec.args[0]), tuple(map(ast.dump, spec.args[2:]))
-    return entries
+                names.add(identity)
+                # A shipped decomposition can be added later, but never removed or changed.
+                oracles = [kw for kw in spec.keywords if kw.arg == "shipped"]
+                if oracles:
+                    entries[identity, "shipped"] = ast.dump(oracles[0])
+                    spec.keywords.remove(oracles[0])
+                entries[identity] = ast.dump(spec)
+    return entries, names
 
 
-def ratchet(before, after, allowed, current):
+def ratchet(before, after, allowed, current, live):
     assert not set(current).difference(allowed)
-    old, new = inventory(before), inventory(after)
+    old, _ = inventory(before)
+    new, names = inventory(after)
+    assert names == live
     assert not {key for key, value in old.items() if new.get(key) != value}
 
 
@@ -259,8 +278,9 @@ def test_known_failures_only_shrink():
     base = git("merge-base", "HEAD", "origin/master")
     if not git("ls-tree", "--name-only", base, "--", path):
         base = "HEAD"  # introducing branch
+    live = {("RESPELLINGS", name) for name in RESPELLINGS} | {("NOVEL", name) for name in NOVEL}
     ratchet(git("show", f"{base}:tests/{LIBRARY.name}"), LIBRARY.read_text(),
-            git("show", f"{base}:{path}").splitlines(), KNOWN.read_text().splitlines())
+            git("show", f"{base}:{path}").splitlines(), KNOWN.read_text().splitlines(), live)
 
 
 def test_generality_plants():
@@ -270,6 +290,8 @@ def test_generality_plants():
     definition, (x,), compare, _ = example(probe, inputs)
     y = probe.reference(x)
     compare(y)
+    with pytest.raises(AssertionError):
+        compare(probe.reference(x) + 1)
     with pytest.raises(AssertionError):
         compare(y.detach() + 0 * x)
     clean = coefficients(derive_for(finish(probe.shipped(g, *inputs)), ADAM))
@@ -292,15 +314,29 @@ def test_generality_plants():
                 match_shipped(clean._replace(premises=premises), clean)
 
 
-def test_ratchet_plants():
-    old = 'def f(x): return x + x\nNOVEL = {"a": Probe(f), "b": Probe(g)}'
-    ratchet(old, old, ["a"], [])
-    for change in (old.replace('"a": Probe(f), ', ''), old.replace(', "b": Probe(g)', ''),
-                   old.replace("x + x", "x"), old.replace("Probe(g)", "Probe(f)")):
-        with pytest.raises(AssertionError):
-            ratchet(old, change, ["a"], [])
+    bias = NOVEL["softmax_bias"]
+    g, inputs, finish = surround(bias.layout)
+    definition = example(bias, inputs)[0]
+    rows = coefficients(derive_for(finish(bias.shipped(g, *inputs)), ADAM)).rows
+    check_balance(rows, width, -width, definition, bias.zero_init)
+    random = rows["probe_0"]._replace(sigma=Mono(), init_std=Mono())
     with pytest.raises(AssertionError):
-        ratchet(old, old, ["a"], ["b"])
+        check_balance({**rows, "probe_0": random}, width, -width, definition, bias.zero_init)
+
+
+def test_ratchet_plants():
+    old = 'def f(x): return x + x\nNOVEL = {"a": Probe(f, r, diffuse=True, shipped=h), "b": Probe(g, s)}'
+    live = {("NOVEL", "a"), ("NOVEL", "b")}
+    ratchet(old, old, ["a"], [], live)
+    for change in (old.replace("x + x", "x"), old.replace("g, s", "f, r"), old.replace("g, s", "g, r"),
+                   old.replace("True", "False"), old.replace(", shipped=h", "")):
+        with pytest.raises(AssertionError):
+            ratchet(old, change, ["a"], [], live)
+    for name in live:
+        with pytest.raises(AssertionError):
+            ratchet(old, old, ["a"], [], live - {name})
+    with pytest.raises(AssertionError):
+        ratchet(old, old, ["a"], ["b"], live)
     check_refusals(["a"], ["a"])
     for changed in ([], ["a", "b"]):
         with pytest.raises(AssertionError):
