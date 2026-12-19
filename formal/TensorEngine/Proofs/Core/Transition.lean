@@ -505,6 +505,26 @@ private lemma fold_sound [NeZero d] (ops : List Op) (fs : Array Fact)
               simp [Array.getD, h, h2]]
       exact prev i
 
+private lemma output_sound [NeZero d] {b : Body} (run : Executes b v) :
+    Holds v (v b.next) (output b) :=
+  fold_sound b.ops.toList #[] (v := v)
+    (fun i op he => by simpa using run i op he) (by simp [Array.getD, Holds]) b.next
+
+theorem unitBall_sound {t : Term.Valued} {xs : Array Term.Dims} {out dst : Term.Dims}
+    (h : unitBall t xs out dst) :
+    ∃ b, producer t xs out dst = some b ∧
+      ∀ {d : ℕ} [NeZero d] (v : Trace d), Executes b v → ∀ x, ‖v b.next x‖ ≤ 1 := by
+  unfold unitBall at h
+  split at h
+  · rename_i he
+    obtain ⟨b, hb, ho⟩ := Option.map_eq_some_iff.mp he
+    refine ⟨b, hb, fun v run x => ?_⟩
+    have hu := output_sound run
+    rw [ho] at hu
+    rw [hu.1 x]
+    exact hu.2
+  · contradiction
+
 theorem check_sound {t : Term.Valued} {inputs : Array Port} {r : ℚ} (h : check t inputs = some r) :
     0 ≤ r ∧ r ≤ 1 ∧ ∃ b, body t inputs = some b ∧
       ∀ {d : ℕ} [NeZero d] (v : Trace d), Executes b v → Cap (v b.next) r := by
@@ -515,9 +535,7 @@ theorem check_sound {t : Term.Valued} {inputs : Array Port} {r : ℚ} (h : check
   · have eq : q = r := by simpa [guard, ok] using hg
     subst q
     refine ⟨ok.1, ok.2, b, hb, fun v run => ?_⟩
-    have h := fold_sound b.ops.toList #[] (v := v)
-      (fun i op he => by simpa using run i op he) (by simp [Array.getD, Holds])
-    exact (h b.next).radius hq
+    exact (output_sound run).radius hq
   · simp [guard, ok] at hg
 
 /-- Frobenius lift, including different blocks with a common upper radius

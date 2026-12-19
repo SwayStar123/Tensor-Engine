@@ -166,34 +166,39 @@ def _fraction(q: Fraction) -> str:
 
 def _transition_port(x) -> str:
     """Direct producer contracts, in the producer's logical feature order."""
+    from .defn.memo import term_for
+    from .defn.reads import valued
     from .primitives import of
     from .primitives.base import read_through
     if x.producer is None:
         return "0 0"
     p = of(x.producer)
-    unit = p.unit_l2_over(x.producer)
+    producer = term_for(p, x.producer)
     bounds = p.value_bounds(x.producer)
-    if unit is not None or bounds is not None:
-        read_through((x.producer,))
-    axes = len(unit[0]) if unit is not None else 0
-    return f"{axes} 0" if bounds is None else f"{axes} 1 " + " ".join(_fraction(Fraction(q)) for q in bounds)
+    read_through((x.producer,))
+    body = "0"
+    if producer is not None:
+        wire, _ = valued(x.producer, producer, "transition")
+        body = "1 " + wire.partition(" ")[2]
+    band = "0" if bounds is None else "1 " + " ".join(_fraction(Fraction(q)) for q in bounds)
+    return f"{body} {band}"
 
 
 @verified(lambda op, definition: None)
 def transition_radius(op, definition) -> Fraction | None:
-    """Certified real state gain for a Rec, or None (not evidence of expansion).
-    Uses only the unit-ball consequence of a producer's L2 contract, never equality."""
+    """Real state gain on the declared layout and producer intervals, or None (not evidence of expansion).
+    The core verifies unit-ball normalisation directly on the valued producer or inline term."""
     from .defn.reads import valued
     try:
         wire, _ = valued(op, definition, "transition")
         answer = ask(" ".join([wire, *map(_transition_port, op.inputs)]))
-    except (DerivationError, CoreError, KeyError, ValueError, TypeError):
+        if answer == "_":
+            return None
+        num, den = answer.split()
+        return Fraction(int(num, 0), int(den, 0))
+    except (DerivationError, CoreError):
         # The valued wire excludes e.g. reversed scans and slots absent from the DAG.
         return None
-    if answer == "_":
-        return None
-    num, den = answer.split()
-    return Fraction(int(num), int(den))
 
 
 def _mono(m: Mono) -> str:

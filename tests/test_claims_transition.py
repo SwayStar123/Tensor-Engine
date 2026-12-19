@@ -32,6 +32,8 @@ def test_producer_contracts_and_no_core(monkeypatch):
     op = g.delta_rule(q, key, value, decay, strength, "state", erase=True).producer
     definition = of(op).defn(op)
     assert core.transition_radius(op, definition) == 1
+    raw = g.delta_rule(q, g.tensors["raw"], value, decay, strength, "raw_state", erase=True).producer
+    assert core.transition_radius(raw, of(raw).defn(raw)) is None
     monkeypatch.setattr(core, "_LIB", None)
     assert core.transition_radius(op, definition) is None
 
@@ -70,7 +72,7 @@ def test_delta_fibre(gated, reverse, beta):
         norm = t.co("add", t.red("sum", (axis,), square), t.Const((), 0.125))
         k = mul(x, t.co("rsqrt", norm))
         z = mul(t.co("sigmoid", x), s) if gated else s
-        write = mul(t.Const((), beta), k)
+        write = k if beta == 1 else mul(t.Const((), beta), k)
         dot = t.ein(value.labels, *((z, k) if reverse else (k, z)))
         carry = t.co("sub", z, mul(write, dot))
         return t.co("add", carry, mul(write, value))
@@ -133,3 +135,68 @@ def test_mixed_permutation_and_fibre_selection():
         blend = state.roll(1, 1) * z.sigmoid() - state * (1 - z.sigmoid())
         state = u + torch.where(z.bool(), blend, state / 2)
         torch.testing.assert_close(y, state)
+
+
+def test_unpacking_labels_would_hide_a_contraction():
+    g = Graph()
+    d, p = t.features((g.dim("rows"), g.dim("columns")))
+    flat = t.Label("flat", t.FEATURE, packed=(d, p))
+    args = t.Input((t.B, t.P, flat), 0), t.Input((t.B, t.P, d, p), 1)
+
+    def update(s, u, x):
+        z = t.ein(x.labels, t.co("sigmoid", x), s)
+        y = t.co("add", t.ein(s.labels, t.co("sigmoid", u), z), u)
+        return y, y
+
+    definition = t.Defn(t.recurrence(args, (t.B, flat), args[0].labels, Mono(), update, "test"))
+    u, x, y = (Tensor(n, (d.dim, p.dim)) for n in ("u", "x", "y"))
+    op = Op("test", (u, x), y)
+    impulse = torch.tensor([1., 0.]).view(1, 2, 1).expand(1, 2, 4)
+    result = run(op, definition, impulse, torch.zeros(1, 2, 2, 2))
+    torch.testing.assert_close(result[:, 1], 4 * result[:, 0])
+    assert core.transition_radius(op, definition) is None
+
+
+def test_a_singleton_normalised_along_an_unbound_axis_can_expand():
+    def step(_, s, u, x):
+        norm = t.co("add", t.red("sum", (t.B,), t.co("sq", x)), t.Const((), .125))
+        k = t.co("mul", x, t.co("rsqrt", norm))
+        z = t.ein(x.labels[1:], k, s)
+        return t.co("add", t.co("sub", s, t.co("mul", k, z)), u)
+
+    op, definition = scan(step, (0, 1), (0, 1))
+    u = torch.tensor([1., 0.], dtype=torch.float64).view(1, 2, 1, 1).expand(3, 2, 2, 2)
+    result = run(op, definition, u, torch.ones_like(u[:1]))
+    torch.testing.assert_close(result[:, 1], (-5/3) * result[:, 0])
+    assert core.transition_radius(op, definition) is None
+
+
+def test_deep_product_radius_crosses_the_wire_exactly():
+    def step(_, s, u):
+        factor = t.Const((), .1)
+        for _ in range(270):
+            s = t.co("mul", s, factor)
+        return t.co("add", s, u)
+
+    assert core.transition_radius(*scan(step, (0, 1))) == Fraction(.1) ** 270
+
+
+def test_replaced_gate_and_shape_reduction_are_not_the_original_maps(monkeypatch):
+    from dataclasses import replace
+    from tensor_engine.activations import ACTIVATIONS
+    from tensor_engine.defn.diff import Differential
+
+    def step(_, s, u):
+        return t.co("mul", t.co("sigmoid", u), s)
+
+    op, definition = scan(step, (0, 1))
+    assert core.transition_radius(op, definition) == 1
+    monkeypatch.setitem(ACTIVATIONS, "sigmoid", replace(ACTIVATIONS["sigmoid"], torch=torch.exp))
+    assert core.transition_radius(op, definition) is None
+
+    def product(make):
+        return scan(lambda _, s, u: t.co("add", u, make(s, u)), (0, 1))
+
+    assert core.transition_radius(*product(lambda s, _: t.ein(s.labels, s, t.Const((), 1)))) == 1
+    changed = product(lambda s, u: Differential(s.labels, (s, t.Const((), 1)), like=u))
+    assert core.transition_radius(*changed) is None

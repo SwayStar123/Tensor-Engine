@@ -3,16 +3,16 @@
    Nothing here certifies the write relation, read law or stochastic cross term. -/
 import TensorEngine.Core.TermEvalApi
 import TensorEngine.Core.Scalar
+import TensorEngine.Core.ScaleCodec
 
 namespace TensorEngine.Core.Transition
 
 open Term
 
-/-- Contracts of direct input producers: entry interval and number of trailing
-    feature axes over which a unit normalisation was certified (0: no evidence). -/
+/-- An upstream interval and the unit-ball verdict from the producer fold. -/
 structure Port where
   band : Option (Rat × Rat) := none
-  axes : Nat := 0
+  unit : Bool := false
   features : Dims := []
   deriving Inhabited
 
@@ -55,7 +55,7 @@ def decode (t : Valued) (axis state : Nat) (ports : Array (Option Port)) (n : Na
     match ports.getD n none with
     | none => .unknown
     | some p =>
-      let unit := p.axes == 1 && (p.features.getLast?.map Prod.snd == some axis) && ls.getLast? == some axis
+      let unit := p.unit && (p.features.getLast?.map Prod.snd == some axis) && ls.getLast? == some axis
       .slot (!ls.contains axis) unit p.band
   | .leaf [] => match t.val n with | .lit q => .literal q | _ => .unknown
   | .move ls [(i,[l],.roll o _ false)] =>
@@ -79,7 +79,7 @@ def decode (t : Valued) (axis state : Nat) (ports : Array (Option Port)) (n : Na
     | [a] => if a = axis then .dot i j else .unknown
     | _ => .unknown
   | .red _ [a] i true =>
-    if a == axis && t.val n == .how .sum then .sum i else .unknown
+    if a == axis && (t.labelsOf i).contains a && t.val n == .how .sum then .sum i else .unknown
   | _ => .unknown
 
 def body (t : Valued) (inputs : Array Port) : Option Body := do
@@ -87,10 +87,13 @@ def body (t : Valued) (inputs : Array Port) : Option Body := do
   let ls := t.labelsOf state
   guard ((t.labelsOf next).all ls.contains && ls.all (t.labelsOf next).contains)
   let ids := List.range (next + 1)
-  let axis ← (ids.findSome? fun n =>
+  let active := ids.findSome? fun n =>
     match contracted t n with
     | [a] => if ls.contains a then some a else none
-    | _ => none).or ls.getLast?
+    | _ => none
+  let axis ← active.or ls.getLast?
+  -- Non-feature runs have no common extent witness on this wire.
+  guard (active.isNone || (labelOf t.term axis).sort == .feature)
   let mut ports := Array.replicate t.term.nodes.size none
   -- A singleton key broadcast against a different channel space is no longer unit.
   let mut channel := none
@@ -258,9 +261,29 @@ def step (get : Nat → Fact) : Op → Fact
 def push (fs : Array Fact) (op : Op) : Array Fact :=
   fs.push (step (fun i => fs.getD i .unknown) op)
 
+def output (b : Body) : Fact :=
+  (b.ops.toList.foldl push #[]).getD b.next .unknown
+
+/-- Apply the same fibre calculus to a direct producer. Its inputs are
+    unconstrained parameters, not slots of the recurrence. -/
+def producer (t : Valued) (xs : Array Dims) (out dst : Dims) : Option Body := do
+  let some (name, axis) := out.getLast? | none
+  guard (out.map Prod.fst == dst.map Prod.fst && (t.labelsOf t.term.root).getLast? == some axis)
+  let parse := fun n => match t.nd n with
+    | .input i ls =>
+      let dims := (xs.getD i []).filter (·.2 == axis)
+      if !ls.contains axis || dims == [(name, axis)] then Op.slot (!ls.contains axis) false none
+      else .unknown
+    | _ => decode t axis t.term.nodes.size #[] n
+  return ⟨axis, t.term.root, ((List.range t.term.nodes.size).map parse).toArray⟩
+
+def unitBall (t : Valued) (xs : Array Dims) (out dst : Dims) : Bool :=
+  match (producer t xs out dst).map output with
+  | some (.fixed .unit) => true
+  | _ => false
+
 def radius (b : Body) : Option Rat := do
-  let fs := b.ops.toList.foldl push #[]
-  let r ← (fs.getD b.next .unknown).radius
+  let r ← (output b).radius
   guard (0 ≤ r ∧ r ≤ 1)
   return r
 
@@ -269,11 +292,14 @@ def check (t : Valued) (inputs : Array Port) := (body t inputs).bind radius
 def reply : Protocol.Parser String := do
   let (t, xs, _) ← Valued.parseDims
   let ps ← xs.mapM fun features => do
-    let axes ← Protocol.nat
+    let unit ← if ← Protocol.flag then do
+      let (src, args, out) ← Valued.parseDims
+      pure (unitBall src args.toArray out features)
+    else pure false
     let band ← if ← Protocol.flag then some <$> (Prod.mk <$> Protocol.rat <*> Protocol.rat) else pure none
-    pure (⟨band, axes, features⟩ : Port)
+    pure (⟨band, unit, features⟩ : Port)
   return match check t ps.toArray with
-  | some r => s!"{r.num} {r.den}"
+  | some r => s!"{ScaleCodec.showInt r.num} {ScaleCodec.showInt r.den}"
   | none => "_"
 
 end TensorEngine.Core.Transition
