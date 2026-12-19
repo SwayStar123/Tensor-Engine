@@ -619,8 +619,6 @@ _SIDED = {_NAME("upper_count"): True, _NAME("lower_count"): True,
 @pytest.fixture(scope="module")
 def fixture_dump(tmp_path_factory):
     """One `lean_decl_deps.lean` run over the classifier fixtures (loading the environment dominates its cost)."""
-    import os
-    import subprocess
     tmp = tmp_path_factory.mktemp("fixture_dump")
     roots, areas, dump, demote = tmp / "roots.txt", tmp / "areas.txt", tmp / "deps.txt", tmp / "demote.txt"
     probes = {_NAME(n) for n in _ABOUT_MODEL | _NOT_ABOUT_MODEL | set(_SHAPES)} | set(_SIDED)

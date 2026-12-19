@@ -21,8 +21,8 @@ import torch
 from ..activations import ACTIVATIONS
 from ..graph import Op
 from ..primitives.dependence import ANY, FINITE, KNOWN, LOW, NONNEG, POSITIVE, Known, viewed
-from .run import (_Interpreter, _Value, _aligned, _axes_over, _axis, _einsum_spec, _grouping, _reduce, _slots, _spread,
-                  _stacked, _unrolled, _winner)
+from .run import (UnboundLayout, _Interpreter, _Value, _aligned, _axes_over, _axis, _einsum_spec, _grouping, _reduce,
+                  _slots, _spread, _stacked, _unrolled, _winner)
 from .term import Aff, Buf, Co, Const, Draw, Ein, Fac, Fold, Input, Move, Param, Pred, Rec, Red, Sel, Stop, walk
 
 BITS = 3
@@ -225,6 +225,10 @@ def _alias(fn: str, a: Flags, b: Flags | None, va, vb):
     return []
 
 
+class _UnsupportedTerm(NotImplementedError):
+    """No abstract transfer for this instruction."""
+
+
 class _Abstract(_Interpreter):
     """`_Interpreter` over (value, meta) pairs: the value tensor is NaN where unknown; `metas` holds each term's
     kind | identity << BITS on the same axes (an identity names one input entry, so equal ones are equal values)."""
@@ -268,7 +272,7 @@ class _Abstract(_Interpreter):
             return v, self._unknown_source(("tensor", t.index) if src is None else ("source", src), v, kinds)
         if isinstance(t, Param | Draw):
             if getattr(t, "differential", None) is not None:
-                raise NotImplementedError("a differential parameter")
+                raise _UnsupportedTerm("a differential parameter")
             shape, axes = (self.w.shape, _spread(self.w, t.labels).axes) if isinstance(t, Param) else self._box(t.labels)
             v = _Value(torch.full(shape, NAN, dtype=self.dtype), axes)
             return v, self._unknown_source((id(t), self.scope if isinstance(t, Draw) else ()), v)     # a draw per step
@@ -292,7 +296,7 @@ class _Abstract(_Interpreter):
             return self._move_pair(t)
         if isinstance(t, Rec):
             return self._rec_pair(t)
-        raise NotImplementedError(f"{type(t).__name__} is not abstractly interpreted")
+        raise _UnsupportedTerm(f"{type(t).__name__} is not abstractly interpreted")
 
     def _ein_pair(self, t: Ein):
         args = [self.value(a) for a in t.args]
@@ -508,6 +512,6 @@ def constants(defn, op: Op, step) -> Known | None:
             if isinstance(t, Input | Param):
                 interp.value(t)
         v, k = interp.value(defn.out).tensor, interp.meta(defn.out).tensor
-    except (ValueError, NotImplementedError):    # a term the interpreter does not bind (layout) or interpret
+    except (UnboundLayout, _UnsupportedTerm):
         return None
     return Known(v.to(torch.float64), k & (1 << BITS) - 1) if tuple(v.shape) == tuple(step.out_shape) else None
