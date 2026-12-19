@@ -394,7 +394,7 @@ def borel_feedback_cutoff_identity : Prop :=
 def vardim_null_ratio_invariance_identity : Prop :=
   open Programs Programs.Measurable BorelFeedback.VarDim in
   ∀ {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {φ : (k : ℕ) → BorelFeedback.Row k → ℝ}
-      {σ τ : Fin (2*M) → ℝ} {γ δ : ℕ → ℝ}, (∀ k, Measurable (φ k)) → (∀ k, PolyBounded (φ k)) →
+      {σ τ : Fin (2*M) → ℝ} {γ δ : ℕ → ℝ}, ∀ (hr_measurable : ∀ k, Measurable (φ k)), (∀ k, PolyBounded (φ k)) →
       (∀ w, σ w ≠ 0) → (∀ w, τ w ≠ 0) → ∀ k : ℕ,
     let s₁ := fun j => σ (cls mat tr j)
     let s₂ := fun j => τ (cls mat tr j)
@@ -454,7 +454,8 @@ def vardim_feedback_local_identity : Prop :=
     Used by: No rule reads it: source normalization with dead coordinates. -/
 def vardim_hybrid_local_identity : Prop :=
   open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {P : BorelFeedback.VarDim.Program C M L} {ρ : C → ℝ} {c : C} {f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ}
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [hd_nonempty_classes : Nonempty C] {M L K : ℕ}
+      {P : BorelFeedback.VarDim.Program C M L} {ρ : C → ℝ} {c : C} {f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ}
       (hρ : ∀ b, 0 < ρ b) (h : HybridHyp P (P.balanced ρ) K c f),
       LocalTails P ρ c f (allDraws M) ∧ RatioConclusions.{u} P .source c f ρ (allDraws M)
 
@@ -462,7 +463,8 @@ def vardim_hybrid_local_identity : Prop :=
     Used by: No rule reads it: tracking restricted to a reference rank event. -/
 def vardim_rank_local_identity : Prop :=
   open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {P : BorelFeedback.VarDim.Program C M L} {ρ : C → ℝ} {c : C} {f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ}
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [hd_nonempty_classes : Nonempty C] {M L K : ℕ}
+      {P : BorelFeedback.VarDim.Program C M L} {ρ : C → ℝ} {c : C} {f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ}
       (hρ : ∀ b, 0 < ρ b) (h : RestrictedHyp P (P.balanced ρ) K)
       (hf : P.zeroOsc (P.balanced ρ) (P.classTest c f)),
       LocalTails P ρ c f (fun n => P.rankEvent (P.balanced ρ) .source n K) ∧
@@ -486,8 +488,9 @@ def vardim_feedback_box_identity : Prop :=
     Used by: No rule reads it: uniform hybrid feedback on balanced widths. -/
 def vardim_hybrid_box_identity : Prop :=
   open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
-      {R : ℝ} (hR : 1 ≤ R) (h : ∀ r ∈ ratioBox R, HybridHyp P (P.balanced r) K c f),
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [hd_nonempty_classes : Nonempty C] {M L K : ℕ}
+      (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
+      {R : ℝ} (hd_ratio_box_bound : 1 ≤ R) (h : ∀ r ∈ ratioBox R, HybridHyp P (P.balanced r) K c f),
       CentersContinuous P (ratioBox R) P.balanced c f ∧ BoxTails P R c f (allDraws M) ∧
       BoxAS.{u} P .source c f (widthBox R) (fun n => P.balanced (minimumRatios n.1)) (allDraws M) ∧
       ClassExchangeable P .source K ∧
@@ -549,7 +552,8 @@ def vardim_dominating_rank_rigidity_identity : Prop :=
     Used by: No rule reads it: balanced tracking without rank assumptions. -/
 def vardim_rankfree_box_identity : Prop :=
   open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [hd_nonempty_classes : Nonempty C] {M L K : ℕ}
+      (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
       {R : ℝ} (h : ∀ r ∈ ratioBox R, RankFreeHyp P (P.balanced r) K c f),
       CentersContinuous P (ratioBox R) P.balanced c f ∧ BoxTails P R c f (allDraws M) ∧
       BoxAS.{u} P .source c f (widthBox R) (fun n => P.balanced (minimumRatios n.1)) (allDraws M)
@@ -581,12 +585,13 @@ def vardim_directed_rankfree_identity : Prop :=
     Used by: No rule reads it: converging deterministic initial scalar values. -/
 def vardim_initial_scalars_identity : Prop :=
   open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [hd_nonempty_classes : Nonempty C] {M L K : ℕ}
+      (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
       {η : PosProfile C → Fin L → Option ℝ} {η₀ : Fin L → Option ℝ}
       {v : Convention} {p : Scales} {F : Filter (PosProfile C)}
       (hη : InitialScalars P η η₀ F) (hl : ActiveLimits P v p F K)
       (h : ExactHyp (P.seeded η₀) p K c f ∨ HybridHyp (P.seeded η₀) p K c f),
-      ∀ ε > (0 : ℝ), Rate F fun n => matsLaw M (Width n) {W |
+      ∀ ε (hd_positive_tolerance : (0 : ℝ) < ε), Rate F fun n => matsLaw M (Width n) {W |
         ε ≤ |(P.seeded (η n)).average v n c f W - (P.seeded η₀).realLimit p c f| ∨
         ε ≤ ‖(P.seeded (η n)).parameters v n K W - ((P.seeded η₀).pop p K).θ‖}
 
@@ -630,7 +635,8 @@ def vardim_feedback_ratio_modes_identity : Prop :=
     Used by: No rule reads it: uniform restricted tracking with fixed zero pivots. -/
 def vardim_rank_box_identity : Prop :=
   open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ) {R : ℝ}
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [hd_nonempty_classes : Nonempty C] {M L K : ℕ}
+      (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ) {R : ℝ}
       {a : C → ℝ} (ha : a ∈ ratioBox R) (hz : ConstantZeros P K R)
       (h : ∀ r ∈ ratioBox R, RestrictedHyp P (P.balanced r) K)
       (hf : ∀ r ∈ ratioBox R, P.zeroOsc (P.balanced r) (P.classTest c f)),
