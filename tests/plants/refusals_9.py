@@ -17,7 +17,7 @@ from torch import nn
 from tensor_engine import ADAM, LION, SGD, Coherence, Mono, bounds, depth_law, derive_for, desiderata, seeded, solve
 from tensor_engine import lp
 from tensor_engine import sinkhorn_moments as moments
-from tensor_engine.defn import program, term
+from tensor_engine.defn import alternating, program, term
 from tensor_engine.defn.rules import _activation_stated
 from tensor_engine.sinkhorn_defect import _moment, gradient_moment
 from tensor_engine.along import INDEPENDENT, Along
@@ -328,6 +328,36 @@ def _sinkhorn_builder(rows: str = "n", cols: str = "n", iters: int = 20, eps: fl
     return g.sinkhorn(logits, dims[rows], dims[cols], "s", iters=iters, eps=eps)
 
 
+def _projection(cols):
+    g = Graph()
+    r, c = g.dim("r", base_size=2), g.dim("c", base_size=cols)
+    return g.sinkhorn(g.input("z", (r, c), encoding="dense"), r, c, "projection").producer
+
+
+def _projected_value(cols):
+    op = _projection(None)
+    ctx = SimpleNamespace(numeric=lambda op, key: op.attrs[key])
+    return of(op).run(op, [torch.zeros(2, cols)], None, ctx)
+
+
+def _schedule(shift):
+    """Remove only the post-softmax epsilon; the denominator still has the right epsilon."""
+    op = _sinkhorn_builder(iters=1).producer
+    out = of(op).defn(op).out
+    if not shift:
+        shifted, denominator = out.args
+        scores, eps = shifted.args
+        total, _ = denominator.args
+        out = term.co("div", scores, term.co("add", dataclasses.replace(total, arg=scores), eps))
+    return alternating.checked(op, out)
+
+
+def _projection_without_core():
+    op = _projection(2)
+    with mock.patch("tensor_engine.core._LIB", None):
+        return of(op).numeric_scales(op, None)
+
+
 def _mixing_scales(conflicting: bool):
     """`Sinkhorn.numeric_scales` of a positive-eps mixing read by one hyper-residual, or by two of different depths."""
     g, stream, mixing, write, branch = _positive_eps_stream()
@@ -440,8 +470,14 @@ SINKHORN = {
     "tensor_engine.primitives.sinkhorn:_copy_defect": guards(_copy_defect, (True,), [(False,)], raises=DerivationError),
     "tensor_engine.primitives.sinkhorn:Sinkhorn.sinkhorn": guards(_sinkhorn_builder, (), [
         ("m",), ("n", "m", 20, 1e-6, "m"), ("n", "n", 0), ("n", "n", 20, -1.0)]),
-    "tensor_engine.primitives.sinkhorn:Sinkhorn.numeric_scales": guards(_mixing_scales, (False,), [(True,)],
-                                                                        raises=DerivationError),
+    "tensor_engine.defn.alternating:matrix": guards(_projection, (2,), [(3,)], DerivationError),
+    "tensor_engine.defn.alternating:projection.<locals>.execute": guards(
+        _projected_value, (2,), [(3,)], DerivationError),
+    "tensor_engine.defn.alternating:read": Plant(
+        _projection_without_core, lambda: _mixing_scales(False), raises=DerivationError, core=True),
+    "tensor_engine.defn.alternating:checked": Plant(
+        lambda: _schedule(False), lambda: _schedule(True), fired=lambda value: value is None, core=True),
+    "tensor_engine.defn.alternating:numeric_scales": guards(_mixing_scales, (False,), [(True,)], DerivationError),
     "tensor_engine.primitives.sinkhorn:Sinkhorn.trace": guards(_trace_projected, (True,), [(False,)],
                                                                raises=FrontendError),
 }
