@@ -1,6 +1,7 @@
 """Measure breadth of the calculus, not just acceptance of a spelling in isolation."""
 import ast
 import math
+import pickle
 import re
 import subprocess
 from dataclasses import fields, replace
@@ -365,6 +366,7 @@ def coefficients(result, rules=None):
     # References name corresponding sites identically. Compare whole Stated records, not just tags.
     premises = {name: set(rule.assumes) for name, rule in rules.items()}
     premises[None] = set(result.stated)
+    premises.update({f"param/{k}": set(v) for k, v in result.param_stated.items() if v})
     premises["verification"] = {GradientBound(name, "proof", tuple(sorted(rule.verification.items())))
                                 for name, rule in rules.items()}
     assert all(premises.values())
@@ -464,6 +466,8 @@ def check_premises(name, answer):
 def match_shipped(actual, reference, aliases=None):
     # Compare corresponding expansion sites, including names embedded in local statements.
     aliases = aliases or {}
+    private = {site for site, target in aliases.items() if target is None}
+    aliases = {key: value for key, value in aliases.items() if value is not None}
 
     def rename(text):
         if not aliases or text is None:
@@ -472,7 +476,8 @@ def match_shipped(actual, reference, aliases=None):
 
     assert actual.rows == {rename(k): v for k, v in reference.rows.items()}
     for key, channels in reference.tensors.items():
-        assert actual.tensors[aliases.get(key, key)] == channels, key
+        if key not in private:
+            assert actual.tensors[aliases.get(key, key)] == channels, key
     # All these graphs use fixed multipliers and literals, no free factors or transferred constants.
     assert actual.factors == reference.factors == {}
     assert actual.numeric == reference.numeric == {}
@@ -494,10 +499,14 @@ def match_shipped(actual, reference, aliases=None):
     for name, conditions in reference.premises.items():
         if name == "verification":
             # Evidence may include additional sites. Each graph's full record is pinned separately.
+            evidence = {r.name: dict(r.evidence) for r in actual.premises[name]}
             for record in conditions:
-                other, = (r for r in actual.premises[name] if r.name == rename(record.name))
                 for field, proof in record.evidence:
-                    assert dict(other.evidence)[field].level == proof.level
+                    assert evidence[rename(record.name)][field].level == proof.level
+            continue
+        # A fused or differently shifted decomposition need not repeat internal obligations.
+        # Both sets of evidence are checked against their own baselines in run().
+        if private:
             continue
         found = {replace(s, at=tuple(sorted(s.at)), reasons=tuple(sorted(s.reasons))) if isinstance(s, Stated) else s
                  for s in actual.premises[rename(name)]}
@@ -516,24 +525,37 @@ def check_mass(target, axes):
     torch.testing.assert_close(mass, torch.ones_like(mass))
 
 
+def site_key(sites, key):
+    """Only align like-for-like internals. External outputs and parameters are always compared."""
+    return tuple((group[key][0], tuple(group[key][1].shape), group[key][1].contiguous().numpy().tobytes())
+                 for group in sites)
+
+
 def site_map(reference, candidate):
-    """Match intermediate values and parameter ownership at both widths, nearest the output first."""
-    unused = list(reversed(candidate[0]))
+    available = {}
+    for key in candidate[0]:
+        available.setdefault(site_key(candidate, key), []).append(key)
     aliases = {}
     for key in reversed(reference[0]):
-        for other in unused:
-            if all(left[key][0] == right[other][0] and torch.equal(left[key][1], right[other][1])
-                   for left, right in zip(reference, candidate, strict=True)):
-                aliases[key] = other
-                unused.remove(other)
-                break
-        else:
-            raise AssertionError(f"no corresponding value for reference site {key}")
-    return {key: value for key, value in aliases.items() if key != value}
+        owners = available.get(site_key(reference, key))
+        target = owners.pop() if owners else None
+        if key != target:
+            aliases[key] = target
+    return aliases
 
 
 def graph_state(graph):
-    return graph._content_key(), graph.params.copy(), graph.tensors.copy(), graph.base_uses.copy()
+    # The fixture graphs are serializable. Snapshot values as well as object identities.
+    return graph._content_key(), pickle.dumps(graph), graph.params.copy(), graph.tensors.copy()
+
+
+def register(g, definition, inputs):
+    before = graph_state(g)
+    try:
+        return g.define(definition, inputs, "probe")
+    except DerivationError:
+        assert graph_state(g) == before, "failed definition changed its graph"
+        raise
 
 
 def run(name, probe, respelling):
@@ -567,11 +589,9 @@ def run(name, probe, respelling):
         compare(probe.reference(*args))
         wide_compare(probe.reference(*wide_args))
     start = len(g.ops)
-    before = graph_state(g)
     try:
-        y = g.define(definition, inputs, "probe")
+        y = register(g, definition, inputs)
     except DerivationError as e:
-        assert graph_state(g) == before, "failed definition changed its graph"
         return f"define: {e}"
     finish(y)
     try:
@@ -582,8 +602,8 @@ def run(name, probe, respelling):
     # Removing a refusal requires an independent reference, never a generic success fallback.
     assert builder, "add a coefficient and premise oracle for this newly supported variant"
     aliases = site_map(sites, expanded)
-    match_shipped(result, expected, aliases)
     check_premises(name, result)
+    match_shipped(result, expected, aliases)
 
 
 def test_generality(request):
@@ -953,8 +973,26 @@ def test_reference_layouts():
     single, left_sites = repeated_abs(1)
     double, right_sites = repeated_abs(2)
     match_shipped(double, single, site_map(left_sites, right_sites))
-    with pytest.raises(AssertionError):
-        site_map(left_sites, [{}, {}])
+    match_shipped(single, double, site_map(right_sites, left_sites))
+    shifted = []
+    for sites in left_sites:
+        x = sites["site_0"][1]
+        z = x - x.amax(-1, keepdim=True)
+        torch.testing.assert_close(x.softmax(-1), z.softmax(-1))
+        shifted.append({"shift": (False, z)})
+    for alternative in (shifted, [{}, {}]):
+        aliases = site_map(left_sites, alternative)
+        assert aliases == {"site_0": None}
+        match_shipped(single, single, aliases)
+        with pytest.raises(AssertionError):
+            match_shipped(single._replace(rows={}), single, aliases)
+
+    # Reversed site order must still index each value exactly once per graph.
+    for n in (16, 32):
+        sites = {str(i): (False, torch.tensor(i)) for i in range(n)}
+        with patch(__name__ + ".site_key", wraps=site_key) as visits:
+            assert not site_map([sites], [dict(reversed(sites.items()))])
+            assert visits.call_count == 2 * n
 
     def temperature(site):
         g, (x,), finish = surround("single")
@@ -1055,15 +1093,27 @@ def test_invalid_answers():
     rules = parameterize(result, ADAM)
     clean = coefficients(result, rules)
     check_premises("ref/rms_user", clean)
-    def leak(graph, definition, inputs, name, original=Graph.define):
-        try:
-            return original(graph, definition, inputs, name)
-        except DerivationError:
-            graph.bias(inputs[0], "leaked")
-            raise
+    def refusal(mutate):
+        graph, ports, _ = surround("single")
+        definition = example(probe, ports)[0]
 
-    with patch.object(Graph, "define", leak), pytest.raises(AssertionError, match="changed its graph"):
-        run("rms_user", probe, True)
+        def reject():
+            mutate(graph, ports[0])
+            raise DerivationError("planted refusal")
+
+        with patch.object(Graph, "define", side_effect=lambda *a: reject()):
+            register(graph, definition, ports)
+
+    with pytest.raises(DerivationError, match="planted refusal"):
+        refusal(lambda g, x: None)
+    for mutation in (lambda g, x: g.bias(x, "leaked"), lambda g, x: g.dim("leaked"),
+                     lambda g, x: g.stated.append(Stated("leak", "not present before")),
+                     lambda g, x: setattr(g.tensors["x"], "encoding", "one_hot")):
+        with pytest.raises(AssertionError, match="changed its graph"):
+            refusal(mutation)
+    stripped = coefficients(replace(result, param_stated={}), rules)
+    with pytest.raises(AssertionError):
+        check_premises("ref/rms_user", stripped)
     rule = rules["W_in"]
     for change in (dict(level=Level.PROVED), dict(stated=())):
         bad = replace(rule, verification={**rule.verification, "eps": replace(rule.verification["eps"], **change)})
