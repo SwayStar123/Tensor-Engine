@@ -44,12 +44,6 @@ class Mul(Primitive):
             return decl
         return replace(decl, inputs=tuple(replace(m, passes=False, unsure=True) for m in decl.inputs))
 
-    def multiplicative_inputs(self, op):
-        return ((0, 1), (1, 0))
-
-    def exchangeable_inputs(self, op):
-        return (0, 1)           # a b = b a
-
     @staticmethod
     def mul(graph: Graph, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:
         """Elementwise product of two activations (e.g. a GLU gate)."""
@@ -78,9 +72,6 @@ class Mul(Primitive):
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})
-
-    def linear_inputs(self, op):
-        return (0, 1)
 
     def carried(self, op):
         return op.inputs

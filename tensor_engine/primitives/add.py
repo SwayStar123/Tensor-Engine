@@ -15,7 +15,6 @@ class Add(BaseValue, InitRows, Primitive):
     kind = "add"
     assumes = ()
     unit_constant = False
-    flip_sum = True
     equivariant = True
     sums_operands = True
 
@@ -44,9 +43,6 @@ class Add(BaseValue, InitRows, Primitive):
     builders = ("add",)
 
     sums = Sums.NONE  # two operands: an O(1) sum, not an accumulation
-
-    def exchangeable_inputs(self, op):
-        return (0, 1)           # a + b = b + a
 
     @staticmethod
     def add(graph: Graph, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:
@@ -79,10 +75,6 @@ class Add(BaseValue, InitRows, Primitive):
     def dependence(self, op):
         # claims.ADD_FORWARD's orthogonal parts, `mix`, the first step's sum_kurtosis
         return Dependence(((0, 1),), sum=True)
-
-    def coherence_sign(self, op, own):
-        # the coefficient is linear in the change; a sum fed to a trained matrix has no sign rule for x . x'
-        return f"{op.output.name} feeds a trained matrix and has no sign rule" if own else None
 
     def invariance(self, op, out, copies):
         return [passes(out, SHIFTS | {FEATURES})] * len(op.inputs)     # a summand's shift is the sum's

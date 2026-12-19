@@ -452,9 +452,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
     def first_step_profile(self, op):
         return MAPS     # `Stat.profile`: a selection pads it; a regroup keeps its order
 
-    def odd_slots(self, op):
-        return (0,)                         # moves, selects or pads entries: -x maps to minus the same map
-
     def base_value(self, op, bases, graph):
         """Its input's where it keeps every entry once (a regroup, permutation or view); a selection: not derived."""
         if bases[0] is None or {"select", "slice", "position_index", "physical_index"} & set(op.attrs):

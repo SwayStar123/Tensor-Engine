@@ -92,9 +92,6 @@ class Dropout(Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 1})  # m x / q
 
-    def linear_inputs(self, op):
-        return (0,)
-
     def carried(self, op):
         return op.inputs
 

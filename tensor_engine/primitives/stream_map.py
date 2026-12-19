@@ -79,9 +79,6 @@ class StreamMap(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[1]
 
-    def odd_slots(self, op):
-        return (1,)
-
     def limit(self, op, model, xs, layer, name):
         return xs[1]
 

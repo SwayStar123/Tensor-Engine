@@ -29,6 +29,8 @@ import TensorEngine.Proofs.Core.Selection
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
 import TensorEngine.Proofs.Core.Shift
+import TensorEngine.Proofs.Core.SlotPolynomial
+import TensorEngine.Proofs.Core.Slots
 import TensorEngine.Proofs.Core.Solver
 import TensorEngine.Proofs.Core.StepBound
 import TensorEngine.Proofs.Core.Support
@@ -84,6 +86,30 @@ namespace TensorEngine.Core
 #print axioms Scalar.facts_sound
 #print axioms Scalar.Sample.jet_sound
 #print axioms Scalar.Sample.still_sound
+#print axioms Slots.Diagram.shift_sound
+#print axioms Slots.Diagram.absorbs_sound
+#print axioms Slots.Poly.output_sound
+#print axioms Slots.Poly.moves_sound
+#print axioms Slots.Poly.pairs_iff
+#print axioms Slots.Poly.gates_iff
+#print axioms Slots.Poly.affine_value
+#print axioms Slots.Poly.collect_distinct
+#print axioms Slots.individual_sound
+#print axioms Slots.joint_sound
+#print axioms Slots.D.flip
+#print axioms Slots.Diagram.gates_complete
+#print axioms Slots.Diagram.pairs_complete
+#print axioms Slots.Diagram.score_sound
+#print axioms Slots.Diagram.adds_sound
+#print axioms Slots.Diagram.plain_sound
+#print axioms Slots.Diagram.gates_sound
+#print axioms Slots.Diagram.pairs_sound
+#print axioms Slots.Diagram.carries_sound
+#print axioms Slots.Diagram.normalized_sound
+#print axioms Slots.Diagram.unitWeight_sound
+#print axioms Slots.Diagram.radial_sound
+#print axioms Slots.Diagram.exchange_sound
+#print axioms Slots.Diagram.keepsSign_sound
 #print axioms Scalar.affinity_sound
 #print axioms Scalar.plain_sound
 #print axioms Scalar.Sample.atInit_passes

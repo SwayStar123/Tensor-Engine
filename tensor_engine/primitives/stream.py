@@ -155,9 +155,6 @@ class Stream(InitRows, BaseValue, Primitive):
         updates = [o.output for o in stream_updates(op.output, graph)]
         return rows.kept(op.output, over, rows.of(op.inputs[0], over), updates)
 
-    def odd_slots(self, op):
-        return (0,)                         # linear in x
-
     def limit(self, op, model, xs, layer, name):
         return xs[0]
 

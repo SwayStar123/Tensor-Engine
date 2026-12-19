@@ -90,9 +90,6 @@ class Gain(BaseValue, Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 1, PARAM: 1})  # x * w
 
-    def linear_inputs(self, op):
-        return (0,) if op.value_mapped else (0, "param")    # x * f(w): linear in w only for the identity map
-
 
     def carried(self, op):
         return op.inputs

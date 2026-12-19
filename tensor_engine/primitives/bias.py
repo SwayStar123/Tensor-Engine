@@ -47,8 +47,6 @@ def shifted_parameter(x, b):
 
 class AddedParameter(Primitive):
     """x + b, b read at each output entry (broadcast or gathered): the rules `Bias` and `ScoreBias` share."""
-    flip_sum = True             # x + b
-    adds_param = True
     equivariant = True
     sums = Sums.DECLARED
 
@@ -202,10 +200,6 @@ class Bias(AddedParameter):
 
     rule_set = AddedParameter.rule_set      # owned here: its claims are Bias's (`claim_readers`, `rulelang.lean`)
     claims = rule_set.claims()
-
-    def coherence_sign(self, op, own):
-        # db adds its own update (`Transform.keeps_sign`); a shifted x fed to a trained matrix: no sign rule for x . x'
-        return f"{op.output.name} feeds a trained matrix and has no sign rule" if own else None
 
     # ----- structural zeros: x + b ---------------------------------------------------------------------------------
     def invariance(self, op, out, copies):
