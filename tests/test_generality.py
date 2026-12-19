@@ -331,6 +331,7 @@ class Answer(NamedTuple):
     factors: dict
     numeric: dict
     premises: dict
+    tensors: dict
 
 
 def coefficients(result, rules=None):
@@ -366,7 +367,13 @@ def coefficients(result, rules=None):
         | {GradientBound(n, "tensor", ()) for n in tensors}
         | {GradientBound(n, "cut", (index,)) for n, index in result.unattained_cuts})
     assert all(op.factor == Mono() for op in result.graph.ops if op.has_factor)
-    return Answer(rows, result.factors, result.numeric_scales, premises)
+    channels = ("forward", "grad", "delta", "own", "attained_delta", "unattained_delta",
+                "attained_own")
+    scales = {site: {k: getattr(result, k)[site] for k in channels if site in getattr(result, k)}
+              for site in result.graph.tensors}
+    premises["tensor scales"] = {GradientBound(site, "channels", tuple(values.items()))
+                                 for site, values in scales.items()}
+    return Answer(rows, result.factors, result.numeric_scales, premises, scales)
 
 
 def volume(dims):
@@ -446,6 +453,8 @@ def match_shipped(actual, reference, aliases=None):
         return re.sub(r"\b(?:" + "|".join(map(re.escape, aliases)) + r")\b", lambda m: aliases[m[0]], text)
 
     assert actual.rows == {rename(k): v for k, v in reference.rows.items()}
+    for key, channels in reference.tensors.items():
+        assert actual.tensors[aliases.get(key, key)] == channels, key
     # All these graphs use fixed multipliers and literals, no free factors or transferred constants.
     assert actual.factors == reference.factors == {}
     assert actual.numeric == reference.numeric == {}
@@ -461,7 +470,7 @@ def match_shipped(actual, reference, aliases=None):
 
     for name, conditions in reference.premises.items():
         found = actual.premises[rename(name)]
-        required = {s if s in found else corresponding(s) for s in conditions}
+        required = {corresponding(s) for s in conditions}
         assert not required - found, name
         if name == "gradients":
             assert required == found
@@ -486,6 +495,9 @@ def run(name, probe, respelling):
         rules = parameterize(derived, ADAM)
         check(derived, rules, start, output, transpose)
         wide_check(derived, rules, start, output, transpose)
+        if probe.mass_axes:
+            normalized = (output.dims[i] for i in probe.mass_axes if -len(output.dims) <= i < 0)
+            assert derived.forward[output.name] == -volume(normalized)
         return coefficients(derived, rules)
 
     builder = probe.reference if respelling else probe.shipped
@@ -514,7 +526,7 @@ def run(name, probe, respelling):
     result = validate(derivation, start, y)
     # Removing a refusal requires an independent reference, never a generic success fallback.
     assert builder, "add a coefficient and premise oracle for this newly supported variant"
-    aliases = {a: b for a, b in zip(sites, expanded) if a != b}
+    aliases = {a: b for a, b in zip(sites, expanded, strict=True) if a != b} if sites else {}
     match_shipped(result, expected, aliases)
     check_premises(name, result)
 
@@ -770,6 +782,20 @@ def test_generality_plants():
     qualified = coefficients(gain_result)
     promoted = coefficients(replace(gain_result, unattained_grads=(frozenset(), frozenset())))
     check_premises("learned_temperature", qualified)
+    for fault in (dict(forward={**gain_result.forward, "probe": Mono()}), dict(unattained_delta={})):
+        wrong = coefficients(replace(gain_result, **fault))
+        with pytest.raises(AssertionError):
+            match_shipped(wrong, qualified)
+        with pytest.raises(AssertionError):
+            check_premises("learned_temperature", wrong)
+    check_balance(qualified.rows, bank, temperature, gain, ports)
+    vector = qualified.rows["probe_0"]._replace(grad=-width, eps=-width)
+    with pytest.raises(AssertionError):
+        check_balance({**qualified.rows, "probe_0": vector}, bank, temperature, gain, ports)
+    read = qualified.rows["W_out"]._replace(sigma=-width, init_std=-width, mu=-width, lr=-width,
+                                            decay=width, grad=Mono(), eps=Mono())
+    with pytest.raises(AssertionError):
+        check_balance({**qualified.rows, "W_out": read}, bank, temperature, gain, ports)
     with pytest.raises(AssertionError):
         match_shipped(promoted, qualified)
     with pytest.raises(AssertionError):
@@ -857,6 +883,8 @@ def test_reference_layouts():
     aliases = {"temp": "probe_0"}
     match_shipped(new, old, aliases)
     with pytest.raises(AssertionError):
+        match_shipped(new._replace(premises={**new.premises, None: old.premises[None]}), old, aliases)
+    with pytest.raises(AssertionError):
         match_shipped(new._replace(premises={**new.premises, None: set()}), old, aliases)
 
     def attention(sites):
@@ -873,6 +901,15 @@ def test_reference_layouts():
     changed = {replace(s, statement="unrelated") if "score" in s.statement else s for s in new.premises[None]}
     with pytest.raises(AssertionError):
         match_shipped(new._replace(premises={**new.premises, None: changed}), old, aliases)
+
+    pair = RESPELLINGS["scores_ein"]
+    g, inputs, finish = surround(pair.layout)
+    scores = pair.reference(g, *inputs)
+    rows = coefficients(derive_for(finish(scores), ADAM)).rows
+    check_balance(rows, g, scores, pair, inputs)
+    for name in ("q", "k"):
+        with pytest.raises(AssertionError):
+            check_balance({**rows, name: rows["v"]}, g, scores, pair, inputs)
 
     for name in ("sine_skip", "lerp_rewritten"):
         probe = NOVEL[name]

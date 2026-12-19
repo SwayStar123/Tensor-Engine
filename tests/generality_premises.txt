@@ -5,6 +5,13 @@ Gaussian init draws 914852eb5e3228c32408
 [ref/layer_div:* ref/layer_div:W_in ref/layer_div:W_out ref/layer_div:effective/probe ref/layer_hand:* ref/layer_hand:W_in ref/layer_hand:W_out ref/layer_hand:effective/probe]
 LayerNorm uncorrelated coordinates 46c354d753200e62b494
 bounded centred share bacd63950562f23223e3
+[abs_twice:tensor scales learned_temperature:tensor scales phase_gate:tensor scales ref/abs_max:tensor scales ref/abs_relu:tensor scales ref/abs_twice:tensor scales ref/gated_residual:tensor scales ref/gelu_tanh_hand:tensor scales ref/glu_tanh:tensor scales ref/half_div:tensor scales ref/half_left:tensor scales ref/half_mul:tensor scales ref/layer_div:tensor scales ref/layer_hand:tensor scales ref/learned_temperature:tensor scales ref/lerp_rewritten:tensor scales ref/linear_transpose:tensor scales ref/linear_weight_first:tensor scales ref/parallel_act:tensor scales ref/phase_gate:tensor scales ref/residual_ab:tensor scales ref/residual_ba:tensor scales ref/rms_div:tensor scales ref/rms_eps_first:tensor scales ref/rms_inverse_first:tensor scales ref/rms_two_axes:tensor scales ref/rms_user:tensor scales ref/rms_xx:tensor scales ref/scores_ein:tensor scales ref/scores_reduce:tensor scales ref/sigmoid_attention:tensor scales ref/sigmoid_tanh:tensor scales ref/silu_gate:tensor scales ref/silu_tanh:tensor scales ref/sine_skip:tensor scales ref/smooth_clip:tensor scales ref/softmax_bias:tensor scales ref/softmax_capped:tensor scales ref/softmax_live_max:tensor scales ref/softmax_mean_shift:tensor scales ref/softmax_noshift:tensor scales ref/softmax_temp:tensor scales ref/softmax_temp_hand:tensor scales ref/swish_hand:tensor scales ref/transposed_weight:tensor scales smooth_clip:tensor scales softmax_bias:tensor scales softmax_capped:tensor scales]
+W_in 5c5ddb803a8c3e9e83bd
+W_out ec49fa1ef934566e25ca
+x 4649139516dc6d84149c
+[ref/gated_residual:tensor scales ref/glu_tanh:tensor scales ref/parallel_act:tensor scales ref/residual_ab:tensor scales ref/residual_ba:tensor scales]
+a 891c76132a42fcc00bff
+b af8018ca5c5fc12be7f1
 [ref/scores_ein:* ref/scores_ein:W_in ref/scores_ein:W_out ref/scores_ein:k ref/scores_ein:q ref/scores_ein:v ref/scores_reduce:* ref/scores_reduce:W_in ref/scores_reduce:W_out ref/scores_reduce:k ref/scores_reduce:q ref/scores_reduce:v ref/sigmoid_attention:* ref/sigmoid_attention:W_in ref/sigmoid_attention:W_out ref/sigmoid_attention:k ref/sigmoid_attention:q ref/sigmoid_attention:v]
 activation alignment e8cc891b02f2003b71a2
 attained alignment e55a3f87852bedc3e4bf
@@ -63,6 +70,11 @@ bounded radial share beyond the sample 2e795209c49f6083ad7b
 canonical built part 64438170e4739925296f
 conditional projection moments 18d6b1a03ae2f903027d
 non-lazy tensor at W_out 36acca7ebdf41ad9564a
+[ref/gated_residual:tensor scales]
+change 51b47f389c831d83ef0a
+gate fd51eaf979be0973cb31
+[ref/sine_skip:tensor scales]
+change b822b9b9a221bfe53f42
 [ref/scores_ein:* ref/scores_ein:W_in ref/scores_reduce:* ref/scores_reduce:W_in ref/sigmoid_attention:* ref/sigmoid_attention:W_in]
 consumer-sum noncancellation 39692ecefe67cc78539c
 [ref/glu_tanh:* ref/glu_tanh:W_in ref/lerp_rewritten:* ref/lerp_rewritten:W_in ref/parallel_act:* ref/parallel_act:W_in ref/residual_ab:* ref/residual_ab:W_in ref/residual_ba:* ref/residual_ba:W_in ref/sine_skip:* ref/sine_skip:W_in]
@@ -124,9 +136,22 @@ independent data coordinates 7ffcefb377b5c2acf436
 independent product factors 1e00b292d62458af65ce
 [abs_twice:* abs_twice:W_in abs_twice:W_out ref/abs_max:* ref/abs_max:W_in ref/abs_max:W_out ref/abs_relu:* ref/abs_relu:W_in ref/abs_relu:W_out ref/abs_twice:* ref/abs_twice:W_in ref/abs_twice:W_out]
 init kinks at bounded density 55794fc9a29afb380193
+[ref/scores_ein:tensor scales ref/scores_reduce:tensor scales ref/sigmoid_attention:tensor scales]
+k c0de6e1298de0b861a7b
+q 87d2525e4edad641580e
+v a190f8575d80f3a6c85c
 [learned_temperature:* learned_temperature:W_in learned_temperature:W_out learned_temperature:effective/probe learned_temperature:probe_0 ref/learned_temperature:* ref/learned_temperature:W_in ref/learned_temperature:W_out ref/learned_temperature:effective/probe ref/learned_temperature:probe_0 ref/softmax_bias:* ref/softmax_bias:W_in ref/softmax_bias:W_out ref/softmax_bias:effective/probe ref/softmax_bias:probe_0 ref/softmax_capped:* ref/softmax_capped:W_in ref/softmax_capped:W_out ref/softmax_capped:effective/probe ref/softmax_live_max:* ref/softmax_live_max:W_in ref/softmax_live_max:W_out ref/softmax_live_max:effective/probe ref/softmax_mean_shift:* ref/softmax_mean_shift:W_in ref/softmax_mean_shift:W_out ref/softmax_mean_shift:effective/probe ref/softmax_noshift:* ref/softmax_noshift:W_in ref/softmax_noshift:W_out ref/softmax_noshift:effective/probe ref/softmax_temp:* ref/softmax_temp:W_in ref/softmax_temp:W_out ref/softmax_temp:effective/probe ref/softmax_temp_hand:* ref/softmax_temp_hand:W_in ref/softmax_temp_hand:W_out ref/softmax_temp_hand:effective/probe softmax_bias:* softmax_bias:W_in softmax_bias:W_out softmax_bias:effective/probe softmax_bias:probe_0 softmax_capped:* softmax_capped:W_in softmax_capped:W_out softmax_capped:effective/probe]
 key-count score rate b57633ee6ebb23119006
 spread feature softmax 9781c77c90bb29ac71e2
+[ref/parallel_act:tensor scales]
+left 8cf5d3a41e4ab4547f55
+[ref/rms_two_axes:tensor scales]
+merge 6b4de774dc79ed02227a
+split c32a41d93ea5b1972200
+[ref/scores_ein:tensor scales ref/scores_reduce:tensor scales]
+mix 747e9449443bfd53b9cc
+probe c9810e0dd61112b61fec
+weights 8ade261e17b857f12b98
 [learned_temperature:* learned_temperature:W_in learned_temperature:W_out learned_temperature:effective/probe_0 learned_temperature:probe_0 ref/learned_temperature:* ref/learned_temperature:W_in ref/learned_temperature:W_out ref/learned_temperature:effective/probe_0 ref/learned_temperature:probe_0]
 multiplier scale bounds 89781778cefeacb0569d
 uncorrelated copy gradients 6d38d1a4bc2b05177658
@@ -174,12 +199,30 @@ one-sided gradient coefficients aa5f797c8a894e9fbcb1
 orthogonal addends 598a8a776531ce920e43
 [ref/gated_residual:obligations ref/parallel_act:obligations ref/residual_ab:obligations ref/residual_ba:obligations]
 orthogonal addends 9465f825eed966bc3235
+[ref/half_div:tensor scales ref/half_left:tensor scales ref/half_mul:tensor scales ref/sigmoid_tanh:tensor scales]
+probe 12307e7e3c57b63f45ab
+[abs_twice:tensor scales phase_gate:tensor scales ref/abs_max:tensor scales ref/abs_relu:tensor scales ref/abs_twice:tensor scales ref/gelu_tanh_hand:tensor scales ref/layer_div:tensor scales ref/layer_hand:tensor scales ref/lerp_rewritten:tensor scales ref/phase_gate:tensor scales ref/rms_div:tensor scales ref/rms_eps_first:tensor scales ref/rms_inverse_first:tensor scales ref/rms_two_axes:tensor scales ref/rms_user:tensor scales ref/rms_xx:tensor scales ref/sigmoid_attention:tensor scales ref/silu_gate:tensor scales ref/silu_tanh:tensor scales ref/smooth_clip:tensor scales ref/swish_hand:tensor scales smooth_clip:tensor scales]
+probe 36c37f34fbf28a734ebb
+[ref/gated_residual:tensor scales ref/glu_tanh:tensor scales ref/linear_transpose:tensor scales ref/linear_weight_first:tensor scales ref/parallel_act:tensor scales ref/residual_ab:tensor scales ref/residual_ba:tensor scales ref/sine_skip:tensor scales ref/transposed_weight:tensor scales]
+probe 7dacdeb1386ca08a583d
 [ref/lerp_rewritten:gradients]
 probe d1bba98727cf44cc33ad
+[learned_temperature:tensor scales ref/learned_temperature:tensor scales ref/softmax_bias:tensor scales ref/softmax_capped:tensor scales ref/softmax_live_max:tensor scales ref/softmax_mean_shift:tensor scales ref/softmax_noshift:tensor scales ref/softmax_temp:tensor scales ref/softmax_temp_hand:tensor scales softmax_bias:tensor scales softmax_capped:tensor scales]
+probe dd1fce1341353923487b
+[ref/softmax_bias:tensor scales ref/softmax_capped:tensor scales softmax_bias:tensor scales softmax_capped:tensor scales]
+probe_0 1a0dd5250a76cbb71da9
 [learned_temperature:gradients ref/learned_temperature:gradients]
 probe_0 5f4ed77ee215a5159d7e
+[learned_temperature:tensor scales ref/learned_temperature:tensor scales]
+probe_0 737e210614a4b4a4f091
+[abs_twice:tensor scales phase_gate:tensor scales ref/phase_gate:tensor scales ref/smooth_clip:tensor scales smooth_clip:tensor scales]
+probe_0 b0894744a7c8f6b5a8bd
 [learned_temperature:* learned_temperature:W_in learned_temperature:W_out learned_temperature:effective/probe_0 learned_temperature:probe_0 ref/gated_residual:* ref/gated_residual:W_in ref/gated_residual:W_out ref/gated_residual:a ref/gated_residual:b ref/gated_residual:effective/change ref/glu_tanh:* ref/glu_tanh:W_in ref/glu_tanh:W_out ref/glu_tanh:a ref/glu_tanh:b ref/glu_tanh:effective/probe ref/learned_temperature:* ref/learned_temperature:W_in ref/learned_temperature:W_out ref/learned_temperature:effective/probe_0 ref/learned_temperature:probe_0 ref/lerp_rewritten:* ref/lerp_rewritten:W_in ref/lerp_rewritten:W_out ref/lerp_rewritten:effective/probe ref/lerp_rewritten:probe ref/scores_ein:* ref/scores_ein:W_in ref/scores_ein:W_out ref/scores_ein:effective/mix ref/scores_ein:effective/probe ref/scores_ein:k ref/scores_ein:q ref/scores_ein:v ref/scores_reduce:* ref/scores_reduce:W_in ref/scores_reduce:W_out ref/scores_reduce:effective/mix ref/scores_reduce:effective/probe ref/scores_reduce:k ref/scores_reduce:q ref/scores_reduce:v ref/sigmoid_attention:* ref/sigmoid_attention:W_in ref/sigmoid_attention:W_out ref/sigmoid_attention:effective/probe ref/sigmoid_attention:effective/products ref/sigmoid_attention:k ref/sigmoid_attention:q ref/sigmoid_attention:v]
 product change moments 17535263d7fd3c04a20d
+[ref/sigmoid_attention:tensor scales]
+products 02852780f20cc43d1d28
+score e0da80957b0ce4df94d6
+weights f30dff99371d6ab79fe4
 [ref/gated_residual:obligations ref/glu_tanh:obligations ref/parallel_act:obligations ref/residual_ab:obligations ref/residual_ba:obligations]
 random backward independence 2e3d9f9369d5dccf2a01
 random forward independence d8eda6ab273451c4f740
@@ -231,6 +274,8 @@ readout coherence, generic constants a74d1fd717cb374eb81a
 readout coherence, generic constants aef84bcbbc368070dde3
 [ref/half_div:* ref/half_left:* ref/half_mul:*]
 readout coherence, generic constants ea6e22f85fb1f1d75584
+[ref/glu_tanh:tensor scales ref/parallel_act:tensor scales]
+right a0242ef85763dd90feff
 [ref/scores_ein:* ref/scores_ein:W_in ref/scores_ein:W_out ref/scores_ein:effective/mix ref/scores_ein:effective/weights ref/scores_ein:k ref/scores_ein:q ref/scores_ein:v ref/scores_reduce:* ref/scores_reduce:W_in ref/scores_reduce:W_out ref/scores_reduce:effective/mix ref/scores_reduce:effective/weights ref/scores_reduce:k ref/scores_reduce:q ref/scores_reduce:v ref/sigmoid_attention:* ref/sigmoid_attention:W_in ref/sigmoid_attention:W_out ref/sigmoid_attention:effective/probe ref/sigmoid_attention:k ref/sigmoid_attention:q ref/sigmoid_attention:v]
 spread attention 38fef7f2289c971d2f8a
 spread attention beyond the sample e09e81ec3141c3d9df25
@@ -238,6 +283,10 @@ spread attention beyond the sample e09e81ec3141c3d9df25
 spread feature softmax derivative 7b0f47d5c94ff15e32e9
 [ref/parallel_act:* ref/parallel_act:W_in ref/parallel_act:W_out ref/parallel_act:a ref/parallel_act:b ref/silu_gate:* ref/silu_gate:W_in ref/silu_gate:W_out ref/silu_tanh:* ref/silu_tanh:W_in ref/silu_tanh:W_out ref/smooth_clip:* ref/smooth_clip:W_in ref/smooth_clip:W_out ref/swish_hand:* ref/swish_hand:W_in ref/swish_hand:W_out smooth_clip:* smooth_clip:W_in smooth_clip:W_out]
 symmetric activation input 1f9c5f38b43b7e3d0480
+[ref/lerp_rewritten:tensor scales]
+target 7d40fd3766f572b603f8
+[ref/softmax_temp:tensor scales ref/softmax_temp_hand:tensor scales]
+temp de163f958f645d1c3621
 [learned_temperature:* learned_temperature:probe_0 ref/learned_temperature:* ref/learned_temperature:probe_0 ref/scores_ein:* ref/scores_ein:W_out ref/scores_reduce:* ref/scores_reduce:W_out ref/sigmoid_attention:* ref/sigmoid_attention:W_out]
 use-sum noncancellation a6e553c6a8fd56054d19
 use-sum noncancellation beyond the sample c6e16f13f1ee117faf4c
