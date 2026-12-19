@@ -184,6 +184,9 @@ def _pair_axes(cell, actual, keys):
 
 def contraction(product, ports, scaled):
     """Bind the role counts to a shipped sum. Correspondence checks the actual axis incidences."""
+    from .run import is_run
+    require(all(sum(map(is_run, a.labels)) <= 1 for a in product.args), product,
+            "at most one variable-width position axis per operand")
     over = tuple(l.dim for l in ports.over)
 
     def build(g, name, factor, a, b):

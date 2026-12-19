@@ -139,7 +139,7 @@ def roles(out):
     if key in left & right or any(l.sort != term.FEATURE for l in (*over, *exclusive) if l != key):
         return None
     first = next((l for l in out.labels if l in exclusive), None)
-    if key in left or key is None and (right < left or first in right and not left < right):
+    if key in left or key is None and (right < left or left - right and first in right):
         a, b = b, a
     return Roles(a, b, over, key=key)
 
