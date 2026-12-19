@@ -1232,7 +1232,7 @@ def orders(derivation, optimizer, damping: bool = True, reading=None, peak: dict
     orders whose fixed point the training-scale reading sets are `Orders.trained_alignment` (`TRAINED_ALIGNMENT`);
     memoised on the derivation (`Derivation.orders_memo`)."""
     read = (derivation.graph, derivation.assumptions, derivation.params, derivation.scales, derivation.forward,
-            derivation.evaluated_factors, optimizer, reading)
+            derivation.evaluated_factors, optimizer, reading, core.available())
     if peak is None:
         linear = {p: r for p, r in derivation.params.items()
                   if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry)}

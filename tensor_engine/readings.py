@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Mapping
 
-from . import fixpoint
+from . import core, fixpoint
 from .onset import orders
 from .provenance import scoped, zero_set
 from .rules import reselects
@@ -24,7 +24,7 @@ def reading(d: Derivation, scales: Mapping, **assumptions) -> Derivation:
 def step_one_orders(d: Derivation, optimizer, damping: bool = True):
     """`onset.orders` damped by the eps the executed rules size (`eps_sized_for`, as `parameterize` does: an unsized eps
     would read the training gradient), or undamped (``damping`` False), memoised on ``d``."""
-    key = ("step one orders", optimizer, damping)
+    key = ("step one orders", optimizer, damping, core.available())
     if key not in d.orders_memo:
         d.orders_memo[key] = orders(eps_sized_for(d, optimizer), optimizer, damping)
     return d.orders_memo[key]

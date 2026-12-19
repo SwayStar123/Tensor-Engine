@@ -107,9 +107,10 @@ def _wire(join, out, sizes):
 
 
 def _slots(tensor, labels, rank):
-    """One feature index or zero per executed axis, including slots spanned by position runs."""
+    """Keep the label boundaries as well as the physical axes. In particular an
+    inferred run occupying no axes is not interchangeable with an absent run."""
     indices = {l: i for i, l in enumerate(reads.feature_labels(tensor, labels), 1)}
-    return sequence(indices.get(l, 0) for l, n in spread_axes(rank, labels) for _ in range(n))
+    return sequence(f"{indices.get(l, 0)} {n}" for l, n in spread_axes(rank, labels))
 
 
 @lru_cache(maxsize=4096)
@@ -219,7 +220,7 @@ def _plans(graph, native, length):
 
     exclusive = _exclusive(graph, transports) if candidates and native else {}
     found, pending, forward = {}, set(), {}
-    bindings, leaders = ({}, {}), {}
+    bindings = {}, {}
     for reader, d, parts in candidates:
         for i, (op, out) in enumerate(parts):
             matched = (native and len(reader.inputs) == 2 and len(op.inputs) == len(parts[1 - i][0].inputs)
@@ -235,7 +236,7 @@ def _plans(graph, native, length):
                 axis = labels[_axis(op, out, leaf)]
                 effects = core.ask(f"blocks.effects {axis} {wire}").split()
                 pair = tuple(join for join, _ in parts)
-                forward[reader] = (leaders.setdefault(pair, reader) is reader, pair, effects)
+                forward[reader] = (pair, effects)
     return found, pending, forward
 
 
@@ -244,19 +245,31 @@ def _current(graph):
 
 
 def readers(graph):
-    """Reuse a mask verdict across matching users. The first user refreshes it on each stream sweep."""
+    """Bindings in graph order, sharing a fresh support snapshot at each pass's first reader."""
     cache = {}
-    return {op: (first, pair, effects, cache) for op, (first, pair, effects) in _current(graph)[2].items()}
+    return {op: (i == 0, pair, effects, cache)
+            for i, (op, (pair, effects)) in enumerate(_current(graph)[2].items())}
 
 
 def _masked(binding, query, flags, effect):
     first, pair, effects, cache = binding
-    key = query, pair
-    if first or key not in cache:
-        a, b = pair
-        mask = sequence(f"{flags(x)} {flags(y)}" for x, y in zip(a.inputs, b.inputs, strict=True))
-        cache[key] = core.ask(f"{query} {mask}") == "true"
-    return cache[key] and effects[effect] == "true"
+    if first:
+        cache.clear()
+    rows, signatures, verdicts = cache.setdefault(query, ({}, {}, {}))
+
+    def row(join):
+        if join not in rows:
+            values = tuple(flags(t) for t in join.inputs)
+            rows[join] = signatures.setdefault(values, (len(signatures), values))
+        return rows[join]
+
+    # Read each join once even for a complete bipartite graph. Compare the
+    # interned support profiles, not the consumer programs or tensor pairs.
+    (a, left), (b, right) = map(row, pair)
+    if (a, b) not in verdicts:
+        mask = sequence(f"{x} {y}" for x, y in zip(left, right, strict=True))
+        verdicts[a, b] = core.ask(f"{query} {mask}") == "true"
+    return verdicts[a, b] and effects[effect] == "true"
 
 
 def disjoint(binding, zero):
