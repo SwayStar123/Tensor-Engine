@@ -313,7 +313,10 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
         for a, b in zip(torch.autograd.grad(source, sources, seed, retain_graph=True), gradients, strict=True):
             torch.testing.assert_close(a, b)
 
-    def check_expansion(result, rules, start, y, transpose=False):
+    state = rng.get_state()
+
+    def check_expansion(result, rules, start, y, transpose=False, formula=None):
+        rng.set_state(state)
         g = result.graph
         shape = Shape({k: d.base_size for k, d in g.dims.items()}, ratios.copy(), {})
         draw_seed = 321
@@ -355,13 +358,18 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
             h = linear(data, "W_in")
             ports = [h if port.name == "W_in" else linear(h, port.name).reshape_as(sampled)
                      for port, sampled in zip(inputs, xs)]
-            target = interpret(definition, None, ports, weight, ctx)
+            if formula is None:
+                target = interpret(definition, None, ports, weight, ctx)
+            else:
+                target = formula(*ports) if weight is None else formula(*ports, weight)
             if probe.layout == "scores":
                 target = target.softmax(-1) @ linear(h, "v")
             if probe.layout == "split":
                 target = linear(target, "merge")
             expected = linear(target, "W_out")
-            (actual,), _ = model(None, inputs={"x": data})
+            (actual,), recorded = model(None, inputs={"x": data}, record=True)
+            intermediates.append({key: (param, recorded[key][0].clone())
+                                  for key, (param, _) in intermediates[-1].items()})
             torch.testing.assert_close(actual, expected)
             upstream = torch.randn(expected.shape, generator=rng, dtype=expected.dtype)
             unchanged()
@@ -386,15 +394,16 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
                     parameter.copy_(snapshot[key])
                     parameter.grad = None
 
-        intermediates = {}
+        intermediates = []
 
         def execute():
+            intermediates.append({})
             values = {x.name: v for x, v in zip(inputs, xs)}
             for op in g.ops[start:]:
                 values[op.output.name] = model.execute(op, [values[x.name] for x in op.inputs], 0)
                 if op.output.name == y.name:
                     return values[y.name]
-                intermediates[op.output.name] = (op.param is not None, values[op.output.name].detach())
+                intermediates[-1][op.output.name] = (op.param is not None, values[op.output.name].detach().clone())
             raise AssertionError(y.name)
 
         if not params:
@@ -856,6 +865,7 @@ def site_map(reference, candidate, declared=(), *, shift_axes=()):
     aliases = dict(declared)
     assert len(aliases) == len(declared)
     reserved = set(aliases.values())
+    assert len(reference) == len(candidate)
     available = {}
     for key in candidate[0]:
         if key not in reserved:
@@ -914,14 +924,14 @@ def run(name, probe, respelling, registered=None):
         # Reconstruct the applicable credit from the actual claim reads, even on first acceptance.
         expected_credit = statuses(derived, rules, rendered)
         assert all(r.verification == expected_credit[k] for k, r in rules.items()), "incorrect proof credit"
-        for _, _, _, execute in single:
-            execute(derived, rules, start, output, transpose)
-        base = check(derived, rules, start, output, transpose)
-        wide = wide_check(derived, rules, start, output, transpose)
+        snapshots = []
+        formula = None if respelling else probe.reference
+        for execute in (check, wide_check, *(x[-1] for x in single)):
+            snapshots.extend(execute(derived, rules, start, output, transpose, formula))
         if probe.mass_axes:
             normalized = (output.dims[i] for i in probe.mass_axes if -len(output.dims) <= i < 0)
             assert derived.forward[output.name] == -volume(normalized)
-        return coefficients(derived, rules), (base, wide)
+        return coefficients(derived, rules), snapshots
 
     builder = probe.reference if respelling else probe.shipped
     if builder:
@@ -1280,6 +1290,12 @@ def test_generality_plants():
     with patch.object(GraphModel, "execute", float_fault), pytest.raises(AssertionError):
         run("phase_gate", probe, False)
 
+    def clipped(x, fn, act=torch_ops.act):
+        return act(x.clamp(-3, 3) if fn == "silu" else x, fn)
+
+    with patch.object(torch_ops, "act", clipped), pytest.raises(AssertionError, match="not close"):
+        run("smooth_clip", NOVEL["smooth_clip"], False)
+
     def disconnect(model, *args, forward=GraphModel.forward, **kwargs):
         for key in list(model.params):
             model.params[key] = torch.nn.Parameter(model.params[key].detach().clone())
@@ -1353,6 +1369,24 @@ def test_generality_plants():
 
     with patch.object(GraphModel, "execute", skip_zero), pytest.raises(AssertionError, match="missing pullback"):
         run("softmax_bias", bias, False)
+
+    def compensated(graph, definition, inputs, name, define=Graph.define):
+        y = define(graph, definition, inputs, name)
+        graph.tensors["probe_0"].producer.attrs["negate_initial"] = True
+        y.producer.attrs["undo_negation"] = True
+        return y
+
+    def negate_initial(model, op, xs, layer, execute=GraphModel.execute):
+        bias_value = model.params[model.key("probe_0", 0)]
+        corrupt = xs[0].dtype == torch.float32 and not torch.count_nonzero(bias_value)
+        if corrupt and op.attrs.get("undo_negation"):
+            xs = [-xs[0]]
+        value = execute(model, op, xs, layer)
+        return -value if corrupt and op.attrs.get("negate_initial") else value
+
+    with patch.object(Graph, "define", compensated), patch.object(GraphModel, "execute", negate_initial):
+        with pytest.raises(AssertionError, match="declare correspondence"):
+            run("softmax_bias", bias, False)
 
     def zeroed(model, op):
         value = initialize(model, op)
@@ -1534,7 +1568,8 @@ def test_reference_layouts():
         derived = derive_for(finish(output), ADAM)
         rules = parameterize(derived, ADAM)
         probe = replace(RESPELLINGS["abs_twice"], term=lambda x: t.softmax(t.co("abs", x), x.labels[-1]))
-        sites = [example(probe, inputs, ratio)[-1](derived, rules, start, output) for ratio in (1, 2)]
+        sites = [snapshot for ratio in (1, 2)
+                 for snapshot in example(probe, inputs, ratio)[-1](derived, rules, start, output)]
         return coefficients(derived, rules), sites
 
     single, left_sites = repeated_abs(1)
