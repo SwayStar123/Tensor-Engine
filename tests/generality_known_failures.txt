@@ -1,0 +1,43 @@
+abs_relu define: Co(neg)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
+cumsum_mixer define: Rec[b, p, d]: need a differentiated transition bound for this recurrence
+gated_residual define: Co(mul)[b, p, d]: need a joint fourth-moment bound for a product sharing a source
+gelu_tanh_hand define: Co(add)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
+glu_tanh define: Co(mul)[b, p, d]: need a joint fourth-moment bound for a product sharing a source
+half_div define: Co(div)[b, p, d]: need the same computation and labelled axes in the expanded definition
+half_left define: Co(mul)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
+half_mul define: Co(mul)[b, p, d]: need the same computation and labelled axes in the expanded definition
+layer_div define: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
+layer_hand define: Co(mul)[b, p, d]: need the same computation and labelled axes in the expanded definition
+lerp_rewritten define: Co(add)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
+linear_transpose define: Ein[b, p, d#out]: need a full input and output side for the matrix action
+linear_weight_first define: Co(mul)[b, p, d/out_dims0]: need the declared hand rule, not an instruction transfer
+mean_abs_norm define: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
+parallel_act define: Co(add)[b, p, d]: need the declared hand rule, not an instruction transfer
+powermean4 define: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
+relu_max define: Co(max)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
+residual_ab define: Co(add)[b, p, d]: need the declared hand rule, not an instruction transfer
+residual_ba define: Co(add)[b, p, d]: need the declared hand rule, not an instruction transfer
+rms_div define: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
+rms_eps_first define: Co(mul)[b, p, d]: need the same computation and labelled axes in the expanded definition
+rms_inverse_first define: Co(mul)[b, p, d]: need the same computation and labelled axes in the expanded definition
+rms_pool define: Co(sq)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
+rms_two_axes define: Co(mul)[b, p, heads, hd]: need the same computation and labelled axes in the expanded definition
+rms_user define: Co(mul)[b, p, d]: need the same computation and labelled axes in the expanded definition
+rms_xx define: Co(mul)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
+scaled_residual define: Co(add)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
+scores_ein define: Ein[b, p, k]: need a Gram law for this contraction and its two adjoint sums
+scores_reduce define: Ein[b, p, k]: need a Gram law for this contraction and its two adjoint sums
+sigmoid_attention define: Ein[b, p, k]: need a Gram law for this contraction and its two adjoint sums
+sigmoid_tanh define: Co(div)[b, p, d]: need the same computation and labelled axes in the expanded definition
+silu_exp define: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
+silu_gate define: Co(mul)[b, p, d]: need a joint fourth-moment bound for a product sharing a source
+sine_skip define: Co(add)[b, p, d]: need the declared hand rule, not an instruction transfer
+softmax_live_max define: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
+softmax_mean_shift define: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
+softmax_noshift define: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
+softmax_temp define: Co(div)[b, p, d]: need the same computation and labelled axes in the expanded definition
+softmax_temp_hand define: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
+softmax_two_axes define: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
+softsign define: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
+swish_hand define: Co(mul)[b, p, d]: need a joint fourth-moment bound for a product sharing a source
+transposed_weight define: Co(mul)[b, p, d/out_dims0]: need the declared hand rule, not an instruction transfer
