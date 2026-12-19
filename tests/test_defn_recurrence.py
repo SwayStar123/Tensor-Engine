@@ -49,8 +49,9 @@ def _scan(g, h, case, variant):
             dot = t.ein(c.labels, state, b) if variant == "dots" else t.ein(c.labels, b, state)
             state = t.co("sub", state, t.co("mul", w, dot))
         write = t.co("mul", a if variant == "untied" else w, c)
-        y = t.co("add", write, state) if variant == "sum" else t.co("add", state, write)
-        return y, t.ein(c.labels, y, a) if variant == "dots" else t.ein(c.labels, a, y)
+        y = t.co("add", t.co("mul", c, w), state) if variant == "sum" else t.co("add", state, write)
+        read = state if variant == "before" else y
+        return y, t.ein(c.labels, read, a) if variant == "dots" else t.ein(c.labels, a, read)
 
     rec = t.recurrence(args, (t.B, *args[0].labels[2:], args[2].labels[-1]), args[2].labels, Mono(), step, "state")
     if variant == "ports":
@@ -99,8 +100,9 @@ def test_unroll_matches_the_registered_coefficients_and_vjp(case, variant):
 def test_transition_is_not_a_write_or_read_certificate(monkeypatch):
     with pytest.raises(DerivationError, match="non-expansive"):
         _coefficients("gated", "expanding")
-    with pytest.raises(DerivationError, match="write and read"):
-        _coefficients("gated", "untied")
+    for fault in ("untied", "before"):
+        with pytest.raises(DerivationError, match="write and read"):
+            _coefficients("gated", fault)
     monkeypatch.setattr(core, "_LIB", None)
     for case in ("prefix", "gated"):
         with pytest.raises(DerivationError, match="transition"):
@@ -114,3 +116,26 @@ def test_a_growing_incoherent_memory_needs_the_actual_cross_term():
         d = derive_for(g, ADAM)
         assert (CROSS_TERM in d.stated) == independent
         assert d.forward["o"] - d.forward["W_v"] == Mono.of(seq="1/2" if independent else 1)
+
+
+def test_gate_lifting_does_not_drop_unbound_or_unused_inputs():
+    g = Graph()
+    d = g.dim("d", width=1, base_size=4)
+    h = g.input("x", d, encoding="dense")
+    rec, xs, _ = _scan(g, h, "gated", "inline")
+    extra = t.Input(rec.args[0].labels, len(xs))
+    unused = replace(rec, args=(*rec.args, extra), at=(*rec.at, t.Slot(rec.at[0].labels)))
+    with pytest.raises(DerivationError, match="write and read"):
+        g.define(t.Defn(unused), xs, "probe")
+    assert "probe" not in g.tensors
+
+
+def test_decay_pullback_must_match_the_broadcast_axes():
+    g = Graph()
+    d = g.dim("d", width=1, base_size=4)
+    _, _, reference = _scan(g, g.input("x", d, encoding="dense"), "gated", None)
+    op = reference().producer
+    assert of(op)._rules(op) is of(op).rule_set
+    op.attrs["per"] = "head"
+    with pytest.raises(DerivationError, match="actual labelled arguments"):
+        of(op)._rules(op)

@@ -45,9 +45,9 @@ def _layout(t):
             or not all(type(a) is term.Slot for a in (t.state, *t.at))
             or len(set((t.state, *t.at))) != len(t.at) + 1):
         return False
-    return (t.next.labels == t.state.labels and t.labels == (*t.labels[:2], *t.out.labels[1:])
+    return (set(t.next.labels) == set(t.state.labels) and t.labels == (*t.labels[:2], *t.out.labels[1:])
             and all(x.labels and x.labels[0] == term.B and len(set(x.labels)) == len(x.labels)
-                    and all(l.sort == term.FEATURE and not l.packed for l in x.labels[1:])
+                    and all(l.sort == term.FEATURE and l.dim is not None and not l.packed for l in x.labels[1:])
                     for x in (t.state, *t.at, t.out))
             and all(a.labels == (*t.labels[:2], *at.labels[1:]) for a, at in zip(t.args, t.at)))
 
@@ -82,9 +82,16 @@ def _equations(t, following, read):
 
     def wire(x):
         op = Op("", inputs, Tensor("", dims(x)))
-        return valued(op, term.Defn(ports[x]), "", axes=axes)[0]
+        return valued(op, term.Defn(x), "", axes=axes)[0]
 
-    return core.equivalent(wire(t.next), wire(following)) and core.equivalent(wire(t.out), wire(read))
+    def state(x):
+        # The Rec interpreter aligns the next state by label, even when the outer product was reversed.
+        if t.next.labels != t.state.labels:
+            return term.ein(t.state.labels, ports[x], term.Const((), 1))
+        return ports[x]
+
+    return (core.equivalent(wire(state(t.next)), wire(state(following)))
+            and core.equivalent(wire(ports[t.out]), wire(ports[read])))
 
 
 @fact
@@ -150,7 +157,8 @@ class _Prefix(Reading):
     """The additive step unrolls to a lower triangular sum, not a local Rec in the scan kernel."""
     def bind(self, graph, inputs, name, factor=ONE):
         operand, = self.operands
-        require(isinstance(operand.node, term.Input), self.node, "a bound prefix input")
+        require(isinstance(operand.node, term.Input) and self.node.args == (operand.source,),
+                self.node, "a bound prefix input")
         x = operand.bind(graph, inputs, name, factor)
         return self.build(graph, name, factor, x)
 
@@ -179,7 +187,7 @@ def _lift(t):
         if (type(x) is term.Co and len(x.args) == 1 and x.args[0] in lifted
                 and x.labels == x.args[0].labels and x.attr is None):
             lifted[x] = term.co(x.fn, lifted[x.args[0]])
-    if len(lifted) == len(t.at):
+    if len(lifted) == len(t.at) or not set(t.at) <= set(nodes):
         return t
     ports, body = {}, {}
     for x in nodes:
@@ -211,7 +219,16 @@ def reading(t, visit):
         # Compare with the registered kernel's own equations, not a second attribute decoder.
         p = of(op)
         declared = type(p).defn(p, op)
-        return declared is not None and agrees(cell, declared.out, op)
+        if declared is None or not agrees(cell, declared.out, op):
+            return False
+        # The registered VJP must sum exactly the axes over which the diagonal broadcasts.
+        if transition.decay is None:
+            return True
+        from ..rulelang.semantics import condition
+        try:
+            return condition(CHANNEL_DECAY, op) == (transition.decay.labels == eq.state.labels[:-1])
+        except KeyError:
+            return False
 
     cell = Reading(t, operands, emit(step, transition), summary(unroll, 0), original=eq, domain=domain)
     return cell
