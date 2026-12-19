@@ -1006,9 +1006,8 @@ def test_controls_cover_every_probe():
     assert {fact for fact, *_ in PLANTED} == set(soundness.CHECKS)
 
 
-def test_every_probed_default_has_a_control_where_the_default_is_wrong():
-    """A `Primitive` hook whose constant default is admitted as `Probed:` (`tools.code_check`, rule constant-hook) names
-    a probe, and a control has a kind rely on that default where it is false (the probe must refute it)."""
+def test_no_primitive_default_relies_on_a_probe():
+    """The last Probed: default, multiplicative_inputs, is now derived from the term's slots."""
     import ast
     import inspect
     from pathlib import Path
@@ -1022,12 +1021,7 @@ def test_every_probed_default_has_a_control_where_the_default_is_wrong():
     probed |= {(n.target if isinstance(n, ast.AnnAssign) else n.targets[0]).id: m[2] for n in cls.body
                if isinstance(n, (ast.Assign, ast.AnnAssign)) and (m := code_check.JUSTIFIED.search(" ".join(
                    source.comments.get(k, "").lstrip("# ") for k in range(n.lineno, n.end_lineno + 1)))) and m[2]}
-    assert probed
-    for hook, fact in probed.items():
-        base = getattr(Primitive, hook)
-        assert fact in soundness.CHECKS, hook
-        assert any(f == fact and (value is base if attribute == hook else getattr(type(PRIMITIVES[kind]), hook) is base)
-                   for f, kind, attribute, value in PLANTED), f"no control plants {hook}'s default where it is wrong"
+    assert not probed, probed
 
 
 def test_a_violation_only_after_the_first_layer_is_refuted(monkeypatch):
