@@ -27,6 +27,7 @@ import torch
 from tensor_engine import ADAM, DerivationError, Graph, Mono, derive_for, measurable, parameterize
 from tensor_engine.assumptions import Checked, Decision, Propagation, Stated, Verdict, entry_name
 from tensor_engine.claims.core import claims_computed
+from tensor_engine.calculus import update_descriptor
 from tensor_engine.defn import term as t
 from tensor_engine.defn.run import _Interpreter, interpret, is_run
 from tensor_engine.lp import Certificate, SearchCertificate, verify
@@ -457,16 +458,22 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
 
         def whole(weight_key=None):
             # Independently wire the complete classifier, including the attention read and final head.
+            projections = {}
+
             def linear(x, name):
                 matrix = snapshot[model.key(name, 0)]
-                return project(x, matrix, len(g.params[name].in_dims))
+                flat = project(x, matrix, len(g.params[name].in_dims))
+                shape = tuple(size(d) for d in g.params[name].out_dims)
+                projections[name] = flat.reshape(*flat.shape[:-1], *shape)
+                return projections[name]
 
             weight = snapshot[weight_key] if weight_key else None
             if transpose:
                 weight = weight.mT
 
             data = sample((g.dims["feats"],), (2, 3))
-            h = linear(data, "W_in")
+            reference_data = data.detach().clone().requires_grad_()
+            h = linear(reference_data, "W_in")
             ports = [h if port.name == "W_in" else linear(h, port.name).reshape_as(sampled)
                      for port, sampled in zip(inputs, xs)]
             if formula is None:
@@ -475,7 +482,8 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
                 target = formula(*ports) if weight is None else formula(*ports, weight)
             local_reference = target
             if probe.layout == "scores":
-                target = target.softmax(-1) @ linear(h, "v")
+                projections["weights"] = target.softmax(-1)
+                target = projections["mix"] = projections["weights"] @ linear(h, "v")
             if probe.layout == "split":
                 target = linear(target, "merge")
             expected = linear(target, "W_out")
@@ -488,15 +496,21 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
                 check_mass(local, probe.mass_axes)
             # Check the probe boundary itself: downstream operations could compensate.
             left = adjoints(local, [data, *original.values()], seed)
-            right = adjoints(local_reference, [data, *snapshot.values()], seed)
+            right = adjoints(local_reference, [reference_data, *snapshot.values()], seed)
             for a, b in zip(left, right, strict=True):
                 torch.testing.assert_close(a, b)
             capture({key: recorded[key][0] for key in flags}, flags, local, seed, ports, weight)
             torch.testing.assert_close(actual, expected)
             upstream = torch.randn(expected.shape, generator=rng, dtype=expected.dtype)
             unchanged()
+            boundaries = [recorded[key][0] for key in projections]
+            left = adjoints(actual, boundaries, upstream)
+            right = adjoints(expected, projections.values(), upstream)
+            for name, value, a, b in zip(projections, boundaries, left, right, strict=True):
+                torch.testing.assert_close(value, projections[name], msg=f"wrong projected value at {name}")
+                torch.testing.assert_close(a, b, msg=f"wrong projected adjoint at {name}")
             grads = torch.autograd.grad(actual, [data, *original.values()], upstream)
-            expected_grads = torch.autograd.grad(expected, [data, *snapshot.values()], upstream)
+            expected_grads = torch.autograd.grad(expected, [reference_data, *snapshot.values()], upstream)
             for a, b in zip(grads, expected_grads, strict=True):
                 torch.testing.assert_close(a, b)
             unchanged()
@@ -733,6 +747,7 @@ def coefficients(result, rules=None, rendered=None, request=None):
         r = rules[name]
         assert (result.scales[name].sigma, result.scales[name].mu) == (p.sigma, p.mu)
         assert r.shape == " x ".join(d.name for d in p.param.shape)
+        assert r.update == update_descriptor(ADAM, p.param, p.geometry), "wrong update descriptor"
         assert r.stock == "AdamW" and r.update_identity == ("adam", False) and r.exposure == Exposure()
         assert r.role is not None and r.role == roles[name] and set(r.role.gates) <= result.params.keys()
         assert r.status is Status.STEPPED and r.param == name == p.param.name
@@ -1556,6 +1571,22 @@ def test_generality_plants():
 
     with patch.object(GraphModel, "execute", shared_compensation), pytest.raises(AssertionError, match="absent from source"):
         run("phase_gate", probe, False)
+
+    def cross_boundary(model, op, values, layer, recorded, original=GraphModel._run):
+        def scale(value, factor):
+            return value.detach() + factor * (value - value.detach()) if backward else value * factor
+
+        factor = model.shape.ratios["width"]
+        if op.output.name == "probe_0":
+            values[op.inputs[0]] = scale(values[op.inputs[0]], 1 / factor)
+        original(model, op, values, layer, recorded)
+        if op.output.name == "W_in":
+            values[op.output] = scale(values[op.output], factor)
+            recorded["W_in"][0] = values[op.output]
+
+    for backward, reason in ((False, "value"), (True, "adjoint")):
+        with patch.object(GraphModel, "_run", cross_boundary), pytest.raises(AssertionError, match=f"projected {reason} at W_in"):
+            run("phase_gate", probe, False)
 
     def shifted_forward(model, *args, forward=GraphModel.forward, **kwargs):
         logits, records = forward(model, *args, **kwargs)
