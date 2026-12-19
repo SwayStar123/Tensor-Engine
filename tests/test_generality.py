@@ -100,20 +100,19 @@ def fingerprint(definition, *, structural=False):
             return tuple(map(freeze, value))
         return value
 
-    dag, ports = [], {}
+    dag, pure = [], {}
 
     def record(node):
-        if structural and isinstance(node, t.Input):
-            # Repeated reads of one port do not constitute a new spelling.
-            port = (node.index, node.labels, node.one_hot)
-            if port in ports:
-                indexes[id(node)] = ports[port]
-                return
-            ports[port] = len(dag)
-        indexes[id(node)] = len(dag)
         annotations = {"name", "statistic", "slots", "axes"} if structural else set()
-        dag.append((type(node).__name__, tuple((f.name, freeze(getattr(node, f.name))) for f in fields(node)
-                                               if f.name not in annotations)))
+        entry = (type(node).__name__, tuple((f.name, freeze(getattr(node, f.name))) for f in fields(node)
+                                            if f.name not in annotations))
+        index = len(dag)
+        # Reconstructing a pure expression is not another operation. Keep fresh resources distinct.
+        if structural and isinstance(node, (t.Input, t.Co, t.Red, t.Ein, t.Stop, t.Const)):
+            index = pure.setdefault(digest(entry), index)
+        indexes[id(node)] = index
+        if index == len(dag):
+            dag.append(entry)
 
     for node in t.walk(definition.out, auxiliary=True):
         if isinstance(node, t.Rec):
@@ -471,6 +470,9 @@ def coefficients(result, rules=None):
                                   for name, r in rules.items()}
     premises["supports"] = {GradientBound(name, "conditional epsilon", tuple(p.eps_support))
                             for name, p in result.params.items()}
+    # Every field above is checked against this same set. Pin each relationship independently
+    # so that adding one more assumption is an additive change to the inventory.
+    premises["charged"] = {GradientBound(name, "required by every coefficient", ()) for name in required}
     premises["verification"] = {GradientBound(name, "proof", tuple(sorted(rule.verification.items())))
                                 for name, rule in rules.items()}
     assert all(premises.values())
@@ -581,7 +583,7 @@ def evidence_key(s, memo=None):
         return (s, s.family, s.convention, s.whole, s.gradient_rank, s.counted_rank, s.rank_floor,
                 links, tuple((link(child), claim) for child, claim in s.entails), rise)
     if isinstance(s, GradientBound) and s.kind == "proof":
-        return s._replace(evidence=tuple((k, replace(v, uncredited=())) for k, v in s.evidence))
+        return s._replace(evidence=tuple((k, replace(v, uncredited=(), stated=())) for k, v in s.evidence))
     if isinstance(s, GradientBound) and s.kind == "conditional epsilon":
         return (s, tuple(link(p) for p, _ in s.evidence))
     if isinstance(s, GradientBound) and s.kind == "crossover":
@@ -596,7 +598,10 @@ def check_premises(name, answer):
               for site, statements in answer.premises.items() for s in statements}
     needed = {pair for pair in premise_index()[name]
               if pair[0] != f"{name}:uncredited" or not credited(pair[1].rsplit(" ", 1)[0])}
-    assert needed == actual, (needed - actual, actual - needed)
+    additional = {(f"{name}:{site or '*'}", f"{s.name} {digest(evidence_key(s, memo))}")
+                  for site, statements in answer.premises.items() for s in statements
+                  if isinstance(s, Stated) or site == "charged"}
+    assert needed <= actual and actual - needed <= additional, (needed - actual, actual - needed)
 
 
 def match_shipped(actual, reference, aliases=None):
@@ -714,11 +719,13 @@ def run(name, probe, respelling, registered=None):
     if registered is not None:
         distinct(registered, name, definition)
 
+    single = [example(probe, inputs, ratio, torch.float32) for ratio in (1, 2)]
+
     def validate(derived, start, output, transpose=False):
         # The candidate must consume exactly the coordinates declared by the user.
         rules = parameterize(derived, ADAM)
-        for ratio in (1, 2):
-            example(probe, inputs, ratio, torch.float32)[-1](derived, rules, start, output, transpose)
+        for _, _, _, execute in single:
+            execute(derived, rules, start, output, transpose)
         base = check(derived, rules, start, output, transpose)
         wide = wide_check(derived, rules, start, output, transpose)
         if probe.mass_axes:
@@ -735,6 +742,8 @@ def run(name, probe, respelling, registered=None):
         check_balance(expected.rows, ref, shipped, probe, ports)
         check_premises(f"ref/{name}", expected)
     if not respelling:
+        for _, sample, compare32, _ in single:
+            compare32(probe.reference(*sample))
         compare(probe.reference(*args))
         wide_compare(probe.reference(*wide_args))
     start = len(g.ops)
@@ -943,10 +952,18 @@ def test_generality_plants():
 
     # Neither a premise shared by both graphs nor one unique to an expansion may silently disappear.
     check_premises("phase_gate", clean)
+    extended = replace(derivation, stated=(*derivation.stated, Stated("extra guard", "additional condition")))
+    check_premises("phase_gate", coefficients(extended))
+    extended_rules = parameterize(extended, ADAM)
+    credit = extended_rules["W_in"].verification
+    reduced = replace(credit["eps"], stated=tuple(x for x in credit["eps"].stated if x != "extra guard"))
+    wrong = replace(extended_rules["W_in"], verification={**credit, "eps": reduced})
+    with pytest.raises(AssertionError):
+        coefficients(extended, {**extended_rules, "W_in": wrong})
     with patch.dict(BRIDGES, {"act_lipschitz": "rule"}):
         upgraded = coefficients(derivation)
         check_premises("phase_gate", upgraded)
-    with pytest.raises(AssertionError):
+    with patch.dict(BRIDGES, {"act_lipschitz": "one-sided"}), pytest.raises(AssertionError):
         check_premises("phase_gate", upgraded)
     one = min(clean.premises["W_in"], key=repr)
     for changed in (set(), {replace(one, statement="unrelated", at=())}):
@@ -991,6 +1008,13 @@ def test_generality_plants():
         value = execute(model, op, xs, layer)
         return value * 0 if value.dtype == torch.float32 and op.output.name == "probe" else value
 
+    from tensor_engine import torch_ops
+
+    def shared_fault(x, fn, act=torch_ops.act):
+        return x if fn == "sigmoid" and x.dtype == torch.float32 else act(x, fn)
+
+    with patch.object(torch_ops, "act", shared_fault), pytest.raises(AssertionError):
+        run("phase_gate", probe, False)
     with patch.object(GraphModel, "execute", float_fault), pytest.raises(AssertionError):
         run("phase_gate", probe, False)
 
@@ -1492,6 +1516,13 @@ def test_ratchet_plants(tmp_path):
     distinct(registered, "square", t.Defn(t.co("mul", port, port)))
     with pytest.raises(AssertionError, match="duplicates"):
         distinct(registered, "copied read", t.Defn(t.co("mul", port, replace(port))))
+    q = t.co("sin", port)
+    distinct(registered, "shared sine", t.Defn(t.co("mul", q, q)))
+    with pytest.raises(AssertionError, match="duplicates"):
+        distinct(registered, "copied sine", t.Defn(t.co("mul", q, replace(q))))
+    operand = t.Param(())
+    distinct(registered, "tied", t.Defn(t.co("mul", operand, operand)))
+    distinct(registered, "independent", t.Defn(t.co("mul", operand, replace(operand))))
     registered = {}
     distinct(registered, "rms_user", rms)
     cap = example(NOVEL["softmax_capped"], inputs)[0]
