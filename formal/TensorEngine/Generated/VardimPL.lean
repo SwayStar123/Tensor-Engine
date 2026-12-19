@@ -21,7 +21,7 @@ def netsor_master_vardim_real_pl_identity : Prop :=
       Programs.CvP (fun m => VardimReal.law S (n m))
         (fun m W => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ) (S.realLimit ρ c ψ) ∧
         ContinuousAt (fun ρ' => S.realLimit ρ' c ψ) ρ ∧
-        ∀ r : ℕ, 1 ≤ r →
+        ∀ (r : ℕ) (hd_average_order : 1 ≤ r),
           (∀ᶠ m in atTop, Integrable (fun W => |VardimReal.empiricalAverage S (n m)
             (VardimReal.execute S (n m) W T) c ψ - S.realLimit ρ c ψ| ^ r) (VardimReal.law S (n m))) ∧
           Tendsto (fun m => ∫ W, |VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ -
@@ -136,7 +136,8 @@ def pl_witness_moments_identity : Prop :=
 def lipschitz_program_moments_identity : Prop :=
   ∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {N : C → ℕ} {T : ℕ} {L Lm B R ν J : ℝ},
     VardimReal.FeedbackLipProgram S T L Lm → (∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B) →
-    VardimReal.Balanced N R ν → (S.M : ℝ) ≤ J → 1 ≤ J → ∀ {k : ℕ}, k < T → ∀ {a : ℕ}, 1 ≤ a →
+    VardimReal.Balanced N R ν → ∀ (hd_matrix_count_bound : (S.M : ℝ) ≤ J) (hd_matrix_count_bound : 1 ≤ J), ∀ {k : ℕ}
+      (hd_program_index : k < T), ∀ {a : ℕ} (hd_moment_order : 1 ≤ a),
     ∀ i : Fin (N (S.outputClass k)),
       eLpNorm (fun W => VardimReal.outVec S N W k i) (2 * a : ℕ) (VardimReal.law S N) ≤
         ENNReal.ofReal (VardimReal.lipMoment R J B a k * (1 + max L (Real.sqrt R * Lm)) ^ k)
@@ -145,8 +146,9 @@ def lipschitz_program_moments_identity : Prop :=
     Used by: Explicit clipping coefficient (bias-free, predecessor tables as hypotheses); no theorem or engine rule consumes it. -/
 def clipping_defect_from_predecessor_moments_identity : Prop :=
   ∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {N : C → ℕ} {T : ℕ} {L : ℝ} {p : ℕ},
-    VardimReal.FeedbackPLProgram S T L p → ∀ {R ν J : ℝ}, VardimReal.Balanced N R ν → (S.M : ℝ) ≤ J → 1 ≤ J →
-    ∀ {k : ℕ}, k < T → ∀ {Mo Ms : ℕ → ℕ → ℝ},
+    VardimReal.FeedbackPLProgram S T L p → ∀ {R ν J : ℝ}, VardimReal.Balanced N R ν →
+      ∀ (hd_matrix_count_bound : (S.M : ℝ) ≤ J) (hd_matrix_count_bound : 1 ≤ J),
+    ∀ {k : ℕ} (hd_program_index : k < T), ∀ {Mo Ms : ℕ → ℕ → ℝ},
     (∀ j < k, ∀ r : ℕ, ∫⁻ W, ENNReal.ofReal (VardimReal.empMoment S N W j r) ∂VardimReal.law S N ≤
       ENNReal.ofReal (Mo j r)) →
     (∀ b < k, ∀ r : ℕ, ∫⁻ W, ENNReal.ofReal (|VardimReal.outMoment S N W b| ^ r) ∂VardimReal.law S N ≤
@@ -158,9 +160,11 @@ def clipping_defect_from_predecessor_moments_identity : Prop :=
 /-- p7c (5.13)-(5.17), abstract: if for every K >= 1 approximants z_K of a random vector y have E avg |z_K|^(4q) <= C1 K^(4qP) and E avg (y - z_K)^2 <= C2 / K^(2a(q+1)) with P <= a, then E avg |y|^q <= 1 + 2^(4q) C1 + (4q/3) C2 (K = t^(1/2a), Markov, layer cake). The clipped moments may grow polynomially in K as long as the root-moment exponent P does not grow with q.
     Used by: Ingredient of netsor_master_vardim_real_pl, the real-ratio VarDim limit for pseudo-Lipschitz programs and tests; no engine rule consumes it. -/
 def adaptive_clipping_closes_moments_identity : Prop :=
-  ∀ {Ω ι : Type} [MeasurableSpace Ω] {μ : Measure Ω} [Fintype ι] [Nonempty ι] [IsProbabilityMeasure μ]
-    {q a P : ℕ}, 1 ≤ q → 1 ≤ a → P ≤ a → ∀ {C₁ C₂ : ℝ}, 0 ≤ C₁ → 0 ≤ C₂ → ∀ {y : ι → Ω → ℝ}
-    {z : ℝ → ι → Ω → ℝ}, (∀ i, Measurable (y i)) → (∀ K i, Measurable (z K i)) →
+  ∀ {Ω ι : Type} [MeasurableSpace Ω] {μ : Measure Ω} [Fintype ι] [hd_nonempty_index : Nonempty ι]
+    [hd_probability_space : IsProbabilityMeasure μ]
+    {q a P : ℕ} (hd_average_order : 1 ≤ q) (hd_clipping_power : 1 ≤ a), P ≤ a → ∀ {C₁ C₂ : ℝ}, 0 ≤ C₁ → 0 ≤ C₂ →
+      ∀ {y : ι → Ω → ℝ}
+    {z : ℝ → ι → Ω → ℝ} (hr_measurable : (∀ i, Measurable (y i))) (hr_measurable : (∀ K i, Measurable (z K i))),
     (∀ K : ℝ, 1 ≤ K → ∫⁻ ω, ENNReal.ofReal ((∑ i, |z K i ω| ^ (4 * q)) / Fintype.card ι) ∂μ ≤
       ENNReal.ofReal (C₁ * K ^ (4 * q * P))) →
     (∀ K : ℝ, 1 ≤ K → ∫⁻ ω, ENNReal.ofReal ((∑ i, (y i ω - z K i ω) ^ 2) / Fintype.card ι) ∂μ ≤
@@ -172,10 +176,10 @@ def adaptive_clipping_closes_moments_identity : Prop :=
     Used by: Ingredient of netsor_master_vardim_real_pl, the real-ratio VarDim limit for pseudo-Lipschitz programs and tests; no engine rule consumes it. -/
 def event_poincare_moments_identity : Prop :=
   ∀ {C : Type} (S : VardimReal.Spec C) {N : C → ℕ} {R ν J D : ℝ}, VardimReal.Balanced N R ν →
-    (S.M : ℝ) ≤ J → 1 ≤ J → ∀ {f : (VardimReal.WIdx S N → ℝ) → ℝ}, 0 ≤ D →
+    ∀ (hd_matrix_count_bound : (S.M : ℝ) ≤ J) (hd_matrix_count_bound : 1 ≤ J), ∀ {f : (VardimReal.WIdx S N → ℝ) → ℝ}, 0 ≤ D →
     (∀ W ∈ VardimReal.operatorEvent S N (VardimReal.Kstar R J),
       ∀ W' ∈ VardimReal.operatorEvent S N (VardimReal.Kstar R J),
-        |f W - f W'| ≤ D * Real.sqrt (∑ x, (W x - W' x) ^ 2)) → ∀ r : ℕ, 1 ≤ r →
+        |f W - f W'| ≤ D * Real.sqrt (∑ x, (W x - W' x) ^ 2)) → ∀ (r : ℕ) (hd_moment_order : 1 ≤ r),
     eLpNorm ((VardimReal.operatorEvent S N (VardimReal.Kstar R J)).indicator
         (fun W => f W - VardimReal.eventMean S N (VardimReal.Kstar R J) f)) (2 * r : ℕ) (VardimReal.law S N) ≤
       ENNReal.ofReal ((r + Real.sqrt 2) * D)
@@ -185,8 +189,9 @@ def event_poincare_moments_identity : Prop :=
 def lipschitz_program_estimates_identity : Prop :=
   ∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {N : C → ℕ} {T : ℕ} {L Lm B R ν K : ℝ},
     VardimReal.FeedbackLipProgram S T L Lm → (∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B) →
-    VardimReal.Balanced N R ν → 0 ≤ K → ∀ {k : ℕ}, k < T →
-    (∀ {W W' : VardimReal.WIdx S N → ℝ}, W ∈ VardimReal.operatorEvent S N K → W' ∈ VardimReal.operatorEvent S N K →
+    VardimReal.Balanced N R ν → 0 ≤ K → ∀ {k : ℕ} (hd_program_index : k < T),
+    (∀ {W W' : VardimReal.WIdx S N → ℝ} (hd_truncation_event : W ∈ VardimReal.operatorEvent S N K)
+      (hd_truncation_event : W' ∈ VardimReal.operatorEvent S N K),
       ‖VardimReal.outVec S N W k - VardimReal.outVec S N W' k‖ ≤
         VardimReal.lipD R B (max L (Real.sqrt R * Lm)) K k * Real.sqrt (∑ x, (W x - W' x) ^ 2)) ∧
     ∀ W : VardimReal.WIdx S N → ℝ,
@@ -199,18 +204,18 @@ def executed_frozen_gap_identity : Prop :=
   ∀ {C : Type} [DecidableEq C] [Fintype C] (S : VardimReal.Spec C) {T : ℕ} {L : ℝ} {p : ℕ},
     VardimReal.FeedbackPLProgram S T L p → ∀ (ρ : C → ℝ), (∀ c, 0 < ρ c) → ∀ n : ℕ → C → ℕ,
     (∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) →
-      (∀ k < T, ∀ q : ℕ, 1 ≤ q → Programs.CvP (fun m => VardimReal.law S (n m))
+      (∀ (k : ℕ) (hd_program_index : k < T) (q : ℕ) (hd_average_order : 1 ≤ q), Programs.CvP (fun m => VardimReal.law S (n m))
         (fun m W => VardimReal.gapMoment S (n m) W (S.alpha ρ) k q) 0) ∧
-      ∀ b < T, Programs.CvP (fun m => VardimReal.law S (n m)) (fun m W => VardimReal.outMoment S (n m) W b)
+      ∀ (b : ℕ) (hd_moment_index : b < T), Programs.CvP (fun m => VardimReal.law S (n m)) (fun m W => VardimReal.outMoment S (n m) W b)
         (S.alpha ρ b)
 
 /-- VarDim+ with Gaussian initial vectors and initial scalars near c0, as a rate uniform in the registers (against TP2 VarDim+ [F:577-636] under [F:298-301], TP3 [A:366-379] with [A:31], [A:311]). Initial vectors: VardimReal.ClassSeeds E, N(mean_c, cov_c) per class, possibly singular. Initial scalars: E.setScalars c writes the registers c as the first r moments; registers b < D are overwritten by input slots and have no effect, so only D <= b < r are initial scalars, read from instruction b + 1 on (pad with an unused instruction; r <= D is cdc_plus_initial_master_as). Program: jointly pseudo-Lipschitz feedback (VardimReal.FeedbackPLProgram on E.body; no parameter-controlled phi such as z / theta); no rank or BP-like hypothesis. For every jointly PL test, class c, tolerance eps > 0 and order s there are delta > 0 and K such that, uniformly on each balanced box, the seed draws for which SOME register within delta of c0 moves the class average eps away from the decoded frozen class-row limit of E.setScalars c0 at the profile's own ratios have outer probability at most K (min n)^-s (the set need not be measurable). Proof: clipping, uniform over registers on an O((min n)^-s) event, then vardim_feedback_balanced_rate at c0. Differences: a moving limit (no ratio convergence) and a rate, neither in TP; TP2's computed C-vars (eqn:mathringthetaVarDim) only as the moments b < T, no terminal read b = T; PL tests (as corrected in tp2 9a#22, tp3 9a#16); couplings of the seed W, not of the sampled inputs. The limit at E.setScalars c0 is TP3's Z (class_zdot_identification) given E.body.MomentPL T, and TP2's N(mu^c, Sigma^c) (cdc_bplike_plus_master_as) given BP-like too.
     Used by: No rule consumes this claim. -/
 def vardim_initial_scalars_balanced_rate_identity : Prop :=
-  ∀ {C : Type} [DecidableEq C] [Fintype C] [Nonempty C] {S : VardimReal.Spec C} {D T r : ℕ}
+  ∀ {C : Type} [DecidableEq C] [Fintype C] [hd_nonempty_index : Nonempty C] {S : VardimReal.Spec C} {D T r : ℕ}
     (E : VardimReal.ClassSeeds S D T) {L : ℝ} {p : ℕ}, VardimReal.FeedbackPLProgram E.body T L p →
     ∀ (c₀ : Fin r → ℝ) (c : C) {f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ}, VardimReal.JointRowPL f →
-    ∀ {R ε : ℝ}, 0 < ε → ∀ s : ℕ, ∃ δ : ℝ, 0 < δ ∧ ∃ K : ℝ, 0 ≤ K ∧
+    ∀ {R ε : ℝ} (hd_positive_tolerance : 0 < ε), ∀ s : ℕ, ∃ δ : ℝ, 0 < δ ∧ ∃ K : ℝ, 0 ≤ K ∧
       ∀ N : C → ℕ, VardimReal.Balanced N R (VardimReal.minDim N) →
         VardimReal.law S N {W | ∃ θ : Fin r → ℝ, ‖θ - c₀‖ ≤ δ ∧
           ε ≤ |(E.setScalars θ).average N (E.sample N W) c f -
@@ -220,12 +225,12 @@ def vardim_initial_scalars_balanced_rate_identity : Prop :=
 /-- vardim_initial_scalars_balanced_rate (same setup and differences) almost surely: on every balanced schedule with summable (min n_m)^-s, even with oscillating ratios, for any coupling W_m of the Gaussian seed and registers theta_m -> c0 almost surely (theta may depend on the draws and needs no measurability), for each class and test, a.s., class averages under E.setScalars (theta_m) and tests jointly PL in a.s. convergent external parameters Theta_m track their limits frozen at c0 at the profile's own ratios, and a.s. every moment b < T does. TP assumes ratio convergence and states a.s. along every schedule; schedules without summability are not covered (the slow-min failure, vardim_slow_min_not_as, is for unbalanced schedules). Proof: Borel-Cantelli on the outer bad sets (no measurability needed) at tolerances 1/(j+1), intersected with theta_m -> c0. Witness for the class-average clause (VardimReal.VarDimWitness.random_scalars_alternating): the seeds of vardim_initial_scalars_as on the widths (m + 1, (m + 1)(1 + m mod 2)), whose ratios do not converge.
     Used by: No rule consumes this claim. -/
 def vardim_initial_scalars_as_of_summable_identity : Prop :=
-  ∀ {C : Type} [DecidableEq C] [Fintype C] [Nonempty C] {S : VardimReal.Spec C} {D T r : ℕ}
+  ∀ {C : Type} [DecidableEq C] [Fintype C] [hd_nonempty_index : Nonempty C] {S : VardimReal.Spec C} {D T r : ℕ}
     (E : VardimReal.ClassSeeds S D T) {L : ℝ} {p : ℕ}, VardimReal.FeedbackPLProgram E.body T L p →
     ∀ (n : ℕ → C → ℕ) {R : ℝ}, (∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) →
     ∀ {s : ℕ}, (∑' m, ((VardimReal.minDim (n m) : ENNReal)⁻¹) ^ s) ≠ ⊤ → ∀ (c₀ : Fin r → ℝ) {Ω : Type u}
     [MeasurableSpace Ω] (Pr : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ),
-    (∀ m, Measurable (W m)) → (∀ m, Pr.map (W m) = VardimReal.law S (n m)) →
+    ∀ (hr_measurable : (∀ m, Measurable (W m))), (∀ m, Pr.map (W m) = VardimReal.law S (n m)) →
     ∀ θ : ℕ → Ω → Fin r → ℝ, (∀ᵐ ω ∂Pr, Tendsto (fun m => θ m ω) atTop (𝓝 c₀)) →
     let E₀ := E.setScalars c₀
     let ρ := fun m => VardimRate.minimumRatios (n m)
@@ -243,14 +248,14 @@ def vardim_initial_scalars_as_of_summable_identity : Prop :=
 /-- vardim_initial_scalars_balanced_rate (same setup and differences) in probability, with no summability: on every balanced schedule with min n_m -> infinity, for any coupling W_m of the Gaussian seed and registers theta_m -> c0 in outer probability (no measurability), the outer probability that a class average under E.setScalars (theta_m) is eps away from its limit frozen at c0 at the profile's own ratios tends to 0. Proof: subadditivity of outer measure over {|theta_m - c0| > delta} and the box bad set.
     Used by: No rule consumes this claim. -/
 def vardim_initial_scalars_in_probability_identity : Prop :=
-  ∀ {C : Type} [DecidableEq C] [Fintype C] [Nonempty C] {S : VardimReal.Spec C} {D T r : ℕ}
+  ∀ {C : Type} [DecidableEq C] [Fintype C] [hd_nonempty_index : Nonempty C] {S : VardimReal.Spec C} {D T r : ℕ}
     (E : VardimReal.ClassSeeds S D T) {L : ℝ} {p : ℕ}, VardimReal.FeedbackPLProgram E.body T L p →
     ∀ (n : ℕ → C → ℕ) {R : ℝ}, (∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) →
     Tendsto (fun m => VardimReal.minDim (n m)) atTop atTop → ∀ (c₀ : Fin r → ℝ) {Ω : Type u}
     [MeasurableSpace Ω] (Pr : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ),
-    (∀ m, Measurable (W m)) → (∀ m, Pr.map (W m) = VardimReal.law S (n m)) →
+    ∀ (hr_measurable : (∀ m, Measurable (W m))), (∀ m, Pr.map (W m) = VardimReal.law S (n m)) →
     ∀ θ : ℕ → Ω → Fin r → ℝ, (∀ δ > (0 : ℝ), Tendsto (fun m => Pr {ω | δ < ‖θ m ω - c₀‖}) atTop (𝓝 0)) →
-    ∀ (c : C) {f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ}, VardimReal.JointRowPL f → ∀ {ε : ℝ}, 0 < ε →
+    ∀ (c : C) {f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ}, VardimReal.JointRowPL f → ∀ {ε : ℝ} (hd_positive_tolerance : 0 < ε),
       Tendsto (fun m => Pr {ω | ε ≤ |(E.setScalars (θ m ω)).average (n m) (E.sample (n m) (W m ω)) c f -
         (E.setScalars c₀).rowLimit (VardimRate.minimumRatios (n m)) c f|}) atTop (𝓝 0)
 
@@ -263,7 +268,7 @@ def vardim_initial_scalars_as_identity : Prop :=
     (∀ c, Tendsto (fun m => (n m c : ℝ) / w m) atTop (𝓝 (ρ c))) →
     ∀ {s : ℕ}, (∑' m, ((ENNReal.ofReal (w m))⁻¹) ^ s) ≠ ⊤ → ∀ (c₀ : Fin r → ℝ) {Ω : Type u}
     [MeasurableSpace Ω] (Pr : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ),
-    (∀ m, Measurable (W m)) → (∀ m, Pr.map (W m) = VardimReal.law S (n m)) →
+    ∀ (hr_measurable : (∀ m, Measurable (W m))), (∀ m, Pr.map (W m) = VardimReal.law S (n m)) →
     ∀ θ : ℕ → Ω → Fin r → ℝ, (∀ᵐ ω ∂Pr, Tendsto (fun m => θ m ω) atTop (𝓝 c₀)) →
     let E₀ := E.setScalars c₀
     (∀ (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ), VardimReal.JointRowPL f →

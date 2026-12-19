@@ -19,10 +19,10 @@ POSITION_BLOCK_PAIRING = Claim(
     statement="Deterministic damped-Adam pairing bound for a gradient summed over positions.",
     terms=(),
     lean_identity="""
-∀ (m n K : ℕ) (δ : Fin K → Fin m → ℝ) (x : Fin K → Fin n → ℝ) (ε : ℝ), 0 ≤ ε →
+∀ (m n K : ℕ) (δ : Fin K → Fin m → ℝ) (x : Fin K → Fin n → ℝ) (ε : ℝ) (hf_nonnegative_eps : 0 ≤ ε),
   ∀ (G U : Fin m → Fin n → ℝ),
-  (∀ i r, G i r = ∑ k, δ k i * x k r) →
-  (∀ i r, U i r = G i r / (|G i r| + ε)) →
+  ∀ (hd_weight_gradient : (∀ i r, G i r = ∑ k, δ k i * x k r)),
+  ∀ (hd_adam_direction : (∀ i r, U i r = G i r / (|G i r| + ε))),
   0 ≤ (∑ i, ∑ r, |G i r|) - m * n * ε →
   ((∑ i, ∑ r, |G i r|) - m * n * ε) ^ 2 ≤
     (∑ k, ∑ i, δ k i ^ 2) * ∑ k, ∑ i, (∑ r, U i r * x k r) ^ 2
@@ -36,10 +36,10 @@ POSITION_BLOCK_PAIRING_NNZ = Claim(
                "Its m*n corollary is `position_block_pairing`."),
     terms=(),
     lean_identity="""
-∀ (m n K : ℕ) (δ : Fin K → Fin m → ℝ) (x : Fin K → Fin n → ℝ) (ε : ℝ), 0 ≤ ε →
+∀ (m n K : ℕ) (δ : Fin K → Fin m → ℝ) (x : Fin K → Fin n → ℝ) (ε : ℝ) (hf_nonnegative_eps : 0 ≤ ε),
   ∀ (G U : Fin m → Fin n → ℝ),
-  (∀ i r, G i r = ∑ k, δ k i * x k r) →
-  (∀ i r, U i r = G i r / (|G i r| + ε)) →
+  ∀ (hd_weight_gradient : (∀ i r, G i r = ∑ k, δ k i * x k r)),
+  ∀ (hd_adam_direction : (∀ i r, U i r = G i r / (|G i r| + ε))),
   0 ≤ (∑ i, ∑ r, |G i r|) - (∑ i, ∑ r, if G i r = 0 then (0 : ℝ) else 1) * ε →
   ((∑ i, ∑ r, |G i r|) - (∑ i, ∑ r, if G i r = 0 then (0 : ℝ) else 1) * ε) ^ 2 ≤
     (∑ k, ∑ i, δ k i ^ 2) * ∑ k, ∑ i, (∑ r, U i r * x k r) ^ 2
@@ -53,7 +53,7 @@ ADAM_GAIN_ON_LARGE_SUM = Claim(
     statement="A large summed gradient retains at least one quarter of the squared Adam gain.",
     terms=(),
     lean_identity="""
-∀ (S eps theta V : ℝ), 0 ≤ eps → 0 < theta → 0 < V →
+∀ (S eps theta V : ℝ) (hf_nonnegative_eps : 0 ≤ eps), 0 < theta → 0 < V →
   eps ^ 2 ≤ theta * V → theta * V ≤ S ^ 2 →
   (1 / 4 : ℝ) ≤ (S / (|S| + eps)) ^ 2
 """,
@@ -80,8 +80,8 @@ POSITIVE_PART_SQUARE_JENSEN = Claim(
     terms=(),
     lean_identity="""
 ∀ {Omega : Type} [MeasureSpace Omega] [hd_probability_space : IsProbabilityMeasure (volume : Measure Omega)]
-  (Y : Omega → ℝ) (C : ℝ), Integrable Y →
-  Integrable (fun omega ↦ (max 0 (Y omega - C)) ^ 2) →
+  (Y : Omega → ℝ) (C : ℝ) (hr_integrable : Integrable Y),
+  ∀ (hr_integrable : Integrable (fun omega ↦ (max 0 (Y omega - C)) ^ 2)),
   (max 0 ((∫ omega, Y omega) - C)) ^ 2 ≤
     ∫ omega, (max 0 (Y omega - C)) ^ 2
 """,
@@ -95,7 +95,7 @@ GAUSSIAN_FIXED_DELTA_PAIRING = Claim(
     lean_identity="""
 ∀ {Omega : Type} [MeasureSpace Omega] [hd_probability_space : IsProbabilityMeasure (volume : Measure Omega)]
   (n K : ℕ) (c : Fin K → ℝ) (Z : Fin n → Fin K → Omega → ℝ) (s eps : ℝ),
-  (∀ r, AdamPositions.StdNoise (Z r)) → 0 < s → 0 ≤ eps → (∑ k, c k * c k) ≠ 0 →
+  (∀ r, AdamPositions.StdNoise (Z r)) → 0 < s → ∀ (hf_nonnegative_eps : 0 ≤ eps), (∑ k, c k * c k) ≠ 0 →
   n ^ 2 * (max 0 (Real.sqrt (2 / Real.pi) * s - eps / Real.sqrt (∑ k, c k * c k))) ^ 2 ≤
     ∫ omega, ∑ k, (∑ r, ((∑ q, c q * (s * Z r q omega)) /
       (|∑ q, c q * (s * Z r q omega)| + eps)) * (s * Z r k omega)) ^ 2
@@ -124,7 +124,7 @@ GAUSSIAN_FIXED_DELTA_WITNESS = Claim(
     statement="A two-position product-Gaussian witness with two nonzero coefficients for the zero-damping bound.",
     terms=(),
     lean_identity="""
-∀ (n : ℕ) (s : ℝ), 0 < n → 0 < s →
+∀ (n : ℕ) (s : ℝ) (hr_at_least_one_term : 0 < n) (hd_witness_size : 0 < s),
   ∃ c : Fin 2 → ℝ, c 0 ≠ 0 ∧ c 1 ≠ 0 ∧
     0 < n ^ 2 * (2 / Real.pi) * s ^ 2 ∧
     n ^ 2 * (2 / Real.pi) * s ^ 2 ≤

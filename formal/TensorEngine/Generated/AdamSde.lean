@@ -11,7 +11,7 @@ namespace TensorEngine
     Used by: Elementwise.response_claims, read by sde.schedule; the change of variables behind its co-scaled eps (EpsilonResponse.CO_SCALED): the step at gradients f + s ξ and ε = e s is the step at f / s + ξ and e.
     Mentioned, not read, by (generated): calculus.Elementwise.response_claims, filter_transforms.AdEMAMix.response_claims. -/
 def adam_sde_scale_invariance_identity : Prop :=
-  ∀ (n : ℕ) (a c ξ : Fin n → ℝ) (f s e : ℝ), 0 < s →
+  ∀ (n : ℕ) (a c ξ : Fin n → ℝ) (f s e : ℝ) (hd_positive_rescaling : 0 < s),
     (∑ k, a k * (f + s * ξ k)) / (Real.sqrt (∑ k, c k * (f + s * ξ k) ^ 2) + e * s) =
       (∑ k, a k * (f / s + ξ k)) / (Real.sqrt (∑ k, c k * (f / s + ξ k) ^ 2) + e)
 
@@ -20,7 +20,7 @@ def adam_sde_scale_invariance_identity : Prop :=
     Mentioned, not read, by (generated): calculus.Elementwise.centring_claims, filter_transforms.AdEMAMix.centring_claims. -/
 def adam_sde_centring_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
-    (n : ℕ) (μ : Fin n → Measure ℝ) [∀ k, IsProbabilityMeasure (μ k)]
+    (n : ℕ) (μ : Fin n → Measure ℝ) [hd_probability_space : ∀ k, IsProbabilityMeasure (μ k)]
     (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e : ℝ),
     (∀ k, Integrable (fun y => y) (μ k)) → (∀ k, (μ k).map (fun y => -y) = μ k) →
     iIndepFun ξ → (∀ k, HasLaw (ξ k) (μ k)) → 0 < e →
@@ -33,7 +33,7 @@ def adam_sde_centring_identity : Prop :=
     Mentioned, not read, by (generated): calculus.Elementwise.response_claims, filter_transforms.AdEMAMix.response_claims. -/
 def adam_sde_cross_covariance_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
-    (n : ℕ) (μ : Measure ℝ) [IsProbabilityMeasure μ] (ξ : Fin n → Ω → ℝ) (a₁ c₁ a₂ c₂ : Fin n → ℝ) (e : ℝ),
+    (n : ℕ) (μ : Measure ℝ) [hd_probability_space : IsProbabilityMeasure μ] (ξ : Fin n → Ω → ℝ) (a₁ c₁ a₂ c₂ : Fin n → ℝ) (e : ℝ),
     Integrable (fun y => y ^ 2) μ →
     μ.map (fun y => -y) = μ → iIndepFun ξ → (∀ k, HasLaw (ξ k) μ) → 0 < e →
     let ψ : (Fin n → ℝ) → Ω → ℝ := fun c ω => 1 / (Real.sqrt (∑ k, c k * ξ k ω ^ 2) + e)
@@ -110,7 +110,7 @@ def adam_sde_denominator_window_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n K : ℕ) (ξ : Fin n → Ω → ℝ) (c : Fin K → Fin n → ℝ) (r lam : ℝ),
     iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) →
-    (∀ t, ∑ k, c t k = 1) → 0 < lam →
+    (∀ t, ∑ k, c t k = 1) → ∀ (hd_positive_tolerance : 0 < lam),
     let V : Fin K → Ω → ℝ := fun t ω => ∑ k, c t k * (r + ξ k ω) ^ 2
     volume.real {ω | ∃ t, lam ≤ |V t ω / (1 + r ^ 2) - 1|} ≤
       ∑ t, (48 * ∑ k, c t k ^ 4 + 12 * (∑ k, c t k ^ 2) ^ 2) / lam ^ 4
@@ -139,7 +139,8 @@ def adam_sde_integrated_covariance_identity : Prop :=
     Used by: Elementwise.response_claims, read by sde.schedule; ties the AdamSde claims to the executed op Ops.adamUpdate.
     Mentioned, not read, by (generated): calculus.Elementwise.centring_claims. -/
 def adam_sde_executed_tie_identity : Prop :=
-  ∀ (K : ℕ) (b1 b2 f s e : ℝ) (ξ : ℕ → ℝ), 0 ≤ b1 → b1 < 1 → 0 ≤ b2 → b2 < 1 → 0 < s →
+  ∀ (K : ℕ) (b1 b2 f s e : ℝ) (ξ : ℕ → ℝ) (hf_optimizer_betas : 0 ≤ b1) (hf_optimizer_betas : b1 < 1)
+    (hf_optimizer_betas : 0 ≤ b2) (hf_optimizer_betas : b2 < 1), 0 < s →
     let a : Fin K → Fin K → ℝ := fun t k => if k ≤ t then Ops.emaWeight b1 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
     let c : Fin K → Fin K → ℝ := fun t k => if k ≤ t then Ops.emaWeight b2 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
     (∀ t k, 0 ≤ a t k) ∧ (∀ t, ∑ k, a t k = 1) ∧ (∀ t k, 0 ≤ c t k) ∧ (∀ t, ∑ k, c t k = 1) ∧
@@ -151,13 +152,14 @@ def adam_sde_executed_tie_identity : Prop :=
 /-- For 0 ≤ β < 1, t ≥ 1: Σ_{k=1}^t emaWeight β t k² = ((1 − β)/(1 + β)) ((1 + β^t)/(1 − β^t)).
     Used by: not yet consumed by the engine; ρ_t² of the shipped β2 rows (burn-in, window conditions). -/
 def adam_sde_ema_rho_identity : Prop :=
-  ∀ (b : ℝ) (t : ℕ), 0 ≤ b → b < 1 → 1 ≤ t →
+  ∀ (b : ℝ) (t : ℕ) (hf_optimizer_betas : 0 ≤ b) (hf_optimizer_betas : b < 1) (hd_step_count : 1 ≤ t),
     ∑ k ∈ Finset.Icc 1 t, Ops.emaWeight b t k ^ 2 = (1 - b) / (1 + b) * ((1 + b ^ t) / (1 - b ^ t))
 
 /-- For the shipped bias-corrected EMA rows a = emaWeight β1, c = emaWeight β2 at step t + 1 (0 ≤ β1 < 1, 0 < β2 < 1): Σ_k a_k²/c_k = P Σ_j (β1²/β2)^j with P between (1 − β1)² and 1/(1 − β2), so Λ_t² ≤ β2/((1 − β2)(β2 − β1²)) for every t when β1² < β2, and Λ_t² ≥ (1 − β1)² (t + 1) when β2 ≤ β1²; likewise Σ_k a_k/√c_k = Q Σ_j (β1/√β2)^j with Q between 1 − β1 and 1/√(1 − β2), so it is ≤ √β2/(√(1 − β2)(√β2 − β1)) when β1 < √β2 and ≥ (1 − β1)(t + 1) when √β2 ≤ β1. Hence Λ_t is bounded in t iff β1² < β2, and Σ_k a_k/√c_k iff β1 < √β2.
     Used by: context only, no longer read: the engine's window is β2 > 0 (adam_sde_ema_linear_response), not β1² < β2; the β-dependent constants of the shipped rows in linear_response (Λ_t² = Σ a²/c) and susceptibility_bounds (Σ a/√c), uniform in t when β1² < β2. -/
 def adam_sde_ema_lambda_identity : Prop :=
-  ∀ (K : ℕ) (b1 b2 : ℝ) (t : Fin K), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 →
+  ∀ (K : ℕ) (b1 b2 : ℝ) (t : Fin K) (hf_optimizer_betas : 0 ≤ b1) (hf_optimizer_betas : b1 < 1), 0 < b2 →
+    ∀ (hf_optimizer_betas : b2 < 1),
     let a : Fin K → ℝ := fun k => if k ≤ t then Ops.emaWeight b1 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
     let c : Fin K → ℝ := fun k => if k ≤ t then Ops.emaWeight b2 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
     (b1 ^ 2 < b2 → ∑ k, a k ^ 2 / c k ≤ b2 / ((1 - b2) * (b2 - b1 ^ 2))) ∧
@@ -180,7 +182,7 @@ def adam_sde_neg_moment_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (ξ : Fin n → Ω → ℝ) (c : Fin n → ℝ) (cs r : ℝ) (m p : ℕ),
     iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) →
-    (∀ k, 0 ≤ c k) → 0 < cs → 1 ≤ p → 2 * p < m → m ≤ (Finset.univ.filter fun k => cs ≤ c k).card →
+    (∀ k, 0 ≤ c k) → 0 < cs → ∀ (hd_inverse_order : 1 ≤ p), 2 * p < m → m ≤ (Finset.univ.filter fun k => cs ≤ c k).card →
     let V : Ω → ℝ := fun ω => ∑ k, c k * (r + ξ k ω) ^ 2
     Integrable (fun ω => 1 / V ω ^ p) ∧
       ∫ ω, 1 / V ω ^ p ≤ 1 / ∏ j ∈ Finset.range p, (((m : ℝ) - 2 * p + 2 * j) * cs)
@@ -207,7 +209,8 @@ def adam_sde_ema_linear_response_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (ξ : ℕ → Ω → ℝ) (K : ℕ) (b1 b2 bmin e : ℝ) (t : Fin K),
     iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) →
-    0 ≤ b1 → b1 < 1 → 0 < bmin → bmin ≤ b2 → b2 < 1 → 0 < e → 2 ≤ (t : ℕ) →
+    ∀ (hf_optimizer_betas : 0 ≤ b1) (hf_optimizer_betas : b1 < 1), 0 < bmin → bmin ≤ b2 → ∀ (hf_optimizer_betas : b2 < 1),
+      0 < e → 2 ≤ (t : ℕ) →
     let a : Fin K → ℝ := fun k => if k ≤ t then Ops.emaWeight b1 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
     let c : Fin K → ℝ := fun k => if k ≤ t then Ops.emaWeight b2 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
     let KV := 3 * Real.exp (1 / bmin) / bmin ^ 2
@@ -225,7 +228,7 @@ def adam_sde_ema_neg_moment_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (ξ : ℕ → Ω → ℝ) (b2 : ℕ → ℝ) (bmin : ℝ) (p : ℕ),
     iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) →
-    0 < bmin → (∀ K, bmin ≤ b2 K ∧ b2 K < 1) → 1 ≤ p →
+    0 < bmin → (∀ K, bmin ≤ b2 K ∧ b2 K < 1) → ∀ (hd_inverse_order : 1 ≤ p),
     let c : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k =>
       if k ≤ t then Ops.emaWeight (b2 K) ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
     let Kp := ((2 * p + 1) * Real.exp (1 / bmin) / bmin ^ (2 * p)) ^ p / ∏ i ∈ Finset.range p, (2 * (i : ℝ) + 1)

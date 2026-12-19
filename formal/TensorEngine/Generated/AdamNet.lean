@@ -9,7 +9,7 @@ namespace TensorEngine
     Used by: the shipped `EngineOptimizer` direction "adam" (bias correction, ε outside the root, `calculus.Elementwise`): the executed networks of the instance claims (`transformer_adam_executed`) are this program, which makes every limit below a statement about the executed Adam run. -/
 def adam_net_exec_eq_identity : Prop :=
   ∀ {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec] [Fintype Mat] {net : Programs.AdamNet.Net Tag Mat Vec},
-    net.WF → ∀ {T t : ℕ}, t ≤ T → ∀ {n : ℕ} (Ws : Programs.Idx (net.nMat T) n → ℝ) (i : Fin n),
+    net.WF → ∀ {T t : ℕ} (hd_step_index : t ≤ T), ∀ {n : ℕ} (Ws : Programs.Idx (net.nMat T) n → ℝ) (i : Fin n),
       (∀ b : Tag, net.fbW (net.exRun T Ws t).W (net.exRun T Ws t).w b i =
         net.fbR (net.aA T Ws i) (net.aZ T Ws i) t b) ∧
       (∀ b : Tag, net.momW (net.exRun T Ws t).W (net.exRun T Ws t).w b = net.momR (net.aZ T Ws i) t b) ∧
@@ -19,7 +19,7 @@ def adam_net_exec_eq_identity : Prop :=
     Used by: the infinite-width limit of the executed Adam run of any AdamNet (the limit moments m* of the frozen ideal program): its instance is `transformer_adam_limit_program`. -/
 def adam_net_mom_limit_identity : Prop :=
   ∀ {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec] [Fintype Mat] {net : Programs.AdamNet.Net Tag Mat Vec} {T : ℕ},
-    net.RegPW → net.WF → net.NoAtom T (net.Ostar T) → ∀ {t : ℕ}, t ≤ T → ∀ a : Tag,
+    net.RegPW → net.WF → net.NoAtom T (net.Ostar T) → ∀ {t : ℕ} (hd_step_index : t ≤ T), ∀ a : Tag,
       Programs.InProb.ToConst (fun (n : ℕ) (Ws : Programs.Idx (net.nMat T) n → ℝ) => net.momW (net.exRun T Ws t).W (net.exRun T Ws t).w a)
         (net.momR (net.mStar T (net.Ostar T)) t a)
 
@@ -39,16 +39,16 @@ def adam_net_avg_limit_identity : Prop :=
     Used by: the engine's maximal-update desideratum (recipe step 3: each update moves its layer's output by Θ(1)): the limit of the own-update size of a matrix use exists and is `ownStar`; positivity is a separate statement (`adam_net_step_alignment` reduces it to a Gram sum). -/
 def adam_net_own_limit_identity : Prop :=
   ∀ {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec] [Fintype Mat] {net : Programs.AdamNet.Net Tag Mat Vec} {T : ℕ},
-    net.RegPW → net.WF → net.NoAtom T (net.Ostar T) → ∀ {t : ℕ}, t + 1 ≤ T →
+    net.RegPW → net.WF → net.NoAtom T (net.Ostar T) → ∀ {t : ℕ} (hd_step_index : t + 1 ≤ T),
       ∀ {a : Tag} {k : Mat} {e : Programs.AdamNet.RE Tag Vec},
-      net.ins a = Programs.AdamNet.Ins.fwd k e →
+      ∀ (hd_matrix_instruction : net.ins a = Programs.AdamNet.Ins.fwd k e),
         Programs.InProb.ToConst (fun (n : ℕ) (Ws : Programs.Idx (net.nMat T) n → ℝ) => (∑ i : Fin n, (Ops.linear (1 / Real.sqrt n) (fun i j : Fin n => (net.exRun T Ws (t + 1)).W k i j - (net.exRun T Ws t).W k i j) (net.reW (net.exRun T Ws (t + 1)).W (net.exRun T Ws (t + 1)).w e) i) ^ 2) / n) (net.ownStar T k e t)
 
 /-- Probabilistic. For every horizon T and a well-formed net under `Net.RegPW` (0 < β₂ < 1 (β₁ any real: where β₁^t = 1, Lean's bias correction divides by 0 and the update is 0, outside the shipped range), every group epsilon positive and every map of every row expression regular (Lipschitz activations, bounded Lipschitz derivatives, pseudo-Lipschitz scalings), except that a `bmul` kernel may be piecewise with unit steps, e.g. relu'; the lrs are arbitrary) and `Net.NoAtom T (Ostar T)` (along the limit rows of `Ostar`, for every step 1[κ > 0] of every `bmul` kernel of the net's instructions at steps ≤ T and of its gradients at steps < T, κ(argument) = 0 has probability 0), t + 1 ≤ T, vector parameters v_d and step-free regular (`RE.Reg`) row expressions r_d (d < D): the mean square over i of Σ_d Δw_(v_d,i) r_d,i (Δw the change of Adam step t + 1, r_d read at step t + 1) converges in probability (the program's arrays iid N(0, 1), n → ∞) to `vownStar`, and its mean over i to `vownMean`. That the limits are nonzero is not stated here.
     Used by: the engine's maximal-update desideratum (recipe step 3) for vector parameters (embedding, gains, readout): the limits of their own-update size and mean exist. -/
 def adam_net_vown_limit_identity : Prop :=
   ∀ {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec] [Fintype Mat] {net : Programs.AdamNet.Net Tag Mat Vec} {T : ℕ},
-    net.RegPW → net.WF → net.NoAtom T (net.Ostar T) → ∀ {t : ℕ}, t + 1 ≤ T →
+    net.RegPW → net.WF → net.NoAtom T (net.Ostar T) → ∀ {t : ℕ} (hd_step_index : t + 1 ≤ T),
       ∀ {D : ℕ} (vs : Fin D → Vec) {rs : Fin D → Programs.AdamNet.RE Tag Vec},
       (∀ d : Fin D, Programs.AdamNet.RE.Reg net.Bdd (rs d)) →
         Programs.InProb.ToConst (fun (n : ℕ) (Ws : Programs.Idx (net.nMat T) n → ℝ) => (∑ i : Fin n, (∑ d : Fin D, ((net.exRun T Ws (t + 1)).w (vs d) i - (net.exRun T Ws t).w (vs d) i) * net.reW (net.exRun T Ws (t + 1)).W (net.exRun T Ws (t + 1)).w (rs d) i) ^ 2) / n)
@@ -60,7 +60,8 @@ def adam_net_vown_limit_identity : Prop :=
     Used by: the engine's maximal-update desideratum (recipe step 3): the own update of a step-1 use is not negligible exactly when the Gram sum of its factors is positive; pure analysis, no network. -/
 def adam_net_step_alignment_identity : Prop :=
   ∀ {α β : Type*} [MeasurableSpace α] [MeasurableSpace β] {P : ℕ} {μ : MeasureTheory.Measure α}
-    {μ' : MeasureTheory.Measure β} [MeasureTheory.IsProbabilityMeasure μ] [MeasureTheory.IsProbabilityMeasure μ']
+    {μ' : MeasureTheory.Measure β} [hd_probability_space : MeasureTheory.IsProbabilityMeasure μ]
+      [hd_probability_space : MeasureTheory.IsProbabilityMeasure μ']
     {L : α → Fin P → ℝ} {R : β → Fin P → ℝ} {c : Programs.AdamMlp.Cfg},
     Programs.AdamNet.StepReg c → Programs.AdamNet.L2Vec μ L → Programs.AdamNet.L2Vec μ' R →
       (0 < ∫ z : α × β, Programs.AdamNet.adS₁ c (Programs.AdamNet.pairing L R z) * Programs.AdamNet.pairing L R z ∂μ.prod μ' ↔
@@ -78,11 +79,11 @@ def adam_net_const_history_identity : Prop :=
 def adam_net_zero_lr_static_identity : Prop :=
   ∀ {Tag Mat Vec : Type} [Fintype Tag] {net : Programs.AdamNet.Net Tag Mat Vec} [Fintype Vec] [Fintype Mat] {T t : ℕ} {Of : net.OuterFns},
     net.Reg → net.OuterPL Of → net.ZeroLr → net.AvgLimit T Of →
-      (t ≤ T → ∀ a : Tag, net.momR (net.mStar T Of) t a = net.momR (net.mStar T Of) 0 a) ∧
-      (0 ≤ net.β₁ ∧ net.β₁ < 1 → net.Consistent T Of →
+      (∀ (hd_step_index : t ≤ T), ∀ a : Tag, net.momR (net.mStar T Of) t a = net.momR (net.mStar T Of) 0 a) ∧
+      (∀ (hf_optimizer_betas : 0 ≤ net.β₁ ∧ net.β₁ < 1), net.Consistent T Of →
         ∀ {a : Tag} {k : Mat} {e : Programs.AdamNet.RE Tag Vec} {tr : Bool},
-          net.ins a = Programs.AdamNet.Ins.fwd k e ∧ tr = false ∨ net.ins a = Programs.AdamNet.Ins.bwd k e ∧ tr = true →
-          t ≤ T → ∀ᵐ ξ ∂Programs.stdPi (net.K T),
+          ∀ (hd_matrix_instruction : net.ins a = Programs.AdamNet.Ins.fwd k e ∧ tr = false ∨ net.ins a = Programs.AdamNet.Ins.bwd k e ∧ tr = true),
+          ∀ (hd_step_index : t ≤ T), ∀ᵐ ξ ∂Programs.stdPi (net.K T),
             net.zStar T Of ξ (net.slot a t) = (t : ℝ) * Programs.AdamNet.Net.dir T Of k tr e ξ)
 
 /-- Probabilistic. Under `Net.Reg`: 0 < β₂ < 1 (β₁ any real: where β₁^t = 1, Lean's bias correction divides by 0 and the update is 0, outside the shipped range), every group epsilon positive and every map of every row expression regular (Lipschitz activations, bounded Lipschitz derivatives, pseudo-Lipschitz scalings); the lrs are arbitrary and a sign-flip symmetry of the frozen ideal program below slot J (`Net.Parity`: flags choosing the flipped matrices and free vector inits, classes ρ (even 1, odd −1, zero 0) for the instructions and vector parameters that every instruction below J respects, checked on the instruction table by `RE.HasPar`): every limit moment below J of non-even class is 0; and for a forward use below J whose own factors have class 0 (`Net.OwnPar`) the cumulative own update (W_t − W_0) e_t/√n has mean square → 0 in probability (the program's arrays iid N(0, 1), n → ∞). The symmetry is a hypothesis to be supplied (the instance proves it for its net); the frozen program, not the executed one, is flip-symmetric when a nonlinearity reads an odd moment, which is why the limit is taken there.
@@ -91,8 +92,10 @@ def adam_net_parity_identity : Prop :=
   ∀ {Tag Mat Vec : Type} [Fintype Tag] {net : Programs.AdamNet.Net Tag Mat Vec} [Fintype Vec] [Fintype Mat] {T : ℕ} {fm : Mat → Bool} {fv : Vec → Bool} {ρ : ℕ → Tag → SignType}
     {ρv : ℕ → Vec → SignType} {J : ℕ},
     net.Reg → net.WF → net.Parity T fm fv ρ ρv J →
-      (∀ {a : Tag} {t : ℕ}, net.slot a t < J → ρ t a ≠ 1 → net.momR (net.mStar T (net.Ostar T)) t a = 0) ∧
-      ∀ {a : Tag} {k : Mat} {e : Programs.AdamNet.RE Tag Vec} {t : ℕ}, net.slot a t < J → net.ins a = Programs.AdamNet.Ins.fwd k e →
+      (∀ {a : Tag} {t : ℕ} (hd_program_index : net.slot a t < J),
+        ρ t a ≠ 1 → net.momR (net.mStar T (net.Ostar T)) t a = 0) ∧
+      ∀ {a : Tag} {k : Mat} {e : Programs.AdamNet.RE Tag Vec} {t : ℕ} (hd_program_index : net.slot a t < J)
+        (hd_matrix_instruction : net.ins a = Programs.AdamNet.Ins.fwd k e),
         net.OwnPar ρ ρv k false t 0 →
           Programs.InProb.ToConst (fun (n : ℕ) (Ws : Programs.Idx (net.nMat T) n → ℝ) => Programs.Stab.ms (Ops.linear (1 / Real.sqrt n)
             (fun i j : Fin n => (net.exRun T Ws t).W k i j - net.W0 T Ws k i j)
@@ -103,9 +106,10 @@ def adam_net_parity_identity : Prop :=
 def adam_net_lr_continuity_identity : Prop :=
   ∀ {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec] [Fintype Mat] {net : Programs.AdamNet.Net Tag Mat Vec} {T : ℕ},
     net.Reg → net.WF → ∀ {t : ℕ},
-      (t ≤ T → ∀ (a : Tag) (η₀ : ℝ),
+      (∀ (hd_step_index : t ≤ T), ∀ (a : Tag) (η₀ : ℝ),
         ContinuousAt (fun η : ℝ => net.momR ((net.scaleLr η).mStar T ((net.scaleLr η).Ostar T)) t a) η₀) ∧
-      (t + 1 ≤ T → ∀ {a : Tag} {k : Mat} {e : Programs.AdamNet.RE Tag Vec}, net.ins a = Programs.AdamNet.Ins.fwd k e →
+      (∀ (hd_step_index : t + 1 ≤ T), ∀ {a : Tag} {k : Mat} {e : Programs.AdamNet.RE Tag Vec},
+        ∀ (hd_matrix_instruction : net.ins a = Programs.AdamNet.Ins.fwd k e),
         (∀ η₀ : ℝ, ContinuousAt (net.ownDir T k e t) η₀) ∧
         Filter.Tendsto (fun η : ℝ => (net.scaleLr η).ownStar T k e t / η ^ 2) (nhdsWithin 0 {0}ᶜ)
           (nhds (net.ownDir T k e t 0)))
@@ -114,8 +118,9 @@ def adam_net_lr_continuity_identity : Prop :=
     Used by: the engine's maximal-update desideratum (recipe step 3), lower side: a nonzero step-1 direction of the static net gives a positive own update at every small lr scale; instance `transformer_adam_feature_learning`. -/
 def adam_net_small_lr_positivity_identity : Prop :=
   ∀ {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec] [Fintype Mat] {net : Programs.AdamNet.Net Tag Mat Vec} {T : ℕ},
-    net.Reg → net.WF → ∀ {t : ℕ}, t + 1 ≤ T →
-      (0 ≤ net.β₁ ∧ net.β₁ < 1 → ∀ {a : Tag} {k : Mat} {e : Programs.AdamNet.RE Tag Vec}, net.ins a = Programs.AdamNet.Ins.fwd k e →
+    net.Reg → net.WF → ∀ {t : ℕ} (hd_step_index : t + 1 ≤ T),
+      (∀ (hf_optimizer_betas : 0 ≤ net.β₁ ∧ net.β₁ < 1), ∀ {a : Tag} {k : Mat} {e : Programs.AdamNet.RE Tag Vec},
+        ∀ (hd_matrix_instruction : net.ins a = Programs.AdamNet.Ins.fwd k e),
         net.mlr k ≠ 0 →
         0 < ∫ ξ : Fin ((net.scaleLr 0).K T) → ℝ,
           Programs.AdamNet.Net.dir T ((net.scaleLr 0).Ostar T) k false e ξ ^ 2

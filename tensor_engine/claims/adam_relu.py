@@ -54,7 +54,7 @@ ADAM_RELU_OUTER_PAIR = Claim(
                "row map (no atom condition), square integrable."),
     terms=(),
     lean_identity=f"""
-∀ (dl : ℝ → ℝ) (η β₁ β₂ ε : ℝ) (T : ℕ), Programs.GenX.Lip dl → 0 < β₂ → β₂ < 1 → 0 < ε →
+∀ (dl : ℝ → ℝ) (η β₁ β₂ ε : ℝ) (T : ℕ), Programs.GenX.Lip dl → 0 < β₂ → ∀ (hf_optimizer_betas : β₂ < 1), 0 < ε →
   Programs.AdamMlp.OuterPL (Programs.AdamMlp.Fstar {_c()} T) ∧ Programs.AdamMlp.OuterPL (Programs.AdamMlp.Gstar {_c()} T) ∧
     Programs.AdamMlp.Consistent {_c()} T (Programs.AdamMlp.Fstar {_c()} T) (Programs.AdamMlp.Gstar {_c()} T)
 """,
@@ -75,7 +75,8 @@ _DL_STAR = dl_star()
 _DL_TEXT = ("ℓ'(f*_t) ≠ 0 at the limit outputs f*_t = E[v*_t relu(h2*_t)], t < T (implied by ℓ' never 0; a proof "
             "device, checkable only through ℓ' never 0 or at t = 0 (f*_0 = 0), so for T ≥ 2 and an ℓ' with a zero no "
             "instance is proved)")
-_HYP = f"Programs.GenX.Lip dl → {_DL_STAR} → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < ε"
+_HYP = (f"Programs.GenX.Lip dl → {_DL_STAR} → η ≠ 0 → "
+        "∀ (hf_optimizer_betas : 0 ≤ β₁) (hf_optimizer_betas : β₁ < 1), 0 < β₂ → ∀ (hf_optimizer_betas : β₂ < 1), 0 < ε")
 
 ADAM_RELU_NULL_H2 = Claim(
     name="adam_relu_null_h2",
@@ -89,7 +90,7 @@ ADAM_RELU_NULL_H2 = Claim(
     terms=(),
     lean_identity=f"""
 ∀ (dl : ℝ → ℝ) (η β₁ β₂ ε : ℝ) (T : ℕ), {_HYP} →
-  ∀ t ≤ T, Programs.stdPi (Programs.AdamMlp.K T) {{ξ | Programs.AdamMlp.h2 {_c()} {_ULT} {_ZST} t = 0}} = 0
+  ∀ (t : ℕ) (hd_step_index : t ≤ T), Programs.stdPi (Programs.AdamMlp.K T) {{ξ | Programs.AdamMlp.h2 {_c()} {_ULT} {_ZST} t = 0}} = 0
 """,
 )
 
@@ -98,11 +99,11 @@ def _concl(c):
     P = "Programs.AdamMlp"
     U = f"({P}.uStar {c} T ({P}.Fstar {c} T) ({P}.Gstar {c} T) ξ)"
     Z = f"({P}.zStar {c} T ({P}.Fstar {c} T) ({P}.Gstar {c} T) ξ)"
-    return f"""(∀ t ≤ T, Programs.InProb.ToConst (M := {P}.K T + 1) (fun n Ws => {GX}.netOut {c}.act
+    return f"""(∀ (t : ℕ) (hd_step_index : t ≤ T), Programs.InProb.ToConst (M := {P}.K T + 1) (fun n Ws => {GX}.netOut {c}.act
       ({P}.run {c} ({P}.init {c} T Ws) t).W ({P}.run {c} ({P}.init {c} T Ws) t).U ({P}.run {c} ({P}.init {c} T Ws) t).v
         {P}.x0)
     (∫ ξ, {P}.vv {c} {U} {Z} t * {c}.act ({P}.h2 {c} {U} {Z} t) ∂(Programs.stdPi ({P}.K T)))) ∧
-  (∀ {{D : ℕ}} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ),
+  (∀ {{D : ℕ}} (sel : Fin D → Fin 5 × ℕ) (hd_step_index : (∀ d, (sel d).2 ≤ T)), ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ),
     Limits.PseudoLipschitz f L 1 →
     Programs.InProb.ToConst (M := {P}.K T + 1)
       (fun n Ws => (∑ i, f fun d => {P}.netQ {c} T Ws (sel d).1 (sel d).2 i) / n)
@@ -117,7 +118,7 @@ _CONCL_TEXT = ("Conclusions: (1) for every t ≤ T the executed output f_t after
                "program's Gaussian arrays (`AdamMlp.init`); iid N(0, 1) weights: `adam_relu_t_steps_network_law`. "
                "ε → 0 (pure sign) is excluded. ")
 
-_H1NULL = (f"(∀ r ≤ T, Programs.stdPi (Programs.AdamMlp.K T) {{ξ | Programs.AdamMlp.h1 {_c()} {_ULT} {_ZST} r = 0}} "
+_H1NULL = (f"(∀ (r : ℕ) (hd_step_index : r ≤ T), Programs.stdPi (Programs.AdamMlp.K T) {{ξ | Programs.AdamMlp.h1 {_c()} {_ULT} {_ZST} r = 0}} "
            f"= 0)")
 
 ADAM_RELU_NULL_H1 = Claim(
@@ -165,7 +166,8 @@ ADAM_RELU_LOGISTIC = Claim(
                "`adam_relu_t_steps_limit_momentum`. "),
     terms=(),
     lean_identity=f"""
-∀ (η β₁ β₂ ε : ℝ) (T : ℕ), η ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < ε →
+∀ (η β₁ β₂ ε : ℝ) (T : ℕ), η ≠ 0 → ∀ (hf_optimizer_betas : 0 ≤ β₁) (hf_optimizer_betas : β₁ < 1), 0 < β₂ →
+  ∀ (hf_optimizer_betas : β₂ < 1), 0 < ε →
   {_concl(_c("Programs.GenX.dlogistic", "η", "β₁", "β₂", "ε"))}
 """,
 )
@@ -183,7 +185,8 @@ ADAM_RELU_SQUARED = Claim(
                "(a condition on the limit, not proved for any nonzero target). "),
     terms=(),
     lean_identity=f"""
-∀ (y η β₁ β₂ ε : ℝ), y ≠ 0 → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < ε →
+∀ (y η β₁ β₂ ε : ℝ), y ≠ 0 → η ≠ 0 → ∀ (hf_optimizer_betas : 0 ≤ β₁) (hf_optimizer_betas : β₁ < 1), 0 < β₂ →
+  ∀ (hf_optimizer_betas : β₂ < 1), 0 < ε →
   let T := 1
   {_concl(_c("(fun f => f - y)"))}
 """,

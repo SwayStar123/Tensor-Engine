@@ -142,7 +142,8 @@ LIPSCHITZ_PROGRAM_MOMENTS = Claim(
     lean_identity="""
 ∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {N : C → ℕ} {T : ℕ} {L Lm B R ν J : ℝ},
   VardimReal.FeedbackLipProgram S T L Lm → (∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B) →
-  VardimReal.Balanced N R ν → (S.M : ℝ) ≤ J → 1 ≤ J → ∀ {k : ℕ}, k < T → ∀ {a : ℕ}, 1 ≤ a →
+  VardimReal.Balanced N R ν → ∀ (hd_matrix_count_bound : (S.M : ℝ) ≤ J) (hd_matrix_count_bound : 1 ≤ J), ∀ {k : ℕ}
+    (hd_program_index : k < T), ∀ {a : ℕ} (hd_moment_order : 1 ≤ a),
   ∀ i : Fin (N (S.outputClass k)),
     eLpNorm (fun W => VardimReal.outVec S N W k i) (2 * a : ℕ) (VardimReal.law S N) ≤
       ENNReal.ofReal (VardimReal.lipMoment R J B a k * (1 + max L (Real.sqrt R * Lm)) ^ k)
@@ -163,8 +164,9 @@ CLIPPING_DEFECT = Claim(
     terms=(),
     lean_identity="""
 ∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {N : C → ℕ} {T : ℕ} {L : ℝ} {p : ℕ},
-  VardimReal.FeedbackPLProgram S T L p → ∀ {R ν J : ℝ}, VardimReal.Balanced N R ν → (S.M : ℝ) ≤ J → 1 ≤ J →
-  ∀ {k : ℕ}, k < T → ∀ {Mo Ms : ℕ → ℕ → ℝ},
+  VardimReal.FeedbackPLProgram S T L p → ∀ {R ν J : ℝ}, VardimReal.Balanced N R ν →
+    ∀ (hd_matrix_count_bound : (S.M : ℝ) ≤ J) (hd_matrix_count_bound : 1 ≤ J),
+  ∀ {k : ℕ} (hd_program_index : k < T), ∀ {Mo Ms : ℕ → ℕ → ℝ},
   (∀ j < k, ∀ r : ℕ, ∫⁻ W, ENNReal.ofReal (VardimReal.empMoment S N W j r) ∂VardimReal.law S N ≤
     ENNReal.ofReal (Mo j r)) →
   (∀ b < k, ∀ r : ℕ, ∫⁻ W, ENNReal.ofReal (|VardimReal.outMoment S N W b| ^ r) ∂VardimReal.law S N ≤
@@ -185,9 +187,11 @@ ADAPTIVE_CLIPPING = Claim(
         "polynomially in K as long as the root-moment exponent P does not grow with q."),
     terms=(),
     lean_identity="""
-∀ {Ω ι : Type} [MeasurableSpace Ω] {μ : Measure Ω} [Fintype ι] [Nonempty ι] [IsProbabilityMeasure μ]
-  {q a P : ℕ}, 1 ≤ q → 1 ≤ a → P ≤ a → ∀ {C₁ C₂ : ℝ}, 0 ≤ C₁ → 0 ≤ C₂ → ∀ {y : ι → Ω → ℝ}
-  {z : ℝ → ι → Ω → ℝ}, (∀ i, Measurable (y i)) → (∀ K i, Measurable (z K i)) →
+∀ {Ω ι : Type} [MeasurableSpace Ω] {μ : Measure Ω} [Fintype ι] [hd_nonempty_index : Nonempty ι]
+  [hd_probability_space : IsProbabilityMeasure μ]
+  {q a P : ℕ} (hd_average_order : 1 ≤ q) (hd_clipping_power : 1 ≤ a), P ≤ a → ∀ {C₁ C₂ : ℝ}, 0 ≤ C₁ → 0 ≤ C₂ →
+    ∀ {y : ι → Ω → ℝ}
+  {z : ℝ → ι → Ω → ℝ} (hr_measurable : (∀ i, Measurable (y i))) (hr_measurable : (∀ K i, Measurable (z K i))),
   (∀ K : ℝ, 1 ≤ K → ∫⁻ ω, ENNReal.ofReal ((∑ i, |z K i ω| ^ (4 * q)) / Fintype.card ι) ∂μ ≤
     ENNReal.ofReal (C₁ * K ^ (4 * q * P))) →
   (∀ K : ℝ, 1 ≤ K → ∫⁻ ω, ENNReal.ofReal ((∑ i, (y i ω - z K i ω) ^ 2) / Fintype.card ι) ∂μ ≤
@@ -208,10 +212,10 @@ EVENT_POINCARE = Claim(
     terms=(),
     lean_identity="""
 ∀ {C : Type} (S : VardimReal.Spec C) {N : C → ℕ} {R ν J D : ℝ}, VardimReal.Balanced N R ν →
-  (S.M : ℝ) ≤ J → 1 ≤ J → ∀ {f : (VardimReal.WIdx S N → ℝ) → ℝ}, 0 ≤ D →
+  ∀ (hd_matrix_count_bound : (S.M : ℝ) ≤ J) (hd_matrix_count_bound : 1 ≤ J), ∀ {f : (VardimReal.WIdx S N → ℝ) → ℝ}, 0 ≤ D →
   (∀ W ∈ VardimReal.operatorEvent S N (VardimReal.Kstar R J),
     ∀ W' ∈ VardimReal.operatorEvent S N (VardimReal.Kstar R J),
-      |f W - f W'| ≤ D * Real.sqrt (∑ x, (W x - W' x) ^ 2)) → ∀ r : ℕ, 1 ≤ r →
+      |f W - f W'| ≤ D * Real.sqrt (∑ x, (W x - W' x) ^ 2)) → ∀ (r : ℕ) (hd_moment_order : 1 ≤ r),
   eLpNorm ((VardimReal.operatorEvent S N (VardimReal.Kstar R J)).indicator
       (fun W => f W - VardimReal.eventMean S N (VardimReal.Kstar R J) f)) (2 * r : ℕ) (VardimReal.law S N) ≤
     ENNReal.ofReal ((r + Real.sqrt 2) * D)
@@ -235,8 +239,9 @@ PROGRAM_ESTIMATES = Claim(
     lean_identity="""
 ∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {N : C → ℕ} {T : ℕ} {L Lm B R ν K : ℝ},
   VardimReal.FeedbackLipProgram S T L Lm → (∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B) →
-  VardimReal.Balanced N R ν → 0 ≤ K → ∀ {k : ℕ}, k < T →
-  (∀ {W W' : VardimReal.WIdx S N → ℝ}, W ∈ VardimReal.operatorEvent S N K → W' ∈ VardimReal.operatorEvent S N K →
+  VardimReal.Balanced N R ν → 0 ≤ K → ∀ {k : ℕ} (hd_program_index : k < T),
+  (∀ {W W' : VardimReal.WIdx S N → ℝ} (hd_truncation_event : W ∈ VardimReal.operatorEvent S N K)
+    (hd_truncation_event : W' ∈ VardimReal.operatorEvent S N K),
     ‖VardimReal.outVec S N W k - VardimReal.outVec S N W' k‖ ≤
       VardimReal.lipD R B (max L (Real.sqrt R * Lm)) K k * Real.sqrt (∑ x, (W x - W' x) ^ 2)) ∧
   ∀ W : VardimReal.WIdx S N → ℝ,
@@ -274,7 +279,7 @@ NETSOR_MASTER_VARDIM_REAL_PL = Claim(
     Programs.CvP (fun m => VardimReal.law S (n m))
       (fun m W => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ) (S.realLimit ρ c ψ) ∧
       ContinuousAt (fun ρ' => S.realLimit ρ' c ψ) ρ ∧
-      ∀ r : ℕ, 1 ≤ r →
+      ∀ (r : ℕ) (hd_average_order : 1 ≤ r),
         (∀ᶠ m in atTop, Integrable (fun W => |VardimReal.empiricalAverage S (n m)
           (VardimReal.execute S (n m) W T) c ψ - S.realLimit ρ c ψ| ^ r) (VardimReal.law S (n m))) ∧
         Tendsto (fun m => ∫ W, |VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ -
@@ -394,9 +399,9 @@ EXECUTED_FROZEN_GAP = Claim(
 ∀ {C : Type} [DecidableEq C] [Fintype C] (S : VardimReal.Spec C) {T : ℕ} {L : ℝ} {p : ℕ},
   VardimReal.FeedbackPLProgram S T L p → ∀ (ρ : C → ℝ), (∀ c, 0 < ρ c) → ∀ n : ℕ → C → ℕ,
   (∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) →
-    (∀ k < T, ∀ q : ℕ, 1 ≤ q → Programs.CvP (fun m => VardimReal.law S (n m))
+    (∀ (k : ℕ) (hd_program_index : k < T) (q : ℕ) (hd_average_order : 1 ≤ q), Programs.CvP (fun m => VardimReal.law S (n m))
       (fun m W => VardimReal.gapMoment S (n m) W (S.alpha ρ) k q) 0) ∧
-    ∀ b < T, Programs.CvP (fun m => VardimReal.law S (n m)) (fun m W => VardimReal.outMoment S (n m) W b)
+    ∀ (b : ℕ) (hd_moment_index : b < T), Programs.CvP (fun m => VardimReal.law S (n m)) (fun m W => VardimReal.outMoment S (n m) W b)
       (S.alpha ρ b)
 """,
 )
@@ -429,10 +434,10 @@ VARDIM_INITIAL_SCALARS_BALANCED_RATE = Claim(
         "neither in TP; " + _SCALARS_DIFF),
     terms=(),
     lean_identity="""
-∀ {C : Type} [DecidableEq C] [Fintype C] [Nonempty C] {S : VardimReal.Spec C} {D T r : ℕ}
+∀ {C : Type} [DecidableEq C] [Fintype C] [hd_nonempty_index : Nonempty C] {S : VardimReal.Spec C} {D T r : ℕ}
   (E : VardimReal.ClassSeeds S D T) {L : ℝ} {p : ℕ}, VardimReal.FeedbackPLProgram E.body T L p →
   ∀ (c₀ : Fin r → ℝ) (c : C) {f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ}, VardimReal.JointRowPL f →
-  ∀ {R ε : ℝ}, 0 < ε → ∀ s : ℕ, ∃ δ : ℝ, 0 < δ ∧ ∃ K : ℝ, 0 ≤ K ∧
+  ∀ {R ε : ℝ} (hd_positive_tolerance : 0 < ε), ∀ s : ℕ, ∃ δ : ℝ, 0 < δ ∧ ∃ K : ℝ, 0 ≤ K ∧
     ∀ N : C → ℕ, VardimReal.Balanced N R (VardimReal.minDim N) →
       VardimReal.law S N {W | ∃ θ : Fin r → ℝ, ‖θ - c₀‖ ≤ δ ∧
         ε ≤ |(E.setScalars θ).average N (E.sample N W) c f -
@@ -457,12 +462,12 @@ VARDIM_INITIAL_SCALARS_AS_OF_SUMMABLE = Claim(
         "widths (m + 1, (m + 1)(1 + m mod 2)), whose ratios do not converge."),
     terms=(),
     lean_identity="""
-∀ {C : Type} [DecidableEq C] [Fintype C] [Nonempty C] {S : VardimReal.Spec C} {D T r : ℕ}
+∀ {C : Type} [DecidableEq C] [Fintype C] [hd_nonempty_index : Nonempty C] {S : VardimReal.Spec C} {D T r : ℕ}
   (E : VardimReal.ClassSeeds S D T) {L : ℝ} {p : ℕ}, VardimReal.FeedbackPLProgram E.body T L p →
   ∀ (n : ℕ → C → ℕ) {R : ℝ}, (∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) →
   ∀ {s : ℕ}, (∑' m, ((VardimReal.minDim (n m) : ENNReal)⁻¹) ^ s) ≠ ⊤ → ∀ (c₀ : Fin r → ℝ) {Ω : Type u}
   [MeasurableSpace Ω] (Pr : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ),
-  (∀ m, Measurable (W m)) → (∀ m, Pr.map (W m) = VardimReal.law S (n m)) →
+  ∀ (hr_measurable : (∀ m, Measurable (W m))), (∀ m, Pr.map (W m) = VardimReal.law S (n m)) →
   ∀ θ : ℕ → Ω → Fin r → ℝ, (∀ᵐ ω ∂Pr, Tendsto (fun m => θ m ω) atTop (𝓝 c₀)) →
   let E₀ := E.setScalars c₀
   let ρ := fun m => VardimRate.minimumRatios (n m)
@@ -490,14 +495,14 @@ VARDIM_INITIAL_SCALARS_IN_PROBABILITY = Claim(
         "Proof: subadditivity of outer measure over {|theta_m - c0| > delta} and the box bad set."),
     terms=(),
     lean_identity="""
-∀ {C : Type} [DecidableEq C] [Fintype C] [Nonempty C] {S : VardimReal.Spec C} {D T r : ℕ}
+∀ {C : Type} [DecidableEq C] [Fintype C] [hd_nonempty_index : Nonempty C] {S : VardimReal.Spec C} {D T r : ℕ}
   (E : VardimReal.ClassSeeds S D T) {L : ℝ} {p : ℕ}, VardimReal.FeedbackPLProgram E.body T L p →
   ∀ (n : ℕ → C → ℕ) {R : ℝ}, (∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) →
   Tendsto (fun m => VardimReal.minDim (n m)) atTop atTop → ∀ (c₀ : Fin r → ℝ) {Ω : Type u}
   [MeasurableSpace Ω] (Pr : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ),
-  (∀ m, Measurable (W m)) → (∀ m, Pr.map (W m) = VardimReal.law S (n m)) →
+  ∀ (hr_measurable : (∀ m, Measurable (W m))), (∀ m, Pr.map (W m) = VardimReal.law S (n m)) →
   ∀ θ : ℕ → Ω → Fin r → ℝ, (∀ δ > (0 : ℝ), Tendsto (fun m => Pr {ω | δ < ‖θ m ω - c₀‖}) atTop (𝓝 0)) →
-  ∀ (c : C) {f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ}, VardimReal.JointRowPL f → ∀ {ε : ℝ}, 0 < ε →
+  ∀ (c : C) {f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ}, VardimReal.JointRowPL f → ∀ {ε : ℝ} (hd_positive_tolerance : 0 < ε),
     Tendsto (fun m => Pr {ω | ε ≤ |(E.setScalars (θ m ω)).average (n m) (E.sample (n m) (W m ω)) c f -
       (E.setScalars c₀).rowLimit (VardimRate.minimumRatios (n m)) c f|}) atTop (𝓝 0)
 """,
@@ -530,7 +535,7 @@ VARDIM_INITIAL_SCALARS_AS = Claim(
   (∀ c, Tendsto (fun m => (n m c : ℝ) / w m) atTop (𝓝 (ρ c))) →
   ∀ {s : ℕ}, (∑' m, ((ENNReal.ofReal (w m))⁻¹) ^ s) ≠ ⊤ → ∀ (c₀ : Fin r → ℝ) {Ω : Type u}
   [MeasurableSpace Ω] (Pr : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ),
-  (∀ m, Measurable (W m)) → (∀ m, Pr.map (W m) = VardimReal.law S (n m)) →
+  ∀ (hr_measurable : (∀ m, Measurable (W m))), (∀ m, Pr.map (W m) = VardimReal.law S (n m)) →
   ∀ θ : ℕ → Ω → Fin r → ℝ, (∀ᵐ ω ∂Pr, Tendsto (fun m => θ m ω) atTop (𝓝 c₀)) →
   let E₀ := E.setScalars c₀
   (∀ (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ), VardimReal.JointRowPL f →
