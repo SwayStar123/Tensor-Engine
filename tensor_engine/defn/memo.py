@@ -162,3 +162,45 @@ class IdentityKey:
 
     def __eq__(self, other):
         return isinstance(other, IdentityKey) and self.value is other.value
+
+
+def snapshot(records):
+    """Flat evidence key: shared containers are references, not recursive reprs.
+    Keep table objects for content checks even during a structural memo scope."""
+    import sys
+    from fractions import Fraction
+    import numpy as np
+    torch = sys.modules.get("torch")
+    nodes, slots, tables = [], {}, []
+
+    def node(value):
+        if id(value) in slots:
+            return slots[id(value)]
+        k = slots[id(value)] = len(nodes)
+        nodes.append(None)
+        if isinstance(value, dict):
+            key = tuple((node(a), node(b)) for a, b in value.items())
+        elif isinstance(value, (tuple, list)):
+            key = tuple(map(node, value))
+        elif isinstance(value, (str, bytes, int, float, Fraction, type(None))):
+            key = value
+        else:
+            key = IdentityKey(value)
+            if isinstance(value, np.ndarray) or torch is not None and isinstance(value, torch.Tensor):
+                tables.append(key)
+        nodes[k] = type(value), key
+        return k
+
+    node(records)
+    return tuple(nodes), tuple(tables)
+
+
+def table_key(handle):
+    """A table element hidden by display truncation can change the divisor proof."""
+    import numpy as np
+    value = handle.value
+    if isinstance(value, np.ndarray):
+        return value.shape, value.dtype, value.tobytes()
+    import torch
+    data = value.detach().cpu().contiguous().reshape(-1).view(torch.uint8)
+    return tuple(value.shape), value.dtype, data.numpy().tobytes()

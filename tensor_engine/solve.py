@@ -6101,10 +6101,17 @@ def unstepped_graph(graph: Graph, init: dict | None
         del g.params[name]
     cut, through = gradient_cut(graph), invariances(graph, dominated=eps_dominated(graph, zero)).reliance
     affected = adjoint_blocks.region(graph)[1]
-    return _refreshed(g, init), unreached, {
-        name: () if name in cut else (ZERO_PRODUCTS, *through.get(name, ())) if name in affected and name not in reliance
-        else (LOSS_INVARIANT_PARAMETER, *reliance[name])
-        if name in reliance else (GRADIENT_CUT_PARAMETER, *through.get(name, ())) for name in ignored}
+    reasons = {}
+    for name in ignored:
+        if name in cut:
+            reasons[name] = ()
+            continue
+        if name in reliance:
+            why = (LOSS_INVARIANT_PARAMETER, *reliance[name])
+        else:
+            why = (GRADIENT_CUT_PARAMETER, *through.get(name, ())) if name not in affected or name in through else ()
+        reasons[name] = (*why, ZERO_PRODUCTS) if name in affected else why
+    return _refreshed(g, init), unreached, reasons
 
 
 def refreshed(graph: Graph, init: dict | None = None) -> Graph:

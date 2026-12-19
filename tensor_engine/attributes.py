@@ -2,13 +2,18 @@
 from .defn.memo import invalidate, read
 
 
-def _owned(x):
+def _owned(x, tuples=None):
     if type(x) is dict:
         return _Nested(x)
     if type(x) is list:
         return EditableList(map(_owned, x))
     if type(x) is tuple:
-        return tuple(map(_owned, x))
+        # Count expressions are DAGs: preserve sharing while taking ownership.
+        if tuples is None:
+            tuples = {}
+        if id(x) not in tuples:
+            tuples[id(x)] = tuple(_owned(v, tuples) for v in x)
+        return tuples[id(x)]
     return x
 
 

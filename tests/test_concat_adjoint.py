@@ -776,6 +776,8 @@ def test_no_native_reading_survives_core_removal(monkeypatch):
             for damping in (False, True):
                 assert read(d, te.ADAM, damping).grad[0]["W1"] == te.Mono.of(width=-1)
         monkeypatch.setattr(core, "_LIB", None)
+        with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+            te.parameterize(d, te.ADAM)
         fallback = init_reading(d)
         assert fallback.grad["W1"] == te.Mono()
         assert {core.UNAVAILABLE, blocks.UNRESOLVED} <= set(fallback.stated)
@@ -875,6 +877,8 @@ def test_a_solved_adjoint_loses_exclusivity_when_its_loss_boundary_changes():
     with rule_memo.scope():
         assert blocks.MOMENTS in check(te.Mono.of(width=-1)).stated
         d.graph.loss(d.graph.tensors["mix_0"], MSE)
+        with pytest.raises(DerivationError, match="concat evidence changed"):
+            te.parameterize(d, te.ADAM)
         current = check(te.Mono())
         assert blocks.UNRESOLVED in current.param_stated["W1"]
         assert not any(r.name == "concat block restriction" and "mix_0" in r.reason for r in current.decided)
@@ -1235,7 +1239,8 @@ def test_a_permanent_zero_is_neither_a_noise_source_nor_a_unit_witness():
 
 @pytest.mark.parametrize("divisor", [0., 1.])
 def test_gradient_cut_needs_the_entire_cotangent_path(divisor):
-    from tensor_engine.onset import gradient_cut
+    from tensor_engine.onset import gradient_cut, gradient_free
+    from tensor_engine.assumptions import ZERO_PRODUCTS
     g, y = _two_blocks()
     u = g.linear(g.tensors["x"], y.dims, "U")
     v = g.scale(u, te.Mono(), "v")
@@ -1250,9 +1255,12 @@ def test_gradient_cut_needs_the_entire_cotangent_path(divisor):
         [value, torch.zeros_like(data)], None, ctx)
     grad, = torch.autograd.grad(result.sum(), data)
     assert (grad == 0).all() if divisor else grad.isnan().all()
-    assert ("U" in gradient_cut(g)) == bool(divisor)
+    assert "U" not in gradient_cut(g)  # zero products require finite arithmetic, not just graph structure
+    assert ("U" in gradient_free(g)) == bool(divisor)
     rule = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["U"]
     assert (rule.lr is None) == bool(divisor)
+    if divisor:
+        assert ZERO_PRODUCTS in rule.assumes
 
 
 def test_losing_the_last_pair_restores_the_consumer_premise():
@@ -1323,3 +1331,83 @@ def test_qualification_indexes_mismatched_join_consumers_once():
         solve._state_upstream_premises(e, None, uses=joins)
         assert g.ops.visits == 2 * len(g.ops)
         assert all(CONTRACTED_CONCAT_AXIS in e.param_stated[p] for p in g.params)
+
+
+def test_conditional_freezes_and_unreached_parameters_survive_phase_views():
+    from tensor_engine.assumptions import ZERO_PRODUCTS
+    from tensor_engine import certificate
+    g, y = _two_blocks()
+    g.loss(y, MSE)
+    g.linear(g.tensors["x"], g.dims["p"], "unused")
+    d = te.derive_for(g, te.ADAM)
+    e = init_reading(d)
+    old, new = (te.parameterize(view, te.ADAM) for view in (d, e))
+    assert new.keys() == old.keys() == {"W", "Z", "unused"}
+    assert e.unreached == {"unused"}
+    assert {p: new[p].status for p in new} == {p: old[p].status for p in old}
+    for view in (d, e):
+        assert ZERO_PRODUCTS in view.stated
+        assert any(certificate.token(ZERO_PRODUCTS.name) in line for line in certificate._premise_lines(view))
+        for p in ("W", "Z"):
+            assert ZERO_PRODUCTS in view.unstepped[p] and ZERO_PRODUCTS in new[p].assumes
+    e.graph.loss(e.graph.tensors["W"], MSE)
+    with pytest.raises(DerivationError, match="concat evidence changed"):
+        te.parameterize(e, te.ADAM)
+
+
+def test_overflowing_reciprocal_does_not_prove_a_cut():
+    from tensor_engine.defn import blocks
+    g, y = _two_blocks(invalid=True)
+    bad = g.tensors["bad"].producer
+    bad.attrs["table_value"] = 1e-5
+    g.loss(y, MSE)
+    ctx = SimpleNamespace(dtype=torch.float16, size=lambda d: d.extent, factor=lambda _: 1.)
+    z = torch.ones(1, 1, 2, 3, dtype=ctx.dtype, requires_grad=True)
+    w = torch.ones(1, 1, 2, dtype=ctx.dtype, requires_grad=True)
+    b = primitives.of(bad).defn(bad).executes_as([z], None, ctx)
+    inputs = [torch.cat([torch.zeros_like(w), w], 2), torch.cat([b, torch.zeros_like(b)], 2)]
+    out = primitives.of(y.producer).defn(y.producer).executes_as(inputs, None, ctx)
+    assert out.isnan().all() and all(v.isnan().all() for v in torch.autograd.grad(out.square().sum(), (w, z)))
+    assert not blocks.guarded(g) and not te.derive_for(g, te.ADAM).unstepped
+
+
+def test_a_hidden_table_entry_is_not_a_display_string_cache_key():
+    from tensor_engine.defn import blocks
+    g, y = _two_blocks(invalid=True)
+    g.tensors["bad"].producer.attrs["table_value"] = torch.ones(1, 200, 2, 3)
+    g.loss(y, MSE)
+    d = te.derive_for(g, te.ADAM)
+    table = d.graph.tensors["bad"].producer.attrs["table_value"]
+    with rule_memo.scope():
+        assert blocks.boundary(d.graph) == d.block_boundary
+        before = repr(table)
+        table[0, 100, 0, 0] = 0
+        assert repr(table) == before
+        with pytest.raises(DerivationError, match="concat evidence changed"):
+            te.parameterize(d, te.ADAM)
+
+
+def test_a_shared_attr_extent_is_preserved_and_never_pretty_printed_for_caching():
+    from tensor_engine.defn import blocks
+
+    class Counted(int):
+        hits = 0
+
+        def __repr__(self):
+            Counted.hits += 1
+            return super().__repr__()
+
+    g, _ = _mix()
+    size = Counted(1)
+    for _ in range(12):
+        size = ("add", size, size)
+    for name in ("W0", "W1"):
+        x = g.tensors[name]
+        x.producer.attrs["physical_shape"] = ("batch", size, *x.dims)
+        _, a, b = x.physical_layout[1]
+        assert a is b
+    with rule_memo.scope():
+        assert blocks.peers(g)
+        Counted.hits = 0
+        hash(blocks.boundary(g))
+        assert not Counted.hits

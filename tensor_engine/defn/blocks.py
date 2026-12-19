@@ -11,7 +11,7 @@ from ..exponents import Mono, mono_max, representation
 from ..graph import Dim
 from . import diff, layout, normalise, reads, scalar, term
 from .evidence import sequence
-from .memo import IdentityKey, TupleIndex, dependent, fact, scope, term_for
+from .memo import IdentityKey, TupleIndex, dependent, fact, invalidate, scope, snapshot, table_key, term_for
 from .run import spread_axes
 
 
@@ -345,10 +345,13 @@ def _binding(graph, native, length):
     """A solved proof also depends on placements absent from canonical op ordering."""
     from ..primitives import of
     _plans(graph, native, length)  # observe the records before memoising in this structural scope
-    index = TupleIndex()
-    placements = tuple((t, index.key(t.layout), index.key(t.placement), t.encoding) for t in graph.tensors.values())
-    definitions = tuple(IdentityKey(getattr(f, "__func__", f)) for op in graph.ops for f in (of(op).defn,))
-    return native, graph._content_key(), placements, tuple(index.ids), definitions, repr(graph.counts)
+    definitions = tuple(getattr(f, "__func__", f) for op in graph.ops for f in (of(op).defn,))
+    records = ([(op, vars(op)) for op in graph.ops],
+               [(t, vars(t)) for t in graph.tensors.values()],
+               [(p, vars(p)) for p in graph.params.values()],
+               graph.loss_inputs, graph.return_inputs, graph.unit_tensors, vars(graph.counts), definitions)
+    nodes, tables = snapshot(records)
+    return (native, nodes, tuple(map(table_key, tables))), tables
 
 
 def boundary(graph):
@@ -356,7 +359,11 @@ def boundary(graph):
         return None
     objectives = tuple((t, IdentityKey(o.law) if callable(o.law) else o.law, o.features, o.positions, o.batch)
                        for t, o in graph.objectives.items())
-    return _binding(graph, core.available(), len(graph.ops)), objectives
+    evidence, tables = _binding(graph, core.available(), len(graph.ops))
+    if tables and evidence[2] != tuple(map(table_key, tables)):
+        invalidate()   # in-place table writes bypass Editable.__setattr__
+        evidence, _ = _binding(graph, core.available(), len(graph.ops))
+    return evidence, objectives
 
 
 def has_candidates(graph):
