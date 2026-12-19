@@ -14,6 +14,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, DerivationError, Graph, Mono, derive_for, measurable, parameterize
+from tensor_engine.assumptions import Decision
 from tensor_engine.defn import term as t
 from tensor_engine.defn.run import interpret
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -52,6 +53,7 @@ def surround(layout):
         if layout == "scores":
             y = g.attend(g.softmax(y, "weights", mask="none"), inputs[2], "mix")
         g.loss(g.linear(y, g.dim("classes", base_size=8), "W_out"), CROSS_ENTROPY)
+        g.return_inputs.append(g.loss_inputs[0])
         return g
 
     return g, inputs[:2] if layout == "scores" else inputs, finish
@@ -125,8 +127,21 @@ def check_matrices(model, seed):
         stored = model.params[model.key(p.name, 0)]
         scale = model.rules[p.name].init_std.value(model.shape.ratios)
         std = scale / math.sqrt(math.prod(d.base_size for d in p.in_dims))
-        expected = torch.randn(stored.shape, generator=rng) * std
+        shape = tuple(int(d.size.value(model.shape.ratios, d.base_size)) for d in p.shape)
+        assert tuple(stored.shape) == shape
+        expected = torch.randn(shape, generator=rng) * std
         assert torch.equal(stored, expected), p.name
+        # The surrounding projections must actually use the checked draws and unit multipliers.
+        generator = torch.Generator().manual_seed(seed + 1)
+        x = torch.randn((2, 3, *shape[len(p.out_dims):]), generator=generator, requires_grad=True)
+        reference = torch.nn.functional.linear(x.flatten(2), stored.reshape(math.prod(shape[:len(p.out_dims)]), -1))
+        reference = reference.reshape(2, 3, *shape[:len(p.out_dims)])
+        actual = model.execute(op, [x], 0)
+        torch.testing.assert_close(actual, reference)
+        seed_grad = torch.randn(reference.shape, generator=generator)
+        for a, b in zip(torch.autograd.grad(actual, (x, stored), seed_grad),
+                        torch.autograd.grad(reference, (x, stored), seed_grad), strict=True):
+            torch.testing.assert_close(a, b)
 
 
 def example(probe, inputs, ratio=1):
@@ -252,6 +267,9 @@ def coefficients(result, rules=None):
     facts = measurable.analyse(result.graph)
     for op in result.graph.ops:
         premises[f"effective/{op.output.name}"] = set(result.stated_at(op, facts))
+    for key, decisions in [("obligations", result.decided), *((f"rule/{k}", r.decided) for k, r in rules.items())]:
+        assert not any(d.outcome == Decision.FAILED for d in decisions)
+        premises[key] = {d for d in decisions if d.outcome == Decision.UNDECIDED}
     assert all(op.factor == Mono() for op in result.graph.ops if op.has_factor)
     return Answer(rows, result.factors, result.numeric_scales, premises)
 
@@ -315,13 +333,6 @@ def premise_index():
     return index
 
 
-def check_reference(name, answer):
-    # Shipped references have their own obligations even when the user term is refused.
-    signature = sorted((site or "*", repr(s)) for site, items in answer.premises.items() for s in items)
-    key = f"ref/{name}"
-    assert premise_index()[key] == {(key, "reference premises " + sha256(repr(signature).encode()).hexdigest()[:20])}
-
-
 def check_premises(name, answer):
     # Stated's record includes its mathematical statement, evidence and application sites.
     actual = {(f"{name}:{site or '*'}", f"{s.name} {sha256(repr(s).encode()).hexdigest()[:20]}")
@@ -362,7 +373,7 @@ def run(name, probe, respelling):
         shipped = builder(ref, *ports)
         expected = validate(derive_for(reference(shipped), ADAM), start, shipped, probe.transpose)
         check_balance(expected.rows, ref, shipped, probe)
-        check_reference(name, expected)
+        check_premises(f"ref/{name}", expected)
     if not respelling:
         compare(probe.reference(*args))
         wide_compare(probe.reference(*wide_args))
@@ -582,8 +593,9 @@ def test_generality_plants():
 
     def shift(model, op):
         value = initialize(model, op)
-        with torch.no_grad():
-            value.add_(1)
+        if op.param.zero_init:
+            with torch.no_grad():
+                value.add_(1)
         return value
 
     with patch.object(GraphModel, "_init", shift), pytest.raises(AssertionError):
@@ -633,12 +645,23 @@ def test_generality_plants():
     groups = param_groups(model, 1., 1., ADAM, 1., base_betas=(.5, .75))
     check_groups(model, groups)
     first, last = groups
+    for key in ("lr", "eps", "weight_decay", "betas"):
+        with pytest.raises(AssertionError):
+            check_groups(model, [{**first, key: (.1, .2) if key == "betas" else first[key] * 2}, last])
     for bad in ([first], [first, first, last], [first, dict(last, params=first["params"])],
                 [dict(first, params=[]), last], [dict(first, params=first["params"] * 2), last],
                 [dict(first, params=last["params"]), dict(last, params=first["params"])]):
         with pytest.raises(AssertionError):
             check_groups(model, bad)
     check_matrices(model, 321)
+    with patch.object(GraphModel, "use_multiplier", return_value=0.), pytest.raises(AssertionError):
+        check_matrices(model, 321)
+    with patch.object(Shape, "size", lambda self, graph, name: graph.dims[name].base_size):
+        with torch.random.fork_rng(devices=[]):
+            torch.default_generator.manual_seed(321)
+            undersized = GraphModel(derived.graph, derived, rules, model.shape)
+        with pytest.raises(AssertionError):
+            check_matrices(undersized, 321)
     with torch.no_grad():
         matrix = model.params[first["name"]]
         for ratio in (2, 0):
@@ -661,7 +684,7 @@ def test_invalid_answers():
     result = derive_for(finish(probe.reference(g, *inputs)), ADAM)
     rules = parameterize(result, ADAM)
     clean = coefficients(result, rules)
-    check_reference("rms_user", clean)
+    check_premises("ref/rms_user", clean)
     for fault in (dict(unsettled=("unsettled",)), dict(issues=["invalid"]), dict(unsound={("param", "W_in"): ()}),
                   dict(outside_domain="outside")):
         with pytest.raises(AssertionError):
@@ -675,6 +698,17 @@ def test_invalid_answers():
                   dict(numeric_scales={("probe", "base_factor"): (Mono.of(width=1), "planted")})):
         with patch(__name__ + ".derive_for", return_value=replace(result, **extra)), pytest.raises(AssertionError):
             run("rms_user", probe, True)
+
+    decision = result.decided[0]
+    with pytest.raises(AssertionError):
+        coefficients(replace(result, decided=(replace(decision, outcome=Decision.FAILED),)), rules)
+    branch, ports, complete = surround("branches")
+    baseline = RESPELLINGS["residual_ab"].reference(branch, *ports)
+    d = derive_for(complete(baseline), ADAM)
+    check_premises("ref/residual_ab", coefficients(d))
+    resolved = tuple(replace(o, outcome=Decision.DERIVED) if o.outcome == Decision.UNDECIDED else o for o in d.decided)
+    with pytest.raises(AssertionError):
+        check_premises("ref/residual_ab", coefficients(replace(d, decided=resolved)))
 
     def missing_reference(*args, original=coefficients):
         answer = original(*args)
