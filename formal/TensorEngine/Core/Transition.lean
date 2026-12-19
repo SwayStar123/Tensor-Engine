@@ -5,6 +5,29 @@ import TensorEngine.Core.TermEvalApi
 import TensorEngine.Core.Scalar
 import TensorEngine.Core.ScaleCodec
 
+namespace TensorEngine.Core.Term.Valued
+
+variable {α : Type} [Term.Num α]
+
+/-- Supply just the slots of one step. All other nodes use the usual TermEval step. -/
+def bindSlot (t : Valued) (slots : Nat → List Nat → α) (state : Nat) (old : Tensor α)
+    (n : Nat) (value : Tensor α) : Tensor α :=
+  match t.nd n with
+  | .slot ls => if n = state then old else fun c => slots n (ls.map c)
+  | _ => value
+
+def stepValues (t : Valued) (env : Env α) (slots : Nat → List Nat → α) (state : Nat)
+    (old : Tensor α) : Array (Tensor α) :=
+  t.valuesWith env (fun _ => 0) (t.bindSlot slots state old) (fun _ v => v)
+
+/-- Next state of a Rec at a fixed position, given its position inputs by slot node. -/
+def evalStep (t : Valued) (env : Env α) (slots : Nat → List Nat → α) (old : Tensor α) : Tensor α :=
+  match t.nd t.term.root with
+  | .recur _ _ state _ next _ => (t.stepValues env slots state old).getD next (fun _ => 0)
+  | _ => fun _ => 0
+
+end TensorEngine.Core.Term.Valued
+
 namespace TensorEngine.Core.Transition
 
 open Term
@@ -48,31 +71,25 @@ def contracted (t : Valued) (n : Nat) : List Nat :=
   | .move _ [(_,[l],.roll ..)] => [l]
   | _ => []
 
-def decode (t : Valued) (axis state : Nat) (ports : Array (Option Port)) (n : Nat) : Op :=
+def coordinate : Option Fn → List Nat → Op
+  | some .«where», [g,i,j] => .select g i j
+  | some .identity, [i] => .alias i
+  | some .sigmoid, [i] => .sigmoid i
+  | some .tanh, [i] => .tanh i
+  | some .neg, [i] => .neg i
+  | some .sq, [i] => .square i
+  | some .rsqrt, [i] => .invRoot i
+  | some .add, [i,j] => .add i j
+  | some .sub, [i,j] => .sub i j
+  | some .mul, [i,j] => if i = j then .square i else .mul i j
+  | _, _ => .unknown
+
+def ordinary (t : Valued) (axis n : Nat) : Op :=
   match t.nd n with
-  | .slot ls =>
-    if n = state then .state else
-    match ports.getD n none with
-    | none => .unknown
-    | some p =>
-      let unit := p.unit && (p.features.getLast?.map Prod.snd == some axis) && ls.getLast? == some axis
-      .slot (!ls.contains axis) unit p.band
   | .leaf [] => match t.val n with | .lit q => .literal q | _ => .unknown
-  | .move ls [(i,[l],.roll o _ false)] =>
-    if l == axis && o == axis && ls == t.labelsOf i then .permute i else .unknown
-  | .co _ name args =>
-    match Fn.ofName name, args with
-    | some .«where», [g,i,j] => .select g i j
-    | some .identity, [i] => .alias i
-    | some .sigmoid, [i] => .sigmoid i
-    | some .tanh, [i] => .tanh i
-    | some .neg, [i] => .neg i
-    | some .sq, [i] => .square i
-    | some .rsqrt, [i] => .invRoot i
-    | some .add, [i,j] => .add i j
-    | some .sub, [i,j] => .sub i j
-    | some .mul, [i,j] => if i = j then .square i else .mul i j
-    | _, _ => .unknown
+  | .move ls [(i,[l],.roll o shift false)] =>
+    if shift.closed && l == axis && o == axis && ls == t.labelsOf i then .permute i else .unknown
+  | .co _ name args => coordinate (Fn.ofName name) args
   | .ein ls [i,j] =>
     match t.summed ls [i,j] with
     | [] => .mul i j
@@ -82,19 +99,27 @@ def decode (t : Valued) (axis state : Nat) (ports : Array (Option Port)) (n : Na
     if a == axis && (t.labelsOf i).contains a && t.val n == .how .sum then .sum i else .unknown
   | _ => .unknown
 
-def body (t : Valued) (inputs : Array Port) : Option Body := do
-  let .recur _ args state slots next _ := t.nd t.term.root | none
-  let ls := t.labelsOf state
-  guard ((t.labelsOf next).all ls.contains && ls.all (t.labelsOf next).contains)
-  let ids := List.range (next + 1)
-  let active := ids.findSome? fun n =>
-    match contracted t n with
-    | [a] => if ls.contains a then some a else none
-    | _ => none
-  let axis ← active.or ls.getLast?
-  -- Non-feature runs have no common extent witness on this wire.
-  guard (active.isNone || (labelOf t.term axis).sort == .feature)
-  let mut ports := Array.replicate t.term.nodes.size none
+def decode (t : Valued) (axis state : Nat) (ports : Array (Option Port)) (n : Nat) : Op :=
+  match t.nd n with
+  | .slot ls =>
+    if n = state then .state else
+    match ports.getD n none with
+    | none => .unknown
+    | some p =>
+      let unit := p.unit && (p.features.getLast?.map Prod.snd == some axis) && ls.getLast? == some axis
+      .slot (!ls.contains axis) unit p.band
+  | _ => ordinary t axis n
+
+def portOf (t : Valued) (inputs : Array Port) (arg : Nat) : Option Port :=
+  match t.nd arg with
+  | .input i _ => some (inputs.getD i {})
+  | _ => none
+
+def bindPorts (t : Valued) (inputs : Array Port) (pairs : List (Nat × Nat)) :=
+  pairs.foldl (fun ps (a, s) => ps.setIfInBounds s (portOf t inputs a))
+    (Array.replicate t.term.nodes.size none)
+
+def compatible (t : Valued) (axis : Nat) (inputs : Array Port) (args slots : List Nat) : Option Unit := do
   -- A singleton key broadcast against a different channel space is no longer unit.
   let mut channel := none
   for (arg, s) in args.zip slots do
@@ -108,7 +133,23 @@ def body (t : Valued) (inputs : Array Port) : Option Body := do
       let [(name, _)] := p.features.filter (·.2 == axis) | none
       guard (channel.isNone || channel == some name)
       channel := some name
-    ports := ports.setIfInBounds s (some p)
+  return ()
+
+def body (t : Valued) (inputs : Array Port) : Option Body := do
+  let .recur _ args state slots next _ := t.nd t.term.root | none
+  let ls := t.labelsOf state
+  guard ((t.labelsOf next).all ls.contains && ls.all (t.labelsOf next).contains)
+  let ids := List.range (next + 1)
+  let active := ids.findSome? fun n =>
+    match contracted t n with
+    | [a] => if ls.contains a then some a else none
+    | _ => none
+  let axis ← active.or ls.getLast?
+  -- Non-feature runs have no common extent witness on this wire.
+  guard (active.isNone || (labelOf t.term axis).sort == .feature)
+  guard (ls.contains axis)
+  compatible t axis inputs args slots
+  let ports := bindPorts t inputs (args.zip slots)
   return ⟨axis, next, (ids.map (decode t axis state ports)).toArray⟩
 
 /-- Refinements of state-independent values. A key need only be in the unit
@@ -277,7 +318,7 @@ def producer (t : Valued) (xs : Array Dims) (out dst : Dims) : Option Body := do
       if !ls.contains axis || ((dims.map Prod.snd).isSuffixOf ls &&
           dims.filter (·.2 == axis) == [(name, axis)]) then Op.slot (!ls.contains axis) false none
       else .unknown
-    | _ => decode t axis t.term.nodes.size #[] n
+    | _ => ordinary t axis n
   return ⟨axis, t.term.root, ((List.range t.term.nodes.size).map parse).toArray⟩
 
 def unitBall (t : Valued) (xs : Array Dims) (out dst : Dims) : Bool :=

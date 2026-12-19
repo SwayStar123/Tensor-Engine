@@ -1,4 +1,6 @@
 import TensorEngine.Core.Transition
+import TensorEngine.Proofs.Core.TermEval
+import TensorEngine.Proofs.Core.NetsorTermFwd
 import Mathlib.Analysis.InnerProductSpace.PiL2
 import Mathlib.Analysis.SpecialFunctions.Sigmoid
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Deriv
@@ -7,7 +9,8 @@ namespace TensorEngine.Core.Transition
 noncomputable section
 
 abbrev Vec (d : ℕ) := EuclideanSpace ℝ (Fin d)
-abbrev Trace (d : ℕ) := ℕ → Vec d → Vec d
+abbrev State := Term.Tensor ℝ
+abbrev Trace (d : ℕ) := ℕ → State → Vec d
 
 variable {d : ℕ}
 
@@ -21,9 +24,9 @@ def Flat (y : Vec d) : Prop := ∃ a, y = fill a
 
 /-- At fixed coordinates off the active label: the step's real node equations,
     with absent coordinates broadcast. Unknown nodes are unconstrained. -/
-def Equation (v : Trace d) (f : Vec d → Vec d) : Op → Prop
+def Equation (p : State →ₗ[ℝ] Vec d) (v : Trace d) (f : State → Vec d) : Op → Prop
   | .unknown => True
-  | .state => f = id
+  | .state => f = p
   | .slot flat unit band =>
     (∀ x, f x = f 0) ∧ (flat → Flat (f 0)) ∧ (unit → ‖f 0‖ ≤ 1) ∧
       ∀ l h, band = some (l,h) → InBand (f 0) l h
@@ -42,19 +45,19 @@ def Equation (v : Trace d) (f : Vec d → Vec d) : Op → Prop
   | .mul i j => f = fun x => diag (v i x) (v j x)
   | .dot i j => f = fun x => total (diag (v i x) (v j x))
 
-def Executes (b : Body) (v : Trace d) : Prop :=
-  ∀ i op, b.ops.toList[i]? = some op → Equation v (v i) op
+def Executes (p : State →ₗ[ℝ] Vec d) (b : Body) (v : Trace d) : Prop :=
+  ∀ i op, b.ops.toList[i]? = some op → Equation p v (v i) op
 
 /-- The linear map and offset are fixed before the incoming state is chosen. -/
-def Cap (f : Vec d → Vec d) (r : ℝ) : Prop :=
-  0 ≤ r ∧ ∃ A : Vec d →ₗ[ℝ] Vec d, (∀ x, f x = A x + f 0) ∧ ∀ x, ‖A x‖ ≤ r * ‖x‖
+def Cap {S : Type} [AddCommMonoid S] [Module ℝ S] (p : S →ₗ[ℝ] Vec d) (f : S → Vec d) (r : ℝ) : Prop :=
+  0 ≤ r ∧ ∃ A : Vec d →ₗ[ℝ] Vec d, (∀ x, f x = A (p x) + f 0) ∧ ∀ x, ‖A x‖ ≤ r * ‖x‖
 
-variable {f g : Vec d → Vec d} {r s : ℝ}
+variable {p : State →ₗ[ℝ] Vec d} {f g : State → Vec d} {r s : ℝ}
 
-private lemma constant (h : ∀ x, f x = f 0) : Cap f 0 :=
+private lemma constant (h : ∀ x, f x = f 0) : Cap p f 0 :=
   ⟨le_rfl, 0, fun x => by simpa using h x, by simp⟩
 
-private lemma Cap.add (hf : Cap f r) (hg : Cap g s) : Cap (fun x => f x + g x) (r+s) := by
+private lemma Cap.add (hf : Cap p f r) (hg : Cap p g s) : Cap p (fun x => f x + g x) (r+s) := by
   obtain ⟨hr, A, ha, hA⟩ := hf
   obtain ⟨hs, B, hb, hB⟩ := hg
   refine ⟨add_nonneg hr hs, A+B, fun x => ?_, fun x => ?_⟩
@@ -64,19 +67,19 @@ private lemma Cap.add (hf : Cap f r) (hg : Cap g s) : Cap (fun x => f x + g x) (
   · rw [add_mul]
     exact (norm_add_le _ _).trans (add_le_add (hA x) (hB x))
 
-private lemma Cap.neg (hf : Cap f r) : Cap (fun x => -f x) r := by
+private lemma Cap.neg (hf : Cap p f r) : Cap p (fun x => -f x) r := by
   obtain ⟨hr, A, ha, hA⟩ := hf
   refine ⟨hr, -A, fun x => ?_, fun x => ?_⟩
   · dsimp only
     rw [ha x, LinearMap.neg_apply, neg_add]
   · simpa using hA x
 
-private lemma Cap.mono (hf : Cap f r) (le : r ≤ s) : Cap f s := by
+private lemma Cap.mono (hf : Cap p f r) (le : r ≤ s) : Cap p f s := by
   obtain ⟨hr, A, ha, hA⟩ := hf
   exact ⟨hr.trans le, A, ha, fun x => (hA x).trans (mul_le_mul_of_nonneg_right le (norm_nonneg _))⟩
 
-private lemma Cap.after (hf : Cap f r) (B : Vec d →ₗ[ℝ] Vec d)
-    (hs : 0 ≤ s) (hB : ∀ x, ‖B x‖ ≤ s * ‖x‖) : Cap (fun x => B (f x)) (s*r) := by
+private lemma Cap.after (hf : Cap p f r) (B : Vec d →ₗ[ℝ] Vec d)
+    (hs : 0 ≤ s) (hB : ∀ x, ‖B x‖ ≤ s * ‖x‖) : Cap p (fun x => B (f x)) (s*r) := by
   obtain ⟨hr, A, ha, hA⟩ := hf
   refine ⟨mul_nonneg hs hr, B.comp A, fun x => ?_, fun x => ?_⟩
   · dsimp only
@@ -84,14 +87,14 @@ private lemma Cap.after (hf : Cap f r) (B : Vec d →ₗ[ℝ] Vec d)
   · rw [mul_assoc]
     exact (hB _).trans (mul_le_mul_of_nonneg_left (hA x) hs)
 
-private lemma Cap.smul (hf : Cap f r) (c : ℝ) (hc : 0 ≤ c) :
-    Cap (fun x => c • f x) (c*r) := by
+private lemma Cap.smul (hf : Cap p f r) (c : ℝ) (hc : 0 ≤ c) :
+    Cap p (fun x => c • f x) (c*r) := by
   refine hf.after (c • LinearMap.id) hc ?_
   intro x
   simp [norm_smul, abs_of_nonneg hc]
 
-private lemma Cap.permute (hf : Cap f r) (σ : Equiv.Perm (Fin d))
-    (h : ∀ x i, g x i = f x (σ i)) : Cap g r := by
+private lemma Cap.permute (hf : Cap p f r) (σ : Equiv.Perm (Fin d))
+    (h : ∀ x i, g x i = f x (σ i)) : Cap p g r := by
   let P : Vec d →ₗ[ℝ] Vec d := {
     toFun := fun x => WithLp.toLp 2 (fun i => x (σ i))
     map_add' := by intros; rfl
@@ -103,8 +106,8 @@ private lemma Cap.permute (hf : Cap f r) (σ : Equiv.Perm (Fin d))
       EuclideanSpace.real_norm_sq_eq, EuclideanSpace.real_norm_sq_eq]
   exact le_of_eq (Equiv.sum_comp σ fun i => x i ^ 2)
 
-private lemma Cap.diagonal [NeZero d] (hf : Cap f r) (y : Vec d) {l h : ℚ}
-    (hy : InBand y l h) : Cap (fun x => diag y (f x)) (↑(max (-l) h) * r) := by
+private lemma Cap.diagonal [NeZero d] (hf : Cap p f r) (y : Vec d) {l h : ℚ}
+    (hy : InBand y l h) : Cap p (fun x => diag y (f x)) (↑(max (-l) h) * r) := by
   push_cast
   let B : Vec d →ₗ[ℝ] Vec d := {
     toFun := diag y
@@ -123,9 +126,9 @@ private lemma Cap.diagonal [NeZero d] (hf : Cap f r) (y : Vec d) {l h : ℚ}
   rw [mul_pow]
   exact mul_le_mul_of_nonneg_right (by simpa using pow_le_pow_left₀ (abs_nonneg _) (hy' i) 2) (sq_nonneg _)
 
-private lemma Cap.erase (hf : Cap f r) (k : Vec d) (β : ℝ)
+private lemma Cap.erase (hf : Cap p f r) (k : Vec d) (β : ℝ)
     (hk : ‖k‖ ≤ 1) (hl : 0 ≤ β) (hu : β ≤ 2) :
-    Cap (fun x => f x - (β * inner ℝ k (f x)) • k) r := by
+    Cap p (fun x => f x - (β * inner ℝ k (f x)) • k) r := by
   let B : Vec d →ₗ[ℝ] Vec d := {
     toFun := fun x => x - (β * inner ℝ k x) • k
     map_add' := by intros; rw [inner_add_right]; module
@@ -153,12 +156,12 @@ def Detail (v : Trace d) (y : Vec d) : Data → Prop
   | .complement a => ∃ c : ℝ, v a 0 = fill c ∧ 0 ≤ c ∧ c ≤ 1 ∧ y = fill (1-c)
   | .scaled k => ∃ β : ℝ, 0 ≤ β ∧ β ≤ 2 ∧ y = β • v k 0
 
-def Holds (v : Trace d) (f : Vec d → Vec d) : Fact → Prop
+def Holds (p : State →ₗ[ℝ] Vec d) (v : Trace d) (f : State → Vec d) : Fact → Prop
   | .unknown => True
   | .fixed a => (∀ x, f x = f 0) ∧ Detail v (f 0) a
-  | .affine r => Cap f r
+  | .affine r => Cap p f r
   | .part a flip r => 0 ≤ (r : ℝ) ∧ ∃ c : ℝ, v a 0 = fill c ∧ 0 ≤ c ∧ c ≤ 1 ∧
-      Cap f ((if flip then 1-c else c) * r)
+      Cap p f ((if flip then 1-c else c) * r)
   | .probe k b => ‖v k 0‖ ≤ 1 ∧ ∀ x, f x = fill (inner ℝ (v k 0) (v b x))
   | .rank b => ∃ (k : Vec d) (β : ℝ), ‖k‖ ≤ 1 ∧ 0 ≤ β ∧ β ≤ 2 ∧
       ∀ x, f x = (β * inner ℝ k (v b x)) • k
@@ -195,7 +198,7 @@ private lemma Detail.flat {a : Data} {y : Vec d} (h : Detail v y a) (hf : a.flat
   all_goals first | contradiction | exact h hf | exact h.1 hf
 
 private lemma Detail.sum {a : Data} {y : Vec d} (h : Detail v y a) :
-    Holds v (fun _ => total y) (reduce (.fixed a)) := by
+    Holds p v (fun _ => total y) (reduce (.fixed a)) := by
   cases a <;> try exact ⟨fun _ => rfl, fun _ => ⟨_, rfl⟩⟩
   rename_i i
   change y = _ at h
@@ -255,19 +258,19 @@ private lemma Detail.mul [NeZero d] {a b : Data} (ha : Detail v (v i 0) a) (hb :
 
 variable {a b : Fact}
 
-private lemma Holds.forget (h : Holds v f a) : Holds v f a.forget := by
+private lemma Holds.forget (h : Holds p v f a) : Holds p v f a.forget := by
   cases a <;> try exact h
   obtain ⟨hr, c, _, hl, hu, hc⟩ := h
   exact hc.mono (mul_le_of_le_one_left hr (by split <;> linarith))
 
-private lemma Holds.radius (h : Holds v f a) {q : ℚ} (hq : a.radius = some q) : Cap f q := by
+private lemma Holds.radius (h : Holds p v f a) {q : ℚ} (hq : a.radius = some q) : Cap p f q := by
   cases a <;> simp [Fact.radius] at hq <;> subst q
-  · simpa using constant h.1
+  · simpa using constant (p := p) h.1
   · exact h
   · exact h.forget
 
-private lemma Holds.plus (ha : Holds v f a) (hb : Holds v g b) :
-    Holds v (fun x => f x + g x) (plus a b) := by
+private lemma Holds.plus (ha : Holds p v f a) (hb : Holds p v g b) :
+    Holds p v (fun x => f x + g x) (plus a b) := by
   unfold Transition.plus
   split
   · exact ⟨fun x => congrArg₂ (· + ·) (ha.1 x) (hb.1 x), ha.2.add hb.2⟩
@@ -276,8 +279,8 @@ private lemma Holds.plus (ha : Holds v f a) (hb : Holds v g b) :
     simpa only [Holds, Rat.cast_add] using (ha.radius h1).add (hb.radius h2)
   · trivial
 
-private lemma Holds.mix [NeZero d] (ha : Holds v f a) (hb : Holds v g b) :
-    Holds v (fun x => f x + g x) (mix a b) := by
+private lemma Holds.mix [NeZero d] (ha : Holds p v f a) (hb : Holds p v g b) :
+    Holds p v (fun x => f x + g x) (mix a b) := by
   unfold Transition.mix
   split
   · split
@@ -299,13 +302,13 @@ private lemma Holds.mix [NeZero d] (ha : Holds v f a) (hb : Holds v g b) :
     · exact ha.plus hb
   · exact ha.plus hb
 
-private lemma Holds.neg (ha : Holds v f a) : Holds v (fun x => -f x) (neg a) := by
+private lemma Holds.neg (ha : Holds p v f a) : Holds p v (fun x => -f x) (neg a) := by
   cases a <;> try trivial
   · exact ⟨fun x => congrArg Neg.neg (ha.1 x), fun h => by contradiction⟩
   · exact Cap.neg ha
 
-private lemma Holds.minus [NeZero d] (ha : Holds v (v i) a) (hb : Holds v (v j) b) :
-    Holds v (fun x => v i x - v j x) (minus i j a b) := by
+private lemma Holds.minus [NeZero d] (ha : Holds p v (v i) a) (hb : Holds p v (v j) b) :
+    Holds p v (fun x => v i x - v j x) (minus i j a b) := by
   unfold Transition.minus
   split
   · obtain ⟨hf, _, h1⟩ := ha
@@ -331,8 +334,8 @@ private lemma Holds.minus [NeZero d] (ha : Holds v (v i) a) (hb : Holds v (v j) 
     · trivial
   · simpa only [sub_eq_add_neg] using ha.plus hb.neg
 
-private lemma Holds.scale [NeZero d] {u : Data} (ha : Holds v (v i) (.fixed u)) (hb : Holds v g b) :
-    Holds v (fun x => diag (v i x) (g x)) (scale i u b) := by
+private lemma Holds.scale [NeZero d] {u : Data} (ha : Holds p v (v i) (.fixed u)) (hb : Holds p v g b) :
+    Holds p v (fun x => diag (v i x) (g x)) (scale i u b) := by
   obtain ⟨hf, hu⟩ := ha
   have he : (fun x => diag (v i x) (g x)) = fun x => diag (v i 0) (g x) :=
     funext fun x => congrArg (diag · (g x)) (hf x)
@@ -347,12 +350,12 @@ private lemma Holds.scale [NeZero d] {u : Data} (ha : Holds v (v i) (.fixed u)) 
       rw [hc] at bounds
       have h : 0 ≤ c ∧ c ≤ 1 := by simpa [fill] using bounds
       rw [hc]
-      exact ⟨(show Cap g _ from hb).1, c, hc, h.1, h.2, Cap.smul hb c h.1⟩
+      exact ⟨(show Cap p g _ from hb).1, c, hc, h.1, h.2, Cap.smul hb c h.1⟩
     · simp only [Holds, Rat.cast_mul]
       exact Cap.diagonal hb _ hu.2
   · obtain ⟨c, hc, hl, hh, hw⟩ := hu
     rw [hw]
-    exact ⟨(show Cap g _ from hb).1, c, hc, hl, hh, Cap.smul hb _ (sub_nonneg.mpr hh)⟩
+    exact ⟨(show Cap p g _ from hb).1, c, hc, hl, hh, Cap.smul hb _ (sub_nonneg.mpr hh)⟩
   · split
     · subst_vars
       obtain ⟨hk, hp⟩ := hb
@@ -370,8 +373,8 @@ private lemma Holds.scale [NeZero d] {u : Data} (ha : Holds v (v i) (.fixed u)) 
     · trivial
   · trivial
 
-private lemma Holds.times [NeZero d] (ha : Holds v (v i) a) (hb : Holds v (v j) b) :
-    Holds v (fun x => diag (v i x) (v j x)) (times i j a b) := by
+private lemma Holds.times [NeZero d] (ha : Holds p v (v i) a) (hb : Holds p v (v j) b) :
+    Holds p v (fun x => diag (v i x) (v j x)) (times i j a b) := by
   unfold Transition.times
   split
   · exact ⟨fun x => congrArg₂ diag (ha.1 x) (hb.1 x), ha.2.mul hb.2⟩
@@ -380,8 +383,8 @@ private lemma Holds.times [NeZero d] (ha : Holds v (v i) a) (hb : Holds v (v j) 
     exact hb.scale ha
   · trivial
 
-private lemma Holds.dot (ha : Holds v (v i) a) (hb : Holds v (v j) b) :
-    Holds v (fun x => total (diag (v i x) (v j x))) (dot i j a b) := by
+private lemma Holds.dot (ha : Holds p v (v i) a) (hb : Holds p v (v j) b) :
+    Holds p v (fun x => total (diag (v i x) (v j x))) (dot i j a b) := by
   unfold Transition.dot
   split
   · exact ⟨fun x => congrArg total (congrArg₂ diag (ha.1 x) (hb.1 x)), fun _ => ⟨_, rfl⟩⟩
@@ -392,14 +395,14 @@ private lemma Holds.dot (ha : Holds v (v i) a) (hb : Holds v (v j) b) :
   · trivial
 
 private lemma gate_sound {a : Data} {l h : ℚ} (φ : ℝ → ℝ)
-    (bounds : ∀ t, (l : ℝ) ≤ φ t ∧ φ t ≤ (h : ℝ)) (hf : Holds v f (.fixed a)) :
-    Holds v (fun x => point φ (f x)) (.fixed (.band a.flat l h)) := by
+    (bounds : ∀ t, (l : ℝ) ≤ φ t ∧ φ t ≤ (h : ℝ)) (hf : Holds p v f (.fixed a)) :
+    Holds p v (fun x => point φ (f x)) (.fixed (.band a.flat l h)) := by
   refine ⟨fun x => congrArg _ (hf.1 x), fun h => ?_, fun _ => bounds _⟩
   obtain ⟨c, he⟩ := hf.2.flat h
   exact ⟨φ c, congrArg (point φ) he⟩
 
-private lemma step_sound [NeZero d] (get : Nat → Fact) (op : Op) (h : Equation v f op)
-    (prev : ∀ i, Holds v (v i) (get i)) : Holds v f (step get op) := by
+private lemma step_sound [NeZero d] (get : Nat → Fact) (op : Op) (h : Equation p v f op)
+    (prev : ∀ i, Holds p v (v i) (get i)) : Holds p v f (step get op) := by
   cases op <;> simp only [Equation, step] at * <;> try subst f
   case unknown => trivial
   case state =>
@@ -479,9 +482,9 @@ private lemma step_sound [NeZero d] (get : Nat → Fact) (op : Op) (h : Equation
   case dot => exact (prev _).forget.dot (prev _).forget
 
 private lemma fold_sound [NeZero d] (ops : List Op) (fs : Array Fact)
-    (run : ∀ i op, ops[i]? = some op → Equation v (v (fs.size + i)) op)
-    (prev : ∀ i, Holds v (v i) (fs.getD i .unknown)) :
-    ∀ i, Holds v (v i) ((ops.foldl push fs).getD i .unknown) := by
+    (run : ∀ i op, ops[i]? = some op → Equation p v (v (fs.size + i)) op)
+    (prev : ∀ i, Holds p v (v i) (fs.getD i .unknown)) :
+    ∀ i, Holds p v (v i) ((ops.foldl push fs).getD i .unknown) := by
   induction ops generalizing fs with
   | nil => exact prev
   | cons op ops ih =>
@@ -503,48 +506,371 @@ private lemma fold_sound [NeZero d] (ops : List Op) (fs : Array Fact)
               simp [Array.getD, h, h2]]
       exact prev i
 
-private lemma output_sound [NeZero d] {b : Body} (run : Executes b v) :
-    Holds v (v b.next) (output b) :=
+private lemma output_sound [NeZero d] {b : Body} (run : Executes p b v) :
+    Holds p v (v b.next) (output b) :=
   fold_sound b.ops.toList #[] (v := v)
     (fun i op he => by simpa using run i op he) (by simp [Array.getD, Holds]) b.next
 
-theorem unitBall_sound {t : Term.Valued} {xs : Array Term.Dims} {out dst : Term.Dims}
-    (h : unitBall t xs out dst) :
-    ∃ b, producer t xs out dst = some b ∧
-      ∀ {d : ℕ} [NeZero d] (v : Trace d), Executes b v → ∀ x, ‖v b.next x‖ ≤ 1 := by
+/-! ### The decoder equations follow from TermEval, not a supplied trace. -/
+
+open Term (Coord Env Valued Node Dims)
+
+/-- All coordinates other than the active one are fixed. -/
+def fibre (env : Env ℝ) (axis : Nat) (c : Coord) : State →ₗ[ℝ] Vec (env.ext axis) where
+  toFun x := WithLp.toLp 2 fun i => x (c.set axis i)
+  map_add' _ _ := rfl
+  map_smul' _ _ := rfl
+
+def InBox (t : Valued) (env : Env ℝ) (c : Coord) : Prop :=
+  ∀ l < t.term.labels.size, c l < env.ext l
+
+private lemma flat_of_absent {ls : List Nat} (h : (!ls.contains axis) = true)
+    (env : Env ℝ) (c : Coord) (g : List Nat → ℝ) :
+    Flat (fibre env axis c (fun z => g (ls.map z))) := by
+  refine ⟨g (ls.map c), ?_⟩
+  ext i
+  exact congrArg g (List.map_congr_left fun l hl =>
+    Term.Coord.set_ne _ _ (by rintro rfl; simp [hl] at h))
+
+private lemma fibre_sum (env : Env ℝ) (axis : Nat) (c : Coord) (x : State) :
+    fibre env axis c (Term.boxSum env.ext [axis] x) = total (fibre env axis c x) := by
+  ext i
+  change Term.boxSum env.ext [axis] x (c.set axis i) =
+    ∑ j : Fin (env.ext axis), x (c.set axis j)
+  rw [Term.boxSum_cons]
+  simp only [Term.boxSum_nil, Term.Coord.set_set]
+  exact (Fin.sum_univ_eq_sum_range (fun j => x (c.set axis j)) _).symm
+
+/-- A roll reads (j − shift) mod d, a bijection even for negative or oversized shifts. -/
+private def shifted [NeZero d] (s : ℤ) (j : Fin d) : Fin d :=
+  ⟨((j.val - s) % (d : ℤ)).toNat, by
+    have hd : (0 : ℤ) < d := by exact_mod_cast NeZero.pos d
+    have := Int.emod_lt_of_pos ((j.val : ℤ) - s) hd
+    omega⟩
+
+private lemma shifted_val [NeZero d] (s : ℤ) (j : Fin d) :
+    ((shifted s j).val : ℤ) = ((j.val : ℤ) - s) % d :=
+  Int.toNat_of_nonneg (Int.emod_nonneg _ (by exact_mod_cast NeZero.ne d))
+
+private lemma shifted_inj [NeZero d] (s : ℤ) : Function.Injective (shifted (d := d) s) := by
+  intro i j h
+  have he := congrArg (fun k : Fin d => (k.val : ℤ)) h
+  simp only [shifted_val] at he
+  rw [Int.emod_sub_cancel_right, Int.emod_eq_of_lt (by omega) (by omega),
+    Int.emod_eq_of_lt (by omega) (by omega)] at he
+  exact Fin.ext (by omega)
+
+private lemma pull_roll (t : Valued) (env : Env ℝ) (axis n i : Nat) [NeZero (env.ext axis)]
+    (s : Term.Size) (c : Coord) (hc : ∀ l ∈ t.labelsOf i, c l < env.ext l) (j : Fin (env.ext axis)) :
+    t.pull env.ext n i [axis] (.roll axis s false) (c.set axis j) =
+      some (c.set axis (shifted ((s.eval env.ext).getD 0) j)) := by
+  let k := shifted ((s.eval env.ext).getD 0) j
+  have good : (t.labelsOf i).all (fun l => decide (c.set axis k l < env.ext l)) := by
+    refine List.all_eq_true.mpr fun l hl => decide_eq_true ?_
+    by_cases h : l = axis
+    · subst l
+      simp
+    · rw [Term.Coord.set_ne _ _ h]
+      exact hc l hl
+  have nn := Int.emod_nonneg ((j.val : ℤ) - (s.eval env.ext).getD 0)
+    (show (env.ext axis : ℤ) ≠ 0 by exact_mod_cast NeZero.ne (env.ext axis))
+  simp only [Valued.pull, Term.Action.index, Term.Action.reads, List.map_cons, List.map_nil,
+    List.headD_cons, Term.Coord.set_same, Int.fmod_eq_emod_of_nonneg _ (Int.natCast_nonneg _),
+    Term.natOf?, nn, ↓reduceIte, Option.map_some, Option.bind_some, Term.Coord.put,
+    Term.Coord.set_set]
+  exact ite_eq_left good
+
+variable {t : Valued} {xs : List Dims} {out : Dims}
+
+private lemma node_valid (ht : Term.wellFormed t.term xs out) {n : Nat} (hn : n < t.term.nodes.size) :
+    (∀ l ∈ t.labelsOf n, l < t.term.labels.size) ∧ (∀ i ∈ (t.nd n).refs, i < n) := by
+  have hm : (t.nd n, n) ∈ t.term.nodes.toList.zipIdx := by
+    apply List.mem_zipIdx_iff_getElem?.mpr
+    simp [Valued.nd, Term.node, Array.getD, hn]
+  have h := List.all_eq_true.mp (Bool.and_eq_true_iff.mp ht).2 _ hm
+  simp only [Term.Node.valid, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
+  exact ⟨h.1.1.1, h.1.2⟩
+
+private lemma root_lt (ht : Term.wellFormed t.term xs out) : t.term.root < t.term.nodes.size := by
+  simp only [Term.wellFormed, Bool.and_eq_true, beq_iff_eq] at ht
+  omega
+
+private lemma step_agrees (ht : Term.wellFormed t.term xs out) (env : Env ℝ)
+    (n : Nat) (hn : n < t.term.nodes.size) (f g : Nat → State) (h : ∀ i < n, f i = g i) :
+    t.step env f n = t.step env g n :=
+  t.step_congr env n fun i hi => h i ((node_valid ht hn).2 i (Valued.refs_of_operands hi))
+
+private def stepValue (t : Valued) (env : Env ℝ) (slots : Nat → List Nat → ℝ)
+    (state : Nat) (x : State) (n : Nat) : State :=
+  (t.stepValues env slots state x).getD n (fun _ => 0)
+
+private lemma stepValue_eq (ht : Term.wellFormed t.term xs out) (env : Env ℝ)
+    (slots : Nat → List Nat → ℝ) (state : Nat) (x : State) {n : Nat} (hn : n < t.term.nodes.size) :
+    stepValue t env slots state x n =
+      t.bindSlot slots state x n (t.step env (stepValue t env slots state x) n) :=
+  Term.build_eq (fun _ => 0) (fun f m => t.bindSlot slots state x m (t.step env f m))
+    t.term.nodes.size (fun m hm f g h => congrArg _ (step_agrees ht env m hm f g h)) hn
+
+private def trace (p : State →ₗ[ℝ] Vec d) (u : State → Nat → State) : Trace d :=
+  fun i x => p (u x i)
+
+private lemma fibre_apply (env : Env ℝ) (axis : Nat) (c : Coord) (x : State) (i : Fin (env.ext axis)) :
+    fibre env axis c x i = x (c.set axis i) := rfl
+
+private lemma coordinate_eq (env : Env ℝ) (axis : Nat) (c : Coord) (u : State → Nat → State)
+    (fn : Option Term.Fn) (args : List Nat) :
+    Equation (fibre env axis c) (trace (fibre env axis c) u)
+      (fun x => fibre env axis c (match fn with
+        | some g => fun z => g.apply (args.map (u x · z))
+        | none => fun _ => 0))
+      (coordinate fn args) := by
+  cases fn <;> try trivial
+  dsimp only
+  unfold coordinate
+  split
+  all_goals try (rename_i h; cases Option.some.inj h)
+  all_goals try rfl
+  · intro x l
+    simp [trace, Term.Fn.apply, Term.nonzero, ite_not, fibre_apply]
+    exact ite_congr rfl (fun _ => rfl) (fun _ => rfl)
+  · simp only [Equation]
+    ext x l
+    simp [fibre_apply, trace, Term.Fn.apply, point, Ops.sigmoid_real]
+  · split
+    · subst_vars
+      rfl
+    · rfl
+  · trivial
+
+private lemma ordinary_eq (ht : Term.wellFormed t.term xs out) (env : Env ℝ) (axis : Nat)
+    [NeZero (env.ext axis)] {c : Coord} (hc : InBox t env c)
+    (u : State → Nat → State) {n : Nat} (hn : n < t.term.nodes.size)
+    (he : ∀ x, u x n = t.step env (u x) n) :
+    Equation (fibre env axis c) (trace (fibre env axis c) u)
+      (trace (fibre env axis c) u n) (ordinary t axis n) := by
+  rw [show trace (fibre env axis c) u n = (fun x => fibre env axis c (t.step env (u x) n)) from
+    funext fun x => congrArg _ (he x)]
+  unfold ordinary
+  split
+  · rename_i h
+    split
+    · rename_i q hq
+      simp only [Valued.step, h, hq, Netsor.ofRat_real]
+      rfl
+    · trivial
+  · rename_i ls i l o shift h
+    split
+    · rename_i ok
+      simp only [Bool.and_eq_true, beq_iff_eq] at ok
+      obtain ⟨⟨⟨_, rfl⟩, rfl⟩, hl⟩ := ok
+      have valid : ∀ z ∈ t.labelsOf i, c z < env.ext z := by
+        intro z hz
+        apply hc
+        apply (node_valid ht hn).1 z
+        rw [Valued.labelsOf, h, Node.labels, hl]
+        exact hz
+      let s := (shift.eval env.ext).getD 0
+      refine ⟨Equiv.ofBijective (shifted s) (Finite.injective_iff_bijective.mp (shifted_inj s)), ?_⟩
+      intro x j
+      simp only [Valued.step, h, fibre_apply,
+        Term.readAt, pull_roll t env _ n i shift c valid j]
+      rfl
+    · trivial
+  · rename_i ls name args h
+    simp only [Valued.step, h]
+    exact coordinate_eq env axis c u _ _
+  · rename_i ls i j h
+    simp only [Valued.step, h, Term.prodList_eq, List.map_cons, List.map_nil,
+      List.prod_cons, List.prod_nil, mul_one]
+    split
+    · rename_i hl
+      simp only [hl, Term.boxSum_nil]
+      rfl
+    · rename_i a ha
+      split
+      · subst_vars
+        simp only [ha, fibre_sum]
+        rfl
+      · trivial
+    · trivial
+  · rename_i ls a i h
+    split
+    · rename_i ok
+      simp only [Bool.and_eq_true, beq_iff_eq] at ok
+      obtain ⟨⟨rfl, _⟩, hw⟩ := ok
+      have w : t.val n = .how .sum := by
+        cases hh : t.val n <;> rw [hh] at hw <;> try contradiction
+        rename_i k
+        cases k <;> first | rfl | contradiction
+      simp only [Valued.step, h, w, fibre_sum]
+      rfl
+    · trivial
+  · trivial
+
+/-- The only numerical hypotheses are on current input slices. They are indexed
+    by the actual argument/slot pairs of the recurrence, not by decoder ops. -/
+def InputsAt (t : Valued) (inputs : Array Port) (args ats : List Nat)
+    (env : Env ℝ) (axis : Nat) (slots : Nat → List Nat → ℝ) (c : Coord) : Prop :=
+  ∀ a n, (a,n) ∈ args.zip ats → ∀ i ls, t.nd a = .input i ls →
+    let port := inputs.getD i {}
+    let y := fibre env axis c fun z => slots n ((t.labelsOf n).map z)
+    (port.unit → port.features.getLast?.map Prod.snd = some axis →
+      (t.labelsOf n).getLast? = some axis → ‖y‖ ≤ 1) ∧
+    ∀ l h, port.band = some (l,h) → InBand y l h
+
+private lemma bindPorts_mem {ins : Array Port} {pairs : List (Nat × Nat)} {n : Nat} {port : Port}
+    (h : (bindPorts t ins pairs).getD n none = some port) :
+    ∃ a i ls, (a,n) ∈ pairs ∧ t.nd a = .input i ls ∧ ins.getD i {} = port := by
+  induction pairs using List.reverseRecOn with
+  | nil => simp [bindPorts, Array.getD, Array.getElem_replicate] at h
+  | append_singleton ps pair ih =>
+    obtain ⟨a, k⟩ := pair
+    simp only [bindPorts, List.foldl_append, List.foldl_cons, List.foldl_nil,
+      Array.getD_eq_getD_getElem?, Array.getElem?_setIfInBounds] at h
+    split at h
+    · subst k
+      split at h
+      · change portOf t ins a = some port at h
+        unfold portOf at h
+        split at h
+        · rename_i i ls he
+          exact ⟨a, i, ls, by simp, he, Option.some.inj h⟩
+        · contradiction
+      · contradiction
+    · obtain ⟨b, i, ls, hm, he, hp⟩ := ih (by rw [Array.getD_eq_getD_getElem?]; exact h)
+      exact ⟨b, i, ls, by simp [hm], he, hp⟩
+
+private lemma decode_eq (ht : Term.wellFormed t.term xs out) (env : Env ℝ) (axis state : Nat)
+    [NeZero (env.ext axis)] {c : Coord} (hc : InBox t env c)
+    {ins : Array Port} {args ats : List Nat} {slots : Nat → List Nat → ℝ}
+    (hs : InputsAt t ins args ats env axis slots c) {n : Nat} (hn : n < t.term.nodes.size) :
+    let v := trace (fibre env axis c) (stepValue t env slots state)
+    Equation (fibre env axis c) v (v n) (decode t axis state (bindPorts t ins (args.zip ats)) n) := by
+  dsimp only
+  unfold decode
+  split
+  · rename_i ls he
+    have eq (x) := stepValue_eq ht env slots state x hn
+    simp only [Valued.bindSlot, he] at eq
+    split
+    · rename_i h
+      subst n
+      simp only [↓reduceIte] at eq
+      exact funext fun x => congrArg (fibre env axis c) (eq x)
+    · rename_i h
+      simp only [h, ↓reduceIte] at eq
+      split
+      · trivial
+      · rename_i port hp
+        obtain ⟨a, i, labs, hm, ha, rfl⟩ := bindPorts_mem hp
+        have hport := hs a n hm i labs ha
+        simp only [Valued.labelsOf, he, Node.labels] at hport
+        simp only [trace, eq, Equation]
+        refine ⟨fun _ => trivial, fun hf => flat_of_absent hf env c _, fun hu => ?_, hport.2⟩
+        simp only [Bool.and_eq_true, beq_iff_eq] at hu
+        exact hport.1 hu.1.1 hu.1.2 hu.2
+  · apply ordinary_eq ht env axis hc _ hn
+    intro x
+    rw [stepValue_eq ht env slots state x hn]
+    unfold Valued.bindSlot
+    split
+    · grind
+    · rfl
+
+private lemma range_executes {axis next size : Nat} {code : Nat → Op}
+    (h : ∀ i < size, Equation p v (v i) (code i)) :
+    Executes p ⟨axis, next, ((List.range size).map code).toArray⟩ v := by
+  intro i op hi
+  simp only [List.getElem?_map] at hi
+  by_cases lt : i < size
+  · rw [List.getElem?_range lt, Option.map_some, Option.some.injEq] at hi
+    subst op
+    exact h i lt
+  · simp [List.getElem?_eq_none (show (List.range size).length ≤ i by simpa using Nat.le_of_not_gt lt)] at hi
+
+/-- A producer verdict bounds the actual Valued.eval on its final output axis. -/
+theorem unitBall_sound {t : Valued} {xs : Array Dims} {out dst : Dims}
+    (ht : Term.wellFormed t.term xs.toList out) (h : unitBall t xs out dst) :
+    ∃ name axis, out.getLast? = some (name, axis) ∧
+      ∀ (env : Env ℝ) [NeZero (env.ext axis)] (c : Coord), InBox t env c →
+        ‖fibre env axis c (t.eval env)‖ ≤ 1 := by
   unfold unitBall at h
   split at h
   · rename_i he
     obtain ⟨b, hb, ho⟩ := Option.map_eq_some_iff.mp he
-    refine ⟨b, hb, fun v run x => ?_⟩
-    have hu := output_sound run
-    rw [ho] at hu
-    rw [hu.1 x]
-    exact hu.2
+    unfold producer at hb
+    split at hb <;> try contradiction
+    rename_i name axis hlast
+    simp only [guard] at hb
+    split at hb <;> try contradiction
+    simp only [bind, Option.bind_some, pure, Option.some.injEq] at hb
+    refine ⟨name, axis, hlast, ?_⟩
+    intro env hd c hc
+    suffices run : Executes (fibre env axis c) b (trace (fibre env axis c) (fun _ => t.v env)) by
+      have hh := output_sound run
+      rw [ho, ← hb] at hh
+      exact hh.2
+    rw [← hb]
+    apply range_executes
+    intro n hn
+    have fix : t.v env n = t.step env (t.v env) n :=
+      Term.build_eq _ _ _ (step_agrees ht env) hn
+    split
+    · rename_i i ls he
+      split
+      · simp only [Valued.step, he] at fix
+        simp only [Equation, trace, fix]
+        exact ⟨fun _ => trivial, fun hf => flat_of_absent hf env c _,
+          fun h => by contradiction, fun _ _ h => by contradiction⟩
+      · trivial
+    · exact ordinary_eq ht env axis hc (fun _ => t.v env) hn (fun _ => fix)
   · contradiction
 
-theorem check_sound {t : Term.Valued} {inputs : Array Port} {r : ℚ} (h : check t inputs = some r) :
-    0 ≤ r ∧ r ≤ 1 ∧ ∃ b, body t inputs = some b ∧
-      ∀ {d : ℕ} [NeZero d] (v : Trace d), Executes b v → Cap (v b.next) r := by
+/-- For each position and each in-box fibre, the actual slot evaluation is
+    affine in that fibre of the incoming state, uniformly over *all* old states. -/
+theorem check_sound {t : Valued} {inputs : Array Port} {out : Dims} {r : ℚ}
+    (ht : Term.wellFormed t.term (inputs.toList.map Port.features) out) (h : check t inputs = some r) :
+    0 ≤ r ∧ r ≤ 1 ∧ ∃ ls args state ats next read axis,
+      t.nd t.term.root = .recur ls args state ats next read ∧ axis ∈ t.labelsOf state ∧
+      ∀ (env : Env ℝ) [NeZero (env.ext axis)] (slots : Nat → List Nat → ℝ) (c : Coord),
+        InBox t env c → InputsAt t inputs args ats env axis slots c →
+        Cap (fibre env axis c) (fun x => fibre env axis c (t.evalStep env slots x)) r := by
   unfold check radius at h
   simp only [bind, Option.bind_eq_some_iff] at h
   obtain ⟨b, hb, q, hq, hg⟩ := h
   by_cases ok : 0 ≤ q ∧ q ≤ 1
   · have eq : q = r := by simpa [guard, ok] using hg
     subst q
-    refine ⟨ok.1, ok.2, b, hb, fun v run => ?_⟩
-    exact (output_sound run).radius hq
+    unfold body at hb
+    split at hb <;> try contradiction
+    rename_i ls args state ats next read he
+    simp only [bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at hb
+    obtain ⟨_, _, axis, _, _, _, _, hm, _, _, rfl⟩ := hb
+    have haxis : axis ∈ t.labelsOf state := by
+      by_contra ha
+      simp [guard, ha] at hm
+    refine ⟨ok.1, ok.2, ls, args, state, ats, next, read, axis, he, haxis, ?_⟩
+    intro env hd slots c hc hs
+    have hn : next < t.term.nodes.size := by
+      apply lt_trans _ (root_lt ht)
+      apply (node_valid ht (root_lt ht)).2
+      simp [he, Node.refs]
+    have run := fun i (hi : i < next + 1) =>
+      decode_eq ht env axis state hc hs (n := i) (lt_of_lt_of_le hi hn)
+    simp only [Valued.evalStep, he]
+    exact (output_sound (range_executes (axis := axis) (next := next) run)).radius hq
   · simp [guard, ok] at hg
 
 /-- Frobenius lift, including different blocks with a common upper radius
     (take the maximum); no factor for the number of columns. -/
-theorem directSum_sound {ι : Type} [Fintype ι] (f : ι → Vec d → Vec d) (r : ι → ℝ) (R : ℝ)
-    (h : ∀ j, Cap (f j) (r j)) (le : ∀ j, r j ≤ R) (x : ι → Vec d) :
-    ∑ j, ‖f j (x j) - f j 0‖^2 ≤ R^2 * ∑ j, ‖x j‖^2 := by
+theorem directSum_sound {ι S : Type} [Fintype ι] [AddCommMonoid S] [Module ℝ S]
+    (read : ι → S →ₗ[ℝ] Vec d) (f : ι → S → Vec d) (r : ι → ℝ) (R : ℝ)
+    (h : ∀ j, Cap (read j) (f j) (r j)) (le : ∀ j, r j ≤ R) (x : S) :
+    ∑ j, ‖f j x - f j 0‖^2 ≤ R^2 * ∑ j, ‖read j x‖^2 := by
   rw [Finset.mul_sum]
   refine Finset.sum_le_sum fun j _ => ?_
   obtain ⟨_, A, he, ha⟩ := h j
-  rw [he (x j), add_sub_cancel_right, ← mul_pow]
+  rw [he x, add_sub_cancel_right, ← mul_pow]
   exact pow_le_pow_left₀ (norm_nonneg _)
     ((ha _).trans (mul_le_mul_of_nonneg_right (le j) (norm_nonneg _))) _
 

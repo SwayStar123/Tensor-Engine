@@ -243,3 +243,31 @@ def test_unit_axis_cannot_cross_the_position():
     aligned = args[0], t.Input(args[0].labels, 1)
     clean = t.Defn(t.recurrence(aligned, (t.B, d), args[0].labels, Mono(), update, "test"))
     assert core.transition_radius(op, clean) == 1
+
+
+def test_step_roll_needs_an_evaluable_shift():
+    def rotated(shift):
+        def step(axis, s, u):
+            return t.co("add", u, t.move(s.labels, t.Mod(axis, axis, shift=shift), s))
+        return scan(step, (0, 1))
+
+    # Subtracting the whole shift in int64 would duplicate row 1 and give gain √2.
+    shift = 1 - 2**63
+    op, definition = rotated(shift)
+    u = torch.zeros(1, 2, 3, 1)
+    u[0, 0, 1] = 1
+    assert core.transition_radius(op, definition) == 1
+    torch.testing.assert_close(run(op, definition, u)[:, 1], u[:, 0].roll(shift % 3, 1))
+    # TermEval can evaluate a literal, but a dimension name isn't a label extent.
+    assert core.transition_radius(*rotated(Graph().dim("shift"))) is None
+
+
+def test_step_refuses_an_unencoded_scatter():
+    from tensor_engine.defn.diff import Transpose
+
+    def step(axis, s, u):
+        gather = t.move(s.labels, t.Mod(axis, axis, shift=1), s)
+        return t.co("add", u, Transpose(s.labels, gather, s, 0))
+
+    op, definition = scan(step, (0, 1))
+    assert core.transition_radius(op, definition) is None
