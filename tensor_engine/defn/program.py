@@ -14,7 +14,7 @@ from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import Dim, conv_extent, graph_inputs, parameter_axes
 from . import contractions, term
-from .correspondence import agrees, labelled, placed
+from .correspondence import agrees, labelled, placed, reduction_axes
 
 if TYPE_CHECKING:
     from .rules import Transfer
@@ -193,7 +193,7 @@ def matmul(product, scaled, frames):
 
 def reduction(t):
     def build(g, name, factor, x):
-        axes = tuple(t.arg.labels.index(l) for l in t.over)
+        axes = reduction_axes(t)
         if all(l.sort == term.POSITION for l in t.over):
             return g.position_reduce(x, name, axes=axes, operation=t.how)
         require(all(l.sort == term.FEATURE for l in t.over), t, "a homogeneous reduction axis")
