@@ -13,6 +13,7 @@ from ..primitives.base import (AT_LEAST, AT_MOST, EXACT, UNIT, Base, Premise, bo
 from ..vanish import NONE, UNDECIDED, act_zero_set
 from . import term as t
 from .laws import matrix, radial
+from .reads import fractional_window
 from .memo import fact, dependent
 from .structure import activation
 
@@ -70,7 +71,10 @@ def padded(y):
         ix = y.ix
         if isinstance(ix, t.Aff) and ix.mode == "zeros" and any(
                 not isinstance(n, int) or n > 0 for n in (ix.lo, ix.hi)):
-            return True
+            # For 0 ≤ a < b ≤ 1 both rounded endpoints are inside [0, size]; neither pad is positive.
+            window = fractional_window(ix)
+            if window is None or not 0 <= window[0] < window[1] <= 1:
+                return True
         if len(y.args) != 1:
             break
         y, = y.args

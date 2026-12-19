@@ -414,10 +414,17 @@ def _crop(op):
             or src.sort != term.FEATURE or dst.sort != term.FEATURE or dst.dim is None
             or out.labels != tuple(dst if l == src else l for l in x.labels)):
         return None
+    if window := fractional_window(ix):
+        return (op.inputs[0], x.labels.index(src), dst.dim), src, window
+    return None
+
+
+def fractional_window(ix: term.Aff):
+    """Endpoints of a rounded slice relative to its own axis, before rounding."""
     match ix.lo, ix.hi:
         case ("mul", -1, ("round", i, a)), ("add", ("round", j, b), ("mul", -1, k)):
-            if (src == i == j == k and isinstance(a, (int, Fraction)) and isinstance(b, (int, Fraction))):
-                return (op.inputs[0], x.labels.index(src), dst.dim), src, (Fraction(a), Fraction(b))
+            if (ix.axis == i == j == k and isinstance(a, (int, Fraction)) and isinstance(b, (int, Fraction))):
+                return Fraction(a), Fraction(b)
     return None
 
 
