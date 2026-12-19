@@ -7,6 +7,7 @@ from functools import wraps
 class _Scope:
     def __init__(self):
         self.facts = {}
+        self.revision = object()
         self.intrinsic = {}
         self.terms = {}
         self.objects = set()
@@ -97,12 +98,19 @@ def read(owner, key):
         state.keys.add((id(owner), key))
 
 
+def revision():
+    """For graph-dependent rule log replays: the lifetime of the structural facts they consulted."""
+    state = _current.get()
+    return None if state is None else state.revision
+
+
 def invalidate(owner=None, key=None):
     """On a graph edit discard derived facts. Keep bindings across writes of unread refresh metadata."""
     state = _current.get()
     if state is None or owner is not None and id(owner) not in state.objects:
         return
     state.facts.clear()
+    state.revision = object()
     if key is None or (id(owner), None) in state.keys or (id(owner), key) in state.keys:
         state.terms.clear()
         state.keys.clear()

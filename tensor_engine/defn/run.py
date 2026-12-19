@@ -390,14 +390,18 @@ def is_run(lab) -> bool:
 
 
 def _spread(tensor, labels) -> _Value:
+    return _Value(tensor, spread_axes(tensor.dim(), labels))
+
+
+def spread_axes(rank, labels):
     """Bind each label to its axes: one each, a position label of ``width`` axes its width. A run (an unplaced label,
     or a position label with neither dim nor width) holds what the others leave: at most one, and nothing is left over
     without one."""
     run = [is_run(lab) for lab in labels]
-    rest = tensor.dim() - sum(lab.width or 1 for lab, r in zip(labels, run) if not r)
+    rest = rank - sum(lab.width or 1 for lab, r in zip(labels, run) if not r)
     if len(set(labels)) != len(labels) or rest < 0 or sum(run) > 1 or rest and not any(run):
-        raise UnboundLayout(f"a tensor of {tensor.dim()} axes does not fit its labels {[lab.name for lab in labels]}")
-    return _Value(tensor, [(lab, rest if r else lab.width or 1) for lab, r in zip(labels, run)])
+        raise UnboundLayout(f"a tensor of {rank} axes does not fit its labels {[lab.name for lab in labels]}")
+    return [(lab, rest if r else lab.width or 1) for lab, r in zip(labels, run)]
 
 
 def _einsum_spec(args: list, labels) -> tuple[str, list]:

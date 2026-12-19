@@ -169,11 +169,13 @@ def needs (axis : Nat) (ls : Array (List Nat)) (ns : List Node) :=
 
 abbrev Mask := List (Bool × Bool)
 
-def disjoint (axis : Nat) (mask : Mask) (p : Program) : Bool :=
-  (mask.all fun pair => pair.1 || pair.2) && (needs axis p.labels p.nodes).back? == some .zero
+def disjoint (mask : Mask) : Bool := mask.all fun pair => pair.1 || pair.2
+
+def restricts (axis : Nat) (p : Program) :=
+  (needs axis p.labels p.nodes).back? == some .zero
 
 def forward : Parser String := do
-  let ok := disjoint (← nat) (← repeatP (Prod.mk <$> flag <*> flag) (← nat)) (← ScalarApi.program)
+  let ok := disjoint (← repeatP (Prod.mk <$> flag <*> flag) (← nat))
   if !(← get).isEmpty then throw "trailing input"
   return toString ok
 
@@ -212,8 +214,17 @@ def propagate (st : Array Need) (keep : Bool) : Change → Need
 def motions (axis : Nat) (ls : Array (List Nat)) (ns : List Node) :=
   ns.foldl (fun st n => st.push (propagate st ((ls[st.size]?.getD []).contains axis) (change n))) #[]
 
-def still (axis : Nat) (ms : List Motion) (p : Program) :=
-  ms.all Motion.ok && (motions axis p.labels p.nodes).back? == some .zero
+def still (ms : List Motion) := ms.all Motion.ok
+
+def preserves (axis : Nat) (p : Program) :=
+  (motions axis p.labels p.nodes).back? == some .zero
+
+/-- Per program, independent of the runtime masks shared by all readers of a pair. -/
+def effects : Parser String := do
+  let axis ← nat
+  let p ← ScalarApi.program
+  if !(← get).isEmpty then throw "trailing input"
+  return toString (restricts axis p) ++ " " ++ toString (preserves axis p)
 
 def motion : Parser Motion := do
   let a ← flag
@@ -225,7 +236,7 @@ def motion : Parser Motion := do
   return ⟨a && b, x && y, !da && !db⟩
 
 def changes : Parser String := do
-  let ok := still (← nat) (← repeatP motion (← nat)) (← ScalarApi.program)
+  let ok := still (← repeatP motion (← nat))
   if !(← get).isEmpty then throw "trailing input"
   return toString ok
 

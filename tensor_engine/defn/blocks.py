@@ -11,6 +11,7 @@ from ..graph import Dim
 from . import diff, layout, normalise, reads, scalar, term
 from .evidence import sequence
 from .memo import dependent, scope, term_for
+from .run import spread_axes
 
 
 MOMENTS = Stated(
@@ -85,7 +86,7 @@ def _wire(join, out, sizes):
     def placement(a, part):
         x = join.inputs[a.index]
         extent = shapes[x]
-        if extent is None or None in extent or len(extent) != len(a.labels):
+        if extent is None or None in extent or any(n != 1 for _, n in spread_axes(len(extent), a.labels)):
             return None
         # A physical permutation may have put a position in a logical feature slot.
         bindings = {l: width(n) for l, n in zip(a.labels, extent, strict=True)}
@@ -104,10 +105,10 @@ def _wire(join, out, sizes):
     return sizes.setdefault(("cuts", cuts), len(sizes))
 
 
-def _slots(tensor, labels):
-    """Physical port, in execution order. Leading slots have no feature index."""
+def _slots(tensor, labels, rank):
+    """One feature index or zero per executed axis, including slots spanned by position runs."""
     indices = {l: i for i, l in enumerate(reads.feature_labels(tensor, labels), 1)}
-    return sequence(indices.get(l, 0) for l in labels)
+    return sequence(indices.get(l, 0) for l, n in spread_axes(rank, labels) for _ in range(n))
 
 
 @lru_cache(maxsize=4096)
@@ -141,8 +142,9 @@ def _pair(reader, d, i, joins, *, bindings=None):
             axes.append(labels[axis])
             if cache[out] is None:
                 return "unknown"
-            source = _slots(join.output, out.labels)
-            target = _slots(reader.inputs[k], ports[k].labels)
+            rank = len(out.labels)
+            source = _slots(join.output, out.labels, rank)
+            target = _slots(reader.inputs[k], ports[k].labels, rank)
             sides.append(f"{cache[out]} {source} {target}")
         return _reply(axes[i], sides[i], axes[j], sides[j], f"{i} {j} {shapes} {wire}")
     except (NotImplementedError, ValueError, core.CoreError):
@@ -171,6 +173,16 @@ def _exclusive(graph, transports):
     return {t: ports[int(k)] for t, k in zip(rows, reply, strict=True) if k != "_"}
 
 
+def _transport(op, definition):
+    """A fixed nonzero gain applied in place. Direction alone assumes a defined divisor and a common frame."""
+    try:
+        facts = scalar.scalar(op, definition)
+        return (facts.safe and facts.keeps and scalar.affine(op, definition)[1]
+                and normalise.multiple(op, definition.out, ()))
+    except (ValueError, core.CoreError):
+        return False
+
+
 @dependent
 @scope()
 def _plans(graph, native, length):
@@ -191,7 +203,7 @@ def _plans(graph, native, length):
             if x.dims == op.output.dims:
                 joins[op.output] = parts[0]
                 if (x not in unresolved and native and d is not None and op.param is None
-                        and normalise.multiple(op, d.out, ())):
+                        and _transport(op, d)):
                     transports.add(op)
                 else:
                     unresolved.add(op.output)
@@ -213,8 +225,10 @@ def _plans(graph, native, length):
             if matched and reader not in forward:
                 nodes, wire, labels = scalar.program(reader, d)
                 leaf = next(n for n in nodes if isinstance(n, term.Input) and n.index == i)
-                program = (labels[_axis(op, out, leaf)], wire, tuple(join for join, _ in parts))
-                forward[reader] = (leaders.setdefault(program, reader) is reader, program)
+                axis = labels[_axis(op, out, leaf)]
+                effects = core.ask(f"blocks.effects {axis} {wire}").split()
+                pair = tuple(join for join, _ in parts)
+                forward[reader] = (leaders.setdefault(pair, reader) is reader, pair, effects)
     return found, pending, forward
 
 
@@ -225,28 +239,29 @@ def _current(graph):
 def readers(graph):
     """Reuse a mask verdict across matching users. The first user refreshes it on each stream sweep."""
     cache = {}
-    return {op: (first, program, cache) for op, (first, program) in _current(graph)[2].items()}
+    return {op: (first, pair, effects, cache) for op, (first, pair, effects) in _current(graph)[2].items()}
 
 
-def _masked(binding, query, flags):
-    first, program, cache = binding
-    if first or program not in cache:
-        axis, wire, (a, b) = program
+def _masked(binding, query, flags, effect):
+    first, pair, effects, cache = binding
+    key = query, pair
+    if first or key not in cache:
+        a, b = pair
         mask = sequence(f"{flags(x)} {flags(y)}" for x, y in zip(a.inputs, b.inputs, strict=True))
-        cache[program] = core.ask(f"{query} {axis} {mask} {wire}") == "true"
-    return cache[program]
+        cache[key] = core.ask(f"{query} {mask}") == "true"
+    return cache[key] and effects[effect] == "true"
 
 
 def disjoint(binding, zero):
     """The full labelled product vanishes where the nonzero blocks cannot overlap."""
-    return _masked(binding, "blocks.disjoint", lambda t: int(zero(t)))
+    return _masked(binding, "blocks.disjoint", lambda t: int(zero(t)), 0)
 
 
 def still(binding, changed, before, after):
     """Two endpoint zero facts and the motion flag for each part of each operand."""
     def flags(t):
         return f"{int(before[t.name])} {int(after[t.name])} {int(changed[t.name])}"
-    return _masked(binding, "blocks.still", flags)
+    return _masked(binding, "blocks.still", flags, 1)
 
 
 def peers(graph):
@@ -266,12 +281,15 @@ def permanent(graph):
     return _permanent(graph, len(graph.ops)) if _current(graph)[2] else frozenset()
 
 
-@dependent
 def cuts(graph, inactive):
+    """Do not reuse proved cuts if the native core is no longer available."""
+    return _cuts(graph, inactive) if _current(graph)[2] else {}
+
+
+@dependent
+def _cuts(graph, inactive):
     """Apply the existing structural zero rule per edge, before summing uses or paths."""
     from ..primitives import of
-    if not _current(graph)[2]:
-        return {}
     dead = inactive | permanent(graph)
     result = {}
     if dead:

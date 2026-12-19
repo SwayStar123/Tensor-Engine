@@ -351,14 +351,14 @@ private theorem needs_sound {s : Layout} {block} {mask : Mask} {v : Nat → Tens
 
 /-- At every layout of the shared cuts proved by paired_sound, disjoint
     supports force an exact zero, even when the joined label is reduced. -/
-theorem disjoint_sound {axis mask} {p : Scalar.Program} (ok : disjoint axis mask p)
+theorem disjoint_sound {axis mask} {p : Scalar.Program} (ok : disjoint mask) (bound : restricts axis p)
     (total : Nat) (size : Nat → Nat → Nat) (block : Nat → Nat) (v : Nat → Tensor)
     (run : ∀ pre n tail, p.nodes = pre ++ n :: tail →
       Forward ⟨axis,total,p.labels,size⟩ block mask v pre.length (factor n)) :
     ∀ q, v (p.nodes.length-1) q = 0 := by
-  simp only [disjoint, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, Bool.or_eq_true] at ok
-  obtain ⟨size',h⟩ := needs_sound ok.1 run
-  have last := ok.2
+  simp only [disjoint, List.all_eq_true, Bool.or_eq_true] at ok
+  obtain ⟨size',h⟩ := needs_sound ok run
+  have last : (needs axis p.labels p.nodes).back? = some .zero := by simpa [restricts] using bound
   rw [Array.back?_eq_getElem?,size'] at last
   specialize h (p.nodes.length-1)
   rw [last] at h
@@ -470,20 +470,20 @@ private theorem motions_sound {s : Layout} {m : Nat → Motion} {u v : Nat → T
       exact propagate_sound ok prev (by dsimp only [w]; rw [size]; exact run pre n [] rfl)
     exact prev i
 
-theorem still_sound {axis ms} {p : Scalar.Program} (ok : still axis ms p)
+theorem still_sound {axis ms} {p : Scalar.Program} (ok : still ms) (bound : preserves axis p)
     (total : Nat) (size : Nat → Nat → Nat) (block : Nat → Nat) (u v : Nat → Tensor)
     (run : ∀ pre n tail, p.nodes = pre ++ n :: tail →
       Endpoints ⟨axis,total,p.labels,size⟩ (fun i => ms[block i]?.getD ⟨true,true,true⟩)
         u v pre.length (change n)) :
     u (p.nodes.length-1) = v (p.nodes.length-1) := by
-  simp only [still, Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at ok
+  simp only [still, List.all_eq_true] at ok
   have valid : ∀ i, (ms[block i]?.getD ⟨true,true,true⟩).ok := by
     intro i
     cases e : ms[block i]? with
     | none => rfl
-    | some a => exact ok.1 a (List.mem_of_getElem? e)
+    | some a => exact ok a (List.mem_of_getElem? e)
   obtain ⟨size',h⟩ := motions_sound valid run
-  have last := ok.2
+  have last : (motions axis p.labels p.nodes).back? = some .zero := by simpa [preserves] using bound
   rw [Array.back?_eq_getElem?,size'] at last
   specialize h (p.nodes.length-1)
   rw [last] at h

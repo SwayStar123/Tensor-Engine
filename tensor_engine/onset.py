@@ -263,7 +263,7 @@ def _init_blocks(graph: Graph, pzero: dict[str, bool]) -> tuple[dict[str, bool],
 def copies_at_init(graph: Graph, zero: frozenset[str]) -> CopyRecurrence:
     """Init copies in the finite prefix and cycle of the depth recurrence."""
     from . import rule_memo
-    return rule_memo.once(("init copies", graph, zero), graph,
+    return rule_memo.once(("init copies", graph, zero, structural.revision(), core.available()), graph,
                           lambda: _blocks(graph, {p: p in zero for p in graph.params}))
 
 
@@ -373,14 +373,14 @@ def loss_ignored(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
     """Tensors the loss is invariant to whatever their values (`invariances`: `ANY`; ``zero``: as `invariant_params`'):
     their gradient is identically zero, by a cancellation (`cancelled`)."""
     zero = tuple(sorted(zero))
-    return rule_memo.once(("loss ignored", graph, zero), graph, lambda: frozenset(
+    return rule_memo.once(("loss ignored", graph, zero, structural.revision(), core.available()), graph, lambda: frozenset(
         t for t, kinds in invariances(graph, dominated=eps_dominated(graph, zero)).kinds.items() if ANY in kinds))
 
 
 def loss_scale_invariant(graph: Graph) -> frozenset[str]:
     """Tensors the loss is invariant to a positive rescaling of per position (`invariances`: `SCALE`, e.g. a norm's
     input, or `ANY`)."""
-    return rule_memo.once(("loss scale invariant", graph), graph, lambda: frozenset(
+    return rule_memo.once(("loss scale invariant", graph, structural.revision(), core.available()), graph, lambda: frozenset(
         t for t, kinds in invariances(graph, dominated=eps_dominated(graph)).kinds.items() if kinds & {SCALE, ANY}))
 
 
@@ -410,7 +410,7 @@ def gradient_free(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
         reached, _ = _live_gradients(graph, dict.fromkeys(graph.tensors), dict.fromkeys(graph.params, False), null,
                                      loss_ignored(graph, zero))
         return loss_read(graph) - reached
-    return rule_memo.once(("gradient free", graph, zero), graph, compute)
+    return rule_memo.once(("gradient free", graph, zero, structural.revision(), core.available()), graph, compute)
 
 
 def gradient_cut(graph: Graph) -> frozenset[str]:
@@ -459,7 +459,7 @@ def gradient_reach(graph: Graph) -> tuple[frozenset[str], frozenset[str]]:
         reached = frozenset(t for t, zero in gzero.items() if not zero)
         return reached, frozenset(op.output.name for op in graph.ops if op.output.name in reached
                                   and PARAM not in cuts[op.output.name] and gets_gradient(op, backward_cuts(op)[1]))
-    return rule_memo.once(("gradient reach", graph), graph, compute)
+    return rule_memo.once(("gradient reach", graph, structural.revision(), core.available()), graph, compute)
 
 
 def untrained(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
@@ -501,7 +501,7 @@ def _block_invariances(graph: Graph, zero: Iterable[str]) -> list[Invariances]:
         dominated = eps_dominated(graph, zero)
         return [invariances(graph, {t: c for t, c in copies.items() if not zeros[t]}, dominated)
                 for zeros, copies in _blocks(graph, pzero).states]
-    return rule_memo.once(("block invariances", graph, zero), graph, compute)
+    return rule_memo.once(("block invariances", graph, zero, structural.revision(), core.available()), graph, compute)
 
 
 def null_blocks(graph: Graph, zero: Iterable[str] = ()) -> dict[tuple[str, str], tuple[bool, ...]]:
@@ -609,7 +609,7 @@ def invariant_layers(graph: Graph) -> dict[str, Ignored]:
                          for zeros, copies in blocks]
             out |= {p: entry(p, per_block) for p in params - out.keys() if any(p in found for found in per_block)}
         return out
-    return rule_memo.once(("invariant layers", graph), graph, compute)
+    return rule_memo.once(("invariant layers", graph, structural.revision(), core.available()), graph, compute)
 
 
 def _alone_streams(graph: Graph) -> list[tuple[frozenset[str], frozenset[str]]]:
