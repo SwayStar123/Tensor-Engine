@@ -1,13 +1,7 @@
 """act: an elementwise nonlinearity phi(x), named by ``fn`` in the activation registry (`activations.py`)."""
 from __future__ import annotations
 
-import math
-from dataclasses import replace
-
-import numpy as np
-
 from .. import claims, provenance
-from ..along import INDEPENDENT, Along
 from ..activations import ACTIVATIONS, key, member
 from ..assumptions import (Stated, bounded_data, bounded_input_range, nonpositive_input,
                            positive_input_floor, subgaussian_input)
@@ -274,99 +268,8 @@ class Act(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0] if ACTIVATIONS[op.attrs["fn"]].odd else provenance.par_generic(xs[0])
 
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step(self, op, xs, y, sc):
-        from ..constants import (act_abs, act_corr_map, act_derivative_abs, act_derivative_kurtosis, act_derivative_rms,
-                                 act_kurtosis, act_moment)
-        from ..step_constants import PointMass, StepRule, mapped_signal, mapped_uses
-        fn, r = executed(op), xs[0].rms
-        z, hd = sc.uses_of(xs[0]), act_corr_map(fn, r, derivative=True)
-
-        def backward(g):
-            # the backward map multiplies by fn'(x), independent of the gradient: ms x E fn'(z)^2, mean |.| x E |fn'(z)|,
-            # kurtosis x the kurtosis of fn'(z), z ~ N(0, r^2); the correlation of two uses' gradients is multiplied by that of
-            # their fn' factors (Mehler's map of the derivative), so a shared (mean) gradient keeps (E fn')^2 / E fn'^2 = hd(0)
-            return (replace(mapped_signal(sc, g, z, hd, act_derivative_rms(fn, r), g.abs * act_derivative_abs(fn, r),
-                                          g.kurt * act_derivative_kurtosis(fn, r)),
-                            along=_derivative_along(hd, correlation, g.along), **radial(g)),)
-        # the output's correlation across uses is the activation's Mehler map of its input's, and so is that of its
-        # entries along fixed axes, about the activation's mean
-        activation = ACTIVATIONS[op.attrs["fn"]]
-
-        def radial(g):
-            # (g o f'(x)) . x = g . f(x) for a positively homogeneous f, whose f'^2 and x^2 are independent (f' reads
-            # the sign): the share is kept exactly, its lost direction now f(x)'s (oblique) unless f is the identity;
-            # another activation's share is not derived
-            if not g.projected:
-                return {}
-            if activation.scale != "homogeneous":
-                return {"radial": None}
-            return {"radial": g.radial, "oblique": g.oblique or not activation.preserves_values}
-        h, correlation = act_corr_map(fn, r), _input_correlation(xs[0].along)
-        # an odd activation of a centred Gaussian has mean zero exactly
-        mean = 0.0 if activation.odd else act_moment(fn, 1, r) / math.sqrt(act_moment(fn, 2, r))
-        # each input atom moves to f(its value): an RMS floor f(0)^2 from an atom at 0, else 0; a zero piece
-        # adds its Gaussian mass under the input law to the entries' (`Stat.atom`); a gated statistic keeps its
-        # per-use factors
-        at_zero = float(activation.numpy(np.zeros(()))) ** 2
-        atom, row_atom = (None if a is None else replace(a, floor=at_zero if a.zero else 0.0,
-                                                         zero=a.zero and at_zero == 0.0)
-                          for a in (xs[0].atom, xs[0].row_atom))
-        if activation.zero_pieces and r > 0:
-            share = sum(0.5 * (math.erf(hi / (r * math.sqrt(2))) - math.erf(lo / (r * math.sqrt(2))))
-                        for lo, hi in activation.zero_pieces)
-            held = 0.0 if atom is None else atom.mass
-            atom = PointMass(held + (1.0 - held) * share, zero=atom is None or atom.zero)
-        return StepRule(backward, abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r), uses=mapped_uses(z, h),
-                        structured=True, along=_forward_along(xs[0].along, correlation, h, mean), atom=atom,
-                        row_atom=row_atom)
 
     def limit(self, op, model, xs, layer, name):
         """The map expanded in r."""
         return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)
 
-
-_UNDERIVED = object()
-
-
-def _input_correlation(along):
-    """The correlation of an activation's zero-mean input entries along its fixed axes, for its Mehler maps (None:
-    independent); `_UNDERIVED` where it is not derived, the entries have a derived nonzero mean (the maps read zero-mean
-    inputs; a mean not derived is read zero, as the rule reads its input) or unequal variances."""
-    if along is None or along.mean:
-        return _UNDERIVED
-    if along.cov is None:
-        return None
-    if not np.allclose(np.diag(along.cov), 1.0, rtol=0.0, atol=1e-12):
-        return _UNDERIVED
-    return along.cov
-
-
-def _forward_along(along, correlation, h, mean):
-    """The output's along: independent entries stay independent (their mean the activation's of a zero-mean input, not
-    derived for a nonzero one); correlated ones take the Mehler map of their correlation, less its value at 0 (the
-    squared mean, read from the same map: uncorrelated entries keep covariance exactly 0)."""
-    if along is None:
-        return None
-    if along.cov is None:
-        return Along() if along.mean else Along(mean)
-    if correlation is _UNDERIVED:
-        return None
-    second, squared = h(correlation), h(0.0)
-    np.fill_diagonal(second, 1.0)
-    return Along(math.copysign(math.sqrt(squared), mean), second - squared)
-
-
-def _derivative_along(hd, correlation, g):
-    """The along of fn'(x) g: independent where g's entries are (the factors are independent of g), else g's
-    covariance times the factors' Mehler map of the input's correlation (independent inputs: their mean, hd(0))."""
-    if g is None:
-        return None
-    if g.cov is None:
-        return INDEPENDENT
-    if correlation is _UNDERIVED:
-        return None
-    size = len(g.cov)
-    factor = hd(np.eye(size) if correlation is None else correlation)
-    np.fill_diagonal(factor, 1.0)
-    return Along(0.0, factor * g.cov)

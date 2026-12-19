@@ -211,7 +211,7 @@ _DENSE = (Slot, diff.Differential, Input, Const, Fac, Param, Co, Red, Stop, diff
 
 
 def _tie(c):
-    """A measure-zero tie test the pullback inserts (`diff._partial`: sqrt0, prod), not a mask."""
+    """A measure-zero tie test the pullback inserts (`diff.partial`: sqrt0, prod), not a mask."""
     return isinstance(c, Co) and c.fn == "equal" and any(isinstance(a, Const) and not a.labels for a in c.args)
 
 
