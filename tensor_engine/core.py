@@ -173,9 +173,12 @@ def encode(groups) -> str:
     return " ".join([str(len(groups)), *(" ".join([str(len(g)), *map(_mono, g)]) for g in groups)])
 
 
+def _read_fraction(tokens) -> Fraction:
+    return Fraction(int(next(tokens), 0), int(next(tokens), 0))
+
+
 def read_mono(tokens) -> Mono:
-    return Mono.from_dict({_unname(next(tokens)): Fraction(int(next(tokens), 0), int(next(tokens), 0))
-                           for _ in range(int(next(tokens)))})
+    return Mono.from_dict({_unname(next(tokens)): _read_fraction(tokens) for _ in range(int(next(tokens)))})
 
 
 def read_groups(tokens) -> tuple[tuple[Mono, ...], ...]:
@@ -779,48 +782,6 @@ def half_line_moments(term: str) -> tuple[bool, tuple[Fraction, ...]] | None:
     return bool(first), tuple(Fraction(n, d) for n, d in zip(numbers[::2], numbers[1::2]))
 
 
-def _parse_request(text: str) -> tuple[str, Scale, Scale]:
-    op, *rest = text.split()
-    tokens = iter(rest)
-    x, y = (normal(read_groups(tokens)) for _ in range(2))
-    return op, x, y
-
-
-# each op's answer, compared by meaning (a witness by whether there is one: rays can differ), from a reply and from
-# `exponents`
-_MEANING = {"le": lambda a: a == "true", "witness": lambda a: a == "none", "max": decode, "add": decode}
-_EXPONENTS = {"le": lambda x, y: x.le(y), "witness": lambda x, y: x.le(y), "max": lambda x, y: x.max(y), "add": lambda x, y: x + y}
-
-
-def replay(log: Path) -> int:
-    """Re-run every request of a log in the core and in `exponents`; print each disagreement with the logged reply or
-    between the two, return their count."""
-    if not available():
-        raise CoreError("the core is not built (tools/build_core.py): nothing to replay in")
-    differences = 0
-    for line in log.read_text(encoding="utf-8").splitlines():
-        text, logged = line.split("\t")
-        if text.startswith(("reads.", "fold ", "fold.", "structure ", "rank ", "time.", "unit-shift ", "sign-log ")):
-            if request(text) != logged:
-                differences += 1
-                print(f"{text}\n  logged: {logged}\n  core:   {request(text)}")
-            continue
-        op, x, y = _parse_request(text)
-        now = request(text)
-        status, _, answer = now.partition(" ")
-        expected = _EXPONENTS[op](x, y)
-        if now != logged or status != "ok" or _MEANING[op](answer) != expected:
-            differences += 1
-            print(f"{text}\n  logged: {logged}\n  core:   {now}\n  exponents: {expected}")
-    return differences
-
-
-if __name__ == "__main__":
-    if sys.argv[1:2] != ["replay"] or len(sys.argv) != 3:
-        sys.exit("usage: python -m tensor_engine.core replay <log>")
-    sys.exit(1 if replay(Path(sys.argv[2])) else 0)
-
-
 @dataclass(frozen=True)
 class Patch:
     """Σ (c ± b) t^h for t ≥ 1 and t^gap ≥ threshold. Tail t=|x|, germ t=1/|x|."""
@@ -842,13 +803,12 @@ class Chart:
 
 
 def _patch(tokens) -> Patch | None:
-    gap = next(tokens)
-    if gap == "_":
+    size = next(tokens)
+    if size == "_":
         return None
-    threshold = Fraction(next(tokens))
-    terms = tuple((Fraction(next(tokens)), Fraction(next(tokens)), Fraction(next(tokens)))
-                  for _ in range(int(next(tokens))))
-    return Patch(Fraction(gap), threshold, terms)
+    gap, threshold = _read_fraction(tokens), _read_fraction(tokens)
+    terms = tuple((_read_fraction(tokens), _read_fraction(tokens), _read_fraction(tokens)) for _ in range(int(size)))
+    return Patch(gap, threshold, terms)
 
 
 @verified(lambda expr, s: None)
@@ -880,9 +840,52 @@ def chart(expr, s) -> Chart | None:
     if answer == "_":
         return None
     tokens = iter(answer.split())
-    result = Chart(Fraction(next(tokens)), Fraction(next(tokens)), Fraction(next(tokens)),
+    result = Chart(_read_fraction(tokens), _read_fraction(tokens), _read_fraction(tokens),
                    _truth(next(tokens)), _truth(next(tokens)),
                    (_patch(tokens), _patch(tokens)), (_patch(tokens), _patch(tokens)))
     if next(tokens, None) is not None or None in result.tail:
         raise CoreError("invalid chart reply")
     return result
+
+
+def _parse_request(text: str) -> tuple[str, Scale, Scale]:
+    op, *rest = text.split()
+    tokens = iter(rest)
+    x, y = (normal(read_groups(tokens)) for _ in range(2))
+    return op, x, y
+
+
+# each op's answer, compared by meaning (a witness by whether there is one: rays can differ), from a reply and from
+# `exponents`
+_MEANING = {"le": lambda a: a == "true", "witness": lambda a: a == "none", "max": decode, "add": decode}
+_EXPONENTS = {"le": lambda x, y: x.le(y), "witness": lambda x, y: x.le(y), "max": lambda x, y: x.max(y), "add": lambda x, y: x + y}
+
+
+def replay(log: Path) -> int:
+    """Re-run every request of a log in the core and in `exponents`; print each disagreement with the logged reply or
+    between the two, return their count."""
+    if not available():
+        raise CoreError("the core is not built (tools/build_core.py): nothing to replay in")
+    differences = 0
+    for line in log.read_text(encoding="utf-8").splitlines():
+        text, logged = line.split("\t")
+        if text.startswith(("reads.", "fold ", "fold.", "structure ", "rank ", "time.", "unit-shift ", "sign-log ",
+                            "chart ")):
+            if request(text) != logged:
+                differences += 1
+                print(f"{text}\n  logged: {logged}\n  core:   {request(text)}")
+            continue
+        op, x, y = _parse_request(text)
+        now = request(text)
+        status, _, answer = now.partition(" ")
+        expected = _EXPONENTS[op](x, y)
+        if now != logged or status != "ok" or _MEANING[op](answer) != expected:
+            differences += 1
+            print(f"{text}\n  logged: {logged}\n  core:   {now}\n  exponents: {expected}")
+    return differences
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] != ["replay"] or len(sys.argv) != 3:
+        sys.exit("usage: python -m tensor_engine.core replay <log>")
+    sys.exit(1 if replay(Path(sys.argv[2])) else 0)

@@ -164,11 +164,18 @@ lemma Patch.Has.neg (hx : x.Has t u) (ht : 1 ≤ t) : x.neg.Has t (-u) := by
   simpa [Patch.neg] using (point_has (-1)).mul hx ht
 
 lemma Patch.Has.pow (hx : x.Has t u) (ht : 1 ≤ t) (n : Nat) : (x.pow n).Has t (u^n) := by
-  induction n with
-  | zero => simpa [Patch.pow] using (point_has (t := t) 1)
-  | succ n ih =>
-    rw [Patch.pow, pow_succ]
-    exact ih.mul hx ht
+  induction n using Nat.strong_induction_on with
+  | h n ih =>
+    rw [Patch.pow]
+    split
+    next e => simpa [e] using (point_has (t := t) 1)
+    have half := ih (n / 2) (by omega)
+    dsimp only
+    split
+    · have h := half.mul half ht
+      rwa [← pow_add, show n/2 + n/2 = n by omega] at h
+    · have h := (half.mul half ht).mul hx ht
+      rwa [← pow_add, ← pow_succ, show n/2 + n/2 + 1 = n by omega] at h
 
 structure Peak.Bounds (k : Peak) (t u : ℝ) : Prop where
   pos : 0 < (k.lo : ℝ)

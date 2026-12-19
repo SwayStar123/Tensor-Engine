@@ -1,7 +1,7 @@
 /- Sparse interval polynomials in t = |x| (tail) or 1/|x| (germ), t ≥ 1.
    A radius is stored without rounding roots: t^gap ≥ threshold. -/
 import TensorEngine.Core.ScalarTerm
-import TensorEngine.Core.Protocol
+import TensorEngine.Core.MehlerApi
 
 namespace TensorEngine.Core.Chart
 
@@ -64,9 +64,13 @@ def Patch.add (x y : Patch) : Patch := ⟨plus x.p y.p, x.r.meet y.r⟩
 def Patch.mul (x y : Patch) : Patch := ⟨times x.p y.p, x.r.meet y.r⟩
 def Patch.neg (x : Patch) := (point (-1)).mul x
 
-def Patch.pow (x : Patch) : Nat → Patch
-  | 0 => point 1
-  | n+1 => (x.pow n).mul x
+def Patch.pow (x : Patch) (n : Nat) : Patch :=
+  if n = 0 then point 1 else
+  let half := x.pow (n / 2)
+  let square := half.mul half
+  if n % 2 = 0 then square else square.mul x
+termination_by n
+decreasing_by omega
 
 structure Peak where
   h : Rat
@@ -336,12 +340,12 @@ def readNode : Parser Scalar.Node := do
   | "f" => return ⟨.co (← token), ← ids⟩
   | _ => throw "invalid chart node"
 
-def showQ (q : Rat) := s!"{q.num}/{q.den}"
+open MehlerApi (showRat)
 
 def showPatch : Option Patch → String
   | none => "_"
-  | some x => " ".intercalate ([showQ x.r.gap, showQ x.r.threshold, toString x.p.length] ++
-    x.p.flatMap fun a => [showQ a.h, showQ a.c, showQ a.b])
+  | some x => " ".intercalate ([toString x.p.length, showRat x.r.gap, showRat x.r.threshold] ++
+    x.p.flatMap fun a => [showRat a.h, showRat a.c, showRat a.b])
 
 def run : Parser String := do
   let s ← rat
@@ -351,7 +355,7 @@ def run : Parser String := do
   let some r := compute p s | return "_"
   let k := r.witness
   let x := r.charts
-  return " ".intercalate [showQ r.value, showQ k.degree, showQ k.growth, toString k.pos, toString k.neg,
+  return " ".intercalate [showRat r.value, showRat k.degree, showRat k.growth, toString k.pos, toString k.neg,
     showPatch x.tail.pos, showPatch x.tail.neg, showPatch x.germ.pos, showPatch x.germ.neg]
 
 end TensorEngine.Core.Chart
