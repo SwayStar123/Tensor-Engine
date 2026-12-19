@@ -16,17 +16,18 @@ namespace TensorEngine
 /-- For every K-Lipschitz f (K > 0) on any finite-dimensional real inner product space E and every u >= 0, P(|f - E f| >= u) <= 2 exp(-2 u^2 / (pi^2 K^2)) under stdGaussian E, independent of dimension (Maurey-Pisier rotation; Borell-TIS has 1/2 in place of 2/pi^2). The repo's Poincare moment bound gives only exp(-c u / K). NOT covered: the sharp constant.
     Used by: Research infrastructure for vardim_lipschitz_balanced_rate; no engine rule. -/
 def gaussian_lipschitz_concentration_identity : Prop :=
-  ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [MeasurableSpace E]
-    [BorelSpace E] {K : NNReal} {f : E → ℝ}, LipschitzWith K f → 0 < K → ∀ {u : ℝ}, 0 ≤ u →
+  ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+    [hd_gaussian_space : FiniteDimensional ℝ E] [MeasurableSpace E] [hd_gaussian_space : BorelSpace E]
+    {K : NNReal} {f : E → ℝ}, LipschitzWith K f → 0 < K → ∀ {u : ℝ} (hd_tail_threshold : 0 ≤ u),
     stdGaussian E {x | u ≤ |f x - ∫ y, f y ∂stdGaussian E|} ≤
       ENNReal.ofReal (2 * Real.exp (-(2 * u ^ 2 / (Real.pi ^ 2 * (K : ℝ) ^ 2))))
 
 /-- For moment-free forward pseudo-Lipschitz programs with constant initial vectors (gates of degree p) and a pseudo-Lipschitz test of degree pψ, on all positive profiles (no balanced box, no ratio condition), the deviation of a class average from TP1's ratio-free limit at each tolerance has probability K exp(-a (min n)^β), with the class-sharp β = min(1, 2/(pψ+1)) with at most one MatMul and min(1, 1/(p+1), 2/(pψ+1)) from two on (Gram integrands have growth degree 2(p+1)). Stronger than vardim_forward_rate (every polynomial order). The dependence of a on ε is not explicit. NOT covered: moment feedback.
     Used by: No rule consumes this claim. -/
 def vardim_forward_stretched_rate_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
     {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ} (P : VardimReal.PLProgram S T L p) (hf : S.Forward T) (c : C)
-    (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ε : ℝ) (hε : 0 < ε),
+    (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     ∃ a > (0 : ℝ), ∃ K : ℝ≥0, ∀ n : C → ℕ, (∀ b, 0 < n b) →
       VardimReal.law S n {W | ε ≤ |VardimReal.empiricalAverage S n (VardimReal.execute S n W T) c ψ -
         S.realLimit (fun _ => 1) c ψ|} ≤
@@ -35,7 +36,8 @@ def vardim_forward_stretched_rate_identity : Prop :=
 /-- On a ratio schedule (n_c / w → ρ_c > 0, no monotonicity), every forward moment-free pseudo-Lipschitz program with at most D >= 1 MatMuls and gates of degree p, under every test of degree pψ, every class and every coupling of the draws, converges almost surely to its ratio-free limit iff Σ_m exp(-a w_m^β) < ∞ for every a > 0, β the sharp exponent of vardim_forward_stretched_rate at D. Sufficiency is complete convergence; necessity uses one witness under the product coupling with the second Borel-Cantelli lemma: W1 (one MatMul of the ones vector, test x or |x|^(pψ+1)) or W2 (B |A 1|^(p+1), test min(|x|, 1)). On ratio schedules this weakens the polynomial summability of vardim_as_of_summable to the exact condition for the class (e.g. w_m = (log m)^(3/β) qualifies); on any profile sequence Σ exp(-a (min n)^β) < ∞ for every a > 0 suffices (vardim_forward_stretched_as). Exact for the class, not per program. NOT covered: moment feedback, transposes (see vardim_lipschitz_stretched_iff for degree 0).
     Used by: No rule consumes this claim. -/
 def vardim_forward_stretched_iff_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (D p pψ : ℕ), 1 ≤ D → ∀ {ρ : C → ℝ}, (∀ c, 0 < ρ c) →
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (D p pψ : ℕ) (hd_depth_budget : 1 ≤ D),
+    ∀ {ρ : C → ℝ}, (∀ c, 0 < ρ c) →
     ∀ (n : ℕ → C → ℕ) {w : ℕ → ℝ}, (∀ c, Tendsto (fun m => (n m c : ℝ) / w m) atTop (𝓝 (ρ c))) →
     ((∀ a > (0 : ℝ), Summable fun m => Real.exp (-(a * w m ^ VardimReal.forwardExponent D p pψ))) ↔
       ∀ (S : VardimReal.Spec C) (T : ℕ), T ≤ D → ∀ L : ℝ, VardimReal.PLProgram S T L p → S.Forward T →
@@ -48,9 +50,9 @@ def vardim_forward_stretched_iff_identity : Prop :=
 /-- For Lipschitz programs (jointly pseudo-Lipschitz of degree 0) with transposes, matrix reuse and moment feedback, constant initial vectors, and a Lipschitz test of the moments and the class row, on each balanced box: there are a > 0 and K independent of ε such that for every ε > 0 and min n >= N₀(ε) the deviation from the moving limit (the profile's own ratios) has probability K exp(-a (min n) min(ε², 1)). Via gaussian_lipschitz_concentration on the average composed with the spectral projection. NOT covered: p_out = 1 or an explicit N₀(ε).
     Used by: No rule consumes this claim. -/
 def vardim_lipschitz_balanced_rate_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
     {T : ℕ} {L R Lf : ℝ} {f : (Fin (T + T) → ℝ) → ℝ}
-    (P : VardimReal.FeedbackPLProgram S T L 0) (hf : Limits.PseudoLipschitz f Lf 0) (hR : 1 ≤ R) (c : C),
+    (P : VardimReal.FeedbackPLProgram S T L 0) (hf : Limits.PseudoLipschitz f Lf 0) (hd_profile_box : 1 ≤ R) (c : C),
     ∃ a > (0 : ℝ), ∃ K : ℝ, 0 ≤ K ∧ ∀ ε, 0 < ε → ∃ N₀ : ℕ, ∀ n : C → ℕ,
       VardimReal.Balanced n R (VardimReal.minDim n) → N₀ ≤ VardimReal.minDim n →
       VardimReal.law S n {W | ε ≤ |ProgramsModes.classAverage S T c n f W -
@@ -60,7 +62,7 @@ def vardim_lipschitz_balanced_rate_identity : Prop :=
 /-- On a ratio schedule (n_c / w → ρ_c > 0), every Lipschitz program with transposes, matrix reuse and moment feedback, under every Lipschitz test, every class and every coupling, converges almost surely to its class-row limit at ρ iff Σ_m exp(-a w_m) < ∞ for every a > 0 (e.g. w_m / log m → ∞ when w is monotone). Necessity: W1 (g = A 1, test x) under the product coupling. Against vardim_feedback_as_of_ratio (summable w⁻ˢ): the exact condition for the class. NOT covered: tests of degree 1 (p_out = 1, settled at β = 1); gates of degree >= 1 with transposes (see vardim_beta_star_stretched_iff).
     Used by: No rule consumes this claim. -/
 def vardim_lipschitz_stretched_iff_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] {ρ : C → ℝ}, (∀ c, 0 < ρ c) →
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] {ρ : C → ℝ}, (∀ c, 0 < ρ c) →
     ∀ (n : ℕ → C → ℕ) {w : ℕ → ℝ}, (∀ c, Tendsto (fun m => (n m c : ℝ) / w m) atTop (𝓝 (ρ c))) →
     ((∀ a > (0 : ℝ), Summable fun m => Real.exp (-(a * w m))) ↔
       ∀ (S : VardimReal.Spec C) (T : ℕ) (L : ℝ), VardimReal.FeedbackPLProgram S T L 0 →
@@ -73,29 +75,30 @@ def vardim_lipschitz_stretched_iff_identity : Prop :=
 /-- For D ≥ 1 MatMuls with arbitrary reuse and transposes, jointly PL(p) gates and moments, and a PL(q) test, p_out is max(q,p) if a test-live moment reads the last MatMul, and q otherwise. The class exponent is β* = min(1, (p+1)^(-floor(D/2)), 2/((p_out+1)*(p+1)^floor((D-1)/2))). For each program, ε > 0 and R ≥ 1, the probability that the class average differs by at least ε from the moving class-row center at the profile’s own ratios is at most K exp(-a n_min^β*) uniformly over the balanced box n_max ≤ R n_min for sufficiently large n_min. The positive K and a may depend on the program, ε and R.
     Used by: No rule consumes this claim. -/
 def vardim_beta_star_rate_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C],
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C],
     ∀ (P : VardimReal.BetaStar.Program C) {p q : ℕ}, P.Valid p q → 1 ≤ P.depth →
-      ∀ {R ε : ℝ}, 1 ≤ R → 0 < ε →
+      ∀ {R ε : ℝ} (hd_profile_box : 1 ≤ R) (hd_positive_tolerance : 0 < ε),
       VardimReal.BetaStar.Upper P R (VardimReal.BetaStar.exponent P.depth p (P.outDegree p q)) ε
 
 /-- For D ≥ 1 MatMuls with arbitrary reuse and transposes, jointly PL(p) gates and moments, and a PL(q) test, p_out is max(q,p) if a test-live moment reads the last MatMul, and q otherwise. The class exponent is β* = min(1, (p+1)^(-floor(D/2)), 2/((p_out+1)*(p+1)^floor((D-1)/2))). For each admissible (D,p,q,p_out), R ≥ 1 and prescribed cost a > 0, there are a program in that class, 0 < ε ≤ 1 and k > 0 such that the probability that the class average differs by at least ε from the moving class-row center at the profile’s own ratios is at least k exp(-a n_min^β*) throughout n_max ≤ R n_min for sufficiently large n_min.
     Used by: No rule consumes this claim. -/
 def vardim_beta_star_sharp_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C],
-    ∀ (D p q out : ℕ), 1 ≤ D → VardimReal.BetaStar.OutputLabel p q out →
-      ∀ {R a : ℝ}, 1 ≤ R → 0 < a →
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C],
+    ∀ (D p q out : ℕ) (hd_depth_budget : 1 ≤ D) (hd_output_label : VardimReal.BetaStar.OutputLabel p q out),
+      ∀ {R a : ℝ} (hd_profile_box : 1 ≤ R) (hd_lower_rate : 0 < a),
       ∃ P : VardimReal.BetaStar.Program C, P.Valid p q ∧ P.depth = D ∧ P.outDegree p q = out ∧
         ∃ ε > (0 : ℝ), ε ≤ 1 ∧ VardimReal.BetaStar.Lower P R (VardimReal.BetaStar.exponent D p out) a ε
 
 /-- For D ≥ 1 MatMuls with arbitrary reuse and transposes, jointly PL(p) gates and moments, and a PL(q) test, p_out is max(q,p) if a test-live moment reads the last MatMul, and q otherwise. The class exponent is β* = min(1, (p+1)^(-floor(D/2)), 2/((p_out+1)*(p+1)^floor((D-1)/2))). At D = 3, β* = min(1/(p+1), 2/((p_out+1)*(p+1))). Fix an admissible (p,q,p_out) and R ≥ 1. For every depth-3 program in this class and ε > 0, the probability that the class average differs by at least ε from the moving class-row center at the profile’s own ratios is at most K exp(-b n_min^β*) for some K,b > 0. For every a > 0, some depth-3 program in the same class and 0 < ε ≤ 1 give a matching lower bound k exp(-a n_min^β*) for some k > 0. Both bounds hold uniformly over n_max ≤ R n_min for sufficiently large n_min.
     Used by: No rule consumes this claim. -/
 def vardim_beta_star_three_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C],
-    ∀ (p q out : ℕ), VardimReal.BetaStar.OutputLabel p q out → ∀ {R : ℝ}, 1 ≤ R →
-      (∀ P : VardimReal.BetaStar.Program C, P.Valid p q → P.depth = 3 → P.outDegree p q = out →
-        ∀ ε : ℝ, 0 < ε →
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C],
+    ∀ (p q out : ℕ) (hd_output_label : VardimReal.BetaStar.OutputLabel p q out), ∀ {R : ℝ} (hd_profile_box : 1 ≤ R),
+      (∀ P : VardimReal.BetaStar.Program C, P.Valid p q → ∀ (hd_program_depth : P.depth = 3)
+        (hd_output_label : P.outDegree p q = out),
+        ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
           VardimReal.BetaStar.Upper P R (VardimReal.BetaStar.exponentThree p out) ε) ∧
-      (∀ a > (0 : ℝ), ∃ P : VardimReal.BetaStar.Program C,
+      (∀ (a : ℝ) (hd_lower_rate : a > (0 : ℝ)), ∃ P : VardimReal.BetaStar.Program C,
         P.Valid p q ∧ P.depth = 3 ∧ P.outDegree p q = out ∧
         ∃ ε > (0 : ℝ), ε ≤ 1 ∧
           VardimReal.BetaStar.Lower P R (VardimReal.BetaStar.exponentThree p out) a ε)
@@ -103,8 +106,8 @@ def vardim_beta_star_three_identity : Prop :=
 /-- For D ≥ 1 MatMuls with arbitrary reuse and transposes, jointly PL(p) gates and moments, and a PL(q) test, p_out is max(q,p) if a test-live moment reads the last MatMul, and q otherwise. The class exponent is β* = min(1, (p+1)^(-floor(D/2)), 2/((p_out+1)*(p+1)^floor((D-1)/2))). Along n_c(m)/w_m → ρ_c > 0, Σ_m exp(-a w_m^β*) < ∞ for every a > 0 iff the absolute deviation of the class average from the moving class-row center at the profile’s own ratios tends to zero almost surely for every program in the fixed (D,p,q,p_out) class under every marginal-preserving coupling. Necessity is for the class, not each program.
     Used by: No rule consumes this claim. -/
 def vardim_beta_star_stretched_iff_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C],
-    ∀ (D p q out : ℕ), 1 ≤ D → VardimReal.BetaStar.OutputLabel p q out →
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C],
+    ∀ (D p q out : ℕ) (hd_depth_budget : 1 ≤ D) (hd_output_label : VardimReal.BetaStar.OutputLabel p q out),
       ∀ {ρ : C → ℝ}, (∀ c, 0 < ρ c) → ∀ (n : ℕ → C → ℕ) {w : ℕ → ℝ},
       (∀ c, Tendsto (fun m => (n m c : ℝ) / w m) atTop (𝓝 (ρ c))) →
       ((∀ a > (0 : ℝ), Summable fun m => Real.exp (-(a * w m ^ VardimReal.BetaStar.exponent D p out))) ↔
@@ -136,7 +139,7 @@ def vardim_borel_controlled_lower_identity : Prop :=
     Used by: No rule consumes this claim. -/
 def vardim_borel_no_uniform_exponent_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (c : C) (β : ℝ) (_hβ : 0 < β),
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (c : C) (β : ℝ) (_hβ : 0 < β),
     ∃ b : ℝ, 2 < b ∧ BorelTails.Polynomial (oneRow c (powerTest b)) 1 b ∧
       ¬ Upper (oneRow c (powerTest b)) (box 1) (fun _ => BorelTails.center (oneRow c (powerTest b)) (fun _ => 1))
         (fun x => x ^ β) 1
@@ -145,7 +148,7 @@ def vardim_borel_no_uniform_exponent_identity : Prop :=
     Used by: No rule consumes this claim. -/
 def vardim_borel_shared_lattice_failure_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
-  ∀ (f : ℝ → ℝ) (_hf : f = clippedGate ∨ f = tanhGate),
+  ∀ (f : ℝ → ℝ) (hd_lattice_gate : f = clippedGate ∨ f = tanhGate),
     ∃ A : Set ℝ, MeasurableSet A ∧ gaussianReal 0 (sharedVariance f) A ≤ 1 / 4 ∧
       ∃ c > (0 : ℝ), ∃ C > (0 : ℝ), ∀ᵐ E ∂Forward.sharedLaw 2,
         (¬ Tendsto (fun n => empiricalAverage (sharedSpec f) n (Forward.sharedHistory (sharedSpec f) n E)
@@ -161,8 +164,9 @@ def vardim_borel_shared_lattice_failure_identity : Prop :=
     Used by: No rule consumes this claim. -/
 def vardim_borel_depth_sharp_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (forward : Bool) (D q b : ℕ) (_hD : 1 ≤ D) (_hq : 1 ≤ q)
-      (a : ℝ) (_ha : 0 < a),
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (forward : Bool) (D q b : ℕ)
+    (hd_depth_budget : 1 ≤ D) (_hq : 1 ≤ q)
+      (a : ℝ) (hd_lower_rate : 0 < a),
     ∃ P : BorelTails.Observable C, DepthClass forward D q b P ∧ ∃ ε > (0 : ℝ),
       LocalLower P (fun _ => 1) (fun x => x ^ orientedExponent forward D q b) a ε
 
@@ -170,8 +174,9 @@ def vardim_borel_depth_sharp_identity : Prop :=
     Used by: No rule consumes this claim. -/
 def vardim_borel_box_sharp_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (D q b : ℕ) (_hD : 1 ≤ D) (_hq : 1 ≤ q)
-      (R a : ℝ) (_hR : 1 ≤ R) (_ha : 0 < a),
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (D q b : ℕ)
+    (hd_depth_budget : 1 ≤ D) (_hq : 1 ≤ q)
+      (R a : ℝ) (hd_profile_box : 1 ≤ R) (hd_lower_rate : 0 < a),
     ∃ P : BorelTails.Observable C, DepthClass false D q b P ∧ ∃ ε > (0 : ℝ),
       ∃ k > (0 : ℝ), ∃ N : ℕ, ∀ n ∈ box R, N ≤ minDim n →
         ENNReal.ofReal (k * Real.exp (-(a * (minDim n : ℝ) ^ BorelTails.exponent D q b))) ≤
@@ -182,7 +187,7 @@ def vardim_borel_box_sharp_identity : Prop :=
 def vardim_controlled_transpose_diverges_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
   ∀ (k : ℕ) (h : ℝ)
-      (_hcase : (k = 4 ∧ h = 1) ∨ (k = 2 ∧ h = 3/2)),
+      (hd_refocus_example : (k = 4 ∧ h = 1) ∨ (k = 2 ∧ h = 3/2)),
     ControlledAt (refocus k (expPowerTest h 1)) h ∧ ¬ (refocusSpec k).Forward 3 ∧
     RefocusLimitLaw k ∧
     (∫⁻ x, ENNReal.ofReal (expPowerTest h 1 x) ∂refocusRowLaw k) = ∞ ∧
@@ -215,20 +220,20 @@ def vardim_borel_actual_tail_iff_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
   ∀ {C : Type} [DecidableEq C]
       (P : BorelTails.Observable C) (n : ℕ → C → ℕ) (r : C → ℝ)
-      (_hX : ∀ m, Measurable (BorelTails.average P (n m))),
+      (hr_measurable : ∀ m, Measurable (BorelTails.average P (n m))),
     (AllAS P n r ↔ CompleteOn P n r) ∧ (ProductAS P n r ↔ CompleteOn P n r)
 
 /-- For every constant-seed moment-free Borel program with polynomial growth (at least one MatMul, transposes allowed) or forward control at some power 0 < h < 2, any coupling with one draw per profile almost surely tracks the population centre at n/min n uniformly as min n grows in each fixed balanced box.
     Used by: No rule consumes this claim. -/
 def vardim_borel_distinct_profiles_box_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C]
       (P : BorelTails.Observable C)
       (_hP : (∃ q b : ℝ, 1 ≤ q ∧ 0 ≤ b ∧ BorelTails.Polynomial P q b ∧ 1 ≤ P.D) ∨ FullControlled P)
-      (R : ℝ) (_hR : 1 ≤ R)
+      (R : ℝ) (hd_profile_box : 1 ≤ R)
       {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω)
       (X : (C → ℕ) → Ω → ℝ)
-      (_hX : ∀ n ∈ box R, Measurable (X n))
+      (hr_measurable : ∀ n ∈ box R, Measurable (X n))
       (_hlaw : ∀ n ∈ box R, μ.map (X n) = (law P.spec n).map (BorelTails.average P n)),
     ∀ᵐ ω ∂μ, Tendsto (fun n => X n ω - BorelTails.center P (VardimRate.minimumRatios n))
       (profileAtTop C ⊓ 𝓟 (box R)) (𝓝 0)
@@ -237,12 +242,12 @@ def vardim_borel_distinct_profiles_box_identity : Prop :=
     Used by: No rule consumes this claim. -/
 def vardim_borel_distinct_ratio_as_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C]
       (P : BorelTails.Observable C)
       (_hP : (∃ q b : ℝ, 1 ≤ q ∧ 0 ≤ b ∧ BorelTails.Polynomial P q b ∧ 1 ≤ P.D) ∨ FullControlled P)
       {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (_hn : RatioSchedule n w r)
       {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω) (X : (C → ℕ) → Ω → ℝ)
-      (_hX : ∀ n, Measurable (X n))
+      (hr_measurable : ∀ n, Measurable (X n))
       (_hlaw : ∀ n, μ.map (X n) = (law P.spec n).map (BorelTails.average P n)),
     ∀ᵐ ω ∂μ, Tendsto (fun m => X (n m) ω) atTop (𝓝 (BorelTails.center P r))
 
@@ -250,9 +255,9 @@ def vardim_borel_distinct_ratio_as_identity : Prop :=
     Used by: No rule consumes this claim. -/
 def vardim_borel_two_scale_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C]
       (P : BorelTails.Observable C) (q b : ℝ) (_hq : 1 ≤ q) (_hb : 0 ≤ b)
-      (_hP : BorelTails.Polynomial P q b) (_hD : 1 ≤ P.D) (R : ℝ) (_hR : 1 ≤ R),
+      (_hP : BorelTails.Polynomial P q b) (_hD : 1 ≤ P.D) (R : ℝ) (hd_profile_box : 1 ≤ R),
     ∃ K > (0 : ℝ), ∃ c > (0 : ℝ), ∀ n ∈ box R, ∀ t : ℝ, 0 < t → t ≤ 1 →
       BorelTails.tail P n (BorelTails.center P (VardimRate.minimumRatios n)) t ≤
         ENNReal.ofReal (K * Real.exp (-(c * twoScale (BorelTails.exponent P.D q b) (minDim n) t)))
@@ -261,18 +266,20 @@ def vardim_borel_two_scale_identity : Prop :=
     Used by: No rule consumes this claim. -/
 def vardim_borel_stretched_balanced_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C]
       (P : BorelTails.Observable C) (q b : ℝ) (_hq : 1 ≤ q) (_hb : 0 ≤ b)
-      (_hP : BorelTails.Polynomial P q b) (_hD : 1 ≤ P.D) (R ε : ℝ) (_hR : 1 ≤ R) (_hε : 0 < ε),
+      (_hP : BorelTails.Polynomial P q b) (_hD : 1 ≤ P.D) (R ε : ℝ) (hd_profile_box : 1 ≤ R)
+        (hd_positive_tolerance : 0 < ε),
     Upper P (box R) (fun n => BorelTails.center P (VardimRate.minimumRatios n)) (fun x => x ^ BorelTails.exponent P.D q b) ε
 
 /-- Moment-free Borel programs with constant initial vectors (no Gaussian initial rows or moment feedback). Growth labels q ≥ 1 for gates and b ≥ 0 for the test bound polynomial growth; D ≥ 1 counts MatMuls. Forward only: β = min(1, 2/b) for D = 1 and min(1, 1/q, 2/b) for D ≥ 2. Omit 2/b if b = 0. At fixed ε > 0 the probability of absolute deviation ≥ ε from the ratio-free centre is at most K exp(-a (min n)^β), K,a > 0, on every positive profile.
     Used by: No rule consumes this claim. -/
 def vardim_borel_stretched_forward_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C]
       (P : BorelTails.Observable C) (q b : ℝ) (_hq : 1 ≤ q) (_hb : 0 ≤ b)
-      (_hP : BorelTails.Polynomial P q b) (_hD : 1 ≤ P.D) (_hf : P.spec.Forward P.D) (ε : ℝ) (_hε : 0 < ε),
+      (_hP : BorelTails.Polynomial P q b) (_hD : 1 ≤ P.D) (_hf : P.spec.Forward P.D) (ε : ℝ)
+        (hd_positive_tolerance : 0 < ε),
     Upper P {n | ∀ c, 0 < n c} (fun _ => BorelTails.center P (fun _ => 1))
       (fun x => x ^ BorelTails.forwardExponent P.D q b) ε
 
@@ -280,18 +287,18 @@ def vardim_borel_stretched_forward_identity : Prop :=
     Used by: No rule consumes this claim. -/
 def vardim_borel_controlled_log_rate_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C]
       (P : BorelTails.Observable C) (h : ℝ) (_hh : 0 < h) (_hh₂ : h < 2)
-      (_hP : ControlledAt P h) (_hf : P.spec.Forward P.D) (ε : ℝ) (_hε : 0 < ε),
+      (_hP : ControlledAt P h) (_hf : P.spec.Forward P.D) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Upper P {n | ∀ c, 0 < n c} (fun _ => BorelTails.center P (fun _ => 1)) (logScale (2 / h)) ε
 
 /-- Bounded moment-free Borel gates and test with at least one MatMul give exponential concentration in minimum width around the moving population centre at fixed positive tolerance on every balanced box.
     Used by: No rule consumes this claim. -/
 def vardim_borel_bounded_rate_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C]
       (P : BorelTails.Observable C) (_hP : BorelTails.Polynomial P 0 0)
-      (_hD : 1 ≤ P.D) (R ε : ℝ) (_hR : 1 ≤ R) (_hε : 0 < ε),
+      (_hD : 1 ≤ P.D) (R ε : ℝ) (hd_profile_box : 1 ≤ R) (hd_positive_tolerance : 0 < ε),
     Upper P (box R) (fun n => BorelTails.center P (VardimRate.minimumRatios n)) id ε
 
 /-- Moment-free Borel programs with constant initial vectors (no Gaussian initial rows or moment feedback). Growth labels q ≥ 1 for gates and b ≥ 0 for the test bound polynomial growth; D ≥ 1 counts MatMuls. With transposes allowed, β = min(1, q^(-⌊D/2⌋), 2/(b q^⌊(D-1)/2⌋)). Omit the test term if b = 0. At every positive square width n, the probability of absolute deviation from the unit-ratio centre at fixed positive tolerance is at most K exp(-a n^β) for some K,a > 0 independent of n.
@@ -299,7 +306,7 @@ def vardim_borel_bounded_rate_identity : Prop :=
 def vardim_borel_square_rate_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
   ∀ (P : BorelTails.Observable Unit) (q b : ℝ) (_hq : 1 ≤ q) (_hb : 0 ≤ b)
-      (_hP : BorelTails.Polynomial P q b) (_hD : 1 ≤ P.D) (ε : ℝ) (_hε : 0 < ε),
+      (_hP : BorelTails.Polynomial P q b) (_hD : 1 ≤ P.D) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     ∃ K > (0 : ℝ), ∃ a > (0 : ℝ), ∀ m : ℕ, 0 < m →
       BorelTails.tail P (fun _ => m) (BorelTails.center P (fun _ => 1)) ε ≤
         ENNReal.ofReal (K * Real.exp (-(a * (m : ℝ) ^ BorelTails.exponent P.D q b)))
@@ -308,9 +315,9 @@ def vardim_borel_square_rate_identity : Prop :=
     Used by: No rule consumes this claim. -/
 def vardim_borel_graph_rate_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C]
       (P : BorelTails.Observable C) (L : GraphLabels) (_hL : GraphLabels.Valid P L)
-      (R ε : ℝ) (_hR : 1 ≤ R) (_hε : 0 < ε),
+      (R ε : ℝ) (hd_profile_box : 1 ≤ R) (hd_positive_tolerance : 0 < ε),
     Upper P (box R) (fun n => BorelTails.center P (VardimRate.minimumRatios n))
       (fun x => x ^ (2 / GraphLabels.budget P L)) ε
 
@@ -318,7 +325,8 @@ def vardim_borel_graph_rate_identity : Prop :=
     Used by: No rule consumes this claim. -/
 def vardim_borel_depth_schedule_iff_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (f : Bool) (D q b : ℕ) (_hD : 1 ≤ D) (_hq : 1 ≤ q)
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (f : Bool) (D q b : ℕ)
+    (hd_depth_budget : 1 ≤ D) (_hq : 1 ≤ q)
       {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (_hn : RatioSchedule n w r),
     ScheduleIffs (DepthClass f D q b) n r (CostSum (fun x => x ^ orientedExponent f D q b) w)
 
@@ -326,7 +334,7 @@ def vardim_borel_depth_schedule_iff_identity : Prop :=
     Used by: No rule consumes this claim. -/
 def vardim_borel_controlled_schedule_iff_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (h : ℝ) (_hh : 0 < h) (_hh₂ : h < 2)
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (h : ℝ) (_hh : 0 < h) (_hh₂ : h < 2)
       {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (_hn : RatioSchedule n w r),
     ScheduleIffs (ForwardControl h) n r (CostSum (logScale (2/h)) w)
 
@@ -334,7 +342,7 @@ def vardim_borel_controlled_schedule_iff_identity : Prop :=
     Used by: No rule consumes this claim. -/
 def vardim_borel_full_polynomial_schedule_iff_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (f : Bool)
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (f : Bool)
       {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (_hn : RatioSchedule n w r),
     ScheduleIffs (FullPolynomial f) n r (∀ β > (0 : ℝ), CostSum (fun x => x ^ β) w)
 
@@ -342,7 +350,7 @@ def vardim_borel_full_polynomial_schedule_iff_identity : Prop :=
     Used by: No rule consumes this claim. -/
 def vardim_borel_full_controlled_schedule_iff_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C]
       {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (_hn : RatioSchedule n w r),
     ScheduleIffs FullControlled n r (∀ γ > (1 : ℝ), CostSum (logScale γ) w)
 

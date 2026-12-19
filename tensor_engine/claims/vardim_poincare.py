@@ -23,8 +23,9 @@ GAUSSIAN_POINCARE_LIPSCHITZ = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [MeasurableSpace E]
-  [BorelSpace E] {K : NNReal} {f : E → ℝ}, LipschitzWith K f → Var[f; stdGaussian E] ≤ K ^ 2
+∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+  [hd_gaussian_space : FiniteDimensional ℝ E] [MeasurableSpace E] [hd_gaussian_space : BorelSpace E]
+  {K : NNReal} {f : E → ℝ}, LipschitzWith K f → Var[f; stdGaussian E] ≤ K ^ 2
 """,
 )
 
@@ -39,8 +40,9 @@ GAUSSIAN_LIPSCHITZ_MOMENT = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [MeasurableSpace E]
-  [BorelSpace E] {K : NNReal} {f : E → ℝ}, LipschitzWith K f → ∀ r : ℕ, 1 ≤ r →
+∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+  [hd_gaussian_space : FiniteDimensional ℝ E] [MeasurableSpace E] [hd_gaussian_space : BorelSpace E]
+  {K : NNReal} {f : E → ℝ}, LipschitzWith K f → ∀ (r : ℕ) (hd_moment_order : 1 ≤ r),
   ∫ x, (f x - ∫ y, f y ∂stdGaussian E) ^ (2 * r) ∂stdGaussian E ≤ (r * K) ^ (2 * r)
 """,
 )
@@ -58,9 +60,10 @@ RESTRICTED_EVENT_LIPSCHITZ_MOMENT = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [MeasurableSpace E]
-  [BorelSpace E] {K : NNReal} {f : E → ℝ} {S : Set E}, MeasurableSet S →
-  LipschitzOnWith K f S → ∀ r : ℕ, 1 ≤ r →
+∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+  [hd_gaussian_space : FiniteDimensional ℝ E] [MeasurableSpace E] [hd_gaussian_space : BorelSpace E]
+  {K : NNReal} {f : E → ℝ} {S : Set E} (hd_measurable_event : MeasurableSet S),
+  LipschitzOnWith K f S → ∀ (r : ℕ) (hd_moment_order : 1 ≤ r),
   ∫ x, (S.indicator (fun x => f x - ∫ y, f y ∂(stdGaussian E)[|S]) x) ^ (2 * r) ∂stdGaussian E ≤
     ((r + 1 / Real.sqrt ((stdGaussian E).real S)) * K) ^ (2 * r)
 """,
@@ -75,8 +78,9 @@ GAUSSIAN_POINCARE_WITNESS = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [MeasurableSpace E]
-  [BorelSpace E] {e : E}, ‖e‖ = 1 → ∀ K : NNReal,
+∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+  [hd_gaussian_space : FiniteDimensional ℝ E] [MeasurableSpace E] [hd_gaussian_space : BorelSpace E]
+  {e : E} (hd_unit_direction : ‖e‖ = 1), ∀ K : NNReal,
   LipschitzWith K (fun x => K * inner ℝ e x) ∧ Var[fun x => K * inner ℝ e x; stdGaussian E] = K ^ 2
 """,
 )

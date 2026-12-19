@@ -72,10 +72,11 @@ ERF_BRIDGE_SERIES = Claim(
     terms=(),
     lean_identity="""
 (∀ t : ℝ, ErfBridge.taylorLoop t = ErfBridge.taylorPoly t 40) ∧
-(∀ (t : ℝ) (m : ℕ), 0 ≤ t →
+(∀ (t : ℝ) (m : ℕ) (hd_erf_domain : 0 ≤ t),
   2 / Real.sqrt Real.pi * ErfBridge.taylorPoly t (2 * m) ≤ (Ops.ScalarErf.erf t : ℝ) ∧
   (Ops.ScalarErf.erf t : ℝ) ≤ 2 / Real.sqrt Real.pi * ErfBridge.taylorPoly t (2 * m + 1)) ∧
-(∀ t : ℝ, 0 ≤ t → t < 1 → |(ErfBridge.erfPos t : ℝ) - Ops.ScalarErf.erf t| ≤ 1 / 10 ^ 40)
+(∀ (t : ℝ) (hd_erf_domain : 0 ≤ t) (hd_erf_domain : t < 1),
+  |(ErfBridge.erfPos t : ℝ) - Ops.ScalarErf.erf t| ≤ 1 / 10 ^ 40)
 """,
 )
 
@@ -99,13 +100,14 @@ ERF_BRIDGE_CONTINUED_FRACTION = Claim(
                + _ALGORITHM),
     terms=(),
     lean_identity="""
-(∀ t : ℝ, 0 ≤ t → 2 * ErfBridge.mom t 1 + 2 * t * ErfBridge.mom t 0 = 1 ∧
+(∀ (t : ℝ) (hd_erf_domain : 0 ≤ t), 2 * ErfBridge.mom t 1 + 2 * t * ErfBridge.mom t 0 = 1 ∧
   ∀ n : ℕ, 0 < ErfBridge.mom t n ∧
     ((n : ℝ) + 1) * ErfBridge.mom t n = 2 * ErfBridge.mom t (n + 2) + 2 * t * ErfBridge.mom t (n + 1)) ∧
-(∀ t : ℝ, 0 ≤ t → 1 - (Ops.ScalarErf.erf t : ℝ) =
+(∀ (t : ℝ) (hd_erf_domain : 0 ≤ t), 1 - (Ops.ScalarErf.erf t : ℝ) =
   Real.exp (-t ^ 2) / (Real.sqrt Real.pi * (t + ErfBridge.mom t 1 / ErfBridge.mom t 0))) ∧
-(∀ t : ℝ, 1 ≤ t → |(t + ErfBridge.mom t 1 / ErfBridge.mom t 0) - ErfBridge.cfLoop t| ≤ 1 / 10 ^ 18) ∧
-(∀ t : ℝ, 1 ≤ t → t < 6 → |(ErfBridge.erfPos t : ℝ) - Ops.ScalarErf.erf t| ≤ 1 / 10 ^ 18)
+(∀ (t : ℝ) (hd_erf_domain : 1 ≤ t), |(t + ErfBridge.mom t 1 / ErfBridge.mom t 0) - ErfBridge.cfLoop t| ≤ 1 / 10 ^ 18) ∧
+(∀ (t : ℝ) (hd_erf_domain : 1 ≤ t) (hd_erf_domain : t < 6),
+  |(ErfBridge.erfPos t : ℝ) - Ops.ScalarErf.erf t| ≤ 1 / 10 ^ 18)
 """,
 )
 
@@ -119,7 +121,7 @@ ERF_BRIDGE_TAIL = Claim(
                "comparison with 6 is not covered. " + _ALGORITHM),
     terms=(),
     lean_identity="""
-∀ t : ℝ, 6 ≤ t → ErfBridge.erfPos t = 1 ∧ 0 ≤ 1 - (Ops.ScalarErf.erf t : ℝ) ∧
+∀ (t : ℝ) (hd_erf_domain : 6 ≤ t), ErfBridge.erfPos t = 1 ∧ 0 ≤ 1 - (Ops.ScalarErf.erf t : ℝ) ∧
   |(ErfBridge.erfPos t : ℝ) - Ops.ScalarErf.erf t| ≤ 1 / (2 * 10 ^ 16)
 """,
 )
@@ -142,7 +144,7 @@ ERF_BRIDGE_TOTAL = Claim(
     lean_identity="""
 (∀ x : ℝ, (Ops.ScalarErf.erf (-x) : ℝ) = -(Ops.ScalarErf.erf x : ℝ)) ∧
 (∀ x : ℝ, |ErfBridge.realErf x - (Ops.ScalarErf.erf x : ℝ)| ≤ 1 / (2 * 10 ^ 16)) ∧
-(∀ x : ℝ, |x| < 6 → |ErfBridge.realErf x - (Ops.ScalarErf.erf x : ℝ)| ≤ 1 / 10 ^ 18)
+(∀ (x : ℝ) (hd_erf_domain : |x| < 6), |ErfBridge.realErf x - (Ops.ScalarErf.erf x : ℝ)| ≤ 1 / 10 ^ 18)
 """,
 )
 
@@ -171,7 +173,7 @@ ERF_BRIDGE_GELU = Claim(
 (∀ dy x : ℝ, ErfBridge.geluVjpWith (fun s => (Ops.ScalarErf.erf s : ℝ)) dy x = Ops.geluVjp dy x) ∧
 (∀ x : ℝ, |ErfBridge.geluWith ErfBridge.realErf x - x * cdf (gaussianReal 0 1) x| ≤
   |x| / 2 * (1 / (2 * 10 ^ 16))) ∧
-(∀ x : ℝ, |x| < 8 → |ErfBridge.geluWith ErfBridge.realErf x - x * cdf (gaussianReal 0 1) x| ≤ 4 / 10 ^ 18) ∧
+(∀ (x : ℝ) (hd_erf_domain : |x| < 8), |ErfBridge.geluWith ErfBridge.realErf x - x * cdf (gaussianReal 0 1) x| ≤ 4 / 10 ^ 18) ∧
 (∀ dy x : ℝ, |ErfBridge.geluVjpWith ErfBridge.realErf dy x -
   dy * (cdf (gaussianReal 0 1) x + x * gaussianPDFReal 0 1 x)| ≤ |dy| / 2 * (1 / (2 * 10 ^ 16)))
 """,

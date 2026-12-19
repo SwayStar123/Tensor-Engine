@@ -36,8 +36,9 @@ GAUSSIAN_LIPSCHITZ_CONCENTRATION = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [MeasurableSpace E]
-  [BorelSpace E] {K : NNReal} {f : E → ℝ}, LipschitzWith K f → 0 < K → ∀ {u : ℝ}, 0 ≤ u →
+∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+  [hd_gaussian_space : FiniteDimensional ℝ E] [MeasurableSpace E] [hd_gaussian_space : BorelSpace E]
+  {K : NNReal} {f : E → ℝ}, LipschitzWith K f → 0 < K → ∀ {u : ℝ} (hd_tail_threshold : 0 ≤ u),
   stdGaussian E {x | u ≤ |f x - ∫ y, f y ∂stdGaussian E|} ≤
     ENNReal.ofReal (2 * Real.exp (-(2 * u ^ 2 / (Real.pi ^ 2 * (K : ℝ) ^ 2))))
 """,
@@ -57,9 +58,9 @@ VARDIM_FORWARD_STRETCHED_RATE = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
   {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ} (P : VardimReal.PLProgram S T L p) (hf : S.Forward T) (c : C)
-  (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ε : ℝ) (hε : 0 < ε),
+  (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
   ∃ a > (0 : ℝ), ∃ K : ℝ≥0, ∀ n : C → ℕ, (∀ b, 0 < n b) →
     VardimReal.law S n {W | ε ≤ |VardimReal.empiricalAverage S n (VardimReal.execute S n W T) c ψ -
       S.realLimit (fun _ => 1) c ψ|} ≤
@@ -85,7 +86,8 @@ VARDIM_FORWARD_STRETCHED_IFF = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (D p pψ : ℕ), 1 ≤ D → ∀ {ρ : C → ℝ}, (∀ c, 0 < ρ c) →
+∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (D p pψ : ℕ) (hd_depth_budget : 1 ≤ D),
+  ∀ {ρ : C → ℝ}, (∀ c, 0 < ρ c) →
   ∀ (n : ℕ → C → ℕ) {w : ℕ → ℝ}, (∀ c, Tendsto (fun m => (n m c : ℝ) / w m) atTop (𝓝 (ρ c))) →
   ((∀ a > (0 : ℝ), Summable fun m => Real.exp (-(a * w m ^ VardimReal.forwardExponent D p pψ))) ↔
     ∀ (S : VardimReal.Spec C) (T : ℕ), T ≤ D → ∀ L : ℝ, VardimReal.PLProgram S T L p → S.Forward T →
@@ -110,9 +112,9 @@ VARDIM_LIPSCHITZ_BALANCED_RATE = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
   {T : ℕ} {L R Lf : ℝ} {f : (Fin (T + T) → ℝ) → ℝ}
-  (P : VardimReal.FeedbackPLProgram S T L 0) (hf : Limits.PseudoLipschitz f Lf 0) (hR : 1 ≤ R) (c : C),
+  (P : VardimReal.FeedbackPLProgram S T L 0) (hf : Limits.PseudoLipschitz f Lf 0) (hd_profile_box : 1 ≤ R) (c : C),
   ∃ a > (0 : ℝ), ∃ K : ℝ, 0 ≤ K ∧ ∀ ε, 0 < ε → ∃ N₀ : ℕ, ∀ n : C → ℕ,
     VardimReal.Balanced n R (VardimReal.minDim n) → N₀ ≤ VardimReal.minDim n →
     VardimReal.law S n {W | ε ≤ |ProgramsModes.classAverage S T c n f W -
@@ -134,7 +136,7 @@ VARDIM_LIPSCHITZ_STRETCHED_IFF = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] {ρ : C → ℝ}, (∀ c, 0 < ρ c) →
+∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] {ρ : C → ℝ}, (∀ c, 0 < ρ c) →
   ∀ (n : ℕ → C → ℕ) {w : ℕ → ℝ}, (∀ c, Tendsto (fun m => (n m c : ℝ) / w m) atTop (𝓝 (ρ c))) →
   ((∀ a > (0 : ℝ), Summable fun m => Real.exp (-(a * w m))) ↔
     ∀ (S : VardimReal.Spec C) (T : ℕ) (L : ℝ), VardimReal.FeedbackPLProgram S T L 0 →
@@ -146,7 +148,7 @@ VARDIM_LIPSCHITZ_STRETCHED_IFF = Claim(
 """,
 )
 
-_BETA_CLASSES = "∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C],"
+_BETA_CLASSES = "∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C],"
 
 _BETA_CLASS = (
     "For D ≥ 1 MatMuls with arbitrary reuse and transposes, jointly PL(p) gates and moments, "
@@ -170,7 +172,7 @@ VARDIM_BETA_STAR_RATE = Claim(
     terms=(),
     lean_identity=_BETA_CLASSES + """
   ∀ (P : VardimReal.BetaStar.Program C) {p q : ℕ}, P.Valid p q → 1 ≤ P.depth →
-    ∀ {R ε : ℝ}, 1 ≤ R → 0 < ε →
+    ∀ {R ε : ℝ} (hd_profile_box : 1 ≤ R) (hd_positive_tolerance : 0 < ε),
     VardimReal.BetaStar.Upper P R (VardimReal.BetaStar.exponent P.depth p (P.outDegree p q)) ε
 """,
 )
@@ -186,8 +188,8 @@ VARDIM_BETA_STAR_SHARP = Claim(
     ),
     terms=(),
     lean_identity=_BETA_CLASSES + """
-  ∀ (D p q out : ℕ), 1 ≤ D → VardimReal.BetaStar.OutputLabel p q out →
-    ∀ {R a : ℝ}, 1 ≤ R → 0 < a →
+  ∀ (D p q out : ℕ) (hd_depth_budget : 1 ≤ D) (hd_output_label : VardimReal.BetaStar.OutputLabel p q out),
+    ∀ {R a : ℝ} (hd_profile_box : 1 ≤ R) (hd_lower_rate : 0 < a),
     ∃ P : VardimReal.BetaStar.Program C, P.Valid p q ∧ P.depth = D ∧ P.outDegree p q = out ∧
       ∃ ε > (0 : ℝ), ε ≤ 1 ∧ VardimReal.BetaStar.Lower P R (VardimReal.BetaStar.exponent D p out) a ε
 """,
@@ -205,11 +207,12 @@ VARDIM_BETA_STAR_THREE = Claim(
     ),
     terms=(),
     lean_identity=_BETA_CLASSES + """
-  ∀ (p q out : ℕ), VardimReal.BetaStar.OutputLabel p q out → ∀ {R : ℝ}, 1 ≤ R →
-    (∀ P : VardimReal.BetaStar.Program C, P.Valid p q → P.depth = 3 → P.outDegree p q = out →
-      ∀ ε : ℝ, 0 < ε →
+  ∀ (p q out : ℕ) (hd_output_label : VardimReal.BetaStar.OutputLabel p q out), ∀ {R : ℝ} (hd_profile_box : 1 ≤ R),
+    (∀ P : VardimReal.BetaStar.Program C, P.Valid p q → ∀ (hd_program_depth : P.depth = 3)
+      (hd_output_label : P.outDegree p q = out),
+      ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         VardimReal.BetaStar.Upper P R (VardimReal.BetaStar.exponentThree p out) ε) ∧
-    (∀ a > (0 : ℝ), ∃ P : VardimReal.BetaStar.Program C,
+    (∀ (a : ℝ) (hd_lower_rate : a > (0 : ℝ)), ∃ P : VardimReal.BetaStar.Program C,
       P.Valid p q ∧ P.depth = 3 ∧ P.outDegree p q = out ∧
       ∃ ε > (0 : ℝ), ε ≤ 1 ∧
         VardimReal.BetaStar.Lower P R (VardimReal.BetaStar.exponentThree p out) a ε)
@@ -227,7 +230,7 @@ VARDIM_BETA_STAR_STRETCHED_IFF = Claim(
     ),
     terms=(),
     lean_identity=_BETA_CLASSES + """
-  ∀ (D p q out : ℕ), 1 ≤ D → VardimReal.BetaStar.OutputLabel p q out →
+  ∀ (D p q out : ℕ) (hd_depth_budget : 1 ≤ D) (hd_output_label : VardimReal.BetaStar.OutputLabel p q out),
     ∀ {ρ : C → ℝ}, (∀ c, 0 < ρ c) → ∀ (n : ℕ → C → ℕ) {w : ℕ → ℝ},
     (∀ c, Tendsto (fun m => (n m c : ℝ) / w m) atTop (𝓝 (ρ c))) →
     ((∀ a > (0 : ℝ), Summable fun m => Real.exp (-(a * w m ^ VardimReal.BetaStar.exponent D p out))) ↔
@@ -257,7 +260,7 @@ _CLASSES = (
 )
 _DISTINCT = """
 open VardimReal VardimReal.BorelTails in
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C]
     (P : BorelTails.Observable C)
     (_hP : (∃ q b : ℝ, 1 ≤ q ∧ 0 ≤ b ∧ BorelTails.Polynomial P q b ∧ 1 ≤ P.D) ∨ FullControlled P)"""
 
@@ -310,7 +313,7 @@ VARDIM_BOREL_NO_UNIFORM_EXPONENT = Claim(
     terms=(),
     lean_identity="""
 open VardimReal VardimReal.BorelTails in
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (c : C) (β : ℝ) (_hβ : 0 < β),
+∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (c : C) (β : ℝ) (_hβ : 0 < β),
   ∃ b : ℝ, 2 < b ∧ BorelTails.Polynomial (oneRow c (powerTest b)) 1 b ∧
     ¬ Upper (oneRow c (powerTest b)) (box 1) (fun _ => BorelTails.center (oneRow c (powerTest b)) (fun _ => 1))
       (fun x => x ^ β) 1
@@ -329,7 +332,7 @@ VARDIM_BOREL_SHARED_LATTICE_FAILURE = Claim(
     terms=(),
     lean_identity="""
 open VardimReal VardimReal.BorelTails in
-∀ (f : ℝ → ℝ) (_hf : f = clippedGate ∨ f = tanhGate),
+∀ (f : ℝ → ℝ) (hd_lattice_gate : f = clippedGate ∨ f = tanhGate),
   ∃ A : Set ℝ, MeasurableSet A ∧ gaussianReal 0 (sharedVariance f) A ≤ 1 / 4 ∧
     ∃ c > (0 : ℝ), ∃ C > (0 : ℝ), ∀ᵐ E ∂Forward.sharedLaw 2,
       (¬ Tendsto (fun n => empiricalAverage (sharedSpec f) n (Forward.sharedHistory (sharedSpec f) n E)
@@ -355,8 +358,9 @@ VARDIM_BOREL_DEPTH_SHARP = Claim(
     terms=(),
     lean_identity="""
 open VardimReal VardimReal.BorelTails in
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (forward : Bool) (D q b : ℕ) (_hD : 1 ≤ D) (_hq : 1 ≤ q)
-    (a : ℝ) (_ha : 0 < a),
+∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (forward : Bool) (D q b : ℕ)
+  (hd_depth_budget : 1 ≤ D) (_hq : 1 ≤ q)
+    (a : ℝ) (hd_lower_rate : 0 < a),
   ∃ P : BorelTails.Observable C, DepthClass forward D q b P ∧ ∃ ε > (0 : ℝ),
     LocalLower P (fun _ => 1) (fun x => x ^ orientedExponent forward D q b) a ε
 """,
@@ -375,8 +379,9 @@ VARDIM_BOREL_BOX_SHARP = Claim(
     terms=(),
     lean_identity="""
 open VardimReal VardimReal.BorelTails in
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (D q b : ℕ) (_hD : 1 ≤ D) (_hq : 1 ≤ q)
-    (R a : ℝ) (_hR : 1 ≤ R) (_ha : 0 < a),
+∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (D q b : ℕ)
+  (hd_depth_budget : 1 ≤ D) (_hq : 1 ≤ q)
+    (R a : ℝ) (hd_profile_box : 1 ≤ R) (hd_lower_rate : 0 < a),
   ∃ P : BorelTails.Observable C, DepthClass false D q b P ∧ ∃ ε > (0 : ℝ),
     ∃ k > (0 : ℝ), ∃ N : ℕ, ∀ n ∈ box R, N ≤ minDim n →
       ENNReal.ofReal (k * Real.exp (-(a * (minDim n : ℝ) ^ BorelTails.exponent D q b))) ≤
@@ -396,7 +401,7 @@ VARDIM_CONTROLLED_TRANSPOSE_DIVERGES = Claim(
     lean_identity="""
 open VardimReal VardimReal.BorelTails in
 ∀ (k : ℕ) (h : ℝ)
-    (_hcase : (k = 4 ∧ h = 1) ∨ (k = 2 ∧ h = 3/2)),
+    (hd_refocus_example : (k = 4 ∧ h = 1) ∨ (k = 2 ∧ h = 3/2)),
   ControlledAt (refocus k (expPowerTest h 1)) h ∧ ¬ (refocusSpec k).Forward 3 ∧
   RefocusLimitLaw k ∧
   (∫⁻ x, ENNReal.ofReal (expPowerTest h 1 x) ∂refocusRowLaw k) = ∞ ∧
@@ -457,7 +462,7 @@ VARDIM_BOREL_ACTUAL_TAIL_IFF = Claim(
 open VardimReal VardimReal.BorelTails in
 ∀ {C : Type} [DecidableEq C]
     (P : BorelTails.Observable C) (n : ℕ → C → ℕ) (r : C → ℝ)
-    (_hX : ∀ m, Measurable (BorelTails.average P (n m))),
+    (hr_measurable : ∀ m, Measurable (BorelTails.average P (n m))),
   (AllAS P n r ↔ CompleteOn P n r) ∧ (ProductAS P n r ↔ CompleteOn P n r)
 """,
 )
@@ -472,10 +477,10 @@ VARDIM_BOREL_DISTINCT_PROFILES_BOX = Claim(
     ),
     terms=(),
     lean_identity=_DISTINCT + """
-    (R : ℝ) (_hR : 1 ≤ R)
+    (R : ℝ) (hd_profile_box : 1 ≤ R)
     {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω)
     (X : (C → ℕ) → Ω → ℝ)
-    (_hX : ∀ n ∈ box R, Measurable (X n))
+    (hr_measurable : ∀ n ∈ box R, Measurable (X n))
     (_hlaw : ∀ n ∈ box R, μ.map (X n) = (law P.spec n).map (BorelTails.average P n)),
   ∀ᵐ ω ∂μ, Tendsto (fun n => X n ω - BorelTails.center P (VardimRate.minimumRatios n))
     (profileAtTop C ⊓ 𝓟 (box R)) (𝓝 0)
@@ -495,7 +500,7 @@ VARDIM_BOREL_DISTINCT_RATIO_AS = Claim(
     lean_identity=_DISTINCT + """
     {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (_hn : RatioSchedule n w r)
     {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω) (X : (C → ℕ) → Ω → ℝ)
-    (_hX : ∀ n, Measurable (X n))
+    (hr_measurable : ∀ n, Measurable (X n))
     (_hlaw : ∀ n, μ.map (X n) = (law P.spec n).map (BorelTails.average P n)),
   ∀ᵐ ω ∂μ, Tendsto (fun m => X (n m) ω) atTop (𝓝 (BorelTails.center P r))
 """,
@@ -514,9 +519,9 @@ VARDIM_BOREL_TWO_SCALE = Claim(
     terms=(),
     lean_identity="""
 open VardimReal VardimReal.BorelTails in
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C]
     (P : BorelTails.Observable C) (q b : ℝ) (_hq : 1 ≤ q) (_hb : 0 ≤ b)
-    (_hP : BorelTails.Polynomial P q b) (_hD : 1 ≤ P.D) (R : ℝ) (_hR : 1 ≤ R),
+    (_hP : BorelTails.Polynomial P q b) (_hD : 1 ≤ P.D) (R : ℝ) (hd_profile_box : 1 ≤ R),
   ∃ K > (0 : ℝ), ∃ c > (0 : ℝ), ∀ n ∈ box R, ∀ t : ℝ, 0 < t → t ≤ 1 →
     BorelTails.tail P n (BorelTails.center P (VardimRate.minimumRatios n)) t ≤
       ENNReal.ofReal (K * Real.exp (-(c * twoScale (BorelTails.exponent P.D q b) (minDim n) t)))
@@ -535,9 +540,10 @@ VARDIM_BOREL_STRETCHED_BALANCED = Claim(
     terms=(),
     lean_identity="""
 open VardimReal VardimReal.BorelTails in
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C]
     (P : BorelTails.Observable C) (q b : ℝ) (_hq : 1 ≤ q) (_hb : 0 ≤ b)
-    (_hP : BorelTails.Polynomial P q b) (_hD : 1 ≤ P.D) (R ε : ℝ) (_hR : 1 ≤ R) (_hε : 0 < ε),
+    (_hP : BorelTails.Polynomial P q b) (_hD : 1 ≤ P.D) (R ε : ℝ) (hd_profile_box : 1 ≤ R)
+      (hd_positive_tolerance : 0 < ε),
   Upper P (box R) (fun n => BorelTails.center P (VardimRate.minimumRatios n)) (fun x => x ^ BorelTails.exponent P.D q b) ε
 """,
 )
@@ -554,9 +560,10 @@ VARDIM_BOREL_STRETCHED_FORWARD = Claim(
     terms=(),
     lean_identity="""
 open VardimReal VardimReal.BorelTails in
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C]
     (P : BorelTails.Observable C) (q b : ℝ) (_hq : 1 ≤ q) (_hb : 0 ≤ b)
-    (_hP : BorelTails.Polynomial P q b) (_hD : 1 ≤ P.D) (_hf : P.spec.Forward P.D) (ε : ℝ) (_hε : 0 < ε),
+    (_hP : BorelTails.Polynomial P q b) (_hD : 1 ≤ P.D) (_hf : P.spec.Forward P.D) (ε : ℝ)
+      (hd_positive_tolerance : 0 < ε),
   Upper P {n | ∀ c, 0 < n c} (fun _ => BorelTails.center P (fun _ => 1))
     (fun x => x ^ BorelTails.forwardExponent P.D q b) ε
 """,
@@ -574,9 +581,9 @@ VARDIM_BOREL_CONTROLLED_LOG_RATE = Claim(
     terms=(),
     lean_identity="""
 open VardimReal VardimReal.BorelTails in
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C]
     (P : BorelTails.Observable C) (h : ℝ) (_hh : 0 < h) (_hh₂ : h < 2)
-    (_hP : ControlledAt P h) (_hf : P.spec.Forward P.D) (ε : ℝ) (_hε : 0 < ε),
+    (_hP : ControlledAt P h) (_hf : P.spec.Forward P.D) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
   Upper P {n | ∀ c, 0 < n c} (fun _ => BorelTails.center P (fun _ => 1)) (logScale (2 / h)) ε
 """,
 )
@@ -592,9 +599,9 @@ VARDIM_BOREL_BOUNDED_RATE = Claim(
     terms=(),
     lean_identity="""
 open VardimReal VardimReal.BorelTails in
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C]
     (P : BorelTails.Observable C) (_hP : BorelTails.Polynomial P 0 0)
-    (_hD : 1 ≤ P.D) (R ε : ℝ) (_hR : 1 ≤ R) (_hε : 0 < ε),
+    (_hD : 1 ≤ P.D) (R ε : ℝ) (hd_profile_box : 1 ≤ R) (hd_positive_tolerance : 0 < ε),
   Upper P (box R) (fun n => BorelTails.center P (VardimRate.minimumRatios n)) id ε
 """,
 )
@@ -612,7 +619,7 @@ VARDIM_BOREL_SQUARE_RATE = Claim(
     lean_identity="""
 open VardimReal VardimReal.BorelTails in
 ∀ (P : BorelTails.Observable Unit) (q b : ℝ) (_hq : 1 ≤ q) (_hb : 0 ≤ b)
-    (_hP : BorelTails.Polynomial P q b) (_hD : 1 ≤ P.D) (ε : ℝ) (_hε : 0 < ε),
+    (_hP : BorelTails.Polynomial P q b) (_hD : 1 ≤ P.D) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
   ∃ K > (0 : ℝ), ∃ a > (0 : ℝ), ∀ m : ℕ, 0 < m →
     BorelTails.tail P (fun _ => m) (BorelTails.center P (fun _ => 1)) ε ≤
       ENNReal.ofReal (K * Real.exp (-(a * (m : ℝ) ^ BorelTails.exponent P.D q b)))
@@ -632,9 +639,9 @@ VARDIM_BOREL_GRAPH_RATE = Claim(
     terms=(),
     lean_identity="""
 open VardimReal VardimReal.BorelTails in
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C]
     (P : BorelTails.Observable C) (L : GraphLabels) (_hL : GraphLabels.Valid P L)
-    (R ε : ℝ) (_hR : 1 ≤ R) (_hε : 0 < ε),
+    (R ε : ℝ) (hd_profile_box : 1 ≤ R) (hd_positive_tolerance : 0 < ε),
   Upper P (box R) (fun n => BorelTails.center P (VardimRate.minimumRatios n))
     (fun x => x ^ (2 / GraphLabels.budget P L)) ε
 """,
@@ -650,7 +657,8 @@ VARDIM_BOREL_DEPTH_SCHEDULE_IFF = Claim(
     terms=(),
     lean_identity="""
 open VardimReal VardimReal.BorelTails in
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (f : Bool) (D q b : ℕ) (_hD : 1 ≤ D) (_hq : 1 ≤ q)
+∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (f : Bool) (D q b : ℕ)
+  (hd_depth_budget : 1 ≤ D) (_hq : 1 ≤ q)
     {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (_hn : RatioSchedule n w r),
   ScheduleIffs (DepthClass f D q b) n r (CostSum (fun x => x ^ orientedExponent f D q b) w)
 """,
@@ -667,7 +675,7 @@ VARDIM_BOREL_CONTROLLED_SCHEDULE_IFF = Claim(
     terms=(),
     lean_identity="""
 open VardimReal VardimReal.BorelTails in
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (h : ℝ) (_hh : 0 < h) (_hh₂ : h < 2)
+∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (h : ℝ) (_hh : 0 < h) (_hh₂ : h < 2)
     {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (_hn : RatioSchedule n w r),
   ScheduleIffs (ForwardControl h) n r (CostSum (logScale (2/h)) w)
 """,
@@ -684,7 +692,7 @@ VARDIM_BOREL_FULL_POLYNOMIAL_SCHEDULE_IFF = Claim(
     terms=(),
     lean_identity="""
 open VardimReal VardimReal.BorelTails in
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (f : Bool)
+∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (f : Bool)
     {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (_hn : RatioSchedule n w r),
   ScheduleIffs (FullPolynomial f) n r (∀ β > (0 : ℝ), CostSum (fun x => x ^ β) w)
 """,
@@ -701,7 +709,7 @@ VARDIM_BOREL_FULL_CONTROLLED_SCHEDULE_IFF = Claim(
     terms=(),
     lean_identity="""
 open VardimReal VardimReal.BorelTails in
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C]
     {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (_hn : RatioSchedule n w r),
   ScheduleIffs FullControlled n r (∀ γ > (1 : ℝ), CostSum (logScale γ) w)
 """,

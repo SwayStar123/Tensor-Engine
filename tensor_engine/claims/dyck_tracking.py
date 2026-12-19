@@ -31,9 +31,10 @@ DYCK_PROJECTED_EXPONENTIAL = Claim(
         "tail at most 2 exp(-n eta^2/(4 B^2)), with no rank restriction."),
     terms=(),
     lean_identity="""
-∀ {n : ℕ} {P : Matrix (Fin n) (Fin n) ℝ}, Pᵀ = P → P * P = P → (∀ i, P i i ≤ 1 / 2) →
-  ∀ {f : Fin n → ℝ → ℝ}, 0 < n → (∀ i, Measurable (f i)) → ∀ {B η : ℝ},
-  0 < B → (∀ i x, |f i x| ≤ B) → 0 < η →
+∀ {n : ℕ} {P : Matrix (Fin n) (Fin n) ℝ} (hd_orthogonal_projection : Pᵀ = P) (hd_orthogonal_projection : P * P = P),
+  (∀ i, P i i ≤ 1 / 2) →
+  ∀ {f : Fin n → ℝ → ℝ} (hr_at_least_one_term : 0 < n) (hr_measurable : ∀ i, Measurable (f i)), ∀ {B η : ℝ},
+  0 < B → (∀ i x, |f i x| ≤ B) → ∀ (hd_positive_tolerance : 0 < η),
   stdPi n {e | η ≤ |deviation P f e|} ≤ ENNReal.ofReal (2 * Real.exp (-(n * η^2) / (4 * B^2)))
 """,
 )
@@ -46,8 +47,9 @@ DYCK_PROJECTED_VARIANCE = Claim(
         "deviation is at most 2/n times the average marginal second moment, for projections of any rank."),
     terms=(),
     lean_identity="""
-∀ {n : ℕ} {P : Matrix (Fin n) (Fin n) ℝ}, Pᵀ = P → P * P = P → (∀ i, P i i ≤ 1 / 2) →
-  ∀ {f : Fin n → ℝ → ℝ}, (∀ i, Measurable (f i)) → (∀ i, MemLp (f i) 2 (gaussianReal 0 1)) →
+∀ {n : ℕ} {P : Matrix (Fin n) (Fin n) ℝ} (hd_orthogonal_projection : Pᵀ = P) (hd_orthogonal_projection : P * P = P),
+  (∀ i, P i i ≤ 1 / 2) →
+  ∀ {f : Fin n → ℝ → ℝ} (hr_measurable : ∀ i, Measurable (f i)), (∀ i, MemLp (f i) 2 (gaussianReal 0 1)) →
   ∫ e, deviation P f e ^ 2 ∂stdPi n ≤ 2 / (n : ℝ)^2 * ∑ i, ∫ x, f i x ^ 2 ∂gaussianReal 0 1
 """,
 )
@@ -63,9 +65,11 @@ DYCK_PROJECTED_CUBE = Claim(
     terms=(),
     lean_identity="""
 ∀ {n p : ℕ} {P : Matrix (Fin n) (Fin n) ℝ} {G : Fin n → ℝ → Jet p} {D : Fin n → ℝ → ℝ} {M L η q : ℝ},
-  Pᵀ = P → P * P = P → (∀ i, P i i ≤ 1 / 2) → 0 < n → (∀ i, Family (G i) (D i)) →
-  (∀ i, Measurable (D i)) → 2 ≤ q → (∀ i, MemLp (D i) (ENNReal.ofReal q) (gaussianReal 0 1)) →
-  (∑ i, ∫ y, D i y ^ q ∂gaussianReal 0 1) ≤ n * M → 0 < η → 0 < L → ∀ r : ℕ,
+  ∀ (hd_orthogonal_projection : Pᵀ = P) (hd_orthogonal_projection : P * P = P), (∀ i, P i i ≤ 1 / 2) →
+  ∀ (hr_at_least_one_term : 0 < n), (∀ i, Family (G i) (D i)) →
+  ∀ (hr_measurable : ∀ i, Measurable (D i)), 2 ≤ q → (∀ i, MemLp (D i) (ENNReal.ofReal q) (gaussianReal 0 1)) →
+  (∑ i, ∫ y, D i y ^ q ∂gaussianReal 0 1) ≤ n * M → ∀ (hd_positive_tolerance : 0 < η) (hd_truncation_level : 0 < L),
+    ∀ r : ℕ,
   stdPi n {e | η ≤ ⨆ x : {x : Param p // inside x}, |fieldAvg P G e (base p) x|} ≤
     ENNReal.ofReal (boundedCost p r * (L^2 / (n * η^2))^r + tailCost p * M / (n * η^2 * L^(q-2)))
 """,
@@ -81,9 +85,10 @@ DYCK_PROJECTED_FLOOR = Claim(
     terms=(),
     lean_identity="""
 ∀ {n p m : ℕ} {P : Matrix (Fin n) (Fin n) ℝ} {G : Fin n → ℝ → Jet p} {D : Fin n → ℝ → ℝ} {M η : ℝ},
-  Pᵀ = P → P * P = P → (∀ i, P i i ≤ 1 / 2) → 0 < n → 0 < m → (∀ i, Family (G i) (D i)) →
-  (∀ i, Measurable (D i)) → ∀ s : ℕ, (∀ i, MemLp (D i) (4*s+4 : ℕ) (gaussianReal 0 1)) →
-  (∑ i, ∫ y, D i y ^ (4*s+4) ∂gaussianReal 0 1) ≤ n * M → 0 < η →
+  ∀ (hd_orthogonal_projection : Pᵀ = P) (hd_orthogonal_projection : P * P = P), (∀ i, P i i ≤ 1 / 2) →
+  ∀ (hr_at_least_one_term : 0 < n) (hd_tail_parameter : 0 < m), (∀ i, Family (G i) (D i)) →
+  ∀ (hr_measurable : ∀ i, Measurable (D i)), ∀ s : ℕ, (∀ i, MemLp (D i) (4*s+4 : ℕ) (gaussianReal 0 1)) →
+  (∑ i, ∫ y, D i y ^ (4*s+4) ∂gaussianReal 0 1) ≤ n * M → ∀ (hd_positive_tolerance : 0 < η),
   stdPi n {e | η * Real.sqrt ((m : ℝ) / n) ≤ ⨆ x : {x : Param p // inside x}, |fieldAvg P G e (base p) x|} ≤
     ENNReal.ofReal ((boundedCost p (2*s) / η^(4*s) + tailCost p * M / η^2) / m^s)
 """,
@@ -118,10 +123,10 @@ DYCK_POPULATION = Claim(
         "polynomially Lipschitz or the bound rho is bounded."),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {U : Usage C M L},
-  Admissible U K → ∀ {ι : Type} (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ), k ≤ K → Jetted U K N →
-  (PolyMaps U ∨ ∃ s, ∀ i, ρ i ≤ s) → (∀ i, size U k (N i) ≤ ρ i) → (∀ j < k, Branched U N ρ j) →
-  Population U N ρ k ∧ ∀ t (ht : t < k), Backward U N ρ k t ht
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_nonempty_classes : Nonempty C] {M L K : ℕ} {U : Usage C M L},
+  Admissible U K → ∀ {ι : Type} (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ) (hd_moment_index : k ≤ K), Jetted U K N →
+  (PolyMaps U ∨ ∃ s, ∀ i, ρ i ≤ s) → ∀ (hd_profile_size : ∀ i, size U k (N i) ≤ ρ i), (∀ j < k, Branched U N ρ j) →
+  Population U N ρ k ∧ ∀ t (hd_instruction_index : t < k), Backward U N ρ k t hd_instruction_index
 """,
 )
 
@@ -153,9 +158,9 @@ DYCK_REUSE_POPULATION = Claim(
         "uniform on the Dyck region, and the composition is not stated."),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0},
-  FreeReusable U K → ∀ {ι : Type} (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ), k ≤ K →
-  (∀ i, ∀ j < k, 0 < pivot U (N i) j) → (∀ i, size U k (N i) ≤ ρ i) →
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_nonempty_classes : Nonempty C] {M K : ℕ} {U : Usage C M 0},
+  FreeReusable U K → ∀ {ι : Type} (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ) (hd_moment_index : k ≤ K),
+  (∀ i, ∀ j < k, 0 < pivot U (N i) j) → ∀ (hd_profile_size : ∀ i, size U k (N i) ≤ ρ i),
     ReusePopulation U N ρ k ∧ (∀ i, lawAt U (N i) k = (hatLaw U (N i) k).map (rowOf U (N i) k)) ∧
       DualCancellation U N ρ k
 """,
@@ -174,10 +179,10 @@ DYCK_REUSE_REGION = Claim(
         "scalar feedback are not covered."),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0},
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_nonempty_classes : Nonempty C] {M K : ℕ} {U : Usage C M 0},
   FreeReusable U K → (∀ n₀ : PosProfile C, (∀ j < K, 0 < pivot U n₀ j) ↔ GateIndep U K) ∧
     ((∃ n₀ : PosProfile C, ∀ j < K, 0 < pivot U n₀ j) →
-      (∀ n : PosProfile C, ∀ j < K, 0 < pivot U n j) ∧ ∀ R : ℝ, ∃ ℓ : ℝ, 0 < ℓ ∧
+      (∀ n : PosProfile C, ∀ j (hd_program_index : j < K), 0 < pivot U n j) ∧ ∀ R : ℝ, ∃ ℓ : ℝ, 0 < ℓ ∧
         ∀ n ∈ DyckRegion U K (R : WithTop ℝ), (∀ j < K, ℓ ≤ pivot U n j) ∧
           ∀ k < K, ∀ w : Fin (2 * M), ∀ v : ℕ → ℝ,
             ℓ * ∑ a ∈ U.skeleton.keep (moving U n) k w, v a ^ 2 ≤
@@ -229,11 +234,11 @@ DYCK_RATE_UNIFORM = Claim(
         "informative only where (size/r)^cc = o(nu^kappa); dyck_rate_subpoly is the asymptotic headline."),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {U : Usage C M L} {ι : Type}
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_nonempty_classes : Nonempty C] {M L K : ℕ} {U : Usage C M L} {ι : Type}
   {N : ι → PosProfile C} {r : ι → ℝ},
   Admissible U K → PolyMaps U → InactiveRadius U K N r → JetBoxes U K N r →
   ∀ {S₀ : Set (BorelFeedback.Row L)}, (∀ i, Metric.closedBall (thetaStar U (N i) K) (r i) ⊆ S₀) →
-  (∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K) → ∀ (a : C) (A : ℝ) (q e : ℕ),
+  ∀ (hd_feedback_horizon : ∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K), ∀ (a : C) (A : ℝ) (q e : ℕ),
   ∃ (cc c₀ : ℕ) (C₀ : ℝ), 0 < C₀ ∧ ∀ s : ℕ, ∃ K' : ℝ, ∀ κ : ℝ, 0 < κ → κ < 1 / 8 →
     ∀ F : ι → Observable K L, (∀ j, PolyJetBy A q e S₀ fun u θ => F j (u, θ)) → ∀ i : ι,
     2 ≤ (minDim (N i).val : ℝ) → (size U K (N i) / r i) ^ c₀ ≤ Real.sqrt (minDim (N i).val : ℝ) / C₀ →
@@ -260,11 +265,11 @@ DYCK_RATE_SUBPOLY = Claim(
         "K'/nu^s."),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {U : Usage C M L} {ι : Type}
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_nonempty_classes : Nonempty C] {M L K : ℕ} {U : Usage C M L} {ι : Type}
   {N : ι → PosProfile C} {r : ι → ℝ},
   Admissible U K → PolyMaps U → InactiveRadius U K N r → JetBoxes U K N r →
   ∀ {S₀ : Set (BorelFeedback.Row L)}, (∀ i, Metric.closedBall (thetaStar U (N i) K) (r i) ⊆ S₀) →
-  (∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K) → ∀ (a : C) (A : ℝ) (q e s : ℕ), ∃ K' : ℝ,
+  ∀ (hd_feedback_horizon : ∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K), ∀ (a : C) (A : ℝ) (q e s : ℕ), ∃ K' : ℝ,
   ∀ {l : Filter ι},
   Filter.Tendsto (fun i => (minDim (N i).val : ℝ)) l Filter.atTop →
   (∀ δ : ℝ, 0 < δ → Filter.Eventually (fun i => size U K (N i) / r i ≤ (minDim (N i).val : ℝ) ^ δ) l) →
@@ -300,9 +305,10 @@ DYCK_FEEDBACK_RATE = Claim(
         "the tolerance."),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {R : ℝ} {U : Usage C M L},
-  Admissible U K → LocalJets U K R → MapsCont U K R → Dich U K R → (∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K) →
-  ∀ (c : C) {ε : ℝ}, 0 < ε →
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_nonempty_classes : Nonempty C] {M L K : ℕ} {R : ℝ} {U : Usage C M L},
+  Admissible U K → LocalJets U K R → MapsCont U K R → Dich U K R →
+  ∀ (hd_feedback_horizon : ∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K),
+  ∀ (c : C) {ε : ℝ} (hd_positive_tolerance : 0 < ε),
   ∀ F : PosProfile C → Observable K L,
   (∃ (A : ℝ) (q e : ℕ), ∃ S ∈ nhdsSet (centres U K R K), ∀ n ∈ DyckRegion U K R,
     PolyJetBy A q e S fun u θ => F n (u, θ)) →
@@ -325,10 +331,10 @@ VARDIM_DYCK_MOMENT_FREE_RATE = Claim(
         "not on the width profile. Individual Stein ratios need not be bounded (dyck_region_unbounded_witness)."),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M 0},
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_nonempty_classes : Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M 0},
   Admissible U K → MomentFreeRegular U.skeleton K → ∀ (c : C) (f : Observable K 0),
-  (Measurable fun u => f (u,0)) → (PolyBounded fun u => f (u,0)) →
-  ∀ {ε : ℝ}, 0 < ε → ∀ s : ℕ, ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K R, matsLaw M (Width n)
+  ∀ (hr_measurable : Measurable fun u => f (u,0)), (PolyBounded fun u => f (u,0)) →
+  ∀ {ε : ℝ} (hd_positive_tolerance : 0 < ε), ∀ s : ℕ, ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K R, matsLaw M (Width n)
     {W | ε ≤ |U.skeleton.average .input n c f W - U.skeleton.realLimit (moving U n) c f|} ≤
       ENNReal.ofReal (B / (minDim n.val : ℝ)^s)
 """,
@@ -343,8 +349,9 @@ DYCK_SCHEDULE_AS = Claim(
         "the right matrix laws (Borel-Cantelli on the rate of vardim_dyck_moment_free_rate)."),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M 0},
-  Admissible U K → MomentFreeRegular U.skeleton K → ∀ (c : C) (f : Observable K 0), (Measurable fun u => f (u,0)) → (PolyBounded fun u => f (u,0)) →
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_nonempty_classes : Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M 0},
+  Admissible U K → MomentFreeRegular U.skeleton K → ∀ (c : C) (f : Observable K 0)
+    (hr_measurable : Measurable fun u => f (u,0)), (PolyBounded fun u => f (u,0)) →
   BoxAS.{0} U.skeleton .input c f (DyckRegion U K R) (moving U) (allDraws M)
 """,
 )
@@ -378,7 +385,8 @@ DYCK_REUSE_WITNESS = Claim(
         "makes the fourth pivot zero at every profile."),
     terms=(),
     lean_identity="""
-FreeReusable liUsage 3 ∧ (∀ n : PosProfile Bool, ∀ j < 3, 0 < pivot liUsage n j) ∧ FreeReusable liUsage 4 ∧
+FreeReusable liUsage 3 ∧ (∀ n : PosProfile Bool, ∀ j (hd_program_index : j < 3), 0 < pivot liUsage n j) ∧
+  FreeReusable liUsage 4 ∧
   ∀ n : PosProfile Bool, pivot liUsage n 3 = 0
 """,
 )
@@ -405,7 +413,7 @@ Admissible rmsUsage 2 ∧ InactiveRadius rmsUsage 2 (fun n => n) (fun _ => 1) �
   JetBoxes rmsUsage 2 (fun n : PosProfile Bool => n) (fun _ => 1) ∧
   (∀ ℓ : Fin 1, rmsUsage.skeleton.time ℓ ≤ 2) ∧ (∀ R : ℝ, Dich rmsUsage 2 R) ∧
   (∃ (u θ θ' : BorelFeedback.Row 1), rmsUsage.skeleton.gate 1 u θ ≠ rmsUsage.skeleton.gate 1 u θ') ∧
-  (∀ {ι : Type} (N : ι → PosProfile Bool) (ρ : ι → ℝ), ∀ k < 2, Branched rmsUsage N ρ k) ∧
+  (∀ {ι : Type} (N : ι → PosProfile Bool) (ρ : ι → ℝ), ∀ k (hd_program_index : k < 2), Branched rmsUsage N ρ k) ∧
   PolyMaps rmsUsage ∧ (∀ R, MapsCont rmsUsage 2 R) ∧ ∀ R, LocalJets rmsUsage 2 R
 """,
 )

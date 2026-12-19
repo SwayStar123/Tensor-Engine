@@ -40,21 +40,21 @@ DECAY_TANGENT_MOMENTUM = Claim(
     terms=(),
     lean_identity=f"""
 (∀ {_SPACE} (L : E → ℝ) (W g : E),
-  HasFDerivAt L (innerSL ℝ g) W → (∀ s : ℝ, 0 < s → L (s • W) = L W) → inner ℝ W g = 0) ∧
+  HasFDerivAt L (innerSL ℝ g) W → ∀ (hf_scale_invariant : ∀ s : ℝ, 0 < s → L (s • W) = L W), inner ℝ W g = 0) ∧
 (∀ {_SPACE} (a β η c : ℝ) (W m g : ℕ → E),
-  (∀ t, W (t + 1) = a • W t - η • m t) →
-  (∀ t, m (t + 1) = β • m t + c • g (t + 1)) →
+  ∀ (hd_decay_recursion : ∀ t, W (t + 1) = a • W t - η • m t),
+  ∀ (hd_moment_update : ∀ t, m (t + 1) = β • m t + c • g (t + 1)),
   (∀ t, inner ℝ (W t) (g t) = 0) →
   ∀ t, inner ℝ (W (t + 1)) (m (t + 1)) = β * (a * inner ℝ (W t) (m t) - η * ‖m t‖ ^ 2) ∧
     ‖W (t + 1)‖ ^ 2 = a ^ 2 * ‖W t‖ ^ 2 - 2 * a * η * inner ℝ (W t) (m t) + η ^ 2 * ‖m t‖ ^ 2) ∧
 (∀ (a β η U : ℝ) (P S n : ℕ → ℝ),
-  (∀ t, P (t + 1) = β * (a * P t - η * n t)) →
-  (∀ t, S (t + 1) = a ^ 2 * S t - 2 * a * η * P t + η ^ 2 * n t) →
+  ∀ (hd_decay_statistics : ∀ t, P (t + 1) = β * (a * P t - η * n t)),
+  ∀ (hd_decay_statistics : ∀ t, S (t + 1) = a ^ 2 * S t - 2 * a * η * P t + η ^ 2 * n t),
   Tendsto n atTop (𝓝 (U ^ 2)) →
-  0 < a → a < 1 → 0 ≤ β → β < 1 →
+  0 < a → a < 1 → ∀ (hf_rendered_beta : 0 ≤ β) (hf_rendered_beta : β < 1),
   Tendsto P atTop (𝓝 (-(β * η * U ^ 2) / (1 - a * β))) ∧
   Tendsto S atTop (𝓝 (η ^ 2 * U ^ 2 * ((1 + a * β) / (1 - a * β)) / (1 - a ^ 2)))) ∧
-(∀ (a β η U : ℝ), 0 < a → a < 1 → 0 ≤ β → β < 1 → 0 < η → 0 < U →
+(∀ (a β η U : ℝ), 0 < a → a < 1 → ∀ (hf_rendered_beta : 0 ≤ β) (hf_rendered_beta : β < 1), 0 < η → 0 < U →
   -(β * η * U ^ 2) / (1 - a * β) /
       (Real.sqrt (η ^ 2 * U ^ 2 * ((1 + a * β) / (1 - a * β)) / (1 - a ^ 2)) * U)
     = -β * Real.sqrt ((1 - a ^ 2) / (1 - a ^ 2 * β ^ 2)) ∧
@@ -81,18 +81,18 @@ DECAY_COHERENCE_CERTIFICATE = Claim(
   ‖a • W - η • u‖ ^ 2 = a ^ 2 * ‖W‖ ^ 2 - 2 * a * η * inner ℝ W u + η ^ 2 * ‖u‖ ^ 2) ∧
 (∀ (a η U R M K : ℝ), 0 < a → a < 1 → 0 < η → 0 < U → 0 < R →
   (1 - a ^ 2) * R ^ 2 + 2 * a * η * M = η ^ 2 * U ^ 2 →
-  K = (1 - a ^ 2) * R ^ 2 / (η ^ 2 * U ^ 2) →
+  ∀ (hd_decay_coherence : K = (1 - a ^ 2) * R ^ 2 / (η ^ 2 * U ^ 2)),
   M / (R * U) = -Real.sqrt (1 - a ^ 2) * (K - 1) / (2 * a * Real.sqrt K) ∧
   (|M| ≤ R * U → (1 - a) / (1 + a) ≤ K ∧ K ≤ (1 + a) / (1 - a))) ∧
 (∀ {_SPACE} (a η : ℝ) (u : E) (W : ℕ → E), 0 < a → a < 1 →
-  ((∀ t, W (t + 1) = a • W t - η • u) →
+  (∀ (hd_decay_recursion : ∀ t, W (t + 1) = a • W t - η • u),
     Tendsto (fun t => ‖W t‖ ^ 2) atTop (𝓝 (η ^ 2 * ‖u‖ ^ 2 / (1 - a) ^ 2))) ∧
-  ((∀ t, W (t + 1) = a • W t - η • ((-1 : ℝ) ^ t • u)) →
+  (∀ (hd_decay_recursion : ∀ t, W (t + 1) = a • W t - η • ((-1 : ℝ) ^ t • u)),
     Tendsto (fun t => ‖W t‖ ^ 2) atTop (𝓝 (η ^ 2 * ‖u‖ ^ 2 / (1 + a) ^ 2)))) ∧
 (∀ (N d : ℝ), 0 < d → d < N → (1 + (1 - d / N)) / (1 - (1 - d / N)) = (2 * N - d) / d) ∧
 ((3 / 4 : ℝ) * (-3) + 1 / 4 * 9 = 0 ∧
   ∀ x : ℝ, |x| ≤ 2 → (3 / 4 : ℝ) * Real.sign (x - 3) + 1 / 4 * Real.sign (x + 9) = -1 / 2) ∧
-(∀ (a η : ℝ) (μ : ℕ → ℝ), 0 < a → a < 1 → (∀ t, μ (t + 1) = a * μ t + η / 2) →
+(∀ (a η : ℝ) (μ : ℕ → ℝ), 0 < a → a < 1 → ∀ (hd_decay_statistics : ∀ t, μ (t + 1) = a * μ t + η / 2),
   Tendsto μ atTop (𝓝 (η / (2 * (1 - a)))))
 """,
 )
@@ -139,14 +139,16 @@ DECAY_ADAM_TANGENT_ORBIT = Claim(
                "in the limit; the executed step from the stationary state is tests/test_weight_decay.py's."),
     terms=(),
     lean_identity="""
-(∀ x y : ℝ, x ≠ 0 → y ≠ 0 →
+(∀ (x y : ℝ) (hd_orbit_domain : x ≠ 0) (hd_orbit_domain : y ≠ 0),
   HasDerivAt (fun x' : ℝ => Real.log (y ^ 2 / x' ^ 2) / 2) (-1 / x) x ∧
   HasDerivAt (fun y' : ℝ => Real.log (y' ^ 2 / x ^ 2) / 2) (1 / y) y ∧
-  ∀ s : ℝ, s ≠ 0 → Real.log ((s * y) ^ 2 / (s * x) ^ 2) / 2 = Real.log (y ^ 2 / x ^ 2) / 2) ∧
+  ∀ (s : ℝ) (hd_orbit_domain : s ≠ 0), Real.log ((s * y) ^ 2 / (s * x) ^ 2) / 2 = Real.log (y ^ 2 / x ^ 2) / 2) ∧
 (∀ (a η ε κ : ℝ), 0 < a → a < 1 → 0 < ε → 0 < η → 0 < κ →
   ∃ H b : ℝ, 0 < H ∧ 0 < b ∧ (1 - a) * H * (1 + ε * H) = η ∧ (1 + a) * b * (1 + ε * b) = η * κ) ∧
-(∀ (a η ε β₁ β₂ κ H b : ℝ), 0 < a → a < 1 → 0 < ε → 0 ≤ β₁ → β₁ < 1 → 0 ≤ β₂ → β₂ < 1 → 0 < H → 0 < b →
-  κ * (1 + β₁) = 1 - β₁ → (1 - a) * H * (1 + ε * H) = η → (1 + a) * b * (1 + ε * b) = η * κ →
+(∀ (a η ε β₁ β₂ κ H b : ℝ), 0 < a → a < 1 → 0 < ε → ∀ (hf_optimizer_betas : 0 ≤ β₁) (hf_optimizer_betas : β₁ < 1)
+  (hf_optimizer_betas : 0 ≤ β₂) (hf_optimizer_betas : β₂ < 1) (hd_witness_size : 0 < H) (hd_witness_size : 0 < b),
+  ∀ (hd_orbit_parameters : κ * (1 + β₁) = 1 - β₁) (hd_orbit_parameters : (1 - a) * H * (1 + ε * H) = η)
+    (hd_orbit_parameters : (1 + a) * b * (1 + ε * b) = η * κ),
   ∀ t : ℕ,
     let σ : ℝ := (-1) ^ t
     let σ' : ℝ := (-1) ^ (t + 1)
@@ -177,15 +179,18 @@ DECAY_BOX = Claim(
     terms=(),
     lean_identity="""
 (∀ {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] (a η U : ℝ) (W u : ℕ → E), 0 ≤ a → a < 1 → 0 ≤ η →
-  (∀ t, ‖u t‖ ≤ U) → (∀ t, W (t + 1) = a • W t - η • u t) →
+  ∀ (hp_decay_box : ∀ t, ‖u t‖ ≤ U) (hd_decay_recursion : ∀ t, W (t + 1) = a • W t - η • u t),
   ∀ t, ‖W t - a ^ t • W 0‖ ≤ η * U * (1 - a ^ t) / (1 - a)) ∧
-(∀ (a η U : ℝ), 0 ≤ a → a < 1 → 0 ≤ η → 0 ≤ U →
+(∀ (a η U : ℝ), 0 ≤ a → a < 1 → 0 ≤ η → ∀ (hd_norm_envelope : 0 ≤ U),
   ∃ W : ℕ → ℝ, W 0 = 0 ∧ (∀ t, W (t + 1) = a * W t - η * U) ∧
     ∀ t, |W t - a ^ t * W 0| = η * U * (1 - a ^ t) / (1 - a)) ∧
-(∀ (wd q : ℝ), 0 < wd → 0 < q → q < 1 → ((1 - q) / q ≤ wd ↔ 1 / (1 + wd) ≤ q)) ∧
-(∀ (wd ρ q r : ℝ), 0 < wd → 0 < ρ → 0 < q → q < 1 → 0 < r →
+(∀ (wd q : ℝ) (hf_decay_crossover : 0 < wd) (hf_decay_crossover : 0 < q) (hf_decay_crossover : q < 1),
+  ((1 - q) / q ≤ wd ↔ 1 / (1 + wd) ≤ q)) ∧
+(∀ (wd ρ q r : ℝ) (hf_decay_crossover : 0 < wd) (hf_decay_crossover : 0 < ρ) (hf_decay_crossover : 0 < q)
+  (hf_decay_crossover : q < 1) (hd_positive_scale_base : 0 < r),
   (1 / wd * r ^ (-ρ) * (1 - q) ≤ q ↔ ((1 - q) / (q * wd)) ^ (1 / ρ) ≤ r)) ∧
-(∀ (d ρ K t r : ℝ), 0 < K → 0 < t → t < 1 → 0 < r → d * r ^ (-ρ) < 1 →
+(∀ (d ρ K t r : ℝ) (hf_declared_decay_run : 0 < K) (hf_decay_crossover : 0 < t) (hf_decay_crossover : t < 1)
+  (hd_positive_scale_base : 0 < r) (hf_rendered_decay : d * r ^ (-ρ) < 1),
   ((1 - d * r ^ (-ρ)) ^ K ≤ t ↔ r ^ ρ ≤ d / (1 - t ^ (1 / K))))
 """,
     rests=(assumptions.DECAY_BOX, assumptions.DECAY_FIXED_POINT),

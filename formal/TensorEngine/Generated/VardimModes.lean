@@ -31,15 +31,17 @@ def vardim_ratio_modes_as_identity : Prop :=
 /-- TP3's modes uniformly over the balanced box (class widths in [ν, Rν], empty unless R ≥ 1) as ν = min n → ∞, each profile centred at `classRowLimit` at its own ratios n/ν: the modes of `vardim_ratio_modes`, and conditional means a.s. uniformly in ν with one draw per profile.
     Used by: No rule consumes this claim. -/
 def vardim_box_modes_identity : Prop :=
-  ∀ {C : Type} [DecidableEq C] [Fintype C] [Nonempty C] {S : VardimReal.Spec C} {T : ℕ} {L : ℝ} {p : ℕ}
+  ∀ {C : Type} [DecidableEq C] [Fintype C] [hd_nonempty_classes : Nonempty C] {S : VardimReal.Spec C} {T : ℕ} {L : ℝ}
+    {p : ℕ}
     (P : VardimReal.FeedbackPLProgram S T L p) (c : C) (R : ℝ),
     ProgramsModes.BoxModes.{u} S T c R ∧ ProgramsModes.BoxConditionalAS.{u} S T c R
 
 /-- For fixed marginals μ_m, measurable X_m and moving centres ℓ_m, three conditions are equivalent: X_m − ℓ_m → 0 almost surely under every coupling (on a space in the marginals' universe), under the independent product coupling (`Measure.infinitePi`), and complete convergence Σ_m μ_m(|X_m − ℓ_m| ≥ ε) < ∞ for every ε > 0 (first and second Borel–Cantelli). So a.s. convergence for every coupling is complete convergence.
     Used by: No rule consumes this claim. -/
 def every_coupling_equivalence_identity : Prop :=
-  ∀ {A : ℕ → Type u} [∀ m, MeasurableSpace (A m)] (μ : ∀ m, Measure (A m)) [∀ m, IsProbabilityMeasure (μ m)]
-    {X : ∀ m, A m → ℝ}, (∀ m, Measurable (X m)) → ∀ ℓ : ℕ → ℝ,
+  ∀ {A : ℕ → Type u} [∀ m, MeasurableSpace (A m)] (μ : ∀ m, Measure (A m))
+    [hd_probability_space : ∀ m, IsProbabilityMeasure (μ m)]
+    {X : ∀ m, A m → ℝ} (hr_measurable : ∀ m, Measurable (X m)), ∀ ℓ : ℕ → ℝ,
     (ProgramsAS.EveryCouplingAS μ X ℓ ↔
       ∀ᵐ ω ∂Measure.infinitePi μ, Tendsto (fun m => X m (ω m) - ℓ m) atTop (𝓝 0)) ∧
     (ProgramsAS.EveryCouplingAS μ X ℓ ↔ ∀ ε > 0, ∑' m, μ m {a | ε ≤ |X m a - ℓ m|} ≠ ⊤)

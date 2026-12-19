@@ -53,10 +53,10 @@ def netsor_layered_univ_identity : Prop :=
   (∀ {μ : Measure ℝ}, Programs.Univ.Std μ → (∀ k : ℕ, Integrable (fun x => |x| ^ k) μ) →
     ∀ {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (K : ℕ),
       Programs.Univ.Layered mat φ K → (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) →
-      ∀ (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p → ∀ ε : ℝ, 0 < ε →
+      ∀ (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         Filter.Tendsto (fun n : ℕ => Programs.Univ.iidLaw μ M n {Ws | ε ≤ |(∑ i, ψ (Programs.gvarsR mat σ φ n K Ws i)) / n
             - ∫ ξ, ψ (Programs.mv (Programs.limStage mat σ φ K) ξ) ∂(Programs.stdPi K)|}) Filter.atTop (nhds 0)) ∧
-    (∀ {d L B : ℕ} [NeZero (d + L)] (act : ℝ → ℝ) (x : ℕ → Fin d → ℝ),
+    (∀ {d L B : ℕ} [hd_matrix_index : NeZero (d + L)] (act : ℝ → ℝ) (x : ℕ → Fin d → ℝ),
       Programs.Univ.Layered (Programs.Univ.netMat d L B) (Programs.Univ.batchMlpPhi d B x act) (d + L * B) ∧
       Programs.Univ.Layered (Programs.Univ.netMat d L B) (Programs.Univ.streamPhi d B x act) (d + L * B))
 
@@ -65,7 +65,7 @@ def netsor_layered_univ_identity : Prop :=
 def netsor_layered_haar_identity : Prop :=
   ∀ {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (K : ℕ),
     Programs.Univ.Layered mat φ K → (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) →
-    ∀ (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p → ∀ ε : ℝ, 0 < ε →
+    ∀ (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n : ℕ => Programs.Univ.Haar.haarMats M n {Ws | ε ≤ |(∑ i, ψ (Programs.gvarsR mat σ φ n K Ws i)) / n
           - ∫ ξ, ψ (Programs.mv (Programs.limStage mat σ φ K) ξ) ∂(Programs.stdPi K)|}) Filter.atTop (nhds 0)
 
@@ -73,9 +73,9 @@ def netsor_layered_haar_identity : Prop :=
     Used by: the model of `setup_runtime.orthogonal_`'s draw (orthogonal, left and right invariant, an isometry at the engine's scale) under `netsor_layered_haar`; not cited by `init_law.stated`. -/
 def haar_orthogonal_init_identity : Prop :=
   (∀ n : ℕ, ∀ᵐ A ∂Programs.Univ.Haar.haarLaw n, A ∈ Matrix.orthogonalGroup (Fin n) ℝ) ∧
-    (∀ {n : ℕ} {U : Matrix (Fin n) (Fin n) ℝ}, U ∈ Matrix.orthogonalGroup (Fin n) ℝ →
+    (∀ {n : ℕ} {U : Matrix (Fin n) (Fin n) ℝ} (hd_haar_action : U ∈ Matrix.orthogonalGroup (Fin n) ℝ),
       (Programs.Univ.Haar.haarLaw n).map (U * ·) = Programs.Univ.Haar.haarLaw n) ∧
-    (∀ {n : ℕ} {V : Matrix (Fin n) (Fin n) ℝ}, V ∈ Matrix.orthogonalGroup (Fin n) ℝ →
+    (∀ {n : ℕ} {V : Matrix (Fin n) (Fin n) ℝ} (hd_haar_action : V ∈ Matrix.orthogonalGroup (Fin n) ℝ),
       (Programs.Univ.Haar.haarLaw n).map (· * V) = Programs.Univ.Haar.haarLaw n) ∧
     (∀ (M n : ℕ) (w : Fin M), Programs.Univ.Haar.haarMats M n
       {Ws | ¬ Programs.Stab.OpNormLe (fun i j => Programs.blk Ws w i j / Real.sqrt n) 1} = 0)
@@ -83,19 +83,20 @@ def haar_orthogonal_init_identity : Prop :=
 /-- The one-matrix program g⁰ = W 1/√n, g¹ = Wᵀ g⁰/√n (σ = 1, W n x n, `Programs.Univ.Haar.witG`; ms(v) = (1/n) Σ_i v_i², `Programs.Stab.ms`). Under Haar-orthogonal W (`haarMats 1 n`, entries √n O) g¹ = OᵀO 1 = 1 exactly, so ms(g¹) = 1 almost surely at every width n ≥ 1; under N(0, 1) entries ms(g¹) → 2 in probability (the transposed master theorem: Z¹ = ξ₁ + 1). So the Haar limit differs from the Gaussian one once a matrix is used transposed after a forward use. One program, test function u₁²: not a classification of which programs differ.
     Used by: the witness `init_law.stated` mentions for `InitLaw.ORTHOGONAL`: with a transposed use the limit differs from the Gaussian init's, so `netsor_layered_haar` cannot be extended to training. -/
 def haar_transposed_witness_identity : Prop :=
-  (∀ {n : ℕ}, 0 < n → ∀ᵐ Ws ∂Programs.Univ.Haar.haarMats 1 n,
+  (∀ {n : ℕ} (hr_at_least_one_term : 0 < n), ∀ᵐ Ws ∂Programs.Univ.Haar.haarMats 1 n,
       Programs.Stab.ms (fun j => Programs.Univ.Haar.witG Ws j 1) = 1) ∧
-    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n : ℕ => Programs.matsLaw 1 n
+    (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε), Filter.Tendsto (fun n : ℕ => Programs.matsLaw 1 n
       {Ws | ε ≤ |Programs.Stab.ms (fun j => Programs.Univ.Haar.witG Ws j 1) - 2|}) Filter.atTop (nhds 0))
 
 /-- For one n x n matrix with independent entries that are each sub-Gaussian with parameter c (`ProbabilityTheory.HasSubgaussianMGF id c`; any entry laws, not necessarily identical): the probability that ‖W/√n‖ (Euclidean operator norm, `Programs.Stab.OpNormLe`) exceeds 8√c is at most (81 e^(-8))^n at every n (`Programs.Univ.prodLaw`); for i.i.d. entries ~ μ it therefore tends to 0 as n → ∞ (`Programs.Univ.iidLaw`). The constant 8 is what the 1/4-net argument gives (the sharp one is 2√(variance) + o(1)); no claim about the sharp constant.
     Used by: the stability bound behind `netsor_general_master_univ_lip` (cited by `init_law.stated` for `InitLaw.UNIFORM`): ‖W/√n‖ is bounded for sub-Gaussian entries. -/
 def operator_norm_subgaussian_identity : Prop :=
-  (∀ {M n : ℕ} {c : NNReal} {ν : Programs.Idx M n → Measure ℝ} [∀ e, IsProbabilityMeasure (ν e)],
+  (∀ {M n : ℕ} {c : NNReal} {ν : Programs.Idx M n → Measure ℝ} [hd_probability_space : ∀ e, IsProbabilityMeasure (ν e)],
       (∀ e, ProbabilityTheory.HasSubgaussianMGF id c (ν e)) → ∀ w : Fin M,
         Programs.Univ.prodLaw ν {Ws | ¬ Programs.Stab.OpNormLe (fun i j => Programs.blk Ws w i j / Real.sqrt n)
           (8 * Real.sqrt c)} ≤ ENNReal.ofReal ((81 * Real.exp (-8)) ^ n)) ∧
-    (∀ {M : ℕ} {c : NNReal} {μ : Measure ℝ} [IsProbabilityMeasure μ], ProbabilityTheory.HasSubgaussianMGF id c μ → ∀ w : Fin M,
+    (∀ {M : ℕ} {c : NNReal} {μ : Measure ℝ} [hd_probability_space : IsProbabilityMeasure μ],
+      ProbabilityTheory.HasSubgaussianMGF id c μ → ∀ w : Fin M,
       Filter.Tendsto (fun n : ℕ => Programs.Univ.iidLaw μ M n
         {Ws | ¬ Programs.Stab.OpNormLe (fun i j => Programs.blk Ws w i j / Real.sqrt n) (8 * Real.sqrt c)})
         Filter.atTop (nhds 0))
@@ -105,8 +106,10 @@ def operator_norm_subgaussian_identity : Prop :=
 def entry_laws_standardised_identity : Prop :=
   (Programs.Univ.Std (Programs.Univ.uniformLaw (Real.sqrt 3)) ∧ Programs.Univ.SubG (Programs.Univ.uniformLaw (Real.sqrt 3))) ∧
     (Programs.Univ.Std Programs.Univ.rademacher ∧ Programs.Univ.SubG Programs.Univ.rademacher) ∧
-    (∀ {a : ℝ}, 0 < a → Programs.Univ.Std (Programs.Univ.truncGauss a) ∧ Programs.Univ.SubG (Programs.Univ.truncGauss a)) ∧
-    (∀ {μ : Measure ℝ} [IsProbabilityMeasure μ] {a b : ℝ}, (∀ᵐ x ∂μ, x ∈ Set.Icc a b) → ∫ x, x ∂μ = 0 →
+    (∀ {a : ℝ} (hd_truncation_level : 0 < a),
+      Programs.Univ.Std (Programs.Univ.truncGauss a) ∧ Programs.Univ.SubG (Programs.Univ.truncGauss a)) ∧
+    (∀ {μ : Measure ℝ} [hd_probability_space : IsProbabilityMeasure μ] {a b : ℝ},
+      (∀ᵐ x ∂μ, x ∈ Set.Icc a b) → ∫ x, x ∂μ = 0 →
       (0 < ∫ x, x ^ 2 ∂μ → Programs.Univ.Std (μ.map (· / Real.sqrt (∫ x, x ^ 2 ∂μ)))) ∧
         Programs.Univ.SubG (μ.map (· / Real.sqrt (∫ x, x ^ 2 ∂μ))))
 
@@ -120,7 +123,7 @@ def netsor_tanh_uniform_identity : Prop :=
     (∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (K : ℕ) (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ),
       Limits.PseudoLipschitz ψ L p →
         Programs.Univ.MasterConcl (Programs.Univ.iidLaw Programs.Univ.rademacher M) mat tr σ Programs.Univ.tanhNl K ψ) ∧
-    (∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (ε : ℝ), 0 < ε →
+    (∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n : ℕ => Programs.Univ.iidLaw (Programs.Univ.uniformLaw (Real.sqrt 3)) M n
         {Ws | ε ≤ |(∑ i, Programs.gvarsT mat tr σ Programs.Univ.tanhNl n 1 Ws i 0 ^ 2) / n - σ 0 ^ 2|})
         Filter.atTop (nhds 0))
@@ -134,7 +137,8 @@ def netsor_tanh_two_matrix_witness_identity : Prop :=
           ∂(Programs.stdPi 2)
       = σ 1 ^ 2 * ∫ x, Real.tanh (σ 0 * x) ^ 2 ∂(ProbabilityTheory.gaussianReal 0 1)) ∧
     (σ 0 ≠ 0 → σ 1 ≠ 0 → 0 < σ 1 ^ 2 * ∫ x, Real.tanh (σ 0 * x) ^ 2 ∂(ProbabilityTheory.gaussianReal 0 1)) ∧
-    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n : ℕ => Programs.Univ.iidLaw (Programs.Univ.uniformLaw (Real.sqrt 3)) 2 n
+    (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+      Filter.Tendsto (fun n : ℕ => Programs.Univ.iidLaw (Programs.Univ.uniformLaw (Real.sqrt 3)) 2 n
         {Ws | ε ≤ |(∑ i, Programs.gvarsT Programs.Univ.twoMat (fun _ => false) σ Programs.Univ.tanhNl n 2 Ws i 1 ^ 2) / n
           - σ 1 ^ 2 * ∫ x, Real.tanh (σ 0 * x) ^ 2 ∂(ProbabilityTheory.gaussianReal 0 1)|})
         Filter.atTop (nhds 0))
@@ -148,13 +152,15 @@ def netsor_relu_two_matrix_witness_identity : Prop :=
           ∂(Programs.stdPi 2)
       = σ 1 ^ 2 * σ 0 ^ 2 / 2) ∧
     (σ 0 ≠ 0 → σ 1 ≠ 0 → 0 < σ 1 ^ 2 * σ 0 ^ 2 / 2) ∧
-    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n : ℕ => Programs.Univ.iidLaw (Programs.Univ.uniformLaw (Real.sqrt 3)) 2 n
+    (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+      Filter.Tendsto (fun n : ℕ => Programs.Univ.iidLaw (Programs.Univ.uniformLaw (Real.sqrt 3)) 2 n
         {Ws | ε ≤ |(∑ i, Programs.gvarsT Programs.Univ.twoMat (fun _ => false) σ Programs.Univ.reluNl n 2 Ws i 1 ^ 2) / n
           - σ 1 ^ 2 * σ 0 ^ 2 / 2|}) Filter.atTop (nhds 0)) ∧
-    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n : ℕ => Programs.Univ.iidLaw (Programs.Univ.uniformLaw (Real.sqrt 3)) 2 n
+    (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+      Filter.Tendsto (fun n : ℕ => Programs.Univ.iidLaw (Programs.Univ.uniformLaw (Real.sqrt 3)) 2 n
         {Ws | ε ≤ |(∑ i, Programs.gvarsR Programs.Univ.twoMat σ Programs.Univ.reluNl n 2 Ws i 1 ^ 2) / n
           - σ 1 ^ 2 * σ 0 ^ 2 / 2|}) Filter.atTop (nhds 0)) ∧
-    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n : ℕ => Programs.Univ.Haar.haarMats 2 n
+    (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε), Filter.Tendsto (fun n : ℕ => Programs.Univ.Haar.haarMats 2 n
         {Ws | ε ≤ |(∑ i, Programs.gvarsR Programs.Univ.twoMat σ Programs.Univ.reluNl n 2 Ws i 1 ^ 2) / n
           - σ 1 ^ 2 * σ 0 ^ 2 / 2|}) Filter.atTop (nhds 0))
 
@@ -165,7 +171,8 @@ def netsor_mlp_t_steps_executed_univ_identity : Prop :=
     Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ x, |dact x| ≤ B) → Programs.GenX.Lip dl →
     Programs.Univ.PolySmooth (fun u : Fin 1 → ℝ => act (u 0)) →
     Programs.Univ.PolySmooth (fun u : Fin 1 → ℝ => dact (u 0)) →
-    ∀ (S : Finset (Fin (Programs.GenX.tK T + 1))) {t : ℕ}, t ≤ T → ∀ ε : ℝ, 0 < ε →
+    ∀ (S : Finset (Fin (Programs.GenX.tK T + 1))) {t : ℕ} (hd_step_index : t ≤ T),
+      ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.Univ.mixLaw μ S n {Ws | ε ≤ |Programs.GenX.netOut act
           (Programs.GenX.tState act dact dl η T Ws t).2.1 (Programs.GenX.tState act dact dl η T Ws t).1
           (Programs.GenX.tState act dact dl η T Ws t).2.2 ![1, 0]
@@ -182,7 +189,8 @@ def netsor_mlp_t_steps_network_law_univ_identity : Prop :=
     Programs.Univ.PolySmooth (fun u : Fin 1 → ℝ => act (u 0)) →
     Programs.Univ.PolySmooth (fun u : Fin 1 → ℝ => dact (u 0)) →
     Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) →
-    ∀ t ≤ T, ∀ (ε : ℝ), 0 < ε → Filter.Tendsto (fun n => Programs.GenX.netLawMu μ 2 n {θ | ε ≤ |Programs.GenX.netOut act
+    ∀ t (hd_step_index : t ≤ T), ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+      Filter.Tendsto (fun n => Programs.GenX.netLawMu μ 2 n {θ | ε ≤ |Programs.GenX.netOut act
           (Programs.GenX.sgdRun act dact dl η θ t).2.1 (Programs.GenX.sgdRun act dact dl η θ t).1 (Programs.GenX.sgdRun act dact dl η θ t).2.2 ![1, 0]
         - ∫ ξ, Programs.GenX.tPsi act dact dl η T (Programs.GenX.outIdx T t)
             (fun c : Fin (Programs.GenX.outIdx T t) => Programs.GenX.pg (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T) (Programs.GenX.tK T) (Programs.GenX.outIdx T t)) 4 c c)
@@ -196,7 +204,8 @@ def netsor_mlp_tanh_logistic_univ_identity : Prop :=
   (Programs.Univ.PolySmooth (fun u : Fin 1 → ℝ => Real.tanh (u 0)) ∧
       Programs.Univ.PolySmooth (fun u : Fin 1 → ℝ => 1 - Real.tanh (u 0) ^ 2)) ∧
     (Programs.Univ.Std (Programs.Univ.uniformLaw (Real.sqrt 3)) ∧ Programs.Univ.SubG (Programs.Univ.uniformLaw (Real.sqrt 3))) ∧
-    ∀ μ : Measure ℝ, Programs.Univ.Std μ → Programs.Univ.SubG μ → ∀ (η : ℝ) (T t : ℕ), t ≤ T → ∀ ε : ℝ, 0 < ε →
+    ∀ μ : Measure ℝ, Programs.Univ.Std μ → Programs.Univ.SubG μ → ∀ (η : ℝ) (T t : ℕ) (hd_step_index : t ≤ T),
+      ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.GenX.netLawMu μ 2 n {θ | ε ≤ |Programs.GenX.netOut Real.tanh
           (Programs.GenX.sgdRun Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η θ t).2.1 (Programs.GenX.sgdRun Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η θ t).1 (Programs.GenX.sgdRun Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η θ t).2.2 ![1, 0]
         - ∫ ξ, Programs.GenX.tPsi Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η T (Programs.GenX.outIdx T t)

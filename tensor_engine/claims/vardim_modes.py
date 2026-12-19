@@ -64,7 +64,8 @@ VARDIM_BOX_MODES = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {C : Type} [DecidableEq C] [Fintype C] [Nonempty C] {S : VardimReal.Spec C} {T : ℕ} {L : ℝ} {p : ℕ}
+∀ {C : Type} [DecidableEq C] [Fintype C] [hd_nonempty_classes : Nonempty C] {S : VardimReal.Spec C} {T : ℕ} {L : ℝ}
+  {p : ℕ}
   (P : VardimReal.FeedbackPLProgram S T L p) (c : C) (R : ℝ),
   ProgramsModes.BoxModes.{u} S T c R ∧ ProgramsModes.BoxConditionalAS.{u} S T c R
 """,
@@ -82,8 +83,9 @@ EVERY_COUPLING_EQUIVALENCE = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {A : ℕ → Type u} [∀ m, MeasurableSpace (A m)] (μ : ∀ m, Measure (A m)) [∀ m, IsProbabilityMeasure (μ m)]
-  {X : ∀ m, A m → ℝ}, (∀ m, Measurable (X m)) → ∀ ℓ : ℕ → ℝ,
+∀ {A : ℕ → Type u} [∀ m, MeasurableSpace (A m)] (μ : ∀ m, Measure (A m))
+  [hd_probability_space : ∀ m, IsProbabilityMeasure (μ m)]
+  {X : ∀ m, A m → ℝ} (hr_measurable : ∀ m, Measurable (X m)), ∀ ℓ : ℕ → ℝ,
   (ProgramsAS.EveryCouplingAS μ X ℓ ↔
     ∀ᵐ ω ∂Measure.infinitePi μ, Tendsto (fun m => X m (ω m) - ℓ m) atTop (𝓝 0)) ∧
   (ProgramsAS.EveryCouplingAS μ X ℓ ↔ ∀ ε > 0, ∑' m, μ m {a | ε ≤ |X m a - ℓ m|} ≠ ⊤)

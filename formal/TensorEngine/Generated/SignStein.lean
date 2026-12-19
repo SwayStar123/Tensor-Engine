@@ -11,9 +11,12 @@ namespace TensorEngine
 def sign_response_sum_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     {n : ℕ} (X G : Fin n → Ω → ℝ) (μ : ℝ),
-    (∀ j, MemLp (X j) 2) → (∀ j, AEMeasurable (G j)) →
-    (∀ j k, j ≠ k → IndepFun (fun ω => (X j ω, G j ω)) (fun ω => (X k ω, G k ω))) →
-    (∀ j, ∫ ω, X j ω ^ 2 = 1) → (∀ j, ∀ᵐ ω, G j ω ≠ 0) → (∀ j, ∫ ω, X j ω * Real.sign (G j ω) = μ) →
+    ∀ (hr_memlp_two : ∀ j, MemLp (X j) 2) (hr_measurable : ∀ j, AEMeasurable (G j)),
+    ∀ (hp_conditionally_gaussian_update_coherence :
+      ∀ j k, j ≠ k → IndepFun (fun ω => (X j ω, G j ω)) (fun ω => (X k ω, G k ω))),
+    ∀ (hp_conditionally_gaussian_update_coherence : ∀ j, ∫ ω, X j ω ^ 2 = 1)
+      (hp_conditionally_gaussian_update_coherence : ∀ j, ∀ᵐ ω, G j ω ≠ 0)
+      (hp_conditionally_gaussian_update_coherence : ∀ j, ∫ ω, X j ω * Real.sign (G j ω) = μ),
     ∫ ω, (∑ j, X j ω * Real.sign (G j ω)) ^ 2 = n + n * (n - 1) * μ ^ 2
 
 /-- Z_j = x_j sign(G_j) is input coordinate j's term of one output row's action y = sum_j Z_j of a sign update on its tested input (n = fan-in), with reference response scale rho >= 0 and D = n + n^2 rho^2. For `assumptions.TESTED_USE_NONCANCELLATION`, assume a common mean mu = E Z_j across the n terms, take s mu = |mu|, rho = |mu| and a = b = 1: D = n + n^2/P_sign with response count P_sign = mu^-2 (infinite at mu = 0). (a) Z_j pairwise independent in L^2 with tau <= E Z_j^2 <= 1 (tau = 1 for atomless conditional laws, 1/2 under small-ball bounds alone: these interpretations are unformalised) and aligned means a rho <= s E Z_j <= b rho (s^2 = 1, a >= 0; inequalities are hypotheses): tau n + a^2 n (n - 1) rho^2 <= E y^2 <= n + b^2 n (n - 1) rho^2; (b) hence, for rho <= 1, A_* D <= E y^2 <= B_* D with A_* = min(tau/2, a^2), B_* = max(1, b^2); (c) without independence n^2 a^2 rho^2 <= E y^2 <= n^2 only. Identical laws are not needed.
@@ -21,7 +24,8 @@ def sign_response_sum_identity : Prop :=
 def sign_sum_second_moment_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     {n : ℕ} (Z : Fin n → Ω → ℝ) (s τ a b ρ : ℝ),
-    (∀ j, MemLp (Z j) 2) → (∀ j k, j ≠ k → IndepFun (Z j) (Z k)) → s ^ 2 = 1 → 0 ≤ a → 0 ≤ ρ →
+    ∀ (hr_memlp_two : ∀ j, MemLp (Z j) 2), (∀ j k, j ≠ k → IndepFun (Z j) (Z k)) →
+    ∀ (hd_response_sign : s ^ 2 = 1), 0 ≤ a → 0 ≤ ρ →
     (∀ j, τ ≤ ∫ ω, Z j ω ^ 2 ∧ ∫ ω, Z j ω ^ 2 ≤ 1) →
     (∀ j, a * ρ ≤ s * ∫ ω, Z j ω ∧ s * ∫ ω, Z j ω ≤ b * ρ) →
     τ * n + a ^ 2 * (n * (n - 1)) * ρ ^ 2 ≤ ∫ ω, (∑ j, Z j ω) ^ 2 ∧
@@ -31,7 +35,7 @@ def sign_sum_second_moment_identity : Prop :=
     min (τ / 2) (a ^ 2) * (n + n ^ 2 * ρ ^ 2) ≤ H ∧ H ≤ max 1 (b ^ 2) * (n + n ^ 2 * ρ ^ 2)) ∧
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     {n : ℕ} (Z : Fin n → Ω → ℝ) (s a ρ : ℝ),
-    (∀ j, MemLp (Z j) 2) → s ^ 2 = 1 → 0 ≤ a → 0 ≤ ρ →
+    ∀ (hr_memlp_two : ∀ j, MemLp (Z j) 2) (hd_response_sign : s ^ 2 = 1), 0 ≤ a → 0 ≤ ρ →
     (∀ j, ∫ ω, Z j ω ^ 2 ≤ 1) → (∀ j, a * ρ ≤ s * ∫ ω, Z j ω) →
     (n : ℝ) ^ 2 * a ^ 2 * ρ ^ 2 ≤ ∫ ω, (∑ j, Z j ω) ^ 2 ∧ ∫ ω, (∑ j, Z j ω) ^ 2 ≤ (n : ℝ) ^ 2
 
@@ -39,15 +43,16 @@ def sign_sum_second_moment_identity : Prop :=
     Used by: assumptions.TESTED_USE_NONCANCELLATION (the fixed-probability reading: a fixed fraction of the prediction with a fixed positive probability, independent coordinates or an aggregate certificate). -/
 def sign_sum_small_ball_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
-    (y : Ω → ℝ) (K0 : ℝ), MemLp y 4 → 0 ≤ K0 →
+    (y : Ω → ℝ) (K0 : ℝ) (hr_memlp_four : MemLp y 4), 0 ≤ K0 →
     ∫ ω, (y ω - ∫ ω', y ω') ^ 4 ≤ K0 * (∫ ω, y ω ^ 2) ^ 2 →
     ∫ ω, y ω ^ 4 ≤ (K0 + 2 * Real.sqrt K0 + 3) * (∫ ω, y ω ^ 2) ^ 2) ∧
   (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
-    (y : Ω → ℝ) (A D K0 l : ℝ), MemLp y 4 → 0 ≤ K0 → 0 < A * D → A * D ≤ ∫ ω, y ω ^ 2 →
-    ∫ ω, (y ω - ∫ ω', y ω') ^ 4 ≤ K0 * (∫ ω, y ω ^ 2) ^ 2 → 0 < l → l < 1 →
+    (y : Ω → ℝ) (A D K0 l : ℝ) (hr_memlp_four : MemLp y 4), 0 ≤ K0 → 0 < A * D → A * D ≤ ∫ ω, y ω ^ 2 →
+    ∫ ω, (y ω - ∫ ω', y ω') ^ 4 ≤ K0 * (∫ ω, y ω ^ 2) ^ 2 → ∀ (hd_small_ball_fraction : 0 < l)
+      (hd_small_ball_fraction : l < 1),
     (1 - l) ^ 2 / (K0 + 2 * Real.sqrt K0 + 3) ≤ volume.real {ω | l * (A * D) ≤ y ω ^ 2}) ∧
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
-    {n : ℕ} (Z : Fin n → Ω → ℝ) (κ τ : ℝ), iIndepFun Z → (∀ j, MemLp (Z j) 4) →
+    {n : ℕ} (Z : Fin n → Ω → ℝ) (κ τ : ℝ), iIndepFun Z → ∀ (hr_memlp_four : ∀ j, MemLp (Z j) 4),
     (∀ j, ∫ ω, Z j ω ^ 2 ≤ 1) → (∀ j, ∫ ω, Z j ω ^ 4 ≤ κ) → (∀ j, 0 ≤ (∫ ω, Z j ω) * ∫ ω, Z j ω ^ 3) →
     0 < τ → τ * n ≤ ∫ ω, (∑ j, Z j ω) ^ 2 →
     ∫ ω, (∑ j, Z j ω - ∫ ω', ∑ j, Z j ω') ^ 4 ≤ (κ + 3) / τ ^ 2 * (∫ ω, (∑ j, Z j ω) ^ 2) ^ 2
@@ -57,8 +62,8 @@ def sign_sum_small_ball_identity : Prop :=
 def sign_sum_coherent_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     {n : ℕ} (Z : Fin n → Ω → ℝ) (s a ρ δ : ℝ),
-    (∀ j, MemLp (Z j) 2) → (∀ j k, j ≠ k → IndepFun (Z j) (Z k)) → s ^ 2 = 1 →
-    0 < a → a ≤ 1 → 0 < δ → δ ≤ 1 → 0 ≤ ρ →
+    ∀ (hr_memlp_two : ∀ j, MemLp (Z j) 2), (∀ j k, j ≠ k → IndepFun (Z j) (Z k)) → ∀ (hd_response_sign : s ^ 2 = 1),
+    0 < a → a ≤ 1 → ∀ (hd_confidence_level : 0 < δ) (hd_confidence_level : δ ≤ 1), 0 ≤ ρ →
     (∀ j, ∫ ω, Z j ω ^ 2 ≤ 1) → (∀ j, a * ρ ≤ s * ∫ ω, Z j ω) →
     4 ≤ a ^ 2 * δ * (n * ρ ^ 2) →
     1 - δ ≤ volume.real {ω | a ^ 2 / 8 * (n + n ^ 2 * ρ ^ 2) ≤ (∑ j, Z j ω) ^ 2}
@@ -67,10 +72,11 @@ def sign_sum_coherent_identity : Prop :=
     Used by: assumptions.TESTED_USE_NONCANCELLATION and assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE (what they no longer claim: every draw, scalar marginals alone, unbounded kurtosis). -/
 def sign_noncancellation_counterexamples_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
-    (Z₁ Z₂ : Ω → ℝ), IndepFun Z₁ Z₂ → Measurable Z₁ → Measurable Z₂ →
+    (Z₁ Z₂ : Ω → ℝ), IndepFun Z₁ Z₂ → ∀ (hr_measurable : Measurable Z₁) (hr_measurable : Measurable Z₂),
     volume.real {ω | Z₁ ω = 1} = 1 / 2 → volume.real {ω | Z₁ ω = -1} = 1 / 2 →
     volume.real {ω | Z₂ ω = 1} = 1 / 2 → volume.real {ω | Z₂ ω = -1} = 1 / 2 →
-    volume.real {ω | Z₁ ω + Z₂ ω = 0} = 1 / 2 ∧ ∀ θ : ℝ, 0 < θ → volume.real {ω | θ ≤ (Z₁ ω + Z₂ ω) ^ 2} ≤ 1 / 2) ∧
+    volume.real {ω | Z₁ ω + Z₂ ω = 0} = 1 / 2 ∧ ∀ (θ : ℝ) (hd_positive_tolerance : 0 < θ),
+      volume.real {ω | θ ≤ (Z₁ ω + Z₂ ω) ^ 2} ≤ 1 / 2) ∧
   (∀ K : ℝ, 3 ≤ K →
     1 / (2 * K) + 1 / (2 * K) + (1 - 1 / K) = 1 ∧
     1 / (2 * K) * Real.sqrt K ^ 2 + 1 / (2 * K) * (-Real.sqrt K) ^ 2 + (1 - 1 / K) * 0 ^ 2 = 1 ∧
@@ -116,7 +122,8 @@ def gaussian_effective_positions_identity : Prop :=
       P * m ^ 2 / M ^ 2 ≤ ∑ p, (g p * σ p) ^ 2 / (g i * σ i) ^ 2 ∧
       ∑ p, (g p * σ p) ^ 2 / (g i * σ i) ^ 2 ≤ P * M ^ 2 / m ^ 2) ∧
   (∀ {P : ℕ} (S : Fin P → Fin P → ℝ) (g : Fin P → ℝ) (i : Fin P) (ρ₀ : ℝ),
-    0 < ρ₀ → 0 < S i i → (∀ p, 0 ≤ S p p) → (∀ p q, S p q ≤ Real.sqrt (S p p * S q q)) →
+    0 < ρ₀ → 0 < S i i → ∀ (hp_jointly_gaussian_positions_the_declared_p_eff_ : ∀ p, 0 ≤ S p p)
+      (hp_jointly_gaussian_positions_the_declared_p_eff_ : ∀ p q, S p q ≤ Real.sqrt (S p p * S q q)),
     (∀ p, ρ₀ * Real.sqrt (S i i * S p p) ≤ S i p) → (∀ p, 0 ≤ g p) → ∑ p, S i p * g p ≠ 0 →
     (∑ p, ∑ q, g p * g q * S p q) * S i i / (∑ p, S i p * g p) ^ 2 ≤ 1 / ρ₀ ^ 2) ∧
   (∀ ε : ℝ, ε ≠ 0 →

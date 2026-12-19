@@ -35,7 +35,7 @@ LP_CERTIFICATE = Claim(
                "coupling detection and envelope fitting of `_couplings` (sampled rays only), and `evaluate`."),
     terms=(),
     lean_identity="""
-∀ c : Solver.Certificate, Solver.check c = true →
+∀ (c : Solver.Certificate) (hf_solver_certificate : Solver.check c = true),
   Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ))
 """,
 )
@@ -56,8 +56,10 @@ ENVELOPE_CERTIFICATE = Claim(
     terms=(),
     lean_identity="""
 ∀ (us : List Solver.Uniqueness) (e : Solver.EnvelopeRule),
-  us.all Solver.uniqueOk = true → Solver.envelopeOk (us.map (·.lp)) e = true →
-  ∀ s ∈ e.samples, ∃ u ∈ us, Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) ∧
+  ∀ (hf_solver_certificate : us.all Solver.uniqueOk = true)
+    (hf_solver_certificate : Solver.envelopeOk (us.map (·.lp)) e = true),
+  ∀ s (hd_envelope_sample : s ∈ e.samples),
+    ∃ u ∈ us, Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) ∧
     s.2.1 ∈ u.lp.order ∧ Solver.envValue e s.2.2 = u.lp.at s.2.1
 """,
 )
@@ -105,7 +107,7 @@ UNIQUENESS_CERTIFICATE = Claim(
                "bound proved over S holds over the exact set, while a witness is only a point of S."),
     terms=(),
     lean_identity="""
-∀ u : Solver.Uniqueness, Solver.uniqueOk u = true → u.Sound
+∀ (u : Solver.Uniqueness) (hf_solver_certificate : Solver.uniqueOk u = true), u.Sound
 """,
 )
 
@@ -132,7 +134,7 @@ FIXED_POINT_CERTIFICATE = Claim(
                "and that the same other pins bind both points."),
     terms=(),
     lean_identity="""
-∀ c : Solver.FixedPoint, Solver.fixedPointCheck c = true → c.Sound
+∀ (c : Solver.FixedPoint) (hf_solver_certificate : Solver.fixedPointCheck c = true), c.Sound
 """,
 )
 
