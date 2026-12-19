@@ -246,3 +246,132 @@ use-sum noncancellation a6e553c6a8fd56054d19
 use-sum noncancellation beyond the sample c6e16f13f1ee117faf4c
 [ref/scores_ein:* ref/scores_ein:W_in ref/scores_ein:W_out ref/scores_ein:effective/mix ref/scores_ein:k ref/scores_ein:q ref/scores_ein:v ref/scores_reduce:* ref/scores_reduce:W_in ref/scores_reduce:W_out ref/scores_reduce:effective/mix ref/scores_reduce:k ref/scores_reduce:q ref/scores_reduce:v]
 value independence 3afce9ea50ed99e376c2
+[ref/glu_tanh:* ref/glu_tanh:W_in ref/glu_tanh:W_out ref/glu_tanh:a ref/glu_tanh:b ref/lerp_rewritten:* ref/lerp_rewritten:W_in ref/lerp_rewritten:W_out ref/lerp_rewritten:probe ref/parallel_act:* ref/parallel_act:W_in ref/parallel_act:W_out ref/parallel_act:a ref/parallel_act:b ref/sine_skip:* ref/sine_skip:W_in ref/sine_skip:W_out]
+Gaussian activation input 3a130c984d6820f4b4c7
+[ref/gated_residual:* ref/gated_residual:W_in ref/gated_residual:W_out ref/gated_residual:a ref/gated_residual:b ref/gated_residual:effective/a ref/gated_residual:effective/b ref/glu_tanh:* ref/glu_tanh:W_in ref/glu_tanh:W_out ref/glu_tanh:a ref/glu_tanh:b ref/glu_tanh:effective/a ref/glu_tanh:effective/b ref/parallel_act:* ref/parallel_act:W_in ref/parallel_act:W_out ref/parallel_act:a ref/parallel_act:b ref/parallel_act:effective/a ref/parallel_act:effective/b ref/sigmoid_attention:* ref/sigmoid_attention:W_in ref/sigmoid_attention:W_out ref/sigmoid_attention:effective/k ref/sigmoid_attention:effective/q ref/sigmoid_attention:effective/v ref/sigmoid_attention:k ref/sigmoid_attention:q ref/sigmoid_attention:v]
+Gaussian init draws 914852eb5e3228c32408
+[ref/sigmoid_attention:* ref/sigmoid_attention:W_in ref/sigmoid_attention:W_out ref/sigmoid_attention:k ref/sigmoid_attention:q ref/sigmoid_attention:v]
+activation alignment e8cc891b02f2003b71a2
+attained alignment e55a3f87852bedc3e4bf
+attained score scale 78921aa6251956889de8
+coefficient-gradient independence b126459eb962e9210292
+summed terms not anticorrelated 90e185233ae4248740ce
+[ref/gated_residual:* ref/gated_residual:W_in ref/gated_residual:W_out ref/gated_residual:a ref/gated_residual:b ref/gated_residual:effective/gate ref/glu_tanh:* ref/glu_tanh:W_in ref/glu_tanh:W_out ref/glu_tanh:a ref/glu_tanh:b ref/glu_tanh:effective/right ref/lerp_rewritten:* ref/lerp_rewritten:W_in ref/lerp_rewritten:W_out ref/lerp_rewritten:effective/target ref/lerp_rewritten:probe ref/parallel_act:* ref/parallel_act:W_in ref/parallel_act:W_out ref/parallel_act:a ref/parallel_act:b ref/parallel_act:effective/right ref/sigmoid_attention:* ref/sigmoid_attention:W_in ref/sigmoid_attention:W_out ref/sigmoid_attention:effective/weights ref/sigmoid_attention:k ref/sigmoid_attention:q ref/sigmoid_attention:v]
+activation change in range 68e01f58b30bbb35b196
+[ref/gated_residual:* ref/gated_residual:W_in ref/gated_residual:W_out ref/gated_residual:a ref/gated_residual:b ref/glu_tanh:* ref/glu_tanh:W_in ref/glu_tanh:W_out ref/glu_tanh:a ref/glu_tanh:b ref/lerp_rewritten:* ref/lerp_rewritten:W_in ref/lerp_rewritten:W_out ref/lerp_rewritten:probe ref/parallel_act:* ref/parallel_act:W_in ref/parallel_act:W_out ref/parallel_act:a ref/parallel_act:b ref/sigmoid_attention:* ref/sigmoid_attention:W_in ref/sigmoid_attention:W_out ref/sigmoid_attention:k ref/sigmoid_attention:q ref/sigmoid_attention:v ref/sine_skip:* ref/sine_skip:W_in ref/sine_skip:W_out]
+activation gradient independence 3acd2b400499a431529c
+[ref/gated_residual:* ref/gated_residual:W_in ref/gated_residual:W_out ref/gated_residual:a ref/gated_residual:b ref/glu_tanh:* ref/glu_tanh:W_in ref/glu_tanh:W_out ref/glu_tanh:a ref/glu_tanh:b ref/lerp_rewritten:* ref/lerp_rewritten:W_in ref/lerp_rewritten:W_out ref/lerp_rewritten:probe ref/parallel_act:* ref/parallel_act:W_in ref/parallel_act:W_out ref/parallel_act:a ref/parallel_act:b ref/sigmoid_attention:* ref/sigmoid_attention:W_in ref/sigmoid_attention:W_out ref/sigmoid_attention:k ref/sigmoid_attention:q ref/sigmoid_attention:v ref/sine_skip:* ref/sine_skip:W_in ref/sine_skip:W_out ref/softmax_temp:* ref/softmax_temp:W_in ref/softmax_temp:W_out ref/softmax_temp_hand:* ref/softmax_temp_hand:W_in ref/softmax_temp_hand:W_out]
+attained accumulated update 2cbc69fdd854367a9573
+attained grown action on a new vector 6cea61f29c2da3a19d0a
+attained step magnitude 2ba855f1a2f8688f7f3e
+change terms not anticorrelated 6e8c4ea3c73d62aeaba0
+conditionally Gaussian update coherence d69334425b9275520411
+dense gradient support 3be3292f7ab552e275d2
+dense gradient support beyond the sample 268ed1fa3161230f0cdd
+product scale coefficient 31d7d802d2c532ffcd9b
+propagation split's draw law 168e4fe50c544aac9c3b
+summed backward noncancellation a71caac4e742d15511e9
+unbuilt change independence 8f2faa26cefa83b303e6
+[ref/sine_skip:* ref/sine_skip:W_in]
+attained change not cancelled 0fe19227dea9f334f748
+[ref/glu_tanh:* ref/glu_tanh:a ref/glu_tanh:b ref/parallel_act:* ref/parallel_act:a ref/parallel_act:b]
+attained change not cancelled 815f5cbecdd5789e4150
+[ref/sigmoid_attention:* ref/sigmoid_attention:k ref/sigmoid_attention:q]
+attained change not cancelled a8a091d9d4cbdc669ed4
+eps below the trained gradient 7ee3084665c51db8a90f
+exchange execution arithmetic b39144efbee080728946
+[ref/gated_residual:* ref/gated_residual:a ref/gated_residual:b]
+attained change not cancelled b9ad95b697b8163f645a
+[ref/sigmoid_attention:*]
+attainment step undetermined 20ad0e4b794ac65cd5a1
+gradient independence 79a6adc6afdb40a5a196
+non-lazy tensor at k 9dd4641df2d51d6b90c1
+non-lazy tensor at q a54c6c45dca61c603fd5
+non-lazy tensor at v 1416065c253514dabd49
+nondegenerate read at score (input 0, input) at weights db48e22978dc0262a75c
+operands read given their shared input 9e73373d3ef00cb15f36
+readout coherence, generic constants 67a844d3b21a4e22e2ef
+values-gradient independence 1aaac7fb113179b2b0f0
+[ref/gated_residual:* ref/gated_residual:W_in ref/gated_residual:W_out ref/gated_residual:a ref/gated_residual:b ref/glu_tanh:* ref/glu_tanh:W_in ref/glu_tanh:W_out ref/glu_tanh:a ref/glu_tanh:b ref/parallel_act:* ref/parallel_act:W_in ref/parallel_act:W_out ref/parallel_act:a ref/parallel_act:b ref/sigmoid_attention:* ref/sigmoid_attention:W_in ref/sigmoid_attention:W_out ref/sigmoid_attention:k ref/sigmoid_attention:q ref/sigmoid_attention:v]
+backward alignment e6186fef85ae0f7bc062
+trained random backward independence 08d7f42082c4bd3089bb
+[ref/gated_residual:* ref/glu_tanh:* ref/lerp_rewritten:* ref/parallel_act:* ref/sigmoid_attention:* ref/sine_skip:* ref/softmax_temp:* ref/softmax_temp_hand:*]
+canonical built part 64438170e4739925296f
+conditional projection moments 18d6b1a03ae2f903027d
+non-lazy tensor at W_out 36acca7ebdf41ad9564a
+[ref/sigmoid_attention:* ref/sigmoid_attention:W_in]
+consumer-sum noncancellation 39692ecefe67cc78539c
+[ref/glu_tanh:* ref/glu_tanh:W_in ref/lerp_rewritten:* ref/lerp_rewritten:W_in ref/parallel_act:* ref/parallel_act:W_in ref/sine_skip:* ref/sine_skip:W_in]
+consumer-sum noncancellation 775e938ecf89a04d879f
+[ref/gated_residual:* ref/gated_residual:W_in ref/gated_residual:a]
+consumer-sum noncancellation bff12ba77731a6803589
+[ref/sigmoid_attention:* ref/sigmoid_attention:W_in ref/sigmoid_attention:W_out ref/sigmoid_attention:effective/products ref/sigmoid_attention:k ref/sigmoid_attention:q ref/sigmoid_attention:v]
+contraction forward moments b3abab5ca9a7a2b30201
+[ref/gated_residual:*]
+correlated operands do not cancel 07a251d4da01fcb33fd9
+nondegenerate read at a (input 0, input) at gate e2c453f975cc1b27bbff
+[ref/glu_tanh:* ref/lerp_rewritten:* ref/parallel_act:* ref/sine_skip:*]
+correlated operands do not cancel 399acd00c56195761f07
+[ref/gated_residual:W_in ref/gated_residual:W_out ref/gated_residual:a ref/gated_residual:b ref/glu_tanh:W_in ref/glu_tanh:W_out ref/glu_tanh:a ref/glu_tanh:b ref/lerp_rewritten:W_in ref/lerp_rewritten:W_out ref/lerp_rewritten:probe ref/parallel_act:W_in ref/parallel_act:W_out ref/parallel_act:a ref/parallel_act:b ref/sigmoid_attention:W_in ref/sigmoid_attention:W_out ref/sigmoid_attention:k ref/sigmoid_attention:q ref/sigmoid_attention:v ref/sine_skip:W_in ref/sine_skip:W_out ref/softmax_temp:W_in ref/softmax_temp:W_out ref/softmax_temp_hand:W_in ref/softmax_temp_hand:W_out]
+decay equilibrium 4e08933b742e6110aee8
+decay step stationarity 39414d334215f4a77d7d
+[ref/gated_residual:* ref/gated_residual:W_in ref/gated_residual:W_out ref/gated_residual:a ref/gated_residual:b ref/gated_residual:effective/W_out ref/gated_residual:effective/a ref/gated_residual:effective/b ref/glu_tanh:* ref/glu_tanh:W_in ref/glu_tanh:W_out ref/glu_tanh:a ref/glu_tanh:b ref/glu_tanh:effective/W_out ref/glu_tanh:effective/a ref/glu_tanh:effective/b ref/lerp_rewritten:* ref/lerp_rewritten:W_in ref/lerp_rewritten:W_out ref/lerp_rewritten:effective/W_out ref/lerp_rewritten:probe ref/parallel_act:* ref/parallel_act:W_in ref/parallel_act:W_out ref/parallel_act:a ref/parallel_act:b ref/parallel_act:effective/W_out ref/parallel_act:effective/a ref/parallel_act:effective/b ref/sigmoid_attention:* ref/sigmoid_attention:W_in ref/sigmoid_attention:W_out ref/sigmoid_attention:effective/W_out ref/sigmoid_attention:effective/k ref/sigmoid_attention:effective/q ref/sigmoid_attention:effective/v ref/sigmoid_attention:k ref/sigmoid_attention:q ref/sigmoid_attention:v ref/sine_skip:* ref/sine_skip:W_in ref/sine_skip:W_out ref/sine_skip:effective/W_out ref/softmax_temp:* ref/softmax_temp:W_in ref/softmax_temp:W_out ref/softmax_temp:effective/W_out ref/softmax_temp_hand:* ref/softmax_temp_hand:W_in ref/softmax_temp_hand:W_out ref/softmax_temp_hand:effective/W_out]
+declared P_eff cdbecfe84161a4a8dd46
+tested-use noncancellation ab430158e6b316b065b5
+[ref/lerp_rewritten:* ref/lerp_rewritten:probe]
+eps-damped onset a7cd079df7b778f193be
+one-sided gradient coefficients aa5f797c8a894e9fbcb1
+[ref/softmax_temp:* ref/softmax_temp_hand:*]
+independent data coordinates 7ffcefb377b5c2acf436
+nondegenerate read at temp (input 0, input) at probe 54e5a00110f1ce839714
+readout coherence, generic constants 3b727dfa37c7a83447f2
+[ref/gated_residual:* ref/gated_residual:W_in ref/gated_residual:W_out ref/gated_residual:a ref/gated_residual:b ref/gated_residual:effective/change ref/gated_residual:op/change ref/glu_tanh:* ref/glu_tanh:W_in ref/glu_tanh:W_out ref/glu_tanh:a ref/glu_tanh:b ref/glu_tanh:effective/probe ref/glu_tanh:op/probe]
+independent product factors 1e00b292d62458af65ce
+[ref/softmax_temp:* ref/softmax_temp:W_in ref/softmax_temp:W_out ref/softmax_temp:effective/probe ref/softmax_temp_hand:* ref/softmax_temp_hand:W_in ref/softmax_temp_hand:W_out ref/softmax_temp_hand:effective/probe]
+key-count score rate b57633ee6ebb23119006
+spread feature softmax 9781c77c90bb29ac71e2
+[ref/gated_residual:* ref/glu_tanh:* ref/parallel_act:*]
+non-lazy tensor at a 82602b6f432ac02c50cb
+non-lazy tensor at b e8a990ffb3854c550d85
+[ref/sine_skip:*]
+non-lazy tensor at change 1e2dea50ff9e7f7a4f9c
+nondegenerate read at W_in (input 0, input) at change ac14b662782a77485a80
+readout coherence, generic constants 84a4a4d3ef2657af4049
+[ref/parallel_act:*]
+non-lazy tensor at left fe33ab41cabe21add44c
+nondegenerate read at a (input 0, input) at left dbcc24b24a4a1e516e86
+readout coherence, generic constants 93854966440b80324ef4
+[ref/lerp_rewritten:* ref/sigmoid_attention:* ref/softmax_temp:* ref/softmax_temp_hand:*]
+non-lazy tensor at probe d56c52a9ac7038bbe5cd
+[ref/lerp_rewritten:*]
+nondegenerate read at W_in (input 0, input) at target a9f1a3c4c39a03dcd04c
+readout coherence, generic constants 6ee215997fdf1ab79a0c
+[ref/glu_tanh:* ref/parallel_act:*]
+nondegenerate read at b (input 0, input) at right 4b1fb5c9c0181688cb95
+[ref/sine_skip:* ref/sine_skip:W_in ref/sine_skip:W_out ref/sine_skip:effective/probe ref/sine_skip:op/probe]
+orthogonal addends 598a8a776531ce920e43
+[ref/gated_residual:* ref/gated_residual:W_in ref/gated_residual:W_out ref/gated_residual:a ref/gated_residual:b ref/gated_residual:effective/change ref/glu_tanh:* ref/glu_tanh:W_in ref/glu_tanh:W_out ref/glu_tanh:a ref/glu_tanh:b ref/glu_tanh:effective/probe ref/lerp_rewritten:* ref/lerp_rewritten:W_in ref/lerp_rewritten:W_out ref/lerp_rewritten:effective/probe ref/lerp_rewritten:probe ref/sigmoid_attention:* ref/sigmoid_attention:W_in ref/sigmoid_attention:W_out ref/sigmoid_attention:effective/probe ref/sigmoid_attention:effective/products ref/sigmoid_attention:k ref/sigmoid_attention:q ref/sigmoid_attention:v]
+product change moments 17535263d7fd3c04a20d
+[ref/gated_residual:obligations ref/glu_tanh:obligations ref/parallel_act:obligations]
+random backward independence 2e3d9f9369d5dccf2a01
+trained random backward independence 6a8abcdbe90a736bf3f8
+[ref/sigmoid_attention:obligations]
+random backward independence eaa418952034d3957f78
+trained random backward independence ad00dd9e0437f72c48ed
+[ref/gated_residual:* ref/gated_residual:W_in ref/glu_tanh:* ref/glu_tanh:W_in ref/parallel_act:* ref/parallel_act:W_in ref/sigmoid_attention:* ref/sigmoid_attention:W_in]
+random backward independence f2c6a96189dedc5d92a1
+[ref/sigmoid_attention:* ref/sigmoid_attention:k ref/sigmoid_attention:q ref/sigmoid_attention:v]
+rank-stable limit 49791cad30bfe6e9b479
+[ref/gated_residual:* ref/glu_tanh:*]
+readout coherence, generic constants 72ba671dc58614dbcb44
+[ref/sigmoid_attention:* ref/sigmoid_attention:W_in ref/sigmoid_attention:W_out ref/sigmoid_attention:effective/probe ref/sigmoid_attention:k ref/sigmoid_attention:q ref/sigmoid_attention:v]
+spread attention 38fef7f2289c971d2f8a
+spread attention beyond the sample e09e81ec3141c3d9df25
+value independence 3afce9ea50ed99e376c2
+[ref/softmax_temp:* ref/softmax_temp:W_in ref/softmax_temp:W_out ref/softmax_temp_hand:* ref/softmax_temp_hand:W_in ref/softmax_temp_hand:W_out]
+spread feature softmax derivative 7b0f47d5c94ff15e32e9
+[ref/parallel_act:* ref/parallel_act:W_in ref/parallel_act:W_out ref/parallel_act:a ref/parallel_act:b]
+symmetric activation input 1f9c5f38b43b7e3d0480
+[ref/sigmoid_attention:* ref/sigmoid_attention:W_out]
+use-sum noncancellation a6e553c6a8fd56054d19
+use-sum noncancellation beyond the sample c6e16f13f1ee117faf4c

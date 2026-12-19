@@ -19,6 +19,9 @@ from tensor_engine.defn import term as t
 from tensor_engine.defn.run import interpret
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import PastCrossover, Status
+from tensor_engine.primitives import of
+from tensor_engine.primitives.base import default_start
+from tensor_engine.roles import stream_sides
 from tensor_engine.solve import RayLimit
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import Context
@@ -113,6 +116,7 @@ def transferred(mono, ratios, base=1.):
 
 
 def check_groups(model, groups):
+    sides = stream_sides(model.graph)
     assert len(groups) == len(model.params) and {g["name"] for g in groups} == set(model.params)
     for group in groups:
         key = group["name"]
@@ -120,7 +124,7 @@ def check_groups(model, groups):
         name = key.rsplit("__", 1)[0]
         rule, parameter = model.rules[name], model.graph.params[name]
         assert stored_layout(group) == dict(group_ndim=len(parameter.group_dims), out_ndim=len(parameter.out_dims),
-                                            side="in", transposed=False, member_shape=None)
+                                            side=sides.get(name, "in"), transposed=False, member_shape=None)
         for field, base in (("lr", .125), ("eps", 2**-10), ("weight_decay", .25)):
             assert group[field] == transferred(getattr(rule, field), model.shape.ratios, base)
         assert group["betas"] == (.5, .75)
@@ -150,20 +154,30 @@ def check_matrices(model, seed):
     rng = torch.Generator().manual_seed(seed)
     for op in model.graph.ops:
         p = op.param
-        if p is None or not p.is_matrix:
+        if p is None or p.zero_init or default_start(op) != t.Start.DRAW:
             continue
         stored = model.params[model.key(p.name, 0)]
+        transposed = of(op).param_transposed(op) if p.is_matrix else False
+        read, written = (p.out_dims, p.in_dims) if transposed else (p.in_dims, p.out_dims)
         scale = transferred(model.rules[p.name].init_std, model.shape.ratios)
-        std = scale / math.sqrt(math.prod(d.base_size for d in p.in_dims))
+        std = scale / math.sqrt(math.prod(d.base_size for d in read))
         shape = tuple(int(transferred(d.size, model.shape.ratios, d.base_size)) for d in p.shape)
         assert tuple(stored.shape) == shape
         expected = torch.randn(shape, generator=rng) * std
         assert torch.equal(stored, expected), p.name
+        if not p.is_matrix:
+            continue
+        if transposed:
+            expected_shape = shape[len(read):] + shape[:len(read)]
+            matrix = stored.reshape(math.prod(shape[:len(read)]), -1).mT
+        else:
+            expected_shape = shape
+            matrix = stored.reshape(math.prod(shape[:len(written)]), -1)
         # The surrounding projections must actually use the checked draws and unit multipliers.
         generator = torch.Generator().manual_seed(seed + 1)
-        x = torch.randn((2, 3, *shape[len(p.out_dims):]), generator=generator, requires_grad=True)
-        reference = torch.nn.functional.linear(x.flatten(2), stored.reshape(math.prod(shape[:len(p.out_dims)]), -1))
-        reference = reference.reshape(2, 3, *shape[:len(p.out_dims)])
+        x = torch.randn((2, 3, *expected_shape[len(written):]), generator=generator, requires_grad=True)
+        reference = torch.nn.functional.linear(x.flatten(2), matrix)
+        reference = reference.reshape(2, 3, *expected_shape[:len(written)])
         actual = model.execute(op, [x], 0)
         torch.testing.assert_close(actual, reference)
         seed_grad = torch.randn(reference.shape, generator=generator)
@@ -275,7 +289,7 @@ def example(probe, inputs, ratio=1):
             scale = transferred(rules[op.param.name].init_std, ratios)
             assert torch.equal(stored, torch.full_like(stored, scale))
         else:
-            assert source.start is t.Start.DRAW and op.param.is_matrix
+            assert source.start is t.Start.DRAW and default_start(op) is t.Start.DRAW
         # A zero-valued operand still has a pullback. Check it before sampling a trained value.
         initial = (stored.mT if transpose else stored).detach().clone().requires_grad_()
         compare(execute(), [*xs, stored], transpose, interpret(definition, None, xs, initial, ctx), [*xs, initial])
@@ -343,7 +357,7 @@ def volume(dims):
     return sum((d.size for d in dims), Mono())
 
 
-def check_balance(rows, graph, output, probe):
+def check_balance(rows, graph, output, probe, graph_inputs=()):
     """Independent dimensional checks on the reference, not a second solver.
 
     In these fixed-length models each output adjoint shares unit action over its
@@ -366,7 +380,7 @@ def check_balance(rows, graph, output, probe):
             axes = [output.dims[i] for i in probe.mass_axes if -len(output.dims) <= i < 0]
             signal = -volume(axes) if any(x is output for x in op.inputs) else Mono()
             # For an unscaled inner product both operands share the coherent sum cost.
-            paired = probe.layout == "scores" and any(op.output is x for x in output.producer.inputs)
+            paired = probe.layout in ("scores", "attention") and any(op.output is x for x in graph_inputs[:2])
             share = size / 2 if paired else Mono()
             assert row.mu + fan + signal + share == Mono()
             assert row.sigma == (row.mu if size == Mono() else row.mu + fan / 2)
@@ -425,7 +439,11 @@ def run(name, probe, respelling):
     definition, args, compare, check = example(probe, inputs)
     _, wide_args, wide_compare, wide_check = example(probe, inputs, ratio=2)
     check_term(name, definition, respelling)
-    def validate(derived, start, output, transpose=False):
+    def validate(derived, start, output):
+        # A transposed use changes logical coordinates, not GraphModel's stored Adam layout.
+        use = derived.graph.tensors[output.name].producer
+        flipped = use.param is not None and use.param.is_matrix and of(use).param_transposed(use)
+        transpose = probe.transpose != flipped
         rules = parameterize(derived, ADAM)
         check(derived, rules, start, output, transpose)
         wide_check(derived, rules, start, output, transpose)
@@ -436,8 +454,8 @@ def run(name, probe, respelling):
         ref, ports, reference = surround(probe.layout)
         start = len(ref.ops)
         shipped = builder(ref, *ports)
-        expected = validate(derive_for(reference(shipped), ADAM), start, shipped, probe.transpose)
-        check_balance(expected.rows, ref, shipped, probe)
+        expected = validate(derive_for(reference(shipped), ADAM), start, shipped)
+        check_balance(expected.rows, ref, shipped, probe, ports)
         check_premises(f"ref/{name}", expected)
     if not respelling:
         compare(probe.reference(*args))
@@ -769,6 +787,43 @@ def test_generality_plants():
 
     with patch.object(GraphModel, "factor", scaled), pytest.raises(AssertionError):
         check(derived, rules, start, output)
+
+
+def test_reference_layouts():
+    for name in ("sine_skip", "lerp_rewritten"):
+        probe = NOVEL[name]
+        g, inputs, finish = surround(probe.layout)
+        y = probe.shipped(g, *inputs)
+        result = derive_for(finish(y), ADAM)
+        rules = parameterize(result, ADAM)
+        with torch.random.fork_rng(devices=[]):
+            torch.default_generator.manual_seed(321)
+            model = GraphModel(result.graph, result, rules, Shape({k: d.base_size for k, d in g.dims.items()},
+                                                                  {"width": 2}, {}))
+        check_matrices(model, 321)
+        groups = param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75))
+        check_groups(model, groups)
+        for group in groups:
+            wrong = dict(group, side="in" if group["side"] == "out" else "out")
+            wrong["contract"] = (*group["contract"][:-1], layout_item(wrong))
+            with pytest.raises(AssertionError):
+                check_groups(model, [wrong if item is group else item for item in groups])
+        if name == "lerp_rewritten":
+            with torch.no_grad():
+                model.params[model.key("probe", 0)].zero_()
+            with pytest.raises(AssertionError):
+                check_matrices(model, 321)
+
+    probe = RESPELLINGS["linear_transpose"]
+    g, inputs, finish = surround(probe.layout)
+    start = len(g.ops)
+    y = probe.reference(g, *inputs)
+    result = derive_for(finish(y), ADAM)
+    rules = parameterize(result, ADAM)
+    check = example(probe, inputs)[-1]
+    check(result, rules, start, y, transpose=True)
+    with pytest.raises(AssertionError):
+        check(result, rules, start, y, transpose=False)
 
 
 def test_invalid_answers():

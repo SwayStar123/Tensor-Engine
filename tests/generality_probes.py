@@ -157,6 +157,15 @@ def attention(q, k, v):
     return t.ein(q.labels, gate, v)
 
 
+def score_gate(g, q, k, v):
+    scores = g.scale(g.contract(q, k, q.dims, "products"), Mono(), "score", base_factor=.25)
+    return g.attend(g.act(scores, "sigmoid", "weights"), v, "probe")
+
+
+def half_softmax(g, x):
+    return softmax(g, g.scale(x, Mono(), "temp", base_factor=.5))
+
+
 def temperature(x):
     return (x / 2).softmax(-1)
 
@@ -168,34 +177,40 @@ NOVEL = {
                           lambda x, b: (x + b).softmax(-1), mass_axes=(-1,), zero_init=True,
                           shipped=lambda g, x: softmax(g, g.bias(x, "probe_0", zero_init=True))),
     "rms_two_axes": Probe(norm, lambda x: torch.nn.functional.rms_norm(x, x.shape[-2:], eps=1e-6), "split", shipped=rms),
-    "softmax_temp": Probe(lambda x: t.softmax(co("div", x, c(2)), x.labels[-1]), temperature, mass_axes=(-1,)),
-    "softmax_temp_hand": Probe(temp_hand, temperature, mass_axes=(-1,)),
+    "softmax_temp": Probe(lambda x: t.softmax(co("div", x, c(2)), x.labels[-1]), temperature, mass_axes=(-1,), shipped=half_softmax),
+    "softmax_temp_hand": Probe(temp_hand, temperature, mass_axes=(-1,), shipped=half_softmax),
     "powermean4": Probe(powermean4, lambda x: x / (x.pow(4).mean(-1, True) + 1e-6).pow(.25)),
-    "glu_tanh": Probe(lambda a, b: co("mul", a, co("tanh", b)), lambda a, b: a * b.tanh(), "branches"),
+    "glu_tanh": Probe(lambda a, b: co("mul", a, co("tanh", b)), lambda a, b: a * b.tanh(), "branches",
+                      shipped=lambda g, a, b: g.mul(a, g.act(b, "tanh", "right"), "probe")),
     "swish_hand": Probe(lambda x: co("mul", x, co("sigmoid", x)), torch.nn.functional.silu, shipped=act("silu")),
     "scaled_residual": Probe(lambda x: co("add", x, co("mul", t.Param(x.labels[-1:]), co("tanh", x))),
                              lambda x, a: x + a * x.tanh()),
-    "lerp_rewritten": Probe(lerp, lambda x, a: torch.lerp(x, x.tanh(), a)),
+    "lerp_rewritten": Probe(lerp, lambda x, a: torch.lerp(x, x.tanh(), a),
+                            shipped=lambda g, x: g.lerp(x, g.act(x, "tanh", "target"), "probe", "probe", x.dims)),
     "transposed_weight": Probe(matrix, torch.nn.functional.linear, shipped=linear),
     "cumsum_mixer": Probe(cumsum, lambda x: x.cumsum(1)),
-    "sigmoid_attention": Probe(attention, lambda q, k, v: ((q @ k.mT) / 4).sigmoid() @ v, "attention"),
+    "sigmoid_attention": Probe(attention, lambda q, k, v: ((q @ k.mT) / 4).sigmoid() @ v, "attention",
+                               shipped=score_gate),
     "learned_temperature": Probe(lambda x: t.softmax(co("mul", x, t.Param((), start=t.Start.ONES)), x.labels[-1]),
                                  lambda x, a: (x * a).softmax(-1), mass_axes=(-1,),
                                  shipped=lambda g, x: softmax(g, g.gain(x, "probe_0", ()))),
     "softmax_two_axes": Probe(lambda x: probabilities(x, axes=x.labels[1:]),
                               lambda x: x.flatten(1).softmax(-1).view_as(x), mass_axes=(-2, -1)),
     "gated_residual": Probe(lambda a, b: co("add", a, co("mul", co("sigmoid", a), b)),
-                            lambda a, b: a + a.sigmoid() * b, "branches"),
+                            lambda a, b: a + a.sigmoid() * b, "branches",
+                            shipped=lambda g, a, b: g.add(a, g.mul(g.act(a, "sigmoid", "gate"), b, "change"), "probe")),
     "rms_pool": Probe(lambda x: co("sqrt", red("mean", (t.P,), co("sq", x))),
                       lambda x: x.square().mean(1).sqrt()),
     "softsign": Probe(lambda x: co("div", x, co("add", co("abs", x), c(1))), torch.nn.functional.softsign),
-    "sine_skip": Probe(lambda x: co("add", x, co("sin", x)), lambda x: x + x.sin()),
+    "sine_skip": Probe(lambda x: co("add", x, co("sin", x)), lambda x: x + x.sin(),
+                       shipped=lambda g, x: g.add(x, g.act(x, "sin", "change"), "probe")),
     "smooth_clip": Probe(lambda x: co("tanh", co("silu", x)), lambda x: torch.nn.functional.silu(x).tanh(),
                          shipped=lambda g, x: g.act(g.act(x, "silu", "probe_0"), "tanh", "probe")),
     "phase_gate": Probe(lambda x: co("sigmoid", co("sin", x)), lambda x: x.sin().sigmoid(),
                         shipped=lambda g, x: g.act(g.act(x, "sin", "probe_0"), "sigmoid", "probe")),
     "parallel_act": Probe(lambda a, b: co("add", co("gelu", a), co("tanh", b)),
-                          lambda a, b: torch.nn.functional.gelu(a) + b.tanh(), "branches"),
+                          lambda a, b: torch.nn.functional.gelu(a) + b.tanh(), "branches",
+                          shipped=lambda g, a, b: g.add(g.act(a, "gelu", "left"), g.act(b, "tanh", "right"), "probe")),
     "softmax_capped": Probe(lambda x: t.softmax(co("tanh", x), x.labels[-1]),
                             lambda x: x.tanh().softmax(-1), mass_axes=(-1,),
                             shipped=lambda g, x: softmax(g, g.act(x, "tanh", "probe_0"))),
