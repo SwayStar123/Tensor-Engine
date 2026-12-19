@@ -19,9 +19,10 @@ end as named terms (presets are data); the checker reads a rule from the op's te
 | `Const`, `Buf` | fixed scale, no change, no pull | GAIN_FORWARD (K) | known scale, else MULTIPLIER_SCALE_BOUNDS |
 | `Fac` | k / — / — | — | inserted by `define`, never written by a user |
 | `Co` univariate region | §2 (a derived `Activation`) | registry leaves' claims; **POWER_ENVELOPE**, **JET** | law small-ball |
-| `Co add` | max / max / g each | ADD_* | orthogonal addends (core) else non-cancellation stated |
+| `Co add`, `sub` | max / max / g each (sub: the subtrahend's sign flips no exponent) | ADD_* | orthogonal addends (core) else non-cancellation stated |
 | `Co mul` | a+b / MUL_DELTA / g+other | MUL_* (independent, core); **DEP_PRODUCT** | §3 |
-| `Co pow c` | homogeneous degree c | **POWER_ENVELOPE** at c | c<1: inverse moment |
+| `Co div` | α − β / quotient rule / g − β, g + α − 2β | **QUOTIENT** | §3 |
+| `Co pow c` (sq, sqrt, rsqrt, reciprocal) | homogeneous degree c | **POWER_ENVELOPE** at c | c<1: inverse moment |
 | `Red sum/mean` | coherent / incoherent count | existing reduction claims | independence along the axis (core) |
 | `Red max` | ≤ input; pull to the winner | **MAX_REDUCE** (upper; attained on a law) | tie split stated |
 | `Ein` (any arity ≥2) | product law per operand pair, CLT/LLN by summed count | MUL_*, matrix claims | independence (core) else DEP_PRODUCT |
@@ -29,7 +30,8 @@ end as named terms (presets are data); the checker reads a rule from the op's te
 | `Stop`, `Draw`, `Sel` | port with no pull / fresh law / detached indicator | existing | Sel: margin law stays a refusal outside a selected sum |
 | `Fold`, `Rec` | §4 (iii) | existing stream claims; **NONEXPANSIVE_TRANSITION** | — |
 
-Sub, div, neg, reciprocal, sqrt, rsqrt, sq are not rules: canonicalisation (§5) rewrites them to add, mul and `pow`.
+Canonicalisation (§5) leaves one spelling per value, so `neg`, `mul(x, x)`, `div` by a constant or a root and
+`pow` at 2, ½, −½, −1 need no rules of their own.
 `log` is a registry leaf on a floored positive Θ(1) input; on a growing input its scale is logarithmic, not a monomial,
 and it is refused by name of that law.
 
@@ -62,8 +64,8 @@ compositions and checked for leaves.
   mean-square-over-n version (`Ops.meanSquare`). Premises: bounded normalised fourth moments (stated, or decided from
   the law) and the joint small-ball (stated; decided by quadrature when both factors are functions of one limit law).
 - **QUOTIENT** (P495). Y ≠ 0 a.s. (upper) E(X/Y)² ≤ ‖X̃‖_{2p}²‖Ỹ⁻¹‖_{2q}²·EX²/EY², 1/p+1/q = 1; (lower) ‖X̃‖₄ ≤ K,
-  ‖Ỹ‖₂ = 1 ⇒ E(X/Y)² ≥ c(K)·EX²/EY² (truncation). `div` canonicalises to mul by `pow(·,-1)`; the reciprocal carries the
-  inverse-moment premise, which a positive floor (y ≥ √ε) discharges deterministically on the floor branch.
+  ‖Ỹ‖₂ = 1 ⇒ E(X/Y)² ≥ c(K)·EX²/EY² (truncation). The denominator carries the inverse-moment
+  premise; a positive floor (y ≥ √ε) discharges it deterministically on the floor branch.
 
 ## 4. Invariant readers (replace the spelling recognisers)
 
@@ -100,12 +102,13 @@ ratio-to-own-sum regions in a `Fold`.
 ## 5. Canonical form and metadata-free define / agrees
 
 `defn/canonical.py`: a hash-consed normal form, used for analysis and comparison only (`run` executes the user's
-term; the term-vs-torch differential stays). Exact real identities, each a one-line lemma on the denotation, terminating:
-sub → add neg; neg → mul −1; div by Const → mul 1/c; div y → mul pow(y, −1); sq, mul(x, x) → pow 2; sqrt → pow ½ on a
-nonnegative operand (`sqrt0`'s zero slope stays its own leaf); rsqrt → pow −½; reciprocal → pow −1; pow∘pow → pow of the
-product where the domain allows; Const folding; commutative operands (add, mul, max, min, Ein) sorted by structural
-hash; Red(sum, mul) → Ein (rules.py:399 today); labels alpha-normalised. Never a rewrite onto a named function
-(max(x, 0) is not rewritten to relu: §2 derives it).
+term; the term-vs-torch differential stays). The vocabulary is the engine's existing instruction names, one spelling per
+value; exact real identities, each a one-line lemma on the denotation, terminating: neg x, mul(x, −1) → one form;
+add(a, neg b) → sub(a, b); mul(x, x), pow(x, 2) → sq; pow ½ on a nonnegative operand → sqrt (`sqrt0`'s zero slope stays
+its own leaf); pow −½, reciprocal∘sqrt, div(1, sqrt) → rsqrt; div(x, sqrt y) → mul(x, rsqrt y); div by a Const → mul by
+its inverse; nested Const factors folded; commutative operands (add, mul, max, min, Ein) ordered by (leaf class, DAG
+size, structural hash), so a constant or parameter factor is always last; Red(sum, mul) → Ein (rules.py:399 today);
+labels alpha-normalised. Never a rewrite onto a named function (max(x, 0) is not rewritten to relu: §2 derives it).
 
 - `define` infers `Red.statistic` and axes from labels and the input's recorded layout, and inserts `Fac` at every
   parameter use the gauge multiplies; user terms carry neither.
