@@ -30,7 +30,7 @@ SUM_OF_MEAN_PLUS_NOISE = Claim(
     term_constants=(F(1), F(1)),          # K^2 m^2 + K s^2, exactly
     lean_identity=PROBABILITY + """
   (K : ℕ) (m s : ℝ) (ξ : Fin K → Ω → ℝ),
-  (∀ j, MemLp (ξ j) 2) →
+  ∀ (hr_memlp_two : ∀ j, MemLp (ξ j) 2 volume),
   (∀ i j, i ≠ j → ∫ ω, ξ i ω * ξ j ω = 0) →
   (∀ j, ∫ ω, ξ j ω = 0) →
   (∀ j, ∫ ω, (ξ j ω) ^ 2 = s ^ 2) →
@@ -118,8 +118,8 @@ CENTRED_MEAN_SQUARE = Claim(
     evaluator=_centred_mean_square,
     lean_identity=PROBABILITY + """
   (n : ℕ) (X : Fin n → Ω → ℝ),
-  (∀ j, MemLp (X j) 2) →
-  ∑ i, ∑ j, (if i = j then 0 else ∫ ω, X i ω * X j ω) = 0 →
+  ∀ (hr_memlp_two : ∀ j, MemLp (X j) 2 volume),
+  ∀ (hp_layernorm_uncorrelated_coordinates : ∑ i, ∑ j, (if i = j then 0 else ∫ ω, X i ω * X j ω) = 0),
   ∫ ω, (∑ i, (X i ω - (∑ j, X j ω) / n) ^ 2) / n
     = (1 - (1 : ℝ) / n) * ((∑ i, ∫ ω, (X i ω) ^ 2) / n)
 """,

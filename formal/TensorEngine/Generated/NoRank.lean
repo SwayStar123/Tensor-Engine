@@ -24,7 +24,7 @@ def netsor_moment_master_moments_identity : Prop :=
         (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K)))
       ↔ Programs.NoRank.MomBdd (fun n Ws => Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws)) ∧
     (Programs.NoRank.MomBdd (fun n Ws => Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) →
-      ∀ b ≤ K, Programs.CvP (fun n => Programs.matsLaw M n)
+      ∀ b (hd_moment_index : b ≤ K), Programs.CvP (fun n => Programs.matsLaw M n)
         (fun n Ws => Programs.GenX.momF ψ (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) b)
         (Programs.GenX.momStar mat tr σ φ ψ K b)) ∧
     (Programs.NoRank.MomBdd (fun n Ws => Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) →
@@ -46,19 +46,20 @@ def netsor_moment_master_joint_pl_identity : Prop :=
     (∀ p : ℕ, Programs.StableDeg.ConvDeg p
         (fun n Ws => Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws)
         (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K))) ∧
-    (∀ b ≤ K, Programs.CvP (fun n => Programs.matsLaw M n)
+    (∀ b (hd_moment_index : b ≤ K), Programs.CvP (fun n => Programs.matsLaw M n)
         (fun n Ws => Programs.GenX.momF ψ (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) b)
         (Programs.GenX.momStar mat tr σ φ ψ K b)) ∧
-    (∀ i j : ℕ, i < K → j < K → ∫ ξ, Programs.GenX.zHat mat tr σ φ ψ K i ξ * Programs.GenX.zHat mat tr σ φ ψ K j ξ ∂(Programs.stdPi K)
+    (∀ i j : ℕ, ∀ (hd_program_index : i < K) (hd_program_index : j < K),
+      ∫ ξ, Programs.GenX.zHat mat tr σ φ ψ K i ξ * Programs.GenX.zHat mat tr σ φ ψ K j ξ ∂(Programs.stdPi K)
         = if Programs.cls mat tr i = Programs.cls mat tr j then
             (1 : ℝ) * Programs.GenX.gramG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) i j
           else 0) ∧
-    ∀ k (hk : k < K) (a : ℕ → ℝ),
-      (∀ t < k, Programs.cls mat tr t = Programs.oppClass mat tr k →
+    ∀ k (hd_program_index : k < K) (a : ℕ → ℝ),
+      ∀ (hd_gram_system : ∀ t < k, Programs.cls mat tr t = Programs.oppClass mat tr k →
         ∑ t' : Fin k, (if Programs.cls mat tr t' = Programs.oppClass mat tr k then
             a t' * (∫ ξ, Programs.GenX.zHat mat tr σ φ ψ K t ξ * Programs.GenX.zHat mat tr σ φ ψ K t' ξ ∂(Programs.stdPi K)) else 0)
-          = ∫ ξ, Programs.GenX.zHat mat tr σ φ ψ K t ξ * Programs.GenX.xStar mat tr σ ψ (φ := φ) K k ξ ∂(Programs.stdPi K)) →
-      ∀ ξ, Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩
+          = ∫ ξ, Programs.GenX.zHat mat tr σ φ ψ K t ξ * Programs.GenX.xStar mat tr σ ψ (φ := φ) K k ξ ∂(Programs.stdPi K)),
+      ∀ ξ, Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hd_program_index⟩
         = Programs.GenX.zHat mat tr σ φ ψ K k ξ + (1 : ℝ) * ∑ t : Fin k,
             if Programs.cls mat tr t = Programs.oppClass mat tr k then a t * Programs.GenX.xStar mat tr σ ψ (φ := φ) K t ξ else 0
 
@@ -74,7 +75,7 @@ def netsor_moment_master_rank_opp_identity : Prop :=
       (∀ p : ℕ, Programs.StableDeg.ConvDeg p
         (fun n Ws => Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws)
         (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K))) ∧
-      ∀ b ≤ K, Programs.CvP (fun n => Programs.matsLaw M n)
+      ∀ b (hd_moment_index : b ≤ K), Programs.CvP (fun n => Programs.matsLaw M n)
         (fun n Ws => Programs.GenX.momF ψ (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) b)
         (Programs.GenX.momStar mat tr σ φ ψ K b))
 
@@ -82,12 +83,12 @@ def netsor_moment_master_rank_opp_identity : Prop :=
     Used by: a sufficient termwise criterion for programs with transposes, implied by `RankStableOpp` for jointly pseudo-Lipschitz φ and ψ; `all_degree_reduction` uses only the total correction. -/
 def netsor_moment_master_zdot_identity : Prop :=
   ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (K : ℕ),
-    (∀ X : Programs.GenX.InMap, Programs.GenX.Meas X →
+    (∀ X : Programs.GenX.InMap, ∀ (hr_measurable : Programs.GenX.Meas X),
       (∀ k < K, Programs.Stab.BddInProb (fun n Ws =>
         Programs.Stab.ms (Programs.GenX.xin X (Programs.GenX.gvarsT mat tr X n k Ws) k))) →
       Programs.NoRank.ZdotMom mat tr X K →
       Programs.NoRank.MomBdd (fun n Ws => Programs.GenX.gvarsT mat tr X n K Ws)) ∧
-    (∀ X : Programs.GenX.InMap, Programs.GenX.Meas X →
+    (∀ X : Programs.GenX.InMap, ∀ (hr_measurable : Programs.GenX.Meas X),
       (∀ k < K, Programs.Stab.BddInProb (fun n Ws =>
         Programs.Stab.ms (Programs.GenX.xin X (Programs.GenX.gvarsT mat tr X n k Ws) k))) →
       (∀ k < K, ∀ t < k, Programs.cls mat tr t = Programs.oppClass mat tr k → ∀ r : ℕ,
@@ -102,7 +103,7 @@ def netsor_moment_master_zdot_identity : Prop :=
       (∀ p : ℕ, Programs.StableDeg.ConvDeg p
         (fun n Ws => Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws)
         (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K))) ∧
-      ∀ b ≤ K, Programs.CvP (fun n => Programs.matsLaw M n)
+      ∀ b (hd_moment_index : b ≤ K), Programs.CvP (fun n => Programs.matsLaw M n)
         (fun n Ws => Programs.GenX.momF ψ (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) b)
         (Programs.GenX.momStar mat tr σ φ ψ K b)) ∧
     (∀ (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
@@ -123,7 +124,7 @@ def netsor_moment_rank_unstable_witness_identity : Prop :=
           Programs.GenX.NoRankWitness.wSig Programs.GenX.NoRankWitness.wPhi 4
           (Programs.GenX.thetaStarG Programs.GenX.NoRankWitness.wMat (Programs.GenX.NoRankWitness.wTr false)
             Programs.GenX.NoRankWitness.wSig Programs.GenX.NoRankWitness.wPhi Programs.GenX.NoRankWitness.wPsi 4 4))) ∧
-      ∀ b ≤ 4, Programs.CvP (fun n => Programs.matsLaw 1 n)
+      ∀ b (hd_moment_index : b ≤ 4), Programs.CvP (fun n => Programs.matsLaw 1 n)
         (fun n Ws => Programs.GenX.momF Programs.GenX.NoRankWitness.wPsi
           (Programs.GenX.gvarsT Programs.GenX.NoRankWitness.wMat (Programs.GenX.NoRankWitness.wTr false)
             (Programs.GenX.xM Programs.GenX.NoRankWitness.wSig Programs.GenX.NoRankWitness.wPhi
@@ -140,13 +141,15 @@ def netsor_moment_joint_pl_witness_identity : Prop :=
     Programs.NoRank.MomBdd (fun n Ws => Programs.GenX.gvarsT Programs.GenX.NoRankWitness.wMat (Programs.GenX.NoRankWitness.wTr true) (Programs.GenX.xM Programs.GenX.NoRankWitness.wSig Programs.GenX.NoRankWitness.wPhi Programs.GenX.NoRankWitness.wPsi) n 4 Ws) ∧
     (∀ p : ℕ, Programs.StableDeg.ConvDeg p (fun n Ws => Programs.GenX.gvarsT Programs.GenX.NoRankWitness.wMat (Programs.GenX.NoRankWitness.wTr true) (Programs.GenX.xM Programs.GenX.NoRankWitness.wSig Programs.GenX.NoRankWitness.wPhi Programs.GenX.NoRankWitness.wPsi) n 4 Ws)
       (Programs.GenX.zG Programs.GenX.NoRankWitness.wMat (Programs.GenX.NoRankWitness.wTr true) Programs.GenX.NoRankWitness.wSig Programs.GenX.NoRankWitness.wPhi 4 (Programs.GenX.thetaStarG Programs.GenX.NoRankWitness.wMat (Programs.GenX.NoRankWitness.wTr true) Programs.GenX.NoRankWitness.wSig Programs.GenX.NoRankWitness.wPhi Programs.GenX.NoRankWitness.wPsi 4 4))) ∧
-    ∀ b ≤ 4, Programs.CvP (fun n => Programs.matsLaw 1 n) (fun n Ws => Programs.GenX.momF Programs.GenX.NoRankWitness.wPsi (Programs.GenX.gvarsT Programs.GenX.NoRankWitness.wMat (Programs.GenX.NoRankWitness.wTr true) (Programs.GenX.xM Programs.GenX.NoRankWitness.wSig Programs.GenX.NoRankWitness.wPhi Programs.GenX.NoRankWitness.wPsi) n 4 Ws) b)
+    ∀ b (hd_moment_index : b ≤ 4), Programs.CvP (fun n => Programs.matsLaw 1 n)
+      (fun n Ws => Programs.GenX.momF Programs.GenX.NoRankWitness.wPsi (Programs.GenX.gvarsT Programs.GenX.NoRankWitness.wMat (Programs.GenX.NoRankWitness.wTr true) (Programs.GenX.xM Programs.GenX.NoRankWitness.wSig Programs.GenX.NoRankWitness.wPhi Programs.GenX.NoRankWitness.wPsi) n 4 Ws) b)
       (Programs.GenX.momStar Programs.GenX.NoRankWitness.wMat (Programs.GenX.NoRankWitness.wTr true) Programs.GenX.NoRankWitness.wSig Programs.GenX.NoRankWitness.wPhi Programs.GenX.NoRankWitness.wPsi 4 b)
 
 /-- NETSOR⊤+ program (`Programs.GenX.gvarsT` with the input map `Programs.GenX.xM σ φ ψ`): M square n x n matrices with iid N(0, 1) entries (`Programs.matsLaw`); g^k = `Ops.linear (1/√n) W_(mat k) x̃^k` or `Ops.linearT (1/√n) W_(mat k) x̃^k` when `tr k`, any reuse and order of forward and transposed uses; moments m_b = (1/n) Σ_i ψ_b(m_(<b); g_i^(<b)) (`Programs.GenX.momF`), inputs x̃^k_j = σ_k φ_k(m_(<k); g_j^(<k)). `Programs.GenX.JointPL f`: f_a is pseudo-Lipschitz jointly in (moments, row) (a product of two G-vars g g' is, of degree 1; a division by a moment is not, x/√(max(m, 0) + ε) with ε > 0 (RMSNorm, LayerNorm) is). `Programs.StableDeg.ConvDeg p G Z`: every pseudo-Lipschitz average of degree p (growth |u|^(p+1)) converges in probability to its expectation under the limit row map Z = `Programs.GenX.zG … K θ*` (θ* = `Programs.GenX.thetaStarG`), ξ ~ N(0, I_K). `Programs.NoRank.MomBdd G`: for every q, (1/n) Σ_i |G_i|^q is bounded in probability. m*_b = `Programs.GenX.momStar` (the limit moments). (1) Every matrix used in one orientation only before K, ANY measurable input map X (moments, outer events): if every input's mean square ms(x̃^k), k < K, is bounded in probability then MomBdd holds for the executed G-vars, with no pivot or rank hypothesis (exact resampling: with no earlier use of the opposite class the new G-var is Σ_s L_ks a_s with a_s = e_s or 0 and Σ_s L_ks² <= ms(x̃^k); `netsor_moment_master_zdot` (a), (c)). (2) Under the hypotheses of `netsor_moment_master_stable` (φ_k mean-square stable at m*, `Programs.GenX.MsStab`; ψ_b with stable averages, `Programs.GenX.AvgStab`) MomBdd gives every degree. (3) Under the same hypotheses, one orientation per matrix and xM measurable, every degree holds (the inputs' mean squares are bounded because they are close to the frozen program's).
     Used by: the mean-square stable (frozen-moment) route of `netsor_moment_master_stable` at every degree given MomBdd (so with one orientation per matrix), for nonlinearities that are not jointly pseudo-Lipschitz (moment-continuous coefficients). -/
 def netsor_moment_stable_all_degrees_identity : Prop :=
-  (∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : Programs.GenX.InMap) (K : ℕ), Programs.GenX.Meas X →
+  (∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : Programs.GenX.InMap) (K : ℕ),
+    ∀ (hr_measurable : Programs.GenX.Meas X),
     (∀ u j, u < j → j < K → mat u = mat j → tr u = tr j) →
     (∀ k < K, Programs.Stab.BddInProb (fun n Ws =>
       Programs.Stab.ms (Programs.GenX.xin X (Programs.GenX.gvarsT mat tr X n k Ws) k))) →
@@ -160,7 +163,7 @@ def netsor_moment_stable_all_degrees_identity : Prop :=
   (∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K : ℕ),
     (∀ k < K, Programs.GenX.MsStab (φ k) (fun c : Fin k => Programs.GenX.momStar mat tr σ φ ψ K c)) →
     (∀ b ≤ K, Programs.GenX.AvgStab (ψ b) (fun c : Fin b => Programs.GenX.momStar mat tr σ φ ψ K c)) →
-    Programs.GenX.Meas (Programs.GenX.xM σ φ ψ) →
+    ∀ (hr_measurable : Programs.GenX.Meas (Programs.GenX.xM σ φ ψ)),
     (∀ u j, u < j → j < K → mat u = mat j → tr u = tr j) →
     ∀ p : ℕ, Programs.StableDeg.ConvDeg p (fun n Ws => Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws)
       (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K)))
@@ -171,14 +174,16 @@ def netsor_moment_factor_rewrite_identity : Prop :=
   ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ ω : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
     (u : ℕ) (c : (Fin u → ℝ) → ℝ), (∀ m v, σ u * φ u m v = c m * ω u m v) →
     (∀ (n K : ℕ) (Ws : Programs.Idx M n → ℝ),
-      (∀ b ≤ K, Programs.GenX.momF (Programs.NoRank.rewritePsi u c ψ)
+      (∀ b (hd_moment_index : b ≤ K), Programs.GenX.momF (Programs.NoRank.rewritePsi u c ψ)
           (Programs.GenX.gvarsT mat tr (Programs.GenX.xM (Function.update σ u 1) (Programs.NoRank.rewritePhi u c ω φ)
             (Programs.NoRank.rewritePsi u c ψ)) n K Ws) b
         = Programs.GenX.momF ψ (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) b) ∧
-      (∀ (i : Fin n) (s : Fin K), (s : ℕ) ≠ u → Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws i s
+      (∀ (i : Fin n) (s : Fin K), ∀ (hd_other_site : (s : ℕ) ≠ u),
+        Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws i s
         = Programs.GenX.gvarsT mat tr (Programs.GenX.xM (Function.update σ u 1) (Programs.NoRank.rewritePhi u c ω φ)
             (Programs.NoRank.rewritePsi u c ψ)) n K Ws i s) ∧
-      ∀ (i : Fin n) (s : Fin K), (s : ℕ) = u → Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws i s
+      ∀ (i : Fin n) (s : Fin K), ∀ (hd_rewrite_site : (s : ℕ) = u),
+        Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws i s
         = c (fun b : Fin u => Programs.GenX.momF ψ (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) b) *
           Programs.GenX.gvarsT mat tr (Programs.GenX.xM (Function.update σ u 1) (Programs.NoRank.rewritePhi u c ω φ)
             (Programs.NoRank.rewritePsi u c ψ)) n K Ws i s) ∧
@@ -189,7 +194,7 @@ def netsor_moment_factor_rewrite_identity : Prop :=
       (∀ q : ℕ, Programs.StableDeg.ConvDeg q
         (fun n Ws => Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws)
         (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K))) ∧
-      ∀ b ≤ K, Programs.CvP (fun n => Programs.matsLaw M n)
+      ∀ b (hd_moment_index : b ≤ K), Programs.CvP (fun n => Programs.matsLaw M n)
         (fun n Ws => Programs.GenX.momF ψ (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) b)
         (Programs.GenX.momStar mat tr σ φ ψ K b))
 
@@ -203,7 +208,7 @@ def netsor_mlp_sgd_step_all_degrees_identity : Prop :=
       (Programs.GenX.zG Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η) 7
         (Programs.GenX.thetaStarG Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1)
           (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.mlpPsi act dact dl ρ s η) 7 7))) ∧
-    ∀ b ≤ 7, Programs.CvP (fun n => Programs.matsLaw 5 n)
+    ∀ b (hd_moment_index : b ≤ 7), Programs.CvP (fun n => Programs.matsLaw 5 n)
       (fun n Ws => Programs.GenX.momF (Programs.GenX.mlpPsi act dact dl ρ s η)
         (Programs.GenX.gvarsT Programs.GenX.mlpMat Programs.GenX.mlpTr
           (Programs.GenX.xM (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.mlpPsi act dact dl ρ s η))
@@ -217,8 +222,10 @@ def netsor_moment_random_scalars_identity : Prop :=
   (ProgramsAS.JointPLS (fun k (c : Fin 1 → ℝ) (_ : Fin k → ℝ) (u : Fin k → ℝ) => c 0 * (1 + Programs.eg u 0)) ∧
     ProgramsAS.JointPLS (fun k (c : Fin 1 → ℝ) (_ : Fin k → ℝ) (u : Fin k → ℝ) => c 0 * Programs.eg u 0 ^ 2) ∧
     Programs.CvP (fun n => Programs.matsLaw 1 n) (fun n (W : Programs.Idx 1 n → ℝ) => 1 + Programs.eg (fun i : Fin n => W (0, i, i)) 0 / Real.log (n + 2)) 1 ∧
-    (∀ n : ℕ, 1 ≤ n → ∀ B : ℝ, 0 < Programs.matsLaw 1 n {W : Programs.Idx 1 n → ℝ | B < |1 + Programs.eg (fun i : Fin n => W (0, i, i)) 0 / Real.log (n + 2)|}) ∧
-    ∀ n : ℕ, 1 ≤ n → ∀ c : ℝ, 0 < Programs.matsLaw 1 n {W : Programs.Idx 1 n → ℝ | 1 + Programs.eg (fun i : Fin n => W (0, i, i)) 0 / Real.log (n + 2) ≠ c}) ∧
+    (∀ n : ℕ, ∀ (hr_at_least_one_term : 1 ≤ n),
+      ∀ B : ℝ, 0 < Programs.matsLaw 1 n {W : Programs.Idx 1 n → ℝ | B < |1 + Programs.eg (fun i : Fin n => W (0, i, i)) 0 / Real.log (n + 2)|}) ∧
+    ∀ n : ℕ, ∀ (hr_at_least_one_term : 1 ≤ n),
+      ∀ c : ℝ, 0 < Programs.matsLaw 1 n {W : Programs.Idx 1 n → ℝ | 1 + Programs.eg (fun i : Fin n => W (0, i, i)) 0 / Real.log (n + 2) ≠ c}) ∧
   ∀ {M r : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
     (φ ψ : (k : ℕ) → (Fin r → ℝ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K : ℕ)
     (θ : (n : ℕ) → (Programs.Idx M n → ℝ) → Fin r → ℝ),
@@ -234,7 +241,7 @@ def netsor_moment_random_scalars_identity : Prop :=
           (fun n Ws => (∑ i, h (Fin.append (θ n Ws)
             (fun b => Programs.GenX.momF (ProgramsAS.atS ψ (θ n Ws)) (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ (ProgramsAS.atS φ (θ n Ws)) (ProgramsAS.atS ψ (θ n Ws))) n K Ws) b)) (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ (ProgramsAS.atS φ (θ n Ws)) (ProgramsAS.atS ψ (θ n Ws))) n K Ws i)) / n)
           (∫ ξ, h (Fin.append θ0 (fun b => Programs.GenX.momStar mat tr σ (ProgramsAS.atS φ θ0) (ProgramsAS.atS ψ θ0) K b)) (Programs.GenX.zG mat tr σ (ProgramsAS.atS φ θ0) K (Programs.GenX.thetaStarG mat tr σ (ProgramsAS.atS φ θ0) (ProgramsAS.atS ψ θ0) K K) ξ) ∂(Programs.stdPi K))) ∧
-      ∀ b ≤ K, Programs.CvP (fun n => Programs.matsLaw M n)
+      ∀ b (hd_moment_index : b ≤ K), Programs.CvP (fun n => Programs.matsLaw M n)
         (fun n Ws => Programs.GenX.momF (ProgramsAS.atS ψ (θ n Ws)) (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ (ProgramsAS.atS φ (θ n Ws)) (ProgramsAS.atS ψ (θ n Ws))) n K Ws) b) (Programs.GenX.momStar mat tr σ (ProgramsAS.atS φ θ0) (ProgramsAS.atS ψ θ0) K b)
 
 /-- For a finite NETSOR⊤⁺ program, each width uses independent square matrices with iid standard Gaussian entries and iid N(μ, S) initial vector rows independent of the matrices, with positive semidefinite S. Each matrix use scales by σ_k/√n, and matrix-free slots allow consecutive moments. Measurable initial scalars may depend on the entire draw. If they converge in probability to deterministic c₀, every selected moment and every jointly pseudo-Lipschitz test average of the row and scalars through the terminal moment converges in probability to its population limit at c₀. Matrix inputs and row-dependent moments are jointly pseudo-Lipschitz of arbitrary degree, and parameter-only moments may be continuous (TP4 A3(1)). There is no rank hypothesis. The population limit is TP4 Def 7.3's Z and θ̊ (`master_initial_identification`).
@@ -245,7 +252,8 @@ def master_initial_in_probability_identity : Prop :=
       (hφ : ∀ k < K, Programs.NoRank.Initial.Joint (P.input k))
       (hψ : ∀ b ≤ K, Programs.NoRank.Initial.Joint (P.ψ b) ∨ Programs.NoRank.Initial.ParameterOnly (P.ψ b))
       {X : ℕ → Type*} [∀ n, MeasurableSpace (X n)]
-      (ν : ∀ n, Measure (X n)) [∀ n, IsProbabilityMeasure (ν n)] (Q : ∀ n, X n → Programs.NoRank.Initial.Draw M d n)
+      (ν : ∀ n, Measure (X n)) [hd_probability_space : ∀ n, IsProbabilityMeasure (ν n)]
+      (Q : ∀ n, X n → Programs.NoRank.Initial.Draw M d n)
       (hQ : Programs.NoRank.Initial.GaussianDraws ν μ S Q)
       (θ : ∀ n, X n → Fin r → ℝ) (c₀ : Fin r → ℝ) (hm : ∀ n, Measurable (θ n))
       (hθ : Programs.CvP ν (fun n x => ‖θ n x - c₀‖) 0)
@@ -259,7 +267,7 @@ def master_initial_ae_identity : Prop :=
       (S : Matrix (Fin d) (Fin d) ℝ)
       (hφ : ∀ k < K, Programs.NoRank.Initial.Joint (P.input k))
       (hψ : ∀ b ≤ K, Programs.NoRank.Initial.Joint (P.ψ b) ∨ Programs.NoRank.Initial.ParameterOnly (P.ψ b))
-      {Ω : Type*} [MeasurableSpace Ω] (ν : Measure Ω) [IsProbabilityMeasure ν]
+      {Ω : Type*} [MeasurableSpace Ω] (ν : Measure Ω) [hd_probability_space : IsProbabilityMeasure ν]
       (Q : ∀ n, Ω → Programs.NoRank.Initial.Draw M d n)
       (hQ : Programs.NoRank.Initial.GaussianDraws (fun _ => ν) μ S Q)
       (θ : ℕ → Ω → Fin r → ℝ) (c₀ : Fin r → ℝ)
@@ -274,7 +282,7 @@ def master_initial_vectors_ae_identity : Prop :=
       (S : Matrix (Fin d) (Fin d) ℝ)
       (hφ : ∀ k < K, Programs.NoRank.Initial.Joint (P.input k))
       (hψ : ∀ b ≤ K, Programs.NoRank.Initial.Joint (P.ψ b) ∨ Programs.NoRank.Initial.ParameterOnly (P.ψ b))
-      {Ω : Type*} [MeasurableSpace Ω] (ν : Measure Ω) [IsProbabilityMeasure ν]
+      {Ω : Type*} [MeasurableSpace Ω] (ν : Measure Ω) [hd_probability_space : IsProbabilityMeasure ν]
       (Q : ∀ n, Ω → Programs.NoRank.Initial.Draw M d n)
       (hQ : Programs.NoRank.Initial.GaussianDraws (fun _ => ν) μ S Q)
       (θ : ℕ → Ω → Fin r → ℝ) (c₀ : Fin r → ℝ)
@@ -292,12 +300,14 @@ def master_initial_complete_identity : Prop :=
       (hφ : ∀ k < K, Programs.NoRank.Initial.Joint (P.input k))
       (hψ : ∀ b ≤ K, Programs.NoRank.Initial.Joint (P.ψ b) ∨ Programs.NoRank.Initial.ParameterOnly (P.ψ b))
       {X : ℕ → Type*} [∀ n, MeasurableSpace (X n)]
-      (ν : ∀ n, Measure (X n)) [∀ n, IsProbabilityMeasure (ν n)] (Q : ∀ n, X n → Programs.NoRank.Initial.Draw M d n)
+      (ν : ∀ n, Measure (X n)) [hd_probability_space : ∀ n, IsProbabilityMeasure (ν n)]
+      (Q : ∀ n, X n → Programs.NoRank.Initial.Draw M d n)
       (hQ : Programs.NoRank.Initial.GaussianDraws ν μ S Q)
       (θ : ∀ n, X n → Fin r → ℝ) (c₀ : Fin r → ℝ) (hm : ∀ n, Measurable (θ n))
       (hθ : ∀ ε > 0, Rate.SummableRate fun n => ν n {x | ε ≤ ‖θ n x - c₀‖})
       (o : Programs.NoRank.Initial.Readout r d K) (ho : o.Regular),
-    ∀ ε > 0, Rate.SummableRate fun n => ν n {x | ε ≤ |P.eval o (θ n x) (Q n x) - P.limit μ S o c₀|}
+    ∀ (ε : ℝ) (hd_positive_tolerance : ε > 0),
+      Rate.SummableRate fun n => ν n {x | ε ≤ |P.eval o (θ n x) (Q n x) - P.limit μ S o c₀|}
 
 /-- For the program of `master_initial_in_probability` under its hypotheses (inputs before the horizon K jointly pseudo-Lipschitz; each moment jointly pseudo-Lipschitz or continuous parameter-only), at the scalar limit c, Z = `P.limitRow μ S K c` on ξ ~ N(0, I_(d+K)) and θ̊ = `P.starMoment μ S K c` satisfy TP4 Def 7.3 [TP4:1473-1508] with Remark F.2 [TP4:2456-2466]. x̃^k = σ_k φ_k(c, θ̊_(<k); Z_(<d+k)) is the limit input; Yang's σ_W² sits in x̃, with σ per use. Z^v is the initial-vector block. (ZNonlin⁺) Every readout limit is E h(c, θ̊; Z) or θ̊_b, by definition. (ZInit) Z^v has law `ivRow μ S` (N(μ, S) when S ⪰ 0); Ẑ^v := Z^v is definitional. (ZMoment) For b ≤ K, θ̊_b = E ψ_b(c, θ̊_(<b); Z_(<d+b)), with an integrable integrand. (ZHat) Some family Ẑ_k = Σ_s L_ks ξ_s is jointly Gaussian with mean zero. It has Cov(Ẑ_i, Ẑ_j) = [same matrix and orientation] E x̃^i x̃^j. Each class is independent of Z^v and of the other classes. (ZDot) For k < K: E[x̃^t Ż_k] = E[Ẑ_t x̃^k] for earlier uses t of the opposite class. Rem F.2's normal equations Σ_t' a_t' E x̃^t x̃^t' = E Ẑ_t x̃^k have a solution. Every solution gives Z_(d+k) = Ẑ_k + Σ_t a_t x̃^t at every row, so C⁺b does. Every differentiable pseudo-Lipschitz unwinding x̃^k = Φ(Z^v, Ẑ_(<k)) gives eqn:Zdot, Z_(d+k) = Ẑ_k + Σ_t E[∂Φ/∂Ẑ_t] x̃^t. One exists when the inputs before K are differentiable in the row. Classes include the zero matrix of the matrix-free slots, whose Z is 0. Def 7.3 assumes Ẑ independent of the initial vectors, which Setup 7.2 [TP4:1456-1459] does not state (`master_initial_dependent_witness`). Proof: the encoding with inputs truncated after K satisfies `netsor_zdot_identification` at horizon d + K. The fresh classes of the initial vectors are neither an instruction's class nor its opposite, so the sums reindex to the program's uses.
     Used by: Identifies the limit of `master_initial_in_probability`, `master_initial_ae`, `master_initial_vectors_ae` and `master_initial_complete` with TP4 Def 7.3 (gap G1). No rule consumes it. -/
@@ -380,7 +390,8 @@ def linear_rank_free_rate_identity : Prop :=
     Used by: Rank-free answer bounds; no rule consumes it. -/
 def answer_moment_bound_identity : Prop :=
   ∀ {M n K : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : Programs.GenX.InMap)
-      (_hX : Programs.GenX.Meas X) {s r : ℕ} (_hs : s < K) (_hr : 0 < r) (_hn : 0 < n) (p : ℕ),
+      (hr_measurable : Programs.GenX.Meas X) {s r : ℕ} (hd_program_index : s < K)
+      (hd_moment_order : 0 < r) (hr_at_least_one_term : 0 < n) (p : ℕ),
     let B : ℝ := ((s : ℝ) + 1) ^ (2 * r - 1) * ((Nat.doubleFactorial (2 * r - 1) : ℝ) + s + 1)
     let A := {W : Programs.RankFree.Draw M n | B < Programs.StableDeg.mom (2 * r)
       (Programs.GenX.colOf (Programs.GenX.ansR mat tr X K W) s)}
@@ -415,7 +426,8 @@ def mixed_growth_rate_identity : Prop :=
 def local_joint_pl_rate_identity : Prop :=
   ∀ {M K L : ℕ} (P : Programs.RankFree.Program M K L) (p : ℕ) (_hφ : P.gatePL p) (_hψ : P.scalarPL p)
       (_hTails : ∀ Q : Programs.RankFree.Program M K L, Q.globalPL p → Programs.RankFree.GlobalPLTails Q p),
-    (∀ k < K, ∀ r > 0, Programs.RankFree.Stretched (min (Programs.RankFree.beta K p p) (Programs.RankFree.beta K p (2 * r - 1))) fun n =>
+    (∀ k (hd_program_index : k < K), ∀ r (hd_moment_order : r > 0),
+      Programs.RankFree.Stretched (min (Programs.RankFree.beta K p p) (Programs.RankFree.beta K p (2 * r - 1))) fun n =>
       Programs.matsLaw M n {W | (∫ u, |Programs.eg u k| ^ (2 * r) ∂P.law K) + 1 <
         Programs.StableDeg.mom (2 * r) (Programs.GenX.colOf (P.rows K n W) k)}) ∧ P.momBdd .fast Set.univ K ∧ P.zdotSumMom .fast ∧ P.allDegree Rate.FastRate
 

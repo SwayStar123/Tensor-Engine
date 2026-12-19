@@ -59,7 +59,8 @@ NETSOR_MLP_T_STEPS_NETWORK_LAW = Claim(
     lean_identity="""
 ∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ), Programs.GenX.Lip act →
   Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) →
-  ∀ t ≤ T, ∀ (ε : ℝ), 0 < ε → Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n
+  ∀ (t : ℕ) (hd_step_index : t ≤ T) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+    Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n
     {θ | ε ≤ |Programs.GenX.netOut act
       (Programs.GenX.sgdRun act dact dl η θ t).2.1
       (Programs.GenX.sgdRun act dact dl η θ t).1
@@ -83,12 +84,12 @@ _A = "Programs.AdamMlp."
 _STAR = (f"({_A}uStar c T ({_A}Fstar c T) ({_A}Gstar c T) ξ) ({_A}zStar c T ({_A}Fstar c T) ({_A}Gstar c T) ξ)")
 _RUN = f"({_A}run c ({_A}networkState θ) t)"
 _ADAM_NETLAW = f"""
-  (∀ t : ℕ, t ≤ T → ∀ ε : ℝ, 0 < ε →
+  (∀ (t : ℕ) (hd_step_index : t ≤ T) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ε ≤ |Programs.GenX.netOut c.act {_RUN}.W {_RUN}.U
         {_RUN}.v {_A}x0
       - ∫ ξ, {_A}vv c {_STAR} t * c.act ({_A}h2 c {_STAR} t) ∂(Programs.stdPi ({_A}K T))|}}) Filter.atTop (nhds 0)) ∧
-  (∀ {{D : ℕ}} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ),
-    Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+  (∀ {{D : ℕ}} (sel : Fin D → Fin 5 × ℕ) (hd_step_index : ∀ d, (sel d).2 ≤ T) (f : (Fin D → ℝ) → ℝ) (L : ℝ),
+    Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ε ≤ |(∑ i, f fun d =>
         {_A}stateQ c ({_A}run c ({_A}networkState θ) (sel d).2) (sel d).1 i) / n
       - ∫ ξ, f (fun d => {_A}trainQ c (sel d).1 (sel d).2 {_STAR}) ∂(Programs.stdPi ({_A}K T))|}})
@@ -110,7 +111,8 @@ ADAM_MLP_T_STEPS_NETWORK_LAW = Claim(
 """,
 )
 
-_DEGREE_NETLAW = f"""∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L p → ∀ ε : ℝ, 0 < ε →
+_DEGREE_NETLAW = f"""∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L p →
+    ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ε ≤ |(∑ i, f fun d =>
         {_A}stateQ c ({_A}run c ({_A}networkState θ) (sel d).2) (sel d).1 i) / n
       - ∫ ξ, f (fun d => {_A}trainQ c (sel d).1 (sel d).2 {_STAR}) ∂(Programs.stdPi ({_A}K T))|}})
@@ -148,11 +150,11 @@ def _norm_netlaw(q: str) -> str:
     """The network c from iid weights converges to the limit of program q."""
     st = _nstar(q)
     return f"""
-  (∀ t : ℕ, t ≤ T → ∀ ε : ℝ, 0 < ε →
+  (∀ (t : ℕ) (hd_step_index : t ≤ T) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ε ≤ |Programs.NormAdam.outN c {_NRUN}
       - ∫ ξ, {_N}vv {q} {st} t * c.act ({_N}h2 {q} {st} t) ∂(Programs.stdPi ({_N}K T))|}}) Filter.atTop (nhds 0)) ∧
-  (∀ {{D : ℕ}} (sel : Fin D → Fin 6 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ),
-    Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+  (∀ {{D : ℕ}} (sel : Fin D → Fin 6 × ℕ) (hd_step_index : ∀ d, (sel d).2 ≤ T) (f : (Fin D → ℝ) → ℝ) (L : ℝ),
+    Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ε ≤ |(∑ i, f fun d =>
         {_N}stateQ c ({_N}run c (Programs.NormAdam.netState c θ) (sel d).2) (sel d).1 i) / n
       - ∫ ξ, f (fun d => {_N}trainQ {q} (sel d).1 (sel d).2 {st}) ∂(Programs.stdPi ({_N}K T))|}})
@@ -227,7 +229,7 @@ NORM_MLP_ADAM_RELU_EPS0_NETWORK_LAW = Claim(
                "`avg_netLaw` applied to `norm_mlp_adam_relu_eps0_limit`. Non-vacuity: `norm_mlp_adam_relu_logistic`."),
     terms=(),
     lean_identity=f"""
-∀ (c : Programs.NormAdam.Cfg) (T : ℕ), {RELU_HYP_L0} 0 ≤ c.εNorm →
+∀ (c : Programs.NormAdam.Cfg) (T : ℕ), {RELU_HYP_L0} ∀ (hf_norm_epsilon : 0 ≤ c.εNorm),
   {EPS0_FLOOR}{_norm_netlaw(_NCLIP)}
 """,
 )
@@ -252,7 +254,7 @@ NORM_MLP_T_STEPS_NETWORK_LAW = Claim(
     terms=(),
     lean_identity=f"""
 ∀ (act dact dl : ℝ → ℝ) (η γ ε : ℝ) (T : ℕ), Programs.GenX.Lip act → Programs.GenX.Lip dact →
-  (∃ B, ∀ x, |dact x| ≤ B) → Programs.GenX.Lip dl → 0 < ε → ∀ t ≤ T,
+  (∃ B, ∀ x, |dact x| ≤ B) → Programs.GenX.Lip dl → 0 < ε → ∀ (t : ℕ) (hd_step_index : t ≤ T),
   let μs := Programs.NormNet.momStarN act dact dl (Programs.NormNet.sN ε) η γ T (Programs.NormNet.muI T t)
   let τs := Programs.NormNet.momStarN act dact dl (Programs.NormNet.sN ε) η γ T (Programs.NormNet.tauI T t)
   let υs := Programs.NormNet.momStarN act dact dl (Programs.NormNet.sN ε) η γ T (Programs.NormNet.upI T t)
@@ -285,7 +287,7 @@ NORM_MLP_TANH_NETWORK_LAW = Claim(
                "rest)."),
     terms=(),
     lean_identity=f"""
-∀ (η γ ε : ℝ) (T : ℕ), 0 < ε → ∀ t ≤ T, ∀ (ζ : ℝ), 0 < ζ →
+∀ (η γ ε : ℝ) (T : ℕ), 0 < ε → ∀ (t : ℕ) (hd_step_index : t ≤ T) (ζ : ℝ) (hd_positive_tolerance : 0 < ζ),
   Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ζ ≤ |Programs.NormNet.netOutN Real.tanh ε (fun _ => γ) {_NRUN_TANH}.2.1
       {_NRUN_TANH}.1 {_NRUN_TANH}.2.2 ![1, 0]
     - Programs.NormNet.momStarN Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic (Programs.NormNet.sN ε)
@@ -308,8 +310,9 @@ ADAM_RELU_T_STEPS_NETWORK_LAW = Claim(
                "Lipschitz and never 0."),
     terms=(),
     lean_identity=f"""
-(∀ (dl : ℝ → ℝ) (η β₁ β₂ e0 : ℝ) (T : ℕ), Programs.GenX.Lip dl → {dl_star("e0")} → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 →
-  0 < β₂ → β₂ < 1 → 0 < e0 →
+(∀ (dl : ℝ → ℝ) (η β₁ β₂ e0 : ℝ) (T : ℕ), Programs.GenX.Lip dl → {dl_star("e0")} → η ≠ 0 →
+  ∀ (hf_optimizer_betas : 0 ≤ β₁) (hf_optimizer_betas : β₁ < 1),
+  0 < β₂ → ∀ (hf_optimizer_betas : β₂ < 1), 0 < e0 →
   let c := Programs.AdamRelu.rcfg dl η β₁ β₂ e0{_ADAM_NETLAW}) ∧
 (Programs.GenX.Lip Programs.GenX.dlogistic ∧ ∀ f, Programs.GenX.dlogistic f ≠ 0)
 """,
@@ -371,8 +374,10 @@ BATCH_RELU_MLP_T_STEPS_NETWORK_LAW = Claim(
                "layer and readout weights converge to their Gaussian limits."),
     terms=(),
     lean_identity=f"""
-∀ (c : BatchLimit.Cfg), c.act = Ops.relu → c.dact = {_NS}.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
-  {_NS}.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K → ∀ t ≤ c.T, ∀ b : ℕ, b < c.P →
+∀ (c : BatchLimit.Cfg)
+  (hd_relu_activation : c.act = Ops.relu) (hd_relu_derivative : c.dact = {_NS}.heav), (∀ b, Programs.GenX.Lip (c.dl b)) →
+  {_NS}.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K →
+  ∀ t ≤ c.T, ∀ b : ℕ, b < c.P →
 {_BCONCL}""",
 )
 
@@ -386,7 +391,8 @@ BATCH_RELU_NETWORK_LAW_FRESH = Claim(
                "Lipschitz φ of the first layer, second layer and readout weights converge to their Gaussian limits."),
     terms=(),
     lean_identity=f"""
-∀ (c : BatchLimit.Cfg), c.act = Ops.relu → c.dact = {_NS}.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
+∀ (c : BatchLimit.Cfg)
+  (hd_relu_activation : c.act = Ops.relu) (hd_relu_derivative : c.dact = {_NS}.heav), (∀ b, Programs.GenX.Lip (c.dl b)) →
   (0 < c.T → ∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0) → c.FwdFresh → c.BwdFresh →
   ∀ t ≤ c.T, ∀ b : ℕ, b < c.P →
 {_BCONCL}""",
@@ -403,18 +409,20 @@ BATCH_RELU_NETWORK_LAW_ONE_STEP = Claim(
                "second layer and readout weights converge to their Gaussian limits."),
     terms=(),
     lean_identity=f"""
-∀ (c : BatchLimit.Cfg), c.T = 1 → c.act = Ops.relu → c.dact = {_NS}.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
+∀ (c : BatchLimit.Cfg) (hd_one_step : c.T = 1)
+  (hd_relu_activation : c.act = Ops.relu) (hd_relu_derivative : c.dact = {_NS}.heav), (∀ b, Programs.GenX.Lip (c.dl b)) →
   (∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0) → ∀ t ≤ c.T, ∀ b : ℕ, b < c.P →
 {_BCONCL}""",
 )
 
 _ABATCH_NL = adam_batch_ns(f"""
-  (∀ t : ℕ, t ≤ T → ∀ b < c.B, ∀ ε : ℝ, 0 < ε →
+  (∀ (t : ℕ) (hd_step_index : t ≤ T) (b : ℕ) (hd_batch_index : b < c.B) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.GenX.netLawD d n {{θ | ε ≤ |BatchLimit.netOut c.act {_ARUN}.W {_ARUN}.U
         {_ARUN}.v (c.xs b)
       - ∫ ξ, §vv c {_ASTAR} t * c.act (§h2 c {_ASTAR} t b) ∂(Programs.stdPi (§K c.B d T))|}}) Filter.atTop (nhds 0)) ∧
-  (∀ {{D : ℕ}} (sel : Fin D → Fin 5 × ℕ × ℕ), (∀ e, (sel e).2.1 ≤ T) → (∀ e, (sel e).2.2 < c.B) →
-    ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+  (∀ {{D : ℕ}} (sel : Fin D → Fin 5 × ℕ × ℕ) (hd_step_index : ∀ e, (sel e).2.1 ≤ T)
+    (hd_batch_index : ∀ e, (sel e).2.2 < c.B),
+    ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.GenX.netLawD d n {{θ | ε ≤ |(∑ i, f fun e =>
         §netQState c (§run c (§networkStateD θ) (sel e).2.1) (sel e).1 (sel e).2.2 i) / n
       - ∫ ξ, f (fun e => §trainQ c (sel e).1 (sel e).2.1 (sel e).2.2 {_ASTAR}) ∂(Programs.stdPi (§K c.B d T))|}})
@@ -468,8 +476,10 @@ ADAM_BATCH_RELU_LIMIT_NETWORK_LAW = Claim(
                "`adam_batch_relu_network_law` is the instance with `NullTop` from disjoint supports."),
     terms=(),
     lean_identity=adam_batch_ns("""
-∀ {d : ℕ} (c : §Cfg d) (T : ℕ), c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav →
-  (∀ b < c.B, Programs.GenX.Lip (c.dl b)) → 0 < c.β₂ → c.β₂ < 1 → 0 < c.ε → §NullTop c T →""") + _ABATCH_NL,
+∀ {d : ℕ} (c : §Cfg d) (T : ℕ)
+  (hd_relu_activation : c.act = Ops.relu) (hd_relu_derivative : c.dact = Programs.GenX.NonSmooth.heav),
+  (∀ b < c.B, Programs.GenX.Lip (c.dl b)) → 0 < c.β₂ →
+  ∀ (hf_optimizer_betas : c.β₂ < 1), 0 < c.ε → §NullTop c T →""") + _ABATCH_NL,
 )
 
 _MRUND = "(§muRunD C μ ks act dact dl η lam ε0 θ t)"
@@ -492,13 +502,14 @@ MUON_BATCH_NETWORK_LAW = Claim(
     terms=(),
     lean_identity=muon_batch_ns("""
 ∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ),
-  0 < C.B → Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) →
-  (∃ B, ∀ x, |dact x| ≤ B) → 0 ≤ ε0 → (0 < ε0 ∨ ∀ w < C.T, 0 < §tauB C μ (""" + MOM_STAR + """) w) →
-  ∀ t ≤ C.T, ∀ b < C.B,
-  (∀ (ε : ℝ), 0 < ε → Filter.Tendsto (fun n => Programs.GenX.netLawD C.d n {θ | ε ≤
+  ∀ (hr_at_least_one_term : 0 < C.B), Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) →
+  (∃ B, ∀ x, |dact x| ≤ B) →
+  ∀ (hf_nonnegative_eps : 0 ≤ ε0), (0 < ε0 ∨ ∀ w < C.T, 0 < §tauB C μ (""" + MOM_STAR + """) w) →
+  ∀ (t : ℕ) (hd_step_index : t ≤ C.T) (b : ℕ) (hd_batch_index : b < C.B),
+  (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε), Filter.Tendsto (fun n => Programs.GenX.netLawD C.d n {θ | ε ≤
       |BatchLimit.netOut act """ + _MRUND + """.2.1 """ + _MRUND + """.1 """ + _MRUND + """.2.2.1 (C.x b)
         - """ + MOM_STAR + """ (C.lay.outIdx (t * C.B + b))|}) Filter.atTop (nhds 0)) ∧
-  ∀ (k : Fin 3) (φ : ℝ → ℝ), Programs.GenX.Lip φ → ∀ ε : ℝ, 0 < ε →
+  ∀ (k : Fin 3) (φ : ℝ → ℝ), Programs.GenX.Lip φ → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.GenX.netLawD C.d n {θ | ε ≤
         |(∑ i, φ (§trainQD C μ ks act dact dl η lam ε0 θ k t b i)) / n
           - ∫ ξ, φ (""" + TRAINED_LIMIT + """) ∂(Programs.stdPi C.lay.tK)|})
@@ -529,14 +540,15 @@ MUON_MLP_T_STEPS_NETWORK_LAW = Claim(
     terms=(),
     lean_identity=f"""
 (∀ (T : ℕ) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ),
-  Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) → 0 ≤ ε0 →
+  Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) →
+  ∀ (hf_nonnegative_eps : 0 ≤ ε0),
   (0 < ε0 ∨ ∀ w < T, 0 < {_M}tauM T μ ({_MMS}) w) →
-  ∀ t ≤ T,
-  (∀ (ε : ℝ), 0 < ε →
+  ∀ (t : ℕ) (hd_step_index : t ≤ T),
+  (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ε ≤ |Programs.GenX.netOut act {_MRUN}.2.1 {_MRUN}.1
         {_MRUN}.2.2.1 ![1, 0] - {_MMS} (Programs.GenX.outIdx T t)|}})
       Filter.atTop (nhds 0)) ∧
-  ∀ (k : Fin 3) (φ : ℝ → ℝ), Programs.GenX.Lip φ → ∀ ε : ℝ, 0 < ε →
+  ∀ (k : Fin 3) (φ : ℝ → ℝ), Programs.GenX.Lip φ → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ε ≤
         |(∑ i, φ ({_M}trainQD μ ks act dact dl η lam ε0 θ k t i)) / n
           - ∫ ξ, φ ({_M}trainM T μ ks ({_M}nzExec ε0) act dact dl η lam k t
@@ -570,9 +582,12 @@ MUON_EPS0_NETWORK_LAW = Claim(
     terms=(),
     lean_identity=f"""
 ∀ (ks : ℕ) (lam : ℝ), lam ≠ 0 →
-  (∀ c : ℝ, ¬ ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ε ≤ |{_eps0_out("0")} - c|}})
+  (∀ c : ℝ, ¬ ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+    Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ε ≤ |{_eps0_out("0")} - c|}})
       Filter.atTop (nhds 0)) ∧
-  (∀ ε0 : ℝ, 0 < ε0 → ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ε ≤
+  (∀ ε0 : ℝ, 0 < ε0 →
+    ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+    Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ε ≤
       |{_eps0_out("ε0")} - 0|}}) Filter.atTop (nhds 0))
 """,
 )
@@ -593,7 +608,7 @@ NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW = Claim(
     terms=(),
     lean_identity=f"""
 ∀ (dl : ℝ → ℝ) (η : ℝ) (T : ℕ), Programs.GenX.Lip dl → (∀ f, dl f ≠ 0) → η ≠ 0 →
-  ∀ t ≤ T, ∀ (ε : ℝ), 0 < ε →
+  ∀ (t : ℕ) (hd_step_index : t ≤ T) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ε ≤ |Programs.GenX.netOut Ops.relu {_RRUN}.2.1 {_RRUN}.1
         {_RRUN}.2.2 ![1, 0]
       - ∫ ξ, Programs.GenX.tPsi Ops.relu {_NS}.heav dl η T (Programs.GenX.outIdx T t)
@@ -629,16 +644,16 @@ ATTENTION_ADAM_NETWORK_LAW = Claim(
     terms=(),
     lean_identity=f"""
 ∀ {{S d : ℕ}} (c : {_AP}.Cfg S d) (T : ℕ), {_AP}.Reg c →
-  (∀ t ≤ T,
-    (∀ p, ∀ ε : ℝ, 0 < ε → {_attn_tends(f"Programs.AttnNet.nF {_ANET} p", f"{_AP}.momLim c T t (.f p)")}) ∧
-    (∀ p q, ∀ ε : ℝ, 0 < ε →
+  (∀ (t : ℕ) (hd_step_index : t ≤ T),
+    (∀ p, ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε), {_attn_tends(f"Programs.AttnNet.nF {_ANET} p", f"{_AP}.momLim c T t (.f p)")}) ∧
+    (∀ p q, ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       {_attn_tends(f"Programs.AttnNet.nSc {_ANET} p q", f"{_AP}.momLim c T t (.s p q)")}) ∧
-    (∀ p q, ∀ ε : ℝ, 0 < ε → {_attn_tends(f"Programs.AttnNet.nP {_ANET} p q",
+    (∀ p q, ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε), {_attn_tends(f"Programs.AttnNet.nP {_ANET} p q",
       f"Ops.causalSoftmaxRow p (fun k => {_AP}.momLim c T t (.s p k)) q")}) ∧
-    (∀ p q, ∀ ε : ℝ, 0 < ε →
+    (∀ p q, ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       {_attn_tends(f"Programs.AttnNet.bPm c.dl {_ANET} p q", f"{_AP}.momLim c T t (.dp p q)")})) ∧
-  ∀ {{D : ℕ}} (sel : Fin D → {_AP}.Fld × ℕ × Fin S), (∀ k, (sel k).2.1 ≤ T) →
-    ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+  ∀ {{D : ℕ}} (sel : Fin D → {_AP}.Fld × ℕ × Fin S) (hd_step_index : ∀ k, (sel k).2.1 ≤ T),
+    ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.GenX.attnLawD d n {{θ | ε ≤ |(∑ i, f fun k =>
         {_AP}.fldW c ({_AP}.netRun c θ (sel k).2.1).weights ({_AP}.wTok c ({_AP}.irg θ)) (sel k).1 (sel k).2.2 i) / n
       - {_AP}.fldLim c T sel f|}}) Filter.atTop (nhds 0)
