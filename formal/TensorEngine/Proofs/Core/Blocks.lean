@@ -385,10 +385,15 @@ private theorem zero_box {s : Layout} {ls : List Nat} {f : Tensor} {q : Coord} {
       simpa [Function.update_of_ne e.1] using hx e.2
     simp [box, hz]
 
-/-- Only sources and products can supply a zero certificate. A supporting
-    source is zero off its live blocks; no law about the live entries. -/
+def combine (s : Layout) (k i j : Nat) (sub : Bool) (v : Nat → Tensor) : Tensor := fun x =>
+  let a := v i (s.arg k i j x)
+  let b := v j (s.arg k j i x)
+  if sub then a - b else a + b
+
+/-- A source is zero off its live blocks; no law about the live entries. -/
 def Forward (s : Layout) (block : Nat → Nat) (mask : Mask) (v : Nat → Tensor) (k : Nat) : Factor → Prop
   | .input b => ∀ x : Coord, Off mask (block (x s.axis)) (if b then .right else .left) → v k x = 0
+  | .plus i j sub => v k = combine s k i j sub v
   | .times i j => v k = product s k i j (v i) (v j)
   | .other => True
 
@@ -407,6 +412,15 @@ private theorem require_sound {s : Layout} {block} {mask : Mask} {v : Nat → Te
     simp only [requireAt] at hq
     split at hq
     · cases b <;> exact h q hq
+    contradiction
+  | plus i j sub =>
+    simp only [requireAt, common] at hq
+    split at hq
+    · rename_i same
+      have a := ih i (s.arg st.size i j q) (by rwa [arg_axis])
+      have b := ih j (s.arg st.size j i q) (by rw [arg_axis, ← beq_iff_eq.mp same]; exact hq)
+      simp only [Forward] at h
+      simp [h,combine,a,b]
     contradiction
   | times i j =>
     simp only [Forward] at h
@@ -511,6 +525,7 @@ private theorem stable_box {s : Layout} {ls : List Nat} {f g : Tensor} {q : Coor
 def Endpoints (s : Layout) (m : Nat → Motion) (u v : Nat → Tensor) (k : Nat) : Change → Prop
   | .fixed => u k = v k
   | .input b => ∀ x : Coord, Stable (m (x s.axis)) (u k x) (v k x) (if b then .right else .left)
+  | .plus i j sub => u k = combine s k i j sub u ∧ v k = combine s k i j sub v
   | .times i j => u k = product s k i j (u i) (u j) ∧ v k = product s k i j (v i) (v j)
   | .other => True
 
@@ -527,6 +542,19 @@ private theorem propagate_sound {s : Layout} {m : Nat → Motion} {u v : Nat →
     simp only [propagate]
     split
     · exact h q
+    trivial
+  | plus i j sub =>
+    simp only [Endpoints] at h
+    rw [h.1,h.2]
+    have a := ih i (s.arg st.size i j q)
+    have b := ih j (s.arg st.size j i q)
+    rw [arg_axis] at a b
+    simp only [propagate,common]
+    split
+    · rename_i same
+      rw [← beq_iff_eq.mp same] at b
+      generalize st[i]?.getD .any = n at a b ⊢
+      cases n <;> cases sub <;> simp [Stable,combine] at a b ⊢ <;> grind
     trivial
   | times i j =>
     simp only [Endpoints] at h

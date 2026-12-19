@@ -159,6 +159,7 @@ def meet (keep : Bool) : Need → Need → Need
 inductive Factor
   | input (right : Bool)
   | times (i j : Nat)
+  | plus (i j : Nat) (sub : Bool)
   | other
 
 def factor (n : Node) : Factor :=
@@ -166,10 +167,17 @@ def factor (n : Node) : Factor :=
   | .input 0 _, [] => .input false
   | .input 1 _, [] => .input true
   | .ein, [i,j] | .co "mul", [i,j] => .times i j
+  | .co "add", [i,j] => .plus i j false
+  | .co "sub", [i,j] => .plus i j true
   | _, _ => .other
+
+/-- A sum or difference inherits any shared certificate of its summands.
+    In particular two independent zero products still sum to zero. -/
+def common (x y : Need) := if x == y then x else .any
 
 def requireAt (st : Array Need) (keep : Bool) : Factor → Need
   | .input right => if keep then (if right then .right else .left) else .any
+  | .plus i j _ => common (st[i]?.getD .any) (st[j]?.getD .any)
   | .times i j => meet keep (st[i]?.getD .any) (st[j]?.getD .any)
   | .other => .any
 
@@ -204,7 +212,7 @@ def moving (keep : Bool) : Need → Need → Need
   | .zero, b | b, _ => if keep then b else .any
 
 inductive Change
-  | fixed | input (right : Bool) | times (i j : Nat) | other
+  | fixed | input (right : Bool) | times (i j : Nat) | plus (i j : Nat) (sub : Bool) | other
 
 def change (n : Node) : Change :=
   match n.op, n.args with
@@ -212,11 +220,13 @@ def change (n : Node) : Change :=
   | _, _ => match factor n with
     | .input b => .input b
     | .times i j => .times i j
+    | .plus i j sub => .plus i j sub
     | .other => .other
 
 def propagate (st : Array Need) (keep : Bool) : Change → Need
   | .fixed => .zero
   | .input b => if keep then (if b then .right else .left) else .any
+  | .plus i j _ => common (st[i]?.getD .any) (st[j]?.getD .any)
   | .times i j => moving keep (st[i]?.getD .any) (st[j]?.getD .any)
   | .other => .any
 

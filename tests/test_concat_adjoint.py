@@ -543,7 +543,14 @@ def test_permanent_zero_peer_is_unused_not_an_initialization_saddle():
         assert te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["b"].lr is not None
 
 
-@pytest.mark.parametrize("keep", [False, True])
+def _average(g, x, keep):
+    # The table witnesses a nonempty four-position mean; "infer" alone gives the divisor guard no lower bound.
+    if keep == "table":
+        return g.position_reduce(x, "avg", keepdim=True, operation="table", table=((.25,) * 4,))
+    return g.position_reduce(x, "avg", keepdim=keep)
+
+
+@pytest.mark.parametrize("keep", [False, True, "table"])
 def test_a_removed_position_cannot_shift_the_readers_contracted_axis(keep):
     from tensor_engine.defn import blocks
     from tensor_engine.torch_model import GraphModel, Shape
@@ -551,7 +558,7 @@ def test_a_removed_position_cannot_shift_the_readers_contracted_axis(keep):
     p, j, r = [g.dim(name, base_size=k) for name, k in zip("pjr", (2, 4, 3))]
     x = g.input("x", p, encoding="dense")
     v = g.input("v", (p, r), encoding="dense")
-    u = g.position_reduce(x, "avg", keepdim=keep)
+    u = _average(g, x, keep)
     a = g.concat([u, g.zero(u)], (j,), "A")
     b = g.concat([g.zero(v), v], (j, r), "B")
     y = g.mix(a, b, j, "y")
@@ -565,8 +572,10 @@ def test_a_removed_position_cannot_shift_the_readers_contracted_axis(keep):
     if not keep:
         target[:, 2:] = 2
     assert torch.equal(value, target) and torch.all(grad == (0 if keep else 1.5))
-    assert (onset(g).nonzero["y"] is None) == keep
-    assert (a.producer in blocks.peers(g)) == keep
+    assert (onset(g).nonzero["y"] is None) == (keep == "table")
+    assert (a.producer in blocks.peers(g)) == bool(keep)
+    if keep is True:
+        assert blocks.DOMAIN in measurable.stated(a.producer, measurable.analyse(g))
     if not keep:
         assert blocks.UNRESOLVED in measurable.stated(a.producer, measurable.analyse(g))
 
@@ -580,17 +589,7 @@ def test_distinct_labelled_reader_programs_reach_the_export(monkeypatch, form):
     op = g.loss_inputs[0].producer
     prim = primitives.of(op)
     original = prim.defn(op)
-    product, gain = original.out.args
-    a, b = product.args
-    if form == "shared":
-        value = t.co("mul", t.co("add", product, product), t.co("mul", gain, t.Const((), 0.5)))
-    elif form == "split_gain":
-        value = t.co("mul", t.co("mul", product, t.Const((), 2.)), t.co("mul", gain, t.Const((), 0.5)))
-    elif form == "reversed":
-        value = t.co("mul", gain, t.ein(product.labels, b, a))
-    else:
-        value = t.co("mul", t.red("sum", (a.labels[2],), t.co("mul", a, b)), gain)
-    definition = t.Defn(value)
+    definition = _variant(original, form)
     ctx = SimpleNamespace(factor=lambda _: 2., dtype=torch.float64)
     xs = [torch.randn(1, 2, 7, n, requires_grad=True, dtype=ctx.dtype) for n in (2, 5)]
     actual = interpret(definition, op, xs, None, ctx)
@@ -603,6 +602,20 @@ def test_distinct_labelled_reader_programs_reach_the_export(monkeypatch, form):
         assert blocks.UNRESOLVED in rule.assumes  # no certified transpose of this explicit reduction
     else:
         assert rule.eps == te.Mono.of(width=-1) and blocks.MOMENTS in rule.assumes
+
+
+def _variant(original, form):
+    product, gain = original.out.args
+    a, b = product.args
+    if form == "shared":
+        value = t.co("mul", t.co("add", product, product), t.co("mul", gain, t.Const((), 0.5)))
+    elif form == "split_gain":
+        value = t.co("mul", t.co("mul", product, t.Const((), 2.)), t.co("mul", gain, t.Const((), 0.5)))
+    elif form == "reversed":
+        value = t.co("mul", gain, t.ein(product.labels, b, a))
+    else:
+        value = t.co("mul", t.red("sum", (a.labels[2],), t.co("mul", a, b)), gain)
+    return t.Defn(value)
 
 
 def test_a_position_run_cannot_move_a_joined_slot():
@@ -713,7 +726,7 @@ def _executed_mix(g, r):
     return vals["y"], grad
 
 
-@pytest.mark.parametrize("keep", [False, True])
+@pytest.mark.parametrize("keep", [False, True, "table"])
 def test_the_value_operand_cannot_lose_a_position_and_pair_its_feature_instead(keep):
     from tensor_engine.defn import blocks
     from tensor_engine.onset import gradient_free
@@ -721,7 +734,7 @@ def test_the_value_operand_cannot_lose_a_position_and_pair_its_feature_instead(k
     p, j, r = [g.dim(name, base_size=k) for name, k in zip("pjr", (2, 4, 4))]
     x = g.linear(g.input("src", p, encoding="dense"), p, "W")
     v = g.input("v", (p, r), encoding="dense")
-    u = g.position_reduce(v, "avg", keepdim=keep)
+    u = _average(g, v, keep)
     a = g.concat([x, g.zero(x)], (j,), "A")
     b = g.concat([g.zero(u), u], (j, r), "B")
     g.loss(g.mix(a, b, j, "y"), MSE)
@@ -731,9 +744,11 @@ def test_the_value_operand_cannot_lose_a_position_and_pair_its_feature_instead(k
         assert output.tolist() == [[0., 0., 2., 2.]]
         expected[:, 2:] = 1
     assert torch.equal(grad, expected)
-    assert (onset(g).nonzero["y"] is None) == ("W" in gradient_free(g)) == keep
+    assert (onset(g).nonzero["y"] is None) == ("W" in gradient_free(g)) == (keep == "table")
     rule = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W"]
-    assert (rule.lr is None) == keep
+    assert (rule.lr is None) == (keep == "table")
+    if keep is True:
+        assert blocks.DOMAIN in rule.assumes
     if not keep:
         assert blocks.UNRESOLVED in rule.assumes
 
@@ -947,11 +962,11 @@ def test_rewiring_a_cut_invalidates_rereading_even_without_a_new_op():
         assert read() == (te.Mono(),) * 3
 
 
-@pytest.mark.parametrize("mask", ["zero", "stop"])
+@pytest.mark.parametrize("mask", ["zero", "stop", "edit"])
 def test_a_phase_view_keeps_refusals_and_can_still_be_parameterized(mask):
     from tests.plants.premise_violations import model
     from tensor_engine.assumptions import BOUNDED_CENTRED_SHARE
-    g = model()
+    g = model(shrink=te.Mono()) if mask == "edit" else model()
     p, j, l, r = [g.dim(n, base_size=k) for n, k in zip("pjlr", (2, 4, 3, 5))]
     x = g.input("src", g.dims["in"], encoding="dense")
     if mask == "stop":
@@ -965,6 +980,10 @@ def test_a_phase_view_keeps_refusals_and_can_still_be_parameterized(mask):
     g.loss(g.mix(join(l, "a"), join(r, "b"), j, "read"), MSE)
     d = te.derive_for(g, te.ADAM, Assumptions(gradient_scale="init"))
     old = te.parameterize(d, te.ADAM)
+    if mask == "edit":
+        assert not old["W_in"].refused
+        d.graph.tensors["small"].producer.attrs["factor"] = te.Mono.of(width=-1)
+        old = te.parameterize(te.derive_for(d.graph, te.ADAM, d.assumptions), te.ADAM)
     e = init_reading(d)
     if mask == "zero":
         assert e.forward["zero(a0)"] is None
@@ -973,3 +992,126 @@ def test_a_phase_view_keeps_refusals_and_can_still_be_parameterized(mask):
     new = te.parameterize(e, te.ADAM)
     assert old["W_in"].refused and old["W_in"].refused == new["W_in"].refused
     assert new["a0"].eps == old["a0"].eps == te.Mono()
+
+
+def _two_blocks(disjoint=True, invalid=False):
+    g = te.Graph()
+    s, p, j, r = [g.dim(n, base_size=k) for n, k in zip("spjr", (2, 2, 4, 3))]
+    x = g.input("x", s, encoding="dense")
+    w = g.linear(x, p, "W")
+    a = g.concat([g.zero(w) if disjoint else w, w], (j,), "A")
+    z = g.linear(x, (p, r), "Z")
+    first = z
+    if invalid:
+        first = g.scale(z, te.Mono(), "bad")
+        first.producer.attrs.update(table_value=0., table_divide=True)
+    b = g.concat([first, g.zero(z) if disjoint else g.scale(z, te.Mono.of(width=-1))], (j, r), "B")
+    return g, g.mix(a, b, j, "y")
+
+
+@pytest.mark.parametrize("form", ["original", "shared", "split_gain", "reversed"])
+def test_a_permanent_zero_summand_cannot_change_the_training_solution(monkeypatch, form):
+    opt = te.SGD if form in ("original", "split_gain") else te.ADAM
+
+    def solve_head(joined):
+        g, y = _two_blocks()
+        v = g.input("v", y.dims, encoding="dense")
+        small = g.scale(v, te.Mono.of(width=-1), "small")
+        g.loss(g.linear(g.add(y, small, "u") if joined else small, g.dims["s"], "head"), MSE)
+        for name in ("W", "Z"):
+            g.loss(g.tensors[name], MSE)
+        if joined and form != "original":
+            prim = primitives.of(y.producer)
+            definition = _variant(prim.defn(y.producer), form)
+            monkeypatch.setattr(prim, "defn", lambda _: definition)
+        d = te.derive_for(g, opt)
+        if joined:
+            assert onset(g).change["y"] is d.delta["y"] is d.attained_delta["y"] is None
+            e = init_reading(d)
+            assert e.trained("y") is e.vanishing()["y"] is None
+            assert "y" not in e.lazy()
+            assert te.parameterize(e, opt)["W"].lr is not None
+            assert all(step["head"] == te.Mono.of(width=-1) for step in orders(d, opt).grad)
+        rule = te.parameterize(d, opt)["head"]
+        return d.params["head"].grad, rule.init_std, rule.lr, rule.eps
+
+    expected = solve_head(False)
+    assert expected[0] == te.Mono.of(width=-1) and expected[1] == te.Mono.of(width=1)
+    assert solve_head(True) == expected
+
+
+def test_a_block_with_an_undefined_producer_cannot_witness_disjointness():
+    from tensor_engine.defn import blocks
+    g, y = _two_blocks(invalid=True)
+    for tensor in (y, g.tensors["W"], g.tensors["Z"]):
+        g.loss(tensor, MSE)
+    bad = g.tensors["bad"].producer
+    ctx = SimpleNamespace(dtype=torch.float32, size=lambda d: d.extent, factor=lambda _: 1.)
+    z = torch.ones(1, 1, 2, 3)
+    v = primitives.of(bad).defn(bad).executes_as([z], None, ctx)
+    inputs = [torch.tensor([[[0., 0., 1., 1.]]]), torch.cat([v, torch.zeros_like(z)], dim=2)]
+    assert primitives.of(y.producer).defn(y.producer).executes_as(inputs, None, ctx).isnan().all()
+    assert not blocks.guarded(g) and onset(g).nonzero["y"] == 0
+    d = te.derive_for(g, te.ADAM)
+    assert init_forward(d)["y"] is not None and blocks.DOMAIN in d.stated
+
+
+def test_an_unpaired_join_does_not_require_a_rational_transport():
+    g = te.Graph()
+    p, j = g.dim("p", base_size=2), g.dim("j", base_size=4)
+    w = g.linear(g.input("x", p, encoding="dense"), p, "W")
+    g.loss(g.scale(g.concat([w, w], (j,), "A"), te.Mono(), base_factor=float("inf")), MSE)
+    assert onset(g).update["W"] == 1
+    assert te.derive_for(g, te.ADAM).grad["W"] == te.Mono()
+
+
+def test_rebinding_recomputes_both_the_steady_forward_and_the_loss_seed():
+    from tensor_engine.objectives import Objective
+    from tensor_engine.readings import step_one_orders
+    g, y = _two_blocks(disjoint=False)
+    g.loss(g.linear(y, g.dim("h", width=1, base_size=3), "head"), MSE)
+    d = te.derive_for(g, te.ADAM, Assumptions(gradient_scale="init"))
+    out, = d.graph.loss_inputs
+    b = d.graph.tensors["B"].producer
+
+    def check(seed, grad):
+        e = init_reading(d)
+        assert e.grad["head"] == seed and e.params["head"].grad == grad
+        for read in (orders, step_one_orders):
+            run = read(d, te.ADAM)
+            assert run.tensor_grad[0]["head"] == seed and run.grad[0]["head"] == grad
+
+    small = te.Mono.of(width=-1)
+    with rule_memo.scope():
+        check(small, small)
+        d.graph.objectives[out] = Objective("mse", "sum", "mean", "mean")
+        check(te.Mono(), te.Mono())
+        b.inputs = (b.inputs[1],) * 2
+        check(te.Mono(), small)
+
+
+def test_physical_extent_dags_are_not_hashed_as_trees():
+    from tensor_engine.defn import blocks
+
+    class Counted(int):
+        hits = 0
+
+        def __hash__(self):
+            Counted.hits += 1
+            return super().__hash__()
+
+    g = te.Graph()
+    p, j, r = [g.dim(n, base_size=k) for n, k in zip("pjr", (2, 4, 3))]
+    x = g.input("x", p, encoding="dense")
+    x.layout = ("batch", Counted(2), p)
+    for i in range(10):
+        x = g.concat([x, x], (p,), f"repeat{i}", along="positions")
+    a = g.concat([x, x], (j,), "A")
+    v = g.input("v", (p, r), encoding="dense")
+    b = g.concat([v, v], (j, r), "B")
+    g.loss(g.mix(a, b, j, "y"), MSE)
+    Counted.hits = 0
+    with rule_memo.scope():
+        assert blocks.peers(g)[a.producer] is b.producer
+        hash(blocks.boundary(g))
+    assert Counted.hits <= len(g.ops)

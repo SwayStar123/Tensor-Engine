@@ -429,7 +429,7 @@ def gradient_cuts(graph: Graph) -> tuple[frozenset[str], dict[str, frozenset]]:
     null = invariances(graph, dominated=eps_dominated(graph)).null_uses
 
     from .defn import blocks
-    paired, zeros = blocks.peers(graph), blocks.permanent(graph)
+    paired, zeros = blocks.guarded(graph), blocks.permanent(graph)
     dead = blocks.cuts(graph, zeros)
 
     def cut(op):
@@ -643,8 +643,8 @@ def _live_gradients(graph: Graph, values: dict, pzero: dict[str, bool], null: fr
     the loss is invariant to in its parameter, `Invariances.null_uses`), and the zero flags of every tensor's loss
     gradient (an ``ignored`` tensor's, one the loss is invariant to, is zero), at the tensors' known ``values``
     (`_values`; None: not known one), read by `Primitive.backward_zero` (as zero flags) and `Primitive.flat_at`."""
-    from .defn.blocks import peers, permanent
-    paired = peers(graph)
+    from .defn.blocks import guarded, permanent
+    paired = guarded(graph)
     # The all-parameters-live reading still has permanent zeros, e.g. a zero peer block.
     z = _zero_flags(values)
     z.update(dict.fromkeys(permanent(graph), True))
@@ -1202,10 +1202,10 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
         if block_reading:
             # evaluate_resolved is an internal, unqualified sweep. Publish this phase's
             # readings without discarding the requirements of the scales being reread.
-            from .solve import _export_premises, _state_upstream_premises, _withhold_refuted
+            from .solve import _export_premises, _post_solve_premises, _state_upstream_premises, _withhold_refuted
 
             def retained(premises):
-                return premises if unchanged else tuple(s for s in premises if s != blocks.MOMENTS)
+                return premises if unchanged else tuple(s for s in premises if s not in (blocks.MOMENTS, blocks.DOMAIN))
 
             e.stated = tuple(dict.fromkeys(retained(derivation.stated) + e.stated))
             e.param_stated = {p: retained(ps) for p, ps in derivation.param_stated.items()}
@@ -1217,7 +1217,9 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
             if unchanged:
                 e.decided = tuple(dict.fromkeys(derivation.decided + e.decided))
             else:
-                if not core.available():
+                if core.available():
+                    _post_solve_premises(e)
+                else:
                     e.stated += (core.UNAVAILABLE,)
                 _state_upstream_premises(e, None, uses=blocks.unresolved(e.graph))
             _export_premises(e, derivation.gradient_sized, zero=provenance.zero_set(derivation))
@@ -1544,6 +1546,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     geometry = param_geometry(graph)
     trained = [p for p, r in derivation.params.items() if r.mu is not None]      # not frozen or untrained
     zero = zero_init_params(derivation)
+    rebound = derivation.block_boundary is not None and reading_key(derivation) != derivation.block_boundary
     dormant = zero - set(trained)       # frozen zero-init: zero for good, never read at its stand-in growth
     stepping = [p for p in trained if optimizer.steps_at_zero_gradient(graph.params[p], geometry[p])]
     on = onset(graph, zero, strict=False, stepping=stepping)
@@ -1652,7 +1655,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         # ``reading`` too: it changes how changes and gradients are read, not the forward)
         still_zero = {p for p in zero_init if grown[p] is None}
         nonzero = {t for t in graph.tensors if on.nonzero[t] is not None and on.nonzero[t] < k}
-        plain = not dormant and None not in derivation.forward.values() and all(
+        plain = not dormant and not rebound and None not in derivation.forward.values() and all(
             grown[p] == scales[p].grown for p in zero_init)
         forward = derivation.forward if plain else _forward_at(derivation, now, before, still_zero | dormant, nonzero)
         if aligned and raising and k > 1 and recur & kept.keys():

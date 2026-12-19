@@ -745,18 +745,18 @@ class Derivation(DesiderataReport):
         """Its issues but the `NotMaximal` ones, whose rules are sound below their maximum."""
         return [issue for issue in self.issues if not isinstance(issue, NotMaximal)]
 
-    def trained(self, name: str) -> Mono:
-        """A tensor's scale in training: its init scale or its change per step, whichever is larger."""
-        return mono_max([self.forward[name]] + [v for v in (self.delta[name],) if v is not None])
+    def trained(self, name: str) -> Mono | None:
+        """The larger of init and change, or None if both are exactly zero in this reading."""
+        return mono_max(v for v in (self.forward[name], self.delta[name]) if v is not None)
 
     def noise_ratio(self) -> dict[str, Mono]:
         """Noise-to-signal exponent of every tensor the noise reaches: its noise minus its trained scale. 0: the
         noise is a Theta(1) part of the tensor (its effect does not vanish); negative: it fades with scale."""
         return {t: n - self.trained(t) for t, n in self.noise.items() if n is not None}
 
-    def vanishing(self) -> dict[str, Mono]:
-        """Tensors that go to zero with scale at init (fine for logits, suspicious elsewhere)."""
-        return {t: s for t, s in self.forward.items() if s != ONE and s.le(ONE)}
+    def vanishing(self) -> dict[str, Mono | None]:
+        """Tensors that go to zero with scale at init, including exact zeros in a phase reading."""
+        return {t: s for t, s in self.forward.items() if s is None or s != ONE and s.le(ONE)}
 
     def lazy(self) -> dict[str, Mono | None]:
         """Computed tensors that do not learn: their change per step is small relative to their
@@ -777,7 +777,8 @@ class Derivation(DesiderataReport):
 
     def _learning(self) -> list[Tensor]:
         """The tensors the non-lazy desideratum reads: every computed one outside the streams (`_in_stream`)."""
-        return [t for t in self.graph.tensors.values() if t.producer is not None and not _in_stream(t.producer)]
+        return [t for t in self.graph.tensors.values() if t.producer is not None and not _in_stream(t.producer)
+                and self.forward[t.name] is not None]
 
     def _own_budget(self, name: str) -> Mono:
         from .roles import stream_maps
@@ -2055,6 +2056,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
         ctx.deviation_parts.update({(t, flow.axis): (fwd[t], None) for t in copies.inputs(graph, flow)})
 
     block_readers = adjoint_blocks.readers(graph)
+    permanent = adjoint_blocks.permanent(graph)
     for op in graph.ops:
         out = op.output
         name = op.param.name if op.param else None
@@ -2074,6 +2076,12 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                                else None)
                 means_of[out] = _write_means(graph, op, fwd, OwnExponents(live, ctx))
                 raw_forward_terms = _forward(op, xs, live.get(name), ctx, own_of[out], means_of[out])
+            # A positive power of an identically zero operand contributes no term
+            # to a live maximum. Keep the concrete bound for a zero output itself.
+            if permanent and out.name not in permanent:
+                remaining = [t for t in raw_forward_terms if not isinstance(t, Affine) or not any(
+                    v.kind == "F" and v.owner in permanent and c > 0 for v, c in t.coeffs)]
+                raw_forward_terms = remaining or raw_forward_terms
             forward_terms = [ctx.sound(t) for t in raw_forward_terms]
             ctx.operands = None
             forward_frozen = ctx.used_known
@@ -2109,7 +2117,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 witness = lower(terms, why, required=True)
                 imposed.append((op.factor.axes, Desideratum("imposed_scale", tuple(-term for term in witness.terms), why,
                                                             witness=witness, form=Below())))
-            exact_inputs = [exact[t] for t in rules.operands(op)]
+            exact_inputs = [None if t.name in permanent else exact[t] for t in rules.operands(op)]
             # (a stream read in training has no exact init form: its rule's requirements are read at the bound above)
             # (a use split by its own fraction is a max of terms: no exact form)
             exact_terms = list(dict.fromkeys(rule_forward(op, exact_inputs, live.get(name), ctx)
@@ -2150,6 +2158,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             delta_before = len(used)
             operand_xs = [fwd[t] for t in rules.operands(op)]
             terms = _delta_terms(op, operand_xs, change, live.get(name), frozen.get(name), ctx)
+            if out.name in permanent:
+                terms = {c: [] for c in CHANNELS}
             ctx.frozen = ctx.used_known
         # The desiderata are lower bounds: none rests on a claim reading that is not attained (`attainment.Unattained`).
         # A part an op may absorb (`_blurred`) leaves its verdicts open (`evaluate`), not its rows.
@@ -2219,7 +2229,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
         # (and for a parameter feeding an identity stream's start, in both builds: `carried_of`)
         if (with_desiderata or out in seeds) and not _in_stream(op):
             at_exact = terms
-            if None not in exact_inputs:
+            if out.name not in permanent and None not in exact_inputs:
                 # the same rule with positive reads exact: its minimums are the main build's (negative reads already
                 # take `divisors`), and its rows are the main rows with an upper bound F replaced by a smaller value
                 # (not `_scratch`: it shares the main build's minimums, adding none)
@@ -2298,7 +2308,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             # (without desiderata only the presence of an alternative is read: the upper-bound terms, not the exact ones)
             own_terms = terms if at_exact is None else at_exact
             change_terms_of[out] = [term for c in CHANNELS for term in own_terms[c]]
-            attained_terms_of[out] = own_terms if whole else _attained_change(
+            attained_terms_of[out] = own_terms if whole or out.name in permanent else _attained_change(
                 readings, op, operand_xs, change, live, frozen, partial, _carries_attained(op, unattained),
                 name not in weak_params, claims_ok, a, known, ctx,
                 exact if (with_desiderata or out in seeds) and None not in exact_inputs else None)
@@ -4991,6 +5001,7 @@ def _state_consumer_sums(d: Derivation) -> None:
     zero = {name for name, p in graph.params.items() if p.zero_init}
     unattained, cut = _unattained(graph, zero, a), unattained_paths(graph, a, zero).edges
     paired = adjoint_blocks.peers(graph)
+    guarded = adjoint_blocks.guarded(graph)
     inactive = adjoint_blocks.permanent(graph)
     cuts = adjoint_blocks.cuts(graph, inactive)
     found: dict[Tensor, list[tuple[Op, Mono, Mono | None]]] = {}
@@ -5004,7 +5015,7 @@ def _state_consumer_sums(d: Derivation) -> None:
 
         def gradients():
             if op in paired:
-                return adjoint_blocks.pull(paired[op], scale, g, inactive, reported=True)
+                return adjoint_blocks.pull(paired[op], scale, g, inactive if op in guarded else (), reported=True)
             return rules.backward(op, xs, g, p, factor, a)
 
         def run():
@@ -9072,12 +9083,13 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward
     (`_refused`)."""
     # An init-only report can expose exact zeros as None. Recompute the concrete
     # steady bound at these scales rather than feeding those markers to the sweep.
-    if forward is None and None not in d.forward.values():
+    if (forward is None and None not in d.forward.values()
+            and (d.block_boundary is None or adjoint_blocks.boundary(d.graph) == d.block_boundary)):
         forward = d.forward
     seed = _EvalContext(d.graph, a, d.evaluated_factors)
     seed.low = {t: low[t.name] for t in d.graph.tensors.values() if (low or {}).get(t.name) is not None}
     seed.fell = fell
-    seed.inactive = inactive
+    seed.inactive = inactive | adjoint_blocks.permanent(d.graph)
     # open (todo O6): an onset state's regimes reach no derivation's stated list, as `Orders.stated` does not
     ctx, fwd, change, _ = _sweep(d.graph, scales, a, d.evaluated_factors, forward=forward, like=seed)
     if attained is not None:
@@ -10624,6 +10636,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
     stream_ops = []         # (stream, writes, the change read) of each stream op
     zero = {t: False for t in fwd}
     block_readers = adjoint_blocks.readers(graph)
+    permanent = adjoint_blocks.permanent(graph)
     for op in graph.ops:
         out = op.output
         name = op.param.name if op.param else None
@@ -10681,6 +10694,9 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
                  and not (_in_stream(op) and graph.stream_of(out).name in summed)
                  and (_in_stream(op) or not _role_gaps(_delta_readings(unattained, op, change, params,
                                                                        ctx.assumptions))))
+        if out.name in permanent:
+            terms = {c: [] for c in CHANNELS}
+            whole = True
         if injected and out in injected:
             terms[Channel.LOCAL] = terms[Channel.LOCAL] + [injected[out]]
         if _in_stream(op):
@@ -11008,6 +11024,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         for a in axes(t):
             parts.setdefault((t, a), []).extend(values)
     paired = adjoint_blocks.peers(graph)
+    guarded = adjoint_blocks.guarded(graph)
     inactive = ctx.inactive | adjoint_blocks.permanent(graph)
     cuts = adjoint_blocks.cuts(graph, inactive)
     grad: dict[Tensor, Mono | None] = {}
@@ -11044,7 +11061,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
 
         def run(corners, op=op, g=g, p=p, factor=factor):
             if op in paired:
-                values = adjoint_blocks.pull(paired[op], fwd.__getitem__, g, inactive)
+                values = adjoint_blocks.pull(paired[op], fwd.__getitem__, g, inactive if op in guarded else ())
                 # Centering a block is bounded by the block. Retain the copy rule's exact nulls.
                 if symmetry is None:
                     return values, [{} for _ in values]
@@ -11077,7 +11094,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
 
         def unread_run(corners=corners, op=op, u=u, p=p, factor=factor):
             if op in paired:
-                return adjoint_blocks.pull(paired[op], fwd.__getitem__, u, inactive)
+                return adjoint_blocks.pull(paired[op], fwd.__getitem__, u, inactive if op in guarded else ())
             return _largest([rules.backward(op, xs, u, p, factor, ctx.assumptions) for xs in corners])
         uxs = unread_run() if u is not None else [None] * len(op.inputs)
         lowered = None

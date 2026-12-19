@@ -11,7 +11,7 @@ from ..exponents import Mono, mono_max, representation
 from ..graph import Dim
 from . import diff, layout, normalise, reads, scalar, term
 from .evidence import sequence
-from .memo import dependent, fact, scope, term_for
+from .memo import TupleIndex, dependent, fact, scope, term_for
 from .run import spread_axes
 
 
@@ -24,9 +24,16 @@ MOMENTS = Stated(
     "Scalar transports use the same fixed nonzero gain at both endpoints and on the adjoint.")
 
 
+DOMAIN = Stated(
+    "contraction block domain undetermined",
+    "An upstream divisor or reduction domain is not certified. The block exponents describe only defined, "
+    "finite executions; no exact disjoint-support, gradient-cut or stillness inference is made here.")
+
+
 UNRESOLVED = Stated(
     "concat block gradients undetermined",
-    "A reader combines feature joins without a verified common partition and slice adjoint for every use. "
+    "A reader combines feature joins without a verified common partition, slice adjoint and forward "
+    "support and motion laws for every use. "
     "Whole-gradient estimates here require representative slices; they need not even bound individual "
     "blocks and do not establish undamped onset. Where both partitions have many distinct partners, "
     "exact disjoint support and first motion may also be undetermined.")
@@ -80,10 +87,10 @@ def _wire(join, out, sizes):
     if not all(isinstance(a, term.Input) for a in out.args):
         return None
     local, shapes = {}, _shapes(join)
+    index = sizes.setdefault(TupleIndex, TupleIndex())
 
     def width(d):
-        key = d.extent if isinstance(d, Dim) and d.extent is not None else d
-        return sizes.setdefault(key, len(sizes))
+        return index.key(d.extent if isinstance(d, Dim) and d.extent is not None else d)
 
     def placement(a, part):
         x = join.inputs[a.index]
@@ -150,7 +157,7 @@ def _pair(reader, d, i, joins, *, bindings=None):
             if key not in cache:
                 try:
                     cache[key] = _wire(join, out, sizes)
-                except (NotImplementedError, ValueError, core.CoreError):
+                except (NotImplementedError, ValueError, ArithmeticError, core.CoreError):
                     cache[key] = None  # unsupported placement: do not retry for each reader
             axes.append(labels[axis])
             if cache[key] is None:
@@ -160,7 +167,7 @@ def _pair(reader, d, i, joins, *, bindings=None):
             target = _slots(reader.inputs[k], ports[k].labels, rank)
             sides.append(f"{cache[key]} {source} {target}")
         return _reply(axes[i], sides[i], axes[j], sides[j], f"{i} {j} {shapes} {wire}")
-    except (NotImplementedError, ValueError, core.CoreError):
+    except (NotImplementedError, ValueError, ArithmeticError, core.CoreError):
         return None  # no labelled adjoint or no binding through this placement
 
 
@@ -193,8 +200,27 @@ def _transport(op, definition):
         factors = sequence(int(isinstance(n, term.Fac)) for n in nodes)
         return (core.ask(f"blocks.gain {wire} {factors}") == "true"
                 and scalar.scalar(op, definition).safe and normalise.multiple(op, definition.out, ()))
-    except (ValueError, core.CoreError):
+    except (ValueError, ArithmeticError, core.CoreError):
         return False
+
+
+def _undefined(graph, candidates):
+    """The real-valued support proofs require every upstream divisor guard."""
+    from ..primitives import of
+    needed = {op.output for op, _, _ in candidates}
+    for op in reversed(graph.ops):
+        if op.output in needed:
+            needed.update(op.inputs)
+    missing = set()
+    for op in graph.ops:
+        if op.output not in needed:
+            continue
+        try:
+            if any(t in missing for t in op.inputs) or not of(op).divisor_nonzero(op, [False] * len(op.inputs)):
+                missing.add(op.output)
+        except (NotImplementedError, ValueError, ArithmeticError, core.CoreError):
+            missing.add(op.output)
+    return missing
 
 
 @dependent
@@ -202,7 +228,7 @@ def _transport(op, definition):
 def _plans(graph, native, length):
     """Trace the two partitions, retaining unknown transports for explicit qualification."""
     from ..primitives import of
-    joins, transports, unresolved = {}, set(), set()
+    joins, paths = {}, []
     candidates = []
     for op in graph.ops:
         if (out := _join(op)) is not None:
@@ -216,33 +242,42 @@ def _plans(graph, native, length):
             x, = op.inputs
             if x.dims == op.output.dims:
                 joins[op.output] = parts[0]
-                if (x not in unresolved and native and d is not None and op.param is None
-                        and _transport(op, d)):
-                    transports.add(op)
-                else:
-                    unresolved.add(op.output)
+                paths.append((op, d))
         elif len(parts) >= 2 and d is not None and not isinstance(d.out, term.Move):
             candidates.append((op, d, parts))
 
+    transports, unresolved = set(), set()
+    if candidates and native:
+        for op, d in paths:
+            x, = op.inputs
+            if x not in unresolved and d is not None and op.param is None and _transport(op, d):
+                transports.add(op)
+            else:
+                unresolved.add(op.output)
     exclusive = _exclusive(graph, transports) if candidates and native else {}
-    found, pending, forward = {}, set(), {}
+    undefined = _undefined(graph, candidates) if candidates and native else set()
+    found, pending, forward, guarded = {}, set(), {}, {}
     bindings = {}, {}
     for reader, d, parts in candidates:
+        effects = None
         for i, (op, out) in enumerate(parts):
             matched = (native and len(reader.inputs) == 2 and len(op.inputs) == len(parts[1 - i][0].inputs)
                        and not any(t in unresolved for t in reader.inputs)
                        and _pair(reader, d, i, parts, bindings=bindings) == "true")
-            if matched and exclusive.get(op.output) == (reader, i):
-                found[op] = parts[1 - i][0]
-            else:
-                pending.add(op)
-            if matched and reader not in forward:
+            if matched and effects is None:
                 nodes, wire, labels = scalar.program(reader, d)
                 leaf = next(n for n in nodes if isinstance(n, term.Input) and n.index == i)
                 axis = labels[_axis(op, out, leaf)]
                 effects = core.ask(f"blocks.effects {axis} {wire}").split()
                 pair = tuple(join for join, _ in parts)
-                forward[reader] = (pair, effects)
+                if reader.output not in undefined:
+                    forward[reader] = (pair, effects)
+            if matched and effects == ["true", "true"] and exclusive.get(op.output) == (reader, i):
+                found[op] = parts[1 - i][0]
+                if reader in forward:
+                    guarded[op] = found[op]
+            else:
+                pending.add(op)
     # A comparison costs k slots. Charge 2 to its input edges and k/n + k/m
     # to the two partitions (fractional shares per distinct partner). This sums
     # to at most the graph's edge count and always covers a sole reader.
@@ -255,7 +290,7 @@ def _plans(graph, native, length):
         if k * n * m > 2 * n * m + k * (n + m):
             # Neither total adjoint can have an exclusive path. Keep the unresolved statement.
             del forward[reader]
-    return found, pending, forward
+    return found, pending, forward, guarded
 
 
 @dependent
@@ -263,17 +298,18 @@ def _binding(graph, native, length):
     """A solved proof also depends on placements absent from canonical op ordering."""
     from ..primitives import of
     _plans(graph, native, length)  # observe the records before memoising in this structural scope
-    placements = tuple((t, t.layout, t.placement, t.encoding) for t in graph.tensors.values())
+    index = TupleIndex()
+    placements = tuple((t, index.key(t.layout), index.key(t.placement), t.encoding) for t in graph.tensors.values())
     definitions = tuple(getattr(f, "__func__", f) for op in graph.ops for f in (of(op).defn,))
-    return native, graph._content_key(), placements, definitions, repr(graph.counts), repr(graph.objectives)
+    return native, graph._content_key(), placements, tuple(index.ids), definitions, repr(graph.counts)
 
 
 def boundary(graph):
-    return _binding(graph, core.available(), len(graph.ops))
+    return _binding(graph, core.available(), len(graph.ops)), tuple(graph.objectives.items())
 
 
 def has_candidates(graph):
-    found, pending, _ = _current(graph)
+    found, pending, _, _ = _current(graph)
     return bool(found or pending)
 
 
@@ -326,7 +362,13 @@ def still(binding, changed, before, after):
 
 
 def peers(graph):
+    """Symbolic scale readings on the stated real domain."""
     return _current(graph)[0]
+
+
+def guarded(graph):
+    """Only these restrictions may establish exact gradient cuts."""
+    return _current(graph)[3]
 
 
 @dependent
@@ -390,12 +432,13 @@ def _cuts(graph, inactive):
 def stated(graph, op, premises):
     if REPRESENTATIVE_SELECTION not in premises:
         return premises
-    found, pending, _ = _current(graph)
+    found, pending, _, exact = _current(graph)
     if op in pending:
         return (*premises, UNRESOLVED)
     if op not in found:
         return premises
-    return tuple(s for s in premises if s not in (INPUT_PROPORTIONAL_UPDATE, REPRESENTATIVE_SELECTION)) + (MOMENTS,)
+    retained = tuple(s for s in premises if s not in (INPUT_PROPORTIONAL_UPDATE, REPRESENTATIVE_SELECTION))
+    return retained + ((MOMENTS,) if op in exact else (MOMENTS, DOMAIN))
 
 
 def _comparison(x, whole):

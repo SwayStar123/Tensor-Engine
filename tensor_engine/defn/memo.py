@@ -116,3 +116,28 @@ def invalidate(owner=None, key=None):
         state.keys.clear()
         state.objects.clear()
         state.alive.clear()
+
+
+class TupleIndex:
+    """Intern immutable count-expression DAGs without hashing their unfolded trees."""
+
+    def __init__(self):
+        self.ids = {}
+        self.nodes = {}
+
+    def key(self, root):
+        pending = [root]
+        while pending:
+            value = pending.pop()
+            if id(value) in self.nodes:
+                continue
+            if isinstance(value, tuple):
+                missing = [v for v in value if id(v) not in self.nodes]
+                if missing:
+                    pending.extend([value, *missing])
+                    continue
+                key = tuple(self.nodes[id(v)][1] for v in value)
+            else:
+                key = value
+            self.nodes[id(value)] = value, self.ids.setdefault(key, len(self.ids))
+        return self.nodes[id(root)][1]

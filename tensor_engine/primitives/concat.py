@@ -8,7 +8,7 @@ from typing import Literal, get_args
 import numpy as np
 
 from ..defn import movement, term
-from ..defn.memo import table, term_for
+from ..defn.memo import TupleIndex, table, term_for
 from .. import provenance, rulelang
 from ..assumptions import (INPUT_PROPORTIONAL_UPDATE, REPRESENTATIVE_SELECTION, GradientScale,
                            Stated)
@@ -70,15 +70,19 @@ def _placed(prim, op: Op) -> list[tuple] | None:
 
 def _exact_lead(x, n):
     """Equal extent expressions identify the same length; equal scaling exponents do not."""
-    def recorded(value):
+    recorded = table(_exact_lead)
+
+    def known(value):
         if isinstance(value, tuple):
-            return value[0] == "input" or all(map(recorded, value[1:]))
+            if id(value) not in recorded:
+                recorded[id(value)] = value, value[0] == "input" or all(map(known, value[1:]))
+            return recorded[id(value)][1]
         return value == "batch" or isinstance(value, (int, Dim))
 
     layout = x.physical_layout
     if layout is None or len(layout) != n + len(x.dims) or layout[n:] != x.dims:
         return None
-    return layout[:n] if all(map(recorded, layout[:n])) else None
+    return layout[:n] if all(map(known, layout[:n])) else None
 
 
 def _lead_source(t):
@@ -109,7 +113,8 @@ def _lead_source(t):
 
 def _broadcast(inputs, lead, args):
     """Unrelated operands can have singleton leading axes, each copied to the common length."""
-    extents = {_exact_lead(x, len(lead)) for x in inputs}
+    index = table(_broadcast).setdefault(TupleIndex, TupleIndex())
+    extents = {None if row is None else index.key(row) for row in (_exact_lead(x, len(lead)) for x in inputs)}
     if None not in extents and len(extents) == 1:
         return args
     if len(inputs) < 2 or len({_lead_source(x) for x in inputs}) == 1:
