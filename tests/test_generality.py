@@ -4,7 +4,7 @@ import math
 import pickle
 import re
 import subprocess
-from dataclasses import fields, replace
+from dataclasses import fields, is_dataclass, replace
 from fractions import Fraction
 from functools import cache
 from hashlib import sha256
@@ -66,6 +66,26 @@ def surround(layout):
     return g, inputs[:2] if layout == "scores" else inputs, finish
 
 
+def canonical(value):
+    """Never use a monomial's display spelling as an axis identity, even in nested evidence."""
+    if isinstance(value, Mono):
+        return ("Mono", tuple((axis, p.numerator, p.denominator) for axis, p in value.powers))
+    if is_dataclass(value) and not isinstance(value, type):
+        return (type(value).__qualname__, tuple((f.name, canonical(getattr(value, f.name)))
+                                               for f in fields(value) if f.repr or f.compare))
+    if isinstance(value, (tuple, list)):
+        return tuple(map(canonical, value))
+    if isinstance(value, dict):
+        return tuple(sorted(((canonical(k), canonical(v)) for k, v in value.items()), key=repr))
+    if isinstance(value, (set, frozenset)):
+        return tuple(sorted(map(canonical, value), key=repr))
+    return value
+
+
+def digest(value):
+    return sha256(repr(canonical(value)).encode()).hexdigest()[:20]
+
+
 def fingerprint(definition, *, structural=False):
     indexes, labels = {}, {}
 
@@ -95,7 +115,7 @@ def fingerprint(definition, *, structural=False):
                     record(slot)
         record(node)
     assert "0x" not in repr(dag)
-    return sha256(repr(dag).encode()).hexdigest()[:20]
+    return digest(dag)
 
 
 def term_index(text):
@@ -425,25 +445,34 @@ def coefficients(result, rules=None):
             assert credit.level == Level.STATED and set(credit.stated) == required
             assert not credit.misses and not credit.issues
         rows[name] = row
-    # References name corresponding sites identically. Compare whole Stated records, not just tags.
-    premises = {name: set(rule.assumes) for name, rule in rules.items()}
-    premises[None] = set(result.stated)
-    premises.update({f"param/{k}": set(v) for k, v in result.param_stated.items() if v})
+    # Ordinary Stated equality ignores classification. Check it before deduplicating.
+    memo = {}
+
+    def records(items):
+        unique = {}
+        for item in items:
+            key = evidence_key(item, memo)
+            assert unique.setdefault(item, key) == key, f"conflicting evidence: {item.name}"
+        return set(unique)
+
+    premises = {name: records(rule.assumes) for name, rule in rules.items()}
+    premises[None] = records(result.stated)
+    premises.update({f"param/{k}": records(v) for k, v in result.param_stated.items() if v})
     premises["qualification"] = {GradientBound(name, "scope", (r.step_share, r.qualified_by,
                                                                r.decay_reading, r.decay_readings))
                                   for name, r in rules.items()}
     premises["verification"] = {GradientBound(name, "proof", tuple(sorted(rule.verification.items())))
                                 for name, rule in rules.items()}
     assert all(premises.values())
-    premises.update({f"op/{key}": set(items) for key, items in result.op_stated.items() if items})
+    premises.update({f"op/{key}": records(items) for key, items in result.op_stated.items() if items})
     facts = measurable.analyse(result.graph)
     for op in result.graph.ops:
-        premises[f"effective/{op.output.name}"] = set(result.stated_at(op, facts))
+        premises[f"effective/{op.output.name}"] = records(result.stated_at(op, facts))
     for key, decisions in [("obligations", result.decided), *((f"rule/{k}", r.decided) for k, r in rules.items())]:
         assert not any(d.outcome == Decision.FAILED for d in decisions)
         premises[key] = set(decisions)
     premises["gradients"] = gradient_evidence(result)
-    premises["conventions"] = set(result.conventions)
+    premises["conventions"] = records(result.conventions)
     premises["gradient_sized"] = {GradientBound(name, "gradient-sized", ()) for name in result.gradient_sized}
     premises["claims"] = {GradientBound(name, "claim", ()) for name in result.claims_read}
     premises["refutations"] = {GradientBound(site, "refuted", (reason,)) for site, reason in result.refuted_premises}
@@ -531,7 +560,7 @@ def evidence_key(s, memo=None):
             return None
         if id(record) not in memo:
             key = evidence_key(record, memo)
-            memo[id(record)] = record, sha256(repr(key).encode()).hexdigest()
+            memo[id(record)] = record, digest(key)
         return memo[id(record)][1]
 
     if isinstance(s, Stated):
@@ -547,7 +576,7 @@ def evidence_key(s, memo=None):
 def check_premises(name, answer):
     # Stated's record includes its mathematical statement, evidence and application sites.
     memo = {}
-    actual = {(f"{name}:{site or '*'}", f"{s.name} {sha256(repr(evidence_key(s, memo)).encode()).hexdigest()[:20]}")
+    actual = {(f"{name}:{site or '*'}", f"{s.name} {digest(evidence_key(s, memo))}")
               for site, statements in answer.premises.items() for s in statements}
     needed = premise_index()[name]
     assert needed == actual, (needed - actual, actual - needed)
@@ -663,11 +692,8 @@ def run(name, probe, respelling, registered=None):
     if registered is not None:
         distinct(registered, name, definition)
 
-    def validate(derived, start, output):
-        # A transposed use changes logical coordinates, not GraphModel's stored Adam layout.
-        use = derived.graph.tensors[output.name].producer
-        flipped = use.param is not None and use.param.is_matrix and of(use).param_transposed(use)
-        transpose = probe.transpose != flipped
+    def validate(derived, start, output, transpose=False):
+        # The candidate must consume exactly the coordinates declared by the user.
         rules = parameterize(derived, ADAM)
         base = check(derived, rules, start, output, transpose)
         wide = wide_check(derived, rules, start, output, transpose)
@@ -681,7 +707,7 @@ def run(name, probe, respelling, registered=None):
         ref, ports, reference = surround(probe.layout)
         start = len(ref.ops)
         shipped = builder(ref, *ports)
-        expected, sites = validate(derive_for(reference(shipped), ADAM), start, shipped)
+        expected, sites = validate(derive_for(reference(shipped), ADAM), start, shipped, probe.transpose)
         check_balance(expected.rows, ref, shipped, probe, ports)
         check_premises(f"ref/{name}", expected)
     if not respelling:
@@ -836,7 +862,8 @@ def test_generality_plants():
     with pytest.raises(AssertionError):
         compare(y.detach() + 0 * x)
     output = probe.shipped(g, *inputs)
-    clean = coefficients(derive_for(finish(output), ADAM))
+    derivation = derive_for(finish(output), ADAM)
+    clean = coefficients(derivation)
     width = g.dims["d"].size
     match_shipped(clean, clean)
     for site in (None, "W_in", "crossovers"):
@@ -862,7 +889,17 @@ def test_generality_plants():
             with pytest.raises(AssertionError):
                 match_shipped(clean._replace(premises=premises), clean)
 
+    alias = Mono.of(n=-1)
+    assert repr(alias) == repr(-width) and digest(alias) != digest(-width)
+    with pytest.raises(AssertionError):
+        check_premises("phase_gate", coefficients(replace(derivation, grad={**derivation.grad, "W_in": alias})))
     support = next(s for s in clean.premises["W_in"] if s.name == "dense gradient support")
+    rules = parameterize(derivation, ADAM)
+    rule = rules["W_in"]
+    for duplicate in (replace(support, remainder=None), replace(support, whole=not support.whole)):
+        for items in ((duplicate, *rule.assumes), (*rule.assumes, duplicate)):
+            with pytest.raises(AssertionError, match="conflicting evidence"):
+                coefficients(derivation, {**rules, "W_in": replace(rule, assumes=items)})
     changed = replace(support, remainder=replace(support.remainder, statement="unrelated"))
     altered = (clean.premises["W_in"] - {support}) | {changed}
     fault = clean._replace(premises={**clean.premises, "W_in": altered})
@@ -1279,6 +1316,12 @@ def test_reference_layouts():
     with pytest.raises(AssertionError):
         check(result, rules, start, y, transpose=False)
 
+    def wrong_orientation(graph, definition, inputs, name):
+        return graph.linear(inputs[0], inputs[0].dims, name)
+
+    with patch.object(Graph, "define", wrong_orientation), pytest.raises(AssertionError, match="not close"):
+        run("linear_transpose", probe, True)
+
 
 def test_invalid_answers():
     probe = RESPELLINGS["rms_user"]
@@ -1391,6 +1434,10 @@ def test_ratchet_plants(tmp_path):
     _, inputs, _ = surround("single")
     rms = example(RESPELLINGS["rms_user"], inputs)[0]
     check_term("rms_user", rms, True)
+    def axis_term(axis):
+        return t.Defn(t.Input((t.B, t.position(Mono.of(**{axis: 1}))), 0))
+
+    assert fingerprint(axis_term("width")) != fingerprint(axis_term("n"))
     registered = {}
     distinct(registered, "rms_user", rms)
     cap = example(NOVEL["softmax_capped"], inputs)[0]
