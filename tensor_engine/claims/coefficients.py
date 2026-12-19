@@ -54,10 +54,10 @@ COEFFICIENT_CERTIFICATE = Claim(
                "`readout_term_noncancellation`, not certified."),
     terms=(),
     lean_identity="""
-∀ c : Coefficients.Certificate, Coefficients.check c = true →
+∀ c : Coefficients.Certificate, ∀ (hf_coefficient_certificate : Coefficients.check c = true),
   (∃ θ : ℕ → ℝ, Coefficients.InBox c.box θ) ∧
-  ∀ θ : ℕ → ℝ, Coefficients.InBox c.box θ →
-    ∀ k ∈ c.coefs, k.bound.Mem (k.expr.eval θ) ∧ k.expr.eval θ ≠ 0
+  ∀ θ : ℕ → ℝ, ∀ (hd_certificate_box : Coefficients.InBox c.box θ),
+    ∀ k, ∀ (hd_certificate_member : k ∈ c.coefs), k.bound.Mem (k.expr.eval θ) ∧ k.expr.eval θ ≠ 0
 """,
 )
 
@@ -69,8 +69,8 @@ ATOM_SQRT_ENCLOSURE = Claim(
                "out.hi] for every real x in [arg.lo, arg.hi] (Mathlib's sqrt, 0 on negatives). Exact."),
     terms=(),
     lean_identity="""
-∀ arg out : Coefficients.Interval, Coefficients.atomOk .sqrt arg out = true →
-  ∀ x : ℝ, arg.Mem x → out.Mem (Real.sqrt x)
+∀ arg out : Coefficients.Interval, ∀ (hf_sqrt_bracket : Coefficients.atomOk .sqrt arg out = true),
+  ∀ (x : ℝ) (hd_bracket_argument : arg.Mem x), out.Mem (Real.sqrt x)
 """,
 )
 
@@ -116,7 +116,7 @@ CROSS_ENTROPY_UNIFORM_GRADIENT = Claim(
                "is nonzero for V >= 2."),
     terms=(),
     lean_identity="""
-∀ (V : ℕ) (y : Fin V), 0 < V →
+∀ (V : ℕ) (y : Fin V) (hr_at_least_one_term : 0 < V),
   (∑ i : Fin V, ((1 : ℝ) / V - if i = y then 1 else 0) ^ 2 = ((V : ℝ) - 1) / V) ∧
   (∑ i : Fin V, |(1 : ℝ) / V - if i = y then 1 else 0| = 2 * ((V : ℝ) - 1) / V) ∧
   (2 ≤ V → ∀ i, ((1 : ℝ) / V - if i = y then 1 else 0) ≠ 0)
@@ -139,8 +139,8 @@ CROSS_ENTROPY_EXCHANGEABLE_GRADIENT = Claim(
                "(tests/test_claims_coefficients.py)."),
     terms=(),
     lean_identity="""
-∀ (V : ℕ) (Ω : Type) [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ] (s : Ω → Fin V → ℝ)
-  (y : Ω → Fin V), 0 < V → Measurable s → Measurable y →
+∀ (V : ℕ) (Ω : Type) [MeasurableSpace Ω] (μ : Measure Ω) [hd_probability_space : IsProbabilityMeasure μ] (s : Ω → Fin V → ℝ)
+  (y : Ω → Fin V) (hr_at_least_one_term : 0 < V) (hr_measurable : Measurable s) (hr_measurable : Measurable y),
   (∀ σ : Equiv.Perm (Fin V), μ.map (fun ω => (s ω ∘ σ, y ω)) = μ.map (fun ω => (s ω, y ω))) →
   ∫ ω, ∑ i, |Ops.softmaxRow (s ω) i - if i = y ω then 1 else 0| ∂μ = 2 * ((V : ℝ) - 1) / V ∧
     ((V : ℝ) - 1) / V ≤ ∫ ω, ∑ i, (Ops.softmaxRow (s ω) i - if i = y ω then 1 else 0) ^ 2 ∂μ ∧
@@ -161,8 +161,9 @@ ATOM_GAUSS_ENCLOSURE = Claim(
                "`act_gaussian_brackets`, area ActLower) for the coefficient checker."),
     terms=(),
     lean_identity="""
-∀ (m : ActLower.Moment) (arg out : Coefficients.Interval), Coefficients.atomOk (.gauss m) arg out = true →
-  ∀ x : ℝ, arg.Mem x → out.Mem (m.eval x)
+∀ (m : ActLower.Moment) (arg out : Coefficients.Interval)
+  (hf_gaussian_bracket : Coefficients.atomOk (.gauss m) arg out = true),
+  ∀ (x : ℝ) (hd_bracket_argument : arg.Mem x), out.Mem (m.eval x)
 """,
 )
 
@@ -179,8 +180,8 @@ ATOM_CDF_ENCLOSURE = Claim(
                "coefficient checker."),
     terms=(),
     lean_identity="""
-∀ (m : ℕ) (arg out : Coefficients.Interval), Coefficients.atomOk (.cdf m) arg out = true →
-  ∀ x : ℝ, arg.Mem x → out.Mem (cdf (gaussianReal 0 1) x)
+∀ (m : ℕ) (arg out : Coefficients.Interval) (hf_cdf_bracket : Coefficients.atomOk (.cdf m) arg out = true),
+  ∀ (x : ℝ) (hd_bracket_argument : arg.Mem x), out.Mem (cdf (gaussianReal 0 1) x)
 """,
 )
 
@@ -199,8 +200,8 @@ ATOM_ARCTAN_ENCLOSURE = Claim(
                "pi/2 < 1.5708 (`Real.pi_lt_d6`). Exact."),
     terms=(),
     lean_identity="""
-∀ arg out : Coefficients.Interval, Coefficients.atomOk .arctan arg out = true →
-  ∀ x : ℝ, arg.Mem x → out.Mem (Real.arctan x)
+∀ arg out : Coefficients.Interval, ∀ (hf_arctan_bracket : Coefficients.atomOk .arctan arg out = true),
+  ∀ (x : ℝ) (hd_bracket_argument : arg.Mem x), out.Mem (Real.arctan x)
 """,
 )
 
@@ -240,7 +241,8 @@ GAUSSIAN_REGRESSION = Claim(
     terms=(),
     lean_identity="""
 ∀ (Ω₁ Ω₂ α : Type) [MeasurableSpace Ω₁] [MeasurableSpace Ω₂] [MeasurableSpace α]
-  (P₁ : Measure Ω₁) (P₂ : Measure Ω₂) [IsProbabilityMeasure P₁] [IsProbabilityMeasure P₂]
+  (P₁ : Measure Ω₁) (P₂ : Measure Ω₂) [hd_probability_space : IsProbabilityMeasure P₁]
+    [hd_probability_space : IsProbabilityMeasure P₂]
   (X Y : Ω₁ → ℝ) (A : Ω₂ → α),
   HasGaussianLaw (fun ω => (X ω, Y ω)) P₁ → P₁[X] = 0 → P₁[Y] = 0 → 0 < Var[Y; P₁] →
   ∀ g : α → ℝ → ℝ, Measurable (fun p : α × ℝ => g p.1 p.2) →
@@ -263,7 +265,7 @@ ADAM_STEP_LOWER = Claim(
                "(g = k x u); that use (expectations, the update formula) is the certificate's derivation, not proved here."),
     terms=(),
     lean_identity="""
-∀ g ε : ℝ, 0 ≤ ε → |g| - ε ≤ g * (g / (|g| + ε))
+∀ g ε : ℝ, ∀ (hf_nonnegative_eps : 0 ≤ ε), |g| - ε ≤ g * (g / (|g| + ε))
 """,
 )
 
@@ -275,7 +277,7 @@ ADAM_STEP_HALF = Claim(
                "(first Adam step). Exact: |g| / (|g| + eps) >= 1/2 iff eps <= |g|."),
     terms=(),
     lean_identity="""
-∀ g ε : ℝ, 0 ≤ ε → 0 < |g| → ε ≤ |g| → 1 / 2 ≤ |g / (|g| + ε)|
+∀ g ε : ℝ, ∀ (hf_nonnegative_eps : 0 ≤ ε), 0 < |g| → ε ≤ |g| → 1 / 2 ≤ |g / (|g| + ε)|
 """,
 )
 
@@ -296,10 +298,11 @@ FIXED_NORM_OUTPUT_LOWER = Claim(
                "N(0, v) given the input in the width limit: assumption `gp_limit`)."),
     terms=(),
     lean_identity="""
-∀ (Ω : Type) [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P]
-  (d : ℕ) (hd : 0 < d) (v ε δ : ℝ) (x : Fin d → Ω → ℝ),
-  0 < v → 0 ≤ ε → 0 < δ → δ < 1 → (∀ i, Measurable (x i)) →
-  P.map (x ⟨0, hd⟩) = gaussianReal 0 v.toNNReal →
+∀ (Ω : Type) [MeasurableSpace Ω] (P : Measure Ω) [hd_probability_space : IsProbabilityMeasure P]
+  (d : ℕ) (hr_at_least_one_term : 0 < d) (v ε δ : ℝ) (x : Fin d → Ω → ℝ),
+  0 < v → ∀ (hf_norm_epsilon : 0 ≤ ε) (hd_norm_cutoff : 0 < δ) (hd_norm_cutoff : δ < 1)
+    (hr_measurable : (∀ i, Measurable (x i))),
+  P.map (x ⟨0, hr_at_least_one_term⟩) = gaussianReal 0 v.toNNReal →
     (1 - δ) * (1 - Real.sqrt (2 * d * (ε * (1 - δ) / δ) / (Real.pi * v))) ≤
       ∫ ω, Ops.meanSquare d (fun i => x i ω) / (Ops.meanSquare d (fun i => x i ω) + ε) ∂P
 """,
@@ -326,7 +329,7 @@ SMOOTH_SHIFT_LOWER = Claim(
 ∀ (F F' : ℝ → ℝ) (S2 : ℝ), (∀ x, HasDerivAt F (F' x) x) → (∀ x y, |F' x - F' y| ≤ S2 * |x - y|) →
   (∀ s d : ℝ, |F (s + d) - F s - F' s * d| ≤ S2 * d ^ 2 / 2) ∧
   (∀ s u c : ℝ, c * F' s ^ 2 * u ^ 2 - S2 / 2 * c ^ 2 * F' s ^ 2 * |u| ^ 3 ≤ -u * (F (s - c * F' s * u) - F s)) ∧
-  (∀ s u k η ε : ℝ, 0 ≤ η → 0 ≤ ε →
+  (∀ s u k η ε : ℝ, 0 ≤ η → ∀ (hf_nonnegative_eps : 0 ≤ ε),
     η * (|k * F' s * u| - ε) - |u| * (S2 * (k * η) ^ 2 / 2) ≤
       -u * (F (s - k * η * ((k * F' s * u) / (|k * F' s * u| + ε))) - F s))
 """,

@@ -64,7 +64,7 @@ FIRST_STEP_DESCENT = Claim(
   (∑ q, ∑ i, δ q i * Ops.linear k D (x q) i = ∑ i, ∑ j, Ops.linearWeightVjp k δ x i j * D i j) ∧
   (∀ (ℓ : (Fin P → Fin m → ℝ) → ℝ) (ℓ' : (Fin P → Fin m → ℝ) →L[ℝ] ℝ),
     HasFDerivAt ℓ ℓ' (fun q => Ops.linear k W (x q)) →
-    (∀ h, ℓ' h = ∑ q, ∑ i, δ q i * h q i) →
+    ∀ (hd_gradient_coordinates : (∀ h, ℓ' h = ∑ q, ∑ i, δ q i * h q i)),
     HasDerivAt (fun e : ℝ => ℓ (fun q => Ops.linear k (fun i j => W i j - e * D i j) (x q)))
       (-(∑ i, ∑ j, Ops.linearWeightVjp k δ x i j * D i j)) 0)
 """,
@@ -83,7 +83,7 @@ SGD_PAIRING = Claim(
     terms=(),
     lean_identity="""
 ∀ (m n : ℕ) (b : ℝ) (G M : ℕ → Fin m → Fin n → ℝ),
-  (∀ i j, M 0 i j = 0) → (∀ t i j, M (t + 1) i j = b * M t i j + G t i j) →
+  ∀ (hd_zero_state : (∀ i j, M 0 i j = 0)) (hd_moment_update : (∀ t i j, M (t + 1) i j = b * M t i j + G t i j)),
   (∑ i, ∑ j, G 0 i j * M 1 i j = ∑ i, ∑ j, G 0 i j ^ 2) ∧
   (G 0 ≠ 0 → 0 < ∑ i, ∑ j, G 0 i j * M 1 i j) ∧
   (b = 0 → ∀ t, ∑ i, ∑ j, G t i j * M (t + 1) i j = ∑ i, ∑ j, G t i j ^ 2)
@@ -123,7 +123,7 @@ SIGN_PAIRING = Claim(
                "(`momentum_late_step_no_pairing`)." + _FREE),
     terms=(),
     lean_identity="""
-∀ (m n : ℕ) (b1 : ℝ) (G Mo : Fin m → Fin n → ℝ), b1 < 1 → (b1 = 0 ∨ Mo = 0) →
+∀ (m n : ℕ) (b1 : ℝ) (G Mo : Fin m → Fin n → ℝ) (hf_rendered_beta : b1 < 1), (b1 = 0 ∨ Mo = 0) →
   (∑ i, ∑ j, G i j * Real.sign (Mo i j * b1 + G i j * (1 - b1)) = ∑ i, ∑ j, |G i j|) ∧
   (∑ i, ∑ j, G i j ^ 2 ≤ (∑ i, ∑ j, |G i j|) ^ 2) ∧
   (G ≠ 0 → 0 < ∑ i, ∑ j, |G i j|)
@@ -147,12 +147,12 @@ ADAM_FIRST_STEP_PAIRING = Claim(
     terms=(),
     betas=(B1_RANGE, B2_RANGE),
     lean_identity=f"""
-∀ (m n : ℕ) (b1 b2 ε : ℝ), {beta_hypotheses((B1_RANGE, B2_RANGE))} → 0 ≤ ε →
+∀ (m n : ℕ) (b1 b2 ε : ℝ), {beta_hypotheses((B1_RANGE, B2_RANGE))} → ∀ (hf_nonnegative_eps : 0 ≤ ε),
   ∀ (G M V U : ℕ → Fin m → Fin n → ℝ),
-    (∀ i j, M 0 i j = 0) → (∀ i j, V 0 i j = 0) →
-    (∀ t i j, M (t + 1) i j = b1 * M t i j + (1 - b1) * G t i j) →
-    (∀ t i j, V (t + 1) i j = b2 * V t i j + (1 - b2) * G t i j ^ 2) →
-    (∀ t i j, U t i j = (M t i j / (1 - b1 ^ t)) / (Real.sqrt (V t i j / (1 - b2 ^ t)) + ε)) →
+    ∀ (hd_zero_state : (∀ i j, M 0 i j = 0)) (hd_zero_state : (∀ i j, V 0 i j = 0)),
+    ∀ (hd_moment_update : (∀ t i j, M (t + 1) i j = b1 * M t i j + (1 - b1) * G t i j)),
+    ∀ (hd_moment_update : (∀ t i j, V (t + 1) i j = b2 * V t i j + (1 - b2) * G t i j ^ 2)),
+    ∀ (hd_adam_direction : (∀ t i j, U t i j = (M t i j / (1 - b1 ^ t)) / (Real.sqrt (V t i j / (1 - b2 ^ t)) + ε))),
     (∀ i j, U 1 i j = G 0 i j / (|G 0 i j| + ε)) ∧
     0 ≤ ∑ i, ∑ j, G 0 i j * U 1 i j ∧
     (G 0 ≠ 0 → 0 < ∑ i, ∑ j, G 0 i j * U 1 i j) ∧
@@ -179,11 +179,12 @@ MOMENTUM_LATE_STEP_NO_PAIRING = Claim(
     terms=(),
     lean_identity="""
 (∀ b : ℝ, 0 < b → ∃ g : ℕ → ℝ, ∀ M : ℕ → ℝ, M 0 = 0 → (∀ t, M (t + 1) = b * M t + g t) → g 1 * M 2 < 0) ∧
-(∀ b1 b2 ε : ℝ, 0 < b1 → b1 < 1 → 0 < b2 → b2 < 1 → 0 ≤ ε →
+(∀ b1 b2 ε : ℝ, 0 < b1 → ∀ (hf_optimizer_betas : b1 < 1), 0 < b2 → ∀ (hf_optimizer_betas : b2 < 1)
+  (hf_nonnegative_eps : 0 ≤ ε),
   ∃ g : ℕ → ℝ, ∀ M V : ℕ → ℝ, M 0 = 0 → V 0 = 0 →
     (∀ t, M (t + 1) = b1 * M t + (1 - b1) * g t) → (∀ t, V (t + 1) = b2 * V t + (1 - b2) * g t ^ 2) →
     g 1 * ((M 2 / (1 - b1 ^ 2)) / (Real.sqrt (V 2 / (1 - b2 ^ 2)) + ε)) < 0) ∧
-(∀ b1 b2 : ℝ, 0 < b1 → b1 < 1 → 0 < b2 → b2 < 1 →
+(∀ b1 b2 : ℝ, 0 < b1 → ∀ (hf_rendered_beta : b1 < 1), 0 < b2 → ∀ (hf_rendered_beta : b2 < 1),
   ∃ g : ℕ → ℝ, ∀ M : ℕ → ℝ, M 0 = 0 → (∀ t, M (t + 1) = b2 * M t + (1 - b2) * g t) →
     g 1 * Real.sign (M 1 * b1 + g 1 * (1 - b1)) < 0)
 """,
@@ -211,8 +212,9 @@ ORTHOGONAL_PAIRING = Claim(
     constants=tuple((k, NEWTON_SCHULZ_BAND.value(k)) for k in ("delta", "lo", "steps")),
     lean_identity="""
 ∀ (m n r steps : ℕ) (eps : ℝ) (U : Matrix (Fin m) (Fin r) ℝ) (s : Fin r → ℝ) (V : Matrix (Fin n) (Fin r) ℝ),
-  U.transpose * U = 1 → V.transpose * V = 1 → (∀ k, 0 ≤ s k) → 0 ≤ eps →
-  ∀ G : Matrix (Fin m) (Fin n) ℝ, G = U * Matrix.diagonal s * V.transpose →
+  ∀ (hd_singular_value_decomposition : U.transpose * U = 1) (hd_singular_value_decomposition : V.transpose * V = 1)
+    (hd_nonnegative_singular_values : (∀ k, 0 ≤ s k)) (hf_nonnegative_eps : 0 ≤ eps),
+  ∀ G : Matrix (Fin m) (Fin n) ℝ, ∀ (hd_singular_value_decomposition : G = U * Matrix.diagonal s * V.transpose),
     (∑ i, ∑ j, G i j * (U * V.transpose) i j = ∑ k, s k) ∧
     Real.sqrt (∑ i, ∑ j, G i j ^ 2) ≤ ∑ k, s k ∧
     0 ≤ ∑ i, ∑ j, G i j * Ops.orthogonalise steps eps (Matrix.of.symm G) i j ∧
@@ -267,7 +269,7 @@ ROTATED_PAIRING = Claim(
     terms=(),
     lean_identity="""
 ∀ (m n : ℕ) (QL : Matrix (Fin m) (Fin m) ℝ) (QR : Matrix (Fin n) (Fin n) ℝ),
-  QL.transpose * QL = 1 → QR.transpose * QR = 1 →
+  ∀ (hd_orthogonal_basis : QL.transpose * QL = 1) (hd_orthogonal_basis : QR.transpose * QR = 1),
   ∀ G : Matrix (Fin m) (Fin n) ℝ,
     (∀ D : Matrix (Fin m) (Fin n) ℝ, (∀ k l, 0 ≤ D k l) →
       ∑ i, ∑ j, G i j * (QL * Matrix.of (fun k l => (QL.transpose * G * QR) k l / D k l) * QR.transpose) i j
@@ -276,7 +278,7 @@ ROTATED_PAIRING = Claim(
       (G ≠ 0 → (∀ k l, (QL.transpose * G * QR) k l ≠ 0 → 0 < D k l) →
         0 < ∑ i, ∑ j, G i j * (QL * Matrix.of (fun k l => (QL.transpose * G * QR) k l / D k l)
           * QR.transpose) i j)) ∧
-    (∀ ε : ℝ, 0 ≤ ε →
+    (∀ (ε : ℝ) (hf_nonnegative_eps : 0 ≤ ε),
       Real.sqrt (∑ i, ∑ j, G i j ^ 2) - m * n * ε
         ≤ ∑ i, ∑ j, G i j * (QL * Matrix.of (fun k l => (QL.transpose * G * QR) k l
             / (Real.sqrt ((QL.transpose * G * QR) k l ^ 2) + ε)) * QR.transpose) i j ∧
@@ -298,7 +300,7 @@ GRAFTED_PAIRING = Claim(
                "graft (`Grafted.execute`) is the eps = 0 case." + _FREE),
     terms=(),
     lean_identity="""
-∀ (m n : ℕ) (G A B : Fin m → Fin n → ℝ) (ε : ℝ), 0 ≤ ε →
+∀ (m n : ℕ) (G A B : Fin m → Fin n → ℝ) (ε : ℝ) (hf_nonnegative_eps : 0 ≤ ε),
   (∑ i, ∑ j, G i j * (Real.sqrt (∑ i', ∑ j', A i' j' ^ 2) / (Real.sqrt (∑ i', ∑ j', B i' j' ^ 2) + ε) * B i j)
     = Real.sqrt (∑ i', ∑ j', A i' j' ^ 2) / (Real.sqrt (∑ i', ∑ j', B i' j' ^ 2) + ε) * ∑ i, ∑ j, G i j * B i j) ∧
   (A ≠ 0 → B ≠ 0 →
@@ -338,13 +340,13 @@ ZERO_GRADIENT_FIXED_POINT = Claim(
   (step2 : ℕ → S2 → (Fin m → Fin h → ℝ) → S2 × (Fin m → Fin h → ℝ))
   (η wd : ℕ → ℝ) (W1 G1 : ℕ → Fin h → Fin n → ℝ) (W2 G2 : ℕ → Fin m → Fin h → ℝ) (s1 : ℕ → S1) (s2 : ℕ → S2),
   φ 0 = 0 → (∀ t, step1 t 0 0 = (0, 0)) → (∀ t, step2 t 0 0 = (0, 0)) →
-  W1 0 = 0 → W2 0 = 0 → s1 0 = 0 → s2 0 = 0 →
-  (∀ t i j, G2 t i j = k2 * δ t i * φ (Ops.linear k1 (W1 t) x j)) →
-  (∀ t j l, G1 t j l = k1 * (Ops.linearT k2 (W2 t) (δ t) j * φ' (Ops.linear k1 (W1 t) x j)) * x l) →
-  (∀ t, s1 (t + 1) = (step1 t (s1 t) (G1 t)).1 ∧
-    W1 (t + 1) = fun j l => W1 t j l - η t * ((step1 t (s1 t) (G1 t)).2 j l + wd t * W1 t j l)) →
-  (∀ t, s2 (t + 1) = (step2 t (s2 t) (G2 t)).1 ∧
-    W2 (t + 1) = fun i j => W2 t i j - η t * ((step2 t (s2 t) (G2 t)).2 i j + wd t * W2 t i j)) →
+  W1 0 = 0 → W2 0 = 0 → ∀ (hd_zero_state : s1 0 = 0) (hd_zero_state : s2 0 = 0),
+  ∀ (hd_weight_gradient : (∀ t i j, G2 t i j = k2 * δ t i * φ (Ops.linear k1 (W1 t) x j))),
+  ∀ (hd_weight_gradient : (∀ t j l, G1 t j l = k1 * (Ops.linearT k2 (W2 t) (δ t) j * φ' (Ops.linear k1 (W1 t) x j)) * x l)),
+  ∀ (hd_optimizer_trajectory : (∀ t, s1 (t + 1) = (step1 t (s1 t) (G1 t)).1 ∧
+    W1 (t + 1) = fun j l => W1 t j l - η t * ((step1 t (s1 t) (G1 t)).2 j l + wd t * W1 t j l))),
+  ∀ (hd_optimizer_trajectory : (∀ t, s2 (t + 1) = (step2 t (s2 t) (G2 t)).1 ∧
+    W2 (t + 1) = fun i j => W2 t i j - η t * ((step2 t (s2 t) (G2 t)).2 i j + wd t * W2 t i j))),
   ∀ t, W1 t = 0 ∧ W2 t = 0 ∧ s1 t = 0 ∧ s2 t = 0 ∧ G1 t = 0 ∧ G2 t = 0 ∧
     Ops.linearT k1 (W1 t) (fun j => Ops.linearT k2 (W2 t) (δ t) j * φ' (Ops.linear k1 (W1 t) x j)) = 0
 """,
@@ -398,9 +400,9 @@ SPHERE_STEP_PAIRING = Claim(
     lean_identity="""
 ∀ (m n : ℕ) (W u G PG : Fin m → Fin n → ℝ),
   0 < ∑ i, ∑ j, W i j ^ 2 →
-  (∀ i j, PG i j = G i j - (∑ i', ∑ j', G i' j' * W i' j') / (∑ i', ∑ j', W i' j' ^ 2) * W i j) →
+  ∀ (hd_tangent_gradient : (∀ i j, PG i j = G i j - (∑ i', ∑ j', G i' j' * W i' j') / (∑ i', ∑ j', W i' j' ^ 2) * W i j)),
   (∀ (ℓ : (Fin m → Fin n → ℝ) → ℝ) (ℓ' : (Fin m → Fin n → ℝ) →L[ℝ] ℝ),
-    HasFDerivAt ℓ ℓ' W → (∀ h, ℓ' h = ∑ i, ∑ j, G i j * h i j) →
+    HasFDerivAt ℓ ℓ' W → ∀ (hd_gradient_coordinates : (∀ h, ℓ' h = ∑ i, ∑ j, G i j * h i j)),
     HasDerivAt (fun e : ℝ => ℓ (fun i j => Real.sqrt (∑ i', ∑ j', W i' j' ^ 2)
         / Real.sqrt (∑ i', ∑ j', (W i' j' - e * u i' j') ^ 2) * (W i j - e * u i j)))
       (-(∑ i, ∑ j, PG i j * u i j)) 0) ∧
@@ -426,14 +428,15 @@ SPHERE_STEP_NO_PAIRING = Claim(
     terms=(),
     constants=(("steps", _BAND_STEPS),),
     lean_identity="""
-∀ (W G PG : Matrix (Fin 2) (Fin 2) ℝ), W = !![1, 0; 0, 1 / 2] → G = !![1, 0; 0, 1 / 10] →
-  (∀ i j, PG i j = G i j - (∑ i', ∑ j', G i' j' * W i' j') / (∑ i', ∑ j', W i' j' ^ 2) * W i j) →
+∀ (W G PG : Matrix (Fin 2) (Fin 2) ℝ) (hd_sphere_example : W = !![1, 0; 0, 1 / 2])
+  (hd_sphere_example : G = !![1, 0; 0, 1 / 10]),
+  ∀ (hd_tangent_gradient : (∀ i j, PG i j = G i j - (∑ i', ∑ j', G i' j' * W i' j') / (∑ i', ∑ j', W i' j' ^ 2) * W i j)),
   PG = !![4 / 25, 0; 0, -(8 / 25)] ∧
   0 < ∑ i, ∑ j, PG i j * G i j ∧
   ∑ i, ∑ j, PG i j * Real.sign (G i j) < 0 ∧
-  (∀ ε : ℝ, 0 ≤ ε → ε < 1 / 8 → ∑ i, ∑ j, PG i j * (G i j / (|G i j| + ε)) < 0) ∧
+  (∀ (ε : ℝ) (hf_nonnegative_eps : 0 ≤ ε), ε < 1 / 8 → ∑ i, ∑ j, PG i j * (G i j / (|G i j| + ε)) < 0) ∧
   ∑ i, ∑ j, PG i j * (1 : Matrix (Fin 2) (Fin 2) ℝ) i j < 0 ∧
-  (∀ (steps : ℕ) (eps : ℝ), {n_steps} ≤ steps → 0 ≤ eps → eps ≤ 1 →
+  (∀ (steps : ℕ) (eps : ℝ), {n_steps} ≤ steps → ∀ (hf_nonnegative_eps : 0 ≤ eps), eps ≤ 1 →
     ∑ i, ∑ j, PG i j * Ops.orthogonalise steps eps (Matrix.of.symm G) i j < 0)
 """,
 )
