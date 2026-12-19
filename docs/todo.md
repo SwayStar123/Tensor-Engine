@@ -53,16 +53,32 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     integer fixed buffers to the dtype too; `check_constants`' FLOOR-relative tolerance cannot see a tiny nonzero
     where an exact zero is certified. float32 recurrences overflowing at draw scale 1e3 (delta_rule) are outside the
     real-arithmetic claim.
-  - `first_step` from the adjoint (`defn/linear_step.py`, increments 1-3: stream, stream_map, stop_gradient, zero,
-    scale, add, residual, mul). Next: lerp (its weight is a trained parameter, not a constant:
-    `step_constants.combination` needs a weighted-sum law over the parameter's init draw), gain/offset (a parameter
-    factor), dropout (mask law),
-    act (slope), bias/linear/norm (Param adjoints: `GradientLaw`). expand/reshape need, starting with the bijective
-    regroup: (1) a Move reading of the term as an entry map (position and feature parts, by multiplicity); (2) one
-    gather rule that expand's covariance sum and reshape's profile scatter instantiate; (3) multiplicity-based
-    coherent/bounded and projected-radial laws in place of `sources`/dims reads; (4) position `Uses` restriction on
-    the term's lead labels. mul with a broadcast operand (a singleton batch/position axis `pointwise.inputs` wraps in a
-    `Move`) now refuses: it needs the Move reading (1); the hand rule read the broadcast factor's uses as if unrepeated.
+  - Row witness gap: sink_softmax's shift maxes the row with a sink (max(rowmax, sink)), so its masked-entry zeros
+    are no longer certified; a witness for a max with an extra operand would restore them.
+  - Bias/gain first step, restore: a sliced zero-init bias (`param_slice`) now refuses; a bias or gain under a
+    positioned lead axis (a layout's extra leading dim) refuses, where the hand gain read 0.77 against a measured 2.10
+    (30 seeds): count the lead copies in `sc.uses` / `constant_uses` and `parameter_gradient`'s K together, then lift
+    the refusal. Tests to add: a tied bias read in parallel branches merged by an op that does not refuse correlated
+    operands; a graph-level sequential tied bias (`param_name=`) for the reread plant, which only edits `facts.atoms`.
+  - Offset first step of a fixed table (`Buf`, labelled `Const`) refuses: read its mean, mean square and profile along
+    positions from the leaf (the zero-or-constant bias is the scalar case).
+  - `first_step` from the adjoint (`defn/linear_step.py`, structural over the term; `parameter_gradient` still reads
+    `op.attrs["parameter_map"]`: carry its derivative as `Param.differential` from the builders, and let `reads`, `laws`,
+    `constants`, `program` and `_constant` accept it): stream, stream_map, stop_gradient, zero,
+    scale, add, residual, mul, act, bias, gain, offset, dropout). Not derived yet: `x + x`, `Stop(f) y + x`, a known-init
+    `x + 2w`, `Fold` outside `_combination`, `2x + 2w`, `x + 2w`, `x - w` (a scaled or negated drawn bias: refused as a "gain", derivable with std |c| sigma), `scale_rule` / `_through` populations; plant `_scaled_parameter` accepts the superclass `FirstStepRefused`. Next: lerp (its weight is a trained parameter, not a constant:
+    `step_constants.combination` needs a weighted-sum law over the parameter's init draw), linear/norm (Param adjoints: `GradientLaw`, `parameter_gradient` for the vector parameters).
+    `step_constants.pointwise_rule` reads its input centred and refuses a derived nonzero mean; the means-aware
+    series (refereed P491: coefficients of f(mu + sigma z) per Hermite degree, a certified tail) would change
+    `act_rms/abs/kurtosis`, the derivative's three, both correlation maps, the output mean (nonzero for an odd f),
+    the zero pieces' mass and the input-correlation conversion from the raw correlation to the fluctuations'. A mean
+    not derived (`Along().mean` None, `along` None) is still read zero, with no `Stated`: state it or derive it (a
+    relu output's abs/rms shows its mean). expand/reshape need, starting with the bijective regroup: (1) a Move
+    reading of the term as an entry map (position and feature parts, by multiplicity); (2) one gather rule that
+    expand's covariance sum and reshape's profile scatter instantiate; (3) multiplicity-based coherent/bounded and
+    projected-radial laws in place of `sources`/dims reads; (4) position `Uses` restriction on the term's lead
+    labels. mul with a broadcast operand (a singleton batch/position axis `pointwise.inputs` wraps in a `Move`) now
+    refuses: it needs the Move reading (1); the hand rule read the broadcast factor's uses as if unrepeated.
   - `concat` (two unplaced position labels) and `linear` (grouped conv) keep their hand `constants`: their terms are
     refused.
   - **Term value semantics (lead sms0kc; groups 1-2 landed, build against this).** `Core/TermEval.lean`: `Valued` = `Term` + per-node `Val` (leaf source
