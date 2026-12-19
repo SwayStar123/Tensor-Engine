@@ -246,8 +246,14 @@ def _wire(op, defn, query, tiles, values):
         if isinstance(t, (term.Param, term.Fac, term.Const, term.Buf)):
             return f"leaf {own}"
         if isinstance(t, term.Ein):
+            if query == "transition" and type(t) is not term.Ein:
+                raise DerivationError("the transition wire does not encode a differential's shape reduction")
             return f"ein {own} {ns(t.args)}"
         if isinstance(t, term.Co):
+            if query == "transition":
+                from .scalar import _function
+                if _function(t) != core._name(t.fn):
+                    raise DerivationError("the transition wire needs the original scalar kernel")
             return f"co {own} {core._name(t.fn)} {ns(t.args)}"
         if isinstance(t, term.Red):
             additive = t.how == "sum"

@@ -164,6 +164,38 @@ def _fraction(q: Fraction) -> str:
     return " ".join(map(_integer, _parts(q)))
 
 
+def _transition_port(x) -> str:
+    """Direct producer contracts, in the producer's logical feature order."""
+    from .primitives import of
+    from .primitives.base import read_through
+    if x.producer is None:
+        return "0 0"
+    p = of(x.producer)
+    unit = p.unit_l2_over(x.producer)
+    bounds = p.value_bounds(x.producer)
+    if unit is not None or bounds is not None:
+        read_through((x.producer,))
+    axes = len(unit[0]) if unit is not None else 0
+    return f"{axes} 0" if bounds is None else f"{axes} 1 " + " ".join(_fraction(Fraction(q)) for q in bounds)
+
+
+@verified(lambda op, definition: None)
+def transition_radius(op, definition) -> Fraction | None:
+    """Certified real state gain for a Rec, or None (not evidence of expansion).
+    Uses only the unit-ball consequence of a producer's L2 contract, never equality."""
+    from .defn.reads import valued
+    try:
+        wire, _ = valued(op, definition, "transition")
+        answer = ask(" ".join([wire, *map(_transition_port, op.inputs)]))
+    except (DerivationError, CoreError, KeyError, ValueError, TypeError):
+        # The valued wire excludes e.g. reversed scans and slots absent from the DAG.
+        return None
+    if answer == "_":
+        return None
+    num, den = answer.split()
+    return Fraction(int(num), int(den))
+
+
 def _mono(m: Mono) -> str:
     return " ".join([str(len(m._powers)), *(f"{_name(a)} {_fraction(p)}" for a, p in m._powers)])
 

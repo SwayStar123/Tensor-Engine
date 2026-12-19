@@ -43,6 +43,7 @@ import TensorEngine.Proofs.Core.Ties
 import TensorEngine.Proofs.Core.TimeProgramPremises
 import TensorEngine.Proofs.Core.TimeStep
 import TensorEngine.Proofs.Core.TimeUnits
+import TensorEngine.Proofs.Core.Transition
 import TensorEngine.Proofs.Core.Transport
 import TensorEngine.Proofs.Core.Undecided
 import TensorEngine.Proofs.Core.Vanish
@@ -79,6 +80,8 @@ namespace TensorEngine.Core
 #print axioms InitMoment.spread_sound
 #print axioms InitMoment.budget_sound
 #print axioms Alternating.check_sound
+#print axioms Transition.check_sound
+#print axioms Transition.directSum_sound
 #print axioms Premises.apart_sound
 #print axioms Premises.disjoint_reads
 #print axioms Premises.scan_sound
