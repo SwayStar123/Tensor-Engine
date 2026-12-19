@@ -139,6 +139,18 @@ def temp_hand(x):
     return probabilities(co("div", shifted, c(2)))
 
 
+def temperature_variant(x, form):
+    axis = x.labels[-1]
+    z = t.co("sub", x, t.Stop(t.red("max", (axis,), x)))
+    two = t.Const((), 2.)
+    if form == "extra exp":
+        two = t.co("exp", t.co("log", two))
+    if form == "inner simplex":
+        two = t.co("mul", two, t.red("sum", (axis,), t.softmax(x, axis)))
+    scaled = t.co("mul", t.Const((), .5), z) if form == "reordered" else t.co("div", z, two)
+    return t.softmax(scaled, axis)
+
+
 def powermean4(x):
     m4 = red("mean", x.labels[2:], co("sq", co("sq", x)))
     return co("div", x, co("sqrt", co("sqrt", co("add", m4, c(1e-6)))))
@@ -181,6 +193,12 @@ NOVEL = {
     "rms_two_axes": Probe(norm, lambda x: torch.nn.functional.rms_norm(x, x.shape[-2:], eps=1e-6), "split", shipped=rms),
     "softmax_temp": Probe(lambda x: t.softmax(co("div", x, c(2)), x.labels[-1]), temperature, mass_axes=(-1,), shipped=half_softmax),
     "softmax_temp_hand": Probe(temp_hand, temperature, mass_axes=(-1,), shipped=half_softmax),
+    "temp_extra_exp": Probe(lambda x: temperature_variant(x, "extra exp"), temperature, mass_axes=(-1,),
+                            shipped=half_softmax),
+    "temp_inner_simplex": Probe(lambda x: temperature_variant(x, "inner simplex"), temperature, mass_axes=(-1,),
+                                shipped=half_softmax),
+    "temp_reordered": Probe(lambda x: temperature_variant(x, "reordered"), temperature, mass_axes=(-1,),
+                            shipped=half_softmax),
     "powermean4": Probe(powermean4, lambda x: x / (x.pow(4).mean(-1, True) + 1e-6).pow(.25)),
     "glu_tanh": Probe(lambda a, b: co("mul", a, co("tanh", b)), lambda a, b: a * b.tanh(), "branches",
                       shipped=lambda g, a, b: g.mul(a, g.act(b, "tanh", "right"), "probe")),

@@ -28,6 +28,9 @@ novel softmax_bias 2f7f0652900ce568248c
 novel rms_two_axes 3067f27b7114696de81b
 novel softmax_temp 185ed02c16605a22c219
 novel softmax_temp_hand f98014197bd4b327139a
+novel temp_extra_exp e0e2227ba91fb5d5dd62
+novel temp_inner_simplex 64548e5ada8e755257b1
+novel temp_reordered 60df3dce962314095eaa
 novel powermean4 f5bc3c05ece8cb690032
 novel glu_tanh a4de46202c6b24ad5f7d
 novel swish_hand 3f159acbc85c96f6e91f

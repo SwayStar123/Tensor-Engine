@@ -172,7 +172,8 @@ def transferred(mono, ratios, base=1.):
     return base * math.prod(ratios[axis] ** float(power) for axis, power in mono.powers)
 
 
-def check_groups(model, groups, writers=(), *, ratio=2):
+def check_groups(model, groups, writers=(), *, ratio=2, expected_rules=None):
+    expected_rules = model.rules if expected_rules is None else expected_rules
     requested = {"width": ratio}
     assert model.shape.ratios == requested
     assert len(groups) == len(model.params) and {g["name"] for g in groups} == set(model.params)
@@ -180,7 +181,7 @@ def check_groups(model, groups, writers=(), *, ratio=2):
         key = group["name"]
         assert len(group["params"]) == 1 and group["params"][0] is model.params[key]
         name = key.rsplit("__", 1)[0]
-        rule, parameter = model.rules[name], model.graph.params[name]
+        rule, parameter = expected_rules[name], model.graph.params[name]
         assert stored_layout(group) == dict(group_ndim=len(parameter.group_dims), out_ndim=len(parameter.out_dims),
                                             side="out" if name in writers else "in", transposed=False, member_shape=None)
         for field, base in (("lr", .125), ("eps", 2**-10), ("weight_decay", .25)):
@@ -219,16 +220,17 @@ def check_steps(groups):
             torch.testing.assert_close(a, b)
 
 
-def check_matrices(model, seed, *, ratio=2):
+def check_matrices(model, seed, *, ratio=2, expected_rules=None):
     """Replay the iid draws in graph order, scaled by the base fan and the rendered transfer."""
     requested = {"width": ratio}
     assert model.shape.ratios == requested
+    expected_rules = model.rules if expected_rules is None else expected_rules
     rng = torch.Generator().manual_seed(seed)
     for op in model.graph.ops:
         p = op.param
         if p is None:
             continue
-        assert p.zero_init == (model.rules[p.name].init_std is None)
+        assert p.zero_init == (expected_rules[p.name].init_std is None)
         if p.is_matrix:
             assert not p.zero_init and default_start(op) == t.Start.DRAW
         elif p.zero_init or default_start(op) != t.Start.DRAW:
@@ -236,7 +238,7 @@ def check_matrices(model, seed, *, ratio=2):
         stored = model.params[model.key(p.name, 0)]
         transposed = of(op).param_transposed(op) if p.is_matrix else False
         read, written = (p.out_dims, p.in_dims) if transposed else (p.in_dims, p.out_dims)
-        scale = transferred(model.rules[p.name].init_std, requested)
+        scale = transferred(expected_rules[p.name].init_std, requested)
         std = scale / math.sqrt(math.prod(d.base_size for d in read))
         shape = tuple(int(transferred(d.size, requested, d.base_size)) for d in p.shape)
         assert tuple(stored.shape) == shape
@@ -322,13 +324,15 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
         g = result.graph
         shape = Shape({k: d.base_size for k, d in g.dims.items()}, ratios.copy(), {})
         draw_seed = 321
+        expected_rules = {k: replace(v, verification=dict(v.verification)) for k, v in rules.items()}
         unit = unit_rules(rules)
         assert not unit, "expected multiplier-free gauge"
         with torch.random.fork_rng(devices=[]):
             torch.default_generator.manual_seed(draw_seed)
             model = GraphModel(g, result, rules, shape, unit=unit)
         assert all(p.dtype == torch.float32 for p in model.params.values()), "native storage dtype"
-        check_matrices(model, draw_seed, ratio=ratio)
+        assert model.rules == expected_rules, "model changed rendered rules"
+        check_matrices(model, draw_seed, ratio=ratio, expected_rules=expected_rules)
         if dtype != torch.float32:
             model.to(dtype=dtype)
         original = dict(model.params.items())
@@ -343,7 +347,7 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
         # Rendering applies optimizer branch checks as well as model ray restrictions.
         writers = {x.name for x in inputs} if probe.stream_write else set()
         groups = param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75))
-        check_groups(model, groups, writers, ratio=ratio)
+        check_groups(model, groups, writers, ratio=ratio, expected_rules=expected_rules)
         exported = param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75), stock=True)
         check_stock(groups, exported)
         unchanged()
@@ -499,7 +503,7 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
         if probe.zero_init:
             assert not torch.count_nonzero(stored)
         elif source.start is t.Start.ONES:
-            scale = transferred(rules[op.param.name].init_std, ratios)
+            scale = transferred(expected_rules[op.param.name].init_std, ratios)
             assert torch.equal(stored, torch.full_like(stored, scale))
         else:
             assert source.start is t.Start.DRAW and default_start(op) is t.Start.DRAW
@@ -1701,6 +1705,13 @@ def test_generality_plants():
     check_matrices(model, 321)
     with patch.object(GraphModel, "use_multiplier", return_value=0.), pytest.raises(AssertionError):
         check_matrices(model, 321)
+    def substitute(graph, result, rules, shape, original=GraphModel, **kwargs):
+        altered = replace(rules["W_out"], init_std=Mono(), lr=Mono(), eps=Mono.of(width=1))
+        return original(graph, result, {**rules, "W_out": altered}, shape, **kwargs)
+
+    with patch(__name__ + ".GraphModel", side_effect=substitute), pytest.raises(AssertionError, match="changed rendered"):
+        run("phase_gate", NOVEL["phase_gate"], False)
+
     def never_widen(graph, result, rules, shape, original=GraphModel, **kwargs):
         return original(graph, result, rules, replace(shape, ratios={"width": 1}), **kwargs)
 
@@ -1891,21 +1902,10 @@ def test_reference_layouts():
             execute = example(probe, inputs, ratio, dtype)[-1]
             execute(derived, rules, start, out, formula=probe.reference, check_source=True)
 
-    def variant(x, form):
-        axis = x.labels[-1]
-        z = t.co("sub", x, t.Stop(t.red("max", (axis,), x)))
-        two = t.Const((), 2.)
-        if form == "extra exp":
-            two = t.co("exp", t.co("log", two))
-        if form == "inner simplex":
-            two = t.co("mul", two, t.red("sum", (axis,), t.softmax(x, axis)))
-        scaled = t.co("mul", t.Const((), .5), z) if form == "reordered" else t.co("div", z, two)
-        return t.softmax(scaled, axis)
-
-    for form in ("extra exp", "inner simplex", "reordered"):
-        alternate = replace(probe, term=lambda x: variant(x, form))
+    for name in ("temp_extra_exp", "temp_inner_simplex", "temp_reordered"):
+        alternate = NOVEL[name]
         execute = example(alternate, inputs, ratio=2)[-1]
-        execute(derived, rules, start, out, formula=probe.reference, check_source=True)
+        execute(derived, rules, start, out, formula=alternate.reference, check_source=True)
 
     def temperature(site):
         g, (x,), finish = surround("single")

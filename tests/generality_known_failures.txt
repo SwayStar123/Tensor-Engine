@@ -40,4 +40,7 @@ softmax_temp_hand define: Co(div)[b, p, d]: need a coordinatewise value, finite-
 softmax_two_axes define: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
 softsign define: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
 swish_hand define: Co(mul)[b, p, d]: need a joint fourth-moment bound for a product sharing a source
+temp_extra_exp define: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
+temp_inner_simplex define: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
+temp_reordered define: Co(mul)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
 transposed_weight define: Co(mul)[b, p, d/out_dims0]: need the declared hand rule, not an instruction transfer
