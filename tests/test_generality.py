@@ -72,7 +72,9 @@ def fingerprint(definition):
 
 def check_term(name, definition, respelling):
     family = "respelling" if respelling else "novel"
-    assert f"{family} {name} {fingerprint(definition)}" in TERMS.read_text().splitlines()
+    prefix = f"{family} {name} "
+    entries = [line for line in TERMS.read_text().splitlines() if line.startswith(prefix)]
+    assert entries == [prefix + fingerprint(definition)]
 
 
 def example(probe, inputs):
