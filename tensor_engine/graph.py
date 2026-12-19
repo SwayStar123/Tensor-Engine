@@ -968,6 +968,7 @@ class Graph:
         its depth-tied parameters, and renames a name a tensor and a parameter share alike. What the derivation reads
         beside the graph (the optimizer, given inits) is the caller's to check (`solve._order_choices`)."""
         from .primitives import of
+        from .defn.slots import permits
         if any(any(getattr(self.params[a], f.name) != getattr(self.params[b], f.name) for f in fields(Param)
                    if f.name != "name" and f.compare) for a, b in mapping.items()):
             return None
@@ -984,8 +985,9 @@ class Graph:
                 return (len(other.inputs) == len(inputs) and all(other.inputs[i] is inputs[i] for i in fixed)
                         and sorted(id(other.inputs[i]) for i in slots) == sorted(id(inputs[i]) for i in slots))
             match = next((o for o in free if o.kind == op.kind and o.attrs == op.attrs
-                          and (o.param.name if o.param is not None else None) == name and wired(o)), None)
-            if match is None:
+                          and o.own_pairs == op.own_pairs and wired(o)
+                          and (o.param.name if o.param is not None else None) == name), None)
+            if match is None or (list(match.inputs) != inputs and not permits(self, op)):
                 return None
             free.remove(match)
             matched[id(op)] = match

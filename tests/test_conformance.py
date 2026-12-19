@@ -2888,7 +2888,7 @@ def test_kimi_k2_mla_qk_clip_follows_the_decoupled_split():
     traced = trace(lambda width: kimi.KimiK2MLA(width), lambda model: (torch.randint(0, 64, (2, 8)),),
                    (32, 64), {"idx": "BT"})
     model, _ = _build_check_graph(traced, replica)
-    score = next(op for op in traced.graph.ops if of(op).bilinear_score)
+    score = next(op for op in traced.graph.ops if of(op).bilinear_score(op))
     plan = clip_plan(traced.graph, score)
     shares = {name.removesuffix(".weight"): share for name, _, share, _ in plan.entries}
     assert shares == {name: float(share) for name, share in KIMI_K2_MLA_QK_CLIP.items() if share}

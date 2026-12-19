@@ -313,7 +313,6 @@ DEFECTS: tuple[Site, ...] = (
          'pytest.approx(_lifted_modes(steps, k), rel=0.15)', 1, MC_TOL),
     Site('bare-tolerance', 'tests/test_update_norms.py', 'test_rank_one_gradient_rms_by_shape_and_by_actual',
          'pytest.approx(0.2 / math.sqrt(rows) * newton_schulz_polynomial(1.0), rel=0.001)', 1, ITER_TOL),
-    Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.derived_extents', 'return {}', 1, PLUMBING),
     Site('dead-code', 'tensor_engine/uniqueness.py', 'undetermined', 'def undetermined', 1, DEAD_TODO),
     Site('duplicate-function', 'tensor_engine/model_zoo/torch_models.py', 'Llama.forward', 'def forward', 1, TEST_DUP),
     Site('duplicate-function', 'tensor_engine/solve.py', '_same_scales', 'def _same_scales', 1, TEST_DUP),

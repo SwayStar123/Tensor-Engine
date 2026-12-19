@@ -6,7 +6,7 @@ from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import total_size
 from ..primitives.base import sign_symmetric_draw
-from . import init, laws, queries, structure
+from . import images, init, laws, queries, structure
 from .memo import dependent
 from .scalar import _list
 from .writes import bits, draw
@@ -91,15 +91,14 @@ def _project(rule, op, p, source, sweep):
     return lineage.merged(read)
 
 
-def reads(rule, op, y, ins, sweep):
+def reads(rule, op, definition, ins, sweep):
+    y = definition.out if definition else None
     if op.param is not None and op.param.is_matrix:
         p = laws.matrix(op, y)
         if p is None or not core.available():
             return _opaque(op, ins, sweep)
         return _project(rule, op, p, ins[0], sweep)
-    carried = rule.carried(op)
-    read = lineage.merged(lineage.onto(l, x.dims, op.output.dims) if x in carried
-                          else lineage.spread(l, op.output.dims) for x, l in zip(op.inputs, ins))
+    read = images.image(op, definition, ins, rule.carried(op))
     if queries.shift(y) is not None:
         return _shift(op, read, sweep)
     if r := laws.radial(y):

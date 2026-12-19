@@ -171,9 +171,6 @@ class Residual(Primitive):
         # claims.RESIDUAL_FORWARD given the stream, `mix`, the first step's sum_kurtosis
         return Dependence(((0, 1),), sum=True)
 
-    def parameter_multiplied_inputs(self, op):
-        return (1,) if _normalized(op) else ()
-
     # ----- structural zeros: s + f b, or Norm(s + a (b - s)) -------------------------------------------------------
     def invariance(self, op, out, copies):
         shift = () if _normalized(op) else {POSITION}        # s + f (b + c) = s + f b + f c
@@ -182,10 +179,6 @@ class Residual(Primitive):
     def init_parity(self, op, xs, sweep):
         y = provenance.par_merge(xs[0], xs[1])
         return provenance.par_merge(y, xs[0]) if _normalized(op) else y
-
-    def flip_parity(self, op, xs, w):
-        from ..measurable import odd_in, summed
-        return odd_in(xs, w, ()) if _normalized(op) else summed(xs, w)     # stream + factor * branch
 
     def limit(self, op, model, xs, layer, name):
         """x + f branch, or nGPT's h = x + f step (branch - x) renormalised as the executor does (its

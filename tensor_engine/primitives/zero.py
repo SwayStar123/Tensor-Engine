@@ -43,9 +43,6 @@ class Zero(Primitive):
     def dependence(self, op):
         return Dependence()     # an exact zero
 
-    def lineage(self, op, ins, sweep):
-        return {}                           # an exact zero reads nothing
-
     def init_parity(self, op, xs, sweep):
         return xs[0]
 

@@ -81,7 +81,7 @@ def _node(t, visit):
             return Witness("o", frozenset({op.param.name}), frozenset(op.param.out_dims).intersection(t.dims))
         # A fixed coefficient is unchanged by the input flip; an added
         # coefficient passes the input only on a certified zero shift.
-        if rule.adds_param:
+        if rule.adds_param(op):
             from .queries import passes_shift
             if not passes_shift(op, provenance.zero_at_init(op.param)):
                 return Witness()

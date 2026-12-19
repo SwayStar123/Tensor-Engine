@@ -56,20 +56,11 @@ class Stream(Primitive):
     def carried(self, op):
         return op.inputs
 
-    def value_preserving_inputs(self, op):
-        return (0,)                         # its input
-
-    def held_coordinates(self, op, held):
-        return held                         # each entry where it was
-
     def dependence(self, op):
         return Dependence()     # the identity
 
     def init_parity(self, op, xs, sweep):
         return xs[0]
-
-    def odd_slots(self, op):
-        return (0,)                         # linear in x
 
     def limit(self, op, model, xs, layer, name):
         return xs[0]

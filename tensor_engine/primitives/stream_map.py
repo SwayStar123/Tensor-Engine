@@ -64,12 +64,6 @@ class StreamMap(Primitive):
     def carried(self, op):
         return (op.inputs[1],)
 
-    def value_preserving_inputs(self, op):
-        return (1,)
-
-    def held_coordinates(self, op, held):
-        return held
-
     def entry_tail(self, op, tails):
         return tails[1]
 
@@ -78,9 +72,6 @@ class StreamMap(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[1]
-
-    def odd_slots(self, op):
-        return (1,)
 
     def limit(self, op, model, xs, layer, name):
         return xs[1]

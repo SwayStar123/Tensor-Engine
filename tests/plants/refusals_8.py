@@ -47,7 +47,6 @@ from tensor_engine.precision import stagnation
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives import feature_softmax, lerp
-from tensor_engine.primitives.bias import Bias
 from tensor_engine.primitives.grouped import grouped_block
 from tensor_engine.primitives.rope import rotary
 from tensor_engine.primitives.route import _exposure, executed_k, route
@@ -63,7 +62,8 @@ from tensor_engine.tp.program import LimitModel, LogitsGrow, Trace, to_scalar, t
 from tensor_engine.tp.series import Saturated, Series
 from tests.plants import Plant, calls, guards
 from tests.plants.engine_rest import CHOSEN, EITHER, INFEASIBLE, SYMBOLIC, UNBOUNDED, form
-from tests.plants.refusals_3 import context
+from tests.plants.refusals_3 import _validate_shape, context
+from tests.plants.refusals_5 import _concat_shape
 from tests.test_delta_rule_gate_laws import BASE as GATE_BASE, RATIO, T, graph as gated
 
 WIDE = Mono.of(width=1)
@@ -924,9 +924,24 @@ def _bias(**how):
 
 
 def _slice_bounds(expected: int):
-    op, e = _bias()
-    op.attrs["param_slice"] = (Fraction(0), Fraction(1, 2))
-    return Bias._slice_bounds(op, 8, expected)
+    op, _ = _bias(param_slice=(Fraction(0), Fraction(1, 2)), param_dims=(Dim("e", Mono(), 8),))
+    ctx = SimpleNamespace(size=lambda d: expected if d in op.output.dims else 8)
+    return PRIMITIVES[op.kind].validate_shape(op, ctx)
+
+
+def _crop_extent(n: int):
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    op = g.slice(x, (g.dim("half", width=1),), "cut", select={0: (0, Fraction(1, 2))}).producer
+    return PRIMITIVES[op.kind].validate_shape(op, SimpleNamespace(size=lambda dim: n))
+
+
+def _repeat_extent(want: int):
+    g = Graph()
+    d, out = g.dim("d"), g.dim("out")
+    op = g.expand(g.input("x", d, encoding="dense"), (out,), "copies", new=()).producer
+    return PRIMITIVES[op.kind].validate_shape(op, SimpleNamespace(size=lambda axis: 2 if axis == d else want))
 
 
 def _offset_first_step(c: float):
@@ -962,7 +977,14 @@ PRIMITIVE = {
         Plant(_uneven_gate_pass, _gate_law_pass, raises=DerivationError, core=True)),
     "tensor_engine.primitives.rope:Rope.rope": (*_keyed(_rope, [{"fault": "both"}]),
                                                 *_keyed(_rope, [{"fault": "positions"}], DerivationError)),
-    "tensor_engine.primitives.rope:Rope.validate_shape": guards(_rope_model, (4,), [(3,)]),
+    "tensor_engine.defn.extents:crop_grid": guards(_crop_extent, (6,), [(5,)]),
+    "tensor_engine.defn.extents:validate": (
+        *guards(_crop_extent, (6,), [(5,)]),
+        *guards(_rope_model, (4,), [(3,)]),
+        *guards(_slice_bounds, (4,), [(3,)]),
+        *guards(_repeat_extent, (4,), [(3,)]),
+        *guards(_validate_shape, (2,), [(1,)]),
+        Plant(lambda: _concat_shape(both=10), _concat_shape, raises=ValueError)),
     "tensor_engine.primitives.rope:Rope.trace": (Plant(_odd_rope_trace, _rope_trace, raises=ValueError),
                                                  *_keyed(_rope_trace, [{"fault": "roles"}, {"fault": "differs"}],
                                                          FrontendError)),
@@ -986,7 +1008,7 @@ PRIMITIVE = {
     "tensor_engine.primitives.bias:Bias.bias": _keyed(lambda **how: _bias(**how), [
         {"param_slice": (Fraction(0), Fraction(1, 2))},
         {"param_slice": (Fraction(1, 2), Fraction(0)), "param_dims": (Dim("e", Mono(), 8),)}]),
-    "tensor_engine.primitives.bias:Bias._slice_bounds": guards(_slice_bounds, (4,), [(3,)]),
+    "tensor_engine.defn.extents:crop_bounds": guards(_slice_bounds, (4,), [(3,)]),
 }
 
 NOT_CHECKS = {f"tensor_engine.primitives.{key}": "unplantable: it refuses unconditionally, so no clean case returns"
