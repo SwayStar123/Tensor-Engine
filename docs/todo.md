@@ -1499,6 +1499,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **Positions-concat part labels crash slot reads (family L regression).** Since 2e0665dd31 an act after a
+  positions concat reads labels `(b, part0, p)` whose `part0` is a FEATURE label without a dim
+  (`Concat.defn`'s positions branch), so `reads.feature_labels` raises in `axis_links` and 10
+  `tests/test_claims_positivity.py` setups error (they pass before B+L, fail at codex-L ffab8fa85d).
 - **Graph inputs as normed lineage sources.** codex-N's projection lineage (`defn.stochastic._project`) adds a
   dense graph input's norm to every nonzero projection reading it; master routed graph inputs to INDEPENDENT_DATA.
   Only the zero-projection case was fixed (2026-12-19); decide whether two nonzero maps of one input may meet.
