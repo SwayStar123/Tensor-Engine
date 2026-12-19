@@ -1,6 +1,7 @@
 """Measure breadth of the calculus, not just acceptance of a spelling in isolation."""
 import ast
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from typing import NamedTuple
 
@@ -17,6 +18,8 @@ from tests.generality_probes import NOVEL, RESPELLINGS
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 KNOWN = Path(__file__).with_name("generality_known_failures.txt")
+LIBRARY = KNOWN.with_name("generality_probes.py")
+REGISTERED = RESPELLINGS.copy(), NOVEL.copy()
 
 
 def surround(layout):
@@ -121,47 +124,37 @@ def coefficients(result):
                            r.one_minus_beta1, r.one_minus_beta2)
         assert all(isinstance(v, Mono) or v is None and k in ("sigma", "init_std") for k, v in row._asdict().items())
         rows[name] = row
-    premises = {name: {s.name for s in rule.assumes} for name, rule in rules.items()}
-    premises[None] = {s.name for s in result.stated}
+    # References name corresponding sites identically. Compare whole Stated records, not just tags.
+    premises = {name: set(rule.assumes) for name, rule in rules.items()}
+    premises[None] = set(result.stated)
+    assert all(premises.values())
     return Answer(rows, result.factors, result.numeric_scales, premises)
 
 
-def adam(sigma, step, grad, eps=None):
-    """Multiplier-free Adam: lr = effective change, decay undoes lr, eps tracks the gradient floor."""
-    return Coefficients(sigma, step, grad, Mono(), sigma, step, grad if eps is None else eps, -step, Mono(), Mono())
+def check_balance(rows, width, signal, definition):
+    """Independent hand check for the deriving variants, in log scales, besides graph equivalence.
 
-
-def hand(probe, width, output):
-    """Independent hand derivation for the requested variant tests; Mono arithmetic adds log-scales."""
-    unit = Mono()
-
-    def projection(fan, signal=unit, target=unit, change=unit, floor=unit):
-        # CLT init, aligned update, entry gradient = input times output adjoint.
-        # The latter shares unit total action across the output width at its target scale.
-        adjoint = -width - target
-        return adam(target - signal - fan / 2, change - signal - fan, signal + adjoint, signal + adjoint + floor)
-
-    # A fixed-size readout has unit adjoint and n^-1/2 initial logits, allowing unit changes.
-    signal = -width if probe.diffuse else unit
-    readout = adam(-width - signal, -width - signal, signal)
-    rows = {"W_in": projection(unit), "W_out": readout}
-    for name in {"branches": ("a", "b"), "split": ("split", "merge"), "attention": ("v",)}.get(probe.layout, ()):
-        rows[name] = projection(width)
-    if probe.layout == "attention":
-        # n coherent products in the unscaled score: each operand and change costs sqrt(n).
-        # The value readout at init reduces the upstream gradient by a further sqrt(n).
-        operand = -width / 2
-        rows.update(q=projection(width, target=operand, change=operand, floor=operand),
-                    k=projection(width, target=operand, change=operand, floor=operand))
-    if probe.weight:
-        extra, = output.keys() - rows.keys()
-        if probe.weight == "matrix":
-            rows[extra] = projection(width)
-        else:
-            # One entry per channel, or n shared uses: coherent gradient, diffuse at init.
-            copies = {"scalar": width, "channel": unit, "bias": unit}[probe.weight]
-            rows[extra] = adam(None if probe.weight == "bias" else unit, unit, copies - width, copies / 2 - width)
-    return rows
+    Hidden gradients share unit action across width. A diffuse readout input costs 1/width,
+    cancelled by the aligned sum. Shared scalar gradients add diffusely at init, coherently later.
+    """
+    lift, read = rows["W_in"], rows["W_out"]
+    assert lift.sigma == lift.mu == Mono()
+    assert lift.grad + width == Mono()
+    assert read.grad == signal
+    assert read.sigma == read.mu and read.mu + width + signal == Mono()
+    for row in rows.values():
+        assert row.multiplier == row.beta1_clock == row.beta2_clock == Mono()
+        assert row.init_std == row.sigma and row.lr == row.mu and row.decay + row.lr == Mono()
+    assert lift.eps == lift.grad and read.eps == read.grad
+    # The current successful trainable variants each broadcast one parameter over the stream.
+    operands = [p for p in t.walk(definition.out) if isinstance(p, t.Param)]
+    if operands:
+        p, = operands
+        extra, = rows.keys() - {"W_in", "W_out"}
+        learned = rows[extra]
+        copies = width - sum((label.dim.size for label in p.labels), Mono())
+        assert learned.mu == Mono()
+        assert learned.grad + width == copies and learned.eps + width == copies / 2
 
 
 def match_shipped(actual, reference):
@@ -195,14 +188,16 @@ def run(probe, respelling):
     except DerivationError as e:
         return f"derive: {e}"
     result = coefficients(derivation)
-    if builder:
-        match_shipped(result, coefficients(derive_for(reference(shipped), ADAM)))
+    # Removing a refusal requires an independent reference, never a generic success fallback.
+    assert builder, "add a coefficient and premise oracle for this newly supported variant"
+    match_shipped(result, coefficients(derive_for(reference(shipped), ADAM)))
     if not respelling:
-        assert result.rows == hand(probe, g.dims["d"].size, result.rows)
-        assert not result.factors and not result.numeric
+        width = g.dims["d"].size
+        check_balance(result.rows, width, -width if probe.diffuse else Mono(), definition)
 
 
 def test_generality(request):
+    assert (RESPELLINGS, NOVEL) == REGISTERED
     assert not RESPELLINGS.keys() & NOVEL.keys()
     errors = []
     failures = {}
@@ -225,17 +220,34 @@ def test_generality(request):
     request.node.user_properties.append(("generality", summary))
     if errors:
         raise ExceptionGroup(summary, errors)
+    check_refusals([f"{k} {v}" for k, v in failures.items()], KNOWN.read_text().splitlines())
+
+
+def check_refusals(found, allowed):
     # Exact equality also rejects stale entries after an improvement. Delete, never add.
-    assert sorted(f"{k} {v}" for k, v in failures.items()) == sorted(KNOWN.read_text().splitlines())
+    assert sorted(found) == sorted(allowed)
 
 
-def preserve(source):
-    """Read only the keys from the old probe library, never import or execute the old code."""
-    assignments = {node.targets[0].id: node.value for node in ast.parse(source).body
-                   if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)}
-    for family, probes in (("RESPELLINGS", RESPELLINGS), ("NOVEL", NOVEL)):
-        keys = [ast.literal_eval(k) for k in assignments[family].keys]
-        assert len(keys) == len(set(keys)) and not set(keys).difference(probes), family
+def inventory(source):
+    """Keep term recipes and helpers, ignoring whitespace. Never execute historical source."""
+    entries = {}
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.FunctionDef):
+            entries[node.name] = ast.dump(node)
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Dict):
+            family = node.targets[0].id
+            for key, spec in zip(node.value.keys, node.value.values):
+                identity = family, ast.literal_eval(key)
+                assert identity not in entries
+                # A new reference oracle may be added when a refusal starts deriving.
+                entries[identity] = ast.dump(spec.args[0]), tuple(map(ast.dump, spec.args[2:]))
+    return entries
+
+
+def ratchet(before, after, allowed, current):
+    assert not set(current).difference(allowed)
+    old, new = inventory(before), inventory(after)
+    assert not {key for key, value in old.items() if new.get(key) != value}
 
 
 def test_known_failures_only_shrink():
@@ -247,31 +259,49 @@ def test_known_failures_only_shrink():
     base = git("merge-base", "HEAD", "origin/master")
     if not git("ls-tree", "--name-only", base, "--", path):
         base = "HEAD"  # introducing branch
-    preserve(git("show", f"{base}:tests/generality_probes.py"))
-    before = git("show", f"{base}:{path}").splitlines()
-    assert not set(KNOWN.read_text().splitlines()).difference(before)
+    ratchet(git("show", f"{base}:tests/{LIBRARY.name}"), LIBRARY.read_text(),
+            git("show", f"{base}:{path}").splitlines(), KNOWN.read_text().splitlines())
 
 
-def test_generality_plants(monkeypatch):
-    """A changed coefficient, dropped premise, wrong VJP and loss of either kind of coverage must fire."""
-    probe = RESPELLINGS["abs_twice"]
+def test_generality_plants():
+    """Equal outputs need not give equal pullbacks, and equal coefficients need not carry equal premises."""
+    probe = NOVEL["phase_gate"]
     g, inputs, finish = surround(probe.layout)
-    _, (x,), compare, _ = example(probe, inputs)
-    compare(x.abs())
+    definition, (x,), compare, _ = example(probe, inputs)
+    y = probe.reference(x)
+    compare(y)
     with pytest.raises(AssertionError):
-        compare(x.abs().detach() + 0 * x)
-    clean = coefficients(derive_for(finish(probe.reference(g, *inputs)), ADAM))
+        compare(y.detach() + 0 * x)
+    clean = coefficients(derive_for(finish(probe.shipped(g, *inputs)), ADAM))
+    width = g.dims["d"].size
     match_shipped(clean, clean)
-    wrong = clean.rows["W_in"]._replace(eps=Mono.of(width=5))
+    check_balance(clean.rows, width, Mono(), definition)
+    wrong = {**clean.rows, "W_in": clean.rows["W_in"]._replace(eps=width)}
     with pytest.raises(AssertionError):
-        match_shipped(clean._replace(rows={**clean.rows, "W_in": wrong}), clean)
-    with pytest.raises(AssertionError):
-        match_shipped(clean._replace(premises={**clean.premises, None: set()}), clean)
-
-    source = KNOWN.with_name("generality_probes.py").read_text()
-    preserve(source)
-    for name in ("softmax_bias", "rms_user"):
-        with monkeypatch.context() as patch:
-            patch.delitem(NOVEL if name in NOVEL else RESPELLINGS, name)
+        check_balance(wrong, width, Mono(), definition)
+    for fault in (clean._replace(rows=wrong), clean._replace(factors={"probe": width}),
+                  clean._replace(numeric={"probe": width})):
+        with pytest.raises(AssertionError):
+            match_shipped(fault, clean)
+    for site in (None, "W_in"):
+        required = clean.premises[site]
+        one = next(iter(required))
+        for changed in (set(), {replace(one, statement="unrelated")}):
+            premises = {**clean.premises, site: (required - {one}) | changed}
             with pytest.raises(AssertionError):
-                preserve(source)
+                match_shipped(clean._replace(premises=premises), clean)
+
+
+def test_ratchet_plants():
+    old = 'def f(x): return x + x\nNOVEL = {"a": Probe(f), "b": Probe(g)}'
+    ratchet(old, old, ["a"], [])
+    for change in (old.replace('"a": Probe(f), ', ''), old.replace(', "b": Probe(g)', ''),
+                   old.replace("x + x", "x"), old.replace("Probe(g)", "Probe(f)")):
+        with pytest.raises(AssertionError):
+            ratchet(old, change, ["a"], [])
+    with pytest.raises(AssertionError):
+        ratchet(old, old, ["a"], ["b"])
+    check_refusals(["a"], ["a"])
+    for changed in ([], ["a", "b"]):
+        with pytest.raises(AssertionError):
+            check_refusals(changed, ["a"])

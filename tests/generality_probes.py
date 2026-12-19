@@ -20,8 +20,7 @@ class Probe:
     layout: str = "single"  # surrounding projections
     transpose: bool = False  # shipped linear stores (out, in)
     diffuse: bool = False   # entries of order 1/width rather than 1
-    weight: str = ""       # novel op's trainable operand
-    shipped: Callable | None = None  # audit variants that are also respellings
+    shipped: Callable | None = None  # independent graph decomposition where available
 
 
 def c(x):
@@ -165,7 +164,8 @@ def temperature(x):
 # These three get BOTH the variant oracle and a shipped-graph check.
 NOVEL = {
     "softmax_bias": Probe(lambda x: t.softmax(co("add", x, t.Param(x.labels[-1:])), x.labels[-1]),
-                          lambda x, b: (x + b).softmax(-1), diffuse=True, weight="bias"),
+                          lambda x, b: (x + b).softmax(-1), diffuse=True,
+                          shipped=lambda g, x: softmax(g, g.bias(x, "probe_0"))),
     "rms_two_axes": Probe(norm, lambda x: torch.nn.functional.rms_norm(x, x.shape[-2:], eps=1e-6), "split", shipped=rms),
     "softmax_temp": Probe(lambda x: t.softmax(co("div", x, c(2)), x.labels[-1]), temperature, diffuse=True),
     "softmax_temp_hand": Probe(temp_hand, temperature, diffuse=True),
@@ -173,13 +173,14 @@ NOVEL = {
     "glu_tanh": Probe(lambda a, b: co("mul", a, co("tanh", b)), lambda a, b: a * b.tanh(), "branches"),
     "swish_hand": Probe(lambda x: co("mul", x, co("sigmoid", x)), torch.nn.functional.silu, shipped=act("silu")),
     "scaled_residual": Probe(lambda x: co("add", x, co("mul", t.Param(x.labels[-1:]), co("tanh", x))),
-                             lambda x, a: x + a * x.tanh(), weight="channel"),
-    "lerp_rewritten": Probe(lerp, lambda x, a: torch.lerp(x, x.tanh(), a), weight="channel"),
-    "transposed_weight": Probe(matrix, torch.nn.functional.linear, weight="matrix", shipped=linear),
+                             lambda x, a: x + a * x.tanh()),
+    "lerp_rewritten": Probe(lerp, lambda x, a: torch.lerp(x, x.tanh(), a)),
+    "transposed_weight": Probe(matrix, torch.nn.functional.linear, shipped=linear),
     "cumsum_mixer": Probe(cumsum, lambda x: x.cumsum(1)),
     "sigmoid_attention": Probe(attention, lambda q, k, v: ((q @ k.mT) / 4).sigmoid() @ v, "attention"),
     "learned_temperature": Probe(lambda x: t.softmax(co("mul", x, t.Param(())), x.labels[-1]),
-                                 lambda x, a: (x * a).softmax(-1), diffuse=True, weight="scalar"),
+                                 lambda x, a: (x * a).softmax(-1), diffuse=True,
+                                 shipped=lambda g, x: softmax(g, g.gain(x, "probe_0", ()))),
     "softmax_two_axes": Probe(lambda x: probabilities(x, axes=x.labels[1:]),
                               lambda x: x.flatten(1).softmax(-1).view_as(x), diffuse=True),
     "gated_residual": Probe(lambda a, b: co("add", a, co("mul", co("sigmoid", a), b)),
@@ -188,12 +189,15 @@ NOVEL = {
                       lambda x: x.square().mean(1).sqrt()),
     "softsign": Probe(lambda x: co("div", x, co("add", co("abs", x), c(1))), torch.nn.functional.softsign),
     "sine_skip": Probe(lambda x: co("add", x, co("sin", x)), lambda x: x + x.sin()),
-    "smooth_clip": Probe(lambda x: co("tanh", co("silu", x)), lambda x: torch.nn.functional.silu(x).tanh()),
-    "phase_gate": Probe(lambda x: co("sigmoid", co("sin", x)), lambda x: x.sin().sigmoid()),
+    "smooth_clip": Probe(lambda x: co("tanh", co("silu", x)), lambda x: torch.nn.functional.silu(x).tanh(),
+                         shipped=lambda g, x: g.act(g.act(x, "silu", "probe_0"), "tanh", "probe")),
+    "phase_gate": Probe(lambda x: co("sigmoid", co("sin", x)), lambda x: x.sin().sigmoid(),
+                        shipped=lambda g, x: g.act(g.act(x, "sin", "probe_0"), "sigmoid", "probe")),
     "parallel_act": Probe(lambda a, b: co("add", co("gelu", a), co("tanh", b)),
                           lambda a, b: torch.nn.functional.gelu(a) + b.tanh(), "branches"),
     "softmax_capped": Probe(lambda x: t.softmax(co("tanh", x), x.labels[-1]),
-                            lambda x: x.tanh().softmax(-1), diffuse=True),
+                            lambda x: x.tanh().softmax(-1), diffuse=True,
+                            shipped=lambda g, x: softmax(g, g.act(x, "tanh", "probe_0"))),
     "mean_abs_norm": Probe(lambda x: co("div", x, co("add", red("mean", x.labels[2:], co("abs", x)), c(1e-6))),
                            lambda x: x / (x.abs().mean(-1, True) + 1e-6)),
 }
