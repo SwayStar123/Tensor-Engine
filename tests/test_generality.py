@@ -63,9 +63,18 @@ def fingerprint(definition):
         return value
 
     dag = []
-    for node in t.walk(definition.out, auxiliary=True):
-        indexes.setdefault(id(node), len(indexes))
+
+    def record(node):
+        indexes[id(node)] = len(dag)
         dag.append((type(node).__name__, tuple((f.name, freeze(getattr(node, f.name))) for f in fields(node))))
+
+    for node in t.walk(definition.out, auxiliary=True):
+        if isinstance(node, t.Rec):
+            # Unused ports are declarations, not children visited by walk.
+            for slot in (node.state, *node.at):
+                if id(slot) not in indexes:
+                    record(slot)
+        record(node)
     assert "0x" not in repr(dag)
     return sha256(repr(dag).encode()).hexdigest()[:20]
 
@@ -76,20 +85,28 @@ def check_term(name, definition, respelling, table=TERMS):
     matches = []
     for line in table.read_text().splitlines():
         cohort, key, digest = line.split()
-        if cohort == family and (key == name or digest == expected):
-            matches.append((key, digest))
-    assert matches == [(name, expected)]
+        if key == name or digest == expected:
+            matches.append((cohort, key, digest))
+    assert matches == [(family, name, expected)]
 
 
-def example(probe, inputs):
+def example(probe, inputs, ratio=1):
     key = t.Label("k", t.KEY)
     ports = [t.Input((t.B, key if i and probe.layout in ("scores", "attention") else t.P,
                       *t.features(x.dims)), i) for i, x in enumerate(inputs)]
     definition = t.Defn(probe.term(*ports))
     rng = torch.Generator().manual_seed(151)
 
+    ratios = {"width": ratio}
+
+    def size(d):
+        return int(d.size.value(ratios, d.base_size))
+
+    def factor(op):
+        return op.factor.value(ratios, op.attrs.get("base_factor", 1.))
+
     def sample(dims, leading=()):
-        shape = (*leading, *(d.base_size for d in dims))
+        shape = (*leading, *map(size, dims))
         value = torch.randn(shape, generator=rng, dtype=torch.float64).clamp(-4, 4)
         if leading:
             value[0, 0, 0] = 0  # include the kink as well as both open half-lines
@@ -101,8 +118,8 @@ def example(probe, inputs):
     if params:
         p, = params
         w = sample(l.dim for l in p.labels)
-    ctx = Context(lambda d: d.base_size, lambda d: d.base_size, lambda op: op.attrs.get("base_factor", 1.),
-                  lambda op: 1., lambda op: 1., lambda op: 1, {}, dtype=torch.float64)
+    ctx = Context(size, lambda d: d.base_size, factor, lambda op: 1., lambda op: 1., lambda op: 1, {},
+                  ratios=ratios, dtype=torch.float64)
     actual = interpret(definition, None, xs, w, ctx)
     if probe.mass_axes:
         check_mass(actual, probe.mass_axes)
@@ -163,6 +180,8 @@ def coefficients(result):
     premises = {name: set(rule.assumes) for name, rule in rules.items()}
     premises[None] = set(result.stated)
     assert all(premises.values())
+    premises.update({f"op/{key}": set(items) for key, items in result.op_stated.items() if items})
+    assert all(op.factor == Mono() for op in result.graph.ops if op.has_factor)
     return Answer(rows, result.factors, result.numeric_scales, premises)
 
 
@@ -242,6 +261,7 @@ def check_mass(target, axes):
 def run(name, probe, respelling):
     g, inputs, finish = surround(probe.layout)
     definition, args, compare, check = example(probe, inputs)
+    _, wide_args, wide_compare, wide_check = example(probe, inputs, ratio=2)
     check_term(name, definition, respelling)
     builder = probe.reference if respelling else probe.shipped
     if builder:
@@ -249,16 +269,19 @@ def run(name, probe, respelling):
         start = len(ref.ops)
         shipped = builder(ref, *ports)
         check(ref, start, shipped, probe.transpose)
+        wide_check(ref, start, shipped, probe.transpose)
         expected = coefficients(derive_for(reference(shipped), ADAM))
         check_balance(expected.rows, ref, shipped, probe)
     if not respelling:
         compare(probe.reference(*args))
+        wide_compare(probe.reference(*wide_args))
     start = len(g.ops)
     try:
         y = g.define(definition, inputs, "probe")
     except DerivationError as e:
         return f"define: {e}"
     check(g, start, y)
+    wide_check(g, start, y)
     finish(y)
     try:
         derivation = derive_for(g, ADAM)
@@ -437,11 +460,29 @@ def test_generality_plants():
     bias = NOVEL["softmax_bias"]
     g, inputs, finish = surround(bias.layout)
     output = bias.shipped(g, *inputs)
-    rows = coefficients(derive_for(finish(output), ADAM)).rows
+    derived = derive_for(finish(output), ADAM)
+    answer = coefficients(derived)
+    check_premises("softmax_bias", answer)
+    local = {**derived.op_stated, "probe_0": tuple(s for s in derived.op_stated["probe_0"]
+                                                   if s.name != "orthogonal addends")}
+    with pytest.raises(AssertionError):
+        check_premises("softmax_bias", coefficients(replace(derived, op_stated=local)))
+    rows = answer.rows
     check_balance(rows, g, output, bias)
     random = rows["probe_0"]._replace(sigma=Mono(), init_std=Mono())
     with pytest.raises(AssertionError):
         check_balance({**rows, "probe_0": random}, g, output, bias)
+
+
+    half = RESPELLINGS["half_mul"]
+    g, inputs, finish = surround(half.layout)
+    start = len(g.ops)
+    output = half.reference(g, *inputs)
+    check = example(half, inputs, ratio=2)[-1]
+    check(g, start, output)
+    output.producer.attrs["factor"] = width
+    with pytest.raises(AssertionError):
+        check(g, start, output)
 
 
 def test_ratchet_plants(tmp_path):
@@ -465,11 +506,15 @@ def test_ratchet_plants(tmp_path):
     entry = f"respelling rms_user {fingerprint(rms)}"
     table.write_text(entry)
     check_term("rms_user", rms, True, table)
-    for conflict in ("respelling rms_user other", entry.replace("rms_user", "copy")):
+    for conflict in ("respelling rms_user other", entry.replace("rms_user", "copy"),
+                     entry.replace("respelling rms_user", "novel copy")):
         table.write_text(entry + "\n" + conflict)
         with pytest.raises(AssertionError):
             check_term("rms_user", rms, True, table)
     x = t.Input((t.B, t.P), 0)
+    unused = t.recurrence((x,), (t.B,), x.labels, Mono(), lambda s, xi: (xi, xi), "last")
+    used = t.recurrence((x,), (t.B,), x.labels, Mono(), lambda s, xi: (xi, s), "last")
+    assert fingerprint(t.Defn(unused)) != fingerprint(t.Defn(used))
     maximum = t.red("max", (t.P,), x, first=t.co("abs", x))
     assert fingerprint(t.Defn(maximum)) != fingerprint(t.Defn(replace(maximum, first=t.co("neg", x))))
 

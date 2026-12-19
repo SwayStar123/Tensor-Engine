@@ -27,7 +27,6 @@ use-sum noncancellation a6e553c6a8fd56054d19
 use-sum noncancellation beyond the sample c6e16f13f1ee117faf4c
 [softmax_bias:* softmax_bias:W_in softmax_bias:W_out softmax_bias:probe_0]
 attained training-scale gradient sum e2e0a9ef670655f6a28c
-orthogonal addends 598a8a776531ce920e43
 random forward independence 914ea32afd8cffd20218
 vanishing Z-dot 379045afe8d1e913a49a
 [learned_temperature:*]
@@ -59,6 +58,8 @@ non-lazy tensor at probe_0 e479005871742f991613
 nondegenerate read at W_in (input 0, input) at probe_0 6090eb65c6b1b090ee0f
 [learned_temperature:* phase_gate:* smooth_clip:* softmax_bias:* softmax_capped:*]
 nondegenerate read at probe_0 (input 0, input) at probe 81a1e00511f823db4663
+[softmax_bias:* softmax_bias:W_in softmax_bias:W_out softmax_bias:op/probe_0 softmax_bias:probe_0]
+orthogonal addends 598a8a776531ce920e43
 [abs_twice:*]
 readout coherence, generic constants 4798f5db3fa9e510070a
 [smooth_clip:*]
