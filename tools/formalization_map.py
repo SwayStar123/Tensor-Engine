@@ -200,6 +200,13 @@ ASSUMPTION_DISPOSITIONS = {
                                       "stated independence, symmetry and moment bounds, not growth alone",
     "orthogonal addends": "conditional init law — stated unless the core shows a vanishing cross moment",
     "exp change moments": "conditional moment bounds — neither the changed input's tails nor kurtosis follows from init",
+    "sphere domain": "conditional domain restriction — nonzero rows and positive rays; smooth unit point for backward",
+    "sphere profile bounds": "conditional value control — degree zero leaves the direction profile arbitrary",
+    "sphere chord": "conditional change control — a value bound alone allows jumps",
+    "sphere separation": "conditional lower change — even a smooth locally regular profile may fold",
+    "tangential gains": "conditional conditioning — positive singular values may approach zero or grow with width",
+    "surviving share": "conditional backward attainment — the output cotangent may miss the entire tangent image",
+    "power floor": "conditional statistic model — track the actual additive floor, degree and gauge regularity",
     "nonzero norm rows": "conditional domain restriction — without a floor the row statistic must be positive",
     "balanced row energy": "conditional attainment — a thresholded row has zero RMS, not unit RMS",
     "route flip jump bounds": "conditional jump scale on flips — the margin law controls frequency, not jump size",
@@ -1262,6 +1269,7 @@ OPEN_STATEMENTS = {
 
 # Includes proof-only areas whose claims, if any, are registered elsewhere.
 RESEARCH_AREA_REASONS = {
+    "Sphere": "conditional degree-zero transfers for the compositional reader; no rule reads the general claims yet",
     "AttnBall": "the attention averaging's claims are handed to `Averaging`, which only checks their facts (`named`)",
     "SinkhornSensitivity": "the copy rule only checks the claim's fact; the claim is an upper bound (one-sided)",
     "ResidualLimit": "residual-stack limit research; the theorems that used its lemmas conclude upper bounds",
