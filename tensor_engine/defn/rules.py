@@ -69,7 +69,7 @@ def _backward(paths) -> tuple | r.Each:
 @cache
 def _binary(fn, a, b, independent=False):
     """Compose in one rule environment. No port of a child instruction escapes its scope."""
-    from ..claims import MONOMIAL_EXPONENT
+    from .. import claims
 
     assumptions = tuple(dict.fromkeys(a.assumes + b.assumes))
     if fn in ("add", "sub"):
@@ -114,7 +114,8 @@ def _binary(fn, a, b, independent=False):
                         _join(_times(a.parameter, SIGMA), broadcast(_single(a.value))), draw=b.draw)
 
     def product(x, y):
-        return r.Under(MONOMIAL_EXPONENT.rests, claim("MONOMIAL_EXPONENT", partial=x, factor=y))
+        reading = claim("MONOMIAL_EXPONENT", partial=x, factor=y)
+        return r.Under(getattr(claims, reading.name).rests, reading)
 
     if fn == "div":
         # (a+da)/(b+db) - a/b = (da - (a/b) db)/(b+db); both denominators need inverse moments.
