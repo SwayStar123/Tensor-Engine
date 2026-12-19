@@ -1499,6 +1499,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **Pooled-values attention RMS ~15% low.** Values `concat(v, pool(v, ...))` (correlated across keys) predict
+  `attended` ~15% below the measured RMS (i.i.d. or fixed input); `test_predicted_rms_runs_through_the_new_primitives` gates only
+  `kv_pooled`. Derive the rule or list a known miss. Also: the K=V refusal names zero-init `W_z` as shared (only
+  `W_kv` couples at init), and `GIVEN_INPUT`'s text says both sides read the input only through its norm (one suffices).
 - **Positions-concat placements, unplaced parts.** `_joined_axis` refuses parts placed differently but skips a part
   with no placement (unreachable today: every grid op output is placed); refuse a mix of placed and unplaced parts. Its
   signature reads a packed feature axis as `dim=None`, so two packings of the same factors compare alike.
