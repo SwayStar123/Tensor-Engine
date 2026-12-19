@@ -620,8 +620,13 @@ def match_shipped(actual, reference, aliases=None):
     # All these graphs use fixed multipliers and literals, no free factors or transferred constants.
     assert actual.factors == reference.factors == {}
     assert actual.numeric == reference.numeric == {}
+    def statement_name(name):
+        return re.sub(r"(?<= at )[^ ]+", lambda m: aliases.get(m[0], m[0]), name)
+
     def corresponding(s):
         if isinstance(s, GradientBound):
+            if s.kind == "required by every coefficient":
+                return s._replace(name=statement_name(s.name))
             if s.kind == "conditional epsilon":
                 s = s._replace(evidence=tuple((corresponding(p), scale) for p, scale in s.evidence))
             if s.kind == "crossover":
@@ -632,8 +637,7 @@ def match_shipped(actual, reference, aliases=None):
             return s._replace(name=aliases.get(s.name, s.name))
         if isinstance(s, Stated):
             # Sites and local diagnostics use op names. The mathematical statement never does.
-            name = re.sub(r"(?<= at )[^ ]+", lambda m: aliases.get(m[0], m[0]), s.name)
-            return replace(s, name=name, at=tuple(sorted(aliases.get(n, n) for n in s.at)),
+            return replace(s, name=statement_name(s.name), at=tuple(sorted(aliases.get(n, n) for n in s.at)),
                            reasons=tuple(sorted(map(rename, s.reasons))))
         return replace(s, reason=rename(s.reason))
 
