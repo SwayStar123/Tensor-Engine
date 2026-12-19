@@ -751,7 +751,7 @@ def test_other_library_proofs_are_roots_of_their_library_only():
 @requires_lean
 def test_lake_build_everything(full_build):
     """The whole Lean package (every area, the root and the primcheck executables) builds, and no declaration in it
-    uses `sorry` (lake replays the warning of an up-to-date module)."""
+    uses `sorry` among the modules lake elaborated or replayed (a module the artifact cache delivered replays no log)."""
     build = full_build
     assert build.returncode == 0, failure(build)
     warnings = [line for line in (build.stdout + build.stderr).splitlines() if _SORRY_WARNING.search(line)]
@@ -767,7 +767,10 @@ def test_an_open_statement_builds_with_its_one_sorry(module):
     build = lake("build", module)
     assert build.returncode == 0, failure(build)
     path = module.replace(".", "/") + ".lean"
-    warnings = [line for line in (build.stdout + build.stderr).splitlines()
+    # Elaborated afresh: a module the artifact cache delivered replays no log, so `lake build` prints no warning of it.
+    run = lean_file(path)
+    assert run.returncode == 0, failure(run)
+    warnings = [line for line in (run.stdout + run.stderr).splitlines()
                 if _SORRY_WARNING.search(line) and path in line]
     assert len(warnings) == 1, warnings
     line = int(re.search(re.escape(path) + r":(\d+):", warnings[0]).group(1))

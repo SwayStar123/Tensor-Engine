@@ -527,6 +527,21 @@ def _joined(out, along="features", **dims):
     return Concat.concat(graph, parts, out(graph, parts), "joined", along)
 
 
+def _positions_joined(kind):
+    """`_joined_axis` of a positions concat of two conv outputs (channels-first, placed alike); ``kind``: the second a
+    linear's (placed tokens-first), or both re-stored as (batch, hidden) with no position axis."""
+    from tensor_engine.primitives.concat import _joined_axis, _rank
+    g = Graph()
+    x, n, kernel = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("kernel")
+    parts = [g.conv(x, n, kernel, "C0"), g.linear(x, n, "W1") if kind == "placed apart" else g.conv(x, n, kernel, "C1")]
+    if kind == "no positions":
+        for i, part in enumerate(parts):
+            parts[i] = g.reshape(part, part.dims, f"flat{i}")
+            parts[i].producer.attrs.update(physical_shape=("batch", *part.dims), source_batch_axis=0)
+    op = g._op(Concat.kind, tuple(parts), (n,), "cat", along="positions").producer
+    return _joined_axis(op, _rank(parts[0]))
+
+
 def _both(width=1):
     return lambda graph, parts: (graph.dim("both", width=width),)
 
@@ -603,6 +618,8 @@ CONCAT = {
             (lambda: _joined(lambda graph, parts: parts[0].dims, "positions", a=1, b=1), ValueError),
             (lambda: _joined(lambda graph, parts: parts[0].dims, a=1, a2=1), DerivationError),
             (lambda: _joined(_both(width=0), a=1, b=1), ValueError))),
+    "tensor_engine.primitives.concat:_joined_axis": guards(
+        _positions_joined, ("clean",), [("placed apart",), ("no positions",)], raises=DerivationError),
     "tensor_engine.primitives.concat:Concat.limit": Plant(lambda: _concat_limit("features"),
                                                           lambda: _concat_limit("positions"), raises=LimitRefusal),
     "tensor_engine.primitives.concat:Concat.first_step": tuple(
