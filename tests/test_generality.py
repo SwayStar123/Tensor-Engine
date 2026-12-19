@@ -27,7 +27,7 @@ from tensor_engine.solve import RayLimit, unattained_paths
 from tensor_engine.provenance import memoized, zero_set
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import Context
-from tensor_engine.verification import Level, charged
+from tensor_engine.verification import BRIDGES, Level, charged, credited
 from tensor_engine.torch_optim import EngineOptimizer, layout_item, stored_layout
 from tests.generality_probes import NOVEL, RESPELLINGS
 
@@ -92,16 +92,24 @@ def fingerprint(definition, *, structural=False):
     def freeze(value):
         if structural and isinstance(value, t.Label):
             # Alpha-renaming preserves which axes are shared and which are contracted.
-            return (labels.setdefault(value, len(labels)), value.sort, value.dim, value.width)
+            return (labels.setdefault(value, len(labels)), value.sort, value.dim, value.count,
+                    freeze(value.extent), freeze(value.packed), value.width)
         if isinstance(value, t.Term):
             return indexes[id(value)]
         if isinstance(value, tuple):
             return tuple(map(freeze, value))
         return value
 
-    dag = []
+    dag, ports = [], {}
 
     def record(node):
+        if structural and isinstance(node, t.Input):
+            # Repeated reads of one port do not constitute a new spelling.
+            port = (node.index, node.labels, node.one_hot)
+            if port in ports:
+                indexes[id(node)] = ports[port]
+                return
+            ports[port] = len(dag)
         indexes[id(node)] = len(dag)
         annotations = {"name", "statistic", "slots", "axes"} if structural else set()
         dag.append((type(node).__name__, tuple((f.name, freeze(getattr(node, f.name))) for f in fields(node)
@@ -236,7 +244,7 @@ def project(x, weight, contracted):
     return torch.nn.functional.linear(flat, weight.reshape(-1, flat.size(-1)))
 
 
-def example(probe, inputs, ratio=1):
+def example(probe, inputs, ratio=1, dtype=torch.float64):
     key = t.Label("k", t.KEY)
     ports = [t.Input((t.B, key if i and probe.layout in ("scores", "attention") else t.P,
                       *t.features(x.dims)), i) for i, x in enumerate(inputs)]
@@ -253,7 +261,7 @@ def example(probe, inputs, ratio=1):
 
     def sample(dims, leading=()):
         shape = (*leading, *map(size, dims))
-        value = torch.randn(shape, generator=rng, dtype=torch.float64).clamp(-4, 4)
+        value = torch.randn(shape, generator=rng, dtype=dtype).clamp(-4, 4)
         if leading:
             value[0, 0, 0] = 0  # include the kink as well as both open half-lines
         return value.requires_grad_()
@@ -265,7 +273,7 @@ def example(probe, inputs, ratio=1):
         p, = params
         w = sample(l.dim for l in p.labels)
     ctx = Context(size, lambda d: d.base_size, factor, lambda op: 1., lambda op: 1., lambda op: 1, {},
-                  ratios=ratios, dtype=torch.float64)
+                  ratios=ratios, dtype=dtype)
     actual = interpret(definition, None, xs, w, ctx)
     if probe.mass_axes:
         check_mass(actual, probe.mass_axes)
@@ -289,7 +297,7 @@ def example(probe, inputs, ratio=1):
             torch.default_generator.manual_seed(draw_seed)
             model = GraphModel(g, result, rules, shape)
         check_matrices(model, draw_seed, ratio=ratio)
-        model.double()
+        model.to(dtype=dtype)
         snapshot = {k: v.detach().clone().requires_grad_() for k, v in model.params.items()}
 
         def unchanged():
@@ -461,9 +469,13 @@ def coefficients(result, rules=None):
     premises["qualification"] = {GradientBound(name, "scope", (r.step_share, r.qualified_by,
                                                                r.decay_reading, r.decay_readings))
                                   for name, r in rules.items()}
+    premises["supports"] = {GradientBound(name, "conditional epsilon", tuple(p.eps_support))
+                            for name, p in result.params.items()}
     premises["verification"] = {GradientBound(name, "proof", tuple(sorted(rule.verification.items())))
                                 for name, rule in rules.items()}
     assert all(premises.values())
+    gaps, = {credit.uncredited for r in rules.values() for credit in r.verification.values()}
+    premises["uncredited"] = {GradientBound(k, "missing proof", ()) for k in gaps}
     premises.update({f"op/{key}": records(items) for key, items in result.op_stated.items() if items})
     facts = measurable.analyse(result.graph)
     for op in result.graph.ops:
@@ -568,6 +580,10 @@ def evidence_key(s, memo=None):
         rise = (s.rise.__module__, s.rise.__qualname__) if s.rise is not None else None
         return (s, s.family, s.convention, s.whole, s.gradient_rank, s.counted_rank, s.rank_floor,
                 links, tuple((link(child), claim) for child, claim in s.entails), rise)
+    if isinstance(s, GradientBound) and s.kind == "proof":
+        return s._replace(evidence=tuple((k, replace(v, uncredited=())) for k, v in s.evidence))
+    if isinstance(s, GradientBound) and s.kind == "conditional epsilon":
+        return (s, tuple(link(p) for p, _ in s.evidence))
     if isinstance(s, GradientBound) and s.kind == "crossover":
         return (s, tuple(tuple(map(link, c.under)) for c in s.evidence[1]))
     return s
@@ -578,7 +594,8 @@ def check_premises(name, answer):
     memo = {}
     actual = {(f"{name}:{site or '*'}", f"{s.name} {digest(evidence_key(s, memo))}")
               for site, statements in answer.premises.items() for s in statements}
-    needed = premise_index()[name]
+    needed = {pair for pair in premise_index()[name]
+              if pair[0] != f"{name}:uncredited" or not credited(pair[1].rsplit(" ", 1)[0])}
     assert needed == actual, (needed - actual, actual - needed)
 
 
@@ -600,6 +617,8 @@ def match_shipped(actual, reference, aliases=None):
     assert actual.numeric == reference.numeric == {}
     def corresponding(s):
         if isinstance(s, GradientBound):
+            if s.kind == "conditional epsilon":
+                s = s._replace(evidence=tuple((corresponding(p), scale) for p, scale in s.evidence))
             if s.kind == "crossover":
                 quantity, records = s.evidence
                 records = tuple(replace(c, tensor=aliases.get(c.tensor, c.tensor),
@@ -615,6 +634,9 @@ def match_shipped(actual, reference, aliases=None):
 
     memo = {}
     for name, conditions in reference.premises.items():
+        if name == "uncredited":
+            # Which claims a decomposition needs is local to it; both credit floors are checked independently.
+            continue
         if name == "verification":
             # Evidence may include additional sites. Each graph's full record is pinned separately.
             evidence = {r.name: dict(r.evidence) for r in actual.premises[name]}
@@ -695,6 +717,8 @@ def run(name, probe, respelling, registered=None):
     def validate(derived, start, output, transpose=False):
         # The candidate must consume exactly the coordinates declared by the user.
         rules = parameterize(derived, ADAM)
+        for ratio in (1, 2):
+            example(probe, inputs, ratio, torch.float32)[-1](derived, rules, start, output, transpose)
         base = check(derived, rules, start, output, transpose)
         wide = wide_check(derived, rules, start, output, transpose)
         if probe.mass_axes:
@@ -919,6 +943,11 @@ def test_generality_plants():
 
     # Neither a premise shared by both graphs nor one unique to an expansion may silently disappear.
     check_premises("phase_gate", clean)
+    with patch.dict(BRIDGES, {"act_lipschitz": "rule"}):
+        upgraded = coefficients(derivation)
+        check_premises("phase_gate", upgraded)
+    with pytest.raises(AssertionError):
+        check_premises("phase_gate", upgraded)
     one = min(clean.premises["W_in"], key=repr)
     for changed in (set(), {replace(one, statement="unrelated", at=())}):
         partial = (clean.premises["W_in"] - {one}) | changed
@@ -956,6 +985,13 @@ def test_generality_plants():
         return result
 
     with patch(__name__ + ".derive_for", side_effect=bypass), pytest.raises(AssertionError):
+        run("phase_gate", probe, False)
+
+    def float_fault(model, op, xs, layer, execute=GraphModel.execute):
+        value = execute(model, op, xs, layer)
+        return value * 0 if value.dtype == torch.float32 and op.output.name == "probe" else value
+
+    with patch.object(GraphModel, "execute", float_fault), pytest.raises(AssertionError):
         run("phase_gate", probe, False)
 
     def erase(model, *args, render=param_groups, **kwargs):
@@ -1272,8 +1308,19 @@ def test_reference_layouts():
     pair = RESPELLINGS["scores_ein"]
     g, inputs, finish = surround(pair.layout)
     scores = pair.reference(g, *inputs)
-    rows = coefficients(derive_for(finish(scores), ADAM)).rows
+    result = derive_for(finish(scores), ADAM)
+    clean = coefficients(result)
+    rows = clean.rows
     check_balance(rows, g, scores, pair, inputs)
+    check_premises("ref/scores_ein", clean)
+    for name in ("q", "k"):
+        p = result.params[name]
+        premise, bound = p.eps_support[0]
+        other = Mono.of(width=-99) if bound is None else None
+        for support in (p.eps_support[1:], ((premise, other), *p.eps_support[1:])):
+            fault = replace(result, params={**result.params, name: replace(p, eps_support=support)})
+            with pytest.raises(AssertionError):
+                check_premises("ref/scores_ein", coefficients(fault))
     for name in ("q", "k"):
         with pytest.raises(AssertionError):
             check_balance({**rows, name: rows["v"]}, g, scores, pair, inputs)
@@ -1438,6 +1485,12 @@ def test_ratchet_plants(tmp_path):
         return t.Defn(t.Input((t.B, t.position(Mono.of(**{axis: 1}))), 0))
 
     assert fingerprint(axis_term("width")) != fingerprint(axis_term("n"))
+    distinct(registered, "by_width", axis_term("width"))
+    distinct(registered, "by_n", axis_term("n"))
+    port = t.Input((t.B, t.P), 0)
+    distinct(registered, "square", t.Defn(t.co("mul", port, port)))
+    with pytest.raises(AssertionError, match="duplicates"):
+        distinct(registered, "copied read", t.Defn(t.co("mul", port, replace(port))))
     registered = {}
     distinct(registered, "rms_user", rms)
     cap = example(NOVEL["softmax_capped"], inputs)[0]
