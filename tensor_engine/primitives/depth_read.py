@@ -280,9 +280,8 @@ class DepthRead(Primitive):
         return op.inputs                    # mixes the sources' coordinates
 
     def dependence(self, op):
-        # `predict` adds the partial's second moment to the stack's (their entries' cross moments are each push's): it
-        # needs only E[stack . partial] = 0 where the zero query's weights are fixed, independence where they are not
-        return Dependence(((0, 1),), sum=op.param.zero_init) if _partial(op) else Dependence()
+        # `predict` sums the partial's and the stack's second moments: given E[stack . partial] = 0 at a zero query only
+        return Dependence(((0, 1),), sum=provenance.zero_at_init(op.param)) if _partial(op) else Dependence()
 
     # ----- structural zeros: the weights are never zero; the query's gradient vanishes with the sources ---------------
     def init_parity(self, op, xs, sweep):

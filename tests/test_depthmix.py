@@ -142,6 +142,25 @@ def test_a_partial_sharing_the_stacks_source_is_no_independent_source(shared):
         assert executed.pow(2).mean().sqrt() == pytest.approx(2 ** -0.5, rel=0.05)
 
 
+@pytest.mark.parametrize("zero_init", [True, False])
+def test_a_partial_odd_against_the_stack_needs_the_zero_querys_fixed_weights(zero_init):
+    """x (x . W y) is odd in W: a zero cross moment, enough for the init moment's sum only where the weights are fixed."""
+    from .lipschitz_harness import build
+    g = Graph()
+    d = g.dim("d", width=1)
+    x, y = (g.input(name, d, encoding="dense") for name in ("x", "y"))
+    partial = g.mul(x, g.linear(y, d, "W"), "xy")
+    g.loss(g.linear(g.depth_read(g.depth_stack(x, "stack"), "read", partial=partial, zero_init=zero_init),
+                    g.dim("out"), "W_out"))
+    model = build(g)
+    assert [(c.sources, c.uncorrelated) for c in model.correlated["read"]] == [(("x",), True)]
+    if zero_init:
+        assert model.predicted_rms(2)["read"] == pytest.approx([2 ** -0.5])
+    else:
+        with pytest.raises(DerivationError, match="correlated operands"):
+            model.predicted_rms(2)
+
+
 def test_read_change_is_its_sources_change_over_n_whatever_the_depth_coherence(monkeypatch):
     """A frozen zero query: the read's change is the state's change and the partial's, each times its weight 1/n; the
     blocks' depth coherence is the push's (the state's change), not the read's."""
