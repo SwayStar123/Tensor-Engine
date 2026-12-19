@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from .. import provenance
-from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw
+from ..assumptions import JointLaw
 from ..capture import Law
 from ..graph import Graph, Tensor
 from ..defn import pointwise, term
@@ -75,9 +75,6 @@ class Mul(Primitive):
             return Law.FRAME if laws == [Law.FRAME, Law.FRAME] else Law.MEAN
         return Law.DIFFUSE if scales.assumptions.capture_joint_law is JointLaw.INDEPENDENT else Law.UNKNOWN
 
-    def capture_stated(self, op, laws, scales):
-        used = Law.DIFFUSE in laws and self.capture_law(op, laws, scales) is Law.DIFFUSE
-        return (JOINT_CAPTURE_INDEPENDENCE,) if used else ()
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})
@@ -93,12 +90,6 @@ class Mul(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], xs[1])
-
-    def scalar_function(self, op):
-        return ()
-
-    def jet(self, op, xs):
-        return xs[0] * xs[1]
 
     def limit(self, op, model, xs, layer, name):
         a, b = xs       # the broadcast operand's axes, as `Tape.add`'s (a pairwise score tensor's keep "K")

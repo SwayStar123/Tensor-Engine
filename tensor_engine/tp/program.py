@@ -618,7 +618,7 @@ class LimitModel:
     # ----- forward ----------------------------------------------------------------------------
     def _key(self, t: Tensor, layer: int, block: str | None) -> tuple:
         op = t.producer
-        if op is not None and of(op).stream_role == "start" and t.name in self.blocks:
+        if op is not None and op.stream_role == "start" and t.name in self.blocks:
             last = self.blocks[t.name].output.name
             if block == t.name:
                 return (t.name, 0) if layer == 0 else (last, layer - 1)

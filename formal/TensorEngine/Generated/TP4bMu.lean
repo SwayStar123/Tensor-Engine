@@ -78,7 +78,7 @@ def primitive_architecture_mu_limit_identity : Prop :=
     Used by: Forward matrix products use Ops.linear/linearT. Gradients use Lean deriv. adam_run_matches (axiom-checked) identifies the AdamMlp run at two hidden layers and B = 1 on x0. Other depths and batches share the entrywise AdamMlp.adS formula. -/
 def shipped_adam_mu_limit_identity : Prop :=
   ∀ {H d B D T : ℕ} (φ : ℝ → ℝ) (hφ : SmoothActivation φ) (ξ : Fin B → Fin d → ℝ)
-    (c : AdamMlp.Cfg) (h₂ : 0 ≤ c.β₂) (h₂' : c.β₂ < 1) (he : 0 < c.ε)
+    (c : AdamMlp.Cfg) (hf_optimizer_betas : 0 ≤ c.β₂) (hf_optimizer_betas : c.β₂ < 1) (he : 0 < c.ε)
     (ε : ℕ → (Fin B → ℝ) → Fin B → ℝ) (hε : ∀ t b, ∃ L p, PseudoLipschitz (fun z => ε t z b) L p)
     (q : Selection H (d+1) 0 T D) (hq : ∀ j, (q j).2.kernels KernelPL),
     MuLimit.{w} (sharedRoutine c.η ε (fun _ g => AdamMlp.adS c g)) (fun b => mlpOutput H φ (ξ b)) q
@@ -109,7 +109,7 @@ def history_mu_limit_complete_identity : Prop :=
 /-- For one hidden layer with all input columns and the readout trainable, assume a differentiable activation with pseudo-Lipschitz derivative, pseudo-Lipschitz errors and the bias-corrected Adam direction with ε = 0 and 0 < β₂ < 1, which is not pseudo-Lipschitz. If every coordinate of the population first backward pass is a.s. nonzero, the vector of held-out predictions at any finite family of input and time pairs converges a.s. on the given space, under the Gaussian law at each width, to the Gaussian expectations of TP4b's u,v recursion with this Q (Thms 2.5.2–2.5.3 [TP4b:949-975,981-1000]). shallow_firstGradient gives the hypothesis for one example with nonzero inputs, nonzero initial error and nowhere-vanishing φ and φ′. softplus_firstGradient instantiates it for softplus with squared loss, and softplus_eps0_predictions composes the two. Conditional ε = 0 extension [TP4b:1419-1425].
     Used by: No rule consumes this claim. -/
 def adam_eps0_shallow_predictions_identity : Prop :=
-  ∀ {B d D T : ℕ} (c : AdamMlp.Cfg) (he : c.ε = 0) (h₂ : 0 < c.β₂) (h₂' : c.β₂ < 1)
+  ∀ {B d D T : ℕ} (c : AdamMlp.Cfg) (he : c.ε = 0) (h₂ : 0 < c.β₂) (hf_optimizer_betas : c.β₂ < 1)
     (φ : ℝ → ℝ) (hφ : SmoothActivation φ) (ξ : Fin B → Fin d → ℝ)
     (error : ℕ → (Fin B → ℝ) → Fin B → ℝ) (herr : ∀ t b, ∃ L p, PseudoLipschitz (fun z => error t z b) L p)
     (t : Fin D → Fin (T+1)) (test : Fin D → Fin d → ℝ),
@@ -151,14 +151,14 @@ def adam_eps0_two_step_counterexample_identity : Prop :=
     Used by: No rule consumes this claim. -/
 def relu_positive_product_counterexample_identity : Prop :=
   Measurable (Ops.relu : ℝ → ℝ) ∧ (∀ x : ℝ, 0 ≤ Ops.relu x) ∧
-    (∀ x : ℝ, 0 < x → 0 < Ops.relu x) ∧
+    (∀ (x : ℝ) (hd_positive_argument : 0 < x), 0 < Ops.relu x) ∧
     ∃ X Y : Fin 3 → ℝ, (∀ i, X i ≠ 0 ∧ Y i ≠ 0) ∧ (∑ i, X i) = 0 ∧ (∑ i, Y i) = 0 ∧
       (∑ i, X i * Y i) / 3 = 1/3 ∧ (∑ i, Ops.relu (X i) * Ops.relu (Y i)) / 3 = 0
 
 /-- At every positive width, if the logits all read the same trainable scalar c, its gradient is the sum of the incoming errors over the logits. The scalar update in TP4b Thm 2.9.25 [TP4b:2231-2232, eqn:muP_scalar_update_general] must apply Q to the error-contracted scalar Jacobian. The same correction applies to each history entry in Thm 2.9.30 [TP4b:2299-2326].
     Used by: No rule consumes this claim. -/
 def scalar_readout_gradient_identity : Prop :=
-  ∀ {M V B n : ℕ} (hn : 0 < n) (w : Weights M V 1 n) (χ : Fin B → ℝ),
+  ∀ {M V B n : ℕ} (hr_at_least_one_term : 0 < n) (w : Weights M V 1 n) (χ : Fin B → ℝ),
     (gradient (fun _ : Fin B => Row.scalar 0) w χ).scalar 0 = ∑ b, χ b
 
 end TensorEngine

@@ -20,8 +20,8 @@ from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes,
 from ..physical_layout import PhysicalLayout, expanded, factors, holds_features
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
 from ..index_maps import IndexMap, Map, Regroup
-from .base import (MAPS, NORMALISED, POSITION, SELECTS_ENTRIES, BaseValue,
-                   Dependence, InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, laid_out_pairwise,
+from .base import (MAPS, NORMALISED, POSITION, SELECTS_ENTRIES,
+                   Dependence, Primitive, Sums, Tail, UnsupportedFirstStepError, laid_out_pairwise,
                    passes, rescaled)
 from .dependence import Gather
 
@@ -451,7 +451,7 @@ def _run(op, xs, ctx):
     return xs[0].reshape(*xs[0].shape[:prefix_rank], *sizes)
 
 
-class Reshape(BaseValue, InitRows, Gather, Primitive):
+class Reshape(Gather, Primitive):
     kind = "reshape"
     assumes = ()
     sums_operands = False
@@ -462,12 +462,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
 
     def odd_slots(self, op):
         return (0,)                         # moves, selects or pads entries: -x maps to minus the same map
-
-    def base_value(self, op, bases, graph):
-        """Its input's where it keeps every entry once (a regroup, permutation or view); a selection: not derived."""
-        if bases[0] is None or {"select", "slice", "position_index", "physical_index"} & set(op.attrs):
-            return None
-        return bases[0]._replace(centred=frozenset(), mean_over=frozenset())      # a regroup may merge a copy axis
 
     def axis_links(self, op):
         """From the executed index map (`run`). A permutation, a select or a traced ``physical_shape`` (row-major,
@@ -598,10 +592,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                      Fail("{name}: the scatter backward needs an injective selection, but the output outgrows "
                           "the input")),))
     claims = rule_set.claims()
-
-    def init_rows(self, op, over, rows):
-        x = op.inputs[0]            # a plain regroup of every feature: a row holds the same entries
-        return rows.of(x, x.dims) if not op.attrs and over == op.output.dims else None
 
     def local_along(self, op, dim, index):
         x = op.inputs[0]

@@ -31,7 +31,7 @@ RMS_NORM_OUTPUT = Claim(
                "reads gain + x (ms / (ms + eps) <= ms / eps, x the input RMS's exponent)."),
     terms=((("gain", F(1)),),),
     lean_identity="""
-∀ (n : ℕ) (eps g : ℝ) (x : Fin n → ℝ), 0 ≤ eps →
+∀ (n : ℕ) (eps g : ℝ) (x : Fin n → ℝ), ∀ (hf_norm_epsilon : 0 ≤ eps),
   Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => g) x)
       = g ^ 2 * (Ops.meanSquare n x / (Ops.meanSquare n x + eps)) ∧
     Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => g) x) ≤ g ^ 2
@@ -59,15 +59,15 @@ RMS_NORM_OUTPUT_NONUNIFORM = Claim(
                "case is `rms_norm_output`. The exponent is an upper bound at every eps, as there."),
     terms=((("gain", F(1)),),),
     lean_identity="""
-∀ (n : ℕ) (eps lo hi : ℝ) (g x : Fin n → ℝ), 0 ≤ eps → 0 < Ops.meanSquare n x →
+∀ (n : ℕ) (eps lo hi : ℝ) (g x : Fin n → ℝ), ∀ (hf_norm_epsilon : 0 ≤ eps), 0 < Ops.meanSquare n x →
   Ops.meanSquare n (Ops.rmsnormGain eps g x)
       = (∑ i, g i ^ 2 * (x i ^ 2 / ∑ j, x j ^ 2))
         * (Ops.meanSquare n x / (Ops.meanSquare n x + eps)) ∧
     ∑ i, x i ^ 2 / ∑ j, x j ^ 2 = 1 ∧
-    ((∀ i, lo ≤ g i ^ 2) →
+    (∀ (hd_entry_envelope : ∀ i, lo ≤ g i ^ 2),
       lo * (Ops.meanSquare n x / (Ops.meanSquare n x + eps))
         ≤ Ops.meanSquare n (Ops.rmsnormGain eps g x)) ∧
-    ((∀ i, g i ^ 2 ≤ hi) →
+    (∀ (hd_entry_envelope : ∀ i, g i ^ 2 ≤ hi),
       Ops.meanSquare n (Ops.rmsnormGain eps g x)
         ≤ hi * (Ops.meanSquare n x / (Ops.meanSquare n x + eps)))
 """,
@@ -80,7 +80,7 @@ RMS_NORM_OUTPUT_NONUNIFORM = Claim(
 RMS_NORM_BACKWARD = Claim(
     name="rms_norm_backward",
     bounds=Bounds.UPPER,
-    unattained="backward attainment needs two entries per statistic (Norm.unattained_inputs)",
+    unattained="backward attainment needs two entries per statistic (defn.contract_premises.unattained_inputs)",
     used_by="rules.backward (norm, rms kind: gradient = gain times the output gradient over the input RMS)",
     statement=("The backward map of RMSNorm as executed (`Ops.rmsnormVjp`: dx_i = u_i / r - x_i (sum_j u_j x_j) "
                "/ (n r^3), r = sqrt(ms + eps), ms = mean_j x_j^2, u the gradient at the normalised output: "
@@ -110,7 +110,8 @@ RMS_NORM_BACKWARD = Claim(
                "gradient reaches the norm's input."),
     terms=((("g", F(1)), ("gain", F(1)), ("x", F(-1))),),
     lean_identity="""
-∀ (n : ℕ) (eps : ℝ) (u x : Fin n → ℝ), 0 < n → 0 ≤ eps → 0 < Ops.meanSquare n x + eps →
+∀ (n : ℕ) (eps : ℝ) (u x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n),
+  ∀ (hf_norm_epsilon : 0 ≤ eps), 0 < Ops.meanSquare n x + eps →
   Ops.meanSquare n (Ops.rmsnormVjp eps u x)
       = Ops.meanSquare n u / (Ops.meanSquare n x + eps)
         - (∑ j, u j * x j) ^ 2 * (2 - Ops.meanSquare n x / (Ops.meanSquare n x + eps))
@@ -118,7 +119,7 @@ RMS_NORM_BACKWARD = Claim(
     Ops.meanSquare n (Ops.rmsnormVjp eps u x) ≤ Ops.meanSquare n u / (Ops.meanSquare n x + eps) ∧
     (Ops.meanSquare n (Ops.rmsnormVjp eps u x) = Ops.meanSquare n u / (Ops.meanSquare n x + eps)
       ↔ ∑ j, u j * x j = 0) ∧
-    (∀ c : ℝ, (∑ j, u j * x j) ^ 2 = c * ((∑ j, u j ^ 2) * ∑ j, x j ^ 2) →
+    (∀ c : ℝ, ∀ (hd_squared_alignment : (∑ j, u j * x j) ^ 2 = c * ((∑ j, u j ^ 2) * ∑ j, x j ^ 2)),
       Ops.meanSquare n (Ops.rmsnormVjp eps u x)
         = (1 - c * (Ops.meanSquare n x / (Ops.meanSquare n x + eps))
               * (2 - Ops.meanSquare n x / (Ops.meanSquare n x + eps)))
@@ -154,7 +155,7 @@ RMS_NORM_BACKWARD_ADJOINT = Claim(
 LAYER_NORM_BACKWARD = Claim(
     name="layer_norm_backward",
     bounds=Bounds.UPPER,
-    unattained="backward attainment needs three centred entries per statistic (Norm.unattained_inputs)",
+    unattained="backward attainment needs three centred entries per statistic (defn.contract_premises.unattained_inputs)",
     used_by="rules.backward (norm, centred (layer) kind: gradient = gain times the output gradient over the centred RMS)",
     statement=("The backward map of a centred norm (LayerNorm; the same formula per BatchNorm / GroupNorm statistic) "
                "as executed "
@@ -170,7 +171,8 @@ LAYER_NORM_BACKWARD = Claim(
                "centred share`). Deterministic."),
     terms=((("g", F(1)), ("gain", F(1)), ("x", F(-1))),),
     lean_identity="""
-∀ (n : ℕ) (eps : ℝ) (u x : Fin n → ℝ), 0 < n → 0 ≤ eps → 0 < Ops.meanSquare n (Ops.centre n x) + eps →
+∀ (n : ℕ) (eps : ℝ) (u x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n),
+  ∀ (hf_norm_epsilon : 0 ≤ eps), 0 < Ops.meanSquare n (Ops.centre n x) + eps →
   Ops.meanSquare n (Ops.layernormVjp eps u x)
       = Ops.meanSquare n (Ops.centre n u) / (Ops.meanSquare n (Ops.centre n x) + eps)
         - (∑ j, u j * Ops.centre n x j) ^ 2
@@ -199,7 +201,8 @@ LAYER_NORM_BACKWARD_ADJOINT = Claim(
                "Hypotheses: n > 0, ms(centre x) + eps > 0. Deterministic. No exponent reading."),
     terms=(),
     lean_identity="""
-∀ (n : ℕ) (eps : ℝ) (g dy x v : Fin n → ℝ), 0 < n → 0 < Ops.meanSquare n (Ops.centre n x) + eps →
+∀ (n : ℕ) (eps : ℝ) (g dy x v : Fin n → ℝ),
+  ∀ (hr_at_least_one_term : 0 < n), 0 < Ops.meanSquare n (Ops.centre n x) + eps →
   HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.layernormGain eps g (fun j => x j + t * v j) i)
       (∑ j, Ops.layernormGainVjp eps g dy x j * v j) 0 ∧
     HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.layernorm eps (fun j => x j + t * v j) i)
@@ -221,7 +224,7 @@ L2_NORM_OUTPUT = Claim(
                "reads gain + x (S / (S + eps) <= S / eps)."),
     terms=((("gain", F(1)), ("size", F(-1, 2))),),
     lean_identity="""
-∀ (n : ℕ) (eps g : ℝ) (x : Fin n → ℝ), 0 ≤ eps →
+∀ (n : ℕ) (eps g : ℝ) (x : Fin n → ℝ), ∀ (hf_norm_epsilon : 0 ≤ eps),
   ∑ i, (Ops.l2normGain eps (fun _ => g) x i) ^ 2
       = g ^ 2 * (Ops.sumSq n x / (Ops.sumSq n x + eps)) ∧
     ∑ i, (Ops.l2normGain eps (fun _ => g) x i) ^ 2 ≤ g ^ 2 ∧
@@ -237,7 +240,7 @@ L2_NORM_OUTPUT = Claim(
 L2_NORM_BACKWARD = Claim(
     name="l2_norm_backward",
     bounds=Bounds.UPPER,
-    unattained="backward attainment needs two entries per statistic (Norm.unattained_inputs)",
+    unattained="backward attainment needs two entries per statistic (defn.contract_premises.unattained_inputs)",
     used_by="rules.backward (norm, l2 kind: g + gain + L2_SHIFT - x)",
     statement=("The backward map of the unit-L2 norm as executed (`Ops.l2normVjp`: dx_i = u_i / r - x_i "
                "(sum_j u_j x_j) / r^3, r = sqrt(S + eps), S = sum_j x_j^2, u = gain * dy or dy; the "
@@ -256,7 +259,8 @@ L2_NORM_BACKWARD = Claim(
                "trained: see there); a purely radial gradient would be an over-estimate."),
     terms=((("g", F(1)), ("gain", F(1)), ("size", F(-1, 2)), ("x", F(-1))),),
     lean_identity="""
-∀ (n : ℕ) (eps : ℝ) (u x : Fin n → ℝ), 0 < n → 0 ≤ eps → 0 < Ops.sumSq n x + eps →
+∀ (n : ℕ) (eps : ℝ) (u x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n),
+  ∀ (hf_norm_epsilon : 0 ≤ eps), 0 < Ops.sumSq n x + eps →
   Ops.meanSquare n (Ops.l2normVjp eps u x)
       = Ops.meanSquare n u / (Ops.sumSq n x + eps)
         - (∑ j, u j * x j) ^ 2 * (2 - Ops.sumSq n x / (Ops.sumSq n x + eps))
@@ -264,7 +268,7 @@ L2_NORM_BACKWARD = Claim(
     Ops.meanSquare n (Ops.l2normVjp eps u x) ≤ Ops.meanSquare n u / (Ops.sumSq n x + eps) ∧
     (Ops.meanSquare n (Ops.l2normVjp eps u x) = Ops.meanSquare n u / (Ops.sumSq n x + eps)
       ↔ ∑ j, u j * x j = 0) ∧
-    (∀ c : ℝ, (∑ j, u j * x j) ^ 2 = c * ((∑ j, u j ^ 2) * ∑ j, x j ^ 2) →
+    (∀ c : ℝ, ∀ (hd_squared_alignment : (∑ j, u j * x j) ^ 2 = c * ((∑ j, u j ^ 2) * ∑ j, x j ^ 2)),
       Ops.meanSquare n (Ops.l2normVjp eps u x)
         = (1 - c * (Ops.sumSq n x / (Ops.sumSq n x + eps)) * (2 - Ops.sumSq n x / (Ops.sumSq n x + eps)))
           * (Ops.meanSquare n u / (Ops.sumSq n x + eps))) ∧
@@ -312,7 +316,7 @@ NORMALIZED_RESIDUAL_FORWARD = Claim(
                "(it is the norm's output scale, `rms_norm_output` with gain 1)."),
     terms=((),),
     lean_identity="""
-∀ (n : ℕ) (eps factor : ℝ) (step x br : Fin n → ℝ), 0 ≤ eps →
+∀ (n : ℕ) (eps factor : ℝ) (step x br : Fin n → ℝ), ∀ (hf_residual_epsilon : 0 ≤ eps),
   (∀ i, Ops.normResidualMix factor step x br i
       = (1 - factor * step i) * x i + (factor * step i) * br i) ∧
   Ops.meanSquare n (Ops.normResidual eps factor step x br)
@@ -346,7 +350,7 @@ NORMALIZED_RESIDUAL_BACKWARD = Claim(
     terms=((("g", F(1)), ("factor", F(1))),),
     lean_identity="""
 ∀ (n : ℕ) (eps factor hi : ℝ) (step x br dy vx vb vs : Fin n → ℝ),
-  0 < Ops.meanSquare n (Ops.normResidualMix factor step x br) + eps →
+  ∀ (hf_residual_epsilon : 0 < Ops.meanSquare n (Ops.normResidualMix factor step x br) + eps),
   HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.normResidual eps factor step (fun j => x j + t * vx j) br i)
       (∑ i, Ops.normResidualVjpX eps factor step x br dy i * vx i) 0 ∧
     HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.normResidual eps factor step x (fun j => br j + t * vb j) i)
@@ -355,7 +359,7 @@ NORMALIZED_RESIDUAL_BACKWARD = Claim(
       (∑ i, Ops.normResidualVjpStep eps factor step x br dy i * vs i) 0 ∧
     Ops.meanSquare n (Ops.normResidualVjpBranch eps factor step x br dy)
       = (∑ i, (factor * step i) ^ 2 * Ops.rmsnormVjp eps dy (Ops.normResidualMix factor step x br) i ^ 2) / n ∧
-    ((∀ i, (factor * step i) ^ 2 ≤ hi) →
+    (∀ (hd_entry_envelope : ∀ i, (factor * step i) ^ 2 ≤ hi),
       Ops.meanSquare n (Ops.normResidualVjpBranch eps factor step x br dy)
         ≤ hi * Ops.meanSquare n (Ops.rmsnormVjp eps dy (Ops.normResidualMix factor step x br)))
 """,

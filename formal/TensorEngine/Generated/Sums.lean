@@ -14,7 +14,7 @@ namespace TensorEngine
 def sum_of_mean_plus_noise_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (K : ℕ) (m s : ℝ) (ξ : Fin K → Ω → ℝ),
-    (∀ j, MemLp (ξ j) 2) →
+    ∀ (hr_memlp_two : ∀ j, MemLp (ξ j) 2 volume),
     (∀ i j, i ≠ j → ∫ ω, ξ i ω * ξ j ω = 0) →
     (∀ j, ∫ ω, ξ j ω = 0) →
     (∀ j, ∫ ω, (ξ j ω) ^ 2 = s ^ 2) →
@@ -57,8 +57,8 @@ def equicorrelated_sum_scaling : Prop :=
 def centred_mean_square_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (X : Fin n → Ω → ℝ),
-    (∀ j, MemLp (X j) 2) →
-    ∑ i, ∑ j, (if i = j then 0 else ∫ ω, X i ω * X j ω) = 0 →
+    ∀ (hr_memlp_two : ∀ j, MemLp (X j) 2 volume),
+    ∀ (hp_layernorm_uncorrelated_coordinates : ∑ i, ∑ j, (if i = j then 0 else ∫ ω, X i ω * X j ω) = 0),
     ∫ ω, (∑ i, (X i ω - (∑ j, X j ω) / n) ^ 2) / n
       = (1 - (1 : ℝ) / n) * ((∑ i, ∫ ω, (X i ω) ^ 2) / n)
 

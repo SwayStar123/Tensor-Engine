@@ -1,10 +1,13 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
+import TensorEngine.Proofs.Core.Alternating
 import TensorEngine.Proofs.Core.AxisImage
 import TensorEngine.Proofs.Core.Box
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Copy
+import TensorEngine.Proofs.Core.Fold
 import TensorEngine.Proofs.Core.Gradient
+import TensorEngine.Proofs.Core.InitMoment
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
@@ -15,6 +18,7 @@ import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.ParamUse
 import TensorEngine.Proofs.Core.Parity
+import TensorEngine.Proofs.Core.Premises
 import TensorEngine.Proofs.Core.Product
 import TensorEngine.Proofs.Core.Projection
 import TensorEngine.Proofs.Core.Prune
@@ -22,7 +26,10 @@ import TensorEngine.Proofs.Core.ReadsLevels
 import TensorEngine.Proofs.Core.ScalarAffine
 import TensorEngine.Proofs.Core.ScalarBounds
 import TensorEngine.Proofs.Core.ScalarFlat
+import TensorEngine.Proofs.Core.ScalarSeries
 import TensorEngine.Proofs.Core.ScalarReply
+import TensorEngine.Proofs.Core.ScalarRows
+import TensorEngine.Proofs.Core.ScalarDirection
 import TensorEngine.Proofs.Core.Selection
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
@@ -51,10 +58,44 @@ namespace TensorEngine.Core
 #print axioms Transport.analyse_sound
 #print axioms Transport.separate_sound
 #print axioms Transport.fixes_sound
+#print axioms InitMoment.opposite_sound
+#print axioms InitMoment.uncorrelated_sound
+#print axioms InitMoment.combine_sound
+#print axioms InitMoment.events_sound
+#print axioms InitMoment.fresh_sound
+#print axioms InitMoment.projected_sound
+#print axioms InitMoment.shift_sound
+#print axioms InitMoment.apart_sound
+#print axioms InitMoment.normRead_sound
+#print axioms InitMoment.projection_sound
+#print axioms InitMoment.coupling_sound
+#print axioms InitMoment.transfer_sound
+#print axioms InitMoment.leaf_sound
+#print axioms InitMoment.conditioned_sound
+#print axioms InitMoment.addWrite_sound
+#print axioms InitMoment.pass_sound
+#print axioms InitMoment.retain_sound
+#print axioms InitMoment.spread_sound
+#print axioms InitMoment.budget_sound
+#print axioms Alternating.check_sound
+#print axioms Premises.apart_sound
+#print axioms Premises.disjoint_reads
+#print axioms Premises.scan_sound
+#print axioms Premises.gate_sound
+#print axioms Premises.fresh_sound
+#print axioms Premises.covered_sound
+#print axioms Premises.discharge_sound
+#print axioms Premises.room_sound
+#print axioms Premises.erasure_sound
+#print axioms Premises.spread_sound
+#print axioms Premises.contracted_sound
+#print axioms Premises.consumed_sound
 #print axioms Copy.support_sound
 #print axioms Copy.permute_sound
 #print axioms Copy.anchor_sound
 #print axioms Copy.contrast_zero
+#print axioms Fold.decide_sound
+#print axioms Fold.history_sound
 #print axioms ParamUse.coverage
 #print axioms ParamUse.orientation
 #print axioms ParamUse.outer
@@ -74,6 +115,9 @@ namespace TensorEngine.Core
 #print axioms Scalar.window_cap
 #print axioms Scalar.released_sound
 #print axioms Scalar.softmax_safe
+#print axioms Scalar.rowReply_sound
+#print axioms Scalar.direction_sound
+#print axioms Scalar.windowGuard_sound
 #print axioms Scalar.facts_sound
 #print axioms Scalar.Sample.jet_sound
 #print axioms Scalar.Sample.still_sound
@@ -83,6 +127,10 @@ namespace TensorEngine.Core
 #print axioms Scalar.Sample.liveSlots_dead
 #print axioms Scalar.multiplicities_sound
 #print axioms Scalar.uniform_sound
+#print axioms ScalarMap.degree_sound
+#print axioms ScalarMap.scalar_sound
+#print axioms ScalarMap.Series.compute_sound
+#print axioms ScalarMap.multiple_sound
 #print axioms Scalar.known_sound
 #print axioms Scalar.scaled_sound
 #print axioms Scalar.carriesStrict_sound

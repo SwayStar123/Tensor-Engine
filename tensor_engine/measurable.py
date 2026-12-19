@@ -333,15 +333,29 @@ def decided(op: Op, facts: Facts, assumptions=None) -> tuple:
                  for s, holds in of(op).certificates(op).items() if s in stated and holds(facts, op))
 
 
-def independent_of_weight(facts: Facts, op: Op) -> bool:
+def independent_of_weight(facts: Facts, op: Op, *, activation: Tensor | None = None) -> bool:
     """A use's weight is a random draw its input is independent of at init: W x is exactly the CLT product there."""
-    return op.param.name in facts.draws and facts.independent(op.inputs[0], op.param.name)
+    if activation is None:
+        activation, = op.inputs
+    return op.param.name in facts.draws and facts.independent(activation, op.param.name)
 
 
-def independent_where_read(facts: Facts, op: Op) -> Passed:
+def independent_where_read(facts: Facts, op: Op, *, activation: Tensor | None = None) -> Passed:
     """`independent_of_weight`, its input not grown (`Facts.grown`): a grown input is built through the weight's
     transpose where the rules read it."""
-    return op.inputs[0].name not in facts.grown and independent_of_weight(facts, op)
+    if activation is None:
+        if len(op.inputs) != 1:
+            return False
+        activation, = op.inputs
+    from .defn import evidence
+    atoms = facts.atoms[activation.name]
+    if atoms is None:
+        return False
+    # The same intern table must name the draw and every occurrence in the support.
+    names = {op.param.name: 0}
+    draws = evidence.sequence(names.setdefault(x, len(names)) for x in facts.draws)
+    support = evidence.sequence(names.setdefault(x, len(names)) for x in atoms)
+    return evidence.proves("fresh", 0, draws, support, int(activation.name in facts.grown))
 
 
 def uncorrelated_inputs(facts: Facts, op: Op, live: Sequence[int]) -> Passed:
@@ -424,20 +438,37 @@ def selects_once(facts: Facts, op: Op) -> Passed:
 EVERY, SOME = "every row", "a share of rows"
 
 
+def symbol(level):
+    return {None: "_", EVERY: "1", SOME: "+"}[level]
+
+
+def level(reply):
+    return {"_": None, "1": EVERY, "+": SOME}[reply]
+
+
+def _events(conditional, levels):
+    """Compose the event guarantees by the chain rule or by a union bound on failures."""
+    from .defn.init import ask
+    from .defn.scalar import _list
+    if not core.available():
+        return None
+    return level(ask(f"events {int(conditional)} {_list(map(symbol, levels))}"))
+
+
 def weakest(*levels: str | None) -> str | None:
-    """The level of events each given the ones before it (None: one has none)."""
-    return None if None in levels else SOME if SOME in levels else EVERY
+    """Each event is conditional on the previous ones."""
+    return _events(True, levels)
 
 
 def jointly(*levels: str | None) -> str | None:
-    """The level of events holding together with no order between them: two of positive probability may be disjoint."""
-    return None if list(levels).count(SOME) > 1 else weakest(*levels)
+    """Only marginal probabilities are available."""
+    return _events(False, levels)
 
 
 class Rows:
     """Row floors at init in ``d``. A row of a tensor is its entries over trailing dims ``over``, M its second moment.
     `of` is EVERY where each row has M >= c E M with probability -> 1 as ``over`` grows, SOME where with a probability
-    bounded below at every size, None where neither is derived: one rule per producer (`InitRows`), none
+    bounded below at every size, None where neither is derived: from the producer's `init_rows`, none
     for a graph input or an exactly zero tensor. Relative to E M, never to an epsilon."""
 
     def __init__(self, d):
@@ -450,13 +481,14 @@ class Rows:
 
     def of(self, t: Tensor, over: tuple) -> str | None:
         from .primitives import of
-        from .primitives.base import InitRows
+        if not core.available():
+            return None
         key = (t.name, tuple(over))
         if key not in self._found:
             rows = bool(over) and t.producer is not None and not self.zeros[t.name] and t.dims[-len(over):] == key[1]
-            rule = of(t.producer) if rows else None     # an op without a row rule (`InitRows`): none derived
+            rule = of(t.producer) if rows else None
             with provenance.scoped(self.init):
-                self._found[key] = rule.init_rows(t.producer, key[1], self) if isinstance(rule, InitRows) else None
+                self._found[key] = rule.init_rows(t.producer, key[1], self) if rule is not None else None
         return self._found[key]
 
     def kept(self, t: Tensor, over: tuple, level: str | None, steps: list[Tensor]) -> str | None:
@@ -475,13 +507,11 @@ class Rows:
     def fresh(self, b: Tensor, others: list[Tensor], over: tuple) -> str | None:
         """Whether ``b`` is a fresh write beside ``others``: a certified flip W the others are independent of negates
         its entries one index at a time along a dim of ``over`` (through producers keeping each row's direction,
-        `RowMultiple`). The signs along that dim are then independent and symmetric given the others, so E
+        `Primitive.row_multiple`). The signs along that dim are then independent and symmetric given the others, so E
         cos^2(x, b) <= 1 / the dim's size and P(x . b >= 0) >= 1/2: EVERY (the dim grows), SOME (a fixed one)."""
         from .primitives import of
-        from .primitives.base import RowMultiple
         with provenance.scoped(self.init):
-            while b.producer is not None and isinstance(rule := of(b.producer), RowMultiple) and rule.row_multiple(
-                    b.producer, over):
+            while b.producer is not None and of(b.producer).row_multiple(b.producer, over):
                 b = b.producer.inputs[0]
             found = {EVERY if provenance.count_grows(b.dims[k].size) else SOME
                      for k in range(len(b.dims) - len(over), len(b.dims))

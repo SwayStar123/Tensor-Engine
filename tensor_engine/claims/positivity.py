@@ -669,8 +669,10 @@ def _renormalised_inputs(op, init) -> bool:
 # op of its kind (and activation) meets its structural conditions.
 def _backward_entries(op, init) -> bool:
     """The norm passes some direction: span{1, y} (centred, n >= 3) or span{y} (n >= 2) is not everything."""
-    from ..primitives.norm import backward_entries  # Import cycle: primitives -> rules -> claims -> positivity.
-    return backward_entries(op, init.graph)
+    from ..defn import normalise
+    from ..defn.memo import term_for
+    from ..primitives import of
+    return normalise.backward_entries(normalise.parts(term_for(of(op), op).out), init.graph)
 
 
 def _spread_members(op, init) -> bool:

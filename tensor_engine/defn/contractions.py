@@ -121,3 +121,27 @@ def pairs(defn):
             and tuple(l for l in a.labels if l != query) == tuple(l for l in b.labels if l != k)):
         return Pairs(scores=True, heads=tuple((x.index, shared) for x in out.args) if shared else ())
     return Pairs(carried=tuple(x.index for x in out.args if query in x.labels and k in x.labels))
+
+
+def contracts_joined_axis(op, readers) -> bool:
+    """Whether every reader of the feature concat ``op`` contracts its joined axis against a weight (its axis links,
+    `Primitive.axis_links`, tie that axis to a parameter's and to no output axis), whose random and grown parts mix the
+    rows: a reader passing it through leaves each part's slice to the downstream rows' gradients."""
+    from ..errors import DerivationError
+    from ..primitives import of
+    from .memo import term_for
+    out = term_for(of(op), op).out
+    features = [l for l in out.labels if l.sort == term.FEATURE]
+    joined = features.index(out.ix.out)
+    from . import evidence
+    ports = []
+    for r in readers:
+        try:
+            groups = of(r).axis_links(r)
+        except DerivationError:
+            return False
+        for i, t in enumerate(r.inputs):
+            if t is op.output:
+                ports.append(evidence.sequence({"param": 1, "out": 2}.get(slot[0], 0)
+                                               for group in groups if ("in", i, joined) in group for slot in group))
+    return evidence.proves("contracted", evidence.sequence(ports))

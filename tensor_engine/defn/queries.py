@@ -136,15 +136,9 @@ def order(y, op, orders, n):
 
 def _symmetric(x):
     """A fresh sign-symmetric parameter enters linearly, so its output is sign-symmetric."""
-    from ..primitives import of
-    if x is None or x.param is None or not sign_symmetric_draw(x) or not fresh_use(x):
-        return False
-    from ..primitives.base import term_for
-    definition = term_for(of(x), x)
-    match definition.out:
-        case t.Co(fn="mul", args=(t.Ein(args=(t.Input() | t.Move(), t.Param())), t.Fac())):
-            return True
-    return False
+    from .init import dense
+    from .writes import fresh
+    return dense(x) is not None and fresh(x)
 
 
 def base_value(y, op, bases, floored):
@@ -195,6 +189,45 @@ def eps_moment(r, op, ins, bases):
     return (moment, eps / (entries or 1), UNIT) if ratio is None else (moment, ratio, side)
 
 
+def _sources(value, entries=None):
+    """Broadcasts repeat a row; concatenation along the mixture axis keeps its constituent rows separate."""
+    sources = []
+    for n in t.walk(value):
+        match n:
+            case t.Input(index=i):
+                sources.append(i)
+            case t.Move(ix=t.Bc()):
+                pass
+            case t.Move(ix=t.Drop(axis=a)) if a.extent == 1:
+                pass
+            case t.Move(ix=t.Cat(out=a)) if a == entries:
+                pass
+            case _:
+                return ()
+    return tuple(sources)
+
+
+def composed_moment(out, op, ins):
+    """Lower scale of every statistic, without a base estimate for accumulated or interpolated values."""
+    from ..exponents import Mono, mono_min
+    from . import contractions, fold, normalise
+    r = normalise.row_statistic(out)
+    if not r or r.summed or r.centred:
+        return None
+    if isinstance(out, t.Fold) and (pair := fold.residual_ports(out)) and pair[1] is not None:
+        # Under UNCORRELATED_WRITES, min_c ((1-c)^2 X + c^2 B) = XB/(X+B) >= min(X,B)/2.
+        state, branch = _sources(out.stream), _sources(pair[0])
+        if len(state) != 1 or len(branch) != 1:
+            return None
+        a, b = ins[state[0]], ins[branch[0]]
+        least = Mono.from_dict({axis: min(a.get(axis), b.get(axis)) for axis in a.axes | b.axes})
+    elif (axis := contractions.mixture_axis(out)) in r.source.labels and (slots := _sources(r.source, axis)):
+        least = mono_min(ins[i] for i in slots)
+    else:
+        return None
+    return least * 2, r.against(op), UNIT
+
+
 def instruction(definition, op, ctx):
     """Compile the width-theorem fragment. Reuse across steps is checked on the unrolled program."""
     from ..init_law import InitLaw
@@ -234,14 +267,16 @@ def instruction(definition, op, ctx):
     elif isinstance(y, t.Fold):
         if y.step is y.stream and isinstance(y.stream, t.Input):
             return Identity()
-        if write := fold.write(y):
+        if write := fold.residual_ports(y):
             branch, weight = write
             if weight is not None:
                 return Outside(f"{name}: a normalised stream update is not a sum")
             if op.factor is None:
                 return Outside(f"{name}: a branch factor the engine derives, with no stated width law")
-            if isinstance(y.stream, t.Input) and isinstance(branch, t.Input) and (y.stream.index, branch.index) == (0, 1):
-                return Combine((1.0, ctx.factor(op)))
+            if isinstance(y.stream, t.Input) and isinstance(branch, t.Input):
+                ports = range(len(op.inputs))
+                if {y.stream.index, branch.index} == set(ports) and len(ports) == 2:
+                    return Combine(tuple(1.0 if i == y.stream.index else ctx.factor(op) for i in ports))
     elif plain_sum(y):
         # an input summed k times has coefficient k
         reads = [next(x.index for x in t.walk(a) if isinstance(x, t.Input)) for a in y.args]
