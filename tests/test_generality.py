@@ -22,7 +22,7 @@ from tensor_engine.parameterization import PastCrossover
 from tensor_engine.solve import RayLimit
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import Context
-from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.torch_optim import EngineOptimizer, layout_item
 from tests.generality_probes import NOVEL, RESPELLINGS
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -116,7 +116,7 @@ def check_groups(model, groups):
         for field, base in (("lr", .125), ("eps", .001), ("weight_decay", .25)):
             assert group[field] == getattr(rule, field).value(model.shape.ratios, base)
         assert group["betas"] == (.5, .75)
-        assert group["contract"] == rule.contract.update
+        assert group["contract"] == (*rule.contract.update, layout_item(group))
     EngineOptimizer([dict(group) for group in groups])
 
 
