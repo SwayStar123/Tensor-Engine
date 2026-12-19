@@ -118,7 +118,9 @@ def transferred(mono, ratios, base=1.):
     return base * math.prod(ratios[axis] ** float(power) for axis, power in mono.powers)
 
 
-def check_groups(model, groups, writers=()):
+def check_groups(model, groups, writers=(), *, ratio=2):
+    requested = {"width": ratio}
+    assert model.shape.ratios == requested
     assert len(groups) == len(model.params) and {g["name"] for g in groups} == set(model.params)
     for group in groups:
         key = group["name"]
@@ -128,7 +130,7 @@ def check_groups(model, groups, writers=()):
         assert stored_layout(group) == dict(group_ndim=len(parameter.group_dims), out_ndim=len(parameter.out_dims),
                                             side="out" if name in writers else "in", transposed=False, member_shape=None)
         for field, base in (("lr", .125), ("eps", 2**-10), ("weight_decay", .25)):
-            assert group[field] == transferred(getattr(rule, field), model.shape.ratios, base)
+            assert group[field] == transferred(getattr(rule, field), requested, base)
         assert group["betas"] == (.5, .75)
         assert group["verification"] == {k: v.level.value for k, v in rule.verification.items()
                                          if k not in ("init_std", "multiplier")}
@@ -153,8 +155,10 @@ def check_steps(groups):
             torch.testing.assert_close(a, b)
 
 
-def check_matrices(model, seed):
+def check_matrices(model, seed, *, ratio=2):
     """Replay the iid draws in graph order, scaled by the base fan and the rendered transfer."""
+    requested = {"width": ratio}
+    assert model.shape.ratios == requested
     rng = torch.Generator().manual_seed(seed)
     for op in model.graph.ops:
         p = op.param
@@ -168,9 +172,9 @@ def check_matrices(model, seed):
         stored = model.params[model.key(p.name, 0)]
         transposed = of(op).param_transposed(op) if p.is_matrix else False
         read, written = (p.out_dims, p.in_dims) if transposed else (p.in_dims, p.out_dims)
-        scale = transferred(model.rules[p.name].init_std, model.shape.ratios)
+        scale = transferred(model.rules[p.name].init_std, requested)
         std = scale / math.sqrt(math.prod(d.base_size for d in read))
-        shape = tuple(int(transferred(d.size, model.shape.ratios, d.base_size)) for d in p.shape)
+        shape = tuple(int(transferred(d.size, requested, d.base_size)) for d in p.shape)
         assert tuple(stored.shape) == shape
         expected = torch.randn(shape, generator=rng) * std
         assert torch.equal(stored, expected), p.name
@@ -242,16 +246,16 @@ def example(probe, inputs, ratio=1):
 
     def check_expansion(result, rules, start, y, transpose=False):
         g = result.graph
-        shape = Shape({k: d.base_size for k, d in g.dims.items()}, ratios, {})
+        shape = Shape({k: d.base_size for k, d in g.dims.items()}, ratios.copy(), {})
         draw_seed = 321
         with torch.random.fork_rng(devices=[]):
             torch.default_generator.manual_seed(draw_seed)
             model = GraphModel(g, result, rules, shape)
-        check_matrices(model, draw_seed)
+        check_matrices(model, draw_seed, ratio=ratio)
         model.double()
         # Rendering applies optimizer branch checks as well as model ray restrictions.
         writers = {x.name for x in inputs} if probe.stream_write else set()
-        check_groups(model, param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75)), writers)
+        check_groups(model, param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75)), writers, ratio=ratio)
 
         def whole(weight=None):
             # Independently wire the complete classifier, including the attention read and final head.
@@ -557,6 +561,10 @@ def site_map(reference, candidate, declared=()):
     for key in candidate[0]:
         available.setdefault(site_key(candidate, key), []).append(key)
     aliases = dict(declared)
+    assert len(aliases) == len(declared)
+    for source, target in aliases.items():
+        for left, right in zip(reference, candidate, strict=True):
+            assert source in left and target in right and left[source][0] == right[target][0]
     for key in reversed(reference[0]):
         if key in aliases:
             continue
@@ -570,7 +578,8 @@ def site_map(reference, candidate, declared=()):
 
 def graph_state(graph):
     # The fixture graphs are serializable. Snapshot values as well as object identities.
-    return graph._content_key(), pickle.dumps(graph), graph.params.copy(), graph.tensors.copy()
+    sources = {key: (t.source, id(t.source)) for key, t in graph.tensors.items()}
+    return graph._content_key(), pickle.dumps(graph), graph.params.copy(), graph.tensors.copy(), sources
 
 
 def register(g, definition, inputs):
@@ -709,10 +718,10 @@ def inventory(source):
                 assert identity not in entries
                 names.add(identity)
                 # A shipped decomposition can be added later, but never removed or changed.
-                oracles = [kw for kw in spec.keywords if kw.arg == "shipped"]
-                if oracles:
-                    entries[identity, "shipped"] = ast.dump(oracles[0])
-                    spec.keywords.remove(oracles[0])
+                for kw in list(spec.keywords):
+                    if kw.arg in ("shipped", "correspondence"):
+                        entries[identity, kw.arg] = ast.dump(kw)
+                        spec.keywords.remove(kw)
                 entries[identity] = ast.dump(spec)
     return entries, names
 
@@ -946,7 +955,7 @@ def test_generality_plants():
         check_steps(groups)
     with patch.object(Mono, "value", lambda self, ratios, scale=1.: scale), pytest.raises(AssertionError):
         writers = {x.name for x in inputs} if probe.stream_write else set()
-        check_groups(model, param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75)), writers)
+        check_groups(model, param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75)), writers, ratio=ratio)
     with pytest.raises(ValueError, match="derive for the optimizer"):
         check_groups(model, [dict(first, gradient_coupled_l2=True), last])
     with pytest.raises(AssertionError):
@@ -962,6 +971,13 @@ def test_generality_plants():
     check_matrices(model, 321)
     with patch.object(GraphModel, "use_multiplier", return_value=0.), pytest.raises(AssertionError):
         check_matrices(model, 321)
+    def never_widen(graph, result, rules, shape, original=GraphModel):
+        return original(graph, result, rules, replace(shape, ratios={"width": 1}))
+
+    with patch(__name__ + ".GraphModel", side_effect=never_widen), pytest.raises(AssertionError):
+        check(derived, rules, start, output)
+    with pytest.raises(AssertionError):
+        check_groups(model, groups, ratio=1)
     with patch.object(Shape, "size", lambda self, graph, name: graph.dims[name].base_size):
         with torch.random.fork_rng(devices=[]):
             torch.default_generator.manual_seed(321)
@@ -1027,6 +1043,9 @@ def test_reference_layouts():
         site_map(left_sites, shifted)
     aliases = site_map(left_sites, shifted, {"site_0": "shift"})
     assert aliases == {"site_0": "shift"}
+    for invalid in ({"site_0": "W_in"}, {"absent": "shift"}):
+        with pytest.raises(AssertionError):
+            site_map(left_sites, shifted, invalid)
 
     # Reversed site order must still index each value exactly once per graph.
     for n in (16, 32):
@@ -1039,9 +1058,9 @@ def test_reference_layouts():
                                   for k in names}, {})
         new = old._replace(premises={k: {Stated("local", "fixed", at=(k,), reasons=(k + ": use",))}
                                      for k in names.values()})
-        with patch.object(re, "escape", wraps=re.escape) as escapes:
+        with patch.object(re, "sub", wraps=re.sub) as substitutions:
             match_shipped(new, old, names)
-            assert escapes.call_count <= n
+            assert substitutions.call_count == 2 * n
 
     def temperature(site):
         g, (x,), finish = surround("single")
@@ -1117,7 +1136,7 @@ def test_reference_layouts():
         writers = {x.name for x in inputs}
         check_groups(model, groups, writers)
         with patch("tensor_engine.torch_bridge.stream_sides", return_value={}), pytest.raises(AssertionError):
-            check_groups(model, param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75)), writers)
+            check_groups(model, param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75)), writers, ratio=ratio)
         for group in groups:
             wrong = dict(group, side="in" if group["side"] == "out" else "out")
             wrong["contract"] = (*group["contract"][:-1], layout_item(wrong))
@@ -1163,6 +1182,7 @@ def test_invalid_answers():
         refusal(lambda g, x: None)
     for mutation in (lambda g, x: g.bias(x, "leaked"), lambda g, x: g.dim("leaked"),
                      lambda g, x: g.stated.append(Stated("leak", "not present before")),
+                     lambda g, x: setattr(g.tensors["x"], "source", type(g.tensors["x"].source)()),
                      lambda g, x: setattr(g.tensors["x"], "encoding", "one_hot")):
         with pytest.raises(AssertionError, match="changed its graph"):
             refusal(mutation)
