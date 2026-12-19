@@ -1,10 +1,11 @@
 """Measure breadth of the calculus, not just acceptance of a spelling in isolation."""
 import ast
 import subprocess
-from dataclasses import replace
+from dataclasses import fields, replace
 from hashlib import sha256
 from pathlib import Path
 from typing import NamedTuple
+from unittest.mock import patch
 
 import pytest
 import torch
@@ -19,6 +20,7 @@ from tests.generality_probes import NOVEL, RESPELLINGS
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 KNOWN = Path(__file__).with_name("generality_known_failures.txt")
+TERMS = KNOWN.with_name("generality_terms.txt")
 PREMISES = KNOWN.with_name("generality_premises.txt")
 LIBRARY = KNOWN.with_name("generality_probes.py")
 REGISTERED = RESPELLINGS.copy(), NOVEL.copy()
@@ -48,6 +50,29 @@ def surround(layout):
         return g
 
     return g, inputs[:2] if layout == "scores" else inputs, finish
+
+
+def fingerprint(definition):
+    indexes = {}
+
+    def freeze(value):
+        if isinstance(value, t.Term):
+            return indexes[id(value)]
+        if isinstance(value, tuple):
+            return tuple(map(freeze, value))
+        return value
+
+    dag = []
+    for node in t.walk(definition.out):
+        indexes.setdefault(id(node), len(indexes))
+        dag.append((type(node).__name__, tuple((f.name, freeze(getattr(node, f.name))) for f in fields(node))))
+    assert "0x" not in repr(dag)
+    return sha256(repr(dag).encode()).hexdigest()[:20]
+
+
+def check_term(name, definition, respelling):
+    family = "respelling" if respelling else "novel"
+    assert f"{family} {name} {fingerprint(definition)}" in TERMS.read_text().splitlines()
 
 
 def example(probe, inputs):
@@ -159,9 +184,12 @@ def check_balance(rows, graph, output, probe):
             # Sequence length is fixed here; only normalized feature axes grow.
             axes = [output.dims[i] for i in probe.mass_axes if -len(output.dims) <= i < 0]
             signal = -volume(axes) if any(x is output for x in op.inputs) else Mono()
-            assert row.mu + fan + signal == Mono()
+            # For an unscaled inner product both operands share the coherent sum cost.
+            paired = probe.layout == "scores" and any(op.output is x for x in output.producer.inputs)
+            share = size / 2 if paired else Mono()
+            assert row.mu + fan + signal + share == Mono()
             assert row.sigma == (row.mu if size == Mono() else row.mu + fan / 2)
-            assert row.eps == row.grad and row.grad + size == signal
+            assert row.eps + size == signal and row.grad == row.eps + share
         else:
             # Diagonal and additive writes: coherent broadcast gradient, diffuse at init.
             copies = size - volume(p.shape)
@@ -186,7 +214,7 @@ def check_premises(name, answer):
     actual = {(f"{name}:{site or '*'}", f"{s.name} {sha256(repr(s).encode()).hexdigest()[:20]}")
               for site, statements in answer.premises.items() for s in statements}
     needed = {pair for pair in required_premises(PREMISES.read_text()) if pair[0].startswith(name + ":")}
-    assert needed and not needed - actual, needed - actual
+    assert needed == actual, (needed - actual, actual - needed)
 
 
 def match_shipped(actual, reference):
@@ -197,9 +225,15 @@ def match_shipped(actual, reference):
         assert not conditions - actual.premises[name], name
 
 
+def check_mass(target, axes):
+    mass = target.sum(axes)
+    torch.testing.assert_close(mass, torch.ones_like(mass))
+
+
 def run(name, probe, respelling):
     g, inputs, finish = surround(probe.layout)
     definition, args, compare, check = example(probe, inputs)
+    check_term(name, definition, respelling)
     builder = probe.reference if respelling else probe.shipped
     if builder:
         ref, ports, reference = surround(probe.layout)
@@ -207,13 +241,11 @@ def run(name, probe, respelling):
         shipped = builder(ref, *ports)
         check(ref, start, shipped, probe.transpose)
         expected = coefficients(derive_for(reference(shipped), ADAM))
-        if not respelling:
-            check_balance(expected.rows, ref, shipped, probe)
+        check_balance(expected.rows, ref, shipped, probe)
     if not respelling:
         target = probe.reference(*args)
         if probe.mass_axes:
-            mass = target.sum(probe.mass_axes)
-            torch.testing.assert_close(mass, torch.ones_like(mass))
+            check_mass(target, probe.mass_axes)
         compare(target)
     start = len(g.ops)
     try:
@@ -284,7 +316,8 @@ def inventory(source):
             entries.setdefault("preamble", []).append(ast.dump(node))
         elif isinstance(node, ast.FunctionDef):
             assert node.name not in entries and node.name not in imports | registries | {"Probe"}
-            assert not node.decorator_list
+            assert not node.decorator_list and node.returns is None
+            assert not any(isinstance(n, ast.arg) and n.annotation for n in ast.walk(node))
             assert all(isinstance(d, ast.Constant) for d in node.args.defaults + node.args.kw_defaults)
             entries[node.name] = ast.dump(node)
         else:
@@ -315,6 +348,10 @@ def ratchet(before, after, allowed, current, live):
     assert not {key for key, value in old.items() if new.get(key) != value}
 
 
+def retain(old, current):
+    assert old <= current
+
+
 def test_known_failures_only_shrink():
     """Same merge-base ratchet as the repository code-check allowlist."""
     def git(*args):
@@ -325,7 +362,8 @@ def test_known_failures_only_shrink():
     if not git("ls-tree", "--name-only", base, "--", path):
         base = "HEAD"  # introducing branch
     prior = required_premises(git("show", f"{base}:tests/{PREMISES.name}"))
-    assert prior <= required_premises(PREMISES.read_text())
+    retain(prior, required_premises(PREMISES.read_text()))
+    retain(set(git("show", f"{base}:tests/{TERMS.name}").splitlines()), set(TERMS.read_text().splitlines()))
     live = {("RESPELLINGS", name) for name in RESPELLINGS} | {("NOVEL", name) for name in NOVEL}
     ratchet(git("show", f"{base}:tests/{LIBRARY.name}"), LIBRARY.read_text(),
             git("show", f"{base}:{path}").splitlines(), KNOWN.read_text().splitlines(), live)
@@ -379,6 +417,14 @@ def test_generality_plants():
     with pytest.raises(AssertionError):
         check_premises("abs_twice", answer._replace(premises={**answer.premises, None: kept}))
 
+    def corrupt(*args, original=parameterize):
+        rules = original(*args)
+        rules["W_in"] = replace(rules["W_in"], eps=Mono())
+        return rules
+
+    with patch(__name__ + ".parameterize", side_effect=corrupt), pytest.raises(AssertionError):
+        run("abs_twice", extra, True)
+
     bias = NOVEL["softmax_bias"]
     g, inputs, finish = surround(bias.layout)
     output = bias.shipped(g, *inputs)
@@ -390,11 +436,28 @@ def test_generality_plants():
 
 
 def test_ratchet_plants():
+    weights = torch.full((2, 3, 4), 1 / 12)
+    check_mass(weights, (-2, -1))
+    with pytest.raises(AssertionError):
+        check_mass(weights, (-1,))
+    with pytest.raises(AssertionError):
+        check_mass(2 * weights, (-2, -1))
+    prior = required_premises(PREMISES.read_text())
+    retain(prior, prior)
+    with pytest.raises(AssertionError):
+        retain(prior, prior - {min(prior)})
+    _, inputs, _ = surround("single")
+    rms = example(RESPELLINGS["rms_user"], inputs)[0]
+    check_term("rms_user", rms, True)
+    with pytest.raises(AssertionError):
+        check_term("rms_eps_first", rms, True)
+
     old = 'def f(x): return x + x\nNOVEL = {"a": Probe(f, r, unit_mass=True, shipped=h), "b": Probe(g, s)}'
     live = {("NOVEL", "a"), ("NOVEL", "b")}
     ratchet(old, old, ["a"], [], live)
     for change in (old + '\nRESPELLINGS["rms_div"] = RESPELLINGS["abs_twice"]',
                    old + '\ndef swap(x=RESPELLINGS.update(rms_eps_first=RESPELLINGS["rms_user"])): pass',
+                   old + '\ndef swap(x: globals()["NOVEL"].update(a=g)): pass',
                    old + '\ndef swap(x=f()): pass', old + '\n@f\ndef swap(): pass',
                    old + '\nalias = NOVEL\nalias["a"] = alias["b"]',
                    old.replace("x + x", "x"), old.replace("g, s", "f, r"), old.replace("g, s", "g, r"),
