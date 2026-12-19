@@ -156,8 +156,8 @@ def bind_axes(layout, dims, features, b=B, p=P, *, pairwise=False, tag="", count
     spare = iter(positions(len(layout), p))
     labels = []
     for i, entry in enumerate(layout):
-        if entry == "batch":
-            labels.append(b)
+        if entry == "batch":    # the batch split into several axes (windows out of the rows): each its own coordinates
+            labels.append(Label(f"{b.name}{i}{tag}", BATCH) if b in labels else b)
         elif isinstance(entry, Dim):
             labels.append(features[next(slots)] if entry in dims else Label(f"lead{i}", POSITION, entry))
         elif len(parts := factors(entry)) > 1:
