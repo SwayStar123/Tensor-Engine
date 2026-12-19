@@ -1,4 +1,8 @@
-"""User terms. References are ordinary graph builders (respellings) or torch formulae (new ops)."""
+"""User terms, with graph references for respellings and torch formulae for variants.
+
+Equivalence here is of the real formula and its VJP on moderate inputs, not bitwise or
+overflow equivalence (notably, exp(x)/sum(exp(x)) needs representable exponentials).
+"""
 import math
 from dataclasses import dataclass
 from typing import Callable
@@ -17,6 +21,7 @@ class Probe:
     transpose: bool = False  # shipped linear stores (out, in)
     diffuse: bool = False   # entries of order 1/width rather than 1
     weight: str = ""       # novel op's trainable operand
+    shipped: Callable | None = None  # audit variants that are also respellings
 
 
 def c(x):
@@ -42,6 +47,10 @@ def probabilities(x, *, axes=None, shift=None):
     return co("div", e, red("sum", axes, e))
 
 
+def sigmoid(x):
+    return co("div", co("add", co("tanh", co("div", x, c(2))), c(1)), c(2))
+
+
 def gelu(x):
     cubic = co("mul", c(.044715), co("pow", x, c(3)))
     u = co("mul", c(math.sqrt(2 / math.pi)), co("add", x, cubic))
@@ -49,6 +58,7 @@ def gelu(x):
 
 
 def matrix(x, *, transpose=False, first=False):
+    """x @ W.T (out, in) as in the audit; transpose=True stores the transpose and uses x @ W."""
     j = x.labels[-1]
     i = t.feature(j.dim, "#out")
     w = t.Param((j, i) if transpose else (i, j))
@@ -107,13 +117,10 @@ RESPELLINGS = {
     "half_left": Probe(lambda x: co("mul", c(.5), x), half),
     "gelu_tanh_hand": Probe(gelu, act("gelu_tanh")),
     "silu_gate": Probe(lambda x: co("mul", co("sigmoid", x), x), act("silu")),
-    "relu_twice": Probe(lambda x: co("relu", co("relu", x)), act("relu")),
-    "abs_positive": Probe(lambda x: co("relu", co("abs", x)), act("abs")),
-    "softmax_shift": Probe(lambda x: t.softmax(co("add", x, c(1)), x.labels[-1]), softmax),
-    "silu_exp": Probe(lambda x: co("div", x, co("add", c(1), co("exp", co("neg", x)))), act("silu")),
-    "sigmoid_tanh": Probe(lambda x: co("div", co("add", co("tanh", co("div", x, c(2))), c(1)), c(2)),
-                          act("sigmoid")),
-    "relu_max": Probe(lambda x: co("max", x, c(0)), act("relu")),
+    "abs_twice": Probe(lambda x: co("abs", co("abs", x)), act("abs")),
+    "silu_tanh": Probe(lambda x: co("mul", x, sigmoid(x)), act("silu")),
+    "sigmoid_tanh": Probe(sigmoid, act("sigmoid")),
+    "abs_max": Probe(lambda x: co("max", x, co("neg", x)), act("abs")),
     "abs_relu": Probe(lambda x: co("add", co("relu", x), co("relu", co("neg", x))), act("abs")),
     "residual_ab": Probe(lambda a, b: co("add", a, b), residual, "branches"),
     "residual_ba": Probe(lambda a, b: co("add", b, a), residual, "branches"),
@@ -154,19 +161,21 @@ def temperature(x):
     return (x / 2).softmax(-1)
 
 
+# Keep the requested audit cohort together, including RMS over two axes, swish and x @ W.T.
+# These three get BOTH the variant oracle and a shipped-graph check.
 NOVEL = {
     "softmax_bias": Probe(lambda x: t.softmax(co("add", x, t.Param(x.labels[-1:])), x.labels[-1]),
                           lambda x, b: (x + b).softmax(-1), diffuse=True, weight="bias"),
-    "rms_two_axes": Probe(norm, lambda x: torch.nn.functional.rms_norm(x, x.shape[-2:], eps=1e-6), "split"),
+    "rms_two_axes": Probe(norm, lambda x: torch.nn.functional.rms_norm(x, x.shape[-2:], eps=1e-6), "split", shipped=rms),
     "softmax_temp": Probe(lambda x: t.softmax(co("div", x, c(2)), x.labels[-1]), temperature, diffuse=True),
     "softmax_temp_hand": Probe(temp_hand, temperature, diffuse=True),
     "powermean4": Probe(powermean4, lambda x: x / (x.pow(4).mean(-1, True) + 1e-6).pow(.25)),
     "glu_tanh": Probe(lambda a, b: co("mul", a, co("tanh", b)), lambda a, b: a * b.tanh(), "branches"),
-    "swish_hand": Probe(lambda x: co("mul", x, co("sigmoid", x)), torch.nn.functional.silu),
+    "swish_hand": Probe(lambda x: co("mul", x, co("sigmoid", x)), torch.nn.functional.silu, shipped=act("silu")),
     "scaled_residual": Probe(lambda x: co("add", x, co("mul", t.Param(x.labels[-1:]), co("tanh", x))),
                              lambda x, a: x + a * x.tanh(), weight="channel"),
     "lerp_rewritten": Probe(lerp, lambda x, a: torch.lerp(x, x.tanh(), a), weight="channel"),
-    "transposed_weight": Probe(matrix, torch.nn.functional.linear, weight="matrix"),
+    "transposed_weight": Probe(matrix, torch.nn.functional.linear, weight="matrix", shipped=linear),
     "cumsum_mixer": Probe(cumsum, lambda x: x.cumsum(1)),
     "sigmoid_attention": Probe(attention, lambda q, k, v: ((q @ k.mT) / 4).sigmoid() @ v, "attention"),
     "learned_temperature": Probe(lambda x: t.softmax(co("mul", x, t.Param(())), x.labels[-1]),

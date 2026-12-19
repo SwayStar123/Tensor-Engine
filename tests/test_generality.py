@@ -1,4 +1,5 @@
 """Measure breadth of the calculus, not just acceptance of a spelling in isolation."""
+import ast
 import subprocess
 from pathlib import Path
 from typing import NamedTuple
@@ -24,7 +25,7 @@ def surround(layout):
     h = g.linear(g.input("x", g.dim("feats", base_size=8), encoding="dense"), d, "W_in")
     inputs = (h,)
     if layout == "split":
-        dims = g.dim("heads", base_size=4), g.dim("hd", base_size=4)
+        dims = g.dim("heads", base_size=4), g.dim("hd", width=1, base_size=4)
         inputs = (g.linear(h, dims, "split"),)
     elif layout == "branches":
         inputs = tuple(g.linear(h, d, name) for name in ("a", "b"))
@@ -53,7 +54,10 @@ def example(probe, inputs):
 
     def sample(dims, leading=()):
         shape = (*leading, *(d.base_size for d in dims))
-        return torch.randn(shape, generator=rng, dtype=torch.float64, requires_grad=True)
+        value = torch.randn(shape, generator=rng, dtype=torch.float64).clamp(-4, 4)
+        if leading:
+            value[0, 0, 0] = 0  # include the kink as well as both open half-lines
+        return value.requires_grad_()
 
     xs = [sample(x.dims, (2, 3)) for x in inputs]
     params = [p for p in t.walk(definition.out) if isinstance(p, t.Param)]
@@ -97,6 +101,13 @@ class Coefficients(NamedTuple):
     beta2_clock: Mono
 
 
+class Answer(NamedTuple):
+    rows: dict[str, Coefficients]
+    factors: dict
+    numeric: dict
+    premises: dict
+
+
 def coefficients(result):
     assert not result.unsettled and not result.issues and not result.unsound
     assert result.outside_domain is None
@@ -110,51 +121,67 @@ def coefficients(result):
                            r.one_minus_beta1, r.one_minus_beta2)
         assert all(isinstance(v, Mono) or v is None and k in ("sigma", "init_std") for k, v in row._asdict().items())
         rows[name] = row
-    return rows, result.factors
+    premises = {name: {s.name for s in rule.assumes} for name, rule in rules.items()}
+    premises[None] = {s.name for s in result.stated}
+    return Answer(rows, result.factors, result.numeric_scales, premises)
 
 
 def adam(sigma, step, grad, eps=None):
     """Multiplier-free Adam: lr = effective change, decay undoes lr, eps tracks the gradient floor."""
-    n = lambda power: Mono.of(width=power)
-    init = None if sigma is None else n(sigma)
-    return Coefficients(init, n(step), n(grad), Mono(), init, n(step), n(grad if eps is None else eps),
-                        n(-step), Mono(), Mono())
+    return Coefficients(sigma, step, grad, Mono(), sigma, step, grad if eps is None else eps, -step, Mono(), Mono())
 
 
-def hand(probe, output):
-    # Fixed fan-in -> unit entries and steps. A coherent width sum to fixed logits costs 1/n
-    # (cancelled by diffuse 1/n inputs); its pullback to each hidden entry is 1/n.
-    lift = adam(0, 0, -1)
-    read = adam(-1, -1, 0)
-    # Hidden matrix: sqrt(n) at init, n in the aligned update.
-    hidden = adam(-.5, -1, -1)
-    rows = {"W_in": lift, "W_out": lift if probe.diffuse else read}
-    if probe.layout == "branches":
-        rows.update(a=hidden, b=hidden)
-    if probe.layout == "split":
-        rows.update(split=read, merge=lift)
+def hand(probe, width, output):
+    """Independent hand derivation for the requested variant tests; Mono arithmetic adds log-scales."""
+    unit = Mono()
+
+    def projection(fan, signal=unit, target=unit, change=unit, floor=unit):
+        # CLT init, aligned update, entry gradient = input times output adjoint.
+        # The latter shares unit total action across the output width at its target scale.
+        adjoint = -width - target
+        return adam(target - signal - fan / 2, change - signal - fan, signal + adjoint, signal + adjoint + floor)
+
+    # A fixed-size readout has unit adjoint and n^-1/2 initial logits, allowing unit changes.
+    signal = -width if probe.diffuse else unit
+    readout = adam(-width - signal, -width - signal, signal)
+    rows = {"W_in": projection(unit), "W_out": readout}
+    for name in {"branches": ("a", "b"), "split": ("split", "merge"), "attention": ("v",)}.get(probe.layout, ()):
+        rows[name] = projection(width)
     if probe.layout == "attention":
-        # Unscaled dot product: q,k entries and score pullbacks n^-1/2. Aligned changes
-        # divide again by n; the initial value readout costs another sqrt(n) in the VJP.
-        score = adam(-1, -1.5, -.5, -1)
-        rows.update(q=score, k=score, v=hidden)
+        # n coherent products in the unscaled score: each operand and change costs sqrt(n).
+        # The value readout at init reduces the upstream gradient by a further sqrt(n).
+        operand = -width / 2
+        rows.update(q=projection(width, target=operand, change=operand, floor=operand),
+                    k=projection(width, target=operand, change=operand, floor=operand))
     if probe.weight:
-        # A shared scalar sums n entry gradients coherently in training, diffusely at init.
         extra, = output.keys() - rows.keys()
-        rows[extra] = {"bias": adam(None, 0, -1), "channel": lift, "matrix": hidden,
-                       "scalar": adam(0, 0, 0, -.5)}[probe.weight]
-    return rows, {}
+        if probe.weight == "matrix":
+            rows[extra] = projection(width)
+        else:
+            # One entry per channel, or n shared uses: coherent gradient, diffuse at init.
+            copies = {"scalar": width, "channel": unit, "bias": unit}[probe.weight]
+            rows[extra] = adam(None if probe.weight == "bias" else unit, unit, copies - width, copies / 2 - width)
+    return rows
+
+
+def match_shipped(actual, reference):
+    assert actual.rows == reference.rows
+    assert actual.factors == reference.factors
+    assert actual.numeric == reference.numeric
+    for name, conditions in reference.premises.items():
+        assert not conditions - actual.premises[name], name
 
 
 def run(probe, respelling):
     g, inputs, finish = surround(probe.layout)
     definition, args, compare, check = example(probe, inputs)
-    if respelling:
+    builder = probe.reference if respelling else probe.shipped
+    if builder:
         ref, ports, reference = surround(probe.layout)
         start = len(ref.ops)
-        shipped = probe.reference(ref, *ports)
+        shipped = builder(ref, *ports)
         check(ref, start, shipped, probe.transpose)
-    else:
+    if not respelling:
         compare(probe.reference(*args))
     start = len(g.ops)
     try:
@@ -168,12 +195,16 @@ def run(probe, respelling):
     except DerivationError as e:
         return f"derive: {e}"
     result = coefficients(derivation)
-    expected = coefficients(derive_for(reference(shipped), ADAM)) if respelling else hand(probe, result[0])
-    assert result == expected
+    if builder:
+        match_shipped(result, coefficients(derive_for(reference(shipped), ADAM)))
+    if not respelling:
+        assert result.rows == hand(probe, g.dims["d"].size, result.rows)
+        assert not result.factors and not result.numeric
 
 
 def test_generality(request):
     assert not RESPELLINGS.keys() & NOVEL.keys()
+    errors = []
     failures = {}
     counts = []
     for family in (RESPELLINGS, NOVEL):
@@ -183,7 +214,8 @@ def test_generality(request):
                 reason = run(probe, family is RESPELLINGS)
             except Exception as e:
                 e.add_note(name)
-                raise
+                errors.append(e)
+                continue
             if reason:
                 failures[name] = reason
             else:
@@ -191,8 +223,19 @@ def test_generality(request):
         counts.append(f"{derived}/{len(family)}")
     summary = f"generality: respellings {counts[0]}, novel {counts[1]}"
     request.node.user_properties.append(("generality", summary))
+    if errors:
+        raise ExceptionGroup(summary, errors)
     # Exact equality also rejects stale entries after an improvement. Delete, never add.
     assert sorted(f"{k} {v}" for k, v in failures.items()) == sorted(KNOWN.read_text().splitlines())
+
+
+def preserve(source):
+    """Read only the keys from the old probe library, never import or execute the old code."""
+    assignments = {node.targets[0].id: node.value for node in ast.parse(source).body
+                   if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)}
+    for family, probes in (("RESPELLINGS", RESPELLINGS), ("NOVEL", NOVEL)):
+        keys = [ast.literal_eval(k) for k in assignments[family].keys]
+        assert len(keys) == len(set(keys)) and not set(keys).difference(probes), family
 
 
 def test_known_failures_only_shrink():
@@ -202,6 +245,33 @@ def test_known_failures_only_shrink():
 
     path = f"tests/{KNOWN.name}"
     base = git("merge-base", "HEAD", "origin/master")
-    if git("ls-tree", "--name-only", base, "--", path):  # absent on the introducing branch
-        before = git("show", f"{base}:{path}").splitlines()
-        assert not set(KNOWN.read_text().splitlines()).difference(before)
+    if not git("ls-tree", "--name-only", base, "--", path):
+        base = "HEAD"  # introducing branch
+    preserve(git("show", f"{base}:tests/generality_probes.py"))
+    before = git("show", f"{base}:{path}").splitlines()
+    assert not set(KNOWN.read_text().splitlines()).difference(before)
+
+
+def test_generality_plants(monkeypatch):
+    """A changed coefficient, dropped premise, wrong VJP and loss of either kind of coverage must fire."""
+    probe = RESPELLINGS["abs_twice"]
+    g, inputs, finish = surround(probe.layout)
+    _, (x,), compare, _ = example(probe, inputs)
+    compare(x.abs())
+    with pytest.raises(AssertionError):
+        compare(x.abs().detach() + 0 * x)
+    clean = coefficients(derive_for(finish(probe.reference(g, *inputs)), ADAM))
+    match_shipped(clean, clean)
+    wrong = clean.rows["W_in"]._replace(eps=Mono.of(width=5))
+    with pytest.raises(AssertionError):
+        match_shipped(clean._replace(rows={**clean.rows, "W_in": wrong}), clean)
+    with pytest.raises(AssertionError):
+        match_shipped(clean._replace(premises={**clean.premises, None: set()}), clean)
+
+    source = KNOWN.with_name("generality_probes.py").read_text()
+    preserve(source)
+    for name in ("softmax_bias", "rms_user"):
+        with monkeypatch.context() as patch:
+            patch.delitem(NOVEL if name in NOVEL else RESPELLINGS, name)
+            with pytest.raises(AssertionError):
+                preserve(source)
