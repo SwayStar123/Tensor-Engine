@@ -15,6 +15,20 @@ def _context(dtype):
     return SimpleNamespace(dtype=dtype, factor=lambda op: 1., size=lambda d: d.base_size, ratios={}, buffer=None)
 
 
+def test_unknown_layout_loses_constants_but_a_failing_value_is_not_unknown():
+    from tensor_engine.defn import term
+    from tensor_engine.defn.constants import constants
+    step = _step(None, [], ())
+    assert constants(term.Defn(term.Const((term.B,), 1)), None, step) is None
+    assert constants(term.Defn(term.Slot(())), None, step) is None
+    for error in (ValueError, NotImplementedError):
+        def broken(ctx):
+            raise error("broken constant")
+
+        with pytest.raises(error, match="broken constant"):
+            constants(term.Defn(term.Const((), broken)), None, step)
+
+
 def _compare(op, xs, weight=None):
     ctx = _context(xs[0].dtype)
     primitive = of(op)
