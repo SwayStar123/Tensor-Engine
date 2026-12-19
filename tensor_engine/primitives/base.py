@@ -76,7 +76,7 @@ from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, SUMMED, Dim
-from ..defn import alternating, bounds, contractions, copy, fold, memo, pointwise, term
+from ..defn import alternating, bounds, contractions, copy, fold, memo, pointwise, slots as slot_algebra, term
 from ..defn.memo import term_for
 from ..defn.entrywise import read as scalar_program
 from ..defn.surface import Surface, trace as traced_call
@@ -552,11 +552,11 @@ class Primitive:
     rule_set: Any                           # its theory rules written in the rule language (`rulelang.RuleSet`), if any
     # output has exactly the physical axes shared by every activation input
     layout_preserving: bool = False     # Top: `output_layout` establishes none
-    # TP rule validates and converts a physical layout to its tape layout
-    tp_layout_transform: bool = False   # Top: `tp.program` refuses a noncanonical layout the op does not convert
     sums: Sums | str | None               # stated by every primitive; a str names undeclared sums (they raise)
-    # its output is its input plus its parameter (x + b): a zero-initialised one passes x at init (`defn.writes`)
-    adds_param: bool = False    # Top: no pass-through is derived
+
+    def adds_param(self, op: Op) -> bool:
+        """Input plus a linear parameter image: a zero-initialised parameter passes the input at init."""
+        return slot_algebra.facts(self, op).adds
 
     def normalisation(self, op):
         """Count and score slots of an exponential normalisation at this site."""
@@ -597,10 +597,8 @@ class Primitive:
         has it and the op keeps their positions or gathers them, `index_maps.position_map`); None where the op does not
         determine it.
         `lipschitz.layout_of` applies it down a chain of unrecorded layouts."""
-        from ..lipschitz import layout_of
-        positions = position_map(op)
-        kept = positions.gathers or positions.keeps
-        return layout if kept and all(layout_of(x) == layout for x in op.inputs[1:]) else None
+        from ..defn.layout import layout_map
+        return layout_map(op, term_for(self, op), layout)
 
     def defn(self, op: Op) -> "Defn | None":
         """The op as one term (`defn.term`), from which its execution and reads derive (`run`, `index_map`,
@@ -653,7 +651,7 @@ class Primitive:
         permutes the output alike (`measurable`: a slice flip passes it, i.i.d. entries leave it exchangeable), where
         `local_along` does not say so (one entry moves the others through an even statistic).
         Top: no dim, the hook certifies nothing."""
-        return frozenset()
+        return slot_algebra.equivariant(self, op)
 
     def declared_regime_reads(self, op) -> tuple[RegimeRead, ...]:
         """Diagnostic reads (`ratio_of`) of this variant, reported and never applied. The operand reads a forward
@@ -687,10 +685,13 @@ class Primitive:
     def derived_extents(self, op, size) -> dict[str, int]:
         """The extents of the output's dims that the op's execution contract fixes from its inputs' (``size``: a dim's
         extent), by dim name: what `validate_shape` demands where none is declared. Default: none."""
-        return {}
+        from ..defn.extents import sums
+        return {d.name: n for d, n in sums(term_for(self, op), size)}
 
     def validate_shape(self, op, ctx) -> None:
         """Reject an op whose concrete feature dimensions violate its execution contract."""
+        from ..defn.extents import validate
+        validate(op, term_for(self, op), ctx.size)
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         """The assumptions this op's rules make (reported by `Derivation.stated`): `own_stated`, each with its
@@ -936,7 +937,8 @@ class Primitive:
     def value_preserving_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs whose values this op returns unchanged, for following structural facts upstream.
         Top: no input's values are read through the op."""
-        return ()
+        from ..defn.transport import values
+        return values(term_for(self, op))
 
     def fact_producers(self, op: Op, assumptions: Assumptions) -> frozenset[Op]:
         """The producers whose executed values the op's forward sums and issues read through value facts, as those
@@ -964,7 +966,8 @@ class Primitive:
         the same positions; None: no exact map (the default). Its backward is the map's transpose unless `backward_zero`
         cuts the input's gradient.
         Top: no exact coordinate map; its readers derive none."""
-        return None
+        from ..defn.transport import held_coordinates
+        return held_coordinates(op, term_for(self, op), held)
 
     def logits(self, op: Op) -> Tensor | None:
         """The tensor whose scale sets the output's departure from uniform where an average reads it as weights (a
@@ -1058,14 +1061,22 @@ class Primitive:
     keeps_writes: bool
     # why the primitive has no `first_step` rule
     first_step_excluded: str | None = None      # Top: none, so a kind without a derived rule refuses
-    # concatenates its operands: no structure of its own in a role path
-    joins_operands: bool = False    # Top: `solve._carry` withholds a source met twice; `role_path` keeps a label
+
+    def joins_operands(self, op):
+        """One disjoint output part per operand: simultaneous reads cannot cancel."""
+        from ..defn.transport import joins
+        return joins(op, term_for(self, op))
+
     sums_operands: bool                     # adds its operands (possibly weighted): x + f(x) through it is a skip
     unit_constant: bool                     # unit scaling divides its output by its predicted init RMS
     initial: term.Start                     # pre-binding declaration for AbsInt's default draw table
-    # its output is a bilinear score of two activations (degree one in each, no parameter of its own), e.g. attention's
-    # q . k: what a score clip bounds (`score_clip.ScoreClip`, QK-Clip)
-    bilinear_score: bool = False    # Top: no score clip is applied or reported for the op
+
+    def bilinear_score(self, op: Op) -> bool:
+        """A bilinear score over distinct query and key positions, as bounded by score_clip.ScoreClip."""
+        score = slot_algebra.facts(self, op).score
+        if score is None:
+            raise core.CoreError(f"{op.output.name}: score classification requires the verified core and a term")
+        return score
 
     def rescaling(self, op: Op) -> Rescaling:
         """How the output rescales with positive factors on the op's slots (`Rescaling`), read by the gauge analysis
@@ -1075,17 +1086,16 @@ class Primitive:
 
     def linear_inputs(self, op: Op) -> tuple:
         """Where the output is linear (additive and homogeneous), the rest fixed: `Rescaling` slots (input indices,
-        `PARAM`); no second derivative there. Read by `seeded` (a pair's factors and path curvature). Default:
-        nowhere.
+        `PARAM`); no second derivative there. Read by `seeded` (a pair's factors and path curvature).
         Top: every slot is read as curved."""
-        from ..defn.structure import linear_inputs
-        defn = term_for(self, op)
-        return () if defn is None else linear_inputs(defn.out)
+        return slot_algebra.facts(self, op).linear
 
     def coordinate_scale_input(self, op: Op, dims: set) -> int | None:
         """Input whose independent ``dims`` scales remain independent at the output; default: none.
         Top: no input's scales are retained (`score_clip` keeps no rows)."""
-        return None
+        from ..defn.images import scale_input
+        slot = scale_input(op, term_for(self, op), dims)
+        return slot if slot is not None and slot in self.rescaling(op).homogeneous else None
 
     def reads_rows(self, op: Op) -> bool:
         """Whether the op reads its lone input, built from token ids, by row lookup: the TP limit then holds that input
@@ -1182,9 +1192,7 @@ class Primitive:
     def parameter_multiplied_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs multiplied elementwise by this op's own trainable parameter (a gate of the groups feeding them,
         `roles`); separate from `parameter_scaled_inputs`, which is the solver's imposed-scale meaning."""
-        from ..defn.structure import multiplied
-        defn = term_for(self, op)
-        return () if defn is None else multiplied(defn.out)
+        return slot_algebra.facts(self, op).gates
 
     def vanishing_order(self, op: Op, orders, n: float) -> float | None:
         """A lower bound on k with P(|y_S| <= rho) ~ rho^k near 0 for the output y over any statistic S of ``n`` of its
@@ -1206,22 +1214,19 @@ class Primitive:
         """Operand slots any permutation of which leaves the op, as its rules read it, unchanged
         (`Graph.automorphism`).
         Top: no automorphism is claimed."""
-        return ()
+        return tuple(range(len(op.inputs))) if slot_algebra.facts(self, op).swap else ()
 
     def multiplicative_inputs(self, op: Op) -> tuple[tuple[int, int | str], ...]:
         """Operand-index pairs ``(value, trainable_factor)``: operand ``value`` is multiplied by operand ``factor``, or
-        by a factor the op's own parameter sets (``factor`` `PARAM`: a pool's logit bias, a pure factor).
-        Probed: `soundness.check_multiplicative_inputs` refutes the default's claim wherever it is false."""
-        from ..defn.structure import multiplicative_inputs
-        defn = term_for(self, op)
-        return () if defn is None else multiplicative_inputs(defn.out)
+        by a factor the op's own parameter sets (``factor`` `PARAM`: a pool's logit bias, a pure factor)."""
+        return slot_algebra.facts(self, op).pairs
 
     def role_path(self, op: Op, input_index: int) -> str | None:
         """This operand's structural path contribution, or ``None`` when transparent."""
         variant = self.variant(op)
         # A variant-free unary op (linear, reshape, norm, gain), a sum or a concatenation adds no structure to the path
         # (a parameter's multiplication of the path is a gate, `parameter_multiplied_inputs`, not a path label).
-        if (len(op.inputs) == 1 and variant is None) or self.sums_operands or self.joins_operands:
+        if (len(op.inputs) == 1 and variant is None) or self.sums_operands or self.joins_operands(op):
             return None
         label = f"{self.kind}[{input_index}]"
         return label + (f"={variant}" if variant else "")
@@ -1262,7 +1267,9 @@ class Primitive:
 
     def reduction_links(self, op: Op) -> tuple[tuple, ...]:
         """Coordinate links for `ForwardSum.axes`, even where no complete retained-axis map is known."""
-        return self.axis_links(op)
+        from ..defn.reads import reduction_links
+        links = reduction_links(op, term_for(self, op))
+        return self.axis_links(op) if links is None else links
 
     def keeps_entries(self, op: Op) -> bool | None:
         """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to
@@ -1299,7 +1306,14 @@ class Primitive:
         """Which of forward / grad / delta of the output equal those of the node holding the input, entry for entry
         (a layout step the frontend measures through that node); default: none.
         Top: the frontend measures nothing through the input node."""
-        return ()
+        from ..defn.transport import image
+        from ..defn.term import Fold
+        defn = term_for(self, op)
+        # A step's value does not identify a whole stream's changes or transpose.
+        if len(op.inputs) != 1 or defn is None or isinstance(defn.out, Fold):
+            return ()
+        view = image(defn)
+        return () if view is None else view.exact()
 
     def repeats(self, op: Op, i: int, k: int) -> tuple[int, ...]:
         """The output axes repeating axis ``k`` of input ``i`` into a larger dim, which `axis_links` does not link: each
@@ -1470,7 +1484,7 @@ class Primitive:
         is spread over the output."""
         from ..defn import stochastic
         definition = term_for(self, op)
-        return stochastic.reads(self, op, definition.out if definition else None, ins, sweep)
+        return stochastic.reads(self, op, definition, ins, sweep)
 
     def base_value(self, op: Op, bases: list[Base | None], graph) -> Base | None:
         """Bound on the output RMS before its fused base multiplier (None: not derived)."""
@@ -1708,11 +1722,10 @@ class Primitive:
         return defn is not None and bounds.noncancelling(op, defn.out)
 
     def coherence_sign(self, op: Op, own: bool) -> str | None:
-        """Why this op can flip the sign of a change's terms along a readout's init weight, so that its coherence
-        coefficient cancels at particular base constants (`assumptions.readout_coherence`); None: it keeps every
-        term's sign at every constant. ``own``: a trained matrix other than the readout reads the output, so its own
-        update reads x . x' (`provenance.coherent_readouts`)."""
-        return f"{self.kind} has no sign rule"
+        """None licenses only the local readout terms in assumption readout_coherence: a same-vector
+        Gram action, an additive increment, or paired scalar slopes; own additionally requires that
+        arbitrary pairs of output values have nonnegative product. Not a proof of attainment."""
+        return slot_algebra.coherence(self, op, own)
 
     def equivariant_at(self, op: Op, axis: str) -> bool:
         """`equivariant` along the dims named ``axis`` (a variant of the kind, or a fixed table, may not be)."""
@@ -1854,20 +1867,18 @@ class Primitive:
         return scalar(op, defn, None, None, z, "exact").dominated
 
     # ----- sign-flip parity at every width (`measurable`) ---------------------------------------------------------
-    # the output is a sum of one term per slot, each odd in its own slot (copies count)
-    flip_sum: bool = False      # Top: flip parity falls back to `odd_slots` (`check_odd_slots`)
-
     def odd_slots(self, op: Op) -> tuple:
         """The slots (input indices, `PARAM`) in each of which alone the output is odd at every width, the rest fixed:
-        f(.., -s, ..) = -f(.., s, ..). Default: where it is linear (`linear_inputs`)."""
-        return self.linear_inputs(op)
+        f(.., -s, ..) = -f(.., s, ..)."""
+        return slot_algebra.facts(self, op).odd
 
     def flip_parity(self, op: Op, xs: list, w) -> Mapping:
         """The output's parity under each certified flip (`measurable`) from its slots' (None: an exactly zero slot;
-        ``w``: the parameter's, None without one or at zero): their common parity through a sum (`flip_sum`), else odd
-        in each odd slot (`odd_slots`) and generic in the rest."""
+        ``w``: the parameter's, None without one or at zero): their common parity through a joint linear map, else compose
+        their individual parities."""
         from ..measurable import odd_in, summed
-        return summed(xs, w) if self.flip_sum else odd_in(xs, w, self.odd_slots(op))
+        result = slot_algebra.facts(self, op)
+        return summed(xs, w) if result.joint else odd_in(xs, w, result.odd, result.even)
 
     # ----- parities and coherence (`provenance`) -----------------------------------------------------------------
     def init_parity(self, op: Op, xs: list[Parity], sweep) -> Mapping:

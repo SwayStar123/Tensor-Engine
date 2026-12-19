@@ -90,9 +90,6 @@ class Scale(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
-    def odd_slots(self, op):
-        return (0,)                         # linear in x
-
     limit_masked = True
 
     def limit(self, op, model, xs, layer, name):

@@ -131,25 +131,6 @@ class MatrixUse(Primitive):
     sums = Sums.DECLARED
     equivariant = True
 
-    def output_layout(self, op):
-        x = op.inputs[0]
-        layout = x.physical_layout
-        if layout is not None and len(layout) >= len(x.dims):
-            feature_start = len(layout) - len(x.dims)
-            if layout[feature_start:] == x.dims:
-                return (*layout[:feature_start], *op.output.dims)
-        return None
-
-    def layout_map(self, op, layout):
-        """The input's feature dims become the output's where the layout places them: anywhere for a convolution's
-        channels, else on the trailing axes (`output_layout`, the executor's reading); None elsewhere."""
-        x_dims, y_dims = op.inputs[0].dims, op.output.dims
-        trailing = len(x_dims) <= len(layout) and layout[len(layout) - len(x_dims):] == x_dims
-        if len(x_dims) != len(y_dims) or any(layout.count(d) != 1 for d in x_dims) or not (
-                trailing or "kernel" in op.attrs):
-            return None
-        swap = dict(zip(x_dims, y_dims))
-        return tuple(swap.get(axis, axis) if isinstance(axis, Dim) else axis for axis in layout)
 
     own_stated = matrix.stated
 
@@ -229,19 +210,12 @@ class MatrixUse(Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 1, PARAM: 1})  # W x (a convolution, a lookup): degree one in x and in W
 
-    def linear_inputs(self, op):
-        return ("param",) if "embedding" in op.attrs else (0, "param")    # a lookup is linear in the table only
-
     def carried(self, op):
         return ()                           # a new coordinate space
 
     def dependence(self, op):
         # a random matrix on its input, its rows independent of it (a moment of its input: `init_parity`)
         return Dependence()
-
-    def coherence_sign(self, op, own):
-        # W0 W0^T is PSD; the own update dW (`Transform.keeps_sign`) reads x . x', its input's producer's rule
-        return None
 
     # ----- structural zeros: y = W x, dx = W^T g, dW = g x^T --------------------------------------------------------
     def invariance(self, op, out, copies):

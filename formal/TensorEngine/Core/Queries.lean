@@ -16,6 +16,7 @@
    `rank <descriptor>` its update rank (`Core/Rank.lean`: `_`, `exact` or a mono); `proved` answers the table
    `proved`. -/
 import TensorEngine.Core.Alternating
+import TensorEngine.Core.AxisImage
 import TensorEngine.Core.Box
 import TensorEngine.Core.InitMoment
 import TensorEngine.Core.CopyApi
@@ -25,6 +26,7 @@ import TensorEngine.Core.MomentApi
 import TensorEngine.Core.ParamUse
 import TensorEngine.Core.ParityApi
 import TensorEngine.Core.Premises
+import TensorEngine.Core.Projection
 import TensorEngine.Core.Rank
 import TensorEngine.Core.ReadsApi
 import TensorEngine.Core.ScalarBoundsApi
@@ -33,9 +35,11 @@ import TensorEngine.Core.ScalarSeries
 import TensorEngine.Core.ScaleApi
 import TensorEngine.Core.SeparableApi
 import TensorEngine.Core.SignLogApi
+import TensorEngine.Core.Slots
 import TensorEngine.Core.SupportApi
 import TensorEngine.Core.TiesApi
 import TensorEngine.Core.TimeProgramApi
+import TensorEngine.Core.Transport
 import TensorEngine.Core.VanishApi
 
 namespace TensorEngine.Core.Api
@@ -59,6 +63,12 @@ def proved : List (String × List String) :=
    ("alternating", ["TensorEngine.Core.Alternating.check_sound"]),
    ("scalar", ["TensorEngine.Core.Scalar.analyze_sound", "TensorEngine.Core.Scalar.facts_sound",
      "TensorEngine.Core.Scalar.keeps_sound", "TensorEngine.Core.Scalar.softmax_safe"]),
+   ("transport.project", ["TensorEngine.Core.Projection.paired_sound", "TensorEngine.Core.Projection.place_sound"]),
+   ("transport.axes", ["TensorEngine.Core.AxisImage.slots_sound", "TensorEngine.Core.AxisImage.coverage",
+                      "TensorEngine.Core.AxisImage.regroup_sound", "TensorEngine.Core.AxisImage.crop_sound"]),
+   ("transport", ["TensorEngine.Core.Transport.analyse_sound"]),
+   ("transport.fixes", ["TensorEngine.Core.Transport.fixes_sound"]),
+   ("separate", ["TensorEngine.Core.Transport.separate_sound"]),
    ("scalar.row", ["TensorEngine.Core.Scalar.rowReply_sound"]),
    ("scalar.direction", ["TensorEngine.Core.Scalar.direction_sound"]),
    ("scalar.window", ["TensorEngine.Core.Scalar.windowGuard_sound"]),
@@ -70,6 +80,31 @@ def proved : List (String × List String) :=
    ("scalar.powers", ["TensorEngine.Core.Scalar.multiplicities_sound"]),
    ("scalar.jet", ["TensorEngine.Core.Scalar.Sample.jet_sound", "TensorEngine.Core.Scalar.Sample.still_sound"]),
    ("scalar.affine", ["TensorEngine.Core.Scalar.affinity_sound", "TensorEngine.Core.Scalar.plain_sound"]),
+   ("slots", [
+     "TensorEngine.Core.Slots.Diagram.shift_sound",
+     "TensorEngine.Core.Slots.Diagram.absorbs_sound",
+     "TensorEngine.Core.Slots.Poly.output_sound",
+     "TensorEngine.Core.Slots.Poly.moves_sound",
+     "TensorEngine.Core.Slots.Poly.pairs_iff",
+     "TensorEngine.Core.Slots.Poly.gates_iff",
+     "TensorEngine.Core.Slots.Poly.affine_value",
+     "TensorEngine.Core.Slots.Poly.collect_distinct",
+     "TensorEngine.Core.Slots.individual_sound",
+     "TensorEngine.Core.Slots.joint_sound",
+     "TensorEngine.Core.Slots.D.flip",
+     "TensorEngine.Core.Slots.Diagram.gates_complete",
+     "TensorEngine.Core.Slots.Diagram.pairs_complete",
+     "TensorEngine.Core.Slots.Diagram.score_sound",
+     "TensorEngine.Core.Slots.Diagram.adds_sound",
+     "TensorEngine.Core.Slots.Diagram.plain_sound",
+     "TensorEngine.Core.Slots.Diagram.gates_sound",
+     "TensorEngine.Core.Slots.Diagram.pairs_sound",
+     "TensorEngine.Core.Slots.Diagram.carries_sound",
+     "TensorEngine.Core.Slots.Diagram.normalized_sound",
+     "TensorEngine.Core.Slots.Diagram.unitWeight_sound",
+     "TensorEngine.Core.Slots.Diagram.radial_sound",
+     "TensorEngine.Core.Slots.Diagram.exchange_sound",
+     "TensorEngine.Core.Slots.Diagram.keepsSign_sound"]),
    ("scalar.bounds", ["TensorEngine.Core.Scalar.scaled_sound", "TensorEngine.Core.Scalar.carriesStrict_sound",
      "TensorEngine.Core.Scalar.hazards_sound", "TensorEngine.Core.Scalar.evenPart_sound",
      "TensorEngine.Core.Scalar.shiftedMean_sound", "TensorEngine.Core.Scalar.strictImage_sound", "TensorEngine.Core.Scalar.known_sound"]),
@@ -141,6 +176,17 @@ def cells : Protocol.Parser String := do
 def query (request : String) : Except String String :=
   let tokens : List String := Protocol.tokens request
   match tokens.head? with
+    | some "transport.project" => Projection.run.run' tokens.tail
+    | some "transport.axes" => AxisImage.run.run' tokens.tail
+    | some "transport" => Transport.answer tokens.tail
+    | some "transport.fixes" => (do
+        let src ← Protocol.ids
+        let dst ← Protocol.ids
+        pure (toString (Transport.fixes src dst)) : Protocol.Parser String).run' tokens.tail
+    | some "separate" => (do
+        let n ← Protocol.nat
+        let parts ← Protocol.ids
+        pure (toString (Transport.separate n parts)) : Protocol.Parser String).run' tokens.tail
     | some "fold" => Fold.reply.run' tokens.tail
     | some "fold.history" => Fold.direction.run' tokens.tail
     | some "alternating" => Alternating.query.run' tokens.tail
@@ -153,6 +199,7 @@ def query (request : String) : Except String String :=
     | some "scalar.powers" => ScalarApi.powers.run' tokens.tail
     | some "scalar.jet" => ScalarApi.jets.run' tokens.tail
     | some "scalar.affine" => ScalarApi.affinity.run' tokens.tail
+    | some "slots" => Slots.answer.run' tokens.tail
     | some "scalar.bounds" => ScalarApi.bounds.run' tokens.tail
     | some "scalar.flat" => ScalarApi.uniform.run' tokens.tail
     | some "scalar.series" => ScalarMap.Series.run.run' tokens.tail

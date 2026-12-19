@@ -66,9 +66,6 @@ class Attend(Primitive):
 
     own_stated = score_stated
 
-    def multiplicative_inputs(self, op):
-        return ((1, 0),)
-
     @staticmethod
     def attend(graph: Graph, probs: Tensor, v: Tensor, name: str, keys: Mono | None = None,
                queries: Mono | None = None, key_count=None) -> Tensor:
@@ -121,9 +118,6 @@ class Attend(Primitive):
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})  # sum_k p_k v_k: bilinear
-
-    def linear_inputs(self, op):
-        return (0, 1)  # sum_k p_k v_k: bilinear in the probabilities and values
 
     def carried(self, op):
         return op.inputs[1:]                # mixes the values' coordinates over positions

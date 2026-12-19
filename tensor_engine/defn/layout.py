@@ -1,6 +1,6 @@
 """Physical output layouts of labelled terms."""
 from ..physical_layout import factors, fixed_extent
-from . import contractions, pointwise, term
+from . import contractions, pointwise, structure, term
 
 
 def result_placement(op, defn):
@@ -18,29 +18,62 @@ def result_placement(op, defn):
     return tuple(axes)
 
 
-def output_layout(op, defn):
-    layouts = [tensor.physical_layout for tensor in op.inputs]
+def layout_map(op, defn, layout):
+    """Image of a supplied layout, not necessarily the layout used at binding time."""
+    from ..index_maps import position_map
+    from ..lipschitz import layout_of
+    layouts = [layout, *(layout_of(x) for x in op.inputs[1:])]
+    if defn is not None:
+        # A storage permutation acts on slots, even if the hypothetical features
+        # are not in the same slots as the labels bound at graph construction.
+        match defn.out:
+            case term.Move(args=(term.Input() as x,), ix=term.Radix(axes=(), outs=())) as y:
+                slots = {l: j for j, l in enumerate(x.labels)}
+                if len(slots) != len(x.labels) or len(layout) != len(x.labels):
+                    return None
+                return tuple(layout[slots[l]] for l in y.labels)
+        for node in term.walk(defn.out):
+            if isinstance(node, term.Move):
+                ix = node.ix
+                if isinstance(ix, term.Gat) and isinstance(ix.ids, slice) and ix.ids.step not in (None, 1):
+                    return None
+                if isinstance(ix, term.Aff) and ix.tap is None and not all(isinstance(n, int) for n in (ix.lo, ix.hi)):
+                    return None
+        image = output_layout(op, defn, layouts)
+        if image is not None:
+            return image
+        if op.param is not None and structure.parameter(defn.out).matrix:
+            return None
+    positions = position_map(op)
+    return layout if (positions.gathers or positions.keeps) and all(x == layout for x in layouts) else None
+
+
+def output_layout(op, defn, layouts=None):
+    if layouts is None:
+        layouts = [tensor.physical_layout for tensor in op.inputs]
+        if len(layouts) == 1:
+            layouts[0] = source_layout(op)
     if layouts and layouts[0] is not None and all(layout == layouts[0] for layout in layouts[1:]):
         if pointwise.same_coordinates(defn.out, layout=True):
             return layouts[0]
     nodes = term.walk(defn.out)
-    if any(isinstance(t, term.Move) for t in nodes):
+    if any(isinstance(t, term.Move) for t in nodes) or any(
+            isinstance(l.extent, tuple) and l.extent[0] == "resize" for l in defn.out.labels):
         if len(layouts) > 1:
             peer = pointwise.broadcast_layout(defn, layouts)
             if peer is not None:
                 return peer
-        layout = _move(op, defn)
+        layout = _move(op, defn, layouts)
         if layout is not None:
             return layout
     if not layouts or layouts[0] is None:
         return None
-    return _contract(op, defn) if len(layouts) == 1 else _block_layout(op, defn.out)
+    return _contract(op, defn, layouts[0]) if len(layouts) == 1 else _block_layout(op, defn.out, layouts[0])
 
 
-def _block_layout(op, out):
+def _block_layout(op, out, layout):
     """A window whose stride and kernel coincide yields one position per complete block."""
     x = op.inputs[0]
-    layout = x.physical_layout
     if layout is None or len(layout) != 2 + len(x.dims) or layout[0] != "batch" or layout[2:] != x.dims:
         return None
     if len(out.labels) != 2 + len(op.output.dims) or out.labels[0] != term.B or tuple(
@@ -57,13 +90,34 @@ def _block_layout(op, out):
     return None
 
 
-def _contract(op, defn: term.Defn):
+def _projection(op, out, layout):
+    """A matrix reads trailing features. A windowed matrix reads a possibly packed channel axis."""
+    x, = op.inputs
+    windows = [t.ix for t in term.walk(out) if isinstance(t, term.Move) and isinstance(t.ix, term.Aff)]
+    if not windows:
+        start = len(layout) - len(x.dims)
+        return (*layout[:start], *op.output.dims) if start >= 0 and layout[start:] == x.dims else None
+    if (len(layout) != len(windows) + 2 or layout[0] != "batch" or factors(layout[1]) != x.dims
+            or any(ix.stride is None for ix in windows)):
+        return None
+    axes = dict(zip(out.labels[2:], layout[2:], strict=True))
+    for ix in windows:
+        if ix.axis not in axes or (sizes := _windows(ix, (axes[ix.axis],))) is None:
+            return None
+        axes[ix.window], = sizes
+    channel = out.labels[1]
+    result = ("mul", *(l.dim for l in channel.packed)) if channel.packed else channel.dim
+    return ("batch", result, *(axes[l] for l in out.labels[2:]))
+
+
+def _contract(op, defn: term.Defn, layout):
     """Carry one input's physical axes through a contraction, replacing features by their output dims."""
     x, = op.inputs
-    layout = x.physical_layout
     if layout is None:
         return None
     nodes = term.walk(defn.out)
+    if op.param is not None and structure.parameter(defn.out).matrix:
+        return _projection(op, defn.out, layout)
     if not any(map(contractions.contracts, nodes)) or any(isinstance(t, term.Move) and not isinstance(t.ix, term.Bc)
                                              for t in nodes):
         return None
@@ -128,13 +182,12 @@ def _common_size(sizes):
     return fixed.pop() if len(fixed) == 1 else None
 
 
-def _join(op, t):
+def _join(op, t, layouts):
     ix = t.ix
     if ix.out.sort == term.FEATURE:
         if any(l.dim is None for l in ix.axes):
             return None
         n = len(t.labels) - len(op.output.dims)
-        layouts = [x.physical_layout for x in op.inputs]
         if any(shape is None or shape[n:] != x.dims for x, shape in zip(op.inputs, layouts)):
             return None
         lead = tuple(_common_size(sizes) for sizes in zip(*(shape[:n] for shape in layouts)))
@@ -145,7 +198,7 @@ def _join(op, t):
     for arg, part in zip(t.args, parts):
         if not isinstance(arg, term.Input):
             return None
-        own = _source(arg.labels, op.inputs[arg.index].physical_layout)
+        own = _source(arg.labels, layouts[arg.index])
         if own is None or len(own[part]) != 1:
             return None
         sizes.extend(own.pop(part))
@@ -182,40 +235,47 @@ def _windows(ix, source):
     return tuple(result)
 
 
-def _move(op, defn):
+def _move(op, defn, layouts):
     """A verified storage layout, leaving selections without an established position extent unplaced."""
     out = defn.out
     if isinstance(out, term.Move) and isinstance(out.ix, term.Cat):
-        return _join(op, out)
+        return _join(op, out, layouts)
     if len(op.inputs) != 1:
         return None
     nodes = term.walk(out)
     sources = [t for t in nodes if isinstance(t, term.Input)]
     if len(sources) != 1 or any(isinstance(t, (term.Ein, term.Rec, term.Param)) for t in nodes):
         return None
-    axes = source_axes(op, sources[0])
+    axes = _source(sources[0].labels, layouts[0])
     if axes is None:
         return None
     for t in nodes:
         if not isinstance(t, term.Move):
             continue
         ix = t.ix
-        if isinstance(ix, term.Gat) and ix.out is not None:
-            if ix.axis not in axes:
+        if isinstance(ix, term.Gat):
+            # Leave batch roles, dropped axes and rounded strides to a recorded execution layout.
+            if ix.axis not in axes or ix.axis.sort == term.BATCH or ix.out is None:
                 return None
             n, = axes[ix.axis]
             if isinstance(ix.ids, slice):
+                if ix.ids.step not in (None, 1):
+                    return None
                 axes[ix.out] = (fixed_extent(("slice", n, ix.ids.start, ix.ids.stop, ix.ids.step)),)
             else:
                 axes[ix.out] = (len(ix.ids),)
         if isinstance(ix, term.Radix):
             for lab, size in zip(ix.outs, ix.extents):
+                if lab.sort == term.BATCH:
+                    axes[lab] = ("batch",)
                 if lab.sort == term.POSITION:
                     if size == "infer" and len(ix.axes) == 1 and len(ix.outs) == 1 and ix.axes[0] in axes:
                         size = ("mul", *axes[ix.axes[0]])
+                    if size == "infer":
+                        return None
                     axes[lab] = (_extent(size, axes),)
         if isinstance(ix, term.Aff):
-            if ix.axis.sort == term.BATCH:
+            if ix.axis.sort == term.BATCH or ix.axis.sort == term.FEATURE and ix.window.dim == ix.axis.dim:
                 return None
             if ix.axis.sort == term.POSITION:
                 windows = _windows(ix, axes.get(ix.axis, ()))
@@ -224,6 +284,8 @@ def _move(op, defn):
                 axes[ix.window] = windows
     layout = []
     for lab in out.labels:
+        if isinstance(lab.extent, tuple) and lab.extent[0] == "resize" and lab.sort != term.POSITION:
+            return None
         if lab.packed:
             layout.append(("mul", *(l.dim for l in lab.packed)))
         elif lab.sort == term.FEATURE and lab.dim is not None:

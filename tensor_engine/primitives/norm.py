@@ -12,7 +12,7 @@ from ..assumptions import (BOUNDED_CENTRED_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_
                            LAYER_NORM_UNCORRELATED, NORM_EPS_NEGLIGIBLE, NORMALISER_TAIL,
                            SHARED_BATCH_MEAN, Coherence, Stated)
 from ..capture import Law
-from ..claims import CENTRED_MEAN_SQUARE, NORM_SIGN_EQUIVARIANT
+from ..claims import CENTRED_MEAN_SQUARE
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..exponents import ONE
 from ..graph import Count, Dim, Graph, Reduction, Tensor
@@ -50,9 +50,6 @@ NORM_STATISTIC_AT_MEAN = Stated(
 # m's relative spread, so a downstream norm's Jensen gap Var t / (E t)^2 stays below 1e-6 times m's squared relative
 # spread, and the radial part its backward leaves, (1 - t)^2 of it, below 1e-6
 FIXED_EPS = 1e-3
-
-# the norm kinds `NORM_SIGN_EQUIVARIANT` proves, and their facts
-_SIGN_EQUIVARIANT = {"rms": "rms_sign_equivariant", "l2": "l2_sign_equivariant"}
 
 
 def already_removed(g, tensor: str, dims: frozenset) -> frozenset:
@@ -269,7 +266,7 @@ class Norm(Primitive):
 
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(radial.normalise, 1))
     # LayerNorm's centring (predict, first_step); the slice flips an uncentred norm passes (sign_equivariant)
-    claims = rule_set.claims() + ("CENTRED_MEAN_SQUARE", "NORM_SIGN_EQUIVARIANT")
+    claims = rule_set.claims() + ("CENTRED_MEAN_SQUARE",)
 
     def sum_rule(self, op, d):
         if reason := radial.centred_share_failure(op, d, radial.parts(term_for(self, op).out)):
@@ -350,14 +347,6 @@ class Norm(Primitive):
             return Law.UNKNOWN
         return laws[0]
 
-    def sign_equivariant(self, op):
-        # g x / r(x), r a sum of squares over one group (`NORM_SIGN_EQUIVARIANT`; permutations with a constant gain);
-        # not centring (it moves every entry), a clamp, split groups, or a batch / position statistic
-        reduction = op.attrs["over"]
-        plain = reduction.axes is None and reduction.groups == 1 and not op.attrs.get("clamp") and not couples_slots(op)
-        proved = _SIGN_EQUIVARIANT.get(op.attrs["norm_kind"]) in NORM_SIGN_EQUIVARIANT.facts
-        return frozenset(reduction.extents) if plain and proved else frozenset()
-
     def invariance(self, op, out, copies):
         # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale), exactly only where
         # `exactly_scale_free`: under a floor `SCALE` is the reading `rescaling` states (`onset.invariances` and
@@ -409,9 +398,6 @@ class Norm(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # x / rms(x) is odd; a gain multiplies, independent of x
-
-    def odd_slots(self, op):
-        return 0, PARAM                     # every kind is odd in x (centring included); the gain is linear
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def predict(self, op, xs, ctx):

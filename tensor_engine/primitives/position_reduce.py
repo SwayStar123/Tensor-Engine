@@ -126,9 +126,6 @@ class PositionReduce(Primitive):
             provenance.record_sum(op, sweep.out, self.count_dims(op), (mean[0] != provenance.ZERO,), ((),), mean)
         return xs[0]
 
-    def odd_slots(self, op):
-        return (0,)                         # linear in x
-
     def lipschitz_layouts(self, op):
         return True                    # the builder only reduces verified position axes
 

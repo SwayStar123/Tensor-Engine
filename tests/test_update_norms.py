@@ -891,9 +891,9 @@ def test_score_clip_rejects_conflicting_shared_component_actions():
         clip_plan(graph, score.producer)
 
 
-@pytest.mark.parametrize("transform", [("interpolate", (2, 3)), ("pad", (1, 0), 0)])
-def test_score_clip_retains_rows_through_homogeneous_spatial_transform(transform):
-    """Nearest resize and zero padding preserve each feature row's independent scale."""
+@pytest.mark.parametrize("transform,per_head", [(("interpolate", (2, 3)), False), (("pad", (1, 0), 0), True)])
+def test_score_clip_retains_rows_through_homogeneous_spatial_transform(transform, per_head):
+    """On (batch, position, head, feature), nearest doubles heads: two copies cannot be scaled independently."""
     from tensor_engine.score_clip import clip_plan
 
     g = Graph()
@@ -907,7 +907,7 @@ def test_score_clip_retains_rows_through_homogeneous_spatial_transform(transform
     g.loss(score)
 
     assert [(name, share, per) for name, _, share, per in clip_plan(g, score.producer).entries] == [
-        ("W_q", 0.5, True), ("W_k", 0.5, True)]
+        ("W_q", 0.5, per_head), ("W_k", 0.5, per_head)]
 
 
 def _attention(scale):

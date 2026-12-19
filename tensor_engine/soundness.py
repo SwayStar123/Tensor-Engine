@@ -798,7 +798,7 @@ def check_applies_matrix(site: Site):
 
 def check_bilinear_score(site: Site):
     """`Primitive.bilinear_score`: linear in each of its two activation inputs."""
-    if not of(site.op).bilinear_score:
+    if not of(site.op).bilinear_score(site.op):
         return None
     g = torch.Generator().manual_seed(6)
     if len(site.op.inputs) != 2 or site.free != [0, 1]:
@@ -1008,7 +1008,7 @@ def check_multiplicative_inputs(site: Site):
     pairs = prim.multiplicative_inputs(op)
     found = [refute(site, "multiplicative_inputs", f"input {v} is not linear with a part input {f} moves")
              for v, f in pairs if not (_linear_part(site, v, g) and _modulates(site, v, f, g))]
-    if prim.bilinear_score:
+    if prim.bilinear_score(op):
         return found
     paired = {i for pair in pairs for i in pair}
     for v in [v for v in site.free if v not in paired and _linear_part(site, v, g)]:

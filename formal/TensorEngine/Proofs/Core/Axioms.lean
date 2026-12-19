@@ -1,6 +1,7 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Alternating
+import TensorEngine.Proofs.Core.AxisImage
 import TensorEngine.Proofs.Core.Box
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Copy
@@ -18,6 +19,7 @@ import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.ParamUse
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Premises
+import TensorEngine.Proofs.Core.Projection
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsLevels
 import TensorEngine.Proofs.Core.ScalarAffine
@@ -31,6 +33,8 @@ import TensorEngine.Proofs.Core.Selection
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
 import TensorEngine.Proofs.Core.Shift
+import TensorEngine.Proofs.Core.SlotPolynomial
+import TensorEngine.Proofs.Core.Slots
 import TensorEngine.Proofs.Core.Solver
 import TensorEngine.Proofs.Core.StepBound
 import TensorEngine.Proofs.Core.Support
@@ -39,12 +43,22 @@ import TensorEngine.Proofs.Core.Ties
 import TensorEngine.Proofs.Core.TimeProgramPremises
 import TensorEngine.Proofs.Core.TimeStep
 import TensorEngine.Proofs.Core.TimeUnits
+import TensorEngine.Proofs.Core.Transport
 import TensorEngine.Proofs.Core.Undecided
 import TensorEngine.Proofs.Core.Vanish
 import TensorEngine.Proofs.Core.Witness
 
 namespace TensorEngine.Core
 
+#print axioms Projection.place_sound
+#print axioms Projection.paired_sound
+#print axioms AxisImage.coverage
+#print axioms AxisImage.crop_sound
+#print axioms AxisImage.slots_sound
+#print axioms AxisImage.regroup_sound
+#print axioms Transport.analyse_sound
+#print axioms Transport.separate_sound
+#print axioms Transport.fixes_sound
 #print axioms InitMoment.opposite_sound
 #print axioms InitMoment.uncorrelated_sound
 #print axioms InitMoment.combine_sound
@@ -108,6 +122,30 @@ namespace TensorEngine.Core
 #print axioms Scalar.facts_sound
 #print axioms Scalar.Sample.jet_sound
 #print axioms Scalar.Sample.still_sound
+#print axioms Slots.Diagram.shift_sound
+#print axioms Slots.Diagram.absorbs_sound
+#print axioms Slots.Poly.output_sound
+#print axioms Slots.Poly.moves_sound
+#print axioms Slots.Poly.pairs_iff
+#print axioms Slots.Poly.gates_iff
+#print axioms Slots.Poly.affine_value
+#print axioms Slots.Poly.collect_distinct
+#print axioms Slots.individual_sound
+#print axioms Slots.joint_sound
+#print axioms Slots.D.flip
+#print axioms Slots.Diagram.gates_complete
+#print axioms Slots.Diagram.pairs_complete
+#print axioms Slots.Diagram.score_sound
+#print axioms Slots.Diagram.adds_sound
+#print axioms Slots.Diagram.plain_sound
+#print axioms Slots.Diagram.gates_sound
+#print axioms Slots.Diagram.pairs_sound
+#print axioms Slots.Diagram.carries_sound
+#print axioms Slots.Diagram.normalized_sound
+#print axioms Slots.Diagram.unitWeight_sound
+#print axioms Slots.Diagram.radial_sound
+#print axioms Slots.Diagram.exchange_sound
+#print axioms Slots.Diagram.keepsSign_sound
 #print axioms Scalar.affinity_sound
 #print axioms Scalar.plain_sound
 #print axioms Scalar.Sample.atInit_passes
