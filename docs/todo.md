@@ -1499,6 +1499,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **`gathers` licenses an unchanged layout.** `defn/layout.layout_map` reads `PositionMap.gathers` as "same layout",
+  false for a feature unbind or a position pick (the removed axis stays; latent: `lipschitz.layout_of` refuses a changed
+  dim count). `index_maps._gathers` inspects only the top `Move`, sound only because Reshape alone emits "regroup"; let
+  Reshape state the fact.
 - **Pooled-values attention RMS ~15% low.** Values `concat(v, pool(v, ...))` (correlated across keys) predict
   `attended` ~15% below the measured RMS (i.i.d. or fixed input); `test_predicted_rms_runs_through_the_new_primitives` gates only
   `kv_pooled`. Derive the rule or list a known miss. Also: the K=V refusal names zero-init `W_z` as shared (only
