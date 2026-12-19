@@ -1183,6 +1183,8 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
     vanishes), their attainment too. Unlike `init_forward` it keeps the trained parameters' grown parts and the
     derivation's requirement verdicts: it reads the derivation's claims at init, not the literal init state. Raises
     `NoLimit` where a row has none."""
+    if derivation.outside_domain is not None:
+        return derivation
     zero = zero_init_params(derivation)
     a = replace(derivation.assumptions, gradient_scale=gradient_scale)
     from .defn import blocks
@@ -1233,6 +1235,8 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
                 optimizer = derivation.eps_sized
                 uses = blocks.joins(e.graph) if optimizer is None else None
                 _state_upstream_premises(e, optimizer, uses=uses)
+                # Re-evaluating the rows is not a new solve, even if the rows remain feasible.
+                e.block_boundary = blocks.DIAGNOSTIC_ONLY
             _export_premises(e, derivation.gradient_sized, zero=provenance.zero_set(derivation))
 
     def read(t, v):

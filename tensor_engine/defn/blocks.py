@@ -11,7 +11,7 @@ from ..exponents import Mono, mono_max, representation
 from ..graph import Dim
 from . import diff, layout, normalise, reads, scalar, term
 from .evidence import sequence
-from .memo import (IdentityKey, TupleIndex, dependent, fact, invalidate, revision, scope, snapshot, table_key, term_for,
+from .memo import (IdentityKey, TupleIndex, dependent, fact, revision, scope, snapshot, table_key, term_for,
                    watch)
 from .run import spread_axes
 
@@ -273,12 +273,18 @@ def _guarded_region(graph, readers):
             if d is None or any(t in missing for t in op.inputs):
                 missing.add(op.output)
                 continue
-            nodes, wire, _ = scalar.program(op, d, precision="float16")
+            nodes, wire, _ = scalar.program(op, d)
             gains = sequence(_fixed_gains(op, nodes))
-            if (core.ask(f"blocks.real {gains} {wire}") != "true"
-                    or not of(op).divisor_nonzero(op, [False] * len(op.inputs))):
+
+            def real(program):
+                return core.ask(f"blocks.real {gains} {program}") == "true"
+
+            # A rounded divisor can be 1 in one dtype but amplifying in another.
+            if (not real(wire) or not of(op).divisor_nonzero(op, [False] * len(op.inputs))
+                    or not all(real(scalar.program(op, d, precision=fmt)[1])
+                               for fmt in ("float16", "bfloat16", "float32"))):
                 missing.add(op.output)
-        except (NotImplementedError, TypeError, ValueError, ArithmeticError, core.CoreError):
+        except (ImportError, NotImplementedError, TypeError, ValueError, ArithmeticError, core.CoreError):
             missing.add(op.output)
     marked = needed - _connected(edges, missing) if missing else needed
     ids = {x: i for i, x in enumerate((*graph.tensors.values(), *graph.params))}
@@ -358,31 +364,22 @@ def _plans(graph, native, length):
             {op: peer for op, peer in found.items() if op.output in seen}, region)
 
 
-@dependent
-def _binding(graph, native, length):
-    """A solved proof also depends on placements absent from canonical op ordering."""
+@scope()
+def boundary(graph):
+    """Reconstruct the structural key at each reading, including unobserved collection edits."""
     from ..primitives import of
-    _plans(graph, native, length)  # observe the records before memoising in this structural scope
+    revision()
+    if not has_candidates(graph):
+        return None
     definitions = tuple(getattr(f, "__func__", f) for op in graph.ops for f in (of(op).defn,))
     records = ([(op, vars(op)) for op in graph.ops],
                [(t, vars(t)) for t in graph.tensors.values()],
                [(p, vars(p)) for p in graph.params.values()],
                graph.loss_inputs, graph.return_inputs, graph.unit_tensors, vars(graph.counts), definitions)
     nodes, tables = snapshot(records)
-    return (native, nodes, tuple(map(table_key, tables))), tables
-
-
-def boundary(graph):
-    revision()
-    if not has_candidates(graph):
-        return None
     objectives = tuple((t, IdentityKey(o.law) if callable(o.law) else o.law, o.features, o.positions, o.batch)
                        for t, o in graph.objectives.items())
-    evidence, tables = _binding(graph, core.available(), len(graph.ops))
-    if tables and evidence[2] != tuple(map(table_key, tables)):
-        invalidate()   # in-place table writes bypass Editable.__setattr__
-        evidence, _ = _binding(graph, core.available(), len(graph.ops))
-    return evidence, objectives
+    return core.available(), nodes, tuple(map(table_key, tables)), objectives
 
 
 def has_candidates(graph):
@@ -512,6 +509,10 @@ def keep(powers):
     if result == "?":
         raise NoLimit("inactive block in a divisor: no verified finite limit")
     return result == "true"
+
+
+# Neither None (no block use) nor a valid boundary: an edited graph was read at the old LP solution.
+DIAGNOSTIC_ONLY = ()
 
 
 def check_binding(d, *, export=False):

@@ -997,6 +997,12 @@ def test_a_phase_view_keeps_refusals_and_can_still_be_parameterized(mask):
         assert e.forward["zero(a0)"] is None
     assert ("y", BOUNDED_CENTRED_SHARE.name) in e.refuted_premises
     assert BOUNDED_CENTRED_SHARE not in e.stated + e.param_stated["W_in"]
+    if mask == "edit":
+        # The edited rows still report the refutation, but no old coefficient is exportable.
+        assert old["W_in"].refused and old["W_in"].refused[0] in e.issues
+        with pytest.raises(DerivationError, match="concat evidence changed"):
+            te.parameterize(e, te.ADAM)
+        return
     new = te.parameterize(e, te.ADAM)
     assert old["W_in"].refused and old["W_in"].refused == new["W_in"].refused
     assert new["a0"].eps == old["a0"].eps == te.Mono()
@@ -1271,7 +1277,12 @@ def test_losing_the_last_pair_restores_the_consumer_premise():
     d.graph.loss(b, MSE)
     e = init_reading(d)
     assert e.grad["W1"] == te.Mono()
-    assert CONTRACTED_CONCAT_AXIS in te.parameterize(e, te.ADAM)["W1"].assumes
+    assert CONTRACTED_CONCAT_AXIS in e.param_stated["W1"]
+    # Rebinding restores the diagnostic premises, not permission to export the old solve.
+    with pytest.raises(DerivationError, match="concat evidence changed"):
+        te.parameterize(e, te.ADAM)
+    fresh = te.derive_for(d.graph, te.ADAM, d.assumptions)
+    assert CONTRACTED_CONCAT_AXIS in te.parameterize(fresh, te.ADAM)["W1"].assumes
 
 
 @pytest.mark.parametrize("change", ["new loss", "source", "no core"])
@@ -1460,6 +1471,8 @@ def test_a_paired_component_cannot_override_an_outside_domain_refusal():
     rules = te.parameterize(d, te.MUON)
     assert rules.keys() == g.params.keys()
     assert all(rule.refused == (d.outside_domain.reason,) for rule in rules.values())
+    result = init_reading(d, d.assumptions.gradient_scale)
+    assert result is d and te.parameterize(result, te.MUON)["embed"].refused == rules["embed"].refused
 
 
 @pytest.mark.parametrize("gain", [1., 1000.])
@@ -1516,3 +1529,98 @@ def test_the_native_domain_query_handles_a_wide_partition():
                   *(t.Input((t.B, t.P, piece), i) for i in reversed(range(n))))
     _, wire, _ = scalar.program(SimpleNamespace(inputs=[x]*n), t.Defn(wide))
     assert core.ask(f"blocks.real 0 {wire}") == "true"
+
+
+def test_support_checks_the_divisor_before_and_after_dtype_rounding():
+    from tensor_engine.defn import blocks
+    g, y = _two_blocks(invalid=True)
+    bad = g.tensors["bad"].producer
+    bad.attrs["table_value"] = 0.9999
+    g.loss(y, MSE)
+    assert torch.tensor(.9999, dtype=torch.float16) == 1
+    ctx = SimpleNamespace(dtype=torch.float32, size=lambda d: d.extent, factor=lambda _: 1.)
+    z = torch.full((1, 1, 2, 3), torch.finfo(ctx.dtype).max, requires_grad=True)
+    w = torch.ones(1, 1, 2, requires_grad=True)
+    b = primitives.of(bad).defn(bad).executes_as([z], None, ctx)
+    inputs = [torch.cat([torch.zeros_like(w), w], 2), torch.cat([b, torch.zeros_like(b)], 2)]
+    out = primitives.of(y.producer).defn(y.producer).executes_as(inputs, None, ctx)
+    assert out.isnan().all() and all(v.isnan().all() for v in torch.autograd.grad(out.square().sum(), (w, z)))
+    assert not blocks.guarded(g) and not te.derive_for(g, te.ADAM).unstepped
+
+
+def test_a_phase_view_is_not_a_new_solve_on_changed_evidence():
+    g, y = _two_blocks()
+    v = g.input("v", y.dims, encoding="dense")
+    small = g.scale(v, te.Mono.of(width=-1), "small")
+    g.loss(g.linear(g.add(y, small, "u"), g.dims["s"], "head"), MSE)
+    for name in ("W", "Z"):
+        g.loss(g.tensors[name], MSE)
+    d = te.derive_for(g, te.ADAM)
+    assert te.parameterize(d, te.ADAM)["head"].init_std == te.Mono.of(width=1)
+    a = d.graph.tensors["A"].producer
+    a.inputs = a.inputs[::-1]
+    diagnostic = init_reading(d)
+    assert diagnostic.forward["u"] == te.Mono()
+    for view in (d, diagnostic, init_reading(diagnostic)):
+        with pytest.raises(DerivationError, match="concat evidence changed"):
+            te.parameterize(view, te.ADAM)
+    assert te.parameterize(te.derive_for(d.graph, te.ADAM), te.ADAM)["head"].init_std == te.Mono()
+
+
+@pytest.mark.parametrize("collection", ["unit_tensors", "return_inputs"])
+def test_warm_and_cold_exports_reject_a_changed_graph_boundary(collection):
+    from tensor_engine.defn import blocks
+    g, y = _two_blocks()
+    g.loss(y, MSE)
+    d = te.derive_for(g, te.ADAM)
+    with rule_memo.scope():
+        assert blocks.boundary(d.graph) == d.block_boundary
+        if collection == "unit_tensors":
+            d.graph.require_unit(d.graph.tensors["y"])
+        else:
+            d.graph.return_inputs.append(d.graph.tensors["W"])
+        with pytest.raises(DerivationError, match="concat evidence changed"):
+            te.parameterize(d, te.ADAM)
+    with pytest.raises(DerivationError, match="concat evidence changed"):
+        te.parameterize(d, te.ADAM)
+
+
+def test_torch_is_not_required_for_symbolic_block_derivation(monkeypatch):
+    from tensor_engine.defn import blocks
+    import sys
+    monkeypatch.setitem(sys.modules, "torch", None)
+    with rule_memo.scope(fresh=True):
+        g, y = _two_blocks()
+        g.loss(y, MSE)
+        assert not blocks.guarded(g)
+        assert onset(g, strict=False).nonzero["y"] == 0
+        d = te.derive_for(g, te.ADAM)
+        assert not d.issues and blocks.DOMAIN in te.parameterize(d, te.ADAM)["W"].assumes
+
+
+def test_table_checks_are_per_sweep_not_per_unit_requirement():
+    from tensor_engine.defn import blocks, memo
+    from unittest.mock import patch
+
+    def visits(count):
+        g = te.Graph()
+        p, j, r = [g.dim(n, base_size=k) for n, k in zip("pjr", (2, 4, 3))]
+        x = g.input("x", p, encoding="dense")
+        v = g.input("v", (p, r), encoding="dense")
+        a = g.concat([g.zero(x), x], (j,), "A")
+        b = g.concat([v, g.zero(v)], (j, r), "B")
+        y = g.mix(a, b, j, "y")
+        for i in range(count):
+            y = g.scale(y, te.Mono(), str(i))
+            y.producer.attrs.update(table_value=torch.ones(1, 1, 3))
+            g.require_unit(y)
+        g.loss(y, MSE)
+        with rule_memo.scope():
+            assert blocks.guarded(g)
+            with patch.object(memo, "table_key", wraps=memo.table_key) as read:
+                ctx, *_ = solve._sweep(g, {}, te.Assumptions(), {})
+                assert any("exactly zero, not unit" in issue for issue in ctx.issues)
+                return read.call_count
+
+    few = visits(4)
+    assert few and visits(16) == 4 * few

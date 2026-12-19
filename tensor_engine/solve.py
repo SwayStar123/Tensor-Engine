@@ -2059,6 +2059,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
 
     block_readers = adjoint_blocks.readers(graph)
     permanent = adjoint_blocks.permanent(graph)
+    unit = set(graph.unit_tensors)
+    checked = adjoint_blocks.region(graph)[0] if unit else ()
     for op in graph.ops:
         out = op.output
         name = op.param.name if op.param else None
@@ -2130,8 +2132,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             forward_typed[out] = typed([exact[out]] if exact[out] is not None else forward_terms, upper, weak_updates)
             if exact[out] is not None and (divisor := lower(forward_typed[out], f"divisor {out.name}")):
                 ctx.divisors[out.name] = divisor        # an upper-only one is held or read at the previous solve's
-            if out in graph.unit_tensors:
-                if init_zero[out] and out.name in adjoint_blocks.region(graph)[0]:
+            if out in unit:
+                if init_zero[out] and out.name in checked:
                     raise DerivationError(f"{out.name}: an exact zero at init cannot have unit scale")
                 # "Exactly unit" is also a lower bound, which upper-bound variables cannot express.
                 # Use the exact expression when there is one, else the previous solve's exact scales.
@@ -10658,6 +10660,8 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
     zero = {t: False for t in fwd}
     block_readers = adjoint_blocks.readers(graph)
     permanent = adjoint_blocks.permanent(graph)
+    unit = set(graph.unit_tensors)
+    checked = adjoint_blocks.region(graph)[0] if unit else ()
     for op in graph.ops:
         out = op.output
         name = op.param.name if op.param else None
@@ -10679,8 +10683,8 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
             with ctx.rule(op, "forward"):
                 fwd[out] = mono_max(_evaluated_forward(graph, op, fwd, scales, ctx))
         ctx.require_le(fwd[out], ONE, f"{out.name} is O(1) at init", (out.name, "forward"))
-        if out in graph.unit_tensors:
-            if zero[out] and out.name in adjoint_blocks.region(graph)[0]:
+        if out in unit:
+            if zero[out] and out.name in checked:
                 ctx.issues.append(f"violated: {out.name} is exactly zero, not unit scale at init")
             elif fwd[out] != ONE:
                 ctx.issues.append(f"violated: {out.name} is exactly unit scale at init (scale {fwd[out]})")
