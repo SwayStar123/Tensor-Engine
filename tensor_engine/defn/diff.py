@@ -13,7 +13,7 @@ def _literal(x):
     return Const((), x)
 
 
-def _partial(t: Co, i: int):
+def partial(t: Co, i: int):
     """The local multiplier of operand i. Branches use the executed convention at ties."""
     fn, args = t.fn, t.args
     x = args[0]
@@ -147,7 +147,7 @@ def _push(t, ds, values):
             continue
         if isinstance(t, Ein):
             out = _plus(out, Differential(t.labels, (*t.args[:i], d, *t.args[i + 1:]), like=t))
-        elif isinstance(t, Co) and (p := _partial(t, i)) is not None:
+        elif isinstance(t, Co) and (p := partial(t, i)) is not None:
             args = (d, p) if set(t.labels) <= set(d.labels + p.labels) else (d, p, co("ones_like", t))
             out = _plus(out, Differential(t.labels, args, like=t))
     return out
@@ -188,7 +188,7 @@ def _pull(t, g):
                 if set(a.labels).difference(*(x.labels for x in args)):
                     args += (co("ones_like", a),)
             else:
-                p = _partial(t, i)
+                p = partial(t, i)
                 if p is None:
                     continue
                 args = (g, p)
