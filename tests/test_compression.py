@@ -26,7 +26,8 @@ from torch import nn
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, parameterize, rules, validate
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import KEPT, MASKED, NARROWED, ZERO, KeyRestriction
-from tensor_engine.primitives.keymask import (RESELECTION_UPPER_BOUND, RESELECTION_VALUE_SCALE, SELECTION_FIXED,
+from tensor_engine.defn.selection import RESELECTION_UPPER_BOUND, RESELECTION_VALUE_SCALE
+from tensor_engine.primitives.keymask import (SELECTION_FIXED,
                                               TYPICAL_MASK_COUNTS, Visibility, keymask, objective, visible)
 from tensor_engine.primitives.pool import pool
 from tensor_engine.primitives.sink_softmax import sink_softmax

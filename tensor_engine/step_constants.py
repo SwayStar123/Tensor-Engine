@@ -1014,6 +1014,7 @@ class StepRule:
     # the rule derives its output's `Stat.along` (``along``) and its backward's along and radial; otherwise an output or
     # input gradient is independent along its fixed axes where all it is computed from is, and not derived else
     structured: bool = False
+    mixed_values: Stat | None = None   # input whose full fixed-axis covariance mixed_stream used
     along: Along | None = None
     gated: bool | None = None           # its output's `Stat.gated` (None: any input's)
     random_gram: bool | None = None     # its output's `Stat.random_gram` (None: any input's)
@@ -1845,11 +1846,11 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
                 f"first-step constants of {op.output.name}: it reads {p}'s own rows (`own_rows`); its init moment is "
                 f"{moment}, and neither the first step's joint gradient law of {p}'s two uses (whose sum this use's "
                 f"input correlates with the rows) nor its backward through them is: untie {p} for first-step constants")
-        reads = of(op).first_step_reads_along(op, xs)
-        if correlated := [c for c in model.correlated.get(op.output.name, ()) if c.along not in reads]:
-            raise FirstStepRefused(correlated[0].refusal("first-step constant"))  # the rules read independence
         factor = model.op_scale.get((op, layer), 1.0)
         rule, stat = _rule(op, xs, factor, sc, ctx1, probe, layer)
+        reads = of(op).first_step_reads_along(op, xs, rule)
+        if correlated := [c for c in model.correlated.get(op.output.name, ()) if c.along not in reads]:
+            raise FirstStepRefused(correlated[0].refusal("first-step constant"))  # the rules read independence
         stats.append(stat)
         rules_.append(rule)
         forward.setdefault(op.output.name, []).append(stat)

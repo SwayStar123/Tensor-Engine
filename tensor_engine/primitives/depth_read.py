@@ -52,8 +52,8 @@ from ..defn import term
 from ..defn import matrix
 from ..defn.rules import Transfer
 from ..index_maps import position_wise
-from .base import (first_order, UNIT, Dependence, Primitive, Sums, backward_sum, floor_read,
-                   gradient_formed, product_sum, weight_gradient, use_positions, declared_positions)
+from .base import (first_order, UNIT, Dependence, Primitive, Sums, backward_sum, gradient_formed, product_sum,
+                   weight_gradient, use_positions, declared_positions)
 from .base import forward_accumulation
 from .depth_stack import DepthStack, _count_key, appended, stack_depth, stack_start
 from ..key_share import key_share
@@ -246,10 +246,6 @@ class DepthRead(Primitive):
             rules.param_structure(op, assumptions), op.attrs["positions"], op.output.size))
         random = () if op.param.zero_init else (RANDOM_QUERY,)
         return super().own_stated(op, assumptions) + random + update
-
-    def post_solve_premises(self, op, d, readers):
-        """The keys' divisor: their attenuation where the query's logits read them, their backward to the sources."""
-        return floor_read(op, d, readers, output=op.param.trainable or not op.param.zero_init)
 
     def eps_moment(self, op, ins, bases):
         """Each source's keys divide by sqrt(ms + eps). The sources' base values are not derived (the stack holds its

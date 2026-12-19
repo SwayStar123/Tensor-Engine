@@ -88,7 +88,6 @@ from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
 
 if TYPE_CHECKING:
-    import torch
     from ..assumptions import NotDerived
     from ..defn.term import Defn
     from ..effective_positions import EffectivePositions
@@ -530,6 +529,11 @@ def first_order(self, op: Op, i: int | None) -> int:
 
 SELECTS_ENTRIES = Flag("selects_entries")     # the rule language's selection of entries (`rulelang.vocabulary`)
 
+def _out(primitive, op):
+    definition = term_for(primitive, op)
+    return None if definition is None else definition.out
+
+
 class Primitive:
     kind: str                               # the `Op.kind` it handles (every primitive declares these four)
     # names of the claims its module holds or its rules name (`CLAIMS_USED`)
@@ -656,7 +660,8 @@ class Primitive:
         derivation (`solve`): a warning that reads no scale or context (anything that does is a rule's, in its rule
         set). Entries may be typed `ParamIssue`s (`NotDerived`, `NotMaximal`).
         Top: no diagnostic."""
-        return ()
+        from ..defn import premises
+        return premises.issues(term_for(self, op), op, assumptions)
 
     def regime_reads(self, op) -> tuple[RegimeRead, ...]:
         """Every operand read of this variant, declared or the rule set's (for introspection), with a re-selecting
@@ -668,7 +673,8 @@ class Primitive:
         """The inputs whose results (their gradient, and the op's output) rest on ``claim`` (`Claim.unattained`) as an
         upper bound only, where the op uses it in ``graph``. Default: all of them; a primitive whose backward results
         differ in attainment returns fewer."""
-        return frozenset(range(max(1, len(op.inputs))))
+        from ..defn import contract_premises
+        return contract_premises.unattained_inputs(self, _out(self, op), op, claim, graph)
 
     def derived_extents(self, op, size) -> dict[str, int]:
         """The extents of the output's dims that the op's execution contract fixes from its inputs' (``size``: a dim's
@@ -728,8 +734,11 @@ class Primitive:
         """The readings of `stated` a fact of `measurable` discharges at this use: reading -> query(facts, op).
         Top: none: nothing is discharged; a kind whose claims rest on the scatter's injectivity and whose term selects
         discharges it (`measurable.selects_once`)."""
-        selects = self._rests_on(INJECTIVE_SELECTION) and self._selects(op)
-        return {INJECTIVE_SELECTION: measurable.selects_once} if selects else {}
+        from ..defn import contract_premises
+        found = contract_premises.certificates(_out(self, op), self)
+        if self._rests_on(INJECTIVE_SELECTION) and self._selects(op):
+            found[INJECTIVE_SELECTION] = measurable.selects_once
+        return found
 
     def state_projection(self, op: Op, i: int) -> tuple[tuple[int, ...], Stated] | None:
         """Where its output is the direction of the state of the history stream at input ``i`` (a re-weighting of its
@@ -842,7 +851,8 @@ class Primitive:
         """Premises this op's rules rest on in the derivation ``d`` under ``optimizer``, carried by the trainable
         parameters upstream of it (`param_stated`), obligations it decided there (`Derivation.decided`) and the
         coefficients its solved scales refuse (`Derivation.issues`)."""
-        return ()
+        from ..defn import premises
+        return premises.upstream_stated(_out(self, op), self, op, d, optimizer)
 
     def premise_reach(self, op: Op, graph) -> tuple[Tensor, ...]:
         """The tensors whose upstream trainable parameters carry `upstream_stated`'s premises: the op's inputs, unless
@@ -856,7 +866,8 @@ class Primitive:
     def post_solve_premises(self, op: Op, d: Derivation,
                             readers: Mapping[Tensor, list[Op]]) -> tuple[Stated | Decided | NotDerived, ...]:
         """Premises and decisions at the solved scales; a failure paired with a refusal replaces that use's premise."""
-        return ()
+        from ..defn import premises
+        return premises.post_solve_premises(_out(self, op), self, op, d, readers)
 
     def contraction_certificate(self, op: Op):
         """A certificate bounding this op's output in a named execution dtype.
@@ -895,7 +906,9 @@ class Primitive:
 
     def capture_stated(self, op: Op, laws: list, scales: dict) -> tuple[Stated, ...]:
         """Premises used by this op's capture-law result, apart from those carried by its inputs."""
-        return alternating.premises(self, op)
+        from ..defn import premises
+        found = alternating.premises(self, op) + premises.capture_stated(_out(self, op), self, op, laws, scales)
+        return tuple(dict.fromkeys(found))
 
     def unit_l2_over(self, op: Op) -> tuple[tuple, tuple[Stated, ...]] | None:
         """The extents over which the output has unit L2 norm on every input and what that rests on (none: exactly),
@@ -1891,7 +1904,8 @@ class Primitive:
         """How a contraction over a growing dim acts on changes in training (`provenance.change_coherence`), or None
         for an op that sums over no growing dim.
         Top: the op is left off a report; nothing is derived from it."""
-        return None
+        from ..defn import contract_premises
+        return contract_premises.change_coherence(_out(self, op), op, trained, assumptions, zero)
 
     # ----- execution (`torch_model.GraphModel`) ------------------------------------------------------------------
     def run(self, op: Op, xs: list, w, ctx):
@@ -1979,11 +1993,12 @@ class Primitive:
                                             "(`defn.linear_step`)")
         return rule
 
-    def first_step_reads_along(self, op: Op, xs: list) -> frozenset:
+    def first_step_reads_along(self, op: Op, xs: list, rule) -> frozenset:
         """The (input, dim name) pairs along which its `first_step` on inputs ``xs`` reads the input's entries'
         correlation (`step_constants.Stat.along`): a provenance record of correlated entries there does not refuse.
         Top: a correlated-entries record refuses."""
-        return frozenset()
+        from ..defn import contract_premises
+        return contract_premises.first_step_reads_along(_out(self, op), xs, rule)
 
     # ----- Lipschitz certificates (`lipschitz.certify`) -----------------------------------------------------------
     def lipschitz(self, op: Op, xs: list, weight, ctx):

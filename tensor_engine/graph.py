@@ -111,12 +111,19 @@ class _Unfixed(Exception):
     """A count expression's leaf with no value at every shape."""
 
 
-def exact_count(expr: CountExpr) -> int | None:
-    """``expr``'s value where it is the same at every shape (`count_value` over fixed dims only); None where it reads a
-    graph input's axis, the sequence length, the batch or a growing dim."""
+def exact_count(expr: CountExpr, *, positions=None, undeclared=None) -> int | None:
+    """The count at every shape. Optional fixed position bindings and a trial extent for
+    fixed dimensions lacking a declared size let a statistic distinguish those unknowns."""
     def leaf(value):
-        if isinstance(value, Dim) and value.extent is not None:
-            return value.extent
+        if isinstance(value, Dim) and not value.size.powers:
+            if value.extent is not None:
+                return value.extent
+            if undeclared is not None:
+                return undeclared
+        if isinstance(value, tuple) and positions is not None:
+            base, scale = positions.get(value[1:], (None, None))
+            if base is not None and scale == ONE:
+                return base
         raise _Unfixed
     try:
         return count_value(expr, leaf)

@@ -1015,8 +1015,7 @@ def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int]
     blocks, each matrix use's outer-product terms per step (its input's executed lead entries, `_lead_entries`, times
     its `input_set.further_uses`' base sizes; none recorded where they cannot be counted). A rank "auto" is then read
     at the measured counts (`calculus.read_rank`, which refuses an unknown one)."""
-    from .defn.selection import reference_top
-    from .primitives.route import Route, rebase_routes
+    from .primitives.route import Route, rebase_routes, reference_top
     for d in graph.dims.values():
         d.validate_extent(base[d.name])
     mono_tops = {op.output.name: reference_top(op) for op in graph.ops

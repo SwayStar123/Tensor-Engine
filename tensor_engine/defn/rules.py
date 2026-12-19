@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from enum import Enum, auto
 from functools import cache
 
 from .. import rulelang as r
@@ -21,6 +22,12 @@ from ..rulelang import G, ONE_, SIGMA, Acting, Cat, MaxOf, Var, claim, present
 from . import contractions, program, structure, term
 from .mask import Inverted
 from .program import Reading, dims, require
+
+
+class JointCapture(Enum):
+    """When the instruction uses JOINT_CAPTURE_INDEPENDENCE."""
+    KNOWN = auto()
+    DIFFUSE_PRODUCT = auto()
 
 
 @dataclass(frozen=True, eq=False)
@@ -35,6 +42,7 @@ class Transfer:
     decided: Callable | None = None         # (op, assumptions) -> the obligations it decides in place of stating them
     reads_logits: bool = False
     ranks: int | None = None
+    joint: JointCapture | None = None
     state_direction: Stated | None = None
 
     def rule_set(self, name, forward_homogeneity=None, *, source=None):
@@ -72,7 +80,8 @@ def _binary(fn, a, b):
         def pull(g):
             for operand in (a, b):
                 yield from operand.pull(claim("ADD_BACKWARD", g=g))
-    return Transfer(value, change, pull, tuple(dict.fromkeys(assumes)))
+    joint = JointCapture.DIFFUSE_PRODUCT if fn == "mul" else None
+    return Transfer(value, change, pull, tuple(dict.fromkeys(assumes)), joint=joint)
 
 
 def broadcast(x=None):

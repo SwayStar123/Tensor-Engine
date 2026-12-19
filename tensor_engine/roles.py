@@ -562,7 +562,7 @@ IDENTITY, NORMALISER = "identity", "normaliser"      # `maps_stream`: what a str
 
 def maps_stream(graph: Graph, value: Tensor, stream: Tensor) -> str | None:
     """What ``value`` is as a map of ``stream`` in its own coordinates, applied in every block; None: no map
-    `stream_map.TRANSPORT` is stated for.
+    `defn.fold.TRANSPORT` is stated for.
 
     A chain of ops each reading only the stream so far and its own parameter (a second input would be written or
     multiplied in at every block, a noise draw added over depth: none summed by the rule), all the identity at init
@@ -593,7 +593,7 @@ def identity_at_init(op: Op) -> bool:
     """Whether the one-input ``op`` is the identity at init, forward and back: it returns that input's values
     (`Primitive.value_preserving_inputs`) and passes it its gradient (`Primitive.backward_zero`: no stop-gradient), or
     adds it a zero-init parameter (`Rescaling.param_summand`, as `solve.unstepped_graph` reads a zero parameter's
-    identity; trained: `stream_map.TRANSPORT`'s stated half)."""
+    identity; trained: `defn.fold.TRANSPORT`'s stated half)."""
     primitive = of(op)
     if 0 in primitive.value_preserving_inputs(op):
         return not primitive.backward_zero(op, [False], None if op.param is None else op.param.zero_init)[0][0]

@@ -8,21 +8,19 @@ stream / block structure would need a stream norm op.
 from __future__ import annotations
 
 import weakref
-from typing import Annotated
 
-from .. import affine_lineage, measurable, provenance, rules
+from .. import measurable, provenance, rules
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_WRITES, Coherence
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
-from ..checks import Record
 from ..errors import UnsupportedMeasurementError
-from ..exponents import ONE, Mono, mono_max, ray_label
+from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
 from .base import (AT_LEAST, EXACT, POSITION, UNIT, Accumulation,
                    BaseValue, Dependence, FloorRows, InitRows, KeepsStreamMoment,
                    Primitive, Sums, backward_sum, centred_write, derived_factor, equal,
-                   floor_read, key_axis, passes, rescaled,
+                   key_axis, passes, rescaled,
                    stream_depth_sums, undeclared, unknown_value, use_positions, weight_gradient)
 from .base import forward_accumulation
 
@@ -30,46 +28,8 @@ from .base import forward_accumulation
 _KEY_AXES: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()   # by residual output: its operands' `key_axis`
 
 
-def _floored_end(branch):
-    """Whether following value-preserving ops from the branch reaches a normaliser whose divisor is floored."""
-    from . import of
-    op = branch.producer
-    if op is None:
-        return False
-    primitive = of(op)
-    floor = primitive.floored(op)
-    if floor is not None:
-        return floor
-    return any(_floored_end(op.inputs[i]) for i in primitive.value_preserving_inputs(op))
-
-
 def _normalized(op) -> bool:
     return bool(op.attrs.get("normalized"))
-
-
-def _write_correlation_failure(op, d) -> Annotated[tuple[str, str | None] | None, Record]:
-    """Compare only with an attained copy scale; fresh centred remainders have zero cross term."""
-    if not _normalized(op):
-        return None
-    x, b = op.inputs
-    rows = measurable.rows(d)
-    with provenance.scoped(rows.init):
-        read = fold.copy_term(x, b, lambda t: rows.zeros[t.name])
-    if not read:
-        return None
-    coefficients, rest = read
-    lower = d.attained_forward.get(x.name)
-    if lower is None or lower != d.forward[x.name] or rows.zeros[x.name]:
-        return None
-    fresh = all(t.source is not None and rows.fresh(t.source, [x], t.source.dims) for t in rest)
-    ray = affine_lineage.polynomial_dominance(coefficients, lower, affine_lineage.upper_bound(rest, d.forward),
-                                             centred=fresh)
-    if ray is None:
-        return None
-    polynomial = " + ".join(f"{coef} * {power}" for power, coef in coefficients.items())
-    why = ("there is no remainder" if not rest else
-           "the centred remainder does not dominate it" if fresh else "the remainder is smaller")
-    return f"{b.name} has copy ({polynomial}) * {x.name} at init; {why}", ray_label(ray) if ray else None
 
 
 def _expression(x, branch, depth=None, weight=None, over=(), eps=None):
@@ -134,7 +94,7 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         (`backward_sum`), and the step's weight gradient its uses."""
         if not _normalized(op):
             return stream_depth_sums(op, d, op.inputs[1].name)
-        if reason := _write_correlation_failure(op, d):
+        if reason := fold.write_correlation_failure(op.inputs, d):
             why, ray = reason
             where = f" on ray {ray}" if ray else ""
             undeclared(self.kind, f"{UNCORRELATED_WRITES.name}{where}: {why}")
@@ -184,11 +144,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
                          **imposed, free_axes=free_axes, stream=start.name, depth=of(start.producer).stream_depth(start.producer),
                          normalized=normalized is not None)
 
-    def post_solve_premises(self, op, d, readers):
-        from ..solve import refute_premise
-        if reason := _write_correlation_failure(op, d):
-            return refute_premise(op, d, UNCORRELATED_WRITES, reason)
-        return floor_read(op, d, readers) if _normalized(op) else ()
 
     def init_rows(self, op, over, rows):
         """The stream plus its write (`measurable.Rows.summed`). Normalised, over every feature, with a known nonzero
@@ -218,13 +173,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def floor_rows(self, op):
         return op.output.dims if _normalized(op) else None
 
-    def issues(self, op, assumptions):
-        if not _normalized(op) or _floored_end(op.inputs[1]):
-            return ()
-        return (f"{op.output.name}: the branch is not ended by a norm with a positive epsilon (through value-preserving "
-                "ops): `NORMALIZED_STREAM_TRANSPORT` bounds the average of K_l Lambda_l, Lambda_l <= 2 / sqrt(ms + eps_b) "
-                "such a normaliser's local constant; without one it holds only if the branch RMS is bounded below, which "
-                "the engine does not establish",)
 
     def capture_law(self, op, laws, scales):
         if _normalized(op):
