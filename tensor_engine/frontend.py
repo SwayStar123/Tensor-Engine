@@ -6621,7 +6621,7 @@ class _Builder:
             if count > len(x.axes) or any(axis.role != "feat" for axis in x.axes[-count:]):
                 raise FrontendError(f"{path}: normalized trailing axes must all be feature axes")
             gain_dims = self.feat_dims(x.axes)[-count:]
-            over = Reduction.of(self.g, gain_dims, path, rank=len(x.axes))
+            over = Reduction.of(self.g, gain_dims, path, rank=self.stored_rank(x))
             affine = mod.elementwise_affine
         if batch_norm and not uses_batch_statistics:
             epses = [m[path].eps for m in self.modules]
@@ -7350,7 +7350,7 @@ class _Builder:
                 constant_gain = constants[0]
             over = self.feat_dims(x.axes)[-count:]
             output = self.g.norm(x.tensor, self.use_name(name, n1.name), gain=gain,
-                                 over=Reduction.of(self.g, over, n1.name, rank=len(x.axes)),
+                                 over=Reduction.of(self.g, over, n1.name, rank=self.stored_rank(x)),
                                  gain_dims=over if gain else None, eps=eps, constant_gain=constant_gain,
                                  default_eps=default_eps, kind="layer" if is_layer_norm else "rms",
                                  param_name=name if gain else None)
@@ -8558,13 +8558,20 @@ class _Builder:
                                     order=[order.index(k) for k in range(len(order))])
         return replace(x, tensor=tensor, axes=axes)
 
+    @staticmethod
+    def stored_rank(x: Value) -> int | None:
+        """The executed rank of ``x``'s tensor, its stored axes' (a metadata-only view, e.g. tokens flattened into the
+        batch, keeps its source's); None where nothing is stored."""
+        stored = x.physical_axes or x.storage_axes
+        return None if stored is None else len(stored)
+
     def normalize_over(self, n, x: Value, dim: int) -> tuple[Value, Reduction]:
         """``x`` as executed and what an l2 norm over its axis ``dim`` reduces: the trailing feature dim in place, else
         that axis where it is executed (materialising a metadata-only layout first)."""
         roles = [axis.role for axis in x.axes]
         axis = x.axes[dim]
         if axis.role == "feat" and dim == len(roles) - 1 and x.physical_axes in (None, roles):
-            return x, Reduction.of(self.g, (axis.dim,), n.name, rank=len(roles))
+            return x, Reduction.of(self.g, (axis.dim,), n.name, rank=self.stored_rank(x))
         if x.physical_axes is None and tuple(roles) != x.storage_axes:
             x = self.materialize_layout(n, x, n.args[0], force=True, suffix="_source")
         extent = axis.dim if axis.role == "feat" else self.count(n, x, dim)
