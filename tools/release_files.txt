@@ -1568,6 +1568,7 @@ formal/TensorEngine/Proofs/Core/Member.lean
 formal/TensorEngine/Proofs/Core/Midpoint.lean
 formal/TensorEngine/Proofs/Core/Moment.lean
 formal/TensorEngine/Proofs/Core/MomentActs.lean
+formal/TensorEngine/Proofs/Core/Moments.lean
 formal/TensorEngine/Proofs/Core/Nest.lean
 formal/TensorEngine/Proofs/Core/NestLine.lean
 formal/TensorEngine/Proofs/Core/NestTail.lean
@@ -4976,6 +4977,7 @@ tests/test_claims_position_pairing.py
 tests/test_claims_positivity.py
 tests/test_claims_post_filter.py
 tests/test_claims_precision.py
+tests/test_claims_premises.py
 tests/test_claims_prenorm_depth.py
 tests/test_claims_prenorm_limit.py
 tests/test_claims_programs.py

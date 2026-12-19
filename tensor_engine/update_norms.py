@@ -36,7 +36,7 @@ import math
 from dataclasses import dataclass
 
 from . import core
-from .assumptions import DENSE_RANK_ONE_FACTOR, ExactRank, NOMINAL_SHAPE_RMS, Stated, Structure
+from .assumptions import BALANCED_ROW_ENERGY, DENSE_RANK_ONE_FACTOR, ExactRank, NOMINAL_SHAPE_RMS, Stated, Structure
 from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise,
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
                        _checked_rank, _crossings, _inner, _limit, read_rank, scaled_l2)
@@ -360,8 +360,9 @@ class Balanced(Transform):
     @property
     def assumes(self):
         one = (RANK_ONE_GRADIENT,) if self.rank == "one" else ()
-        return {Structure.ALIGNED: (*one, DENSE_RANK_ONE_FACTOR) if one else (), Structure.FLAT: one,
-                Structure.SIGN: (*one, BALANCED_POSITION_SUM)}[self.structure]
+        action = {Structure.ALIGNED: (*one, DENSE_RANK_ONE_FACTOR) if one else (), Structure.FLAT: one,
+                  Structure.SIGN: (*one, BALANCED_POSITION_SUM)}[self.structure]
+        return (BALANCED_ROW_ENERGY, *action)
 
     @property
     def cap(self):

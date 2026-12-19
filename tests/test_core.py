@@ -49,6 +49,9 @@ def test_soundness_rests_on_the_standard_axioms_only():
         assert sorted(n.rsplit(".", 1)[-1] for n in own) == sorted(n.rsplit(".", 1)[-1] for n in expected), name
         printed |= own
     assert all(set(axioms.split(", ")) - {""} <= STANDARD for axioms in printed.values()), printed
+    assert set(core.proved()["moments"]) == {
+        "TensorEngine.Core.Cert.moment_sound_mul", "TensorEngine.Core.Cert.moment_sound_add",
+        "TensorEngine.Core.Cert.moment_sound_norm"}
     proving = {theorem for theorems in core.proved().values() for theorem in theorems}      # `test_plants.proved`
     assert proving and proving <= printed.keys(), sorted(proving - printed.keys())
 
@@ -212,7 +215,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "mask_lag", "_combined",
         "ties", "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
         "half_line_moments", "clock_reading", "filter_report", "step_bound", "reads", "box_corner", "overlaps",
-        "product_laws", "passes", "mehler_enclose",
+        "product_laws", "moment_facts", "passes", "mehler_enclose",  # Moment facts need a conservative fallback too.
         "normalizers", "scalar", "covers_members", "affine",
     }
     pairs = list(product(_scales()[4:], repeat=2))
@@ -264,6 +267,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert separable.separable(separated, "W_up1") is False
     assert core.half_line_moments("pow relu 2") is None
     assert core.overlaps("op 0") == {}
+    assert core.moment_facts("op 0") == {}  # No moment premise can be discharged without the core.
     assert core.product_laws("op 0") == frozenset()
     unit, slope = [(Fraction(1), Fraction(1))], [(Fraction(1), Fraction(2))]
     assert mehler_tail.mehler_enclose(unit, slope, Fraction(1, 2)) == (-2, 2)

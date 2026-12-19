@@ -44,7 +44,7 @@ def rms_norm_output_nonuniform_scaling : Prop :=
     Read by (generated): primitives.norm.Norm.rule_set.backward. -/
 def rms_norm_backward_identity : Prop :=
   ∀ (n : ℕ) (eps : ℝ) (u x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n),
-    ∀ (hf_norm_epsilon : 0 ≤ eps), 0 < Ops.meanSquare n x + eps →
+    ∀ (hf_norm_epsilon : 0 ≤ eps), ∀ (hp_nonzero_norm_rows : 0 < Ops.meanSquare n x + eps),
     Ops.meanSquare n (Ops.rmsnormVjp eps u x)
         = Ops.meanSquare n u / (Ops.meanSquare n x + eps)
           - (∑ j, u j * x j) ^ 2 * (2 - Ops.meanSquare n x / (Ops.meanSquare n x + eps))
@@ -69,7 +69,7 @@ def rms_norm_backward_scaling : Prop :=
 /-- `Ops.rmsnormGainVjp eps g dy x` (and, without a gain, `Ops.rmsnormVjp eps dy x`) is the vector-Jacobian product of the forward op as executed: for every direction v the derivative at t = 0 of t -> <dy, rmsnormGain eps g (x + t v)> is <rmsnormGainVjp eps g dy x, v> (HasDerivAt; likewise for `Ops.rmsnorm`). Hypothesis: ms + eps > 0 (the square root is differentiable there). Deterministic. No exponent reading.
     Used by: rules.backward (norm, rms kind: `Ops.rmsnormGainVjp` / `Ops.rmsnormVjp` are the true backward maps). -/
 def rms_norm_backward_adjoint_identity : Prop :=
-  ∀ (n : ℕ) (eps : ℝ) (g dy x v : Fin n → ℝ), 0 < Ops.meanSquare n x + eps →
+  ∀ (n : ℕ) (eps : ℝ) (g dy x v : Fin n → ℝ), ∀ (hp_nonzero_norm_rows : 0 < Ops.meanSquare n x + eps),
     HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.rmsnormGain eps g (fun j => x j + t * v j) i)
         (∑ j, Ops.rmsnormGainVjp eps g dy x j * v j) 0 ∧
       HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.rmsnorm eps (fun j => x j + t * v j) i)
@@ -80,7 +80,7 @@ def rms_norm_backward_adjoint_identity : Prop :=
     Read by (generated): primitives.norm.Norm.rule_set.backward. -/
 def layer_norm_backward_identity : Prop :=
   ∀ (n : ℕ) (eps : ℝ) (u x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n),
-    ∀ (hf_norm_epsilon : 0 ≤ eps), 0 < Ops.meanSquare n (Ops.centre n x) + eps →
+    ∀ (hf_norm_epsilon : 0 ≤ eps), ∀ (hp_nonzero_norm_rows : 0 < Ops.meanSquare n (Ops.centre n x) + eps),
     Ops.meanSquare n (Ops.layernormVjp eps u x)
         = Ops.meanSquare n (Ops.centre n u) / (Ops.meanSquare n (Ops.centre n x) + eps)
           - (∑ j, u j * Ops.centre n x j) ^ 2
@@ -103,7 +103,7 @@ def layer_norm_backward_scaling : Prop :=
     Used by: rules.backward (norm, centred kind: `Ops.layernormGainVjp` / `Ops.layernormVjp` are the true backward maps). -/
 def layer_norm_backward_adjoint_identity : Prop :=
   ∀ (n : ℕ) (eps : ℝ) (g dy x v : Fin n → ℝ),
-    ∀ (hr_at_least_one_term : 0 < n), 0 < Ops.meanSquare n (Ops.centre n x) + eps →
+    ∀ (hr_at_least_one_term : 0 < n), ∀ (hp_nonzero_norm_rows : 0 < Ops.meanSquare n (Ops.centre n x) + eps),
     HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.layernormGain eps g (fun j => x j + t * v j) i)
         (∑ j, Ops.layernormGainVjp eps g dy x j * v j) 0 ∧
       HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.layernorm eps (fun j => x j + t * v j) i)
@@ -130,7 +130,7 @@ def l2_norm_output_scaling : Prop :=
     Read by (generated): primitives.norm.Norm.rule_set.backward. -/
 def l2_norm_backward_identity : Prop :=
   ∀ (n : ℕ) (eps : ℝ) (u x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n),
-    ∀ (hf_norm_epsilon : 0 ≤ eps), 0 < Ops.sumSq n x + eps →
+    ∀ (hf_norm_epsilon : 0 ≤ eps), ∀ (hp_nonzero_norm_rows : 0 < Ops.sumSq n x + eps),
     Ops.meanSquare n (Ops.l2normVjp eps u x)
         = Ops.meanSquare n u / (Ops.sumSq n x + eps)
           - (∑ j, u j * x j) ^ 2 * (2 - Ops.sumSq n x / (Ops.sumSq n x + eps))
@@ -154,7 +154,7 @@ def l2_norm_backward_scaling : Prop :=
 /-- `Ops.l2normGainVjp eps g dy x` (without a gain, `Ops.l2normVjp eps dy x`) is the vector-Jacobian product of the executed unit-L2 norm: for every direction v the derivative at t = 0 of t -> <dy, l2normGain eps g (x + t v)> is <l2normGainVjp eps g dy x, v> (HasDerivAt; likewise for `Ops.l2norm`). Hypothesis: S + eps > 0. Deterministic. No exponent reading.
     Used by: rules.backward (norm, l2 kind: `Ops.l2normGainVjp` / `Ops.l2normVjp` are the true backward maps). -/
 def l2_norm_backward_adjoint_identity : Prop :=
-  ∀ (n : ℕ) (eps : ℝ) (g dy x v : Fin n → ℝ), 0 < Ops.sumSq n x + eps →
+  ∀ (n : ℕ) (eps : ℝ) (g dy x v : Fin n → ℝ), ∀ (hp_nonzero_norm_rows : 0 < Ops.sumSq n x + eps),
     HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.l2normGain eps g (fun j => x j + t * v j) i)
         (∑ j, Ops.l2normGainVjp eps g dy x j * v j) 0 ∧
       HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.l2norm eps (fun j => x j + t * v j) i)

@@ -66,12 +66,23 @@ def charged(d, rules: Mapping) -> tuple:
 
 def verified(d, assumes: tuple = (), rendered: Iterable[str] = ()) -> Verification:
     """A coefficient of derivation ``d`` resting on ``assumes`` too and reading the claims ``rendered`` too."""
+    from .assumptions import Decision
+    from .claims import CLAIMS, rests
+    from .claims.core import Bounds
+    from .claims.lean_credit import own_conditions
     from .primitives import of
     graph = d.source if d.source is not None else d.graph
-    claims = d.claims_read | set(rendered)
-    uncredited = (*sorted(c for c in claims if not credited(c)),
-                  *sorted({f"{op.kind} rules" for op in graph.ops if not of(op).claims}))
+    rendered = set(rendered)
+    claims = d.claims_read | rendered
     stated = tuple(dict.fromkeys(s.name for s in (*d.stated, *assumes)))
+    # The static bridge counts all uses. Only lift an exact claim whose sole conditions
+    # are core-decided moments, with no read still stating them.
+    decided = {x.name for x in d.decided if x.outcome == Decision.DERIVED} & rests.MOMENTS - set(stated)
+    discharged = {name for name in claims - rendered if decided and BRIDGES.get(name) == "conditional"
+                  and (claim := CLAIMS[name]).bounds is Bounds.EXACT and not own_conditions(claim)
+                  and claim.rests and all(r.name in decided for r in claim.rests)}
+    uncredited = (*sorted(c for c in claims - discharged if not credited(c)),
+                  *sorted({f"{op.kind} rules" for op in graph.ops if not of(op).claims}))
     issues = tuple(str(issue) for issue in d.unresolved)
     level = Level.STATED if stated or issues else Level.DERIVED if uncredited else Level.PROVED
     return Verification(level, uncredited, stated, issues)

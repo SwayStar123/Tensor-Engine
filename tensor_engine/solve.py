@@ -7725,6 +7725,7 @@ class _EvalContext(_Channels):
         self.unattained: set[Tensor] = set()                  # tensors with no attained gradient (`_sweep` fills it)
         self.certified_map = False      # a sweep on `exponents.free` axes through the rule language only (`_pass`)
         self.repeats = False            # the pass from no change repeats at its returned streams (`_propagate`)
+        self.moment_decisions: set[tuple[str, str]] = set()
         self.regimes: tuple = ()        # the regimes its readings rest on (`_pass`, `_regimes_into`)
         self.row_regimes: dict[tuple[str, str], tuple] = {}     # (quantity, output) -> those its rule's readings log
         # by `reading`, the requirements its rule applied and met where checked (a failed one is a violation)
@@ -7754,6 +7755,12 @@ class _EvalContext(_Channels):
                 yield
             self.claim_reads[kept_as or quantity, op.output.name] = reads
             if logged:
+                # Discharge at this read, before the row and the whole sweep collect its premises.
+                if moments := {r.name for _, r in logged if r.name in premises_table.MOMENTS}:
+                    fact = measurable.analyse(self.graph).moments.get(op.output.name)
+                    if fact in moments:
+                        self.moment_decisions.add((fact, op.output.name))
+                        logged = [(index, r) for index, r in logged if r.name != fact]
                 log_regimes(logged)
                 row = (quantity, op.output.name)
                 found = self.row_regimes.get(row, ()) + tuple(r for _, r in logged)
@@ -8283,6 +8290,15 @@ def _swept_contexts():
         _SWEPT.reset(token)
 
 
+def _moment_decisions(contexts: list) -> tuple[Decided, ...]:
+    found = defaultdict(set)
+    for ctx in contexts:
+        for premise, out in ctx.moment_decisions:
+            found[premise].add(out)
+    return tuple(Decided(name, Decision.DERIVED, f"{', '.join(sorted(ops))}: `Cert.moment`")
+                 for name, ops in sorted(found.items()))
+
+
 def _swept_regimes(contexts: list) -> tuple:
     return tuple(dict.fromkeys(regime for ctx in contexts for regime in ctx.regimes))
 
@@ -8799,7 +8815,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    crossovers=crossovers,
                    assumed=_own_row_notes(graph, own_fractions),
                    own_fractions=own_fractions, write_means=write_means, buffered_means=buffered_means,
-                   decided=_latent_decided(graph, assumptions, change, ctx.required),
+                   decided=_latent_decided(graph, assumptions, change, ctx.required) + _moment_decisions(swept),
                    factors=factors,
                    numeric_scales=ctx.numeric_records,
                    row_regimes=_swept_row_regimes(swept),
