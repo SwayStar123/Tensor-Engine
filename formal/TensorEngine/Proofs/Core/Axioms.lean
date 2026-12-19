@@ -11,14 +11,13 @@ import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
+import TensorEngine.Proofs.Core.Moments
 import TensorEngine.Proofs.Core.NetsorTrainKink
 import TensorEngine.Proofs.Core.NetsorGrad
-import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.ParamUse
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Premises
-import TensorEngine.Proofs.Core.Product
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsLevels
 import TensorEngine.Proofs.Core.ScalarAffine
@@ -288,6 +287,9 @@ namespace TensorEngine.Core.Cert
 
 #print axioms restsOn_iff
 #print axioms discharged_iff
+#print axioms moment_sound_mul
+#print axioms moment_sound_add
+#print axioms moment_sound_norm
 #print axioms withLimit_limit
 #print axioms restsOn_route
 #print axioms relabel_iff

@@ -49,6 +49,9 @@ def test_soundness_rests_on_the_standard_axioms_only():
         assert sorted(n.rsplit(".", 1)[-1] for n in own) == sorted(n.rsplit(".", 1)[-1] for n in expected), name
         printed |= own
     assert all(set(axioms.split(", ")) - {""} <= STANDARD for axioms in printed.values()), printed
+    assert set(core.proved()["moments"]) == {
+        "TensorEngine.Core.Cert.moment_sound_mul", "TensorEngine.Core.Cert.moment_sound_add",
+        "TensorEngine.Core.Cert.moment_sound_norm"}
     proving = {theorem for theorems in core.proved().values() for theorem in theorems}      # `test_plants.proved`
     assert proving and proving <= printed.keys(), sorted(proving - printed.keys())
 

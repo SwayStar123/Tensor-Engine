@@ -63,7 +63,8 @@ def isolated (ops : List Op) (cs : List Carry) (fixed : List String) (x y : Stri
     cs.all (fun c => !px.contains c.start && !py.contains c.start) &&
     px.all (fun t => fixed.contains t || ns.any (·.out == t)) &&
     ops.all fun m => !px.contains m.node.out ||
-      (!py.contains m.node.out && sideOk a px py y m)
+      (!py.contains m.node.out && sideOk a px py y m &&
+        ops.all fun n => !py.contains n.node.out || m.node.param.isNone || m.node.param != n.node.param)
   | _, _ => false
 
 end TensorEngine.Core.Product

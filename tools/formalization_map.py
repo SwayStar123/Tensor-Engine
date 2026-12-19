@@ -1846,7 +1846,7 @@ FACT_TAGS = {               # `hf_<key>`: key -> the function deciding it (`modu
     "norm_epsilon": "primitives.norm.Norm.norm",
     "optimizer_betas": "calculus.check_betas",
     "positive_clip_threshold": "score_clip.ScoreClip.__init__",
-    "positive_drop_keep": "defn.mask.probability",
+    "positive_drop_keep": ("primitives.dropout.Dropout.dropout", "defn.mask.probability"),
     "positive_input_floor": "primitives.act.range_premises",
     "positive_total_exponent": "claims.lipschitz._residual_product",
     "power_direction": "calculus.Kronecker.also_reads",     # reads the power bound only at positive total power

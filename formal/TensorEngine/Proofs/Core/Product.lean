@@ -146,6 +146,7 @@ theorem isolated_sound {ops : List Op} {cs : List Carry} {fixed : List String} {
     (∀ c ∈ cs, ¬Reaches ns x c.start ∧ ¬Reaches ns y c.start) ∧
     (∀ t, Reaches ns x t → t ∈ fixed ∨ ∃ n ∈ ns, n.out = t) ∧
     ∀ m ∈ ops, Reaches ns x m.node.out → ¬Reaches ns y m.node.out ∧
+      (∀ n ∈ ops, Reaches ns y n.node.out → ∀ p, m.node.param = some p → n.node.param ≠ some p) ∧
       ∀ p, m.node.param = some p → m.unknown = true →
         Slices.Drawn ns p ∧ Independent.{u, v} ns cs (reading m.node y) p := by
   unfold isolated at h
@@ -159,8 +160,10 @@ theorem isolated_sound {ops : List Op} {cs : List Carry} {fixed : List String} {
     · intro t hr
       exact ht t hr
     · intro m mem hr
-      obtain ⟨hne, hs⟩ := (hm m mem).resolve_left (fun hn => hn hr)
-      exact ⟨hne, fun _ hp hu => side_sound (producers_iff hpx) (producers_iff hpy) hs hp hu hr hne⟩
+      obtain ⟨⟨hne, hs⟩, sep⟩ := (hm m mem).resolve_left (fun hn => hn hr)
+      refine ⟨hne, ?_, fun _ hp hu => side_sound (producers_iff hpx) (producers_iff hpy) hs hp hu hr hne⟩
+      intro n hn hy p hp hq
+      simpa [hy, hp, hq] using sep n hn
   · cases h
 
 end TensorEngine.Core.Product

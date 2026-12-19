@@ -581,33 +581,49 @@ def selectionPremise : String := "injective selection"
     (`Selection.once`). -/
 def GOp.shows (g : GOp) (premise : String) : Bool := premise == selectionPremise && Selection.once g.moves
 
-/-- The op's moment premise shown by its program or draw graph. A constant offset is an extra,
-    non-flipping addend, so its sole input must itself flip. Position indices are deterministic at each
-    coordinate; no two other data inputs are presumed independent. -/
+def Cert.positions (c : Cert) : List String :=
+  c.ops.flatMap fun o => (o.ins.zip o.encs).filterMap fun (t, e) =>
+    if e == "position_index" then some t else none
+
+/-- All denominators, not just the first reported floor. -/
+def normDivisor (n : Scalar.Node) : Option Nat :=
+  match n.op with
+  | .co "rsqrt" => n.args[0]?
+  | .co "div" => n.args[1]?
+  | _ => none
+
+def normPositive (p : Scalar.Program) : Bool :=
+  let ds := p.nodes.filterMap normDivisor
+  let st := Scalar.facts ⟨.exact, [], none, none, none⟩ p.nodes
+  !ds.isEmpty && ds.all fun i => (Scalar.atNode st i).sign.pos
+
+def Cert.apart (c : Cert) (x y : String) : Bool :=
+  Product.isolated (c.ops.map (·.productOp c)) c.streams c.positions x y
+
+def Cert.orthogonal (c : Cert) (g : GOp) : Bool :=
+  let ns := c.ops.map (·.node c)
+  let a := Dependence.analyse ns c.streams
+  let fs := Slices.facts ns c.streams a
+  (a.grown.any fun ts => !ts.contains g.out) &&
+    match g.ins, g.param with
+    | [x], none => !(fs.at x).isEmpty  -- fixed offset
+    | [_, _], none | [_], some _ => Slices.uncorrelated a fs (g.node c)
+    | _, _ => false
+
+/-- The op's moment premise shown by its program or draw graph. -/
 def Cert.moment (c : Cert) (j : Nat) : Option String := do
   let g ← c.ops[j]?
-  let ns := c.ops.map (·.node c)
-  match Protocol.str g.fields "kind" "" with
-  | "norm" =>
-    let (p, masked, empty) ← g.program
-    guard ((Scalar.analyze p ⟨.exact, [], none, none, none⟩ masked empty).value.floor == some true)
+  let kind := Protocol.str g.fields "kind" ""
+  if kind == "norm" then
+    guard (g.program.any fun (p, _, _) => normPositive p)
     return "nonzero norm rows"
-  | "mul" =>
+  else if kind == "mul" then
     let [x, y] := g.ins | none
-    let fixed := c.ops.flatMap fun o => (o.ins.zip o.encs).filterMap fun (t, e) =>
-      if e == "position_index" then some t else none
-    let apart := Product.isolated (c.ops.map (·.productOp c)) c.streams fixed
-    guard (apart x y || apart y x)
+    guard (c.apart x y || c.apart y x)
     return "independent product factors"
-  | "offset" | "add" | "bias" | "score_bias" =>
-    let a := Dependence.analyse ns c.streams
-    guard (a.grown.any fun ts => !ts.contains g.out)
-    if g.ins.length == 1 && g.param.isNone then
-      let x ← g.ins.head?
-      guard (!((Slices.facts ns c.streams a).at x).isEmpty)
-    else guard (c.uncorr.getD j false)
+  else
+    guard (["offset", "add", "bias", "score_bias"].contains kind && c.orthogonal g)
     return "orthogonal addends"
-  | _ => none
 
 /-- Whether the core shows `premise` at op `op` (`indep`, `product`, `averages`, `freeCounts`, the op's moves). -/
 def Cert.discharged (c : Cert) (op : Nat) (premise : String) : Bool :=

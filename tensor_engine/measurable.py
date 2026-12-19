@@ -317,10 +317,12 @@ def stated(op: Op, facts: Facts, assumptions=None) -> tuple:
     """``op``'s stated readings (`Primitive.stated`, and given ``assumptions`` its trained parameter's own gradient
     reading's, `provenance.own_reading`) without those its certificates discharge at this use."""
     from .primitives import of
+    from .assumptions import NONZERO_NORM_ROWS
     found = discharged(op, facts)
     trained = assumptions is not None and op.param is not None and op.param.trainable
     own = provenance.own_reading(op, assumptions)[1] if trained else ()
-    return tuple(s for s in dict.fromkeys(of(op).stated(op, assumptions) + own) if s not in found)
+    return tuple(s for s in dict.fromkeys(of(op).stated(op, assumptions) + own) if s not in found
+                 and not (s is NONZERO_NORM_ROWS and facts.moments.get(op.output.name) == s.name))
 
 
 def discharged(op: Op, facts: Facts) -> set:

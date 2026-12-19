@@ -1,7 +1,7 @@
 """The sum, product and normalisation claims' domain restrictions at their actual reads."""
 import pytest
 
-from tensor_engine import ADAM, Graph, derive_for, measurable
+from tensor_engine import ADAM, Graph, derive_for, measurable, verification
 from tensor_engine.assumptions import (BALANCED_ROW_ENERGY, EXP_CHANGE_MOMENTS, FLIP_JUMP_BOUNDS, INDEPENDENT_FACTORS,
                                        NONZERO_NORM_ROWS, ORTHOGONAL_ADDENDS)
 from tensor_engine.defn.mask import probability
@@ -21,11 +21,14 @@ def _read(build):
 
 def test_product_needs_unconditional_independence():
     shared = _read(lambda g, x, a, h: g.mul(a, g.linear(x, h, "B"), "product"))
+    assert "mul_forward" in verification.verified(shared).uncredited
     assert INDEPENDENT_FACTORS in shared.stated
     assert INDEPENDENT_FACTORS in shared.op_stated["product"]
     # Fixed position ids, unlike x, add no common random input to the two projections.
     apart = _read(lambda g, x, a, h: g.mul(a, g.linear(g.input("p", x.dims, "position_index"), h, "B"), "product"))
     assert any(d.name == INDEPENDENT_FACTORS.name and d.outcome == "derived" for d in apart.decided)
+    assert "mul_forward" in apart.claims_read
+    assert "mul_forward" not in verification.verified(apart).uncredited
     assert INDEPENDENT_FACTORS not in apart.stated
 
 
