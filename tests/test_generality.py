@@ -431,6 +431,7 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
                 target = linear(target, "merge")
             expected = linear(target, "W_out")
             (actual,), recorded = model(None, inputs={"x": data}, record=True, retain_grad=True)
+            unchanged()
             flags = {key: record[0] for key, record in intermediates[-1].items()}
             local = recorded[y.name][0]
             torch.testing.assert_close(local, local_reference, msg="wrong projected probe output")
