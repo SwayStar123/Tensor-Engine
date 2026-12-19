@@ -61,7 +61,9 @@ inductive Guard where
   | positive (n : Nat)
   | rate (n d : Nat) (training active : Bool)
   | law (l : Law)
-  | literal (code : String)
+  | literals (codes : List String)
+  | draws (addresses : List String)
+  | passthrough
   deriving Inhabited
 
 structure Call where
@@ -80,7 +82,10 @@ def Guard.holds (ns : List Node) : Guard → Bool
   | .positive n => n > 0
   | .rate n d training active => n < d && (training && decide (0 < n)) == active
   | .law l => l.valid
-  | .literal v => ns.any (·.opcode == "lit:" ++ v)
+  | .literals vs => (ns.filter (·.opcode.startsWith "lit:")).map Node.opcode ==
+      vs.map ("lit:" ++ ·)
+  | .draws ds => (ns.filter (·.opcode == "Draw")).map Node.source == ds
+  | .passthrough => ns.map Node.opcode == ["Input"] && ns.map Node.source == ["i0"]
 
 def fits (ps : List Port) (n : Node) : Bool :=
   n.source == "-" || (lookup ps n.source).any fun p =>
@@ -128,7 +133,9 @@ private def condition (s : String) : Option Guard := do
       let [x,y,k] := f.splitOn ":" | none
       return (← x.toNat?, ← y.toNat?, ← k.toNat?)
     return .law ⟨← n.toNat?,← d.toNat?,← q.toNat?,factors⟩
-  | ["lit",v] => return .literal v
+  | ["lit",vs] => return .literals (fields vs)
+  | ["draw",ds] => return .draws (fields ds)
+  | ["pass"] => return .passthrough
   | _ => none
 
 private def rows (s : String) := if s == "" then [] else s.splitOn ";"

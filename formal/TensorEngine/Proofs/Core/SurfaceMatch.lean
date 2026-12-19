@@ -12,7 +12,10 @@ def Valid (ns : List Node) : Guard → Prop
   | .law l => 0 < l.q ∧ 0 < l.n ∧ 0 < l.d ∧
       (∀ f ∈ l.factors, 0 < f.1 ∧ 0 < f.2.1) ∧
       l.n ^ l.q * l.product (·.2.1) = l.d ^ l.q * l.product (·.1)
-  | .literal v => ∃ n ∈ ns, n.opcode = "lit:" ++ v
+  | .literals vs => (ns.filter (·.opcode.startsWith "lit:")).map Node.opcode =
+      vs.map ("lit:" ++ ·)
+  | .draws ds => (ns.filter (·.opcode == "Draw")).map Node.source = ds
+  | .passthrough => ns.map Node.opcode = ["Input"] ∧ ns.map Node.source = ["i0"]
 
 structure Bound (c : Call) : Prop where
   ports : ∀ p ∈ c.ports, lookup c.ports p.address = some p ∧ p.observed = p.bound ∧
@@ -46,11 +49,12 @@ theorem accepts_sound (c : Call) (h : accepts c = true) : Bound c := by
   · intro g hm
     have r := hg g hm
     cases g <;> simp_all only [Guard.holds, Valid, Bool.and_eq_true, beq_iff_eq,
-      List.any_eq_true, decide_eq_true_eq]
+      decide_eq_true_eq]
     · simp [← r.2]
     · simp only [Law.valid, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, beq_iff_eq] at r
       obtain ⟨⟨⟨⟨⟨q,_⟩,n⟩,d⟩,fs⟩,eq⟩ := r
       exact ⟨q,n,d,fun f hf => (fs f hf).1,eq⟩
+    · exact ⟨trivial,trivial⟩
 
 theorem unique (c : Call) (h : accepts c = true) {p q : Port}
     (hp : p ∈ c.ports) (hq : q ∈ c.ports) (same : p.address = q.address) : p = q := by
@@ -78,6 +82,16 @@ theorem evaluate_sound {α : Type} (c : Call) (h : accepts c = true)
       simp [((accepts_sound c h).ports p hm).2.1]
   simp only [evaluate,e]
 
+/-- A fixed formal token on the declared domain. No statement about points
+    outside that domain follows from equality, even on many builds. -/
+theorem constant_sound {ι : Type} (calls : ι → Call) (actual : ι → String) (fixed : String)
+    (accepted : ∀ i, accepts (calls i) = true)
+    (formal : ∀ i, Guard.equal (actual i) fixed ∈ (calls i).guards) :
+    actual = fun _ => fixed := by
+  funext i
+  exact (accepts_sound _ (accepted i)).guards _ (formal i)
+
+#print axioms constant_sound
 #print axioms accepts_sound
 #print axioms unique
 #print axioms evaluate_sound

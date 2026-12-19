@@ -12,8 +12,17 @@ from typing import Callable
 from .. import core
 from ..errors import FrontendError
 from . import term
+from .mask import Inverted, probability
 from .memo import term_for
 from .surface import ROLES, Surface, _signature
+
+
+@dataclass(frozen=True)
+class Literal:
+    """One scalar slot in topological order, possibly omitted by a formal option."""
+    name: str
+    enabled: str = ""
+    replaced: str = ""
 
 
 @dataclass(frozen=True)
@@ -24,8 +33,10 @@ class Binding(Surface):
     rate: str = "p"
     required: tuple = ()
     sizes: tuple = ()             # (formal, builder argument)
+    fixed_counts: tuple[str, ...] = ()  # builder takes a literal instead of a Dim when constant
     factors: tuple = ()
-    literals: tuple = ()          # present as scalar leaves in the term
+    literals: tuple[Literal, ...] = ()
+    implicit: tuple[str, ...] = ()  # formal read directly from the term, not passed to its builder
     broadcast: tuple = ()         # (coefficient, carrier)
     pairs: bool = False
     shared: bool = False
@@ -59,6 +70,13 @@ def _require(ok, reason):
 
 def _atom(x):
     return (type(x).__name__ + ":" + repr(x)).encode().hex()
+
+
+def _literal(x):
+    # A defaulted builder may store the same scalar as an int or a float.
+    if type(x) is int or (type(x) is float and math.isfinite(x)):
+        return _atom(Fraction(x))
+    return _atom(x)
 
 
 def _eq(actual, expected):
@@ -114,7 +132,7 @@ def program(out, extent):
         edges = ",".join(str(indices[a]) for a in term.children(x, auxiliary=True))
         axes = _layout(("feat", l.extent, extent(l)) if isinstance(x, term.Param) and l.sort == term.ENTRIES
                        else (ROLES.get(l.sort, "?"), l.dim, extent(l)) for l in x.labels)
-        op = "lit:" + _atom(x.value) if isinstance(x, term.Const) else type(x).__name__
+        op = "lit:" + _literal(x.value) if isinstance(x, term.Const) else type(x).__name__
         rows.append(f"{op}/{edges}/{axes}/{_source(x)}")
         indices[x] = len(rows) - 1
     return ";".join(rows)
@@ -124,6 +142,8 @@ def _submit(name, ports, output, dag, guards, at="-", uses=0):
     _require(core.available(), f"{name}: {core.UNAVAILABLE.name}")
     request = " ".join(("surface.match", ";".join(ports), output, dag, ";".join(guards), at, str(uses)))
     reply = core.ask(request)
+    if reply not in ("bound", "unknown"):
+        raise core.CoreError(f"{name}: malformed surface reply {reply!r}")
     _require(reply == "bound", f"{name}: unverified surface binding ({reply})")
 
 
@@ -207,14 +227,14 @@ def _render(s, b, node, args, values, guards, kw):
     return axes
 
 
-def _formals(s, b, node, args, guards):
+def _formals(s, b, args, guards):
     kw = dict(s.fixed)
     for name, vs in args.items():
         if name in (*s.traced, *s.buffer[:1]):
             continue
         if name in dict(s.sizes) and vs[0] is not None:
             dest = dict(s.sizes)[name]
-            if dest == name and len(set(vs)) == 1:
+            if name in s.fixed_counts and len(set(vs)) == 1:
                 kw[dest] = vs[0]
                 for gs, v in zip(guards, vs, strict=True):
                     gs.append(_eq(v, vs[0]))
@@ -227,16 +247,18 @@ def _formals(s, b, node, args, guards):
         if name in s.factors:
             kw[name], kw["base_" + name] = b.factor(*vs), float(vs[0])
             _laws(b, guards, vs, kw[name])
-            guards[0].append("lit/" + _atom(float(vs[0])))
             continue
         if name == s.rate and s.effect in ("coordinate", "example"):
             continue
         for gs, v in zip(guards, vs, strict=True):
             gs.append(_eq(v, dict(s.required).get(name, vs[0])))
-            if name in s.literals:
-                gs.append("lit/" + _atom(v))
-        if name not in (*dict(s.required), *s.literals, *s.switch[:1], s.mask):
+        if name not in (*dict(s.required), *s.implicit, *s.switch[:1], s.mask):
             kw[name] = vs[0]
+    if s.literals:
+        slots = [_literal(args[slot.name][0]) for slot in s.literals
+                 if (not slot.enabled or args[slot.enabled][0])
+                 and (not slot.replaced or args[slot.replaced][0] is None)]
+        guards[0].append("lit/" + ",".join(slots))
     return kw
 
 
@@ -279,7 +301,7 @@ def _observations(s, b, node, args, guards):
 def _propose(s, primitive, b, node, args, guards, values):
     from ..frontend import Value
     from ..primitives.base import visible_counts, MASKED
-    kw = _formals(s, b, node, args, guards)
+    kw = _formals(s, b, args, guards)
     kw["name"] = node.name
     x = values[s.tensors[0]]
     if s.effect == "objective":
@@ -341,8 +363,9 @@ def _propose(s, primitive, b, node, args, guards, values):
             kw["buffer"] = buffers[0][0]
             if moving:
                 kw["selection_bias"] = True
-            else:
-                kw.pop("base", None)
+    for slot in s.literals:
+        if slot.replaced and args[slot.replaced][0] is not None:
+            kw.pop(slot.name, None)
     kw.update((dict(s.rename).get(name, name), v.tensor) for name, v in values.items())
     y = getattr(b.g, primitive.kind)(**kw)
     if buffers and not moving:
@@ -364,21 +387,48 @@ def _bind(s, primitive, b, node, args, guards, values, result, owner, counts, bu
     if identity:
         out = term.Input(term.laid_out(x.tensor, term.features(x.tensor.dims)), 0)
         inputs = (x.tensor,)
+        guards[0].append("pass")
     else:
         out = term_for(primitive, op).out
         inputs = op.inputs
     guards[0].append(_eq(len(inputs), len(values)))
     nodes = term.walk(out, auxiliary=True)
     leaves = {_source(t): t for t in nodes}
+    active = not identity and s.effect in ("coordinate", "example")
+    draw_key = "draw" + _atom(s.effect)
+    guards[0].append("draw/" + (draw_key if active else ""))
+    if active:
+        law = leaves[draw_key].law
+        rate = float(args[s.rate][0])
+        guards[0].extend((_eq(id(type(law)), id(Inverted)), _eq(law.attention_layout, False),
+                          _eq(id(law.factor), id(op if op.factor.powers else None)),
+                          _eq(law.rate, rate if op.factor.powers else probability(rate, 1.0))))
+    # Bind only axes in this call. Do not invert the graph-wide Dim table per op.
+    sizes = {b.dims[args[name]]: args[name] for name, _ in s.sizes if args[name] in b.dims}
+
+    def record_sizes(raw, dims, skip=()):
+        columns = zip(*b.shapes(raw), strict=True)
+        kept = (col for i, col in enumerate(columns) if i not in skip)
+        for d, col in zip(dims, kept, strict=True):
+            if d is not None:
+                guards[0].append(_eq(id(d), id(b.dims.get(col))))
+                sizes[d] = col
+
+    skips = {s.broadcast[0]: pairs} if s.broadcast else {}
+    for name, value in values.items():
+        record_sizes(args[name][0], (a.dim for a in value.axes), skips.get(name, ()))
+    record_sizes(node, (a.dim for a in result.axes))
+    if owner:
+        record_sizes(args[s.param[0]][0], op.param.shape)
+
     for k, (gs, record) in enumerate(zip(guards, b.records, strict=True)):
         ports, extents = [], {}
-        sizes = {d: built[k] for built, d in b.dims.items()}
 
         def extent(label):
             if isinstance(label.extent, term.Dim):
-                return sizes[label.extent]
+                return sizes[label.extent][k]
             if label.dim is not None:
-                return sizes.get(label.dim, label.dim.base_size)
+                return sizes[label.dim][k]
             return extents.get(label, 0)
 
         def axes_of(value, raw, skip=()):
@@ -393,14 +443,13 @@ def _bind(s, primitive, b, node, args, guards, values, result, owner, counts, bu
             return _port(key, observed, bound, axes, pair)
 
         for j, (name, value) in enumerate(values.items()):
-            skip = pairs if s.broadcast and s.broadcast[0] == name else ()
-            axes = axes_of(value, args[name][0], skip)
+            axes = axes_of(value, args[name][0], skips.get(name, ()))
             ports.append(expose(f"i{j}", id(value.tensor), id(inputs[j]), axes, s.pairs))
         axes = axes_of(result, node)
         output = expose("out", id(result.tensor), id(x.tensor if identity else op.output), axes, s.pairs)
-        if not identity and s.effect in ("coordinate", "example"):
+        if active:
             draw = axes if s.effect == "coordinate" else axes[:1]
-            ports.append(expose("draw" + _atom(s.effect), node.name, op.output.name, draw))
+            ports.append(expose(draw_key, node.name, op.output.name, draw))
         if owner:
             p = op.param
             slots = tuple((side, j) for side in ("group_dims", "out_dims", "in_dims")
@@ -424,7 +473,8 @@ def trace(primitive, surfaces, builder, node, transaction: Callable[[], Abstract
     _require(core.available(), f"{node.name}: {core.UNAVAILABLE.name}")
     s, = (s for s in surfaces if s.resolve() is node.target)
     with transaction():
-        _require(len(builder.records) == len(builder.groups[node.name]) > 0, f"{node.name}: incomplete observations")
+        _require(len(builder.models) == len(builder.records) == len(builder.groups[node.name]) > 0,
+                 f"{node.name}: incomplete observations")
         try:
             args = _arguments(s, builder, node)
             guards = [[] for _ in builder.records]

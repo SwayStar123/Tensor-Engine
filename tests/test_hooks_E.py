@@ -4,6 +4,7 @@ import subprocess
 import sys
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -12,9 +13,9 @@ from torch import fx, nn
 
 from tensor_engine import core
 from tensor_engine.defn import memo, surface_bindings as sb, term
-from tensor_engine.defn.surface_bindings import Binding
+from tensor_engine.defn.surface_bindings import Binding, Literal
 from tensor_engine.errors import FrontendError
-from tensor_engine.frontend import Axis, Value, _Builder
+from tensor_engine.frontend import Axis, ParameterMap, Value, _Builder
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.grouped import grouped_linear
 from tests.defn_corpus import corpus, graph
@@ -26,10 +27,10 @@ SURFACES = {
     "depth_stack": (Binding(P + "depth_stack.depth_stack", ("x",), leading=("batch", "pos"), insert=2),),
     "depth_push": (Binding(P + "depth_push.depth_push", ("stack", "entry")),),
     "depth_read": (Binding(P + "depth_read.depth_read", ("stack", "partial"), ("query", "query"),
-                           counted=True, drop_axis=("stack", 2), literals=("eps",)),),
+                           counted=True, drop_axis=("stack", 2), implicit=("eps",), literals=(Literal("eps"),)),),
     "grouped": (Binding(P + "grouped.grouped_linear", ("x",), ("weight", "param_name"),
                         dims=(("group", 0), ("out", 1)), shared=True, counted=True, switch=("batched", "group", "out")),),
-    "keymask": (Binding(P + "keymask.keymask", ("scores", "selector"), pairs=True,
+    "keymask": (Binding(P + "keymask.keymask", ("scores", "selector"), pairs=True, fixed_counts=("count",),
                         sizes=(("count", "count"), ("block", "block"))),
                 Binding(P + "keymask.objective", ("x",), effect="objective")),
     "sink_softmax": (Binding(P + "sink_softmax.sink_softmax", ("scores",), ("sink", "sink"),
@@ -39,9 +40,11 @@ SURFACES = {
     "pool": (Binding(P + "pool.pool", ("values", "logits"), ("bias", "bias"), sizes=(("ratio", "block"),),
                      blocked=(1, "ratio", "overlap"), zero_like=("logits", "values"), use_at="logits"),),
     "rope": (Binding(P + "rope.rotary", ("x",), axes=(("over", "x", -1),), leading=("batch", "pos"),
+                     literals=(Literal("position_scale", "position_scale"), Literal("base", "position_scale", "frequencies")),
                      even=("x", -1), buffer=("frequencies", "x", -1, 2, False)),),
     "route": (Binding(P + "route.route", ("scores", "values"), axes=(("over", "scores", -1),),
-                      sizes=(("k", "top"),), factors=("scale",), drop_axis=("values", -2),
+                      sizes=(("k", "top"),), factors=("scale",), literals=(Literal("eps", "normalize"), Literal("scale")),
+                      drop_axis=("values", -2),
                       required=(("configuration", None), ("token_ids", None), ("update_state", False)),
                       buffer=("bias", "scores", -1, 1, True)),),
     "dropout": (Binding("torch.nn.functional.dropout", ("input",), effect="coordinate",
@@ -116,12 +119,15 @@ CASES = {
     "grouped": (["btd", "@53d"], "bt53", {}),
     "batched": (["bt5d", "@53d"], "bt53", {"batched": True}),
     "keymask": (["b5tt", "window"], "b5tt", {"count": 2}),
+    "blocks": (["b5tt", "blocks"], "b5tt", {"block": 2}),
     "objective": (["btd"], "btd", {}),
     "sink_softmax": (["b5tt", "@5"], "b5tt", {"causal": True}),
     "mix": (["bt5", "bt5d"], "btd", {}),
     "pool": (["btd", "btd", 2], "bhd", {}),
     "biased": (["btd", "btd", 2, "@2d"], "bhd", {}),
     "rope": (["btd"], "btd", {}),
+    "frequencies": (["btd"], "btd", {"frequencies": "buf"}),
+    "unnormalized": (["bt5", "bt5d", 2], "btd", {"normalize": False}),
     "route": (["bt5", "bt5d", 2], "btd", {"scale": 1.5}),
     "buffer": (["bt5", "bt5d", 2], "btd", {"bias": "buf"}),
     "dropout": (["btd"], "btd", {}),
@@ -129,7 +135,8 @@ CASES = {
     "eval": (["btd"], "btd", {"training": False}),
 }
 OWNER = {"objective": "keymask", "drop_path": "dropout", "eval": "dropout", "batched": "grouped",
-         "buffer": "route", "biased": "pool"}
+         "buffer": "route", "biased": "pool", "blocks": "keymask", "frequencies": "rope",
+         "unnormalized": "route"}
 
 
 def call(case, widths=(4, 8, 16)):
@@ -146,7 +153,7 @@ def call(case, widths=(4, 8, 16)):
     for d in widths:
         model, g, record, args = nn.Module(), fx.Graph(), {}, []
         for j, spec in enumerate(specs):
-            if not isinstance(spec, str) or spec == "window":
+            if not isinstance(spec, str) or spec in ("window", "blocks"):
                 args.append(spec)
                 continue
             if spec.startswith("@"):
@@ -158,6 +165,10 @@ def call(case, widths=(4, 8, 16)):
                 record[raw.name] = torch.randn(shape(spec, d))
             args.append(raw)
         kw = dict(kwargs)
+        if "frequencies" in kw:
+            model.register_buffer("buf", torch.randn(d // 2))
+            kw["frequencies"] = g.get_attr("buf")
+            record["buf"] = model.buf
         if "bias" in kw:
             model.register_buffer("buf", torch.randn(5))
             kw["bias"] = g.get_attr("buf")
@@ -168,7 +179,7 @@ def call(case, widths=(4, 8, 16)):
         models.append(model)
         nodes.append(n)
     redraw = {k: torch.randn(p.shape, generator=generator) for k, p in models[0].named_parameters()}
-    b = _Builder({"width": widths}, models, [fx.GraphModule(m,n.graph) for m,n in zip(models,nodes)],
+    b = _Builder({"width": widths}, models, [fx.GraphModule(m, n.graph) for m, n in zip(models, nodes)],
                  records, records, {}, (), {}, {}, {}, redraw, {})
     node = nodes[0]
     b.groups[node.name] = nodes
@@ -208,7 +219,39 @@ def test_trace(case):
     p, b, n = call(case)
     before = snapshot(b, shipped(p, b, n))
     p, b, n = call(case)
-    assert snapshot(b, run(p, b, n)) == before
+    y = run(p, b, n)
+    assert snapshot(b, y) == before
+    _compare_marker(p, b, n, y)
+
+
+def _compare_marker(p, b, n, y):
+    """Run the actual declared marker and the emitted kernel with the same draw and cotangent."""
+    surface, = (s for s in SURFACES[p.kind] if s.resolve() is n.target)
+    op = y.tensor.producer
+    data = sb._arguments(surface, b, n)
+    for k, record in enumerate(b.records):
+        values = {key: t.detach().double().requires_grad_(key != "buf") for key, t in record.items()}
+        actual = {name: values[a[k].name] if isinstance(a[k], fx.Node) else a[k] for name, a in data.items()}
+        xs = [actual[name] for name in surface.tensors if actual[name] is not None]
+        w = actual[surface.param[0]] if surface.param else None
+        leaves = xs + ([w] if w is not None else [])
+        sizes = {d: built[k] for built, d in b.dims.items()}
+        ctx = SimpleNamespace(training=True, factor=lambda op: 1.0, size=sizes.__getitem__,
+                              buffer=values.__getitem__)
+        with torch.random.fork_rng(devices=[]):
+            state = torch.get_rng_state()
+            reference = n.target(**actual)
+            torch.set_rng_state(state)
+            if surface.pairs:
+                xs = [x.movedim((-2, -1), (1, 2)) for x in xs]
+            emitted = p.run(op, xs, w, ctx) if op is not None else xs[0]
+            if surface.pairs:
+                emitted = emitted.movedim((1, 2), (-2, -1))
+        torch.testing.assert_close(emitted, reference, rtol=0, atol=0)
+        dy = torch.randn_like(reference)
+        a = torch.autograd.grad(reference, leaves, dy)
+        z = torch.autograd.grad(emitted, leaves, dy)
+        torch.testing.assert_close(z, a, rtol=0, atol=0)
 
 
 def test_registry_without_core_and_late_import():
@@ -217,7 +260,6 @@ def test_registry_without_core_and_late_import():
             assert sorted(SURFACES) == sorted(ALLOWED["hooks"][hook])
         for kind, declarations in SURFACES.items():
             assert sb.traced(declarations) == PRIMITIVES[kind].traced()
-        from types import SimpleNamespace
         sys.modules["timm.layers.drop"] = SimpleNamespace(drop_path=lambda x: x)
         assert sb.traced(SURFACES["dropout"]) == PRIMITIVES["dropout"].traced()
 
@@ -251,7 +293,10 @@ def fault(case):
     if case == "buffer":
         b.records[-1]["buf"] = torch.randn(6)
     if case == "grouped":
-        b.values["w"].parameter_map = ("transpose",)
+        shipped(p, b, n)  # a second use in reversed group order, unchanged shape
+        b.values["w"].parameter_map = ParameterMap(1., 1., lambda w: w.flip(0))
+        for record in b.records:
+            record["w"] = record["w"].flip(0)
     return p, b, n
 
 
@@ -262,15 +307,22 @@ def test_all_builds_and_direct_storage(case):
             shipped(*fault(case))
     else:
         shipped(*fault(case))   # reproduces master's unchecked acceptance
+    p, b, n = fault(case)
     with pytest.raises(FrontendError, match="unverified"):
-        run(*fault(case))
+        run(p, b, n)
+    if case == "grouped":
+        assert not b.g.params["w"].tied
+        b.values["w"].parameter_map = None
+        for record in b.records:
+            record["w"] = record["w"].flip(0)
+        assert run(p, b, n).tensor.producer.param.tied
 
 
 def test_program_size_and_shared_edges():
     from tensor_engine import Graph
     g = Graph()
     d = g.dim("d", base_size=4)
-    t = g.input("x", (d,d), encoding="dense")
+    t = g.input("x", (d, d), encoding="dense")
     op = g.sinkhorn(t, d, d, "sink", iters=20).producer
     sink = memo.term_for(PRIMITIVES[op.kind], op).out
     x = term.Input((term.B, term.P, term.feature(d)), 0)
@@ -379,7 +431,7 @@ def test_public_grouped_trace_without_and_with_core():
                      (4, 8), {"x": "BTF"}, objective=CROSS_ENTROPY)
 
     cls = type(PRIMITIVES["grouped"])
-    with patch.object(cls, "trace", lambda p,b,n,args: run(p,b,n)):
+    with patch.object(cls, "trace", lambda p, b, n, args: run(p, b, n)):
         for _ in range(2):
             with patch.object(core, "_LIB", None), pytest.raises(FrontendError, match=core.UNAVAILABLE.name):
                 build()
