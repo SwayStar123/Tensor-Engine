@@ -371,7 +371,7 @@ def coefficients(result, rules=None):
                 "attained_own")
     scales = {site: {k: getattr(result, k)[site] for k in channels if site in getattr(result, k)}
               for site in result.graph.tensors}
-    premises["tensor scales"] = {GradientBound(site, "channels", tuple(values.items()))
+    premises["tensor_scales"] = {GradientBound(site, "channels", tuple(values.items()))
                                  for site, values in scales.items()}
     return Answer(rows, result.factors, result.numeric_scales, premises, scales)
 
