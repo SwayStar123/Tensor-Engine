@@ -158,14 +158,23 @@ Each step: a derive-must-match test (the shipped kind's coefficients from the co
 the derivation golden, or the difference is an explained correction), respelling and variant probes as coefficient
 tests, no-core conservative path, and the deletions in the same change (CLAUDE.md "Calculus first").
 
-## 7. Hooks plan v2
+## 7. Hooks plan v2: re-scope, do not switch per kind
 
-The packets derive hooks from each kind's term; that is the same direction (a kind's hooks and rules both from its
-term is what lets kinds become presets). None of the running packets (D, E, G, O, U, W, X, Z) reads a spelling
-recogniser. Constraints: **R2** is a prerequisite of step 4 and owns the degree reader; **M2**'s `base_value` /
-`predict` for norms and softmax, **J**'s softmax and norm first steps, **T·C4** (norm / delta_rule small-ball) and
-**R2·C2** must not build on `normalise.parts`, `softmax_parts`, `selection.parts` or `rank_one`: they pause those parts
-until steps 4, 5 and 7 expose `normaliser(t)`, `ratio(t)` and `transition(t)`, and proceed with the rest.
+The integration review of the first passes (2026-12-19) found none ready: switching D would newly refuse 31 init moments
+on 68 corpus graphs and crash provenance on 5; O would change release-model readings (no CLT, own-key-reset or
+attainment credit); X and W are partial; E, Z, G and U are blocked on prerequisites. The missing pieces are the same
+laws §1 needs: D lacks a proved additive second-moment identity (the `add` constructor's law), O lacks CLT credit (the
+`Ein` constructor's law). So:
+
+- **No packet switches a kind.** Each packet is re-scoped to the per-constructor fact its hook needs, written once as a
+  case of the constructor fold (§1) and consumed by both the hook and `read`; it lands when the fold covers every
+  constructor its corpus uses, judged by the derivation golden and the generality probes, not by kind.
+- **D and O** build the `add` and `Ein` moment laws (orthogonal addends with the sum and given-input excuses; CLT over the
+  summed count with attainment) in the core, then switch. **X and W** continue as constructor folds (index maps,
+  Lipschitz). **E** merges into step 9 (traced surfaces lower to terms). **Z, G, U** proceed when their prerequisites do.
+- **R2**'s degree reader is §4 (i)'s; **M2** and **J** consume §2's charts and §4's regions for norms and softmax;
+  **T·C4** and **R2·C2** wait for steps 4 and 7. None builds on `normalise.parts`, `softmax_parts`, `selection.parts`
+  or `rank_one`.
 
 ## 8. Out of scope
 
