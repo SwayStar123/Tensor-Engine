@@ -66,7 +66,8 @@ def _contract(t):
 def _wire(op, out, dims):
     from ..claims import NORM_SIGN_EQUIVARIANT
     nodes, wire, labels = scalar.program(op, term.Defn(out))
-    ids = [t.index for t in nodes if isinstance(t, term.Input) and t.one_hot and "embedding" in op.attrs]
+    # An embedding reads ids even when its input is produced upstream, not a one-hot graph leaf.
+    ids = [t.index for t in nodes if isinstance(t, term.Input) and "embedding" in op.attrs]
     acts = " ".join(str(bit) for t in nodes for bit in _contract(t))
     axes = [_list(i for l, i in labels.items() if l.sort == sort)
             for sort in (term.FEATURE, term.KEY, term.POSITION)]
