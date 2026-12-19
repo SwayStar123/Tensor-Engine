@@ -190,6 +190,16 @@ def check_groups(model, groups, writers=(), *, ratio=2):
     check_steps(groups)
 
 
+def check_stock(groups, stock):
+    keys = {"name", "lr", "eps", "betas", "weight_decay", "verification", "gradient_coupled_l2"}
+    assert len(groups) == len(stock)
+    for group, ordinary in zip(groups, stock):
+        assert ordinary.keys() == keys | {"stock", "params"}
+        assert ordinary["stock"] == "AdamW"
+        assert len(ordinary["params"]) == 1 and ordinary["params"][0] is group["params"][0]
+        assert all(group[key] == ordinary[key] for key in keys)
+
+
 def check_steps(groups):
     """Exercise the rendered layouts on independent copies; compare the first and a stateful update."""
     actual = EngineOptimizer([dict(g, params=[torch.nn.Parameter(g["params"][0].detach().clone())]) for g in groups])
@@ -327,10 +337,8 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
         writers = {x.name for x in inputs} if probe.stream_write else set()
         groups = param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75))
         check_groups(model, groups, writers, ratio=ratio)
-        stock = param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75), stock=True)
-        for group, ordinary in zip(groups, stock, strict=True):
-            assert ordinary["stock"] == "AdamW" and ordinary["params"][0] is group["params"][0]
-            assert all(group[key] == ordinary[key] for key in ("name", "lr", "eps", "betas", "weight_decay"))
+        exported = param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75), stock=True)
+        check_stock(groups, exported)
         unchanged()
 
         def whole(weight_key=None):
@@ -365,9 +373,7 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
             # Exercise the actual group references with the full-model VJP, not just detached copies.
             optimizer = EngineOptimizer([dict(group) for group in groups])
             targets = {k: torch.nn.Parameter(v.detach().clone()) for k, v in snapshot.items()}
-            stock = torch.optim.AdamW([dict(params=[targets[group["name"]]],
-                                            **{k: group[k] for k in ("lr", "eps", "betas", "weight_decay")})
-                                       for group in groups])
+            stock = torch.optim.AdamW([dict(group, params=[targets[group["name"]]]) for group in exported])
             for i, key in enumerate(original, 1):
                 original[key].grad = grads[i]
                 targets[key].grad = expected_grads[i]
@@ -559,7 +565,8 @@ def coefficients(result, rules=None):
     assert not result.coupled_unmet and not result.desiderata_conflicts
     assert not result.unsettled and not result.issues and not result.unsound and not result.violations
     assert result.outside_domain is None and not result.ray_limits
-    assert result.factors == {} and result.numeric_scales == {}
+    assert result.factors == {}, "unexpected free factor"
+    assert result.numeric_scales == {}, "unexpected numeric scale"
     if rules is None:
         rules = parameterize(result, ADAM)
     assert rules.keys() == result.params.keys()
@@ -1419,6 +1426,12 @@ def test_generality_plants():
     groups = param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75))
     check_groups(model, groups)
     first, last = groups
+    stock = param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75), stock=True)
+    check_stock(groups, stock)
+    for fault in (dict(params=first["params"] * 2), dict(params=last["params"]), dict(maximize=True),
+                  dict(verification={**first["verification"], "eps": "proved"})):
+        with pytest.raises(AssertionError):
+            check_stock(groups, [{**stock[0], **fault}, stock[1]])
     with pytest.raises(AssertionError):
         check_groups(model, [dict(first, verification={**first["verification"], "eps": "proved"}), last])
     malformed = dict(first, member_shape=(1, 3))
@@ -1768,10 +1781,17 @@ def test_invalid_answers():
         with pytest.raises(AssertionError):
             coefficients(result, fault)
 
-    for extra in (dict(factors={"probe": Mono.of(width=1)}),
-                  dict(numeric_scales={("probe", "base_factor"): (Mono.of(width=1), "planted")})):
-        with patch(__name__ + ".derive_for", return_value=replace(result, **extra)), pytest.raises(AssertionError):
-            run("rms_user", probe, True)
+    def render_with(extra):
+        def changed(*args, original=derive_for):
+            return replace(original(*args), **extra)
+        with patch(__name__ + ".derive_for", side_effect=changed):
+            return run("rms_user", probe, True)
+
+    assert render_with({}) == run("rms_user", probe, True)
+    with pytest.raises(AssertionError, match="unexpected free factor"):
+        render_with(dict(factors={"probe": Mono.of(width=1)}))
+    with pytest.raises(AssertionError, match="unexpected numeric scale"):
+        render_with(dict(numeric_scales={("probe", "base_factor"): (Mono.of(width=1), "planted")}))
 
     for change in (dict(stock="SGD"), dict(update_identity=("sgd", False)), dict(exposure=Exposure(Mono.of(width=-1))),
                    dict(status=Status.UNREACHED), dict(status=Status.FROZEN), dict(param="W_out")):
