@@ -35,7 +35,7 @@ from tensor_engine.primitives import of
 from tensor_engine.primitives.base import default_start
 from tensor_engine.solve import RayLimit, Violation, _exact_rows, solve_log, unattained_paths
 from tensor_engine.sde import Exposure
-from tensor_engine.roles import parameter_roles
+from tensor_engine.roles import GEOMETRY_FIELDS, parameter_roles
 from tensor_engine.provenance import memoized, zero_set
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import Context
@@ -377,26 +377,35 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
             nodes = list(t.walk(definition.out, bodies=False))
             parts = [interp.value(node).tensor for node in nodes
                      if node is not definition.out and not isinstance(node, (t.Input, t.Param))]
-            logits = [interp.value(node.args[0]).tensor for node in nodes
-                      if isinstance(node, t.Co) and node.fn == "exp"] if probe.mass_axes else []
+            # A normalization input is witnessed by both its output and its local pullback,
+            # independent of which path through the source computes the logits.
+            logits = []
             # Shared cuts can use a fused kernel with slightly different rounding.
             # Resolve equal-value buckets by exact adjoints; never reuse a witness.
             expected = {}
             for v, grad in zip(parts, adjoints(root, parts, cotangent)):
                 value, active, pull = witness(v, grad)
+                if probe.mass_axes == (-1,) and len(boundary) == 1 and v.shape == root.shape and active:
+                    logits.append((v, grad[1]))
                 expected.setdefault((value, active), {}).setdefault(pull, []).append(grad[1])
             for name, (_, v, grad, _) in snapshot.items():
                 value, active, pull = witness(v, grad)
                 bucket = expected.get((value, active))
-                if not bucket and name in boundary and len(logits) == 1 and probe.mass_axes == (-1,):
-                    # Only the actual logits entering normalization may differ by a row constant.
-                    target, = logits
-                    torch.testing.assert_close(target.softmax(-1), root)
+                if not bucket and name in boundary and logits and not flags[name]:
                     torch.testing.assert_close(v.softmax(-1), output, msg="intermediate absent from source")
-                    offset = v - target
-                    torch.testing.assert_close(offset, offset.mean(-1, keepdim=True).expand_as(offset),
-                                               msg="intermediate absent from source")
-                    bucket = expected.get((value_key(target), active))
+                    for target, adjoint in logits:
+                        candidate = expected.get((value_key(target), active))
+                        if not candidate or adjoint is None:
+                            continue
+                        offset = v - target
+                        try:
+                            torch.testing.assert_close(target.softmax(-1), root)
+                            torch.testing.assert_close(offset, offset.mean(-1, keepdim=True).expand_as(offset))
+                            torch.testing.assert_close(adjoint, grad[1])
+                        except AssertionError:
+                            continue
+                        bucket = candidate
+                        break
                 assert bucket, "intermediate value or adjoint absent from source"
                 key = pull if pull in bucket else next(iter(bucket))
                 if key != pull:
@@ -657,6 +666,7 @@ def coefficients(result, rules=None, rendered=None):
     certificate(result)
     assert result.reads is not None and result.exempt is not None
     assert not result.coupled_unmet and not result.desiderata_conflicts
+    assert not result.unstepped and not result.unreached
     assert not result.unsettled and not result.issues and not result.unsound and not result.violations
     assert result.outside_domain is None and not result.ray_limits
     assert result.factors == {}, "unexpected free factor"
@@ -676,7 +686,7 @@ def coefficients(result, rules=None, rendered=None):
         assert (result.scales[name].sigma, result.scales[name].mu) == (p.sigma, p.mu)
         assert r.shape == " x ".join(d.name for d in p.param.shape)
         assert r.stock == "AdamW" and r.update_identity == ("adam", False) and r.exposure == Exposure()
-        assert r.role is not None and r.role == roles[name] and set(r.role.gates) <= result.graph.tensors.keys()
+        assert r.role is not None and r.role == roles[name] and set(r.role.gates) <= result.params.keys()
         assert r.status is Status.STEPPED and r.param == name == p.param.name
         assert not r.refused and not r.past_crossover and not r.ray_limits and not r.lr_crossovers
         row = Coefficients(p.sigma, p.mu, p.grad, r.multiplier, r.init_std, r.lr, r.eps, r.weight_decay,
@@ -740,6 +750,11 @@ def coefficients(result, rules=None, rendered=None):
                                                    p.layer_grads, p.structure)) for k, p in result.params.items()}
     premises["model"] = set(choices(result.assumptions))
     premises["built"] = {GradientBound(k, "built change", (value,)) for k, value in result.built_changes.items()}
+    premises["roles"] = {GradientBound(k, "role", (r.role.role_key, r.role.gates)) for k, r in rules.items()}
+    for key, items in result.grown_operators.items():
+        premises[f"operator/{key}"] = records(items or ())
+    premises["operators"] = {GradientBound(k, "refuted operator" if v is None else "grown operator", ())
+                             for k, v in result.grown_operators.items()}
     premises["assumed"] = {GradientBound(text, "assumed", ()) for text in result.assumed}
     premises["conventions"] = records(result.conventions)
     premises["gradient_sized"] = {GradientBound(name, "gradient-sized", ()) for name in result.gradient_sized}
@@ -901,6 +916,9 @@ def match_shipped(actual, reference, aliases=None):
             if s.kind == "desideratum":
                 family, options, frozen, proof = s.evidence
                 return s._replace(evidence=(family, terms(options), frozen, witness(proof)))
+            if s.kind == "role":
+                key, gates = s.evidence
+                s = s._replace(evidence=(key, tuple(sorted(aliases.get(k, k) for k in gates))))
             if s.kind == "read":
                 r, forward, change, enforced, verdict = s.evidence
                 return s._replace(evidence=(r, witness(forward), witness(change), enforced, verdict))
@@ -914,6 +932,9 @@ def match_shipped(actual, reference, aliases=None):
                 family, options, frozen, witness = s.evidence
                 return s._replace(name=rename(s.name), evidence=(family, tuple(map(affine, options)), frozen,
                                                                translate(witness)))
+            if s.kind == "role":
+                key, gates = s.evidence
+                s = s._replace(evidence=(key, tuple(sorted(aliases.get(k, k) for k in gates))))
             if s.kind == "read":
                 r, forward, change, enforced, verdict = s.evidence
                 r = replace(r, op=aliases.get(r.op, r.op), tensor=aliases.get(r.tensor, r.tensor))
@@ -934,6 +955,12 @@ def match_shipped(actual, reference, aliases=None):
 
     memo = {}
     for name, conditions in reference.premises.items():
+        if name == "roles":
+            # The suffix records every intervening primitive; it is specific to the spelling.
+            def geometry(items):
+                return {s.name: (s.evidence[0][:len(GEOMETRY_FIELDS)], s.evidence[1]) for s in items}
+            assert geometry(map(corresponding, conditions)) == geometry(actual.premises[name])
+            continue
         if name == "verification":
             # Evidence may include additional sites. Each graph's full record is pinned separately.
             evidence = {r.name: dict(r.evidence) for r in actual.premises[name]}
@@ -949,7 +976,7 @@ def match_shipped(actual, reference, aliases=None):
         required = {corresponding(s) for s in conditions}
         missing = {comparison_key(s) for s in required} - {comparison_key(s) for s in found}
         assert not missing, (name, missing)
-        if name in ("exchanges", "gradients", "gradient_sized", "refutations", "assumed", "gradient_qualifications", "evaluated", "model"):
+        if name in ("exchanges", "gradients", "gradient_sized", "refutations", "assumed", "gradient_qualifications", "evaluated", "model", "roles", "operators"):
             assert required == found
         if name == "crossovers":
             # Additional intermediate sites have independent baseline entries.
@@ -1864,6 +1891,22 @@ def test_reference_layouts():
             execute = example(probe, inputs, ratio, dtype)[-1]
             execute(derived, rules, start, out, formula=probe.reference, check_source=True)
 
+    def variant(x, form):
+        axis = x.labels[-1]
+        z = t.co("sub", x, t.Stop(t.red("max", (axis,), x)))
+        two = t.Const((), 2.)
+        if form == "extra exp":
+            two = t.co("exp", t.co("log", two))
+        if form == "inner simplex":
+            two = t.co("mul", two, t.red("sum", (axis,), t.softmax(x, axis)))
+        scaled = t.co("mul", t.Const((), .5), z) if form == "reordered" else t.co("div", z, two)
+        return t.softmax(scaled, axis)
+
+    for form in ("extra exp", "inner simplex", "reordered"):
+        alternate = replace(probe, term=lambda x: variant(x, form))
+        execute = example(alternate, inputs, ratio=2)[-1]
+        execute(derived, rules, start, out, formula=probe.reference, check_source=True)
+
     def temperature(site):
         g, (x,), finish = surround("single")
         scaled = g.scale(x, Mono(), site, base_factor=.5)
@@ -2060,6 +2103,16 @@ def test_invalid_answers():
         certificate(different, request._replace(axis="depth"))
     with pytest.raises(AssertionError):
         certificate(different, request._replace(solution=dict.fromkeys(request.solution, 100)))
+    for field in ("unreached", "unstepped"):
+        with pytest.raises(AssertionError):
+            coefficients(replace(result, **{field: {"W_in": ()}}), rules)
+    for reading in (None, (Stated("missing", "extra operator condition"),)):
+        changed = replace(result, grown_operators={**result.grown_operators, "W_in": reading})
+        with pytest.raises(AssertionError):
+            check_premises("ref/rms_user", coefficients(changed, rules))
+    for role in (rules["W_out"].role, replace(rule.role, gates=("probe",))):
+        with pytest.raises(AssertionError):
+            coefficients(result, {**rules, "W_in": replace(rule, role=role)})
     for field in ("reads", "exempt"):
         with pytest.raises(AssertionError):
             coefficients(replace(result, **{field: None}), rules)
