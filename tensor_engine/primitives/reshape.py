@@ -556,12 +556,13 @@ class Reshape(Gather, Primitive):
         """Regroup feature dims, e.g. ``(heads, head_dim) -> (d_model,)``; sizes must match."""
         if total_size(dims) != x.size:
             raise ValueError(f"reshape of {x.name}: size {total_size(dims)} != {x.size}")
+        order = None if order is None else tuple(order)
         if order is not None and sorted(order) != list(range(len(order))):
             raise ValueError(f"reshape of {x.name}: order {order} is not a permutation")
-        attrs = {} if order is None else {"order": tuple(order)}
+        attrs = {} if order is None else {"order": order}
         output = graph._op(Reshape.kind, (x,), dims, name, **attrs)
-        if x.placement is not None and "order" in attrs and len(attrs["order"]) == len(x.placement):
-            output.placement = tuple(x.placement[k] for k in attrs["order"])
+        if x.placement is not None and order is not None and len(order) == len(x.placement):
+            output.placement = tuple(x.placement[k] for k in order)
         return output
 
     @staticmethod
