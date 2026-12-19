@@ -353,17 +353,17 @@ def test_parameter_values_cover_every_copy_execution_draws(label, make):
     multi = False
     for depths in product((1, 2, 3), repeat=len(streams)):
         model, _ = build(make(), base_depth=dict(zip(streams, depths)))
-        copies: dict[str, list] = {}
+        stored: dict[str, list] = {}
         for key, value in model.params.items():
-            copies.setdefault(key.rsplit("__", 1)[0], []).append(value.detach().flatten())
+            stored.setdefault(key.rsplit("__", 1)[0], []).append(value.detach().flatten())
         graph = model.graph
         values = measurable._values(graph, measurable.provenance.zero_params(graph, {}))
-        for name, drawn in copies.items():
+        for name, drawn in stored.items():
             constant = [x.unique().numel() == 1 for x in drawn]
             assert values[name] is not None or all(constant), (label, depths, name)
             assert values[name] != "random draw" or not any(c and x.numel() > 1 for c, x in zip(constant, drawn)), \
                 (label, depths, name)
-        multi |= any(len(drawn) > 1 for drawn in copies.values())
+        multi |= any(len(drawn) > 1 for drawn in stored.values())
     assert multi == per_layer, label
 
 
