@@ -80,7 +80,9 @@ def _combination(t: Term, op, ctx) -> dict[int, tuple[float, Mono | None]] | Non
                 return {i: (v * c if t.fn == "mul" else v / c, None if q is None or g is None else q + g)
                         for i, (v, q) in inner.items()}
         return None
-    return {} if _constant(t, op, ctx) == 0.0 else None
+    # Only an exactly zero constant is a linear map; a missing coefficient is not a zero.
+    value = _constant(t, op, ctx)
+    return {} if value is not None and not value else None
 
 
 def _cotangent_factor(t: Term, op, ctx) -> float | None:
