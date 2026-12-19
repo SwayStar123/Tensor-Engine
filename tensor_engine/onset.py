@@ -428,8 +428,18 @@ def gradient_cuts(graph: Graph) -> tuple[frozenset[str], dict[str, frozenset]]:
     parameter (`Invariances.null_uses`)."""
     null = invariances(graph, dominated=eps_dominated(graph)).null_uses
 
+    from .defn import blocks
+    paired, zeros = blocks.peers(graph), blocks.permanent(graph)
+    dead = blocks.cuts(graph, zeros)
+
     def cut(op):
         flats, param_flat = of(op).flat_at(op, [None] * len(op.inputs), graph)
+        if op in dead:
+            flags, own_zero = dead[op]
+            flats = [x or y for x, y in zip(flats, flags, strict=True)]
+            param_flat = param_flat or own_zero
+        if op in paired:
+            flats = [f or t.name in zeros for f, t in zip(flats, paired[op].inputs, strict=True)]
         detached = bool(op.attrs.get("parameter_detached"))
         own = op.param is not None and (param_flat or detached or op.output.name in null)
         return frozenset([i for i, flat in enumerate(flats) if flat] + [PARAM] * own)
@@ -633,9 +643,11 @@ def _live_gradients(graph: Graph, values: dict, pzero: dict[str, bool], null: fr
     the loss is invariant to in its parameter, `Invariances.null_uses`), and the zero flags of every tensor's loss
     gradient (an ``ignored`` tensor's, one the loss is invariant to, is zero), at the tensors' known ``values``
     (`_values`; None: not known one), read by `Primitive.backward_zero` (as zero flags) and `Primitive.flat_at`."""
-    from .defn.blocks import peers
+    from .defn.blocks import peers, permanent
     paired = peers(graph)
+    # The all-parameters-live reading still has permanent zeros, e.g. a zero peer block.
     z = _zero_flags(values)
+    z.update(dict.fromkeys(permanent(graph), True))
     gzero = {t: True for t in graph.tensors}
     for t in graph.loss_inputs:             # d(cross-entropy)/d(logits) = p - onehot, never zero
         gzero[t.name] = False

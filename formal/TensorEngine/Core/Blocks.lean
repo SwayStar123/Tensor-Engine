@@ -11,7 +11,6 @@ open Scalar
 /-- Extent identities are exact lengths (fixed) or interned symbolic dimensions.
     The slots are the concat operands in execution order, not a set of sizes. -/
 structure Join where
-  axis : Nat
   slots : List Nat
   sizes : List Nat
   placements : List (Nat × List (Nat × Nat))
@@ -66,8 +65,16 @@ def step (st : Array Weight) (op : Kernel) : Weight :=
 def weights (f : Nat → Node → Kernel) (ns : List Node) :=
   ns.foldl (fun st n => st.push (step st (f st.size n))) #[]
 
-def paired (a b : Join) (target peer : Nat) (like : Array Nat) (p : Program) : Bool :=
-  a.direct && b.direct && a.axis == b.axis && a.sizes == b.sizes &&
+/-- A checked cuts vector is interned once. Bind its occurrence to
+    the consumer's executed slots, including the leading row axes. -/
+structure Port where
+  axis : Nat
+  cuts : Nat
+  output : List Nat
+  input : List Nat
+
+def paired (a b : Port) (target peer : Nat) (like : Array Nat) (p : Program) : Bool :=
+  a.output == a.input && b.output == b.input && a.axis == b.axis && a.cuts == b.cuts &&
   (weights (kernel target peer b.axis like p.labels) p.nodes).back? == some .linear
 
 open Protocol
@@ -75,15 +82,20 @@ open Protocol
 def placement : Parser (Nat × List (Nat × Nat)) := do
   return (← nat, ← repeatP (Prod.mk <$> nat <*> nat) (← nat))
 
-def readJoin : Parser Join := do return ⟨← nat, ← ids, ← ids, ← repeatP placement (← nat)⟩
+def checkJoin : Parser String := do
+  let j : Join := ⟨← ids, ← ids, ← repeatP placement (← nat)⟩
+  if !(← get).isEmpty then throw "trailing input"
+  return toString j.direct
+
+def port : Parser Port := do return ⟨← nat, ← nat, ← ids, ← ids⟩
 
 /-- Count all uses including seeds along a path. Multiple uses bar
     interpreting the total adjoint, never a forward support analysis. -/
 def single (uses : Nat) := uses == 1
 
 def run : Parser String := do
-  let a ← readJoin
-  let b ← readJoin
+  let a ← port
+  let b ← port
   let one := single (← nat)
   let ok := paired a b (← nat) (← nat) (← ids).toArray (← ScalarApi.program)
   if !(← get).isEmpty then throw "trailing input"

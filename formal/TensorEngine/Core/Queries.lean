@@ -64,6 +64,7 @@ def proved : List (String × List String) :=
    ("alternating", ["TensorEngine.Core.Alternating.check_sound"]),
    ("blocks", ["TensorEngine.Core.Blocks.paired_sound", "TensorEngine.Core.Blocks.single_sound"]),
    ("blocks.alike", ["TensorEngine.Core.Blocks.alike_sound"]),
+   ("blocks.join", ["TensorEngine.Core.Blocks.direct_sound"]),
    ("blocks.disjoint", ["TensorEngine.Core.Blocks.disjoint_sound"]),
    ("blocks.still", ["TensorEngine.Core.Blocks.still_sound"]),
    ("scalar", ["TensorEngine.Core.Scalar.analyze_sound", "TensorEngine.Core.Scalar.facts_sound",
@@ -213,6 +214,7 @@ def query (request : String) : Except String String :=
     | some "time.schedule" | some "time.dominant" | some "time.clip" => TimeProgramApi.run.run' tokens
     | some "blocks" => Blocks.run.run' tokens.tail
     | some "blocks.alike" => Blocks.compareBlock.run' tokens.tail
+    | some "blocks.join" => Blocks.checkJoin.run' tokens.tail
     | some "blocks.disjoint" => Blocks.forward.run' tokens.tail
     | some "blocks.still" => Blocks.changes.run' tokens.tail
     | some "box.corner" => Box.run.run' tokens

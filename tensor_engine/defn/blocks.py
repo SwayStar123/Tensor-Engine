@@ -97,9 +97,18 @@ def _wire(join, out, sizes):
     if any(part.dim is None for part in axes):
         return None
     slots = sequence(a.index for a in out.args)
-    cuts = sequence(width(part.dim) for part in axes)
+    cuts = tuple(width(part.dim) for part in axes)
     bindings = [placement(a, part) for a, part in zip(out.args, axes, strict=True)]
-    return None if None in bindings else f"{slots} {cuts} {sequence(bindings)}"
+    if None in bindings or core.ask(f"blocks.join {slots} {sequence(cuts)} {sequence(bindings)}") != "true":
+        return None
+    # Intern a checked vector once; a reader never reserializes the partition.
+    return sizes.setdefault(("cuts", cuts), len(sizes))
+
+
+def _slots(tensor, labels):
+    """Physical port, in execution order. Leading slots have no feature index."""
+    indices = {l: i for i, l in enumerate(reads.feature_labels(tensor, labels), 1)}
+    return sequence(indices.get(l, 0) for l in labels)
 
 
 @lru_cache(maxsize=4096)
@@ -131,9 +140,12 @@ def _pair(reader, d, i, joins, uses, *, bindings=None):
             if out not in cache:
                 cache[out] = _wire(join, out, sizes)
             axes.append(labels[axis])
-            sides.append(cache[out])
-        if None not in sides:
-            return _reply(axes[i], sides[i], axes[j], sides[j], f"{uses} {i} {j} {shapes} {wire}")
+            if cache[out] is None:
+                return "unknown"
+            source = _slots(join.output, out.labels)
+            target = _slots(reader.inputs[k], ports[k].labels)
+            sides.append(f"{cache[out]} {source} {target}")
+        return _reply(axes[i], sides[i], axes[j], sides[j], f"{uses} {i} {j} {shapes} {wire}")
     except (NotImplementedError, ValueError, core.CoreError):
         return None  # no labelled adjoint or no binding through this placement
 

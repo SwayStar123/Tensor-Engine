@@ -151,21 +151,27 @@ private theorem weights_sound {s : Layout} {src fixed u v t p like ns} {c : Nat 
         (fun _ _ h => keeps h)
     exact ok i
 
+/-- Exact, ordered cuts in the source slots and no broadcast on
+    any other label. This part is independent of every consumer. -/
+theorem direct_sound {j : Join} (ok : j.direct) :
+    j.slots = List.range j.sizes.length ∧ j.cuts = j.sizes.map some ∧
+    j.frames = List.replicate j.sizes.length (j.frames.headD []) := by
+  simp only [Join.direct, Bool.and_eq_true, beq_iff_eq] at ok
+  exact ⟨ok.1.1.2,ok.1.2,ok.2⟩
+
 /-- The actual adjoint commutes with arbitrary coordinate multipliers,
-    including masks of any block. No equality of distributions is asserted. -/
+    including masks of any block. No equality of distributions is asserted.
+    `cuts` decodes the interned vectors certified by direct_sound. -/
 theorem paired_sound {a b target peer like} {p : Scalar.Program} (ok : paired a b target peer like p)
-    (build : Nat → Nat) (size : Nat → Nat → Nat) {c : Nat → ℝ} {src fixed u v}
-    (run : Executes ⟨b.axis,(b.sizes.map build).sum,p.labels,size⟩ src fixed u target peer like p.nodes)
-    (scaled : Executes ⟨b.axis,(b.sizes.map build).sum,p.labels,size⟩
+    (cuts : Nat → List Nat) (build : Nat → Nat) (size : Nat → Nat → Nat) {c : Nat → ℝ} {src fixed u v}
+    (run : Executes ⟨b.axis,((cuts b.cuts).map build).sum,p.labels,size⟩ src fixed u target peer like p.nodes)
+    (scaled : Executes ⟨b.axis,((cuts b.cuts).map build).sum,p.labels,size⟩
       (scaleAt b.axis c src) fixed v target peer like p.nodes) :
-    a.axis = b.axis ∧ a.slots = List.range a.sizes.length ∧ b.slots = List.range b.sizes.length ∧
-    a.cuts = a.sizes.map some ∧ b.cuts = b.sizes.map some ∧
-    a.frames = List.replicate a.sizes.length (a.frames.headD []) ∧
-    b.frames = List.replicate b.sizes.length (b.frames.headD []) ∧
-    a.sizes = b.sizes ∧ v (p.nodes.length-1) = scaleAt b.axis c (u (p.nodes.length-1)) := by
-  simp only [paired, Join.direct, Bool.and_eq_true, beq_iff_eq] at ok
-  obtain ⟨⟨⟨⟨⟨⟨⟨_,ha⟩,ca⟩,fa⟩,⟨⟨_,hb⟩,cb⟩,fb⟩,axis⟩,sizes⟩,last⟩ := ok
-  refine ⟨axis,ha,hb,ca,cb,fa,fb,sizes,?_⟩
+    a.axis = b.axis ∧ a.output = a.input ∧ b.output = b.input ∧ cuts a.cuts = cuts b.cuts ∧
+    v (p.nodes.length-1) = scaleAt b.axis c (u (p.nodes.length-1)) := by
+  simp only [paired, Bool.and_eq_true, beq_iff_eq] at ok
+  obtain ⟨⟨⟨⟨ha,hb⟩,axis⟩,sizes⟩,last⟩ := ok
+  refine ⟨axis,ha,hb,congrArg cuts sizes,?_⟩
   obtain ⟨size',h⟩ := weights_sound run scaled
   rw [Array.back?_eq_getElem?,size'] at last
   specialize h (p.nodes.length-1)
