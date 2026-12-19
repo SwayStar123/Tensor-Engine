@@ -243,3 +243,14 @@ def test_unit_axis_cannot_cross_the_position():
     aligned = args[0], t.Input(args[0].labels, 1)
     clean = t.Defn(t.recurrence(aligned, (t.B, d), args[0].labels, Mono(), update, "test"))
     assert core.transition_radius(op, clean) == 1
+
+
+def test_step_roll_needs_an_evaluable_shift():
+    def rotated(shift):
+        def step(axis, s, u):
+            return t.co("add", u, t.move(s.labels, t.Mod(axis, axis, shift=shift), s))
+        return scan(step, (0, 1))
+
+    # TermEval can evaluate a literal, but a dimension name isn't a label extent.
+    assert core.transition_radius(*rotated(-7)) == 1
+    assert core.transition_radius(*rotated(Graph().dim("shift"))) is None
