@@ -104,24 +104,14 @@ def analyse(graph: Graph, init: dict | None = None) -> Facts:
     return provenance._cached("measurable", graph, init, lambda given: _analyse(graph, given))
 
 
-def _values(graph: Graph, zero: frozenset, blocks) -> dict[str, str | None]:
-    """Each parameter's value at init over every storage copy execution may draw (`GraphModel.initial_params` draws
-    each unseen (parameter, layer) key at the first use reaching it): copy 0 at its first use, and, the depths unknown
-    here, further copies at any use inside a repeated block (a deeper stream reaches new layers; a depth-tied parameter
-    has copy 0 only). `unknown_value`'s kind where all these agree, None where every one is known (zero, or a
-    constant), "mixed init" where they differ: an atom, but no draw of one law."""
+def _values(graph: Graph, zero: frozenset) -> dict[str, str | None]:
+    """Each parameter's value at init (`unknown_value`'s kind; None where known: zero, or a constant), one law over
+    every storage copy (each copy is drawn by its first use's law, `Param.init_use`)."""
     from .primitives.base import unknown_value
-    inside = {id(op) for block in blocks.values() for op in block.ops}
-    drawing: dict[str, list[Op]] = {}
-    for op in graph.ops:
-        if op.param is not None:
-            uses = drawing.setdefault(op.param.name, [])
-            if not uses or id(op) in inside and not op.param.depth_tied:
-                uses.append(op)
     values = {}
-    for name, ops in drawing.items():
-        kinds = {unknown_value(o) for o in ops}
-        values[name] = None if name in zero else kinds.pop() if len(kinds) == 1 else "mixed init"
+    for op in graph.ops:
+        if op.param is not None and op.param.name not in values:
+            values[op.param.name] = None if op.param.name in zero else unknown_value(op)
     return values
 
 
@@ -143,7 +133,7 @@ def _analyse(graph: Graph, init: dict) -> Facts:
     zero = provenance.zero_params(graph, init)
     zeros = onset.zero_at_init(graph, zero)[1]
     streams = blocks(graph)
-    values = _values(graph, zero, streams)
+    values = _values(graph, zero)
     draws = _random_draws(values)
     flips = _certified_flips(graph, draws)
     local = {name: provenance.local_sources(graph, block) for name, block in streams.items()}
