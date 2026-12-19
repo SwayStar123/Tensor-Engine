@@ -1507,8 +1507,9 @@ SURVIVING_SHARE = Stated(
 POWER_FLOOR = Stated(
     "power floor",
     "The multiplier is exactly (q^d + epsilon)^(-1/d) for fixed d > 0, epsilon > 0 and a positive "
-    "degree-one gauge off zero, extended by zero. Derivative estimates require differentiability at "
-    "the tested nonzero rows, finite-change estimates the stated gauge Lipschitz bound.")
+    "degree-one gauge off zero, extended by zero. Derivatives use differentiability of q at tested "
+    "nonzero rows or continuity at zero. Change bounds use the gauge Lipschitz constant G and value "
+    "cap M, and angular estimates also the tested lower radius m and chord bound L.")
 
 BALANCED_ROW_ENERGY = Stated(
     "balanced row energy",

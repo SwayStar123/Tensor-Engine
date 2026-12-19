@@ -399,5 +399,6 @@ CENTRED_SPHERE = Claim(
 )
 
 CLAIMS = (SPHERE_VALUE, SPHERE_CHANGE, SPHERE_BACKWARD, FLOORED_STATISTIC, CENTRED_SPHERE)
-EXTRA_THEOREMS = ("Sphere.oblique", "Sphere.floor_pair", "Sphere.diff_errors", "Sphere.Gauge.unit")
+EXTRA_THEOREMS = ("Sphere.oblique", "Sphere.floor_pair", "Sphere.diff_errors",
+                  "Sphere.Gauge.unit", "Sphere.Gauge.invariant")
 __all__ = claim_exports(globals())

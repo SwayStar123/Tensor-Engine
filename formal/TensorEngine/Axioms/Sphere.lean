@@ -40,5 +40,6 @@ namespace TensorEngine
 #print axioms Sphere.floor_pair
 #print axioms Sphere.diff_errors
 #print axioms Sphere.Gauge.unit
+#print axioms Sphere.Gauge.invariant
 
 end TensorEngine
