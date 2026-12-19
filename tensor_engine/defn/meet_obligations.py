@@ -48,7 +48,7 @@ class Coverage:
     layers: tuple[int, ...]
     across: tuple[tuple[int, int], ...]
     means: tuple[int, ...]
-    sites: tuple[Site, ...]
+    _sites: tuple[Site, ...]
     refusal: str | None = None
 
     def require_row(self, index: int) -> Mixture:
@@ -73,7 +73,7 @@ class Coverage:
         """A missing program is not an empty list of reductions."""
         if self.refusal is not None:
             raise DerivationError(self.refusal)
-        return self.sites
+        return self._sites
 
 
 def _top(op, why):

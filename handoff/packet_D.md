@@ -25,13 +25,13 @@ well-formed Defn wire and label/extent correspondence; the codec itself is a dif
 |sites[i], children, ports/resources|coverage_sound for any two reads at i; evaluation_sound: changing unreported inputs cannot change that value for ordered local functions of children and own resources (fixed layout, run, supplied callbacks/draw keys)|claim binding, not independence; require() refuses unknown|
 |over, feature/position, layers, along/uncorrelated, means/across|coverage_sound + obligations_sound charge each read on each reduced label and loop; reductions_sound identifies each sum and Ein product box on Fragment executions|provenance may-sets, not proof of any cross moment; unknown all ports/axes|
 |memory|memory_sound: Rec, effective declaration iff root with Defn.coherence, otherwise Rec.memory|delta_rule.sum_rule and G read this, never guess from normalisation. Not proof of decay. Refuse missing horizon|
-|require_row(i), row_count(i)|mixture_sound: actual shifted exponential numerator, denominator and weighted product summed on the same axis; fragment_eval supplies Fragment on Term.evaluable. Else require the local sum, max, stop, Ein and arithmetic equations at the executed extents, finite logits and nonempty row. Count is that label's **declared growth**, not its finite length.|Only charge that occurrence. No row or missing count → refuse required read. A masked -∞ or unproved execution gets no real-valued identity credit; retain obligations and establish the separate visibility/masked contract before use.|
+|require_row(i), row_count(i)|mixture_sound: actual shifted exponential numerator, denominator and weighted product summed on the same axis (either factor order); mass_sound gives unit mass for a nonempty finite row. fragment_eval supplies Fragment on Term.evaluable. Else require the local sum, max, stop, Ein and arithmetic equations at the executed extents, finite logits and nonempty row. Count is that label's **declared growth**, not its finite length.|Only charge that occurrence. No row or missing count → refuse required read. A masked -∞ or unproved execution gets no real-valued identity credit; retain obligations and establish the separate visibility/masked contract before use.|
 |sum, given_input, across_moment, weights|No such positive permissions returned.|Always keep full obligations. No weakening to zero covariance, norm-only exemption, consumed Gram or zero-init uniformity. Require an independent proof at this use or state the premise / record correlation.|
 
 ## Switch (one integration owner)
 
 1. Import MeetCoverageApi into Core/Queries; dispatch `reads.coverage` to MeetCoverage.query,
-   register all eight names above in `proved`, import Proofs.Core.MeetCoverage in Proofs/Core/Axioms
+   register all nine names above in `proved`, import Proofs.Core.MeetCoverage in Proofs/Core/Axioms
    and move its prints there. Remove standalone te_meet_call and the tests' temporary linker.
    Wire the native ask through core.py and @core.verified, update test_core's fallback registry.
    Gate *before* memoisation as here. Unknown (?) and unavailable have full may sets and distinct
@@ -62,7 +62,7 @@ well-formed Defn wire and label/extent correspondence; the codec itself is a dif
    the 22 names below from tests/primitive_hooks.json:dependence. Remove unused imports, recheck
    MRO/dispatch, migrate shared plant keys, rebuild and run V0 on the combined head.
 
-## Differential manifest
+## Differential manifest (202 op occurrences on the pinned corpus)
 
 All additions below are **may** requirements. F means both along and uncorrelated on all
 logical feature axes of the affected ports (possibly already partly present); P means means,

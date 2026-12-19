@@ -83,6 +83,7 @@ def test_permuted_alias_expands_to_a_real_consumer(query):
     d = g.dim("d", width=1)
     x = g.input("x", d, encoding="dense")
     y = g.input("y", d, encoding="dense")
+    x.layout = y.layout = ("batch", 2, d)
     parts = tuple(term.feature(d, str(i)) for i in range(3))
     joined = term.feature(g.dim("joined", width=1))
     inputs = [term.Input((term.B, term.P, label), i) for label, i in zip(parts, (2, 0, 1))]
@@ -108,8 +109,8 @@ def test_depth_partial_meeting_refuses_the_independent_rms(query):
     assert model.predicted_rms(2)["read"] == pytest.approx([2 ** -0.5])
     got = meets.read(op, query)
     row = got.require_row(-1)
-    assert got.sites[row.value].ports == (0, 1)
-    assert any(isinstance(x, term.Param) for x in got.sites[row.logits].resources)
+    assert got.require()[row.value].ports == (0, 1)
+    assert any(isinstance(x, term.Param) for x in got.require()[row.logits].resources)
     with patch.object(of(op), "dependence", return_value=Dependence(pairs=got.pairs)):
         model = build(g)
         assert model.correlated["read"][0].sources == ("x",)
@@ -129,8 +130,8 @@ def test_shared_values_and_logits_keep_their_own_count(query, growing):
     got = meets.read(op, query)
     row = got.require_row(-1)
     assert got.row_count(-1) == block.size
-    assert got.sites[row.logits].ports == (1,)
-    assert got.sites[row.value].ports == (0,)
+    assert got.require()[row.logits].ports == (1,)
+    assert got.require()[row.value].ports == (0,)
     binding = Dependence(pairs=got.pairs, averaged=got.row_count(-1), across=got.across)
     with patch.object(of(op), "dependence", return_value=binding):
         record = provenance.correlated_operands(g)[0][0]
@@ -155,6 +156,21 @@ def _read_term(op, out, query):
         return meets.read(op, query)
 
 
+def test_inner_row_with_the_weights_second_cannot_be_borrowed_by_the_outer_sum(query):
+    op = _pair()
+    f = term.feature(op.inputs[0].dims[0])
+    labels = (term.P, f)
+    x, y = (term.Input(labels, i) for i in range(2))
+    inner = term.red("sum", (f,), term.co("mul", y, term.softmax(x, f)))
+    got = _read_term(op, term.red("sum", (term.P,), inner), query)
+    row = got.require_row(-2)
+    assert row.axis == f
+    assert got.require()[row.logits].ports == (0,)
+    assert got.require()[row.value].ports == (1,)
+    with pytest.raises(DerivationError, match="normalising axis"):
+        got.require_row(-1)
+
+
 def test_selectors_auxiliary_edges_and_repeated_ports(query):
     op = _pair()
     f = term.feature(op.inputs[0].dims[0])
@@ -172,7 +188,7 @@ def test_selectors_auxiliary_edges_and_repeated_ports(query):
     total = term.red("sum", (term.P,), term.co("add", term.co("sq", x), buf))
     got = _read_term(op, total, query)
     assert got.require()[-1].resources == (buf,)
-    assert got.means == (0,) and got.sites[-1].mixture is None
+    assert got.means == (0,) and got.require()[-1].mixture is None
 
 
 def test_linear_wire_and_warm_scope(query):
@@ -186,8 +202,8 @@ def test_linear_wire_and_warm_scope(query):
             got = meets.read(op, query)
             assert meets.read(op, query) is got
             encode.assert_called_once()
-    assert len(got.sites) == 1201
-    assert all(s.children == (i, i) and s.ports == (1,) for i, s in enumerate(got.sites[1:]))
+    assert len(got.require()) == 1201
+    assert all(s.children == (i, i) and s.ports == (1,) for i, s in enumerate(got.require()[1:]))
     g = Graph()
     a, b = g.dim("rows"), g.dim("cols")
     x = g.input("x", (a, b), encoding="dense")
