@@ -26,7 +26,6 @@ from .dependence import Gather
 from .depth_stack import DepthStack, _count_key, appended, stack_depth, stack_start
 from ..defn import term
 from ..defn.fold import GROWN_RESPONSE_READ, grown_response, summed_forward
-from .residual import summed_share
 
 STACK, ENTRY, DEPTH = Input(0), Input(1), Attr("depth")         # the stack's blocks (`Primitive.depth_rules`)
 PUSHED = dict(stream=STACK, factor=ONE_, depth=DEPTH, branch=ENTRY)     # the stack's start plus the entries over depth
@@ -49,7 +48,7 @@ class DepthPush(Gather, Primitive):
     gradient_order = first_order
     first_step_excluded = (
         "writes an entry of the depth stack, an axis the first-step `Stat` does not carry (see depth_stack)")
-    stream_role = "update"
+    stream_hint = "update"
 
     builders = ("depth_push",)
 
@@ -76,12 +75,6 @@ class DepthPush(Gather, Primitive):
     def capture_inputs(self, op, laws, scales):
         return leading_indices([scales[t.name] for t in op.inputs])
 
-    def capture_write_scale(self, op, scales):
-        return scales[op.inputs[1].name]
-
-    def capture_write_inputs(self, op, laws, scales):
-        return (1,)
-
     # ----- theory ----------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(
         "depth_push",
@@ -95,9 +88,6 @@ class DepthPush(Gather, Primitive):
                                     Sum(Ref("over_depth"), Change(1))))),
         backward=(G, G))                    # the stack's gradient, and the new entry's (an entry's: the stack's)
     claims = rule_set.claims()
-
-    def depth_share(self, op, derivation):
-        return summed_share(self, op, derivation)
 
     def own_stated(self, op, assumptions=None):
         """`UNCORRELATED` behind the entries' CLT sum, unless they are depth-tied (read coherently)."""

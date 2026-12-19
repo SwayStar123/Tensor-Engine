@@ -56,7 +56,7 @@ def stated(sources: tuple[Tensor, ...]) -> tuple[Stated, ...]:
 
 def scalar_cone_op(op: Op) -> bool:
     """A cone op: a fixed scalar function with no growing factor (a growing one bounds the cone: its output is a source)."""
-    return (op.param is None and of(op).scalar_function(op) is not None and of(op).stream_role is None
+    return (op.param is None and of(op).scalar_function(op) is not None and op.stream_role is None
             and (not op.has_factor or op.attrs.get("factor") == ONE))
 
 

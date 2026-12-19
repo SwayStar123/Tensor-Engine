@@ -6,13 +6,13 @@ import TensorEngine.Proofs.HyperDepth.Stack
 namespace TensorEngine
 
 /-- For at least two iterations and any logits, every column sum of the executed mixer is at most n/(n+eps), so each column leaks at least eps/(n+eps) of a copy-constant stream.
-    Used by: a special case of the "Sinkhorn leakage over depth" assumption (primitives/sinkhorn.py `_leakage`, iters >= 2); no rule reads it. -/
+    Used by: a special case of the "Sinkhorn leakage over depth" assumption (defn/alternating.py `_leakage`, iters >= 2); no rule reads it. -/
 def sinkhorn_leakage_identity : Prop :=
   ∀ {n iters : ℕ} {eps : ℝ}, 1 ≤ n → 0 < eps → 2 ≤ iters → ∀ (Z : Fin n → Fin n → ℝ) (j : Fin n),
     ∑ i, Ops.sinkhorn iters eps Z i j ≤ (n : ℝ) / (n + eps)
 
 /-- Executed stack: with mixers Ops.sinkhorn iters eps Z_l (eps > 0, iters >= 2, any logits) the sup norm of the streams obeys |X_l| <= q^l |X_0| + sum_{j<l} q^(l-1-j) |write_j|, q = n/(n+eps), and, writes bounded by W, |X_l| <= q^l |X_0| + W (n+eps)/eps. So the stream collapses once eps L / n -> infinity and W n / eps -> 0 (any depth-scaled write at fixed eps, not if eps shrinks with depth); the factor is large: (n+eps)/eps ~ 4.0e6 at the default eps = 1e-6 with n = 4 streams (mHC), and the bound halves a write-free stream in ln 2 / ln(1+eps/n) ~ 2.8e6 blocks; executed column sums measure 1 - eps (|Z| <= 1, float64), not n/(n+eps), so a copy-constant stream halves about n = 4 times sooner (~6.9e5 blocks).
-    Used by: a special case of the "Sinkhorn leakage over depth" assumption (primitives/sinkhorn.py `_leakage`, its "only if"); no rule reads it. -/
+    Used by: a special case of the "Sinkhorn leakage over depth" assumption (defn/alternating.py `_leakage`, its "only if"); no rule reads it. -/
 def sinkhorn_stack_sup_identity : Prop :=
   (∀ {n d iters : ℕ} {eps σ : ℝ}, 0 < eps → 2 ≤ iters → ∀ (Z : ℕ → Fin n → Fin n → ℝ)
       (X : ℕ → Fin n → Fin d → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ),
@@ -62,7 +62,7 @@ def sinkhorn_stack_consensus_identity : Prop :=
           L * (hγ * W0 + Real.sqrt n * Real.sqrt d * (4 * Real.exp (8 * H) * eps * R))))
 
 /-- The executed Sinkhorn's row sums (`torch_ops.sinkhorn`: softmax + eps, column step, iters - 1 (row, column) rounds, + eps in each denominator) under |Z| <= H with 4 exp(8 H) eps <= 1. Softmax + eps entries' cross ratios are at most exp(4 H), so the projective diameter of the kernel, and of every diagonal scaling of it, is Delta <= 4 H and positive maps by it contract Hilbert's metric d by q = tanh(H) (Birkhoff 1957, Bushell 1973). With D_t = d(row sums after round t, 1) (D_0: after the initial column step), D_0 <= 4 H q (the kernel's rows sum alike, its column sums lie within exp(+-2 H)), and each round gives D_(t+1) <= q (q D_t + g) + g, g = log(1 + eps / m), m = 1 / (4 exp(8 H)) (SINKHORN_EXECUTED's pre-step floor: a step's +eps moves its scaling by at most that factor, and adding a constant to a positive vector never increases its distance to 1). Proved here: that recursion gives D_t <= q^(2 t) D_0 + g (1 - q^(2 t)) / (1 - q) (t = iters - 1 for the executed op); and positive r with every ratio r_i / r_j <= exp(d) and sum in [(1 - e) n, n] (the final column sums, e = eps / (m + eps)) has 1 - e <= exp(d) r_j and r_j <= exp(d), so every row sum lies within delta = max(exp(d) - 1, 1 - (1 - e) exp(-d)) of 1.
-    Used by: primitives.sinkhorn.retention_terms, the row sums' defect delta it returns. -/
+    Used by: defn.alternating.retention_terms, the row sums' defect delta it returns. -/
 def sinkhorn_row_defect_identity : Prop :=
   (∀ (q g D0 : ℝ) (D : ℕ → ℝ), 0 ≤ q → q < 1 → D 0 ≤ D0 →
       (∀ t, D (t + 1) ≤ q * (q * D t + g) + g) →
@@ -72,7 +72,7 @@ def sinkhorn_row_defect_identity : Prop :=
       ∀ j, 1 - e ≤ Real.exp d * r j ∧ r j ≤ Real.exp d)
 
 /-- One block Y_k = sum_j M_jk X_j + s c_k b of streams X = 1 mu^T + D (S = ||D||_F^2) mixed by the executed Sinkhorn under |Z| <= H: its row sums are within delta of 1 (SINKHORN_ROW_DEFECT), its column sums in [1 - e, 1), n times its least entry alpha >= m (SINKHORN_EXECUTED), so M^T = (alpha / n) J + N with N >= 0 and the centring P has ||P M^T P|| <= sqrt(||N||_1 ||N||_inf) <= tau = sqrt((1 - m) (1 + delta - m)). The mean reads the row sums: mean Y = r_bar mu + (1/n) (r - r_bar 1)^T D and ||r - r_bar 1|| <= ||r - 1|| <= sqrt(n) delta, so ||mean Y|| >= (1 - delta) ||mu|| - delta sqrt(S / n); ||D'|| <= sqrt(n) e ||mu|| + tau sqrt(S). A write b odd in a fresh draw that X, M and c are not computed from, with c_k >= 0 (sum_k (c_k - c_bar)^2 <= n (n - 1) c_bar^2), adds W to E||mean||^2 and at most n (n - 1) W to E S. Proved here: (1 - phi) a^2 - (1/phi - 1) b^2 <= y^2 for y >= a - b, y >= 0 (stated times phi); with E S <= K E||mu||^2, K >= n (n - 1), and (1 + theta) tau^2 K + (1 + 1/theta) n e^2 <= K rho, rho = (1 - phi) (1 - delta)^2 - (1/phi - 1) delta^2 K / n, the block keeps E||mean||^2 >= rho times its input's and E S <= K E||mean||^2, so over L blocks from a start with E S <= K E||mu||^2 (exact copies, S = 0, or the output of blocks keeping it) it keeps rho^L; and at K = n x^2, phi = delta x / (1 - delta), theta = e / (tau x) (delta, e, tau > 0) with tau + e / x <= 1 - delta - delta x those hypotheses hold and rho = (1 - delta - delta x)^2, the engine's closed form at x = sqrt(n - 1).
-    Used by: primitives.sinkhorn.mean_retention, the per-block share rho it returns. -/
+    Used by: defn.alternating.mean_retention, the per-block share rho it returns. -/
 def stream_mean_retention_identity : Prop :=
   (∀ (a b φ y : ℝ), 0 ≤ a → 0 ≤ b → 0 < φ → φ ≤ 1 → a - b ≤ y → 0 ≤ y →
       φ * ((1 - φ) * a ^ 2) - (1 - φ) * b ^ 2 ≤ φ * y ^ 2) ∧

@@ -515,6 +515,7 @@ class RuleSet:
     reads_logits: bool = False
     # Module defining the instruction transfer, for its named subexpressions in generated Lean.
     source: str | None = field(default=None, repr=False)
+    state_direction: Stated | None = None     # premise for a verified projection off a history mixture
 
     def __post_init__(self):
         if isinstance(self.backward, Each) and self.backward.first:
@@ -563,10 +564,15 @@ def walk(node, lean: bool = False):
     """The node and everything under it (expressions, conditions, strings), in pre-order; ``lean``: only what Lean
     reads (not a node's `python_only` fields)."""
     yield node
+    for child in children(node, lean):
+        yield from walk(child, lean)
+
+
+def children(node, lean: bool = False):
     skipped = getattr(node, "python_only", ()) if lean else ()
     for name, value in vars(node).items():
         for child in (value if isinstance(value, tuple) else (value,)):
             if isinstance(child, tuple):        # a claim's (name, argument) or a case's (values, expression)
                 child = child[1]
             if name not in skipped and isinstance(child, (Expr, Cond, Str)):
-                yield from walk(child, lean)
+                yield child

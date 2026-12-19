@@ -2295,7 +2295,7 @@ def test_an_mhc_streams_mean_keeps_half_its_starts_moment_under_its_checked_sink
     from tensor_engine.assumptions import SINKHORN_RANGE_CHECK
     from tensor_engine.crossover import FLOORED_DIVISOR
     from tensor_engine.primitives.base import Premise, premised_base
-    from tensor_engine.primitives.sinkhorn import mean_retention
+    from tensor_engine.defn.alternating import mean_retention
     from tensor_engine.defn.retention import largest_bound
     from tensor_engine.validate import _backward_pass
     d = _premised_mhc(logit_scale=0.05)
@@ -2331,7 +2331,7 @@ def test_the_executed_sinkhorn_meets_its_retention_terms_and_rho_is_its_claims_a
     its column sums in [1 - e, 1) and ||P M^T P|| <= tau (`retention_terms`); `mean_retention` is
     claims.STREAM_MEAN_RETENTION's rho at K = n (n - 1) and phi = delta x / (1 - delta), whose invariant holds at
     theta = e / (tau x); and copies mixed by 50 executed blocks keep at least rho^50 of their mean square."""
-    from tensor_engine.primitives.sinkhorn import mean_retention, retention_terms
+    from tensor_engine.defn.alternating import mean_retention, retention_terms
     n, eps, iters, blocks = 4, 1e-6, 20, 50
     e, delta, tau = retention_terms(n, eps, iters, h)
     generator = torch.Generator().manual_seed(0)
@@ -2461,7 +2461,7 @@ def test_a_stream_started_from_a_premised_streams_output_keeps_half_its_starts_m
 
     from tensor_engine.assumptions import SINKHORN_RANGE_CHECK
     from tensor_engine.primitives.base import AT_LEAST, Premise, premised_base
-    from tensor_engine.primitives.sinkhorn import mean_retention
+    from tensor_engine.defn.alternating import mean_retention
     from tensor_engine.defn.retention import KEPT_SHARE, largest_bound
     from tensor_engine.validate import _backward_pass
     g = _two_updates("chained")
@@ -2731,7 +2731,7 @@ def test_a_sinkhorn_matrix_shared_by_two_updates_runs_once_per_block_so_only_the
 
 def test_mean_retention_withholds_a_scalar_stream():
     """n = 1 has no x = sqrt(n - 1) > 0 for the proved closed form: no bound, and no division by zero."""
-    from tensor_engine.primitives.sinkhorn import mean_retention
+    from tensor_engine.defn.alternating import mean_retention
     assert mean_retention(1, 1e-6, 20, 0.1) is None
 
 
@@ -2899,7 +2899,7 @@ def test_a_sinkhorn_shared_by_streams_of_different_depths_is_checked_against_the
     from functools import partial
 
     from tensor_engine import validate
-    from tensor_engine.primitives.sinkhorn import mean_retention
+    from tensor_engine.defn.alternating import mean_retention
     from tensor_engine.defn.retention import largest_bound
     d = derive_for(_shared_chain(256), ADAM)
     tight, loose = (largest_bound((partial(mean_retention, 4, 1e-6, 20),), blocks) for blocks in (256, BLOCKS))

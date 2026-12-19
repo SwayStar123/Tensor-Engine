@@ -21,14 +21,13 @@ def _ancestors(op):
 
 def draw(op, zero=None):
     """External draw evidence. The effective start belongs to the sweep, never to the term cache."""
-    from ..primitives import of
     if op is None or op.param is None:
         return "0 0 0 0 0 0 0"
     p = op.param
     ancestors = _ancestors(op) if p.tied else ()
     return bits(provenance.zero_at_init(p) if zero is None else p.name in zero,
                 sign_symmetric_draw(op), op.value_mapped, p.tied, p.depth_tied,
-                any(of(o).stream_role is not None for o in ancestors),
+                any(o.stream_role is not None for o in ancestors),
                 any(o.param is not None and o.param.name == p.name for o in ancestors))
 
 

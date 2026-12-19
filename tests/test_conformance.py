@@ -1750,7 +1750,7 @@ def test_the_pool_logits_deviation_covers_the_parameters_reaching_the_loss_only_
 
 @pytest.mark.parametrize("copied", [True, False])
 def test_a_multi_stream_mixing_s_own_gradient_is_an_upper_bound_where_its_reading_is_the_bound(copied):
-    """`COEFFICIENT_GRADIENT`'s unattained reading cuts the mixing's gradient alone (`HyperResidual.unattained_inputs`),
+    """`COEFFICIENT_GRADIENT`'s unattained reading cuts the mixing's gradient alone (`defn.contract_premises.unattained_inputs`),
     on streams that start apart too (findings_log 2026-11-24). Grad B is an upper bound where its exponent is the
     full count's Cauchy-Schwarz bound: along depth, and along width in the training reading. Along width at init it is
     the sqrt(count) reading of `COEFFICIENT_GRADIENT_INDEPENDENCE`, stated and two-sided. The write's (C) gradient is

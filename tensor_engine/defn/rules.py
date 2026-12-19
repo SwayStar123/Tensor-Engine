@@ -10,17 +10,24 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from enum import Enum, auto
 from functools import cache
 
 from .. import rulelang as r
 from ..activations import ACTIVATIONS
 from ..errors import DerivationError
 from ..exponents import ONE
-from ..assumptions import MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
+from ..assumptions import Stated, MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
 from ..rulelang import G, ONE_, SIGMA, Acting, Cat, MaxOf, Var, claim, present
 from . import contractions, program, structure, term
 from .mask import Inverted
 from .program import Reading, dims, require
+
+
+class JointCapture(Enum):
+    """When the instruction uses JOINT_CAPTURE_INDEPENDENCE."""
+    KNOWN = auto()
+    DIFFUSE_PRODUCT = auto()
 
 
 @dataclass(frozen=True, eq=False)
@@ -35,6 +42,14 @@ class Transfer:
     decided: Callable | None = None         # (op, assumptions) -> the obligations it decides in place of stating them
     reads_logits: bool = False
     ranks: int | None = None
+    joint: JointCapture | None = None
+    state_direction: Stated | None = None
+
+    def rule_set(self, name, forward_homogeneity=None, *, source=None):
+        """The declaration alone doesn't make a hand transfer an instruction selected by read."""
+        return r.RuleSet(name, self.value, self.change, _backward(self.pull(G)), self.parameter,
+                         forward_homogeneity=forward_homogeneity, reads_logits=self.reads_logits,
+                         ranks=self.ranks, source=source, state_direction=self.state_direction)
 
 
 def _backward(paths) -> tuple | r.Each:
@@ -65,7 +80,8 @@ def _binary(fn, a, b):
         def pull(g):
             for operand in (a, b):
                 yield from operand.pull(claim("ADD_BACKWARD", g=g))
-    return Transfer(value, change, pull, tuple(dict.fromkeys(assumes)))
+    joint = JointCapture.DIFFUSE_PRODUCT if fn == "mul" else None
+    return Transfer(value, change, pull, tuple(dict.fromkeys(assumes)), joint=joint)
 
 
 def broadcast(x=None):
@@ -296,7 +312,7 @@ def _fold(t, visit):
     x = visit(t.stream)
     if t.step is t.stream:
         return Reading(t, (x,), lambda g, n, k, a: g.stream(a, n, t.count), identity())
-    write = fold.write(t)
+    write = fold.residual_ports(t)
     if write is not None:
         b, weight = write
         return Reading(t, (x, visit(b)),
@@ -439,9 +455,7 @@ def declare(name: str, result: Transfer, forward_homogeneity=None):
 def _export(name, result, forward_homogeneity):
     """The rule language and premise readers of an instruction, shared by export and instantiation."""
     from ..primitives.base import Primitive
-    rules = r.RuleSet(name, result.value, result.change, _backward(result.pull(G)), result.parameter,
-                      forward_homogeneity=forward_homogeneity, reads_logits=result.reads_logits,
-                      ranks=result.ranks, source=result.pull.__module__)
+    rules = result.rule_set(name, forward_homogeneity, source=result.pull.__module__)
     return rules, result.assumes, result.stated or Primitive.own_stated
 
 

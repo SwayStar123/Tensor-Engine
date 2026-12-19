@@ -41,13 +41,12 @@ def largest_bound(rhos: tuple, blocks: int) -> float | None:
 def spread_bounded(t, axis, graph):
     """Trace back through same-axis share steps to an exact-copy start."""
     from .. import copies
-    from ..primitives import of
     if not core.available():
         return False
     exact = copies.exact_axes(graph)
     while True:
         copy = axis in t.dims and t.dims.index(axis) in exact.get(t.name, ())
-        if copy or t.producer is None or of(t.producer).stream_role != "update":
+        if copy or t.producer is None or t.producer.stream_role != "update":
             return copy
         stream = graph.stream_of(t)
         steps = [update(t.producer) for t in copies.stream_updates(graph).get(stream.name, ())]
@@ -124,7 +123,7 @@ def _update(op, _zeros):
     if not isinstance(y, term.Fold) or not isinstance(y.stream, term.Input):
         return None
     state = op.inputs[y.stream.index]
-    match fold.write(y):
+    match fold.residual_ports(y):
         case term.Input(index=i), None:
             return transport(op.inputs[i], state)
     # X'_k = Σ_j M_jk X_j + s c_k b. Source and target must be different

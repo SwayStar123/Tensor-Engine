@@ -10,8 +10,7 @@ from .base import Dependence, Primitive, Sums, rescaled
 
 def stream_updates(stream: Tensor, graph) -> list:
     """The ops updating ``stream`` (a stream start's output), in graph order."""
-    from . import of
-    return [o for o in graph.ops if of(o).stream_role == "update" and graph.stream_of(o.output) is stream]
+    return [o for o in graph.ops if o.stream_role == "update" and graph.stream_of(o.output) is stream]
 
 
 def _expression(x, depth=None):
@@ -25,7 +24,7 @@ class Stream(Primitive):
     sums_operands = False
     unit_constant = False
     equivariant = True
-    stream_role = "start"
+    stream_hint = "start"
     keeps_writes = False        # a residual stream: each block adds into it
 
     builders = ("stream",)
@@ -50,8 +49,6 @@ class Stream(Primitive):
     def capture_law(self, op, laws, scales):
         return laws[0]  # the blocks' writes join at `capture.input_laws`
 
-    def stream_depth(self, op):
-        return op.attrs["depth"]
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # the identity (`rescaling.gauges` ties the start to its block's output)
