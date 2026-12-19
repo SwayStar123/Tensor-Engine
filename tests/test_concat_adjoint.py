@@ -484,11 +484,21 @@ def test_a_shared_partition_is_bound_and_swept_once():
         g.loss(g.mix(a, b, j, f"out{i}"), MSE)
         if i < n - 1:
             a = g.scale(a, te.Mono(), name=f"view{i}")
+    # Each reader has a different program; neither descriptions nor support depend on the scalar literals.
+    prim = primitives.of(g.loss_inputs[0].producer)
+    variants = {}
+    for i, y in enumerate(g.loss_inputs):
+        original = prim.defn(y.producer)
+        value = t.co("mul", t.co("mul", original.out, t.Const((), 2.**i)), t.Const((), 2.**-i))
+        variants[y.producer] = t.Defn(value, original.executes_as)
     blocks._reply.cache_clear()
-    with patch.object(core, "ask", wraps=core.ask) as ask:
+    with rule_memo.scope(), patch.object(prim, "defn", variants.__getitem__), patch.object(
+            core, "ask", wraps=core.ask) as ask:
         plans = blocks.readers(g)
-    requests = [c.args[0].split()[0] for c in ask.call_args_list if c.args[0].startswith("blocks")]
-    assert requests == ["blocks.flow", "blocks.join", "blocks.join", "blocks", "blocks"]
+        motion = blocks.readers(g)
+    requests = [c.args[0] for c in ask.call_args_list]
+    assert sum(r.startswith("blocks.join ") for r in requests) == 2
+    assert len({r for r in requests if r.startswith("blocks.effects ")}) == n
     assert not blocks.peers(g)  # auxiliary readers through the gain chain
     seen = []
 
@@ -500,10 +510,18 @@ def test_a_shared_partition_is_bound_and_swept_once():
         if op in plans:
             assert not blocks.disjoint(plans[op], zero)
     assert seen == ["a", "b"] * n
+    before = dict.fromkeys(g.tensors, False)
+    after = before.copy()
+    changed = dict.fromkeys(g.tensors, True)
+    with patch.object(core, "ask", wraps=core.ask) as ask:
+        for op in g.ops:
+            if op in motion:
+                assert not blocks.still(motion[op], changed, before, after)
+    assert sum(c.args[0].startswith("blocks.still ") for c in ask.call_args_list) == 1
 
 
 def test_permanent_zero_peer_is_unused_not_an_initialization_saddle():
-    from tensor_engine.onset import gradient_cuts, gradient_free
+    from tensor_engine.onset import gradient_cuts, gradient_free, gradient_reach
     g = te.Graph()
     p, j, l, r = [g.dim(name, base_size=k) for name, k in zip("pjlr", (2, 4, 5, 6))]
     x = g.input("x", g.dim("in", base_size=3), encoding="dense")
@@ -517,6 +535,12 @@ def test_permanent_zero_peer_is_unused_not_an_initialization_saddle():
     rules = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)
     assert rules["b"].lr is rules["b"].eps is None
     assert rules["a"].lr == rules["c"].lr == te.Mono()
+    with rule_memo.scope():
+        assert gradient_free(g) == {"b"} and gradient_reach(g)[1] == {"a", "c"}
+        g.loss(a, MSE)
+        assert not gradient_free(g) and gradient_reach(g)[1] == {"a", "b", "c"}
+        assert not gradient_cuts(g)[1]["A"]
+        assert te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["b"].lr is not None
 
 
 @pytest.mark.parametrize("keep", [False, True])
@@ -579,3 +603,101 @@ def test_distinct_labelled_reader_programs_reach_the_export(monkeypatch, form):
         assert blocks.UNRESOLVED in rule.assumes  # no certified transpose of this explicit reduction
     else:
         assert rule.eps == te.Mono.of(width=-1) and blocks.MOMENTS in rule.assumes
+
+
+def test_a_position_run_cannot_move_a_joined_slot():
+    from tensor_engine.defn import blocks
+    g = te.Graph()
+    p, j = (t.feature(g.dim(n, base_size=k)) for n, k in [("p", 2), ("j", 4)])
+    pre, post = (t.Label(n, t.POSITION, width=1) for n in ("pre", "post"))
+    wide = t.Label("wide", t.POSITION, width=2)
+
+    def side(name):
+        xs = [g.input(f"{name}{i}", p.dim, encoding="dense") for i in range(2)]
+        for x in xs:
+            x.layout = ("batch", 1, p.dim, 4)
+        y = g.input(name, j.dim, encoding="dense")
+        y.layout = ("batch", 1, j.dim, 4)
+        args = [t.Input((t.B, pre, p, post), i) for i in range(2)]
+        return SimpleNamespace(inputs=xs, output=y), t.move((t.B, pre, j, post), t.Cat(j, (p, p)), *args)
+
+    joins = [side("a"), side("b")]
+    reader = SimpleNamespace(inputs=[op.output for op, _ in joins])
+    a, b = t.Input((t.B, pre, j, post), 0), t.Input((t.B, wide, j, t.P), 1)
+    definition = t.Defn(t.ein((t.B, pre, post, wide, t.P), a, b))
+    assert blocks._pair(reader, definition, 0, joins) != "true"
+    xs = [torch.full((1, 1, 2, 4), v, requires_grad=True) for v in (0., 1., 1., 0.)]
+    values = [interpret(t.Defn(out), None, inputs, None, None)
+              for (_, out), inputs in zip(joins, (xs[:2], xs[2:]))]
+    y = interpret(definition, reader, values, None, None)
+    assert y.sum() == 16 and torch.all(torch.autograd.grad(y.sum(), xs[1])[0] == 2)
+
+
+@pytest.mark.parametrize("fault", ["transpose", "zero divisor"])
+def test_a_direction_alone_cannot_transport_a_gradient_cut(monkeypatch, fault):
+    from tensor_engine.defn import blocks
+    from tensor_engine.onset import gradient_free
+    g = te.Graph()
+    p, j, l = [g.dim(n, base_size=k) for n, k in zip("pjl", (2, 4, 5))]
+    x = g.input("x", l, encoding="dense")
+    a = g.concat([g.linear(x, (p, l), n) for n in ("a", "b")], (j, l), "A")
+    c = g.linear(x, (p, j), "c")
+    b = g.concat([c, g.zero(c)], (j, j), "B")
+    if fault == "transpose":
+        u = g.reshape(b, (j, j), "u", order=(0, 1, 3, 2))
+    else:
+        u = g.scale(b, te.Mono(), "u")
+        u.producer.attrs.update(table_value=0., table_divide=True)
+    y = g.mix(a, u, j, "read")
+    g.loss(y, MSE)
+    prim = primitives.of(u.producer)
+    original = prim.defn(u.producer)
+    if fault == "transpose":
+        m, n = t.features((j, j))
+        value = t.co("mul", t.Const((t.B, t.P, n, m), 1.), t.Input((t.B, t.P, m, n), 0))
+        monkeypatch.setattr(prim, "defn", lambda _: t.Defn(value, original.executes_as))
+    data = torch.ones(1, 1, 4, 5, requires_grad=True)
+    peer = torch.cat((torch.ones(1, 1, 2, 4), torch.zeros(1, 1, 2, 4)), 2)
+    ctx = SimpleNamespace(dtype=torch.float32, size=lambda d: d.extent, factor=lambda _: 1.)
+    transformed = interpret(prim.defn(u.producer), u.producer, [peer], None, ctx)
+    torch.testing.assert_close(transformed, original.executes_as([peer], None, ctx), equal_nan=True)
+    result = primitives.of(y.producer).defn(y.producer).executes_as([data, transformed], None, ctx)
+    grad = torch.autograd.grad(result.sum(), data)[0][:, :, 2:]
+    assert torch.isnan(grad).all() if fault == "zero divisor" else (grad == 2).all()
+    assert not blocks.peers(g) and "b" not in gradient_free(g)
+    assert blocks.UNRESOLVED in measurable.stated(a.producer, measurable.analyse(g))
+
+
+def test_a_native_zero_cut_cannot_survive_core_removal_in_the_same_scope(monkeypatch):
+    g, _ = _mix()
+    v = g.tensors["V0"]
+    w = g.linear(g.tensors["Vx"], v.dims, "w")
+    g.loss(g.mul(w, g.zero(v), "dead"), MSE)
+    ctx = solve._EvalContext(g, Assumptions(gradient_scale="init"), {})
+    scales = {p: solve.ParamScales(te.Mono(), te.Mono(), te.Mono()) for p in g.params}
+
+    def gradient():
+        return solve._backward_sweep(g, dict.fromkeys(g.tensors.values(), te.Mono()), scales, ctx,
+                                     {}, {}, {}, frozenset())[0][w]
+    with rule_memo.scope():
+        assert gradient() is None
+        monkeypatch.setattr(core, "_LIB", None)
+        assert gradient() == te.Mono()
+        with rule_memo.scope(fresh=True):
+            assert gradient() == te.Mono()
+
+
+def test_a_separate_paired_reader_does_not_change_other_components():
+    from tensor_engine.defn import blocks
+
+    def standalone(g):
+        x = g.input("other", g.dim("features", base_size=3), encoding="dense")
+        w = g.linear(x, g.dim("outputs", base_size=4), "head")
+        g.loss(g.scale(w, te.Mono.of(width=-1)), MSE)
+        g.loss(g.mul(w, g.zero(w), "silent"), MSE)
+        d = te.derive_for(g, te.ADAM)
+        rule = te.parameterize(d, te.ADAM)["head"]
+        assert {blocks.UNRESOLVED, blocks.MOMENTS}.isdisjoint(rule.assumes)
+        return d.grad["head"], init_reading(d).params["head"].grad, rule.lr, rule.eps
+
+    assert standalone(_mix()[0]) == standalone(te.Graph())

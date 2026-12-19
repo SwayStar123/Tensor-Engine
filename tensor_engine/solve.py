@@ -8735,7 +8735,8 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     each block's earliest layer's; their regimes are stated."""
     inactive = adjoint_blocks.permanent(graph)
     if onset_masks is not None:
-        inactive |= frozenset(t for t in graph.tensors if onset_masks.nonzero[t] != 0)
+        affected, masked_params = adjoint_blocks.region(graph)
+        inactive |= frozenset(t for t in affected if onset_masks.nonzero[t] != 0)
     seed = _EvalContext(graph, assumptions, factors) if inactive else None
     if seed is not None:
         seed.inactive = inactive
@@ -8804,7 +8805,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     ctx.issues.extend(missing)
     read, held, free = loss_read(graph), untrained(graph), gradient_free(graph)
     for name, param in graph.params.items():
-        if onset_masks is not None and param.trainable and onset_masks.update[name] != 1:
+        if onset_masks is not None and name in masked_params and param.trainable and onset_masks.update[name] != 1:
             param_grads[name] = None  # reached, but structurally zero at this state
         if name not in param_grads and name not in free:    # reached only through parts read at none
             ctx.issues.append(f"parameter {name} does not reach the loss" if name not in read else

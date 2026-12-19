@@ -1,6 +1,7 @@
 """Restrict a reader's adjoint to paired feature partitions."""
 from __future__ import annotations
 
+from collections import defaultdict
 from functools import lru_cache
 
 from .. import core
@@ -10,7 +11,7 @@ from ..exponents import Mono, mono_max, representation
 from ..graph import Dim
 from . import diff, layout, normalise, reads, scalar, term
 from .evidence import sequence
-from .memo import dependent, scope, term_for
+from .memo import dependent, fact, scope, term_for
 from .run import spread_axes
 
 
@@ -116,6 +117,11 @@ def _reply(axis, a, peer_axis, b, message):
     return core.ask(f"blocks {axis} {a} {peer_axis} {b} {message}")
 
 
+@fact
+def _adjoints(definition):
+    return diff.adjoint(definition)
+
+
 def _pair(reader, d, i, joins, *, bindings=None):
     j = 1 - i
     leaves = [n for n in term.walk(d.out) if isinstance(n, term.Input)]
@@ -123,7 +129,7 @@ def _pair(reader, d, i, joins, *, bindings=None):
     if len(leaves) != 2 or i not in ports or j not in ports:
         return None
     try:
-        adj = diff.adjoint(d).get(i)
+        adj = _adjoints(d).get(i)
         if adj is None:
             return None
         nodes, wire, labels = scalar.program(reader, term.Defn(adj))
@@ -176,9 +182,10 @@ def _exclusive(graph, transports):
 def _transport(op, definition):
     """A fixed nonzero gain applied in place. Direction alone assumes a defined divisor and a common frame."""
     try:
-        facts = scalar.scalar(op, definition)
-        return (facts.safe and facts.keeps and scalar.affine(op, definition)[1]
-                and normalise.multiple(op, definition.out, ()))
+        nodes, wire, _ = scalar.program(op, definition)
+        factors = sequence(int(isinstance(n, term.Fac)) for n in nodes)
+        return (core.ask(f"blocks.gain {wire} {factors}") == "true"
+                and scalar.scalar(op, definition).safe and normalise.multiple(op, definition.out, ()))
     except (ValueError, core.CoreError):
         return False
 
@@ -269,12 +276,38 @@ def peers(graph):
 
 
 @dependent
+def _region(graph, native, length):
+    """Only apply block masks in components that use them. Shared parameter uses connect components."""
+    readers = _plans(graph, native, length)[2]
+    if not readers:
+        return frozenset(), frozenset()
+    edges = defaultdict(list)
+    for op in graph.ops:
+        sources = op.inputs if op.param is None else (*op.inputs, op.param.name)
+        for source in sources:
+            edges[op.output].append(source)
+            edges[source].append(op.output)
+    todo, seen = [op.output for op in readers], set()
+    while todo:
+        node = todo.pop()
+        if node not in seen:
+            seen.add(node)
+            todo.extend(edges[node])
+    return (frozenset(t.name for t in graph.tensors.values() if t in seen),
+            frozenset(p for p in graph.params if p in seen))
+
+
+def region(graph):
+    return _region(graph, core.available(), len(graph.ops))
+
+
+@dependent
 def _permanent(graph, length):
     """The same zero analysis as onset, without assuming any growing parameter still zero."""
     from ..onset import _zeros, zero_params
     frozen = zero_params(graph) - {p for p, param in graph.params.items() if param.trainable}
     zeros = _zeros(graph, {p: p in frozen for p in graph.params})
-    return frozenset(t for t, zero in zeros.items() if zero)
+    return frozenset(t for t in region(graph)[0] if zeros[t])
 
 
 def permanent(graph):
@@ -290,7 +323,7 @@ def cuts(graph, inactive):
 def _cuts(graph, inactive):
     """Apply the existing structural zero rule per edge, before summing uses or paths."""
     from ..primitives import of
-    dead = inactive | permanent(graph)
+    dead = (inactive & region(graph)[0]) | permanent(graph)
     result = {}
     if dead:
         for op in graph.ops:

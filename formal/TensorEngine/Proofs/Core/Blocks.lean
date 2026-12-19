@@ -489,4 +489,81 @@ theorem still_sound {axis ms} {p : Scalar.Program} (ok : still ms) (bound : pres
   rw [last] at h
   exact funext h
 
+/-- Exact execution at every entry and input. Only an unlabelled nonzero
+    literal or the fixed nonzero graph factor supplies a scalar. -/
+def GainEval (v : Nat → Tensor → Tensor) (k : Nat) : Kernel → Prop
+  | .source => ∀ x q, v k x q = x q
+  | .fixed => ∃ c : ℝ, c ≠ 0 ∧ ∀ x q, v k x q = c
+  | .product i j => ∀ x q, v k x q = v i x q * v j x q
+  | _ => True
+
+def Gain (v : Tensor → Tensor) : Weight → Prop
+  | .unknown => True
+  | .fixed => ∃ c : ℝ, c ≠ 0 ∧ ∀ x q, v x q = c
+  | .linear => ∃ c : ℝ, c ≠ 0 ∧ ∀ x q, v x q = c * x q
+
+private theorem gainStep {st : Array Weight} {v : Nat → Tensor → Tensor} {op}
+    (prev : ∀ i, Gain (v i) (st[i]?.getD .unknown)) (h : GainEval v st.size op)
+    (noSum : ∀ i j b, op ≠ .plus i j b) : Gain (v st.size) (step st op) := by
+  cases op with
+  | unknown => trivial
+  | fixed => exact h
+  | source => exact ⟨1,one_ne_zero,fun x q => by rw [one_mul]; exact h x q⟩
+  | plus i j b => exact (noSum i j b rfl).elim
+  | product i j =>
+    have hi := prev i
+    have hj := prev j
+    generalize ei : st[i]?.getD .unknown = a at hi
+    generalize ej : st[j]?.getD .unknown = b at hj
+    simp only [GainEval] at h
+    cases a <;> cases b <;> simp [step, ei, ej, Gain] at hi hj ⊢
+    all_goals
+      obtain ⟨c,hc,ec⟩ := hi
+      obtain ⟨d,hd,ed⟩ := hj
+      exact ⟨c*d,mul_ne_zero hc hd,fun x q => by rw [h,ec,ed] <;> ring⟩
+
+private theorem gains {p : Scalar.Program} {fac : Array Bool} {v : Nat → Tensor → Tensor} {ns}
+    (run : ∀ pre n tail, ns = pre ++ n :: tail → GainEval v pre.length (gainOp p fac pre.length n)) :
+    let w := weights (gainOp p fac) ns
+    w.size = ns.length ∧ ∀ i, Gain (v i) (w[i]?.getD .unknown) := by
+  induction ns using List.reverseRecOn with
+  | nil => exact ⟨rfl,fun _ => by simp [weights,Gain]⟩
+  | append_singleton pre n ih =>
+    obtain ⟨size,prev⟩ := ih (fun l a r eq => run l a (r ++ [n]) (by simp [eq]))
+    let w := weights (gainOp p fac) pre
+    have eq : weights (gainOp p fac) (pre ++ [n]) = w.push (step w (gainOp p fac w.size n)) := by
+      simp [w,weights,List.foldl_append]
+    dsimp only
+    rw [eq]
+    refine ⟨by simp [w, size],fun i => ?_⟩
+    rw [Array.getElem?_push]
+    split
+    · rename_i e
+      subst i
+      apply gainStep prev
+      · dsimp only [w]
+        rw [size]
+        exact run pre n [] rfl
+      · intro i j b
+        simp only [gainOp]
+        split <;> (try split) <;> simp
+    exact prev i
+
+/-- One fixed nonzero scalar for all blocks and both endpoints.
+    The increment against any cotangent is the input increment against
+    the same scalar times that cotangent, coordinate by coordinate. -/
+theorem transport_sound {p : Scalar.Program} {fac : Array Bool} {v : Nat → Tensor → Tensor}
+    (ok : uniformGain p fac)
+    (run : ∀ pre n tail, p.nodes = pre ++ n :: tail → GainEval v pre.length (gainOp p fac pre.length n)) :
+    let y := v (p.nodes.length-1)
+    ∃ c : ℝ, c ≠ 0 ∧ ∀ x z q, y x q = c * x q ∧
+      ∀ g : ℝ, (y z q - y x q) * g = (z q - x q) * (c*g) := by
+  obtain ⟨size,h⟩ := gains run
+  have last := beq_iff_eq.mp (Bool.and_eq_true_iff.mp ok).2
+  rw [Array.back?_eq_getElem?,size] at last
+  specialize h (p.nodes.length-1)
+  rw [last] at h
+  obtain ⟨c,hc,e⟩ := show Gain _ .linear from h
+  exact ⟨c,hc,fun x z q => ⟨e x q,fun g => by rw [e,e]; ring⟩⟩
+
 end TensorEngine.Core.Blocks

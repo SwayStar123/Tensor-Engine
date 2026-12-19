@@ -240,4 +240,27 @@ def changes : Parser String := do
   if !(← get).isEmpty then throw "trailing input"
   return toString ok
 
+/-- A transport can only multiply in place, by fixed scalar leaves.
+    In particular a labelled constant can transpose an equally shaped
+    input during alignment. The general direction test alone does not
+    exclude that or discharge a nonzero-divisor premise. -/
+def gainOp (p : Program) (fac : Array Bool) (k : Nat) (n : Node) : Kernel :=
+  let ls := p.labels[k]?.getD []
+  let aligned := ls == p.labels.back?.getD []
+  match n.op, n.args with
+  | .input 0 _, [] => if aligned then .source else .unknown
+  | .const q, [] => if ls.isEmpty && q != 0 then .fixed else .unknown
+  | .leaf _ true, [] => if ls.isEmpty && fac[k]?.getD false then .fixed else .unknown
+  | .co "mul", [i,j] => if aligned || ls.isEmpty then .product i j else .unknown
+  | _, _ => .unknown
+
+def uniformGain (p : Program) (fac : Array Bool) : Bool :=
+  p.arity == 1 && (weights (gainOp p fac) p.nodes).back? == some .linear
+
+def transport : Parser String := do
+  let p ← ScalarApi.program
+  let fac ← repeatP flag (← nat)
+  if !(← get).isEmpty then throw "trailing input"
+  return toString (uniformGain p fac.toArray)
+
 end TensorEngine.Core.Blocks

@@ -1139,7 +1139,7 @@ def _forward_at(derivation, now: dict, a, zero: set[str], live: set[str], held: 
     refused (an earliest layer's, which the derivation reports, `solve.earliest_layer`)."""
     at, axes = _zeroed(derivation, now, zero)
     from .defn import blocks
-    inactive = frozenset(derivation.graph.tensors.keys() - live) if blocks.readers(derivation.graph) else frozenset()
+    inactive = blocks.region(derivation.graph)[0] - live
     forward, violations = forward_scales(derivation, at, a, held, inactive)
     failed = [v.issue for v in violations if _exceeds_in_limit(v.excess, axes)
               or v.tensor not in live and not _at_rate_zero(v.excess, axes).le(ONE)]
@@ -1185,7 +1185,8 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
     a = replace(derivation.assumptions, gradient_scale=gradient_scale)
     from .defn import blocks
     # Neither whole operand has to vanish for a labelled contraction to vanish.
-    masks = onset(derivation.graph, zero, strict=False) if blocks.readers(derivation.graph) else None
+    tensors, parameters = blocks.region(derivation.graph)
+    masks = onset(derivation.graph, zero, strict=False) if tensors else None
     if not zero and masks is None and a == derivation.assumptions:
         return derivation
     at, axes = _zeroed(derivation, derivation.scales, zero)
@@ -1197,12 +1198,12 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
         e = evaluate_resolved(derivation.graph, at, a, derivation.evaluated_factors, limit=limit, onset_masks=masks)
 
     def read(t, v):
-        return None if masks and masks.grad.get(t) != 1 else limit(v)
+        return None if t in tensors and masks.grad.get(t) != 1 else limit(v)
 
     def gradient(p, v):
-        return None if masks and e.params[p].param.trainable and masks.update.get(p) != 1 else limit(v)
+        return None if p in parameters and e.params[p].param.trainable and masks.update.get(p) != 1 else limit(v)
 
-    return replace(e, forward={t: None if masks and masks.nonzero[t] != 0 else limit(v)
+    return replace(e, forward={t: None if t in tensors and masks.nonzero[t] != 0 else limit(v)
                                for t, v in e.forward.items()},
                    grad={t: read(t, v) for t, v in e.grad.items()},
                    tensor_layers={t: tuple(read(t, v) for v in found) for t, found in e.tensor_layers.items()},
