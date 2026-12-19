@@ -12,33 +12,67 @@ from .rules import JointCapture, Transfer
 from .memo import fact
 
 
+def _product(t, n):
+    """A monomial of n factors. Bound the frontier, not the size of a possibly shared expansion."""
+    factors, pending = [], [t]
+    while pending:
+        x = pending.pop()
+        if isinstance(x, term.Co) and x.fn == "mul" and x.attr is None and len(x.args) == 2:
+            pending.extend(x.args)
+            if len(factors) + len(pending) > n:
+                return ()
+        else:
+            factors.append(x)
+    return factors if len(factors) == n else ()
+
+
+def _weights(t):
+    from .bounds import own_sum
+    normal = own_sum(t)
+    if normal:
+        t, total, floor = normal
+        if not isinstance(floor, term.Const) or floor.labels:
+            return None
+    if not isinstance(t, term.Co) or t.fn != "mul" or len(t.args) != 2:
+        return None
+    for i, sel in enumerate(t.args):
+        if not isinstance(sel, term.Sel) or sel.finite:
+            continue
+        if normal and total.over != (sel.along,):
+            return None
+        scores = t.args[1 - i]
+        rank = sel.arg
+        if rank is not scores:
+            if not isinstance(rank, term.Co) or rank.fn != "add" or len(rank.args) != 2:
+                return None
+            x, bias = rank.args
+            if x is not scores or not isinstance(bias, term.Buf) or bias.labels != (sel.along,):
+                return None
+        return scores, sel, floor if normal else None
+    return None
+
+
 @fact
 def parts(t):
-    """A selected sum, optionally divided by the sum of those same scores."""
-    match t:
-        case term.Co(fn="mul", args=(term.Ein(args=(a, v)) as total,
-                                    term.Co(fn="mul", args=(term.Const(labels=()) as scale, term.Fac())))):
-            pass
-        case _:
-            return None
-    axis = eps = None
-    match a:
-        case term.Co(fn="div", args=(w, term.Co(fn="add", args=(
-                term.Red(how="sum", over=(axis,), arg=u), term.Const(labels=()) as eps)))) if u is w:
-            a = w
-    match a:
-        case term.Co(fn="mul", args=(s, term.Sel(finite=False) as sel)):
-            n = sel.along
-            if (axis is not None and n != axis or n.sort != term.FEATURE
-                    or s.labels[-1:] != (n,) or v.labels[:len(s.labels)] != s.labels
-                    or any(lab.sort == term.FEATURE for lab in s.labels[:-1])
-                    or total.labels != tuple(lab for lab in v.labels if lab != n)):
-                return None
-            if sel.arg is s:
-                return s, v, sel, axis is not None, eps, scale
-            match sel.arg:
-                case term.Co(fn="add", args=(x, term.Buf(labels=(bias,)))) if x is s and bias == n:
-                    return s, v, sel, axis is not None, eps, scale
+    """Bind the selected measure and the values contracted against it, keeping a floor separate."""
+    from .contractions import summed
+    factors = _product(t, 3)
+    scale = next((a for a in factors if isinstance(a, term.Const) and not a.labels), None)
+    if scale is None or not any(isinstance(a, term.Fac) and not a.labels for a in factors):
+        return None
+    total = next((a for a in factors if isinstance(a, term.Ein)), None)
+    if total is None or len(total.args) != 2:
+        return None
+    for i, weight in enumerate(total.args):
+        if not (read := _weights(weight)):
+            continue
+        s, sel, floor = read
+        n, v = sel.along, total.args[1 - i]
+        if (summed(total) == (n,) and n.sort == term.FEATURE and sel.labels == s.labels
+                and s.labels[-1:] == (n,) and v.labels[:len(s.labels)] == s.labels
+                and not any(lab.sort == term.FEATURE for lab in s.labels[:-1])
+                and total.labels == tuple(lab for lab in v.labels if lab != n)):
+            return s, v, sel, floor is not None, floor, scale
     return None
 
 
