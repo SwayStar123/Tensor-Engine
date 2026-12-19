@@ -11,6 +11,7 @@ import math
 import pickle
 import re
 import subprocess
+from collections import Counter
 from dataclasses import fields, is_dataclass, replace
 from fractions import Fraction
 from functools import cache
@@ -346,28 +347,33 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
 
         intermediates = []
 
+        def adjoints(output, tensors, cotangent):
+            active = [v for v in tensors if v.requires_grad]
+            grads = iter(torch.autograd.grad(output, active, cotangent, allow_unused=True, retain_graph=True)
+                         if active and output.requires_grad else [None] * len(active))
+            for v in tensors:
+                grad = next(grads) if v.requires_grad else None
+                yield v.requires_grad, None if grad is None else grad.detach().clone()
+
+        def witness(value, adjoint):
+            active, grad = adjoint
+            return value_key(value), active, None if grad is None else value_key(grad)
+
         def capture(values, flags, output, cotangent, ports, weight):
-            if not values:
-                intermediates.append({})
-                return
-            grads = torch.autograd.grad(output, list(values.values()), cotangent, retain_graph=True)
-            snapshot = {name: (flags[name], value.detach().clone(), grad.detach().clone())
+            grads = adjoints(output, values.values(), cotangent)
+            snapshot = {name: (flags[name], value.detach().clone(), grad)
                         for (name, value), grad in zip(values.items(), grads, strict=True)}
             intermediates.append(snapshot)
             if reference_sites is None or len(snapshot) <= reference_sites:
                 return
-            # Additional instructions must compute actual source subexpressions, not compensate downstream.
+            # Preserve multiplicity: equal forward values can have distinct adjoints at a kink.
             interp = _Interpreter(None, ports, weight, ctx)
             root = interp.value(definition.out).tensor
             parts = [interp.value(node).tensor for node in t.walk(definition.out, bodies=False)
                      if node is not definition.out and not isinstance(node, (t.Input, t.Param))]
-            active = [v for v in parts if v.requires_grad]
-            pull = torch.autograd.grad(root, active, cotangent, allow_unused=True)
-            expected = {value_key(v): grad for v, grad in zip(active, pull) if grad is not None}
-            for _, value, grad in snapshot.values():
-                key = value_key(value)
-                assert key in expected, "intermediate absent from source"
-                torch.testing.assert_close(grad, expected[key])
+            expected = Counter(map(witness, parts, adjoints(root, parts, cotangent)))
+            actual = Counter(witness(value, grad) for _, value, grad in snapshot.values())
+            assert actual <= expected, "intermediate value or adjoint absent from source"
 
         def whole(weight_key=None):
             # Independently wire the complete classifier, including the attention read and final head.
@@ -823,6 +829,22 @@ def match_shipped(actual, reference, aliases=None):
             return witness
         return replace(witness, use=rename(witness.use), terms=tuple(map(affine, witness.terms)))
 
+    def comparison_key(s):
+        def terms(items):
+            return frozenset(Counter(items).items())
+
+        def witness(w):
+            return None if w is None else (w.use, terms(w.terms))
+
+        if isinstance(s, GradientBound):
+            if s.kind == "desideratum":
+                family, options, frozen, proof = s.evidence
+                return s._replace(evidence=(family, terms(options), frozen, witness(proof)))
+            if s.kind == "read":
+                r, forward, change, enforced, verdict = s.evidence
+                return s._replace(evidence=(r, witness(forward), witness(change), enforced, verdict))
+        return evidence_key(s, memo)
+
     def corresponding(s):
         if isinstance(s, GradientBound):
             if s.kind == "required by every coefficient":
@@ -864,7 +886,7 @@ def match_shipped(actual, reference, aliases=None):
         found = {replace(s, at=tuple(sorted(s.at)), reasons=tuple(sorted(s.reasons))) if isinstance(s, Stated) else s
                  for s in actual.premises[other]}
         required = {corresponding(s) for s in conditions}
-        missing = {evidence_key(s, memo) for s in required} - {evidence_key(s, memo) for s in found}
+        missing = {comparison_key(s) for s in required} - {comparison_key(s) for s in found}
         assert not missing, (name, missing)
         if name in ("exchanges", "gradients", "gradient_sized", "refutations", "assumed", "gradient_qualifications", "evaluated", "model"):
             assert required == found
@@ -1608,6 +1630,36 @@ def test_gradient_evidence_is_shared():
         assert exempt.visits == len(exempt)
 
 
+def test_intermediate_witnesses():
+    def composed(stopped, fault=False):
+        g, inputs, finish = surround("single")
+        x, = inputs
+        start = len(g.ops)
+        if stopped:
+            probe = replace(NOVEL["sine_skip"], term=lambda a: t.co("add", a, t.Stop(t.co("sin", a))),
+                            reference=lambda a: a + a.sin().detach())
+            v = g.act(x, "sin", "sine")
+            z = g.act(v, "identity", "identity") if fault else g.stop_gradient(v, "stop")
+            y = g.add(x, z, "probe")
+        else:
+            probe = replace(RESPELLINGS["abs_twice"],
+                            term=lambda a: t.co("sin", t.co("abs", t.co("abs", a))))
+            v = g.act(x, "abs", "inner")
+            z = g.act(v, "identity" if fault else "abs", "outer")
+            y = g.act(z, "sin", "probe")
+        d = derive_checked(finish(y))
+        check = example(probe, inputs)[-1]
+        return check(d, parameterize(d, ADAM), start, y, reference_sites=0)
+
+    snapshots = composed(True)
+    assert snapshots[0]["sine"][2] == (True, None) and snapshots[0]["stop"][2] == (False, None)
+    clean = composed(False)
+    assert clean[0]["inner"][2][1][0, 0, 0] == 0 and clean[0]["outer"][2][1][0, 0, 0] != 0
+    for stopped in (True, False):
+        with pytest.raises(AssertionError, match="adjoint absent"):
+            composed(stopped, fault=True)
+
+
 def test_reference_layouts():
     pooled = NOVEL["rms_pool"].reference(torch.arange(96.).view(2, 3, 16))
     weight = torch.arange(80.).view(5, 16)
@@ -1673,6 +1725,21 @@ def test_reference_layouts():
         with patch.object(re, "sub", wraps=re.sub) as substitutions:
             match_shipped(new, old, names)
             assert substitutions.call_count == 2 * n
+
+    def residual(reverse):
+        g, (a, b), finish = surround("branches")
+        y = g.add(b, a, "probe") if reverse else g.add(a, b, "probe")
+        return coefficients(derive_checked(finish(y)))
+
+    forward, reversed_add = residual(False), residual(True)
+    match_shipped(reversed_add, forward)
+    rows = reversed_add.premises["requirements"]
+    row = next(r for r in rows if len(r.evidence[1]) > 1)
+    family, options, frozen, proof = row.evidence
+    faulty = row._replace(evidence=(family, options + options[:1], frozen, proof))
+    with pytest.raises(AssertionError):
+        match_shipped(reversed_add._replace(premises={**reversed_add.premises,
+                                                      "requirements": (rows - {row}) | {faulty}}), forward)
 
     def temperature(site):
         g, (x,), finish = surround("single")
