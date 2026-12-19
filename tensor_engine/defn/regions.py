@@ -10,8 +10,9 @@ from ..activations import ACTIVATIONS
 from ..assumptions import CHART_LAW
 from ..errors import DerivationError
 from . import diff, term
-from .canonical import number
+from .canonical import number, rebuild
 from .correspondence import _local
+from .memo import dependent, term_for
 from .program import require
 
 # Charts and quadrature contracts cover the shipped functions, not replacements under their names.
@@ -81,15 +82,34 @@ class Profile:
     slope_outer: Fraction | None = None
 
 
+@dependent
+def _range(x):
+    """For a fixed multiplier give the sign checker the literal actually multiplying the output."""
+    from ..exponents import ONE
+    from ..primitives import of
+    from ..primitives.base import entry_ceiling, entry_floor
+    from .scalar import scalar
+    lo, hi = entry_floor(x), entry_ceiling(x)
+    op = x.producer
+    if op is not None and op.has_factor and op.factor == ONE and (d := term_for(of(op), op)):
+        bound = {}
+        for n in term.walk(d.out, auxiliary=True):
+            bound[n] = term.Const((), op.attrs.get("base_factor", 1.)) if isinstance(n, term.Fac) else rebuild(n, bound)
+        data = scalar(op, term.Defn(bound[d.out]), list(map(entry_floor, op.inputs)), list(map(entry_ceiling, op.inputs)))
+        return lo or data.lower, hi or data.upper
+    return lo, hi
+
+
 def profile(out, x):
     from ..param_geometry import is_lookup_input
-    from ..primitives.base import entry_ceiling, entry_floor, NONNEGATIVE, NONPOSITIVE, POSITIVE
+    from ..primitives.base import NONNEGATIVE, NONPOSITIVE, POSITIVE
     require(core.available(), out, core.UNAVAILABLE.name + ": cannot certify a scalar region")
     require(not is_lookup_input(x), out, "a dense input law rather than lookup ids")
     for key in _registered_keys(out):
         require(ACTIVATIONS.get(key) is _REGISTERED[key], out, f"a chart certificate for the replacement of {key}")
-    positive = entry_floor(x) in (POSITIVE, NONNEGATIVE)
-    negative = entry_ceiling(x) == NONPOSITIVE
+    lo, hi = _range(x)
+    positive = lo in (POSITIVE, NONNEGATIVE)
+    negative = hi == NONPOSITIVE
     require(not (positive and negative), out, "a nonzero input law for a scalar chart")
     return _profile(out, 1 if positive else -1 if negative else None)
 
