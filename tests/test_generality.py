@@ -292,6 +292,18 @@ def rule_snapshot(rules):
             for name, rule in rules.items()}
 
 
+def source_values(definition, ports, weight, ctx):
+    """Populate shared values in dependency order. A recurrence owns its per-step body."""
+    nodes = tuple(t.walk(definition.out, bodies=False))
+    interp = _Interpreter(None, ports, weight, ctx)
+    for node in nodes:
+        if isinstance(node, (t.Input, t.Param)):
+            interp.value(node)
+    for node in nodes:
+        interp.value(node)
+    return interp, nodes
+
+
 def example(probe, inputs, ratio=1, dtype=torch.float64):
     key = t.Label("k", t.KEY)
     ports = [t.Input((t.B, key if i and probe.layout in ("scores", "attention") else t.P,
@@ -399,9 +411,8 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
             if not check_source or not snapshot:
                 return
             # Preserve multiplicity: equal forward values can have distinct adjoints at a kink.
-            interp = _Interpreter(None, ports, weight, ctx)
+            interp, nodes = source_values(definition, ports, weight, ctx)
             root = interp.value(definition.out).tensor
-            nodes = list(t.walk(definition.out, bodies=False))
             parts = [interp.value(node).tensor for node in nodes
                      if node is not definition.out and not isinstance(node, (t.Input, t.Param))]
             # A normalization input is witnessed by both its output and its local pullback,
@@ -1356,7 +1367,26 @@ def test_generality_plants():
         run("phase_gate", probe, False)
     support = next(s for s in clean.premises["W_in"] if s.name == "dense gradient support")
     rule = rules["W_in"]
-    for duplicate in (replace(support, remainder=None), replace(support, whole=not support.whole)):
+    conditioned = replace(rule, qualified_by=(support,))
+    baseline = coefficients(derivation, {**rules, "W_in": conditioned})
+    match_shipped(baseline, baseline)
+    pinned = evidence_rows("phase_gate", baseline)
+    for duplicate in (replace(support, remainder=None), replace(support, whole=not support.whole),
+                      replace(support, family="unrelated")):
+        modified = replace(conditioned, qualified_by=(duplicate,))
+        altered = coefficients(derivation, {**rules, "W_in": modified})
+        with pytest.raises(AssertionError):
+            match_shipped(altered, baseline)
+        with pytest.raises(AssertionError):
+            check_premises("phase_gate", altered, pinned)
+
+        def strip_nested(graph, result, values, shape, original=GraphModel, **kwargs):
+            old = values["W_in"]
+            damaged = replace(old, assumes=tuple(duplicate if item == support else item for item in old.assumes))
+            return original(graph, result, {**values, "W_in": damaged}, shape, **kwargs)
+
+        with patch(__name__ + ".GraphModel", side_effect=strip_nested), pytest.raises(AssertionError, match="changed rendered"):
+            run("phase_gate", probe, False)
         for items in ((duplicate, *rule.assumes), (*rule.assumes, duplicate)):
             with pytest.raises(AssertionError, match="conflicting evidence"):
                 coefficients(derivation, {**rules, "W_in": replace(rule, assumes=items)})
@@ -1787,6 +1817,14 @@ def test_gradient_evidence_is_shared():
 
 
 def test_intermediate_witnesses():
+    chain = t.Input((t.B, t.P), 0)
+    for _ in range(400):
+        chain = t.co("sin", chain)
+    definition = t.Defn(t.co("add", chain, chain))
+    ports = [torch.randn((2, 3), generator=torch.Generator().manual_seed(151))]
+    interp, nodes = source_values(definition, ports, None, None)
+    assert sum(node is chain for node in nodes) == 1
+    torch.testing.assert_close(interp.value(definition.out).tensor, interpret(definition, None, ports, None, None))
     def composed(stopped, fault=False):
         g, inputs, finish = surround("single")
         x, = inputs
