@@ -2,25 +2,23 @@
 from .. import rules
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, GAUSSIAN_SCORE_MOMENT_REGIME, HEAD_AVERAGED_SCORES,
                            PRODUCT_CHANGE_MOMENTS, SCORE_REMAINDER, SPREAD_ATTENTION, UNCORRELATED_SUMMED_COORDINATES,
-                           VALUES_GRADIENT_INDEPENDENCE)
+                           VALUE_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE)
 from ..graph import total_size
 from ..primitives import softmax
 from ..primitives.base import pairwise_contractions
 from ..rulelang import (COHERENT_AVERAGE, Absent, If, Input, Prune, Scale, Str, Sub, Sum, Under, Var,
                         averaged_product_delta, claim, common_part, init_under, trained_common)
-from . import term
+from . import contractions
 from .rules import Transfer
 
 
-def over_keys(out, p, v, *, secondary=False):
-    """p[b,q,k,h] v[b,k,h,d] -> y[b,q,h,d], with h and d possibly empty."""
-    if len(p.labels) < 3:
+def over_keys(out, p, v):
+    """Ordered ports for the row-law and overlap readers."""
+    ports = contractions.roles(out)
+    if ports is None or not ports.attends or ports.left is not p or ports.right is not v:
         return False
-    b, q, k, *heads = p.labels
-    return ((b.sort, q.sort, k.sort) == (term.BATCH, term.POSITION, term.KEY)
-            and v.labels[:2 + len(heads)] == (b, k, *heads) and out.labels == (b, q, *v.labels[2:])
-            and all(l.sort == term.FEATURE or secondary and l.sort == term.POSITION and l in heads
-                    for l in v.labels[2:]))
+    # queries.carries reads two count fields from the emitted weight port.
+    return tuple(l.count for l in p.labels[1:3]) == (ports.query.count, ports.key.count)
 
 
 def grows_apart(grows, fixed) -> bool:
@@ -82,7 +80,8 @@ def key_sum(p, v):
         yield from p.pull(init_under((UNCORRELATED_SUMMED_COORDINATES,),
                                      Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), dp, SUMMED), SUMMED))
         yield from v.pull(Under((VALUES_GRADIENT_INDEPENDENCE,), dv, queries))
-    return Transfer(value, change, pull, (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS), stated=score_stated, reads_logits=True)
+    return Transfer(value, change, pull, (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS, VALUE_INDEPENDENCE),
+                    stated=score_stated, reads_logits=True)
 
 
 def diagnostics(op, slot):
@@ -99,11 +98,12 @@ def averaging(op, out):
     """The energy and conditional-law claims require a unit-mass softmax on a prefix."""
     from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
     from ..primitives.base import Averaging
-    p = out.args[0]      # p[b,q,k,...] (`over_keys`)
+    ports = contractions.roles(out)
+    p = ports.left
     probs = op.inputs[p.index]
     normalizer = softmax.softmax_of(probs)
     if normalizer is None or not softmax.plain_rows(normalizer.inputs[0]):
         return None
-    return Averaging(op.output.name, p.labels[2].count, probs.dims, ATTENTION_VALUE_WEIGHT_GRADIENT,
+    return Averaging(op.output.name, ports.key.count, probs.dims, ATTENTION_VALUE_WEIGHT_GRADIENT,
                      ATTENTION_AVERAGE_ENERGY, "attended_input_correlation", "attention_conditional_law",
                      "probabilities", "keys")
