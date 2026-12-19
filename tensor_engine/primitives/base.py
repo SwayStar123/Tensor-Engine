@@ -2078,9 +2078,10 @@ class Primitive:
             raise UnsupportedFirstStepError(self.kind, op, self.first_step_excluded)
         from ..defn.linear_step import step_rule
         if (rule := step_rule(self.defn(op), op, xs, sc)) is None:
-            raise UnsupportedFirstStepError(self.kind, op, "no derived rule applies: its term is not a finite constant "
-                                            "times one input, a sum of such, a product of two such or a fixed zero "
-                                            "(`defn.linear_step`)")
+            raise UnsupportedFirstStepError(self.kind, op, "no derived rule applies: up to constant factors its term is "
+                                            "not a sum of linear forms of inputs with a constant or one drawn "
+                                            "parameter, a product of two forms of distinct inputs, a mask draw times a "
+                                            "form, or a registered scalar function of one form (`defn.linear_step`)")
         return rule
 
     def first_step_reads_along(self, op: Op, xs: list, rule) -> frozenset:

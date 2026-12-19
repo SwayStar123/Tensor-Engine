@@ -50,11 +50,12 @@ from tensor_engine.tp import series
 from tensor_engine.tp.series import Series
 from tensor_engine.validate import UPPER, Check, Deviation, GradientPass, Use, UserModule, _ModuleRecorder
 from tests.first_step_mhc_cases import BASE as MHC_BASE
+from tests.plants.refusals_3 import context
 from tests.plants import Plant, calls, guards
 from tests.plants.refusals_6 import mlp_derivation
 from tests.plants.validate import AT
 from tests.plants.refusals_2 import stack_ops
-from tests.step_constants_cases import (TWO_HEADS_BASE, test_first_step_runs_through_attention_layer_norm_and_an_activation,
+from tests.step_constants_cases import (TWO_HEADS_BASE, predict, test_first_step_runs_through_attention_layer_norm_and_an_activation,
                                         two_heads)
 from tests.test_bounds_rank import AUTO_MUON, FEEDS, _fed, _measured
 from tests.test_crossovers import _coverage as coverage_crossover
@@ -849,16 +850,16 @@ def _derived_scale(table=None, excluded=None):
             factor=lambda _: 2.0)))
 
 
-def _derived_product(constant=None):
-    """`Primitive.first_step` of a mul op, derived from its term; ``constant``: a number on its first factor, which a
-    flowing gradient does not allow."""
+def _derived_product(repeated=False):
+    """`Primitive.first_step` of a mul op, derived from its term; ``repeated``: its first input twice, whose factors are
+    not independent."""
     g = Graph()
     d = g.dim("d")
     op = g.mul(g.input("a", d, encoding="dense"), g.input("b", d, encoding="dense"), "ab").producer
     defn = of(op).defn(op)
-    if constant is not None:
-        first, second = defn.out.args
-        defn = replace(defn, out=term.co("mul", term.co("mul", term.Const((), constant), first), second))
+    if repeated:
+        first, _ = defn.out.args
+        defn = replace(defn, out=term.co("mul", first, first))
     with mock.patch.object(type(of(op)), "defn", lambda self, _: defn):
         ctx = SimpleNamespace(size=lambda dim: 4, numel=lambda dims: 4 ** len(dims), factor=lambda _: 1.0)
         return base.Primitive.first_step(of(op), op, [Stat(1.0), Stat(1.0)], None,
@@ -866,16 +867,88 @@ def _derived_product(constant=None):
 
 
 @cache
-def _plain_residual():
-    """A plain residual's `Primitive.first_step` arguments, as the attention block's first step reads them."""
-    args = calls(base.Primitive, "first_step", test_first_step_runs_through_attention_layer_norm_and_an_activation)
-    return next(a for a, _ in args if a[1].kind == "residual")
+def _attention_calls():
+    """Every `Primitive.first_step` call's arguments of the attention block's first step."""
+    return [a for a, _ in calls(base.Primitive, "first_step",
+                                test_first_step_runs_through_attention_layer_norm_and_an_activation)]
+
+
+def _attention_step(kind: str):
+    """The first ``kind`` op's `Primitive.first_step` arguments there."""
+    return next(a for a in _attention_calls() if a[1].kind == kind)
+
+
+@cache
+def _parameter_calls():
+    """Every `Primitive.first_step` call's arguments of a width-32 net with a drawn bias and a gain."""
+    g = Graph()
+    w = g.dim("width", width=1)
+    h = g.gain(g.bias(g.linear(g.input("x", g.dim("in"), encoding="dense"), w, "W"), "b", zero_init=False), "g", (w,))
+    g.loss(g.linear(h, g.dim("classes"), "Wo"), CROSS_ENTROPY)
+    base_sizes = {"in": 16, "width": 32, "classes": 8}
+    return [a for a, _ in calls(base.Primitive, "first_step", lambda: predict(g, ADAM, base_sizes, {}, 2, 4))]
+
+
+def _parameter_step(kind: str, out_of=None, reread: bool = False):
+    """`Primitive.first_step` at the net's bias or gain, its term replaced by ``out_of(term)`` (a combination no kind
+    builds), its input's facts naming the parameter among its atoms where ``reread``."""
+    primitive, op, xs, y, sc = next(a for a in _parameter_calls() if a[1].kind == kind)
+    if reread:
+        name = op.inputs[0].name
+        sc = replace(sc, facts=replace(sc.facts, atoms={**sc.facts.atoms,
+                                                        name: sc.facts.atoms[name] | {op.param.name}}))
+    defn = primitive.defn(op)
+    if out_of is not None:
+        defn = replace(defn, out=out_of(defn.out))
+    with mock.patch.object(type(primitive), "defn", lambda self, o: defn):
+        return base.Primitive.first_step(primitive, op, xs, y, sc)
+
+
+def _scaled_parameter(out):
+    first, second = out.args
+    return replace(out, args=(first, term.co("mul", term.Const((), 2.0), second)))
+
+
+def _unlabelled(out):
+    return replace(out, labels=out.labels[:-1])
+
+
+def _offset_step(table: bool):
+    """`Primitive.first_step` of x + c, c a scalar or (``table``) a recorded table, for a Gaussian x."""
+    g = Graph()
+    op = g.offset(g.input("x", g.dim("d"), encoding="dense"), "shifted", value=1.0).producer
+    if table:
+        del op.attrs["value"]
+        op.attrs["table_value"] = [1.0]
+    return base.Primitive.first_step(PRIMITIVES["offset"], op, [Stat(1.0)], None,
+                                     StepContext(context(), 2, 4, frozenset()))
+
+
+def _led(out):
+    """``out`` over a positioned lead axis (a layout's extra leading dim) in front of its labels."""
+    lead = term.Label("lead", term.POSITION, out.labels[-1].dim)
+    return replace(out, labels=(lead, *out.labels),
+                   args=tuple(replace(a, labels=(lead, *a.labels)) if isinstance(a, term.Input) else a
+                              for a in out.args))
+
+
+def _activation_step(mean: float = 0.0, broken: bool = False, fn: str | None = None):
+    """`Primitive.first_step` at that relu: its input's derived mean along its fixed axes replaced by ``mean`` (the
+    Gaussian moments read it zero), its term's labels not its input's where ``broken``, its function ``fn``."""
+    primitive, op, xs, y, sc = _attention_step("act")
+    defn = primitive.defn(op)
+    if fn is not None:
+        defn = replace(defn, out=replace(defn.out, fn=fn))
+    if broken:
+        defn = replace(defn, out=replace(defn.out, labels=defn.out.labels[:-1]))
+    with mock.patch.object(type(primitive), "defn", lambda self, o: defn):
+        return base.Primitive.first_step(primitive, op, [replace(xs[0], along=Along(mean))], y, sc)
 
 
 def _stub_step(out_of):
     """`Primitive.first_step` at that residual with its term replaced by ``out_of(stream, branch)`` (a combination no
     kind builds)."""
-    primitive, op, xs, y, sc = _plain_residual()
+    primitive, op, xs, y, sc = _attention_step("residual")
     defn = term.Defn(out_of(*pointwise.inputs(op)), lambda inputs, w, ctx: inputs[0])
     with mock.patch.object(type(primitive), "defn", lambda self, o: defn):
         return base.Primitive.first_step(primitive, op, xs, y, sc)
@@ -895,7 +968,7 @@ def _labelled(fn: str, broken: bool):
 
 
 def _residual_step(normalized=False, same=False):
-    primitive, op, xs, y, sc = _plain_residual()
+    primitive, op, xs, y, sc = _attention_step("residual")
     if normalized:
         op = stack_ops()[0]
     if same:
@@ -907,12 +980,23 @@ REST = {
     "tensor_engine.primitives.base:Primitive.first_step": (
         Plant(lambda: _derived_scale(table=[1.0, 2.0]), _derived_scale, raises=UnsupportedFirstStepError),
         Plant(lambda: _derived_scale(excluded="stated"), _derived_scale, raises=UnsupportedFirstStepError),
-        Plant(lambda: _derived_product(2.0), _derived_product, raises=UnsupportedFirstStepError),
+        Plant(lambda: _derived_product(True), _derived_product, raises=UnsupportedFirstStepError),
         Plant(lambda: _two_growths(True), lambda: _two_growths(False), raises=UnsupportedFirstStepError),
         *(Plant(lambda fn=fn: _labelled(fn, True), lambda fn=fn: _labelled(fn, False), raises=UnsupportedFirstStepError)
           for fn in ("add", "sub", "neg")),
         Plant(lambda: _residual_step(normalized=True), _residual_step, raises=UnsupportedFirstStepError),
-        Plant(lambda: _residual_step(same=True), _residual_step, raises=UnsupportedFirstStepError)),
+        Plant(lambda: _residual_step(same=True), _residual_step, raises=UnsupportedFirstStepError),
+        Plant(lambda: _activation_step(broken=True), lambda: _activation_step(fn="leaky_relu@0.2"),
+              raises=UnsupportedFirstStepError),
+        *(Plant(lambda kind=kind, f=f: _parameter_step(kind, f), lambda kind=kind: _parameter_step(kind),
+                raises=UnsupportedFirstStepError)
+          for kind, f in (("bias", _unlabelled), ("gain", _unlabelled), ("bias", _led), ("gain", _led))),
+        Plant(lambda: _parameter_step("bias", _scaled_parameter), lambda: _parameter_step("bias"),
+              raises=FirstStepRefused),     # a drawn parameter times a constant is read as a gain
+        Plant(lambda: _offset_step(True), lambda: _offset_step(False), raises=UnsupportedFirstStepError),
+        Plant(lambda: _parameter_step("bias", reread=True), lambda: _parameter_step("bias"), raises=UnsupportedFirstStepError)),
+    "tensor_engine.step_constants:pointwise_rule": Plant(lambda: _activation_step(0.5), lambda: _activation_step(0.0),
+                                                         raises=UnsupportedFirstStepError),
     "tensor_engine.grades:Expression.grade": guards(lambda e: e.grade, (STATE,),
                                                     [(grades.Polynomial(STATE, (1, 3), 1),)], grades.GradeError),
     "tensor_engine.grades:Expression.powers_of": guards(lambda e, node: e.powers_of(node), (SIZE, STATE),

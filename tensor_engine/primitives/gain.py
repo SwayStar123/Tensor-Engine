@@ -4,10 +4,8 @@ from __future__ import annotations
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (init_gain, PARAM, POSITION, SUBGAUSSIAN, Dependence,
-                   Primitive, Sums, Tail, bounded, derived_scale_tail, mapped_parameter,
-                   param_along, passes, refuse_unknown_gain, rescaled,
-                   sign_symmetric_draw)
+from .base import (PARAM, POSITION, SUBGAUSSIAN, Dependence, Primitive, Sums, Tail, bounded, derived_scale_tail,
+                   param_along, passes, rescaled, sign_symmetric_draw)
 
 
 def aligned(op, w):
@@ -96,24 +94,6 @@ class Gain(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # w multiplies, independent of x: x's oddness holds
-
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step(self, op, xs, y, sc):
-        from ..step_constants import GradientLaw, StepRule, dense_columns, scaled
-        refuse_unknown_gain(op)
-        ctx, x = sc.ctx, xs[0]
-        w = y[0] / x.rms if x.rms else 0.0                           # the gain's init value (`predict`)
-
-        def gradient(g):
-            rows = ctx.numel(op.param.shape)
-            uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
-            derivative = (mapped_parameter(op.attrs["parameter_map"], init_gain(op, ctx))[1]
-                          if "parameter_map" in op.attrs else 1.0)
-            return GradientLaw(rows, dense_columns(1, uses, x), ctx.multiplier(op) * derivative, g, uses, False, x,
-                               corr=sc.pair_correlation(x), coherence=sc.coherence(op, x, g))
-        # one init value for every entry: second moments along fixed axes per unit mean square are x's
-        return StepRule(lambda g: (scaled(g, abs(w)),), gradient=gradient, kurt=x.kurt, inherit=True,     # claims.GAIN_BACKWARD
-                        structured=True, along=x.along)
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output),
