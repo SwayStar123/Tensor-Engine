@@ -435,7 +435,9 @@ def read(t: term.Term) -> Reading:
     known, sources = {}, {}
     # Scope and selection readers bind the exact shared body, outside TermEval's arithmetic.
     if not any(isinstance(x, (term.Fold, term.Rec, term.Sel)) for x in term.walk(t)):
-        t = canonical(t, sources=sources, port=_peer_source)
+        proposal = canonical(t, sources=sources, port=_peer_source)
+        sources[proposal] = t
+        t = proposal
 
     def visit(node):
         if node not in known:

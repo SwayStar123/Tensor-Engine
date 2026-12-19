@@ -1,6 +1,7 @@
 """Normal forms propose cuts. Only correspondence against the original wires licenses them."""
 from __future__ import annotations
 
+import heapq
 import math
 import sys
 from dataclasses import fields, replace
@@ -73,15 +74,20 @@ class _Forms:
                 pass
         if x in self.keys:
             return x
-        # A bit per interned node counts both arms' common ancestors just once.
-        reach = 1 << len(self.reach)
-        for child in children:
-            reach |= self.reach[child]
-        self.reach[x] = reach
+        # Union postorder runs, not subtree sizes: a diamond shares its entire prefix.
+        i = len(self.reach)
+        runs = []
+        for lo, hi in heapq.merge(*(self.reach[a] for a in children), [(i, i + 1)]):
+            if runs and lo <= runs[-1][1]:
+                runs[-1] = runs[-1][0], max(hi, runs[-1][1])
+            else:
+                runs.append((lo, hi))
+        self.reach[x] = runs
+        size = sum(hi - lo for lo, hi in runs)
         tag = (type(x).__name__, x.labels, getattr(x, "fn", None), getattr(x, "how", None),
                getattr(x, "over", None), number(x), getattr(x, "slots", None), tuple(self.keys[a] for a in children))
         digest = blake2b(repr(tag).encode(), digest_size=16).digest()
-        self.keys[x] = (_CLASS.get(type(x), 0), reach.bit_count(), getattr(x, "index", math.inf), digest)
+        self.keys[x] = (_CLASS.get(type(x), 0), size, getattr(x, "index", math.inf), digest)
         if self.port and isinstance(x, t.Move):
             # A peer broadcast binds the original port; keep the local rule's port numbering.
             self.keys[x] = self.keys[self.port(x)]
@@ -190,5 +196,4 @@ def canonical(root: t.Term, *, sources=None, port=None) -> t.Term:
         for x, y in forms.finished.items():
             if x in sources:
                 sources[y] = sources[x]
-        sources[result] = root
     return result

@@ -171,3 +171,15 @@ def test_no_core_requires_exact_spelling(monkeypatch):
         g.define(t.Defn(_rms(a, "rms_div")), [x], "refused")
     assert not g.ops
     assert g.define(t.Defn(_rms(a, "rms_user")), [x], "exact").dims == x.dims
+
+
+def test_a_wrong_proposal_cannot_replace_the_source(monkeypatch):
+    from tensor_engine.defn import rules
+
+    g = Graph()
+    x = g.input("x", g.dim("d", base_size=4), encoding="dense")
+    a = t.Input((t.B, t.P, *t.features(x.dims)), 0)
+    monkeypatch.setattr(rules, "canonical", lambda out, **kw: co("mul", a, c(.25)))
+    with pytest.raises(DerivationError, match="same computation"):
+        g.define(t.Defn(co("div", a, c(2))), [x], "wrong")
+    assert not g.ops

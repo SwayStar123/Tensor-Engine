@@ -67,6 +67,9 @@ class Reading:
                 return values[cell]
             t = cell.node
             if isinstance(t, term.Input):
+                source = cell.source
+                require(isinstance(source, term.Input) and source.index == t.index and source.labels == t.labels
+                        and source.one_hot == t.one_hot, t, "the same input port as the source")
                 require(0 <= t.index < len(inputs), t, f"input {t.index}")
                 x = inputs[t.index]
                 require(graph.tensors.get(x.name) is x and x.dims == dims(t), t, "matching graph input dimensions")

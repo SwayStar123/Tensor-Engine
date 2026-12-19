@@ -26,7 +26,7 @@ def _frames(ix):
 def _axis(a, b):
     return (isinstance(b, term.Label) and a.sort == b.sort and a.dim == b.dim
             and (b.count is None or b.count == a.count) and (b.extent == "infer" or b.extent == a.extent)
-            and not a.packed and not b.packed)
+            and (b.width is None or b.width == (a.width or 1)) and not a.packed and not b.packed)
 
 
 def placed(x, t):
@@ -135,8 +135,11 @@ def agrees(cell, actual, op):
         if w.slots and w.slots != weight.slots or any(l not in labels for l in weight.labels):
             return False
         order = tuple(labels[l] for l in weight.labels)
-        if w.labels != order and (w.slots or set(w.labels) != set(order)):
-            return False
+        if w.labels != order:
+            written = tuple(l for l in order if l in source.labels)
+            read = tuple(l for l in order if l not in source.labels)
+            if w.slots or not read or order != written + read or w.labels != read + written:
+                return False
         ports[w] = replace(w, labels=order)
     # TermEval has one node per input; independent reads of the same local port share its address.
     leaves = {(x.index, x.labels, x.one_hot): y for x, y in ports.items() if isinstance(x, term.Input)}
