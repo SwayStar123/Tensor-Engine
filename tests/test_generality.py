@@ -30,6 +30,8 @@ from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.claims.core import claims_computed
 from tensor_engine.calculus import update_descriptor
 from tensor_engine.defn import term as t
+from tensor_engine.defn.correspondence import placed
+from tensor_engine.param_geometry import param_geometry
 from tensor_engine.defn.run import _Interpreter, interpret, is_run
 from tensor_engine.lp import Certificate, SearchCertificate, verify
 from tensor_engine.exponents import Var
@@ -697,7 +699,8 @@ def check_indices(c):
                 check_indices(node.leaf)
             pending.extend(node.children)
         return
-    indices((*c.pins, *c.frozen, *c.loss), n)
+    indices((*c.pins, *c.loss), n)
+    indices(c.frozen, len(c.rows))
     indices(c.infeasible, len(c.rows))
     for target, dual in c.steps:
         indices((target,), n)
@@ -709,6 +712,7 @@ def certificate(result, request=None):
     assert len(result.certificates) == 1
     c, = result.certificates
     check_indices(c)
+    assert len(c.whys) == len(c.rows), "missing certificate row reasons"
     assert c.label == "width" and c.weights == {"width": 1}
     assert c.point and c.rows and c.objectives and len(set(c.names)) == len(c.names)
     stages = len(c.steps) if isinstance(c, Certificate) else 0
@@ -770,6 +774,12 @@ def check_pruning(result, calls):
             expected.append(label + " " + " ".join(map(row_text, forms)))
     lines = payload.splitlines()
     assert lines[:2] == ["solver", "solve"]
+    solve_lines = lines[:next((i for i, line in enumerate(lines) if line == "search"), len(lines))]
+    frozen = [i for i, (_, why) in enumerate(call.rows) if isinstance(why, solve.Frozen)]
+    loss = [i for i, v in enumerate(call.variables) if v.owner in call.loss and v.kind not in solve.RULE_KINDS]
+    for key, indices in (("loss", loss), ("frozen", frozen)):
+        expected_indices = [key + " " + ",".join(map(str, indices))] if indices else []
+        assert [s for s in solve_lines if s.startswith(key + " ")] == expected_indices, f"wrong solver {key}"
     assert lines[2:2 + len(lp.rows)] == ["row " + row_text(r) for r in lp.rows], "solver wire rows changed"
     assert lines[2 + len(lp.rows)] == f"base {len(base)}", "wrong solver base count"
     assert [s for s in lines if s.startswith("point ")][0] == "point " + " ".join(map(str, lp.point))
@@ -825,12 +835,15 @@ def coefficients(result, rules=None, rendered=None, request=None):
         if rules is None:
             rules = built
     roles = parameter_roles(result.graph)
+    geometry = param_geometry(result.graph)
     assert rules.keys() == result.params.keys()
     assert result.scales.keys() == result.params.keys() and result.evaluated_factors == result.factors
     required = {s.name for s in charged(result, rules)}
     rows = {}
     for name, p in result.params.items():
         r = rules[name]
+        assert p.geometry == geometry[name], "incorrect parameter geometry"
+        assert p.geometry.fan_in == volume(p.param.in_dims) and p.geometry.fan_out == volume(p.param.out_dims)
         assert (result.scales[name].sigma, result.scales[name].mu) == (p.sigma, p.mu)
         assert r.shape == " x ".join(d.name for d in p.param.shape)
         assert all(getattr(r, field) is None for field in ("corrector_status", "offset_certificate_status",
@@ -912,6 +925,7 @@ def coefficients(result, rules=None, rendered=None, request=None):
                                                    p.layer_grads, p.structure)) for k, p in result.params.items()}
     premises["model"] = set(choices(result.assumptions))
     premises["built"] = {GradientBound(k, "built change", (value,)) for k, value in result.built_changes.items()}
+    premises["geometry"] = {GradientBound(k, "geometry", (p.geometry,)) for k, p in result.params.items()}
     premises["roles"] = {GradientBound(k, "role", (r.role.role_key, r.role.gates)) for k, r in rules.items()}
     for key, items in result.grown_operators.items():
         premises[f"operator/{key}"] = records(items or ())
@@ -1266,6 +1280,7 @@ def run(name, probe, respelling, registered=None):
         y = register(g, definition, inputs)
     except DerivationError as e:
         return f"define: {e}"
+    assert placed(y, definition.out), "incorrect output placement"
     finish(y)
     try:
         derivation = derive_with_request(g)
@@ -1636,6 +1651,14 @@ def test_generality_plants():
         return result
 
     with patch(__name__ + ".derive_for", side_effect=zero_head), pytest.raises(AssertionError):
+        run("phase_gate", probe, False)
+
+    def swapped(graph, definition, inputs, name, original=Graph.define):
+        value = original(graph, definition, inputs, name)
+        value.layout = (value.layout[1], value.layout[0], *value.layout[2:])
+        return value
+
+    with patch.object(Graph, "define", swapped), pytest.raises(AssertionError, match="incorrect output placement"):
         run("phase_gate", probe, False)
 
     def bypass(*args, original=derive_for):
@@ -2363,6 +2386,9 @@ def test_invalid_answers():
             match_shipped(wrong, clean)
         with pytest.raises(AssertionError):
             check_premises("ref/rms_user", wrong)
+    reversed_geometry = replace(result.params["W_in"], geometry=result.params["W_out"].geometry)
+    with pytest.raises(AssertionError, match="incorrect parameter geometry"):
+        coefficients(replace(result, params={**result.params, "W_in": reversed_geometry}), rules)
     violation = Violation("probe", "forward", "unstable", Mono.of(width=1))
     with pytest.raises(AssertionError):
         coefficients(replace(result, violations=(violation,)), rules)
@@ -2409,6 +2435,12 @@ def test_invalid_answers():
         with patch.object(sc, "solver_request", wrong_wire), pytest.raises(AssertionError, match=reason):
             run("phase_gate", NOVEL["phase_gate"], False)
 
+    def missing_loss(*args, original=sc.solver_request):
+        return "\n".join(line for line in original(*args).splitlines() if not line.startswith("loss "))
+
+    with patch.object(sc, "solver_request", missing_loss), pytest.raises(AssertionError, match="wrong solver loss"):
+        run("phase_gate", NOVEL["phase_gate"], False)
+
     def wrap_row(*args, original=derive_for):
         result = original(*args)
         cert, = result.certificates
@@ -2427,6 +2459,12 @@ def test_invalid_answers():
     with patch.object(solve, "_pruned", fake_empty), pytest.raises(AssertionError, match="original requirements"):
         run("phase_gate", NOVEL["phase_gate"], False)
     original, = different.certificates
+    assert len(original.rows) > len(original.names)
+    check_indices(replace(original, frozen=[len(original.rows) - 1]))
+    with pytest.raises(AssertionError, match="index out of domain"):
+        check_indices(replace(original, frozen=[len(original.rows)]))
+    with pytest.raises(AssertionError, match="row reasons"):
+        certificate(replace(different, certificates=(replace(original, whys=[]),)))
     permuted = replace(original, objectives=list(reversed(original.objectives)))
     with pytest.raises(AssertionError, match="certificate objectives"):
         certificate(replace(different, certificates=(permuted,)), request)
