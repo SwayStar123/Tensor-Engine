@@ -27,12 +27,13 @@ from tensor_engine.assumptions import Decision, Propagation, Stated, entry_name
 from tensor_engine.claims.core import claims_computed
 from tensor_engine.defn import term as t
 from tensor_engine.defn.run import interpret, is_run
-from tensor_engine.lp import verify
+from tensor_engine.lp import Certificate, SearchCertificate, verify
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import COEFFICIENTS, PastCrossover, Status
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import default_start
-from tensor_engine.solve import RayLimit, Violation, unattained_paths
+from tensor_engine.solve import RayLimit, Violation, _exact_rows, solve_log, unattained_paths
+from tensor_engine.sde import Exposure
 from tensor_engine.provenance import memoized, zero_set
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import Context
@@ -121,7 +122,7 @@ def fingerprint(definition, *, structural=False):
                                             if f.name not in annotations))
         index = len(dag)
         # Reconstructing a pure expression is not another operation. Keep fresh resources distinct.
-        if structural and isinstance(node, (t.Input, t.Co, t.Red, t.Ein, t.Stop, t.Const)):
+        if structural and not isinstance(node, (t.Param, t.Slot, t.Draw, t.Rec, t.Fold)):
             index = pure.setdefault(digest(entry), index)
         indexes[id(node)] = index
         if index == len(dag):
@@ -326,7 +327,10 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
         writers = {x.name for x in inputs} if probe.stream_write else set()
         groups = param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75))
         check_groups(model, groups, writers, ratio=ratio)
-
+        stock = param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75), stock=True)
+        for group, ordinary in zip(groups, stock, strict=True):
+            assert ordinary["stock"] == "AdamW" and ordinary["params"][0] is group["params"][0]
+            assert all(group[key] == ordinary[key] for key in ("name", "lr", "eps", "betas", "weight_decay"))
         unchanged()
 
         def whole(weight_key=None):
@@ -512,8 +516,45 @@ def exchange_evidence(result):
     return records
 
 
+def certificate(result, request=None):
+    """These one-axis fits return one certificate for the final width solve."""
+    assert len(result.certificates) == 1
+    c, = result.certificates
+    assert c.label == "width" and c.weights == {"width": 1}
+    assert c.point and c.rows and c.objectives and len(set(c.names)) == len(c.names)
+    stages = len(c.steps) if isinstance(c, Certificate) else 0
+    assert result.certification == ("solves=1", f"stages={stages}", f"searches={int(isinstance(c, SearchCertificate))}",
+                                    "weighted=1")
+    if request is not None:
+        index = {v: i for i, v in enumerate(request.variables)}
+        assert c.names == list(map(str, request.variables))
+        rows = _exact_rows([expr for expr, _ in request.rows], index, c.weights)
+        objectives = [index[v] for v in request.order if v not in request.pinned]
+        pins = {index[v]: value for v, value in request.pinned.items() if v in index}
+        assert not verify(c, rows=rows, objectives=objectives, pins=pins)
+        assert c.disjunctions == [_exact_rows(d.alternatives, index, c.weights) for d in request.desiderata
+                                  if len(d.alternatives) > 1]
+    else:
+        assert not verify(c)
+    point = dict(zip(c.names, c.point, strict=True))
+    for name, row in result.params.items():
+        for key in ("sigma", "mu"):
+            scale = getattr(row, key)
+            if scale is not None:
+                assert point[f"{key}[{name}]"] == scale.at(c.weights)
+
+
+def derive_checked(graph):
+    with solve_log() as log:
+        result = derive_for(graph, ADAM)
+    solve = log.of(result)
+    assert solve and solve.calls, "no logged solve for the returned point"
+    certificate(result, solve.calls[-1])
+    return result
+
+
 def coefficients(result, rules=None):
-    assert result.certificates and result.certification and all(not verify(c) for c in result.certificates)
+    certificate(result)
     assert result.reads is not None and result.exempt is not None
     assert not result.coupled_unmet and not result.desiderata_conflicts
     assert not result.unsettled and not result.issues and not result.unsound and not result.violations
@@ -528,6 +569,7 @@ def coefficients(result, rules=None):
     for name, p in result.params.items():
         r = rules[name]
         assert (result.scales[name].sigma, result.scales[name].mu) == (p.sigma, p.mu)
+        assert r.stock == "AdamW" and r.update_identity == ("adam", False) and r.exposure == Exposure()
         assert r.status is Status.STEPPED and r.param == name == p.param.name
         assert not r.refused and not r.past_crossover and not r.ray_limits and not r.lr_crossovers
         row = Coefficients(p.sigma, p.mu, p.grad, r.multiplier, r.init_std, r.lr, r.eps, r.weight_decay,
@@ -879,7 +921,7 @@ def run(name, probe, respelling, registered=None):
         ref, ports, reference = surround(probe.layout)
         start = len(ref.ops)
         shipped = builder(ref, *ports)
-        expected, sites = validate(derive_for(reference(shipped), ADAM), start, shipped, probe.transpose)
+        expected, sites = validate(derive_checked(reference(shipped)), start, shipped, probe.transpose)
         check_balance(expected.rows, ref, shipped, probe, ports)
         check_premises(f"ref/{name}", expected)
     if not respelling:
@@ -894,7 +936,7 @@ def run(name, probe, respelling, registered=None):
         return f"define: {e}"
     finish(y)
     try:
-        derivation = derive_for(g, ADAM)
+        derivation = derive_checked(g)
     except DerivationError as e:
         return f"derive: {e}"
     result, expanded = validate(derivation, start, y)
@@ -1694,6 +1736,19 @@ def test_invalid_answers():
     violation = Violation("probe", "forward", "unstable", Mono.of(width=1))
     with pytest.raises(AssertionError):
         coefficients(replace(result, violations=(violation,)), rules)
+    empty = Certificate("width", [], [], [], [], [], [], weights={"width": Fraction(1)})
+    with pytest.raises(AssertionError):
+        certificate(replace(result, certificates=(empty,)))
+    with pytest.raises(AssertionError):
+        certificate(replace(result, certification=("solves=0",)))
+    altered = replace(result.params["W_in"], mu=Mono.of(width=-3))
+    with pytest.raises(AssertionError):
+        certificate(replace(result, params={**result.params, "W_in": altered}))
+    other, ports, complete = surround("single")
+    with solve_log() as log:
+        different = derive_for(complete(RESPELLINGS["abs_twice"].reference(other, *ports)), ADAM)
+    with pytest.raises(AssertionError):
+        certificate(result, log.of(different).calls[-1])
     for field in ("reads", "exempt"):
         with pytest.raises(AssertionError):
             coefficients(replace(result, **{field: None}), rules)
@@ -1718,7 +1773,8 @@ def test_invalid_answers():
         with patch(__name__ + ".derive_for", return_value=replace(result, **extra)), pytest.raises(AssertionError):
             run("rms_user", probe, True)
 
-    for change in (dict(status=Status.UNREACHED), dict(status=Status.FROZEN), dict(param="W_out")):
+    for change in (dict(stock="SGD"), dict(update_identity=("sgd", False)), dict(exposure=Exposure(Mono.of(width=-1))),
+                   dict(status=Status.UNREACHED), dict(status=Status.FROZEN), dict(param="W_out")):
         with pytest.raises(AssertionError):
             coefficients(result, {**rules, "W_in": replace(rules["W_in"], **change)})
     limit = RayLimit("probe", Mono.of(width=1), "no width growth")
@@ -1783,6 +1839,10 @@ def test_ratchet_plants(tmp_path):
         out = t.Label(label, t.POSITION)
         return t.Defn(t.move((t.B, out), t.Mod(t.P, out, shift), t.Input((t.B, t.P), 0)))
 
+    movement = roll("i", 1).out
+    distinct(registered, "shared roll", t.Defn(t.co("add", movement, movement)))
+    with pytest.raises(AssertionError, match="duplicates"):
+        distinct(registered, "copied roll", t.Defn(t.co("add", movement, replace(movement))))
     distinct(registered, "first", roll("i", 1))
     distinct(registered, "other shift", roll("i", 2))
     with pytest.raises(AssertionError, match="duplicates"):
