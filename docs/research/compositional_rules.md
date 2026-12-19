@@ -32,7 +32,7 @@ The maximal `Co` subterm with one tensor leaf x is φ(x), read as one `pointwise
 ∞ and at 0 a chart (signed leading record: coefficient, degree, error, gap; exact polynomials for poly/abs/relu; interval
 ranges for bounded parts), propagated by composition, products, exact cancellation and rational powers; signs are carried
 (degree-only closure is refuted). Exponent: s > 0 the top degree over signs with mass (all alike, a 2d-moment bound);
-s < 0 the lowest local degree; s = 0 Θ(1) iff E φ(Z)² > 0 (P498). Change and backward from φ′'s chart. Polynomials with
+s < 0 the lowest local degree; s = 0 Θ(1) iff E φ(Z)² > 0 under joint convergence (P500: a total Gaussian decision is undecidable for the full leaf set; a restricted language is decided). Change and backward from φ′'s chart. Polynomials with
 abs and relu are complete; elsewhere a refusal names the missing certificate. Registry leaves supply their own charts.
 
 ## 3. Dependent products and quotients (P495, refereed)
