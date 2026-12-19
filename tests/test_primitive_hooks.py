@@ -304,7 +304,7 @@ def _cases():
         yield pytest.param(make, BASE_BUILDS[name][0], None if name == "hdit" else drawn(5), id="grid_" + name)
 
 
-@pytest.mark.parametrize("make,base,inputs", _cases())
+@pytest.mark.parametrize("make,base,inputs", tuple(_cases()))
 def test_derived_hooks_without_core(make, base, inputs, monkeypatch, request):
     from tests.defn_corpus import graph
     from tests.derived_hooks import audit
