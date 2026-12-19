@@ -26,7 +26,8 @@ from tensor_engine import ADAM, DerivationError, Graph, Mono, derive_for, measur
 from tensor_engine.assumptions import Decision, Propagation, Stated, entry_name
 from tensor_engine.claims.core import claims_computed
 from tensor_engine.defn import term as t
-from tensor_engine.defn.run import interpret
+from tensor_engine.defn.run import interpret, is_run
+from tensor_engine.lp import verify
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import COEFFICIENTS, PastCrossover, Status
 from tensor_engine.primitives import of
@@ -103,7 +104,7 @@ def fingerprint(definition, *, structural=False):
         if structural and isinstance(value, t.Label):
             # Alpha-renaming preserves which axes are shared and which are contracted.
             return (labels.setdefault(value, len(labels)), value.sort, value.dim, value.count,
-                    freeze(value.extent), freeze(value.packed), value.width)
+                    freeze(value.extent), freeze(value.packed), None if is_run(value) else value.width or 1)
         if isinstance(value, t.Term):
             return indexes[id(value)]
         if isinstance(value, tuple):
@@ -312,16 +313,19 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
         check_matrices(model, draw_seed, ratio=ratio)
         if dtype != torch.float32:
             model.to(dtype=dtype)
-        snapshot = {k: v.detach().clone().requires_grad_() for k, v in model.params.items()}
+        original = dict(model.params.items())
+        snapshot = {k: v.detach().clone().requires_grad_() for k, v in original.items()}
 
         def unchanged():
             assert set(model.params) == snapshot.keys()
             for k, initial in snapshot.items():
+                assert model.params[k] is original[k], f"replaced parameter {k}"
                 assert torch.equal(model.params[k], initial), f"modified parameter {k}"
 
         # Rendering applies optimizer branch checks as well as model ray restrictions.
         writers = {x.name for x in inputs} if probe.stream_write else set()
-        check_groups(model, param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75)), writers, ratio=ratio)
+        groups = param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75))
+        check_groups(model, groups, writers, ratio=ratio)
 
         unchanged()
 
@@ -349,10 +353,28 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
             torch.testing.assert_close(actual, expected)
             upstream = torch.randn(expected.shape, generator=rng, dtype=expected.dtype)
             unchanged()
-            leaves = [data, *(model.params[k] for k in snapshot)]
-            for a, b in zip(torch.autograd.grad(actual, leaves, upstream),
-                            torch.autograd.grad(expected, [data, *snapshot.values()], upstream), strict=True):
+            grads = torch.autograd.grad(actual, [data, *original.values()], upstream)
+            expected_grads = torch.autograd.grad(expected, [data, *snapshot.values()], upstream)
+            for a, b in zip(grads, expected_grads, strict=True):
                 torch.testing.assert_close(a, b)
+            unchanged()
+            # Exercise the actual group references with the full-model VJP, not just detached copies.
+            optimizer = EngineOptimizer([dict(group) for group in groups])
+            targets = {k: torch.nn.Parameter(v.detach().clone()) for k, v in snapshot.items()}
+            stock = torch.optim.AdamW([dict(params=[targets[group["name"]]],
+                                            **{k: group[k] for k in ("lr", "eps", "betas", "weight_decay")})
+                                       for group in groups])
+            for i, key in enumerate(original, 1):
+                original[key].grad = grads[i]
+                targets[key].grad = expected_grads[i]
+            optimizer.step()
+            stock.step()
+            with torch.no_grad():
+                for key, parameter in original.items():
+                    assert model.params[key] is parameter
+                    torch.testing.assert_close(parameter, targets[key])
+                    parameter.copy_(snapshot[key])
+                    parameter.grad = None
 
         intermediates = {}
 
@@ -491,6 +513,7 @@ def exchange_evidence(result):
 
 
 def coefficients(result, rules=None):
+    assert result.certificates and result.certification and all(not verify(c) for c in result.certificates)
     assert result.reads is not None and result.exempt is not None
     assert not result.coupled_unmet and not result.desiderata_conflicts
     assert not result.unsettled and not result.issues and not result.unsound and not result.violations
@@ -1208,6 +1231,14 @@ def test_generality_plants():
     with patch.object(GraphModel, "execute", float_fault), pytest.raises(AssertionError):
         run("phase_gate", probe, False)
 
+    def disconnect(model, *args, forward=GraphModel.forward, **kwargs):
+        for key in list(model.params):
+            model.params[key] = torch.nn.Parameter(model.params[key].detach().clone())
+        return forward(model, *args, **kwargs)
+
+    with patch.object(GraphModel, "forward", disconnect), pytest.raises(AssertionError, match="replaced parameter"):
+        run("phase_gate", probe, False)
+
     def erase(model, *args, render=param_groups, **kwargs):
         groups = render(model, *args, **kwargs)
         with torch.no_grad():
@@ -1673,7 +1704,7 @@ def test_invalid_answers():
         without = result.desiderata_built[:i] + result.desiderata_built[i + 1:]
         with pytest.raises(AssertionError):
             check_premises("ref/rms_user", coefficients(replace(result, desiderata_built=without), rules))
-    for fault in (dict(unsettled=("unsettled",)), dict(issues=["invalid"]), dict(unsound={("param", "W_in"): ()}),
+    for fault in (dict(certificates=()), dict(certification=()), dict(unsettled=("unsettled",)), dict(issues=["invalid"]), dict(unsound={("param", "W_in"): ()}),
                   dict(outside_domain="outside")):
         with pytest.raises(AssertionError):
             coefficients(replace(result, **fault), rules)
@@ -1756,6 +1787,13 @@ def test_ratchet_plants(tmp_path):
     distinct(registered, "other shift", roll("i", 2))
     with pytest.raises(AssertionError, match="duplicates"):
         distinct(registered, "renamed", roll("j", 1))
+    feature = t.feature(inputs[0].dims[0])
+    def phase(axis, position=t.P):
+        return t.Defn(NOVEL["phase_gate"].term(t.Input((t.B, position, axis), 0)))
+    distinct(registered, "phase_gate", phase(feature))
+    with pytest.raises(AssertionError, match="duplicates"):
+        distinct(registered, "one axis", phase(replace(feature, width=1)))
+    distinct(registered, "one position", phase(feature, replace(t.P, width=1)))
     distinct(registered, "by_width", axis_term("width"))
     distinct(registered, "by_n", axis_term("n"))
     port = t.Input((t.B, t.P), 0)
