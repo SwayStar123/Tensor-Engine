@@ -149,6 +149,17 @@ def gate (t : Term) : Option (Nat × Nat) :=
     | _, _ => none
   | _ => none
 
+/-- Finite exact pull on a direct Move in the admitted TermEval fragment.
+    Outer none is unknown, inner none is an actual zero fill. -/
+def direct (v : Valued) (ext : Nat → Nat) (c : Coord) : Option (Nat × Option Coord) :=
+  match v.nd v.term.root with
+  | .move _ [(a, axes, act)] =>
+    match v.nd a with
+    | .input i _ =>
+      if v.nodeOk v.term.root then some (i, v.pull ext v.term.root a axes act c) else none
+    | _ => none
+  | _ => none
+
 open ReadsApi (showList showBit)
 
 private def showIds := showList (fun n : Nat => toString n)
@@ -173,19 +184,32 @@ def report (t : Term) (xs : List Dims) (y : Dims) (p : Placement) : String :=
   let pair := match gate t with
     | none => "_"
     | some (i,j) => s!"{i} {j}"
-  " ".intercalate [showList id inputs, slots, (entry.map toString).getD "_", pair]
+  let kind := match entry with
+    | none => "_"
+    | some _ => if diagonal t s 0 then "uniform" else "view"
+  " ".intercalate [showList id inputs, slots, kind, pair]
 
 def run : Parser String := do
   let (v,xs,y) ← Valued.parseDims
   let aux ← nat
-  if aux != 0 then return "_"
   match ← token with
+  | "pull" =>
+    let ext := (← ids).toArray
+    let pos := (← ids).toArray
+    unless ext.size == v.term.labels.size && pos.size == ext.size do
+      throw "malformed move coordinates"
+    if aux != 0 then return "_"
+    match direct v (ext.getD · 0) (pos.getD · 0) with
+    | none => return "_"
+    | some (i,none) => return s!"{i} fill"
+    | some (i,some c) => return s!"{i} at " ++ showIds ((List.range ext.size).map c)
   | "row" =>
     let key ← nat
     let ext := (← ids).toArray
     let pos := (← ids).toArray
     unless ext.size == v.term.labels.size && pos.size == ext.size && key < ext.size do
       throw "malformed mask coordinates"
+    if aux != 0 then return "_"
     let some (i,e) := mask v | return "_"
     return s!"{i} " ++ showIds (visible (ext.getD · 0) (pos.getD · 0) key e)
   | "image" =>
@@ -193,6 +217,7 @@ def run : Parser String := do
     let dst ← repeatP token (← nat)
     let attrs ← repeatP (do pure (← nat, ← nat)) (← nat)
     let params ← nat
+    if aux != 0 then return "_"
     return report v.term xs y ⟨src,dst,attrs,params == 0⟩
   | _ => throw "unknown read image request"
 

@@ -224,7 +224,15 @@ theorem view_sound {v : Valued} {port : Nat} (ok : view v.term = some port)
   intro c hc
   have valid : ∀ l ∈ src, decide (c l < env.ext l) = true := fun l hl => decide_eq_true (hc l (h.1.2 l hl))
   simp [Valued.eval, Valued.values, Valued.valuesWith, h.1.1, ← last, List.range_succ, Valued.step,
-    Valued.nd,h0,h1,readAt,Valued.pull,Action.index,digits,Valued.labelsOf,Coord.put,Node.labels,valid]
+    Valued.nd,h0,h1,readAt,Valued.pull,Action.index,digits,Valued.labelsOf,Coord.put,Node.labels]
+  split
+  · rename_i hsome
+    split at hsome
+    · cases hsome
+      rfl
+    · contradiction
+  · rename_i hnone
+    split at hnone <;> contradiction
 
 theorem links_sound {xs : List Dims} {ys : Dims} {p : Placement}
     {src dst : List Nat} {attrs : Bindings}
@@ -239,7 +247,8 @@ theorem links_sound {xs : List Dims} {ys : Dims} {p : Placement}
   unfold links at ok
   split at ok <;> try contradiction
   split at ok <;> try contradiction
-  rename_i ds ls hn
+  rename_i ds _ ls hn
+  dsimp only at ok
   split at ok <;> try contradiction
   rename_i h
   simp only [Bool.and_eq_true, List.all_eq_true] at h
@@ -252,10 +261,10 @@ theorem links_sound {xs : List Dims} {ys : Dims} {p : Placement}
     have hh := h.2 l hl
     simp [hy] at hh
     obtain ⟨⟨n,hm,he⟩,ha⟩ := hh
-    refine ⟨?_,n,hm,?_⟩
-    · obtain ⟨⟨u,j⟩,ha,rfl⟩ := ha
-      exact ⟨j,ha⟩
-    split at he <;> simp_all
+    refine ⟨ha,n,by simpa using hm,?_⟩
+    split at he
+    · exact ⟨_,_,_,rfl,he⟩
+    · contradiction
 
 theorem mask_sound {v : Valued} {port : Nat} {e : Ix} (ok : mask v = some (port,e))
     (ext : Nat → Nat) (c : Coord) (key : Nat) :
@@ -293,10 +302,78 @@ theorem gate_sound {v : Valued} {i j : Nat} (ok : gate v.term = some (i,j))
   obtain ⟨rfl,rfl⟩ := ok
   obtain ⟨⟨rfl,rfl⟩,hne⟩ := h
   refine ⟨a,b,ls,hne,ha,hb,?_⟩
-  have empty : ls.filter (fun l => !ls.contains l) = [] := by simp
+  have empty : ls.filter (fun l => !decide (l ∈ ls)) = [] := by simp [List.filter_eq_nil_iff]
   simp [Valued.send,Valued.nd,hn,Valued.labelsOf,ha,hb,Node.labels,Fn.ofName,Valued.step,
     Fn.partial,empty,boxSum,List.zipIdx]
 
+/-- Equality at a demanded point, and the complete pullback scatter including
+    all copies. No inference that a sum of contributions is nonzero. -/
+theorem direct_sound {v : Valued} {port : Nat} {point : Option Coord} {c : Coord}
+    {α : Type} [Num α] (env : Env α) (dy : Tensor α)
+    (ok : direct v env.ext c = some (port,point)) :
+    ∃ a ls src axes act, v.nd a = .input port src ∧
+      v.nd v.term.root = .move ls [(a,axes,act)] ∧ v.nodeOk v.term.root ∧
+      v.step env (fun n => v.step env (fun _ _ => 0) n) v.term.root c =
+        point.elim 0 (fun z => env.input port (src.map z)) ∧
+      v.send env (fun _ _ => 0) v.term.root dy = [(a, fun z =>
+        boxSum env.ext (v.moved ls a axes act)
+          (sendAt src (v.pull env.ext v.term.root a axes act) dy z) z)] := by
+  unfold direct at ok
+  split at ok <;> try contradiction
+  rename_i ls a axes act hn
+  split at ok <;> try contradiction
+  rename_i i src ha
+  split at ok <;> try contradiction
+  rename_i hv
+  cases ok
+  refine ⟨a,ls,src,axes,act,ha,hn,hv,?_,?_⟩
+  · simp only [Valued.step,hn,readAt,ha]
+    cases v.pull env.ext v.term.root a axes act c <;> rfl
+  · simp only [Valued.send,hn,Valued.labelsOf,ha,Node.labels]
+
+/-- A direct view contributes exactly dy at each valid source coordinate;
+    there is no broadcast, reduction or unvisited row. -/
+theorem view_send {v : Valued} {port : Nat} (ok : view v.term = some port)
+    (last : v.term.root + 1 = v.term.nodes.size) {α : Type} [Num α] (env : Env α) (dy : Tensor α) :
+    ∃ src f, v.nd 0 = .input port src ∧ v.send env (fun _ _ => 0) v.term.root dy = [(0,f)] ∧
+      ∀ c : Coord, (∀ l ∈ src, c l < env.ext l) → f c = dy c := by
+  obtain ⟨src,dst,hs,hd,eq,_⟩ := view_sound ok last env
+  have empty : v.moved dst 0 [] (.radix [] []) = [] := by
+    simp [Valued.moved,Action.reads,Valued.labelsOf,hs,Node.labels,List.filter_eq_nil_iff,eq]
+  refine ⟨src,(fun z => sendAt src (v.pull env.ext v.term.root 0 [] (.radix [] [])) dy z z),hs,?_,?_⟩
+  · simp only [Valued.send,hd,empty,boxSum,Valued.labelsOf,hs,Node.labels]
+  intro c hc
+  have pulled : v.pull env.ext v.term.root 0 [] (.radix [] []) c = some c := by
+    simp only [Valued.pull,Action.index,digits,Option.bind_some,Valued.labelsOf,hs,Node.labels]
+    split
+    · rfl
+    · rename_i h
+      exact False.elim (h (List.all_eq_true.mpr fun l hl => decide_eq_true (hc l hl)))
+  simp [sendAt,pulled]
+
+/-- A direct masked row is an option-valued tensor: 'none' is the mask
+    sentinel, not a real zero. Only the finite branch pulls a cotangent. -/
+def maskedCell {α : Type} (v : Valued) (env : Env α) (c : Coord) : Option α := do
+  let .co _ "where" [p,a,b] := v.nd v.term.root | none
+  let .pred _ _ := v.nd p | none
+  let .pred expr := v.val p | none
+  let .input port src := v.nd a | none
+  let .masked := v.nd b | none
+  if expr.eval env.ext c == 0 then none else some (env.input port (src.map c))
+
+theorem visible_sound {v : Valued} {port : Nat} {e : Ix} (ok : mask v = some (port,e))
+    {α : Type} (env : Env α) (c : Coord) (key : Nat) {k : Nat} (hk : k < env.ext key) :
+    maskedCell v env (c.set key k) =
+      if k ∈ visible env.ext c key e then
+        some (env.input port ((v.labelsOf v.term.root).map (c.set key k))) else none := by
+  obtain ⟨ls,p,a,b,ps,test,h,ha,hb,hp,hv,hk'⟩ := mask_sound ok env.ext c key
+  by_cases nz : e.eval env.ext (c.set key k) = 0 <;>
+    simp [maskedCell,h,hp,hv,ha,hb,hk',hk,nz,Valued.labelsOf,Node.labels]
+
+#print axioms visible_sound
+
+#print axioms view_send
+#print axioms direct_sound
 #print axioms image_sound
 #print axioms diagonal_sound
 #print axioms local_sound
