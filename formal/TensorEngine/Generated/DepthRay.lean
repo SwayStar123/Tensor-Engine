@@ -198,7 +198,7 @@ def init_stream_ms_joint_ray_identity : Prop :=
       (hf_norm_epsilon : 0 ≤ ε) (hm : 0 < m) (hd_positive_tolerance : 0 < δ) (u : Fin n → ℝ),
     δ < Programs.Stab.ms u - m → ∀ (q : ℝ → ℝ) (hd_ode_initial : q 0 = Programs.Stab.ms u)
       (hd_ode_solution : ∀ s ∈ Set.Icc (0 : ℝ) 1, HasDerivWithinAt q (c₀ ^ 2 * DepthRay.reluF ε (q s)) (Set.Icc 0 1) s)
-      (hd_depth_threshold : 2 * (c₀ ^ 4 * (1 / (8 * m)) * (1 / 2) * Real.exp (c₀ ^ 2 * (1 / (8 * m)))) ≤ δ * L),
+      (hL : 2 * (c₀ ^ 4 * (1 / (8 * m)) * (1 / 2) * Real.exp (c₀ ^ 2 * (1 / (8 * m)))) ≤ δ * L),
       Programs.matsLaw (2 * L) n {Ws | ∃ l ≤ L,
           δ < |Programs.Stab.ms (DepthRay.gstream (c₀ / Real.sqrt L) u (DepthRay.yRaw ε) Ws l) - q (l / L)|}
         ≤ ENNReal.ofReal (4 * Real.exp (2 * (c₀ ^ 2 * (1 / (8 * m)))) *

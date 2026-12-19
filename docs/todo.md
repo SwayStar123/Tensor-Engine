@@ -590,7 +590,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
        rows; check per row. Walker: the fuel test pins `statementOpen` only, not `conclusionHeads`, and the two
        walkers count fuel differently; `check_hypotheses` and the plants module docstrings predate `bundle@`.
        Batches 17–28 review leftovers: merge near-duplicate keys (`example_index`/`batch_index`,
-       `depth_threshold`/`scale_ray`, `positive_moment_order`/`moment_order`, `absolute_moment_order`/`lp_exponent`,
+       `positive_moment_order`/`moment_order`, `absolute_moment_order`/`lp_exponent`,
        `nonempty_classes`/`dimension_classes`, `prefix_length`/`program_prefix`, `hr_block_width`/`input_width`/
        `group_count` vs `at_least_one_term`); widen the reasons of `cutoff_radius`, `weights_sum_to_one`,
        `tail_threshold`, `witness_size`, `base_map` (a matching condition); tag `1 ≤ R` / `a ∈ ratioBox R` alike in
