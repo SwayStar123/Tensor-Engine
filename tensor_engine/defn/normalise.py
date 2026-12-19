@@ -105,6 +105,122 @@ def normalise(x):
     return Transfer(value, change, pull, (BOUNDED_RADIAL_SHARE,), broadcast(through_floor(L2_SHIFT)), _stated)
 
 
+@fact
+def sites(out):
+    return tuple(t for t in term.walk(out, bodies=False) if core(t) is not None)
+
+
+@fact
+def projected(out):
+    """Output projection, as distinct from a projection inside a logit."""
+    from .laws import radial
+    return radial(out.step if isinstance(out, term.Fold) else out, term.Term)
+
+
+@fact
+def row_statistic(out):
+    """The one statistic to validate, even below a contraction."""
+    from .laws import radial
+    found = sites(out)
+    return radial(found[0], term.Term) if len(found) == 1 else None
+
+
+@fact
+def interpolation(out):
+    from .fold import residual_ports
+    if isinstance(out, term.Fold) and (pair := residual_ports(out)) and pair[1] is not None:
+        return projected(out)
+
+
+def feature_suffix(r):
+    return None not in r.dims and r.source.labels[-len(r.dims):] == r.square.over
+
+
+def trailing(r):
+    if r.square.groups == 1 and feature_suffix(r):
+        return r.dims
+
+
+def multiple(op, out, over):
+    from .. import core as verified
+    from .scalar import _list, _number, program
+    if not verified.available():
+        return False
+    nodes, wire, labels = program(op, term.Defn(out))
+    suffix = out.labels[-len(over):] if over else ()
+    axes = [labels[a] for a in suffix] if tuple(a.dim for a in suffix) == over else []
+    factors = _list(int(isinstance(n, term.Fac)) for n in nodes)
+    base = _number(op.attrs.get("base_factor", 1))
+    return verified.ask(f"scalar.direction {wire} {_list(axes)} {factors} {base}") == "1"
+
+
+def measure(r, op, xs, w, ctx):
+    """Evaluate the numerator in float64, keeping one entry per group rather than broadcasting the statistic."""
+    import torch
+    from types import SimpleNamespace
+    from ..errors import UnsupportedMeasurementError
+    from ..torch_ops import per_group
+    from .run import node_value
+
+    if w is None and any(isinstance(n, term.Param) for n in term.walk(r.source)):
+        raise UnsupportedMeasurementError(f"{op.output.name}: its renormalised sum reads its step, which the "
+                                          "executor does not read")
+    if isinstance(r.source, term.Input):
+        x = xs[r.source.index].double()
+    else:
+        double = SimpleNamespace(dtype=torch.float64, factor=lambda op: ctx.factor(op))
+        weight = None if w is None else w.double()
+        x = node_value(r.source, r.source, op, [a.double() for a in xs], weight, double)
+    axes, split = grouping(r, x)
+    floor = 0.0
+    if r.centred:
+        # Centring n entries in the recorded dtype errs by at most n u max|x| per entry.
+        size = per_group(x.abs(), axes, split, lambda g, ds: g.amax(ds, keepdim=True))
+        floor = (x.numel() // size.numel() * torch.finfo(xs[r.source.index].dtype).eps / 2 * size) ** 2
+
+    def reduce(g, ds):
+        if r.centred:
+            g = g - g.mean(ds, keepdim=True)
+        return (torch.sum if r.summed else torch.mean)(g.square(), ds, keepdim=True)
+
+    return per_group(x, axes, split, reduce), r.against(op), floor
+
+
+def grouping(r, x):
+    from .run import _axes_over, _flat, _spread
+    # Recorded module values may omit positions that GraphModel materialises. A feature suffix is rank-free.
+    labels = r.source.labels
+    if feature_suffix(r):
+        axes = tuple(range(x.ndim - len(r.dims), x.ndim))
+        return axes, None if r.square.groups == 1 else (axes[0], r.square.groups)
+    value = _spread(x, labels)
+    axes = _axes_over(value, r.square.over)
+    if r.square.groups == 1:
+        return axes, None
+    feature = next(l for l in r.square.over if l.sort == term.FEATURE)
+    return axes, (_flat(value).index(feature), r.square.groups)
+
+
+def tangential(r, use):
+    import torch
+    from ..torch_ops import per_group
+    if r is None or r.centred:
+        return None
+    x = use.inputs[r.source.index].double()
+    axes, split = grouping(r, x)
+
+    def total(t):
+        return per_group(t, axes, split, lambda g, ds: g.sum(ds, keepdim=True).expand_as(g))
+
+    with torch.no_grad():
+        # At ones, execution returns the applied gain times a scalar per group, which cancels.
+        u = use.run([torch.ones_like(use.inputs[r.source.index])]).double() * use.grad.double()
+    norm_u, norm_x = total(u * u), total(x * x)
+    fraction = (total((u - total(u * x) / norm_x * x) ** 2) / norm_u).sqrt()
+    fraction = torch.where(norm_x > 0, fraction, 1.0)
+    return torch.where(norm_u > 0, fraction, torch.nan), int(total(torch.ones_like(x)).flatten()[0])
+
+
 def statistic(square):
     """A position label can bundle several executed counts, recorded on the reduction."""
     if square.statistic is not None:

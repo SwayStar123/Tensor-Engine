@@ -260,8 +260,6 @@ class Act(Primitive):
     def held_coordinates(self, op, held):
         return held                         # each entry where it was
 
-    def order_preserving(self, op, dim):
-        return ACTIVATIONS[op.attrs["fn"]].strictly_monotone
 
     def invariance(self, op, out, copies):
         # an activation returning its input unchanged passes every change as it is
@@ -289,11 +287,6 @@ class Act(Primitive):
     def dependence(self, op):
         # a function of its one input at each coordinate (the input's law: the activation rules' Gaussian reading)
         return Dependence()
-
-    def flat_at(self, op, values, graph):
-        # phi'(c) == 0 exactly and as executed in every dtype
-        c, act = values[0], ACTIVATIONS[executed(op)]
-        return [c is not None and all(act.derivative_vanishes(x, dtype) for x, dtype in c.points())], False
 
     def init_parity(self, op, xs, sweep):
         return xs[0] if ACTIVATIONS[op.attrs["fn"]].odd else provenance.par_generic(xs[0])

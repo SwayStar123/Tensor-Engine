@@ -15,7 +15,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, Graph, Mono, derive_for
+from tensor_engine import ADAM, Graph, Mono, core, derive_for
 from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT
 from tensor_engine import _parametric_affine as PA, crossover, fx_rewrites, grades, param_geometry as PG, rulelang
 from tensor_engine import validate as V
@@ -361,6 +361,15 @@ def _mlp_op(kind: str):
     return d, next(op for op in d.graph.ops if op.kind == kind and op.param is not None)
 
 
+def _weights_logits(missing):
+    g = Graph()
+    d = g.dim("d")
+    x = g.input("x", d, encoding="dense")
+    weights = g.softmax(g.contract(x, x, d, "scores"), "weights")
+    with mock.patch.object(core, "_LIB", None) if missing else contextlib.nullcontext():
+        return base.weights_logits(weights)
+
+
 def _gradient(effective=ONE, **fields):
     d, op = _mlp_op("linear")
     return base.weight_gradient(op, d, effective, **fields)
@@ -388,6 +397,7 @@ BASE = {
     "tensor_engine.primitives.base:refuse_unknown_gain": guards(lambda kind: base.refuse_unknown_gain(
         _mlp_op(kind)[1]), ("bias",), [("linear",)], FirstStepRefused),
     "tensor_engine.primitives.base:visible_counts": guards(_visible, (_pairs(SEQ),), [(None,)], DerivationError),
+    "tensor_engine.primitives.base:weights_logits": guards(_weights_logits, (False,), [(True,)], DerivationError),
     "tensor_engine.primitives.base:weight_gradient": guards(lambda kw: _gradient(**kw), ({},), [
         ({"effective": WIDE},), ({"share": WIDE},), ({"spans": (WIDE,)},)]),
 }

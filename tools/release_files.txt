@@ -515,6 +515,8 @@ formal/TensorEngine/Core/ScalarJet.lean
 formal/TensorEngine/Core/ScalarInit.lean
 formal/TensorEngine/Core/ScalarMap.lean
 formal/TensorEngine/Core/ScalarParity.lean
+formal/TensorEngine/Core/ScalarDirection.lean
+formal/TensorEngine/Core/ScalarRows.lean
 formal/TensorEngine/Core/ScalarSeries.lean
 formal/TensorEngine/Core/ScalarSums.lean
 formal/TensorEngine/Core/SliceParity.lean
@@ -1622,6 +1624,8 @@ formal/TensorEngine/Proofs/Core/ScalarFlat.lean
 formal/TensorEngine/Proofs/Core/ScalarInit.lean
 formal/TensorEngine/Proofs/Core/ScalarMap.lean
 formal/TensorEngine/Proofs/Core/ScalarParity.lean
+formal/TensorEngine/Proofs/Core/ScalarDirection.lean
+formal/TensorEngine/Proofs/Core/ScalarRows.lean
 formal/TensorEngine/Proofs/Core/ScalarSeries.lean
 formal/TensorEngine/Proofs/Core/ScalarSums.lean
 formal/TensorEngine/Proofs/Core/SliceParity.lean
@@ -4521,6 +4525,7 @@ tensor_engine/defn/queries.py
 tensor_engine/defn/reads.py
 tensor_engine/defn/rec.py
 tensor_engine/defn/retention.py
+tensor_engine/defn/rows.py
 tensor_engine/defn/rules.py
 tensor_engine/defn/run.py
 tensor_engine/defn/scalar.py
@@ -5043,6 +5048,7 @@ tests/test_decay_reading.py
 tests/test_defn.py
 tests/test_defn_axes.py
 tests/test_defn_reads.py
+tests/test_defn_rows.py
 tests/test_defn_rules.py
 tests/test_defn_scalar_map.py
 tests/test_delta_mixers.py

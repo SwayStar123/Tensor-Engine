@@ -507,13 +507,11 @@ class Rows:
     def fresh(self, b: Tensor, others: list[Tensor], over: tuple) -> str | None:
         """Whether ``b`` is a fresh write beside ``others``: a certified flip W the others are independent of negates
         its entries one index at a time along a dim of ``over`` (through producers keeping each row's direction,
-        `RowMultiple`). The signs along that dim are then independent and symmetric given the others, so E
+        `Primitive.row_multiple`). The signs along that dim are then independent and symmetric given the others, so E
         cos^2(x, b) <= 1 / the dim's size and P(x . b >= 0) >= 1/2: EVERY (the dim grows), SOME (a fixed one)."""
         from .primitives import of
-        from .primitives.base import RowMultiple
         with provenance.scoped(self.init):
-            while b.producer is not None and isinstance(rule := of(b.producer), RowMultiple) and rule.row_multiple(
-                    b.producer, over):
+            while b.producer is not None and of(b.producer).row_multiple(b.producer, over):
                 b = b.producer.inputs[0]
             found = {EVERY if provenance.count_grows(b.dims[k].size) else SOME
                      for k in range(len(b.dims) - len(over), len(b.dims))

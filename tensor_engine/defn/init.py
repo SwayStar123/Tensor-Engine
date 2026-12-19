@@ -9,7 +9,7 @@ from functools import lru_cache
 from .. import core, measurable, provenance
 from ..assumptions import POOL_OUTPUT_CHECK
 from ..graph import Dim, total_size
-from ..primitives.base import (AT_LEAST, EXACT, PREMISED, Base, Premise, RowMultiple, conditional_mean, derived_factor,
+from ..primitives.base import (AT_LEAST, EXACT, PREMISED, Base, Premise, conditional_mean, derived_factor,
                                unit_start, unknown_value, zero_write)
 from . import bounds, fold, laws, queries, retention, structure, term as t
 from .contractions import summed
@@ -273,7 +273,7 @@ def init_rows(rule, op, y, over, rows):
     d = rows.d
     if structure.plain_sum(y):
         return rows.summed([(x, d.forward[x.name]) for x in op.inputs], over)
-    if laws.radial(y) and isinstance(rule, RowMultiple) and rule.row_multiple(op, over):
+    if laws.radial(y) and rule.row_multiple(op, over):
         # The radial map on second moments is increasing, concave and zero at zero.
         return rows.of(op.inputs[0], over)
     match y:

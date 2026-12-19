@@ -8,7 +8,7 @@ from ..defn import rules as exponents
 from ..index_maps import position_map
 from ..defn import bounds, pointwise, term
 from .base import (KEYS, NONNEGATIVE, POSITION, POSITIVE,
-                   Dependence, Primitive, RowMultiple, Sums,
+                   Dependence, Primitive, Sums,
                    loaded_table_tail, passes, rescaled)
 from .offset import _constant, fixed_table
 
@@ -19,7 +19,7 @@ def _expression(x, table=None, divide=False):
     return term.co("mul", x, term.Fac())
 
 
-class Scale(RowMultiple, Primitive):
+class Scale(Primitive):
     kind = "scale"
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(exponents.fixed, 1))
     claims = rule_set.claims()
@@ -71,10 +71,6 @@ class Scale(RowMultiple, Primitive):
         return laws[0]
 
     entry_tail = loaded_table_tail
-
-    def row_multiple(self, op, over):
-        # one nonzero multiplier for every entry (no table)
-        return set(op.attrs) <= {"factor", "free_axes", "base_factor"} and bounds.known_scale(op)
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # times (or over) fixed values

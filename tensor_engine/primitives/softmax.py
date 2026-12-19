@@ -24,7 +24,7 @@ from ..index_maps import IndexMap, Map, at_least
 from .base import (KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, PairCounts,
                    Primitive, Sums, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs,
                    finite_keys, forward_accumulation,
-                   passes, visible_counts, visible_keys, unmasked)
+                   passes, visible_counts, visible_keys)
 from ..softmax_moments import KEY, class_moments, coefficients, mobius, set_partitions
 from .keymask import Visibility, declared_key_extent, score_axes
 
@@ -83,7 +83,6 @@ class Softmax(Primitive):
     unit_constant = False
     sums = Sums.DECLARED
     assumes = (SPREAD_ATTENTION,)
-    normalises = (VISIBLE, (0,))
 
     def defn(self, op):
         return term.Defn(row_weights(op), lambda xs, w, ctx: softmax(xs[0], _mask(op)))
@@ -147,19 +146,11 @@ class Softmax(Primitive):
     def dependence(self, op):
         return Dependence()     # scores' rows read as independent: covered by its stated assumption
 
-    def logits(self, op):
-        return op.inputs[0]
-
     def invariance(self, op, out, copies):
         # softmax(s + c) = softmax(s) for any c constant along the keys (claims.KEY_POSITION_NULL, per mask; a mask
         # without a proved fact gets none)
         shifts = _SHIFT_FACTS.get(_mask(op)) in KEY_POSITION_NULL.facts
         return [passes(out) | ({KEYS} if shifts else set())]
-
-    def divisor_nonzero(self, op, z):
-        """A row's sum of exponentials: nonzero unless every key it reads is masked (-inf), e.g. a fully padded row
-        (an unknown logit is taken finite: -inf is a structural constant)."""
-        return unmasked(op.inputs[0])
 
     def backward_zero(self, op, z, pz):
         return [False] * len(op.inputs), None
