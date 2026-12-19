@@ -17,7 +17,7 @@ from .base import (ALL, Sums, KEYS, PARAM, POSITION, SHIFTS, SUBGAUSSIAN, Depend
                    Primitive, Tail, equal, heavier, pairwise_contractions, param_along,
                    passes, rescaled, scaled_tail,
                    sign_symmetric_draw, stored_std, weight_std)
-from ..param_geometry import slice_bounds
+from ..defn.extents import crop_bounds
 
 
 def _random_bias_along(op, x, std: float, ctx):
@@ -123,7 +123,7 @@ class Bias(AddedParameter):
             from .. import torch_ops
             axis = op.attrs.get("channel_axis")
             if part is not None:
-                lo, hi = self._slice_bounds(op, len(w), xs[0].shape[-1 if axis is None else axis])
+                lo, hi = crop_bounds(op, part, len(w), xs[0].shape[-1 if axis is None else axis])
                 w = w[lo:hi]
             return torch_ops.bias(xs[0], w, axis)
 
@@ -153,19 +153,6 @@ class Bias(AddedParameter):
             attrs["channel_axis"] = channel_axis
         return graph._op(Bias.kind, (x,), x.dims, name, param=p, param_slice=param_slice,
                          uses=graph._parameter_uses(x, expected, name=name) + uses, **attrs)
-
-    @staticmethod
-    def _slice_bounds(op, stored_size: int, expected_size: int) -> tuple[int, int]:
-        owner = f"bias {op.output.name}: parameter {op.param.name!r} "
-        lo, hi = slice_bounds(op.attrs["param_slice"], stored_size, owner)
-        if hi - lo != expected_size:
-            start, end = op.attrs["param_slice"]
-            raise ValueError(f"{owner}slice {start}:{end} has size {hi - lo}, expected {expected_size}")
-        return lo, hi
-
-    def validate_shape(self, op, ctx) -> None:
-        if op.attrs.get("param_slice") is not None:
-            self._slice_bounds(op, ctx.size(op.param.out_dims[0]), ctx.size(op.attrs["bias_dims"][0]))
 
     def capture_law(self, op, laws, scales):
         return shifted(laws[0])
@@ -216,7 +203,7 @@ class Bias(AddedParameter):
         if op.attrs.get("param_slice") is not None:
             size = model.shape.size(model.graph, op.param.out_dims[0].name)
             expected = model.shape.size(model.graph, op.attrs["bias_dims"][0].name)
-            lo, hi = self._slice_bounds(op, size, expected)
+            lo, hi = crop_bounds(op, op.attrs["param_slice"], size, expected)
             parameter = model.fixed_map(parameter, lambda value: value[lo:hi],
                                               (op.attrs["bias_dims"][0],), f"{name}.parameter_slice")
         return model.tape.add(xs[0], parameter, name)

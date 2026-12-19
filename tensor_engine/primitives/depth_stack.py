@@ -109,12 +109,6 @@ class DepthStack(Gather, Primitive):
     def carried(self, op):
         return op.inputs
 
-    def value_preserving_inputs(self, op):
-        return (0,)                         # its input as the stack's one entry (`run`: an unsqueeze)
-
-    def held_coordinates(self, op, held):
-        return held                         # each entry where it was
-
     def dependence(self, op):
         return Dependence()     # the identity
 

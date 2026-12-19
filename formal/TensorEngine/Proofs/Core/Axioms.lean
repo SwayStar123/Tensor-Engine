@@ -1,6 +1,7 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Alternating
+import TensorEngine.Proofs.Core.AxisImage
 import TensorEngine.Proofs.Core.Box
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Copy
@@ -11,14 +12,14 @@ import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
+import TensorEngine.Proofs.Core.Moments
 import TensorEngine.Proofs.Core.NetsorTrainKink
 import TensorEngine.Proofs.Core.NetsorGrad
-import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.ParamUse
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Premises
-import TensorEngine.Proofs.Core.Product
+import TensorEngine.Proofs.Core.Projection
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsLevels
 import TensorEngine.Proofs.Core.ScalarAffine
@@ -42,12 +43,22 @@ import TensorEngine.Proofs.Core.Ties
 import TensorEngine.Proofs.Core.TimeProgramPremises
 import TensorEngine.Proofs.Core.TimeStep
 import TensorEngine.Proofs.Core.TimeUnits
+import TensorEngine.Proofs.Core.Transport
 import TensorEngine.Proofs.Core.Undecided
 import TensorEngine.Proofs.Core.Vanish
 import TensorEngine.Proofs.Core.Witness
 
 namespace TensorEngine.Core
 
+#print axioms Projection.place_sound
+#print axioms Projection.paired_sound
+#print axioms AxisImage.coverage
+#print axioms AxisImage.crop_sound
+#print axioms AxisImage.slots_sound
+#print axioms AxisImage.regroup_sound
+#print axioms Transport.analyse_sound
+#print axioms Transport.separate_sound
+#print axioms Transport.fixes_sound
 #print axioms InitMoment.opposite_sound
 #print axioms InitMoment.uncorrelated_sound
 #print axioms InitMoment.combine_sound
@@ -314,6 +325,9 @@ namespace TensorEngine.Core.Cert
 
 #print axioms restsOn_iff
 #print axioms discharged_iff
+#print axioms moment_sound_mul
+#print axioms moment_sound_add
+#print axioms moment_sound_norm
 #print axioms withLimit_limit
 #print axioms restsOn_route
 #print axioms relabel_iff
@@ -367,6 +381,7 @@ end TensorEngine.Core.Dependence
 namespace TensorEngine.Core.Product
 
 #print axioms producers_iff
+#print axioms isolated_sound
 #print axioms common_reads_no_one_sided
 #print axioms decide_sound
 

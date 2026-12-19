@@ -8,9 +8,9 @@ torch by `tests/test_lean_differential_elementwise.py`)."""
 from __future__ import annotations
 
 from ..assumptions import (ACT_CHANGE_IN_RANGE, ACT_GRADIENT_INDEPENDENCE, ATTAINED_ACCUMULATED_UPDATE,
-                           ATTAINED_TRAINING_GRADIENT_SUM, CONTRACTED_CONCAT_AXIS, DEPTH_TIED_BLOCKS,
-                           INJECTIVE_SELECTION, INPUT_PROPORTIONAL_UPDATE, MULTIPLIER_SCALE_BOUNDS,
-                           NONCANCELLING_CHANGE_TERMS, PER_LAYER_BUFFERS_DIFFER, PRODUCT_CHANGE_MOMENTS,
+                           ATTAINED_TRAINING_GRADIENT_SUM, CONTRACTED_CONCAT_AXIS, DEPTH_TIED_BLOCKS, EXP_CHANGE_MOMENTS,
+                           INDEPENDENT_FACTORS, INJECTIVE_SELECTION, INPUT_PROPORTIONAL_UPDATE, MULTIPLIER_SCALE_BOUNDS,
+                           NONCANCELLING_CHANGE_TERMS, ORTHOGONAL_ADDENDS, PER_LAYER_BUFFERS_DIFFER, PRODUCT_CHANGE_MOMENTS,
                            RELU_CHANGE_UNMASKED, REPEATED_SELECTION, REPRESENTATIVE_SELECTION, SYMMETRIC_ACT_INPUT,
                            UNCORRELATED_COPY_GRADIENTS, WRITES_MEAN_ZERO_OVER_DEPTH)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, LowerCredit, PROBABILITY, claim_exports
@@ -317,6 +317,7 @@ ACT_EXP_SUBGAUSSIAN_FORWARD = Claim(
 
 ACT_EXP_SUBGAUSSIAN_CHANGE = Claim(
     name="act_exp_subgaussian_change",
+    rests=(EXP_CHANGE_MOMENTS,),
     bounds=Bounds.EXACT,
     used_by="rules.delta (act, exp on a sub-Gaussian input: the output's change has the input change's exponent)",
     statement=("For real random variables x (the input) and d (its change) with E e^(4x), E e^(-4x), "
@@ -336,9 +337,9 @@ ACT_EXP_SUBGAUSSIAN_CHANGE = Claim(
   (hr_integrable : Integrable (fun ω => Real.exp (4 * (x ω + d ω))) P)
   (hr_integrable : Integrable (fun ω => Real.exp (-4 * x ω)) P)
   (hr_integrable : Integrable (fun ω => Real.exp (-4 * (x ω + d ω))) P),
-  mgf x P 4 ≤ Real.exp (8 * v) → mgf (fun ω => x ω + d ω) P 4 ≤ Real.exp (8 * v) →
-  mgf x P (-4) ≤ Real.exp (8 * v) → mgf (fun ω => x ω + d ω) P (-4) ≤ Real.exp (8 * v) →
-  0 ≤ k → ∫ ω, d ω ^ 4 ∂P ≤ k ^ 2 * (∫ ω, d ω ^ 2 ∂P) ^ 2 →
+  mgf x P 4 ≤ Real.exp (8 * v) → ∀ (hp_exp_change_moments : mgf (fun ω => x ω + d ω) P 4 ≤ Real.exp (8 * v)),
+  mgf x P (-4) ≤ Real.exp (8 * v) → ∀ (hp_exp_change_moments : mgf (fun ω => x ω + d ω) P (-4) ≤ Real.exp (8 * v)),
+  ∀ (hp_exp_change_moments : 0 ≤ k) (hp_exp_change_moments : ∫ ω, d ω ^ 4 ∂P ≤ k ^ 2 * (∫ ω, d ω ^ 2 ∂P) ^ 2),
     Integrable (fun ω => (Ops.Scalar.exp (x ω + d ω) - Ops.Scalar.exp (x ω)) ^ 2) P ∧
     ∫ ω, (Ops.Scalar.exp (x ω + d ω) - Ops.Scalar.exp (x ω)) ^ 2 ∂P ≤ 4 * k * Real.exp (4 * v) * ∫ ω, d ω ^ 2 ∂P ∧
     ∫ ω, d ω ^ 2 ∂P
@@ -818,6 +819,7 @@ ACT_SATURATING_CHANGE = Claim(
 
 MUL_FORWARD = Claim(
     name="mul_forward",
+    rests=(INDEPENDENT_FACTORS,),
     bounds=Bounds.EXACT,
     used_by="rules.forward (mul: [a + b])",
     statement=("The elementwise product as executed (`Ops.mulElem`: a * b) of two independent random entries "
@@ -837,9 +839,9 @@ MUL_FORWARD = Claim(
     lean_identity=PROBABILITY + """
   (X Y : Ω → ℝ)
   (hr_memlp_two : MemLp X 2 volume)
-  (hr_memlp_two : MemLp Y 2 volume),
-  IndepFun X Y →
-  ∫ ω, (Ops.mulElem (X ω) (Y ω)) ^ 2 = (∫ ω, (X ω) ^ 2) * ∫ ω, (Y ω) ^ 2
+  (hr_memlp_two : MemLp Y 2 volume)
+  (hp_independent_product_factors : IndepFun X Y volume),
+  (∫ ω : Ω, (Ops.mulElem (X ω) (Y ω)) ^ 2) = (∫ ω : Ω, (X ω) ^ 2) * ∫ ω : Ω, (Y ω) ^ 2
 """,
     lean_scaling="""
 ∀ (N α β : ℝ), 0 < N →
@@ -976,15 +978,17 @@ ADD_FORWARD = Claim(
     terms_kind="identity",
     lean_identity=PROBABILITY + """
   (X Y : Ω → ℝ) (c : ℝ),
-  (∀ (hr_memlp_two : MemLp X 2 volume) (hr_memlp_two : MemLp Y 2 volume), ∫ ω, X ω * Y ω = 0 →
+  (∀ (hr_memlp_two : MemLp X 2 volume) (hr_memlp_two : MemLp Y 2 volume),
+    ∀ (hp_orthogonal_addends : ∫ ω, X ω * Y ω = 0),
     ∫ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2 = (∫ ω, (X ω) ^ 2) + ∫ ω, (Y ω) ^ 2) ∧
-  (∀ (hr_memlp_two : MemLp X 2 volume), ∫ ω, X ω = 0 → ∫ ω, (Ops.offsetBy (X ω) c) ^ 2 = (∫ ω, (X ω) ^ 2) + c ^ 2)
+  (∀ (hr_memlp_two : MemLp X 2 volume), ∀ (hp_orthogonal_addends : ∫ ω, X ω = 0),
+    ∫ ω, (Ops.offsetBy (X ω) c) ^ 2 = (∫ ω, (X ω) ^ 2) + c ^ 2)
 """,
     lean_scaling="""
 ∀ (N α β : ℝ), 0 < N →
   (N ^ α) ^ 2 + (N ^ β) ^ 2 = (N ^ ({c0_a} * α)) ^ 2 + (N ^ ({c1_b} * β)) ^ 2
 """,
-    rests=(ATTAINED_ACCUMULATED_UPDATE,),
+    rests=(ATTAINED_ACCUMULATED_UPDATE, ORTHOGONAL_ADDENDS),
 )
 
 ADD_BOUND = Claim(

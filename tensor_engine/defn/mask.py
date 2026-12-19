@@ -52,7 +52,10 @@ class Inverted:
 def probability(p0, ratio):
     """The drop probability r^2 / (1 + r^2) at noise ratio r = r0 x ``ratio``, r0 that of base probability ``p0``."""
     r = math.sqrt(p0 / (1 - p0)) * ratio
-    return r * r / (1 + r * r)
+    p = r * r / (1 + r * r)
+    if not p < 1:
+        raise ValueError("dropout requires a positive keep probability after scaling")
+    return p
 
 
 # mask granularity -> channel

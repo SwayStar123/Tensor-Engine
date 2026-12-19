@@ -136,3 +136,257 @@ def test_overlapping_pieces_repeat_along_an_axis_unless_it_has_one_entry():
     source = lineage.source("b", ("n", "m"))
     both = lineage.merged([source, lineage.copied(source, (1, 0))])
     assert [lineage.repeated_along(both, 0, extent) for extent in (None, 2, 1)] == [["b"], ["b"], []]
+
+
+def test_equal_length_position_and_feature_axes_are_not_interchangeable():
+    """The core receives physical slots, not just the ordered list of position labels."""
+    from types import SimpleNamespace
+
+    import torch
+
+    from tensor_engine.affine_lineage import identically_zero
+    from tensor_engine.exponents import ONE
+    from tensor_engine.graph import Graph
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", 2, d)
+    data = torch.arange(4).reshape(1, 2, 2)
+    for name, order in (("same", (0, 1, 2)), ("swap", (0, 2, 1))):
+        y = g.reshape(x, x.dims, name, order=order)
+        diff = g.add(x, g.scale(y, factor=ONE, base_factor=-1))
+        value = of(y.producer).run(y.producer, [data], None, SimpleNamespace(size=lambda dim: dim.extent))
+        assert identically_zero(diff) == torch.equal(data, value)
+
+
+def test_missing_core_keeps_stream_obligations_but_never_certifies_an_exact_view(monkeypatch):
+    from tensor_engine import coordinates, core, roles
+    from tensor_engine.exponents import Mono
+    from tensor_engine.graph import Graph
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "embed")
+    depth = Mono.of(depth=1)
+    h = g.stream(x, "stream", depth)
+    norm = g.norm(h, "ln", kind="layer")
+    mapped = g.stream_map(h, norm, "map")
+    g.loss(g.linear(mapped, g.dim("out"), "head"))
+    view = g.reshape(x, (d,), "view").producer
+    stack = g.depth_stack(x, "stack", depth)
+    aliases = [h, stack, g.stop_gradient(x), g.act(x, "identity", name="identity")]
+    monkeypatch.setattr(core, "_LIB", None)
+    for t in aliases:
+        assert of(t.producer).value_preserving_inputs(t.producer) == (0,)
+    assert of(mapped.producer).value_preserving_inputs(mapped.producer) == (1,)
+    assert roles.map_refusal(g, mapped.producer, frozenset()) == "its stream's block has no residual update"
+    assert roles.stream_maps(g)[id(norm.producer)] == depth
+    assert of(view).held_coordinates(view, coordinates.source(x.name, x.dims)) is None
+    assert of(view).exact_quantities(view) == ()
+
+
+def test_radix_frame_requires_matching_counts_and_the_compiled_coordinate_witness(monkeypatch):
+    from tensor_engine import core
+    from tensor_engine.graph import Graph
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("d", base_size=6)
+    x = g.input("x", d, encoding="dense")
+    a = g.dim("a", base_size=2)
+    ys = [g.reshape(x, (a, g.dim(name, base_size=n)), name).producer for name, n in (("good", 3), ("bad", 4))]
+    read = lineage.source("b", x.dims)
+    good, bad = ys
+    assert _piece(of(good).lineage(good, [read], None)).own
+    assert not _piece(of(bad).lineage(bad, [read], None)).own
+    monkeypatch.setattr(core, "_LIB", None)
+    assert not _piece(of(good).lineage(good, [read], None)).own
+
+
+def test_transport_differential_distinguishes_stop_copy_and_stream_step():
+    from types import SimpleNamespace
+
+    import torch
+
+    from tensor_engine.exponents import Mono
+    from tensor_engine.graph import Graph
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    data = torch.arange(4., requires_grad=True).reshape(1, 2, 2)
+    ctx = SimpleNamespace(size=lambda dim: dim.extent)
+    stopped = g.stop_gradient(x).producer
+    assert not of(stopped).run(stopped, [data], None, ctx).requires_grad
+    assert of(stopped).exact_quantities(stopped) == ("forward", "delta")
+    repeated = g.expand(x, (g.dim("wide", base_size=4),), "repeat", new=()).producer
+    value = of(repeated).run(repeated, [data], None, ctx)
+    grad, = torch.autograd.grad(value.sum(), data)
+    assert torch.equal(grad, torch.full_like(data, 2))
+    assert of(repeated).exact_quantities(repeated) == ("forward", "delta")
+    start = g.stream(x, "start", Mono.of(depth=1)).producer
+    assert of(start).exact_quantities(start) == ()
+    joined = g.concat([x, x], (g.dims["wide"],), "cat").producer
+    assert of(joined).joins_operands(joined)
+    assert torch.equal(of(joined).run(joined, [data, -data], None, ctx), torch.cat([data, -data], -1))
+
+
+def test_digit_images_match_executed_crops_and_negative_picks():
+    """The selected feature need not be axis 2 or the only occurrence of its dim."""
+    from types import SimpleNamespace
+
+    import torch
+
+    from tensor_engine.graph import Graph
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("d", base_size=5)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", 2, 3, d)
+    tail = g.slice(x, (g.dim("rest", base_size=3),), "tail", select={0: (Fraction(1, 2), 1)})
+    pair = g.input("pair", (d, d), encoding="dense")
+    last = g.slice(pair, (d,), "last")
+    last.producer.attrs["physical_index"] = (-1, -1)
+
+    for t, shape in ((tail, (1, 2, 3, 5)), (last, (1, 2, 5, 5))):
+        op = t.producer
+        source, = op.inputs
+        coords = torch.arange(d.extent).expand(shape)
+        selected = of(op).run(op, [coords], None, SimpleNamespace(size=lambda dim: dim.extent))
+        piece = _piece(of(op).lineage(op, [lineage.source("b", source.dims)], None))
+        lo, hi = piece.image[-1]
+        assert set(range(int(lo * d.extent), int(hi * d.extent))) == set(selected.unique().tolist())
+
+
+def test_feature_transpose_keeps_physical_order_in_cancellation_and_stream_maps():
+    from tensor_engine import roles
+    from tensor_engine.affine_lineage import identically_zero
+    from tensor_engine.exponents import ONE
+    from tensor_engine.graph import Graph
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    a, b = g.dim("a", base_size=3), g.dim("b", base_size=3)
+    x = g.input("x", (a, b), encoding="dense")
+    x.layout = ("batch", 2, a, b)
+    y = g.reshape(x, x.dims, "swap", order=(0, 1, 3, 2))
+    diff = g.add(x, g.scale(y, factor=ONE, base_factor=-1))
+    assert not identically_zero(diff)
+    assert not roles.identity_at_init(y.producer)
+    assert of(y.producer).layout_map(y.producer, ("batch", a, 2, b)) == ("batch", a, b, 2)
+
+
+def test_hypothetical_permutation_uses_the_supplied_slots():
+    from tensor_engine.graph import Graph
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = g.input("x", d, encoding="dense")
+    op = g.reshape(x, x.dims, "swap", order=(0, 2, 1)).producer
+    assert of(op).layout_map(op, ("batch", d, 7)) == ("batch", 7, d)
+
+
+def test_inserted_position_is_not_an_identity_even_without_core(monkeypatch):
+    from types import SimpleNamespace
+
+    import torch
+
+    from tensor_engine import core, roles
+    from tensor_engine.defn.run import interpret
+    from tensor_engine.graph import Graph
+    from tensor_engine.primitives import of
+
+    for enabled in (True, False):
+        if not enabled:
+            monkeypatch.setattr(core, "_LIB", None)
+        g = Graph()
+        d = g.dim("d", base_size=3)
+        x = g.input("x", d, encoding="dense")
+        x.layout = ("batch", 2, d)
+        y = g.slice(x, x.dims, "added", position_index=(1, None))
+        op = y.producer
+        data = torch.arange(12.).reshape(2, 2, 3)
+        ctx = SimpleNamespace(size=lambda dim: dim.extent)
+        assert y.physical_layout == ("batch", 1, 2, d)
+        assert torch.equal(interpret(of(op).defn(op), op, [data], None, ctx), data[:, None])
+        assert not roles.identity_at_init(op)
+        assert of(op).value_preserving_inputs(op) == ()
+
+
+def test_nearest_interpolation_cannot_certify_disjoint_repeated_rows(monkeypatch):
+    import torch
+
+    from tensor_engine import core
+    from tensor_engine.graph import Graph
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", 2, d)
+    op = g.spatial_transform(x, "resize", ("interpolate", 1.5), x.layout).producer
+    data = torch.arange(3.).expand(1, 2, 3)
+    assert of(op).run(op, [data], None, None)[0, 0].tolist() == [0, 0, 1, 2]
+    for enabled in (True, False):
+        if not enabled:
+            monkeypatch.setattr(core, "_LIB", None)
+        read = of(op).lineage(op, [lineage.source("b", x.dims)], None)
+        assert lineage.repeated_along(read, 0, 4) == ["b"]
+        assert of(op).coordinate_scale_input(op, {d}) is None
+
+
+def test_a_position_roll_is_not_the_identity_of_a_residual_stream():
+    from tensor_engine import roles
+    from tensor_engine.exponents import ONE
+    from tensor_engine.graph import Graph
+
+    g = Graph()
+    x = g.input("x", g.dim("d", base_size=3), encoding="dense")
+    h = g.stream(x, "h", ONE)
+    y = g.spatial_transform(h, "roll", ("roll", (1,), (1,)), h.physical_layout)
+    assert roles.maps_stream(g, y, h) is None
+
+
+def test_proportional_image_is_only_used_on_its_integral_grid():
+    from types import SimpleNamespace
+
+    import pytest
+    import torch
+
+    from tensor_engine.graph import Graph
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    op = g.slice(x, (g.dim("half", width=1),), "part", select={0: (0, Fraction(1, 2))}).producer
+    ctx = SimpleNamespace(size=lambda dim: 2)
+    assert torch.equal(of(op).run(op, [torch.arange(4).reshape(1, 1, 4)], None, ctx), torch.tensor([[[0, 1]]]))
+    with pytest.raises(ValueError, match="proportional crop"):
+        of(op).run(op, [torch.arange(5).reshape(1, 1, 5)], None, ctx)
+
+
+def test_pair_projection_does_not_mix_the_other_occurrence_of_a_dim():
+    """Only the trailing digit is rotated, even when its size equals the number of heads."""
+    import torch
+
+    from tensor_engine.graph import Graph
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x = g.input("x", (d, d), encoding="dense")
+    op = g.rope(x, "rotate", d).producer
+    data = torch.zeros(1, 2, 2, 2)
+    data[:, 1, 0, 0] = 1
+    result = of(op).run(op, [data], None, None)
+    assert result[0, 1, 0, 1] != 0 and not result[0, 1, 1].any()
+    read = of(op).lineage(op, [lineage.source("b", x.dims)], None)
+    first, last = (lineage.sliced(read, {0: bounds}) for bounds in ((0, Fraction(1, 2)), (Fraction(1, 2), 1)))
+    assert not any(lineage.read_overlap(p, q) for p in first["b"] for q in last["b"])

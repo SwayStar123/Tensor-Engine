@@ -50,7 +50,6 @@ class Scan(Primitive):
     first_step_excluded = "scan requires first-step gradient statistics along its axis"
 
     builders = ("scan",)
-    layout_preserving = True
 
     assumes = (PREFIX_PRODUCT_ROWS,)
     rule_set = RULE_SET
