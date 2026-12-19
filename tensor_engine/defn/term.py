@@ -525,6 +525,8 @@ class Defn:
     # Reading conventions, not part of the executed value compared by correspondence.agrees.
     normalise: tuple[Label, ...] = ()    # base factor includes inverse square root of these extents
     coherence: Mono | None = None        # effective horizon of the moment reading
+    tape_layout: bool = False   # lowering converts physical axes to the TP tape layout
+    domain: tuple[Ix, ...] = ()  # index requirements retained after simplifying the value
 
 
 def recurrence(args: tuple[Term, ...], state: tuple[Label, ...], out: tuple[Label, ...], memory: Mono,

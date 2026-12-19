@@ -1,6 +1,7 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Alternating
+import TensorEngine.Proofs.Core.AxisImage
 import TensorEngine.Proofs.Core.Box
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Copy
@@ -18,6 +19,7 @@ import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.ParamUse
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Premises
+import TensorEngine.Proofs.Core.Projection
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsLevels
 import TensorEngine.Proofs.Core.ScalarAffine
@@ -41,12 +43,22 @@ import TensorEngine.Proofs.Core.Ties
 import TensorEngine.Proofs.Core.TimeProgramPremises
 import TensorEngine.Proofs.Core.TimeStep
 import TensorEngine.Proofs.Core.TimeUnits
+import TensorEngine.Proofs.Core.Transport
 import TensorEngine.Proofs.Core.Undecided
 import TensorEngine.Proofs.Core.Vanish
 import TensorEngine.Proofs.Core.Witness
 
 namespace TensorEngine.Core
 
+#print axioms Projection.place_sound
+#print axioms Projection.paired_sound
+#print axioms AxisImage.coverage
+#print axioms AxisImage.crop_sound
+#print axioms AxisImage.slots_sound
+#print axioms AxisImage.regroup_sound
+#print axioms Transport.analyse_sound
+#print axioms Transport.separate_sound
+#print axioms Transport.fixes_sound
 #print axioms InitMoment.opposite_sound
 #print axioms InitMoment.uncorrelated_sound
 #print axioms InitMoment.combine_sound

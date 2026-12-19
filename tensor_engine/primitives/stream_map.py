@@ -64,12 +64,6 @@ class StreamMap(Primitive):
     def carried(self, op):
         return (op.inputs[1],)
 
-    def value_preserving_inputs(self, op):
-        return (1,)
-
-    def held_coordinates(self, op, held):
-        return held
-
     def entry_tail(self, op, tails):
         return tails[1]
 
