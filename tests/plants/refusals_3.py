@@ -332,7 +332,35 @@ def _atom(floor=0.0):
     return PointMass(0.5, floor)
 
 
+def _projection_floor(dynamic):
+    from tensor_engine.defn.laws import radial
+    _, op = _normed()
+    row = radial(primitives.of(op).defn(op).out)
+    if dynamic:
+        row = replace(row, floor=replace(row.floor, value=lambda ctx: ctx.eps))
+    return row.against(op)
+
+
+def _normaliser_refusal(groups):
+    from tensor_engine.defn.laws import radial
+    _, op = _normed(groups=groups)
+    row = radial(primitives.of(op).defn(op).out)
+    walk = lipschitz_term._Walk(op, [], None, context(), "rms")
+    walk.normalisers = 1
+    return walk.refusal(row.source, row.square, row.against(op))
+
+
+def _numerator(normalised):
+    graph, op = _normed()
+    if not normalised:
+        op = graph.act(op.inputs[0], "tanh").producer
+    return lipschitz_term.numerator_rms(primitives.of(op), op, [torch.ones(2, 3, 4)], None, context())
+
+
 NORM = {
+    "tensor_engine.defn.laws:Radial.against": guards(_projection_floor, (False,), [(True,)], DerivationError),
+    "tensor_engine.defn.lipschitz:_Walk.refusal": Plant(lambda: _normaliser_refusal(2), lambda: _normaliser_refusal(1)),
+    "tensor_engine.defn.lipschitz:numerator_rms": guards(_numerator, (True,), [(False,)]),
     "tensor_engine.primitives.norm:Norm.norm": guards(lambda options: _norm_of(**options), ({"kind": "l2"},), [
         ({"kind": "frobenius"},), ({"eps": -1.0},), ({"eps": math.inf},), ({"clamp": True},),
         ({"kind": "l2", "clamp": True, "default_eps": True},)]),
