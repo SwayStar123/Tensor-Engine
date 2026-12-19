@@ -133,7 +133,7 @@ def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P, axis: C
     labels = []
     for entry in layout:
         if entry == "batch":
-            labels.append(b)
+            labels.append(_batch(b, labels, len(labels)))
         elif entry in t.dims:
             if not by_dim[entry]:
                 raise ValueError(f"{t.name}'s layout places {entry.name} more often than its dims")
@@ -147,6 +147,11 @@ def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P, axis: C
     return tuple(labels)
 
 
+def _batch(b: Label, labels: list[Label], i: int, tag: str = "") -> Label:
+    """``b``, or at a later batch axis (the batch split into several) a batch label of its own."""
+    return Label(f"{b.name}{i}{tag}", BATCH) if b in labels else b
+
+
 def bind_axes(layout, dims, features, b=B, p=P, *, pairwise=False, tag="", counted=False):
     """Read each storage axis once, unpacking a packed feature into its ordered factors; ``counted``: the first
     position too carries its axis's size as its count."""
@@ -156,8 +161,8 @@ def bind_axes(layout, dims, features, b=B, p=P, *, pairwise=False, tag="", count
     spare = iter(positions(len(layout), p))
     labels = []
     for i, entry in enumerate(layout):
-        if entry == "batch":    # the batch split into several axes (windows out of the rows): each its own coordinates
-            labels.append(Label(f"{b.name}{i}{tag}", BATCH) if b in labels else b)
+        if entry == "batch":
+            labels.append(_batch(b, labels, i, tag))
         elif isinstance(entry, Dim):
             labels.append(features[next(slots)] if entry in dims else Label(f"lead{i}", POSITION, entry))
         elif len(parts := factors(entry)) > 1:
