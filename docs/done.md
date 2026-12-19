@@ -1,4 +1,7 @@
 # Done
+- **depth_read's partial pair (2026-12-19).** `DepthRead.dependence` declared nothing, so a partial sharing the stack's
+  source went unrecorded: `depth_read(depth_stack(x), partial=x)` executes to x but was predicted at RMS 1/sqrt(2). It
+  now declares the (stack, partial) pair, excused by a zero cross moment only at a zero query (found by packet D).
 - **Sum CLT term premise (2026-12-16).** `summed terms not anticorrelated` (c >= 0 in `equicorrelated_sum`) on the 33
   attained CLT-term rows (`positivity.sum_term_readings`), decided by `measurable.summed_terms` (`DECIDED_READS`): held
   where the summed axes are uncorrelated, failed over a gainless layer norm's axis (`Norm.fixed_sums`, exactly 0), else stated. Controls:
