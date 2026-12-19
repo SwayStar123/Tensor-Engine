@@ -103,6 +103,8 @@ def body (t : Valued) (inputs : Array Port) : Option Body := do
     guard (t.labelsOf s == labels.erase pos)
     let p := inputs.getD i {}
     if labels.contains axis && (labelOf t.term axis).sort == .feature then
+      -- Check physical order before removing the position; it can masquerade as a feature.
+      guard ((p.features.map Prod.snd).isSuffixOf labels)
       let [(name, _)] := p.features.filter (·.2 == axis) | none
       guard (channel.isNone || channel == some name)
       channel := some name
@@ -271,8 +273,9 @@ def producer (t : Valued) (xs : Array Dims) (out dst : Dims) : Option Body := do
   guard (out.map Prod.fst == dst.map Prod.fst && (t.labelsOf t.term.root).getLast? == some axis)
   let parse := fun n => match t.nd n with
     | .input i ls =>
-      let dims := (xs.getD i []).filter (·.2 == axis)
-      if !ls.contains axis || dims == [(name, axis)] then Op.slot (!ls.contains axis) false none
+      let dims := xs.getD i []
+      if !ls.contains axis || ((dims.map Prod.snd).isSuffixOf ls &&
+          dims.filter (·.2 == axis) == [(name, axis)]) then Op.slot (!ls.contains axis) false none
       else .unknown
     | _ => decode t axis t.term.nodes.size #[] n
   return ⟨axis, t.term.root, ((List.range t.term.nodes.size).map parse).toArray⟩

@@ -139,8 +139,8 @@ def _wire(op, defn, query, tiles, values):
     ids = {id(t): k for k, t in enumerate(nodes)}
 
     def ls(labs) -> str:
-        if query == "transition" and any(lab.packed for lab in labs):
-            raise DerivationError("the transition wire needs distinct physical labels, not expanded packed axes")
+        if query == "transition" and any(lab.packed or lab.sort not in SORTS for lab in labs):
+            raise DerivationError("the transition wire needs placed, unpacked physical labels")
         labs = tuple(u for lab in labs for u in lab.packed or (lab,))
         return " ".join([str(len(labs)), *(str(labels.setdefault(lab, len(labels))) for lab in labs)])
 

@@ -200,3 +200,46 @@ def test_replaced_gate_and_shape_reduction_are_not_the_original_maps(monkeypatch
     assert core.transition_radius(*product(lambda s, _: t.ein(s.labels, s, t.Const((), 1)))) == 1
     changed = product(lambda s, u: Differential(s.labels, (s, t.Const((), 1)), like=u))
     assert core.transition_radius(*changed) is None
+
+
+def test_unplaced_storage_is_outside_the_transition_wire():
+    d = t.feature(Graph().dim("channel"))
+    state = (t.B, t.Label("storage", t.STORAGE), d)
+    arg = t.Input((t.B, t.P, *state[1:]), 0)
+
+    def update(s, u):
+        y = t.co("add", s, u)
+        return y, y
+
+    definition = t.Defn(t.recurrence((arg,), state, arg.labels, Mono(), update, "test"))
+    op = Op("test", (Tensor("u", (d.dim,)),), Tensor("y", (d.dim,)))
+    x = data(3, 4)
+    torch.testing.assert_close(run(op, definition, x), x.cumsum(1))
+    assert core.transition_radius(op, definition) is None
+
+
+def test_unit_axis_cannot_cross_the_position():
+    g = Graph()
+    d = t.feature(g.dim("rows"))
+    u = g.input("write", (d.dim,))
+    key = g.norm(g.input("raw", (d.dim,)), "key", gain=False, over=(d.dim,), kind="l2")
+    op = Op("test", (u, key), Tensor("result", (d.dim,)))
+    args = t.Input((t.B, t.P, d), 0), t.Input((t.B, d, t.P), 1)
+
+    def update(s, write, x):
+        z = t.ein((t.B,), s, x)
+        y = t.co("add", t.co("sub", s, t.co("mul", x, z)), write)
+        return y, y
+
+    definition = t.Defn(t.recurrence(args, (t.B, d), args[0].labels, Mono(), update, "test"))
+    raw = torch.zeros(1, 3, 3, dtype=torch.float64)
+    raw[:, :, 1] = 1
+    k = run(key.producer, of(key.producer).defn(key.producer), raw)
+    impulse = torch.zeros_like(raw)
+    impulse[:, 0] = 1
+    result = run(op, definition, impulse, k)
+    torch.testing.assert_close(result[:, 1], -2 * result[:, 0])
+    assert core.transition_radius(op, definition) is None
+    aligned = args[0], t.Input(args[0].labels, 1)
+    clean = t.Defn(t.recurrence(aligned, (t.B, d), args[0].labels, Mono(), update, "test"))
+    assert core.transition_radius(op, clean) == 1
