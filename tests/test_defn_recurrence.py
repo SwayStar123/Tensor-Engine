@@ -139,3 +139,17 @@ def test_decay_pullback_must_match_the_broadcast_axes():
     op.attrs["per"] = "head"
     with pytest.raises(DerivationError, match="actual labelled arguments"):
         of(op)._rules(op)
+
+
+def test_erasure_alone_does_not_certify_a_short_horizon():
+    g = Graph(seq=Mono.of(seq=1))
+    d = g.dim("d", width=1, base_size=4)
+    h = g.input("x", d, encoding="dense")
+    rec, xs, _ = _scan(g, h, "gated", "products")
+    # Same unit-ball erasure in both runs. Sigmoid has no uniform gap below one.
+    gate = g.act(g.tensors["gate"], "sigmoid", "slow")
+    with pytest.raises(DerivationError, match="certified horizon"):
+        g.define(t.Defn(rec), [*xs[:-1], gate], "probe")
+    assert "probe" not in g.tensors
+    out = g.define(t.Defn(rec), xs, "probe")
+    assert of(out.producer).defn(out.producer).out.memory == Mono()
