@@ -1,6 +1,7 @@
 """Measure breadth of the calculus, not just acceptance of a spelling in isolation."""
 import ast
 import math
+import re
 import subprocess
 from dataclasses import fields, replace
 from fractions import Fraction
@@ -21,7 +22,6 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import PastCrossover, Status
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import default_start
-from tensor_engine.roles import stream_sides
 from tensor_engine.solve import RayLimit
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import Context
@@ -115,8 +115,7 @@ def transferred(mono, ratios, base=1.):
     return base * math.prod(ratios[axis] ** float(power) for axis, power in mono.powers)
 
 
-def check_groups(model, groups):
-    sides = stream_sides(model.graph)
+def check_groups(model, groups, writers=()):
     assert len(groups) == len(model.params) and {g["name"] for g in groups} == set(model.params)
     for group in groups:
         key = group["name"]
@@ -124,7 +123,7 @@ def check_groups(model, groups):
         name = key.rsplit("__", 1)[0]
         rule, parameter = model.rules[name], model.graph.params[name]
         assert stored_layout(group) == dict(group_ndim=len(parameter.group_dims), out_ndim=len(parameter.out_dims),
-                                            side=sides.get(name, "in"), transposed=False, member_shape=None)
+                                            side="out" if name in writers else "in", transposed=False, member_shape=None)
         for field, base in (("lr", .125), ("eps", 2**-10), ("weight_decay", .25)):
             assert group[field] == transferred(getattr(rule, field), model.shape.ratios, base)
         assert group["betas"] == (.5, .75)
@@ -154,7 +153,12 @@ def check_matrices(model, seed):
     rng = torch.Generator().manual_seed(seed)
     for op in model.graph.ops:
         p = op.param
-        if p is None or p.zero_init or default_start(op) != t.Start.DRAW:
+        if p is None:
+            continue
+        assert p.zero_init == (model.rules[p.name].init_std is None)
+        if p.is_matrix:
+            assert not p.zero_init and default_start(op) == t.Start.DRAW
+        elif p.zero_init or default_start(op) != t.Start.DRAW:
             continue
         stored = model.params[model.key(p.name, 0)]
         transposed = of(op).param_transposed(op) if p.is_matrix else False
@@ -241,7 +245,8 @@ def example(probe, inputs, ratio=1):
         check_matrices(model, draw_seed)
         model.double()
         # Rendering applies optimizer branch checks as well as model ray restrictions.
-        check_groups(model, param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75)))
+        writers = {x.name for x in inputs} if probe.stream_write else set()
+        check_groups(model, param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75)), writers)
 
         def whole(weight=None):
             # Independently wire the complete classifier, including the attention read and final head.
@@ -348,7 +353,7 @@ def coefficients(result, rules=None):
         premises[f"effective/{op.output.name}"] = set(result.stated_at(op, facts))
     for key, decisions in [("obligations", result.decided), *((f"rule/{k}", r.decided) for k, r in rules.items())]:
         assert not any(d.outcome == Decision.FAILED for d in decisions)
-        premises[key] = {d for d in decisions if d.outcome in (Decision.UNDECIDED, Decision.BOUNDED)}
+        premises[key] = set(decisions)
     assert all(op.factor == Mono() for op in result.graph.ops if op.has_factor)
     return Answer(rows, result.factors, result.numeric_scales, premises)
 
@@ -420,13 +425,22 @@ def check_premises(name, answer):
     assert needed == actual, (needed - actual, actual - needed)
 
 
-def match_shipped(actual, reference):
-    assert actual.rows == reference.rows
+def match_shipped(actual, reference, aliases=None):
+    # Compare corresponding expansion sites, including names embedded in local statements.
+    aliases = aliases or {}
+
+    def rename(text):
+        if not aliases or text is None:
+            return text
+        return re.sub(r"\b(?:" + "|".join(map(re.escape, aliases)) + r")\b", lambda m: aliases[m[0]], text)
+
+    assert actual.rows == {rename(k): v for k, v in reference.rows.items()}
     # All these graphs use fixed multipliers and literals, no free factors or transferred constants.
     assert actual.factors == reference.factors == {}
     assert actual.numeric == reference.numeric == {}
     for name, conditions in reference.premises.items():
-        assert not conditions - actual.premises[name], name
+        required = {rename(repr(s)) for s in conditions}
+        assert not required - {repr(s) for s in actual.premises[rename(name)]}, name
 
 
 def check_mass(target, axes):
@@ -439,6 +453,7 @@ def run(name, probe, respelling):
     definition, args, compare, check = example(probe, inputs)
     _, wide_args, wide_compare, wide_check = example(probe, inputs, ratio=2)
     check_term(name, definition, respelling)
+
     def validate(derived, start, output):
         # A transposed use changes logical coordinates, not GraphModel's stored Adam layout.
         use = derived.graph.tensors[output.name].producer
@@ -454,6 +469,7 @@ def run(name, probe, respelling):
         ref, ports, reference = surround(probe.layout)
         start = len(ref.ops)
         shipped = builder(ref, *ports)
+        sites = [op.output.name for op in ref.ops[start:-1]]
         expected = validate(derive_for(reference(shipped), ADAM), start, shipped)
         check_balance(expected.rows, ref, shipped, probe, ports)
         check_premises(f"ref/{name}", expected)
@@ -465,6 +481,7 @@ def run(name, probe, respelling):
         y = g.define(definition, inputs, "probe")
     except DerivationError as e:
         return f"define: {e}"
+    expanded = [op.output.name for op in g.ops[start:-1]]
     finish(y)
     try:
         derivation = derive_for(g, ADAM)
@@ -473,7 +490,8 @@ def run(name, probe, respelling):
     result = validate(derivation, start, y)
     # Removing a refusal requires an independent reference, never a generic success fallback.
     assert builder, "add a coefficient and premise oracle for this newly supported variant"
-    match_shipped(result, expected)
+    aliases = {a: b for a, b in zip(sites, expanded) if a != b}
+    match_shipped(result, expected, aliases)
     check_premises(name, result)
 
 
@@ -654,6 +672,14 @@ def test_generality_plants():
     with patch(__name__ + ".parameterize", side_effect=corrupt), pytest.raises(AssertionError):
         run("abs_twice", extra, True)
 
+    def zero_head(*args, original=derive_for):
+        result = original(*args)
+        result.graph.params["W_out"].zero_init = True
+        return result
+
+    with patch(__name__ + ".derive_for", side_effect=zero_head), pytest.raises(AssertionError):
+        run("phase_gate", probe, False)
+
     def bypass(*args, original=derive_for):
         result = original(*args)
         result.graph.tensors["W_out"].producer.inputs = (result.graph.tensors["W_in"],)
@@ -751,7 +777,8 @@ def test_generality_plants():
     with patch.object(EngineOptimizer, "step", return_value=None), pytest.raises(AssertionError):
         check_steps(groups)
     with patch.object(Mono, "value", lambda self, ratios, scale=1.: scale), pytest.raises(AssertionError):
-        check_groups(model, param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75)))
+        writers = {x.name for x in inputs} if probe.stream_write else set()
+        check_groups(model, param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75)), writers)
     with pytest.raises(ValueError, match="derive for the optimizer"):
         check_groups(model, [dict(first, gradient_coupled_l2=True), last])
     with pytest.raises(AssertionError):
@@ -790,6 +817,17 @@ def test_generality_plants():
 
 
 def test_reference_layouts():
+    def temperature(site):
+        g, (x,), finish = surround("single")
+        scaled = g.scale(x, Mono(), site, base_factor=.5)
+        return coefficients(derive_for(finish(g.feature_softmax(scaled, x.dims[-1], "probe")), ADAM))
+
+    old, new = temperature("temp"), temperature("probe_0")
+    aliases = {"temp": "probe_0"}
+    match_shipped(new, old, aliases)
+    with pytest.raises(AssertionError):
+        match_shipped(new._replace(premises={**new.premises, None: set()}), old, aliases)
+
     for name in ("sine_skip", "lerp_rewritten"):
         probe = NOVEL[name]
         g, inputs, finish = surround(probe.layout)
@@ -802,12 +840,15 @@ def test_reference_layouts():
                                                                   {"width": 2}, {}))
         check_matrices(model, 321)
         groups = param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75))
-        check_groups(model, groups)
+        writers = {x.name for x in inputs}
+        check_groups(model, groups, writers)
+        with patch("tensor_engine.torch_bridge.stream_sides", return_value={}), pytest.raises(AssertionError):
+            check_groups(model, param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75)), writers)
         for group in groups:
             wrong = dict(group, side="in" if group["side"] == "out" else "out")
             wrong["contract"] = (*group["contract"][:-1], layout_item(wrong))
             with pytest.raises(AssertionError):
-                check_groups(model, [wrong if item is group else item for item in groups])
+                check_groups(model, [wrong if item is group else item for item in groups], writers)
         if name == "lerp_rewritten":
             with torch.no_grad():
                 model.params[model.key("probe", 0)].zero_()
@@ -858,6 +899,9 @@ def test_invalid_answers():
         with pytest.raises(AssertionError):
             coefficients(result, {**rules, "W_in": replace(rules["W_in"], **fault)})
     decision = next(d for d in result.decided if d.outcome == Decision.DERIVED)
+    reduced = replace(result, decided=tuple(d for d in result.decided if d != decision))
+    with pytest.raises(AssertionError):
+        check_premises("ref/rms_user", coefficients(reduced, rules))
     bounded = replace(decision, outcome=Decision.BOUNDED)
     downgrade = coefficients(replace(result, decided=(bounded,)), rules)
     rule_downgrade = coefficients(result, {**rules, "W_in": replace(rules["W_in"], decided=(bounded,))})

@@ -19,6 +19,7 @@ class Probe:
     reference: Callable
     layout: str = "single"  # surrounding projections
     transpose: bool = False  # shipped linear stores (out, in)
+    stream_write: bool = False  # input projections touch an additive stream
     zero_init: bool = False  # independent expectation for a learned operand
     mass_axes: tuple[int, ...] = ()  # axes of a probability simplex
     shipped: Callable | None = None  # independent graph decomposition where available
@@ -186,7 +187,7 @@ NOVEL = {
     "scaled_residual": Probe(lambda x: co("add", x, co("mul", t.Param(x.labels[-1:]), co("tanh", x))),
                              lambda x, a: x + a * x.tanh()),
     "lerp_rewritten": Probe(lerp, lambda x, a: torch.lerp(x, x.tanh(), a),
-                            shipped=lambda g, x: g.lerp(x, g.act(x, "tanh", "target"), "probe", "probe", x.dims)),
+                            stream_write=True, shipped=lambda g, x: g.lerp(x, g.act(x, "tanh", "target"), "probe", "probe", x.dims)),
     "transposed_weight": Probe(matrix, torch.nn.functional.linear, shipped=linear),
     "cumsum_mixer": Probe(cumsum, lambda x: x.cumsum(1)),
     "sigmoid_attention": Probe(attention, lambda q, k, v: ((q @ k.mT) / 4).sigmoid() @ v, "attention",
@@ -198,12 +199,12 @@ NOVEL = {
                               lambda x: x.flatten(1).softmax(-1).view_as(x), mass_axes=(-2, -1)),
     "gated_residual": Probe(lambda a, b: co("add", a, co("mul", co("sigmoid", a), b)),
                             lambda a, b: a + a.sigmoid() * b, "branches",
-                            shipped=lambda g, a, b: g.add(a, g.mul(g.act(a, "sigmoid", "gate"), b, "change"), "probe")),
+                            stream_write=True, shipped=lambda g, a, b: g.add(a, g.mul(g.act(a, "sigmoid", "gate"), b, "change"), "probe")),
     "rms_pool": Probe(lambda x: co("sqrt", red("mean", (t.P,), co("sq", x))),
                       lambda x: x.square().mean(1).sqrt()),
     "softsign": Probe(lambda x: co("div", x, co("add", co("abs", x), c(1))), torch.nn.functional.softsign),
     "sine_skip": Probe(lambda x: co("add", x, co("sin", x)), lambda x: x + x.sin(),
-                       shipped=lambda g, x: g.add(x, g.act(x, "sin", "change"), "probe")),
+                       stream_write=True, shipped=lambda g, x: g.add(x, g.act(x, "sin", "change"), "probe")),
     "smooth_clip": Probe(lambda x: co("tanh", co("silu", x)), lambda x: torch.nn.functional.silu(x).tanh(),
                          shipped=lambda g, x: g.act(g.act(x, "silu", "probe_0"), "tanh", "probe")),
     "phase_gate": Probe(lambda x: co("sigmoid", co("sin", x)), lambda x: x.sin().sigmoid(),
