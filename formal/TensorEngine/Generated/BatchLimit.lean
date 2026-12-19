@@ -24,7 +24,9 @@ def batch_mlp_gradient_identity : Prop :=
 /-- Exact, every width n, every weight value. Network and program (`BatchLimit.Cfg c`: input dimension d, B ≥ 1 batch inputs x_b = (X b j)_(j<d) and E ≥ 0 EVALUATION inputs x_B, ..., x_(B+E−1) that carry no gradient (P = B + E in all), T steps, act with derivative act' = `dact`, per-example loss derivatives ℓ'_b = `dl b` (b < B), η): f = ⟨v, act(W act(U x)/√n)⟩_n (`BatchLimit.netOut`: h1 = `Ops.linear 1 U x`, h2 = `Ops.linear (1/√n) W act(h1)`, f = `Ops.linear (1/n) [v] act(h2)`; U : n × d, W : n × n, v : n) trained by T SGD steps on the mean loss (1/B) Σ_(b<B) ℓ_b(f(x_b)) with lr η n on every weight (`Cfg.stepU/W/V`, `batch_mlp_gradient`). The program (`Cfg.tPhi`, `Cfg.tPsi`, NETSOR⊤+, K = `c.K` = d + 1 + (2TP + 3)(T + 1)P instructions) has the P examples of one step as consecutive sub-steps s = tP + b whose weights are those after t steps, with example weights wt b = 1/B (b < B), 0 (b ≥ B); instructions: the columns of U, v, then per sub-step the moments ⟨act h1_r, act h1_s⟩ (r < P⌊s/P⌋), W forward on act(h1_s), f_s, the moments ⟨δh2_r, δh2_s⟩, W transposed on δh2_s (batch sub-steps only; an evaluation sub-step has a placeholder), W_0 the single matrix of all uses (`Cfg.h1F`, `h2F`, `vF`, `d2F`: the layers, readout weights and backprop signal as functions of the G-vars and moments). From the program's arrays as weights (U = [g_0, ..., g_(d−1)], W = W_0, v = g_d; `Cfg.tState` iterates `stepU/W/V`), after t ≤ T steps and for every input b < B + E: the output on x_b is the program moment f_(tP+b) (`momF … (outIdx (tP + b))`), the first layer is h1_(tP+b) (`h1F`), the second layer h2_(tP+b) (`h2F`), the readout weights v_(tP+b) (`vF`, the same for every b), all on the program's G-vars (`tRw`) and moments (`tMo`); the first conjunct `Cfg.tInv` is the invariant on W_t. Evaluation inputs use the weights of the current step (their gradients never enter). From iid N(0, 1) weights (`GenX.netLawD`) instead of the program's Gaussian arrays (`Cfg.tState`): `batch_mlp_t_steps_network_law`.
     Used by: makes `batch_mlp_t_steps_free` a statement about T executed batch SGD steps of the network computed with `Ops.linear` / `Ops.linearT`; the check of tests/test_claims_batch_limit.py that the program is torch's batch-mean SGD. -/
 def batch_mlp_t_steps_executed_identity : Prop :=
-  ∀ (c : BatchLimit.Cfg) (n : ℕ) (Ws : Programs.Idx (c.K + 1) n → ℝ) (t : ℕ), t ≤ c.T → c.tInv Ws t ∧ ∀ b : ℕ, b < c.P →
+  ∀ (c : BatchLimit.Cfg) (n : ℕ) (Ws : Programs.Idx (c.K + 1) n → ℝ) (t : ℕ)
+      (hd_step_index : t ≤ c.T),
+    c.tInv Ws t ∧ ∀ (b : ℕ) (hd_example_index : b < c.P),
     BatchLimit.netOut c.act (c.tState Ws t).2.1 (c.tState Ws t).1 (c.tState Ws t).2.2 (c.inp b)
         = Programs.GenX.momF c.tPsi (c.tG Ws) (c.outIdx (t * c.P + b)) ∧
     (∀ i, BatchLimit.netH1 (c.tState Ws t).1 (c.inp b) i = c.h1F (c.tRw Ws i) (c.tMo Ws) (t * c.P + b)) ∧
@@ -37,10 +39,10 @@ def batch_mlp_t_steps_executed_identity : Prop :=
 def batch_mlp_t_steps_free_identity : Prop :=
   ∀ (c : BatchLimit.Cfg), Programs.GenX.Lip c.act → Programs.GenX.Lip c.dact → (∃ B, ∀ x, |c.dact x| ≤ B) →
     (∀ b, Programs.GenX.Lip (c.dl b)) →
-    (∀ (f : (Fin c.K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+    (∀ (f : (Fin c.K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |c.avgEmp Ws f - c.avgLim f|})
         Filter.atTop (nhds 0)) ∧
-    (∀ b ≤ c.K, ∀ ε : ℝ, 0 < ε →
+    (∀ (b : ℕ) (hd_moment_index : b ≤ c.K) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
         {Ws | ε ≤ |Programs.GenX.momF c.tPsi (c.tG Ws) b - c.momLim b|}) Filter.atTop (nhds 0))
 
@@ -48,7 +50,9 @@ def batch_mlp_t_steps_free_identity : Prop :=
     Used by: the EXECUTED network's outputs along T batch SGD steps converge at infinite width, on every batch input and on further fixed evaluation inputs (corollary of `batch_mlp_t_steps_executed` and `batch_mlp_t_steps_free`); validated numerically in tests/test_claims_batch_limit.py. -/
 def batch_mlp_t_steps_executed_free_identity : Prop :=
   ∀ (c : BatchLimit.Cfg), Programs.GenX.Lip c.act → Programs.GenX.Lip c.dact → (∃ B, ∀ x, |c.dact x| ≤ B) →
-    (∀ b, Programs.GenX.Lip (c.dl b)) → ∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ ε : ℝ, 0 < ε →
+    (∀ b, Programs.GenX.Lip (c.dl b)) →
+    ∀ (t : ℕ) (hd_step_index : t ≤ c.T) (b : ℕ) (hd_example_index : b < c.P)
+        (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |BatchLimit.netOut c.act
           (c.tState Ws t).2.1 (c.tState Ws t).1 (c.tState Ws t).2.2 (c.inp b)
         - c.momLim (c.outIdx (t * c.P + b))|}) Filter.atTop (nhds 0)
@@ -57,122 +61,160 @@ def batch_mlp_t_steps_executed_free_identity : Prop :=
     Used by: the empirical distribution of the trained first layer, second layer and readout weights of the executed network (any batch or evaluation input, any step) converges at infinite width, with no pivot hypothesis; validated numerically in tests/test_claims_batch_limit.py. -/
 def batch_mlp_trained_averages_identity : Prop :=
   ∀ (c : BatchLimit.Cfg), Programs.GenX.Lip c.act → Programs.GenX.Lip c.dact → (∃ B, ∀ x, |c.dact x| ≤ B) →
-    (∀ b, Programs.GenX.Lip (c.dl b)) → ∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ φ : ℝ → ℝ, Programs.GenX.Lip φ →
-      (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (BatchLimit.netH1
+    (∀ b, Programs.GenX.Lip (c.dl b)) →
+    ∀ (t : ℕ) (hd_step_index : t ≤ c.T) (b : ℕ) (hd_example_index : b < c.P) (φ : ℝ → ℝ),
+      Programs.GenX.Lip φ →
+      (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+        Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (BatchLimit.netH1
           (c.tState Ws t).1 (c.inp b) i)) / n
         - ∫ ξ, φ (c.h1F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0)) ∧
-      (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (BatchLimit.netH2 c.act
+      (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+        Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (BatchLimit.netH2 c.act
           (c.tState Ws t).2.1 (c.tState Ws t).1 (c.inp b) i)) / n
         - ∫ ξ, φ (c.h2F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0)) ∧
-      (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ ((c.tState Ws t).2.2 i)) / n
+      (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+        Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ ((c.tState Ws t).2.2 i)) / n
         - ∫ ξ, φ (c.vF (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0))
 
 /-- CONDITIONAL theorem (no atom at the kinks). The program of `batch_mlp_t_steps_executed` with act = relu (`Ops.relu`) and act' = 1[· > 0] (`NonSmooth.heav`, torch's relu'(0) = 0), written as piecewise expressions (`Cfg.tPhiE`, `Cfg.tPsiE`; `NonSmooth.pwFun` of them IS `c.tPhi`, `c.tPsi`: first two conjuncts). Hypotheses: every ℓ'_b Lipschitz, and (KO) `NonSmooth.KinksOK`, ASSUMED, not proved: no atom at 0 of any kink argument h1_s, h2_r in the limit. Then, with no `NonDegenerateG` hypothesis (repeated inputs with vanishing pivots included), every degree-1 pseudo-Lipschitz average of the G-vars, every moment and the executed output on every batch and evaluation input after t ≤ T steps converge in probability (`Cfg.relu_limit`). Under (ND) `Programs.GenX.NonDegenerateG` too, averages of every degree converge (`Cfg.relu_limit_of_pivots`). KO follows for B > 1 from nonzero inputs and freshness (`batch_relu_kinks_ok`, whence `batch_relu_mlp_t_steps_fresh`) and for T = 1 from nonzero inputs alone (`batch_relu_kinks_ok_one_step`). tests/test_claims_batch_limit.py checks it numerically at its two runs (generic and repeated input). From iid N(0, 1) weights (`GenX.netLawD`) instead of the program's Gaussian arrays (`Cfg.tState`): `batch_mlp_t_steps_network_law`.
     Used by: T batch SGD steps of a RELU MLP at the infinite-width limit (`netsor_relu_mlp_t_steps` for B = 1), under the no-atom hypothesis of the piecewise master theorem, repeated or dependent inputs included; tests/test_claims_batch_limit.py checks it numerically, for generic inputs and for a repeated input whose pivot vanishes. -/
 def batch_relu_mlp_t_steps_identity : Prop :=
-  ∀ (c : BatchLimit.Cfg), c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
+  ∀ (c : BatchLimit.Cfg) (hd_relu_activation : c.act = Ops.relu) (hd_relu_derivative : c.dact = Programs.GenX.NonSmooth.heav),
+    (∀ b, Programs.GenX.Lip (c.dl b)) →
     Programs.GenX.NonSmooth.pwFun c.tPhiE = c.tPhi ∧ Programs.GenX.NonSmooth.pwFun c.tPsiE = c.tPsi ∧
-    (Programs.GenX.NonSmooth.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K →
-      (∀ (f : (Fin c.K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+    (∀ (hp_no_atom_at_0_of_any_kink_argument_kinksok_ : Programs.GenX.NonSmooth.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K),
+      (∀ (f : (Fin c.K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |c.avgEmp Ws f - c.avgLim f|})
           Filter.atTop (nhds 0)) ∧
-      (∀ b ≤ c.K, ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
+      (∀ (b : ℕ) (hd_moment_index : b ≤ c.K) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+        Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
         {Ws | ε ≤ |Programs.GenX.momF c.tPsi (c.tG Ws) b - c.momLim b|}) Filter.atTop (nhds 0)) ∧
-      (∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
+      (∀ (t : ℕ) (hd_step_index : t ≤ c.T) (b : ℕ) (hd_example_index : b < c.P)
+        (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+        Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
         {Ws | ε ≤ |BatchLimit.netOut c.act (c.tState Ws t).2.1 (c.tState Ws t).1 (c.tState Ws t).2.2 (c.inp b)
           - c.momLim (c.outIdx (t * c.P + b))|}) Filter.atTop (nhds 0)) ∧
       (Programs.GenX.NonDegenerateG c.tMat c.tTr (fun _ => 1) c.tPhi c.tPsi c.K →
-        ∀ (f : (Fin c.K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ ε : ℝ, 0 < ε →
+        ∀ (f : (Fin c.K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
           Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |c.avgEmp Ws f - c.avgLim f|})
             Filter.atTop (nhds 0)))
 
 /-- The executed relu network of `batch_relu_mlp_t_steps` (act = relu, act' = relu' = 1[· > 0], every ℓ'_b Lipschitz) under the no-atom hypothesis `NonSmooth.KinksOK`, ASSUMED here (discharged by `batch_relu_kinks_ok`; see `batch_relu_trained_averages_fresh`); no `NonDegenerateG` hypothesis. Then for every t ≤ T, every input b < B + E and every Lipschitz φ : ℝ → ℝ, the averages of φ(h1_i), φ(h2_i), φ(v_i) (`BatchLimit.netH1`, `netH2`, readout weights after t steps) converge in probability to E φ(h1F(Z; m*)), E φ(h2F(Z; m*)), E φ(vF(Z; m*)) at the sub-step tP + b (Z = `Cfg.zRow ξ`, m* = `Cfg.mStar`, as in `batch_mlp_trained_averages`). From iid N(0, 1) weights (`GenX.netLawD`) instead of the program's Gaussian arrays (`Cfg.tState`): `batch_mlp_t_steps_network_law`.
     Used by: the empirical distribution of the trained first layer, second layer and readout weights of the executed RELU network converges at infinite width under no atom at the kinks, with no `NonDegenerateG` hypothesis (`batch_mlp_trained_averages` for relu). -/
 def batch_relu_trained_averages_identity : Prop :=
-  ∀ (c : BatchLimit.Cfg), c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
+  ∀ (c : BatchLimit.Cfg) (hd_relu_activation : c.act = Ops.relu) (hd_relu_derivative : c.dact = Programs.GenX.NonSmooth.heav),
+    (∀ b, Programs.GenX.Lip (c.dl b)) →
     Programs.GenX.NonSmooth.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K →
-    ∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ φ : ℝ → ℝ, Programs.GenX.Lip φ →
-      (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (BatchLimit.netH1
+    ∀ (t : ℕ) (hd_step_index : t ≤ c.T) (b : ℕ) (hd_example_index : b < c.P) (φ : ℝ → ℝ),
+      Programs.GenX.Lip φ →
+      (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+        Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (BatchLimit.netH1
           (c.tState Ws t).1 (c.inp b) i)) / n
         - ∫ ξ, φ (c.h1F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0)) ∧
-      (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (BatchLimit.netH2 c.act
+      (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+        Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (BatchLimit.netH2 c.act
           (c.tState Ws t).2.1 (c.tState Ws t).1 (c.inp b) i)) / n
         - ∫ ξ, φ (c.h2F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0)) ∧
-      (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ ((c.tState Ws t).2.2 i)) / n
+      (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+        Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ ((c.tState Ws t).2.2 i)) / n
         - ∫ ξ, φ (c.vF (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0))
 
 /-- The no-atom hypothesis `KinksOK` of `batch_relu_mlp_t_steps` (act = relu, act' = 1[· > 0], every ℓ'_b Lipschitz), any B ≥ 1, E, T, η. (1) hX: if T ≥ 1, every input x_b, b < B + E, has a nonzero entry (for an evaluation input a layout artefact: its step nodes enter h1_s with coefficient 0), FwdFresh and BwdFresh imply KinksOK. (2) A zero input with T ≥ 1 makes KinksOK false: the atom sits under the coefficient wt ⟨x_b, x_s⟩ = 0, so this concerns the syntactic hypothesis; the limit itself is expected to exist there, not proved. (3) `NonDegenerateG` and a nonzero pivot of the last forward use imply FwdFresh and BwdFresh. FwdFresh and BwdFresh (`BatchLimit.Cfg`, ReluFresh.lean) are conditions on the limit Cholesky factor `cholL` (its diagonal: the pivots of `NonDegenerateG`): every sub-step s ≥ P has a fresh forward direction, every sign set of the previous step a fresh backward coordinate (η ≠ 0). Not claimed necessary. No `NonDegenerateG` is assumed; freshness, a pivot-like condition on the limit Cholesky factor, replaces it. T ≥ 2 histories in which a step cancels (e.g. a repeated input with conflicting labels) fail freshness and stay open; T = 1 is covered completely by the `_one_step` claims. Freshness is witnessed for B = 1 at every T, for B = 2 at T = 1 (where it is not needed) and for B = 2 orthogonal inputs at T = 2 with ℓ' ≡ 1 (`batch_relu_fresh_witness`); other B ≥ 2 with T ≥ 2 is not witnessed.
     Used by: proof lemma of `batch_relu_mlp_t_steps_fresh` and `batch_relu_trained_averages_fresh` (no engine reading of its own). -/
 def batch_relu_kinks_ok_identity : Prop :=
-  (∀ (c : BatchLimit.Cfg), c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
+  (∀ (c : BatchLimit.Cfg), ∀ (hd_relu_activation : c.act = Ops.relu) (hd_relu_derivative : c.dact = Programs.GenX.NonSmooth.heav),
+    (∀ b, Programs.GenX.Lip (c.dl b)) →
     (0 < c.T → ∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0) → c.FwdFresh → c.BwdFresh →
       Programs.GenX.NonSmooth.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K) ∧
-    (∀ (c : BatchLimit.Cfg), 0 < c.T → ∀ b < c.P, (∀ j : Fin c.d, c.X b j = 0) → ¬ Programs.GenX.NonSmooth.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K) ∧
+    (∀ (c : BatchLimit.Cfg), 0 < c.T → ∀ (b : ℕ) (hd_example_index : b < c.P),
+      (∀ j : Fin c.d, c.X b j = 0) → ¬ Programs.GenX.NonSmooth.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K) ∧
     (∀ (c : BatchLimit.Cfg), Programs.GenX.NonDegenerateG c.tMat c.tTr (fun _ => 1) c.tPhi c.tPsi c.K →
       c.cholL (c.fIdx (c.nb - 1)) (c.fIdx (c.nb - 1)) ≠ 0 → c.FwdFresh ∧ c.BwdFresh)
 
 /-- `batch_relu_mlp_t_steps` with KinksOK replaced by hX, FwdFresh and BwdFresh as defined in `batch_relu_kinks_ok`: every degree-1 pseudo-Lipschitz average of the G-vars, every moment and the executed output on every batch and evaluation input after t ≤ T steps converge in probability. Freshness is witnessed for B = 1 at every T, for B = 2 at T = 1 (where it is not needed) and for B = 2 orthogonal inputs at T = 2 with ℓ' ≡ 1 (`batch_relu_fresh_witness`); other B ≥ 2 with T ≥ 2 is not witnessed. From iid N(0, 1) weights (`GenX.netLawD`) instead of the program's Gaussian arrays (`Cfg.tState`): `batch_mlp_t_steps_network_law`.
     Used by: executed batch relu SGD under the engine's μP rules has an infinite-width limit with no `NonDegenerateG` hypothesis (the engine's relu SGD run for B ≥ 1 under freshness, without assuming KinksOK). -/
 def batch_relu_mlp_t_steps_fresh_identity : Prop :=
-  ∀ (c : BatchLimit.Cfg), c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
+  ∀ (c : BatchLimit.Cfg), ∀ (hd_relu_activation : c.act = Ops.relu) (hd_relu_derivative : c.dact = Programs.GenX.NonSmooth.heav),
+    (∀ b, Programs.GenX.Lip (c.dl b)) →
     (0 < c.T → ∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0) → c.FwdFresh → c.BwdFresh →
-      (∀ (f : (Fin c.K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+      (∀ (f : (Fin c.K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |c.avgEmp Ws f - c.avgLim f|})
           Filter.atTop (nhds 0)) ∧
-      (∀ b ≤ c.K, ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
+      (∀ (b : ℕ) (hd_moment_index : b ≤ c.K) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+        Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
         {Ws | ε ≤ |Programs.GenX.momF c.tPsi (c.tG Ws) b - c.momLim b|}) Filter.atTop (nhds 0)) ∧
-      (∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
+      (∀ (t : ℕ) (hd_step_index : t ≤ c.T) (b : ℕ) (hd_example_index : b < c.P)
+        (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+        Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
         {Ws | ε ≤ |BatchLimit.netOut c.act (c.tState Ws t).2.1 (c.tState Ws t).1 (c.tState Ws t).2.2 (c.inp b)
           - c.momLim (c.outIdx (t * c.P + b))|}) Filter.atTop (nhds 0))
 
 /-- `batch_relu_trained_averages` with KinksOK replaced by hX, FwdFresh and BwdFresh as defined in `batch_relu_kinks_ok`: for every t ≤ T, input b < B + E and Lipschitz φ, the averages of φ(h1_i), φ(h2_i), φ(v_i) of the executed network converge in probability to the Gaussian limits. Freshness is witnessed for B = 1 at every T, for B = 2 at T = 1 (where it is not needed) and for B = 2 orthogonal inputs at T = 2 with ℓ' ≡ 1 (`batch_relu_fresh_witness`); other B ≥ 2 with T ≥ 2 is not witnessed. From iid N(0, 1) weights (`GenX.netLawD`) instead of the program's Gaussian arrays (`Cfg.tState`): `batch_mlp_t_steps_network_law`.
     Used by: executed batch relu SGD under the engine's μP rules has an infinite-width limit with no `NonDegenerateG` hypothesis (the empirical distribution of the trained first layer, second layer and readout weights). -/
 def batch_relu_trained_averages_fresh_identity : Prop :=
-  ∀ (c : BatchLimit.Cfg), c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
+  ∀ (c : BatchLimit.Cfg), ∀ (hd_relu_activation : c.act = Ops.relu) (hd_relu_derivative : c.dact = Programs.GenX.NonSmooth.heav),
+    (∀ b, Programs.GenX.Lip (c.dl b)) →
     (0 < c.T → ∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0) → c.FwdFresh → c.BwdFresh →
-    ∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ φ : ℝ → ℝ, Programs.GenX.Lip φ →
-      (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (BatchLimit.netH1
+    ∀ (t : ℕ) (hd_step_index : t ≤ c.T) (b : ℕ) (hd_example_index : b < c.P) (φ : ℝ → ℝ),
+      Programs.GenX.Lip φ →
+      (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+        Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (BatchLimit.netH1
           (c.tState Ws t).1 (c.inp b) i)) / n
         - ∫ ξ, φ (c.h1F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0)) ∧
-      (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (BatchLimit.netH2 c.act
+      (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+        Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (BatchLimit.netH2 c.act
           (c.tState Ws t).2.1 (c.tState Ws t).1 (c.inp b) i)) / n
         - ∫ ξ, φ (c.h2F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0)) ∧
-      (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ ((c.tState Ws t).2.2 i)) / n
+      (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+        Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ ((c.tState Ws t).2.2 i)) / n
         - ∫ ξ, φ (c.vF (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0))
 
 /-- `KinksOK` of `batch_relu_mlp_t_steps` at T = 1 (act = relu, act' = 1[· > 0], every ℓ'_b Lipschitz; any B ≥ 1, E, η, repeated or dependent inputs, conflicting labels, vanishing ℓ'): KinksOK holds if and only if hX: every input x_b, b < B + E, has a nonzero entry (for an evaluation input a layout artefact: its step nodes enter h1_s with coefficient 0). No freshness hypothesis; the direction ⇒ is the zero-input failure of `batch_relu_kinks_ok`, which concerns the syntactic hypothesis, not the limit.
     Used by: proof lemma of `batch_relu_mlp_t_steps_one_step` and `batch_relu_trained_averages_one_step` (no engine reading of its own). -/
 def batch_relu_kinks_ok_one_step_identity : Prop :=
-  ∀ (c : BatchLimit.Cfg), c.T = 1 → c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
+  ∀ (c : BatchLimit.Cfg) (hd_one_step : c.T = 1) (hd_relu_activation : c.act = Ops.relu)
+    (hd_relu_derivative : c.dact = Programs.GenX.NonSmooth.heav),
+    (∀ b, Programs.GenX.Lip (c.dl b)) →
     (Programs.GenX.NonSmooth.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K ↔ ∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0)
 
 /-- `batch_relu_mlp_t_steps` at T = 1 with KinksOK replaced by hX: every input x_b, b < B + E, has a nonzero entry (for an evaluation input a layout artefact: its step nodes enter h1_s with coefficient 0) (`batch_relu_kinks_ok_one_step`): every degree-1 pseudo-Lipschitz average of the G-vars, every moment and the executed output on every batch and evaluation input after t ≤ 1 steps converge in probability. From iid N(0, 1) weights (`GenX.netLawD`) instead of the program's Gaussian arrays (`Cfg.tState`): `batch_mlp_t_steps_network_law`.
     Used by: executed batch relu SGD under the engine's μP rules has an infinite-width limit with no `NonDegenerateG` hypothesis after one step (T = 1), with no freshness hypothesis. -/
 def batch_relu_mlp_t_steps_one_step_identity : Prop :=
-  ∀ (c : BatchLimit.Cfg), c.T = 1 → c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
+  ∀ (c : BatchLimit.Cfg), ∀ (hd_one_step : c.T = 1) (hd_relu_activation : c.act = Ops.relu)
+    (hd_relu_derivative : c.dact = Programs.GenX.NonSmooth.heav),
+    (∀ b, Programs.GenX.Lip (c.dl b)) →
     (∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0) →
-      (∀ (f : (Fin c.K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+      (∀ (f : (Fin c.K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |c.avgEmp Ws f - c.avgLim f|})
           Filter.atTop (nhds 0)) ∧
-      (∀ b ≤ c.K, ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
+      (∀ (b : ℕ) (hd_moment_index : b ≤ c.K) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+        Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
         {Ws | ε ≤ |Programs.GenX.momF c.tPsi (c.tG Ws) b - c.momLim b|}) Filter.atTop (nhds 0)) ∧
-      (∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
+      (∀ (t : ℕ) (hd_step_index : t ≤ c.T) (b : ℕ) (hd_example_index : b < c.P)
+        (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+        Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
         {Ws | ε ≤ |BatchLimit.netOut c.act (c.tState Ws t).2.1 (c.tState Ws t).1 (c.tState Ws t).2.2 (c.inp b)
           - c.momLim (c.outIdx (t * c.P + b))|}) Filter.atTop (nhds 0))
 
 /-- `batch_relu_trained_averages` at T = 1 with KinksOK replaced by hX: every input x_b, b < B + E, has a nonzero entry (for an evaluation input a layout artefact: its step nodes enter h1_s with coefficient 0) (`batch_relu_kinks_ok_one_step`): for every t ≤ 1, input b < B + E and Lipschitz φ, the averages of φ(h1_i), φ(h2_i), φ(v_i) of the executed network converge in probability to the Gaussian limits. From iid N(0, 1) weights (`GenX.netLawD`) instead of the program's Gaussian arrays (`Cfg.tState`): `batch_mlp_t_steps_network_law`.
     Used by: executed batch relu SGD under the engine's μP rules has an infinite-width limit with no `NonDegenerateG` hypothesis after one step (T = 1; the empirical distribution of the trained weights). -/
 def batch_relu_trained_averages_one_step_identity : Prop :=
-  ∀ (c : BatchLimit.Cfg), c.T = 1 → c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
+  ∀ (c : BatchLimit.Cfg), ∀ (hd_one_step : c.T = 1) (hd_relu_activation : c.act = Ops.relu)
+    (hd_relu_derivative : c.dact = Programs.GenX.NonSmooth.heav),
+    (∀ b, Programs.GenX.Lip (c.dl b)) →
     (∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0) →
-    ∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ φ : ℝ → ℝ, Programs.GenX.Lip φ →
-      (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (BatchLimit.netH1
+    ∀ (t : ℕ) (hd_step_index : t ≤ c.T) (b : ℕ) (hd_example_index : b < c.P) (φ : ℝ → ℝ),
+      Programs.GenX.Lip φ →
+      (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+        Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (BatchLimit.netH1
           (c.tState Ws t).1 (c.inp b) i)) / n
         - ∫ ξ, φ (c.h1F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0)) ∧
-      (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (BatchLimit.netH2 c.act
+      (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+        Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (BatchLimit.netH2 c.act
           (c.tState Ws t).2.1 (c.tState Ws t).1 (c.inp b) i)) / n
         - ∫ ξ, φ (c.h2F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0)) ∧
-      (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ ((c.tState Ws t).2.2 i)) / n
+      (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+        Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ ((c.tState Ws t).2.2 i)) / n
         - ∫ ξ, φ (c.vF (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0))
 
 /-- Freshness is satisfiable, with its premise met. (1) `cfg1 dl η T`: one input, any T, ℓ' Lipschitz and never 0, η ≠ 0: the program is the single-input one, so `GenX.relu_t_nonDegenerate` gives both conditions, and its other hypotheses of `batch_relu_mlp_t_steps_fresh` (relu, ℓ' Lipschitz, nonzero input) hold; T = 2, ℓ' ≡ 1: BwdFresh applies at s = 2. (2) `witCfg`: T = 1, B = 2 inputs e₀, e₀ + e₁. (3) `wit2Cfg`: B = 2 orthogonal inputs e₀, e₁ (d = 2, E = 0), T = 2, relu, ℓ' ≡ 1 (a linear loss: the backward is independent of the outputs), η = 1, the first B ≥ 2, T ≥ 2 case witnessed: FwdFresh, BwdFresh with its premise met (s = 5 in the final evaluation block, S = {2, 3} the batch sub-steps of step 1), and the other hypotheses of `batch_relu_mlp_t_steps_fresh` (relu, ℓ' Lipschitz, nonzero inputs), so that theorem applies there. Not witnessed: other B ≥ 2 with T ≥ 2.
@@ -182,7 +224,7 @@ def batch_relu_fresh_witness_identity : Prop :=
       (BatchLimit.cfg1 dl η T).FwdFresh ∧ (BatchLimit.cfg1 dl η T).BwdFresh ∧
       (BatchLimit.cfg1 dl η T).act = Ops.relu ∧ (BatchLimit.cfg1 dl η T).dact = Programs.GenX.NonSmooth.heav ∧
       (∀ b, Programs.GenX.Lip ((BatchLimit.cfg1 dl η T).dl b)) ∧
-      (0 < (BatchLimit.cfg1 dl η T).T → ∀ b < (BatchLimit.cfg1 dl η T).P,
+      (0 < (BatchLimit.cfg1 dl η T).T → ∀ (b : ℕ) (hd_example_index : b < (BatchLimit.cfg1 dl η T).P),
         ∃ j : Fin (BatchLimit.cfg1 dl η T).d, (BatchLimit.cfg1 dl η T).X b j ≠ 0)) ∧
     (BatchLimit.cfg1 (fun _ => 1) 1 2).FwdFresh ∧ (BatchLimit.cfg1 (fun _ => 1) 1 2).BwdFresh ∧ (BatchLimit.cfg1 (fun _ => 1) 1 2).η ≠ 0 ∧
     (∃ (s : ℕ) (S : Finset ℕ), (BatchLimit.cfg1 (fun _ => 1) 1 2).P ≤ s ∧ s < (BatchLimit.cfg1 (fun _ => 1) 1 2).nb ∧
@@ -197,15 +239,15 @@ def batch_relu_fresh_witness_identity : Prop :=
       (∀ q ∈ S, BatchLimit.wit2Cfg.cut s - BatchLimit.wit2Cfg.P ≤ q ∧ q < BatchLimit.wit2Cfg.cut s ∧ BatchLimit.wit2Cfg.ex q < BatchLimit.wit2Cfg.B) ∧
       (∃ q ∈ S, BatchLimit.wit2Cfg.gram (BatchLimit.wit2Cfg.ex q) (BatchLimit.wit2Cfg.ex s) ≠ 0)) ∧
     BatchLimit.wit2Cfg.act = Ops.relu ∧ BatchLimit.wit2Cfg.dact = Programs.GenX.NonSmooth.heav ∧ (∀ b, Programs.GenX.Lip (BatchLimit.wit2Cfg.dl b)) ∧
-    (0 < BatchLimit.wit2Cfg.T → ∀ b < BatchLimit.wit2Cfg.P, ∃ j : Fin BatchLimit.wit2Cfg.d, BatchLimit.wit2Cfg.X b j ≠ 0)
+    (0 < BatchLimit.wit2Cfg.T → ∀ (b : ℕ) (hd_example_index : b < BatchLimit.wit2Cfg.P), ∃ j : Fin BatchLimit.wit2Cfg.d, BatchLimit.wit2Cfg.X b j ≠ 0)
 
 /-- act = tanh (act' = 1 − tanh², Lipschitz and |act'| ≤ 1 by the facts of `netsor_mlp_tanh_logistic`) with the per-example logistic losses ℓ_(y_b)(f) = log(1 + e^(−y_b f)) of arbitrary real labels y_b (ℓ'_y = `BatchLimit.dlogY y` = −y/(1 + e^(y f)); it is the derivative of f ↦ logistic(y f), `BatchLimit.hasDerivAt_logY`, and Lipschitz for every y, `lip_dlogY`). Then for `BatchLimit.tanhCfg` with EVERY input dimension d, batch size B ≥ 1, number of evaluation inputs E, number of steps T, inputs X (any Gram matrix: repeated or linearly dependent inputs, B > d) and learning rate η (including η = 0), every hypothesis of `batch_mlp_t_steps_executed_free` holds, so the executed output of the network on every batch and evaluation input after t ≤ T batch SGD steps converges in probability to the limit moment. (The squared loss ℓ'_b(f) = f − y_b is Lipschitz and covered by the general theorem; not instantiated.) From iid N(0, 1) weights (`GenX.netLawD`) instead of the program's Gaussian arrays (`Cfg.tState`): `batch_mlp_t_steps_network_law`.
     Used by: non-vacuity of `batch_mlp_t_steps_free` / `batch_mlp_t_steps_executed_free`: a concrete batch network whose limit holds with NO remaining hypothesis. -/
 def batch_mlp_tanh_logistic_identity : Prop :=
   (∀ y f : ℝ, HasDerivAt (fun f => Programs.GenX.logistic (y * f)) (BatchLimit.dlogY y f) f) ∧
     (∀ y : ℝ, Programs.GenX.Lip (BatchLimit.dlogY y)) ∧
-    ∀ (d B E T : ℕ) (hB : 0 < B) (X : ℕ → ℕ → ℝ) (y : ℕ → ℝ) (η : ℝ),
-      let c := BatchLimit.tanhCfg d B E T hB X y η
+    ∀ (d B E T : ℕ) (hr_at_least_one_term : 0 < B) (X : ℕ → ℕ → ℝ) (y : ℕ → ℝ) (η : ℝ),
+      let c := BatchLimit.tanhCfg d B E T hr_at_least_one_term X y η
       ∀ t ≤ T, ∀ b : ℕ, b < B + E → ∀ ε : ℝ, 0 < ε →
         Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |BatchLimit.netOut Real.tanh
             (c.tState Ws t).2.1 (c.tState Ws t).1 (c.tState Ws t).2.2 (c.inp b)
@@ -214,23 +256,28 @@ def batch_mlp_tanh_logistic_identity : Prop :=
 /-- (1) Exact, every width, step and weight value: an expanded batch (`Cfg.expCfg c B σ s dl`: B samples, sample b has the input s_b x_(σ b) of the distinct batch c and loss derivative ℓ'_b, no evaluation inputs; c has none either, c.B ≤ B) with act(s_b z) = s_b act(z) and, if s_b ≠ 0, act'(s_b z) = act'(z), whose ℓ'_b aggregate to c's (`Programs.Agg`: ℓ'_c,u(f) = (B_c/B) Σ_(σ b = u) s_b ℓ'_b(s_b f)) has the executed SGD state of c, started from the restricted arrays (`Cfg.tState_exp`). (2) Under the hypotheses of `batch_mlp_t_steps_executed_free` for c (act, act', every ℓ'_c,u Lipschitz, act' bounded), the expanded batch's executed output on its sample b after t ≤ T steps converges in probability to s_b times the limit moment of c at the class σ b. (3) tanh with per-example logistic losses, signs s_b ∈ {1, −1, 0}, signed labels s_b y_b = κ_(σ b) when s_b ≠ 0, and m_u ≥ 1 samples of nonzero sign in class u: c is the distinct batch with labels κ_u and the class-u loss derivative weighted by B' m_u / B (`wTanhCfg`); no hypothesis beyond the fiber map (any inputs, labels, η). Existence of the expanded batch's limit was already `batch_mlp_tanh_logistic` (SGD needs no pivot condition, so inconsistent signed labels are covered there); the new content is its identification with the weighted distinct batch's limit.
     Used by: repeated, antipodal and zero inputs and unequal multiplicities trained by SGD: the limit is the weighted distinct batch's. -/
 def batch_mlp_tanh_weighted_identity : Prop :=
-  (∀ (c : BatchLimit.Cfg) (B : ℕ) (hB : 0 < B) (σ : ℕ → ℕ) (s : ℕ → ℝ) (dl : ℕ → ℝ → ℝ) (hE : c.E = 0)
-    (hle : c.B ≤ B), Programs.Agg c.B B σ s dl c.dl → (∀ b < B, ∀ z, c.act (s b * z) = s b * c.act z) →
+  (∀ (c : BatchLimit.Cfg) (B : ℕ) (hr_at_least_one_term : 0 < B) (σ : ℕ → ℕ) (s : ℕ → ℝ) (dl : ℕ → ℝ → ℝ)
+    (hd_no_evaluation_inputs : c.E = 0) (hd_expanded_batch : c.B ≤ B)
+    (hd_aggregate_loss : Programs.Agg c.B B σ s dl c.dl), (∀ b < B, ∀ z, c.act (s b * z) = s b * c.act z) →
     (∀ b < B, s b ≠ 0 → ∀ z, c.dact (s b * z) = c.dact z) →
-    (∀ {n : ℕ} (Ws : Programs.Idx ((c.expCfg hB σ s dl).K + 1) n → ℝ) (t : ℕ),
-      (c.expCfg hB σ s dl).tState Ws t = c.tState (Programs.resWs (c.K_mono hB σ s dl hE hle) Ws) t) ∧
+    (∀ {n : ℕ} (Ws : Programs.Idx ((c.expCfg hr_at_least_one_term σ s dl).K + 1) n → ℝ) (t : ℕ),
+      (c.expCfg hr_at_least_one_term σ s dl).tState Ws t =
+        c.tState (Programs.resWs (c.K_mono hr_at_least_one_term σ s dl hd_no_evaluation_inputs hd_expanded_batch) Ws) t) ∧
     (Programs.GenX.Lip c.act → Programs.GenX.Lip c.dact → (∃ L, ∀ x, |c.dact x| ≤ L) →
-      (∀ u, Programs.GenX.Lip (c.dl u)) → ∀ t ≤ c.T, ∀ b < B, ∀ ε : ℝ, 0 < ε →
-      Filter.Tendsto (fun n => Programs.matsLaw ((c.expCfg hB σ s dl).K + 1) n {Ws | ε ≤ |BatchLimit.netOut c.act
-          ((c.expCfg hB σ s dl).tState Ws t).2.1 ((c.expCfg hB σ s dl).tState Ws t).1
-          ((c.expCfg hB σ s dl).tState Ws t).2.2 ((c.expCfg hB σ s dl).inp b)
+      (∀ u, Programs.GenX.Lip (c.dl u)) → ∀ (t : ℕ) (hd_step_index : t ≤ c.T) (b : ℕ) (hd_batch_index : b < B)
+        (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+      Filter.Tendsto (fun n => Programs.matsLaw ((c.expCfg hr_at_least_one_term σ s dl).K + 1) n {Ws | ε ≤ |BatchLimit.netOut c.act
+          ((c.expCfg hr_at_least_one_term σ s dl).tState Ws t).2.1 ((c.expCfg hr_at_least_one_term σ s dl).tState Ws t).1
+          ((c.expCfg hr_at_least_one_term σ s dl).tState Ws t).2.2 ((c.expCfg hr_at_least_one_term σ s dl).inp b)
         - s b * c.momLim (c.outIdx (t * c.P + σ b))|}) Filter.atTop (nhds 0))) ∧
-  (∀ (d B B' T : ℕ) (hB : 0 < B) (hB' : 0 < B') (σ mult : ℕ → ℕ) (s ys κ : ℕ → ℝ) (X : ℕ → ℕ → ℝ) (η : ℝ),
-    (∀ b < B, σ b < B') → (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → (∀ b < B, s b ≠ 0 → s b * ys b = κ (σ b)) →
-    (∀ u < B', ((Finset.range B).filter fun b => σ b = u ∧ s b ≠ 0).card = mult u) →
-    (∀ u < B', 0 < mult u) → ∀ t ≤ T, ∀ b < B, ∀ ε : ℝ, 0 < ε →
-      Filter.Tendsto (fun n => Programs.matsLaw ((BatchLimit.tanhCfg d B 0 T hB (fun b j => s b * X (σ b) j) ys η).K + 1) n {Ws | ε ≤ |BatchLimit.netOut Real.tanh
-          ((BatchLimit.tanhCfg d B 0 T hB (fun b j => s b * X (σ b) j) ys η).tState Ws t).2.1 ((BatchLimit.tanhCfg d B 0 T hB (fun b j => s b * X (σ b) j) ys η).tState Ws t).1 ((BatchLimit.tanhCfg d B 0 T hB (fun b j => s b * X (σ b) j) ys η).tState Ws t).2.2 ((BatchLimit.tanhCfg d B 0 T hB (fun b j => s b * X (σ b) j) ys η).inp b)
-        - s b * (BatchLimit.wTanhCfg d B' T hB' X κ (fun u => (B' : ℝ) * mult u / B) η).momLim ((BatchLimit.wTanhCfg d B' T hB' X κ (fun u => (B' : ℝ) * mult u / B) η).outIdx (t * B' + σ b))|}) Filter.atTop (nhds 0))
+  (∀ (d B B' T : ℕ) (hr_at_least_one_term : 0 < B) (hr_class_batch_nonempty : 0 < B')
+    (σ mult : ℕ → ℕ) (s ys κ : ℕ → ℝ) (X : ℕ → ℕ → ℝ) (η : ℝ)
+    (hd_batch_map : ∀ b < B, σ b < B'), (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → (∀ b < B, s b ≠ 0 → s b * ys b = κ (σ b)) →
+    ∀ (hd_multiplicity : ∀ u < B', ((Finset.range B).filter fun b => σ b = u ∧ s b ≠ 0).card = mult u),
+    (∀ u < B', 0 < mult u) → ∀ (t : ℕ) (hd_step_index : t ≤ T) (b : ℕ) (hd_batch_index : b < B)
+        (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+      Filter.Tendsto (fun n => Programs.matsLaw ((BatchLimit.tanhCfg d B 0 T hr_at_least_one_term (fun b j => s b * X (σ b) j) ys η).K + 1) n {Ws | ε ≤ |BatchLimit.netOut Real.tanh
+          ((BatchLimit.tanhCfg d B 0 T hr_at_least_one_term (fun b j => s b * X (σ b) j) ys η).tState Ws t).2.1 ((BatchLimit.tanhCfg d B 0 T hr_at_least_one_term (fun b j => s b * X (σ b) j) ys η).tState Ws t).1 ((BatchLimit.tanhCfg d B 0 T hr_at_least_one_term (fun b j => s b * X (σ b) j) ys η).tState Ws t).2.2 ((BatchLimit.tanhCfg d B 0 T hr_at_least_one_term (fun b j => s b * X (σ b) j) ys η).inp b)
+        - s b * (BatchLimit.wTanhCfg d B' T hr_class_batch_nonempty X κ (fun u => (B' : ℝ) * mult u / B) η).momLim ((BatchLimit.wTanhCfg d B' T hr_class_batch_nonempty X κ (fun u => (B' : ℝ) * mult u / B) η).outIdx (t * B' + σ b))|}) Filter.atTop (nhds 0))
 
 end TensorEngine
