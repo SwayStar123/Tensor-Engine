@@ -651,7 +651,13 @@ def match_shipped(actual, reference, aliases=None):
             if s.kind == "read":
                 r, forward, change, enforced, verdict = s.evidence
                 def translate(witness):
-                    return None if witness is None else replace(witness, use=rename(witness.use))
+                    if witness is None or not aliases:
+                        return witness
+                    terms = []
+                    for term in witness.terms:
+                        coeffs = tuple((replace(v, owner=rename(v.owner)), c) for v, c in term.coeffs)
+                        terms.append(replace(term, coeffs=tuple(sorted(coeffs))))
+                    return replace(witness, use=rename(witness.use), terms=tuple(terms))
                 r = replace(r, op=aliases.get(r.op, r.op), tensor=aliases.get(r.tensor, r.tensor))
                 s = s._replace(evidence=(r, translate(forward), translate(change), enforced, verdict))
             if s.kind == "conditional epsilon":
