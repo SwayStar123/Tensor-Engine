@@ -7,6 +7,7 @@ The evidence snapshots protect the assumptions behind the measured coefficients,
 claim that these finite examples prove a general law.
 """
 import ast
+import copy
 import math
 import pickle
 import re
@@ -24,7 +25,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, DerivationError, Graph, Mono, derive_for, measurable, parameterize
-from tensor_engine.assumptions import Decision, Propagation, Stated, entry_name
+from tensor_engine.assumptions import Checked, Decision, Propagation, Stated, Verdict, entry_name
 from tensor_engine.claims.core import claims_computed
 from tensor_engine.defn import term as t
 from tensor_engine.defn.run import _Interpreter, interpret, is_run
@@ -691,17 +692,23 @@ def certificate(result, request=None):
                 assert point[label] == public[label]
 
 
-def derive_checked(graph):
+def derive_with_request(graph):
     with solve_log() as log:
         result = derive_for(graph, ADAM)
     solve = log.of(result)
     assert solve and solve.calls, "no logged solve for the returned point"
-    certificate(result, solve.calls[-1])
-    return result
+    request = copy.deepcopy(solve.calls[-1])
+    certificate(result, request)
+    return result, request
 
 
-def coefficients(result, rules=None, rendered=None):
-    certificate(result)
+def derive_checked(graph):
+    return derive_with_request(graph)[0]
+
+
+def coefficients(result, rules=None, rendered=None, request=None):
+    certificate(result, request)
+    assert not result.joint_optimality_unchecked, "unchecked joint optimality"
     assert result.reads is not None and result.exempt is not None
     assert not result.coupled_unmet and not result.desiderata_conflicts
     assert not result.unstepped and not result.unreached
@@ -1087,7 +1094,9 @@ def run(name, probe, respelling, registered=None):
 
     single = [example(probe, inputs, ratio, torch.float32) for ratio in (1, 2)]
 
-    def validate(derived, start, output, transpose=False, check_source=False):
+    def validate(solved, start, output, transpose=False, check_source=False):
+        derived, request = solved
+        before = pickle.dumps((derived.certificates, derived.certification))
         # The candidate must consume exactly the coordinates declared by the user.
         assert derived.reads is not None and derived.exempt is not None
         with claims_computed() as rendered:
@@ -1102,14 +1111,15 @@ def run(name, probe, respelling, registered=None):
         if probe.mass_axes:
             normalized = (output.dims[i] for i in probe.mass_axes if -len(output.dims) <= i < 0)
             assert derived.forward[output.name] == -volume(normalized)
-        return coefficients(derived, rules, rendered), snapshots
+        assert before == pickle.dumps((derived.certificates, derived.certification)), "changed solver certificate"
+        return coefficients(derived, rules, rendered, request), snapshots
 
     builder = probe.reference if respelling else probe.shipped
     if builder:
         ref, ports, reference = surround(probe.layout)
         start = len(ref.ops)
         shipped = builder(ref, *ports)
-        expected, sites = validate(derive_checked(reference(shipped)), start, shipped, probe.transpose)
+        expected, sites = validate(derive_with_request(reference(shipped)), start, shipped, probe.transpose)
         check_balance(expected.rows, ref, shipped, probe, ports)
         check_premises(f"ref/{name}", expected)
     if not respelling:
@@ -1124,7 +1134,7 @@ def run(name, probe, respelling, registered=None):
         return f"define: {e}"
     finish(y)
     try:
-        derivation = derive_checked(g)
+        derivation = derive_with_request(g)
     except DerivationError as e:
         return f"derive: {e}"
     result, expanded = validate(derivation, start, y, check_source=True)
@@ -1286,6 +1296,21 @@ def test_generality_plants():
     clean = coefficients(derivation)
     width = g.dims["d"].size
     match_shipped(clean, clean)
+    mark = Verdict(Checked.BOUNDED, ("W_in",), "input share only bounded")
+    with pytest.raises(AssertionError, match="unchecked joint optimality"):
+        coefficients(replace(derivation, joint_optimality_unchecked=[mark]))
+
+    def truncate(result, *args, render=parameterize):
+        rules = render(result, *args)
+        cert, = result.certificates
+        short = replace(cert, steps=cert.steps[:-1], objectives=cert.objectives[:-1])
+        result.certificates = (short,)
+        result.certification = tuple(f"stages={len(short.steps)}" if s.startswith("stages=") else s
+                                     for s in result.certification)
+        return rules
+
+    with patch(__name__ + ".parameterize", side_effect=truncate), pytest.raises(AssertionError, match="changed solver"):
+        run("phase_gate", probe, False)
     for site in (None, "W_in", "crossovers"):
         removed = clean._replace(premises={**clean.premises, site: set()})
         with pytest.raises(AssertionError):
