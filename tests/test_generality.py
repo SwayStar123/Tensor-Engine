@@ -656,7 +656,7 @@ def match_shipped(actual, reference, aliases=None):
                     terms = []
                     for term in witness.terms:
                         coeffs = tuple((replace(v, owner=rename(v.owner)), c) for v, c in term.coeffs)
-                        terms.append(replace(term, coeffs=tuple(sorted(coeffs))))
+                        terms.append(replace(term, coeffs=tuple(sorted(coeffs, key=lambda pair: (pair[0].kind, pair[0].owner)))))
                     return replace(witness, use=rename(witness.use), terms=tuple(terms))
                 r = replace(r, op=aliases.get(r.op, r.op), tensor=aliases.get(r.tensor, r.tensor))
                 s = s._replace(evidence=(r, translate(forward), translate(change), enforced, verdict))
