@@ -208,6 +208,13 @@ linear_backward_random ad727d72ded4b598a98e
 linear_init_forward 77948bfccf20fdc9bd7f
 propagation_split b8e67ca96f6fee2e2f81
 sign_update_coherence 6770dc5d569664b4d322
+[abs_twice:rendered learned_temperature:rendered phase_gate:rendered ref/abs_max:rendered ref/abs_relu:rendered ref/abs_twice:rendered ref/cumsum_mixer:rendered ref/gated_residual:rendered ref/gelu_tanh_hand:rendered ref/glu_tanh:rendered ref/half_div:rendered ref/half_left:rendered ref/half_mul:rendered ref/layer_div:rendered ref/layer_hand:rendered ref/learned_temperature:rendered ref/lerp_rewritten:rendered ref/linear_transpose:rendered ref/linear_weight_first:rendered ref/parallel_act:rendered ref/phase_gate:rendered ref/residual_ab:rendered ref/residual_ba:rendered ref/rms_div:rendered ref/rms_eps_first:rendered ref/rms_inverse_first:rendered ref/rms_two_axes:rendered ref/rms_user:rendered ref/rms_xx:rendered ref/scores_ein:rendered ref/scores_reduce:rendered ref/sigmoid_attention:rendered ref/sigmoid_tanh:rendered ref/silu_gate:rendered ref/silu_tanh:rendered ref/sine_skip:rendered ref/smooth_clip:rendered ref/softmax_bias:rendered ref/softmax_capped:rendered ref/softmax_live_max:rendered ref/softmax_mean_shift:rendered ref/softmax_noshift:rendered ref/softmax_temp:rendered ref/softmax_temp_hand:rendered ref/swish_hand:rendered ref/transposed_weight:rendered smooth_clip:rendered softmax_bias:rendered softmax_capped:rendered]
+adam_damping c97cc5f5d6744beddf25
+adam_step_bound 679743e0c984da7e9c6b
+linear_init_forward 401ef0a93653f33ff307
+propagation_split b88b365272f5508dc745
+sign_update_coherence db279170cd6729fd9b51
+weight_decay_equilibrium 7438a62bcf1c224e0a98
 [abs_twice:uncredited learned_temperature:uncredited phase_gate:uncredited ref/abs_max:uncredited ref/abs_relu:uncredited ref/abs_twice:uncredited ref/cumsum_mixer:uncredited ref/gated_residual:uncredited ref/gelu_tanh_hand:uncredited ref/glu_tanh:uncredited ref/half_div:uncredited ref/half_left:uncredited ref/half_mul:uncredited ref/layer_div:uncredited ref/layer_hand:uncredited ref/learned_temperature:uncredited ref/lerp_rewritten:uncredited ref/linear_transpose:uncredited ref/linear_weight_first:uncredited ref/parallel_act:uncredited ref/phase_gate:uncredited ref/residual_ab:uncredited ref/residual_ba:uncredited ref/rms_div:uncredited ref/rms_eps_first:uncredited ref/rms_inverse_first:uncredited ref/rms_two_axes:uncredited ref/rms_user:uncredited ref/rms_xx:uncredited ref/scores_ein:uncredited ref/scores_reduce:uncredited ref/sigmoid_attention:uncredited ref/sigmoid_tanh:uncredited ref/silu_gate:uncredited ref/silu_tanh:uncredited ref/sine_skip:uncredited ref/smooth_clip:uncredited ref/softmax_bias:uncredited ref/softmax_capped:uncredited ref/softmax_live_max:uncredited ref/softmax_mean_shift:uncredited ref/softmax_noshift:uncredited ref/softmax_temp:uncredited ref/softmax_temp_hand:uncredited ref/swish_hand:uncredited ref/transposed_weight:uncredited smooth_clip:uncredited softmax_bias:uncredited softmax_capped:uncredited]
 adam_step_bound 0c58eb039e19b791ca19
 broadcast_backward_sum 126610dd8580eac83030
@@ -433,6 +440,9 @@ gain_backward bdcacc2e9b4ecf61f6d3
 gain_forward b1f3b97602ad17c09004
 [learned_temperature:claims ref/learned_temperature:claims]
 gain_delta c907121cda08b25bfefc
+[learned_temperature:rendered ref/learned_temperature:rendered]
+gain_delta fe56623eaa4f87d06898
+gain_forward a91670870478f4d90899
 [learned_temperature:uncredited ref/learned_temperature:uncredited ref/lerp_rewritten:uncredited]
 gain_param_gradient 41ac761343caf67ce303
 [learned_temperature:claims ref/learned_temperature:claims ref/lerp_rewritten:claims]
@@ -517,6 +527,9 @@ left 481e70f731598f34e8a0
 lerp_backward 5092e09b758cb8375d3e
 lerp_delta 3c4acc2ce761ce115997
 lerp_forward a018b494825ca5ff9a26
+[ref/lerp_rewritten:rendered]
+lerp_delta 49b1ec4cc328cfe0689f
+lerp_forward 2524b53691a96f98e7ab
 [ref/rms_two_axes:supports]
 merge 0f570e4b3745404e4868
 split f5d6185d8b25615cd704

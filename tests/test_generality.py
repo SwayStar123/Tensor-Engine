@@ -35,6 +35,7 @@ from tensor_engine.primitives import of
 from tensor_engine.primitives.base import default_start
 from tensor_engine.solve import RayLimit, Violation, _exact_rows, solve_log, unattained_paths
 from tensor_engine.sde import Exposure
+from tensor_engine.roles import parameter_roles
 from tensor_engine.provenance import memoized, zero_set
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import Context
@@ -316,7 +317,7 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
 
     state = rng.get_state()
 
-    def check_expansion(result, rules, start, y, transpose=False, formula=None, reference_sites=None):
+    def check_expansion(result, rules, start, y, transpose=False, formula=None, check_source=False):
         rng.set_state(state)
         g = result.graph
         shape = Shape({k: d.base_size for k, d in g.dims.items()}, ratios.copy(), {})
@@ -364,16 +365,30 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
             snapshot = {name: (flags[name], value.detach().clone(), grad)
                         for (name, value), grad in zip(values.items(), grads, strict=True)}
             intermediates.append(snapshot)
-            if reference_sites is None or len(snapshot) <= reference_sites:
+            if not check_source or not snapshot:
                 return
             # Preserve multiplicity: equal forward values can have distinct adjoints at a kink.
             interp = _Interpreter(None, ports, weight, ctx)
             root = interp.value(definition.out).tensor
             parts = [interp.value(node).tensor for node in t.walk(definition.out, bodies=False)
                      if node is not definition.out and not isinstance(node, (t.Input, t.Param))]
-            expected = Counter(map(witness, parts, adjoints(root, parts, cotangent)))
-            actual = Counter(witness(value, grad) for _, value, grad in snapshot.values())
-            assert actual <= expected, "intermediate value or adjoint absent from source"
+            # Shared cuts can use a fused kernel with slightly different rounding.
+            # Resolve equal-value buckets by exact adjoints; never reuse a witness.
+            expected = {}
+            for v, grad in zip(parts, adjoints(root, parts, cotangent)):
+                value, active, pull = witness(v, grad)
+                expected.setdefault((value, active), {}).setdefault(pull, []).append(grad[1])
+            for _, v, grad in snapshot.values():
+                value, active, pull = witness(v, grad)
+                bucket = expected.get((value, active))
+                assert bucket, "intermediate value or adjoint absent from source"
+                key = pull if pull in bucket else next(iter(bucket))
+                if key != pull:
+                    assert len(bucket) == 1, "ambiguous adjoint absent from source"
+                    torch.testing.assert_close(grad[1], bucket[key][-1], msg="adjoint absent from source")
+                bucket[key].pop()
+                if not bucket[key]:
+                    del bucket[key]
 
         def whole(weight_key=None):
             # Independently wire the complete classifier, including the attention read and final head.
@@ -599,7 +614,7 @@ def derive_checked(graph):
     return result
 
 
-def coefficients(result, rules=None):
+def coefficients(result, rules=None, rendered=None):
     certificate(result)
     assert result.reads is not None and result.exempt is not None
     assert not result.coupled_unmet and not result.desiderata_conflicts
@@ -607,8 +622,12 @@ def coefficients(result, rules=None):
     assert result.outside_domain is None and not result.ray_limits
     assert result.factors == {}, "unexpected free factor"
     assert result.numeric_scales == {}, "unexpected numeric scale"
-    if rules is None:
-        rules = parameterize(result, ADAM)
+    if rendered is None:
+        with claims_computed() as rendered:
+            built = parameterize(result, ADAM)
+        if rules is None:
+            rules = built
+    roles = parameter_roles(result.graph)
     assert rules.keys() == result.params.keys()
     assert result.scales.keys() == result.params.keys() and result.evaluated_factors == result.factors
     required = {s.name for s in charged(result, rules)}
@@ -617,6 +636,7 @@ def coefficients(result, rules=None):
         r = rules[name]
         assert (result.scales[name].sigma, result.scales[name].mu) == (p.sigma, p.mu)
         assert r.stock == "AdamW" and r.update_identity == ("adam", False) and r.exposure == Exposure()
+        assert r.role is not None and r.role == roles[name] and set(r.role.gates) <= result.graph.tensors.keys()
         assert r.status is Status.STEPPED and r.param == name == p.param.name
         assert not r.refused and not r.past_crossover and not r.ray_limits and not r.lr_crossovers
         row = Coefficients(p.sigma, p.mu, p.grad, r.multiplier, r.init_std, r.lr, r.eps, r.weight_decay,
@@ -683,6 +703,7 @@ def coefficients(result, rules=None):
     premises["assumed"] = {GradientBound(text, "assumed", ()) for text in result.assumed}
     premises["conventions"] = records(result.conventions)
     premises["gradient_sized"] = {GradientBound(name, "gradient-sized", ()) for name in result.gradient_sized}
+    premises["rendered"] = {GradientBound(name, "rendered claim", ()) for name in rendered}
     premises["claims"] = {GradientBound(name, "claim", ()) for name in result.claims_read}
     premises["refutations"] = {GradientBound(site, "refuted", (reason,)) for site, reason in result.refuted_premises}
     assert all(op.factor == Mono() for op in result.graph.ops if op.has_factor)
@@ -971,7 +992,7 @@ def run(name, probe, respelling, registered=None):
 
     single = [example(probe, inputs, ratio, torch.float32) for ratio in (1, 2)]
 
-    def validate(derived, start, output, transpose=False, reference_sites=None):
+    def validate(derived, start, output, transpose=False, check_source=False):
         # The candidate must consume exactly the coordinates declared by the user.
         assert derived.reads is not None and derived.exempt is not None
         with claims_computed() as rendered:
@@ -982,11 +1003,11 @@ def run(name, probe, respelling, registered=None):
         snapshots = []
         formula = None if respelling else probe.reference
         for execute in (check, wide_check, *(x[-1] for x in single)):
-            snapshots.extend(execute(derived, rules, start, output, transpose, formula, reference_sites))
+            snapshots.extend(execute(derived, rules, start, output, transpose, formula, check_source))
         if probe.mass_axes:
             normalized = (output.dims[i] for i in probe.mass_axes if -len(output.dims) <= i < 0)
             assert derived.forward[output.name] == -volume(normalized)
-        return coefficients(derived, rules), snapshots
+        return coefficients(derived, rules, rendered), snapshots
 
     builder = probe.reference if respelling else probe.shipped
     if builder:
@@ -1011,7 +1032,7 @@ def run(name, probe, respelling, registered=None):
         derivation = derive_checked(g)
     except DerivationError as e:
         return f"derive: {e}"
-    result, expanded = validate(derivation, start, y, reference_sites=len(sites[0]) if builder else None)
+    result, expanded = validate(derivation, start, y, check_source=True)
     # Removing a refusal requires an independent reference, never a generic success fallback.
     assert builder, "add a coefficient and premise oracle for this newly supported variant"
     aliases = site_map(sites, expanded, probe.correspondence, shift_axes=probe.mass_axes)
@@ -1229,6 +1250,18 @@ def test_generality_plants():
         with pytest.raises(AssertionError):
             check_premises("phase_gate", altered)
 
+    from tensor_engine.calculus import Elementwise
+
+    def missing_render_claim(*args, original=parameterize):
+        with patch.object(Elementwise, "eps", lambda self, g, fi, fo: g * self.power if self.damped else None):
+            return original(*args)
+
+    rules = parameterize(derivation, ADAM)
+    with patch(__name__ + ".parameterize", side_effect=missing_render_claim), pytest.raises(AssertionError):
+        run("phase_gate", probe, False)
+    with pytest.raises(AssertionError):
+        coefficients(derivation, {**rules, "W_in": replace(rules["W_in"], role=None)})
+
     def false_credit(*args, original=parameterize):
         rendered = original(*args)
         for rule in rendered.values():
@@ -1238,7 +1271,6 @@ def test_generality_plants():
     with patch(__name__ + ".parameterize", side_effect=false_credit), pytest.raises(AssertionError, match="proof credit"):
         run("phase_gate", probe, False)
     support = next(s for s in clean.premises["W_in"] if s.name == "dense gradient support")
-    rules = parameterize(derivation, ADAM)
     rule = rules["W_in"]
     for duplicate in (replace(support, remainder=None), replace(support, whole=not support.whole)):
         for items in ((duplicate, *rule.assumes), (*rule.assumes, duplicate)):
@@ -1373,6 +1405,16 @@ def test_generality_plants():
             with pytest.raises(AssertionError):
                 run(name, family[name], family is RESPELLINGS)
 
+    def shared_compensation(model, op, xs, layer, execute=GraphModel.execute):
+        factor = model.shape.ratios["width"]
+        if op.output.name == "probe":
+            xs = [xs[0] / factor]
+        result = execute(model, op, xs, layer)
+        return result * factor if op.output.name == "probe_0" else result
+
+    with patch.object(GraphModel, "execute", shared_compensation), pytest.raises(AssertionError, match="absent from source"):
+        run("phase_gate", probe, False)
+
     def disconnect(model, *args, forward=GraphModel.forward, **kwargs):
         for key in list(model.params):
             model.params[key] = torch.nn.Parameter(model.params[key].detach().clone())
@@ -1462,7 +1504,7 @@ def test_generality_plants():
         return -value if corrupt and op.attrs.get("negate_initial") else value
 
     with patch.object(Graph, "define", compensated), patch.object(GraphModel, "execute", negate_initial):
-        with pytest.raises(AssertionError, match="declare correspondence"):
+        with pytest.raises(AssertionError, match="absent from source"):
             run("softmax_bias", bias, False)
 
     def zeroed(model, op):
@@ -1649,7 +1691,7 @@ def test_intermediate_witnesses():
             y = g.act(z, "sin", "probe")
         d = derive_checked(finish(y))
         check = example(probe, inputs)[-1]
-        return check(d, parameterize(d, ADAM), start, y, reference_sites=0)
+        return check(d, parameterize(d, ADAM), start, y, check_source=True)
 
     snapshots = composed(True)
     assert snapshots[0]["sine"][2] == (True, None) and snapshots[0]["stop"][2] == (False, None)
