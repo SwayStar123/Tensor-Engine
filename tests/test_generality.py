@@ -149,7 +149,7 @@ def example(probe, inputs, ratio=1):
                     stored.copy_(w.mT if transpose else w)
                 leaves.append(stored)
             values[op.output.name] = model.execute(op, [values[x.name] for x in op.inputs], 0)
-            if op.output is y:
+            if op.output.name == y.name:
                 break
         compare(values[y.name], leaves, transpose)
 
@@ -523,8 +523,12 @@ def test_generality_plants():
     excluded = replace(rules["W_in"], ray_limits=(RayLimit("probe", width, "no width growth"),))
     with pytest.raises(DerivationError):
         check(derived, {**rules, "W_in": excluded}, start, output)
-    output.producer.attrs["factor"] = width
-    with pytest.raises(AssertionError):
+    factor = GraphModel.factor
+
+    def scaled(model, op):
+        return factor(model, op) * width.value(model.shape.ratios)
+
+    with patch.object(GraphModel, "factor", scaled), pytest.raises(AssertionError):
         check(derived, rules, start, output)
 
 
