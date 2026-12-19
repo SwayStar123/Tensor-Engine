@@ -57,7 +57,7 @@ def prenorm_sgd_t_steps_alpha_one_identity : Prop :=
     Used by: derive_for(prenorm_mlp_stack-like single-matrix graph, SGD) at alpha = 1 (residual L^-1, hidden lr L: the constants of `depth_ray_sgd_exponents`): the same exponents at the engine's eps, in terms of the stream's scale. -/
 def prenorm_sgd_t_steps_alpha_one_rho_identity : Prop :=
   ∀ (γ A Bd Bl ρ : ℝ)
-      (hd_bound_constant : 0 ≤ A) (hd_bound_constant : 0 ≤ Bd) (hd_bound_constant : 0 ≤ Bl) (hd_divisor_floor : 0 < ρ),
+      (hd_bound_constant : 0 ≤ A) (hd_bound_constant : 0 ≤ Bd) (hd_bound_constant : 0 ≤ Bl) (hρ : 0 < ρ),
     ∀ (c0 η0 ηbar Rbar U V : ℝ) (T : ℕ), 0 ≤ c0 → 0 ≤ η0 → η0 ≤ ηbar →
       ∀ (hd_norm_envelope : 0 ≤ Rbar) (hd_norm_envelope : 0 ≤ U) (hd_norm_envelope : 0 ≤ V),
     ∃ C : ℝ, 0 ≤ C ∧ ∀ (act dact dl : ℝ → ℝ) (ε ω : ℝ),
@@ -96,7 +96,7 @@ def prenorm_one_step_lower_alpha_one_small_identity : Prop :=
   ∀ (act dact dl : ℝ → ℝ) (A Bd Bl ε γ ρ : ℝ) (n L : ℕ) (W : ℕ → Fin n → Fin n → ℝ) (u v : Fin n → ℝ)
       (R : ℕ → ℝ) (hr_at_least_one_term : 0 < L) (hf_norm_epsilon : 0 ≤ ε),
     Programs.ResNet.Bounds act dact dl A Bd Bl →
-    ∀ (hd_divisor_floor : 0 < ρ) (hd_norm_envelope : ∀ l, 0 ≤ R l),
+    ∀ (hρ : 0 < ρ) (hd_norm_envelope : ∀ l, 0 ≤ R l),
     (∀ l < L, Programs.Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) (R l)) →
     ∀ (Rbar c0 η0 μ ν ζ : ℝ), ∑ l ∈ Finset.range L, R l ≤ Rbar * L → 0 ≤ c0 → 0 ≤ η0 →
       (∀ l < L, ρ ≤ Programs.PreNorm.rr ε (Programs.PreNorm.netX act ε γ (c0 / L) W u l)) →
@@ -195,7 +195,7 @@ def init_backward_alpha_half_identity : Prop :=
     Used by: the forward alpha = 1/2 exponents of `Rules.PreNorm.valsHalf` (the residual stream is Theta(1) at every depth): a joint width-depth limit at init for the engine's two-matrix relu block relu ∘ W_a ∘ rmsnorm_ε. -/
 def init_stream_ms_joint_ray_identity : Prop :=
   ∀ (n L : ℕ), 2 ≤ n → ∀ (hr_at_least_one_term : 0 < L) (ε c₀ m δ : ℝ)
-      (hf_norm_epsilon : 0 ≤ ε) (hd_divisor_floor : 0 < m) (hd_positive_tolerance : 0 < δ) (u : Fin n → ℝ),
+      (hf_norm_epsilon : 0 ≤ ε) (hm : 0 < m) (hd_positive_tolerance : 0 < δ) (u : Fin n → ℝ),
     δ < Programs.Stab.ms u - m → ∀ (q : ℝ → ℝ) (hd_ode_initial : q 0 = Programs.Stab.ms u)
       (hd_ode_solution : ∀ s ∈ Set.Icc (0 : ℝ) 1, HasDerivWithinAt q (c₀ ^ 2 * DepthRay.reluF ε (q s)) (Set.Icc 0 1) s)
       (hd_depth_threshold : 2 * (c₀ ^ 4 * (1 / (8 * m)) * (1 / 2) * Real.exp (c₀ ^ 2 * (1 / (8 * m)))) ≤ δ * L),
@@ -244,7 +244,7 @@ def ngpt_mlp_transport_identity : Prop :=
     ∀ (hf_residual_epsilon : 0 ≤ eps) (hf_residual_epsilon : eps ≤ 1 / 4)
       (hf_norm_epsilon : 0 ≤ epsB) (hd_bound_constant : 0 ≤ A), 32 * A ≤ L →
       ∀ (hd_bound_constant : 0 ≤ d0), d0 ≤ 1 / 8 → DepthRay.SInv eps d0 x0 →
-    ∀ (hd_bound_constant : 0 ≤ S) (hd_divisor_floor : 0 < β), 0 ≤ lam →
+    ∀ (hd_bound_constant : 0 ≤ S) (hβ : 0 < β), 0 ≤ lam →
     (∀ l < L, 2 * β ≤ Programs.ResNet.nrm (DepthRay.ngptMlp ka kb (Wa l) (Wb l)
       (DepthRay.ngptStream eps epsB factor step (fun l => DepthRay.ngptMlp ka kb (Wa l) (Wb l)) x0 l))) →
     lam * ((dB * aA + aB * dA) + aB * aA * ((2 * (2 * S + A * (dB * aA + aB * dA) / β))

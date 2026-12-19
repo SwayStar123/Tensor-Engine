@@ -30,7 +30,7 @@ _NON_LAZY = ("solve.Derivation.lazy, the non_lazy desideratum under SGD, for the
 def _uniform(hyps: str) -> str:
     return f"""
 ∀ η y : ℝ, 0 < η → {hyps} →
-  ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε), Tendsto (fun n => weightsLaw n {{w | ∃ t, ε ≤
+  ∀ (ε : ℝ) (hd_positive_tolerance : ε > 0), Tendsto (fun n => weightsLaw n {{w | ∃ t, ε ≤
     |netOut Real.tanh (run η y w t).W (run η y w t).U (run η y w t).v input -
       fixedLimit η y t|}}) atTop (nhds 0)
 """

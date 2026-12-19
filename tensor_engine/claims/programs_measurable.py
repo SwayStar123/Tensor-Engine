@@ -1164,7 +1164,7 @@ open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
     {v : Convention} {p : Scales} {F : Filter (PosProfile C)}
     (hη : InitialScalars P η η₀ F) (hl : ActiveLimits P v p F K)
     (h : ExactHyp (P.seeded η₀) p K c f ∨ HybridHyp (P.seeded η₀) p K c f),
-    ∀ ε (hd_positive_tolerance : (0 : ℝ) < ε), Rate F fun n => matsLaw M (Width n) {W |
+    ∀ ε (hd_positive_tolerance : ε > (0 : ℝ)), Rate F fun n => matsLaw M (Width n) {W |
       ε ≤ |(P.seeded (η n)).average v n c f W - (P.seeded η₀).realLimit p c f| ∨
       ε ≤ ‖(P.seeded (η n)).parameters v n K W - ((P.seeded η₀).pop p K).θ‖}
 """,

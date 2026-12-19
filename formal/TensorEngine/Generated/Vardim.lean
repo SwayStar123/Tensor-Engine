@@ -35,7 +35,7 @@ def rectangular_master_univ_identity : Prop :=
     Blocks.BlockPL S → Blocks.BlockMomentFree S → Blocks.BlockPolySmooth S →
     ∀ (K : ℕ) (f : (Fin K → Fin D → ℝ) → ℝ),
       (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Blocks.blockFlat f) L p) →
-      ∀ ε (hd_positive_tolerance : (0 : ℝ) < ε), Tendsto (fun m => Blocks.denseIidLaw S μ m
+      ∀ ε (hd_positive_tolerance : ε > 0), Tendsto (fun m => Blocks.denseIidLaw S μ m
         {W | ε ≤ |(∑ j, f (Blocks.bvars S m W K j)) / m - Blocks.blockLimit S K f|}) atTop (𝓝 0)
 
 /-- The typed CDC m -> d*m -> m ReLU MLP with independent Gaussian matrices A and B computes A*1, then B*ReLU(A*1), then reuses B transposed on the output cotangent 1. Its executed forward energy tends to 1/2 and its hidden cotangent energy tends to 1/d, both by netsor_master_vardim_commensurate. All matrices retain their original fan-in normalization. At d=4 this energy is 1/4: the stored up/down out/in ratios are 4 and 1/4, matching GrownMatrix.gauss.rho. Exact forward/backward execution and the directional derivative of loss=sum(output) with respect to the ReLU output are proved. This is the down-projection backward pass at initialization.
@@ -55,14 +55,14 @@ def rectangular_transpose_limit_identity : Prop :=
       = 2 * n / (m : ℝ) ^ 2) ∧
   (∀ (n m : ℕ → ℕ) (hr_at_least_one_term : ∀ k, 0 < n k) (hr_at_least_one_term : ∀ k, 0 < m k),
     Tendsto m atTop atTop →
-    ∀ {ρ : ℝ}, Tendsto (fun k => (n k : ℝ) / m k) atTop (𝓝 ρ) → ∀ ε (hd_positive_tolerance : (0 : ℝ) < ε),
+    ∀ {ρ : ℝ}, Tendsto (fun k => (n k : ℝ) / m k) atTop (𝓝 ρ) → ∀ ε (hd_positive_tolerance : ε > 0),
     Tendsto (fun k => Limits.weightLaw (n k) (m k)
       {W | ε ≤ |Blocks.RectangularTranspose.avg W - ρ|}) atTop (𝓝 0))
 
 /-- A dense (4*m) by m matrix with independent Rademacher entries, applied forward to the all-ones input and then transposed to its own output with common factor 1/sqrt(m), has output empirical mean converging in probability to 4. All hypotheses of rectangular_master_univ are discharged, including smoothness and every entry moment.
     Used by: Nondegenerate witness for rectangular_master_univ; no rule consumes this claim. -/
 def rectangular_univ_witness_identity : Prop :=
-  ∀ ε (hd_positive_tolerance : (0 : ℝ) < ε), Tendsto (fun m => Blocks.denseIidLaw (Blocks.expSpec 4 (by decide)) Programs.Univ.rademacher m
+  ∀ ε (hd_positive_tolerance : ε > 0), Tendsto (fun m => Blocks.denseIidLaw (Blocks.expSpec 4 (by decide)) Programs.Univ.rademacher m
     {W | ε ≤ |(∑ j, Blocks.expTest 4 (by decide)
       (Blocks.bvars (Blocks.expSpec 4 (by decide)) m W 2 j)) / m - 4|}) atTop (𝓝 0)
 
@@ -840,14 +840,14 @@ def vardim_borel_forward_rate_identity : Prop :=
     (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) →
     ∀ (hr_measurable : ∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u),
     S.Forward T → (∀ k < T, Programs.Measurable.PolyBounded fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
-    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ) (hr_measurable : Measurable ψ), Programs.Measurable.PolyBounded ψ → ∀ ε (hd_positive_tolerance : (0 : ℝ) < ε),
+    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ) (hr_measurable : Measurable ψ), Programs.Measurable.PolyBounded ψ → ∀ ε (hd_positive_tolerance : ε > (0 : ℝ)),
       ∀ s : ℕ, VardimReal.ProfileBound s fun n => VardimReal.law S n
         {W | ε ≤ |VardimReal.empiricalAverage S n (VardimReal.execute S n W T) c ψ - S.realLimit (fun _ => 1) c ψ|}) ∧
   (∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} [Fintype C] [hd_nonempty_classes : Nonempty C],
     (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) →
     ∀ (hr_measurable : ∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u),
     S.Forward T → (∀ k < T, Programs.Measurable.Controlled fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
-    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ) (hr_measurable : Measurable ψ), Programs.Measurable.Controlled ψ → ∀ ε (hd_positive_tolerance : (0 : ℝ) < ε),
+    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ) (hr_measurable : Measurable ψ), Programs.Measurable.Controlled ψ → ∀ ε (hd_positive_tolerance : ε > (0 : ℝ)),
       ∀ s : ℕ, VardimReal.ProfileBound s fun n => VardimReal.law S n
         {W | ε ≤ |VardimReal.empiricalAverage S n (VardimReal.execute S n W T) c ψ - S.realLimit (fun _ => 1) c ψ|})
 
@@ -939,7 +939,7 @@ def vardim_borel_step_witness_identity : Prop :=
     (¬ ∃ L p, Limits.PseudoLipschitz (VardimRate.stepGate 1) L p) ∧ VardimReal.Forward.MeasProgram VardimRate.stepSpec 2 ∧
     VardimRate.stepSpec.Forward 2 ∧ (∀ k (hd_program_index : k < 2), Programs.Measurable.PolyBounded fun u : Fin k → ℝ => VardimRate.stepSpec.σ k * VardimRate.stepSpec.φ k 0 u) ∧
     Measurable (fun u : Fin 2 → ℝ => if 1 < u 1 then (1 : ℝ) else 0) ∧ Programs.Measurable.PolyBounded (fun u : Fin 2 → ℝ => if 1 < u 1 then (1 : ℝ) else 0) ∧
-    (∀ ε (hd_positive_tolerance : (0 : ℝ) < ε), ∀ s : ℕ, VardimReal.ProfileBound s fun n => VardimReal.law VardimRate.stepSpec n {W | ε ≤
+    (∀ ε (hd_positive_tolerance : ε > (0 : ℝ)), ∀ s : ℕ, VardimReal.ProfileBound s fun n => VardimReal.law VardimRate.stepSpec n {W | ε ≤
       |VardimReal.empiricalAverage VardimRate.stepSpec n (VardimReal.execute VardimRate.stepSpec n W 2) false (fun u : Fin 2 → ℝ => if 1 < u 1 then (1 : ℝ) else 0) - (1 - Ops.normCdf (Real.sqrt 2))|}) ∧
     ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx VardimRate.stepSpec ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m) → ℝ),
       ∀ (hr_measurable : ∀ m, Measurable (W m)), (∀ m, μ.map (W m) = VardimReal.law VardimRate.stepSpec ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m)) →
@@ -955,7 +955,7 @@ def vardim_borel_gaussian_witness_identity : Prop :=
     (∀ k (hd_program_index : k < 1), Programs.Measurable.PolyBounded fun u => VardimRate.gaussStepSpec.σ k * VardimRate.gaussStepGate k u) ∧
     Measurable VardimRate.gaussStepTest ∧ Programs.Measurable.PolyBounded VardimRate.gaussStepTest ∧ ¬ Continuous (VardimRate.gaussStepGate 0) ∧ ¬ Continuous VardimRate.gaussStepTest ∧
     ∫ ξ, VardimRate.gaussStepTest (VardimRate.gaussStepInputs.limitRow VardimRate.gaussStepSpec VardimRate.gaussStepGate 1 false ξ) ∂Programs.stdPi (VardimRate.gaussStepInputs.d + 1) = (2 - Ops.normCdf (Real.sqrt 2)) ∧
-    (∀ ε (hd_positive_tolerance : (0 : ℝ) < ε), ∀ s : ℕ, VardimReal.ProfileBound s fun n => VardimRate.gaussStepInputs.inputLaw VardimRate.gaussStepSpec n
+    (∀ ε (hd_positive_tolerance : ε > (0 : ℝ)), ∀ s : ℕ, VardimReal.ProfileBound s fun n => VardimRate.gaussStepInputs.inputLaw VardimRate.gaussStepSpec n
       {q | ε ≤ |VardimRate.gaussStepInputs.inputAverage VardimRate.gaussStepSpec VardimRate.gaussStepGate n false VardimRate.gaussStepTest q - (2 - Ops.normCdf (Real.sqrt 2))|}) ∧
     ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
       (q : ∀ m, Ω → VardimRate.gaussStepInputs.Rows ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m) × (VardimReal.WIdx VardimRate.gaussStepSpec ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m) → ℝ)),
@@ -1010,7 +1010,7 @@ def vardim_borel_local_rate_identity : Prop :=
     ∀ (hr_measurable : ∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u),
     (∀ k < T, Programs.Measurable.PolyBounded fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
     ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ) (hr_measurable : Measurable ψ), Programs.Measurable.PolyBounded ψ →
-    ∀ (ρ : C → ℝ), (∀ b, 0 < ρ b) → ∀ ε (hd_positive_tolerance : (0 : ℝ) < ε), ∀ s : ℕ,
+    ∀ (ρ : C → ℝ), (∀ b, 0 < ρ b) → ∀ ε (hd_positive_tolerance : ε > (0 : ℝ)), ∀ s : ℕ,
     ∃ U ∈ 𝓝 fun b => ρ b / Finset.univ.inf' Finset.univ_nonempty ρ, ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ, (∀ b, 0 < n b) →
       VardimRate.minimumRatios n ∈ U →
       VardimReal.law S n {W | ε ≤ |VardimRate.executedAverage S n c ψ W - S.realLimit ρ c ψ|}

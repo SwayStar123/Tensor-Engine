@@ -128,7 +128,7 @@ PRENORM_SGD_T_STEPS_ALPHA_ONE_RHO = Claim(
                "hypothesis (`stream_min_ms`); single-matrix block, one input, one decay for all groups."),
     terms=(),
     lean_identity=(_SGD_HEAD.format(
-        outer="γ A Bd Bl ρ", pre1="", pre2=" (hd_divisor_floor : 0 < ρ)", ebar=" ηbar", ebar_hyp=" η0 ≤ ηbar →",
+        outer="γ A Bd Bl ρ", pre1="", pre2=" (hρ : 0 < ρ)", ebar=" ηbar", ebar_hyp=" η0 ≤ ηbar →",
         uv=" (hd_norm_envelope : 0 ≤ U) (hd_norm_envelope : 0 ≤ V)",
         inner="ε ω", eps="0 ≤ ε → ",
         theta="\n    η0 + ω ≤ DepthRay.thetaStar c0 ηbar A Bd Bl γ ρ Rbar T U V →",
@@ -183,7 +183,7 @@ PRENORM_ONE_STEP_LOWER_ALPHA_ONE_SMALL = Claim(
     lean_identity=f"""∀ (act dact dl : ℝ → ℝ) (A Bd Bl ε γ ρ : ℝ) (n L : ℕ) (W : ℕ → Fin n → Fin n → ℝ) (u v : Fin n → ℝ)
     (R : ℕ → ℝ) (hr_at_least_one_term : 0 < L) (hf_norm_epsilon : 0 ≤ ε),
   Programs.ResNet.Bounds act dact dl A Bd Bl →
-  ∀ (hd_divisor_floor : 0 < ρ) (hd_norm_envelope : ∀ l, 0 ≤ R l),
+  ∀ (hρ : 0 < ρ) (hd_norm_envelope : ∀ l, 0 ≤ R l),
   (∀ l < L, Programs.Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) (R l)) →
   ∀ (Rbar c0 η0 μ ν ζ : ℝ), ∑ l ∈ Finset.range L, R l ≤ Rbar * L → 0 ≤ c0 → 0 ≤ η0 →
     (∀ l < L, ρ ≤ Programs.PreNorm.rr ε (Programs.PreNorm.netX act ε γ (c0 / L) W u l)) →
@@ -367,7 +367,7 @@ INIT_STREAM_MS_JOINT_RAY = Claim(
                "c0²/2 to δ = 0.1 at c0 = 1 needs n of order 10^5."),
     terms=(),
     lean_identity="""∀ (n L : ℕ), 2 ≤ n → ∀ (hr_at_least_one_term : 0 < L) (ε c₀ m δ : ℝ)
-    (hf_norm_epsilon : 0 ≤ ε) (hd_divisor_floor : 0 < m) (hd_positive_tolerance : 0 < δ) (u : Fin n → ℝ),
+    (hf_norm_epsilon : 0 ≤ ε) (hm : 0 < m) (hd_positive_tolerance : 0 < δ) (u : Fin n → ℝ),
   δ < MSX u - m → ∀ (q : ℝ → ℝ) (hd_ode_initial : q 0 = MSX u)
     (hd_ode_solution : ∀ s ∈ Set.Icc (0 : ℝ) 1, HasDerivWithinAt q (c₀ ^ 2 * DepthRay.reluF ε (q s)) (Set.Icc 0 1) s)
     (hd_depth_threshold : 2 * (c₀ ^ 4 * (1 / (8 * m)) * (1 / 2) * Real.exp (c₀ ^ 2 * (1 / (8 * m)))) ≤ δ * L),
@@ -453,7 +453,7 @@ NGPT_MLP_TRANSPORT = Claim(
   ∀ (hf_residual_epsilon : 0 ≤ eps) (hf_residual_epsilon : eps ≤ 1 / 4)
     (hf_norm_epsilon : 0 ≤ epsB) (hd_bound_constant : 0 ≤ A), 32 * A ≤ L →
     ∀ (hd_bound_constant : 0 ≤ d0), d0 ≤ 1 / 8 → DepthRay.SInv eps d0 x0 →
-  ∀ (hd_bound_constant : 0 ≤ S) (hd_divisor_floor : 0 < β), 0 ≤ lam →
+  ∀ (hd_bound_constant : 0 ≤ S) (hβ : 0 < β), 0 ≤ lam →
   (∀ l < L, 2 * β ≤ Programs.ResNet.nrm (NGM ka kb (Wa l) (Wb l)
     (NG step (fun l => NGM ka kb (Wa l) (Wb l)) x0 l))) →
   lam * ((dB * aA + aB * dA) + aB * aA * ((2 * (2 * S + A * (dB * aA + aB * dA) / β))

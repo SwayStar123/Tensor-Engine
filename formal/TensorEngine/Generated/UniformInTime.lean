@@ -14,7 +14,7 @@ namespace TensorEngine
     Used by: solve.derive's width exponents read at every step count at a fixed lr, for one instance (the μP two-hidden-layer tanh MLP, one input, squared loss, SGD) on the stated (η, y) basin; outside a basin the reading can fail at log n steps (docs/research/uniform_in_time.md §5, unverified); not sde's duration factors (§6). -/
 def uniform_in_time_identity : Prop :=
   ∀ η y : ℝ, 0 < η → η ≤ 1 / 784 → |y| ≤ (2 ^ 79 : ℝ)⁻¹ →
-    ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε), Tendsto (fun n => weightsLaw n {w | ∃ t, ε ≤
+    ∀ (ε : ℝ) (hd_positive_tolerance : ε > 0), Tendsto (fun n => weightsLaw n {w | ∃ t, ε ≤
       |netOut Real.tanh (run η y w t).W (run η y w t).U (run η y w t).v input -
         fixedLimit η y t|}) atTop (nhds 0)
 
@@ -22,7 +22,7 @@ def uniform_in_time_identity : Prop :=
     Used by: solve.derive's width exponents read at every step count at a fixed lr, for one instance (the μP two-hidden-layer tanh MLP, one input, squared loss, SGD) on the stated (η, y) basin; outside a basin the reading can fail at log n steps (docs/research/uniform_in_time.md §5, unverified); not sde's duration factors (§6). -/
 def uniform_in_time_order_one_identity : Prop :=
   ∀ η y : ℝ, 0 < η → η ≤ (2 ^ 960 : ℝ)⁻¹ → |y| ≤ 1 →
-    ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε), Tendsto (fun n => weightsLaw n {w | ∃ t, ε ≤
+    ∀ (ε : ℝ) (hd_positive_tolerance : ε > 0), Tendsto (fun n => weightsLaw n {w | ∃ t, ε ≤
       |netOut Real.tanh (run η y w t).W (run η y w t).U (run η y w t).v input -
         fixedLimit η y t|}) atTop (nhds 0)
 

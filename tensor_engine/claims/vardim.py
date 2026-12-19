@@ -56,7 +56,7 @@ RECTANGULAR_MASTER_UNIV = Claim(
   Blocks.BlockPL S → Blocks.BlockMomentFree S → Blocks.BlockPolySmooth S →
   ∀ (K : ℕ) (f : (Fin K → Fin D → ℝ) → ℝ),
     (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Blocks.blockFlat f) L p) →
-    ∀ ε (hd_positive_tolerance : (0 : ℝ) < ε), Tendsto (fun m => Blocks.denseIidLaw S μ m
+    ∀ ε (hd_positive_tolerance : ε > 0), Tendsto (fun m => Blocks.denseIidLaw S μ m
       {W | ε ≤ |(∑ j, f (Blocks.bvars S m W K j)) / m - Blocks.blockLimit S K f|}) atTop (𝓝 0)
 """,
 )
@@ -103,7 +103,7 @@ RECTANGULAR_TRANSPOSE_LIMIT = Claim(
     = 2 * n / (m : ℝ) ^ 2) ∧
 (∀ (n m : ℕ → ℕ) (hr_at_least_one_term : ∀ k, 0 < n k) (hr_at_least_one_term : ∀ k, 0 < m k),
   Tendsto m atTop atTop →
-  ∀ {ρ : ℝ}, Tendsto (fun k => (n k : ℝ) / m k) atTop (𝓝 ρ) → ∀ ε (hd_positive_tolerance : (0 : ℝ) < ε),
+  ∀ {ρ : ℝ}, Tendsto (fun k => (n k : ℝ) / m k) atTop (𝓝 ρ) → ∀ ε (hd_positive_tolerance : ε > 0),
   Tendsto (fun k => Limits.weightLaw (n k) (m k)
     {W | ε ≤ |Blocks.RectangularTranspose.avg W - ρ|}) atTop (𝓝 0))
 """,
@@ -120,7 +120,7 @@ RECTANGULAR_UNIV_WITNESS = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ ε (hd_positive_tolerance : (0 : ℝ) < ε), Tendsto (fun m => Blocks.denseIidLaw (Blocks.expSpec 4 (by decide)) Programs.Univ.rademacher m
+∀ ε (hd_positive_tolerance : ε > 0), Tendsto (fun m => Blocks.denseIidLaw (Blocks.expSpec 4 (by decide)) Programs.Univ.rademacher m
   {W | ε ≤ |(∑ j, Blocks.expTest 4 (by decide)
     (Blocks.bvars (Blocks.expSpec 4 (by decide)) m W 2 j)) / m - 4|}) atTop (𝓝 0)
 """,
@@ -1560,7 +1560,7 @@ _BOREL_LIMIT = "S.realLimit (fun _ => 1) c ψ"
 
 
 def _borel_rate(cls: str) -> str:
-    return f"""({_BOREL_PROGRAM.format(cls=cls)} ∀ ε (hd_positive_tolerance : (0 : ℝ) < ε),
+    return f"""({_BOREL_PROGRAM.format(cls=cls)} ∀ ε (hd_positive_tolerance : ε > (0 : ℝ)),
     ∀ s : ℕ, VardimReal.ProfileBound s fun n => VardimReal.law S n
       {{W | ε ≤ |VardimReal.empiricalAverage S n (VardimReal.execute S n W T) c ψ - {_BOREL_LIMIT}|}})"""
 
@@ -1723,7 +1723,7 @@ VARDIM_BOREL_STEP_WITNESS = Claim(
   (¬ ∃ L p, Limits.PseudoLipschitz (VardimRate.stepGate 1) L p) ∧ VardimReal.Forward.MeasProgram {_STEP} 2 ∧
   {_STEP}.Forward 2 ∧ (∀ k (hd_program_index : k < 2), Programs.Measurable.PolyBounded fun u : Fin k → ℝ => {_STEP}.σ k * {_STEP}.φ k 0 u) ∧
   Measurable {_STEP_TEST} ∧ Programs.Measurable.PolyBounded {_STEP_TEST} ∧
-  (∀ ε (hd_positive_tolerance : (0 : ℝ) < ε), ∀ s : ℕ, VardimReal.ProfileBound s fun n => VardimReal.law {_STEP} n {{W | ε ≤
+  (∀ ε (hd_positive_tolerance : ε > (0 : ℝ)), ∀ s : ℕ, VardimReal.ProfileBound s fun n => VardimReal.law {_STEP} n {{W | ε ≤
     |VardimReal.empiricalAverage {_STEP} n (VardimReal.execute {_STEP} n W 2) false {_STEP_TEST} - {_STEP_LIMIT}|}}) ∧
   ∀ {{Ω : Type*}} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx {_STEP} ({_STEP_PROFILE} m) → ℝ),
     ∀ (hr_measurable : ∀ m, Measurable (W m)), (∀ m, μ.map (W m) = VardimReal.law {_STEP} ({_STEP_PROFILE} m)) →
@@ -1764,7 +1764,7 @@ VARDIM_BOREL_GAUSSIAN_WITNESS = Claim(
   (∀ k (hd_program_index : k < 1), Programs.Measurable.PolyBounded fun u => {_GS}.σ k * {_GG} k u) ∧
   Measurable {_GT} ∧ Programs.Measurable.PolyBounded {_GT} ∧ ¬ Continuous ({_GG} 0) ∧ ¬ Continuous {_GT} ∧
   ∫ ξ, {_GT} ({_GI}.limitRow {_GS} {_GG} 1 false ξ) ∂Programs.stdPi ({_GI}.d + 1) = {_GLIMIT} ∧
-  (∀ ε (hd_positive_tolerance : (0 : ℝ) < ε), ∀ s : ℕ, VardimReal.ProfileBound s fun n => {_GI}.inputLaw {_GS} n
+  (∀ ε (hd_positive_tolerance : ε > (0 : ℝ)), ∀ s : ℕ, VardimReal.ProfileBound s fun n => {_GI}.inputLaw {_GS} n
     {{q | ε ≤ |{_GI}.inputAverage {_GS} {_GG} n false {_GT} q - {_GLIMIT}|}}) ∧
   ∀ {{Ω : Type*}} [MeasurableSpace Ω] (μ : Measure Ω)
     (q : ∀ m, Ω → {_GI}.Rows ({_STEP_PROFILE} m) × (VardimReal.WIdx {_GS} ({_STEP_PROFILE} m) → ℝ)),
@@ -1846,7 +1846,7 @@ VARDIM_BOREL_LOCAL_RATE = Claim(
     terms=(),
     lean_identity=f"""
 {_BOREL_TR}
-  ∀ (ρ : C → ℝ), (∀ b, 0 < ρ b) → ∀ ε (hd_positive_tolerance : (0 : ℝ) < ε), ∀ s : ℕ,
+  ∀ (ρ : C → ℝ), (∀ b, 0 < ρ b) → ∀ ε (hd_positive_tolerance : ε > (0 : ℝ)), ∀ s : ℕ,
   ∃ U ∈ 𝓝 fun b => ρ b / Finset.univ.inf' Finset.univ_nonempty ρ, ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ, (∀ b, 0 < n b) →
     VardimRate.minimumRatios n ∈ U →
     VardimReal.law S n {{W | ε ≤ |VardimRate.executedAverage S n c ψ W - S.realLimit ρ c ψ|}}
