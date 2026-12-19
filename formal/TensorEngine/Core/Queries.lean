@@ -30,6 +30,7 @@ import TensorEngine.Core.Premises
 import TensorEngine.Core.Projection
 import TensorEngine.Core.Rank
 import TensorEngine.Core.ReadsApi
+import TensorEngine.Core.RowApi
 import TensorEngine.Core.ScalarBoundsApi
 import TensorEngine.Core.ScalarKeysApi
 import TensorEngine.Core.ScalarSeries
@@ -130,6 +131,9 @@ def proved : List (String × List String) :=
       "coupling_sound", "transfer_sound", "leaf_sound", "conditioned_sound",
       "addWrite_sound", "pass_sound", "retain_sound", "spread_sound",
       "budget_sound"]).map ("TensorEngine.Core.InitMoment." ++ ·)),
+   ("row.facts", ["TensorEngine.Core.Term.Valued.range_sound", "TensorEngine.Core.Term.Valued.shift_sound",
+     "TensorEngine.Core.Term.Valued.recenter", "TensorEngine.Core.Term.Valued.vjp_zero",
+     "TensorEngine.Core.Term.Valued.simplex_sound"]),
    ("fold", ["TensorEngine.Core.Fold.decide_sound"]),
    ("fold.history", ["TensorEngine.Core.Fold.history_sound"]),
    ("param.support", ["TensorEngine.Core.ParamUse.coverage", "TensorEngine.Core.ParamUse.orientation",
@@ -189,6 +193,7 @@ def query (request : String) : Except String String :=
         let n ← Protocol.nat
         let parts ← Protocol.ids
         pure (toString (Transport.separate n parts)) : Protocol.Parser String).run' tokens.tail
+    | some "row.facts" => RowApi.run.run' tokens.tail
     | some "fold" => Fold.reply.run' tokens.tail
     | some "fold.history" => Fold.direction.run' tokens.tail
     | some "alternating" => Alternating.query.run' tokens.tail

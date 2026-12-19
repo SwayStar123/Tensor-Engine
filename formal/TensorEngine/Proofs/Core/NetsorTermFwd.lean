@@ -592,19 +592,6 @@ theorem envOf_ext_fixed_root {l : Nat} (h : axAt c g t l = some Ax.fixed) (hr : 
 
 end Env
 
-theorem ofRat_real (q : ℚ) : (Term.ofRat q : ℝ) = q := by
-  rw [Rat.cast_def]
-  unfold Term.ofRat
-  simp only [Ops.ofNat_real]
-  split_ifs with h
-  · have : (q.num.natAbs : ℝ) = -(q.num : ℝ) := by
-      rw [Nat.cast_natAbs, Int.cast_abs, abs_of_neg (by exact_mod_cast h)]
-    rw [this]
-    ring
-  · have : (q.num.natAbs : ℝ) = (q.num : ℝ) := by
-      rw [Nat.cast_natAbs, Int.cast_abs, abs_of_nonneg (by exact_mod_cast not_lt.1 h)]
-    rw [this]
-
 /-! ### The node invariant -/
 
 section Inv
@@ -704,7 +691,7 @@ theorem v_lit {env : Env ℝ} (ht : t.evaluable) {k : Nat} (hk : k < t.term.node
   unfold Valued.step
   rw [hnd]
   simp only [hv]
-  exact ofRat_real q
+  exact Term.ofRat_real q
 
 /-- The context an op's term compiles in. -/
 abbrev ctxOf (c : Cert) (g : GOp) (t : Valued) (D : String) : Ctx := ⟨c, g, t, axOf c g D t⟩

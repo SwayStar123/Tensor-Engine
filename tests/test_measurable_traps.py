@@ -11,6 +11,7 @@ from tensor_engine.assumptions import (OFFSET_MEAN_KEPT, SYMMETRIC_ACT_INPUT, VA
                                       attained_divisors)
 from tensor_engine.claims import attainment
 from tensor_engine.claims.positivity import READINGS, SYMMETRIC_READS
+from tensor_engine.primitives.base import parameter_law
 from tensor_engine.primitives.route import UNCORRELATED_MEMBERS
 
 
@@ -399,9 +400,9 @@ def test_an_exhausted_sweep_budget_leaves_the_block_unknown(monkeypatch):
 
 
 def _split_storage(gain_first: bool):
-    """b read outside a repeated block and inside it, not depth-tied: execution stores copy 0, drawn by b's first use,
-    and the other layers' copies, drawn by its first use in the block (`GraphModel.initial_params`). ``gain_first``: a
-    gain (ones) outside, a random bias inside; else the random bias outside and the gain inside."""
+    """b read outside a repeated block and inside it, not depth-tied: execution stores a copy per layer, each drawn by
+    b's first use's law (`Param.init_use`, `GraphModel.initial_params`). ``gain_first``: a gain (ones) outside, a bias
+    inside; else the bias (a random draw) outside and the gain inside."""
     g = Graph()
     d = g.dim("d", width=1)
     x = g.input("x", d, encoding="dense")
@@ -415,20 +416,21 @@ def _split_storage(gain_first: bool):
 
 
 @pytest.mark.parametrize("gain_first", [True, False])
-def test_each_storage_copy_is_drawn_where_execution_draws_it(gain_first):
-    """Copy 0 is the outside use's (a gain's ones, or a random draw), the other layers' the block's: b is random in some
-    copies and known in others, so it is an atom at every use (the branch depends on it) and no certified flip (its
-    copies do not share one sign-symmetric law)."""
+def test_each_storage_copy_is_drawn_by_the_first_use_law(gain_first):
+    """Every copy is drawn by b's first use's law (`parameter_law`): the gain's ones leave b known at every use (no
+    atom, no draw); a random bias makes it one sign-symmetric draw at every use (an atom the branch depends on, and a
+    certified flip)."""
     g, inside = _split_storage(gain_first)
     f = measurable.analyse(g)
-    assert "b" in f.atoms[inside.name] and not f.independent(inside, "b")
-    assert "b" not in f.draws and "b" not in f.flips
+    random = parameter_law(inside.producer, synthetic=True) == "normal"
+    assert ("b" in f.atoms[inside.name]) is random and f.independent(inside, "b") is not random
+    assert ("b" in f.draws) is random and ("b" in f.flips) is random
 
 
 def _shared_across_streams(gain_first: bool):
-    """b read in two streams' blocks, not depth-tied (a gain's ones in one, a random bias in the other; ``gain_first``:
-    the gain's stream first). Execution draws each (b, layer) key at the first use reaching it, so a deeper second stream
-    draws further copies under the second use's law (`GraphModel.initial_params`)."""
+    """b read in two streams' blocks, not depth-tied (a gain's ones in one, a bias in the other; ``gain_first``: the
+    gain's stream first). Execution draws each (b, layer) key once, every one by b's first use's law (`Param.init_use`),
+    a deeper second stream's further copies included (`GraphModel.initial_params`)."""
     g = Graph()
     d = g.dim("d", width=1)
     s1 = g.stream(g.input("x", d, encoding="dense"), "s1", Mono.of(depth=1))
@@ -442,12 +444,13 @@ def _shared_across_streams(gain_first: bool):
 
 @pytest.mark.parametrize("gain_first", [True, False])
 def test_a_deeper_stream_draws_further_copies_of_a_shared_parameter(gain_first):
-    """With s1 two blocks deep and s2 three, the first use draws b__0, b__1 and the second b__2 under its own law: b is an
-    atom at both uses (neither reads as independent of it) and no flip (its copies do not share one law)."""
+    """With s1 two blocks deep and s2 three, the second use's further copy b__2 is drawn by the first use's law too: the
+    gain's ones leave b known at both uses, a random bias makes it one sign-symmetric draw read at both (a flip)."""
     g, first, second = _shared_across_streams(gain_first)
     f = measurable.analyse(g)
-    assert all("b" in f.atoms[t.name] and not f.independent(t, "b") for t in (first, second))
-    assert "b" not in f.draws and "b" not in f.flips
+    random = parameter_law(second.producer, synthetic=True) == "normal"
+    assert all(("b" in f.atoms[t.name]) is random and f.independent(t, "b") is not random for t in (first, second))
+    assert ("b" in f.draws) is random and ("b" in f.flips) is random
 
 
 def _inside_first(gain_first: bool):
