@@ -1,0 +1,232 @@
+/- Positive rescaling of one value slot, over the valued Defn DAG. At s + ε we
+   can factor out either s's power or ε's. Keep the two residual powers on
+   the *edges* of the addition: shared operands elsewhere remain untouched.
+   Soundness, including the two exact interpolation identities: Proofs/Core/Degree. -/
+import TensorEngine.Core.ScaleCodec
+import TensorEngine.Core.TermEvalApi
+
+namespace TensorEngine.Core.Degree
+
+open Term
+
+abbrev Slot := Option Nat  -- none scales every Param occurrence, not Fac
+abbrev Shift := Rat × Rat
+
+structure Fact where
+  degree : Option Rat := none
+  literal : Option Rat := none
+  constant : Bool := false
+  shift : Shift := (0, 0)
+  anchored : Bool := false
+  deriving Inhabited
+
+def known (d : Rat) : Fact := {degree := some d}
+
+def equal (x y : Rat) : Fact := if x = y then known x else {}
+
+/-- Extract d from c^x a + c^y b, leaving c^(x-d) a + c^(y-d) b. -/
+def splitAtDegree (x y d : Rat) : Fact :=
+  {degree := some d, shift := (x - d, y - d)}
+
+def plus (dominant : Bool) (a b : Fact) (x y : Rat) : Fact :=
+  if a.literal = some 0 then known y
+  else if b.literal = some 0 then known x
+  else if a.constant then splitAtDegree x y (if dominant then x else y)
+  else if b.constant then splitAtDegree x y (if dominant then y else x)
+  else equal x y
+
+/-- Extensions to TermEval's function vocabulary, value only. -/
+inductive Function where
+  | basic (f : Fn)
+  | power | inv | leaky | other
+
+def function (fn : String) : Function :=
+  match Fn.ofName fn with
+  | some f => .basic f
+  | none =>
+    if fn == "pow" then .power
+    else if fn == "reciprocal" then .inv
+    else if fn == "sqrt0" then .basic .sqrt
+    else if fn == "leaky_relu" || fn.startsWith "leaky_relu@" then .leaky
+    else .other
+
+def fixed (x : Rat) : Fact := if x = 0 then known 0 else {}
+
+def unary (x : Rat) : Function → Fact
+  | .basic .sq => known (x * 2)
+  | .basic .sqrt => known (x * (1/2))
+  | .basic .rsqrt => known (x * (-(1/2)))
+  | .inv => known (-x)
+  | .basic .abs | .basic .relu | .basic .neg | .basic .identity | .leaky => known x
+  | _ => fixed x
+
+def binary (dominant : Bool) (a b : Fact) (x y : Rat) : Function → Fact
+  | .basic .mul => known (x + y)
+  | .basic .div => known (x - y)
+  | .basic .add => plus dominant a b x y
+  | .basic .sub | .basic .max | .basic .min => equal x y
+  | .power => match b.literal with
+    | some q => known (x * q)
+    | none => if x = 0 then fixed y else {}
+  | _ => if x = 0 then fixed y else {}
+
+def coordinate (dominant : Bool) (fn : Function) (get : Nat → Fact) : List Nat → Fact
+  | [a] => match (get a).degree with
+    | some x => unary x fn
+    | none => {}
+  | [a,b] => match (get a).degree, (get b).degree with
+    | some x, some y => binary dominant (get a) (get b) x y fn
+    | _, _ => {}
+  | args => if args.all fun a => (get a).degree == some 0 then known 0 else {}
+
+def total (get : Nat → Fact) : List Nat → Option Rat
+  | [] => some 0
+  | a :: as => return (← (get a).degree) + (← total get as)
+
+/-- Value data absent from the VJP wire: products, group indexing and nonliteral constants. -/
+inductive Extra where
+  | prod | group | const | pad (mode : String) | none
+  deriving BEq, Inhabited
+
+structure Diagram extends Valued where
+  extra : Array Extra
+
+def Diagram.tag (t : Diagram) (n : Nat) : Extra := t.extra.getD n .none
+
+def extent (t : Diagram) (l : Nat) : Option Nat :=
+  match (labelOf t.term l).extent with
+  | .lit k => natOf? k
+  | _ => none
+
+def reduction (t : Diagram) (n : Nat) (over : List Nat) (x : Rat) : Fact :=
+  if t.tag n == .prod then
+    if over.all (fun l => (extent t l).isSome) then
+      known (x * Valued.count (fun l => (extent t l).getD 0) over)
+    else {}
+  else match t.val n with
+    | .how _ => known x
+    | _ => {}
+
+/-- A fixed gather (possibly from different operands), with zero outside.
+    The wire only carries the tap order of an affine window for zero padding. -/
+def movable (v : Val) (tag : Extra) (edge : Movement) : Bool :=
+  match edge.2.2 with
+  | .affine .. => match v, tag with
+    | .flip _, _ => true
+    | _, .pad mode => ["circular","reflect","replicate"].contains mode
+    | _, _ => false
+  | _ => true
+
+def common : List (Option Rat) → Option Rat
+  | some d :: ds => if ds.all (· == some d) then some d else none
+  | _ => none
+
+def transfer (t : Diagram) (i : Slot) (dominant : Bool) (get : Nat → Fact) (n : Nat) : Fact :=
+  match t.nd n with
+  | .input j _ => known (if i = some j then 1 else 0)
+  | .leaf _ => match t.val n with
+    | .param => known (if i = none then 1 else 0)
+    | .lit q => {degree := some 0, literal := some q, constant := true}
+    | .buffer => {degree := some 0, constant := t.tag n == .const}
+    | .factor => known 0
+    | _ => {}
+  | .draw _ | .shape .. | .table .. => known 0
+  | .pred .. => match t.val n with
+    | .pred _ => known 0
+    | _ => {}
+  | .stop _ a => {degree := (get a).degree}
+  | .co _ name args => coordinate dominant (function name) get args
+  | .ein _ args => {degree := total get args}
+  | .red _ over a _ => match (get a).degree with
+    | some x => if t.tag n == .prod && !(get a).anchored then {} else reduction t n over x
+    | none => {}
+  | .move _ es =>
+    if es.all (movable (t.val n) (t.tag n)) then {degree := common (es.map fun e => (get e.1).degree)} else {}
+  | .sel _ _ a => if (get a).degree == some 0 then known 0 else {}
+  | _ => {}
+
+/-- Fixed labels are input shape contracts. A Move can resize even a
+    *retained* label, and supplied tensors can introduce their own extents.
+    Use a product count only in a region still on the input lattice. -/
+def anchored (get : Nat → Fact) (nd : Node) : Bool :=
+  match nd with
+  | .input .. => true
+  | .move .. => false
+  | .leaf ls | .draw ls | .shape ls _ | .table ls .. | .pred ls _ => ls.isEmpty
+  | _ => nd.operands.all fun a => (get a).anchored
+
+def advance (t : Diagram) (i : Slot) (dom : Bool) (get : Nat → Fact) (n : Nat) : Fact :=
+  {transfer t i dom get n with anchored := anchored get (t.nd n)}
+
+def scan (t : Diagram) (i : Slot) (dominant : Bool) : Array Fact :=
+  (List.range t.term.nodes.size).foldl
+    (fun ds n => ds.push (advance t i dominant (ds.getD · {}) n)) #[]
+
+structure Profile where
+  degree : Rat
+  shifts : Array Shift
+
+def profile (t : Diagram) (i : Slot) (dominant : Bool) : Option Profile := do
+  let ds := scan t i dominant
+  let d ← (ds.getD t.term.root {}).degree
+  return ⟨d, ds.map (·.shift)⟩
+
+inductive Answer where
+  | exact (d : Rat)
+  | floor (signal dominant : Profile)
+
+def read (t : Diagram) (i : Slot) : Option Answer := do
+  let a ← profile t i false
+  if a.shifts.all (· == (0,0)) then return .exact a.degree
+  return .floor a (← profile t i true)
+
+open Protocol
+
+def showRat (q : Rat) := s!"{ScaleCodec.showInt q.num} {ScaleCodec.showInt q.den}"
+
+def Profile.tokens (p : Profile) : List String :=
+  showRat p.degree :: toString p.shifts.size ::
+    p.shifts.toList.flatMap fun (x,y) => [showRat x, showRat y]
+
+def tokensOf : Option Answer → List String
+  | none => ["_"]
+  | some (.exact d) => [showRat d]
+  | some (.floor a b) => "floor" :: a.tokens ++ b.tokens
+
+/-- Cat needs just the operands: its routing is arbitrary in the theorem.
+    Repeating every part axis on every edge would be quadratic. -/
+def parseNode : Parser Node := do
+  if (← get).head? == some "cat" then
+    let _ ← token
+    let ls ← ids
+    return .move ls ((← ids).map fun a => (a, [], .unknown))
+  ReadsApi.node
+
+/-- The valued wire without read-specific masks or dimension links. Multiple
+    Input nodes can name the same scaled slot. -/
+def run : Parser String := do
+  let arity ← nat
+  let labels ← repeatP ReadsApi.label (← nat)
+  let nodes ← repeatP parseNode (← nat)
+  let t : Term := ⟨labels.toArray, nodes.toArray, nodes.length - 1, []⟩
+  let vs ← repeatP Val.parse nodes.length
+  let extra ← repeatP (do
+    match ← token with
+    | "prod" => pure Extra.prod
+    | "pad" => Extra.pad <$> token
+    | "const" => pure Extra.const
+    | "group" => pure Extra.group
+    | "_" => pure Extra.none
+    | tag => throw s!"bad degree tag {tag}") nodes.length
+  if !(← get).isEmpty then throw "trailing input"
+  let slots := (List.range arity).map some ++ [none]
+  let valid := nodes.zipIdx.all fun (nd, n) => match nd with
+    | .input j _ => j < arity
+    | .move .. => nd.refs.all (· < n)
+    | .red _ over .. => nd.valid t [] n && over.Nodup
+    | _ => nd.valid t [] n
+  if !valid then return " ".intercalate (slots.map fun _ => "_")
+  let diagram : Diagram := ⟨⟨t, vs.toArray⟩, extra.toArray⟩
+  return " ".intercalate (slots.flatMap fun i => tokensOf (read diagram i))
+
+end TensorEngine.Core.Degree

@@ -1,0 +1,193 @@
+"""The native reader against executed Defn values. A floor never licenses exact invariance."""
+from fractions import Fraction
+from types import SimpleNamespace
+
+import pytest
+import torch
+
+from tensor_engine import Graph, core
+from tensor_engine.defn import reads, term as t
+from tensor_engine.defn.run import interpret
+from tensor_engine.primitives import of
+
+CTX = SimpleNamespace(dtype=torch.float64)
+X = torch.tensor([[-2., 1., 3., -4.], [1., -3., 2., 5.]], dtype=CTX.dtype)
+Y = torch.tensor([[2., 3., 4., 1.], [4., 1., 3., 2.]], dtype=CTX.dtype)
+SCALES = (0.25, 3.)
+
+
+def unary():
+    g = Graph()
+    d = g.dim("features", base_size=X.size(1))
+    op = g.act(g.input("x", d, encoding="dense"), "relu").producer
+    return op, t.Input((t.B, t.feature(d)), 0)
+
+
+def check(op, definition, xs, expected, w=None, weight_degree=0):
+    degrees = core.degrees(op, definition)
+    assert degrees == core.Degrees(expected, weight_degree)
+    base = interpret(definition, op, xs, w, CTX)
+    assert base.isfinite().all() and base.any()
+    for c in SCALES:
+        for i, d in enumerate(degrees.inputs):
+            scaled = list(xs)
+            scaled[i] = c * xs[i]
+            actual = interpret(definition, op, scaled, w, CTX)
+            torch.testing.assert_close(actual, c ** float(d) * base)
+        if w is not None:
+            actual = interpret(definition, op, xs, c * w, CTX)
+            torch.testing.assert_close(actual, c ** float(degrees.parameter) * base)
+
+
+@pytest.mark.parametrize("kind", ["rms", "layer"])
+def test_shipped_norm_off_constant_rows(kind):
+    g = Graph()
+    x = g.input("x", g.dim("features", base_size=X.size(1)), encoding="dense")
+    op = g.norm(x, "gain", kind=kind, eps=0.).producer
+    check(op, of(op).defn(op), [X], (0,), Y[0], 1)
+
+
+def test_normalizers_by_different_statistics_and_operand_orders():
+    op, x = unary()
+    axis = x.labels[1:]
+    mean_abs = t.red("mean", axis, t.co("abs", x))
+    max_abs = t.red("max", axis, t.co("max", x, t.co("neg", x)))
+    fourth = t.red("mean", axis, t.co("pow", x, t.Const((), 4)))
+    rms = t.red("mean", axis, t.co("mul", x, x))
+    for y in (t.co("div", x, mean_abs), t.co("mul", t.co("reciprocal", max_abs), x),
+              t.co("div", x, t.co("pow", fourth, t.Const((), 0.25))),
+              t.co("mul", t.co("rsqrt", rms), x), t.co("div", x, t.co("sqrt", rms))):
+        check(op, t.Defn(y), [X], (0,))
+
+
+def test_shared_input_gate_and_contraction():
+    op, x = unary()
+    gate = t.co("leaky_relu@0.125", t.Stop(x))
+    product = t.co("mul", gate, t.co("relu", x))
+    for _ in range(25):  # Shared nodes, not a 2**25-node tree.
+        product = t.co("add", product, product)
+    check(op, t.Defn(product), [X], (2,))
+    check(op, t.Defn(t.ein((t.B,), gate, x, x)), [X], (3,))
+
+
+def test_separate_rational_powers():
+    g = Graph()
+    d = g.dim("channels", base_size=X.size(1))
+    op = g.mul(*(g.input(name, d, encoding="dense") for name in ("left", "right"))).producer
+    x, y = (t.Input((t.B, t.feature(d)), i) for i in range(2))
+    out = t.co("div", t.co("sq", x), t.co("sqrt", y))
+    check(op, t.Defn(out), [X, Y], (2, Fraction(-1, 2)))
+
+
+def test_logits_are_not_scale_invariant():
+    op, x = unary()
+    for out in (t.co("exp", x), t.softmax(x, x.labels[1]), t.co("add", x, t.co("sq", x))):
+        definition = t.Defn(out)
+        assert core.degrees(op, definition).inputs == (None,)
+        a, b = [interpret(definition, op, [c * X], None, CTX) for c in SCALES]
+        assert not torch.allclose(a, b)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_floor_interpolates_instead_of_granting_a_gauge(reverse):
+    op, x = unary()
+    s = t.red("mean", x.labels[1:], t.co("sq", x))
+    eps = 0.75
+    terms = (s, t.Const((), eps))
+    floor = t.co("add", *(reversed(terms) if reverse else terms))
+    out = t.co("mul", x, t.co("rsqrt", floor))
+    definition = t.Defn(out)
+    result, = core.degrees(op, definition).inputs
+    assert isinstance(result, core.FloorDegree)
+    assert (result.signal.degree, result.dominant.degree) == (0, 1)
+    nodes = t.walk(out)
+    stat = X.square().mean(dim=1, keepdim=True)
+    for c in SCALES:
+        actual = interpret(definition, op, [c * X], None, CTX)
+        assert not torch.allclose(actual, interpret(definition, op, [X], None, CTX))
+        for branch in (result.signal, result.dominant):
+            left, right = branch.shifts[nodes.index(floor)]
+            a, b = (right, left) if reverse else (left, right)
+            adjusted = X / (c ** float(a) * stat + c ** float(b) * eps).sqrt()
+            torch.testing.assert_close(actual, c ** float(branch.degree) * adjusted)
+
+
+def test_fixed_product_count_and_unfixed_count():
+    op, x = unary()
+    check(op, t.Defn(t.red("prod", x.labels[1:], x)), [X], (4,))
+    assert core.degrees(op, t.Defn(t.red("prod", (t.B,), x))).inputs == (None,)
+
+
+def test_product_count_never_uses_a_resized_labels_original_extent():
+    op, x = unary()
+    axis = x.labels[1]
+    for shorter in (t.Gat(axis, axis, (0, 1)), t.Mod(axis, axis, extent=2)):
+        z = t.co("abs", t.move(x.labels, shorter, x))
+        product = t.Defn(t.red("prod", (axis,), z))
+        assert core.degrees(op, product).inputs == (None,)
+        a, b = [interpret(product, op, [c * X], None, CTX) for c in (1, 2)]
+        torch.testing.assert_close(b, 4 * a)
+
+
+def test_packed_roll_and_wide_join():
+    op, _ = unary()
+    a, b = (t.Label(k, t.FEATURE, extent=2) for k in ("a", "b"))
+    ab = t.Label("ab", t.FEATURE, extent=4, packed=(a, b))
+    x = t.Input((t.B, ab), 0)
+    rolled = t.move(x.labels, t.Mod(ab, ab, shift=1), x)
+    check(op, t.Defn(rolled), [X], (1,))
+
+    def join(n):
+        return t.Defn(t.move(x.labels, t.Cat(ab), *([x] * n)))
+
+    check(op, join(64), [X], (1,))
+    assert core.degrees(op, t.Defn(t.red("prod", (ab,), join(2).out))).inputs == (None,)
+    sizes = [len(reads.valued(op, join(n), "degrees")[0].split()) for n in (32, 64)]
+    assert sizes[1] <= 2 * sizes[0]
+
+
+def test_power_degree_round_trips_above_the_decimal_digit_limit():
+    op, x = unary()
+    out = t.co("abs", x)
+    for _ in range(15):
+        out = t.co("pow", out, t.Const((), 1.e-300))
+    assert core.degrees(op, t.Defn(out)).inputs == (Fraction(1.e-300) ** 15,)
+
+
+def test_move_and_selection_at_fixed_draw():
+    op, x = unary()
+    axis = x.labels[1]
+    moved = t.move(x.labels, t.Mod(axis, axis, shift=1), x)
+    draw = t.Draw(x.labels, lambda _, like: Y.to(like))
+    mask = t.Sel(x.labels, draw, axis, 2)
+    check(op, t.Defn(t.co("mul", moved, mask)), [X], (1,))
+    assert core.degrees(op, t.Defn(t.Sel(x.labels, x, axis, 2))).inputs == (None,)
+
+
+def test_grouped_and_joined_values_keep_a_common_degree_only():
+    op, x = unary()
+    axis = x.labels[1]
+    grouped = t.red("mean", (axis,), x, groups=2)
+    other_read = t.Input(x.labels, 0)
+    joined = t.Label("joined", t.ENTRIES)
+    ix = t.Cat(joined, (axis, axis))
+    check(op, t.Defn(t.move((t.B, joined), ix, grouped, other_read)), [X], (1,))
+    different = t.move((t.B, joined), ix, grouped, t.co("sq", other_read))
+    assert core.degrees(op, t.Defn(different)).inputs == (None,)
+
+
+def test_nonzero_padding_is_not_a_linear_move():
+    op, x = unary()
+    axis = x.labels[1]
+    out = t.Label("padded", t.ENTRIES)
+    for mode in ("zeros", "reflect", "circular", "replicate"):
+        moved = t.move((t.B, out), t.Aff(axis, out, lo=1, mode=mode), x)
+        check(op, t.Defn(moved), [X], (1,))
+    padded = t.move((t.B, out), t.Aff(axis, out, lo=1, fill=1.), x)
+    assert core.degrees(op, t.Defn(padded)).inputs == (None,)
+
+
+def test_no_core_does_not_claim_homogeneity(monkeypatch):
+    op, x = unary()
+    monkeypatch.setattr(core, "_LIB", None)
+    assert core.degrees(op, t.Defn(x)) is None

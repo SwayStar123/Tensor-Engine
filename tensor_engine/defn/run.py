@@ -14,6 +14,10 @@ from .term import (POSITION, Aff, Bc, Buf, Cat, Co, Const, Defn, Draw, Drop, Ein
                    Mod, Move, Param, Pred, Radix, Rec, Red, Sel, Slot, Stop, Term, walk)
 
 
+class UnboundLayout(ValueError):
+    """The executed axes cannot be bound to the term's labels."""
+
+
 class _Value:
     """A tensor and, per label of its term, how many of its axes that label holds."""
 
@@ -232,7 +236,7 @@ class _Interpreter:
             return self._shape(lab.extent) if isinstance(lab.extent, Label) else (self._count(lab.extent),)
         if lab.dim is not None:
             return (self.ctx.size(lab.dim),)
-        raise ValueError(f"unknown extent of {lab.name}")
+        raise UnboundLayout(f"unknown extent of {lab.name}")
 
     def _box(self, labels):
         shapes = [self._shape(lab) for lab in labels]
@@ -301,7 +305,7 @@ class _Interpreter:
             if isinstance(ix, Aff):
                 frames = ix.frames()
                 if len(frames) != axes[j][1]:
-                    raise ValueError("one affine frame required per axis")
+                    raise UnboundLayout("one affine frame required per axis")
                 for k, frame in enumerate(frames):
                     tensor = _affine(tensor, i + k, ix, *map(self._count, frame))
                 axes[j] = (ix.window, len(frames))
@@ -311,10 +315,10 @@ class _Interpreter:
                 elif tensor.shape[-1] == 1:
                     tensor = tensor.squeeze(-1)
                 else:
-                    raise ValueError("a non-singleton kernel needs a tap label")
+                    raise UnboundLayout("a non-singleton kernel needs a tap label")
             elif isinstance(ix, Drop):
                 if tensor.shape[i] != 1:
-                    raise ValueError("cannot drop a non-singleton axis")
+                    raise UnboundLayout("cannot drop a non-singleton axis")
                 tensor = tensor.squeeze(i)
                 axes.pop(j)
             elif isinstance(ix, Gat) and isinstance(ix.ids, int):
@@ -392,7 +396,7 @@ def _spread(tensor, labels) -> _Value:
     run = [is_run(lab) for lab in labels]
     rest = tensor.dim() - sum(lab.width or 1 for lab, r in zip(labels, run) if not r)
     if len(set(labels)) != len(labels) or rest < 0 or sum(run) > 1 or rest and not any(run):
-        raise ValueError(f"a tensor of {tensor.dim()} axes does not fit its labels {[lab.name for lab in labels]}")
+        raise UnboundLayout(f"a tensor of {tensor.dim()} axes does not fit its labels {[lab.name for lab in labels]}")
     return _Value(tensor, [(lab, rest if r else lab.width or 1) for lab, r in zip(labels, run)])
 
 
