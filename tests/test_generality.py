@@ -30,6 +30,7 @@ from tensor_engine.claims.core import claims_computed
 from tensor_engine.defn import term as t
 from tensor_engine.defn.run import _Interpreter, interpret, is_run
 from tensor_engine.lp import Certificate, SearchCertificate, verify
+from tensor_engine.exponents import Var
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import COEFFICIENTS, PastCrossover, Status, unit_rules
 from tensor_engine.primitives import of
@@ -670,11 +671,12 @@ def certificate(result, request=None):
         rows = _exact_rows([expr for expr, _ in request.rows], index, weights)
         objectives = [index[v] for v in request.order if v not in request.pinned]
         pins = {index[v]: value for v, value in request.pinned.items() if v in index}
+        assert c.objectives == objectives, "certificate objectives differ from request"
+        assert c.pin_values == pins and c.rows == rows
         assert not verify(c, rows=rows, objectives=objectives, pins=pins)
         assert c.disjunctions == [_exact_rows(d.alternatives, index, weights) for d in request.desiderata
                                   if len(d.alternatives) > 1]
-    else:
-        assert not verify(c)
+    assert not verify(c)
     point = dict(zip(c.names, c.point, strict=True))
     primal = dict(enumerate(c.point))
     gradients = {f"grad[{name}]": p.grad.at(c.weights) for name, p in result.params.items()}
@@ -708,6 +710,7 @@ def derive_checked(graph):
 
 def coefficients(result, rules=None, rendered=None, request=None):
     certificate(result, request)
+    assert not result.coupled, "unexpected coupling in a single-axis solve"
     assert not result.joint_optimality_unchecked, "unchecked joint optimality"
     assert result.reads is not None and result.exempt is not None
     assert not result.coupled_unmet and not result.desiderata_conflicts
@@ -1044,11 +1047,11 @@ def site_map(reference, candidate, declared=(), *, shift_axes=()):
         for left, right in zip(reference, candidate, strict=True):
             assert source in left and target in right and left[source][0] == right[target][0]
             x, y = left[source][1], right[target][1]
-            assert x.shape == y.shape and x.dtype == y.dtype
+            assert x.shape == y.shape and x.dtype == y.dtype, "incompatible site shapes or dtypes"
             if shift_axes == (-1,) and not left[source][0] and not torch.equal(x, y):
                 for record in (left[source], right[target]):
                     assert len(record) == 4 and record[3] is not None, "missing normalization witness"
-                    torch.testing.assert_close(record[1].softmax(-1), record[3])
+                    torch.testing.assert_close(record[1].softmax(-1), record[3], msg="inconsistent normalization")
                 offset = x - y
                 torch.testing.assert_close(offset, offset.mean(shift_axes, keepdim=True).expand_as(offset))
             else:
@@ -1921,9 +1924,11 @@ def test_reference_layouts():
         site_map(left_sites, shifted)
     with pytest.raises(AssertionError):
         site_map(left_sites, shifted, {"site_0": "shift"})
-    for wrong in (torch.zeros(5), torch.zeros_like(shifted[0]["shift"][1])):
-        with pytest.raises(AssertionError):
-            site_map(left_sites, [{"shift": (False, wrong)}, shifted[1]], {"site_0": "shift"}, shift_axes=(-1,))
+    flag, value, gradient, witness = shifted[0]["shift"]
+    for wrong, message in ((torch.zeros(5), "incompatible site"), (torch.zeros_like(value), "inconsistent normalization")):
+        altered = [{"shift": (flag, wrong, gradient, witness)}, *shifted[1:]]
+        with pytest.raises(AssertionError, match=message):
+            site_map(left_sites, altered, {"site_0": "shift"}, shift_axes=(-1,))
     aliases = site_map(left_sites, shifted, {"site_0": "shift"}, shift_axes=(-1,))
     assert aliases == {"site_0": "shift"}
     # A shift before sigmoid is not a logit shift at the normalization boundary.
@@ -2173,6 +2178,14 @@ def test_invalid_answers():
         different = derive_for(complete(RESPELLINGS["abs_twice"].reference(other, *ports)), ADAM)
     request = log.of(different).calls[-1]
     certificate(different, request)
+    original, = different.certificates
+    permuted = replace(original, objectives=list(reversed(original.objectives)))
+    with pytest.raises(AssertionError, match="certificate objectives"):
+        certificate(replace(different, certificates=(permuted,)), request)
+    variable = Var("mu", "W_in")
+    sampled = Verdict(Checked.SAMPLED, ("W_in",), "sampled rays only", variable)
+    with pytest.raises(AssertionError, match="unexpected coupling"):
+        coefficients(replace(different, coupled={str(variable): sampled}))
     with pytest.raises(AssertionError):
         certificate(result, request)
     with pytest.raises(AssertionError):
