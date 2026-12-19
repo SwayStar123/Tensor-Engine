@@ -819,3 +819,70 @@ if __name__ == "__main__":
     if sys.argv[1:2] != ["replay"] or len(sys.argv) != 3:
         sys.exit("usage: python -m tensor_engine.core replay <log>")
     sys.exit(1 if replay(Path(sys.argv[2])) else 0)
+
+
+@dataclass(frozen=True)
+class Patch:
+    """Σ (c ± b) t^h for t ≥ 1 and t^gap ≥ threshold. Tail t=|x|, germ t=1/|x|."""
+    gap: Fraction
+    threshold: Fraction
+    terms: tuple[tuple[Fraction, Fraction, Fraction], ...]
+
+
+@dataclass(frozen=True)
+class Chart:
+    """The lower bound needs mass on the indicated signs; growth is the global moment half-order."""
+    exponent: Fraction
+    degree: Fraction
+    growth: Fraction
+    positive: bool
+    negative: bool
+    tail: tuple[Patch, Patch]
+    germ: tuple[Patch | None, Patch | None]
+
+
+def _patch(tokens) -> Patch | None:
+    gap = next(tokens)
+    if gap == "_":
+        return None
+    threshold = Fraction(next(tokens))
+    terms = tuple((Fraction(next(tokens)), Fraction(next(tokens)), Fraction(next(tokens)))
+                  for _ in range(int(next(tokens))))
+    return Patch(Fraction(gap), threshold, terms)
+
+
+@verified(lambda expr, s: None)
+def chart(expr, s) -> Chart | None:
+    """P494 analytic witness for one real input. No probabilistic transfer or float-rounding guarantee."""
+    from .defn.term import Co, Const, Input, walk
+
+    nodes = walk(expr)
+    ids = {x: i for i, x in enumerate(nodes)}
+    wire = ["chart", _fraction(Fraction(s)), str(len(nodes))]
+    source = None
+    for x in nodes:
+        if isinstance(x, Input) and not x.one_hot:
+            key = x.index, x.labels
+            if source is not None and source != key:
+                return None
+            source = key
+            wire.append("x")
+        elif isinstance(x, Const) and x.table is None and type(x.value) in (float, int, Fraction):
+            try:
+                wire.extend(("q", _fraction(Fraction(x.value))))
+            except (ValueError, OverflowError):
+                return None
+        elif isinstance(x, Co) and x.attr is None and x.fn.isidentifier():
+            wire.extend(("f", x.fn, str(len(x.args)), *(str(ids[a]) for a in x.args)))
+        else:
+            return None
+    answer = ask(" ".join(wire))
+    if answer == "_":
+        return None
+    tokens = iter(answer.split())
+    result = Chart(Fraction(next(tokens)), Fraction(next(tokens)), Fraction(next(tokens)),
+                   _truth(next(tokens)), _truth(next(tokens)),
+                   (_patch(tokens), _patch(tokens)), (_patch(tokens), _patch(tokens)))
+    if next(tokens, None) is not None or None in result.tail:
+        raise CoreError("invalid chart reply")
+    return result

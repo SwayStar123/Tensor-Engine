@@ -1,0 +1,311 @@
+import TensorEngine.Proofs.Core.ChartLeaves
+import TensorEngine.Proofs.Core.Scalar
+import Mathlib.Analysis.SpecialFunctions.Pow.Continuity
+
+/-! Interpretation of the same indexed instructions in partial real arithmetic and in charts. -/
+namespace TensorEngine.Core.Chart
+noncomputable section
+open Ops
+open scoped Classical
+
+abbrev Fn := ℝ → ℝ
+
+def inverse (f : Fn) : Option Fn := if ∀ z, f z ≠ 0 then some (fun z => (f z)⁻¹) else none
+
+def power (f : Fn) (q : Rat) : Option Fn :=
+  if ∀ z, 0 ≤ f z then some (fun z => f z ^ (q:ℝ)) else none
+
+def realUnary (op : Unary) (f : Fn) : Option Fn :=
+  match op with
+  | .neg => some fun z => -f z
+  | .rect b => some (rect b ∘ f)
+  | .natPow n => some fun z => f z ^ n
+  | .inv => inverse f
+  | .power q => if q < 0 then (inverse f).bind (power · (-q)) else power f q
+  | .exp => some (Real.exp ∘ f)
+  | .tanh => some (Real.tanh ∘ f)
+  | .sigmoid => some (Real.sigmoid ∘ f)
+  | .silu => some fun z => f z * Real.sigmoid (f z)
+  | .gelu => some fun z => f z * normCdf (f z)
+  | .softplus => some (soft ∘ f)
+  | .sin => some (Real.sin ∘ f)
+  | .cos => some (Real.cos ∘ f)
+
+def realBinary (op : Binary) (f g : Fn) : Option Fn :=
+  match op with
+  | .add => some fun z => f z + g z
+  | .sub => some fun z => f z - g z
+  | .mul => some fun z => f z * g z
+  | .div => (inverse g).map fun h z => f z * h z
+
+def reals : Algebra Fn := ⟨id, fun q _ => q, realUnary, realBinary⟩
+
+def arg (near neg : Bool) (t : ℝ) :=
+  let z := if near then t⁻¹ else t
+  if neg then -z else z
+
+def CompactBound (f : Fn) := ∀ R : ℝ, ∃ K : ℝ, ∀ z : ℝ, |z| ≤ R → |f z| ≤ K
+
+structure Good (x : Summary) (f : Fn) : Prop where
+  bounded : CompactBound f
+  cont : x.continuous → Continuous f
+  sign : ∀ z, Scalar.Holds x.sign (f z)
+  chart : ∀ {n b p}, x.get n b = some p → ∀ {t}, 1 ≤ t → p.Has t (f (arg n b t))
+
+variable {x y : Summary} {f g : Fn}
+
+lemma compact_of_cont (h : Continuous f) : CompactBound f := by
+  intro R
+  obtain ⟨K, hK⟩ := (isCompact_Icc (a := -R) (b := R)).exists_bound_of_continuousOn h.continuousOn
+  exact ⟨K, fun z hz => by simpa using hK z (abs_le.mp hz)⟩
+
+lemma unknown (v : ℝ) : Scalar.Holds {} v := by constructor <;> simp
+lemma nonneg {v : ℝ} (h : 0 ≤ v) : Scalar.Holds nn v := by constructor <;> simp [nn, h]
+lemma positive {v : ℝ} (h : 0 < v) : Scalar.Holds Scalar.positive v := by
+  constructor <;> simp [Scalar.positive, h, h.le]
+
+@[simp] lemma get_tabulate (F : Bool → Bool → Option Patch) (s c n b) :
+    (tabulate F s c).get n b = F n b := by cases n <;> cases b <;> rfl
+
+lemma Good.map (hx : Good x f) {op : Fn} {a : Patch → Option Patch} {s : Scalar.Sign}
+    (hc : Continuous op)
+    (hs : ∀ z, Scalar.Holds s (op (f z)))
+    (ha : ∀ {p q : Patch} {t} (z : ℝ), p.Has t (f z) → 1 ≤ t → a p = some q → q.Has t (op (f z))) :
+    Good (x.map a s) (op ∘ f) := by
+  refine ⟨?_, fun h => hc.comp (hx.cont h), hs,?_⟩
+  · intro R
+    obtain ⟨M, hm⟩ := hx.bounded R
+    obtain ⟨K, hk⟩ := compact_of_cont hc M
+    exact ⟨K, fun z hz => hk _ (hm z hz)⟩
+  intro n b q h t ht
+  simp only [Summary.map, get_tabulate, Option.bind_eq_some_iff] at h
+  obtain ⟨p, hp, ha'⟩ := h
+  exact ha _ (hx.chart hp ht) ht ha'
+
+lemma Good.zip (hx : Good x f) (hy : Good y g) {op : ℝ → ℝ → ℝ}
+    {a : Patch → Patch → Patch} {s : Scalar.Sign}
+    (hb : CompactBound fun z => op (f z) (g z))
+    (hc : Continuous f → Continuous g → Continuous fun z => op (f z) (g z))
+    (hs : ∀ z, Scalar.Holds s (op (f z) (g z)))
+    (ha : ∀ {p q : Patch} {t u v}, p.Has t u → q.Has t v → 1 ≤ t → (a p q).Has t (op u v)) :
+    Good (x.zip y a s) (fun z => op (f z) (g z)) := by
+  refine ⟨hb, fun h => hc (hx.cont (Bool.and_eq_true_iff.mp h).1)
+    (hy.cont (Bool.and_eq_true_iff.mp h).2), hs,?_⟩
+  intro n b r h t ht
+  simp only [Summary.zip, get_tabulate, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
+  obtain ⟨p, hp, q, hq, rfl⟩ := h
+  exact ha (hx.chart hp ht) (hy.chart hq ht) ht
+
+lemma Good.add (hx : Good x f) (hy : Good y g) : Good (x.add y) (fun z => f z + g z) := by
+  refine hx.zip hy (op := (· + ·)) ?_ Continuous.add (fun z => (hx.sign z).add (hy.sign z))
+    (fun h k ht => h.add k ht)
+  intro R
+  obtain ⟨K, hk⟩ := hx.bounded R
+  obtain ⟨L, hl⟩ := hy.bounded R
+  exact ⟨K+L, fun z hz => (abs_add_le ..).trans (add_le_add (hk z hz) (hl z hz))⟩
+
+lemma Good.mul (hx : Good x f) (hy : Good y g) : Good (x.mul y) (fun z => f z * g z) := by
+  refine hx.zip hy (op := (· * ·)) ?_ Continuous.mul
+    (fun z => (hx.sign z).mul (hy.sign z) ⟨id, id⟩) (fun h k ht => h.mul k ht)
+  intro R
+  obtain ⟨K, hk⟩ := hx.bounded R
+  obtain ⟨L, hl⟩ := hy.bounded R
+  refine ⟨K*L, fun z hz => ?_⟩
+  rw [abs_mul]
+  exact mul_le_mul (hk z hz) (hl z hz) (abs_nonneg _) ((abs_nonneg _).trans (hk z hz))
+
+lemma Good.neg (hx : Good x f) : Good x.neg (fun z => -f z) := by
+  refine hx.map (op := Neg.neg) continuous_neg (fun z => (hx.sign z).flip) ?_
+  rintro p q t z h ht e
+  cases e
+  exact h.neg ht
+
+lemma Good.sigmoid (hx : Good x f) : Good x.sigmoid (Real.sigmoid ∘ f) := by
+  refine hx.map continuous_sigmoid' (fun z => positive (Real.sigmoid_pos _)) ?_
+  rintro p q t z h ht e
+  cases e
+  exact h.sigmoid ht
+
+def Models (x : Option Summary) (f : Option Fn) :=
+  ∀ a, x = some a → ∃ g, f = some g ∧ Good a g
+
+lemma Good.models (hx : Good x f) : Models (some x) (some f) := by
+  intro a e
+  cases e
+  exact ⟨_, rfl, hx⟩
+
+lemma Models.bind {a : Option Summary} {b : Option Fn} (h : Models a b)
+    {A : Summary → Option Summary} {B : Fn → Option Fn}
+    (k : ∀ {x f}, Good x f → Models (A x) (B f)) : Models (a.bind A) (b.bind B) := by
+  intro y e
+  obtain ⟨x, hx, he⟩ := Option.bind_eq_some_iff.mp e
+  obtain ⟨f, rfl, hf⟩ := h _ hx
+  exact k hf y he
+
+lemma Good.inv (hx : Good x f) : Models x.inv (inverse f) := by
+  unfold Summary.inv
+  split
+  next ok =>
+    obtain ⟨hn, hc⟩ := Bool.and_eq_true_iff.mp ok
+    have hz : ∀ z, f z ≠ 0 := fun z => (hx.sign z).nonzero hn
+    have hi := (hx.cont hc).inv₀ hz
+    rw [inverse, ite_eq_left hz]
+    apply Good.models
+    refine ⟨compact_of_cont hi, fun _ => hi, ?_, ?_⟩
+    · intro z
+      have h := hx.sign z
+      exact ⟨fun a => inv_nonneg.mpr (h.nn a), fun a => inv_nonpos.mpr (h.np a),
+        fun a => inv_pos.mpr (h.pos a), fun a => inv_lt_zero.mpr (h.neg a)⟩
+    intro n b p e t ht
+    simp only [Summary.map, get_tabulate, Option.bind_eq_some_iff] at e
+    obtain ⟨q, hq, he⟩ := e
+    exact (hx.chart hq ht).inv ht he
+  exact fun _ e => nomatch e
+
+lemma Good.power (hx : Good x f) (q : Rat) : Models (x.power q) (power f q) := by
+  unfold Summary.power
+  split
+  next h =>
+    have hn : ∀ z, 0 ≤ f z := fun z => (hx.sign z).nn h.2
+    have hq : (0 : ℝ) < q := by exact_mod_cast h.1
+    rw [Chart.power, ite_eq_left hn]
+    apply Good.models
+    refine hx.map (op := fun u => u ^ (q:ℝ)) (Real.continuous_rpow_const hq.le)
+      (fun z => nonneg (Real.rpow_nonneg (hn _) _)) ?_
+    intro p y t z hp ht e
+    exact hp.power ht (hn z) h.1 e
+  exact fun _ e => nomatch e
+
+lemma Good.unary (hx : Good x f) (op : Unary) : Models (unary op x) (realUnary op f) := by
+  cases op <;> simp only [Chart.unary, realUnary]
+  case neg => exact hx.neg.models
+  case rect b =>
+    apply Good.models
+    refine hx.map (op := rect b) ?_ (fun z => nonneg ?_) ?_
+    · cases b
+      · exact continuous_id.max continuous_const
+      · exact continuous_id.abs
+    · cases b <;> simp [rect]
+    intro p q t z h ht e
+    cases e
+    exact h.rectify ht b
+  case inv => exact hx.inv
+  case natPow n =>
+    apply Good.models
+    refine hx.map (op := fun u => u^n) (continuous_id.pow n) ?_ ?_
+    · intro z
+      split
+      next h => exact nonneg ((even_iff_two_dvd.mpr (Nat.dvd_of_mod_eq_zero h)).pow_nonneg _)
+      exact unknown _
+    intro p q t z h ht e
+    cases e
+    exact h.pow ht n
+  case power q =>
+    split
+    · exact hx.inv.bind (fun h => h.power _)
+    · exact hx.power _
+  case exp =>
+    exact (hx.map Real.continuous_exp (fun _ => positive (Real.exp_pos _))
+      (fun _ h ht e => h.exp ht e)).models
+  case sin =>
+    apply Good.models
+    refine hx.map Real.continuous_sin (fun _ => unknown _) ?_
+    intro p q t z h ht e
+    cases e
+    exact h.sin ht
+  case cos =>
+    apply Good.models
+    refine hx.map Real.continuous_cos (fun _ => unknown _) ?_
+    intro p q t z h ht e
+    cases e
+    exact h.cos ht
+  case tanh =>
+    apply Good.models
+    refine hx.map continuous_tanh' (fun _ => unknown _) ?_
+    intro p q t z h ht e
+    cases e
+    exact h.tanh ht
+  case sigmoid => exact hx.sigmoid.models
+  case silu => exact (hx.mul hx.sigmoid).models
+  case gelu =>
+    apply Good.models
+    refine hx.map (op := fun u => u * normCdf u) (continuous_id.mul Gelu.continuous_normCdf)
+      (fun _ => unknown _) ?_
+    intro p q t z h ht e
+    cases e
+    exact h.gelu ht
+  case softplus =>
+    apply Good.models
+    refine ⟨?_, (fun h => nomatch h), fun _ => nonneg (soft_nn _),?_⟩
+    · intro R
+      obtain ⟨M, hm⟩ := hx.bounded R
+      refine ⟨M+1, fun z hz => ?_⟩
+      rw [Function.comp_apply, abs_of_nonneg (soft_nn _)]
+      have h := max_le (le_abs_self _ |>.trans (hm z hz)) ((abs_nonneg _).trans (hm z hz))
+      linarith [(le_abs_self _).trans (soft_error (f z))]
+    intro n b p e t ht
+    change (x.map (some ∘ Patch.softplus) nn).get n b = some p at e
+    simp only [Summary.map, get_tabulate] at e
+    obtain ⟨q, hq, eq⟩ := Option.bind_eq_some_iff.mp e
+    cases eq
+    exact (hx.chart hq ht).softplus ht
+
+lemma Good.binary (hx : Good x f) (hy : Good y g) (op : Binary) :
+    Models (binary op x y) (realBinary op f g) := by
+  cases op <;> simp only [Chart.binary, realBinary, sub_eq_add_neg]
+  · exact (hx.add hy).models
+  · exact (hx.add hy.neg).models
+  · exact (hx.mul hy).models
+  · simp only [Option.map_eq_bind]
+    exact hy.inv.bind (fun h => (hx.mul h).models)
+
+lemma good_input : Good calculus.input id := by
+  refine ⟨compact_of_cont continuous_id, fun _ => continuous_id, fun _ => unknown _,?_⟩
+  intro n b p e t ht
+  simp only [calculus, get_tabulate, Option.some.injEq] at e
+  subst p
+  intro _
+  refine ⟨_, 0, ⟨if b then -1 else 1,?_, rfl⟩, rfl,?_⟩
+  · cases b <;> norm_num
+  · cases n <;> cases b <;> simp [arg, scale, Real.rpow_neg (by linarith : 0 ≤ t)]
+
+lemma good_const (q : Rat) : Good (calculus.const q) (fun _ => q) := by
+  refine ⟨compact_of_cont continuous_const, fun _ => continuous_const,?_,?_⟩
+  · intro z
+    apply Scalar.literal_sound
+    simp [Scalar.Precision.halfUlp]
+  intro n b p e t _
+  simp only [calculus, get_tabulate, Option.some.injEq] at e
+  subst p
+  exact point_has q
+
+lemma step_sound {a : Array (Option Summary)} {b : Array (Option Fn)}
+    (h : ∀ i : Nat, Models a[i]?.join b[i]?.join) (c : Code) :
+    Models (step calculus a c) (step reals b c) := by
+  cases c with
+  | input => exact good_input.models
+  | const q => exact (good_const q).models
+  | unary op i => exact (h i).bind fun hx => hx.unary op
+  | binary op i j => exact (h i).bind fun hx => (h j).bind fun hy => hx.binary hy op
+
+theorem eval_sound (p : List Code) : Models (eval calculus p) (eval reals p) := by
+  have aux (cs : List Code) (a : Array (Option Summary)) (b : Array (Option Fn))
+      (size : a.size = b.size) (h : ∀ i : Nat, Models a[i]?.join b[i]?.join) :
+      Models (cs.foldl (fun st n => st.push (step calculus st n)) a).back?.join
+        (cs.foldl (fun st n => st.push (step reals st n)) b).back?.join := by
+    induction cs generalizing a b with
+    | nil =>
+      simp only [List.foldl_nil, Array.back?_eq_getElem?, size]
+      exact h _
+    | cons c cs ih =>
+      rw [List.foldl_cons, List.foldl_cons]
+      apply ih _ _ (by simp [size])
+      intro i
+      rw [Array.getElem?_push, Array.getElem?_push, size]
+      split
+      · exact step_sound h c
+      · exact h i
+  exact aux p #[] #[] rfl (by simp [Models])
+
+end
+end TensorEngine.Core.Chart
