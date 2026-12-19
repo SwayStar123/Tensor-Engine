@@ -262,7 +262,7 @@ def example(probe, inputs, ratio=1):
         snapshot = {k: v.detach().clone().requires_grad_() for k, v in model.params.items()}
 
         def unchanged():
-            assert model.params.keys() == snapshot.keys()
+            assert set(model.params) == snapshot.keys()
             for k, initial in snapshot.items():
                 assert torch.equal(model.params[k], initial), f"modified parameter {k}"
 
