@@ -30,6 +30,7 @@ from tensor_engine import Graph, Mono, core, measurable, roles
 from tensor_engine.defn import slots
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import conformance_cases, of
+from tensor_engine.primitives.base import parameter_law
 from tests.derivation_grid import GRAPHS
 from tensor_engine.torch_model import GraphModel
 from tests.measurable_cases import BASE, BATCH, EXECUTED, SEQ, SIZE, build, case, copies, make_case
@@ -72,15 +73,16 @@ def test_dependence(case):
 
 @pytest.mark.parametrize("gain_first", [True, False])
 def test_dependence_on_a_parameter_stored_apart_inside_and_outside_its_block(gain_first):
-    """b read outside a repeated block and inside it: execution draws copy 0 at the outside use and the others at the
-    block's (`test_measurable_traps._split_storage`); redrawing every copy as execution draws it moves exactly what the
-    analysis says may depend on b, and moves the block's branch."""
+    """b read outside a repeated block and inside it (`test_measurable_traps._split_storage`): redrawing every copy as
+    execution draws it moves exactly what the analysis says may depend on b, and moves the block's branch exactly where
+    b's stored law (its first use's, `parameter_law`) is a random draw: the gain's ones redraw equal."""
     from tests.test_measurable_traps import _split_storage
     graph, inside = _split_storage(gain_first)
     name, exp, facts, layers, local = make_case(f"split storage {gain_first}", graph)
     check_dependence(name, exp, facts, layers, local)
     moved = exp.redraw("b", None)
-    assert any(not torch.equal(a, b) for a, b in zip(exp.base[inside.name], moved[inside.name]))
+    random = parameter_law(inside.producer, synthetic=True) == "normal"
+    assert any(not torch.equal(a, b) for a, b in zip(exp.base[inside.name], moved[inside.name])) is random
 
 
 def check_dependence(name, exp, facts, layers, local):
