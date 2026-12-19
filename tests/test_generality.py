@@ -955,7 +955,7 @@ def test_generality_plants():
         check_steps(groups)
     with patch.object(Mono, "value", lambda self, ratios, scale=1.: scale), pytest.raises(AssertionError):
         writers = {x.name for x in inputs} if probe.stream_write else set()
-        check_groups(model, param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75)), writers, ratio=ratio)
+        check_groups(model, param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75)), writers)
     with pytest.raises(ValueError, match="derive for the optimizer"):
         check_groups(model, [dict(first, gradient_coupled_l2=True), last])
     with pytest.raises(AssertionError):
@@ -1136,7 +1136,7 @@ def test_reference_layouts():
         writers = {x.name for x in inputs}
         check_groups(model, groups, writers)
         with patch("tensor_engine.torch_bridge.stream_sides", return_value={}), pytest.raises(AssertionError):
-            check_groups(model, param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75)), writers, ratio=ratio)
+            check_groups(model, param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75)), writers)
         for group in groups:
             wrong = dict(group, side="in" if group["side"] == "out" else "out")
             wrong["contract"] = (*group["contract"][:-1], layout_item(wrong))
