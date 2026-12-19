@@ -26,7 +26,7 @@ from tensor_engine import ADAM, DerivationError, Graph, Mono, derive_for, measur
 from tensor_engine.assumptions import Decision, Propagation, Stated, entry_name
 from tensor_engine.claims.core import claims_computed
 from tensor_engine.defn import term as t
-from tensor_engine.defn.run import interpret, is_run
+from tensor_engine.defn.run import _Interpreter, interpret, is_run
 from tensor_engine.lp import Certificate, SearchCertificate, verify
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import COEFFICIENTS, PastCrossover, Status
@@ -315,7 +315,7 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
 
     state = rng.get_state()
 
-    def check_expansion(result, rules, start, y, transpose=False, formula=None):
+    def check_expansion(result, rules, start, y, transpose=False, formula=None, reference_sites=None):
         rng.set_state(state)
         g = result.graph
         shape = Shape({k: d.base_size for k, d in g.dims.items()}, ratios.copy(), {})
@@ -344,6 +344,31 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
         check_stock(groups, exported)
         unchanged()
 
+        intermediates = []
+
+        def capture(values, flags, output, cotangent, ports, weight):
+            if not values:
+                intermediates.append({})
+                return
+            grads = torch.autograd.grad(output, list(values.values()), cotangent, retain_graph=True)
+            snapshot = {name: (flags[name], value.detach().clone(), grad.detach().clone())
+                        for (name, value), grad in zip(values.items(), grads, strict=True)}
+            intermediates.append(snapshot)
+            if reference_sites is None or len(snapshot) <= reference_sites:
+                return
+            # Additional instructions must compute actual source subexpressions, not compensate downstream.
+            interp = _Interpreter(None, ports, weight, ctx)
+            root = interp.value(definition.out).tensor
+            parts = [interp.value(node).tensor for node in t.walk(definition.out, bodies=False)
+                     if node is not definition.out and not isinstance(node, (t.Input, t.Param))]
+            active = [v for v in parts if v.requires_grad]
+            pull = torch.autograd.grad(root, active, cotangent, allow_unused=True)
+            expected = {value_key(v): grad for v, grad in zip(active, pull) if grad is not None}
+            for _, value, grad in snapshot.values():
+                key = value_key(value)
+                assert key in expected, "intermediate absent from source"
+                torch.testing.assert_close(grad, expected[key])
+
         def whole(weight_key=None):
             # Independently wire the complete classifier, including the attention read and final head.
             def linear(x, name):
@@ -367,9 +392,10 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
             if probe.layout == "split":
                 target = linear(target, "merge")
             expected = linear(target, "W_out")
-            (actual,), recorded = model(None, inputs={"x": data}, record=True)
-            intermediates.append({key: (param, recorded[key][0].clone())
-                                  for key, (param, _) in intermediates[-1].items()})
+            (actual,), recorded = model(None, inputs={"x": data}, record=True, retain_grad=True)
+            flags = {key: record[0] for key, record in intermediates[-1].items()}
+            local = recorded[y.name][0]
+            capture({key: recorded[key][0] for key in flags}, flags, local, seed, ports, weight)
             torch.testing.assert_close(actual, expected)
             upstream = torch.randn(expected.shape, generator=rng, dtype=expected.dtype)
             unchanged()
@@ -394,16 +420,15 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
                     parameter.copy_(snapshot[key])
                     parameter.grad = None
 
-        intermediates = []
-
-        def execute():
-            intermediates.append({})
+        def execute(weight=None):
+            flags = {}
             values = {x.name: v for x, v in zip(inputs, xs)}
             for op in g.ops[start:]:
                 values[op.output.name] = model.execute(op, [values[x.name] for x in op.inputs], 0)
                 if op.output.name == y.name:
+                    capture({k: values[k] for k in flags}, flags, values[y.name], seed, xs, weight)
                     return values[y.name]
-                intermediates[-1][op.output.name] = (op.param is not None, values[op.output.name].detach().clone())
+                flags[op.output.name] = op.param is not None
             raise AssertionError(y.name)
 
         if not params:
@@ -424,12 +449,12 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
             assert source.start is t.Start.DRAW and default_start(op) is t.Start.DRAW
         # A zero-valued operand still has a pullback. Check it before sampling a trained value.
         initial = (stored.mT if transpose else stored).detach().clone().requires_grad_()
-        compare(execute(), [*xs, stored], transpose, interpret(definition, None, xs, initial, ctx), [*xs, initial])
+        compare(execute(initial), [*xs, stored], transpose, interpret(definition, None, xs, initial, ctx), [*xs, initial])
         whole(weight_key)
         with torch.no_grad():
             stored.copy_(w.mT if transpose else w)
             snapshot[weight_key].copy_(w.mT if transpose else w)
-        compare(execute(), [*xs, stored], transpose)
+        compare(execute(w), [*xs, stored], transpose)
         whole(weight_key)
         return intermediates
 
@@ -854,10 +879,13 @@ def check_mass(target, axes):
     torch.testing.assert_close(mass, torch.ones_like(mass))
 
 
+def value_key(value):
+    return value.dtype, tuple(value.shape), value.detach().contiguous().numpy().tobytes()
+
+
 def site_key(sites, key):
     """Only align like-for-like internals. External outputs and parameters are always compared."""
-    return tuple((group[key][0], tuple(group[key][1].shape), group[key][1].contiguous().numpy().tobytes())
-                 for group in sites)
+    return tuple((group[key][0], value_key(group[key][1])) for group in sites)
 
 
 def site_map(reference, candidate, declared=(), *, shift_axes=()):
@@ -888,6 +916,11 @@ def site_map(reference, candidate, declared=(), *, shift_axes=()):
         target = owners.pop()
         if key != target:
             aliases[key] = target
+    for source in reference[0]:
+        target = aliases.get(source, source)
+        for left, right in zip(reference, candidate, strict=True):
+            for a, b in zip(left[source][2:], right[target][2:], strict=True):
+                torch.testing.assert_close(a, b)
     return aliases
 
 
@@ -916,7 +949,7 @@ def run(name, probe, respelling, registered=None):
 
     single = [example(probe, inputs, ratio, torch.float32) for ratio in (1, 2)]
 
-    def validate(derived, start, output, transpose=False):
+    def validate(derived, start, output, transpose=False, reference_sites=None):
         # The candidate must consume exactly the coordinates declared by the user.
         assert derived.reads is not None and derived.exempt is not None
         with claims_computed() as rendered:
@@ -927,7 +960,7 @@ def run(name, probe, respelling, registered=None):
         snapshots = []
         formula = None if respelling else probe.reference
         for execute in (check, wide_check, *(x[-1] for x in single)):
-            snapshots.extend(execute(derived, rules, start, output, transpose, formula))
+            snapshots.extend(execute(derived, rules, start, output, transpose, formula, reference_sites))
         if probe.mass_axes:
             normalized = (output.dims[i] for i in probe.mass_axes if -len(output.dims) <= i < 0)
             assert derived.forward[output.name] == -volume(normalized)
@@ -956,7 +989,7 @@ def run(name, probe, respelling, registered=None):
         derivation = derive_checked(g)
     except DerivationError as e:
         return f"derive: {e}"
-    result, expanded = validate(derivation, start, y)
+    result, expanded = validate(derivation, start, y, reference_sites=len(sites[0]) if builder else None)
     # Removing a refusal requires an independent reference, never a generic success fallback.
     assert builder, "add a coefficient and premise oracle for this newly supported variant"
     aliases = site_map(sites, expanded, probe.correspondence, shift_axes=probe.mass_axes)
@@ -968,15 +1001,19 @@ def test_generality(request):
     assert (RESPELLINGS, NOVEL) == REGISTERED
     assert registered_terms().keys() == RESPELLINGS.keys() | NOVEL.keys()
     assert not RESPELLINGS.keys() & NOVEL.keys()
+    score((RESPELLINGS, NOVEL), run, KNOWN.read_text().splitlines(), request.node.user_properties)
+
+
+def score(families, evaluate, allowed, properties):
     errors = []
     registered = {}
     failures = {}
     counts = []
-    for family in (RESPELLINGS, NOVEL):
+    for family in families:
         derived = 0
         for name, probe in family.items():
             try:
-                reason = run(name, probe, family is RESPELLINGS, registered)
+                reason = evaluate(name, probe, family is families[0], registered)
             except Exception as e:
                 e.add_note(name)
                 errors.append(e)
@@ -987,9 +1024,9 @@ def test_generality(request):
                 derived += 1
         counts.append(f"{derived}/{len(family)}")
     summary = f"generality: respellings {counts[0]}, novel {counts[1]}"
-    request.node.user_properties.append(("generality", summary))
+    properties.append(("generality", summary))
     try:
-        check_refusals([f"{k} {v}" for k, v in failures.items()], KNOWN.read_text().splitlines())
+        check_refusals([f"{k} {v}" for k, v in failures.items()], allowed)
     except AssertionError as mismatch:
         errors.append(mismatch)
     if errors:
@@ -1296,6 +1333,24 @@ def test_generality_plants():
     with patch.object(torch_ops, "act", clipped), pytest.raises(AssertionError, match="not close"):
         run("smooth_clip", NOVEL["smooth_clip"], False)
 
+    def compensate(graph, definition, inputs, name, define=Graph.define):
+        y = define(graph, definition, inputs, name)
+        graph.tensors["probe_0"].producer.attrs["factor_plant"] = 1
+        y.producer.attrs["factor_plant"] = -1
+        return y
+
+    def scaled_site(model, op, xs, layer, execute=GraphModel.execute):
+        value = execute(model, op, xs, layer)
+        scale = model.shape.ratios["width"] ** op.attrs.get("factor_plant", 0)
+        if backward:
+            return value.detach() + scale * (value - value.detach())
+        return value * scale
+
+    for backward, name, family in ((False, "abs_twice", RESPELLINGS), (True, "phase_gate", NOVEL)):
+        with patch.object(Graph, "define", compensate), patch.object(GraphModel, "execute", scaled_site):
+            with pytest.raises(AssertionError):
+                run(name, family[name], family is RESPELLINGS)
+
     def disconnect(model, *args, forward=GraphModel.forward, **kwargs):
         for key in list(model.params):
             model.params[key] = torch.nn.Parameter(model.params[key].detach().clone())
@@ -1578,13 +1633,18 @@ def test_reference_layouts():
     # Idempotence: both abs sites in the long graph correspond to the same value.
     with pytest.raises(AssertionError):
         site_map(right_sites, left_sites, {"site_1": "site_0"})
-    match_shipped(single, double, site_map(right_sites, left_sites, {"site_0": "site_0", "site_1": "site_0"}))
+    both = {"site_0": "site_0", "site_1": "site_0"}
+    # At zero the inner abs receives a zero adjoint. It cannot itself stand in for the outer abs.
+    with pytest.raises(AssertionError, match="not close"):
+        site_map(right_sites, left_sites, both)
+    identical = [{**site, "site_1": site["site_0"]} for site in left_sites]
+    match_shipped(single, double, site_map(identical, left_sites, both))
     shifted = []
     for sites in left_sites:
         x = sites["site_0"][1]
         z = x - x.amax(-1, keepdim=True)
         torch.testing.assert_close(x.softmax(-1), z.softmax(-1))
-        shifted.append({"shift": (False, z)})
+        shifted.append({"shift": (False, z, sites["site_0"][2])})
     # The scale and the read by the final softmax still need a witness across a shift.
     with pytest.raises(AssertionError):
         site_map(left_sites, shifted)
@@ -1872,6 +1932,20 @@ def test_invalid_answers():
 
 
 def test_ratchet_plants(tmp_path):
+    def evaluate(name, result, *_):
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    cohorts = ({"accepted": None, "refused": "law"}, {"first": None, "second": None})
+    properties = []
+    score(cohorts, evaluate, ["refused law"], properties)
+    assert properties[-1] == ("generality", "generality: respellings 1/2, novel 2/2")
+    cohorts[1]["broken"] = ValueError("planted")
+    with pytest.raises(ExceptionGroup) as failure:
+        score(cohorts, evaluate, ["refused law"], properties)
+    assert failure.value.exceptions == (cohorts[1]["broken"],)
+    assert properties[-1] == ("generality", "generality: respellings 1/2, novel 2/3")
     weights = torch.full((2, 3, 4), 1 / 12)
     check_mass(weights, (-2, -1))
     with pytest.raises(AssertionError):
