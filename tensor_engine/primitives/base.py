@@ -1688,8 +1688,17 @@ class Primitive:
         """Axes whose executed sum is one constant across all remaining coordinates and inputs (at fixed shape).
         A slice-dependent sum does not transport copies, even if it is independent of the input.
         Top: no uniform sum known."""
+        from ..defn.laws import radial
+        from ..defn.reads import feature_labels
         projection = alternating.read(self, op)
-        return frozenset({projection.row}) if projection and projection.fixed else frozenset()
+        if projection and projection.fixed:
+            return frozenset({projection.row})
+        # Centring sums to zero within each group; the common divisor and scalar gains preserve it.
+        if (d := term_for(self, op)) and (r := radial(d.out)) and r.centred and len(r.square.over) == 1:
+            axis, = r.square.over
+            if axis.sort == term.FEATURE and not axis.packed and not any(g.labels for g in r.gains):
+                return frozenset({feature_labels(op.output, d.out.labels).index(axis)})
+        return frozenset()
 
     def mixing_bound(self, op: Op, source: str, composition_depth: Mono | None = None) -> MixingBound | None:
         """When ``source`` is the summed axis of a stream mixing: how the executed matrix acts (`MixingBound`); None:
