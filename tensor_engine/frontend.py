@@ -5018,7 +5018,10 @@ class _Builder:
         return ("input", *next(same, (name, k)))
 
     def input_layout(self, t: Tensor, axes) -> tuple:
-        """Graph input ``t``'s layout from its traced axes, each position axis at its recorded extent."""
+        """Graph input ``t``'s layout from its traced axes, each position axis at its recorded extent; a per-sample
+        feature vector keeps the one position `Graph.input` lays out a dense (batch, features) input at."""
+        if [axis.role for axis in axes] == ["batch", "feat"]:
+            return t.layout
         return tuple("batch" if axis.role == "batch" else axis.dim if axis.role == "feat"
                      else self.extent_entry(t.name, k) for k, axis in enumerate(axes))
 
