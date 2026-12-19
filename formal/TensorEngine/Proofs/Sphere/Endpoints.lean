@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.Sphere.Floor
 import TensorEngine.Proofs.Sphere.Gains
 
 /-! Ordered endpoints only: no guard on intermediate points of a segment. -/

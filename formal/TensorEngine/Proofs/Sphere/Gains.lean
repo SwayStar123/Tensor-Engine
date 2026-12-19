@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.Sphere.Floor
+import TensorEngine.Proofs.Sphere.Power
 import TensorEngine.Proofs.Sphere.Tilt
 
 /-! Matched rank-one selections: the same inequalities apply forward and transposed. -/
