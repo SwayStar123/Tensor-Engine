@@ -24,7 +24,7 @@ from unittest.mock import Mock, patch
 import pytest
 import torch
 
-from tensor_engine import ADAM, DerivationError, Graph, Mono, core, derive_for, measurable, parameterize, solve, uniqueness
+from tensor_engine import ADAM, SGD, DerivationError, Graph, Mono, core, derive_for, measurable, parameterize, solve, uniqueness
 from tensor_engine.assumptions import Checked, Decision, Deduplicated, Propagation, Stated, Verdict, entry_name
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.claims.core import claims_computed
@@ -190,7 +190,7 @@ def transferred(mono, ratios, base=1.):
     return base * math.prod(ratios[axis] ** float(power) for axis, power in mono.powers)
 
 
-def check_groups(model, groups, writers=(), *, ratio=2, expected_rules=None):
+def check_groups(model, groups, writers=(), *, ratio=2, expected_rules=None, step=True):
     expected_rules = model.rules if expected_rules is None else expected_rules
     requested = {"width": ratio}
     assert model.shape.ratios == requested
@@ -203,12 +203,14 @@ def check_groups(model, groups, writers=(), *, ratio=2, expected_rules=None):
         assert stored_layout(group) == dict(group_ndim=len(parameter.group_dims), out_ndim=len(parameter.out_dims),
                                             side="out" if name in writers else "in", transposed=False, member_shape=None)
         for field, base in (("lr", .125), ("eps", 2**-10), ("weight_decay", .25)):
-            assert group[field] == transferred(getattr(rule, field), requested, base)
+            assert group[field] == transferred(getattr(rule, field), requested, base), f"wrong rendered {field}"
         assert group["betas"] == (.5, .75)
         assert group["verification"] == {k: v.level.value for k, v in rule.verification.items()
                                          if k not in ("init_std", "multiplier")}
+        assert group["optimizer"] == ADAM, "wrong optimizer descriptor"
         assert group["contract"] == (*rule.contract.update, layout_item(group))
-    check_steps(groups)
+    if step:
+        check_steps(groups)
 
 
 def check_stock(groups, stock):
@@ -386,8 +388,8 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
         # Rendering applies optimizer branch checks as well as model ray restrictions.
         writers = {x.name for x in inputs} if probe.stream_write else set()
         groups = param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75))
-        check_groups(model, groups, writers, ratio=ratio, expected_rules=expected_rules)
         exported = param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75), stock=True)
+        check_groups(model, groups, writers, ratio=ratio, expected_rules=expected_rules)
         check_stock(groups, exported)
         unchanged()
 
@@ -518,6 +520,8 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
                 torch.testing.assert_close(a, b)
             unchanged()
             # Exercise the actual group references with the full-model VJP, not just detached copies.
+            check_groups(model, groups, writers, ratio=ratio, expected_rules=expected_rules, step=False)
+            check_stock(groups, exported)
             optimizer = EngineOptimizer([dict(group) for group in groups])
             targets = {k: torch.nn.Parameter(v.detach().clone()) for k, v in snapshot.items()}
             stock = torch.optim.AdamW([dict(group, params=[targets[group["name"]]]) for group in exported])
@@ -669,10 +673,40 @@ def exchange_evidence(result):
     return records
 
 
+def check_indices(c):
+    """The LP checker indexes Python lists. Exclude negative, wrapped and non-integer indices first."""
+    def indices(keys, limit):
+        assert all(type(i) is int and 0 <= i < limit for i in keys), "certificate index out of domain"
+
+    n = len(c.names)
+    indices(c.objectives, n)
+    indices(c.pin_values, n)
+    for form, _ in c.rows:
+        indices(form, n)
+    for alternatives in c.disjunctions:
+        for form, _ in alternatives:
+            indices(form, n)
+    if isinstance(c, SearchCertificate):
+        pending = [c.tree]
+        while pending:
+            node = pending.pop()
+            indices(node.split or (), len(c.disjunctions))
+            if node.leaf is not None:
+                check_indices(node.leaf)
+            pending.extend(node.children)
+        return
+    indices((*c.pins, *c.frozen, *c.loss), n)
+    indices(c.infeasible, len(c.rows))
+    for target, dual in c.steps:
+        indices((target,), n)
+        indices(dual, len(c.rows))
+
+
 def certificate(result, request=None):
     """These one-axis fits return one certificate for the final width solve."""
     assert len(result.certificates) == 1
     c, = result.certificates
+    check_indices(c)
     assert c.label == "width" and c.weights == {"width": 1}
     assert c.point and c.rows and c.objectives and len(set(c.names)) == len(c.names)
     stages = len(c.steps) if isinstance(c, Certificate) else 0
@@ -715,6 +749,18 @@ def check_pruning(result, calls):
     assert calls and all(call.pruning == result.pruning for call in calls)
     proofs = [uniqueness.analyse(call).certificate for call in calls]
     payload = sc.solver_request(result, calls, proofs)
+    # Require the entire pruning input on the wire, not just an accepted (possibly empty) replay.
+    call, = calls
+    variables = {var: i for i, var in enumerate(call.variables)}
+    expected = []
+    for label, rows in (("before", call.pruning.before), ("after", call.pruning.after)):
+        for row in rows:
+            forms = _exact_rows(row.alternatives, variables, {"width": Fraction(1)})
+            expected.append(f"{label} {sc._rows(forms)}")
+    lines = payload.splitlines()
+    assert [s for s in lines if s.startswith(("before ", "after "))] == expected, "missing pruning trace"
+    steps = [s.split()[:3] for s in lines if s.startswith("prune ")]
+    assert steps == [["prune", s.kind, str(s.position)] for s in call.pruning.steps], "wrong pruning steps"
     reply = core.request(payload)
     assert reply.startswith(f"ok solves={len(calls)} "), reply
 
@@ -1834,6 +1880,20 @@ def test_generality_plants():
     groups = param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75))
     check_groups(model, groups)
     first, last = groups
+    with pytest.raises(AssertionError, match="wrong optimizer descriptor"):
+        check_groups(model, [dict(item, optimizer=SGD) for item in groups])
+
+    def common_zero(*args, original=param_groups, **kwargs):
+        ordinary = original(*args, **kwargs)
+        if kwargs.get("stock"):
+            for group in ordinary + common_zero.engine:
+                group["lr"] = 0.
+        else:
+            common_zero.engine = ordinary
+        return ordinary
+
+    with patch(__name__ + ".param_groups", side_effect=common_zero), pytest.raises(AssertionError, match="wrong rendered lr"):
+        check(derived, rules, start, output)
     stock = param_groups(model, .125, 2**-10, ADAM, .25, base_betas=(.5, .75), stock=True)
     check_stock(groups, stock)
     for fault in (dict(params=first["params"] * 2), dict(params=last["params"]), dict(maximize=True),
@@ -2307,6 +2367,20 @@ def test_invalid_answers():
         return replace(original(*args, **kwargs), steps=())
 
     with patch.object(solve, "_pruned", erase_steps), pytest.raises(AssertionError, match="pruning trace"):
+        run("phase_gate", NOVEL["phase_gate"], False)
+
+    with patch.object(sc, "_pruning_lines", return_value=[]), pytest.raises(AssertionError, match="missing pruning trace"):
+        run("phase_gate", NOVEL["phase_gate"], False)
+
+    def wrap_row(*args, original=derive_for):
+        result = original(*args)
+        cert, = result.certificates
+        dual = next(d for _, d in cert.steps if d)
+        index = next(iter(dual))
+        dual[index - len(cert.rows)] = dual.pop(index)
+        return result
+
+    with patch(__name__ + ".derive_for", side_effect=wrap_row), pytest.raises(AssertionError, match="index out of domain"):
         run("phase_gate", NOVEL["phase_gate"], False)
 
     def fake_empty(*args, original=solve._pruned, **kwargs):
