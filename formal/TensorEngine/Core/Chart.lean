@@ -1,0 +1,361 @@
+/- Sparse interval polynomials in t = |x| (tail) or 1/|x| (germ), t ≥ 1.
+   A radius is stored without rounding roots: t^gap ≥ threshold. -/
+import TensorEngine.Core.ScalarTerm
+import TensorEngine.Core.MehlerApi
+
+namespace TensorEngine.Core.Chart
+
+structure Radius where
+  gap : Rat := 1
+  threshold : Rat := 1
+  deriving Inhabited
+
+def Radius.meet (a b : Radius) : Radius :=
+  ⟨min a.gap b.gap, max a.threshold b.threshold⟩
+
+/-- (c ± b) t^h. Zero radii on the coefficients give exact polynomial arithmetic. -/
+structure Term where
+  h : Rat
+  c : Rat
+  b : Rat := 0
+  deriving Inhabited
+
+def Term.mag (a : Term) := a.c.abs + a.b
+
+def Term.mul (a d : Term) : Term :=
+  ⟨a.h + d.h, a.c*d.c, a.c.abs*d.b + d.c.abs*a.b + a.b*d.b⟩
+
+abbrev Poly := List Term
+
+def put (a : Term) (p : Poly) : Poly :=
+  if a.c = 0 ∧ a.b = 0 then p else a :: p
+
+def insert (a : Term) : Poly → Poly
+  | [] => put a []
+  | d :: ds =>
+    if d.h < a.h then put a (d :: ds)
+    else if a.h = d.h then put ⟨d.h, a.c+d.c, a.b+d.b⟩ ds
+    else d :: insert a ds
+
+def plus : Poly → Poly → Poly
+  | [], q => q
+  | a :: p, q => insert a (plus p q)
+
+def times : Poly → Poly → Poly
+  | [], _ => []
+  | a :: p, q => plus (q.map a.mul) (times p q)
+
+def norm : Poly → Rat
+  | [] => 0
+  | a :: p => a.mag + norm p
+
+def top (d : Rat) : Poly → Rat
+  | [] => d
+  | a :: p => max a.h (top d p)
+
+structure Patch where
+  p : Poly
+  r : Radius := {}
+  deriving Inhabited
+
+def point (c : Rat) : Patch := ⟨put ⟨0, c, 0⟩ [], {}⟩
+def noise (h b : Rat) : Patch := ⟨put ⟨h, 0, b⟩ [], {}⟩
+def Patch.add (x y : Patch) : Patch := ⟨plus x.p y.p, x.r.meet y.r⟩
+def Patch.mul (x y : Patch) : Patch := ⟨times x.p y.p, x.r.meet y.r⟩
+def Patch.neg (x : Patch) := (point (-1)).mul x
+
+def Patch.pow (x : Patch) (n : Nat) : Patch :=
+  if n = 0 then point 1 else
+  let half := x.pow (n / 2)
+  let square := half.mul half
+  if n % 2 = 0 then square else square.mul x
+termination_by n
+decreasing_by omega
+
+structure Peak where
+  h : Rat
+  positive : Bool
+  lo : Rat
+  hi : Rat
+  r : Radius
+
+/-- Absorb the whole tail in half the distance of the leading interval from zero. -/
+def Patch.peak (x : Patch) : Option Peak := do
+  let a :: p := x.p | none
+  let gap := a.h - top (a.h-1) p
+  let l := (a.c.abs - a.b)/2
+  if 0 < gap ∧ 0 < l then
+    some ⟨a.h, decide (0 < a.c), l, a.mag + l, x.r.meet ⟨gap, norm p / l⟩⟩
+  else none
+
+def Patch.rectify (x : Patch) (absolute : Bool) : Patch :=
+  match x.peak with
+  | some k =>
+    if k.positive then { x with r := k.r }
+    else if absolute then { x.neg with r := x.neg.r.meet k.r } else ⟨[], k.r⟩
+  | none => ⟨(noise (top 0 x.p) (norm x.p)).p, x.r⟩
+
+def Patch.order (x : Patch) := match x.p with
+  | [] => 0
+  | a :: _ => top a.h x.p
+
+def window (h l u : Rat) (r : Radius) : Patch :=
+  ⟨[⟨h, (u+l)/2, (u-l)/2⟩], r⟩
+
+def Patch.inv (x : Patch) : Option Patch := do
+  let k ← x.peak
+  let z := window (-k.h) k.hi⁻¹ k.lo⁻¹ k.r
+  return if k.positive then z else z.neg
+
+def Patch.power (x : Patch) (b : Rat) : Option Patch := do
+  if x.p.isEmpty then return x
+  let k ← x.peak
+  let n := b.ceil.toNat
+  guard (b ≤ n)
+  return window (k.h*b) ((max 1 k.lo⁻¹)^n)⁻¹ ((max 1 k.hi)^n) k.r
+
+def unitBall := noise 0 1
+
+def Patch.bound (x : Patch) : Patch := ⟨(noise x.order (norm x.p)).p, x.r⟩
+
+/-- Substitute into |tanh u - u| ≤ u² or |tanh u - sign u| ≤ 1/u². -/
+def Patch.tanh (x : Patch) : Patch :=
+  if x.order < 0 then x.add (x.pow 2 |>.bound)
+  else if x.order = 0 then x.bound
+  else match x.peak with
+    | none => unitBall
+    | some k =>
+      (point (if k.positive then 1 else -1)).add { noise (-(k.h+k.h)) (k.lo⁻¹^2) with r := k.r }
+
+def Patch.sigmoid (x : Patch) : Patch :=
+  let half := point (1/2)
+  half.add (half.mul (half.mul x).tanh)
+
+def Patch.sin (x : Patch) : Patch :=
+  if x.order < 0 then
+    (x.add ((point (-1/6)).mul (x.pow 3))).add ((point 3).mul (x.pow 4)).bound
+  else unitBall
+
+def Patch.cos (x : Patch) : Patch :=
+  if x.order < 0 then (point 1).add x.bound else unitBall
+
+def Patch.gelu (x : Patch) : Patch :=
+  if x.order < 0 then ((point (1/2)).mul x).add (x.pow 2).bound
+  else (x.rectify false).add unitBall
+
+def Patch.softplus (x : Patch) : Patch :=
+  if x.order < 0 then (window 0 (1/2) 1 {}).add x.bound
+  else (x.rectify false).add unitBall
+
+def Patch.exp (x : Patch) : Option Patch := do
+  if x.p.isEmpty then return { point 1 with r := x.r }
+  if x.order < 0 then
+    let z := (point 1).add ((point 2).mul x.bound)
+    return { z with r := z.r.meet ⟨-x.order, norm x.p⟩ }
+  let k ← x.peak
+  guard (!k.positive)
+  return window 0 0 1 k.r
+
+inductive Unary
+  | neg | rect (absolute : Bool) | inv | natPow (n : Nat) | power (q : Rat)
+  | exp | sin | cos | tanh | sigmoid | silu | gelu | softplus
+
+inductive Binary
+  | add | sub | mul | div
+
+inductive Code
+  | input
+  | const (q : Rat)
+  | unary (op : Unary) (i : Nat)
+  | binary (op : Binary) (i j : Nat)
+
+/-- Resolver for the scalar projection. A pow exponent must be a literal node. -/
+def decode (nodes : Array Scalar.Node) (n : Scalar.Node) : Option Code :=
+  match n.op, n.args with
+  | .input .., [] => some .input
+  | .const q, [] => some (.const q)
+  | .co fn, [i] =>
+    match fn with
+    | "neg" => some (.unary .neg i)
+    | "abs" => some (.unary (.rect true) i)
+    | "relu" => some (.unary (.rect false) i)
+    | "sq" => some (.unary (.natPow 2) i)
+    | "identity" => some (.unary (.natPow 1) i)
+    | "sqrt" | "sqrt0" => some (.unary (.power (1/2)) i)
+    | "rsqrt" => some (.unary (.power (-1/2)) i)
+    | "reciprocal" => some (.unary .inv i)
+    | "exp" => some (.unary .exp i)
+    | "sin" => some (.unary .sin i)
+    | "cos" => some (.unary .cos i)
+    | "tanh" => some (.unary .tanh i)
+    | "sigmoid" => some (.unary .sigmoid i)
+    | "silu" => some (.unary .silu i)
+    | "gelu" => some (.unary .gelu i)
+    | "softplus" => some (.unary .softplus i)
+    | _ => none
+  | .co fn, [i, j] =>
+    match fn with
+    | "add" => some (.binary .add i j)
+    | "sub" => some (.binary .sub i j)
+    | "mul" => some (if i = j then .unary (.natPow 2) i else .binary .mul i j)
+    | "div" => some (.binary .div i j)
+    | "pow" => do
+      let some ⟨.const q,[]⟩ := nodes[j]? | none
+      return .unary (if q = (q.num.natAbs : Rat) then .natPow q.num.natAbs else .power q) i
+    | _ => none
+  | _, _ => none
+
+structure Algebra (α : Type) where
+  input : α
+  const : Rat → α
+  unary : Unary → α → Option α
+  binary : Binary → α → α → Option α
+
+def step {α} (a : Algebra α) (st : Array (Option α)) : Code → Option α
+  | .input => some a.input
+  | .const q => some (a.const q)
+  | .unary op i => (st[i]?.join).bind (a.unary op)
+  | .binary op i j => (st[i]?.join).bind fun x => (st[j]?.join).bind (a.binary op x)
+
+def eval {α} (a : Algebra α) (p : List Code) :=
+  (p.foldl (fun st n => st.push (step a st n)) #[]).back?.join
+
+structure Sides where
+  pos : Option Patch
+  neg : Option Patch
+
+structure Summary where
+  tail : Sides
+  germ : Sides
+  sign : Scalar.Sign := {}
+  continuous : Bool := true
+
+def Sides.get (x : Sides) (neg : Bool) := if neg then x.neg else x.pos
+
+def Summary.get (x : Summary) (near neg : Bool) :=
+  (if near then x.germ else x.tail).get neg
+
+def tabulate (f : Bool → Bool → Option Patch) (s : Scalar.Sign := {}) (c := true) : Summary :=
+  ⟨⟨f false false, f false true⟩, ⟨f true false, f true true⟩, s, c⟩
+
+def Summary.map (x : Summary) (f : Patch → Option Patch) (s : Scalar.Sign := {}) : Summary :=
+  tabulate (fun n b => (x.get n b).bind f) s x.continuous
+
+def Summary.zip (x y : Summary) (f : Patch → Patch → Patch) (s : Scalar.Sign) : Summary :=
+  tabulate (fun n b => (x.get n b).bind fun a => (y.get n b).map (f a)) s
+    (x.continuous && y.continuous)
+
+def Summary.neg (x : Summary) := x.map (some ∘ Patch.neg) x.sign.flip
+def Summary.add (x y : Summary) := x.zip y Patch.add (x.sign.add y.sign)
+def Summary.mul (x y : Summary) := x.zip y Patch.mul (x.sign.mul y.sign)
+
+def Summary.inv (x : Summary) : Option Summary :=
+  if x.sign.nonzero && x.continuous then some (x.map Patch.inv x.sign) else none
+
+def nn : Scalar.Sign := { nn := true }
+
+def Summary.power (x : Summary) (q : Rat) : Option Summary :=
+  if 0 < q ∧ x.sign.nn then some (x.map (fun p => p.power q) nn) else none
+
+def Summary.sigmoid (x : Summary) := x.map (some ∘ Patch.sigmoid) Scalar.positive
+
+def unary (op : Unary) (x : Summary) : Option Summary :=
+  match op with
+  | .neg => some x.neg
+  | .rect b => some (x.map (fun p => some (p.rectify b)) nn)
+  | .natPow n => some (x.map (fun p => some (p.pow n)) (if n % 2 = 0 then nn else {}))
+  | .inv => x.inv
+  | .power q => if q < 0 then x.inv.bind (·.power (-q)) else x.power q
+  | .tanh => some (x.map (some ∘ Patch.tanh))
+  | .sigmoid => some x.sigmoid
+  | .silu => some (x.mul x.sigmoid)
+  | .gelu => some (x.map (some ∘ Patch.gelu))
+  | .softplus => some { x.map (some ∘ Patch.softplus) nn with continuous := false }
+  | .exp => some (x.map Patch.exp Scalar.positive)
+  | .sin => some (x.map (some ∘ Patch.sin))
+  | .cos => some (x.map (some ∘ Patch.cos))
+
+def binary (op : Binary) (x y : Summary) : Option Summary :=
+  match op with
+  | .add => some (x.add y)
+  | .sub => some (x.add y.neg)
+  | .mul => some (x.mul y)
+  | .div => y.inv.map x.mul
+
+def calculus : Algebra Summary where
+  input := tabulate fun n b => some ⟨[⟨if n then -1 else 1, if b then -1 else 1, 0⟩], {}⟩
+  const q := tabulate (fun _ _ => some (point q)) (Scalar.literal .exact q)
+  unary := unary
+  binary := binary
+
+def Patch.below (x : Patch) (h : Rat) : Bool :=
+  decide (0 < x.r.gap) && (x.p.isEmpty || decide (x.order ≤ h))
+
+def Patch.attains (x : Patch) (h : Rat) :=
+  x.peak.any fun k => decide (k.h = h ∧ 0 < k.r.gap)
+
+structure Result where
+  degree : Rat
+  growth : Rat
+  pos : Bool
+  neg : Bool
+
+def check (x : Summary) (s : Rat) (a b p n : Patch) (h d g : Rat) : Option Result :=
+  if (s ≠ 0 ∧ 0 ≤ d ∧ d ≤ g ∧ (0 < s → g = d) ∧ (s < 0 → d = 0 ∨ x.continuous)) ∧
+      (if s < 0 then -d else d) = h ∧ a.below g ∧ b.below g ∧
+      p.below h ∧ n.below h ∧ (p.attains h ∨ n.attains h) then
+    some ⟨d, g, p.attains h, n.attains h⟩
+  else none
+
+/-- A side with only an upper bound can obstruct, but never supply, the lower witness. -/
+def decideAt (x : Summary) (s : Rat) : Option Result := do
+  let a ← x.tail.pos
+  let b ← x.tail.neg
+  let y := if s < 0 then x.germ else x.tail
+  let p ← y.pos
+  let n ← y.neg
+  let h := if p.p.isEmpty then n.order else if n.p.isEmpty then p.order else max p.order n.order
+  let d := if s < 0 then -h else h
+  let g := if s < 0 then max d (max a.order b.order) else d
+  check x s a b p n h d g
+
+def exponent (x : Summary) (s : Rat) : Option Rat := (decideAt x s).map (s * ·.degree)
+
+structure Reply where
+  charts : Summary
+  witness : Result
+  value : Rat
+
+def compute (p : List Code) (s : Rat) : Option Reply := do
+  let x ← eval calculus p
+  let k ← decideAt x s
+  return ⟨x, k, s*k.degree⟩
+
+open Protocol
+
+def readNode : Parser Scalar.Node := do
+  match ← token with
+  | "x" => return ⟨.input 0 {}, []⟩
+  | "q" => return ⟨.const (← rat), []⟩
+  | "f" => return ⟨.co (← token), ← ids⟩
+  | _ => throw "invalid chart node"
+
+open MehlerApi (showRat)
+
+def showPatch : Option Patch → String
+  | none => "_"
+  | some x => " ".intercalate ([toString x.p.length, showRat x.r.gap, showRat x.r.threshold] ++
+    x.p.flatMap fun a => [showRat a.h, showRat a.c, showRat a.b])
+
+def run : Parser String := do
+  let s ← rat
+  let nodes ← repeatP readNode (← nat)
+  if !(← get).isEmpty then throw "trailing input"
+  let some p := nodes.mapM (decode nodes.toArray) | return "_"
+  let some r := compute p s | return "_"
+  let k := r.witness
+  let x := r.charts
+  return " ".intercalate [showRat r.value, showRat k.degree, showRat k.growth, toString k.pos, toString k.neg,
+    showPatch x.tail.pos, showPatch x.tail.neg, showPatch x.germ.pos, showPatch x.germ.neg]
+
+end TensorEngine.Core.Chart
