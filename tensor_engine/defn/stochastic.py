@@ -83,7 +83,8 @@ def _project(rule, op, p, source, sweep):
     along = tuple(k for k, bit in enumerate(mask) if bit == "1")
     via = frozenset(parity.items()) if uses[0] == "1" else None
     read = [lineage.source(name, dims, via, along)]
-    if norm != "-":
+    # A proven zero projection keeps its update source, but reads no input norm at init.
+    if norm != "-" and op.output.name not in out.zeros:
         read.append(lineage.normed(lineage.norms(source) if norm == "nested" else source, dims))
     if uses[1] == "1":
         read.extend(lineage.onto(out.lineage[v.name], v.dims, dims) for v in sweep.fed[name, not p.transposed])
