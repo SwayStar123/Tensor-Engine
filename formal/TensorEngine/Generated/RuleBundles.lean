@@ -11,12 +11,13 @@ namespace TensorEngine
 /-- Attention as executed (`Ops.attend`: z_j = sum_k a_k b_kj), deterministic, EVERY draw, no hypothesis on the weights or the values beyond T, d >= 1: ms_j(z) <= T^2 ms(a) avgMs(b), where ms(a) is the mean square of the T weights and avgMs(b) the average over the keys of the values' per-key mean squares (Cauchy-Schwarz over the keys for every feature, summed over the features). This is the coherent end of claims.ATTEND_MEAN_PLUS_NOISE (the engine's `aligned_gain` over the keys, T^2): the worst case, so it survives training. It is attained: uniform weights 1/T on identical values give equality. For a probability row P (P_k >= 0, sum P = 1): every P_k <= 1 and ms(P) >= 1/T^2 (Cauchy-Schwarz: sum P^2 >= 1/T), so T^2 ms(P) >= 1 for any softmax weights (the identity the forward bound uses to read the values' common part). Not covered: any bound sharper than the worst case (that needs the values' independence, `attend_random_weights`).
     Used by: rules.delta (attend: the aligned gain T^2 of the sum over the keys) and rules.forward (attend: the weights' scale ms(P) >= 1/T^2); the attend forward of an average read coherent (`Assumptions.init_coherent`, its averaged count, the mean term at K_eff = 1; `fwdHyp_attend_coherent_of_claim`; the pool forward has no link); `AttendClaims` (its change channels). -/
 def attend_coherent_bound_identity : Prop :=
-  (∀ (T d : ℕ), 0 < T → 0 < d → ∀ (a : Fin T → ℝ) (b : Fin T → Fin d → ℝ),
+  (∀ (T d : ℕ) (hr_at_least_one_term : 0 < T) (hr_at_least_one_term : 0 < d), ∀ (a : Fin T → ℝ) (b : Fin T → Fin d → ℝ),
       Ops.meanSquare d (fun j => Ops.attend a fun k => b k j)
         ≤ (T : ℝ) ^ 2 * Ops.meanSquare T a * Rules.Bundles.avgMs b) ∧
-    (∀ (T : ℕ), 0 < T → ∀ P : Fin T → ℝ, (∀ k, 0 ≤ P k) → ∑ k, P k = 1 →
+    (∀ (T : ℕ) (hr_at_least_one_term : 0 < T), ∀ P : Fin T → ℝ,
+      ∀ (hd_nonnegative_weights : ∀ k, 0 ≤ P k) (hd_weights_sum_to_one : ∑ k, P k = 1),
       1 / (T : ℝ) ^ 2 ≤ Ops.meanSquare T P ∧ ∀ k, P k ≤ 1) ∧
-    ∀ (T d : ℕ), 0 < T → ∀ v : Fin d → ℝ,
+    ∀ (T d : ℕ) (hr_at_least_one_term : 0 < T), ∀ v : Fin d → ℝ,
       Ops.meanSquare d (fun j => Ops.attend (fun _ : Fin T => 1 / (T : ℝ)) fun _ => v j)
         = (T : ℝ) ^ 2 * Ops.meanSquare T (fun _ : Fin T => 1 / (T : ℝ)) * Rules.Bundles.avgMs (fun _ : Fin T => v)
 
@@ -25,10 +26,10 @@ def attend_coherent_bound_identity : Prop :=
 def attend_random_weights_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (T : ℕ) (P v : Fin T → Ω → ℝ),
-    (∀ k ω, 0 ≤ P k ω) →
-    (∀ ω, ∑ k, P k ω = 1) →
-    (∀ k, AEStronglyMeasurable (P k) volume) →
-    (∀ k, MemLp (v k) 2) →
+    ∀ (hd_nonnegative_weights : ∀ k ω, 0 ≤ P k ω),
+    ∀ (hd_weights_sum_to_one : ∀ ω, ∑ k, P k ω = 1),
+    ∀ (hr_measurable : ∀ k, AEStronglyMeasurable (P k) volume),
+    ∀ (hr_memlp_two : ∀ k, MemLp (v k) 2 volume),
     IndepFun (fun ω k => P k ω) (fun ω k => v k ω) →
     ∫ ω, (Ops.attend (fun k => P k ω) fun k => v k ω) ^ 2
         = ∑ k, ∑ k', (∫ ω, P k ω * P k' ω) * ∫ ω, v k ω * v k' ω ∧
@@ -43,7 +44,7 @@ def attend_random_weights_identity : Prop :=
 def attend_linear_values_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n d T : ℕ) (kv sd2 zz : ℝ) (z : Fin T → Fin n → ℝ) (W : Fin d → Fin n → Ω → ℝ) (P : Fin T → Ω → ℝ),
-    (∀ j c, MemLp (W j c) 2) →
+    ∀ (hr_memlp_two : ∀ j c, MemLp (W j c) 2 volume),
     (∀ j c c', c ≠ c' → ∫ ω, W j c ω * W j c' ω = 0) →
     (∀ j c, ∫ ω, (W j c ω) ^ 2 = sd2) →
     (∀ k, ∑ c, z k c ^ 2 = zz) →
@@ -59,11 +60,11 @@ def attend_linear_values_identity : Prop :=
 def attend_spread_product_identity : Prop :=
   (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ),
       (∀ k, 0 ≤ Ops.causalSoftmaxRow q s k) ∧ ∑ k, Ops.causalSoftmaxRow q s k = 1) ∧
-    ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (T : ℕ), 0 < T →
+    ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (T : ℕ) (hr_at_least_one_term : 0 < T),
       ∀ (q : Fin T) (s : Ω → Fin T → ℝ) (M c : ℝ),
         (∀ ω j k, j ≤ q → k ≤ q → s ω j - s ω k ≤ 2 * M) → (T : ℝ) ≤ c * (((q : ℕ) : ℝ) + 1) →
-        AEStronglyMeasurable (fun ω => Ops.meanSquare T (Ops.causalSoftmaxRow q (s ω))) volume →
-        ∀ Y : Ω → ℝ, Integrable Y → (∀ ω, 0 ≤ Y ω) →
+        ∀ (hr_measurable : AEStronglyMeasurable (fun ω => Ops.meanSquare T (Ops.causalSoftmaxRow q (s ω))) volume),
+        ∀ Y : Ω → ℝ, ∀ (hr_integrable : Integrable Y volume), (∀ ω, 0 ≤ Y ω) →
           Rules.Bundles.ProdBound (fun ω => Ops.meanSquare T (Ops.causalSoftmaxRow q (s ω))) Y
             (Real.exp (4 * M) * |c|)
 
@@ -71,7 +72,7 @@ def attend_spread_product_identity : Prop :=
     Used by: `deep_adam_bounds`: the per-op bundle `AttendClaims` (Proofs/RuleCheck/ConcreteAttn.lean), the only rule-level bundle of the attention block that was not derived (round 3); not `attn_plain_adam_bounds`, whose attend reads the score-value covariance and takes `AttendOverlapClaims` as a hypothesis (its witness `attn_witness_bounds` meets it from this bundle): for q, k, v of one fixed shared input W_v is independent of (W_q, W_k); what fails is the cross-mass bound rho at the values' common part when lambda P is comparable to it. -/
 def attend_claims_real_identity : Prop :=
   ∀ {A : Finset String} {r : String → ℝ} {keys eff ag : Rules.Exp} {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
-      [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {T d : ℝ → ℕ}
+      [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {T d : ℝ → ℕ}
       (R : Rules.Bundles.AttendReal A r keys eff ag Ω T d),
     Rules.AttendClaims A r R.D.qP R.D.qV R.D.qZ keys eff ag
 
@@ -79,22 +80,22 @@ def attend_claims_real_identity : Prop :=
     Used by: `deep_adam_bounds`: the `AttendClaims` slot when the scores are bounded on every draw (qk-norm with a bounded score scale, or zero-init queries) and the tokens are fixed, assumptions.SPREAD_ATTENTION_BEYOND_SAMPLE in pointwise form discharging p2; not `attn_plain`'s Gaussian W_q, W_k without qk-norm over a random embedding, nor the overlap branch (its token-Gram condition, a hypothesis here as rho is in `attend_claims_real`, fails at the values' common part when lambda P is comparable). -/
 def attend_claims_spread_identity : Prop :=
   ∀ {A : Finset String} {r : String → ℝ} {keys eff ag : Rules.Exp} {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
-      [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {T d n : ℝ → ℕ} (D : Rules.Bundles.AttendData Ω T d),
-    ag = keys → Rules.SizeTheta A r T keys → (∀ N : ℝ, 1 ≤ N → 0 < d N) →
+      [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {T d n : ℝ → ℕ} (D : Rules.Bundles.AttendData Ω T d),
+    ag = keys → Rules.SizeTheta A r T keys → ∀ (hr_at_least_one_term : ∀ N : ℝ, 1 ≤ N → 0 < d N),
     ∀ (q : ∀ N, Fin (T N)) (s : ∀ N, Ω N → Fin (T N) → ℝ) (M c : ℝ),
-    (∀ N ω, D.P N ω = Ops.causalSoftmaxRow (q N) (s N ω)) → (∀ N, AEMeasurable (s N) volume) →
+    ∀ (hd_attention_row : ∀ N ω, D.P N ω = Ops.causalSoftmaxRow (q N) (s N ω)) (hr_measurable : ∀ N, AEMeasurable (s N) volume),
     (∀ N ω j k, j ≤ q N → k ≤ q N → s N ω j - s N ω k ≤ 2 * M) →
     (∀ N, (T N : ℝ) ≤ c * (((q N : ℕ) : ℝ) + 1)) →
     ∀ (kv sd2 zz : ℝ → ℝ) (z : ∀ N, Fin (T N) → Fin (n N) → ℝ) (W : ∀ N, Ω N → Fin (d N) → Fin (n N) → ℝ),
-    (∀ N ω k j, D.V N ω k j = Ops.linear (kv N) (W N ω) (z N k) j) →
-    (∀ N j c, MemLp (fun ω => W N ω j c) 2) →
+    ∀ (hd_value_projection : ∀ N ω k j, D.V N ω k j = Ops.linear (kv N) (W N ω) (z N k) j),
+    ∀ (hr_memlp_two : ∀ N j c, MemLp (fun ω => W N ω j c) 2 volume),
     (∀ N j c c', c ≠ c' → ∫ ω, W N ω j c * W N ω j c' = 0) →
     (∀ N j c, ∫ ω, (W N ω j c) ^ 2 = sd2 N) →
     (∀ N k, ∑ c, z N k c ^ 2 = zz N) →
     (∀ N, IndepFun (s N) (W N)) →
     ∀ Km : ℝ, (∀ N : ℝ, 1 ≤ N →
       max (Rules.Bundles.gramMass (D.P N) (z N)) 0 * N ^ Rules.Exp.val A r eff ≤ Km * zz N) →
-    (∀ c N k j, MemLp (fun ω => D.DV c N ω k j) 2) →
+    ∀ (hr_memlp_two : ∀ c N k j, MemLp (fun ω => D.DV c N ω k j) 2 volume),
     ∀ K1 K3 : ℝ,
     (∀ c N, Rules.Bundles.ProdBound (fun ω => Ops.meanSquare (T N) (D.DP c N ω))
       (fun ω => Rules.Bundles.avgMs (D.V N ω)) K1) →
@@ -107,7 +108,7 @@ def attend_claims_spread_identity : Prop :=
 def residual_depth_sums_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n M : ℕ) (y : Fin M → Fin n → Ω → ℝ),
-    (∀ m i, MemLp (y m i) 2) →
+    ∀ (hr_memlp_two : ∀ m i, MemLp (y m i) 2 volume),
     (∫ ω, Ops.meanSquare n (fun i => ∑ m, y m i ω)
         = ∑ m, ∑ m', ∫ ω, Rules.Bundles.cross (fun i => y m i ω) (fun i => y m' i ω)) ∧
     (∀ ω, Ops.meanSquare n (fun i => ∑ m, y m i ω) ≤ (M : ℝ) * ∑ m, Ops.meanSquare n (fun i => y m i ω)) ∧
@@ -122,9 +123,10 @@ def residual_depth_sums_identity : Prop :=
 /-- The least forced-response constant for a finite-dimensional linear recurrence is the square root of its response Gram norm, with a nonzero attaining forcing.
     Used by: formal statement only (the engine does not read the finite-dimensional attainment result). -/
 def forced_response_exact_identity : Prop :=
-  ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [Nontrivial E]
-      (A : ℕ → E →L[ℝ] E) {L : ℕ}, 1 ≤ L → ∀ {m : ℕ}, m ≤ L →
-      (∀ d u : ℕ → E, (∀ l < L, u (l + 1) = A l (u l) + d l) →
+  ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+      [hd_response_space : FiniteDimensional ℝ E] [hd_response_space : Nontrivial E]
+      (A : ℕ → E →L[ℝ] E) {L : ℕ} (hr_at_least_one_term : 1 ≤ L), ∀ {m : ℕ} (hd_response_index : m ≤ L),
+      (∀ d u : ℕ → E, ∀ (hd_forced_response : ∀ l < L, u (l + 1) = A l (u l) + d l),
         ‖u m‖ ^ 2 ≤ ‖HDepth.gram A L m‖ * HDepth.forcingSq L (u 0) d) ∧
       ∃ d u : ℕ → E, (∀ l < L, u (l + 1) = A l (u l) + d l) ∧
         0 < HDepth.forcingSq L (u 0) d ∧
@@ -135,8 +137,8 @@ def forced_response_exact_identity : Prop :=
     Read by (generated): primitives.residual.Residual.rule_set.delta, primitives.depth_push.DepthPush.rule_set.delta. -/
 def forced_response_near_identity_identity : Prop :=
   ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
-      (A : ℕ → ℕ → E →L[ℝ] E) {K p : ℝ}, 0 ≤ K → p ≤ -1 →
-      (∀ L, 1 ≤ L → ∀ l < L, ‖A L l - 1‖ ≤ K * (L : ℝ) ^ p) →
+      (A : ℕ → ℕ → E →L[ℝ] E) {K p : ℝ}, ∀ (hp_grown_map_near_identity : 0 ≤ K) (hp_grown_map_near_identity : p ≤ -1),
+      ∀ (hp_grown_map_near_identity : ∀ L, 1 ≤ L → ∀ l < L, ‖A L l - 1‖ ≤ K * (L : ℝ) ^ p),
       ∃ C : ℝ, C = Real.sqrt 2 * Real.exp K ∧ ∀ {L : ℕ}, 1 ≤ L → ∀ d u : ℕ → E,
         (∀ l < L, u (l + 1) = A L l (u l) + d l) → ∀ {m : ℕ}, m ≤ L →
           ‖u m‖ ≤ C * Real.sqrt (HDepth.forcingSq L (u 0) d)
@@ -144,8 +146,8 @@ def forced_response_near_identity_identity : Prop :=
 /-- Exponent reading of `forced_response_near_identity_identity` (coefficients generated from the engine). -/
 def forced_response_near_identity_scaling : Prop :=
   ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
-      (A : ℕ → ℕ → E →L[ℝ] E) {K p : ℝ}, 0 ≤ K → p ≤ -1 →
-      (∀ L, 1 ≤ L → ∀ l < L, ‖A L l - 1‖ ≤ K * (L : ℝ) ^ p) →
+      (A : ℕ → ℕ → E →L[ℝ] E) {K p : ℝ}, ∀ (hp_grown_map_near_identity : 0 ≤ K) (hp_grown_map_near_identity : p ≤ -1),
+      ∀ (hp_grown_map_near_identity : ∀ L, 1 ≤ L → ∀ l < L, ‖A L l - 1‖ ≤ K * (L : ℝ) ^ p),
       ∃ C : ℝ, ∀ {L : ℕ}, 1 ≤ L → ∀ d u : ℕ → E,
         (∀ l < L, u (l + 1) = A L l (u l) + d l) → ∀ {m : ℕ}, m ≤ L →
           ‖u m‖ ≤ C * (L : ℝ) ^ (0 : ℝ) * Real.sqrt (HDepth.forcingSq L (u 0) d)
@@ -155,9 +157,9 @@ def forced_response_near_identity_scaling : Prop :=
 def residual_branch_orthogonal_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n m : ℕ) (a : Fin n → Ω → ℝ) (w : Fin m → Ω → ℝ) (W : Fin n → Fin m → Ω → ℝ),
-    (∀ i, MemLp (a i) 2) →
-    (∀ c, MemLp (w c) 2) →
-    (∀ i c, MemLp (W i c) 2) →
+    ∀ (hr_memlp_two : ∀ i, MemLp (a i) 2 volume),
+    ∀ (hr_memlp_two : ∀ c, MemLp (w c) 2 volume),
+    ∀ (hr_memlp_two : ∀ i c, MemLp (W i c) 2 volume),
     IndepFun (fun ω i c => W i c ω) (fun ω => ((fun i => a i ω), (fun c => w c ω))) →
     (∀ i c, ∫ ω, W i c ω = 0) →
     ∀ kf : ℝ, ∫ ω, Rules.Bundles.cross (fun i => a i ω) (fun i => (∑ c, W i c ω * w c ω) * kf) = 0
@@ -165,10 +167,10 @@ def residual_branch_orthogonal_identity : Prop :=
 /-- Semantics: for every N, a probability space Omega N; a tensor's quantity is its expected mean square (`Rules.EQ`), a change's the expected mean square of the change of the executed op when its inputs move by their channel changes (shared / local / prop / prop_grown), as for every other per-op bundle (Link3-9). A real residual stack (`Rules.Bundles.ResData`: the start X with n entries, L branches B_l, the multiplier kf; output entrywise `Ops.residualStack` kf X_i (B_.i) = X_i + kf sum_l B_li), with every entry in L^2 and every branch orthogonal to the start and to every other branch in expected normalised inner product (E cross(X, B_l) = 0, E cross(B_l, B_l') = 0 for l != l'): E ms Z = E ms X + kf^2 sum_l E ms B_l exactly. This is claims.RESIDUAL_FORWARD with a random start and the branch sum not required to be mean zero (only the two kinds of cross terms, start-branch and branch-branch, vanish). Not covered: non-orthogonal branches (then `residual_depth_sums` (1) gives the exact value with the cross terms).
     Used by: `ResidualClaims` (its forward identity); claims.RESIDUAL_FORWARD for a random start and branches of a real stack. -/
 def residual_stack_forward_real_identity : Prop :=
-  ∀ {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {n Lb : ℝ → ℕ}
+  ∀ {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {n Lb : ℝ → ℕ}
       (D : Rules.Bundles.ResData Ω n Lb) (N : ℝ),
-    (∀ i, MemLp (fun ω => D.X N ω i) 2) →
-    (∀ l i, MemLp (fun ω => D.B N l ω i) 2) →
+    ∀ (hr_memlp_two : ∀ i, MemLp (fun ω => D.X N ω i) 2 volume),
+    ∀ (hr_memlp_two : ∀ l i, MemLp (fun ω => D.B N l ω i) 2 volume),
     (∀ l, ∫ ω, Rules.Bundles.cross (fun i => D.X N ω i) (fun i => D.B N l ω i) = 0) →
     (∀ l l', l ≠ l' →
       ∫ ω, Rules.Bundles.cross (fun i => D.B N l ω i) (fun i => D.B N l' ω i) = 0) →
@@ -179,7 +181,7 @@ def residual_stack_forward_real_identity : Prop :=
     Used by: `deep_adam_bounds`: the per-op bundle `ResidualClaims` (Proofs/RuleCheck/ConcreteDeep.lean) of both residual sums, not derived in round 3; `rules.forward` / `rules.delta` (residual). -/
 def residual_claims_real_identity : Prop :=
   ∀ {A : Finset String} {r : String → ℝ} {k d : Rules.Exp} {ods : Fin 4 → List Rules.Exp} {Ω : ℝ → Type}
-      [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {n Lb : ℝ → ℕ}
+      [∀ N, MeasureSpace (Ω N)] [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {n Lb : ℝ → ℕ}
       (R : Rules.Bundles.ResidualReal A r k d ods Ω n Lb),
     Rules.ResidualClaims A r R.D.qx R.D.qb R.D.qz k d ods
 
@@ -187,18 +189,19 @@ def residual_claims_real_identity : Prop :=
     Used by: `deep_adam_bounds`: the per-op bundle `ResidualClaims` with the engine's depth readings (`Deep.ods`, the residual rule's `sum_gains`) from blocks ending in a random matrix. -/
 def residual_claims_last_matrix_identity : Prop :=
   ∀ {A : Finset String} {r : String → ℝ} {k : Rules.Exp} {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
-      [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {n Lb m : ℝ → ℕ} (D : Rules.Bundles.ResData Ω n Lb),
+      [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {n Lb m : ℝ → ℕ} (D : Rules.Bundles.ResData Ω n Lb),
     Rules.SizeTheta A r Lb (Rules.Deep.depth 1) → Rules.Upper A r (fun N => D.kf N ^ 2) k →
-    (∀ N i, MemLp (fun ω => D.X N ω i) 2) → (∀ N l i, MemLp (fun ω => D.B N l ω i) 2) →
-    (∀ c N i, MemLp (fun ω => D.DX c N ω i) 2) → (∀ c N l i, MemLp (fun ω => D.DB c N l ω i) 2) →
+    ∀ (hr_memlp_two : ∀ N i, MemLp (fun ω => D.X N ω i) 2 volume) (hr_memlp_two : ∀ N l i, MemLp (fun ω => D.B N l ω i) 2 volume),
+    ∀ (hr_memlp_two : ∀ c N i, MemLp (fun ω => D.DX c N ω i) 2 volume) (hr_memlp_two : ∀ c N l i, MemLp (fun ω => D.DB c N l ω i) 2 volume),
     ∀ (W : ∀ N, Fin (Lb N) → Ω N → Fin (n N) → Fin (m N) → ℝ) (w dw : ∀ N, Fin (Lb N) → Ω N → Fin (m N) → ℝ),
-    (∀ N l ω i, D.B N l ω i = ∑ c, W N l ω i c * w N l ω c) →
-    (∀ N l ω i, D.DB 2 N l ω i = ∑ c, W N l ω i c * dw N l ω c) →
-    (∀ N l i c, MemLp (fun ω => W N l ω i c) 2) → (∀ N l c, MemLp (fun ω => w N l ω c) 2) →
-    (∀ N l c, MemLp (fun ω => dw N l ω c) 2) → (∀ N l i c, ∫ ω, W N l ω i c = 0) →
+    ∀ (hd_last_matrix : ∀ N l ω i, D.B N l ω i = ∑ c, W N l ω i c * w N l ω c),
+    ∀ (hd_last_matrix : ∀ N l ω i, D.DB 2 N l ω i = ∑ c, W N l ω i c * dw N l ω c),
+    ∀ (hr_memlp_two : ∀ N l i c, MemLp (fun ω => W N l ω i c) 2 volume) (hr_memlp_two : ∀ N l c, MemLp (fun ω => w N l ω c) 2 volume),
+    ∀ (hr_memlp_two : ∀ N l c, MemLp (fun ω => dw N l ω c) 2 volume), (∀ N l i c, ∫ ω, W N l ω i c = 0) →
     (∀ N l, IndepFun (W N l) (fun ω => (D.X N ω, w N l ω))) →
     (∀ N l l', l' < l → IndepFun (W N l) (fun ω => (D.B N l' ω, w N l ω))) →
-    (∀ N l l', l' < l → IndepFun (W N l) (fun ω => (D.DB 2 N l' ω, dw N l ω))) →
+    ∀ (hp_gradient_independence_the_init_weights_independent_of_the_changes_reaching_them_gia_ :
+      ∀ N l l', l' < l → IndepFun (W N l) (fun ω => (D.DB 2 N l' ω, dw N l ω)) volume),
     Rules.ResidualClaims A r D.qx D.qb D.qz k (Rules.Deep.depth 1) Rules.Deep.ods
 
 end TensorEngine

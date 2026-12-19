@@ -117,7 +117,8 @@ MUON_BATCH_EXECUTED = Claim(
     terms=(),
     lean_identity=lean_ns("""
 ∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ) {n : ℕ}
-  (Ws : Programs.Idx (C.lay.tK + 1) n → ℝ), 0 < C.B → ∀ t ≤ C.T, ∀ b < C.B,
+  (Ws : Programs.Idx (C.lay.tK + 1) n → ℝ), ∀ (hr_at_least_one_term : 0 < C.B),
+  ∀ t (hd_step_index : t ≤ C.T), ∀ b (hd_batch_index : b < C.B),
   BatchLimit.netOut act (§muState C μ ks act dact dl η lam Ws ε0 t).2.1 (§muState C μ ks act dact dl η lam Ws ε0 t).1
       (§muState C μ ks act dact dl η lam Ws ε0 t).2.2.1 (C.x b)
     = §muMo C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws (C.lay.outIdx (t * C.B + b)) ∧
@@ -140,7 +141,8 @@ MUON_BATCH_EXECUTED = Claim(
 MOM_STAR = "§muMomStar C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam"
 
 # The frozen-route hypotheses: regularity, and the executed normalisation continuous at the limit Frobenius moments.
-_HYPS = lean_ns("""0 < C.B → Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) →
+_HYPS = lean_ns("""∀ (hr_at_least_one_term : 0 < C.B),
+  Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) →
   (∃ B, ∀ x, |dact x| ≤ B) → 0 ≤ ε0 → (0 < ε0 ∨ ∀ w < C.T, 0 < §tauB C μ (""" + MOM_STAR + """) w) →""")
 
 _HYPS_TEXT = ("Hypotheses: B ≥ 1; act, act' (dact), every ℓ'_b (dl b) Lipschitz (for every b; only b < B are read, so this "
@@ -172,16 +174,18 @@ _ZROW = lean_ns("""Programs.GenX.zG C.lay.tMat C.lay.tTr (fun _ => 1)
               (§muPsi C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) C.lay.tK C.lay.tK) ξ""")
 
 _MLIM = lean_ns("""
-  (∀ b < C.lay.tK, ∀ (ε : ℝ), 0 < ε →
+  (∀ b (hd_program_index : b < C.lay.tK), ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
           |§muMo C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws b - """ + MOM_STAR + """ b|})
         Filter.atTop (nhds 0)) ∧
-    (∀ (f : (Fin C.lay.tK → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
+    (∀ (f : (Fin C.lay.tK → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
+      ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤ |(∑ i, f
           (§muG C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws i)) / n
         - ∫ ξ, f (""" + _ZROW + """) ∂(Programs.stdPi C.lay.tK)|})
         Filter.atTop (nhds 0)) ∧
-    (∀ t ≤ C.T, ∀ b < C.B, ∀ (ε : ℝ), 0 < ε →
+    (∀ t (hd_step_index : t ≤ C.T), ∀ b (hd_batch_index : b < C.B),
+      ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
           |BatchLimit.netOut act (§muState C μ ks act dact dl η lam Ws ε0 t).2.1 (§muState C μ ks act dact dl η lam Ws ε0 t).1
               (§muState C μ ks act dact dl η lam Ws ε0 t).2.2.1 (C.x b)
@@ -241,7 +245,8 @@ MUON_BATCH_TRAINED_AVERAGES = Claim(
     lean_identity=lean_ns("""
 ∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ),
   """) + _HYPS + lean_ns("""
-  ∀ t ≤ C.T, ∀ b < C.B, ∀ (k : Fin 3) (φ : ℝ → ℝ), Programs.GenX.Lip φ → ∀ ε : ℝ, 0 < ε →
+  ∀ t (hd_step_index : t ≤ C.T), ∀ b (hd_batch_index : b < C.B),
+    ∀ (k : Fin 3) (φ : ℝ → ℝ), Programs.GenX.Lip φ → ∀ ε : ℝ, ∀ (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
         |(∑ i, φ (§trainQ C μ ks act dact dl η lam ε0 Ws k t b i)) / n
           - ∫ ξ, φ (""" + TRAINED_LIMIT + """) ∂(Programs.stdPi C.lay.tK)|})
@@ -281,21 +286,23 @@ MUON_BATCH_PIVOTS = Claim(
     terms=(),
     lean_identity=lean_ns("""
 (∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ),
-  0 < C.B → §FwdCond C act dact →
+  ∀ (hr_at_least_one_term : 0 < C.B), §FwdCond C act dact →
   Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) → 0 ≤ ε0 → η ≠ 0 →
   (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ b < C.B, ∀ f, dl b f ≠ 0) →
   (∃ B, ∀ x, |act x| ≤ B) → μ ≠ -1 →
-  (∀ w < C.T, 0 < §tauB C μ (""" + MOM_STAR + """) w) ∧
-    (∀ b < C.lay.tK, ∀ (ε : ℝ), 0 < ε →
+  (∀ w (hd_step_index : w < C.T), 0 < §tauB C μ (""" + MOM_STAR + """) w) ∧
+    (∀ b (hd_program_index : b < C.lay.tK), ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
           |§muMo C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws b - """ + MOM_STAR + """ b|})
         Filter.atTop (nhds 0)) ∧
-    (∀ (f : (Fin C.lay.tK → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
+    (∀ (f : (Fin C.lay.tK → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p →
+      ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤ |(∑ i, f
           (§muG C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws i)) / n
         - ∫ ξ, f (""" + _ZROW + """) ∂(Programs.stdPi C.lay.tK)|})
         Filter.atTop (nhds 0)) ∧
-    (∀ t ≤ C.T, ∀ b < C.B, ∀ (ε : ℝ), 0 < ε →
+    (∀ t (hd_step_index : t ≤ C.T), ∀ b (hd_batch_index : b < C.B),
+      ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
           |BatchLimit.netOut act (§muState C μ ks act dact dl η lam Ws ε0 t).2.1 (§muState C μ ks act dact dl η lam Ws ε0 t).1
               (§muState C μ ks act dact dl η lam Ws ε0 t).2.2.1 (C.x b)
@@ -324,7 +331,8 @@ MUON_BATCH_WITNESS = Claim(
                "limit variable of the theorems themselves (n : ℕ)."),
     terms=(),
     lean_identity=lean_ns("""
-∀ T B : ℕ, 0 < B → ∃ C : §Cfg, C.T = T ∧ C.B = B ∧ 0 < C.B ∧ (Matrix.of fun a b : Fin C.B => C.ker a b).det ≠ 0 ∧
+∀ T B : ℕ, ∀ (hr_at_least_one_term : 0 < B),
+  ∃ C : §Cfg, C.T = T ∧ C.B = B ∧ 0 < C.B ∧ (Matrix.of fun a b : Fin C.B => C.ker a b).det ≠ 0 ∧
   Programs.GenX.Lip Real.tanh ∧ Programs.GenX.Lip (fun y => 1 - Real.tanh y ^ 2) ∧
   (∀ b : ℕ, Programs.GenX.Lip ((fun _ : ℕ => Programs.GenX.dlogistic) b)) ∧ Function.Injective Real.tanh ∧
   (∀ x, 1 - Real.tanh x ^ 2 ≠ 0) ∧ (∃ y1 y2, 1 - Real.tanh y1 ^ 2 ≠ 1 - Real.tanh y2 ^ 2) ∧
@@ -362,22 +370,24 @@ MUON_BATCH_REPEATED = Claim(
                "trained quantities of the distinct batch transfer the same way (not formalized)."),
     terms=(),
     lean_identity=lean_ns("""
-(∀ (C : §Cfg) (B : ℕ) (σ : ℕ → ℕ) (s : ℕ → ℝ) (dl dl' : ℕ → ℝ → ℝ) (act dact : ℝ → ℝ) (hB : 0 < C.B)
-   (hle : C.B ≤ B), Programs.Agg C.B B σ s dl dl' → (∀ b < B, ∀ z, act (s b * z) = s b * act z) →
+(∀ (C : §Cfg) (B : ℕ) (σ : ℕ → ℕ) (s : ℕ → ℝ) (dl dl' : ℕ → ℝ → ℝ) (act dact : ℝ → ℝ) (hr_at_least_one_term : 0 < C.B)
+   (hd_expanded_batch : C.B ≤ B), Programs.Agg C.B B σ s dl dl' → (∀ b < B, ∀ z, act (s b * z) = s b * act z) →
    (∀ b < B, s b ≠ 0 → ∀ z, dact (s b * z) = dact z) → ∀ (μ : ℝ) (ks : ℕ) (η lam ε0 : ℝ) {n : ℕ}
    (Ws : Programs.Idx ((§expCfg C B σ s).lay.tK + 1) n → ℝ) (t : ℕ),
    §muState (§expCfg C B σ s) μ ks act dact dl η lam Ws ε0 t
-     = §muState C μ ks act dact dl' η lam (Programs.resWs (§tK_mono C σ s hle) Ws) ε0 t) ∧
-(∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ) (m : ℕ), 0 < m →
+     = §muState C μ ks act dact dl' η lam (Programs.resWs (§tK_mono C σ s hd_expanded_batch) Ws) ε0 t) ∧
+(∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ) (m : ℕ),
+  ∀ (hr_at_least_one_term : 0 < m),
   """ + _HYPS + """
-  ∀ t ≤ C.T, ∀ b < m * C.B, ∀ (ε : ℝ), 0 < ε →
+  ∀ t (hd_step_index : t ≤ C.T), ∀ b (hd_batch_index : b < m * C.B),
+      ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw ((§repCfg m C).lay.tK + 1) n {Ws | ε ≤
         |BatchLimit.netOut act (§muState (§repCfg m C) μ ks act dact (fun b => dl (b / m)) η lam Ws ε0 t).2.1
             (§muState (§repCfg m C) μ ks act dact (fun b => dl (b / m)) η lam Ws ε0 t).1
             (§muState (§repCfg m C) μ ks act dact (fun b => dl (b / m)) η lam Ws ε0 t).2.2.1 ((§repCfg m C).x b)
           - """ + MOM_STAR + """ (C.lay.outIdx (t * C.B + b / m))|})
       Filter.atTop (nhds 0)) ∧
-(∀ T B' m : ℕ, 0 < B' → 2 ≤ m →
+(∀ T B' m : ℕ, ∀ (hr_at_least_one_term : 0 < B'), 2 ≤ m →
   (Matrix.of fun a b : Fin (§witnessCfg T B').B => (§witnessCfg T B').ker a b).det ≠ 0 ∧
   (Matrix.of fun a b : Fin (§repCfg m (§witnessCfg T B')).B => (§repCfg m (§witnessCfg T B')).ker a b).det = 0)
 """),
@@ -411,13 +421,15 @@ MUON_BATCH_TANH_WEIGHTED = Claim(
     terms=(),
     lean_identity=lean_ns("""
 (∀ (C : §Cfg) (B : ℕ) (σ mult : ℕ → ℕ) (s ys κ : ℕ → ℝ) (μ : ℝ) (ks : ℕ) (η lam ε0 : ℝ),
-  (∀ b < B, σ b < C.B) → (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → (∀ b < B, s b ≠ 0 → s b * ys b = κ (σ b)) →
-  (∀ u < C.B, ((Finset.range B).filter fun b => σ b = u ∧ s b ≠ 0).card = mult u) →
-  (∀ u < C.B, 0 < mult u) → 0 < C.B → 0 ≤ ε0 →
+  ∀ (hd_batch_map : ∀ b < B, σ b < C.B),
+  (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → (∀ b < B, s b ≠ 0 → s b * ys b = κ (σ b)) →
+  ∀ (hd_multiplicity : ∀ u < C.B, ((Finset.range B).filter fun b => σ b = u ∧ s b ≠ 0).card = mult u),
+  (∀ u < C.B, 0 < mult u) → ∀ (hr_at_least_one_term : 0 < C.B), 0 ≤ ε0 →
   (0 < ε0 ∨ (∀ w < C.T, 0 < §tauB C μ (§muMomStar C μ ks (Programs.GenX.Muon.nzExec ε0) """ + _TANH + """
     (fun u f => (C.B : ℝ) * mult u / B * Programs.GenX.ylogistic (κ u) f) η lam) w) ∨
     (Programs.AdamBatch.SignDistinct C.B C.x ∧ (∀ u < C.B, κ u ≠ 0) ∧ η ≠ 0 ∧ μ ≠ -1)) →
-  ∀ t ≤ C.T, ∀ b < B, ∀ (ε : ℝ), 0 < ε →
+  ∀ t (hd_step_index : t ≤ C.T), ∀ b (hd_batch_index : b < B),
+      ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw ((§expCfg C B σ s).lay.tK + 1) n {Ws | ε ≤
         |BatchLimit.netOut Real.tanh """ + _EXP + """.2.1 """ + _EXP + """.1
             """ + _EXP + """.2.2.1 ((§expCfg C B σ s).x b)

@@ -12,11 +12,12 @@ namespace TensorEngine
 def dropout_forward_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (q : ℝ) (m x : Ω → ℝ),
-    0 < q → q ≤ 1 →
-    Measurable m → Measurable x → MemLp x 2 →
-    (∀ ω, m ω = 0 ∨ m ω = 1) →
-    ∫ ω, m ω = q →
-    IndepFun m x →
+    0 < q → ∀ (hd_probability_range : q ≤ 1),
+    ∀ (hr_measurable : Measurable m), ∀ (hr_measurable : Measurable x),
+    ∀ (hr_memlp_two : MemLp x 2 volume),
+    ∀ (hd_bernoulli_mask : ∀ ω, m ω = 0 ∨ m ω = 1),
+    ∀ (hd_bernoulli_mask : ∫ ω, m ω = q),
+    ∀ (hp_fresh_masks : IndepFun m x volume),
     ∫ ω, m ω * x ω / q = ∫ ω, x ω ∧
     ∫ ω, (m ω * x ω / q) ^ 2 = (1 + (1 - q) / q) * ∫ ω, (x ω) ^ 2 ∧
     ∫ ω, (m ω * x ω / q) ^ 2 = (∫ ω, (x ω) ^ 2) / q
@@ -33,17 +34,17 @@ def dropout_forward_scaling : Prop :=
 def dropout_noise_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (q : ℝ) (m x : Fin n → Ω → ℝ),
-    (0 < q) → (q ≤ 1) →
-    (∀ i, Measurable (m i)) → (∀ i, Measurable (x i)) →
-    (∀ i, MemLp (x i) 2) →
-    (∀ i ω, m i ω = 0 ∨ m i ω = 1) →
-    (∀ i, ∫ ω, m i ω = q) →
-    (∀ i j, i ≠ j → IndepFun (m i) (m j)) →
-    IndepFun (fun ω j => m j ω) (fun ω j => x j ω) →
-    (∀ i (f : (Fin n → ℝ) → ℝ), Measurable f → (∃ C, ∀ v, |f v| ≤ C) →
+    (0 < q) → ∀ (hd_probability_range : (q ≤ 1)),
+    ∀ (hr_measurable : ∀ i, Measurable (m i)), ∀ (hr_measurable : ∀ i, Measurable (x i)),
+    ∀ (hr_memlp_two : ∀ i, MemLp (x i) 2 volume),
+    ∀ (hd_bernoulli_mask : ∀ i ω, m i ω = 0 ∨ m i ω = 1),
+    ∀ (hd_bernoulli_mask : ∀ i, ∫ ω, m i ω = q),
+    ∀ (hp_fresh_masks : ∀ i j, i ≠ j → IndepFun (m i) (m j) volume),
+    ∀ (hp_fresh_masks : IndepFun (fun ω j => m j ω) (fun ω j => x j ω) volume),
+    (∀ i (f : (Fin n → ℝ) → ℝ), ∀ (hd_test_function : Measurable f), ∀ (hd_test_function : (∃ C, ∀ v, |f v| ≤ C)),
       ∫ ω, (m i ω * x i ω / q - x i ω) * f (fun j => x j ω) = 0) ∧
     (∀ i j, ∫ ω, (m i ω * x i ω / q - x i ω) * x j ω = 0) ∧
-    (∀ i j, i ≠ j →
+    (∀ i j, ∀ (hd_distinct_indices : i ≠ j),
       ∫ ω, (m i ω * x i ω / q - x i ω) * (m j ω * x j ω / q - x j ω) = 0) ∧
     (∀ i, ∫ ω, (m i ω * x i ω / q - x i ω) ^ 2 = (1 - q) / q * ∫ ω, (x i ω) ^ 2)
 
@@ -57,11 +58,12 @@ def dropout_noise_scaling : Prop :=
 def dropout_noise_sum_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (q : ℝ) (m w x : Fin n → Ω → ℝ),
-    0 < q → q ≤ 1 →
-    (∀ i, Measurable (m i)) → (∀ i, Measurable (w i)) → (∀ i, Measurable (x i)) →
-    (∀ i, MemLp (fun ω => w i ω * x i ω) 2) →
-    (∀ i ω, m i ω = 0 ∨ m i ω = 1) →
-    (∀ i, ∫ ω, m i ω = q) →
+    0 < q → ∀ (hd_probability_range : q ≤ 1),
+    ∀ (hr_measurable : ∀ i, Measurable (m i)), ∀ (hr_measurable : ∀ i, Measurable (w i)),
+    ∀ (hr_measurable : ∀ i, Measurable (x i)),
+    ∀ (hr_memlp_two : ∀ i, MemLp (fun ω => w i ω * x i ω) 2 volume),
+    ∀ (hd_bernoulli_mask : ∀ i ω, m i ω = 0 ∨ m i ω = 1),
+    ∀ (hd_bernoulli_mask : ∀ i, ∫ ω, m i ω = q),
     (∀ i j, i ≠ j → IndepFun (m i) (m j)) →
     IndepFun (fun ω j => m j ω) (fun ω j => (w j ω, x j ω)) →
     ∫ ω, (∑ i, w i ω * (m i ω * x i ω / q - x i ω)) ^ 2
@@ -78,14 +80,14 @@ def dropout_noise_sum_scaling : Prop :=
 def dropout_fresh_pair_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (q : ℝ) (m m' x x' : Fin n → Ω → ℝ),
-    0 < q → q ≤ 1 →
-    (∀ i, Measurable (m i)) → (∀ i, Measurable (m' i)) →
-    (∀ i, Measurable (x i)) → (∀ i, Measurable (x' i)) →
-    (∀ i, MemLp (x i) 2) → (∀ i, MemLp (x' i) 2) →
-    (∀ i ω, m i ω = 0 ∨ m i ω = 1) → (∀ i ω, m' i ω = 0 ∨ m' i ω = 1) →
-    (∀ i, ∫ ω, m i ω = q) → (∀ i, ∫ ω, m' i ω = q) →
-    iIndepFun (Sum.elim m m') →
-    IndepFun (fun ω (p : Fin n ⊕ Fin n) => Sum.elim m m' p ω) (fun ω j => (x j ω, x' j ω)) →
+    0 < q → ∀ (hd_probability_range : q ≤ 1),
+    ∀ (hr_measurable : ∀ i, Measurable (m i)), ∀ (hr_measurable : ∀ i, Measurable (m' i)),
+    ∀ (hr_measurable : ∀ i, Measurable (x i)), ∀ (hr_measurable : ∀ i, Measurable (x' i)),
+    ∀ (hr_memlp_two : ∀ i, MemLp (x i) 2 volume), ∀ (hr_memlp_two : ∀ i, MemLp (x' i) 2 volume),
+    ∀ (hd_bernoulli_mask : ∀ i ω, m i ω = 0 ∨ m i ω = 1), ∀ (hd_bernoulli_mask : ∀ i ω, m' i ω = 0 ∨ m' i ω = 1),
+    ∀ (hd_bernoulli_mask : ∀ i, ∫ ω, m i ω = q), ∀ (hd_bernoulli_mask : ∀ i, ∫ ω, m' i ω = q),
+    ∀ (hp_fresh_masks : iIndepFun (Sum.elim m m') volume),
+    ∀ (hp_fresh_masks : IndepFun (fun ω (p : Fin n ⊕ Fin n) => Sum.elim m m' p ω) (fun ω j => (x j ω, x' j ω)) volume),
     ∫ ω, ∑ i, (m i ω * x i ω / q) * (m' i ω * x' i ω / q) = ∫ ω, ∑ i, x i ω * x' i ω ∧
     ∫ ω, ∑ i, (m i ω * x i ω / q) ^ 2 = (1 + (1 - q) / q) * ∫ ω, ∑ i, (x i ω) ^ 2 ∧
     (∀ a b : Fin n → ℝ,

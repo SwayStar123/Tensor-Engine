@@ -182,7 +182,7 @@ SHIPPED_ADAM_MU_LIMIT = Claim(
     terms=(),
     lean_identity="""
 ∀ {H d B D T : ℕ} (φ : ℝ → ℝ) (hφ : SmoothActivation φ) (ξ : Fin B → Fin d → ℝ)
-  (c : AdamMlp.Cfg) (h₂ : 0 ≤ c.β₂) (h₂' : c.β₂ < 1) (he : 0 < c.ε)
+  (c : AdamMlp.Cfg) (hf_optimizer_betas : 0 ≤ c.β₂) (hf_optimizer_betas : c.β₂ < 1) (he : 0 < c.ε)
   (ε : ℕ → (Fin B → ℝ) → Fin B → ℝ) (hε : ∀ t b, ∃ L p, PseudoLipschitz (fun z => ε t z b) L p)
   (q : Selection H (d+1) 0 T D) (hq : ∀ j, (q j).2.kernels KernelPL),
   MuLimit.{w} (sharedRoutine c.η ε (fun _ g => AdamMlp.adS c g)) (fun b => mlpOutput H φ (ξ b)) q
@@ -242,7 +242,7 @@ ADAM_EPS0_SHALLOW_PREDICTIONS = Claim(
                "extension [TP4b:1419-1425]."),
     terms=(),
     lean_identity="""
-∀ {B d D T : ℕ} (c : AdamMlp.Cfg) (he : c.ε = 0) (h₂ : 0 < c.β₂) (h₂' : c.β₂ < 1)
+∀ {B d D T : ℕ} (c : AdamMlp.Cfg) (he : c.ε = 0) (h₂ : 0 < c.β₂) (hf_optimizer_betas : c.β₂ < 1)
   (φ : ℝ → ℝ) (hφ : SmoothActivation φ) (ξ : Fin B → Fin d → ℝ)
   (error : ℕ → (Fin B → ℝ) → Fin B → ℝ) (herr : ∀ t b, ∃ L p, PseudoLipschitz (fun z => error t z b) L p)
   (t : Fin D → Fin (T+1)) (test : Fin D → Fin d → ℝ),
@@ -309,7 +309,7 @@ RELU_POSITIVE_PRODUCT_COUNTEREXAMPLE = Claim(
     terms=(),
     lean_identity="""
 Measurable (Ops.relu : ℝ → ℝ) ∧ (∀ x : ℝ, 0 ≤ Ops.relu x) ∧
-  (∀ x : ℝ, 0 < x → 0 < Ops.relu x) ∧
+  (∀ (x : ℝ) (hd_positive_argument : 0 < x), 0 < Ops.relu x) ∧
   ∃ X Y : Fin 3 → ℝ, (∀ i, X i ≠ 0 ∧ Y i ≠ 0) ∧ (∑ i, X i) = 0 ∧ (∑ i, Y i) = 0 ∧
     (∑ i, X i * Y i) / 3 = 1/3 ∧ (∑ i, Ops.relu (X i) * Ops.relu (Y i)) / 3 = 0
 """,
@@ -324,7 +324,7 @@ SCALAR_READOUT_GRADIENT = Claim(
                "Jacobian. The same correction applies to each history entry in Thm 2.9.30 [TP4b:2299-2326]."),
     terms=(),
     lean_identity="""
-∀ {M V B n : ℕ} (hn : 0 < n) (w : Weights M V 1 n) (χ : Fin B → ℝ),
+∀ {M V B n : ℕ} (hr_at_least_one_term : 0 < n) (w : Weights M V 1 n) (χ : Fin B → ℝ),
   (gradient (fun _ : Fin B => Row.scalar 0) w χ).scalar 0 = ∑ b, χ b
 """,
 )

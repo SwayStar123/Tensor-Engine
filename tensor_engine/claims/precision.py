@@ -33,7 +33,7 @@ ROUND_NEAREST_STALL = Claim(
     terms=(),
     constants=(("stall", F(1, 2)), ("move", F(1))),
     lean_identity="""
-∀ (t : ℕ) (emin : ℤ) (w d : ℝ), 1 ≤ t → Precision.OnGrid t emin w →
+∀ (t : ℕ) (emin : ℤ) (w d : ℝ) (hd_significand_bits : 1 ≤ t) (hd_grid_point : Precision.OnGrid t emin w),
   let u : ℝ := ((2 : ℝ) ^ t)⁻¹
   (|d| < {k_stall} * u * |w| →
     ∀ g, Precision.OnGrid t emin g → g ≠ w → |(w + d) - w| < |(w + d) - g|) ∧
@@ -59,7 +59,7 @@ STOCHASTIC_ROUNDING_VARIANCE = Claim(
     terms=(),
     constants=(("linear", F(2)), ("square", F(1))),
     lean_identity=PROBABILITY + """
-  (t : ℕ) (emin : ℤ) (U : Ω → ℝ) (x w : ℝ), 1 ≤ t → Measurable U →
+  (t : ℕ) (emin : ℤ) (U : Ω → ℝ) (x w : ℝ) (hd_significand_bits : 1 ≤ t) (hr_measurable : Measurable U),
   (∀ c : ℝ, 0 ≤ c → c ≤ 1 → volume {ω | U ω < c} = ENNReal.ofReal c) →
   let h := Precision.ulp t emin x
   let a : ℝ := ⌊|x| / h⌋ * h

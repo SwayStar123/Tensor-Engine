@@ -105,7 +105,7 @@ NETSOR_MOMENT_MASTER_MOMENTS = Claim(
       (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K)))
     ↔ Programs.NoRank.MomBdd (fun n Ws => Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws)) ∧
   (Programs.NoRank.MomBdd (fun n Ws => Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) →
-    ∀ b ≤ K, Programs.CvP (fun n => Programs.matsLaw M n)
+    ∀ b (hd_moment_index : b ≤ K), Programs.CvP (fun n => Programs.matsLaw M n)
       (fun n Ws => Programs.GenX.momF ψ (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) b)
       (Programs.GenX.momStar mat tr σ φ ψ K b)) ∧
   (Programs.NoRank.MomBdd (fun n Ws => Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) →
@@ -162,19 +162,20 @@ NETSOR_MOMENT_MASTER_JOINTPL = Claim(
   (∀ p : ℕ, Programs.StableDeg.ConvDeg p
       (fun n Ws => Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws)
       (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K))) ∧
-  (∀ b ≤ K, Programs.CvP (fun n => Programs.matsLaw M n)
+  (∀ b (hd_moment_index : b ≤ K), Programs.CvP (fun n => Programs.matsLaw M n)
       (fun n Ws => Programs.GenX.momF ψ (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) b)
       (Programs.GenX.momStar mat tr σ φ ψ K b)) ∧
-  (∀ i j : ℕ, i < K → j < K → ∫ ξ, {_ZHAT['i']} * {_ZHAT['j']} ∂(Programs.stdPi K)
+  (∀ i j : ℕ, ∀ (hd_program_index : i < K) (hd_program_index : j < K),
+    ∫ ξ, {_ZHAT['i']} * {_ZHAT['j']} ∂(Programs.stdPi K)
       = if Programs.cls mat tr i = Programs.cls mat tr j then
           {{k_hat_covariance}} * Programs.GenX.gramG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) i j
         else 0) ∧
-  ∀ k (hk : k < K) (a : ℕ → ℝ),
-    (∀ t < k, Programs.cls mat tr t = Programs.oppClass mat tr k →
+  ∀ k (hd_program_index : k < K) (a : ℕ → ℝ),
+    ∀ (hd_gram_system : ∀ t < k, Programs.cls mat tr t = Programs.oppClass mat tr k →
       ∑ t' : Fin k, (if Programs.cls mat tr t' = Programs.oppClass mat tr k then
           a t' * (∫ ξ, {_ZHAT['t']} * {_ZHAT['tp']} ∂(Programs.stdPi K)) else 0)
-        = ∫ ξ, {_ZHAT['t']} * {_XSTAR['k']} ∂(Programs.stdPi K)) →
-    ∀ ξ, Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩
+        = ∫ ξ, {_ZHAT['t']} * {_XSTAR['k']} ∂(Programs.stdPi K)),
+    ∀ ξ, Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hd_program_index⟩
       = {_ZHAT['k']} + {{k_zdot_coefficient}} * ∑ t : Fin k,
           if Programs.cls mat tr t = Programs.oppClass mat tr k then a t * {_XSTAR['t']} else 0
 """,
@@ -218,7 +219,7 @@ NETSOR_MOMENT_MASTER_RANK_OPP = Claim(
     (∀ p : ℕ, Programs.StableDeg.ConvDeg p
       (fun n Ws => Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws)
       (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K))) ∧
-    ∀ b ≤ K, Programs.CvP (fun n => Programs.matsLaw M n)
+    ∀ b (hd_moment_index : b ≤ K), Programs.CvP (fun n => Programs.matsLaw M n)
       (fun n Ws => Programs.GenX.momF ψ (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) b)
       (Programs.GenX.momStar mat tr σ φ ψ K b))
 """,
@@ -251,7 +252,7 @@ Programs.GenX.JointPL Programs.GenX.NoRankWitness.wPhi ∧ Programs.GenX.JointPL
         Programs.GenX.NoRankWitness.wSig Programs.GenX.NoRankWitness.wPhi 4
         (Programs.GenX.thetaStarG Programs.GenX.NoRankWitness.wMat (Programs.GenX.NoRankWitness.wTr false)
           Programs.GenX.NoRankWitness.wSig Programs.GenX.NoRankWitness.wPhi Programs.GenX.NoRankWitness.wPsi 4 4))) ∧
-    ∀ b ≤ 4, Programs.CvP (fun n => Programs.matsLaw 1 n)
+    ∀ b (hd_moment_index : b ≤ 4), Programs.CvP (fun n => Programs.matsLaw 1 n)
       (fun n Ws => Programs.GenX.momF Programs.GenX.NoRankWitness.wPsi
         (Programs.GenX.gvarsT Programs.GenX.NoRankWitness.wMat (Programs.GenX.NoRankWitness.wTr false)
           (Programs.GenX.xM Programs.GenX.NoRankWitness.wSig Programs.GenX.NoRankWitness.wPhi
@@ -287,7 +288,8 @@ Programs.GenX.JointPL {_W}wPhi ∧ Programs.GenX.JointPL {_W}wPsi ∧
   Programs.NoRank.MomBdd (fun n Ws => {_WG}) ∧
   (∀ p : ℕ, Programs.StableDeg.ConvDeg p (fun n Ws => {_WG})
     (Programs.GenX.zG {_W}wMat ({_W}wTr true) {_W}wSig {_W}wPhi 4 (Programs.GenX.thetaStarG {_WP} 4 4))) ∧
-  ∀ b ≤ 4, Programs.CvP (fun n => Programs.matsLaw 1 n) (fun n Ws => Programs.GenX.momF {_W}wPsi ({_WG}) b)
+  ∀ b (hd_moment_index : b ≤ 4), Programs.CvP (fun n => Programs.matsLaw 1 n)
+    (fun n Ws => Programs.GenX.momF {_W}wPsi ({_WG}) b)
     (Programs.GenX.momStar {_WP} 4 b)
 """,
 )
@@ -308,7 +310,8 @@ NETSOR_MOMENT_STABLE_ALL_DEGREES = Claim(
                "are bounded because they are close to the frozen program's)."),
     terms=(),
     lean_identity="""
-(∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : Programs.GenX.InMap) (K : ℕ), Programs.GenX.Meas X →
+(∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : Programs.GenX.InMap) (K : ℕ),
+  ∀ (hr_measurable : Programs.GenX.Meas X),
   (∀ u j, u < j → j < K → mat u = mat j → tr u = tr j) →
   (∀ k < K, Programs.Stab.BddInProb (fun n Ws =>
     Programs.Stab.ms (Programs.GenX.xin X (Programs.GenX.gvarsT mat tr X n k Ws) k))) →
@@ -322,7 +325,7 @@ NETSOR_MOMENT_STABLE_ALL_DEGREES = Claim(
 (∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K : ℕ),
   (∀ k < K, Programs.GenX.MsStab (φ k) (fun c : Fin k => Programs.GenX.momStar mat tr σ φ ψ K c)) →
   (∀ b ≤ K, Programs.GenX.AvgStab (ψ b) (fun c : Fin b => Programs.GenX.momStar mat tr σ φ ψ K c)) →
-  Programs.GenX.Meas (Programs.GenX.xM σ φ ψ) →
+  ∀ (hr_measurable : Programs.GenX.Meas (Programs.GenX.xM σ φ ψ)),
   (∀ u j, u < j → j < K → mat u = mat j → tr u = tr j) →
   ∀ p : ℕ, Programs.StableDeg.ConvDeg p (fun n Ws => Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws)
     (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K)))
@@ -351,14 +354,16 @@ NETSOR_MOMENT_FACTOR_REWRITE = Claim(
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ ω : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
   (u : ℕ) (c : (Fin u → ℝ) → ℝ), (∀ m v, σ u * φ u m v = c m * ω u m v) →
   (∀ (n K : ℕ) (Ws : Programs.Idx M n → ℝ),
-    (∀ b ≤ K, Programs.GenX.momF (Programs.NoRank.rewritePsi u c ψ)
+    (∀ b (hd_moment_index : b ≤ K), Programs.GenX.momF (Programs.NoRank.rewritePsi u c ψ)
         (Programs.GenX.gvarsT mat tr (Programs.GenX.xM (Function.update σ u 1) (Programs.NoRank.rewritePhi u c ω φ)
           (Programs.NoRank.rewritePsi u c ψ)) n K Ws) b
       = Programs.GenX.momF ψ (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) b) ∧
-    (∀ (i : Fin n) (s : Fin K), (s : ℕ) ≠ u → Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws i s
+    (∀ (i : Fin n) (s : Fin K), ∀ (hd_other_site : (s : ℕ) ≠ u),
+      Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws i s
       = Programs.GenX.gvarsT mat tr (Programs.GenX.xM (Function.update σ u 1) (Programs.NoRank.rewritePhi u c ω φ)
           (Programs.NoRank.rewritePsi u c ψ)) n K Ws i s) ∧
-    ∀ (i : Fin n) (s : Fin K), (s : ℕ) = u → Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws i s
+    ∀ (i : Fin n) (s : Fin K), ∀ (hd_rewrite_site : (s : ℕ) = u),
+      Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws i s
       = c (fun b : Fin u => Programs.GenX.momF ψ (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) b) *
         Programs.GenX.gvarsT mat tr (Programs.GenX.xM (Function.update σ u 1) (Programs.NoRank.rewritePhi u c ω φ)
           (Programs.NoRank.rewritePsi u c ψ)) n K Ws i s) ∧
@@ -369,7 +374,7 @@ NETSOR_MOMENT_FACTOR_REWRITE = Claim(
     (∀ q : ℕ, Programs.StableDeg.ConvDeg q
       (fun n Ws => Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws)
       (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K))) ∧
-    ∀ b ≤ K, Programs.CvP (fun n => Programs.matsLaw M n)
+    ∀ b (hd_moment_index : b ≤ K), Programs.CvP (fun n => Programs.matsLaw M n)
       (fun n Ws => Programs.GenX.momF ψ (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) b)
       (Programs.GenX.momStar mat tr σ φ ψ K b))
 """,
@@ -401,7 +406,7 @@ NETSOR_MLP_SGD_STEP_ALL_DEGREES = Claim(
     (Programs.GenX.zG Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η) 7
       (Programs.GenX.thetaStarG Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1)
         (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.mlpPsi act dact dl ρ s η) 7 7))) ∧
-  ∀ b ≤ 7, Programs.CvP (fun n => Programs.matsLaw 5 n)
+  ∀ b (hd_moment_index : b ≤ 7), Programs.CvP (fun n => Programs.matsLaw 5 n)
     (fun n Ws => Programs.GenX.momF (Programs.GenX.mlpPsi act dact dl ρ s η)
       (Programs.GenX.gvarsT Programs.GenX.mlpMat Programs.GenX.mlpTr
         (Programs.GenX.xM (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.mlpPsi act dact dl ρ s η))
@@ -439,12 +444,12 @@ NETSOR_MOMENT_MASTER_ZDOT = Claim(
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (K : ℕ),
-  (∀ X : Programs.GenX.InMap, Programs.GenX.Meas X →
+  (∀ X : Programs.GenX.InMap, ∀ (hr_measurable : Programs.GenX.Meas X),
     (∀ k < K, Programs.Stab.BddInProb (fun n Ws =>
       Programs.Stab.ms (Programs.GenX.xin X (Programs.GenX.gvarsT mat tr X n k Ws) k))) →
     Programs.NoRank.ZdotMom mat tr X K →
     Programs.NoRank.MomBdd (fun n Ws => Programs.GenX.gvarsT mat tr X n K Ws)) ∧
-  (∀ X : Programs.GenX.InMap, Programs.GenX.Meas X →
+  (∀ X : Programs.GenX.InMap, ∀ (hr_measurable : Programs.GenX.Meas X),
     (∀ k < K, Programs.Stab.BddInProb (fun n Ws =>
       Programs.Stab.ms (Programs.GenX.xin X (Programs.GenX.gvarsT mat tr X n k Ws) k))) →
     (∀ k < K, ∀ t < k, Programs.cls mat tr t = Programs.oppClass mat tr k → ∀ r : ℕ,
@@ -459,7 +464,7 @@ NETSOR_MOMENT_MASTER_ZDOT = Claim(
     (∀ p : ℕ, Programs.StableDeg.ConvDeg p
       (fun n Ws => Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws)
       (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K))) ∧
-    ∀ b ≤ K, Programs.CvP (fun n => Programs.matsLaw M n)
+    ∀ b (hd_moment_index : b ≤ K), Programs.CvP (fun n => Programs.matsLaw M n)
       (fun n Ws => Programs.GenX.momF ψ (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) b)
       (Programs.GenX.momStar mat tr σ φ ψ K b)) ∧
   (∀ (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
@@ -505,8 +510,10 @@ NETSOR_MOMENT_RANDOM_SCALARS = Claim(
 (ProgramsAS.JointPLS (fun k (c : Fin 1 → ℝ) (_ : Fin k → ℝ) (u : Fin k → ℝ) => c 0 * (1 + Programs.eg u 0)) ∧
   ProgramsAS.JointPLS (fun k (c : Fin 1 → ℝ) (_ : Fin k → ℝ) (u : Fin k → ℝ) => c 0 * Programs.eg u 0 ^ 2) ∧
   Programs.CvP (fun n => Programs.matsLaw 1 n) (fun n (W : Programs.Idx 1 n → ℝ) => {_RS_THETA}) 1 ∧
-  (∀ n : ℕ, 1 ≤ n → ∀ B : ℝ, 0 < Programs.matsLaw 1 n {{W : Programs.Idx 1 n → ℝ | B < |{_RS_THETA}|}}) ∧
-  ∀ n : ℕ, 1 ≤ n → ∀ c : ℝ, 0 < Programs.matsLaw 1 n {{W : Programs.Idx 1 n → ℝ | {_RS_THETA} ≠ c}}) ∧
+  (∀ n : ℕ, ∀ (hr_at_least_one_term : 1 ≤ n),
+    ∀ B : ℝ, 0 < Programs.matsLaw 1 n {{W : Programs.Idx 1 n → ℝ | B < |{_RS_THETA}|}}) ∧
+  ∀ n : ℕ, ∀ (hr_at_least_one_term : 1 ≤ n),
+    ∀ c : ℝ, 0 < Programs.matsLaw 1 n {{W : Programs.Idx 1 n → ℝ | {_RS_THETA} ≠ c}}) ∧
 ∀ {{M r : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
   (φ ψ : (k : ℕ) → (Fin r → ℝ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K : ℕ)
   (θ : (n : ℕ) → (Programs.Idx M n → ℝ) → Fin r → ℝ),
@@ -522,7 +529,7 @@ NETSOR_MOMENT_RANDOM_SCALARS = Claim(
         (fun n Ws => (∑ i, h (Fin.append (θ n Ws)
           (fun b => Programs.GenX.momF (ProgramsAS.atS ψ (θ n Ws)) ({_RS_G}) b)) ({_RS_G} i)) / n)
         (∫ ξ, h (Fin.append θ0 (fun b => Programs.GenX.momStar {_RS_P0} b)) ({_RS_Z0} ξ) ∂(Programs.stdPi K))) ∧
-    ∀ b ≤ K, Programs.CvP (fun n => Programs.matsLaw M n)
+    ∀ b (hd_moment_index : b ≤ K), Programs.CvP (fun n => Programs.matsLaw M n)
       (fun n Ws => Programs.GenX.momF (ProgramsAS.atS ψ (θ n Ws)) ({_RS_G}) b) (Programs.GenX.momStar {_RS_P0} b)
 """,
 )
@@ -546,7 +553,8 @@ MASTER_INITIAL_IN_PROBABILITY = Claim(
     (hφ : ∀ k < K, Programs.NoRank.Initial.Joint (P.input k))
     (hψ : ∀ b ≤ K, Programs.NoRank.Initial.Joint (P.ψ b) ∨ Programs.NoRank.Initial.ParameterOnly (P.ψ b))
     {X : ℕ → Type*} [∀ n, MeasurableSpace (X n)]
-    (ν : ∀ n, Measure (X n)) [∀ n, IsProbabilityMeasure (ν n)] (Q : ∀ n, X n → Programs.NoRank.Initial.Draw M d n)
+    (ν : ∀ n, Measure (X n)) [hd_probability_space : ∀ n, IsProbabilityMeasure (ν n)]
+    (Q : ∀ n, X n → Programs.NoRank.Initial.Draw M d n)
     (hQ : Programs.NoRank.Initial.GaussianDraws ν μ S Q)
     (θ : ∀ n, X n → Fin r → ℝ) (c₀ : Fin r → ℝ) (hm : ∀ n, Measurable (θ n))
     (hθ : Programs.CvP ν (fun n x => ‖θ n x - c₀‖) 0)
@@ -572,7 +580,7 @@ MASTER_INITIAL_AE = Claim(
     (S : Matrix (Fin d) (Fin d) ℝ)
     (hφ : ∀ k < K, Programs.NoRank.Initial.Joint (P.input k))
     (hψ : ∀ b ≤ K, Programs.NoRank.Initial.Joint (P.ψ b) ∨ Programs.NoRank.Initial.ParameterOnly (P.ψ b))
-    {Ω : Type*} [MeasurableSpace Ω] (ν : Measure Ω) [IsProbabilityMeasure ν]
+    {Ω : Type*} [MeasurableSpace Ω] (ν : Measure Ω) [hd_probability_space : IsProbabilityMeasure ν]
     (Q : ∀ n, Ω → Programs.NoRank.Initial.Draw M d n)
     (hQ : Programs.NoRank.Initial.GaussianDraws (fun _ => ν) μ S Q)
     (θ : ℕ → Ω → Fin r → ℝ) (c₀ : Fin r → ℝ)
@@ -599,7 +607,7 @@ MASTER_INITIAL_VECTORS_AE = Claim(
     (S : Matrix (Fin d) (Fin d) ℝ)
     (hφ : ∀ k < K, Programs.NoRank.Initial.Joint (P.input k))
     (hψ : ∀ b ≤ K, Programs.NoRank.Initial.Joint (P.ψ b) ∨ Programs.NoRank.Initial.ParameterOnly (P.ψ b))
-    {Ω : Type*} [MeasurableSpace Ω] (ν : Measure Ω) [IsProbabilityMeasure ν]
+    {Ω : Type*} [MeasurableSpace Ω] (ν : Measure Ω) [hd_probability_space : IsProbabilityMeasure ν]
     (Q : ∀ n, Ω → Programs.NoRank.Initial.Draw M d n)
     (hQ : Programs.NoRank.Initial.GaussianDraws (fun _ => ν) μ S Q)
     (θ : ℕ → Ω → Fin r → ℝ) (c₀ : Fin r → ℝ)
@@ -627,12 +635,14 @@ MASTER_INITIAL_COMPLETE = Claim(
     (hφ : ∀ k < K, Programs.NoRank.Initial.Joint (P.input k))
     (hψ : ∀ b ≤ K, Programs.NoRank.Initial.Joint (P.ψ b) ∨ Programs.NoRank.Initial.ParameterOnly (P.ψ b))
     {X : ℕ → Type*} [∀ n, MeasurableSpace (X n)]
-    (ν : ∀ n, Measure (X n)) [∀ n, IsProbabilityMeasure (ν n)] (Q : ∀ n, X n → Programs.NoRank.Initial.Draw M d n)
+    (ν : ∀ n, Measure (X n)) [hd_probability_space : ∀ n, IsProbabilityMeasure (ν n)]
+    (Q : ∀ n, X n → Programs.NoRank.Initial.Draw M d n)
     (hQ : Programs.NoRank.Initial.GaussianDraws ν μ S Q)
     (θ : ∀ n, X n → Fin r → ℝ) (c₀ : Fin r → ℝ) (hm : ∀ n, Measurable (θ n))
     (hθ : ∀ ε > 0, Rate.SummableRate fun n => ν n {x | ε ≤ ‖θ n x - c₀‖})
     (o : Programs.NoRank.Initial.Readout r d K) (ho : o.Regular),
-  ∀ ε > 0, Rate.SummableRate fun n => ν n {x | ε ≤ |P.eval o (θ n x) (Q n x) - P.limit μ S o c₀|}
+  ∀ (ε : ℝ) (hd_positive_tolerance : ε > 0),
+    Rate.SummableRate fun n => ν n {x | ε ≤ |P.eval o (θ n x) (Q n x) - P.limit μ S o c₀|}
 """,
 )
 
@@ -776,7 +786,8 @@ ANSWER_MOMENT_BOUND = Claim(
     terms=(),
     lean_identity=f"""
 ∀ {{M n K : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : Programs.GenX.InMap)
-    (_hX : Programs.GenX.Meas X) {{s r : ℕ}} (_hs : s < K) (_hr : 0 < r) (_hn : 0 < n) (p : ℕ),
+    (hr_measurable : Programs.GenX.Meas X) {{s r : ℕ}} (hd_program_index : s < K)
+    (hd_moment_order : 0 < r) (hr_at_least_one_term : 0 < n) (p : ℕ),
   let B : ℝ := ((s : ℝ) + 1) ^ (2 * r - 1) * ((Nat.doubleFactorial (2 * r - 1) : ℝ) + s + 1)
   let A := {{W : {_RF}.Draw M n | B < Programs.StableDeg.mom (2 * r)
     (Programs.GenX.colOf (Programs.GenX.ansR mat tr X K W) s)}}
@@ -835,7 +846,8 @@ LOCAL_JOINT_PL_RATE = Claim(
     lean_identity=f"""
 {_RF_PROGRAM} (p : ℕ) (_hφ : P.gatePL p) (_hψ : P.scalarPL p)
     (_hTails : ∀ Q : {_RF}.Program M K L, Q.globalPL p → {_RF}.GlobalPLTails Q p),
-  (∀ k < K, ∀ r > 0, {_RF}.Stretched (min ({_RF}.beta K p p) ({_RF}.beta K p (2 * r - 1))) fun n =>
+  (∀ k (hd_program_index : k < K), ∀ r (hd_moment_order : r > 0),
+    {_RF}.Stretched (min ({_RF}.beta K p p) ({_RF}.beta K p (2 * r - 1))) fun n =>
     Programs.matsLaw M n {{W | (∫ u, |Programs.eg u k| ^ (2 * r) ∂P.law K) + 1 <
       Programs.StableDeg.mom (2 * r) (Programs.GenX.colOf (P.rows K n W) k)}}) ∧ {_RF_TAIL}
 """,

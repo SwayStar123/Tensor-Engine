@@ -28,7 +28,7 @@ DEPTHMIX_UNIFORM_WEIGHTS = Claim(
                "each weight's scale is -sources."),
     terms=((("sources", F(-1)),),),
     lean_identity="""
-∀ (n d : ℕ) (w : Fin d → ℝ) (u v : Fin n → Fin d → ℝ), 0 < n →
+∀ (n d : ℕ) (w : Fin d → ℝ) (u v : Fin n → Fin d → ℝ) (hr_at_least_one_term : 0 < n),
   (∀ i, w i = 0) →
   (∀ s, Real.exp (∑ i, w i * u s i) / ∑ t, Real.exp (∑ i, w i * u t i) = 1 / (n : ℝ)) ∧
   (∀ j, ∑ s, Real.exp (∑ i, w i * u s i) / (∑ t, Real.exp (∑ i, w i * u t i)) * v s j
@@ -52,7 +52,7 @@ DEPTHMIX_SPREAD_WEIGHTS = Claim(
                "each weight changes by dl - sources."),
     terms=((("dl", F(1)), ("sources", F(-1))),),
     lean_identity="""
-∀ (n : ℕ) (a b : Fin n → ℝ) (M : ℝ), 0 < n → 0 ≤ M →
+∀ (n : ℕ) (a b : Fin n → ℝ) (M : ℝ) (hr_at_least_one_term : 0 < n), 0 ≤ M →
   ((∀ s, |a s| ≤ M) → ∀ s,
     Real.exp (-2 * M) / (n : ℝ) ≤ Real.exp (a s) / ∑ t, Real.exp (a t) ∧
     Real.exp (a s) / ∑ t, Real.exp (a t) ≤ Real.exp (2 * M) / (n : ℝ)) ∧
