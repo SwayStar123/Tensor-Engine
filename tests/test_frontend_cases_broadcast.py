@@ -8,8 +8,9 @@ from tensor_engine.objectives import MSE
 from tensor_engine.primitives import reshape
 from tests.cached import cache
 from tests.frontend_cases_broadcast import (ActivatedCopies, HeadWrite, Modulate, Outer, Pairwise, ReducedAgainstHeads,
-                                            SelectWrite, SSD, TokenAttention, image_example, modulate_example,
-                                            pairwise_example, tokens_example)
+                                            SelectWrite, SSD, TokenAttention, TokenModulate, image_example,
+                                            modulate_example, pairwise_example, token_modulate_example,
+                                            tokens_example)
 from tests.test_frontend_cases import rendered
 
 WIDTHS = (32, 64)
@@ -60,22 +61,33 @@ def _first_operands_axes(monkeypatch):
     monkeypatch.setattr(frontend._Builder, "broadcast_result", lambda self, n, a, b: list(a.axes))
 
 
-@pytest.mark.parametrize("plant, case, form, explicit, moved", [
-    (_unskipped_single_axes, "outer", "three", "three_expand", {"B.weight"}),
-    (_unskipped_single_axes, "outer", "three_reversed", "three_expand", {"B.weight"}),
-    (_first_operands_axes, "modulate", "tokens_first_reversed", "batch_first",
-     {"attn.in_proj_weight", "attn.in_proj_bias"})],
-    ids=["single-axes-three", "single-axes-three-reversed", "result-axes-modulate"])
-def test_a_planted_broadcast_link_fault_makes_a_form_derive_other_rules(plant, case, form, explicit, moved,
-                                                                        monkeypatch):
-    """Planted faults of the equivalences above: a broadcast's size-1 axis losing its lineage (a reshape link ended at
-    it; the result on the first operand's axes) changes how the copies it makes are read: the parameters ``moved``,
-    and only they, get another eps than the expansion's."""
-    plant(monkeypatch)
-    (implicit, factors), (expanded, expanded_factors) = (rendered(_derive(case, f)) for f in (form, explicit))
+@pytest.mark.parametrize("form", ["three", "three_reversed"])
+def test_a_planted_broadcast_link_fault_makes_a_form_derive_other_rules(form, monkeypatch):
+    """Planted fault of the equivalences above: a broadcast's size-1 axis losing its lineage (a reshape link ended at
+    it) changes how the copies it makes are read: B's weight, and only it, gets another eps than the expansion's."""
+    _unskipped_single_axes(monkeypatch)
+    (implicit, factors), (expanded, expanded_factors) = (rendered(_derive("outer", f)) for f in (form, "three_expand"))
     assert factors == expanded_factors
     assert {name: [c for c in rule if rule[c] != expanded[name][c]] for name, rule in implicit.items()
-            if rule != expanded[name]} == dict.fromkeys(moved, ["eps"])
+            if rule != expanded[name]} == {"B.weight": ["eps"]}
+
+
+def _token_modulate(form):
+    return rendered(derive_for(trace(lambda width, tokens: TokenModulate(width, form, tokens), token_modulate_example,
+                                     None, {"x": "BTF", "c": "BF"}, axes={"width": WIDTHS, "tokens": (8, 16)},
+                                     objective=MSE).graph, ADAM))
+
+
+def test_a_modulate_of_growing_tokens_first_activations_is_the_batch_first_one():
+    assert _token_modulate("tokens_first_reversed") == _token_modulate("batch_first")
+
+
+def test_a_planted_result_axes_fault_loses_the_growing_token_count(monkeypatch):
+    """`_first_operands_axes` on the modulate above: its positions lose their count's lineage, so a later recorded
+    layout contradicts its op's rule (at fixed positions the fault reaches no rule: copies are read from the layouts)."""
+    _first_operands_axes(monkeypatch)
+    with pytest.raises(ValueError, match=r"position count D is not its recorded layout's 1 \(an engine bug\)"):
+        _token_modulate("tokens_first_reversed")
 
 
 @pytest.mark.parametrize("form", ["broadcast", "reversed"])
