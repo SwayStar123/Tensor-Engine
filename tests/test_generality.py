@@ -271,6 +271,12 @@ def project(x, weight, contracted):
     return torch.nn.functional.linear(flat, weight.reshape(-1, flat.size(-1)))
 
 
+def rule_snapshot(rules):
+    """Include fields excluded from Rule equality (notably contract and verification)."""
+    return {name: {f.name: canonical(getattr(rule, f.name)) for f in fields(rule)}
+            for name, rule in rules.items()}
+
+
 def example(probe, inputs, ratio=1, dtype=torch.float64):
     key = t.Label("k", t.KEY)
     ports = [t.Input((t.B, key if i and probe.layout in ("scores", "attention") else t.P,
@@ -325,13 +331,14 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
         shape = Shape({k: d.base_size for k, d in g.dims.items()}, ratios.copy(), {})
         draw_seed = 321
         expected_rules = {k: replace(v, verification=dict(v.verification)) for k, v in rules.items()}
+        before = rule_snapshot(expected_rules)
         unit = unit_rules(rules)
         assert not unit, "expected multiplier-free gauge"
         with torch.random.fork_rng(devices=[]):
             torch.default_generator.manual_seed(draw_seed)
             model = GraphModel(g, result, rules, shape, unit=unit)
         assert all(p.dtype == torch.float32 for p in model.params.values()), "native storage dtype"
-        assert model.rules == expected_rules, "model changed rendered rules"
+        assert rule_snapshot(model.rules) == before, "model changed rendered rules"
         check_matrices(model, draw_seed, ratio=ratio, expected_rules=expected_rules)
         if dtype != torch.float32:
             model.to(dtype=dtype)
@@ -339,6 +346,7 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
         snapshot = {k: v.detach().clone().requires_grad_() for k, v in original.items()}
 
         def unchanged():
+            assert rule_snapshot(model.rules) == before, "model changed rendered rules"
             assert set(model.params) == snapshot.keys()
             for k, initial in snapshot.items():
                 assert model.params[k] is original[k], f"replaced parameter {k}"
@@ -1711,6 +1719,16 @@ def test_generality_plants():
 
     with patch(__name__ + ".GraphModel", side_effect=substitute), pytest.raises(AssertionError, match="changed rendered"):
         run("phase_gate", NOVEL["phase_gate"], False)
+
+    def strip_metadata(graph, result, rules, shape, original=GraphModel, **kwargs):
+        rule = rules["W_in"]
+        evidence = {k: replace(v, stated=(), uncredited=()) for k, v in rule.verification.items()}
+        altered = replace(rule, verification=evidence) if proof else replace(rule, update_identity=None)
+        return original(graph, result, {**rules, "W_in": altered}, shape, **kwargs)
+
+    for proof in (True, False):
+        with patch(__name__ + ".GraphModel", side_effect=strip_metadata), pytest.raises(AssertionError, match="changed rendered"):
+            check(derived, rules, start, output)
 
     def never_widen(graph, result, rules, shape, original=GraphModel, **kwargs):
         return original(graph, result, rules, replace(shape, ratios={"width": 1}), **kwargs)
