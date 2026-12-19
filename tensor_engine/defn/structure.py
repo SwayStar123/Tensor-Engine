@@ -63,11 +63,6 @@ def jet(out, xs):
     return values[out]
 
 
-@fact
-def _inputs(out):
-    return sorted({x.index for x in walk(out) if isinstance(x, Input)})
-
-
 @dataclass(frozen=True)
 class ParameterUse:
     """The stored slots of a coefficient, labelled by the coordinates of this application."""
