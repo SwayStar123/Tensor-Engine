@@ -2,6 +2,7 @@
 import ast
 import subprocess
 from dataclasses import fields, replace
+from fractions import Fraction
 from functools import cache
 from hashlib import sha256
 from pathlib import Path
@@ -15,8 +16,9 @@ from tensor_engine import ADAM, DerivationError, Graph, Mono, derive_for, measur
 from tensor_engine.defn import term as t
 from tensor_engine.defn.run import interpret
 from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.parameterization import PastCrossover
 from tensor_engine.solve import RayLimit
-from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import Context
 from tests.generality_probes import NOVEL, RESPELLINGS
 
@@ -150,6 +152,15 @@ def example(probe, inputs, ratio=1):
         shape = Shape({k: d.base_size for k, d in g.dims.items()}, ratios, {})
         with torch.random.fork_rng(devices=[]):
             model = GraphModel(g, result, rules, shape).double()
+        # Rendering applies the optimizer branch checks as well as the model's ray restrictions.
+        groups = param_groups(model, 1., 1., ADAM, 1., base_betas=(.5, .75))
+        assert {group["name"] for group in groups} == set(model.params)
+        for group in groups:
+            key = group["name"]
+            rule = rules[key.rsplit("__", 1)[0]]
+            for field in ("lr", "eps", "weight_decay"):
+                assert group[field] == getattr(rule, field).value(ratios)
+            assert group["betas"] == (.5, .75)
         values = {x.name: v for x, v in zip(inputs, xs)}
         leaves = list(xs)
         for op in g.ops[start:]:
@@ -157,6 +168,10 @@ def example(probe, inputs, ratio=1):
                 stored = model.params[model.key(op.param.name, 0)]
                 if probe.zero_init:
                     assert not torch.count_nonzero(stored)
+                elif not op.param.is_matrix:
+                    # The learned inverse temperature starts at one, transferred by its init scale.
+                    scale = rules[op.param.name].init_std.value(ratios)
+                    assert torch.equal(stored, torch.full_like(stored, scale))
                 with torch.no_grad():
                     stored.copy_(w.mT if transpose else w)
                 leaves.append(stored)
@@ -191,6 +206,7 @@ class Answer(NamedTuple):
 def coefficients(result, rules=None):
     assert not result.unsettled and not result.issues and not result.unsound
     assert result.outside_domain is None
+    assert result.factors == {} and result.numeric_scales == {}
     if rules is None:
         rules = parameterize(result, ADAM)
     assert rules.keys() == result.params.keys()
@@ -546,6 +562,15 @@ def test_generality_plants():
 
     with patch.object(GraphModel, "_init", shift), pytest.raises(AssertionError):
         run("softmax_bias", bias, False)
+    def zeroed(model, op):
+        value = initialize(model, op)
+        if not op.param.is_matrix:
+            with torch.no_grad():
+                value.zero_()
+        return value
+
+    with patch.object(GraphModel, "_init", zeroed), pytest.raises(AssertionError):
+        run("learned_temperature", NOVEL["learned_temperature"], False)
     random = rows["probe_0"]._replace(sigma=Mono(), init_std=Mono())
     with pytest.raises(AssertionError):
         check_balance({**rows, "probe_0": random}, g, output, bias)
@@ -561,6 +586,11 @@ def test_generality_plants():
     excluded = replace(rules["W_in"], ray_limits=(RayLimit("probe", width, "no width growth"),))
     with pytest.raises(DerivationError):
         check(derived, {**rules, "W_in": excluded}, start, output)
+    past = PastCrossover(("lr",), "probe", "width", "past", 1.5, "eps-dominated", None, (("width", Fraction(1)),))
+    limited = {**rules, "W_in": replace(rules["W_in"], past_crossover=(past,))}
+    example(half, inputs)[-1](derived, limited, start, output)
+    with pytest.raises(DerivationError):
+        check(derived, limited, start, output)
     factor = GraphModel.factor
 
     def scaled(model, op):
@@ -585,6 +615,11 @@ def test_invalid_answers():
                   {**rules, "W_in": replace(rules["W_in"], lr=None)}):
         with pytest.raises(AssertionError):
             coefficients(result, fault)
+
+    for extra in (dict(factors={"probe": Mono.of(width=1)}),
+                  dict(numeric_scales={("probe", "base_factor"): (Mono.of(width=1), "planted")})):
+        with patch(__name__ + ".derive_for", return_value=replace(result, **extra)), pytest.raises(AssertionError):
+            run("rms_user", probe, True)
 
     def missing_reference(*args, original=coefficients):
         answer = original(*args)
