@@ -384,11 +384,8 @@ def _instruction(t, visit):
         case term.Co():
             return _coordinate(t, visit)
         case term.Rec():
-            from .scan import rank_one, unroll
-            transition = rank_one(t)
-            require(transition, t, "a differentiated transition bound for this recurrence")
-            return Reading(t, tuple(map(visit, t.args)), program.unroll(t, transition), summary(unroll, 0),
-                           domain=lambda op: transition.matches(op, t))
+            from .scan import reading
+            return reading(t, visit)
         case term.Stop(arg=x):
             return Reading(t, (visit(x),), lambda g, n, k, a: g.stop_gradient(a, n), stopped())
         case term.Const(value=0, like=term.Input() as x):
