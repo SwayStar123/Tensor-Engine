@@ -60,7 +60,8 @@ DAMPED_ENTRY_SHARE = Claim(
                "hypotheses and attains 1/4."),
     terms=(),
     lean_identity="""
-(∀ {n : ℕ} (w g : Fin n → ℝ) (r c d ε η : ℝ), (∀ k, 0 ≤ w k) → 0 < r → 0 < c → 0 ≤ d → 0 ≤ ε → ε ≤ d * r →
+(∀ {n : ℕ} (w g : Fin n → ℝ) (r c d ε η : ℝ), (∀ k, 0 ≤ w k) → 0 < r → 0 < c → 0 ≤ d →
+  ∀ (hf_nonnegative_eps : 0 ≤ ε), ε ≤ d * r →
   η ≤ ∑ k ∈ Finset.univ.filter (fun k => c * r ≤ |g k|), w k →
   η * (c / (c + d)) ^ 2 ≤ ∑ k, w k * (g k / (|g k| + ε)) ^ 2) ∧
 (let w : Fin 1 → ℝ := ![1]
@@ -87,10 +88,11 @@ RANK_WINDOW = Claim(
     lean_identity=f"""
 (∀ {{r : ℕ}} (d : Fin r → ℝ) (δ : ℝ), 0 ≤ δ →
   ((Finset.univ.filter (fun k => δ ≤ d k)).card : ℝ) * δ ^ 2 ≤ ∑ k, d k ^ 2) ∧
-(∀ {{r : ℕ}} (s : Fin r → ℝ) (ε v0 δ : ℝ), 0 < r → (∀ k, 0 ≤ s k) → 0 ≤ ε →
+(∀ {{r : ℕ}} (s : Fin r → ℝ) (ε v0 δ : ℝ), 0 < r → ∀ (hd_nonnegative_singular_values : ∀ k, 0 ≤ s k)
+  (hf_nonnegative_eps : 0 ≤ ε),
   v0 ≤ {_NORM} / ({_NORM} + ε) → (r : ℝ) * δ ^ 2 ≤ v0 ^ 2 → 0 ≤ v0 →
   ∃ k, δ ≤ s k / ({_NORM} + ε)) ∧
-(∀ {{r : ℕ}} (s : Fin r → ℝ) (ε v0 δ K : ℝ), (∀ k, 0 < s k) → 0 ≤ ε → 0 ≤ δ → 0 ≤ v0 →
+(∀ {{r : ℕ}} (s : Fin r → ℝ) (ε v0 δ K : ℝ), (∀ k, 0 < s k) → ∀ (hf_nonnegative_eps : 0 ≤ ε), 0 ≤ δ → 0 ≤ v0 →
   (∀ k l, s k ^ 2 ≤ K * s l ^ 2) → v0 ≤ {_NORM} / ({_NORM} + ε) → (r : ℝ) * K * δ ^ 2 ≤ v0 ^ 2 →
   ∀ k, δ ≤ s k / ({_NORM} + ε)) ∧
 (let s : Fin 1 → ℝ := ![1]
@@ -119,7 +121,7 @@ RANK_FRACTION_SPREAD = Claim(
                "once delta^2 P^2 > 1, a fraction 1 / P."),
     terms=(),
     lean_identity=f"""
-(∀ {{P : ℕ}} (lam : Fin P → ℝ) (K δ : ℝ), 0 < P → 0 < ∑ k, lam k →
+(∀ {{P : ℕ}} (lam : Fin P → ℝ) (K δ : ℝ) (hr_at_least_one_term : 0 < P), 0 < ∑ k, lam k →
   (∀ k, lam k ≤ K * (∑ l, lam l) / P) → 0 < δ → δ < 1 →
   (1 - δ ^ 2) / (K - δ ^ 2) ≤ ((Finset.univ.filter (fun k => δ ^ 2 / P ≤ lam k / ∑ l, lam l)).card : ℝ) / P) ∧
 (∀ {{P : ℕ}} (K δ : ℝ), 0 < δ → 0 ≤ K →
@@ -141,7 +143,7 @@ DAMPING_FLOOR_LIMIT = Claim(
                "unscaled scale may vanish: F_n = c_n = 1 / (n + 1) gives the ratio 1 / (1 + eps) at every n."),
     terms=(),
     lean_identity="""
-(∀ (F c : ℕ → ℝ) (s ε : ℝ), (∀ n, 0 ≤ F n) → (∀ n, 0 < c n) → 0 ≤ s → 0 < ε →
+(∀ (F c : ℕ → ℝ) (s ε : ℝ) (hd_frobenius_norm : ∀ n, 0 ≤ F n), (∀ n, 0 < c n) → 0 ≤ s → 0 < ε →
   Filter.Tendsto (fun n => F n / c n) Filter.atTop (nhds s) →
   Filter.Tendsto (fun n => F n / (F n + ε * c n)) Filter.atTop (nhds (s / (s + ε))) ∧
     (0 < s → ∀ᶠ n in Filter.atTop, s / (s + 2 * ε) ≤ F n / (F n + ε * c n))) ∧

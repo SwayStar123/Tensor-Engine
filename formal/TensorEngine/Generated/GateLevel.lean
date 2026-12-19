@@ -14,10 +14,10 @@ def two_cone_level_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (d : ℕ) (n thr q η : ℝ) (K : Set (Fin d → ℝ)) (μ : Fin d → ℝ) (z : Ω → Fin d → ℝ)
     (S Sinv : Ω → Matrix (Fin d) (Fin d) ℝ),
-    0 ≤ n → q ≤ thr → μ ∈ K → (∀ k ∈ K, ∀ t : ℝ, 0 ≤ t → t • k ∈ K) →
+    0 ≤ n → q ≤ thr → μ ∈ K → ∀ (hd_cone_scaling : ∀ k ∈ K, ∀ t : ℝ, 0 ≤ t → t • k ∈ K),
     (∀ ω, (S ω).IsSymm) → (∀ ω, (Sinv ω).IsSymm) → (∀ ω (v : Fin d → ℝ), 0 ≤ v ⬝ᵥ (Sinv ω *ᵥ v)) →
     (∀ ω, S ω * Sinv ω = 1) →
-    volume {ω | q < n * ⨅ t : ℝ, (z ω - t • μ) ⬝ᵥ (Sinv ω *ᵥ (z ω - t • μ))} ≤ ENNReal.ofReal η →
+    ∀ (hp_gaussian_gate_seeds : volume {ω | q < n * ⨅ t : ℝ, (z ω - t • μ) ⬝ᵥ (Sinv ω *ᵥ (z ω - t • μ))} ≤ ENNReal.ofReal η),
     volume {ω | ∀ σ : ℝ, (σ = 1 ∨ σ = -1) → ∃ w : Fin d → ℝ, (∀ k ∈ K, w ⬝ᵥ k ≤ 0) ∧ 0 < w ⬝ᵥ (σ • z ω) ∧
         thr < n * (w ⬝ᵥ (σ • z ω)) ^ 2 / (w ⬝ᵥ (S ω *ᵥ w))} ≤ ENNReal.ofReal η
 
@@ -26,12 +26,12 @@ def two_cone_level_identity : Prop :=
 def polar_shift_identity : Prop :=
   ∀ (W : ℕ) (c : Fin W → ℝ) (s : ℝ) (G : Set (Fin W → ℝ)) (last : Fin W),
     (∀ g ∈ G, c ⬝ᵥ g ≤ s * g last) →
-    ∀ k ∈ PointedCone.hull ℝ G, (c - s • Pi.single last 1) ⬝ᵥ k ≤ 0
+    ∀ k (hd_cone_member : k ∈ PointedCone.hull ℝ G), (c - s • Pi.single last 1) ⬝ᵥ k ≤ 0
 
 /-- `certified_distance`'s per-seed formula is the Cauchy-Schwarz bound of `two_cone_level`: for seeds Z_s (m >= 2) and x_s = w.Z_s, total = sum x_s, spread = sum x_s^2 - total^2 / m, total^2 (m - 1) / (m^2 spread) = (w.zbar)^2 / (w' S w), zbar the seeds' mean and S their sample covariance (ddof 1).
     Used by: `certified_distance` in experiments/release/coord.py (its per-seed formula). -/
 def certified_distance_formula_identity : Prop :=
-  ∀ (m d : ℕ) (Z : Fin m → Fin d → ℝ) (w : Fin d → ℝ), 2 ≤ m →
+  ∀ (m d : ℕ) (Z : Fin m → Fin d → ℝ) (w : Fin d → ℝ) (hd_sample_covariance_size : 2 ≤ m),
     let zbar : Fin d → ℝ := fun j => (∑ s, Z s j) / m
     let S : Matrix (Fin d) (Fin d) ℝ := fun i j => (∑ s, (Z s i - zbar i) * (Z s j - zbar j)) / (m - 1)
     let total := ∑ s, w ⬝ᵥ Z s
@@ -46,11 +46,11 @@ def drift_level_identity : Prop :=
     0 < (Finset.univ.filter fun k => a k ≠ 0).card →
     (∀ ω k, min (a k * t ω k) (a k * s ω k) ≤ a k * reach ω k) →
     (∀ ω, (∀ k, a k * mstar k ≤ a k * reach ω k) → ω ∉ J → ∑ k, a k * mstar k ≤ bound ω) →
-    (∀ k, a k ≠ 0 → volume {ω | a k * t ω k < a k * mstar k}
-      ≤ ENNReal.ofReal ((((3 : ℝ) / 500) + ((3 : ℝ) / 125)) / (Finset.univ.filter fun k => a k ≠ 0).card)) →
-    (∀ k, a k ≠ 0 → volume {ω | a k * s ω k < a k * mstar k}
-      ≤ ENNReal.ofReal (((1 : ℝ) / 200) / (Finset.univ.filter fun k => a k ≠ 0).card)) →
-    volume J ≤ ENNReal.ofReal ((3 : ℝ) / 200) →
+    ∀ (hp_gaussian_drift_seeds : ∀ k, a k ≠ 0 → volume {ω | a k * t ω k < a k * mstar k}
+      ≤ ENNReal.ofReal ((((3 : ℝ) / 500) + ((3 : ℝ) / 125)) / (Finset.univ.filter fun k => a k ≠ 0).card)),
+    ∀ (hp_gaussian_drift_seeds : ∀ k, a k ≠ 0 → volume {ω | a k * s ω k < a k * mstar k}
+      ≤ ENNReal.ofReal (((1 : ℝ) / 200) / (Finset.univ.filter fun k => a k ≠ 0).card)),
+    ∀ (hp_gaussian_drift_seeds : volume J ≤ ENNReal.ofReal ((3 : ℝ) / 200)),
     volume {ω | bound ω < ∑ k, a k * mstar k} ≤ ENNReal.ofReal (((3 : ℝ) / 500) + ((3 : ℝ) / 125) + ((1 : ℝ) / 200) + ((3 : ℝ) / 200))
 
 /-- `drift_level` at every look: at looks k < looks, if each look's bound satisfies `drift_level`'s hypotheses with the shares slope, gap, sign, joint scaled by 2^-(k+1) (same a, m*; the look's own t, s, reach, bound, J), the probability that some look's bound is below theta is at most slope + gap + sign + joint (= LEVEL); the looks' events need no independence (union bound, `spent_level`).
@@ -75,7 +75,8 @@ def sequential_drift_level_identity : Prop :=
 def sign_tail_domination_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n k : ℕ) (A : Fin n → Set Ω) (count : Ω → ℕ),
-    (∀ i, MeasurableSet (A i)) → iIndepSet A → (∀ i, volume (A i) ≤ 1 / 2) →
+    ∀ (hd_measurable_event : ∀ i, MeasurableSet (A i)) (hp_gaussian_drift_seeds : iIndepSet A)
+      (hp_gaussian_drift_seeds : ∀ i, volume (A i) ≤ 1 / 2),
     (∀ ω, (count ω : ℝ) ≤ ∑ i, (A i).indicator (fun _ => (1 : ℝ)) ω) →
     volume {ω | k ≤ count ω} ≤ ENNReal.ofReal ((∑ r ∈ Finset.Icc k n, (n.choose r : ℝ)) / 2 ^ n)
 
@@ -92,7 +93,8 @@ def certified_rejection_level_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (W d n : ℕ) (thr q η v : ℝ) (M : Matrix (Fin W) (Fin d) ℝ) (last : Fin W) (amp : Fin d)
     (G : Set (Fin W → ℝ)) (θ : Fin W → ℝ) (y : Ω → Fin n → Fin W → ℝ) (Sinv : Ω → Matrix (Fin d) (Fin d) ℝ),
-    2 ≤ n → q ≤ thr → 0 < v → (∀ i, M i amp = if i = last then 1 / v else 0) → θ ∈ PointedCone.hull ℝ G →
+    ∀ (hd_sample_covariance_size : 2 ≤ n), q ≤ thr → 0 < v →
+    ∀ (hd_amplitude_column : ∀ i, M i amp = if i = last then 1 / v else 0), θ ∈ PointedCone.hull ℝ G →
     let Z : Ω → Fin n → Fin d → ℝ := fun ω s => Mᵀ *ᵥ y ω s
     let zbar : Ω → Fin d → ℝ := fun ω j => (∑ s, Z ω s j) / n
     let S : Ω → Matrix (Fin d) (Fin d) ℝ :=
@@ -111,7 +113,7 @@ def certified_rejection_level_identity : Prop :=
 def exact_law_level_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (d : ℕ) (n thr q η : ℝ) (z : Ω → Fin d → ℝ) (Sinv : Ω → Matrix (Fin d) (Fin d) ℝ),
-    q ≤ thr → volume {ω | q < n * (z ω ⬝ᵥ (Sinv ω *ᵥ z ω))} ≤ ENNReal.ofReal η →
+    q ≤ thr → ∀ (hp_gaussian_gate_seeds : volume {ω | q < n * (z ω ⬝ᵥ (Sinv ω *ᵥ z ω))} ≤ ENNReal.ofReal η),
     volume {ω | thr < n * (z ω ⬝ᵥ (Sinv ω *ᵥ z ω))} ≤ ENNReal.ofReal η
 
 /-- A sign reach cuts a null point with probability at most the sum of its tests' levels: tests j (the slope and the g gaps), each count at most the number of its independent events of probability <= 1/2 (`sign_tail_domination`), its threshold k_j with b_n(k_j) <= l_j (`sign_count`); then some test reaches its threshold with probability at most sum_j l_j (= level, so `drift_level`'s sign hypothesis).
@@ -120,7 +122,8 @@ def sign_reach_level_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n g : ℕ) (A : Fin (g + 1) → Fin n → Set Ω) (count : Fin (g + 1) → Ω → ℕ) (kk : Fin (g + 1) → ℕ)
     (ℓ : Fin (g + 1) → ℝ),
-    (∀ j i, MeasurableSet (A j i)) → (∀ j, iIndepSet (A j)) → (∀ j i, volume (A j i) ≤ 1 / 2) →
+    ∀ (hd_measurable_event : ∀ j i, MeasurableSet (A j i)) (hp_gaussian_drift_seeds : ∀ j, iIndepSet (A j))
+      (hp_gaussian_drift_seeds : ∀ j i, volume (A j i) ≤ 1 / 2),
     (∀ j ω, (count j ω : ℝ) ≤ ∑ i, (A j i).indicator (fun _ => (1 : ℝ)) ω) →
     (∀ j, (∑ r ∈ Finset.Icc (kk j) n, (n.choose r : ℝ)) / 2 ^ n ≤ ℓ j) →
     volume {ω | ∃ j, kk j ≤ count j ω} ≤ ENNReal.ofReal (∑ j, ℓ j)
@@ -140,7 +143,7 @@ def sequential_rejection_level_identity : Prop :=
     (W d : ℕ) (looks : ℕ) (n : ℕ → ℕ) (thr q : ℕ → ℝ) (α v : ℝ) (M : Matrix (Fin W) (Fin d) ℝ) (last : Fin W)
     (amp : Fin d) (G : Set (Fin W → ℝ)) (θ : Fin W → ℝ) (y : Ω → ℕ → Fin W → ℝ)
     (Sinv : ℕ → Ω → Matrix (Fin d) (Fin d) ℝ),
-    0 ≤ α → 0 < v → (∀ i, M i amp = if i = last then 1 / v else 0) → θ ∈ PointedCone.hull ℝ G →
+    0 ≤ α → 0 < v → ∀ (hd_amplitude_column : ∀ i, M i amp = if i = last then 1 / v else 0), θ ∈ PointedCone.hull ℝ G →
     (∀ k < looks, 2 ≤ n k ∧ q k ≤ thr k) →
     let Z : ∀ k, Ω → Fin (n k) → Fin d → ℝ := fun k ω (s : Fin (n k)) => Mᵀ *ᵥ y ω s
     let zbar : ℕ → Ω → Fin d → ℝ := fun k ω j => (∑ s, Z k ω s j) / (n k : ℝ)

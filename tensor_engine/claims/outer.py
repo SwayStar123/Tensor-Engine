@@ -54,7 +54,7 @@ NEXORT_LANGUAGE = Claim(
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool),
-  (∀ (σ : ℕ → ℝ) (r : ℕ → ℕ) (ψ : Programs.Outer.Kern r), Programs.Outer.KernMeas r ψ → ∀ n k : ℕ,
+  (∀ (σ : ℕ → ℝ) (r : ℕ → ℕ) (ψ : Programs.Outer.Kern r) (hr_measurable : Programs.Outer.KernMeas r ψ), ∀ n k : ℕ,
     (Programs.matsLaw M n).map (Programs.GenX.gvarsT mat tr (Programs.Outer.xO r ψ σ) n k)
       = (Limits.weightLaw n k).map (Programs.GenX.resGen mat tr (Programs.Outer.xO r ψ σ) k)) ∧
   ∀ (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (n : ℕ) (Ws : Programs.Idx M n → ℝ),
@@ -67,7 +67,7 @@ NEXORT_LANGUAGE = Claim(
       Programs.GenX.gvarsT (Programs.Outer.matM mat) (Programs.Outer.trM tr)
           (Programs.Outer.xO Programs.Outer.ordM (Programs.Outer.kernM φ ψ) (Programs.Outer.sigM σ)) n K' Ws γ
           ⟨2 * c, h⟩ = 0) ∧
-    (∀ (K b : ℕ), b ≤ K → ∀ γ : Fin n,
+    (∀ (K b : ℕ) (hd_moment_index : b ≤ K), ∀ γ : Fin n,
       Programs.Outer.reg Programs.Outer.ordM (Programs.Outer.kernM φ ψ)
           (Programs.GenX.gvarsT (Programs.Outer.matM mat) (Programs.Outer.trM tr)
             (Programs.Outer.xO Programs.Outer.ordM (Programs.Outer.kernM φ ψ) (Programs.Outer.sigM σ)) n (2 * K) Ws)
@@ -101,7 +101,7 @@ NEXORT_MASTER = Claim(
   Programs.Outer.KernPL r ψ →
     Programs.NoRank.MomBdd (fun n Ws => {_EX.format(k="K")}) ∧
     (∀ s : Fin K, Programs.Stab.MsToZero (fun n Ws α => {_FR.format(k="K")} α s - {_EX.format(k="K")} α s)) ∧
-    (∀ c < K, Programs.Stab.MsToZero (fun n Ws α =>
+    (∀ c (hd_program_index : c < K), Programs.Stab.MsToZero (fun n Ws α =>
       Programs.Outer.frz mat tr σ r ψ K c ({_FR.format(k="c")} α)
         - Programs.Outer.reg r ψ ({_EX.format(k="c")}) c α)) ∧
     Programs.GenX.Good (Programs.Outer.exRows mat tr σ r ψ K) (Programs.Outer.ket mat tr σ r ψ K K)
@@ -122,10 +122,10 @@ NEXORT_WITNESS = Claim(
     terms=(),
     lean_identity=f"""
 Programs.Outer.KernPL Programs.Outer.ordW Programs.Outer.kernW ∧
-  (∀ (n a : ℕ) (G : Fin n → Fin a → ℝ), 1 ≤ a → ∀ α : Fin n,
+  (∀ (n a : ℕ) (G : Fin n → Fin a → ℝ) (hd_register_prefix : 1 ≤ a), ∀ α : Fin n,
     Programs.Outer.reg Programs.Outer.ordW Programs.Outer.kernW G 1 α
       = (∑ β, 1 / (1 + (Programs.Outer.rd (G α) 0 - Programs.Outer.rd (G β) 0) ^ 2)) / n) ∧
-  (∀ (n a : ℕ) (G : Fin n → Fin a → ℝ), 2 ≤ a → ∀ α : Fin n,
+  (∀ (n a : ℕ) (G : Fin n → Fin a → ℝ) (hd_register_prefix : 2 ≤ a), ∀ α : Fin n,
     Programs.Outer.reg Programs.Outer.ordW Programs.Outer.kernW G 2 α
       = (∑ β, ∑ γ, 1 / (1 + (Programs.Outer.rd (G α) 1 - Programs.Outer.rd (G β) 1) ^ 2)
           * (1 / (1 + (Programs.Outer.rd (G β) 0 - Programs.Outer.rd (G γ) 1) ^ 2))) / n ^ 2) ∧
@@ -296,7 +296,7 @@ Limits.PseudoLipschitz Programs.OuterAS.copyTest 1 0 ∧
   (∀ᵐ ω ∂Programs.OuterAS.copyLaw,
     Tendsto (fun n => Programs.OuterAS.copyAvg Programs.OuterAS.harmonicCutoff n ω) atTop
     (𝓝 ((Programs.OuterAS.copyProgram 1 0 (0 : Fin 1)).encoded.ketAvg (K := 1) Programs.OuterAS.copyTest 0))) ∧
-  (∀ n, 1 ≤ n → Programs.OuterAS.copyLaw
+  (∀ n (hr_at_least_one_term : 1 ≤ n), Programs.OuterAS.copyLaw
     {ω | (1 / 2 : ℝ) ≤ |Programs.OuterAS.copyAvg Programs.OuterAS.harmonicCutoff n ω -
     ((Programs.OuterAS.copyProgram 1 0 (0 : Fin 1)).encoded.ketAvg (K := 1) Programs.OuterAS.copyTest 0)|} = ENNReal.ofReal (1 / ((n : ℝ) + 1))) ∧
   ¬ Rate.CvI Rate.SummableRate (fun _ => Programs.OuterAS.copyLaw)
@@ -326,8 +326,8 @@ _RATE_LAWS = """∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) 
     (∀ n, (μ n).map Prod.fst = Programs.OuterAS.primitiveLaw M V n) → Programs.OuterRate.RootRate I μ (fun _ x => ‖x.2‖) →"""
 
 _RATE_SPACE = """∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d)
-    {Ω : Type*} [MeasurableSpace Ω] (ρ : Measure Ω) [IsProbabilityMeasure ρ]
-    (X : ∀ n, Ω → Programs.OuterRate.VectorInput M V d n), (∀ n, Measurable (X n)) →
+    {Ω : Type*} [MeasurableSpace Ω] (ρ : Measure Ω) [hd_probability_space : IsProbabilityMeasure ρ]
+    (X : ∀ n, Ω → Programs.OuterRate.VectorInput M V d n) (hr_measurable : ∀ n, Measurable (X n)),
     (∀ n, (ρ.map (X n)).map Prod.fst = Programs.OuterAS.primitiveLaw M V n) →
     Programs.OuterRate.ASRootRate ρ (fun n ω => ‖(X n ω).2‖) →"""
 
@@ -423,9 +423,9 @@ NEXORT_SCALAR_RATE_WITNESS = Claim(
     terms=(),
     lean_identity="""
 Programs.OuterRate.RootRate .summable Programs.OuterRate.gaussianMeanLaw Programs.OuterRate.gaussianMean ∧
-  (∀ n : ℕ, 0 < n → (Programs.OuterRate.gaussianMeanLaw n).map
+  (∀ (n : ℕ) (hr_at_least_one_term : 0 < n), (Programs.OuterRate.gaussianMeanLaw n).map
     (fun x => Real.sqrt n * Programs.OuterRate.gaussianMean n x) = ProbabilityTheory.gaussianReal 0 1) ∧
-  ∀ η : ℝ, 0 < η → ¬ Programs.OuterRate.CompleteOrder .summable Programs.OuterRate.gaussianMeanLaw
+  ∀ (η : ℝ) (hd_positive_tolerance : 0 < η), ¬ Programs.OuterRate.CompleteOrder .summable Programs.OuterRate.gaussianMeanLaw
     (-(1 / 2 : ℝ) - η) Programs.OuterRate.gaussianMean
 """,
 )
@@ -466,7 +466,7 @@ NEXORT_FEEDBACK_RATE_AS = Claim(
 {_FEEDBACK_SPACE}
     (H : Programs.OuterNG.ScalarHistory M V d r) (P : Programs.OuterAS.PrimitiveProgram M V r) (K : ℕ),
     (∀ n, MeasurePreserving (X n) μ (Programs.OuterAS.primitiveLaw M V n)) →
-    (∀ n, AEMeasurable (θ n) μ) → Programs.OuterRate.ASRootRate μ (fun n ω => ‖θ n ω - c₀‖) →
+    ∀ (hr_measurable : ∀ n, AEMeasurable (θ n) μ), Programs.OuterRate.ASRootRate μ (fun n ω => ‖θ n ω - c₀‖) →
     ∀ {{f : (Fin (K + K) → ℝ) → ℝ}} {{L : ℝ}} {{p : ℕ}}, Limits.PseudoLipschitz f L p →
       Programs.OuterRate.ASRootRate μ (fun n ω => P.avg f (H.eval (X n ω) (θ n ω)) (X n ω) -
         P.encoded.ketAvg f (H.limit c₀))
@@ -504,11 +504,11 @@ _NG_MASTER_SOURCE = "Thm 2.6.10 [TP4b:1219-1239]."
 _NG_SCALAR = """∀ {M V d K : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d)
     (E : Programs.OuterNG.EntryLaws M) {f : (Fin (K + K) → ℝ) → ℝ} {c₀ : Fin d → ℝ}"""
 _WIDTH_SPACES = """{Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
-    [∀ n, IsProbabilityMeasure (μ n)] {X : ∀ n, Ω n → Programs.OuterAS.PrimitiveDraw M V n}
+    [hd_probability_space : ∀ n, IsProbabilityMeasure (μ n)] {X : ∀ n, Ω n → Programs.OuterAS.PrimitiveDraw M V n}
     {θ : ∀ n, Ω n → Fin d → ℝ}"""
 _NG_FEEDBACK_SPACE = """∀ {M V d r K : ℕ} {S : Type*} [MeasurableSpace S] {μ : Measure S}
     {X : ∀ n, S → Programs.OuterAS.PrimitiveDraw M V n} {θ : ℕ → S → Fin d → ℝ} {c₀ : Fin d → ℝ}
-    [IsProbabilityMeasure μ]"""
+    [hd_probability_space : IsProbabilityMeasure μ]"""
 _SMOOTH_READOUT = """Programs.OuterNG.SmoothPrefix P.encoded K → Programs.Univ.PolySmooth f"""
 _NG_WIDTH_LAW = """(∀ n, MeasurePreserving (X n) (μ n) (Programs.OuterNG.drawLaw E V n))"""
 _NG_GIVEN_LAW = """(∀ n, MeasurePreserving (X n) μ (Programs.OuterNG.drawLaw E V n))"""
@@ -555,7 +555,7 @@ RADEMACHER_FEEDBACK_WITNESS = Claim(
       (Programs.OuterNG.signHistory.limit 0) 1 1 ξ) = 3 * |s| * ξ 0) ∧
     (∀ᵐ ω ∂Programs.OuterNG.signLaw,
       Tendsto (fun n => Programs.OuterNG.signEnergy s n (ω n)) atTop (𝓝 (9 * s ^ 2))) ∧
-    ∀ p : ℝ, 1 ≤ p →
+    ∀ (p : ℝ) (hd_norm_order : 1 ≤ p),
       (∀ n, MemLp (fun ω => Programs.OuterNG.signEnergy s n (ω n)) (ENNReal.ofReal p) Programs.OuterNG.signLaw) ∧
       Tendsto (fun n => eLpNorm (fun ω => Programs.OuterNG.signEnergy s n (ω n) - 9 * s ^ 2)
         (ENNReal.ofReal p) Programs.OuterNG.signLaw) atTop (𝓝 0)
@@ -648,7 +648,7 @@ GAUSSIAN_EMPIRICAL_PROBABILITY = Claim(
 {_EMPIRICAL_PREFIX} (K : ℕ) {_WIDTH_SPACES} {{c₀ : Fin d → ℝ}},
     (∀ n, MeasurePreserving (X n) (μ n) (Programs.OuterAS.primitiveLaw M V n)) →
     (∀ a, Programs.CvP μ (fun n ω => θ n ω a) (c₀ a)) →
-    ∀ {{q : ℝ}}, 1 ≤ q →
+    ∀ {{q : ℝ}} (hd_norm_order : 1 ≤ q),
       Programs.OuterNG.TransportConvergence Rate.ProbRate μ {_EMPIRICAL_DISTANCE}
 """,
 )
@@ -662,7 +662,7 @@ GAUSSIAN_EMPIRICAL_COMPLETE = Claim(
 {_EMPIRICAL_PREFIX} (K : ℕ) {_WIDTH_SPACES} {{c₀ : Fin d → ℝ}},
     (∀ n, MeasurePreserving (X n) (μ n) (Programs.OuterAS.primitiveLaw M V n)) →
     (∀ a, Rate.CvI Rate.SummableRate μ (fun n ω => θ n ω a) (c₀ a)) →
-    ∀ {{q : ℝ}}, 1 ≤ q →
+    ∀ {{q : ℝ}} (hd_norm_order : 1 ≤ q),
       Programs.OuterNG.TransportConvergence Rate.SummableRate μ {_EMPIRICAL_DISTANCE}
 """,
 )
@@ -689,7 +689,7 @@ NONGAUSSIAN_EMPIRICAL_PROBABILITY = Claim(
 {_EMPIRICAL_PREFIX} {_NG_EMPIRICAL_PREFIX} {_WIDTH_SPACES},
     Programs.OuterNG.SmoothPrefix P.encoded K → {_NG_WIDTH_LAW} →
     (∀ a, Programs.CvP μ (fun n ω => θ n ω a) (c₀ a)) →
-    ∀ {{q : ℝ}}, 1 ≤ q →
+    ∀ {{q : ℝ}} (hd_norm_order : 1 ≤ q),
       Programs.OuterNG.TransportConvergence Rate.ProbRate μ {_EMPIRICAL_DISTANCE}
 """,
 )
@@ -703,7 +703,7 @@ NONGAUSSIAN_EMPIRICAL_COMPLETE = Claim(
 {_EMPIRICAL_PREFIX} {_NG_EMPIRICAL_PREFIX} {_WIDTH_SPACES},
     Programs.OuterNG.SmoothPrefix P.encoded K → {_NG_WIDTH_LAW} →
     (∀ a, Rate.CvI Rate.SummableRate μ (fun n ω => θ n ω a) (c₀ a)) →
-    ∀ {{q : ℝ}}, 1 ≤ q →
+    ∀ {{q : ℝ}} (hd_norm_order : 1 ≤ q),
       Programs.OuterNG.TransportConvergence Rate.SummableRate μ {_EMPIRICAL_DISTANCE}
 """,
 )
@@ -715,7 +715,7 @@ NONGAUSSIAN_EMPIRICAL_AE = Claim(
     terms=(),
     lean_identity=f"""
 {_FEEDBACK_SPACE}
-    [IsProbabilityMeasure μ]
+    [hd_probability_space : IsProbabilityMeasure μ]
     (H : Programs.OuterNG.ScalarHistory M V d r) (P : Programs.OuterAS.PrimitiveProgram M V r)
     (E : Programs.OuterNG.EntryLaws M) (K : ℕ),
     H.Smooth → Programs.OuterNG.SmoothPrefix P.encoded K → {_NG_GIVEN_LAW} → {_SCALAR_AE_INPUT} →
@@ -744,7 +744,7 @@ COMPLETE_ORDER_IFF_SUBPOWER_ENVELOPE = Claim(
     terms=(),
     lean_identity="""
 ∀ {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
-    [∀ n, IsProbabilityMeasure (μ n)] (a : ℝ) (X : ∀ n, Ω n → ℝ),
+    [hd_probability_space : ∀ n, IsProbabilityMeasure (μ n)] (a : ℝ) (X : ∀ n, Ω n → ℝ),
     Programs.OuterRate.CompleteOrder .summable μ a X ↔ ∃ (u : ℕ → ℝ) (B : ∀ n, Set (Ω n)),
       (∀ n, 0 < u n) ∧ (∀ ε : ℝ, 0 < ε →
         Tendsto (fun n : ℕ => (n : ℝ) ^ (-ε) * u n) atTop (𝓝 0)) ∧
@@ -763,7 +763,8 @@ GAUSSIAN_QUANTIZATION_FLOOR = Claim(
                "error at least (1/4)n^(-1/3). The bound supplies no matching upper rate."),
     terms=(),
     lean_identity="""
-∀ {d n : ℕ}, 0 < d → 0 < n → ∀ (A : Fin n → Fin d → ℝ) {q : ℝ}, 1 ≤ q →
+∀ {d n : ℕ} (hr_at_least_one_term : 0 < d) (hr_at_least_one_term : 0 < n), ∀ (A : Fin n → Fin d → ℝ) {q : ℝ}
+  (hd_norm_order : 1 ≤ q),
     ENNReal.ofReal ((1 / 4 : ℝ) * (n : ℝ) ^ (-(1 / (d : ℝ)))) ≤
       Programs.OuterNG.wasserstein q (Programs.OuterNG.empiricalLaw A) (Programs.stdPi d)
 """,
@@ -797,17 +798,18 @@ NEXORT_MASTER_THEOREM = Claim(
     {{X : ∀ n, S → Programs.OuterAS.PrimitiveDraw M V n}} {{θ : ℕ → S → Fin d → ℝ}} {{c₀ : Fin d → ℝ}}
     (N : Programs.OuterNG.Nexort M V d a b), {_SCALAR_AE_INPUT} →
     (∀ hN : N.PL, ∃ v, (N.hist hN).KetLimit c₀ v) ∧ ∀ v : Fin b → ℝ,
-    (∀ hN : N.PL, (N.hist hN).KetLimit c₀ v →
+    (∀ (hN : N.PL) (hd_ket_limit : (N.hist hN).KetLimit c₀ v),
       (∀ n, MeasurePreserving (X n) μ (Programs.OuterAS.primitiveLaw M V n)) →
       (∀ᵐ ω ∂μ, Tendsto (fun n => {_NEXORT_EXEC}) atTop (𝓝 v)) ∧
-      ((∀ n, AEMeasurable (θ n) μ) → Programs.OuterRate.ASRootRate μ (fun n ω => ‖θ n ω - c₀‖) →
+      (∀ (hr_measurable : ∀ n, AEMeasurable (θ n) μ), Programs.OuterRate.ASRootRate μ (fun n ω => ‖θ n ω - c₀‖) →
         Programs.OuterRate.ASRootRate μ (fun n ω => ‖{_NEXORT_EXEC} - v‖))) ∧
-    (∀ (E : Programs.OuterNG.EntryLaws M) (hS : N.Smooth), (N.hist hS.pl).KetLimit c₀ v → {_NG_GIVEN_LAW} →
+    (∀ (E : Programs.OuterNG.EntryLaws M) (hS : N.Smooth) (hd_ket_limit : (N.hist hS.pl).KetLimit c₀ v), {_NG_GIVEN_LAW} →
       (∀ᵐ ω ∂μ, Tendsto (fun n => {_NEXORT_EXEC}) atTop (𝓝 v)) ∧
       (Programs.OuterRate.ASRootRate μ (fun n ω => ‖θ n ω - c₀‖) →
         Programs.OuterRate.ASRootRate μ (fun n ω => ‖{_NEXORT_EXEC} - v‖)) ∧
-      ((∀ n, AEMeasurable (θ n) μ) → Programs.OuterNG.ScalarMoments (fun _ => μ) θ → ∀ p : ℝ, 1 ≤ p →
-        ∀ i : Fin b, (∀ n, 0 < n → MemLp (fun ω => {_NEXORT_EXEC} i) (ENNReal.ofReal p) μ) ∧
+      (∀ (hr_measurable : ∀ n, AEMeasurable (θ n) μ), Programs.OuterNG.ScalarMoments (fun _ => μ) θ →
+        ∀ (p : ℝ) (hd_norm_order : 1 ≤ p),
+        ∀ i : Fin b, (∀ n (hr_at_least_one_term : 0 < n), MemLp (fun ω => {_NEXORT_EXEC} i) (ENNReal.ofReal p) μ) ∧
           Tendsto (fun n => eLpNorm (fun ω => {_NEXORT_EXEC} i - v i) (ENNReal.ofReal p) μ) atTop (𝓝 0)))
 """,
 )
@@ -874,12 +876,13 @@ NEXORT_KET_LAW = Claim(
         AEMeasurable (fun ω => (zh ω, Fin.append (Z ω) (H ω))) μ ∧
         ∀ f : (Fin (K + K) → ℝ) → ℝ, Measurable f →
           ∫ ω, f (Fin.append (Z ω) (H ω)) ∂μ = P.encoded.ketAvg f c) ∧
-  ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ] (zh Z H : Ω → Fin K → ℝ),
+  ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [hd_probability_space : IsProbabilityMeasure μ]
+    (zh Z H : Ω → Fin K → ℝ),
     P.HatClauses μ zh H → ∀ (k : Fin K) (Φ : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ),
       Limits.PseudoLipschitz Φ L p → Differentiable ℝ Φ →
-      (∀ᵐ ω ∂μ, P.xt (H ω) k = Φ fun j => zh ω (j.castLE k.isLt.le)) →
-      P.KetDotSum μ zh Z H k
-        (fun t => ∫ ω, fderiv ℝ Φ (fun j => zh ω (j.castLE k.isLt.le)) (Pi.single t 1) ∂μ) →
+      ∀ (hd_ket_input : ∀ᵐ ω ∂μ, P.xt (H ω) k = Φ fun j => zh ω (j.castLE k.isLt.le)),
+      ∀ (hd_ket_dot_sum : P.KetDotSum μ zh Z H k
+        (fun t => ∫ ω, fderiv ℝ Φ (fun j => zh ω (j.castLE k.isLt.le)) (Pi.single t 1) ∂μ)),
       P.DotClause μ zh Z H k
 """,
 )
@@ -914,12 +917,13 @@ Limits.PseudoLipschitz Programs.OuterAS.copyTest 1 0 ∧
     (fun n ω => ‖Programs.OuterAS.copyParam Programs.OuterNG.logCutoff n ω‖) ∧
   Programs.OuterRate.ASRootRate Programs.OuterAS.copyLaw
     (fun n ω => Programs.OuterAS.copyAvg Programs.OuterNG.logCutoff n ω - {_COPY_KET}) ∧
-  ∀ q : ℝ, 1 ≤ q →
-    (∀ n, 1 ≤ n → Programs.OuterNG.wasserstein q
+  ∀ (q : ℝ) (hd_norm_order : 1 ≤ q),
+    (∀ n (hr_at_least_one_term : 1 ≤ n), Programs.OuterNG.wasserstein q
         (Programs.OuterAS.copyLaw.map fun ω (_ : Fin 1) => Programs.OuterAS.copyAvg Programs.OuterNG.logCutoff n ω)
         (Measure.dirac fun _ => {_COPY_KET}) =
       ENNReal.ofReal (Real.log ((n : ℝ) + 3) ^ (-(1 / q)))) ∧
-    ∀ ε : ℝ, 0 < ε → Tendsto (fun n : ℕ => (n : ℝ) ^ ε * Real.log ((n : ℝ) + 3) ^ (-(1 / q))) atTop atTop
+    ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+      Tendsto (fun n : ℕ => (n : ℝ) ^ ε * Real.log ((n : ℝ) + 3) ^ (-(1 / q))) atTop atTop
 """,
 )
 
@@ -945,21 +949,22 @@ NEXORT_SCALAR_WASSERSTEIN = Claim(
     terms=(),
     lean_identity=f"""
 ∀ {{S : Type*}} [MeasurableSpace S] {{μ : Measure S}} {{M V d : ℕ}} (E : Programs.OuterNG.EntryLaws M)
-    {{c₀ : Fin d → ℝ}} [IsProbabilityMeasure μ] {{X : ∀ n, S → Programs.OuterAS.PrimitiveDraw M V n}}
+    {{c₀ : Fin d → ℝ}} [hd_probability_space : IsProbabilityMeasure μ] {{X : ∀ n, S → Programs.OuterAS.PrimitiveDraw M V n}}
     {{θ : ℕ → S → Fin d → ℝ}} {{a b : ℕ}} (N : Programs.OuterNG.Nexort M V d a b) (hS : N.Smooth),
-    {_NG_GIVEN_LAW} → (∀ n, AEMeasurable (θ n) μ) → {_LP_RATE} μ (fun n ω => ‖θ n ω - c₀‖) →
-    ∀ {{v : Fin b → ℝ}}, (N.hist hS.pl).KetLimit c₀ v →
+    {_NG_GIVEN_LAW} → ∀ (hr_measurable : ∀ n, AEMeasurable (θ n) μ), {_LP_RATE} μ (fun n ω => ‖θ n ω - c₀‖) →
+    ∀ {{v : Fin b → ℝ}} (hd_ket_limit : (N.hist hS.pl).KetLimit c₀ v),
       {_LP_RATE} μ (fun n ω => ‖{_NEXORT_EXEC} - v‖) ∧
-        ∀ q : ℝ, 1 ≤ q → ∀ ε : ℝ, 0 < ε → Tendsto (fun n : ℕ => (n : ENNReal) ^ ((1 / 2 : ℝ) - ε) *
+        ∀ (q : ℝ) (hd_norm_order : 1 ≤ q) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+          Tendsto (fun n : ℕ => (n : ENNReal) ^ ((1 / 2 : ℝ) - ε) *
           Programs.OuterNG.wasserstein q (μ.map fun ω => {_NEXORT_EXEC}) (Measure.dirac v)) atTop (𝓝 0)
 """,
 )
 
-_PL_GIVEN = f"""∀ {{M V d : ℕ}} {{S : Type*}} [MeasurableSpace S] {{μ : Measure S}} [IsProbabilityMeasure μ]
+_PL_GIVEN = f"""∀ {{M V d : ℕ}} {{S : Type*}} [MeasurableSpace S] {{μ : Measure S}} [hd_probability_space : IsProbabilityMeasure μ]
     {{X : ∀ n, S → Programs.OuterAS.PrimitiveDraw M V n}} {{θ : ℕ → S → Fin d → ℝ}} {{c₀ : Fin d → ℝ}} {{a b : ℕ}}
     (N : Programs.OuterNG.Nexort M V d a b) (hN : N.PL),
-    (∀ n, MeasurePreserving (X n) μ (Programs.OuterAS.primitiveLaw M V n)) → (∀ n, AEMeasurable (θ n) μ) →
-    {_LP_RATE} μ (fun n ω => ‖θ n ω - c₀‖) → ∀ {{v : Fin b → ℝ}}, (N.hist hN).KetLimit c₀ v →"""
+    (∀ n, MeasurePreserving (X n) μ (Programs.OuterAS.primitiveLaw M V n)) → ∀ (hr_measurable : ∀ n, AEMeasurable (θ n) μ),
+    {_LP_RATE} μ (fun n ω => ‖θ n ω - c₀‖) → ∀ {{v : Fin b → ℝ}} (hd_ket_limit : (N.hist hN).KetLimit c₀ v),"""
 
 NEXORT_PL_WASSERSTEIN = Claim(
     name="nexort_pl_wasserstein",
@@ -977,7 +982,8 @@ NEXORT_PL_WASSERSTEIN = Claim(
     lean_identity=f"""
 {_PL_GIVEN}
       {_LP_RATE} μ (fun n ω => ‖{_NEXORT_EXEC} - v‖) ∧
-        ∀ q : ℝ, 1 ≤ q → ∀ ε : ℝ, 0 < ε → Tendsto (fun n : ℕ => (n : ENNReal) ^ ((1 / 2 : ℝ) - ε) *
+        ∀ (q : ℝ) (hd_norm_order : 1 ≤ q) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
+          Tendsto (fun n : ℕ => (n : ENNReal) ^ ((1 / 2 : ℝ) - ε) *
           Programs.OuterNG.wasserstein q (μ.map fun ω => {_NEXORT_EXEC}) (Measure.dirac v)) atTop (𝓝 0)
 """,
 )
@@ -1000,8 +1006,9 @@ NEXORT_VECTOR_WASSERSTEIN = Claim(
     terms=(),
     lean_identity=f"""
 {_PL_GIVEN}
-      ∀ {{Ω : Type*}} [MeasurableSpace Ω] (ρ : Measure Ω) [IsProbabilityMeasure ρ] {{zh Z H : Ω → Fin a → ℝ}},
-      (N.prog hN).KetClauses v ρ zh Z H → ∀ q : ℝ, 1 ≤ q → ∀ ε : ℝ, 0 < ε →
+      ∀ {{Ω : Type*}} [MeasurableSpace Ω] (ρ : Measure Ω) [hd_probability_space : IsProbabilityMeasure ρ]
+        {{zh Z H : Ω → Fin a → ℝ}},
+      (N.prog hN).KetClauses v ρ zh Z H → ∀ (q : ℝ) (hd_norm_order : 1 ≤ q) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         Tendsto (fun n : ℕ => (n : ENNReal) ^ ((1 / 2 : ℝ) - ε) * Programs.OuterNG.tensorWasserstein q
           (μ.map fun ω => (N.exec (X n ω) (θ n ω)).1)
           (Measure.pi fun _ : Fin n => ρ.map fun ω j => Fin.append (Z ω) (H ω) (N.col j))) atTop (𝓝 0)
@@ -1141,7 +1148,7 @@ TRANSCRIPT_THEOREM_B = Claim(
         "trace distance has L^p norm O(n^(-1/2+δ)) for any real p ≥ 1 and any δ > 0."),
     terms=(),
     lean_identity=f"""
-{_FROZEN_PREFIX} ∀ {{p δ : ℝ}}, 1 ≤ p → 0 < δ →
+{_FROZEN_PREFIX} ∀ {{p δ : ℝ}} (hd_norm_order : 1 ≤ p) (hd_positive_tolerance : 0 < δ),
   ∃ (π : ∀ n, Measure ((Fin n → Fin V → ℝ) × Programs.OuterRate.Rows n K × Programs.OuterRate.Rows n K))
       (C : ℝ),
     (∀ n, IsProbabilityMeasure (π n)) ∧
@@ -1164,7 +1171,7 @@ TRANSCRIPT_THEOREM_T_COND = Claim(
         "for any real q ≥ 1 and δ > 0. The exceptional set may depend on these parameters."),
     terms=(),
     lean_identity=f"""
-{_FROZEN_PREFIX} ∀ {{q δ : ℝ}}, 1 ≤ q → 0 < δ → ∀ M_pow : ℕ,
+{_FROZEN_PREFIX} ∀ {{q δ : ℝ}} (hd_norm_order : 1 ≤ q) (hd_positive_tolerance : 0 < δ), ∀ M_pow : ℕ,
   ∃ (B : ∀ n, Set (Fin n → Fin V → ℝ)) (C_B C : ℝ),
     (∀ n, MeasurableSet (B n)) ∧
     (∀ᶠ n in atTop, (Measure.pi fun _ : Fin n => Programs.stdPi V) (B n) ≤
@@ -1189,13 +1196,14 @@ NEXORT_VECTOR_WASSERSTEIN_NONGAUSSIAN_GENERAL = Claim(
         "Gaussian input rows. The ket clauses and polynomial smoothness are explicit."),
     terms=(),
     lean_identity=f"""
-∀ {{M V d : ℕ}} {{S : Type*}} [MeasurableSpace S] {{μ : Measure S}} [IsProbabilityMeasure μ]
+∀ {{M V d : ℕ}} {{S : Type*}} [MeasurableSpace S] {{μ : Measure S}} [hd_probability_space : IsProbabilityMeasure μ]
     {{X : ∀ n, S → Programs.OuterAS.PrimitiveDraw M V n}} {{θ : ℕ → S → Fin d → ℝ}} {{c₀ : Fin d → ℝ}} {{a b : ℕ}}
     (N : {_OUTER_NG}.Nexort M V d a b) (hS : N.Smooth) (E : {_OUTER_NG}.EntryLaws M),
-    {_NG_GIVEN_LAW} → (∀ n, AEMeasurable (θ n) μ) → {_LP_RATE} μ (fun n ω => ‖θ n ω - c₀‖) →
-    ∀ {{v : Fin b → ℝ}}, (N.hist hS.pl).KetLimit c₀ v →
-      ∀ {{Ω : Type*}} [MeasurableSpace Ω] (ρ : Measure Ω) [IsProbabilityMeasure ρ] {{zh Z H : Ω → Fin a → ℝ}},
-      (N.prog hS.pl).KetClauses v ρ zh Z H → ∀ q : ℝ, 1 ≤ q → ∀ ε : ℝ, 0 < ε →
+    {_NG_GIVEN_LAW} → ∀ (hr_measurable : ∀ n, AEMeasurable (θ n) μ), {_LP_RATE} μ (fun n ω => ‖θ n ω - c₀‖) →
+    ∀ {{v : Fin b → ℝ}} (hd_ket_limit : (N.hist hS.pl).KetLimit c₀ v),
+      ∀ {{Ω : Type*}} [MeasurableSpace Ω] (ρ : Measure Ω) [hd_probability_space : IsProbabilityMeasure ρ]
+        {{zh Z H : Ω → Fin a → ℝ}},
+      (N.prog hS.pl).KetClauses v ρ zh Z H → ∀ (q : ℝ) (hd_norm_order : 1 ≤ q) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         Tendsto (fun n : ℕ => (n : ENNReal) ^ ((1 / 2 : ℝ) - ε) * {_OUTER_NG}.tensorWasserstein q
           (μ.map fun ω => (N.exec (X n ω) (θ n ω)).1)
           (Measure.pi fun _ : Fin n => ρ.map fun ω j => Fin.append (Z ω) (H ω) (N.col j))) atTop (𝓝 0)
@@ -1217,7 +1225,7 @@ NEXORT_VECTOR_WASSERSTEIN_NONGAUSSIAN_GENERAL_WITNESS = Claim(
 {_TANH_BACKPROP}.Smooth ∧ ¬ {_TANH_BACKPROP}.Staged ∧
   (∀ h : {_TANH_BACKPROP}.PL,
     {_OUTER_NG}.NonDegenerateKets ({_TANH_BACKPROP}.prog h) 5 (({_TANH_BACKPROP}.hist h).limit 1)) ∧
-  ∀ (h : {_TANH_BACKPROP}.PL) (q : ℝ), 1 ≤ q → ∀ ε : ℝ, 0 < ε →
+  ∀ (h : {_TANH_BACKPROP}.PL) (q : ℝ) (hd_norm_order : 1 ≤ q) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Tendsto (fun n : ℕ => (n : ENNReal) ^ ((1 / 2 : ℝ) - ε) * {_OUTER_NG}.tensorWasserstein q
       ((Measure.infinitePi fun n => {_OUTER_NG}.drawLaw ({_OUTER_NG}.rademacherEntries 1) 1 n).map
         fun x => ({_TANH_BACKPROP}.exec (x n) fun _ => 1 + (n : ℝ) ^ (-(1 / 2 : ℝ))).1)
@@ -1235,7 +1243,7 @@ NONDEGENERATE_ROWS_NONGAUSSIAN = Claim(
         "Õ(n^-1/2) in tensor W_q between the Gaussian and non-Gaussian draws, for every finite real q ≥ 1."),
     terms=(),
     lean_identity=f"""
-{_FROZEN_PREFIX} ∀ {{m : ℕ}} (σ : Fin m → Fin (K + K)) {{q ε : ℝ}}, 1 ≤ q → 0 < ε →
+{_FROZEN_PREFIX} ∀ {{m : ℕ}} (σ : Fin m → Fin (K + K)) {{q ε : ℝ}} (hd_norm_order : 1 ≤ q) (hd_positive_tolerance : 0 < ε),
   Tendsto (fun n : ℕ => (n : ENNReal) ^ ((1 / 2 : ℝ) - ε) * {_OUTER_NG}.tensorWasserstein q
     (({_OUTER_NG}.drawLaw E V n).map fun x α j => P.rows K c x α (σ j))
     ((Programs.OuterAS.primitiveLaw M V n).map fun x α j => P.rows K c x α (σ j))) atTop (𝓝 0)
@@ -1254,8 +1262,8 @@ FROZEN_G10 = Claim(
     lean_identity=f"""
 ∀ {{M : ℕ}} (E : {_OUTER_NG}.EntryLaws M) (V d K : ℕ)
     (P : Programs.OuterAS.PrimitiveProgram M V d), {_OUTER_NG}.SmoothPrefix P.encoded K →
-    ∀ (c : Fin d → ℝ) {{m : ℕ}} (σ : Fin m → Fin (K + K)) {{q : ℝ}}, 1 ≤ q →
-    ∀ {{ε : ℝ}}, 0 < ε →
+    ∀ (c : Fin d → ℝ) {{m : ℕ}} (σ : Fin m → Fin (K + K)) {{q : ℝ}} (hd_norm_order : 1 ≤ q),
+    ∀ {{ε : ℝ}} (hd_positive_tolerance : 0 < ε),
       Tendsto (fun n : ℕ => (n : ENNReal) ^ ((1 / 2 : ℝ) - ε) * {_OUTER_NG}.tensorWasserstein q
         (({_OUTER_NG}.drawLaw E V n).map fun x α j => P.rows K c x α (σ j))
         ((Programs.OuterAS.primitiveLaw M V n).map fun x α j => P.rows K c x α (σ j))) atTop (𝓝 0)

@@ -25,10 +25,10 @@ OPERATOR_NORM_TAIL = Claim(
     terms=(),
     lean_identity="""
 ∀ {C : Type} (S : VardimReal.Spec C) {N : C → ℕ} {R ν J : ℝ}, VardimReal.Balanced N R ν →
-  (S.M : ℝ) ≤ J → 1 ≤ J →
+  ∀ (hd_matrix_count_bound : (S.M : ℝ) ≤ J) (hd_matrix_count_bound : 1 ≤ J),
   VardimReal.law S N (VardimReal.operatorEvent S N (VardimReal.Kstar R J))ᶜ ≤
     ENNReal.ofReal (1 / 2 * Real.exp (-(2 * ν))) ∧
-  ∀ s : ℝ, 0 ≤ s →
+  ∀ (s : ℝ) (hd_tail_threshold : 0 ≤ s),
     VardimReal.law S N {W | VardimReal.Kstar R J + s < VardimReal.opNormMax S N W} ≤
       ENNReal.ofReal (1 / 2 * Real.exp (-(2 * ν)) * Real.exp (-(ν * s ^ 2 / 8)))
 """,
@@ -43,10 +43,10 @@ TAIL_MOMENTS = Claim(
         "V; instantiated for V = opNormMax by operator_norm_moments."),
     terms=(),
     lean_identity="""
-∀ {Ω : Type} [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P] {V : Ω → ℝ},
-  Measurable V → (∀ ω, 0 ≤ V ω) → ∀ {K : ℝ}, 0 ≤ K →
+∀ {Ω : Type} [MeasurableSpace Ω] (P : Measure Ω) [hd_probability_space : IsProbabilityMeasure P] {V : Ω → ℝ},
+  ∀ (hr_measurable : Measurable V), (∀ ω, 0 ≤ V ω) → ∀ {K : ℝ}, 0 ≤ K →
   (∀ s : ℝ, 0 ≤ s → P {ω | K + s < V ω} ≤ ENNReal.ofReal (Real.exp (-(s ^ 2 / 8)))) →
-  ∀ a : ℕ, 1 ≤ a → ∀ {c : ℝ}, 0 ≤ c →
+  ∀ (a : ℕ) (hd_moment_order : 1 ≤ a) {c : ℝ}, 0 ≤ c →
     eLpNorm (fun ω => c + V ω) (2 * a : ℕ) P ≤ ENNReal.ofReal (c + K + 2 * Real.sqrt (2 * a))
 """,
 )
@@ -62,9 +62,9 @@ OPERATOR_NORM_MOMENTS = Claim(
     terms=(),
     lean_identity="""
 ∀ {C : Type} (S : VardimReal.Spec C) {N : C → ℕ} {R ν J : ℝ}, VardimReal.Balanced N R ν →
-  (S.M : ℝ) ≤ J → 1 ≤ J →
+  ∀ (hd_matrix_count_bound : (S.M : ℝ) ≤ J) (hd_matrix_count_bound : 1 ≤ J),
   0 < VardimReal.law S N (VardimReal.operatorEvent S N (VardimReal.Kstar R J)) ∧
-  ∀ a : ℕ, 1 ≤ a → ∀ {c : ℝ}, 0 ≤ c →
+  ∀ (a : ℕ) (hd_moment_order : 1 ≤ a) {c : ℝ}, 0 ≤ c →
     eLpNorm (fun W => c + VardimReal.opNormMax S N W) (2 * a : ℕ) (VardimReal.law S N) ≤
       ENNReal.ofReal (c + VardimReal.Kstar R J + 2 * Real.sqrt (2 * a))
 """,
@@ -82,8 +82,9 @@ COMPLEMENT_MOMENT = Claim(
     terms=(),
     lean_identity="""
 ∀ {Ω : Type} [MeasurableSpace Ω] (P : Measure Ω) {V e h : Ω → ℝ},
-  Measurable V → Measurable e → Measurable h → (∀ ω, 0 ≤ V ω) → (∀ ω, 0 ≤ e ω) → IndepFun V e P →
-  ∀ {R ν K Ecoef Ip Op : ℝ} {a d : ℕ}, 0 ≤ R → 0 ≤ ν → 1 ≤ a → 1 ≤ d → 0 ≤ Ecoef → 0 ≤ Ip →
+  ∀ (hr_measurable : Measurable V) (hr_measurable : Measurable e) (hr_measurable : Measurable h), (∀ ω, 0 ≤ V ω) →
+    (∀ ω, 0 ≤ e ω) → IndepFun V e P →
+  ∀ {R ν K Ecoef Ip Op : ℝ} {a d : ℕ}, 0 ≤ R → 0 ≤ ν → ∀ (hd_moment_order : 1 ≤ a), 1 ≤ d → 0 ≤ Ecoef → 0 ≤ Ip →
   0 ≤ Op →
   P {ω | K < V ω} ≤ ENNReal.ofReal (1 / 2 * Real.exp (-(2 * ν))) →
   (∀ ω, |h ω| ≤ Real.sqrt (R * ν) * Ecoef * (1 + V ω) ^ d * e ω) →
@@ -125,9 +126,10 @@ COMPLEMENT_MOMENT_OPNORM = Claim(
     terms=(),
     lean_identity="""
 ∀ {C : Type} (S : VardimReal.Spec C) {N : C → ℕ} {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω)
-  [IsProbabilityMeasure μ] {e : Ω → ℝ} {h : (VardimReal.WIdx S N → ℝ) × Ω → ℝ},
-  Measurable e → Measurable h → (∀ ω, 0 ≤ e ω) →
-  ∀ {R ν J Ecoef Ip : ℝ} {a d : ℕ}, VardimReal.Balanced N R ν → (S.M : ℝ) ≤ J → 1 ≤ J → 1 ≤ a →
+  [hd_probability_space : IsProbabilityMeasure μ] {e : Ω → ℝ} {h : (VardimReal.WIdx S N → ℝ) × Ω → ℝ},
+  ∀ (hr_measurable : Measurable e) (hr_measurable : Measurable h), (∀ ω, 0 ≤ e ω) →
+  ∀ {R ν J Ecoef Ip : ℝ} {a d : ℕ}, VardimReal.Balanced N R ν → ∀ (hd_matrix_count_bound : (S.M : ℝ) ≤ J)
+    (hd_matrix_count_bound : 1 ≤ J) (hd_moment_order : 1 ≤ a),
   1 ≤ d → 0 ≤ Ecoef → 0 ≤ Ip →
   (∀ p : (VardimReal.WIdx S N → ℝ) × Ω, |h p| ≤
     Real.sqrt (R * ν) * Ecoef * (1 + VardimReal.opNormMax S N p.1) ^ d * e p.2) →
@@ -151,9 +153,10 @@ GRAM_MEAN_MOMENT = Claim(
     terms=(),
     lean_identity="""
 ∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {N : C → ℕ} (w : Fin S.M) {K : ℝ}, 0 ≤ K →
-  0 < N (S.source w) → 0 < VardimReal.law S N (VardimReal.operatorEvent S N K) →
-  ∀ {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ] (X : Ω → Fin 1 → ℕ → ℝ),
-  AEMeasurable X μ → ∀ {p : ℝ}, 2 ≤ p → ∀ {I : ℝ}, 0 ≤ I →
+  ∀ (hr_at_least_one_term : 0 < N (S.source w))
+    (hd_conditioning_event : 0 < VardimReal.law S N (VardimReal.operatorEvent S N K)),
+  ∀ {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω) [hd_probability_space : IsProbabilityMeasure μ] (X : Ω → Fin 1 → ℕ → ℝ),
+  ∀ (hr_measurable : AEMeasurable X μ), ∀ {p : ℝ}, 2 ≤ p → ∀ {I : ℝ}, 0 ≤ I →
   (∀ j : Fin (N (S.source w)), eLpNorm (fun ω => X ω 0 j) (ENNReal.ofReal p) μ ≤ ENNReal.ofReal I) →
   ∀ i : Fin (N (S.source w)),
     eLpNorm (fun ω => VardimReal.eventMean S N K (fun W => VardimReal.gramStat S N w W (X ω) i))
@@ -179,9 +182,9 @@ SWAP_MEAN = Claim(
 ∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {N : C → ℕ} {a : ℕ} (cls : Fin a → C) (c : C)
   (h : (VardimReal.WIdx S N → ℝ) → (Fin a → ℕ → ℝ) → ℕ → ℝ) {K H : ℝ},
   VardimReal.Equivariant S cls c h → VardimReal.XiLipschitz S cls c K H h →
-  (∀ ξ i, Measurable fun W => h W ξ i) →
+  ∀ (hr_measurable : ∀ ξ i, Measurable fun W => h W ξ i),
   (∀ ξ i, ∃ B, ∀ W ∈ VardimReal.operatorEvent S N K, |h W ξ i| ≤ B) →
-  0 < VardimReal.law S N (VardimReal.operatorEvent S N K) →
+  ∀ (hd_conditioning_event : 0 < VardimReal.law S N (VardimReal.operatorEvent S N K)),
   ∀ (ξ : Fin a → ℕ → ℝ) (i j : Fin (N c)),
     |VardimReal.eventMean S N K (fun W => h W ξ i) - VardimReal.eventMean S N K (fun W => h W ξ j)| ≤
       Real.sqrt 2 * H * ∑ r ∈ Finset.univ.filter (fun r => cls r = c), |ξ r i - ξ r j|
@@ -202,7 +205,7 @@ GRAM_SWAP = Claim(
     terms=(),
     lean_identity="""
 (∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {N : C → ℕ} (w : Fin S.M) {K : ℝ}, 0 ≤ K →
-  0 < VardimReal.law S N (VardimReal.operatorEvent S N K) →
+  ∀ (hd_conditioning_event : 0 < VardimReal.law S N (VardimReal.operatorEvent S N K)),
   ∀ (ξ : Fin 1 → ℕ → ℝ) (i j : Fin (N (S.source w))),
     |VardimReal.eventMean S N K (fun W => VardimReal.gramStat S N w W ξ i) -
         VardimReal.eventMean S N K (fun W => VardimReal.gramStat S N w W ξ j)| ≤

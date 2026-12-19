@@ -337,9 +337,9 @@ def cdc_plus_real_ratio_witness_identity : Prop :=
 /-- For moment-free forward programs with constant initial vectors, we obtain the pseudo-Lipschitz case of TP1 [L:3771] in probability. For each tolerance and order s, the deviation probability is O((min n)⁻ˢ) uniformly over positive profiles.
     Used by: No rule consumes this claim. -/
 def vardim_forward_rate_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+  ∀ {C : Type} [Fintype C] [hd_nonempty_class : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
     {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ} (P : VardimReal.PLProgram S T L p) (hf : S.Forward T) (c : C)
-    (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ε : ℝ) (hε : 0 < ε) (s : ℕ),
+    (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ε : ℝ) (hd_positive_tolerance : 0 < ε) (s : ℕ),
     ∃ K : ℝ≥0, ∀ n : C → ℕ, (∀ b, 0 < n b) →
       VardimReal.law S n {W | ε ≤ |VardimReal.empiricalAverage S n (VardimReal.execute S n W T) c ψ -
         S.realLimit (fun _ => 1) c ψ|} ≤ (K : ℝ≥0∞) * ((VardimReal.minDim n : ℝ≥0∞)⁻¹) ^ s
@@ -387,10 +387,10 @@ def vardim_as_balanced_profiles_identity : Prop :=
     Used by: No rule consumes this claim. -/
 def vardim_gaussian_forward_rate_identity : Prop :=
   ∀ {C : Type} [DecidableEq C] (I : VardimReal.GaussianInputs C) (S : VardimReal.Spec C)
-    (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) [Fintype C] [Nonempty C] {T : ℕ} (hf : S.Forward T)
+    (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) [Fintype C] [hd_nonempty_class : Nonempty C] {T : ℕ} (hf : S.Forward T)
     (hφ : ∀ k < T, ∃ L p, Limits.PseudoLipschitz (fun u => S.σ k * φ k u) L p)
     (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ) {Lψ : ℝ} {pψ : ℕ}
-    (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ε : ℝ) (hε : 0 < ε) (s : ℕ),
+    (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ε : ℝ) (hd_positive_tolerance : 0 < ε) (s : ℕ),
     VardimReal.ProfileBound s fun n => I.inputLaw S n
       {q | ε ≤ |I.inputAverage S φ n c ψ q - ∫ ξ, ψ (I.limitRow S φ T c ξ) ∂Programs.stdPi (I.d + T)|}
 
@@ -398,13 +398,13 @@ def vardim_gaussian_forward_rate_identity : Prop :=
     Used by: No rule consumes this claim. -/
 def vardim_gaussian_as_of_summable_identity : Prop :=
   ∀ {C : Type} [DecidableEq C] (I : VardimReal.GaussianInputs C) (S : VardimReal.Spec C)
-    (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) [Fintype C] [Nonempty C] {T : ℕ} (hf : S.Forward T)
+    (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) [Fintype C] [hd_nonempty_class : Nonempty C] {T : ℕ} (hf : S.Forward T)
     (hφ : ∀ k < T, ∃ L p, Limits.PseudoLipschitz (fun u => S.σ k * φ k u) L p)
     (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ) {Lψ : ℝ} {pψ : ℕ} (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
-    (n : ℕ → C → ℕ) (hn : ∀ m b, 0 < n m b) {s : ℕ}
+    (n : ℕ → C → ℕ) (hr_at_least_one_term : ∀ m b, 0 < n m b) {s : ℕ}
     (hs : (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞)
     {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (q : ∀ m, Ω → I.Rows (n m) × (VardimReal.WIdx S (n m) → ℝ))
-    (hq : ∀ m, Measurable (q m)) (hlaw : ∀ m, μ.map (q m) = I.inputLaw S (n m)),
+    (hr_measurable : ∀ m, Measurable (q m)) (hlaw : ∀ m, μ.map (q m) = I.inputLaw S (n m)),
     ∀ᵐ ω ∂μ, Tendsto (fun m => I.inputAverage S φ (n m) c ψ (q m ω)) atTop
       (𝓝 (∫ ξ, ψ (I.limitRow S φ T c ξ) ∂Programs.stdPi (I.d + T)))
 
@@ -528,7 +528,7 @@ def vardim_slow_min_not_as_identity : Prop :=
     Tendsto (fun k => min (VardimRate.slowMinProfile k false) (VardimRate.slowMinProfile k true)) atTop atTop ∧
     ((∀ k, VardimReal.witnessSpec.tr k = false) ∧ Programs.Measurable.Controlled (fun _ : Fin 1 → ℝ => (1 : ℝ)) ∧
       Programs.Measurable.Controlled (fun u : Fin 2 → ℝ => u 1)) ∧
-    (VardimRate.slowMinTwoSpec.Forward 2 ∧ (∀ k < 2, Programs.Measurable.Controlled (VardimRate.slowMinTwoGate k)) ∧
+    (VardimRate.slowMinTwoSpec.Forward 2 ∧ (∀ k (hd_program_index : k < 2), Programs.Measurable.Controlled (VardimRate.slowMinTwoGate k)) ∧
       Programs.Measurable.Controlled (fun u : Fin 3 → ℝ => u 2 ^ 2)) ∧
     (∀ ρ : Bool → ℝ, (∀ c, 0 < ρ c) →
       (VardimRate.slowMinInputs.encoded VardimReal.witnessSpec (fun _ _ => 1)).realLimit ρ true
@@ -545,7 +545,7 @@ def vardim_slow_min_not_as_identity : Prop :=
 /-- For an N²-by-N Gaussian matrix, the mean of its fan-in-normalized transpose on ones is standard normal at every positive N. It fails to track the zero prediction in probability, showing why TP3 [A:311, A:356-364] needs ratio control.
     Used by: No rule consumes this claim. -/
 def vardim_unbalanced_transpose_not_prob_identity : Prop :=
-  (∀ N, 0 < N → MeasurePreserving (VardimRate.onesMatmulAverage true (VardimRate.unbalancedProfile N))
+  (∀ N (hd_scale_base : 0 < N), MeasurePreserving (VardimRate.onesMatmulAverage true (VardimRate.unbalancedProfile N))
     (VardimReal.law (VardimRate.onesMatmulSpec true) (VardimRate.unbalancedProfile N))
     (ProbabilityTheory.gaussianReal 0 1) ∧ VardimRate.unbalancedPrediction N = 0) ∧
     ¬ Programs.CvP (fun k => VardimReal.law (VardimRate.onesMatmulSpec true) (VardimRate.unbalancedProfile (k + 1)))
@@ -647,9 +647,10 @@ def cdc_bplike_plus_witness_identity : Prop :=
 /-- vardim_feedback_balanced_rate with Gaussian initial vectors: iid rows N(mu^c, Sigma^c) per class, any PSD Sigma^c, sampled jointly with the weights (VardimReal.ClassSeeds). A class average of a jointly pseudo-Lipschitz test of the moments and the class row deviates from the decoded frozen class-row limit at the profile's own ratios with probability O((min n)^-s) at every order s, uniformly on each balanced box. The limit is TP3's Z when E.body.MomentPL T (class_zdot_identification) and TP2's N(mu^c, Sigma^c) under BP parity (vardim_feedback_initial_bplike_law). Against TP3 [A:366-379] (setup [A:311]) and TP2 [F:577-636]: stronger, no rank stability or ratio convergence, a rate; weaker, pseudo-Lipschitz, bounded ratios, one class row, no program C-var initial scalars, in probability; different, a moving limit.
     Used by: No rule consumes this claim. -/
 def vardim_feedback_initial_balanced_rate_identity : Prop :=
-  ∀ {C : Type} [DecidableEq C] [Fintype C] [Nonempty C] {S : VardimReal.Spec C} {D T : ℕ}
+  ∀ {C : Type} [DecidableEq C] [Fintype C] [hd_nonempty_class : Nonempty C] {S : VardimReal.Spec C} {D T : ℕ}
     (E : VardimReal.ClassSeeds S D T) {L R : ℝ} {p : ℕ}, VardimReal.FeedbackPLProgram E.body T L p →
-    ∀ (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ), VardimReal.JointRowPL f → ∀ {ε : ℝ}, 0 < ε → ∀ s : ℕ,
+    ∀ (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ), VardimReal.JointRowPL f →
+    ∀ {ε : ℝ} (hd_positive_tolerance : 0 < ε) (s : ℕ),
     let lim := fun (ρ : C → ℝ) => ∫ h, f (fun b => E.encoded.alpha ρ b) (E.decode c (E.encoded.feedbackRow ρ T c h))
       ∂(E.encoded.feedbackHats ρ T)
     ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ, VardimReal.Balanced n R (VardimReal.minDim n) →
@@ -659,12 +660,12 @@ def vardim_feedback_initial_balanced_rate_identity : Prop :=
 /-- As vardim_feedback_initial_balanced_rate (same differences), but almost sure under every coupling on balanced schedules with summable (min n)^-s, even with oscillating ratios; also for tests jointly pseudo-Lipschitz in external Theta_m -> Theta_0 a.s. (TP2's Theta). Some summability is needed (vardim_slow_min_not_as). The limit is the decoded frozen class row: TP3's Z when E.body.MomentPL T, N(mu^c, Sigma^c) under BP parity.
     Used by: No rule consumes this claim. -/
 def vardim_feedback_initial_as_of_summable_identity : Prop :=
-  ∀ {C : Type} [DecidableEq C] [Fintype C] [Nonempty C] {S : VardimReal.Spec C} {D T : ℕ}
+  ∀ {C : Type} [DecidableEq C] [Fintype C] [hd_nonempty_class : Nonempty C] {S : VardimReal.Spec C} {D T : ℕ}
     (E : VardimReal.ClassSeeds S D T) {L R : ℝ} {p : ℕ}, VardimReal.FeedbackPLProgram E.body T L p →
     ∀ (c : C) (n : ℕ → C → ℕ), (∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) →
     ∀ {s : ℕ}, (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞ →
     ∀ {Ω : Type*} [MeasurableSpace Ω] (Pr : Measure Ω) (q : ∀ m, Ω → E.Sample (n m)),
-      (∀ m, Measurable (q m)) → (∀ m, Pr.map (q m) = E.sampleLaw (n m)) →
+      ∀ (hr_measurable : ∀ m, Measurable (q m)), (∀ m, Pr.map (q m) = E.sampleLaw (n m)) →
     let lim := fun (ρ : C → ℝ) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ) =>
       ∫ h, f (fun b => E.encoded.alpha ρ b) (E.decode c (E.encoded.feedbackRow ρ T c h))
         ∂(E.encoded.feedbackHats ρ T)
@@ -735,12 +736,12 @@ def vardim_feedback_initial_witness_identity : Prop :=
 /-- Shared-innovation coupling: for moment-free forward programs with constant initial vectors and Borel controlled gates (TP1's class [L:479]), each continuous at almost every point of the limit law of the rows it reads (L_k ξ, ξ ~ N(0, I), L_k = `refFactor`), every profile n reads the first max_c n_c rows of one shared i.i.d. Gaussian innovation sequence through a Cholesky resampling (the coupling is on the G-var history, not on the weight draws), so each profile's marginal is the exact program law (conjunct 1). Off one null set, for every class and every Borel controlled test continuous a.e. under the class limit row, the class average converges as the minimum width grows (∀ᵐ before ∀ψ, with conjunct 1, excludes the per-test quantile coupling). Rank-free: only ΛΛᵀ of the sample Cholesky factors converges. Versus TP1 [L:3771, L:3811]: (+) the whole width lattice, no ratio or summability condition; (−) maps and tests continuous a.e. under the limit law (some bounded Borel test can fail even here: vardim_borel_shared_lattice_failure); (≠) coupling: TP1's product space [L:4102-4113] makes it false (vardim_slow_min_not_as).
     Used by: No rule consumes this claim. -/
 def vardim_shared_innovations_as_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+  ∀ {C : Type} [Fintype C] [hd_nonempty_class : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
     {T : ℕ} (P : VardimReal.Forward.MeasProgram S T) (hf : S.Forward T)
     (hφ : ∀ k < T, Programs.Measurable.Controlled fun u : Fin k → ℝ => S.σ k * S.φ k 0 u)
     (hφc : ∀ k < T, ∀ᵐ ξ ∂Programs.stdPi k,
       ContinuousAt (fun u => S.rowInput u k) (Programs.mv (VardimReal.Forward.refFactor S T k) ξ)),
-    (∀ n : C → ℕ, (∀ b, 0 < n b) →
+    (∀ (n : C → ℕ) (hr_at_least_one_term : ∀ b, 0 < n b),
       (VardimReal.Forward.sharedLaw T).map (VardimReal.Forward.sharedHistory S n) =
         (VardimReal.law S n).map (fun W => VardimReal.execute S n W T)) ∧
     ∀ᵐ E ∂VardimReal.Forward.sharedLaw T, ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ),
@@ -755,11 +756,11 @@ def vardim_shared_innovations_as_identity : Prop :=
 /-- The pseudo-Lipschitz case of vardim_shared_innovations_as (PL gates and tests; no Borel or a.e.-continuous maps), with independent Gaussian input rows of any within-class mean and covariance, singular allowed (R2), drawn as extra innovation columns of the shared-innovation construction. Conjunct 1 is only the scalar-average law: at every positive profile, for each class and test, the coupled class average has the law of the native class average; no joint law of histories is identified. One null set serves every class, pseudo-Lipschitz test and width profile at once (∀ᵐ before ∀ψ, with conjunct 1, excludes the per-test quantile coupling). Off that null set every test converges to TP1's E ψ(Z^c) (Z^c = `limitRow` = (μ^c, 0) + Bξ with the [L:3806] covariance, see vardim_borel_gaussian_forward_rate), uniformly over the width lattice.
     Used by: No rule consumes this claim. -/
 def vardim_gaussian_shared_innovations_as_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ}
+  ∀ {C : Type} [Fintype C] [hd_nonempty_class : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ}
     (I : VardimReal.GaussianInputs C) (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) (hf : S.Forward T)
     (hφ : ∀ k < T, ∃ L p, Limits.PseudoLipschitz (fun u => S.σ k * φ k u) L p),
     (∀ (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ), (∃ (Lψ : ℝ) (pψ : ℕ), Limits.PseudoLipschitz ψ Lψ pψ) →
-      ∀ n : C → ℕ, (∀ b, 0 < n b) →
+      ∀ (n : C → ℕ) (hr_at_least_one_term : ∀ b, 0 < n b),
       (VardimReal.Forward.sharedLaw (I.d + T)).map (fun E => VardimReal.empiricalAverage (I.encoded S φ) n
         (VardimReal.Forward.sharedHistory (I.encoded S φ) n E) c (I.encodedTest c ψ)) =
       (I.inputLaw S n).map (I.inputAverage S φ n c ψ)) ∧
@@ -775,7 +776,7 @@ def vardim_shared_vs_product_identity : Prop :=
   (∀ᵐ ω ∂VardimRate.slowMinProduct VardimRate.slowMinTwoSpec, ¬ Tendsto (fun k =>
     VardimRate.slowMinInputs.inputAverage VardimRate.slowMinTwoSpec VardimRate.slowMinTwoGate
       (VardimRate.slowMinProfile k) (T := 2) false (fun u => u 2 ^ 2) (ω k)) atTop (𝓝 (1 / 2))) ∧
-    (∀ n : Bool → ℕ, (∀ b, 0 < n b) →
+    (∀ (n : Bool → ℕ) (hr_at_least_one_term : ∀ b, 0 < n b),
       (VardimReal.Forward.sharedLaw (VardimRate.slowMinInputs.d + 2)).map (VardimRate.slowMinShared n) =
         (VardimRate.slowMinInputs.inputLaw VardimRate.slowMinTwoSpec n).map
           (VardimRate.slowMinInputs.inputAverage VardimRate.slowMinTwoSpec VardimRate.slowMinTwoGate n (T := 2)
@@ -787,9 +788,9 @@ def vardim_shared_vs_product_identity : Prop :=
 /-- vardim_shared_innovations_as's coupling with moment feedback (extension ours): for forward programs whose inputs φ_k(μ_{<k}, row) and moment maps ψ_b(μ_{<b}, row) are jointly pseudo-Lipschitz (FeedbackPLProgram; matrix reuse allowed, constant initial vectors), (1) every positive profile's coupled history, moments computed from it, has the exact program law; (2) the class average of the class rows is the history average with the moments prepended; (3) off one null set, for every class and pseudo-Lipschitz test, the class average converges to the ratio-free classRowLimit T 1 as the minimum width grows. Rank-free: a stage induction carries the moments with ΛΛᵀ. Versus TP3 [A:366-379] (setup [A:311], rank stability [A:103]): (+) no ratio limit, no rank stability; (−) forward only, PL (not [A:383-399]'s parameter-controlled maps), no initial scalars; (≠) the shared coupling, not TP1's product space, where [L:3771] fails (vardim_slow_min_not_as).
     Used by: No rule consumes this claim. -/
 def vardim_shared_feedback_as_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} {L : ℝ} {p : ℕ}
+  ∀ {C : Type} [Fintype C] [hd_nonempty_class : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} {L : ℝ} {p : ℕ}
     (P : VardimReal.FeedbackPLProgram S T L p) (hf : S.Forward T),
-    (∀ n : C → ℕ, (∀ b, 0 < n b) →
+    (∀ (n : C → ℕ) (hr_at_least_one_term : ∀ b, 0 < n b),
       (VardimReal.Forward.sharedLaw T).map (VardimReal.Forward.sharedHistory S n) =
         (VardimReal.law S n).map (fun W => VardimReal.execute S n W T)) ∧
     (∀ (n : C → ℕ) (c : C) (f : (Fin (T + T) → ℝ) → ℝ) (W : VardimReal.WIdx S n → ℝ),
@@ -817,15 +818,15 @@ def vardim_shared_feedback_witness_identity : Prop :=
 /-- Rate form of vardim_shared_innovations_as (exact program law at every profile by its first conjunct; extension ours), with its hypotheses: moment-free forward programs with constant initial vectors and Borel gates, controlled (TP1 [L:479]), each continuous at almost every point of the limit law of the rows it reads, and a Borel controlled test ψ continuous a.e. under the class limit row. For each class, ψ, ε > 0 and s, the outer probability (no measurability asserted) that some profile with min n ≥ N deviates by ≥ ε is ≤ K N⁻ˢ for all N ≥ 1; K exists, not explicit. No pivot or rank condition.
     Used by: No rule consumes this claim. -/
 def vardim_shared_innovations_rate_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+  ∀ {C : Type} [Fintype C] [hd_nonempty_class : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
     {T : ℕ} (P : VardimReal.Forward.MeasProgram S T) (hf : S.Forward T)
     (hφ : ∀ k < T, Programs.Measurable.Controlled fun u : Fin k → ℝ => S.σ k * S.φ k 0 u)
     (hφc : ∀ k < T, ∀ᵐ ξ ∂Programs.stdPi k,
       ContinuousAt (fun u => S.rowInput u k) (Programs.mv (VardimReal.Forward.refFactor S T k) ξ))
-    (c : C) (ψ : (Fin T → ℝ) → ℝ) (hψm : Measurable ψ) (hψ : Programs.Measurable.Controlled ψ)
+    (c : C) (ψ : (Fin T → ℝ) → ℝ) (hr_measurable : Measurable ψ) (hψ : Programs.Measurable.Controlled ψ)
     (hψc : ∀ᵐ ξ ∂Programs.stdPi T, ContinuousAt ψ fun t : Fin T =>
       if S.outputClass t = c then Programs.mv (VardimReal.Forward.refFactor S T T) ξ t else 0)
-    (ε : ℝ) (hε : 0 < ε) (s : ℕ),
+    (ε : ℝ) (hd_positive_tolerance : 0 < ε) (s : ℕ),
     ∃ K : ℝ≥0, ∀ N : ℕ, 1 ≤ N → VardimReal.Forward.sharedLaw T {E | ∃ n : C → ℕ, N ≤ VardimReal.minDim n ∧
       ε ≤ |VardimReal.empiricalAverage S n (VardimReal.Forward.sharedHistory S n E) c ψ -
         S.realLimit (fun _ => 1) c ψ|} ≤ (K : ℝ≥0∞) * ((N : ℝ≥0∞)⁻¹) ^ s
@@ -957,12 +958,12 @@ def vardim_borel_gaussian_witness_identity : Prop :=
     Used by: Non-vacuity witness for vardim_shared_innovations_as beyond continuous maps; no rule consumes it. -/
 def vardim_shared_step_witness_identity : Prop :=
   VardimReal.Forward.MeasProgram VardimRate.stepSpec 2 ∧ VardimRate.stepSpec.Forward 2 ∧
-    (∀ k < 2, Programs.Measurable.Controlled fun u : Fin k → ℝ => VardimRate.stepSpec.σ k * VardimRate.stepSpec.φ k 0 u) ∧
+    (∀ k (hd_program_index : k < 2), Programs.Measurable.Controlled fun u : Fin k → ℝ => VardimRate.stepSpec.σ k * VardimRate.stepSpec.φ k 0 u) ∧
     Measurable (fun u : Fin 2 → ℝ => if 1 < u 1 then (1 : ℝ) else 0) ∧ Programs.Measurable.Controlled (fun u : Fin 2 → ℝ => if 1 < u 1 then (1 : ℝ) else 0) ∧
     ¬ Continuous (VardimRate.stepGate 1) ∧ ¬ Continuous (fun u : Fin 2 → ℝ => if 1 < u 1 then (1 : ℝ) else 0) ∧
     VardimReal.Forward.refFactor VardimRate.stepSpec 2 1 0 0 = 1 ∧ VardimReal.Forward.refFactor VardimRate.stepSpec 2 2 1 0 = 0 ∧
     VardimReal.Forward.refFactor VardimRate.stepSpec 2 2 1 1 = Real.sqrt (1 / 2) ∧
-    (∀ k < 2, ∀ᵐ ξ ∂Programs.stdPi k, ContinuousAt (fun u => VardimRate.stepSpec.rowInput u k)
+    (∀ k (hd_program_index : k < 2), ∀ᵐ ξ ∂Programs.stdPi k, ContinuousAt (fun u => VardimRate.stepSpec.rowInput u k)
       (Programs.mv (VardimReal.Forward.refFactor VardimRate.stepSpec 2 k) ξ)) ∧
     (∀ᵐ ξ ∂Programs.stdPi 2, ContinuousAt (fun u : Fin 2 → ℝ => if 1 < u 1 then (1 : ℝ) else 0) fun t : Fin 2 =>
       if VardimRate.stepSpec.outputClass t = false then Programs.mv (VardimReal.Forward.refFactor VardimRate.stepSpec 2 2) ξ t else 0) ∧
@@ -1091,8 +1092,8 @@ def vardim_companion_identify_identity : Prop :=
     Used by: No rule reads it: a moment-free obstruction to a finite limit. -/
 def vardim_stein_direct_necessity_identity : Prop :=
   open BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate in
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ}
-      (U : Usage C M 0) {r k : ℕ}, U.Opp r k → r ∈ U.reads k →
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [hd_nonempty_class : Nonempty C] {M : ℕ}
+      (U : Usage C M 0) {r k : ℕ} (hd_opposite_use : U.Opp r k) (hd_direct_read : r ∈ U.reads k),
       ChainAdmissible U [r,k] k ∧
       (∀ n : PosProfile C, (matsLaw M (Width n)).map (chainMean U [r,k] k n) =
         (stdPi (n.1 (U.skeleton.inputClass k))).map (fun x =>
@@ -1108,7 +1109,7 @@ def vardim_stein_direct_necessity_identity : Prop :=
     Used by: No rule reads it: a moment-free obstruction to tightness. -/
 def vardim_stein_monomial_necessity_identity : Prop :=
   open BorelFeedback.VarDim Programs VardimReal VardimReal.Forward VardimRate in
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ}
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [hd_nonempty_class : Nonempty C] {M : ℕ}
       (U : Usage C M 0) {k r : ℕ} (T : Refocusing U k r),
       ChainAdmissible U T.chain k ∧
       (∀ n : PosProfile C, Refocusing.monomial U T n ≤ ∫ W, chainMean U T.chain k n W ∂matsLaw M (Width n)) ∧
@@ -1118,7 +1119,7 @@ def vardim_stein_monomial_necessity_identity : Prop :=
         ¬ ScheduleTight n (fun j => chainMean U T.chain k (n j))) ∧
       (∀ a, 0 < Refocusing.exponent U T a →
         Tendsto (fun j => Refocusing.monomial U T (wideClass a j)) atTop atTop) ∧
-      (∀ a b, U.skeleton.edge k = (a,b) → a ≠ b → 0 < Refocusing.exponent U T a →
+      (∀ a b (hd_edge_endpoints : U.skeleton.edge k = (a,b)) (hd_distinct_indices : a ≠ b), 0 < Refocusing.exponent U T a →
         Tendsto (fun j => ((wideClass a j).1 a : ℝ) / (wideClass a j).1 b) atTop atTop ∧
         ¬ ScheduleTight (wideClass a) (fun j => chainMean U T.chain k (wideClass a j)))
 
@@ -1179,19 +1180,21 @@ def vardim_counterexample_76_identity : Prop :=
     Used by: Degree count behind the sharp transpose exponent; no rule consumes it. -/
 def vardim_transpose_spike_degree_identity : Prop :=
   ∀ (p : ℕ) (refocus reads : ℕ → Finset ℕ) (dg dh : ℕ → ℕ),
-    (∀ t r, r ∈ refocus t → 1 ≤ r ∧ r < t) → (∀ t r, r ∈ reads t → 1 ≤ r ∧ r ≤ t) → dh 0 = 0 →
+    ∀ (hd_spike_index : ∀ t r, r ∈ refocus t → 1 ≤ r ∧ r < t) (hd_spike_index : ∀ t r, r ∈ reads t → 1 ≤ r ∧ r ≤ t),
+      dh 0 = 0 →
     (∀ t, 1 ≤ t → dg t ≤ max 1 ((refocus t).sup fun r => dh (r - 1))) →
     (∀ t, 1 ≤ t → dh t ≤ (p + 1) * (reads t).sup dg) →
-    ∀ t, 1 ≤ t → dg t ≤ (p + 1) ^ ((t - 1) / 2) ∧ dh t ≤ (p + 1) ^ ((t + 1) / 2)
+    ∀ t (hd_spike_index : 1 ≤ t), dg t ≤ (p + 1) ^ ((t - 1) / 2) ∧ dh t ≤ (p + 1) ^ ((t + 1) / 2)
 
 /-- Refocusing identities: the row-1 identity for A Aᵀ h, the half-mass reflection bound for a sign-symmetric row independent of Y, and the N(0, 1/N) squared-norm bound. See `vardim_beta_star_rate` and `vardim_beta_star_sharp` for the sharp exponent β*.
     Used by: Refocusing step of the sharp transpose witnesses; no rule consumes it. -/
 def vardim_transpose_refocus_identity : Prop :=
   (∀ {n m : ℕ} (A : Matrix (Fin (n + 1)) (Fin m) ℝ) (h : Fin (n + 1) → ℝ),
     (A * A.transpose).mulVec h 0 = (∑ j, A 0 j ^ 2) * h 0 + ∑ j, A 0 j * ∑ i ∈ Finset.univ.erase 0, A i j * h i) ∧
-  (∀ {Ω β : Type*} [MeasurableSpace Ω] [MeasurableSpace β] (P : Measure Ω) [IsProbabilityMeasure P] {N : ℕ}
+  (∀ {Ω β : Type*} [MeasurableSpace Ω] [MeasurableSpace β] (P : Measure Ω) [hd_probability_space : IsProbabilityMeasure P] {N : ℕ}
     {v : Ω → Fin N → ℝ} {Y : Ω → β} {f : β → Fin N → ℝ} {B : Set β},
-    Measurable v → Measurable Y → Measurable f → MeasurableSet B → ProbabilityTheory.IndepFun v Y P →
+    ∀ (hr_measurable : Measurable v) (hr_measurable : Measurable Y) (hr_measurable : Measurable f)
+      (hd_measurable_event : MeasurableSet B), ProbabilityTheory.IndepFun v Y P →
     P.map (fun ω => -v ω) = P.map v → ∀ a : ℝ, P {ω | Y ω ∈ B ∧ a ≤ ∑ i, v ω i ^ 2} ≤
       2 * P {ω | Y ω ∈ B ∧ 0 ≤ ∑ i, v ω i * f (Y ω) i ∧ a ≤ ∑ i, v ω i ^ 2}) ∧
   ∀ {N : ℕ}, 16 ≤ N →

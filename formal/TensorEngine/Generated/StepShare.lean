@@ -28,7 +28,8 @@ def entry_attainment_criterion_identity : Prop :=
 /-- Executed step-one damped entries D_k = g_k / (|g_k| + eps) (Adam's bias-corrected first step; uncorrected moments add beta-dependent factors): for weights w >= 0, a scale r > 0 (e.g. rms(G)), c > 0, d >= 0 and eps <= d r, a weight share eta on the entries with |g_k| >= c r gives sum_k w_k D_k^2 >= eta (c / (c + d))^2. Sharp: one entry, g = r = c = d = eps = eta = w = 1 meets the hypotheses and attains 1/4.
     Used by: assumptions.ATTAINED_STEP_MAGNITUDE (a special case: the damped step-one entries' weighted magnitude). -/
 def damped_entry_share_identity : Prop :=
-  (∀ {n : ℕ} (w g : Fin n → ℝ) (r c d ε η : ℝ), (∀ k, 0 ≤ w k) → 0 < r → 0 < c → 0 ≤ d → 0 ≤ ε → ε ≤ d * r →
+  (∀ {n : ℕ} (w g : Fin n → ℝ) (r c d ε η : ℝ), (∀ k, 0 ≤ w k) → 0 < r → 0 < c → 0 ≤ d →
+    ∀ (hf_nonnegative_eps : 0 ≤ ε), ε ≤ d * r →
     η ≤ ∑ k ∈ Finset.univ.filter (fun k => c * r ≤ |g k|), w k →
     η * (c / (c + d)) ^ 2 ≤ ∑ k, w k * (g k / (|g k| + ε)) ^ 2) ∧
   (let w : Fin 1 → ℝ := ![1]
@@ -41,10 +42,11 @@ def damped_entry_share_identity : Prop :=
 def rank_window_identity : Prop :=
   (∀ {r : ℕ} (d : Fin r → ℝ) (δ : ℝ), 0 ≤ δ →
     ((Finset.univ.filter (fun k => δ ≤ d k)).card : ℝ) * δ ^ 2 ≤ ∑ k, d k ^ 2) ∧
-  (∀ {r : ℕ} (s : Fin r → ℝ) (ε v0 δ : ℝ), 0 < r → (∀ k, 0 ≤ s k) → 0 ≤ ε →
+  (∀ {r : ℕ} (s : Fin r → ℝ) (ε v0 δ : ℝ), 0 < r → ∀ (hd_nonnegative_singular_values : ∀ k, 0 ≤ s k)
+    (hf_nonnegative_eps : 0 ≤ ε),
     v0 ≤ Real.sqrt (∑ l, s l ^ 2) / (Real.sqrt (∑ l, s l ^ 2) + ε) → (r : ℝ) * δ ^ 2 ≤ v0 ^ 2 → 0 ≤ v0 →
     ∃ k, δ ≤ s k / (Real.sqrt (∑ l, s l ^ 2) + ε)) ∧
-  (∀ {r : ℕ} (s : Fin r → ℝ) (ε v0 δ K : ℝ), (∀ k, 0 < s k) → 0 ≤ ε → 0 ≤ δ → 0 ≤ v0 →
+  (∀ {r : ℕ} (s : Fin r → ℝ) (ε v0 δ K : ℝ), (∀ k, 0 < s k) → ∀ (hf_nonnegative_eps : 0 ≤ ε), 0 ≤ δ → 0 ≤ v0 →
     (∀ k l, s k ^ 2 ≤ K * s l ^ 2) → v0 ≤ Real.sqrt (∑ l, s l ^ 2) / (Real.sqrt (∑ l, s l ^ 2) + ε) → (r : ℝ) * K * δ ^ 2 ≤ v0 ^ 2 →
     ∀ k, δ ≤ s k / (Real.sqrt (∑ l, s l ^ 2) + ε)) ∧
   (let s : Fin 1 → ℝ := ![1]
@@ -57,7 +59,7 @@ def rank_window_identity : Prop :=
 /-- Over a real sequence lam_k (read as the eigenvalues of H = A^1/2 B A^1/2, not derived from it; normalised squared singular values t_k^2 = lam_k / tr H) with tr H > 0 and lam_max <= K tr H / P: for 0 < delta < 1, #{k : t_k^2 >= delta^2 / P} / P >= (1 - delta^2) / (K - delta^2). It does not establish a fraction at a fixed delta. tr H > 0 is needed (a hypothesis-necessity example: H = 0 meets the spread bound with no such direction). Conditioning alone leaves one: lam = (1, P^-3, ..., P^-3) (B = I, A = diag(1, P^-3, ...), both positive definite; lam_max / (tr H / P) ~ P, so no fixed-K spread bound) has exactly one direction at delta / sqrt(P) once delta^2 P^2 > 1, a fraction 1 / P.
     Used by: newton_schulz.orthogonal_saturated_branch (what a trace-spread bound gives: a fraction of directions at delta / sqrt(r), not at the branch's fixed delta). -/
 def rank_fraction_spread_identity : Prop :=
-  (∀ {P : ℕ} (lam : Fin P → ℝ) (K δ : ℝ), 0 < P → 0 < ∑ k, lam k →
+  (∀ {P : ℕ} (lam : Fin P → ℝ) (K δ : ℝ) (hr_at_least_one_term : 0 < P), 0 < ∑ k, lam k →
     (∀ k, lam k ≤ K * (∑ l, lam l) / P) → 0 < δ → δ < 1 →
     (1 - δ ^ 2) / (K - δ ^ 2) ≤ ((Finset.univ.filter (fun k => δ ^ 2 / P ≤ lam k / ∑ l, lam l)).card : ℝ) / P) ∧
   (∀ {P : ℕ} (K δ : ℝ), 0 < δ → 0 ≤ K →
@@ -69,7 +71,7 @@ def rank_fraction_spread_identity : Prop :=
 /-- Relative-scale damping floor, over real sequences: with F_n = ||G_n||_F >= 0, a reference scale c_n = a_n sqrt(N M) > 0, F_n / c_n -> s >= 0 and damping eps_n = eps c_n (eps > 0), F_n / (F_n + eps_n) -> s / (s + eps); for s > 0 it is eventually >= v0 = s / (s + 2 eps), for s = 0 it tends to 0 (no floor). The unscaled scale may vanish: F_n = c_n = 1 / (n + 1) gives the ratio 1 / (1 + eps) at every n.
     Used by: assumptions.NORMALISATION_FLOOR (a special case: the floor from a positive relative Frobenius scale under a damping on the same scale). -/
 def damping_floor_limit_identity : Prop :=
-  (∀ (F c : ℕ → ℝ) (s ε : ℝ), (∀ n, 0 ≤ F n) → (∀ n, 0 < c n) → 0 ≤ s → 0 < ε →
+  (∀ (F c : ℕ → ℝ) (s ε : ℝ) (hd_frobenius_norm : ∀ n, 0 ≤ F n), (∀ n, 0 < c n) → 0 ≤ s → 0 < ε →
     Filter.Tendsto (fun n => F n / c n) Filter.atTop (nhds s) →
     Filter.Tendsto (fun n => F n / (F n + ε * c n)) Filter.atTop (nhds (s / (s + ε))) ∧
       (0 < s → ∀ᶠ n in Filter.atTop, s / (s + 2 * ε) ≤ F n / (F n + ε * c n))) ∧

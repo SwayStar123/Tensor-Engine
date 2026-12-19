@@ -92,7 +92,8 @@ def netsor_measurable_modes_witness_identity : Prop :=
     Used by: No rule consumes this claim. -/
 def conditional_tails_identity : Prop :=
   ∀ {A : ℕ → Type u} [∀ n, MeasurableSpace (A n)] {μ : ∀ n, Measure (A n)} {X : ∀ n, A n → ℝ} {c : ℝ}
-    [∀ n, IsProbabilityMeasure (μ n)], (∀ n, Measurable (X n)) → (∀ n, Integrable (X n) (μ n)) →
+    [hd_probability_space : ∀ n, IsProbabilityMeasure (μ n)]
+    (hr_measurable : ∀ n, Measurable (X n)) (hr_integrable : ∀ n, Integrable (X n) (μ n)),
     ((∀ (Ω : Type u) [mΩ : MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P] (W : ∀ n, Ω → A n)
         (B : ℕ → MeasurableSpace Ω), (∀ n, MeasurePreserving (W n) P (μ n)) → (∀ n, B n ≤ mΩ) →
         ∀ᵐ ω ∂P, Tendsto (fun n => condExp (B n) P (X n ∘ W n) ω) atTop (𝓝 c)) ↔
@@ -106,7 +107,9 @@ def conditional_tails_identity : Prop :=
     Used by: No rule consumes this claim. -/
 def conditional_tails_bounded_identity : Prop :=
   ∀ {A : ℕ → Type u} [∀ n, MeasurableSpace (A n)] {μ : ∀ n, Measure (A n)} {X : ∀ n, A n → ℝ} {c : ℝ}
-    [∀ n, IsProbabilityMeasure (μ n)], (∀ n, Measurable (X n)) → ∀ {K : ℝ}, (∀ n, ∀ᵐ a ∂μ n, |X n a| ≤ K) →
+    [hd_probability_space : ∀ n, IsProbabilityMeasure (μ n)]
+    (hr_measurable : ∀ n, Measurable (X n)), ∀ {K : ℝ},
+      (∀ n, ∀ᵐ a ∂μ n, |X n a| ≤ K) →
     ((∀ δ > 0, Summable (fun n => ∫ a in {a | δ ≤ |X n a - c|}, |X n a - c| ∂μ n)) ↔
       Rate.CvI Rate.SummableRate μ X c)
 
