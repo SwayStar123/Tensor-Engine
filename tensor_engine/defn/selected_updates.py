@@ -109,7 +109,7 @@ def _trained_uses(subject, assumptions, routed: bool) -> Iterator[tuple[Op, Stru
 
 
 def row_keeping_use(op: Op, graph: Graph) -> Op | None:
-    """The op whose parameter's never-selected rows the graph keeps at their init (p34 Lemmas 1 and 5), or None: it
+    """The op whose parameter's never-selected rows the graph keeps at their init, or None: it
     reads each member's own parameter row against a shared input (a use linear in both whose input lacks the member
     axis), only strictly monotone entrywise maps (`Primitive.order_preserving`) lead from it to the route, no other op
     or output reads a tensor on that chain, and no other op or layer (`Param.tied`) uses the parameter. A coupling map (a softmax's shared

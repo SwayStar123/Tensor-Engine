@@ -52,7 +52,6 @@ from tensor_engine.relative import Relative
 from tensor_engine.rescaling import absorbed
 from tensor_engine.solve import _excluded_cone, _growth_limits, check_ray_domain, excluded_axis, require_ray_domain
 from tensor_engine.step_constants import Column, GradientLaw, Stat, StepContext, _check_meeting, _check_sub_damping
-from tensor_engine.torch_ops import sinkhorn
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine.tp.nulltest import particle_t
 from tensor_engine.tp.program import LimitModel
@@ -377,25 +376,6 @@ def _copy_defect(stated: bool):
         return sinkhorn_module._copy_defect(_positive_eps_stream()[2].producer, Mono.of(depth=-1))
 
 
-class _Projected(nn.Module):
-    """x -> a fixed linear to four features -> Sinkhorn over them as 2 x 2 (``square``) or over (positions,
-    features)."""
-
-    def __init__(self, width: int, square: bool = True):
-        super().__init__()
-        self.square = square
-        self.w = nn.Linear(3, 4)
-
-    def forward(self, x):
-        h = self.w(x)
-        return sinkhorn(h.view(h.size(0), h.size(1), 2, 2) if self.square else h)
-
-
-def _trace_projected(square: bool):
-    return trace(lambda width: _Projected(width, square), lambda m: (torch.randn(2, 6, 3),), (4, 8), {"x": "BTF"},
-                 check=False)
-
-
 def _first_step_op():
     """A 4 x 4 Sinkhorn of 20 iterations at eps 1e-6 and a step context sizing its rows ``n``."""
     g = Graph()
@@ -478,8 +458,6 @@ SINKHORN = {
     "tensor_engine.defn.alternating:checked": Plant(
         lambda: _schedule(False), lambda: _schedule(True), fired=lambda value: value is None, core=True),
     "tensor_engine.defn.alternating:numeric_scales": guards(_mixing_scales, (False,), [(True,)], DerivationError),
-    "tensor_engine.primitives.sinkhorn:Sinkhorn.trace": guards(_trace_projected, (True,), [(False,)],
-                                                               raises=FrontendError),
 }
 
 

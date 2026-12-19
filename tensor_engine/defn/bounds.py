@@ -7,6 +7,8 @@ from fractions import Fraction
 from functools import lru_cache
 from numbers import Real
 
+import numpy as np
+
 from .. import core
 from ..activations import ACTIVATIONS
 from ..graph import total_size
@@ -142,7 +144,9 @@ def noncancelling(op, out):
 def centred_mean(out):
     a = image(out)
     if a is not None and a.scale == "homogeneous" and core.available():
-        if _ask(f"mean {_number(a.numpy(1.))} {_number(a.numpy(-1.))}") == "1":
+        # Elementwise kernels may return a rank-zero array; pass its scalar to the exact encoder.
+        positive, negative = (np.asarray(a.numpy(x)).item() for x in (1., -1.))
+        if _ask(f"mean {_number(positive)} {_number(negative)}") == "1":
             return "claims.ACT_HOMOGENEOUS_MEAN"
     return None
 

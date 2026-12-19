@@ -298,15 +298,6 @@ class Norm(Primitive):
 
     builders = ("norm",)
 
-    def fixed_sums(self, op):
-        # a layer norm without a gain parameter sums to exactly 0 over its one centred feature dim (each group's x -
-        # mean x, rescaled), whatever eps; a trained gain reweights the entries
-        over = op.attrs["over"]
-        centred = (op.attrs["norm_kind"] == "layer" and over.axes is None and len(over.extents) == 1
-                   and isinstance(over.extents[0], Dim))
-        return frozenset({len(op.output.dims) - 1}) if centred and op.param is None else frozenset()
-
-
     @staticmethod
     def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | Reduction | None = None,
              gain_dims: tuple[Dim, ...] | None = None, kind: Kind = "rms", eps: float = 1e-12,
