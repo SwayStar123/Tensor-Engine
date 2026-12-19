@@ -1,0 +1,154 @@
+# Compositional rules: the term derives its rules
+
+**Problem** (audit, 2026-12-19, master 2e0665dd31). `Graph.define` and every primitive pass through `rules.read`, which
+accepts ~28 compound shapes and rebuilds each with a shipped builder. Novel ops derive 1 of 11, respellings of shipped
+ops 0 of 6; 28 of 44 kinds hand-write a `RuleSet`. The inner readers (`laws.evaluate`, `lipschitz._Walk`,
+`diff.adjoint`, `run`, `reads`, `copy`, `accumulate`) are already folds over constructors; the gate is not.
+
+**Target.** `read` is one fold over the canonical term: each constructor's `Transfer` is built from its operands'
+`Transfer`s (rulelang already composes them: `_binary(fn, a, b)` takes compound operands). Facts composition loses
+(exact cancellations, regime lifts) come from three **invariant readers**, each itself a fold with one theorem. Kinds
+end as named terms (presets are data); the checker reads a rule from the op's term (`defn_groups.md`, steps 2-3).
+
+## 1. One rule per constructor
+
+| constructor | value / change / backward | claim (new in bold) | premise |
+|---|---|---|---|
+| `Input`, `Slot` | port | — | — |
+| `Param` | σ / UPDATE / broadcast-summed gradient (`rules.broadcast`) | GAIN_PARAM_GRADIENT, BROADCAST_BACKWARD_SUM | uncorrelated copy gradients |
+| `Const`, `Buf` | fixed scale, no change, no pull | GAIN_FORWARD (K) | known scale, else MULTIPLIER_SCALE_BOUNDS |
+| `Fac` | k / — / — | — | inserted by `define`, never written by a user |
+| `Co` univariate region | §2 (a derived `Activation`) | registry leaves' claims; **POWER_ENVELOPE**, **JET** | law small-ball |
+| `Co add` | max / max / g each | ADD_* | orthogonal addends (core) else non-cancellation stated |
+| `Co mul` | a+b / MUL_DELTA / g+other | MUL_* (independent, core); **DEP_PRODUCT** | §3 |
+| `Co pow c` | homogeneous degree c | **POWER_ENVELOPE** at c | c<1: inverse moment |
+| `Red sum/mean` | coherent / incoherent count | existing reduction claims | independence along the axis (core) |
+| `Red max` | ≤ input; pull to the winner | **MAX_REDUCE** (upper; attained on a law) | tie split stated |
+| `Ein` (any arity ≥2) | product law per operand pair, CLT/LLN by summed count | MUL_*, matrix claims | independence (core) else DEP_PRODUCT |
+| `Move` | index-map transport (`reads`) | existing movement claims | — |
+| `Stop`, `Draw`, `Sel` | port with no pull / fresh law / detached indicator | existing | Sel: margin law stays a refusal outside a selected sum |
+| `Fold`, `Rec` | §4 (iii) | existing stream claims; **NONEXPANSIVE_TRANSITION** | — |
+
+Sub, div, neg, reciprocal, sqrt, rsqrt, sq are not rules: canonicalisation (§5) rewrites them to add, mul and `pow`.
+`log` is a registry leaf on a floored positive Θ(1) input; on a growing input its scale is logarithmic, not a monomial,
+and it is refused by name of that law.
+
+## 2. Scalar functions: univariate regions become derived activations
+
+The maximal `Co` subterm whose leaves are one tensor `x` and constants is a scalar function φ(x). It is read as **one
+`act` op whose `Activation` is computed from the expression**, so every existing act hook (limit, lipschitz, parity,
+tails, first step) works unchanged. Derived fields, each a fold over the expression:
+
+- **envelope at ∞** (per side): |φ(x)| ≍ |x|^d⁺ / |x|^d⁻; degrees multiply under composition, add under products, max
+  under sums (non-cancellation decided below); bounded leaves have degree 0, `exp` has none (growing input refused).
+- **jet at 0**: order k₀ of vanishing and the leading coefficient (`scalar.jet` today).
+- **Lipschitz / derivative envelope**: φ′ by `diff`, its envelope by the same fold; parity (odd/even) compositional.
+- **law constants**: E φ(Z)², E φ′(Z)², E φ(Z) under the stated input law, by quadrature (theory-only rule:
+  quadrature over the assumed law, never a fit). Non-cancellation of a sum or product inside φ is `E φ(Z)² > 0`.
+
+Value exponent at input scale s: s·max(d⁺, d⁻) for s>0, 0 for s=0, s·k₀ for s<0; change and backward from φ′'s.
+**POWER_ENVELOPE** (P494) states the transfer from envelopes to mean-square exponents with constants depending only on
+the envelope, a moment bound and a small-ball bound of the normalised input. The registry stays as the table of leaves
+(registry-keyed tables are allowed); hand `scale` labels (`homogeneous` / `bounded_input`) become derived for
+compositions and checked for leaves.
+
+## 3. Dependent products and quotients
+
+`program.product`'s source-disjointness refusal becomes law selection: the core proves independence → MUL_*; otherwise
+**DEP_PRODUCT**; univariate products (x·σ(x), x·x) never reach it (§2).
+
+- **DEP_PRODUCT** (P495). For any coupling of X, Y with normalised X̃ = X/‖X‖₂, Ỹ: (upper) E(XY)² ≤ ‖X̃‖₄²‖Ỹ‖₄²·EX²·EY²;
+  (lower) P(|X̃| ≥ a, |Ỹ| ≥ b) ≥ p ⇒ E(XY)² ≥ a²b²p·EX²·EY². Exponent α+β both ways under N-uniform premises; the
+  mean-square-over-n version (`Ops.meanSquare`). Premises: bounded normalised fourth moments (stated, or decided from
+  the law) and the joint small-ball (stated; decided by quadrature when both factors are functions of one limit law).
+- **QUOTIENT** (P495). Y ≠ 0 a.s. (upper) E(X/Y)² ≤ ‖X̃‖_{2p}²‖Ỹ⁻¹‖_{2q}²·EX²/EY², 1/p+1/q = 1; (lower) ‖X̃‖₄ ≤ K,
+  ‖Ỹ‖₂ = 1 ⇒ E(X/Y)² ≥ c(K)·EX²/EY² (truncation). `div` canonicalises to mul by `pow(·,-1)`; the reciprocal carries the
+  inverse-moment premise, which a positive floor (y ≥ √ε) discharges deterministically on the floor branch.
+
+## 4. Invariant readers (replace the spelling recognisers)
+
+Each is a fold returning a fact with a soundness theorem in the verified core; a region it certifies is read by one
+transfer parameterised by the fact, never by a builder chosen from the shape.
+
+**(i) Degree** (shared with hooks packet R2's `ScaleAction`; one reader, not two). deg_i(t) ∈ ℚ ∪ {⊥} per input:
+leaves 0/1, `pow c` multiplies, mul/Ein add, add needs equal degrees, Red keeps, registry leaves their envelope degree
+if exactly homogeneous; `add(·, Const ε)` gives "degree d up to a floor", recorded as two branches (today's
+`FLOOR_BOUND`). Theorem: t(c·x_i) = c^{deg} t(x) for c>0 on its domain. **Scalar normaliser** (P496): out = x·r(x) with
+deg r = −1 and r constant along the reduced labels (labels, not spelling) ⇒ Euler Dr·x = −r, so Df = r(I − x wᵀ) with
+wᵀx = 1: the value is read at unit input scale; a radial change moves nothing; the backward is ⊥ x, upper ‖g‖/‖x‖, lower
+r‖g_⊥w‖ (`BOUNDED_RADIAL_SHARE`, generalised to w); the floor gives the second branch and the crossover. Covers RMS, L2,
+LayerNorm (centred x, see (ii)), x/mean|x|, x/m₄^{1/4}, multi-axis statistics.
+Deletes `normalise.parts`, `structure.core` / `_statistic` / `projection`, the `_coordinate` normalise arm,
+`normalise.applies`, the L2 / CENTRED string flags (sum vs mean is the reduction's count exponent).
+
+**(ii) Shift character** along a label a: each node is invariant, shifted (+c), scaled (·e^c) or unknown. sub of two
+shifted is invariant; Red max/mean/logsumexp over a of shifted is shifted; exp of shifted is scaled; Red sum over a and
+mul/div by invariant keep scaled; div of two scaled is invariant; Stop keeps. With a **range** fold (intervals; registry
+ranges; exp of nonpositive ∈ (0, 1]) it gives: out(x) = out(x − stop(max_a x)) (licenses the bounded-exp regime for
+any spelling), D out·1_a = 0 (the centred backward), and ratio-to-own-sum of a positive term ⇒ simplex. A certified
+ratio is read by the normalised-exponential claims (attention scale, BOUNDED_LOGITS), applied to the invariant logits,
+with key/feature role from the label sort. Deletes `softmax_parts` (rules.py:256, bounds.py:180, queries.py:296), the
+patterns at rules.py:200 and queries.py:304, and `selection.parts` (a selected sum is Sel times a ratio).
+
+**(iii) State affinity** for `Rec`: next = A(at)·state + u(at) by the degree fold in the state slot (≤ 1) and `diff`
+for A; A non-expansive from factors that are diag(g) with g ∈ [0,1] (range fold) or I − βkkᵀ with β‖k‖² ∈ [0, 2]
+(‖k‖ exact from (i)). **NONEXPANSIVE_TRANSITION** (P497): coherent memory bound Σ‖u_τ‖, incoherent √ under independent
+increments, horizon min(span, 1/(1−ρ)). Deletes `scan.rank_one`'s slot names (q, k, v, beta, decay) and
+`Transition.matches`; `alternating.py` and `Core/Alternating.lean` go once a Sinkhorn step is two certified
+ratio-to-own-sum regions in a `Fold`.
+
+## 5. Canonical form and metadata-free define / agrees
+
+`defn/canonical.py`: a hash-consed normal form, used for analysis and comparison only (`run` executes the user's
+term; the term-vs-torch differential stays). Exact real identities, each a one-line lemma on the denotation, terminating:
+sub → add neg; neg → mul −1; div by Const → mul 1/c; div y → mul pow(y, −1); sq, mul(x, x) → pow 2; sqrt → pow ½ on a
+nonnegative operand (`sqrt0`'s zero slope stays its own leaf); rsqrt → pow −½; reciprocal → pow −1; pow∘pow → pow of the
+product where the domain allows; Const folding; commutative operands (add, mul, max, min, Ein) sorted by structural
+hash; Red(sum, mul) → Ein (rules.py:399 today); labels alpha-normalised. Never a rewrite onto a named function
+(max(x, 0) is not rewritten to relu: §2 derives it).
+
+- `define` infers `Red.statistic` and axes from labels and the input's recorded layout, and inserts `Fac` at every
+  parameter use the gauge multiplies; user terms carry neither.
+- `agrees(cell, actual)` = canonical DAG equality up to alpha-renaming. Deletes the field-by-field equality and its
+  exceptions in `correspondence.py:39-98` (the Fac swap, the Param-first Ein swap, the `labels/name/axes` exclusions).
+- Interim (until §6 step 8): `define` emits one op per canonical atom; a region certified by §2 or §4 is one op whose
+  attributes are computed from the region.
+
+## 6. Migration order (each step lands alone, gated by `tests/test_generality.py`'s shrink-only list)
+
+Probe sets: the gate's respellings (R) and novel ops (N); counts are the gate's at each landing.
+
+| step | lands | deletes | probes it should turn |
+|---|---|---|---|
+| 1 | canonical form; metadata-free define / agrees | correspondence exceptions; operand-order loops in `structure.core`; Const-placement arms (rules.py:369-372 collapse to one) | R: rms_*, half_*, residual_ba, linear_* |
+| 2 | §2 derived activations; P494 claims | single-Input activation arm; frontend `FRACTIONAL_POWER` / pow refusals | R: silu_exp, sigmoid_tanh, gelu_tanh_hand, relu_max, abs_relu; N: swish_hand, softsign, sine_skip, smooth_clip, phase_gate, rms_pool |
+| 3 | leaf `Param` / `Const` transfers; §3 laws; P495 claims | gain, shift, offset, lerp, scale arms (rules.py:356-372) and `diagonal` / `interpolate` / `fixed` as builders | N: glu_tanh, gated_residual, parallel_act, scaled_residual, lerp_rewritten |
+| 4 | degree reader (with R2) + scalar normaliser; P496 claims | §4 (i) list | R: layer_*; N: rms_two_axes, powermean4, mean_abs_norm |
+| 5 | shift + range readers, ratio regions | §4 (ii) list; softmax / feature_softmax / sink_softmax as distinct builders | R: softmax_*; N: softmax_bias, softmax_temp*, learned_temperature, softmax_two_axes, softmax_capped |
+| 6 | generic `Ein`: summed count + independence; KEY role from label sort | `_contraction` layout shape (rules.py:302), `key_sum.over_keys`, `contract_premises` claim-name matches | R: scores_*; N: transposed_weight, sigmoid_attention |
+| 7 | state affinity; P497 claims | §4 (iii) list | N: cumsum_mixer |
+| 8 | hand `RuleSet`s → `read(kind.defn)`, add and linear first; then the Lean selector reads the term | the 28 hand `RuleSet`s one kind at a time; `Core/CertData.lean:617-625` op-kind dispatch, `NetsorRowTie` kind arms | — (derive-must-match on the golden) |
+| 9 | frontend lowers unregistered fx subgraphs to terms → `define` | `frontend._norm_statistic` rewrite (F-4), registry-name lowering (F-12) | traced respellings |
+| 10 | attrs the term can express move into it | `op.attrs` keys in `laws` / `slots` / `init` (init.py:209, 266), `structure.py:426` | — |
+
+Each step: a derive-must-match test (the shipped kind's coefficients from the composed reading equal the hand rule's on
+the derivation golden, or the difference is an explained correction), respelling and variant probes as coefficient
+tests, no-core conservative path, and the deletions in the same change (CLAUDE.md "Calculus first").
+
+## 7. Hooks plan v2
+
+The packets derive hooks from each kind's term; that is the same direction (a kind's hooks and rules both from its
+term is what lets kinds become presets). None of the running packets (D, E, G, O, U, W, X, Z) reads a spelling
+recogniser. Constraints: **R2** is a prerequisite of step 4 and owns the degree reader; **M2**'s `base_value` /
+`predict` for norms and softmax, **J**'s softmax and norm first steps, **T·C4** (norm / delta_rule small-ball) and
+**R2·C2** must not build on `normalise.parts`, `softmax_parts`, `selection.parts` or `rank_one`: they pause those parts
+until steps 4, 5 and 7 expose `normaliser(t)`, `ratio(t)` and `transition(t)`, and proceed with the rest.
+
+## 8. Out of scope
+
+- Logarithmic scales (log or exp of a growing input): not a monomial exponent; refused by name.
+- Margins of a selection outside a selected sum (top-k jump laws): `Sel` stays a refusal there.
+- Joint laws beyond Hölder plus small-ball (e.g. attention concentration at growing logits): the normalised-exponential
+  claims keep them, applied through (ii).
+- TP limits (`limit*` hooks, parked by the hooks plan) and unit-scaling constants beyond quadrature: Θ only here.
+- Canonical forms are never executed; numerics (rsqrt vs 1/√, eps placement) are the user's term's.
