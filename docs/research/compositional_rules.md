@@ -101,11 +101,15 @@ with key/feature role from the label sort. Deletes `softmax_parts` (rules.py:256
 patterns at rules.py:200 and queries.py:304, and `selection.parts` (a selected sum is Sel times a ratio).
 
 **(iii) State affinity** for `Rec`: next = A(at)·state + u(at) by the degree fold in the state slot (≤ 1) and `diff`
-for A; A non-expansive from factors that are diag(g) with g ∈ [0,1] (range fold) or I − βkkᵀ with β‖k‖² ∈ [0, 2]
-(‖k‖ exact from (i)). **NONEXPANSIVE_TRANSITION** (P497): coherent memory bound Σ‖u_τ‖, incoherent √ under independent
-increments, horizon min(span, 1/(1−ρ)). Deletes `scan.rank_one`'s slot names (q, k, v, beta, decay) and
-`Transition.matches`; `alternating.py` and `Core/Alternating.lean` go once a Sinkhorn step is two certified
-ratio-to-own-sum regions in a `Fold`.
+for A. **NONEXPANSIVE_TRANSITION** (P497, answered, not yet refereed): the exact one-step test is A*A ⪯ r²I; it is
+compositional (products multiply bounds, orthogonal sums take the max, convex mixtures, isometries, I − VCV* with
+‖I − C‖ ≤ 1, I − βkkᵀ iff 0 ≤ β‖k‖² ≤ 2, diag(g) iff |g| ≤ 1; the range fold supplies g, (i) supplies ‖k‖). From the
+transition alone the memory is L = min(T, H) (H = 1/(1−ρ)), coherent L², incoherent L in mean square, and erasure does
+not shorten it. A shorter memory needs separate evidence: a write tied to the erasure (deterministic min{(βL)², βL}),
+and values independent of the keys and centred (exogenous design: min(L, d/β), today's erasure horizon,
+`delta_rule_state_cap`). The reader keeps the transition, write relation, cross term and read covariance as separate
+facts. Deletes `scan.rank_one`'s slot names (q, k, v, beta, decay) and `Transition.matches`; `alternating.py` and
+`Core/Alternating.lean` go once a Sinkhorn step is two certified ratio-to-own-sum regions in a `Fold`.
 
 ## 5. Canonical form and metadata-free define / agrees
 
