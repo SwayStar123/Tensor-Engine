@@ -1141,7 +1141,13 @@ EVALUATE = {
 
 
 # ---- the solver's fixed points and its order's solves -----------------------------------------------------------
-_E1, _E2 = Mono.of(width=1).max(Mono.of(depth=1)), Mono.of(width=2).max(Mono.of(depth=-1))
+# Incomparable envelopes, both valid shares on every ray.
+_E1, _E2 = Mono.of(width=-1).max(Mono.of(depth=-2)), Mono.of(width=-2).max(Mono.of(depth=-1))
+
+
+def _unverified_share():
+    with mock.patch.object(core, "_LIB", None):
+        return Propagation(default=_E1)
 
 
 def _oscillating():
@@ -1217,6 +1223,10 @@ _NO_ROW = (Affine(Mono.of(width=-1)), "planted: always met")
 _EMPTY_ROW = (Affine(Mono.of(width=1)), "planted: never met")
 
 FIXED_POINTS = {
+    "tensor_engine.assumptions:Propagation.__post_init__": (
+        Plant(lambda: Propagation(default=Mono.of(width=1)), lambda: Propagation(default=_E1),
+              raises=ValueError, core=True),
+        Plant(_unverified_share, lambda: Propagation(default=_E1), raises=ValueError, core=True)),
     "tensor_engine.solve:_derived_propagation.<locals>.iterate": (
         Plant(lambda: _share_steps(True), lambda: _share_steps(False), raises=ScaleTooComplex),
         Plant(_oscillating, lambda: _share_steps(False), raises=solve._UnverifiedInits)),
