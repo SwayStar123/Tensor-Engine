@@ -1085,6 +1085,11 @@ def match_shipped(actual, reference, aliases=None):
                 mean, = s.evidence
                 if mean.statistic:
                     s = s._replace(evidence=(replace(mean, statistic=statement_name(mean.statistic)),))
+            if s.kind == "geometry" and s.name in aliases:
+                geometry, = s.evidence
+                norm = geometry.norm
+                reason = re.sub(r"\b" + re.escape(s.name) + r"\b", lambda _: aliases[s.name], norm.reason)
+                s = s._replace(evidence=(replace(geometry, norm=replace(norm, reason=reason)),))
             if s.kind == "role":
                 key, gates = s.evidence
                 s = s._replace(evidence=(key, tuple(sorted(aliases.get(k, k) for k in gates))))
@@ -1105,6 +1110,11 @@ def match_shipped(actual, reference, aliases=None):
                 mean, = s.evidence
                 if mean.statistic:
                     s = s._replace(evidence=(replace(mean, statistic=statement_name(mean.statistic)),))
+            if s.kind == "geometry" and s.name in aliases:
+                geometry, = s.evidence
+                norm = geometry.norm
+                reason = re.sub(r"\b" + re.escape(s.name) + r"\b", lambda _: aliases[s.name], norm.reason)
+                s = s._replace(evidence=(replace(geometry, norm=replace(norm, reason=reason)),))
             if s.kind == "role":
                 key, gates = s.evidence
                 s = s._replace(evidence=(key, tuple(sorted(aliases.get(k, k) for k in gates))))
