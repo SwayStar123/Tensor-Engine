@@ -4984,6 +4984,7 @@ def _state_consumer_sums(d: Derivation) -> None:
     unattained, cut = _unattained(graph, zero, a), unattained_paths(graph, a, zero).edges
     paired = adjoint_blocks.peers(graph)
     inactive = adjoint_blocks.permanent(graph)
+    cuts = adjoint_blocks.cuts(graph, inactive)
     found: dict[Tensor, list[tuple[Op, Mono, Mono | None]]] = {}
     for op in graph.ops:
         g = d.grad.get(op.output.name)
@@ -5003,7 +5004,7 @@ def _state_consumer_sums(d: Derivation) -> None:
         typed = typed_run(unattained, op, "backward", run)
         attained = typed is not None and op.output.name not in d.unattained_grads[1]
         for i, (t, gx) in enumerate(zip(op.inputs, gradients())):
-            if gx is None:
+            if gx is None or op in cuts and cuts[op][0][i]:
                 continue
             lo = typed.lo.get(i) if attained and (id(op), i) not in cut else None
             found.setdefault(t, []).append((op, gx, mono_max(lo) if lo else None))
@@ -8718,20 +8719,27 @@ def _activations(assumptions: Assumptions, fwd: dict, change: dict) -> dict:
 
 
 def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions,
-                      factors: dict[str, Mono], unsettled: bool = False, limit: Callable | None = None) -> Derivation:
+                      factors: dict[str, Mono], unsettled: bool = False, limit: Callable | None = None,
+                      onset_masks=None) -> Derivation:
     """`evaluate` at assumptions already resolved, e.g. a derivation's own with another gradient scale: its shipped
     scales re-read with nothing re-derived and nothing reported. Refused where it did not settle (`_settled`) unless
     ``unsettled``. ``limit``: the limit the gradients' attainment is read in (`_attained_by_order`)."""
     # the zero inits the scales hold; within a derivation, its own (the one its scales were solved at)
     with _scoped({p: "zero" for p, s in scales.items() if s.sigma is None}), _swept_contexts() as swept:
-        return _resolved(graph, scales, assumptions, factors, unsettled, limit, swept)
+        return _resolved(graph, scales, assumptions, factors, unsettled, limit, swept, onset_masks)
 
 
 def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
-              unsettled: bool, limit: Callable | None, swept: list) -> Derivation:
+              unsettled: bool, limit: Callable | None, swept: list, onset_masks) -> Derivation:
     """``swept``: the contexts of the sweeps run here (`_swept_contexts`): the main one, the refined attained changes',
     each block's earliest layer's; their regimes are stated."""
-    ctx, fwd, change, streams = _sweep(graph, scales, assumptions, factors)
+    inactive = adjoint_blocks.permanent(graph)
+    if onset_masks is not None:
+        inactive |= frozenset(t for t in graph.tensors if onset_masks.nonzero[t] != 0)
+    seed = _EvalContext(graph, assumptions, factors) if inactive else None
+    if seed is not None:
+        seed.inactive = inactive
+    ctx, fwd, change, streams = _sweep(graph, scales, assumptions, factors, like=seed)
     crossovers = _crossovers(graph, ctx, assumptions, fwd)     # before the gradients' deviation runs (`copies`)
     for t in graph.tensors.values():
         if t.producer is None or _in_stream(t.producer):
@@ -8796,6 +8804,8 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     ctx.issues.extend(missing)
     read, held, free = loss_read(graph), untrained(graph), gradient_free(graph)
     for name, param in graph.params.items():
+        if onset_masks is not None and param.trainable and onset_masks.update[name] != 1:
+            param_grads[name] = None  # reached, but structurally zero at this state
         if name not in param_grads and name not in free:    # reached only through parts read at none
             ctx.issues.append(f"parameter {name} does not reach the loss" if name not in read else
                               f"parameter {name} reaches the loss only at positions or feature parts it reads none of")
@@ -8998,8 +9008,11 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, seen: d
     uses: dict[str, dict[str, Mono]] = {}
     tied = _tied_gradient_gains(graph, ctx.assumptions)
     shares = mean_shares(graph)         # a share not derived: `USE_POSITIONS` stated, read as one
+    cuts = adjoint_blocks.cuts(graph, ctx.inactive)
     for op in graph.ops:
         if op.param is None or (names is not None and op.param.name not in names) or op.attrs.get("parameter_detached"):
+            continue
+        if op in cuts and cuts[op][1]:
             continue
         g = grad[op.output]
         if g is not None:
@@ -9107,13 +9120,15 @@ def _refused(ctx: _EvalContext, issues: list[str]) -> InvalidState:
 
 
 def forward_scales(d: Derivation, scales: dict[str, ParamScales], a: Assumptions,
-                   held: dict | None = None) -> tuple[dict[str, Mono], list[Violation]]:
+                   held: dict | None = None, inactive: frozenset[str] = frozenset()
+                   ) -> tuple[dict[str, Mono], list[Violation]]:
     """Forward scales by name of ``d``'s graph with its parameters at ``scales`` (a zero-init one read at its grown part,
     `claims.LINEAR_ZERO_INIT_GROWN`), propagated by the forward rules alone (`_propagate`'s forward: an update op's
     stream read imposes requirements only), ``held`` tensors read at their given scale (`earliest_layer`), and the
     requirements failing there (the caller reads them at its state; every issue of a forward rule is such a failed
     requirement)."""
     ctx = _EvalContext(d.graph, a, d.evaluated_factors)
+    ctx.inactive = inactive
     fwd = {t: ONE for t in d.graph.tensors.values() if t.producer is None}
     for op in d.graph.ops:
         if held is not None and op.output in held:
@@ -10392,9 +10407,27 @@ def _evaluated_forward(graph: Graph, op: Op, fwd: dict[Tensor, Mono], scales: di
     algebra = OwnExponents(scales, ctx)
     own = _own_scales(graph, op, fwd, algebra) if reads_own_row(op, ctx.assumptions) else None
     means = _write_means(graph, op, fwd, algebra)
-    if own is not None or means is not None:
-        return _forward(op, xs, p, ctx, own, means)
-    return rule_memo.forward_terms(rules.forward, op, xs, p, ctx)
+    def read(values, context):
+        if own is not None or means is not None:
+            return _forward(op, values, p, context, own, means)
+        return rule_memo.forward_terms(rules.forward, op, values, p, context)
+
+    terms = read(xs, ctx)
+    if ctx.inactive and op.output.name not in ctx.inactive:
+        # Keep the steady stand-in for the zero tensor's own requirements but not in a live
+        # consumer's maximum. Use the same vanishing-axis calculus as a zero-initialized weight.
+        from .onset import _vanishing as project
+        operands = rules.operands(op)
+        zeros = {t: f":inactive:{t.name}" for t in operands if t.name in ctx.inactive}
+        if zeros:
+            tagged = [x - Mono.from_dict({zeros[t]: 1}) if t in zeros else x
+                      for t, x in zip(operands, xs, strict=True)]
+            scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
+            with scratch.rule(op, "forward"):
+                value, _ = project(mono_max(read(tagged, scratch)), set(zeros.values()))
+            if value is not None:
+                return [value]
+    return terms
 
 
 @dataclass(frozen=True)
@@ -10577,11 +10610,14 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
     updated = dict(streams)
     stream_ops = []         # (stream, writes, the change read) of each stream op
     zero = {t: False for t in fwd}
+    block_readers = adjoint_blocks.readers(graph)
     for op in graph.ops:
         out = op.output
         name = op.param.name if op.param else None
         xs = [fwd[t] for t in rules.operands(op)]
         zero[out] = primitives.of(op).forward_zero(op, [zero[t] for t in op.inputs], _zero_init(scales.get(name)))
+        if op in block_readers:
+            zero[out] |= adjoint_blocks.disjoint(block_readers[op], zero.__getitem__)
         if held is not None and out in held:
             fwd[out], change[out] = held[out]
             continue
@@ -10960,6 +10996,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             parts.setdefault((t, a), []).extend(values)
     paired = adjoint_blocks.peers(graph)
     inactive = ctx.inactive | adjoint_blocks.permanent(graph)
+    cuts = adjoint_blocks.cuts(graph, inactive)
     grad: dict[Tensor, Mono | None] = {}
     centered: dict[tuple, Mono | None] = {}
     for op in reversed(graph.ops):
@@ -11038,7 +11075,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
                        else [None] * len(op.inputs))
         for i, (t, gx) in enumerate(zip(op.inputs, gxs)):
             read = edge_reads.get((id(op), i))
-            if (id(op), i) in drop:
+            if (id(op), i) in drop or op in cuts and cuts[op][0][i]:
                 continue
             cx_of, ux, ux_of = cxs[i], None, uxs[i]
             if lowered is not None and (id(op), i) in lower.sites:   # its witnessed part (no centered part attained)

@@ -300,8 +300,12 @@ def test_complementary_zeros_delay_the_head_or_leave_an_exact_saddle(monkeypatch
     monkeypatch.setattr(core, "_LIB", None)
     with rule_memo.scope(fresh=True):
         assert _values(g, zero)["response"] is None
+        assert "response" in changed_alone(g, "W1")
         with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
             _blocks(g, zero)
+        fallback = init_reading(d)
+        # Without a disjoint-support proof the original whole-operand bound remains live.
+        assert fallback.forward["response"] == fallback.params["head"].grad == te.Mono()
 
 
 def test_a_reordered_cat_uses_its_own_cuts_not_the_output_slot():
@@ -387,3 +391,92 @@ def test_a_uniform_gain_transports_the_partition_and_an_unknown_map_keeps_the_wa
     else:
         assert onset(g, zero=("d",)).update["b"] == 2
         assert rule.eps == small and blocks.MOMENTS in rule.assumes
+
+
+def test_a_permuted_position_is_not_the_declared_feature_cut():
+    g = te.Graph()
+    p, j, l, r = [g.dim(name, base_size=n) for name, n in zip("pjlr", (2, 2, 3, 5))]
+    x = g.input("x", (p, l), encoding="dense")
+    y = g.input("y", (p, r), encoding="dense")
+    first = g.slice(x, (p, l), "first", position_index=(1, slice(0, 1)))
+
+    def join(tensor, d, name):
+        view = g.reshape(tensor, (p, d), name + "swap", order=(0, 2, 1, 3))
+        return g.concat([view], (j, d), name)
+    a, b = join(first, l, "A"), join(y, r, "B")
+    g.loss(g.mix(a, b, j, "read"), MSE)
+    assert not blocks.peers(g)
+    assert blocks.UNRESOLVED in measurable.stated(a.producer, measurable.analyse(g))
+    ctx = SimpleNamespace(size=lambda d: d.extent, factor=lambda op: 1.)
+    for masked, expected in ((False, 20), (True, 5)):
+        xs = {"x": torch.ones(1, 4, 2, 3, requires_grad=True), "y": torch.ones(1, 4, 2, 5)}
+        if masked:
+            xs["y"][:, 1:] = 0
+        for op in g.ops:
+            execute = primitives.of(op).defn(op).executes_as
+            xs[op.output.name] = execute([xs[tensor.name] for tensor in op.inputs], None, ctx)
+        grad, = torch.autograd.grad(xs["read"].sum(), xs["x"])
+        assert torch.all(grad[:, :1] == expected) and not grad[:, 1:].count_nonzero()
+
+
+@pytest.mark.parametrize("path", ["add", "product", "shared"])
+def test_a_dead_reader_does_not_swamp_a_live_path(path):
+    g = te.Graph()
+    p, j, l, r, h = [g.dim(name, base_size=n) for name, n in zip("pjlrh", (2, 4, 5, 6, 3))]
+    x = g.input("x", g.dim("in", base_size=3), encoding="dense")
+    if path == "shared":
+        x.layout = ("batch", 1, *x.dims)
+
+    def join(name, d, off):
+        return g.concat([g.linear(x, (p, d), name + str(i), zero_init=i == off)
+                         for i in range(2)], (j, d), name)
+    y = g.mix(join("A", l, 0), join("B", r, 1), j, "y")
+    small = te.Mono.of(width=-1)
+    if path == "product":
+        w = g.linear(x, (l, r), "W")
+        g.loss(g.mul(w, y, "product"), MSE)
+        g.loss(g.scale(w, small), MSE)
+    elif path == "add":
+        v = g.input("v", (l, r), encoding="dense")
+        g.loss(g.linear(g.add(y, g.scale(v, small), "u"), h, "W"), MSE)
+    else:
+        k = g.dim("joined", base_size=10)
+        w = g.linear(x, (l, h), "W")
+        a = g.concat([w, w], (k, h), "left")
+        y.layout = ("batch", 1, *y.dims)
+        b = g.concat([g.scale(g.linear(x, (l, r), "v"), small), y], (k, r), "u")
+        g.loss(g.mix(a, b, k, "final"), MSE)
+    d = te.derive_for(g, te.ADAM)
+    reading = init_reading(d)
+    if path != "product":
+        assert init_forward(d)["u"] == reading.forward["u"] == small
+    assert reading.params["W"].grad == orders(d, te.ADAM).grad[0]["W"] == small
+    rule = te.parameterize(d, te.ADAM)["W"]
+    if path == "shared":
+        assert EPS_DAMPED_ONSET in rule.assumes  # the shared mix has only an upper reading
+    else:
+        assert rule.eps == small
+
+
+def test_a_shared_partition_is_bound_and_swept_once():
+    from unittest.mock import patch
+    g = te.Graph()
+    n = 8
+    p, j, l, r = [g.dim(name, base_size=k) for name, k in zip("pjlr", (2, 2*n, 3, 5))]
+    a = g.concat([g.input("a", (p, l), encoding="dense")] * n, (j, l), "A")
+    b = g.concat([g.input("b", (p, r), encoding="dense")] * n, (j, r), "B")
+    for i in range(n):
+        g.loss(g.mix(a, b, j, f"out{i}"), MSE)
+    with patch.object(blocks, "_wire", wraps=blocks._wire) as wire:
+        plans = blocks.readers(g)
+        assert [c.args[0].output.name for c in wire.call_args_list] == ["A", "B"]
+    seen = []
+
+    def zero(x):
+        seen.append(x.name)
+        return False
+
+    for op in g.ops:
+        if op in plans:
+            assert not blocks.disjoint(plans[op], zero)
+    assert seen == ["a", "b"] * n

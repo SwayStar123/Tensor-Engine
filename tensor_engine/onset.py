@@ -1126,7 +1126,9 @@ def _forward_at(derivation, now: dict, a, zero: set[str], live: set[str], held: 
     ``held``: tensors read at a given scale (`solve.forward_scales`); without ``checked`` a failed requirement is not
     refused (an earliest layer's, which the derivation reports, `solve.earliest_layer`)."""
     at, axes = _zeroed(derivation, now, zero)
-    forward, violations = forward_scales(derivation, at, a, held)
+    from .defn import blocks
+    inactive = frozenset(derivation.graph.tensors.keys() - live) if blocks.readers(derivation.graph) else frozenset()
+    forward, violations = forward_scales(derivation, at, a, held, inactive)
     failed = [v.issue for v in violations if _exceeds_in_limit(v.excess, axes)
               or v.tensor not in live and not _at_rate_zero(v.excess, axes).le(ONE)]
     if failed and checked:
@@ -1180,7 +1182,8 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
         return None if v is None else _vanishing(v, axes)[0]
 
     with provenance.scoped(provenance.zero_set(derivation)):
-        e = evaluate_resolved(derivation.graph, at, a, derivation.evaluated_factors, limit=limit)
+        e = evaluate_resolved(derivation.graph, at, a, derivation.evaluated_factors, limit=limit, onset_masks=masks)
+
     def read(t, v):
         return None if masks and masks.grad.get(t) != 1 else limit(v)
 

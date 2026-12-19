@@ -8,6 +8,7 @@ from .. import core
 from ..assumptions import (INPUT_PROPORTIONAL_UPDATE, REPRESENTATIVE_SELECTION,
                            Decided, Decision, Stated)
 from ..exponents import Mono, mono_max, representation
+from ..graph import Dim
 from . import diff, layout, normalise, reads, scalar, term
 from .evidence import sequence
 from .memo import dependent, scope, term_for
@@ -18,7 +19,8 @@ MOMENTS = Stated(
     "The reader's adjoint sum law (including alignment and noncancellation) holds separately on each nonzero "
     "peer block: after dividing out that block's RMS, the gain has the whole sum's order. This does not follow "
     "from matching cuts: a block with a different positional covariance can cancel or sum coherently. The "
-    "reader's whole forward and change moment bounds need not be attained by heterogeneous blocks.")
+    "reader's whole forward and change moment bounds need not be attained by heterogeneous blocks. "
+    "Scalar transports use the same fixed nonzero gain at both endpoints and on the adjoint.")
 
 
 UNRESOLVED = Stated(
@@ -43,12 +45,12 @@ def _axis(join, out, leaf):
     return reads.feature_labels(join.output, leaf.labels)[axis]
 
 
-def _shapes(joins):
+def _shapes(join):
     """Use actual input-axis symbols, not equal position powers, in the layout calculus."""
     from ..primitives import of
     from .memo import table
     known = table(_shapes)
-    pending = [x for op, _ in joins for x in op.inputs]
+    pending = list(join.inputs)
     while pending:
         t = pending.pop()
         if t in known:
@@ -62,31 +64,32 @@ def _shapes(joins):
                 continue
             d = term_for(of(op), op)
             if d is not None and all(known[x] is not None for x in op.inputs):
-                shape = layout.output_layout(op, d, [known[x] for x in op.inputs])
+                inferred = layout.output_layout(op, d, [known[x] for x in op.inputs])
+                if shape is None:
+                    shape = inferred
+                elif inferred is not None and len(inferred) == len(shape):
+                    shape = tuple(y if isinstance(x, Mono) else x for x, y in zip(shape, inferred))
         known[t] = None if shape is None else tuple(
             ("input", t.name, i) if isinstance(k, Mono) else k for i, k in enumerate(shape))
     return known
 
 
-def _wire(join, out, leaf, labels, sizes, shapes):
-    label = _axis(join, out, leaf)
-    if label not in labels or not all(isinstance(a, term.Input) for a in out.args):
+def _wire(join, out, sizes):
+    if not all(isinstance(a, term.Input) for a in out.args):
         return None
-    local = {}
+    local, shapes = {}, _shapes(join)
 
     def width(d):
-        return sizes.setdefault(d if d.extent is None else d.extent, len(sizes))
+        key = d.extent if isinstance(d, Dim) and d.extent is not None else d
+        return sizes.setdefault(key, len(sizes))
 
     def placement(a, part):
         x = join.inputs[a.index]
         extent = shapes[x]
-        if extent is None or len(extent) != len(a.labels):
+        if extent is None or None in extent or len(extent) != len(a.labels):
             return None
-        ls = reads.feature_labels(x, a.labels)
-        bindings = {l: width(d) for l, d in zip(ls, x.dims, strict=True)}
-        for l, n in zip(a.labels, extent, strict=True):
-            if l.sort != term.FEATURE:
-                bindings[l] = sizes.setdefault(("extent", n), len(sizes))
+        # A physical permutation may have put a position in a logical feature slot.
+        bindings = {l: width(n) for l, n in zip(a.labels, extent, strict=True)}
         frame = sorted((local.setdefault(l, len(local)), size) for l, size in bindings.items())
         return f"{local.setdefault(part, len(local))} " + sequence(f"{i} {n}" for i, n in frame)
 
@@ -96,15 +99,15 @@ def _wire(join, out, leaf, labels, sizes, shapes):
     slots = sequence(a.index for a in out.args)
     cuts = sequence(width(part.dim) for part in axes)
     bindings = [placement(a, part) for a, part in zip(out.args, axes, strict=True)]
-    return None if None in bindings else f"{labels[label]} {slots} {cuts} {sequence(bindings)}"
+    return None if None in bindings else f"{slots} {cuts} {sequence(bindings)}"
 
 
 @lru_cache(maxsize=4096)
-def _reply(message):
-    return core.ask("blocks " + message)
+def _reply(axis, a, peer_axis, b, message):
+    return core.ask(f"blocks {axis} {a} {peer_axis} {b} {message}")
 
 
-def _pair(reader, d, i, joins, uses):
+def _pair(reader, d, i, joins, uses, *, bindings=None):
     j = 1 - i
     leaves = [n for n in term.walk(d.out) if isinstance(n, term.Input)]
     ports = {n.index: n for n in leaves}
@@ -119,11 +122,18 @@ def _pair(reader, d, i, joins, uses):
         shapes = sequence(0 if not isinstance(n, diff.Differential) else
                           n.like.index + 1 if isinstance(n.like, term.Input) else len(reader.inputs) + 1
                           for n in nodes)
-        sizes = {}
-        extents = _shapes(joins)
-        sides = [_wire(join, out, ports[k], labels, sizes, extents) for k, (join, out) in enumerate(joins)]
+        sizes, cache = bindings if bindings is not None else ({}, {})
+        axes, sides = [], []
+        for k, (join, out) in enumerate(joins):
+            axis = _axis(join, out, ports[k])
+            if axis not in labels:
+                return None
+            if out not in cache:
+                cache[out] = _wire(join, out, sizes)
+            axes.append(labels[axis])
+            sides.append(cache[out])
         if None not in sides:
-            return _reply(f"{sides[i]} {sides[j]} {uses} {i} {j} {shapes} {wire}")
+            return _reply(axes[i], sides[i], axes[j], sides[j], f"{uses} {i} {j} {shapes} {wire}")
     except (NotImplementedError, ValueError, core.CoreError):
         return None  # no labelled adjoint or no binding through this placement
 
@@ -141,6 +151,7 @@ def _plans(graph, native, length):
             joins[op.output] = (op, out)
     found, pending, forward = {}, set(), {}
     extra, unresolved = Counter(), set()
+    bindings, leaders = ({}, {}), {}
     for reader in graph.ops:
         parts = [joins[t] for t in reader.inputs if t in joins]
         if not parts:
@@ -162,7 +173,7 @@ def _plans(graph, native, length):
             if (native and len(reader.inputs) == 2 and len(op.inputs) == len(parts[1 - i][0].inputs)
                     and not any(t in unresolved for t in reader.inputs)):
                 x = reader.inputs[i]
-                verdict = _pair(reader, d, i, parts, uses[x] + extra[x])
+                verdict = _pair(reader, d, i, parts, uses[x] + extra[x], bindings=bindings)
             if verdict == "both":
                 found[op] = parts[1 - i][0]
             else:
@@ -170,7 +181,8 @@ def _plans(graph, native, length):
             if verdict in ("both", "forward") and reader not in forward:
                 nodes, wire, labels = scalar.program(reader, d)
                 leaf = next(n for n in nodes if isinstance(n, term.Input) and n.index == i)
-                forward[reader] = (labels[_axis(op, out, leaf)], wire, tuple(join.inputs for join, _ in parts))
+                program = (labels[_axis(op, out, leaf)], wire, tuple(join for join, _ in parts))
+                forward[reader] = (leaders.setdefault(program, reader) is reader, program)
     return found, pending, forward
 
 
@@ -179,25 +191,30 @@ def _current(graph):
 
 
 def readers(graph):
-    return _current(graph)[2]
+    """Reuse a mask verdict across matching users. The first user refreshes it on each stream sweep."""
+    cache = {}
+    return {op: (first, program, cache) for op, (first, program) in _current(graph)[2].items()}
 
 
-def disjoint(program, zero):
+def _masked(binding, query, flags):
+    first, program, cache = binding
+    if first or program not in cache:
+        axis, wire, (a, b) = program
+        mask = sequence(f"{flags(x)} {flags(y)}" for x, y in zip(a.inputs, b.inputs, strict=True))
+        cache[program] = core.ask(f"{query} {axis} {mask} {wire}") == "true"
+    return cache[program]
+
+
+def disjoint(binding, zero):
     """The full labelled product vanishes where the nonzero blocks cannot overlap."""
-    axis, wire, inputs = program
-    pairs = zip(*inputs, strict=True)
-    mask = sequence(f"{int(zero(a))} {int(zero(b))}" for a, b in pairs)
-    return core.ask(f"blocks.disjoint {axis} {mask} {wire}") == "true"
+    return _masked(binding, "blocks.disjoint", lambda t: int(zero(t)))
 
 
-def still(program, changed, before, after):
+def still(binding, changed, before, after):
     """Two endpoint zero facts and the motion flag for each part of each operand."""
-    axis, wire, inputs = program
-
     def flags(t):
         return f"{int(before[t.name])} {int(after[t.name])} {int(changed[t.name])}"
-    mask = sequence(f"{flags(a)} {flags(b)}" for a, b in zip(*inputs, strict=True))
-    return core.ask(f"blocks.still {axis} {mask} {wire}") == "true"
+    return _masked(binding, "blocks.still", flags)
 
 
 def peers(graph):
@@ -214,7 +231,23 @@ def _permanent(graph, length):
 
 
 def permanent(graph):
-    return _permanent(graph, len(graph.ops)) if peers(graph) else frozenset()
+    return _permanent(graph, len(graph.ops)) if _current(graph)[2] else frozenset()
+
+
+@dependent
+def cuts(graph, inactive):
+    """Apply the existing structural zero rule per edge, before summing uses or paths."""
+    from ..primitives import of
+    if not _current(graph)[2]:
+        return {}
+    dead = inactive | permanent(graph)
+    result = {}
+    if dead:
+        for op in graph.ops:
+            flags = [t.name in dead for t in op.inputs]
+            if any(flags):
+                result[op] = of(op).backward_zero(op, flags, False if op.param else None)
+    return result
 
 
 def stated(graph, op, premises):
