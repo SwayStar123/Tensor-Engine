@@ -15,14 +15,14 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, DerivationError, Graph, Mono, derive_for, measurable, parameterize
-from tensor_engine.assumptions import Decision
+from tensor_engine.assumptions import Decision, Stated
 from tensor_engine.defn import term as t
 from tensor_engine.defn.run import interpret
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import PastCrossover, Status
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import default_start
-from tensor_engine.solve import RayLimit
+from tensor_engine.solve import RayLimit, unattained_reasons
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import Context
 from tensor_engine.torch_optim import EngineOptimizer, layout_item, stored_layout
@@ -320,6 +320,12 @@ class Coefficients(NamedTuple):
     beta2_clock: Mono
 
 
+class GradientBound(NamedTuple):
+    name: str
+    kind: str
+    evidence: tuple
+
+
 class Answer(NamedTuple):
     rows: dict[str, Coefficients]
     factors: dict
@@ -354,6 +360,11 @@ def coefficients(result, rules=None):
     for key, decisions in [("obligations", result.decided), *((f"rule/{k}", r.decided) for k, r in rules.items())]:
         assert not any(d.outcome == Decision.FAILED for d in decisions)
         premises[key] = set(decisions)
+    weak, tensors = result.unattained_grads
+    premises["gradients"] = (
+        {GradientBound(n, "parameter", unattained_reasons(result, n)) for n in weak}
+        | {GradientBound(n, "tensor", ()) for n in tensors}
+        | {GradientBound(n, "cut", (index,)) for n, index in result.unattained_cuts})
     assert all(op.factor == Mono() for op in result.graph.ops if op.has_factor)
     return Answer(rows, result.factors, result.numeric_scales, premises)
 
@@ -438,9 +449,22 @@ def match_shipped(actual, reference, aliases=None):
     # All these graphs use fixed multipliers and literals, no free factors or transferred constants.
     assert actual.factors == reference.factors == {}
     assert actual.numeric == reference.numeric == {}
+    def corresponding(s):
+        if isinstance(s, GradientBound):
+            return s._replace(name=aliases.get(s.name, s.name))
+        if isinstance(s, Stated):
+            # Sites and local diagnostics use op names. The mathematical statement never does.
+            return replace(s, name=rename(s.name) if s.at else s.name,
+                           at=tuple(aliases.get(n, n) for n in s.at),
+                           reasons=tuple(map(rename, s.reasons)))
+        return replace(s, reason=rename(s.reason))
+
     for name, conditions in reference.premises.items():
-        required = {rename(repr(s)) for s in conditions}
-        assert not required - {repr(s) for s in actual.premises[rename(name)]}, name
+        found = actual.premises[rename(name)]
+        required = {s if s in found else corresponding(s) for s in conditions}
+        assert not required - found, name
+        if name == "gradients":
+            assert required == found
 
 
 def check_mass(target, axes):
@@ -743,6 +767,13 @@ def test_generality_plants():
     gain_result = derive_for(complete(temperature), ADAM)
     with pytest.raises(AssertionError):
         mismatch(gain_result, parameterize(gain_result, ADAM), start, temperature)
+    qualified = coefficients(gain_result)
+    promoted = coefficients(replace(gain_result, unattained_grads=(frozenset(), frozenset())))
+    check_premises("learned_temperature", qualified)
+    with pytest.raises(AssertionError):
+        match_shipped(promoted, qualified)
+    with pytest.raises(AssertionError):
+        check_premises("learned_temperature", promoted)
     random = rows["probe_0"]._replace(sigma=Mono(), init_std=Mono())
     with pytest.raises(AssertionError):
         check_balance({**rows, "probe_0": random}, g, output, bias)
@@ -827,6 +858,21 @@ def test_reference_layouts():
     match_shipped(new, old, aliases)
     with pytest.raises(AssertionError):
         match_shipped(new._replace(premises={**new.premises, None: set()}), old, aliases)
+
+    def attention(sites):
+        g, (q, k, v), finish = surround("attention")
+        score = g.scale(g.contract(q, k, q.dims, sites[0]), Mono(), sites[1], base_factor=.25)
+        y = g.attend(g.act(score, "sigmoid", sites[2]), v, "probe")
+        return coefficients(derive_for(finish(y), ADAM))
+
+    names = ("products", "score", "weights")
+    other = ("probe_0", "probe_1", "probe_2")
+    old, new = attention(names), attention(other)
+    aliases = dict(zip(names, other))
+    match_shipped(new, old, aliases)
+    changed = {replace(s, statement="unrelated") if "score" in s.statement else s for s in new.premises[None]}
+    with pytest.raises(AssertionError):
+        match_shipped(new._replace(premises={**new.premises, None: changed}), old, aliases)
 
     for name in ("sine_skip", "lerp_rewritten"):
         probe = NOVEL[name]
