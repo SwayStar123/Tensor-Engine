@@ -444,3 +444,39 @@ def test_key_insertion_and_carried_extents_are_bound_to_executed_pair_axes():
     with pytest.raises(DerivationError, match="carried position"):
         g.define(t.Defn(out), [q, k, v], "broadcast")
     assert not g.ops
+
+
+def test_key_gram_requires_no_other_position_on_the_values():
+    from types import SimpleNamespace
+    from tensor_engine.errors import FirstStepRefused
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("d", width=1)
+    q, k, v = [g.input(s, d, encoding="dense") for s in ("q", "k", "v")]
+    p = g.softmax(g.contract(q, k, d, "scores"), "weights", mask="none")
+    op = g.attend(p, v, "read").producer
+    ctx = SimpleNamespace(notes={}, seq_len=3, position_count=lambda _: 3)
+    weights = of(p.producer).predict(p.producer, [(1., 0.)], ctx)
+    moments = [weights, (1., 0.)]
+    assert of(op).predict(op, moments, ctx)[0] > 0
+    v.layout = (*v.layout[:2], 2, d)
+    with pytest.raises(FirstStepRefused, match="moment law"):
+        of(op).predict(op, moments, ctx)
+
+
+@pytest.mark.parametrize("queries", [1, 2])
+def test_pair_mixture_cannot_conflate_fixed_and_sequence_query_extents(queries):
+    g = Graph()
+    d, h = g.dim("d", width=1), g.dim("heads", base_size=2)
+    q, k = [g.input(s, (h, d), encoding="dense") for s in ("q", "k")]
+    q.layout = ("batch", queries, h, d)
+    w = g.input("w", h, encoding="dense")
+    key = t.Label("index", t.KEY)
+    a, b = [t.Input((t.B, axis, *t.features((h, d))), i) for i, axis in enumerate((t.P, key))]
+    scores = t.ein((t.B, t.P, key, t.feature(h)), a, b)
+    weights = t.Input((t.B, t.P, t.feature(h)), 2)
+    out = t.Defn(t.ein((t.B, t.P, key), scores, weights))
+    with pytest.raises(DerivationError, match="carried position"):
+        g.define(out, [q, k, w], "bad")
+    assert not g.ops

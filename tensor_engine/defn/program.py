@@ -199,11 +199,14 @@ def _position_extent(g, source, value, label):
         pairs = contracted_pairs(value)
         require(pairs is not None, source, "a recorded position extent or a pair with known counts")
         if label.sort == term.KEY:
-            extents = {key_position_count(op) for op in pairwise_contractions(value)}
-            require(len(extents) == 1, source, "a single finite key extent for the pair")
-            return pairs.keys, next(iter(extents))
-        require(pairs.queries is not None, source, "the query count of the pair")
-        return pairs.queries, None
+            finite = {key_position_count(op) for op in pairwise_contractions(value)}
+            require(len(finite) == 1, source, "a single finite key extent for the pair")
+            return pairs.keys, next(iter(finite))
+        from ..index_maps import FREE, extents
+        span = extents(g, building=True).get(value)
+        require(pairs.queries is not None and span is not None and span.axis not in (FREE, None), source,
+                "the finite query extent of the pair")
+        return pairs.queries, None if span.axis == g.counts.seq else span.axis
     require(len(layout) == len(source.labels), source, "one physical extent per position label")
     axis = source.labels.index(label)
     extent = layout[axis]

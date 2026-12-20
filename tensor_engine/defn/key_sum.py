@@ -7,7 +7,7 @@ from ..primitives import softmax
 from ..primitives.base import pairwise_contractions
 from ..rulelang import (COHERENT_AVERAGE, Absent, If, Input, Prune, Scale, Str, Sum, Under, Var,
                         averaged_product_delta, claim, common_part, trained_common)
-from . import contractions
+from . import contractions, term
 
 
 def over_keys(out, p, v):
@@ -15,7 +15,8 @@ def over_keys(out, p, v):
     ports = contractions.roles(out)
     if ports is None or not ports.attends or ports.left is not p or ports.right is not v:
         return False
-    return ports.ordered_weights(out)
+    # The moment reader can reindex the position Gram as a key Gram only when no position remains.
+    return ports.ordered_weights(out) and not any(l.sort == term.POSITION for l in v.labels)
 
 
 def grows_apart(grows, fixed) -> bool:
