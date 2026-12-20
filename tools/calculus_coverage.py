@@ -11,7 +11,7 @@ from torch import nn
 
 import tensor_engine as te
 from tensor_engine import assumptions, core, errors, frontend, graph, provenance, torch_optim
-from tensor_engine.calculus import STOCK_TRANSFORMS, Chain, Transform, Wrapper, update_descriptors
+from tensor_engine.calculus import STOCK_TRANSFORMS, Chain, Transform, update_descriptors
 from tensor_engine.defn import linear_step, pointwise
 from tensor_engine.parameterization import Status, rule_for, qualified_stated
 from tensor_engine.primitives import PRIMITIVES, Primitive, Scale, base
@@ -29,8 +29,8 @@ class NoProbe(Exception): pass
 def universe():
     for name in sorted(torch._C._dispatch_get_all_op_names()):
         if name.startswith("aten::"):
-            packet, _, overload = name[6:].partition(".")
-            op = getattr(getattr(torch.ops.aten, packet), overload or "default")
+            path = name[6:]
+            op = attrgetter(path if "." in path else path + ".default")(torch.ops.aten)
             if torch.Tag.core in op.tags: yield str(op)
 
 def candidates(schema, n):
@@ -55,8 +55,7 @@ def candidates(schema, n):
     if sum(a.real_type.kind() == "SymIntType" and not a.has_default_value() for a in schema.arguments) > 1:
         raise NoProbe("no joint witness for symbolic extents")
     shapes = [(BATCH, n)] + ([(BATCH, 1, n)] if "peer" in args else [])
-    if any(isinstance(v, list) or v == "sizes" for v in args):
-        shapes.extend((BATCH, n // 2**k, *([2] * k)) for k in (1, 2, 3))
+    if "sizes" in args or any(isinstance(v, list) for v in args): shapes += [(BATCH, n // 2**k, *(2,)*k) for k in (1, 2, 3)]
     for shape in shapes:
         for sizes in ([1], list(shape), [1, 0], [2, 2]) if "sizes" in args else (None,):
             values = [sizes if a == "sizes" else a for a in args]
@@ -116,8 +115,7 @@ def build(n, fn=torch.tanh, spec=None, op=None, integral=False, info=None):
 def probe(op, info):
     name, widths = op._schema.name.split("::")[1], (*WIDTHS, frontend._third_value("width", *WIDTHS))
     functions = [(getattr(lib, name, None), False) for lib in (torch, nn.functional)] + [(op, False)]
-    if all(str(a.real_type) in ("Tensor", "number") for a in op._schema.arguments):
-        functions.append((op, True))
+    if all(str(a.real_type) in ("Tensor", "number") for a in op._schema.arguments): functions.append((op, True))
     for specs in zip(*(candidates(op._schema, n) for n in widths), strict=True):
         for fn, integral in functions:
             if not callable(fn): continue
@@ -146,7 +144,8 @@ def source(op):
 
 class Evidence:
     def __init__(self):
-        self.hooks, self.info = hook_names(Primitive, PRIMITIVES), {}
+        self.hooks, self.info, self.pending = hook_names(Primitive, PRIMITIVES), {}, {}
+        self.roles = {id(getattr(t, role).__code__): role for t in STOCK_TRANSFORMS for role in (entry, eps, first)}
         self.calls = {id(f.__code__): k for p in PRIMITIVES.values() for k in self.hooks
                       if owner(type(p), k) not in (None, Primitive) and inspect.isfunction(f := getattr(type(p), k))}
         self.targets, self.sites, self.nodes, self.rules = {}, {}, defaultdict(list), defaultdict(set)
@@ -160,19 +159,22 @@ class Evidence:
     def attributes(self):
         def read(p, key):
             value = object.__getattribute__(p, key)
-            caller = sys._getframe(1)
-            if key == "kind" and isinstance(p, graph.Op) and caller.f_code.co_filename in dispatch_files:
+            path = (caller := sys._getframe(1)).f_code.co_filename
+            if key == "kind" and isinstance(p, graph.Op) and (path in dispatch_files or not path.startswith(str(ROOT / "tensor_engine"))):
                 class Observed(str):
                     __hash__ = str.__hash__
                     def __eq__(label, other):
-                        if str.__eq__(label, other) is True:
-                            self.record(source(p), self.uncertain, f"dispatch match {caller.f_code.co_filename}:{caller.f_lineno}")
+                        if str.__eq__(label, other) is False: self.pending.pop(Observed, None)
+                        else: self.uncertain.add(source(p))
                         return str.__eq__(label, other)
                     def __ne__(label, other): return not label == other
+                self.pending[Observed] = source(p)
                 return Observed(value)
-            elif key in self.hooks and issubclass(type(p), Primitive) and owner(type(p), key) is not Primitive:
+            if key in self.hooks and issubclass(type(p), Primitive) and owner(type(p), key) is not Primitive:
                 if inspect.ismethod(value): self.calls[id(value.__code__)] = key
-                elif isinstance(op := caller.f_locals.get("op"), graph.Op): self.record(source(op), self.hand, key)
+                else:
+                    ops = {o for o in caller.f_locals.values() if isinstance(o, graph.Op)}
+                    for o in ops: self.record(source(o), self.hand if len(ops) == 1 else self.uncertain, key)
             return value
         return patch.object(Primitive, "__getattribute__", read), patch.object(graph.Op, "__getattribute__", read)
 
@@ -209,19 +211,18 @@ class Evidence:
                 elif isinstance(arg, torch.fx.Node) and arg in self.sites: self.record(arg, self.hand, f"hook {hook}")
 
     def optimizer(self, frame, event, result):
-        role = frame.f_code.co_name
-        if event != "call" or role not in (entry, eps, first): return
-        owner, caller = frame.f_locals.get("self"), frame.f_back
-        if not isinstance(owner, Transform): return
-        while caller.f_code is Wrapper.entry.__code__:
-            owner, caller = caller.f_locals["self"], caller.f_back
-        if caller.f_code in (Chain.step_entry.__code__, Chain.eps.__code__, _Entry.response.__code__):
+        if event != "call" or not (role := self.roles.get(id(frame.f_code))): return
+        transform = next((v for v in frame.f_locals.values() if isinstance(v, Transform)), None)
+        caller = frame.f_back
+        origin = {entry: Chain.step_entry, eps: Chain.eps, first: _Entry.response}[role].__code__
+        while caller and caller.f_code is not origin: caller = caller.f_back
+        if caller:
             param = (caller.f_locals["self"].op if role == first else caller.f_locals["r"]).param
-            self.transforms[param.name, owner][role] = frame.f_code.co_qualname
+            self.transforms[param.name, transform][role] = frame.f_code.co_qualname
 
     def report_op(self, op, status, reason, frames):
         origin, rules, members = {}, {}, defaultdict(list)
-        complete = self.hand | ((self.terms & self.steps) - self.uncertain)
+        complete = self.hand | ((self.terms & self.steps) - self.uncertain - set(self.pending.values()))
         for node, site in self.sites.items():
             keys = {source(o) for o in self.nodes[node]}
             handled = "hand" if not keys.isdisjoint(self.hand) or node in self.hand else "derived"
@@ -297,7 +298,7 @@ def run_optimizer(stock, evidence):
     optimizer, model = Chain(transform), build(WIDTHS[0])
     defaults = stock(model.parameters()).defaults
     lr, epsilon, decay = defaults["lr"], defaults.get("eps"), defaults.get("weight_decay")
-    betas = defaults.get("betas", (defaults.get("momentum", torch_optim.DEFAULT_BETAS[0]), torch_optim.DEFAULT_BETAS[1]))
+    betas = defaults.get("betas", (0., 0.))  # No clocks: require the stock renderer to confirm this witness.
     traced, rules, expected = coefficients(evidence, build, optimizer, lr, betas)
     params = dict(model.named_parameters())
     traced.apply_multipliers(model, rules, traced.bases)
@@ -307,11 +308,10 @@ def run_optimizer(stock, evidence):
     if (len(bound) != len(params) or {g["name"] for g in bound} != params.keys()
             or any(len(g["params"]) != 1 or g["params"][0] is not params[g["name"]] for g in bound)):
         raise NoProbe("optimizer groups do not match model parameters")
-    if any(g["stock"] != transform.stock for g in bound) or any(t != transform for _, t in expected):
+    if {g["stock"] for g in bound} != {transform.stock} or {t for _, t in expected} != {transform}:
         return "unmapped", "rendered update has no matching stock binding"
     if any(not defaults.items() <= g.items() for g in bound): raise NoProbe("stock groups differ from defaults")
-    if any(not ({entry, first, eps} if rules[n].eps is not None else {entry, first}) <= evidence.transforms[n, t].keys()
-           for n, t in expected):
+    if any(not ({entry, first, eps} if rules[n].eps is not None else {entry, first}) <= evidence.transforms[n, t].keys() for n, t in expected):
         raise NoProbe("incomplete transform attribution")
     return "derived", optimizer.name
 
@@ -354,7 +354,7 @@ def control():
         return base.Dependence()
     with patch.dict(PRIMITIVES, {Term.kind: Term()}), patch.multiple(Primitive, carried=carried,
             dependence=dependence, init_parity=lambda p, op, xs, sweep: provenance.par_generic(*xs)):
-        return measure(str(torch.ops.aten.neg.default))
+        return dict(measure(str(torch.ops.aten.neg.default)), synthetic=True)
 
 def summary(rows, extra=()):
     counts = Counter(row["class"] for row in rows.values())
