@@ -40,7 +40,7 @@ def issues(definition, op, assumptions):
     out = definition.out
     if isinstance(out, term.Rec) and (transition := scan.rank_one(out)):
         return scan.issues(op, definition, transition)
-    if selected := selection.parts(out):
+    if selected := selection.selected_sum(out):
         return selection.issues(op, assumptions, selected)
     if operands := fold.projected_write(op, out):
         _, branch = operands
@@ -54,7 +54,7 @@ def issues(definition, op, assumptions):
 
 
 def upstream_stated(out, primitive, op, d, optimizer):
-    if selected := selection.parts(out):
+    if selected := selection.selected_sum(out):
         return selection.upstream(op, d, optimizer, selected)
     if projection := normalise.parts(out):
         return (FIXED_NORM_GROUP_ENTRIES,) if normalise.undeclared_fixed_extent(projection[2], d.graph) else ()

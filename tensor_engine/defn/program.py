@@ -47,10 +47,14 @@ class Reading:
     resource: term.Term | None = None
     original: term.Term | None = None
     domain: Callable | None = None
+    premises: tuple = ()
 
     @property
     def source(self):
         return self.node if self.original is None else self.original
+
+    def representative(self):
+        return self
 
     def bind(self, graph, inputs, name, factor=ONE):
         for leaf in term.walk(self.source):
@@ -63,6 +67,8 @@ class Reading:
             nonlocal number
             if cell in values:
                 return values[cell]
+            key = cell
+            cell = cell.representative()
             t = cell.node
             if isinstance(t, term.Input):
                 source = cell.source
@@ -86,7 +92,7 @@ class Reading:
                     require((not axes or labels[-len(features):] == features)
                             and tuple(features[i] for i in axes) == cell.resource.labels, t,
                             "the parameter's exact executed axis occurrences")
-            label = name if cell is self else f"{name}_{number}"
+            label = name if key is self else f"{name}_{number}"
             number += 1
             require(not isinstance(cell.resource, term.Param) or label not in graph.params, t,
                     "a fresh parameter for this instruction")
@@ -99,7 +105,7 @@ class Reading:
                     t, "the same computation and labelled axes in the expanded definition")
             from .rules import instantiate
             instantiate(op, definition.out, of(op).rule_set, requested=cell)
-            values[cell] = y
+            values[key] = y
             return y
 
         # A refused candidate must not leave new parameters, readers or outputs on the caller's graph.
@@ -107,7 +113,10 @@ class Reading:
         params, tensors, uses = graph.params.copy(), graph.tensors.copy(), graph.base_uses.copy()
         readers = [(op, op.attrs.copy(), op.own_pairs) for op in graph.ops]
         try:
-            return apply(self)
+            result = apply(self)
+            for cell in values:
+                graph.stated.extend(p for p in cell.premises if p not in graph.stated)
+            return result
         except Exception:
             del graph.ops[before:]
             graph.params, graph.tensors, graph.base_uses = params, tensors, uses

@@ -30,8 +30,8 @@ class Members:
 @dependent
 def binding(op):
     from ..primitives import of
-    from .selection import parts
-    scores, values, sel, *_ = parts(term_for(of(op), op).out)
+    from .selection import selected_sum
+    scores, values, sel, *_ = selected_sum(term_for(of(op), op).out)
     return Members(op.inputs[scores.index], op.inputs[values.index], sel, scores.index, sel.arg is not scores)
 
 

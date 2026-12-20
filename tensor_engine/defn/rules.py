@@ -254,10 +254,16 @@ def identity():
     return _port(0)
 
 
+POSITIVE_MASS = Stated(
+    "positive mass in floating-point exponential rows",
+    "Each row retains finite positive total mass and rounding (including underflow of individual entries) "
+    "does not change the predicted scales of weights or gradients.")
+
+
 class _Ratio(Reading):
     """Justify recentering on the original wire, then bind the stable representative as usual."""
 
-    def bind(self, graph, inputs, name, factor=ONE):
+    def representative(self):
         from .bounds import ratio
         row = ratio(self.source)
         require(row and not row.sink and len(row.axes) == 1, self.source, "a certified translation of the actual logits")
@@ -266,15 +272,7 @@ class _Ratio(Reading):
         if operand.source is not logits:
             operand = replace(operand, original=logits)
         stable = term.softmax(logits, axis)
-        return Reading(stable, (operand,), self.build).bind(graph, inputs, name, factor)
-
-
-def softmax_parts(t):
-    """Single-axis logit port for the pooled-window lower bound."""
-    from .bounds import ratio
-    if (row := ratio(t)) and row.sink is None and len(row.axes) == 1:
-        return row.logits, row.axes[0]
-    return None
+        return Reading(stable, (operand,), self.build)
 
 
 def _contraction(t, product, visit):
@@ -338,15 +336,11 @@ def _fold(t, visit):
 
 
 def _coordinate(t, visit):
-    from . import normalise, selection
+    from . import normalise
     if parts := normalise.parts(t):
         x, _, _, gain, *_ = parts
         return Reading(t, (visit(x),), program.projection(t, parts), summary(normalise.normalise, 1), gain,
                        domain=lambda op: normalise.applies(op, parts))
-    if parts := selection.parts(t):
-        s, v, *_ = parts
-        return Reading(t, (visit(s), visit(v)), program.selected(t, parts), summary(selection.selected, 2),
-                       domain=lambda op: selection.applies(op, parts))
     from .bounds import ratio
     if row := ratio(t):
         x, axes = row.logits, row.axes
@@ -355,10 +349,12 @@ def _coordinate(t, visit):
         if axis.sort == term.KEY:
             if row.sink is not None:
                 return Reading(t, (visit(x),), lambda g, n, k, a: g.sink_softmax(a, n, sink=n, mask="none"),
-                               resource=row.sink)
-            return _Ratio(t, (visit(x),), lambda g, n, k, a: g.softmax(a, n, mask="none"))
+                               resource=row.sink, premises=(POSITIVE_MASS,))
+            return _Ratio(t, (visit(x),), lambda g, n, k, a: g.softmax(a, n, mask="none"),
+                          premises=(POSITIVE_MASS,))
         require(axis.sort == term.FEATURE and x.labels[-1] == axis, t, "a softmax along a trailing feature")
-        return _Ratio(t, (visit(x),), lambda g, n, k, a: g.feature_softmax(a, axis.dim, n))
+        return _Ratio(t, (visit(x),), lambda g, n, k, a: g.feature_softmax(a, axis.dim, n),
+                      premises=(POSITIVE_MASS,))
     match t.fn, t.args:
         case fn, (x,) if structure.activation(replace(t, args=(term.Input(x.labels, 0),))):
             from ..primitives.act import executed
@@ -396,6 +392,11 @@ def _coordinate(t, visit):
 
 
 def _instruction(t, visit):
+    from . import selection
+    if parts := selection.selected_sum(t):
+        s, v, *_ = parts
+        return Reading(t, (visit(s), visit(v)), program.selected(t, parts), summary(selection.selected, 2),
+                       domain=lambda op: selection.applies(op, parts))
     match t:
         case term.Input():
             return Reading(t)
@@ -451,8 +452,8 @@ def _peer_source(t):
 def read(t: term.Term) -> Reading:
     """A rule circuit. Summary cuts expose operand terms, so producers may themselves be compound."""
     known, sources = {}, {}
-    # Scope and selection readers bind the exact shared body, outside TermEval's arithmetic.
-    if not any(isinstance(x, (term.Fold, term.Rec, term.Sel)) for x in term.walk(t)):
+    # The run interpreter binds recurrent slots by identity in the shared body.
+    if not any(isinstance(x, (term.Fold, term.Rec)) for x in term.walk(t)):
         proposal = canonical(t, sources=sources, port=_peer_source)
         sources[proposal] = t
         t = proposal

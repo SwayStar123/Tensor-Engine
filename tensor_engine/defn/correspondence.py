@@ -143,6 +143,26 @@ def agrees(cell, actual, op):
             if w.slots or not read or order != written + read or w.labels != read + written:
                 return False
         ports[w] = replace(w, labels=order)
+    # A detached selector is a common external port only after checking its ranking, count and axis.
+    selectors = [x for x in term.walk(actual) if isinstance(x, term.Sel)]
+    if selectors:
+        from ..graph import Tensor
+        cuts = [x for x in term.walk(source) if isinstance(x, term.Sel)]
+        seen.clear()
+        if len(selectors) != 1 or len(cuts) != 1 or not same(selectors[0], cuts[0]):
+            return False
+        selector, = selectors
+        i = len(op.inputs)
+        extra = Tensor("indicator", tuple(l.dim for l in selector.labels if l.sort == term.FEATURE))
+        op = replace(op, inputs=(*op.inputs, extra))
+        ports[cuts[0]] = term.Input(cuts[0].labels, i)
+        supplied = {x: x for x in term.walk(actual) if isinstance(x, term.Input)}
+        supplied[selector] = term.Input(selector.labels, i)
+        if op.factor == ONE:
+            supplied.update((x, term.Const((), 1.)) for x in term.walk(actual) if isinstance(x, term.Fac))
+        actual = _local(actual, supplied)
+        if actual is None:
+            return False
     # TermEval has one node per input; independent reads of the same local port share its address.
     leaves = {(x.index, x.labels, x.one_hot): y for x, y in ports.items() if isinstance(x, term.Input)}
     local = _local(source, ports, leaves)

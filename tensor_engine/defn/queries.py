@@ -299,22 +299,16 @@ def instruction(definition, op, ctx):
 
 
 def _rows(op, y):
-    """The real ratio on the visible support; the scalar core binds a masked port to its causal prefix."""
+    """The row core binds the port; the key projection additionally certifies visible support."""
     from .bounds import ratio
+    from .keys import keys
     from .rows import row
-    if not (result := ratio(y)):
+    if not (result := ratio(y)) or result.sink is not None:
         return False
-    logits, axes = result.logits, result.axes
-    if result.sink is not None or len(axes) != 1 or axes[0].sort != t.KEY:
-        return False
-    if isinstance(logits, t.Input):
-        return logits.index == 0
-    support = row(op, t.Defn(y))
-    if support is None or support.direct != 0 or support.axis != axes[0]:
-        return False
-    return (any(isinstance(a, t.Input) and a.labels == y.labels for a in logits.operands)
-            and any(isinstance(p, t.Pred) and {l.sort for l in p.labels} == {t.POSITION, t.KEY}
-                    for p in logits.operands))
+    definition = t.Defn(y)
+    support = row(op, definition)
+    return (support is not None and support.direct is not None and result.axes == (support.axis,)
+            and keys(op, definition).kind == "weights")
 
 
 @dependent

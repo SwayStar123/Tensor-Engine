@@ -168,11 +168,11 @@ def _coindexed(v, z):
 
 def _pool(op, y, weights, values, slot, bases):
     """POOLED_BASE_LOWER on softmax windows. Concatenation counts the slots of every overlapping window."""
-    from .rules import softmax_parts
-    soft = softmax_parts(weights)
-    if not soft or soft[1] != slot or slot.sort != t.ENTRIES or y.groups != 1:
+    from .bounds import ratio
+    soft = ratio(weights)
+    if not soft or soft.sink is not None or soft.axes != (slot,) or slot.sort != t.ENTRIES or y.groups != 1:
         return None
-    if not (pair := _coindexed(values, soft[0])):
+    if not (pair := _coindexed(values, soft.logits)):
         return None
     slots = (slot,)
     if isinstance(values, t.Move) and isinstance(values.ix, t.Cat) and values.ix.out == slot:

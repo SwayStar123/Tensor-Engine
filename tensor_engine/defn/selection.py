@@ -12,66 +12,80 @@ from .rules import JointCapture, Transfer
 from .memo import fact
 
 
-def _product(t, n):
-    """A monomial of n factors. Bound the frontier, not the size of a possibly shared expansion."""
+def _product(t):
+    """Expose the factors of a bounded-degree monomial without expanding a shared DAG."""
     factors, pending = [], [t]
     while pending:
         x = pending.pop()
         if isinstance(x, term.Co) and x.fn == "mul" and x.attr is None and len(x.args) == 2:
             pending.extend(x.args)
-            if len(factors) + len(pending) > n:
+            if len(factors) + len(pending) > 3:
                 return ()
         else:
             factors.append(x)
-    return factors if len(factors) == n else ()
+    return factors
 
 
-def _weights(t):
-    from .bounds import own_sum
-    normal = own_sum(t)
-    if normal:
-        t, total, floor = normal
-        if not isinstance(floor, term.Const) or floor.labels:
+def _ranking(sel, score):
+    if sel.arg is score:
+        return True
+    rank = sel.arg
+    if not isinstance(rank, term.Co) or rank.fn != "add" or rank.attr is not None:
+        return False
+    return (len(rank.args) == 2 and score in rank.args
+            and any(isinstance(x, term.Buf) and x.labels == (sel.along,) for x in rank.args))
+
+
+def _measure(weight, axis):
+    """Restriction by an indicator; division by selected mass is a separate route premise."""
+    from .bounds import own_sum, ratio
+    floor = None
+    if normalized := own_sum(weight):
+        weight, total, floor = normalized
+        if total.over != (axis,) or not isinstance(floor, term.Const) or floor.labels:
             return None
-    if not isinstance(t, term.Co) or t.fn != "mul" or len(t.args) != 2:
+    factors = _product(weight)
+    if len(factors) != 2:
         return None
-    for i, sel in enumerate(t.args):
-        if not isinstance(sel, term.Sel) or sel.finite:
+    for i, indicator in enumerate(factors):
+        if not isinstance(indicator, term.Sel) or indicator.along != axis or indicator.finite:
             continue
-        if normal and total.over != (sel.along,):
-            return None
-        scores = t.args[1 - i]
-        rank = sel.arg
-        if rank is not scores:
-            if not isinstance(rank, term.Co) or rank.fn != "add" or len(rank.args) != 2:
-                return None
-            x, bias = rank.args
-            if x is not scores or not isinstance(bias, term.Buf) or bias.labels != (sel.along,):
-                return None
-        return scores, sel, floor if normal else None
+        score = factors[1-i]
+        if not isinstance(score, term.Input):
+            row = ratio(score)
+            if row is None or row.axes != (axis,) or row.sink is not None:
+                continue
+        if indicator.labels == score.labels and _ranking(indicator, score):
+            return score, indicator, floor
     return None
 
 
 @fact
-def parts(t):
-    """Bind the selected measure and the values contracted against it, keeping a floor separate."""
+def selected_sum(t):
+    """Contract a restricted measure against the values at precisely its member axis."""
     from .contractions import summed
-    factors = _product(t, 3)
-    scale = next((a for a in factors if isinstance(a, term.Const) and not a.labels), None)
-    if scale is None or not any(isinstance(a, term.Fac) and not a.labels for a in factors):
+    factors = _product(t)
+    totals = [x for x in factors if isinstance(x, term.Ein)]
+    if len(totals) != 1:
         return None
-    total = next((a for a in factors if isinstance(a, term.Ein)), None)
-    if total is None or len(total.args) != 2:
+    total, = totals
+    axes = summed(total)
+    if len(total.args) != 2 or len(axes) != 1 or axes[0].sort != term.FEATURE:
         return None
+    axis, = axes
+    scales = [x for x in factors if isinstance(x, term.Const) and not x.labels]
+    multipliers = [x for x in factors if isinstance(x, term.Fac) and not x.labels]
+    if len(scales) > 1 or len(multipliers) > 1 or len(factors) != 1 + len(scales) + len(multipliers):
+        return None
+    scale = next(iter(scales), term.Const((), 1.))
     for i, weight in enumerate(total.args):
-        if not (read := _weights(weight)):
+        if not (measure := _measure(weight, axis)):
             continue
-        s, sel, floor = read
-        n, v = sel.along, total.args[1 - i]
-        if (summed(total) == (n,) and n.sort == term.FEATURE and sel.labels == s.labels
-                and s.labels[-1:] == (n,) and v.labels[:len(s.labels)] == s.labels
-                and not any(lab.sort == term.FEATURE for lab in s.labels[:-1])
-                and total.labels == tuple(lab for lab in v.labels if lab != n)):
+        s, sel, floor = measure
+        v = total.args[1-i]
+        if (s.labels[-1:] == (axis,) and v.labels[:len(s.labels)] == s.labels
+                and not any(l.sort == term.FEATURE for l in s.labels[:-1])
+                and t.labels == total.labels == tuple(l for l in v.labels if l != axis)):
             return s, v, sel, floor is not None, floor, scale
     return None
 

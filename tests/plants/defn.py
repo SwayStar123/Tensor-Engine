@@ -207,7 +207,7 @@ def _selected(record: bool):
     scores = g.act(g.linear(x, experts, "router"), "sigmoid", "a")
     g.route(scores, g.grouped(x, experts, d, "expert"), experts, top, "r")
     op = next(op for op in g.ops if op.kind == "route")
-    parts = selection.parts(term_for(of(op), op).out)
+    parts = selection.selected_sum(term_for(of(op), op).out)
     op = op if record else replace(op, attrs={k: v for k, v in op.attrs.items() if k != "eps"})
     return selection.applies(op, parts)
 

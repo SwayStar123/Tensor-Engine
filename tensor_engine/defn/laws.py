@@ -719,7 +719,7 @@ def evaluate(out, op, xs, ctx) -> Law:
                 rms = constants.act_rms(y.fn, x.rms)
                 gram = {k: Gram(constants.act_corr(y.fn, x.rms, g.rho)) for k, g in x.gram.items()}
                 return Law(rms, gram, image=Image(y.fn, x))
-            if (parts := selection.parts(y)) and selection.matches(None, parts):
+            if (parts := selection.selected_sum(y)) and selection.matches(None, parts):
                 return _selected(parts, op, lambda z: _even(read(z), op), ctx)
         if (law := _polynomial(y, op, read, ctx)) is not None:
             return law

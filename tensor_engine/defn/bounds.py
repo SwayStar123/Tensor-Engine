@@ -204,21 +204,37 @@ def _exponent(mass):
 
 
 def _translation(z, axes):
-    """Propose a translation at a scalar region's input. Only the core can cancel it."""
-    from .canonical import number
+    """Only propose cuts through scalar arithmetic; the core certifies translation on the actual DAG."""
+    from .canonical import number, rebuild
+    path, cuts = [], {}
     x = z
-    while isinstance(x, term.Co) and x.attr is None:
-        if len(x.args) == 2 and x.fn in ("sub", "add"):
-            source, offset = x.args
-            if source.labels == x.labels and set(offset.labels) <= set(x.labels).difference(axes):
-                row = offset.arg if isinstance(offset, term.Stop) else offset
-                if isinstance(row, term.Red) and row.arg is source and row.first is None:
-                    return x, source
+    while isinstance(x, term.Co) and x.attr is None and len(x.args) == 2:
+        a, b = x.args
+        if x.fn in ("sub", "add") and a.labels == x.labels:
+            row = b.arg if isinstance(b, term.Stop) else b
+            if isinstance(row, term.Red) and row.arg is a:
+                if row.first is not None or not set(b.labels) <= set(x.labels).difference(axes):
+                    return None
+                path.append(x)
+                cuts[x] = a
+                x = a
+                continue
+            if isinstance(b, term.Stop):
+                return None
         children = [a for a in x.args if number(a) is None]
         if len(children) != 1 or children[0].labels != x.labels:
             break
+        path.append(x)
         x = children[0]
-    return z, z
+    if not cuts:
+        return z, z
+    # Each removed offset is constant on the row. The outside map must accept a row translation.
+    cut = next(reversed(cuts))
+    source = cuts[cut]
+    stripped = {source: source}
+    for node in reversed(path[:path.index(cut)+1]):
+        stripped[node] = stripped[cuts[node]] if node in cuts else rebuild(node, stripped)
+    return source, stripped[z]
 
 
 def _port(labels):
@@ -261,36 +277,56 @@ def ratio(t):
     if extra is not None:
         return _extra_slot(t, z, total, extra)
     axes = total.over
-    cut, source = _translation(z, axes)
+    if not (proposal := _translation(z, axes)):
+        return None
+    source, logits = proposal
     port = term.Input(source.labels, 0)
     if not _certificate(_local(t, {source: port}), axes):
         return None
-    if cut is not source and not _certificate(_local(t, {cut: port}), axes):
-        return None
-    return Ratio(_local(z, {cut: source}), axes)
+    if z is not source:
+        # A live centering can hide a nonlinear scalar map. Check again with *all* offsets removed.
+        stripped = _local(logits, {source: port})
+        if stripped is None or not _certificate(_local(t, {z: stripped}), axes):
+            return None
+    return Ratio(logits, axes)
 
 
 def _extra_slot(t, z, total, extra):
     """An extra slot is not a simplex on the keys. Scalar.row binds the common maximum and the sink."""
-    from .correspondence import _local
+    from .correspondence import _local, labelled
     from .rows import row
     from ..graph import Op, Param
     if len(total.over) != 1 or total.over[0].sort != term.KEY:
         return None
-    b = _exponent(extra)
-    if not all(isinstance(x, term.Co) and x.fn == "sub" and len(x.args) == 2 for x in (z, b)):
+    if not isinstance(z, term.Co) or len(z.args) != 2:
         return None
     logits, offset = z.args
-    sink, other = b.args
-    if (other is not offset or not isinstance(sink, term.Param) or sink.differential is not None
-            or not isinstance(offset, term.Stop) or not logits.labels == t.labels):
+    slots = [n for n in term.walk(extra) if isinstance(n, term.Param)]
+    if len(slots) != 1 or not logits.labels == t.labels or set(offset.labels).intersection(total.over):
+        return None
+    sink, = slots
+    if sink.differential is not None:
         return None
     slot = _port(logits.labels)
-    # Scalar.row encodes the total before its extra slot, independent of canonical operand order.
+    # Scalar.row checks the shared maximum, its axis and the extra parameter on the combined term.
     den = replace(t.args[1], args=(total, extra))
-    local = _local(replace(t, args=(total.arg, den)), {logits: term.Input(logits.labels, 0), sink: sink})
+    ports = {logits: term.Input(logits.labels, 0), sink: sink}
+    local = _local(replace(t, args=(total.arg, den)), ports)
+    if local is None or not all(map(labelled, term.walk(local))):
+        return None
     param = Param("sink", _port(sink.labels).dims, zero_init=True)
-    if local is not None and (r := row(Op("", (slot,), slot, param), term.Defn(local))) and r.direct == 0:
+    op = Op("", (slot,), slot, param)
+    definition = term.Defn(local)
+    support = row(op, definition)
+    if support is None or support.axis != total.over[0] or support.direct != ports[logits].index:
+        return None
+    facts = core.row_facts(op, definition, ports[logits].index, total.over)
+    if not facts:
+        return None
+    keys, added = facts[ports[total.arg]], facts[ports[extra]]
+    # Translating keys alone must scale only their mass, not the sink. Neither mass may vanish.
+    if (keys.lo == added.lo == (0, True) and keys.held == core.Shift("scaled", 1)
+            and added.held == facts[ports[offset]].held == core.Shift("invariant")):
         return Ratio(logits, total.over, sink)
     return None
 

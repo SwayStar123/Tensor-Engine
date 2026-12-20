@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from tensor_engine import Graph, core
+from tensor_engine import DerivationError, Graph, core
 from tensor_engine.defn import term as t
 from tensor_engine.defn.run import interpret
 
@@ -167,3 +167,153 @@ def test_shared_squaring_widens_before_the_endpoint_needs_billions_of_bits():
     assert facts[out].simplex == axes
     y = interpret(defn, op, [torch.zeros_like(z)], None, CTX)
     torch.testing.assert_close(y, torch.ones_like(z) / z.shape[-1])
+
+
+def _coefficients(g, y, mass=True):
+    from tensor_engine import ADAM, derive_for, parameterize
+    from tensor_engine.objectives import CROSS_ENTROPY
+    g.loss(g.linear(y, g.dim("classes", base_size=4), "head"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM)
+    assert not d.unsettled and not d.issues and not d.unsound
+    if mass:
+        assert any("positive mass" in s.name for s in d.stated)
+    rules = parameterize(d, ADAM)
+    assert set(rules) == set(g.params) and all(not r.refused for r in rules.values())
+    return {k: (r.init_std, r.multiplier, r.lr) for k, r in rules.items()}, d.numeric_scales
+
+
+def _graph():
+    g = Graph()
+    d = g.dim("d", width=1, base_size=8)
+    h = g.linear(g.input("x", g.dim("features", base_size=4), encoding="dense"), d, "lift")
+    return g, h, t.Input((t.B, t.P, *t.features(h.dims)), 0)
+
+
+def _probabilities(x):
+    return ratio(t.co("exp", x), x.labels[-1:])
+
+
+def _probe(case, define):
+    from tensor_engine import Mono
+    g, h, x = _graph()
+    axis = x.labels[-1]
+    d, = h.dims
+    two = t.Const((), 2.)
+    shift = t.Stop(t.red("max", (axis,), x))
+    z = t.co("sub", x, shift)
+    ref = lambda: h
+    if case == "softmax_noshift":
+        out = _probabilities(x)
+    elif case in ("softmax_live_max", "softmax_mean_shift"):
+        how = "max" if case == "softmax_live_max" else "mean"
+        out = _probabilities(t.co("sub", x, t.red(how, (axis,), x)))
+    elif case == "softmax_bias":
+        out = t.softmax(t.co("add", x, t.Param((axis,))), axis)
+        ref = lambda: g.bias(h, "probe_0", zero_init=True)
+    elif case == "learned_temperature":
+        out = t.softmax(t.co("mul", x, t.Param((), start=t.Start.ONES)), axis)
+        ref = lambda: g.gain(h, "probe_0", ())
+    elif case in ("softmax_capped", "sigmoid_logits", "relu_logits", "silu_logits"):
+        fn = "tanh" if case == "softmax_capped" else case.split("_")[0]
+        out = t.softmax(t.co(fn, x), axis)
+        ref = lambda: g.act(h, fn, "probe_0")
+    else:
+        ref = lambda: g.scale(h, Mono(), "probe_0", base_factor=.5)
+        if case == "temp_extra_exp":
+            two = t.co("exp", t.co("log", two))
+        if case == "temp_inner_simplex":
+            two = t.co("mul", two, t.red("sum", (axis,), t.softmax(x, axis)))
+        a = x if case == "softmax_temp" else z
+        a = t.co("mul", t.Const((), .5), a) if case == "temp_reordered" else t.co("div", a, two)
+        out = _probabilities(a) if case == "softmax_temp_hand" else t.softmax(a, axis)
+    y = g.define(t.Defn(out), [h], "probe") if define else g.feature_softmax(ref(), d, "probe")
+    return _coefficients(g, y, define)
+
+
+@pytest.mark.parametrize("case", [
+    "softmax_noshift", "softmax_mean_shift", "softmax_live_max", "softmax_bias", "softmax_temp",
+    "softmax_temp_hand", "temp_reordered", "learned_temperature", "softmax_capped",
+    "sigmoid_logits", "relu_logits", "silu_logits",
+])
+def test_ratio_coefficients(case):
+    assert _probe(case, True) == _probe(case, False)
+
+
+@pytest.mark.parametrize("case", ["temp_extra_exp", "temp_inner_simplex"])
+def test_nonliteral_temperature_requires_a_scalar_law(case):
+    with pytest.raises(DerivationError, match="coordinatewise value"):
+        _probe(case, True)
+
+
+def test_softmax_two_axes():
+    g, h, _ = _graph()
+    h = g.linear(h, (g.dim("m", base_size=3), *h.dims), "matrix")
+    x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+    with pytest.raises(DerivationError, match="joint feature"):
+        g.define(t.Defn(ratio(t.co("exp", x), x.labels[-2:])), [h], "probe")
+
+
+@pytest.mark.parametrize("case", ["elementwise", "unshifted_sink", "elementwise_sink", "no_core"])
+def test_uncertified_ratio_refused(case, monkeypatch):
+    from tensor_engine.defn.bounds import ratio as certified
+    g, h, x = _graph()
+    if "sink" in case:
+        axis = t.Label("key", t.KEY)
+        x = t.Input((t.B, t.P, axis), 0)
+        sink = t.Param(())
+        clean = t.softmax(x, axis, sink=sink)
+        assert certified(clean).sink is sink
+        offset = t.Stop(x) if case == "elementwise_sink" else clean.args[0].args[0].args[1]
+        mass = t.co("exp", t.co("sub", x, offset))
+        extra = t.co("exp", sink if case == "unshifted_sink" else t.co("sub", sink, offset))
+        out = t.co("div", mass, t.co("add", t.red("sum", (axis,), mass), extra))
+    elif case == "no_core":
+        monkeypatch.setattr(core, "_LIB", None)
+        out = _probabilities(x)
+    else:
+        out = _probabilities(t.co("sub", x, t.Stop(x)))
+    assert certified(out) is None
+    with pytest.raises(DerivationError, match="coordinatewise value|translation"):
+        g.define(t.Defn(out), [h], "probe")
+
+
+def _selected(define, normalized, compound):
+    g, h, _ = _graph()
+    n = g.dim("n", base_size=4)
+    logits = g.linear(h, n, "scores")
+    values = g.input("values", (n, *h.dims), encoding="dense")
+    scores = logits if compound and define else g.feature_softmax(logits, n, "probe_0")
+    if define:
+        member, feature = t.features(values.dims)
+        a = t.Input((t.B, t.P, member), 0)
+        v = t.Input((*a.labels, feature), 1)
+        s = _probabilities(a) if compound else a
+        w = t.co("mul", t.Sel(s.labels, s, member, 2), s)
+        if normalized:
+            w = t.co("div", w, t.co("add", t.Const((), 0.), t.red("sum", (member,), w)))
+        out = t.co("mul", t.Const((), 1.), t.ein((t.B, t.P, feature), v, w))
+        y = g.define(t.Defn(out), [scores, values], "probe")
+    else:
+        from tensor_engine import Mono
+        y = g.route(scores, values, n, Mono(), "probe", top_base_size=2, normalize=normalized)
+    return _coefficients(g, y, define and compound)
+
+
+@pytest.mark.parametrize("normalized,compound", [(False, False), (True, False), (False, True)])
+def test_respelled_selected_sum(normalized, compound):
+    assert _selected(True, normalized, compound) == _selected(False, normalized, compound)
+
+
+def test_agrees_requires_core_for_nonidentical_arithmetic(monkeypatch):
+    from tensor_engine.defn.correspondence import agrees
+    from tensor_engine.defn.program import Reading
+    g, h, x = _graph()
+    from tensor_engine import Mono
+    op = g.scale(h, Mono(), "scale", base_factor=.5).producer
+    actual = t.co("mul", x, t.Const((), .5))
+    source = t.co("mul", t.Const((), .5), x)
+    cell = Reading(source, (Reading(x),))
+    assert agrees(cell, actual, op)
+    monkeypatch.setattr(core, "_LIB", None)
+    assert not agrees(cell, actual, op)
+    assert not agrees(cell, t.co("mul", x, t.Const((), 2.)), op)
