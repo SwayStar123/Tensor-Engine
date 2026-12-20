@@ -75,12 +75,14 @@ def _per_statistic(op, t, reduce):
                      lambda grouped, axes: reduce(grouped, axes).expand(grouped.shape))
 
 
-def _centred_single(op, shape=None) -> bool:
+def _centred_single(op) -> bool:
     """A layer norm whose statistic is over one entry: x - mean(x) is the constant 0."""
-    reduction = op.attrs["over"]
-    entries = (radial.fixed_entries(reduction) if shape is None else
-               math.prod(shape[a] for a in reduction.executed(len(shape))) // reduction.groups)
-    return op.attrs.get("norm_kind") == "layer" and entries == 1
+    if op.attrs["norm_kind"] != "layer":
+        return False
+    over = op.attrs["over"]
+    if any(isinstance(axis, Count) for axis in over.extents):
+        over = radial.bound_statistic(op)
+    return over is not None and radial.fixed_entries(over) == 1
 
 
 def _eps(op, ctx=None) -> float:
@@ -352,8 +354,7 @@ class Norm(Primitive):
         # or positions (BatchNorm, GroupNorm) sees a different factor per position
         # centring over features alone removes a shift the same at every feature; over batch / position entries alone
         # (one statistic per feature: BatchNorm), a shift the same at every position (a bias before it)
-        x, = op.inputs
-        if radial.storage_layout(x) is None:
+        if radial.bound_statistic(op) is None:
             return [passes(out)] * (1 + (op.param is not None))
         position_wise = not couples_slots(op)
         if op.attrs["norm_kind"] != "layer":
@@ -940,8 +941,14 @@ def _normalise(op, x, w, ctx, eps=None):
     from .. import torch_ops
     reduction = op.attrs["over"]
     if reduction.rank is not None and x.dim() != reduction.rank:
-        raise ValueError(f"{op.output.name}: reduction over {reduction.extents} requires rank {reduction.rank}, "
-                         f"got {x.dim()}")
+        # Metadata-only views can insert a position run without moving a trailing feature suffix.
+        source, = op.inputs
+        order = radial.storage_layout(source)
+        width = len(reduction.extents)
+        if (reduction.axes is not None or not order or order[-width:] != reduction.extents
+                or x.dim() < width):
+            raise ValueError(f"{op.output.name}: reduction over {reduction.extents} requires rank {reduction.rank}, "
+                             f"got {x.dim()}")
     out = torch_ops.norm(x, reduction.executed(x.dim()), w, eps=_eps(op, ctx) if eps is None else eps,
                          kind=op.attrs["norm_kind"], clamp=op.attrs.get("clamp", False),
                          channel_axis=op.attrs.get("channel_axis"), split=reduction.split(x.dim()))

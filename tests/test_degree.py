@@ -609,3 +609,72 @@ def test_unplaced_position_cannot_supply_a_growing_l2_coefficient():
     assert of(bad).entry_tail(bad, []) is None
     with pytest.raises(DerivationError, match="storage axes"):
         forward(bad)
+
+
+def test_mixed_labels_must_bind_the_values_not_only_the_weights():
+    from tensor_engine import Assumptions, DerivationError, Mono
+    from tensor_engine.primitives.base import SCALE
+    from tensor_engine.solve import _EvalContext
+
+    g = Graph()
+    n = g.dim("streams", base_size=3)
+    d = g.dim("features", width=1, base_size=2)
+    w = g.input("weights", n, encoding="dense")
+    v = g.input("values", (n, d), encoding="dense")
+    p = g.reshape(v, (n, d), "transpose", order=(0, 3, 2, 1))
+    ctx = SimpleNamespace(dtype=CTX.dtype, factor=lambda op: 1.)
+
+    def ratio(values):
+        mixed = g.mix(w, values, n, "mix_" + values.name)
+        op = g.norm(mixed, "norm_" + values.name, gain=False, kind="l2", eps=0.).producer
+        sizes = []
+        for width in (2, 4):
+            weights = torch.ones((1, 1, 3), dtype=CTX.dtype)
+            data = torch.ones((1, 1, 3, width), dtype=CTX.dtype)
+            if values is p:
+                data = data.permute(0, 3, 2, 1)
+            y = of(mixed.producer).run(mixed.producer, [weights, data], None, ctx)
+            sizes.append(of(op).run(op, [y], None, ctx).square().mean().sqrt())
+        return op, sizes[1] / sizes[0]
+
+    good, expected = ratio(v)
+    bad, actual = ratio(p)
+    assert not torch.allclose(actual, expected)
+    evaluation = _EvalContext(g, Assumptions(), {})
+    predicted, = of(good).forward(good, [Mono()], None, evaluation)
+    torch.testing.assert_close(expected, expected.new_tensor(predicted.value({"width": 2})))
+    assert SCALE not in of(bad).invariance(bad, frozenset(), [set()])[0]
+    assert of(bad).entry_tail(bad, []) is None
+    with pytest.raises(DerivationError, match="storage axes"):
+        of(bad).forward(bad, [Mono()], None, evaluation)
+
+
+def test_declared_count_must_match_the_reduced_position_axis():
+    from tensor_engine import Assumptions, DerivationError, Mono
+    from tensor_engine.graph import Count, Reduction
+    from tensor_engine.primitives.base import ANY
+    from tensor_engine.solve import _EvalContext
+
+    g = Graph()
+    d = g.dim("features", base_size=3)
+    x = g.input("x", d, encoding="dense")
+    h = g.slice(x, (d,), "two", position_index=(1, [0, 1]))
+
+    def norm(name, count):
+        over = Reduction.of(g, (count,), name, executed=((1,), 3))
+        return g.norm(h, name, kind="layer", over=over, gain=False, eps=1e-6).producer
+
+    good = norm("right", Count(Mono(), 2))
+    singleton = norm("wrong", Count(Mono(), 1))
+    growing = norm("growing", Count(Mono.of(width=1), 2))
+    rows = torch.tensor([0., 2.], dtype=CTX.dtype).view(1, 2, 1).expand(1, 2, 3)
+    evaluation = _EvalContext(g, Assumptions(), {})
+    for op in (good, singleton, growing):
+        rule = of(op)
+        assert not torch.equal(*(rule.run(op, [z], None, CTX) for z in (rows, rows.flip(1))))
+        assert ANY not in rule.invariance(op, frozenset(), [set()])[0]
+        if op is good:
+            assert rule.forward(op, [Mono()], None, evaluation)
+        else:
+            with pytest.raises(DerivationError, match="storage axes"):
+                rule.forward(op, [Mono()], None, evaluation)
