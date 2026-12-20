@@ -917,3 +917,32 @@ def test_reversed_extra_parameter_axes_refuse_before_allocation():
     with pytest.raises(DerivationError, match="extra logit layout"):
         g.define(t.Defn(out), [scores], "weights")
     assert not g.params
+
+
+def test_selected_broadcast_adjoint_does_not_become_a_plain_contraction():
+    from tensor_engine.defn import diff, selection
+    g = Graph()
+    n, d = g.dim("members", base_size=2), g.dim("features", base_size=1)
+    scores = g.input("scores", n, encoding="dense")
+    values = g.input("values", (n, d), encoding="dense")
+    primal = g.input("primal", d, encoding="dense")
+    m, f = t.features((n, d))
+    s = t.Input((t.B, t.P, m), 0)
+    v = t.Input((*s.labels, f), 1)
+    u = t.Input((t.B, t.P, f), 2)
+    w = t.co("mul", t.Sel(s.labels, s, m, 1), s)
+    pull = diff.adjoint(t.Defn(t.ein(s.labels, v, u)), w)[2]
+    plain = t.ein(u.labels, *pull.args)
+    a = torch.tensor([[[2., 1.], [2., 1.]]], dtype=DT)
+    b = torch.tensor([[[[3.], [0.]], [[5.], [0.]]]], dtype=DT)
+    xs = [a, b, torch.ones((1, 1, 1), dtype=DT)]
+    assert interpret(t.Defn(pull), None, xs, None, CTX).item() == 16
+    assert interpret(t.Defn(plain), None, xs, None, CTX).flatten().tolist() == [6., 10.]
+    assert selection.selected_sum(plain) and selection.selected_sum(pull) is None
+    with pytest.raises(DerivationError, match="broadcast adjoint"):
+        g.define(t.Defn(pull), [scores, values, primal], "bad")
+    from tensor_engine.graph import Op
+    op = Op("", (scores, values, primal), primal)
+    unselected = diff.adjoint(t.Defn(t.ein(s.labels, v, u)), s)[2]
+    assert core.row_facts(op, t.Defn(t.ein(u.labels, *unselected.args)))
+    assert not core.row_facts(op, t.Defn(unselected))

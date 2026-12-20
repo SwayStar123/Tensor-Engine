@@ -69,7 +69,7 @@ def selected_sum(t):
     """Contract a restricted measure against the values at precisely its member axis."""
     from .contractions import summed
     factors = _product(t)
-    totals = [x for x in factors if isinstance(x, term.Ein)]
+    totals = [x for x in factors if type(x) is term.Ein]
     if len(totals) != 1:
         return None
     total, = totals

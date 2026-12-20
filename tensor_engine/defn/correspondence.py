@@ -215,7 +215,8 @@ def _verified(op, actual, local, labels):
         return False
     for root, axes in ((actual, labels), (local, set(labels.values()))):
         for x in term.walk(root):
-            if (not isinstance(x, (term.Input, term.Param, term.Co, term.Red, term.Ein)) and number(x) is None
+            if (not core.executor_matches(x)
+                    or not isinstance(x, (term.Input, term.Param, term.Co, term.Red, term.Ein)) and number(x) is None
                     or any(l not in axes for l in x.labels)
                     or isinstance(x, term.Co) and x.attr is not None
                     or isinstance(x, term.Red) and x.first is not None):

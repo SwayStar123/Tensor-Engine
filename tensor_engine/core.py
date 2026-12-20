@@ -444,6 +444,9 @@ def executor_matches(node):
     """Check the registry and, if already loaded, the actual execution table without importing torch."""
     from .activations import resolve
     from .defn import term
+    if isinstance(node, term.Ein):
+        # The plain wire has no primal shape for a broadcast adjoint's sum-to-size.
+        return type(node) is term.Ein
     if not isinstance(node, term.Co):
         return True
     name, member, _ = node.fn.partition("@")

@@ -482,6 +482,9 @@ def _peer_source(t):
 def read(t: term.Term) -> Reading:
     """A rule circuit. Summary cuts expose operand terms, so producers may themselves be compound."""
     known, sources = {}, {}
+    for node in term.walk(t, auxiliary=True):
+        if isinstance(node, term.Ein):
+            require(type(node) is term.Ein, node, "a broadcast adjoint law for this contraction")
     # The run interpreter binds recurrent slots by identity in the shared body.
     if not any(isinstance(x, (term.Fold, term.Rec)) for x in term.walk(t)):
         proposal = canonical(t, sources=sources, port=_peer_source)
