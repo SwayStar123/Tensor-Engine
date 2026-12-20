@@ -7,12 +7,17 @@ open Finset
 namespace TensorEngine
 
 /-- From zero state, each write contributes at most its norm times the product of the later radii. A read pays its squared gain and the entry-count ratio. Finite changes propagate with the new radii and old state in the forcing; adjoints propagate with the same radii in reverse.
-    Used by: the state-affinity reader (not yet used by coefficient rules). -/
+    Used by: defn.scan.certified_memory (upper powers only). -/
 def transition_propagation_identity : Prop :=
   ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (T : ℕ) (A : ℕ → E →ₗ[ℝ] E) (U S : ℕ → E) (r : ℕ → ℝ),
     S 0 = 0 → (∀ j < T, S (j+1) = A j (S j) + U j) →
     (∀ j < T, 0 ≤ r j) → (∀ j < T, ∀ x, ‖A j x‖ ≤ r j * ‖x‖) →
     ‖S T‖ ≤ ∑ s ∈ range T, (∏ j ∈ Ico (s+1) T, r j) * ‖U s‖
+
+/-- Exponent reading of `transition_propagation_identity` (coefficients generated from the engine). -/
+def transition_propagation_scaling : Prop :=
+  ∀ (N ω τ U L : ℝ), 1 ≤ N → 0 ≤ L → U ≤ N^ω → L ≤ N^τ →
+    U * L ≤ N^((1 : ℝ) * ω + (1 : ℝ) * τ)
 
 /-- Consequence `read` of `transition_propagation_identity`, read by the rules. -/
 def transition_propagation_read : Prop :=
@@ -47,7 +52,7 @@ def transition_propagation_backward : Prop :=
     ∀ t ≤ T, ‖Z t‖ ≤ ∑ s ∈ Icc t T, (∏ j ∈ Ico t s, r j) * ‖G s‖
 
 /-- On a finite law, a deterministic radius and a nonpositive expected cross term at each step bound expected state energy by the sum of write energies weighted by squared radius products. The scalar iteration also applies to general laws given the moment step.
-    Used by: the state-affinity reader (not yet used by coefficient rules). -/
+    Used by: defn.scan.certified_memory (upper powers only). -/
 def transition_energy_identity : Prop :=
   ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] {Ω : Type} [Fintype Ω] (μ : Ω → ℝ) (T : ℕ)
     (A : ℕ → Ω → E →ₗ[ℝ] E) (U S : ℕ → Ω → E) (r : ℕ → ℝ),
@@ -62,11 +67,17 @@ def transition_energy_scalar : Prop :=
     e T ≤ ∑ s ∈ range T, (∏ j ∈ Ico (s+1) T, r j)^2 * q s
 
 /-- For a unit key and the same direction and gate in the write as in the erase, completing the square gives the exact energy identity per column. Summing after decay gives the deterministic Frobenius bound with cost β/(2−β) times the squared value norm.
-    Used by: the state-affinity reader (not yet used by coefficient rules). -/
+    Used by: the transition erasure proof (zero write); unit-key refinement only under its own premises. -/
 def tied_write_identity : Prop :=
   ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (x k : E) (β v : ℝ), ‖k‖ = 1 → 0 ≤ β → β ≤ 1 →
     ‖x - (β * inner ℝ k x) • k + (β * v) • k‖^2 =
       ‖x‖^2 + β / (2-β) * v^2 - β * (2-β) * (inner ℝ k x - (1-β) / (2-β) * v)^2
+
+/-- Consequence `step` of `tied_write_identity`, read by the rules. -/
+def tied_write_step : Prop :=
+  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (x k : E) (β v : ℝ),
+    ‖x - (β * inner ℝ k x) • k + (β * v) • k‖^2 =
+      ‖x‖^2 + 2 * β * (v - inner ℝ k x) * inner ℝ k x + (β * (v - inner ℝ k x))^2 * ‖k‖^2
 
 /-- Consequence `bound` of `tied_write_identity`, read by the rules. -/
 def tied_write_bound : Prop :=
@@ -79,7 +90,8 @@ def tied_write_bound : Prop :=
     ∑ i, ‖S T i‖^2 ≤ ∑ s ∈ range T, (∏ j ∈ Ico (s+1) T, r j)^2 * (β s / (2-β s) * ∑ i, v s i ^ 2)
 
 /-- Upper MS powers only. Given a write MS cap W of power ω, the coherent norm recursion gives W L², the incoherent energy recursion W L. Identity or erasure alone: L=T, power τ. Decay with or without erasure: L=min(T,1/(1−ρ)), power min(τ,η). No survival or alignment inferred.
-    Used by: the state-affinity reader (not yet used by coefficient rules). -/
+    Used by: defn.scan.certified_memory (upper powers only).
+    Read by (generated): defn.scan.certified_memory. -/
 def transition_memory_identity : Prop :=
   ∀ (T : ℕ) (ρ u m : ℝ), 0 ≤ ρ → ρ ≤ 1 → 0 ≤ u → 0 < m →
     let L := if ρ = 1 then (T : ℝ) else min (T : ℝ) (1 / (1-ρ))

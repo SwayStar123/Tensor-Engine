@@ -174,12 +174,12 @@ def _transition_port(x) -> str:
     from .defn.memo import term_for
     from .defn.reads import valued
     from .primitives import of
-    from .primitives.base import read_through
+    from .primitives.base import read_through, upstream_fact
     if x.producer is None:
         return "0 0"
     p = of(x.producer)
     producer = term_for(p, x.producer)
-    bounds = p.value_bounds(x.producer)
+    bounds = upstream_fact(x, lambda primitive, op: primitive.value_bounds(op))
     read_through((x.producer,))
     body = "0"
     if producer is not None:
@@ -192,7 +192,8 @@ def _transition_port(x) -> str:
 @verified(lambda op, definition: None)
 def transition_radius(op, definition) -> Fraction | None:
     """Real state gain on the declared layout and producer intervals, or None (not evidence of expansion).
-    The core verifies unit-ball normalisation directly on the valued producer or inline term."""
+    Unit-ball evidence is on the producer's last axis. Its use at a slot relies on the wire's
+    physical axis order and matching feature names between producer and consumer."""
     from .defn.reads import valued
     try:
         wire, _ = valued(op, definition, "transition")

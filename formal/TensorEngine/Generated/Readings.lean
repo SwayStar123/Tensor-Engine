@@ -1091,7 +1091,7 @@ def upperClaims : List (String × Nat) := [
   ("trained_output_in_probability", 0),
   ("transition_energy", 0),
   ("transition_memory", 2),
-  ("transition_propagation", 0),
+  ("transition_propagation", 1),
   ("update_gains_cover", 0),
   ("used_once_init_rate", 0),
   ("vardim_beta_star_rate", 0),

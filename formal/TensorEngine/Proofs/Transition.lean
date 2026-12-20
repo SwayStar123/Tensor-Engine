@@ -29,6 +29,12 @@ theorem transition_propagation_identity_holds : transition_propagation_identity 
   rw [hs j hj]
   exact (norm_add_le _ _).trans (add_le_add_left (ha j hj _) _)
 
+theorem transition_propagation_scaling_holds : transition_propagation_scaling := by
+  intro N ω τ U L hn hl hu hL
+  have hp : 0 < N := by linarith
+  rw [one_mul, one_mul, Real.rpow_add hp]
+  exact mul_le_mul hu hL hl (by positivity)
+
 theorem transition_propagation_read_holds : transition_propagation_read := by
   intro E _ _ F _ _ B x b m n hm hn hb
   calc
@@ -85,13 +91,17 @@ theorem transition_energy_identity_holds : transition_energy_identity := by
     (pow_le_pow_left₀ (norm_nonneg _) (ha j hj w (S j w)) 2) (hμ w)
   linarith
 
+theorem tied_write_step_holds : tied_write_step := by
+  intro E _ _ x k b v
+  rw [show x - (b * inner ℝ k x) • k + (b * v) • k = x + (b * (v - inner ℝ k x)) • k by module,
+    norm_add_sq_real, norm_smul, Real.norm_eq_abs, real_inner_smul_right, real_inner_comm x k,
+    mul_pow, sq_abs]
+  ring
+
 theorem tied_write_identity_holds : tied_write_identity := by
   intro E _ _ x k b v hk _ hb
   have h : 0 < 2 - b := by linarith
-  rw [norm_add_sq_real, norm_sub_sq_real, inner_sub_left, real_inner_smul_right,
-    real_inner_smul_right, real_inner_smul_left, real_inner_smul_right, real_inner_self_eq_norm_sq,
-    real_inner_comm x k]
-  simp only [norm_smul, Real.norm_eq_abs, hk, mul_one, sq_abs]
+  rw [tied_write_step_holds, hk]
   field_simp
   ring
 

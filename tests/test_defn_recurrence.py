@@ -1,5 +1,6 @@
 """Rec equation and certificate boundaries through Graph.define."""
 from dataclasses import replace
+from fractions import Fraction
 from types import SimpleNamespace
 
 import pytest
@@ -9,16 +10,25 @@ from tensor_engine import ADAM, DerivationError, Graph, Mono, core, derive_for, 
 from tensor_engine.claims.transition import CROSS_TERM
 from tensor_engine.defn import term as t
 from tensor_engine.defn.run import interpret
+from tensor_engine.graph import Op, Tensor
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import of
 
 
 def _scan(g, h, case, variant):
-    if case == "prefix":
+    if case in ("prefix", "tanh", "relu", "sigmoid"):
         arg = t.Input((t.B, t.P, *t.features(h.dims)), 0)
-        rec = t.recurrence((arg,), (t.B, *arg.labels[2:]), arg.labels, Mono(),
-                           lambda s, x: (t.co("add", s, x), t.co("add", x, s)), "cumsum")
-        return rec, [h], lambda: g.scan(h, "probe", "sum", 1)
+
+        def step(s, x):
+            u = x if case == "prefix" else t.co(case, x)
+            return t.co("add", s, u), t.co("add", u, s) if variant == "sum" else t.co("add", s, u)
+
+        def reference():
+            u = h if case == "prefix" else g.act(h, case, "write")
+            return g.scan(u, "probe", "sum", 1)
+
+        rec = t.recurrence((arg,), (t.B, *arg.labels[2:]), arg.labels, Mono(), step, "cumsum")
+        return rec, [h], reference
     d, = h.dims
     heads, values = g.dim("heads", base_size=2), g.dim("values", base_size=3)
     q, k = (g.norm(g.linear(h, (heads, d), z), "unit_" + z, kind="l2", gain=False, over=(d,)) for z in ("a", "b"))
@@ -31,8 +41,8 @@ def _scan(g, h, case, variant):
         if variant != "inline":
             beta = g.act(beta, "sigmoid", "write")
             decay = g.act(decay, "bounded_decay", "fade")
-        if variant == "expanding":
-            beta = g.scale(beta, Mono(), "four", base_factor=4)
+        if variant in ("expanding", "negative"):
+            beta = g.scale(beta, Mono(), "scale", base_factor=4 if variant == "expanding" else -1)
     xs = [a for a in (q, k, v, beta, decay) if a is not None]
     args = tuple(t.Input((t.B, t.P, *t.features(a.dims)), i) for i, a in enumerate(xs))
 
@@ -97,9 +107,39 @@ def test_unroll_matches_the_registered_coefficients_and_vjp(case, variant):
     assert _coefficients(case, variant) == _coefficients(case)
 
 
+@pytest.mark.parametrize("case", ["prefix", "tanh", "relu", "sigmoid"])
+def test_cumsum_mixer_and_pointwise_writes(case):
+    assert _coefficients(case, "direct") == _coefficients(case)
+
+
+@pytest.mark.parametrize("learned", [False, True])
+def test_leaky_integrator_and_learned_ema_need_more_than_a_radius(learned):
+    g = Graph()
+    d = g.dim("d", width=1, base_size=4)
+    h = g.input("x", d, encoding="dense")
+    xs = (h, g.linear(h, d, "gate")) if learned else (h,)
+    labels = (t.B, t.P, t.feature(d))
+    args = tuple(t.Input(labels, i) for i in range(len(xs)))
+
+    def step(s, x, *gates):
+        a = t.co("sigmoid", gates[0]) if learned else t.Const((), .9)
+        u = t.co("mul", t.co("sub", t.Const((), 1), a), x) if learned else x
+        y = t.co("add", t.co("mul", a, s), u)
+        return y, y
+
+    rec = t.recurrence(args, (t.B, labels[-1]), labels, Mono(), step, "integrator")
+    op = Op("", xs, Tensor("", (d,)))
+    assert core.transition_radius(op, t.Defn(rec)) == (1 if learned else Fraction(.9))
+    # A norm cap alone gives neither a readout moment nor maximal-update coefficients.
+    with pytest.raises(DerivationError, match="write and read law"):
+        g.define(t.Defn(rec), xs, "probe")
+    assert "probe" not in g.tensors
+
+
 def test_transition_is_not_a_write_or_read_certificate(monkeypatch):
-    with pytest.raises(DerivationError, match="non-expansive"):
-        _coefficients("gated", "expanding")
+    for fault in ("expanding", "negative"):
+        with pytest.raises(DerivationError, match="non-expansive"):
+            _coefficients("gated", fault)
     for fault in ("untied", "before"):
         with pytest.raises(DerivationError, match="write and read"):
             _coefficients("gated", fault)
@@ -153,3 +193,73 @@ def test_erasure_alone_does_not_certify_a_short_horizon():
     assert "probe" not in g.tensors
     out = g.define(t.Defn(rec), xs, "probe")
     assert of(out.producer).defn(out.producer).out.memory == Mono()
+
+
+def test_erasure_premise_requires_the_transition_proof(monkeypatch):
+    from tensor_engine.assumptions import CONTRACTION_PREMISE
+    from tests.test_recurrence import _premise_graph
+    _, op = _premise_graph()
+    primitive = of(op)
+    assert CONTRACTION_PREMISE not in primitive.stated(op)
+    assert any(d.name == CONTRACTION_PREMISE.name for d in primitive.decided(op))
+    monkeypatch.setattr(core, "transition_radius", lambda *_: None)
+    assert CONTRACTION_PREMISE in primitive.stated(op)
+    assert not primitive.decided(op)
+
+
+def test_role_binding_follows_the_equations_under_port_permutation():
+    from tensor_engine.defn.scan import rank_one
+    g = Graph()
+    d = g.dim("d", width=1, base_size=4)
+    rec, xs, _ = _scan(g, g.input("x", d, encoding="dense"), "gated", "ports")
+    roles = rank_one(rec)
+    ports = dict(zip(rec.at, (xs[a.index] for a in rec.args), strict=True))
+    assert [ports[a] for a in (roles.probe, roles.key, roles.value, roles.strength, roles.decay)] == xs
+
+
+def test_domain_binds_memory_and_span_to_the_registered_read(monkeypatch):
+    from tensor_engine.defn.rules import read
+    from tests.test_recurrence import _premise_graph
+    _, op = _premise_graph()
+    primitive = of(op)
+    definition = primitive.defn(op)
+    assert read(definition.out).domain(op)
+    missing = replace(definition.out, labels=(t.B, t.P, *definition.out.labels[2:]))
+    assert not read(missing).domain(op)
+    stale = replace(definition, coherence=Mono.of(seq=1))
+    monkeypatch.setattr(type(primitive), "defn", lambda *_: stale)
+    assert not read(definition.out).domain(op)
+
+
+def test_real_radius_is_not_an_executed_contraction_gap():
+    from tensor_engine.defn.scan import certified_memory
+    g = Graph(seq=Mono.of(seq=1))
+    d = g.dim("d")
+    x = g.input("x", d, encoding="dense")
+    arg = t.Input((t.B, t.P, t.feature(d)), 0)
+    a = 1 - 2**-30
+    assert torch.tensor(a, dtype=torch.float32).item() == 1
+
+    def step(s, u):
+        y = t.co("add", t.co("mul", t.Const((), a), s), u)
+        return y, y
+
+    rec = t.recurrence((arg,), (t.B, arg.labels[-1]), arg.labels, g.counts.seq, step, "near_unit")
+    assert certified_memory(rec, (x,), g.counts) == g.counts.seq
+    with pytest.raises(DerivationError, match="certified horizon"):
+        certified_memory(replace(rec, memory=Mono()), (x,), g.counts)
+
+
+def test_coherent_read_uses_the_propagation_cap(monkeypatch):
+    from tensor_engine import claims
+    from tensor_engine.defn.scan import certified_memory
+    g = Graph(seq=Mono.of(seq=1))
+    d = g.dim("d")
+    x = g.input("x", d, encoding="dense")
+    rec, _, _ = _scan(g, x, "prefix", "direct")
+    rec = replace(rec, memory=g.counts.seq)
+    assert certified_memory(rec, (x,), g.counts) == g.counts.seq
+    wrong = replace(claims.TRANSITION_PROPAGATION, terms=((("write", Fraction(1)), ("length", Fraction(2))),))
+    monkeypatch.setattr(claims, "TRANSITION_PROPAGATION", wrong)
+    with pytest.raises(DerivationError, match="certified horizon"):
+        certified_memory(rec, (x,), g.counts)

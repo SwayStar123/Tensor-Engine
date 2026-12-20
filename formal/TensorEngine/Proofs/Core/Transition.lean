@@ -1,5 +1,6 @@
 import TensorEngine.Core.Transition
 import TensorEngine.Proofs.Core.TermEval
+import TensorEngine.Proofs.Transition
 import TensorEngine.Proofs.Core.NetsorTermFwd
 import Mathlib.Analysis.InnerProductSpace.PiL2
 import Mathlib.Analysis.SpecialFunctions.Sigmoid
@@ -138,8 +139,9 @@ private lemma Cap.erase (hf : Cap p f r) (k : Vec d) (β : ℝ)
   intro x
   rw [one_mul, ← sq_le_sq₀ (norm_nonneg _) (norm_nonneg _)]
   change ‖x - (β * inner ℝ k x) • k‖ ^ 2 ≤ _
-  rw [norm_sub_sq_real, norm_smul, Real.norm_eq_abs, real_inner_smul_right,
-    real_inner_comm k x, mul_pow, sq_abs]
+  have step := tied_write_step_holds x k β 0
+  simp only [mul_zero, zero_smul, add_zero, zero_sub, mul_neg, neg_sq, mul_pow] at step
+  rw [step]
   have h : β * ‖k‖ ^ 2 ≤ 2 := (mul_le_of_le_one_right hl
     (pow_le_one₀ (norm_nonneg _) hk)).trans hu
   linarith [mul_nonneg (mul_nonneg hl (sub_nonneg.mpr h)) (sq_nonneg (inner ℝ k x))]
@@ -826,15 +828,33 @@ theorem unitBall_sound {t : Valued} {xs : Array Dims} {out dst : Dims}
     · exact ordinary_eq ht env axis hc (fun _ => t.v env) hn (fun _ => fix)
   · contradiction
 
+/-- Frobenius lift, including different blocks with a common upper radius
+    (take the maximum); no factor for the number of columns. -/
+theorem directSum_sound {ι S : Type} [Fintype ι] [AddCommMonoid S] [Module ℝ S]
+    (read : ι → S →ₗ[ℝ] Vec d) (f : ι → S → Vec d) (r : ι → ℝ) (R : ℝ)
+    (h : ∀ j, Cap (read j) (f j) (r j)) (le : ∀ j, r j ≤ R) (x : S) :
+    ∑ j, ‖f j x - f j 0‖^2 ≤ R^2 * ∑ j, ‖read j x‖^2 := by
+  rw [Finset.mul_sum]
+  refine Finset.sum_le_sum fun j _ => ?_
+  obtain ⟨_, A, he, ha⟩ := h j
+  rw [he x, add_sub_cancel_right, ← mul_pow]
+  exact pow_le_pow_left₀ (norm_nonneg _)
+    ((ha _).trans (mul_le_mul_of_nonneg_right (le j) (norm_nonneg _))) _
+
 /-- For each position and each in-box fibre, the actual slot evaluation is
     affine in that fibre of the incoming state, uniformly over *all* old states. -/
 theorem check_sound {t : Valued} {inputs : Array Port} {out : Dims} {r : ℚ}
     (ht : Term.wellFormed t.term (inputs.toList.map Port.features) out) (h : check t inputs = some r) :
     0 ≤ r ∧ r ≤ 1 ∧ ∃ ls args state ats next read axis,
       t.nd t.term.root = .recur ls args state ats next read ∧ axis ∈ t.labelsOf state ∧
-      ∀ (env : Env ℝ) [NeZero (env.ext axis)] (slots : Nat → List Nat → ℝ) (c : Coord),
-        InBox t env c → InputsAt t inputs args ats env axis slots c →
-        Cap (fibre env axis c) (fun x => fibre env axis c (t.evalStep env slots x)) r := by
+      ∀ (env : Env ℝ) [NeZero (env.ext axis)] (slots : Nat → List Nat → ℝ),
+        (∀ c, InBox t env c → InputsAt t inputs args ats env axis slots c →
+          Cap (fibre env axis c) (fun x => fibre env axis c (t.evalStep env slots x)) r) ∧
+        ∀ {ι : Type} [Fintype ι] (cs : ι → Coord), (∀ i, InBox t env (cs i)) →
+          (∀ i, InputsAt t inputs args ats env axis slots (cs i)) → ∀ x : State,
+          ∑ i, ‖fibre env axis (cs i) (t.evalStep env slots x) -
+                fibre env axis (cs i) (t.evalStep env slots 0)‖^2 ≤
+            (r : ℝ)^2 * ∑ i, ‖fibre env axis (cs i) x‖^2 := by
   unfold check radius at h
   simp only [bind, Option.bind_eq_some_iff] at h
   obtain ⟨b, hb, q, hq, hg⟩ := h
@@ -850,7 +870,13 @@ theorem check_sound {t : Valued} {inputs : Array Port} {out : Dims} {r : ℚ}
       by_contra ha
       simp [guard, ha] at hm
     refine ⟨ok.1, ok.2, ls, args, state, ats, next, read, axis, he, haxis, ?_⟩
-    intro env hd slots c hc hs
+    intro env hd slots
+    refine (and_iff_left_of_imp ?_).mpr ?_
+    · intro cap ι _ cs hc hs x
+      exact directSum_sound (fun i => fibre env axis (cs i))
+        (fun i y => fibre env axis (cs i) (t.evalStep env slots y))
+        (fun _ => (r : ℝ)) r (fun i => cap _ (hc i) (hs i)) (fun _ => le_rfl) x
+    intro c hc hs
     have hn : next < t.term.nodes.size := by
       apply lt_trans _ (root_lt ht)
       apply (node_valid ht (root_lt ht)).2
@@ -861,18 +887,6 @@ theorem check_sound {t : Valued} {inputs : Array Port} {out : Dims} {r : ℚ}
     exact (output_sound (range_executes (axis := axis) (next := next) run)).radius hq
   · simp [guard, ok] at hg
 
-/-- Frobenius lift, including different blocks with a common upper radius
-    (take the maximum); no factor for the number of columns. -/
-theorem directSum_sound {ι S : Type} [Fintype ι] [AddCommMonoid S] [Module ℝ S]
-    (read : ι → S →ₗ[ℝ] Vec d) (f : ι → S → Vec d) (r : ι → ℝ) (R : ℝ)
-    (h : ∀ j, Cap (read j) (f j) (r j)) (le : ∀ j, r j ≤ R) (x : S) :
-    ∑ j, ‖f j x - f j 0‖^2 ≤ R^2 * ∑ j, ‖read j x‖^2 := by
-  rw [Finset.mul_sum]
-  refine Finset.sum_le_sum fun j _ => ?_
-  obtain ⟨_, A, he, ha⟩ := h j
-  rw [he x, add_sub_cancel_right, ← mul_pow]
-  exact pow_le_pow_left₀ (norm_nonneg _)
-    ((ha _).trans (mul_le_mul_of_nonneg_right (le j) (norm_nonneg _))) _
 
 end
 end TensorEngine.Core.Transition

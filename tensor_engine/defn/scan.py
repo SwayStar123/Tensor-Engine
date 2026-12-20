@@ -22,21 +22,23 @@ class Transition:
     """The ports of the unroll theorem, in theorem order, and its checked representative."""
     equation: term.Rec
     erase: bool
+    probe: term.Slot
+    key: term.Slot
+    value: term.Slot
     strength: term.Slot | None
     decay: term.Slot | None
-
-    @property
-    def slots(self):
-        # Names belong to the gradient and moment claims, not to the recurrence.
-        return ("q", "k", "v") + ("beta",) * (self.strength is not None) + ("decay",) * (self.decay is not None)
 
     @property
     def per(self):
         if self.decay is not None:
             return "channel" if self.decay.labels == self.equation.state.labels[:-1] else "head"
 
-    def bind(self, op):
-        return {slot: op.inputs[x.index] for slot, x in zip(self.slots, self.equation.args, strict=True)}
+    def index(self, slot):
+        if slot is not None:
+            return self.equation.args[self.equation.at.index(slot)].index
+
+    def bind(self, xs):
+        return {slot: xs[x.index] for slot, x in zip(self.equation.at, self.equation.args, strict=True)}
 
 
 def _layout(t):
@@ -105,7 +107,7 @@ def rank_one(t) -> Transition | None:
         return None
     # The probe contracts the state; the diagonal multiplies the incoming state.
     ports = set(t.at)
-    peers = {a for x in term.walk(t.next) if isinstance(x, term.Co) and x.fn == "mul"
+    peers = {a for x in term.walk(t.next) if isinstance(x, term.Co)
              and t.state in x.args for a in x.args if a in ports}
     probes = [a for a in t.out.operands if a in ports and a.labels == rows]
     values = [a for a in t.at if a.labels == columns]
@@ -133,7 +135,7 @@ def rank_one(t) -> Transition | None:
         read = term.ein(columns, q, y)
         if _equations(t, y, read):
             eq = replace(t, at=order, args=tuple(args[x] for x in order), next=y, out=read)
-            return Transition(eq, erase, next(iter(gates), None), decay)
+            return Transition(eq, erase, q, k, v, next(iter(gates), None), decay)
     return None
 
 
@@ -144,26 +146,30 @@ def certified_memory(t, xs, counts, decay=None):
     radius = core.transition_radius(op, term.Defn(replace(t, args=ports)))
     require(radius is not None, t, "a certified non-expansive affine transition")
     gap = decay is not None and contraction_certificate(decay) is not None
-    length = ONE if radius < 1 or gap else counts.seq
+    # Real arithmetic alone cannot establish a gap after rounding.
+    length = ONE if gap else counts.seq
     # TRANSITION_PROPAGATION for aligned writes, TRANSITION_ENERGY under its own cross term.
+    coherent, = claim_registry.TRANSITION_PROPAGATION.exponent(write=ONE, length=length)
     powers = claim_registry.TRANSITION_MEMORY.exponent(write=ONE, length=length)
     memory = length if t.memory is None else t.memory
     gains = claim_registry.DELTA_RULE_READOUT_MOMENT.exponent(size=memory, weight=ONE, value=ONE)
-    require(powers == [2 * gain for gain in gains], t, "a certified horizon for the declared transition memory")
+    # Refuse inconsistent gain readings; neither upper bound proves tightness.
+    require(coherent == gains[0] and powers == [2 * gain for gain in gains], t,
+            "a certified horizon for the declared transition memory")
     return length
 
 
-class _Prefix(Reading):
-    """The additive step unrolls to a lower triangular sum, not a local Rec in the scan kernel."""
-    def bind(self, graph, inputs, name, factor=ONE):
-        operand, = self.operands
-        require(isinstance(operand.node, term.Input) and self.node.args == (operand.source,),
-                self.node, "a bound prefix input")
-        x = operand.bind(graph, inputs, name, factor)
-        return self.build(graph, name, factor, x)
+@dataclass(frozen=True, eq=False, kw_only=True)
+class _Unrolled(Reading):
+    """Compare the local kernel to the checked unroll, keeping the Rec as the port of any consumer."""
+    representative: term.Term
+
+    def corresponds(self, actual, op):
+        from .correspondence import agrees
+        return agrees(replace(self, original=self.representative), actual, op)
 
 
-def _prefix(t, visit):
+def _prefix(source, t, visit):
     require(_layout(t) and len(t.at) == 1 and t.at[0].labels == t.state.labels == t.out.labels,
             t, "a write and read law for this transition")
     u, = t.at
@@ -173,7 +179,15 @@ def _prefix(t, visit):
     def build(g, name, factor, x):
         require(certified_memory(t, (x,), g.counts) == ONE, t, "a fixed prefix memory")
         return g.scan(x, name, "sum", 1)
-    return _Prefix(t, tuple(map(visit, t.args)), build)
+
+    # From zero, the additive recurrence reads exactly the lower triangular sum.
+    x, = t.args
+    position = x.labels[1]
+    row = term.Label(position.name + "/prefix", term.POSITION)
+    mask = term.pred(("<=", position, row))
+    selected = term.Co((term.B, row, *x.labels[1:]), "where", (mask, x, term.Const((), 0.)))
+    prefix = term.red("sum", (position,), selected, axes=(1,))
+    return _Unrolled(source, (visit(x),), build, representative=prefix)
 
 
 def _lift(t):
@@ -204,14 +218,13 @@ def _lift(t):
 
 def reading(t, visit):
     from ..primitives import of
-    from .correspondence import agrees
     from .program import unroll as emit
     from .rules import summary
     require(core.available() and not t.reverse, t, "the verified forward transition certificate")
     step = _lift(t)
     transition = rank_one(step)
     if transition is None:
-        return _prefix(step, visit)
+        return _prefix(t, step, visit)
     eq = transition.equation
     operands = tuple(map(visit, eq.args))
 
@@ -219,18 +232,19 @@ def reading(t, visit):
         # Compare with the registered kernel's own equations, not a second attribute decoder.
         p = of(op)
         declared = type(p).defn(p, op)
-        if declared is None or not agrees(cell, declared.out, op):
+        if declared is None or not cell.corresponds(declared.out, op):
             return False
-        # The registered VJP must sum exactly the axes over which the diagonal broadcasts.
-        if transition.decay is None:
-            return True
-        from ..rulelang.semantics import condition
+        from ..rulelang.semantics import condition, quantity
         try:
-            return condition(CHANNEL_DECAY, op) == (transition.decay.labels == eq.state.labels[:-1])
+            span, memory = quantity(Attr("span"), op), quantity(MEMORY, op)
+            if eq.labels[1].count != span or eq.memory not in (span, memory) or declared.coherence != memory:
+                return False
+            # The registered VJP must sum exactly the axes over which the diagonal broadcasts.
+            return transition.decay is None or condition(CHANNEL_DECAY, op) == (transition.per == "channel")
         except KeyError:
             return False
 
-    cell = Reading(t, operands, emit(step, transition), summary(unroll, 0), original=eq, domain=domain)
+    cell = _Unrolled(t, operands, emit(step, transition), summary(unroll, 0), representative=eq, domain=domain)
     return cell
 
 
@@ -360,7 +374,7 @@ def binding(op):
     rec = term_for(of(op), op).out
     transition = rank_one(rec)
     require(transition, rec, "the rank-one write and bilinear read equations")
-    return transition, transition.bind(op)
+    return transition, transition.bind(op.inputs)
 
 
 def _other_sources(inputs, slot):
@@ -375,20 +389,21 @@ def gate_laws(op) -> dict:
     from ..channel_law import channel_law
     transition, inputs = binding(op)
     out = {}
-    for slot in ("decay", "beta") if transition.erase else ("decay",):
-        if slot in inputs:
+    gates = (transition.decay, transition.strength) if transition.erase else (transition.decay,)
+    for slot in gates:
+        if slot is not None:
             law = channel_law(inputs[slot])
             if law is not None and not law.directional:
                 others = _other_sources(inputs, slot)
                 last = () if law.last is None else (law.last,)
                 if evidence.proves("gate", *evidence.supports(law.params, law.grown, last, others)):
-                    out[slot] = law
+                    out[transition.index(slot)] = law
                     continue
-            out[slot] = None
+            out[transition.index(slot)] = None
     return out
 
 
-def independent_inputs(inputs) -> bool:
+def independent_inputs(inputs, key) -> bool:
     """Check all slot supports, including dense origins and every shared parameter.
     Widening alone does not make two readings of the same draw independent."""
     from ..channel_law import channel_law
@@ -397,7 +412,7 @@ def independent_inputs(inputs) -> bool:
         return False
     groups = [((t, "tensor"), (laws[slot].origin, "source"),
                *((p, "parameter") for p in laws[slot].params)) for slot, t in inputs.items()]
-    fans = [evidence.powers(total_size(ds)) for ds in laws["k"].fan_ins]
+    fans = [evidence.powers(total_size(ds)) for ds in laws[key].fan_ins]
     return evidence.proves("scan", evidence.sequence(evidence.supports(*groups)), evidence.sequence(fans))
 
 
@@ -426,7 +441,7 @@ def held(tensor: Tensor) -> tuple[Tensor, tuple, bool] | None:
     return tensor, held, passes
 
 
-def _unit_key(k: Tensor) -> tuple[Stated, ...] | None:
+def _self_read_unit_premises(k: Tensor) -> tuple[Stated, ...] | None:
     """What a key's unit L2 norm over its last axis rests on (none: exactly); None unless that axis holds exactly a
     unit-L2 root's normalised axes (`Primitive.unit_l2_over`, followed up exact maps)."""
     from ..primitives import of
@@ -444,16 +459,27 @@ def _unit_key(k: Tensor) -> tuple[Stated, ...] | None:
     return unit[1]
 
 
-def erasure_contracts(inputs) -> bool:
-    """Whether every erasure step's I - beta k k^T has norm at most 1, 0 <= beta ||k||^2 <= 2: unit-L2 keys
-    (`_unit_key`; in exact arithmetic both executed l2 forms give ||k|| <= 1 at any eps, their rounding is checked at
-    execution, `_rounds_to_unit`) and a write strength within [0, 2] (`Primitive.value_bounds` along held values;
-    none: 1)."""
-    if _unit_key(inputs["k"]) is None:
-        return False
-    bounds = (1, 1) if "beta" not in inputs else upstream_fact(
-        inputs["beta"], lambda primitive, producer: primitive.value_bounds(producer))
-    return bounds is not None and evidence.proves("erasure", *map(evidence.number, bounds))
+def erasure_contracts(key, strength):
+    """Certify the isolated erasure, not its composition with a possibly shrinking diagonal.
+    On k the eigenvalue is 1 − β‖k‖², so non-expansion implies the premise (trivial for k=0)."""
+    # Transport only identical coordinate frames through certified value-preserving ports.
+    frame = held(key)
+    if frame is not None:
+        root, axes, _ = frame
+        if key.dims == root.dims and axes == coordinates.source(root.name, root.dims):
+            read_through(producer for producer, _ in _kept_path(key)[0])
+            key = root
+    xs = (key,) if strength is None else (key, strength)
+    args = tuple(term.Input((term.B, term.P, *term.features(x.dims)), i) for i, x in enumerate(xs))
+
+    def step(state, k, *gates):
+        w = term.co("mul", gates[0], k) if gates else k
+        y = term.co("sub", state, term.co("mul", w, term.ein(k.labels[:-1], k, state)))
+        return y, y
+
+    labels = args[0].labels
+    rec = term.recurrence(args, (term.B, *labels[2:]), labels, ONE, step, "erasure")
+    return core.transition_radius(Op("", xs, Tensor("", key.dims)), term.Defn(rec)) is not None
 
 
 def contraction_certificate(tensor: Tensor):
@@ -466,28 +492,30 @@ def _stated(self, op, assumptions=None):
                                           INDEPENDENT_INPUTS, CHANNEL_COUPLING)
     from ..channel_law import ISOTROPIC_SOURCE, NORM_LIMIT
     transition, inputs = binding(op)
-    decay = "decay" in inputs
+    decay = transition.decay is not None
     laws = gate_laws(op)
     pooled = None in laws.values()
     chained = not pooled and any(law.fan_ins or law.sphere for law in laws.values())
     limit = chained and any(law.sphere or not evidence.proves(
-        "apart", *evidence.supports(law.params, _other_sources(inputs, slot))) for slot, law in laws.items())
+        "apart", *evidence.supports(law.params, _other_sources(dict(enumerate(op.inputs)), i)))
+        for i, law in laws.items())
     coupled = (chained and transition.erase and decay and transition.per == "channel"
-               and bool(laws["decay"].fan_ins))
+               and bool(laws[transition.index(transition.decay)].fan_ins))
     return (tuple(a for a in self.assumes if transition.erase or decay or a is not EFFECTIVE_MEMORY)
             + ((WRITE_ERASURE_NONCANCELLATION,) if transition.erase else ())
-            + ((CONTRACTION_PREMISE,) if transition.erase and not erasure_contracts(inputs) else ())
+            + ((CONTRACTION_PREMISE,) if transition.erase and not erasure_contracts(
+                inputs[transition.key], inputs.get(transition.strength)) else ())
             + ((POOLED_GATE_ENERGY,) if pooled else ()) + ((ISOTROPIC_SOURCE,) if chained else ())
-            + ((NORM_LIMIT,) if limit else ()) + (() if independent_inputs(inputs) else (INDEPENDENT_INPUTS,))
+            + ((NORM_LIMIT,) if limit else ()) + (() if independent_inputs(inputs, transition.key) else (INDEPENDENT_INPUTS,))
             + ((CHANNEL_COUPLING,) if coupled else ()))
 
 
 def _decided(op, assumptions):
     """An erasing scan's contraction premise, derived for a unit-L2 key and a write strength within [0, 2] (or none)."""
     transition, inputs = binding(op)
-    if not (transition.erase and erasure_contracts(inputs)):
+    if not (transition.erase and erasure_contracts(inputs[transition.key], inputs.get(transition.strength))):
         return ()
-    beta = "no write strength" if "beta" not in inputs else "a write strength in [0, 2]"
+    beta = "no write strength" if transition.strength is None else "a write strength in [0, 2]"
     return (Decided(CONTRACTION_PREMISE.name, Decision.DERIVED,
                     f"{op.output.name}: a unit-L2 key (||k||^2 <= 1) and {beta}: 0 <= beta ||k||^2 <= 2"),)
 
@@ -501,15 +529,15 @@ def unroll():
 
 def _self_read_issues(op, transition, inputs):
     # The radial gradient cancels only with both paths intact (claims.DELTA_RULE_SELF_READ).
-    k = inputs["k"]
-    q_held, k_held = held(inputs["q"]), held(k)
-    if not (transition.erase and "beta" not in inputs and None not in (q_held, k_held)
+    k = inputs[transition.key]
+    q_held, k_held = held(inputs[transition.probe]), held(k)
+    if not (transition.erase and transition.strength is None and None not in (q_held, k_held)
             and q_held[0] is k_held[0] and q_held[1] == k_held[1] and q_held[2] and k_held[2]):
         return ()
-    stated = _unit_key(k)
+    stated = _self_read_unit_premises(k)
     if stated is None:
         return ()
-    read_through(producer for producer, _ in _kept_path(inputs["q"])[0])       # q holds k's values
+    read_through(producer for producer, _ in _kept_path(inputs[transition.probe])[0])       # q holds k's values
     rests = "".join(f" under `{s.name}`" for s in stated)
     return (f"{op.output.name}: delta_rule reads its unit key {k.name} as its query with no write strength: "
             f"theta = ||k||^2 = 1{rests}, so o_t = v_t and the read does not depend on the keys "
@@ -517,10 +545,9 @@ def _self_read_issues(op, transition, inputs):
             "they read is degenerate",)
 
 
-def _decay_issues(op, inputs, memory):
-    if "decay" not in inputs:
+def _decay_issues(op, gate, memory):
+    if gate is None:
         return ()
-    gate = inputs["decay"]
     certificate = contraction_certificate(gate)
     if memory.le(ONE):
         return () if certificate is not None else (
@@ -535,6 +562,6 @@ def _decay_issues(op, inputs, memory):
 
 def issues(op, definition, transition):
     rec = definition.out
-    inputs = transition.bind(op)
+    inputs = transition.bind(op.inputs)
     memory = rec.memory if definition.coherence is None else definition.coherence
-    return _self_read_issues(op, transition, inputs) + _decay_issues(op, inputs, memory)
+    return _self_read_issues(op, transition, inputs) + _decay_issues(op, inputs.get(transition.decay), memory)

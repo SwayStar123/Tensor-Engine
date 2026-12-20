@@ -192,7 +192,6 @@ def slot (flat unit : Bool) (band : Option (Rat × Rat)) : Data :=
   | none => .raw flat
   | some (l,h) => .band flat l h
 
--- Plug the shared range fold in here when it lands.
 def gate (name : String) : Fact → Fact
   | .fixed d =>
     match (Scalar.activation name {}).bounds with

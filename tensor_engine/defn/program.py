@@ -52,6 +52,9 @@ class Reading:
     def source(self):
         return self.node if self.original is None else self.original
 
+    def corresponds(self, actual, op):
+        return agrees(self, actual, op)
+
     def bind(self, graph, inputs, name, factor=ONE):
         for leaf in term.walk(self.source):
             require(labelled(leaf), leaf, "the same computation and labelled axes in the expanded definition")
@@ -95,7 +98,7 @@ class Reading:
             op = y.producer
             from ..primitives.base import term_for
             definition = term_for(of(op), op)
-            require(op.inputs == xs and y.dims == dims(t) and agrees(cell, definition.out, op),
+            require(op.inputs == xs and y.dims == dims(t) and cell.corresponds(definition.out, op),
                     t, "the same computation and labelled axes in the expanded definition")
             from .rules import instantiate
             instantiate(op, definition.out, of(op).rule_set, requested=cell)
@@ -249,11 +252,11 @@ def unroll(t, transition):
     def build(g, name, factor, *xs):
         eq = transition.equation
         by_port = dict(zip(eq.at, xs, strict=True))
-        probe, direction, value, *_ = xs
         decay = by_port.get(transition.decay)
         strength = by_port.get(transition.strength)
         memory = certified_memory(t, tuple(by_port[x] for x in t.at), g.counts, decay)
-        return g.delta_rule(probe, direction, value, decay, strength, name, memory=memory, erase=transition.erase)
+        return g.delta_rule(by_port[transition.probe], by_port[transition.key], by_port[transition.value],
+                            decay, strength, name, memory=memory, erase=transition.erase)
     return build
 
 

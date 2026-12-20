@@ -596,8 +596,9 @@ def _scan_declared(op):
     """A scan's declared memory: its read memory where the whole transition contracts, else its span."""
     from tensor_engine.defn.scan import contraction_certificate, erasure_contracts
     slots = op.attrs["slots"]
+    ports = dict(zip(slots, op.inputs))
     certified = ("decay" in slots and contraction_certificate(op.inputs[slots.index("decay")]) is not None
-                 and (not op.attrs["erase"] or erasure_contracts(dict(zip(slots, op.inputs)))))
+                 and (not op.attrs["erase"] or erasure_contracts(ports["k"], ports.get("beta"))))
     return op.attrs["memory" if certified else "span"]
 
 
