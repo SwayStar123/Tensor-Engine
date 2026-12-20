@@ -117,6 +117,11 @@ def ask(text: str) -> str:
     return decode_reply(text, request(text))
 
 
+def equivalent(a: str, b: str) -> bool:
+    """Two valued wires in common label and leaf coordinates. Unknown is not permission."""
+    return available() and ask(f"equivalent {a} {b}") == "1"
+
+
 def decode_reply(text: str, reply: str) -> str:
     """Decode a raw core reply, live or tabled."""
     status, _, answer = reply.partition(" ")

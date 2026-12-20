@@ -14,7 +14,7 @@ from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import Dim, conv_extent, graph_inputs, parameter_axes
 from . import contractions, term
-from .correspondence import agrees, labelled, placed
+from .correspondence import agrees, labelled, placed, reduction_axes
 
 if TYPE_CHECKING:
     from .rules import Transfer
@@ -65,6 +65,9 @@ class Reading:
                 return values[cell]
             t = cell.node
             if isinstance(t, term.Input):
+                source = cell.source
+                require(isinstance(source, term.Input) and source.index == t.index and source.labels == t.labels
+                        and source.one_hot == t.one_hot, t, "the same input port as the source")
                 require(0 <= t.index < len(inputs), t, f"input {t.index}")
                 x = inputs[t.index]
                 require(graph.tensors.get(x.name) is x and x.dims == dims(t), t, "matching graph input dimensions")
@@ -191,7 +194,7 @@ def matmul(product, scaled, frames):
 
 def reduction(t):
     def build(g, name, factor, x):
-        axes = tuple(t.arg.labels.index(l) for l in t.over)
+        axes = reduction_axes(t)
         if all(l.sort == term.POSITION for l in t.over):
             return g.position_reduce(x, name, axes=axes, operation=t.how)
         require(all(l.sort == term.FEATURE for l in t.over), t, "a homogeneous reduction axis")
