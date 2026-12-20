@@ -203,24 +203,41 @@ def _exponent(mass):
     return None
 
 
+def _offset(x):
+    """Propose a translated port. A malformed or non-row reduction is not a cancellation."""
+    if x.fn not in ("add", "sub"):
+        return None
+    for a, b in (x.args, x.args[::-1]) if x.fn == "add" else (x.args,):
+        row = b.arg if isinstance(b, term.Stop) else b
+        if isinstance(row, term.Red) and row.arg is a:
+            return a, b
+    return None
+
+
+@fact
 def _translation(z, axes):
-    """Only propose cuts through scalar arithmetic; the core certifies translation on the actual DAG."""
+    """Only propose cuts; shift_sound certifies each intervening scalar map on its actual wire."""
     from .canonical import number, rebuild
+    from .correspondence import _local
     path, cuts = [], {}
-    x = z
+    x = outside = z
     while isinstance(x, term.Co) and x.attr is None and len(x.args) == 2:
-        a, b = x.args
-        if x.fn in ("sub", "add") and a.labels == x.labels:
-            row = b.arg if isinstance(b, term.Stop) else b
-            if isinstance(row, term.Red) and row.arg is a:
-                if row.first is not None or not set(b.labels) <= set(x.labels).difference(axes):
-                    return None
-                path.append(x)
-                cuts[x] = a
-                x = a
-                continue
-            if isinstance(b, term.Stop):
+        if pair := _offset(x):
+            source, offset = pair
+            if source.labels != x.labels or not set(offset.labels) <= set(x.labels).difference(axes):
                 return None
+            if x is not outside:
+                # A row translation at the cut must still be a row translation at the next addition.
+                segment = _local(outside, {x: term.Input(x.labels, 0)})
+                action = _character(segment, axes)
+                if action is None or action.value != action.held or action.value.kind not in ("shifted", "invariant"):
+                    return None
+            path.append(x)
+            cuts[x] = source
+            outside = x = source
+            continue
+        if any(isinstance(a, term.Stop) for a in x.args):
+            return None
         children = [a for a in x.args if number(a) is None]
         if len(children) != 1 or children[0].labels != x.labels:
             break
@@ -228,13 +245,10 @@ def _translation(z, axes):
         x = children[0]
     if not cuts:
         return z, z
-    # Each removed offset is constant on the row. The outside map must accept a row translation.
-    cut = next(reversed(cuts))
-    source = cuts[cut]
-    stripped = {source: source}
-    for node in reversed(path[:path.index(cut)+1]):
+    stripped = {outside: outside}
+    for node in reversed(path[:path.index(next(reversed(cuts)))+1]):
         stripped[node] = stripped[cuts[node]] if node in cuts else rebuild(node, stripped)
-    return source, stripped[z]
+    return outside, stripped[z]
 
 
 def _port(labels):
@@ -242,7 +256,7 @@ def _port(labels):
     return Tensor("logit", tuple(l.dim for l in labels if l.sort == term.FEATURE))
 
 
-def _certificate(out, axes):
+def _character(out, axes):
     """The input is a local logit port, not necessarily a graph input."""
     from .correspondence import labelled
     from ..graph import Op
@@ -250,9 +264,13 @@ def _certificate(out, axes):
     if (out is None or any(l.sort not in SORTS or l.packed or l.sort == term.FEATURE and l.dim is None
                            for l in out.labels)
             or not all(map(labelled, term.walk(out)))):
-        return False
+        return None
     slot = _port(out.labels)
-    result = core.row_facts(Op("", (slot,), slot), term.Defn(out), 0, axes).get(out)
+    return core.row_facts(Op("", (slot,), slot), term.Defn(out), 0, axes).get(out)
+
+
+def _certificate(out, axes):
+    result = _character(out, axes)
     return (result is not None and result.simplex == axes
             and result.value == result.held == core.Shift("invariant"))
 
@@ -283,11 +301,10 @@ def ratio(t):
     port = term.Input(source.labels, 0)
     if not _certificate(_local(t, {source: port}), axes):
         return None
-    if z is not source:
-        # A live centering can hide a nonlinear scalar map. Check again with *all* offsets removed.
-        stripped = _local(logits, {source: port})
-        if stripped is None or not _certificate(_local(t, {z: stripped}), axes):
-            return None
+    # rewrite_row: the same stop-free context consumes either logit plus an arbitrary row path
+    # (including the frozen offset of the stable representative) or just the logit.
+    if z is not source and not _certificate(_local(t, {z: port}), axes):
+        return None
     return Ratio(logits, axes)
 
 

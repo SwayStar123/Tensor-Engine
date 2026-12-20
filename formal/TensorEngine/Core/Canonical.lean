@@ -43,7 +43,8 @@ def inverse : Form → Form
   | .lit q => .lit (1 / q)
   | a => unary .inv a
 
-def scale (a : Form) (q : Rat) : Form := match a with
+def scale (a : Form) (q : Rat) : Form :=
+  if q = 1 then a else match a with
   | .lit p => .lit (p * q)
   | .binary .times x (.lit p) _ => ordered .times x (.lit (p * q))
   | _ => ordered .times a (.lit q)

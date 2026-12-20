@@ -303,12 +303,15 @@ def _rows(op, y):
     from .bounds import ratio
     from .keys import keys
     from .rows import row
-    if not (result := ratio(y)) or result.sink is not None:
+    if not (result := ratio(y)) or result.sink is not None or len(result.axes) != 1:
         return False
-    definition = t.Defn(y)
+    axis, = result.axes
+    definition = t.Defn(t.softmax(result.logits, axis))
     support = row(op, definition)
     return (support is not None and support.direct is not None and result.axes == (support.axis,)
-            and keys(op, definition).kind == "weights")
+            and not keys(op, definition).empty
+            and (support.ordered or not keys(op, t.Defn(result.logits)).empty)
+            and all(a.labels == y.labels for a in t.walk(result.logits) if isinstance(a, t.Input)))
 
 
 @dependent

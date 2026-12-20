@@ -54,6 +54,7 @@ namespace TensorEngine.Core
 
 #print axioms Term.Valued.range_sound
 #print axioms Term.Valued.shift_sound
+#print axioms Term.Valued.rewrite_row
 #print axioms Term.Valued.recenter
 #print axioms Term.Valued.vjp_zero
 #print axioms Term.Valued.simplex_sound

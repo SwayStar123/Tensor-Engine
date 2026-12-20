@@ -132,7 +132,7 @@ def proved : List (String × List String) :=
       "addWrite_sound", "pass_sound", "retain_sound", "spread_sound",
       "budget_sound"]).map ("TensorEngine.Core.InitMoment." ++ ·)),
    ("row.facts", ["TensorEngine.Core.Term.Valued.range_sound", "TensorEngine.Core.Term.Valued.shift_sound",
-     "TensorEngine.Core.Term.Valued.recenter", "TensorEngine.Core.Term.Valued.vjp_zero",
+     "TensorEngine.Core.Term.Valued.rewrite_row", "TensorEngine.Core.Term.Valued.recenter", "TensorEngine.Core.Term.Valued.vjp_zero",
      "TensorEngine.Core.Term.Valued.simplex_sound"]),
    ("fold", ["TensorEngine.Core.Fold.decide_sound"]),
    ("fold.history", ["TensorEngine.Core.Fold.history_sound"]),

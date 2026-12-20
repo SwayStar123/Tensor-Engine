@@ -260,6 +260,12 @@ POSITIVE_MASS = Stated(
     "does not change the predicted scales of weights or gradients.")
 
 
+SMOOTH_ROWS = Stated(
+    "smooth live exponential rows",
+    "Live operations in the translation are differentiable, including a unique winner at every live maximum. "
+    "Detached row offsets are held fixed in the pullback.")
+
+
 class _Ratio(Reading):
     """Justify recentering on the original wire, then bind the stable representative as usual."""
 
@@ -349,12 +355,12 @@ def _coordinate(t, visit):
         if axis.sort == term.KEY:
             if row.sink is not None:
                 return Reading(t, (visit(x),), lambda g, n, k, a: g.sink_softmax(a, n, sink=n, mask="none"),
-                               resource=row.sink, premises=(POSITIVE_MASS,))
+                               resource=row.sink, premises=(POSITIVE_MASS, SMOOTH_ROWS))
             return _Ratio(t, (visit(x),), lambda g, n, k, a: g.softmax(a, n, mask="none"),
-                          premises=(POSITIVE_MASS,))
+                          premises=(POSITIVE_MASS, SMOOTH_ROWS))
         require(axis.sort == term.FEATURE and x.labels[-1] == axis, t, "a softmax along a trailing feature")
         return _Ratio(t, (visit(x),), lambda g, n, k, a: g.feature_softmax(a, axis.dim, n),
-                      premises=(POSITIVE_MASS,))
+                      premises=(POSITIVE_MASS, SMOOTH_ROWS))
     match t.fn, t.args:
         case fn, (x,) if structure.activation(replace(t, args=(term.Input(x.labels, 0),))):
             from ..primitives.act import executed

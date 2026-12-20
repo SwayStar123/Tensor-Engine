@@ -177,6 +177,7 @@ def _coefficients(g, y, mass=True):
     assert not d.unsettled and not d.issues and not d.unsound
     if mass:
         assert any("positive mass" in s.name for s in d.stated)
+        assert any("smooth live exponential rows" == s.name for s in d.stated)
     rules = parameterize(d, ADAM)
     assert set(rules) == set(g.params) and all(not r.refused for r in rules.values())
     return {k: (r.init_std, r.multiplier, r.lr) for k, r in rules.items()}, d.numeric_scales
@@ -207,6 +208,10 @@ def _probe(case, define):
     elif case in ("softmax_live_max", "softmax_mean_shift"):
         how = "max" if case == "softmax_live_max" else "mean"
         out = _probabilities(t.co("sub", x, t.red(how, (axis,), x)))
+    elif case in ("mean_first", "mean_last"):
+        mean = t.Stop(t.red("mean", (axis,), x))
+        args = (mean, x) if case == "mean_first" else (x, mean)
+        out = _probabilities(t.co("add", *args))
     elif case == "softmax_bias":
         out = t.softmax(t.co("add", x, t.Param((axis,))), axis)
         ref = lambda: g.bias(h, "probe_0", zero_init=True)
@@ -233,7 +238,7 @@ def _probe(case, define):
 @pytest.mark.parametrize("case", [
     "softmax_noshift", "softmax_mean_shift", "softmax_live_max", "softmax_bias", "softmax_temp",
     "softmax_temp_hand", "temp_reordered", "learned_temperature", "softmax_capped",
-    "sigmoid_logits", "relu_logits", "silu_logits",
+    "sigmoid_logits", "relu_logits", "silu_logits", "mean_first", "mean_last",
 ])
 def test_ratio_coefficients(case):
     assert _probe(case, True) == _probe(case, False)
@@ -282,24 +287,33 @@ def _selected(define, normalized, compound):
     n = g.dim("n", base_size=4)
     logits = g.linear(h, n, "scores")
     values = g.input("values", (n, *h.dims), encoding="dense")
-    scores = logits if compound and define else g.feature_softmax(logits, n, "probe_0")
+    if compound and define:
+        scores = logits
+    elif compound == "sigmoid":
+        scores = g.act(logits, "sigmoid", "probe_0")
+    else:
+        scores = g.feature_softmax(logits, n, "probe_0")
     if define:
         member, feature = t.features(values.dims)
         a = t.Input((t.B, t.P, member), 0)
         v = t.Input((*a.labels, feature), 1)
         s = _probabilities(a) if compound else a
+        if compound == "sigmoid":
+            s = t.co("sigmoid", a)
         w = t.co("mul", t.Sel(s.labels, s, member, 2), s)
         if normalized:
             w = t.co("div", w, t.co("add", t.Const((), 0.), t.red("sum", (member,), w)))
-        out = t.co("mul", t.Const((), 1.), t.ein((t.B, t.P, feature), v, w))
+        out = t.ein((t.B, t.P, feature), v, w)
+        if normalized:
+            out = t.co("mul", t.Const((), 1.), out)
         y = g.define(t.Defn(out), [scores, values], "probe")
     else:
         from tensor_engine import Mono
         y = g.route(scores, values, n, Mono(), "probe", top_base_size=2, normalize=normalized)
-    return _coefficients(g, y, define and compound)
+    return _coefficients(g, y, define and compound is True)
 
 
-@pytest.mark.parametrize("normalized,compound", [(False, False), (True, False), (False, True)])
+@pytest.mark.parametrize("normalized,compound", [(False, False), (True, False), (False, True), (False, "sigmoid")])
 def test_respelled_selected_sum(normalized, compound):
     assert _selected(True, normalized, compound) == _selected(False, normalized, compound)
 
@@ -317,3 +331,76 @@ def test_agrees_requires_core_for_nonidentical_arithmetic(monkeypatch):
     monkeypatch.setattr(core, "_LIB", None)
     assert not agrees(cell, actual, op)
     assert not agrees(cell, t.co("mul", x, t.Const((), 2.)), op)
+
+
+@pytest.mark.parametrize("sink", [False, True])
+def test_key_row_coefficients(sink):
+    def build(define):
+        g, x, _ = _graph()
+        heads = g.dim("heads", base_size=2)
+        q, k, v = (g.linear(x, (heads, *x.dims), n) for n in ("q", "k", "v"))
+        scores = g.contract(q, k, x.dims, "scores", scale=None)
+        if define:
+            axis = t.Label("key", t.KEY)
+            head = t.feature(heads)
+            z = t.Input((t.B, t.P, axis, head), 0)
+            out = t.softmax(z, axis, sink=t.Param((head,)) if sink else None)
+            wrong = t.Input((t.B, t.P, head, axis), 0)
+            with pytest.raises(DerivationError, match="physical input axis"):
+                g.define(t.Defn(t.softmax(wrong, axis)), [scores], "wrong")
+            weights = g.define(t.Defn(out), [scores], "weights")
+        elif sink:
+            weights = g.sink_softmax(scores, "weights", sink="weights", mask="none")
+        else:
+            weights = g.softmax(scores, "weights", mask="none")
+        y = g.attend(weights, v, "attended")
+        return _coefficients(g, g.linear(y, x.dims, "merge"), define)
+    assert build(True) == build(False)
+
+
+def test_rows_require_the_query_prefix_on_the_exact_score_port(monkeypatch):
+    from tensor_engine.defn.queries import _rows
+    g, x, _ = _graph()
+    q = g.linear(x, (x.dims[0], g.dim("inner", base_size=3)), "q")
+    scores = g.contract(q, q, q.dims[-1], "scores")
+    op = g.softmax(scores, "weights").producer
+    key = t.Label("key", t.KEY)
+    feature, = t.features(x.dims)
+    z = t.Input((t.B, t.P, key, feature), 0)
+
+    def masked(target):
+        visible = t.Pred((target, key), ("<=", key, target))
+        logits = t.Co(z.labels, "where", (visible, z, t.Const((), -float("inf"))))
+        return t.softmax(logits, key)
+    assert _rows(op, masked(t.P))
+    assert not _rows(op, masked(t.B))
+    assert not _rows(op, masked(feature))
+    monkeypatch.setattr(core, "_LIB", None)
+    assert not _rows(op, masked(t.P))
+    from tensor_engine.defn.bounds import ratio as certified
+    assert certified(t.softmax(z, key, sink=t.Param((feature,)))) is None
+
+
+def test_uncertified_selector_reordering_refuses(monkeypatch):
+    g = Graph()
+    n, d = (g.dim(name, base_size=4) for name in ("n", "d"))
+    s = g.input("scores", n, encoding="dense")
+    v = g.input("values", (n, d), encoding="dense")
+    m, feature = t.features(v.dims)
+    x = t.Input((t.B, t.P, m), 0)
+    w = t.co("mul", t.Sel(x.labels, x, m, 2), x)
+    out = t.ein((t.B, t.P, feature), t.Input((*x.labels, feature), 1), w)
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.raises(DerivationError, match="same computation"):
+        g.define(t.Defn(out), [s, v], "probe")
+
+def test_live_max_ties_have_the_same_pullback_but_smoothness_is_not_inferred():
+    op, x, z = inputs()
+    z = torch.ones_like(z, requires_grad=True)
+    over = x.labels[-1:]
+    out = _probabilities(t.co("sub", x, t.red("max", over, x)))
+    y = interpret(t.Defn(out), op, [z], None, CTX)
+    seed = torch.arange(y.numel(), dtype=DT).reshape_as(y)
+    actual, = torch.autograd.grad(y, z, seed)
+    expected, = torch.autograd.grad(z.softmax(-1), z, seed)
+    torch.testing.assert_close(actual, expected)

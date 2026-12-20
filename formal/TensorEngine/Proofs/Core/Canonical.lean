@@ -57,6 +57,9 @@ lemma comm_ok (op : Op) (a b : Form) :
 lemma scale_ok (a : Form) (q : ℚ) :
     denote e d (scale a q) = double .mul (denote e d a) (literal q) := by
   unfold scale
+  split
+  · subst q
+    simp [double, Fn.apply, Fn.partial, literal]
   split <;> simp [ordered, denote, double, opFn, Fn.apply, Fn.partial, literal, mul_assoc, mul_comm]
 
 lemma times_ok (a b : Form) :

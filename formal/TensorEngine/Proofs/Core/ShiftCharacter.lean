@@ -365,6 +365,34 @@ theorem shift_sound (ht : t.evaluable) (sz : t.Sized e) (hr : t.Source r)
       cases w <;> simpa only [reduceValue, Ops.ofNat_real, Env.shift_ext] using h
 
 
+/-- Cut a translated operand out of a stop-free context. The offset may depend on all inputs,
+    and may be live, held at its original value, or composed of both. Along every input direction
+    the translated program has the same values and the unshifted context's reverse sweep. -/
+theorem rewrite_row (ht : t.evaluable) (sz : t.Sized e) (hr : t.Source r)
+    (inv : t.charAt r false t.term.root = Character.fixed) (free : t.StopFree)
+    (hs : t.Smooth e) {dy : Tensor ℝ} (hdy : Reads dy (· ∈ t.labelsOf t.term.root))
+    (d : Dir) (offset : ℝ → Tensor ℝ) (row : ∀ s, Reads (offset s) (· ∈ r.rest)) :
+    let translated := fun s => t.eval ((e.shift d s).shift (r.dir (offset s)) 1)
+    (∀ s c, Inside e c → translated s c = t.eval (e.shift d s) c) ∧
+    HasDerivAt (fun s => pair e.ext (t.labelsOf t.term.root) dy (translated s)) (t.vjp e dy d) 0 := by
+  intro translated
+  have eq : ∀ s c, Inside e c → translated s c = t.eval (e.shift d s) c := by
+    intro s c hc
+    have size : t.Sized (e.shift d s) := ⟨sz.pos, sz.exact⟩
+    have h := shift_sound ht size hr (row s) 1 false (t.evaluable_root ht) c hc
+    rw [inv, Character.fixed_iff] at h
+    exact h
+  refine ⟨eq, ?_⟩
+  have same : (fun s => pair e.ext (t.labelsOf t.term.root) dy (translated s)) =
+      fun s => pair e.ext (t.labelsOf t.term.root) dy (t.eval (e.shift d s)) := by
+    funext s
+    apply boxSum_congr
+    intro c h1 h2
+    have inside : Inside e (fun _ => 0) := sz.pos
+    exact congrArg (dy c * ·) (eq s c (inside.inBox ⟨h1,h2⟩))
+  rw [same]
+  exact t.vjp_hasDerivAt_eval ht free e hs hdy d
+
 noncomputable def peak (e : Env ℝ) (r : Row) : Tensor ℝ :=
   boxMax e.ext r.axes (fun d => e.input r.port (r.labels.map d))
 

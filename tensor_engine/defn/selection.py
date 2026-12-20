@@ -44,14 +44,16 @@ def _measure(weight, axis):
         weight, total, floor = normalized
         if total.over != (axis,) or not isinstance(floor, term.Const) or floor.labels:
             return None
-    factors = _product(weight)
+    if not isinstance(weight, term.Co) or weight.fn != "mul" or weight.attr is not None:
+        return None
+    factors = weight.args
     if len(factors) != 2:
         return None
     for i, indicator in enumerate(factors):
         if not isinstance(indicator, term.Sel) or indicator.along != axis or indicator.finite:
             continue
         score = factors[1-i]
-        if not isinstance(score, term.Input):
+        if own_sum(score):
             row = ratio(score)
             if row is None or row.axes != (axis,) or row.sink is not None:
                 continue
