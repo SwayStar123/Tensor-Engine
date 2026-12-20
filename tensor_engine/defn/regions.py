@@ -1,16 +1,18 @@
 """One scalar DAG, its differential, and the laws on which the chart exponents are read."""
 from __future__ import annotations
 
+import math
 import sys
 from fractions import Fraction
 from functools import lru_cache
+from types import SimpleNamespace
 
 from .. import core, gauss_quad, rulelang as r
 from ..activations import ACTIVATIONS, resolve
 from ..assumptions import CHART_LAW
 from ..errors import DerivationError
 from . import diff, term
-from .canonical import number
+from .canonical import number, rebuild
 from .correspondence import _local
 from .program import require
 
@@ -127,12 +129,56 @@ def _programs(out):
     return tangent, frozenset(n.fn for n in nodes if isinstance(n, term.Co) and n.fn in _REGISTERED)
 
 
+def _executed_constants(out):
+    """Project literal casts and closed subexpressions through the kernel, never sample the input."""
+    from ..uniform_value import DTYPES
+    from .run import interpret
+    nodes = term.walk(out)
+    # Small dyadic literals are common to every dtype; no kernel needed
+    # unless at least one operation can execute without the input.
+    def needs_cast(n):
+        if (q := number(n)) is not None:
+            return q.numerator.bit_length() > 8
+        return isinstance(n, term.Co) and all(isinstance(a, term.Const) for a in n.args)
+
+    if not any(map(needs_cast, nodes)):
+        return
+    try:
+        import torch
+    except ImportError:
+        require(False, out, "the execution dtype kernels to certify scalar literal precision")
+
+    for name in DTYPES:
+        ctx = SimpleNamespace(dtype=getattr(torch, name))
+        mapped = {}
+        for n in nodes:
+            value = n
+            if isinstance(n, term.Co) and any(mapped[a] is not a for a in n.args):
+                value = rebuild(n, mapped)
+            if isinstance(value, term.Const) or (isinstance(value, term.Co) and
+                                                all(isinstance(a, term.Const) for a in value.args)):
+                q = float(interpret(term.Defn(value), None, [], None, ctx))
+                require(math.isfinite(q), n, f"finite constants at {name} precision")
+                if q != number(n):
+                    value = term.Const((), q)
+            mapped[n] = value
+        yield name, mapped[out]
+
+
 @lru_cache(maxsize=512)
 def _profile(out, tangent, positive, negative):
+    side = 1 if positive else -1 if negative else None
     result = core.chart_profile(out, tangent, positive, negative)
     require(result is not None, out,
             "a value and derivative in the verified scalar chart calculus with certified domain and within the term budget")
-    _unit((out, tangent), 1 if positive else -1 if negative else None)
+    _unit((out, tangent), side)
+    for dtype, rounded in _executed_constants(out):
+        if rounded is out:
+            continue
+        slope = diff.scalar(rounded)
+        require(slope is not None and core.chart_profile(rounded, slope, positive, negative) == result,
+                out, f"the same certified scalar profile at {dtype} precision")
+        _unit((rounded, slope), side, dtype)
     return result
 
 
@@ -183,33 +229,7 @@ class _Quadrature(gauss_quad.Program):
         return super()._push(op, *args)
 
 
-def _literal_budget(out):
-    """Closed arithmetic must fit the smallest significand (bfloat16).
-    Bound integer storage before each operation, without evaluating cancellations."""
-    fixed = {}
-    for n in term.walk(out):
-        if (q := number(n)) is not None:
-            require(not q or Fraction(1, 2**14) <= abs(q) <= 256, n,
-                    "a literal within the common precision budget")
-            fixed[n] = q.numerator.bit_length() if q.denominator == 1 else None
-        elif isinstance(n, term.Co) and all(a in fixed for a in n.args):
-            sizes = [fixed[a] for a in n.args]
-            size = None
-            if None not in sizes:
-                if n.fn in ("add", "sub"):
-                    size = max(sizes) + 1
-                elif n.fn == "mul":
-                    size = sum(sizes)
-                elif n.fn == "neg":
-                    size, = sizes
-                elif n.fn == "sq":
-                    size = 2 * sizes[0]
-            if len(sizes) > 1:
-                require(size is not None and size <= 8, n, "closed arithmetic within the common precision budget")
-            fixed[n] = size
-
-
-def _unit(pair, side):
+def _unit(pair, side, dtype=None):
     """Certify strictly positive moments, not a floating sample of a possibly cancelling expression."""
     b = _Quadrature(pair[0])
     x = b.var() if side is None else b.rat(side)
@@ -222,13 +242,18 @@ def _unit(pair, side):
         else:
             slots[n] = _instruction(b, n, *(slots[a] for a in n.args))
     squares = [b.sq(slots[a]) for a in pair]
-    _literal_budget(pair[0])
+    if dtype is None:
+        for node in term.walk(pair[0]):
+            if (q := number(node)) is not None:
+                require(not q or Fraction(1, 2**14) <= abs(q) <= 256, node,
+                        "a literal within the common precision budget")
     try:
         bounds = gauss_quad.expectations(b, squares, sizes=lambda _: (1, 1), tolerance=1e-3)
     except DerivationError as e:
         raise DerivationError(f"missing unit scalar chart certificate: {e}") from e
     for what, (lo, _) in zip(("value", "derivative"), bounds):
-        require(lo > 0, pair[0], f"a positive {what} second-moment certificate (possible cancellation)")
+        require(lo > 0, pair[0],
+                f"a positive {what} second-moment certificate at {dtype or 'reference'} precision (possible cancellation)")
 
 
 def _instruction(b, n, x, y=None):

@@ -7,7 +7,7 @@ from ..defn import regions, rules, scalar, term
 from ..defn.canonical import rebuild
 from ..defn.program import require
 from ..defn.run import interpret
-from .base import Dependence, Primitive, Sums, _upstream, scoped_memo
+from .base import ANY, Dependence, Primitive, Sums, _upstream, scoped_memo
 
 
 def _copy_path(source):
@@ -25,7 +25,10 @@ def _copy_path(source):
                     blocked = True
                     break
                 flips.update(proof.flips)
-        known[op] = blocked or bool(of(op).copy_flow(op, [frozenset()] * len(op.inputs), shared=False))
+        rule = of(op)
+        copies = [frozenset()] * len(op.inputs)
+        known[op] = (blocked or bool(rule.copy_flow(op, copies, shared=False))
+                     or any(ANY in k for k in rule.invariance(op, frozenset(), copies)))
     return known.get(source.producer, False)
 
 

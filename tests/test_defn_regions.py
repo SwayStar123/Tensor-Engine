@@ -605,3 +605,42 @@ def test_closed_arithmetic_needs_a_common_precision_budget():
     y = g.define(multiplier(8, True), [h], "small")
     _execution(g, h, y, lambda a: a)
     _coefficients(g, y)
+
+
+def test_singleton_reduction_can_zero_independent_writes():
+    from tensor_engine.onset import onset
+    g, h, _ = _lift()
+    one, pair = g.dim("one", base_size=1), g.dim("pair", base_size=2)
+    s = g.linear(h, one, "seed")
+    p = g.feature_softmax(s, one, "singleton")
+    h = g.offset(p, "shift", value=-1.)
+    logits = g.concat([g.linear(h, one, name) for name in ("left", "right")], (pair,), "parts")
+    p = g.feature_softmax(logits, pair, "prob")
+    x = t.Input((t.B, t.P, *t.features(p.dims)), 0)
+    y = g.define(t.Defn(co("sub", x, c(.5))), [p], "center")
+    g.loss(g.linear(y, g.dim("out"), "last"))
+    with pytest.raises(DerivationError, match="uniform-input onset"):
+        onset(g)
+
+
+@pytest.mark.parametrize("dtype", [torch.float16, torch.float32, torch.bfloat16, torch.float64])
+def test_constant_folding_and_literal_casts_preserve_nonzero_moments(dtype):
+    g, h, x = _lift()
+    a = g.act(h, "relu", "gate")
+
+    def root(q):
+        return co("mul", x, co("sqrt", co("sq", c(q))))
+
+    def gap(q, scale=256):
+        return co("mul", c(scale), co("mul", c(scale), co("sub", co("mul", x, c(q)), x)))
+
+    for expr in (root(2**-13), gap(1 + 2**-25)):
+        with pytest.raises(DerivationError, match="precision"):
+            g.define(t.Defn(expr), [a], "unsafe")
+    for name, expr, multiplier in (("root", root(.5), .5), ("gap", gap(1 + 2**-7, 64), 32.)):
+        op = g.define(t.Defn(expr), [a], name).producer
+        z = torch.ones(1, 1, 8, dtype=dtype, requires_grad=True)
+        from types import SimpleNamespace
+        actual = of(op).defn(op).executes_as([z], None, SimpleNamespace(dtype=dtype))
+        torch.testing.assert_close(actual, multiplier * z)
+        torch.testing.assert_close(torch.autograd.grad(actual.sum(), z)[0], multiplier * torch.ones_like(z))
