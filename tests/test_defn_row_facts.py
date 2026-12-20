@@ -217,6 +217,17 @@ def _probe(case, define):
         mean = t.Stop(t.red("mean", (axis,), x))
         args = (mean, x) if case == "mean_first" else (x, mean)
         out = _probabilities(t.co("add", *args))
+    elif case == "biased_cap":
+        out = _probabilities(t.co("add", t.co("tanh", x), t.Param((axis,))))
+        ref = lambda: g.bias(g.act(h, "tanh", "probe_0"), "probe_1", zero_init=True)
+    elif case == "learned_gate":
+        gate = t.co("mul", t.co("sigmoid", x), t.Param((), start=t.Start.ONES))
+        out = _probabilities(t.co("sub", gate, t.red("mean", (axis,), gate)))
+        ref = lambda: g.gain(g.act(h, "sigmoid", "probe_0"), "probe_1", ())
+    elif case == "tempered_silu":
+        z = t.co("silu", t.co("div", x, two))
+        out = _probabilities(t.co("sub", z, t.red("max", (axis,), z)))
+        ref = lambda: g.act(g.scale(h, Mono(), "probe_0", base_factor=.5), "silu", "probe_1")
     elif case == "softmax_bias":
         out = t.softmax(t.co("add", x, t.Param((axis,))), axis)
         ref = lambda: g.bias(h, "probe_0", zero_init=True)
@@ -244,6 +255,7 @@ def _probe(case, define):
     "softmax_noshift", "softmax_mean_shift", "softmax_live_max", "softmax_bias", "softmax_temp",
     "softmax_temp_hand", "temp_reordered", "learned_temperature", "softmax_capped",
     "sigmoid_logits", "relu_logits", "silu_logits", "mean_first", "mean_last",
+    "biased_cap", "learned_gate", "tempered_silu",
 ])
 def test_ratio_coefficients(case):
     assert _probe(case, True) == _probe(case, False)
@@ -378,6 +390,8 @@ def test_key_row_coefficients(sink):
             with pytest.raises(DerivationError, match="physical input axis"):
                 g.define(t.Defn(t.softmax(wrong, axis)), [scores], "wrong")
             weights = g.define(t.Defn(out), [scores], "weights")
+            if sink:
+                assert any("intermediate offset" in p.statement for p in g.stated)
         elif sink:
             weights = g.sink_softmax(scores, "weights", sink="weights", mask="none")
         else:
@@ -842,3 +856,35 @@ def test_sink_kernel_cannot_reshape_a_head_across_an_extra_position():
     with pytest.raises(DerivationError, match="extra logit layout"):
         g.define(t.Defn(out), [scores], "weights")
     assert not g.params
+
+
+def test_bare_pair_placement_needs_the_core(monkeypatch):
+    g, h, _ = _graph()
+    scores = g.contract(h, h, h.dims, "scores")
+    definition = t.Defn(t.Input((t.B, t.P, t.Label("key", t.KEY)), 0))
+    assert g.define(definition, [scores], "plain") is scores
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.raises(DerivationError, match="physical input axis"):
+        g.define(definition, [scores], "unsupported")
+
+
+def test_synthetic_ports_refuse_unencodable_labels():
+    from tensor_engine.defn.bounds import ratio as certified
+    axis = t.Label("key", t.KEY)
+    _, x, _ = inputs()
+    for label in (t.Label("storage", t.STORAGE), t.Label("packed", t.FEATURE, packed=x.labels[1:])):
+        z = t.Input((t.B, t.P, axis, label), 0)
+        assert not certified(t.softmax(z, axis))
+        assert not certified(t.softmax(z, axis, sink=t.Param((label,))))
+
+
+def test_scalar_values_need_a_selection_law():
+    g = Graph()
+    n = g.dim("members", base_size=3)
+    scores, values = (g.input(k, n, encoding="dense") for k in ("scores", "values"))
+    axis = t.feature(n)
+    s = t.Input((t.B, t.P, axis), 0)
+    w = t.co("mul", s, t.Sel(s.labels, s, axis, 2))
+    out = t.ein((t.B, t.P), w, t.Input(s.labels, 1))
+    with pytest.raises(DerivationError, match="scalar.*selection|selection.*scalar"):
+        g.define(t.Defn(out), [scores, values], "probe")

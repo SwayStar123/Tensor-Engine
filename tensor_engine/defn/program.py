@@ -251,6 +251,7 @@ def selected(t, parts):
     scale = multiplier.value
 
     def build(g, name, factor, s, v):
+        require(len(v.dims) >= 2, t, "a selection law for scalar member values")
         # A gather takes its complete leading shape from the indices, unlike a broadcasting Ein.
         left, right = s.physical_layout, v.physical_layout
         require(left is not None and right is not None and None not in left

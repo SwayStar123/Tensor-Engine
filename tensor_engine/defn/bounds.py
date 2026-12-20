@@ -280,10 +280,7 @@ def _character(out, axes):
     """The input is a local logit port, not necessarily a graph input."""
     from .correspondence import labelled
     from ..graph import Op
-    from .reads import SORTS
-    if (out is None or any(l.sort not in SORTS or l.packed or l.sort == term.FEATURE and l.dim is None
-                           for l in out.labels)
-            or not all(labelled(x) and _declared(x) for x in term.walk(out))):
+    if out is None or not all(labelled(x) and _declared(x) for x in term.walk(out)):
         return None
     slot = _port(out.labels)
     return core.row_facts(Op("", (slot,), slot), term.Defn(out), 0, axes).get(out)
@@ -339,7 +336,7 @@ def _offset_step(x):
     facts = core.row_facts(op, definition)
     if not facts:
         return False
-    # Stay inside the operand envelope or a certified bounded image. Unrestricted arithmetic can overflow.
+    # Limit the syntax of proposed cuts. Finiteness of executed intermediates remains a premise.
     if isinstance(x, term.Red):
         return x.how in ("mean", "max")
     if isinstance(x, term.Stop) or x.fn in ("max", "min"):

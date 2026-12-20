@@ -256,7 +256,8 @@ def identity():
 
 POSITIVE_MASS = Stated(
     "positive mass in floating-point exponential rows",
-    "Source and emitted rows retain finite positive total mass. Rounding (including underflow of individual "
+    "Every intermediate offset is finite in execution and source and emitted rows retain finite positive total "
+    "mass. Rounding (including underflow of individual "
     "entries) preserves the predicted scales of weights and gradients.")
 
 

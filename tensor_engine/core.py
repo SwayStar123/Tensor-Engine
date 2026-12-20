@@ -469,8 +469,11 @@ def row_facts(op, defn, port=None, axes=()) -> dict:
 
     if any((r := visible_keys(x)) and r.hidden == MASKED for x in op.inputs):
         return {}
-    if not all(finite_literal(x) and executor_matches(x) for x in term.walk(defn.out)):
-        return {}
+    for x in term.walk(defn.out):
+        if not finite_literal(x) or not executor_matches(x):
+            return {}
+        if any(l.sort not in reads.SORTS or l.packed or l.sort == term.FEATURE and l.dim is None for l in x.labels):
+            return {}
     wire, labels = reads.valued(op, defn, "row.facts")
     ids = {lab: i for i, lab in enumerate(labels)}
     over = [ids.get(lab) for axis in axes for lab in axis.packed or (axis,)]

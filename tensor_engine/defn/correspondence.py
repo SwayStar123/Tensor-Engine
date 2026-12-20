@@ -35,7 +35,7 @@ def placed(x, t):
         return False
     features = tuple(l for l in t.labels if l.sort == term.FEATURE)
     axes = (term.bind_axes(layout, x.dims, features, pairwise=True)
-            if any(l.sort == term.KEY for l in t.labels) else term.laid_out(x, features))
+            if core.available() and any(l.sort == term.KEY for l in t.labels) else term.laid_out(x, features))
     return all(_axis(a, b) for a, b in zip(axes, t.labels, strict=True))
 
 
