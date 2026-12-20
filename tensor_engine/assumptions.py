@@ -1490,6 +1490,11 @@ ROW_QUOTIENT_MOMENTS = Stated(
     "The floor is nonnegative, the row mean square m has positive finite expectation and E[(m/E[m])^2] "
     "is bounded uniformly in width.")
 
+SUM_SEPARATION = Stated(
+    "signed sum separation",
+    "At init the two square-integrable summands have E[XY] ≥ -ρ RMS(X) RMS(Y) for some uniform 0 ≤ ρ < 1. "
+    "Then the sum has the larger order by noncancel_correlated and add_bound; orthogonality is not needed.")
+
 ORTHOGONAL_ADDENDS = Stated(
     "orthogonal addends",
     "At init the entries X and Y added have E[XY] = 0 (for a fixed offset, E[X] = 0). Independence only "

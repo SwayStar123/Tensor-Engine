@@ -40,7 +40,11 @@ def test_product_selects_the_law_at_the_actual_coupling():
 
 
 def test_cross_moment_needs_a_centred_summand():
-    assert ORTHOGONAL_ADDENDS in _read(lambda g, x, a, h: g.add(a, a)).stated
+    from tensor_engine.assumptions import SUM_SEPARATION
+    # Equal summands are not orthogonal. Their sum only needs a non-cancellation bound.
+    same = _read(lambda g, x, a, h: g.add(a, a))
+    assert ORTHOGONAL_ADDENDS not in same.stated
+    assert SUM_SEPARATION in same.stated
     centred = _read(lambda g, x, a, h: g.add(a, g.linear(x, h, "B")))
     assert any(d.name == ORTHOGONAL_ADDENDS.name and d.outcome == "derived" for d in centred.decided)
     assert ORTHOGONAL_ADDENDS not in centred.stated

@@ -195,6 +195,7 @@ STATED_FACTORIES = {"assumptions.per_op": 0}
 
 # Audited dispositions keyed by assumption name; tests require complete coverage.
 ASSUMPTION_DISPOSITIONS = {
+    "signed sum separation": "conditional lower bound — negative correlation can approach minus one",
     "independent drawn action": "conditional init law — a shared draw can correlate with its operand",
     "monomial domain": "conditional domain restriction — positive RMS and no zeros in denominators",
     "monomial moments": "conditional upper bound — normalised powers can have unbounded moments",

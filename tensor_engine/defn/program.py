@@ -188,7 +188,7 @@ def arithmetic(t, args):
                 a, b = b, a
                 signed_port = 0
         fn = "add"
-    elif isinstance(a.node, term.Param) and b.build is not None:
+    elif isinstance(a.node, term.Param) and (b.build is not None or isinstance(b.node, term.Input)):
         a, b = b, a
     leaf = b.node
     inline = b.build is None and isinstance(leaf, (term.Param, term.Const, term.Buf, term.Fac))

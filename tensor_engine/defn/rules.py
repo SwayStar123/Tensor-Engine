@@ -524,8 +524,10 @@ def read(t: term.Term, *, local=False) -> Reading:
     known, sources = {}, {}
     carriers = set()
     bounded = set()
-    # Scope and selection readers bind the exact shared body, outside TermEval's arithmetic.
-    if not any(isinstance(x, (term.Fold, term.Rec, term.Sel)) for x in term.walk(t)):
+    # The correspondence wire can name only one stored weight. Never reorder across allocations.
+    nodes = term.walk(t)
+    scoped = any(isinstance(x, (term.Fold, term.Rec, term.Sel)) for x in nodes)
+    if not scoped and sum(isinstance(x, term.Param) for x in nodes) <= 1:
         proposal = canonical(t, sources=sources, port=_peer_source)
         sources[proposal] = t
         t = proposal
@@ -608,16 +610,30 @@ class ProductRules(r.RuleSet):
         return names + (self.joint_value.name,) if not lean and direction in (None, "forward") else names
 
 
+@cache
+def _moment_reading(declared):
+    """Match the generated program, not the kernel name. Only these programs read two plain ports."""
+    from ..assumptions import INDEPENDENT_FACTORS, ORTHOGONAL_ADDENDS, SUM_SEPARATION
+    if isinstance(declared, ProductRules):
+        return INDEPENDENT_FACTORS, replace(declared, forward=declared.joint_value)
+    if declared.source is None and declared.forward_homogeneity is None:
+        addition = edge("add", None).rule_set(declared.name)
+        if _replay_program(declared) == _replay_program(addition):
+            # ADD_BOUND above and NONCANCEL_CORRELATED below give max, even with negative correlation.
+            ports = Cat(*(value for _, value in addition.forward.args))
+            return ORTHOGONAL_ADDENDS, replace(declared, forward=r.Under((SUM_SEPARATION,), ports))
+
+
 def forward(declared, op, xs, p, ctx):
     """Select the conditional rule-language reading on the graph being evaluated, outside op memoisation."""
     from .. import core, measurable
-    from ..assumptions import INDEPENDENT_FACTORS
     from ..rulelang import semantics
-    if isinstance(declared, ProductRules) and hasattr(ctx, "graph"):
+    if (choice := _moment_reading(declared)) and hasattr(ctx, "graph"):
+        premise, alternative = choice
         bound = ctx.graph.tensors.get(op.output.name) is op.output
         facts = measurable.analyse(ctx.graph).moments if bound and core.available() else {}
-        if facts.get(op.output.name) != INDEPENDENT_FACTORS.name:
-            declared = replace(declared, forward=declared.joint_value)
+        if facts.get(op.output.name) != premise.name:
+            declared = alternative
     return semantics.forward(declared, op, xs, p, ctx)
 
 
@@ -646,10 +662,17 @@ def instantiate(op, out, declared, *, requested=None):
             require(pointwise.copies(op, axes) is not None, out,
                     "a bound extent for the peer broadcast")
     cell = read(out, local=True)
-    if cell.table:
+    if cell.build is None or cell.table:
         from ..primitives import of
         from .memo import term_for
-        require(out is term_for(of(op), op).out, out, "the executed multiplier including its table and inverse")
+        actual = term_for(of(op), op).out
+        if actual is not out:
+            def bindings(terms):
+                return {(type(v), getattr(v, "index", None), v.labels) for v in terms
+                        if isinstance(v, (term.Input, term.Param))}
+            require(bindings(nodes) == bindings(term.walk(actual)), out, "the executed port and storage axes")
+    if cell.table:
+        require(out is actual, out, "the executed multiplier including its table and inverse")
         if any(isinstance(v, term.Co) and v.fn == "div" for v in nodes):
             from .bounds import known_scale
             require(known_scale(op, out), out, "a certified nonzero denominator for the executed table")

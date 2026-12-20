@@ -49,9 +49,7 @@ def _drawn_gain(g, x, name, dims):
 
 
 def _reweighted(g, x):
-    w = g.bias(g.zero(x, "carrier"), "w", x.dims, zero_init=False)
-    left = g.offset(g.scale(w, Mono(), "negative", base_factor=-1.), "left", value=1.)
-    return g.add(g.mul(x, left, "start"), g.mul(w, g.act(x, "tanh", "end"), "weighted"), "probe")
+    return g.lerp(x, g.act(x, "tanh", "end"), "probe", "w", x.dims)
 
 
 def _difference(g, a, b):
@@ -62,10 +60,14 @@ def _coefficients(g, y):
     g.loss(g.linear(y, g.dim("classes", base_size=4), "head"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     assert not d.unsound and not d.issues and not d.unsettled
+    from tensor_engine.assumptions import ORTHOGONAL_ADDENDS
+    for op in g.ops:
+        if len(op.inputs) > 1:
+            assert ORTHOGONAL_ADDENDS not in d.op_stated.get(op.output.name, ())
     params = parameterize(d, ADAM)
     assert set(params) == set(g.params) and all(not r.refused for r in params.values())
     return d.forward[y.name], [
-        (parameter_law(p.init_use), params[k].init_std, params[k].multiplier, params[k].lr, params[k].eps)
+        (parameter_law(p.init_use), d.params[k].grad, params[k].init_std, params[k].multiplier, params[k].lr, params[k].eps)
         for k, p in g.params.items()]
 
 
