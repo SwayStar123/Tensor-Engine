@@ -20,7 +20,7 @@
     "dependence": ["act", "add", "attend", "bias", "concat", "contract", "delta_rule", "depth_push", "depth_read", "depth_stack", "dropout", "expand", "feature_reduce", "feature_softmax", "gain", "grouped", "hyper_residual", "keymask", "lerp", "linear", "mix", "mul", "norm", "offset", "pool", "position_reduce", "reshape", "residual", "rope", "route", "scale", "scan", "score_bias", "shortconv", "sink_softmax", "sinkhorn", "softmax", "spatial_pool", "spatial_transform", "stop_gradient", "stream", "stream_map", "unfold", "zero"],
     "entry_tail": ["act", "add", "bias", "feature_reduce", "gain", "grouped", "linear", "mul", "norm", "offset", "reshape", "scale", "scan", "score_bias", "stream_map"],
     "equivariant": ["act", "add", "bias", "expand", "feature_reduce", "feature_softmax", "gain", "grouped", "hyper_residual", "linear", "mix", "mul", "norm", "offset", "residual", "scale", "score_bias", "stream", "stream_map"],
-    "first_step": ["attend", "concat", "contract", "expand", "feature_reduce", "feature_softmax", "hyper_residual", "keymask", "lerp", "linear", "mix", "norm", "pool", "reshape", "rope", "shortconv", "sink_softmax", "sinkhorn", "softmax"],
+    "first_step": ["attend", "concat", "contract", "feature_softmax", "hyper_residual", "keymask", "lerp", "linear", "mix", "norm", "pool", "rope", "shortconv", "sink_softmax", "sinkhorn", "softmax"],
     "first_step_excluded": ["delta_rule", "depth_push", "depth_read", "depth_stack", "feature_softmax", "grouped", "position_reduce", "route", "scan", "score_bias", "spatial_pool", "spatial_transform", "unfold"],
     "first_step_profile": ["attend", "concat", "linear", "norm", "reshape", "rope"],
     "forward_zero": ["grouped", "position_reduce", "rope", "scan", "spatial_transform"],

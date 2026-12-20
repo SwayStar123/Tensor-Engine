@@ -1288,6 +1288,7 @@ class StepContext:
     tracked: frozenset[str]                             # tensors a trained gradient reads (`onset.gradient_tracked`)
     coherent: frozenset[str] = frozenset()              # sums over copies read coherent at init (`coherent_copy_sums`)
     bounded: Mapping[str, Stated] = field(default_factory=dict)  # of those, sums over copies not identical: a bound
+    examined: frozenset[str] = frozenset()              # the sites `provenance.copy_sums` read for coherence
     token_probs: Sequence[float] | None = None          # unigram probabilities of a one-hot token input (None: uniform)
     stated: dict = field(default_factory=dict)          # the assumptions the rules applied (`state`), in order
     graph_inputs: dict = field(default_factory=dict)    # graph input tensor -> its statistics
@@ -2014,14 +2015,16 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
                                    "an identically zero gradient, so there is no first step")
     tracked = frozenset(name for name, flag in gradient_tracked(graph).items() if flag)
     with scoped(model.derivation_init):
-        bounded = {c.site: coherent_copies_stated(c) for c in copy_sums(graph) if c.site in model.bounded_copies}
+        sums = copy_sums(graph)
+        bounded = {c.site: coherent_copies_stated(c) for c in sums if c.site in model.bounded_copies}
+        examined = frozenset(c.site for c in sums)
     facts = measurable.analyse(graph)
     # eps unused: only transform / lr / sphere / step are read
     groups = {g["name"]: g for g in _measuring_param_groups(model, base_lr, DEFAULT_EPS, optimizer=optimizer,
                                                             base_betas=betas)}
 
     sc = StepContext(ctx, batch, seq_len, tracked=tracked, coherent=model.coherent_copies, bounded=bounded,
-                     token_probs=data.tokens, facts=facts, overridden_inputs=overridden_inputs)
+                     examined=examined, token_probs=data.tokens, facts=facts, overridden_inputs=overridden_inputs)
     composed = _compose(model, instances, {state[t]: (t, law) for t, law in laws.items()}, sc, input_stats, data,
                         probe, groups, base_lr)
     for entry in composed.entries.values():

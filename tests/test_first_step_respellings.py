@@ -1,21 +1,25 @@
 """The first-step rules `defn.linear_step` reads from an op's term are structural: respellings of a shipped term (operand
-order, constants, nested sums and negations) give the shipped coefficients, variants made of the same constructors
-agree across readers, and a term whose parameter gradient or independence is not derived refuses."""
+order, constants, nested sums and negations, index maps and sums spelled in several steps) give the shipped
+coefficients, variants made of the same constructors agree across readers, and a term whose parameter gradient or
+independence is not derived refuses."""
 import functools
 import math
+from unittest import mock
 from dataclasses import fields, is_dataclass, replace
+from fractions import Fraction
 
 import numpy as np
 import pytest
 
 from tensor_engine import ADAM, Graph, Mono, derive_for, measurable, parameterize
 from tensor_engine.along import Along
-from tensor_engine.defn import term
+from tensor_engine.defn import entry_map, term
 from tensor_engine.defn.linear_step import step_rule
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import of
 from tensor_engine.frontend import ParameterMap
 from tensor_engine.primitives.base import FirstStepRefused
+from tensor_engine.provenance import copy_sums, scoped
 from tensor_engine.step_constants import Stat, StepContext, affine_gaussian_moments
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.use_kernels import Uses
@@ -255,6 +259,242 @@ def test_one_tensor_under_both_inputs_of_a_product_refuses():
     op = g.mul(a, a, "aa").producer
     _, _, _, sc = _fixture("mul")
     assert step_rule(of(op).defn(op), op, [Stat(1.0), Stat(1.0)], sc) is None
+
+
+# ----- index maps and sums (`Move`, `Red`): reshape, selection, copies, feature_reduce ---------------------------------
+
+IDENTITY = term.Radix((), ())
+
+
+@functools.cache
+def _moves():
+    g = Graph()
+    w, a, b, ab, kept, n = (g.dim(name, width=int(name == "width")) for name in ("width", "a", "b", "ab", "kept", "n"))
+    one = g.dim("one", base_size=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), (w, a, b), "W")
+    ops = {"merge": g.reshape(h, (w, ab), "merged"),
+           "select": g.slice(h, (w, a, kept), "kept", select={2: (Fraction(0), Fraction(2, 3))}),
+           "pick": g.slice(h, h.dims, "picked", position_index=(1, [0, 2, 2])),
+           "copies": g.expand(g.linear(g.input("t", g.dim("vocab")), w, "embed"), (n, w), "copies", new=(0,)),
+           "fixed": g.expand(g.linear(g.input("u", g.dim("tok")), a, "embed_a"), (a, w), "fixed", new=(1,)),
+           "stacked": g.expand(g.linear(g.input("v", g.dim("tok2")), a, "embed_s"), (n, a), "stacked", new=(0,)),
+           "sum": g.feature_reduce(h, (a,), (w, one, b), "sum", "sum", (3,), True),
+           "mean": g.feature_reduce(h, (b,), (w, a, one), "mean", "mean", (4,), True),
+           "wide": g.feature_reduce(h, (w,), (one, a, b), "wide", "sum", (2,), True),
+           "both": g.feature_reduce(h, (a, b), (w, one, g.dim("two", base_size=1)), "both", "sum", (3, 4), True)}
+    g.loss(g.linear(g.add(g.add(ops["merge"], ops["merge"]), ops["merge"]), g.dim("classes"), "O"), CROSS_ENTROPY)
+    for name, t in ops.items():
+        g.loss(g.linear(t, g.dim(f"c_{name}"), f"O_{name}"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM, init_independent_of=("depth",))
+    sizes = {"in": 8, "width": 16, "a": 2, "b": 3, "ab": 6, "kept": 2, "n": 2, "one": 1, "vocab": 4, "tok": 4, "tok2": 4, "classes": 4, "two": 1,
+             **{f"c_{name}": 4 for name in ops}}
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape(sizes, _ratios_of({"width": 1}), {}))
+    ctx = replace(model.ctx, seq_len=3, notes={})
+    with scoped({}):
+        examined = frozenset(c.site for c in copy_sums(g))
+    return {k: t.producer for k, t in ops.items()}, StepContext(ctx, 2, 3, tracked=frozenset(), examined=examined,
+                                                                 facts=measurable.analyse(g))
+
+
+def _moved(kind, out=None):
+    ops, sc = _moves()
+    op = ops[kind]
+    defn = of(op).defn(op)
+    x = Stat(1.2, rho=0.2, positions=3, along=Along(0.0))
+    return op, defn if out is None else replace(defn, out=out(defn.out)), [x], sc
+
+
+def _core(t):
+    """The outermost `Move` or `Red` of a term (constants stay outside it)."""
+    return [n for n in walk(t) if isinstance(n, (term.Move, term.Red))][-1]
+
+
+def _swap(t, old, new):
+    if t is old:
+        return new
+    if isinstance(t, term.Co):
+        return replace(t, args=tuple(_swap(a, old, new) for a in t.args))
+    if isinstance(t, term.Move):
+        return replace(t, args=tuple(_swap(a, old, new) for a in t.args))
+    if isinstance(t, term.Red):
+        return replace(t, arg=_swap(t.arg, old, new))
+    return t
+
+
+def _under(spelling):
+    """A respelling of the core of a term, constants around it kept."""
+    return lambda t: _swap(t, (core := _core(t)), spelling(core))
+
+
+def _shipped_move(kind):
+    op, defn, xs, sc = _moved(kind)
+    return step_rule(defn, op, xs, sc)
+
+
+def _apart(kind, out):
+    op, defn, xs, sc = _moved(kind, out)
+    return step_rule(defn, op, xs, sc)
+
+
+def _scaled_leaf(c):
+    """The core's input leaf as c times it."""
+    def spell(core):
+        leaf = next(n for n in walk(core) if isinstance(n, term.Input))
+        return _swap(core, leaf, co("mul", C(c), leaf))
+    return spell
+
+
+def _relabelled(core):
+    return term.move(core.labels, IDENTITY, core)
+
+
+def _permuted_and_back(core):
+    return term.move(core.labels, IDENTITY, term.move(tuple(reversed(core.labels)), IDENTITY, core))
+
+
+MOVE_RESPELLINGS = {
+    "wrapped in an identity move": _under(_relabelled),
+    "permuted and permuted back": _under(_permuted_and_back),
+    "2 inside, 1/2 outside": lambda t: co("mul", C(0.5), _under(_scaled_leaf(2.0))(t)),
+    "scaled and unscaled outside": lambda t: co("div", co("mul", t, C(2)), C(2)),
+}
+MOVE_KINDS = ("merge", "select", "pick", "copies", "sum", "mean", "both")
+
+
+@pytest.mark.parametrize("kind", MOVE_KINDS)
+@pytest.mark.parametrize("spelling", MOVE_RESPELLINGS)
+def test_an_index_map_or_sum_respelled_gives_the_shipped_coefficients(kind, spelling):
+    """A map spelled through identity moves, a permutation and its inverse, a constant moved across it or paired constants
+    around it is the shipped map: the entry table, and so every coefficient, is the same."""
+    _, _, _, sc = _moved(kind)
+    _assert_equal(_apart(kind, MOVE_RESPELLINGS[spelling]), _shipped_move(kind), sc)
+
+
+def _crop_as_gather(core):
+    """The crop of 2 of 3 entries as the fixed indices (0, 1)."""
+    return term.move(core.labels, term.Gat(core.ix.axis, core.ix.window, (0, 1)), core.args[0])
+
+
+def _merge_in_two_steps(core):
+    """a, b -> ab as a rename of a and then the merge."""
+    first, second = core.ix.axes
+    renamed = replace(first, name=first.name + ":renamed")
+    (inner,) = core.args
+    step = term.move(tuple(renamed if lab == first else lab for lab in inner.labels), term.Radix((first,), (renamed,)),
+                     inner)
+    return term.move(core.labels, replace(core.ix, axes=(renamed, second)), step)
+
+
+def _copies_as_repeated_gather(core):
+    """n copies as a broadcast of one and the indices (0, 0)."""
+    axis, (inner,) = core.ix.axis, core.args
+    one = term.Label("one", term.FEATURE, extent=1)
+    step = term.move(tuple(one if lab == axis else lab for lab in core.labels), term.Bc(one, 1), inner)
+    return term.move(core.labels, term.Gat(one, axis, (0, 0)), step)
+
+
+CONSTRUCTOR_SPELLINGS = {"select": _crop_as_gather, "merge": _merge_in_two_steps, "copies": _copies_as_repeated_gather}
+
+
+@pytest.mark.parametrize("kind", CONSTRUCTOR_SPELLINGS)
+def test_a_map_spelled_with_other_index_constructors_gives_the_shipped_coefficients(kind):
+    """A crop as an `Aff` or as `Gat` indices, a merge in one `Radix` or two, copies as a `Bc` or as `Gat` indices
+    repeated: one entry table, so one rule."""
+    _, _, _, sc = _moved(kind)
+    _assert_equal(_apart(kind, _under(CONSTRUCTOR_SPELLINGS[kind])), _shipped_move(kind), sc)
+
+
+def _copies(spelling=lambda t: t, **context):
+    op, defn, xs, sc = _moved("copies", spelling)
+    return step_rule(defn, op, xs, replace(sc, **context))
+
+
+@pytest.mark.parametrize("spelling", [lambda t: t, *MOVE_RESPELLINGS.values(), _under(_copies_as_repeated_gather)])
+def test_copies_of_a_site_provenance_reads_coherent_sum_their_gradients_however_spelled(spelling):
+    """K identical copies' gradients add to K times one's (K^2 in mean square), against sqrt(K) for independent ones;
+    the coherence is the op's, so every spelling of its copies reads it."""
+    (independent,) = _copies(spelling).backward(Stat(1.0, along=Along(0.0)))
+    (coherent,) = _copies(spelling, coherent=frozenset({"copies"})).backward(Stat(1.0, along=None))
+    assert independent.rms == pytest.approx(math.sqrt(2), rel=1e-12)
+    assert coherent.rms == pytest.approx(2.0, rel=1e-12)
+
+
+def test_copies_at_a_site_provenance_did_not_examine_refuse_where_a_trained_gradient_reads_them():
+    """Whether copies' gradients coincide is provenance's to say; a copy it never examined is not read as independent
+    where a trained parameter's gradient reads the result, and passes where none does."""
+    op = _moved("copies")[0]
+    g = Stat(1.0, along=Along(0.0))
+    with pytest.raises(FirstStepRefused, match="did not examine"):
+        _copies(examined=frozenset(), tracked=frozenset({op.inputs[0].name})).backward(g)
+    (unread,) = _copies(examined=frozenset(), tracked=frozenset()).backward(g)
+    assert unread.rms == pytest.approx(math.sqrt(2), rel=1e-12)
+
+
+def test_a_map_that_names_no_position_numbers_one_position_whatever_their_count():
+    """Feature copies read at the entry count of one position, so they derive where numbering every position of a long
+    sequence would exceed the limit; a position pick names the position axis and still numbers them all."""
+    ops, sc = _moves()
+    read = lambda kind: entry_map.read(_core(of(ops[kind]).defn(ops[kind]).out), ops[kind], sc.ctx, 3)   # noqa: E731
+    with mock.patch.object(entry_map, "ENTRIES", 16):
+        assert read("copies").inputs == (16,)
+        with pytest.raises(entry_map.Unread, match="more than"):
+            read("pick")
+
+
+def _sums(t):
+    return [n for n in walk(t) if isinstance(n, term.Red)]
+
+
+def test_a_mean_is_the_sum_times_one_over_the_count():
+    """A `Red` mean over a of 2 entries is the sum's rule scaled by 1/2, whichever reader takes the constant."""
+    op, defn, xs, sc = _moved("sum")
+    (red,) = _sums(defn.out)
+    mean = co("mul", _swap(defn.out, red, replace(red, how="mean")), C(2))
+    _assert_equal(step_rule(replace(defn, out=mean), op, xs, sc), step_rule(defn, op, xs, sc), sc)
+
+
+def test_a_sum_over_two_labels_is_two_nested_sums():
+    op, defn, xs, sc = _moved("both")
+    (red,) = _sums(defn.out)
+    inner, outer = red.over
+    nested = term.red("sum", (outer,), term.red("sum", (inner,), red.arg))
+    _assert_equal(step_rule(replace(defn, out=_swap(defn.out, red, nested)), op, xs, sc), step_rule(defn, op, xs, sc), sc)
+
+
+def test_a_sum_over_a_fixed_axis_follows_the_entries_second_moments():
+    """Over independent zero-mean entries (a, b) the sum over a has Sum_{i,j} S[(i,b),(j,c)] = a I at (b, c): zero mean
+    and a times the mean square, Gaussian as its entries; its gradient, broadcast along a, is the output's covariance
+    at every a."""
+    op, defn, _, sc = _moved("sum")
+    a, b = 2, 3
+    totals = np.einsum("ibjc->bc", np.eye(a * b).reshape(a, b, a, b))
+    rule = step_rule(defn, op, [Stat(1.1, positions=3, along=Along(0.0))], sc)
+    assert rule.rms == pytest.approx(1.1 * math.sqrt(np.mean(np.diag(totals))) * abs(sc.ctx.factor(op)))
+    assert (rule.along.mean, rule.along.cov, rule.kurt, rule.abs_mean) == (0.0, None, 3.0, None)
+    rng = np.random.default_rng(0)
+    h = rng.normal(size=(b, b))
+    cov = h @ h.T
+    cov = cov / np.mean(np.diag(cov))
+    g = rule.backward(Stat(0.8, along=Along(0.0, cov)))[0]
+    np.testing.assert_allclose(g.along.second(a * b), np.einsum("bc,ij->ibjc", cov, np.ones((a, a))).reshape(a * b, a * b),
+                               rtol=1e-12)
+
+
+@pytest.mark.parametrize("along", [Along(0.9), Along(0.0, np.eye(6)), None])
+def test_a_sum_of_entries_that_are_not_independent_zero_mean_refuses(along):
+    """A nonzero mean or a covariance along the fixed axes changes the law of the sum (Jensen: a nonzero-mean Gaussian
+    has mean absolute value above sqrt(2/pi) rms), which no `Stat` field here derives: refused, not read as zero-mean."""
+    op, defn, xs, sc = _moved("sum")
+    with pytest.raises(FirstStepRefused, match="independent of mean zero"):
+        step_rule(defn, op, [replace(xs[0], along=along)], sc)
+
+
+def test_a_sum_over_a_growing_axis_refuses_naming_its_broadcast_gradient():
+    """A gradient identical along a growing axis is no `Stat` field: the sum over width is refused, never read as
+    independent gradients."""
+    op, defn, xs, sc = _moved("wide")
+    with pytest.raises(FirstStepRefused, match="broadcasts its gradient identically"):
+        step_rule(defn, op, xs, sc)
 
 
 @pytest.mark.parametrize("name", MAPS)
