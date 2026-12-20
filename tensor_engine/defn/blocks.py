@@ -358,6 +358,11 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
                     except IndexError:
                         declared = None  # the submitted gather cannot pass
                     slot = atom(declared if isinstance(declared, (int, Dim)) else x)
+            elif bound and not isinstance(x, (tuple, Dim, int)):
+                # "batch" in a physical frame is a size variable. As a
+                # count instruction it needs Context.batch (prediction
+                # only); execution must read the actual axis instead.
+                slot = 0
             elif not isinstance(x, tuple) or x[0] == "input":
                 slot = atom(x)
             else:
@@ -1590,7 +1595,8 @@ def readings(d):
     for comparisons, outcome in ((reasons, Decision.DERIVED), (unresolved, Decision.UNDECIDED)):
         if comparisons:
             yield Decided("concat block scales", outcome,
-                          f"Comparisons to the whole under {MOMENTS.name}: " + "; ".join(comparisons))
+                          f"Formal comparisons to the whole for defined executions under {MOMENTS.name}: "
+                          + "; ".join(comparisons))
 
 
 def pull(peer, scale, g, inactive, *, reported=False):

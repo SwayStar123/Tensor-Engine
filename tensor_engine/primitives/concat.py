@@ -132,10 +132,10 @@ def _broadcast(inputs, lead, args):
     if len(inputs) < 2 or len({_lead_source(x) for x in inputs}) == 1:
         return args
     parts = [tuple(term.Label(f"{lab.name}:part{i}", lab.sort) for lab in lead) for i in range(len(inputs))]
+    sizes = [("broadcast", *axis) for axis in zip(*parts)]
     for i, source in enumerate(parts):
         value = term.Input((*source, *args[i].labels[len(lead):]), i)
-        for j, lab in enumerate(lead):
-            size = ("broadcast", *(part[j] for part in parts))
+        for j, (lab, size) in enumerate(zip(lead, sizes, strict=True)):
             labels = (*lead[:j + 1], *value.labels[j + 1:])
             value = term.move(labels, term.Mod(source[j], lab, extent=size), value)
         args[i] = value

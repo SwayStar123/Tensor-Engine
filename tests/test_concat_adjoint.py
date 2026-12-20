@@ -3827,40 +3827,65 @@ def test_overlapping_symbolic_slice_chains_cache_unsolved_counts():
         assert 0 < b - a == c - b  # equal increments in DAG size add equal work
 
 
-@pytest.mark.parametrize("shift,valid", [
-    (("input", "x", 1), True), (("input", "x", 7), False), (("input", "absent", 1), False),
-    (2**64 + 1, True)])
-def test_modular_shifts_require_an_actual_axis_or_a_defined_integer(monkeypatch, shift, valid):
+def test_a_wide_join_shares_the_broadcast_count_once_per_axis():
+    g = te.Graph()
+    p, j = g.dim("p", base_size=2), g.dim("j", base_size=32)
+    parts = [g.input(f"x{i}", p, encoding="dense") for i in range(16)]
+    op = g.concat(parts, (j,), "joined").producer
+    counts = [n.ix.extent for n in t.walk(primitives.of(op).defn(op).out)
+              if isinstance(n, t.Move) and isinstance(n.ix, t.Mod)]
+    assert len(counts) == 2 * len(parts)
+    assert len(set(map(id, counts))) == 2
+    assert all(c[0] == "broadcast" and len(c) == len(parts) + 1 for c in counts)
+
+
+@pytest.mark.parametrize("shift,error", [
+    (("input", "x", 1), None), (("input", "x", 7), IndexError), (("input", "absent", 1), KeyError),
+    (("input", "x", 0), None), ("batch", ValueError), (("input", "x", 1.), TypeError), (1., TypeError),
+    (t.Label("offset", t.POSITION, extent=("input", "x", 1.)), TypeError),
+    (2**64 + 1, None)])
+def test_modular_shifts_require_an_actual_axis_or_a_defined_integer(monkeypatch, shift, error):
     from tensor_engine.defn import blocks
     from tensor_engine.onset import gradient_free
+    from tensor_engine.torch_ops import Context
     g = te.Graph()
     p, j, r = [g.dim(k, base_size=n) for k, n in zip("pjr", (2, 4, 3))]
     x = g.input("x", p, encoding="dense")
     w = g.linear(x, p, "W")
-    u = g.reshape(w, (p,), "piece")
+    first = g.reshape(w, (p,), "first")
+    u = g.reshape(first, (p,), "piece")
     a = g.concat([g.zero(w), u], (j,), "A")
     z = g.linear(x, (p, r), "Z")
     b = g.concat([z, g.zero(z)], (j, r), "B")
     g.loss(g.mix(a, b, j, "y"), MSE)
     prim = primitives.of(u.producer)
     labels = prim.defn(u.producer).out.labels
-    out = t.move(labels, t.Mod(labels[-1], labels[-1], shift=shift), t.Input(labels, 0))
+
+    # Visit both spellings on the same physical frame, in both orders.
+    axis = ("input", "x", 1)
+    prime = t.Label("offset", t.POSITION, extent=axis) if isinstance(shift, t.Label) else (
+        axis if isinstance(shift, tuple) else 1)
+    offsets = {first.name: prime, u.name: shift}
 
     def view(op):
+        out = t.move(labels, t.Mod(labels[-1], labels[-1], shift=offsets[op.output.name]), t.Input(labels, 0))
         return t.Defn(out, lambda xs, w, ctx: interpret(t.Defn(out), op, xs, w, ctx))
 
     monkeypatch.setattr(prim, "defn", view)
     shapes = {"x": (1, 1, 2)}
-    ctx = SimpleNamespace(runtime_size=lambda name, i: shapes[name][i])
+    ctx = SimpleNamespace(runtime_size=lambda name, i: shapes[name][i], batch=None)
+    ctx.position_count = Context.position_count.__get__(ctx)
     data = torch.tensor([[[1., 2.]]])
-    if valid:
+    if error is None:
         # The large shift is reduced modulo two before int64 indexing.
         assert interpret(view(u.producer), u.producer, [data], None, ctx).tolist() == [[[2., 1.]]]
     else:
-        with pytest.raises((KeyError, IndexError)):
+        with pytest.raises(error):
             interpret(view(u.producer), u.producer, [data], None, ctx)
     rule = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W"]
-    assert bool(blocks.guarded(g)) == ("W" in gradient_free(g)) == (rule.lr is None) == valid
+    assert bool(blocks.guarded(g)) == ("W" in gradient_free(g)) == (rule.lr is None) == (error is None)
+    offsets.update({first.name: shift, u.name: prime})
+    assert bool(blocks.guarded(g)) == (error is None)
 
 
 @pytest.mark.parametrize("movement", ["drop", "radix", "shift", "alias"])

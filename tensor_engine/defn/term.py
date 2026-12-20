@@ -51,10 +51,11 @@ _extent_lock = RLock()
 
 
 def _intern(parts):
+    key = tuple((type(x), x) for x in parts)
     with _extent_lock:
-        node = _extents.get(parts)
+        node = _extents.get(key)
         if node is None:
-            node = _extents[parts] = _Extent(parts)
+            node = _extents[key] = _Extent(parts)
         return node
 
 
@@ -126,6 +127,8 @@ class Label:
             # A direct alias is one edge, not the hash of the whole chain.
             # Keep it distinct from a one-element tuple expression.
             key = (Label, _bind_extent((key,)))
+        else:
+            key = (type(key), key)
         object.__setattr__(self, "_extent", key)
 
     @property

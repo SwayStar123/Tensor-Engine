@@ -250,7 +250,7 @@ class TupleIndex:
             if isinstance(value, slice):
                 # Slices are not hashable on Python 3.11. Keep their type
                 # distinct from an extent tuple with the same components.
-                key = (slice, value.start, value.stop, value.step)
+                key = (slice, *((type(n), n) for n in (value.start, value.stop, value.step)))
             elif isinstance(value, tuple):
                 missing = [v for v in value if id(v) not in self.nodes]
                 if missing:
@@ -258,7 +258,8 @@ class TupleIndex:
                     continue
                 key = tuple(self.nodes[id(v)][1] for v in value)
             else:
-                key = value
+                # Execution distinguishes an integer axis from e.g. 1.0.
+                key = type(value), value
             slot = self.ids.setdefault(key, len(self.ids))
             if slot == len(self.values):
                 self.values.append(tuple(self.values[k] for k in key) if isinstance(value, tuple) else value)
