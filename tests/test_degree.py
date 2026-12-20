@@ -302,3 +302,45 @@ def test_a_replacement_executor_does_not_inherit_the_activation_character(monkey
     torch.testing.assert_close(interpret(ratio, op, [X], None, CTX), X.tanh() / X)
     assert core.degrees(op, t.Defn(y)).inputs == (None,)
     assert not core.ray(op, ratio, 0, (t.B,))
+
+
+def test_a_tensor_attribute_is_not_a_scalar_instruction():
+    g = Graph()
+    d = g.dim("unit", base_size=1)
+    op = g.act(g.input("x", d, encoding="dense"), "relu").producer
+    x = t.Input((t.B, t.feature(d)), 0)
+    unit = t.co("div", x, x)
+    z = t.co("clamp", unit, attr=torch.arange(1., 5., dtype=CTX.dtype))
+    data = torch.ones((2, 1), dtype=CTX.dtype)
+    product = t.Defn(t.red("prod", x.labels[1:], t.co("mul", x, z)))
+    actual = [interpret(product, op, [v * data], None, CTX) for v in (1, 2)]
+    torch.testing.assert_close(actual[1], 2 ** z.attr.numel() * actual[0])
+    assert core.degrees(op, product).inputs == (None,)
+    assert not core.ray(op, t.Defn(z), 0, (t.B,))
+
+
+def test_callable_numeric_floor_is_not_a_literal():
+    class Floor(float):
+        def __call__(self, ctx):
+            return 1.
+
+    op, x = unary()
+
+    def ratio(q):
+        return t.Defn(t.co("div", x, t.co("add", x, t.Const((), q))))
+
+    assert core.ray(op, ratio(0.), 0, (t.B,))
+    for floor in (Floor(0.), Floor(-float("inf"))):
+        out = ratio(floor)
+        actual = [interpret(out, op, [v * Y], None, CTX) for v in (1, 2)]
+        assert not torch.allclose(*actual)
+        assert isinstance(core.degrees(op, out).inputs[0], core.FloorDegree)
+        assert not core.ray(op, out, 0, (t.B,))
+
+
+@pytest.mark.parametrize("suffix", ["invalid", "2"])
+def test_unregistered_family_member_is_not_a_scalar_law(suffix):
+    op, x = unary()
+    y = t.co("leaky_relu@" + suffix, x)
+    assert core.degrees(op, t.Defn(y)).inputs == (None,)
+    assert not core.ray(op, t.Defn(t.co("div", y, x)), 0, (t.B,))

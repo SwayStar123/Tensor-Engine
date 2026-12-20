@@ -483,9 +483,8 @@ private lemma transfer_congr (t : Diagram) (i : Slot) (dom : Bool) (n : Nat)
 private lemma advance_congr (t : Diagram) (i : Slot) (dom : Bool) (n : Nat)
     (f g : Nat → Fact) (h : ∀ a ∈ (t.nd n).operands, f a = g a) :
     advance t i dom f n = advance t i dom g n := by
-  have ha : anchored f (t.nd n) = anchored g (t.nd n) := by
-    unfold anchored
-    split <;> try rfl
+  have ha : ((t.nd n).operands.all fun a => (f a).anchored) =
+      ((t.nd n).operands.all fun a => (g a).anchored) := by
     rw [Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]
     exact forall_congr' fun a => forall_congr' fun ha => by rw [h a ha]
   unfold advance

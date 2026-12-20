@@ -65,18 +65,21 @@ def valued(op: Op, defn: term.Defn, query="term", *, axes=()) -> tuple[str, tupl
     return _wire(op, defn, query, None, True, axes)
 
 
+def _literal(value):
+    # Const.resolve calls callbacks first, even numeric subclasses. Only encode plain literals.
+    return type(value) in (int, Fraction) or type(value) is float and math.isfinite(value)
+
+
 def _value(t, label, *, value_only=False) -> str:
     """A node's value data: a leaf's source (a scalar constant exactly), a reduction's kind, a zero-padded affine move's
     tap order, a predicate's expression (``label``: a label's wire index); `_` for none."""
-    if (value_only and isinstance(t, term.Co) and t.fn == "clamp"
-            and isinstance(t.attr, (int, float, Fraction)) and math.isfinite(t.attr)):
+    if value_only and isinstance(t, term.Co) and t.fn == "clamp" and _literal(t.attr):
         return f"c {core._fraction(Fraction(t.attr))}"
     if isinstance(t, term.Param):
         return "p" if value_only or t.differential is None else "_"
     if isinstance(t, term.Fac):
         return "f"
-    if (isinstance(t, term.Const) and isinstance(t.value, (int, float, Fraction)) and not isinstance(t.value, bool)
-            and math.isfinite(t.value)):
+    if isinstance(t, term.Const) and _literal(t.value):
         return f"c {core._fraction(Fraction(t.value))}"
     if isinstance(t, (term.Const, term.Buf)):
         return "b"
@@ -144,19 +147,24 @@ _BUILTINS = ACTIVATIONS.copy()
 
 def _registered_kernel(fn):
     """The executed activation table can shadow a declaration or a family constructor."""
+    # Until torch_ops is loaded its table comes from the registry.
+    table = getattr(sys.modules.get("tensor_engine.torch_ops"), "ACTIVATIONS", {})
     family, member, _ = fn.partition("@")
     original = _BUILTINS.get(family)
     if original is None:
-        return True  # Non-registry instructions keep their own opcodes.
+        return family not in ACTIVATIONS and fn not in ACTIVATIONS and fn not in table
     current = ACTIVATIONS.get(family)
     if current is None or current.torch is not original.torch:
         return False
-    # Do not import torch in the theory-only engine. Until loaded the table comes from the registry.
-    table = getattr(sys.modules.get("tensor_engine.torch_ops"), "ACTIVATIONS", {})
-    if member:
-        return (original.parameter is not None and current.parameter is original.parameter
-                and fn not in ACTIVATIONS and fn not in table)
-    return fn not in table or table[fn] is resolve(original.torch)
+    if not member:
+        return fn not in table or table[fn] is resolve(original.torch)
+    if current.parameter is not original.parameter or fn in ACTIVATIONS or fn in table:
+        return False
+    try:
+        ACTIVATIONS[fn]  # The registry validates the parameter and constructs the member.
+    except (KeyError, ValueError):
+        return False
+    return True
 
 
 def _input_grid(op, nodes):
@@ -279,7 +287,7 @@ def _wire(op, defn, query, tiles, values, axes=()):
             return f"stop {own} {ids[id(t.arg)]}"
         if isinstance(t, term.Fold):
             return f"fold {own} {ids[id(t.step)]} {ids[id(t.stream)]}"
-        if (isinstance(t, term.Const) and not t.labels and isinstance(t.value, float)
+        if (isinstance(t, term.Const) and not t.labels and type(t.value) is float
                 and math.isinf(t.value) and t.value < 0):
             return "masked"
         if query == "degrees" and isinstance(t, (term.Const, term.Buf)):
@@ -308,7 +316,9 @@ def _wire(op, defn, query, tiles, values, axes=()):
                 return f"opaque {own} {ns(t.args)}"
             return f"ein {own} {ns(t.args)}"
         if isinstance(t, term.Co):
-            if query == "degrees" and not _registered_kernel(t.fn):
+            # A tensor attribute can broadcast beyond the operands' grid.
+            if query == "degrees" and (not _registered_kernel(t.fn)
+                                       or t.attr is not None and not _literal(t.attr)):
                 return f"opaque {own} {ns(t.args)}"
             return f"co {own} {core._name(t.fn)} {ns(t.args)}"
         if isinstance(t, term.Red):
@@ -327,6 +337,8 @@ def _wire(op, defn, query, tiles, values, axes=()):
             if t.reverse and query != "degrees":
                 raise DerivationError("cannot issue forward reads for a reversed recurrence")
             return f"rec {own} {ns(t.args)} {ids[id(t.state)]} {ns(t.at)} {ids[id(t.next)]} {ids[id(t.out)]}"
+        if query == "degrees":
+            return f"opaque {own} {ns(t.operands)}"
         raise TypeError(f"{op.kind}: no read encoding of {type(t).__name__}")
 
     body = [node(t) for t in nodes]

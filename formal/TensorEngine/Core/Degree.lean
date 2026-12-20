@@ -146,18 +146,22 @@ def transfer (t : Diagram) (i : Slot) (dominant : Bool) (get : Nat → Fact) (n 
   | .sel _ _ a => if (get a).degree == some 0 then known 0 else {}
   | _ => {}
 
-/-- Fixed labels are input shape contracts. A Move can resize even a
-    *retained* label, and supplied tensors can introduce their own extents.
-    Use a product count only in a region still on the input lattice. -/
-def anchored (get : Nat → Fact) (nd : Node) : Bool :=
+/-- Product counts are input-grid contracts. A gather can resize even a
+    retained label; supplied tensors and opaque kernels can also introduce extents. -/
+def gridPreserving (nd : Node) (v : Val) : Bool :=
   match nd with
-  | .input .. => true
-  | .move .. => false
-  | .leaf ls | .draw ls | .shape ls _ | .table ls .. | .pred ls _ => ls.isEmpty
-  | _ => nd.operands.all fun a => (get a).anchored
+  | .input .. | .stop .. | .ein .. | .red .. => true
+  | .leaf ls => ls.isEmpty && match v with
+    | .lit _ | .factor => true
+    | _ => false
+  | .co _ name _ => match function name v with
+    | .other => false
+    | _ => true
+  | _ => false
 
 def advance (t : Diagram) (i : Slot) (dom : Bool) (get : Nat → Fact) (n : Nat) : Fact :=
-  {transfer t i dom get n with anchored := anchored get (t.nd n)}
+  let anchor := gridPreserving (t.nd n) (t.val n) && (t.nd n).operands.all fun a => (get a).anchored
+  {transfer t i dom get n with anchored := anchor}
 
 def scan (t : Diagram) (i : Slot) (dominant : Bool) : Array Fact :=
   (List.range t.term.nodes.size).foldl
