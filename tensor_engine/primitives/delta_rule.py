@@ -240,12 +240,13 @@ def _rounds_to_unit(norm, n: int, dtype, eps: float) -> bool:
     return 16 * n * info.eps <= 1 and floor >= n * delta
 
 
-def _scan(op, xs, ctx):
+def _scan(op, rec, xs, ctx):
     """`torch_ops.delta_rule`, refused where a short memory's unit keys do not round to unit in the executed dtype."""
     from ..torch_ops import delta_rule
     from .norm import _eps
     s = dict(zip(op.attrs["slots"], xs))
-    if (root := scan_rules.rounding_source(op)) is not None:
+    transition = scan_rules.rank_one(rec)
+    if (root := scan_rules.rounding_source(transition, transition.bind(op.inputs))) is not None:
         eps = _eps(root, ctx)
         if not _rounds_to_unit(root, s["k"].shape[-1], ctx.dtype, eps):
             raise DerivationError(f"{op.output.name}: delta_rule's short memory rests on unit keys, which "
@@ -318,7 +319,7 @@ class DeltaRule(Primitive):
         memory = op.attrs["memory" if _short_memory(op) else "span"]
         channel = "decay" in ins and len(ins["decay"].dims) > len(lead)
         out = _expression(slots, op.attrs["erase"], channel, lead, dk, dv, memory, term.position(op.attrs["span"]))
-        return term.Defn(out, lambda xs, w, ctx: _scan(op, xs, ctx), coherence=op.attrs["memory"])
+        return term.Defn(out, lambda xs, w, ctx: _scan(op, out, xs, ctx), coherence=op.attrs["memory"])
 
     sums = Sums.DECLARED
 

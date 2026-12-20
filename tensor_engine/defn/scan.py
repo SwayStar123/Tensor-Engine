@@ -519,9 +519,8 @@ def contraction_certificate(tensor: Tensor):
     return upstream_fact(tensor, lambda primitive, op: primitive.contraction_certificate(op))
 
 
-def rounding_source(op):
+def rounding_source(transition, inputs):
     """Keep the executed L2 rounding guard even when the real certificate cannot read the floor."""
-    transition, inputs = binding(op)
     if not transition.erase or transition.decay is None or contraction_certificate(inputs[transition.decay]) is None:
         return None
     key = inputs[transition.key]
@@ -609,5 +608,6 @@ def issues(op, definition, transition):
     # A cached binding skips the fact reads of its declaration. Replay dependencies on every audit.
     if transition.erase:
         erasure_contracts(inputs[transition.key], inputs.get(transition.strength))
+        rounding_source(transition, inputs)
     memory = rec.memory if definition.coherence is None else definition.coherence
     return _self_read_issues(op, transition, inputs) + _decay_issues(op, inputs.get(transition.decay), memory)
