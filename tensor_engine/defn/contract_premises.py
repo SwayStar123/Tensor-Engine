@@ -229,8 +229,29 @@ def first_step_reads_along(out, xs, rule):
     return frozenset()
 
 
+def _selected_projection(rule, op, claim):
+    """Only the active projection of this statistic supplies its tangential rank."""
+    from ..rulelang import semantics
+    pending = list(rule.backward)
+    seen = set()
+    while pending:
+        node = pending.pop()
+        if id(node) in seen:
+            continue
+        seen.add(id(node))
+        if isinstance(node, r.If) and node.cond in (normalise.L2, normalise.CENTRED):
+            pending.append(node.then if semantics.condition(node.cond, op) else node.orelse)
+        elif isinstance(node, r.Claim) and getattr(claims, node.name) == claim:
+            return True
+        else:
+            pending.extend(r.children(node))
+    return False
+
+
 def unattained_inputs(primitive, out, op, claim, graph):
+    from .rules import coefficient_terms
     if (claim.unattained and COEFFICIENT_GRADIENT_INDEPENDENCE in claim.rests
+            and claim.terms == coefficient_terms(True)
             and (p := product(out)) and p.feature_mix
             and isinstance(getattr(primitive, "rule_set", None), r.RuleSet)):
         uses = evidence.sequence(_bound_uses(_uses(primitive.rule_set, p), op, p))
@@ -244,6 +265,6 @@ def unattained_inputs(primitive, out, op, claim, graph):
 
     # The selected backward reading needs room in the actual statistic, including any centring.
     if (claim.unattained and NONZERO_NORM_ROWS in claim.rests and (projection := normalise.parts(out))
-            and normalise.matches(None, projection)):
+            and normalise.applies(op, projection) and _selected_projection(primitive.rule_set, op, claim)):
         return frozenset() if normalise.backward_entries(projection, graph) else frozenset({projection[0].index})
     return frozenset(range(max(1, len(op.inputs))))

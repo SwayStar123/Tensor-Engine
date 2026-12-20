@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, fields, is_dataclass, replace
 from enum import Enum, auto
+from fractions import Fraction
 from functools import cache
 
 from .. import rulelang as r
@@ -308,18 +309,28 @@ def _feature_sum(a, b, pairs):
     return init, r.Let("gain", r.Sum(gain, r.K), r.If(r.FixedSums(a.value.index, axis), fixed, full))
 
 
-def coefficient_call(g, other, count, factor=None):
-    """Mean plus noise for a coefficient acting on a vector."""
-    mean = r.Sum(other, r.common_part(count, r.Str("gradient_coherence")))
-    if factor is None:
-        return claim("ATTEND_BACKWARD_PROBS", grad=g, count=count, noise=other, mean=mean)
-    return claim("COEFFICIENT_GRADIENT", grad=g, count=count, mean=mean, noise=other, factor=factor)
+@dataclass(frozen=True, eq=False)
+class Coefficient(r.Claim):
+    """Pattern for a coefficient VJP, including the multiplier of the executed product."""
+    scaled: bool = False
+
+
+def coefficient_terms(scaled):
+    # For sum g*(mean+noise), the mean scales with N and the noise with sqrt(N).
+    factor = (("factor", 1),) if scaled else ()
+    return ((("grad", 1), ("count", 1), ("mean", 1), *factor),
+            (("grad", 1), ("count", Fraction(1, 2)), ("noise", 1), *factor))
 
 
 def coefficient_sum(g, other, factor, *, collapse=False):
     """Sum over the other port's free coordinates, including a broadcast key if present."""
     count = Reduction.LEFT
-    product = coefficient_call(g, other, count, factor)
+    mean = r.Sum(other, r.common_part(count, r.Str("gradient_coherence")))
+    if factor is None:
+        call = claim("ATTEND_BACKWARD_PROBS", grad=g, count=count, noise=other, mean=mean)
+    else:
+        call = claim("COEFFICIENT_GRADIENT", grad=g, count=count, mean=mean, noise=other, factor=factor)
+    product = Coefficient(call.name, call.args, scaled=factor is not None)
     if collapse:
         product = MaxOf(product)
     return r.init_under((UNCORRELATED_SUMMED_COORDINATES,),
@@ -570,8 +581,9 @@ def _same_law(actual, expected):
     from .. import claims
     reference = claims.CLAIMS.get(expected.lower())
     reading = getattr(claims, actual, None)
-    return (reference is not None and isinstance(reading, claims.Claim)
-            and (reading is reference or replace(reading, name=reference.name) == reference))
+    if reference is None or not isinstance(reading, claims.Claim):
+        return False
+    return reading is reference or replace(reading, name=reference.name) == reference
 
 
 def unify(actual, pattern):
@@ -583,6 +595,13 @@ def unify(actual, pattern):
         if isinstance(b, Reduction) and isinstance(a, r.Expr):
             bindings.append((a, b))
             return True
+        if isinstance(b, Coefficient):
+            from .. import claims
+            if type(a) is not r.Claim or not _same_law(a.name, b.name):
+                return False
+            law = getattr(claims, a.name)
+            return (law.terms == coefficient_terms(b.scaled) and COEFFICIENT_GRADIENT_INDEPENDENCE in law.rests
+                    and a.present == b.present and same(a.args, b.args))
         if type(a) is not type(b):
             return False
         if isinstance(b, r.Claim):
@@ -606,6 +625,30 @@ def _bindings(declared, transfer):
     return unify(declared, transfer.rule_set(declared.name, declared.forward_homogeneity))
 
 
+def _premises(op, transfer, ports):
+    """Check registration and the independent, partly coherent and fully coherent regimes."""
+    from ..assumptions import Assumptions
+    from ..graph import total_size
+    from ..primitives import of
+
+    reader = of(op).own_stated
+    required = set(transfer.assumes)
+    if not required <= set(reader(op)) or not required <= set(reader(op, Assumptions(init_coherent=()))):
+        return False
+    if transfer.stated is not None:
+        return getattr(reader, "__func__", None) is transfer.stated
+
+    dims = tuple(l.dim for l in ports.over)
+    names = tuple(dict.fromkeys(d.name for d in dims))
+    for group in (names, *((n,) for n in names if len(names) > 1)):
+        regime = Assumptions(init_coherent=((op.output, group),))
+        coherent = total_size(tuple(d for d in dims if d.name in group))
+        needs = {PRODUCT_CHANGE_MOMENTS} if coherent == total_size(dims) else required
+        if not needs <= set(reader(op, regime)):
+            return False
+    return True
+
+
 def instantiate(op, out, declared, *, requested=None):
     """Select the local theorem on the actual node. A lowering must supply the same theorem."""
     if declared.source is None:
@@ -613,15 +656,10 @@ def instantiate(op, out, declared, *, requested=None):
             bindings = _bindings(declared, transfer)
             require(bindings is not None, out, "the same claim program as the declared hand rule")
             if bindings:
-                from ..primitives import of
-                primitive = of(op)
-                require(set(transfer.assumes) <= set(primitive.own_stated(op))
-                        and (transfer.stated is None
-                             or getattr(primitive.own_stated, "__func__", None) is transfer.stated),
-                        out, "the premises of the contraction law")
                 product = out if isinstance(out, term.Ein) else out.args[0]
                 ports = contractions.roles(product)
                 require(ports, out, "the same reduction axes in the emitted kernel")
+                require(_premises(op, transfer, ports), out, "the premises of the contraction law")
                 blocks = dict(zip(Reduction, ports.reductions(), strict=True))
                 require(all(contractions.count_matches(op, expr, blocks[role], ports) for expr, role in bindings),
                         out, "the product of the counts of the reduced labels")

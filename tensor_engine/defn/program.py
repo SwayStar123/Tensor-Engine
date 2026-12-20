@@ -55,8 +55,13 @@ class Reading:
     def bind(self, graph, inputs, name, factor=ONE):
         for leaf in term.walk(self.source):
             require(labelled(leaf), leaf, "the same computation and labelled axes in the expanded definition")
-        keys = {l for node in term.walk(self.node) if isinstance(node, term.Ein)
-                for a in node.args for l in a.labels if l.sort == term.KEY}
+        keys, queries = set(), set()
+        for node in term.walk(self.node):
+            if isinstance(node, term.Ein) and len(node.args) == 2 and (ports := contractions.roles(node)):
+                if ports.key is not None:
+                    keys.add(ports.key)
+                if ports.query is not None:
+                    queries.add(ports.query)
         values = {}
         resources = set()
         number = 0
@@ -73,7 +78,7 @@ class Reading:
                 require(0 <= t.index < len(inputs), t, f"input {t.index}")
                 x = inputs[t.index]
                 require(graph.tensors.get(x.name) is x and x.dims == dims(t), t, "matching graph input dimensions")
-                require(placed(x, _storage(t, keys)), t, "one label per recorded physical input axis")
+                require(placed(x, _storage(t, keys, queries)), t, "one label per recorded physical input axis")
                 values[cell] = x
                 return x
             xs = tuple(apply(a) for a in cell.operands)
@@ -153,12 +158,12 @@ def projection(t, parts):
     return build
 
 
-def _storage(port, keys):
-    """KEY is a position on the stored input; the contraction binds its local role."""
-    if keys.isdisjoint(port.labels):
+def _storage(port, keys, queries):
+    """Query and key counts are local to the contraction, not stored position metadata."""
+    if keys.isdisjoint(port.labels) and queries.isdisjoint(port.labels):
         return port
-    return replace(port, labels=tuple(replace(l, sort=term.POSITION, count=None) if l in keys else l
-                                      for l in port.labels))
+    return replace(port, labels=tuple(replace(l, sort=term.POSITION, count=None)
+                                      if l in keys or l in queries else l for l in port.labels))
 
 
 def _pair_axes(cell, actual, keys):
@@ -180,6 +185,36 @@ def _pair_axes(cell, actual, keys):
     return nodes[actual]
 
 
+def _position_extent(g, source, value, label):
+    """Read the extent of this axis occurrence, not just its annotation or the graph default."""
+    from ..exponents import is_mono
+    from ..primitives.base import contracted_pairs, key_position_count, pairwise_contractions, weights_logits
+
+    layout = value.physical_layout
+    if layout is None:
+        value = weights_logits(value) or value
+        pairs = contracted_pairs(value)
+        require(pairs is not None, source, "a recorded position extent or a pair with known counts")
+        if label.sort == term.KEY:
+            extents = {key_position_count(op) for op in pairwise_contractions(value)}
+            require(len(extents) == 1, source, "a single finite key extent for the pair")
+            return pairs.keys, next(iter(extents))
+        require(pairs.queries is not None, source, "the query count of the pair")
+        return pairs.queries, None
+    require(len(layout) == len(source.labels), source, "one physical extent per position label")
+    axis = source.labels.index(label)
+    extent = layout[axis]
+    if isinstance(extent, int):
+        return ONE, extent
+    require(is_mono(extent), source, "an exact growth law for this position extent")
+    if (value.name, axis) in g.counts.position_extents:
+        _, actual = g.counts.position_extents[value.name, axis]
+        require(actual == extent, source, "the recorded growth law of the physical position axis")
+        return extent, ("input", value.name, axis)
+    require(extent == g.counts.seq, source, "a finite extent law for an independent position scale")
+    return extent, None
+
+
 def contraction(product, ports, kernel, scaled):
     """Bind the role counts to a shipped sum. Correspondence checks the actual axis incidences."""
     from .run import is_run
@@ -194,10 +229,27 @@ def contraction(product, ports, kernel, scaled):
         require(core.available(), product, "verified contraction moments or a stated joint law")
         args = (over,) if over else ()
         options = dict(scale=factor if scaled else ONE) if over else {}
-        if ports.key is not None and ports.query is None:
-            from ..primitives import softmax
-            from ..primitives.base import ZERO
-            options["keys"] = softmax.pairs_of(g, b, None, None, ZERO).keys
+        for axis in set(ports.left.labels).intersection(ports.right.labels):
+            if axis.sort == term.POSITION:
+                require(_position_extent(g, ports.left, a, axis) == _position_extent(g, ports.right, b, axis),
+                        product, "the same physical extent for a carried position, or a broadcast adjoint")
+        if ports.key is not None:
+            keys, extent = _position_extent(g, ports.right, b, ports.key)
+            if ports.query is not None:
+                queries, _ = _position_extent(g, ports.left, a, ports.query)
+                options.update(queries=queries, key_count=extent)
+            if ports.attends:
+                require(_position_extent(g, ports.left, a, ports.key) == (keys, extent), product,
+                        "the same physical key extent in both factors")
+            if not ports.scores:
+                from ..primitives import softmax
+                from ..primitives.base import ZERO
+                pairs = a if ports.attends else b
+                if pairs.physical_layout is None:
+                    shown = softmax.pairs_of(g, pairs, None, None, ZERO)
+                    require(shown.keys == keys and (not ports.attends or shown.queries == queries), product,
+                            "a visible-key sum law for restricted pairs")
+            options["keys"] = keys
         try:
             return kernel(g, a, b, *args, name, **options)
         except ValueError as exc:

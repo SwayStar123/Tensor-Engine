@@ -176,6 +176,9 @@ def test_coefficient_uses_the_declared_obligation_not_its_name(monkeypatch):
         m.setattr(claims, "COEFFICIENT_GRADIENT", replace(claims.COEFFICIENT_GRADIENT, terms=terms))
         assert not primitive.certificates(op)[UNCORRELATED_SUMMED_COORDINATES](facts, op)
         assert 0 in primitive.unattained_inputs(op, law, g)
+        m.setitem(claims.CLAIMS, claims.COEFFICIENT_GRADIENT.name, claims.COEFFICIENT_GRADIENT)
+        assert not primitive.certificates(op)[UNCORRELATED_SUMMED_COORDINATES](facts, op)
+        assert 0 in primitive.unattained_inputs(op, law, g)
     assert discharged(law)
     assert not primitive.unattained_inputs(op, law, g)
     monkeypatch.setattr(core, "_LIB", None)
@@ -198,6 +201,7 @@ def test_permuted_result_or_one_sided_sum_is_not_the_same_contraction():
         assert not g.ops
     assert g.define(t.Defn(t.ein((t.B, t.P, key, h), a, b)), xs, "ok").dims == (groups,)
 
+
 def test_a_key_and_feature_sum_needs_a_joint_law():
     g = Graph()
     d = g.dim("d", width=1)
@@ -206,6 +210,20 @@ def test_a_key_and_feature_sum_needs_a_joint_law():
     w, v = t.Input((t.B, t.P, key, f), 0), t.Input((t.B, key, f), 1)
     with pytest.raises(DerivationError, match="joint sum law"):
         g.define(t.Defn(t.ein((t.B, t.P), w, v)), [], "mixed")
+
+
+def _check_conditional_premises(monkeypatch, g, source, xs, primitive):
+    from tensor_engine.primitives.base import Primitive
+    reader = type(primitive).own_stated
+
+    def missing(self, op, assumptions=None):
+        return reader(self, op) if assumptions is None else Primitive.own_stated(self, op, assumptions)
+
+    with monkeypatch.context() as m:
+        m.setattr(type(primitive), "own_stated", missing)
+        with pytest.raises(DerivationError, match="premises"):
+            g.define(source, xs, "missing")
+        assert "missing" not in g.tensors
 
 
 def test_a_kernel_with_a_missing_adjoint_cannot_bind_the_derived_program(monkeypatch):
@@ -220,6 +238,7 @@ def test_a_kernel_with_a_missing_adjoint_cannot_bind_the_derived_program(monkeyp
     y = g.define(scores, xs, "clean")
     primitive = of(y.producer)
     declared = primitive.rule_set
+    _check_conditional_premises(monkeypatch, g, scores, xs, primitive)
     from tensor_engine.primitives.base import Primitive
     with monkeypatch.context() as m:
         m.setattr(type(primitive), "own_stated", Primitive.own_stated)
@@ -288,6 +307,7 @@ def test_weighted_sum_requires_its_premises_and_the_core(monkeypatch):
         b = t.Input((*lead, axis, t.feature(d)), 1)
         source = t.Defn(t.ein((t.B, t.P, t.feature(d)), a, b))
         y = g.define(source, xs, "clean_" + axis.name)
+        _check_conditional_premises(monkeypatch, g, source, xs, of(y.producer))
         with monkeypatch.context() as m:
             from tensor_engine.primitives.base import Primitive
             m.setattr(type(of(y.producer)), "own_stated", Primitive.own_stated)
@@ -302,3 +322,79 @@ def test_weighted_sum_requires_its_premises_and_the_core(monkeypatch):
             with pytest.raises(DerivationError, match="verified contraction moments"):
                 g.define(source, xs, "missing")
         assert "missing" not in g.tensors
+
+
+@pytest.mark.parametrize("q_extent,k_extent", [(2, None), (None, 2), (None, "independent")])
+def test_position_multiplicity_follows_the_physical_axis(q_extent, k_extent):
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.base import key_position_count
+    from tensor_engine.rulelang.semantics import quantity
+
+    g = Graph(seq=Mono.of(seq=1))
+    d = g.dim("d", width=1)
+    q, k = [g.input(s, d, encoding="dense") for s in ("q", "k")]
+    query = g.counts.seq if q_extent is None else Mono()
+    keys = g.counts.seq if k_extent is None else Mono()
+    if q_extent is not None:
+        q.layout = ("batch", q_extent, d)
+    if k_extent == "independent":
+        keys = Mono.of(context=1)
+        k.layout = ("batch", keys, d)
+        g.counts.position_extents[k.name, 1] = (5, keys)
+        k_extent = ("input", k.name, 1)
+    elif k_extent is not None:
+        k.layout = ("batch", k_extent, d)
+    a, b = [t.Input((t.B, axis, t.feature(d)), i) for i, axis in enumerate(
+        (t.position(query), t.Label("index", t.KEY, count=keys)))]
+    out = t.ein((t.B, a.labels[1], b.labels[1]), a, b)
+    op = g.define(t.Defn(out), [q, k], "pairs").producer
+    da, db = of(op).rule_set.backward
+    assert quantity(dict(da.args)["count"], op) == keys
+    assert quantity(dict(db.args)["count"], op) == query
+    assert key_position_count(op) == k_extent
+
+
+def test_only_the_selected_projection_adjoint_can_use_the_statistic():
+    from tensor_engine import claims
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("pair", base_size=2)
+    op = g.norm(g.input("x", d, encoding="dense"), "projection", gain=False).producer
+    assert not of(op).unattained_inputs(op, claims.RMS_NORM_BACKWARD, g)
+    assert of(op).unattained_inputs(op, claims.LAYER_NORM_BACKWARD, g) == {0}
+
+
+def test_partial_coherence_still_needs_the_orthogonal_complement(monkeypatch):
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.base import Primitive
+
+    g = Graph()
+    dims = (g.dim("a", width=1), g.dim("b", heads=1))
+    xs = [g.input(s, dims, encoding="dense") for s in ("q", "k")]
+    key = t.Label("index", t.KEY)
+    a, b = [t.Input((t.B, axis, *t.features(dims)), i) for i, axis in enumerate((t.P, key))]
+    scores = t.Defn(t.ein((t.B, t.P, key), a, b))
+    primitive = of(g.define(scores, xs, "clean").producer)
+    reader = type(primitive).own_stated
+
+    def missing(self, op, assumptions=None):
+        if assumptions and assumptions.init_coherent:
+            return Primitive.own_stated(self, op, assumptions)
+        return reader(self, op, assumptions)
+
+    monkeypatch.setattr(type(primitive), "own_stated", missing)
+    with pytest.raises(DerivationError, match="premises"):
+        g.define(scores, xs, "missing")
+
+
+def test_a_carried_position_cannot_hide_a_broadcast_adjoint():
+    g = Graph(seq=Mono.of(seq=1))
+    n, d = g.dim("copies", base_size=3), g.dim("d", width=1)
+    w = g.input("w", n, encoding="dense")
+    v = g.input("v", (n, d), encoding="dense")
+    a, b = [t.Input((t.B, t.P, *t.features(x.dims)), i) for i, x in enumerate((w, v))]
+    source = t.Defn(t.ein((t.B, t.P, t.feature(d)), a, b))
+    w.layout = ("batch", 1, n)
+    with pytest.raises(DerivationError, match="carried position"):
+        g.define(source, [w, v], "hidden")
