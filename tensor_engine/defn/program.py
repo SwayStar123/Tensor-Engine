@@ -272,6 +272,8 @@ def require_pair_counts(t, scores):
                 checked[x], = domains
                 continue
         else:
+            require(all(term.leading(a) == (term.B, term.P) for a in op.inputs), t,
+                    "a pair contraction layout with one position axis per operand")
             counts = contracted_pairs(x)
         require(counts is not None and counts.queries is not None, t, missing)
         checked[x] = counts.keys, counts.queries

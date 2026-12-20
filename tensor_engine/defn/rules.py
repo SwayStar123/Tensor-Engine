@@ -264,7 +264,8 @@ POSITIVE_MASS = Stated(
 PAIR_DOMAIN = Stated(
     "uniform visible pair counts",
     "The declared pair counts describe every contributing row block and each selection population, "
-    "including detached selectors, not just the largest source.")
+    "including detached selectors, not just the largest source. Pair operands execute in their recorded "
+    "batch, position and trailing feature layouts.")
 
 
 SELECTION_LAYOUT = Stated(

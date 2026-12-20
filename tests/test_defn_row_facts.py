@@ -1028,3 +1028,21 @@ def test_key_counts_include_detached_and_heterogeneous_sources(case, extra):
     out = t.Defn(t.softmax(z, axis, sink=t.Param((head,)) if extra else None))
     with pytest.raises(DerivationError, match="key and query counts"):
         g.define(out, [scores], "bad")
+
+
+@pytest.mark.parametrize("extra", [False, True])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_pair_provenance_requires_matching_leading_ranks(extra, reverse):
+    g = Graph()
+    h, d, e = (g.dim(name, base_size=size) for name, size in (("h", 2), ("d", 3), ("e", 4)))
+    a, b = (g.input(name, (h, d, e), encoding="dense") for name in ("a", "b"))
+    q = g.input("q", (h, d), encoding="dense")
+    first = g.contract(a, b, e, "first")
+    operands = (first, q) if reverse else (q, first)
+    scores = g.contract(*operands, d, "scores")
+    lead = t.leading(scores, pairwise=True)
+    z = t.Input((*lead, t.feature(h)), 0)
+    out = t.softmax(z, lead[2], sink=t.Param(z.labels[-1:]) if extra else None)
+    with pytest.raises(DerivationError, match="pair.*layout|extra logit layout"):
+        g.define(t.Defn(out), [scores], "bad")
+    assert not g.params
