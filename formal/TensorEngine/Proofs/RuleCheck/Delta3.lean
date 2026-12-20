@@ -159,8 +159,7 @@ theorem delta_lerp_eq (op : OpInfo) (hk : op.kind = "lerp") (a b : Exp) (xr : Li
       (try simp only [bind, Except.bind, pure, Except.pure, List.append_assoc]) <;> (try rfl)
   · cases σ <;> cases mu <;> cases gr <;> cases da <;> cases db <;>
       simp [delta, hk, hp, hg, nth, need, Gen.lerp, GAIN_DELTA, Claim.present, Claim.exponent, Claim.termValue, termOf,
-        sumOpt, keep, emit_run, List.append_assoc] <;>
-      (try simp only [bind, Except.bind, pure, Except.pure, List.append_assoc]) <;> (try rfl)
+        sumOpt, keep, emit_run, List.append_assoc]
 
 /-- `delta` of `lerp`: claims.LERP_DELTA, the change (1 - w) da + w db + dw (b - a) + dw (db - da): ms ≤ 7 Σ (…),
     the init part's terms routed away in prop_grown and the grown part's in prop. -/

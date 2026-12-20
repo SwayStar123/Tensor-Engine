@@ -259,8 +259,9 @@ theorem param_activation_lerp_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo)
   rcases hk with hk | hk <;> simp [paramActivation, hk, hm, nth, need, Claim.exponent, Claim.termValue,
     GAIN_PARAM_GRADIENT, Gen.paramActivationRules, maxList] at h <;> cases mean <;> simp at h <;>
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-  iterate 2 exact upper_of_val_eq (upper_of_single hp K (fun N hN => (hid' N hN).trans_eq (by simp [hk])) nL)
-    (by simp [Exp.val, max_comm])
+  iterate 2
+    exact upper_of_val_eq (upper_of_single hp K (fun N hN => (hid' N hN).trans_eq (by simp [hk])) nL)
+      (by simp [Exp.val, max_comm])
   all_goals exact upper_of_single (upper_of_val_eq (upper_mul hp hf nL h0.2.2.2.1) (by simp; ring)) K
                 (fun N hN => (hid' N hN).trans_eq (by simp [hk])) (nonneg_mul nL h0.2.2.2.1)
 
