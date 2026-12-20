@@ -248,7 +248,7 @@ def movement(t):
 def pair_count(t, scores):
     """Count dependencies include detached inputs. A largest-source count need not cover every row."""
     from ..primitives import of
-    from ..primitives.base import MASKED, contracted_pairs, key_position_count, visible_counts, visible_keys
+    from ..primitives.base import contracted_pairs, key_position_count, visible_keys
     missing = "producer key and query counts for every contributing pair port"
     checked = memo.table(pair_count)
     pending = [(scores, False)]
@@ -258,6 +258,7 @@ def pair_count(t, scores):
             continue
         op = x.producer
         require(op is not None, t, missing)
+        require(visible_keys(x) is None, t, "a masked moment law for the finite query domain and joint visibility")
         primitive = of(op)
         if not primitive.contracts_pairs(op):
             require(primitive.pair_inputs(op), t, missing)
@@ -273,27 +274,17 @@ def pair_count(t, scores):
             out = definition.out
             if isinstance(out, term.Move):
                 require(isinstance(out.ix, term.Cat), t, "a finite key count through this index map")
-                require(not any(visible_keys(a) for a in op.inputs), t,
-                        "a joined visibility law retaining every constituent extent")
                 require(out.ix.out.sort == term.KEY, t, "a finite query count through this join")
                 sizes = (("add", *sizes),)
-            elif primitive.pair_restriction(op) is not None:
-                require(not any(visible_keys(a) for a in op.inputs), t,
-                        "a visibility intersection law for composed restrictions")
             require(sizes and all(n == sizes[0] for n in sizes), t, "a common finite key count")
-            size = sizes[0]
-            counts = visible_counts(x, MASKED)
-            if counts is None:
-                checked[x] = (*next(iter(domains)), size)
-                continue
-        else:
-            require(all(term.leading(a) == (term.B, term.P) for a in op.inputs), t,
-                    "a pair contraction layout with one position axis per operand")
-            counts = contracted_pairs(x)
-            size = key_position_count(op)
+            checked[x] = (*next(iter(domains)), sizes[0])
+            continue
+        require(all(term.leading(a) == (term.B, term.P) for a in op.inputs), t,
+                "a pair contraction layout with one position axis per operand")
+        counts = contracted_pairs(x)
         require(counts is not None and counts.queries is not None, t, missing)
-        checked[x] = counts.keys, counts.queries, size
-    emitted = visible_counts(scores, MASKED) or contracted_pairs(scores)
+        checked[x] = counts.keys, counts.queries, key_position_count(op)
+    emitted = contracted_pairs(scores)
     require(emitted is not None and checked[scores][:2] == (emitted.keys, emitted.queries), t, missing)
     return checked[scores][2]
 

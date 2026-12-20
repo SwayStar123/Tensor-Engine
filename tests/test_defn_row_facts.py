@@ -607,9 +607,11 @@ def test_masked_rows_require_execution_correspondence(extra):
     with pytest.raises(DerivationError, match="same computation|masked"):
         g.define(t.Defn(bad), [scores], "bad")
     clean = t.softmax(z, axis, sink=p)
-    weights = g.define(t.Defn(clean), [scores], "weights")
-    assert weights.dims == scores.dims
-    assert not core.row_facts(weights.producer, t.Defn(clean), 0, (axis,))
+    # Even a stable masked row needs the actual query domain for initialization moments.
+    with pytest.raises(DerivationError, match="masked"):
+        g.define(t.Defn(clean), [scores], "weights")
+    direct = g.sink_softmax(scores, "direct") if extra else g.softmax(scores, "direct", mask="none")
+    assert not core.row_facts(direct.producer, t.Defn(clean), 0, (axis,))
 
 
 @pytest.mark.parametrize("nested", [False, True])
@@ -1026,7 +1028,7 @@ def test_key_counts_include_detached_and_heterogeneous_sources(case, extra):
     axis, head = t.Label("key", t.KEY), t.feature(h)
     z = t.Input((t.B, t.P, axis, head), 0)
     out = t.Defn(t.softmax(z, axis, sink=t.Param((head,)) if extra else None))
-    with pytest.raises(DerivationError, match="key and query counts"):
+    with pytest.raises(DerivationError, match="key and query counts|masked"):
         g.define(out, [scores], "bad")
 
 
@@ -1100,7 +1102,7 @@ def test_joined_masks_need_constituent_extents(along, extra):
     axis, head = t.Label("key", t.KEY), t.feature(h)
     z = t.Input((t.B, t.P, axis, head), 0)
     out = t.Defn(t.softmax(z, axis, sink=t.Param((head,)) if extra else None))
-    with pytest.raises(DerivationError, match="joined visibility"):
+    with pytest.raises(DerivationError, match="masked"):
         g.define(out, [scores], "bad")
 
 
@@ -1116,8 +1118,31 @@ def test_nested_restrictions_need_an_intersection_law(extra, outer):
     key = t.Label("key", t.KEY)
     x = t.Input((t.B, t.P, key), 0)
     out = t.Defn(t.softmax(x, key, sink=t.Param(()) if extra else None))
-    with pytest.raises(DerivationError, match="visibility intersection"):
+    with pytest.raises(DerivationError, match="masked"):
         g.define(out, [joined], "bad")
-    # The same support expressed as a single window has an exact visibility law.
-    single = g.keymask(a, "single", "window", count=2)
-    assert g.define(out, [single], "clean").dims == single.dims
+    # The unrestricted control needs no visibility intersection or query-domain premise.
+    assert g.define(out, [a], "clean").dims == a.dims
+
+
+@pytest.mark.parametrize("extra", [False, True])
+@pytest.mark.parametrize("sampled", [False, True])
+def test_masked_moments_require_query_domain_and_joint_visibility(extra, sampled):
+    from tensor_engine import Mono
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    q, k = (g.input(name, d, encoding="dense") for name in ("q", "k"))
+    g.counts.position_extents[("q", 1)] = (2, Mono())
+    domain = 2 if sampled else 3
+    g.counts.position_extents[("k", 1)] = (domain, Mono())
+    scores = g.contract(q, k, d, "scores", key_count=domain)
+    if sampled:
+        selector = g.contract(q, k, d, "selector", key_count=domain)
+        masked = g.keymask(scores, "selected", "topk", selector=selector, count=1)
+    else:
+        masked = g.keymask(scores, "window", "window", count=domain)
+    axis = t.Label("key", t.KEY)
+    x = t.Input((t.B, t.P, axis), 0)
+    out = t.Defn(t.softmax(x, axis, sink=t.Param(()) if extra else None))
+    with pytest.raises(DerivationError, match="masked"):
+        g.define(out, [masked], "bad")
+    assert g.define(out, [scores], "clean").dims == scores.dims
