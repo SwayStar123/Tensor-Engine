@@ -344,3 +344,47 @@ def test_unregistered_family_member_is_not_a_scalar_law(suffix):
     y = t.co("leaky_relu@" + suffix, x)
     assert core.degrees(op, t.Defn(y)).inputs == (None,)
     assert not core.ray(op, t.Defn(t.co("div", y, x)), 0, (t.B,))
+
+
+def test_reductions_preserve_exactly_the_unreduced_labels():
+    g = Graph()
+    d, e = g.dim("d", base_size=2), g.dim("e", base_size=3)
+    op = g.act(g.input("x", (d, e), encoding="dense"), "relu").producer
+    f, h = t.features((d, e))
+    x = t.Input((t.B, f, h), 0)
+    data = torch.ones((1, 2, 3), dtype=CTX.dtype)
+
+    good = t.red("sum", (f,), x)
+    check(op, t.Defn(t.red("prod", (h,), good)), [data], (data.size(-1),))
+    assert core.ray(op, t.Defn(t.co("div", x, good)), 0, (h,))
+
+    bad = t.Red((t.B, f), "sum", (f,), x)  # f was removed; the surviving axis is h.
+    product = t.Defn(t.red("prod", (f,), bad))
+    ratio = t.Defn(t.co("div", x, t.red("sum", (f,), bad)))
+    torch.testing.assert_close(interpret(product, op, [data], None, CTX), data.sum(1).prod(1))
+    changed = data.clone()
+    changed[:, :, 0] *= 2
+    assert not torch.equal(*(interpret(ratio, op, [z], None, CTX)[:, :, 1] for z in (data, changed)))
+    assert core.degrees(op, product).inputs == (None,)
+    assert not core.ray(op, ratio, 0, (h,))
+
+
+def test_a_subclass_cannot_promise_its_stored_literal():
+    class Offset(t.Const):
+        def resolve(self, ctx):
+            return self.value + 1.
+
+    op, x = unary()
+    out = t.Defn(t.co("div", x, t.co("add", x, Offset((), 0.))))
+    torch.testing.assert_close(interpret(out, op, [Y], None, CTX), Y / (Y + 1.))
+    assert core.degrees(op, out).inputs == (None,)
+    assert not core.ray(op, out, 0, (t.B,))
+
+
+def test_singleton_gather_broadcasts_its_only_read():
+    op, x = unary()
+    f = x.labels[1]
+    one = t.move(x.labels, t.Gat(f, f, (1,)), x)
+    out = t.Defn(t.co("add", x, one))
+    torch.testing.assert_close(interpret(out, op, [X], None, CTX), X + X[:, 1:2])
+    check(op, out, [X], (1,))

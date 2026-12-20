@@ -108,14 +108,11 @@ def reduction (t : Diagram) (n : Nat) (over : List Nat) (x : Rat) : Fact :=
     | .how _ => known x
     | _ => {}
 
-/-- A fixed gather (possibly from different operands), with zero outside.
-    The wire only carries the tap order of an affine window for zero padding. -/
-def movable (v : Val) (tag : Extra) (edge : Movement) : Bool :=
-  match edge.2.2 with
-  | .affine .. => match v, tag with
-    | .flip _, _ => true
-    | _, .pad mode => ["circular","reflect","replicate"].contains mode
-    | _, _ => false
+/-- The context routes a read to an operand or to zero. A nonzero
+    constant pad does not implement such a map. -/
+def movable (v : Val) : Extra → Bool
+  | .pad "zeros" => v == .lit 0
+  | .pad mode => ["circular","reflect","replicate"].contains mode
   | _ => true
 
 def common : List (Option Rat) → Option Rat
@@ -142,7 +139,7 @@ def transfer (t : Diagram) (i : Slot) (dominant : Bool) (get : Nat → Fact) (n 
     | some x => if t.tag n == .prod && !(get a).anchored then {} else reduction t n over x
     | none => {}
   | .move _ es =>
-    if es.all (movable (t.val n) (t.tag n)) then {degree := common (es.map fun e => (get e.1).degree)} else {}
+    if movable (t.val n) (t.tag n) then {degree := common (es.map fun e => (get e.1).degree)} else {}
   | .sel _ _ a => if (get a).degree == some 0 then known 0 else {}
   | _ => {}
 
@@ -217,14 +214,24 @@ def tokensOf : Option Answer → List String
   | some (.exact d) => [showRat d]
   | some (.floor a b) => "floor" :: a.tokens ++ b.tokens
 
-/-- Cat needs just the operands: its routing is arbitrary in the theorem.
-    Repeating every part axis on every edge would be quadratic. -/
+/-- Moves need only the operands: routing includes broadcasting a resized
+    singleton at every coordinate of a subsequent use. An ordinary TermEval
+    pull is not sufficient, even for some single-operand gathers. -/
 def parseNode : Parser Node := do
-  if (← get).head? == some "cat" then
+  if (← get).head? == some "route" then
     let _ ← token
     let ls ← ids
     return .move ls ((← ids).map fun a => (a, [], .unknown))
   ReadsApi.node
+
+/-- Only the split label of a grouped reduction survives among the reduced
+    axes. The input labels determine the exact order of the result. -/
+def reductionLabels (t : Diagram) (n a : Nat) (ls over : List Nat) : Bool :=
+  let split := if t.tag n == .group then
+    over.find? (fun l => (labelOf t.term l).sort == .feature)
+    else none
+  (t.tag n != .group || split.isSome) &&
+    ls == (t.nd a).labels.filter (fun l => !over.contains l || split == some l)
 
 /-- Bound the reused parsers' lookahead (size and predicate fuel) to
     this record, never the remaining DAG. -/
@@ -256,12 +263,12 @@ def run (rows : Bool) : Parser String := do
   let scope ← if rows then do pure (some (← nat, ← ids)) else pure none
   if !(← get).isEmpty then throw "trailing input"
   let slots := (List.range arity).map some ++ [none]
+  let diagram : Diagram := ⟨⟨t, vs.toArray⟩, extra.toArray⟩
   let valid := nodes.zipIdx.all fun (nd, n) => match nd with
     | .input j _ => j < arity
     | .move .. => nd.refs.all (· < n)
-    | .red _ over .. => nd.valid t [] n && over.Nodup
+    | .red ls over a _ => nd.valid t [] n && over.Nodup && reductionLabels diagram n a ls over
     | _ => nd.valid t [] n
-  let diagram : Diagram := ⟨⟨t, vs.toArray⟩, extra.toArray⟩
   if let some (i, keep) := scope then
     return if valid && i < arity && ray diagram i keep then "1" else "_"
   if !valid then return " ".intercalate (slots.map fun _ => "_")

@@ -86,8 +86,11 @@ def _value(t, label, *, value_only=False) -> str:
     if (isinstance(t, term.Red) and (value_only or t.groups == 1)
             and (t.how in ("sum", "mean") or t.how == "max" and t.first is None)):
         return t.how
-    if isinstance(t, term.Move) and isinstance(t.ix, term.Aff) and t.ix.mode == "zeros" and t.ix.fill == 0:
-        return f"aff {int(t.ix.reverse)}"
+    if isinstance(t, term.Move) and isinstance(t.ix, term.Aff):
+        if value_only:
+            return f"c {core._fraction(Fraction(t.ix.fill))}" if _literal(t.ix.fill) else "_"
+        if t.ix.mode == "zeros" and _literal(t.ix.fill) and t.ix.fill == 0:
+            return f"aff {int(t.ix.reverse)}"
     if isinstance(t, term.Pred) and (e := _ix(t.pred, label)) is not None:
         return f"pred {e}"
     return "_"
@@ -142,6 +145,9 @@ def boundary(axis, fraction):
     return Fraction(round(n * fraction), n) if n else Fraction(fraction)
 
 
+# The wire describes these exact constructors, not subclasses with different evaluation or shapes.
+_VALUE_NODES = {term.Input, term.Param, term.Const, term.Fac, term.Buf, term.Pred, term.Draw, term.Sel,
+                term.Co, term.Red, term.Move, term.Ein, term.Stop}
 _BUILTINS = ACTIVATIONS.copy()
 
 
@@ -277,6 +283,8 @@ def _wire(op, defn, query, tiles, values, axes=()):
 
     def node(t) -> str:
         own = ls(t.labels)
+        if query == "degrees" and type(t) not in _VALUE_NODES:
+            return f"opaque {own} 0"
         if isinstance(t, term.Input):
             return f"in {t.index} {own}"
         if isinstance(t, term.Slot):
@@ -311,9 +319,6 @@ def _wire(op, defn, query, tiles, values, axes=()):
         if isinstance(t, (term.Param, term.Fac, term.Const, term.Buf)):
             return f"leaf {own}"
         if isinstance(t, term.Ein):
-            # Differential additionally reduces to a shape witness absent from the value wire.
-            if query == "degrees" and type(t) is not term.Ein:
-                return f"opaque {own} {ns(t.args)}"
             return f"ein {own} {ns(t.args)}"
         if isinstance(t, term.Co):
             # A tensor attribute can broadcast beyond the operands' grid.
@@ -330,15 +335,13 @@ def _wire(op, defn, query, tiles, values, axes=()):
         if isinstance(t, term.Sel):
             return f"sel {own} {labels.setdefault(t.along, len(labels))} {ids[id(t.arg)]}"
         if isinstance(t, term.Move):
-            if query == "degrees" and isinstance(t.ix, term.Cat):
-                return f"cat {own} {ns(t.args)}"
+            if query == "degrees":
+                return f"route {own} {ns(t.args)}"
             return f"move {own} {len(t.args)} {movement(t)}"
         if isinstance(t, term.Rec):
-            if t.reverse and query != "degrees":
+            if t.reverse:
                 raise DerivationError("cannot issue forward reads for a reversed recurrence")
             return f"rec {own} {ns(t.args)} {ids[id(t.state)]} {ns(t.at)} {ids[id(t.next)]} {ids[id(t.out)]}"
-        if query == "degrees":
-            return f"opaque {own} {ns(t.operands)}"
         raise TypeError(f"{op.kind}: no read encoding of {type(t).__name__}")
 
     body = [node(t) for t in nodes]
@@ -407,7 +410,8 @@ def _wire(op, defn, query, tiles, values, axes=()):
         def records(items):
             return (f"{len(s.split())} {s}" for s in items)
 
-        shapes = (f"e 0 0 {size(grid.get(l))}" for l in labels)
+        # A grouped reduction splits the first reduced label with a dimension (run._grouping).
+        shapes = (f"{'f' if l.dim is not None else 'e'} 0 0 {size(grid.get(l))}" for l in labels)
         return " ".join([query, str(len(op.inputs)), str(len(labels)), *records(shapes),
                          str(len(nodes)), *records(body), *records(vals), *extra]), tuple(labels)
 
