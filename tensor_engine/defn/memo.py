@@ -37,9 +37,9 @@ _current = ContextVar("term_facts", default=None)
 
 
 @contextmanager
-def scope():
-    """Keep terms and their facts for the outermost reading, apart from the bounded memo of rule evaluations."""
-    if _current.get() is not None:
+def scope(*, fresh=False):
+    """Keep terms for the outer reading. Export can request an independent factory rebind."""
+    if _current.get() is not None and not fresh:
         yield
         return
     token = _current.set(_Scope())
@@ -102,7 +102,7 @@ def read(owner, key):
 def revision():
     """For graph-dependent rule log replays: the lifetime of the structural facts they consulted."""
     state = _current.get()
-    if state is not None and any(table_key(t) != key for t, key in state.tables.items()):
+    if state is not None and _segment.get() is None and any(table_key(t) != key for t, key in state.tables.items()):
         invalidate()
     return None if state is None else state.revision
 
@@ -169,10 +169,11 @@ class IdentityKey:
         return isinstance(other, IdentityKey) and self.value is other.value
 
 
-def snapshot(records):
+def snapshot(records, *, syntax=False):
     """Flat evidence key: shared containers are references, not recursive reprs.
     Keep table objects for content checks even during a structural memo scope."""
     import sys
+    from dataclasses import fields, is_dataclass
     from fractions import Fraction
     import numpy as np
     torch = sys.modules.get("torch")
@@ -189,10 +190,21 @@ def snapshot(records):
             key = tuple(map(node, value))
         elif isinstance(value, (str, bytes, int, float, Fraction, type(None))):
             key = value
+        elif syntax and is_dataclass(value) and not isinstance(value, type):
+            key = tuple((f.name, node(getattr(value, f.name))) for f in fields(value) if f.init)
+        elif syntax and isinstance(value, slice):
+            key = (node(value.start), node(value.stop), node(value.step))
+        elif syntax and callable(value):
+            code = getattr(value, "__code__", None)
+            key = None if code is None else (code.co_filename, code.co_firstlineno, code.co_code)
+        elif syntax and isinstance(value, frozenset):
+            key = value
+        elif isinstance(value, np.ndarray) or torch is not None and isinstance(value, torch.Tensor):
+            handle = IdentityKey(value)
+            key = len(tables) if syntax else handle
+            tables.append(handle)
         else:
             key = IdentityKey(value)
-            if isinstance(value, np.ndarray) or torch is not None and isinstance(value, torch.Tensor):
-                tables.append(key)
         nodes[k] = type(value), key
         return k
 
@@ -237,6 +249,10 @@ _segment = ContextVar("fixed_data", default=None)
 @contextmanager
 def data_pass():
     """Only share mutable table reductions inside one non-yielding graph traversal."""
+    if _segment.get() is not None:
+        yield
+        return
+    revision()
     token = _segment.set({})
     try:
         yield

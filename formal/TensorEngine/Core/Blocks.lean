@@ -174,6 +174,16 @@ def limit : Parser String := do
 def placement : Parser (Nat × List (Nat × Nat)) := do
   return (← nat, ← frame)
 
+/-- A nested partition is used as a single piece in the next Cat.
+    Zero is an unknown width and never a certificate of a fixed total. -/
+def assembled (width : Nat) (parts : List Nat) :=
+  width != 0 && parts.all (· != 0) && parts.sum == width
+
+def checkTotal : Parser String := do
+  let ok := assembled (← nat) (← ids)
+  if !(← get).isEmpty then throw "trailing input"
+  return toString ok
+
 def checkJoin : Parser String := do
   let j : Join := ⟨← ids, ← ids, ← repeatP placement (← nat), ← repeatP frame (← nat)⟩
   if !(← get).isEmpty then throw "trailing input"

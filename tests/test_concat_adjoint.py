@@ -1893,7 +1893,10 @@ def test_overlapping_label_roots_share_their_structural_keys():
     assert len(set(map(hash, roots))) == len(roots)
     assert Counted.hits < 6 * len(roots)
     assert all(v._extent.value[1] is u._extent.value for u, v in zip(roots, roots[1:]))
-    assert roots == chain(64)
+    other = chain(64)
+    Counted.hits = 0
+    assert roots == other
+    assert Counted.hits <= len(roots)  # comparing roots from distinct scopes must not revisit prefixes
 
 
 def test_phase_projection_does_not_repeat_the_zero_limit():
@@ -1902,3 +1905,93 @@ def test_phase_projection_does_not_repeat_the_zero_limit():
     phase = init_reading(d)
     again = init_reading(phase)
     assert phase.scales == again.scales and phase.grad == again.grad
+
+
+def test_a_nested_cat_cannot_pass_its_declared_width_off_as_its_actual_total():
+    from tensor_engine.defn import blocks
+    from tensor_engine.onset import gradient_free
+    g = te.Graph()
+    s, p, j, r = [g.dim(n, base_size=k) for n, k in zip("spjr", (1, 1, 3, 3))]
+    x = g.linear(g.input("src", s, encoding="dense"), s, "W")
+    v = g.input("v", (s, r), encoding="dense")
+    x = g.slice(x, (s,), "first", position_index=(1, [0]))
+    v = g.slice(v, (s, r), "second", position_index=(1, [0]))
+    xx, vv = g.concat([x, x], (p,), "xx"), g.concat([v, v], (p, r), "vv")
+    a = g.concat([xx, g.zero(x)], (j,), "A")
+    b = g.concat([g.zero(v), vv], (j, r), "B")
+    g.loss(g.mix(a, b, j, "y"), MSE)
+    vals = {"W": torch.ones(1, 1, 1, requires_grad=True), "v": torch.ones(1, 1, 1, 3)}
+    output, grad = _executed_reader(g, vals)
+    assert torch.all(output == 1) and grad.item() == 3
+    assert not blocks.peers(g) and "W" not in gradient_free(g)
+    rule = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W"]
+    assert blocks.UNRESOLVED in rule.assumes and rule.lr == te.Mono()
+
+
+def test_a_phase_view_keeps_the_solved_mixed_ray_domain():
+    from tests.joint_router import EMPIRICAL_RAY, joint_router
+    from tensor_engine.sde import Undetermined
+    g = joint_router(free=True)
+    p, j, r = [g.dim("extra_" + n, base_size=k) for n, k in zip("pjr", (2, 4, 3))]
+    x = g.input("extra_x", p, encoding="dense")
+    v = g.input("extra_v", (p, r), encoding="dense")
+    a = g.concat([g.zero(x), x], (j,), "A")
+    b = g.concat([v, v], (j, r), "B")
+    g.loss(g.mix(a, b, j, "read"), MSE)
+    d = te.derive_for(g, te.MUON, Assumptions(gradient_scale="init"))
+    why = d.ray_refusal(EMPIRICAL_RAY)
+    assert isinstance(why, Undetermined)
+    phase = init_reading(d, d.assumptions.gradient_scale)
+    assert phase.exponent_at("sigma", "embed", EMPIRICAL_RAY) == phase.rules_along(EMPIRICAL_RAY) == why
+    assert phase.face_readings is d.face_readings
+
+
+def test_a_stable_factory_can_change_the_index_program(monkeypatch):
+    from tensor_engine.defn import blocks
+    g, y = _two_blocks()
+    g.loss(y, MSE)
+    prim = primitives.of(y.producer)
+    original, shift = prim.defn, 0
+
+    def reader(op):
+        d = original(op)
+        if not shift:
+            return d
+        product, gain = d.out.args
+        a, b = product.args
+        axis = b.labels[2]
+        value = t.move(b.labels, t.Mod(axis, axis, shift), b)
+        return t.Defn(t.co("mul", t.ein(product.labels, a, value), gain))
+
+    monkeypatch.setattr(prim, "defn", reader)
+    d = te.derive_for(g, te.ADAM)
+    assert te.parameterize(d, te.ADAM)["W"].lr is None
+    with rule_memo.scope():
+        assert blocks.boundary(g) == d.source_block_boundary
+        shift = 2
+        w = torch.tensor([[[0., 0., 1., 1.]]], requires_grad=True)
+        b = torch.tensor([[[[1.]*3, [1.]*3, [0.]*3, [0.]*3]]])
+        ctx = SimpleNamespace(factor=lambda _: 1., dtype=torch.float32)
+        out = interpret(reader(y.producer), y.producer, [w, b], None, ctx)
+        assert torch.autograd.grad(out.sum(), w)[0].tolist() == [[[0., 0., 3., 3.]]]
+        with pytest.raises(DerivationError, match="concat evidence changed"):
+            te.parameterize(d, te.ADAM)
+    assert te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W"].lr == te.Mono()
+
+
+def test_public_premise_and_peer_reads_recheck_table_edits_immediately():
+    from tensor_engine.defn import blocks
+    g, y = _two_blocks(invalid=True)
+    g.loss(y, MSE)
+    table = torch.ones(1, 1, 2, 3)
+    g.tensors["bad"].producer.attrs.update(table_value=table, table_divide=False)
+    join = g.tensors["A"].producer
+    with rule_memo.scope():
+        facts = measurable.analyse(g)
+        from tensor_engine.assumptions import ZERO_PRODUCTS
+        assert ZERO_PRODUCTS in measurable.stated(join, facts)
+        table.fill_(1000)
+        assert blocks.DOMAIN in measurable.stated(join, facts)
+        table.resize_(1, 1, 2, 3, 1).fill_(1)
+        assert not blocks.peers(g)
+        assert blocks.UNRESOLVED in measurable.stated(join, facts)

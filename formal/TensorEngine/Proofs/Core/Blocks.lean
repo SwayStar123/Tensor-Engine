@@ -298,6 +298,14 @@ private theorem weights_sound {s : Layout} {src fixed u v t p like ns} {c : Nat 
         (fun _ _ h => keeps h)
     exact ok i
 
+/-- Along any fixed row the actual ordered Cat of the child fibres
+    has the width used as a single input by the next placement check. -/
+theorem assembled_sound {width parts} (ok : assembled width parts) {α : Type}
+    (fibres : List (List α)) (shape : fibres.map List.length = parts) :
+    0 < width ∧ fibres.flatten.length = width := by
+  simp only [assembled, Bool.and_eq_true, bne_iff_ne, beq_iff_eq] at ok
+  exact ⟨Nat.pos_of_ne_zero ok.1.1, by rw [List.length_flatten, shape, ok.2]⟩
+
 /-- Row-major Cat on the joined label. Coordinates outside the shape
     go to a sentinel slot; tensors are zero-extended there. -/
 def locate : List Nat → Nat → Nat × Nat

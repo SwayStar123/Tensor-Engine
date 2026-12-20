@@ -21,6 +21,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from enum import Enum, auto
 from types import SimpleNamespace
+from threading import RLock
+from weakref import WeakValueDictionary
 from dataclasses import dataclass, field
 
 from ..errors import DerivationError
@@ -32,9 +34,9 @@ BATCH, POSITION, KEY, FEATURE, ENTRIES, STORAGE = "b", "p", "k", "f", "e", "s"
 
 
 class _Extent:
-    """One node shared by all extent roots of the pass. Exact comparison
-    between passes uses a common index, never just a hash."""
-    __slots__ = ("value", "code")
+    """Canonical DAG nodes survive as long as a label uses them. Indexing
+    across passes uses exact child identities, not a deep structural walk."""
+    __slots__ = ("value", "code", "__weakref__")
 
     def __init__(self, parts):
         self.code = hash(parts)
@@ -43,20 +45,24 @@ class _Extent:
     def __hash__(self):
         return self.code
 
-    def __eq__(self, other):
-        if self is other:
-            return True
-        if not isinstance(other, _Extent) or self.code != other.code:
-            return False
-        index = TupleIndex()
-        return index.key(self.value) == index.key(other.value)
-
     def __reduce__(self):
         return _extent_key, (self.value,)
 
 
+_extents = WeakValueDictionary()
+_extent_lock = RLock()
+
+
+def _intern(parts):
+    with _extent_lock:
+        node = _extents.get(parts)
+        if node is None:
+            node = _extents[parts] = _Extent(parts)
+        return node
+
+
 def _extent_key(value):
-    return table(_extent_key).setdefault(_Extent, TupleIndex(_Extent)).canonical(value)
+    return table(_extent_key).setdefault(_Extent, TupleIndex(_intern)).canonical(value)
 
 
 @dataclass(frozen=True)

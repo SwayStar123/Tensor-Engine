@@ -3063,6 +3063,7 @@ def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized, d
 
 
 @structural.scope()
+@structural.data_pass()
 def forward_premises(d: Derivation, name: str) -> tuple[Stated, ...]:
     """What tensor ``name``'s init order rests on: the premises under its forward row and the rows it rests on, those on
     its cone's rows (`_row_premises`: a positivity reading sits on its op's gradient rows) and the init law's
@@ -3159,6 +3160,7 @@ def _count_gated(op: Op) -> set[str]:
     return gated | {c.regime.name for c in read if c.regime is not None and c.over is not None}
 
 
+@structural.data_pass()
 def _export_premises(d: Derivation, gradient_sized, decided: frozenset = frozenset(), zero: dict | None = None) -> None:
     """Adds each rule's `_premises_by_rule` to `param_stated` and `stated`, under the derivation's zero set (``zero``
     for an evaluation's), and `BROAD_PREMISE_EXPORT` to `conventions` where some rule reads a premise placed on all its
@@ -4885,6 +4887,7 @@ def _concat_built(d: Derivation, optimizer, geometry, op: Op, readers, losses, u
                      if v is not None) for t in op.inputs]
 
 
+@structural.data_pass()
 def _state_upstream_premises(d: Derivation, optimizer, uses=None) -> None:
     """State each op's `Primitive.upstream_stated` premises, at any gradient scale, on the trainable parameters
     upstream of it, and record its decided obligations and its refusals (with or without a parameter upstream: a

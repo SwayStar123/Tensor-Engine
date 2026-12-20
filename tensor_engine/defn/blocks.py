@@ -45,7 +45,11 @@ UNRESOLVED = Stated(
 
 def _join(op):
     from ..primitives import of
-    if (d := term_for(of(op), op)) is not None:
+    return _feature_join(term_for(of(op), op))
+
+
+def _feature_join(d):
+    if d is not None:
         out = d.out
         if isinstance(out, term.Move) and isinstance(out.ix, term.Cat) and out.ix.out.sort == term.FEATURE:
             return out
@@ -64,6 +68,8 @@ def _shapes(join):
     from .memo import table
     known = table(_shapes)
     index = known.setdefault(TupleIndex, TupleIndex())
+    invalid = known.setdefault("invalid", set())
+    nested = known.setdefault("nested", {})
     pending = list(join.inputs)
     while pending:
         t = pending.pop()
@@ -71,13 +77,21 @@ def _shapes(join):
             continue
         shape = t.physical_layout
         op = t.producer
-        if op and (shape is None or any(isinstance(k, Mono) for k in shape)):
+        if op:
             missing = [x for x in op.inputs if x not in known]
             if missing:
                 pending.extend([t, *missing])
                 continue
             d = term_for(of(op), op)
-            if d is not None and all(known[x] is not None for x in op.inputs):
+            # Never substitute a producer's declared Cat width for the sum of
+            # its executed cuts. Unknown inner totals taint downstream frames.
+            if (any(x in invalid for x in op.inputs) or
+                    (inner := _feature_join(d)) is not None and not _assembled(op, inner, nested, known)):
+                invalid.add(t)
+                known[t] = None
+                continue
+            if (d is not None and (shape is None or any(isinstance(k, Mono) for k in shape))
+                    and all(known[x] is not None for x in op.inputs)):
                 inferred = layout.output_layout(op, d, [known[x] for x in op.inputs])
                 if shape is None:
                     shape = inferred
@@ -90,10 +104,20 @@ def _shapes(join):
     return known
 
 
-def _wire(join, out, sizes):
+def _assembled(join, out, sizes, shapes):
+    if out.ix.out.dim is None or _wire(join, out, sizes, shapes) is None:
+        return False
+    axes = out.ix.axes or (out.ix.out,) * len(out.args)
+    cuts = sequence(label.dim.extent or 0 for label in axes)
+    return core.ask(f"blocks.total {out.ix.out.dim.extent or 0} {cuts}") == "true"
+
+
+def _wire(join, out, sizes, shapes=None):
     if not all(isinstance(a, term.Input) for a in out.args):
         return None
-    local, shapes = {}, _shapes(join)
+    local = {}
+    if shapes is None:
+        shapes = _shapes(join)
     index = sizes.setdefault(TupleIndex, TupleIndex())
 
     def width(d):
@@ -443,7 +467,15 @@ def boundary(graph):
     nodes, tables = snapshot(records)
     objectives = tuple((t, IdentityKey(o.law) if callable(o.law) else o.law, o.features, o.positions, o.batch)
                        for t, o in graph.objectives.items())
-    return core.available(), nodes, tuple(map(table_key, tables)), objectives
+    # A stable factory can emit a different term. Record the actual labelled
+    # DAG (operands first, including index maps), not just method identities.
+    programs = []
+    for op in graph.ops:
+        d = term_for(of(op), op)
+        programs.append(None if d is None else (term.walk(d.out, auxiliary=True), d))
+    syntax, data = snapshot(programs, syntax=True)
+    return (core.available(), nodes, tuple(map(table_key, tables)), objectives,
+            syntax, tuple(map(table_key, data)))
 
 
 def has_candidates(graph):
@@ -503,6 +535,7 @@ def still(binding, changed, before, after):
 
 def peers(graph):
     """Symbolic scale readings on the stated real domain."""
+    revision()
     return _current(graph)[0]
 
 
@@ -554,6 +587,7 @@ def _cuts(graph, inactive):
 def stated(graph, op, premises):
     if REPRESENTATIVE_SELECTION not in premises:
         return premises
+    revision()
     found, pending, _, exact, (tensors, _) = _current(graph)
     if op.output.name in tensors and ZERO_PRODUCTS not in premises:
         premises = (*premises, ZERO_PRODUCTS)
@@ -598,6 +632,8 @@ def preserve_solution(e, d, *, unchanged=True):
     if unchanged:
         e.decided = tuple(dict.fromkeys(d.decided + e.decided))
     e.diagnostic_only = d.diagnostic_only
+    e.ray_limits = d.ray_limits
+    e.face_readings = d.face_readings
     e.source = d.source
     e.source_block_boundary = d.source_block_boundary
     e.unstepped = d.unstepped.copy()
@@ -616,8 +652,10 @@ def check_binding(d, *, export=False):
         raise DerivationError(d.diagnostic_only)
     if not export and not d.unstepped:
         return
-    if (d.block_boundary != boundary(d.graph) or
-            d.source is not None and d.source is not d.graph and d.source_block_boundary != boundary(d.source)):
+    with scope(fresh=True):
+        stale = (d.block_boundary != boundary(d.graph) or
+                 d.source is not None and d.source is not d.graph and d.source_block_boundary != boundary(d.source))
+    if stale:
         unavailable = "" if core.available() else f"{core.UNAVAILABLE.name}: "
         raise DerivationError(f"{unavailable}concat evidence changed since solving; derive again")
 

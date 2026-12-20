@@ -81,6 +81,7 @@ namespace TensorEngine.Core
 #print axioms InitMoment.budget_sound
 #print axioms Blocks.paired_sound
 #print axioms Blocks.single_sound
+#print axioms Blocks.assembled_sound
 #print axioms Blocks.direct_sound
 #print axioms Blocks.stride_sound
 #print axioms Blocks.tableSign_sound

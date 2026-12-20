@@ -27,7 +27,7 @@ from . import core, measurable, overlap, primitives, rules, solve
 from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
 from .defn import reads, term
-from .defn.memo import scope, term_for
+from .defn.memo import data_pass, scope, term_for
 from .defn.scalar import guarded
 from .defn.structure import op_position_moves
 from .desiderata import lazy_along
@@ -338,6 +338,7 @@ def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
 
 
 @scope()
+@data_pass()
 def _premise_lines(d) -> list[str]:
     """The `stated` lines: a premise stated at an op (`Derivation.stated_at`) is stated for those ops, one only a
     parameter's set holds (`Derivation.param_stated`) for that parameter's uses, a premise on the whole model
