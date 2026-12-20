@@ -76,6 +76,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                          "torch.optim class)")
     if optimizer is not None and graph is None:
         raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides); pass graph=...")
+    if graph is not None:
+        from .defn.blocks import check_rules
+        check_rules(graph, rules)
     base_betas = tuple(base_betas)
     if len(base_betas) != 2:
         raise ValueError(f"base_betas must contain beta1 and beta2, got {base_betas}")

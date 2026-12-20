@@ -91,7 +91,7 @@ def _shapes(join):
                 known[t] = None
                 continue
             if d is not None:
-                if not _images(d, index):
+                if not _images(op, d, index, known):
                     invalid.add(t)
                     known[t] = None
                     continue
@@ -142,47 +142,81 @@ def _total(out):
     return core.ask(f"blocks.total {width.extent if width and width.extent else 0} {cuts}") == "true"
 
 
-def _images(definition, index):
-    """Match feature bindings to the executor's actual index-map image.
-    Unknown inferred radices and affine windows have no such witness."""
+def _leaf_axes(shape, labels):
+    """Match the executor's spread; a run is not one physical extent."""
+    result = {}
+    if shape is not None and labels:
+        offset = 0
+        for label, n in spread_axes(len(shape), labels):
+            result[label] = shape[offset] if n == 1 else None
+            offset += n
+    return result
+
+
+def _images(op, definition, index, shapes=None):
+    """Encode the image of each movement as an extent program. A reference
+    to a label reads the last shape registered by the interpreter; an
+    implicit Mod range reads the operand itself, even under a relabel."""
+    nodes = term.walk(definition.out, auxiliary=True)
+    if not any(isinstance(n, term.Move) for n in nodes):
+        return True
+    program, frames, latest = [], {}, {}
+    required = False
+
     def code(x):
-        if isinstance(x, term.Label):
-            x = x.dim if x.extent == "infer" else x.extent
-        if isinstance(x, Dim):
-            x = x.extent if x.extent is not None else x
+        if isinstance(x, Dim) and x.extent is not None:
+            x = x.extent
         return index.key(x) + 1 if isinstance(x, (int, Dim)) else 0
 
-    def dimensions(ix):
-        if isinstance(ix, term.Bc):
-            yield ix.axis, ix.extent
-        elif isinstance(ix, term.Mod):
-            yield ix.out, ix.axis if ix.extent is None else ix.extent
-        elif isinstance(ix, term.Radix):
-            yield from zip(ix.outs, ix.extents or ix.outs, strict=True)
-        elif isinstance(ix, term.Aff):
-            yield ix.window, None
-            if ix.tap is not None:
-                yield ix.tap, None
+    def extent(x):
+        if isinstance(x, term.Label):
+            if x in latest:
+                return latest[x], 0
+            x = x.dim if x.extent == "infer" else x.extent
+        return 0, code(x)
 
-    expected, actual = [], []
-    for node in term.walk(definition.out, auxiliary=True):
-        if not isinstance(node, term.Move):
-            continue
-        ix = node.ix
-        if isinstance(ix, term.Gat) and ix.out is not None and ix.out.sort == term.FEATURE:
-            # Tuple length counts occurrences, including repeats. Slice
-            # length needs the actual input extent; don't guess it.
-            length = len(ix.ids) if isinstance(ix.ids, tuple) else 0
-            width = ix.out.dim.extent if ix.out.dim else None
-            if core.ask(f"blocks.total {width or 0} 1 {length}") != "true":
-                return False
-        for label, size in dimensions(ix):
-            if label.sort == term.FEATURE:
+    def changes(ix, source):
+        if isinstance(ix, term.Bc):
+            yield ix.axis, extent(ix.extent)
+        elif isinstance(ix, term.Mod):
+            yield ix.out, (source.get(ix.axis, 0), 0) if ix.extent is None else extent(ix.extent)
+        elif isinstance(ix, term.Gat) and ix.out is not None:
+            yield ix.out, (0, code(len(ix.ids)) if isinstance(ix.ids, tuple) else 0)
+        elif isinstance(ix, term.Radix):
+            for out, size in zip(ix.outs, ix.extents or ix.outs, strict=True):
+                yield out, extent(size)
+        elif isinstance(ix, term.Aff):
+            yield ix.window, (0, 0)
+            if ix.tap is not None:
+                yield ix.tap, (0, 0)
+
+    # run.interpret binds all inputs and parameters before the other instructions.
+    for node in sorted(nodes, key=lambda n: not isinstance(n, (term.Input, term.Param))):
+        source, writes = {}, {}
+        if isinstance(node, term.Input):
+            x = op.inputs[node.index]
+            widths = _leaf_axes(x.physical_layout if shapes is None else shapes[x], node.labels)
+        elif isinstance(node, term.Param) and op.param is not None:
+            widths = _leaf_axes(op.param.shape, node.labels)
+        else:
+            widths = {}
+        if isinstance(node, term.Move) and not isinstance(node.ix, term.Cat):
+            source = frames[node.args[0]]
+            writes = dict(changes(node.ix, source))
+        frame = {}
+        for label in node.labels:
+            ref, size = writes.get(label, (source.get(label, 0), code(widths.get(label))))
+            target = 0
+            if label in writes and label.sort == term.FEATURE:
                 if label.dim is None:
                     return False
-                expected.append(code(label.dim))
-                actual.append(code(size))
-    return not expected or core.ask(f"blocks.frame {sequence(expected)} {sequence(actual)}") == "true"
+                target = code(label.dim)
+                required = True
+            program.append(f"{ref} {size} {target}")
+            frame[label] = len(program)
+        latest.update(frame)
+        frames[node] = frame
+    return not required or core.ask(f"blocks.images {sequence(program)}") == "true"
 
 
 def _assembled(join, out, sizes, shapes):
@@ -414,14 +448,10 @@ def _range_evidence(op, nodes):
         elif isinstance(node, term.Const) and not callable(node.value) and not isinstance(node.value, Real):
             shape, _ = _table(IdentityKey(node.value))
         widths = []
-        if shape is not None and node.labels:
-            offset = 0
-            for _, n in spread_axes(len(shape), node.labels):
-                size = shape[offset] if n == 1 else None
-                if isinstance(size, Dim):
-                    size = size.extent
-                widths.append(size if isinstance(size, int) else 0)
-                offset += n
+        for size in _leaf_axes(shape, node.labels).values():
+            if isinstance(size, Dim):
+                size = size.extent
+            widths.append(size if isinstance(size, int) else 0)
         yield f"{sequence(widths)} {int(isinstance(node, term.Const))} {scalar._number(keep)}"
 
 
@@ -447,7 +477,7 @@ def _guarded_region(graph, readers):
                 unplaced.add(op.output)
                 missing.add(op.output)
                 continue
-            if not _images(d, dimensions):
+            if not _images(op, d, dimensions):
                 missing.add(op.output)
             nodes = term.walk(d.out, auxiliary=True)
             if not _partitions(op, d, {}, None):
@@ -466,6 +496,12 @@ def _guarded_region(graph, readers):
             continue
         try:
             if op.output in missing or any(t in missing for t in op.inputs):
+                missing.add(op.output)
+                continue
+            # A Fac leaf must be nonexpanding on every nonnegative growth ray,
+            # as well as at the base build. No such certificate for free factors.
+            if any(isinstance(n, term.Fac) for n in nodes) and (
+                    not op.has_factor or op.factor is None or core.le(op.factor, Mono()) is not True):
                 missing.add(op.output)
                 continue
             gains = sequence([scalar._number(op.attrs.get("base_factor", 1))])
@@ -800,12 +836,26 @@ def check_binding(d, *, export=False, require_current=False):
         raise DerivationError(d.diagnostic_only)
     if not export and not require_current and not d.unstepped:
         return
-    with scope(fresh=True):
+    # Premise and scale traversals already own a fresh immutable reading.
+    # An independent coefficient export always rebinds both graphs.
+    with scope(fresh=True) if export else reading():
         stale = (d.block_boundary != boundary(d.graph) or
                  d.source is not None and d.source is not d.graph and d.source_block_boundary != boundary(d.source))
     if stale:
         unavailable = "" if core.available() else f"{core.UNAVAILABLE.name}: "
         raise DerivationError(f"{unavailable}concat evidence changed since solving; derive again")
+
+
+def check_rules(graph, rules):
+    """Where the graph is supplied, bind even previously rendered in-memory rules.
+    A mapping may contain rules from several readings; check each distinct key once."""
+    from ..errors import DerivationError
+    keys = {id(r.block_bindings): r.block_bindings for r in rules.values() if r.block_bindings}
+    if keys:
+        with scope(fresh=True):
+            current = boundary(graph)
+        if any(current not in bindings for bindings in keys.values()):
+            raise DerivationError("concat evidence changed since rule export; derive again")
 
 
 def _comparison(x, whole):

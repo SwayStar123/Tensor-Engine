@@ -210,12 +210,25 @@ def _join(op, t, layouts):
 
 
 def _extent(expr, axes):
-    if isinstance(expr, term.Label):
-        values = axes[expr]
-        return values[0] if len(values) == 1 else ("mul", *values)
-    if isinstance(expr, tuple):
-        return tuple(_extent(a, axes) for a in expr)
-    return expr
+    """Substitute one axis binding into a count DAG without expanding shared children."""
+    done, pending = {}, [expr]
+    while pending:
+        item = pending.pop()
+        if id(item) in done:
+            continue
+        if isinstance(item, term.Label):
+            values = axes[item]
+            value = values[0] if len(values) == 1 else ("mul", *values)
+        elif isinstance(item, tuple):
+            missing = [v for v in item if id(v) not in done]
+            if missing:
+                pending.extend([item, *missing])
+                continue
+            value = tuple(done[id(v)] for v in item)
+        else:
+            value = item
+        done[id(item)] = value
+    return done[id(expr)]
 
 
 def _windows(ix, source):

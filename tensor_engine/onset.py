@@ -260,6 +260,7 @@ def _init_blocks(graph: Graph, pzero: dict[str, bool]) -> tuple[dict[str, bool],
             {t: frozenset().union(*(copies[t] for _, copies in blocks)) for t in blocks[0][1]})
 
 
+@structural.reading()
 def copies_at_init(graph: Graph, zero: frozenset[str]) -> CopyRecurrence:
     """Init copies in the finite prefix and cycle of the depth recurrence."""
     from . import rule_memo
@@ -369,6 +370,7 @@ def loss_invariance(t) -> frozenset:
     return frozenset({KEYS} if pairwise_contractions(t) else {FEATURES} if len(t.dims) == 1 else ())
 
 
+@structural.reading()
 def loss_ignored(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
     """Tensors the loss is invariant to whatever their values (`invariances`: `ANY`; ``zero``: as `invariant_params`'):
     their gradient is identically zero, by a cancellation (`cancelled`)."""
@@ -377,6 +379,7 @@ def loss_ignored(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
         t for t, kinds in invariances(graph, dominated=eps_dominated(graph, zero)).kinds.items() if ANY in kinds))
 
 
+@structural.reading()
 def loss_scale_invariant(graph: Graph) -> frozenset[str]:
     """Tensors the loss is invariant to a positive rescaling of per position (`invariances`: `SCALE`, e.g. a norm's
     input, or `ANY`)."""
@@ -496,6 +499,7 @@ def cancelled(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
     return frozenset(p for found in _block_invariances(graph, zero) for p, null in found.null.items() if null)
 
 
+@structural.reading()
 def _block_invariances(graph: Graph, zero: Iterable[str]) -> list[Invariances]:
     """Per block of `_blocks` (the parameters `zero_params` zero), the loss's invariances at its copies (a zero tensor's
     own copies left out, its consumers' kept: an invariance at a zero is a zero product)."""
@@ -591,6 +595,7 @@ class Ignored(NamedTuple):
     reliance: tuple[Stated, ...]    # what that rests on (`invariant_reliance`)
 
 
+@structural.reading()
 def invariant_layers(graph: Graph) -> dict[str, Ignored]:
     """The parameters the loss ignores at some layer at every point training reaches: by its invariance at no copies
     (every layer), or at a block's copies (`_blocks` with ``every_step``) for a parameter, not depth-tied, used only

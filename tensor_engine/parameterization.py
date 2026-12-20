@@ -389,6 +389,8 @@ class Rule:
     decay_readings: tuple[Reading, ...] = field(default=(), kw_only=True)
     # the claim of the step-one crossover its lr envelope's two branches meet at (`_lr_crossovers`; empty: none)
     lr_crossovers: tuple[str, ...] = field(default=(), kw_only=True)
+    # Live graph identity records (not part of the portable coefficient format).
+    block_bindings: tuple = field(default=(), kw_only=True, repr=False, compare=False)
 
 
 # the coefficients `parameterize` computes from sigma / mu / alpha (the 1 - beta clocks are not)
@@ -537,7 +539,9 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         rules = _rendered(d, optimizer, gauge, training, decay_radius, run, base)
     for name, found in statuses(d, rules, read).items():
         rules[name].verification = found
+    bindings = tuple(b for b in (d.block_boundary, d.source_block_boundary) if b is not None)
     for name, rule in rules.items():        # a hint on executing the rule, not a claim it computes from
+        rule.block_bindings = bindings
         rule.ray_limits = d.ray_limits
         rule.lr_crossovers = _lr_crossovers(d, name, rule.lr)
         rule.contract = (d.contract or {}).get(name)

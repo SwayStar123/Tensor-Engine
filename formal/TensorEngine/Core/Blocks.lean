@@ -285,6 +285,31 @@ def agrees : List Nat → List Nat → Bool
   | a :: xs, b :: ys => (a == 0 || a == b) && agrees xs ys
   | _, _ => false
 
+/-- One physical label occurrence in execution order. An index map
+    either produces a fresh length (zero denotes missing evidence)
+    or reads a previous slot, numbered from one. In particular Mod
+    without a count takes the operand's actual length, not its label. -/
+structure Image where
+  source : Nat
+  size : Nat
+  expected : Nat
+
+def Image.length (x : Image) (st : Array Nat) :=
+  match x.source with
+  | 0 => x.size
+  | i + 1 => st[i]?.getD 0
+
+def images (st : Array Nat) : List Image → Bool
+  | [] => true
+  | x :: xs =>
+    let n := x.length st
+    (x.expected == 0 || x.expected == n) && images (st.push n) xs
+
+def checkImages : Parser String := do
+  let xs ← repeatP (Image.mk <$> nat <*> nat <*> nat) (← nat)
+  if !(← get).isEmpty then throw "trailing input"
+  return toString (images #[] xs)
+
 def checkFrame : Parser String := do
   let ok := agrees (← ids) (← ids)
   if !(← get).isEmpty then throw "trailing input"

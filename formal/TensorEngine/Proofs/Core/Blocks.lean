@@ -8,6 +8,54 @@ import TensorEngine.Proofs.Core.ScalarTerm
 
 namespace TensorEngine.Core.Blocks
 
+/-- A nonzero size token denotes the same concrete length at every
+    reference in one build. Unmeasured slots may have *any* length. -/
+def Describes (build : Nat → Nat) (token actual : Nat) :=
+  token = 0 ∨ build token = actual
+
+inductive ImageRun (build : Nat → Nat) : Array Nat → List Image → List Nat → Prop
+  | done {v} : ImageRun build v [] []
+  | next {v x xs n ns} :
+    (match x.source with
+     | 0 => Describes build x.size n
+     | i + 1 => v[i]? = some n) →
+    ImageRun build (v.push n) xs ns → ImageRun build v (x :: xs) (n :: ns)
+
+/-- Every required occurrence, including those reached through a
+    chain of copied axes, agrees with its executed physical width. -/
+theorem images_sound {build xs ns} (ok : images #[] xs) (run : ImageRun build #[] xs ns) :
+    List.Forall₂ (fun x n => Describes build x.expected n) xs ns := by
+  suffices go : ∀ {st v : Array Nat} {ys ms}, images st ys → ImageRun build v ys ms →
+      st.size = v.size → (∀ i : Nat, Describes build (st[i]?.getD 0) (v[i]?.getD 0)) →
+      List.Forall₂ (fun x n => Describes build x.expected n) ys ms by
+    exact go ok run rfl (by simp [Describes])
+  intro st v ys ms good exec
+  induction exec generalizing st with
+  | done => exact fun _ _ => .nil
+  | @next v x xs n ns h _ ih =>
+    intro len valid
+    simp only [images, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at good
+    have here : Describes build (x.length st) n := by
+      unfold Image.length
+      cases e : x.source with
+      | zero => simpa [e] using h
+      | succ i =>
+        rw [e] at h
+        have at_i := valid i
+        rw [show v[i]? = some n from h] at at_i
+        exact at_i
+    constructor
+    · rcases good.1 with h0 | eq
+      · exact Or.inl h0
+      rw [eq]
+      exact here
+    apply ih good.2 (by simp [len])
+    intro i
+    rw [Array.getElem?_push, Array.getElem?_push, len]
+    split
+    · exact here
+    exact valid i
+
 /-- A fixed table's broadcast result on compatible carriers. -/
 def expanded : List Nat → List Nat → List Nat
   | [], ns => ns

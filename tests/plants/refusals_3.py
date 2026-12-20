@@ -935,6 +935,11 @@ def _frozen_blocks(edit):
     graph, y = _two_blocks()
     graph.loss(y, MSE)
     d = _derive(graph)
+    if edit in ("rules", "live"):
+        rules = tensor_engine.parameterize(d, tensor_engine.ADAM)
+        if edit == "rules":
+            graph.loss(graph.tensors["W"], MSE)
+        return blocks.check_rules(graph, rules)
     if edit == "diagnostic":
         from tensor_engine.readings import reading
         d = reading(d, d.scales, gradient_scale="init")
@@ -1055,6 +1060,8 @@ DERIVE = {
     "tensor_engine.attributes:_owned": guards(_owned_attribute, (False,), [(True,)]),
     "tensor_engine.defn.blocks:keep": Plant(
         lambda: blocks.keep([[1, -1]]), lambda: blocks.keep([[1]]), raises=onset.NoLimit, core=True),
+    "tensor_engine.defn.blocks:check_rules": Plant(
+        lambda: _frozen_blocks("rules"), lambda: _frozen_blocks("live"), raises=DerivationError, core=True),
     "tensor_engine.defn.blocks:check_binding": tuple(
         Plant(lambda edit=edit: _frozen_blocks(edit), lambda: _frozen_blocks(False), raises=DerivationError, core=True)
         for edit in (True, "diagnostic")),

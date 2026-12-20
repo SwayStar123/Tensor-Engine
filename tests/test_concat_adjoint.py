@@ -271,17 +271,20 @@ def test_evaluate_reuses_the_plan_through_premise_export(monkeypatch):
     read = blocks._join
 
     def counted(op):
-        visits[op.output.name] += 1
+        visits[op] += 1
         return read(op)
     monkeypatch.setattr(blocks, "_join", counted)
     checked = solve.evaluate(g, d.scales, d.assumptions)
     assert checked.grad == d.grad and blocks.MOMENTS in checked.stated
-    assert visits == Counter(op.output.name for op in g.ops)
+    assert visits == Counter(g.ops)
     from tensor_engine import certificate
-    for run in (lambda: certificate._premise_lines(d), lambda: solve.forward_premises(d, "mix")):
-        visits.clear()
-        run()
-        assert visits == Counter(op.output.name for op in d.graph.ops)
+    visits.clear()
+    certificate._premise_lines(d)
+    # Certificate export validates both the original and the solved graph, once per actual op.
+    assert visits == Counter([*g.ops, *d.graph.ops])
+    visits.clear()
+    solve.forward_premises(d, "mix")
+    assert visits == Counter(d.graph.ops)
 
 
 def test_complementary_zeros_delay_the_head_or_leave_an_exact_saddle(monkeypatch):
@@ -404,7 +407,10 @@ def test_a_uniform_gain_transports_the_partition_and_an_unknown_map_keeps_the_wa
     if transport == "unknown":
         assert blocks.UNRESOLVED in rule.assumes
     else:
-        assert onset(g, zero=("d",)).update["b"] == 2
+        # A growing factor can overflow even in an algebraically balanced product.
+        # It transports the symbolic scale, not an unconditional exact delay.
+        assert onset(g, zero=("d",)).update["b"] == (1 if transport == "balanced" else 2)
+        assert (blocks.DOMAIN in rule.assumes) == (transport == "balanced")
         assert rule.eps == small and blocks.MOMENTS in rule.assumes
 
 
@@ -1256,6 +1262,53 @@ def test_a_fixed_draw_needs_a_representable_training_bound(keep):
     assert (rule.lr is None) == bool(kept.isfinite())
 
 
+@pytest.mark.parametrize("power", [0, 128])
+def test_a_balanced_gain_can_overflow_before_it_cancels(power):
+    from tensor_engine.defn import blocks
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = te.Graph()
+    p, j, r = [g.dim(k, base_size=n) for k, n in zip("pjr", (2, 4, 3))]
+    w = g.linear(g.input("x", p, encoding="dense"), p, "W")
+    v = g.input("v", (p, r), encoding="dense")
+    u = g.scale(g.scale(v, te.Mono.of(width=-power), "tiny"), te.Mono.of(width=power), "big")
+    a = g.concat([g.zero(w), w], (j,), "A")
+    b = g.concat([u, g.zero(v)], (j, r), "B")
+    g.loss(g.mix(a, b, j, "read"), MSE)
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    shape = Shape({k: d.base_size for k, d in g.dims.items()}, {"width": 2}, {})
+    model = GraphModel(g, d, rules, shape)
+    value = model(None, inputs={"x": torch.ones(1, 1, 2), "v": torch.ones(1, 1, 2, 3)})[0][0]
+    assert (value.isnan().all() if power else not value.count_nonzero())
+    assert ("read" in blocks.permanent(g)) == (rules["W"].lr is None) == (not power)
+
+
+def test_an_exported_freeze_does_not_survive_an_operand_swap():
+    from tensor_engine.torch_model import GraphModel, Shape, param_groups
+    from tensor_engine.assumptions import GRADIENT_CUT_PARAMETER, ZERO_PRODUCTS
+    g, y = _two_blocks()
+    g.loss(y, MSE)
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    shape = Shape({k: d.base_size for k, d in g.dims.items()}, {}, {})
+    model = GraphModel(g, d, rules, shape)
+
+    def groups():
+        return param_groups(model, 1e-3, 1e-8, optimizer=te.ADAM, base_betas=(0.9, 0.999))
+
+    def value():
+        return model(None, inputs={"x": torch.ones(1, 1, 2)})[0][0]
+
+    assert ZERO_PRODUCTS in rules["W"].assumes and GRADIENT_CUT_PARAMETER not in rules["W"].assumes
+    assert not value().count_nonzero() and not groups()
+    join = g.tensors["A"].producer
+    join.inputs = join.inputs[::-1]
+    for read in (value, groups, lambda: GraphModel(g, d, rules, shape)):
+        with pytest.raises(DerivationError, match="concat evidence changed"):
+            read()
+    assert te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W"].lr == te.Mono()
+
+
 def test_a_permanent_zero_is_neither_a_noise_source_nor_a_unit_witness():
     g, y = _two_blocks()
     for t0 in (g.dropout(y, name="drop"), g.tensors["W"], g.tensors["Z"]):
@@ -2026,12 +2079,20 @@ def test_a_stable_factory_can_change_the_index_program(monkeypatch):
     assert te.parameterize(d, te.ADAM)["W"].lr is None
     from tensor_engine import certificate
     with rule_memo.scope():
+        from tensor_engine.onset import copies_at_init
+
+        def copies():
+            zero, tied = copies_at_init(g, frozenset()).states[0]
+            return zero["y"], tied["y"]
+
+        assert copies() == (True, {0})
         assert blocks.boundary(g) == d.source_block_boundary
         assert blocks.MOMENTS in solve.forward_premises(d, "y")
         assert certificate._premise_lines(d)
         assert gradient_free(g) == {"W", "Z"} and onset(g, strict=False).update["W"] is None
         shift = 2
         assert not blocks.peers(g) and "y" not in blocks.permanent(g)
+        assert copies() == (False, set())
         current = solve.forward_premises(d, "y")
         assert blocks.UNRESOLVED in current and blocks.MOMENTS not in current
         with pytest.raises(DerivationError, match="concat evidence changed"):
@@ -2046,6 +2107,7 @@ def test_a_stable_factory_can_change_the_index_program(monkeypatch):
         assert torch.autograd.grad(out.sum(), w)[0].tolist() == [[[0., 0., 3., 3.]]]
         with pytest.raises(DerivationError, match="concat evidence changed"):
             te.parameterize(d, te.ADAM)
+    assert copies() == (False, set())
     assert te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W"].lr == te.Mono()
     shift = 0
     graph, _ = _mix()
@@ -2137,6 +2199,30 @@ def test_a_full_rise_pass_checks_each_distinct_table_once():
         with patch.object(memo, "table_key", wraps=memo.table_key) as read:
             solve._rises(g, SimpleNamespace(assumptions=Assumptions()), te.ADAM, {})
         assert [id(c.args[0].value) for c in read.call_args_list] == list(map(id, tables))
+
+
+def test_a_shared_radix_substitution_preserves_the_extent_dag(monkeypatch):
+    from tensor_engine.defn import blocks, layout
+    from unittest.mock import patch
+    g = te.Graph()
+    p, j, r = [g.dim(k, base_size=n) for k, n in zip("pjr", (2, 4, 3))]
+    x = g.reshape(g.input("x", p, encoding="dense"), (p,), "id")
+    v = g.input("v", (p, r), encoding="dense")
+    a = g.concat([x, x], (j,), "A")
+    b = g.concat([v, v], (j, r), "B")
+    g.loss(g.mix(a, b, j, "read"), MSE)
+    prim = primitives.of(x.producer)
+    axes = prim.defn(x.producer).out.labels
+    pos = extent = axes[1]
+    for _ in range(12):
+        extent = ("floordiv", ("add", extent, extent), 2)
+    val = t.move(axes, t.Radix((pos,), (pos,), (extent,)), t.Input(axes, 0))
+    monkeypatch.setattr(prim, "defn", lambda op: t.Defn(val))
+    with patch.object(layout, "_extent", wraps=layout._extent) as visits:
+        assert blocks.peers(g)[a.producer] is b.producer
+        assert visits.call_count == 1
+    image = layout._extent(extent, {pos: (5,)})
+    assert image[1][1] is image[1][2] and te.graph.count_value(image, lambda _: 0) == 5
 
 
 def test_a_fixed_slice_folds_a_shared_extent_once():
@@ -2331,13 +2417,13 @@ def test_overlapping_symbolic_slice_chains_cache_unsolved_counts():
     assert 0 < b - a == c - b  # equal increments in DAG size add equal work
 
 
-@pytest.mark.parametrize("embedded", [False, True])
+@pytest.mark.parametrize("embedded", ["direct", "cat", "mod"])
 @pytest.mark.parametrize("indices", [(0,), (0, 0)])
 def test_feature_gather_cardinality_binds_the_actual_cuts(monkeypatch, indices, embedded):
     from tensor_engine.defn import blocks
     from tensor_engine.onset import gradient_free
     g = te.Graph()
-    p, j, r = [g.dim(n, base_size=k) for n, k in zip("pjr", (1, 2 if embedded else 1 + len(indices), 3))]
+    p, j, r = [g.dim(n, base_size=k) for n, k in zip("pjr", (1, 1 + len(indices) if embedded == "direct" else 2, 3))]
     x = g.linear(g.input("src", p, encoding="dense"), p, "W")
     v = g.input("v", (p, r), encoding="dense")
     xx, vv = g.reshape(x, (p,), "xx"), g.reshape(v, (p, r), "vv")
@@ -2349,7 +2435,11 @@ def test_feature_gather_cardinality_binds_the_actual_cuts(monkeypatch, indices, 
         labels = d.out.labels
         axis = labels[2]
         source = t.Input(labels, 0)
-        if embedded:
+        if embedded == "mod":
+            h = t.Label("selected", t.POSITION, extent=1)
+            picked = t.move((*labels[:2], h, *labels[3:]), t.Gat(axis, h, indices), source)
+            node = t.move(labels, t.Mod(h, axis), picked)
+        elif embedded == "cat":
             cat = t.move(labels, t.Cat(axis, (axis,) * len(indices)), *([source] * len(indices)))
             node = t.co("mul", cat, t.Const((), 1.))
         else:

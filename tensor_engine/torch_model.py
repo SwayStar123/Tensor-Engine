@@ -30,6 +30,7 @@ import torch
 import torch.nn.functional as F
 
 from .assumptions import Assumptions
+from .defn.blocks import check_rules
 from .exponents import Mono, moved
 from .graph import DENSE, Graph, Op, Tensor
 from .init_law import ENTRY_KURTOSIS, InitLaw
@@ -135,6 +136,7 @@ class GraphModel(torch.nn.Module):
             limits = _growth_limits(graph) if derivation is None else derivation.ray_limits
             limits = tuple(dict.fromkeys((*limits, *(limit for rule in rules.values() for limit in rule.ray_limits))))
             require_ray_domain(limits, shape.ratios, refused)
+        check_rules(graph, rules)
         self.graph, self.derivation, self.shape, self.rules, self.unit = graph, derivation, shape, rules, unit
         shape.validate(graph)
         self.init_law = InitLaw(init_law)
@@ -593,6 +595,7 @@ class GraphModel(torch.nn.Module):
         With ``retain_grad`` the recorded tensors stay in the autograd graph and keep their
         gradients after ``backward()``, for gradient diagnostics.
         """
+        check_rules(self.graph, self.rules)
         self._retain = retain_grad
         values: dict[Tensor, torch.Tensor] = {}
         recorded: dict[str, list[torch.Tensor]] = {}

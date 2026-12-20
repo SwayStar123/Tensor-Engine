@@ -6138,7 +6138,7 @@ def unstepped_graph(graph: Graph, init: dict | None
         if name in reliance:
             why = (LOSS_INVARIANT_PARAMETER, *reliance[name])
         else:
-            why = (GRADIENT_CUT_PARAMETER, *through.get(name, ())) if name not in affected or name in through else ()
+            why = (GRADIENT_CUT_PARAMETER, *through.get(name, ())) if name not in affected or through.get(name) else ()
         reasons[name] = (*why, ZERO_PRODUCTS) if name in affected else why
     return _refreshed(g, init), unreached, reasons
 

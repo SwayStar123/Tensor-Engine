@@ -132,6 +132,7 @@ REFUSALS = (ValueError, FrontendError, DerivationError, UnsupportedMeasurementEr
 RECORDS = {
     Rule: {"param", "shape", "exposure", "assumes", "corrector_status", "offset_certificate_status", "biased_drift",
            "augmented_state", "memory_class", "response_source", "capture", "role", "decay_readings",
+           "block_bindings",    # local graph identity records, not serialized or rendered hyperparameters
            "lr_crossovers",     # a hint on which build decides the lr's branch (#501), not a claim the step reads
            "deduplicated"},     # premises dropped beside a parent in ``assumes``: what the rule states, not executes
     Derivation: {
