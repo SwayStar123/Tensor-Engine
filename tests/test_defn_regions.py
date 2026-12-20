@@ -411,7 +411,9 @@ def test_uniform_region_onset_matches_the_named_offset():
         h = g.linear(g.linear(g.input("x", vocab), n, "embed"), n, "first", zero_init=True)
         x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
         y = g.define(t.Defn(co("add", x, c(1))), [h], "off") if defined else g.offset(h, "off", value=1.)
-        g.loss(g.linear(g.act(y, "relu", "h"), vocab, "last"))
+        # No flat interval: this checks scalar execution at zero without assuming
+        # the initial value stays fixed when the first matrix moves.
+        g.loss(g.linear(g.act(y, "tanh", "h"), vocab, "last"))
         assert onset(g).update == {"embed": 2, "first": 1, "last": 1}
         params = parameterize(derive_for(g, ADAM), ADAM)
         assert set(params) == {"embed", "first", "last"} and all(not r.refused for r in params.values())
@@ -983,11 +985,9 @@ def test_unscoped_reads_cannot_drop_chart_support_on_raw_inputs():
     x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
     y = g.define(t.Defn(co("sub", c(-1), co("sq", x))), [h], "negative")
     g.loss(g.linear(g.act(y, "relu", "dead"), g.dim("out"), "last"))
-    for read in (zero_at_init, eps_dominated):
-        with pytest.raises(DerivationError, match="uniform-input onset"):
+    for read in (zero_at_init, eps_dominated, onset):
+        with pytest.raises(DerivationError, match="flat registry boundary"):
             read(g)
-    with pytest.raises(DerivationError, match="flat registry boundary"):
-        onset(g)
 
 
 @pytest.mark.parametrize("expr", [
@@ -1009,10 +1009,70 @@ def test_linear_scalars_preserve_the_clt_sum(expr):
         g.loss(g.feature_reduce(h, (n,), (), "s", "sum", (2,), False))
         d = derive_for(g, ADAM)
         rule = parameterize(d, ADAM)["W"]
+        undecided = [(s.at, s.reasons) for s in d.stated if s.name == provenance.UNDECIDED_SUMS.name]
         return (provenance.zero_mean("h", provenance.init_provenance(g)), d.scales["W"].sigma,
-                rule.init_std, rule.multiplier, rule.lr, provenance.UNDECIDED_SUMS in d.stated)
+                rule.init_std, rule.multiplier, rule.lr, undecided)
 
     actual = summed(expr)
     assert actual == summed(None)
-    assert actual[:2] == (True, Mono.of(width="-1/2"))
+    assert actual[:2] == (True, Mono.of(width="-1/2")) and not actual[-1]
     assert summed(lambda x: co("add", x, c(1)))[:2] == (False, Mono.of(width=-1))
+    # Suppress the decision to plant an actual site-specific premise.
+    from tests.test_provenance import undecided_reductions
+    with undecided_reductions():
+        assert summed(expr)[-1] == [(("s",), ("s: along n",))]
+
+
+def test_disjoint_support_cannot_be_repaired_by_a_fresh_draw():
+    from tensor_engine.onset import onset
+    g, h, x = _lift()
+    a = g.define(t.Defn(co("neg", co("mul", x, co("add", c(1), co("sq", x))))), [h], "opposite")
+    p = g.mul(g.act(h, "relu", "left"), g.act(a, "relu", "right"), "disjoint")
+    z = g.linear(p, h.dims, "fresh")
+    g.loss(g.linear(g.act(z, "relu", "dead"), g.dim("out"), "last"))
+    with pytest.raises(DerivationError, match="flat registry boundary"):
+        onset(g)
+
+
+def test_later_unknown_value_cannot_reuse_a_uniform_start():
+    from tensor_engine.onset import onset
+    g, h, x = _lift()
+    z = g.linear(h, h.dims, "zero", zero_init=True)
+    b = g.act(z, "tanh", "bounded")
+    shifted = g.define(t.Defn(co("add", x, c(-2))), [b], "shift")
+    y = g.add(z, g.act(shifted, "relu", "dead"), "live")
+    g.loss(g.linear(y, g.dim("out"), "last"))
+    with pytest.raises(DerivationError, match="flat registry boundary"):
+        onset(g)
+
+
+def test_standalone_queries_keep_live_chart_values():
+    from tensor_engine.onset import eps_dominated, onset, zero_at_init
+    from tensor_engine.provenance import init_provenance
+    g, h, x = _lift()
+    y = g.define(t.Defn(co("mul", x, c(.5))), [h], "scaled")
+    g.loss(g.linear(y, g.dim("out"), "last"))
+    assert not zero_at_init(g)[1]["scaled"] and not eps_dominated(g)
+    assert onset(g).update == {"lift": 1, "last": 1}
+    assert "scaled" not in init_provenance(g).zeros
+
+
+def test_shared_prefix_is_walked_once_without_recursive_flip_search(monkeypatch):
+    from tensor_engine.defn import memo
+    from tensor_engine.primitives import pointwise
+    g, h, _ = _lift()
+    for i in range(1100):
+        h = g.scale(h, Mono(), f"s{i}", base_factor=1.)
+    seen = []
+    real = pointwise._upstream
+
+    def track(source, known):
+        order = real(source, known)
+        seen.extend(order)
+        return order
+
+    monkeypatch.setattr(pointwise, "_upstream", track)
+    with memo.scope():
+        assert not pointwise._copy_path(h)
+        assert not pointwise._copy_path(h)
+    assert seen == g.ops

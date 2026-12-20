@@ -3,6 +3,8 @@ in the kernel dtype. Signs, floors and divisor decisions live in Core/Scalar and
 from __future__ import annotations
 
 import math
+import threading
+import weakref
 from collections import Counter
 from numbers import Real
 from dataclasses import dataclass
@@ -445,16 +447,26 @@ def _bits(request):
     return affine == "1", plain == "1"
 
 
+_standalone = threading.local()
+
+
+def _paths(key):
+    """Standalone zero readers also walk producers first, without a memo
+    scope. Each visit replaces the fact; never retain the graph between reads."""
+    from . import memo
+    if memo._current.get() is not None:
+        return memo.table(key)
+    if not hasattr(_standalone, key):
+        setattr(_standalone, key, weakref.WeakKeyDictionary())
+    return getattr(_standalone, key)
+
+
 def uniform_paths():
-    """Potential constant paths in the current structural sweep. Only used to refuse."""
-    from .memo import table
-    return table("uniform paths")
+    return _paths("uniform_paths")
 
 
 def chart_paths():
-    """Unresolved chart-to-registry interfaces in this sweep."""
-    from .memo import table
-    return table("chart paths")
+    return _paths("chart_paths")
 
 
 def uniform(op, defn, values):
@@ -474,12 +486,11 @@ def uniform(op, defn, values):
     if any(t in charts for t in op.inputs):
         charts[op.output] = None
         if (leaf := activation(defn.out)) and leaf.flat:
-            from .writes import witness
             source, = op.inputs
-            # A sign flip covers both half-lines for a homogeneous activation;
-            # it does not license a shift through a bounded live interval.
-            known = all(v is not None for v in values) or charts.get(source) is not None
-            require(known or (leaf.homogeneity_claim and witness(source).flips), defn.out,
+            # Only the actual port's current value or immediate symmetric
+            # chart law can cover a flat half-line. No evidence survives a join.
+            known = all(v is not None for v in values)
+            require(known or (leaf.homogeneity_claim and charts.get(source)), defn.out,
                     "a support law across a flat registry boundary")
     t = defn.out
     if isinstance(added(t), term.Const) and not op.has_factor:

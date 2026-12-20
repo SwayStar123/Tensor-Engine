@@ -7,12 +7,21 @@ from ..defn import regions, rules, scalar, term
 from ..defn.canonical import rebuild
 from ..defn.program import require
 from ..defn.run import interpret
-from .base import ANY, FEATURES, SHIFTS, Dependence, Primitive, Sums, _upstream, passes, rescaled, scoped_memo
+from .base import ANY, FEATURES, PARAM, SHIFTS, Dependence, Primitive, Sums, _upstream, passes, rescaled, scoped_memo
+
+
+def _direct_flip(t):
+    """An untied fresh parameter flipping its own output; no recursive search."""
+    from ..defn.writes import fresh
+    from . import of
+    op = t.producer
+    if op and op.param and not op.param.tied and fresh(op) and PARAM in of(op).odd_slots(op):
+        return op.param.name
+    return None
 
 
 def _copy_path(source):
     """Stop at copied slices or a join without distinct certified sign flips."""
-    from ..defn.writes import witness
     from . import of
     known = scoped_memo("region copy paths")
     for op in _upstream(source, known):
@@ -23,11 +32,11 @@ def _copy_path(source):
         if not blocked and len(op.inputs) > 1:
             flips = set()
             for t in op.inputs:
-                proof = witness(t)
-                if not proof.flips or not flips.isdisjoint(proof.flips):
+                flip = _direct_flip(t)
+                if flip is None or flip in flips:
                     blocked = True
                     break
-                flips.update(proof.flips)
+                flips.add(flip)
         rule = of(op)
         # Reduction cardinality alone never establishes the output support.
         if not blocked and not rule.affine(op):
@@ -77,15 +86,11 @@ class Pointwise(Primitive):
             paths = scalar.uniform_paths()
             ok = op.output in paths and not paths.get(source, source.producer is not None) and not _copy_path(source)
         require(ok, op.attrs["region"], "a uniform-input onset certificate for the value and derivative")
-        # Preserve the obligation through every downstream use. Only the
-        # immediate consumer can read a certified uniform start.
-        from ..defn.writes import witness
-        from ..uniform_value import ZERO_VALUE
-        initial = None
-        if self.affine(op) and witness(source).kind == "z":
-            initial = super().forward_value(op, [ZERO_VALUE], pz)
+        # Only a linear transport of a fresh flip has both symmetry and
+        # the chart's nonzero moment at this very output. Never reuse an
+        # initial value after the current structural sweep loses it.
         scalar.uniform_paths()[op.output] = True
-        scalar.chart_paths()[op.output] = initial
+        scalar.chart_paths()[op.output] = bool(self.linear_inputs(op)) and _direct_flip(source) is not None
         return value
 
     def rescaling(self, op):
