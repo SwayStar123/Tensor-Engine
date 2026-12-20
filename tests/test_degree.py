@@ -501,6 +501,11 @@ def test_a_mixed_feature_is_not_the_equal_sized_position_axis():
         norm(1)
     op = norm(2)
     mix = x.producer
+    # Inferred roles can reject a contradiction but do not by themselves prove storage order.
+    kinds = of(op).invariance(op, frozenset(), [set()])[0]
+    assert SCALE not in kinds
+    assert ANY not in of(mix).invariance(mix, kinds, [set(), {0}])[0]
+    x.layout = ("batch", g.counts.seq, d)
     kinds = of(op).invariance(op, frozenset(), [set()])[0]
     assert SCALE in kinds
     assert ANY in of(mix).invariance(mix, kinds, [set(), {0}])[0]
@@ -549,3 +554,27 @@ def test_omitting_a_position_cannot_move_a_trailing_statistic():
     explicit = Reduction.of(g, (d,), "stat", executed=((1,), 3))
     ok = g.norm(h, "placed", over=explicit, gain=False, eps=0.).producer
     torch.testing.assert_close(of(ok).run(ok, [data], None, CTX), interpret(of(ok).defn(ok), ok, [data], None, CTX))
+
+
+def test_a_pointwise_consumer_cannot_validate_an_unplaced_permutation():
+    from tensor_engine.primitives.base import SCALE
+
+    g = Graph()
+    d = g.dim("features", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    control = g.norm(g.act(x, "relu", "known"), "control", gain=False, eps=0.).producer
+    u = g.input("u", d, encoding="dense")
+    u.layout = None
+    h = g.act(g.reshape(u, (d,), "transpose", order=(0, 2, 1)), "relu", "unknown")
+    op = g.norm(h, "probe", gain=False, eps=0.).producer
+    for node, source, expected in ((control, x, True), (op, u, False)):
+        assert (SCALE in of(node).invariance(node, frozenset(), [set()])[0]) == expected
+        data = torch.ones((1, 2, 2), dtype=CTX.dtype)
+        changed = data.clone()
+        changed[:, 0] *= 2
+
+        def run(z):
+            v = z if source is x else z.transpose(1, 2)
+            return of(node).run(node, [v.relu()], None, CTX)
+
+        assert torch.allclose(run(data), run(changed)) == expected

@@ -128,7 +128,8 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
     the layout does not fit."""
     if not reduction.extents:  # An empty tuple means all axes to torch, none to Red.
         raise ValueError(f"{name}: normalisation requires at least one reduced axis")
-    features, layout = term.features(x.dims), term.placement(x)
+    features = term.features(x.dims)
+    layout = x.physical_layout if x.physical_layout is not None else term.placement(x)
     rank = reduction.rank
     if reduction.axes is None:
         if layout is None:
@@ -138,7 +139,7 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
         elif not _fits(layout, rank):
             # a layout recorded before a metadata-only unsqueeze: its one position run absorbs the extra axes
             if rank <= len(layout) or sum(lab.sort == term.POSITION and lab.dim is None
-                                          for lab in term.laid_out(x, features)) != 1:
+                                          for lab in term.laid_out(x, features, layout=layout)) != 1:
                 raise ValueError(f"{name}: the executed rank {rank} does not fit the layout {layout}")
             rank = len(layout)
     axes = reduction.executed(rank)
@@ -156,10 +157,10 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
 
     def position(k: int) -> "term.Label":
         return runs.get(k) or term.Label(f"p{k}", term.POSITION, width=1)
-    entries = _entries(x, reduction, channel, name, features, b, position, rank, axes)
+    entries = _entries(x, layout, reduction, channel, name, features, b, position, rank, axes)
     order = tuple(lab for k, lab in enumerate(entries) if k == 0 or lab != entries[k - 1])
     if reduction.axes is None:
-        generic = term.laid_out(x, features, b)         # one position run absorbs the axes the layout leaves
+        generic = term.laid_out(x, features, b, layout=layout)  # one position run absorbs the remaining axes
         if sum(lab.sort == term.POSITION and lab.dim is None for lab in generic) <= 1:
             order = generic
         elif reduction.rank is None:
@@ -183,12 +184,11 @@ def _fits(layout: tuple, rank: int) -> bool:
     return len(layout) - rank in (0, sum(not isinstance(e, (Dim, str)) and e in (1, ONE) for e in layout))
 
 
-def _entries(x, reduction, channel: int | None, name: str, features, b, position, rank: int, axes: tuple) -> tuple:
+def _entries(x, layout, reduction, channel: int | None, name: str, features, b, position, rank: int, axes: tuple) -> tuple:
     """One label per executed axis: the recorded layout's (without its size-1 entries, the default sequence count
     among them, where a module's tensor drops them and its rank is shorter), else the engine's (batch, positions,
     *dims) as the reduction's and the channel's named axes place them (no axes named: the canonical one). Refused where
     the named axes leave the batch or the features' placement undetermined."""
-    layout = term.placement(x)
     if layout is not None:
         if not _fits(layout, rank):
             raise ValueError(f"{name}: the layout {layout} does not place the {rank} executed axes")
@@ -254,7 +254,7 @@ class Norm(Primitive):
         square = term.red("sum" if kind == "l2" else "mean", over, term.co("sq", y),
                           "mean square", reduction.groups, statistic=reduction)
         if op.attrs.get("clamp"):
-            y = term.co("div", y, term.co("clamp", term.co("sqrt", square), attr=_eps(op)))
+            y = term.co("div", y, term.co("clamp", term.co("sqrt0", square), attr=_eps(op)))
         else:
             y = term.co("mul", y, term.co("rsqrt", term.co("add", square, eps)))
         if op.param is not None:
@@ -353,8 +353,8 @@ class Norm(Primitive):
         # centring over features alone removes a shift the same at every feature; over batch / position entries alone
         # (one statistic per feature: BatchNorm), a shift the same at every position (a bias before it)
         x, = op.inputs
-        if term.placement(x) is None:
-            # A reduction can specify a kernel but cannot witness its own physical roles.
+        if x.physical_layout is None:
+            # Inferred labels may come from a default layout, even through pointwise operations.
             return [passes(out)] * (1 + (op.param is not None))
         position_wise = not couples_slots(op)
         if op.attrs["norm_kind"] != "layer":

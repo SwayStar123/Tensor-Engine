@@ -54,7 +54,8 @@ def test_quadratic_coefficients(case):
     if case == "layer_div":
         out = co("div", x, co("sqrt", v))
     if "clamp" in case:
-        out = co("div", x, co("clamp", co("sqrt", s), attr=eps))
+        # vector_norm has a finite zero-row pullback, unlike ordinary sqrt.
+        out = co("div", x, co("clamp", co("sqrt0", s), attr=eps))
     ref, z, _ = _problem(split)
     y = ref.norm(z, "probe", gain=False, eps=eps, clamp="clamp" in case,
                  kind="layer" if centre else "l2" if summed else "rms")
@@ -160,3 +161,30 @@ def test_a_contraction_with_a_shape_witness_cannot_expand_as_a_linear_map():
     with pytest.raises(DerivationError, match="constructor"):
         g.define(norm(Differential(labels, args, like=one)), [h], "probe")
     assert g.define(norm(t.Ein(labels, args)), [h], "probe").dims == h.dims
+
+
+def test_clamped_length_requires_the_executed_zero_pullback():
+    import torch
+    from tensor_engine.defn.run import interpret
+
+    g, h, x = _problem()
+    s = red("sum", x.labels[2:], co("sq", x))
+
+    def ratio(root):
+        return t.Defn(co("div", x, co("clamp", co(root, s), attr=.5)))
+
+    with pytest.raises(DerivationError, match="same computation and labelled axes"):
+        g.define(ratio("sqrt"), [h], "probe")
+    source = ratio("sqrt0")
+    op = g.define(source, [h], "probe").producer
+    ctx = SimpleNamespace(dtype=torch.float64)
+    data = torch.arange(16, dtype=ctx.dtype).reshape(1, 2, 8)
+    data[:, 0] = 0.
+    data.requires_grad_()
+    actual = of(op).run(op, [data], None, ctx)
+    grad, = torch.autograd.grad(actual.sum(), data)
+    assert grad.isfinite().all()
+    for definition in (source, of(op).defn(op)):
+        y = interpret(definition, op, [data], None, ctx)
+        torch.testing.assert_close(y, actual)
+        torch.testing.assert_close(torch.autograd.grad(y.sum(), data)[0], grad)
