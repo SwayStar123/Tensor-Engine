@@ -436,27 +436,27 @@ def finite_literal(node):
         return False
 
 
-
-_FAMILIES = {k: a.parameter for k, a in _ACTIVATIONS.items() if a.parameter is not None}
+# Late registrations can shadow a scalar instruction introduced by canonicalization.
+_EXECUTORS = dict(_ACTIVATIONS)
 
 
 def executor_matches(node):
     """Check the registry and, if already loaded, the actual execution table without importing torch."""
     from .activations import resolve
     from .defn import term
-    from .defn.scalar import _function, _KERNELS
     if not isinstance(node, term.Co):
         return True
     name, member, _ = node.fn.partition("@")
-    if name in _KERNELS and name not in _ACTIVATIONS or _function(node) == "?":
+    declared = _EXECUTORS.get(name)
+    if _ACTIVATIONS.get(name) is not declared:
         return False
     execution = sys.modules.get(__package__ + ".torch_ops")
     if member:
         # A family factory, never an explicit override in either dispatch table.
-        return (name in _FAMILIES and _ACTIVATIONS[name].parameter is _FAMILIES[name]
+        return (declared is not None and declared.parameter is not None
                 and node.fn not in _ACTIVATIONS and (execution is None or node.fn not in execution.ACTIVATIONS))
-    return (execution is None or node.fn not in _KERNELS
-            or execution.ACTIVATIONS.get(node.fn) is resolve(_KERNELS[node.fn]))
+    return (execution is None or declared is None
+            or execution.ACTIVATIONS.get(name) is resolve(declared.torch))
 
 
 @verified(lambda op, defn, port=None, axes=(): {})
@@ -465,8 +465,8 @@ def row_facts(op, defn, port=None, axes=()) -> dict:
     Requires positive label extents matching the term, defined operations, and for
     the VJP, smooth live nodes. Not a floating-point safety or uniform-floor test."""
     from .defn import reads, term
-
     from .primitives.base import MASKED, visible_keys
+
     if any((r := visible_keys(x)) and r.hidden == MASKED for x in op.inputs):
         return {}
     if not all(finite_literal(x) and executor_matches(x) for x in term.walk(defn.out)):

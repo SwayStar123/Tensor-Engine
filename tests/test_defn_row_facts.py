@@ -766,3 +766,22 @@ def test_family_member_execution_cannot_override_the_claim(monkeypatch):
     assert (executed().abs() < .2 * z.abs()).all()
     with pytest.raises(DerivationError, match="executor"):
         g.define(definition, [h], "bad")
+
+
+@pytest.mark.parametrize("spelling", ["direct", "product"])
+def test_runtime_registration_cannot_shadow_scalar_semantics(monkeypatch, spelling):
+    from tensor_engine.activations import ACTIVATIONS
+    from tensor_engine.primitives import of
+    g, h, x = _graph()
+    z = torch.tensor([[[-1., 1.] * 4]], dtype=DT)
+    square = t.co("sq", x) if spelling == "direct" else t.co("mul", x, x)
+    source = t.Defn(_probabilities(square))
+    op = g.feature_softmax(h, h.dims[0], "control").producer
+    torch.testing.assert_close(interpret(source, op, [z], None, CTX), z.square().softmax(-1))
+    assert core.row_facts(op, source)[source.out].simplex
+    monkeypatch.setitem(ACTIVATIONS, "sq", ACTIVATIONS["identity"])
+    shadow = g.act(h, "sq", "shadow").producer
+    y = of(shadow).defn(shadow).executes_as([z], None, CTX)
+    assert not torch.allclose(y.softmax(-1), z.square().softmax(-1))
+    with pytest.raises(DerivationError, match="executor"):
+        g.define(source, [h], "bad")

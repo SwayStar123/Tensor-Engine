@@ -74,6 +74,7 @@ class Reading:
             key = cell
             cell = cell.representative()
             t = cell.node
+            require(core.executor_matches(t), t, "the registered scalar executor")
             if isinstance(t, term.Input):
                 source = cell.source
                 require(isinstance(source, term.Input) and source.index == t.index and source.labels == t.labels
@@ -105,6 +106,7 @@ class Reading:
             op = y.producer
             from ..primitives.base import MASKED, term_for, visible_keys
             definition = term_for(of(op), op)
+            require(all(map(core.executor_matches, term.walk(definition.out))), t, "the registered scalar executor")
             # A real-valued rewrite does not extend to hidden -inf entries: check the original program instead.
             if cell is not key and any((r := visible_keys(x)) and r.hidden == MASKED for x in xs):
                 require(agrees(key, definition.out, op), t, "a translation law on masked entries")
