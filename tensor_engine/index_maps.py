@@ -583,7 +583,9 @@ class _Encoder:
                 wire = f"l @{symbol}" if n == "1" else f"* 2 c {n} l @{symbol}"
             elif wire is not None:
                 n = ask(f"reads.exact {wire}")
-                if n != "_":
+                if n == "?":
+                    wire = None
+                elif n != "_":
                     wire = f"c {n}" if len(n) <= limit else None
                     if wire and n.isdecimal():
                         length = n

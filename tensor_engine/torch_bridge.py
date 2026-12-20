@@ -16,7 +16,7 @@ from . import certified, core
 from .calculus import STOCK_CLASSES, STOCK_TRANSFORMS, STOCK_UPDATES, check_betas, stock_class, stock_of
 from .contract import mismatch, stock_mismatch
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
-from .graph import Graph, Param
+from .graph import Graph, Op, Param
 from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
 from .sde import BASE_RECORDS, DOMINANT_EPS, FILTER_BASE, HYBRID_LIMIT, Undetermined
 from .decay_reading import DECAY_BOX, DecayRun, holds_at, run_record
@@ -31,6 +31,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                  base_lr: float, base_eps: float | None = None, *, base_betas: tuple[float, float], optimizer=None,
                  graph: Graph | None = None, engine_name: Callable[[str], str] | None = None,
                  storage_base: Mapping[str, int] | None = None,
+                 resolved_factor: Callable[[Op], float] | None = None,
                  transposed: Collection[str] = (), base_weight_decay: float | None = None,
                  base_steps: float | Run | tuple[float, float] | None = None,
                  member_shapes: Mapping[str, tuple[int, int]] | None = None,
@@ -53,7 +54,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     ``engine_name`` maps a key to its engine parameter (default: the key itself; e.g. every block of a
     repeated stack maps to the representative block). ``graph``: the engine graph, needed with
     graph-bound concat rules even for stock groups (``storage_base``: the build's base dimensions if the
-    graph does not record base sizes), and with ``optimizer`` (each parameter's dims, and which side of it is the residual stream, the side of a
+    graph does not record base sizes; ``resolved_factor``: the executed multiplier of a solved free transport),
+    and with ``optimizer`` (each parameter's dims, and which side of it is the residual stream, the side of a
     per-row sphere: `stream_sides`; and each parameter's geometry, `param_geometry`, which the descriptor assigns
     its update by). ``transposed``: engine parameters stored as (fan-in, fan-out), e.g.
     nn.Embedding's (vocab, d) weight, whose engine shape is (d, vocab). ``base_weight_decay``: each group's
@@ -88,7 +90,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     # storage whose rule controls the optimizer group.
     params = dict(params.items())
     names = {key: engine_name(key) for key, p in params.items() if p.requires_grad}
-    checks = check_application(graph, rules, application, params.values())
+    checks = check_application(graph, rules, application, params.values(), resolved_factor)
     if checks:
         names.update((key, engine_name(key)) for key in params if key not in names)
         check_parameters(graph, params, names.__getitem__, application, transposed, storage_base, checks.parameters)

@@ -81,3 +81,18 @@ def self_masked_attention(mode: str = "blocks", ids: bool = True, grown: bool = 
         masked = g.keymask(scores, "mask", "topk", selector=selector, count=2)
     g.loss(g.linear(g.attend(g.sink_softmax(masked, "probs"), h, "att"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
+
+
+def paired_blocks(disjoint=True, invalid=False):
+    g = Graph()
+    s, p, j, r = [g.dim(n, base_size=k) for n, k in zip("spjr", (2, 2, 4, 3))]
+    x = g.input("x", s, encoding="dense")
+    w = g.linear(x, p, "W")
+    a = g.concat([g.zero(w) if disjoint else w, w], (j,), "A")
+    z = g.linear(x, (p, r), "Z")
+    first = z
+    if invalid:
+        first = g.scale(z, Mono(), "bad")
+        first.producer.attrs.update(table_value=0., table_divide=True)
+    b = g.concat([first, g.zero(z) if disjoint else g.scale(z, Mono.of(width=-1))], (j, r), "B")
+    return g, g.mix(a, b, j, "y")

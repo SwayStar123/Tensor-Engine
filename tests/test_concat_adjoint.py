@@ -6,6 +6,8 @@ import pytest
 import torch
 from torch import nn
 
+from tests.models_coverage import paired_blocks as _two_blocks
+
 import tensor_engine as te
 from tensor_engine import core, measurable, primitives, rule_memo, solve
 from tensor_engine.assumptions import (CONTRACTED_CONCAT_AXIS, EPS_DAMPED_ONSET, INPUT_PROPORTIONAL_UPDATE,
@@ -1185,21 +1187,6 @@ def test_a_phase_view_keeps_refusals_and_can_still_be_parameterized(mask):
     new = te.parameterize(e, te.ADAM)
     assert old["W_in"].refused and old["W_in"].refused == new["W_in"].refused
     assert new["a0"].eps == old["a0"].eps == te.Mono()
-
-
-def _two_blocks(disjoint=True, invalid=False):
-    g = te.Graph()
-    s, p, j, r = [g.dim(n, base_size=k) for n, k in zip("spjr", (2, 2, 4, 3))]
-    x = g.input("x", s, encoding="dense")
-    w = g.linear(x, p, "W")
-    a = g.concat([g.zero(w) if disjoint else w, w], (j,), "A")
-    z = g.linear(x, (p, r), "Z")
-    first = z
-    if invalid:
-        first = g.scale(z, te.Mono(), "bad")
-        first.producer.attrs.update(table_value=0., table_divide=True)
-    b = g.concat([first, g.zero(z) if disjoint else g.scale(z, te.Mono.of(width=-1))], (j, r), "B")
-    return g, g.mix(a, b, j, "y")
 
 
 @pytest.mark.parametrize("form", ["original", "shared", "split_gain", "reversed"])
@@ -4646,3 +4633,83 @@ def test_a_disconnected_zero_projection_cannot_be_pruned_as_an_identity():
     g.loss(y, MSE)
     with pytest.raises(DerivationError, match="W: zero at init .* not the identity"):
         te.derive_for(g, te.ADAM)
+
+
+@pytest.mark.parametrize("depth", [4, 8])
+@pytest.mark.parametrize("operation", ["slice", "quotient", "convolution"])
+def test_shared_read_counts_must_be_defined_before_substitution(depth, operation):
+    from tensor_engine import index_maps
+    size = 1
+    for _ in range(depth):
+        size = ("add", size, size)
+    for step in (1, 0):
+        expr = {"slice": ("slice", size, None, None, step),
+                "quotient": ("add", size, ("floordiv", 1, step)),
+                "convolution": ("conv", size, 1, step, 0, 1)}[operation]
+        if step:
+            assert te.graph.count_value(expr, lambda v: v) >= 1
+        else:
+            with pytest.raises(ValueError if operation == "slice" else ZeroDivisionError):
+                te.graph.count_value(expr, lambda v: v)
+        assert index_maps.at_least(expr, 1) == bool(step)
+
+
+@pytest.mark.parametrize("free", [True, False])
+def test_optimizer_groups_use_the_same_resolved_transport_as_forward(free):
+    from tensor_engine.torch_model import GraphModel, Shape, param_groups
+    g, y = _two_blocks(False)
+    a, b = y.producer.inputs
+    gain = g.scale(b, None if free else te.Mono(), "gain")
+    g.loss(g.mix(a, gain, g.dims["j"], "result"), MSE)
+    g = g.reaching()
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    model = GraphModel(g, d, rules, Shape({k: v.base_size for k, v in g.dims.items()}, {"width": 1}, {}))
+
+    def groups():
+        return param_groups(model, .01, 1e-8, base_betas=(.9, .999), stock=True)
+
+    def run():
+        return model(None, inputs={"x": torch.ones(1, 1, 2, dtype=model.ctx.dtype)})[0][0]
+
+    assert model.factor(model.graph.tensors["gain"].producer) == 1 and run().isfinite().all()
+    assert {group["name"] for group in groups()} == {"W__0", "Z__0"}
+    if free:
+        model.half()
+        model.factors["gain"] = 2.**-32
+        for apply in (run, groups):
+            with pytest.raises(DerivationError, match="nonzero concat transport"):
+                apply()
+
+
+@pytest.mark.parametrize("bound", [False, True])
+def test_each_movement_prefix_reuses_the_same_unchanged_count(monkeypatch, bound):
+    from tensor_engine.defn import blocks
+    from unittest.mock import patch
+
+    def cost(n):
+        g = te.Graph()
+        p, j, r = [g.dim(k, base_size=m) for k, m in zip("pjr", (2, 2*n, 3))]
+        x = g.input("x", p, encoding="dense")
+        ops = [g.reshape(x, (p,), f"part{i}").producer for i in range(n)]
+        prim = primitives.of(ops[0])
+        labels = prim.defn(ops[0]).out.labels
+        size = labels[-1] if bound else 2
+        for _ in range(n):
+            size = ("floordiv", ("add", size, size), 2)
+        roots = {}
+        value = t.Input(labels, 0)
+        for op in ops:
+            value = t.move(labels, t.Mod(labels[-1], labels[-1], extent=size), value)
+            roots[op] = t.Defn(value)
+        a = g.concat([op.output for op in ops], (j,), "A")
+        v = g.input("v", (p, r), encoding="dense")
+        b = g.concat([v]*n, (j, r), "B")
+        g.loss(g.mix(a, b, j, "read"), MSE)
+        with monkeypatch.context() as edit, patch.object(core, "ask", wraps=core.ask) as calls:
+            edit.setattr(prim, "defn", roots.__getitem__)
+            assert blocks.guarded(g)[a.producer] is b.producer
+        return sum(int(c.args[0].split()[1]) for c in calls.call_args_list if c.args[0].startswith("blocks.images "))
+
+    a, b, c = map(cost, (8, 16, 24))
+    assert 0 < b - a == c - b

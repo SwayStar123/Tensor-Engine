@@ -699,6 +699,7 @@ namespace TensorEngine.Core.Reads
 #print axioms floorCmp_atLeast
 #print axioms floorCmp_values
 #print axioms exact_value
+#print axioms defined_sound
 #print axioms enclose_sound
 #print axioms atLeastAt_sound
 #print axioms maskLag_sound

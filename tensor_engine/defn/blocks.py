@@ -296,7 +296,7 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
         return True
     from .memo import table
     from ..physical_layout import fixed_extent
-    shared = table(_BoundCounts).setdefault((index, IdentityKey(prefix)), _BoundCounts())
+    shared = table(_BoundCounts).setdefault(index, _BoundCounts())
     tags, local = {}, object()
     program, frames, latest, static = ["?"], {}, {}, {}
     certified = table(_images)
@@ -344,7 +344,19 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
             return 0
         return emit(f"s {source} " + " ".join(map(optional, bounds)))
 
-    queried, dirty = {}, set(shared.frame)
+    # A prefix is not an environment identity. Reuse an expression
+    # across prefixes until one of its actual label bindings changes.
+    queried, dirty = {}, set(shared.checked.occurrences)
+
+    def binding(label):
+        if label in latest:
+            return latest[label]
+        if prefix is not None and (saved := prefix.history.get(label)) is not None:
+            latest[label] = reuse(saved)
+            return latest[label]
+
+    def bound_token(slot):
+        return tags.get(slot, (local, slot)) if slot is not None else None
 
     def remember(frame):
         # The next operand may restore a binding overwritten by an
@@ -358,11 +370,11 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
         slots = dynamic if bound else static
         if bound and dirty:
             for label in dirty:
-                current = latest.get(label)
+                current = binding(label)
                 if queried.get(label) != current:
                     dynamic.rebind(label)
                     queried[label] = current
-                value = tags.get(current, (local, current)) if current is not None else None
+                value = bound_token(current)
                 if value != shared.frame.get(label):
                     # A reused subexpression is a leaf in this local
                     # program. Invalidate its consumers on a binding change.
@@ -400,10 +412,9 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
             elif isinstance(x, term.Label):
                 if bound:
                     shared.checked.register(x)
+                    shared.frame[x] = bound_token(binding(x))
                 if bound and x in latest:
                     slot = latest[x]
-                elif bound and prefix is not None and (saved := prefix.history.get(x)) is not None:
-                    slot = reuse(saved)
                 elif x.extent == "infer":
                     slot = atom(x.dim)
                 else:
@@ -1828,11 +1839,13 @@ def check_transports(graph, checks, factor, dtypes):
                 raise DerivationError(f"{op.output.name}: nonzero concat transport not established in {dtype}")
 
 
-def check_application(graph, rules, ratios, tensors):
+def check_application(graph, rules, ratios, tensors, resolved_factor=None):
     """Bind the concrete build before changing a module or skipping optimizer groups."""
     def factor(op):
         if op.factor is not None:
             return op.attrs.get("base_factor", 1.0) * op.factor.factor(ratios)
+        if resolved_factor is not None:
+            return resolved_factor(op)
 
     with reading(fresh=True):
         checks = check_rules(graph, rules, ratios=ratios, executing=True)

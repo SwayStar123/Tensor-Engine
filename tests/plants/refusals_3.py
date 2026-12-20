@@ -30,7 +30,7 @@ from tensor_engine.formats import BF16
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Count, Graph, Reduction
 from tensor_engine.lp import FeasibleRows, Inexact
-from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.model_zoo import models as M
 from tensor_engine.param_geometry import ParamNorm, param_geometry
 from tensor_engine.parametric import (InfeasibleCertificate, ParameterRegion, ParametricAtlas, ParametricFamily,
@@ -49,6 +49,7 @@ from tensor_engine.tp.series import Series
 from tensor_engine.tp.tape import Layout, Node, Tape
 from tensor_engine.unit_ball import UnitBall
 from tests.lipschitz_harness import SEQ, build
+from tests.models_coverage import paired_blocks as _two_blocks
 from tests.frontend_cases_heads import Scores
 from tests.plants import Plant, calls, guards, raiser
 from tests.test_compression import _window_graph
@@ -930,8 +931,6 @@ def _owned_attribute(cycle):
 
 
 def _frozen_blocks(edit):
-    from tests.test_concat_adjoint import _two_blocks
-    from tensor_engine.objectives import MSE
     graph, y = _two_blocks()
     graph.loss(y, MSE)
     d = _derive(graph)
@@ -949,7 +948,6 @@ def _frozen_blocks(edit):
 
 
 def _individual_block(foreign):
-    from tests.test_concat_adjoint import _two_blocks, torch, MSE
     from tensor_engine.torch_model import GraphModel, Shape
     g, y = _two_blocks()
     g.loss(y, MSE)
@@ -961,7 +959,6 @@ def _individual_block(foreign):
 
 
 def _execute_blocks(fault):
-    from tests.test_concat_adjoint import _two_blocks, torch
     g, _ = _two_blocks()
     w = g.tensors["W"].producer
     a = g.tensors["A"].producer
@@ -976,7 +973,6 @@ def _execute_blocks(fault):
 
 
 def _group_storage(width):
-    from tests.test_concat_adjoint import _two_blocks, torch
     g, _ = _two_blocks()
     return blocks.check_parameters(g, {"W": torch.ones(width, 2)}, lambda n: n, {}, (), None, {"W"})
 
@@ -989,26 +985,24 @@ def _runtime_count(rank, width=2):
     return blocks.check_runtime(checks, {"x": (1, 1, width)[:rank]}, g, lambda d: d.base_size)
 
 
-def _runtime_transport(dtype, application=False):
+def _runtime_transport(dtype, application=False, free=False):
     from types import SimpleNamespace
-    from tests.test_concat_adjoint import _two_blocks, torch, MSE
-    g, y = _two_blocks()
+    g, y = _two_blocks(not free)
     a, b = y.producer.inputs
-    gain = g.scale(b, Mono.of(width=-1), "gain")
+    gain = g.scale(b, None if free else Mono.of(width=-1), "gain")
     g.loss(g.mix(a, gain, g.dims["j"], "result"), MSE)
     g = g.reaching()
     xs = [torch.ones(1, 1, 4, 3, dtype=getattr(torch, dtype))]
     if application:
         rules = tensor_engine.parameterize(_derive(g), tensor_engine.ADAM)
-        return blocks.check_application(g, rules, {"width": 2**32}, xs)
+        resolved = (lambda _: 2.**-32) if free else None
+        return blocks.check_application(g, rules, {"width": 2**32}, xs, resolved)
     checks = blocks.ExecutionChecks(frozenset(), frozenset(), frozenset(), frozenset(), frozenset({"gain"}))
     ctx = SimpleNamespace(dtype=torch.float32, factor=lambda _: 2.**-32)
     return blocks.check_operand(g, checks, g.tensors["gain"].producer, xs, ctx)
 
 
 def _unit_blocks(disjoint):
-    from tests.test_concat_adjoint import _two_blocks
-    from tensor_engine.objectives import MSE
     graph, y = _two_blocks(disjoint=disjoint)
     for tensor in (y, graph.tensors["W"], graph.tensors["Z"]):
         graph.loss(tensor, MSE)
@@ -1127,9 +1121,9 @@ DERIVE = {
     "tensor_engine.defn.blocks:check_operand": Plant(
         lambda: _runtime_transport("float16"), lambda: _runtime_transport("float32"),
         raises=DerivationError, core=True),
-    "tensor_engine.defn.blocks:check_application": Plant(
-        lambda: _runtime_transport("float16", True), lambda: _runtime_transport("float32", True),
-        raises=DerivationError, core=True),
+    "tensor_engine.defn.blocks:check_application": tuple(
+        Plant(lambda f=f: _runtime_transport("float16", True, f), lambda f=f: _runtime_transport("float32", True, f),
+              raises=DerivationError, core=True) for f in (False, True)),
     "tensor_engine.defn.blocks:check_parameters": Plant(
         lambda: _group_storage(3), lambda: _group_storage(2), raises=DerivationError, core=True),
     "tensor_engine.defn.blocks:check_gain": Plant(

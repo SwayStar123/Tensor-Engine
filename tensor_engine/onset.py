@@ -406,7 +406,8 @@ def loss_read(graph: Graph) -> frozenset[str]:
 def gradient_free(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
     """Parameters, frozen or not, the loss reads (`loss_read`) whose gradient is identically zero at every block (every
     use passes a stop-gradient or a tensor the loss ignores, `loss_ignored`, or the loss is invariant to the parameter,
-    `invariant_params`; not `block_null`'s). ``zero``: as `invariant_params`'."""
+    `invariant_params`; not `block_null`'s). Unlike `gradient_cut`, this includes paired-block and permanent-zero
+    cuts conditional on the finite execution premises of ZERO_PRODUCTS. ``zero``: as `invariant_params`'."""
     zero = tuple(sorted(zero))
 
     def compute():

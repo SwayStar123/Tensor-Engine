@@ -59,7 +59,7 @@ def proved : List (String × List String) :=
    ("reads.flow", reads "flow_sound"), ("reads.demand", reads "demand_sound"),
    ("reads.join", reads "join_holds"), ("reads.combine", reads "combine_holds"),
    ("reads.seed", reads "seedAt_holds"), ("reads.seedev", reads "seedEventually_holds"),
-   ("reads.exact", reads "exact_value"), ("reads.atleast", reads "atLeastAt_sound"),
+   ("reads.exact", reads "exact_value" ++ reads "defined_sound"), ("reads.atleast", reads "atLeastAt_sound"),
    ("reads.enclose", reads "enclose_sound"),
    ("reads.mask", reads "maskLag_sound" ++ reads "mask_shows"),
    ("reads.member", ["TensorEngine.Core.Term.Member.covers_all"]),

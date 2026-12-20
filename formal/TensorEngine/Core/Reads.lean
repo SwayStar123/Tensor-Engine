@@ -95,6 +95,15 @@ def exact : CExpr → Option Int
   | min as => (as.mapM exact).bind fun | [] => none | v :: vs => some (vs.foldl Min.min v)
   | other _ v _ => v
 
+/-- Definedness for substituting a computed count. The total Lean
+    operations alone do not witness a Python division or slice. -/
+def defined : CExpr → Bool
+  | const _ | dim .. | leaf _ => true
+  | add xs | mul xs | max xs | min xs => (xs.map defined).all id
+  | floordiv a b => a.defined && b.defined && b.exact.getD 0 != 0
+  | slice a _ _ step => a.defined && step.getD 1 != 0
+  | other .. => false
+
 /-- `_leaves`: the free leaves, each once, in first-seen order. -/
 def leaves : CExpr → List String
   | const _ | dim _ _ => []

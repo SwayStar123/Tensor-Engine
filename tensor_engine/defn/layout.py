@@ -220,12 +220,15 @@ def _join(op, t, layouts):
     return tuple(d for l in t.labels for d in axes[l])
 
 
-def _extent(expr, axes, memo=None):
+def _extent(expr, axes, memo=None, bindings=None):
     """Substitute one axis binding into a count DAG without expanding shared children."""
     from .memo import map_tuples
 
     def reference(item):
         # An unbound label takes its own extent, just as in run._count.
+        if bindings is not None and isinstance(item, term.Label):
+            bound, index = bindings
+            bound[item] = index.key(axes[item]) if item in axes else None
         if isinstance(item, term.Label) and item not in axes and item.extent != "infer":
             return item.extent
 
@@ -296,8 +299,8 @@ def _move(op, defn, layouts):
     axes = Frame(previous)
     for lab, sizes in initial.items():
         axes[lab] = sizes
-    memo, bound = cache.setdefault(previous, (CountMemo(term.Label), {}))
-    dirty = bound.keys() | initial.keys()
+    memo, bound = cache.setdefault(CountMemo, (CountMemo(term.Label), {}))
+    dirty = memo.occurrences.keys() | initial.keys()
 
     def assign(lab, sizes):
         axes[lab] = sizes
@@ -315,7 +318,7 @@ def _move(op, defn, layouts):
                 else:
                     bound[lab] = new
         dirty.clear()
-        return _extent(expr, axes, memo=memo)
+        return _extent(expr, axes, memo=memo, bindings=(bound, index))
 
     for i, t in enumerate(nodes):
         if not isinstance(t, term.Move):

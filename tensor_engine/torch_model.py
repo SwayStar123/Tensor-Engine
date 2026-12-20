@@ -680,7 +680,7 @@ def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = Non
     coefficient is normalised at the model's base build, as the rest of the engine model (`Scale.value`). Refused at
     sizes past a crossover (`Rule.past_crossover`, ``confirmed`` as `torch_bridge.param_groups` reads it)."""
     return bridge_param_groups(model.params, model.rules, model.shape.ratios, base_lr, base_eps, optimizer=optimizer,
-                               graph=model.graph, storage_base=model.shape.base,
+                               graph=model.graph, storage_base=model.shape.base, resolved_factor=model.factor,
                                engine_name=lambda key: key.rsplit("__", 1)[0],
                                base_weight_decay=base_weight_decay, base_betas=base_betas, base_steps=base_steps,
                                moving=lambda value, ratios, what: value, confirmed=confirmed, stock=stock)
@@ -693,7 +693,7 @@ def _measuring_param_groups(model: GraphModel, base_lr: float, base_eps: float |
     there (its rows are then undetermined, not compared), so the application guard is bypassed, never for training."""
     rules = {name: replace(rule, past_crossover=()) for name, rule in model.rules.items()}
     return bridge_param_groups(model.params, rules, model.shape.ratios, base_lr, base_eps, optimizer=optimizer,
-                               graph=model.graph, storage_base=model.shape.base,
+                               graph=model.graph, storage_base=model.shape.base, resolved_factor=model.factor,
                                engine_name=lambda key: key.rsplit("__", 1)[0],
                                base_weight_decay=base_weight_decay, base_betas=base_betas, base_steps=base_steps,
                                moving=lambda value, ratios, what: value, stock=stock)

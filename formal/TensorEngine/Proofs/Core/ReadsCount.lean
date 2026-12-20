@@ -110,6 +110,39 @@ theorem exact_value {e : CExpr} {v : Int} (h : e.exact = some v) (ρ : String �
       | some x =>
         simpa [he, CExpr.valueWith, ih e (by simp; omega) he] using h
 
+/-- The domain of the partial count arithmetic, including operations
+    whose result would be annihilated by another factor. -/
+def DefinedAt (ρ : String → Int) : CExpr → Prop
+  | .const _ | .dim .. | .leaf _ => True
+  | .add xs | .mul xs | .max xs | .min xs => ∀ x ∈ xs, DefinedAt ρ x
+  | .floordiv a b => DefinedAt ρ a ∧ DefinedAt ρ b ∧ b.valueWith ρ ≠ 0
+  | .slice a _ _ step => DefinedAt ρ a ∧ step.getD 1 ≠ 0
+  | .other .. => False
+termination_by e => sizeOf e
+decreasing_by all_goals decreasing_tactic
+
+theorem defined_sound {e : CExpr} (h : e.defined) (ρ : String → Int) : DefinedAt ρ e := by
+  induction e using countInd with
+  | step e ih =>
+    cases e with
+    | const | dim | leaf | other => simp_all [CExpr.defined, DefinedAt]
+    | add xs | mul xs | max xs | min xs =>
+      simp [CExpr.defined, List.all_eq_true] at h
+      rw [DefinedAt]
+      intro a ha
+      exact ih a (by have := List.sizeOf_lt_of_mem ha; simp; omega) (h a ha)
+    | floordiv a b =>
+      simp only [CExpr.defined, Bool.and_eq_true, bne_iff_ne] at h
+      rw [DefinedAt]
+      refine ⟨ih a (by simp; omega) h.1.1, ih b (by simp) h.1.2, ?_⟩
+      cases hb : b.exact with
+      | none => simp [hb] at h
+      | some v => rw [exact_value hb ρ]; simpa [hb] using h.2
+    | slice a lo hi step =>
+      simp only [CExpr.defined, Bool.and_eq_true, bne_iff_ne] at h
+      rw [DefinedAt]
+      exact ⟨ih a (by simp; omega) h.1, h.2⟩
+
 private theorem add_class {as : List CExpr} (h : (CExpr.add as).inClass = true) :
     ∀ a ∈ as, a.inClass = true := by simpa [CExpr.inClass, List.all_eq_true] using h
 
