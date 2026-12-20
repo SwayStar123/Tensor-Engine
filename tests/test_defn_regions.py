@@ -512,3 +512,16 @@ def test_uniform_gate_cannot_hide_a_saddle_across_a_region_boundary(split):
     assert onset(graph(False)).update == {"first": 1, "last": 1}
     with pytest.raises(DerivationError, match="uniform-input onset"):
         onset(graph(True))
+    with pytest.raises(DerivationError, match="uniform-input onset"):
+        onset(graph(False), zero={"first"})
+
+
+def test_unresolved_uniform_value_matters_even_for_an_affine_region():
+    from tensor_engine.onset import onset
+    g, h, x = _lift()
+    a = g.act(h, "sigmoid", "gate")
+    y = g.define(t.Defn(co("sub", x, c(.5))), [a], "center")
+    g.loss(g.linear(y, g.dim("out"), "last"))
+    assert onset(g).update == {"lift": 1, "last": 1}
+    with pytest.raises(DerivationError, match="uniform-input onset"):
+        onset(g, zero={"lift", "last"})

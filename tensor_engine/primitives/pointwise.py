@@ -3,20 +3,11 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 from .. import provenance
-from ..defn import regions, rules, term
+from ..defn import regions, rules, scalar, term
 from ..defn.canonical import rebuild
 from ..defn.program import require
 from ..defn.run import interpret
-from .base import Dependence, Primitive, Sums, _upstream
-
-
-def _zero_source(tensor):
-    """Missing uniform values downstream of zero initialization are not evidence of variation."""
-    known = provenance.once_in_scope("region zero sources", None, None, dict, attrs=False)
-    for op in _upstream(tensor, known):
-        known[op] = ((op.param is not None and provenance.zero_at_init(op.param))
-                     or any(known.get(x.producer, False) for x in op.inputs))
-    return known.get(tensor.producer, False)
+from .base import Dependence, Primitive, Sums
 
 
 class Pointwise(Primitive):
@@ -37,10 +28,10 @@ class Pointwise(Primitive):
                 # Uniform onset executes a single coordinate in each tensor dtype.
                 x, = xs
                 ctx = SimpleNamespace(dtype=x.dtype)
-                scalar = {}
+                nodes = {}
                 for node in term.walk(out):
-                    scalar[node] = replace(rebuild(node, scalar), labels=())
-                expr = scalar[out]
+                    nodes[node] = replace(rebuild(node, nodes), labels=())
+                expr = nodes[out]
             return interpret(term.Defn(expr), op, xs, w, ctx)
 
         return term.Defn(out, execute, origins=(0,))
@@ -54,7 +45,7 @@ class Pointwise(Primitive):
         if x is not None:
             ok = value is not None and (self.affine(op) or all(self.backward_zero(op, [x.zero], pz)[0]))
         else:
-            ok = self.affine(op) or not _zero_source(source)
+            ok = not scalar.uniform_paths().get(source, False)
         require(ok, op.attrs["region"], "a uniform-input onset certificate for the value and derivative")
         return value
 

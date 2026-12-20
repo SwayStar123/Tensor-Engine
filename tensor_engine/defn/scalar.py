@@ -445,8 +445,18 @@ def _bits(request):
     return affine == "1", plain == "1"
 
 
+def uniform_paths():
+    """Potential constant paths in the current structural sweep. Only used to refuse."""
+    from .memo import table
+    return table("uniform paths")
+
+
 def uniform(op, defn, values):
     from ..uniform_value import Uniform
+    # Carry uncertainty across boundaries even when the value reader returns None.
+    # Overwrite on every visit: the live zero flags can change between onset steps.
+    paths = uniform_paths()
+    paths[op.output] = any(v is not None or paths.get(t, False) for t, v in zip(op.inputs, values))
     if not core.available():
         return None
     from .structure import added
