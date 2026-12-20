@@ -1507,6 +1507,73 @@ theorem transport_sound {p : Scalar.Program} {fac : Array Bool} {v : Nat → Ten
   obtain ⟨c,hc,e⟩ := show Gain _ .linear from h
   exact ⟨c,hc,fun x z q => ⟨e x q,fun g => by rw [e,e]; ring⟩⟩
 
+/-- Rounding preserves an attained normal power-of-two lower bound.
+    Literals are supplied after conversion to the execution dtype. -/
+def Magnitude (k : Nat) (x : ℝ) := 1 ≤ 2^k * |x|
+
+def Multiplies (limit source : Nat) (v : Nat → ℝ) (k : Nat) : Multiplier → Prop
+  | .input => Magnitude source (v k)
+  | .literal q => v k = (q : ℝ)
+  | .product i j => ∀ r ≤ limit, Magnitude r (v i * v j) → Magnitude r (v k)
+  | .other => True
+
+private theorem attenuation_step {limit source : Nat} {st : Array Nat} {v : Nat → ℝ} {op : Multiplier}
+    (prev : ∀ i, (st[i]?.getD (limit+1)) ≤ limit → Magnitude (st[i]?.getD (limit+1)) (v i))
+    (run : Multiplies limit source v st.size op) (small : attenuation limit source st op ≤ limit) :
+    Magnitude (attenuation limit source st op) (v st.size) := by
+  cases op with
+  | input => exact run
+  | other => simp [attenuation] at small
+  | literal q =>
+    simp only [attenuation] at small ⊢
+    cases h : (List.range (limit+1)).find? (fun k => decide (1 ≤ (2 : ℚ)^k * q ∨ 1 ≤ (2 : ℚ)^k * (-q))) with
+    | none => rw [h] at small; simp at small
+    | some k =>
+      have lower := List.find?_some h
+      simp only [decide_eq_true_eq] at lower
+      simp only [Multiplies] at run
+      simp only [Option.getD_some, Magnitude, run]
+      rcases lower with l | l
+      · exact le_trans (by exact_mod_cast l : (1 : ℝ) ≤ 2^k * (q : ℝ))
+          (mul_le_mul_of_nonneg_left (le_abs_self _) (by positivity))
+      · exact le_trans (by exact_mod_cast l : (1 : ℝ) ≤ 2^k * -(q : ℝ))
+          (mul_le_mul_of_nonneg_left (neg_le_abs _) (by positivity))
+  | product i j =>
+    simp only [attenuation] at small ⊢
+    rw [min_eq_right (by omega)]
+    apply run _ (by omega)
+    have a := prev i (by omega)
+    have b := prev j (by omega)
+    unfold Magnitude at *
+    rw [pow_add, abs_mul, mul_mul_mul_comm]
+    exact one_le_mul_of_one_le_of_one_le a b
+
+/-- Compose the unit-reference lower bound through each rounded
+    multiplication. Its output may seed the next transport. This does
+    not assume all activations are themselves bounded away from zero. -/
+theorem losses_sound {limit source gain fac ns} {v : Nat → ℝ}
+    (run : ∀ pre n tail, ns = pre ++ n :: tail →
+      Multiplies limit source v pre.length (multiplier gain fac pre.length n)) :
+    let st := losses limit source gain fac ns
+    st.size = ns.length ∧ ∀ i, st[i]?.getD (limit+1) ≤ limit → Magnitude (st[i]?.getD (limit+1)) (v i) := by
+  induction ns using List.reverseRecOn with
+  | nil => simp [losses]
+  | append_singleton pre n ih =>
+    obtain ⟨size,prev⟩ := ih (fun l a r eq => run l a (r ++ [n]) (by simp [eq]))
+    let st := losses limit source gain fac pre
+    have eq : losses limit source gain fac (pre ++ [n]) =
+        st.push (attenuation limit source st (multiplier gain fac st.size n)) := by
+      simp [st, losses, List.foldl_append]
+    dsimp only
+    rw [eq]
+    refine ⟨by simp [st, size],fun i => ?_⟩
+    rw [Array.getElem?_push]
+    split
+    · rename_i e
+      subst i
+      exact attenuation_step prev (by dsimp only [st]; rw [size]; exact run pre n [] rfl)
+    exact prev i
+
 /-- At each of the two endpoints a transport use reads its sole
     operand and executes its certified scalar program. -/
 def Carries (rows : List Producer) (values : Nat → Bool → Tensor) :=

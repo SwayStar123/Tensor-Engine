@@ -741,4 +741,31 @@ theorem atLeastAt_sound {F : Nat} {e : CExpr} {c : Int} (h : atLeastAt F e c = t
     (hF : AtLeast (fun _ => F) sh.ρ) (he : (Span.expr e).Plain) {n : Nat} (hn : sh.Has (.expr e) n) : c ≤ n := by
   exact (floorCmp_atLeast (ev := false) (fl := fun _ => F) h hF).trans (lower_le_extent he hn)
 
+/-- A subexpression can be forgotten at a positive-floor read without
+    excluding any concrete execution. The witness is the same at every
+    use of its fresh name, independently of all other assignments. -/
+theorem enclose_sound {e : CExpr} {offset stop} (ok : enclose e = some (offset, stop))
+    (ρ : String → Int) (pos : ∀ i, 1 ≤ ρ i) (name : String) :
+    ∃ n : Int, 1 ≤ n ∧ ∀ σ : String → Int, σ name = n →
+      (enclosed name offset stop).valueWith σ = e.valueWith ρ := by
+  unfold enclose at ok
+  split at ok
+  · rename_i valid
+    have lo : e.value 1 ≤ e.valueWith ρ := valueWith_mono valid pos
+    refine ⟨e.valueWith ρ - (e.value 1 - 1), by omega, ?_⟩
+    intro σ eq
+    cases h : e.limit with
+    | inf =>
+      simp [h] at ok
+      obtain ⟨rfl,rfl⟩ := ok
+      simp [enclosed, CExpr.valueWith, eq, sliceLen, indices]
+      omega
+    | fin v =>
+      have hi := valueWith_le_limit valid h ρ
+      simp [h] at ok
+      obtain ⟨rfl,rfl⟩ := ok
+      simp [enclosed, CExpr.valueWith, eq, sliceLen, indices]
+      split_ifs <;> omega
+  contradiction
+
 end TensorEngine.Core.Reads

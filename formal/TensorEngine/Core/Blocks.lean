@@ -683,6 +683,43 @@ def transport : Parser String := do
   if !(← get).isEmpty then throw "trailing input"
   return toString (uniformGain p fac.toArray)
 
+/-- On a unit reference, a product of two individually representable
+    attenuations can round to zero. Track a lower bound 2^(-k), only
+    through powers that are normal even in the narrowest carrier. -/
+inductive Multiplier
+  | input
+  | literal (q : Rat)
+  | product (i j : Nat)
+  | other
+
+def multiplier (gain : Rat) (fac : Array Bool) (k : Nat) (n : Node) : Multiplier :=
+  match n.op, n.args with
+  | .input 0 _, [] => .input
+  | .const q, [] => .literal q
+  | .leaf _ true, [] => if fac[k]?.getD false then .literal gain else .other
+  | .co "mul", [i,j] => .product i j
+  | _, _ => .other
+
+def attenuation (limit source : Nat) (st : Array Nat) : Multiplier → Nat
+  | .input => source
+  | .literal q => ((List.range (limit+1)).find? fun k =>
+      decide (1 ≤ (2 : Rat)^k * q ∨ 1 ≤ (2 : Rat)^k * (-q))).getD (limit+1)
+  | .product i j => min (limit+1) ((st[i]?.getD (limit+1)) + (st[j]?.getD (limit+1)))
+  | .other => (limit+1)
+
+def losses (limit source : Nat) (gain : Rat) (fac : Array Bool) (ns : List Node) :=
+  ns.foldl (fun st n => st.push (attenuation limit source st (multiplier gain fac st.size n))) #[]
+
+def gainFloor : Parser String := do
+  let limit ← nat
+  let source ← nat
+  let gain ← rat
+  let p ← ScalarApi.program
+  let fac ← repeatP flag (← nat)
+  if !(← get).isEmpty then throw "trailing input"
+  let k := (losses limit source gain fac.toArray p.nodes).back?.getD (limit+1)
+  return if k ≤ limit then toString k else "?"
+
 /-- Forward graph occurrences, as opposed to the reverse uses in flow.
     A proposed unary edge carries its complete scalar gain program. -/
 structure Producer where

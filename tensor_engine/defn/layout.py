@@ -62,6 +62,8 @@ def output_layout(op, defn, layouts=None):
         layouts = [tensor.physical_layout for tensor in op.inputs]
         if len(layouts) == 1:
             layouts[0] = source_layout(op)
+    if len(layouts) == 1 and isinstance(defn.out, term.Move) and term.view_source(defn.out) is not None:
+        return _move(op, defn, layouts)
     if layouts and layouts[0] is not None and _same(layouts):
         if pointwise.same_coordinates(defn.out, layout=True):
             return layouts[0]
@@ -261,17 +263,28 @@ def _move(op, defn, layouts):
         return _join(op, out, layouts)
     if len(op.inputs) != 1:
         return None
-    nodes = term.walk(out)
-    sources = [t for t in nodes if isinstance(t, term.Input)]
-    if len(sources) != 1 or any(isinstance(t, (term.Ein, term.Rec, term.Param)) for t in nodes):
-        return None
-    axes = _source(sources[0].labels, layouts[0])
-    if axes is None:
-        return None
     from .memo import CountMemo, TupleIndex, table
     cache = table(_move)
     memo = cache.setdefault(CountMemo, CountMemo(term.Label))
     index = cache.setdefault(TupleIndex, TupleIndex())
+    source = term.view_source(out)
+    prefixes = None
+    if source is not None:
+        prefixes = cache.setdefault(index.key(layouts[0]), {})
+        nodes, cursor = [], out
+        while cursor is not source and cursor not in prefixes:
+            nodes.append(cursor)
+            cursor, = cursor.args
+        nodes.reverse()
+        axes = prefixes[cursor].copy() if cursor in prefixes else _source(source.labels, layouts[0])
+    else:
+        nodes = term.walk(out)
+        sources = [t for t in nodes if isinstance(t, term.Input)]
+        if len(sources) != 1 or any(isinstance(t, (term.Ein, term.Rec, term.Param)) for t in nodes):
+            return None
+        axes = _source(sources[0].labels, layouts[0])
+    if axes is None:
+        return None
     bound = cache.setdefault("bindings", {})
     dirty = bound.keys() | axes.keys()
 
@@ -326,6 +339,10 @@ def _move(op, defn, layouts):
                 if windows is None:
                     return None
                 assign(ix.window, windows)
+        # A complete binding fits in the cost of the node's label list.
+        # Do not copy an ever growing history of dropped coordinate names.
+        if prefixes is not None and len(axes) <= len(t.labels):
+            prefixes[t] = axes.copy()
     layout = []
     for lab in out.labels:
         if isinstance(lab.extent, tuple) and lab.extent[0] == "resize" and lab.sort != term.POSITION:

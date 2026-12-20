@@ -834,15 +834,16 @@ class Graph:
         def mapped_entry(entry):
             return mapped(entry) if is_mono(entry) else entry
 
-        g = copy.deepcopy(self)
+        # Project dimensions before copying keys that intern their
+        # extent laws. Mutating a frozen Dim afterwards changes its hash.
+        projected = {id(d): replace(d, size=mapped(d.size)) for d in self.dims.values()}
+        g = copy.deepcopy(self, projected)
         g.counts.seq = mapped(g.counts.seq)
         g.positions, g.uses, g.batch = mapped(g.positions), mapped(g.uses), mapped(g.batch)
         g.blind_axes = (frozenset({axis}) if any(rates.get(a) for a in g.blind_axes) else frozenset()) | (
             g.blind_axes - set(rates))
         g.counts.position_extents = {key: (base, None if scale is None else mapped(scale))
                                      for key, (base, scale) in g.counts.position_extents.items()}
-        for d in g.dims.values():
-            object.__setattr__(d, "size", mapped(d.size))    # shared by every tensor and param using it
         for tensor in g.tensors.values():
             if tensor.layout is not None:
                 tensor.layout = map_tuples(tensor.layout, mapped_entry, memo=layouts)

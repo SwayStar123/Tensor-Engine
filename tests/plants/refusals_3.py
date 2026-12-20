@@ -986,6 +986,16 @@ def _runtime_count(rank):
     return blocks.check_runtime(checks, {"x": (1,) * rank})
 
 
+def _runtime_transport(dtype):
+    from types import SimpleNamespace
+    from tests.test_concat_adjoint import _two_blocks, torch
+    g, y = _two_blocks()
+    g.scale(y, Mono(), "gain")
+    checks = blocks.ExecutionChecks(frozenset(), frozenset(), frozenset(), frozenset(), frozenset({"gain"}))
+    model = SimpleNamespace(ctx=SimpleNamespace(dtype=getattr(torch, dtype)), factor=lambda _: 1e-8)
+    return blocks.check_runtime(checks, {}, g, model)
+
+
 def _unit_blocks(disjoint):
     from tests.test_concat_adjoint import _two_blocks
     from tensor_engine.objectives import MSE
@@ -1098,8 +1108,10 @@ DERIVE = {
     "tensor_engine.attributes:_owned": guards(_owned_attribute, (False,), [(True,)]),
     "tensor_engine.defn.blocks:keep": Plant(
         lambda: blocks.keep([[1, -1]]), lambda: blocks.keep([[1]]), raises=onset.NoLimit, core=True),
-    "tensor_engine.defn.blocks:check_runtime": Plant(
-        lambda: _runtime_count(2), lambda: _runtime_count(3), raises=DerivationError, core=True),
+    "tensor_engine.defn.blocks:check_runtime": (
+        Plant(lambda: _runtime_count(2), lambda: _runtime_count(3), raises=DerivationError, core=True),
+        Plant(lambda: _runtime_transport("float16"), lambda: _runtime_transport("float32"),
+              raises=DerivationError, core=True)),
     "tensor_engine.defn.blocks:check_parameters": Plant(
         lambda: _group_storage(3), lambda: _group_storage(2), raises=DerivationError, core=True),
     "tensor_engine.defn.blocks:check_gain": Plant(

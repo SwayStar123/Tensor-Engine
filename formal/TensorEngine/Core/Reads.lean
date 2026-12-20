@@ -168,6 +168,20 @@ def limit (e : CExpr) : Lim :=
 
 end CExpr
 
+/-- Over positive free counts, a bounded-size expression containing
+    every value of a shared monotone count. The fresh leaf is local to
+    this enclosure; it must never be treated as an eventual growth law. -/
+def enclose (e : CExpr) : Option (Int × Option Int) :=
+  if e.inClass then
+    let offset := e.value 1 - 1
+    some (offset, match e.limit with
+      | .fin n => some (n - offset)
+      | .inf => none)
+  else none
+
+def enclosed (name : String) (offset : Int) (stop : Option Int) : CExpr :=
+  .add [.const offset, .slice (.leaf name) (some 0) stop none]
+
 /-- `_bound`: a lower bound at every shape, itself where in the class, else 0. -/
 def bound (e : CExpr) : CExpr := if e.inClass then e else .const 0
 

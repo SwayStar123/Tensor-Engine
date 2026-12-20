@@ -498,11 +498,12 @@ def _token(exact) -> str:
 class _Encoder:
     """One request's tokens: each leaf and dim named by its first appearance."""
 
-    def __init__(self):
+    def __init__(self, *, positive_floor=False):
         self.ids: dict = {}
         self.named: list = []
         self.dags = {}
-        self.fixed = table(_Encoder._fixed)
+        self.positive_floor = positive_floor
+        self.reduced = table((_Encoder._reduce, positive_floor))
 
     def id(self, obj) -> str:
         if obj not in self.ids:
@@ -510,17 +511,19 @@ class _Encoder:
             self.named.append(obj)
         return self.ids[obj]
 
-    def _fixed(self, root):
-        """For a large fixed DAG submit one level per shared expression.
-        Reads.exact_value licenses substituting its answer at every use."""
+    def _reduce(self, root):
+        """One level per shared expression. At the positive floor (not
+        eventual reads) a fresh interval variable can also stand for a
+        symbolic count: enclose_sound includes every possible assignment."""
         if not core.available():
-            return "_"
-        known = self.fixed
-        pending = [root]
+            return None
+        known, pending = self.reduced, [root]
+        limit = sys.get_int_max_str_digits() or sys.int_info.default_max_str_digits
         while pending:
             e = pending.pop()
             if id(e) in known:
                 continue
+            wire = None
             if isinstance(e, tuple) and e and e[0] in (*_KINDS, "floordiv", "slice", "conv"):
                 kind, *args = e
                 children = args[:1] if kind in ("slice", "conv") else args
@@ -528,28 +531,36 @@ class _Encoder:
                 if missing:
                     pending.extend([e, *missing])
                     continue
-                values = [known[id(v)][1] for v in children]
-                if ("_" in values or kind == "slice" and any(n is not None and type(n) is not int for n in args[1:])
-                        or kind == "conv" and any(type(n) is not int for n in args[1:])):
-                    known[id(e)] = e, "_"
-                    continue
-                expr = (kind, *map(int, values), *args[len(children):])
-            elif type(e) is int or isinstance(e, Dim):
-                expr = e
-            else:
-                known[id(e)] = e, "_"
-                continue
-            answer = ask(f"reads.exact {self._tree(expr)}")
-            # Do not expand an unbounded repeated product into a decimal
-            # too large even to resubmit as a count literal.
-            limit = sys.get_int_max_str_digits() or sys.int_info.default_max_str_digits
-            known[id(e)] = e, answer if len(answer) <= limit else "_"
+                operands = [known[id(v)][1] for v in children]
+                if None not in operands:
+                    if kind in _KINDS:
+                        wire = f"{_KINDS[kind]} {_list(operands)}"
+                    elif kind == "floordiv" and len(args) == 2:
+                        wire = f"/ {operands[0]} {operands[1]}"
+                    elif kind == "slice" and len(args) == 4 and all(b is None or type(b) is int for b in args[1:]):
+                        wire = " ".join(["s", operands[0], *map(_token, args[1:])])
+                    elif kind == "conv" and len(args) == 5 and all(type(n) is int for n in args[1:]):
+                        _, k, stride, pad, dilation = args
+                        wire = f"+ 2 / + 2 {operands[0]} c {2*pad-dilation*(k-1)-1} c {stride} c 1"
+            elif type(e) is int or isinstance(e, Dim) and e.extent is not None:
+                wire = self._tree(e)
+            elif isinstance(e, Dim) or isinstance(e, tuple) and e and e[0] == "input" or e in (None, "batch"):
+                wire = "l source"   # replaced below; never a shared equality
+            if wire is not None:
+                n = ask(f"reads.exact {wire}")
+                if n != "_":
+                    wire = f"c {n}" if len(n) <= limit else None
+                elif self.positive_floor and (cap := ask(f"reads.enclose {wire}")) != "_":
+                    offset, stop = cap.split()
+                    wire = f"+ 2 c {offset} s l dag{len(known)} 0 {stop} _"
+                else:
+                    wire = None
+            known[id(e)] = e, wire
         return known[id(root)][1]
 
     def expr(self, e) -> str:
         # The read protocol is a tree, not a DAG. Bound its expansion before
-        # descending. Larger symbolic expressions keep only an opaque identity
-        # (CExpr.other: no exact length, no certified floor or eventual law).
+        # descending. Never use a positive-floor enclosure as an eventual law.
         if isinstance(e, tuple):
             todo = [e]
             for _ in range(256):
@@ -562,9 +573,8 @@ class _Encoder:
                         break
                     todo.extend(node[1:])
             if todo:
-                n = self._fixed(e)
-                if n != "_":
-                    return f"c {n}"
+                if (wire := self._reduce(e)) is not None:
+                    return wire
                 tag, _ = self.dags.setdefault(id(e), (len(self.dags), e))
                 return f"o dag{tag} _ 0"
         return self._tree(e)
@@ -818,13 +828,13 @@ def _never(extent, c: int) -> bool:
 @core.verified(_never)
 def at_least(extent, c: int) -> bool:
     """Whether ``extent`` is at least ``c`` at every shape (`atLeastAt_sound`)."""
-    return ask(f"reads.atleast 1 {_Encoder().expr(extent)} {c}") == "true"
+    return ask(f"reads.atleast 1 {_Encoder(positive_floor=True).expr(extent)} {c}") == "true"
 
 
 @core.verified(lambda queries, keys, count, width, ratio, group, need: (None, False))
 def mask_lag(queries, keys, count, width, ratio, group, need) -> tuple[int | None, bool]:
     """First row with `need` visible members, and whether no row can have that many (`maskLag_sound`)."""
-    e = _Encoder()
+    e = _Encoder(positive_floor=True)
     axes = f"{e.span(queries)} {e.expr(keys)} {e.expr(count)} {e.expr(width)}"
     lag, short = ask(f"reads.mask {axes} {_token(ratio)} {group} {need}").split()
     return (None if lag == "_" else int(lag)), short == "1"

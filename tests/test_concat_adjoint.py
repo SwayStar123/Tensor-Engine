@@ -3779,7 +3779,11 @@ def test_movement_count_evidence_is_shared_across_consumers(monkeypatch, shared)
         d = make(xs[0].producer)
         with monkeypatch.context() as edit, patch.object(core, "ask", wraps=core.ask) as calls:
             edit.setattr(prim, "defn", lambda op: d if shared in (True, "dimensions") else make(op))
-            assert blocks.guarded(g)[a.producer] is b.producer
+            with patch.object(t, "children", wraps=t.children) as visits:
+                assert blocks.guarded(g)[a.producer] is b.producer
+            if shared == "movement":
+                common = set(t.walk(prefix))
+                assert sum(c.args[0] in common for c in visits.call_args_list) <= 2 * len(common)
         if shared == "symbolic":
             with monkeypatch.context() as edit:
                 edit.setattr(prim, "defn", make)
@@ -4231,11 +4235,17 @@ def test_native_support_does_not_survive_core_removal_during_a_reading(monkeypat
     assert warm == blocks.region(g) == (frozenset(), frozenset())
 
 
-@pytest.mark.parametrize("depth", [0, 8])
+@pytest.mark.parametrize("depth", [0, 8, "symbolic"])
 def test_one_key_refuses_query_and_key_updates_even_for_a_shared_count_dag(depth):
-    size = 1
-    for _ in range(depth):
-        size = ("mul", size, size)
+    if depth == "symbolic":
+        size = ("input", "x", 1)
+        for _ in range(7):
+            size = ("add", size, size)
+        size = ("slice", size, 0, 1, 1)
+    else:
+        size = 1
+        for _ in range(depth):
+            size = ("mul", size, size)
     g = te.Graph()
     p = g.dim("p", base_size=3)
     x = g.input("x", p, encoding="dense")
@@ -4252,13 +4262,16 @@ def test_one_key_refuses_query_and_key_updates_even_for_a_shared_count_dag(depth
         assert any(f"parameter {name} reaches the loss only" in str(issue) for issue in d.issues)
 
 
-@pytest.mark.parametrize("factor", [1., 1e-12])
+@pytest.mark.parametrize("factor", [1., 1e-12, 1e-4])
 def test_a_gain_rounded_to_zero_cannot_transport_a_partition(factor):
     from tensor_engine.defn import blocks
     from tensor_engine.torch_model import GraphModel, Shape
     g, y = _two_blocks(False)
     a, b = y.producer.inputs
-    g.loss(g.mix(a, g.scale(b, te.Mono(), "gain", base_factor=factor), g.dims["j"], "result"), MSE)
+    gain = g.scale(b, te.Mono(), "gain", base_factor=factor)
+    if factor == 1e-4:
+        gain.producer.attrs["table_value"] = factor
+    g.loss(g.mix(a, gain, g.dims["j"], "result"), MSE)
     g = g.reaching()
     d = te.derive_for(g, te.ADAM)
     rules = te.parameterize(d, te.ADAM)
@@ -4270,3 +4283,55 @@ def test_a_gain_rounded_to_zero_cannot_transport_a_partition(factor):
     grad, = torch.autograd.grad(result.sum(), model.params["W__0"])
     assert bool(grad.count_nonzero()) == bool(blocks.guarded(g)) == (factor == 1.)
     assert (blocks.UNRESOLVED in rules["W"].assumes) == (factor != 1.)
+
+
+def test_a_downstream_attenuation_does_not_need_to_transport_any_partition():
+    from tensor_engine.torch_model import GraphModel, Shape
+    g, y = _two_blocks()
+    g.loss(g.scale(y, te.Mono(), "out", base_factor=1e-20), MSE)
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    assert rules["W"].lr is None
+    model = GraphModel(g, d, rules, Shape({k: v.base_size for k, v in g.dims.items()}, {}, {}))
+    result = model(None, inputs={"x": torch.ones(1, 1, 2)})[0][0]
+    assert result.dtype == torch.float32 and not result.count_nonzero()
+
+
+def test_key_mask_construction_does_not_hash_shared_positions_as_a_tree():
+    from tensor_engine.primitives.keymask import score_axes
+
+    class Name(str):
+        calls = 0
+
+        def __hash__(self):
+            Name.calls += 1
+            return str.__hash__(self)
+
+    g = te.Graph()
+    p = g.dim("p", base_size=3)
+    x = g.input("x", p, encoding="dense")
+    size = ("input", Name("x"), 1)
+    for _ in range(12):
+        size = ("floordiv", ("add", size, size), 2)
+    x.layout = ("batch", size, p)
+    scores = g.contract(g.linear(x, p, "Q"), g.linear(x, p, "K"), p, "scores")
+    Name.calls = 0
+    q, k = score_axes(g, scores)
+    assert q is k
+    masked = g.keymask(scores, "masked", "window", count=4)
+    assert primitives.of(masked.producer).index_map(masked.producer).mask.one == 0
+    assert Name.calls < 128
+
+
+def test_a_projected_extent_is_interned_with_the_projected_dimension():
+    g = te.Graph()
+    s = g.dim("s", base_size=3, width=1)
+    w = g.linear(g.input("x", s, encoding="dense"), s, "W")
+    g.loss(w, MSE)
+    original = t.Label("k", t.POSITION, extent=("mul", s, 2))
+    w.producer.attrs["lab"] = original
+    projected = g.along({"width": 2})
+    actual = projected.tensors["W"].producer.attrs["lab"]
+    expected = t.Label("k", t.POSITION, extent=("mul", projected.dims["s"], 2))
+    assert actual.extent == expected.extent and {actual, original} == {expected, original}
+    assert actual != original

@@ -104,7 +104,8 @@ def _lead_source(t):
         defn = term_for(of(op), op)
         if defn is None:
             break
-        nodes = term.walk(defn.out)
+        leaf = term.view_source(defn.out)
+        nodes = (leaf,) if leaf is not None else term.walk(defn.out)
         inputs = [n for n in nodes if isinstance(n, term.Input)]
         if len(inputs) != 1:
             break

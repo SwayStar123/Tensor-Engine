@@ -124,6 +124,8 @@ def _shapes(join):
 def _partitions(op, d, nested, known):
     """Check all executed Cats, not only an outermost movement. A leading
     Cat needs its own layout derivation; only a root has one here."""
+    if term.view_source(d.out) is not None:
+        return True
     for node in term.walk(d.out, auxiliary=True):
         if node is d.out and known is None:  # root joins have a separate port/total check
             continue
@@ -771,37 +773,38 @@ def _exclusive(graph, transports):
 _PRECISIONS = ("exact", "float16", "bfloat16", "float32")
 
 
-def _nonzero_gain(gain):
-    """Supply the scalar as rounded by each supported kernel, not just
-    its real value before conversion. A vanishing multiplier cannot
-    witness the nonzero transport premise."""
+def _gain_floor(op, d, gain, dtype, previous):
+    """Compose the lower bound across the whole path, rounding literals
+    in the selected precision. A unit reference is not an activation law."""
+    import math
     import torch
     with torch._C._DisableFuncTorch():
-        for fmt in _PRECISIONS:
-            x = gain if fmt == "exact" else float(torch.tensor(float(gain), dtype=scalar._dtype(fmt)))
-            if not isinstance(x, Real) or not abs(x) < float("inf"):
-                return False
-            q = scalar._number(x)
-            _, _, pos, neg = core.ask(f"blocks.tableSign {q} {q}").split()
-            if "1" not in (pos, neg):
-                return False
-    return True
+        limit = 1 - math.frexp(torch.finfo(dtype).tiny)[1]
+        nodes, wire, _ = scalar.program(op, d, precision=str(dtype).removeprefix("torch."))
+        factors = sequence(int(isinstance(n, term.Fac)) for n in nodes)
+        value = float(torch.tensor(float(gain), dtype=dtype))
+        if not math.isfinite(value):
+            return "?"
+        x, = op.inputs
+        k = previous.get((x, dtype), "0")
+        if k == "?":
+            return "?"
+        result = core.ask(f"blocks.gainFloor {limit} {k} {scalar._number(value)} {wire} {factors}")
+        previous[op.output, dtype] = result
+        return result
 
 
-def _transport(op, definition):
+def _transport(op, definition, previous):
     """Return the certified gain program for both lineage directions."""
     try:
         nodes, wire, _ = scalar.program(op, definition)
         factors = sequence(int(isinstance(n, term.Fac)) for n in nodes)
         if core.ask(f"blocks.gain {wire} {factors}") != "true":
             return None
-        if any(isinstance(n, term.Fac) for n in nodes) and not _nonzero_gain(op.attrs.get("base_factor", 1.)):
-            return None
-        if any(isinstance(n, term.Const) for n in nodes):
-            for fmt in _PRECISIONS[1:]:
-                _, rounded, _ = scalar.program(op, definition, precision=fmt)
-                if core.ask(f"blocks.gain {rounded} {factors}") != "true":
-                    return None
+        gain = op.attrs.get("base_factor", 1.)
+        for fmt in _PRECISIONS[1:]:
+            if _gain_floor(op, definition, gain, scalar._dtype(fmt), previous) == "?":
+                return None
         if scalar.scalar(op, definition).safe and normalise.multiple(op, definition.out, ()):
             return f"{wire} {factors}"
     except (ImportError, ValueError, ArithmeticError, core.CoreError):
@@ -952,6 +955,13 @@ def _tables(op, nodes, result):
         widths = sequence((d.extent or 0) if isinstance(d, Dim) else d if isinstance(d, int) else 0
                           for d in reversed(frame))
         yield core.ask(f"blocks.tableShape {sequence(reversed(shape))} {widths}") == "true", bounded
+
+
+def _carriers(op, d):
+    """A unary index path reads just one physical leaf. Its movements
+    are checked separately by _images and _view_level."""
+    leaf = term.view_source(d.out) if len(op.inputs) == 1 else None
+    return (leaf,) if leaf is not None else term.walk(d.out, auxiliary=True)
 
 
 def _compatible(op, nodes, actual=None):
@@ -1121,7 +1131,7 @@ def _guarded_region(graph, readers):
                 unplaced.add(op.output)
             if op.param is not None and not _storage(graph, op, stored, dimensions):
                 unplaced.add(op.output)
-            nodes = term.walk(d.out, auxiliary=True)
+            nodes = _carriers(op, d)
             if not _compatible(op, nodes) or not _partitions(op, d, {}, None):
                 unplaced.add(op.output)
             if (joined := _feature_join(d)) is not None and not _total(joined):
@@ -1208,6 +1218,7 @@ class Plan(NamedTuple):
     region: tuple
     runtime: frozenset
     carrier: frozenset
+    transports: frozenset
 
 
 @dependent
@@ -1235,10 +1246,10 @@ def _plans(graph, native, length):
         elif len(parts) >= 2 and d is not None:
             candidates.append((op, d, parts))
 
-    transports, linked = {}, set()
+    transports, linked, previous = {}, set(), {}
     if candidates and native:
         for op, d in paths:
-            if d is not None and op.param is None and (program := _transport(op, d)) is not None:
+            if d is not None and op.param is None and (program := _transport(op, d, previous)) is not None:
                 transports[op] = program
         linked = _lineage(graph, roots, transports, candidates)
     exclusive = _exclusive(graph, transports) if candidates and native else {}
@@ -1290,8 +1301,19 @@ def _plans(graph, native, length):
     else:
         region = (frozenset(t.name for t in before | after if not isinstance(t, str)),
                   frozenset(graph.params.keys() & active))
+    # Only a used transport needs a nonzero multiplier. A downstream
+    # zero gain does not invalidate a proof of disjoint support.
+    used = set()
+    todo = [t.producer for reader, (pair, _) in forward.items()
+            if reader.output in seen or any(op in found for op in pair) for t in reader.inputs]
+    while todo:
+        op = todo.pop()
+        if op in transports and op not in used:
+            used.add(op)
+            todo.extend(x.producer for x in op.inputs)
     return Plan(found, pending, {op: v for op, v in forward.items() if op.output in seen},
-                {op: peer for op, peer in found.items() if op.output in seen}, region, runtime, frozenset(seen))
+                {op: peer for op, peer in found.items() if op.output in seen}, region, runtime, frozenset(seen),
+                frozenset(op.output.name for op in used))
 
 
 class ExecutionChecks(NamedTuple):
@@ -1299,6 +1321,7 @@ class ExecutionChecks(NamedTuple):
     carrier: frozenset[str]
     parameters: frozenset[str]
     runtime: frozenset
+    transports: frozenset[str] = frozenset()
 
 
 class Boundary(NamedTuple):
@@ -1341,12 +1364,9 @@ def boundary(graph, *, retain_absence=False):
     nodes, tables = snapshot(records, structural=True)
     objectives = tuple((t.name, IdentityKey(o.law) if callable(o.law) else o.law, o.features, o.positions, o.batch)
                        for t, o in graph.objectives.items())
-    # A stable factory can emit a different term. Record the actual labelled
-    # DAG (operands first, including index maps), not just method identities.
-    programs = []
-    for op in graph.ops:
-        d = term_for(of(op), op)
-        programs.append(None if d is None else (term.walk(d.out, auxiliary=True), d))
+    # A stable factory can emit a different term. Snapshot its actual
+    # labelled DAG, with one traversal across all definition roots.
+    programs = [term_for(of(op), op) for op in graph.ops]
     syntax, data = snapshot(programs, syntax=True)
     plan = _current(graph)
     # Proof references are relative to the program. A structural graph copy
@@ -1364,7 +1384,7 @@ def boundary(graph, *, retain_absence=False):
     parameters = graph.params.keys() if sources is None else graph.params.keys() & sources
     checks = ExecutionChecks(frozenset(op.output.name for op in joins),
                              frozenset(op.output.name for op in graph.ops if op.output in plan.carrier),
-                             frozenset(parameters), plan.runtime)
+                             frozenset(parameters), plan.runtime, plan.transports)
     return Boundary(core.available(), nodes, tuple(map(table_key, tables)), objectives,
                     syntax, tuple(map(table_key, data)), proofs, checks)
 
@@ -1632,10 +1652,11 @@ def check_rules(graph, rules, derivation=None, *, executing=False, ratios=None):
             carrier = frozenset().union(*(c.carrier for c in solved))
             parameters = frozenset().union(*(c.parameters for c in solved))
             runtime = frozenset().union(*(c.runtime for c in solved))
+            transports = frozenset().union(*(c.transports for c in solved))
             available = {op.output.name for op in graph.ops if op.output.name in joins and _join(op) is not None}
         invalid = (any(not b.accepts(current, effective) for b in keys.values()) or
                    joins != available or not carrier.issubset(graph.tensors))
-        checks = ExecutionChecks(joins, carrier, parameters, runtime) if joins else None
+        checks = ExecutionChecks(joins, carrier, parameters, runtime, transports) if joins else None
     mismatched = next((name for name, r in rules.items() if r.param != name), None)
     if invalid or mismatched is not None:
         if mismatched is not None:
@@ -1657,9 +1678,9 @@ def check_rules(graph, rules, derivation=None, *, executing=False, ratios=None):
 def check_gain(op, gain):
     """The range screen requires unit-bounded multipliers in this actual build."""
     from ..errors import DerivationError
-    if not _nonzero_gain(gain) or core.ask(
+    if not isinstance(gain, Real) or not abs(gain) < float("inf") or core.ask(
             f"blocks.tableValues 1 {scalar._number(gain)}") != "true":
-        raise DerivationError(f"{op.output.name}: executed gain vanishes or exceeds the concat range certificate")
+        raise DerivationError(f"{op.output.name}: executed gain exceeds the concat range certificate")
 
 
 def check_parameters(graph, params, names, ratios, transposed, base, required):
@@ -1686,9 +1707,18 @@ def check_parameters(graph, params, names, ratios, transposed, base, required):
             raise DerivationError(f"{name}: parameter storage does not establish the concat evidence")
 
 
-def check_runtime(checks, shapes, graph=None):
+def check_runtime(checks, shapes, graph=None, model=None):
     """Bind the ranks used for runtime input-axis references."""
     from ..errors import DerivationError
+    if checks and checks.transports:
+        from ..primitives import of
+        previous = {}
+        for op in graph.ops:
+            if op.output.name in checks.transports:
+                d = term_for(of(op), op)
+                gain = model.factor(op) if op.has_factor else 1.
+                if _gain_floor(op, d, gain, model.ctx.dtype, previous) == "?":
+                    raise DerivationError(f"{op.output.name}: nonzero concat transport not established in {model.ctx.dtype}")
     if checks and checks.runtime:
         declared, concrete = [], []
         for name, rank in checks.runtime:
@@ -1717,7 +1747,7 @@ def check_execution(op, xs, weight, checks, size, factor):
     if op.output.name in checks.carrier:
         from ..primitives import of
         d = term_for(of(op), op)
-        if d is None or not _compatible(op, term.walk(d.out, auxiliary=True), (xs, weight)):
+        if d is None or not _compatible(op, _carriers(op, d), (xs, weight)):
             raise DerivationError(f"{op.output.name}: executed input shape cannot broadcast the certified labels")
         if op.has_factor and op.factor is not None:
             check_gain(op, factor(op))

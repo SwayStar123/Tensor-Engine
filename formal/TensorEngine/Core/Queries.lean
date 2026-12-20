@@ -60,6 +60,7 @@ def proved : List (String × List String) :=
    ("reads.join", reads "join_holds"), ("reads.combine", reads "combine_holds"),
    ("reads.seed", reads "seedAt_holds"), ("reads.seedev", reads "seedEventually_holds"),
    ("reads.exact", reads "exact_value"), ("reads.atleast", reads "atLeastAt_sound"),
+   ("reads.enclose", reads "enclose_sound"),
    ("reads.mask", reads "maskLag_sound" ++ reads "mask_shows"),
    ("reads.member", ["TensorEngine.Core.Term.Member.covers_all"]),
    ("alternating", ["TensorEngine.Core.Alternating.check_sound"]),
@@ -83,6 +84,7 @@ def proved : List (String × List String) :=
    ("blocks.frame", ["TensorEngine.Core.Blocks.agrees_sound"]),
    ("blocks.join", ["TensorEngine.Core.Blocks.direct_sound", "TensorEngine.Core.Blocks.stride_sound"]),
    ("blocks.gain", ["TensorEngine.Core.Blocks.transport_sound"]),
+   ("blocks.gainFloor", ["TensorEngine.Core.Blocks.losses_sound"]),
    ("blocks.effects", ["TensorEngine.Core.Blocks.disjoint_sound", "TensorEngine.Core.Blocks.still_sound"]),
    ("blocks.disjoint", ["TensorEngine.Core.Blocks.disjoint_sound"]),
    ("blocks.still", ["TensorEngine.Core.Blocks.still_sound"]),
@@ -250,6 +252,7 @@ def query (request : String) : Except String String :=
     | some "blocks.frame" => Blocks.checkFrame.run' tokens.tail
     | some "blocks.join" => Blocks.checkJoin.run' tokens.tail
     | some "blocks.gain" => Blocks.transport.run' tokens.tail
+    | some "blocks.gainFloor" => Blocks.gainFloor.run' tokens.tail
     | some "blocks.effects" => Blocks.effects.run' tokens.tail
     | some "blocks.disjoint" => Blocks.forward.run' tokens.tail
     | some "blocks.still" => Blocks.changes.run' tokens.tail

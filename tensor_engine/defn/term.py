@@ -650,6 +650,24 @@ def red(how: str, over: tuple[Label, ...], arg: Term, name: str | None = None, g
                how, over, arg, name, groups, axes, first, statistic=statistic)
 
 
+def view_source(out):
+    """The sole input of a path of unary index maps, or None.
+    A Cat is a partition even if constructed with just one part."""
+    from .memo import table
+    sources = table(view_source)
+    path = []
+    while out not in sources:
+        if not isinstance(out, Move) or isinstance(out.ix, Cat) or len(out.args) != 1:
+            sources[out] = out if isinstance(out, Input) else None
+            break
+        path.append(out)
+        out, = out.args
+    source = sources[out]
+    for node in path:
+        sources[node] = source
+    return source
+
+
 def walk(t: Term, *, bodies: bool = True, auxiliary: bool = False):
     """Each node once, operands first. Include recurrence bodies by default; ``auxiliary`` also visits
     max eligibility masks and parameter differentials."""

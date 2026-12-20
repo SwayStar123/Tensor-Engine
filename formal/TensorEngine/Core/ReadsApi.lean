@@ -438,6 +438,9 @@ def op : Parser String := do
       let (lag, impossible) := maskLag q keys count width ratio b (← nat)
       pure (((lag.map toString).getD "_") ++ if impossible then " 1" else " 0")
   | "reads.exact" => return ((← cexpr).exact.map toString).getD "_"
+  | "reads.enclose" => do
+      let some (k, stop) := enclose (← cexpr) | return "_"
+      return toString k ++ " " ++ (stop.map toString).getD "_"
   | "reads.atleast" => do
       let F ← nat
       let e ← cexpr

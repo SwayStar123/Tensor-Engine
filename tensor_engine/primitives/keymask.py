@@ -472,17 +472,21 @@ def _unchanged_pairs(t) -> tuple[Op, ...]:
 
 def score_axes(graph, scores):
     """Physical query and key extents of unrestricted pairs, not the visible-count growth exponents."""
+    from ..defn.memo import TupleIndex, table
     if visible_keys(scores) is not None or not (sources := _unchanged_pairs(scores)):
         return None
     spans = extents(graph, building=True)
-    keys = {spans[op.inputs[1]].axis for op in sources}
-    if len(keys) != 1 or keys.intersection((None, FREE)) or spans[scores].axis in (None, FREE):
+    index = table(score_axes).setdefault(TupleIndex, TupleIndex())
+    keys = {index.key(axis): axis for op in sources for axis in (spans[op.inputs[1]].axis,)}
+    if len(keys) != 1 or spans[scores].axis in (None, FREE):
         return None
-    return spans[scores].axis, keys.pop()
+    key, = keys.values()
+    return None if key in (None, FREE) else (spans[scores].axis, key)
 
 
 def _support(op: Op) -> RowSupport:
     """A rank selection preserves the selector's finite slots up to its cap, not its gradient."""
+    from ..defn.layout import _same
     axes = op.attrs["score_axes"]
     group_dim = op.attrs["block"] if op.attrs["mode"] == "topk" else None
     group = 1 if group_dim is None else group_dim.extent
@@ -493,9 +497,9 @@ def _support(op: Op) -> RowSupport:
         mask, count = op.inputs[1].producer, op.attrs["count"]
         keys = axes[1] if group_dim is None else ("floordiv", axes[1], group_dim)
         if mask is None or mask.kind != Keymask.kind:
-            matched = op.attrs["selector_axes"] == (axes[0], keys)
+            matched = _same((op.attrs["selector_axes"], (axes[0], keys)))
             return RowSupport(singleton=matched and group == 1 and exact_count(count) == 1)
-        if mask.attrs["score_axes"] != (axes[0], keys):
+        if not _same((mask.attrs["score_axes"], (axes[0], keys))):
             return RowSupport()
         axes = mask.attrs["score_axes"]
     unknown = RowSupport(singleton=group == 1 and exact_count(count) == 1)

@@ -105,6 +105,7 @@ namespace TensorEngine.Core
 #print axioms Blocks.disjoint_sound
 #print axioms Blocks.still_sound
 #print axioms Blocks.transport_sound
+#print axioms Blocks.losses_sound
 #print axioms Alternating.check_sound
 #print axioms Premises.apart_sound
 #print axioms Premises.disjoint_reads
@@ -698,6 +699,7 @@ namespace TensorEngine.Core.Reads
 #print axioms floorCmp_atLeast
 #print axioms floorCmp_values
 #print axioms exact_value
+#print axioms enclose_sound
 #print axioms atLeastAt_sound
 #print axioms maskLag_sound
 #print axioms flow_sound
