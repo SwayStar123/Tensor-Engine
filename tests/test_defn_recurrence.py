@@ -370,6 +370,7 @@ def test_unproved_real_radius_cannot_bypass_the_executed_rounding_guard(clamp, e
 
 @pytest.mark.parametrize("with_decay", [False, True])
 def test_unit_scaling_respects_a_clamped_key_rounding_dependency(with_decay):
+    from tensor_engine.assumptions import CONTRACTION_PREMISE
     from tensor_engine import UnitInit
     from tensor_engine.torch_model import GraphModel, Shape
     g = Graph()
@@ -383,6 +384,8 @@ def test_unit_scaling_respects_a_clamped_key_rounding_dependency(with_decay):
     y = g.delta_rule(q, held, g.linear(h, d, "value"), a, b, "scan")
     g.loss(g.linear(y, g.dim("out"), "read"), CROSS_ENTROPY)
     result = derive_for(g, ADAM)
+    # A clamped denominator is not the positive additive floor certified by the core.
+    assert CONTRACTION_PREMISE in result.stated
     dependencies = of(y.producer).fact_producers(y.producer, result.assumptions)
     assert {k.producer, held.producer, b.producer} <= dependencies
     if with_decay:
