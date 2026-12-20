@@ -8,9 +8,6 @@ mean_abs_norm: Co(div)[b, p, d]: need a coordinatewise value, finite-change and 
 powermean4: Co(mul)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
 rms_pool: Co(sq)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
 scaled_residual: Co(add)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
-scores_ein: Ein[b, p, k]: need a Gram law for this contraction and its two adjoint sums
-scores_reduce: Ein[b, p, k]: need a Gram law for this contraction and its two adjoint sums
-sigmoid_attention: Ein[b, p, k]: need a Gram law for this contraction and its two adjoint sums
 silu_gate: Co(mul)[b, p, d]: need a joint fourth-moment bound for a product sharing a source
 silu_tanh: Co(mul)[b, p, d]: need a joint fourth-moment bound for a product sharing a source
 softmax_live_max: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
