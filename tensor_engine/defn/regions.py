@@ -183,6 +183,32 @@ class _Quadrature(gauss_quad.Program):
         return super()._push(op, *args)
 
 
+def _literal_budget(out):
+    """Closed arithmetic must fit the smallest significand (bfloat16).
+    Bound integer storage before each operation, without evaluating cancellations."""
+    fixed = {}
+    for n in term.walk(out):
+        if (q := number(n)) is not None:
+            require(not q or Fraction(1, 2**14) <= abs(q) <= 256, n,
+                    "a literal within the common precision budget")
+            fixed[n] = q.numerator.bit_length() if q.denominator == 1 else None
+        elif isinstance(n, term.Co) and all(a in fixed for a in n.args):
+            sizes = [fixed[a] for a in n.args]
+            size = None
+            if None not in sizes:
+                if n.fn in ("add", "sub"):
+                    size = max(sizes) + 1
+                elif n.fn == "mul":
+                    size = sum(sizes)
+                elif n.fn == "neg":
+                    size, = sizes
+                elif n.fn == "sq":
+                    size = 2 * sizes[0]
+            if len(sizes) > 1:
+                require(size is not None and size <= 8, n, "closed arithmetic within the common precision budget")
+            fixed[n] = size
+
+
 def _unit(pair, side):
     """Certify strictly positive moments, not a floating sample of a possibly cancelling expression."""
     b = _Quadrature(pair[0])
@@ -195,8 +221,10 @@ def _unit(pair, side):
             slots[n] = b.rat(q)
         else:
             slots[n] = _instruction(b, n, *(slots[a] for a in n.args))
+    squares = [b.sq(slots[a]) for a in pair]
+    _literal_budget(pair[0])
     try:
-        bounds = gauss_quad.expectations(b, [b.sq(slots[a]) for a in pair], sizes=lambda _: (1, 1), tolerance=1e-3)
+        bounds = gauss_quad.expectations(b, squares, sizes=lambda _: (1, 1), tolerance=1e-3)
     except DerivationError as e:
         raise DerivationError(f"missing unit scalar chart certificate: {e}") from e
     for what, (lo, _) in zip(("value", "derivative"), bounds):

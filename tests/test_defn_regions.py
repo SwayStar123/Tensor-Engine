@@ -564,7 +564,7 @@ def test_repeated_and_independent_singleton_logit_sources():
         g, h, _ = _lift()
         one, pair = g.dim("one", base_size=1), g.dim("pair", base_size=2)
         a = g.linear(h, one, "single")
-        b = a if reuse else g.linear(h, one, "other")
+        b = g.act(a, "identity", "alias") if reuse == "alias" else a if reuse else g.linear(h, one, "other")
         logits = g.concat([a, b], (pair,), "parts")
         p = g.feature_softmax(logits, pair, "prob")
         x = t.Input((t.B, t.P, *t.features(p.dims)), 0)
@@ -573,8 +573,9 @@ def test_repeated_and_independent_singleton_logit_sources():
         return g
 
     assert onset(graph(False)).update["last"] == 1
-    with pytest.raises(DerivationError, match="uniform-input onset"):
-        onset(graph(True))
+    for reuse in (True, "alias"):
+        with pytest.raises(DerivationError, match="uniform-input onset"):
+            onset(graph(reuse))
 
 
 def test_literal_conversion_must_preserve_the_chart_program():
@@ -586,5 +587,21 @@ def test_literal_conversion_must_preserve_the_chart_program():
     with pytest.raises(DerivationError, match="binary64"):
         g.define(shifted(2**53), [h], "rounded")
     y = g.define(shifted(16), [h], "exact")
+    _execution(g, h, y, lambda a: a)
+    _coefficients(g, y)
+
+
+def test_closed_arithmetic_needs_a_common_precision_budget():
+    g, h, x = _lift()
+
+    def multiplier(n, computed):
+        big = c(n)
+        a = co("add", big, c(1)) if computed else c(n + 1)
+        return t.Defn(co("mul", x, co("sub", a, big)))
+
+    for n, computed in ((2**24, False), (2**53, True), (2**8, True)):
+        with pytest.raises(DerivationError, match="precision"):
+            g.define(multiplier(n, computed), [h], "unsafe")
+    y = g.define(multiplier(8, True), [h], "small")
     _execution(g, h, y, lambda a: a)
     _coefficients(g, y)

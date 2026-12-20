@@ -11,12 +11,21 @@ from .base import Dependence, Primitive, Sums, _upstream, scoped_memo
 
 
 def _copy_path(source):
-    """Stop at a proved copy: its reduction can be constant even for varying inputs."""
+    """Stop at copied slices or a join without distinct certified sign flips."""
+    from ..defn.writes import witness
     from . import of
     known = scoped_memo("region copy paths")
     for op in _upstream(source, known):
-        known[op] = any(known.get(t.producer, False) for t in op.inputs) or bool(
-            of(op).copy_flow(op, [frozenset()] * len(op.inputs), shared=False))
+        blocked = any(known.get(t.producer, False) for t in op.inputs)
+        if not blocked and len(op.inputs) > 1:
+            flips = set()
+            for t in op.inputs:
+                proof = witness(t)
+                if not proof.flips or not flips.isdisjoint(proof.flips):
+                    blocked = True
+                    break
+                flips.update(proof.flips)
+        known[op] = blocked or bool(of(op).copy_flow(op, [frozenset()] * len(op.inputs), shared=False))
     return known.get(source.producer, False)
 
 
