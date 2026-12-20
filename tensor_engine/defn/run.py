@@ -229,7 +229,10 @@ class _Interpreter:
                     and self.op.counts is not None):
                 self.op.counts.check_multiple(e[1].dim, n)
             return round(n * e[2])
-        return count_value(expr, leaf, _runtime=resolve, _memo=self._counts)
+        def reference(e):
+            return e.extent if isinstance(e, Label) and e not in self.shapes and e.extent != "infer" else None
+
+        return count_value(expr, leaf, _runtime=resolve, _memo=self._counts, _reference=reference)
 
     def _shape(self, lab):
         # Cache the terminal label, not a value which may depend on

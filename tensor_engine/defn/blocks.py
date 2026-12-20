@@ -175,7 +175,20 @@ def _image_key(out, index):
     return tuple(code)
 
 
-def _images(op, definition, index, shapes=None, inferred=None, dimensions=None, runtime=None):
+def _registered(index, dims, registry):
+    """Check a count program's dimension references once per registry,
+    independently of each consumer's own physical frame."""
+    from .memo import table
+    cache = table(_registered)
+    key = index, IdentityKey(dims)
+    if key not in cache:
+        declared = sequence(1 + index.key(d) for d in dims)
+        actual = sequence(1 + index.key(registry.get(d.name)) for d in dims)
+        cache[key] = core.ask(f"blocks.frame {declared} {actual}") == "true"
+    return cache[key]
+
+
+def _images(op, definition, index, shapes=None, inferred=None, unplaced=None, runtime=None):
     """Share a compiled image only at the same physical binding.
     The index belongs to one placement pass and one dimension registry."""
     from .memo import table
@@ -188,12 +201,13 @@ def _images(op, definition, index, shapes=None, inferred=None, dimensions=None, 
         dims, uses = [], set()
         env = None if runtime is None else (runtime[0], uses, runtime[2])
         ok = _compile_images(op, definition, index, shapes, inferred, dims, env)
-        cache[key] = ok, dims, uses
-    ok, dims, uses = cache[key]
-    if dimensions is not None:
-        dimensions.extend(dims)
-    if runtime is not None:
-        runtime[1].update(uses)
+        bound = runtime is None or not dims or _registered(index, dims, runtime[2])
+        cache[key] = ok, bound, IdentityKey(tuple(uses)) if uses else None
+    ok, bound, uses = cache[key]
+    if unplaced is not None and not bound:
+        unplaced.add(op.output)
+    if runtime is not None and uses is not None:
+        runtime[1].add(uses)
     return ok
 
 
@@ -494,11 +508,8 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
     verdict, *lengths = core.ask(f"blocks.images {sequence(program)}").split()
     if verdict != "true":
         return False
-    if runtime is not None and dimensions:
-        declared = sequence(1 + index.key(d) for d in dimensions)
-        actual = sequence(1 + index.key(runtime[2].get(d.name)) for d in dimensions)
-        if core.ask(f"blocks.frame {declared} {actual}") != "true":
-            return False  # never share results from a mismatched registry
+    if runtime is not None and dimensions and not _registered(index, dimensions, runtime[2]):
+        return False  # never share results from a mismatched registry
     for x, slot, _ in static.values():
         if isinstance(x, tuple) and lengths[slot] != "?":
             certified[index, index.key(x)] = lengths[slot]
@@ -644,14 +655,40 @@ def _exclusive(graph, transports):
 
 
 def _transport(op, definition):
-    """A fixed nonzero gain applied in place. Direction alone assumes a defined divisor and a common frame."""
+    """Return the certified gain program for both lineage directions."""
     try:
         nodes, wire, _ = scalar.program(op, definition)
         factors = sequence(int(isinstance(n, term.Fac)) for n in nodes)
-        return (core.ask(f"blocks.gain {wire} {factors}") == "true"
-                and scalar.scalar(op, definition).safe and normalise.multiple(op, definition.out, ()))
+        if (core.ask(f"blocks.gain {wire} {factors}") == "true"
+                and scalar.scalar(op, definition).safe and normalise.multiple(op, definition.out, ())):
+            return f"{wire} {factors}"
     except (ValueError, ArithmeticError, core.CoreError):
-        return False
+        return None
+    return None
+
+
+def _lineage(graph, roots, transports, candidates):
+    """Verify proposed origins against the actual ordered input slots.
+    Shared forward uses need not have an exclusive backward path."""
+    inputs = [t for t in graph.tensors.values() if t.producer is None]
+    ids = {x: i for i, x in enumerate([*inputs, *(op.output for op in graph.ops)])}
+    rows = ["0 _"] * len(inputs)
+    for op in graph.ops:
+        kind = "j" if op in roots else "t " + transports[op] if op in transports else "_"
+        rows.append(f"{sequence(ids[x] for x in op.inputs)} {kind}")
+    readers, claims = [], []
+    for reader, _, parts in candidates:
+        if len(reader.inputs) == len(parts) == 2:
+            readers.append(reader)
+            for i, (src, _) in enumerate(parts):
+                claims.append(f"{ids[reader.output]} {i} {ids[src.output]}")
+    if not readers:
+        return set()
+    try:
+        reply = core.ask(f"blocks.lineage {sequence(rows)} {sequence(claims)}")
+    except core.CoreError:
+        return set()
+    return {reader for i, reader in enumerate(readers) if reply[2*i:2*i+2] == "11"}
 
 
 def _dependencies(graph):
@@ -883,13 +920,11 @@ def _guarded_region(graph, readers):
             attached = [*op.output.dims, *(dim for x in op.inputs for dim in x.dims),
                         *(op.param.shape if op.param is not None else ())]
             # Include dimensions occurring only inside movement counts.
-            if (not _images(op, d, dimensions, dimensions=attached, runtime=(layouts, references[op.output], graph.dims))
+            if (not _images(op, d, dimensions, unplaced=unplaced, runtime=(layouts, references[op.output], graph.dims))
                     or "parameter_map" in op.attrs):
                 # A recorded view exposes its axes but not a uniform range proof.
                 missing.add(op.output)
-            declared = sequence(1 + dimensions.key(dim) for dim in attached)
-            registry = sequence(1 + dimensions.key(graph.dims.get(dim.name)) for dim in attached)
-            if core.ask(f"blocks.frame {declared} {registry}") != "true":
+            if not _registered(dimensions, attached, graph.dims):
                 unplaced.add(op.output)
             if op.param is not None and not _storage(graph, op, stored, dimensions):
                 unplaced.add(op.output)
@@ -986,11 +1021,12 @@ class Plan(NamedTuple):
 def _plans(graph, native, length):
     """Trace the two partitions, retaining unknown transports for explicit qualification."""
     from ..primitives import of
-    joins, paths = {}, []
+    joins, paths, roots = {}, [], set()
     candidates = []
     for op in graph.ops:
         if (out := _join(op)) is not None:
             joins[op.output] = (op, out)
+            roots.add(op)
             continue
         parts = [joins[t] for t in op.inputs if t in joins]
         if not parts:
@@ -1001,25 +1037,22 @@ def _plans(graph, native, length):
             if x.dims == op.output.dims:
                 joins[op.output] = parts[0]
                 paths.append((op, d))
-        elif len(parts) >= 2 and d is not None and not isinstance(d.out, term.Move):
+        elif len(parts) >= 2 and d is not None:
             candidates.append((op, d, parts))
 
-    transports, unresolved = set(), set()
+    transports, linked = {}, set()
     if candidates and native:
         for op, d in paths:
-            x, = op.inputs
-            if x not in unresolved and d is not None and op.param is None and _transport(op, d):
-                transports.add(op)
-            else:
-                unresolved.add(op.output)
+            if d is not None and op.param is None and (program := _transport(op, d)) is not None:
+                transports[op] = program
+        linked = _lineage(graph, roots, transports, candidates)
     exclusive = _exclusive(graph, transports) if candidates and native else {}
     found, pending, forward = {}, set(), {}
     bindings = {}, {}
     for reader, d, parts in candidates:
         effects = None
         for i, (op, out) in enumerate(parts):
-            matched = (native and len(reader.inputs) == 2 and len(op.inputs) == len(parts[1 - i][0].inputs)
-                       and not any(t in unresolved for t in reader.inputs)
+            matched = (reader in linked and len(op.inputs) == len(parts[1 - i][0].inputs)
                        and _pair(reader, d, i, parts, bindings=bindings) == "true")
             if matched and effects is None:
                 nodes, wire, labels = scalar.program(reader, d)

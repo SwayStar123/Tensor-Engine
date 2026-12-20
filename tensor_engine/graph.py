@@ -76,7 +76,7 @@ def conv_extent(source, kernel: int, stride: int, padding: int, dilation: int) -
     return ("add", ("floordiv", ("add", source, 2 * padding - dilation * (kernel - 1) - 1), stride), 1)
 
 
-def count_value(expr: CountExpr, leaf, *, _memo=None, _runtime=None) -> int:
+def count_value(expr: CountExpr, leaf, *, _memo=None, _runtime=None, _reference=None) -> int:
     """Evaluate an extent DAG. The leaf supplies input axes, Dim sizes, sequence length and batch.
     Only fixed-layout evaluation can share a memo across roots; runtime leaves vary between builds."""
     memo = {} if _memo is None else _memo
@@ -85,7 +85,12 @@ def count_value(expr: CountExpr, leaf, *, _memo=None, _runtime=None) -> int:
         item = pending.pop()
         if id(item) in memo:
             continue
-        if isinstance(item, int):
+        if _reference is not None and (target := _reference(item)) is not None:
+            if id(target) not in memo:
+                pending.extend([item, target])
+                continue
+            value = memo[id(target)][1]
+        elif isinstance(item, int):
             value = item
         elif not isinstance(item, tuple) or item[0] == "input":
             value = leaf(item)

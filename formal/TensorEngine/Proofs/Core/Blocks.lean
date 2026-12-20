@@ -1473,4 +1473,71 @@ theorem transport_sound {p : Scalar.Program} {fac : Array Bool} {v : Nat → Ten
   obtain ⟨c,hc,e⟩ := show Gain _ .linear from h
   exact ⟨c,hc,fun x z q => ⟨e x q,fun g => by rw [e,e]; ring⟩⟩
 
+/-- At each of the two endpoints a transport use reads its sole
+    operand and executes its certified scalar program. -/
+def Carries (rows : List Producer) (values : Nat → Bool → Tensor) :=
+  ∀ pre row tail, rows = pre ++ row :: tail →
+    ∀ i p fac, row.inputs = [i] → row.gain = some (p,fac) →
+      ∃ v, (∀ left n right, p.nodes = left ++ n :: right →
+        GainEval v left.length (gainOp p fac left.length n)) ∧
+        ∀ b, values pre.length b = v (p.nodes.length-1) (values i b)
+
+private theorem origins_sound {rows values} (run : Carries rows values) :
+    (origins rows).size = rows.length ∧
+    ∀ i j : Nat, (origins rows)[i]?.join = some j →
+      (∃ row, rows[j]? = some row ∧ row.joined) ∧
+      ∃ c : ℝ, c ≠ 0 ∧ ∀ b q, values i b q = c * values j b q := by
+  induction rows using List.reverseRecOn with
+  | nil => exact ⟨rfl, by simp [origins]⟩
+  | append_singleton pre row ih =>
+    obtain ⟨size,old⟩ := ih (fun l a r eq => run l a (r ++ [row]) (by simp [eq]))
+    have eq : origins (pre ++ [row]) = (origins pre).push (inheritJoin (origins pre) row) := by
+      simp [origins, List.foldl_append]
+    rw [eq]
+    refine ⟨by simp [size],fun i j h => ?_⟩
+    have extend : (∃ x, pre[j]? = some x ∧ x.joined) →
+        ∃ x, (pre ++ [row])[j]? = some x ∧ x.joined := by
+      rintro ⟨x,hx,hj⟩
+      exact ⟨x,by rw [List.getElem?_append_left (List.getElem?_eq_some_iff.mp hx).choose]; exact hx, hj⟩
+    rw [Array.getElem?_push,size] at h
+    split at h
+    · rename_i e
+      subst i
+      have root : inheritJoin (origins pre) row = some j := h
+      unfold inheritJoin at root
+      split at root
+      · rename_i joined
+        rw [size] at root
+        cases root
+        exact ⟨⟨row,by simp,joined⟩,1,one_ne_zero,fun b q => by simp⟩
+      split at root
+      · rename_i k p fac inputs gain
+        split at root
+        · rename_i proof
+          obtain ⟨source,c,hc,hval⟩ := old k j root
+          obtain ⟨v,hv,step⟩ := run pre row [] rfl k p fac inputs gain
+          obtain ⟨d,hd,act⟩ := transport_sound proof hv
+          refine ⟨extend source,d*c,mul_ne_zero hd hc,fun b q => ?_⟩
+          rw [step, (act _ (values k b) q).1, hval, mul_assoc]
+        contradiction
+      contradiction
+    obtain ⟨source,scale⟩ := old i j h
+    exact ⟨extend source,scale⟩
+
+/-- At the actual reader input port, zero masks on either endpoint
+    and stillness masks pass from the supplied join. No exclusivity
+    condition is needed in the forward direction. -/
+theorem linked_sound {rows : List Producer} {l values}
+    (ok : linked rows.toArray (origins rows) l) (run : Carries rows values) :
+    ∃ reader input, rows[l.reader]? = some reader ∧ reader.inputs[l.port]? = some input ∧
+      (∃ source, rows[l.source]? = some source ∧ source.joined) ∧
+      ∀ q, (∀ b, values l.source b q = 0 → values input b q = 0) ∧
+        (values l.source true q = values l.source false q → values input true q = values input false q) := by
+  simp only [linked, beq_iff_eq, Option.bind_eq_bind, Option.bind_eq_some_iff,
+    List.getElem?_toArray] at ok
+  obtain ⟨reader,hr,input,hi,h⟩ := ok
+  obtain ⟨source,c,_,transfer⟩ := (origins_sound run).2 input l.source h
+  exact ⟨reader,input,hr,hi,source,fun q =>
+    ⟨fun b hz => by rw [transfer, hz, mul_zero],fun eq => by rw [transfer,transfer,eq]⟩⟩
+
 end TensorEngine.Core.Blocks

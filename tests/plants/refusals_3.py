@@ -955,7 +955,8 @@ def _execute_blocks(fault):
     a = g.tensors["A"].producer
     checks = blocks.ExecutionChecks(frozenset({"A"}), frozenset({"W"}), frozenset({"W"}), frozenset())
     weight = torch.ones(3 if fault == "weight" else 2, 2)
-    inputs = [torch.ones(1, 1, 3 if fault == "volume" else 2)]
+    w.inputs[0].layout = ("batch", 1, *w.inputs[0].dims)
+    inputs = [torch.ones(1, 2 if fault == "volume" else 1, 3 if fault == "broadcast" else 2)]
     blocks.check_execution(w, inputs, weight, checks, lambda d: d.extent, lambda _: 2 if fault == "gain" else 1)
     widths = (1, 3) if fault == "input" else (2, 2)
     return blocks.check_execution(a, [torch.ones(1, 1, n) for n in widths], None, checks,
@@ -1093,7 +1094,7 @@ DERIVE = {
         lambda: _execute_blocks("gain"), lambda: _execute_blocks(None), raises=DerivationError, core=True),
     "tensor_engine.defn.blocks:check_execution": tuple(
         Plant(lambda edit=edit: _execute_blocks(edit), lambda: _execute_blocks(None), raises=DerivationError, core=True)
-        for edit in ("weight", "input", "volume")),
+        for edit in ("weight", "input", "broadcast", "volume")),
     "tensor_engine.defn.blocks:check_rules": Plant(
         lambda: _frozen_blocks("rules"), lambda: _frozen_blocks("live"), raises=DerivationError, core=True),
     "tensor_engine.defn.blocks:check_binding": tuple(

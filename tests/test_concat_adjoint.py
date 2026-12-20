@@ -596,6 +596,48 @@ def test_a_dead_reader_does_not_swamp_a_live_path(path):
         assert rule.eps == small
 
 
+@pytest.mark.parametrize("wrong", [False, True])
+def test_forward_masks_require_the_actual_reader_occurrence(monkeypatch, wrong):
+    from tensor_engine.defn import blocks
+    from tensor_engine.onset import gradient_free
+    g, y = _two_blocks()
+    b = g.tensors["B"]
+    gain = g.scale(b, te.Mono(), "gain")
+    g.ops[-1], g.ops[-2] = g.ops[-2], g.ops[-1]
+    y.producer.inputs = (g.tensors["A"], gain)
+    g.loss(y, MSE)
+    lineage = blocks._lineage
+
+    def plant(graph, roots, transports, candidates):
+        altered = [(op, d, [parts[0], parts[0]]) for op, d, parts in candidates]
+        return lineage(graph, roots, transports, altered)
+
+    if wrong:
+        monkeypatch.setattr(blocks, "_lineage", plant)
+    assert ("y" in blocks.permanent(g)) == ("W" in gradient_free(g)) == (not wrong)
+    rule = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W"]
+    assert (rule.lr is None) == (not wrong)
+    assert (blocks.UNRESOLVED in rule.assumes) == wrong
+
+
+def test_a_movement_wrapped_reader_retains_the_unresolved_qualification(monkeypatch):
+    from tensor_engine.defn import blocks
+    g, _ = _mix()
+    op = g.loss_inputs[0].producer
+    prim = primitives.of(op)
+    original = prim.defn(op)
+    out = original.out
+    axis = out.labels[-1]
+    wrapped = t.move(out.labels, t.Radix((axis,), (axis,), (axis,)), out)
+    d = t.Defn(wrapped)
+    xs = [torch.randn(1, 2, 7, n, requires_grad=True) for n in (2, 5)]
+    ctx = SimpleNamespace(factor=lambda _: 1., dtype=torch.float32)
+    torch.testing.assert_close(interpret(d, op, xs, None, ctx), interpret(original, op, xs, None, ctx))
+    monkeypatch.setattr(prim, "defn", lambda _: d)
+    rule = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W1"]
+    assert blocks.UNRESOLVED in rule.assumes and REPRESENTATIVE_SELECTION in rule.assumes
+
+
 def test_a_shared_partition_is_bound_and_swept_once():
     from tensor_engine.defn import blocks
     from unittest.mock import patch
@@ -1312,6 +1354,29 @@ def test_rebinding_recomputes_both_the_steady_forward_and_the_loss_seed():
         check(te.Mono(), te.Mono())
         b.inputs = (b.inputs[1],) * 2
         check(te.Mono(), small)
+
+
+def test_order_keys_keep_the_graph_after_the_last_reader_is_removed():
+    from tensor_engine.objectives import Objective
+    from tensor_engine.readings import step_one_orders
+    g, y = _two_blocks(disjoint=False)
+    g.loss(g.linear(y, g.dim("h", width=1, base_size=3), "head"), MSE)
+    d = te.derive_for(g, te.ADAM, Assumptions(gradient_scale="init"))
+    out, = d.graph.loss_inputs
+    op = d.graph.tensors["y"].producer
+    a, b = op.inputs
+    op.inputs = (a, d.graph.input("plain", b.dims, encoding="dense"))
+    d.graph.loss(b, MSE)
+
+    def gradients():
+        return (init_reading(d).grad["head"], orders(d, te.ADAM).tensor_grad[0]["head"],
+                step_one_orders(d, te.ADAM).tensor_grad[0]["head"])
+
+    assert gradients() == (te.Mono.of(width=-1),) * 3
+    d.graph.objectives[out] = Objective("mse", "sum", "mean", "mean")
+    warm = gradients()
+    d.orders_memo.clear()
+    assert warm == gradients() == (te.Mono(),) * 3
 
 
 def test_physical_extent_dags_are_not_hashed_as_trees():
@@ -3534,13 +3599,14 @@ def test_label_aliases_are_interned_before_image_compilation():
     assert cost(1200) < 3 * cost(600)
 
 
-@pytest.mark.parametrize("aliases", [0, 1, 3, 1200])
+@pytest.mark.parametrize("aliases", [0, 1, 3, 1200, "arithmetic"])
 def test_runtime_count_memo_tracks_shape_rebindings(aliases):
     p = t.Label("pos", t.POSITION, width=1)
     x = t.Input((t.B, p), 0)
     reference = p
-    for i in range(aliases):
-        reference = t.Label(f"alias{i}", t.POSITION, extent=reference, width=1)
+    for i in range(400 if aliases == "arithmetic" else aliases):
+        extent = ("add", reference, 0) if aliases == "arithmetic" else reference
+        reference = t.Label(f"alias{i}", t.POSITION, extent=extent, width=1)
     count = ("add", reference, 1)
     for _ in range(3):
         x = t.move(x.labels, t.Mod(p, p, extent=count), x)
@@ -3652,7 +3718,7 @@ def test_labelled_constants_resolve_runtime_extents_before_expansion(monkeypatch
         assert ("x", 3) in d.block_boundary.checks.runtime
 
 
-@pytest.mark.parametrize("shared", [False, True, "fresh", "suffix", "symbolic"])
+@pytest.mark.parametrize("shared", [False, True, "fresh", "suffix", "symbolic", "dimensions"])
 def test_movement_count_evidence_is_shared_across_consumers(monkeypatch, shared):
     from tensor_engine.defn import blocks
     from unittest.mock import patch
@@ -3674,6 +3740,9 @@ def test_movement_count_evidence_is_shared_across_consumers(monkeypatch, shared)
         for _ in range(n):
             size = ("mul", size, 1) if shared == "symbolic" else ("floordiv", ("add", size, size), 2)
 
+        if shared == "dimensions":
+            size = ("add", *(g.dim(f"count{i}", base_size=1) for i in range(n)))
+
         def make(op):
             shift = ("add", size, int(op.output.name[4:])) if shared == "suffix" else size
             if shared == "symbolic":
@@ -3682,16 +3751,17 @@ def test_movement_count_evidence_is_shared_across_consumers(monkeypatch, shared)
 
         d = make(xs[0].producer)
         with monkeypatch.context() as edit, patch.object(core, "ask", wraps=core.ask) as calls:
-            edit.setattr(prim, "defn", lambda op: d if shared is True else make(op))
+            edit.setattr(prim, "defn", lambda op: d if shared in (True, "dimensions") else make(op))
             assert blocks.guarded(g)[a.producer] is b.producer
         if shared == "symbolic":
             with monkeypatch.context() as edit:
                 edit.setattr(prim, "defn", make)
                 assert ("x", 3) in blocks.boundary(g).checks.runtime
-        return sum(int(c.args[0].split()[1]) for c in calls.call_args_list if c.args[0].startswith("blocks.images "))
+        return tuple(sum(int(c.args[0].split()[1]) for c in calls.call_args_list
+                         if c.args[0].startswith(query)) for query in ("blocks.images ", "blocks.frame "))
 
-    a, b, c = map(cost, (8, 16, 24))
-    assert 0 < b - a == c - b
+    for a, b, c in zip(*map(cost, (8, 16, 24))):
+        assert 0 < b - a == c - b
 
 
 def test_fixed_count_evidence_is_shared_across_independent_consumers():

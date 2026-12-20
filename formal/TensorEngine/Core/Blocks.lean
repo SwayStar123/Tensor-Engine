@@ -675,4 +675,56 @@ def transport : Parser String := do
   if !(← get).isEmpty then throw "trailing input"
   return toString (uniformGain p fac.toArray)
 
+/-- Forward graph occurrences, as opposed to the reverse uses in flow.
+    A proposed unary edge carries its complete scalar gain program. -/
+structure Producer where
+  inputs : List Nat
+  joined : Bool
+  gain : Option (Program × Array Bool)
+  deriving Inhabited
+
+def inheritJoin (st : Array (Option Nat)) (row : Producer) : Option Nat :=
+  if row.joined then some st.size
+  else match row.inputs, row.gain with
+    | [i], some (p,fac) => if uniformGain p fac then st[i]?.join else none
+    | _, _ => none
+
+def origins (rows : List Producer) :=
+  rows.foldl (fun st row => st.push (inheritJoin st row)) #[]
+
+structure Link where
+  reader : Nat
+  port : Nat
+  source : Nat
+
+def linked (rows : Array Producer) (st : Array (Option Nat)) (l : Link) : Bool :=
+  let origin := do
+    let row ← rows[l.reader]?
+    let input ← row.inputs[l.port]?
+    st[input]?.join
+  origin == some l.source
+
+def readProducer : Parser Producer := do
+  let inputs ← ids
+  match ← token with
+  | "j" => return ⟨inputs,true,none⟩
+  | "t" =>
+    let p ← ScalarApi.program
+    let fac ← repeatP flag (← nat)
+    return ⟨inputs,false,some (p,fac.toArray)⟩
+  | "_" => return ⟨inputs,false,none⟩
+  | _ => throw "unknown producer"
+
+def lineage : Parser String := do
+  let mut rows := #[]
+  for _ in [:← nat] do
+    rows := rows.push (← readProducer)
+  let st := origins rows.toList
+  let mut verdicts := #[]
+  for _ in [:← nat] do
+    let l := Link.mk (← nat) (← nat) (← nat)
+    verdicts := verdicts.push (ScalarApi.bit (linked rows st l))
+  if !(← get).isEmpty then throw "trailing input"
+  return String.join verdicts.toList
+
 end TensorEngine.Core.Blocks

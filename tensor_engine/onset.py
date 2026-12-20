@@ -1263,7 +1263,7 @@ def _zeroed(derivation, now: dict, zero: Collection[str]) -> tuple[dict, set[str
 def reading_key(derivation):
     from .defn import blocks
     blocks.check_binding(derivation)
-    return core.available(), blocks.boundary(derivation.graph)
+    return core.available(), blocks.boundary(derivation.graph, retain_absence=derivation.block_boundary is not None)
 
 
 @structural.reading()
