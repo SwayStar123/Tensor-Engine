@@ -494,7 +494,7 @@ def _matches(declared, transfer):
             return all(same(getattr(a, f.name), getattr(b, f.name)) for f in fields(a))
         return a == b
 
-    return same(declared, transfer.rule_set(declared.name, declared.forward_homogeneity))
+    return same(declared, transfer.rule_set(declared.name, declared.forward_homogeneity, source=declared.source))
 
 
 def instantiate(op, out, declared, *, requested=None):

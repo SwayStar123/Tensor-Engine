@@ -217,13 +217,21 @@ lemma degrees_sound {v d sign s a} (h : degrees v d sign s = some a) : Both v d 
 
 /-- Only the non-unit regimes consume these witnesses. Free profiles form the maximum
     of the two lines; all profiles require a separate unit moment certificate. -/
-theorem profile_sound (v d : List Code) (sign : Option Bool) :
-    match profile v d sign with
+def Profile.Valid (v d : List Code) (sign : Option Bool) (r : Profile) : Prop :=
+    match r with
     | .unit => degrees v d sign (-1) = none ∧ degrees v d sign 1 = none
     | .bounded a => Both v d sign (-1) a
     | .growing b => Both v d sign 1 b
-    | .free a b => Both v d sign (-1) a ∧ Both v d sign 1 b ∧ a.value ≤ b.value ∧ a.slope ≤ b.slope := by
-  unfold profile
+    | .free a b => Both v d sign (-1) a ∧ Both v d sign 1 b ∧ a.value ≤ b.value ∧ a.slope ≤ b.slope
+
+theorem profile_sound {v d sign r} (h : checkedProfile v d sign = some r) :
+    (∃ f, eval reals v = some f) ∧ (∃ g, eval reals d = some g) ∧ Profile.Valid v d sign r := by
+  simp only [checkedProfile, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at h
+  obtain ⟨x, hx, y, hy, rfl⟩ := h
+  obtain ⟨f, hf, _⟩ := eval_sound v x hx
+  obtain ⟨g, hg, _⟩ := eval_sound d y hy
+  refine ⟨⟨f, hf⟩, ⟨g, hg⟩, ?_⟩
+  unfold Profile.Valid profile
   cases h₁ : degrees v d sign (-1) <;> cases h₂ : degrees v d sign 1
   · exact ⟨rfl, rfl⟩
   · exact degrees_sound h₂

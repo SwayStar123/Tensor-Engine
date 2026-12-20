@@ -56,7 +56,13 @@ def _execution(g, h, y, reference):
         values[op.output.name] = of(op).run(op, [values[v.name] for v in op.inputs], None, ctx)
     actual, expected = values[y.name], reference(x)
     torch.testing.assert_close(actual, expected)
-    torch.testing.assert_close(torch.autograd.grad(actual.sum(), x), torch.autograd.grad(expected.sum(), x))
+    from tensor_engine.defn import diff
+    from tensor_engine.defn.run import interpret
+    grad, = torch.autograd.grad(expected.sum(), x)
+    torch.testing.assert_close(torch.autograd.grad(actual.sum(), x)[0], grad)
+    if CHART_LAW in of(y.producer).stated(y.producer):
+        slope = diff.scalar(of(y.producer).defn(y.producer).out)
+        torch.testing.assert_close(interpret(t.Defn(slope), y.producer, [x], None, ctx), grad)
 
 
 @pytest.mark.parametrize("expr,reference,named", [
@@ -68,19 +74,11 @@ def _execution(g, h, y, reference):
     pytest.param(lambda x: co("mul", x, _sigmoid(x)), F.silu, "silu", id="silu_tanh"),
     pytest.param(lambda x: co("add", x, co("sin", x)), lambda x: x + x.sin(), None, id="sine_skip"),
     pytest.param(lambda x: co("sigmoid", co("sin", x)), lambda x: x.sin().sigmoid(), None, id="phase_gate"),
-    pytest.param(lambda x: co("sqrt", t.red("mean", (t.P,), co("sq", x))),
-                 lambda x: x.square().mean(1).sqrt(), None, id="rms_pool"),
     pytest.param(lambda x: co("neg", co("tanh", co("neg", x))), torch.tanh, "tanh", id="tanh_odd"),
     pytest.param(lambda x: co("neg", co("sin", co("neg", x))), torch.sin, "sin", id="sin_odd"),
     pytest.param(lambda x: co("sub", co("add", x, c(7)), c(7)), lambda x: x, "identity", id="translated_identity"),
     pytest.param(lambda x: co("add", x, co("pow", x, c(3))), lambda x: x+x**3, None, id="cubic_skip"),
     pytest.param(lambda x: co("sin", co("mul", c(.25), co("sq", x))), lambda x: (.25*x*x).sin(), None, id="chirp"),
-    pytest.param(lambda x: co("add", co("sq", x), co("mul", c(2), x)),
-                 lambda x: (x+1)**2-1, None, id="bent_quadratic"),
-    pytest.param(lambda x: co("div", co("cos", x), co("add", c(1), co("sq", x))),
-                 lambda x: x.cos() / (1+x*x), None, id="damped_cos"),
-    pytest.param(lambda x: co("mul", x, co("sq", co("sub", co("sq", x), c(2)))),
-                 lambda x: x**5-4*x**3+4*x, None, id="quintic_bump"),
     pytest.param(lambda x: co("rsqrt", co("add", c(1), co("mul", x, x))),
                  lambda x: (1+x*x).rsqrt(), None, id="inverse_length"),
 ])
@@ -169,6 +167,30 @@ def test_replacing_an_executor_invalidates_the_cached_profile(monkeypatch):
         rules.forward(op, [Mono()], None, _Ctx())
 
 
+@pytest.mark.parametrize("expr,reference,expected", [
+    # x²+2x has a simple zero and a quadratic tail.
+    pytest.param(lambda x: co("add", co("sq", x), co("mul", c(2), x)),
+                 lambda x: (x+1)**2-1, ("free", 1, 0, 2, 1), id="bent_quadratic"),
+    # A decaying oscillatory tail has no nonnegative chart degree.
+    pytest.param(lambda x: co("div", co("cos", x), co("add", c(1), co("sq", x))),
+                 lambda x: x.cos() / (1+x*x), ("unit", 0, 0, None, None), id="damped_cos"),
+    # x(x²−2)² starts at 4x and ends at x⁵.
+    pytest.param(lambda x: co("mul", x, co("sq", co("sub", co("sq", x), c(2)))),
+                 lambda x: x**5-4*x**3+4*x, ("free", 1, 0, 5, 4), id="quintic_bump"),
+    # 1−cos x cancels the available constant jet, but the fifth power wins at infinity.
+    pytest.param(lambda x: co("add", co("sub", x, co("sin", x)), co("pow", x, c(5))),
+                 lambda x: x-x.sin()+x**5, ("growing", 5, 4, None, None), id="sine_remainder"),
+])
+def test_novel_region(expr, reference, expected):
+    from tensor_engine.defn import regions
+    g, h, x = _lift()
+    y = g.define(t.Defn(expr(x)), [h], "region")
+    assert regions.profile(of(y.producer).defn(y.producer).out, h) == core.Profile(*expected)
+    _execution(g, h, y, reference)
+    g2, h2, _ = _lift()
+    assert _coefficients(g, y) == _coefficients(g2, g2.act(h2, "identity", "named"))
+
+
 @pytest.mark.parametrize("expr,expected", [
     (lambda x: co("add", co("pow", x, c(3)), x), ("free", 1, 0, 3, 2)),
     (lambda x: co("add", c(2), x), ("free", 0, 0, 1, None)),
@@ -220,14 +242,53 @@ def test_dense_power_refuses_before_expansion():
     pytest.param(lambda x: co("tanh", co("silu", x)), lambda x: F.silu(x).tanh(), None, id="smooth_clip"),
     pytest.param(lambda x: co("gelu", co("identity", x)), F.gelu, "gelu", id="gelu_identity"),
     pytest.param(lambda x: co("identity", co("softplus", x)), F.softplus, "softplus", id="softplus_identity"),
+    pytest.param(lambda x: co("sqrt", t.red("mean", (t.P,), co("sq", x))),
+                 lambda x: x.square().mean(1).sqrt(), None, id="rms_pool"),
     pytest.param(lambda x: co("sqrt0", co("sq", x)), torch.abs, "abs", id="finite_zero_root"),
 ])
 def test_unproved_slope_refuses(expr, reference, named):
     g, h, x = _lift()
-    with pytest.raises(DerivationError, match="derivative in the verified scalar chart calculus"):
+    with pytest.raises(DerivationError, match="derivative in the verified scalar chart calculus|exact quadrature"):
         g.define(t.Defn(expr(x)), [h], "region")
     assert "region" not in g.tensors
     if named:
         y = g.act(h, named, "named")
         _execution(g, h, y, reference)
         _coefficients(g, y)
+
+
+def test_one_sided_atom_is_not_a_domain_certificate():
+    g, h, x = _lift()
+    a = g.act(h, "relu", "positive")
+    with pytest.raises(DerivationError, match="domain"):
+        g.define(t.Defn(co("sqrt", co("sub", x, c(.5)))), [a], "shift")
+    y = g.define(t.Defn(co("add", co("sq", x), c(.5))), [a], "safe")
+    _coefficients(g, y)
+
+
+def test_closed_registry_nodes_must_be_exact():
+    g, h, x = _lift()
+    gap = co("sub", co("softplus", c(21)), c(21))
+    with pytest.raises(DerivationError, match="exact quadrature"):
+        g.define(t.Defn(co("mul", x, co("mul", c(10**9), gap))), [h], "threshold")
+    y = g.define(t.Defn(co("mul", x, co("sigmoid", c(21)))), [h], "gate")
+    _coefficients(g, y)
+
+
+@pytest.mark.parametrize("fn", ["div", "pow", "mul", "sin"])
+def test_missing_operand_is_a_refusal(fn):
+    g, h, x = _lift()
+    malformed = co(fn, x, x) if fn == "sin" else co(fn, x)
+    with pytest.raises(DerivationError, match="arity"):
+        g.define(t.Defn(malformed), [h], "incomplete")
+
+
+def test_coefficient_budget_precedes_expansion():
+    g, h, x = _lift()
+    scaled = y = co("mul", c(2), x)
+    for _ in range(18):
+        y = co("sq", y)
+    for out in (y, co("pow", scaled, c(2**18)), co("pow", co("sq", x), c(2**18+.5))):
+        assert core.chart(out, 1) is None
+        with pytest.raises(DerivationError, match="budget"):
+            g.define(t.Defn(out), [h], "oversized")

@@ -87,11 +87,17 @@ def _registered_keys(out):
 
 @lru_cache(maxsize=512)
 def _profile(out, positive, negative):
+    for n in term.walk(out):
+        if isinstance(n, term.Co):
+            binary = n.fn in ("add", "sub", "mul", "div", "pow", "max", "min")
+            require(len(n.args) == 1 + binary, n, "the scalar constructor's arity")
+            if n.fn in _REGISTERED:
+                require(not _REGISTERED[n.fn].program_excess, n, "an exact quadrature program for every leaf")
     tangent = diff.scalar(out)
     require(tangent is not None, out, "a nonzero derivative certificate")
     result = core.chart_profile(out, tangent, positive, negative)
     require(result is not None, out,
-            "a value and derivative in the verified scalar chart calculus within its term budget on an admissible sign")
+            "a value and derivative in the verified scalar chart calculus with certified domain and within the term budget")
     _unit((out, tangent), 1 if positive else -1 if negative else None)
     return result
 
@@ -118,6 +124,8 @@ def _unit(pair, side):
 
 def _instruction(b, n, x, y=None):
     fn = n.fn
+    if fn == "mul" and x == y:  # identical program slot, as in Chart.decode
+        return b.sq(x)
     if fn in ("add", "sub", "mul"):
         return getattr(b, fn)(x, y)
     if fn == "div":
@@ -125,7 +133,7 @@ def _instruction(b, n, x, y=None):
     if fn == "reciprocal":
         return b.inv(x)
     if fn == "rsqrt":
-        return b.inv(b.sqrt(x))
+        return b.sqrt(b.inv(x))
     if fn in ("sq", "sqrt", "neg"):
         return getattr(b, fn)(x)
     if fn == "pow":
@@ -133,9 +141,11 @@ def _instruction(b, n, x, y=None):
         require(q is not None and q.denominator & (q.denominator - 1) == 0, n, "a dyadic power certificate")
         if not q:
             return b.rat(1)
+        if q < 0:
+            x = b.inv(x)
         for _ in range(q.denominator.bit_length() - 1):
             x = b.sqrt(x)
-        return b.power(b.inv(x) if q < 0 else x, abs(q.numerator))
+        return b.power(x, abs(q.numerator))
     if fn == "cos":
         return b.sin(b.add(x, b.scaled(Fraction(1, 2), b.pi())))
     require(y is None and fn in ACTIVATIONS, n, "a scalar chart and quadrature certificate")

@@ -362,6 +362,33 @@ def budget : Algebra Nat where
     guard (k ≤ 256)
     return k
 
+/-- Limit the input to each arithmetic operation, including radii and interval endpoints.
+    Unbounded natural powers are cheap only on exact unit monomials. -/
+def fits (x : Rat) : Bool := x.num.natAbs.log2 < 16384 && x.den.log2 < 16384
+
+def Summary.allPatches (x : Summary) (f : Patch → Bool) : Bool :=
+  [x.tail.pos, x.tail.neg, x.germ.pos, x.germ.neg].all fun p => p.all f
+
+def Summary.small (x : Summary) : Bool :=
+  x.allPatches fun p => fits p.r.gap && fits p.r.threshold &&
+    p.p.all fun a => fits a.c && fits a.b && fits a.h
+
+def bounded : Algebra Summary where
+  input := calculus.input
+  const := calculus.const
+  binary op x y := do
+    guard (x.small && y.small)
+    binary op x y
+  unary op x := do
+    guard x.small
+    match op with
+    | .natPow n =>
+      guard (n ≤ 16 || x.allPatches fun p => p.p.length ≤ 1 &&
+        p.p.all fun a => a.b == 0 && a.c.abs == 1)
+    | .power q => guard (q.abs ≤ 16)
+    | _ => pure ()
+    unary op x
+
 structure Degrees where
   value : Rat
   slope : Rat
@@ -394,6 +421,11 @@ def profile (v d : List Code) (sign : Option Bool) : Profile :=
   | none, some b => .growing b
   | none, none => .unit
 
+def checkedProfile (v d : List Code) (sign : Option Bool) : Option Profile := do
+  let _ ← eval calculus v
+  let _ ← eval calculus d
+  return profile v d sign
+
 open Protocol
 
 def readNode : Parser Scalar.Node := do
@@ -413,8 +445,9 @@ def showPatch : Option Patch → String
 def readCode : Parser (Option (List Code)) := do
   let nodes ← repeatP readNode (← nat)
   let some p := nodes.mapM (decode nodes.toArray) | return none
-  if (eval budget p).isSome then return some p
-  return none
+  if !(eval budget p).isSome then return none
+  let some x := eval bounded p | return none
+  return if x.small then some p else none
 
 def Profile.show (r : Profile) : String :=
   let emit := fun (mode : String) (a b : Degrees) =>
@@ -434,7 +467,8 @@ def runProfile : Parser String := do
   let some v ← readCode | return "_"
   let some d ← readCode | return "_"
   if !(← get).isEmpty then throw "trailing input"
-  return (profile v d sign).show
+  let some result := checkedProfile v d sign | return "_"
+  return result.show
 
 def run : Parser String := do
   let s ← rat
