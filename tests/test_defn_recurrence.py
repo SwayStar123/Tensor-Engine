@@ -388,7 +388,7 @@ def test_unit_scaling_respects_a_clamped_key_rounding_dependency(with_decay):
     if with_decay:
         assert a.producer in dependencies
     model = GraphModel(g, result, parameterize(result, ADAM, UnitInit()),
-                       Shape({"d": 4, "in": 4, "out": 4}, {}, {}), unit=True, seq_len=3)
+                       Shape({"d": 4, "in": 4, "out": 4}, {"width": 1}, {}), unit=True, seq_len=3)
     key = model.execute(k.producer, [torch.ones(1, 3, 4)], 0)
     actual = model.execute(held.producer, [key], 0)
     torch.testing.assert_close(actual.square().sum(-1), torch.ones(1, 3))
