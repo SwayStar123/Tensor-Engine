@@ -1,8 +1,9 @@
-"""Rank-one writes and a bilinear read of a recurrent state, with optional decay and erasure."""
-from dataclasses import dataclass
+"""Affine scans: a transition certificate, then separate write and read equations."""
+from dataclasses import dataclass, replace
 
-from .. import claims as claim_registry, coordinates
-from ..graph import Tensor, total_size
+from .. import claims as claim_registry, coordinates, core
+from ..exponents import ONE
+from ..graph import Op, Tensor, total_size
 from ..primitives.base import backward_cuts, kept_inputs, read_through, upstream_fact
 from ..assumptions import ACTIVATION_ALIGNMENT, CONTRACTION_PREMISE, EFFECTIVE_MEMORY, Decided, Decision, Stated
 from ..primitives.delta_rule import (UNCORRELATED_SCORES, FIRST_ORDER_CHANGE, INTEGRABLE_READ, GRADIENT_INDEPENDENCE,
@@ -12,67 +13,225 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
                         activation_gain, aligned_gain, claim, present, present_, str_eq)
 from . import evidence, term
 from .memo import fact, term_for
+from .program import Reading, dims, require
 from .rules import JointCapture, Transfer
 
 
 @dataclass(frozen=True)
 class Transition:
-    slots: tuple[str, ...]
+    """The ports of the unroll theorem, in theorem order, and its checked representative."""
+    equation: term.Rec
     erase: bool
-    per: str | None = None
+    strength: term.Slot | None
+    decay: term.Slot | None
 
-    def bind(self, op, rec):
-        return {slot: op.inputs[x.index] for slot, x in zip(self.slots, rec.args, strict=True)}
+    @property
+    def slots(self):
+        # Names belong to the gradient and moment claims, not to the recurrence.
+        return ("q", "k", "v") + ("beta",) * (self.strength is not None) + ("decay",) * (self.decay is not None)
 
-    def matches(self, op, rec):
-        return (op.attrs.get("slots") == self.slots and op.attrs.get("erase") == self.erase
-                and op.attrs.get("per") == self.per and rec.labels[1].count == op.attrs.get("span")
-                and rec.memory in (op.attrs.get("span"), op.attrs.get("memory")))
+    @property
+    def per(self):
+        if self.decay is not None:
+            return "channel" if self.decay.labels == self.equation.state.labels[:-1] else "head"
+
+    def bind(self, op):
+        return {slot: op.inputs[x.index] for slot, x in zip(self.slots, self.equation.args, strict=True)}
+
+
+def _layout(t):
+    if (t.reverse or not t.args or len(t.args) != len(t.at) or len(t.labels) < 2
+            or t.labels[0] != term.B or t.labels[1].sort != term.POSITION
+            or not all(type(a) is term.Slot for a in (t.state, *t.at))
+            or len(set((t.state, *t.at))) != len(t.at) + 1):
+        return False
+    return (set(t.next.labels) == set(t.state.labels) and t.labels == (*t.labels[:2], *t.out.labels[1:])
+            and all(x.labels and x.labels[0] == term.B and len(set(x.labels)) == len(x.labels)
+                    and all(l.sort == term.FEATURE and l.dim is not None and not l.packed for l in x.labels[1:])
+                    for x in (t.state, *t.at, t.out))
+            and all(a.labels == (*t.labels[:2], *at.labels[1:]) for a, at in zip(t.args, t.at)))
+
+
+def _equations(t, following, read):
+    """Check both equations for arbitrary incoming state and independent at-position ports.
+    TermEval's arithmetic has no binders: open the scope once with fresh, distinct inputs."""
+    from .canonical import rebuild
+    from .correspondence import labelled
+    from .reads import valued
+    slots = (t.state, *t.at)
+    ports = {x: term.Input(x.labels, i) for i, x in enumerate(slots)}
+    inputs = tuple(Tensor(str(i), dims(x)) for i, x in enumerate(slots))
+    axes = tuple(dict.fromkeys(l for x in slots for l in x.labels))
+    for root in (t.next, t.out, following, read):
+        for x in term.walk(root):
+            if x in ports:
+                continue
+            if (type(x) not in (term.Co, term.Ein, term.Red) or not labelled(x)
+                    or isinstance(x, term.Co) and x.attr is not None
+                    or isinstance(x, term.Red) and x.first is not None
+                    or not set(x.labels) <= set(axes)):
+                return False
+            ports[x] = rebuild(x, ports)
+
+    if not core.available():
+        # Exact equations suffice for inspecting the existing primitive's stated premises, never for define.
+        from .correspondence import agrees
+        args = tuple(Reading(ports[x]) for x in slots)
+        return all(agrees(Reading(ports[a], args), ports[b], Op("", inputs, Tensor("", dims(a))))
+                   for a, b in ((t.next, following), (t.out, read)))
+
+    def wire(x):
+        op = Op("", inputs, Tensor("", dims(x)))
+        return valued(op, term.Defn(x), "", axes=axes)[0]
+
+    def state(x):
+        # The Rec interpreter aligns the next state by label, even when the outer product was reversed.
+        if t.next.labels != t.state.labels:
+            return term.ein(t.state.labels, ports[x], term.Const((), 1))
+        return ports[x]
+
+    return (core.equivalent(wire(state(t.next)), wire(state(following)))
+            and core.equivalent(wire(ports[t.out]), wire(ports[read])))
 
 
 @fact
 def rank_one(t) -> Transition | None:
-    """S' = A S + w vᵀ, y = qᵀ S'. An erasure uses the same write w and the same decayed state."""
-    if t.reverse or len(t.at) < 3 or len(t.args) != len(t.at):
+    """Propose roles from free axes and incidence. Only the two equations license DELTA_RULE_UNROLL."""
+    if not _layout(t) or len(t.state.labels) < 3:
         return None
-    q, k, v, *gates = t.at
-    if (len(t.labels) < 3 or t.labels[1].sort != term.POSITION
-            or len(set((t.state, *t.at))) != len(t.at) + 1
-            or any(a.labels != (term.B, t.labels[1], *at.labels[1:]) for a, at in zip(t.args, t.at))
-            or not q.labels or not v.labels or q.labels[0] != term.B or q.labels[-1].sort != term.FEATURE
-            or v.labels[-1].sort != term.FEATURE or t.next.labels != t.state.labels
-            or q.labels[-1] == v.labels[-1] or q.labels != k.labels or q.labels[:-1] != v.labels[:-1]
-            or t.state.labels != (*k.labels, v.labels[-1]) or t.labels != t.args[2].labels):
+    lead = t.state.labels[:-2]
+    rows, columns = t.state.labels[:-1], (*lead, t.state.labels[-1])
+    if t.out.labels != columns:
         return None
-    match t.out, t.next:
-        case (term.Ein(args=(probe, state)), term.Co(fn="add", args=(
-                carried, term.Co(fn="mul", args=(write, value))))):
-            if probe is not q or state is not t.next or value is not v or t.out.labels != v.labels:
-                return None
-        case _:
-            return None
-    slots = ("q", "k", "v")
-    match write:
-        case term.Co(fn="mul", args=(strength, key)):
-            slots += ("beta",)
-            if not gates or gates.pop(0) is not strength or key is not k or strength.labels != q.labels[:-1]:
-                return None
-        case _ if write is not k:
-            return None
-    erase = False
-    match carried:
-        case term.Co(fn="sub", args=(base, term.Co(fn="mul", args=(w, term.Ein(args=(key, prev)) as erased)))):
-            if w is not write or prev is not base or key is not k or erased.labels != v.labels:
-                return None
-            erase = True
-            carried = base
-    if not gates:
-        return Transition(slots, erase) if carried is t.state else None
-    match carried:
-        case term.Co(fn="mul", args=(decay, old)):
-            if gates == [decay] and old is t.state and decay.labels in (q.labels, q.labels[:-1]):
-                return Transition((*slots, "decay"), erase, "channel" if decay.labels == q.labels else "head")
+    # The probe contracts the state; the diagonal multiplies the incoming state.
+    ports = set(t.at)
+    peers = {a for x in term.walk(t.next) if isinstance(x, term.Co) and x.fn == "mul"
+             and t.state in x.args for a in x.args if a in ports}
+    probes = [a for a in t.out.operands if a in ports and a.labels == rows]
+    values = [a for a in t.at if a.labels == columns]
+    if len(probes) != 1 or len(values) != 1 or len(peers) > 1:
+        return None
+    q, v = probes[0], values[0]
+    decay = next(iter(peers), None)
+    if decay is not None and decay.labels not in (lead, rows):
+        return None
+    rest = [a for a in t.at if a not in (q, v, decay)]
+    keys = [a for a in rest if a.labels == rows]
+    gates = [a for a in rest if a.labels == lead]
+    if len(keys) != 1 or len(gates) > 1:
+        return None
+    k, = keys
+    order = (q, k, v, *gates, *peers)
+    if set(order) != ports or len(order) != len(ports):
+        return None
+    args = dict(zip(t.at, t.args))
+    z = t.state if decay is None else term.co("mul", decay, t.state)
+    w = term.co("mul", gates[0], k) if gates else k
+    for erase in (False, True):
+        base = term.co("sub", z, term.co("mul", w, term.ein(columns, k, z))) if erase else z
+        y = term.co("add", base, term.co("mul", w, v))
+        read = term.ein(columns, q, y)
+        if _equations(t, y, read):
+            eq = replace(t, at=order, args=tuple(args[x] for x in order), next=y, out=read)
+            return Transition(eq, erase, next(iter(gates), None), decay)
     return None
+
+
+def certified_memory(t, xs, counts, decay=None):
+    """Match the readout's RMS gains to T4.1's two MS powers. Erasure alone never shortens L."""
+    ports = tuple(term.Input(a.labels, i) for i, a in enumerate(t.args))
+    op = Op("", xs, Tensor("", dims(t)), counts=counts)
+    radius = core.transition_radius(op, term.Defn(replace(t, args=ports)))
+    require(radius is not None, t, "a certified non-expansive affine transition")
+    gap = decay is not None and contraction_certificate(decay) is not None
+    length = ONE if radius < 1 or gap else counts.seq
+    # TRANSITION_PROPAGATION for aligned writes, TRANSITION_ENERGY under its own cross term.
+    powers = claim_registry.TRANSITION_MEMORY.exponent(write=ONE, length=length)
+    memory = length if t.memory is None else t.memory
+    gains = claim_registry.DELTA_RULE_READOUT_MOMENT.exponent(size=memory, weight=ONE, value=ONE)
+    require(powers == [2 * gain for gain in gains], t, "a certified horizon for the declared transition memory")
+    return length
+
+
+class _Prefix(Reading):
+    """The additive step unrolls to a lower triangular sum, not a local Rec in the scan kernel."""
+    def bind(self, graph, inputs, name, factor=ONE):
+        operand, = self.operands
+        require(isinstance(operand.node, term.Input) and self.node.args == (operand.source,),
+                self.node, "a bound prefix input")
+        x = operand.bind(graph, inputs, name, factor)
+        return self.build(graph, name, factor, x)
+
+
+def _prefix(t, visit):
+    require(_layout(t) and len(t.at) == 1 and t.at[0].labels == t.state.labels == t.out.labels,
+            t, "a write and read law for this transition")
+    u, = t.at
+    y = term.co("add", t.state, u)
+    require(_equations(t, y, y), t, "a write and read law for this transition")
+
+    def build(g, name, factor, x):
+        require(certified_memory(t, (x,), g.counts) == ONE, t, "a fixed prefix memory")
+        return g.scan(x, name, "sum", 1)
+    return _Prefix(t, tuple(map(visit, t.args)), build)
+
+
+def _lift(t):
+    """Commute pointwise maps with slicing at a position. Leave the state slot bound."""
+    from .canonical import rebuild
+    if not _layout(t):
+        return t
+    lifted = dict(zip(t.at, t.args))
+    nodes = term.walk(t.next) + term.walk(t.out)
+    for x in nodes:
+        if (type(x) is term.Co and len(x.args) == 1 and x.args[0] in lifted
+                and x.labels == x.args[0].labels and x.attr is None):
+            lifted[x] = term.co(x.fn, lifted[x.args[0]])
+    if len(lifted) == len(t.at) or not set(t.at) <= set(nodes):
+        return t
+    ports, body = {}, {}
+    for x in nodes:
+        if x not in lifted and x not in body:
+            for a in x.operands:
+                if a in lifted and a not in body:
+                    body[a] = term.Slot(a.labels)
+                    ports[body[a]] = lifted[a]
+            body[x] = rebuild(x, body)
+    if t.next not in body or t.out not in body:
+        return t
+    return replace(t, next=body[t.next], out=body[t.out], at=tuple(ports), args=tuple(ports.values()))
+
+
+def reading(t, visit):
+    from ..primitives import of
+    from .correspondence import agrees
+    from .program import unroll as emit
+    from .rules import summary
+    require(core.available() and not t.reverse, t, "the verified forward transition certificate")
+    step = _lift(t)
+    transition = rank_one(step)
+    if transition is None:
+        return _prefix(step, visit)
+    eq = transition.equation
+    operands = tuple(map(visit, eq.args))
+
+    def domain(op):
+        # Compare with the registered kernel's own equations, not a second attribute decoder.
+        p = of(op)
+        declared = type(p).defn(p, op)
+        if declared is None or not agrees(cell, declared.out, op):
+            return False
+        # The registered VJP must sum exactly the axes over which the diagonal broadcasts.
+        if transition.decay is None:
+            return True
+        from ..rulelang.semantics import condition
+        try:
+            return condition(CHANNEL_DECAY, op) == (transition.decay.labels == eq.state.labels[:-1])
+        except KeyError:
+            return False
+
+    cell = Reading(t, operands, emit(step, transition), summary(unroll, 0), original=eq, domain=domain)
+    return cell
 
 
 def _slot(name: str) -> Need:
@@ -115,7 +274,8 @@ FORWARD = Do(
              key_sum=If(COHERENT, aligned_gain(KEY_SIZE, "aligned"), aligned_gain(KEY_SIZE, "independent")),
              # the memory sum: CLT at init, the Cauchy-Schwarz bound where scores and values meet
              # (`rules.average_coherence`)
-             memory_sum=If(COHERENT_AVERAGE, Term(MOMENT, 0, 2), Term(MOMENT, 1, 2)))))
+             memory_sum=If(COHERENT_AVERAGE, Term(MOMENT, 0, 2),
+                           Under(claim_registry.TRANSITION_ENERGY.rests, Term(MOMENT, 1, 2), over=MEMORY)))))
 
 
 def _change(name: str) -> Item:
@@ -199,7 +359,8 @@ def binding(op):
     from ..primitives import of
     rec = term_for(of(op), op).out
     transition = rank_one(rec)
-    return transition, transition.bind(op, rec)
+    require(transition, rec, "the rank-one write and bilinear read equations")
+    return transition, transition.bind(op)
 
 
 def _other_sources(inputs, slot):
@@ -357,7 +518,6 @@ def _self_read_issues(op, transition, inputs):
 
 
 def _decay_issues(op, inputs, memory):
-    from ..exponents import ONE
     if "decay" not in inputs:
         return ()
     gate = inputs["decay"]
@@ -375,6 +535,6 @@ def _decay_issues(op, inputs, memory):
 
 def issues(op, definition, transition):
     rec = definition.out
-    inputs = transition.bind(op, rec)
+    inputs = transition.bind(op)
     memory = rec.memory if definition.coherence is None else definition.coherence
     return _self_read_issues(op, transition, inputs) + _decay_issues(op, inputs, memory)

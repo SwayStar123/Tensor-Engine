@@ -244,10 +244,16 @@ def selected(t, parts):
 
 
 def unroll(t, transition):
+    from .scan import certified_memory
+
     def build(g, name, factor, *xs):
-        args = dict(zip(transition.slots, xs))
-        return g.delta_rule(args["q"], args["k"], args["v"], args.get("decay"), args.get("beta"), name,
-                            memory=t.memory, erase=transition.erase)
+        eq = transition.equation
+        by_port = dict(zip(eq.at, xs, strict=True))
+        probe, direction, value, *_ = xs
+        decay = by_port.get(transition.decay)
+        strength = by_port.get(transition.strength)
+        memory = certified_memory(t, tuple(by_port[x] for x in t.at), g.counts, decay)
+        return g.delta_rule(probe, direction, value, decay, strength, name, memory=memory, erase=transition.erase)
     return build
 
 

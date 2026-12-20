@@ -111,6 +111,30 @@ def _direction(reverse):
     return reads._encode(op, term.Defn(out))
 
 
+def _transition_wire(fault):
+    """The transition certificate needs the actual scalar, axes, step instructions and bound slots."""
+    from tensor_engine.defn.diff import Differential
+    g = Graph()
+    d = g.dim("d")
+    op = g.act(g.input("x", d, encoding=DENSE), "relu").producer
+    lab = term.Label("unplaced", term.STORAGE) if fault == "layout" else term.feature(d)
+    x = term.Input((term.B, term.P, lab), 0)
+
+    def update(s, u):
+        gate = term.co("leaky_relu@0.2" if fault == "family" else "sigmoid", u)
+        y = term.ein(s.labels, s, gate)
+        if fault == "differential":
+            y = Differential(s.labels, y.args, like=u)
+        if fault == "missing":
+            y = u
+        if fault == "unknown":
+            y = term.Term(s.labels)
+        return y, y
+
+    r = term.recurrence((x,), (term.B, lab), x.labels, ONE, update, "memory")
+    return reads.valued(op, term.Defn(r), "transition")
+
+
 def _undeclared(growing, contraction, name=None):
     g = Graph()
     d = g.dim("d", width=int(growing))
@@ -393,8 +417,12 @@ PLANTS = LAWS | {"tensor_engine.primitives.depth_stack:_lead": guards(
           "tensor_engine.defn.pointwise:parameter_labels": guards(_broadcast, (1,), [(2,), (None,)], DerivationError),
           "tensor_engine.defn.pointwise:inputs": guards(_added, (slice(0, 1),), [(0,)], DerivationError),
           "tensor_engine.defn.term:_walk": guards(_cycle, (False,), [(True,)], raises=DerivationError),
-          "tensor_engine.defn.reads:_wire.<locals>.node": guards(
-              _direction, (False,), [(True,), (None,)], raises=(DerivationError, TypeError)),
+          "tensor_engine.defn.reads:_wire.<locals>.ls": guards(
+              _transition_wire, (None,), [("layout",)], DerivationError),
+          "tensor_engine.defn.reads:_wire.<locals>.node": (
+              *guards(_direction, (False,), [(True,), (None,)], raises=(DerivationError, TypeError)),
+              *guards(_transition_wire, (None,), [("differential",), ("family",), ("missing",), ("unknown",)],
+                      DerivationError)),
           "tensor_engine.defn.constants:_Abstract._pair": guards(
               _abstract_pair, (term.Const((), 1),),
               [(term.Slot(()),)], _UnsupportedTerm),

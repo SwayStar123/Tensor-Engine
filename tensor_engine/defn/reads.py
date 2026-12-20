@@ -71,7 +71,7 @@ def _value(t, label) -> str:
     if isinstance(t, term.Fac):
         return "f"
     if (isinstance(t, term.Const) and isinstance(t.value, (int, float, Fraction)) and not isinstance(t.value, bool)
-            and math.isfinite(t.value)):
+            and (not isinstance(t.value, float) or math.isfinite(t.value))):
         return f"c {core._fraction(Fraction(t.value))}"
     if isinstance(t, (term.Const, term.Buf)):
         return "b"
@@ -142,6 +142,8 @@ def _wire(op, defn, query, tiles, values, axes=()):
     ids = {id(t): k for k, t in enumerate(nodes)}
 
     def ls(labs) -> str:
+        if query == "transition" and any(lab.packed or lab.sort not in SORTS for lab in labs):
+            raise DerivationError("the transition wire needs placed, unpacked physical labels")
         labs = tuple(u for lab in labs for u in lab.packed or (lab,))
         return " ".join([str(len(labs)), *(str(labels.setdefault(lab, len(labels))) for lab in labs)])
 
@@ -249,8 +251,14 @@ def _wire(op, defn, query, tiles, values, axes=()):
         if isinstance(t, (term.Param, term.Fac, term.Const, term.Buf)):
             return f"leaf {own}"
         if isinstance(t, term.Ein):
+            if query == "transition" and type(t) is not term.Ein:
+                raise DerivationError("the transition wire does not encode a differential's shape reduction")
             return f"ein {own} {ns(t.args)}"
         if isinstance(t, term.Co):
+            if query == "transition":
+                from .scalar import _function
+                if _function(t) != core._name(t.fn):
+                    raise DerivationError("the transition wire needs the original scalar kernel")
             return f"co {own} {core._name(t.fn)} {ns(t.args)}"
         if isinstance(t, term.Red):
             additive = t.how == "sum"
@@ -263,9 +271,13 @@ def _wire(op, defn, query, tiles, values, axes=()):
         if isinstance(t, term.Move):
             return f"move {own} {len(t.args)} {movement(t)}"
         if isinstance(t, term.Rec):
+            if query == "transition" and any(id(slot) not in ids for slot in (t.state, *t.at)):
+                raise DerivationError("the transition wire needs every slot in the valued DAG")
             if t.reverse:
                 raise DerivationError("cannot issue forward reads for a reversed recurrence")
             return f"rec {own} {ns(t.args)} {ids[id(t.state)]} {ns(t.at)} {ids[id(t.next)]} {ids[id(t.out)]}"
+        if query == "transition":
+            raise DerivationError(f"the transition wire does not encode {type(t).__name__}")
         raise TypeError(f"{op.kind}: no read encoding of {type(t).__name__}")
 
     body = [node(t) for t in nodes]
