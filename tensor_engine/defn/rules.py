@@ -9,7 +9,7 @@ selecting any alternative moment law. Compound programs are checked one wire at 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, fields, is_dataclass, replace
 from enum import Enum, auto
 from functools import cache
 
@@ -20,7 +20,7 @@ from ..exponents import ONE
 from ..assumptions import DRAW_ACTION, Stated, MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
 from ..rulelang import G, ONE_, SIGMA, Acting, Cat, MaxOf, Var, claim, present
 from . import contractions, program, structure, term
-from .canonical import canonical
+from .canonical import canonical, number
 from .mask import Inverted
 from .program import Reading, require
 
@@ -54,6 +54,33 @@ class Transfer:
                          ranks=self.ranks, source=source, state_direction=self.state_direction)
 
 
+@dataclass(frozen=True, eq=False)
+class _Pull:
+    """Reverse a local circuit once, joining incoming paths before applying each adjoint."""
+    operands: tuple[Transfer, ...]
+    adjoint: Callable
+
+    def __call__(self, g):
+        order = {}
+
+        def visit(pull):
+            if pull not in order:
+                if isinstance(pull, _Pull):
+                    for operand in pull.operands:
+                        visit(operand.pull)
+                order[pull] = []
+
+        visit(self)
+        order[self].append(g)
+        for pull, terms in reversed(order.items()):
+            gradient = terms[0] if len(terms) == 1 else MaxOf(Cat(*terms))
+            if isinstance(pull, _Pull):
+                for operand, dg in zip(pull.operands, pull.adjoint(gradient), strict=True):
+                    order[operand.pull].append(dg)
+            else:
+                yield from pull(gradient)
+
+
 def _backward(paths) -> tuple | r.Each:
     """Join paths arriving at the same input, in input order. A single path needs no max."""
     if isinstance(paths, r.Each):
@@ -74,15 +101,10 @@ def _binary(fn, a, b, independent=False):
         # A sum of paths is bounded by their maximum, even when a path occurs with both signs.
         parameter = _join(a.parameter, b.parameter)
         if fn == "sub" or a.parameter is not None or b.parameter is not None and b.change is not r.UPDATE:
-            def pull(g):
-                for operand in (a, b):
-                    yield from operand.pull(g)
+            pull = _Pull((a, b), lambda g: (g, g))
             return Transfer(Cat(a.value, b.value), Cat(a.change, b.change), pull, assumptions, parameter)
 
-        def pull(g):
-            for operand in (a, b):
-                yield from operand.pull(claim("ADD_BACKWARD", g=g))
-
+        pull = _Pull((a, b), lambda g: (claim("ADD_BACKWARD", g=g),) * 2)
         value = claim("ADD_FORWARD", a=a.value, b=b.value)
         change = present("ADD_BOUND", a=a.change, **({} if b.change is r.NOTHING else {"b": b.change}))
         return Transfer(value, change, pull, assumptions, parameter)
@@ -93,7 +115,7 @@ def _binary(fn, a, b, independent=False):
     if b is _constant(r.K):
         return Transfer(claim("GAIN_FORWARD", sigma=r.K, x=a.value),
                         present("GAIN_FORWARD", sigma=r.K, x=a.change),
-                        lambda g: a.pull(claim("GAIN_BACKWARD", g=g, sigma=r.K)),
+                        _Pull((a,), lambda g: (claim("GAIN_BACKWARD", g=g, sigma=r.K),)),
                         assumptions, _times(a.parameter, r.K), _fixed_stated, _fixed_decided)
 
     if b.change is r.UPDATE:
@@ -116,7 +138,7 @@ def _binary(fn, a, b, independent=False):
         if b.draw:
             assumptions += (DRAW_ACTION,)
         return Transfer(claim("GAIN_FORWARD", sigma=SIGMA, x=a.value), action,
-                        lambda g: a.pull(claim("GAIN_BACKWARD", g=g, sigma=SIGMA)), assumptions,
+                        _Pull((a,), lambda g: (claim("GAIN_BACKWARD", g=g, sigma=SIGMA),)), assumptions,
                         _join(_times(a.parameter, SIGMA), broadcast(_single(values))))
 
     def product(x, y):
@@ -126,12 +148,12 @@ def _binary(fn, a, b, independent=False):
     value = claim("MUL_FORWARD", a=a.value, b=b.value) if independent else product(a.value, b.value)
     change = present("MUL_DELTA", a=a.value, da=a.change, b=b.value, db=b.change)
 
-    def pull(g):
-        for operand, other in ((a, b.value), (b, a.value)):
-            yield from operand.pull(claim("MUL_BACKWARD", g=g, other=other) if independent else product(g, other))
+    def adjoint(g):
+        for other in (b.value, a.value):
+            yield claim("MUL_BACKWARD", g=g, other=other) if independent else product(g, other)
 
     parameter = _join(_times(a.parameter, b.value), _times(b.parameter, a.value))
-    return Transfer(value, change, pull, assumptions + (PRODUCT_CHANGE_MOMENTS,), parameter,
+    return Transfer(value, change, _Pull((a, b), adjoint), assumptions + (PRODUCT_CHANGE_MOMENTS,), parameter,
                     joint=JointCapture.DIFFUSE_PRODUCT)
 
 
@@ -379,21 +401,16 @@ def _coordinate(t, visit, local, independent):
             per = law.per
             return Reading(t, (visit(x),), program.mask(t, law, per), summary(masked, 1), draw,
                            domain=lambda op: op.attrs.get("per") == per)
-        case "rsqrt", (x,) if visit(x).transfer is _constant(ONE_):
-            return Reading(t, transfer=_constant(ONE_))
         case "add" | "sub" | "mul" | "div" as fn, (a, b) if t.attr is None:
-            if fn == "div":
-                # Literal reciprocals have already been folded. Table bounds belong to the registered kernel.
-                require(local and isinstance(b, (term.Const, term.Buf)) and
-                        (b.table is not None or isinstance(b.value, term.FixedRead)), t,
-                        "a certified nonzero denominator and inverse moments at both endpoints")
             args = visit(a), visit(b)
-            if all(arg.transfer is _constant(ONE_) for arg in args):
-                return Reading(t, transfer=_constant(ONE_))
-            if not local:
+            if fn == "div":
+                require(args[1].table, t, "a certified nonzero denominator and inverse moments at both endpoints")
+            if not local and fn != "div":
                 return program.arithmetic(t, args)
             x, y = (arg.transfer for arg in args)
             require(x is not None and y is not None, t, "local pointwise operands")
+            if fn == "mul" and y is _constant(ONE_):
+                require(args[1].table, t, "a fixed multiplier contract for the whole table")
             return Reading(t, args, transfer=_binary(fn, x, y, independent=independent and fn == "mul"))
     require(False, t, "a coordinatewise value, finite-change and adjoint claim on this range")
 
@@ -457,6 +474,24 @@ def _peer_source(t):
     return t
 
 
+def _tables(root):
+    """Regions read entirely from registered fixed tables and scalar literals.
+
+    These have no pull or change. No range follows: the consuming instruction must
+    state or certify bounds for the whole executed multiplier, not its factors.
+    """
+    tables = set()
+    for x in term.walk(root):
+        if isinstance(x, (term.Const, term.Buf)):
+            if (x.table is not None or isinstance(x.value, term.FixedRead)) and not (
+                    isinstance(x, term.Const) and x.scale is not None or isinstance(x, term.Buf) and x.moving):
+                tables.add(x)
+        elif isinstance(x, term.Co) and x.attr is None and any(a in tables for a in x.args):
+            if all(a in tables or number(a) is not None for a in x.args):
+                tables.add(x)
+    return tables
+
+
 def read(t: term.Term, *, local=False, independent=True) -> Reading:
     """A rule circuit. Summary cuts expose operand terms, so producers may themselves be compound."""
     known, sources = {}, {}
@@ -465,10 +500,12 @@ def read(t: term.Term, *, local=False, independent=True) -> Reading:
         proposal = canonical(t, sources=sources, port=_peer_source)
         sources[proposal] = t
         t = proposal
+    tables = _tables(t)
 
     def visit(node):
         if node not in known:
-            cell = _instruction(node, lambda x: visit(_peer_source(x)), local, independent)
+            cell = (Reading(node, transfer=_constant(ONE_), table=True) if node in tables else
+                    _instruction(node, lambda x: visit(_peer_source(x)), local, independent))
             original = sources.get(node, node)
             known[node] = cell if cell.node is original else replace(cell, original=original)
         return known[node]
@@ -487,7 +524,7 @@ def edge(fn, leaf):
         other = _constant(r.K if fn == "mul" else ONE_)
     else:
         other = _port(1)
-    return _binary("add" if fn == "sub" else fn, _port(0), other, independent=fn == "mul")
+    return _binary(fn, _port(0), other, independent=fn == "mul")
 
 
 def arithmetic(name, expression, *leaves):
@@ -509,9 +546,23 @@ def _export(name, result, forward_homogeneity):
 
 
 @cache
-def _matches(declared, transfer):
+def _program_id(declared, transfer):
+    """Intern both programs in one typed DAG. Expressions themselves compare by identity."""
+    nodes, ids = {}, {}
+
+    def intern(x):
+        if id(x) not in ids:
+            if is_dataclass(x):
+                value = tuple(intern(getattr(x, f.name)) for f in fields(x))
+            elif isinstance(x, tuple):
+                value = tuple(map(intern, x))
+            else:
+                value = x
+            ids[id(x)] = nodes.setdefault((type(x), value), len(nodes))
+        return ids[id(x)]
+
     proposed = transfer.rule_set(declared.name, declared.forward_homogeneity)
-    return asdict(declared) == asdict(proposed)
+    return intern(declared), intern(proposed)
 
 
 def forward_rules(declared, op, ctx):
@@ -535,9 +586,9 @@ _PRODUCTS = set()
 def instantiate(op, out, declared, *, requested=None):
     """Select the local theorem on the actual node. A lowering must supply the same theorem."""
     if declared.source is None:
-        if requested is not None:
-            require(requested.transfer is None or _matches(declared, requested.transfer), out,
-                    "the same claim program as the declared hand rule")
+        if requested is not None and requested.transfer is not None:
+            actual, proposed = _program_id(declared, requested.transfer)
+            require(actual == proposed, out, "the same claim program as the declared hand rule")
         return declared
     from . import pointwise
     from .correspondence import labelled

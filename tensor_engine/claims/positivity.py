@@ -32,7 +32,7 @@ from ..assumptions import (ACT_GRADIENT_INDEPENDENCE, ATTAINED_ACCUMULATED_UPDAT
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
                         ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
-from .elementwise import ACT_HARDSIGMOID_FORWARD, ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
+from .elementwise import ACT_HARDSIGMOID_FORWARD, ADD_FORWARD, GAIN_FORWARD, LERP_FORWARD, MUL_FORWARD
 from .sums import EQUICORRELATED_SUM
 from .norm import (L2_NORM_BACKWARD, L2_NORM_OUTPUT, LAYER_NORM_BACKWARD, NORMALIZED_RESIDUAL_FORWARD, RMS_NORM_BACKWARD,
                    RMS_NORM_OUTPUT)
@@ -493,7 +493,7 @@ LERP_LOWER = Claim(
                "DEGENERATES at w = 1, where lerp = Y), w != 0 for the end's term sigma + b (degenerate at w = 0). "
                "The rule's third term sigma + a is an artefact of the upper bound (1 - w) a = a - w a and is "
                "never the attained one (ATTAINS: upper_only)."),
-    terms=LERP_FORWARD.terms[:2],
+    terms=LERP_FORWARD.terms[:1] + GAIN_FORWARD.terms,
     counts=(),
     terms_kind="lower",
     lean_identity=PROBABILITY + """
@@ -506,7 +506,7 @@ LERP_LOWER = Claim(
     lean_scaling="""
 ∀ (N α β σ : ℝ), 0 < N →
   (N ^ α) ^ 2 / 4 = (N ^ ({c0_a} * α)) ^ 2 / 4 ∧
-    (N ^ σ) ^ 2 * (N ^ β) ^ 2 = (N ^ ({c1_sigma} * σ + {c1_b} * β)) ^ 2
+    (N ^ σ) ^ 2 * (N ^ β) ^ 2 = (N ^ ({c1_sigma} * σ + {c1_x} * β)) ^ 2
 """,
 )
 

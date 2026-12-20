@@ -31,7 +31,7 @@ from tests import bands
 from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, parameterize, primitives,
                            roles, rules, torch_ops)
 from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, CONTRACT_SELF_DIAGONAL, L2_NORM_BACKWARD,
-                                  L2_NORM_OUTPUT, LERP_FORWARD, MUL_FORWARD, NORMALIZED_RESIDUAL_FORWARD,
+                                  L2_NORM_OUTPUT, GAIN_FORWARD, LERP_FORWARD, MUL_FORWARD, NORMALIZED_RESIDUAL_FORWARD,
                                   RMS_NORM_BACKWARD, RMS_NORM_OUTPUT, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT,
                                   positivity)
 from tensor_engine.activations import ACTIVATIONS
@@ -84,7 +84,6 @@ ATTAINED = [
     (ATTEND_NOISE_LOWER, ATTEND_MEAN_PLUS_NOISE, [1]),
     (SOFTMAX_BACKWARD_LOWER_INIT, SOFTMAX_DERIVATIVE, [0]),
     (CONTRACT_SELF_LOWER, CONTRACT_SELF_DIAGONAL, [0]),
-    (LERP_LOWER, LERP_FORWARD, [0, 1]),
     (MUL_LOWER_GLU, MUL_FORWARD, [0]),
     (NORMALIZED_RESIDUAL_FORWARD_LOWER, NORMALIZED_RESIDUAL_FORWARD, [0]),
 ]
@@ -184,7 +183,10 @@ def test_lerp_and_mul_lower_claims_match_the_rules():
     ops = {op.output.name: op for op in g.ops}
     A, B = Mono.of(width=F(1, 5)), Mono.of(width=F(-1, 3))
     rule = rules.forward(ops["mix"], [A, B], rules.ParamScales(SIGMA, None), _Ctx())
-    assert LERP_LOWER.exponent(a=A, b=B, sigma=SIGMA) == rule[:2]
+    # The skip is a passthrough and the weighted end now uses GAIN_FORWARD's argument x.
+    assert LERP_LOWER.terms == LERP_FORWARD.terms[:1] + GAIN_FORWARD.terms
+    assert all(ATTAINS[key] == "lower: lerp_lower" for key in LERP_KEYS)
+    assert LERP_LOWER.exponent(a=A, x=B, sigma=SIGMA) == rule[:2]
     assert MUL_LOWER_GLU.exponent(a=A, b=B) == rules.forward(ops["prod"], [A, B], None, _Ctx())
 
 

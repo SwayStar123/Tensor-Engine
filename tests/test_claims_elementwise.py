@@ -510,6 +510,7 @@ def test_normalized_residual_forward_claim_drives_the_rule(monkeypatch):
 
 # needs rule integration
 def test_lerp_claims_drive_the_rule(monkeypatch):
+    # Interpolation now applies the gain claim to both signed paths, not a fused LERP claim.
     p = rules.ParamScales(SIGMA, MU, MU)
     patch_claim(monkeypatch, rules, "GAIN_FORWARD", _scaled(GAIN_FORWARD, 0, "sigma", 2))
     assert rules.forward(LERP_OP, [X, Y], p, _Ctx()) == [X, SIGMA * 2 + Y, SIGMA * 2 + X]

@@ -40,7 +40,8 @@ class Reading:
     transfer: Transfer | None = None
     resource: term.Term | None = None
     original: term.Term | None = None
-    lowered: term.Term | None = None
+    negative: int | None = None
+    table: bool = False
     domain: Callable | None = None
 
     @property
@@ -97,8 +98,18 @@ class Reading:
             op = y.producer
             from ..primitives.base import term_for
             definition = term_for(of(op), op)
-            wire = cell if cell.lowered is None else replace(cell, original=cell.lowered)
-            require(op.inputs == xs and y.dims == dims(t) and agrees(wire, definition.out, op),
+            actual = definition.out
+            wire = cell
+            if cell.negative is not None:
+                # The negative edge was checked separately. Compare the composition to the original source.
+                from .canonical import rebuild
+                i = cell.negative
+                ports = {x: term.co("neg", x) for x in actual.operands if isinstance(x, term.Input) and x.index == i}
+                actual = rebuild(actual, ports)
+                operands = list(cell.operands)
+                operands[i], = operands[i].operands
+                wire = replace(cell, operands=tuple(operands))
+            require(op.inputs == xs and y.dims == dims(t) and agrees(wire, actual, op),
                     t, "the same computation and labelled axes in the expanded definition")
             from .rules import instantiate
             instantiate(op, definition.out, of(op).rule_set, requested=cell)
@@ -155,7 +166,7 @@ def arithmetic(t, args):
     from .canonical import canonical, number
     fn = t.fn
     a, b = args
-    lowered = None
+    signed_port = None
     if fn == "sub":
         # Lower the negative edge as its own canonical instruction, with the usual wire check.
         if number(b.node) is not None:
@@ -164,11 +175,14 @@ def arithmetic(t, args):
             port = term.Input(b.node.labels, 0)
             negative = canonical(term.co("neg", port))
             coefficient = negative.args[-1]
-            b = arithmetic(replace(negative, args=(b.source, coefficient)), (b, Reading(coefficient)))
-        if number(a.node) is not None:
-            a, b = b, a
+            source = term.co("neg", b.source)
+            b = replace(arithmetic(replace(negative, args=(b.source, coefficient)), (b, Reading(coefficient))),
+                        original=source)
+            signed_port = 1
+            if number(a.node) is not None:
+                a, b = b, a
+                signed_port = 0
         fn = "add"
-        lowered = term.co(fn, a.source, b.source)
     elif isinstance(a.node, term.Param) and b.build is not None:
         a, b = b, a
     leaf = b.node
@@ -183,19 +197,20 @@ def arithmetic(t, args):
             return (g.add if fn == "add" else g.mul)(*xs, name)
         if resource is not None:
             if fn == "add":
-                return g.bias(x, name, dims(leaf), zero_init=not isinstance(a.node, term.Const))
+                require(leaf.start == term.Start.DRAW, leaf, "a non-draw additive initialization law")
+                return g.bias(x, name, dims(leaf), zero_init=False)
             require(leaf.start in (term.Start.DRAW, term.Start.ONES), leaf, "a diagonal initialization law")
             return g.gain(x, name, dims(leaf), start=leaf.start)
         if isinstance(leaf, term.Fac):
             require(fn == "mul", t, "a multiplicative use of the output factor")
             return g.scale(x, factor, name)
         require(number(leaf) is not None, t, "a fixed scalar or a registered table contract")
+        require(known_scalar(leaf.value), t, "a certified nonzero constant scale")
         if fn == "add":
             return g.offset(x, name, value=leaf.value)
-        require(known_scalar(leaf.value), t, "a nonzero constant multiplier")
         return g.scale(x, ONE, name, base_factor=leaf.value)
 
-    return Reading(t, operands, build, edge(fn, leaf if inline else None), resource, lowered=lowered)
+    return Reading(t, operands, build, edge(fn, leaf if inline else None), resource, negative=signed_port)
 
 
 def activation(fn):
