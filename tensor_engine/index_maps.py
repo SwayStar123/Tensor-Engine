@@ -19,6 +19,7 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 from typing import TYPE_CHECKING, NamedTuple
 
+from .defn.memo import TupleIndex, scope, table
 from . import core, dataflow
 from .checks import Fired
 from .graph import Dim, Graph, Op, Tensor, conv_extent, exact_count
@@ -282,6 +283,7 @@ NOT_DERIVED = Extent(None, None, False)
 _BUILDING: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
 
+@scope()
 def extents(graph: Graph, building: bool = False) -> dict[Tensor, Extent]:
     """Per tensor, its `Extent`: a graph input's from its layout; an op's output from its inputs' through its
     `IndexMap` (`_related`), its axis and count else from its recorded layout (a count both give must agree: else an
@@ -427,6 +429,7 @@ def _related(m: IndexMap, ins: list[Extent]) -> tuple:
     return NOT_DERIVED
 
 
+@scope()
 def broadcast_extent(ins: list[Extent]) -> Extent:
     """A broadcast's query extent: exact singletons do not set its count against other inputs."""
     from .counts import POSITION_FREE, broadcast
@@ -436,6 +439,7 @@ def broadcast_extent(ins: list[Extent]) -> Extent:
                   bool(kept) and all(e.sequence for e in kept))
 
 
+@scope()
 def _broadcast(axes: list):
     """The extent of positions kept from inputs of extents ``axes``: the one they share, one of exactly one position
     broadcast against the others'; one of at least two positions, which the others match or broadcast against; None
@@ -443,16 +447,19 @@ def _broadcast(axes: list):
     placed = [a for a in axes if a is not FREE]
     if not placed:
         return FREE
-    if wide := [a for a in placed if a is not None and at_least(a, 2)]:
-        return wide[0]
-    from .defn.memo import TupleIndex
-    index = TupleIndex()
-    found = {index.key(a): a for a in placed if not _one(a)} or {index.key(a): a for a in placed}
+    index = table(_broadcast).setdefault(TupleIndex, TupleIndex())
+    distinct = {index.key(a): a for a in placed}
+    if len(distinct) == 1:
+        return placed[0]
+    for a in distinct.values():
+        if a is not None and at_least(a, 2):
+            return a
+    found = {k: a for k, a in distinct.items() if not _one(a)} or distinct
     return next(iter(found.values())) if len(found) == 1 else None
 
 
 def _one(extent) -> bool:
-    return extent is not FREE and extent is not None and exact_count(extent) == 1
+    return extent is not FREE and extent is not None and exact_count(extent, _memo=table(_one)) == 1
 
 
 # ----- the verified core's protocol (`Core/ReadsApi.lean`) ----------------------------------------------------------

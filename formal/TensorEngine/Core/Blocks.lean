@@ -3,6 +3,7 @@
    equality of the two tensors' dimensions or of their marginal laws. -/
 import TensorEngine.Core.ScalarApi
 import TensorEngine.Core.ScaleCodec
+import TensorEngine.Core.Reads
 
 namespace TensorEngine.Core.Blocks
 
@@ -285,30 +286,85 @@ def agrees : List Nat → List Nat → Bool
   | a :: xs, b :: ys => (a == 0 || a == b) && agrees xs ys
   | _, _ => false
 
-/-- One physical label occurrence in execution order. An index map
-    either produces a fresh length (zero denotes missing evidence)
-    or reads a previous slot, numbered from one. In particular Mod
-    without a count takes the operand's actual length, not its label. -/
-structure Image where
-  source : Nat
-  size : Nat
-  expected : Nat
+/-- A straight-line program of physical lengths. Each reference is
+    an earlier occurrence, including the operand of an implicit Mod.
+    Unsupported maps have no image, not a guessed declared length. -/
+inductive Image
+  | unknown
+  | literal (n : Nat)
+  | atom (i : Nat)
+  | plus (i j : Nat)
+  | quotient (i j : Nat)
+  | gather (indices : List Int)
+  | slice (i : Nat) (lo hi step : Option Int)
+  | roll (i : Nat) (count : Option Nat)
+  | radix (i : Nat)
+  | expand (i : Nat)
+  | require (i j : Nat)
 
-def Image.length (x : Image) (st : Array Nat) :=
-  match x.source with
-  | 0 => x.size
-  | i + 1 => st[i]?.getD 0
+/-- A fixed length or an exact integer multiple of one symbolic axis. -/
+abbrev Length := Nat × Option Nat
 
-def images (st : Array Nat) : List Image → Bool
+def getLength (st : Array (Option Length)) (i : Nat) := st[i]?.join
+
+def spanOf (n : Nat) (lo hi step : Option Int) := (Reads.sliceLen n lo hi step).toNat
+
+def Image.length (x : Image) (st : Array (Option Length)) : Option Length :=
+  let get := getLength st
+  match x with
+  | .unknown | .require .. => none
+  | .literal n => some (n, none)
+  | .atom i => some (1, some i)
+  | .gather ids => some (ids.length, none)
+  | .roll i count => get (count.getD i)
+  | .radix i | .expand i => get i
+  | .plus i j => do
+    let a ← get i
+    let b ← get j
+    if a.2 == b.2 then some (a.1 + b.1, a.2) else none
+  | .quotient i j => do
+    let a ← get i
+    let b ← get j
+    if b.2.isNone && b.1 != 0 && a.1 % b.1 == 0 then some (a.1 / b.1, a.2) else none
+  | .slice i lo hi step => do
+    let a ← get i
+    if a.2.isNone then some (spanOf a.1 lo hi step, none)
+    else if lo.getD 0 == 0 && hi.isNone && step.getD 1 == 1 then some a else none
+
+def Image.ok (x : Image) (st : Array (Option Length)) :=
+  match x with
+  | .require i j => (getLength st i).isSome && getLength st i == getLength st j
+  | _ => true
+
+def images (st : Array (Option Length)) : List Image → Bool
   | [] => true
-  | x :: xs =>
-    let n := x.length st
-    (x.expected == 0 || x.expected == n) && images (st.push n) xs
+  | x :: xs => if x.ok st then images (st.push (x.length st)) xs else false
+
+def optInt : Parser (Option Int) := do
+  if ← flag then return some (← int) else return none
+
+def parseImage : Parser Image := do
+  match ← token with
+  | "?" => return .unknown
+  | "n" => return .literal (← nat)
+  | "a" => return .atom (← nat)
+  | "+" => return .plus (← nat) (← nat)
+  | "/" => return .quotient (← nat) (← nat)
+  | "g" => return .gather (← repeatP int (← nat))
+  | "s" => return .slice (← nat) (← optInt) (← optInt) (← optInt)
+  | "m" => return .roll (← nat) none
+  | "M" => return .roll (← nat) (some (← nat))
+  | "r" => return .radix (← nat)
+  | "b" => return .expand (← nat)
+  | "=" => return .require (← nat) (← nat)
+  | _ => throw "unknown image instruction"
 
 def checkImages : Parser String := do
-  let xs ← repeatP (Image.mk <$> nat <*> nat <*> nat) (← nat)
+  let mut xs := #[]
+  for _ in [:← nat] do
+    xs := xs.push (← parseImage)
   if !(← get).isEmpty then throw "trailing input"
-  return toString (images #[] xs)
+  return toString (images #[] xs.toList)
 
 def checkFrame : Parser String := do
   let ok := agrees (← ids) (← ids)

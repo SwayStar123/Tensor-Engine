@@ -8,53 +8,111 @@ import TensorEngine.Proofs.Core.ScalarTerm
 
 namespace TensorEngine.Core.Blocks
 
-/-- A nonzero size token denotes the same concrete length at every
-    reference in one build. Unmeasured slots may have *any* length. -/
-def Describes (build : Nat → Nat) (token actual : Nat) :=
-  token = 0 ∨ build token = actual
+/-- A count DAG read in physical occurrence order. The unmeasured
+    instruction can stand for an arbitrary extent at this position. -/
+def Image.eval (axis : Nat → Nat) (v : Array Nat) (unknown : Nat) : Image → Nat
+  | .unknown | .require .. => unknown
+  | .literal n => n
+  | .atom i => axis i
+  | .gather ids => (ids.map (fun _ => ())).length
+  | .roll i none => v[i]?.getD 0
+  | .roll _ (some i) | .radix i | .expand i => v[i]?.getD 0
+  | .plus i j => v[i]?.getD 0 + v[j]?.getD 0
+  | .quotient i j => v[i]?.getD 0 / v[j]?.getD 0
+  | .slice i lo hi step => spanOf (v[i]?.getD 0) lo hi step
 
-inductive ImageRun (build : Nat → Nat) : Array Nat → List Image → List Nat → Prop
-  | done {v} : ImageRun build v [] []
-  | next {v x xs n ns} :
-    (match x.source with
-     | 0 => Describes build x.size n
-     | i + 1 => v[i]? = some n) →
-    ImageRun build (v.push n) xs ns → ImageRun build v (x :: xs) (n :: ns)
+def interpretLength (axis : Nat → Nat) (a : Length) :=
+  a.1 * (a.2.map axis).getD 1
 
-/-- Every required occurrence, including those reached through a
-    chain of copied axes, agrees with its executed physical width. -/
-theorem images_sound {build xs ns} (ok : images #[] xs) (run : ImageRun build #[] xs ns) :
-    List.Forall₂ (fun x n => Describes build x.expected n) xs ns := by
-  suffices go : ∀ {st v : Array Nat} {ys ms}, images st ys → ImageRun build v ys ms →
-      st.size = v.size → (∀ i : Nat, Describes build (st[i]?.getD 0) (v[i]?.getD 0)) →
-      List.Forall₂ (fun x n => Describes build x.expected n) ys ms by
-    exact go ok run rfl (by simp [Describes])
-  intro st v ys ms good exec
-  induction exec generalizing st with
-  | done => exact fun _ _ => .nil
-  | @next v x xs n ns h _ ih =>
-    intro len valid
-    simp only [images, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at good
-    have here : Describes build (x.length st) n := by
-      unfold Image.length
-      cases e : x.source with
-      | zero => simpa [e] using h
-      | succ i =>
-        rw [e] at h
-        have at_i := valid i
-        rw [show v[i]? = some n from h] at at_i
-        exact at_i
-    constructor
-    · rcases good.1 with h0 | eq
-      · exact Or.inl h0
-      rw [eq]
-      exact here
-    apply ih good.2 (by simp [len])
-    intro i
-    rw [Array.getElem?_push, Array.getElem?_push, len]
-    split
-    · exact here
-    exact valid i
+def Accurate (axis : Nat → Nat) (st : Array (Option Length)) (v : Array Nat) :=
+  st.size = v.size ∧ ∀ i a, getLength st i = some a → v[i]?.getD 0 = interpretLength axis a
+
+private theorem image_step {axis st v} (h : Accurate axis st v)
+    {x : Image} {a : Length} (known : x.length st = some a) (u : Nat) :
+    Image.eval axis v u x = interpretLength axis a := by
+  cases x <;> simp only [Image.length, Image.eval, Option.bind_eq_bind, Option.bind_eq_some_iff,
+    Option.some.injEq, reduceCtorEq] at known ⊢
+  · subst a
+    simp [interpretLength]
+  · subst a
+    simp [interpretLength]
+  · obtain ⟨b,hb,c,hc,k⟩ := known
+    split at k
+    · rename_i same
+      rw [h.2 _ _ hb, h.2 _ _ hc, ← Option.some.inj k]
+      simp only [interpretLength, beq_iff_eq.mp same, add_mul]
+    contradiction
+  · obtain ⟨b,hb,c,hc,k⟩ := known
+    split at k
+    · rename_i divide
+      simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, bne_iff_ne, beq_iff_eq] at divide
+      rw [h.2 _ _ hb, h.2 _ _ hc, ← Option.some.inj k]
+      simp only [interpretLength, divide.1.1, Option.map_none, Option.getD_none, mul_one]
+      rw [Nat.mul_comm b.1, Nat.mul_div_assoc _ (Nat.dvd_of_mod_eq_zero divide.2), Nat.mul_comm]
+    contradiction
+  · subst a
+    simp [interpretLength]
+  · rename_i i lo hi step
+    obtain ⟨b,hb,k⟩ := known
+    rw [h.2 _ _ hb]
+    split at k
+    · rename_i fixed
+      rw [← Option.some.inj k]
+      simp [interpretLength, Option.isNone_iff_eq_none.mp fixed]
+    split at k
+    · rename_i full
+      rw [← Option.some.inj k]
+      simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at full
+      obtain ⟨⟨start,rfl⟩,stride⟩ := full
+      cases lo <;> cases step <;> simp_all [spanOf, Reads.sliceLen, Reads.indices]
+    contradiction
+  · rename_i i count
+    cases count <;> exact h.2 _ _ known
+  · exact h.2 _ _ known
+  · exact h.2 _ _ known
+
+def Image.consistent (v : Array Nat) : Image → Prop
+  | .require i j => v[i]?.getD 0 = v[j]?.getD 0
+  | _ => True
+
+def Matches (axis unknown : Nat → Nat) (v : Array Nat) : List Image → Prop
+  | [] => True
+  | x :: xs =>
+    x.consistent v ∧ Matches axis unknown (v.push (x.eval axis v (unknown v.size))) xs
+
+/-- All requested images agree in every build, under arbitrary values
+    for the unsupported occurrences. No assumed equality of fresh lengths. -/
+theorem images_sound {xs} (ok : images #[] xs) (axis unknown : Nat → Nat) :
+    Matches axis unknown #[] xs := by
+  suffices go : ∀ {st v ys}, Accurate axis st v → images st ys → Matches axis unknown v ys by
+    exact go ⟨rfl, by simp [getLength]⟩ ok
+  intro st v ys h good
+  induction ys generalizing st v with
+  | nil => trivial
+  | cons x xs ih =>
+    rw [images] at good
+    split at good
+    · rename_i accepted
+      rw [Matches]
+      constructor
+      · cases x <;> try trivial
+        rename_i i j
+        simp only [Image.ok, Bool.and_eq_true, beq_iff_eq, Option.isSome_iff_exists] at accepted
+        obtain ⟨⟨a,ha⟩,eq⟩ := accepted
+        exact (h.2 i a ha).trans (h.2 j a (eq.symm.trans ha)).symm
+      apply ih _ good
+      refine ⟨by simp [h.1], fun i a hi => ?_⟩
+      unfold getLength at hi
+      rw [Array.getElem?_push, h.1] at hi
+      rw [Array.getElem?_push]
+      split at hi
+      · rename_i same
+        simp only [same, ite_true, Option.getD_some]
+        exact image_step h hi _
+      · rename_i diff
+        simp only [diff, ite_false]
+        exact h.2 _ _ hi
+    contradiction
 
 /-- A fixed table's broadcast result on compatible carriers. -/
 def expanded : List Nat → List Nat → List Nat
@@ -596,14 +654,6 @@ theorem agrees_sound {xs ys} (ok : agrees xs ys) :
         subst k
         exact (ok.1.resolve_left nz).symm
       | succ i => exact slots i k h nz
-
-/-- Use a single checked extent for a fixed gather. Repeated and
-    reordered indices count once per output slot, not once per source. -/
-theorem gather_sound {width count} (ok : assembled width [count])
-    {α β : Type} (src : α → β) (indices : List α) (length : indices.length = count) :
-    (indices.map src).length = width := by
-  simp only [assembled, Bool.and_eq_true, beq_iff_eq, List.sum_cons, List.sum_nil, add_zero] at ok
-  rw [List.length_map, length, ok.2]
 
 /-- Row-major Cat on the joined label. Coordinates outside the shape
     go to a sentinel slot; tensors are zero-extended there. -/

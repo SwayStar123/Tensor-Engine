@@ -24,7 +24,8 @@ MOMENTS = Stated(
     "from matching cuts: a block with a different positional covariance can cancel or sum coherently. The "
     "reader's whole forward and change moment bounds need not be attained by heterogeneous blocks. "
     "Scalar transports use the same fixed nonzero gain at both endpoints and on the adjoint. As with exact "
-    "zero products, support results require all intermediate values and cotangents to be finite and divisors "
+    "zero products, the range screen uses normalized inputs and parameter draws. Support results require "
+    "all intermediate values and cotangents to be finite and divisors "
     "nonzero in the executed dtype; they do not prove numerical range for arbitrary data or parameters.")
 
 
@@ -150,60 +151,94 @@ def _leaf_axes(shape, labels):
 
 
 def _images(op, definition, index, shapes=None, inferred=None):
-    """Encode the image of each movement as an extent program. A reference
-    to a label reads the last shape registered by the interpreter; an
-    implicit Mod range reads the operand itself, even under a relabel."""
+    """Project physical occurrence references and count expressions, not
+    their lengths. A Mod without an extent references its actual operand,
+    whereas a count reads the interpreter's last binding for the label."""
     nodes = term.walk(definition.out, auxiliary=True)
     if not any(isinstance(n, term.Move) for n in nodes):
         return True
-    program, frames, latest = [], {}, {}
+    program, frames, latest, static = ["?"], {}, {}, {}
     required, result = False, None
 
-    def code(x):
-        if isinstance(x, Dim) and x.extent is not None:
-            x = x.extent
-        return index.key(x) + 1 if isinstance(x, (int, Dim, tuple)) or x == "batch" else 0
+    def emit(instruction):
+        program.append(instruction)
+        return len(program) - 1
 
-    def extent(x):
-        if isinstance(x, term.Label):
-            if x in latest:
-                return latest[x], 0
-            x = x.dim if x.extent == "infer" else x.extent
-        return 0, code(x)
+    def atom(value):
+        if isinstance(value, Dim) and value.extent is not None:
+            value = value.extent
+        if isinstance(value, int):
+            return emit(f"n {value}") if value >= 0 else 0
+        if isinstance(value, (Dim, tuple)) or value == "batch":
+            return emit(f"a {index.key(value)}")
+        return 0
 
-    def changes(ix, source, operands):
-        if isinstance(ix, term.Bc):
-            yield ix.axis, extent(ix.extent)
-        elif isinstance(ix, term.Mod):
-            yield ix.out, (source.get(ix.axis, 0), 0) if ix.extent is None else extent(ix.extent)
-        elif isinstance(ix, term.Gat) and ix.out is not None:
-            if isinstance(ix.ids, slice) and ix.axis in operands:
-                from ..physical_layout import fixed_extent
-                n = operands[ix.axis]
-                size = fixed_extent(("slice", n, ix.ids.start, ix.ids.stop, ix.ids.step))
+    def optional(n):
+        return "0" if n is None else f"1 {n}"
+
+    def window(source, bounds):
+        if not all(n is None or type(n) is int for n in bounds):
+            return 0
+        return emit(f"s {source} " + " ".join(map(optional, bounds)))
+
+    def count(root, *, bound=False):
+        # A movement's labels are bound in one frame. Static declarations
+        # can share a slot even across different movements in this program.
+        slots = {} if bound else static
+        pending = [root]
+        while pending:
+            x = pending.pop()
+            if id(x) in slots:
+                continue
+            if isinstance(x, term.Label):
+                if bound and x in latest:
+                    slot = latest[x]
+                else:
+                    slot = atom(x.dim if x.extent == "infer" else x.extent)
+            elif not isinstance(x, tuple) or x[0] == "input":
+                slot = atom(x)
             else:
-                size = len(ix.ids) if isinstance(ix.ids, tuple) else None
-            yield ix.out, (0, code(size))
+                kind, *args = x
+                subs = args[:1] if kind == "slice" else args
+                missing = [v for v in subs if id(v) not in slots]
+                if missing:
+                    pending.extend([x, *missing])
+                    continue
+                operands = [slots[id(v)][1] for v in subs]
+                if kind == "slice":
+                    slot = window(operands[0], args[1:])
+                elif kind == "add" and operands:
+                    slot = operands[0]
+                    for arg in operands[1:]:
+                        slot = emit(f"+ {slot} {arg}")
+                elif kind == "floordiv" and len(operands) == 2:
+                    slot = emit(f"/ {operands[0]} {operands[1]}")
+                else:
+                    slot = 0
+            slots[id(x)] = x, slot
+        return slots[id(root)][1]
+
+    def changes(ix, source):
+        if isinstance(ix, term.Bc):
+            yield ix.axis, emit(f"b {count(ix.extent, bound=True)}")
+        elif isinstance(ix, term.Mod):
+            i = source.get(ix.axis, 0)
+            yield ix.out, emit(f"m {i}" if ix.extent is None else f"M {i} {count(ix.extent, bound=True)}")
+        elif isinstance(ix, term.Gat) and ix.out is not None:
+            if isinstance(ix.ids, slice):
+                yield ix.out, window(source.get(ix.axis, 0), (ix.ids.start, ix.ids.stop, ix.ids.step))
+            elif isinstance(ix.ids, tuple):
+                yield ix.out, emit(f"g {sequence(ix.ids)}")
+            else:
+                yield ix.out, 0
         elif isinstance(ix, term.Radix):
             for out, size in zip(ix.outs, ix.extents or ix.outs, strict=True):
-                if isinstance(size, tuple):
-                    # The count expression names labels in the operand's frame.
-                    # Only substitute known physical axes, never declared powers.
-                    from .memo import map_tuples
-
-                    def bind(x):
-                        return operands[x] if isinstance(x, term.Label) else x
-                    try:
-                        size = map_tuples(size, bind)
-                    except KeyError:
-                        size = None
-                yield out, extent(size)
+                yield out, emit(f"r {count(size, bound=True)}")
         elif isinstance(ix, term.Aff):
-            yield ix.window, (0, 0)
+            yield ix.window, 0
             if ix.tap is not None:
-                yield ix.tap, (0, 0)
+                yield ix.tap, 0
 
-    leaves = {}
     # run.interpret binds all inputs and parameters before the other instructions.
     for node in sorted(nodes, key=lambda n: not isinstance(n, (term.Input, term.Param))):
         source, writes = {}, {}
@@ -214,30 +249,25 @@ def _images(op, definition, index, shapes=None, inferred=None):
             widths = _leaf_axes(op.param.shape, node.labels)
         else:
             widths = {}
-        leaves[node] = widths
         if isinstance(node, term.Move) and not isinstance(node.ix, term.Cat):
             source = frames[node.args[0]]
             latest.update(source)  # _move rebinds its operand before evaluating counts
-            writes = dict(changes(node.ix, source, leaves[node.args[0]]))
+            writes = dict(changes(node.ix, source))
         frame = {}
         for label in node.labels:
-            ref, size = writes.get(label, (source.get(label, 0), code(widths.get(label))))
-            target = 0
             if label in writes:
                 if label.sort == term.FEATURE:
-                    target = code(label.dim)
+                    target = count(label.dim)
                 else:
-                    # Batch and row slots are just as capable of broadcasting
-                    # as features. Check every written label, including Radix.
                     if result is None:
                         shape = inferred if inferred is not None else op.output.physical_layout
                         result = _leaf_axes(shape, definition.out.labels)
-                    target = code(result.get(label, label.extent))
-                if not target:
-                    return False
+                    target = count(result.get(label, label.extent))
                 required = True
-            program.append(f"{ref} {size} {target}")
-            frame[label] = len(program)
+                emit(f"= {writes[label]} {target}")
+                frame[label] = writes[label]
+            else:
+                frame[label] = source[label] if label in source else count(widths.get(label))
         latest.update(frame)
         frames[node] = frame
     return not required or core.ask(f"blocks.images {sequence(program)}") == "true"
@@ -536,7 +566,15 @@ def _guarded_region(graph, readers):
                     not op.has_factor or op.factor is None or core.le(op.factor, Mono()) is not True):
                 missing.add(op.output)
                 continue
-            gains = sequence([scalar._number(op.attrs.get("base_factor", 1))])
+            constants = [op.attrs.get("base_factor", 1)]
+            if op.param is not None:
+                if (op.param.pretrained is not None or op.param.init_law == "rescaled" or
+                        any(isinstance(n, term.Param) and n.differential is not None for n in nodes)):
+                    missing.add(op.output)
+                    continue
+                if op.param.init_constant is not None:
+                    constants.append(op.param.init_constant)
+            gains = sequence(map(scalar._number, constants))
             evidence = sequence(_range_evidence(op, nodes))
             if not of(op).divisor_nonzero(op, [False] * len(op.inputs)):
                 missing.add(op.output)
@@ -763,7 +801,28 @@ def guarded(graph):
 @reading()
 def region(graph):
     revision()
-    return _current(graph)[4]
+    return _qualified_region(graph, len(graph.ops))
+
+
+@dependent
+def _qualified_region(graph, length):
+    tensors, params = _current(graph)[4]
+    dead = permanent(graph)
+    if not dead:
+        return tensors, params
+    # A conditional zero can also remove an edge of a sibling loss.
+    # Include consumers of those actual masks, not every user of their source.
+    visible = set(dead)
+    for op in graph.ops:
+        if any(t.name in visible for t in op.inputs):
+            visible.add(op.output.name)
+    extra = set()
+    for op in reversed(graph.ops):
+        if op.output.name in visible:
+            visible.update(t.name for t in op.inputs)
+            if op.param is not None:
+                extra.add(op.param.name)
+    return tensors, params | extra
 
 
 @dependent
@@ -772,7 +831,7 @@ def _permanent(graph, length):
     from ..onset import _zeros, zero_params
     frozen = zero_params(graph) - {p for p, param in graph.params.items() if param.trainable}
     zeros = _zeros(graph, {p: p in frozen for p in graph.params})
-    return frozenset(t for t in region(graph)[0] if zeros[t])
+    return frozenset(t for t in _current(graph)[4][0] if zeros[t])
 
 
 @reading()

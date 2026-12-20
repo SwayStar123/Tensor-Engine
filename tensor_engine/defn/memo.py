@@ -222,15 +222,20 @@ def snapshot(records, *, syntax=False, structural=False):
     Keep table objects for content checks even during a structural memo scope."""
     from dataclasses import fields, is_dataclass
     from fractions import Fraction
+    from ..graph import _TensorSource
     import numpy as np
     torch = sys.modules.get("torch")
     nodes, slots, tables, queue = [], {}, [], []
 
     def node(value):
-        if id(value) not in slots:
-            slots[id(value)] = len(queue)
+        # Pickling may change the sharing of immutable scalar objects.
+        identity = id(value)
+        if type(value) in (str, bytes, int, float, Fraction, bool, type(None)):
+            identity = type(value), value.hex() if type(value) is float else value
+        if identity not in slots:
+            slots[identity] = len(queue)
             queue.append(value)
-        return slots[id(value)]
+        return slots[identity]
 
     node(records)
     for value in queue:  # each child is queued once, independent of graph depth
@@ -240,6 +245,8 @@ def snapshot(records, *, syntax=False, structural=False):
             key = tuple(map(node, value))
         elif isinstance(value, (str, bytes, int, float, Fraction, type(None))):
             key = value
+        elif (syntax or structural) and isinstance(value, _TensorSource):
+            key = None  # an identity-only graph marker: node numbering already preserves aliases
         elif (syntax or structural) and is_dataclass(value) and not isinstance(value, type):
             key = tuple((f.name, node(getattr(value, f.name))) for f in fields(value) if f.init)
         elif (syntax or structural) and isinstance(value, slice):
@@ -255,7 +262,8 @@ def snapshot(records, *, syntax=False, structural=False):
             tables.append(handle)
         else:
             key = IdentityKey(value)
-        nodes.append((type(value), key))
+        kind = type(value)
+        nodes.append(((kind.__module__, kind.__qualname__), key))
     return tuple(nodes), tuple(tables)
 
 

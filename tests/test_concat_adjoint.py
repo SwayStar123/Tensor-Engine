@@ -1412,6 +1412,58 @@ def test_table_bindings_survive_function_transforms_and_structural_copies():
     assert g.tensors["bad"].producer.attrs["table_value"].all()
 
 
+@pytest.mark.parametrize("constant", [1., 512.])
+def test_constant_parameter_values_enter_the_carrier_screen(constant):
+    from tensor_engine.defn import blocks
+    from tensor_engine.torch_model import GraphModel, Shape
+    g, y = _two_blocks()
+    g.init_laws["c"] = "const"
+    g.init_constants["c"] = constant
+    v = g.input("v", y.dims, encoding="dense")
+    c = g.bias(g.zero(v), "c", zero_init=False)
+    g.loss(g.mul(g.mul(c, c, "sq"), y, "R"), MSE)
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    model = GraphModel(g, d, rules, Shape({k: d.base_size for k, d in g.dims.items()}, {}, {})).half()
+    inputs = {"x": torch.ones(1, 1, 2).half(), "v": torch.ones(1, 1, 3).half()}
+    value = model(None, inputs=inputs)[0][0]
+    grad, = torch.autograd.grad(value.sum(), model.params["W__0"])
+    if constant == 1:
+        assert not grad.count_nonzero() and rules["W"].lr is None and blocks.guarded(g)
+    else:
+        assert grad.isnan().all() and rules["W"].lr is not None and not blocks.guarded(g)
+
+
+def test_a_sibling_reading_a_masked_operand_needs_the_zero_premise():
+    from tensor_engine.assumptions import GRADIENT_CUT_PARAMETER, ZERO_PRODUCTS
+    from tensor_engine.onset import gradient_cut
+    g, y = _two_blocks()
+    g.loss(y, MSE)
+    extra = g.linear(g.tensors["x"], g.dims["p"], "extra")
+    g.loss(g.mul(g.tensors["zero(W)"], extra, "other"), MSE)
+    assert not gradient_cut(g)
+    d = te.derive_for(g, te.ADAM)
+    rule = te.parameterize(d, te.ADAM)["extra"]
+    assert rule.lr is None and ZERO_PRODUCTS in d.unstepped["extra"]
+    assert ZERO_PRODUCTS in rule.assumes and GRADIENT_CUT_PARAMETER not in rule.assumes
+
+
+def test_a_pickled_binding_preserves_live_and_stale_graph_checks():
+    from tensor_engine.defn import blocks
+    import pickle
+    g, _ = _mix()
+    d = pickle.loads(pickle.dumps(te.derive_for(g, te.ADAM)))
+    rules = pickle.loads(pickle.dumps(te.parameterize(d, te.ADAM)))
+    assert rules["W1"].eps == te.Mono.of(width=-1)
+    blocks.check_rules(g, rules)
+    join = next(iter(blocks.peers(d.graph)))
+    join.inputs = join.inputs[::-1]
+    with pytest.raises(DerivationError, match="concat evidence changed"):
+        te.parameterize(d, te.ADAM)
+    with pytest.raises(DerivationError, match="concat evidence changed"):
+        blocks.check_rules(d.graph, rules)
+
+
 def test_shared_tensor_uses_can_read_different_coordinates_in_the_range_pass():
     from tensor_engine.defn import blocks, scalar
     g = te.Graph()
@@ -2564,6 +2616,33 @@ def test_removing_the_last_pair_does_not_make_another_phase_exportable():
     for view in (e, reading(e, e.scales), init_reading(e, "training")):
         with pytest.raises(DerivationError, match="concat evidence changed"):
             te.parameterize(view, te.ADAM)
+
+
+def test_broadcast_shares_singleton_evidence_across_fanout_and_prefixes(monkeypatch):
+    from tensor_engine import graph, index_maps
+    from tensor_engine.defn.memo import scope
+
+    class Visits(dict):
+        reads = 0
+
+        def __contains__(self, key):
+            self.reads += 1
+            return super().__contains__(key)
+
+    real = graph.count_value
+    visits = Visits()
+
+    def track(expr, leaf, *, _memo):
+        return real(expr, leaf, _memo=_memo.setdefault("instrumented", visits))
+
+    monkeypatch.setattr(graph, "count_value", track)
+    with scope(fresh=True):
+        expr = ("input", "x", 1)
+        for _ in range(128):
+            expr = ("slice", expr, 0, None, 1)
+            assert index_maps._broadcast([expr] * 8 + [1]) is expr
+        assert index_maps._broadcast([expr] * 128) is expr
+    assert 0 < visits.reads < 16 * 128
 
 
 def test_symbolic_position_dags_reach_derivation_without_unfolding(monkeypatch):

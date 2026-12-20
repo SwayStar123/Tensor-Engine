@@ -136,7 +136,7 @@ class _Unfixed(Exception):
     """A count expression's leaf with no value at every shape."""
 
 
-def exact_count(expr: CountExpr, *, positions=None, undeclared=None) -> int | None:
+def exact_count(expr: CountExpr, *, positions=None, undeclared=None, _memo=None) -> int | None:
     """The count at every shape. Optional fixed position bindings and a trial extent for
     fixed dimensions lacking a declared size let a statistic distinguish those unknowns."""
     def leaf(value):
@@ -149,9 +149,11 @@ def exact_count(expr: CountExpr, *, positions=None, undeclared=None) -> int | No
             base, scale = positions.get(value[1:], (None, None))
             if base is not None and scale == ONE:
                 return base
+        if _memo is not None:
+            return None
         raise _Unfixed
     try:
-        return count_value(expr, leaf)
+        return count_value(expr, leaf, _memo=_memo)
     except _Unfixed:
         return None
 
