@@ -56,19 +56,20 @@ def candidates(schema, n):
     """Try shape witnesses by type and list cardinality. Slot names only bind keyword arguments."""
     args, kwargs = [], {}
     types = [str(a.real_type) for a in schema.arguments]
-    defaults = {"int": 1, "bool": "Optional[Tensor]" in types, "float": 0.25, "number": 2,
+    counts = Counter(types)
+    defaults = {"int": 1, "bool": "Optional[Tensor]" in counts, "float": 0.25, "number": 2,
                 "Optional[number]": 2, "List[Tensor]": "peers"}
     for a, t in zip(schema.arguments, types):
         if a.alias_info and a.alias_info.is_write:
             raise NoProbe(f"writable argument {a.name}")
         if a.has_default_value() and t not in ("Optional[number]", "Optional[Tensor]"):
-            if t == "int" and types.count(t) == 1 and a.default_value == 0:
+            if t == "int" and counts[t] == 1 and a.default_value == 0:
                 kwargs[a.name] = 1
             continue
         if t == "Tensor" or t == "Optional[Tensor]" and a.has_default_value():
             if "peer" in args and a.has_default_value():
                 continue
-            if "peer" in args and (types.count("Tensor") != 3 or "Optional[Tensor]" in types):
+            if "peer" in args and (counts["Tensor"] != 3 or "Optional[Tensor]" in counts):
                 raise NoProbe(f"no shape or dtype witness for additional tensor {a.name}")
             value = "matrix" if "peer" in args else "peer" if "x" in args else "x"
         elif t in ("List[int]", "Optional[List[int]]"):
@@ -83,7 +84,7 @@ def candidates(schema, n):
             args.append(value)
     if "x" not in args and "peers" not in args:
         raise NoProbe("no activation input")
-    if types.count("int") > 2 and "Optional[Tensor]" in types:
+    if counts["int"] > 2 and "Optional[Tensor]" in counts:
         raise NoProbe("no witness relating tensor extents to integer counts")
     shapes = [(BATCH, n)]
     if "peer" in args:
@@ -378,10 +379,15 @@ def run(build, stock, evidence):
         status = (Status.UNREACHED if name in d.unreached else Status.UNSTEPPED if name in d.unstepped
                   else Status.STEPPED if p.trainable else Status.FROZEN)
         stepped = status is Status.STEPPED
-        if (rule.param != name or rule.status is not status or (name in updates) != stepped
-                or rule.update != updates.get(name)
-                or (not isinstance(rule.lr, (Mono, Envelope)) if stepped else rule.lr is not None)):
-            raise NoProbe(f"{name}: inconsistent update status, descriptor or learning rate")
+        if rule.param != name or rule.status is not status or (name in updates) != stepped or rule.update != updates.get(name):
+            raise NoProbe(f"{name}: inconsistent update status or descriptor")
+        result = d.params.get(name)
+        damped = stepped and optimizer.has_eps(result.param, result.geometry)
+        fields = ((rule.multiplier, True), (rule.init_std, result is not None and result.sigma is not None),
+                  (rule.eps, damped), (rule.lr, stepped), (rule.weight_decay, stepped),
+                  (rule.one_minus_beta1, stepped), (rule.one_minus_beta2, stepped))
+        if any(not isinstance(value, (Mono, Envelope)) if required else value is not None for value, required in fields):
+            raise NoProbe(f"{name}: inconsistent update coefficients")
     evidence.expected = {(name, t) for name, (t, *_) in updates.items()}
     shape = Shape(traced.base_sizes, traced.ratios(traced.bases), {})
     step = step_constants(GraphModel(traced.graph, d, rules, shape), optimizer, batch=BATCH, betas=betas,
@@ -409,12 +415,18 @@ def run(build, stock, evidence):
         rendered = engine.EngineOptimizer(groups(False)).param_groups
         if {(g["name"], g["transform"]) for g in rendered} != evidence.expected:
             raise NoProbe("executed and derived parameter updates differ")
+        # At the reference build every rendered factor is one, including complements of clocks.
+        for g in rendered:
+            base_eps = eps if rules[g["name"]].eps is not None else None
+            if (g["lr"], g["betas"], g.get("eps"), g["weight_decay"]) != (lr, betas, base_eps, decay or 0.):
+                raise NoProbe("engine groups differ from reference settings")
         if transform:
             evidence.stock_check = True
-            bound = groups(True)
+            bound = stock(groups(True)).param_groups
             if any(g["stock"] != transform.stock for g in bound):
                 return "unmapped", "rendered update has no matching stock binding"
-            stock(bound)
+            if any(g.get(key) != value for g in bound for key, value in defaults.items()):
+                raise NoProbe("stock groups differ from optimizer defaults")
     else:
         emitted = set().union(*evidence.nodes.values())
         evidence.info["kinds"] = sorted({o.kind for o in emitted})
