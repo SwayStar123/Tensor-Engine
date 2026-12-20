@@ -22,12 +22,13 @@ from torch.utils._pytree import tree_leaves
 import tensor_engine as engine
 from tensor_engine import ADAM, MSE, Chain, core, derive_for, frontend, parameterize, trace
 from tensor_engine.assumptions import DataLaw
-from tensor_engine.calculus import STOCK_TRANSFORMS, Transform, Wrapper
+from tensor_engine.calculus import STOCK_TRANSFORMS, Transform, Wrapper, update_descriptors
 from tensor_engine.defn import linear_step
 from tensor_engine.errors import REFUSALS
+from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.graph import Op
 from tensor_engine.onset import gradient_tracked
-from tensor_engine.parameterization import rule_for
+from tensor_engine.parameterization import Status, rule_for
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.step_constants import ParamStep, StepConstants, StepResponse, _Entry, step_constants
@@ -371,8 +372,17 @@ def run(build, stock, evidence):
             betas = defaults.get("betas", (defaults.get("momentum", DEFAULT_BETAS[0]), DEFAULT_BETAS[1]))
     d = derive_for(traced.graph, optimizer)
     rules = parameterize(d, optimizer)
-    valid = {name: rule_for(rules, name, p.trainable) for name, p in traced.graph.params.items()}
-    evidence.expected = {(name, r.update[0]) for name, r in valid.items() if r.lr is not None}
+    updates = update_descriptors(optimizer, d.params)
+    for name, p in traced.graph.params.items():
+        rule = rule_for(rules, name, p.trainable)
+        status = (Status.UNREACHED if name in d.unreached else Status.UNSTEPPED if name in d.unstepped
+                  else Status.STEPPED if p.trainable else Status.FROZEN)
+        stepped = status is Status.STEPPED
+        if (rule.param != name or rule.status is not status or (name in updates) != stepped
+                or rule.update != updates.get(name)
+                or (not isinstance(rule.lr, (Mono, Envelope)) if stepped else rule.lr is not None)):
+            raise NoProbe(f"{name}: inconsistent update status, descriptor or learning rate")
+    evidence.expected = {(name, t) for name, (t, *_) in updates.items()}
     shape = Shape(traced.base_sizes, traced.ratios(traced.bases), {})
     step = step_constants(GraphModel(traced.graph, d, rules, shape), optimizer, batch=BATCH, betas=betas,
                           base_lr=lr, data=DataLaw(gaussian_target_rms=1.))
@@ -440,6 +450,10 @@ def measure(op=None, stock=None):
     return evidence.report(op, stock, status, reason, failed)
 
 
+def effective(row):
+    return row["worst"] if row["class"] == "decomposed" else row["class"]
+
+
 def summary(rows, extra=()):
     counts = Counter(row["class"] for row in rows.values())
     d, n = counts["derived"], len(rows)
@@ -461,7 +475,7 @@ def main():
     discrete = Counter(r["class"] for r in ops.values() if r.get("autograd_untracked"))
     connectivity = Counter(r.get("disconnected") for r in ops.values() if r.get("autograd_untracked"))
     descriptors = {key: r.get("engine", r) for key, r in opts.items()}
-    kinds = sorted({k for row in ops.values() if row.get("worst", row["class"]) in ("derived", "hand")
+    kinds = sorted({k for row in ops.values() if effective(row) in ("derived", "hand")
                     for k in row.get("kinds", ())})
     data = dict(master=sha, head=git("rev-parse", "HEAD"), torch=torch.__version__, verified_core=core.available(),
                 aten=ops, optimizers=opts, handled_kinds=kinds, registered_kinds=sorted(PRIMITIVES),
@@ -477,7 +491,7 @@ def main():
           f"primitive kinds handled: {len(kinds)} / {len(PRIMITIVES)}")
     groups = defaultdict(list)
     for name, row in (ops | {k: descriptors[k] if v["class"] == "unmapped" else v for k, v in opts.items()}).items():
-        status = row["worst"] if row["class"] == "decomposed" else row["class"]
+        status = effective(row)
         if status in ("refused", "crash"):
             message = row["reason"]
             for site in row.get("export", {}):
