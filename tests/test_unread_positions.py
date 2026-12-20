@@ -1060,9 +1060,9 @@ def _fitted(read: str):
     """A dense input's values and logits pooled over blocks growing along compression (``exact``: of `EXACT_BLOCK`),
     the loss reading a readout of: the pool (``direct``, ``exact``); a branch of the stream the pool starts, its update
     unread, so the pool reaches the loss through the branch read `position_reads` cuts only (``branched``); there, a
-    regrouping of the stream beside one of the input, an underived extent whose floor is bounded from the pool's
-    (``regrouped``), or of a second pool's stream, pooling the first (``chained``); the input, the pool reaching no loss
-    (``unread``)."""
+    slice of the stream beside a regrouping of the input, an underived extent, their sum's floor bounded from the
+    pool's (``regrouped``), or a slice of a second pool's stream, pooling the first (``chained``); the input, the pool
+    reaching no loss (``unread``)."""
     g = Graph()
     feats, d = g.dim("feats"), g.dim("d", width=1)
     h = g.linear(g.input("x", feats, encoding="dense"), d, "W_in")
@@ -1122,14 +1122,16 @@ def test_a_free_blocks_reads_rest_on_blocks_fit(monkeypatch):
 
 @pytest.mark.parametrize("read", ["regrouped", "chained"])
 def test_a_floor_bounded_from_a_fitted_ones_rests_on_its_block(read):
-    """A regroup's underived extent has at least one position of the pool's (``min``), at least as many as its inputs'
-    (``max``): the readout's floor nests the last pool's, and rests on that block alone (a chained pool's floor is its
-    own, not bounded from its input pool's)."""
+    """A regroup's underived extent has at least one position of its input's (``min``), a sum at least as many as its
+    inputs' (``max``); the stream's same-feature slice keeps its recorded extent and so the pool's floor: the readout's
+    floor nests the last pool's, and rests on that block alone (a chained pool's floor is its own, not bounded from its
+    input pool's)."""
     g = _fitted(read)
     based = index_maps._floors(g, index_maps._spans(g))
     pool = g.tensors["pooled2" if read == "chained" else "pooled"]
-    regrouped = ("min", based[pool][0], 1)
-    floor = ("max", regrouped, ("min", based[g.tensors["W_h"]][0], 1)) if read == "regrouped" else regrouped
+    floor = based[pool][0]
+    if read == "regrouped":
+        floor = ("max", floor, ("min", based[g.tensors["W_h"]][0], 1))
     assert based[g.tensors["W_out"]] == (floor, frozenset({pool}))
 
 
