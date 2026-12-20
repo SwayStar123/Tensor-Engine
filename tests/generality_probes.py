@@ -17,6 +17,7 @@ class Probe:
     torch_fn: Callable
     layout: str = "single"  # surrounding projections
     shipped: Callable | None = None  # independent graph decomposition where available
+    also_first_step: bool = False
 
 
 def c(x):
@@ -119,7 +120,7 @@ RESPELLINGS = {
     "softmax_noshift": Probe(probabilities, lambda x: x.softmax(-1), shipped=softmax),
     "softmax_mean_shift": Probe(lambda x: probabilities(x, shift="mean"), lambda x: x.softmax(-1), shipped=softmax),
     "softmax_live_max": Probe(lambda x: probabilities(x, shift="max"), lambda x: x.softmax(-1), shipped=softmax),
-    "half_mul": Probe(lambda x: co("mul", x, c(.5)), lambda x: x / 2, shipped=half),
+    "half_mul": Probe(lambda x: co("mul", x, c(.5)), lambda x: x / 2, shipped=half, also_first_step=True),
     "half_div": Probe(lambda x: co("div", x, c(2)), lambda x: x / 2, shipped=half),
     "half_left": Probe(lambda x: co("mul", c(.5), x), lambda x: x / 2, shipped=half),
     "gelu_tanh_hand": Probe(gelu, lambda x: F.gelu(x, approximate="tanh"), shipped=act("gelu_tanh")),
@@ -237,7 +238,6 @@ NOVEL = {
 }
 
 
-# Added after the original 23 novel terms (3a0fbc5f60).
 TEMPERATURE_VARIANTS = {
     "temp_extra_exp": Probe(lambda x: temperature_variant(x, "extra exp"), temperature,
                             shipped=half_softmax),

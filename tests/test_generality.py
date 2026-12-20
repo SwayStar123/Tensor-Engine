@@ -6,8 +6,10 @@ import torch
 
 from tensor_engine import ADAM, DerivationError, Graph, derive_for, parameterize, validate
 from tensor_engine.defn import term as t
+from tensor_engine.exponents import ONE
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import PRODUCT_COEFFICIENTS, rule_for
+from tensor_engine.primitives.base import derived_factor
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_model import GraphModel, Shape
 from tests.generality_probes import NOVEL, RESPELLINGS, TEMPERATURE_VARIANTS
@@ -83,6 +85,18 @@ def check_execution(model, ops, inputs, output, torch_fn):
     torch.testing.assert_close(torch.autograd.grad(actual, args, seed), torch.autograd.grad(expected, args, seed))
 
 
+def output_scales(result, output):
+    op = output.producer
+    return result.forward[output.name], derived_factor(op, result) if op.has_factor else ONE
+
+
+def check_first_step(g, result, base):
+    """First-step coverage and absence of "off" quantities are weaker than coefficient equality."""
+    checks = validate.conformance(g, ADAM, "width", derivation=result, base=base, ratios=(2, 8, 32), seeds=32)
+    assert validate.measured(checks) == validate.expected_quantities(g, first_step=True)
+    assert not validate.off(checks, validate.SMALL_SIZES)
+
+
 def run(probe):
     g, inputs, finish = surround(probe.layout)
     key = t.Label("k", t.KEY)
@@ -106,13 +120,15 @@ def run(probe):
 
     if probe.shipped is not None:
         ref, xs, finish_ref = surround(probe.layout)
-        finish_ref(probe.shipped(ref, *xs))
-        _, _, expected = derive(ref)
-        assert actual == expected
-    else:
-        checks = validate.conformance(g, ADAM, "width", derivation=result, base=base, ratios=(2, 8, 32), seeds=32)
-        assert validate.measured(checks) == validate.expected_quantities(g, first_step=True)
-        assert not validate.off(checks, validate.SMALL_SIZES)
+        ref_output = probe.shipped(ref, *xs)
+        finish_ref(ref_output)
+        reference, _, expected = derive(ref)
+        assert actual == expected, "parameter coefficients differ"
+        scales = output_scales(result, output)
+        expected_scales = output_scales(reference, ref_output)
+        assert scales == expected_scales, f"output scale and multiplier: {scales} != {expected_scales}"
+    if probe.shipped is None or probe.also_first_step:
+        check_first_step(g, result, base)
 
 
 @pytest.fixture(scope="module")
@@ -133,20 +149,25 @@ def test_generality(name, known):
 
 
 def score():
-    failed = set()
+    refused, wrong = set(), set()
     for name, probe in PROBES.items():
-        refusal = run(probe)
+        try:
+            refusal = run(probe)
+        except AssertionError as error:
+            wrong.add(name)
+            print(f"{name}: wrong: {error}")
+            continue
         if refusal is not None:
-            failed.add(name)
+            refused.add(name)
             print(f"{name}: {refusal}")
 
     def tally(group):
-        return f"{len(set(group) - failed)}/{len(group)}"
+        return f"{len(set(group) - refused - wrong)}/{len(group)}"
 
     unreferenced = {k for k, p in NOVEL.items() if p.shipped is None}
     print("unreferenced:", ", ".join(sorted(unreferenced)))
     print(f"respellings {tally(RESPELLINGS)}, novel {tally(NOVEL)}, unreferenced {tally(unreferenced)}, "
-          f"extra temperature variants {tally(TEMPERATURE_VARIANTS)}")
+          f"extra temperature variants {tally(TEMPERATURE_VARIANTS)}, wrong {len(wrong)}")
 
 
 if __name__ == "__main__":
