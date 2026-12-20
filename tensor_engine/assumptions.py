@@ -1494,9 +1494,9 @@ ROW_QUOTIENT_MOMENTS = Stated(
 
 SUM_SEPARATION = Stated(
     "signed sum separation",
-    "The sum of two square-integrable paths (values at init or changes) has RMS at least a uniform positive "
-    "fraction of their larger RMS. Sufficient: E[XY] ≥ -ρ RMS(X) RMS(Y) for some uniform 0 ≤ ρ < 1 "
-    "(noncancel_correlated), or one RMS uniformly smaller than the other. The upper bound is add_bound.")
+    "The two square-integrable paths (values at init or changes) satisfy E[XY] ≥ -ρ RMS(X) RMS(Y) for some "
+    "uniform 0 ≤ ρ < 1. Then noncancel_correlated gives the lower bound. Only the upper bound uses add_bound; "
+    "its separate lower theorem would require nonnegative correlation.")
 
 ORTHOGONAL_ADDENDS = Stated(
     "orthogonal addends",

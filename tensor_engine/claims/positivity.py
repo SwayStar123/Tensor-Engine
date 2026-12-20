@@ -848,7 +848,7 @@ OWN_UPDATE_READINGS = SIGN_OWN_UPDATE_READINGS | {
     ('linear', 'delta', 'flat_update_action', 0, 'factor+gain+mu+x0'):
         (ROW_SPACE_SHARE, NONCANCELLING_CHANGE_TERMS)}
 # a sum's or product's change terms, attained unless anticorrelated terms tie (`NONCANCELLING_CHANGE_TERMS`)
-SIGNED_CHANGE = f"conditional: add_bound given {SUM_SEPARATION.name}"
+SIGNED_CHANGE = f"conditional: noncancel_correlated given {SUM_SEPARATION.name}"
 TIES_CONDITIONAL = f"conditional: noncancel_sum given {NONCANCELLING_CHANGE_TERMS.name}"
 # the update terms: the Pairing area proves the first step descends, but not a constant uniform in N for its action
 _PAIRING = ("the Pairing area proves the first step pairs with its gradient (first_step_descent and the optimizers' "

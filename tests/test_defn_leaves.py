@@ -290,7 +290,17 @@ def test_shared_subexpressions_evaluate_once_per_graph_instruction(monkeypatch):
     with pytest.raises(DerivationError, match="shared expression"):
         rules.read(x, local=True)
     before = len(g.ops)
+    from tensor_engine.defn import memo
+    observe = memo._Scope.observe
+    seen = []
+
+    def observe_new(scope, op):
+        observe(scope, op)
+        seen.append(len(scope.objects))
+
+    monkeypatch.setattr(memo._Scope, "observe", observe_new)
     y = g.define(t.Defn(x), inputs, "diamond")
+    assert not seen
     evaluate = semantics.evaluate
     visits = []
 
@@ -477,7 +487,8 @@ def test_parameter_crop_is_an_injective_interval_not_padding():
     interval = replace(crop.ix, lo=("mul", -1, ("round", axis, 0)),
                        hi=("add", ("round", axis, Fraction(1, 2)), ("mul", -1, axis)))
     assert rules.instantiate(op, co("add", a, replace(crop, ix=interval)), p.rule_set) is p.rule_set
-    for changes in (dict(lo=1, hi=-1), dict(lo=1), dict(mode="replicate"), dict(fill=1.), dict(stride=2)):
+    for changes in (dict(hi=("round", axis, Fraction(-3, 4))), dict(lo=1, hi=-1), dict(lo=1),
+                    dict(mode="replicate"), dict(fill=1.), dict(stride=2)):
         moved = replace(crop, ix=replace(crop.ix, **changes))
         with pytest.raises(DerivationError):
             rules.instantiate(op, co("add", a, moved), p.rule_set)
@@ -518,8 +529,14 @@ def test_executed_divisor_requires_certification(monkeypatch, native, value):
     op.attrs.update(table_value=[value] * 8, table_divide=True)
     if not native:
         monkeypatch.setattr(core, "_LIB", None)
+    p = of(op)
     with pytest.raises(DerivationError, match="certified nonzero denominator"):
-        of(op)._rules(op)
+        p._rules(op)
+    a, = [v for v in t.walk(p.defn(op).out) if isinstance(v, t.Input)]
+    with pytest.raises(DerivationError, match="executed multiplier"):
+        rules.instantiate(op, co("mul", a, t.Fac()), p.rule_set)
+    assert MULTIPLIER_SCALE_BOUNDS in p.stated(op)
+    assert not p.decided(op)
 
 
 def test_nested_actions_get_separate_change_environments():
@@ -583,3 +600,32 @@ def test_signed_changes_need_separation_not_nonnegative_correlation():
     for i in range(2):
         premises = positivity.READINGS[y.producer.kind, "delta", "add_bound", i, f"dx{i}"]
         assert SUM_SEPARATION in premises and NONCANCELLING_CHANGE_TERMS not in premises
+
+
+def test_registered_hand_program_preserves_effects_and_arguments(monkeypatch):
+    from dataclasses import replace
+    from tensor_engine import rulelang as r
+    g, inputs, (x, y) = _graph(True)
+    op = g.add(*inputs, "sum").producer
+    p = of(op)
+    declared = p.rule_set
+    requested = rules.read(co("add", x, y))
+    actual = p.defn(op).out
+    assert rules.instantiate(op, actual, declared, requested=requested) is declared
+    for wrong in (replace(declared, forward=r.Under((DRAW_ACTION,), declared.forward)),
+                  replace(declared, backward=declared.backward[:-1]),
+                  replace(declared, forward=r.claim("ADD_FORWARD", a=r.Input(1), b=r.Input(1)))):
+        with monkeypatch.context() as patch:
+            patch.setitem(vars(p), "rule_set", wrong)
+            with pytest.raises(DerivationError, match="same claim program"):
+                rules.instantiate(op, actual, wrong, requested=requested)
+
+
+def test_random_action_does_not_claim_pathwise_gain_credit():
+    from tensor_engine.verification import verified
+    g, (x,), _ = _graph(False)
+    y = _reweighted(g, x)
+    g.loss(g.linear(y, g.dim("out"), "head"))
+    d = derive_for(g, ADAM)
+    assert {DRAW_ACTION, MULTIPLIER_SCALE_BOUNDS} <= set(d.stated)
+    assert {"gain_forward", "gain_backward"} <= set(verified(d).uncredited)

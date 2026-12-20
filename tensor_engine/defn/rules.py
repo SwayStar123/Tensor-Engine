@@ -243,14 +243,12 @@ def _activation(table):
 
 def _fixed_stated(self, op, assumptions=None):
     from ..primitives.base import loaded_table_stated
-    from .bounds import known_scale
-    return loaded_table_stated(self, op, assumptions) + (() if known_scale(op) else (MULTIPLIER_SCALE_BOUNDS,))
+    return loaded_table_stated(self, op, assumptions) + (() if _fixed_known(op) else (MULTIPLIER_SCALE_BOUNDS,))
 
 
 def _fixed_decided(op, assumptions):
     from ..assumptions import Decided, Decision
-    from .bounds import known_scale
-    if not known_scale(op):
+    if not _fixed_known(op):
         return ()
     return (Decided(MULTIPLIER_SCALE_BOUNDS.name, Decision.DERIVED,
                     f"{op.output.name}: a fixed nonzero finite multiplier per entry"),)
@@ -279,12 +277,17 @@ def parameter_interval(ix, stored, target):
             or target.dim is None or stored.dim.size != target.dim.size or ix.axis != stored
             or ix.window != target or ix.mode != "zeros" or ix.fill != 0 or ix.reverse
             or ix.tap is not None or ix.stride != 1 or ix.kernel != 1 or ix.dilation != 1):
-        return False
-    if cut := interval(ix):
-        lo, hi = cut
-        return all(isinstance(v, (int, Fraction)) for v in cut) and 0 <= lo < hi <= 1
-    left, right = (_crop_fraction(pad, stored) for pad in (ix.lo, ix.hi))
-    return left is not None and right is not None and 0 <= left < 1 - right <= 1
+        return None
+    cut = interval(ix)
+    if cut is None:
+        left, right = (_crop_fraction(pad, stored) for pad in (ix.lo, ix.hi))
+        if left is None or right is None:
+            return None
+        cut = left, 1 - right
+    lo, hi = cut
+    if all(isinstance(v, (int, Fraction)) for v in cut) and 0 <= lo < hi <= 1:
+        return cut
+    return None
 
 
 def broadcast_parameter(b):
@@ -294,7 +297,7 @@ def broadcast_parameter(b):
             return True
         case term.Move(ix=term.Aff() as ix, args=(term.Param(labels=(stored,)),), labels=(target,)):
             # An injective interval on the stored axis, with no padding or replication.
-            return parameter_interval(ix, stored, target)
+            return parameter_interval(ix, stored, target) is not None
         case term.Ein(args=(term.Pred(pred=("=", row, ("table", _, q, k))),
                             term.Param(labels=(first, *suffix)))):
             return (row == first and not row.dim.size.powers and q.sort == term.POSITION and k.sort == term.KEY
@@ -597,7 +600,13 @@ def _export(name, result, forward_homogeneity):
 def _replay_program(rules):
     """The typed expression syntax already used for replay, in direction and slot order."""
     from ..rulelang.lean import expr
-    return tuple((direction, tuple(map(expr, roots))) for direction, roots in rules.roots())
+    # The replay serializer erases premise-bearing nodes. Such effects require a term-derived rule.
+    def encode(root):
+        if any(isinstance(v, (r.Under, r.OnTestedInput)) for v in r.walk(root)):
+            raise DerivationError("need the same claim program including its premises")
+        return expr(root)
+
+    return tuple((direction, tuple(map(encode, roots))) for direction, roots in rules.roots())
 
 
 class ProductRules(r.RuleSet):
@@ -644,26 +653,37 @@ def _moment_reading(declared, op):
 
 def forward(declared, op, xs, p, ctx):
     """Select the conditional rule-language reading on the graph being evaluated, outside op memoisation."""
-    from .. import core, measurable
+    from .. import core, measurable, provenance
     from ..rulelang import semantics
     if declared.forward_homogeneity is None and len(xs) == 2 and p is None and hasattr(ctx, "graph"):
         choice = _moment_reading(declared, op)
         if choice:
             premise, alternative = choice
             bound = ctx.graph.tensors.get(op.output.name) is op.output
-            facts = measurable.analyse(ctx.graph).moments if bound and core.available() else {}
+            facts = {}
+            if bound and core.available():
+                facts = provenance.once_in_scope("arithmetic moments", id(ctx.graph), ctx.graph,
+                                                 lambda: measurable.analyse(ctx.graph)).moments
             if facts.get(op.output.name) != premise.name:
                 declared = alternative
     return semantics.forward(declared, op, xs, p, ctx)
 
 
-def _known_divisor(op, out):
+def _fixed_known(op):
+    from ..primitives import of
+    return _known_multiplier(op, memo.term_for(of(op), op).out)
+
+
+@memo.dependent
+def _known_multiplier(op, out):
     """The rule is reused at every supported execution precision. Certify the converted entries."""
     import torch
     from . import bounds
     from .canonical import rebuild
     if not bounds.known_scale(op, out):
         return False
+    if not _tables(out):
+        return True
     for dtype in (torch.float16, torch.bfloat16, torch.float32):
         mapped = {}
         for node in term.walk(out):
@@ -706,6 +726,12 @@ def instantiate(op, out, declared, *, requested=None):
                     if isinstance(v, (term.Input, term.Param))}
         executed = term.walk(actual)
         require(bindings(nodes) == bindings(executed), out, "the executed port and storage axes")
+        # Bias execution checks the rounded length with crop_bounds. Require those same endpoints.
+        def intervals(terms):
+            return [(v.ix.axis, v.ix.window, parameter_interval(v.ix, v.ix.axis, v.ix.window))
+                    for v in terms if isinstance(v, term.Move) and isinstance(v.ix, term.Aff)]
+        require(intervals(nodes) == intervals(executed), out, "the executed crop interval and extent")
+        require(not _tables(actual), out, "the executed multiplier including its table and inverse")
         stored = [v for v in executed if isinstance(v, term.Param)]
         requested_storage = [v for v in nodes if isinstance(v, term.Param)]
         require(len(stored) == len(requested_storage) and all(
@@ -714,7 +740,7 @@ def instantiate(op, out, declared, *, requested=None):
     if cell.table:
         require(out is actual, out, "the executed multiplier including its table and inverse")
         if any(isinstance(v, term.Co) and v.fn == "div" for v in nodes):
-            require(_known_divisor(op, out), out, "a certified nonzero denominator for the executed table")
+            require(_known_multiplier(op, actual), out, "a certified nonzero denominator for the executed table")
     require(cell.transfer is not None and len(cell.operands) == len(op.inputs)
             and all(isinstance(a.node, term.Input) and a.node.index == i for i, a in enumerate(cell.operands)),
             out, "one local instruction with the op's actual input ports")
