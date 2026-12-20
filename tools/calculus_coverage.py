@@ -199,6 +199,12 @@ def live_nodes(graph):
     return live
 
 
+def source(op):
+    # Tensor.source is shared only by structural copies (graph.py), never by spelling.
+    output = getattr(op, "output", None)
+    return output.source if getattr(output, "producer", None) is op else op
+
+
 class Evidence:
     """Follow the original export site through the builder into the actual rule calls."""
     def __init__(self):
@@ -209,9 +215,9 @@ class Evidence:
         self.expected, self.outputs, self.rewrites = set(), set(), {}
         self.stock_check = self.replacements = False
 
-    def record(self, name, rule):
-        self.rules[name].add(rule)
-        self.hand.add(name)
+    def record(self, key, rule):
+        self.rules[key].add(rule)
+        self.hand.add(key)
 
     @contextmanager
     def attributes(self):
@@ -221,7 +227,7 @@ class Evidence:
             if not callable(value) and (hook := hooks.get((type(p), key))):
                 op = sys._getframe(1).f_locals.get("op")
                 if isinstance(op, Op):
-                    self.record(op.output.name, f"attribute {hook}")
+                    self.record(source(op), f"attribute {hook}")
             return value
         # A kind read in a file allowlisted for this key is a possible dispatch, not proof of a hit.
         def observe(op, key):
@@ -229,8 +235,8 @@ class Evidence:
             if key == "kind":
                 caller = sys._getframe(1)
                 if path := dispatch.get((caller.f_code.co_filename, value)):
-                    self.uncertain.add(op.output.name)
-                    self.rules[op.output.name].add(f"dispatch read {path}:{caller.f_lineno}")
+                    self.uncertain.add(source(op))
+                    self.rules[source(op)].add(f"dispatch read {path}:{caller.f_lineno}")
             return value
         with patch.object(Primitive, "__getattribute__", read), patch.object(Op, "__getattribute__", observe):
             yield
@@ -260,15 +266,15 @@ class Evidence:
             if event == "call":
                 self.start = len(ops)
             else:
-                self.nodes[local["n1"].name].update(op.output.name for op in ops[self.start:])
+                self.nodes[local["n1"].name].update(ops[self.start:])
         elif event == "return" and result is not None and code is Primitive._rules.__code__:
-            name = local["op"].output.name
-            self.rules[name].add(f"RuleSet {result.name}: {result.source or 'hand'}")
-            (self.hand if result.source is None else self.terms).add(name)
+            key = source(local["op"])
+            self.rules[key].add(f"RuleSet {result.name}: {result.source or 'hand'}")
+            (self.hand if result.source is None else self.terms).add(key)
         elif event == "return" and result is not None and code is linear_step.step_rule.__code__:
-            name = local["op"].output.name
-            self.rules[name].add("defn.linear_step")
-            self.steps.add(name)
+            key = source(local["op"])
+            self.rules[key].add("defn.linear_step")
+            self.steps.add(key)
         elif event == "call":
             owner = local.get("self")
             role = code.co_name
@@ -281,16 +287,16 @@ class Evidence:
                     self.transforms[param.name, owner][role] = code.co_qualname
             if hook := overrides.get((code, type(owner))):
                 if isinstance(op := local.get("op"), Op):
-                    self.record(op.output.name, f"hook {hook}")
+                    self.record(source(op), f"hook {hook}")
                 elif (node := local.get("node")) in self.sites:
                     self.fx_hooks[node.name].add(f"hook {hook}")
 
     def verdict(self, site):
-        names = self.nodes[site]
-        if not names or any(n not in self.hand and (n not in self.terms or n not in self.steps or n in self.uncertain)
-                            for n in names):
+        keys = {source(op) for op in self.nodes[site]}
+        if not keys or any(k not in self.hand and (k not in self.terms or k not in self.steps or k in self.uncertain)
+                           for k in keys):
             return "no_probe"
-        return "hand" if self.fx_hooks.get(site) or names & self.hand else "derived"
+        return "hand" if self.fx_hooks.get(site) or keys & self.hand else "derived"
 
     def report(self, op, stock, status, reason, failed=None):
         row = dict(self.info)
@@ -301,18 +307,20 @@ class Evidence:
                                              for key in self.expected)
             credit = "derived" if complete else "no_probe"
         else:
-            origin = {name: site for site, names in self.nodes.items() for name in names}
+            origin = {source(o): (site, o.output.name) for site, ops in self.nodes.items() for o in ops if o.output}
+            if len(origin) != sum(map(len, self.nodes.values())) and status != "crash":
+                status, reason = "no_probe", reason or "ambiguous IR correspondence"
             if isinstance(failed, Op):
-                name = origin.get(failed.output.name)
+                name, _ = origin.get(source(failed), (None, None))
                 failed = self.rewrites.get(name, name)
-            rules = {name: sorted(self.rules[name]) for name in origin if self.rules[name]}
+            rules = {name: sorted(self.rules[k]) for k, (_, name) in origin.items() if self.rules[k]}
             if self.fx_hooks:
                 row["trace_hooks"] = {s: sorted(v) for s, v in self.fx_hooks.items()}
             row["export"] = {name: getattr(t, "__qualname__", str(t)) for name, t in self.targets.items()}
             order = ("derived", "hand", "no_probe", "refused", "crash")
             members = defaultdict(list)
-            for name, source in self.rewrites.items():
-                members[source].append(self.verdict(name))
+            for name, original in self.rewrites.items():
+                members[original].append(self.verdict(name))
             parts = {s: max(members[s], key=order.index) if members[s] else self.verdict(s) for s in self.targets}
             if failed in parts:
                 parts[failed] = status
@@ -339,7 +347,7 @@ def run(build, stock, evidence):
     model = build(WIDTHS[0])
     if not stock:
         evidence.fn = model.fn
-        evidence.info.update(nondifferentiable=model.nondiff, integral_input=model.integral, dispatch=model.dispatch,
+        evidence.info.update(autograd_untracked=model.nondiff, integral_input=model.integral, dispatch=model.dispatch,
                              selected_output=0 if model.unpack else None)
     traced = trace(build, lambda m: (torch.randn(BATCH, m.left.in_features),), WIDTHS, {"x": "BF"},
                    objective=MSE, use_export=True)
@@ -385,8 +393,7 @@ def run(build, stock, evidence):
                 return "unmapped", "rendered update has no matching stock binding"
             stock(bound)
     else:
-        names = set().union(*evidence.nodes.values())
-        emitted = [o for o in traced.graph.ops if o.output.name in names]
+        emitted = set().union(*evidence.nodes.values())
         evidence.info["kinds"] = sorted({o.kind for o in emitted})
         selected = [o.output.name for o in emitted if traced.tensor_nodes.get(o.output.name) in evidence.outputs]
         if len(selected) == 1:
@@ -413,7 +420,7 @@ def measure(op=None, stock=None):
             node = local["n1"] if frame.f_code is frontend._Builder.visit.__code__ else local.get("node")
             if isinstance(node, torch.fx.Node):
                 failed = evidence.sites.get(node)
-            elif isinstance(local.get("op"), Op):
+            elif isinstance(local.get("op"), Op) and getattr(local["op"], "output", None) is not None:
                 failed = local["op"]
     finally:
         sys.setprofile(previous)
@@ -438,8 +445,8 @@ def main():
                   and cls is not torch.optim.Optimizer and issubclass(cls, torch.optim.Optimizer)}
     ops = {str(op): measure(op) for op in universe()}
     opts = {cls.__name__: measure(stock=cls) for cls in sorted(optimizers, key=lambda c: c.__name__)}
-    discrete = Counter(r["class"] for r in ops.values() if r.get("nondifferentiable"))
-    connectivity = Counter(r.get("disconnected") for r in ops.values() if r.get("nondifferentiable"))
+    discrete = Counter(r["class"] for r in ops.values() if r.get("autograd_untracked"))
+    connectivity = Counter(r.get("disconnected") for r in ops.values() if r.get("autograd_untracked"))
     descriptors = {key: r.get("engine", r) for key, r in opts.items()}
     kinds = sorted({k for row in ops.values() for k in row.get("kinds", ())})
     data = dict(master=sha, head=git("rev-parse", "HEAD"), torch=torch.__version__, verified_core=core.available(),
@@ -450,7 +457,7 @@ def main():
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2) + "\n")
     print(f"core ATen: {summary(ops)} | optimizers: {summary(opts, ('unmapped',))} | "
-          f"engine descriptors: {summary(descriptors, ('unmapped',))} | non-differentiable: {discrete.total()} "
+          f"engine descriptors: {summary(descriptors, ('unmapped',))} | autograd-untracked: {discrete.total()} "
           f"(disconnected {connectivity[True]}, connected {connectivity[False]}, unknown {connectivity[None]}; "
           f"refused {discrete['refused']}, no_probe {discrete['no_probe']}) | "
           f"primitive kinds handled: {len(kinds)} / {len(PRIMITIVES)}")
