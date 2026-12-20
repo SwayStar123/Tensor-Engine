@@ -156,6 +156,10 @@ def _encode(op, out, floors, ceilings, precision, carrier=False):
                 return "mask"
             q = literal(value)
             return "const " + q if q is not None else "?"
+        if isinstance(t, term.Pred) and carrier:
+            # Even a Boolean result can index an unverified table or
+            # evaluate an undefined count. The sign wire omits that domain.
+            return "?"
         if isinstance(t, term.Pred) and len(t.pred) == 3 and t.pred[0] in ("=", "<="):
             l, r = map(coordinate, t.pred[1:])
             if l and r:
@@ -167,10 +171,6 @@ def _encode(op, out, floors, ceilings, precision, carrier=False):
                 return table(t.recorded)
             sign = {"positive": "1 0 1 0", "nonnegative": "1 0 0 0", None: "0 0 0 0"}[t.floor]
             return f"leaf {sign} {int(not t.moving)}"
-        if isinstance(t, term.Pred) and carrier:
-            # Only the relations encoded above have a verified indicator range.
-            # Numeric index, size and table expressions are not unit leaves.
-            return "?"
         if isinstance(t, (term.Fac, term.Pred)):
             return "leaf 0 0 0 0 1"
         if isinstance(t, term.Draw):

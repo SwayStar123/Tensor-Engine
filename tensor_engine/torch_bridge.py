@@ -79,14 +79,14 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     if optimizer is not None and graph is None:
         raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides); pass graph=...")
     from .defn.blocks import check_parameters, check_rules
-    checks = check_rules(graph, rules)
+    application = branch_ratios if branch_ratios is not None else ratios
+    checks = check_rules(graph, rules, ratios=application)
     base_betas = tuple(base_betas)
     if len(base_betas) != 2:
         raise ValueError(f"base_betas must contain beta1 and beta2, got {base_betas}")
     engine_name = engine_name or (lambda key: key)
     if checks:
-        check_parameters(graph, params, engine_name, branch_ratios if branch_ratios is not None else ratios,
-                         transposed, storage_base)
+        check_parameters(graph, params, engine_name, application, transposed, storage_base)
     if optimizer is not None:
         graph = refreshed(graph)            # the routed support param_geometry reads, as a derive reads it
     sides = stream_sides(graph) if optimizer is not None else {}

@@ -1366,6 +1366,30 @@ def test_a_balanced_gain_can_overflow_before_it_cancels(power):
     assert ("read" in blocks.permanent(g)) == (rules["W"].lr is None) == (not power)
 
 
+@pytest.mark.parametrize("table", [(0,), (0, 1, 2)])
+def test_predicate_table_lookups_need_an_independent_domain_proof(monkeypatch, table):
+    from tensor_engine.defn import blocks
+    from tensor_engine.onset import gradient_free
+    g, y = _two_blocks()
+    u = g.scale(y, te.Mono(), "scaled")
+    g.loss(u, MSE)
+    prim = primitives.of(u.producer)
+    labels = prim.defn(u.producer).out.labels
+    axis = labels[-1]
+    mask = t.pred(("=", axis, ("table", table, axis)))
+    value = t.co("mul", t.co("mul", t.Input(labels, 0), mask), t.Fac())
+    d = t.Defn(value)
+    monkeypatch.setattr(prim, "defn", lambda op: d)
+    ctx = SimpleNamespace(size=lambda d: d.extent, factor=lambda op: 1., dtype=torch.float32)
+    data = torch.ones(1, 1, 3)
+    if len(table) == 1:
+        with pytest.raises(IndexError):
+            interpret(d, u.producer, [data], None, ctx)
+    else:
+        torch.testing.assert_close(interpret(d, u.producer, [data], None, ctx), data)
+    assert not blocks.guarded(g) and not gradient_free(g)
+
+
 @pytest.mark.parametrize("squares", [None, 1, 3])
 def test_numeric_coordinates_are_not_unit_indicators(monkeypatch, squares):
     from tensor_engine.defn import blocks
@@ -1732,7 +1756,7 @@ def test_absence_of_a_candidate_is_part_of_the_exported_binding():
 
 @pytest.mark.parametrize("ratio", [0.5, 1.])
 def test_a_nonexpanding_ray_bound_is_not_a_license_to_shrink(ratio):
-    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.torch_model import GraphModel, Shape, param_groups
     g, y = _two_blocks()
     g.loss(g.scale(y, te.Mono.of(width=-128), "gain"), MSE)
     d = te.derive_for(g, te.ADAM)
@@ -1743,11 +1767,17 @@ def test_a_nonexpanding_ray_bound_is_not_a_license_to_shrink(ratio):
     def value():
         return model(None, inputs={"x": torch.ones(1, 1, 2)})[0][0]
 
+    def groups(stock):
+        return param_groups(model, .01, base_betas=(.9, .999), stock=stock,
+                            optimizer=None if stock else te.ADAM)
+
     if ratio == 1:
         assert not value().count_nonzero()
+        assert groups(True) == groups(False) == []
     else:
-        with pytest.raises(DerivationError, match="executed gain"):
-            value()
+        for apply in (value, lambda: groups(True), lambda: groups(False)):
+            with pytest.raises(DerivationError, match="executed gain"):
+                apply()
 
 
 def test_runtime_volume_witness_in_a_sibling_contraction():
@@ -3138,7 +3168,7 @@ def test_runtime_count_memo_tracks_shape_rebindings(aliases):
     assert result.tolist() == [[2., 3., 2., 2., 2.]]
 
 
-@pytest.mark.parametrize("reference", [False, True])
+@pytest.mark.parametrize("reference", [False, True, "sibling"])
 def test_repeated_movements_share_their_bound_count_program(reference):
     from tensor_engine.defn import blocks, memo
     from unittest.mock import patch
@@ -3151,9 +3181,11 @@ def test_repeated_movements_share_their_bound_count_program(reference):
         extent = a if reference else 2
         for _ in range(n):
             extent = ("floordiv", ("add", extent, extent), 2)
-        x = t.Input((t.B, t.P, a), 0)
+        sibling = reference == "sibling"
+        x = source = t.Input((t.B, t.P, a), 0)
         for _ in range(n):
-            x = t.move(x.labels, t.Mod(a, a, extent=extent), x)
+            moved = t.move(x.labels, t.Mod(a, a, extent=extent), source if sibling else x)
+            x = t.co("add", x, moved) if sibling else moved
         with patch.object(core, "ask", wraps=core.ask) as ask:
             assert blocks._images(op, t.Defn(x), blocks.TupleIndex())
             wire = int(ask.call_args[0][0].split()[1])
@@ -3166,7 +3198,8 @@ def test_repeated_movements_share_their_bound_count_program(reference):
 
         with patch.object(memo.CountMemo, "__setitem__", track):
             data = torch.ones(1, 1, 2)
-            torch.testing.assert_close(interpret(t.Defn(x), op, [data], None, None), data)
+            expected = data * (n + 1) if sibling else data
+            torch.testing.assert_close(interpret(t.Defn(x), op, [data], None, None), expected)
         return wire, len(visits)
 
     for first, middle, last in zip(*map(cost, (8, 16, 24))):
@@ -3211,7 +3244,7 @@ def test_overlapping_symbolic_slice_chains_cache_unsolved_counts():
         assert 0 < b - a == c - b  # equal increments in DAG size add equal work
 
 
-@pytest.mark.parametrize("movement", ["drop", "radix", "shift"])
+@pytest.mark.parametrize("movement", ["drop", "radix", "shift", "alias"])
 @pytest.mark.parametrize("fault", [False, True])
 def test_movement_domain_precedes_any_gradient_cut(monkeypatch, movement, fault):
     from tensor_engine.defn import blocks
@@ -3242,7 +3275,10 @@ def test_movement_domain_precedes_any_gradient_cut(monkeypatch, movement, fault)
         value = t.move(labels, t.Radix((mid,), (axis,), (2,)), inner)
         error = RuntimeError
     else:
-        value = t.move(labels, t.Mod(axis, axis, shift=("floordiv", 1, 0 if fault else 1)), leaf)
+        shift = ("floordiv", 1, 0 if fault else 1)
+        if movement == "alias":
+            shift = t.Label("offset", t.POSITION, extent=shift, width=1)
+        value = t.move(labels, t.Mod(axis, axis, shift=shift), leaf)
         error = ZeroDivisionError
 
     def view(op):

@@ -1082,9 +1082,11 @@ DERIVE = {
         lambda: blocks.keep([[1, -1]]), lambda: blocks.keep([[1]]), raises=onset.NoLimit, core=True),
     "tensor_engine.defn.blocks:check_parameters": Plant(
         lambda: _group_storage(3), lambda: _group_storage(2), raises=DerivationError, core=True),
+    "tensor_engine.defn.blocks:check_gain": Plant(
+        lambda: _execute_blocks("gain"), lambda: _execute_blocks(None), raises=DerivationError, core=True),
     "tensor_engine.defn.blocks:check_execution": tuple(
         Plant(lambda edit=edit: _execute_blocks(edit), lambda: _execute_blocks(None), raises=DerivationError, core=True)
-        for edit in ("weight", "input", "gain", "volume")),
+        for edit in ("weight", "input", "volume")),
     "tensor_engine.defn.blocks:check_rules": Plant(
         lambda: _frozen_blocks("rules"), lambda: _frozen_blocks("live"), raises=DerivationError, core=True),
     "tensor_engine.defn.blocks:check_binding": tuple(

@@ -185,14 +185,24 @@ def _images(op, definition, index, shapes=None, inferred=None, dimensions=None):
             return 0
         return emit(f"s {source} " + " ".join(map(optional, bounds)))
 
+    queried, dirty = {}, set()
+
     def remember(frame):
+        # The next operand may restore a binding overwritten by an
+        # intervening coordinatewise result before any count reads it.
         for label, slot in frame.items():
             if latest.get(label) != slot:
-                dynamic.rebind(label)
+                dirty.add(label)
                 latest[label] = slot
 
     def count(root, *, bound=False, operand=False):
         slots = dynamic if bound else static
+        if bound and dirty:
+            for label in dirty:
+                if queried.get(label) != latest[label]:
+                    dynamic.rebind(label)
+                    queried[label] = latest[label]
+            dirty.clear()
         if operand and isinstance(root, tuple):
             # An input length can be arbitrary. Use the same variable for
             # that subexpression in every target, rather than re-encoding
@@ -212,8 +222,13 @@ def _images(op, definition, index, shapes=None, inferred=None, dimensions=None):
             elif isinstance(x, term.Label):
                 if bound and x in latest:
                     slot = latest[x]
+                elif x.extent == "infer":
+                    slot = atom(x.dim)
                 else:
-                    slot = atom(x.dim if x.extent == "infer" else x.extent)
+                    if id(x.extent) not in slots:
+                        pending.extend([x, x.extent])
+                        continue
+                    slot = slots[id(x.extent)][1]
             elif not isinstance(x, tuple) or x[0] == "input":
                 slot = atom(x)
             else:
@@ -294,7 +309,15 @@ def _images(op, definition, index, shapes=None, inferred=None, dimensions=None):
             # _move rebinds the first physical operand before every map,
             # even a Cat whose output drops the original part label.
             remember(frames[node.args[0]])
-            if not isinstance(node.ix, term.Cat):
+            if isinstance(node.ix, term.Cat):
+                # Cat's actual joined length is also a downstream modulus.
+                axes = node.ix.axes or (node.ix.out,) * len(node.args)
+                parts = [frames[arg].get(axis, 0) for arg, axis in zip(node.args, axes, strict=True)]
+                total = parts[0]
+                for part in parts[1:]:
+                    total = emit(f"+ {total} {part}")
+                source = {node.ix.out: total}
+            else:
                 source = frames[node.args[0]]
                 if isinstance(node.ix, term.Gat) and isinstance(node.ix.ids, int):
                     emit(f"g {source.get(node.ix.axis, 0)} 1 {int(node.ix.ids)}")
@@ -1066,7 +1089,7 @@ def bindings_for(d):
     return Bindings(d.block_boundary, d.source_block_boundary if distinct else d.block_boundary)
 
 
-def check_rules(graph, rules, derivation=None, *, executing=False):
+def check_rules(graph, rules, derivation=None, *, executing=False, ratios=None):
     """Where the graph is supplied, bind even previously rendered in-memory rules.
     A mapping may contain rules from several readings; check each distinct key once."""
     from ..errors import DerivationError
@@ -1092,7 +1115,19 @@ def check_rules(graph, rules, derivation=None, *, executing=False):
     if invalid:
         raise DerivationError("concat evidence changed since rule export or is unavailable after loading; "
                               "derive again and supply the matching graph")
+    if checks and ratios is not None:
+        for op in graph.ops:
+            if op.output.name in checks.carrier and op.has_factor and op.factor is not None:
+                check_gain(op, op.attrs.get("base_factor", 1.0) * op.factor.factor(ratios))
     return checks
+
+
+def check_gain(op, gain):
+    """The range screen requires unit-bounded multipliers in this actual build."""
+    from ..errors import DerivationError
+    if not isinstance(gain, Real) or not abs(gain) < float("inf") or core.ask(
+            f"blocks.tableValues 1 {scalar._number(gain)}") != "true":
+        raise DerivationError(f"{op.output.name}: executed gain exceeds the concat range certificate")
 
 
 def check_parameters(graph, params, names, ratios, transposed, base):
@@ -1129,10 +1164,7 @@ def check_execution(op, xs, weight, checks, size, factor):
             raise DerivationError(f"{op.output.name}: executed parameter shape contradicts concat evidence")
     if op.output.name in checks.carrier:
         if op.has_factor and op.factor is not None:
-            gain = factor(op)
-            if not isinstance(gain, Real) or not abs(gain) < float("inf") or core.ask(
-                    f"blocks.tableValues 1 {scalar._number(gain)}") != "true":
-                raise DerivationError(f"{op.output.name}: executed gain exceeds the concat range certificate")
+            check_gain(op, factor(op))
         for t, value in zip(op.inputs, xs, strict=True):
             shape = t.physical_layout
             if shape is None:
