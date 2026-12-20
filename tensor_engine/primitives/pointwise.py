@@ -1,0 +1,50 @@
+"""A maximal univariate coordinate expression, including its original execution order."""
+from .. import provenance
+from ..defn import regions, rules, term
+from ..defn.run import interpret
+from .base import Dependence, Primitive, Sums
+
+
+class Pointwise(Primitive):
+    kind = "pointwise"
+    rule_set, assumes, _ = rules.declare(kind, rules.summary(regions.transfer, 1))
+    claims = rule_set.claims()
+    builders = ()
+    sums = Sums.NONE
+    sums_operands = False
+    unit_constant = False
+
+    def defn(self, op):
+        out = op.attrs["region"]
+        return term.Defn(out, lambda xs, w, ctx: interpret(term.Defn(out), op, xs, w, ctx), origins=(0,))
+
+    def carried(self, op):
+        return op.inputs
+
+    def dependence(self, op):
+        return Dependence()
+
+    def init_parity(self, op, xs, sweep):
+        return provenance.par_generic(*xs)
+
+    def conformance_case(self):
+        from ..validate import ConformanceCase, SMALL_SIZES
+        return ConformanceCase(conformance_graph, allowance=SMALL_SIZES,
+                               kwargs=(("base", {"in": 16, "d": 32, "out": 8}),))
+
+
+def build(graph, x, name, local):
+    regions.profile(local, x)
+    return graph._op(Pointwise.kind, (x,), x.dims, name, region=local)
+
+
+def conformance_graph():
+    from ..graph import Graph
+    from ..objectives import CROSS_ENTROPY
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "lift")
+    x = term.Input((term.B, term.P, *term.features(h.dims)), 0)
+    y = g.define(term.Defn(term.co("mul", x, term.co("sigmoid", x))), (h,), "gate")
+    g.loss(g.linear(y, g.dim("out"), "head"), CROSS_ENTROPY)
+    return g

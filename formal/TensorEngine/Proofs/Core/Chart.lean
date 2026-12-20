@@ -1,0 +1,194 @@
+import TensorEngine.Proofs.Core.ChartEval
+
+/-! P494 §6.1, deterministic part only. Consumer: for normalized inputs with uniformly
+bounded moments of order max(2, 2 growth) and fixed mass away from zero on the
+returned union of signs, the RMS has exponent value (mean square: twice value).
+At zero scale neither mass nor non-cancellation is decided here. -/
+namespace TensorEngine.Core.Chart
+noncomputable section
+
+def Result.support (k : Result) (neg : Bool) := if neg then k.neg else k.pos
+
+def side (neg : Bool) (z : ℝ) := if neg then -z else z
+
+/-- The compact bound, both ends and the required signs all concern the same real function. -/
+structure Witness (f : Fn) (s : Rat) (k : Result) : Prop where
+  scale_ne : s ≠ 0
+  degree : 0 ≤ k.degree
+  growth : k.degree ≤ k.growth
+  tight : 0 < s → k.growth = k.degree
+  massSet : k.pos ∨ k.neg
+  globalBound : ∃ K : ℝ, 0 < K ∧ ∀ x : ℝ, |f x| ≤ K * scale (max 1 |x|) k.growth
+  lowerTail : 0 < s → ∃ R c : ℝ, 1 ≤ R ∧ 0 < c ∧
+    ∀ b, k.support b → ∀ z : ℝ, R ≤ z → c * scale z k.degree ≤ |f (side b z)|
+  germ : s < 0 → ∃ r c K : ℝ, 0 < r ∧ r ≤ 1 ∧ 0 < c ∧ 0 < K ∧
+    ∀ b (z : ℝ), 0 ≤ z → z ≤ r →
+      |f (side b z)| ≤ K * scale z k.degree ∧
+      (k.support b → 0 < z → c * scale z k.degree ≤ |f (side b z)|)
+
+lemma Radius.eventual {r : Radius} (h : 0 < r.gap) :
+    ∃ R : ℝ, ∀ t : ℝ, 1 ≤ t → R ≤ t → r.At t := by
+  refine ⟨max 1 (r.threshold : ℝ) ^ (r.gap : ℝ)⁻¹, fun t ht he => ?_⟩
+  have hp : (0 : ℝ) < r.gap := by exact_mod_cast h
+  exact (le_max_right ..).trans ((Real.rpow_inv_le_iff_of_pos (by positivity)
+    (zero_le_one.trans ht) hp).mp he)
+
+variable {x : Summary} {f : Fn} {h : Rat} {n b : Bool} {p : Patch}
+
+def BoundsAt (f : Fn) (n b : Bool) (h : Rat) (live : Bool) (R c K : ℝ) :=
+  ∀ t : ℝ, R ≤ t → |f (arg n b t)| ≤ K * scale t h ∧
+    (live → c * scale t h ≤ |f (arg n b t)|)
+
+lemma Good.lower (hx : Good x f) (hp : x.get n b = some p) (h : Rat) :
+    ∃ R c : ℝ, 0 < c ∧ ∀ t : ℝ, 1 ≤ t → R ≤ t → p.attains h →
+      c * scale t h ≤ |f (arg n b t)| := by
+  by_cases ha : p.attains h
+  · simp only [Patch.attains, Option.any_eq_true, decide_eq_true_eq] at ha
+    obtain ⟨k, hk, rfl, hg⟩ := ha
+    obtain ⟨R, hr⟩ := Radius.eventual hg
+    have H (t : ℝ) (ht : 1 ≤ t) (hR : R ≤ t) :=
+      ((hx.chart hp ht).peak ht hk (hr t ht hR)).2
+    exact ⟨R, k.lo, (H _ (le_max_left 1 R) (le_max_right ..)).pos, fun t ht hR _ => (H t ht hR).low⟩
+  exact ⟨1, 1, one_pos, fun _ _ _ a => (ha a).elim⟩
+
+lemma Good.oneSide (hx : Good x f) (hp : x.get n b = some p) (hu : p.below h) :
+    ∃ R c K : ℝ, 1 ≤ R ∧ 0 < c ∧ 0 < K ∧ BoundsAt f n b h (p.attains h) R c K := by
+  simp only [Patch.below, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq,
+    List.isEmpty_iff] at hu
+  obtain ⟨A, ha⟩ := Radius.eventual hu.1
+  obtain ⟨B, c, hc, hb⟩ := hx.lower hp h
+  refine ⟨max 1 (max A B), c, max 1 (norm p.p : ℝ), le_max_left .., hc,
+    lt_of_lt_of_le one_pos (le_max_left ..),?_⟩
+  intro t ht
+  obtain ⟨h1, hab⟩ := max_le_iff.mp ht
+  obtain ⟨hA, hB⟩ := max_le_iff.mp hab
+  refine ⟨?_, hb t h1 hB⟩
+  have hg := hx.chart hp h1
+  have hr := ha t h1 hA
+  rcases hu.2 with he|he
+  · specialize hg hr
+    simp [he, Encloses] at hg
+    rw [hg, abs_zero]
+    exact mul_nonneg (le_trans zero_le_one (le_max_left ..)) (scale_pos h1 _).le
+  · exact (hg.upper h1 hr).trans (mul_le_mul (le_max_right ..) (scale_mono h1 he)
+      (scale_pos h1 _).le (le_trans zero_le_one (le_max_left ..)))
+
+lemma BoundsAt.weaken {l : Bool} {R c K R' c' K' : ℝ} (hb : BoundsAt f n b h l R c K)
+    (hr : 1 ≤ R) (hR : R ≤ R') (hc : c' ≤ c) (hk : K ≤ K') : BoundsAt f n b h l R' c' K' := by
+  intro t ht
+  have hs := (scale_pos (hr.trans (hR.trans ht)) h).le
+  have H := hb t (hR.trans ht)
+  exact ⟨H.1.trans (mul_le_mul_of_nonneg_right hk hs),
+    fun hl => (mul_le_mul_of_nonneg_right hc hs).trans (H.2 hl)⟩
+
+def Estimates (f : Fn) (n : Bool) (h : Rat) (l : Bool → Bool) :=
+  ∃ R c K : ℝ, 1 ≤ R ∧ 0 < c ∧ 0 < K ∧ ∀ b, BoundsAt f n b h (l b) R c K
+
+lemma Good.pair {q : Patch} (hx : Good x f) (hp : x.get n false = some p)
+    (hq : x.get n true = some q) (hu : p.below h) (hv : q.below h) :
+    Estimates f n h (fun b => if b then q.attains h else p.attains h) := by
+  obtain ⟨R, c, K, hr, hc, hk, hp'⟩ := hx.oneSide hp hu
+  obtain ⟨S, d, L, hs, hd, _, hq'⟩ := hx.oneSide hq hv
+  refine ⟨max R S, min c d, max K L, le_max_of_le_left hr, lt_min hc hd,
+    lt_of_lt_of_le hk (le_max_left ..),?_⟩
+  rintro (_|_)
+  · exact hp'.weaken hr (le_max_left ..) (min_le_left ..) (le_max_left ..)
+  · exact hq'.weaken hs (le_max_right ..) (min_le_right ..) (le_max_right ..)
+
+lemma Estimates.globalBound {l} (hf : Estimates f false h l) (hg : 0 ≤ h) (hb : CompactBound f) :
+    ∃ K : ℝ, 0 < K ∧ ∀ x : ℝ, |f x| ≤ K * scale (max 1 |x|) h := by
+  obtain ⟨R, c, K, hr, _, hk, H⟩ := hf
+  obtain ⟨M, hm⟩ := hb R
+  have hp : 0 < max K M := lt_of_lt_of_le hk (le_max_left ..)
+  refine ⟨max K M, hp, fun z => ?_⟩
+  rcases le_total |z| R with h'|h'
+  · have hh := scale_mono (le_max_left 1 |z|) hg
+    rw [scale_zero] at hh
+    exact (hm z h').trans ((le_max_right ..).trans (le_mul_of_one_le_right hp.le hh))
+  · have ht := hr.trans h'
+    rw [max_eq_right ht]
+    apply le_trans _ (mul_le_mul_of_nonneg_right (le_max_left ..) (scale_pos ht h).le)
+    rcases le_total 0 z with h0|h0
+    · simpa [arg, abs_of_nonneg h0] using (H false _ h').1
+    · simpa [arg, abs_of_nonpos h0] using (H true _ h').1
+
+lemma Estimates.germ {k : Result} (he : Estimates f true (-k.degree) k.support)
+    (hd : 0 ≤ k.degree) (hc : k.degree = 0 ∨ Continuous f) :
+    ∃ r c K : ℝ, 0 < r ∧ r ≤ 1 ∧ 0 < c ∧ 0 < K ∧
+    ∀ b (z : ℝ), 0 ≤ z → z ≤ r →
+      |f (side b z)| ≤ K * scale z k.degree ∧
+      (k.support b → 0 < z → c * scale z k.degree ≤ |f (side b z)|) := by
+  obtain ⟨R, c, K, hr, hc', hk, H⟩ := he
+  have hp : 0 < R := zero_lt_one.trans_le hr
+  let M := max K |f 0|
+  have hm : K ≤ M := le_max_left ..
+  refine ⟨R⁻¹, c, M, inv_pos.mpr hp, inv_le_one_of_one_le₀ hr, hc', hk.trans_le hm, fun b z hz hR => ?_⟩
+  have hh (u : ℝ) (hu : 0 < u) (hU : u ≤ R⁻¹) :
+      |f (side b u)| ≤ K * scale u k.degree ∧
+      (k.support b → c * scale u k.degree ≤ |f (side b u)|) := by
+    have h' := (inv_anti₀ hu hU)
+    rw [inv_inv] at h'
+    simpa [side, arg, scale, Real.inv_rpow hu.le, Real.rpow_neg hu.le] using H b _ h'
+  refine ⟨?_, fun a h => (hh z h hR).2 a⟩
+  rcases hc with h0|hc
+  · rcases hz.eq_or_lt with rfl|hz
+    · simp [side, h0, M]
+    · exact (hh z hz hR).1.trans (mul_le_mul_of_nonneg_right hm (Real.rpow_nonneg hz.le _))
+  apply le_trans _ (mul_le_mul_of_nonneg_right hm (Real.rpow_nonneg hz _))
+  have hl : Continuous (fun u => |f (side b u)|) := by
+    apply Continuous.abs
+    apply hc.comp
+    cases b
+    · exact continuous_id
+    · exact continuous_neg
+  have hv : Continuous (fun u => K * scale u k.degree) :=
+    continuous_const.mul (Real.continuous_rpow_const (by exact_mod_cast hd))
+  have hs := isClosed_le hl hv
+  have sub : Set.Ioc 0 R⁻¹ ⊆ {u | |f (side b u)| ≤ K * scale u k.degree} :=
+    fun u hu => (hh u hu.1 hu.2).1
+  have hsub := closure_minimal sub hs
+  rw [closure_Ioc (inv_pos.mpr hp).ne] at hsub
+  exact hsub ⟨hz, hR⟩
+
+lemma Good.check {a b p q : Patch} {s h d g : Rat} {k : Result} (hx : Good x f)
+    (ha : x.tail.pos = some a) (hb : x.tail.neg = some b)
+    (hp : (if s < 0 then x.germ else x.tail).pos = some p)
+    (hq : (if s < 0 then x.germ else x.tail).neg = some q)
+    (he : check x s a b p q h d g = some k) : Witness f s k := by
+  unfold Chart.check at he
+  generalize e : (if s < 0 then -d else d) = chosen at he
+  split at he
+  next ok =>
+    cases he
+    obtain ⟨⟨hs, hd, hg, ht, hc⟩, hh, ua, ub, up, uq, live⟩ := ok
+    rw [← e] at hh
+    have H := hx.pair (n := false) ha hb ua ub
+    refine ⟨hs, hd, hg, ht, live, H.globalBound (hd.trans hg) hx.bounded,?_,?_⟩
+    · intro hpos
+      rw [ite_eq_right (not_lt.mpr hpos.le)] at hp hq hh
+      subst h
+      obtain ⟨R, c, K, hr, hl, _, hB⟩ := hx.pair (n := false) hp hq up uq
+      exact ⟨R, c, hr, hl, fun b hb z hz => (hB b z hz).2 hb⟩
+    · intro hneg
+      rw [ite_eq_left hneg] at hp hq hh
+      subst h
+      apply Estimates.germ (k := ⟨d, g, p.attains (-d), q.attains (-d)⟩) _ hd ((hc hneg).imp_right hx.cont)
+      exact hx.pair (n := true) hp hq up uq
+  contradiction
+
+theorem decideAt_sound {s : Rat} {k : Result} (hx : Good x f) (he : decideAt x s = some k) :
+    Witness f s k := by
+  simp only [decideAt, bind, Option.bind_eq_some_iff] at he
+  obtain ⟨a, ha, b, hb, p, hp, q, hq, he⟩ := he
+  exact hx.check ha hb hp hq he
+
+theorem compute_sound {p : List Code} {s : Rat} {r : Reply} (he : compute p s = some r) :
+    ∃ f, eval reals p = some f ∧ Good r.charts f ∧ Witness f s r.witness ∧
+      r.value = s * r.witness.degree ∧ exponent r.charts s = some r.value := by
+  simp only [compute, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at he
+  obtain ⟨x, hx, k, hk, rfl⟩ := he
+  obtain ⟨f, hf, h⟩ := eval_sound p x hx
+  exact ⟨f, hf, h, decideAt_sound h hk, rfl, by simp [exponent, hk]⟩
+
+end
+end TensorEngine.Core.Chart

@@ -450,3 +450,13 @@ def _product(leaf):
 PLANTS["tensor_engine.defn.canonical:same_factor"] = Plant(
     lambda: _product(lambda: term.Draw((), None)),
     lambda: _product(lambda: term.Input((), 0)))
+
+
+def _unit_power(side):
+    from tensor_engine.defn import diff, regions
+    y = term.co("sqrt", term.Input((), 0))
+    regions._unit((y, diff.scalar(y)), side)
+
+
+PLANTS["tensor_engine.defn.regions:_unit"] = Plant(
+    lambda: _unit_power(None), lambda: _unit_power(1), raises=DerivationError, core=True)

@@ -522,6 +522,7 @@ class Claim:
     lean_identity: str
     lean_scaling: str | None = None
     constants: tuple[tuple[str, Fraction], ...] = ()
+    uniform_role: str = ""       # one positivity role across every instantiation of a parameterised exponent
     unattained: str = ""
     regime: Stated | None = None
     over: str | None = None

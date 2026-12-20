@@ -371,7 +371,6 @@ VISITED = {   # a fault of each refusal of `_Builder.visit_materialized`: (body,
         y.transpose(1, 2), torch.ones(self.width, self.width, 1)).transpose(1, 2), None),
     "repeat_interleave on a per-token statistic": (
         lambda self, y: y * y.pow(2).mean(-1).repeat_interleave(1, dim=-1)[..., None], None),
-    "add on a per-token statistic": (lambda self, y: y * torch.rsqrt(y.pow(2).mean(-1) + 1e-6)[..., None], None),
     "a library loss": (lambda self, y: y + F.mse_loss(y, torch.zeros_like(y)), None),
     "a gathered table multiplied": (lambda self, y: y * self.table[self.index], _indexed),
     "a rank-three table at fixed indices": (lambda self, y: y + self.cube[self.index][..., 0, :], _indexed),

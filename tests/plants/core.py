@@ -95,6 +95,13 @@ def _rounded(reply: str):
         return core.time_round({}, 1, {}, (), core.TimeState())
 
 
+def _chart(extra):
+    from tensor_engine.defn.term import Input
+    reply = core.ask("chart 1 1 1 x") + extra
+    with mock.patch.object(core, "ask", return_value=reply):
+        return core.chart(Input((), 0), 1)
+
+
 def _moments(reply: str):
     """`half_line_moments` of a term nothing cached, on a stand-in reply."""
     with mock.patch.object(core, "ask", return_value=reply):
@@ -152,6 +159,7 @@ PLANTS = {
               raises=core.CoreError)),
     "tensor_engine.core:TimeState.__post_init__": Plant(
         lambda: core.TimeState("0 0 0 0 0 0 0 1"), core.TimeState, raises=core.CoreError),
+    "tensor_engine.core:chart": Plant(lambda: _chart(" trailing"), lambda: _chart(""), raises=core.CoreError, core=True),
     "tensor_engine.core:half_line_moments": Plant(
         lambda: _moments("1 3 0 1 0 1 1"), lambda: _moments("1 3 0 1 0 1 1 2"), raises=core.CoreError, core=True),
     "tensor_engine.core:_step_bound": (

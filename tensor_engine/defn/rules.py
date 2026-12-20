@@ -325,7 +325,7 @@ def _fold(t, visit):
                    summary(fold.through, 2))
 
 
-def _coordinate(t, visit):
+def _coordinate(t, visit, region):
     from . import normalise, selection
     if parts := normalise.parts(t):
         x, _, _, gain, *_ = parts
@@ -341,11 +341,13 @@ def _coordinate(t, visit):
             return Reading(t, (visit(x),), lambda g, n, k, a: g.softmax(a, n, mask="none"))
         require(axis.sort == term.FEATURE and x.labels[-1] == axis, t, "a softmax along a trailing feature")
         return Reading(t, (visit(x),), lambda g, n, k, a: g.feature_softmax(a, axis.dim, n))
+    if cell := region(t):
+        return cell
+    if structure.activation(t):
+        from ..primitives.act import executed
+        return Reading(t, tuple(map(visit, t.args)), program.activation(t.fn), activation(),
+                       domain=lambda op: executed(op) == t.fn)
     match t.fn, t.args:
-        case fn, (x,) if structure.activation(replace(t, args=(term.Input(x.labels, 0),))):
-            from ..primitives.act import executed
-            return Reading(t, (visit(x),), program.activation(fn), activation(),
-                           domain=lambda op: executed(op) == fn)
         case "mul", (term.Ein(args=(_, term.Param())) as e, term.Fac()):
             return _contraction(t, e, visit)
         case "mul", (x, term.Draw(law=Inverted() as law) as draw) if draw.labels == law.axes(x.labels):
@@ -377,12 +379,12 @@ def _coordinate(t, visit):
     require(False, t, "a coordinatewise value, finite-change and adjoint claim on this range")
 
 
-def _instruction(t, visit):
+def _instruction(t, visit, region):
     match t:
         case term.Input():
             return Reading(t)
         case term.Co():
-            return _coordinate(t, visit)
+            return _coordinate(t, visit, region)
         case term.Rec():
             from .scan import rank_one, unroll
             transition = rank_one(t)
@@ -430,7 +432,7 @@ def _peer_source(t):
     return t
 
 
-def read(t: term.Term) -> Reading:
+def read(t: term.Term, *, declared=None) -> Reading:
     """A rule circuit. Summary cuts expose operand terms, so producers may themselves be compound."""
     known, sources = {}, {}
     # Scope and selection readers bind the exact shared body, outside TermEval's arithmetic.
@@ -439,9 +441,25 @@ def read(t: term.Term) -> Reading:
         sources[proposal] = t
         t = proposal
 
+    from . import regions
+    cuts = regions.cuts(t)
+
+    def region(node):
+        base = cuts.get(node)
+        if base is None or base is node or node.labels != base.labels:
+            return None
+        original = sources.get(node, node)
+        if structure.activation(original) and (declared is None or declared is declare(declared.name, activation())[0]):
+            return None
+        # The existing scalar multiplier and offset atoms carry their own scale and table contracts.
+        if node.fn in ("add", "mul") and base in node.args and any(isinstance(a, term.Const) for a in node.args):
+            return None
+        operand = visit(base)
+        return Reading(node, (operand,), regions.builder(original, operand.source), summary(regions.transfer, 1))
+
     def visit(node):
         if node not in known:
-            cell = _instruction(node, lambda x: visit(_peer_source(x)))
+            cell = _instruction(node, lambda x: visit(_peer_source(x)), region)
             original = sources.get(node, node)
             known[node] = cell if cell.node is original else replace(cell, original=original)
         return known[node]
@@ -493,7 +511,7 @@ def instantiate(op, out, declared, *, requested=None):
         for axes in pointwise.broadcasts(term.Defn(out)).values():
             require(pointwise.copies(op, axes) is not None, out,
                     "a bound extent for the peer broadcast")
-    cell = read(out)
+    cell = read(out, declared=declared)
     require(cell.transfer is not None and len(cell.operands) == len(op.inputs)
             and all(isinstance(a.node, term.Input) and a.node.index == i for i, a in enumerate(cell.operands)),
             out, "one local instruction with the op's actual input ports")

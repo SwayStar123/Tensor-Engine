@@ -178,9 +178,12 @@ def encode(groups) -> str:
     return " ".join([str(len(groups)), *(" ".join([str(len(g)), *map(_mono, g)]) for g in groups)])
 
 
+def _read_fraction(tokens) -> Fraction:
+    return Fraction(int(next(tokens), 0), int(next(tokens), 0))
+
+
 def read_mono(tokens) -> Mono:
-    return Mono.from_dict({_unname(next(tokens)): Fraction(int(next(tokens), 0), int(next(tokens), 0))
-                           for _ in range(int(next(tokens)))})
+    return Mono.from_dict({_unname(next(tokens)): _read_fraction(tokens) for _ in range(int(next(tokens)))})
 
 
 def read_groups(tokens) -> tuple[tuple[Mono, ...], ...]:
@@ -784,6 +787,72 @@ def half_line_moments(term: str) -> tuple[bool, tuple[Fraction, ...]] | None:
     return bool(first), tuple(Fraction(n, d) for n, d in zip(numbers[::2], numbers[1::2]))
 
 
+@dataclass(frozen=True)
+class Patch:
+    """Σ (c ± b) t^h for t ≥ 1 and t^gap ≥ threshold. Tail t=|x|, germ t=1/|x|."""
+    gap: Fraction
+    threshold: Fraction
+    terms: tuple[tuple[Fraction, Fraction, Fraction], ...]
+
+
+@dataclass(frozen=True)
+class Chart:
+    """The lower bound needs mass on the indicated signs; growth is the global moment half-order."""
+    exponent: Fraction
+    degree: Fraction
+    growth: Fraction
+    positive: bool
+    negative: bool
+    tail: tuple[Patch, Patch]
+    germ: tuple[Patch | None, Patch | None]
+
+
+def _patch(tokens) -> Patch | None:
+    size = next(tokens)
+    if size == "_":
+        return None
+    gap, threshold = _read_fraction(tokens), _read_fraction(tokens)
+    terms = tuple((_read_fraction(tokens), _read_fraction(tokens), _read_fraction(tokens)) for _ in range(int(size)))
+    return Patch(gap, threshold, terms)
+
+
+@verified(lambda expr, s: None)
+def chart(expr, s) -> Chart | None:
+    """P494 analytic witness for one real input. No probabilistic transfer or float-rounding guarantee."""
+    from .defn.term import Co, Const, Input, walk
+
+    nodes = walk(expr)
+    ids = {x: i for i, x in enumerate(nodes)}
+    wire = ["chart", _fraction(Fraction(s)), str(len(nodes))]
+    source = None
+    for x in nodes:
+        if isinstance(x, Input) and not x.one_hot:
+            key = x.index, x.labels
+            if source is not None and source != key:
+                return None
+            source = key
+            wire.append("x")
+        elif isinstance(x, Const) and x.table is None and type(x.value) in (float, int, Fraction):
+            try:
+                wire.extend(("q", _fraction(Fraction(x.value))))
+            except (ValueError, OverflowError):
+                return None
+        elif isinstance(x, Co) and x.attr is None and x.fn.isidentifier():
+            wire.extend(("f", x.fn, str(len(x.args)), *(str(ids[a]) for a in x.args)))
+        else:
+            return None
+    answer = ask(" ".join(wire))
+    if answer == "_":
+        return None
+    tokens = iter(answer.split())
+    result = Chart(_read_fraction(tokens), _read_fraction(tokens), _read_fraction(tokens),
+                   _truth(next(tokens)), _truth(next(tokens)),
+                   (_patch(tokens), _patch(tokens)), (_patch(tokens), _patch(tokens)))
+    if next(tokens, None) is not None or None in result.tail:
+        raise CoreError("invalid chart reply")
+    return result
+
+
 def _parse_request(text: str) -> tuple[str, Scale, Scale]:
     op, *rest = text.split()
     tokens = iter(rest)
@@ -805,7 +874,8 @@ def replay(log: Path) -> int:
     differences = 0
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
-        if text.startswith(("reads.", "fold ", "fold.", "structure ", "rank ", "time.", "unit-shift ", "sign-log ")):
+        if text.startswith(("reads.", "fold ", "fold.", "structure ", "rank ", "time.", "unit-shift ", "sign-log ",
+                            "chart ")):
             if request(text) != logged:
                 differences += 1
                 print(f"{text}\n  logged: {logged}\n  core:   {request(text)}")

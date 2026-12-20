@@ -427,12 +427,22 @@ def _size_scalars(eps):
 VALUE = torch.tensor([[1.0, -2.0], [3.0, 4.0]], dtype=torch.float64)
 
 
+def _power_region(valid):
+    from tests.test_frontend import Elementwise
+    if not valid:
+        return _Builder.power_region(None, SimpleNamespace(name="rsqrt"), None)
+    return trace(lambda w: Elementwise(w, lambda x: (1+x*x).rsqrt()), lambda _: (torch.randn(4, 32),),
+                 (32, 64), {"x": "BF"})
+
+
 PLANTS = {
     "tensor_engine.frontend:_mask_positions": tuple(
         Plant(fault=lambda mask=mask, extents=extents: frontend._mask_positions("m", mask, extents),
               clean=lambda: frontend._mask_positions("m", [True, False, True, False], (4, 4)), raises=FrontendError)
         for mask, extents in (([True, False, True], (4, 4)), ([True, False, True, False], (6, 6)),
                               ([True, False, True, False], (4, 6)))),
+    "tensor_engine.frontend:_Builder.power_region": Plant(
+        lambda: _power_region(False), lambda: _power_region(True), raises=FrontendError, core=True),
     "tensor_engine.frontend:_check_graph": tuple(Plant(fault=fault, clean=_mlp, raises=FrontendError)
                                                  for fault in GRAPH_CHECK_FAULTS)
     + (Plant(lambda: _graph_checked(torch.zeros(2, 32, dtype=torch.float64)), _graph_checked,

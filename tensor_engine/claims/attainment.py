@@ -528,6 +528,7 @@ class _Log:
         self.maxes = []            # (a, b, result) of the rule's own componentwise maxes over symbolic terms
         self.consumed = set()      # maxes the rule passed into a claim (inputs, not returned terms)
         self.deviations = []       # (input index, axis) of the deviations the rule asked for (`_SymbolicContext`)
+        self.uniform_roles = {}      # a role whose attainment theorem is uniform in the input exponents
         self.readings = set()      # tag axes of the claim outputs read outside a helper
         self.in_gains = set()      # those of them a gain helper's value carries
         self.depth = 0
@@ -584,6 +585,8 @@ class Symbolic:
         for i, v in read:
             axis = self._axis("claim")
             rec.claims[axis] = ((((claim.name, i),),), reading)
+            if claim.uniform_role:
+                rec.uniform_roles[axis] = claim.uniform_role
             rec.readings.add(axis)
             out.append(v + Mono.of(**{axis: 1}))
         return out
@@ -718,6 +721,10 @@ class Symbolic:
 
     def _role(self, t: Mono, signs: dict, order: dict | None = None) -> str:
         """``order``: an exchangeable op's input numbering (`RuleSet.exchangeable`), filled in order of appearance."""
+        if self.log.uniform_roles:
+            tags = t.axes & self.log.readings
+            if len(tags) == 1 and (role := self.log.uniform_roles.get(next(iter(tags)))):
+                return role
         parts = []
         for axis, p in t.powers:
             if not axis.startswith(SYM):

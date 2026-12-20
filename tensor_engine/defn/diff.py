@@ -266,3 +266,29 @@ def adjoint(defn: Defn, seed: Term | None = None) -> dict[int | None, Term]:
         if t in env:
             result[i] = _plus(result.get(i), _scaled(t, env[t]))
     return result
+
+
+def _scalar_partial(t, i):
+    from .canonical import number
+    if t.fn == "pow" and not i:
+        q = number(t.args[1])
+        if q is None:
+            return None
+        return co("mul", t.args[1], co("pow", t.args[0], _literal(q - 1)))
+    if t.fn in ("sqrt", "rsqrt"):
+        q = .5 if t.fn == "sqrt" else -.5
+        return co("mul", _literal(q), co("pow", t.args[0], _literal(q - 1)))
+    return partial(t, i)
+
+
+def scalar(out: Co):
+    """Unit tangent of a single-coordinate program: no axis alignment, contraction or broadcast."""
+    ds = {}
+    for t in walk(out):
+        d = _literal(1) if isinstance(t, Input) else None
+        if isinstance(t, Co):
+            for i, a in enumerate(t.args):
+                if ds[a] is not None and (p := _scalar_partial(t, i)) is not None:
+                    d = _plus(d, co("mul", ds[a], p))
+        ds[t] = d
+    return ds[out]

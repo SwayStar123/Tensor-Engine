@@ -68,6 +68,9 @@ def _nonempty(lab) -> bool:
         return n > 0
     if lab.dim is not None or lab.sort in (term.ENTRIES, term.KEY):
         return True
+    if lab.extent == "infer" and lab.sort == term.POSITION and lab.count is not None:
+        from ..index_maps import at_least
+        return at_least(lab.count, 1)
     if lab.extent in ("infer", "unplaced") or isinstance(lab.extent, term.Label):
         return False
     from ..index_maps import at_least

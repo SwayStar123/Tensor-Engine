@@ -562,7 +562,6 @@ FRONTEND = {
         _net(lambda m, x: x.to(torch.long).to(torch.float32)),
         _net(lambda m, x: F.unfold(x, _by_width(2, 3)(m.width)), layout="BFHW"),
         _net(lambda m, x: torch.log(x)),
-        _net(lambda m, x: torch.rsqrt(x)),
         _net(lambda m, x: F.layer_norm(x, _by_width((8,), (5, m.width))(m.width))),
         _net(lambda m, x: F.layer_norm(x, (5, m.width))),
         _net(lambda m, x: F.layer_norm(x, (m.width,), x[0, 0])),
