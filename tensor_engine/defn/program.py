@@ -237,8 +237,14 @@ def _position_extent(g, source, value, label):
 def key_row(source, key):
     """The normalizer and the contraction it reads use the same physical key count."""
     def build(g, name, factor, scores):
-        _, extent = _position_extent(g, source, scores, key)
-        return g.softmax(scores, name, mask="none", key_count=extent)
+        from ..primitives.base import visible_keys
+        positions = [l for l in source.labels if l.sort == term.POSITION]
+        require(len(positions) == 1 and visible_keys(scores) is None, source,
+                "a single query axis with unrestricted key visibility")
+        query, = positions
+        queries, _ = _position_extent(g, source, scores, query)
+        keys, extent = _position_extent(g, source, scores, key)
+        return g.softmax(scores, name, mask="none", keys=keys, queries=queries, key_count=extent)
     return build
 
 
@@ -274,9 +280,9 @@ def contraction(product, ports, kernel, scaled):
                         "the same physical key extent in both factors")
             if not ports.scores:
                 from ..primitives import softmax
-                from ..primitives.base import ZERO
+                from ..primitives.base import ZERO, visible_keys
                 pairs = a if ports.attends else b
-                if pairs.physical_layout is None:
+                if pairs.physical_layout is None or visible_keys(pairs) is not None:
                     shown = softmax.pairs_of(g, pairs, None, None, ZERO)
                     require(shown.keys == keys and (not ports.attends or shown.queries == queries), product,
                             "a visible-key sum law for restricted pairs")

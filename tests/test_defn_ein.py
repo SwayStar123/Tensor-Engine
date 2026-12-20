@@ -536,3 +536,29 @@ def test_key_row_keeps_the_finite_count_for_first_step_score_energy():
         return 0 if rows is None else rows.energy
 
     assert energy(row) == energy(explicit.producer) > 0
+
+
+def test_precomputed_rows_use_their_own_key_and_query_scales():
+    from tensor_engine.primitives.base import key_position_count
+    from tensor_engine.primitives.softmax import ATTENDING, VISIBLE
+    from tensor_engine.rulelang.semantics import quantity
+
+    g = Graph(seq=Mono.of(seq=1))
+    h, d = g.dim("heads", base_size=2), g.dim("width", width=1)
+    scores = g.input("scores", h, encoding="dense")
+    scores.layout = ("batch", g.counts.seq, 2, h)
+    v = g.input("v", (h, d), encoding="dense")
+    v.layout = ("batch", 2, h, d)
+    key = t.Label("index", t.KEY, width=1)
+    a = t.Input((t.B, t.P, key, t.feature(h)), 0)
+    b = t.Input((t.B, key, *t.features(v.dims)), 1)
+    out = t.ein((t.B, t.P, *t.features(v.dims)), t.softmax(a, key), b)
+    y = g.define(t.Defn(out), [scores, v], "read")
+    p = g.softmax(scores, "weights", mask="none", keys=Mono(), queries=g.counts.seq, key_count=2)
+    ref = g.attend(p, v, "ref", keys=Mono(), queries=g.counts.seq, key_count=2)
+
+    def coefficients(op):
+        return -quantity(VISIBLE, op), quantity(ATTENDING, op), key_position_count(op)
+
+    assert coefficients(g.ops[0]) == coefficients(p.producer) == (Mono(), g.counts.seq, 2)
+    assert coefficients(y.producer) == coefficients(ref.producer)
