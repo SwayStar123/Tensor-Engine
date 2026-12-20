@@ -449,12 +449,14 @@ def read(t: term.Term, *, declared=None) -> Reading:
 
     def region(node):
         original = sources.get(node, node)
-        if structure.activation(original) and (declared is None or not use_chart):
-            # Registered leaves retain their own domain, alignment and no-core contracts.
+        base = cuts.get(node)
+        registered = (structure.activation(original) or
+                      (base is node and node.fn.partition("@")[0] in ACTIVATIONS))
+        if registered and (declared is None or not use_chart):
+            # Registry boundaries retain their own domain, alignment and no-core contracts.
             from ..primitives.act import executed
             return Reading(node, tuple(map(visit, node.args)), program.activation(original.fn), activation(),
                            domain=lambda op: executed(op) == original.fn)
-        base = cuts.get(node)
         if not use_chart or base is None or base is node or node.labels != base.labels:
             return None
         operand = visit(base)

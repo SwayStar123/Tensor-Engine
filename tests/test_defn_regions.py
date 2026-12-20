@@ -232,23 +232,36 @@ def test_dense_power_refuses_before_expansion():
         g.define(t.Defn(expr), [h], "dense")
 
 
-# No activation-slope, tie-share or conditional derivative instruction in the proved chart calculus.
+# An opaque registered pullback ends a chart region, not the surrounding graph.
 @pytest.mark.parametrize("expr,reference,named", [
-    pytest.param(lambda x: co("max", x, c(0)), F.relu, "relu", id="relu_max"),
     pytest.param(lambda x: co("add", co("relu", x), co("relu", co("neg", x))), torch.abs, "abs", id="abs_relu"),
-    pytest.param(lambda x: co("max", x, co("neg", x)), torch.abs, "abs", id="abs_max"),
     pytest.param(lambda x: co("abs", co("abs", x)), torch.abs, "abs", id="abs_twice"),
-    pytest.param(lambda x: co("div", x, co("add", co("abs", x), c(1))), F.softsign, None, id="softsign"),
     pytest.param(lambda x: co("tanh", co("silu", x)), lambda x: F.silu(x).tanh(), None, id="smooth_clip"),
     pytest.param(lambda x: co("gelu", co("identity", x)), F.gelu, "gelu", id="gelu_identity"),
     pytest.param(lambda x: co("identity", co("softplus", x)), F.softplus, "softplus", id="softplus_identity"),
+])
+def test_registered_slope_boundaries_compose(expr, reference, named):
+    g, h, x = _lift()
+    y = g.define(t.Defn(expr(x)), [h], "region")
+    _execution(g, h, y, reference)
+    ref, source, _ = _lift()
+    expected = (ref.act(source, named, "named") if named else
+                ref.act(ref.act(source, "silu", "inside"), "tanh", "outside"))
+    assert _coefficients(g, y) == _coefficients(ref, expected)
+
+
+# No tie-share or conditional derivative instruction in the proved chart calculus.
+@pytest.mark.parametrize("expr,reference,named", [
+    pytest.param(lambda x: co("max", x, c(0)), F.relu, "relu", id="relu_max"),
+    pytest.param(lambda x: co("max", x, co("neg", x)), torch.abs, "abs", id="abs_max"),
+    pytest.param(lambda x: co("div", x, co("add", co("abs", x), c(1))), F.softsign, None, id="softsign"),
     pytest.param(lambda x: co("sqrt", t.red("mean", (t.P,), co("sq", x))),
                  lambda x: x.square().mean(1).sqrt(), None, id="rms_pool"),
     pytest.param(lambda x: co("sqrt0", co("sq", x)), torch.abs, "abs", id="finite_zero_root"),
 ])
 def test_unproved_slope_refuses(expr, reference, named):
     g, h, x = _lift()
-    with pytest.raises(DerivationError, match="derivative in the verified scalar chart calculus|exact quadrature"):
+    with pytest.raises(DerivationError, match="derivative in the verified scalar chart calculus|coordinatewise value, finite-change and adjoint claim"):
         g.define(t.Defn(expr(x)), [h], "region")
     assert "region" not in g.tensors
     if named:

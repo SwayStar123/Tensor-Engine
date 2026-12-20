@@ -42,8 +42,9 @@ def validate_inputs(out):
         if isinstance(n, term.Co):
             if n.fn in ("mul", "div", "neg", "reciprocal"):
                 literal_bits[n] = sum(literal_bits.get(a, 0) for a in n.args)
-            if n.fn in _ARITY:
-                require(len(n.args) == _ARITY[n.fn], n, "the scalar constructor's arity")
+            key = n.fn.partition("@")[0]
+            if key in _ARITY:
+                require(len(n.args) == _ARITY[key], n, "the scalar constructor's arity")
         depth[n] = max((depth[a] + 1 for a in term.children(n, auxiliary=True)), default=0)
         require(depth[n] <= MAX_DEPTH, n, "shallower definition nesting for recursive extraction")
         require(literal_bits.get(n, 0) <= 1023, n, "a scalar literal within the execution budget")
@@ -57,7 +58,11 @@ def cuts(out):
             source[x] = None
         elif isinstance(x, term.Co) and x.attr is None:
             leaves = {source[a] for a in x.args if source[a] is not None}
-            source[x] = next(iter(leaves), None) if len(leaves) <= 1 else x
+            # A registry-only partial is an instruction boundary, not a
+            # chart slope. Closed nodes still need exact quadrature programs.
+            opaque = (leaves and x.fn.partition("@")[0] in ACTIVATIONS and
+                      getattr(diff.partial(x, 0), "attr", None) is not None)
+            source[x] = x if opaque or len(leaves) > 1 else next(iter(leaves), None)
         else:
             source[x] = x
     return source
