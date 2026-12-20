@@ -268,7 +268,14 @@ def _moments(pair, side, perturb):
             slots[n] = slot
     squares = [b.sq(slots[a]) for a in pair]
     if perturb:
-        return gauss_quad._request(tuple(b.instructions), tuple(squares), 5, 0, 12., tuple(box))
+        # Positive E[f² (1 − Σ vᵢ²/M²)] needs nonzero mass where every
+        # forward and reverse intermediate fits the smallest finite range.
+        total = b.rat(0)
+        for v in slots.values():
+            total = b.add(total, b.sq(v))
+        window = b.sub(b.rat(1), b.scaled(Fraction(1, 65504**2), total))
+        live = tuple(b.mul(s, window) for s in squares)
+        return gauss_quad._request(tuple(b.instructions), live, 5, 0, 12., tuple(box))
     return gauss_quad.expectations(b, squares, sizes=lambda _: (1, 1), tolerance=1e-3)
 
 

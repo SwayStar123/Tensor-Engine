@@ -750,3 +750,24 @@ def test_reverse_overflow_at_a_signed_atom_is_a_refusal():
     with pytest.raises(DerivationError, match="precision"):
         g.define(t.Defn(out), [a], "overflow")
     _coefficients(g, g.define(t.Defn(co("mul", x, c(8))), [a], "safe"))
+
+
+def test_two_sided_law_requires_a_finite_intermediate_witness():
+    g, h, x = _lift()
+    u = x
+    for q in (2**-8, 2**-8, 256, 256):
+        u = co("mul", u, c(q))
+
+    def skip(v):
+        return co("add", v, co("pow", v, c(3)))
+
+    v = co("add", co("sq", x), c(2))
+    for q in (256, 256, 2**-14):
+        v = co("mul", v, c(q))
+    # Reverse overflow in the restored cubic; forward overflow in the scaled shift.
+    for expr in (skip(u), v):
+        with pytest.raises(DerivationError, match="precision"):
+            g.define(t.Defn(expr), [h], "overflow")
+    y = g.define(t.Defn(skip(x)), [h], "safe")
+    _execution(g, h, y, lambda a: a + a**3)
+    _coefficients(g, y)
