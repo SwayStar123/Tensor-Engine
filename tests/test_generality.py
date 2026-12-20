@@ -695,6 +695,7 @@ def check_indices(c):
         assert all(type(i) is int and 0 <= i < limit for i in keys), "certificate index out of domain"
 
     n = len(c.names)
+    assert len(c.point) == n, "wrong certificate point dimension"
     indices(c.objectives, n)
     indices(c.pin_values, n)
     for form, _ in c.rows:
@@ -819,6 +820,9 @@ def check_pruning(result, calls):
 
     base = _exact_rows([expr for expr, _ in call.rows], variables, {"width": Fraction(1)})
     lp = proofs[0].lp
+    assert lp.names == list(map(str, call.variables)) and len(lp.point) == len(call.variables), "wrong union dimension"
+    assert all(len(g.dir) == len(call.variables) for g in proofs[0].gauge)
+    assert all(len(t.point) == len(call.variables) for t in proofs[0].tradeoffs)
     check_union(call, lp, base, variables)
     assert all(lp.point[variables[v]] == value for v, value in call.solution.items())
     expected = []
@@ -1176,7 +1180,8 @@ def match_shipped(actual, reference, aliases=None):
                 return s._replace(evidence=(family, terms(options), frozen, witness(proof)))
             if s.kind == "read":
                 r, forward, change, enforced, verdict = s.evidence
-                return s._replace(evidence=(r, witness(forward), witness(change), enforced, verdict))
+                # The op kind identifies the implementation, not the mathematical read.
+                return s._replace(evidence=(replace(r, kind=""), witness(forward), witness(change), enforced, verdict))
         return evidence_key(s, memo)
 
     def corresponding(s):
@@ -1591,6 +1596,11 @@ def test_generality_plants():
         fault = replace(derivation, scales={**derivation.scales, "W_out": changed})
         with pytest.raises(AssertionError):
             match_shipped(coefficients(fault), clean)
+    alternate = tuple(replace(read, kind="alternate") for read in derivation.reads)
+    match_shipped(coefficients(replace(derivation, reads=alternate)), clean)
+    wrong_gain = tuple(replace(read, gain=read.gain + width) for read in alternate)
+    with pytest.raises(AssertionError):
+        match_shipped(coefficients(replace(derivation, reads=wrong_gain)), clean)
     no_witness = tuple(replace(read, forward=None, change=None) for read in derivation.reads)
     row = {k: v for k, v in derivation.row_regimes.items() if k != ("delta", "probe")}
     for fault in (dict(reads=()), dict(reads=no_witness), dict(row_regimes=row)):
@@ -2556,6 +2566,27 @@ def test_invalid_answers():
     extra = Desideratum("stability", (expr,), "independently required")
     with pytest.raises(AssertionError, match="solver row reason mismatch"):
         certificate(result, replace(request, desiderata=(*request.desiderata, extra)))
+    for extend in (False, True):
+        def resize(point):
+            return point + [Fraction(0)] if extend else point[:-1]
+
+        changed = copy.deepcopy(cert)
+        leaf = changed.tree
+        while leaf.leaf is None:
+            leaf = leaf.children[0]
+        leaf.leaf.point = resize(leaf.leaf.point)
+        with pytest.raises(AssertionError, match="certificate point dimension"):
+            certificate(replace(result, certificates=(changed,)))
+
+        def wrong_size(call, analyse=uniqueness.analyse):
+            proof = analyse(call)
+            lp = proof.certificate.lp
+            lp.point = resize(lp.point)
+            return proof
+
+        with patch.object(uniqueness, "analyse", wrong_size), pytest.raises(AssertionError, match="union dimension"):
+            derive_checked(g)
+
     for field in ("names", "whys", "objectives", "weights"):
         changed = copy.deepcopy(cert)
         leaf = changed.tree
