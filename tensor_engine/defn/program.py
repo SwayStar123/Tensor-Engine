@@ -50,7 +50,7 @@ class Reading:
     def source(self):
         return self.node if self.original is None else self.original
 
-    def bind(self, graph, inputs, name, factor=ONE, *, storage=frozenset()):
+    def bind(self, graph, inputs, name, factor=ONE, *, storage=frozenset(), draws=frozenset()):
         for leaf in term.walk(self.source):
             require(labelled(leaf), leaf, "the same computation and labelled axes in the expanded definition")
             if isinstance(leaf, term.Param):
@@ -58,7 +58,7 @@ class Reading:
         expanded, lifted = _carriers(self.source, self.carriers)
         if lifted:
             from .rules import read
-            return read(expanded).bind(graph, inputs, name, factor, storage=lifted)
+            return read(expanded).bind(graph, inputs, name, factor, storage=lifted, draws=self.carriers)
         values = {}
         resources = set()
         number = 0
@@ -100,7 +100,8 @@ class Reading:
             lifted_name = name if cell.resource in storage and len(storage) == 1 else label
             require(not isinstance(cell.resource, term.Param) or lifted_name not in graph.params, t,
                     "a fresh parameter for this instruction")
-            options = {"storage_name": lifted_name} if cell.resource in storage else {}
+            options = ({"storage_name": lifted_name, "draw": cell.resource in draws}
+                       if cell.resource in storage else {})
             y = cell.build(graph, label, factor, *xs, **options)
             from ..primitives import of
             op = y.producer
@@ -169,8 +170,7 @@ def _carriers(root, draws):
 
 def arithmetic(t, args):
     """Bind tensor ports or inline leaves. The same constructor handles arbitrary producers."""
-    from .rules import edge
-    from .bounds import known_scalar
+    from .rules import edge, fixed_scalar
     from .canonical import canonical, number
     fn = t.fn
     a, b = args
@@ -198,7 +198,7 @@ def arithmetic(t, args):
     operands = (a,) if inline else (a, b)
     resource = leaf if isinstance(leaf, term.Param) else None
 
-    def build(g, name, factor, *xs, storage_name=None):
+    def build(g, name, factor, *xs, storage_name=None, draw=False):
         x = xs[0]
         if not inline:
             require(a.node.labels == b.node.labels, t, "matching axes on pointwise tensor ports")
@@ -208,15 +208,15 @@ def arithmetic(t, args):
                 require(leaf.start == term.Start.DRAW, leaf, "a non-draw additive initialization law")
                 axes = dims(leaf)
                 require(not axes or x.dims[-len(axes):] == axes, leaf, "a storage law for non-trailing bias axes")
-                # A shift keeps the builder's zero start. Storage broadcast on a carrier must expose the draw.
-                return g.bias(x, name, axes, zero_init=storage_name is None, param_name=storage_name)
+                # Only a multiplicative use needs a draw. Carrier allocation does not change a shift's zero start.
+                return g.bias(x, name, axes, zero_init=not draw, param_name=storage_name)
             require(leaf.start == term.Start.ONES, leaf, "a diagonal initialization law")
             return g.gain(x, name, dims(leaf))
         if isinstance(leaf, term.Fac):
             require(fn == "mul", t, "a multiplicative use of the output factor")
             return g.scale(x, factor, name)
         require(number(leaf) is not None, t, "a fixed scalar or a registered table contract")
-        require(known_scalar(leaf.value), t, "a certified nonzero constant scale")
+        require(fixed_scalar(leaf.value), t, "a certified nonzero constant scale")
         if fn == "add":
             return g.offset(x, name, value=leaf.value)
         return g.scale(x, ONE, name, base_factor=leaf.value)

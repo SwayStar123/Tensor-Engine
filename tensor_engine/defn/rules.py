@@ -611,24 +611,24 @@ def _export(name, result, forward_homogeneity):
 
 
 def _replay_program(rules):
-    """The typed expression syntax already used for replay, in direction and slot order."""
-    from ..rulelang.lean import cond, expr
+    """Typed register program, one entry per distinct instruction, independent of object sharing."""
+    registers, names = {}, {}
 
-    def optional(value):
-        return None if value is None else expr(value)
+    def intern(node):
+        if id(node) not in names:
+            record = type(node), tuple(operand(v) for v in vars(node).values())
+            names[id(node)] = registers.setdefault(record, len(registers))
+        return names[id(node)]
 
-    def encode(root):
-        # The model erases premise-bearing nodes. Retain their semantic fields and locations.
-        effects = []
-        for i, node in enumerate(r.walk(root)):
-            if isinstance(node, r.Under):
-                effects.append((i, r.Under, node.stated, optional(node.over), node.init_only))
-            elif isinstance(node, r.OnTestedInput):
-                routed = None if node.routed is None else cond(node.routed)
-                effects.append((i, r.OnTestedInput, routed, optional(node.fan_in), optional(node.positions)))
-        return expr(root), tuple(effects)
+    def operand(value):
+        if isinstance(value, (r.Expr, r.Cond, r.Str)):
+            return type(value), intern(value)
+        if isinstance(value, tuple):
+            return tuple(map(operand, value))
+        return value
 
-    return tuple((direction, tuple(map(encode, roots))) for direction, roots in rules.roots())
+    header = tuple(operand(v) for v in vars(rules).values())
+    return header, tuple(registers)
 
 
 class ProductRules(r.RuleSet):
@@ -696,19 +696,25 @@ def _fixed_known(op):
     return _known_multiplier(op, memo.term_for(of(op), op).out)
 
 
+def fixed_scalar(value):
+    """A literal must survive conversion through the narrowest supported exponent range."""
+    from struct import pack, unpack
+    from .bounds import known_scalar
+    if not known_scalar(value):
+        return False
+    try:
+        rounded, = unpack("e", pack("e", value))
+    except OverflowError:
+        return False
+    return known_scalar(rounded)
+
+
 @memo.dependent
 def _known_multiplier(op, out):
     """The rule is reused at every supported execution precision. Certify the converted entries."""
-    from struct import pack, unpack
     from . import bounds
-
-    # A scalar scale needs no Torch installation. The narrowest supported exponent range is binary16.
     base = op.attrs.get("base_factor", 1.)
-    try:
-        rounded, = unpack("e", pack("e", base))
-    except OverflowError:
-        return False
-    if not bounds.known_scalar(rounded):
+    if not fixed_scalar(base):
         return False
     if not _tables(out):
         return bounds.known_scale(op, out)

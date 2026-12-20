@@ -66,9 +66,16 @@ def _coefficients(g, y):
             assert ORTHOGONAL_ADDENDS not in d.op_stated.get(op.output.name, ())
     params = parameterize(d, ADAM)
     assert set(params) == set(g.params) and all(not r.refused for r in params.values())
-    return d.forward[y.name], [
-        (parameter_law(p.init_use), d.params[k].grad, params[k].init_std, params[k].multiplier, params[k].lr, params[k].eps)
-        for k, p in g.params.items()]
+    from tensor_engine.parameterization import PRODUCT_COEFFICIENTS
+    from tensor_engine.sde import Undetermined
+    coefficients = []
+    for k, p in g.params.items():
+        fields = tuple(getattr(params[k], name) for name in PRODUCT_COEFFICIENTS)
+        assert not any(isinstance(v, Undetermined) for v in fields)
+        assert all(v is not None or p.zero_init and name == "init_std"
+                   for name, v in zip(PRODUCT_COEFFICIENTS, fields, strict=True))
+        coefficients.append((parameter_law(p.init_use), d.params[k].grad, *fields))
+    return d.forward[y.name], coefficients
 
 
 WIRE = "the same computation and labelled axes"
@@ -616,6 +623,8 @@ def test_registered_hand_program_preserves_effects_and_arguments(monkeypatch):
     assert rules.instantiate(op, actual, declared, requested=requested) is declared
     for wrong in (replace(declared, forward=r.Under((DRAW_ACTION,), declared.forward)),
                   replace(declared, backward=declared.backward[:-1]),
+                  replace(declared, reads_logits=True), replace(declared, ranks=1),
+                  replace(declared, state_direction=DRAW_ACTION),
                   replace(declared, forward=r.claim("ADD_FORWARD", a=r.Input(1), b=r.Input(1)))):
         with monkeypatch.context() as patch:
             patch.setitem(vars(p), "rule_set", wrong)
@@ -672,3 +681,33 @@ def test_sum_separation_does_not_authorize_the_nonnegative_inner_product_theorem
     limited, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)], certificate.DECIDED)
     assert any("add_bound's reading is not shown attained" in why for why in limited.rejected.values())
     assert limited.rows[0] < clean.rows[0]
+
+
+def test_signed_shift_regrouping_keeps_its_storage_law():
+    def coefficients(rewrite):
+        g, inputs, (x, y) = _graph(True)
+        w = t.Param(x.labels[-1:])
+        expr = co("sub", x, co("sub", y, w)) if rewrite else co("add", co("sub", x, y), w)
+        return _coefficients(g, g.define(t.Defn(expr), inputs, "shift"))
+    assert coefficients(False) == coefficients(True)
+
+
+def test_hand_replay_has_one_register_per_shared_instruction():
+    from dataclasses import replace
+    from tensor_engine import rulelang as r
+    g, inputs, _ = _graph(True)
+    program = of(g.add(*inputs, "sum").producer).rule_set
+    node = r.Input(0)
+    for _ in range(24):
+        node = r.Cat(node, node)
+    _, registers = rules._replay_program(replace(program, forward=node))
+    assert sum(constructor is r.Cat for constructor, _ in registers) == 24
+
+
+@pytest.mark.parametrize("operation", ["add", "mul"])
+def test_fixed_leaves_must_survive_execution_precision(operation):
+    g, inputs, (x,) = _graph(False)
+    for bad in (1e-8, 1e9, float("nan")):
+        with pytest.raises(DerivationError):
+            g.define(t.Defn(co(operation, x, t.Const((), bad))), inputs, "bad")
+    g.define(t.Defn(co(operation, x, t.Const((), .5))), inputs, "good")
