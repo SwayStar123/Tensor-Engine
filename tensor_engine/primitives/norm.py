@@ -128,7 +128,7 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
     the layout does not fit."""
     if not reduction.extents:  # An empty tuple means all axes to torch, none to Red.
         raise ValueError(f"{name}: normalisation requires at least one reduced axis")
-    features, layout = term.features(x.dims), x.physical_layout
+    features, layout = term.features(x.dims), term.placement(x)
     rank = reduction.rank
     if reduction.axes is None:
         if layout is None:
@@ -188,7 +188,7 @@ def _entries(x, reduction, channel: int | None, name: str, features, b, position
     among them, where a module's tensor drops them and its rank is shorter), else the engine's (batch, positions,
     *dims) as the reduction's and the channel's named axes place them (no axes named: the canonical one). Refused where
     the named axes leave the batch or the features' placement undetermined."""
-    layout = x.physical_layout
+    layout = term.placement(x)
     if layout is not None:
         if not _fits(layout, rank):
             raise ValueError(f"{name}: the layout {layout} does not place the {rank} executed axes")
@@ -348,6 +348,10 @@ class Norm(Primitive):
         # or positions (BatchNorm, GroupNorm) sees a different factor per position
         # centring over features alone removes a shift the same at every feature; over batch / position entries alone
         # (one statistic per feature: BatchNorm), a shift the same at every position (a bias before it)
+        x, = op.inputs
+        if op.attrs["over"].axes is not None and term.placement(x) is None:
+            # Named axes can specify a kernel but cannot witness their own physical roles.
+            return [passes(out)] * (1 + (op.param is not None))
         position_wise = not couples_slots(op)
         if op.attrs["norm_kind"] != "layer":
             centred = set()

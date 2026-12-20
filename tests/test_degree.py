@@ -480,3 +480,47 @@ def test_explicit_norm_axes_are_only_valid_at_the_declared_rank():
         changed[..., 0, :] *= 2
         torch.testing.assert_close(p.run(op, [changed], None, CTX), expected)
         torch.testing.assert_close(interpret(p.defn(op), op, [changed], None, CTX), expected)
+
+
+def test_a_mixed_feature_is_not_the_equal_sized_position_axis():
+    from tensor_engine.graph import Reduction
+    from tensor_engine.primitives.base import ANY, SCALE
+
+    g = Graph()
+    n, d = g.dim("streams", base_size=2), g.dim("features", base_size=2)
+    w = g.input("w", n, encoding="dense")
+    v = g.input("v", (n, d), encoding="dense")
+    x = g.mix(w, v, n, "mixed")
+
+    def norm(axis):
+        over = Reduction.of(g, (d,), "stat", executed=((axis,), 3))
+        return g.norm(x, f"probe_{axis}", gain=False, over=over, eps=0.).producer
+
+    assert x.physical_layout is None and t.placement(x)[-1] == d
+    with pytest.raises(ValueError, match="axis 1 .* does not hold"):
+        norm(1)
+    op = norm(2)
+    mix = x.producer
+    kinds = of(op).invariance(op, frozenset(), [set()])[0]
+    assert SCALE in kinds
+    assert ANY in of(mix).invariance(mix, kinds, [set(), {0}])[0]
+    weights = torch.ones((1, 2, 2), dtype=CTX.dtype, requires_grad=True)
+    copies = torch.tensor([1., 2.], dtype=CTX.dtype).expand(1, 2, 2, 2)
+    ctx = SimpleNamespace(dtype=CTX.dtype, factor=lambda op: 1.)
+    data = of(mix).run(mix, [weights, copies], None, ctx)
+    y = of(op).run(op, [data], None, ctx)
+    torch.testing.assert_close(interpret(of(op).defn(op), op, [data], None, ctx), y)
+    torch.testing.assert_close(torch.autograd.grad(y.sum(), weights)[0], torch.zeros_like(weights))
+
+
+def test_explicit_reduction_does_not_supply_its_own_position_witness():
+    from tensor_engine.graph import Reduction
+    from tensor_engine.primitives.base import SCALE
+
+    g = Graph()
+    d = g.dim("features", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    x.layout = None
+    over = Reduction.of(g, (d,), "stat", executed=((1,), 3))
+    op = g.norm(x, "probe", gain=False, over=over, eps=0.).producer
+    assert SCALE not in of(op).invariance(op, frozenset(), [set()])[0]
