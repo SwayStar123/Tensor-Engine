@@ -76,7 +76,7 @@ def proved : List (String × List String) :=
    ("blocks.component", ["TensorEngine.Core.Blocks.covers_sound"]),
    ("blocks.total", ["TensorEngine.Core.Blocks.assembled_sound"]),
    ("blocks.storage", ["TensorEngine.Core.Blocks.storage_sound"]),
-   ("blocks.images", ["TensorEngine.Core.Blocks.images_sound"]),
+   ("blocks.images", ["TensorEngine.Core.Blocks.images_sound", "TensorEngine.Core.Blocks.lengths_sound"]),
    ("blocks.frame", ["TensorEngine.Core.Blocks.agrees_sound"]),
    ("blocks.join", ["TensorEngine.Core.Blocks.direct_sound", "TensorEngine.Core.Blocks.stride_sound"]),
    ("blocks.gain", ["TensorEngine.Core.Blocks.transport_sound"]),

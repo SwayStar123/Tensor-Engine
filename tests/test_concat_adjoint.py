@@ -1149,6 +1149,48 @@ def test_a_permanent_zero_summand_cannot_change_the_training_solution(monkeypatc
     assert solve_head(True) == expected
 
 
+@pytest.mark.parametrize("divisor", [1., 0.])
+def test_constant_source_precedence_agrees_in_the_proof_and_kernel(divisor):
+    from tensor_engine.defn import blocks
+    from tensor_engine.onset import gradient_free
+    from tensor_engine.torch_model import GraphModel, Shape
+    g, y = _two_blocks(invalid=True)
+    g.tensors["bad"].producer.attrs.update(table_value=1., value=divisor)
+    g.loss(y, MSE)
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    assert bool(blocks.guarded(g)) == ("W" in gradient_free(g)) == (rules["W"].lr is None) == bool(divisor)
+    model = GraphModel(g, d, rules, Shape({k: d.base_size for k, d in g.dims.items()}, {}, {}))
+    out = model(None, inputs={"x": torch.ones(1, 1, 2)})[0][0]
+    gradients = torch.autograd.grad(out.square().sum(), tuple(model.parameters()))
+    if divisor:
+        assert not out.count_nonzero() and all(not x.count_nonzero() for x in gradients)
+    else:
+        assert out.isnan().all() and all(x.isnan().all() for x in gradients)
+
+
+def test_application_carries_the_verified_component_not_a_second_proposal(monkeypatch):
+    from tensor_engine.defn import blocks
+    g, y = _two_blocks()
+    g.loss(y, MSE)
+    original = blocks._connected
+    calls = []
+
+    def omit_later(edges, seeds):
+        calls.append(None)
+        return original(edges, seeds) if len(calls) == 1 else set()
+
+    with monkeypatch.context() as edit:
+        edit.setattr(blocks, "_connected", omit_later)
+        key = blocks.boundary(g)
+        assert key.checks.carrier == frozenset(op.output.name for op in g.ops)
+        assert len(calls) == 1
+    # A proposal omitting a connected input cannot authorize a freeze.
+    with monkeypatch.context() as edit:
+        edit.setattr(blocks, "_connected", lambda edges, seeds: original(edges, seeds) - {g.tensors["x"]})
+        assert not blocks.guarded(g) and not blocks.peers(g)
+
+
 def test_a_block_with_an_undefined_producer_cannot_witness_disjointness():
     from tensor_engine.defn import blocks
     g, y = _two_blocks(invalid=True)
@@ -3359,7 +3401,7 @@ def test_labelled_constants_resolve_runtime_extents_before_expansion(monkeypatch
         assert ("x", 3) in d.block_boundary.checks.runtime
 
 
-@pytest.mark.parametrize("shared", [False, True, "fresh", "suffix"])
+@pytest.mark.parametrize("shared", [False, True, "fresh", "suffix", "symbolic"])
 def test_movement_count_evidence_is_shared_across_consumers(monkeypatch, shared):
     from tensor_engine.defn import blocks
     from unittest.mock import patch
@@ -3376,17 +3418,25 @@ def test_movement_count_evidence_is_shared_across_consumers(monkeypatch, shared)
         prim = primitives.of(xs[0].producer)
         labels = prim.defn(xs[0].producer).out.labels
         size = labels[-1] if shared else 2
+        if shared == "symbolic":
+            size = ("input", "x", 1)
         for _ in range(n):
-            size = ("floordiv", ("add", size, size), 2)
+            size = ("mul", size, 1) if shared == "symbolic" else ("floordiv", ("add", size, size), 2)
 
         def make(op):
             shift = ("add", size, int(op.output.name[4:])) if shared == "suffix" else size
+            if shared == "symbolic":
+                shift = ("mul", size, int(op.output.name[4:]) + 1)
             return t.Defn(t.move(labels, t.Mod(labels[-1], labels[-1], shift=shift), t.Input(labels, 0)))
 
         d = make(xs[0].producer)
         with monkeypatch.context() as edit, patch.object(core, "ask", wraps=core.ask) as calls:
             edit.setattr(prim, "defn", lambda op: d if shared is True else make(op))
             assert blocks.guarded(g)[a.producer] is b.producer
+        if shared == "symbolic":
+            with monkeypatch.context() as edit:
+                edit.setattr(prim, "defn", make)
+                assert ("x", 3) in blocks.boundary(g).checks.runtime
         return sum(int(c.args[0].split()[1]) for c in calls.call_args_list if c.args[0].startswith("blocks.images "))
 
     a, b, c = map(cost, (8, 16, 24))

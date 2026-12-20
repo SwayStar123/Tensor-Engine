@@ -4937,15 +4937,20 @@ def _concat_consumers(d: Derivation, optimizer, geometry) -> frozenset:
     gradients over-read). Any concat undecided keeps `INPUT_PROPORTIONAL_UPDATE` stated and reports no gap. Returns the
     (id(op), premise) pairs decided, for `_export_premises`."""
     graph = d.graph
-    concats = [op for op in graph.ops if INPUT_PROPORTIONAL_UPDATE in primitives.of(op).stated(op, d.assumptions)]
+    concats, uses, parameters = [], Counter(), set()
+    for op in graph.ops:
+        if INPUT_PROPORTIONAL_UPDATE in primitives.of(op).stated(op, d.assumptions):
+            concats.append(op)
+        if op.param is not None:
+            uses[op.param.name] += 1
+            parameters.add(op.output)
     undecided, decisions, decided = False, [], set()
     if not concats:
         return frozenset()
     from .defn.premises import consumers
     index = consumers(graph, len(graph.ops))
     losses = set(graph.loss_inputs)
-    uses = Counter(op.param.name for op in graph.ops if op.param is not None)
-    later_params = adjoint_blocks.downstream_parameters(graph)
+    later_params = adjoint_blocks.downstream_parameters(graph, parameters)
     if later_params is None:
         return frozenset()  # no proof that an update cannot occur downstream
     paired = adjoint_blocks.peers(graph)

@@ -29,7 +29,7 @@ class Offset(Primitive):
 
     def defn(self, op):
         x, = pointwise.inputs(op)
-        c = term.Const((), float(op.attrs["value"])) if "value" in op.attrs else fixed_table(op, x)
+        c = fixed_table(op, x)
         out = _expression(x, c)
         return term.Defn(out, lambda xs, w, ctx: xs[0] + _constant(op, xs[0], ctx), origins=(0,))
 
@@ -95,6 +95,9 @@ class Offset(Primitive):
 def fixed_table(op, x, floor=None):
     """An input-layout table: recorded values, or a buffer or runtime selection read at runtime extents (``floor``: a
     buffer's stated one; a selection's recorded source holds every entry it reads)."""
+    # Resolve scalar precedence through the same accessor as the kernel.
+    if "value" in op.attrs:
+        return term.Const((), _constant(op))
     source = term.Table(op.attrs.get("table"))
     if "table_value" in op.attrs and not {"table_selection", "buffer"} & op.attrs.keys():
         table = op.attrs["table_value"]

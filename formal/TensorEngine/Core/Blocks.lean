@@ -416,12 +416,23 @@ def parseImage : Parser Image := do
   | "=" => return .require (← nat) (← nat)
   | _ => throw "unknown image instruction"
 
+/-- The normalized length of each common subexpression, with the
+    symbolic atom still scoped to the calling placement pass. -/
+def lengths (xs : List Image) : Array (Option Length) :=
+  xs.foldl (fun st x => st.push (x.length st)) #[]
+
+def showLength : Option Length → String
+  | none => "?"
+  | some (n, none) => toString n
+  | some (n, some i) => toString n ++ ":" ++ toString i
+
 def checkImages : Parser String := do
   let mut xs := #[]
   for _ in [:← nat] do
     xs := xs.push (← parseImage)
   if !(← get).isEmpty then throw "trailing input"
-  return toString (images #[] xs.toList)
+  if !images #[] xs.toList then return "false"
+  return " ".intercalate ("true" :: (lengths xs.toList).toList.map showLength)
 
 /-- Physical parameter slots used by an execution, in effective order.
     A raw view needs a complete, injective axis correspondence. -/

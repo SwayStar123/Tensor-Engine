@@ -158,6 +158,33 @@ theorem images_sound {xs} (ok : images #[] xs) (axis unknown : Nat → Nat) :
         exact h.2 _ _ hi
     contradiction
 
+/-- Each returned length has the same value as the corresponding
+    instruction under every interpretation of the symbolic axes. Hence
+    a downstream image program may substitute that normal form. -/
+theorem lengths_sound (xs : List Image) (axis unknown : Nat → Nat) :
+    Accurate axis (lengths xs)
+      (xs.foldl (fun v x => v.push (x.eval axis v (unknown v.size))) #[]) := by
+  induction xs using List.reverseRecOn with
+  | nil => exact ⟨rfl, by simp [lengths, getLength]⟩
+  | append_singleton pre x ih =>
+    let v := pre.foldl (fun (v : Array Nat) x => v.push (x.eval axis v (unknown v.size))) #[]
+    have prev : Accurate axis (lengths pre) v := ih
+    have eq : lengths (pre ++ [x]) = (lengths pre).push (x.length (lengths pre)) := by
+      simp [lengths, List.foldl_append]
+    rw [eq, List.foldl_append, List.foldl_cons, List.foldl_nil]
+    change Accurate axis _ (v.push _)
+    refine ⟨by simp [prev.1], fun i a hi => ?_⟩
+    unfold getLength at hi
+    rw [Array.getElem?_push, prev.1] at hi
+    rw [Array.getElem?_push]
+    split at hi
+    · rename_i same
+      simp only [same, ite_true, Option.getD_some]
+      exact image_step prev hi _
+    · rename_i diff
+      simp only [diff, ite_false]
+      exact prev.2 _ _ hi
+
 /-- Reindexing the physical shape by the recorded view gives exactly
     the declared shape at every build. The execution adapter additionally
     checks the actual result of a callable view at the point of use. -/
