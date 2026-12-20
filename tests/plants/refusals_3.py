@@ -948,6 +948,18 @@ def _frozen_blocks(edit):
     return blocks.check_binding(d, export=True)
 
 
+def _execute_blocks(fault):
+    from tests.test_concat_adjoint import _two_blocks, torch
+    g, _ = _two_blocks()
+    w = g.tensors["W"].producer
+    a = g.tensors["A"].producer
+    joins = {a}
+    weight = torch.ones(3 if fault == "weight" else 2, 2)
+    blocks.check_execution(w, (), weight, joins, lambda d: d.extent)
+    widths = (1, 3) if fault == "input" else (2, 2)
+    return blocks.check_execution(a, [torch.ones(1, 1, n) for n in widths], None, joins, lambda d: d.extent)
+
+
 def _unit_blocks(disjoint):
     from tests.test_concat_adjoint import _two_blocks
     from tensor_engine.objectives import MSE
@@ -1060,6 +1072,9 @@ DERIVE = {
     "tensor_engine.attributes:_owned": guards(_owned_attribute, (False,), [(True,)]),
     "tensor_engine.defn.blocks:keep": Plant(
         lambda: blocks.keep([[1, -1]]), lambda: blocks.keep([[1]]), raises=onset.NoLimit, core=True),
+    "tensor_engine.defn.blocks:check_execution": tuple(
+        Plant(lambda edit=edit: _execute_blocks(edit), lambda: _execute_blocks(None), raises=DerivationError, core=True)
+        for edit in ("weight", "input")),
     "tensor_engine.defn.blocks:check_rules": Plant(
         lambda: _frozen_blocks("rules"), lambda: _frozen_blocks("live"), raises=DerivationError, core=True),
     "tensor_engine.defn.blocks:check_binding": tuple(

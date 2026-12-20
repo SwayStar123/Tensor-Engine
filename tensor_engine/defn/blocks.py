@@ -158,6 +158,7 @@ def _images(op, definition, index, shapes=None, inferred=None):
     if not any(isinstance(n, term.Move) for n in nodes):
         return True
     program, frames, latest, static = ["?"], {}, {}, {}
+    abstract = {}
     required, result = False, None
 
     def emit(instruction):
@@ -168,7 +169,7 @@ def _images(op, definition, index, shapes=None, inferred=None):
         if isinstance(value, Dim) and value.extent is not None:
             value = value.extent
         if isinstance(value, int):
-            return emit(f"n {value}") if value >= 0 else 0
+            return emit(f"n {int(value)}") if value >= 0 else 0
         if isinstance(value, (Dim, tuple)) or value == "batch":
             return emit(f"a {index.key(value)}")
         return 0
@@ -181,16 +182,27 @@ def _images(op, definition, index, shapes=None, inferred=None):
             return 0
         return emit(f"s {source} " + " ".join(map(optional, bounds)))
 
-    def count(root, *, bound=False):
+    def count(root, *, bound=False, operand=False):
         # A movement's labels are bound in one frame. Static declarations
         # can share a slot even across different movements in this program.
         slots = {} if bound else static
+        if operand and isinstance(root, tuple):
+            # An input length can be arbitrary. Use the same variable for
+            # that subexpression in every target, rather than re-encoding
+            # its complete ancestry at each movement in a slice chain.
+            from ..physical_layout import fixed_extent
+            if isinstance(fixed_extent(root), tuple):
+                key = index.key(root)
+                if key not in abstract:
+                    abstract[key] = atom(root)
         pending = [root]
         while pending:
             x = pending.pop()
             if id(x) in slots:
                 continue
-            if isinstance(x, term.Label):
+            if not bound and isinstance(x, tuple) and index.key(x) in abstract:
+                slot = abstract[index.key(x)]
+            elif isinstance(x, term.Label):
                 if bound and x in latest:
                     slot = latest[x]
                 else:
@@ -267,7 +279,7 @@ def _images(op, definition, index, shapes=None, inferred=None):
                 emit(f"= {writes[label]} {target}")
                 frame[label] = writes[label]
             else:
-                frame[label] = source[label] if label in source else count(widths.get(label))
+                frame[label] = source[label] if label in source else count(widths.get(label), operand=True)
         latest.update(frame)
         frames[node] = frame
     return not required or core.ask(f"blocks.images {sequence(program)}") == "true"
@@ -279,7 +291,7 @@ def _assembled(join, out, sizes, shapes):
     return _total(out)
 
 
-def _wire(join, out, sizes, shapes=None):
+def _wire(join, out, sizes, shapes=None, *, resolve=None):
     if not all(isinstance(a, term.Input) for a in out.args):
         return None
     local = {}
@@ -288,6 +300,8 @@ def _wire(join, out, sizes, shapes=None):
     index = sizes.setdefault(TupleIndex, TupleIndex())
 
     def width(d):
+        if resolve is not None and isinstance(d, Dim):
+            d = resolve(d)
         return index.key(d.extent if isinstance(d, Dim) and d.extent is not None else d)
 
     def placement(a, part):
@@ -509,6 +523,27 @@ def _range_evidence(op, nodes):
         yield f"{sequence(widths)} {int(isinstance(node, term.Const))} {scalar._number(keep)}"
 
 
+def _storage(graph, op, stored, index):
+    """The first use creates the physical storage; a later use may read
+    it under a view. Only the core compares that view to the logical axes."""
+    def token(d):
+        if isinstance(d, Dim):
+            d = graph.dims.get(d.name)
+            if d is not None and d.extent is not None:
+                d = d.extent
+        return index.key(d) + 1 if isinstance(d, (int, Dim)) else 0
+
+    physical = stored.setdefault(op.param.name, op.attrs.get("parameter_shape", op.param.shape))
+    view = op.attrs.get("parameter_map")
+    if view is not None and not hasattr(view, "axes"):
+        return False
+    axes = range(len(physical)) if view is None else view.axes
+    order = sequence(axis if type(axis) is int and axis >= 0 else len(physical) for axis in axes)
+    actual = sequence(map(token, physical))
+    declared = sequence(map(token, op.param.shape))
+    return core.ask(f"blocks.storage {actual} {order} {declared}") == "true"
+
+
 def _guarded_region(graph, readers):
     """A downstream nonfinite cotangent also invalidates a zero-product cut.
     Restrict exact facts to components whose whole execution is guarded."""
@@ -521,7 +556,7 @@ def _guarded_region(graph, readers):
     watch(tables)
     unplaced, missing = set(), set()
     dimensions = TupleIndex()
-    levels = {}
+    levels, stored = {}, {}
     for op in graph.ops:
         if op.output not in needed:
             continue
@@ -539,7 +574,10 @@ def _guarded_region(graph, readers):
             registry = sequence(1 + dimensions.key(graph.dims.get(dim.name)) for dim in attached)
             if core.ask(f"blocks.frame {declared} {registry}") != "true":
                 unplaced.add(op.output)
-            if not _images(op, d, dimensions):
+            if op.param is not None and not _storage(graph, op, stored, dimensions):
+                unplaced.add(op.output)
+            if not _images(op, d, dimensions) or "parameter_map" in op.attrs:
+                # A recorded view exposes its axes but not a uniform range proof.
                 missing.add(op.output)
             nodes = term.walk(d.out, auxiliary=True)
             if not _partitions(op, d, {}, None):
@@ -822,7 +860,7 @@ def _qualified_region(graph, length):
             visible.update(t.name for t in op.inputs)
             if op.param is not None:
                 extra.add(op.param.name)
-    return tensors, params | extra
+    return tensors | dead, params | extra
 
 
 @dependent
@@ -831,7 +869,13 @@ def _permanent(graph, length):
     from ..onset import _zeros, zero_params
     frozen = zero_params(graph) - {p for p, param in graph.params.items() if param.trainable}
     zeros = _zeros(graph, {p: p in frozen for p in graph.params})
-    return frozenset(t for t in _current(graph)[4][0] if zeros[t])
+    dead = {t for t in _current(graph)[4][0] if zeros[t]}
+    # Follow the same certified zero through every consumer of that value.
+    # Do not import unrelated zeros from branches sharing only a live input.
+    for op in graph.ops:
+        if zeros[op.output.name] and any(t.name in dead for t in op.inputs):
+            dead.add(op.output.name)
+    return frozenset(dead)
 
 
 @reading()
@@ -947,10 +991,28 @@ def check_rules(graph, rules):
     keys = {id(r.block_bindings): r.block_bindings for r in rules.values() if r.block_bindings}
     if keys:
         import torch
-        with scope(fresh=True), torch._C._DisableFuncTorch():
+        with scope(fresh=True), reading(), torch._C._DisableFuncTorch():
             current = boundary(graph)
+            paired, _, readers, _, _ = _current(graph)
+            joins = {*paired, *paired.values(), *(op for pair, _ in readers.values() for op in pair)}
         if any(current not in bindings for bindings in keys.values()):
             raise DerivationError("concat evidence changed since rule export; derive again")
+        return frozenset(joins)
+    return frozenset()
+
+
+def check_execution(op, xs, weight, joins, size):
+    """Recheck the actual operand frames, including broadcasts and callable
+    parameter views, before executing with a previously certified partition."""
+    from ..errors import DerivationError
+    if weight is not None:
+        declared = sequence(map(size, op.param.shape))
+        if core.ask(f"blocks.frame {declared} {sequence(weight.shape)}") != "true":
+            raise DerivationError(f"{op.output.name}: executed parameter shape contradicts concat evidence")
+    if op in joins:
+        frames = {t: tuple(x.shape) for t, x in zip(op.inputs, xs, strict=True)}
+        if _wire(op, _join(op), {}, frames, resolve=size) is None:
+            raise DerivationError(f"{op.output.name}: executed input shape contradicts concat evidence")
 
 
 def _comparison(x, whole):

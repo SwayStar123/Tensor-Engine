@@ -1434,6 +1434,27 @@ def test_constant_parameter_values_enter_the_carrier_screen(constant):
         assert grad.isnan().all() and rules["W"].lr is not None and not blocks.guarded(g)
 
 
+@pytest.mark.parametrize("spelling", ["direct", "unit", "product"])
+def test_a_sibling_head_keeps_the_same_permanent_zero_under_respelling(spelling):
+    from tensor_engine.defn import blocks
+    g, y = _two_blocks()
+    g.loss(y, MSE)
+    x = g.input("new", g.dims["p"], encoding="dense")
+    z = g.tensors["zero(W)"]
+    small = te.Mono.of(width=-1)
+    peer = g.scale(x, small, "small")
+    if spelling == "unit":
+        z = g.scale(z, te.Mono(), "silent")
+    elif spelling == "product":
+        z = g.mul(z, x, "silent")
+    g.loss(g.linear(g.add(peer, z, "u"), g.dims["r"], "head"), MSE)
+    d = te.derive_for(g, te.ADAM)
+    rule = te.parameterize(d, te.ADAM)["head"]
+    assert z.name in blocks.permanent(d.graph)
+    assert d.forward["u"] == init_reading(d).forward["u"] == small
+    assert rule.init_std == -small and rule.eps == orders(d, te.ADAM).grad[0]["head"] == small
+
+
 def test_a_sibling_reading_a_masked_operand_needs_the_zero_premise():
     from tensor_engine.assumptions import GRADIENT_CUT_PARAMETER, ZERO_PRODUCTS
     from tensor_engine.onset import gradient_cut
@@ -1482,6 +1503,60 @@ def test_shared_tensor_uses_can_read_different_coordinates_in_the_range_pass():
     level = core.ask(f"blocks.range 2 0 0 {evidence} {wire}")
     value = interpret(d, op, [torch.ones(1, 1, 2), torch.tensor([[[1., -1.]]])], None, None)
     assert value.item() == 2 ** int(level) == 4
+
+
+@pytest.mark.parametrize("width", [2, 3])
+def test_storage_not_just_nominal_feature_names_sets_the_cuts(width):
+    from tensor_engine.defn import blocks
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = te.Graph()
+    s, p, j, r = [g.dim(k, base_size=n) for k, n in zip("spjr", (2, 2, 4, 3))]
+    x = g.input("x", s, encoding="dense")
+    w, u = g.linear(x, p, "W"), g.linear(x, p, "U")
+    v, z = g.linear(x, (p, r), "V"), g.linear(x, (p, r), "Z")
+    a = g.concat([w, g.zero(u)], (j,), "A")
+    b = g.concat([g.zero(v), z], (j, r), "B")
+    g.loss(g.mix(a, b, j, "y"), MSE)
+    w.producer.attrs["parameter_shape"] = (g.dim("actualW", base_size=width), s)
+    u.producer.attrs["parameter_shape"] = (g.dim("actualU", base_size=4-width), s)
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    model = GraphModel(g, d, rules, Shape({k: d.base_size for k, d in g.dims.items()}, {}, {}))
+    with torch.no_grad():
+        for param in model.parameters():
+            param.fill_(1)
+    value = model(None, inputs={"x": torch.ones(1, 1, 2)})[0][0]
+    grad, = torch.autograd.grad(value.sum(), model.params["W__0"])
+    assert grad.abs().sum() == (0 if width == 2 else 12)
+    assert bool(blocks.guarded(g)) == (rules["W"].lr is None) == (width == 2)
+    assert (blocks.UNRESOLVED in rules["W"].assumes) == (width == 3)
+
+
+def test_an_actual_batch_or_feature_broadcast_cannot_keep_a_rendered_freeze():
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = te.Graph()
+    p, j, r = [g.dim(k, base_size=n) for k, n in zip("pjr", (2, 4, 3))]
+    x = g.input("x", p, encoding="dense")
+    w = g.linear(x, p, "W")
+    v, z = (g.input(k, (p, r), encoding="dense") for k in ("v", "z"))
+    for tensor in (v, z):
+        tensor.layout = ("batch", 1, *tensor.dims)
+    a = g.concat([g.zero(w), w], (j,), "A")
+    b = g.concat([v, g.zero(z)], (j, r), "B")
+    g.loss(g.mix(a, b, j, "y"), MSE)
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    assert rules["W"].lr is None
+    model = GraphModel(g, d, rules, Shape({k: d.base_size for k, d in g.dims.items()}, {}, {}))
+
+    def run(width, batch=2):
+        return model(None, inputs={"x": torch.ones(2, 1, 2), "v": torch.ones(batch, 1, width, 3),
+                                   "z": torch.ones(2, 1, 4-width, 3)})[0][0]
+
+    assert not run(2).count_nonzero()
+    for args in ((3,), (2, 1)):
+        with pytest.raises(DerivationError, match="executed input shape"):
+            run(*args)
 
 
 def test_the_dimension_registry_controls_the_executed_cuts():
@@ -2697,12 +2772,13 @@ def test_overlapping_symbolic_slice_chains_cache_unsolved_counts():
         def tracked(expr, leaf, *, _memo):
             return evaluate(expr, leaf, _memo=_memo.setdefault("instrumented", memo))
 
-        with patch.object(physical_layout, "count_value", tracked):
+        with patch.object(physical_layout, "count_value", tracked), patch.object(core, "ask", wraps=core.ask) as calls:
             assert blocks.peers(g)[a.producer] is b.producer
-        return memo.reads
+        wire = sum(len(c.args[0].split()) for c in calls.call_args_list if c.args[0].startswith("blocks.images "))
+        return memo.reads, wire
 
-    a, b, c = map(cost, (16, 32, 48))
-    assert 0 < b - a == c - b  # equal increments in DAG size add equal work
+    for a, b, c in zip(*map(cost, (16, 32, 48))):
+        assert 0 < b - a == c - b  # equal increments in DAG size add equal work
 
 
 @pytest.mark.parametrize("embedded", ["direct", "cat", "mod"])

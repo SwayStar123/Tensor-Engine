@@ -74,6 +74,7 @@ def proved : List (String × List String) :=
    ("blocks.real", ["TensorEngine.Core.Blocks.realEntries_sound", "TensorEngine.Core.Blocks.divisor_sound"]),
    ("blocks.component", ["TensorEngine.Core.Blocks.covers_sound"]),
    ("blocks.total", ["TensorEngine.Core.Blocks.assembled_sound"]),
+   ("blocks.storage", ["TensorEngine.Core.Blocks.storage_sound"]),
    ("blocks.images", ["TensorEngine.Core.Blocks.images_sound"]),
    ("blocks.frame", ["TensorEngine.Core.Blocks.agrees_sound"]),
    ("blocks.join", ["TensorEngine.Core.Blocks.direct_sound", "TensorEngine.Core.Blocks.stride_sound"]),
@@ -237,6 +238,7 @@ def query (request : String) : Except String String :=
     | some "blocks.range" => Blocks.checkRange.run' tokens.tail
     | some "blocks.real" => Blocks.domain.run' tokens.tail
     | some "blocks.total" => Blocks.checkTotal.run' tokens.tail
+    | some "blocks.storage" => Blocks.checkStorage.run' tokens.tail
     | some "blocks.images" => Blocks.checkImages.run' tokens.tail
     | some "blocks.frame" => Blocks.checkFrame.run' tokens.tail
     | some "blocks.join" => Blocks.checkJoin.run' tokens.tail

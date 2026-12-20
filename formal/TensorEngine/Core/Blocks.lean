@@ -366,6 +366,17 @@ def checkImages : Parser String := do
   if !(← get).isEmpty then throw "trailing input"
   return toString (images #[] xs.toList)
 
+/-- Physical parameter slots used by an execution, in effective order.
+    A raw view needs a complete, injective axis correspondence. -/
+def storage (stored : Array Nat) (axes declared : List Nat) : Bool :=
+  axes.length == stored.size && axes.eraseDups.length == axes.length &&
+  axes.map (fun i => stored[i]?) == declared.map some
+
+def checkStorage : Parser String := do
+  let ok := storage (← ids).toArray (← ids) (← ids)
+  if !(← get).isEmpty then throw "trailing input"
+  return toString ok
+
 def checkFrame : Parser String := do
   let ok := agrees (← ids) (← ids)
   if !(← get).isEmpty then throw "trailing input"

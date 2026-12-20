@@ -30,7 +30,7 @@ import torch
 import torch.nn.functional as F
 
 from .assumptions import Assumptions
-from .defn.blocks import check_rules
+from .defn.blocks import check_execution, check_rules
 from .exponents import Mono, moved
 from .graph import DENSE, Graph, Op, Tensor
 from .init_law import ENTRY_KURTOSIS, InitLaw
@@ -136,7 +136,7 @@ class GraphModel(torch.nn.Module):
             limits = _growth_limits(graph) if derivation is None else derivation.ray_limits
             limits = tuple(dict.fromkeys((*limits, *(limit for rule in rules.values() for limit in rule.ray_limits))))
             require_ray_domain(limits, shape.ratios, refused)
-        check_rules(graph, rules)
+        self._checked_joins = check_rules(graph, rules)
         self.graph, self.derivation, self.shape, self.rules, self.unit = graph, derivation, shape, rules, unit
         shape.validate(graph)
         self.init_law = InitLaw(init_law)
@@ -633,6 +633,8 @@ class GraphModel(torch.nn.Module):
     def execute(self, op: Op, xs, layer: int) -> torch.Tensor:
         """``op`` at ``layer`` on inputs ``xs``: its used parameter, its layer's buffers and unit scale."""
         w = None if op.param is None else self.used_parameter(op, layer)
+        if self._checked_joins:
+            check_execution(op, xs, w, self._checked_joins, self._dim_size)
         out = of(op).run(op, xs, w, replace(self.ctx, buffer=lambda name: self.fixed_buffer(name, layer)))
         return out * self.op_scale[(op, layer)] if (op, layer) in self.op_scale else out
 

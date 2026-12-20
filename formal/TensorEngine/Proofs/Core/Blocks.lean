@@ -114,6 +114,17 @@ theorem images_sound {xs} (ok : images #[] xs) (axis unknown : Nat → Nat) :
         exact h.2 _ _ hi
     contradiction
 
+/-- Reindexing the physical shape by the recorded view gives exactly
+    the declared shape at every build. The execution adapter additionally
+    checks the actual result of a callable view at the point of use. -/
+theorem storage_sound {stored axes declared} (ok : storage stored axes declared)
+    (build : Nat → Nat) :
+    axes.length = stored.size ∧ axes.eraseDups.length = axes.length ∧
+    axes.map (fun i => stored[i]?.map build) = (declared.map build).map some := by
+  simp only [storage, Bool.and_eq_true, beq_iff_eq] at ok
+  have eq := congrArg (List.map (Option.map build)) ok.2
+  exact ⟨ok.1.1, ok.1.2, by simpa [List.map_map, Function.comp_def] using eq⟩
+
 /-- A fixed table's broadcast result on compatible carriers. -/
 def expanded : List Nat → List Nat → List Nat
   | [], ns => ns
