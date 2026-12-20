@@ -1,20 +1,18 @@
 """Count Core ATen overloads and explicitly bound torch optimizers derived by the calculus."""
-import dis, functools, inspect, itertools, json, math, multiprocessing as mp, operator, subprocess, sys, traceback
+import inspect, itertools, json, math, multiprocessing as mp, operator, subprocess, sys, traceback
 from collections import Counter, defaultdict
 from pathlib import Path
 from unittest.mock import patch
 import torch
 import tensor_engine as te
-from tensor_engine import assumptions, certificate, core, errors, frontend, graph, own_rows, primitives, provenance, rules, torch_optim, verification
+from tensor_engine import assumptions, core, errors, frontend, graph, provenance, torch_optim
 from tensor_engine.calculus import STOCK_TRANSFORMS, Chain, Transform, update_descriptors
-from tensor_engine import capture, index_maps, input_set, measurable, onset, roles, solve
-from tensor_engine.claims import attainment
-from tensor_engine.defn import bounds, extents, linear_step, pointwise, slots, structure
+from tensor_engine.defn import linear_step, pointwise
 from tensor_engine.parameterization import Status, rule_for, qualified_stated
-from tensor_engine.primitives import PRIMITIVES, Primitive, Scale, base, keymask, of, route
+from tensor_engine.primitives import PRIMITIVES, Primitive, Scale, base, of
 from tensor_engine.step_constants import LossRead, ParamStep, StepConstants, StepResponse, _Entry, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
-from tests.test_primitive_hooks import hook_names, owner, overrides
+from tests.test_primitive_hooks import hook_names, owner
 
 ROOT = Path(__file__).resolve().parents[1]
 BATCH, WIDTHS = 3, (8, 16)
@@ -118,27 +116,13 @@ def probe(op, info):
                 return make, fn
             except NoProbe as error: reason = str(error)
     raise NoProbe(reason)
-# Audited metadata, registry and graph-wide bookkeeping readers; all other kind reads default to unresolved.
-scans = (own_rows.own_rows, keymask.derived_diagonals, route.refresh_routed_support)
-scan_codes = {f.__code__ for f in scans}
-readers = (*scans, graph.Graph._content_key, rules.reads_init_coherence, primitives.forward_homogeneity_theorem,
-           verification.verified, slots.coherence, extents.validate, certificate.overlap_lines,
-           frontend._Builder.hide_shared_layout_grads, graph.Graph._scale_reads, rules._rule_set_reads_init_coherence.__wrapped__,
-           rules.ranked, rules.operands, Primitive._rules, Primitive.regime_reads, Primitive.decided, attainment.Symbolic.run)
-audited = {id(c) for f in readers for c in (f.__code__, *f.__code__.co_consts) if inspect.iscode(c)}
-aliases = (graph.Graph._op, frontend._Builder.alias_layout, base._pair_sources, base._reached, measurable._sweep,
-           graph.Graph._scale_reads, certificate.node_fields, certificate._valued, structure.op_position_moves, structure.keeps_span,
-           input_set._reads, roles.summed_writes, rules.forward, solve._eps_crossovers, index_maps._key_floors,
-           base.count_rate_stated, onset._singular_kinks, capture.input_laws, bounds.known_scale,
-           provenance.summed_reads, roles._skip_branch, verification.verified, rules.ranked, rules.operands, attainment.Symbolic.run)
-registry = {id(c) for f in aliases for c in (f.__code__, *f.__code__.co_consts) if inspect.iscode(c)}
-@functools.cache
-def direct(code):
-    instructions = (i for i in dis.get_instructions(code, show_caches=True) if i.opname != "EXTENDED_ARG")
-    return {a.offset for a, b in itertools.pairwise(instructions) if b.opname == "LOAD_ATTR" and b.arg & 1 and hasattr(Primitive, b.argval)}
+
+# Compare each live primitive invocation to its actual constructor evaluation, not its declared kind.
+directions = (Primitive.forward, Primitive.delta, Primitive.backward, Primitive.param_activation)
+evaluators = (base.semantics.forward, base.semantics.delta, base.semantics.backward, base.semantics.param_activation)
 visit, read_step = frontend._Builder.visit.__code__, linear_step._read.__code__
-watched = {f.__code__.co_name for f in (*scans, frontend._Builder.visit, frontend._Builder.run, frontend.stacks_as_cat,
-                                        frontend.inherit_meta, Primitive._rules, Primitive.first_step, linear_step._read, base.semantics.forward)}
+watched = {f.__code__.co_name for f in (frontend._Builder.visit, frontend._Builder.run, frontend.stacks_as_cat,
+                                        frontend.inherit_meta, Primitive._rules, Primitive.first_step, linear_step._read, *evaluators)}
 entry, eps, first = (f.__code__.co_name for f in (Transform.entry, Transform.eps, Transform.first_step))
 
 def live_nodes(graph):
@@ -151,15 +135,18 @@ def source(op): return op.output.source if getattr(getattr(op, "output", None), 
 
 class Evidence:
     def __init__(self):
-        hooks, self.info, self.roles = hook_names(Primitive, PRIMITIVES), {}, defaultdict(dict)
+        self.hooks, self.info, self.roles = hook_names(Primitive, PRIMITIVES), {}, defaultdict(dict)
+        self.outer = {getattr(Primitive, f.__name__).__code__: g.__code__ for f, g in zip(directions, evaluators)}
+        self.outer[Primitive.first_step.__code__] = read_step
+        self.defns = {id(type(p).defn.__code__) for p in PRIMITIVES.values()}
         self.pending, self.responses, self.selected = {}, {}, {}
         for role, f in ((entry, Chain.step_entry), (eps, Chain.eps), (first, _Entry.response)):
             for t in STOCK_TRANSFORMS: self.roles[id(getattr(t, role).__code__)][f.__code__] = role
-        self.calls = {id(f.__code__): k for p in PRIMITIVES.values() for k in hooks
+        self.calls = {id(f.__code__): k for p in PRIMITIVES.values() for k in self.hooks
                       if owner(type(p), k) not in (None, Primitive) and inspect.isfunction(f := getattr(type(p), k))}
         self.targets, self.sites, self.nodes, self.rules = {}, {}, defaultdict(list), defaultdict(set)
         self.terms, self.steps, self.hand, self.uncertain = set(), set(), set(), set()
-        self.transforms, self.fn, self.export, self.replacements, self.effects = defaultdict(dict), None, None, False, False
+        self.transforms, self.fn, self.export, self.replacements = defaultdict(dict), None, None, False
 
     def record(self, key, group, detail):
         group.add(key)
@@ -167,21 +154,18 @@ class Evidence:
     def attributes(self):
         def read(p, key):
             value = object.__getattribute__(p, key)
-            code = (caller := sys._getframe(1)).f_code
-            if key in ("kind", "rule_set", "__dict__") and id(code) not in audited:
-                if code is of.__code__ and (parent := caller.f_back):
-                    if parent.f_code is self.profile.__code__ or id(parent.f_code) in registry or parent.f_lasti in direct(parent.f_code): return value
-                if code is attainment.Unattained.gaps.__code__ and caller.f_locals["kind"] != value: return value
-                if code is attainment.InitStructure._charging.__code__ and caller.f_locals["key"][0] != value: return value
-                self.record(source(p) if isinstance(p, graph.Op) else p, self.uncertain, f"possible dispatch {code.co_qualname}:{caller.f_lineno}")
+            if self.pending and key in ("kind", "__dict__") and (caller := sys._getframe(1)).f_code is not of.__code__:
+                self.record(source(p) if isinstance(p, graph.Op) else p, self.uncertain, f"identity read {caller.f_code.co_qualname}")
+            elif not callable(value) and key in self.hooks and issubclass(type(p), Primitive) and owner(type(p), key) is not Primitive:
+                self.record(p, self.uncertain, f"attribute {key}")
             return value
         return patch.object(Primitive, "__getattribute__", read), patch.object(graph.Op, "__getattribute__", read)
     def profile(self, frame, event, result):
         code = frame.f_code
-        if event not in ("call", "return") or code.co_name not in watched and id(code) not in self.calls and code is not Primitive.forward.__code__: return
+        if event not in ("call", "return"): return
+        if code.co_name not in watched and id(code) not in self.calls and id(code) not in self.defns and code not in self.outer: return
         local = frame.f_locals
-        if event == "return" and code in scan_codes: self.effects |= bool(result or local.get("groups"))
-        elif code is frontend.stacks_as_cat.__code__ and event == "call" and self.export is None:
+        if code is frontend.stacks_as_cat.__code__ and event == "call" and self.export is None:
             self.export, marker = local["gm"].graph, f"in {Sandwich.probe_site.__name__}"
             self.sites = {n: n.name for n in live_nodes(self.export) if marker in (n.stack_trace or "")}
             self.targets = {n.name: n.target for n in self.sites}
@@ -199,20 +183,27 @@ class Evidence:
         elif event == "return" and result is not None and code is Primitive._rules.__code__:
             self.selected[source(local["op"])] = result
             if result.source is None: self.record(source(local["op"]), self.hand, f"RuleSet {result.name}: hand")
-        elif code in (Primitive.forward.__code__, Primitive.first_step.__code__):
-            if event == "call": self.pending[frame] = (source(local["op"]), tuple(local["xs"]), None)
+        elif code in self.outer:
+            if event == "call":
+                self.pending[frame] = [source(local["op"]), tuple(local["xs"]), None, None]
             else:
-                key, _, seen = self.pending.pop(frame)
-                if result is None or (seen != tuple(result) if code is Primitive.forward.__code__ else seen is not result): self.uncertain.add(key)
-        elif event == "return" and result is not None and code in (base.semantics.forward.__code__, read_step):
+                key, _, _, seen = self.pending.pop(frame)
+                if result is None or (seen != tuple(result) if isinstance(result, list) else seen is not result): self.uncertain.add(key)
+        elif event == "return" and id(code) in self.defns and frame.f_back in self.pending:
+            self.pending[frame.f_back][2] = result
+        elif event == "return" and result is not None and code in self.outer.values():
             caller = frame.f_back
-            while caller and caller not in self.pending: caller = caller.f_back
-            if not caller: return
-            key, xs, _ = self.pending[caller]
-            if key != source(local["op"]) or xs != tuple(local["xs"]): self.uncertain.add(key)
-            self.pending[caller] = key, xs, result if code is read_step else tuple(result)
-            if code is read_step: self.record(key, self.steps, "defn.linear_step")
+            while caller and caller not in self.pending and caller.f_code is not code: caller = caller.f_back
+            if caller not in self.pending: return
+            key, xs, definition, seen = state = self.pending[caller]
+            if self.outer[caller.f_code] is not code or key != source(local["op"]) or xs != tuple(local["xs"]) or seen is not None:
+                self.uncertain.add(key)
+            state[3] = tuple(result) if isinstance(result, list) else result
+            if code is read_step:
+                if local["defn"] is not definition or local["sc"] is not caller.f_locals["sc"]: self.uncertain.add(key)
+                self.record(key, self.steps, "defn.linear_step")
             elif self.selected.get(key) is (rs := local["rs"]) and rs.source: self.record(key, self.terms, f"RuleSet {rs.name}: {rs.source}")
+            else: self.uncertain.add(key)
         elif event == "call" and (hook := self.calls.get(id(code))):
             _, args, kwargs, _ = inspect.getargvalues(frame)
             receiver, *values = (*local.values(), *local.get(args, ()), *local.get(kwargs, {}).values())
@@ -230,16 +221,25 @@ class Evidence:
         transform, caller = next((v for v in frame.f_locals.values() if isinstance(v, Transform)), None), frame.f_back
         while caller and caller.f_code not in roles: caller = caller.f_back
         if caller and (role := roles[caller.f_code]):
-            param = (caller.f_locals["self"].op if role == first else caller.f_locals["r"]).param
+            params = caller.f_locals
+            param = (params["self"].op if role == first else params["r"]).param
+            if role == first:
+                law = frame.f_locals["law"]
+                if law != params["law"] or law.context is not params["sc"] or frame.f_locals["betas"] != params["self"].betas:
+                    raise NoProbe("wrong transform law or clocks")
+            else:
+                r = params["r"]
+                expected = Chain._stored(r, params["alpha"], r.eps_gradient if role == eps else params["gradient"])
+                names, args, _, values = inspect.getargvalues(frame)
+                if (*[values[n] for n in names[1:]], *values.get(args, ())) != expected: raise NoProbe("wrong transform operands")
             self.pending[caller] = (param.name, transform), role, frame.f_code.co_qualname, result
     def report_op(self, op, status, reason, frames):
         origin, rules, members = {}, {}, defaultdict(list)
-        complete = set() if self.effects else (self.terms & self.steps) - self.uncertain
+        complete = (self.terms & self.steps) - self.uncertain
         for node, site in self.sites.items():
             keys = {source(o) for o in self.nodes[node]}
             handled = "hand" if not keys.isdisjoint(self.hand) or node in self.hand else "derived"
-            eligible = all(source(o) in self.hand or source(o) in complete and of(o) not in self.uncertain
-                           and not overrides(Primitive, {0: of(o)}) for o in self.nodes[node])
+            eligible = all(source(o) in self.hand or source(o) in complete and of(o) not in self.uncertain for o in self.nodes[node])
             members[site].append(handled if keys and eligible else "no_probe")
             for o in self.nodes[node]:
                 if source(o) in origin and not status: status, reason = "no_probe", "ambiguous IR correspondence"
