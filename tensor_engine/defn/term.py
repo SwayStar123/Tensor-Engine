@@ -119,7 +119,13 @@ class Label:
     def __post_init__(self):
         # Equality still includes the whole extent. Avoid unfolding count DAGs
         # on each hash or when comparing independently constructed labels.
-        key = _bind_extent(self.extent) if isinstance(self.extent, tuple) else self.extent
+        key = self.extent
+        if isinstance(key, tuple):
+            key = _bind_extent(key)
+        elif isinstance(key, Label):
+            # A direct alias is one edge, not the hash of the whole chain.
+            # Keep it distinct from a one-element tuple expression.
+            key = (Label, _bind_extent((key,)))
         object.__setattr__(self, "_extent", key)
 
     @property

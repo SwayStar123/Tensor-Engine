@@ -32,7 +32,8 @@ MOMENTS = Stated(
 
 DOMAIN = Stated(
     "contraction block domain undetermined",
-    "A divisor, reduction domain or finite range on a connected path is not certified. The exponents require defined, "
+    "A retained kernel condition, divisor, reduction domain or finite range on a connected path is not certified. "
+    "The exponents require defined, "
     "finite executions; no exact disjoint-support, gradient-cut or stillness inference is made here.")
 
 
@@ -843,6 +844,10 @@ def _guarded_region(graph, readers):
                 unplaced.add(op.output)
                 missing.add(op.output)
                 continue
+            # A simplified value with a retained domain need not expose
+            # every operation that the executor still evaluates.
+            if d.domain:
+                missing.add(op.output)
             # Shape.size resolves each feature by name in graph.dims, not
             # by the Dim object still attached to a tensor or parameter.
             attached = [*op.output.dims, *(dim for x in op.inputs for dim in x.dims),

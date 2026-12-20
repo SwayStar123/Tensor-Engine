@@ -66,6 +66,7 @@ class _Interpreter:
         self.device = xs[0].device if xs else w.device if w is not None else None
         from .memo import CountMemo
         self._counts = CountMemo(Label)
+        self._aliases = CountMemo(Label)
         self.shapes = {}
         for v in self.env.values():
             self._remember(v)
@@ -204,6 +205,7 @@ class _Interpreter:
             shape = tuple(value.tensor.shape[start:start + n])
             if self.shapes.get(lab) != shape:
                 self._counts.rebind(lab)
+                self._aliases.rebind(lab)
                 self.shapes[lab] = shape
             start += n
         return value
@@ -230,10 +232,21 @@ class _Interpreter:
         return count_value(expr, leaf, _runtime=resolve, _memo=self._counts)
 
     def _shape(self, lab):
+        # Cache the terminal label, not a value which may depend on
+        # further count expressions. A newly bound alias ends the chain.
+        path = []
+        while isinstance(lab.extent, Label) and lab not in self.shapes:
+            if id(lab) in self._aliases:
+                lab = self._aliases[id(lab)][1]
+                break
+            path.append(lab)
+            lab = lab.extent
+        for other in reversed(path):
+            self._aliases[id(other)] = other, lab
         if lab in self.shapes:
             return self.shapes[lab]
         if lab.extent != "infer":
-            return self._shape(lab.extent) if isinstance(lab.extent, Label) else (self._count(lab.extent),)
+            return (self._count(lab.extent),)
         if lab.dim is not None:
             return (self.ctx.size(lab.dim),)
         raise UnboundLayout(f"unknown extent of {lab.name}")

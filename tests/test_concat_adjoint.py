@@ -1491,6 +1491,38 @@ def test_table_bindings_survive_function_transforms_and_structural_copies():
     assert g.tensors["bad"].producer.attrs["table_value"].all()
 
 
+@pytest.mark.parametrize("frequency", [1., 100000.])
+def test_simplifying_a_value_does_not_certify_the_retained_kernel_domain(frequency):
+    from tensor_engine.defn import blocks
+    from tensor_engine.onset import gradient_free
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = te.Graph()
+    p, j, r = [g.dim(k, base_size=m) for k, m in zip("pjr", (2, 4, 2))]
+    x = g.input("x", p, encoding="dense")
+    w = g.linear(x, p, "W")
+    a = g.concat([g.zero(w), w], (j,), "A")
+    z = g.linear(x, (p, r), "Z")
+    turned = g.rope(g.zero(z), "turned", r, position_scale=0, frequencies=(frequency,))
+    b = g.concat([z, turned], (j, r), "B")
+    g.loss(g.mix(a, b, j, "read"), MSE)
+    rules_at = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(rules_at, te.ADAM)
+    shape = Shape({k: d.base_size for k, d in g.dims.items()}, {}, {})
+    model = GraphModel(g, rules_at, rules, shape).half()
+    with torch.no_grad():
+        for param in model.parameters():
+            param.fill_(1)
+    out = model(None, inputs={"x": torch.ones(1, 1, 2).half()})[0][0]
+    grad, = torch.autograd.grad(out.sum(), model.params["W__0"])
+    if frequency == 1:
+        assert not out.count_nonzero() and not grad.count_nonzero()
+    else:
+        assert out.isnan().all() and grad.isnan().all()
+    # Both programs simplify to identity. Neither proves the hidden arithmetic safe.
+    assert not blocks.guarded(g) and "W" not in gradient_free(g)
+    assert rules["W"].lr is not None and blocks.DOMAIN in rules["W"].assumes
+
+
 @pytest.mark.parametrize("constant", [1., 512.])
 def test_constant_parameter_values_enter_the_carrier_screen(constant):
     from tensor_engine.defn import blocks
@@ -3370,7 +3402,39 @@ def test_invalidated_count_ancestors_are_not_walked_again(monkeypatch):
     assert 0 < parents.visits < 4 * 64
 
 
-@pytest.mark.parametrize("aliases", [0, 1, 3])
+def test_label_aliases_are_interned_before_image_compilation():
+    from tensor_engine.defn import blocks
+    from unittest.mock import patch
+    g = te.Graph()
+    p = g.dim("p", base_size=2)
+    x = g.input("x", p, encoding="dense")
+    x.layout = ("batch", 2, p)
+    op = g.scale(x, te.Mono()).producer
+    pos = t.Label("pos", t.POSITION, width=1)
+    source = t.Input((t.B, pos, t.feature(p)), 0)
+    original = t.Label.__hash__
+
+    def cost(n):
+        hits = []
+
+        def observe(label):
+            hits.append(id(label))
+            return original(label)
+
+        with patch.object(t.Label, "__hash__", observe):
+            ref = pos
+            for i in range(n):
+                ref = t.Label(f"alias{i}", t.POSITION, extent=ref, width=1)
+            out = t.move(source.labels, t.Mod(pos, pos, extent=("add", ref, 0)), source)
+            assert blocks._images(op, t.Defn(out), blocks.TupleIndex())
+            data = torch.ones(1, 2, 2)
+            torch.testing.assert_close(interpret(t.Defn(out), op, [data], None, None), data)
+        return len(hits)
+
+    assert cost(1200) < 3 * cost(600)
+
+
+@pytest.mark.parametrize("aliases", [0, 1, 3, 1200])
 def test_runtime_count_memo_tracks_shape_rebindings(aliases):
     p = t.Label("pos", t.POSITION, width=1)
     x = t.Input((t.B, p), 0)
