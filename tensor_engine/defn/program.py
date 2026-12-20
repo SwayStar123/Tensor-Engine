@@ -117,6 +117,9 @@ class Reading:
         try:
             return apply(self)
         except Exception:
+            from .. import index_maps
+            # The incremental position pass may already have visited the provisional ops.
+            index_maps._BUILDING.pop(graph, None)
             del graph.ops[before:]
             graph.params, graph.tensors, graph.base_uses = params, tensors, uses
             for op, attrs, pairs in readers:
@@ -188,12 +191,14 @@ def _pair_axes(cell, actual, keys):
 def _position_extent(g, source, value, label):
     """Read the extent of this axis occurrence, not just its annotation or the graph default."""
     from ..exponents import is_mono
+    from ..index_maps import extents
     from ..primitives.base import contracted_pairs, key_position_count, pairwise_contractions, weights_logits
 
+    axis = source.labels.index(label)
     layout = value.physical_layout
     if layout is None:
-        # The pair wire knows only the query and key; no count for any secondary positions.
-        require(source.labels.index(label) == (2 if label.sort == term.KEY else 1), source,
+        # Only the query and key occurrences of an unplaced pair have a position witness.
+        require(axis == (2 if label.sort == term.KEY else 1), source,
                 "a physical extent for the carried position of this pair")
         value = weights_logits(value) or value
         pairs = contracted_pairs(value)
@@ -202,23 +207,31 @@ def _position_extent(g, source, value, label):
             finite = {key_position_count(op) for op in pairwise_contractions(value)}
             require(len(finite) == 1, source, "a single finite key extent for the pair")
             return pairs.keys, next(iter(finite))
-        from ..index_maps import FREE, extents
+        expected = pairs.queries
+    else:
+        require(len(layout) == len(source.labels), source, "one physical extent per position label")
+        expected = ONE if isinstance(layout[axis], int) else layout[axis]
+
+    if axis == 1:
+        # A projection copies growth into the layout, not the finite input-axis witness.
         span = extents(g, building=True).get(value)
-        require(pairs.queries is not None and span is not None and span.axis not in (FREE, None), source,
-                "the finite query extent of the pair")
-        return pairs.queries, None if span.axis == g.counts.seq else span.axis
-    require(len(layout) == len(source.labels), source, "one physical extent per position label")
-    axis = source.labels.index(label)
-    extent = layout[axis]
+        require(span is not None, source, "an index map for this position")
+        extent = span.axis
+    else:
+        extent = layout[axis]
+        require(isinstance(extent, int), source, "a finite extent for a secondary position")
+    if layout is not None and isinstance(layout[axis], int):
+        require(extent == layout[axis], source, "the recorded finite extent of the physical position axis")
     if isinstance(extent, int):
-        return ONE, extent
-    require(is_mono(extent), source, "an exact growth law for this position extent")
-    if (value.name, axis) in g.counts.position_extents:
-        _, actual = g.counts.position_extents[value.name, axis]
-        require(actual == extent, source, "the recorded growth law of the physical position axis")
-        return extent, ("input", value.name, axis)
-    require(extent == g.counts.seq, source, "a finite extent law for an independent position scale")
-    return extent, None
+        growth, finite = ONE, extent
+    elif isinstance(extent, tuple) and extent[:1] == ("input",):
+        _, growth = g.counts.position_extents.get(extent[1:], (None, None))
+        finite = extent
+    else:
+        require(extent == g.counts.seq, source, "a finite extent law for an independent position scale")
+        growth, finite = extent, None
+    require(is_mono(growth) and expected == growth, source, "the recorded growth law of the physical position axis")
+    return growth, finite
 
 
 def contraction(product, ports, kernel, scaled):

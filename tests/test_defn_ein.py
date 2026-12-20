@@ -480,3 +480,28 @@ def test_pair_mixture_cannot_conflate_fixed_and_sequence_query_extents(queries):
     with pytest.raises(DerivationError, match="carried position"):
         g.define(out, [q, k, w], "bad")
     assert not g.ops
+    w.layout = ("batch", queries, h)
+    assert g.define(out, [q, k, w], "retry").dims == ()
+
+
+@pytest.mark.parametrize("positions", [1, 2])
+def test_projection_preserves_the_recorded_position_witness(positions):
+    from tensor_engine.primitives.base import key_position_count
+
+    g = Graph()
+    d, h = g.dim("d", width=1), g.dim("heads", base_size=2)
+    q, k = [g.input(s, (h, d), encoding="dense") for s in ("q", "k")]
+    memory = g.input("memory", d, encoding="dense")
+    g.counts.position_extents[memory.name, 1] = (positions, Mono())
+    w = g.linear(memory, h, "w")
+    projected = g.linear(memory, (h, d), "projected")
+    key = t.Label("index", t.KEY)
+    a, b = [t.Input((t.B, axis, *t.features((h, d))), i) for i, axis in enumerate((t.P, key))]
+    score = t.ein((t.B, t.P, key, t.feature(h)), a, b)
+    weights = t.Input((t.B, t.P, t.feature(h)), 2)
+    mixture = t.Defn(t.ein((t.B, t.P, key), score, weights))
+    with pytest.raises(DerivationError, match="carried position"):
+        g.define(mixture, [q, k, w], "bad")
+    pair = g.define(t.Defn(score), [q, projected], "pairs")
+    assert key_position_count(pair.producer) == ("input", memory.name, 1)
+    assert g.define(mixture, [projected, k, w], "matched").dims == ()
