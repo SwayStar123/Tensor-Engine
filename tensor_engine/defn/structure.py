@@ -512,8 +512,7 @@ def repeats_positions(out):
         if isinstance(ids, (Integral, slice)):
             return False
         table = np.asarray(ids)
-        return table.dtype != bool and (len(np.unique(table)) < table.size
-                                        or bool((table < 0).any() and (table >= 0).any()))
+        return len(np.unique(table)) < table.size or bool((table < 0).any() and (table >= 0).any())
     return any(isinstance(t, Move) and isinstance(t.ix, Gat) and repeats(t.ix.ids) for t in walk(out))
 
 

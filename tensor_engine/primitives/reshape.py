@@ -574,6 +574,11 @@ class Reshape(Gather, Primitive):
             if not (isinstance(position_index, tuple) and len(position_index) == 2
                     and isinstance(position_index[0], int)):
                 raise ValueError(f"{name}: position_index must be (axis, index), got {position_index!r}")
+            index = position_index[1]
+            if not isinstance(index, slice) and (np.asarray(index).dtype == bool or isinstance(index, (list, tuple))
+                                                 and any(isinstance(k, (bool, np.bool_)) for k in index)):
+                raise ValueError(f"{name}: a boolean position index; a mask enters as the table of the positions it "
+                                 "keeps, checked against the axis extent (`frontend._mask_positions`)")
             attrs["position_index"] = position_index
         return graph._op(Reshape.kind, (x,), dims, name, slice=True, **attrs)
 
@@ -759,8 +764,6 @@ class Reshape(Gather, Primitive):
         axis, index = position_pick(op.attrs)
         if axis != 1:
             raise self._unsupported(op, f"selection on axis {axis}, not the position axis")
-        if np.asarray(index).dtype == bool:
-            raise self._unsupported(op, "boolean position masks have no first-step law")
         if source.positions is None:
             raise self._unsupported(op, "position selection needs first-step statistics with a concrete extent")
         selected = np.atleast_1d(np.arange(source.positions)[index])
