@@ -12,7 +12,8 @@ from ..checks import Record
 from ..graph import Count, Dim, Graph, Reduction, exact_count
 
 from .memo import fact, table, term_for
-from ..assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, LAYER_NORM_UNCORRELATED, NONZERO_NORM_ROWS
+from ..assumptions import (BATCH_COUPLED_STATISTICS, BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE,
+                           LAYER_NORM_UNCORRELATED, NONZERO_NORM_ROWS)
 from ..exponents import ONE, is_mono
 from ..physical_layout import factors, holds_features
 from ..primitives.base import Primitive
@@ -52,7 +53,7 @@ def matches(variant, parts_):
             and (variant is None or variant == parts_[1]))
 
 
-def _roles(layout, labels):
+def _roles(layout, labels, widths):
     """Match physical axes, not equal sizes; one position run can absorb the axes left over."""
     if layout is None:
         return False
@@ -67,11 +68,15 @@ def _roles(layout, labels):
         elif lab.sort == term.POSITION and lab.width is None:
             if run is not None:
                 return False
-            run = len(expected)
+            run = lab, len(expected)
         else:
             expected.extend([None] * (lab.width or 1))
     if run is not None:
-        expected[run:run] = [None] * (len(actual) - len(expected))
+        width = len(actual) - len(expected)
+        label, start = run
+        if width < 0 or widths.setdefault(label, width) != width:
+            return False
+        expected[start:start] = [None] * width
     return actual == expected
 
 
@@ -82,8 +87,9 @@ def _placed_output(x, layouts):
     definition = term_for(primitives.of(op), op)
     if definition is None:
         return None
+    widths = {}
     for a in term.walk(definition.out):
-        if isinstance(a, term.Input) and not _roles(layouts[op.inputs[a.index]], a.labels):
+        if isinstance(a, term.Input) and not _roles(layouts[op.inputs[a.index]], a.labels, widths):
             return None
     # A graph clone can lack the provisional placement recorded at construction.
     return x.placement or result_placement(op, definition)
@@ -151,8 +157,8 @@ def bound_statistic(op):
 def applies(op, parts_):
     from .scalar import machine_epsilon
     x, _, square, gain, constant, floor, clamp = parts_
-    require(bound_statistic(op) is not None, square, "independently placed storage axes and counts for the statistic")
-    reduction = op.attrs["over"]
+    reduction = bound_statistic(op)
+    require(reduction is not None, square, "independently placed storage axes and counts for the statistic")
     first = {l: sum(m.width or 1 for m in x.labels[:k]) for k, l in enumerate(x.labels)}
     axes = tuple(a for l in square.over if l in first for a in range(first[l], first[l] + (l.width or 1)))
     return (matches(op.attrs["norm_kind"], parts_) and (gain is not None) == (op.param is not None)
@@ -187,6 +193,10 @@ def through_floor(nominal):
 def _stated(self, op, assumptions=None):
     centred = op.attrs["norm_kind"] in CENTRED.values     # its backward also annihilates the constant exactly
     stated = Primitive.own_stated(self, op, assumptions) + (NONZERO_NORM_ROWS,)
+    # Graph.along remaps growth, not which examples share their statistic.
+    if BATCH_COUPLED_STATISTICS not in stated and any(
+            isinstance(e, Count) and e.expr == "batch" for e in op.attrs["over"].extents):
+        stated += (BATCH_COUPLED_STATISTICS,)
     return (tuple(a for a in stated if not centred or a is not BOUNDED_RADIAL_SHARE)
             + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ()))
 

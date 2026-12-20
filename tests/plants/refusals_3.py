@@ -328,6 +328,13 @@ def _norm_of(**options):
     return g.norm(g.input("x", g.dim("width", width=1), encoding="dense"), "norm", **options)
 
 
+def _counted_norm(seq):
+    from tensor_engine.primitives.norm import reduction_count
+
+    over = Reduction((Count(Mono(), 2),), (1,), rank=3)
+    return reduction_count(_norm_of(over=over).producer, context(seq_len=seq))
+
+
 def _atom(floor=0.0):
     return PointMass(0.5, floor)
 
@@ -361,9 +368,11 @@ NORM = {
     "tensor_engine.defn.laws:Radial.against": guards(_projection_floor, (False,), [(True,)], DerivationError),
     "tensor_engine.defn.lipschitz:_Walk.refusal": Plant(lambda: _normaliser_refusal(2), lambda: _normaliser_refusal(1)),
     "tensor_engine.defn.lipschitz:numerator_rms": guards(_numerator, (True,), [(False,)]),
+    "tensor_engine.primitives.norm:reduction_count": guards(_counted_norm, (2,), [(1,)], DerivationError),
     "tensor_engine.primitives.norm:Norm.norm": guards(lambda options: _norm_of(**options), ({"kind": "l2"},), [
         ({"kind": "frobenius"},), ({"eps": -1.0},), ({"eps": math.inf},), ({"clamp": True},),
-        ({"kind": "l2", "clamp": True, "default_eps": True},)]),
+        ({"kind": "l2", "clamp": True, "default_eps": True},),
+        ({"over": Reduction((Count(Mono(), "batch"),), (0,), rank=3)},)]),
     "tensor_engine.primitives.norm:Norm.predict": guards(
         lambda groups: (lambda op: primitives.of(op).predict(op, [(1.0, 0.0)], context()))(_normed(groups=groups)[1]),
         (1,), [(3,)], DerivationError),

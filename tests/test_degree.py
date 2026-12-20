@@ -678,3 +678,91 @@ def test_declared_count_must_match_the_reduced_position_axis():
         else:
             with pytest.raises(DerivationError, match="storage axes"):
                 rule.forward(op, [Mono()], None, evaluation)
+
+
+def test_a_shared_position_run_must_have_one_physical_rank():
+    from tensor_engine import Assumptions, DerivationError, Mono
+    from tensor_engine.primitives.base import ANY, SCALE
+    from tensor_engine.solve import _EvalContext
+
+    g = Graph()
+    n = g.dim("streams", width=1, base_size=3)
+    d = g.dim("features", base_size=1)
+    w = g.input("w", n, encoding="dense")
+    v = g.input("v", (n, d), encoding="dense")
+    p = g.slice(v, (n, d), "first", position_index=(1, 0))
+    h = g.mix(w, p, n, "mixed")
+    bad = g.norm(h, "length", gain=False, kind="l2", eps=0.).producer
+    centred = g.norm(h, "centred", gain=False, kind="layer").producer
+    ctx = SimpleNamespace(dtype=CTX.dtype, factor=lambda op: 1.)
+    sizes = []
+    for width in (3, 6):
+        weights = torch.ones((1, 1, width), dtype=CTX.dtype)
+        values = torch.ones((1, width, 1), dtype=CTX.dtype)
+        data = of(h.producer).run(h.producer, [weights, values], None, ctx)
+        sizes.append(of(bad).run(bad, [data], None, ctx).square().mean().sqrt())
+    assert not torch.allclose(*sizes)
+    for op in (bad, centred):
+        assert not {ANY, SCALE} & of(op).invariance(op, frozenset(), [set()])[0]
+        assert of(op).entry_tail(op, []) is None
+        with pytest.raises(DerivationError, match="storage axes"):
+            of(op).forward(op, [Mono()], None, _EvalContext(g, Assumptions(), {}))
+
+
+def test_a_batch_statistic_keeps_its_role_after_mapping():
+    from tensor_engine import Mono
+    from tensor_engine.assumptions import BATCH_COUPLED_STATISTICS
+    from tensor_engine.graph import Count, Reduction
+
+    g = Graph()
+    x = g.input("x", g.dim("f", width=1), encoding="dense")
+
+    def norm(scale):
+        over = Reduction.of(g, (Count(scale, "batch"),), "stat", executed=((0,), 3))
+        return g.norm(x, "probe", kind="l2", over=over, gain=False, eps=0.).producer
+
+    for wrong in (Mono(), x.dims[0].size):
+        with pytest.raises(ValueError, match="batch scale"):
+            norm(wrong)
+    op = norm(g.batch)
+    mapped = g.along({"batch": Fraction(3)})
+    for graph, node in ((g, op), (mapped, mapped.ops[-1])):
+        assert node.attrs["over"].size == graph.batch
+        assert BATCH_COUPLED_STATISTICS in of(node).own_stated(node)
+
+
+@pytest.mark.parametrize("variant,entries", [("rms", 1), ("l2", 1), ("layer", 2)])
+def test_a_growth_scale_is_not_an_exact_backward_count(variant, entries):
+    from tensor_engine import Mono
+    from tensor_engine.defn import normalise
+    from tensor_engine.graph import Count, Reduction
+
+    g = Graph()
+    d = g.dim("features", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    over = Reduction.of(g, (Count(Mono(), entries + 1),), "stat", executed=((1,), 3))
+    op = g.norm(x, "probe", kind=variant, over=over, gain=False, eps=0.).producer
+    data = torch.arange(1., 1 + entries * 2, dtype=CTX.dtype).view(1, entries, 2).requires_grad_()
+    y = of(op).run(op, [data], None, CTX)
+    torch.testing.assert_close(torch.autograd.grad(y.sum(), data)[0], torch.zeros_like(data))
+    assert not normalise.backward_entries(normalise.parts(of(op).defn(op).out), g)
+
+
+def test_an_absolute_gain_axis_cannot_follow_a_trailing_rank_change():
+    from tensor_engine.graph import Reduction
+
+    g = Graph()
+    e, d = (g.dim(name, base_size=2) for name in ("e", "d"))
+    x = g.input("x", (e, d), encoding="dense")
+    over = Reduction.of(g, (e, d), "stat", rank=3)
+    op = g.norm(x, "probe", over=over, gain_dims=(d,), channel_axis=2, eps=0.).producer
+    data = torch.ones(1, 2, 2, dtype=CTX.dtype, requires_grad=True)
+    gain = torch.tensor([1., 2.], dtype=CTX.dtype, requires_grad=True)
+    with pytest.raises(ValueError, match="requires rank 3"):
+        of(op).run(op, [data.unsqueeze(1)], gain, CTX)
+    actual = of(op).run(op, [data], gain, CTX)
+    expected = interpret(of(op).defn(op), op, [data], gain, CTX)
+    torch.testing.assert_close(actual, expected)
+    seed = torch.arange(4, dtype=CTX.dtype).reshape_as(data)
+    torch.testing.assert_close(torch.autograd.grad(actual, (data, gain), seed),
+                               torch.autograd.grad(expected, (data, gain), seed))

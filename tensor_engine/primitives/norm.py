@@ -253,8 +253,9 @@ class Norm(Primitive):
             mean = term.red("mean", over, xs, "mean", reduction.groups)
             y = term.co("sub", xs, mean)
         eps = term.Const((), machine_epsilon if op.attrs.get("default_eps") else _eps(op))
+        statistic = radial.bound_statistic(op) if any(isinstance(e, Count) for e in reduction.extents) else reduction
         square = term.red("sum" if kind == "l2" else "mean", over, term.co("sq", y),
-                          "mean square", reduction.groups, statistic=reduction)
+                          "mean square", reduction.groups, statistic=statistic)
         if op.attrs.get("clamp"):
             y = term.co("div", y, term.co("clamp", term.co("sqrt0", square), attr=_eps(op)))
         else:
@@ -323,6 +324,8 @@ class Norm(Primitive):
             raise ValueError(f"norm {name}: a clamped epsilon is defined for l2 norms only")
         if not isinstance(over, Reduction):
             over = Reduction.of(graph, graph._suffix(x, over), f"norm {name}")
+        if any(isinstance(e, Count) and e.expr == "batch" and e.scale != graph.batch for e in over.extents):
+            raise ValueError(f"{name}: the batch scale must be {graph.batch}")
         # a reduction the term cannot label is refused here
         _labels(x, over, channel_axis, name)
         p = graph._param(param_name or name, graph._suffix(x, gain_dims), shared=param_name is not None) if gain else None
@@ -945,8 +948,8 @@ def _normalise(op, x, w, ctx, eps=None):
         source, = op.inputs
         order = radial.storage_layout(source)
         width = len(reduction.extents)
-        if (reduction.axes is not None or not order or order[-width:] != reduction.extents
-                or x.dim() < width):
+        if (reduction.axes is not None or op.attrs.get("channel_axis") is not None
+                or not order or order[-width:] != reduction.extents or x.dim() < width):
             raise ValueError(f"{op.output.name}: reduction over {reduction.extents} requires rank {reduction.rank}, "
                              f"got {x.dim()}")
     out = torch_ops.norm(x, reduction.executed(x.dim()), w, eps=_eps(op, ctx) if eps is None else eps,
@@ -958,6 +961,11 @@ def _normalise(op, x, w, ctx, eps=None):
 
 def reduction_count(op, ctx) -> int:
     """The number of entries one statistic of the op sums over at ``ctx``'s shape (exact position counts)."""
-    over = op.attrs["over"]
-    return ctx.numel([e for e in over.extents if isinstance(e, Dim)]) // over.groups \
-        * math.prod(ctx.position_count(e.expr) for e in over.extents if not isinstance(e, Dim))
+    def positions(reduction):
+        return tuple(ctx.position_count(e.expr) for e in reduction.extents if isinstance(e, Count))
+
+    declared = positions(op.attrs["over"])
+    over = radial.bound_statistic(op)
+    if over is None or declared != positions(over):
+        raise DerivationError(f"{op.output.name}: the statistic's counts do not match its executed storage axes")
+    return ctx.numel([e for e in over.extents if isinstance(e, Dim)]) // over.groups * math.prod(declared)
