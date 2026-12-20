@@ -7,7 +7,7 @@ from ..defn import regions, rules, scalar, term
 from ..defn.canonical import rebuild
 from ..defn.program import require
 from ..defn.run import interpret
-from .base import ANY, Dependence, Primitive, Sums, _upstream, scoped_memo
+from .base import ANY, FEATURES, SHIFTS, Dependence, Primitive, Sums, _upstream, passes, scoped_memo
 
 
 def _copy_path(source):
@@ -41,7 +41,7 @@ def _copy_path(source):
 
 class Pointwise(Primitive):
     kind = "pointwise"
-    rule_set, assumes, _ = rules.declare(kind, rules.summary(regions.transfer, 1))
+    rule_set, assumes, own_stated = rules.declare(kind, rules.summary(regions.transfer, 1))
     claims = rule_set.claims()
     builders = ()
     sums = Sums.NONE
@@ -78,11 +78,18 @@ class Pointwise(Primitive):
         require(ok, op.attrs["region"], "a uniform-input onset certificate for the value and derivative")
         # No second chart may reset a preceding pullback's unit seed. Flat
         # registry pieces also need support beyond the local moment witness.
-        from .base import entry_ceiling, entry_floor
+        from . import of
+        from .base import bounded, entry_ceiling, entry_floor, entry_tail
         scalar.uniform_paths()[op.output] = True
-        scalar.chart_paths()[op.output] = (not self.affine(op) or entry_floor(source) is not None
-                                           or entry_ceiling(source) is not None)
+        producer = source.producer
+        scalar.chart_paths()[op.output] = (
+            not self.affine(op) or producer is None or not of(producer).applies_matrix(producer)
+            or bounded(entry_tail(source)) or entry_floor(source) is not None or entry_ceiling(source) is not None)
         return value
+
+    def invariance(self, op, out, copies):
+        # The same affine scalar at every coordinate maps a shared shift to a shared shift.
+        return [passes(out, SHIFTS | {FEATURES} if self.affine(op) else ())]
 
     def carried(self, op):
         return op.inputs

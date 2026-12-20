@@ -127,7 +127,28 @@ def transfer(x):
     value = apply(r.ONE_, x.value, "chart_value")
     change = apply(x.change, r.Cat(x.value, x.change), "chart_slope")
     return Transfer(r.Do(regime, r.Do(pin, value)), r.Do(bound, change),
-                    lambda g: x.pull(apply(g, x.value, "chart_slope")), (CHART_LAW,))
+                    lambda g: x.pull(apply(g, x.value, "chart_slope")), (CHART_LAW,), stated=_stated)
+
+
+def _stated(self, op, assumptions=None):
+    from ..primitives.base import Primitive
+    x, = op.inputs
+    return Primitive.own_stated(self, op, assumptions) + _premises(self.defn(op).out, x, op.output.name)
+
+
+def _premises(out, x, name):
+    from ..assumptions import bounded_data
+    from ..primitives.act import BOUNDED_RANGE, SUBGAUSSIAN_LAW, regime_premise
+    from ..primitives.base import bounded, data_premises, entry_tail, subgaussian
+    keys = _range_obligations(out)
+    if not keys:
+        return ()
+    tail = entry_tail(x)
+    regime = BOUNDED_RANGE if bounded(tail) else SUBGAUSSIAN_LAW
+    for key in keys:
+        require(bounded(tail) or _REGISTERED[key].subgaussian_claims and subgaussian(tail),
+                out, f"a bounded range or sub-Gaussian input law for {key}")
+    return (*[regime_premise(regime, name, key) for key in keys], *map(bounded_data, data_premises(x)))
 
 
 def profile(out, x):
@@ -144,12 +165,7 @@ def profile(out, x):
                 out, f"a chart certificate for the replacement of {key}")
         require(not leaf.program_excess, out, "an exact quadrature program for every leaf")
     result = _profile(out, tangent, entry_floor(x) in (POSITIVE, NONNEGATIVE), entry_ceiling(x) == NONPOSITIVE)
-    if any(_REGISTERED[k].on_range is not None for k in keys):
-        from ..primitives.base import bounded, entry_tail, subgaussian
-        tail = entry_tail(x)
-        for key in _range_obligations(out):
-            require(bounded(tail) or _REGISTERED[key].subgaussian_claims and subgaussian(tail),
-                    out, f"a bounded range or sub-Gaussian input law for {key}")
+    _premises(out, x, x.name)
     return result
 
 
@@ -167,7 +183,7 @@ def _range_obligations(out):
                 obligations.add(n.fn)
             if (n.fn == "neg" or leaf and leaf.preserves_values) and all(a in ports for a in n.args):
                 ports.add(n)
-    return obligations
+    return tuple(sorted(obligations))
 
 
 @lru_cache(maxsize=512)

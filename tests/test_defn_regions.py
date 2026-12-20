@@ -875,3 +875,55 @@ def test_fixed_mean_correspondence_requires_the_core(monkeypatch):
     y = g.define(mean, [h], "safe")
     _execution(g, h, y, lambda a: a.mean(1))
     _coefficients(g, y)
+
+
+def test_bounded_source_cannot_drop_flat_support_after_an_affine_chart():
+    from tensor_engine.onset import onset
+
+    def graph(bounded):
+        g, h, x = _lift()
+        a = g.act(h, "tanh", "bounded") if bounded else h
+        b = g.define(t.Defn(co("sub", x, c(2))), [a], "shift")
+        y = g.act(b, "relu", "relu")
+        g.loss(g.linear(y, g.dim("out"), "last"))
+        return g
+
+    with pytest.raises(DerivationError, match="flat registry boundary"):
+        onset(graph(True))
+    assert onset(graph(False)).update["last"] == 1
+
+
+def test_uniform_affine_regions_transport_key_shift_invariance():
+    from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER
+    from tensor_engine.parameterization import Status
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("model", width=1)
+    heads, hd = g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    q, k, v = (g.linear(h, (heads, hd), name) for name in ("W_q", "W_k", "W_v"))
+    k = g.bias(k, "b_k")
+    x = t.Input((t.B, t.P, *t.features(k.dims)), 0)
+    k = g.define(t.Defn(co("add", x, c(1))), [k], "translated_keys")
+    scores = g.contract(q, k, over=hd, name="scores", scale=None, free_axes=("width",))
+    o = g.attend(g.softmax(scores, "probs"), v, "att")
+    g.loss(g.linear(g.reshape(o, (d,), "merge"), vocab, "unembed"))
+    derived = derive_for(g, ADAM)
+    rule = parameterize(derived, ADAM)["b_k"]
+    assert (rule.status, rule.lr) == (Status.UNSTEPPED, None)
+    assert derived.unstepped["b_k"] == (LOSS_INVARIANT_PARAMETER,)
+
+
+def test_wrapped_range_claim_keeps_the_input_and_data_premises():
+    from tensor_engine.assumptions import bounded_data
+
+    def statements(wrapped):
+        g, h, x = _lift()
+        y = (g.define(t.Defn(co("exp", co("identity", x))), [h], "gate") if wrapped
+             else g.act(h, "exp", "gate"))
+        g.loss(g.linear(y, g.dim("out"), "head"))
+        return derive_for(g, ADAM).stated
+
+    direct, wrapped = statements(False), statements(True)
+    premise, = (s for s in direct if s.name == "sub-Gaussian input at gate")
+    assert "orthogonal" in premise.statement
+    assert premise in wrapped and bounded_data("x") in wrapped
