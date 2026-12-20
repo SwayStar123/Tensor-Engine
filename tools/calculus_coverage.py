@@ -1,7 +1,6 @@
 """python -m tools.calculus_coverage — one export sandwich per installed Core ATen overload.
 
-Count the middle node only. A successful solve with even one executed hand hook is hand;
-the JSON separates that debt from the exponent RuleSet and first-step reader.
+Count only the middle call. Unbound public descriptors are not stock implementations.
 """
 import inspect
 import json
@@ -53,9 +52,7 @@ def arguments(schema, n, batched):
     fields = {a.name: a for a in schema.arguments}
     spatial = next(((fields[k].N or 2) // divisor for k, divisor in
                     (("kernel_size", 1), ("output_size", 1), ("padding", 2)) if k in fields), 0)
-    shape = (BATCH, n // 2**spatial, *([2] * spatial)) if spatial else (BATCH, n)
-    if batched:
-        shape = (BATCH, 1, n)
+    shape = (BATCH, 1, n) if batched else (BATCH, n // 2**spatial, *([2] * spatial))
     sizes = dict(size=shape, stride=[n, 1], dims=[1, 0], dim=[1], repeats=[1, 2],
                  split_sizes=[n // 2] * 2, normalized_shape=[n], pad=[1, 1])
     if spatial:
@@ -106,10 +103,6 @@ def arguments(schema, n, batched):
 
 
 class Dispatch(TorchDispatchMode):
-    def __init__(self):
-        super().__init__()
-        self.calls = []
-
     def __torch_dispatch__(self, func, types, args=(), kwargs=None):
         self.calls.append(func)
         return func(*args, **(kwargs or {}))
@@ -119,10 +112,8 @@ class Sandwich(nn.Module):
     def __init__(self, n, op=None, fn=torch.tanh, batched=False):
         super().__init__()
         self.left = nn.Linear(n, n, bias=False)
-        self.fn = fn
-        self.shape, self.args, self.kwargs = (arguments(op._schema, n, batched) if op else
-                                              ((BATCH, n), ["x"], {}))
-        self.batched = batched
+        self.fn, self.batched = fn, batched
+        self.shape, self.args, self.kwargs = arguments(op._schema, n, batched) if op else ((BATCH, n), ["x"], {})
         if any(a in ("peer", "peers", "slice") for a in self.args) or batched:
             self.peer = nn.Linear(n, n, bias=False)
         if "matrix" in self.args and not batched:
@@ -130,6 +121,7 @@ class Sandwich(nn.Module):
         for self.integral in (False, True) if fn is op else (False,):
             args = self.operands(torch.randn(BATCH, n))
             with torch.no_grad(), Dispatch() as seen:
+                seen.calls = []
                 try:
                     y = fn(*args, **self.kwargs)
                     break
@@ -147,8 +139,7 @@ class Sandwich(nn.Module):
         self.nondiff = not (output[0] if self.unpack else output).requires_grad
         self.real, self.cast = y.is_complex(), not y.is_floating_point()
         self.reshape = y.ndim != 2 or y.size(0) != BATCH
-        self.columns = y.numel() // BATCH if y.numel() % BATCH == 0 else y.numel()
-        self.right = nn.Linear(self.columns, 1, bias=False)
+        self.right = nn.Linear(y.numel() // BATCH if y.numel() % BATCH == 0 else y.numel(), 1, bias=False)
 
     def operands(self, x):
         def project(layer):
@@ -173,7 +164,7 @@ class Sandwich(nn.Module):
         y = self.probe_site(self.operands(x))
         y = y[0] if self.unpack else y
         y = y.real if self.real else y.float() if self.cast else y
-        return self.right(y.reshape(-1, self.columns) if self.reshape else y)
+        return self.right(y.reshape(-1, self.right.in_features) if self.reshape else y)
 
 
 def probe(op):
@@ -194,9 +185,10 @@ def probe(op):
     raise NoProbe(reason)
 
 
-hooks = json.loads((ROOT / "tests/primitive_hooks.json").read_text())["hooks"]
+allowed = json.loads((ROOT / "tests/primitive_hooks.json").read_text())
+dispatch = set().union(*allowed["dispatch"].values())
 overrides, attributes = {}, {}
-for hook, keys in hooks.items():
+for hook, keys in allowed["hooks"].items():
     for key in keys:
         cls = type(PRIMITIVES[key])
         method = getattr(cls, hook)
@@ -217,8 +209,8 @@ def middle(node):
 class Evidence:
     """Follow the original export site through the builder into the actual rule calls."""
     def __init__(self):
-        self.targets, self.nodes, self.rules = {}, defaultdict(set), defaultdict(set)
-        self.terms, self.steps, self.hand = set(), set(), set()
+        self.targets, self.sites, self.nodes, self.rules = {}, {}, defaultdict(set), defaultdict(set)
+        self.terms, self.steps, self.hand, self.uncertain = set(), set(), set(), set()
         self.transforms, self.info = defaultdict(dict), {}
         self.visiting = self.transform = None
 
@@ -242,13 +234,18 @@ class Evidence:
             return
         code, local = frame.f_code, frame.f_locals
         if code is frontend._fx_trace.__code__ and event == "return" and result is not None and not self.targets:
-            self.targets = {n.name: n.target for n in local["exported"].graph.nodes if middle(n)}
+            self.sites = {n: n.name for n in local["exported"].graph.nodes if middle(n)}
+            self.targets = {name: n.target for n, name in self.sites.items()}
         elif code is frontend._Builder.visit.__code__ and middle(local["n1"]):
             ops = local["self"].g.ops
             if event == "call":
-                self.visiting, self.start = local["n1"].name, len(ops)
+                self.visiting = self.sites.get(local["n1"], local["n1"].name)
+                self.start = len(ops)
             else:
-                self.nodes[self.visiting].update(op.output.name for op in ops[self.start:])
+                for op in ops[self.start:]:
+                    self.nodes[self.visiting].add(op.output.name)
+                    if op.kind in dispatch:  # file-level counts cannot prove a direct branch didn't run
+                        self.uncertain.add(op.output.name)
                 self.visiting = None
         elif event == "return" and result is not None and code is Primitive._rules.__code__:
             name = local["op"].output.name
@@ -262,7 +259,7 @@ class Evidence:
             owner = local.get("self")
             role = local.get("name") if code is delegate else code.co_name
             if role in ("entry", "eps", "first_step") and isinstance(owner, Transform):
-                self.transforms[type(owner)][role] = f"{type(owner).__name__}.{role}"
+                self.transforms[type(owner)][role] = code.co_qualname + (f" -> {role}" if code is delegate else "")
             if hook := overrides.get((code, type(owner))):
                 if "op" in local:
                     self.record(local["op"].output.name, f"hook {hook}")
@@ -273,9 +270,7 @@ class Evidence:
         names = self.nodes[site]
         if site in self.hand or names & self.hand:
             return "hand"
-        if names and names <= self.terms and names <= self.steps:
-            return "derived"
-        return "no_probe"  # no attributable rule for this part
+        return "derived" if names and names <= (self.terms & self.steps) - self.uncertain else "no_probe"
 
     def report(self, op, stock, status, reason, failed=None):
         row = self.info
@@ -301,7 +296,10 @@ class Evidence:
             else:
                 credit = max(map(self.verdict, self.nodes), key=order.index, default="no_probe")
         why = {"derived": "term/transform", "hand": "hand rule or hook", "no_probe": "incomplete rule attribution"}
-        return {**row, "class": status or credit, "reason": reason or why[credit], "rules": rules}
+        result = {**row, "class": status or credit, "reason": reason or why[credit], "rules": rules}
+        if stock and self.transform and row["stock_binding"] == "unmapped":
+            return {"class": "unmapped", "reason": "public descriptor only", "rules": [], "engine": result}
+        return result
 
 
 def run(build, stock, evidence):
@@ -315,31 +313,27 @@ def run(build, stock, evidence):
         defaults = stock(model.parameters()).defaults
         transform = next((t for t in STOCK_TRANSFORMS if getattr(torch.optim, t.stock) is stock), None)
         # A public update descriptor is not a claim of torch implementation equivalence.
-        public = stock.__name__.upper()
-        optimizer = getattr(engine, public, None) if public in engine.__all__ else None
+        optimizer = Chain(transform) if transform else getattr(engine, stock.__name__.upper(), None)
         evidence.info["stock_binding"] = "bound" if transform else "unmapped"
-        if optimizer is None and transform is None:
+        if not isinstance(optimizer, Chain):
             return "unmapped", "no corresponding public descriptor or stock binding"
-        optimizer = optimizer or Chain(transform)
         evidence.transform = optimizer.transform
         evidence.info["descriptor"] = optimizer.name
         lr = defaults["lr"]
         betas = defaults.get("betas", (defaults.get("momentum", DEFAULT_BETAS[0]), DEFAULT_BETAS[1]))
     d = derive_for(traced.graph, optimizer)
     rules = parameterize(d, optimizer)
-    if stock and transform:
-        traced.apply_multipliers(model, rules, traced.bases, factors=d.factors)
-        stock(traced.param_groups(model, rules, traced.bases, lr, defaults.get("eps"), optimizer,
-                                  defaults.get("weight_decay"), reference=traced.bases, base_betas=betas, stock=True))
+    if stock and transform and any(r.stock != transform.stock for r in rules.values()):
+        return "unmapped", "rendered update has no matching stock binding"
     shape = Shape(traced.base_sizes, traced.ratios(traced.bases), {})
     step_constants(GraphModel(traced.graph, d, rules, shape), optimizer, batch=BATCH, betas=betas,
                    base_lr=lr, data=DataLaw(gaussian_target_rms=1.))
     if not stock:
         names = set().union(*evidence.nodes.values())
-        evidence.info["kinds"] = sorted({o.kind for o in traced.graph.ops if o.output.name in names})
-        if model.nondiff and names:
-            tracked = gradient_tracked(traced.graph)
-            evidence.info["zero_gradient"] = not any(tracked[n] for n in names)
+        emitted = [o for o in traced.graph.ops if o.output.name in names]
+        evidence.info["kinds"] = sorted({o.kind for o in emitted})
+        if model.nondiff and emitted:
+            evidence.info["disconnected"] = not gradient_tracked(traced.graph)[emitted[-1].output.name]
     return None, None
 
 
@@ -360,7 +354,10 @@ def measure(op=None, stock=None):
             status, reason = "crash", f"{type(error).__name__}: {error}".split("\n")[0]
         for frame, _ in traceback.walk_tb(error.__traceback__):
             if frame.f_code is frontend._Builder.visit.__code__:
-                failed = frame.f_locals["n1"].name
+                node = frame.f_locals["n1"]
+                failed = evidence.sites.get(node, node.name)
+                if status == "refused" and not stock and not middle(node):
+                    status, reason = "no_probe", f"outside probe site: {reason}"
             elif isinstance(node := frame.f_locals.get("op"), Op):
                 failed = node.output.name
     finally:
@@ -386,26 +383,27 @@ def main():
                   and cls is not torch.optim.Optimizer and issubclass(cls, torch.optim.Optimizer)}
     ops = {str(op): measure(op) for op in universe()}
     opts = {cls.__name__: measure(stock=cls) for cls in sorted(optimizers, key=lambda c: c.__name__)}
-    discrete = [r for r in ops.values() if r.get("nondifferentiable")]
+    discrete = Counter(r["class"] for r in ops.values() if r.get("nondifferentiable"))
+    disconnected = sum(r.get("disconnected", False) for r in ops.values())
+    descriptors = {key: r.get("engine", r) for key, r in opts.items()}
     kinds = sorted({k for row in ops.values() for k in row.get("kinds", ())})
     data = dict(master=sha, head=git("rev-parse", "HEAD"), torch=torch.__version__, verified_core=core.available(),
                 aten=ops, optimizers=opts, handled_kinds=kinds, registered_kinds=sorted(PRIMITIVES),
                 higher_order=sorted(torch._ops._higher_order_ops))
-    short = git("rev-parse", "--short", sha)
-    path = ROOT / "results" / "coverage" / f"{short}.json"
+    path = ROOT / "results" / "coverage" / (git("rev-parse", "--short", sha) + ".json")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2) + "\n")
     print(f"core ATen: {summary(ops)} | optimizers: {summary(opts, ('unmapped',))} | "
-          f"non-differentiable: {len(discrete)} (zero-gradient {sum(r.get('zero_gradient', False) for r in discrete)}, "
-          f"refused {sum(r['class'] == 'refused' for r in discrete)}) | primitive kinds handled: {len(kinds)} / {len(PRIMITIVES)}")
+          f"engine descriptors: {summary(descriptors, ('unmapped',))} | non-differentiable: {discrete.total()} "
+          f"(disconnected {disconnected}, refused {discrete['refused']}, no_probe {discrete['no_probe']}) | "
+          f"primitive kinds handled: {len(kinds)} / {len(PRIMITIVES)}")
     groups = defaultdict(list)
-    for name, row in (ops | opts).items():
+    for name, row in (ops | descriptors).items():
         status = row["worst"] if row["class"] == "decomposed" else row["class"]
         if status in ("refused", "crash"):
             message = row["reason"]
-            for site in row.get("export", {}):  # group across Dynamo's generated node numbers
-                if message.endswith(" at " + site):
-                    message = message.removesuffix(" at " + site)
+            for site in row.get("export", {}):
+                message = message.removesuffix(" at " + site)
             groups[status, message].append(name)
     for (status, reason), names in sorted(groups.items(), key=lambda item: -len(item[1])):
         print(f"{status} ({len(names)}) {reason}: {', '.join(names)}")
