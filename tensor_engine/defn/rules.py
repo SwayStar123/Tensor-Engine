@@ -377,10 +377,7 @@ def _coordinate(t, visit):
 
         def build(g, name, factor, a):
             if axis.sort == term.KEY:
-                from ..primitives.base import MASKED, contracted_pairs, visible_counts
-                counts = visible_counts(a, MASKED) or contracted_pairs(a)
-                require(counts is not None and counts.queries is not None, t,
-                        "producer key and query counts for the executed pair layout")
+                program.require_pair_counts(t, a)
             if row.sink is not None:
                 return g.sink_softmax(a, name, sink=name, mask="none")
             if axis.sort == term.KEY:

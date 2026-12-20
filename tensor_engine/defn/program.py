@@ -245,6 +245,28 @@ def movement(t):
     return build
 
 
+def require_pair_counts(t, scores):
+    """The maximum of source counts covers a join only if every contributing port has a source."""
+    from ..primitives import of
+    from ..primitives.base import MASKED, contracted_pairs, visible_counts
+    missing = "producer key and query counts for every contributing pair port"
+    seen, pending = set(), [scores]
+    while pending:
+        x = pending.pop()
+        if x in seen:
+            continue
+        seen.add(x)
+        op = x.producer
+        require(op is not None, t, missing)
+        primitive = of(op)
+        if not primitive.contracts_pairs(op):
+            carried = primitive.pair_inputs(op)
+            require(carried, t, missing)
+            pending.extend(op.inputs[i] for i in carried)
+    counts = visible_counts(scores, MASKED) or contracted_pairs(scores)
+    require(counts is not None and counts.queries is not None, t, missing)
+
+
 def selected(t, parts):
     scores, _, sel, normalize, floor, multiplier = parts
     eps = floor.value if normalize else 0.

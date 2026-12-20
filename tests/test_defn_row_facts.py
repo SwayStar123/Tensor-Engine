@@ -985,3 +985,22 @@ def test_selection_cannot_skip_masked_members(masked):
     source = t.Defn(t.ein((*lead, f), v, w))
     with pytest.raises(DerivationError, match="finite selection"):
         g.define(source, [scores, values], "bad")
+
+
+@pytest.mark.parametrize("extra", [False, True])
+def test_key_counts_must_cover_all_contributing_ports(extra):
+    from tensor_engine import Mono
+    g = Graph()
+    h, d = g.dim("heads", base_size=2), g.dim("d", base_size=3)
+    q, k = (g.input(name, (h, d), encoding="dense") for name in ("q", "k"))
+    a, b = g.contract(q, k, d, "first"), g.contract(k, q, d, "second")
+    other = g.input("extra", h, encoding="dense")
+    other.layout = ("batch", g.counts.seq, Mono.of(width=1), h)
+    axis, head = t.Label("key", t.KEY), t.feature(h)
+    z = t.Input((t.B, t.P, axis, head), 0)
+    out = t.Defn(t.softmax(z, axis, sink=t.Param((head,)) if extra else None))
+    partial = g.concat([a, other], (h,), "partial", along="positions", physical_axis=2)
+    with pytest.raises(DerivationError, match="key and query counts"):
+        g.define(out, [partial], "bad")
+    total = g.concat([a, b], (h,), "total", along="positions", physical_axis=2)
+    assert g.define(out, [total], "weights").dims == (h,)
