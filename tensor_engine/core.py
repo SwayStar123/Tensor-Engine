@@ -27,6 +27,7 @@ from functools import lru_cache, wraps
 from numbers import Real
 from pathlib import Path
 
+from .activations import ACTIVATIONS as _ACTIVATIONS
 from .assumptions import Stated, Structure
 from .errors import DerivationError, UnsupportedMeasurementError
 from .exponents import Mono, Scale, _exact, is_mono, normal, representation
@@ -436,6 +437,9 @@ def finite_literal(node):
 
 
 
+_FAMILIES = {k: a.parameter for k, a in _ACTIVATIONS.items() if a.parameter is not None}
+
+
 def executor_matches(node):
     """Check the registry and, if already loaded, the actual execution table without importing torch."""
     from .activations import resolve
@@ -443,9 +447,14 @@ def executor_matches(node):
     from .defn.scalar import _function, _KERNELS
     if not isinstance(node, term.Co):
         return True
-    if _function(node) == "?":
+    name, member, _ = node.fn.partition("@")
+    if name in _KERNELS and name not in _ACTIVATIONS or _function(node) == "?":
         return False
     execution = sys.modules.get(__package__ + ".torch_ops")
+    if member:
+        # A family factory, never an explicit override in either dispatch table.
+        return (name in _FAMILIES and _ACTIVATIONS[name].parameter is _FAMILIES[name]
+                and node.fn not in _ACTIVATIONS and (execution is None or node.fn not in execution.ACTIVATIONS))
     return (execution is None or node.fn not in _KERNELS
             or execution.ACTIVATIONS.get(node.fn) is resolve(_KERNELS[node.fn]))
 

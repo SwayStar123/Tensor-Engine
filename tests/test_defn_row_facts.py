@@ -253,11 +253,13 @@ def test_nonliteral_temperature_requires_a_scalar_law(case):
         _probe(case, True)
 
 
-def test_softmax_two_axes():
+@pytest.mark.parametrize("mixed", [False, True])
+def test_softmax_two_axes(mixed):
     g, h, _ = _graph()
-    h = g.linear(h, (g.dim("m", base_size=3), *h.dims), "matrix")
+    if not mixed:
+        h = g.linear(h, (g.dim("m", base_size=3), *h.dims), "matrix")
     x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
-    with pytest.raises(DerivationError, match="joint feature"):
+    with pytest.raises(DerivationError, match="joint.*axes"):
         g.define(t.Defn(ratio(t.co("exp", x), x.labels[-2:])), [h], "probe")
 
 
@@ -742,5 +744,25 @@ def test_logit_port_binds_the_actual_activation_executor(monkeypatch):
     torch.testing.assert_close(expanded(), source)
     monkeypatch.setitem(torch_ops.ACTIVATIONS, "abs", lambda a: a)
     assert not torch.allclose(expanded(), source)
+    with pytest.raises(DerivationError, match="executor"):
+        g.define(definition, [h], "bad")
+
+
+def test_family_member_execution_cannot_override_the_claim(monkeypatch):
+    from tensor_engine import torch_ops
+    from tensor_engine.primitives import of
+    g, h, x = _graph()
+    key = "leaky_relu@0.2"
+    definition = t.Defn(_probabilities(t.co(key, x)))
+    weights = g.define(definition, [h], "clean").producer
+    act = weights.inputs[0].producer
+    z = torch.tensor([[[-1., 2.] * 4]], dtype=DT)
+
+    def executed():
+        return of(act).defn(act).executes_as([z], None, CTX)
+
+    torch.testing.assert_close(executed(), torch.where(z > 0, z, .2 * z))
+    monkeypatch.setitem(torch_ops.ACTIVATIONS, key, torch.zeros_like)
+    assert (executed().abs() < .2 * z.abs()).all()
     with pytest.raises(DerivationError, match="executor"):
         g.define(definition, [h], "bad")

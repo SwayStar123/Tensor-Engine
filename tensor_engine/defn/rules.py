@@ -357,7 +357,7 @@ def _coordinate(t, visit):
     from .bounds import ratio
     if row := ratio(t):
         x, axes = row.logits, row.axes
-        require(len(axes) == 1, t, "a joint feature softmax over these axes")
+        require(len(axes) == 1, t, "a joint normalization law over these axes")
         axis, = axes
 
         def build(g, name, factor, a):
