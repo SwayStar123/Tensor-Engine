@@ -1,5 +1,5 @@
 """Count Core ATen overloads and explicitly bound torch optimizers derived by the calculus."""
-import inspect, json, math, subprocess, sys, traceback
+import dis, inspect, json, math, subprocess, sys, traceback
 import multiprocessing as mp
 from collections import Counter, defaultdict
 from operator import attrgetter
@@ -14,10 +14,10 @@ from tensor_engine import assumptions, core, errors, frontend, graph, provenance
 from tensor_engine.calculus import STOCK_TRANSFORMS, Chain, Transform, update_descriptors
 from tensor_engine.defn import linear_step, pointwise
 from tensor_engine.parameterization import Status, rule_for, qualified_stated
-from tensor_engine.primitives import PRIMITIVES, Primitive, Scale, base
+from tensor_engine.primitives import PRIMITIVES, Primitive, Scale, base, of
 from tensor_engine.step_constants import LossRead, ParamStep, StepConstants, StepResponse, _Entry, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
-from tests.test_primitive_hooks import ALLOWED, hook_names, owner
+from tests.test_primitive_hooks import ALLOWED, hook_names, owner, overrides
 
 ROOT = Path(__file__).resolve().parents[1]
 BATCH, WIDTHS = 3, (8, 16)
@@ -29,8 +29,7 @@ class NoProbe(Exception): pass
 def universe():
     for name in sorted(torch._C._dispatch_get_all_op_names()):
         if name.startswith("aten::"):
-            path = name[6:]
-            op = attrgetter(path if "." in path else path + ".default")(torch.ops.aten)
+            op = attrgetter(name[6:] if "." in name else name[6:] + ".default")(torch.ops.aten)
             if torch.Tag.core in op.tags: yield str(op)
 
 def candidates(schema, n):
@@ -55,7 +54,7 @@ def candidates(schema, n):
     if sum(a.real_type.kind() == "SymIntType" and not a.has_default_value() for a in schema.arguments) > 1:
         raise NoProbe("no joint witness for symbolic extents")
     shapes = [(BATCH, n)] + ([(BATCH, 1, n)] if "peer" in args else [])
-    if "sizes" in args or any(isinstance(v, list) for v in args): shapes += [(BATCH, n // 2**k, *(2,)*k) for k in (1, 2, 3)]
+    if "sizes" in args or any(isinstance(v, list) for v in args): shapes += [(BATCH, n // 2**k, *(2,) * k) for k in (1, 2, 3)]
     for shape in shapes:
         for sizes in ([1], list(shape), [1, 0], [2, 2]) if "sizes" in args else (None,):
             values = [sizes if a == "sizes" else a for a in args]
@@ -100,8 +99,7 @@ def build(n, fn=torch.tanh, spec=None, op=None, integral=False, info=None):
     with torch.no_grad(), Calls() as seen:
         seen.calls = []
         try: y = m.probe_site(args)
-        except (TypeError, RuntimeError, ValueError, IndexError) as error:
-            raise NoProbe(str(error).split("\n")[0]) from error
+        except (TypeError, RuntimeError, ValueError, IndexError) as error: raise NoProbe(str(error).split("\n")[0]) from error
     if info is not None: info.update(dispatch=list(map(str, seen.calls)), spelling=getattr(fn, "__qualname__", str(fn)))
     if op and seen.calls != [op]: raise NoProbe(f"eager dispatch: {seen.calls}")
     m.unpack = isinstance(y, (list, tuple))
@@ -142,9 +140,19 @@ def live_nodes(graph):
 def source(op):
     return op.output.source if getattr(getattr(op, "output", None), "producer", None) is op else op
 
+def unrelated(frame, value):
+    # Only discharge an immediate comparison with a different constant; aliases remain unresolved.
+    ops = (i for i in dis.get_instructions(frame.f_code) if i.offset > frame.f_lasti)
+    a, b = next(ops, None), next(ops, None)
+    if a and a.opname == "LOAD_CONST": other = a.argval
+    elif a and b and a.opname == "LOAD_GLOBAL" and b.opname == "LOAD_ATTR" and b.argval == "kind":
+        other, b = inspect.getattr_static(frame.f_globals.get(a.argval), b.argval, None), next(ops, None)
+    else: return False
+    return b and b.opname == "COMPARE_OP" and b.argval in ("==", "!=") and type(other) is str and other != value
+
 class Evidence:
     def __init__(self):
-        self.hooks, self.info, self.pending = hook_names(Primitive, PRIMITIVES), {}, {}
+        self.hooks, self.info = hook_names(Primitive, PRIMITIVES), {}
         self.roles = {id(getattr(t, role).__code__): role for t in STOCK_TRANSFORMS for role in (entry, eps, first)}
         self.calls = {id(f.__code__): k for p in PRIMITIVES.values() for k in self.hooks
                       if owner(type(p), k) not in (None, Primitive) and inspect.isfunction(f := getattr(type(p), k))}
@@ -159,22 +167,14 @@ class Evidence:
     def attributes(self):
         def read(p, key):
             value = object.__getattribute__(p, key)
-            path = (caller := sys._getframe(1)).f_code.co_filename
-            if key == "kind" and isinstance(p, graph.Op) and (path in dispatch_files or not path.startswith(str(ROOT / "tensor_engine"))):
-                class Observed(str):
-                    __hash__ = str.__hash__
-                    def __eq__(label, other):
-                        if str.__eq__(label, other) is False: self.pending.pop(Observed, None)
-                        else: self.uncertain.add(source(p))
-                        return str.__eq__(label, other)
-                    def __ne__(label, other): return not label == other
-                self.pending[Observed] = source(p)
-                return Observed(value)
-            if key in self.hooks and issubclass(type(p), Primitive) and owner(type(p), key) is not Primitive:
-                if inspect.ismethod(value): self.calls[id(value.__code__)] = key
-                else:
-                    ops = {o for o in caller.f_locals.values() if isinstance(o, graph.Op)}
-                    for o in ops: self.record(source(o), self.hand if len(ops) == 1 else self.uncertain, key)
+            caller = sys._getframe(1)
+            if key == "kind" and isinstance(p, graph.Op):
+                module = caller.f_globals.get("__name__", "")
+                if (caller.f_code.co_filename in dispatch_files or not module.startswith("tensor_engine.")) and not unrelated(caller, value):
+                    self.record(source(p), self.uncertain, f"possible dispatch {module}:{caller.f_lineno}")
+            elif not callable(value) and key in self.hooks and issubclass(type(p), Primitive) and owner(type(p), key) is not Primitive:
+                ops = {o for o in caller.f_locals.values() if isinstance(o, graph.Op) and of(o) is p}
+                for o in ops: self.record(source(o), self.hand if len(ops) == 1 else self.uncertain, key)
             return value
         return patch.object(Primitive, "__getattribute__", read), patch.object(graph.Op, "__getattribute__", read)
 
@@ -222,11 +222,13 @@ class Evidence:
 
     def report_op(self, op, status, reason, frames):
         origin, rules, members = {}, {}, defaultdict(list)
-        complete = self.hand | ((self.terms & self.steps) - self.uncertain - set(self.pending.values()))
+        complete = (self.terms & self.steps) - self.uncertain
         for node, site in self.sites.items():
             keys = {source(o) for o in self.nodes[node]}
             handled = "hand" if not keys.isdisjoint(self.hand) or node in self.hand else "derived"
-            members[site].append(handled if keys and keys <= complete else "no_probe")
+            eligible = all(source(o) in self.hand or source(o) in complete and not overrides(Primitive, {0: of(o)})
+                           for o in self.nodes[node])
+            members[site].append(handled if keys and eligible else "no_probe")
             for o in self.nodes[node]:
                 if source(o) in origin and not status: status, reason = "no_probe", "ambiguous IR correspondence"
                 origin[source(o)] = site
@@ -359,8 +361,7 @@ def control():
 def summary(rows, extra=()):
     counts = Counter(row["class"] for row in rows.values())
     d, n = counts["derived"], len(rows)
-    return f"derived {d} / {n} ({100*d/n:.1f}%)" + "".join(
-        f", {k} {counts[k]}" for k in ("hand", "decomposed", "refused", "crash", "tool_error", "no_probe", *extra))
+    return f"derived {d} / {n} ({100*d/n:.1f}%)" + "".join(f", {k} {counts[k]}" for k in ("hand", "decomposed", *ORDER[3:], "no_probe", *extra))
 
 def main():
     def git(*args): return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
@@ -372,8 +373,7 @@ def main():
     ctx = mp.get_context("forkserver" if "forkserver" in mp.get_all_start_methods() else "spawn")
     with ctx.Pool(2, maxtasksperchild=1) as pool:
         check = pool.apply(control)
-        if check["class"] != "derived" or not check.get("export"):
-            sys.exit(f"WARNING: sandwich control failed (core={core.available()}): {check}")
+        if check["class"] != "derived" or not check.get("export"): sys.exit(f"WARNING: sandwich control failed: {check}")
         ops = dict(zip(names, pool.map(measure, names, 1)))
         if not any(r["export"] for r in ops.values()): sys.exit("WARNING: no ATen probe-site stack trace")
         opts = dict(zip(stocks, pool.map(measure, list(stocks.values()), 1)))
