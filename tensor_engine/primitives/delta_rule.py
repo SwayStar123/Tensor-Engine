@@ -245,8 +245,7 @@ def _scan(op, xs, ctx):
     from ..torch_ops import delta_rule
     from .norm import _eps
     s = dict(zip(op.attrs["slots"], xs))
-    if op.attrs["erase"] and _short_memory(op):
-        root = scan_rules.held(op.inputs[op.attrs["slots"].index("k")])[0].producer
+    if (root := scan_rules.rounding_source(op)) is not None:
         eps = _eps(root, ctx)
         if not _rounds_to_unit(root, s["k"].shape[-1], ctx.dtype, eps):
             raise DerivationError(f"{op.output.name}: delta_rule's short memory rests on unit keys, which "

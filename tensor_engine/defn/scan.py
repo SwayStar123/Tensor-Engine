@@ -12,7 +12,7 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
                         Item, Let, Need, Or, Ref, Regime, Require, Str, Sub, Sum, Term, Under,
                         activation_gain, aligned_gain, claim, present, present_, str_eq)
 from . import evidence, term
-from .memo import fact, term_for
+from .memo import dependent, fact, scope, term_for
 from .program import Reading, dims, require
 from .rules import JointCapture, Transfer
 
@@ -443,7 +443,7 @@ def held(tensor: Tensor) -> tuple[Tensor, tuple, bool] | None:
     return tensor, held, passes
 
 
-def _self_read_unit_premises(k: Tensor) -> tuple[Stated, ...] | None:
+def unit_premises(k: Tensor) -> tuple[Stated, ...] | None:
     """What a key's unit L2 norm over its last axis rests on (none: exactly); None unless that axis holds exactly a
     unit-L2 root's normalised axes (`Primitive.unit_l2_over`, followed up exact maps)."""
     from ..primitives import of
@@ -461,6 +461,7 @@ def _self_read_unit_premises(k: Tensor) -> tuple[Stated, ...] | None:
     return unit[1]
 
 
+@dependent
 def transition_source(x):
     """Use a held producer only in the same verified coordinate frame."""
     frame = held(x)
@@ -472,6 +473,16 @@ def transition_source(x):
 
 
 def erasure_contracts(key, strength):
+    with scope():
+        evidence_path = _erasure_evidence(key, strength)
+    if evidence_path is None:
+        return False
+    read_through(evidence_path)
+    return True
+
+
+@dependent
+def _erasure_evidence(key, strength):
     """Test the isolated erasure, never a composition with a shrinking diagonal.
     On a nonzero k the eigenvalue is 1 − β‖k‖². At k=0 the sign needs separate evidence."""
     from ..primitives import of
@@ -486,25 +497,37 @@ def erasure_contracts(key, strength):
     labels = args[0].labels
     rec = term.recurrence(args, (term.B, *labels[2:]), labels, ONE, step, "erasure")
     if core.transition_radius(Op("", xs, Tensor("", key.dims)), term.Defn(rec)) is None:
-        return False
+        return None
     if strength is not None:
         producer = transition_source(strength).producer
         bounds = None if producer is None else of(producer).value_bounds(producer)
         if bounds is None or not evidence.proves("erasure", *map(evidence.number, bounds)):
-            return False
+            return None
     # Failed proposals must not suppress the producers' unit-scaling constants.
+    path = []
     for x in xs:
         source = transition_source(x)
         if source is not x:
-            read_through(op for op, _ in _kept_path(x)[0])
+            path.extend(op for op, _ in _kept_path(x)[0])
         if source.producer is not None:
-            read_through((source.producer,))
-    return True
+            path.append(source.producer)
+    return tuple(path)
 
 
 def contraction_certificate(tensor: Tensor):
     """A rule upstream that establishes a uniform executed gap."""
     return upstream_fact(tensor, lambda primitive, op: primitive.contraction_certificate(op))
+
+
+def rounding_source(op):
+    """Keep the executed L2 rounding guard even when the real certificate cannot read the floor."""
+    transition, inputs = binding(op)
+    if not transition.erase or transition.decay is None or contraction_certificate(inputs[transition.decay]) is None:
+        return None
+    key = inputs[transition.key]
+    if unit_premises(key) is None and not erasure_contracts(key, inputs.get(transition.strength)):
+        return None
+    return held(key)[0].producer
 
 
 def _stated(self, op, assumptions=None):
@@ -554,7 +577,7 @@ def _self_read_issues(op, transition, inputs):
     if not (transition.erase and transition.strength is None and None not in (q_held, k_held)
             and q_held[0] is k_held[0] and q_held[1] == k_held[1] and q_held[2] and k_held[2]):
         return ()
-    stated = _self_read_unit_premises(k)
+    stated = unit_premises(k)
     if stated is None:
         return ()
     read_through(producer for producer, _ in _kept_path(inputs[transition.probe])[0])       # q holds k's values
@@ -583,5 +606,8 @@ def _decay_issues(op, gate, memory):
 def issues(op, definition, transition):
     rec = definition.out
     inputs = transition.bind(op.inputs)
+    # A cached binding skips the fact reads of its declaration. Replay dependencies on every audit.
+    if transition.erase:
+        erasure_contracts(inputs[transition.key], inputs.get(transition.strength))
     memory = rec.memory if definition.coherence is None else definition.coherence
     return _self_read_issues(op, transition, inputs) + _decay_issues(op, inputs.get(transition.decay), memory)

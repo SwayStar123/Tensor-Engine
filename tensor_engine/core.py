@@ -183,7 +183,10 @@ def _transition_port(x) -> str:
     bounds = p.value_bounds(x.producer)
     body = "0"
     if producer is not None:
-        wire, _ = valued(x.producer, producer, "transition")
+        try:
+            wire, _ = valued(x.producer, producer, "transition")
+        except DerivationError:
+            return "0 0"   # Unknown port evidence need not invalidate an unrelated state update.
         body = "1 " + wire.partition(" ")[2]
     band = "0" if bounds is None else "1 " + " ".join(_fraction(Fraction(q)) for q in bounds)
     return f"{body} {band}"
@@ -194,10 +197,12 @@ def transition_radius(op, definition) -> Fraction | None:
     """Real state gain on the declared layout and producer intervals, or None (not evidence of expansion).
     Unit-ball evidence is on the producer's last axis. Its use at a slot relies on the wire's
     physical axis order and matching feature names between producer and consumer."""
+    from .defn import memo
     from .defn.reads import valued
     try:
         wire, _ = valued(op, definition, "transition")
-        answer = ask(" ".join([wire, *map(_transition_port, op.inputs)]))
+        with memo.scope():
+            answer = ask(" ".join([wire, *map(_transition_port, op.inputs)]))
         if answer == "_":
             return None
         num, den = answer.split()

@@ -300,7 +300,11 @@ def test_failed_erasure_proofs_do_not_suppress_unit_scaling():
         _, op = _premise_graph(key_map=lambda g, k: g.act(k, act, "held"))
         p = of(op)
         assert core.transition_radius(op, p.defn(op)) == (1 if expected else None)
+        from tensor_engine.defn import memo
         assert {o.output.name for o in p.fact_producers(op, Assumptions())} == expected
+        with memo.scope():
+            p.stated(op)
+            assert {o.output.name for o in p.fact_producers(op, Assumptions())} == expected
 
 
 def test_a_nonexpansive_zero_key_cannot_license_negative_strength(monkeypatch):
@@ -311,3 +315,54 @@ def test_a_nonexpansive_zero_key_cannot_license_negative_strength(monkeypatch):
     # For k=0 the exact erasure is I for every strength, even a negative one.
     monkeypatch.setattr(core, "transition_radius", lambda *_: Fraction(1))
     assert CONTRACTION_PREMISE in of(op).stated(op)
+
+
+def test_unencoded_probe_does_not_change_the_transition():
+    g = Graph()
+    d, e = g.dim("d"), g.dim("e")
+    q, k, v = (g.input(s, w, encoding="dense") for s, w in zip("qkv", (d, d, e)))
+    probe = g.act(q, "leaky_relu", "query", negative_slope=.2)
+    op = g.delta_rule(probe, k, v, None, None, "scan", erase=False).producer
+    rec = of(op).defn(op).out
+    assert core.transition_radius(op, t.Defn(rec)) == 1
+    args = tuple(replace(a, labels=(t.B, t.P, *a.labels[2:])) for a in rec.args)
+    user = replace(rec, args=args, labels=(t.B, t.P, *rec.labels[2:]))
+    assert g.define(t.Defn(user), op.inputs, "probe").dims == (e,)
+
+
+def test_an_erasure_chain_visits_each_producer_once(monkeypatch):
+    g = Graph()
+    d = g.dim("d")
+    q, k, v = (g.input(s, d, encoding="dense") for s in "qkv")
+    for j in range(5):
+        k = g.delta_rule(q, k, v, None, None, f"out{j}")
+    seen = []
+    actual = core.transition_radius
+
+    def trace(op, definition):
+        seen.extend(op.inputs)
+        return actual(op, definition)
+
+    monkeypatch.setattr(core, "transition_radius", trace)
+    of(k.producer).defn(k.producer)
+    assert set(seen) == {g.tensors[n] for n in ("k", "out0", "out1", "out2", "out3")}
+    assert len(seen) == len(set(seen))
+
+
+@pytest.mark.parametrize("clamp,eps", [(True, 1e-30), (False, 0.), (False, 1e-12)])
+def test_unproved_real_radius_cannot_bypass_the_executed_rounding_guard(clamp, eps):
+    g = Graph(seq=Mono.of(seq=1))
+    d = g.dim("d", width=1)
+    q, raw, v, gate = (g.input(s, d, encoding="dense") for s in "qkva")
+    k = g.norm(raw, "key", gain=False, kind="l2", over=(d,), eps=eps, clamp=clamp)
+    a = g.act(gate, "bounded_decay", "decay")
+    op = g.delta_rule(q, k, v, a, None, "out").producer
+    ctx = SimpleNamespace(dtype=torch.float32)
+    x = torch.tensor([(1.49 * 2**-149)**.5] + [(.49 * 2**-149)**.5] * 7, dtype=ctx.dtype).reshape(1, 1, 8)
+    key = of(k.producer).run(k.producer, [x], None, ctx)
+    if eps == 1e-12:
+        assert torch.isfinite(of(op).run(op, [key, key, x, torch.ones_like(x)], None, ctx)).all()
+        return
+    assert key.square().sum() > 2
+    with pytest.raises(DerivationError, match="does not round"):
+        of(op).run(op, [key, key, x, torch.ones_like(x)], None, ctx)
