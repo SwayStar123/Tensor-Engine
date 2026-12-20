@@ -261,6 +261,12 @@ POSITIVE_MASS = Stated(
     "entries) preserves the predicted scales of weights and gradients.")
 
 
+PAIR_DOMAIN = Stated(
+    "uniform visible pair counts",
+    "The declared pair counts describe every contributing row block and each selection population, "
+    "including detached selectors, not just the largest source.")
+
+
 SELECTION_LAYOUT = Stated(
     "common runtime position extents",
     "The supplied score and value tensors have identical runtime leading shapes before the member axis. "
@@ -385,7 +391,8 @@ def _coordinate(t, visit):
             require(axis.sort == term.FEATURE and x.labels[-1] == axis, t, "a softmax along a trailing feature")
             return g.feature_softmax(a, axis.dim, name)
 
-        return _Ratio(t, (visit(x),), build, resource=row.sink, premises=(POSITIVE_MASS, SMOOTH_ROWS))
+        premises = (POSITIVE_MASS, SMOOTH_ROWS) + ((PAIR_DOMAIN,) if axis.sort == term.KEY else ())
+        return _Ratio(t, (visit(x),), build, resource=row.sink, premises=premises)
     match t.fn, t.args:
         case fn, (x,) if structure.activation(replace(t, args=(term.Input(x.labels, 0),))):
             from ..primitives.act import executed

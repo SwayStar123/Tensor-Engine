@@ -246,25 +246,37 @@ def movement(t):
 
 
 def require_pair_counts(t, scores):
-    """The maximum of source counts covers a join only if every contributing port has a source."""
+    """Count dependencies include detached inputs. A largest-source count need not cover every row."""
     from ..primitives import of
     from ..primitives.base import MASKED, contracted_pairs, visible_counts
     missing = "producer key and query counts for every contributing pair port"
-    seen, pending = set(), [scores]
+    checked = memo.table(require_pair_counts)
+    pending = [(scores, False)]
     while pending:
-        x = pending.pop()
-        if x in seen:
+        x, done = pending.pop()
+        if x in checked:
             continue
-        seen.add(x)
         op = x.producer
         require(op is not None, t, missing)
         primitive = of(op)
         if not primitive.contracts_pairs(op):
-            carried = primitive.pair_inputs(op)
-            require(carried, t, missing)
-            pending.extend(op.inputs[i] for i in carried)
-    counts = visible_counts(scores, MASKED) or contracted_pairs(scores)
-    require(counts is not None and counts.queries is not None, t, missing)
+            require(primitive.pair_inputs(op), t, missing)
+            if not done:
+                pending.append((x, True))
+                pending.extend((a, False) for a in op.inputs)
+                continue
+            domains = {checked[a] for a in op.inputs}
+            require(len(domains) == 1, t, "uniform key and query counts across joined or selected domains")
+            counts = visible_counts(x, MASKED)
+            if counts is None:
+                checked[x], = domains
+                continue
+        else:
+            counts = contracted_pairs(x)
+        require(counts is not None and counts.queries is not None, t, missing)
+        checked[x] = counts.keys, counts.queries
+    emitted = visible_counts(scores, MASKED) or contracted_pairs(scores)
+    require(emitted is not None and checked[scores] == (emitted.keys, emitted.queries), t, missing)
 
 
 def selected(t, parts):
