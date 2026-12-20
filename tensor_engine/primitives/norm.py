@@ -75,9 +75,12 @@ def _per_statistic(op, t, reduce):
                      lambda grouped, axes: reduce(grouped, axes).expand(grouped.shape))
 
 
-def _centred_single(op, statistic) -> bool:
+def _centred_single(op, shape=None) -> bool:
     """A layer norm whose statistic is over one entry: x - mean(x) is the constant 0."""
-    return op.attrs["norm_kind"] == "layer" and statistic is not None and radial.fixed_entries(statistic) == 1
+    reduction = op.attrs["over"]
+    entries = (radial.fixed_entries(reduction) if shape is None else
+               math.prod(shape[a] for a in reduction.executed(len(shape))) // reduction.groups)
+    return op.attrs.get("norm_kind") == "layer" and entries == 1
 
 
 def _eps(op, ctx=None) -> float:
@@ -125,8 +128,7 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
     the layout does not fit."""
     if not reduction.extents:  # An empty tuple means all axes to torch, none to Red.
         raise ValueError(f"{name}: normalisation requires at least one reduced axis")
-    features = term.features(x.dims)
-    layout = x.physical_layout if x.physical_layout is not None else term.placement(x)
+    features, layout = term.features(x.dims), x.physical_layout
     rank = reduction.rank
     if reduction.axes is None:
         if layout is None:
@@ -136,7 +138,7 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
         elif not _fits(layout, rank):
             # a layout recorded before a metadata-only unsqueeze: its one position run absorbs the extra axes
             if rank <= len(layout) or sum(lab.sort == term.POSITION and lab.dim is None
-                                          for lab in term.laid_out(x, features, layout=layout)) != 1:
+                                          for lab in term.laid_out(x, features)) != 1:
                 raise ValueError(f"{name}: the executed rank {rank} does not fit the layout {layout}")
             rank = len(layout)
     axes = reduction.executed(rank)
@@ -154,10 +156,10 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
 
     def position(k: int) -> "term.Label":
         return runs.get(k) or term.Label(f"p{k}", term.POSITION, width=1)
-    entries = _entries(x, layout, reduction, channel, name, features, b, position, rank, axes)
+    entries = _entries(x, reduction, channel, name, features, b, position, rank, axes)
     order = tuple(lab for k, lab in enumerate(entries) if k == 0 or lab != entries[k - 1])
     if reduction.axes is None:
-        generic = term.laid_out(x, features, b, layout=layout)  # one position run absorbs the remaining axes
+        generic = term.laid_out(x, features, b)         # one position run absorbs the axes the layout leaves
         if sum(lab.sort == term.POSITION and lab.dim is None for lab in generic) <= 1:
             order = generic
         elif reduction.rank is None:
@@ -181,11 +183,12 @@ def _fits(layout: tuple, rank: int) -> bool:
     return len(layout) - rank in (0, sum(not isinstance(e, (Dim, str)) and e in (1, ONE) for e in layout))
 
 
-def _entries(x, layout, reduction, channel: int | None, name: str, features, b, position, rank: int, axes: tuple) -> tuple:
+def _entries(x, reduction, channel: int | None, name: str, features, b, position, rank: int, axes: tuple) -> tuple:
     """One label per executed axis: the recorded layout's (without its size-1 entries, the default sequence count
     among them, where a module's tensor drops them and its rank is shorter), else the engine's (batch, positions,
     *dims) as the reduction's and the channel's named axes place them (no axes named: the canonical one). Refused where
     the named axes leave the batch or the features' placement undetermined."""
+    layout = x.physical_layout
     if layout is not None:
         if not _fits(layout, rank):
             raise ValueError(f"{name}: the layout {layout} does not place the {rank} executed axes")
@@ -248,9 +251,8 @@ class Norm(Primitive):
             mean = term.red("mean", over, xs, "mean", reduction.groups)
             y = term.co("sub", xs, mean)
         eps = term.Const((), machine_epsilon if op.attrs.get("default_eps") else _eps(op))
-        statistic = radial.bound_statistic(op)
         square = term.red("sum" if kind == "l2" else "mean", over, term.co("sq", y),
-                          "mean square", reduction.groups, statistic=statistic)
+                          "mean square", reduction.groups, statistic=reduction)
         if op.attrs.get("clamp"):
             y = term.co("div", y, term.co("clamp", term.co("sqrt0", square), attr=_eps(op)))
         else:
@@ -263,7 +265,7 @@ class Norm(Primitive):
         if constant_gain is not None:
             y = term.co("mul", y, term.Const((), constant_gain))
         return term.Defn(y, lambda xs_, w, ctx: _normalise(op, xs_[0], w, ctx),
-                         origins=() if _centred_single(op, statistic) else (0,), centres=centres)
+                         origins=() if _centred_single(op) else (0,), centres=centres)
 
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(radial.normalise, 1))
     # LayerNorm's centring (predict, first_step); the slice flips an uncentred norm passes (sign_equivariant)
@@ -322,7 +324,16 @@ class Norm(Primitive):
         if any(isinstance(e, Count) and e.expr == "batch" and e.scale != graph.batch for e in over.extents):
             raise ValueError(f"{name}: the batch scale must be {graph.batch}")
         # a reduction the term cannot label is refused here
-        _labels(x, over, channel_axis, name)
+        _, _, entries = _labels(x, over, channel_axis, name)
+        if over.groups != 1:
+            split, = (e for e in over.extents if isinstance(e, Dim))
+            if split.extent is not None and split.extent % over.groups:
+                raise ValueError(f"{name}: {split} must be divisible by {over.groups}")
+        if channel_axis is not None:
+            axes = over.executed(len(entries))
+            if channel_axis % len(entries) not in axes and (
+                    kind not in radial.CENTRED.values or over.groups != 1 or len(axes) != len(entries) - 1):
+                raise ValueError(f"{name}: an unreduced channel requires centring across all other axes")
         p = graph._param(param_name or name, graph._suffix(x, gain_dims), shared=param_name is not None) if gain else None
         attrs = {"clamp": True} if clamp else {}
         if default_eps:
@@ -333,11 +344,7 @@ class Norm(Primitive):
             attrs["uses"] = graph._parameter_uses(x, p.out_dims, name=name)
         if channel_axis is not None:
             attrs["channel_axis"] = channel_axis
-        y = graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, eps=eps, **attrs)
-        # A normalisation never places its input's unknown axes.
-        if term.placement(x) is None:
-            y.placement = None
-        return y
+        return graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, eps=eps, **attrs)
 
     def capture_law(self, op, laws, scales):
         # a per-position rescale keeps a frame or a mean; centring removes the mean's component along all-ones
@@ -352,9 +359,6 @@ class Norm(Primitive):
         # or positions (BatchNorm, GroupNorm) sees a different factor per position
         # centring over features alone removes a shift the same at every feature; over batch / position entries alone
         # (one statistic per feature: BatchNorm), a shift the same at every position (a bias before it)
-        statistic = radial.bound_statistic(op)
-        if statistic is None:
-            return [passes(out)] * (1 + (op.param is not None))
         position_wise = not couples_slots(op)
         if op.attrs["norm_kind"] != "layer":
             centred = set()
@@ -364,20 +368,18 @@ class Norm(Primitive):
             centred = {POSITION}
         else:
             centred = set()
-        scale = set()
-        if position_wise and not floor_bound(op):
-            d = term_for(self, op)
-            keep = tuple(l for l in d.out.labels if l.sort != term.FEATURE)
-            # A global degree cannot license independent changes per example and position.
-            if core.ray(op, d, 0, keep) or self.floored(op):
-                scale.add(SCALE)
-        # centring one entry leaves 0 whatever it is
-        single = _centred_single(op, statistic)
+        scale = {SCALE} if position_wise and not floor_bound(op) else set()
+        # A centred singleton is constant only over a defined divisor.
+        single = _centred_single(op)
+        if single and not self.divisor_nonzero(op, [False]):
+            return [passes(out)] * (1 + (op.param is not None))
         return [passes(out) | centred | scale | ({ANY} if single else set())] + [passes(out)] * (op.param is not None)
 
     def rescaling(self, op):
         # Exact characters only. The approximate input gauge comes from the
         # quadratic law with its own premise, never from a floor factorization.
+        if _centred_single(op) and not self.divisor_nonzero(op, [False]):
+            return rescaled(op, {})
         ds = core.degrees(op, term_for(self, op))
         exact = {}
         if ds is not None and isinstance(ds.parameter, Fraction):
@@ -403,9 +405,7 @@ class Norm(Primitive):
         # almost surely at init: `NORMALISED` over them. A statistic over positions or batch bounds only their mean
         over = op.attrs["over"].extents
         constant = op.param is None or not op.param.zero_init and unknown_value(op) is None
-        x, = op.inputs
-        if (couples_slots(op) or not constant or radial.storage_layout(x) is None
-                or not all(isinstance(extent, Dim) for extent in over)):
+        if couples_slots(op) or not constant or not all(isinstance(extent, Dim) for extent in over):
             return None
         return Tail(NORMALISED, over=frozenset(over))
 
@@ -947,7 +947,7 @@ def _normalise(op, x, w, ctx, eps=None):
     if rank is not None and x.dim() != rank:
         # Metadata-only views can insert a position run without moving a trailing feature suffix.
         source, = op.inputs
-        order = radial.storage_layout(source)
+        order = source.physical_layout or term.placement(source)
         width = len(reduction.extents)
         if (reduction.axes is not None or channel is not None
                 or not order or order[-width:] != reduction.extents or x.dim() < width):
@@ -962,11 +962,6 @@ def _normalise(op, x, w, ctx, eps=None):
 
 def reduction_count(op, ctx) -> int:
     """The number of entries one statistic of the op sums over at ``ctx``'s shape (exact position counts)."""
-    def positions(reduction):
-        return tuple(ctx.position_count(e.expr) for e in reduction.extents if isinstance(e, Count))
-
-    declared = positions(op.attrs["over"])
-    over = radial.bound_statistic(op)
-    if over is None or declared != positions(over):
-        raise DerivationError(f"{op.output.name}: the statistic's counts do not match its executed storage axes")
-    return ctx.numel([e for e in over.extents if isinstance(e, Dim)]) // over.groups * math.prod(declared)
+    over = op.attrs["over"]
+    return ctx.numel([e for e in over.extents if isinstance(e, Dim)]) // over.groups \
+        * math.prod(ctx.position_count(e.expr) for e in over.extents if not isinstance(e, Dim))

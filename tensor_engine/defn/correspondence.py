@@ -9,7 +9,7 @@ from dataclasses import fields, replace
 
 from .. import core
 from ..exponents import ONE
-from ..graph import Dim, Reduction
+from ..graph import Dim
 from . import term
 from .canonical import number, rebuild
 from .mask import Inverted
@@ -43,12 +43,8 @@ def reduction_axes(x):
 
 def _metadata(x):
     """Use the primitive's statistic for feature runs and bind axes in the checked physical order."""
-    # Only a lowering proposal may supply a bare feature statistic. Structural
-    # readers of an actual op require its bound statistic instead.
-    statistic = x.statistic
-    if statistic is None and all(l.dim is not None for l in x.over):
-        statistic = Reduction(tuple(l.dim for l in x.over), groups=x.groups)
-    return replace(x, statistic=statistic, axes=x.axes or reduction_axes(x))
+    from .normalise import statistic
+    return replace(x, statistic=statistic(x), axes=x.axes or reduction_axes(x))
 
 
 def agrees(cell, actual, op):

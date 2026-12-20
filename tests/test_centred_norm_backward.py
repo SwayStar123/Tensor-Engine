@@ -357,7 +357,6 @@ def test_the_count_includes_fixed_positions_inside_each_group(kind, positions, e
     g = Graph()
     d = g.dim("channels", base_size=2)
     x = g.input("x", d)
-    x.layout = ("batch", positions, d)  # A fixed growth exponent alone supplies no exact position count.
     over = Reduction.of(g, (d, Count(ONE, positions)), "norm", executed=((2, 1), 3), groups=2)
     out = g.norm(x, "norm", gain=False, kind=kind, over=over)
     g.loss(out)

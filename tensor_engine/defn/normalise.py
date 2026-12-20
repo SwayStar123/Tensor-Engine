@@ -7,22 +7,20 @@ import math
 from dataclasses import replace
 from typing import Annotated
 
-from .. import affine_lineage, measurable, primitives, provenance
+from .. import affine_lineage, measurable, provenance
 from ..checks import Record
 from ..graph import Count, Dim, Graph, Reduction, exact_count
 
-from .memo import fact, scope, table, term_for
+from .memo import fact
 from ..assumptions import (BATCH_COUPLED_STATISTICS, BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE,
                            LAYER_NORM_UNCORRELATED, NONZERO_NORM_ROWS)
-from ..exponents import ONE, is_mono
-from ..physical_layout import factors, holds_features
+from ..exponents import ONE
 from ..primitives.base import Primitive
 from ..rulelang import (NOTHING, ONE_, UPDATE, Absent, Cat, Do, Flag, If, Input, Let, Need, Ref, Regime, Saturate,
                         Str, Sub, Sum, Term, Var, claim, str_eq)
 from . import contractions, term
 from .canonical import rebuild
 from .rules import Transfer, broadcast
-from .program import require
 from .structure import core
 
 
@@ -53,117 +51,10 @@ def matches(variant, parts_):
             and (variant is None or variant == parts_[1]))
 
 
-def _roles(layout, labels, widths):
-    """Match physical axes, not equal sizes; one position run can absorb the axes left over."""
-    if layout is None:
-        return False
-    actual = ["batch" if a == "batch" else factors(a) if holds_features(a) else None for a in layout]
-    expected = []
-    run = None
-    for lab in labels:
-        if lab.sort == term.BATCH:
-            expected.append("batch")
-        elif lab.sort == term.FEATURE or lab.dim is not None:
-            expected.append(tuple(l.dim for l in lab.packed or (lab,)))
-        elif lab.sort == term.POSITION and lab.width is None:
-            if run is not None:
-                return False
-            run = lab, len(expected)
-        else:
-            expected.extend([None] * (lab.width or 1))
-    if run is not None:
-        width = len(actual) - len(expected)
-        label, start = run
-        if width < 0 or widths.setdefault(label, width) != width:
-            return False
-        expected[start:start] = [None] * width
-    return actual == expected
-
-
-def _placed_output(x, layouts):
-    from .layout import result_placement
-
-    op = x.producer
-    definition = term_for(primitives.of(op), op)
-    if definition is None:
-        return None
-    widths = {}
-    for a in term.walk(definition.out):
-        if isinstance(a, term.Input) and not _roles(layouts[op.inputs[a.index]], a.labels, widths):
-            return None
-    # A graph clone can lack the provisional placement recorded at construction.
-    output = x.placement or result_placement(op, definition)
-    return output if _roles(output, definition.out.labels, widths) else None
-
-
-def storage_layout(source):
-    """Use a recorded layout, or a chain of labelled outputs with no missing input placement.
-
-    Default labels describe how to run an unplaced operation, not evidence for the next reduction.
-    """
-    with scope():
-        layouts = table(storage_layout)
-        pending = [(source, False)]
-        while pending:
-            x, done = pending.pop()
-            if x in layouts:
-                continue
-            if x.physical_layout is not None or x.producer is None:
-                layouts[x] = x.physical_layout
-            elif done:
-                layouts[x] = _placed_output(x, layouts)
-            else:
-                pending.append((x, True))
-                pending.extend((y, False) for y in x.producer.inputs)
-        return layouts[source]
-
-
-def bound_statistic(op):
-    """Bind the physical count separately from its growth. A bare scale names no singleton."""
-    source, = op.inputs
-    layout = storage_layout(source)
-    over = op.attrs["over"]
-    if layout is None:
-        return None
-    if over.axes is None:
-        return over
-    if len(layout) != over.rank:
-        layout = tuple(a for a in layout if isinstance(a, (Dim, str)) or a not in (1, ONE))
-    if len(layout) != over.rank:
-        return None
-    extents = []
-    for axis, extent in zip(over.axes, over.extents):
-        actual = layout[axis]
-        if isinstance(extent, Count) and source.physical_layout is None:
-            # A role reconstructed from labels carries no size, even for the batch.
-            return None
-        if isinstance(extent, Count) and actual != "batch":
-            if is_mono(actual):
-                if actual != extent.scale:
-                    return None
-                extent = Count(actual)
-            elif isinstance(actual, Count):
-                if actual != extent:
-                    return None
-            else:
-                from ..counts import largest_scale, positive_count_scale
-                if isinstance(actual, tuple) and actual[0] == "position":
-                    return None
-                n = exact_count(actual, positions=op.counts.position_extents)
-                if n is not None:
-                    if extent.scale != ONE or n != exact_count(extent.expr, positions=op.counts.position_extents):
-                        return None
-                elif actual != extent.expr or largest_scale(positive_count_scale(op.counts, actual)) != extent.scale:
-                    return None
-        extents.append(extent)
-    return replace(over, extents=tuple(extents))
-
-
 def applies(op, parts_):
     from .scalar import machine_epsilon
     x, _, square, gain, constant, floor, clamp = parts_
-    reduction = bound_statistic(op)
-    require(reduction is not None, square, "independently placed storage axes and counts for the statistic")
+    reduction = op.attrs["over"]
     first = {l: sum(m.width or 1 for m in x.labels[:k]) for k, l in enumerate(x.labels)}
     axes = tuple(a for l in square.over if l in first for a in range(first[l], first[l] + (l.width or 1)))
     return (matches(op.attrs["norm_kind"], parts_) and (gain is not None) == (op.param is not None)
@@ -348,6 +239,15 @@ def tangential(r, use):
     return torch.where(norm_u > 0, fraction, torch.nan), int(total(torch.ones_like(x)).flatten()[0])
 
 
+def statistic(square):
+    """A position label can bundle several executed counts, recorded on the reduction."""
+    if square.statistic is not None:
+        return square.statistic
+    if all(l.dim is not None for l in square.over):
+        return Reduction(tuple(l.dim for l in square.over), groups=square.groups)
+    return None
+
+
 def fixed_entries(over, graph=None, undeclared: int | None = None) -> int | None:
     """Entries per statistic when every reduced extent is structurally fixed and known; ``undeclared``: the size read
     for a fixed dimension without a declared extent (None: unknown, the result None)."""
@@ -435,7 +335,7 @@ def backward_entries(projection, graph) -> bool:
     """Room for a tangential gradient: three entries when centred, two otherwise (or a growing statistic). A fixed group
     of undeclared extent is read as having them, a stated premise (`assumptions.FIXED_NORM_GROUP_ENTRIES`)."""
     _, kind, square, *_ = projection
-    over = square.statistic
+    over = statistic(square)
     if over is None:
         return False
     from . import evidence
@@ -446,6 +346,6 @@ def backward_entries(projection, graph) -> bool:
 
 def undeclared_fixed_extent(square, graph) -> bool:
     """Whether the statistic is over a fixed group whose only unknown is a dimension without a declared extent."""
-    over = square.statistic
+    over = statistic(square)
     return (over is not None and fixed_entries(over, graph) is None
             and fixed_entries(over, graph, undeclared=1) is not None)
