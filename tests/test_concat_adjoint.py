@@ -1508,6 +1508,12 @@ def test_unrelated_equal_extent_dags_are_compared_once_per_node():
     Counted.hits = 0
     assert not blocks.readers(g)
     assert Counted.hits < 2 * 12
+    twin = g.input("twin", p, encoding="dense")
+    twin.layout = (*v.layout[:2], p)
+    Counted.hits = 0
+    joined = g.concat([x, twin], (j,), "same")
+    assert joined.physical_layout[1] is x.layout[1]
+    assert Counted.hits < 4 * 12   # include graph construction, not only analysis
 
 
 @pytest.mark.parametrize("keep", [0.5, 2.**-17])
@@ -2225,8 +2231,13 @@ def test_an_exported_freeze_does_not_survive_an_operand_swap():
     assert ZERO_PRODUCTS in rules["W"].assumes and GRADIENT_CUT_PARAMETER not in rules["W"].assumes
     assert not value().count_nonzero() and not groups()
     join = g.tensors["A"].producer
+
+    def direct():
+        return model.execute(join, [torch.zeros(1, 1, 2), torch.ones(1, 1, 2)], 0)
+
+    assert direct().tolist() == [[[0., 0., 1., 1.]]]
     join.inputs = join.inputs[::-1]
-    for read in (value, groups, lambda: GraphModel(g, d, rules, shape)):
+    for read in (value, direct, groups, lambda: GraphModel(g, d, rules, shape)):
         with pytest.raises(DerivationError, match="concat evidence changed"):
             read()
     assert te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W"].lr == te.Mono()
@@ -4152,3 +4163,36 @@ def test_portable_rule_validation_does_not_render_a_shared_count_as_a_tree():
     w.producer.attrs["physical_shape"] = ("batch", size, p)
     assert blocks.check_rules(g, rules) is None
     assert Counted.visits <= 1
+
+
+@pytest.mark.parametrize("size", [1, 2, 3])
+def test_an_intermediate_gather_must_broadcast_at_the_contracted_label(monkeypatch, size):
+    from tensor_engine.defn import blocks
+    from tensor_engine.onset import gradient_free
+    from tensor_engine.torch_model import GraphModel, Shape
+    g, y = _two_blocks()
+    x = g.tensors["x"]
+    x.layout = ("batch", 2, *x.dims)
+    g.loss(y, MSE)
+    side = g.reshape(x, x.dims, "side")
+    g.loss(side, MSE)
+    axis = t.Label("h", t.POSITION, extent=size, width=1)
+    f = t.feature(g.dims["s"])
+    source = t.Input((t.B, axis, f), 0)
+    gathered = t.move(source.labels, t.Gat(axis, axis, (0, 1, 0)[:size]), source)
+    out = t.move((t.B, t.P, f), t.Bc(t.P, 2), t.ein((t.B, f), source, gathered))
+
+    def view(op):
+        return t.Defn(out, lambda xs, w, ctx: interpret(t.Defn(out), op, xs, w, ctx))
+
+    monkeypatch.setattr(primitives.of(side.producer), "defn", view)
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    assert bool(blocks.guarded(g)) == ("W" in gradient_free(g)) == (rules["W"].lr is None) == (size != 3)
+    model = GraphModel(g, d, rules, Shape({k: v.base_size for k, v in g.dims.items()}, {}, {}))
+    if size == 3:
+        with pytest.raises(RuntimeError, match="einsum"):
+            model(None, inputs={"x": torch.ones(1, 2, 2)})
+    else:
+        _, result = model(None, inputs={"x": torch.ones(1, 2, 2)})[0]
+        torch.testing.assert_close(result, torch.full((1, 2, 2), 2.))

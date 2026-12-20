@@ -633,8 +633,17 @@ class GraphModel(torch.nn.Module):
             w = w.detach()
         return op.attrs["parameter_map"].apply(w) if "parameter_map" in op.attrs else w
 
+    @structural_reading(fresh=True)
     def execute(self, op: Op, xs, layer: int) -> torch.Tensor:
         """``op`` at ``layer`` on inputs ``xs``: its used parameter, its layer's buffers and unit scale."""
+        self._block_checks = check_rules(self.graph, self.rules, self.derivation, executing=True)
+        if self._block_checks and op not in self.graph.ops:
+            raise DerivationError("the operation is not part of the graph with concat evidence")
+        check_runtime(self._block_checks, getattr(self, "_runtime_shapes", {}), self.graph)
+        return self._execute(op, xs, layer)
+
+    def _execute(self, op: Op, xs, layer: int) -> torch.Tensor:
+        """One instruction in an already bound reading."""
         w = None if op.param is None else self.used_parameter(op, layer)
         if self._block_checks:
             check_execution(op, xs, w, self._block_checks, self._dim_size, self.factor)
@@ -645,7 +654,7 @@ class GraphModel(torch.nn.Module):
         xs = [values[t] for t in op.inputs]
         if op.param is not None and applies_ball(op):
             renorm(op, xs, self.params[self._key(op, layer)], self.use_multiplier(op))
-        out = self.execute(op, xs, layer)
+        out = self._execute(op, xs, layer)
         if (op.output.name, layer) in self.probes:
             out = out + self.probes[op.output.name, layer]
         values[op.output] = out

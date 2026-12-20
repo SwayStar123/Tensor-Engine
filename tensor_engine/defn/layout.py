@@ -45,7 +45,16 @@ def layout_map(op, defn, layout):
         if op.param is not None and structure.parameter(defn.out).matrix:
             return None
     positions = position_map(op)
-    return layout if (positions.gathers or positions.keeps) and all(x == layout for x in layouts) else None
+    return layout if (positions.gathers or positions.keeps) and _same(layouts) else None
+
+
+def _same(values):
+    """Compare extent DAGs without expanding either one or rebuilding the result."""
+    from .memo import TupleIndex, table
+    if len(values) < 2 or all(x is values[0] for x in values):
+        return True
+    index = table(_same).setdefault(TupleIndex, TupleIndex())
+    return len(set(map(index.key, values))) == 1
 
 
 def output_layout(op, defn, layouts=None):
@@ -53,7 +62,7 @@ def output_layout(op, defn, layouts=None):
         layouts = [tensor.physical_layout for tensor in op.inputs]
         if len(layouts) == 1:
             layouts[0] = source_layout(op)
-    if layouts and layouts[0] is not None and all(layout == layouts[0] for layout in layouts[1:]):
+    if layouts and layouts[0] is not None and _same(layouts):
         if pointwise.same_coordinates(defn.out, layout=True):
             return layouts[0]
     nodes = term.walk(defn.out)
@@ -176,7 +185,7 @@ def _source(labels, layout):
 
 def _common_size(sizes):
     """The common broadcast extent if determined: a nonsingleton operand fixes it."""
-    if all(n == sizes[0] for n in sizes):
+    if _same(sizes):
         return sizes[0]
     fixed = {n for n in sizes if isinstance(n, int) and n != 1}
     return fixed.pop() if len(fixed) == 1 else None
@@ -202,7 +211,7 @@ def _join(op, t, layouts):
         if own is None or len(own[part]) != 1:
             return None
         sizes.extend(own.pop(part))
-        if axes and axes != own:
+        if axes and (axes.keys() != own.keys() or not all(_same((axes[l], own[l])) for l in axes)):
             return None
         axes = own
     axes[ix.out] = (("add", *sizes),)

@@ -206,6 +206,8 @@ such as the base learning rate: theory does not determine them. Record the optim
 `load_rules` reconstructs the rules and their reference sizes. Every rule carries its graph-derived data exposure
 (`Rule.exposure`, exported under `exposure`); a Muon rule also carries its input-capture certificate (`Rule.capture`,
 exported under `capture`). The derivation's issues and unmet desiderata are exported under `diagnostics`.
+When `requires_block_evidence` is true (schema 39), the coefficients depend on live concat partitions.
+Loading preserves them for inspection, but applying them requires deriving fresh rules on the target graph.
 
 Every coefficient says how it is verified (`Rule.verification`; exported as each entry's `level` beside its parameter's
 `verification` links), its weakest link: `proved` (every claim it reads is Lean-credited, nothing stated), `derived`

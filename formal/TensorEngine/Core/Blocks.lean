@@ -369,6 +369,7 @@ inductive Image
   | radix (i : Nat)
   | expand (i : Nat)
   | require (i j : Nat)
+  | common (i j : Nat)
 
 /-- A fixed length or an exact integer multiple of one symbolic axis. -/
 abbrev Length := Nat × Option Nat
@@ -386,6 +387,11 @@ def Image.length (x : Image) (st : Array (Option Length)) : Option Length :=
   | .gather _ ids => some (ids.length, none)
   | .roll i count => get (count.getD i)
   | .radix i | .expand i => get i
+  | .common i j => do
+    let a ← get i
+    let b ← get j
+    if a == (1, none) then some b
+    else if b == (1, none) || a == b then some a else none
   | .plus i j => do
     let a ← get i
     let b ← get j
@@ -406,6 +412,7 @@ def Image.length (x : Image) (st : Array (Option Length)) : Option Length :=
 
 def Image.ok (x : Image) (st : Array (Option Length)) :=
   match x with
+  | .common .. => (x.length st).isSome
   | .require i j => (getLength st i).isSome && getLength st i == getLength st j
   | .fitsAxis i width => width == 1 || getLength st i == some (width, none)
   | .positive i =>
@@ -448,6 +455,7 @@ def parseImage : Parser Image := do
   | "r" => return .radix (← nat)
   | "b" => return .expand (← nat)
   | "=" => return .require (← nat) (← nat)
+  | "c" => return .common (← nat) (← nat)
   | _ => throw "unknown image instruction"
 
 /-- The normalized length of each common subexpression, with the

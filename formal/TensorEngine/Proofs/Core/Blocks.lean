@@ -21,6 +21,7 @@ def Image.eval (axis : Nat → Nat) (v : Array Nat) (unknown : Nat) : Image → 
   | .times i j => v[i]?.getD 0 * v[j]?.getD 0
   | .quotient i j => v[i]?.getD 0 / v[j]?.getD 0
   | .slice i lo hi step => spanOf (v[i]?.getD 0) lo hi step
+  | .common i j => if v[i]?.getD 0 = 1 then v[j]?.getD 0 else v[i]?.getD 0
 
 def interpretLength (axis : Nat → Nat) (a : Length) :=
   a.1 * (a.2.map axis).getD 1
@@ -82,9 +83,27 @@ private theorem image_step {axis st v} (h : Accurate axis st v)
     cases count <;> exact h.2 _ _ known
   · exact h.2 _ _ known
   · exact h.2 _ _ known
+  · obtain ⟨b,hb,c,hc,k⟩ := known
+    rw [h.2 _ _ hb, h.2 _ _ hc]
+    split at k
+    · rename_i one
+      simp [← Option.some.inj k, beq_iff_eq.mp one, interpretLength]
+    split at k
+    · rename_i eq
+      rw [← Option.some.inj k]
+      simp only [Bool.or_eq_true] at eq
+      rcases eq with one | same
+      · split
+        · rename_i h1
+          rw [h1, beq_iff_eq.mp one]
+          simp [interpretLength]
+        rfl
+      simp [beq_iff_eq.mp same]
+    contradiction
 
 def Image.consistent (v : Array Nat) : Image → Prop
   | .require i j => v[i]?.getD 0 = v[j]?.getD 0
+  | .common i j => v[i]?.getD 0 = 1 ∨ v[j]?.getD 0 = 1 ∨ v[i]?.getD 0 = v[j]?.getD 0
   | .positive i => 0 < v[i]?.getD 0
   | .fitsAxis i width => width = 1 ∨ width = v[i]?.getD 0
   | .slice _ _ _ step => step.getD 1 ≠ 0
@@ -115,6 +134,21 @@ theorem images_sound {xs} (ok : images #[] xs) (axis unknown : Nat → Nat) :
       rw [Matches]
       constructor
       · cases x <;> try trivial
+        case common i j =>
+          simp only [Image.ok, Image.length, Option.isSome_iff_exists, Option.bind_eq_bind,
+            Option.bind_eq_some_iff] at accepted
+          obtain ⟨_,b,hb,c,hc,k⟩ := accepted
+          simp only [Image.consistent, h.2 _ _ hb, h.2 _ _ hc]
+          split at k
+          · rename_i one
+            simp [beq_iff_eq.mp one, interpretLength]
+          split at k
+          · rename_i eq
+            simp only [Bool.or_eq_true] at eq
+            rcases eq with one | same
+            · simp [beq_iff_eq.mp one, interpretLength]
+            simp [beq_iff_eq.mp same]
+          contradiction
         case fitsAxis i width =>
           simp only [Image.ok, Bool.or_eq_true, beq_iff_eq] at accepted
           rcases accepted with rfl | eq

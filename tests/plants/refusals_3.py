@@ -948,6 +948,18 @@ def _frozen_blocks(edit):
     return blocks.check_binding(d, export=True)
 
 
+def _individual_block(foreign):
+    from tests.test_concat_adjoint import _two_blocks, torch, MSE
+    from tensor_engine.torch_model import GraphModel, Shape
+    g, y = _two_blocks()
+    g.loss(y, MSE)
+    d = _derive(g)
+    rules = tensor_engine.parameterize(d, tensor_engine.ADAM)
+    model = GraphModel(g, d, rules, Shape({k: v.base_size for k, v in g.dims.items()}, {}, {}))
+    op = (_two_blocks()[0] if foreign else g).tensors["A"].producer
+    return model.execute(op, [torch.ones(1, 1, 2)] * 2, 0)
+
+
 def _execute_blocks(fault):
     from tests.test_concat_adjoint import _two_blocks, torch
     g, _ = _two_blocks()
@@ -1092,6 +1104,8 @@ DERIVE = {
         lambda: _group_storage(3), lambda: _group_storage(2), raises=DerivationError, core=True),
     "tensor_engine.defn.blocks:check_gain": Plant(
         lambda: _execute_blocks("gain"), lambda: _execute_blocks(None), raises=DerivationError, core=True),
+    "tensor_engine.torch_model:GraphModel.execute": Plant(
+        lambda: _individual_block(True), lambda: _individual_block(False), raises=DerivationError, core=True),
     "tensor_engine.defn.blocks:check_execution": tuple(
         Plant(lambda edit=edit: _execute_blocks(edit), lambda: _execute_blocks(None), raises=DerivationError, core=True)
         for edit in ("weight", "input", "broadcast", "volume")),

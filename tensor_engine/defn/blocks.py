@@ -433,12 +433,29 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
             return False
         return True
 
+    def combine(frame, arg, skip=None):
+        nonlocal required
+        # Merge the *current* physical operands, including contracted
+        # labels. The raw leaves need not have the same sizes after a Move.
+        for label, slot in frames[arg].items():
+            if label == skip:
+                continue
+            if label in frame:
+                slot = emit(f"c {frame[label]} {slot}")
+                required = True
+            frame[label] = slot
+
     # run.interpret binds all inputs and parameters before the other instructions.
     for node in sorted(nodes, key=lambda n: not isinstance(n, (term.Input, term.Param))):
         source, writes = {}, {}
         if isinstance(node, term.Input):
             x = op.inputs[node.index]
             widths = _leaf_axes((x.physical_layout or x.placement) if shapes is None else shapes[x], node.labels)
+            # Give an unmeasured axis of this input its own symbol. Its
+            # growth power is not an identity shared with any other port.
+            for lab, size in widths.items():
+                if isinstance(size, Mono):
+                    source[lab] = atom((local, node.index, lab))
         elif isinstance(node, term.Param) and op.param is not None:
             widths = _leaf_axes(op.param.shape, node.labels)
         else:
@@ -480,6 +497,9 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
                 for part in parts[1:]:
                     total = emit(f"+ {total} {part}")
                 source = {node.ix.out: total}
+                if node is not definition.out:
+                    for arg, axis in zip(node.args, axes, strict=True):
+                        combine(source, arg, axis)
             else:
                 source = frames[node.args[0]]
                 if isinstance(node.ix, term.Gat) and isinstance(node.ix.ids, int):
@@ -488,6 +508,9 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
                 writes = dict(changes(node.ix, source))
                 if shapes is None:
                     required |= domain(node.ix, source, writes)
+        elif isinstance(node, (term.Ein, term.Co, term.Red, term.Stop)):
+            for arg in term.children(node, auxiliary=True):
+                combine(source, arg)
         frame = {}
         for label in node.labels:
             if label in writes:
@@ -1171,23 +1194,23 @@ def boundary(graph, *, retain_absence=False):
         d = term_for(of(op), op)
         programs.append(None if d is None else (term.walk(d.out, auxiliary=True), d))
     syntax, data = snapshot(programs, syntax=True)
-    pairs, pending, forward, guarded_pairs, support, runtime, carrier = _current(graph)
+    plan = _current(graph)
     # Proof references are relative to the program. A structural graph copy
     # has different Python identities, not different wiring or cuts.
     ids = {op: i for i, op in enumerate(graph.ops)}
-    proofs = (tuple((ids[a], ids[b]) for a, b in pairs.items()), frozenset(map(ids.get, pending)),
-              tuple((ids[op], tuple(map(ids.get, pair)), tuple(effects)) for op, (pair, effects) in forward.items()),
-              tuple((ids[a], ids[b]) for a, b in guarded_pairs.items()), support, permanent(graph))
+    proofs = (tuple((ids[a], ids[b]) for a, b in plan.pairs.items()), frozenset(map(ids.get, plan.pending)),
+              tuple((ids[op], tuple(map(ids.get, pair)), tuple(effects)) for op, (pair, effects) in plan.forward.items()),
+              tuple((ids[a], ids[b]) for a, b in plan.guarded.items()), plan.region, permanent(graph))
     # Runtime obligations belong to the solved graph, even if the source
     # also contains unreachable consumers or parameter uses.
-    joins = {*pairs, *pairs.values(), *(op for pair, _ in forward.values() for op in pair)}
+    joins = {*plan.pairs, *plan.pairs.values(), *(op for pair, _ in plan.forward.values() for op in pair)}
     # Only parameters supplying a checked layout or carrier have storage
     # obligations. A shared allocation is identified by its parameter name.
-    sources = _reachable(graph, carrier | {op.output for op in joins}, reverse=True)
+    sources = _reachable(graph, plan.carrier | {op.output for op in joins}, reverse=True)
     parameters = graph.params.keys() if sources is None else graph.params.keys() & sources
     checks = ExecutionChecks(frozenset(op.output.name for op in joins),
-                             frozenset(op.output.name for op in graph.ops if op.output in carrier),
-                             frozenset(parameters), runtime)
+                             frozenset(op.output.name for op in graph.ops if op.output in plan.carrier),
+                             frozenset(parameters), plan.runtime)
     return Boundary(core.available(), nodes, tuple(map(table_key, tables)), objectives,
                     syntax, tuple(map(table_key, data)), proofs, checks)
 
@@ -1326,15 +1349,15 @@ def stated(graph, op, premises):
     if REPRESENTATIVE_SELECTION not in premises:
         return premises
     revision()
-    found, pending, _, exact, (tensors, _), _, _ = _current(graph)
-    if op.output.name in tensors and ZERO_PRODUCTS not in premises:
+    plan = _current(graph)
+    if op.output.name in plan.region[0] and ZERO_PRODUCTS not in premises:
         premises = (*premises, ZERO_PRODUCTS)
-    if op in pending:
+    if op in plan.pending:
         return (*premises, UNRESOLVED)
-    if op not in found:
+    if op not in plan.pairs:
         return premises
     retained = tuple(s for s in premises if s not in (INPUT_PROPORTIONAL_UPDATE, REPRESENTATIVE_SELECTION))
-    return retained + ((MOMENTS,) if op in exact else (MOMENTS, DOMAIN))
+    return retained + ((MOMENTS,) if op in plan.guarded else (MOMENTS, DOMAIN))
 
 
 def keep(powers):
