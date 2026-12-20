@@ -52,7 +52,8 @@ def candidates(schema, n):
     """Try shape witnesses by type and list cardinality. Slot names only bind keyword arguments."""
     args, kwargs = [], {}
     types = [str(a.real_type) for a in schema.arguments]
-    defaults = {"int": 1, "bool": "Optional[Tensor]" in types, "float": 0.25, "number": 2}
+    defaults = {"int": 1, "bool": "Optional[Tensor]" in types, "float": 0.25, "number": 2,
+                "Optional[number]": 2, "List[Tensor]": "peers"}
     for a, t in zip(schema.arguments, types):
         if a.alias_info and a.alias_info.is_write:
             raise NoProbe(f"writable argument {a.name}")
@@ -66,14 +67,10 @@ def candidates(schema, n):
             if "peer" in args and (types.count("Tensor") != 3 or "Optional[Tensor]" in types):
                 raise NoProbe(f"no shape or dtype witness for additional tensor {a.name}")
             value = "matrix" if "peer" in args else "peer" if "x" in args else "x"
-        elif t == "List[Tensor]":
-            value = "peers"
         elif t in ("List[int]", "Optional[List[int]]"):
             value = [1] * a.N if a.N else "sizes"
-        elif t in defaults:
-            value = defaults[t]
-        elif t.startswith("Optional"):
-            value = 2 if t == "Optional[number]" else None
+        elif t in defaults or t.startswith("Optional"):
+            value = defaults.get(t)
         else:
             raise NoProbe(f"cannot generate {a.name}: {t}")
         if a.kwarg_only:
@@ -184,15 +181,8 @@ def probe(op):
 
 allowed = json.loads((ROOT / "tests/primitive_hooks.json").read_text())
 dispatch = {(str(ROOT / path), key): path for path, keys in allowed["dispatch"].items() for key in keys}
-overrides, attributes = {}, {}
-for hook, keys in allowed["hooks"].items():
-    for key in keys:
-        cls = type(PRIMITIVES[key])
-        method = getattr(cls, hook)
-        if inspect.isfunction(method):
-            overrides[method.__code__, cls] = f"{key}.{hook}"
-        else:
-            attributes[cls, hook] = f"{key}.{hook}"
+hooks = {(type(PRIMITIVES[k]), h): f"{k}.{h}" for h, keys in allowed["hooks"].items() for k in keys}
+overrides = {(f.__code__, cls): name for (cls, h), name in hooks.items() if inspect.isfunction(f := getattr(cls, h))}
 
 delegate = Wrapper.entry.__code__
 watched = {code.co_name for code, _ in overrides} | {"entry", "eps", "first_step", "visit", "_fx_trace",
@@ -222,9 +212,9 @@ class Evidence:
         # Non-callable overrides have no profile event. Observe reads without changing the value.
         def read(p, key):
             value = object.__getattribute__(p, key)
-            if hook := attributes.get((type(p), key)):
+            if not callable(value) and (hook := hooks.get((type(p), key))):
                 op = sys._getframe(1).f_locals.get("op")
-                if op is not None:
+                if isinstance(op, Op):
                     self.record(op.output.name, f"attribute {hook}")
             return value
         # A kind read in a file allowlisted for this key is a possible dispatch, not proof of a hit.
@@ -314,7 +304,7 @@ class Evidence:
         why = {"derived": "term/transform", "hand": "hand rule or hook", "no_probe": "incomplete rule attribution"}
         result = {**row, "class": status or credit, "reason": reason or why[credit], "rules": rules}
         if stock and "descriptor" in row and row["stock_binding"] == "unmapped":
-            return {"class": "unmapped", "reason": "public descriptor only", "rules": [], "engine": result}
+            return {"class": "unmapped", "reason": "public descriptor only", "rules": {}, "engine": result}
         return result
 
 
@@ -379,13 +369,13 @@ def measure(op=None, stock=None):
         status, reason = ("refused", str(error)) if isinstance(error, REFUSALS) else (
             "crash", f"{type(error).__name__}: {error}".split("\n")[0])
         for frame, _ in traceback.walk_tb(error.__traceback__):
-            if frame.f_code is frontend._Builder.visit.__code__:
-                node = frame.f_locals["n1"]
-                failed = evidence.sites.get(node, node.name)
-            elif isinstance(node := frame.f_locals.get("node"), torch.fx.Node) and node in evidence.sites:
-                failed = evidence.sites[node]
-            elif isinstance(node := frame.f_locals.get("op"), Op):
-                failed = node.output.name
+            # Innermost witness wins, including an adapter consuming a middle result.
+            local = frame.f_locals
+            node = local["n1"] if frame.f_code is frontend._Builder.visit.__code__ else local.get("node")
+            if isinstance(node, torch.fx.Node):
+                failed = evidence.sites.get(node, node.name if middle(node) else None)
+            elif isinstance(local.get("op"), Op):
+                failed = local["op"].output.name
     finally:
         sys.setprofile(previous)
     return evidence.report(op, stock, status, reason, failed)
@@ -415,6 +405,7 @@ def main():
     kinds = sorted({k for row in ops.values() for k in row.get("kinds", ())})
     data = dict(master=sha, head=git("rev-parse", "HEAD"), torch=torch.__version__, verified_core=core.available(),
                 aten=ops, optimizers=opts, handled_kinds=kinds, registered_kinds=sorted(PRIMITIVES),
+                rule_sources={k: p.rule_set.source for k, p in sorted(PRIMITIVES.items())},
                 higher_order=sorted(torch._ops._higher_order_ops))
     path = ROOT / "results" / "coverage" / (git("rev-parse", "--short", sha) + ".json")
     path.parent.mkdir(parents=True, exist_ok=True)
