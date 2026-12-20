@@ -1111,13 +1111,14 @@ def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tupl
         encoded.append(quote(" ".join(f"{k}={v}" for k, v in fields.items()), safe=""))
     query = rf.query("sweep", {"n_in": str(len(inputs)), "strict": "0", "cap": str(solve.MAX_STREAM_ITERATIONS),
                              "ops": ",".join(encoded) or "-"})
-    converged = updated == streams_in
-    final = streams_in if converged else updated
+    # a pass from no change that repeats at its result skips the confirming pass the Lean model runs (`ctx.repeats`)
+    confirmed = ctx.repeats and updated != streams_in
+    converged = confirmed or updated == streams_in
     vals = ";".join("~".join([rf.mono(fwd[t]), *(rf.opt(change[t][c]) for c in rules.CHANGE_CHANNELS)])
                     for t in order) or "-"
     streams = "|".join(f"{rf.token(k)}>{rf.opt(v[rules.Channel.PROP])}~{rf.opt(v[rules.Channel.PROP_GROWN])}"
-                       for k, v in final.items()) or "-"
-    return query, ("sweep", f"ok iters={len(calls)} conv={int(converged)} vals={vals} streams={streams}")
+                       for k, v in updated.items()) or "-"
+    return query, ("sweep", f"ok iters={len(calls) + int(confirmed)} conv={int(converged)} vals={vals} streams={streams}")
 
 
 def _sweep_queries(args, calls=None) -> list[tuple[str, tuple]]:
