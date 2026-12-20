@@ -550,7 +550,7 @@ RESHAPE_PLANTS = {
         ({"physical_index": (0, 0)},), (SELECT_A, (DB,), ("batch", DB, DA)), ({}, (DA,)), (SELECT_A,)],
         UnsupportedFirstStepError),
     "tensor_engine.primitives.reshape:Reshape.first_step": guards(_first_step, ({"position_index": (1, [0, 2])},), [
-        ({"position_index": (2, 0)},), ({"position_index": (1, np.array([True, False, True, False]))},),
+        ({"position_index": (2, 0)},),
         ({"position_index": (1, 0)}, (DA, DB), None),
         ({"position_index": (1, 0)}, (DA, DB), 4, _selection(Uses(np.zeros((4, 4)), np.zeros((4, 4)))))],
         UnsupportedFirstStepError),

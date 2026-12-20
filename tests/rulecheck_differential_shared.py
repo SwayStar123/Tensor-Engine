@@ -470,12 +470,13 @@ def upstream_tails_graph() -> Graph:
 
 def selections_graph() -> Graph:
     """Selections of every index-map kind `defn.structure.repeats_positions` decides: an integer, a range, distinct
-    and repeated indices, a mask, and no table; each is a `reshape` op with `slice`, read through `select_forward`."""
+    and repeated indices, and no table (a mask enters as its table, `frontend._mask_positions`); each is a `reshape` op
+    with `slice`, read through `select_forward`."""
     g = Graph()
     width, out = g.dim("width", width=1), g.dim("out")
     h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in"), "tanh", "act")
     index = {"one": (1, 0), "range": (1, slice(0, 2)), "distinct": (1, [0, 2]), "repeated": (1, [0, 0, 2]),
-             "mask": (1, [True, False, True, False]), "unrecorded": None}
+             "unrecorded": None}
     parts = [g.slice(h, (width,), name, position_index=selector) for name, selector in index.items()]
     for k, part in enumerate(parts):
         g.loss(g.linear(part, out, f"W_{k}"))

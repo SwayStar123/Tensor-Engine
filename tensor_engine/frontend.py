@@ -520,6 +520,14 @@ def trailing_copies(axes, k: int) -> bool:
     return any(a.role == "pos" for a in axes[:k]) and all(a.role == "feat" for a in axes[k + 1:])
 
 
+def _mask_positions(name: str, mask, extents: tuple[int, ...]) -> list[int]:
+    """The positions a boolean mask keeps, refused unless its length is the position axis's extent in every build."""
+    if set(extents) != {len(mask)}:
+        raise FrontendError(f"{name}: a boolean position mask of length {len(mask)} on a position axis of extent "
+                            f"{sorted(set(extents))} across builds (torch requires the extent, fixed)")
+    return [k for k, keep in enumerate(mask) if keep]
+
+
 def _index_items(index, rank: int) -> list:
     """A getitem index as a list of items, an Ellipsis expanded to the whole axes it stands for."""
     items = list(index) if isinstance(index, tuple) else [index]
@@ -10070,8 +10078,10 @@ class _Builder:
                         raise FrontendError(f"{n.name}: selection on multiple or nonstandard position axes")
                     if isinstance(it, torch.Tensor):
                         it = it.detach().cpu().tolist()
-                    if not isinstance(it, (int, list, tuple)):
+                    if isinstance(it, bool) or not isinstance(it, (int, list, tuple)):
                         raise FrontendError(f"{n.name}: unsupported position index {it!r}")
+                    if not isinstance(it, int) and it and all(isinstance(k, bool) for k in it):
+                        it = _mask_positions(n.name, it, self.sizes(n.args[0], i))
                     position_index = (i, it)
                     if not isinstance(it, int):
                         axes.append(Axis("pos", runtime_position=len(it)))
