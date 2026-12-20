@@ -412,3 +412,24 @@ def test_one_slot_cannot_supply_two_incompatible_coordinate_maps():
     actual = interpret(out, op, [data], None, CTX)
     assert actual[0, 0, 1, 0, 0, 1, 0, 0] == -1.
     assert core.degrees(op, out).inputs == (None,)
+
+
+def test_broadcasts_project_each_physical_axis_of_a_label_independently():
+    from itertools import combinations
+
+    p = t.Label("p", t.POSITION, width=3)
+    xs = [t.Input((p,), i) for i in range(3)]
+    vectors = [torch.tensor([1., -1.], dtype=CTX.dtype).view(shape)
+               for shape in [(2, 1, 1), (1, 2, 1), (1, 1, 2)]]
+    signs = [t.co("div", x, t.co("abs", x)) for x in xs]
+    products = [t.co("mul", x, y) for x, y in combinations(signs, 2)]
+    out = t.Const((), 1.)
+    for term in signs + products:
+        out = t.co("add", out, t.co("sq", t.red("sum", (p,), term)))
+    op = SimpleNamespace(inputs=xs)
+    definition = t.Defn(out)
+    torch.testing.assert_close(interpret(definition, op, vectors, None, CTX), vectors[0].new_tensor(1.))
+    check(op, definition, vectors, (0, 0, 0))
+    ratio = t.Defn(products[0])
+    assert core.ray(op, ratio, 0, ())
+    assert not core.ray(op, ratio, 0, (p,))  # Other carriers may expand this fibre.

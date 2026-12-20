@@ -183,11 +183,13 @@ def read (t : Diagram) (i : Slot) : Option Answer := do
   return .floor a (← profile t i true)
 
 /-- A fibre fixes the labels in keep. Reductions must stay inside it.
-    Grouping only reindexes reduced labels; arbitrary routes and selections are excluded. -/
+    Only the scaled input can introduce a kept axis, so pointwise broadcasts
+    leave those coordinates alone. Grouping only reindexes reduced labels. -/
 def withinRow (t : Diagram) (i : Nat) (keep : List Nat) (n : Nat) : Bool :=
   match t.nd n with
-  | .input j ls => j != i || ls == (t.nd t.term.root).labels
-  | .leaf .. | .draw .. | .stop .. | .pred .. => true
+  | .input j ls => if j == i then ls == (t.nd t.term.root).labels else ls.all fun l => !keep.contains l
+  | .leaf ls | .draw ls | .pred ls _ => ls.all fun l => !keep.contains l
+  | .stop .. => true
   | .co _ name _ => match function name (t.val n) with
     | .other => false
     | _ => true

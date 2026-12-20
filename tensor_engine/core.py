@@ -192,7 +192,8 @@ def degrees(op, defn) -> Degrees | None:
 @verified(lambda op, defn, slot, keep: False)
 def ray(op, defn, slot, keep) -> bool:
     """Value invariant under independent positive dilations per fibre of keep.
-    Same domain as degrees. Does not certify nonzero radii, bounds or a backward convention."""
+    Same domain as degrees. Only the scaled input can introduce a kept axis, so broadcasts
+    preserve these coordinates. Does not certify nonzero radii, bounds or a backward convention."""
     from .defn.reads import valued
 
     wire, labels = valued(op, defn, "degrees")

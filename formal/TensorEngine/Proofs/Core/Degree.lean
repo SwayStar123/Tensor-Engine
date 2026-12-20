@@ -24,6 +24,9 @@ structure Context where
   scalar : Nat → List ℝ → ℝ
   select : Nat → Tensor ℝ → Tensor ℝ
   route : Nat → Coord → Option (Nat × Coord)
+  -- From a coordinate of a pointwise operation or contraction to one of this operand.
+  -- Unflatten runs, project singleton axes to 0, then flatten with the operand's extents.
+  broadcast : Nat → Nat → Coord → Coord
   ext : Nat → Nat → Nat  -- node-local extents (a move may resize a label)
   groupSize : Nat → Nat → Nat
   groupAt : Nat → Coord → Coord → Coord
@@ -61,11 +64,15 @@ def routed (ctx : Context) (n : Nat) (args : List (Tensor ℝ)) (p : Coord) : �
 def groupCoord (ctx : Context) (n : Nat) (over : List Nat) (p q : Coord) : Coord :=
   fun l => if l ∈ over then ctx.groupAt n p q l else q l
 
+def broadcastAt (ctx : Context) (n : Nat) (get : Nat → Tensor ℝ) (a : Nat) : Tensor ℝ :=
+  fun p => get a (ctx.broadcast n a p)
+
 def step (t : Diagram) (ctx : Context) (e : Env ℝ) (c : ℝ) (s : Shift)
     (get : Nat → Tensor ℝ) (n : Nat) : Tensor ℝ :=
   let localEnv := {e with ext := ctx.ext n}
   match t.nd n with
-  | .co _ name args => fun p => apply ctx n c s (function name (t.val n)) (args.map (get · p))
+  | .co _ name args => fun p => apply ctx n c s (function name (t.val n)) (args.map (broadcastAt ctx n get · p))
+  | .ein .. => t.step localEnv (broadcastAt ctx n get) n
   | .sel _ _ a => ctx.select n (get a)
   | .table ls .. | .shape ls _ => fun p => e.leaf n (ls.map p)
   | .move _ es =>
@@ -391,11 +398,17 @@ private lemma transfer_sound {t : Diagram} {e : Env ℝ} (ht : Domain t e)
     Valid c (transfer t i dom ds n)
       (step t ctx (scale t i c e) 1 (0,0) v n)
       (step t ctx e c (transfer t i dom ds n).shift w n) := by
-  cases h : t.nd n <;> simp only [h, Node.operands] at ih
-  case co => exact (by simpa only [step, transfer, h] using coordinate_sound ctx n hc dom _ ds v w _ ih)
+  have alignedIH (a : Nat) (ha : a ∈ (t.nd n).operands) :
+      Valid c (ds a) (broadcastAt ctx n v a) (broadcastAt ctx n w a) :=
+    ⟨fun d hd p => (ih a ha).1 d hd (ctx.broadcast n a p),
+     fun q hq p => (ih a ha).2 q hq (ctx.broadcast n a p)⟩
+  cases h : t.nd n <;> simp only [h, Node.operands] at ih alignedIH
+  case co =>
+    simpa only [step, transfer, h] using
+      coordinate_sound ctx n hc dom _ ds (broadcastAt ctx n v) (broadcastAt ctx n w) _ alignedIH
   case ein ls args =>
     simp only [Valid, transfer, h, step, Valued.step]
-    exact ⟨fun d hd => sum_scale _ _ _ _ _ (total_sound hc ds v w args ih d hd), by simp⟩
+    exact ⟨fun d hd => sum_scale _ _ _ _ _ (total_sound hc ds _ _ args alignedIH d hd), by simp⟩
   case input j ls =>
     by_cases hj : i = some j <;> simp [Valid, transfer, step, Valued.step, scale, h, known, hj]
   case leaf ls =>
@@ -494,10 +507,14 @@ private lemma step_congr (t : Diagram) (ctx : Context) (e : Env ℝ) (c : ℝ) (
     (n : Nat) (f g : Nat → Tensor ℝ) (h : ∀ a ∈ (t.nd n).operands, f a = g a) :
     step t ctx e c s f n = step t ctx e c s g n := by
   have hs := t.step_congr {e with ext := ctx.ext n} n h
+  have ha (a : Nat) (hmem : a ∈ (t.nd n).operands) : broadcastAt ctx n f a = broadcastAt ctx n g a := by
+    unfold broadcastAt
+    rw [h a hmem]
+  have hb := t.step_congr {e with ext := ctx.ext n} n ha
   unfold step
   split <;> simp_all [Node.operands]
   · funext p
-    exact congrArg _ (List.map_congr_left fun a ha => congrFun (h a ha) p)
+    exact congrArg _ (List.map_congr_left fun a hm => congrFun (ha a hm) p)
   · congr 2
     exact List.map_congr_left fun e he => h _ e.2.1 e.2.2 he
   · rename_i _ _ _ _ he
@@ -552,11 +569,13 @@ private lemma unshifted (t : Diagram) (ctx : Context) (e : Env ℝ) (c : ℝ) :
     Neither new reduction (grouped or product) occurs in that vocabulary. -/
 theorem eval_agrees {t : Diagram} (ht : t.evaluable)
     (htags : ∀ n < t.term.nodes.size, t.tag n ≠ .group ∧ t.tag n ≠ .prod)
-    (ctx : Context) (e : Env ℝ) (grid : ctx.ext = fun _ => e.ext) : eval t ctx e = t.eval e := by
+    (ctx : Context) (e : Env ℝ) (grid : ctx.ext = fun _ => e.ext)
+    (shared : ctx.broadcast = fun _ _ => id) : eval t ctx e = t.eval e := by
   have hs (n : Nat) (hn : n < t.term.nodes.size) (get : Nat → Tensor ℝ) :
       step t ctx e 1 (0,0) get n = t.step e get n := by
     have ok := (t.evaluable_node ht hn).1
-    simp only [step, grid]
+    have halign : broadcastAt ctx n get = get := by funext a p; simp [broadcastAt, shared]
+    simp only [step, grid, halign]
     split <;> try rfl
     · rename_i ls name args he
       simp only [Valued.step, he]
@@ -651,6 +670,7 @@ private lemma max_congr (ext : Nat → Nat) (ls : List Nat) (f g : Tensor ℝ) (
     RMS gives the restriction to the unit sphere; no bounds on it follow. -/
 theorem ray_sound {t : Diagram} {e : Env ℝ} (ht : Domain t e) (ctx : Context)
     {i : Nat} {keep : List Nat} (h : ray t i keep) (p : Coord) {r : ℝ} (hr : 0 < r)
+    (fixed : ∀ n a q l, l ∈ keep → ctx.broadcast n a q l = q l)
     (x : List Nat → ℝ)
     (hx : ∀ q : Coord, (∀ l ∈ keep, q l = p l) →
       x ((t.nd t.term.root).labels.map q) = e.input i ((t.nd t.term.root).labels.map q) / r) :
@@ -685,7 +705,8 @@ theorem ray_sound {t : Diagram} {e : Env ℝ} (ht : Domain t e) (ctx : Context)
         · simp [step, hnode, Valued.step, u, v, scale, hij, Ne.symm hij]
       case co =>
         simp only [step, hnode]
-        exact congrArg _ (List.map_congr_left fun a ha => ind a ha q hq)
+        exact congrArg _ (List.map_congr_left fun a ha =>
+          ind a ha (ctx.broadcast n a q) fun l hl => (fixed n a q l hl).trans (hq l hl))
       case stop _ a => simpa only [step, hnode, Valued.step] using ind a (by simp) q hq
       case red _ over a _ =>
         simp only [Bool.and_eq_true] at ok

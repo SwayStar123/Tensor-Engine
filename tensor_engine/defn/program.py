@@ -15,6 +15,7 @@ from ..exponents import ONE
 from ..graph import Dim, conv_extent, graph_inputs, parameter_axes
 from . import contractions, term
 from .correspondence import agrees, labelled, placed, reduction_axes
+from .reads import CONSTRUCTORS
 
 if TYPE_CHECKING:
     from .rules import Transfer
@@ -53,11 +54,9 @@ class Reading:
         return self.node if self.original is None else self.original
 
     def bind(self, graph, inputs, name, factor=ONE):
-        for leaf in term.walk(self.source):
-            # A folded constant must use Const.resolve, not a subclass's executor.
-            require(not isinstance(leaf, term.Const) or type(leaf) is term.Const, leaf,
-                    "the declared constant resolution law")
-            require(labelled(leaf), leaf, "the same computation and labelled axes in the expanded definition")
+        for node in term.walk(self.source, auxiliary=True):
+            require(type(node) in CONSTRUCTORS, node, "an execution law for this constructor")
+            require(labelled(node), node, "the same computation and labelled axes in the expanded definition")
         values = {}
         resources = set()
         number = 0

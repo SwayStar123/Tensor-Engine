@@ -147,8 +147,9 @@ def boundary(axis, fraction):
 
 # The wire describes these exact constructors, not subclasses with different evaluation or shapes.
 # Coordinate predicates need their own broadcast map if a prior instruction resized a label.
-_VALUE_NODES = {term.Input, term.Param, term.Const, term.Fac, term.Buf, term.Draw, term.Sel,
+VALUE_NODES = {term.Input, term.Param, term.Const, term.Fac, term.Buf, term.Draw, term.Sel,
                 term.Co, term.Red, term.Move, term.Ein, term.Stop}
+CONSTRUCTORS = VALUE_NODES | {term.Pred, term.Slot, term.Fold, term.Rec}
 _BUILTINS = ACTIVATIONS.copy()
 
 
@@ -284,9 +285,7 @@ def _wire(op, defn, query, tiles, values, axes=()):
 
     def node(t) -> str:
         own = ls(t.labels)
-        if values and isinstance(t, term.Const) and type(t) is not term.Const:
-            return f"opaque {own} 0"
-        if query == "degrees" and type(t) not in _VALUE_NODES:
+        if values and type(t) not in (VALUE_NODES if query == "degrees" else CONSTRUCTORS):
             return f"opaque {own} 0"
         if isinstance(t, term.Input):
             # Env.input has one coordinate representation per slot, not one per read.
@@ -406,7 +405,7 @@ def _wire(op, defn, query, tiles, values, axes=()):
     if query == "degrees":
         # Value-only: no graph-axis correspondence or key masks. Include the
         # product and grouped reductions outside the reverse-mode vocabulary.
-        vals = [_value(t, index, value_only=True) if type(t) in _VALUE_NODES else "_" for t in nodes]
+        vals = [_value(t, index, value_only=True) if type(t) in VALUE_NODES else "_" for t in nodes]
         extra = [f"pad {core._name(t.ix.mode)}" if isinstance(t, term.Move) and isinstance(t.ix, term.Aff) else
                  "const" if isinstance(t, term.Const) else
                  "group" if isinstance(t, term.Red) and t.groups != 1 else

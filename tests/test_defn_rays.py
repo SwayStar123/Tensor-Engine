@@ -136,8 +136,27 @@ def test_a_folded_floor_requires_the_declared_constant_executor():
         eps = co("mul", floor, c(1.))
         return t.Defn(co("mul", x, co("rsqrt", co("add", s, eps))))
 
-    with pytest.raises(DerivationError, match="constant"):
+    with pytest.raises(DerivationError, match="constructor"):  # All overriding constructors need a new law.
         g.define(normalise(Offset((), 0.)), [h], "probe")
     ref, z, _ = _problem()
     y = ref.norm(z, "probe", gain=False, eps=0.)
     assert _coefficients(g, g.define(normalise(c(0.)), [h], "probe")) == _coefficients(ref, y)
+
+
+def test_a_contraction_with_a_shape_witness_cannot_expand_as_a_linear_map():
+    from tensor_engine.defn.diff import Differential
+
+    g, h, x = _problem()
+    j = x.labels[-1]
+    i = t.feature(j.dim, "/out")
+    args = (x, t.Param((i, j)))
+    labels = (*x.labels[:-1], i)
+    one = t.move(x.labels, t.Gat(t.P, t.P, (0,)), x)
+
+    def norm(z):
+        ms = red("mean", (i,), co("sq", z))
+        return t.Defn(co("mul", z, co("rsqrt", co("add", ms, c(0.)))))
+
+    with pytest.raises(DerivationError, match="constructor"):
+        g.define(norm(Differential(labels, args, like=one)), [h], "probe")
+    assert g.define(norm(t.Ein(labels, args)), [h], "probe").dims == h.dims
