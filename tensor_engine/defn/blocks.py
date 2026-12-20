@@ -775,6 +775,36 @@ def _tables(op, nodes, result):
         yield core.ask(f"blocks.tableShape {sequence(reversed(shape))} {widths}") == "true", bounded
 
 
+def _compatible(op, nodes, actual=None):
+    """Submit every shared physical label, including axes kept by an
+    Einstein product. Zero is reserved for unknown lengths. Run arities
+    are exact and never singleton-broadcast, so use codes above two."""
+    from ..physical_layout import fixed_extent
+    rows = defaultdict(list)
+    for node in nodes:
+        if isinstance(node, term.Input):
+            x = op.inputs[node.index]
+            shape = x.physical_layout or x.placement if actual is None else actual[0][node.index].shape
+        elif isinstance(node, term.Param) and op.param is not None:
+            shape = op.param.shape if actual is None else actual[1].shape
+        else:
+            continue
+        if shape is None:
+            continue
+        offset = 0
+        for label, n in spread_axes(len(shape), node.labels):
+            rows[label, None].append(n + 3)
+            for i, size in enumerate(shape[offset:offset+n]):
+                if isinstance(size, Dim):
+                    size = size.extent
+                elif isinstance(size, tuple):
+                    size = fixed_extent(size)
+                rows[label, i].append(int(size) + 1 if isinstance(size, int) else 0)
+            offset += n
+    shared = [sequence(row) for row in rows.values() if len(row) > 1]
+    return not shared or core.ask(f"blocks.broadcast {sequence(shared)}") == "true"
+
+
 def _range_evidence(op, nodes, frames=None):
     """Physical leaf extents and actual Bernoulli keep probabilities.
     Neither an intermediate label nor a scaling exponent is a length."""
@@ -864,7 +894,7 @@ def _guarded_region(graph, readers):
             if op.param is not None and not _storage(graph, op, stored, dimensions):
                 unplaced.add(op.output)
             nodes = term.walk(d.out, auxiliary=True)
-            if not _partitions(op, d, {}, None):
+            if not _compatible(op, nodes) or not _partitions(op, d, {}, None):
                 unplaced.add(op.output)
             if (joined := _feature_join(d)) is not None and not _total(joined):
                 missing.add(op.output)
@@ -905,9 +935,8 @@ def _guarded_region(graph, readers):
                 continue
             gains = sequence(map(scalar._number, constants))
             evidence = sequence(_range_evidence(op, nodes, frames))
-            if not of(op).divisor_nonzero(op, [False] * len(op.inputs)):
-                missing.add(op.output)
-                continue
+            # blocks.real proves nonamplification, hence also nonzero,
+            # even for closed arithmetic whose generic sign is unknown.
             for fmt in ("exact", "float16", "bfloat16", "float32"):
                 _, wire, _ = scalar.program(op, d, precision=fmt, carrier=True)
                 inputs = sequence(levels.get((t, fmt), "0") for t in op.inputs)
@@ -1455,6 +1484,10 @@ def check_execution(op, xs, weight, checks, size, factor):
         if core.ask(f"blocks.frame {declared} {sequence(weight.shape)}") != "true":
             raise DerivationError(f"{op.output.name}: executed parameter shape contradicts concat evidence")
     if op.output.name in checks.carrier:
+        from ..primitives import of
+        d = term_for(of(op), op)
+        if d is None or not _compatible(op, term.walk(d.out, auxiliary=True), (xs, weight)):
+            raise DerivationError(f"{op.output.name}: executed input shape cannot broadcast the certified labels")
         if op.has_factor and op.factor is not None:
             check_gain(op, factor(op))
         for t, value in zip(op.inputs, xs, strict=True):

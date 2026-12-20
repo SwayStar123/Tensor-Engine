@@ -497,6 +497,39 @@ def test_a_batch_radix_cannot_broadcast_a_direct_slice(monkeypatch, resize):
     assert (blocks.MOMENTS in rule.assumes) != resize and rule.eps is not None
 
 
+@pytest.mark.parametrize("positions", [1, 2, 3])
+def test_shared_row_labels_must_broadcast_before_an_exact_cut(positions):
+    from tensor_engine.defn import blocks
+    from tensor_engine.onset import gradient_free
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = te.Graph()
+    p, j, r = [g.dim(k, base_size=n) for k, n in zip("pjr", (2, 4, 3))]
+    x = g.input("x", p, encoding="dense")
+    x.layout = ("batch", 2, p)
+    w = g.linear(x, p, "W")
+    a = g.concat([g.zero(w), w], (j,), "A")
+    v = g.input("v", (p, r), encoding="dense")
+    v.layout = ("batch", positions, p, r)
+    b = g.concat([v, g.zero(v)], (j, r), "B")
+    g.loss(g.mix(a, b, j, "read"), MSE)
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    allowed = positions != 3
+    assert bool(blocks.guarded(g)) == ("W" in gradient_free(g)) == (rules["W"].lr is None) == allowed
+    model = GraphModel(g, d, rules, Shape({k: d.base_size for k, d in g.dims.items()}, {}, {}))
+
+    def apply():
+        return model(None, inputs={"x": torch.ones(1, 2, 2), "v": torch.ones(1, positions, 2, 3)})[0][0]
+
+    if allowed:
+        out = apply()
+        assert not out.count_nonzero() and not torch.autograd.grad(out.sum(), model.params["W__0"])[0].count_nonzero()
+    else:
+        assert blocks.UNRESOLVED in rules["W"].assumes
+        with pytest.raises(RuntimeError, match="size"):
+            apply()
+
+
 def test_a_permuted_position_is_not_the_declared_feature_cut():
     from tensor_engine.defn import blocks
     g = te.Graph()
@@ -1189,6 +1222,46 @@ def test_application_carries_the_verified_component_not_a_second_proposal(monkey
     with monkeypatch.context() as edit:
         edit.setattr(blocks, "_connected", lambda edges, seeds: original(edges, seeds) - {g.tensors["x"]})
         assert not blocks.guarded(g) and not blocks.peers(g)
+
+
+@pytest.mark.parametrize("operation", ["literal", "mul", "add", "sub"])
+@pytest.mark.parametrize("divisor", [2., 0.])
+def test_closed_denominator_arithmetic_has_the_same_cut_and_rate(monkeypatch, operation, divisor):
+    from tensor_engine.defn import blocks
+    from tensor_engine.onset import gradient_free
+    from tensor_engine.torch_model import GraphModel, Shape
+    g, y = _two_blocks(invalid=True)
+    g.loss(y, MSE)
+    op = g.tensors["bad"].producer
+    prim = primitives.of(op)
+    x = t.Input(prim.defn(op).out.labels, 0)
+    unit = t.Const((), 1.)
+    den = t.Const((), divisor)
+    if operation == "mul":
+        den = t.co("mul", den, unit)
+    elif operation == "add":
+        den = t.co("add", t.Const((), divisor - 1), unit)
+    elif operation == "sub":
+        den = t.co("sub", t.Const((), divisor + 1), unit)
+    out = t.co("mul", t.co("div", x, den), t.Fac())
+
+    def scale(op):
+        return t.Defn(out, lambda xs, w, ctx: interpret(t.Defn(out), op, xs, w, ctx))
+
+    monkeypatch.setattr(prim, "defn", scale)
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    assert bool(blocks.guarded(g)) == ("W" in gradient_free(g)) == (rules["W"].lr is None) == bool(divisor)
+    m = GraphModel(g, d, rules, Shape({k: d.base_size for k, d in g.dims.items()}, {}, {})).half()
+    with torch.no_grad():
+        for par in m.parameters():
+            par.fill_(1)
+    value = m(None, inputs={"x": torch.ones(1, 1, 2).half()})[0][0]
+    grad, = torch.autograd.grad(value.square().sum(), m.params["W__0"])
+    if divisor:
+        assert not value.count_nonzero() and not grad.count_nonzero()
+    else:
+        assert value.isnan().all() and grad.isnan().all() and rules["W"].lr == te.Mono()
 
 
 def test_a_block_with_an_undefined_producer_cannot_witness_disjointness():
@@ -3120,6 +3193,33 @@ def test_sibling_radices_share_their_physical_substitution(monkeypatch):
 
     a, b, c = map(cost, (8, 16, 24))
     assert 0 < b - a == c - b
+
+
+def test_singleton_broadcast_layout_does_not_hash_an_unfolded_count():
+    from tensor_engine.defn import blocks
+
+    class Counted(int):
+        hits = 0
+
+        def __hash__(self):
+            Counted.hits += 1
+            return super().__hash__()
+
+    g = te.Graph()
+    p, j, r = [g.dim(k, base_size=m) for k, m in zip("pjr", (2, 4, 3))]
+    x, z = (g.input(k, p, encoding="dense") for k in ("x", "z"))
+    size = Counted(7)
+    for _ in range(14):
+        size = ("floordiv", ("add", size, size), 2)
+    x.layout, z.layout = ("batch", size, p), ("batch", 1, p)
+    w = g.add(x, z, "w")
+    a = g.concat([w, w], (j,), "A")
+    v = g.input("v", (p, r), encoding="dense")
+    b = g.concat([v, v], (j, r), "B")
+    g.loss(g.mix(a, b, j, "read"), MSE)
+    Counted.hits = 0
+    assert blocks.peers(g)[a.producer] is b.producer
+    assert Counted.hits < 64
 
 
 def test_a_shared_batch_addition_is_one_example_axis(monkeypatch):

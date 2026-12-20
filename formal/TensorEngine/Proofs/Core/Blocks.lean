@@ -528,16 +528,42 @@ theorem rangePass_sound {counts inputs st ns bounds x v out}
       exact small
     contradiction
 
-/-- The mask-free carrier required by the real-valued support and
-    motion laws, in addition to the scalar divisor guard. -/
+private theorem noMask {st : Array Scalar.Fact} {K env v n}
+    (ok : realNode n) (prev : ∀ j ∈ n.args, ¬v j none) :
+    ¬Scalar.Exec K env st v n none := by
+  intro h
+  rcases n with ⟨op,args⟩
+  cases op <;> simp [realNode, Scalar.Exec, Scalar.Contains] at ok h prev <;> try contradiction
+  · rename_i k r
+    simp [ok] at h
+  · rename_i f
+    split at h <;> simp_all
+  all_goals
+    cases args with
+    | nil => simp at ok
+    | cons i is =>
+      simp at h prev
+      grind
+
+/-- The mask-free carrier required by the support and motion laws. -/
 theorem realEntries_sound {gains} {p : Scalar.Program} (ok : realEntries gains p) {K v}
     (run : Scalar.Executes K ⟨.exact,[],none,none,none⟩ p.nodes v) :
     (∀ gain ∈ gains, ∀ x : ℝ, |(gain : ℝ) * x| ≤ |x|) ∧ ∀ i, i < p.nodes.length → ¬v i none := by
-  simp only [realEntries, Bool.and_eq_true, List.all_eq_true, List.mem_range] at ok
+  simp only [realEntries, Bool.and_eq_true, List.all_eq_true] at ok
   refine ⟨nonexpanding_sound ok.1.1, ?_⟩
-  intro i hi h
-  have bad := Scalar.facts_sound run i none h
-  simp [Scalar.Contains, ok.2 i hi] at bad
+  intro i
+  induction i using Nat.strong_induction_on with
+  | h i ih =>
+    intro hi bad
+    have eq : p.nodes = p.nodes.take i ++ p.nodes[i] :: p.nodes.drop (i+1) := by
+      rw [List.getElem_cons_drop, List.take_append_drop]
+    have mem : (p.nodes[i],i) ∈ p.nodes.zipIdx :=
+      List.mk_mem_zipIdx_iff_getElem?.mpr (List.getElem?_eq_getElem hi)
+    obtain ⟨good,earlier⟩ := ok.2 _ mem
+    simp only [decide_eq_true_eq] at earlier
+    have exec := run _ _ _ eq
+    rw [List.length_take_of_le hi.le] at exec
+    exact noMask good (fun j hj => ih j (earlier _ hj) (Nat.lt_trans (earlier j hj) hi)) (exec none bad)
 
 /-- Edges run both ways: a cotangent can depend on the result of a
     consumer and two tensor uses can depend on the same parameter. -/
@@ -565,23 +591,102 @@ theorem covers_sound {marked good edges} (ok : covers marked good edges)
     contradiction
   exact ⟨hj, by simpa [hj] using ok.1 _ hlt⟩
 
+/-- Any two measured occurrences of one label are compatible.
+    Unmeasured slots require another check at execution. -/
+theorem broadcastable_sound {rows} (ok : broadcastable rows) {row : List Nat} (mem : row ∈ rows)
+    {a b : Nat} (left : a + 1 ∈ row) (right : b + 1 ∈ row) : a = 1 ∨ b = 1 ∨ a = b := by
+  by_cases x : a = 1
+  · exact Or.inl x
+  by_cases y : b = 1
+  · exact Or.inr (Or.inl y)
+  have h := List.all_eq_true.mp ok row mem
+  simp only [List.all_eq_true, beq_iff_eq] at h
+  have ha := h (a + 1) (by simp [left, x])
+  have hb := h (b + 1) (by simp [right, y])
+  exact Or.inr (Or.inr (Nat.add_right_cancel (ha.trans hb.symm)))
+
+/-- Actual arithmetic on a tensor entry, rounded in an execution
+    format which represents every integer in [-256,256]. -/
+def SmallExact (z y : ℝ) :=
+  ∀ k : ℤ, -256 ≤ k → k ≤ 256 → z = k → y = k
+
+def Computes (v : Nat → ℝ → Prop) (y : ℝ) : Arithmetic → Prop
+  | .literal q => y = (q : ℝ)
+  | .add i j sub => ∃ a b, v i a ∧ v j b ∧ SmallExact (if sub then a - b else a + b) y
+  | .mul i j => ∃ a b, v i a ∧ v j b ∧ SmallExact (a * b) y
+  | _ => True
+
+def FixedRun (ns : List Scalar.Node) (v : Nat → ℝ → Prop) :=
+  ∀ pre n post, ns = pre ++ n :: post → ∀ y, v pre.length y → Computes v y (arithmetic 0 n)
+
+private theorem computed {q r : ℚ} {y} (h : exactResult q = some r)
+    (rounds : SmallExact (q : ℝ) y) : y = (r : ℝ) := by
+  unfold exactResult at h
+  split at h
+  · rename_i good
+    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at good
+    have eq : q = (q.num : ℚ) := Rat.ext (by simp) (by simp [good.1])
+    have realEq : (q : ℝ) = (q.num : ℝ) := by exact_mod_cast eq
+    rw [← Option.some.inj h, realEq]
+    exact rounds q.num good.2.1 good.2.2 realEq
+  contradiction
+
+private theorem fixedStep {st : Array (Option ℚ)} {v : Nat → ℝ → Prop}
+    (prev : ∀ (i : Nat) (q : ℚ), st[i]?.join = some q → ∀ a, v i a → a = (q : ℝ))
+    {op q y} (ok : evaluateFixed st op = some q) (run : Computes v y op) : y = (q : ℝ) := by
+  cases op <;> simp only [evaluateFixed, Option.bind_eq_bind, Option.bind_eq_some_iff,
+    Option.some.injEq, reduceCtorEq] at ok
+  · subst q
+    exact run
+  · obtain ⟨a,ha,b,hb,h⟩ := ok
+    obtain ⟨u,w,hu,hw,r⟩ := run
+    rw [prev _ _ ha _ hu, prev _ _ hb _ hw] at r
+    apply computed h
+    split <;> simp_all only [ite_true, ite_false, Rat.cast_sub, Rat.cast_add, Bool.false_eq_true]
+  · obtain ⟨a,ha,b,hb,h⟩ := ok
+    obtain ⟨u,w,hu,hw,r⟩ := run
+    rw [prev _ _ ha _ hu, prev _ _ hb _ hw] at r
+    apply computed h
+    simpa using r
+
+private theorem fixed_sound {ns v} (h : FixedRun ns v) :
+    ∀ (i : Nat) (q : ℚ), (fixedValues ns)[i]?.join = some q → ∀ y, v i y → y = (q : ℝ) := by
+  have size (xs : List Scalar.Node) : (fixedValues xs).size = xs.length := by
+    induction xs using List.reverseRecOn <;> simp_all [fixedValues, List.foldl_append]
+  induction ns using List.reverseRecOn with
+  | nil => simp [fixedValues]
+  | append_singleton pre n ih =>
+    have prev := ih (fun l a r eq => h l a (r ++ [n]) (by simp [eq]))
+    have eq : fixedValues (pre ++ [n]) =
+        (fixedValues pre).push (evaluateFixed (fixedValues pre) (arithmetic 0 n)) := by
+      simp [fixedValues, List.foldl_append]
+    intro i q ok y hy
+    rw [eq, Array.getElem?_push, size] at ok
+    split at ok
+    · rename_i e
+      subst i
+      exact fixedStep prev ok (h pre n [] rfl y hy)
+    exact prev i q ok y hy
+
 theorem divisor_sound {p : Scalar.Program} {gain} (ok : realEntries gain p)
-    {i j : Nat} (read : (⟨.co "div", [i,j]⟩ : Scalar.Node) ∈ p.nodes) :
-    ∃ (q : ℚ) (args : List Nat), p.nodes.toArray[j]? = some ⟨.const q, args⟩ ∧
-      ∀ x : ℝ, |x / (q : ℝ)| ≤ |x| := by
+    {i j : Nat} (read : (⟨.co "div", [i,j]⟩ : Scalar.Node) ∈ p.nodes)
+    {v} (run : FixedRun p.nodes v) {d} (hd : v j d) :
+    d ≠ 0 ∧ ∀ x : ℝ, |x / d| ≤ |x| := by
   simp only [realEntries, Bool.and_eq_true, List.all_eq_true] at ok
   have safe := ok.1.2 _ read
-  simp only [divisor] at safe
-  split at safe
-  · rename_i q args h
-    have mag : (1 : ℝ) ≤ |(q : ℝ)| := by
-      rcases of_decide_eq_true safe with hn | hp
-      · exact le_trans (by exact_mod_cast neg_le_neg hn : (1 : ℝ) ≤ -(q : ℝ)) (neg_le_abs _)
-      · exact le_trans (by exact_mod_cast hp : (1 : ℝ) ≤ (q : ℝ)) (le_abs_self _)
-    refine ⟨q,args,h,fun x => ?_⟩
-    rw [abs_div]
-    exact div_le_self (abs_nonneg _) mag
-  contradiction
+  have someValue : ∃ q, (fixedValues p.nodes)[j]?.join = some q ∧ (q ≤ -1 ∨ 1 ≤ q) := by
+    cases hq : (fixedValues p.nodes)[j]?.join with
+    | none => simp [divisor,hq] at safe
+    | some q => exact ⟨q,rfl,by simpa [divisor,hq] using safe⟩
+  obtain ⟨q,hq,bound⟩ := someValue
+  rw [fixed_sound run _ _ hq d hd]
+  have mag : (1 : ℝ) ≤ |(q : ℝ)| := by
+    rcases bound with hn | hp
+    · exact le_trans (by exact_mod_cast neg_le_neg hn : (1 : ℝ) ≤ -(q : ℝ)) (neg_le_abs _)
+    · exact le_trans (by exact_mod_cast hp : (1 : ℝ) ≤ (q : ℝ)) (le_abs_self _)
+  refine ⟨abs_pos.mp (lt_of_lt_of_le zero_lt_one mag),fun x => ?_⟩
+  rw [abs_div]
+  exact div_le_self (abs_nonneg _) mag
 
 /-- Along a ray, a vanishing input has log-scale -t times its own
     positive rate. The LP and evaluated rows use the same sign convention. -/

@@ -91,18 +91,6 @@ open Protocol
 def frame : Parser (List (Nat × Nat)) := do
   repeatP (Prod.mk <$> nat <*> nat) (← nat)
 
-/-- A real-valued scalar with noncontracting denominator magnitude
-    cannot introduce amplification by division. Unknown divisors require
-    a separate numerical domain argument, even when they are nonzero. -/
-def divisor (ns : Array Node) (n : Node) : Bool :=
-  match n.op, n.args with
-  | .co "div", [_,j] =>
-    match ns[j]? with
-    | some ⟨.const q, _⟩ => decide (q ≤ -1 ∨ 1 ≤ q)
-    | _ => false
-  | .co "rsqrt", _ => false
-  | _, _ => true
-
 /-- Verify a proposed union of connected components, including all
     data edges and shared parameter uses. Extra unproved dependencies
     can only shrink this union. -/
@@ -271,12 +259,58 @@ def checkRange : Parser String := do
   if !(← get).isEmpty then throw "trailing input"
   return ((rangePass (counts p evidence.toArray) inputs.toArray #[] p.nodes).bind (·.back?)).elim "?" toString
 
+/-- A computed integer up to 256 in magnitude is exactly representable
+    even in bfloat16. Constants already arrive in the requested dtype. -/
+def exactResult (q : Rat) : Option Rat :=
+  if q.den == 1 && decide (-256 ≤ q.num ∧ q.num ≤ 256) then some q else none
+
+def evaluateFixed (st : Array (Option Rat)) : Arithmetic → Option Rat
+  | .literal q => some q
+  | .add i j sub => do
+    let x ← st[i]?.join
+    let y ← st[j]?.join
+    exactResult (if sub then x - y else x + y)
+  | .mul i j => do
+    exactResult ((← st[i]?.join) * (← st[j]?.join))
+  | _ => none
+
+def fixedValues (ns : List Node) :=
+  ns.foldl (fun st n => st.push (evaluateFixed st (arithmetic 0 n))) #[]
+
+def divisor (st : Array (Option Rat)) (n : Node) : Bool :=
+  match n.op, n.args with
+  | .co "div", [_,j] => st[j]?.join.any fun q => decide (q ≤ -1 ∨ 1 ≤ q)
+  | .co "rsqrt", _ => false
+  | _, _ => true
+
+/-- An arithmetic node creates a real result or carries one of its
+    inputs. Check this separately from the computed divisor bound:
+    the generic sign transfer can lose strictness after rounding. -/
+def realNode (n : Node) : Bool :=
+  match n.op with
+  | .input _ r => r.finite
+  | .mask | .red .. | .unsupported | .fold => false
+  | .co f => f != "where"
+  | .cat | .alias | .stop | .copy | .radix | .patch => !n.args.isEmpty
+  | _ => true
+
+/-- Shared physical label occurrences. Zero is unmeasured; positive
+    codes are one plus the actual size, so length zero stays distinct. -/
+def broadcastable (rows : List (List Nat)) :=
+  rows.all fun row =>
+    let sizes := row.filter (fun n => n != 0 && n != 2)
+    sizes.all (· == sizes.headD 0)
+
+def broadcast : Parser String := do
+  let rows ← repeatP ids (← nat)
+  if !(← get).isEmpty then throw "trailing input"
+  return toString (broadcastable rows)
+
 /-- A nonzero divisor alone does not exclude masked (-infinity) entries.
     Require all upstream programs to be real before using exact support. -/
 def realEntries (gains : List Rat) (p : Program) : Bool :=
-  let st := facts ⟨.exact,[],none,none,none⟩ p.nodes
-  nonexpanding gains && p.nodes.all (divisor p.nodes.toArray) &&
-    (List.range p.nodes.length).all fun i => (atNode st i).range.finite
+  nonexpanding gains && p.nodes.all (divisor (fixedValues p.nodes)) &&
+    p.nodes.zipIdx.all fun (n,k) => realNode n && n.args.all (· < k)
 
 def domain : Parser String := do
   let gains ← boundedList rat

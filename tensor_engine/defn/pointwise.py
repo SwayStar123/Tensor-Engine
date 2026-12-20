@@ -187,12 +187,14 @@ def broadcast_layout(defn, layouts):
     axes = broadcasts(defn)
     if not axes or any(layout is None or len(layout) != len(defn.out.labels) for layout in layouts):
         return None
+    from .memo import TupleIndex, table
+    index = table(broadcast_layout).setdefault(TupleIndex, TupleIndex())
     result = []
     for k, entries in enumerate(zip(*layouts, strict=True)):
-        held = {entry for i, entry in enumerate(entries) if i not in axes or k not in axes[i]}
+        held = {index.key(entry): entry for i, entry in enumerate(entries) if i not in axes or k not in axes[i]}
         if len(held) != 1:
             return None
-        result.append(held.pop())
+        result.append(next(iter(held.values())))
     return tuple(result)
 
 
