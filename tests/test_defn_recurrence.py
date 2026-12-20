@@ -227,6 +227,9 @@ def test_domain_binds_memory_and_span_to_the_registered_read(monkeypatch):
     args = tuple(replace(a, labels=(t.B, t.P, *a.labels[2:])) for a in definition.out.args)
     missing = replace(definition.out, args=args, labels=(t.B, t.P, *definition.out.labels[2:]))
     assert not read(missing).domain(op)
+    invalid = replace(definition.out, memory=Mono.of(seq=1))
+    monkeypatch.setattr(type(primitive), "defn", lambda *_: replace(definition, out=invalid))
+    assert not read(invalid).domain(op)
     stale = replace(definition, coherence=Mono.of(seq=1))
     monkeypatch.setattr(type(primitive), "defn", lambda *_: stale)
     assert not read(definition.out).domain(op)
@@ -264,3 +267,47 @@ def test_coherent_read_uses_the_propagation_cap(monkeypatch):
     monkeypatch.setattr(claims, "TRANSITION_PROPAGATION", wrong)
     with pytest.raises(DerivationError, match="certified horizon"):
         certified_memory(rec, (x,), g.counts)
+
+
+def test_coherence_follows_the_trained_probe_across_reordered_ports():
+    from tensor_engine import Assumptions
+    from tensor_engine.defn.contract_premises import change_coherence
+    from tests.test_recurrence import _premise_graph
+    _, op = _premise_graph()
+    r = of(op).defn(op).out
+    trained = {x.name: x.name == "q" for x in op.inputs}
+    actual = change_coherence(r, op, trained, Assumptions(), frozenset())
+    other = replace(r, args=r.args[::-1], at=r.at[::-1])
+    assert change_coherence(other, op, trained, Assumptions(), frozenset()) == actual
+
+
+def test_a_shared_leading_position_axis_is_not_the_contracted_axis():
+    g = Graph()
+    d, v = g.dim("d", width=1), g.dim("v")
+    xs = [g.input(s, a, encoding="dense") for s, a in zip("qkv", (d, d, v))]
+    for x in xs:
+        x.layout = ("batch", Mono(), Mono(), *x.dims)
+    op = g.delta_rule(*xs, None, None, "scan", erase=False).producer
+    assert core.transition_radius(op, of(op).defn(op)) == 1
+    assert of(op)._rules(op) is of(op).rule_set
+    assert CROSS_TERM not in of(op).stated(op)
+
+
+def test_failed_erasure_proofs_do_not_suppress_unit_scaling():
+    from tensor_engine import Assumptions
+    from tests.test_recurrence import _premise_graph
+    for act, expected in (("identity", {"k", "held"}), ("relu", set())):
+        _, op = _premise_graph(key_map=lambda g, k: g.act(k, act, "held"))
+        p = of(op)
+        assert core.transition_radius(op, p.defn(op)) == (1 if expected else None)
+        assert {o.output.name for o in p.fact_producers(op, Assumptions())} == expected
+
+
+def test_a_nonexpansive_zero_key_cannot_license_negative_strength(monkeypatch):
+    from tensor_engine.assumptions import CONTRACTION_PREMISE
+    from tests.test_recurrence import _premise_graph
+    _, op = _premise_graph(key_map=lambda g, k: g.zero(k, "zero_key"),
+                           beta=lambda g, b: g.scale(b, Mono(), "negative", base_factor=-1))
+    # For k=0 the exact erasure is I for every strength, even a negative one.
+    monkeypatch.setattr(core, "transition_radius", lambda *_: Fraction(1))
+    assert CONTRACTION_PREMISE in of(op).stated(op)

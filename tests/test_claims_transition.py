@@ -19,7 +19,6 @@ def test_upper_powers_keep_the_energy_obligation():
     assert memory.bounds == Bounds.UPPER
     assert memory.exponent(write=w, length=length) == [w + 2 * length, w + length]
     assert claims.transition.CROSS_TERM in claims.TRANSITION_ENERGY.rests
-    assert claims.transition.TIED_DIRECTION in claims.TIED_WRITE.rests
 
 
 def test_producer_contracts_and_no_core(monkeypatch):

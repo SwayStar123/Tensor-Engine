@@ -49,7 +49,8 @@ def _layout(t):
         return False
     return (set(t.next.labels) == set(t.state.labels) and t.labels == (*t.labels[:2], *t.out.labels[1:])
             and all(x.labels and x.labels[0] == term.B and len(set(x.labels)) == len(x.labels)
-                    and all(l.sort == term.FEATURE and l.dim is not None and not l.packed for l in x.labels[1:])
+                    and all(not l.packed and (l.sort == term.POSITION or l.sort == term.FEATURE and l.dim is not None)
+                            for l in x.labels[1:])
                     for x in (t.state, *t.at, t.out))
             and all(a.labels == (*t.labels[:2], *at.labels[1:]) for a, at in zip(t.args, t.at)))
 
@@ -99,7 +100,8 @@ def _equations(t, following, read):
 @fact
 def rank_one(t) -> Transition | None:
     """Propose roles from free axes and incidence. Only the two equations license DELTA_RULE_UNROLL."""
-    if not _layout(t) or len(t.state.labels) < 3:
+    if (not _layout(t) or len(t.state.labels) < 3
+            or any(l.sort != term.FEATURE for l in t.state.labels[-2:])):
         return None
     lead = t.state.labels[:-2]
     rows, columns = t.state.labels[:-1], (*lead, t.state.labels[-1])
@@ -459,16 +461,20 @@ def _self_read_unit_premises(k: Tensor) -> tuple[Stated, ...] | None:
     return unit[1]
 
 
-def erasure_contracts(key, strength):
-    """Certify the isolated erasure, not its composition with a possibly shrinking diagonal.
-    On k the eigenvalue is 1 − β‖k‖², so non-expansion implies the premise (trivial for k=0)."""
-    # Transport only identical coordinate frames through certified value-preserving ports.
-    frame = held(key)
+def transition_source(x):
+    """Use a held producer only in the same verified coordinate frame."""
+    frame = held(x)
     if frame is not None:
         root, axes, _ = frame
-        if key.dims == root.dims and axes == coordinates.source(root.name, root.dims):
-            read_through(producer for producer, _ in _kept_path(key)[0])
-            key = root
+        if x.dims == root.dims and axes == coordinates.source(root.name, root.dims):
+            return root
+    return x
+
+
+def erasure_contracts(key, strength):
+    """Test the isolated erasure, never a composition with a shrinking diagonal.
+    On a nonzero k the eigenvalue is 1 − β‖k‖². At k=0 the sign needs separate evidence."""
+    from ..primitives import of
     xs = (key,) if strength is None else (key, strength)
     args = tuple(term.Input((term.B, term.P, *term.features(x.dims)), i) for i, x in enumerate(xs))
 
@@ -479,7 +485,21 @@ def erasure_contracts(key, strength):
 
     labels = args[0].labels
     rec = term.recurrence(args, (term.B, *labels[2:]), labels, ONE, step, "erasure")
-    return core.transition_radius(Op("", xs, Tensor("", key.dims)), term.Defn(rec)) is not None
+    if core.transition_radius(Op("", xs, Tensor("", key.dims)), term.Defn(rec)) is None:
+        return False
+    if strength is not None:
+        producer = transition_source(strength).producer
+        bounds = None if producer is None else of(producer).value_bounds(producer)
+        if bounds is None or not evidence.proves("erasure", *map(evidence.number, bounds)):
+            return False
+    # Failed proposals must not suppress the producers' unit-scaling constants.
+    for x in xs:
+        source = transition_source(x)
+        if source is not x:
+            read_through(op for op, _ in _kept_path(x)[0])
+        if source.producer is not None:
+            read_through((source.producer,))
+    return True
 
 
 def contraction_certificate(tensor: Tensor):
@@ -511,13 +531,13 @@ def _stated(self, op, assumptions=None):
 
 
 def _decided(op, assumptions):
-    """An erasing scan's contraction premise, derived for a unit-L2 key and a write strength within [0, 2] (or none)."""
+    """The isolated erasure contracts and its strength is nonnegative."""
     transition, inputs = binding(op)
     if not (transition.erase and erasure_contracts(inputs[transition.key], inputs.get(transition.strength))):
         return ()
     beta = "no write strength" if transition.strength is None else "a write strength in [0, 2]"
     return (Decided(CONTRACTION_PREMISE.name, Decision.DERIVED,
-                    f"{op.output.name}: a unit-L2 key (||k||^2 <= 1) and {beta}: 0 <= beta ||k||^2 <= 2"),)
+                    f"{op.output.name}: a non-expansive erasure and {beta}: 0 <= beta ||k||^2 <= 2"),)
 
 
 def unroll():

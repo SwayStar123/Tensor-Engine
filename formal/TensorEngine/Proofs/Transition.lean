@@ -91,31 +91,12 @@ theorem transition_energy_identity_holds : transition_energy_identity := by
     (pow_le_pow_left₀ (norm_nonneg _) (ha j hj w (S j w)) 2) (hμ w)
   linarith
 
-theorem tied_write_step_holds : tied_write_step := by
+theorem tied_write_identity_holds : tied_write_identity := by
   intro E _ _ x k b v
   rw [show x - (b * inner ℝ k x) • k + (b * v) • k = x + (b * (v - inner ℝ k x)) • k by module,
     norm_add_sq_real, norm_smul, Real.norm_eq_abs, real_inner_smul_right, real_inner_comm x k,
     mul_pow, sq_abs]
   ring
-
-theorem tied_write_identity_holds : tied_write_identity := by
-  intro E _ _ x k b v hk _ hb
-  have h : 0 < 2 - b := by linarith
-  rw [tied_write_step_holds, hk]
-  field_simp
-  ring
-
-theorem tied_write_bound_holds : tied_write_bound := by
-  intro E _ _ ι _ T S X k v b r h0 hk hb hd step
-  apply transition_energy_scalar_holds T (fun j => ∑ i, ‖S j i‖^2)
-    (fun j => b j / (2-b j) * ∑ i, v j i ^ 2) r (by simp [h0])
-  intro j hj
-  apply le_trans _ (add_le_add_left (hd j hj) _)
-  rw [mul_sum, ← sum_add_distrib]
-  refine sum_le_sum fun i _ => ?_
-  obtain ⟨hl, hu⟩ := hb j hj
-  rw [step j hj, tied_write_identity_holds _ _ _ _ (hk j hj) hl hu]
-  exact sub_le_self _ (mul_nonneg (mul_nonneg hl (by linarith)) (sq_nonneg _))
 
 private theorem memory (T : ℕ) (ρ a u : ℝ) (x : ℕ → ℝ) (ha : 0 ≤ a) (har : a ≤ ρ)
     (hr : ρ ≤ 1) (hu : 0 ≤ u) (h0 : x 0 = 0) (hs : ∀ j < T, x (j+1) ≤ a * x j + u) :

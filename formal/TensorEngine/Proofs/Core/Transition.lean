@@ -139,7 +139,7 @@ private lemma Cap.erase (hf : Cap p f r) (k : Vec d) (β : ℝ)
   intro x
   rw [one_mul, ← sq_le_sq₀ (norm_nonneg _) (norm_nonneg _)]
   change ‖x - (β * inner ℝ k x) • k‖ ^ 2 ≤ _
-  have step := tied_write_step_holds x k β 0
+  have step := tied_write_identity_holds x k β 0
   simp only [mul_zero, zero_smul, add_zero, zero_sub, mul_neg, neg_sq, mul_pow] at step
   rw [step]
   have h : β * ‖k‖ ^ 2 ≤ 2 := (mul_le_of_le_one_right hl

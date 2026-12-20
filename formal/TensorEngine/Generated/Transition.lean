@@ -7,7 +7,8 @@ open Finset
 namespace TensorEngine
 
 /-- From zero state, each write contributes at most its norm times the product of the later radii. A read pays its squared gain and the entry-count ratio. Finite changes propagate with the new radii and old state in the forcing; adjoints propagate with the same radii in reverse.
-    Used by: defn.scan.certified_memory (upper powers only). -/
+    Used by: defn.scan.certified_memory (upper powers only).
+    Read by (generated): defn.scan.certified_memory. -/
 def transition_propagation_identity : Prop :=
   ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (T : ℕ) (A : ℕ → E →ₗ[ℝ] E) (U S : ℕ → E) (r : ℕ → ℝ),
     S 0 = 0 → (∀ j < T, S (j+1) = A j (S j) + U j) →
@@ -52,7 +53,7 @@ def transition_propagation_backward : Prop :=
     ∀ t ≤ T, ‖Z t‖ ≤ ∑ s ∈ Icc t T, (∏ j ∈ Ico t s, r j) * ‖G s‖
 
 /-- On a finite law, a deterministic radius and a nonpositive expected cross term at each step bound expected state energy by the sum of write energies weighted by squared radius products. The scalar iteration also applies to general laws given the moment step.
-    Used by: defn.scan.certified_memory (upper powers only). -/
+    Used by: defn.scan.FORWARD (incoherent memory). -/
 def transition_energy_identity : Prop :=
   ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] {Ω : Type} [Fintype Ω] (μ : Ω → ℝ) (T : ℕ)
     (A : ℕ → Ω → E →ₗ[ℝ] E) (U S : ℕ → Ω → E) (r : ℕ → ℝ),
@@ -66,28 +67,12 @@ def transition_energy_scalar : Prop :=
   ∀ (T : ℕ) (e q r : ℕ → ℝ), e 0 = 0 → (∀ j < T, e (j+1) ≤ r j ^ 2 * e j + q j) →
     e T ≤ ∑ s ∈ range T, (∏ j ∈ Ico (s+1) T, r j)^2 * q s
 
-/-- For a unit key and the same direction and gate in the write as in the erase, completing the square gives the exact energy identity per column. Summing after decay gives the deterministic Frobenius bound with cost β/(2−β) times the squared value norm.
-    Used by: the transition erasure proof (zero write); unit-key refinement only under its own premises. -/
+/-- Exact column energy when the write uses the erased direction and strength. No exact-unit hypothesis or division by the erasure gap.
+    Used by: the transition erasure proof (zero write). -/
 def tied_write_identity : Prop :=
-  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (x k : E) (β v : ℝ), ‖k‖ = 1 → 0 ≤ β → β ≤ 1 →
-    ‖x - (β * inner ℝ k x) • k + (β * v) • k‖^2 =
-      ‖x‖^2 + β / (2-β) * v^2 - β * (2-β) * (inner ℝ k x - (1-β) / (2-β) * v)^2
-
-/-- Consequence `step` of `tied_write_identity`, read by the rules. -/
-def tied_write_step : Prop :=
   ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (x k : E) (β v : ℝ),
     ‖x - (β * inner ℝ k x) • k + (β * v) • k‖^2 =
       ‖x‖^2 + 2 * β * (v - inner ℝ k x) * inner ℝ k x + (β * (v - inner ℝ k x))^2 * ‖k‖^2
-
-/-- Consequence `bound` of `tied_write_identity`, read by the rules. -/
-def tied_write_bound : Prop :=
-  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] {ι : Type} [Fintype ι] (T : ℕ) (S X : ℕ → ι → E)
-    (k : ℕ → E) (v : ℕ → ι → ℝ) (β r : ℕ → ℝ),
-    (∀ i, S 0 i = 0) → (∀ j < T, ‖k j‖ = 1) → (∀ j < T, 0 ≤ β j ∧ β j ≤ 1) →
-    (∀ j < T, (∑ i, ‖X j i‖^2) ≤ r j ^ 2 * ∑ i, ‖S j i‖^2) →
-    ∀ (hp_tied_write_direction : ∀ j < T, ∀ i, S (j+1) i =
-      X j i - (β j * inner ℝ (k j) (X j i)) • k j + (β j * v j i) • k j),
-    ∑ i, ‖S T i‖^2 ≤ ∑ s ∈ range T, (∏ j ∈ Ico (s+1) T, r j)^2 * (β s / (2-β s) * ∑ i, v s i ^ 2)
 
 /-- Upper MS powers only. Given a write MS cap W of power ω, the coherent norm recursion gives W L², the incoherent energy recursion W L. Identity or erasure alone: L=T, power τ. Decay with or without erasure: L=min(T,1/(1−ρ)), power min(τ,η). No survival or alignment inferred.
     Used by: defn.scan.certified_memory (upper powers only).

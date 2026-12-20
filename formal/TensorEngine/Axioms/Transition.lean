@@ -15,8 +15,6 @@ namespace TensorEngine
 #print axioms transition_energy_identity_holds
 #print axioms transition_energy_scalar_holds
 #print axioms tied_write_identity_holds
-#print axioms tied_write_step_holds
-#print axioms tied_write_bound_holds
 #print axioms transition_memory_identity_holds
 #print axioms transition_memory_scaling_holds
 

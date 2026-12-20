@@ -174,13 +174,13 @@ def _transition_port(x) -> str:
     from .defn.memo import term_for
     from .defn.reads import valued
     from .primitives import of
-    from .primitives.base import read_through, upstream_fact
+    from .defn.scan import transition_source
+    x = transition_source(x)
     if x.producer is None:
         return "0 0"
     p = of(x.producer)
     producer = term_for(p, x.producer)
-    bounds = upstream_fact(x, lambda primitive, op: primitive.value_bounds(op))
-    read_through((x.producer,))
+    bounds = p.value_bounds(x.producer)
     body = "0"
     if producer is not None:
         wire, _ = valued(x.producer, producer, "transition")

@@ -161,8 +161,9 @@ def _uses(program, coefficient_only=False):
 def change_coherence(out, op, trained, assumptions, zero):
     from .scan import rank_one
     name = op.output.name
-    if isinstance(out, term.Rec) and rank_one(out):
-        q, k = out.args[:2]
+    if isinstance(out, term.Rec) and (transition := rank_one(out)):
+        args = dict(zip(out.at, out.args, strict=True))
+        q, k = args[transition.probe], args[transition.key]
         over = q.labels[-1:]
         aligned = "dq ~ S do, dk ~ G v: built from the state the scores read"
         independent = "q and k not trained"

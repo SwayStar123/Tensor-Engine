@@ -9,8 +9,6 @@ EXTRA_THEOREMS = ()
 
 CROSS_TERM = Stated("transition cross term", "At each step the expected inner product of the propagated old state "
                     "with the write is nonpositive.")
-TIED_DIRECTION = Stated("tied write direction", "After decay, the write is β k vᵀ with the unit direction and "
-                        "strength of the erasure, 0 ≤ β ≤ 1.")
 _SPACE = "∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E]"
 _RUN = """ (T : ℕ) (A : ℕ → E →ₗ[ℝ] E) (U S : ℕ → E) (r : ℕ → ℝ),
   S 0 = 0 → (∀ j < T, S (j+1) = A j (S j) + U j) →"""
@@ -58,7 +56,7 @@ TRANSITION_PROPAGATION = Claim(
 )
 
 TRANSITION_ENERGY = Claim(
-    name="transition_energy", bounds=Bounds.UPPER, used_by=_USE,
+    name="transition_energy", bounds=Bounds.UPPER, used_by="defn.scan.FORWARD (incoherent memory)",
     statement=("On a finite law, a deterministic radius and a nonpositive expected cross term at each step "
                "bound expected state energy by the sum of write energies weighted by squared radius products. "
                "The scalar iteration also applies to general laws given the moment step."),
@@ -77,27 +75,14 @@ TRANSITION_ENERGY = Claim(
 )
 
 TIED_WRITE = Claim(
-    name="tied_write", bounds=Bounds.UPPER, used_by="the transition erasure proof (zero write); unit-key refinement only under its own premises",
-    statement=("For a unit key and the same direction and gate in the write as in the erase, completing the "
-               "square gives the exact energy identity per column. Summing after decay gives the deterministic "
-               "Frobenius bound with cost β/(2−β) times the squared value norm."),
-    terms=(), rests=(TIED_DIRECTION,),
-    lean_identity=_SPACE + """ (x k : E) (β v : ℝ), ‖k‖ = 1 → 0 ≤ β → β ≤ 1 →
-  ‖x - (β * inner ℝ k x) • k + (β * v) • k‖^2 =
-    ‖x‖^2 + β / (2-β) * v^2 - β * (2-β) * (inner ℝ k x - (1-β) / (2-β) * v)^2
-""",
-    facts=dict(step=_SPACE + """ (x k : E) (β v : ℝ),
+    name="tied_write", bounds=Bounds.UPPER, used_by="the transition erasure proof (zero write)",
+    statement=("Exact column energy when the write uses the erased direction and strength. "
+               "No exact-unit hypothesis or division by the erasure gap."),
+    terms=(),
+    lean_identity=_SPACE + """ (x k : E) (β v : ℝ),
   ‖x - (β * inner ℝ k x) • k + (β * v) • k‖^2 =
     ‖x‖^2 + 2 * β * (v - inner ℝ k x) * inner ℝ k x + (β * (v - inner ℝ k x))^2 * ‖k‖^2
 """,
-        bound=_SPACE + """ {ι : Type} [Fintype ι] (T : ℕ) (S X : ℕ → ι → E)
-  (k : ℕ → E) (v : ℕ → ι → ℝ) (β r : ℕ → ℝ),
-  (∀ i, S 0 i = 0) → (∀ j < T, ‖k j‖ = 1) → (∀ j < T, 0 ≤ β j ∧ β j ≤ 1) →
-  (∀ j < T, (∑ i, ‖X j i‖^2) ≤ r j ^ 2 * ∑ i, ‖S j i‖^2) →
-  ∀ (hp_tied_write_direction : ∀ j < T, ∀ i, S (j+1) i =
-    X j i - (β j * inner ℝ (k j) (X j i)) • k j + (β j * v j i) • k j),
-  ∑ i, ‖S T i‖^2 ≤ ∑ s ∈ range T, (∏ j ∈ Ico (s+1) T, r j)^2 * (β s / (2-β s) * ∑ i, v s i ^ 2)
-"""),
 )
 
 TRANSITION_MEMORY = Claim(
