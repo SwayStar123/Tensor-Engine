@@ -83,6 +83,7 @@ namespace TensorEngine.Core
 #print axioms Blocks.single_sound
 #print axioms Blocks.direct_sound
 #print axioms Blocks.stride_sound
+#print axioms Blocks.tableSign_sound
 #print axioms Blocks.fits_sound
 #print axioms Blocks.nonexpanding_sound
 #print axioms Blocks.realEntries_sound

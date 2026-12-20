@@ -2249,7 +2249,8 @@ def first_updates(d: Derivation, optimizer, damping: bool = True) -> dict:
 @structural.scope()
 def first_step_reading(d: Derivation, optimizer, damping: bool = True) -> tuple[dict, Derivation]:
     """(`first_updates`, ``d``'s change rows read at them, `held_reading`), memoised on ``d``."""
-    key = ("first step", optimizer, damping)
+    from .onset import reading_key
+    key = ("first step", optimizer, damping, reading_key(d))
     if key not in d.orders_memo:
         scales = first_updates(d, optimizer, damping)
         d.orders_memo[key] = scales, held_reading(d, scales)

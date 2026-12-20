@@ -128,6 +128,16 @@ def tableShape : Parser String := do
   if !(← get).isEmpty then throw "trailing input"
   return toString ok
 
+/-- The measured endpoints are supplied after conversion to the
+    requested dtype, not extra assumptions about the table's entries. -/
+def tableSign (lo hi : Rat) : Sign :=
+  ⟨decide (0 ≤ lo), decide (hi ≤ 0), decide (0 < lo), decide (hi < 0)⟩
+
+def signs : Parser String := do
+  let s := tableSign (← rat) (← rat)
+  if !(← get).isEmpty then throw "trailing input"
+  return String.intercalate " " ([s.nn, s.np, s.pos, s.neg].map ScalarApi.bit)
+
 def nonexpanding (xs : List Rat) := xs.all fun x => decide (-1 ≤ x ∧ x ≤ 1)
 
 def tableValues : Parser String := do

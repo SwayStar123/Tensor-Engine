@@ -24,11 +24,18 @@ from types import SimpleNamespace
 from dataclasses import dataclass, field
 
 from ..errors import DerivationError
-from .memo import fact
+from .memo import IdentityKey, TupleIndex, fact
 from ..exponents import ONE, Mono, is_mono
 from ..graph import Dim, Reduction
 
 BATCH, POSITION, KEY, FEATURE, ENTRIES, STORAGE = "b", "p", "k", "f", "e", "s"
+
+
+@fact
+def _extent_key(handle):
+    index = TupleIndex()
+    root = index.key(handle.value)
+    return root, tuple(index.ids)
 
 
 @dataclass(frozen=True)
@@ -37,10 +44,17 @@ class Label:
     sort: str
     dim: Dim | None = None
     count: Mono | None = None
-    extent: object = "infer"
+    extent: object = field(default="infer", compare=False)
+    _extent: object = field(init=False, repr=False, hash=False)
     packed: tuple[Label, ...] = ()
     attr: tuple = ()        # graph attribute and axis naming this dim, or several such pairs
     width: int | None = None        # a position label's executed axes (None: the run the other labels leave)
+
+    def __post_init__(self):
+        # Equality still includes the whole extent. Avoid unfolding count DAGs
+        # on each hash or when comparing independently constructed labels.
+        key = _extent_key(IdentityKey(self.extent)) if isinstance(self.extent, tuple) else self.extent
+        object.__setattr__(self, "_extent", key)
 
     @property
     def terms(self) -> Mono:

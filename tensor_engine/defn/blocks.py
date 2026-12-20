@@ -12,8 +12,8 @@ from ..exponents import Mono, mono_max, representation
 from ..graph import Dim
 from . import diff, layout, normalise, reads, scalar, term
 from .evidence import sequence
-from .memo import (IdentityKey, TupleIndex, dependent, fact, revision, scope, snapshot, table_key, term_for,
-                   watch)
+from .memo import (IdentityKey, TupleIndex, data_pass, dependent, fact, per_pass, revision, scope, snapshot,
+                   table_key, term_for, watch)
 from .run import spread_axes
 
 
@@ -240,7 +240,7 @@ def _connected(pairs, seeds):
     return seen
 
 
-@dependent
+@per_pass
 def _table(handle):
     """One bounded sequence of requests per recorded table, regardless of fanout."""
     import torch
@@ -261,7 +261,9 @@ def _tables(op, nodes, result):
                 not callable(node.value) and not isinstance(node.value, Real)):
             value = node.value
         elif isinstance(node, term.Buf) and (node.table is not None or node.recorded is not None):
-            value = node.recorded
+            # A recorded buffer is the source of a runtime selection, not its executed shape.
+            yield False, False
+            continue
         else:
             continue
         if value is None or callable(value):
@@ -341,6 +343,7 @@ def _guarded_region(graph, readers):
 
 @dependent
 @scope()
+@data_pass()
 def _plans(graph, native, length):
     """Trace the two partitions, retaining unknown transports for explicit qualification."""
     from ..primitives import of
@@ -560,12 +563,29 @@ def keep(powers):
     return result == "true"
 
 
-# Neither None (no block use) nor a valid boundary: an edited graph was read at the old LP solution.
-DIAGNOSTIC_ONLY = ()
+def preserve_solution(e, d, *, unchanged=True):
+    """Keep provenance, qualification and status on both types of reread."""
+    from ..solve import _withhold_refuted
 
+    def retained(premises):
+        return premises if unchanged else tuple(s for s in premises if s not in (MOMENTS, DOMAIN))
 
-def preserve_solution(e, d):
-    """Preserve the source of a phase view's frozen parameters and coefficient restrictions."""
+    def merge(before, after):
+        return tuple(dict.fromkeys(retained(before) + after))
+
+    def augment(before, after):
+        for name, items in before.items():
+            after[name] = merge(items, after.get(name, ()))
+
+    e.stated = merge(d.stated, e.stated)
+    augment(d.param_stated, e.param_stated)
+    augment(d.op_stated, e.op_stated)
+    e.issues = d.issues + [issue for issue in e.issues if issue not in d.issues]
+    e.unsettled = tuple(dict.fromkeys(d.unsettled + e.unsettled))
+    _withhold_refuted(e, d.refuted_premises)
+    if unchanged:
+        e.decided = tuple(dict.fromkeys(d.decided + e.decided))
+    e.diagnostic_only = d.diagnostic_only
     e.source = d.source
     e.source_block_boundary = d.source_block_boundary
     e.unstepped = d.unstepped.copy()
@@ -580,6 +600,8 @@ def preserve_solution(e, d):
 def check_binding(d, *, export=False):
     """Neither an exported coefficient nor a freeze survives loss of its supporting evidence."""
     from ..errors import DerivationError
+    if export and d.diagnostic_only:
+        raise DerivationError(d.diagnostic_only)
     if not export and not d.unstepped:
         return
     if (d.block_boundary != boundary(d.graph) or

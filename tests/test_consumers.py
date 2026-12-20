@@ -147,7 +147,7 @@ RECORDS = {
         "certificates", "certification", "unsettled", "row_steps", "proof_forms_capped", "reach", "exchanges",
         "exchange_certificates", "uncertified_exchanges", "carried_reads", "met", "deduplicated",
         "conventions", "eps_unsettled", "face_readings", "refusal_only_attainment", "refuted_premises",
-        "phase_solution",  # optimizer sizing and freeze provenance for a diagnostic phase view
+        "diagnostic_only", "phase_solution",  # optimizer sizing and freeze provenance for a diagnostic phase view
         "block_boundary", "source_block_boundary",  # cache keys of the stepped graph and the source of freezes
         "op_stated",        # the premises withheld or recorded at each use, not executable coefficients
         "row_regimes",      # the regimes each row's rule logged, which `_premises_by_rule` places premises on

@@ -13,7 +13,7 @@ from .. import core
 from ..activations import ACTIVATIONS
 from ..graph import total_size
 from . import term
-from .memo import dependent, fact, term_for
+from .memo import IdentityKey, dependent, fact, per_pass, term_for
 from .scalar import _function, _list, _nonempty, _number
 
 
@@ -79,6 +79,11 @@ def _extrema(table):
         return x.min().item(), x.max().item(), x.abs().min().item()
 
 
+@per_pass
+def _shared_extrema(handle):
+    return _extrema(handle.value)
+
+
 @dependent
 def scaled(op, out, floors=(), ceilings=()):
     parts = _spine(out)
@@ -86,7 +91,7 @@ def scaled(op, out, floors=(), ceilings=()):
         return None
     i, table, divide, dims = parts
     base = op.attrs.get("base_factor", 1.)
-    stats = _extrema(table)
+    stats = _shared_extrema(IdentityKey(table))
     if not core.available() or stats is None or not all(map(math.isfinite, (base, *stats))):
         return Scaled()
     lower = floors[i] if floors else None

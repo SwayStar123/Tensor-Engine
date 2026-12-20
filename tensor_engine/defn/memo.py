@@ -217,3 +217,29 @@ def watch(tables):
     if state is not None:
         for t in tables:
             state.tables[t] = table_key(t)
+
+
+_segment = ContextVar("fixed_data", default=None)
+
+
+@contextmanager
+def data_pass():
+    """Only share mutable table reductions inside one non-yielding graph traversal."""
+    token = _segment.set({})
+    try:
+        yield
+    finally:
+        _segment.reset(token)
+
+
+def per_pass(fn):
+    @wraps(fn)
+    def lookup(*args):
+        segment = _segment.get()
+        if segment is None:
+            return fn(*args)
+        key = (fn, *args)
+        if key not in segment:
+            segment[key] = fn(*args)
+        return segment[key]
+    return lookup

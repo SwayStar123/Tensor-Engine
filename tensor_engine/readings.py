@@ -26,7 +26,7 @@ def reading(d: Derivation, scales: Mapping, **assumptions) -> Derivation:
     if d.block_boundary is not None:
         blocks.preserve_solution(result, d)
         if scales != d.scales or assumptions:
-            result.block_boundary = blocks.DIAGNOSTIC_ONLY
+            result.diagnostic_only = "diagnostic scale or assumption reading; derive before exporting"
     return result
 
 

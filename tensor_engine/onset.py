@@ -425,8 +425,8 @@ def gradient_cut(graph: Graph) -> frozenset[str]:
 def gradient_cuts(graph: Graph) -> tuple[frozenset[str], dict[str, frozenset]]:
     """What zeroes a loss gradient beyond the ops' terms (the certificate's trusted `ign` and `cut`): the tensors the
     loss ignores (`loss_ignored`), and per op (by output name) the slots (input index, `PARAM`) whose gradient is zero
-    at any value: flat (`Primitive.flat_at`), a detached parameter use, or one the loss is invariant to in its
-    parameter (`Invariances.null_uses`)."""
+    on the declared domain: flat (`Primitive.flat_at`), a detached parameter use, or one the loss is invariant to in its
+    parameter (`Invariances.null_uses`). Disjoint block cuts additionally require `ZERO_PRODUCTS`."""
     null = invariances(graph, dominated=eps_dominated(graph)).null_uses
 
     from .defn import blocks
@@ -1208,22 +1208,9 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
         if block_reading:
             # evaluate_resolved is an internal, unqualified sweep. Publish this phase's
             # readings without discarding the requirements of the scales being reread.
-            from .solve import _export_premises, _post_solve_premises, _state_upstream_premises, _withhold_refuted
-
-            def retained(premises):
-                return premises if unchanged else tuple(s for s in premises if s not in (blocks.MOMENTS, blocks.DOMAIN))
-
-            blocks.preserve_solution(e, derivation)
-            e.stated = tuple(dict.fromkeys(retained(derivation.stated) + e.stated))
-            e.param_stated = {p: retained(ps) for p, ps in derivation.param_stated.items()}
-            e.op_stated = {t: retained(ps) for t, ps in derivation.op_stated.items()}
-            # The reread cannot restore a coefficient the underlying solve refused.
-            e.issues = derivation.issues + [issue for issue in e.issues if issue not in derivation.issues]
-            e.unsettled = tuple(dict.fromkeys(derivation.unsettled + e.unsettled))
-            _withhold_refuted(e, derivation.refuted_premises)
-            if unchanged:
-                e.decided = tuple(dict.fromkeys(derivation.decided + e.decided))
-            else:
+            from .solve import _export_premises, _post_solve_premises, _state_upstream_premises
+            blocks.preserve_solution(e, derivation, unchanged=unchanged)
+            if not unchanged:
                 if core.available():
                     _post_solve_premises(e)
                 else:
@@ -1232,7 +1219,7 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
                 uses = blocks.joins(e.graph) if optimizer is None else None
                 _state_upstream_premises(e, optimizer, uses=uses)
                 # Re-evaluating the rows is not a new solve, even if the rows remain feasible.
-                e.block_boundary = blocks.DIAGNOSTIC_ONLY
+                e.diagnostic_only = "concat evidence changed since solving; derive again"
             _export_premises(e, derivation.gradient_sized, zero=provenance.zero_set(derivation))
 
     def read(t, v):

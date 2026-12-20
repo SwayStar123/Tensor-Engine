@@ -31,6 +31,14 @@ theorem fits_sound {ts ns : List Nat} (ok : fits ts ns) {actual : List Nat}
       · exact (nz (eq.trans z)).elim
       simp [eq,same]
 
+theorem tableSign_sound {lo hi : ℚ} {v : ℝ} (lower : (lo : ℝ) ≤ v) (upper : v ≤ (hi : ℝ)) :
+    Scalar.Holds (tableSign lo hi) v := by
+  constructor <;> simp only [tableSign, decide_eq_true_eq] <;> intro h
+  · exact le_trans (by exact_mod_cast h : (0 : ℝ) ≤ lo) lower
+  · exact le_trans upper (by exact_mod_cast h : (hi : ℝ) ≤ 0)
+  · exact lt_of_lt_of_le (by exact_mod_cast h : (0 : ℝ) < lo) lower
+  · exact lt_of_le_of_lt upper (by exact_mod_cast h : (hi : ℝ) < 0)
+
 theorem nonexpanding_sound {xs : List ℚ} (ok : nonexpanding xs) :
     ∀ q ∈ xs, ∀ x : ℝ, |(q : ℝ) * x| ≤ |x| := by
   simp only [nonexpanding, List.all_eq_true, decide_eq_true_eq] at ok

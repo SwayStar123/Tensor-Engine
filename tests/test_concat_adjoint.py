@@ -721,7 +721,8 @@ def _executed_mix(g, r):
 
 
 def _executed_reader(g, vals):
-    ctx = SimpleNamespace(ratios={}, size=lambda d: d.extent, factor=lambda _: 1., dtype=torch.float32)
+    ctx = SimpleNamespace(ratios={}, runtime_size=lambda *args: 1, size=lambda d: d.extent,
+                          factor=lambda _: 1., dtype=torch.float32)
     for op in g.ops[1:]:
         execute = primitives.of(op).defn(op).executes_as
         vals[op.output.name] = execute([vals[tensor.name] for tensor in op.inputs], None, ctx)
@@ -1626,7 +1627,8 @@ def test_table_checks_are_per_sweep_not_per_unit_requirement():
     assert few and visits(16) == 4 * few
 
 
-def test_table_broadcast_can_move_a_nominally_matching_cut():
+@pytest.mark.parametrize("runtime", [False, True])
+def test_table_broadcast_can_move_a_nominally_matching_cut(runtime):
     from tensor_engine.defn import blocks
     from tensor_engine.onset import gradient_free
     g = te.Graph()
@@ -1637,6 +1639,10 @@ def test_table_broadcast_can_move_a_nominally_matching_cut():
     left.producer.attrs.update(table_value=torch.ones(1, 1, 2))
     right = g.scale(v, te.Mono(), "wideV")
     right.producer.attrs.update(table_value=torch.ones(1, 1, 2, 3))
+    if runtime:
+        for tensor, shape in ((left, (1, 1, 2)), (right, (1, 1, 2, 3))):
+            tensor.producer.attrs.update(table_value=torch.ones(1, 1, 1, *shape[3:]),
+                                         table_selection=(("expand", shape),))
     a = g.concat([left, g.zero(x)], (j,), "A")
     b = g.concat([g.zero(v), right], (j, r), "B")
     g.loss(g.mix(a, b, j, "y"), MSE)
@@ -1671,8 +1677,11 @@ def test_one_table_is_serialized_once_per_shared_reading():
         y = g.scale(y, te.Mono(), f"tab{i}")
         y.producer.attrs.update(table_value=table)
     g.loss(y, MSE)
-    with rule_memo.scope(), patch.object(core, "ask", wraps=core.ask) as query:
+    from tensor_engine.defn import bounds
+    with rule_memo.scope(), patch.object(core, "ask", wraps=core.ask) as query, patch.object(
+            bounds, "_extrema", wraps=bounds._extrema) as extrema:
         assert blocks.guarded(g)
+    assert sum(c.args[0] is table for c in extrema.call_args_list) == 1
     requests = [c.args[0] for c in query.call_args_list]
     assert [int(r.split()[1]) for r in requests if r.startswith("blocks.tableValues ")] == [table.numel()]
     assert all(int(r.split()[1]) == 1 for r in requests if r.startswith("blocks.real "))
@@ -1684,7 +1693,10 @@ def test_a_scale_reread_cannot_revalidate_an_obsolete_freeze(monkeypatch):
     g, y = _two_blocks()
     g.loss(y, MSE)
     d = te.derive_for(g, te.ADAM)
+    from tensor_engine import certificate
     e = reading(d, d.scales)
+    assert ZERO_PRODUCTS in e.stated and ZERO_PRODUCTS in e.param_stated["W"]
+    assert any(certificate.token(ZERO_PRODUCTS.name) in line for line in certificate._premise_lines(e))
     assert ZERO_PRODUCTS in te.parameterize(e, te.ADAM)["W"].assumes
     with monkeypatch.context() as patch:
         patch.setattr(core, "_LIB", None)
@@ -1712,3 +1724,69 @@ def test_phase_reports_do_not_replace_the_optimizer_solution(delayed):
             with pytest.raises(ValueError) as attempt:
                 te.parameterize(view, opt)
             assert str(attempt.value) == str(original.value)
+
+
+def test_table_signs_are_shared_only_within_one_pass():
+    from tensor_engine.onset import gradient_free
+    g, y = _two_blocks(invalid=True)
+    table = torch.zeros(1, 1, 2, 3)
+    bad = g.tensors["bad"].producer
+    bad.attrs.update(table_value=table, table_divide=False)
+    a = g.tensors["A"].producer
+    a.inputs = a.inputs[::-1]
+    other = g.scale(g.tensors["Z"], te.Mono(), "other").producer
+    other.attrs.update(table_value=table)
+    g.loss(y, MSE)
+    with rule_memo.scope():
+        assert primitives.of(other).forward_zero(other, [False], None)
+        table.fill_(1)
+        assert not primitives.of(bad).forward_zero(bad, [False], None)
+        assert not gradient_free(g)
+    assert not gradient_free(g)
+
+
+@pytest.mark.parametrize("edit", ["core", "loss"])
+def test_outer_reading_caches_require_valid_evidence(monkeypatch, edit):
+    from tensor_engine.bounds import _independent
+    from tensor_engine.validate import first_step_reading
+    g, _ = _mix()
+    d = te.derive_for(g, te.ADAM)
+    assert first_step_reading(d, te.ADAM)[1].grad["W1"] == _independent(d, ()).grad["W1"] == te.Mono.of(width=-1)
+    if edit == "core":
+        monkeypatch.setattr(core, "_LIB", None)
+    else:
+        d.graph.loss(d.graph.tensors["mix_0"], MSE)
+    for cold in (False, True):
+        if cold:
+            d.orders_memo.clear()
+        with pytest.raises(DerivationError):
+            first_step_reading(d, te.ADAM)
+        assert isinstance(_independent(d, ()), DerivationError)
+
+
+def test_reader_label_keys_do_not_unfold_the_extent_tree():
+    from dataclasses import replace
+    from tensor_engine.defn import blocks
+
+    class Counted(int):
+        hits = 0
+
+        def __hash__(self):
+            Counted.hits += 1
+            return super().__hash__()
+
+    def position():
+        size = Counted(1)
+        for _ in range(12):
+            size = ("add", size, size)
+        return replace(t.P, extent=size)
+
+    g, y = _two_blocks(False)
+    op = y.producer
+    original = primitives.of(op).defn(op)
+    a, b = [t.Input((t.B, position(), *n.labels[2:]), n.index)
+            for n in t.walk(original.out) if isinstance(n, t.Input)]
+    d = t.Defn(t.ein((t.B, position(), *original.out.labels[2:]), a, b))
+    joins = [(x.producer, blocks._join(x.producer)) for x in op.inputs]
+    assert blocks._pair(op, d, 0, joins) == "true"
+    assert Counted.hits < 3 * 12

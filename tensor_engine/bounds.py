@@ -135,7 +135,11 @@ def _unbuilt(d, axis: str, optimizer) -> dict[str, str] | str:
 def _independent(d, ops: tuple[str, ...]):
     """``d`` read with ``ops``' activation sums contracting independently, every other as ``d`` reads it
     (`readings.reading`), memoised on ``d``. A refusal is returned, not raised."""
-    key = ("independent activations", ops, d.assumptions)
+    from .onset import reading_key
+    try:
+        key = ("independent activations", ops, d.assumptions, reading_key(d))
+    except (*REFUSALS, ValueError) as error:
+        return error
     if key not in d.orders_memo:
         alignments = dict(d.assumptions.activation_alignments) | dict.fromkeys(ops, Coherence.INDEPENDENT)
         try:

@@ -12,7 +12,7 @@ from functools import lru_cache
 from .. import core
 from ..activations import ACTIVATIONS
 from . import term
-from .memo import IdentityKey, dependent
+from .memo import IdentityKey, dependent, per_pass
 
 
 # A replacement executor under an old registry key does not inherit the original function's guarantees.
@@ -86,7 +86,7 @@ def _dtype(precision: str):
                 if str(t) == f"torch.{precision}")
 
 
-@dependent
+@per_pass
 def _table_sign(handle, precision):
     """Reuse a recorded table's range across all occurrences in this reading."""
     import torch
@@ -95,10 +95,10 @@ def _table_sign(handle, precision):
         x = x.to(_dtype(precision)).double()
     if not x.isfinite().all():
         return None
-    if not x.numel():
+    if not x.numel() or not core.available():
         return "0 0 0 0"
     lo, hi = x.min().item(), x.max().item()
-    return f"{int(lo >= 0)} {int(hi <= 0)} {int(lo > 0)} {int(hi < 0)}"
+    return core.ask(f"blocks.tableSign {_number(lo)} {_number(hi)}")
 
 
 @dependent
