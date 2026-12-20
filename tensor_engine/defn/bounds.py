@@ -13,7 +13,7 @@ from .. import core
 from ..activations import ACTIVATIONS
 from ..graph import total_size
 from . import term
-from .memo import IdentityKey, dependent, fact, per_pass, term_for
+from .memo import IdentityKey, dependent, fact, per_pass, term_for, watch_value
 from .scalar import _function, _list, _nonempty, _number
 
 
@@ -81,6 +81,7 @@ def _extrema(table):
 
 @per_pass
 def _shared_extrema(handle):
+    watch_value(handle)
     return _extrema(handle.value)
 
 

@@ -682,10 +682,10 @@ def test_a_direction_alone_cannot_transport_a_gradient_cut(monkeypatch, fault):
 
 
 def test_a_native_zero_cut_cannot_survive_core_removal_in_the_same_scope(monkeypatch):
-    g, _ = _mix()
-    v = g.tensors["V0"]
-    w = g.linear(g.tensors["Vx"], v.dims, "w")
-    g.loss(g.mul(w, g.zero(v), "dead"), MSE)
+    # Exercise a cut actually supplied by disjoint blocks, not an unrelated sibling zero.
+    g, y = _two_blocks()
+    w = g.linear(g.tensors["x"], y.dims, "w")
+    g.loss(g.mul(w, y, "dead"), MSE)
     ctx = solve._EvalContext(g, Assumptions(gradient_scale="init"), {})
     scales = {p: solve.ParamScales(te.Mono(), te.Mono(), te.Mono()) for p in g.params}
 
@@ -1345,6 +1345,11 @@ def test_qualification_indexes_mismatched_join_consumers_once():
         solve._state_upstream_premises(e, None, uses=joins)
         assert g.ops.visits == 2 * len(g.ops)
         assert all(CONTRACTED_CONCAT_AXIS in e.param_stated[p] for p in g.params)
+        e.grad = dict.fromkeys(g.tensors, te.Mono())
+        e.assumptions = Assumptions(gradient_scale="training")
+        g.ops.visits = 0
+        assert not solve._concat_consumers(e, te.ADAM, {})
+        assert g.ops.visits <= 3 * len(g.ops)
 
 
 def test_conditional_freezes_and_unreached_parameters_survive_phase_views():
@@ -1790,3 +1795,110 @@ def test_reader_label_keys_do_not_unfold_the_extent_tree():
     joins = [(x.producer, blocks._join(x.producer)) for x in op.inputs]
     assert blocks._pair(op, d, 0, joins) == "true"
     assert Counted.hits < 3 * 12
+
+
+def test_a_scalar_read_before_the_first_plan_also_watches_its_table():
+    g, y = _two_blocks(invalid=True)
+    table = torch.zeros(1, 1, 2, 3)
+    bad = g.tensors["bad"].producer
+    bad.attrs.update(table_value=table, table_divide=False)
+    a = g.tensors["A"].producer
+    a.inputs = a.inputs[::-1]
+    g.loss(y, MSE)
+
+    def rates():
+        rules = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)
+        return rules["W"].lr, rules["Z"].lr
+
+    with rule_memo.scope():
+        assert primitives.of(bad).forward_zero(bad, [False], None)
+        table.fill_(1)
+        warm = rates()
+    assert warm == rates() == (te.Mono(), te.Mono())
+
+
+@pytest.mark.parametrize("backward", [False, True])
+def test_siblings_sharing_only_a_source_do_not_import_block_masks(backward):
+    from tensor_engine.assumptions import ZERO_PRODUCTS
+
+    def head(with_mix):
+        g, y = _two_blocks(disjoint=False)
+        x = g.tensors["x"]
+        if with_mix:
+            g.loss(y, MSE)
+        small = te.Mono.of(width=-1)
+        if backward:
+            w = g.linear(x, g.dims["r"], "head")
+            g.loss(g.scale(w, small), MSE)
+            g.loss(g.mul(w, g.zero(w), "silent"), MSE)
+        else:
+            u = g.add(g.mul(x, g.zero(x), "silent"), g.scale(x, small), "u")
+            g.loss(g.linear(u, g.dims["r"], "head"), MSE)
+        d = te.derive_for(g, te.ADAM)
+        rule = te.parameterize(d, te.ADAM)["head"]
+        assert ZERO_PRODUCTS not in rule.assumes
+        return d.grad["head"], rule.init_std, rule.eps
+
+    assert head(True) == head(False)
+
+
+@pytest.mark.parametrize("edit", ["core", "rewire"])
+def test_ray_and_rendered_rules_reject_the_same_stale_evidence(monkeypatch, edit):
+    from tensor_engine.parameterization import refusal
+    from tensor_engine.sde import Undetermined
+    g, y = _two_blocks()
+    v = g.input("v", y.dims, encoding="dense")
+    small = g.scale(v, te.Mono.of(width=-1), "small")
+    g.loss(g.linear(g.add(y, small, "u"), g.dims["s"], "head"), MSE)
+    for name in ("W", "Z"):
+        g.loss(g.tensors[name], MSE)
+    d = te.derive_for(g, te.ADAM)
+    ray = {"width": 1}
+    assert d.exponent_at("sigma", "head", ray) == d.rules_along(ray)["sigma[head]"] == 1
+    if edit == "core":
+        monkeypatch.setattr(core, "_LIB", None)
+    else:
+        a = d.graph.tensors["A"].producer
+        a.inputs = a.inputs[::-1]
+    for view in (d, init_reading(d)):
+        why = refusal(view, te.ADAM)
+        assert isinstance(why, DerivationError)
+        for result in (view.rules_along(ray), view.exponent_at("sigma", "head", ray)):
+            assert isinstance(result, Undetermined) and result.reason == str(why)
+        with pytest.raises(DerivationError) as raised:
+            te.parameterize(view, te.ADAM)
+        assert str(raised.value) == str(why)
+
+
+def test_overlapping_label_roots_share_their_structural_keys():
+    from dataclasses import replace
+
+    class Counted(int):
+        hits = 0
+
+        def __hash__(self):
+            Counted.hits += 1
+            return super().__hash__()
+
+    def chain(n):
+        size = Counted(1)
+        labels = []
+        with rule_memo.scope():
+            for i in range(n):
+                size = ("add", size, Counted(i + 1))
+                labels.append(replace(t.P, extent=size))
+        return labels
+
+    roots = chain(64)
+    assert len(set(map(hash, roots))) == len(roots)
+    assert Counted.hits < 6 * len(roots)
+    assert all(v._extent.value[1] is u._extent.value for u, v in zip(roots, roots[1:]))
+    assert roots == chain(64)
+
+
+def test_phase_projection_does_not_repeat_the_zero_limit():
+    g, _ = _mix()
+    d = te.derive_for(g, te.ADAM, init={"V1": "zero"})
+    phase = init_reading(d)
+    again = init_reading(phase)
+    assert phase.scales == again.scales and phase.grad == again.grad

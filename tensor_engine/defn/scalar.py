@@ -12,7 +12,7 @@ from functools import lru_cache
 from .. import core
 from ..activations import ACTIVATIONS
 from . import term
-from .memo import IdentityKey, dependent, per_pass
+from .memo import IdentityKey, dependent, per_pass, watch_value
 
 
 # A replacement executor under an old registry key does not inherit the original function's guarantees.
@@ -90,6 +90,7 @@ def _dtype(precision: str):
 def _table_sign(handle, precision):
     """Reuse a recorded table's range across all occurrences in this reading."""
     import torch
+    watch_value(handle)
     x = torch.as_tensor(handle.value, dtype=torch.float64)
     if precision != "exact":
         x = x.to(_dtype(precision)).double()

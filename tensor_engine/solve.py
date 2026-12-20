@@ -660,6 +660,11 @@ class Derivation(DesiderataReport):
         """Why the whole derivation has no reading along this direction."""
         if refusal := self.outside_domain or _domain_refusal(self.ray_limits, rates):
             return refusal
+        try:
+            adjoint_blocks.check_binding(self, export=True)
+        except DerivationError as error:
+            from .sde import Undetermined
+            return Undetermined(str(error))
         return None if self.face_readings is None else self.face_readings.skipped_refusal(rates)
 
     def _point_along(self, rates: Mapping[str, Fraction]) -> dict[Var, Fraction] | Undetermined:
@@ -3165,6 +3170,12 @@ def _export_premises(d: Derivation, gradient_sized, decided: frozenset = frozens
         structure = _init_structure(d.graph, zero, d.assumptions)
         placed: dict[int, list[Stated]] = {}
         by_rule = _premises_by_rule(d, structure, gradient_sized, decided, placed)
+        # A zero can also remove an alternative on a downstream or shared
+        # input's row, even when the concat backward is not on its rule path.
+        if adjoint_blocks.permanent(d.graph):
+            for name in adjoint_blocks.region(d.graph)[1] & d.params.keys():
+                d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (ZERO_PRODUCTS,)))
+            d.stated = tuple(dict.fromkeys(d.stated + (ZERO_PRODUCTS,)))
         outputs = {id(op): op.output.name for op in d.graph.ops}
         d.op_stated = {**d.op_stated, **{outputs[at]: tuple(dict.fromkeys(d.op_stated.get(outputs[at], ()) + tuple(found)))
                                          for at, found in placed.items() if found}}
@@ -4837,28 +4848,20 @@ def _withhold_refuted(d, refuted):
                        for use, stated in d.op_stated.items()}
 
 
-def _concat_built(d: Derivation, optimizer, geometry, op: Op) -> list | None:
+def _concat_built(d: Derivation, optimizer, geometry, op: Op, readers, losses, uses, later_params) -> list | None:
     """Each part's training gradient slice as ``op``'s readers build it: the largest of their grown parts, alike
     (column response 0) or at G_r + x_i - x_cat (1), and their init parts, alike. None (undecided) unless every reader
     is a trainable matrix use contracting the joined axis, of declared response (a response-1 one used once), with no
     parameter after them and contributions reaching G: else other ops, uses or deeper updates shape the slices."""
-    graph = d.graph
-    readers = [r for r in graph.ops if op.output in r.inputs]
-    if (op.output in graph.loss_inputs or not contracts_joined_axis(op, readers)
+    if (op.output in losses or not contracts_joined_axis(op, readers)
             or not all(r.param is not None and r.param.is_matrix and r.param.trainable and r.param.name in d.params
                        and d.params[r.param.name].mu is not None and d.grad[r.output.name] is not None
                        for r in readers)):
         return None
     responses = [optimizer.column_response(r.param, geometry[r.param.name]) for r in readers]
-    if any(c is None or c == 1 and sum(u.param is not None and u.param.name == r.param.name for u in graph.ops) > 1
+    if any(c is None or c == 1 and uses[r.param.name] > 1 or r.output in later_params
            for r, c in zip(readers, responses)):
         return None
-    reached = {r.output for r in readers}
-    for later in graph.ops:
-        if reached.intersection(later.inputs):
-            if later.param is not None:
-                return None
-            reached.add(later.output)
 
     def contribution(r: Op, scales: ParamScales):
         factor = _use_factor(r, d.evaluated_factors) if r.has_factor else None
@@ -4877,7 +4880,9 @@ def _concat_built(d: Derivation, optimizer, geometry, op: Op) -> list | None:
     if not g.le(mono_max(alike + proportional)):
         return None
     x_cat = d.trained(op.output.name)
-    return [mono_max(alike + [p + d.trained(t.name) - x_cat for p in proportional]) for t in op.inputs]
+    common, relative = mono_max(alike), mono_max(proportional)
+    return [mono_max(v for v in (common, None if relative is None else relative + d.trained(t.name) - x_cat)
+                     if v is not None) for t in op.inputs]
 
 
 def _state_upstream_premises(d: Derivation, optimizer, uses=None) -> None:
@@ -4930,12 +4935,23 @@ def _concat_consumers(d: Derivation, optimizer, geometry) -> frozenset:
     graph = d.graph
     concats = [op for op in graph.ops if INPUT_PROPORTIONAL_UPDATE in primitives.of(op).stated(op, d.assumptions)]
     undecided, decisions, decided = False, [], set()
+    if not concats:
+        return frozenset()
+    from .defn.premises import consumers
+    index = consumers(graph, len(graph.ops))
+    losses = set(graph.loss_inputs)
+    uses = Counter(op.param.name for op in graph.ops if op.param is not None)
+    later_params = set()
+    for reader in reversed(graph.ops):
+        if reader.param is not None or reader.output in later_params:
+            later_params.update(reader.inputs)
     paired = adjoint_blocks.peers(graph)
     for op in concats:
         if op in paired:   # a block restriction, not a premise about a weight's updates
             continue
         g = d.grad[op.output.name]
-        built = None if g is None else _concat_built(d, optimizer, geometry, op)
+        built = None if g is None else _concat_built(
+            d, optimizer, geometry, op, index.get(op.output, ()), losses, uses, later_params)
         undecided |= built is None and g is not None
         if built is None:
             continue

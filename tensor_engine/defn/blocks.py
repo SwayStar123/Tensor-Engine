@@ -410,7 +410,19 @@ def _plans(graph, native, length):
         if join.output not in placed:
             pending.add(join)
             del found[join]
-    region = (frozenset(t.name for t in graph.tensors.values() if t in seen),
+    # Real arithmetic is required on the whole component, but only
+    # propagate masks on paths into or out of a checked reader. A sibling
+    # sharing a graph input has neither its operands nor its cotangent.
+    before = {op.output for op in forward if op.output in seen}
+    after = before.copy()
+    if before:
+        for op in reversed(graph.ops):
+            if op.output in before:
+                before.update(op.inputs)
+        for op in graph.ops:
+            if any(t in after for t in op.inputs):
+                after.add(op.output)
+    region = (frozenset(t.name for t in before | after if t in seen),
               frozenset(p for p in graph.params if p in seen))
     return (found, pending, {op: v for op, v in forward.items() if op.output in seen},
             {op: peer for op, peer in found.items() if op.output in seen}, region)

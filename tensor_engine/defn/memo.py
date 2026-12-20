@@ -125,7 +125,8 @@ def invalidate(owner=None, key=None):
 class TupleIndex:
     """Intern immutable count-expression DAGs without hashing their unfolded trees."""
 
-    def __init__(self):
+    def __init__(self, make=tuple):
+        self.make = make
         self.ids = {}
         self.nodes = {}
         self.values = []
@@ -149,7 +150,7 @@ class TupleIndex:
                 key = value
             slot = self.ids.setdefault(key, len(self.ids))
             if slot == len(self.values):
-                self.values.append(tuple(self.values[k] for k in key) if isinstance(value, tuple) else value)
+                self.values.append(self.make(tuple(self.values[k] for k in key)) if isinstance(value, tuple) else value)
             self.nodes[id(value)] = value, slot
         return self.nodes[id(root)][1]
 
@@ -216,7 +217,18 @@ def watch(tables):
     state = _current.get()
     if state is not None:
         for t in tables:
-            state.tables[t] = table_key(t)
+            if t not in state.tables:
+                state.tables[t] = table_key(t)
+
+
+def watch_value(handle):
+    """Observe the table before the first scalar fact, even outside block analysis."""
+    import sys
+    import numpy as np
+    if _current.get() is not None:
+        torch = sys.modules.get("torch")
+        if isinstance(handle.value, np.ndarray) or torch is not None and isinstance(handle.value, torch.Tensor):
+            watch((handle,))
 
 
 _segment = ContextVar("fixed_data", default=None)

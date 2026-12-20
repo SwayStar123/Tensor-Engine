@@ -24,18 +24,39 @@ from types import SimpleNamespace
 from dataclasses import dataclass, field
 
 from ..errors import DerivationError
-from .memo import IdentityKey, TupleIndex, fact
+from .memo import TupleIndex, fact, table
 from ..exponents import ONE, Mono, is_mono
 from ..graph import Dim, Reduction
 
 BATCH, POSITION, KEY, FEATURE, ENTRIES, STORAGE = "b", "p", "k", "f", "e", "s"
 
 
-@fact
-def _extent_key(handle):
-    index = TupleIndex()
-    root = index.key(handle.value)
-    return root, tuple(index.ids)
+class _Extent:
+    """One node shared by all extent roots of the pass. Exact comparison
+    between passes uses a common index, never just a hash."""
+    __slots__ = ("value", "code")
+
+    def __init__(self, parts):
+        self.code = hash(parts)
+        self.value = tuple(x.value if isinstance(x, _Extent) else x for x in parts)
+
+    def __hash__(self):
+        return self.code
+
+    def __eq__(self, other):
+        if self is other:
+            return True
+        if not isinstance(other, _Extent) or self.code != other.code:
+            return False
+        index = TupleIndex()
+        return index.key(self.value) == index.key(other.value)
+
+    def __reduce__(self):
+        return _extent_key, (self.value,)
+
+
+def _extent_key(value):
+    return table(_extent_key).setdefault(_Extent, TupleIndex(_Extent)).canonical(value)
 
 
 @dataclass(frozen=True)
@@ -45,7 +66,7 @@ class Label:
     dim: Dim | None = None
     count: Mono | None = None
     extent: object = field(default="infer", compare=False)
-    _extent: object = field(init=False, repr=False, hash=False)
+    _extent: object = field(init=False, repr=False)
     packed: tuple[Label, ...] = ()
     attr: tuple = ()        # graph attribute and axis naming this dim, or several such pairs
     width: int | None = None        # a position label's executed axes (None: the run the other labels leave)
@@ -53,7 +74,7 @@ class Label:
     def __post_init__(self):
         # Equality still includes the whole extent. Avoid unfolding count DAGs
         # on each hash or when comparing independently constructed labels.
-        key = _extent_key(IdentityKey(self.extent)) if isinstance(self.extent, tuple) else self.extent
+        key = _extent_key(self.extent) if isinstance(self.extent, tuple) else self.extent
         object.__setattr__(self, "_extent", key)
 
     @property

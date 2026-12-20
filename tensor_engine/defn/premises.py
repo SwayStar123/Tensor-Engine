@@ -54,7 +54,7 @@ def issues(definition, op, assumptions):
 
 
 @dependent
-def _consumers(graph, length):
+def consumers(graph, length):
     by_tensor = {}
     for reader in graph.ops:
         for tensor in dict.fromkeys(reader.inputs):
@@ -74,7 +74,7 @@ def upstream_stated(out, primitive, op, d, optimizer):
     if isinstance(out, term.Move) and isinstance(out.ix, term.Cat) and INPUT_PROPORTIONAL_UPDATE in primitive.stated(op):
         if op in blocks.peers(d.graph):
             return ()
-        readers = _consumers(d.graph, len(d.graph.ops)).get(op.output, ())
+        readers = consumers(d.graph, len(d.graph.ops)).get(op.output, ())
         return () if contractions.contracts_joined_axis(op, readers) else (CONTRACTED_CONCAT_AXIS,)
     # The copy adjoint can use scale invariance only for a collapse (no target features).
     if (p := product(out)) and p.feature_mix and p.stream is None and not any(

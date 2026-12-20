@@ -1185,6 +1185,8 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
     `NoLimit` where a row has none."""
     if derivation.outside_domain is not None:
         return derivation
+    if derivation.phase_solution is not None and not derivation.diagnostic_only:
+        derivation = derivation.phase_solution
     zero = zero_init_params(derivation)
     a = replace(derivation.assumptions, gradient_scale=gradient_scale)
     from .defn import blocks

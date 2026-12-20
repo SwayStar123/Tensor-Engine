@@ -928,9 +928,12 @@ def _frozen_blocks(edit):
     graph, y = _two_blocks()
     graph.loss(y, MSE)
     d = _derive(graph)
-    if edit:
+    if edit == "diagnostic":
+        from tensor_engine.readings import reading
+        d = reading(d, d.scales, gradient_scale="init")
+    elif edit:
         d.graph.loss(d.graph.tensors["W"], MSE)
-    return blocks.check_binding(d)
+    return blocks.check_binding(d, export=True)
 
 
 def _unit_blocks(disjoint):
@@ -1044,8 +1047,9 @@ DERIVE = {
                 (solve.CertificateValidationError, solve._UnverifiedInits))),
     "tensor_engine.defn.blocks:keep": Plant(
         lambda: blocks.keep([[1, -1]]), lambda: blocks.keep([[1]]), raises=onset.NoLimit, core=True),
-    "tensor_engine.defn.blocks:check_binding": Plant(
-        lambda: _frozen_blocks(True), lambda: _frozen_blocks(False), raises=DerivationError, core=True),
+    "tensor_engine.defn.blocks:check_binding": tuple(
+        Plant(lambda edit=edit: _frozen_blocks(edit), lambda: _frozen_blocks(False), raises=DerivationError, core=True)
+        for edit in (True, "diagnostic")),
     "tensor_engine.solve:_build_rows": (
         *guards(_derive, ("mlp",), [
             ("unit_sum",), ("mlp", [("_delta_terms", _minimum_added(solve._delta_terms))]),
