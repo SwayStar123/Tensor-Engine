@@ -148,8 +148,8 @@ theorem lerp_lands (hk : op.kind = "lerp") {ch : String}
   intro s
   rcases hch with rfl | rfl | rfl | rfl <;> rcases oa with _ | oa <;> rcases ob with _ | ob <;>
   simp [lerpD, chanMu, delta, hk, RuleSet.runDelta, eval, nth, need, evalArgs, claimComponents, presentEach,
-    Claims.LERP_DELTA, combinations, Claim.present, Claim.exponent, Claim.termValue, actOn, actingRoutes, route,
-    emitAll, Env.var, emit, Dom]
+    Claims.GAIN_DELTA, combinations, Claim.present, Claim.exponent, Claim.termValue, actOn, actingRoutes, route,
+    emitAll, Env.var, emit, Dom, List.append_assoc]
   all_goals first
     | (refine ⟨_, _, rfl, [], ?_⟩; simp; done)
     | (refine ⟨_, _, rfl, _, rfl, ?_⟩; simp [or_and_right, exists_or]; try
