@@ -469,12 +469,17 @@ def chart_paths():
     return _paths("chart_paths")
 
 
+def copy_paths():
+    return _paths("copy_paths")
+
+
 def uniform(op, defn, values):
-    from ..uniform_value import Uniform
+    from ..uniform_value import Uniform, ZERO_VALUE
     # Carry uncertainty across boundaries even when the value reader returns None.
     # Overwrite on every visit: the live zero flags can change between onset steps.
     if not core.available():
         return None
+    copy_paths().pop(op, None)
     paths = uniform_paths()
     paths[op.output] = any(v is not None or paths.get(t, t.producer is not None)
                            for t, v in zip(op.inputs, values))
@@ -483,15 +488,13 @@ def uniform(op, defn, values):
     from .program import require
     charts = chart_paths()
     charts.pop(op.output, None)
-    if any(t in charts for t in op.inputs):
-        charts[op.output] = None
+    # ZERO_VALUE can bypass uniform() altogether. Such an edge
+    # terminates an earlier path unless the chart itself just emitted it.
+    if any(t in charts and (v is not ZERO_VALUE or charts[t]) for t, v in zip(op.inputs, values)):
+        charts[op.output] = False
         if (leaf := activation(defn.out)) and leaf.flat:
-            source, = op.inputs
-            # Only the actual port's current value or immediate symmetric
-            # chart law can cover a flat half-line. No evidence survives a join.
-            known = all(v is not None for v in values)
-            require(known or (leaf.homogeneity_claim and charts.get(source)), defn.out,
-                    "a support law across a flat registry boundary")
+            require(all(v is not None for v in values), defn.out,
+                    f"a support law across a flat registry boundary at {op.output.name}")
     t = defn.out
     if isinstance(added(t), term.Const) and not op.has_factor:
         from ..jets import Jet

@@ -69,7 +69,7 @@ def registry_paths(out):
             elif n.fn.partition("@")[0] in ACTIVATIONS:
                 if a in ports or a in paths and not ACTIVATIONS[n.fn].flat:
                     paths.add(n)
-    return paths
+    return ports, paths
 
 
 def cuts(out):

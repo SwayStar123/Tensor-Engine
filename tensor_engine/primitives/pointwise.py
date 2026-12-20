@@ -7,36 +7,17 @@ from ..defn import regions, rules, scalar, term
 from ..defn.canonical import rebuild
 from ..defn.program import require
 from ..defn.run import interpret
-from .base import ANY, FEATURES, PARAM, SHIFTS, Dependence, Primitive, Sums, _upstream, passes, rescaled, scoped_memo
-
-
-def _direct_flip(t):
-    """An untied fresh parameter flipping its own output; no recursive search."""
-    from ..defn.writes import fresh
-    from . import of
-    op = t.producer
-    if op and op.param and not op.param.tied and fresh(op) and PARAM in of(op).odd_slots(op):
-        return op.param.name
-    return None
+from .base import ANY, FEATURES, SHIFTS, Dependence, Primitive, Sums, _upstream, passes, rescaled
 
 
 def _copy_path(source):
-    """Stop at copied slices or a join without distinct certified sign flips."""
+    """Stop at a copy, a join without a joint support law or a nonlinear interior."""
     from . import of
-    known = scoped_memo("region copy paths")
+    known = scalar.copy_paths()
     for op in _upstream(source, known):
-        # No variation transfer through an interior nonlinearity: a whole
-        # input range can collapse before the final map, even with fresh flips.
-        blocked = any(t.producer is not None and
-                      (known[t.producer] or not of(t.producer).affine(t.producer)) for t in op.inputs)
-        if not blocked and len(op.inputs) > 1:
-            flips = set()
-            for t in op.inputs:
-                flip = _direct_flip(t)
-                if flip is None or flip in flips:
-                    blocked = True
-                    break
-                flips.add(flip)
+        blocked = len(op.inputs) > 1 or any(
+            t.producer is not None and (known[t.producer] or not of(t.producer).affine(t.producer))
+            for t in op.inputs)
         rule = of(op)
         # Reduction cardinality alone never establishes the output support.
         if not blocked and not rule.affine(op):
@@ -86,11 +67,9 @@ class Pointwise(Primitive):
             paths = scalar.uniform_paths()
             ok = op.output in paths and not paths.get(source, source.producer is not None) and not _copy_path(source)
         require(ok, op.attrs["region"], "a uniform-input onset certificate for the value and derivative")
-        # Only a linear transport of a fresh flip has both symmetry and
-        # the chart's nonzero moment at this very output. Never reuse an
-        # initial value after the current structural sweep loses it.
+        # A local moment does not certify support at a later flat piece.
         scalar.uniform_paths()[op.output] = True
-        scalar.chart_paths()[op.output] = bool(self.linear_inputs(op)) and _direct_flip(source) is not None
+        scalar.chart_paths()[op.output] = True
         return value
 
     def rescaling(self, op):

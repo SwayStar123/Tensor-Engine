@@ -595,7 +595,9 @@ def test_repeated_and_independent_singleton_logit_sources():
         return g
 
     # Even independent logits need a support-transfer law after nonlinear reduction.
-    assert onset(graph(False, normalized=False)).update["last"] == 1
+    # Even distinct draws do not prove nondegenerate support of a join.
+    with pytest.raises(DerivationError, match="uniform-input onset"):
+        onset(graph(False, normalized=False))
     with pytest.raises(DerivationError, match="uniform-input onset"):
         onset(graph(False))
     for reuse in (True, "alias"):
@@ -820,7 +822,6 @@ def test_split_registry_partial_does_not_reset_the_reverse_seed():
 
 
 def test_flat_registry_leaves_need_a_support_law_after_composition():
-    from tensor_engine.onset import onset
     g, h, x = _lift()
     v = x
     for fn in ("abs", "sigmoid", "exp", "exp", "hardsigmoid"):
@@ -828,10 +829,9 @@ def test_flat_registry_leaves_need_a_support_law_after_composition():
     with pytest.raises(DerivationError, match="registry boundary"):
         g.define(t.Defn(v), [h], "saturated")
     a = g.act(h, "abs", "positive")
-    y = g.define(t.Defn(co("relu", co("neg", x))), [a], "dead")
-    g.loss(g.linear(y, g.dim("out"), "last"))
+    # The reflected port is now rejected before the registered instruction binds.
     with pytest.raises(DerivationError, match="registry boundary"):
-        onset(g)
+        g.define(t.Defn(co("relu", co("neg", x))), [a], "dead")
 
 
 def test_separate_chart_applications_do_not_reset_the_reverse_seed():
@@ -1023,14 +1023,26 @@ def test_linear_scalars_preserve_the_clt_sum(expr):
         assert summed(expr)[-1] == [(("s",), ("s: along n",))]
 
 
-def test_disjoint_support_cannot_be_repaired_by_a_fresh_draw():
+def test_a_fresh_draw_does_not_discharge_upstream_chart_support():
     from tensor_engine.onset import onset
     g, h, x = _lift()
-    a = g.define(t.Defn(co("neg", co("mul", x, co("add", c(1), co("sq", x))))), [h], "opposite")
-    p = g.mul(g.act(h, "relu", "left"), g.act(a, "relu", "right"), "disjoint")
+    a = g.define(t.Defn(co("sub", x, co("mul", x, c(2)))), [h], "opposite")
+    p = g.mul(h, a, "product")
     z = g.linear(p, h.dims, "fresh")
-    g.loss(g.linear(g.act(z, "relu", "dead"), g.dim("out"), "last"))
-    with pytest.raises(DerivationError, match="flat registry boundary"):
+    g.loss(g.linear(g.act(z, "relu", "after_join"), g.dim("out"), "last"))
+    with pytest.raises(DerivationError, match="flat registry boundary at after_join"):
+        onset(g)
+
+
+def test_later_sweeps_cannot_assume_a_fresh_sign_flip():
+    from tensor_engine.onset import onset
+    g, h, x = _lift()
+    u = g.linear(h, h.dims, "u", zero_init=True)
+    z = g.linear(u, u.dims, "w")
+    b = g.define(t.Defn(co("sub", x, co("neg", x))), [z], "scaled")
+    y = g.add(z, g.act(b, "relu", "dead"), "live")
+    g.loss(g.linear(y, g.dim("out"), "last"))
+    with pytest.raises(DerivationError, match="flat registry boundary at dead"):
         onset(g)
 
 
@@ -1058,9 +1070,9 @@ def test_standalone_queries_keep_live_chart_values():
 
 
 def test_shared_prefix_is_walked_once_without_recursive_flip_search(monkeypatch):
-    from tensor_engine.defn import memo
+    from tensor_engine.onset import zero_at_init
     from tensor_engine.primitives import pointwise
-    g, h, _ = _lift()
+    g, h, x = _lift()
     for i in range(1100):
         h = g.scale(h, Mono(), f"s{i}", base_factor=1.)
     seen = []
@@ -1072,7 +1084,27 @@ def test_shared_prefix_is_walked_once_without_recursive_flip_search(monkeypatch)
         return order
 
     monkeypatch.setattr(pointwise, "_upstream", track)
-    with memo.scope():
-        assert not pointwise._copy_path(h)
-        assert not pointwise._copy_path(h)
-    assert seen == g.ops
+    prefix = list(g.ops)
+    for i in range(4):
+        g.define(t.Defn(co("mul", x, c(.5))), [h], f"region{i}")
+    zero_at_init(g)
+    assert seen == prefix
+
+
+
+def test_standalone_chart_paths_reset_at_exact_zero_edges():
+    from tensor_engine.onset import zero_at_init
+
+    def graph():
+        g, h, x = _lift()
+        b = g.define(t.Defn(co("sq", x)), [h], "square")
+        z = g.linear(b, b.dims, "bridge")
+        y = g.act(g.act(z, "sigmoid", "gate"), "relu", "tail")
+        g.loss(g.linear(y, g.dim("out"), "last"))
+        return g
+
+    g = graph()
+    for _ in range(2):
+        with pytest.raises(DerivationError, match="flat registry boundary at tail"):
+            zero_at_init(g)
+        assert zero_at_init(g, zero={"bridge"}) == zero_at_init(graph(), zero={"bridge"})

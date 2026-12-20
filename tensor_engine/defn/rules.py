@@ -435,7 +435,7 @@ def read(t: term.Term, *, declared=None) -> Reading:
     """A rule circuit. Summary cuts expose operand terms, so producers may themselves be compound."""
     from . import regions
     regions.validate_inputs(t)
-    paths = regions.registry_paths(t)
+    ports, paths = regions.registry_paths(t)
     known, sources = {}, {}
     # Scope and selection readers bind the exact shared body, outside TermEval's arithmetic.
     if not any(isinstance(x, (term.Fold, term.Rec, term.Sel)) for x in term.walk(t)):
@@ -446,6 +446,8 @@ def read(t: term.Term, *, declared=None) -> Reading:
         t = proposal
 
     cuts, boundaries = regions.cuts(t)
+    # Port isometries of a registered chain keep the base multiplier contract.
+    signed_ports = {a for b in boundaries for a in b.args if sources.get(a, a) in ports}
 
     chart = summary(regions.transfer, 1)
     # A local rule must reproduce its complete declared program (including table contracts).
@@ -462,7 +464,7 @@ def read(t: term.Term, *, declared=None) -> Reading:
             from ..primitives.act import executed
             return Reading(node, tuple(map(visit, node.args)), program.activation(original.fn), activation(),
                            domain=lambda op: executed(op) == original.fn)
-        if not use_chart or base is None or base is node or node.labels != base.labels:
+        if not use_chart or node in signed_ports or base is None or base is node or node.labels != base.labels:
             return None
         operand = visit(base)
         return Reading(node, (operand,), regions.builder(original, operand.source), chart)
@@ -471,6 +473,15 @@ def read(t: term.Term, *, declared=None) -> Reading:
         if node not in known:
             cell = _instruction(node, lambda x: visit(_peer_source(x)), region)
             original = sources.get(node, node)
+            if node in signed_ports and isinstance(node, term.Co) and cell.build is not None:
+                build = cell.build
+
+                def reflect(g, name, factor, x):
+                    from ..primitives.base import entry_ceiling, entry_floor
+                    require(entry_floor(x) is None and entry_ceiling(x) is None, original,
+                            "support under sign reflection at a registry boundary")
+                    return build(g, name, factor, x)
+                cell = replace(cell, build=reflect)
             known[node] = cell if cell.node is original else replace(cell, original=original)
         return known[node]
     return visit(t)
