@@ -71,6 +71,7 @@ def _shapes(join):
     known = table(_shapes)
     index = known.setdefault(TupleIndex, TupleIndex())
     invalid = known.setdefault("invalid", set())
+    conflicts = known.setdefault("conflicts", set())
     nested = known.setdefault("nested", {})
     pending = list(join.inputs)
     while pending:
@@ -102,6 +103,7 @@ def _shapes(join):
                         old = sequence(0 if isinstance(k, Mono) else 1 + index.key(k) for k in shape)
                         live = sequence(1 + index.key(k) for k in inferred)
                         if core.ask(f"blocks.frame {old} {live}") != "true":
+                            conflicts.add(t)
                             invalid.add(t)
                             known[t] = None
                             continue
@@ -506,7 +508,12 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
 
 
 def _assembled(join, out, sizes, shapes):
-    if out.ix.out.dim is None or _wire(join, out, sizes, shapes) is None:
+    from .memo import table
+    if out.ix.out.dim is None:
+        return False
+    # The reader may already have verified this occurrence on these
+    # same recomputed operands. Only its total remains to be checked.
+    if (join.output, out) not in table(_assembled) and _wire(join, out, sizes, shapes) is None:
         return False
     return _total(out)
 
@@ -602,6 +609,8 @@ def _pair(reader, d, i, joins, *, bindings=None):
             axes.append(labels[axis])
             if cache[key] is None:
                 return None
+            from .memo import table
+            table(_assembled)[key] = True
             rank = len(out.labels)
             source = _slots(join.output, out.labels, rank)
             target = _slots(reader.inputs[k], ports[k].labels, rank)
@@ -765,7 +774,7 @@ def _tables(op, nodes, result):
         yield core.ask(f"blocks.tableShape {sequence(reversed(shape))} {widths}") == "true", bounded
 
 
-def _range_evidence(op, nodes):
+def _range_evidence(op, nodes, frames=None):
     """Physical leaf extents and actual Bernoulli keep probabilities.
     Neither an intermediate label nor a scaling exponent is a length."""
     from .mask import Inverted
@@ -774,7 +783,8 @@ def _range_evidence(op, nodes):
         if isinstance(node, term.Draw) and type(node.law) is Inverted and node.law.factor is None:
             keep = 1 - node.law.rate
         elif isinstance(node, term.Input):
-            shape = op.inputs[node.index].physical_layout
+            t = op.inputs[node.index]
+            shape = t.physical_layout if frames is None else frames[t]
         elif isinstance(node, term.Param) and op.param is not None:
             shape = op.param.shape
         elif isinstance(node, term.Const) and not callable(node.value) and not isinstance(node.value, Real):
@@ -881,8 +891,15 @@ def _guarded_region(graph, readers):
                     continue
                 if op.param.init_constant is not None:
                     constants.append(op.param.init_constant)
+            # A sibling contraction may read a producer which was not
+            # visited while binding either join. Reconstruct every such
+            # input frame before supplying its width to the range proof.
+            frames = _shapes(op)
+            if any(t in frames["conflicts"] for t in op.inputs):
+                missing.add(op.output)
+                continue
             gains = sequence(map(scalar._number, constants))
-            evidence = sequence(_range_evidence(op, nodes))
+            evidence = sequence(_range_evidence(op, nodes, frames))
             if not of(op).divisor_nonzero(op, [False] * len(op.inputs)):
                 missing.add(op.output)
                 continue

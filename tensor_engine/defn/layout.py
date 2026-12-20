@@ -252,13 +252,30 @@ def _move(op, defn, layouts):
     axes = _source(sources[0].labels, layouts[0])
     if axes is None:
         return None
-    from .memo import CountMemo, TupleIndex
-    memo, index = CountMemo(term.Label), TupleIndex()
+    from .memo import CountMemo, TupleIndex, table
+    cache = table(_move)
+    memo = cache.setdefault(CountMemo, CountMemo(term.Label))
+    index = cache.setdefault(TupleIndex, TupleIndex())
+    bound = cache.setdefault("bindings", {})
+    dirty = bound.keys() | axes.keys()
 
     def assign(lab, sizes):
-        if lab not in axes or index.key(axes[lab]) != index.key(sizes):
-            memo.rebind(lab)
-            axes[lab] = sizes
+        axes[lab] = sizes
+        dirty.add(lab)
+
+    def extent(expr):
+        # A later producer may restore exactly the same frame. Invalidate
+        # only when a substitution actually reads a changed binding.
+        for lab in dirty:
+            new = index.key(axes[lab]) if lab in axes else None
+            if bound.get(lab) != new:
+                memo.rebind(lab)
+                if new is None:
+                    bound.pop(lab, None)
+                else:
+                    bound[lab] = new
+        dirty.clear()
+        return _extent(expr, axes, memo=memo)
 
     for t in nodes:
         if not isinstance(t, term.Move):
@@ -284,7 +301,7 @@ def _move(op, defn, layouts):
                         size = ("mul", *axes[ix.axes[0]])
                     if size == "infer":
                         return None
-                    assign(lab, (_extent(size, axes, memo=memo),))
+                    assign(lab, (extent(size),))
         if isinstance(ix, term.Aff):
             if ix.axis.sort == term.BATCH or ix.axis.sort == term.FEATURE and ix.window.dim == ix.axis.dim:
                 return None
@@ -302,7 +319,7 @@ def _move(op, defn, layouts):
         elif lab.sort == term.FEATURE and lab.dim is not None:
             layout.append(lab.dim)
         elif lab.sort == term.POSITION and lab.extent != "infer" and lab not in axes:
-            layout.append(fixed_extent(_extent(lab.extent, axes, memo=memo)))
+            layout.append(fixed_extent(extent(lab.extent)))
         elif lab in axes:
             layout.extend(axes[lab])
         else:

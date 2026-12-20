@@ -1909,6 +1909,35 @@ def test_a_nonexpanding_ray_bound_is_not_a_license_to_shrink(ratio):
                 apply()
 
 
+@pytest.mark.parametrize("permuted", [False, True])
+def test_sibling_volume_uses_the_current_physical_permutation(permuted):
+    from tensor_engine.defn import blocks
+    from tensor_engine.onset import gradient_free
+    g = te.Graph()
+    s, p, j, d = [g.dim(k, base_size=n) for k, n in zip("spjd", (2, 1, 2, 64))]
+    x = g.input("x", s, encoding="dense")
+    w, z = [g.linear(x, (p, d), k) for k in ("W", "Z")]
+    a = g.concat([g.zero(w), w], (j, d), "A")
+    b = g.concat([z, g.zero(z)], (j, d), "B")
+    dead = g.mix(a, b, j, "y")
+    v = g.input("v", (p, d), encoding="dense")
+    moved = g.reshape(v, (p, d), "moved", order=(0, 1, 2, 3))
+    big = g.offset(g.zero(moved), "big", value=1024.)
+    g.loss(g.mul(dead, g.mix(moved, big, p, "o"), "result"), MSE)
+    if permuted:
+        moved.producer.attrs["order"] = (0, 1, 3, 2)
+    ctx = SimpleNamespace(dtype=torch.float16, factor=lambda _: 1., size=lambda d: d.extent)
+    vals = {k: torch.ones(1, 1, 1, 64, dtype=ctx.dtype, requires_grad=k == "W") for k in ("W", "Z", "v")}
+    for op in g.ops:
+        if op.output.name not in vals:
+            xs = [vals[t.name] for t in op.inputs]
+            vals[op.output.name] = primitives.of(op).defn(op).executes_as(xs, None, ctx)
+    grad, = torch.autograd.grad(vals["result"].square().sum(), vals["W"])
+    assert grad.isnan().all() if permuted else not grad.count_nonzero()
+    rule = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W"]
+    assert bool(blocks.guarded(g)) == ("W" in gradient_free(g)) == (rule.lr is None) == (not permuted)
+
+
 def test_runtime_volume_witness_in_a_sibling_contraction():
     from tensor_engine.torch_model import GraphModel, Shape
     g, dead = _two_blocks()
@@ -3021,6 +3050,64 @@ def test_repeated_radices_substitute_static_count_nodes_once(monkeypatch):
     with patch.object(memo, "map_tuples", track):
         assert blocks.peers(g)[a.producer] is b.producer
     assert visits[0] > 0 and not any(visits[1:])
+
+
+def test_sibling_radices_share_their_physical_substitution(monkeypatch):
+    from tensor_engine.defn import blocks, memo
+    from unittest.mock import patch
+
+    def cost(n):
+        g = te.Graph()
+        p, j, r = [g.dim(k, base_size=m) for k, m in zip("pjr", (2, 2*n, 3))]
+        x = g.input("x", p, encoding="dense")
+        xs = [g.reshape(x, (p,), f"view{i}") for i in range(n)]
+        a = g.concat(xs, (j,), "A")
+        v = g.input("v", (p, r), encoding="dense")
+        b = g.concat([v]*n, (j, r), "B")
+        g.loss(g.mix(a, b, j, "read"), MSE)
+        prim = primitives.of(xs[0].producer)
+        labels = prim.defn(xs[0].producer).out.labels
+        pos = size = labels[1]
+        for _ in range(n):
+            size = ("floordiv", ("add", size, size), 2)
+        d = t.Defn(t.move(labels, t.Radix((pos,), (pos,), (size,)), t.Input(labels, 0)))
+        original, visits = memo.map_tuples, []
+
+        def track(root, leaf, **options):
+            entries = options.setdefault("memo", {})
+            before = len(entries)
+            value = original(root, leaf, **options)
+            if root is size:
+                visits.append(len(entries) - before)
+            return value
+
+        with monkeypatch.context() as edit, patch.object(memo, "map_tuples", track):
+            edit.setattr(prim, "defn", lambda op: d)
+            assert blocks.peers(g)[a.producer] is b.producer
+        return sum(visits)
+
+    a, b, c = map(cost, (8, 16, 24))
+    assert 0 < b - a == c - b
+
+
+def test_a_shared_batch_addition_is_one_example_axis(monkeypatch):
+    from tensor_engine import counts, index_maps
+    g, y = _two_blocks()
+    g.loss(y, MSE)
+    size = "batch"
+    for _ in range(32):
+        size = ("add", size, size)
+    x = g.tensors["x"]
+    x.layout = (size, 1, *x.dims)
+    classify, calls = counts._example_axis, []
+
+    def watch(entry):
+        calls.append(id(entry))
+        return classify(entry)
+
+    monkeypatch.setattr(counts, "_example_axis", watch)
+    assert index_maps.extents(g)[x].count.scale == te.Mono()
+    assert classify(size) and len(calls) <= 8 * len(g.ops)
 
 
 def test_a_fixed_slice_folds_a_shared_extent_once():

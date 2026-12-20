@@ -233,7 +233,22 @@ def position_axes(layout) -> tuple[int, ...]:
 
 def _example_axis(entry) -> bool:
     """Whether a layout entry is the example axis: "batch", or examples joined along it (a batch concat's sum)."""
-    return entry == "batch" or isinstance(entry, tuple) and entry[0] == "add" and all(map(_example_axis, entry[1:]))
+    from .defn.memo import table
+    known, pending = table(_example_axis), [entry]
+    while pending:
+        x = pending.pop()
+        if id(x) in known:
+            continue
+        if isinstance(x, tuple) and x[0] == "add":
+            missing = [v for v in x[1:] if id(v) not in known]
+            if missing:
+                pending.extend([x, *missing])
+                continue
+            result = all(known[id(v)][1] for v in x[1:])
+        else:
+            result = x == "batch"
+        known[id(x)] = x, result
+    return known[id(entry)][1]
 
 
 class Positions(NamedTuple):
