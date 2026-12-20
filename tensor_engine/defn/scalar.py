@@ -12,7 +12,7 @@ from functools import lru_cache
 from .. import core
 from ..activations import ACTIVATIONS
 from . import term
-from .memo import dependent
+from .memo import IdentityKey, dependent
 
 
 # A replacement executor under an old registry key does not inherit the original function's guarantees.
@@ -87,6 +87,21 @@ def _dtype(precision: str):
 
 
 @dependent
+def _table_sign(handle, precision):
+    """Reuse a recorded table's range across all occurrences in this reading."""
+    import torch
+    x = torch.as_tensor(handle.value, dtype=torch.float64)
+    if precision != "exact":
+        x = x.to(_dtype(precision)).double()
+    if not x.isfinite().all():
+        return None
+    if not x.numel():
+        return "0 0 0 0"
+    lo, hi = x.min().item(), x.max().item()
+    return f"{int(lo >= 0)} {int(hi <= 0)} {int(lo > 0)} {int(hi < 0)}"
+
+
+@dependent
 def _encode(op, out, floors, ceilings, precision):
     from ..primitives import of
     from .bounds import fixed_gain
@@ -114,20 +129,9 @@ def _encode(op, out, floors, ceilings, precision):
         return _number(x) if math.isfinite(x) else None
 
     def table(value, fixed=True):
-        """A table's wire: its entries' sign as executed; a non-finite one is no leaf. ``fixed``: the same in both
-        executions a change compares (else a buffer updated between steps)."""
-        sign = "0 0 0 0"
-        if not callable(value):
-            import torch
-            x = torch.as_tensor(value, dtype=torch.float64)
-            if precision != "exact":
-                x = x.to(_dtype(precision)).double()
-            if not x.isfinite().all():
-                return "?"
-            if x.numel():
-                lo, hi = x.min().item(), x.max().item()
-                sign = f"{int(lo >= 0)} {int(hi <= 0)} {int(lo > 0)} {int(hi < 0)}"
-        return f"leaf {sign} {int(fixed)}"
+        """A nonfinite table is no leaf. Callables are not executed during analysis."""
+        sign = "0 0 0 0" if callable(value) else _table_sign(IdentityKey(value), precision)
+        return "?" if sign is None else f"leaf {sign} {int(fixed)}"
 
     def instruction(t):
         if isinstance(t, term.Input):

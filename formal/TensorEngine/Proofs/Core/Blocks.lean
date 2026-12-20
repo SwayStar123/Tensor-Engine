@@ -8,18 +8,45 @@ import TensorEngine.Proofs.Core.ScalarTerm
 
 namespace TensorEngine.Core.Blocks
 
+/-- A fixed table's broadcast result on compatible carriers. -/
+def expanded : List Nat → List Nat → List Nat
+  | [], ns => ns
+  | ts, [] => ts
+  | t :: ts, n :: ns => (if t = 1 then n else t) :: expanded ts ns
+
+theorem fits_sound {ts ns : List Nat} (ok : fits ts ns) {actual : List Nat}
+    (shape : List.Forall₂ (fun known width => known = 0 ∨ known = width) ns actual) :
+    expanded ts actual = actual := by
+  induction ts generalizing ns actual with
+  | nil => simp [expanded]
+  | cons t ts ih =>
+    cases shape with
+    | nil => contradiction
+    | cons h tail =>
+      simp only [fits, Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne, beq_iff_eq] at ok
+      rw [expanded, ih ok.2 tail]
+      rcases ok.1 with h1 | ⟨nz,eq⟩
+      · simp [h1]
+      rcases h with z | same
+      · exact (nz (eq.trans z)).elim
+      simp [eq,same]
+
+theorem nonexpanding_sound {xs : List ℚ} (ok : nonexpanding xs) :
+    ∀ q ∈ xs, ∀ x : ℝ, |(q : ℝ) * x| ≤ |x| := by
+  simp only [nonexpanding, List.all_eq_true, decide_eq_true_eq] at ok
+  intro gain mem x
+  obtain ⟨lo,hi⟩ := ok gain mem
+  have h : |(gain : ℝ)| ≤ 1 := abs_le.mpr ⟨by exact_mod_cast lo, by exact_mod_cast hi⟩
+  rw [abs_mul]
+  exact mul_le_of_le_one_left (abs_nonneg _) h
+
 /-- The mask-free carrier required by the real-valued support and
     motion laws, in addition to the scalar divisor guard. -/
 theorem realEntries_sound {gains} {p : Scalar.Program} (ok : realEntries gains p) {K v}
     (run : Scalar.Executes K ⟨.exact,[],none,none,none⟩ p.nodes v) :
     (∀ gain ∈ gains, ∀ x : ℝ, |(gain : ℝ) * x| ≤ |x|) ∧ ∀ i, i < p.nodes.length → ¬v i none := by
-  simp only [realEntries, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.mem_range] at ok
-  constructor
-  · intro gain mem x
-    obtain ⟨lo,hi⟩ := ok.1.1 gain mem
-    have h : |(gain : ℝ)| ≤ 1 := abs_le.mpr ⟨by exact_mod_cast lo, by exact_mod_cast hi⟩
-    rw [abs_mul]
-    exact mul_le_of_le_one_left (abs_nonneg _) h
+  simp only [realEntries, Bool.and_eq_true, List.all_eq_true, List.mem_range] at ok
+  refine ⟨nonexpanding_sound ok.1.1, ?_⟩
   intro i hi h
   have bad := Scalar.facts_sound run i none h
   simp [Scalar.Contains, ok.2 i hi] at bad

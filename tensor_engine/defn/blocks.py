@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from functools import lru_cache
+from numbers import Real
 
 from .. import core
 from ..assumptions import (INPUT_PROPORTIONAL_UPDATE, REPRESENTATIVE_SELECTION,
@@ -239,19 +240,51 @@ def _connected(pairs, seeds):
     return seen
 
 
-def _fixed_gains(op, nodes):
-    """External gains: the use multiplier and all recorded table entries.
-    The scalar wire itself supplies only a table's signs."""
-    yield scalar._number(op.attrs.get("base_factor", 1))
+@dependent
+def _table(handle):
+    """One bounded sequence of requests per recorded table, regardless of fanout."""
+    import torch
+    x = torch.as_tensor(handle.value, dtype=torch.float64)
+    values = x.reshape(-1)
+    for start in range(0, values.numel(), 256):  # Protocol.countLimit
+        wire = sequence(map(scalar._number, values[start:start + 256].tolist()))
+        if core.ask(f"blocks.tableValues {wire}") != "true":
+            return tuple(x.shape), False
+    return tuple(x.shape), True
+
+
+def _tables(op, nodes, result):
+    """Check the actual table broadcast before trusting an inferred physical layout."""
+    ports = {node.labels: op.inputs[node.index] for node in nodes if isinstance(node, term.Input)}
     for node in nodes:
-        if isinstance(node, term.Const) and node.table is not None:
+        if isinstance(node, term.Const) and (node.table is not None or
+                not callable(node.value) and not isinstance(node.value, Real)):
             value = node.value
-        elif isinstance(node, term.Buf) and node.recorded is not None:
+        elif isinstance(node, term.Buf) and (node.table is not None or node.recorded is not None):
             value = node.recorded
         else:
             continue
-        import torch
-        yield from map(scalar._number, torch.as_tensor(value, dtype=torch.float64).reshape(-1).tolist())
+        if value is None or callable(value):
+            yield False, False
+            continue
+        shape, bounded = _table(IdentityKey(value))
+        if not shape:
+            yield True, bounded
+            continue
+        source = ports.get(node.labels)
+        if source is not None:
+            frame = source.physical_layout or source.placement
+        else:
+            # A table can itself supply a contracted axis (e.g. a bank of reduction weights).
+            # Only the surviving labels can expand the result's physical frame.
+            frame = tuple(lab.dim if lab.dim is not None else lab.extent if lab in result else n
+                          for lab, n in zip(node.labels, shape, strict=True))
+        if frame is None:
+            yield False, bounded
+            continue
+        widths = sequence((d.extent or 0) if isinstance(d, Dim) else d if isinstance(d, int) else 0
+                          for d in reversed(frame))
+        yield core.ask(f"blocks.tableShape {sequence(reversed(shape))} {widths}") == "true", bounded
 
 
 def _guarded_region(graph, readers):
@@ -259,22 +292,30 @@ def _guarded_region(graph, readers):
     Restrict exact facts to components whose whole execution is guarded."""
     from ..primitives import of
     if not readers:
-        return set()
+        return set(), set()
     edges = _dependencies(graph)
     needed = _connected(edges, (op.output for op in readers))
     _, tables = snapshot([op.attrs for op in graph.ops if op.output in needed])
     watch(tables)
-    missing = set()
+    unplaced, missing = set(), set()
     for op in graph.ops:
         if op.output not in needed:
             continue
         try:
             d = term_for(of(op), op)
-            if d is None or any(t in missing for t in op.inputs):
+            if d is None:
                 missing.add(op.output)
                 continue
-            nodes, wire, _ = scalar.program(op, d)
-            gains = sequence(_fixed_gains(op, nodes))
+            for fits, bounded in _tables(op, term.walk(d.out, auxiliary=True), d.out.labels):
+                if not fits:
+                    unplaced.add(op.output)
+                if not bounded:
+                    missing.add(op.output)
+            if op.output in missing or any(t in missing for t in op.inputs):
+                missing.add(op.output)
+                continue
+            _, wire, _ = scalar.program(op, d)
+            gains = sequence([scalar._number(op.attrs.get("base_factor", 1))])
 
             def real(program):
                 return core.ask(f"blocks.real {gains} {program}") == "true"
@@ -286,12 +327,16 @@ def _guarded_region(graph, readers):
                 missing.add(op.output)
         except (ImportError, NotImplementedError, TypeError, ValueError, ArithmeticError, core.CoreError):
             missing.add(op.output)
-    marked = needed - _connected(edges, missing) if missing else needed
     ids = {x: i for i, x in enumerate((*graph.tensors.values(), *graph.params))}
     wire = sequence(f"{ids[x]} {ids[y]}" for x, y in edges)
-    claims = sequence(int(x in marked) for x in ids)
-    guards = sequence(int(x in needed and x not in missing) for x in ids)
-    return marked if core.ask(f"blocks.component {claims} {guards} {wire}") == "true" else set()
+
+    def approved(failed):
+        marked = needed - _connected(edges, failed) if failed else needed
+        claims = sequence(int(x in marked) for x in ids)
+        guards = sequence(int(x in needed and x not in failed) for x in ids)
+        return marked if core.ask(f"blocks.component {claims} {guards} {wire}") == "true" else set()
+
+    return approved(missing | unplaced), approved(unplaced) if unplaced else needed
 
 
 @dependent
@@ -357,7 +402,11 @@ def _plans(graph, native, length):
         if k * n * m > 2 * n * m + k * (n + m):
             # Neither total adjoint can have an exclusive path. Keep the unresolved statement.
             del forward[reader]
-    seen = _guarded_region(graph, forward)
+    seen, placed = _guarded_region(graph, forward)
+    for join in list(found):
+        if join.output not in placed:
+            pending.add(join)
+            del found[join]
     region = (frozenset(t.name for t in graph.tensors.values() if t in seen),
               frozenset(p for p in graph.params if p in seen))
     return (found, pending, {op: v for op, v in forward.items() if op.output in seen},
@@ -513,6 +562,19 @@ def keep(powers):
 
 # Neither None (no block use) nor a valid boundary: an edited graph was read at the old LP solution.
 DIAGNOSTIC_ONLY = ()
+
+
+def preserve_solution(e, d):
+    """Preserve the source of a phase view's frozen parameters and coefficient restrictions."""
+    e.source = d.source
+    e.source_block_boundary = d.source_block_boundary
+    e.unstepped = d.unstepped.copy()
+    e.unreached = d.unreached
+    e.gradient_sized = d.gradient_sized
+    e.contract = d.contract
+    e.row_steps = d.row_steps
+    e.eps_sized = d.eps_sized
+    e.phase_solution = d.phase_solution or d
 
 
 def check_binding(d, *, export=False):

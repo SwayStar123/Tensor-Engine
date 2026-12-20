@@ -442,6 +442,7 @@ def rule_for(rules: Mapping[str, Rule], name: str, trainable: bool) -> Rule:
 def refusal(d: Derivation, optimizer: Optimizer,
             training: TrainingScale | Mapping[str, TrainingScale] | None = None) -> Exception | None:
     """The error `parameterize` refuses ``d`` with under ``optimizer`` and ``training`` (None: it renders it)."""
+    d = d.phase_solution or d
     if d.assumptions.grown_starts and steps_grow_with_gradient(d.graph, optimizer):
         streams = ", ".join(d.assumptions.grown_starts)
         return ValueError(f"the derivation reads streams {streams} at their start's change, which a step growing with "
@@ -522,6 +523,9 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         return rules
     from .defn import blocks
     blocks.check_binding(d, export=True)
+    if d.phase_solution is not None:
+        d = d.phase_solution
+        blocks.check_binding(d, export=True)
     with claims_computed() as read:
         rules = _rendered(d, optimizer, gauge, training, decay_radius, run, base)
     for name, found in statuses(d, rules, read).items():

@@ -1213,11 +1213,7 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
             def retained(premises):
                 return premises if unchanged else tuple(s for s in premises if s not in (blocks.MOMENTS, blocks.DOMAIN))
 
-            e.source = derivation.source
-            e.source_block_boundary = derivation.source_block_boundary
-            e.unstepped = derivation.unstepped.copy()
-            e.unreached = derivation.unreached
-            e.gradient_sized = derivation.gradient_sized
+            blocks.preserve_solution(e, derivation)
             e.stated = tuple(dict.fromkeys(retained(derivation.stated) + e.stated))
             e.param_stated = {p: retained(ps) for p, ps in derivation.param_stated.items()}
             e.op_stated = {t: retained(ps) for t, ps in derivation.op_stated.items()}

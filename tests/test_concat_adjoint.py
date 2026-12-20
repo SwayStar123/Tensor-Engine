@@ -1624,3 +1624,91 @@ def test_table_checks_are_per_sweep_not_per_unit_requirement():
 
     few = visits(4)
     assert few and visits(16) == 4 * few
+
+
+def test_table_broadcast_can_move_a_nominally_matching_cut():
+    from tensor_engine.defn import blocks
+    from tensor_engine.onset import gradient_free
+    g = te.Graph()
+    p, j, r = [g.dim(n, base_size=k) for n, k in zip("pjr", (1, 2, 3))]
+    x = g.linear(g.input("src", p, encoding="dense"), p, "W")
+    v = g.input("v", (p, r), encoding="dense")
+    left = g.scale(x, te.Mono(), "wideW")
+    left.producer.attrs.update(table_value=torch.ones(1, 1, 2))
+    right = g.scale(v, te.Mono(), "wideV")
+    right.producer.attrs.update(table_value=torch.ones(1, 1, 2, 3))
+    a = g.concat([left, g.zero(x)], (j,), "A")
+    b = g.concat([g.zero(v), right], (j, r), "B")
+    g.loss(g.mix(a, b, j, "y"), MSE)
+    vals = {"W": torch.ones(1, 1, 1, requires_grad=True), "v": torch.ones(1, 1, 1, 3)}
+    output, grad = _executed_reader(g, vals)
+    assert torch.all(output == 1) and grad.item() == 3  # executed cuts [2,1] vs [1,2]
+    assert not blocks.peers(g) and "W" not in gradient_free(g)
+    rule = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W"]
+    assert blocks.UNRESOLVED in rule.assumes and rule.lr == te.Mono()
+
+
+def test_large_table_evidence_is_stack_safe():
+    import subprocess
+    import sys
+    script = """
+from tests.test_concat_adjoint import _two_blocks, torch, MSE
+from tensor_engine.onset import gradient_free
+g, y = _two_blocks(invalid=True)
+g.tensors['bad'].producer.attrs.update(table_value=torch.ones(1, 32768, 2, 3), table_divide=False)
+g.loss(y, MSE)
+assert not gradient_free(g)  # no witness of the matching position extent
+"""
+    subprocess.run([sys.executable, "-c", script], check=True)
+
+
+def test_one_table_is_serialized_once_per_shared_reading():
+    from unittest.mock import patch
+    from tensor_engine.defn import blocks
+    g, y = _two_blocks()
+    table = torch.ones(1, 1, 3)
+    for i in range(12):
+        y = g.scale(y, te.Mono(), f"tab{i}")
+        y.producer.attrs.update(table_value=table)
+    g.loss(y, MSE)
+    with rule_memo.scope(), patch.object(core, "ask", wraps=core.ask) as query:
+        assert blocks.guarded(g)
+    requests = [c.args[0] for c in query.call_args_list]
+    assert [int(r.split()[1]) for r in requests if r.startswith("blocks.tableValues ")] == [table.numel()]
+    assert all(int(r.split()[1]) == 1 for r in requests if r.startswith("blocks.real "))
+
+
+def test_a_scale_reread_cannot_revalidate_an_obsolete_freeze(monkeypatch):
+    from tensor_engine.readings import reading
+    from tensor_engine.assumptions import ZERO_PRODUCTS
+    g, y = _two_blocks()
+    g.loss(y, MSE)
+    d = te.derive_for(g, te.ADAM)
+    e = reading(d, d.scales)
+    assert ZERO_PRODUCTS in te.parameterize(e, te.ADAM)["W"].assumes
+    with monkeypatch.context() as patch:
+        patch.setattr(core, "_LIB", None)
+        with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+            reading(d, d.scales)
+    d.graph.loss(d.graph.tensors["W"], MSE)
+    with pytest.raises(DerivationError, match="concat evidence changed"):
+        reading(d, d.scales)
+
+
+@pytest.mark.parametrize("delayed", [True, False])
+def test_phase_reports_do_not_replace_the_optimizer_solution(delayed):
+    from tensor_engine.readings import reading
+    g, _ = _mix()
+    g.loss(g.zero(g.tensors["W0"]), MSE)
+    d = te.derive_for(g, te.ADAM, Assumptions(gradient_scale="init"),
+                      init={"V1": "zero"} if delayed else None)
+    for view in (init_reading(d), reading(d, d.scales)):
+        expected = te.parameterize(d, te.ADAM)["W1"]
+        actual = te.parameterize(view, te.ADAM)["W1"]
+        assert (actual.lr, actual.eps) == (expected.lr, expected.eps)
+        for opt in (te.SGD, te.MUON, te.SHAMPOO2):
+            with pytest.raises(ValueError) as original:
+                te.parameterize(d, opt)
+            with pytest.raises(ValueError) as attempt:
+                te.parameterize(view, opt)
+            assert str(attempt.value) == str(original.value)

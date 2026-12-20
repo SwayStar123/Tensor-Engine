@@ -15,10 +15,19 @@ from .solve import Derivation, eps_sized_for, evaluate
 def reading(d: Derivation, scales: Mapping, **assumptions) -> Derivation:
     """``d``'s rows with ``scales`` in place of its own (and ``assumptions`` changed), its propagation and grown starts
     re-derived at them, read in its zero set with top-k selections held (as `validate.held_reading`)."""
+    from .defn import blocks
+    if d.outside_domain is not None:
+        return d
+    blocks.check_binding(d, export=True)
     changed = replace(d.assumptions, **assumptions, propagation=None, grown_starts=None,
                       held_selection=d.assumptions.held_selection or any(map(reselects, d.graph.ops)))
     with scoped(zero_set(d)), fixpoint.memoized():
-        return evaluate(d.graph, scales, changed, d.evaluated_factors)
+        result = evaluate(d.graph, scales, changed, d.evaluated_factors)
+    if d.block_boundary is not None:
+        blocks.preserve_solution(result, d)
+        if scales != d.scales or assumptions:
+            result.block_boundary = blocks.DIAGNOSTIC_ONLY
+    return result
 
 
 def step_one_orders(d: Derivation, optimizer, damping: bool = True):

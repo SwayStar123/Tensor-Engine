@@ -558,6 +558,8 @@ class Derivation(DesiderataReport):
     orders_memo: dict = field(default_factory=IdMemo, init=False, repr=False, compare=False)
     block_boundary: tuple | None = field(default=None, repr=False, compare=False)
     source_block_boundary: tuple | None = field(default=None, repr=False, compare=False)
+    # Exact-zero markers and phase-only gradients are for diagnostics, not optimizer sizing.
+    phase_solution: Derivation | None = field(default=None, repr=False, compare=False)
     eps_sized: object | None = field(default=None, repr=False, compare=False)    # the optimizer `size_eps` sized for
     # its unsettled reasons (`size_eps`, `_steps_hold`), dropped by a copy for another (`eps_sized_for`)
     eps_unsettled: tuple[str, ...] = field(default=(), repr=False, compare=False)

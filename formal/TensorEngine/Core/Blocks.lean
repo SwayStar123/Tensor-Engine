@@ -116,15 +116,34 @@ def component : Parser String := do
   if !(← get).isEmpty then throw "trailing input"
   return toString (covers marked.toArray good.toArray edges)
 
+/-- Physical extents, last first. Zero denotes an unknown carrier
+    width. Only a singleton can be broadcast into such a slot. -/
+def fits : List Nat → List Nat → Bool
+  | [], _ => true
+  | _ :: _, [] => false
+  | t :: ts, n :: ns => (t == 1 || (t != 0 && t == n)) && fits ts ns
+
+def tableShape : Parser String := do
+  let ok := fits (← ids) (← ids)
+  if !(← get).isEmpty then throw "trailing input"
+  return toString ok
+
+def nonexpanding (xs : List Rat) := xs.all fun x => decide (-1 ≤ x ∧ x ≤ 1)
+
+def tableValues : Parser String := do
+  let ok := nonexpanding (← boundedList rat)
+  if !(← get).isEmpty then throw "trailing input"
+  return toString ok
+
 /-- A nonzero divisor alone does not exclude masked (-infinity) entries.
     Require all upstream programs to be real before using exact support. -/
 def realEntries (gains : List Rat) (p : Program) : Bool :=
   let st := facts ⟨.exact,[],none,none,none⟩ p.nodes
-  gains.all (fun gain => decide (-1 ≤ gain ∧ gain ≤ 1)) && p.nodes.all (divisor p.nodes.toArray) &&
+  nonexpanding gains && p.nodes.all (divisor p.nodes.toArray) &&
     (List.range p.nodes.length).all fun i => (atNode st i).range.finite
 
 def domain : Parser String := do
-  let gains ← repeatP rat (← nat)
+  let gains ← boundedList rat
   let p ← ScalarApi.program
   if !(← get).isEmpty then throw "trailing input"
   return toString (realEntries gains p)
