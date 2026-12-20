@@ -1,5 +1,5 @@
 """Count Core ATen overloads and explicitly bound torch optimizers derived by the calculus."""
-import dis, inspect, json, math, subprocess, sys, traceback
+import inspect, json, math, subprocess, sys, traceback
 import multiprocessing as mp
 from collections import Counter, defaultdict
 from operator import attrgetter
@@ -12,12 +12,14 @@ from torch import nn
 import tensor_engine as te
 from tensor_engine import assumptions, core, errors, frontend, graph, provenance, torch_optim
 from tensor_engine.calculus import STOCK_TRANSFORMS, Chain, Transform, update_descriptors
-from tensor_engine.defn import linear_step, pointwise
+from tensor_engine import certificate, own_rows, primitives, rules, verification
+from tensor_engine.claims import attainment
+from tensor_engine.defn import extents, linear_step, pointwise, slots
 from tensor_engine.parameterization import Status, rule_for, qualified_stated
-from tensor_engine.primitives import PRIMITIVES, Primitive, Scale, base, of
+from tensor_engine.primitives import PRIMITIVES, Primitive, Scale, base, keymask, of, route
 from tensor_engine.step_constants import LossRead, ParamStep, StepConstants, StepResponse, _Entry, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
-from tests.test_primitive_hooks import ALLOWED, hook_names, owner, overrides
+from tests.test_primitive_hooks import hook_names, owner, overrides
 
 ROOT = Path(__file__).resolve().parents[1]
 BATCH, WIDTHS = 3, (8, 16)
@@ -125,7 +127,11 @@ def probe(op, info):
             except NoProbe as error: reason = str(error)
     raise NoProbe(reason)
 
-dispatch_files = {str(ROOT / path) for path in ALLOWED["dispatch"]}
+# Audited metadata, registry and graph-wide bookkeeping readers; all other kind reads default to unresolved.
+readers = (of, graph.Graph._content_key, rules.reads_init_coherence, primitives.forward_homogeneity_theorem,
+           verification.verified, slots.coherence, extents.validate, certificate.overlap_lines,
+           frontend._Builder.hide_shared_layout_grads, own_rows.own_rows, keymask.derived_diagonals, route.refresh_routed_support)
+audited = {id(c) for f in readers for c in (f.__code__, *f.__code__.co_consts) if inspect.iscode(c)}
 visit = frontend._Builder.visit.__code__
 watched = {f.__code__.co_name for f in (frontend._Builder.visit, frontend._Builder.run, frontend.stacks_as_cat,
                                         frontend.inherit_meta, Primitive._rules, linear_step.step_rule)}
@@ -140,20 +146,13 @@ def live_nodes(graph):
 def source(op):
     return op.output.source if getattr(getattr(op, "output", None), "producer", None) is op else op
 
-def unrelated(frame, value):
-    # Only discharge an immediate comparison with a different constant; aliases remain unresolved.
-    ops = (i for i in dis.get_instructions(frame.f_code) if i.offset > frame.f_lasti)
-    a, b = next(ops, None), next(ops, None)
-    if a and a.opname == "LOAD_CONST": other = a.argval
-    elif a and b and a.opname == "LOAD_GLOBAL" and b.opname == "LOAD_ATTR" and b.argval == "kind":
-        other, b = inspect.getattr_static(frame.f_globals.get(a.argval), b.argval, None), next(ops, None)
-    else: return False
-    return b and b.opname == "COMPARE_OP" and b.argval in ("==", "!=") and type(other) is str and other != value
-
 class Evidence:
     def __init__(self):
         self.hooks, self.info = hook_names(Primitive, PRIMITIVES), {}
-        self.roles = {id(getattr(t, role).__code__): role for t in STOCK_TRANSFORMS for role in (entry, eps, first)}
+        self.roles = defaultdict(dict)
+        for t in STOCK_TRANSFORMS:
+            for role, f in ((entry, Chain.step_entry), (eps, Chain.eps), (first, _Entry.response)):
+                self.roles[id(getattr(t, role).__code__)][f.__code__] = role
         self.calls = {id(f.__code__): k for p in PRIMITIVES.values() for k in self.hooks
                       if owner(type(p), k) not in (None, Primitive) and inspect.isfunction(f := getattr(type(p), k))}
         self.targets, self.sites, self.nodes, self.rules = {}, {}, defaultdict(list), defaultdict(set)
@@ -167,11 +166,12 @@ class Evidence:
     def attributes(self):
         def read(p, key):
             value = object.__getattribute__(p, key)
-            caller = sys._getframe(1)
-            if key == "kind" and isinstance(p, graph.Op):
-                module = caller.f_globals.get("__name__", "")
-                if (caller.f_code.co_filename in dispatch_files or not module.startswith("tensor_engine.")) and not unrelated(caller, value):
-                    self.record(source(p), self.uncertain, f"possible dispatch {module}:{caller.f_lineno}")
+            code = (caller := sys._getframe(1)).f_code
+            if key == "kind" and id(code) not in audited:
+                if code is attainment.Unattained.gaps.__code__ and caller.f_locals["kind"] != value: return value
+                if code is attainment.InitStructure._charging.__code__ and caller.f_locals["key"][0] != value: return value
+                self.record(source(p) if isinstance(p, graph.Op) else p, self.uncertain,
+                            f"possible dispatch {code.co_qualname}:{caller.f_lineno}")
             elif not callable(value) and key in self.hooks and issubclass(type(p), Primitive) and owner(type(p), key) is not Primitive:
                 ops = {o for o in caller.f_locals.values() if isinstance(o, graph.Op) and of(o) is p}
                 for o in ops: self.record(source(o), self.hand if len(ops) == 1 else self.uncertain, key)
@@ -211,12 +211,11 @@ class Evidence:
                 elif isinstance(arg, torch.fx.Node) and arg in self.sites: self.record(arg, self.hand, f"hook {hook}")
 
     def optimizer(self, frame, event, result):
-        if event != "call" or not (role := self.roles.get(id(frame.f_code))): return
+        if event != "call" or not (roles := self.roles.get(id(frame.f_code))): return
         transform = next((v for v in frame.f_locals.values() if isinstance(v, Transform)), None)
         caller = frame.f_back
-        origin = {entry: Chain.step_entry, eps: Chain.eps, first: _Entry.response}[role].__code__
-        while caller and caller.f_code is not origin: caller = caller.f_back
-        if caller:
+        while caller and caller.f_code not in roles: caller = caller.f_back
+        if caller and (role := roles[caller.f_code]):
             param = (caller.f_locals["self"].op if role == first else caller.f_locals["r"]).param
             self.transforms[param.name, transform][role] = frame.f_code.co_qualname
 
@@ -226,13 +225,13 @@ class Evidence:
         for node, site in self.sites.items():
             keys = {source(o) for o in self.nodes[node]}
             handled = "hand" if not keys.isdisjoint(self.hand) or node in self.hand else "derived"
-            eligible = all(source(o) in self.hand or source(o) in complete and not overrides(Primitive, {0: of(o)})
-                           for o in self.nodes[node])
+            eligible = all(source(o) in self.hand or source(o) in complete and of(o) not in self.uncertain
+                           and not overrides(Primitive, {0: of(o)}) for o in self.nodes[node])
             members[site].append(handled if keys and eligible else "no_probe")
             for o in self.nodes[node]:
                 if source(o) in origin and not status: status, reason = "no_probe", "ambiguous IR correspondence"
                 origin[source(o)] = site
-                rules[o.output.name] = sorted(self.rules[source(o)] | self.rules[node])
+                rules[o.output.name] = sorted(self.rules[source(o)] | self.rules[node] | self.rules[of(o)])
         parts = {s: max(members[s], key=ORDER.index, default="no_probe") for s in self.targets}
         failed = None
         for frame in frames:
@@ -348,14 +347,15 @@ def measure(target):
 def control():
     # Supply the abstract base defaults for unary coordinatewise terms in this disposable worker only.
     class Term(Primitive):
-        kind, defn, rule_set, assumes, sums = Scale.kind, Scale.defn, Scale.rule_set, Scale.assumes, Scale.sums
+        kind, defn, rule_set, assumes, sums = "control", Scale.defn, Scale.rule_set, Scale.assumes, Scale.sums
         sums_operands = unit_constant = False
     def carried(p, op): return tuple(op.inputs[i] for i in pointwise.sources(op, p.defn(op).out))
     def dependence(p, op):
         if len(op.inputs) != 1 or op.param or not p.elementwise(op): raise NoProbe("not unary pointwise")
         return base.Dependence()
-    with patch.dict(PRIMITIVES, {Term.kind: Term()}), patch.multiple(Primitive, carried=carried,
-            dependence=dependence, init_parity=lambda p, op, xs, sweep: provenance.par_generic(*xs)):
+    with (patch.dict(PRIMITIVES, {Term.kind: Term()}), patch.object(Scale, "kind", Term.kind),
+          patch.multiple(Primitive, carried=carried, dependence=dependence,
+                         init_parity=lambda p, op, xs, sweep: provenance.par_generic(*xs))):
         return dict(measure(str(torch.ops.aten.neg.default)), synthetic=True)
 
 def summary(rows, extra=()):
