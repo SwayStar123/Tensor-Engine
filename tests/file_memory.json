@@ -763,6 +763,7 @@
   "tests/test_frozen_reads.py": [0.22, -0.0],
   "tests/test_fused_slices.py": [0.09, 0.05],
   "tests/test_gauss_quad.py": [0.03, 0.0],
+  "tests/test_generality.py": [0.04, 0.03],
   "tests/test_generality_audit_calculus.py": [0.02, 0.0],
   "tests/test_generality_audit_frontend.py": [0.1, 0.03],
   "tests/test_generality_audit_lean.py::test_act_backward_adjoint_states_every_backward_routed_map": [0.0, -0.0],
