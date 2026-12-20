@@ -699,24 +699,34 @@ def _fixed_known(op):
 @memo.dependent
 def _known_multiplier(op, out):
     """The rule is reused at every supported execution precision. Certify the converted entries."""
-    import torch
+    from struct import pack, unpack
     from . import bounds
-    from .canonical import rebuild
-    if not bounds.known_scale(op, out):
+
+    # A scalar scale needs no Torch installation. The narrowest supported exponent range is binary16.
+    base = op.attrs.get("base_factor", 1.)
+    try:
+        rounded, = unpack("e", pack("e", base))
+    except OverflowError:
+        return False
+    if not bounds.known_scalar(rounded):
         return False
     if not _tables(out):
-        return True
-    for dtype in (torch.float16, torch.bfloat16, torch.float32):
-        mapped = {}
-        for node in term.walk(out):
-            if isinstance(node, term.Const) and node.table is not None:
-                mapped[node] = replace(node, value=torch.as_tensor(node.value, dtype=dtype).double())
-            elif isinstance(node, term.Buf) and node.recorded is not None:
-                mapped[node] = replace(node, recorded=torch.as_tensor(node.recorded, dtype=dtype).double())
-            elif any(x in mapped for x in term.children(node)):
-                mapped[node] = rebuild(node, mapped)
-        if out not in mapped or not bounds.known_scale(op, mapped[out]):
-            return False
+        return bounds.known_scale(op, out)
+    try:
+        import torch
+    except ImportError:
+        return False
+    if not bounds.known_scale(op, out):
+        return False
+    # The same spine whose extrema were certified above. A finite divisor need not have a finite inverse.
+    _, table, divide, _ = bounds._spine(out)
+    for dtype in (torch.float16, torch.bfloat16, torch.float32, torch.float64):
+        entries = torch.as_tensor(table, dtype=dtype)
+        gain = entries.reciprocal() if divide else entries
+        for values in (entries, gain, gain * base):
+            low, high = values.abs().aminmax()
+            if not bounds.known_scalar(low.item()) or not bounds.known_scalar(high.item()):
+                return False
     return True
 
 
@@ -753,7 +763,11 @@ def instantiate(op, out, declared, *, requested=None):
             return [(v.ix.axis, v.ix.window, parameter_interval(v.ix, v.ix.axis, v.ix.window))
                     for v in terms if isinstance(v, term.Move) and isinstance(v.ix, term.Aff)]
         require(intervals(nodes) == intervals(executed), out, "the executed crop interval and extent")
-        require(not _tables(actual), out, "the executed multiplier including its table and inverse")
+        require(not cell.table and not _tables(actual), out, "the executed multiplier including its table and inverse")
+        def fixed(terms):
+            return [number(v) if number(v) is not None else v for v in terms
+                    if isinstance(v, (term.Const, term.Buf))]
+        require(fixed(nodes) == fixed(executed), out, "the executed fixed operands")
         stored = [v for v in executed if isinstance(v, term.Param)]
         requested_storage = [v for v in nodes if isinstance(v, term.Param)]
         require(len(stored) == len(requested_storage) and all(

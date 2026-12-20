@@ -962,11 +962,9 @@ BACKWARD_ALIGNMENT = Stated(
 
 MULTIPLIER_SCALE_BOUNDS = Stated(
     "multiplier scale bounds",
-    "For every vector x to which the multiplier exponent sigma is applied (activations, input changes and backward "
-    "gradients), deterministic multipliers satisfy c N^(2 sigma) <= w_i^2 <= C N^(2 sigma), with 0 < c <= C < "
-    "infinity independent of coordinate and scale N. For a random diagonal action the bounds are on the population "
-    "second moments: c N^(2 sigma) E[x_i^2] <= E[(w_i x_i)^2] <= C N^(2 sigma) E[x_i^2]. This is a joint moment "
-    "premise, not a pathwise bound on a Gaussian sample. Summing gives the two-sided expected mean square. The "
+    "For every vector to which the multiplier exponent sigma is applied (activations, input changes and backward "
+    "gradients), its entrywise multiplier w satisfies c N^(2 sigma) <= w_i^2 <= C N^(2 sigma), with 0 < c <= C < "
+    "infinity independent of coordinate and scale N. These bounds give the claimed two-sided RMS scale. The "
     "multiplier's own RMS does not establish them: zeros can erase a vector's support. Stated for learned gains, "
     "loaded tables, and a zero or non-finite factor or recorded entry; a constant or derived factor times nonzero "
     "finite recorded entries meets them by construction (`Scale.stated`).",

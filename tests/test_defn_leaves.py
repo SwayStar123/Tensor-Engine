@@ -524,7 +524,7 @@ def test_local_arithmetic_rejects_unbound_leaves(monkeypatch, native):
             rules.instantiate(op, co("add", a, leaf), primitive.rule_set)
 
 
-@pytest.mark.parametrize("native,value", [(True, 0.), (True, float("nan")), (True, 1e-8), (True, 1e9), (False, 2.)])
+@pytest.mark.parametrize("native,value", [(True, 0.), (True, float("nan")), (True, 1e-8), (True, 2. ** -20), (True, 1e9), (False, 2.)])
 def test_executed_divisor_requires_certification(monkeypatch, native, value):
     g, (x,), _ = _graph(False)
     op = g.scale(x, Mono(), "scale").producer
@@ -631,3 +631,44 @@ def test_random_action_does_not_claim_pathwise_gain_credit():
     d = derive_for(g, ADAM)
     assert {DRAW_ACTION, MULTIPLIER_SCALE_BOUNDS} <= set(d.stated)
     assert {"gain_forward", "gain_backward"} <= set(verified(d).uncredited)
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_local_offset_binds_the_fixed_operand(monkeypatch, native):
+    g, (x,), _ = _graph(False)
+    op = g.offset(x, "shift", 1.).producer
+    if not native:
+        monkeypatch.setattr(core, "_LIB", None)
+    p = of(op)
+    actual = p.defn(op).out
+    assert rules.instantiate(op, actual, p.rule_set) is p.rule_set
+    for bad in (t.Const((), 0.), t.Const((), float("nan")), t.Const((), 1., table=t.Table(None))):
+        with pytest.raises(DerivationError, match="executed fixed operands"):
+            rules.instantiate(op, co("add", actual.args[0], bad), p.rule_set)
+
+
+def test_underflowing_base_has_no_derived_multiplier_bound():
+    g, (x,), _ = _graph(False)
+    op = g.scale(x, Mono(), "tiny", base_factor=1e-8).producer
+    assert MULTIPLIER_SCALE_BOUNDS in of(op).stated(op)
+    assert not of(op).decided(op)
+
+
+def test_sum_separation_does_not_authorize_the_nonnegative_inner_product_theorem():
+    from dataclasses import replace
+    from tensor_engine import certificate
+    from tensor_engine.assumptions import NONCANCELLING_CHANGE_TERMS, SUM_SEPARATION
+    from tensor_engine.model_zoo import models
+    # The same ADD_BOUND lower replay as a signed merge, isolated using a bias update.
+    _, (e,) = certificate.emit(lambda: derive_for(models.mlp(zero_bias=False), ADAM))
+    clean, = certificate.check([e], certificate.DECIDED)
+    assert any("add_bound" in claims for claims, _ in clean.reads.values())
+    assert not any("add_bound" in why for why in clean.rejected.values())
+    positive = "stated " + NONCANCELLING_CHANGE_TERMS.name.replace(" ", "%20")
+    signed = "stated " + SUM_SEPARATION.name.replace(" ", "%20")
+    lines = [signed if line == positive else line for line in e.text.split("\n")]
+    assert signed in lines and positive not in lines
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    limited, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)], certificate.DECIDED)
+    assert any("add_bound's reading is not shown attained" in why for why in limited.rejected.values())
+    assert limited.rows[0] < clean.rows[0]
