@@ -1132,7 +1132,7 @@ def test_physical_extent_dags_are_not_hashed_as_trees():
     assert Counted.hits <= len(g.ops)
 
 
-@pytest.mark.parametrize("permuted", [True, False])
+@pytest.mark.parametrize("permuted", [True, False, "edited"])
 def test_flattening_contracted_features_must_preserve_the_stride_of_the_join(permuted):
     from tensor_engine.defn import blocks
     from tensor_engine.objectives import Objective
@@ -1142,17 +1142,23 @@ def test_flattening_contracted_features_must_preserve_the_stride_of_the_join(per
     dims = (s, p, d)
     x = g.linear(g.input("src", dims, encoding="dense"), dims, "W")
     v = g.input("v", dims, encoding="dense")
-    w = g.reshape(v, dims, "w", order=(0, 1, 4, 3, 2)) if permuted else v
+    order = (0, 1, 4, 3, 2)
+    w = g.reshape(v, dims, "w", order=order if permuted is True else tuple(range(5)))
     a = g.concat([x, g.zero(x)], (s, j, d), "A")
     b = g.concat([g.zero(w), w], (s, j, d), "B")
     g.loss(g.contract(a, b, (s, j, d), "y"), Objective("mse", None, "mean", "mean"))
+    if permuted == "edited":
+        with rule_memo.scope():
+            assert "W" in gradient_free(g)
+            w.producer.attrs["order"] = order
+            assert not blocks.guarded(g) and "W" not in gradient_free(g)
     vals = {"W": torch.ones(1, 4, 4, 2, 2, requires_grad=True), "v": torch.ones(1, 4, 4, 2, 2)}
     output, grad = _executed_reader(g, vals)
     assert torch.all(output == (8 if permuted else 0))
     assert grad.sum() == (128 if permuted else 0)
     assert ("W" in gradient_free(g)) == (not permuted)
     rule = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W"]
-    assert (rule.lr is not None) == permuted
+    assert (rule.lr is not None) == bool(permuted)
     if permuted:
         assert blocks.UNRESOLVED in rule.assumes
 
@@ -1420,6 +1426,9 @@ def test_a_shared_attr_extent_is_preserved_and_never_pretty_printed_for_caching(
     size = Counted(1)
     for _ in range(12):
         size = ("add", size, size)
+    # The evidence and the current source must agree; conflicting placements now refuse.
+    source = g.tensors["Wx"]
+    source.layout = ("batch", size, *source.dims)
     for name in ("W0", "W1"):
         x = g.tensors[name]
         x.producer.attrs["physical_shape"] = ("batch", size, *x.dims)
@@ -1995,3 +2004,68 @@ def test_public_premise_and_peer_reads_recheck_table_edits_immediately():
         table.resize_(1, 1, 2, 3, 1).fill_(1)
         assert not blocks.peers(g)
         assert blocks.UNRESOLVED in measurable.stated(join, facts)
+
+
+def test_unavailable_table_placement_cannot_enable_pairing(monkeypatch):
+    from tensor_engine.defn import blocks
+    import sys
+    g = te.Graph()
+    p, j, r = [g.dim(n, base_size=k) for n, k in zip("pjr", (1, 2, 3))]
+    x = g.linear(g.input("src", p, encoding="dense"), p, "W")
+    v = g.input("v", (p, r), encoding="dense")
+    left = g.offset(x, "wideW", table="wide")
+    left.producer.attrs.update(table_value=[1., 1.])
+    right = g.offset(v, "wideV", table="big")
+    right.producer.attrs.update(table_value=[[1., 1., 1.], [1., 1., 1.]])
+    a = g.concat([left, g.zero(x)], (j,), "A")
+    b = g.concat([g.zero(v), right], (j, r), "B")
+    g.loss(g.mix(a, b, j, "y"), MSE)
+    vals = {"W": torch.ones(1, 1, 1, requires_grad=True), "v": torch.ones(1, 1, 1, 3)}
+    output, grad = _executed_reader(g, vals)
+    assert torch.all(output == 4) and grad.item() == 6
+    with rule_memo.scope():
+        for lib in (torch, None):
+            monkeypatch.setitem(sys.modules, "torch", lib)
+            assert not blocks.peers(g)
+            op = a.producer
+            assert {REPRESENTATIVE_SELECTION, INPUT_PROPORTIONAL_UPDATE, blocks.UNRESOLVED} <= set(
+                blocks.stated(g, op, primitives.of(op).stated(op)))
+
+
+def test_losing_the_carrier_guard_invalidates_export_without_losing_the_core(monkeypatch):
+    import sys
+    from tensor_engine.defn import blocks
+    from tensor_engine.onset import gradient_free
+    g, y = _two_blocks()
+    g.loss(y, MSE)
+    d = te.derive_for(g, te.ADAM)
+    with rule_memo.scope():
+        assert blocks.guarded(g) and gradient_free(g) == {"W", "Z"}
+        monkeypatch.setitem(sys.modules, "torch", None)
+        assert core.available() and not blocks.guarded(g) and not gradient_free(g)
+        with pytest.raises(DerivationError, match="concat evidence changed"):
+            te.parameterize(d, te.ADAM)
+    with pytest.raises(DerivationError, match="concat evidence changed"):
+        te.parameterize(d, te.ADAM)
+
+
+def test_a_full_rise_pass_checks_each_distinct_table_once():
+    from tensor_engine.defn import blocks, memo
+    from unittest.mock import patch
+    g = te.Graph()
+    p, j, r = [g.dim(k, base_size=n) for k, n in zip("pjr", (2, 4, 3))]
+    x = g.input("x", p, encoding="dense")
+    v = g.input("v", (p, r), encoding="dense")
+    tables = []
+    for i in range(8):
+        k = g.scale(v, te.Mono(), f"t{i}")
+        tables.append(torch.ones(1, 1, 2, 3))
+        k.producer.attrs.update(table_value=tables[-1])
+        a = g.concat([x, x], (j,), f"A{i}")
+        b = g.concat([k, k], (j, r), f"B{i}")
+        g.loss(g.mix(a, b, j, f"y{i}"), MSE)
+    with rule_memo.scope():
+        assert blocks.guarded(g)
+        with patch.object(memo, "table_key", wraps=memo.table_key) as read:
+            solve._rises(g, SimpleNamespace(assumptions=Assumptions()), te.ADAM, {})
+        assert [id(c.args[0].value) for c in read.call_args_list] == list(map(id, tables))

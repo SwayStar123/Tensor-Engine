@@ -90,13 +90,24 @@ def _shapes(join):
                 invalid.add(t)
                 known[t] = None
                 continue
-            if (d is not None and (shape is None or any(isinstance(k, Mono) for k in shape))
-                    and all(known[x] is not None for x in op.inputs)):
-                inferred = layout.output_layout(op, d, [known[x] for x in op.inputs])
-                if shape is None:
+            if d is not None:
+                inputs = [known[x] for x in op.inputs]
+                inferred = layout.output_layout(op, d, inputs) if None not in inputs else None
+                if inferred is not None:
+                    # Use the entire current producer image, not just its positions.
+                    # Zero means no extent evidence on a previously symbolic row.
+                    if shape is not None:
+                        old = sequence(0 if isinstance(k, Mono) else 1 + index.key(k) for k in shape)
+                        live = sequence(1 + index.key(k) for k in inferred)
+                        if core.ask(f"blocks.frame {old} {live}") != "true":
+                            invalid.add(t)
+                            known[t] = None
+                            continue
                     shape = inferred
-                elif inferred is not None and len(inferred) == len(shape):
-                    shape = tuple(y if isinstance(x, Mono) else x for x, y in zip(shape, inferred))
+                elif isinstance(d.out, term.Move):
+                    invalid.add(t)
+                    known[t] = None
+                    continue
         # Canonicalize before the next layout rule compares operands. Equal
         # but independently built extent DAGs must not be compared as trees.
         known[t] = None if shape is None else index.canonical(tuple(
@@ -330,6 +341,7 @@ def _guarded_region(graph, readers):
         try:
             d = term_for(of(op), op)
             if d is None:
+                unplaced.add(op.output)
                 missing.add(op.output)
                 continue
             for fits, bounded in _tables(op, term.walk(d.out, auxiliary=True), d.out.labels):
@@ -337,6 +349,12 @@ def _guarded_region(graph, readers):
                     unplaced.add(op.output)
                 if not bounded:
                     missing.add(op.output)
+        except (ImportError, NotImplementedError, TypeError, ValueError, ArithmeticError, core.CoreError):
+            # A missing shape witness invalidates even the symbolic adjoint.
+            unplaced.add(op.output)
+            missing.add(op.output)
+            continue
+        try:
             if op.output in missing or any(t in missing for t in op.inputs):
                 missing.add(op.output)
                 continue
@@ -474,8 +492,12 @@ def boundary(graph):
         d = term_for(of(op), op)
         programs.append(None if d is None else (term.walk(d.out, auxiliary=True), d))
     syntax, data = snapshot(programs, syntax=True)
+    pairs, pending, forward, guarded_pairs, support = _current(graph)
+    proofs = (tuple(pairs.items()), frozenset(pending),
+              tuple((op, pair, tuple(effects)) for op, (pair, effects) in forward.items()),
+              tuple(guarded_pairs.items()), support, permanent(graph))
     return (core.available(), nodes, tuple(map(table_key, tables)), objectives,
-            syntax, tuple(map(table_key, data)))
+            syntax, tuple(map(table_key, data)), proofs)
 
 
 def has_candidates(graph):

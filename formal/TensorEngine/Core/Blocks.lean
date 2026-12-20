@@ -184,6 +184,18 @@ def checkTotal : Parser String := do
   if !(← get).isEmpty then throw "trailing input"
   return toString ok
 
+/-- An old placement may record only a position's order (code 0);
+    its concrete axes must agree with the current producer's execution. -/
+def agrees : List Nat → List Nat → Bool
+  | [], [] => true
+  | a :: xs, b :: ys => (a == 0 || a == b) && agrees xs ys
+  | _, _ => false
+
+def checkFrame : Parser String := do
+  let ok := agrees (← ids) (← ids)
+  if !(← get).isEmpty then throw "trailing input"
+  return toString ok
+
 def checkJoin : Parser String := do
   let j : Join := ⟨← ids, ← ids, ← repeatP placement (← nat), ← repeatP frame (← nat)⟩
   if !(← get).isEmpty then throw "trailing input"

@@ -306,6 +306,24 @@ theorem assembled_sound {width parts} (ok : assembled width parts) {α : Type}
   simp only [assembled, Bool.and_eq_true, bne_iff_ne, beq_iff_eq] at ok
   exact ⟨Nat.pos_of_ne_zero ok.1.1, by rw [List.length_flatten, shape, ok.2]⟩
 
+theorem agrees_sound {xs ys} (ok : agrees xs ys) :
+    xs.length = ys.length ∧ ∀ (i a : Nat), xs[i]? = some a → a ≠ 0 → ys[i]? = some a := by
+  induction xs generalizing ys with
+  | nil => cases ys <;> simp [agrees] at ok ⊢
+  | cons a xs ih =>
+    cases ys with
+    | nil => contradiction
+    | cons b ys =>
+      simp only [agrees, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at ok
+      obtain ⟨len,slots⟩ := ih ok.2
+      refine ⟨by simp [len], fun i k h nz => ?_⟩
+      cases i with
+      | zero =>
+        simp only [List.getElem?_cons_zero, Option.some.injEq] at h ⊢
+        subst k
+        exact (ok.1.resolve_left nz).symm
+      | succ i => exact slots i k h nz
+
 /-- Row-major Cat on the joined label. Coordinates outside the shape
     go to a sentinel slot; tensors are zero-extended there. -/
 def locate : List Nat → Nat → Nat × Nat

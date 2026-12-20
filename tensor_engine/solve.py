@@ -5094,6 +5094,8 @@ class _Degrees:
         return frozenset().union(*(self.by_param[name] for name in upstream_params([t]) if name in self.by_param))
 
 
+@structural.scope()
+@structural.data_pass()
 def _rises(graph: Graph, d: Derivation, optimizer, geometry) -> tuple[Rise, ...]:
     """The finite-size factors (`Stated.rise`) each op's rules and its parameter's capture certificate state, with the
     trained updates' degrees in the gradient."""

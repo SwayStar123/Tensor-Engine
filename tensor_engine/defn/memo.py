@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import wraps
+import sys
 
 
 class _Scope:
@@ -9,6 +10,7 @@ class _Scope:
         self.facts = {}
         self.revision = object()
         self.tables = {}
+        self.torch_disabled = sys.modules.get("torch", True) is None
         self.intrinsic = {}
         self.terms = {}
         self.objects = set()
@@ -102,8 +104,11 @@ def read(owner, key):
 def revision():
     """For graph-dependent rule log replays: the lifetime of the structural facts they consulted."""
     state = _current.get()
-    if state is not None and _segment.get() is None and any(table_key(t) != key for t, key in state.tables.items()):
-        invalidate()
+    if state is not None and _segment.get() is None:
+        disabled = sys.modules.get("torch", True) is None
+        if state.torch_disabled != disabled or any(table_key(t) != key for t, key in state.tables.items()):
+            invalidate()
+            state.torch_disabled = disabled
     return None if state is None else state.revision
 
 
@@ -172,7 +177,6 @@ class IdentityKey:
 def snapshot(records, *, syntax=False):
     """Flat evidence key: shared containers are references, not recursive reprs.
     Keep table objects for content checks even during a structural memo scope."""
-    import sys
     from dataclasses import fields, is_dataclass
     from fractions import Fraction
     import numpy as np
@@ -235,7 +239,6 @@ def watch(tables):
 
 def watch_value(handle):
     """Observe the table before the first scalar fact, even outside block analysis."""
-    import sys
     import numpy as np
     if _current.get() is not None:
         torch = sys.modules.get("torch")
