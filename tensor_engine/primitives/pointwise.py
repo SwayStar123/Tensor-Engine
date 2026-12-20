@@ -29,13 +29,10 @@ def _copy_path(source):
                     break
                 flips.update(proof.flips)
         rule = of(op)
-        # A nonlinear reduction over one coordinate can project onto a finite
-        # set even when its input varies. Require a nontrivial support axis.
+        # Reduction cardinality alone never establishes the output support.
         if not blocked and not rule.affine(op):
             definition = rule.defn(op)
-            blocked = definition is None or any(
-                isinstance(n, term.Red) and not any(l.dim and (l.dim.extent or 0) > 1 for l in n.over)
-                for n in term.walk(definition.out))
+            blocked = definition is None or any(isinstance(n, term.Red) for n in term.walk(definition.out))
         copies = [frozenset()] * len(op.inputs)
         known[op] = (blocked or bool(rule.copy_flow(op, copies, shared=False))
                      or any(ANY in k for k in rule.invariance(op, frozenset(), copies)))

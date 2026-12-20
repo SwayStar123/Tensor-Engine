@@ -12,7 +12,7 @@ from ..activations import ACTIVATIONS, resolve
 from ..assumptions import CHART_LAW
 from ..errors import DerivationError
 from . import diff, term
-from .canonical import number, rebuild
+from .canonical import number
 from .correspondence import _local
 from .program import require
 
@@ -129,11 +129,12 @@ def _programs(out):
     return tangent, frozenset(n.fn for n in nodes if isinstance(n, term.Co) and n.fn in _REGISTERED)
 
 
-def _executed_constants(out):
+def _executed_constants(out, tangent, atom=None):
     """Project literal casts and closed subexpressions through the kernel, never sample the input."""
     from ..uniform_value import DTYPES
     from .run import interpret
-    nodes = term.walk(out)
+    nodes = term.walk(term.Ein((), (out, tangent)))[:-1]
+
     # Small dyadic literals are common to every dtype; no kernel needed
     # unless at least one operation can execute without the input.
     def needs_cast(n):
@@ -141,7 +142,7 @@ def _executed_constants(out):
             return q.numerator.bit_length() > 8
         return isinstance(n, term.Co) and all(isinstance(a, term.Const) for a in n.args)
 
-    if not any(map(needs_cast, nodes)):
+    if atom is None and not any(map(needs_cast, nodes)):
         return
     try:
         import torch
@@ -153,8 +154,10 @@ def _executed_constants(out):
         mapped = {}
         for n in nodes:
             value = n
+            if atom is not None and isinstance(n, term.Input):
+                value = term.Const((), atom)
             if isinstance(n, term.Co) and any(mapped[a] is not a for a in n.args):
-                value = rebuild(n, mapped)
+                value = term.co(n.fn, *(mapped[a] for a in n.args), attr=n.attr)
             if isinstance(value, term.Const) or (isinstance(value, term.Co) and
                                                 all(isinstance(a, term.Const) for a in value.args)):
                 q = float(interpret(term.Defn(value), None, [], None, ctx))
@@ -162,7 +165,7 @@ def _executed_constants(out):
                 if q != number(n):
                     value = term.Const((), q)
             mapped[n] = value
-        yield name, mapped[out]
+        yield name, mapped[out], mapped[tangent]
 
 
 @lru_cache(maxsize=512)
@@ -176,15 +179,18 @@ def _profile(out, tangent, positive, negative):
         if (q := number(n)) is not None:
             require(not q or Fraction(1, 2**14) <= abs(q) <= 256, n,
                     "a literal within the common precision budget")
-    for dtype, rounded in _executed_constants(out):
-        if rounded is out:
+    for dtype, rounded, slope in _executed_constants(out, tangent):
+        if rounded is out and slope is tangent:
             continue
-        slope = diff.scalar(rounded)
-        reply = core.chart_profile(rounded, slope, positive, negative) if slope is not None else None
+        reply = core.chart_profile(rounded, slope, positive, negative)
         # The unit regime consumes no asymptotic witnesses, only domain and moment certificates.
         require(reply is not None and (reply == result or result.mode == "unit"),
                 out, f"the same certified scalar profile at {dtype} precision")
         _unit((rounded, slope), side, dtype)
+    if side is not None:
+        # The signed unit law is a single atom. Its entire pullback is closed.
+        for dtype, value, slope in _executed_constants(out, tangent, side):
+            _unit((value, slope), side, dtype)
     return result
 
 

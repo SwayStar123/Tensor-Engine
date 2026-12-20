@@ -541,18 +541,21 @@ def test_unscoped_uniform_read_cannot_silently_drop_a_zero_override():
 def test_copy_symmetry_can_create_a_constant_without_constant_inputs():
     from tensor_engine.onset import onset
 
-    def graph(copied):
+    def graph(copied, normalized=True):
         g, h, _ = _lift()
         pair = g.dim("pair", base_size=2)
         logits = (g.expand(h, (*h.dims, pair), "copies", new=(len(h.dims),)) if copied
                   else g.linear(h, pair, "pair_logits"))
-        p = g.feature_softmax(logits, pair, "prob")
+        p = g.feature_softmax(logits, pair, "prob") if normalized else logits
         x = t.Input((t.B, t.P, *t.features(p.dims)), 0)
         y = g.define(t.Defn(co("sub", x, c(.5))), [p], "center")
         g.loss(g.linear(y, g.dim("out"), "last"))
         return g
 
-    assert onset(graph(False)).update["last"] == 1
+    # Even independent logits need a support-transfer law after nonlinear reduction.
+    assert onset(graph(False, normalized=False)).update["last"] == 1
+    with pytest.raises(DerivationError, match="uniform-input onset"):
+        onset(graph(False))
     with pytest.raises(DerivationError, match="uniform-input onset"):
         onset(graph(True))
 
@@ -560,19 +563,22 @@ def test_copy_symmetry_can_create_a_constant_without_constant_inputs():
 def test_repeated_and_independent_singleton_logit_sources():
     from tensor_engine.onset import onset
 
-    def graph(reuse):
+    def graph(reuse, normalized=True):
         g, h, _ = _lift()
         one, pair = g.dim("one", base_size=1), g.dim("pair", base_size=2)
         a = g.linear(h, one, "single")
         b = g.act(a, "identity", "alias") if reuse == "alias" else a if reuse else g.linear(h, one, "other")
         logits = g.concat([a, b], (pair,), "parts")
-        p = g.feature_softmax(logits, pair, "prob")
+        p = g.feature_softmax(logits, pair, "prob") if normalized else logits
         x = t.Input((t.B, t.P, *t.features(p.dims)), 0)
         y = g.define(t.Defn(co("sub", x, c(.5))), [p], "center")
         g.loss(g.linear(y, g.dim("out"), "last"))
         return g
 
-    assert onset(graph(False)).update["last"] == 1
+    # Even independent logits need a support-transfer law after nonlinear reduction.
+    assert onset(graph(False, normalized=False)).update["last"] == 1
+    with pytest.raises(DerivationError, match="uniform-input onset"):
+        onset(graph(False))
     for reuse in (True, "alias"):
         with pytest.raises(DerivationError, match="uniform-input onset"):
             onset(graph(reuse))
@@ -676,7 +682,11 @@ def test_input_dependent_cancellation_needs_robust_unit_moments():
 
     with pytest.raises(DerivationError, match="precision"):
         g.define(restored(2**-14, 128), [a], "unsafe")
-    op = g.define(restored(.25, 2), [a], "safe").producer
+    # Reverse accumulation reuses the whole downstream cotangent; the interval
+    # certificate cannot separate a 1/16 residual from its two perturbed copies.
+    with pytest.raises(DerivationError, match="precision"):
+        g.define(restored(.25, 2), [a], "narrow")
+    op = g.define(restored(1, 1), [a], "safe").producer
     for dtype in (torch.float16, torch.bfloat16, torch.float32, torch.float64):
         z = torch.ones(1, 1, 8, dtype=dtype, requires_grad=True)
         actual = of(op).defn(op).executes_as([z], None, SimpleNamespace(dtype=dtype))
@@ -687,18 +697,22 @@ def test_input_dependent_cancellation_needs_robust_unit_moments():
 def test_a_singleton_reduction_can_pin_the_input_to_both_roots():
     from tensor_engine.onset import onset
 
-    def graph(count):
+    def graph(count, groups=1, kind="l2"):
+        from tensor_engine.graph import Reduction
         g = Graph()
         h = g.input("x", g.dim("feature", base_size=count), encoding="dense")
-        a = g.norm(h, "unit", gain=False, kind="l2", clamp=True, eps=0.)
+        over = Reduction.of(g, h.dims, "unit", groups=groups)
+        a = g.norm(h, "unit", over=over, gain=False, kind=kind, clamp=kind == "l2", eps=0.) if kind else h
         x = t.Input((t.B, t.P, *t.features(a.dims)), 0)
         y = g.define(t.Defn(co("sub", co("sq", x), c(1))), [a], "center")
         g.loss(g.linear(y, g.dim("out"), "last"))
         return g
 
-    assert onset(graph(4)).update["last"] == 1
-    with pytest.raises(DerivationError, match="uniform-input onset"):
-        onset(graph(1))
+    assert onset(graph(4, kind=None)).update["last"] == 1
+    # Neither the label extent nor the group size certifies a continuous support.
+    for normalized in (graph(1), graph(4, groups=4), graph(2, kind="layer"), graph(4)):
+        with pytest.raises(DerivationError, match="uniform-input onset"):
+            onset(normalized)
 
 
 def test_underflow_in_reverse_order_cannot_certify_a_live_gradient():
@@ -725,3 +739,14 @@ def test_underflow_in_reverse_order_cannot_certify_a_live_gradient():
     safe = of(op).defn(op).executes_as([z], None, ctx)
     torch.testing.assert_close(safe, actual)
     torch.testing.assert_close(torch.autograd.grad(safe.sum(), z)[0], torch.full_like(z, 2**-12))
+
+
+def test_reverse_overflow_at_a_signed_atom_is_a_refusal():
+    g, h, x = _lift()
+    a = g.act(h, "relu", "positive")
+    out = x
+    for q in (2**-7, 2**-7, 128, 128, 8):
+        out = co("mul", out, c(q))
+    with pytest.raises(DerivationError, match="precision"):
+        g.define(t.Defn(out), [a], "overflow")
+    _coefficients(g, g.define(t.Defn(co("mul", x, c(8))), [a], "safe"))
