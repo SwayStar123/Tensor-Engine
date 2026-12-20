@@ -74,22 +74,18 @@ class Pointwise(Primitive):
         if x is not None:
             ok = value is not None and (self.affine(op) or all(self.backward_zero(op, [x.zero], pz)[0]))
         else:
-            ok = not scalar.uniform_paths().get(source, source.producer is not None) and not _copy_path(source)
+            paths = scalar.uniform_paths()
+            ok = op.output in paths and not paths.get(source, source.producer is not None) and not _copy_path(source)
         require(ok, op.attrs["region"], "a uniform-input onset certificate for the value and derivative")
-        # No second chart may reset a preceding pullback's unit seed. Flat
-        # registry pieces also need support beyond the local moment witness.
-        from . import of
+        # Preserve the obligation through every downstream use. Only the
+        # immediate consumer can read a certified uniform start.
         from ..defn.writes import witness
-        from .base import entry_ceiling, entry_floor, entry_tail, subgaussian
+        from ..uniform_value import ZERO_VALUE
+        initial = None
+        if self.affine(op) and witness(source).kind == "z":
+            initial = super().forward_value(op, [ZERO_VALUE], pz)
         scalar.uniform_paths()[op.output] = True
-        producer = source.producer
-        initial = witness(source)
-        # A certified zero write was evaluated at its actual uniform value
-        # on step zero. Otherwise require a fresh flip and an affirmative tail.
-        supported = initial.kind == "z" or (initial.flips and subgaussian(entry_tail(source)))
-        scalar.chart_paths()[op.output] = (
-            not self.affine(op) or producer is None or not of(producer).applies_matrix(producer)
-            or not supported or entry_floor(source) is not None or entry_ceiling(source) is not None)
+        scalar.chart_paths()[op.output] = initial
         return value
 
     def rescaling(self, op):
@@ -107,7 +103,8 @@ class Pointwise(Primitive):
         return Dependence()
 
     def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(*xs)
+        x, = xs
+        return x if self.odd_slots(op) else provenance.par_generic(x)
 
     def conformance_case(self):
         from ..validate import ConformanceCase, SMALL_SIZES

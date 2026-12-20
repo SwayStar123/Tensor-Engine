@@ -470,9 +470,17 @@ def uniform(op, defn, values):
     from .entrywise import program
     from .program import require
     charts = chart_paths()
-    charts[op.output] = any(charts.get(t, False) for t in op.inputs)
-    if charts[op.output] and (leaf := activation(defn.out)) and leaf.flat:
-        require(all(v is not None for v in values), defn.out, "a support law across a flat registry boundary")
+    charts.pop(op.output, None)
+    if any(t in charts for t in op.inputs):
+        charts[op.output] = None
+        if (leaf := activation(defn.out)) and leaf.flat:
+            from .writes import witness
+            source, = op.inputs
+            # A sign flip covers both half-lines for a homogeneous activation;
+            # it does not license a shift through a bounded live interval.
+            known = all(v is not None for v in values) or charts.get(source) is not None
+            require(known or (leaf.homogeneity_claim and witness(source).flips), defn.out,
+                    "a support law across a flat registry boundary")
     t = defn.out
     if isinstance(added(t), term.Const) and not op.has_factor:
         from ..jets import Jet

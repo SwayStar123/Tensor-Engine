@@ -888,9 +888,10 @@ def test_bounded_source_cannot_drop_flat_support_after_an_affine_chart():
         g.loss(g.linear(y, g.dim("out"), "last"))
         return g
 
-    with pytest.raises(DerivationError, match="flat registry boundary"):
-        onset(graph(True))
-    assert onset(graph(False)).update["last"] == 1
+    # A shift can leave the support of even a symmetric sub-Gaussian input.
+    for bounded in (True, False):
+        with pytest.raises(DerivationError, match="flat registry boundary"):
+            onset(graph(bounded))
 
 
 def test_uniform_affine_regions_transport_key_shift_invariance():
@@ -962,3 +963,56 @@ def test_linear_scalars_keep_the_norm_gate_premises(expr, eps):
     assert (rule.status, rule.lr) == (Status.UNSTEPPED, None)
     rests = (NORM_EPS_NEGLIGIBLE,) if eps else ()
     assert d.unstepped["gate"] == (LOSS_INVARIANT_PARAMETER, *rests)
+
+
+def test_joins_do_not_discharge_a_chart_support_obligation():
+    from tensor_engine.onset import onset
+    g, h, x = _lift()
+    negative = g.define(t.Defn(co("sub", c(-1), x)), [h], "negative")
+    positive = g.offset(h, "positive", value=1.)
+    dead = g.act(g.mul(positive, negative, "product"), "relu", "dead")
+    g.loss(g.linear(dead, g.dim("out"), "last"))
+    with pytest.raises(DerivationError, match="flat registry boundary"):
+        onset(g)
+
+
+def test_unscoped_reads_cannot_drop_chart_support_on_raw_inputs():
+    from tensor_engine.onset import eps_dominated, onset, zero_at_init
+    g = Graph()
+    h = g.input("x", g.dim("features", base_size=4), encoding="dense")
+    x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+    y = g.define(t.Defn(co("sub", c(-1), co("sq", x))), [h], "negative")
+    g.loss(g.linear(g.act(y, "relu", "dead"), g.dim("out"), "last"))
+    for read in (zero_at_init, eps_dominated):
+        with pytest.raises(DerivationError, match="uniform-input onset"):
+            read(g)
+    with pytest.raises(DerivationError, match="flat registry boundary"):
+        onset(g)
+
+
+@pytest.mark.parametrize("expr", [
+    lambda x: co("mul", x, c(.5)),
+    lambda x: co("mul", c(.5), x),
+    lambda x: co("div", x, c(2)),
+])
+def test_linear_scalars_preserve_the_clt_sum(expr):
+    from tensor_engine import provenance
+
+    def summed(write):
+        g = Graph()
+        n = g.dim("n", width=1)
+        h = g.linear(g.input("x", g.dim("one", base_size=1), encoding="dense"), n, "W")
+        x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+        h = (g.define(t.Defn(write(x)), [h], "scaled") if write else
+             g.scale(h, Mono(), "scaled", base_factor=.5))
+        h = g.act(h, "tanh", "h")
+        g.loss(g.feature_reduce(h, (n,), (), "s", "sum", (2,), False))
+        d = derive_for(g, ADAM)
+        rule = parameterize(d, ADAM)["W"]
+        return (provenance.zero_mean("h", provenance.init_provenance(g)), d.scales["W"].sigma,
+                rule.init_std, rule.multiplier, rule.lr, provenance.UNDECIDED_SUMS in d.stated)
+
+    actual = summed(expr)
+    assert actual == summed(None)
+    assert actual[:2] == (True, Mono.of(width="-1/2"))
+    assert summed(lambda x: co("add", x, c(1)))[:2] == (False, Mono.of(width=-1))
