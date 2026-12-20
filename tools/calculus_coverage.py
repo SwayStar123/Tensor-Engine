@@ -7,8 +7,10 @@ import inspect
 import json
 import subprocess
 import sys
+import traceback
 from collections import Counter, defaultdict
 from pathlib import Path
+from unittest.mock import patch
 
 import torch
 import torch._higher_order_ops
@@ -20,7 +22,7 @@ from tensor_engine.assumptions import DataLaw
 from tensor_engine.calculus import STOCK_TRANSFORMS, Transform
 from tensor_engine.defn import linear_step
 from tensor_engine.errors import REFUSALS
-from tensor_engine.fx_ops import Written
+from tensor_engine.graph import Op
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.step_constants import step_constants
@@ -45,15 +47,10 @@ class NoProbe(Exception):
 
 
 def arguments(schema, n, batched):
-    """Use the activation for peer tensors, the feature axis for reductions."""
+    """Use distinct projections for peer tensors, the feature axis for reductions."""
     fields = {a.name: a for a in schema.arguments}
-    spatial = 0
-    for key in ("kernel_size", "output_size", "padding"):
-        if key in fields:
-            spatial = (fields[key].N or 2) // (2 if key == "padding" else 1)
-            break
-    if "output_padding" in fields:
-        spatial = 1
+    spatial = next(((fields[k].N or 2) // divisor for k, divisor in
+                    (("kernel_size", 1), ("output_size", 1), ("padding", 2)) if k in fields), 0)
     shape = (BATCH, n // 2**spatial, *([2] * spatial)) if spatial else (BATCH, n)
     if batched:
         shape = (BATCH, 1, n)
@@ -71,32 +68,34 @@ def arguments(schema, n, batched):
                   eps=1e-5, p=0.25, rounding_mode="trunc")
     args, kwargs = [], {}
     for a in schema.arguments:
-        key, kind = a.name, str(a.type)
+        key, argtype = a.name, str(a.type)
         if a.alias_info and a.alias_info.is_write:
             raise NoProbe(f"writable argument {key}")
         if a.has_default_value() and key != "min":
-            if key == "dim" and a.default_value == 0:
-                kwargs[key] = -1
+            if key == "dim":
+                kwargs[key] = [1] if "List" in argtype else -1
             if key == "keepdim":
                 kwargs[key] = True
             continue
         if key in ("index", "indices", "mask", "condition", "grid", "running_mean", "running_var",
-                   "grad_output", "grad_out", "offsets") and "Tensor" in kind:
-            raise NoProbe(f"requires a specific {kind} for {key}")
-        if kind == "Tensor" or kind == "Optional[Tensor]" and key == "min":
-            value = "matrix" if key == "mat2" else "x"
+                   "grad_output", "grad_out", "offsets") and "Tensor" in argtype:
+            raise NoProbe(f"requires a specific {argtype} for {key}")
+        if argtype == "Tensor" or argtype == "Optional[Tensor]" and key == "min":
+            value = "peer" if "x" in args else "x"
+            if key == "mat2":
+                value = "matrix"
             if key == "src" and "index" in fields:
                 value = "slice"
-        elif kind == "List[Tensor]":
+        elif argtype == "List[Tensor]":
             value = "peers"
-        elif key in sizes and "List" in kind:
+        elif key in sizes and "List" in argtype:
             value = sizes[key]
         elif key in values:
             value = values[key]
-        elif kind.startswith("Optional") and key != "min":
+        elif argtype.startswith("Optional") and key != "min":
             value = None
-        elif kind in ("int", "bool", "float", "number", "Optional[number]"):
-            value = {"int": 1, "bool": False, "float": 0.25}.get(kind, 2)
+        elif argtype in ("int", "bool", "float", "number", "Optional[number]"):
+            value = {"int": 1, "bool": False, "float": 0.25}.get(argtype, 2)
         else:
             raise NoProbe(f"cannot generate {a}")
         if a.kwarg_only:
@@ -126,45 +125,49 @@ class Sandwich(nn.Module):
         self.shape, self.args, self.kwargs = (arguments(op._schema, n, batched) if op else
                                               ((BATCH, n), ["x"], {}))
         self.batched = batched
-        x = torch.ones(self.shape)
-        with Dispatch() as seen:
-            y = self.middle(x)
+        if any(a in ("peer", "peers", "slice") for a in self.args) or batched:
+            self.peer = nn.Linear(n, n, bias=False)
+        if "matrix" in self.args and not batched:
+            self.matrix = nn.Linear(n, n, bias=False)
+        args = self.operands(torch.randn(BATCH, n))
+        with torch.no_grad(), Dispatch() as seen:
+            try:
+                y = self.fn(*args, **self.kwargs)
+            except (TypeError, RuntimeError, ValueError) as error:  # torch rejected these arguments
+                raise NoProbe(str(error).split("\n")[0]) from error
         if op and fn is not op and seen.calls != [op]:
             raise NoProbe("different overload")
         self.unpack = isinstance(y, (list, tuple))
-        if self.unpack:
-            y = y[0]
+        y = y[0] if self.unpack else y
         if not isinstance(y, torch.Tensor) or not y.numel():
             raise NoProbe("no nonempty tensor result")
-        self.real = y.is_complex()
-        self.cast = not (self.real or y.is_floating_point())
+        self.real, self.cast = y.is_complex(), not y.is_floating_point()
         self.reshape = y.ndim != 2 or y.size(0) != BATCH
         self.columns = y.numel() // BATCH if y.numel() % BATCH == 0 else y.numel()
         self.right = nn.Linear(self.columns, 1, bias=False)
 
-    def middle(self, x):
-        args = []
-        for a in self.args:
-            if a == "matrix":
-                a = x.transpose(-1, -2) if self.batched else self.left.weight
-            elif a == "slice":
-                a = x[:, 0]
-            elif a == "x":
-                a = x
-            elif a == "peers":
-                a = [x, x]
-            args.append(a)
+    def operands(self, x):
+        def project(layer):
+            y = layer(x)
+            return y.reshape(self.shape) if len(self.shape) != 2 else y
+
+        values = {"x": project(self.left)}
+        if hasattr(self, "peer"):
+            peer = values["peer"] = project(self.peer)
+            values["peers"] = [values["x"], peer]
+            if "slice" in self.args:
+                values["slice"] = peer[:, 0]
+        if "matrix" in self.args:
+            values["matrix"] = peer.transpose(-1, -2) if self.batched else self.matrix.weight
+        return [values.get(a, a) if isinstance(a, str) else a for a in self.args]
+
+    def probe_site(self, args):
         return self.fn(*args, **self.kwargs)
 
     def forward(self, x):
-        x = self.left(x)
-        y = self.middle(x.reshape(self.shape) if len(self.shape) != 2 else x)
-        if self.unpack:
-            y = y[0]
-        if self.real:
-            y = y.real
-        if self.cast:
-            y = y.float()
+        y = self.probe_site(self.operands(x))
+        y = y[0] if self.unpack else y
+        y = y.real if self.real else y.float() if self.cast else y
         return self.right(y.reshape(-1, self.columns) if self.reshape else y)
 
 
@@ -178,91 +181,125 @@ def probe(op):
             try:
                 def build(width, fn=fn, batched=batched):
                     return Sandwich(width, op, fn, batched)
-                for n in WIDTHS:
+                for n in (*WIDTHS, frontend._third_value("width", *WIDTHS)):
                     build(n)(torch.randn(BATCH, n))
                 return build
-            except (TypeError, RuntimeError, ValueError, NoProbe) as error:
-                reason = str(error).split("\n")[0]
+            except NoProbe as error:
+                reason = str(error)
     raise NoProbe(reason)
 
 
 hooks = json.loads((ROOT / "tests/primitive_hooks.json").read_text())["hooks"]
-overrides = {}
-for hook, kinds in hooks.items():
-    for kind in kinds:
-        method = getattr(type(PRIMITIVES[kind]), hook)
+overrides, attributes = {}, {}
+for hook, keys in hooks.items():
+    for key in keys:
+        cls = type(PRIMITIVES[key])
+        method = getattr(cls, hook)
         if inspect.isfunction(method):
-            overrides[method.__code__, kind] = hook
+            overrides[method.__code__, cls] = f"{key}.{hook}"
+        else:
+            attributes[cls, hook] = f"{key}.{hook}"
+
+watched = {code.co_name for code, _ in overrides} | {"entry", "eps", "first_step", "visit", "_fx_trace",
+                                                   "_rules", "step_rule"}
+
+
+def middle(node):
+    return "in probe_site" in (node.stack_trace or "")
 
 
 class Evidence:
-    """Follow the probe's export call site through the builder into the actual rule calls."""
+    """Follow the original export site through the builder into the actual rule calls."""
     def __init__(self):
-        self.rules = defaultdict(set)
-        self.nodes = {}
-        self.transforms = set()
-        self.targets = set()
-        self.parts = set()
-        self.recording = False
+        self.targets, self.nodes, self.rules = {}, defaultdict(set), defaultdict(set)
+        self.terms, self.steps, self.hand = set(), set(), set()
+        self.transforms = defaultdict(dict)
+        self.visiting = None
+
+    def record(self, name, rule):
+        self.rules[name].add(rule)
+        self.hand.add(name)
+
+    def attributes(self):
+        # Non-callable overrides have no profile event. Observe reads without changing the value.
+        def read(p, key):
+            value = object.__getattribute__(p, key)
+            if hook := attributes.get((type(p), key)):
+                op = sys._getframe(1).f_locals.get("op")
+                if op is not None:
+                    self.record(op.output.name, f"attribute {hook}")
+            return value
+        return patch.object(Primitive, "__getattribute__", read)
 
     def profile(self, frame, event, result):
-        if event not in ("call", "return"):
+        if event not in ("call", "return") or frame.f_code.co_name not in watched:
             return
-        code = frame.f_code
-        if code.co_name not in watched:
-            return
-        if code is frontend._Recorder.run_node.__code__:
-            node = frame.f_locals["n"]
-            self.recording = event == "call" and "self.fn(" in (node.stack_trace or "")
-            if self.recording:
-                self.targets.add(node.target)
-        elif self.recording and code is DISPATCH:
-            self.parts.add(frame.f_locals["func"])
-        elif code is frontend._Builder.visit.__code__:
-            local = frame.f_locals
-            if "self.fn(" in (local["n1"].stack_trace or ""):
-                ops = local["self"].g.ops
-                if event == "call":
-                    self.start = len(ops)
-                else:
-                    for op in ops[self.start:]:
-                        self.nodes[op.output.name] = op.kind
+        code, local = frame.f_code, frame.f_locals
+        if code is frontend._fx_trace.__code__ and event == "return" and result is not None and not self.targets:
+            self.targets = {n.name: n.target for n in local["exported"].graph.nodes if middle(n)}
+        elif code is frontend._Builder.visit.__code__ and middle(local["n1"]):
+            ops = local["self"].g.ops
+            if event == "call":
+                self.visiting, self.start = local["n1"].name, len(ops)
+            else:
+                self.nodes[self.visiting].update(op.output.name for op in ops[self.start:])
+                self.visiting = None
         elif event == "return" and result is not None and code is Primitive._rules.__code__:
-            op = frame.f_locals["op"]
-            self.rules[op.output.name].add(f"RuleSet {result.name}: {result.source or 'hand'}")
+            name = local["op"].output.name
+            self.rules[name].add(f"RuleSet {result.name}: {result.source or 'hand'}")
+            (self.hand if result.source is None else self.terms).add(name)
         elif event == "return" and result is not None and code is linear_step.step_rule.__code__:
-            self.rules[frame.f_locals["op"].output.name].add("defn.linear_step")
+            name = local["op"].output.name
+            self.rules[name].add("defn.linear_step")
+            self.steps.add(name)
         elif event == "call":
-            if code.co_name in ("entry", "eps", "first_step") and isinstance(frame.f_locals.get("self"), Transform):
-                self.transforms.add(code.co_qualname)
-            if code in hook_codes and (op := frame.f_locals.get("op")) is not None:
-                if hook := overrides.get((code, op.kind)):
-                    self.rules[op.output.name].add(f"hook {op.kind}.{hook}")
+            owner = local.get("self")
+            if code.co_name in ("entry", "eps", "first_step") and isinstance(owner, Transform):
+                self.transforms[owner][code.co_name] = code.co_qualname
+            if hook := overrides.get((code, type(owner))):
+                if "op" in local:
+                    self.record(local["op"].output.name, f"hook {hook}")
+                elif self.visiting and "node" in local:
+                    self.record(self.visiting, f"hook {hook}")
 
-    def report(self, op, status, reason):
-        if op is None:
-            rules = sorted(self.transforms)
-            derived = any(s.endswith(".first_step") for s in rules) and any(s.endswith(".entry") for s in rules)
+    def verdict(self, site):
+        names = self.nodes[site]
+        if site in self.hand or names & self.hand:
+            return "hand"
+        if names and names <= self.terms and names <= self.steps:
+            return "derived"
+        return "no_probe"  # no attributable rule for this part
+
+    def report(self, op, stock, status, reason, failed=None):
+        row = {}
+        if stock:
+            selected = binding(stock)
+            calls = self.transforms.get(selected, {})
+            rules = sorted(calls.values())
+            credit = "derived" if {"entry", "first_step"} <= calls.keys() else "no_probe"
         else:
-            rules = {name: sorted(self.rules[name]) for name in self.nodes}
-            derived = bool(rules) and all("defn.linear_step" in fired and any(s.startswith("RuleSet ") for s in fired)
-                                          and not any(s.startswith("hook ") or s.endswith(": hand") for s in fired)
-                                          for fired in rules.values())
-        if not status:
-            status = "derived" if derived else "hand"
-            reason = "term/transform" if derived else "hand rule or hook" if rules else "frontend only (no term)"
-        row = {"class": status, "reason": reason, "rules": rules}
-        if op:
-            row["export"] = sorted(getattr(t, "__qualname__", str(t)) for t in self.targets)
-        if op and op not in self.targets and op not in self.parts and self.parts:
-            row.update({"class": "decomposed", "parts": sorted(map(str, self.parts)), "worst": status})
-        return row
+            rules = {name: sorted(self.rules[name]) for site, names in self.nodes.items()
+                     for name in names | {site} if self.rules[name]}
+            row["export"] = {name: getattr(t, "__qualname__", str(t)) for name, t in self.targets.items()}
+            parts = {site: self.verdict(site) for site, t in self.targets.items()
+                     if torch.Tag.core in getattr(t, "tags", ())}
+            order = ("derived", "hand", "no_probe", "refused", "crash")
+            if parts and op not in self.targets.values():
+                for site in parts:
+                    if failed == site or failed in self.nodes[site]:
+                        parts[site] = status
+                credit = max(parts.values(), key=order.index)
+                row.update(parts=parts, worst=credit)
+                if not status or status in parts.values():
+                    status = "decomposed"
+            else:
+                credit = max(map(self.verdict, self.nodes), key=order.index, default="no_probe")
+        why = {"derived": "term/transform", "hand": "hand rule or hook", "no_probe": "incomplete rule attribution"}
+        return {**row, "class": status or credit, "reason": reason or why[credit], "rules": rules}
 
 
-hook_codes = {code for code, _ in overrides}
-DISPATCH = inspect.unwrap(Written.__torch_dispatch__).__code__
-watched = {code.co_name for code in hook_codes} | {"entry", "eps", "first_step", "visit", "run_node",
-                                                   DISPATCH.co_name, "_rules", "step_rule"}
+def binding(stock):
+    return next((t for t in STOCK_TRANSFORMS if getattr(torch.optim, t.stock) is stock), None)
 
 
 def run(build, stock):
@@ -272,7 +309,7 @@ def run(build, stock):
     if stock:
         model = build(WIDTHS[0])
         defaults = stock(model.parameters()).defaults
-        transform = next((t for t in STOCK_TRANSFORMS if getattr(torch.optim, t.stock) is stock), None)
+        transform = binding(stock)
         if transform is None:
             return "refused", "no torch.optim binding in calculus.STOCK_TRANSFORMS"
         optimizer = Chain(transform)
@@ -292,20 +329,27 @@ def run(build, stock):
 
 def measure(op=None, stock=None):
     evidence = Evidence()
-    previous = sys.getprofile()
+    previous, failed = sys.getprofile(), None
     try:
         build = probe(op) if op else Sandwich
-        sys.setprofile(evidence.profile)
-        status, reason = run(build, stock)
+        with evidence.attributes():
+            sys.setprofile(evidence.profile)
+            status, reason = run(build, stock)
     except NoProbe as error:
         status, reason = "no_probe", str(error)
-    except REFUSALS as error:
-        status, reason = "refused", str(error)
     except Exception as error:
-        status, reason = "crash", f"{type(error).__name__}: {error}".split("\n")[0]
+        if isinstance(error, REFUSALS):
+            status, reason = "refused", str(error)
+        else:
+            status, reason = "crash", f"{type(error).__name__}: {error}".split("\n")[0]
+        for frame, _ in traceback.walk_tb(error.__traceback__):
+            if frame.f_code is frontend._Builder.visit.__code__:
+                failed = frame.f_locals["n1"].name
+            elif isinstance(node := frame.f_locals.get("op"), Op):
+                failed = node.output.name
     finally:
         sys.setprofile(previous)
-    return evidence.report(op, status, reason)
+    return evidence.report(op, stock, status, reason, failed)
 
 
 def summary(rows):
@@ -318,21 +362,24 @@ def summary(rows):
 def main():
     torch.manual_seed(0)
     torch.set_num_threads(1)
-    sha = subprocess.check_output(["git", "merge-base", "origin/master", "HEAD"], cwd=ROOT, text=True).strip()
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
+
+    sha = git("merge-base", "origin/master", "HEAD")
     optimizers = {cls for cls in vars(torch.optim).values() if inspect.isclass(cls)
                   and cls is not torch.optim.Optimizer and issubclass(cls, torch.optim.Optimizer)}
     ops = {str(op): measure(op) for op in universe()}
     opts = {cls.__name__: measure(stock=cls) for cls in sorted(optimizers, key=lambda c: c.__name__)}
-    data = dict(master=sha, torch=torch.__version__, verified_core=core.available(), aten=ops, optimizers=opts,
+    data = dict(master=sha, head=git("rev-parse", "HEAD"), torch=torch.__version__, verified_core=core.available(), aten=ops, optimizers=opts,
                 higher_order=sorted(torch._ops._higher_order_ops))
-    short = subprocess.check_output(["git", "rev-parse", "--short", sha], cwd=ROOT, text=True).strip()
+    short = git("rev-parse", "--short", sha)
     path = ROOT / "results" / "coverage" / f"{short}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2) + "\n")
     print(f"core ATen: {summary(ops)} | optimizers: {summary(opts)}")
     groups = defaultdict(list)
     for name, row in (ops | opts).items():
-        status = row.get("worst", row["class"])
+        status = row["worst"] if row["class"] == "decomposed" else row["class"]
         if status in ("refused", "crash"):
             groups[status, row["reason"]].append(name)
     for (status, reason), names in sorted(groups.items(), key=lambda item: -len(item[1])):
