@@ -15,6 +15,7 @@ from tensor_engine.assumptions import (CONTRACTED_CONCAT_AXIS, EPS_DAMPED_ONSET,
 from tensor_engine.calculus import ADAM_MINI
 from tensor_engine.defn import term as t
 from tensor_engine.errors import DerivationError
+from tensor_engine.frontend import multiplier
 from tensor_engine.defn.run import interpret
 from tensor_engine.objectives import MSE
 from tensor_engine.primitives.rope import rotary
@@ -23,11 +24,12 @@ from tensor_engine.onset import (_blocks, _live_gradients, _values, changed_alon
 
 
 class Pair(nn.Module):
-    def __init__(self, n, joined, rotate):
+    def __init__(self, n, joined, rotate, marker=False):
         super().__init__()
         self.h = n // 4
         self.joined = joined
         self.rotate = rotate
+        self.marker = marker
         self.embed = nn.Embedding(64, n)
         self.q, self.qr, self.k, self.v = [nn.Linear(n, n, bias=False) for _ in range(4)]
         self.kr = nn.Linear(n, 4, bias=False)
@@ -45,7 +47,10 @@ class Pair(nn.Module):
         shared = self.kr(x)
         kr = (rotary(shared) if self.rotate else shared).unsqueeze(2).expand(batch, seq, self.h, 4).transpose(1, 2)
         if self.joined:
-            scores = torch.cat((q, qr), -1) @ torch.cat((k, kr), -1).transpose(-1, -2)
+            query = torch.cat((q, qr), -1)
+            if self.marker:
+                query = multiplier(query, "gain")
+            scores = query @ torch.cat((k, kr), -1).transpose(-1, -2)
         else:
             scores = q @ k.transpose(-1, -2) + qr @ kr.transpose(-1, -2)
         y = scores.softmax(-1) @ v
@@ -4338,7 +4343,8 @@ def test_a_projected_extent_is_interned_with_the_projected_dimension():
     assert actual != original
 
 
-def test_renamed_position_prefixes_preserve_history_without_replaying_the_path(monkeypatch):
+@pytest.mark.parametrize("reference", [False, True])
+def test_renamed_position_prefixes_preserve_history_without_replaying_the_path(monkeypatch, reference):
     from tensor_engine.defn import blocks, layout
     from unittest.mock import patch
 
@@ -4355,7 +4361,7 @@ def test_renamed_position_prefixes_preserve_history_without_replaying_the_path(m
         value = t.Input(labels, 0)
         for i, op in enumerate(ops):
             new = t.Label(f"position{i}", t.POSITION, extent=5, width=1)
-            value = t.move((labels[0], new, labels[2]), t.Radix((before,), (new,), (5,)), value)
+            value = t.move((labels[0], new, labels[2]), t.Radix((before,), (new,), (before if reference else 5,)), value)
             roots[op] = t.Defn(value)
             before = new
         a = g.concat([op.output for op in ops], (j,), "A")
@@ -4713,3 +4719,66 @@ def test_each_movement_prefix_reuses_the_same_unchanged_count(monkeypatch, bound
 
     a, b, c = map(cost, (8, 16, 24))
     assert 0 < b - a == c - b
+
+
+def test_frontend_checks_rendered_and_installed_concat_gains(monkeypatch):
+    from tensor_engine import frontend
+    from tensor_engine.parameterization import factor_branches
+    monkeypatch.setattr(frontend, "_MULTIPLIERS", {})
+
+    def build(n):
+        return Pair(n, True, False, marker=True)
+
+    tr = te.trace(build, lambda m: (torch.randint(0, 64, (2, 8)),), (32, 64), {"idx": "BT"},
+                  objective=te.CROSS_ENTROPY)
+    d = te.derive_for(tr.graph, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    assert d.factors["gain"] == te.Mono()
+    # Adam also carries the common gradient scale; compare the relative block orders.
+    assert rules["qr.weight"].eps == rules["q.weight"].eps + te.Mono.of(width=Fraction(-1, 2))
+    branches = factor_branches(d)
+    scale = {"width": 64}
+    model = build(64)
+    tr.apply_multipliers(model, rules, scale, d.factors, branches=branches, derivation=d)
+    with pytest.raises(DerivationError, match="nonzero concat transport"):
+        tr.init_plan(model, rules, scale)
+
+    def groups():
+        return tr.param_groups(model, rules, scale, .01, 1e-8, reference=scale, base_betas=(.9, .999), stock=True)
+
+    tr.set_multipliers(d.factors, scale, branches=branches)
+    assert tr.init_plan(model, rules, scale) and groups()
+    tiny = {"gain": te.Mono.of(width=-200)}
+    tr.set_multipliers(tiny, scale, branches=branches)
+    for apply in (lambda: tr.apply_multipliers(build(64), rules, scale, tiny, branches=branches, derivation=d),
+                  lambda: tr.init_plan(model, rules, scale), groups):
+        with pytest.raises(DerivationError, match="nonzero concat transport"):
+            apply()
+
+
+def test_shared_scalar_transport_roots_share_one_program_per_binding(monkeypatch):
+    from tensor_engine.defn import blocks
+    from unittest.mock import patch
+
+    def cost(n):
+        g, _ = _two_blocks()
+        a, b = g.tensors["A"], g.tensors["B"]
+        ops = [g.scale(a, te.Mono(), f"v{i}").producer for i in range(n)]
+        for i, op in enumerate(ops):
+            g.loss(g.mix(op.output, b, g.dims["j"], f"read{i}"), MSE)
+        prim = primitives.of(ops[0])
+        value = t.Input(prim.defn(ops[0]).out.labels, 0)
+        roots = {}
+        for op in ops:
+            value = t.co("mul", value, t.Const((), 1.))
+            roots[op] = t.Defn(value)
+        with monkeypatch.context() as edit, patch.object(core, "ask", wraps=core.ask) as calls:
+            edit.setattr(prim, "defn", roots.__getitem__)
+            shared = set(t.walk(value))
+            with patch.object(t, "children", wraps=t.children) as visits:
+                assert len(blocks.readers(g)) == n + 1
+        return (sum(c.args[0].count("co mul") for c in calls.call_args_list),
+                sum(c.args[0] in shared for c in visits.call_args_list))
+
+    for a, b, c in zip(*map(cost, (8, 16, 24))):
+        assert 0 < b - a == c - b

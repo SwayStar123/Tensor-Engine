@@ -79,6 +79,15 @@ def program(op, defn, floors=None, ceilings=None, precision="exact", *, carrier=
     return _encode(op, defn.out, tuple(floors or ()), tuple(ceilings or ()), precision, carrier)
 
 
+def programs(op, roots, precision="exact", *, carrier=False):
+    """One postorder over all roots sharing a binding. The artificial
+    parent supplies traversal order only and is never serialized."""
+    outputs = tuple(roots)
+    nodes, wire, _ = _encode(op, None, (), (), precision, carrier, outputs)
+    index = {x: j for j, x in enumerate(nodes)}
+    return nodes, wire, [index[x] for x in outputs]
+
+
 def _dtype(precision: str):
     """The kernel dtype named ``precision``."""
     import torch
@@ -103,10 +112,10 @@ def _table_sign(handle, precision):
 
 
 @dependent
-def _encode(op, out, floors, ceilings, precision, carrier=False):
+def _encode(op, out, floors, ceilings, precision, carrier=False, roots=()):
     from ..primitives import of
     from .bounds import fixed_gain
-    nodes = term.walk(out, auxiliary=True)
+    nodes = term.walk(term.Ein((), roots), auxiliary=True)[:-1] if roots else term.walk(out, auxiliary=True)
     index = {x: j for j, x in enumerate(nodes)}
     slots = {s: a for t in nodes if isinstance(t, term.Rec) for s, a in zip(t.at, t.args)}
     labels = {lab: i for i, lab in enumerate(dict.fromkeys(l for t in nodes for l in t.labels))}

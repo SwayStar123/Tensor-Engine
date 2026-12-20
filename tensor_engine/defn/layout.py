@@ -300,7 +300,8 @@ def _move(op, defn, layouts):
     for lab, sizes in initial.items():
         axes[lab] = sizes
     memo, bound = cache.setdefault(CountMemo, (CountMemo(term.Label), {}))
-    dirty = memo.occurrences.keys() | initial.keys()
+    dirty = memo.resume(previous)
+    dirty.update(initial)
 
     def assign(lab, sizes):
         axes[lab] = sizes
@@ -356,6 +357,7 @@ def _move(op, defn, layouts):
         if prefixes is not None:
             prefixes[t] = axes
             axes = Frame(axes)
+    memo.checkpoint = axes, dirty
     layout = []
     for lab in out.labels:
         if isinstance(lab.extent, tuple) and lab.extent[0] == "resize" and lab.sort != term.POSITION:

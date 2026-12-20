@@ -1493,17 +1493,17 @@ private theorem gains {p : Scalar.Program} {fac : Array Bool} {v : Nat → Tenso
 /-- One fixed nonzero scalar for all blocks and both endpoints.
     The increment against any cotangent is the input increment against
     the same scalar times that cotangent, coordinate by coordinate. -/
-theorem transport_sound {p : Scalar.Program} {fac : Array Bool} {v : Nat → Tensor → Tensor}
-    (ok : uniformGain p fac)
-    (run : ∀ pre n tail, p.nodes = pre ++ n :: tail → GainEval v pre.length (gainOp p fac pre.length n)) :
-    let y := v (p.nodes.length-1)
+theorem transport_sound {bank : GainBank} {i} {v : Nat → Tensor → Tensor}
+    (ok : bank.accepts i)
+    (run : ∀ pre n tail, bank.program.nodes = pre ++ n :: tail →
+      GainEval v pre.length (gainOp bank.program bank.fac pre.length n)) :
+    let y := v i
     ∃ c : ℝ, c ≠ 0 ∧ ∀ x z q, y x q = c * x q ∧
       ∀ g : ℝ, (y z q - y x q) * g = (z q - x q) * (c*g) := by
-  obtain ⟨size,h⟩ := gains run
-  have last := beq_iff_eq.mp (Bool.and_eq_true_iff.mp ok).2
-  rw [Array.back?_eq_getElem?,size] at last
-  specialize h (p.nodes.length-1)
-  rw [last] at h
+  have selected : bank.classes[i]? = some .linear := beq_iff_eq.mp (Bool.and_eq_true_iff.mp ok).2
+  rw [bank.checked] at selected
+  have h := (gains run).2 i
+  rw [selected] at h
   obtain ⟨c,hc,e⟩ := show Gain _ .linear from h
   exact ⟨c,hc,fun x z q => ⟨e x q,fun g => by rw [e,e]; ring⟩⟩
 
@@ -1578,10 +1578,10 @@ theorem losses_sound {limit source gain fac ns} {v : Nat → ℝ}
     operand and executes its certified scalar program. -/
 def Carries (rows : List Producer) (values : Nat → Bool → Tensor) :=
   ∀ pre row tail, rows = pre ++ row :: tail →
-    ∀ i p fac, row.inputs = [i] → row.gain = some (p,fac) →
-      ∃ v, (∀ left n right, p.nodes = left ++ n :: right →
-        GainEval v left.length (gainOp p fac left.length n)) ∧
-        ∀ b, values pre.length b = v (p.nodes.length-1) (values i b)
+    ∀ i bank k, row.inputs = [i] → row.gain = some (bank,k) →
+      ∃ v, (∀ left n right, bank.program.nodes = left ++ n :: right →
+        GainEval v left.length (gainOp bank.program bank.fac left.length n)) ∧
+        ∀ b, values pre.length b = v k (values i b)
 
 private theorem origins_sound {rows values} (run : Carries rows values) :
     (origins rows).size = rows.length ∧
@@ -1612,11 +1612,11 @@ private theorem origins_sound {rows values} (run : Carries rows values) :
         cases root
         exact ⟨⟨row,by simp,joined⟩,1,one_ne_zero,fun b q => by simp⟩
       split at root
-      · rename_i k p fac inputs gain
+      · rename_i k bank selected inputs gain
         split at root
         · rename_i proof
           obtain ⟨source,c,hc,hval⟩ := old k j root
-          obtain ⟨v,hv,step⟩ := run pre row [] rfl k p fac inputs gain
+          obtain ⟨v,hv,step⟩ := run pre row [] rfl k bank selected inputs gain
           obtain ⟨d,hd,act⟩ := transport_sound proof hv
           refine ⟨extend source,d*c,mul_ne_zero hd hc,fun b q => ?_⟩
           rw [step, (act _ (values k b) q).1, hval, mul_assoc]

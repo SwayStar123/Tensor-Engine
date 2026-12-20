@@ -256,8 +256,10 @@ def checkRange : Parser String := do
   let inputs ← ids
   let evidence ← repeatP (Prod.mk <$> ids <*> (Prod.mk <$> flag <*> rat)) (← nat)
   let p ← ScalarApi.program
+  let roots ← if (← get).isEmpty then pure [p.nodes.length-1] else ids
   if !(← get).isEmpty then throw "trailing input"
-  return ((rangePass (counts p evidence.toArray) inputs.toArray #[] p.nodes).bind (·.back?)).elim "?" toString
+  let levels := rangePass (counts p evidence.toArray) inputs.toArray #[] p.nodes
+  return " ".intercalate (roots.map fun i => (levels.bind (·[i]?)).elim "?" toString)
 
 /-- A computed integer up to 256 in magnitude is exactly representable
     even in bfloat16. Constants already arrive in the requested dtype. -/
@@ -681,14 +683,32 @@ def gainOp (p : Program) (fac : Array Bool) (k : Nat) (n : Node) : Kernel :=
   | .co "mul", [i,j] => if aligned || ls.isEmpty then .product i j else .unknown
   | _, _ => .unknown
 
-def uniformGain (p : Program) (fac : Array Bool) : Bool :=
-  p.arity == 1 && (weights (gainOp p fac) p.nodes).back? == some .linear
+/-- All roots over one binding share the same verified weight scan.
+    Keep the scalar direction and definedness gates at each root. -/
+structure GainBank where
+  program : Program
+  fac : Array Bool
+  classes : Array Weight
+  checked : classes = weights (gainOp program fac) program.nodes
+  direction : Array Direction
+  guards : Array Fact
+
+def GainBank.accepts (b : GainBank) (i : Nat) :=
+  b.program.arity == 1 && b.direction[i]? == some .multiple &&
+  (b.guards[i]?).any (·.safe) && b.classes[i]? == some .linear
+
+def readBank : Parser GainBank := do
+  let p ← ScalarApi.program
+  let fac := (← repeatP flag (← nat)).toArray
+  let base ← rat
+  return ⟨p, fac, weights (gainOp p fac) p.nodes, rfl,
+    directions ⟨[], fac, base⟩ p.nodes, facts ⟨.exact, [], none, none, none⟩ p.nodes⟩
 
 def transport : Parser String := do
-  let p ← ScalarApi.program
-  let fac ← repeatP flag (← nat)
+  let b ← readBank
+  let roots ← ids
   if !(← get).isEmpty then throw "trailing input"
-  return toString (uniformGain p fac.toArray)
+  return String.join (roots.map fun i => ScalarApi.bit (b.accepts i))
 
 /-- On a unit reference, a product of two individually representable
     attenuations can round to zero. Track a lower bound 2^(-k), only
@@ -723,22 +743,25 @@ def gainFloor : Parser String := do
   let gain ← rat
   let p ← ScalarApi.program
   let fac ← repeatP flag (← nat)
+  let roots ← ids
   if !(← get).isEmpty then throw "trailing input"
-  let k := (losses limit source gain fac.toArray p.nodes).back?.getD (limit+1)
-  return if k ≤ limit then toString k else "?"
+  let levels := losses limit source gain fac.toArray p.nodes
+  return " ".intercalate (roots.map fun i =>
+    let k := levels[i]?.getD (limit+1)
+    if k ≤ limit then toString k else "?")
 
 /-- Forward graph occurrences, as opposed to the reverse uses in flow.
     A proposed unary edge carries its complete scalar gain program. -/
 structure Producer where
   inputs : List Nat
   joined : Bool
-  gain : Option (Program × Array Bool)
+  gain : Option (GainBank × Nat)
   deriving Inhabited
 
 def inheritJoin (st : Array (Option Nat)) (row : Producer) : Option Nat :=
   if row.joined then some st.size
   else match row.inputs, row.gain with
-    | [i], some (p,fac) => if uniformGain p fac then st[i]?.join else none
+    | [i], some (bank,k) => if bank.accepts k then st[i]?.join else none
     | _, _ => none
 
 def origins (rows : List Producer) :=
@@ -756,21 +779,21 @@ def linked (rows : Array Producer) (st : Array (Option Nat)) (l : Link) : Bool :
     st[input]?.join
   origin == some l.source
 
-def readProducer : Parser Producer := do
+def readProducer (banks : Array GainBank) : Parser Producer := do
   let inputs ← ids
   match ← token with
   | "j" => return ⟨inputs,true,none⟩
   | "t" =>
-    let p ← ScalarApi.program
-    let fac ← repeatP flag (← nat)
-    return ⟨inputs,false,some (p,fac.toArray)⟩
+    let some bank := banks[← nat]? | throw "missing gain program"
+    return ⟨inputs,false,some (bank,← nat)⟩
   | "_" => return ⟨inputs,false,none⟩
   | _ => throw "unknown producer"
 
 def lineage : Parser String := do
+  let banks := (← repeatP readBank (← nat)).toArray
   let mut rows := #[]
   for _ in [:← nat] do
-    rows := rows.push (← readProducer)
+    rows := rows.push (← readProducer banks)
   let st := origins rows.toList
   let mut verdicts := #[]
   for _ in [:← nat] do

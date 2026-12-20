@@ -117,15 +117,17 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
         if problem := _unset_markers(traced, ratios, markers):
             raise ValueError(f"the model's multiplier {problem}: call `Traced.set_multipliers` at this scale first")
     told = ()
-    if init:
-        plan["init"] = tuple(traced.init_plan(model, rules, scale, init_law, confirmed))
-        told = (stated(init_law, traced.graph) + plan_stated(plan["init"]) + unreached_stated(rules)
-                + qualified_stated(rules) + unit_stated(rules))
+    rendered = None
     if multipliers is not None:
         plan.update(_multipliers(traced, model, rules, scale, ratios, multipliers, init_law, confirmed))
+        rendered = {**plan["multipliers"], **plan["factors"]}
+    if init:
+        plan["init"] = tuple(traced.init_plan(model, rules, scale, init_law, confirmed, rendered=rendered))
+        told = (stated(init_law, traced.graph) + plan_stated(plan["init"]) + unreached_stated(rules)
+                + qualified_stated(rules) + unit_stated(rules))
     if groups is not None:
         plan["groups"] = tuple(MappingProxyType({k: v for k, v in group.items() if k != "params"})
-                               for group in traced._groups(model, rules, scale, groups, confirmed))
+                               for group in traced._groups(model, rules, scale, groups, confirmed, rendered=rendered))
     if premises is not None:
         owners = _owners(traced, model, rules, plan, premises)
         plan["qualified_by"] = MappingProxyType({
@@ -207,10 +209,12 @@ def _multipliers(traced, model, rules, scale, ratios, spec: Multipliers, init_la
         if spec.branches is None:
             raise ValueError("derived factors are checked against their crossovers: pass branches=factor_branches(d)")
         require_factor_branch(spec.branches, list(factors), ratios, confirmed)
+    rendered = {name: moved(factor, ratios, name) for name, factor in factors.items()
+                if name in markers or name not in traced.multiplier_names}
     return {"parameter_multipliers": MappingProxyType(traced.parameter_multipliers(
-                model, rules, ratios, spec.derivation, spec.seq_len, init_law, confirmed)),
-            "multipliers": MappingProxyType({name: moved(factors[name], ratios, name) for name in markers}),
-            "factors": MappingProxyType({name: moved(factor, ratios, name) for name, factor in factors.items()
+                model, rules, ratios, spec.derivation, spec.seq_len, init_law, confirmed, rendered=rendered)),
+            "multipliers": MappingProxyType({name: rendered[name] for name in markers}),
+            "factors": MappingProxyType({name: value for name, value in rendered.items()
                                          if name not in traced.multiplier_names})}
 
 

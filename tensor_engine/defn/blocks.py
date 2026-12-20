@@ -11,7 +11,7 @@ from ..assumptions import (INPUT_PROPORTIONAL_UPDATE, REPRESENTATIVE_SELECTION,
                            ZERO_PRODUCTS, Decided, Decision, Stated)
 from ..exponents import Mono, mono_max, representation
 from ..graph import Dim
-from . import diff, layout, normalise, reads, scalar, term
+from . import diff, layout, pointwise, reads, scalar, term
 from .evidence import sequence
 from .memo import (CountMemo, Frame, IdentityKey, TupleIndex, data_pass, dependent, fact, per_pass, reading, revision, scope, snapshot,
                    table_key, term_for, watch)
@@ -124,7 +124,7 @@ def _shapes(join):
 def _partitions(op, d, nested, known):
     """Check all executed Cats, not only an outermost movement. A leading
     Cat needs its own layout derivation; only a root has one here."""
-    if term.view_source(d.out) is not None:
+    if term.view_source(d.out) is not None or pointwise.scalar_ports(d.out) is not None:
         return True
     for node in term.walk(d.out, auxiliary=True):
         if node is d.out and known is None:  # root joins have a separate port/total check
@@ -230,6 +230,8 @@ def _images(op, definition, index, shapes=None, inferred=None, unplaced=None, ru
     """Share a compiled image only at the same physical binding.
     The index belongs to one placement pass and one dimension registry."""
     from .memo import table
+    if pointwise.scalar_ports(definition.out) is not None:
+        return True  # no movement, fresh labels or tables
     frames = tuple(index.key((x.physical_layout or x.placement) if shapes is None else shapes[x]) for x in op.inputs)
     result = op.output.physical_layout if inferred is None else inferred
     out = definition.out
@@ -346,7 +348,7 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
 
     # A prefix is not an environment identity. Reuse an expression
     # across prefixes until one of its actual label bindings changes.
-    queried, dirty = {}, set(shared.checked.occurrences)
+    queried, dirty = {}, shared.checked.resume(prefix.history if prefix is not None else None)
 
     def binding(label):
         if label in latest:
@@ -651,6 +653,8 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
             prefix = checkpoints[views[node]] = _Prefix(frame, dependencies.get(node), history)
     if verdict != "true":
         return False
+    if prefix is not None:
+        shared.checked.checkpoint = prefix.history, dirty
     for x, slot, _ in static.values():
         if isinstance(x, tuple) and lengths[slot] != "?":
             certified[index, index.key(x)] = lengths[slot]
@@ -798,25 +802,71 @@ def _exclusive(graph, transports):
 _PRECISIONS = ("exact", "float16", "bfloat16", "float32")
 
 
-def _gain_floor(op, d, gain, dtype, previous):
-    """Compose the lower bound across the whole path, rounding literals
-    in the selected precision. A unit reference is not an activation law."""
-    import math
-    import torch
-    with torch._C._DisableFuncTorch():
-        limit = 1 - math.frexp(torch.finfo(dtype).tiny)[1]
-        nodes, wire, _ = scalar.program(op, d, precision=str(dtype).removeprefix("torch."))
-        factors = sequence(int(isinstance(n, term.Fac)) for n in nodes)
-        value = float(torch.tensor(float(gain), dtype=dtype))
-        if not math.isfinite(value):
-            return "?"
-        x, = op.inputs
-        k = previous.get((x, dtype), "0")
-        if k == "?":
-            return "?"
-        result = core.ask(f"blocks.gainFloor {limit} {k} {scalar._number(value)} {wire} {factors}")
-        previous[op.output, dtype] = result
-        return result
+class _Gains:
+    """One DAG per operand and scalar binding, with a root per use."""
+
+    def __init__(self, expressions, gain):
+        self.ops = tuple(expressions)
+        self.roots = tuple(expressions.values())
+        self.gain = gain
+        self.levels = {}
+
+    def program(self, precision="exact", *, carrier=False):
+        return scalar.programs(self.ops[0], self.roots, precision, carrier=carrier)
+
+    @staticmethod
+    def encoded(nodes, wire):
+        return wire + " " + sequence(int(isinstance(n, term.Fac)) for n in nodes)
+
+    def verify(self, previous):
+        nodes, wire, roots = self.program()
+        self.wire = self.encoded(nodes, wire) + " " + scalar._number(self.gain)
+        self.indices = dict(zip(self.ops, roots, strict=True))
+        bits = core.ask(f"blocks.gain {self.wire} {sequence(roots)}")
+        valid = {op for op, bit in zip(self.ops, bits, strict=True) if bit == "1"}
+        if valid:
+            for fmt in _PRECISIONS[1:]:
+                floors = self.floors(scalar._dtype(fmt), previous)
+                valid.intersection_update(op for op, k in floors.items() if k != "?")
+        return valid
+
+    def floors(self, dtype, previous):
+        """Compose reference magnitudes across transports in one precision."""
+        import math
+        import torch
+        with torch._C._DisableFuncTorch():
+            limit = 1 - math.frexp(torch.finfo(dtype).tiny)[1]
+            nodes, wire, roots = self.program(str(dtype).removeprefix("torch."))
+            value = float(torch.tensor(float(self.gain), dtype=dtype))
+            x, = self.ops[0].inputs
+            k = previous.get((x, dtype), "0")
+            if not math.isfinite(value) or k == "?":
+                return dict.fromkeys(self.ops, "?")
+            result = core.ask(f"blocks.gainFloor {limit} {k} {scalar._number(value)} "
+                              f"{self.encoded(nodes, wire)} {sequence(roots)}")
+            levels = dict(zip(self.ops, result.split(), strict=True))
+            for op, level in levels.items():
+                previous[op.output, dtype] = level
+            return levels
+
+    def level(self, op, fmt, inputs, gains, frames):
+        """Siblings have the same source, hence the same guarded component."""
+        if fmt not in self.levels:
+            nodes, wire, roots = self.program(fmt, carrier=True)
+            evidence = sequence(_range_evidence(op, nodes, frames))
+            result = core.ask(f"blocks.range {sequence(inputs)} {evidence} {wire} {sequence(roots)}")
+            self.levels[fmt] = (dict(zip(self.ops, result.split(), strict=True))
+                                if core.ask(f"blocks.real {gains} {wire}") == "true" else {})
+        return self.levels[fmt].get(op, "?")
+
+
+def _gain_banks(paths, factor):
+    groups = defaultdict(dict)
+    for op, d in paths:
+        if d is not None and op.param is None and _coordinate_program(d.out):
+            gain = factor(op)
+            groups[op.inputs, d.out.labels, gain][op] = d.out
+    return [_Gains(group, gain) for (_, _, gain), group in groups.items()]
 
 
 def _coordinate_program(out):
@@ -840,34 +890,18 @@ def _coordinate_program(out):
     return known[out]
 
 
-def _transport(op, definition, previous):
-    """Return the certified gain program for both lineage directions."""
-    if not _coordinate_program(definition.out):
-        return None
-    try:
-        nodes, wire, _ = scalar.program(op, definition)
-        factors = sequence(int(isinstance(n, term.Fac)) for n in nodes)
-        if core.ask(f"blocks.gain {wire} {factors}") != "true":
-            return None
-        gain = op.attrs.get("base_factor", 1.)
-        for fmt in _PRECISIONS[1:]:
-            if _gain_floor(op, definition, gain, scalar._dtype(fmt), previous) == "?":
-                return None
-        if scalar.scalar(op, definition).safe and normalise.multiple(op, definition.out, ()):
-            return f"{wire} {factors}"
-    except (ImportError, ValueError, ArithmeticError, core.CoreError):
-        return None
-    return None
-
-
 def _lineage(graph, roots, transports, candidates):
     """Verify proposed origins against the actual ordered input slots.
     Shared forward uses need not have an exclusive backward path."""
     inputs = [t for t in graph.tensors.values() if t.producer is None]
     ids = {x: i for i, x in enumerate([*inputs, *(op.output for op in graph.ops)])}
     rows = ["0 _"] * len(inputs)
+    banks = {}
     for op in graph.ops:
-        kind = "j" if op in roots else "t " + transports[op] if op in transports else "_"
+        kind = "j" if op in roots else "_"
+        if op in transports:
+            bank = transports[op]
+            kind = f"t {banks.setdefault(bank, len(banks))} {bank.indices[op]}"
         rows.append(f"{sequence(ids[x] for x in op.inputs)} {kind}")
     readers, claims = [], []
     for reader, _, parts in candidates:
@@ -878,7 +912,8 @@ def _lineage(graph, roots, transports, candidates):
     if not readers:
         return set()
     try:
-        reply = core.ask(f"blocks.lineage {sequence(rows)} {sequence(claims)}")
+        programs = sequence(bank.wire for bank in banks)
+        reply = core.ask(f"blocks.lineage {programs} {sequence(rows)} {sequence(claims)}")
     except core.CoreError:
         return set()
     return {reader for i, reader in enumerate(readers) if reply[2*i:2*i+2] == "11"}
@@ -1008,6 +1043,9 @@ def _tables(op, nodes, result):
 def _carriers(op, d):
     """A unary index path reads just one physical leaf. Its movements
     are checked separately by _images and _view_level."""
+    ports = pointwise.scalar_ports(d.out)
+    if ports is not None:
+        return ports
     leaf = term.view_source(d.out) if len(op.inputs) == 1 else None
     return (leaf,) if leaf is not None else term.walk(d.out, auxiliary=True)
 
@@ -1137,7 +1175,7 @@ def _view_level(op, out, ids, fmt, initial, gains):
     return level
 
 
-def _guarded_region(graph, readers):
+def _guarded_region(graph, readers, transports):
     """A downstream nonfinite cotangent also invalidates a zero-product cut.
     Restrict exact facts to components whose whole execution is guarded."""
     from ..primitives import of
@@ -1222,13 +1260,19 @@ def _guarded_region(graph, readers):
             gains = sequence(map(scalar._number, constants))
             views = _view_ids(d.out, dimensions)
             chain = len(op.inputs) == 1 and isinstance(d.out, term.Move) and views[d.out] is not None
-            evidence = None if chain else sequence(_range_evidence(op, nodes, frames))
+            bank = transports.get(op)
+            evidence = None if chain or bank else sequence(
+                _range_evidence(op, term.walk(d.out, auxiliary=True), frames))
             # blocks.real screens divisors and nonexpansion; a transport
             # additionally needs the separate gain-floor certificate.
             for fmt in _PRECISIONS:
                 inputs = [levels.get((t, fmt), "0") for t in op.inputs]
-                level = (_view_level(op, d.out, views, fmt, inputs[0], gains) if chain else
-                         _level(op, d, fmt, inputs, gains, evidence))
+                if bank is not None:
+                    level = bank.level(op, fmt, inputs, gains, frames)
+                elif chain:
+                    level = _view_level(op, d.out, views, fmt, inputs[0], gains)
+                else:
+                    level = _level(op, d, fmt, inputs, gains, evidence)
                 if level == "?":
                     missing.add(op.output)
                     break
@@ -1296,9 +1340,11 @@ def _plans(graph, native, length):
 
     transports, linked, previous = {}, set(), {}
     if candidates and native:
-        for op, d in paths:
-            if d is not None and op.param is None and (program := _transport(op, d, previous)) is not None:
-                transports[op] = program
+        for bank in _gain_banks(paths, lambda op: op.attrs.get("base_factor", 1.)):
+            try:
+                transports.update(dict.fromkeys(bank.verify(previous), bank))
+            except (ImportError, ValueError, ArithmeticError, core.CoreError):
+                continue  # no certified transport from this binding
         linked = _lineage(graph, roots, transports, candidates)
     exclusive = _exclusive(graph, transports) if candidates and native else {}
     found, pending, forward = {}, set(), {}
@@ -1331,7 +1377,7 @@ def _plans(graph, native, length):
         if k * n * m > 2 * n * m + k * (n + m):
             # Neither total adjoint can have an exclusive path. Keep the unresolved statement.
             del forward[reader]
-    seen, placed, runtime = _guarded_region(graph, forward)
+    seen, placed, runtime = _guarded_region(graph, forward, transports)
     for join in list(found):
         if join.output not in placed:
             pending.add(join)
@@ -1829,14 +1875,13 @@ def check_transports(graph, checks, factor, dtypes):
         return
     previous = {}
     precisions = set(dtypes) or {scalar._dtype(fmt) for fmt in _PRECISIONS[1:]}
-    for op in graph.ops:
-        if op.output.name not in checks.transports:
-            continue
-        d = term_for(of(op), op)
-        gain = factor(op) if op.has_factor else 1.
+    paths = [(op, term_for(of(op), op)) for op in graph.ops if op.output.name in checks.transports]
+    for bank in _gain_banks(paths, lambda op: factor(op) if op.has_factor else 1.):
         for dtype in precisions:
-            if gain is None or _gain_floor(op, d, gain, dtype, previous) == "?":
-                raise DerivationError(f"{op.output.name}: nonzero concat transport not established in {dtype}")
+            floors = bank.floors(dtype, previous) if bank.gain is not None else dict.fromkeys(bank.ops, "?")
+            for op, level in floors.items():
+                if level == "?":
+                    raise DerivationError(f"{op.output.name}: nonzero concat transport not established in {dtype}")
 
 
 def check_application(graph, rules, ratios, tensors, resolved_factor=None):

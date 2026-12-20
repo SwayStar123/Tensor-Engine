@@ -265,9 +265,49 @@ def _added(t: term.Term, table: term.Term) -> bool:
     return passing and all(_added(a, table) for a in below)
 
 
+def scalar_ports(out):
+    """Physical leaves of a coordinate program over one input and
+    unlabelled scalar constants. Share this structural projection across
+    roots. It says nothing about linearity or the values of the gains."""
+    from .memo import table
+    from numbers import Real
+    known, pending = table(scalar_ports), [out]
+    while pending:
+        node = pending.pop()
+        if node in known:
+            continue
+        if isinstance(node, term.Input):
+            ports = (node,)
+        elif isinstance(node, term.Fac) and not node.labels:
+            ports = (node,)
+        elif (isinstance(node, term.Const) and not node.labels and node.like is None
+              and node.table is None and isinstance(node.value, Real)):
+            ports = ()
+        elif isinstance(node, term.Co):
+            missing = [v for v in node.args if v not in known]
+            if missing:
+                pending.extend([node, *missing])
+                continue
+            ports = None
+            if all(known[v] is not None for v in node.args):
+                leaves = [p for v in node.args for p in known[v]]
+                inputs = {p.index: p for p in leaves if isinstance(p, term.Input)}
+                if (len(inputs) <= 1 and (inputs or not node.labels)
+                        and all(p.labels == node.labels for p in leaves if isinstance(p, term.Input))):
+                    fac = [p for p in leaves if isinstance(p, term.Fac)]
+                    ports = (*inputs.values(), *fac[:1])
+        else:
+            ports = None
+        known[node] = ports
+    return known[out]
+
+
 def same_coordinates(out: term.Term, *, layout=False) -> bool:
     """Every input occurs in the output layout, combined only coordinatewise. A statistic can mix entries
     without changing the layout; a constant can borrow just the shape."""
+    ports = scalar_ports(out)
+    if ports is not None:
+        return any(isinstance(n, term.Input) for n in ports)
     live = set()
     for t in term.walk(out):
         if isinstance(t, term.Input):

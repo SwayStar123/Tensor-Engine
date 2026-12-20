@@ -985,6 +985,12 @@ def _runtime_count(rank, width=2):
     return blocks.check_runtime(checks, {"x": (1, 1, width)[:rank]}, g, lambda d: d.base_size)
 
 
+def _shared_gains(value):
+    g, y = _two_blocks()
+    op = g.scale(y, Mono(), "gain", base_factor=value).producer
+    return blocks._Gains({op: primitives.of(op).defn(op).out}, value).verify({})
+
+
 def _runtime_transport(dtype, application=False, free=False):
     from types import SimpleNamespace
     g, y = _two_blocks(not free)
@@ -1112,6 +1118,9 @@ DERIVE = {
     "tensor_engine.attributes:_owned": guards(_owned_attribute, (False,), [(True,)]),
     "tensor_engine.defn.blocks:keep": Plant(
         lambda: blocks.keep([[1, -1]]), lambda: blocks.keep([[1]]), raises=onset.NoLimit, core=True),
+    "tensor_engine.defn.blocks:_Gains.verify": Plant(
+        lambda: _shared_gains(1e-12), lambda: _shared_gains(1.), fired=lambda valid: not valid,
+        silent=lambda valid: {op.output.name for op in valid} == {"gain"}, core=True),
     "tensor_engine.defn.blocks:check_runtime": (
         Plant(lambda: _runtime_count(2), lambda: _runtime_count(3), raises=DerivationError, core=True),
         Plant(lambda: _runtime_count(3, 3), lambda: _runtime_count(3), raises=DerivationError, core=True)),

@@ -172,8 +172,12 @@ class Frame:
     def __init__(self, base=None):
         self.keys = {} if base is None else base.keys
         self.values = Context() if base is None else base.values.copy()
+        self.base = base
+        self.depth = 1 if base is None else base.depth + 1
+        self.writes = set()
 
     def __setitem__(self, lab, value):
+        self.writes.add(lab)
         key = self.keys.get(lab)
         if key is None:
             key = self.keys[lab] = ContextVar("axis")
@@ -201,6 +205,24 @@ class CountMemo(dict):
         self.occurrences = {}
         self.nodes = {}
         self.live = set()
+        self.checkpoint = None
+
+    def resume(self, frame):
+        """Invalidate only bindings written since the common ancestor.
+        A failed computation has no checkpoint, so recheck every live
+        dependency. Consecutive prefixes just inherit the pending edits."""
+        state, self.checkpoint = self.checkpoint, None
+        if state is None:
+            return set(self.occurrences)
+        old, dirty = state
+        while old is not frame:
+            if frame is None or old is not None and old.depth >= frame.depth:
+                dirty.update(old.writes)
+                old = old.base
+            else:
+                dirty.update(frame.writes)
+                frame = frame.base
+        return dirty
 
     def register(self, x):
         pending = [x]

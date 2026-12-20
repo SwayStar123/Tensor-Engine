@@ -1193,8 +1193,30 @@ class Traced:
             stock, moving), markers=_MULTIPLIERS)
         return setup_runtime.param_groups(model, plan.groups)
 
+    def _resolved_factor(self, model, ratios, rendered):
+        """Free gains come from this setup plan or its installed runtime
+        values, never from an assumed default of one."""
+        markers = set(self.multiplier_names)
+        modules = dict(model.named_modules(remove_duplicate=False)) if self.free_modules and rendered is None else {}
+
+        def resolve(op):
+            name = op.output.name
+            if rendered is not None:
+                return rendered.get(name)
+            if name in markers:
+                value = _MULTIPLIERS.get(name)
+                if hasattr(value, "ratios") and all(ratios.get(k) == v for k, v in value.ratios.items()):
+                    return float(value)
+            elif name in modules:
+                hooks = [h for h in modules[name]._forward_hooks.values() if setup_runtime.is_setup(h)]
+                if len(hooks) == 1:
+                    return getattr(hooks[0], "value", None)
+            return None
+
+        return resolve
+
     def _groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], spec: Groups,
-                confirmed: frozenset[str]) -> list[dict]:
+                confirmed: frozenset[str], *, rendered=None) -> list[dict]:
         """`param_groups`' groups (`setup_plan`'s section)."""
         base_lr, base_eps, base_steps = spec.base_lr, spec.base_eps, spec.base_steps
         reference, reference_confirmed = spec.reference, spec.reference_confirmed
@@ -1211,6 +1233,7 @@ class Traced:
                          for name, dims in self.storage_member_dims.items()}
         return param_groups(unique(parameters(model)), rules, ratios, base_lr, base_eps,
                             optimizer=spec.optimizer, graph=self.graph, engine_name=self.engine_name,
+                            resolved_factor=self._resolved_factor(model, at, rendered),
                             transposed=self.transposed, base_weight_decay=spec.base_weight_decay,
                             base_betas=spec.base_betas, base_steps=base_steps,
                             member_shapes=member_shapes, moving=spec.moving, confirmed=confirmed, branch_ratios=at,
@@ -1278,7 +1301,7 @@ class Traced:
         return plan.stated
 
     def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
-                  init_law: InitLaw | str = InitLaw.GAUSSIAN, confirmed: frozenset[str] = frozenset()
+                  init_law: InitLaw | str = InitLaw.GAUSSIAN, confirmed: frozenset[str] = frozenset(), *, rendered=None
                   ) -> list[tuple[str, str, float | tuple[float, int, int]]]:
         """Concrete ``(name, kind, value)`` initialization operations, shared with code generation: ``orthogonal`` ones
         carry (std, members, rows) (`setup_runtime.orthogonal_`), ``uniform`` ones the std (`setup_runtime.uniform_`),
@@ -1289,7 +1312,7 @@ class Traced:
         law = InitLaw(init_law)
         unit = unit_rules(rules)
         built, ratios = self._check_built_at(model, scale, frozenset())
-        check_application(self.graph, rules, ratios, model.parameters())
+        check_application(self.graph, rules, ratios, model.parameters(), self._resolved_factor(model, ratios, rendered))
         growing = {op.param.name for op in self.graph.ops if op.param is not None and contracted(op).axes}
 
         plan = []
@@ -1340,12 +1363,12 @@ class Traced:
     def parameter_multipliers(self, model: nn.Module, rules: Mapping[str, Rule], ratios: Mapping[str, float],
                               derivation=None, seq_len: int | None = None,
                               init_law: InitLaw | str = InitLaw.GAUSSIAN,
-                              confirmed: frozenset[str] = frozenset()) -> dict[str, float]:
+                              confirmed: frozenset[str] = frozenset(), *, rendered=None) -> dict[str, float]:
         """Each parameter's non-unit multiplier at ``ratios``, by its original name (`check_multiplier`-checked); under
         a unit gauge's rules times its unit factor (`unit_factors`, from ``derivation`` at ``seq_len`` and the init
         law of `init_`); ``confirmed`` as `torch_bridge.param_groups` takes it."""
         from .defn.blocks import check_application
-        check_application(self.graph, rules, ratios, model.parameters())
+        check_application(self.graph, rules, ratios, model.parameters(), self._resolved_factor(model, ratios, rendered))
         unit = self.unit_factors(model, rules, ratios, derivation, seq_len, init_law) if unit_rules(rules) else {}
         multipliers = {}
         for stored_name, _ in model.named_parameters(remove_duplicate=False):
