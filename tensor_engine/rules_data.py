@@ -31,7 +31,7 @@ from .solve import (EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, RayL
                     eps_sized_for, gradient_coefficients, resolve_assumptions)
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 38
+SCHEMA_VERSION = 39
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -683,7 +683,11 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
         domains = {"ray_limits": [{"output": limit.output, "growth": _expression(limit.growth), "reason": limit.reason}
                                   for limit in derivation.ray_limits]}
     branches = factor_branches(derivation) if domains else {}
-    return {"schema_version": SCHEMA_VERSION, "base_sizes": sizes, **domains,
+    # Portable data cannot reconstruct the live graph or its registered
+    # factories. Never silently apply a graph-dependent cut after loading.
+    bound = any(r.block_bindings and (r.block_bindings.solved is not None or r.block_bindings.source is not None)
+                for r in rendered.values())
+    return {"schema_version": SCHEMA_VERSION, "base_sizes": sizes, "requires_block_evidence": bound, **domains,
             "provenance": {"computed": include_provenance, "method": "single-toggle ablation",
                            "stated_items": "global (not toggleable)",
                            "requires": requires},
@@ -864,6 +868,8 @@ def load_rules(data: Mapping) -> LoadedRules:
     checked against their parameters' entries and rests_on; a factor's are taken as stored."""
     if data.get("schema_version") != SCHEMA_VERSION:
         raise ValueError(f"unsupported rules schema version {data.get('schema_version')!r}")
+    from .defn.blocks import Bindings
+    bindings = Bindings(None, None, requires_rebind=data.get("requires_block_evidence") is not False)
     result = {}
     provenance = {}
     limits = tuple(_load_ray_limit(entry) for entry in data.get("ray_limits", ()))
@@ -984,7 +990,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                                               values["lr"], values["eps"], update),
                             update_identity=update,
                             qualified_by=kept,
-                            status=rule_status, unit=unit,
+                            status=rule_status, unit=unit, block_bindings=bindings,
                             verification=verification,
                             refused=_load_refused(parameter["refused"], name),
                             step_share=_load_share(parameter["step_share"], f"{name}.step_share"),

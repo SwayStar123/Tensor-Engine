@@ -211,6 +211,19 @@ def test_same_total_but_different_cuts_do_not_pair():
     assert CONTRACTED_CONCAT_AXIS in rule.assumes
 
 
+def test_no_core_does_not_identify_differently_spelled_position_lengths(monkeypatch):
+    from tensor_engine import index_maps
+    g = te.Graph()
+    p = g.dim("p", base_size=3)
+    x, y = (g.input(k, p, encoding="dense") for k in ("x", "y"))
+    x.layout = ("batch", 2, p)
+    y.layout = ("batch", ("add", 1, 1), p)
+    monkeypatch.setattr(core, "_LIB", None)
+    extents = index_maps.extents(g)
+    assert extents[y].axis == ("add", 1, 1)
+    assert index_maps.broadcast_extent([extents[x], extents[y]]).axis is None
+
+
 def test_without_core_unequal_blocks_are_not_certified(monkeypatch):
     from tensor_engine.defn import blocks
     g, _ = _mix()
@@ -1469,6 +1482,41 @@ def test_a_sibling_reading_a_masked_operand_needs_the_zero_premise():
     assert ZERO_PRODUCTS in rule.assumes and GRADIENT_CUT_PARAMETER not in rule.assumes
 
 
+def test_portable_rules_do_not_claim_to_carry_live_block_evidence():
+    import json
+    from tensor_engine.rules_data import export_rules, load_rules
+    from tensor_engine.torch_model import GraphModel, Shape
+    g, y = _two_blocks()
+    g.loss(y, MSE)
+    shape = Shape({k: d.base_size for k, d in g.dims.items()}, {}, {})
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    data = export_rules(d, rules, optimizer=te.ADAM, base_sizes={})
+    loaded = load_rules(json.loads(json.dumps(data))).rules
+    assert data["requires_block_evidence"] and loaded["W"].lr is rules["W"].lr is None
+    GraphModel(g, d, rules, shape)
+    with pytest.raises(DerivationError, match="unavailable after loading"):
+        GraphModel(g, d, loaded, shape)
+    a = g.tensors["A"].producer
+    a.inputs = a.inputs[::-1]
+    with pytest.raises(DerivationError, match="unavailable after loading"):
+        GraphModel(g, d, loaded, shape)
+    assert te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W"].lr == te.Mono()
+
+
+def test_a_fully_pruned_pair_has_no_solved_execution_obligations():
+    from tensor_engine.torch_model import GraphModel, Shape
+    g, _ = _two_blocks()
+    g.loss(g.tensors["W"], MSE)
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    assert d.source_block_boundary is not None and d.block_boundary is None
+    for graph in (g, d.graph):
+        model = GraphModel(graph, d, rules, Shape({k: d.base_size for k, d in graph.dims.items()}, {}, {}))
+        assert not model._block_checks
+        assert model(None, inputs={"x": torch.ones(1, 1, 2)})[0][0].shape == (1, 1, 2)
+
+
 def test_a_pickled_binding_preserves_live_and_stale_graph_checks():
     from tensor_engine.defn import blocks
     import pickle
@@ -1625,6 +1673,47 @@ def test_runtime_volume_witness_in_a_sibling_contraction():
     assert not value(2).count_nonzero()
     with pytest.raises(DerivationError, match="executed input shape"):
         value(128)
+
+
+def test_nested_movement_counts_also_resolve_dimensions_by_name(monkeypatch):
+    from dataclasses import replace
+    from tensor_engine.defn import blocks
+    from tensor_engine.onset import gradient_free
+    g = te.Graph()
+    p, j, r, u, h = [g.dim(k, base_size=n) for k, n in zip("pjruh", (2, 4, 3, 2, 2))]
+    x = g.linear(g.input("src", p, encoding="dense"), p, "W")
+    v = g.input("v", (p, r), encoding="dense")
+    xx, xx0 = g.reshape(x, (p,), "xx"), g.reshape(x, (p,), "xx0")
+    vv, vv0 = g.reshape(v, (p, r), "vv"), g.reshape(v, (p, r), "vv0")
+    prim = primitives.of(xx.producer)
+    original = prim.defn
+
+    def resize(op):
+        labels = original(op).out.labels
+        axis = labels[2]
+        width = h if op.output.name in ("xx0", "vv0") else u
+        out = t.move(labels, t.Mod(axis, axis, extent=("add", width, 0)), t.Input(labels, 0))
+        return t.Defn(out, lambda xs, w, ctx: interpret(t.Defn(out), op, xs, w, ctx))
+
+    monkeypatch.setattr(prim, "defn", resize)
+    for tensor in g.tensors.values():
+        tensor.layout = ("batch", 1, *tensor.dims)
+    a = g.concat([xx, g.zero(xx0)], (j,), "A")
+    b = g.concat([g.zero(vv0), vv], (j, r), "B")
+    g.loss(g.mix(a, b, j, "y"), MSE)
+    for n in (2, 3):
+        g.dims.update(u=replace(u, base_size=n), h=replace(h, base_size=4-n))
+        vals = {"W": torch.ones(1, 1, 2, requires_grad=True), "v": torch.ones(1, 1, 2, 3)}
+        ctx = SimpleNamespace(dtype=torch.float32, factor=lambda _: 1., size=lambda d: g.dims[d.name].extent)
+        for op in g.ops:
+            if op.output.name not in vals:
+                xs = [vals[z.name] for z in op.inputs]
+                vals[op.output.name] = primitives.of(op).defn(op).executes_as(xs, None, ctx)
+        grad, = torch.autograd.grad(vals["y"].sum(), vals["W"])
+        rule = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W"]
+        assert (grad == (0 if n == 2 else 3)).all()  # two live indices each sum three columns
+        assert bool(blocks.guarded(g)) == ("W" in gradient_free(g)) == (rule.lr is None) == (n == 2)
+        assert (blocks.UNRESOLVED in rule.assumes) == (n == 3)
 
 
 def test_the_dimension_registry_controls_the_executed_cuts():
@@ -2811,7 +2900,8 @@ def test_symbolic_position_dags_reach_derivation_without_unfolding(monkeypatch):
     assert max(widths) < 256 and len(widths) < 256
 
 
-def test_repeated_movements_share_their_bound_count_program():
+@pytest.mark.parametrize("reference", [False, True])
+def test_repeated_movements_share_their_bound_count_program(reference):
     from tensor_engine.defn import blocks
     from unittest.mock import patch
     g = te.Graph()
@@ -2820,7 +2910,7 @@ def test_repeated_movements_share_their_bound_count_program():
     a = t.feature(p)
 
     def cost(n):
-        extent = 2
+        extent = a if reference else 2
         for _ in range(n):
             extent = ("floordiv", ("add", extent, extent), 2)
         x = t.Input((t.B, t.P, a), 0)

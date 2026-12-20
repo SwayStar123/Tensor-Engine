@@ -151,7 +151,7 @@ def _leaf_axes(shape, labels):
     return result
 
 
-def _images(op, definition, index, shapes=None, inferred=None):
+def _images(op, definition, index, shapes=None, inferred=None, dimensions=None):
     """Project physical occurrence references and count expressions, not
     their lengths. A Mod without an extent references its actual operand,
     whereas a count reads the interpreter's last binding for the label."""
@@ -167,6 +167,8 @@ def _images(op, definition, index, shapes=None, inferred=None):
         return len(program) - 1
 
     def atom(value):
+        if dimensions is not None and isinstance(value, Dim):
+            dimensions.append(value)
         if isinstance(value, Dim) and value.extent is not None:
             value = value.extent
         if isinstance(value, int):
@@ -300,7 +302,10 @@ def _images(op, definition, index, shapes=None, inferred=None):
                     target = count(result.get(label, label.extent))
                 required = True
                 emit(f"= {writes[label]} {target}")
-                frame[label] = writes[label]
+                # This very instruction requires equality in all builds.
+                # Downstream counts may therefore reuse the checked target
+                # as the representative, even after a fresh occurrence.
+                frame[label] = target
             else:
                 frame[label] = source[label] if label in source else count(widths.get(label), operand=True)
         latest.update(frame)
@@ -591,17 +596,18 @@ def _guarded_region(graph, readers):
                 continue
             # Shape.size resolves each feature by name in graph.dims, not
             # by the Dim object still attached to a tensor or parameter.
-            attached = (*op.output.dims, *(dim for x in op.inputs for dim in x.dims),
-                        *(op.param.shape if op.param is not None else ()))
+            attached = [*op.output.dims, *(dim for x in op.inputs for dim in x.dims),
+                        *(op.param.shape if op.param is not None else ())]
+            # Include dimensions occurring only inside movement counts.
+            if not _images(op, d, dimensions, dimensions=attached) or "parameter_map" in op.attrs:
+                # A recorded view exposes its axes but not a uniform range proof.
+                missing.add(op.output)
             declared = sequence(1 + dimensions.key(dim) for dim in attached)
             registry = sequence(1 + dimensions.key(graph.dims.get(dim.name)) for dim in attached)
             if core.ask(f"blocks.frame {declared} {registry}") != "true":
                 unplaced.add(op.output)
             if op.param is not None and not _storage(graph, op, stored, dimensions):
                 unplaced.add(op.output)
-            if not _images(op, d, dimensions) or "parameter_map" in op.attrs:
-                # A recorded view exposes its axes but not a uniform range proof.
-                missing.add(op.output)
             nodes = term.walk(d.out, auxiliary=True)
             if not _partitions(op, d, {}, None):
                 unplaced.add(op.output)
@@ -660,6 +666,14 @@ def _guarded_region(graph, readers):
         return marked if core.ask(f"blocks.component {claims} {guards} {wire}") == "true" else set()
 
     return approved(missing | unplaced), approved(unplaced) if unplaced else needed
+
+
+class Plan(NamedTuple):
+    pairs: dict
+    pending: set
+    forward: dict
+    guarded: dict
+    region: tuple
 
 
 @dependent
@@ -752,13 +766,30 @@ def _plans(graph, native, length):
             if op.param is not None:
                 params.add(op.param.name)
     region = (frozenset(t.name for t in before | after if t in seen), frozenset(params & seen))
-    return (found, pending, {op: v for op, v in forward.items() if op.output in seen},
-            {op: peer for op, peer in found.items() if op.output in seen}, region)
+    return Plan(found, pending, {op: v for op, v in forward.items() if op.output in seen},
+                {op: peer for op, peer in found.items() if op.output in seen}, region)
 
 
 class ExecutionChecks(NamedTuple):
     joins: frozenset[str]
     carrier: frozenset[str]
+
+
+class Boundary(NamedTuple):
+    native: bool
+    graph: tuple
+    tables: tuple
+    objectives: tuple
+    programs: tuple
+    data: tuple
+    proofs: tuple
+    checks: ExecutionChecks
+
+
+class Bindings(NamedTuple):
+    solved: Boundary | None
+    source: Boundary | None
+    requires_rebind: bool = False
 
 
 @reading()
@@ -796,8 +827,8 @@ def boundary(graph):
     carrier = _connected(_dependencies(graph), (op.output for op in forward)) if forward else ()
     checks = ExecutionChecks(frozenset(op.output.name for op in joins),
                              frozenset(op.output.name for op in graph.ops if op.output in carrier))
-    return (core.available(), nodes, tuple(map(table_key, tables)), objectives,
-            syntax, tuple(map(table_key, data)), proofs, checks)
+    return Boundary(core.available(), nodes, tuple(map(table_key, tables)), objectives,
+                    syntax, tuple(map(table_key, data)), proofs, checks)
 
 
 def has_candidates(graph):
@@ -820,7 +851,7 @@ def readers(graph):
     revision()
     cache = {}
     return {op: (i == 0, pair, effects, cache)
-            for i, (op, (pair, effects)) in enumerate(_current(graph)[2].items())}
+            for i, (op, (pair, effects)) in enumerate(_current(graph).forward.items())}
 
 
 def _masked(binding, query, flags, effect):
@@ -860,14 +891,14 @@ def still(binding, changed, before, after):
 def peers(graph):
     """Symbolic scale readings on the stated real domain."""
     revision()
-    return _current(graph)[0]
+    return _current(graph).pairs
 
 
 @reading()
 def guarded(graph):
     """Only these restrictions may establish exact gradient cuts."""
     revision()
-    return _current(graph)[3]
+    return _current(graph).guarded
 
 
 @reading()
@@ -878,7 +909,7 @@ def region(graph):
 
 @dependent
 def _qualified_region(graph, length):
-    tensors, params = _current(graph)[4]
+    tensors, params = _current(graph).region
     dead = permanent(graph)
     if not dead:
         return tensors, params
@@ -903,7 +934,7 @@ def _permanent(graph, length):
     from ..onset import _zeros, zero_params
     frozen = zero_params(graph) - {p for p, param in graph.params.items() if param.trainable}
     zeros = _zeros(graph, {p: p in frozen for p in graph.params})
-    dead = {t for t in _current(graph)[4][0] if zeros[t]}
+    dead = {t for t in _current(graph).region[0] if zeros[t]}
     # Follow the same certified zero through every consumer of that value.
     # Do not import unrelated zeros from branches sharing only a live input.
     for op in graph.ops:
@@ -915,14 +946,14 @@ def _permanent(graph, length):
 @reading()
 def permanent(graph):
     revision()
-    return _permanent(graph, len(graph.ops)) if _current(graph)[2] else frozenset()
+    return _permanent(graph, len(graph.ops)) if _current(graph).forward else frozenset()
 
 
 @reading()
 def cuts(graph, inactive):
     """Do not reuse proved cuts if the native core is no longer available."""
     revision()
-    return _cuts(graph, inactive) if _current(graph)[2] else {}
+    return _cuts(graph, inactive) if _current(graph).forward else {}
 
 
 @dependent
@@ -1027,13 +1058,13 @@ def check_rules(graph, rules):
         import torch
         with scope(fresh=True), reading(), torch._C._DisableFuncTorch():
             current = boundary(graph)
-            solved = [bindings[0][-1] for bindings in keys.values() if bindings[0] is not None]
+            solved = [b.solved.checks for b in keys.values() if b.solved is not None]
             joins = frozenset().union(*(c.joins for c in solved))
             carrier = frozenset().union(*(c.carrier for c in solved))
             available = {op.output.name for op in graph.ops if op.output.name in joins and _join(op) is not None}
-        if (any(current not in bindings for bindings in keys.values()) or joins != available
-                or not carrier.issubset(graph.tensors)):
-            raise DerivationError("concat evidence changed since rule export; derive again")
+        if (any(b.requires_rebind or current not in (b.solved, b.source) for b in keys.values()) or
+                joins != available or not carrier.issubset(graph.tensors)):
+            raise DerivationError("concat evidence changed since rule export or is unavailable after loading; derive again")
         if joins:
             return ExecutionChecks(joins, carrier)
     return None

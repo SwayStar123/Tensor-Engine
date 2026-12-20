@@ -18,7 +18,7 @@ class CountAnalysis:
         self.memo = {}
         self.roots = []
         self.bindings = {}
-        self.values = {}
+        self.representatives = None
 
     def raw(self, count) -> tuple[Mono, ...] | None:
         return self._read(count, False)

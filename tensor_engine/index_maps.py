@@ -356,7 +356,6 @@ def _shared(analysis, expr):
     (`Graph.counts.position_extents`, a known scale: equal at every shape), as `frontend` names input layouts, so one
     extent has one name."""
     from .defn.memo import map_tuples
-    from .graph import count_value
     if not isinstance(expr, tuple):
         return expr
     counts = analysis.counts
@@ -369,10 +368,14 @@ def _shared(analysis, expr):
         recorded = counts.position_extents.get(value[1:])
         if recorded is None or recorded[1] is None:
             return value
-        return ("input", *next(key for key, extent in counts.position_extents.items() if extent == recorded))
-    result = map_tuples(expr, bind, terminal=lambda t: t[0] == "input", memo=analysis.bindings)
-    value = count_value(result, lambda _: None, _memo=analysis.values)
-    return result if value is None else value
+        if analysis.representatives is None:
+            analysis.representatives = {}
+            for key, entry in counts.position_extents.items():
+                analysis.representatives.setdefault(entry, key)
+        return ("input", *analysis.representatives[recorded])
+    # Keep syntax, even for fixed arithmetic. Equality of differently
+    # spelled lengths is not a new positive fact on the no-core path.
+    return map_tuples(expr, bind, terminal=lambda t: t[0] == "input", memo=analysis.bindings)
 
 
 def recorded_index(t: Tensor) -> int | None:
