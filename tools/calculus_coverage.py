@@ -15,7 +15,7 @@ from tensor_engine.calculus import STOCK_TRANSFORMS, Chain, Transform, Wrapper, 
 from tensor_engine.defn import linear_step, pointwise
 from tensor_engine.parameterization import Status, rule_for, qualified_stated
 from tensor_engine.primitives import PRIMITIVES, Primitive, Scale, base
-from tensor_engine.step_constants import ParamStep, StepConstants, StepResponse, _Entry, step_constants
+from tensor_engine.step_constants import LossRead, ParamStep, StepConstants, StepResponse, _Entry, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tests.test_primitive_hooks import ALLOWED, hook_names, owner
 
@@ -34,9 +34,8 @@ def universe():
             if torch.Tag.core in op.tags: yield str(op)
 
 def candidates(schema, n):
-    args, kwargs = [], {}
+    args, kwargs, tensors = [], {}, iter(("x", "peer", "matrix"))
     counts = Counter(str(a.real_type) for a in schema.arguments)
-    tensors = iter(("x", "peer", "matrix"))
     defaults = {"int": 1, "bool": "Optional[Tensor]" in counts, "float": .25, "number": 2, "Optional[number]": 2, "List[Tensor]": "peers"}
     for a in schema.arguments:
         t = str(a.real_type)
@@ -47,8 +46,7 @@ def candidates(schema, n):
         if t == "Tensor" or t == "Optional[Tensor]" and a.has_default_value():
             value = next(tensors, None)
             if not value: raise NoProbe(f"no independent tensor witness for {a.name}")
-        elif t in ("List[int]", "Optional[List[int]]"):
-            value = [1] * a.N if a.N else "sizes"
+        elif t in ("List[int]", "Optional[List[int]]"): value = [1] * a.N if a.N else "sizes"
         elif t in defaults or t.startswith("Optional"): value = defaults.get(t)
         else: raise NoProbe(f"cannot generate {a.name}: {t}")
         if a.kwarg_only: kwargs[a.name] = value
@@ -116,8 +114,7 @@ def build(n, fn=torch.tanh, spec=None, op=None, integral=False, info=None):
     return m
 
 def probe(op, info):
-    name = op._schema.name.split("::")[1]
-    widths = (*WIDTHS, frontend._third_value("width", *WIDTHS))
+    name, widths = op._schema.name.split("::")[1], (*WIDTHS, frontend._third_value("width", *WIDTHS))
     functions = [(getattr(lib, name, None), False) for lib in (torch, nn.functional)] + [(op, False)]
     if all(str(a.real_type) in ("Tensor", "number") for a in op._schema.arguments):
         functions.append((op, True))
@@ -125,13 +122,14 @@ def probe(op, info):
         for fn, integral in functions:
             if not callable(fn): continue
             def make(n): return build(n, fn, specs[widths.index(n)], op, integral, info)
+            info.clear()
             try:
                 for n in widths: make(n)(torch.randn(BATCH, n))
                 return make, fn
             except NoProbe as error: reason = str(error)
     raise NoProbe(reason)
 
-dispatch_files = {str(ROOT / path): keys for path, keys in ALLOWED["dispatch"].items()}
+dispatch_files = {str(ROOT / path) for path in ALLOWED["dispatch"]}
 visit = frontend._Builder.visit.__code__
 watched = {f.__code__.co_name for f in (frontend._Builder.visit, frontend._Builder.run, frontend.stacks_as_cat,
                                         frontend.inherit_meta, Primitive._rules, linear_step.step_rule)}
@@ -163,8 +161,15 @@ class Evidence:
         def read(p, key):
             value = object.__getattribute__(p, key)
             caller = sys._getframe(1)
-            if key == "kind" and isinstance(p, graph.Op) and value in dispatch_files.get(caller.f_code.co_filename, ()):
-                self.record(source(p), self.uncertain, f"possible dispatch {caller.f_code.co_filename}:{caller.f_lineno}")
+            if key == "kind" and isinstance(p, graph.Op) and caller.f_code.co_filename in dispatch_files:
+                class Observed(str):
+                    __hash__ = str.__hash__
+                    def __eq__(label, other):
+                        if str.__eq__(label, other) is True:
+                            self.record(source(p), self.uncertain, f"dispatch match {caller.f_code.co_filename}:{caller.f_lineno}")
+                        return str.__eq__(label, other)
+                    def __ne__(label, other): return not label == other
+                return Observed(value)
             elif key in self.hooks and issubclass(type(p), Primitive) and owner(type(p), key) is not Primitive:
                 if inspect.ismethod(value): self.calls[id(value.__code__)] = key
                 elif isinstance(op := caller.f_locals.get("op"), graph.Op): self.record(source(op), self.hand, key)
@@ -198,10 +203,10 @@ class Evidence:
         elif event == "return" and result is not None and code is linear_step.step_rule.__code__:
             self.record(source(local["op"]), self.steps, "defn.linear_step")
         elif event == "call" and (hook := self.calls.get(id(code))):
-            if (op := next((o for o in local.values() if isinstance(o, graph.Op)), None)) is not None:
-                self.record(source(op), self.hand, f"hook {hook}")
-            elif (node := local.get("node")) in self.sites:
-                self.record(node, self.hand, f"hook {hook}")
+            _, args, kwargs, _ = inspect.getargvalues(frame)
+            for arg in (*local.values(), *local.get(args, ()), *local.get(kwargs, {}).values()):
+                if isinstance(arg, graph.Op): self.record(source(arg), self.hand, f"hook {hook}")
+                elif isinstance(arg, torch.fx.Node) and arg in self.sites: self.record(arg, self.hand, f"hook {hook}")
 
     def optimizer(self, frame, event, result):
         role = frame.f_code.co_name
@@ -222,8 +227,7 @@ class Evidence:
             handled = "hand" if not keys.isdisjoint(self.hand) or node in self.hand else "derived"
             members[site].append(handled if keys and keys <= complete else "no_probe")
             for o in self.nodes[node]:
-                if source(o) in origin and not status:
-                    status, reason = "no_probe", "ambiguous IR correspondence"
+                if source(o) in origin and not status: status, reason = "no_probe", "ambiguous IR correspondence"
                 origin[source(o)] = site
                 rules[o.output.name] = sorted(self.rules[source(o)] | self.rules[node])
         parts = {s: max(members[s], key=ORDER.index, default="no_probe") for s in self.targets}
@@ -231,21 +235,18 @@ class Evidence:
         for frame in frames:
             local = frame.f_locals
             node = local["n1"] if frame.f_code is visit else local.get("node")
-            if isinstance(node, torch.fx.Node):
-                failed = self.sites.get(node)
+            if isinstance(node, torch.fx.Node): failed = self.sites.get(node)
             elif isinstance(o := local.get("op"), graph.Op) and getattr(o, "output", None) is not None:
                 failed = origin.get(source(o))
         if failed in parts: parts[failed] = status
-        elif status == "refused":
-            status, reason = "no_probe", f"unattributed to probe site: {reason}"
+        elif status == "refused": status, reason = "no_probe", f"unattributed to probe site: {reason}"
         credit = max(parts.values(), key=ORDER.index, default="no_probe")
         row = {"export": {k: getattr(t, "__qualname__", str(t)) for k, t in self.targets.items()}, "rules": rules}
         if status in (None, "refused") and not {op, self.fn}.intersection(self.targets.values()):
             if self.replacements:
                 row.update(parts=parts, worst=credit)
                 status = "decomposed"
-            else:
-                status, reason = "no_probe", reason or "no witnessed target or Core replacement"
+            else: status, reason = "no_probe", reason or "no witnessed target or Core replacement"
         why = {"derived": "term", "hand": "hand rule or hook", "no_probe": "incomplete rule attribution"}
         return {**row, "class": status or credit, "reason": reason or why[credit]}
 
@@ -256,7 +257,8 @@ def coefficients(evidence, make, optimizer, lr=1., betas=torch_optim.DEFAULT_BET
     evidence.info["derivation"] = te.format_stated(d.stated)
     if d.unsound or d.violations or d.issues: raise NoProbe(str(d.unsound or d.violations or d.issues))
     rules, updates = te.parameterize(d, optimizer), update_descriptors(optimizer, d.params)
-    evidence.info["coefficients"] = te.format_stated(qualified_stated(rules))
+    evidence.info.update(coefficients=te.format_stated(qualified_stated(rules)),
+                         assumes={k: te.format_stated(r.assumes) for k, r in rules.items()})
     for name, p in traced.graph.params.items():
         rule = rule_for(rules, name, p.trainable)
         status = (Status.UNREACHED if name in d.unreached else Status.UNSTEPPED if name in d.unstepped
@@ -280,8 +282,11 @@ def coefficients(evidence, make, optimizer, lr=1., betas=torch_optim.DEFAULT_BET
     if (not wanted or not isinstance(step, StepConstants) or not isinstance(step.params, dict)
             or step.params.keys() != wanted.keys() or step.betas != betas or not math.isfinite(step.gain())
             or step.losses.keys() != {x.name for x in traced.graph.loss_inputs}
+            or any(not isinstance(v, LossRead) or v.name != k or v.law != te.MSE.law or v.classes != 1 or v.rows != BATCH
+                   or not all(map(math.isfinite, (v.seed, v.ms, v.energy, v.ceiling, v.logit_kurt))) for k, v in step.losses.items())
             or any(not isinstance(p, ParamStep) or (p.name, p.layer) != key or p.transform != wanted[key]
-                   or not isinstance(p.response, StepResponse) or not all(map(math.isfinite, (p.lr, p.gain, p.step_fro)))
+                   or tuple(p.losses) != tuple(step.losses) or not isinstance(p.response, StepResponse)
+                   or not all(map(math.isfinite, (p.lr, p.gain, p.step_fro, p.response.gain, p.response.fro)))
                    for key, p in step.params.items())):
         raise NoProbe("missing or inconsistent parameter first-step predictions")
     return traced, rules, expected
@@ -304,8 +309,7 @@ def run_optimizer(stock, evidence):
         raise NoProbe("optimizer groups do not match model parameters")
     if any(g["stock"] != transform.stock for g in bound) or any(t != transform for _, t in expected):
         return "unmapped", "rendered update has no matching stock binding"
-    if any(g.get(key) != value for g in bound for key, value in defaults.items()):
-        raise NoProbe("stock groups differ from optimizer defaults")
+    if any(not defaults.items() <= g.items() for g in bound): raise NoProbe("stock groups differ from defaults")
     if any(not ({entry, first, eps} if rules[n].eps is not None else {entry, first}) <= evidence.transforms[n, t].keys()
            for n, t in expected):
         raise NoProbe("incomplete transform attribution")
@@ -327,15 +331,13 @@ def measure(target):
             with read, observe:
                 sys.setprofile(evidence.profile)
                 coefficients(evidence, make, te.ADAM)
-    except NoProbe as error:
-        status, reason = "no_probe", str(error)
+    except NoProbe as error: status, reason = "no_probe", str(error)
     except Exception as error:
         frames = [f for f, _ in traceback.walk_tb(error.__traceback__)]
         module = frames[-1].f_globals.get("__name__", "").split(".")[0]
         status = "refused" if isinstance(error, errors.REFUSALS) else "crash" if module == "tensor_engine" else "tool_error"
         reason = (str(error) or type(error).__name__) if status == "refused" else f"{type(error).__name__}: {error}".split("\n")[0]
-    finally:
-        sys.setprofile(previous)
+    finally: sys.setprofile(previous)
     if stock:
         rules = {f"{name}: {t!r}": calls for (name, t), calls in evidence.transforms.items()}
         return {**evidence.info, "class": status, "reason": reason, "rules": rules}
@@ -361,8 +363,7 @@ def summary(rows, extra=()):
         f", {k} {counts[k]}" for k in ("hand", "decomposed", "refused", "crash", "tool_error", "no_probe", *extra))
 
 def main():
-    def git(*args):
-        return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
+    def git(*args): return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
     names = list(universe())
     if not names: sys.exit("WARNING: empty Core ATen universe")
     stocks = {c.__name__: c for c in vars(torch.optim).values() if inspect.isclass(c)
@@ -372,7 +373,7 @@ def main():
     with ctx.Pool(2, maxtasksperchild=1) as pool:
         check = pool.apply(control)
         if check["class"] != "derived" or not check.get("export"):
-            sys.exit(f"WARNING: sandwich control failed (check probe-site stack traces): {check}")
+            sys.exit(f"WARNING: sandwich control failed (core={core.available()}): {check}")
         ops = dict(zip(names, pool.map(measure, names, 1)))
         if not any(r["export"] for r in ops.values()): sys.exit("WARNING: no ATen probe-site stack trace")
         opts = dict(zip(stocks, pool.map(measure, list(stocks.values()), 1)))
@@ -390,8 +391,7 @@ def main():
         status = row.get("worst", row["class"])
         if status in ("refused", "crash", "tool_error"):
             message = row["reason"]
-            for site in row.get("export", {}):
-                message = message.removesuffix(" at " + site)
+            for site in row.get("export", {}): message = message.removesuffix(" at " + site)
             groups[status, message].append(name)
     for (status, reason), names in sorted(groups.items(), key=lambda item: -len(item[1])):
         print(f"{status} ({len(names)}) {reason}: {', '.join(names)}")
