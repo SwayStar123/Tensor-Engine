@@ -51,18 +51,22 @@ def _execution(g, h, y, reference):
     x = torch.linspace(-3, 3, 48, dtype=torch.float64, requires_grad=True).view(2, 3, 8)
     ctx = Context(lambda d: d.base_size, lambda d: d.base_size, lambda op: 1.,
                   lambda op: 1., lambda op: 1., lambda op: 1, {}, dtype=x.dtype)
-    values = {h.name: x}
-    for op in g.ops[1:]:
-        values[op.output.name] = of(op).run(op, [values[v.name] for v in op.inputs], None, ctx)
-    actual, expected = values[y.name], reference(x)
-    torch.testing.assert_close(actual, expected)
     from tensor_engine.defn import diff
     from tensor_engine.defn.run import interpret
+    values = {h.name: x}
+    for op in g.ops[1:]:
+        inputs = [values[v.name] for v in op.inputs]
+        value = values[op.output.name] = of(op).run(op, inputs, None, ctx)
+        if CHART_LAW in of(op).stated(op):
+            # A local pullback uses this region's own port, not the original graph input.
+            port, = inputs
+            slope = diff.scalar(of(op).defn(op).out)
+            local, = torch.autograd.grad(value.sum(), port, retain_graph=True)
+            torch.testing.assert_close(interpret(t.Defn(slope), op, inputs, None, ctx).expand_as(port), local)
+    actual, expected = values[y.name], reference(x)
+    torch.testing.assert_close(actual, expected)
     grad, = torch.autograd.grad(expected.sum(), x)
     torch.testing.assert_close(torch.autograd.grad(actual.sum(), x)[0], grad)
-    if CHART_LAW in of(y.producer).stated(y.producer):
-        slope = diff.scalar(of(y.producer).defn(y.producer).out)
-        torch.testing.assert_close(interpret(t.Defn(slope), y.producer, [x], None, ctx).expand_as(x), grad)
 
 
 @pytest.mark.parametrize("expr,reference,named", [
