@@ -256,18 +256,6 @@ def _move(op, defn, layouts):
         if not isinstance(t, term.Move):
             continue
         ix = t.ix
-        if isinstance(ix, (term.Mod, term.Bc)):
-            target = ix.out if isinstance(ix, term.Mod) else ix.axis
-            if ix.extent is None:
-                if ix.axis not in axes:
-                    return None
-                axes[target] = axes[ix.axis]
-            elif isinstance(ix.extent, term.Label) and ix.extent not in axes:
-                if ix.extent.dim is None or ix.extent.extent != "infer":
-                    return None
-                axes[target] = (ix.extent.dim,)
-            else:
-                axes[target] = (_extent(ix.extent, axes),)
         if isinstance(ix, term.Gat):
             # Leave batch roles, dropped axes and rounded strides to a recorded execution layout.
             if ix.axis not in axes or ix.axis.sort == term.BATCH or ix.out is None:

@@ -16,6 +16,9 @@ class CountAnalysis:
     def __init__(self, counts: CountContext):
         self.counts = counts
         self.memo = {}
+        self.roots = []
+        self.bindings = {}
+        self.values = {}
 
     def raw(self, count) -> tuple[Mono, ...] | None:
         return self._read(count, False)

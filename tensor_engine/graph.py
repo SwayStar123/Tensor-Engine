@@ -821,11 +821,11 @@ class Graph:
         def mapped(m: Mono) -> Mono:
             return along_scale(m, rates, axis)
 
+        from .defn.memo import map_tuples
+        layouts = {}
+
         def mapped_entry(entry):
-            # a layout entry: a scale, or a count expression over entries (`counts.raw_scale`), e.g. a concat's add
-            if is_mono(entry):
-                return mapped(entry)
-            return tuple(map(mapped_entry, entry)) if isinstance(entry, tuple) else entry
+            return mapped(entry) if is_mono(entry) else entry
 
         g = copy.deepcopy(self)
         g.counts.seq = mapped(g.counts.seq)
@@ -838,7 +838,7 @@ class Graph:
             object.__setattr__(d, "size", mapped(d.size))    # shared by every tensor and param using it
         for tensor in g.tensors.values():
             if tensor.layout is not None:
-                tensor.layout = mapped_entry(tensor.layout)
+                tensor.layout = map_tuples(tensor.layout, mapped_entry, memo=layouts)
             if tensor.ids is not None:
                 tensor.ids = replace(tensor.ids, count=mapped(tensor.ids.count))
         for op in g.ops:

@@ -449,6 +449,41 @@ def test_a_position_resize_broadcasts_the_cat_pullback(monkeypatch, resize):
         assert blocks.MOMENTS in rule.assumes and rule.eps is not None
 
 
+@pytest.mark.parametrize("resize", [False, True])
+def test_a_batch_radix_cannot_broadcast_a_direct_slice(monkeypatch, resize):
+    from tensor_engine.defn import blocks
+    g = te.Graph()
+    p, j, r = [g.dim(k, base_size=n) for k, n in zip("pjr", (2, 4, 3))]
+    src = g.input("src", p, encoding="dense")
+    src.layout = ("batch", 1 if resize else 4, p)
+    w = g.linear(src, p, "W")
+    u = g.reshape(w, (p,), "u")
+    h = g.input("h", p, encoding="dense")
+    v = g.input("v", (p, r), encoding="dense")
+    for tensor in (u, h, v):
+        tensor.layout = ("batch", 4, *tensor.dims)
+    a = g.concat([u, h], (j,), "A")
+    b = g.concat([v, v], (j, r), "B")
+    g.loss(g.mix(a, b, j, "y"), MSE)
+    prim = primitives.of(u.producer)
+    labels = prim.defn(u.producer).out.labels
+
+    def move(op):
+        ix = t.Radix(labels[:2], labels[:2], (1 if resize else labels[0], 4))
+        out = t.move(labels, ix, t.Input(labels, 0))
+        return t.Defn(out, lambda xs, w, ctx: interpret(t.Defn(out), op, xs, w, ctx))
+
+    monkeypatch.setattr(prim, "defn", move)
+    vals = {"W": torch.ones(4, src.layout[1], 2, requires_grad=True),
+            "h": torch.ones(4, 4, 2), "v": torch.ones(4, 4, 2, 3)}
+    _, grad = _executed_reader(g, vals)
+    assert (grad == (12 if resize else 3)).all()
+    rule = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W"]
+    assert bool(blocks.guarded(g)) != resize
+    assert (blocks.UNRESOLVED in rule.assumes) == (REPRESENTATIVE_SELECTION in rule.assumes) == resize
+    assert (blocks.MOMENTS in rule.assumes) != resize and rule.eps is not None
+
+
 def test_a_permuted_position_is_not_the_declared_feature_cut():
     from tensor_engine.defn import blocks
     g = te.Graph()
@@ -1375,6 +1410,61 @@ def test_table_bindings_survive_function_transforms_and_structural_copies():
     with pytest.raises(DerivationError, match="concat evidence changed"):
         loss(x)
     assert g.tensors["bad"].producer.attrs["table_value"].all()
+
+
+def test_shared_tensor_uses_can_read_different_coordinates_in_the_range_pass():
+    from tensor_engine.defn import blocks, scalar
+    g = te.Graph()
+    p = g.dim("p", base_size=2)
+    op = SimpleNamespace(inputs=[g.input(k, p, encoding="dense") for k in ("x", "v")], param=None, attrs={})
+    axis = t.feature(p)
+    labels = (t.B, t.P, axis)
+    a, b = t.Input(labels, 0), t.Input(labels, 1)
+
+    def pick(fn, k):
+        return t.move(labels[:2], t.Gat(axis, None, k), t.co(fn, a, b))
+
+    d = t.Defn(t.co("mul", pick("add", 0), pick("sub", 1)))
+    nodes, wire, _ = scalar.program(op, d, carrier=True)
+    evidence = blocks.sequence(blocks._range_evidence(op, nodes))
+    level = core.ask(f"blocks.range 2 0 0 {evidence} {wire}")
+    value = interpret(d, op, [torch.ones(1, 1, 2), torch.tensor([[[1., -1.]]])], None, None)
+    assert value.item() == 2 ** int(level) == 4
+
+
+def test_the_dimension_registry_controls_the_executed_cuts():
+    from dataclasses import replace
+    from tensor_engine.defn import blocks
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = te.Graph()
+    s, p, q, j, r = [g.dim(k, base_size=n) for k, n in zip("spqjr", (2, 2, 2, 4, 3))]
+    x = g.input("x", s, encoding="dense")
+    w, u = g.linear(x, p, "W"), g.linear(x, q, "U")
+    v, z = g.linear(x, (q, r), "V"), g.linear(x, (p, r), "Z")
+    a = g.concat([w, g.zero(u)], (j,), "A")
+    b = g.concat([g.zero(v), z], (j, r), "B")
+    g.loss(g.mix(a, b, j, "y"), MSE)
+
+    def gradient(d, rules):
+        m = GraphModel(g, d, rules, Shape({k: d.base_size for k, d in g.dims.items()}, {}, {}))
+        with torch.no_grad():
+            for value in m.parameters():
+                value.fill_(1.)
+        y = m(None, inputs={"x": torch.ones(1, 1, 2)})[0][0]
+        return torch.autograd.grad(y.sum(), m.params["W__0"])[0].abs().sum()
+
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    assert rules["W"].lr is None and gradient(d, rules) == 0
+    g.dims.update(p=replace(p, base_size=3), q=replace(q, base_size=1))
+    with pytest.raises(DerivationError, match="concat evidence changed"):
+        gradient(d, rules)
+    with pytest.raises(DerivationError, match="concat evidence changed"):
+        te.parameterize(d, te.ADAM)
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    assert gradient(d, rules) == 24 and rules["W"].lr is not None
+    assert blocks.UNRESOLVED in rules["W"].assumes
 
 
 def test_an_exported_freeze_does_not_survive_an_operand_swap():
@@ -2474,6 +2564,29 @@ def test_removing_the_last_pair_does_not_make_another_phase_exportable():
     for view in (e, reading(e, e.scales), init_reading(e, "training")):
         with pytest.raises(DerivationError, match="concat evidence changed"):
             te.parameterize(view, te.ADAM)
+
+
+def test_symbolic_position_dags_reach_derivation_without_unfolding(monkeypatch):
+    from tensor_engine import index_maps
+    g, y = _two_blocks(disjoint=False)
+    g.loss(y, MSE)
+    src = g.tensors["x"]
+    size = ("input", "x", 1)
+    for _ in range(32):
+        size = ("floordiv", ("add", size, size), 2)
+    src.layout = ("batch", size, *src.dims)
+    widths = []
+    encode = index_maps._Encoder.expr
+
+    def counted(self, expr):
+        wire = encode(self, expr)
+        widths.append(len(wire.split()))
+        return wire
+
+    monkeypatch.setattr(index_maps._Encoder, "expr", counted)
+    d = te.derive_for(g, te.ADAM)
+    assert te.parameterize(d, te.ADAM)["W"].lr == te.Mono()
+    assert max(widths) < 256 and len(widths) < 256
 
 
 def test_overlapping_symbolic_slice_chains_cache_unsolved_counts():

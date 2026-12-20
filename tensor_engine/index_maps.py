@@ -305,10 +305,15 @@ def extents(graph: Graph, building: bool = False) -> dict[Tensor, Extent]:
 def _source(graph: Graph, t: Tensor, analysis) -> Extent:
     from .counts import POSITION_FREE, Positions, layout_positions, layout_lead
     from .exponents import ONE
-    count = layout_positions(t, analysis) or Positions(layout_lead(t) or t.name, ONE)
+    from .defn.term import _bind_extent
+    count = layout_positions(t, analysis)
+    if count is None:
+        # A Positions source is an equality key (also hashed by mean_shares).
+        lead = layout_lead(t)
+        count = Positions(_bind_extent(lead) if lead else t.name, ONE)
     layout = t.physical_layout
     sequence = layout is None or tuple(layout[:2]) == ("batch", graph.counts.seq) and len(layout) == 2 + len(t.dims)
-    return Extent(FREE if count == POSITION_FREE else _shared(graph.counts, _input_axis(graph, t)), count, sequence)
+    return Extent(FREE if count == POSITION_FREE else _shared(analysis, _input_axis(graph, t)), count, sequence)
 
 
 def _input_axis(graph: Graph, t: Tensor):
@@ -340,15 +345,21 @@ def _transfer(op: Op, ins: list, analysis, building: bool) -> Extent:
         return Extent(axis, None, sequence)        # its layout not final: not read
     if count is None:
         count = recorded
-    recorded_axis = _shared(analysis.counts, _recorded_axis(op.output))
+    recorded_axis = _shared(analysis, _recorded_axis(op.output))
     return Extent(FREE if count == POSITION_FREE else recorded_axis if axis is None else axis, count, sequence)
 
 
-def _shared(counts, expr):
+def _shared(analysis, expr):
     """``expr`` with each graph input axis named by the first recording its extent law
     (`Graph.counts.position_extents`, a known scale: equal at every shape), as `frontend` names input layouts, so one
     extent has one name."""
     from .defn.memo import map_tuples
+    from .graph import count_value
+    if not isinstance(expr, tuple):
+        return expr
+    counts = analysis.counts
+    # Retain even freshly constructed inputs for the duration of this traversal.
+    analysis.roots.append(expr)
 
     def bind(value):
         if not isinstance(value, tuple):
@@ -357,9 +368,9 @@ def _shared(counts, expr):
         if recorded is None or recorded[1] is None:
             return value
         return ("input", *next(key for key, extent in counts.position_extents.items() if extent == recorded))
-    from .physical_layout import fixed_extent
-    # Send a literal length, not an unfolded tree, when all leaves are fixed.
-    return fixed_extent(map_tuples(expr, bind, terminal=lambda t: t[0] == "input")) if isinstance(expr, tuple) else expr
+    result = map_tuples(expr, bind, terminal=lambda t: t[0] == "input", memo=analysis.bindings)
+    value = count_value(result, lambda _: None, _memo=analysis.values)
+    return result if value is None else value
 
 
 def recorded_index(t: Tensor) -> int | None:
@@ -434,8 +445,10 @@ def _broadcast(axes: list):
         return FREE
     if wide := [a for a in placed if a is not None and at_least(a, 2)]:
         return wide[0]
-    found = {a for a in placed if not _one(a)} or set(placed)
-    return found.pop() if len(found) == 1 and None not in found else None
+    from .defn.memo import TupleIndex
+    index = TupleIndex()
+    found = {index.key(a): a for a in placed if not _one(a)} or {index.key(a): a for a in placed}
+    return next(iter(found.values())) if len(found) == 1 else None
 
 
 def _one(extent) -> bool:
@@ -477,6 +490,7 @@ class _Encoder:
     def __init__(self):
         self.ids: dict = {}
         self.named: list = []
+        self.dags = {}
 
     def id(self, obj) -> str:
         if obj not in self.ids:
@@ -485,6 +499,26 @@ class _Encoder:
         return self.ids[obj]
 
     def expr(self, e) -> str:
+        # The read protocol is a tree, not a DAG. Bound its expansion before
+        # descending. Larger symbolic expressions keep only an opaque identity
+        # (CExpr.other: no exact length, no certified floor or eventual law).
+        if isinstance(e, tuple):
+            todo = [e]
+            for _ in range(256):
+                if not todo:
+                    break
+                node = todo.pop()
+                if isinstance(node, tuple) and node[0] != "input":
+                    if len(node) > 257:
+                        todo.append(node)
+                        break
+                    todo.extend(node[1:])
+            if todo:
+                tag, _ = self.dags.setdefault(id(e), (len(self.dags), e))
+                return f"o dag{tag} _ 0"
+        return self._tree(e)
+
+    def _tree(self, e) -> str:
         if isinstance(e, _Bound):
             return f"B {self.expr(e.extent)}"
         if isinstance(e, (bool, float, Fraction)):      # no leaf, outside the class
@@ -497,17 +531,17 @@ class _Encoder:
             return f"l {self.id(e)}"
         kind, *args = e
         if kind in _KINDS:
-            return " ".join([_KINDS[kind], str(len(args)), *map(self.expr, args)])
+            return " ".join([_KINDS[kind], str(len(args)), *map(self._tree, args)])
         if kind == "floordiv" and len(args) == 2:
-            return f"/ {self.expr(args[0])} {self.expr(args[1])}"
+            return f"/ {self._tree(args[0])} {self._tree(args[1])}"
         if kind == "conv" and all(type(v) is int for v in args[1:]):     # its `count_value`, in the core's arithmetic
             return self.expr(conv_extent(*args))
         if kind == "slice" and len(args) == 4 and all(b is None or type(b) is int for b in args[1:]):
-            return " ".join(["s", self.expr(args[0]), *("_" if b is None else str(b) for b in args[1:])])
+            return " ".join(["s", self._tree(args[0]), *("_" if b is None else str(b) for b in args[1:])])
         if kind == "slice":     # its kind names the bounds present, so different slices stay apart
             kind = "slice" + "".join("0" if b is None else "1" for b in args[1:])
             args = [args[0], *(b for b in args[1:] if b is not None)]
-        return " ".join(["o", kind, _token(exact_count(e)), str(len(args)), *map(self.expr, args)])
+        return " ".join(["o", kind, _token(exact_count(e)), str(len(args)), *map(self._tree, args)])
 
     def span(self, s) -> str:
         return "F" if s is FREE else "N" if s is None else f"E {self.expr(s)}"

@@ -266,23 +266,43 @@ private theorem level_sound {counts : Array Nat} {inputs st x v n y}
       exact_mod_cast mag
   · contradiction
 
-inductive Runs (counts : Array Nat) (inputs : Array ℝ) : Array ℝ → List Scalar.Node → Array ℝ → Prop
-  | done {v} : Runs counts inputs v [] v
-  | next {v n ns out y} : Calculation inputs v y (arithmetic (counts[v.size]?.getD 0) n) →
-      Runs counts inputs (v.push y) ns out → Runs counts inputs v (n :: ns) out
+/-- The entries of every tensor at a program point. Each use may
+    select its own coordinates, even on a shared instruction. -/
+abbrev Entries := Array (ℝ → Prop)
 
-/-- All intermediate comparison values, including the output level
-    passed to the next program, are enclosed by the verified levels. -/
+def Uniform (st : Array Nat) (v : Entries) :=
+  st.size = v.size ∧ ∀ i : Nat, ∀ y : ℝ, (v[i]?.getD (· = 0)) y → |y| ≤ (2 : ℝ)^(st[i]?.getD 0)
+
+def Selects (v : Entries) (xs : Array ℝ) :=
+  v.size = xs.size ∧ ∀ i : Nat, xs[i]?.getD 0 = 0 ∨ (v[i]?.getD (· = 0)) (xs[i]?.getD 0)
+
+private theorem selected {st v xs} (u : Uniform st v) (s : Selects v xs) : Bounded st xs := by
+  refine ⟨u.1.trans s.1, fun i => ?_⟩
+  rcases s.2 i with h | h
+  · rw [h, abs_zero]
+    positivity
+  exact u.2 i _ h
+
+inductive Runs (counts : Array Nat) (inputs : Entries) : Entries → List Scalar.Node → Entries → Prop
+  | done {v} : Runs counts inputs v [] v
+  | next {v : Entries} {n ns out} {entries : ℝ → Prop} :
+      (∀ y, entries y → ∃ x w, Selects inputs x ∧ Selects v w ∧
+        Calculation x w y (arithmetic (counts[v.size]?.getD 0) n)) →
+      Runs counts inputs (v.push entries) ns out → Runs counts inputs v (n :: ns) out
+
+/-- All entries of every intermediate, including the output level
+    passed to the next program, are enclosed by the verified levels.
+    For a contraction the witnesses can select magnitude maxima. -/
 theorem rangePass_sound {counts inputs st ns bounds x v out}
     (ok : rangePass counts inputs st ns = some bounds) (run : Runs counts x v ns out)
-    (src : Bounded inputs x) (prev : Bounded st v) (limited : ∀ k ∈ st, k ≤ 15) :
-    Bounded bounds out ∧ ∀ k ∈ bounds, k ≤ 15 := by
+    (src : Uniform inputs x) (prev : Uniform st v) (limited : ∀ k ∈ st, k ≤ 15) :
+    Uniform bounds out ∧ ∀ k ∈ bounds, k ≤ 15 := by
   induction run generalizing st with
   | done =>
     simp only [rangePass, Option.some.injEq] at ok
     subst bounds
     exact ⟨prev,limited⟩
-  | @next v n ns out y step run ih =>
+  | @next v n ns out entries step run ih =>
     rw [rangePass] at ok
     split at ok
     · rename_i small
@@ -290,8 +310,10 @@ theorem rangePass_sound {counts inputs st ns bounds x v out}
       · refine ⟨by simp [prev.1], fun i => ?_⟩
         rw [Array.getElem?_push, Array.getElem?_push, ← prev.1]
         split
-        · rw [← prev.1] at step
-          exact level_sound src prev step small
+        · intro y hy
+          obtain ⟨u,w,hu,hw,h⟩ := step y hy
+          rw [← prev.1] at h
+          exact level_sound (selected src hu) (selected prev hw) h small
         exact prev.2 _
       intro k hk
       rcases Array.mem_push.mp hk with h | rfl

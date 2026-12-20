@@ -162,9 +162,7 @@ def _images(op, definition, index, shapes=None, inferred=None):
     def code(x):
         if isinstance(x, Dim) and x.extent is not None:
             x = x.extent
-        if isinstance(x, tuple) and x[0] == "input" or x == "batch":
-            return index.key(x) + 1
-        return index.key(x) + 1 if isinstance(x, (int, Dim)) else 0
+        return index.key(x) + 1 if isinstance(x, (int, Dim, tuple)) or x == "batch" else 0
 
     def extent(x):
         if isinstance(x, term.Label):
@@ -173,21 +171,39 @@ def _images(op, definition, index, shapes=None, inferred=None):
             x = x.dim if x.extent == "infer" else x.extent
         return 0, code(x)
 
-    def changes(ix, source):
+    def changes(ix, source, operands):
         if isinstance(ix, term.Bc):
             yield ix.axis, extent(ix.extent)
         elif isinstance(ix, term.Mod):
             yield ix.out, (source.get(ix.axis, 0), 0) if ix.extent is None else extent(ix.extent)
         elif isinstance(ix, term.Gat) and ix.out is not None:
-            yield ix.out, (0, code(len(ix.ids)) if isinstance(ix.ids, tuple) else 0)
+            if isinstance(ix.ids, slice) and ix.axis in operands:
+                from ..physical_layout import fixed_extent
+                n = operands[ix.axis]
+                size = fixed_extent(("slice", n, ix.ids.start, ix.ids.stop, ix.ids.step))
+            else:
+                size = len(ix.ids) if isinstance(ix.ids, tuple) else None
+            yield ix.out, (0, code(size))
         elif isinstance(ix, term.Radix):
             for out, size in zip(ix.outs, ix.extents or ix.outs, strict=True):
+                if isinstance(size, tuple):
+                    # The count expression names labels in the operand's frame.
+                    # Only substitute known physical axes, never declared powers.
+                    from .memo import map_tuples
+
+                    def bind(x):
+                        return operands[x] if isinstance(x, term.Label) else x
+                    try:
+                        size = map_tuples(size, bind)
+                    except KeyError:
+                        size = None
                 yield out, extent(size)
         elif isinstance(ix, term.Aff):
             yield ix.window, (0, 0)
             if ix.tap is not None:
                 yield ix.tap, (0, 0)
 
+    leaves = {}
     # run.interpret binds all inputs and parameters before the other instructions.
     for node in sorted(nodes, key=lambda n: not isinstance(n, (term.Input, term.Param))):
         source, writes = {}, {}
@@ -198,10 +214,11 @@ def _images(op, definition, index, shapes=None, inferred=None):
             widths = _leaf_axes(op.param.shape, node.labels)
         else:
             widths = {}
+        leaves[node] = widths
         if isinstance(node, term.Move) and not isinstance(node.ix, term.Cat):
             source = frames[node.args[0]]
             latest.update(source)  # _move rebinds its operand before evaluating counts
-            writes = dict(changes(node.ix, source))
+            writes = dict(changes(node.ix, source, leaves[node.args[0]]))
         frame = {}
         for label in node.labels:
             ref, size = writes.get(label, (source.get(label, 0), code(widths.get(label))))
@@ -209,24 +226,16 @@ def _images(op, definition, index, shapes=None, inferred=None):
             if label in writes:
                 if label.sort == term.FEATURE:
                     target = code(label.dim)
-                elif isinstance(node.ix, (term.Mod, term.Bc)):
-                    # Position and batch changes must agree with the physical
-                    # image too. A copied, unchanged slot needs no length.
-                    if node.ix.extent is not None or label != node.ix.axis:
-                        if result is None:
-                            shape = inferred if inferred is not None else op.output.physical_layout
-                            result = _leaf_axes(shape, definition.out.labels)
-                        target = code(result.get(label))
-                    else:
-                        target = None
                 else:
-                    # Gat, Aff and Radix position lengths are constructed
-                    # directly by layout._move, then checked by blocks.frame.
-                    target = None
-                if target == 0:
+                    # Batch and row slots are just as capable of broadcasting
+                    # as features. Check every written label, including Radix.
+                    if result is None:
+                        shape = inferred if inferred is not None else op.output.physical_layout
+                        result = _leaf_axes(shape, definition.out.labels)
+                    target = code(result.get(label, label.extent))
+                if not target:
                     return False
-                required |= target is not None
-                target = target or 0
+                required = True
             program.append(f"{ref} {size} {target}")
             frame[label] = len(program)
         latest.update(frame)
@@ -492,6 +501,14 @@ def _guarded_region(graph, readers):
                 unplaced.add(op.output)
                 missing.add(op.output)
                 continue
+            # Shape.size resolves each feature by name in graph.dims, not
+            # by the Dim object still attached to a tensor or parameter.
+            attached = (*op.output.dims, *(dim for x in op.inputs for dim in x.dims),
+                        *(op.param.shape if op.param is not None else ()))
+            declared = sequence(1 + dimensions.key(dim) for dim in attached)
+            registry = sequence(1 + dimensions.key(graph.dims.get(dim.name)) for dim in attached)
+            if core.ask(f"blocks.frame {declared} {registry}") != "true":
+                unplaced.add(op.output)
             if not _images(op, d, dimensions):
                 missing.add(op.output)
             nodes = term.walk(d.out, auxiliary=True)
@@ -651,7 +668,7 @@ def boundary(graph):
     records = ([(op, vars(op)) for op in graph.ops],
                [(t, vars(t)) for t in graph.tensors.values()],
                [(p, vars(p)) for p in graph.params.values()],
-               graph.loss_inputs, graph.return_inputs, graph.unit_tensors, vars(graph.counts), definitions)
+               graph.dims, graph.loss_inputs, graph.return_inputs, graph.unit_tensors, vars(graph.counts), definitions)
     nodes, tables = snapshot(records, structural=True)
     objectives = tuple((t.name, IdentityKey(o.law) if callable(o.law) else o.law, o.features, o.positions, o.batch)
                        for t, o in graph.objectives.items())
