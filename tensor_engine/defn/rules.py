@@ -20,7 +20,7 @@ from ..errors import DerivationError
 from ..exponents import ONE
 from ..assumptions import DRAW_ACTION, Stated, MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
 from ..rulelang import G, ONE_, SIGMA, Acting, Cat, MaxOf, Var, claim, present
-from . import contractions, program, structure, term
+from . import contractions, memo, program, structure, term
 from .canonical import canonical, number
 from .mask import Inverted
 from .program import Reading, require
@@ -47,10 +47,13 @@ class Transfer:
     joint: JointCapture | None = None
     state_direction: Stated | None = None
     draw: bool = False
+    sum_ports: bool = False
 
     def rule_set(self, name, forward_homogeneity=None, *, source=None):
         """The declaration alone doesn't make a hand transfer an instruction selected by read."""
-        program_type = ProductRules if self.joint is JointCapture.DIFFUSE_PRODUCT else r.RuleSet
+        program_type = SumRules if self.sum_ports else r.RuleSet
+        if self.joint is JointCapture.DIFFUSE_PRODUCT:
+            program_type = ProductRules
         return program_type(name, self.value, self.change, _backward(self.pull(G)), self.parameter,
                             forward_homogeneity=forward_homogeneity, reads_logits=self.reads_logits,
                             ranks=self.ranks, source=source, state_direction=self.state_direction)
@@ -110,7 +113,8 @@ def _binary(fn, a, b):
         pull = _Pull((a, b), lambda g: (claim("ADD_BACKWARD", g=g),) * 2)
         value = claim("ADD_FORWARD", a=a.value, b=b.value)
         change = present("ADD_BOUND", a=a.change, **({} if b.change is r.NOTHING else {"b": b.change}))
-        return Transfer(value, change, pull, assumptions, parameter)
+        return Transfer(value, change, pull, assumptions, parameter,
+                        sum_ports=isinstance(a.value, r.Input) and isinstance(b.value, r.Input))
 
     if b is _constant(ONE_):
         # The registered multiplier contract bounds the entire table (including any reciprocal).
@@ -590,7 +594,6 @@ def _export(name, result, forward_homogeneity):
     return rules, result.assumes, result.stated or Primitive.own_stated
 
 
-@cache
 def _replay_program(rules):
     """The typed expression syntax already used for replay, in direction and slot order."""
     from ..rulelang.lean import expr
@@ -610,47 +613,82 @@ class ProductRules(r.RuleSet):
         return names + (self.joint_value.name,) if not lean and direction in (None, "forward") else names
 
 
-@cache
-def _moment_reading(declared):
-    """Match the generated program, not the kernel name. Only these programs read two plain ports."""
-    from ..assumptions import INDEPENDENT_FACTORS, ORTHOGONAL_ADDENDS, SUM_SEPARATION
+class SumRules(r.RuleSet):
+    """Two signed inputs: ADD_BOUND and NONCANCEL_CORRELATED give max under uniform separation."""
+
+    @property
+    def joint_value(self):
+        from ..assumptions import SUM_SEPARATION
+        return r.Under((SUM_SEPARATION,), Cat(*(value for _, value in self.forward.args)))
+
+
+@memo.dependent
+def _moment_reading(declared, op):
+    """Read the same constructor on hand-declared ports until all kernels export their term."""
+    from ..assumptions import INDEPENDENT_FACTORS, ORTHOGONAL_ADDENDS
+    from ..primitives import of
+    if declared.source is None:
+        definition = memo.term_for(of(op), op)
+        if definition is None or not isinstance(definition.out, term.Co) or definition.out.fn != "add":
+            return None
+        cell = read(definition.out, local=True)
+        if cell.transfer is None or not cell.transfer.sum_ports:
+            return None
+        instantiate(op, definition.out, declared, requested=cell)
+        declared = cell.transfer.rule_set(declared.name)
     if isinstance(declared, ProductRules):
         return INDEPENDENT_FACTORS, replace(declared, forward=declared.joint_value)
-    if declared.source is None and declared.forward_homogeneity is None:
-        addition = edge("add", None).rule_set(declared.name)
-        if _replay_program(declared) == _replay_program(addition):
-            # ADD_BOUND above and NONCANCEL_CORRELATED below give max, even with negative correlation.
-            ports = Cat(*(value for _, value in addition.forward.args))
-            return ORTHOGONAL_ADDENDS, replace(declared, forward=r.Under((SUM_SEPARATION,), ports))
+    if isinstance(declared, SumRules):
+        return ORTHOGONAL_ADDENDS, replace(declared, forward=declared.joint_value)
 
 
 def forward(declared, op, xs, p, ctx):
     """Select the conditional rule-language reading on the graph being evaluated, outside op memoisation."""
     from .. import core, measurable
     from ..rulelang import semantics
-    if (choice := _moment_reading(declared)) and hasattr(ctx, "graph"):
-        premise, alternative = choice
-        bound = ctx.graph.tensors.get(op.output.name) is op.output
-        facts = measurable.analyse(ctx.graph).moments if bound and core.available() else {}
-        if facts.get(op.output.name) != premise.name:
-            declared = alternative
+    if declared.forward_homogeneity is None and len(xs) == 2 and p is None and hasattr(ctx, "graph"):
+        choice = _moment_reading(declared, op)
+        if choice:
+            premise, alternative = choice
+            bound = ctx.graph.tensors.get(op.output.name) is op.output
+            facts = measurable.analyse(ctx.graph).moments if bound and core.available() else {}
+            if facts.get(op.output.name) != premise.name:
+                declared = alternative
     return semantics.forward(declared, op, xs, p, ctx)
 
 
-def executed(op, primitive, *, requested=None):
-    """Keep the exact term binding in scope while checking opaque fixed-table sources."""
-    from . import memo
-    with memo.scope():
-        return instantiate(op, memo.term_for(primitive, op).out, primitive.rule_set, requested=requested)
+def _known_divisor(op, out):
+    """The rule is reused at every supported execution precision. Certify the converted entries."""
+    import torch
+    from . import bounds
+    from .canonical import rebuild
+    if not bounds.known_scale(op, out):
+        return False
+    for dtype in (torch.float16, torch.bfloat16, torch.float32):
+        mapped = {}
+        for node in term.walk(out):
+            if isinstance(node, term.Const) and node.table is not None:
+                mapped[node] = replace(node, value=torch.as_tensor(node.value, dtype=dtype).double())
+            elif isinstance(node, term.Buf) and node.recorded is not None:
+                mapped[node] = replace(node, recorded=torch.as_tensor(node.recorded, dtype=dtype).double())
+            elif any(x in mapped for x in term.children(node)):
+                mapped[node] = rebuild(node, mapped)
+        if out not in mapped or not bounds.known_scale(op, mapped[out]):
+            return False
+    return True
 
 
 def instantiate(op, out, declared, *, requested=None):
     """Select the local theorem on the actual node. A lowering must supply the same theorem."""
+    from ..primitives import of
+    actual = memo.term_for(of(op), op).out if declared.source is not None else None
+    if out is None:
+        out = actual
     if declared.source is None:
         if requested is not None and requested.transfer is not None:
-            from ..primitives import of
             proposed = requested.transfer.rule_set(declared.name, declared.forward_homogeneity)
-            require(declared is of(op).rule_set and _replay_program(declared) == _replay_program(proposed),
+            require(declared is of(op).rule_set and requested.transfer is read(out, local=True).transfer
+                    and _replay_program(declared) == _replay_program(proposed),
                     out, "the same claim program as the declared hand rule")
         return declared
     from . import pointwise
@@ -662,20 +700,21 @@ def instantiate(op, out, declared, *, requested=None):
             require(pointwise.copies(op, axes) is not None, out,
                     "a bound extent for the peer broadcast")
     cell = read(out, local=True)
-    if cell.build is None or cell.table:
-        from ..primitives import of
-        from .memo import term_for
-        actual = term_for(of(op), op).out
-        if actual is not out:
-            def bindings(terms):
-                return {(type(v), getattr(v, "index", None), v.labels) for v in terms
-                        if isinstance(v, (term.Input, term.Param))}
-            require(bindings(nodes) == bindings(term.walk(actual)), out, "the executed port and storage axes")
+    if cell.build is None and actual is not out:
+        def bindings(terms):
+            return {(type(v), getattr(v, "index", None), v.labels) for v in terms
+                    if isinstance(v, (term.Input, term.Param))}
+        executed = term.walk(actual)
+        require(bindings(nodes) == bindings(executed), out, "the executed port and storage axes")
+        stored = [v for v in executed if isinstance(v, term.Param)]
+        requested_storage = [v for v in nodes if isinstance(v, term.Param)]
+        require(len(stored) == len(requested_storage) and all(
+            (not w.slots or w.slots == v.slots) and w.differential is v.differential
+            for w, v in zip(requested_storage, stored)), out, "the executed storage slots and differential")
     if cell.table:
         require(out is actual, out, "the executed multiplier including its table and inverse")
         if any(isinstance(v, term.Co) and v.fn == "div" for v in nodes):
-            from .bounds import known_scale
-            require(known_scale(op, out), out, "a certified nonzero denominator for the executed table")
+            require(_known_divisor(op, out), out, "a certified nonzero denominator for the executed table")
     require(cell.transfer is not None and len(cell.operands) == len(op.inputs)
             and all(isinstance(a.node, term.Input) and a.node.index == i for i, a in enumerate(cell.operands)),
             out, "one local instruction with the op's actual input ports")

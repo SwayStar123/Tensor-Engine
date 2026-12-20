@@ -962,9 +962,11 @@ BACKWARD_ALIGNMENT = Stated(
 
 MULTIPLIER_SCALE_BOUNDS = Stated(
     "multiplier scale bounds",
-    "For every vector to which the multiplier exponent sigma is applied (activations, input changes and backward "
-    "gradients), its entrywise multiplier w satisfies c N^(2 sigma) <= w_i^2 <= C N^(2 sigma), with 0 < c <= C < "
-    "infinity independent of coordinate and scale N. These bounds give the claimed two-sided RMS scale. The "
+    "For every vector x to which the multiplier exponent sigma is applied (activations, input changes and backward "
+    "gradients), deterministic multipliers satisfy c N^(2 sigma) <= w_i^2 <= C N^(2 sigma), with 0 < c <= C < "
+    "infinity independent of coordinate and scale N. For a random diagonal action the bounds are on the population "
+    "second moments: c N^(2 sigma) E[x_i^2] <= E[(w_i x_i)^2] <= C N^(2 sigma) E[x_i^2]. This is a joint moment "
+    "premise, not a pathwise bound on a Gaussian sample. Summing gives the two-sided expected mean square. The "
     "multiplier's own RMS does not establish them: zeros can erase a vector's support. Stated for learned gains, "
     "loaded tables, and a zero or non-finite factor or recorded entry; a constant or derived factor times nonzero "
     "finite recorded entries meets them by construction (`Scale.stated`).",
@@ -1492,8 +1494,9 @@ ROW_QUOTIENT_MOMENTS = Stated(
 
 SUM_SEPARATION = Stated(
     "signed sum separation",
-    "At init the two square-integrable summands have E[XY] ≥ -ρ RMS(X) RMS(Y) for some uniform 0 ≤ ρ < 1. "
-    "Then the sum has the larger order by noncancel_correlated and add_bound; orthogonality is not needed.")
+    "The sum of two square-integrable paths (values at init or changes) has RMS at least a uniform positive "
+    "fraction of their larger RMS. Sufficient: E[XY] ≥ -ρ RMS(X) RMS(Y) for some uniform 0 ≤ ρ < 1 "
+    "(noncancel_correlated), or one RMS uniformly smaller than the other. The upper bound is add_bound.")
 
 ORTHOGONAL_ADDENDS = Stated(
     "orthogonal addends",

@@ -26,7 +26,7 @@ from ..assumptions import (ACT_GRADIENT_INDEPENDENCE, ATTAINED_ACCUMULATED_UPDAT
                            CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, CONTRACT_GRADIENT_INDEPENDENCE, GAUSSIAN_ACT_INPUT,
                            INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, NONCANCELLING_SUM_TERMS,
                            OFFSET_MEAN_KEPT, REPEATED_SELECTION, ROW_SPACE_SHARE, SPREAD_ATTENTION_BEYOND_SAMPLE,
-                           SPREAD_MEMBERS, SPREAD_MEMBERS_DERIVATIVE, SYMMETRIC_ACT_INPUT, Stated,
+                           SPREAD_MEMBERS, SPREAD_MEMBERS_DERIVATIVE, SUM_SEPARATION, SYMMETRIC_ACT_INPUT, Stated,
                            UPDATE_INPUT_ALIGNMENT,
                            VALUES_GRADIENT_INDEPENDENCE)
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
@@ -848,6 +848,7 @@ OWN_UPDATE_READINGS = SIGN_OWN_UPDATE_READINGS | {
     ('linear', 'delta', 'flat_update_action', 0, 'factor+gain+mu+x0'):
         (ROW_SPACE_SHARE, NONCANCELLING_CHANGE_TERMS)}
 # a sum's or product's change terms, attained unless anticorrelated terms tie (`NONCANCELLING_CHANGE_TERMS`)
+SIGNED_CHANGE = f"conditional: add_bound given {SUM_SEPARATION.name}"
 TIES_CONDITIONAL = f"conditional: noncancel_sum given {NONCANCELLING_CHANGE_TERMS.name}"
 # the update terms: the Pairing area proves the first step descends, but not a constant uniform in N for its action
 _PAIRING = ("the Pairing area proves the first step pairs with its gradient (first_step_descent and the optimizers' "
@@ -941,8 +942,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- add -----
     ('add', 'forward', 'add_forward', 0, 'x0'): 'exact',
     ('add', 'forward', 'add_forward', 1, 'x1'): 'exact',
-    ('add', 'delta', 'add_bound', 0, 'dx0'): TIES_CONDITIONAL,
-    ('add', 'delta', 'add_bound', 1, 'dx1'): TIES_CONDITIONAL,
+    ('add', 'delta', 'add_bound', 0, 'dx0'): SIGNED_CHANGE,
+    ('add', 'delta', 'add_bound', 1, 'dx1'): SIGNED_CHANGE,
     ('add', 'backward', 'add_backward', 0, 'in0: g'): 'exact',
     ('add', 'backward', 'add_backward', 0, 'in1: g'): 'exact',
     # ----- attend -----
@@ -1535,6 +1536,7 @@ def tie_readings(entries: dict) -> dict:
 # key -> the premises its attained entry rests on (one or more `Stated`)
 READINGS = {key: (reading,) for key, reading in {
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
+    **{key: SUM_SEPARATION for key, how in ATTAINS.items() if how == SIGNED_CHANGE},
     **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}, **tie_readings(ATTAINS),
     **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS, **SPREAD_FEATURE_READINGS, **SPREAD_ATTENTION_READINGS,
     **OFFSET_FORWARD_READINGS, SCATTER_KEY: REPEATED_SELECTION}.items()} | OWN_UPDATE_READINGS

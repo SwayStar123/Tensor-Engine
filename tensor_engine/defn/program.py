@@ -116,8 +116,8 @@ class Reading:
                 wire = replace(cell, operands=tuple(operands))
             require(op.inputs == xs and y.dims == dims(t) and agrees(wire, actual, op),
                     t, "the same computation and labelled axes in the expanded definition")
-            from .rules import executed
-            executed(op, of(op), requested=cell)
+            from .rules import instantiate
+            instantiate(op, definition.out, of(op).rule_set, requested=cell)
             values[cell] = y
             return y
 
@@ -125,8 +125,10 @@ class Reading:
         before = len(graph.ops)
         params, tensors, uses = graph.params.copy(), graph.tensors.copy(), graph.base_uses.copy()
         readers = [(op, op.attrs.copy(), op.own_pairs) for op in graph.ops]
+        from . import memo
         try:
-            return apply(self)
+            with memo.scope():
+                return apply(self)
         except Exception:
             del graph.ops[before:]
             graph.params, graph.tensors, graph.base_uses = params, tensors, uses

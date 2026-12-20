@@ -275,9 +275,9 @@ def test_hand_rule_requires_both_adjoint_paths():
     requested = rules.read(co("add", a, b))
     actual = of(op).defn(op).out
     assert rules.instantiate(op, actual, declared, requested=requested) is declared
-    wrong = replace(declared, backward=declared.backward[:-1])
+    wrong = replace(requested.transfer, pull=lambda g: ((0, g),))
     with pytest.raises(DerivationError, match="same claim program"):
-        rules.instantiate(op, actual, wrong, requested=requested)
+        rules.instantiate(op, actual, declared, requested=replace(requested, transfer=wrong))
 
 
 def test_shared_subexpressions_evaluate_once_per_graph_instruction(monkeypatch):
@@ -372,9 +372,12 @@ def test_replacing_value_by_change_is_not_the_same_claim():
     requested = rules.read(co("add", a, b))
     actual = of(op).defn(op).out
     assert rules.instantiate(op, actual, declared, requested=requested) is declared
-    wrong = replace(declared, forward=r.claim("ADD_FORWARD", a=r.Change(0), b=r.Input(1)))
-    with pytest.raises(DerivationError, match="same claim program"):
-        rules.instantiate(op, actual, wrong, requested=requested)
+    for value in (r.claim("ADD_FORWARD", a=r.Change(0), b=r.Input(1)),
+                  r.claim("ADD_FORWARD", a=r.Input(1), b=r.Input(1)),
+                  r.Under((DRAW_ACTION,), requested.transfer.value)):
+        wrong = replace(requested.transfer, value=value)
+        with pytest.raises(DerivationError, match="same claim program"):
+            rules.instantiate(op, actual, declared, requested=replace(requested, transfer=wrong))
 
 
 @pytest.mark.parametrize("native", [False, True])
@@ -508,7 +511,7 @@ def test_local_arithmetic_rejects_unbound_leaves(monkeypatch, native):
             rules.instantiate(op, co("add", a, leaf), primitive.rule_set)
 
 
-@pytest.mark.parametrize("native,value", [(True, 0.), (True, float("nan")), (False, 2.)])
+@pytest.mark.parametrize("native,value", [(True, 0.), (True, float("nan")), (True, 1e-8), (True, 1e9), (False, 2.)])
 def test_executed_divisor_requires_certification(monkeypatch, native, value):
     g, (x,), _ = _graph(False)
     op = g.scale(x, Mono(), "scale").producer
@@ -536,3 +539,47 @@ def test_nested_actions_get_separate_change_environments():
     for op in g.ops[before:]:
         assert of(op).delta(op, [Mono()], [Mono()], p, ctx) == [Mono(), Mono()]
     assert emitted == [("prop_grown", Mono())] * 20
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_local_weight_binds_storage_and_differential(monkeypatch, native):
+    from dataclasses import replace
+    g, (x,), _ = _graph(False)
+    op = g.bias(x, "shift").producer
+    if not native:
+        monkeypatch.setattr(core, "_LIB", None)
+    p = of(op)
+    actual = p.defn(op).out
+    a, w = actual.args
+    assert rules.instantiate(op, actual, p.rule_set) is p.rule_set
+    for bad in (replace(w, differential=t.Const((), 0.)), replace(w, slots=(("out_dims", 8),))):
+        with pytest.raises(DerivationError, match="storage|differential"):
+            rules.instantiate(op, co("add", a, bad), p.rule_set)
+
+
+def test_hand_and_derived_sums_select_the_same_moment_law():
+    from types import SimpleNamespace
+    from tensor_engine.assumptions import SUM_SEPARATION
+    from tensor_engine.claims.core import regimes_read
+    g, (x,), (a,) = _graph(False)
+    op = g.add(x, x, "sum").producer
+    ctx = SimpleNamespace(graph=g)
+    b = t.Input(a.labels, 1)
+    for program in (of(op).rule_set, rules.arithmetic("sum", lambda: co("add", b, a))[0]):
+        with regimes_read(None) as log:
+            assert rules.forward(program, op, [Mono(), Mono()], None, ctx) == [Mono(), Mono()]
+        assert [premise for _, premise in log] == [SUM_SEPARATION]
+
+
+def test_signed_changes_need_separation_not_nonnegative_correlation():
+    from tensor_engine.assumptions import NONCANCELLING_CHANGE_TERMS, SUM_SEPARATION
+    from tensor_engine.claims import positivity
+    g, inputs, (x,) = _graph(False)
+    y = g.define(t.Defn(co("sub", x, co("sigmoid", x))), inputs, "correction")
+    g.loss(g.linear(y, g.dim("out"), "head"))
+    d = derive_for(g, ADAM)
+    assert SUM_SEPARATION in d.stated
+    # Δsigmoid has the sign of Δx and at most a quarter of its magnitude.
+    for i in range(2):
+        premises = positivity.READINGS[y.producer.kind, "delta", "add_bound", i, f"dx{i}"]
+        assert SUM_SEPARATION in premises and NONCANCELLING_CHANGE_TERMS not in premises

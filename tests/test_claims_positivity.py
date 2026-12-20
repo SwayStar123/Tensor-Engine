@@ -1326,7 +1326,7 @@ ENTRY_POINTS = {"derive_for": lambda g, init: derive_for(g, ADAM, init=init),
 
 @pytest.mark.parametrize("entry", ENTRY_POINTS)
 def test_the_readout_of_summed_zero_init_branches_rests_on_their_noncancellation(entry):
-    """Two zero-init branches summed: the sum's change charges `NONCANCELLING_CHANGE_TERMS`, and the readout W_out's
+    """Two zero-init branches summed: the sum's change charges `SUM_SEPARATION`, and the readout W_out's
     rows read that change (its input's), so its rule carries the premise as the branches' do, through either entry
     point."""
     g = Graph()
@@ -1336,7 +1336,7 @@ def test_the_readout_of_summed_zero_init_branches_rests_on_their_noncancellation
            CROSS_ENTROPY)
     found = parameterize(ENTRY_POINTS[entry](g, ZERO_BRANCHES), ADAM)
     for name in ("W_a", "W_b", "W_out"):
-        assert positivity.NONCANCELLING_CHANGE_TERMS in found[name].assumes, name
+        assert positivity.SUM_SEPARATION in found[name].assumes, name  # signed changes may anticorrelate
 
 
 @pytest.mark.parametrize("reused", [False, True])
@@ -1436,7 +1436,7 @@ def test_summed_zero_init_branches_read_by_the_loss_rest_on_their_noncancellatio
     g.loss(g.add(g.linear(h, d, "W_a"), g.linear(h, d, "W_b"), "sum"), CROSS_ENTROPY)
     found = parameterize(ENTRY_POINTS[entry](g, ZERO_BRANCHES), ADAM)
     for name in ("W_a", "W_b"):
-        assert positivity.NONCANCELLING_CHANGE_TERMS in found[name].assumes, name
+        assert positivity.SUM_SEPARATION in found[name].assumes, name  # signed changes may anticorrelate
 
 
 def test_a_nested_pretraining_solve_exports_under_its_own_zero_set():
