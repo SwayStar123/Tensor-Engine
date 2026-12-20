@@ -3956,7 +3956,7 @@ def _warning_without_core(entry):
 
 
 @_warning_without_core
-@structural.scope()
+@structural.reading()
 def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions(),
                init_independent_of: tuple[str, ...] = (), init: dict[str, Mono | str] | None = None) -> Derivation:
     """Derive scales using an optimizer's per-parameter update structure.
@@ -5315,7 +5315,7 @@ def steps_grow_with_gradient(graph: Graph, optimizer, geometry=None) -> bool:
 
 
 @_warning_without_core
-@structural.scope()
+@structural.reading()
 def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
            init_independent_of: tuple[str, ...] = (),
            init: dict[str, Mono | str] | None = None, optimizer=None) -> Derivation:
@@ -7886,7 +7886,7 @@ class _EvalContext(_Channels):
 MAX_STREAM_ITERATIONS = 200
 
 
-@structural.scope()
+@structural.reading()
 def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions = Assumptions(),
              factors: dict[str, Mono] | None = None, unsettled: bool = False) -> Derivation:
     """Propagate concrete (sigma, mu) exponents through the graph and check every desideratum.

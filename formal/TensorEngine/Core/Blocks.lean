@@ -145,6 +145,48 @@ def tableValues : Parser String := do
   if !(← get).isEmpty then throw "trailing input"
   return toString ok
 
+/-- A preliminary range check on chains of fixed scalar arithmetic.
+    A level k is an absolute bound 2^k. Bound each step by another
+    exactly representable power, at most 2^15 even in binary16. -/
+inductive Arithmetic
+  | source (i : Nat)
+  | literal (q : Rat)
+  | add (i j : Nat) (sub : Bool)
+  | mul (i j : Nat)
+  | external
+
+def arithmetic (n : Node) : Arithmetic :=
+  match n.op, n.args with
+  | .input i _, [] => .source i
+  | .const q, [] => .literal q
+  | .co "add", [i,j] => .add i j false
+  | .co "sub", [i,j] => .add i j true
+  | .co "mul", [i,j] | .sharedMul, [i,j] => .mul i j
+  | _, _ => .external
+
+def encloses (q : Rat) (k : Nat) := decide (-((2 : Rat)^k) ≤ q ∧ q ≤ (2 : Rat)^k)
+
+def level (inputs st : Array Nat) (n : Node) : Nat :=
+  let get := fun i => st[i]?.getD 0
+  match arithmetic n with
+  | .source i => inputs[i]?.getD 0
+  | .literal q => ((List.range 16).find? (encloses q)).getD 16
+  | .add i j _ => max (get i) (get j) + 1
+  | .mul i j => get i + get j
+  | .external => n.args.foldl (fun k i => max k (get i)) 0
+
+def rangePass (inputs : Array Nat) (st : Array Nat) : List Node → Option (Array Nat)
+  | [] => some st
+  | n :: ns =>
+    let k := level inputs st n
+    if k ≤ 15 then rangePass inputs (st.push k) ns else none
+
+def checkRange : Parser String := do
+  let inputs ← ids
+  let p ← ScalarApi.program
+  if !(← get).isEmpty then throw "trailing input"
+  return ((rangePass inputs.toArray #[] p.nodes).bind (·.back?)).elim "?" toString
+
 /-- A nonzero divisor alone does not exclude masked (-infinity) entries.
     Require all upstream programs to be real before using exact support. -/
 def realEntries (gains : List Rat) (p : Program) : Bool :=

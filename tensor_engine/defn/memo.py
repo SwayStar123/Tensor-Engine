@@ -8,6 +8,7 @@ import sys
 class _Scope:
     def __init__(self):
         self.facts = {}
+        self.reading = False
         self.revision = object()
         self.tables = {}
         self.torch_disabled = sys.modules.get("torch", True) is None
@@ -49,6 +50,19 @@ def scope(*, fresh=False):
         yield
     finally:
         _current.reset(token)
+
+
+@contextmanager
+def reading():
+    """Bind the graph once per public analysis, not once per enclosing memo.
+    A definition factory may change its returned program between calls."""
+    state = _current.get()
+    if state is not None and (state.reading or _segment.get() is not None):
+        yield
+        return
+    with scope(fresh=True):
+        _current.get().reading = True
+        yield
 
 
 def table(name):

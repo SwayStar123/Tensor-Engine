@@ -76,35 +76,52 @@ def conv_extent(source, kernel: int, stride: int, padding: int, dilation: int) -
     return ("add", ("floordiv", ("add", source, 2 * padding - dilation * (kernel - 1) - 1), stride), 1)
 
 
-def count_value(expr: CountExpr, leaf) -> int:
-    """The value of a count or traced extent expression; ``leaf`` gives that of a graph input's axis
-    ``("input", name, axis)``, of a `Dim` (its size), of None (the sequence length) and of "batch"."""
-    if isinstance(expr, int):
-        return expr
-    if not isinstance(expr, tuple) or expr[0] == "input":
-        return leaf(expr)
-    kind, *args = expr
-    if kind == "slice":
-        start, stop, step = (None if arg is None else count_value(arg, leaf) for arg in args[1:])
-        return len(range(count_value(args[0], leaf))[slice(start, stop, step)])
-    if kind == "resize":
-        return math.floor(count_value(args[0], leaf) * args[1])
-    values = [count_value(arg, leaf) for arg in args]
-    if kind == "add":
-        return sum(values)
-    if kind == "mul":
-        return math.prod(values)
-    if kind == "floordiv":
-        return values[0] // values[1]
-    if kind == "mod":
-        return values[0] % values[1]
-    if kind == "conv":
-        return count_value(conv_extent(*values), leaf)
-    if kind == "pool":
-        source, kernel, stride, padding, dilation, ceil_mode = values
-        output = (source + 2 * padding - dilation * (kernel - 1) - 1 + (stride - 1 if ceil_mode else 0)) // stride + 1
-        return output - 1 if ceil_mode and (output - 1) * stride >= source + padding else output
-    raise ValueError(f"unknown count expression {expr!r}")
+def count_value(expr: CountExpr, leaf, *, _memo=None) -> int:
+    """Evaluate an extent DAG. The leaf supplies input axes, Dim sizes, sequence length and batch.
+    Only fixed-layout evaluation can share a memo across roots; runtime leaves vary between builds."""
+    memo = {} if _memo is None else _memo
+    pending = [expr]
+    while pending:
+        item = pending.pop()
+        if id(item) in memo:
+            continue
+        if isinstance(item, int):
+            value = item
+        elif not isinstance(item, tuple) or item[0] == "input":
+            value = leaf(item)
+        else:
+            kind, *args = item
+            dependencies = args[:1] if kind == "resize" else args
+            missing = [v for i, v in enumerate(dependencies)
+                       if not (kind == "slice" and i and v is None) and id(v) not in memo]
+            if missing:
+                pending.extend([item, *reversed(missing)])
+                continue
+            values = [None if kind == "slice" and i and v is None else memo[id(v)][1]
+                      for i, v in enumerate(dependencies)]
+            if kind == "slice":
+                value = len(range(values[0])[slice(*values[1:])])
+            elif kind == "resize":
+                value = math.floor(values[0] * args[1])
+            elif kind == "add":
+                value = sum(values)
+            elif kind == "mul":
+                value = math.prod(values)
+            elif kind == "floordiv":
+                value = values[0] // values[1]
+            elif kind == "mod":
+                value = values[0] % values[1]
+            elif kind == "conv":
+                value = count_value(conv_extent(*values), leaf)
+            elif kind == "pool":
+                source, kernel, stride, padding, dilation, ceil_mode = values
+                span = source + 2 * padding - dilation * (kernel - 1) - 1
+                output = (span + (stride - 1 if ceil_mode else 0)) // stride + 1
+                value = output - 1 if ceil_mode and (output - 1) * stride >= source + padding else output
+            else:
+                raise ValueError(f"unknown count expression {item!r}")
+        memo[id(item)] = item, value
+    return memo[id(expr)][1]
 
 
 class _Unfixed(Exception):

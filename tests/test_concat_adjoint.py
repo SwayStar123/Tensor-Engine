@@ -720,13 +720,13 @@ def _executed_mix(g, r):
     return _executed_reader(g, {"W": torch.ones(1, 4, 2, requires_grad=True), "v": torch.ones(1, 4, 2, r.extent)})
 
 
-def _executed_reader(g, vals):
+def _executed_reader(g, vals, loss=torch.sum):
     ctx = SimpleNamespace(ratios={}, runtime_size=lambda *args: 1, size=lambda d: d.extent,
-                          factor=lambda _: 1., dtype=torch.float32)
+                          factor=lambda _: 1., dtype=vals["W"].dtype)
     for op in g.ops[1:]:
         execute = primitives.of(op).defn(op).executes_as
         vals[op.output.name] = execute([vals[tensor.name] for tensor in op.inputs], None, ctx)
-    grad, = torch.autograd.grad(vals["y"].sum(), vals["W"])
+    grad, = torch.autograd.grad(loss(vals["y"]), vals["W"])
     return vals["y"], grad
 
 
@@ -1957,6 +1957,7 @@ def test_a_phase_view_keeps_the_solved_mixed_ray_domain():
 
 def test_a_stable_factory_can_change_the_index_program(monkeypatch):
     from tensor_engine.defn import blocks
+    from tensor_engine.onset import gradient_free
     g, y = _two_blocks()
     g.loss(y, MSE)
     prim = primitives.of(y.producer)
@@ -1977,7 +1978,10 @@ def test_a_stable_factory_can_change_the_index_program(monkeypatch):
     assert te.parameterize(d, te.ADAM)["W"].lr is None
     with rule_memo.scope():
         assert blocks.boundary(g) == d.source_block_boundary
+        assert gradient_free(g) == {"W", "Z"} and onset(g, strict=False).update["W"] is None
         shift = 2
+        assert not gradient_free(g) and onset(g, strict=False).update["W"] == 1
+        assert not te.derive_for(g, te.ADAM).unstepped
         w = torch.tensor([[[0., 0., 1., 1.]]], requires_grad=True)
         b = torch.tensor([[[[1.]*3, [1.]*3, [0.]*3, [0.]*3]]])
         ctx = SimpleNamespace(factor=lambda _: 1., dtype=torch.float32)
@@ -1986,6 +1990,13 @@ def test_a_stable_factory_can_change_the_index_program(monkeypatch):
         with pytest.raises(DerivationError, match="concat evidence changed"):
             te.parameterize(d, te.ADAM)
     assert te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W"].lr == te.Mono()
+    shift = 0
+    graph, _ = _mix()
+    d = te.derive_for(graph, te.ADAM)
+    with rule_memo.scope():
+        assert init_reading(d).grad["W1"] == orders(d, te.ADAM).grad[0]["W1"] == te.Mono.of(width=-1)
+        shift = 2
+        assert init_reading(d).grad["W1"] == orders(d, te.ADAM).grad[0]["W1"] == te.Mono()
 
 
 def test_public_premise_and_peer_reads_recheck_table_edits_immediately():
@@ -2069,3 +2080,74 @@ def test_a_full_rise_pass_checks_each_distinct_table_once():
         with patch.object(memo, "table_key", wraps=memo.table_key) as read:
             solve._rises(g, SimpleNamespace(assumptions=Assumptions()), te.ADAM, {})
         assert [id(c.args[0].value) for c in read.call_args_list] == list(map(id, tables))
+
+
+def test_a_fixed_slice_folds_a_shared_extent_once():
+    import tensor_engine.graph as graph
+    from tensor_engine.defn import blocks
+    from unittest.mock import patch
+    g = te.Graph()
+    p, j, r = [g.dim(n, base_size=k) for n, k in zip("pjr", (2, 4, 3))]
+    x = g.input("x", p, encoding="dense")
+    x.layout = ("batch", 2, p)
+    for i in range(12):
+        x = g.concat([x, x], (p,), f"repeat{i}", along="positions")
+    x = g.slice(x, (p,), "sliced", position_index=(1, slice(0, 2)))
+    a = g.concat([x, x], (j,), "A")
+    v = g.input("v", (p, r), encoding="dense")
+    b = g.concat([v, v], (j, r), "B")
+    g.loss(g.mix(a, b, j, "read"), MSE)
+    with patch.object(graph, "count_value", wraps=graph.count_value) as count:
+        assert blocks.peers(g)[a.producer] is b.producer
+        assert count.call_count <= len(g.ops)
+    calls = []
+    size = ("input", "x", 1)
+    for _ in range(12):
+        size = ("add", size, size)
+    assert graph.count_value(size, lambda x: calls.append(x) or 2) == 8192
+    assert calls == [("input", "x", 1)]
+
+
+@pytest.mark.parametrize("offset", [2., 60000.])
+def test_constant_arithmetic_must_fit_the_numerical_carrier(offset):
+    from tensor_engine.defn import blocks
+    g = te.Graph()
+    p, j, r = [g.dim(n, base_size=k) for n, k in zip("pjr", (2, 4, 3))]
+    w = g.linear(g.input("src", p, encoding="dense"), p, "W")
+    v = g.input("v", (p, r), encoding="dense")
+    z = g.zero(v)
+    shifted = g.offset(g.offset(z, "one", value=offset), "two", value=offset)
+    a = g.concat([g.zero(w), w], (j,), "A")
+    b = g.concat([shifted, z], (j, r), "B")
+    g.loss(g.mix(a, b, j, "y"), MSE)
+    vals = {"W": torch.ones(1, 1, 2, dtype=torch.float16, requires_grad=True),
+            "v": torch.ones(1, 1, 2, 3, dtype=torch.float16)}
+    output, grad = _executed_reader(g, vals, lambda y: y.square().sum())
+    d = te.derive_for(g, te.ADAM)
+    rule = te.parameterize(d, te.ADAM)["W"]
+    if offset == 2:
+        assert not output.count_nonzero() and not grad.count_nonzero()
+        assert "y" in blocks.permanent(g) and rule.lr is None
+    else:
+        assert output.isnan().all() and grad.isnan().all()
+        assert "y" not in blocks.permanent(g) and rule.lr is not None and blocks.DOMAIN in rule.assumes
+
+
+def test_diagnostic_readings_compose_but_cannot_be_exported():
+    from tensor_engine.readings import reading
+    from tensor_engine.validate import first_step_reading, held_reading
+    g, _ = _mix()
+    d = te.derive_for(g, te.ADAM)
+    diagnostic = reading(d, d.scales, gradient_scale="init")
+    for view in (reading(diagnostic, diagnostic.scales), first_step_reading(diagnostic, te.ADAM)[1]):
+        assert view.grad["W1"] == te.Mono.of(width=-1)
+        with pytest.raises(DerivationError, match="diagnostic"):
+            te.parameterize(view, te.ADAM)
+    delayed = te.derive_for(g, te.ADAM, init={"V1": "zero"})
+    scales, first = first_step_reading(delayed, te.ADAM)
+    assert scales["W1"].mu is None
+    for view in (first, held_reading(delayed, scales)):
+        with pytest.raises(DerivationError, match="diagnostic"):
+            te.parameterize(view, te.ADAM)
+    sgd = te.derive_for(g, te.SGD, init={"V1": "zero"})
+    assert orders(init_reading(sgd), te.SGD).grad == orders(sgd, te.SGD).grad

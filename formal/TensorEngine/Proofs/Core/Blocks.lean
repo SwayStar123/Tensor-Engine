@@ -48,6 +48,91 @@ theorem nonexpanding_sound {xs : List ℚ} (ok : nonexpanding xs) :
   rw [abs_mul]
   exact mul_le_of_le_one_left (abs_nonneg _) h
 
+/-- A rounded result stays inside any exactly representable enclosing
+    power of two. External operations use the normalized comparison input:
+    this screen is not a proof of range for arbitrary weights and data. -/
+def Enclosed (x y : ℝ) : Prop :=
+  ∀ k : Nat, k ≤ 15 → |x| ≤ 2^k → |y| ≤ 2^k
+
+def Bounded (st : Array Nat) (v : Array ℝ) :=
+  st.size = v.size ∧ ∀ i : Nat, |v[i]?.getD 0| ≤ (2 : ℝ)^(st[i]?.getD 0)
+
+def Calculation (inputs v : Array ℝ) (y : ℝ) : Arithmetic → Prop
+  | .source i => y = inputs[i]?.getD 0
+  | .literal q => y = (q : ℝ)
+  | .add i j sub => Enclosed (if sub then v[i]?.getD 0 - v[j]?.getD 0 else v[i]?.getD 0 + v[j]?.getD 0) y
+  | .mul i j => Enclosed (v[i]?.getD 0 * v[j]?.getD 0) y
+  | .external => |y| ≤ 1
+
+private theorem level_sound {inputs st x v n y}
+    (src : Bounded inputs x) (prev : Bounded st v)
+    (step : Calculation x v y (arithmetic n)) (ok : level inputs st n ≤ 15) :
+    |y| ≤ (2 : ℝ) ^ level inputs st n := by
+  simp only [level] at ok ⊢
+  cases h : arithmetic n <;> rw [h] at step <;> simp only [h] at ok
+  · rename_i i
+    rw [show y = _ from step]
+    exact src.2 i
+  · rename_i q
+    cases e : (List.range 16).find? (encloses q) with
+    | none => simp [e] at ok
+    | some k =>
+      have mag := List.find?_some e
+      simp only [encloses, decide_eq_true_eq] at mag
+      rw [show y = (q : ℝ) from step]
+      change |(q : ℝ)| ≤ (2 : ℝ) ^ (((List.range 16).find? (encloses q)).getD 16)
+      rw [e]
+      change |(q : ℝ)| ≤ (2 : ℝ) ^ k
+      exact abs_le.mpr ⟨by exact_mod_cast mag.1, by exact_mod_cast mag.2⟩
+  · rename_i i j sub
+    apply step _ ok
+    let a := st[i]?.getD 0
+    let b := st[j]?.getD 0
+    have le : |v[i]?.getD 0| + |v[j]?.getD 0| ≤ (2 : ℝ)^(max a b + 1) := by
+      rw [pow_succ, mul_two]
+      exact add_le_add ((prev.2 i).trans (pow_le_pow_right₀ (by norm_num) (le_max_left a b)))
+        ((prev.2 j).trans (pow_le_pow_right₀ (by norm_num) (le_max_right a b)))
+    split
+    · exact (abs_sub _ _).trans le
+    exact (abs_add_le _ _).trans le
+  · rename_i i j
+    apply step _ ok
+    rw [abs_mul, pow_add]
+    exact mul_le_mul (prev.2 i) (prev.2 j) (abs_nonneg _) (by positivity)
+  exact le_trans step (one_le_pow₀ (by norm_num))
+
+inductive Runs (inputs : Array ℝ) : Array ℝ → List Scalar.Node → Array ℝ → Prop
+  | done {v} : Runs inputs v [] v
+  | next {v n ns out y} : Calculation inputs v y (arithmetic n) →
+      Runs inputs (v.push y) ns out → Runs inputs v (n :: ns) out
+
+/-- All intermediate comparison values, including the output level
+    passed to the next program, are enclosed by the verified levels. -/
+theorem rangePass_sound {inputs st ns bounds x v out}
+    (ok : rangePass inputs st ns = some bounds) (run : Runs x v ns out)
+    (src : Bounded inputs x) (prev : Bounded st v) (limited : ∀ k ∈ st, k ≤ 15) :
+    Bounded bounds out ∧ ∀ k ∈ bounds, k ≤ 15 := by
+  induction run generalizing st with
+  | done =>
+    simp only [rangePass, Option.some.injEq] at ok
+    subst bounds
+    exact ⟨prev,limited⟩
+  | @next v n ns out y step run ih =>
+    rw [rangePass] at ok
+    split at ok
+    · rename_i small
+      apply ih ok
+      · refine ⟨by simp [prev.1], fun i => ?_⟩
+        rw [Array.getElem?_push, Array.getElem?_push, ← prev.1]
+        split
+        · exact level_sound src prev step small
+        exact prev.2 _
+      intro k hk
+      rcases Array.mem_push.mp hk with h | rfl
+      · exact limited _ h
+      exact small
+    contradiction
+
 /-- The mask-free carrier required by the real-valued support and
     motion laws, in addition to the scalar divisor guard. -/
 theorem realEntries_sound {gains} {p : Scalar.Program} (ok : realEntries gains p) {K v}

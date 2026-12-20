@@ -2231,7 +2231,8 @@ def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
                    + tuple(s for s in held.stated if s not in d.stated),
                    conventions=tuple(s for s in d.conventions if s not in dropped)
                    + tuple(s for s in held.conventions if s not in d.conventions), reach={},
-                   scales=d.scales if scales is None else scales)
+                   scales=d.scales if scales is None else scales,
+                   diagnostic_only=d.diagnostic_only or held.diagnostic_only)
 
 
 def first_updates(d: Derivation, optimizer, damping: bool = True) -> dict:
@@ -2246,7 +2247,7 @@ def first_updates(d: Derivation, optimizer, damping: bool = True) -> dict:
             for name, s in d.scales.items()}
 
 
-@structural.scope()
+@structural.reading()
 def first_step_reading(d: Derivation, optimizer, damping: bool = True) -> tuple[dict, Derivation]:
     """(`first_updates`, ``d``'s change rows read at them, `held_reading`), memoised on ``d``."""
     from .onset import reading_key

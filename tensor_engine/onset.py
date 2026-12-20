@@ -399,6 +399,7 @@ def loss_read(graph: Graph) -> frozenset[str]:
     return frozenset(op.param.name for op in graph.ops if op.param is not None and op.output.name in upstream)
 
 
+@structural.reading()
 def gradient_free(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
     """Parameters, frozen or not, the loss reads (`loss_read`) whose gradient is identically zero at every block (every
     use passes a stop-gradient or a tensor the loss ignores, `loss_ignored`, or the loss is invariant to the parameter,
@@ -413,6 +414,7 @@ def gradient_free(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
     return rule_memo.once(("gradient free", graph, zero, structural.revision(), core.available()), graph, compute)
 
 
+@structural.reading()
 def gradient_cut(graph: Graph) -> frozenset[str]:
     """The `gradient_free` parameters whose every gradient path is cut by the graph's structure (a stop-gradient, a
     detached use), through no invariance: their gradient is zero in any arithmetic."""
@@ -422,6 +424,7 @@ def gradient_cut(graph: Graph) -> frozenset[str]:
     return loss_read(graph) - reached
 
 
+@structural.reading()
 def gradient_cuts(graph: Graph) -> tuple[frozenset[str], dict[str, frozenset]]:
     """What zeroes a loss gradient beyond the ops' terms (the certificate's trusted `ign` and `cut`): the tensors the
     loss ignores (`loss_ignored`), and per op (by output name) the slots (input index, `PARAM`) whose gradient is zero
@@ -447,6 +450,7 @@ def gradient_cuts(graph: Graph) -> tuple[frozenset[str], dict[str, frozenset]]:
     return loss_ignored(graph), {op.output.name: cut(op) for op in graph.ops}
 
 
+@structural.reading()
 def gradient_reach(graph: Graph) -> tuple[frozenset[str], frozenset[str]]:
     """`gradient_free`'s reach once every zero-init parameter has grown (no ``zero`` set): the tensors whose loss
     gradient is not identically zero, neither cut by the graph's structure (`Primitive.backward_zero`) nor ignored by
@@ -745,13 +749,14 @@ def zero_params(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
     return provenance.zero_params(graph, dict.fromkeys(zero, "zero"))
 
 
+@structural.reading()
 def zero_at_init(graph: Graph, zero: Iterable[str] = ()) -> tuple[frozenset[str], dict[str, bool]]:
     """The parameters zero at init (`zero_params`) and, by tensor name, whether each tensor is identically zero."""
     params = zero_params(graph, zero)
     return params, _zeros(graph, {p: p in params for p in graph.params})
 
 
-@structural.scope()
+@structural.reading()
 def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True, stepping: Collection[str] = ()) -> Onset:
     """Structural onset analysis, with the parameters `zero_params` zero at init. ``strict``: raise `DegenerateInit` on
     an exact saddle (else it is listed in ``Onset.never``). ``stepping``: the parameters whose step is nonzero on a
@@ -823,7 +828,7 @@ def _step_changes(graph: Graph, pz0: dict[str, bool], z0: dict[str, bool], z1: d
                          lambda x, previous, start, ops: x or any(previous[r.output.name] for r in ops))
 
 
-@structural.scope()
+@structural.reading()
 def changed_alone(graph: Graph, param: str, zero: Iterable[str] = ()) -> frozenset[str]:
     """The tensors a first step moving ``param`` alone changes, every other parameter at its init (a class's own
     step, or its decay, as `validate` probes it); a zero-initialised ``param`` is nonzero after it."""
@@ -1163,6 +1168,7 @@ def zero_init_params(derivation) -> frozenset[str]:
     return frozenset(p for p, s in derivation.scales.items() if s.sigma is None and not graph.params[p].pretrained)
 
 
+@structural.reading()
 def init_forward(derivation) -> dict[str, Scale | None]:
     """The forward at init (`_forward_at` with every `zero_init_params` one zero and no trained one grown); None where a
     tensor is exactly zero there (`zero_at_init`). Raises `DerivationError` where the zeta limit has none."""
@@ -1176,7 +1182,7 @@ def init_forward(derivation) -> dict[str, Scale | None]:
     return {t: None if exact[t] else v for t, v in forward.items()}
 
 
-@structural.scope()
+@structural.reading()
 def init_reading(derivation, gradient_scale=GradientScale.INIT):
     """``derivation``'s forward, gradient and parameter-gradient rows under ``gradient_scale`` with each
     `zero_init_params` one exactly zero (`_zeroed`), each the limit zeta -> infinity (`_vanishing`; None where it
@@ -1247,12 +1253,14 @@ def _zeroed(derivation, now: dict, zero: Collection[str]) -> tuple[dict, set[str
              for p, s in now.items()}, set(zetas.values()))
 
 
+@structural.reading()
 def reading_key(derivation):
     from .defn import blocks
     blocks.check_binding(derivation)
     return core.available(), blocks.boundary(derivation.graph)
 
 
+@structural.reading()
 def orders(derivation, optimizer, damping: bool = True, reading=None, peak: dict[str, Scale] | None = None) -> Orders:
     """Stepwise orders through the fixed point; ``damping`` damps each step below its eps size (`_eps_at`); ``peak``:
     the gradient each gradient-linear step is sized at (default `Optimizer.step_gradient`'s, under
@@ -1264,6 +1272,8 @@ def orders(derivation, optimizer, damping: bool = True, reading=None, peak: dict
     the nested-share premise of those below 1. The
     orders whose fixed point the training-scale reading sets are `Orders.trained_alignment` (`TRAINED_ALIGNMENT`);
     memoised on the derivation (`Derivation.orders_memo`)."""
+    if derivation.phase_solution is not None and not derivation.diagnostic_only:
+        derivation = derivation.phase_solution
     read = (derivation.graph, derivation.assumptions, derivation.params, derivation.scales, derivation.forward,
             derivation.evaluated_factors, optimizer, reading)
     boundary = reading_key(derivation)

@@ -6,19 +6,21 @@ from dataclasses import replace
 from typing import Mapping
 
 from . import fixpoint
+from .defn import memo as structural
 from .onset import orders, reading_key
 from .provenance import scoped, zero_set
 from .rules import reselects
 from .solve import Derivation, eps_sized_for, evaluate
 
 
+@structural.reading()
 def reading(d: Derivation, scales: Mapping, **assumptions) -> Derivation:
     """``d``'s rows with ``scales`` in place of its own (and ``assumptions`` changed), its propagation and grown starts
     re-derived at them, read in its zero set with top-k selections held (as `validate.held_reading`)."""
     from .defn import blocks
     if d.outside_domain is not None:
         return d
-    blocks.check_binding(d, export=True)
+    blocks.check_binding(d, require_current=True)
     changed = replace(d.assumptions, **assumptions, propagation=None, grown_starts=None,
                       held_selection=d.assumptions.held_selection or any(map(reselects, d.graph.ops)))
     with scoped(zero_set(d)), fixpoint.memoized():
@@ -30,6 +32,7 @@ def reading(d: Derivation, scales: Mapping, **assumptions) -> Derivation:
     return result
 
 
+@structural.reading()
 def step_one_orders(d: Derivation, optimizer, damping: bool = True):
     """`onset.orders` damped by the eps the executed rules size (`eps_sized_for`, as `parameterize` does: an unsized eps
     would read the training gradient), or undamped (``damping`` False), memoised on ``d``."""

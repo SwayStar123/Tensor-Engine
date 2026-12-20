@@ -335,6 +335,7 @@ def _guarded_region(graph, readers):
     _, tables = snapshot([op.attrs for op in graph.ops if op.output in needed])
     watch(tables)
     unplaced, missing = set(), set()
+    levels = {}
     for op in graph.ops:
         if op.output not in needed:
             continue
@@ -358,17 +359,18 @@ def _guarded_region(graph, readers):
             if op.output in missing or any(t in missing for t in op.inputs):
                 missing.add(op.output)
                 continue
-            _, wire, _ = scalar.program(op, d)
             gains = sequence([scalar._number(op.attrs.get("base_factor", 1))])
-
-            def real(program):
-                return core.ask(f"blocks.real {gains} {program}") == "true"
-
-            # A rounded divisor can be 1 in one dtype but amplifying in another.
-            if (not real(wire) or not of(op).divisor_nonzero(op, [False] * len(op.inputs))
-                    or not all(real(scalar.program(op, d, precision=fmt)[1])
-                               for fmt in ("float16", "bfloat16", "float32"))):
+            if not of(op).divisor_nonzero(op, [False] * len(op.inputs)):
                 missing.add(op.output)
+                continue
+            for fmt in ("exact", "float16", "bfloat16", "float32"):
+                _, wire, _ = scalar.program(op, d, precision=fmt)
+                inputs = sequence(levels.get((t, fmt), "0") for t in op.inputs)
+                level = core.ask(f"blocks.range {inputs} {wire}")
+                if level == "?" or core.ask(f"blocks.real {gains} {wire}") != "true":
+                    missing.add(op.output)
+                    break
+                levels[op.output, fmt] = level
         except (ImportError, NotImplementedError, TypeError, ValueError, ArithmeticError, core.CoreError):
             missing.add(op.output)
     ids = {x: i for i, x in enumerate((*graph.tensors.values(), *graph.params))}
@@ -667,12 +669,12 @@ def preserve_solution(e, d, *, unchanged=True):
     e.phase_solution = d.phase_solution or d
 
 
-def check_binding(d, *, export=False):
+def check_binding(d, *, export=False, require_current=False):
     """Neither an exported coefficient nor a freeze survives loss of its supporting evidence."""
     from ..errors import DerivationError
     if export and d.diagnostic_only:
         raise DerivationError(d.diagnostic_only)
-    if not export and not d.unstepped:
+    if not export and not require_current and not d.unstepped:
         return
     with scope(fresh=True):
         stale = (d.block_boundary != boundary(d.graph) or

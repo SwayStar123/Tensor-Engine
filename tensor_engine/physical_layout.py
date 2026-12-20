@@ -30,8 +30,9 @@ def fixed_extent(expr):
     def unknown(_):
         raise _Runtime
 
+    from .defn.memo import table
     try:
-        return count_value(expr, unknown)
+        return count_value(expr, unknown, _memo=table(fixed_extent))
     except _Runtime:
         return expr
 
