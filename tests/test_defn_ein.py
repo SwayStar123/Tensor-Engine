@@ -372,21 +372,23 @@ def test_only_the_selected_projection_adjoint_can_use_the_statistic():
     assert of(op).unattained_inputs(op, claims.LAYER_NORM_BACKWARD, g) == {0}
 
 
-def test_partial_coherence_still_needs_the_orthogonal_complement(monkeypatch):
+@pytest.mark.parametrize("repeated", [False, True])
+def test_partial_coherence_still_needs_the_orthogonal_complement(monkeypatch, repeated):
+    from tensor_engine.assumptions import Assumptions, CONTRACT_FORWARD_MOMENTS
     from tensor_engine.primitives import of
     from tensor_engine.primitives.base import Primitive
 
     g = Graph()
-    dims = (g.dim("a", width=1), g.dim("b", heads=1), g.dim("c", groups=1))
+    d = g.dim("a", width=1)
+    dims = (d, d, d) if repeated else (d, g.dim("b", heads=1), g.dim("c", groups=1))
     xs = [g.input(s, dims, encoding="dense") for s in ("q", "k")]
     key = t.Label("index", t.KEY)
     a, b = [t.Input((t.B, axis, *t.features(dims)), i) for i, axis in enumerate((t.P, key))]
     scores = t.Defn(t.ein((t.B, t.P, key), a, b))
-    from tensor_engine.assumptions import Assumptions, CONTRACT_FORWARD_MOMENTS
     op = g.contract(*xs, dims, "reference").producer
     primitive = of(op)
     reader = type(primitive).own_stated
-    partial = Assumptions(init_coherent=((op.output, ("a", "b")),))
+    partial = Assumptions(init_coherent=((op.output, tuple(d.name for d in dims[:2])),))
     assert CONTRACT_FORWARD_MOMENTS in primitive.own_stated(op, partial)
 
     def missing(self, op, assumptions=None):

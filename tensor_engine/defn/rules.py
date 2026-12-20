@@ -636,8 +636,6 @@ def _bindings(declared, transfer):
 def _premises(op, transfer, ports):
     """A hand reader can bind an indivisible coherence block, not a sampled set of partial sums."""
     from ..assumptions import Assumptions
-    from ..graph import total_size
-    from ..rules import coherent_size
     from ..primitives import of
 
     reader = of(op).own_stated
@@ -647,12 +645,10 @@ def _premises(op, transfer, ports):
     if transfer.stated is not None:
         return getattr(reader, "__func__", None) is transfer.stated
 
-    dims = tuple(l.dim for l in ports.over)
-    names = tuple(dict.fromkeys(d.name for d in dims))
-    require(len(names) == 1, ports.left, "a premise reader for independently coherent feature blocks")
-    coherent = Assumptions(init_coherent=((op.output, names),))
-    needs = {PRODUCT_CHANGE_MOMENTS} if coherent_size(op, coherent) == total_size(dims) else required
-    return needs <= set(reader(op, coherent))
+    require(len(ports.over) == 1, ports.left, "a premise reader for independently coherent feature blocks")
+    axis, = ports.over
+    coherent = Assumptions(init_coherent=((op.output, (axis.dim.name,)),))
+    return PRODUCT_CHANGE_MOMENTS in reader(op, coherent)
 
 
 def instantiate(op, out, declared, *, requested=None):
