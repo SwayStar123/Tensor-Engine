@@ -429,9 +429,18 @@ def _coordinate(t, visit, local):
             return Reading(t, (visit(x),), program.mask(t, law, per), summary(masked, 1), draw,
                            domain=lambda op: op.attrs.get("per") == per)
         case "add" | "sub" | "mul" | "div" as fn, (a, b) if t.attr is None:
-            args = visit(a), visit(b)
+            missing = "a coordinatewise value, finite-change and adjoint claim on this range"
             if fn == "div":
-                require(args[1].table, t, "a certified nonzero denominator and inverse moments at both endpoints")
+                missing += "\nNeed a certified nonzero denominator and inverse moments at both endpoints."
+            try:
+                args = visit(a), visit(b)
+            except DerivationError as error:
+                # A missing argument law prevents a quotient or broadcast from binding its own domain.
+                if fn == "div" or a.labels and b.labels and a.labels != b.labels:
+                    require(False, t, f"{missing}\n{error}")
+                raise
+            if fn == "div":
+                require(args[1].table, t, missing)
             if not local and fn != "div":
                 return program.arithmetic(t, args)
             require(not local or all(arg.build is None for arg in args), t,
@@ -502,6 +511,10 @@ def _peer_source(t):
                     slot.extent == 1 and slot.sort == axis.sort and slot.sort in (term.BATCH, term.POSITION)
                     and axis in t.labels and dropped.labels == tuple(l for l in t.labels if l != axis)
                     and source.labels == tuple(slot if l == axis else l for l in t.labels)):
+                t = source
+            case (source,) if (axis.sort in (term.BATCH, term.POSITION)
+                               and t.labels == (axis, *source.labels) and axis not in source.labels):
+                # A missing leading axis broadcasts without dropping a singleton first.
                 t = source
             case _:
                 break
@@ -599,12 +612,21 @@ def _export(name, result, forward_homogeneity):
 
 def _replay_program(rules):
     """The typed expression syntax already used for replay, in direction and slot order."""
-    from ..rulelang.lean import expr
-    # The replay serializer erases premise-bearing nodes. Such effects require a term-derived rule.
+    from ..rulelang.lean import cond, expr
+
+    def optional(value):
+        return None if value is None else expr(value)
+
     def encode(root):
-        if any(isinstance(v, (r.Under, r.OnTestedInput)) for v in r.walk(root)):
-            raise DerivationError("need the same claim program including its premises")
-        return expr(root)
+        # The model erases premise-bearing nodes. Retain their semantic fields and locations.
+        effects = []
+        for i, node in enumerate(r.walk(root)):
+            if isinstance(node, r.Under):
+                effects.append((i, r.Under, node.stated, optional(node.over), node.init_only))
+            elif isinstance(node, r.OnTestedInput):
+                routed = None if node.routed is None else cond(node.routed)
+                effects.append((i, r.OnTestedInput, routed, optional(node.fan_in), optional(node.positions)))
+        return expr(root), tuple(effects)
 
     return tuple((direction, tuple(map(encode, roots))) for direction, roots in rules.roots())
 

@@ -50,15 +50,15 @@ class Reading:
     def source(self):
         return self.node if self.original is None else self.original
 
-    def bind(self, graph, inputs, name, factor=ONE):
+    def bind(self, graph, inputs, name, factor=ONE, *, storage=frozenset()):
         for leaf in term.walk(self.source):
             require(labelled(leaf), leaf, "the same computation and labelled axes in the expanded definition")
             if isinstance(leaf, term.Param):
                 require(leaf.differential is None, leaf, "a builder for a weighted parameter differential")
-        expanded = _carriers(self.source, self.carriers)
-        if expanded is not self.source:
+        expanded, lifted = _carriers(self.source, self.carriers)
+        if lifted:
             from .rules import read
-            return read(expanded).bind(graph, inputs, name, factor)
+            return read(expanded).bind(graph, inputs, name, factor, storage=lifted)
         values = {}
         resources = set()
         number = 0
@@ -96,9 +96,12 @@ class Reading:
                             "the parameter's exact executed axis occurrences")
             label = name if cell is self else f"{name}_{number}"
             number += 1
-            require(not isinstance(cell.resource, term.Param) or label not in graph.params, t,
+            # A single lifted resource belongs to the definition, not to the temporary broadcast wire.
+            lifted_name = name if cell.resource in storage and len(storage) == 1 else label
+            require(not isinstance(cell.resource, term.Param) or lifted_name not in graph.params, t,
                     "a fresh parameter for this instruction")
-            y = cell.build(graph, label, factor, *xs)
+            options = {"storage_name": lifted_name} if cell.resource in storage else {}
+            y = cell.build(graph, label, factor, *xs, **options)
             from ..primitives import of
             op = y.producer
             from ..primitives.base import term_for
@@ -147,7 +150,7 @@ def _carriers(root, draws):
             needed.update(a for a in x.args if isinstance(a, term.Param)
                           and (x.fn == "sub" or x.labels != root.labels and set(x.labels) == set(root.labels)))
     if not needed:
-        return root
+        return root, frozenset()
     carrier = next((v for v in nodes if isinstance(v, term.Input) and v.labels == root.labels), None)
     mapped = {}
     for x in nodes:
@@ -161,7 +164,7 @@ def _carriers(root, draws):
             updated = rebuild(x, mapped)
             mapped[x] = term.co(updated.fn, *updated.args)
     require(mapped[root].labels == root.labels, root, "unchanged output axes for the shared parameter")
-    return mapped[root]
+    return mapped[root], frozenset(needed)
 
 
 def arithmetic(t, args):
@@ -195,7 +198,7 @@ def arithmetic(t, args):
     operands = (a,) if inline else (a, b)
     resource = leaf if isinstance(leaf, term.Param) else None
 
-    def build(g, name, factor, *xs):
+    def build(g, name, factor, *xs, storage_name=None):
         x = xs[0]
         if not inline:
             require(a.node.labels == b.node.labels, t, "matching axes on pointwise tensor ports")
@@ -205,7 +208,8 @@ def arithmetic(t, args):
                 require(leaf.start == term.Start.DRAW, leaf, "a non-draw additive initialization law")
                 axes = dims(leaf)
                 require(not axes or x.dims[-len(axes):] == axes, leaf, "a storage law for non-trailing bias axes")
-                return g.bias(x, name, axes, zero_init=False)
+                # A shift keeps the builder's zero start. Storage broadcast on a carrier must expose the draw.
+                return g.bias(x, name, axes, zero_init=storage_name is None, param_name=storage_name)
             require(leaf.start == term.Start.ONES, leaf, "a diagonal initialization law")
             return g.gain(x, name, dims(leaf))
         if isinstance(leaf, term.Fac):

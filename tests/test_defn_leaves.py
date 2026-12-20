@@ -88,7 +88,7 @@ SCALE = "a certified nonzero constant scale"
     (False, lambda x, w: co("add", co("mul", x, co("sub", t.Const((), 1), w)), co("mul", w, co("tanh", x))),
      lambda x, w: torch.lerp(x, x.tanh(), w), _reweighted, WIRE),
     (False, lambda x, w: co("mul", co("add", x, t.Param(w.labels)), w), lambda x, b, w: (x + b) * w,
-     lambda g, x: _drawn_gain(g, g.bias(x, "b", zero_init=False), "probe", x.dims), None),
+     lambda g, x: _drawn_gain(g, g.bias(x, "b"), "probe", x.dims), None),
     (True, lambda a, b, w: co("add", co("mul", co("sub", b, a), w), a), lambda a, b, w: a + w * (b - a),
      lambda g, a, b: g.lerp(a, b, "probe", "w", a.dims), SCALE),
     (False, lambda x, w: co("mul", t.Const((), 3.), co("mul", x, w)), lambda x, w: 3 * x * w,
@@ -318,7 +318,7 @@ def test_shared_subexpressions_evaluate_once_per_graph_instruction(monkeypatch):
     assert values[y] == values[inputs[0]] and len(visits) == 3 * 20
 
 
-def test_parameter_start_is_not_changed_by_the_consumer():
+def test_parameter_start_applies_before_graph_zero_starts():
     for fn in ("add", "mul"):
         g, xs, (x,) = _graph(False)
         for start in t.Start:
@@ -329,7 +329,9 @@ def test_parameter_start_is_not_changed_by_the_consumer():
             else:
                 op = g.define(definition, xs, start.name).producer
                 stored = next(o for o in g.ops if o.param and o.output.name.startswith(start.name))
-                assert parameter_law(stored) == ("normal" if start == t.Start.DRAW else "const")
+                # Start chooses the nonzero law; an additive shift is zero-initialized like the shipped builder.
+                expected = "zero" if fn == "add" else "normal" if start == t.Start.DRAW else "const"
+                assert parameter_law(stored) == expected
 
 
 def test_registered_table_division_has_the_certified_reciprocal_scale():
