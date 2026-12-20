@@ -9,6 +9,7 @@ import sys
 import traceback
 from collections import Counter, defaultdict
 from contextlib import contextmanager
+from itertools import islice
 from pathlib import Path
 from unittest.mock import patch
 
@@ -105,7 +106,7 @@ class Sandwich(nn.Module):
         super().__init__()
         self.left = nn.Linear(n, n, bias=False)
         self.fn = fn
-        self.shape, self.args, self.kwargs = (list(candidates(op._schema, n))[trial] if op else
+        self.shape, self.args, self.kwargs = (next(islice(candidates(op._schema, n), trial, None)) if op else
                                               ((BATCH, n), ["x"], {}))
         if "matrix" in self.args:
             self.matrix = nn.Linear(n, n, bias=False)
@@ -185,12 +186,16 @@ hooks = {(type(PRIMITIVES[k]), h): f"{k}.{h}" for h, keys in allowed["hooks"].it
 overrides = {(f.__code__, cls): name for (cls, h), name in hooks.items() if inspect.isfunction(f := getattr(cls, h))}
 
 delegate = Wrapper.entry.__code__
-watched = {code.co_name for code, _ in overrides} | {"entry", "eps", "first_step", "visit", "_fx_trace",
-                                                   "_rules", "step_rule"}
+watched = {code.co_name for code, _ in overrides} | {"entry", "eps", "first_step", "visit", "run", "_fx_trace",
+                                                   "_rules", "step_rule", "inherit_meta"}
 
 
-def middle(node):
-    return "in probe_site" in (node.stack_trace or "")
+def live_nodes(graph):
+    live = set()
+    for n in reversed(graph.nodes):
+        if n.op == "output" or n in live:
+            live.update(n.all_input_nodes)
+    return live
 
 
 class Evidence:
@@ -199,7 +204,7 @@ class Evidence:
         self.targets, self.sites, self.nodes, self.rules = {}, {}, defaultdict(set), defaultdict(set)
         self.terms, self.steps, self.hand, self.uncertain = set(), set(), set(), set()
         self.transforms, self.info = defaultdict(dict), {}
-        self.visiting = self.fn = None
+        self.fn = self.export = None
         self.expected, self.outputs = set(), set()
         self.stock_check = self.replacements = False
 
@@ -233,26 +238,25 @@ class Evidence:
         if event not in ("call", "return") or frame.f_code.co_name not in watched:
             return
         code, local = frame.f_code, frame.f_locals
-        if code is frontend._fx_trace.__code__ and event == "return" and result is not None and not self.targets:
-            # Only dataflow reaching the prediction: an unrelated shape guard is not a decomposition.
-            live = set()
-            nodes = local["exported"].graph.nodes
-            for n in reversed(nodes):
-                if n.op == "output" or n in live:
-                    live.update(n.all_input_nodes)
-            self.sites = {n: n.name for n in nodes if n in live and middle(n)}
-            self.outputs = {n.name for n in self.sites if any(u in live and u not in self.sites for u in n.users)}
+        if code is frontend._fx_trace.__code__ and event == "return" and result is not None and self.export is None:
+            self.export = local["exported"].graph
+            live = live_nodes(self.export)
+            self.sites = {n: n.name for n in self.export.nodes if n in live and "in probe_site" in (n.stack_trace or "")}
             self.targets = {n.name: n.target for n in self.sites}
             self.replacements = any(torch.Tag.core in getattr(n.target, "tags", ()) and
                                     isinstance(n.meta.get("example_value"), torch.Tensor) for n in self.sites)
-        elif code is frontend._Builder.visit.__code__ and middle(local["n1"]):
+        elif code is frontend.inherit_meta.__code__ and event == "return" and local["node"] in self.sites:
+            self.sites.update(dict.fromkeys(local["created"], self.sites[local["node"]]))
+        elif code is frontend._Builder.run.__code__ and event == "call":
+            live = live_nodes(local["self"].gms[0].graph)
+            self.sites = {n: source for n, source in self.sites.items() if n in live}
+            self.outputs = {n.name for n in self.sites if any(u in live and u not in self.sites for u in n.users)}
+        elif code is frontend._Builder.visit.__code__ and local["n1"] in self.sites:
             ops = local["self"].g.ops
             if event == "call":
-                self.visiting = self.sites.get(local["n1"], local["n1"].name)
                 self.start = len(ops)
             else:
-                self.nodes[self.visiting].update(op.output.name for op in ops[self.start:])
-                self.visiting = None
+                self.nodes[self.sites[local["n1"]]].update(op.output.name for op in ops[self.start:])
         elif event == "return" and result is not None and code is Primitive._rules.__code__:
             name = local["op"].output.name
             self.rules[name].add(f"RuleSet {result.name}: {result.source or 'hand'}")
@@ -274,8 +278,8 @@ class Evidence:
             if hook := overrides.get((code, type(owner))):
                 if isinstance(op := local.get("op"), Op):
                     self.record(op.output.name, f"hook {hook}")
-                elif isinstance(node := local.get("node"), torch.fx.Node) and middle(node):
-                    self.record(self.sites.get(node, node.name), f"hook {hook}")
+                elif (node := local.get("node")) in self.sites:
+                    self.record(self.sites[node], f"hook {hook}")
 
     def verdict(self, site):
         names = self.nodes[site]
@@ -287,15 +291,17 @@ class Evidence:
     def report(self, op, stock, status, reason, failed=None):
         row = dict(self.info)
         if stock:
-            rules = {name: self.transforms[name, t] for name, t in sorted(self.expected)}
-            complete = rules and all({"entry", "first_step"} <= v.keys() for v in rules.values())
+            rules = {name if (name, t) in self.expected else f"{name}: {t!r}": calls
+                     for (name, t), calls in self.transforms.items()}
+            complete = self.expected and all({"entry", "first_step"} <= self.transforms.get(key, {}).keys()
+                                             for key in self.expected)
             credit = "derived" if complete else "no_probe"
         else:
             rules = {name: sorted(self.rules[name]) for site, names in self.nodes.items()
                      for name in names | {site} if self.rules[name]}
             row["export"] = {name: getattr(t, "__qualname__", str(t)) for name, t in self.targets.items()}
             parts = {s: status if failed == s or failed in self.nodes[s] else self.verdict(s)
-                     for s in self.targets.keys() | self.nodes.keys()}
+                     for s in self.targets}
             if status == "refused" and status not in parts.values():
                 status, reason = "no_probe", f"unattributed to probe site: {reason}"
             order = ("derived", "hand", "no_probe", "refused", "crash")
@@ -305,7 +311,7 @@ class Evidence:
                 if status is None or credit in ("refused", "crash"):
                     status = "decomposed"
         why = {"derived": "term/transform", "hand": "hand rule or hook", "no_probe": "incomplete rule attribution"}
-        result = {**row, "class": status or credit, "reason": reason or why[credit], "rules": rules}
+        result = {**row, "class": status or credit, "reason": reason or why.get(credit, status or credit), "rules": rules}
         if self.stock_check and status:
             result["engine"] = {**result, "class": credit, "reason": why[credit]}
         if stock and "descriptor" in row and row["stock_binding"] == "unmapped":
@@ -317,7 +323,8 @@ def run(build, stock, evidence):
     model = build(WIDTHS[0])
     if not stock:
         evidence.fn = model.fn
-        evidence.info.update(nondifferentiable=model.nondiff, integral_input=model.integral, dispatch=model.dispatch)
+        evidence.info.update(nondifferentiable=model.nondiff, integral_input=model.integral, dispatch=model.dispatch,
+                             selected_output=0 if model.unpack else None)
     traced = trace(build, lambda m: (torch.randn(BATCH, m.left.in_features),), WIDTHS, {"x": "BF"},
                    objective=MSE, use_export=True)
     optimizer, betas, lr = ADAM, DEFAULT_BETAS, 1.
@@ -334,11 +341,12 @@ def run(build, stock, evidence):
         betas = defaults.get("betas", (defaults.get("momentum", DEFAULT_BETAS[0]), DEFAULT_BETAS[1]))
     d = derive_for(traced.graph, optimizer)
     rules = parameterize(d, optimizer)
+    if stock:
+        evidence.expected = {(name, r.update[0]) for name, r in rules.items()}
     shape = Shape(traced.base_sizes, traced.ratios(traced.bases), {})
     step_constants(GraphModel(traced.graph, d, rules, shape), optimizer, batch=BATCH, betas=betas,
                    base_lr=lr, data=DataLaw(gaussian_target_rms=1.))
     if stock:
-        evidence.expected = {(name, r.update[0]) for name, r in rules.items()}
         traced.apply_multipliers(model, rules, traced.bases)
         eps = defaults.get("eps")
         if isinstance(eps, tuple):  # first damping component; None means the parameter dtype's epsilon
@@ -376,14 +384,14 @@ def measure(op=None, stock=None):
     except NoProbe as error:
         status, reason = "no_probe", str(error)
     except Exception as error:
-        status, reason = ("refused", str(error)) if isinstance(error, REFUSALS) else (
+        status, reason = ("refused", str(error) or type(error).__name__) if isinstance(error, REFUSALS) else (
             "crash", f"{type(error).__name__}: {error}".split("\n")[0])
         for frame, _ in traceback.walk_tb(error.__traceback__):
             # Innermost witness wins, including an adapter consuming a middle result.
             local = frame.f_locals
             node = local["n1"] if frame.f_code is frontend._Builder.visit.__code__ else local.get("node")
             if isinstance(node, torch.fx.Node):
-                failed = evidence.sites.get(node, node.name if middle(node) else None)
+                failed = evidence.sites.get(node)
             elif isinstance(local.get("op"), Op):
                 failed = local["op"].output.name
     finally:
