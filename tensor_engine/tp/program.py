@@ -69,6 +69,7 @@ from ..primitives import of
 from ..primitives.base import sign_symmetric_draw, weight_std
 from ..provenance import source
 from ..sde import Undetermined
+from ..defn.blocks import check_rules
 from ..torch_model import AxisRatios, Shape
 from . import BASE_EPS
 from .claim_bridge import gaussian_weight_power, sum_power
@@ -434,6 +435,7 @@ class LimitModel:
         if any(p.ball is not None for p in graph.params.values()):
             raise LimitRefusal("a parameter with a norm ball: the limit does not execute the forward-time "
                                "renormalisation")
+        check_rules(graph, rules, derivation)
         self.source = graph
         graph, base = split(graph, base)        # one dim per index space: the layout reads dims by name
         self.graph, self.rules, self.optimizer = graph, rules, optimizer
@@ -633,6 +635,7 @@ class LimitModel:
         """One forward pass on the tape; returns {(tensor, layer): Node}. Graph inputs are built by their
         encoding (`torch_ops.ENCODINGS`) from ``tokens`` (batch, positions), or given in ``inputs`` (name ->
         (batch, positions, *dims)), as `GraphModel.forward`."""
+        check_rules(self.source, self.rules)
         self.tape.clear()
         self.batch, self.positions = tokens.shape
         values: dict[tuple, Node] = {}
@@ -1270,6 +1273,7 @@ class LimitModel:
     @_kept
     def step(self, t: int) -> dict:
         """Apply update t to every parameter; returns {key: (exponent, RMS coefficient) of the change}."""
+        check_rules(self.source, self.rules)
         sizes, self.update_refused = {}, {}
         for key, p in self.params.items():
             if self.hyper[key.rsplit("__", 1)[0]].transform is None:

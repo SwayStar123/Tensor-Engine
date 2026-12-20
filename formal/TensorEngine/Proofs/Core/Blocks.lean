@@ -11,13 +11,14 @@ namespace TensorEngine.Core.Blocks
 /-- A count DAG read in physical occurrence order. The unmeasured
     instruction can stand for an arbitrary extent at this position. -/
 def Image.eval (axis : Nat → Nat) (v : Array Nat) (unknown : Nat) : Image → Nat
-  | .unknown | .require .. => unknown
+  | .unknown | .require .. | .positive _ => unknown
   | .literal n => n
   | .atom i => axis i
   | .gather _ ids => (ids.map (fun _ => ())).length
   | .roll i none => v[i]?.getD 0
   | .roll _ (some i) | .radix i | .expand i => v[i]?.getD 0
   | .plus i j => v[i]?.getD 0 + v[j]?.getD 0
+  | .times i j => v[i]?.getD 0 * v[j]?.getD 0
   | .quotient i j => v[i]?.getD 0 / v[j]?.getD 0
   | .slice i lo hi step => spanOf (v[i]?.getD 0) lo hi step
 
@@ -41,6 +42,17 @@ private theorem image_step {axis st v} (h : Accurate axis st v)
     · rename_i same
       rw [h.2 _ _ hb, h.2 _ _ hc, ← Option.some.inj k]
       simp only [interpretLength, beq_iff_eq.mp same, add_mul]
+    contradiction
+  · obtain ⟨b,hb,c,hc,k⟩ := known
+    rw [h.2 _ _ hb, h.2 _ _ hc]
+    split at k
+    · rename_i hb'
+      rw [← Option.some.inj k]
+      simp [interpretLength, Option.isNone_iff_eq_none.mp hb', Nat.mul_assoc]
+    split at k
+    · rename_i hc'
+      rw [← Option.some.inj k]
+      simp [interpretLength, Option.isNone_iff_eq_none.mp hc', Nat.mul_right_comm]
     contradiction
   · obtain ⟨b,hb,c,hc,k⟩ := known
     split at k
@@ -73,6 +85,7 @@ private theorem image_step {axis st v} (h : Accurate axis st v)
 
 def Image.consistent (v : Array Nat) : Image → Prop
   | .require i j => v[i]?.getD 0 = v[j]?.getD 0
+  | .positive i => 0 < v[i]?.getD 0
   | .slice _ _ _ step => step.getD 1 ≠ 0
   | .gather i ids => ∀ k ∈ ids,
       let n : Int := v[i]?.getD 0
@@ -101,6 +114,14 @@ theorem images_sound {xs} (ok : images #[] xs) (axis unknown : Nat → Nat) :
       rw [Matches]
       constructor
       · cases x <;> try trivial
+        case positive i =>
+          simp only [Image.ok] at accepted
+          split at accepted
+          · rename_i n get
+            simp only [Image.consistent, h.2 _ _ get, interpretLength, Option.map_none,
+              Option.getD_none, mul_one]
+            exact Nat.pos_of_ne_zero (bne_iff_ne.mp accepted)
+          contradiction
         case gather i ids =>
           simp only [Image.ok] at accepted
           split at accepted

@@ -226,10 +226,11 @@ def _images(op, definition, index, shapes=None, inferred=None, dimensions=None):
                 operands = [slots[id(v)][1] for v in subs]
                 if kind == "slice":
                     slot = window(operands[0], args[1:])
-                elif kind == "add" and operands:
+                elif kind in ("add", "mul") and operands:
                     slot = operands[0]
+                    symbol = "+" if kind == "add" else "*"
                     for arg in operands[1:]:
-                        slot = emit(f"+ {slot} {arg}")
+                        slot = emit(f"{symbol} {slot} {arg}")
                 elif kind == "floordiv" and len(operands) == 2:
                     slot = emit(f"/ {operands[0]} {operands[1]}")
                 else:
@@ -258,6 +259,27 @@ def _images(op, definition, index, shapes=None, inferred=None, dimensions=None):
             if ix.tap is not None:
                 yield ix.tap, 0
 
+    def volume(frame, labels):
+        slot = count(1)
+        for label in labels:
+            slot = emit(f"* {slot} {frame.get(label, 0)}")
+        return slot
+
+    def domain(ix, source, writes):
+        # Additional obligations of defined execution. Unknown products
+        # and shifts disable support even if the output frame is known.
+        if isinstance(ix, term.Drop):
+            emit(f"= {source.get(ix.axis, 0)} {count(1)}")
+        elif isinstance(ix, term.Radix) and (ix.axes or ix.outs):
+            emit(f"= {volume(source, ix.axes)} {volume(writes, ix.outs)}")
+        elif isinstance(ix, term.Mod):
+            emit(f"p {source.get(ix.axis, 0)}")
+            shift = count(ix.shift, bound=True)
+            emit(f"= {shift} {shift}")
+        else:
+            return False
+        return True
+
     # run.interpret binds all inputs and parameters before the other instructions.
     for node in sorted(nodes, key=lambda n: not isinstance(n, (term.Input, term.Param))):
         source, writes = {}, {}
@@ -278,6 +300,8 @@ def _images(op, definition, index, shapes=None, inferred=None, dimensions=None):
                     emit(f"g {source.get(node.ix.axis, 0)} 1 {int(node.ix.ids)}")
                     required = True
                 writes = dict(changes(node.ix, source))
+                if shapes is None:
+                    required |= domain(node.ix, source, writes)
         frame = {}
         for label in node.labels:
             if label in writes:
@@ -1042,7 +1066,7 @@ def bindings_for(d):
     return Bindings(d.block_boundary, d.source_block_boundary if distinct else d.block_boundary)
 
 
-def check_rules(graph, rules, derivation=None):
+def check_rules(graph, rules, derivation=None, *, executing=False):
     """Where the graph is supplied, bind even previously rendered in-memory rules.
     A mapping may contain rules from several readings; check each distinct key once."""
     from ..errors import DerivationError
@@ -1056,7 +1080,7 @@ def check_rules(graph, rules, derivation=None):
         checks = None
     else:
         import torch
-        with scope(fresh=True), reading(), torch._C._DisableFuncTorch():
+        with reading(fresh=not executing), torch._C._DisableFuncTorch():
             current = boundary(graph)
             solved = [b.solved.checks for b in keys.values() if b.solved is not None]
             joins = frozenset().union(*(c.joins for c in solved))

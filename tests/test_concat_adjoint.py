@@ -1535,6 +1535,30 @@ def test_stock_optimizers_cannot_skip_a_parameter_on_unchecked_block_rules():
         groups(rules, g)
 
 
+def test_limit_model_cannot_install_stale_or_nonportable_freezes():
+    from tensor_engine.rules_data import export_rules, load_rules
+    from tensor_engine.tp.program import LimitModel
+    g, y = _two_blocks()
+    g.loss(y, MSE)
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    loaded = load_rules(export_rules(d, rules, optimizer=te.ADAM, base_sizes={})).rules
+
+    def limit(r):
+        return LimitModel(g, d, r, te.ADAM, {k: v.base_size for k, v in g.dims.items()}, virtual=2, sample=2)
+
+    model = limit(rules)
+    assert model.hyper["W"].lr is None
+    with pytest.raises(DerivationError, match="unavailable after loading"):
+        limit(loaded)
+    a = g.tensors["A"].producer
+    a.inputs = a.inputs[::-1]
+    with pytest.raises(DerivationError, match="concat evidence changed"):
+        limit(rules)
+    with pytest.raises(DerivationError, match="concat evidence changed"):
+        model.step(1)
+
+
 def test_an_evaluation_has_no_second_unbound_source():
     from tensor_engine.defn import blocks
     g, _ = _mix()
@@ -2597,6 +2621,42 @@ def test_a_phase_view_keeps_the_solved_mixed_ray_domain():
     assert phase.face_readings is d.face_readings
 
 
+def test_runtime_executes_the_same_reader_program_it_validates(monkeypatch):
+    from tensor_engine.defn.memo import term_for
+    from tensor_engine.torch_model import GraphModel, Shape
+    g, y = _two_blocks()
+    g.loss(y, MSE)
+    prim = primitives.of(y.producer)
+    original, shift = prim.defn, 0
+
+    def reader(op):
+        d = original(op)
+        if not shift:
+            return d
+        product, gain = d.out.args
+        a, b = product.args
+        axis = b.labels[2]
+        value = t.move(b.labels, t.Mod(axis, axis, shift), b)
+        out = t.co("mul", t.ein(product.labels, a, value), gain)
+        return t.Defn(out, lambda xs, w, ctx: interpret(t.Defn(out), op, xs, w, ctx))
+
+    monkeypatch.setattr(prim, "defn", reader)
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    model = GraphModel(g, d, rules, Shape({k: d.base_size for k, d in g.dims.items()}, {}, {}))
+    assert rules["W"].lr is None
+    with torch.no_grad():
+        for param in model.parameters():
+            param.fill_(1)
+    with rule_memo.scope():
+        shift = 2
+        term_for(prim, y.producer)
+        shift = 0
+        out = model(None, inputs={"x": torch.ones(1, 1, 2)})[0][0]
+        grad, = torch.autograd.grad(out.sum(), model.params["W__0"])
+        assert not out.count_nonzero() and not grad.count_nonzero()
+
+
 def test_a_stable_factory_can_change_the_index_program(monkeypatch):
     from tensor_engine.defn import blocks
     from tensor_engine.onset import gradient_free
@@ -3029,6 +3089,41 @@ def test_cat_rebinds_its_first_input_before_later_counts(declared):
     assert blocks._images(op, d, blocks.TupleIndex()) == (declared == 2)
 
 
+def test_invalidated_count_ancestors_are_not_walked_again(monkeypatch):
+    from tensor_engine.defn import memo
+    p = t.Label("pos", t.POSITION, width=1)
+
+    class Parents(dict):
+        visits = 0
+
+        def pop(self, key, default=None):
+            self.visits += 1
+            return super().pop(key, default)
+
+        def get(self, key, default=None):
+            self.visits += 1
+            return super().get(key, default)
+
+    parents = Parents()
+    init = memo.CountMemo.__init__
+
+    def observe(self, label):
+        init(self, label)
+        self.parents = parents
+
+    monkeypatch.setattr(memo.CountMemo, "__init__", observe)
+    x = t.Input((t.B, p), 0)
+    count = p
+    for _ in range(64):
+        count = ("floordiv", ("add", count, count), 2)
+    x = t.move(x.labels, t.Mod(p, p, extent=count), x)
+    for i in range(64):
+        x = t.move(x.labels, t.Mod(p, p, extent=3-i%2), x)
+    data = torch.tensor([[2., 3.]])
+    torch.testing.assert_close(interpret(t.Defn(x), None, [data], None, None), data)
+    assert 0 < parents.visits < 4 * 64
+
+
 @pytest.mark.parametrize("aliases", [0, 1, 3])
 def test_runtime_count_memo_tracks_shape_rebindings(aliases):
     p = t.Label("pos", t.POSITION, width=1)
@@ -3114,6 +3209,55 @@ def test_overlapping_symbolic_slice_chains_cache_unsolved_counts():
 
     for a, b, c in zip(*map(cost, (16, 32, 48))):
         assert 0 < b - a == c - b  # equal increments in DAG size add equal work
+
+
+@pytest.mark.parametrize("movement", ["drop", "radix", "shift"])
+@pytest.mark.parametrize("fault", [False, True])
+def test_movement_domain_precedes_any_gradient_cut(monkeypatch, movement, fault):
+    from tensor_engine.defn import blocks
+    from tensor_engine.defn.run import UnboundLayout
+    from tensor_engine.onset import gradient_free
+    g = te.Graph()
+    p, j, r = [g.dim(k, base_size=n) for k, n in zip("pjr", (2, 4, 3))]
+    x = g.input("x", p, encoding="dense")
+    w = g.linear(x, p, "W")
+    u = g.reshape(w, (p,), "piece")
+    a = g.concat([g.zero(w), u], (j,), "A")
+    z = g.linear(x, (p, r), "Z")
+    b = g.concat([z, g.zero(z)], (j, r), "B")
+    g.loss(g.mix(a, b, j, "y"), MSE)
+    prim = primitives.of(u.producer)
+    labels = prim.defn(u.producer).out.labels
+    axis = labels[-1]
+    leaf = t.Input(labels, 0)
+    if movement == "drop":
+        single = t.feature(g.dim("single", base_size=1))
+        selected = leaf if fault else t.move((*labels[:-1], single), t.Gat(axis, single, (0,)), leaf)
+        only = t.move(labels[:-1], t.Drop(axis if fault else single), selected)
+        value = t.move(labels, t.Bc(axis, 2), only)
+        error = UnboundLayout
+    elif movement == "radix":
+        mid = t.feature(g.dim("mid", base_size=3 if fault else 2))
+        inner = t.move((*labels[:-1], mid), t.Radix((axis,), (mid,), (mid.dim,)), leaf)
+        value = t.move(labels, t.Radix((mid,), (axis,), (2,)), inner)
+        error = RuntimeError
+    else:
+        value = t.move(labels, t.Mod(axis, axis, shift=("floordiv", 1, 0 if fault else 1)), leaf)
+        error = ZeroDivisionError
+
+    def view(op):
+        return t.Defn(value, lambda xs, w, ctx: interpret(t.Defn(value), op, xs, w, ctx))
+
+    monkeypatch.setattr(prim, "defn", view)
+    ctx = SimpleNamespace(size=lambda d: d.extent)
+    if fault:
+        with pytest.raises(error):
+            interpret(view(u.producer), u.producer, [torch.ones(1, 1, 2)], None, ctx)
+    else:
+        actual = interpret(view(u.producer), u.producer, [torch.ones(1, 1, 2)], None, ctx)
+        assert actual.tolist() == [[[1., 1.]]]
+    rule = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W"]
+    assert bool(blocks.guarded(g)) == ("W" in gradient_free(g)) == (rule.lr is None) == (not fault)
 
 
 @pytest.mark.parametrize("index,valid", [(-1, True), (0, True), (-2, False), (7, False)])

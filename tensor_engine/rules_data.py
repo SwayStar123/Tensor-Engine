@@ -864,7 +864,9 @@ def _load_capture(data, name: str, dropped: tuple[Stated, ...]) -> Capture | Non
 
 def load_rules(data: Mapping) -> LoadedRules:
     """Load coefficients, reference sizes, and stated assumptions. Retain optimizer and gauge separately. Premises are
-    checked against their parameters' entries and rests_on; a factor's are taken as stored."""
+    checked against their parameters' entries and rests_on; a factor's are taken as stored.
+    If ``requires_block_evidence`` is set, rederive before model, limit or optimizer execution:
+    portable rules do not carry the graph bindings that validate block restrictions."""
     if data.get("schema_version") != SCHEMA_VERSION:
         raise ValueError(f"unsupported rules schema version {data.get('schema_version')!r}")
     from .defn.blocks import Bindings

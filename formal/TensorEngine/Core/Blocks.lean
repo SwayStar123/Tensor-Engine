@@ -294,6 +294,8 @@ inductive Image
   | literal (n : Nat)
   | atom (i : Nat)
   | plus (i j : Nat)
+  | times (i j : Nat)
+  | positive (i : Nat)
   | quotient (i j : Nat)
   | gather (source : Nat) (indices : List Int)
   | slice (i : Nat) (lo hi step : Option Int)
@@ -312,7 +314,7 @@ def spanOf (n : Nat) (lo hi step : Option Int) := (Reads.sliceLen n lo hi step).
 def Image.length (x : Image) (st : Array (Option Length)) : Option Length :=
   let get := getLength st
   match x with
-  | .unknown | .require .. => none
+  | .unknown | .require .. | .positive _ => none
   | .literal n => some (n, none)
   | .atom i => some (1, some i)
   | .gather _ ids => some (ids.length, none)
@@ -322,6 +324,11 @@ def Image.length (x : Image) (st : Array (Option Length)) : Option Length :=
     let a ← get i
     let b ← get j
     if a.2 == b.2 then some (a.1 + b.1, a.2) else none
+  | .times i j => do
+    let a ← get i
+    let b ← get j
+    if a.2.isNone then some (a.1 * b.1, b.2)
+    else if b.2.isNone then some (a.1 * b.1, a.2) else none
   | .quotient i j => do
     let a ← get i
     let b ← get j
@@ -334,6 +341,10 @@ def Image.length (x : Image) (st : Array (Option Length)) : Option Length :=
 def Image.ok (x : Image) (st : Array (Option Length)) :=
   match x with
   | .require i j => (getLength st i).isSome && getLength st i == getLength st j
+  | .positive i =>
+    match getLength st i with
+    | some (n, none) => n != 0
+    | _ => false
   | .slice _ _ _ step => step.getD 1 != 0
   | .gather i ids =>
     match getLength st i with
@@ -354,6 +365,8 @@ def parseImage : Parser Image := do
   | "n" => return .literal (← nat)
   | "a" => return .atom (← nat)
   | "+" => return .plus (← nat) (← nat)
+  | "*" => return .times (← nat) (← nat)
+  | "p" => return .positive (← nat)
   | "/" => return .quotient (← nat) (← nat)
   | "g" =>
     let source ← nat

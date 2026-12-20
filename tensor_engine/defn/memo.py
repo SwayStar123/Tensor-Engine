@@ -53,16 +53,20 @@ def scope(*, fresh=False):
 
 
 @contextmanager
-def reading():
+def reading(*, fresh=False):
     """Bind the graph once per public analysis, not once per enclosing memo.
     A definition factory may change its returned program between calls."""
     state = _current.get()
-    if state is not None and (state.reading or _segment.get() is not None):
+    if not fresh and state is not None and (state.reading or _segment.get() is not None):
         yield
         return
     with scope(fresh=True):
         _current.get().reading = True
-        yield
+        token = _segment.set(None)
+        try:
+            yield
+        finally:
+            _segment.reset(token)
 
 
 def table(name):
@@ -160,39 +164,42 @@ class CountMemo(dict):
         self.parents = {}
         self.occurrences = {}
         self.nodes = {}
+        self.live = set()
 
     def register(self, x):
         pending = [x]
         while pending:
             item = pending.pop()
             key = id(item)
-            if key in self.nodes:
+            if key in self.live:
                 continue
+            self.live.add(key)
             self.nodes[key] = item
             if isinstance(item, self.label):
-                self.occurrences.setdefault(item, []).append(key)
-                self.parents.setdefault(id(item.extent), []).append(key)
+                self.occurrences.setdefault(item, set()).add(key)
+                self.parents.setdefault(id(item.extent), set()).add(key)
                 if isinstance(item.extent, self.label):
                     # _shape can follow a label alias without calling _count.
                     pending.append(item.extent)
             elif isinstance(item, tuple):
                 for v in item[1:]:
-                    self.parents.setdefault(id(v), []).append(key)
+                    self.parents.setdefault(id(v), set()).add(key)
 
     def __setitem__(self, key, entry):
-        if key not in self.nodes:
+        if key not in self.live:
             self.register(entry[0])
         super().__setitem__(key, entry)
 
     def rebind(self, label):
-        todo = list(self.occurrences.get(label, ()))
-        seen = set()
+        todo = list(self.occurrences.pop(label, ()))
         while todo:
             key = todo.pop()
-            if key not in seen:
-                seen.add(key)
+            if key in self.live:
+                self.live.remove(key)
                 self.pop(key, None)
-                todo.extend(self.parents.get(key, ()))
+                # Recomputing a count reinstalls these edges. A later
+                # rebind must not walk its already evicted ancestors.
+                todo.extend(self.parents.pop(key, ()))
 
 
 def map_tuples(root, leaf, *, terminal=None, memo=None):
