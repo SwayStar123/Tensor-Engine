@@ -10,6 +10,7 @@ from tensor_engine.defn import term as t
 from tensor_engine.defn.term import co, red
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import of
+from tensor_engine.primitives.base import PARAM
 
 
 def c(q):
@@ -86,16 +87,18 @@ def test_missing_profile_refuses_coefficients(case):
         _coefficients(g, g.define(definition, [h], "probe"))
 
 
-@pytest.mark.parametrize("variant", ["rms", "layer", "l2"])
-def test_no_core_keeps_norm_conditional(monkeypatch, variant):
+@pytest.mark.parametrize("variant,clamp", [("rms", False), ("layer", False), ("l2", False), ("l2", True)])
+@pytest.mark.parametrize("eps", [0., 1e-6])
+def test_no_core_keeps_norm_conditional(monkeypatch, variant, clamp, eps):
     g, h, _ = _problem()
-    y = g.norm(h, "probe", kind=variant, eps=0.)
+    y = g.norm(h, "probe", kind=variant, eps=eps, clamp=clamp)
     g.loss(g.linear(y, g.dim("classes", base_size=4), "head"), CROSS_ENTROPY)
     core.clear_cache()
     monkeypatch.setattr(core, "_LIB", None)
     op = y.producer
     assert core.degrees(op, of(op).defn(op)) is None
     scale = of(op).rescaling(op)
+    assert PARAM not in scale.degrees and {PARAM: 1} in scale.ties
     assert scale.stated[0] == (NORM_EPS_NEGLIGIBLE,)
     share = BOUNDED_CENTRED_SHARE if variant == "layer" else BOUNDED_RADIAL_SHARE
     assert {share, NONZERO_NORM_ROWS} <= set(of(op).own_stated(op))

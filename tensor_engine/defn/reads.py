@@ -5,10 +5,12 @@ one label names). Without the core every read is the top: `index_maps.unknown`, 
 from __future__ import annotations
 
 import math
+import sys
 from dataclasses import dataclass
 from fractions import Fraction
 
 from .. import core
+from ..activations import ACTIVATIONS, resolve
 from ..assumptions import DROPOUT_EVAL_SUPPORT
 from ..errors import DerivationError
 from ..graph import Dim, Op, exact_count
@@ -135,6 +137,26 @@ def boundary(axis, fraction):
     """Fixed extents use the executed rounded boundary; growing axes retain their limiting fraction."""
     n = axis.dim.extent if axis.dim is not None else None
     return Fraction(round(n * fraction), n) if n else Fraction(fraction)
+
+
+_BUILTINS = ACTIVATIONS.copy()
+
+
+def _registered_kernel(fn):
+    """The executed activation table can shadow a declaration or a family constructor."""
+    family, member, _ = fn.partition("@")
+    original = _BUILTINS.get(family)
+    if original is None:
+        return True  # Non-registry instructions keep their own opcodes.
+    current = ACTIVATIONS.get(family)
+    if current is None or current.torch is not original.torch:
+        return False
+    # Do not import torch in the theory-only engine. Until loaded the table comes from the registry.
+    table = getattr(sys.modules.get("tensor_engine.torch_ops"), "ACTIVATIONS", {})
+    if member:
+        return (original.parameter is not None and current.parameter is original.parameter
+                and fn not in ACTIVATIONS and fn not in table)
+    return fn not in table or table[fn] is resolve(original.torch)
 
 
 def _input_grid(op, nodes):
@@ -281,8 +303,13 @@ def _wire(op, defn, query, tiles, values, axes=()):
         if isinstance(t, (term.Param, term.Fac, term.Const, term.Buf)):
             return f"leaf {own}"
         if isinstance(t, term.Ein):
+            # Differential additionally reduces to a shape witness absent from the value wire.
+            if query == "degrees" and type(t) is not term.Ein:
+                return f"opaque {own} {ns(t.args)}"
             return f"ein {own} {ns(t.args)}"
         if isinstance(t, term.Co):
+            if query == "degrees" and not _registered_kernel(t.fn):
+                return f"opaque {own} {ns(t.args)}"
             return f"co {own} {core._name(t.fn)} {ns(t.args)}"
         if isinstance(t, term.Red):
             additive = t.how == "sum"

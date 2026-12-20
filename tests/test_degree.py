@@ -264,3 +264,41 @@ def test_multi_axis_suffix_can_displace_a_product_axis():
     data = torch.ones((1, 4, 2, 3), dtype=CTX.dtype)
     torch.testing.assert_close(interpret(product, op, [data * 2], None, CTX), (data * 2).prod(dim=1))
     assert core.degrees(op, product).inputs == (None,)
+
+
+def test_differential_reduces_to_its_shape_witness_before_a_product():
+    from tensor_engine.defn.diff import Differential
+
+    op, x = unary()
+    f = x.labels[1]
+    one = t.move(x.labels, t.Gat(f, f, (0,)), x)
+    z = Differential(x.labels, (x,), like=one)
+    out = t.Defn(t.red("prod", (f,), z))
+    torch.testing.assert_close(interpret(out, op, [2 * X], None, CTX), (2 * X).sum(dim=1))
+    assert core.degrees(op, out).inputs == (None,)
+
+
+@pytest.mark.parametrize("target", ["member", "family", "executor"])
+def test_a_replacement_executor_does_not_inherit_the_activation_character(monkeypatch, target):
+    from dataclasses import replace
+    from tensor_engine import torch_ops
+    from tensor_engine.activations import ACTIVATIONS
+
+    op, x = unary()
+    name = "relu" if target == "executor" else "leaky_relu@0.25"
+    y = t.co(name, x)
+    ratio = t.Defn(t.co("div", y, x))
+    check(op, t.Defn(y), [X], (1,))
+    assert core.ray(op, ratio, 0, (t.B,))
+
+    if target == "executor":
+        monkeypatch.setitem(torch_ops.ACTIVATIONS, name, torch.tanh)
+    elif target == "member":
+        monkeypatch.setitem(ACTIVATIONS, name, ACTIVATIONS["tanh"])
+    else:
+        decl = ACTIVATIONS["leaky_relu"]
+        parameter = replace(decl.parameter, member=lambda _: ACTIVATIONS["tanh"])
+        monkeypatch.setitem(ACTIVATIONS, "leaky_relu", replace(decl, parameter=parameter))
+    torch.testing.assert_close(interpret(ratio, op, [X], None, CTX), X.tanh() / X)
+    assert core.degrees(op, t.Defn(y)).inputs == (None,)
+    assert not core.ray(op, ratio, 0, (t.B,))

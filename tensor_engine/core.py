@@ -162,6 +162,7 @@ class Degrees:
 @verified(lambda op, defn: None)
 def degrees(op, defn) -> Degrees | None:
     """Positive homogeneity of the term's value, one slot at a time; parameter occurrences scale together.
+    One linear DAG scan per slot (two for floors), excluding rational arithmetic and reply size.
     For finite real evaluations on the declared input grid at fixed draws, routing and context.
     Requires nonzero divisors, real roots/powers on their domains and nonempty mean/max boxes
     in the compared programs. No derivative claim. None per undecided slot, or without the core."""
