@@ -13,13 +13,8 @@ scores_reduce: Ein[b, p, k]: need a Gram law for this contraction and its two ad
 sigmoid_attention: Ein[b, p, k]: need a Gram law for this contraction and its two adjoint sums
 silu_gate: Co(mul)[b, p, d]: need a joint fourth-moment bound for a product sharing a source
 silu_tanh: Co(mul)[b, p, d]: need a joint fourth-moment bound for a product sharing a source
-softmax_live_max: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
-softmax_mean_shift: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
-softmax_noshift: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
-softmax_temp_hand: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
-softmax_two_axes: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
+softmax_two_axes: Co(div)[b, p, d]: need a joint normalization law over these axes
 softsign: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
 swish_hand: Co(mul)[b, p, d]: need a joint fourth-moment bound for a product sharing a source
 temp_extra_exp: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
 temp_inner_simplex: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
-temp_reordered: Co(sub)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
