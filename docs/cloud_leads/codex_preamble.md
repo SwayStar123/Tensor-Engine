@@ -61,7 +61,7 @@ explain every hit in your report.
 ## Self-review (mandatory, not a substitute for the lead's separate review)
 
 On a Boat box: `codex exec -m gpt-6.3-astra -c model_reasoning_effort='"high"' -s read-only -C <worktree> -o
-<worktree>/results/selfreview.md - < /home/user/selfreview_prompt.md`. Fix every MUST-FIX and rerun until it reports
+<worktree>/results/selfreview.md - < docs/cloud_leads/codex_review_prompt.md` (from the worktree root). Fix every MUST-FIX and rerun until it reports
 none; paste its final output into your report unedited.
 
 ## Report
