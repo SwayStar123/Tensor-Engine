@@ -332,10 +332,16 @@ def _offset_step(x):
     node = rebuild(x, ports) if ports else x
     op = Op("", tuple(_port(a.labels) for a in ports), _port(node.labels))
     definition = term.Defn(node)
-    if not core.row_facts(op, definition):
+    facts = core.row_facts(op, definition)
+    if not facts:
         return False
-    # Reductions over nonempty axes and lattice operations are total. Other scalar maps need the domain guard.
-    return (not isinstance(x, term.Co) or x.fn in ("max", "min") or scalar(op, definition).safe)
+    # Stay inside the operand envelope or a certified bounded image. Unrestricted arithmetic can overflow.
+    if isinstance(x, term.Red):
+        return x.how in ("mean", "max")
+    if isinstance(x, term.Stop) or x.fn in ("max", "min"):
+        return True
+    span = facts[node]
+    return span.lo is not None and span.hi is not None and scalar(op, definition).safe
 
 
 @fact

@@ -176,7 +176,7 @@ def _coefficients(g, y, mass=True):
     d = derive_for(g, ADAM)
     assert not d.unsettled and not d.issues and not d.unsound
     if mass:
-        assert any("positive mass" in s.name and "selected indices" in s.statement for s in d.stated)
+        assert any("positive mass" in s.name for s in d.stated)
         assert any("smooth live exponential rows" == s.name for s in d.stated)
     from tensor_engine.primitives.base import default_start, parameter_law
     laws = {op.param.name: (default_start(op), parameter_law(op)) for op in g.ops if op.param is not None}
@@ -524,7 +524,10 @@ def test_only_defined_offsets_can_be_erased(monkeypatch, distinct):
     one = t.Const((), 1.)
     bad = [t.co("div", one, t.Const((), 0.)), t.co("log", t.Const((), -1.)),
            t.co("sqrt", t.Const((), -1.)), t.Const((), np.array(float("nan")))]
-    for offset in bad:
+    folded = t.co("sub", shared, shared)
+    for _ in range(5):
+        folded = t.co("exp", folded)
+    for offset in [*bad, folded]:
         assert bounds.ratio(row(offset)) is None
     # No positive-log domain rule in the scalar safety guard yet.
     assert bounds.ratio(row(t.co("log", one))) is None
@@ -591,7 +594,8 @@ def test_masked_rows_require_execution_correspondence(extra):
     assert not core.row_facts(weights.producer, t.Defn(clean), 0, (axis,))
 
 
-def test_padded_logits_require_the_actual_row_support_certificate():
+@pytest.mark.parametrize("nested", [False, True])
+def test_padded_logits_require_the_actual_row_support_certificate(nested):
     from tensor_engine.defn import bounds, init
     from tensor_engine.primitives import of
     from tensor_engine.primitives.base import Base, EXACT
@@ -604,7 +608,8 @@ def test_padded_logits_require_the_actual_row_support_certificate():
     weights, values = clean.arg.args
     logits = bounds.ratio(weights).logits
     mean = t.red("mean", clean.over, logits)
-    bad = ratio(t.co("exp", t.co("sub", logits, mean)), clean.over)
+    centered = t.co("sub", logits, mean)
+    bad = t.softmax(centered, clean.over[0]) if nested else ratio(t.co("exp", centered), clean.over)
     out = t.red("sum", clean.over, t.co("mul", bad, values))
     ctx = SimpleNamespace(dtype=DT, size=lambda dim: dim.base_size, ratios={})
     xs = [torch.ones((1, 4, 4), dtype=DT)] * 2
@@ -615,8 +620,8 @@ def test_padded_logits_require_the_actual_row_support_certificate():
     assert init.base_value(None, op, out, bases, g) is None
 
 
-@pytest.mark.parametrize("cutoff", [-0.4999999403953552, -0.4])
-def test_rewritten_selection_needs_float_order_preservation(cutoff):
+@pytest.mark.parametrize("exponential", [False, True])
+def test_rewritten_selection_needs_float_order_preservation(exponential):
     from tensor_engine.primitives import of
     g = Graph()
     n, d = g.dim("n", base_size=4), g.dim("d", base_size=1)
@@ -624,22 +629,39 @@ def test_rewritten_selection_needs_float_order_preservation(cutoff):
     v = g.input("values", (n, d), encoding="dense")
     m, f = t.features(v.dims)
     x = t.Input((t.B, t.P, m), 0)
-    p = _probabilities(x)
+    p = (_probabilities(x) if exponential else
+         t.co("mul", t.co("mul", x, t.Const((), 3.)), t.Const((), 5.)))
     w = t.co("mul", t.Sel(p.labels, p, m, 2), p)
     out = t.ein((t.B, t.P, f), t.Input((*x.labels, f), 1), w)
     op = g.define(t.Defn(out), [s, v], "probe").producer
-    ctx = SimpleNamespace(dtype=torch.float32, buffer=None, ratios={}, factor=lambda op: 1., size=lambda d: d.base_size)
-    logits = torch.tensor([[[cutoff, -0.5, 0.5, -1.]]], dtype=ctx.dtype)
-    values = torch.tensor([[[[1.], [10.], [20.], [30.]]]], dtype=ctx.dtype, requires_grad=True)
-    source = interpret(t.Defn(out), op, [logits, values], None, ctx)
+    ctx = SimpleNamespace(dtype=torch.float32, buffer=None, ratios={}, size=lambda d: d.base_size,
+                          factor=lambda op: op.attrs.get("base_factor", 1.))
     scores = op.inputs[0].producer
-    stable = of(scores).defn(scores).executes_as([logits], None, ctx)
-    emitted = of(op).defn(op).executes_as([stable, values], None, ctx)
-    a, b = (torch.autograd.grad(y.sum(), values)[0] for y in (source, emitted))
     assert any("selected indices" in s.statement for s in g.stated)
-    if cutoff == -0.4:
-        torch.testing.assert_close(source, emitted)
-        torch.testing.assert_close(a, b)
-    else:
-        assert not torch.equal(a != 0, b != 0)
-        assert not torch.allclose(source, emitted)
+
+    def supports(a, b):
+        logits = torch.tensor([[[a, b, 2., 1.]]], dtype=ctx.dtype)
+        if exponential:
+            logits = torch.tensor([[[a, b, .5, -1.]]], dtype=ctx.dtype)
+        values = torch.tensor([[[[1.], [10.], [20.], [30.]]]], dtype=ctx.dtype, requires_grad=True)
+        source = interpret(t.Defn(out), op, [logits, values], None, ctx)
+        stable = of(scores).defn(scores).executes_as([logits], None, ctx)
+        emitted = of(op).defn(op).executes_as([stable, values], None, ctx)
+        u, v = (torch.autograd.grad(y.sum(), values)[0] for y in (source, emitted))
+        return torch.equal(u != 0, v != 0), torch.allclose(source, emitted)
+
+    near = (-0.4999999403953552, -0.5) if exponential else (1.500001072883606, 1.5000009536743164)
+    separated = (-0.4, -0.5) if exponential else (1.6, 1.5)
+    assert supports(*separated) == (True, True)
+    assert (False, False) in [supports(*near), supports(*near[::-1])]
+
+
+def test_row_facts_do_not_inherit_the_replaced_executor(monkeypatch):
+    from dataclasses import replace
+    from tensor_engine.activations import ACTIVATIONS
+    op, x, _ = inputs()
+    out = ratio(t.co("sigmoid", x), x.labels[-1:])
+    definition = t.Defn(out)
+    assert core.row_facts(op, definition)[out].simplex
+    monkeypatch.setitem(ACTIVATIONS, "sigmoid", replace(ACTIVATIONS["sigmoid"], torch=lambda a: a))
+    assert not core.row_facts(op, definition)

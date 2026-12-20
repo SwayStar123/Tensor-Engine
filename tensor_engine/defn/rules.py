@@ -257,7 +257,12 @@ def identity():
 POSITIVE_MASS = Stated(
     "positive mass in floating-point exponential rows",
     "Source and emitted rows retain finite positive total mass. Rounding (including underflow of individual "
-    "entries) preserves selected indices, including at ties, and the predicted scales of weights and gradients.")
+    "entries) preserves the predicted scales of weights and gradients.")
+
+
+SELECTION_ORDER = Stated(
+    "floating-point ranking correspondence",
+    "Rounding in the emitted score computation preserves the selected indices, including at cutoff ties.")
 
 
 SMOOTH_ROWS = Stated(
@@ -405,7 +410,7 @@ def _instruction(t, visit):
     if parts := selection.selected_sum(t):
         s, v, *_ = parts
         return Reading(t, (visit(s), visit(v)), program.selected(t, parts), summary(selection.selected, 2),
-                       domain=lambda op: selection.applies(op, parts))
+                       domain=lambda op: selection.applies(op, parts), premises=(SELECTION_ORDER,))
     match t:
         case term.Input():
             return Reading(t)

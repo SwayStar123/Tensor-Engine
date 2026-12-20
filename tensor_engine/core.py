@@ -443,10 +443,11 @@ def row_facts(op, defn, port=None, axes=()) -> dict:
     the VJP, smooth live nodes. Not a floating-point safety or uniform-floor test."""
     from .defn import reads, term
 
+    from .defn.scalar import _function
     from .primitives.base import MASKED, visible_keys
     if any((r := visible_keys(x)) and r.hidden == MASKED for x in op.inputs):
         return {}
-    if not all(map(finite_literal, term.walk(defn.out))):
+    if any(not finite_literal(x) or isinstance(x, term.Co) and _function(x) == "?" for x in term.walk(defn.out)):
         return {}
     wire, labels = reads.valued(op, defn, "row.facts")
     ids = {lab: i for i, lab in enumerate(labels)}
