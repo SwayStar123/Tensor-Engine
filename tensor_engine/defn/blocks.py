@@ -237,7 +237,11 @@ def _images(op, definition, index, shapes=None, inferred=None, unplaced=None, ru
     result = op.output.physical_layout if inferred is None else inferred
     out = definition.out
     views = _view_ids(out, index)
-    binding = (index, frames, index.key(result), out.labels, shapes is None,
+    # Only output bindings that override the label's own extent can
+    # change the obligations on a shared prefix when a suffix renames it.
+    overrides = tuple((lab, index.key(n)) for lab, n in _leaf_axes(result, out.labels).items()
+                      if lab.sort != term.FEATURE and index.key(n) != index.key(lab.extent))
+    binding = (index, frames, overrides, shapes is None,
                op.param.shape if op.param is not None else None, runtime is not None)
     code = views[out] if views[out] is not None else _image_key(out, index)
     key = binding, code
@@ -1175,8 +1179,8 @@ def _guarded_region(graph, readers):
             views = _view_ids(d.out, dimensions)
             chain = len(op.inputs) == 1 and isinstance(d.out, term.Move) and views[d.out] is not None
             evidence = None if chain else sequence(_range_evidence(op, nodes, frames))
-            # blocks.real proves nonamplification, hence also nonzero,
-            # even for closed arithmetic whose generic sign is unknown.
+            # blocks.real screens divisors and nonexpansion; a transport
+            # additionally needs the separate gain-floor certificate.
             for fmt in _PRECISIONS:
                 inputs = [levels.get((t, fmt), "0") for t in op.inputs]
                 level = (_view_level(op, d.out, views, fmt, inputs[0], gains) if chain else
@@ -1638,9 +1642,11 @@ def check_rules(graph, rules, derivation=None, *, executing=False, ratios=None):
         with reading(fresh=not executing), torch._C._DisableFuncTorch():
             retained = any(b.solved is not None or b.source is not None for b in keys.values())
             current = boundary(graph, retain_absence=retained)
-            effective = current
+            effective, revived = current, False
             if any(b.portable and not b.requires_rebind for b in keys.values()):
+                from ..parameterization import Status
                 live = graph.reaching()
+                revived = any(r.status is Status.UNREACHED and name in live.params for name, r in rules.items())
                 if live is not graph:
                     effective = boundary(live)
             solved = [b.solved.checks for b in keys.values() if b.solved is not None]
@@ -1654,7 +1660,7 @@ def check_rules(graph, rules, derivation=None, *, executing=False, ratios=None):
             runtime = frozenset().union(*(c.runtime for c in solved))
             transports = frozenset().union(*(c.transports for c in solved))
             available = {op.output.name for op in graph.ops if op.output.name in joins and _join(op) is not None}
-        invalid = (any(not b.accepts(current, effective) for b in keys.values()) or
+        invalid = (revived or any(not b.accepts(current, effective) for b in keys.values()) or
                    joins != available or not carrier.issubset(graph.tensors))
         checks = ExecutionChecks(joins, carrier, parameters, runtime, transports) if joins else None
     mismatched = next((name for name, r in rules.items() if r.param != name), None)
@@ -1707,18 +1713,64 @@ def check_parameters(graph, params, names, ratios, transposed, base, required):
             raise DerivationError(f"{name}: parameter storage does not establish the concat evidence")
 
 
-def check_runtime(checks, shapes, graph=None, model=None):
+def _precisions(tensors):
+    """Include the arithmetic chosen by autocast, not just storage."""
+    import torch
+    for x in tensors:
+        if x.is_floating_point():
+            yield x.dtype
+            device = x.device.type
+            if torch.is_autocast_enabled(device):
+                yield torch.get_autocast_dtype(device)
+
+
+def check_transports(graph, checks, factor, dtypes):
+    """The same composed lower bound at every concrete application.
+    The TP interpreter has symbolic (coefficient, power) scalars instead."""
+    from ..errors import DerivationError
+    from ..primitives import of
+    if not checks or not checks.transports:
+        return
+    previous = {}
+    precisions = set(dtypes) or {scalar._dtype(fmt) for fmt in _PRECISIONS[1:]}
+    for op in graph.ops:
+        if op.output.name not in checks.transports:
+            continue
+        d = term_for(of(op), op)
+        gain = factor(op) if op.has_factor else 1.
+        for dtype in precisions:
+            if gain is None or _gain_floor(op, d, gain, dtype, previous) == "?":
+                raise DerivationError(f"{op.output.name}: nonzero concat transport not established in {dtype}")
+
+
+def check_application(graph, rules, ratios, tensors):
+    """Bind the concrete build before changing a module or skipping optimizer groups."""
+    def factor(op):
+        if op.factor is not None:
+            return op.attrs.get("base_factor", 1.0) * op.factor.factor(ratios)
+
+    with reading(fresh=True):
+        checks = check_rules(graph, rules, ratios=ratios, executing=True)
+        if checks and checks.transports:
+            check_transports(graph, checks, factor, _precisions(tensors))
+        return checks
+
+
+def check_operand(graph, checks, op, xs, context):
+    """Validate the path once per actual arithmetic dtype in this forward reading."""
+    from .memo import table
+    if op.output.name not in checks.transports:
+        return
+    checked = table(check_operand).setdefault(graph, set())
+    needed = {context.dtype, *_precisions(xs)} - checked
+    if needed:
+        check_transports(graph, checks, context.factor, needed)
+        checked.update(needed)
+
+
+def check_runtime(checks, shapes, graph=None):
     """Bind the ranks used for runtime input-axis references."""
     from ..errors import DerivationError
-    if checks and checks.transports:
-        from ..primitives import of
-        previous = {}
-        for op in graph.ops:
-            if op.output.name in checks.transports:
-                d = term_for(of(op), op)
-                gain = model.factor(op) if op.has_factor else 1.
-                if _gain_floor(op, d, gain, model.ctx.dtype, previous) == "?":
-                    raise DerivationError(f"{op.output.name}: nonzero concat transport not established in {model.ctx.dtype}")
     if checks and checks.runtime:
         declared, concrete = [], []
         for name, rank in checks.runtime:

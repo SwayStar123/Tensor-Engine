@@ -1922,8 +1922,9 @@ def test_a_fully_pruned_pair_has_no_solved_execution_obligations():
     def groups(r):
         return param_groups(params, r, {}, .01, 1e-8, base_betas=(.9, .999), stock=True, graph=changed)
 
-    with pytest.raises(DerivationError, match="concat evidence changed"):
-        groups(rules)
+    for supplied in (rules, loaded):
+        with pytest.raises(DerivationError, match="concat evidence changed"):
+            groups(supplied)
     fresh = te.parameterize(te.derive_for(changed, te.ADAM), te.ADAM)
     assert {id(r["params"][0]) for r in groups(fresh)} == set(map(id, params.values()))
 
@@ -4335,3 +4336,79 @@ def test_a_projected_extent_is_interned_with_the_projected_dimension():
     expected = t.Label("k", t.POSITION, extent=("mul", projected.dims["s"], 2))
     assert actual.extent == expected.extent and {actual, original} == {expected, original}
     assert actual != original
+
+
+def test_renamed_position_prefixes_preserve_history_without_replaying_the_path(monkeypatch):
+    from tensor_engine.defn import blocks, layout
+    from unittest.mock import patch
+
+    def cost(n):
+        g = te.Graph()
+        p, j, r = [g.dim(k, base_size=m) for k, m in zip("pjr", (2, 2*n, 3))]
+        x = g.input("x", p, encoding="dense")
+        x.layout = ("batch", 5, p)
+        ops = [g.reshape(x, (p,), f"part{i}").producer for i in range(n)]
+        prim = primitives.of(ops[0])
+        labels = prim.defn(ops[0]).out.labels
+        before = labels[1]
+        roots = {}
+        value = t.Input(labels, 0)
+        for i, op in enumerate(ops):
+            new = t.Label(f"position{i}", t.POSITION, extent=5, width=1)
+            value = t.move((labels[0], new, labels[2]), t.Radix((before,), (new,), (5,)), value)
+            roots[op] = t.Defn(value)
+            before = new
+        a = g.concat([op.output for op in ops], (j,), "A")
+        v = g.input("v", (p, r), encoding="dense")
+        b = g.concat([v]*n, (j, r), "B")
+        g.loss(g.mix(a, b, j, "read"), MSE)
+        with monkeypatch.context() as edit, patch.object(layout, "_extent", wraps=layout._extent) as visits:
+            edit.setattr(prim, "defn", roots.__getitem__)
+            with patch.object(core, "ask", wraps=core.ask) as calls:
+                assert blocks.peers(g)[a.producer] is b.producer
+        wire = sum(int(c.args[0].split()[1]) for c in calls.call_args_list if c.args[0].startswith("blocks.images "))
+        return visits.call_count, wire
+
+    for a, b, c in zip(*map(cost, (8, 16, 24))):
+        assert 0 < b - a == c - b
+
+
+@pytest.mark.parametrize("disjoint", [True, False])
+def test_transport_precision_is_bound_at_forward_and_group_application(disjoint):
+    from tensor_engine.errors import LimitRefusal
+    from tensor_engine.torch_model import GraphModel, Shape, param_groups
+    from tensor_engine.tp.program import LimitModel
+    g, y = _two_blocks(disjoint)
+    a, b = y.producer.inputs
+    gain = g.scale(b, te.Mono.of(width=-1), "gain")
+    g.loss(g.mix(a, gain, g.dims["j"], "result"), MSE)
+    g = g.reaching()
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    base = {k: v.base_size for k, v in g.dims.items()}
+    model = GraphModel(g, d, rules, Shape(base, {"width": 2**32}, {}))
+    data = torch.ones(1, 1, 2)
+
+    def groups():
+        return param_groups(model, .01, 1e-8, base_betas=(.9, .999), stock=True)
+
+    def run():
+        return model(None, inputs={"x": data.to(model.ctx.dtype)})[0][0]
+
+    with torch.no_grad():
+        for param in model.parameters():
+            param.fill_(1)
+    grad, = torch.autograd.grad(run().sum(), model.params["W__0"])
+    assert bool(grad.count_nonzero()) == bool(groups()) == (not disjoint)
+    with torch.autocast("cpu", dtype=torch.float16):
+        for apply in (run, groups):
+            with pytest.raises(DerivationError, match="nonzero concat transport"):
+                apply()
+    model.half()
+    for apply in (run, groups):
+        with pytest.raises(DerivationError, match="nonzero concat transport"):
+            apply()
+
+    limit = LimitModel(g, d, rules, te.ADAM, base, virtual=2, sample=2)
+    with pytest.raises(LimitRefusal, match="along features"):
+        limit.forward(torch.ones(1, 1, dtype=torch.long), inputs={"x": data})

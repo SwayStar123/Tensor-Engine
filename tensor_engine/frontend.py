@@ -1285,11 +1285,11 @@ class Traced:
         ``rescaled`` ones the RMS the module's own tensor is scaled to. Under a unit gauge's rules (`unit_rules`) every
         non-zero base init is unit, not the module's (unit scaling; `parameter_multipliers` carries the base gains).
         ``scale`` must be the one the model is built at; ``confirmed`` as `torch_bridge.param_groups` takes it."""
-        from .defn.blocks import check_rules
+        from .defn.blocks import check_application
         law = InitLaw(init_law)
         unit = unit_rules(rules)
         built, ratios = self._check_built_at(model, scale, frozenset())
-        check_rules(self.graph, rules, ratios=ratios)
+        check_application(self.graph, rules, ratios, model.parameters())
         growing = {op.param.name for op in self.graph.ops if op.param is not None and contracted(op).axes}
 
         plan = []
@@ -1344,8 +1344,8 @@ class Traced:
         """Each parameter's non-unit multiplier at ``ratios``, by its original name (`check_multiplier`-checked); under
         a unit gauge's rules times its unit factor (`unit_factors`, from ``derivation`` at ``seq_len`` and the init
         law of `init_`); ``confirmed`` as `torch_bridge.param_groups` takes it."""
-        from .defn.blocks import check_rules
-        check_rules(self.graph, rules, ratios=ratios)
+        from .defn.blocks import check_application
+        check_application(self.graph, rules, ratios, model.parameters())
         unit = self.unit_factors(model, rules, ratios, derivation, seq_len, init_law) if unit_rules(rules) else {}
         multipliers = {}
         for stored_name, _ in model.named_parameters(remove_duplicate=False):

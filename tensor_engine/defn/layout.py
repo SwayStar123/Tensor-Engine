@@ -256,6 +256,27 @@ def _windows(ix, source):
     return tuple(result)
 
 
+class _Frame:
+    """Persistent label bindings. A movement owns only its writes;
+    counts may still read names dropped several movements ago."""
+
+    def __init__(self, base=None, initial=None):
+        self.base = base
+        self.local = initial if initial is not None else {}
+
+    def get(self, lab, default=None):
+        frame = self
+        while frame is not None and lab not in frame.local:
+            frame = frame.base
+        return default if frame is None else frame.local[lab]
+
+    def __contains__(self, lab):
+        return self.get(lab) is not None
+
+    def __getitem__(self, lab):
+        return self.get(lab)
+
+
 def _move(op, defn, layouts):
     """A verified storage layout, leaving selections without an established position extent unplaced."""
     out = defn.out
@@ -265,10 +286,9 @@ def _move(op, defn, layouts):
         return None
     from .memo import CountMemo, TupleIndex, table
     cache = table(_move)
-    memo = cache.setdefault(CountMemo, CountMemo(term.Label))
     index = cache.setdefault(TupleIndex, TupleIndex())
     source = term.view_source(out)
-    prefixes = None
+    prefixes, previous = None, None
     if source is not None:
         prefixes = cache.setdefault(index.key(layouts[0]), {})
         nodes, cursor = [], out
@@ -276,20 +296,22 @@ def _move(op, defn, layouts):
             nodes.append(cursor)
             cursor, = cursor.args
         nodes.reverse()
-        axes = prefixes[cursor].copy() if cursor in prefixes else _source(source.labels, layouts[0])
+        previous = prefixes.get(cursor)
+        initial = {} if previous is not None else _source(source.labels, layouts[0])
     else:
         nodes = term.walk(out)
         sources = [t for t in nodes if isinstance(t, term.Input)]
         if len(sources) != 1 or any(isinstance(t, (term.Ein, term.Rec, term.Param)) for t in nodes):
             return None
-        axes = _source(sources[0].labels, layouts[0])
-    if axes is None:
+        initial = _source(sources[0].labels, layouts[0])
+    if initial is None:
         return None
-    bound = cache.setdefault("bindings", {})
-    dirty = bound.keys() | axes.keys()
+    axes = _Frame(previous, initial)
+    memo, bound = cache.setdefault(previous, (CountMemo(term.Label), {}))
+    dirty = bound.keys() | initial.keys()
 
     def assign(lab, sizes):
-        axes[lab] = sizes
+        axes.local[lab] = sizes
         dirty.add(lab)
 
     def extent(expr):
@@ -339,10 +361,9 @@ def _move(op, defn, layouts):
                 if windows is None:
                     return None
                 assign(ix.window, windows)
-        # A complete binding fits in the cost of the node's label list.
-        # Do not copy an ever growing history of dropped coordinate names.
-        if prefixes is not None and len(axes) <= len(t.labels):
-            prefixes[t] = axes.copy()
+        if prefixes is not None:
+            prefixes[t] = axes
+            axes = _Frame(axes)
     layout = []
     for lab in out.labels:
         if isinstance(lab.extent, tuple) and lab.extent[0] == "resize" and lab.sort != term.POSITION:

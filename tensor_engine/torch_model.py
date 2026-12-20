@@ -30,7 +30,7 @@ import torch
 import torch.nn.functional as F
 
 from .assumptions import Assumptions
-from .defn.blocks import check_execution, check_rules, check_runtime
+from .defn.blocks import check_execution, check_operand, check_rules, check_runtime
 from .defn.memo import reading as structural_reading
 from .exponents import Mono, moved
 from .graph import DENSE, Graph, Op, Tensor
@@ -622,7 +622,7 @@ class GraphModel(torch.nn.Module):
             value = value.to(dtype) if value.is_floating_point() else value
             values[inp] = value
             self._runtime_shapes[inp.name] = tuple(value.shape)
-        check_runtime(self._block_checks, self._runtime_shapes, self.graph, self)
+        check_runtime(self._block_checks, self._runtime_shapes, self.graph)
         self._walk(lambda op, layer: self._run(op, values, layer, recorded if record else None), values)
         return [values[t] for t in self.graph.loss_inputs], recorded
 
@@ -639,13 +639,14 @@ class GraphModel(torch.nn.Module):
         self._block_checks = check_rules(self.graph, self.rules, self.derivation, executing=True)
         if self._block_checks and op not in self.graph.ops:
             raise DerivationError("the operation is not part of the graph with concat evidence")
-        check_runtime(self._block_checks, getattr(self, "_runtime_shapes", {}), self.graph, self)
+        check_runtime(self._block_checks, getattr(self, "_runtime_shapes", {}), self.graph)
         return self._execute(op, xs, layer)
 
     def _execute(self, op: Op, xs, layer: int) -> torch.Tensor:
         """One instruction in an already bound reading."""
         w = None if op.param is None else self.used_parameter(op, layer)
         if self._block_checks:
+            check_operand(self.graph, self._block_checks, op, xs, self.ctx)
             check_execution(op, xs, w, self._block_checks, self._dim_size, self.factor)
         out = of(op).run(op, xs, w, replace(self.ctx, buffer=lambda name: self.fixed_buffer(name, layer)))
         return out * self.op_scale[(op, layer)] if (op, layer) in self.op_scale else out
