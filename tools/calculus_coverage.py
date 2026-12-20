@@ -48,59 +48,53 @@ class NoProbe(Exception):
     pass
 
 
-def arguments(schema, n, batched):
-    """Use distinct projections for peer tensors, the feature axis for reductions."""
-    fields = {a.name: a for a in schema.arguments}
-    spatial = next(((fields[k].N or 2) // divisor for k, divisor in
-                    (("kernel_size", 1), ("output_size", 1), ("padding", 2)) if k in fields), 0)
-    shape = (BATCH, 1, n) if batched else (BATCH, n // 2**spatial, *([2] * spatial))
-    sizes = dict(size=shape, stride=[n, 1], dims=[1, 0], dim=[1], repeats=[1, 2],
-                 split_sizes=[n // 2] * 2, normalized_shape=[n], pad=[1, 1])
-    if spatial:
-        sizes.update(stride=[1] * spatial, dilation=[1] * spatial, padding=[0] * spatial,
-                     output_padding=[0] * spatial, kernel_size=[2] * spatial, output_size=[1] * spatial)
-        if "padding" in fields and fields["padding"].N == 2 * spatial:
-            sizes["padding"] = [1] * (2 * spatial)
-    if "kernel_size" in fields and "output_size" in fields:  # one flattened patch
-        shape = (BATCH, n, 1)
-        sizes["output_size"] = sizes["kernel_size"]
-    values = dict(dim=-1, index=0, N=BATCH, C=n, HxW=1, training=True, train=True,
-                  eps=1e-5, p=0.25, rounding_mode="trunc")
+def candidates(schema, n):
+    """Try shape witnesses by type and list cardinality. Slot names only bind keyword arguments."""
     args, kwargs = [], {}
-    for a in schema.arguments:
-        key, argtype = a.name, str(a.type)
+    types = [str(a.real_type) for a in schema.arguments]
+    defaults = {"int": 1, "bool": "Optional[Tensor]" in types, "float": 0.25, "number": 2}
+    for a, t in zip(schema.arguments, types):
         if a.alias_info and a.alias_info.is_write:
-            raise NoProbe(f"writable argument {key}")
-        if a.has_default_value() and key != "min":
-            if key in ("dim", "keepdim"):
-                kwargs[key] = True if key == "keepdim" else [1] if "List" in argtype else -1
+            raise NoProbe(f"writable argument {a.name}")
+        if a.has_default_value() and t not in ("Optional[number]", "Optional[Tensor]"):
+            if t == "int" and types.count(t) == 1 and a.default_value == 0:
+                kwargs[a.name] = 1
             continue
-        if key in ("index", "indices", "mask", "condition", "grid", "running_mean", "running_var",
-                   "grad_output", "grad_out", "offsets") and "Tensor" in argtype:
-            raise NoProbe(f"requires a specific {argtype} for {key}")
-        if argtype == "Tensor" or argtype == "Optional[Tensor]" and key == "min":
-            value = "matrix" if key == "mat2" else "peer" if "x" in args else "x"
-            if key == "src" and "index" in fields:
-                value = "slice"
-        elif argtype == "List[Tensor]":
+        if t == "Tensor" or t == "Optional[Tensor]" and a.has_default_value():
+            if "peer" in args and a.has_default_value():
+                continue
+            if "peer" in args and (types.count("Tensor") != 3 or "Optional[Tensor]" in types):
+                raise NoProbe(f"no shape or dtype witness for additional tensor {a.name}")
+            value = "matrix" if "peer" in args else "peer" if "x" in args else "x"
+        elif t == "List[Tensor]":
             value = "peers"
-        elif key in sizes and "List" in argtype:
-            value = sizes[key]
-        elif key in values:
-            value = values[key]
-        elif argtype.startswith("Optional") and key != "min":
-            value = None
-        elif argtype in ("int", "bool", "float", "number", "Optional[number]"):
-            value = {"int": 1, "bool": False, "float": 0.25}.get(argtype, 2)
+        elif t in ("List[int]", "Optional[List[int]]"):
+            value = [1] * a.N if a.N else "sizes"
+        elif t in defaults:
+            value = defaults[t]
+        elif t.startswith("Optional"):
+            value = 2 if t == "Optional[number]" else None
         else:
-            raise NoProbe(f"cannot generate {a}")
+            raise NoProbe(f"cannot generate {a.name}: {t}")
         if a.kwarg_only:
-            kwargs[key] = value
+            kwargs[a.name] = value
         else:
             args.append(value)
     if "x" not in args and "peers" not in args:
         raise NoProbe("no activation input")
-    return shape, args, kwargs
+    if types.count("int") > 2 and "Optional[Tensor]" in types:
+        raise NoProbe("no witness relating tensor extents to integer counts")
+    shapes = [(BATCH, n)]
+    if "peer" in args:
+        shapes.append((BATCH, 1, n))
+    if any(isinstance(v, list) or v == "sizes" for v in args):
+        shapes.extend((BATCH, n // 2**k, *([2] * k)) for k in (1, 2, 3))
+    for shape in shapes:
+        for sizes in ([1], list(shape), [1, 0], [2, 2]) if "sizes" in args else (None,):
+            values = [sizes if a == "sizes" else a for a in args]
+            yield shape, values, kwargs
+            if len(shape) == 2 and "peer" in values and "matrix" not in values:
+                yield shape, ["matrix" if a == "peer" else a for a in values], kwargs
 
 
 class Dispatch(TorchDispatchMode):
@@ -110,26 +104,29 @@ class Dispatch(TorchDispatchMode):
 
 
 class Sandwich(nn.Module):
-    def __init__(self, n, op=None, fn=torch.tanh, batched=False):
+    def __init__(self, n, op=None, fn=torch.tanh, trial=0):
         super().__init__()
         self.left = nn.Linear(n, n, bias=False)
-        self.fn, self.batched = fn, batched
-        self.shape, self.args, self.kwargs = arguments(op._schema, n, batched) if op else ((BATCH, n), ["x"], {})
-        if any(a in ("peer", "peers", "slice") for a in self.args) or batched:
-            self.peer = nn.Linear(n, n, bias=False)
-        if "matrix" in self.args and not batched:
+        self.fn = fn
+        self.shape, self.args, self.kwargs = (list(candidates(op._schema, n))[trial] if op else
+                                              ((BATCH, n), ["x"], {}))
+        if "matrix" in self.args:
             self.matrix = nn.Linear(n, n, bias=False)
-        for self.integral in (False, True) if fn is op else (False,):
+        if "peer" in self.args or "peers" in self.args:
+            self.peer = nn.Linear(n, n, bias=False)
+        for self.integral in (False, True) if fn is op and not self.kwargs and all(
+                str(a.real_type) in ("Tensor", "number") for a in op._schema.arguments) else (False,):
             args = self.operands(torch.randn(BATCH, n))
             with torch.no_grad(), Dispatch() as seen:
                 seen.calls = []
                 try:
                     y = fn(*args, **self.kwargs)
                     break
-                except (TypeError, RuntimeError, ValueError) as error:
+                except (TypeError, RuntimeError, ValueError, IndexError) as error:
                     reason = str(error).split("\n")[0]
         else:
             raise NoProbe(reason)
+        self.dispatch = list(map(str, seen.calls))
         if op and fn is not op and seen.calls != [op]:
             raise NoProbe("different overload")
         self.unpack = isinstance(y, (list, tuple))
@@ -149,13 +146,12 @@ class Sandwich(nn.Module):
             return y.reshape(self.shape) if len(self.shape) != 2 else y
 
         values = {"x": project(self.left)}
+        if hasattr(self, "matrix"):
+            values["matrix"] = self.matrix.weight
         if hasattr(self, "peer"):
-            peer = values["peer"] = project(self.peer)
+            peer = project(self.peer)
+            values["peer"] = peer.transpose(-1, -2) if self.shape[1] == 1 and len(self.shape) == 3 else peer
             values["peers"] = [values["x"], peer]
-            if "slice" in self.args:
-                values["slice"] = peer[:, 0]
-        if "matrix" in self.args:
-            values["matrix"] = peer.transpose(-1, -2) if self.batched else self.matrix.weight
         return [values.get(a, a) if isinstance(a, str) else a for a in self.args]
 
     def probe_site(self, args):
@@ -171,13 +167,13 @@ class Sandwich(nn.Module):
 def probe(op):
     # Dynamo retains Python targets. Use a public spelling only for a verified one-op dispatch.
     name = op._schema.name.split("::")[1]
-    for batched in (False, True) if any(a.name == "mat2" for a in op._schema.arguments) else (False,):
+    for trial, _ in enumerate(candidates(op._schema, WIDTHS[0])):
         for fn in (getattr(torch, name, None), getattr(nn.functional, name, None), op):
             if not callable(fn):
                 continue
             try:
-                def build(width, fn=fn, batched=batched):
-                    return Sandwich(width, op, fn, batched)
+                def build(width, fn=fn, trial=trial):
+                    return Sandwich(width, op, fn, trial)
                 for n in (*WIDTHS, frontend._third_value("width", *WIDTHS)):
                     build(n)(torch.randn(BATCH, n))
                 return build
@@ -213,7 +209,9 @@ class Evidence:
         self.targets, self.sites, self.nodes, self.rules = {}, {}, defaultdict(set), defaultdict(set)
         self.terms, self.steps, self.hand, self.uncertain = set(), set(), set(), set()
         self.transforms, self.info = defaultdict(dict), {}
-        self.visiting = self.transform = None
+        self.visiting = self.transform = self.fn = None
+        self.expected = set()
+        self.replacements = False
 
     def record(self, name, rule):
         self.rules[name].add(rule)
@@ -248,6 +246,8 @@ class Evidence:
         if code is frontend._fx_trace.__code__ and event == "return" and result is not None and not self.targets:
             self.sites = {n: n.name for n in local["exported"].graph.nodes if middle(n)}
             self.targets = {name: n.target for n, name in self.sites.items()}
+            self.replacements = any(torch.Tag.core in getattr(n.target, "tags", ()) and
+                                    isinstance(n.meta.get("example_value"), torch.Tensor) for n in self.sites)
         elif code is frontend._Builder.visit.__code__ and middle(local["n1"]):
             ops = local["self"].g.ops
             if event == "call":
@@ -285,26 +285,24 @@ class Evidence:
     def report(self, op, stock, status, reason, failed=None):
         row = dict(self.info)
         if stock:
-            calls = [v for t, v in self.transforms.items() if type(t) is type(self.transform)]
+            calls = [self.transforms[t] for t in self.expected]
             rules = sorted({name for group in calls for name in group.values()})
-            credit = "derived" if any({"entry", "first_step"} <= v.keys() for v in calls) else "no_probe"
+            credit = "derived" if calls and all({"entry", "first_step"} <= v.keys() for v in calls) else "no_probe"
         else:
             rules = {name: sorted(self.rules[name]) for site, names in self.nodes.items()
                      for name in names | {site} if self.rules[name]}
             row["export"] = {name: getattr(t, "__qualname__", str(t)) for name, t in self.targets.items()}
             parts = {site: self.verdict(site) for site in self.targets.keys() | self.nodes.keys()}
-            if failed is not None:
-                for site in parts:
-                    if failed == site or failed in self.nodes[site]:
-                        parts[site] = status
-                        break
-                else:
-                    if status == "refused":
-                        status, reason = "no_probe", f"outside probe site: {reason}"
+            for site in parts:
+                if failed == site or failed in self.nodes[site]:
+                    parts[site] = status
+                    break
+            else:
+                if status == "refused":
+                    status, reason = "no_probe", f"unattributed to probe site: {reason}"
             order = ("derived", "hand", "no_probe", "refused", "crash")
             credit = max(parts.values(), key=order.index, default="no_probe")
-            if op not in self.targets.values() and any(torch.Tag.core in getattr(t, "tags", ())
-                                                       for t in self.targets.values()):
+            if not {op, self.fn}.intersection(self.targets.values()) and self.replacements:
                 row.update(parts=parts, worst=credit)
                 if not status or status in parts.values():
                     status = "decomposed"
@@ -318,7 +316,8 @@ class Evidence:
 def run(build, stock, evidence):
     model = build(WIDTHS[0])
     if not stock:
-        evidence.info.update(nondifferentiable=model.nondiff, integral_input=model.integral)
+        evidence.fn = model.fn
+        evidence.info.update(nondifferentiable=model.nondiff, integral_input=model.integral, dispatch=model.dispatch)
     traced = trace(build, lambda m: (torch.randn(BATCH, m.left.in_features),), WIDTHS, {"x": "BF"},
                    objective=MSE, use_export=True)
     optimizer, betas, lr = ADAM, DEFAULT_BETAS, 1.
@@ -336,8 +335,10 @@ def run(build, stock, evidence):
         betas = defaults.get("betas", (defaults.get("momentum", DEFAULT_BETAS[0]), DEFAULT_BETAS[1]))
     d = derive_for(traced.graph, optimizer)
     rules = parameterize(d, optimizer)
-    if stock and transform and any(r.stock != transform.stock for r in rules.values()):
-        return "unmapped", "rendered update has no matching stock binding"
+    if stock:
+        evidence.expected = {r.update[0] for r in rules.values()}
+        if transform and any(r.stock != transform.stock for r in rules.values()):
+            return "unmapped", "rendered update has no matching stock binding"
     shape = Shape(traced.base_sizes, traced.ratios(traced.bases), {})
     step_constants(GraphModel(traced.graph, d, rules, shape), optimizer, batch=BATCH, betas=betas,
                    base_lr=lr, data=DataLaw(gaussian_target_rms=1.))
@@ -345,8 +346,9 @@ def run(build, stock, evidence):
         names = set().union(*evidence.nodes.values())
         emitted = [o for o in traced.graph.ops if o.output.name in names]
         evidence.info["kinds"] = sorted({o.kind for o in emitted})
-        if model.nondiff and emitted:
-            evidence.info["disconnected"] = not gradient_tracked(traced.graph)[emitted[-1].output.name]
+        selected = [o.output.name for o in emitted if traced.tensor_nodes.get(o.output.name) in evidence.targets]
+        if len(selected) == 1:
+            evidence.info["disconnected"] = not gradient_tracked(traced.graph)[selected[0]]
     return None, None
 
 
@@ -395,7 +397,7 @@ def main():
     ops = {str(op): measure(op) for op in universe()}
     opts = {cls.__name__: measure(stock=cls) for cls in sorted(optimizers, key=lambda c: c.__name__)}
     discrete = Counter(r["class"] for r in ops.values() if r.get("nondifferentiable"))
-    disconnected = sum(r.get("disconnected", False) for r in ops.values())
+    disconnected = sum(r.get("disconnected", False) for r in ops.values() if r.get("nondifferentiable"))
     descriptors = {key: r.get("engine", r) for key, r in opts.items()}
     kinds = sorted({k for row in ops.values() for k in row.get("kinds", ())})
     data = dict(master=sha, head=git("rev-parse", "HEAD"), torch=torch.__version__, verified_core=core.available(),
