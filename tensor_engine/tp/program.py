@@ -69,7 +69,7 @@ from ..primitives import of
 from ..primitives.base import sign_symmetric_draw, weight_std
 from ..provenance import source
 from ..sde import Undetermined
-from ..defn.blocks import check_rules
+from ..defn.blocks import check_rules, check_runtime
 from ..torch_model import AxisRatios, Shape
 from . import BASE_EPS
 from .claim_bridge import gaussian_weight_power, sum_power
@@ -635,7 +635,7 @@ class LimitModel:
         """One forward pass on the tape; returns {(tensor, layer): Node}. Graph inputs are built by their
         encoding (`torch_ops.ENCODINGS`) from ``tokens`` (batch, positions), or given in ``inputs`` (name ->
         (batch, positions, *dims)), as `GraphModel.forward`."""
-        check_rules(self.source, self.rules, ratios=self.ratios)
+        checks = check_rules(self.source, self.rules, ratios=self.ratios)
         self.tape.clear()
         self.batch, self.positions = tokens.shape
         values: dict[tuple, Node] = {}
@@ -668,6 +668,7 @@ class LimitModel:
             if len(axes) != x.ndim:
                 raise ValueError(f"input {t.name!r}: TP physical rank {x.ndim} does not match axes {axes}")
             values[(t.name, 0)] = Node.leaf(Series.of(x), axes, tuple(x.shape), t.name)
+        check_runtime(checks, self._runtime_shapes)
         self._batch = {k: v.ids if isinstance(v, LookupInput) else v.value.coef(0) for k, v in values.items()}
         self._same_batch = None
         if step == 0:

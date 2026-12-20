@@ -869,9 +869,9 @@ def load_rules(data: Mapping) -> LoadedRules:
     portable rules do not carry the graph bindings that validate block restrictions."""
     if data.get("schema_version") != SCHEMA_VERSION:
         raise ValueError(f"unsupported rules schema version {data.get('schema_version')!r}")
-    from .defn.blocks import Bindings
+    from .defn.blocks import Bindings, RuleMap
     bindings = Bindings(None, None, requires_rebind=data.get("requires_block_evidence") is not False)
-    result = {}
+    result = RuleMap(bindings)
     provenance = {}
     limits = tuple(_load_ray_limit(entry) for entry in data.get("ray_limits", ()))
     for name, parameter in data["parameters"].items():

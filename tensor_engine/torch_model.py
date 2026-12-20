@@ -30,7 +30,7 @@ import torch
 import torch.nn.functional as F
 
 from .assumptions import Assumptions
-from .defn.blocks import check_execution, check_rules
+from .defn.blocks import check_execution, check_rules, check_runtime
 from .defn.memo import reading as structural_reading
 from .exponents import Mono, moved
 from .graph import DENSE, Graph, Op, Tensor
@@ -622,6 +622,7 @@ class GraphModel(torch.nn.Module):
             value = value.to(dtype) if value.is_floating_point() else value
             values[inp] = value
             self._runtime_shapes[inp.name] = tuple(value.shape)
+        check_runtime(self._block_checks, self._runtime_shapes)
         self._walk(lambda op, layer: self._run(op, values, layer, recorded if record else None), values)
         return [values[t] for t in self.graph.loss_inputs], recorded
 

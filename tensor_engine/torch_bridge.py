@@ -86,7 +86,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         raise ValueError(f"base_betas must contain beta1 and beta2, got {base_betas}")
     engine_name = engine_name or (lambda key: key)
     if checks:
-        check_parameters(graph, params, engine_name, application, transposed, storage_base)
+        check_parameters(graph, params, engine_name, application, transposed, storage_base, checks.parameters)
     if optimizer is not None:
         graph = refreshed(graph)            # the routed support param_geometry reads, as a derive reads it
     sides = stream_sides(graph) if optimizer is not None else {}

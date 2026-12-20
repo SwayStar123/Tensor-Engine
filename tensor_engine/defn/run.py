@@ -328,7 +328,10 @@ class _Interpreter:
                 n = tensor.shape[i]
                 if isinstance(ix, Mod):
                     m = n if ix.extent is None else self._count(ix.extent)
-                    ids = (torch.arange(m, device=tensor.device) - self._count(ix.shift)) % n
+                    # Reduce in exact integer arithmetic before subtraction:
+                    # converting a large shift to int64 can overflow or wrap.
+                    shift = self._count(ix.shift)
+                    ids = (torch.arange(m, device=tensor.device) - (shift % n if n else shift)) % n
                 else:
                     raw = range(n)[ix.ids] if isinstance(ix.ids, slice) else ix.ids
                     ids = torch.tensor(raw, dtype=torch.long, device=tensor.device)

@@ -151,7 +151,7 @@ def _leaf_axes(shape, labels):
     return result
 
 
-def _images(op, definition, index, shapes=None, inferred=None, dimensions=None):
+def _images(op, definition, index, shapes=None, inferred=None, dimensions=None, runtime=None):
     """Project physical occurrence references and count expressions, not
     their lengths. A Mod without an extent references its actual operand,
     whereas a count reads the interpreter's last binding for the label."""
@@ -159,7 +159,7 @@ def _images(op, definition, index, shapes=None, inferred=None, dimensions=None):
     if not any(isinstance(n, term.Move) for n in nodes):
         return True
     program, frames, latest, static = ["?"], {}, {}, {}
-    abstract, dynamic = {}, CountMemo(term.Label)
+    abstract, atoms, dynamic = {}, {}, CountMemo(term.Label)
     required, result = False, None
 
     def emit(instruction):
@@ -171,11 +171,15 @@ def _images(op, definition, index, shapes=None, inferred=None, dimensions=None):
             dimensions.append(value)
         if isinstance(value, Dim) and value.extent is not None:
             value = value.extent
-        if isinstance(value, int):
-            return emit(f"n {int(value)}") if value >= 0 else 0
-        if isinstance(value, (Dim, tuple)) or value == "batch":
-            return emit(f"a {index.key(value)}")
-        return 0
+        if isinstance(value, int) and value >= 0:
+            tag = f"n {int(value)}"
+        elif isinstance(value, (Dim, tuple)) or value == "batch":
+            tag = f"a {index.key(value)}"
+        else:
+            return 0
+        if tag not in atoms:
+            atoms[tag] = emit(tag)
+        return atoms[tag]
 
     def optional(n):
         return "0" if n is None else f"1 {n}"
@@ -229,6 +233,18 @@ def _images(op, definition, index, shapes=None, inferred=None, dimensions=None):
                         pending.extend([x, x.extent])
                         continue
                     slot = slots[id(x.extent)][1]
+            elif isinstance(x, tuple) and x[0] == "input" and bound and shapes is None:
+                # A runtime count is an index into a graph input's shape.
+                # A missing input has no slots. Reuse the verified signed
+                # gather law and replay its rank evidence before execution.
+                if runtime is None or len(x) != 3 or type(x[2]) is not int:
+                    slot = 0
+                else:
+                    ranks, used = runtime
+                    rank = ranks.get(x[1], 0)
+                    used.add((x[1], rank))
+                    emit(f"g {atom(rank)} 1 {x[2]}")
+                    slot = atom(x)
             elif not isinstance(x, tuple) or x[0] == "input":
                 slot = atom(x)
             else:
@@ -612,7 +628,10 @@ def _guarded_region(graph, readers):
     Restrict exact facts to components whose whole execution is guarded."""
     from ..primitives import of
     if not readers:
-        return set(), set()
+        return set(), set(), frozenset()
+    ranks = {t.name: len(t.physical_layout) for t in graph.tensors.values()
+             if t.producer is None and t.physical_layout is not None}
+    references = defaultdict(set)
     edges = _dependencies(graph)
     needed = _connected(edges, (op.output for op in readers))
     _, tables = snapshot([op.attrs for op in graph.ops if op.output in needed])
@@ -634,7 +653,8 @@ def _guarded_region(graph, readers):
             attached = [*op.output.dims, *(dim for x in op.inputs for dim in x.dims),
                         *(op.param.shape if op.param is not None else ())]
             # Include dimensions occurring only inside movement counts.
-            if not _images(op, d, dimensions, dimensions=attached) or "parameter_map" in op.attrs:
+            if (not _images(op, d, dimensions, dimensions=attached, runtime=(ranks, references[op.output]))
+                    or "parameter_map" in op.attrs):
                 # A recorded view exposes its axes but not a uniform range proof.
                 missing.add(op.output)
             declared = sequence(1 + dimensions.key(dim) for dim in attached)
@@ -700,7 +720,9 @@ def _guarded_region(graph, readers):
         guards = sequence(int(x in needed and x not in failed) for x in ids)
         return marked if core.ask(f"blocks.component {claims} {guards} {wire}") == "true" else set()
 
-    return approved(missing | unplaced), approved(unplaced) if unplaced else needed
+    seen = approved(missing | unplaced)
+    runtime = frozenset(ref for t in seen for ref in references.get(t, ()))
+    return seen, approved(unplaced) if unplaced else needed, runtime
 
 
 class Plan(NamedTuple):
@@ -709,6 +731,7 @@ class Plan(NamedTuple):
     forward: dict
     guarded: dict
     region: tuple
+    runtime: frozenset
 
 
 @dependent
@@ -775,7 +798,7 @@ def _plans(graph, native, length):
         if k * n * m > 2 * n * m + k * (n + m):
             # Neither total adjoint can have an exclusive path. Keep the unresolved statement.
             del forward[reader]
-    seen, placed = _guarded_region(graph, forward)
+    seen, placed, runtime = _guarded_region(graph, forward)
     for join in list(found):
         if join.output not in placed:
             pending.add(join)
@@ -802,12 +825,14 @@ def _plans(graph, native, length):
                 params.add(op.param.name)
     region = (frozenset(t.name for t in before | after if t in seen), frozenset(params & seen))
     return Plan(found, pending, {op: v for op, v in forward.items() if op.output in seen},
-                {op: peer for op, peer in found.items() if op.output in seen}, region)
+                {op: peer for op, peer in found.items() if op.output in seen}, region, runtime)
 
 
 class ExecutionChecks(NamedTuple):
     joins: frozenset[str]
     carrier: frozenset[str]
+    parameters: frozenset[str]
+    runtime: frozenset
 
 
 class Boundary(NamedTuple):
@@ -849,7 +874,7 @@ def boundary(graph):
         d = term_for(of(op), op)
         programs.append(None if d is None else (term.walk(d.out, auxiliary=True), d))
     syntax, data = snapshot(programs, syntax=True)
-    pairs, pending, forward, guarded_pairs, support = _current(graph)
+    pairs, pending, forward, guarded_pairs, support, runtime = _current(graph)
     # Proof references are relative to the program. A structural graph copy
     # has different Python identities, not different wiring or cuts.
     ids = {op: i for i, op in enumerate(graph.ops)}
@@ -860,15 +885,25 @@ def boundary(graph):
     # also contains unreachable consumers or parameter uses.
     joins = {*pairs, *pairs.values(), *(op for pair, _ in forward.values() for op in pair)}
     carrier = _connected(_dependencies(graph), (op.output for op in forward)) if forward else ()
+    # Only parameters supplying a checked layout or carrier have storage
+    # obligations. A shared allocation is identified by its parameter name.
+    inputs = {op.output for op in joins}
+    parameters = set()
+    for op in reversed(graph.ops):
+        if op.output in inputs or op.output in carrier:
+            inputs.update(op.inputs)
+            if op.param is not None:
+                parameters.add(op.param.name)
     checks = ExecutionChecks(frozenset(op.output.name for op in joins),
-                             frozenset(op.output.name for op in graph.ops if op.output in carrier))
+                             frozenset(op.output.name for op in graph.ops if op.output in carrier),
+                             frozenset(parameters), runtime)
     return Boundary(core.available(), nodes, tuple(map(table_key, tables)), objectives,
                     syntax, tuple(map(table_key, data)), proofs, checks)
 
 
 def has_candidates(graph):
-    found, pending, _, _, _ = _current(graph)
-    return bool(found or pending)
+    plan = _current(graph)
+    return bool(plan.pairs or plan.pending)
 
 
 def joins(graph):
@@ -1010,7 +1045,7 @@ def stated(graph, op, premises):
     if REPRESENTATIVE_SELECTION not in premises:
         return premises
     revision()
-    found, pending, _, exact, (tensors, _) = _current(graph)
+    found, pending, _, exact, (tensors, _), _ = _current(graph)
     if op.output.name in tensors and ZERO_PRODUCTS not in premises:
         premises = (*premises, ZERO_PRODUCTS)
     if op in pending:
@@ -1084,6 +1119,14 @@ def check_binding(d, *, export=False, require_current=False):
         raise DerivationError(f"{unavailable}concat evidence changed since solving; derive again")
 
 
+class RuleMap(dict):
+    """Execution evidence also belongs to an empty parameter mapping."""
+
+    def __init__(self, bindings):
+        super().__init__()
+        self.block_bindings = bindings
+
+
 def bindings_for(d):
     distinct = d.source is not None and d.source is not d.graph
     return Bindings(d.block_boundary, d.source_block_boundary if distinct else d.block_boundary)
@@ -1094,6 +1137,8 @@ def check_rules(graph, rules, derivation=None, *, executing=False, ratios=None):
     A mapping may contain rules from several readings; check each distinct key once."""
     from ..errors import DerivationError
     keys = {id(r.block_bindings): r.block_bindings for r in rules.values() if r.block_bindings}
+    if isinstance(rules, RuleMap):
+        keys[id(rules.block_bindings)] = rules.block_bindings
     if derivation is not None and not rules:
         keys[id(derivation)] = bindings_for(derivation)
     if not keys:
@@ -1108,11 +1153,13 @@ def check_rules(graph, rules, derivation=None, *, executing=False, ratios=None):
             solved = [b.solved.checks for b in keys.values() if b.solved is not None]
             joins = frozenset().union(*(c.joins for c in solved))
             carrier = frozenset().union(*(c.carrier for c in solved))
+            parameters = frozenset().union(*(c.parameters for c in solved))
+            runtime = frozenset().union(*(c.runtime for c in solved))
             available = {op.output.name for op in graph.ops if op.output.name in joins and _join(op) is not None}
         invalid = (any(b.requires_rebind or current not in (b.solved, b.source) for b in keys.values()) or
                    joins != available or not carrier.issubset(graph.tensors))
-        checks = ExecutionChecks(joins, carrier) if joins else None
-    if invalid:
+        checks = ExecutionChecks(joins, carrier, parameters, runtime) if joins else None
+    if invalid or any(r.param != name for name, r in rules.items()):
         raise DerivationError("concat evidence changed since rule export or is unavailable after loading; "
                               "derive again and supply the matching graph")
     if checks and ratios is not None:
@@ -1130,7 +1177,7 @@ def check_gain(op, gain):
         raise DerivationError(f"{op.output.name}: executed gain exceeds the concat range certificate")
 
 
-def check_parameters(graph, params, names, ratios, transposed, base):
+def check_parameters(graph, params, names, ratios, transposed, base, required):
     """Check physical storage before the optimizer can skip a frozen group."""
     from ..errors import DerivationError
     from ..torch_model import Shape
@@ -1147,18 +1194,28 @@ def check_parameters(graph, params, names, ratios, transposed, base):
 
     for key, value in params.items():
         name = names(key)
-        if name not in stored:
+        if name not in required:
             continue
         widths = [size(d) if isinstance(d, Dim) else d for d in stored[name]]
         if None in widths or core.ask(f"blocks.frame {sequence(widths)} {sequence(value.shape)}") != "true":
             raise DerivationError(f"{name}: parameter storage does not establish the concat evidence")
 
 
+def check_runtime(checks, shapes):
+    """Bind the ranks used for runtime input-axis references."""
+    from ..errors import DerivationError
+    if checks and checks.runtime:
+        expected = sequence(rank for _, rank in checks.runtime)
+        actual = sequence(len(shapes.get(name, ())) for name, _ in checks.runtime)
+        if core.ask(f"blocks.frame {expected} {actual}") != "true":
+            raise DerivationError("runtime input rank contradicts concat evidence")
+
+
 def check_execution(op, xs, weight, checks, size, factor):
     """Recheck the actual operand frames, including broadcasts and callable
     parameter views, before executing with a previously certified partition."""
     from ..errors import DerivationError
-    if weight is not None:
+    if weight is not None and op.param.name in checks.parameters:
         declared = sequence(map(size, op.param.shape))
         if core.ask(f"blocks.frame {declared} {sequence(weight.shape)}") != "true":
             raise DerivationError(f"{op.output.name}: executed parameter shape contradicts concat evidence")

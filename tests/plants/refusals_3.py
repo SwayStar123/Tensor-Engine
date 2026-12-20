@@ -953,7 +953,7 @@ def _execute_blocks(fault):
     g, _ = _two_blocks()
     w = g.tensors["W"].producer
     a = g.tensors["A"].producer
-    checks = blocks.ExecutionChecks(frozenset({"A"}), frozenset({"W"}))
+    checks = blocks.ExecutionChecks(frozenset({"A"}), frozenset({"W"}), frozenset({"W"}), frozenset())
     weight = torch.ones(3 if fault == "weight" else 2, 2)
     inputs = [torch.ones(1, 1, 3 if fault == "volume" else 2)]
     blocks.check_execution(w, inputs, weight, checks, lambda d: d.extent, lambda _: 2 if fault == "gain" else 1)
@@ -965,7 +965,12 @@ def _execute_blocks(fault):
 def _group_storage(width):
     from tests.test_concat_adjoint import _two_blocks, torch
     g, _ = _two_blocks()
-    return blocks.check_parameters(g, {"W": torch.ones(width, 2)}, lambda n: n, {}, (), None)
+    return blocks.check_parameters(g, {"W": torch.ones(width, 2)}, lambda n: n, {}, (), None, {"W"})
+
+
+def _runtime_count(rank):
+    checks = blocks.ExecutionChecks(frozenset(), frozenset(), frozenset(), frozenset({("x", 3)}))
+    return blocks.check_runtime(checks, {"x": (1,) * rank})
 
 
 def _unit_blocks(disjoint):
@@ -1080,6 +1085,8 @@ DERIVE = {
     "tensor_engine.attributes:_owned": guards(_owned_attribute, (False,), [(True,)]),
     "tensor_engine.defn.blocks:keep": Plant(
         lambda: blocks.keep([[1, -1]]), lambda: blocks.keep([[1]]), raises=onset.NoLimit, core=True),
+    "tensor_engine.defn.blocks:check_runtime": Plant(
+        lambda: _runtime_count(2), lambda: _runtime_count(3), raises=DerivationError, core=True),
     "tensor_engine.defn.blocks:check_parameters": Plant(
         lambda: _group_storage(3), lambda: _group_storage(2), raises=DerivationError, core=True),
     "tensor_engine.defn.blocks:check_gain": Plant(

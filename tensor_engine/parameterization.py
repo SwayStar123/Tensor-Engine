@@ -539,8 +539,10 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         rules = _rendered(d, optimizer, gauge, training, decay_radius, run, base)
     for name, found in statuses(d, rules, read).items():
         rules[name].verification = found
-    from .defn.blocks import bindings_for
+    from .defn.blocks import RuleMap, bindings_for
     bindings = bindings_for(d)
+    if not rules:
+        rules = RuleMap(bindings)
     for name, rule in rules.items():        # a hint on executing the rule, not a claim it computes from
         rule.block_bindings = bindings
         rule.ray_limits = d.ray_limits

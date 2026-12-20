@@ -1559,6 +1559,24 @@ def test_stock_optimizers_cannot_skip_a_parameter_on_unchecked_block_rules():
         groups(rules, g)
 
 
+def test_only_parameters_supplying_the_certificate_need_concrete_storage():
+    from tensor_engine.torch_bridge import param_groups
+    g, y = _two_blocks()
+    g.loss(y, MSE)
+    src = g.input("other", g.dim("input_size"), encoding="dense")
+    g.loss(g.linear(src, g.dim("output_size"), "head"), MSE)
+    rules = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)
+    params = {"head": torch.nn.Parameter(torch.ones(2, 2))}
+
+    def groups(r):
+        return param_groups(params, r, {}, .01, 1e-8, base_betas=(.9, .999), stock=True, graph=g)
+
+    head, = groups(rules)
+    assert head["params"][0] is params["head"] and head["lr"] == .01
+    with pytest.raises(DerivationError, match="concat evidence changed"):
+        groups({"head": rules["W"]})
+
+
 def test_limit_model_cannot_install_stale_or_nonportable_freezes():
     from tensor_engine.rules_data import export_rules, load_rules
     from tensor_engine.tp.program import LimitModel
@@ -1600,7 +1618,7 @@ def test_an_evaluation_has_no_second_unbound_source():
 
 
 def test_parameter_free_execution_preserves_the_derivation_checks():
-    from tensor_engine.rules_data import export_rules
+    from tensor_engine.rules_data import export_rules, load_rules
     from tensor_engine.torch_model import GraphModel, Shape
     g = te.Graph()
     p, j, r = [g.dim(k, base_size=n) for k, n in zip("pjr", (2, 4, 3))]
@@ -1613,8 +1631,12 @@ def test_parameter_free_execution_preserves_the_derivation_checks():
     g.loss(g.mix(a, b, j, "y"), MSE)
     d = te.derive_for(g, te.ADAM)
     rules = te.parameterize(d, te.ADAM)
-    assert not rules and export_rules(d, rules, optimizer=te.ADAM, base_sizes={})["requires_block_evidence"]
-    model = GraphModel(g, d, rules, Shape({k: d.base_size for k, d in g.dims.items()}, {}, {}))
+    data = export_rules(d, rules, optimizer=te.ADAM, base_sizes={})
+    assert not rules and data["requires_block_evidence"]
+    shape = Shape({k: d.base_size for k, d in g.dims.items()}, {}, {})
+    with pytest.raises(DerivationError, match="unavailable after loading"):
+        GraphModel(g, None, load_rules(data).rules, shape)
+    model = GraphModel(g, None, rules, shape)
 
     def apply(n):
         return model(None, inputs={"x": torch.ones(1, 1, 2), "v": torch.ones(1, 1, n, 3),
@@ -3168,7 +3190,7 @@ def test_runtime_count_memo_tracks_shape_rebindings(aliases):
     assert result.tolist() == [[2., 3., 2., 2., 2.]]
 
 
-@pytest.mark.parametrize("reference", [False, True, "sibling"])
+@pytest.mark.parametrize("reference", [False, True, "sibling", "equal_copy"])
 def test_repeated_movements_share_their_bound_count_program(reference):
     from tensor_engine.defn import blocks, memo
     from unittest.mock import patch
@@ -3183,8 +3205,10 @@ def test_repeated_movements_share_their_bound_count_program(reference):
             extent = ("floordiv", ("add", extent, extent), 2)
         sibling = reference == "sibling"
         x = source = t.Input((t.B, t.P, a), 0)
+        from dataclasses import replace
         for _ in range(n):
-            moved = t.move(x.labels, t.Mod(a, a, extent=extent), source if sibling else x)
+            b = t.feature(replace(p)) if reference == "equal_copy" else a
+            moved = t.move((t.B, t.P, b), t.Mod(a, b, extent=extent), source if sibling else x)
             x = t.co("add", x, moved) if sibling else moved
         with patch.object(core, "ask", wraps=core.ask) as ask:
             assert blocks._images(op, t.Defn(x), blocks.TupleIndex())
@@ -3242,6 +3266,42 @@ def test_overlapping_symbolic_slice_chains_cache_unsolved_counts():
 
     for a, b, c in zip(*map(cost, (16, 32, 48))):
         assert 0 < b - a == c - b  # equal increments in DAG size add equal work
+
+
+@pytest.mark.parametrize("shift,valid", [
+    (("input", "x", 1), True), (("input", "x", 7), False), (("input", "absent", 1), False),
+    (2**64 + 1, True)])
+def test_modular_shifts_require_an_actual_axis_or_a_defined_integer(monkeypatch, shift, valid):
+    from tensor_engine.defn import blocks
+    from tensor_engine.onset import gradient_free
+    g = te.Graph()
+    p, j, r = [g.dim(k, base_size=n) for k, n in zip("pjr", (2, 4, 3))]
+    x = g.input("x", p, encoding="dense")
+    w = g.linear(x, p, "W")
+    u = g.reshape(w, (p,), "piece")
+    a = g.concat([g.zero(w), u], (j,), "A")
+    z = g.linear(x, (p, r), "Z")
+    b = g.concat([z, g.zero(z)], (j, r), "B")
+    g.loss(g.mix(a, b, j, "y"), MSE)
+    prim = primitives.of(u.producer)
+    labels = prim.defn(u.producer).out.labels
+    out = t.move(labels, t.Mod(labels[-1], labels[-1], shift=shift), t.Input(labels, 0))
+
+    def view(op):
+        return t.Defn(out, lambda xs, w, ctx: interpret(t.Defn(out), op, xs, w, ctx))
+
+    monkeypatch.setattr(prim, "defn", view)
+    shapes = {"x": (1, 1, 2)}
+    ctx = SimpleNamespace(runtime_size=lambda name, i: shapes[name][i])
+    data = torch.tensor([[[1., 2.]]])
+    if valid:
+        # The large shift is reduced modulo two before int64 indexing.
+        assert interpret(view(u.producer), u.producer, [data], None, ctx).tolist() == [[[2., 1.]]]
+    else:
+        with pytest.raises((KeyError, IndexError)):
+            interpret(view(u.producer), u.producer, [data], None, ctx)
+    rule = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W"]
+    assert bool(blocks.guarded(g)) == ("W" in gradient_free(g)) == (rule.lr is None) == valid
 
 
 @pytest.mark.parametrize("movement", ["drop", "radix", "shift", "alias"])
