@@ -7,12 +7,12 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from ..errors import DerivationError
 from ..exponents import ONE
-from ..graph import Dim, conv_extent, graph_inputs, parameter_axes
+from ..graph import Dim, conv_extent, parameter_axes
 from . import contractions, term
 from .correspondence import agrees, labelled, placed, reduction_axes
 
@@ -29,12 +29,6 @@ def require(ok, node, missing):
 
 def dims(t):
     return tuple(l.dim for l in t.labels if l.sort == term.FEATURE)
-
-
-def _sources(graph, x):
-    from ..primitives.base import random_sources
-    return (random_sources(x) | {("input", t.source) for t in graph_inputs([x])}
-            | {("param", op.param.name) for op in graph.upstream_ops([x]) if op.param is not None})
 
 
 @dataclass(frozen=True, eq=False)
@@ -55,7 +49,14 @@ class Reading:
     def bind(self, graph, inputs, name, factor=ONE):
         for leaf in term.walk(self.source):
             require(labelled(leaf), leaf, "the same computation and labelled axes in the expanded definition")
+            if isinstance(leaf, term.Param):
+                require(leaf.differential is None, leaf, "a builder for a weighted parameter differential")
+        expanded = _broadcast(self.source)
+        if expanded is not self.source:
+            from .rules import read
+            return read(expanded).bind(graph, inputs, name, factor)
         values = {}
+        products = []
         resources = set()
         number = 0
 
@@ -74,6 +75,7 @@ class Reading:
                 require(placed(x, t), t, "one label per recorded physical input axis")
                 values[cell] = x
                 return x
+            require(cell.build is not None, t, "a tensor carrier or a registered table contract")
             xs = tuple(apply(a) for a in cell.operands)
             if cell.resource is not None:
                 require(cell.resource not in resources, t, "a joint action law for a repeated parameter or draw")
@@ -95,10 +97,15 @@ class Reading:
             op = y.producer
             from ..primitives.base import term_for
             definition = term_for(of(op), op)
-            require(op.inputs == xs and y.dims == dims(t) and agrees(cell, definition.out, op),
+            actual = definition.out
+            if isinstance(t, term.Co) and t.fn == "sub" and not isinstance(t.args[1], term.Const):
+                actual, xs = _difference(cell, xs, op, actual)
+            require(op.inputs == xs and y.dims == dims(t) and agrees(cell, actual, op),
                     t, "the same computation and labelled axes in the expanded definition")
             from .rules import instantiate
             instantiate(op, definition.out, of(op).rule_set, requested=cell)
+            if cell.transfer is not None and cell.transfer.coupled is not None:
+                products.append(op)
             values[cell] = y
             return y
 
@@ -107,7 +114,10 @@ class Reading:
         params, tensors, uses = graph.params.copy(), graph.tensors.copy(), graph.base_uses.copy()
         readers = [(op, op.attrs.copy(), op.own_pairs) for op in graph.ops]
         try:
-            return apply(self)
+            result = apply(self)
+            from .rules import select_products
+            select_products(graph, products)
+            return result
         except Exception:
             del graph.ops[before:]
             graph.params, graph.tensors, graph.base_uses = params, tensors, uses
@@ -116,12 +126,96 @@ class Reading:
             raise
 
 
-def product(t):
-    def build(g, name, factor, x, y):
-        require(_sources(g, x).isdisjoint(_sources(g, y)), t,
-                "a joint fourth-moment bound for a product sharing a source")
-        return g.mul(x, y, name)
-    return build
+def _broadcast(root):
+    """Materialise shared parameters once: add the stored entries to a shape-only zero."""
+    nodes = term.walk(root)
+    uses = {}
+    for x in nodes:
+        if isinstance(x, term.Co):
+            for a in x.args:
+                if isinstance(a, term.Param):
+                    uses.setdefault(a, []).append(x)
+    shared = {w for w, consumers in uses.items() if len(consumers) > 1 or any(
+        c.fn == "sub" or len(c.args) == 2 and c.args[0] is w and c.labels != c.args[1].labels for c in consumers)}
+    if not shared:
+        return root
+    carrier = next((v for v in nodes if isinstance(v, term.Input) and v.labels == root.labels), None)
+    mapped = {}
+    for x in nodes:
+        if x in shared:
+            require(carrier is not None and set(x.labels) <= set(carrier.labels) and x.start == term.Start.DRAW, x,
+                    "an input carrying the shared parameter axes and a draw initialization")
+            mapped[x] = term.co("add", term.Const(carrier.labels, 0., like=carrier), x)
+        elif any(a in mapped for a in term.children(x)):
+            require(isinstance(x, term.Co) and x.fn in ("add", "sub", "mul") and x.attr is None, x,
+                    "a pointwise use of the shared parameter")
+            mapped[x] = term.co(x.fn, *(mapped.get(a, a) for a in x.args))
+    out = mapped[root]
+    require(out.labels == root.labels, root, "unchanged output axes for the shared parameter")
+    return out
+
+
+def _difference(cell, xs, op, actual):
+    """Expose the negative edge of a subtraction for the same wire check as any other addition."""
+    from ..primitives import of
+    from ..primitives.base import term_for
+    neg = op.inputs[-1].producer
+    require(neg is not None and neg.inputs == xs[-1:], cell.node, "the subtrahend's own negative")
+    edge = cell.operands[-1]
+    source = term.co("mul", edge.source, term.Const((), -1.))
+    require(agrees(Reading(source, (edge,)), term_for(of(neg), neg).out, neg),
+            cell.node, "a certified negation of the subtrahend")
+    x = actual.args[-1] if len(xs) == 2 else actual.args[0]
+    negative = term.co("mul", x, term.Const((), -1.))
+    args = (actual.args[0], negative) if len(xs) == 2 else (negative, actual.args[1])
+    return replace(actual, args=args), (*xs[:-1], neg.output)
+
+
+def arithmetic(t, args):
+    """Bind tensor ports or inline leaves. The same constructor handles arbitrary producers."""
+    from .rules import edge
+    from .bounds import known_scalar
+    from .canonical import number
+    fn = t.fn
+    a, b = args
+    if (fn == "sub" and number(a.node) is not None
+            or isinstance(a.node, term.Param) and b.build is not None):
+        a, b = b, a
+    leaf = b.node
+    inline = b.build is None and isinstance(leaf, (term.Param, term.Const, term.Buf, term.Fac))
+    operands = (a,) if inline else (a, b)
+    resource = leaf if isinstance(leaf, term.Param) else None
+
+    def build(g, name, factor, *xs):
+        x = xs[0]
+        if fn == "sub":
+            if number(t.args[1]) is not None:
+                return g.offset(x, name, value=-leaf.value)
+            negative = g.scale(xs[-1], ONE, name + "_neg", base_factor=-1.)
+            if not inline:
+                return g.add(x, negative, name)
+            require(number(t.args[0]) is not None, t, "a scalar minuend")
+            return g.offset(negative, name, value=leaf.value)
+        if not inline:
+            require(a.node.labels == b.node.labels, t, "matching axes on pointwise tensor ports")
+            return (g.add if fn == "add" else g.mul)(*xs, name)
+        if resource is not None:
+            if fn == "add":
+                return g.bias(x, name, dims(leaf), zero_init=not isinstance(a.node, term.Const))
+            out = g.gain(x, name, dims(leaf))
+            if leaf.start == term.Start.DRAW and out.producer.param.init_law is None:
+                out.producer.param.init_law = "normal"
+            return out
+        if isinstance(leaf, term.Fac):
+            require(fn == "mul", t, "a multiplicative use of the output factor")
+            return g.scale(x, factor, name)
+        require(number(leaf) is not None, t, "a fixed scalar or a registered table contract")
+        if fn == "add":
+            return g.offset(x, name, value=leaf.value)
+        require(known_scalar(leaf.value), t, "a nonzero constant multiplier")
+        return g.scale(x, ONE, name, base_factor=leaf.value)
+
+    return Reading(t, operands, build, edge(fn, leaf if inline else None), resource)
 
 
 def activation(fn):
@@ -248,24 +342,6 @@ def unroll(t, transition):
         args = dict(zip(transition.slots, xs))
         return g.delta_rule(args["q"], args["k"], args["v"], args.get("decay"), args.get("beta"), name,
                             memory=t.memory, erase=transition.erase)
-    return build
-
-
-def shift(t, w):
-    def build(g, name, factor, x):
-        require(isinstance(w, term.Param), t, "a storage declaration for an indexed parameter")
-        return g.bias(x, name, dims(w))
-    return build
-
-
-def constant(t, c, op, scaled=False):
-    def build(g, name, factor, x):
-        require(isinstance(c, term.Const) and not c.labels and isinstance(c.value, (int, float)), t,
-                "a fixed scalar or a registered table contract")
-        if op == "add":
-            return g.offset(x, name, value=c.value)
-        require(c.value != 0, t, "a nonzero constant multiplier")
-        return g.scale(x, factor if scaled else ONE, name, base_factor=c.value if op == "mul" else 1 / c.value)
     return build
 
 

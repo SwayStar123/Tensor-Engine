@@ -10,6 +10,7 @@ import TensorEngine.Axioms.Linear
 import TensorEngine.Axioms.Norm
 import TensorEngine.Axioms.Attention
 import TensorEngine.Axioms.Elementwise
+import TensorEngine.Axioms.Monomial
 import TensorEngine.Axioms.Updates
 import TensorEngine.Axioms.Calculus
 import TensorEngine.Axioms.Schedules

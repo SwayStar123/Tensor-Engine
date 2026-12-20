@@ -1011,6 +1011,7 @@ def upperClaims : List (String × Nat) := [
   ("mlp_init_rate_homogeneous", 0),
   ("mlp_sublayer_bounds", 0),
   ("momentum_ledger", 0),
+  ("monomial_upper", 0),
   ("mse_window", 0),
   ("mul_delta", 3),
   ("muon_actions", 0),

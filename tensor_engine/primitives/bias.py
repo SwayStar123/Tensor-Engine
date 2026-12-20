@@ -34,7 +34,7 @@ class AddedParameter(Primitive):
         b = Tail(SUBGAUSSIAN, param_along(op, op.attrs.get("bias_dims", op.param.shape)))
         return scaled_tail(op, tails[0] if op.param.zero_init else heavier(op, tails[0], b))
 
-    rule_set, assumes, _ = exponents.declare("bias", exponents.shift())
+    rule_set, assumes, _ = exponents.arithmetic("bias", shifted_parameter, term.Input((), 0), term.Param(()))
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, PARAM: 0}, equal(0, PARAM))     # x + b
