@@ -270,8 +270,9 @@ def _pick(x, axis, index):
         dst, index = None, int(index)
     else:
         dst = replace(src, name=src.name + ":gather")
-        if not isinstance(index, slice):
-            index = tuple(index)
+        if not isinstance(index, slice):        # a boolean mask: the positions it keeps
+            index = tuple(i for i, keep in enumerate(index) if keep) if all(
+                isinstance(k, bool) for k in index) else tuple(index)
     labels = tuple(dst if lab == src else lab for lab in x.labels if lab != src or dst is not None)
     return term.move(labels, term.Gat(src, dst, index), x)
 
