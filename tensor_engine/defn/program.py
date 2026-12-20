@@ -251,6 +251,9 @@ def selected(t, parts):
     scale = multiplier.value
 
     def build(g, name, factor, s, v):
+        from ..primitives.base import MASKED, visible_keys
+        require(not any((r := visible_keys(x)) and (r.hidden == MASKED or r.pairs is None) for x in (s, v)),
+                t, "finite selection operands even outside the gathered support")
         require(len(v.dims) >= 2, t, "a selection law for scalar member values")
         # A gather takes its complete leading shape from the indices, unlike a broadcasting Ein.
         left, right = s.physical_layout, v.physical_layout

@@ -264,7 +264,7 @@ POSITIVE_MASS = Stated(
 SELECTION_LAYOUT = Stated(
     "common runtime position extents",
     "The supplied score and value tensors have identical runtime leading shapes before the member axis. "
-    "Matching growth rates alone do not suffice: the gather and its adjoint do not broadcast positions.")
+    "All members, including those outside selection, are finite. The gather and its adjoint do not broadcast.")
 
 
 SELECTION_ORDER = Stated(
@@ -376,6 +376,11 @@ def _coordinate(t, visit):
                     "an extra logit layout with one parameter per trailing feature coordinate")
 
         def build(g, name, factor, a):
+            if axis.sort == term.KEY:
+                from ..primitives.base import MASKED, contracted_pairs, visible_counts
+                counts = visible_counts(a, MASKED) or contracted_pairs(a)
+                require(counts is not None and counts.queries is not None, t,
+                        "producer key and query counts for the executed pair layout")
             if row.sink is not None:
                 return g.sink_softmax(a, name, sink=name, mask="none")
             if axis.sort == term.KEY:

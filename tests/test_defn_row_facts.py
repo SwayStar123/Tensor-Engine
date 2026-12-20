@@ -946,3 +946,42 @@ def test_selected_broadcast_adjoint_does_not_become_a_plain_contraction():
     unselected = diff.adjoint(t.Defn(t.ein(s.labels, v, u)), s)[2]
     assert core.row_facts(op, t.Defn(t.ein(u.labels, *unselected.args)))
     assert not core.row_facts(op, t.Defn(unselected))
+
+
+@pytest.mark.parametrize("fixed_key", [False, True])
+@pytest.mark.parametrize("extra", [False, True])
+def test_pair_layout_alone_is_not_a_key_count(fixed_key, extra):
+    from tensor_engine import Mono
+    g = Graph(seq=Mono.of(width=1))
+    d = g.dim("d", base_size=2)
+    a = g.input("x", d, encoding="dense")
+    a.layout = ("batch", *((g.counts.seq, 2) if fixed_key else (2, g.counts.seq)), d)
+    key = t.Label("key", t.KEY, extent=2 if fixed_key else "infer")
+    h = t.feature(d)
+    x = t.Input((t.B, t.P, key, h), 0)
+    out = t.softmax(x, key, sink=t.Param((h,)) if extra else None)
+    with pytest.raises(DerivationError, match="key and query counts"):
+        g.define(t.Defn(out), [a], "bad")
+    assert not g.params
+
+
+@pytest.mark.parametrize("masked", ["scores", "values"])
+def test_selection_cannot_skip_masked_members(masked):
+    g = Graph()
+    n, d = g.dim("members", base_size=2), g.dim("features", base_size=1)
+    scores = g.input("scores", n, encoding="dense")
+    values = g.input("values", (n, d), encoding="dense")
+    for x in (scores, values):
+        x.layout = ("batch", g.counts.seq, g.counts.seq, *x.dims)
+    if masked == "scores":
+        scores = g.keymask(scores, "masked", "window", count=1)
+    else:
+        values = g.keymask(values, "masked", "window", count=1)
+    m, f = t.features((n, d))
+    lead = t.leading(scores)
+    s = t.Input((*lead, m), 0)
+    v = t.Input((*lead, m, f), 1)
+    w = t.co("mul", t.Sel(s.labels, s, m, 1), s)
+    source = t.Defn(t.ein((*lead, f), v, w))
+    with pytest.raises(DerivationError, match="finite selection"):
+        g.define(source, [scores, values], "bad")
