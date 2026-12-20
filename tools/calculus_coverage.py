@@ -17,12 +17,14 @@ import torch._higher_order_ops
 from torch import nn
 from torch.utils._python_dispatch import TorchDispatchMode
 
+import tensor_engine as engine
 from tensor_engine import ADAM, MSE, Chain, core, derive_for, frontend, parameterize, trace
 from tensor_engine.assumptions import DataLaw
-from tensor_engine.calculus import STOCK_TRANSFORMS, Transform
+from tensor_engine.calculus import STOCK_TRANSFORMS, Transform, Wrapper
 from tensor_engine.defn import linear_step
 from tensor_engine.errors import REFUSALS
 from tensor_engine.graph import Op
+from tensor_engine.onset import gradient_tracked
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.step_constants import step_constants
@@ -72,18 +74,14 @@ def arguments(schema, n, batched):
         if a.alias_info and a.alias_info.is_write:
             raise NoProbe(f"writable argument {key}")
         if a.has_default_value() and key != "min":
-            if key == "dim":
-                kwargs[key] = [1] if "List" in argtype else -1
-            if key == "keepdim":
-                kwargs[key] = True
+            if key in ("dim", "keepdim"):
+                kwargs[key] = True if key == "keepdim" else [1] if "List" in argtype else -1
             continue
         if key in ("index", "indices", "mask", "condition", "grid", "running_mean", "running_var",
                    "grad_output", "grad_out", "offsets") and "Tensor" in argtype:
             raise NoProbe(f"requires a specific {argtype} for {key}")
         if argtype == "Tensor" or argtype == "Optional[Tensor]" and key == "min":
-            value = "peer" if "x" in args else "x"
-            if key == "mat2":
-                value = "matrix"
+            value = "matrix" if key == "mat2" else "peer" if "x" in args else "x"
             if key == "src" and "index" in fields:
                 value = "slice"
         elif argtype == "List[Tensor]":
@@ -129,18 +127,24 @@ class Sandwich(nn.Module):
             self.peer = nn.Linear(n, n, bias=False)
         if "matrix" in self.args and not batched:
             self.matrix = nn.Linear(n, n, bias=False)
-        args = self.operands(torch.randn(BATCH, n))
-        with torch.no_grad(), Dispatch() as seen:
-            try:
-                y = self.fn(*args, **self.kwargs)
-            except (TypeError, RuntimeError, ValueError) as error:  # torch rejected these arguments
-                raise NoProbe(str(error).split("\n")[0]) from error
+        for self.integral in (False, True) if fn is op else (False,):
+            args = self.operands(torch.randn(BATCH, n))
+            with torch.no_grad(), Dispatch() as seen:
+                try:
+                    y = fn(*args, **self.kwargs)
+                    break
+                except (TypeError, RuntimeError, ValueError) as error:
+                    reason = str(error).split("\n")[0]
+        else:
+            raise NoProbe(reason)
         if op and fn is not op and seen.calls != [op]:
             raise NoProbe("different overload")
         self.unpack = isinstance(y, (list, tuple))
         y = y[0] if self.unpack else y
         if not isinstance(y, torch.Tensor) or not y.numel():
             raise NoProbe("no nonempty tensor result")
+        output = self.fn(*args, **self.kwargs)
+        self.nondiff = not (output[0] if self.unpack else output).requires_grad
         self.real, self.cast = y.is_complex(), not y.is_floating_point()
         self.reshape = y.ndim != 2 or y.size(0) != BATCH
         self.columns = y.numel() // BATCH if y.numel() % BATCH == 0 else y.numel()
@@ -149,6 +153,7 @@ class Sandwich(nn.Module):
     def operands(self, x):
         def project(layer):
             y = layer(x)
+            y = y.long() if self.integral else y
             return y.reshape(self.shape) if len(self.shape) != 2 else y
 
         values = {"x": project(self.left)}
@@ -200,6 +205,7 @@ for hook, keys in hooks.items():
         else:
             attributes[cls, hook] = f"{key}.{hook}"
 
+delegate = Wrapper.entry.__code__
 watched = {code.co_name for code, _ in overrides} | {"entry", "eps", "first_step", "visit", "_fx_trace",
                                                    "_rules", "step_rule"}
 
@@ -213,8 +219,8 @@ class Evidence:
     def __init__(self):
         self.targets, self.nodes, self.rules = {}, defaultdict(set), defaultdict(set)
         self.terms, self.steps, self.hand = set(), set(), set()
-        self.transforms = defaultdict(dict)
-        self.visiting = None
+        self.transforms, self.info = defaultdict(dict), {}
+        self.visiting = self.transform = None
 
     def record(self, name, rule):
         self.rules[name].add(rule)
@@ -232,7 +238,7 @@ class Evidence:
         return patch.object(Primitive, "__getattribute__", read)
 
     def profile(self, frame, event, result):
-        if event not in ("call", "return") or frame.f_code.co_name not in watched:
+        if event not in ("call", "return") or frame.f_code.co_name not in watched and frame.f_code is not delegate:
             return
         code, local = frame.f_code, frame.f_locals
         if code is frontend._fx_trace.__code__ and event == "return" and result is not None and not self.targets:
@@ -254,8 +260,9 @@ class Evidence:
             self.steps.add(name)
         elif event == "call":
             owner = local.get("self")
-            if code.co_name in ("entry", "eps", "first_step") and isinstance(owner, Transform):
-                self.transforms[owner][code.co_name] = code.co_qualname
+            role = local.get("name") if code is delegate else code.co_name
+            if role in ("entry", "eps", "first_step") and isinstance(owner, Transform):
+                self.transforms[type(owner)][role] = f"{type(owner).__name__}.{role}"
             if hook := overrides.get((code, type(owner))):
                 if "op" in local:
                     self.record(local["op"].output.name, f"hook {hook}")
@@ -271,10 +278,9 @@ class Evidence:
         return "no_probe"  # no attributable rule for this part
 
     def report(self, op, stock, status, reason, failed=None):
-        row = {}
+        row = self.info
         if stock:
-            selected = binding(stock)
-            calls = self.transforms.get(selected, {})
+            calls = self.transforms.get(type(self.transform), {})
             rules = sorted(calls.values())
             credit = "derived" if {"entry", "first_step"} <= calls.keys() else "no_probe"
         else:
@@ -298,32 +304,42 @@ class Evidence:
         return {**row, "class": status or credit, "reason": reason or why[credit], "rules": rules}
 
 
-def binding(stock):
-    return next((t for t in STOCK_TRANSFORMS if getattr(torch.optim, t.stock) is stock), None)
-
-
-def run(build, stock):
+def run(build, stock, evidence):
+    model = build(WIDTHS[0])
+    if not stock:
+        evidence.info.update(nondifferentiable=model.nondiff, integral_input=model.integral)
     traced = trace(build, lambda m: (torch.randn(BATCH, m.left.in_features),), WIDTHS, {"x": "BF"},
                    objective=MSE, use_export=True)
     optimizer, betas, lr = ADAM, DEFAULT_BETAS, 1.
     if stock:
-        model = build(WIDTHS[0])
         defaults = stock(model.parameters()).defaults
-        transform = binding(stock)
-        if transform is None:
-            return "refused", "no torch.optim binding in calculus.STOCK_TRANSFORMS"
-        optimizer = Chain(transform)
+        transform = next((t for t in STOCK_TRANSFORMS if getattr(torch.optim, t.stock) is stock), None)
+        # A public update descriptor is not a claim of torch implementation equivalence.
+        public = stock.__name__.upper()
+        optimizer = getattr(engine, public, None) if public in engine.__all__ else None
+        evidence.info["stock_binding"] = "bound" if transform else "unmapped"
+        if optimizer is None and transform is None:
+            return "unmapped", "no corresponding public descriptor or stock binding"
+        optimizer = optimizer or Chain(transform)
+        evidence.transform = optimizer.transform
+        evidence.info["descriptor"] = optimizer.name
         lr = defaults["lr"]
-        betas = defaults.get("betas", (defaults.get("momentum", 0.), 0.))
+        betas = defaults.get("betas", (defaults.get("momentum", DEFAULT_BETAS[0]), DEFAULT_BETAS[1]))
     d = derive_for(traced.graph, optimizer)
     rules = parameterize(d, optimizer)
-    if stock:
+    if stock and transform:
         traced.apply_multipliers(model, rules, traced.bases, factors=d.factors)
         stock(traced.param_groups(model, rules, traced.bases, lr, defaults.get("eps"), optimizer,
                                   defaults.get("weight_decay"), reference=traced.bases, base_betas=betas, stock=True))
     shape = Shape(traced.base_sizes, traced.ratios(traced.bases), {})
     step_constants(GraphModel(traced.graph, d, rules, shape), optimizer, batch=BATCH, betas=betas,
                    base_lr=lr, data=DataLaw(gaussian_target_rms=1.))
+    if not stock:
+        names = set().union(*evidence.nodes.values())
+        evidence.info["kinds"] = sorted({o.kind for o in traced.graph.ops if o.output.name in names})
+        if model.nondiff and names:
+            tracked = gradient_tracked(traced.graph)
+            evidence.info["zero_gradient"] = not any(tracked[n] for n in names)
     return None, None
 
 
@@ -334,7 +350,7 @@ def measure(op=None, stock=None):
         build = probe(op) if op else Sandwich
         with evidence.attributes():
             sys.setprofile(evidence.profile)
-            status, reason = run(build, stock)
+            status, reason = run(build, stock, evidence)
     except NoProbe as error:
         status, reason = "no_probe", str(error)
     except Exception as error:
@@ -352,36 +368,45 @@ def measure(op=None, stock=None):
     return evidence.report(op, stock, status, reason, failed)
 
 
-def summary(rows):
+def summary(rows, extra=()):
     counts = Counter(row["class"] for row in rows.values())
     d, n = counts["derived"], len(rows)
     return f"derived {d} / {n} ({100*d/n:.1f}%)" + "".join(
-        f", {k} {counts[k]}" for k in ("hand", "decomposed", "refused", "crash", "no_probe"))
+        f", {k} {counts[k]}" for k in ("hand", "decomposed", "refused", "crash", "no_probe", *extra))
 
 
 def main():
-    torch.manual_seed(0)
-    torch.set_num_threads(1)
     def git(*args):
         return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
 
+    torch.manual_seed(0)
+    torch.set_num_threads(1)
     sha = git("merge-base", "origin/master", "HEAD")
     optimizers = {cls for cls in vars(torch.optim).values() if inspect.isclass(cls)
                   and cls is not torch.optim.Optimizer and issubclass(cls, torch.optim.Optimizer)}
     ops = {str(op): measure(op) for op in universe()}
     opts = {cls.__name__: measure(stock=cls) for cls in sorted(optimizers, key=lambda c: c.__name__)}
-    data = dict(master=sha, head=git("rev-parse", "HEAD"), torch=torch.__version__, verified_core=core.available(), aten=ops, optimizers=opts,
+    discrete = [r for r in ops.values() if r.get("nondifferentiable")]
+    kinds = sorted({k for row in ops.values() for k in row.get("kinds", ())})
+    data = dict(master=sha, head=git("rev-parse", "HEAD"), torch=torch.__version__, verified_core=core.available(),
+                aten=ops, optimizers=opts, handled_kinds=kinds, registered_kinds=sorted(PRIMITIVES),
                 higher_order=sorted(torch._ops._higher_order_ops))
     short = git("rev-parse", "--short", sha)
     path = ROOT / "results" / "coverage" / f"{short}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2) + "\n")
-    print(f"core ATen: {summary(ops)} | optimizers: {summary(opts)}")
+    print(f"core ATen: {summary(ops)} | optimizers: {summary(opts, ('unmapped',))} | "
+          f"non-differentiable: {len(discrete)} (zero-gradient {sum(r.get('zero_gradient', False) for r in discrete)}, "
+          f"refused {sum(r['class'] == 'refused' for r in discrete)}) | primitive kinds handled: {len(kinds)} / {len(PRIMITIVES)}")
     groups = defaultdict(list)
     for name, row in (ops | opts).items():
         status = row["worst"] if row["class"] == "decomposed" else row["class"]
         if status in ("refused", "crash"):
-            groups[status, row["reason"]].append(name)
+            message = row["reason"]
+            for site in row.get("export", {}):  # group across Dynamo's generated node numbers
+                if message.endswith(" at " + site):
+                    message = message.removesuffix(" at " + site)
+            groups[status, message].append(name)
     for (status, reason), names in sorted(groups.items(), key=lambda item: -len(item[1])):
         print(f"{status} ({len(names)}) {reason}: {', '.join(names)}")
 
