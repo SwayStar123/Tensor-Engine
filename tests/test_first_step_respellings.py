@@ -14,6 +14,7 @@ from tensor_engine.defn import term
 from tensor_engine.defn.linear_step import step_rule
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import of
+from tensor_engine.frontend import ParameterMap
 from tensor_engine.primitives.base import FirstStepRefused
 from tensor_engine.step_constants import Stat, StepContext, affine_gaussian_moments
 from tensor_engine.torch_model import GraphModel, Shape
@@ -21,7 +22,9 @@ from tensor_engine.use_kernels import Uses
 from tensor_engine.validate import _ratios_of
 
 co, walk = term.co, term.walk
-KINDS = ("add", "residual", "mul", "act", "bias", "gain", "offset", "dropout")
+MAPS = {"gain + 1": (lambda v: 1 + v, 1.0), "gain * 2": (lambda v: 2 * v, 2.0)}   # value-changing maps, their derivative
+PLAIN = "unmapped gain"
+KINDS = ("add", "residual", "mul", "act", "bias", "gain", "offset", "dropout", *MAPS)
 
 
 def C(v):
@@ -50,8 +53,25 @@ def _world():
     return {k: t.producer for k, t in ops.items()}, sc
 
 
+@functools.cache
+def _mapped_world():
+    """One gain per parameter map and an unmapped one, the map set before the derivation (the frontend's
+    ``parameter_map``)."""
+    g = Graph()
+    w = g.dim("width", width=1)
+    a = g.input("a", w, encoding="dense")
+    ops = {name: g.gain(a, name, (w,)) for name in (*MAPS, PLAIN)}
+    for name, (apply, derivative) in MAPS.items():
+        ops[name].producer.attrs["parameter_map"] = ParameterMap(1.0, derivative, apply, value_changing=True)
+    g.loss(g.linear(functools.reduce(g.add, ops.values()), g.dim("classes"), "W"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM, init_independent_of=("depth",))
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape({"width": 8, "classes": 4}, _ratios_of({"width": 1}), {}))
+    ctx = replace(model.ctx, seq_len=3, notes={})
+    return {k: t.producer for k, t in ops.items()}, StepContext(ctx, 2, 3, tracked=frozenset(), facts=measurable.analyse(g))
+
+
 def _fixture(kind):
-    ops, sc = _world()
+    ops, sc = _mapped_world() if kind in (*MAPS, PLAIN) else _world()
     op = ops[kind]
     defn = of(op).defn(op)
     mean = 0.0 if kind == "act" else 0.4    # a derived nonzero mean shows a sign flip (a scalar function reads it centred)
@@ -144,6 +164,7 @@ RESPELLINGS = {
                 lambda x, y, w, f, m, k: co("mul", co("add", x, C(0)), m),
                 lambda x, y, w, f, m, k: co("div", co("mul", co("mul", x, m), C(2)), C(2))],
 }
+RESPELLINGS.update({name: RESPELLINGS["gain"] for name in MAPS})
 CASES = [(kind, i) for kind in KINDS for i in range(len(RESPELLINGS[kind]))]
 
 
@@ -234,3 +255,42 @@ def test_one_tensor_under_both_inputs_of_a_product_refuses():
     op = g.mul(a, a, "aa").producer
     _, _, _, sc = _fixture("mul")
     assert step_rule(of(op).defn(op), op, [Stat(1.0), Stat(1.0)], sc) is None
+
+
+@pytest.mark.parametrize("name", MAPS)
+def test_a_mapped_gains_gradient_law_is_the_unmapped_laws_times_the_derivative(name):
+    """The adjoint's parameter differential is the map's derivative at init: the law is a real unmapped gain's law with
+    its multiplier scaled by it."""
+    g = Stat(0.8, abs_mean=0.6, kurt=4.0, rho=0.1, loss_kernel=Uses(np.eye(_fixture(name)[3].seq_len), 0.0))
+    law = _shipped(name).gradient(g)
+    plain = _shipped(PLAIN).gradient(g)
+    derivative = MAPS[name][1]
+    assert law.multiplier == pytest.approx(derivative * plain.multiplier, rel=1e-12)
+    for u, v in zip(_flat(law), _flat(replace(plain, multiplier=law.multiplier)), strict=True):
+        assert u == pytest.approx(v, rel=1e-12, abs=0.0) if isinstance(v, float) else u == v
+
+
+def test_a_definition_with_a_parameter_derivative_is_not_defined_as_a_plain_gain():
+    """`Graph.define` refuses a term whose differential the shipped gain does not carry (it would be dropped)."""
+    from tensor_engine.errors import DerivationError
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    i, = term.features((d,))
+    x = g.input("x", (d,), encoding="dense")
+    w = term.Param((i,), (("out_dims", 0),), differential=term.Const((), 2.0))
+    with pytest.raises(DerivationError):
+        g.define(term.Defn(co("mul", term.Input((term.B, term.P, i), 0), w)), [x], "mapped")
+
+
+def test_a_mapped_gains_broadcast_copies_are_counted_as_the_unmapped_gains():
+    """The parameter's adjoint without its derivative factor is what the base counts read."""
+    from tensor_engine.defn.bases import base_counts
+    counts = []
+    for mapped in (False, True):
+        g = Graph()
+        h, d = g.dim("heads", width=1, base_size=2), g.dim("d", width=1, base_size=4)
+        op = g.gain(g.input("a", (h, d), encoding="dense"), "gain", (d,)).producer
+        if mapped:
+            op.attrs["parameter_map"] = ParameterMap(1.0, 2.0, lambda v: 2 * v, value_changing=True)
+        counts.append([c.what for c in base_counts(op, g, of(op).defn(op))])
+    assert counts[0] and counts[0] == counts[1]

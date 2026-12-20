@@ -222,6 +222,15 @@ def _scaled(t, v):
     return v
 
 
+def parameter_adjoint(defn: Defn) -> Term | None:
+    """The parameter's cotangent without its derivative factor (`_scaled`): its structure, not its scale."""
+    grad = adjoint(defn).get(None)
+    scales = [t.differential for i, t in _leaves(defn) if i is None and t.differential is not None]
+    if isinstance(grad, Co) and grad.fn == "mul" and any(grad.args[1] is s for s in scales):
+        return grad.args[0]
+    return grad
+
+
 def tangent(defn: Defn, index: int | None, seed: Term | None = None, *, values: bool = False) -> Term | None:
     """Directional derivative for input index, or the parameter (None); ``values``: of the output's value, a
     stop-gradient passing its argument's (it cuts gradients, not values)."""

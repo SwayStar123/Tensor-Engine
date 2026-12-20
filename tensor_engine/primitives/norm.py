@@ -18,11 +18,11 @@ from ..exponents import ONE
 from ..graph import Count, Dim, Graph, Reduction, Tensor
 from ..tp import MOVED_TOL
 from ..defn.scalar import machine_epsilon
-from ..defn import accumulate, normalise as radial, term
+from ..defn import accumulate, normalise as radial, pointwise, term
 from ..defn import rules as exponents
-from .base import (Accumulation, backward_sum, gradient_formed, init_gain, ANY, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
+from .base import (Accumulation, backward_sum, gradient_formed, ANY, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
                    Dependence, Primitive, Sums, Tail,
-                   UnsupportedFirstStepError, couples_slots, floor_bound, mapped_parameter, passes, refuse_unknown_gain, rescaled, term_for, undeclared, unknown_value,
+                   UnsupportedFirstStepError, couples_slots, floor_bound, init_value, passes, refuse_unknown_gain, rescaled, term_for, undeclared, unknown_value,
                    use_positions, weight_gradient)
 
 NORM_PROFILE_FLOOR = Stated(
@@ -257,7 +257,8 @@ class Norm(Primitive):
             y = term.co("mul", y, term.co("rsqrt", term.co("add", square, eps)))
         if op.param is not None:
             gain = _gain_labels(op.param.out_dims, op.attrs.get("channel_axis"), op.output.name, labels, entries)
-            y = term.co("mul", y, term.Param(gain, tuple(("out_dims", j) for j in range(len(gain))), start=self.initial))
+            y = term.co("mul", y, term.Param(gain, tuple(("out_dims", j) for j in range(len(gain))),
+                                              differential=pointwise.differential(op), start=self.initial))
         constant_gain = op.attrs.get("constant_gain")         # absent for a unit gain
         if constant_gain is not None:
             y = term.co("mul", y, term.Const((), constant_gain))
@@ -413,12 +414,9 @@ class Norm(Primitive):
         ms = CENTRED_MEAN_SQUARE.evaluate(ms=x.rms ** 2, n=n) if kind == "layer" else x.rms ** 2
         r = ms / (ms + eps) if ms + eps else 0.0      # a zero clamped input is refused below
         fixed_gain = abs(op.attrs.get("constant_gain", 1.0))
-        parameter_map = op.attrs.get("parameter_map")
-        start = init_gain(op, ctx) if op.param is not None else 1.0
-        start = 0.0 if start is None else start
-        mapped_gain, map_derivative = (mapped_parameter(parameter_map, start)
-                                       if parameter_map is not None else (start, 1.0))
-        mapped_gain = abs(mapped_gain)
+        gain = next((t for t in term.walk(term_for(self, op).out) if isinstance(t, term.Param)), None)
+        map_derivative = 1.0 if gain is None or gain.differential is None else float(gain.differential.resolve(ctx))
+        mapped_gain = abs(init_value(op, ctx) if op.param is not None else 1.0)
         # one statistic per position divides every entry alike, keeping the correlation along fixed axes it reduces
         # over; LayerNorm's centring removes the mean (of independent entries: they stay so; a correlation about a
         # nonzero mean is not derived); fixed axes it does not reduce over get statistics of their own, which change a

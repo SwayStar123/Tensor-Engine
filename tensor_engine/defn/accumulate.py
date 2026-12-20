@@ -154,7 +154,7 @@ def gradients(defn: Defn, formed, trained):
     for i, adj in adjoints.items():
         if i is None:
             if trained:
-                yield Gradient(None, adj, (), None)
+                yield Gradient(None, diff.parameter_adjoint(defn), (), None)
             continue
         if not formed(i):
             continue
