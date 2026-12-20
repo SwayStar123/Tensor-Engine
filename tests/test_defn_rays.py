@@ -9,8 +9,10 @@ from tensor_engine.assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHA
 from tensor_engine.defn import term as t
 from tensor_engine.defn.term import co, red
 from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.parameterization import PRODUCT_COEFFICIENTS
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import PARAM
+from tensor_engine.sde import Undetermined
 
 
 def c(q):
@@ -31,8 +33,12 @@ def _coefficients(g, y):
     assert not d.unsettled and not d.unsound and not d.issues
     rules = parameterize(d, ADAM)
     assert set(rules) == set(g.params) and all(not r.refused for r in rules.values())
-    return ({k: (r.init_std, r.multiplier, r.lr, r.refused) for k, r in rules.items()},
-            d.numeric_scales, sorted(a.name for a in d.stated))
+    coefficients = {k: tuple(getattr(r, field) for field in PRODUCT_COEFFICIENTS) for k, r in rules.items()}
+    for name, fields in coefficients.items():
+        for field, value in zip(PRODUCT_COEFFICIENTS, fields):
+            assert not isinstance(value, Undetermined)
+            assert value is not None or field == "init_std" and g.params[name].zero_init
+    return coefficients, d.numeric_scales, sorted(a.name for a in d.stated)
 
 
 @pytest.mark.parametrize("case", ["layer_hand", "layer_div", "rms_two_axes", "eps_first", "product",
@@ -188,3 +194,107 @@ def test_clamped_length_requires_the_executed_zero_pullback():
         y = interpret(definition, op, [data], None, ctx)
         torch.testing.assert_close(y, actual)
         torch.testing.assert_close(torch.autograd.grad(y.sum(), data)[0], grad)
+
+
+@pytest.mark.parametrize("variant", ["literal_power", "quotient_of_sums", "reciprocal"])
+def test_respelt_value_gauges_are_measured_before_lowering(variant, monkeypatch):
+    """Compare the rescaling reader on the source DAG against the kernel, not another rule table."""
+    import torch
+    from tensor_engine.defn.run import interpret
+
+    g, h, x = _problem()
+    axes = x.labels[2:]
+    square = co("sq", x)
+    ms = red("mean", axes, square)
+    if variant == "literal_power":
+        out = co("mul", x, co("pow", ms, c(-.5)))
+    elif variant == "quotient_of_sums":
+        count = red("sum", axes, co("div", x, x))
+        out = co("div", x, co("sqrt", co("div", red("sum", axes, square), count)))
+    else:
+        out = co("mul", co("reciprocal", co("sqrt", ms)), x)
+    w = t.Param(axes)
+    definition = t.Defn(co("mul", out, w))
+    op = g.norm(h, "reference", eps=0.).producer
+    primitive = of(op)
+    ctx = SimpleNamespace(dtype=torch.float64)
+    data = torch.arange(1., 17., dtype=ctx.dtype).reshape(1, 2, 8)
+    gain = torch.arange(1., 9., dtype=ctx.dtype)
+    actual = primitive.run(op, [data], gain, ctx)
+    torch.testing.assert_close(interpret(definition, op, [data], gain, ctx), actual)
+    with monkeypatch.context() as patch:
+        patch.setattr(primitive, "defn", lambda _: definition)
+        action = primitive.rescaling(op)
+        assert not action.stated and not action.ties
+        for slot, moved, weight in ((0, 3 * data, gain), (PARAM, data, 3 * gain)):
+            value = interpret(definition, op, [moved], weight, ctx)
+            torch.testing.assert_close(value, 3 ** float(action.degrees[slot]) * actual)
+        # The same action cannot be hardcoded: another copy of the gain changes its character.
+        doubled = t.Defn(co("mul", definition.out, w))
+        patch.setattr(primitive, "defn", lambda _: doubled)
+        degree = primitive.rescaling(op).degrees[PARAM]
+        assert degree != action.degrees[PARAM]
+        torch.testing.assert_close(interpret(doubled, op, [data], 3 * gain, ctx),
+                                   3 ** float(degree) * actual * gain)
+
+
+def test_unknown_character_cannot_borrow_the_quadratic_floor(monkeypatch):
+    g, h, x = _problem()
+    op = g.norm(h, "probe", gain=False, eps=1.e-6).producer
+    rule = of(op)
+    assert rule.rescaling(op).stated == {x.index: (NORM_EPS_NEGLIGIBLE,)}
+    for expr in (co("exp", x), co("add", x, c(1.))):
+        with monkeypatch.context() as patch:
+            patch.setattr(rule, "defn", lambda _: t.Defn(expr))
+            action = rule.rescaling(op)
+            assert not action.degrees and not action.stated and {x.index: 1} in action.ties
+            from tensor_engine.primitives.base import SCALE
+            assert SCALE not in rule.invariance(op, frozenset(), [set()])[x.index]
+
+
+def test_equivalent_input_occurrences_are_one_scale_slot(monkeypatch):
+    g, h, x = _problem()
+    op = g.norm(h, "probe", gain=False, eps=0.).producer
+    other = t.Input(x.labels, x.index)
+    s = red("mean", x.labels[2:], co("sq", other))
+    definition = t.Defn(co("div", x, co("sqrt", s)))
+    rule = of(op)
+    monkeypatch.setattr(rule, "defn", lambda _: definition)
+    action = rule.rescaling(op)
+    assert not action.ties and not action.stated
+    assert action.degrees[x.index] == core.degrees(op, definition).inputs[x.index]
+
+
+def test_omitted_position_floor_is_not_an_exact_gauge():
+    from tensor_engine.graph import Reduction
+    from tensor_engine.onset import invariances
+    from tensor_engine.primitives.base import SCALE
+
+    g, h, _ = _problem()
+    moved = g.reshape(h, h.dims, "move", order=(0, 2, 1))
+    over = Reduction.of(g, h.dims, "stat", rank=2)
+    y = g.norm(moved, "probe", over=over, gain=False, eps=1.e-6)
+    op = y.producer
+    scale = of(op).rescaling(op)
+    # A missing transfer can pin this input; it cannot grant an unconditional symmetry.
+    assert 0 not in scale.degrees or NORM_EPS_NEGLIGIBLE in scale.stated[0]
+    g.loss(y, CROSS_ENTROPY)
+    assert SCALE not in invariances(g, exact=True).kinds[moved.name]
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_a_retained_origin_and_floor_cannot_supply_a_quadratic_transfer(monkeypatch, native):
+    from tensor_engine.primitives.base import SCALE
+
+    g, h, x = _problem()
+    op = g.norm(h, "probe", gain=False, eps=1.e-6).producer
+    rule = of(op)
+    sq = co("sq", x)
+    inv = co("rsqrt", co("add", red("mean", x.labels[2:], sq), c(1.e-6)))
+    definition = t.Defn(co("mul", sq, inv), origins=(x.index,))
+    monkeypatch.setattr(rule, "defn", lambda _: definition)
+    if not native:
+        monkeypatch.setattr(core, "_LIB", None)
+    action = rule.rescaling(op)
+    assert x.index not in action.degrees
+    assert SCALE not in rule.invariance(op, frozenset(), [set()])[x.index]

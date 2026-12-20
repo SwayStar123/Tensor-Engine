@@ -17,7 +17,6 @@ structure Fact where
   literal : Option Rat := none
   constant : Bool := false
   shift : Shift := (0, 0)
-  anchored : Bool := false
   deriving Inhabited
 
 def known (d : Rat) : Fact := {degree := some d}
@@ -94,16 +93,10 @@ structure Diagram extends Valued where
 
 def Diagram.tag (t : Diagram) (n : Nat) : Extra := t.extra.getD n .none
 
-def extent (t : Diagram) (l : Nat) : Option Nat :=
-  match (labelOf t.term l).extent with
-  | .lit k => natOf? k
-  | _ => none
-
-def reduction (t : Diagram) (n : Nat) (over : List Nat) (x : Rat) : Fact :=
-  if t.tag n == .prod then
-    if over.all (fun l => (extent t l).isSome) then
-      known (x * Valued.count (fun l => (extent t l).getD 0) over)
-    else {}
+/-- Product degrees need the executed cardinality unless each factor
+    is invariant. The label declaration alone does not establish that count. -/
+def reduction (t : Diagram) (n : Nat) (x : Rat) : Fact :=
+  if t.tag n == .prod then fixed x
   else match t.val n with
     | .how _ => known x
     | _ => {}
@@ -135,34 +128,17 @@ def transfer (t : Diagram) (i : Slot) (dominant : Bool) (get : Nat → Fact) (n 
   | .stop _ a => {degree := (get a).degree}
   | .co _ name args => coordinate dominant (function name (t.val n)) get args
   | .ein _ args => {degree := total get args}
-  | .red _ over a _ => match (get a).degree with
-    | some x => if t.tag n == .prod && !(get a).anchored then {} else reduction t n over x
+  | .red _ _ a _ => match (get a).degree with
+    | some x => reduction t n x
     | none => {}
   | .move _ es =>
     if movable (t.val n) (t.tag n) then {degree := common (es.map fun e => (get e.1).degree)} else {}
   | .sel _ _ a => if (get a).degree == some 0 then known 0 else {}
   | _ => {}
 
-/-- Product counts are input-grid contracts. A gather can resize even a
-    retained label; supplied tensors and opaque kernels can also introduce extents. -/
-def gridPreserving (nd : Node) (v : Val) : Bool :=
-  match nd with
-  | .input .. | .stop .. | .ein .. | .red .. => true
-  | .leaf ls => ls.isEmpty && match v with
-    | .lit _ | .factor => true
-    | _ => false
-  | .co _ name _ => match function name v with
-    | .other => false
-    | _ => true
-  | _ => false
-
-def advance (t : Diagram) (i : Slot) (dom : Bool) (get : Nat → Fact) (n : Nat) : Fact :=
-  let anchor := gridPreserving (t.nd n) (t.val n) && (t.nd n).operands.all fun a => (get a).anchored
-  {transfer t i dom get n with anchored := anchor}
-
 def scan (t : Diagram) (i : Slot) (dominant : Bool) : Array Fact :=
   (List.range t.term.nodes.size).foldl
-    (fun ds n => ds.push (advance t i dominant (ds.getD · {}) n)) #[]
+    (fun ds n => ds.push (transfer t i dominant (ds.getD · {}) n)) #[]
 
 structure Profile where
   degree : Rat

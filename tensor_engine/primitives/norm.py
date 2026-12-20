@@ -226,6 +226,24 @@ def _gain_labels(dims: tuple, channel: int | None, name: str, order: tuple, entr
     return gain
 
 
+def _projection(x, reduction, channel, kind, name):
+    """Build the numerator and validate the channel contract before allocating resources."""
+    labels, over, entries = _labels(x, reduction, channel, name)
+    y = xs = term.Input(labels, 0)
+    centres = None
+    if kind == "layer":
+        centres = (frozenset(reduction.executed(len(x.dims))) if reduction.axes is None
+                   else radial.copy_statistic_axes(x, reduction))
+        mean = term.red("mean", over, xs, "mean", reduction.groups)
+        y = term.co("sub", xs, mean)
+    if channel is not None:
+        axes = reduction.executed(len(entries))
+        if channel % len(entries) not in axes and (
+                centres is None or reduction.groups != 1 or len(axes) != len(entries) - 1):
+            raise ValueError(f"{name}: an unreduced channel requires centring across all other axes")
+    return y, over, entries, centres
+
+
 class Norm(Primitive):
     kind = "norm"
     sums_operands = False
@@ -241,15 +259,10 @@ class Norm(Primitive):
         """x (centred: x - mean x) over its root mean square (an l2 norm's root sum of squares, clamped below at eps
         or eps added to the square), over the reduction's entries (one statistic per group), times the gain."""
         reduction, kind = op.attrs["over"], op.attrs["norm_kind"]
-        labels, over, entries = _labels(op.inputs[0], reduction, op.attrs.get("channel_axis"), op.output.name)
-        y = xs = term.Input(labels, 0)
-        centres = None
-        if kind == "layer":
-            x = op.inputs[0]
-            centres = (frozenset(reduction.executed(len(x.dims))) if reduction.axes is None
-                       else radial.copy_statistic_axes(x, reduction))
-            mean = term.red("mean", over, xs, "mean", reduction.groups)
-            y = term.co("sub", xs, mean)
+        channel = op.attrs.get("channel_axis")
+        source, = op.inputs
+        y, over, entries, centres = _projection(source, reduction, channel, kind, op.output.name)
+        labels = y.labels
         eps = term.Const((), machine_epsilon if op.attrs.get("default_eps") else _eps(op))
         square = term.red("sum" if kind == "l2" else "mean", over, term.co("sq", y),
                           "mean square", reduction.groups, statistic=reduction)
@@ -258,7 +271,7 @@ class Norm(Primitive):
         else:
             y = term.co("mul", y, term.co("rsqrt", term.co("add", square, eps)))
         if op.param is not None:
-            gain = _gain_labels(op.param.out_dims, op.attrs.get("channel_axis"), op.output.name, labels, entries)
+            gain = _gain_labels(op.param.out_dims, channel, op.output.name, labels, entries)
             y = term.co("mul", y, term.Param(gain, tuple(("out_dims", j) for j in range(len(gain))),
                                               differential=pointwise.differential(op), start=self.initial))
         constant_gain = op.attrs.get("constant_gain")         # absent for a unit gain
@@ -315,6 +328,8 @@ class Norm(Primitive):
         if not 0 <= eps < math.inf:
             raise ValueError(f"norm {name}: eps {eps} is not finite and >= 0 (eps = 0 is the only exactly scale-free "
                              "divisor)")
+        if not math.isfinite(constant_gain):
+            raise ValueError(f"{name}: normalisation requires a finite constant gain")
         if clamp and default_eps:
             raise ValueError(f"norm {name}: a clamped norm requires an explicit epsilon")
         if clamp and kind != "l2":
@@ -324,17 +339,19 @@ class Norm(Primitive):
         if any(isinstance(e, Count) and e.expr == "batch" and e.scale != graph.batch for e in over.extents):
             raise ValueError(f"{name}: the batch scale must be {graph.batch}")
         # a reduction the term cannot label is refused here
-        _, _, entries = _labels(x, over, channel_axis, name)
         if over.groups != 1:
-            split, = (e for e in over.extents if isinstance(e, Dim))
+            features = [e for e in over.extents if isinstance(e, Dim)]
+            if type(over.groups) is not int or over.groups < 1 or len(features) != 1:
+                raise ValueError(f"{name}: a positive group count must split one feature")
+            split, = features
             if split.extent is not None and split.extent % over.groups:
                 raise ValueError(f"{name}: {split} must be divisible by {over.groups}")
-        if channel_axis is not None:
-            axes = over.executed(len(entries))
-            if channel_axis % len(entries) not in axes and (
-                    kind not in radial.CENTRED.values or over.groups != 1 or len(axes) != len(entries) - 1):
-                raise ValueError(f"{name}: an unreduced channel requires centring across all other axes")
-        p = graph._param(param_name or name, graph._suffix(x, gain_dims), shared=param_name is not None) if gain else None
+        numerator, _, entries, _ = _projection(x, over, channel_axis, kind, name)
+        p = None
+        if gain:
+            dims = graph._suffix(x, gain_dims)
+            _gain_labels(dims, channel_axis, name, numerator.labels, entries)
+            p = graph._param(param_name or name, dims, shared=param_name is not None)
         attrs = {"clamp": True} if clamp else {}
         if default_eps:
             attrs["default_eps"] = True
@@ -368,7 +385,13 @@ class Norm(Primitive):
             centred = {POSITION}
         else:
             centred = set()
-        scale = {SCALE} if position_wise and not floor_bound(op) else set()
+        # A global character cannot establish physical position fibres.
+        source, = op.inputs
+        scale = set()
+        if position_wise and source.physical_layout is not None:
+            action = self.rescaling(op)
+            if any(slot != PARAM and degree == 0 for slot, degree in action.degrees.items()):
+                scale.add(SCALE)
         # A centred singleton is constant only over a defined divisor.
         single = _centred_single(op)
         if single and not self.divisor_nonzero(op, [False]):
@@ -378,17 +401,32 @@ class Norm(Primitive):
     def rescaling(self, op):
         # Exact characters only. The approximate input gauge comes from the
         # quadratic law with its own premise, never from a floor factorization.
-        if _centred_single(op) and not self.divisor_nonzero(op, [False]):
+        definition = term_for(self, op)
+        # The emitted kernel explicitly withholds its input lineage for a
+        # collapsed statistic. Neither a zero denominator nor 0/0 grants a gauge.
+        if definition.executes_as is not None and not definition.origins:
             return rescaled(op, {})
-        ds = core.degrees(op, term_for(self, op))
+        ds = core.degrees(op, definition)
         exact = {}
         if ds is not None and isinstance(ds.parameter, Fraction):
             exact[PARAM] = ds.parameter
         if floor_bound(op):
             return rescaled(op, exact)
-        if ds is not None and isinstance(ds.inputs[0], Fraction):
-            return rescaled(op, {**exact, 0: ds.inputs[0]})
-        return rescaled(op, {**exact, 0: 0}, stated={0: (NORM_EPS_NEGLIGIBLE,)})
+        if ds is not None:
+            exact.update((i, d) for i, d in enumerate(ds.inputs) if isinstance(d, Fraction))
+        # An approximate action needs the registered quadratic transfer,
+        # not merely an origin, a floor flag or a pair of factorizations.
+        pending = set(definition.origins).difference(exact)
+        if not pending or definition.executes_as is None:
+            return rescaled(op, exact)
+        try:
+            self._rules(op)
+        except DerivationError:
+            return rescaled(op, exact)
+        if not self.floored(op):
+            return rescaled(op, exact)
+        exact.update(dict.fromkeys(pending, 0))
+        return rescaled(op, exact, stated=dict.fromkeys(pending, (NORM_EPS_NEGLIGIBLE,)))
 
     def carried(self, op):
         return op.inputs
@@ -949,8 +987,9 @@ def _normalise(op, x, w, ctx, eps=None):
         source, = op.inputs
         order = source.physical_layout or term.placement(source)
         width = len(reduction.extents)
-        if (reduction.axes is not None or channel is not None
-                or not order or order[-width:] != reduction.extents or x.dim() < width):
+        relative = channel is None or -width <= channel < 0
+        if (reduction.axes is not None or not relative or not order
+                or order[-width:] != reduction.extents or x.dim() < width):
             raise ValueError(f"{op.output.name}: reduction over {reduction.extents} requires rank {rank}, "
                              f"got {x.dim()}")
     out = torch_ops.norm(x, reduction.executed(x.dim()), w, eps=_eps(op, ctx) if eps is None else eps,

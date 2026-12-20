@@ -175,31 +175,6 @@ def _registered_kernel(fn):
     return True
 
 
-def _input_grid(op, nodes):
-    """Fixed extents for products come from graph input storage, never label annotations."""
-    sizes = {}
-    for x in nodes:
-        if not isinstance(x, term.Input):
-            continue
-        if not 0 <= x.index < len(op.inputs):
-            return {}
-        source = op.inputs[x.index]
-        layout = source.physical_layout
-        start = len(x.labels) - len(source.dims)
-        suffix = x.labels[start:]
-        # _spread binds from the end only when every suffix label takes exactly one axis.
-        if (not layout or tuple(layout[len(layout) - len(source.dims):]) != source.dims
-                or tuple(l.dim for l in suffix) != source.dims
-                or any(l.sort != term.FEATURE or l.width not in (None, 1) for l in suffix)):
-            return {}
-        for l in x.labels[:start]:
-            sizes[l] = None
-        for l, d in zip(suffix, source.dims):
-            if l.packed or l.extent != "infer" or sizes.setdefault(l, d.extent) != d.extent:
-                sizes[l] = None
-    return sizes
-
-
 def _wire(op, defn, query, tiles, values, axes=()):
     labels = {lab: i for i, lab in enumerate(axes)}
     nodes = term.walk(defn.out)
@@ -304,6 +279,8 @@ def _wire(op, defn, query, tiles, values, axes=()):
                 and math.isinf(t.value) and t.value < 0):
             return "masked"
         if query == "degrees" and isinstance(t, (term.Const, term.Buf)):
+            if isinstance(t, term.Const) and not callable(t.value) and not _literal(t.value):
+                return f"opaque {own} 0"
             return f"leaf {own}"
         if isinstance(t, term.Const) and t.like is not None:
             return f"shape {own} {ids[id(t.like)]}"
@@ -410,13 +387,12 @@ def _wire(op, defn, query, tiles, values, axes=()):
                  "const" if isinstance(t, term.Const) else
                  "group" if isinstance(t, term.Red) and t.groups != 1 else
                  "prod" if isinstance(t, term.Red) and t.how == "prod" else "_" for t in nodes]
-        grid = _input_grid(op, nodes) if "prod" in extra else {}
 
         def records(items):
             return (f"{len(s.split())} {s}" for s in items)
 
         # A grouped reduction splits the first reduced label with a dimension (run._grouping).
-        shapes = (f"{'f' if l.dim is not None else 'e'} 0 0 {size(grid.get(l))}" for l in labels)
+        shapes = (f"{'f' if l.dim is not None else 'e'} 0 0 _" for l in labels)
         return " ".join([query, str(len(op.inputs)), str(len(labels)), *records(shapes),
                          str(len(nodes)), *records(body), *records(vals), *extra]), tuple(labels)
 

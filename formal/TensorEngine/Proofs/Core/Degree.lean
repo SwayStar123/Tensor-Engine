@@ -78,8 +78,7 @@ def step (t : Diagram) (ctx : Context) (e : Env ℝ) (c : ℝ) (s : Shift)
   | .move _ es =>
     if t.nodeOk n then t.step localEnv get n else routed ctx n (es.map fun edge => get edge.1)
   | .red _ over a _ =>
-    -- Only products on the original input grid can be certified.
-    if t.tag n == .prod then boxProd e.ext over (get a) else fun p =>
+    if t.tag n == .prod then boxProd (ctx.ext n) over (get a) else fun p =>
       let grouped := t.tag n == .group
       let ext := if grouped then ctx.groupSize n else ctx.ext n
       let at_ := if grouped then groupCoord ctx n over p else id
@@ -92,11 +91,10 @@ def evaluate (t : Diagram) (ctx : Context) (e : Env ℝ) (c : ℝ) (shifts : Nat
 def eval (t : Diagram) (ctx : Context) (e : Env ℝ) : Tensor ℝ :=
   evaluate t ctx e 1 (fun _ => (0,0))
 
-/-- The order on the wire, and agreement with fixed extents used by prod. -/
-structure Domain (t : Diagram) (e : Env ℝ) : Prop where
+/-- Topological order, with a root on the wire. -/
+structure Domain (t : Diagram) : Prop where
   root : t.term.root < t.term.nodes.size
   earlier : ∀ n < t.term.nodes.size, ∀ a ∈ (t.nd n).operands, a < n
-  sizes : ∀ l k, extent t l = some k → e.ext l = k
 
 @[simp] private lemma factor_zero (c : ℝ) : factor c 0 = 1 := by simp [factor]
 @[simp] private lemma factor_one (c : ℝ) : factor c 1 = c := by simp [factor]
@@ -342,28 +340,6 @@ private lemma max_scale (ext : Nat → Nat) (ls : List Nat) (v w : Tensor ℝ) {
     | cons a as ind =>
       simp only [List.map, List.foldl_cons, ← mul_max_of_nonneg _ _ hk.le, ind]
 
-private lemma prod_scale (ext : Nat → Nat) (ls : List Nat) (v w : Tensor ℝ) (k : ℝ)
-    (h : ∀ p, v p = k * w p) (p : Coord) :
-    boxProd ext ls v p = k ^ Valued.count ext ls * boxProd ext ls w p := by
-  have count (as : List Nat) : Valued.count ext as = (as.map ext).prod := by
-    unfold Valued.count
-    rw [List.prod_eq_foldl]
-  induction ls generalizing p with
-  | nil => simpa [boxProd, count] using h p
-  | cons l ls ih =>
-    simp only [boxProd, ih, Finset.prod_mul_distrib, Finset.prod_const, Finset.card_range,
-      ← pow_mul, count, List.map, List.prod_cons, Nat.mul_comm]
-
-private lemma prod_degree {t : Diagram} {e : Env ℝ} (ht : Domain t e)
-    (ls : List Nat) (hs : ls.all (fun l => (extent t l).isSome)) {c : ℝ} (hc : 0 < c) (x : ℚ) :
-    factor c (x * Valued.count (fun l => (extent t l).getD 0) ls) =
-      factor c x ^ Valued.count e.ext ls := by
-  have he : ls.map (fun l => (extent t l).getD 0) = ls.map e.ext := by
-    refine List.map_congr_left fun l hl => ?_
-    obtain ⟨k,hk⟩ := Option.isSome_iff_exists.mp (List.all_eq_true.mp hs l hl)
-    simp [hk, ht.sizes _ _ hk]
-  simp [mul hc, Valued.count, he]
-
 private lemma literal_real (q : ℚ) : (Term.ofRat q : ℝ) = q := by
   simp only [Term.ofRat, Ops.ofNat_real, Rat.cast_def, Nat.cast_natAbs, Int.cast_abs]
   split_ifs with h
@@ -391,7 +367,7 @@ private lemma routed_sound (ctx : Context) (n : Nat) (es : List Movement)
     | none => simp
     | some edge => exact h edge.1 (List.mem_map_of_mem (List.mem_of_getElem? he)) _
 
-private lemma transfer_sound {t : Diagram} {e : Env ℝ} (ht : Domain t e)
+private lemma transfer_sound {t : Diagram} {e : Env ℝ}
     (ctx : Context) {c : ℝ} (hc : 0 < c) (i : Slot) (dom : Bool)
     (ds : Nat → Fact) (v w : Nat → Tensor ℝ) (n : Nat)
     (ih : ∀ a ∈ (t.nd n).operands, Valid c (ds a) (v a) (w a)) :
@@ -434,16 +410,13 @@ private lemma transfer_sound {t : Diagram} {e : Env ℝ} (ht : Domain t e)
     | none => simp [Valid]
     | some x =>
       have hw := (ih a (by simp)).1 x hx
-      simp only
-      split
-      · simp [Valid]
       simp only [reduction]
       split
-      · split
-        · rename_i hs
-          simp only [Valid, known, scale, Option.some.injEq, forall_eq', prod_degree ht over hs hc]
-          exact ⟨prod_scale _ _ _ _ _ hw, by simp⟩
-        · simp [Valid]
+      · by_cases hz : x = 0
+        · subst x
+          have same : v a = w a := funext fun p => by simpa using hw p
+          simp [Valid, fixed, known, same]
+        · simp [Valid, fixed, hz]
       · cases hv : t.val n <;> try simp [Valid]
         rename_i how
         cases how <;> simp [known, Valued.step, h, hv]
@@ -493,16 +466,6 @@ private lemma transfer_congr (t : Diagram) (i : Slot) (dom : Bool) (n : Nat)
   · congr 3
     exact List.map_congr_left fun (e : Movement) he => congrArg Fact.degree (h _ e.2.1 e.2.2 he)
 
-private lemma advance_congr (t : Diagram) (i : Slot) (dom : Bool) (n : Nat)
-    (f g : Nat → Fact) (h : ∀ a ∈ (t.nd n).operands, f a = g a) :
-    advance t i dom f n = advance t i dom g n := by
-  have ha : ((t.nd n).operands.all fun a => (f a).anchored) =
-      ((t.nd n).operands.all fun a => (g a).anchored) := by
-    rw [Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]
-    exact forall_congr' fun a => forall_congr' fun ha => by rw [h a ha]
-  unfold advance
-  rw [ha, transfer_congr t i dom n f g h]
-
 private lemma step_congr (t : Diagram) (ctx : Context) (e : Env ℝ) (c : ℝ) (s : Shift)
     (n : Nat) (f g : Nat → Tensor ℝ) (h : ∀ a ∈ (t.nd n).operands, f a = g a) :
     step t ctx e c s f n = step t ctx e c s g n := by
@@ -520,7 +483,7 @@ private lemma step_congr (t : Diagram) (ctx : Context) (e : Env ℝ) (c : ℝ) (
   · rename_i _ _ _ _ he
     simp [Valued.step, he, h]
 
-private lemma profile_sound {t : Diagram} {e : Env ℝ} (ht : Domain t e)
+private lemma profile_sound {t : Diagram} {e : Env ℝ} (ht : Domain t)
     (ctx : Context) {c : ℝ} (hc : 0 < c) (i : Slot) (dom : Bool) (p : Profile)
     (hp : profile t i dom = some p) :
     eval t ctx (scale t i c e) = factor c p.degree • evaluate t ctx e c (p.shifts.getD · (0,0)) := by
@@ -530,9 +493,9 @@ private lemma profile_sound {t : Diagram} {e : Env ℝ} (ht : Domain t e)
   have inv (n : Nat) (hn : n < t.term.nodes.size) : Valid c (ds n) (v n) (w n) := by
     induction n using Nat.strong_induction_on with
     | h n ih =>
-      have hd : ds n = advance t i dom ds n :=
-        build_eq ({} : Fact) (advance t i dom) _ (fun m hm f g h =>
-          advance_congr _ _ _ _ f g fun a ha => h a (ht.earlier m hm a ha)) hn
+      have hd : ds n = transfer t i dom ds n :=
+        build_eq ({} : Fact) (transfer t i dom) _ (fun m hm f g h =>
+          transfer_congr _ _ _ _ f g fun a ha => h a (ht.earlier m hm a ha)) hn
       have stepEq (e' : Env ℝ) (k : ℝ) (s : Nat → Shift) :=
         build_eq (fun _ => 0) (fun get n => step t ctx e' k (s n) get n) t.term.nodes.size
           (fun m hm f g h => step_congr _ _ _ _ _ _ f g fun a ha => h a (ht.earlier m hm a ha)) hn
@@ -540,7 +503,7 @@ private lemma profile_sound {t : Diagram} {e : Env ℝ} (ht : Domain t e)
         stepEq _ 1 (fun _ => (0,0))
       have hw : w n = step t ctx e c (ds n).shift w n := stepEq e c (fun j => (ds j).shift)
       rw [hv, hw, hd]
-      exact transfer_sound ht ctx hc i dom ds v w n fun a ha =>
+      exact transfer_sound (t := t) (e := e) ctx hc i dom ds v w n fun a ha =>
         ih a (ht.earlier n hn a ha) (lt_trans (ht.earlier n hn a ha) hn)
   change ((ds t.term.root).degree.bind fun x => some (Profile.mk x ((scan t i dom).map (·.shift)))) = some p at hp
   cases hd : (ds t.term.root).degree with
@@ -611,7 +574,7 @@ theorem eval_agrees {t : Diagram} (ht : t.evaluable)
     (same (List.range _) (fun _ h => List.mem_range.mp h) #[])
 
 /-- A free slot, all other inputs and all draws fixed. -/
-theorem exact_sound {t : Diagram} {e : Env ℝ} (ht : Domain t e)
+theorem exact_sound {t : Diagram} {e : Env ℝ} (ht : Domain t)
     (ctx : Context) {i : Slot} {d : ℚ} (h : read t i = some (.exact d)) {c : ℝ} (hc : 0 < c) :
     eval t ctx (scale t i c e) = c ^ (d : ℝ) • eval t ctx e := by
   cases ha : profile t i false with
@@ -626,14 +589,14 @@ theorem exact_sound {t : Diagram} {e : Env ℝ} (ht : Domain t e)
         by_cases hn : n < a.shifts.size
         · simpa [Array.getD_eq_getD_getElem?, hn] using hz n hn
         · simp [Array.getD_eq_getD_getElem?, hn]
-      have hp := profile_sound ht ctx hc i false a ha
+      have hp := profile_sound (e := e) ht ctx hc i false a ha
       rw [hs, unshifted] at hp
       exact hp
     · cases hb : profile t i true <;> simp [-Array.all_eq_true, read, ha, hz, hb] at h
 
 /-- At s + ε with s of degree x, the two expressions are
     c^x (s + c^(-x) ε) and c^0 (c^x s + ε). Shifts compose through the DAG. -/
-theorem floor_sound {t : Diagram} {e : Env ℝ} (ht : Domain t e)
+theorem floor_sound {t : Diagram} {e : Env ℝ} (ht : Domain t)
     (ctx : Context) {i : Slot} {a b : Profile} (h : read t i = some (.floor a b))
     {c : ℝ} (hc : 0 < c) :
     ∀ p ∈ [a,b], eval t ctx (scale t i c e) =
@@ -648,8 +611,8 @@ theorem floor_sound {t : Diagram} {e : Env ℝ} (ht : Domain t e)
       intro p hp
       simp at hp
       rcases hp with rfl | rfl
-      · exact profile_sound ht ctx hc i false _ ha
-      · exact profile_sound ht ctx hc i true _ hb
+      · exact profile_sound (e := e) ht ctx hc i false _ ha
+      · exact profile_sound (e := e) ht ctx hc i true _ hb
 
 private lemma max_congr (ext : Nat → Nat) (ls : List Nat) (f g : Tensor ℝ) (p : Coord)
     (h : ∀ q : Coord, (∀ l, l ∉ ls → q l = p l) → f q = g q) :
@@ -668,7 +631,7 @@ private lemma max_congr (ext : Nat → Nat) (ls : List Nat) (f g : Tensor ℝ) (
 /-- Arbitrary changes outside the fibre of p, and division by one positive
     radius inside, preserve the value at p. Taking r to be the nonzero row
     RMS gives the restriction to the unit sphere; no bounds on it follow. -/
-theorem ray_sound {t : Diagram} {e : Env ℝ} (ht : Domain t e) (ctx : Context)
+theorem ray_sound {t : Diagram} {e : Env ℝ} (ht : Domain t) (ctx : Context)
     {i : Nat} {keep : List Nat} (h : ray t i keep) (p : Coord) {r : ℝ} (hr : 0 < r)
     (fixed : ∀ n a q l, l ∈ keep → ctx.broadcast n a q l = q l)
     (x : List Nat → ℝ)
@@ -679,7 +642,7 @@ theorem ray_sound {t : Diagram} {e : Env ℝ} (ht : Domain t e) (ctx : Context)
   obtain ⟨⟨_, localNodes⟩, hd⟩ := h
   have hz : read t (some i) = some (.exact 0) := by
     split at hd <;> simp_all only [beq_iff_eq, Bool.false_eq_true]
-  have he := exact_sound ht ctx hz (inv_pos.mpr hr)
+  have he := exact_sound (e := e) ht ctx hz (inv_pos.mpr hr)
   simp only [Rat.cast_zero, Real.rpow_zero, one_smul] at he
   rw [← he]
   let u := {e with input := fun j => if j = i then x else e.input j}

@@ -23,9 +23,12 @@ def unary():
     return op, t.Input((t.B, t.feature(d)), 0)
 
 
-def check(op, definition, xs, expected, w=None, weight_degree=0):
+def check(op, definition, xs, w=None):
     degrees = core.degrees(op, definition)
-    assert degrees == core.Degrees(expected, weight_degree)
+    assert degrees is not None and len(degrees.inputs) == len(xs)
+    assert all(isinstance(d, Fraction) for d in degrees.inputs)
+    if w is not None:
+        assert isinstance(degrees.parameter, Fraction)
     base = interpret(definition, op, xs, w, CTX)
     assert base.isfinite().all() and base.any()
     for c in SCALES:
@@ -44,7 +47,7 @@ def test_shipped_norm_off_constant_rows(kind):
     g = Graph()
     x = g.input("x", g.dim("features", base_size=X.size(1)), encoding="dense")
     op = g.norm(x, "gain", kind=kind, eps=0.).producer
-    check(op, of(op).defn(op), [X], (0,), Y[0], 1)
+    check(op, of(op).defn(op), [X], Y[0])
 
 
 def test_normalizers_by_different_statistics_and_operand_orders():
@@ -57,7 +60,7 @@ def test_normalizers_by_different_statistics_and_operand_orders():
     for y in (t.co("div", x, mean_abs), t.co("mul", t.co("reciprocal", max_abs), x),
               t.co("div", x, t.co("pow", fourth, t.Const((), 0.25))),
               t.co("mul", t.co("rsqrt", rms), x), t.co("div", x, t.co("sqrt", rms))):
-        check(op, t.Defn(y), [X], (0,))
+        check(op, t.Defn(y), [X])
 
 
 def test_shared_input_gate_and_contraction():
@@ -66,8 +69,8 @@ def test_shared_input_gate_and_contraction():
     product = t.co("mul", gate, t.co("relu", x))
     for _ in range(25):  # Shared nodes, not a 2**25-node tree.
         product = t.co("add", product, product)
-    check(op, t.Defn(product), [X], (2,))
-    check(op, t.Defn(t.ein((t.B,), gate, x, x)), [X], (3,))
+    check(op, t.Defn(product), [X])
+    check(op, t.Defn(t.ein((t.B,), gate, x, x)), [X])
 
 
 def test_separate_rational_powers():
@@ -76,7 +79,7 @@ def test_separate_rational_powers():
     op = g.mul(*(g.input(name, d, encoding="dense") for name in ("left", "right"))).producer
     x, y = (t.Input((t.B, t.feature(d)), i) for i in range(2))
     out = t.co("div", t.co("sq", x), t.co("sqrt", y))
-    check(op, t.Defn(out), [X, Y], (2, Fraction(-1, 2)))
+    check(op, t.Defn(out), [X, Y])
 
 
 def test_logits_are_not_scale_invariant():
@@ -99,8 +102,10 @@ def test_floor_interpolates_instead_of_granting_a_gauge(reverse):
     definition = t.Defn(out)
     result, = core.degrees(op, definition).inputs
     assert isinstance(result, core.FloorDegree)
-    assert (result.signal.degree, result.dominant.degree) == (0, 1)
     nodes = t.walk(out)
+    # Each branch extracts the character of one addend, leaving its edge unshifted.
+    assert not result.signal.shifts[nodes.index(floor)][int(reverse)]
+    assert not result.dominant.shifts[nodes.index(floor)][int(not reverse)]
     stat = X.square().mean(dim=1, keepdim=True)
     for c in SCALES:
         actual = interpret(definition, op, [c * X], None, CTX)
@@ -112,10 +117,13 @@ def test_floor_interpolates_instead_of_granting_a_gauge(reverse):
             torch.testing.assert_close(actual, c ** float(branch.degree) * adjusted)
 
 
-def test_fixed_product_count_and_unfixed_count():
+def test_product_character_requires_no_unproved_cardinality():
     op, x = unary()
-    check(op, t.Defn(t.red("prod", x.labels[1:], x)), [X], (4,))
-    assert core.degrees(op, t.Defn(t.red("prod", (t.B,), x))).inputs == (None,)
+    for over in (x.labels[1:], (t.B,)):
+        # Even a fixed graph extent is not a proof of the executed operand grid.
+        assert core.degrees(op, t.Defn(t.red("prod", over, x))).inputs == (None,)
+        sign = t.co("div", x, t.co("abs", x))
+        check(op, t.Defn(t.red("prod", over, sign)), [X])
 
 
 def test_product_count_never_uses_a_resized_labels_original_extent():
@@ -135,12 +143,12 @@ def test_packed_roll_and_wide_join():
     ab = t.Label("ab", t.FEATURE, extent=4, packed=(a, b))
     x = t.Input((t.B, ab), 0)
     rolled = t.move(x.labels, t.Mod(ab, ab, shift=1), x)
-    check(op, t.Defn(rolled), [X], (1,))
+    check(op, t.Defn(rolled), [X])
 
     def join(n):
         return t.Defn(t.move(x.labels, t.Cat(ab), *([x] * n)))
 
-    check(op, join(64), [X], (1,))
+    check(op, join(64), [X])
     assert core.degrees(op, t.Defn(t.red("prod", (ab,), join(2).out))).inputs == (None,)
     sizes = [len(reads.valued(op, join(n), "degrees")[0].split()) for n in (32, 64)]
     assert sizes[1] <= 2 * sizes[0]
@@ -160,7 +168,7 @@ def test_move_and_selection_at_fixed_draw():
     moved = t.move(x.labels, t.Mod(axis, axis, shift=1), x)
     draw = t.Draw(x.labels, lambda _, like: Y.to(like))
     mask = t.Sel(x.labels, draw, axis, 2)
-    check(op, t.Defn(t.co("mul", moved, mask)), [X], (1,))
+    check(op, t.Defn(t.co("mul", moved, mask)), [X])
     assert core.degrees(op, t.Defn(t.Sel(x.labels, x, axis, 2))).inputs == (None,)
 
 
@@ -171,7 +179,7 @@ def test_grouped_and_joined_values_keep_a_common_degree_only():
     other_read = t.Input(x.labels, 0)
     joined = t.Label("joined", t.ENTRIES)
     ix = t.Cat(joined, (axis, axis))
-    check(op, t.Defn(t.move((t.B, joined), ix, grouped, other_read)), [X], (1,))
+    check(op, t.Defn(t.move((t.B, joined), ix, grouped, other_read)), [X])
     different = t.move((t.B, joined), ix, grouped, t.co("sq", other_read))
     assert core.degrees(op, t.Defn(different)).inputs == (None,)
 
@@ -182,7 +190,7 @@ def test_nonzero_padding_is_not_a_linear_move():
     out = t.Label("padded", t.ENTRIES)
     for mode in ("zeros", "reflect", "circular", "replicate"):
         moved = t.move((t.B, out), t.Aff(axis, out, lo=1, mode=mode), x)
-        check(op, t.Defn(moved), [X], (1,))
+        check(op, t.Defn(moved), [X])
     padded = t.move((t.B, out), t.Aff(axis, out, lo=1, fill=1.), x)
     assert core.degrees(op, t.Defn(padded)).inputs == (None,)
 
@@ -216,7 +224,7 @@ def test_long_shared_dag():
     for _ in range(4096):
         y = t.co("max", y, y)
         y = t.move(x.labels, t.Mod(x.labels[1], x.labels[1], shift=1), y)
-    assert core.degrees(op, t.Defn(y)).inputs == (1,)
+    assert core.degrees(op, t.Defn(y)) == core.degrees(op, t.Defn(x))
 
 
 def test_group_index_and_clamp_are_part_of_the_row_contract():
@@ -228,7 +236,7 @@ def test_group_index_and_clamp_are_part_of_the_row_contract():
     def ratio(floor):
         return t.Defn(t.co("div", x, t.co("clamp", root, attr=floor)))
 
-    check(op, ratio(0.), [X], (0,))
+    check(op, ratio(0.), [X])
     assert core.ray(op, ratio(0.), 0, (t.B,))
     assert not core.ray(op, ratio(0.), 0, axis)
     assert not core.ray(op, ratio(10.), 0, (t.B,))
@@ -273,6 +281,8 @@ def test_differential_reduces_to_its_shape_witness_before_a_product():
     f = x.labels[1]
     one = t.move(x.labels, t.Gat(f, f, (0,)), x)
     z = Differential(x.labels, (x,), like=one)
+    check(op, t.Defn(t.ein(x.labels, x)), [X])
+    assert core.degrees(op, t.Defn(z)).inputs == (None,)
     out = t.Defn(t.red("prod", (f,), z))
     torch.testing.assert_close(interpret(out, op, [2 * X], None, CTX), (2 * X).sum(dim=1))
     assert core.degrees(op, out).inputs == (None,)
@@ -288,7 +298,7 @@ def test_a_replacement_executor_does_not_inherit_the_activation_character(monkey
     name = "relu" if target == "executor" else "leaky_relu@0.25"
     y = t.co(name, x)
     ratio = t.Defn(t.co("div", y, x))
-    check(op, t.Defn(y), [X], (1,))
+    check(op, t.Defn(y), [X])
     assert core.ray(op, ratio, 0, (t.B,))
 
     if target == "executor":
@@ -313,6 +323,8 @@ def test_a_tensor_attribute_is_not_a_scalar_instruction():
     z = t.co("clamp", unit, attr=torch.arange(1., 5., dtype=CTX.dtype))
     data = torch.ones((2, 1), dtype=CTX.dtype)
     product = t.Defn(t.red("prod", x.labels[1:], t.co("mul", x, z)))
+    check(op, t.Defn(t.co("clamp", unit, attr=2.)), [data])
+    assert core.degrees(op, t.Defn(z)).inputs == (None,)
     actual = [interpret(product, op, [v * data], None, CTX) for v in (1, 2)]
     torch.testing.assert_close(actual[1], 2 ** z.attr.numel() * actual[0])
     assert core.degrees(op, product).inputs == (None,)
@@ -355,10 +367,12 @@ def test_reductions_preserve_exactly_the_unreduced_labels():
     data = torch.ones((1, 2, 3), dtype=CTX.dtype)
 
     good = t.red("sum", (f,), x)
-    check(op, t.Defn(t.red("prod", (h,), good)), [data], (data.size(-1),))
+    check(op, t.Defn(good), [data])
+    assert core.degrees(op, t.Defn(t.red("prod", (h,), good))).inputs == (None,)
     assert core.ray(op, t.Defn(t.co("div", x, good)), 0, (h,))
 
     bad = t.Red((t.B, f), "sum", (f,), x)  # f was removed; the surviving axis is h.
+    assert core.degrees(op, t.Defn(bad)).inputs == (None,)
     product = t.Defn(t.red("prod", (f,), bad))
     ratio = t.Defn(t.co("div", x, t.red("sum", (f,), bad)))
     torch.testing.assert_close(interpret(product, op, [data], None, CTX), data.sum(1).prod(1))
@@ -387,7 +401,7 @@ def test_singleton_gather_broadcasts_its_only_read():
     one = t.move(x.labels, t.Gat(f, f, (1,)), x)
     out = t.Defn(t.co("add", x, one))
     torch.testing.assert_close(interpret(out, op, [X], None, CTX), X + X[:, 1:2])
-    check(op, out, [X], (1,))
+    check(op, out, [X])
 
 
 def test_a_coordinate_table_on_a_resized_grid_has_no_broadcast_proof():
@@ -429,7 +443,7 @@ def test_broadcasts_project_each_physical_axis_of_a_label_independently():
     op = SimpleNamespace(inputs=xs)
     definition = t.Defn(out)
     torch.testing.assert_close(interpret(definition, op, vectors, None, CTX), vectors[0].new_tensor(1.))
-    check(op, definition, vectors, (0, 0, 0))
+    check(op, definition, vectors)
     ratio = t.Defn(products[0])
     assert core.ray(op, ratio, 0, ())
     assert not core.ray(op, ratio, 0, (p,))  # Other carriers may expand this fibre.
@@ -596,3 +610,54 @@ def test_channel_contract_applies_even_without_a_gain(gain):
         op = y.producer
         p = of(op)
         torch.testing.assert_close(p.run(op, [data], weight, CTX), interpret(p.defn(op), op, [data], weight, CTX))
+
+
+@pytest.mark.parametrize("shape", [(3, 4), (3, 1, 4), (3, 1, 2, 4)])
+def test_a_trailing_relative_channel_survives_position_rank_changes(shape):
+    g = Graph()
+    d = g.dim("features", base_size=4)
+    x = g.input("x", d, encoding="dense")
+    op = g.norm(x, "probe", channel_axis=-1, eps=.5).producer
+    data = torch.arange(torch.Size(shape).numel(), dtype=CTX.dtype).view(shape)
+    gain = Y[0]
+    actual = of(op).run(op, [data], gain, CTX)
+    torch.testing.assert_close(actual, interpret(of(op).defn(op), op, [data], gain, CTX))
+
+
+@pytest.mark.parametrize("value", [float("inf"), -float("inf"), float("nan")])
+def test_nonfinite_constants_do_not_have_real_characters(value):
+    op, x = unary()
+    source = t.Defn(t.co("mul", x, t.Const((), value)))
+    assert core.degrees(op, source).inputs == (None,)
+    assert not core.ray(op, t.Defn(t.Const((), value)), 0, ())
+    g = Graph()
+    d = g.dim("features", base_size=4)
+    h = g.input("x", d, encoding="dense")
+    with pytest.raises(ValueError, match="finite constant gain"):
+        g.norm(h, "probe", constant_gain=value)
+    assert not g.params and "probe" not in g.tensors
+
+
+@pytest.mark.parametrize("grouped", [False, True])
+@pytest.mark.parametrize("native", [False, True])
+def test_a_singular_centred_statistic_never_supplies_a_live_gauge(monkeypatch, grouped, native):
+    from tensor_engine import Mono
+    from tensor_engine.graph import Count, Reduction
+    from tensor_engine.primitives.base import ANY, SCALE
+
+    g = Graph()
+    d = g.dim("features", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    over = (Reduction.of(g, (d,), "stat", groups=2) if grouped else
+            Reduction.of(g, (Count(Mono(), 1),), "stat", executed=((1,), 3)))
+    if not native:
+        monkeypatch.setattr(core, "_LIB", None)
+    for eps in (0., .5):
+        op = g.norm(x, f"n{eps}", over=over, kind="layer", gain=False, eps=eps).producer
+        result = of(op).run(op, [torch.ones(1, 1, 2, dtype=CTX.dtype)], None, CTX)
+        if eps:
+            assert result.eq(0).all()
+        else:
+            assert result.isnan().all()
+            assert not {ANY, SCALE} & of(op).invariance(op, frozenset(), [set()])[0]
+            assert not of(op).rescaling(op).degrees
