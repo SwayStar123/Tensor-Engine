@@ -192,6 +192,9 @@ def _position_extent(g, source, value, label):
 
     layout = value.physical_layout
     if layout is None:
+        # The pair wire knows only the query and key; no count for any secondary positions.
+        require(source.labels.index(label) == (2 if label.sort == term.KEY else 1), source,
+                "a physical extent for the carried position of this pair")
         value = weights_logits(value) or value
         pairs = contracted_pairs(value)
         require(pairs is not None, source, "a recorded position extent or a pair with known counts")
@@ -223,6 +226,10 @@ def contraction(product, ports, kernel, scaled):
     over = tuple(l.dim for l in ports.over if l.sort == term.FEATURE)
     require(all(over), product, "a feature count for the summed axes")
     require(over or not scaled, product, "a scaled key sum law")
+    if ports.key is not None and ports.query is None:
+        # The executing product inserts the broadcast singleton immediately after batch and query.
+        require(ports.right.labels.index(ports.key) == 2, product,
+                "key insertion at the executed broadcast axis")
 
     def build(g, name, factor, a, b):
         from .. import core

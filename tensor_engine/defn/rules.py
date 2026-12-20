@@ -607,7 +607,15 @@ def unify(actual, pattern):
         if isinstance(b, r.Claim):
             return a.present == b.present and _same_law(a.name, b.name) and same(a.args, b.args)
         if isinstance(b, r.Scale):
-            return a.term == b.term and a.name == b.name and _same_law(a.claim, b.claim) and same(a.e, b.e)
+            from .. import claims
+            if a.term != b.term or a.name != b.name or not _same_law(a.claim, b.claim):
+                return False
+            if isinstance(b.e, r.EffectiveCount):
+                # The common component is smaller by the square root of the effective count.
+                terms = getattr(claims, a.claim).terms
+                if not terms or dict(terms[a.term]).get(a.name) != Fraction(-1, 2):
+                    return False
+            return same(a.e, b.e)
         if a is b:
             return True
         if isinstance(a, tuple):
@@ -626,9 +634,10 @@ def _bindings(declared, transfer):
 
 
 def _premises(op, transfer, ports):
-    """Check registration and the independent, partly coherent and fully coherent regimes."""
+    """A hand reader can bind an indivisible coherence block, not a sampled set of partial sums."""
     from ..assumptions import Assumptions
     from ..graph import total_size
+    from ..rules import coherent_size
     from ..primitives import of
 
     reader = of(op).own_stated
@@ -640,13 +649,10 @@ def _premises(op, transfer, ports):
 
     dims = tuple(l.dim for l in ports.over)
     names = tuple(dict.fromkeys(d.name for d in dims))
-    for group in (names, *((n,) for n in names if len(names) > 1)):
-        regime = Assumptions(init_coherent=((op.output, group),))
-        coherent = total_size(tuple(d for d in dims if d.name in group))
-        needs = {PRODUCT_CHANGE_MOMENTS} if coherent == total_size(dims) else required
-        if not needs <= set(reader(op, regime)):
-            return False
-    return True
+    require(len(names) == 1, ports.left, "a premise reader for independently coherent feature blocks")
+    coherent = Assumptions(init_coherent=((op.output, names),))
+    needs = {PRODUCT_CHANGE_MOMENTS} if coherent_size(op, coherent) == total_size(dims) else required
+    return needs <= set(reader(op, coherent))
 
 
 def instantiate(op, out, declared, *, requested=None):

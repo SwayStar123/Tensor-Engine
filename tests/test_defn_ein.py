@@ -179,6 +179,13 @@ def test_coefficient_uses_the_declared_obligation_not_its_name(monkeypatch):
         m.setitem(claims.CLAIMS, claims.COEFFICIENT_GRADIENT.name, claims.COEFFICIENT_GRADIENT)
         assert not primitive.certificates(op)[UNCORRELATED_SUMMED_COORDINATES](facts, op)
         assert 0 in primitive.unattained_inputs(op, law, g)
+    with monkeypatch.context() as m:
+        common = claims.EQUICORRELATED_SUM
+        wrong = replace(common, terms=tuple(tuple((k, v * 2) for k, v in row) for row in common.terms))
+        m.setattr(claims, "EQUICORRELATED_SUM", wrong)
+        m.setitem(claims.CLAIMS, common.name, wrong)
+        assert not discharged(law)
+        assert 0 in primitive.unattained_inputs(op, law, g)
     assert discharged(law)
     assert not primitive.unattained_inputs(op, law, g)
     monkeypatch.setattr(core, "_LIB", None)
@@ -370,21 +377,29 @@ def test_partial_coherence_still_needs_the_orthogonal_complement(monkeypatch):
     from tensor_engine.primitives.base import Primitive
 
     g = Graph()
-    dims = (g.dim("a", width=1), g.dim("b", heads=1))
+    dims = (g.dim("a", width=1), g.dim("b", heads=1), g.dim("c", groups=1))
     xs = [g.input(s, dims, encoding="dense") for s in ("q", "k")]
     key = t.Label("index", t.KEY)
     a, b = [t.Input((t.B, axis, *t.features(dims)), i) for i, axis in enumerate((t.P, key))]
     scores = t.Defn(t.ein((t.B, t.P, key), a, b))
-    primitive = of(g.define(scores, xs, "clean").producer)
+    from tensor_engine.assumptions import Assumptions, CONTRACT_FORWARD_MOMENTS
+    op = g.contract(*xs, dims, "reference").producer
+    primitive = of(op)
     reader = type(primitive).own_stated
+    partial = Assumptions(init_coherent=((op.output, ("a", "b")),))
+    assert CONTRACT_FORWARD_MOMENTS in primitive.own_stated(op, partial)
 
     def missing(self, op, assumptions=None):
-        if assumptions and assumptions.init_coherent:
+        if assumptions and assumptions.init_coherent and len(assumptions.init_coherent[0][1]) == 2:
             return Primitive.own_stated(self, op, assumptions)
         return reader(self, op, assumptions)
 
+    # Without a shared solve-time premise reader, neither version can bind the mixed regime.
+    with pytest.raises(DerivationError, match="independently coherent"):
+        g.define(scores, xs, "unsupported")
     monkeypatch.setattr(type(primitive), "own_stated", missing)
-    with pytest.raises(DerivationError, match="premises"):
+    assert CONTRACT_FORWARD_MOMENTS not in primitive.own_stated(op, partial)
+    with pytest.raises(DerivationError, match="independently coherent"):
         g.define(scores, xs, "missing")
 
 
@@ -398,3 +413,32 @@ def test_a_carried_position_cannot_hide_a_broadcast_adjoint():
     w.layout = ("batch", 1, n)
     with pytest.raises(DerivationError, match="carried position"):
         g.define(source, [w, v], "hidden")
+
+
+def test_key_insertion_and_carried_extents_are_bound_to_executed_pair_axes():
+    g = Graph(seq=Mono.of(seq=1))
+    n, d = g.dim("copies", base_size=3), g.dim("d", width=1)
+    w = g.input("w", n, encoding="dense")
+    v = g.input("v", (n, d), encoding="dense")
+    w.layout = ("batch", g.counts.seq, 2, n)
+    v.layout = ("batch", g.counts.seq, 2, 2, n, d)
+    key = t.Label("index", t.KEY, width=1)
+    carried = t.Label("replica", t.POSITION, width=1)
+    lead = (t.B, t.P, carried)
+    weights = t.Input((*lead, t.feature(n)), 0)
+    values = t.Input((*lead, key, t.feature(n), t.feature(d)), 1)
+    out = t.ein((*lead, key, t.feature(d)), weights, values)
+    # Equal extents do not permit inserting a singleton before the replica instead of after.
+    with pytest.raises(DerivationError, match="key insertion"):
+        g.define(t.Defn(out), [w, v], "ambiguous")
+
+    q, k, v = [g.input(s, d, encoding="dense") for s in ("q", "k", "values")]
+    q.layout = k.layout = ("batch", g.counts.seq, 1, d)
+    v.layout = ("batch", g.counts.seq, g.counts.seq, d)
+    a, b, values = (t.Input((t.B, axis, carried, t.feature(d)), i)
+                    for i, axis in enumerate((t.P, key, key)))
+    scores = t.ein((t.B, t.P, key, carried), a, b)
+    out = t.ein(a.labels, scores, values)
+    with pytest.raises(DerivationError, match="carried position"):
+        g.define(t.Defn(out), [q, k, v], "broadcast")
+    assert not g.ops
