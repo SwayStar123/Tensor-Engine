@@ -7,7 +7,7 @@ from ..defn import regions, rules, scalar, term
 from ..defn.canonical import rebuild
 from ..defn.program import require
 from ..defn.run import interpret
-from .base import ANY, FEATURES, SHIFTS, Dependence, Primitive, Sums, _upstream, passes, scoped_memo
+from .base import ANY, FEATURES, SHIFTS, Dependence, Primitive, Sums, _upstream, passes, rescaled, scoped_memo
 
 
 def _copy_path(source):
@@ -79,13 +79,22 @@ class Pointwise(Primitive):
         # No second chart may reset a preceding pullback's unit seed. Flat
         # registry pieces also need support beyond the local moment witness.
         from . import of
-        from .base import bounded, entry_ceiling, entry_floor, entry_tail
+        from ..defn.writes import witness
+        from .base import entry_ceiling, entry_floor, entry_tail, subgaussian
         scalar.uniform_paths()[op.output] = True
         producer = source.producer
+        initial = witness(source)
+        # A certified zero write was evaluated at its actual uniform value
+        # on step zero. Otherwise require a fresh flip and an affirmative tail.
+        supported = initial.kind == "z" or (initial.flips and subgaussian(entry_tail(source)))
         scalar.chart_paths()[op.output] = (
             not self.affine(op) or producer is None or not of(producer).applies_matrix(producer)
-            or bounded(entry_tail(source)) or entry_floor(source) is not None or entry_ceiling(source) is not None)
+            or not supported or entry_floor(source) is not None or entry_ceiling(source) is not None)
         return value
+
+    def rescaling(self, op):
+        # The verified slot reader establishes linearity, not merely affinity.
+        return rescaled(op, dict.fromkeys(self.linear_inputs(op), 1))
 
     def invariance(self, op, out, copies):
         # The same affine scalar at every coordinate maps a shared shift to a shared shift.

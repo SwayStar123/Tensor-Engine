@@ -55,7 +55,7 @@
     "predict": ["concat", "depth_push", "depth_read", "depth_stack", "feature_softmax", "keymask", "norm", "pool", "position_reduce", "rope", "scan", "score_bias", "shortconv", "sink_softmax", "sinkhorn", "softmax", "spatial_pool", "spatial_transform", "unfold"],
     "premised_retention": [],
     "radial_inputs": ["delta_rule"],
-    "rescaling": ["act", "add", "attend", "bias", "concat", "contract", "delta_rule", "dropout", "expand", "feature_reduce", "gain", "grouped", "hyper_residual", "lerp", "linear", "mix", "mul", "norm", "pool", "position_reduce", "reshape", "residual", "rope", "route", "scale", "scan", "score_bias", "shortconv", "spatial_pool", "spatial_transform", "stream", "stream_map", "unfold", "zero"],
+    "rescaling": ["act", "add", "attend", "bias", "concat", "contract", "delta_rule", "dropout", "expand", "feature_reduce", "gain", "grouped", "hyper_residual", "lerp", "linear", "mix", "mul", "norm", "pointwise", "pool", "position_reduce", "reshape", "residual", "rope", "route", "scale", "scan", "score_bias", "shortconv", "spatial_pool", "spatial_transform", "stream", "stream_map", "unfold", "zero"],
     "retains_along": [],
     "spread_heads": [],
     "stated": [],

@@ -927,3 +927,38 @@ def test_wrapped_range_claim_keeps_the_input_and_data_premises():
     premise, = (s for s in direct if s.name == "sub-Gaussian input at gate")
     assert "orthogonal" in premise.statement
     assert premise in wrapped and bounded_data("x") in wrapped
+
+
+def test_tied_quadratic_cannot_supply_a_live_affine_gate():
+    from tensor_engine.onset import onset
+    g = Graph()
+    one = g.dim("one", base_size=1)
+    d = g.dim("hidden", width=1, base_size=8)
+    h = g.linear(g.input("tokens", one), d, "embed")
+    a = g.linear(h, one, "project", shared="embed")
+    x = t.Input((t.B, t.P, *t.features(a.dims)), 0)
+    b = g.define(t.Defn(co("sub", c(-1), x)), [a], "shift")
+    y = g.act(b, "relu", "dead")
+    g.loss(g.linear(y, g.dim("out"), "last"))
+    with pytest.raises(DerivationError, match="flat registry boundary"):
+        onset(g)
+
+
+@pytest.mark.parametrize("expr", [
+    lambda x: co("mul", x, c(.5)),
+    lambda x: co("mul", c(.5), x),
+    lambda x: co("div", x, c(2)),
+])
+@pytest.mark.parametrize("eps", [0., 1e-6])
+def test_linear_scalars_keep_the_norm_gate_premises(expr, eps):
+    from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, NORM_EPS_NEGLIGIBLE
+    from tensor_engine.parameterization import Status
+    g, h, x = _lift()
+    h = g.gain(h, "gate", ())
+    y = g.define(t.Defn(expr(x)), [h], "half")
+    g.loss(g.linear(g.norm(y, "norm", eps=eps), g.dim("out"), "last"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM)
+    rule = parameterize(d, ADAM)["gate"]
+    assert (rule.status, rule.lr) == (Status.UNSTEPPED, None)
+    rests = (NORM_EPS_NEGLIGIBLE,) if eps else ()
+    assert d.unstepped["gate"] == (LOSS_INVARIANT_PARAMETER, *rests)
