@@ -8,6 +8,7 @@ import subprocess
 import sys
 import traceback
 from collections import Counter, defaultdict
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -186,7 +187,7 @@ def probe(op):
 
 
 allowed = json.loads((ROOT / "tests/primitive_hooks.json").read_text())
-dispatch = set().union(*allowed["dispatch"].values())
+dispatch = {(str(ROOT / path), key): path for path, keys in allowed["dispatch"].items() for key in keys}
 overrides, attributes = {}, {}
 for hook, keys in allowed["hooks"].items():
     for key in keys:
@@ -218,6 +219,7 @@ class Evidence:
         self.rules[name].add(rule)
         self.hand.add(name)
 
+    @contextmanager
     def attributes(self):
         # Non-callable overrides have no profile event. Observe reads without changing the value.
         def read(p, key):
@@ -227,7 +229,17 @@ class Evidence:
                 if op is not None:
                     self.record(op.output.name, f"attribute {hook}")
             return value
-        return patch.object(Primitive, "__getattribute__", read)
+        # A kind read in a file allowlisted for this key is a possible dispatch, not proof of a hit.
+        def observe(op, key):
+            value = object.__getattribute__(op, key)
+            if key == "kind":
+                caller = sys._getframe(1)
+                if path := dispatch.get((caller.f_code.co_filename, value)):
+                    self.uncertain.add(op.output.name)
+                    self.rules[op.output.name].add(f"dispatch read {path}:{caller.f_lineno}")
+            return value
+        with patch.object(Primitive, "__getattribute__", read), patch.object(Op, "__getattribute__", observe):
+            yield
 
     def profile(self, frame, event, result):
         if event not in ("call", "return") or frame.f_code.co_name not in watched and frame.f_code is not delegate:
@@ -242,10 +254,7 @@ class Evidence:
                 self.visiting = self.sites.get(local["n1"], local["n1"].name)
                 self.start = len(ops)
             else:
-                for op in ops[self.start:]:
-                    self.nodes[self.visiting].add(op.output.name)
-                    if op.kind in dispatch:  # file-level counts cannot prove a direct branch didn't run
-                        self.uncertain.add(op.output.name)
+                self.nodes[self.visiting].update(op.output.name for op in ops[self.start:])
                 self.visiting = None
         elif event == "return" and result is not None and code is Primitive._rules.__code__:
             name = local["op"].output.name
@@ -259,7 +268,7 @@ class Evidence:
             owner = local.get("self")
             role = local.get("name") if code is delegate else code.co_name
             if role in ("entry", "eps", "first_step") and isinstance(owner, Transform):
-                self.transforms[type(owner)][role] = code.co_qualname + (f" -> {role}" if code is delegate else "")
+                self.transforms[owner][role] = code.co_qualname + (f" -> {role}" if code is delegate else "")
             if hook := overrides.get((code, type(owner))):
                 if "op" in local:
                     self.record(local["op"].output.name, f"hook {hook}")
@@ -268,33 +277,37 @@ class Evidence:
 
     def verdict(self, site):
         names = self.nodes[site]
-        if site in self.hand or names & self.hand:
-            return "hand"
-        return "derived" if names and names <= (self.terms & self.steps) - self.uncertain else "no_probe"
+        if not names or any(n not in self.hand and (n not in self.terms or n not in self.steps or n in self.uncertain)
+                            for n in names):
+            return "no_probe"
+        return "hand" if site in self.hand or names & self.hand else "derived"
 
     def report(self, op, stock, status, reason, failed=None):
-        row = self.info
+        row = dict(self.info)
         if stock:
-            calls = self.transforms.get(type(self.transform), {})
-            rules = sorted(calls.values())
-            credit = "derived" if {"entry", "first_step"} <= calls.keys() else "no_probe"
+            calls = [v for t, v in self.transforms.items() if type(t) is type(self.transform)]
+            rules = sorted({name for group in calls for name in group.values()})
+            credit = "derived" if any({"entry", "first_step"} <= v.keys() for v in calls) else "no_probe"
         else:
             rules = {name: sorted(self.rules[name]) for site, names in self.nodes.items()
                      for name in names | {site} if self.rules[name]}
             row["export"] = {name: getattr(t, "__qualname__", str(t)) for name, t in self.targets.items()}
-            parts = {site: self.verdict(site) for site, t in self.targets.items()
-                     if torch.Tag.core in getattr(t, "tags", ())}
-            order = ("derived", "hand", "no_probe", "refused", "crash")
-            if parts and op not in self.targets.values():
+            parts = {site: self.verdict(site) for site in self.targets.keys() | self.nodes.keys()}
+            if failed is not None:
                 for site in parts:
                     if failed == site or failed in self.nodes[site]:
                         parts[site] = status
-                credit = max(parts.values(), key=order.index)
+                        break
+                else:
+                    if status == "refused":
+                        status, reason = "no_probe", f"outside probe site: {reason}"
+            order = ("derived", "hand", "no_probe", "refused", "crash")
+            credit = max(parts.values(), key=order.index, default="no_probe")
+            if op not in self.targets.values() and any(torch.Tag.core in getattr(t, "tags", ())
+                                                       for t in self.targets.values()):
                 row.update(parts=parts, worst=credit)
                 if not status or status in parts.values():
                     status = "decomposed"
-            else:
-                credit = max(map(self.verdict, self.nodes), key=order.index, default="no_probe")
         why = {"derived": "term/transform", "hand": "hand rule or hook", "no_probe": "incomplete rule attribution"}
         result = {**row, "class": status or credit, "reason": reason or why[credit], "rules": rules}
         if stock and self.transform and row["stock_binding"] == "unmapped":
@@ -356,8 +369,6 @@ def measure(op=None, stock=None):
             if frame.f_code is frontend._Builder.visit.__code__:
                 node = frame.f_locals["n1"]
                 failed = evidence.sites.get(node, node.name)
-                if status == "refused" and not stock and not middle(node):
-                    status, reason = "no_probe", f"outside probe site: {reason}"
             elif isinstance(node := frame.f_locals.get("op"), Op):
                 failed = node.output.name
     finally:
