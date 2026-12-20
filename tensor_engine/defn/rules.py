@@ -369,6 +369,11 @@ def _coordinate(t, visit):
         def build(g, name, factor, a):
             if row.sink is not None:
                 require(row.sink.start is term.Start.DRAW, t, "a supported extra logit start")
+                # Moving query and key last leaves precisely the axes reshaped from the parameter.
+                require(tuple(l.sort for l in x.labels[:3]) == (term.BATCH, term.POSITION, term.KEY)
+                        and x.labels[2] == axis and x.labels[3:] == row.sink.labels
+                        and all(l.sort == term.FEATURE for l in row.sink.labels), t,
+                        "an extra logit layout with one parameter per trailing feature coordinate")
                 return g.sink_softmax(a, name, sink=name, mask="none")
             if axis.sort == term.KEY:
                 return g.softmax(a, name, mask="none")

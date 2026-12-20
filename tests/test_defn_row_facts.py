@@ -781,6 +781,8 @@ def test_runtime_registration_cannot_shadow_scalar_semantics(monkeypatch, spelli
     op = g.feature_softmax(h, h.dims[0], "control").producer
     torch.testing.assert_close(interpret(source, op, [z], None, CTX), z.square().softmax(-1))
     assert core.row_facts(op, source)[source.out].simplex
+    with pytest.raises(DerivationError, match="coordinatewise value"):
+        g.define(source, [h], "unsupported")
     monkeypatch.setitem(ACTIVATIONS, "sq", ACTIVATIONS["identity"])
     shadow = g.act(h, "sq", "shadow").producer
     y = of(shadow).defn(shadow).executes_as([z], None, CTX)
@@ -826,3 +828,17 @@ def test_selection_gather_cannot_broadcast_position_extents(singleton):
     result = of(op).defn(op).executes_as([a, b], None, ctx)
     torch.testing.assert_close(result, expected)
     torch.testing.assert_close(torch.autograd.grad(result.sum(), (a, b)), (ds, dv))
+
+
+def test_sink_kernel_cannot_reshape_a_head_across_an_extra_position():
+    g = Graph()
+    h, d, e = (g.dim(name, base_size=size) for name, size in (("h", 2), ("d", 3), ("e", 4)))
+    q, k = (g.input(name, (h, d, e), encoding="dense") for name in ("q", "k"))
+    first = g.contract(q, k, e, "first")
+    scores = g.contract(first, first, d, "second")
+    lead = t.leading(scores, pairwise=True)
+    z = t.Input((*lead, t.feature(h)), 0)
+    out = t.softmax(z, lead[2], sink=t.Param(z.labels[-1:]))
+    with pytest.raises(DerivationError, match="extra logit layout"):
+        g.define(t.Defn(out), [scores], "weights")
+    assert not g.params
