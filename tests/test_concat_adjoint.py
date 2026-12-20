@@ -1559,6 +1559,26 @@ def test_stock_optimizers_cannot_skip_a_parameter_on_unchecked_block_rules():
         groups(rules, g)
 
 
+def test_optimizer_validates_and_executes_one_name_binding():
+    from tensor_engine.torch_bridge import param_groups
+    g, y = _two_blocks()
+    g.loss(y, MSE)
+    g.loss(g.tensors["Z"], MSE)
+    rules = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)
+    assert rules["W"].lr is None and rules["Z"].lr is not None
+    params = {"raw": torch.nn.Parameter(torch.ones(2, 3, 2))}
+    names = iter(("Z", "W"))
+
+    def groups(resolve):
+        return param_groups(params, rules, {}, .01, 1e-8, base_betas=(.9, .999),
+                            stock=True, graph=g, engine_name=resolve)
+
+    group, = groups(lambda name: next(names))
+    assert next(names) == "W" and group["params"][0] is params["raw"]
+    with pytest.raises(DerivationError, match="parameter storage"):
+        groups(lambda name: "W")
+
+
 def test_only_parameters_supplying_the_certificate_need_concrete_storage():
     from tensor_engine.torch_bridge import param_groups
     g, y = _two_blocks()
@@ -1634,17 +1654,20 @@ def test_parameter_free_execution_preserves_the_derivation_checks():
     data = export_rules(d, rules, optimizer=te.ADAM, base_sizes={})
     assert not rules and data["requires_block_evidence"]
     shape = Shape({k: d.base_size for k, d in g.dims.items()}, {}, {})
-    with pytest.raises(DerivationError, match="unavailable after loading"):
-        GraphModel(g, None, load_rules(data).rules, shape)
-    model = GraphModel(g, None, rules, shape)
+    loaded = load_rules(data).rules
+    for retained in (loaded, loaded.copy()):
+        with pytest.raises(DerivationError, match="unavailable after loading"):
+            GraphModel(g, None, retained, shape)
 
     def apply(n):
         return model(None, inputs={"x": torch.ones(1, 1, 2), "v": torch.ones(1, 1, n, 3),
                                    "z": torch.ones(1, 1, 4-n, 3)})[0][0]
 
-    assert not apply(2).count_nonzero()
-    with pytest.raises(DerivationError, match="executed input shape"):
-        apply(3)
+    for supplied in (rules, rules.copy(), dict(rules), dict(loaded)):
+        model = GraphModel(g, None, supplied, shape)
+        assert not apply(2).count_nonzero()
+        with pytest.raises(DerivationError, match="executed input shape"):
+            apply(3)
 
 
 def test_a_fully_pruned_pair_has_no_solved_execution_obligations():
@@ -3228,6 +3251,57 @@ def test_repeated_movements_share_their_bound_count_program(reference):
 
     for first, middle, last in zip(*map(cost, (8, 16, 24))):
         assert 0 < middle - first == last - middle
+
+
+def test_arithmetic_extents_reach_the_gather_execution_check():
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = te.Graph()
+    p, j, r = [g.dim(k, base_size=n) for k, n in zip("pjr", (2, 4, 3))]
+    x = g.input("x", p, encoding="dense")
+    x.layout = ("batch", ("add", 1, 1), p)
+    first = g.slice(x, (p,), "selected", position_index=(1, (1,)))
+    w = g.linear(first, p, "W")
+    a = g.concat([g.zero(w), w], (j,), "A")
+    z = g.linear(first, (p, r), "Z")
+    b = g.concat([z, g.zero(z)], (j, r), "B")
+    g.loss(g.mix(a, b, j, "y"), MSE)
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    assert rules["W"].lr is None
+    model = GraphModel(g, d, rules, Shape({k: d.base_size for k, d in g.dims.items()}, {}, {}))
+
+    def apply(n):
+        return model(None, inputs={"x": torch.ones(1, n, 2)})[0][0]
+
+    assert not apply(2).count_nonzero()
+    for n in (1, 3):
+        with pytest.raises(DerivationError, match="executed input shape"):
+            apply(n)
+
+
+def test_fixed_count_evidence_is_shared_across_independent_consumers():
+    from tensor_engine.defn import blocks
+    from unittest.mock import patch
+
+    def cost(n):
+        g = te.Graph()
+        p, j, r = [g.dim(k, base_size=m) for k, m in zip("pjr", (2, 2*n, 3))]
+        x = g.input("x", p, encoding="dense")
+        size = 2
+        for _ in range(n):
+            size = ("floordiv", ("add", size, size), 2)
+        x.layout = ("batch", size, p)
+        xs = [g.slice(x, (p,), f"slice{i}", position_index=(1, slice(0, None, 1))) for i in range(n)]
+        a = g.concat(xs, (j,), "A")
+        v = g.input("v", (p, r), encoding="dense")
+        b = g.concat([v]*n, (j, r), "B")
+        g.loss(g.mix(a, b, j, "y"), MSE)
+        with patch.object(core, "ask", wraps=core.ask) as calls:
+            assert blocks.guarded(g)[a.producer] is b.producer
+        return sum(int(c.args[0].split()[1]) for c in calls.call_args_list if c.args[0].startswith("blocks.images "))
+
+    a, b, c = map(cost, (8, 16, 24))
+    assert 0 < b - a == c - b
 
 
 def test_overlapping_symbolic_slice_chains_cache_unsolved_counts():

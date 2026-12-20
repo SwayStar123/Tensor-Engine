@@ -80,13 +80,18 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides); pass graph=...")
     from .defn.blocks import check_parameters, check_rules
     application = branch_ratios if branch_ratios is not None else ratios
-    checks = check_rules(graph, rules, ratios=application)
     base_betas = tuple(base_betas)
     if len(base_betas) != 2:
         raise ValueError(f"base_betas must contain beta1 and beta2, got {base_betas}")
     engine_name = engine_name or (lambda key: key)
+    # Resolve each name once: the storage validated must be the same
+    # storage whose rule controls the optimizer group.
+    params = dict(params.items())
+    names = {key: engine_name(key) for key, p in params.items() if p.requires_grad}
+    checks = check_rules(graph, rules, ratios=application)
     if checks:
-        check_parameters(graph, params, engine_name, application, transposed, storage_base, checks.parameters)
+        names.update((key, engine_name(key)) for key in params if key not in names)
+        check_parameters(graph, params, names.__getitem__, application, transposed, storage_base, checks.parameters)
     if optimizer is not None:
         graph = refreshed(graph)            # the routed support param_geometry reads, as a derive reads it
     sides = stream_sides(graph) if optimizer is not None else {}
@@ -98,7 +103,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     for key, p in params.items():
         if not p.requires_grad:
             continue        # frozen in torch (e.g. a LoRA base weight): not optimised, so no group
-        name = engine_name(key)
+        name = names[key]
         rule = rule_for(rules, name, True)
         if rule.lr is None:
             continue        # a frozen engine parameter, or one the loss ignores: no lr

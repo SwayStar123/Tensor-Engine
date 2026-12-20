@@ -158,7 +158,10 @@ def _images(op, definition, index, shapes=None, inferred=None, dimensions=None, 
     nodes = term.walk(definition.out, auxiliary=True)
     if not any(isinstance(n, term.Move) for n in nodes):
         return True
+    from .memo import table
+    from ..physical_layout import fixed_extent
     program, frames, latest, static = ["?"], {}, {}, {}
+    certified, proposed = table(_images), {}
     abstract, atoms, dynamic = {}, {}, CountMemo(term.Label)
     required, result = False, None
 
@@ -211,7 +214,6 @@ def _images(op, definition, index, shapes=None, inferred=None, dimensions=None, 
             # An input length can be arbitrary. Use the same variable for
             # that subexpression in every target, rather than re-encoding
             # its complete ancestry at each movement in a slice chain.
-            from ..physical_layout import fixed_extent
             if isinstance(fixed_extent(root), tuple):
                 identity = index.key(root)
                 if identity not in abstract:
@@ -221,8 +223,11 @@ def _images(op, definition, index, shapes=None, inferred=None, dimensions=None, 
             x = pending.pop()
             if id(x) in slots:
                 continue
-            if not bound and isinstance(x, tuple) and index.key(x) in abstract:
-                slot = abstract[index.key(x)]
+            identity = (index, index.key(x)) if not bound and isinstance(x, tuple) else None
+            if identity in certified:
+                slot = atom(certified[identity])
+            elif identity is not None and identity[1] in abstract:
+                slot = abstract[identity[1]]
             elif isinstance(x, term.Label):
                 if bound and x in latest:
                     slot = latest[x]
@@ -266,6 +271,11 @@ def _images(op, definition, index, shapes=None, inferred=None, dimensions=None, 
                     slot = emit(f"/ {operands[0]} {operands[1]}")
                 else:
                     slot = 0
+                # Python proposes literals only. Require equality with
+                # each encoded subexpression before sharing across ops.
+                if operand and (value := fixed_extent(x)) is not x and isinstance(value, int):
+                    emit(f"= {slot} {atom(value)}")
+                    proposed[identity] = value
             slots[id(x)] = x, slot
         return slots[id(root)][1]
 
@@ -361,7 +371,12 @@ def _images(op, definition, index, shapes=None, inferred=None, dimensions=None, 
                 frame[label] = source[label] if label in source else count(widths.get(label), operand=True)
         remember(frame)
         frames[node] = frame
-    return not required or core.ask(f"blocks.images {sequence(program)}") == "true"
+    if not required and not proposed:
+        return True
+    if core.ask(f"blocks.images {sequence(program)}") != "true":
+        return False
+    certified.update(proposed)
+    return True
 
 
 def _assembled(join, out, sizes, shapes):
@@ -1126,6 +1141,11 @@ class RuleMap(dict):
         super().__init__()
         self.block_bindings = bindings
 
+    def copy(self):
+        result = RuleMap(self.block_bindings)
+        result.update(self)
+        return result
+
 
 def bindings_for(d):
     distinct = d.source is not None and d.source is not d.graph
@@ -1141,7 +1161,7 @@ def check_rules(graph, rules, derivation=None, *, executing=False, ratios=None):
         keys[id(rules.block_bindings)] = rules.block_bindings
     if derivation is not None and not rules:
         keys[id(derivation)] = bindings_for(derivation)
-    if not keys:
+    if not keys and (graph is None or rules):
         return None
     if graph is None:
         invalid = any(b.requires_rebind or b.solved is not None or b.source is not None for b in keys.values())
@@ -1151,6 +1171,10 @@ def check_rules(graph, rules, derivation=None, *, executing=False, ratios=None):
         with reading(fresh=not executing), torch._C._DisableFuncTorch():
             current = boundary(graph)
             solved = [b.solved.checks for b in keys.values() if b.solved is not None]
+            if not keys and current is not None:
+                # A plain empty dict can be a copy of parameter-free rules.
+                # Reconstruct the checks even without a retained boundary.
+                solved.append(current.checks)
             joins = frozenset().union(*(c.joins for c in solved))
             carrier = frozenset().union(*(c.carrier for c in solved))
             parameters = frozenset().union(*(c.parameters for c in solved))
@@ -1159,9 +1183,17 @@ def check_rules(graph, rules, derivation=None, *, executing=False, ratios=None):
         invalid = (any(b.requires_rebind or current not in (b.solved, b.source) for b in keys.values()) or
                    joins != available or not carrier.issubset(graph.tensors))
         checks = ExecutionChecks(joins, carrier, parameters, runtime) if joins else None
-    if invalid or any(r.param != name for name, r in rules.items()):
-        raise DerivationError("concat evidence changed since rule export or is unavailable after loading; "
-                              "derive again and supply the matching graph")
+    mismatched = next((name for name, r in rules.items() if r.param != name), None)
+    if invalid or mismatched is not None:
+        if mismatched is not None:
+            reason = f"concat evidence changed: the rule for {mismatched} belongs to {rules[mismatched].param}"
+        elif any(b.requires_rebind for b in keys.values()):
+            reason = "concat evidence is unavailable after loading"
+        elif graph is None:
+            reason = "concat evidence requires the original graph"
+        else:
+            reason = "concat evidence changed since rule export"
+        raise DerivationError(f"{reason}; derive again and supply the matching graph")
     if checks and ratios is not None:
         for op in graph.ops:
             if op.output.name in checks.carrier and op.has_factor and op.factor is not None:
@@ -1226,8 +1258,13 @@ def check_execution(op, xs, weight, checks, size, factor):
             shape = t.physical_layout
             if shape is None:
                 continue
-            expected = sequence(size(d) if isinstance(d, Dim) else int(d) if isinstance(d, int) else 0 for d in shape)
-            if core.ask(f"blocks.frame {expected} {sequence(value.shape)}") != "true":
+            from ..physical_layout import fixed_extent
+            # Reserve zero for an unknown count, not a known empty axis.
+            lengths = (size(d) if isinstance(d, Dim) else fixed_extent(d) if isinstance(d, tuple) else d
+                       for d in shape)
+            expected = sequence(int(n) + 1 if isinstance(n, int) else 0 for n in lengths)
+            actual = sequence(n + 1 for n in value.shape)
+            if core.ask(f"blocks.frame {expected} {actual}") != "true":
                 raise DerivationError(f"{op.output.name}: executed input shape contradicts concat range evidence")
     if op.output.name in checks.joins:
         frames = {t: tuple(x.shape) for t, x in zip(op.inputs, xs, strict=True)}
