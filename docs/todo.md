@@ -1516,6 +1516,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **Origins through dropout may outlive `DROPOUT_EVAL_SUPPORT`.** `solve._conditional_read_edges` / `_eps_support` drop
+  the eval-mode premise edge by edge; check that a life carried through dropout's origins is withdrawn with it.
+- **hdit's `one_plus` offsets read an unrecorded table.** Without `value` or a table they build a `Buf` over all of
+  x's labels, so their rows come out `None` (uncounted), not 1. Also: no graph exercises scale's origins on a
+  position-varying known table.
 - **Whole-row pulls at a zero-key length are unchecked.** `index_maps.pulled` exempts the scores from the key-existence
   guard by `maskLag_sound`; test_soundness's corpus never pulls a whole row at a length with no visible key (e.g. a
   pooled selection at a small odd length). Add that case.
