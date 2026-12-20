@@ -505,7 +505,7 @@ def _read(op, defn, tiles):
     point = rows == 1
     unary = isinstance(defn.out, term.Co) and len(defn.out.args) == 1 and isinstance(defn.out.args[0], term.Input)
     mapped = IndexMap(tuple(maps), rows, uniform=point, pairs=point and unary,
-                      origins=defn.origins if point else (), centres=defn.centres if point else None)
+                      origins=defn.origins, centres=defn.centres if point else None)
     return Reads(mapped, tuple(local), tuple(consumed))
 
 
