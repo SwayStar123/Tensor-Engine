@@ -117,7 +117,7 @@ theorem gain_lands (hk : op.kind = "gain") {ch : String}
       (prodD A r x σ m (chanMu ch m) o) := by
   intro s
   rcases hch with rfl | rfl | rfl | rfl <;> rcases o with _ | o <;>
-  simp [prodD, chanMu, delta, hk, RuleSet.runDelta, eval, nth, need, evalArgs, claimComponents, presentEach,
+  simp [prodD, chanMu, delta, hk, RuleSet.runDelta, eval, nth, need, evalArgs,
     Claims.GAIN_DELTA, combinations, Claim.present, Claim.exponent, Claim.termValue, actOn, actingRoutes, route,
     emitAll, Env.var, emit, Dom]
   all_goals first
@@ -147,7 +147,7 @@ theorem lerp_lands (hk : op.kind = "lerp") {ch : String}
       (lerpD A r xa xb σ m (chanMu ch m) oa ob) := by
   intro s
   rcases hch with rfl | rfl | rfl | rfl <;> rcases oa with _ | oa <;> rcases ob with _ | ob <;>
-  simp [lerpD, chanMu, delta, hk, RuleSet.runDelta, eval, nth, need, evalArgs, claimComponents, presentEach,
+  simp [lerpD, chanMu, delta, hk, RuleSet.runDelta, eval, nth, need, evalArgs,
     Claims.GAIN_DELTA, combinations, Claim.present, Claim.exponent, Claim.termValue, actOn, actingRoutes, route,
     emitAll, Env.var, emit, Dom, List.append_assoc]
   all_goals first
