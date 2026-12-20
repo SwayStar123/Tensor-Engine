@@ -154,6 +154,45 @@ def _leaf_axes(shape, labels):
     return result
 
 
+def _view_ids(out, index):
+    """Intern linear movement paths by predecessor and instruction.
+    No sibling may have supplied a hidden binding on such a path."""
+    from dataclasses import fields
+    from .memo import table
+    ids, codes = table(_view_ids).setdefault(index, ({}, {}))
+    path = []
+    node = out
+    while node not in ids:
+        if isinstance(node, term.Input):
+            ids[node] = codes.setdefault((term.Input, node.labels, node.index), len(codes))
+            break
+        if not isinstance(node, term.Move) or len(node.args) != 1 or isinstance(node.ix, term.Cat):
+            ids[node] = None
+            break
+        path.append(node)
+        node, = node.args
+    parent = ids[node]
+    for node in reversed(path):
+        if parent is not None:
+            ix = node.ix
+            operands = tuple(index.key(getattr(ix, f.name)) for f in fields(ix))
+            parent = codes.setdefault((parent, node.labels, type(ix), operands), len(codes))
+        ids[node] = parent
+    return ids
+
+
+class _Prefix(NamedTuple):
+    frame: dict
+    uses: IdentityKey | None
+    parent: _Prefix | None
+
+    def previous(self, label):
+        here = self
+        while here is not None and label not in here.frame:
+            here = here.parent
+        return None if here is None else here.frame[label]
+
+
 @fact
 def _image_key(out, index):
     """Intern the movement DAG, including operand occurrences. Factories
@@ -194,13 +233,18 @@ def _images(op, definition, index, shapes=None, inferred=None, unplaced=None, ru
     from .memo import table
     frames = tuple(index.key((x.physical_layout or x.placement) if shapes is None else shapes[x]) for x in op.inputs)
     result = op.output.physical_layout if inferred is None else inferred
-    key = (index, _image_key(definition.out, index), frames, index.key(result), shapes is None,
-           op.param.shape if op.param is not None else None, runtime is not None)
+    out = definition.out
+    views = _view_ids(out, index)
+    binding = (index, frames, index.key(result), out.labels, shapes is None,
+               op.param.shape if op.param is not None else None, runtime is not None)
+    code = views[out] if views[out] is not None else _image_key(out, index)
+    key = binding, code
     cache = table(_compile_images)
     if key not in cache:
         dims, uses = [], set()
         env = None if runtime is None else (runtime[0], uses, runtime[2])
-        ok = _compile_images(op, definition, index, shapes, inferred, dims, env)
+        checkpoints = table(_Prefix).setdefault(binding, {}) if views[out] is not None else None
+        ok = _compile_images(op, definition, index, shapes, inferred, dims, env, views, checkpoints)
         bound = runtime is None or not dims or _registered(index, dims, runtime[2])
         cache[key] = ok, bound, IdentityKey(tuple(uses)) if uses else None
     ok, bound, uses = cache[key]
@@ -220,17 +264,32 @@ class _BoundCounts:
         self.checked = CountMemo(term.Label)
 
 
-def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime):
+def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime, views, checkpoints):
     """Project physical occurrence references and count expressions, not
     their lengths. A Mod without an extent references its actual operand,
     whereas a count reads the interpreter's last binding for the label."""
-    nodes = term.walk(definition.out, auxiliary=True)
-    if not any(isinstance(n, term.Move) or isinstance(n, (term.Const, term.Draw)) and n.labels
-               for n in nodes):
+    prefix = None
+    if checkpoints is None:
+        nodes = term.walk(definition.out, auxiliary=True)
+    else:
+        nodes = []
+        cursor = definition.out
+        while (prefix := checkpoints.get(views[cursor])) is None:
+            nodes.append(cursor)
+            if isinstance(cursor, term.Input):
+                break
+            cursor, = cursor.args
+        nodes.reverse()
+        if not nodes:
+            if runtime is not None and prefix.uses is not None:
+                runtime[1].add(prefix.uses)
+            return True
+    moved = any(isinstance(n, term.Move) for n in nodes)
+    if not moved and not any(isinstance(n, (term.Const, term.Draw)) and n.labels for n in nodes):
         return True
     from .memo import table
     from ..physical_layout import fixed_extent
-    shared = table(_BoundCounts).setdefault(index, _BoundCounts())
+    shared = table(_BoundCounts).setdefault((index, IdentityKey(prefix)), _BoundCounts())
     tags, local = {}, object()
     program, frames, latest, static = ["?"], {}, {}, {}
     certified = table(_images)
@@ -249,6 +308,8 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
 
     def reuse(token):
         # lengths_sound: n or n times the same placement pass's atom.
+        if token == "?":
+            return 0
         n, _, symbol = token.partition(":")
         if not symbol:
             return intern(f"n {n}")
@@ -334,6 +395,8 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
                     shared.checked.register(x)
                 if bound and x in latest:
                     slot = latest[x]
+                elif bound and prefix is not None and (saved := prefix.previous(x)) is not None:
+                    slot = reuse(saved)
                 elif x.extent == "infer":
                     slot = atom(x.dim)
                 else:
@@ -445,6 +508,13 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
                 required = True
             frame[label] = slot
 
+    # Resume only at the identical input and output binding. Keep older
+    # frames linked for counts that refer to a subsequently dropped label.
+    dependencies, uses = {}, None
+    if prefix is not None:
+        frames[cursor] = {lab: reuse(token) for lab, token in prefix.frame.items()}
+        remember(frames[cursor])
+        uses = prefix.uses
     # run.interpret binds all inputs and parameters before the other instructions.
     for node in sorted(nodes, key=lambda n: not isinstance(n, (term.Input, term.Param))):
         source, writes = {}, {}
@@ -460,7 +530,7 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
             widths = _leaf_axes(op.param.shape, node.labels)
         else:
             widths = {}
-        if shapes is None and isinstance(node, (term.Draw, term.Const)) and node.labels:
+        if shapes is None and isinstance(node, (term.Draw, term.Const, term.Pred)) and node.labels:
             # Like run._box, a scalar or a draw needs a length for every
             # fresh label. A non-scalar table can supply its own frame.
             shape = ()
@@ -497,7 +567,7 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
                 for part in parts[1:]:
                     total = emit(f"+ {total} {part}")
                 source = {node.ix.out: total}
-                if node is not definition.out:
+                if shapes is None and node is not definition.out:
                     for arg, axis in zip(node.args, axes, strict=True):
                         combine(source, arg, axis)
             else:
@@ -508,7 +578,10 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
                 writes = dict(changes(node.ix, source))
                 if shapes is None:
                     required |= domain(node.ix, source, writes)
-        elif isinstance(node, (term.Ein, term.Co, term.Red, term.Stop)):
+        # Symbolic placement is conditional on a defined execution. Only
+        # the domain pass can bind table shapes and runtime counts. Without
+        # movement all shared widths are checked directly by _compatible.
+        elif shapes is None and moved and isinstance(node, (term.Ein, term.Co, term.Red, term.Stop)):
             for arg in term.children(node, auxiliary=True):
                 combine(source, arg)
         frame = {}
@@ -531,6 +604,15 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
                 frame[label] = source[label] if label in source else count(widths.get(label), operand=True)
         remember(frame)
         frames[node] = frame
+        if checkpoints is not None and runtime is not None:
+            if runtime[1]:
+                if uses is not None:
+                    runtime[1].add(uses)
+                uses = IdentityKey(tuple(runtime[1]))
+                runtime[1].clear()
+            dependencies[node] = uses
+    if uses is not None:
+        runtime[1].add(uses)
     if not required:
         return True
     verdict, *lengths = core.ask(f"blocks.images {sequence(program)}").split()
@@ -538,6 +620,10 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
         return False
     if runtime is not None and dimensions and not _registered(index, dimensions, runtime[2]):
         return False  # never share results from a mismatched registry
+    if checkpoints is not None:
+        for node in nodes:
+            frame = {lab: lengths[slot] for lab, slot in frames[node].items()}
+            prefix = checkpoints[views[node]] = _Prefix(frame, dependencies.get(node), prefix)
     for x, slot, _ in static.values():
         if isinstance(x, tuple) and lengths[slot] != "?":
             certified[index, index.key(x)] = lengths[slot]
@@ -682,15 +768,43 @@ def _exclusive(graph, transports):
     return {t: ports[int(k)] for t, k in zip(rows, reply, strict=True) if k != "_"}
 
 
+_PRECISIONS = ("exact", "float16", "bfloat16", "float32")
+
+
+def _nonzero_gain(gain):
+    """Supply the scalar as rounded by each supported kernel, not just
+    its real value before conversion. A vanishing multiplier cannot
+    witness the nonzero transport premise."""
+    import torch
+    with torch._C._DisableFuncTorch():
+        for fmt in _PRECISIONS:
+            x = gain if fmt == "exact" else float(torch.tensor(float(gain), dtype=scalar._dtype(fmt)))
+            if not isinstance(x, Real) or not abs(x) < float("inf"):
+                return False
+            q = scalar._number(x)
+            _, _, pos, neg = core.ask(f"blocks.tableSign {q} {q}").split()
+            if "1" not in (pos, neg):
+                return False
+    return True
+
+
 def _transport(op, definition):
     """Return the certified gain program for both lineage directions."""
     try:
         nodes, wire, _ = scalar.program(op, definition)
         factors = sequence(int(isinstance(n, term.Fac)) for n in nodes)
-        if (core.ask(f"blocks.gain {wire} {factors}") == "true"
-                and scalar.scalar(op, definition).safe and normalise.multiple(op, definition.out, ())):
+        if core.ask(f"blocks.gain {wire} {factors}") != "true":
+            return None
+        if any(isinstance(n, term.Fac) for n in nodes) and not _nonzero_gain(op.attrs.get("base_factor", 1.)):
+            return None
+        if any(isinstance(n, term.Const) for n in nodes):
+            for fmt in _PRECISIONS[1:]:
+                _, rounded, _ = scalar.program(op, definition, precision=fmt)
+                if core.ask(f"blocks.gain {rounded} {factors}") != "true":
+                    return None
+        if scalar.scalar(op, definition).safe and normalise.multiple(op, definition.out, ()):
             return f"{wire} {factors}"
-    except (ValueError, ArithmeticError, core.CoreError):
+    except (ImportError, ValueError, ArithmeticError, core.CoreError):
         return None
     return None
 
@@ -846,7 +960,10 @@ def _compatible(op, nodes, actual=None):
     are exact and never singleton-broadcast, so use codes above two."""
     from ..physical_layout import fixed_extent
     rows, operands = defaultdict(list), {}
+    bound = {lab for n in nodes if isinstance(n, (term.Input, term.Param)) for lab in n.labels}
     for node in nodes:
+        fresh = any(lab not in bound for lab in node.labels)
+        bound.update(node.labels)
         if isinstance(node, term.Move) and isinstance(node.ix, term.Cat):
             # Cat itself never broadcasts. Copying leading rows, when
             # present, is a separate movement before the Cat. Require
@@ -862,6 +979,13 @@ def _compatible(op, nodes, actual=None):
             shape = x.physical_layout or x.placement if actual is None else actual[0][node.index].shape
         elif isinstance(node, term.Param) and op.param is not None:
             shape = op.param.shape if actual is None else actual[1].shape
+        elif fresh and isinstance(node, term.Const) and not callable(node.value) and not isinstance(node.value, Real):
+            # run._eval spreads a nonscalar table with any fresh label
+            # on its own axes. Otherwise _box supplies the checked frame.
+            import torch
+            shape = torch.as_tensor(node.value).shape
+            if not shape:
+                continue
         else:
             continue
         if shape is None:
@@ -925,6 +1049,34 @@ def _storage(graph, op, stored, index):
     actual = sequence(map(token, physical))
     declared = sequence(map(token, op.param.shape))
     return core.ask(f"blocks.storage {actual} {order} {declared}") == "true"
+
+
+def _level(op, d, fmt, inputs, gains, evidence):
+    _, wire, _ = scalar.program(op, d, precision=fmt, carrier=True)
+    level = core.ask(f"blocks.range {sequence(inputs)} {evidence} {wire}")
+    return level if level != "?" and core.ask(f"blocks.real {gains} {wire}") == "true" else "?"
+
+
+def _view_level(op, out, ids, fmt, initial, gains):
+    """Apply the same range proof one instruction at a time along a
+    unary path. The preceding result is the next input's bound; no
+    extent evidence about this intermediate input is needed or given."""
+    from .memo import table
+    cache = table(_view_level).setdefault((IdentityKey(ids), fmt, initial, gains), {})
+    pending = []
+    node = out
+    while isinstance(node, term.Move) and ids[node] not in cache:
+        pending.append(node)
+        node, = node.args
+    level = cache.get(ids[node], initial)
+    for node in reversed(pending):
+        if level != "?":
+            source = term.Input(node.args[0].labels, 0)
+            step = term.Defn(term.move(node.labels, node.ix, source))
+            evidence = sequence(_range_evidence(op, (source, step.out), {op.inputs[0]: None}))
+            level = _level(op, step, fmt, (level,), gains, evidence)
+        cache[ids[node]] = level
+    return level
 
 
 def _guarded_region(graph, readers):
@@ -1010,14 +1162,16 @@ def _guarded_region(graph, readers):
                 missing.add(op.output)
                 continue
             gains = sequence(map(scalar._number, constants))
-            evidence = sequence(_range_evidence(op, nodes, frames))
+            views = _view_ids(d.out, dimensions)
+            chain = len(op.inputs) == 1 and isinstance(d.out, term.Move) and views[d.out] is not None
+            evidence = None if chain else sequence(_range_evidence(op, nodes, frames))
             # blocks.real proves nonamplification, hence also nonzero,
             # even for closed arithmetic whose generic sign is unknown.
-            for fmt in ("exact", "float16", "bfloat16", "float32"):
-                _, wire, _ = scalar.program(op, d, precision=fmt, carrier=True)
-                inputs = sequence(levels.get((t, fmt), "0") for t in op.inputs)
-                level = core.ask(f"blocks.range {inputs} {evidence} {wire}")
-                if level == "?" or core.ask(f"blocks.real {gains} {wire}") != "true":
+            for fmt in _PRECISIONS:
+                inputs = [levels.get((t, fmt), "0") for t in op.inputs]
+                level = (_view_level(op, d.out, views, fmt, inputs[0], gains) if chain else
+                         _level(op, d, fmt, inputs, gains, evidence))
+                if level == "?":
                     missing.add(op.output)
                     break
                 levels[op.output, fmt] = level
@@ -1240,6 +1394,9 @@ def readers(graph):
 
 def _masked(binding, query, flags, effect):
     first, pair, effects, cache = binding
+    if not core.available():
+        cache.clear()
+        return False
     if first:
         cache.clear()
     rows, signatures, verdicts = cache.setdefault(query, ({}, {}, {}))
@@ -1500,9 +1657,9 @@ def check_rules(graph, rules, derivation=None, *, executing=False, ratios=None):
 def check_gain(op, gain):
     """The range screen requires unit-bounded multipliers in this actual build."""
     from ..errors import DerivationError
-    if not isinstance(gain, Real) or not abs(gain) < float("inf") or core.ask(
+    if not _nonzero_gain(gain) or core.ask(
             f"blocks.tableValues 1 {scalar._number(gain)}") != "true":
-        raise DerivationError(f"{op.output.name}: executed gain exceeds the concat range certificate")
+        raise DerivationError(f"{op.output.name}: executed gain vanishes or exceeds the concat range certificate")
 
 
 def check_parameters(graph, params, names, ratios, transposed, base, required):

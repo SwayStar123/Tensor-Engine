@@ -7,6 +7,8 @@ import sys
 
 class _Scope:
     def __init__(self):
+        from .. import core
+        self.native = core.available()
         self.facts = {}
         self.reading = False
         self.revision = object()
@@ -130,7 +132,14 @@ def read(owner, key):
 
 def revision():
     """For graph-dependent rule log replays: the lifetime of the structural facts they consulted."""
+    from .. import core
     state = _current.get()
+    if state is not None and state.native != core.available():
+        invalidate()
+        state.intrinsic.clear()
+        state.native = core.available()
+        if (segment := _segment.get()) is not None:
+            segment.clear()
     if state is not None and _segment.get() is None:
         disabled = sys.modules.get("torch", True) is None
         if state.torch_disabled != disabled or any(table_key(t) != key for t, key in state.tables.items()):

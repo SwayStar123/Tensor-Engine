@@ -15,15 +15,17 @@ from tensor_engine.defn import term as t
 from tensor_engine.errors import DerivationError
 from tensor_engine.defn.run import interpret
 from tensor_engine.objectives import MSE
+from tensor_engine.primitives.rope import rotary
 from tensor_engine.onset import (_blocks, _live_gradients, _values, changed_alone, init_forward, init_reading,
                                  onset, orders)
 
 
 class Pair(nn.Module):
-    def __init__(self, n, joined):
+    def __init__(self, n, joined, rotate):
         super().__init__()
         self.h = n // 4
         self.joined = joined
+        self.rotate = rotate
         self.embed = nn.Embedding(64, n)
         self.q, self.qr, self.k, self.v = [nn.Linear(n, n, bias=False) for _ in range(4)]
         self.kr = nn.Linear(n, 4, bias=False)
@@ -33,11 +35,13 @@ class Pair(nn.Module):
         x = self.embed(idx)
         batch, seq, _ = x.shape
 
-        def heads(y):
-            return y.view(batch, seq, self.h, 4).transpose(1, 2)
+        def heads(y, rotate=False):
+            y = y.view(batch, seq, self.h, 4)
+            return (rotary(y) if rotate else y).transpose(1, 2)
 
-        q, qr, k, v = heads(self.q(x)), heads(self.qr(x)), heads(self.k(x)), heads(self.v(x))
-        kr = self.kr(x).unsqueeze(2).expand(batch, seq, self.h, 4).transpose(1, 2)
+        q, qr, k, v = heads(self.q(x)), heads(self.qr(x), self.rotate), heads(self.k(x)), heads(self.v(x))
+        shared = self.kr(x)
+        kr = (rotary(shared) if self.rotate else shared).unsqueeze(2).expand(batch, seq, self.h, 4).transpose(1, 2)
         if self.joined:
             scores = torch.cat((q, qr), -1) @ torch.cat((k, kr), -1).transpose(-1, -2)
         else:
@@ -46,12 +50,13 @@ class Pair(nn.Module):
         return self.head(y.transpose(1, 2).reshape(batch, seq, -1))
 
 
-def test_a_shared_key_sets_its_matching_query_epsilon_in_both_spellings():
+@pytest.mark.parametrize("rotate", [False, True])
+def test_a_shared_key_sets_its_matching_query_epsilon_in_both_spellings(rotate):
     opt = te.Assignment([(lambda p, g: p.name == "embed.weight", te.ADAM, None),
                          (lambda p, g: True, te.MUON, None)], "split")
 
     def rules(joined):
-        trace = te.trace(lambda n: Pair(n, joined), lambda m: (torch.randint(0, 64, (2, 8)),),
+        trace = te.trace(lambda n: Pair(n, joined, rotate), lambda m: (torch.randint(0, 64, (2, 8)),),
                          (32, 64), {"idx": "BT"}, objective=te.CROSS_ENTROPY)
         d = te.derive_for(trace.graph, opt)
         assert not d.issues and d.settled
@@ -742,6 +747,10 @@ def test_a_removed_position_cannot_shift_the_readers_contracted_axis(keep):
     assert torch.equal(value, target) and torch.all(grad == (0 if keep else 1.5))
     assert (onset(g).nonzero["y"] is None) == (keep == "table")
     assert (a.producer in blocks.peers(g)) == bool(keep)
+    if keep == "table":
+        # A non-singleton outside the four-column table's input domain.
+        with pytest.raises(DerivationError, match="avg: executed input shape"):
+            model(None, inputs={"x": torch.ones(1, 3, 2), "v": torch.ones(1, 4, 2, 3)})
     if keep is True:
         assert blocks.DOMAIN in measurable.stated(a.producer, measurable.analyse(g))
     if not keep:
@@ -3729,7 +3738,7 @@ def test_labelled_constants_resolve_runtime_extents_before_expansion(monkeypatch
         assert ("x", 3) in d.block_boundary.checks.runtime
 
 
-@pytest.mark.parametrize("shared", [False, True, "fresh", "suffix", "symbolic", "dimensions"])
+@pytest.mark.parametrize("shared", [False, True, "fresh", "suffix", "symbolic", "dimensions", "movement"])
 def test_movement_count_evidence_is_shared_across_consumers(monkeypatch, shared):
     from tensor_engine.defn import blocks
     from unittest.mock import patch
@@ -3753,8 +3762,15 @@ def test_movement_count_evidence_is_shared_across_consumers(monkeypatch, shared)
 
         if shared == "dimensions":
             size = ("add", *(g.dim(f"count{i}", base_size=1) for i in range(n)))
+        if shared == "movement":
+            prefix = t.Input(labels, 0)
+            for _ in range(n):
+                prefix = t.move(labels, t.Mod(labels[-1], labels[-1], shift=2), prefix)
 
         def make(op):
+            if shared == "movement":
+                shift = 2 * int(op.output.name[4:])
+                return t.Defn(t.move(labels, t.Mod(labels[-1], labels[-1], shift=shift), prefix))
             shift = ("add", size, int(op.output.name[4:])) if shared == "suffix" else size
             if shared == "symbolic":
                 shift = ("mul", size, int(op.output.name[4:]) + 1)
@@ -4196,3 +4212,61 @@ def test_an_intermediate_gather_must_broadcast_at_the_contracted_label(monkeypat
     else:
         _, result = model(None, inputs={"x": torch.ones(1, 2, 2)})[0]
         torch.testing.assert_close(result, torch.full((1, 2, 2), 2.))
+
+
+def test_native_support_does_not_survive_core_removal_during_a_reading(monkeypatch):
+    from tensor_engine.defn import blocks, memo
+    g, y = _two_blocks()
+    g.loss(y, MSE)
+    g.loss(g.mix(*y.producer.inputs, g.dims["j"], "other"), MSE)
+    with memo.reading():
+        first, second = blocks.readers(g).values()
+        assert blocks.region(g)[1] == {"W", "Z"}
+        assert blocks.disjoint(first, lambda x: x.name.startswith("zero("))
+        monkeypatch.setattr(core, "_LIB", None)
+        assert not blocks.readers(g)
+        assert not blocks.disjoint(second, lambda _: False)
+        warm = blocks.region(g)
+        assert not blocks.permanent(g)
+    assert warm == blocks.region(g) == (frozenset(), frozenset())
+
+
+@pytest.mark.parametrize("depth", [0, 8])
+def test_one_key_refuses_query_and_key_updates_even_for_a_shared_count_dag(depth):
+    size = 1
+    for _ in range(depth):
+        size = ("mul", size, size)
+    g = te.Graph()
+    p = g.dim("p", base_size=3)
+    x = g.input("x", p, encoding="dense")
+    x.layout = ("batch", size, p)
+    scores = g.contract(g.linear(x, p, "Q"), g.linear(x, p, "K"), p, "scores")
+    masked = g.keymask(scores, "masked", "window", count=4)
+    weights = g.softmax(masked, "weights", mask="none")
+    g.loss(g.attend(weights, x, "out"), MSE)
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    assert primitives.of(masked.producer).index_map(masked.producer).mask.singleton
+    for name in ("Q", "K"):
+        assert d.grad[name] is None and name not in rules
+        assert any(f"parameter {name} reaches the loss only" in str(issue) for issue in d.issues)
+
+
+@pytest.mark.parametrize("factor", [1., 1e-12])
+def test_a_gain_rounded_to_zero_cannot_transport_a_partition(factor):
+    from tensor_engine.defn import blocks
+    from tensor_engine.torch_model import GraphModel, Shape
+    g, y = _two_blocks(False)
+    a, b = y.producer.inputs
+    g.loss(g.mix(a, g.scale(b, te.Mono(), "gain", base_factor=factor), g.dims["j"], "result"), MSE)
+    g = g.reaching()
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    model = GraphModel(g, d, rules, Shape({k: v.base_size for k, v in g.dims.items()}, {"width": 1}, {})).half()
+    with torch.no_grad():
+        for param in model.parameters():
+            param.fill_(1)
+    result = model(None, inputs={"x": torch.ones(1, 1, 2).half()})[0][0]
+    grad, = torch.autograd.grad(result.sum(), model.params["W__0"])
+    assert bool(grad.count_nonzero()) == bool(blocks.guarded(g)) == (factor == 1.)
+    assert (blocks.UNRESOLVED in rules["W"].assumes) == (factor != 1.)

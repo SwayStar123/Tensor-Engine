@@ -14,6 +14,7 @@ certain nowhere and possibly everywhere (`core.UNAVAILABLE` is stated)."""
 from __future__ import annotations
 
 import functools
+import sys
 import weakref
 from dataclasses import dataclass, replace
 from fractions import Fraction
@@ -501,12 +502,49 @@ class _Encoder:
         self.ids: dict = {}
         self.named: list = []
         self.dags = {}
+        self.fixed = table(_Encoder._fixed)
 
     def id(self, obj) -> str:
         if obj not in self.ids:
             self.ids[obj] = str(len(self.named))
             self.named.append(obj)
         return self.ids[obj]
+
+    def _fixed(self, root):
+        """For a large fixed DAG submit one level per shared expression.
+        Reads.exact_value licenses substituting its answer at every use."""
+        if not core.available():
+            return "_"
+        known = self.fixed
+        pending = [root]
+        while pending:
+            e = pending.pop()
+            if id(e) in known:
+                continue
+            if isinstance(e, tuple) and e and e[0] in (*_KINDS, "floordiv", "slice", "conv"):
+                kind, *args = e
+                children = args[:1] if kind in ("slice", "conv") else args
+                missing = [v for v in children if id(v) not in known]
+                if missing:
+                    pending.extend([e, *missing])
+                    continue
+                values = [known[id(v)][1] for v in children]
+                if ("_" in values or kind == "slice" and any(n is not None and type(n) is not int for n in args[1:])
+                        or kind == "conv" and any(type(n) is not int for n in args[1:])):
+                    known[id(e)] = e, "_"
+                    continue
+                expr = (kind, *map(int, values), *args[len(children):])
+            elif type(e) is int or isinstance(e, Dim):
+                expr = e
+            else:
+                known[id(e)] = e, "_"
+                continue
+            answer = ask(f"reads.exact {self._tree(expr)}")
+            # Do not expand an unbounded repeated product into a decimal
+            # too large even to resubmit as a count literal.
+            limit = sys.get_int_max_str_digits() or sys.int_info.default_max_str_digits
+            known[id(e)] = e, answer if len(answer) <= limit else "_"
+        return known[id(root)][1]
 
     def expr(self, e) -> str:
         # The read protocol is a tree, not a DAG. Bound its expansion before
@@ -524,6 +562,9 @@ class _Encoder:
                         break
                     todo.extend(node[1:])
             if todo:
+                n = self._fixed(e)
+                if n != "_":
+                    return f"c {n}"
                 tag, _ = self.dags.setdefault(id(e), (len(self.dags), e))
                 return f"o dag{tag} _ 0"
         return self._tree(e)

@@ -77,7 +77,8 @@ private theorem mapM_value_of_exact {as : List CExpr} {ρ : String → Int} {vs 
   | @cons a v as vs ha _ ht =>
     simp [ih a (by simp) ha, ht (fun x hx => ih x (by simp [hx]))]
 
-private theorem exact_value {e : CExpr} {v : Int} (h : e.exact = some v) (ρ : String → Int) :
+/-- A fixed subexpression can be replaced by its value at every consumer of the count DAG. -/
+theorem exact_value {e : CExpr} {v : Int} (h : e.exact = some v) (ρ : String → Int) :
     e.valueWith ρ = v := by
   induction e using countInd generalizing v with
   | step e ih =>
