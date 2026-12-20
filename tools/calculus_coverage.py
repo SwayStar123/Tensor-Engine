@@ -365,7 +365,7 @@ def main():
     if not names: sys.exit("WARNING: empty Core ATen universe")
     stocks = {c.__name__: c for c in vars(torch.optim).values() if inspect.isclass(c)
               and c is not torch.optim.Optimizer and issubclass(c, torch.optim.Optimizer)}
-    mp.set_forkserver_preload(["tools.calculus_coverage", "torch._dynamo"])
+    mp.set_forkserver_preload(["tensor_engine.frontend", "tensor_engine.step_constants", "torch._dynamo"])
     ctx = mp.get_context("forkserver" if "forkserver" in mp.get_all_start_methods() else "spawn")
     with ctx.Pool(2, maxtasksperchild=1) as pool:
         check = pool.apply(control)
