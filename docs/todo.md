@@ -1524,6 +1524,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **Scalar regions.** Extend the proved slope language to jumps and tie conventions before lowering general pointwise FX subgraphs.
+
 - **Origins through dropout may outlive `DROPOUT_EVAL_SUPPORT`.** `solve._conditional_read_edges` / `_eps_support` drop
   the eval-mode premise edge by edge; check that a life carried through dropout's origins is withdrawn with it.
 - **hdit's `one_plus` offsets read an unrecorded table.** Without `value` or a table they build a `Buf` over all of

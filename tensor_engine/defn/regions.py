@@ -1,6 +1,7 @@
 """One scalar DAG, its differential, and the laws on which the chart exponents are read."""
 from __future__ import annotations
 
+import sys
 from fractions import Fraction
 from functools import lru_cache
 
@@ -17,15 +18,23 @@ from .program import require
 _REGISTERED = dict(ACTIVATIONS)
 
 
-_ARITY = {**dict.fromkeys(("add", "sub", "mul", "div", "pow", "max", "min"), 2),
-          **dict.fromkeys((*_REGISTERED, "identity", "sq", "sqrt", "sqrt0", "rsqrt", "neg", "reciprocal", "cos"), 1)}
+_ARITY = {
+    **dict.fromkeys((*_REGISTERED, "identity", "sq", "sqrt", "sqrt0", "rsqrt", "neg", "reciprocal", "cos",
+                    "abs", "exp", "log", "sin", "clamp", "slope", "zeros_like", "ones_like", "isfinite"), 1),
+    **dict.fromkeys(("add", "sub", "mul", "div", "pow", "max", "min", "winner", "equal", "share"), 2),
+    "where": 3,
+}
 
 
 def validate_arity(out):
     """Check scalar ports before any proposal or reader can unpack them."""
-    for n in term.walk(out):
-        if isinstance(n, term.Co) and n.fn in _ARITY:
-            require(len(n.args) == _ARITY[n.fn], n, "the scalar constructor's arity")
+    depth = {}
+    for n in term.walk(out, auxiliary=True):
+        if isinstance(n, term.Co):
+            if n.fn in _ARITY:
+                require(len(n.args) == _ARITY[n.fn], n, "the scalar constructor's arity")
+            depth[n] = 1 + max((depth.get(a, 0) for a in n.args), default=0)
+            require(depth[n] <= 256, n, "shallower scalar nesting for recursive extraction")
 
 
 def cuts(out):
@@ -82,14 +91,15 @@ def transfer(x):
 
 
 def profile(out, x):
-    from .. import torch_ops
+    torch_ops = sys.modules.get("tensor_engine.torch_ops")
     from ..param_geometry import is_lookup_input
     from ..primitives.base import NONNEGATIVE, NONPOSITIVE, POSITIVE, entry_floor, entry_ceiling
     require(core.available(), out, core.UNAVAILABLE.name + ": cannot certify a scalar region")
     require(not is_lookup_input(x), out, "a dense input law rather than lookup ids")
     for key in _registered_keys(out):
         leaf = _REGISTERED[key]
-        require(ACTIVATIONS.get(key) is leaf and torch_ops.ACTIVATIONS.get(key) is resolve(leaf.torch),
+        require(ACTIVATIONS.get(key) is leaf and
+                (torch_ops is None or torch_ops.ACTIVATIONS.get(key) is resolve(leaf.torch)),
                 out, f"a chart certificate for the replacement of {key}")
         require(not leaf.program_excess, out, "an exact quadrature program for every leaf")
     return _profile(out, entry_floor(x) in (POSITIVE, NONNEGATIVE), entry_ceiling(x) == NONPOSITIVE)
@@ -111,29 +121,63 @@ def _profile(out, positive, negative):
     return result
 
 
+class _Quadrature(gauss_quad.Program):
+    """Resource gate on the actual emitted instructions, including registry expansions.
+    Bit costs only reject work; they never certify a range, a sign or a moment."""
+    def __init__(self, out):
+        super().__init__()
+        self.out = out
+        self.bits = []
+        self.inverse = {}
+
+    def _push(self, op, *args):
+        if op == "r":
+            num, den = (v.bit_length() for v in args)
+            require(max(num, den) <= 4096, self.out, "a literal within the quadrature budget")
+            self.inverse[len(self.bits)] = max(1, den - num + 1)
+            cost = max(-60, num - den + 1)
+        elif op == "x":
+            cost = 5  # widest unit grid is inside [-32,32]
+        elif op == "pi":
+            cost = 2
+        else:
+            sizes = [self.bits[i] for i in args]
+            cost = max(sizes)
+            if op in ("+", "-"):
+                cost += 1
+            elif op == "*":
+                cost = max(1, sum(sizes))
+            elif op == "sq":
+                cost = max(1, 2 * cost)
+            elif op == "sqrt":
+                cost = max(1, (cost + 1) // 2)
+            elif op == "inv":
+                cost = self.inverse.get(args[0], 65)  # fixed-point grid
+            elif op in ("tanh", "exp", "erf", "sin", "softplus"):
+                # tanh uses exp(-2x); sine doubles angles, erf uses a squared argument.
+                require(cost <= (7 if op == "erf" else 16), self.out, "an elementary argument within the quadrature budget")
+                if op == "exp":
+                    cost = 2 << max(0, cost)
+                elif op in ("sin", "softplus"):
+                    cost = max(1, cost + 1)
+                else:
+                    cost = 1
+        require(cost <= 12000, self.out, "a smaller scalar program within the quadrature budget")
+        self.bits.append(cost)
+        return super()._push(op, *args)
+
+
 def _unit(pair, side):
     """Certify strictly positive moments, not a floating sample of a possibly cancelling expression."""
-    b = gauss_quad.Program()
+    b = _Quadrature(pair[0])
     x = b.var() if side is None else b.rat(side)
-    slots, costs = {}, {}
+    slots = {}
     for n in term.walk(term.Ein((), pair))[:-1]:
         if isinstance(n, term.Input):
-            costs[n] = 6
             slots[n] = x
         elif (q := number(n)) is not None:
-            costs[n] = max(1, q.numerator.bit_length() - q.denominator.bit_length() + 2)
             slots[n] = b.rat(q)
         else:
-            # Resource estimate only: count repeated products even on sparse monomials.
-            cost = 1 + sum(costs[a] for a in n.args)
-            if n.fn == "sq":
-                cost *= 2
-            if n.fn == "pow":
-                cost *= abs(number(n.args[1]).numerator)
-            if n.fn == "exp":
-                cost = 1 << min(16, cost)
-            costs[n] = cost
-            require(cost <= 4096, n, "a smaller scalar program within the quadrature budget")
             slots[n] = _instruction(b, n, *(slots[a] for a in n.args))
     try:
         bounds = gauss_quad.expectations(b, [b.sq(slots[a]) for a in pair], sizes=lambda _: (1, 1), tolerance=1e-3)

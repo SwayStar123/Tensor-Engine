@@ -321,3 +321,58 @@ def test_nested_bad_arity_precedes_canonicalization():
     g, h, x = _lift()
     with pytest.raises(DerivationError, match="arity"):
         g.define(t.Defn(co("add", x, co("mul", x))), [h], "bad")
+
+
+def test_quadrature_budget_includes_the_registry_program():
+    g, h, x = _lift()
+
+    def gate(q):
+        return t.Defn(co("mul", x, co("tanh", c(q))))
+
+    with pytest.raises(DerivationError, match="quadrature budget"):
+        g.define(gate(-(2**18)), [h], "too_large")
+    _coefficients(g, g.define(gate(-1), [h], "safe"))
+
+
+def test_malformed_auxiliary_and_clamp_are_rejected_before_proposal():
+    g, h, x = _lift()
+    bad = co("add", x, co("mul", x))
+    cases = (co("div", x, co("clamp", attr=.5)), co("mul", x, t.Param(x.labels, differential=bad)),
+             replace(t.red("max", (t.P,), x), first=bad))
+    for expr in cases:
+        with pytest.raises(DerivationError, match="arity"):
+            g.define(t.Defn(expr), [h], "bad")
+        assert "bad" not in g.tensors and "bad" not in g.params
+
+
+def test_region_derives_without_torch():
+    import subprocess
+    import sys
+    from pathlib import Path
+    code = """
+import sys
+sys.modules['torch'] = None
+from tensor_engine.primitives.pointwise import conformance_graph
+from tensor_engine import derive_for, ADAM
+d = derive_for(conformance_graph(), ADAM)
+assert not d.unsettled and not d.issues and not d.unsound
+"""
+    subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1], check=True)
+
+
+def test_budget_propagates_through_roots_and_interval_sine():
+    g, h, x = _lift()
+    # Taking a root can increase a small multiplier. Sine's interval includes the cell width.
+    scaled = co("mul", c(-(2**50)), co("sqrt", c(2**-60)))
+    wide = co("mul", c(2**12), co("sin", co("mul", c(2**10), x)))
+    for arg in (scaled, wide):
+        with pytest.raises(DerivationError, match="quadrature budget"):
+            g.define(t.Defn(co("mul", x, co("tanh", arg))), [h], "unsafe")
+
+
+def test_deep_region_refuses_before_recursive_extraction():
+    g, h, x = _lift()
+    for _ in range(1200):
+        x = co("sin", x)
+    with pytest.raises(DerivationError, match="nesting"):
+        g.define(t.Defn(x), [h], "deep")
