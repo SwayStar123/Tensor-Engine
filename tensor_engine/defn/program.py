@@ -245,12 +245,12 @@ def movement(t):
     return build
 
 
-def require_pair_counts(t, scores):
+def pair_count(t, scores):
     """Count dependencies include detached inputs. A largest-source count need not cover every row."""
     from ..primitives import of
-    from ..primitives.base import MASKED, contracted_pairs, visible_counts
+    from ..primitives.base import MASKED, contracted_pairs, key_position_count, visible_counts
     missing = "producer key and query counts for every contributing pair port"
-    checked = memo.table(require_pair_counts)
+    checked = memo.table(pair_count)
     pending = [(scores, False)]
     while pending:
         x, done = pending.pop()
@@ -265,20 +265,32 @@ def require_pair_counts(t, scores):
                 pending.append((x, True))
                 pending.extend((a, False) for a in op.inputs)
                 continue
-            domains = {checked[a] for a in op.inputs}
+            domains = {checked[a][:2] for a in op.inputs}
             require(len(domains) == 1, t, "uniform key and query counts across joined or selected domains")
+            sizes = tuple(checked[op.inputs[i]][2] for i in primitive.pair_inputs(op))
+            definition = memo.term_for(primitive, op)
+            require(definition is not None, t, "a finite key-domain map")
+            out = definition.out
+            if isinstance(out, term.Move):
+                require(isinstance(out.ix, term.Cat), t, "a finite key count through this index map")
+                if out.ix.out.sort == term.KEY:
+                    sizes = (("add", *sizes),)
+            require(sizes and all(n == sizes[0] for n in sizes), t, "a common finite key count")
+            size = sizes[0]
             counts = visible_counts(x, MASKED)
             if counts is None:
-                checked[x], = domains
+                checked[x] = (*next(iter(domains)), size)
                 continue
         else:
             require(all(term.leading(a) == (term.B, term.P) for a in op.inputs), t,
                     "a pair contraction layout with one position axis per operand")
             counts = contracted_pairs(x)
+            size = key_position_count(op)
         require(counts is not None and counts.queries is not None, t, missing)
-        checked[x] = counts.keys, counts.queries
+        checked[x] = counts.keys, counts.queries, size
     emitted = visible_counts(scores, MASKED) or contracted_pairs(scores)
-    require(emitted is not None and checked[scores] == (emitted.keys, emitted.queries), t, missing)
+    require(emitted is not None and checked[scores][:2] == (emitted.keys, emitted.queries), t, missing)
+    return checked[scores][2]
 
 
 def selected(t, parts):

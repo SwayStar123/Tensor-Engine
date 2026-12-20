@@ -1046,3 +1046,43 @@ def test_pair_provenance_requires_matching_leading_ranks(extra, reverse):
     with pytest.raises(DerivationError, match="pair.*layout|extra logit layout"):
         g.define(t.Defn(out), [scores], "bad")
     assert not g.params
+
+
+@pytest.mark.parametrize("queries", [1, 3])
+@pytest.mark.parametrize("extra", [False, True])
+def test_rectangular_rows_carry_the_finite_key_count(queries, extra):
+    from tensor_engine import ADAM, Mono
+    from tensor_engine.objectives import CROSS_ENTROPY
+    from tensor_engine.primitives.base import count_attrs, key_position_count
+    from tests.step_constants_cases import ATTENTION_BASE, predict
+
+    def build(define):
+        g = Graph()
+        width, head, classes = (g.dim(name) for name in ("width", "head", "classes"))
+        x = g.input("x", width, encoding="dense")
+        memory = g.input("memory", width, encoding="dense")
+        g.counts.position_extents[("memory", 1)] = (2, Mono())
+        count = ("input", "memory", 1)
+        q = g.linear(x, head, "W_q")
+        k, v = (g.linear(memory, head, name) for name in ("W_k", "W_v"))
+        scores = g.contract(q, k, head, "scores", key_count=count)
+        if define:
+            axis = t.Label("key", t.KEY)
+            z = t.Input((t.B, t.P, axis), 0)
+            out = t.softmax(z, axis, sink=t.Param(()) if extra else None)
+            probs = g.define(t.Defn(out), [scores], "probs")
+        elif extra:
+            probs = g.sink_softmax(scores, "probs", sink="probs", mask="none")
+            probs.producer.attrs.update(count_attrs(count))
+        else:
+            probs = g.softmax(scores, "probs", mask="none", key_count=count)
+        assert key_position_count(probs.producer) == count
+        attended = g.attend(probs, v, "attended", key_count=count)
+        g.loss(g.linear(attended, classes, "W_out"), CROSS_ENTROPY)
+        return predict(g, ADAM, ATTENTION_BASE, {}, 2, queries)
+
+    actual, reference = build(True), build(False)
+    assert actual.params.keys() == reference.params.keys()
+    assert any(k[0] == "W_q" for k in actual.params)
+    assert actual.backward["scores"] == reference.backward["scores"]
+    assert any(actual.backward["scores"])

@@ -265,7 +265,8 @@ PAIR_DOMAIN = Stated(
     "uniform visible pair counts",
     "The declared pair counts describe every contributing row block and each selection population, "
     "including detached selectors, not just the largest source. Pair operands execute in their recorded "
-    "batch, position and trailing feature layouts.")
+    "batch, position and trailing feature layouts. Finite key counts match execution; an unspecified count "
+    "denotes the sequence length.")
 
 
 SELECTION_LAYOUT = Stated(
@@ -384,11 +385,14 @@ def _coordinate(t, visit):
 
         def build(g, name, factor, a):
             if axis.sort == term.KEY:
-                program.require_pair_counts(t, a)
-            if row.sink is not None:
-                return g.sink_softmax(a, name, sink=name, mask="none")
-            if axis.sort == term.KEY:
-                return g.softmax(a, name, mask="none")
+                from ..primitives.base import count_attrs
+                count = program.pair_count(t, a)
+                if row.sink is None:
+                    return g.softmax(a, name, mask="none", key_count=count)
+                y = g.sink_softmax(a, name, sink=name, mask="none")
+                # The sink builder has no count argument; bind the same finite_keys declaration before reading.
+                y.producer.attrs.update(count_attrs(count))
+                return y
             require(axis.sort == term.FEATURE and x.labels[-1] == axis, t, "a softmax along a trailing feature")
             return g.feature_softmax(a, axis.dim, name)
 
