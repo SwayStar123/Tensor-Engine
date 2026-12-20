@@ -622,7 +622,7 @@ class GraphModel(torch.nn.Module):
             value = value.to(dtype) if value.is_floating_point() else value
             values[inp] = value
             self._runtime_shapes[inp.name] = tuple(value.shape)
-        check_runtime(self._block_checks, self._runtime_shapes, self.graph)
+        check_runtime(self._block_checks, self._runtime_shapes, self.graph, self._dim_size)
         self._walk(lambda op, layer: self._run(op, values, layer, recorded if record else None), values)
         return [values[t] for t in self.graph.loss_inputs], recorded
 
@@ -639,7 +639,7 @@ class GraphModel(torch.nn.Module):
         self._block_checks = check_rules(self.graph, self.rules, self.derivation, executing=True)
         if self._block_checks and op not in self.graph.ops:
             raise DerivationError("the operation is not part of the graph with concat evidence")
-        check_runtime(self._block_checks, getattr(self, "_runtime_shapes", {}), self.graph)
+        check_runtime(self._block_checks, getattr(self, "_runtime_shapes", {}), self.graph, self._dim_size)
         return self._execute(op, xs, layer)
 
     def _execute(self, op: Op, xs, layer: int) -> torch.Tensor:

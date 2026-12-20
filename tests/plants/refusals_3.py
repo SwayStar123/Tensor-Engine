@@ -981,9 +981,12 @@ def _group_storage(width):
     return blocks.check_parameters(g, {"W": torch.ones(width, 2)}, lambda n: n, {}, (), None, {"W"})
 
 
-def _runtime_count(rank):
+def _runtime_count(rank, width=2):
+    g = Graph()
+    p = g.dim("p", base_size=2, width=1)
+    g.input("x", p, encoding="dense")
     checks = blocks.ExecutionChecks(frozenset(), frozenset(), frozenset(), frozenset({("x", 3)}))
-    return blocks.check_runtime(checks, {"x": (1,) * rank})
+    return blocks.check_runtime(checks, {"x": (1, 1, width)[:rank]}, g, lambda d: d.base_size)
 
 
 def _runtime_transport(dtype, application=False):
@@ -1115,8 +1118,9 @@ DERIVE = {
     "tensor_engine.attributes:_owned": guards(_owned_attribute, (False,), [(True,)]),
     "tensor_engine.defn.blocks:keep": Plant(
         lambda: blocks.keep([[1, -1]]), lambda: blocks.keep([[1]]), raises=onset.NoLimit, core=True),
-    "tensor_engine.defn.blocks:check_runtime": Plant(
-        lambda: _runtime_count(2), lambda: _runtime_count(3), raises=DerivationError, core=True),
+    "tensor_engine.defn.blocks:check_runtime": (
+        Plant(lambda: _runtime_count(2), lambda: _runtime_count(3), raises=DerivationError, core=True),
+        Plant(lambda: _runtime_count(3, 3), lambda: _runtime_count(3), raises=DerivationError, core=True)),
     "tensor_engine.defn.blocks:check_transports": Plant(
         lambda: _runtime_transport("float16"), lambda: _runtime_transport("float32"),
         raises=DerivationError, core=True),

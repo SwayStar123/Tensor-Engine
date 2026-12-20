@@ -189,6 +189,9 @@ class _Prefix(NamedTuple):
     history: Frame
 
 
+_REFUSED = object()
+
+
 @fact
 def _image_key(out, index):
     """Intern the movement DAG, including operand occurrences. Factories
@@ -280,6 +283,10 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
                 break
             cursor, = cursor.args
         nodes.reverse()
+        if prefix is _REFUSED:
+            for node in nodes:
+                checkpoints[views[node]] = _REFUSED
+            return False
         if not nodes:
             if runtime is not None and prefix.uses is not None:
                 runtime[1].add(prefix.uses)
@@ -510,7 +517,7 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
 
     # Resume only at the identical input and output binding. Keep older
     # frames linked for counts that refer to a subsequently dropped label.
-    dependencies, uses = {}, None
+    dependencies, ends, uses = {}, {}, None
     if prefix is not None:
         frames[cursor] = {lab: reuse(token) for lab, token in prefix.frame.items()}
         remember(frames[cursor])
@@ -604,6 +611,8 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
                 frame[label] = source[label] if label in source else count(widths.get(label), operand=True)
         remember(frame)
         frames[node] = frame
+        if checkpoints is not None:
+            ends[node] = len(program)
         if checkpoints is not None and runtime is not None:
             if runtime[1]:
                 if uses is not None:
@@ -616,17 +625,21 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
     if not required:
         return True
     verdict, *lengths = core.ask(f"blocks.images {sequence(program)}").split()
-    if verdict != "true":
-        return False
     if runtime is not None and dimensions and not _registered(index, dimensions, runtime[2]):
         return False  # never share results from a mismatched registry
     if checkpoints is not None:
         for node in nodes:
+            # Only completed instructions belong to the certified prefix.
+            if ends[node] > len(lengths):
+                checkpoints[views[node]] = _REFUSED
+                continue
             frame = {lab: lengths[slot] for lab, slot in frames[node].items()}
             history = Frame(prefix.history if prefix is not None else None)
             for lab, token in frame.items():
                 history[lab] = token
             prefix = checkpoints[views[node]] = _Prefix(frame, dependencies.get(node), history)
+    if verdict != "true":
+        return False
     for x, slot, _ in static.values():
         if isinstance(x, tuple) and lengths[slot] != "?":
             certified[index, index.key(x)] = lengths[slot]
@@ -976,9 +989,9 @@ def _compatible(op, nodes, actual=None):
         fresh = any(lab not in bound for lab in node.labels)
         bound.update(node.labels)
         if isinstance(node, term.Move) and isinstance(node.ix, term.Cat):
-            # Cat itself never broadcasts. Copying leading rows, when
-            # present, is a separate movement before the Cat. Require
-            # exact sizes (codes above two) for every direct operand.
+            # The interpreter can expand rows before Cat, but a direct
+            # slice certificate requires exact non-joined sizes: a copy
+            # would contribute a sum in its pullback (codes above two).
             axes = node.ix.axes or (node.ix.out,) * len(node.args)
             for arg, axis in zip(node.args, axes, strict=True):
                 for (lab, i), size in operands.get(arg, {}).items():
@@ -1646,6 +1659,32 @@ def bindings_for(d):
     return Bindings(d.block_boundary, d.source_block_boundary if distinct else d.block_boundary)
 
 
+class _InstalledRule(NamedTuple):
+    param: str
+    status: object
+    block_bindings: Bindings | None
+
+
+class Installed(NamedTuple):
+    """The obligations of hyperparameters already installed on a tape.
+    Neither a replaced rule nor an in-place edit can rebind those values."""
+    rows: tuple
+    bindings: Bindings | None
+
+    @staticmethod
+    def capture(rules, derivation):
+        rows = tuple((name, _InstalledRule(r.param, r.status, r.block_bindings)) for name, r in rules.items())
+        binding = rules.block_bindings if isinstance(rules, RuleMap) else None
+        if not rows and binding is None and derivation is not None:
+            binding = bindings_for(derivation)
+        return Installed(rows, binding)
+
+    def mapping(self):
+        result = RuleMap(self.bindings) if self.bindings is not None else {}
+        result.update(self.rows)
+        return result
+
+
 def check_rules(graph, rules, derivation=None, *, executing=False, ratios=None):
     """Where the graph is supplied, bind even previously rendered in-memory rules.
     A mapping may contain rules from several readings; check each distinct key once."""
@@ -1791,24 +1830,23 @@ def check_operand(graph, checks, op, xs, context):
         checked.update(needed)
 
 
-def check_runtime(checks, shapes, graph=None):
-    """Bind the ranks used for runtime input-axis references."""
+def check_runtime(checks, shapes, graph, size):
+    """Bind the input axes used by movement counts to this concrete build."""
     from ..errors import DerivationError
-    if checks and checks.runtime:
-        declared, concrete = [], []
-        for name, rank in checks.runtime:
-            shape = shapes.get(name, ())
-            declared.append(rank)
-            concrete.append(len(shape))
-            if graph is not None:
-                for d in graph.tensors[name].physical_layout:
-                    n = d.extent if isinstance(d, Dim) else d
-                    declared.append(n + 1 if isinstance(n, int) else 0)
-                concrete.extend(n + 1 for n in shape)
-        expected = sequence(declared)
-        actual = sequence(concrete)
+    if not checks:
+        return
+    for name, rank in checks.runtime:
+        shape = shapes.get(name, ())
+        # The image compiler substitutes dimensions, including growing
+        # ones, for these references. Never check just their base sizes.
+        axes = graph.tensors[name].physical_layout
+        widths = [size(d) if isinstance(d, Dim) else d if isinstance(d, int) else None for d in axes]
+        expected = sequence([rank + 1, *(n + 1 if n is not None else 0 for n in widths)])
+        actual = sequence([len(shape) + 1, *(n + 1 for n in shape)])
         if core.ask(f"blocks.frame {expected} {actual}") != "true":
-            raise DerivationError("runtime input rank contradicts concat evidence")
+            detail = next((f"axis {i} expected {n}, got {m}" for i, (n, m) in enumerate(zip(widths, shape))
+                           if n is not None and n != m), f"expected {rank} axes, got {len(shape)}")
+            raise DerivationError(f"runtime input rank or extent contradicts concat evidence: {name} {detail}")
 
 
 def check_execution(op, xs, weight, checks, size, factor):

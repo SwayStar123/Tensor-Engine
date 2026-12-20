@@ -473,8 +473,15 @@ def checkImages : Parser String := do
   for _ in [:← nat] do
     xs := xs.push (← parseImage)
   if !(← get).isEmpty then throw "trailing input"
-  if !images #[] xs.toList then return "false"
-  return " ".intercalate ("true" :: (lengths xs.toList).toList.map showLength)
+  -- Keep the certified prefix when a later obligation fails. The
+  -- returned lengths still belong to an images_sound program.
+  let mut st := #[]
+  for x in xs do
+    if !x.ok st then break
+    st := st.push (x.length st)
+  let kept := xs.toList.take st.size
+  if !images #[] kept then throw "invalid image kept"
+  return " ".intercalate (toString (st.size == xs.size) :: (lengths kept).toList.map showLength)
 
 /-- Physical parameter slots used by an execution, in effective order.
     A raw view needs a complete, injective axis correspondence. -/

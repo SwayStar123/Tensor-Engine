@@ -1837,6 +1837,8 @@ def test_limit_model_cannot_install_stale_or_nonportable_freezes():
         return LimitModel(g, d, r, te.ADAM, {k: v.base_size for k, v in g.dims.items()}, virtual=2, sample=2)
 
     model = limit(rules)
+    caller = dict(rules)
+    from_plain = limit(caller)
     assert model.hyper["W"].lr is None
     with pytest.raises(DerivationError, match="unavailable after loading"):
         limit(loaded)
@@ -1846,6 +1848,12 @@ def test_limit_model_cannot_install_stale_or_nonportable_freezes():
         limit(rules)
     with pytest.raises(DerivationError, match="concat evidence changed"):
         model.step(1)
+    caller.update(te.parameterize(te.derive_for(g, te.ADAM), te.ADAM))
+    assert caller["W"].lr is not None and from_plain.hyper["W"].lr is None
+    with pytest.raises(DerivationError, match="concat evidence changed"):
+        from_plain.step(1)
+    with pytest.raises(DerivationError, match="concat evidence changed"):
+        from_plain.forward(torch.ones(1, 1, dtype=torch.long), inputs={"x": torch.ones(1, 1, 2)})
 
 
 def test_an_evaluation_has_no_second_unbound_source():
@@ -4478,3 +4486,91 @@ def test_a_nonzero_output_can_be_stationary_when_every_moving_block_has_a_zero_p
     assert d.delta["y"] == d.attained_delta["y"] == init_reading(d).delta["y"] == expected
     assert all(step["y"] == expected for step in orders(d, te.ADAM).delta)
     assert ("non-lazy tensor at y" in {s.name for s in d.stated}) == live
+
+
+def test_a_runtime_dimension_is_bound_at_the_executed_width(monkeypatch):
+    from tensor_engine.torch_model import GraphModel, Shape
+    g, y = _two_blocks()
+    g.loss(y, MSE)
+    mid = g.dim("mid", base_size=2, width=1)
+    piece = g.reshape(g.linear(g.tensors["x"], mid, "L"), (mid,), "piece")
+    extra = g.input("extra", mid, encoding="dense")
+    extra.layout = ("batch", 1, mid)
+    g.loss(extra, MSE)
+    g.loss(piece, MSE)
+    prim = primitives.of(piece.producer)
+    labels = prim.defn(piece.producer).out.labels
+    axis = labels[-1]
+    value = t.move(labels, t.Radix((axis,), (axis,), (("input", "extra", 2),)), t.Input(labels, 0))
+
+    def view(op):
+        return t.Defn(value, lambda xs, w, ctx: interpret(t.Defn(value), op, xs, w, ctx))
+
+    monkeypatch.setattr(prim, "defn", view)
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    assert rules["W"].lr is None
+    base = {k: v.base_size for k, v in g.dims.items()}
+
+    def run(ratio, width):
+        model = GraphModel(g, d, rules, Shape(base, {"width": ratio}, {}))
+        return model(None, inputs={"extra": torch.ones(1, 1, width), "x": torch.ones(1, 1, 2)})[0][-1]
+
+    assert run(1, 2).shape == (1, 1, 2)
+    assert run(2, 4).shape == (1, 1, 4)
+    for ratio, width in ((1, 3), (2, 2)):
+        with pytest.raises(DerivationError, match=f"extra axis 2 expected {ratio*2}, got {width}"):
+            run(ratio, width)
+
+
+def test_ray_projection_copies_shared_and_deep_label_extents_once():
+    class Counted(int):
+        copies = 0
+
+        def __deepcopy__(self, memo):
+            Counted.copies += 1
+            return self
+
+    g = te.Graph()
+    p = g.dim("p", base_size=2)
+    w = g.linear(g.input("x", p, encoding="dense"), p, "W")
+    g.loss(w, MSE)
+    shared = Counted(1)
+    for _ in range(12):
+        shared = ("add", shared, shared)
+    deep = shared
+    for _ in range(1200):
+        deep = ("add", deep, 1)
+    w.producer.attrs["lab"] = t.Label("axis", t.POSITION, extent=deep)
+    mapped = g.along({"width": 2}).tensors["W"].producer.attrs["lab"]
+    assert Counted.copies == 1
+    assert te.graph.count_value(mapped.extent, lambda _: 0) == 4096 + 1200
+
+
+@pytest.mark.parametrize("refusal", ["negative", "bad_index"])
+def test_failed_prefixes_do_not_replay_or_poison_earlier_views(refusal):
+    from tensor_engine.defn import blocks, memo
+    from unittest.mock import patch
+
+    def cost(n):
+        g = te.Graph()
+        p = g.dim("p", base_size=2)
+        op = g.reshape(g.input("x", p, encoding="dense"), (p,), "view").producer
+        labels = primitives.of(op).defn(op).out.labels
+        a = labels[-1]
+        leaf = t.Input(labels, 0)
+        clean = t.move(labels, t.Mod(a, a, 1), leaf)
+        ix = t.Mod(a, a, -1) if refusal == "negative" else t.Gat(a, a, (0, 2))
+        prefix = t.move(labels, ix, clean)
+        if refusal == "negative":
+            data = torch.tensor([[[1., 2.]]])
+            torch.testing.assert_close(interpret(t.Defn(prefix), op, [data], None, None), data)
+        index = blocks.TupleIndex()
+        with memo.reading(), patch.object(core, "ask", wraps=core.ask) as calls:
+            for _ in range(n):
+                prefix = t.move(labels, t.Mod(a, a, 1), prefix)
+                assert not blocks._images(op, t.Defn(prefix), index)
+            assert blocks._images(op, t.Defn(clean), index)
+        return sum(int(c.args[0].split()[1]) for c in calls.call_args_list if c.args[0].startswith("blocks.images "))
+
+    assert 0 < cost(8) == cost(24)

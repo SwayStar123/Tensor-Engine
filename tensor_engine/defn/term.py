@@ -82,6 +82,10 @@ class _BoundExtent:
     def __reduce__(self):
         return _bind_extent, (self.raw,)
 
+    def __deepcopy__(self, memo):
+        from ..attributes import _copy
+        return _bind_extent(_copy(self.raw, memo))
+
 
 _prefixes = WeakValueDictionary()
 
@@ -130,6 +134,32 @@ class Label:
         else:
             key = (type(key), key)
         object.__setattr__(self, "_extent", key)
+
+    def __deepcopy__(self, memo):
+        """Project the label and count DAG together. Re-intern each
+        mapped extent once, without recursively copying its old key."""
+        from copy import deepcopy
+        from dataclasses import fields
+        names = [f.name for f in fields(Label) if f.init]
+        pending = [self]
+        while pending:
+            x = pending.pop()
+            if id(x) in memo:
+                continue
+            if isinstance(x, Label):
+                children = tuple(getattr(x, name) for name in names)
+            elif type(x) is tuple:
+                children = x
+            else:
+                memo[id(x)] = deepcopy(x, memo)
+                continue
+            missing = [v for v in children if id(v) not in memo]
+            if missing:
+                pending.extend([x, *missing])
+                continue
+            args = tuple(memo[id(v)] for v in children)
+            memo[id(x)] = Label(*args) if isinstance(x, Label) else args
+        return memo[id(self)]
 
     @property
     def terms(self) -> Mono:
