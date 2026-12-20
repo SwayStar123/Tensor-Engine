@@ -607,7 +607,10 @@ def issues(op, definition, transition):
     inputs = transition.bind(op.inputs)
     # A cached binding skips the fact reads of its declaration. Replay dependencies on every audit.
     if transition.erase:
-        erasure_contracts(inputs[transition.key], inputs.get(transition.strength))
-        rounding_source(transition, inputs)
+        key, strength = inputs[transition.key], inputs.get(transition.strength)
+        erasure_contracts(key, strength)
+        # Keep the separate unit and interval contracts intact even when the joint verdict is unknown.
+        if unit_premises(key) is not None and strength is not None:
+            upstream_fact(strength, lambda p, producer: p.value_bounds(producer))
     memory = rec.memory if definition.coherence is None else definition.coherence
     return _self_read_issues(op, transition, inputs) + _decay_issues(op, inputs.get(transition.decay), memory)

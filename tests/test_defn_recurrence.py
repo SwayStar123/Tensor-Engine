@@ -368,7 +368,8 @@ def test_unproved_real_radius_cannot_bypass_the_executed_rounding_guard(clamp, e
         of(op).run(op, [key, key, x, torch.ones_like(x)], None, ctx)
 
 
-def test_unit_scaling_respects_a_clamped_key_rounding_dependency():
+@pytest.mark.parametrize("with_decay", [False, True])
+def test_unit_scaling_respects_a_clamped_key_rounding_dependency(with_decay):
     from tensor_engine import UnitInit
     from tensor_engine.torch_model import GraphModel, Shape
     g = Graph()
@@ -377,14 +378,19 @@ def test_unit_scaling_respects_a_clamped_key_rounding_dependency():
     q = g.norm(g.linear(h, d, "probe"), "query", gain=False, kind="l2")
     k = g.norm(g.linear(h, d, "raw"), "key", gain=False, kind="l2", eps=1e-12, clamp=True)
     held = g.act(k, "identity", "held")
-    a = g.act(g.linear(h, d, "gate"), "bounded_decay", "decay")
-    y = g.delta_rule(q, held, g.linear(h, d, "value"), a, None, "scan")
+    a = g.act(g.linear(h, d, "gate"), "bounded_decay", "decay") if with_decay else None
+    b = g.act(g.linear(h, (), "write"), "bounded_decay", "strength")
+    y = g.delta_rule(q, held, g.linear(h, d, "value"), a, b, "scan")
     g.loss(g.linear(y, g.dim("out"), "read"), CROSS_ENTROPY)
     result = derive_for(g, ADAM)
     dependencies = of(y.producer).fact_producers(y.producer, result.assumptions)
-    assert {k.producer, held.producer, a.producer} <= dependencies
+    assert {k.producer, held.producer, b.producer} <= dependencies
+    if with_decay:
+        assert a.producer in dependencies
     model = GraphModel(g, result, parameterize(result, ADAM, UnitInit()),
                        Shape({"d": 4, "in": 4, "out": 4}, {}, {}), unit=True, seq_len=3)
     key = model.execute(k.producer, [torch.ones(1, 3, 4)], 0)
     actual = model.execute(held.producer, [key], 0)
     torch.testing.assert_close(actual.square().sum(-1), torch.ones(1, 3))
+    strength = model.execute(b.producer, [torch.full((1, 3), -100.)], 0)
+    assert (strength >= 0).all() and (strength <= 1).all()
