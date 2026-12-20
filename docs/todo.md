@@ -1516,6 +1516,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **An add of mismatched position counts derives.** `_fitted("regrouped")` with block > 1 adds T//r positions to T (torch
+  refuses); the engine leaves the sum's layout None and derives floors. Refuse operands whose position counts differ.
 - **Parameter maps capture whole fx nodes.** The `_apply_parameter_operation` partials (frontend.py, the layout and
   value maps) capture the node, the record and module views, so a traced graph does not pickle (`_Composed`'s docstring
   says it does) and each map retains the base build's record; capture the op's target and arguments only.
