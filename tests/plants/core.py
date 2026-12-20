@@ -95,6 +95,14 @@ def _rounded(reply: str):
         return core.time_round({}, 1, {}, (), core.TimeState())
 
 
+def _profile(extra):
+    from tensor_engine.defn.term import Input
+    x = Input((), 0)
+    reply = core.ask("chart.profile 0 0 1 x 1 x") + extra
+    with mock.patch.object(core, "ask", return_value=reply):
+        return core.chart_profile(x, x, False, False)
+
+
 def _chart(extra):
     from tensor_engine.defn.term import Input
     reply = core.ask("chart 1 1 1 x") + extra
@@ -159,6 +167,8 @@ PLANTS = {
               raises=core.CoreError)),
     "tensor_engine.core:TimeState.__post_init__": Plant(
         lambda: core.TimeState("0 0 0 0 0 0 0 1"), core.TimeState, raises=core.CoreError),
+    "tensor_engine.core:chart_profile": Plant(
+        lambda: _profile(" trailing"), lambda: _profile(""), raises=core.CoreError, core=True),
     "tensor_engine.core:chart": Plant(lambda: _chart(" trailing"), lambda: _chart(""), raises=core.CoreError, core=True),
     "tensor_engine.core:half_line_moments": Plant(
         lambda: _moments("1 3 0 1 0 1 1"), lambda: _moments("1 3 0 1 0 1 1 2"), raises=core.CoreError, core=True),

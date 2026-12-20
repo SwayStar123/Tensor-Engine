@@ -190,5 +190,48 @@ theorem compute_sound {p : List Code} {s : Rat} {r : Reply} (he : compute p s = 
   obtain ⟨f, hf, h⟩ := eval_sound p x hx
   exact ⟨f, hf, h, decideAt_sound h hk, rfl, by simp [exponent, hk]⟩
 
+def Certified (p : List Code) (sign : Option Bool) (s h : Rat) : Prop :=
+  ∃ f k, eval reals p = some f ∧ Witness f s k ∧ k.degree = h ∧
+    ∀ b, sign = some b → k.support b
+
+def Both (v d : List Code) (sign : Option Bool) (s : Rat) (a : Degrees) : Prop :=
+  Certified v sign s a.value ∧ Certified d sign s a.slope
+
+lemma certified_of_compute {p s r sign} (h : compute p s = some r)
+    (hs : supported sign r.witness) : Certified p sign s r.witness.degree := by
+  obtain ⟨f, hf, _, w, _⟩ := compute_sound h
+  refine ⟨f, r.witness, hf, w, rfl, ?_⟩
+  rintro b rfl
+  exact hs
+
+lemma degrees_sound {v d sign s a} (h : degrees v d sign s = some a) : Both v d sign s a := by
+  unfold degrees at h
+  obtain ⟨r, hr, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨u, hu, h⟩ := Option.bind_eq_some_iff.mp h
+  by_cases ok : supported sign r.witness && supported sign u.witness
+  · simp [ok, guard] at h
+    subst a
+    exact ⟨certified_of_compute hr (Bool.and_eq_true_iff.mp ok).1,
+           certified_of_compute hu (Bool.and_eq_true_iff.mp ok).2⟩
+  · simp [ok, guard] at h
+
+/-- Only the non-unit regimes consume these witnesses. Free profiles form the maximum
+    of the two lines; all profiles require a separate unit moment certificate. -/
+theorem profile_sound (v d : List Code) (sign : Option Bool) :
+    match profile v d sign with
+    | .unit => degrees v d sign (-1) = none ∧ degrees v d sign 1 = none
+    | .bounded a => Both v d sign (-1) a
+    | .growing b => Both v d sign 1 b
+    | .free a b => Both v d sign (-1) a ∧ Both v d sign 1 b ∧ a.value ≤ b.value ∧ a.slope ≤ b.slope := by
+  unfold profile
+  cases h₁ : degrees v d sign (-1) <;> cases h₂ : degrees v d sign 1
+  · exact ⟨rfl, rfl⟩
+  · exact degrees_sound h₂
+  · exact degrees_sound h₁
+  · dsimp only
+    split
+    · exact ⟨degrees_sound h₁, degrees_sound h₂, by assumption⟩
+    · exact degrees_sound h₁
+
 end
 end TensorEngine.Core.Chart

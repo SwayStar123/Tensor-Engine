@@ -331,6 +331,69 @@ def compute (p : List Code) (s : Rat) : Option Reply := do
   let k ← decideAt x s
   return ⟨x, k, s*k.degree⟩
 
+/-- Preflight support sizes, before forming even the first power. A monomial stays sparse.
+    Count uncollected products and include the temporary Taylor patches. -/
+def budget : Algebra Nat where
+  input := 1
+  const _ := 1
+  unary op n := do
+    let m ← match op with
+      | .natPow k => do
+        if n ≤ 1 then pure 1 else
+          guard (k ≤ 8)
+          pure (n ^ k)
+      | .sin => do
+        guard (n ^ 4 ≤ 256)
+        pure (n + n ^ 3 + 1)
+      | .tanh | .sigmoid | .silu | .gelu => do
+        guard (n ^ 2 ≤ 256)
+        pure (if op matches .silu then n * (n + 2) else n + 2)
+      | .rect _ | .neg => pure n
+      | .softplus => pure (n + 1)
+      | .inv | .power _ => pure 1
+      | .cos | .exp => pure 2
+    guard (m ≤ 256)
+    return m
+  binary op n m := do
+    let k := match op with
+      | .add | .sub => n + m
+      | .div => n
+      | .mul => n * m
+    guard (k ≤ 256)
+    return k
+
+structure Degrees where
+  value : Rat
+  slope : Rat
+
+inductive Profile
+  | unit
+  | bounded (near : Degrees)
+  | growing (far : Degrees)
+  | free (near far : Degrees)
+
+/-- A signed point law may only use its own half-line as a lower witness. -/
+def supported (sign : Option Bool) (k : Result) : Bool :=
+  match sign with
+  | none => true
+  | some neg => if neg then k.neg else k.pos
+
+def degrees (v d : List Code) (sign : Option Bool) (s : Rat) : Option Degrees := do
+  let a ← compute v s
+  let b ← compute d s
+  guard (supported sign a.witness && supported sign b.witness)
+  return ⟨a.witness.degree, b.witness.degree⟩
+
+/-- Only convex two-piece exponents are maxima of the two monomials. Otherwise
+    require a non-growing argument. Every mode separately needs the unit-law proof. -/
+def profile (v d : List Code) (sign : Option Bool) : Profile :=
+  match degrees v d sign (-1), degrees v d sign 1 with
+  | some a, some b =>
+    if a.value ≤ b.value ∧ a.slope ≤ b.slope then .free a b else .bounded a
+  | some a, none => .bounded a
+  | none, some b => .growing b
+  | none, none => .unit
+
 open Protocol
 
 def readNode : Parser Scalar.Node := do
@@ -347,11 +410,36 @@ def showPatch : Option Patch → String
   | some x => " ".intercalate ([toString x.p.length, showRat x.r.gap, showRat x.r.threshold] ++
     x.p.flatMap fun a => [showRat a.h, showRat a.c, showRat a.b])
 
+def readCode : Parser (Option (List Code)) := do
+  let nodes ← repeatP readNode (← nat)
+  let some p := nodes.mapM (decode nodes.toArray) | return none
+  if (eval budget p).isSome then return some p
+  return none
+
+def Profile.show (r : Profile) : String :=
+  let emit := fun (mode : String) (a b : Degrees) =>
+    let outer := fun (x y : Rat) => if x = y then "_" else showRat y
+    " ".intercalate [mode, showRat a.value, showRat a.slope, outer a.value b.value, outer a.slope b.slope]
+  match r with
+  | .unit => emit "unit" ⟨0,0⟩ ⟨0,0⟩
+  | .bounded a => emit "bounded" a a
+  | .growing a => emit "growing" a a
+  | .free a b => emit "free" a b
+
+def runProfile : Parser String := do
+  let pos ← flag
+  let neg ← flag
+  if pos && neg then return "_"
+  let sign := if pos || neg then some neg else none
+  let some v ← readCode | return "_"
+  let some d ← readCode | return "_"
+  if !(← get).isEmpty then throw "trailing input"
+  return (profile v d sign).show
+
 def run : Parser String := do
   let s ← rat
-  let nodes ← repeatP readNode (← nat)
+  let some p ← readCode | return "_"
   if !(← get).isEmpty then throw "trailing input"
-  let some p := nodes.mapM (decode nodes.toArray) | return "_"
   let some r := compute p s | return "_"
   let k := r.witness
   let x := r.charts

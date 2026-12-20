@@ -63,26 +63,24 @@ def _execution(g, h, y, reference):
     pytest.param(lambda x: co("div", x, co("add", c(1), co("exp", co("neg", x)))), F.silu, "silu", id="silu_exp"),
     pytest.param(_sigmoid, torch.sigmoid, "sigmoid", id="sigmoid_tanh"),
     pytest.param(_gelu, lambda x: F.gelu(x, approximate="tanh"), "gelu_tanh", id="gelu_tanh_hand"),
-    pytest.param(lambda x: co("max", x, c(0)), F.relu, "relu", id="relu_max"),
-    pytest.param(lambda x: co("add", co("relu", x), co("relu", co("neg", x))), torch.abs, "abs", id="abs_relu"),
     pytest.param(lambda x: co("mul", x, co("sigmoid", x)), F.silu, "silu", id="swish_hand"),
     pytest.param(lambda x: co("mul", co("sigmoid", x), x), F.silu, "silu", id="silu_gate"),
     pytest.param(lambda x: co("mul", x, _sigmoid(x)), F.silu, "silu", id="silu_tanh"),
-    pytest.param(lambda x: co("max", x, co("neg", x)), torch.abs, "abs", id="abs_max"),
-    pytest.param(lambda x: co("abs", co("abs", x)), torch.abs, "abs", id="abs_twice"),
-    pytest.param(lambda x: co("div", x, co("add", co("abs", x), c(1))), F.softsign, None, id="softsign"),
     pytest.param(lambda x: co("add", x, co("sin", x)), lambda x: x + x.sin(), None, id="sine_skip"),
-    pytest.param(lambda x: co("tanh", co("silu", x)), lambda x: F.silu(x).tanh(), None, id="smooth_clip"),
     pytest.param(lambda x: co("sigmoid", co("sin", x)), lambda x: x.sin().sigmoid(), None, id="phase_gate"),
     pytest.param(lambda x: co("sqrt", t.red("mean", (t.P,), co("sq", x))),
                  lambda x: x.square().mean(1).sqrt(), None, id="rms_pool"),
     pytest.param(lambda x: co("neg", co("tanh", co("neg", x))), torch.tanh, "tanh", id="tanh_odd"),
     pytest.param(lambda x: co("neg", co("sin", co("neg", x))), torch.sin, "sin", id="sin_odd"),
-    pytest.param(lambda x: co("gelu", co("identity", x)), F.gelu, "gelu", id="gelu_identity"),
-    pytest.param(lambda x: co("identity", co("softplus", x)), F.softplus, "softplus", id="softplus_identity"),
     pytest.param(lambda x: co("sub", co("add", x, c(7)), c(7)), lambda x: x, "identity", id="translated_identity"),
     pytest.param(lambda x: co("add", x, co("pow", x, c(3))), lambda x: x+x**3, None, id="cubic_skip"),
     pytest.param(lambda x: co("sin", co("mul", c(.25), co("sq", x))), lambda x: (.25*x*x).sin(), None, id="chirp"),
+    pytest.param(lambda x: co("add", co("sq", x), co("mul", c(2), x)),
+                 lambda x: (x+1)**2-1, None, id="bent_quadratic"),
+    pytest.param(lambda x: co("div", co("cos", x), co("add", c(1), co("sq", x))),
+                 lambda x: x.cos() / (1+x*x), None, id="damped_cos"),
+    pytest.param(lambda x: co("mul", x, co("sq", co("sub", co("sq", x), c(2)))),
+                 lambda x: x**5-4*x**3+4*x, None, id="quintic_bump"),
     pytest.param(lambda x: co("rsqrt", co("add", c(1), co("mul", x, x))),
                  lambda x: (1+x*x).rsqrt(), None, id="inverse_length"),
 ])
@@ -126,6 +124,7 @@ def test_cancelled_observable_needs_a_positive_law_certificate():
 def test_no_core_region_refuses_registered_still_derives(monkeypatch):
     g, h, x = _lift()
     monkeypatch.setattr(core, "_LIB", None)
+    assert core.chart_profile(x, x, False, False) is None
     with pytest.raises(DerivationError, match="core unavailable"):
         g.define(t.Defn(co("sq", x)), [h], "sq")
     _coefficients(g, g.define(t.Defn(co("relu", x)), [h], "named"))
@@ -168,3 +167,67 @@ def test_replacing_an_executor_invalidates_the_cached_profile(monkeypatch):
     monkeypatch.setitem(ACTIVATIONS, "sigmoid", replace(ACTIVATIONS["sigmoid"], torch=torch.square))
     with pytest.raises(DerivationError, match="replacement of sigmoid"):
         rules.forward(op, [Mono()], None, _Ctx())
+
+
+@pytest.mark.parametrize("expr,expected", [
+    (lambda x: co("add", co("pow", x, c(3)), x), ("free", 1, 0, 3, 2)),
+    (lambda x: co("add", c(2), x), ("free", 0, 0, 1, None)),
+    (lambda x: co("mul", c(3), x), ("free", 1, 0, None, None)),
+    (lambda x: co("sin", co("neg", x)), ("bounded", 1, 0, None, None)),
+    (lambda x: co("exp", co("neg", x)), ("unit", 0, 0, None, None)),
+])
+def test_region_profile(expr, expected):
+    from tensor_engine.defn import regions
+    g, h, x = _lift()
+    y = g.define(t.Defn(expr(x)), [h], "region")
+    assert regions.profile(of(y.producer).defn(y.producer).out, h) == core.Profile(*expected)
+    _coefficients(g, y)
+
+
+def test_unit_certificate_required_even_with_two_charts(monkeypatch):
+    from tensor_engine import gauss_quad
+    g, h, x = _lift()
+    monkeypatch.setattr(gauss_quad, "expectations", lambda *a, **k: ((0, 1), (1, 1)))
+    with pytest.raises(DerivationError, match="positive value"):
+        g.define(t.Defn(co("pow", x, c(3))), [h], "cube")
+
+
+def test_one_sided_shifted_cube():
+    g, h, x = _lift()
+    a = g.act(h, "relu", "positive")
+    with pytest.raises(DerivationError, match="positive value"):
+        g.define(t.Defn(co("pow", co("sub", x, c(1)), c(3))), [a], "at_root")
+    y = g.define(t.Defn(co("pow", co("add", x, c(1)), c(3))), [a], "shift")
+    g2, h2, _ = _lift()
+    assert _coefficients(g, y) == _coefficients(g2, g2.act(h2, "relu", "named"))
+
+
+def test_dense_power_refuses_before_expansion():
+    g, h, x = _lift()
+    expr = co("pow", co("add", x, c(1)), c(2**20))
+    assert core.chart(expr, 1) is None
+    with pytest.raises(DerivationError, match="budget"):
+        g.define(t.Defn(expr), [h], "dense")
+
+
+# No activation-slope, tie-share or conditional derivative instruction in the proved chart calculus.
+@pytest.mark.parametrize("expr,reference,named", [
+    pytest.param(lambda x: co("max", x, c(0)), F.relu, "relu", id="relu_max"),
+    pytest.param(lambda x: co("add", co("relu", x), co("relu", co("neg", x))), torch.abs, "abs", id="abs_relu"),
+    pytest.param(lambda x: co("max", x, co("neg", x)), torch.abs, "abs", id="abs_max"),
+    pytest.param(lambda x: co("abs", co("abs", x)), torch.abs, "abs", id="abs_twice"),
+    pytest.param(lambda x: co("div", x, co("add", co("abs", x), c(1))), F.softsign, None, id="softsign"),
+    pytest.param(lambda x: co("tanh", co("silu", x)), lambda x: F.silu(x).tanh(), None, id="smooth_clip"),
+    pytest.param(lambda x: co("gelu", co("identity", x)), F.gelu, "gelu", id="gelu_identity"),
+    pytest.param(lambda x: co("identity", co("softplus", x)), F.softplus, "softplus", id="softplus_identity"),
+    pytest.param(lambda x: co("sqrt0", co("sq", x)), torch.abs, "abs", id="finite_zero_root"),
+])
+def test_unproved_slope_refuses(expr, reference, named):
+    g, h, x = _lift()
+    with pytest.raises(DerivationError, match="derivative in the verified scalar chart calculus"):
+        g.define(t.Defn(expr(x)), [h], "region")
+    assert "region" not in g.tensors
+    if named:
+        y = g.act(h, named, "named")
+        _execution(g, h, y, reference)
+        _coefficients(g, y)

@@ -526,7 +526,8 @@ BUILDER = {
         F_ + test for test in (
             "test_a_power_of_a_non_activation_is_refused_by_its_kind",
             "test_powers_without_a_scale_rule_are_refused[<lambda>-literal base]",
-            "test_powers_without_a_scale_rule_are_refused[<lambda>-finite nonzero literal exponent]",
+            "test_powers_without_a_scale_rule_are_refused[<lambda>-only literal integer powers.*write x \\\\*\\\\* 0.5 "
+            "as torch.sqrt]",
             "test_powers_without_a_scale_rule_are_refused[<lambda>-tensor exponent]",
             "test_powers_without_a_scale_rule_are_refused[<lambda>-varies with a scaling axis \\\\(read from a "
             "shape]"))),

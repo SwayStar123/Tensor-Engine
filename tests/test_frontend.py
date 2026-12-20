@@ -5593,21 +5593,14 @@ def test_a_linear_map_is_sub_gaussian_only_under_its_zero_mean_init_law(zero_ini
     assert entry_tail(g.linear(g.input("x", g.dim("in")), n, "W", zero_init=zero_init)) == expected
 
 
-@pytest.mark.parametrize("fn", [lambda x: (x*x+1).rsqrt(), lambda x: (x.square()+.5)**.25,
-                                lambda x: torch.pow(1+x*x, -1), lambda x: (x*x+x.sin().square()+1).pow(.5)])
-def test_computed_power_has_one_scalar_region(fn):
-    traced = trace(lambda w: Elementwise(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
-    region, = (op for op in traced.graph.ops if op.kind == "pointwise")
-    assert region.inputs[0].producer.kind == "bias"  # the whole formula over the affine output
-    assert not derive(traced.graph).unresolved
-
-
 @pytest.mark.parametrize(("fn", "reason"), (
     (torch.sqrt, "sqrt is Lipschitz only on inputs at least a positive constant .* no positive floor for its input"),
     (lambda x: (x * x).sqrt(), "no positive floor"), (lambda x: torch.sqrt(torch.sigmoid(x)), "no positive floor"),
-    (lambda x: x.rsqrt(), "rsqrt"), (lambda x: x ** 0, "finite nonzero literal exponent"),
-    # Fractional powers now reach the chart; a raw Gaussian base still lacks a domain / inverse moment.
-    (lambda x: x ** 0.5, "scalar chart certificate"), (lambda x: x ** -1, "scalar chart certificate"),
+    (lambda x: x.rsqrt(), "rsqrt"),
+    (lambda x: (1 + x*x).rsqrt(), "rsqrt"),
+    (lambda x: (x.square() + .5)**.25, "only literal integer powers"),
+    (lambda x: x ** 0.5, "only literal integer powers.*write x \\*\\* 0.5 as torch.sqrt"),
+    (lambda x: x ** -1, "only literal integer powers"),
     (lambda x: x ** x, "tensor exponent"), (lambda x: 2 ** x, "literal base"),
     (lambda x: x ** x.shape[-1], r"varies with a scaling axis \(read from a shape")))
 def test_powers_without_a_scale_rule_are_refused(fn, reason):

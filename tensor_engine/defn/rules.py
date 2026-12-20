@@ -343,10 +343,6 @@ def _coordinate(t, visit, region):
         return Reading(t, (visit(x),), lambda g, n, k, a: g.feature_softmax(a, axis.dim, n))
     if cell := region(t):
         return cell
-    if structure.activation(t):
-        from ..primitives.act import executed
-        return Reading(t, tuple(map(visit, t.args)), program.activation(t.fn), activation(),
-                       domain=lambda op: executed(op) == t.fn)
     match t.fn, t.args:
         case "mul", (term.Ein(args=(_, term.Param())) as e, term.Fac()):
             return _contraction(t, e, visit)
@@ -438,24 +434,29 @@ def read(t: term.Term, *, declared=None) -> Reading:
     # Scope and selection readers bind the exact shared body, outside TermEval's arithmetic.
     if not any(isinstance(x, (term.Fold, term.Rec, term.Sel)) for x in term.walk(t)):
         proposal = canonical(t, sources=sources, port=_peer_source)
+        require(proposal in sources, t, "the same computation with a recorded canonical source")
         sources[proposal] = t
         t = proposal
 
     from . import regions
     cuts = regions.cuts(t)
 
+    chart = summary(regions.transfer, 1)
+    # A local rule must reproduce its complete declared program (including table contracts).
+    use_chart = declared is None or _matches(declared, chart)
+
     def region(node):
-        base = cuts.get(node)
-        if base is None or base is node or node.labels != base.labels:
-            return None
         original = sources.get(node, node)
-        if structure.activation(original) and (declared is None or declared is declare(declared.name, activation())[0]):
-            return None
-        # The existing scalar multiplier and offset atoms carry their own scale and table contracts.
-        if node.fn in ("add", "mul") and base in node.args and any(isinstance(a, term.Const) for a in node.args):
+        if structure.activation(original) and (declared is None or not use_chart):
+            # Registered leaves retain their own domain, alignment and no-core contracts.
+            from ..primitives.act import executed
+            return Reading(node, tuple(map(visit, node.args)), program.activation(original.fn), activation(),
+                           domain=lambda op: executed(op) == original.fn)
+        base = cuts.get(node)
+        if not use_chart or base is None or base is node or node.labels != base.labels:
             return None
         operand = visit(base)
-        return Reading(node, (operand,), regions.builder(original, operand.source), summary(regions.transfer, 1))
+        return Reading(node, (operand,), regions.builder(original, operand.source), chart)
 
     def visit(node):
         if node not in known:

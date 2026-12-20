@@ -99,13 +99,12 @@ def test_hand_written_rms_norm_is_an_rms_norm(spelling):
 
 
 def test_mean_square_without_keepdim_is_not_an_rms_norm():
-    """Without keepdim the norm rewrite leaves an explicit reduction and a certified scalar region."""
+    """A mean square without keepdim is not the RMS norm's statistic, so the norm rewrite leaves it, and the rsqrt of
+    the per-token statistic it leaves is refused."""
     def body(self, y):
         return y * torch.rsqrt(y.pow(2).mean(-1) + 1e-6)[..., None]
-    ops = _trace(body).graph.ops
-    assert not any(op.kind == "norm" for op in ops)
-    root, = (op for op in ops if op.kind == "pointwise")
-    assert root.inputs[0].producer.kind == "feature_reduce"
+    with pytest.raises(FrontendError, match="rsqrt: rsqrt of a computed tensor has no scale rule"):
+        _trace(body)
 
 
 def test_concatenating_an_empty_cache_is_the_identity():

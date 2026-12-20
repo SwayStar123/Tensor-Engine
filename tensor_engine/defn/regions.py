@@ -1,7 +1,6 @@
 """One scalar DAG, its differential, and the laws on which the chart exponents are read."""
 from __future__ import annotations
 
-from dataclasses import dataclass
 from fractions import Fraction
 from functools import lru_cache
 
@@ -10,9 +9,8 @@ from ..activations import ACTIVATIONS
 from ..assumptions import CHART_LAW
 from ..errors import DerivationError
 from . import diff, term
-from .canonical import number, rebuild
+from .canonical import number
 from .correspondence import _local
-from .memo import dependent, term_for
 from .program import require
 
 # Charts and quadrature contracts cover the shipped functions, not replacements under their names.
@@ -72,45 +70,14 @@ def transfer(x):
                     lambda g: x.pull(apply(g, x.value, "chart_slope")), (CHART_LAW,))
 
 
-@dataclass(frozen=True)
-class Profile:
-    mode: str
-    value: Fraction
-    slope: Fraction
-    value_outer: Fraction | None = None
-    slope_outer: Fraction | None = None
-
-
-@dependent
-def _range(x):
-    """For a fixed multiplier give the sign checker the literal actually multiplying the output."""
-    from ..exponents import ONE
-    from ..primitives import of
-    from ..primitives.base import entry_ceiling, entry_floor
-    from .scalar import scalar
-    lo, hi = entry_floor(x), entry_ceiling(x)
-    op = x.producer
-    if op is not None and op.has_factor and op.factor == ONE and (d := term_for(of(op), op)):
-        bound = {}
-        for n in term.walk(d.out, auxiliary=True):
-            bound[n] = term.Const((), op.attrs.get("base_factor", 1.)) if isinstance(n, term.Fac) else rebuild(n, bound)
-        data = scalar(op, term.Defn(bound[d.out]), list(map(entry_floor, op.inputs)), list(map(entry_ceiling, op.inputs)))
-        return lo or data.lower, hi or data.upper
-    return lo, hi
-
-
 def profile(out, x):
     from ..param_geometry import is_lookup_input
-    from ..primitives.base import NONNEGATIVE, NONPOSITIVE, POSITIVE
+    from ..primitives.base import NONNEGATIVE, NONPOSITIVE, POSITIVE, entry_floor, entry_ceiling
     require(core.available(), out, core.UNAVAILABLE.name + ": cannot certify a scalar region")
     require(not is_lookup_input(x), out, "a dense input law rather than lookup ids")
     for key in _registered_keys(out):
         require(ACTIVATIONS.get(key) is _REGISTERED[key], out, f"a chart certificate for the replacement of {key}")
-    lo, hi = _range(x)
-    positive = lo in (POSITIVE, NONNEGATIVE)
-    negative = hi == NONPOSITIVE
-    require(not (positive and negative), out, "a nonzero input law for a scalar chart")
-    return _profile(out, 1 if positive else -1 if negative else None)
+    return _profile(out, entry_floor(x) in (POSITIVE, NONNEGATIVE), entry_ceiling(x) == NONPOSITIVE)
 
 
 @lru_cache(maxsize=512)
@@ -119,36 +86,14 @@ def _registered_keys(out):
 
 
 @lru_cache(maxsize=512)
-def _profile(out, side):
-    for n in term.walk(out):
-        if isinstance(n, term.Co):
-            binary = n.fn in ("add", "sub", "mul", "div", "pow", "max", "min")
-            require(n.attr is None and n.fn not in ("share", "slope") and len(n.args) == 1 + binary and
-                    (n.fn != "pow" or number(n.args[1]) is not None), n, "a literal scalar chart instruction")
-    slope = diff.scalar(out)
-    require(slope is not None, out, "a nonzero derivative certificate")
-    pair = out, slope
-
-    def chart(f, s):
-        c = core.chart(f, s)
-        if c is None or side is None or (c.positive if side == 1 else c.negative):
-            return c
-        return None  # all lower witnesses are on an excluded sign
-
-    germ = tuple(chart(f, -1) for f in pair)
-    tail = tuple(chart(f, 1) for f in pair)
-    # A two-sided Gaussian has positive mass on every chart annulus and all polynomial moments.
-    # Otherwise ask quadrature, including for the one-sided point-law reference.
-    if side is not None or any(a is None and b is None for a, b in zip(germ, tail)):
-        _unit(pair, side)
-    if None in germ:
-        if None in tail:
-            return Profile("unit", Fraction(), Fraction())
-        return Profile("growing", *(c.degree for c in tail))
-    degrees = tuple(c.degree for c in germ)
-    if any(c is None or c.degree < d for c, d in zip(tail, degrees)):
-        return Profile("bounded", *degrees)
-    return Profile("free", *degrees, *(c.degree if c.degree != d else None for c, d in zip(tail, degrees)))
+def _profile(out, positive, negative):
+    tangent = diff.scalar(out)
+    require(tangent is not None, out, "a nonzero derivative certificate")
+    result = core.chart_profile(out, tangent, positive, negative)
+    require(result is not None, out,
+            "a value and derivative in the verified scalar chart calculus within its term budget on an admissible sign")
+    _unit((out, tangent), 1 if positive else -1 if negative else None)
+    return result
 
 
 def _unit(pair, side):
@@ -193,16 +138,5 @@ def _instruction(b, n, x, y=None):
         return b.power(b.inv(x) if q < 0 else x, abs(q.numerator))
     if fn == "cos":
         return b.sin(b.add(x, b.scaled(Fraction(1, 2), b.pi())))
-    if fn in ("max", "min"):
-        return b.scaled(Fraction(1, 2), getattr(b, "add" if fn == "max" else "sub")(b.add(x, y), b.abs(b.sub(x, y))))
-    if fn == "share":
-        return b.scaled(Fraction(1, 2), b.add(b.rat(1), b.sign(b.sub(x, y) if n.attr == "max" else b.sub(y, x))))
-    if fn == "slope":
-        key, _ = n.attr
-        require(key in ACTIVATIONS, n, "an executed activation derivative certificate")
-        if key == "relu":
-            sign = b.sign(x)
-            return b.scaled(Fraction(1, 2), b.add(sign, b.sq(sign)))
-        return b.derivative(gauss_quad._activation(key, b, x), x)
     require(y is None and fn in ACTIVATIONS, n, "a scalar chart and quadrature certificate")
     return gauss_quad._activation(fn, b, x)

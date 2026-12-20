@@ -816,14 +816,12 @@ def _patch(tokens) -> Patch | None:
     return Patch(gap, threshold, terms)
 
 
-@verified(lambda expr, s: None)
-def chart(expr, s) -> Chart | None:
-    """P494 analytic witness for one real input. No probabilistic transfer or float-rounding guarantee."""
+def _chart_nodes(expr):
     from .defn.term import Co, Const, Input, walk
 
     nodes = walk(expr)
     ids = {x: i for i, x in enumerate(nodes)}
-    wire = ["chart", _fraction(Fraction(s)), str(len(nodes))]
+    wire = [str(len(nodes))]
     source = None
     for x in nodes:
         if isinstance(x, Input) and not x.one_hot:
@@ -841,7 +839,46 @@ def chart(expr, s) -> Chart | None:
             wire.extend(("f", x.fn, str(len(x.args)), *(str(ids[a]) for a in x.args)))
         else:
             return None
-    answer = ask(" ".join(wire))
+    return " ".join(wire)
+
+
+@dataclass(frozen=True)
+class Profile:
+    mode: str
+    value: Fraction
+    slope: Fraction
+    value_outer: Fraction | None
+    slope_outer: Fraction | None
+
+
+@verified(lambda out, tangent, positive, negative: None)
+def chart_profile(out, tangent, positive, negative) -> Profile | None:
+    """Common representable non-unit regimes of two scalar programs."""
+    value, slope = _chart_nodes(out), _chart_nodes(tangent)
+    if value is None or slope is None:
+        return None
+    answer = ask(f"chart.profile {int(positive)} {int(negative)} {value} {slope}")
+    if answer == "_":
+        return None
+    tokens = iter(answer.split())
+
+    def outer():
+        n = next(tokens)
+        return None if n == "_" else Fraction(int(n, 0), int(next(tokens), 0))
+
+    result = Profile(next(tokens), _read_fraction(tokens), _read_fraction(tokens), outer(), outer())
+    if next(tokens, None) is not None:
+        raise CoreError("invalid scalar profile reply")
+    return result
+
+
+@verified(lambda expr, s: None)
+def chart(expr, s) -> Chart | None:
+    """P494 analytic witness for one real input. No probabilistic transfer or float-rounding guarantee."""
+    nodes = _chart_nodes(expr)
+    if nodes is None:
+        return None
+    answer = ask(f"chart {_fraction(Fraction(s))} {nodes}")
     if answer == "_":
         return None
     tokens = iter(answer.split())
@@ -875,7 +912,7 @@ def replay(log: Path) -> int:
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
         if text.startswith(("reads.", "fold ", "fold.", "structure ", "rank ", "time.", "unit-shift ", "sign-log ",
-                            "chart ")):
+                            "chart ", "chart.profile ")):
             if request(text) != logged:
                 differences += 1
                 print(f"{text}\n  logged: {logged}\n  core:   {request(text)}")

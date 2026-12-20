@@ -10,11 +10,8 @@ LEAN_OPENS = ("MeasureTheory", "TensorEngine.Core.Chart")
 CHART_TRANSFER = Claim(
     name="chart_transfer",
     used_by="scalar regions: value, change and pullback",
-    statement=("P494: push the law weighted by the squared normalized multiplier onto the scalar argument. "
-               "Given its moment and mass on a supported annulus, the computed chart gives mean square "
-               "within constant factors of t^(2 degree). At unit scale use positive limiting second moment "
-               "and convergence instead. The change reads a premised signed secant comparison, not a "
-               "derivative inferred from a value envelope."),
+    statement=("Under weighted moment and supported-annulus bounds the chart gives RMS Θ(t^degree). "
+               "At unit scale use positive moment convergence; changes require signed secant comparison."),
     uniform_role="factor+profile",
     bounds=Bounds.EXACT,
     rests=(CHART_LAW,),
