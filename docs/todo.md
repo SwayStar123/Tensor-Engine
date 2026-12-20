@@ -1516,6 +1516,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **Whole-row pulls at a zero-key length are unchecked.** `index_maps.pulled` exempts the scores from the key-existence
+  guard by `maskLag_sound`; test_soundness's corpus never pulls a whole row at a length with no visible key (e.g. a
+  pooled selection at a small odd length). Add that case.
 - **An add of mismatched position counts derives.** `_fitted("regrouped")` with block > 1 adds T//r positions to T (torch
   refuses); the engine leaves the sum's layout None and derives floors. Refuse operands whose position counts differ.
 - **Parameter maps capture whole fx nodes.** The `_apply_parameter_operation` partials (frontend.py, the layout and

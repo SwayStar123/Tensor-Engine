@@ -723,14 +723,16 @@ def _key_floors(op: Op, spans: dict, floors: dict, at):
             yield _Bound(lab.extent)
 
 
-def _pull(op: Op, out: Reads, spans: dict, floors: dict, at, maps, demanded=()) -> tuple[list[Reads], tuple]:
+def _pull(op: Op, out: Reads, spans: dict, floors: dict, at, maps, demanded=(),
+          witnessed=()) -> tuple[list[Reads], tuple]:
     thresholds = ()
-    # No key means no weight entry and no query gradient. This guard applies to every operand.
+    # No key means no weight entry and no query gradient. This guard applies to every operand not ``witnessed``.
     for least in dict.fromkeys(_key_floors(op, spans, floors, at)) if not out.unread else ():
         witness, recorded = _seed(least, at)
         if not witness.some:
-            maps = tuple(replace(m, unsure=True, positions="top" if m.kind in ("all", "window") else m.positions)
-                         for m in maps)
+            maps = tuple(m if i in witnessed else replace(
+                m, unsure=True, positions="top" if m.kind in ("all", "window") else m.positions)
+                for i, m in enumerate(maps))
             break
         thresholds += recorded
     inputs = [Input(keyed(lagged(m), i in demanded), spans[x], floors[x][0], x.dims)
@@ -926,10 +928,13 @@ def pulled(graph: Graph, op: Op, out: Reads, *, whole_row: bool = False) -> list
     spans = _spans(graph)
     decl = of(op).index_map(op)
     maps = list(with_siblings(op, spans, decl.inputs))
+    witnessed = ()
     if decl.mask is not None and whole_row and core.available():
         # Local VJP with respect to the scores themselves, not either operand.
         maps[0] = replace(maps[0], lag=decl.mask.one or 0, unsure=decl.mask.one is None)
-    return _pull(op, out, spans, _floors(graph, spans), 1, maps)[0]
+        # rows from the lag on have a visible key (`maskLag_sound`): the key-existence guard skips the scores
+        witnessed = (0,) if decl.mask.one is not None else ()
+    return _pull(op, out, spans, _floors(graph, spans), 1, maps, witnessed=witnessed)[0]
 
 
 def _spans(graph: Graph) -> dict:
