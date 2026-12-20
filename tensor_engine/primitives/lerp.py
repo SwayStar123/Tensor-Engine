@@ -49,8 +49,7 @@ def _expression(a, b, w):
 class Lerp(Primitive):
     kind = "lerp"
     rule_set, assumes, _ = exponents.arithmetic(
-        kind, _expression, term.Input((), 0), term.Input((), 1), term.Param(()),
-        pack=(("a", "b"), "LERP_FORWARD", "LERP_DELTA", exponents.TO_END))
+        kind, _expression, term.Input((), 0), term.Input((), 1), term.Param(()))
     claims = rule_set.claims()
     unit_constant = False
     sums = Sums.DECLARED

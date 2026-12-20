@@ -149,16 +149,16 @@ theorem delta_lerp_eq (op : OpInfo) (hk : op.kind = "lerp") (a b : Exp) (xr : Li
   by_cases hp : ctx.channel = "prop"
   · have hg : ctx.channel ≠ "prop_grown" := by rw [hp]; decide
     cases σ <;> cases mu <;> cases gr <;> cases da <;> cases db <;>
-      simp [delta, hk, hp, hg, nth, need, Gen.lerp, LERP_DELTA, Claim.present, Claim.exponent, Claim.termValue, termOf,
+      simp [delta, hk, hp, hg, nth, need, Gen.lerp, GAIN_DELTA, Claim.present, Claim.exponent, Claim.termValue, termOf,
         sumOpt, keep, emit_run, List.append_assoc] <;>
       (try simp only [bind, Except.bind, pure, Except.pure, List.append_assoc]) <;> (try rfl)
   by_cases hg : ctx.channel = "prop_grown"
   · cases σ <;> cases mu <;> cases gr <;> cases da <;> cases db <;>
-      simp [delta, hk, hp, hg, nth, need, Gen.lerp, LERP_DELTA, Claim.present, Claim.exponent, Claim.termValue, termOf,
+      simp [delta, hk, hp, hg, nth, need, Gen.lerp, GAIN_DELTA, Claim.present, Claim.exponent, Claim.termValue, termOf,
         sumOpt, keep, emit_run, List.append_assoc] <;>
       (try simp only [bind, Except.bind, pure, Except.pure, List.append_assoc]) <;> (try rfl)
   · cases σ <;> cases mu <;> cases gr <;> cases da <;> cases db <;>
-      simp [delta, hk, hp, hg, nth, need, Gen.lerp, LERP_DELTA, Claim.present, Claim.exponent, Claim.termValue, termOf,
+      simp [delta, hk, hp, hg, nth, need, Gen.lerp, GAIN_DELTA, Claim.present, Claim.exponent, Claim.termValue, termOf,
         sumOpt, keep, emit_run, List.append_assoc] <;>
       (try simp only [bind, Except.bind, pure, Except.pure, List.append_assoc]) <;> (try rfl)
 

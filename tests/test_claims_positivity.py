@@ -929,10 +929,10 @@ def test_attains_counts_match_the_named_statuses():
 
 def test_known_cancellation_cases_are_upper_only():
     """The cancellation / degenerate cases of the plan are recorded honestly."""
-    for key in [("lerp", "forward", "lerp_forward", 2, "sigma+x0"),
-                ("lerp", "delta", "lerp_delta", 0, "dx0"), ("lerp", "delta", "lerp_delta", 1, "dx1+sigma"),
-                ("lerp", "backward", "lerp_backward", 0, "in0: g+sigma"),
-                ("lerp", "backward", "lerp_backward", 0, "in1: g+sigma"), ("lerp", "backward", "passthrough", 0, "in0: g"),
+    for key in [("lerp", "forward", "gain_forward", 0, "sigma+x0"),
+                ("lerp", "delta", "passthrough", 0, "dx0"), ("lerp", "delta", "gain_delta", 0, "dx1+sigma"),
+                ("lerp", "backward", "gain_backward", 0, "in0: g+sigma"),
+                ("lerp", "backward", "gain_backward", 0, "in1: g+sigma"), ("lerp", "backward", "passthrough", 0, "in0: g"),
                 ("softmax", "delta", "softmax_derivative", 0, "dx0"),
                 ("residual", "delta", "equicorrelated_sum", 0, "dx1+factor+gain")]:
         assert attains(*key)[0] == "upper_only", key
@@ -1169,7 +1169,7 @@ def test_the_step_action_is_charged_where_the_change_rule_reads_it(structure):
     assert (ATTAINED_STEP_ACTION.name in {reading.name for reading in init.charged()}) == bool(read)
 
 
-LERP_KEYS = (("lerp", "forward", "lerp_forward", 0, "x0"), ("lerp", "forward", "lerp_forward", 1, "sigma+x1"))
+LERP_KEYS = (("lerp", "forward", "passthrough", 0, "x0"), ("lerp", "forward", "gain_forward", 0, "sigma+x1"))
 
 
 def _lerp_reads(ends, frozen=None):

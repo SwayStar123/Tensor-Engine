@@ -511,15 +511,15 @@ def test_normalized_residual_forward_claim_drives_the_rule(monkeypatch):
 # needs rule integration
 def test_lerp_claims_drive_the_rule(monkeypatch):
     p = rules.ParamScales(SIGMA, MU, MU)
-    patch_claim(monkeypatch, rules, "LERP_FORWARD", _scaled(LERP_FORWARD, 1, "sigma", 2))
-    assert rules.forward(LERP_OP, [X, Y], p, _Ctx()) == [X, SIGMA * 2 + Y, SIGMA + X]
-    patch_claim(monkeypatch, rules, "LERP_BACKWARD", _scaled(LERP_BACKWARD, 0, "sigma", 2))
+    patch_claim(monkeypatch, rules, "GAIN_FORWARD", _scaled(GAIN_FORWARD, 0, "sigma", 2))
+    assert rules.forward(LERP_OP, [X, Y], p, _Ctx()) == [X, SIGMA * 2 + Y, SIGMA * 2 + X]
+    patch_claim(monkeypatch, rules, "GAIN_BACKWARD", _scaled(GAIN_BACKWARD, 0, "sigma", 2))
     assert rules.backward(LERP_OP, [X, Y], G, p, None, TRAINING) == [G, G + SIGMA * 2]
-    patch_claim(monkeypatch, rules, "LERP_DELTA", _scaled(LERP_DELTA, 3, "mu", 2))
+    patch_claim(monkeypatch, rules, "GAIN_DELTA", _scaled(GAIN_DELTA, 1, "mu", 2))
     got = rules.delta(LERP_OP, [X, Y], [DX, DY], p, _Ctx())
-    assert got[3] == MU * 2 + X
-    patch_claim(monkeypatch, rules, "LERP_DELTA", _scaled(LERP_DELTA, 5, "db", 2))
-    assert rules.delta(LERP_OP, [X, Y], [DX, DY], p, _Ctx())[5] == MU + DY * 2
+    assert got[3:5] == [MU * 2 + X, MU * 2 + Y]
+    patch_claim(monkeypatch, rules, "GAIN_DELTA", _scaled(GAIN_DELTA, 2, "dx", 2))
+    assert rules.delta(LERP_OP, [X, Y], [DX, DY], p, _Ctx())[5:] == [MU + DY * 2, MU + DX * 2]
 
 
 # needs rule integration

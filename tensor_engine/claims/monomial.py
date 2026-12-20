@@ -92,7 +92,7 @@ MONOMIAL_EXPONENT = Claim(
 
 ROW_QUOTIENT = Claim(
     name="row_quotient",
-    used_by="same-row RMS normalisation (row bounds, not bounds on an individual coordinate)",
+    used_by="consumer: step 4 (normalisers)",
     statement=("For row mean square m and ε ≥ 0 with m + ε > 0, ms(x / √(m + ε)) = m/(m + ε). "
                "For random rows with this domain a.s., square-integrable m, E m > 0, e = ε/E m and "
                "E[(m/E m)²] ≤ D, the output row mean square is integrable with expectation between "

@@ -70,7 +70,7 @@ def monomial_exponent_scaling : Prop :=
     N ^ β * (∏ i, (N ^ α i) ^ k i) = N ^ ((1 : ℝ) * β + ∑ i, (1 : ℝ) * (k i * α i))
 
 /-- For row mean square m and ε ≥ 0 with m + ε > 0, ms(x / √(m + ε)) = m/(m + ε). For random rows with this domain a.s., square-integrable m, E m > 0, e = ε/E m and E[(m/E m)²] ≤ D, the output row mean square is integrable with expectation between 1/(D+e) and 1/(1+e). No inverse moment or coordinate independence.
-    Used by: same-row RMS normalisation (row bounds, not bounds on an individual coordinate). -/
+    Used by: consumer: step 4 (normalisers). -/
 def row_quotient_identity : Prop :=
   (∀ (n : ℕ) (x : Fin n → ℝ) (ε : ℝ) (hp_row_quotient_moments : 0 ≤ ε)
     (hp_nonzero_norm_rows : 0 < Ops.meanSquare n x + ε),

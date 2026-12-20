@@ -40,6 +40,7 @@ class Reading:
     transfer: Transfer | None = None
     resource: term.Term | None = None
     original: term.Term | None = None
+    lowered: term.Term | None = None
     domain: Callable | None = None
 
     @property
@@ -51,12 +52,11 @@ class Reading:
             require(labelled(leaf), leaf, "the same computation and labelled axes in the expanded definition")
             if isinstance(leaf, term.Param):
                 require(leaf.differential is None, leaf, "a builder for a weighted parameter differential")
-        expanded = _broadcast(self.source)
+        expanded = _carriers(self.source)
         if expanded is not self.source:
             from .rules import read
             return read(expanded).bind(graph, inputs, name, factor)
         values = {}
-        products = []
         resources = set()
         number = 0
 
@@ -97,15 +97,11 @@ class Reading:
             op = y.producer
             from ..primitives.base import term_for
             definition = term_for(of(op), op)
-            actual = definition.out
-            if isinstance(t, term.Co) and t.fn == "sub" and not isinstance(t.args[1], term.Const):
-                actual, xs = _difference(cell, xs, op, actual)
-            require(op.inputs == xs and y.dims == dims(t) and agrees(cell, actual, op),
+            wire = cell if cell.lowered is None else replace(cell, original=cell.lowered)
+            require(op.inputs == xs and y.dims == dims(t) and agrees(wire, definition.out, op),
                     t, "the same computation and labelled axes in the expanded definition")
             from .rules import instantiate
             instantiate(op, definition.out, of(op).rule_set, requested=cell)
-            if cell.transfer is not None and cell.transfer.coupled is not None:
-                products.append(op)
             values[cell] = y
             return y
 
@@ -114,10 +110,7 @@ class Reading:
         params, tensors, uses = graph.params.copy(), graph.tensors.copy(), graph.base_uses.copy()
         readers = [(op, op.attrs.copy(), op.own_pairs) for op in graph.ops]
         try:
-            result = apply(self)
-            from .rules import select_products
-            select_products(graph, products)
-            return result
+            return apply(self)
         except Exception:
             del graph.ops[before:]
             graph.params, graph.tensors, graph.base_uses = params, tensors, uses
@@ -126,60 +119,57 @@ class Reading:
             raise
 
 
-def _broadcast(root):
-    """Materialise shared parameters once: add the stored entries to a shape-only zero."""
+def _carriers(root):
+    """Allocate storage used on several edges once. Broadcast on a zero with the output layout."""
+    from collections import Counter
+    from .canonical import rebuild
     nodes = term.walk(root)
-    uses = {}
+    uses = Counter(a for x in nodes for a in term.children(x) if isinstance(a, term.Param))
+    needed = {a for a, count in uses.items() if count > 1}
     for x in nodes:
         if isinstance(x, term.Co):
-            for a in x.args:
-                if isinstance(a, term.Param):
-                    uses.setdefault(a, []).append(x)
-    shared = {w for w, consumers in uses.items() if len(consumers) > 1 or any(
-        c.fn == "sub" or len(c.args) == 2 and c.args[0] is w and c.labels != c.args[1].labels for c in consumers)}
-    if not shared:
+            needed.update(a for a in x.args if isinstance(a, term.Param)
+                          and (x.fn == "sub" or x.labels != root.labels and set(x.labels) == set(root.labels)))
+    if not needed:
         return root
     carrier = next((v for v in nodes if isinstance(v, term.Input) and v.labels == root.labels), None)
     mapped = {}
     for x in nodes:
-        if x in shared:
+        if x in needed:
             require(carrier is not None and set(x.labels) <= set(carrier.labels) and x.start == term.Start.DRAW, x,
                     "an input carrying the shared parameter axes and a draw initialization")
             mapped[x] = term.co("add", term.Const(carrier.labels, 0., like=carrier), x)
         elif any(a in mapped for a in term.children(x)):
             require(isinstance(x, term.Co) and x.fn in ("add", "sub", "mul") and x.attr is None, x,
                     "a pointwise use of the shared parameter")
-            mapped[x] = term.co(x.fn, *(mapped.get(a, a) for a in x.args))
-    out = mapped[root]
-    require(out.labels == root.labels, root, "unchanged output axes for the shared parameter")
-    return out
-
-
-def _difference(cell, xs, op, actual):
-    """Expose the negative edge of a subtraction for the same wire check as any other addition."""
-    from ..primitives import of
-    from ..primitives.base import term_for
-    neg = op.inputs[-1].producer
-    require(neg is not None and neg.inputs == xs[-1:], cell.node, "the subtrahend's own negative")
-    edge = cell.operands[-1]
-    source = term.co("mul", edge.source, term.Const((), -1.))
-    require(agrees(Reading(source, (edge,)), term_for(of(neg), neg).out, neg),
-            cell.node, "a certified negation of the subtrahend")
-    x = actual.args[-1] if len(xs) == 2 else actual.args[0]
-    negative = term.co("mul", x, term.Const((), -1.))
-    args = (actual.args[0], negative) if len(xs) == 2 else (negative, actual.args[1])
-    return replace(actual, args=args), (*xs[:-1], neg.output)
+            updated = rebuild(x, mapped)
+            mapped[x] = term.co(updated.fn, *updated.args)
+    require(mapped[root].labels == root.labels, root, "unchanged output axes for the shared parameter")
+    return mapped[root]
 
 
 def arithmetic(t, args):
     """Bind tensor ports or inline leaves. The same constructor handles arbitrary producers."""
     from .rules import edge
     from .bounds import known_scalar
-    from .canonical import number
+    from .canonical import canonical, number
     fn = t.fn
     a, b = args
-    if (fn == "sub" and number(a.node) is not None
-            or isinstance(a.node, term.Param) and b.build is not None):
+    lowered = None
+    if fn == "sub":
+        # Lower the negative edge as its own canonical instruction, with the usual wire check.
+        if number(b.node) is not None:
+            b = Reading(term.Const((), -b.node.value))
+        else:
+            port = term.Input(b.node.labels, 0)
+            negative = canonical(term.co("neg", port))
+            coefficient = negative.args[-1]
+            b = arithmetic(replace(negative, args=(b.source, coefficient)), (b, Reading(coefficient)))
+        if number(a.node) is not None:
+            a, b = b, a
+        fn = "add"
+        lowered = term.co(fn, a.source, b.source)
+    elif isinstance(a.node, term.Param) and b.build is not None:
         a, b = b, a
     leaf = b.node
     inline = b.build is None and isinstance(leaf, (term.Param, term.Const, term.Buf, term.Fac))
@@ -188,24 +178,14 @@ def arithmetic(t, args):
 
     def build(g, name, factor, *xs):
         x = xs[0]
-        if fn == "sub":
-            if number(t.args[1]) is not None:
-                return g.offset(x, name, value=-leaf.value)
-            negative = g.scale(xs[-1], ONE, name + "_neg", base_factor=-1.)
-            if not inline:
-                return g.add(x, negative, name)
-            require(number(t.args[0]) is not None, t, "a scalar minuend")
-            return g.offset(negative, name, value=leaf.value)
         if not inline:
             require(a.node.labels == b.node.labels, t, "matching axes on pointwise tensor ports")
             return (g.add if fn == "add" else g.mul)(*xs, name)
         if resource is not None:
             if fn == "add":
                 return g.bias(x, name, dims(leaf), zero_init=not isinstance(a.node, term.Const))
-            out = g.gain(x, name, dims(leaf))
-            if leaf.start == term.Start.DRAW and out.producer.param.init_law is None:
-                out.producer.param.init_law = "normal"
-            return out
+            require(leaf.start in (term.Start.DRAW, term.Start.ONES), leaf, "a diagonal initialization law")
+            return g.gain(x, name, dims(leaf), start=leaf.start)
         if isinstance(leaf, term.Fac):
             require(fn == "mul", t, "a multiplicative use of the output factor")
             return g.scale(x, factor, name)
@@ -215,7 +195,7 @@ def arithmetic(t, args):
         require(known_scalar(leaf.value), t, "a nonzero constant multiplier")
         return g.scale(x, ONE, name, base_factor=leaf.value)
 
-    return Reading(t, operands, build, edge(fn, leaf if inline else None), resource)
+    return Reading(t, operands, build, edge(fn, leaf if inline else None), resource, lowered=lowered)
 
 
 def activation(fn):

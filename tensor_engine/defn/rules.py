@@ -9,7 +9,7 @@ selecting any alternative moment law. Compound programs are checked one wire at 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, fields, is_dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from enum import Enum, auto
 from functools import cache
 
@@ -17,7 +17,7 @@ from .. import rulelang as r
 from ..activations import ACTIVATIONS
 from ..errors import DerivationError
 from ..exponents import ONE
-from ..assumptions import Stated, MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
+from ..assumptions import DRAW_ACTION, Stated, MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
 from ..rulelang import G, ONE_, SIGMA, Acting, Cat, MaxOf, Var, claim, present
 from . import contractions, program, structure, term
 from .canonical import canonical
@@ -46,8 +46,6 @@ class Transfer:
     joint: JointCapture | None = None
     state_direction: Stated | None = None
     draw: bool = False
-    unscaled: Transfer | None = None
-    coupled: Transfer | None = None
 
     def rule_set(self, name, forward_homogeneity=None, *, source=None):
         """The declaration alone doesn't make a hand transfer an instruction selected by read."""
@@ -73,74 +71,68 @@ def _binary(fn, a, b, independent=False):
 
     assumptions = tuple(dict.fromkeys(a.assumes + b.assumes))
     if fn in ("add", "sub"):
-        # A sign changes neither a change bound nor a pullback exponent.
+        # A sum of paths is bounded by their maximum, even when a path occurs with both signs.
+        parameter = _join(a.parameter, b.parameter)
+        if fn == "sub" or a.parameter is not None or b.parameter is not None and b.change is not r.UPDATE:
+            def pull(g):
+                for operand in (a, b):
+                    yield from operand.pull(g)
+            return Transfer(Cat(a.value, b.value), Cat(a.change, b.change), pull, assumptions, parameter)
+
+        def pull(g):
+            for operand in (a, b):
+                yield from operand.pull(claim("ADD_BACKWARD", g=g))
+
         value = claim("ADD_FORWARD", a=a.value, b=b.value)
         change = present("ADD_BOUND", a=a.change, **({} if b.change is r.NOTHING else {"b": b.change}))
+        return Transfer(value, change, pull, assumptions, parameter)
 
-        def pull(g, weighted=None):
-            for operand in (a, b):
-                if weighted is None:
-                    yield from operand.pull(claim("ADD_BACKWARD", g=g))
-                else:
-                    yield from operand.pull(g, weighted)
+    if b is _constant(ONE_):
+        # The registered multiplier contract bounds the entire table (including any reciprocal).
+        return a
+    if b is _constant(r.K):
+        return Transfer(claim("GAIN_FORWARD", sigma=r.K, x=a.value),
+                        present("GAIN_FORWARD", sigma=r.K, x=a.change),
+                        lambda g: a.pull(claim("GAIN_BACKWARD", g=g, sigma=r.K)),
+                        assumptions, _times(a.parameter, r.K), _fixed_stated, _fixed_decided)
 
-        parameter = _join(a.parameter, b.parameter)
-        return Transfer(value, change, pull, assumptions, parameter, draw=a.draw or b.draw)
-
-    if fn == "mul" and b.change is r.NOTHING:
-        if a.unscaled is not None and b.value is r.K:
-            # One bound on the whole fixed multiplier; do not strip a second Fac.
-            return _binary(fn, a.unscaled, b, independent=independent)
-        # Fixed entries, including a table divisor, have unit order. Fac supplies the size dependence.
-        power = b.value
-        return Transfer(claim("GAIN_FORWARD", sigma=power, x=a.value),
-                        present("GAIN_FORWARD", sigma=power, x=a.change),
-                        lambda g: a.pull(claim("GAIN_BACKWARD", g=g, sigma=power)),
-                        assumptions, _times(a.parameter, power), _fixed_stated, _fixed_decided,
-                        unscaled=a if power is ONE_ else None)
-
-    if b.change is r.UPDATE and fn == "mul":
-        # The local action splits into an initial and a grown map, unlike a moving tensor port.
-        change = present("GAIN_DELTA", sigma=Var("sigma"), dx=a.change, mu=Var("mu"), x=a.value, grown=Var("grown"))
-
-        def pull(g, weighted=None):
-            if weighted is None:
-                return a.pull(claim("GAIN_BACKWARD", g=g, sigma=SIGMA))
-            return a.pull(weighted, weighted)
-
-        return Transfer(claim("GAIN_FORWARD", sigma=SIGMA, x=a.value),
-                        Acting(change, init=(0,), grown=(2,), decorrelates=b.draw), pull,
-                        assumptions + (PRODUCT_CHANGE_MOMENTS,) + (() if b.draw else (MULTIPLIER_SCALE_BOUNDS,)),
-                        _join(_times(a.parameter, SIGMA), broadcast(_single(a.value))), draw=b.draw)
+    if b.change is r.UPDATE:
+        # Distribute over paths before applying a claim: crossing two lists of terms duplicates both.
+        sigma, mu, grown = Var("sigma"), Var("mu"), Var("grown")
+        if isinstance(a.value, Cat):
+            # Value reads of the stored update and the parameter adjoint follow port order.
+            entries = a.value.parts
+            if all(isinstance(v, r.Input) for v in entries):
+                entries = sorted(entries, key=lambda v: v.index)
+            values = Cat(*entries)
+            change = Cat(present("GAIN_DELTA", sigma=sigma, dx=a.change),
+                         present("GAIN_DELTA", mu=mu, x=values),
+                         present("GAIN_DELTA", grown=grown, dx=a.change))
+        else:
+            values = a.value
+            change = present("GAIN_DELTA", sigma=sigma, dx=a.change, mu=mu, x=a.value, grown=grown)
+        action = Acting(change, init=(0,), grown=(2,), decorrelates=b.draw)
+        assumptions += (PRODUCT_CHANGE_MOMENTS, MULTIPLIER_SCALE_BOUNDS)
+        if b.draw:
+            assumptions += (DRAW_ACTION,)
+        return Transfer(claim("GAIN_FORWARD", sigma=SIGMA, x=a.value), action,
+                        lambda g: a.pull(claim("GAIN_BACKWARD", g=g, sigma=SIGMA)), assumptions,
+                        _join(_times(a.parameter, SIGMA), broadcast(_single(values))))
 
     def product(x, y):
         reading = claim("MONOMIAL_EXPONENT", partial=x, factor=y)
         return r.Under(getattr(claims, reading.name).rests, reading)
 
-    if fn == "div":
-        # (a+da)/(b+db) - a/b = (da - (a/b) db)/(b+db); both denominators need inverse moments.
-        inverse = r.Sub(ONE_, _single(b.value))
-        value = product(a.value, inverse)
-
-        def moved(x, power):
-            return r.If(r.Absent(x), r.NOTHING, product(x, power))
-
-        change = r.Cat(moved(a.change, inverse), moved(b.change, product(value, inverse)))
-        left, right = inverse, product(value, inverse)
-    else:
-        value = claim("MUL_FORWARD", a=a.value, b=b.value) if independent else product(a.value, b.value)
-        change = present("MUL_DELTA", a=a.value, da=a.change, b=b.value, db=b.change)
-        left, right = b.value, a.value
+    value = claim("MUL_FORWARD", a=a.value, b=b.value) if independent else product(a.value, b.value)
+    change = present("MUL_DELTA", a=a.value, da=a.change, b=b.value, db=b.change)
 
     def pull(g):
-        for operand, other in ((a, left), (b, right)):
+        for operand, other in ((a, b.value), (b, a.value)):
             yield from operand.pull(claim("MUL_BACKWARD", g=g, other=other) if independent else product(g, other))
 
-    parameter = _join(_times(a.parameter, left), _times(b.parameter, right))
+    parameter = _join(_times(a.parameter, b.value), _times(b.parameter, a.value))
     return Transfer(value, change, pull, assumptions + (PRODUCT_CHANGE_MOMENTS,), parameter,
-                    joint=JointCapture.DIFFUSE_PRODUCT if fn == "mul" else None,
-                    coupled=_binary(fn, a, b) if independent else None,
-                    unscaled=a if b is _constant(ONE_) else None)
+                    joint=JointCapture.DIFFUSE_PRODUCT)
 
 
 def _single(x):
@@ -246,7 +238,7 @@ def _fixed_decided(op, assumptions):
 @cache
 def _port(i):
     """Operands are local ports, not expressions in the parent op's environment."""
-    return Transfer(r.Input(i), r.Change(i), lambda g, weighted=None: ((i, g),))
+    return Transfer(r.Input(i), r.Change(i), lambda g: ((i, g),))
 
 
 def broadcast_parameter(b):
@@ -359,7 +351,7 @@ def _fold(t, visit):
                    summary(fold.through, 2))
 
 
-def _coordinate(t, visit, local):
+def _coordinate(t, visit, local, independent):
     from . import normalise, selection
     if parts := normalise.parts(t):
         x, _, _, gain, *_ = parts
@@ -392,26 +384,26 @@ def _coordinate(t, visit, local):
         case "add" | "sub" | "mul" | "div" as fn, (a, b) if t.attr is None:
             if fn == "div":
                 # Literal reciprocals have already been folded. Table bounds belong to the registered kernel.
-                require(isinstance(b, (term.Const, term.Buf)) and
+                require(local and isinstance(b, (term.Const, term.Buf)) and
                         (b.table is not None or isinstance(b.value, term.FixedRead)), t,
                         "a certified nonzero denominator and inverse moments at both endpoints")
             args = visit(a), visit(b)
             if all(arg.transfer is _constant(ONE_) for arg in args):
                 return Reading(t, transfer=_constant(ONE_))
-            if not local and fn != "div":
+            if not local:
                 return program.arithmetic(t, args)
             x, y = (arg.transfer for arg in args)
             require(x is not None and y is not None, t, "local pointwise operands")
-            return Reading(t, args, transfer=_binary(fn, x, y, independent=fn == "mul"))
+            return Reading(t, args, transfer=_binary(fn, x, y, independent=independent and fn == "mul"))
     require(False, t, "a coordinatewise value, finite-change and adjoint claim on this range")
 
 
-def _instruction(t, visit, local):
+def _instruction(t, visit, local, independent):
     match t:
         case term.Input():
             return Reading(t, transfer=_port(t.index))
         case term.Co():
-            return _coordinate(t, visit, local)
+            return _coordinate(t, visit, local, independent)
         case term.Rec():
             from .scan import rank_one, unroll
             transition = rank_one(t)
@@ -465,7 +457,7 @@ def _peer_source(t):
     return t
 
 
-def read(t: term.Term, *, local=False) -> Reading:
+def read(t: term.Term, *, local=False, independent=True) -> Reading:
     """A rule circuit. Summary cuts expose operand terms, so producers may themselves be compound."""
     known, sources = {}, {}
     # Scope and selection readers bind the exact shared body, outside TermEval's arithmetic.
@@ -476,7 +468,7 @@ def read(t: term.Term, *, local=False) -> Reading:
 
     def visit(node):
         if node not in known:
-            cell = _instruction(node, lambda x: visit(_peer_source(x)), local)
+            cell = _instruction(node, lambda x: visit(_peer_source(x)), local, independent)
             original = sources.get(node, node)
             known[node] = cell if cell.node is original else replace(cell, original=original)
         return known[node]
@@ -498,77 +490,46 @@ def edge(fn, leaf):
     return _binary("add" if fn == "sub" else fn, _port(0), other, independent=fn == "mul")
 
 
-def select_products(graph, products):
-    """Select the conservative law when the bound moment query cannot prove independence.
-
-    Do not cache a proof: a subsequent solve still discharges MUL_FORWARD on its own graph or states it.
-    """
-    from .. import core, measurable
-    from ..assumptions import INDEPENDENT_FACTORS
-    if products:
-        facts = measurable.analyse(graph).moments if core.available() else {}
-        for op in products:
-            if facts.get(op.output.name) != INDEPENDENT_FACTORS.name:
-                op.attrs["monomial"] = True
-
-
-# A fused proof covers the same paths in a single claim (and keeps its per-term attainment witnesses).
-TO_END = r.Term(claim("LERP_BACKWARD", g=G, sigma=SIGMA), 0, 1)
-_DECLARED = {}
-
-
-def _pack(transfer, ports, forward, delta, weighted):
-    """Bind the ports in declaration order. The composed VJP says which paths see the parameter."""
-    from .. import claims
-    inputs = {key: _port(i) for i, key in enumerate(ports)}
-    values = {k: port.value for k, port in inputs.items()}
-    changes = {"d" + k: port.change for k, port in inputs.items()}
-    value = claim(forward, **values, sigma=SIGMA)
-    change = present(delta, **changes, sigma=Var("sigma"), mu=Var("mu"), **values, grown=Var("grown"))
-
-    def routes(coefficient):
-        return tuple(i for i, row in enumerate(getattr(claims, delta).terms) if coefficient in dict(row))
-
-    paths = tuple(transfer.pull(G, weighted))
-    acted = sorted({i for i, g in paths if g is weighted})
-    gradient = broadcast(MaxOf(Cat(*(_port(i).value for i in acted))))
-    return replace(transfer, value=value,
-                   change=Acting(change, routes("sigma"), routes("grown"), decorrelates=transfer.draw),
-                   pull=lambda g: paths, parameter=gradient)
-
-
-def arithmetic(name, expression, *leaves, pack=None):
+def arithmetic(name, expression, *leaves):
     """Export the same term the kernel declares, with abstract ports and storage."""
-    transfer = read(expression(*leaves), local=True).transfer
-    return declare(name, transfer, pack=pack)
+    return declare(name, read(expression(*leaves), local=True).transfer)
+
+
+def declare(name, result, forward_homogeneity=None):
+    return _export(name, result, forward_homogeneity)
 
 
 @cache
-def declare(name: str, result: Transfer, forward_homogeneity=None, *, pack=None):
-    """Retain the compositional program for the identity check, even for a fused replay claim."""
+def _export(name, result, forward_homogeneity):
     from ..primitives.base import Primitive
-    program = result if pack is None else _pack(result, *pack)
-    rules = program.rule_set(name, forward_homogeneity, source=program.pull.__module__)
-    _DECLARED[rules] = result
-    return rules, program.assumes, program.stated or Primitive.own_stated
+    rules = result.rule_set(name, forward_homogeneity, source=result.pull.__module__)
+    if result.joint is JointCapture.DIFFUSE_PRODUCT:
+        _PRODUCTS.add(rules)
+    return rules, result.assumes, result.stated or Primitive.own_stated
 
 
 @cache
 def _matches(declared, transfer):
-    """Rulelang expressions have identity equality. Compare the entire shared program, including claim arguments."""
-    @cache
-    def same(a, b):
-        if type(a) is not type(b):
-            return False
-        if a is b:
-            return True
-        if isinstance(a, tuple):
-            return len(a) == len(b) and all(same(x, y) for x, y in zip(a, b))
-        if is_dataclass(a):
-            return all(same(getattr(a, f.name), getattr(b, f.name)) for f in fields(a))
-        return a == b
+    proposed = transfer.rule_set(declared.name, declared.forward_homogeneity)
+    return asdict(declared) == asdict(proposed)
 
-    return same(declared, transfer.rule_set(declared.name, declared.forward_homogeneity))
+
+def forward_rules(declared, op, ctx):
+    """Only graph-bound evaluations can discharge a forward product's moment premise."""
+    from .. import core, measurable
+    from ..assumptions import INDEPENDENT_FACTORS
+    from ..primitives import of
+    from ..primitives.base import term_for
+    if declared not in _PRODUCTS or not hasattr(ctx, "graph"):
+        return declared
+    if core.available() and measurable.analyse(ctx.graph).moments.get(op.output.name) == INDEPENDENT_FACTORS.name:
+        return declared
+    out = term_for(of(op), op).out
+    transfer = read(out, local=True, independent=False).transfer
+    return declare(declared.name, transfer)[0]
+
+
+_PRODUCTS = set()
 
 
 def instantiate(op, out, declared, *, requested=None):
@@ -592,9 +553,8 @@ def instantiate(op, out, declared, *, requested=None):
             out, "one local instruction with the op's actual input ports")
     if requested is not None:
         require(requested.transfer is cell.transfer, out, "the transfer of this exact instruction")
-    require(_DECLARED.get(declared) is cell.transfer, out, "the registered instruction's claim and premises")
+    result, _, _ = declare(declared.name, cell.transfer, declared.forward_homogeneity)
+    require(result is declared, out, "the registered instruction's claim and premises")
     require((not isinstance(out, term.Fold) or out.count == op.attrs["depth"])
             and (cell.domain is None or cell.domain(op)), out, "the theorem's actual labelled arguments")
-    if cell.transfer.coupled is not None and op.attrs.get("monomial"):
-        return declare(declared.name, cell.transfer.coupled)[0]
     return declared

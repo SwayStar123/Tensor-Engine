@@ -1459,6 +1459,10 @@ INDEPENDENT_FACTORS = Stated(
     "At init the two entries of an elementwise product are independent. Shared random inputs can violate this "
     "even for projections with independent weights: conditional independence alone does not factor the moments.")
 
+DRAW_ACTION = Stated(
+    "independent drawn action",
+    "The initial diagonal map has mean zero and is drawn independently per block and of its operand.")
+
 MONOMIAL_DOMAIN = Stated(
     "monomial domain",
     "Each factor has positive finite RMS and every negative-power factor is nonzero almost surely.")
