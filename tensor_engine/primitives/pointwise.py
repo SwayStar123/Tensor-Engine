@@ -7,7 +7,16 @@ from ..defn import regions, rules, term
 from ..defn.canonical import rebuild
 from ..defn.program import require
 from ..defn.run import interpret
-from .base import Dependence, Primitive, Sums
+from .base import Dependence, Primitive, Sums, _upstream
+
+
+def _zero_source(tensor):
+    """Missing uniform values downstream of zero initialization are not evidence of variation."""
+    known = provenance.once_in_scope("region zero sources", None, None, dict, attrs=False)
+    for op in _upstream(tensor, known):
+        known[op] = ((op.param is not None and provenance.zero_at_init(op.param))
+                     or any(known.get(x.producer, False) for x in op.inputs))
+    return known.get(tensor.producer, False)
 
 
 class Pointwise(Primitive):
@@ -39,11 +48,14 @@ class Pointwise(Primitive):
     def forward_value(self, op, values, pz):
         value = super().forward_value(op, values, pz)
         x, = values
+        source, = op.inputs
+        # A constant Jacobian cannot acquire a new root. Otherwise an unknown
+        # value after a zero start may hide a saddle across a graph boundary.
         if x is not None:
-            # At a single point the unit law cannot rule out a saddle. A certified
-            # affine slope is constant; otherwise require the structural gradient cut.
-            require(value is not None and (self.affine(op) or all(self.backward_zero(op, [x.zero], pz)[0])),
-                    self.defn(op).out, "a uniform-input onset certificate for the value and derivative")
+            ok = value is not None and (self.affine(op) or all(self.backward_zero(op, [x.zero], pz)[0]))
+        else:
+            ok = self.affine(op) or not _zero_source(source)
+        require(ok, op.attrs["region"], "a uniform-input onset certificate for the value and derivative")
         return value
 
     def carried(self, op):

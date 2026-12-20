@@ -436,6 +436,7 @@ def read(t: term.Term, *, declared=None) -> Reading:
     # Scope and selection readers bind the exact shared body, outside TermEval's arithmetic.
     if not any(isinstance(x, (term.Fold, term.Rec, term.Sel)) for x in term.walk(t)):
         proposal = canonical(t, sources=sources, port=_peer_source)
+        regions.validate_inputs(proposal)  # reassociation can deepen a balanced product
         require(proposal in sources, t, "the same computation with a recorded canonical source")
         sources[proposal] = t
         t = proposal

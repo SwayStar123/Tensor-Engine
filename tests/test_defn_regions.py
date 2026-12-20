@@ -482,3 +482,33 @@ def test_uniform_square_never_predicts_a_live_gradient(expr, certified):
         # ScalarJet cannot prove the binary power's zero derivative yet.
         with pytest.raises(DerivationError, match="uniform-input onset"):
             derive_for(saddle, ADAM)
+
+
+def test_proposal_depth_counts_reassociated_products():
+    g, h, x = _lift()
+    factors = [t.Param(x.labels[-1:]) for _ in range(1024)]
+    while len(factors) > 1:
+        factors = [co("mul", a, b) for a, b in zip(factors[::2], factors[1::2])]
+    with pytest.raises(DerivationError, match="nesting"):
+        g.define(t.Defn(co("sq", co("mul", x, factors[0]))), [h], "deep")
+    assert len(g.ops) == 1 and set(g.params) == {"lift"} and "deep" not in g.tensors
+
+
+@pytest.mark.parametrize("split", [True, False])
+def test_uniform_gate_cannot_hide_a_saddle_across_a_region_boundary(split):
+    from tensor_engine.onset import onset
+
+    def graph(zero):
+        g = Graph()
+        d = g.dim("hidden", width=1)
+        h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=zero)
+        x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+        source = g.act(h, "sigmoid", "gate") if split else h
+        gate = x if split else co("sigmoid", x)
+        y = g.define(t.Defn(co("sq", co("sub", gate, c(.5)))), [source], "square")
+        g.loss(g.linear(y, g.dim("out"), "last"))
+        return g
+
+    assert onset(graph(False)).update == {"first": 1, "last": 1}
+    with pytest.raises(DerivationError, match="uniform-input onset"):
+        onset(graph(True))
