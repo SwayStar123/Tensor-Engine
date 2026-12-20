@@ -1,5 +1,4 @@
 abs_max: Co(max)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
-cumsum_mixer: Rec[b, p, d]: need a differentiated transition bound for this recurrence
 gated_residual: Co(mul)[b, p, d]: need a joint fourth-moment bound for a product sharing a source
 gelu_tanh_hand: Co(pow)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
 glu_tanh: Co(mul)[b, p, d]: need a joint fourth-moment bound for a product sharing a source
