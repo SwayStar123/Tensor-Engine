@@ -606,6 +606,11 @@ def test_unplaced_position_cannot_supply_a_growing_l2_coefficient():
     predicted = change(good, False).new_tensor(forward(good).value({"width": 2}))
     torch.testing.assert_close(change(good, False), predicted)
     assert not torch.allclose(change(bad, True), predicted)
+    from tensor_engine.claims import L2_NORM_BACKWARD
+    from tensor_engine.defn import normalise, contract_premises
+    out = of(bad).defn(bad).out
+    assert not normalise.backward_entries(normalise.parts(out), g)
+    assert contract_premises.unattained_inputs(of(bad), out, bad, L2_NORM_BACKWARD, g) == {0}
     assert of(bad).entry_tail(bad, []) is None
     with pytest.raises(DerivationError, match="storage axes"):
         forward(bad)
@@ -680,7 +685,8 @@ def test_declared_count_must_match_the_reduced_position_axis():
                 rule.forward(op, [Mono()], None, evaluation)
 
 
-def test_a_shared_position_run_must_have_one_physical_rank():
+@pytest.mark.parametrize("project", [True, False])
+def test_a_shared_position_run_must_have_one_physical_rank(project):
     from tensor_engine import Assumptions, DerivationError, Mono
     from tensor_engine.primitives.base import ANY, SCALE
     from tensor_engine.solve import _EvalContext
@@ -691,7 +697,8 @@ def test_a_shared_position_run_must_have_one_physical_rank():
     w = g.input("w", n, encoding="dense")
     v = g.input("v", (n, d), encoding="dense")
     p = g.slice(v, (n, d), "first", position_index=(1, 0))
-    h = g.mix(w, p, n, "mixed")
+    q = g.linear(p, d, "project", over=(d,)) if project else p
+    h = g.mix(w, q, n, "mixed")
     bad = g.norm(h, "length", gain=False, kind="l2", eps=0.).producer
     centred = g.norm(h, "centred", gain=False, kind="layer").producer
     ctx = SimpleNamespace(dtype=CTX.dtype, factor=lambda op: 1.)
@@ -699,9 +706,12 @@ def test_a_shared_position_run_must_have_one_physical_rank():
     for width in (3, 6):
         weights = torch.ones((1, 1, width), dtype=CTX.dtype)
         values = torch.ones((1, width, 1), dtype=CTX.dtype)
+        if project:
+            values = of(q.producer).run(q.producer, [values], torch.ones((1, 1), dtype=CTX.dtype), ctx)
         data = of(h.producer).run(h.producer, [weights, values], None, ctx)
         sizes.append(of(bad).run(bad, [data], None, ctx).square().mean().sqrt())
     assert not torch.allclose(*sizes)
+    assert of(centred).defn(centred).origins == (0,)
     for op in (bad, centred):
         assert not {ANY, SCALE} & of(op).invariance(op, frozenset(), [set()])[0]
         assert of(op).entry_tail(op, []) is None
@@ -748,17 +758,19 @@ def test_a_growth_scale_is_not_an_exact_backward_count(variant, entries):
     assert not normalise.backward_entries(normalise.parts(of(op).defn(op).out), g)
 
 
-def test_an_absolute_gain_axis_cannot_follow_a_trailing_rank_change():
+@pytest.mark.parametrize("rank", [3, None, 5])
+def test_an_absolute_gain_axis_cannot_follow_a_trailing_rank_change(rank):
     from tensor_engine.graph import Reduction
 
     g = Graph()
     e, d = (g.dim(name, base_size=2) for name in ("e", "d"))
     x = g.input("x", (e, d), encoding="dense")
-    over = Reduction.of(g, (e, d), "stat", rank=3)
-    op = g.norm(x, "probe", over=over, gain_dims=(d,), channel_axis=2, eps=0.).producer
-    data = torch.ones(1, 2, 2, dtype=CTX.dtype, requires_grad=True)
+    over = Reduction.of(g, (e, d), "stat", rank=rank)
+    bound = 3 if rank == 3 else 4
+    op = g.norm(x, "probe", over=over, gain_dims=(d,), channel_axis=bound - 1, eps=0.).producer
+    data = torch.ones(*(1,) * (bound - 2), 2, 2, dtype=CTX.dtype, requires_grad=True)
     gain = torch.tensor([1., 2.], dtype=CTX.dtype, requires_grad=True)
-    with pytest.raises(ValueError, match="requires rank 3"):
+    with pytest.raises(ValueError, match=f"requires rank {bound}"):
         of(op).run(op, [data.unsqueeze(1)], gain, CTX)
     actual = of(op).run(op, [data], gain, CTX)
     expected = interpret(of(op).defn(op), op, [data], gain, CTX)
@@ -766,3 +778,27 @@ def test_an_absolute_gain_axis_cannot_follow_a_trailing_rank_change():
     seed = torch.arange(4, dtype=CTX.dtype).reshape_as(data)
     torch.testing.assert_close(torch.autograd.grad(actual, (data, gain), seed),
                                torch.autograd.grad(expected, (data, gain), seed))
+
+
+@pytest.mark.parametrize("selected", [(0,), (1, 0)])
+def test_a_batch_gather_does_not_certify_full_batch_cardinality(selected):
+    from tensor_engine import Assumptions, DerivationError, Mono
+    from tensor_engine.assumptions import BATCH_COUPLED_STATISTICS
+    from tensor_engine.defn import normalise
+    from tensor_engine.graph import Count, Reduction
+    from tensor_engine.primitives.norm import reduction_count
+    from tensor_engine.solve import _EvalContext
+    from tests.plants.refusals_3 import context
+
+    g = Graph()
+    d = g.dim("features", base_size=4)
+    x = g.input("x", d, encoding="dense")
+    h = g.slice(x, (d,), "gather", position_index=(0, selected))
+    over = Reduction.of(g, (Count(g.batch, "batch"),), "stat", executed=((0,), 3))
+    op = g.norm(h, "length", gain=False, kind="l2", over=over, eps=0.).producer
+    assert BATCH_COUPLED_STATISTICS in of(op).own_stated(op)
+    assert not normalise.backward_entries(normalise.parts(of(op).defn(op).out), g)
+    with pytest.raises(DerivationError, match="storage axes"):
+        reduction_count(op, context(batch=8))
+    with pytest.raises(DerivationError, match="storage axes"):
+        of(op).forward(op, [Mono()], None, _EvalContext(g, Assumptions(), {}))

@@ -11,7 +11,7 @@ from .. import affine_lineage, measurable, primitives, provenance
 from ..checks import Record
 from ..graph import Count, Dim, Graph, Reduction, exact_count
 
-from .memo import fact, table, term_for
+from .memo import fact, scope, table, term_for
 from ..assumptions import (BATCH_COUPLED_STATISTICS, BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE,
                            LAYER_NORM_UNCORRELATED, NONZERO_NORM_ROWS)
 from ..exponents import ONE, is_mono
@@ -92,7 +92,8 @@ def _placed_output(x, layouts):
         if isinstance(a, term.Input) and not _roles(layouts[op.inputs[a.index]], a.labels, widths):
             return None
     # A graph clone can lack the provisional placement recorded at construction.
-    return x.placement or result_placement(op, definition)
+    output = x.placement or result_placement(op, definition)
+    return output if _roles(output, definition.out.labels, widths) else None
 
 
 def storage_layout(source):
@@ -100,20 +101,21 @@ def storage_layout(source):
 
     Default labels describe how to run an unplaced operation, not evidence for the next reduction.
     """
-    layouts = table(storage_layout)
-    pending = [(source, False)]
-    while pending:
-        x, done = pending.pop()
-        if x in layouts:
-            continue
-        if x.physical_layout is not None or x.producer is None:
-            layouts[x] = x.physical_layout
-        elif done:
-            layouts[x] = _placed_output(x, layouts)
-        else:
-            pending.append((x, True))
-            pending.extend((y, False) for y in x.producer.inputs)
-    return layouts[source]
+    with scope():
+        layouts = table(storage_layout)
+        pending = [(source, False)]
+        while pending:
+            x, done = pending.pop()
+            if x in layouts:
+                continue
+            if x.physical_layout is not None or x.producer is None:
+                layouts[x] = x.physical_layout
+            elif done:
+                layouts[x] = _placed_output(x, layouts)
+            else:
+                pending.append((x, True))
+                pending.extend((y, False) for y in x.producer.inputs)
+        return layouts[source]
 
 
 def bound_statistic(op):
@@ -132,6 +134,9 @@ def bound_statistic(op):
     extents = []
     for axis, extent in zip(over.axes, over.extents):
         actual = layout[axis]
+        if isinstance(extent, Count) and source.physical_layout is None:
+            # A role reconstructed from labels carries no size, even for the batch.
+            return None
         if isinstance(extent, Count) and actual != "batch":
             if is_mono(actual):
                 if actual != extent.scale:
@@ -343,15 +348,6 @@ def tangential(r, use):
     return torch.where(norm_u > 0, fraction, torch.nan), int(total(torch.ones_like(x)).flatten()[0])
 
 
-def statistic(square):
-    """A position label can bundle several executed counts, recorded on the reduction."""
-    if square.statistic is not None:
-        return square.statistic
-    if all(l.dim is not None for l in square.over):
-        return Reduction(tuple(l.dim for l in square.over), groups=square.groups)
-    return None
-
-
 def fixed_entries(over, graph=None, undeclared: int | None = None) -> int | None:
     """Entries per statistic when every reduced extent is structurally fixed and known; ``undeclared``: the size read
     for a fixed dimension without a declared extent (None: unknown, the result None)."""
@@ -439,7 +435,7 @@ def backward_entries(projection, graph) -> bool:
     """Room for a tangential gradient: three entries when centred, two otherwise (or a growing statistic). A fixed group
     of undeclared extent is read as having them, a stated premise (`assumptions.FIXED_NORM_GROUP_ENTRIES`)."""
     _, kind, square, *_ = projection
-    over = statistic(square)
+    over = square.statistic
     if over is None:
         return False
     from . import evidence
@@ -450,6 +446,6 @@ def backward_entries(projection, graph) -> bool:
 
 def undeclared_fixed_extent(square, graph) -> bool:
     """Whether the statistic is over a fixed group whose only unknown is a dimension without a declared extent."""
-    over = statistic(square)
+    over = square.statistic
     return (over is not None and fixed_entries(over, graph) is None
             and fixed_entries(over, graph, undeclared=1) is not None)

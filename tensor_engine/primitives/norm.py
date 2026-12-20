@@ -75,14 +75,9 @@ def _per_statistic(op, t, reduce):
                      lambda grouped, axes: reduce(grouped, axes).expand(grouped.shape))
 
 
-def _centred_single(op) -> bool:
+def _centred_single(op, statistic) -> bool:
     """A layer norm whose statistic is over one entry: x - mean(x) is the constant 0."""
-    if op.attrs["norm_kind"] != "layer":
-        return False
-    over = op.attrs["over"]
-    if any(isinstance(axis, Count) for axis in over.extents):
-        over = radial.bound_statistic(op)
-    return over is not None and radial.fixed_entries(over) == 1
+    return op.attrs["norm_kind"] == "layer" and statistic is not None and radial.fixed_entries(statistic) == 1
 
 
 def _eps(op, ctx=None) -> float:
@@ -253,7 +248,7 @@ class Norm(Primitive):
             mean = term.red("mean", over, xs, "mean", reduction.groups)
             y = term.co("sub", xs, mean)
         eps = term.Const((), machine_epsilon if op.attrs.get("default_eps") else _eps(op))
-        statistic = radial.bound_statistic(op) if any(isinstance(e, Count) for e in reduction.extents) else reduction
+        statistic = radial.bound_statistic(op)
         square = term.red("sum" if kind == "l2" else "mean", over, term.co("sq", y),
                           "mean square", reduction.groups, statistic=statistic)
         if op.attrs.get("clamp"):
@@ -268,7 +263,7 @@ class Norm(Primitive):
         if constant_gain is not None:
             y = term.co("mul", y, term.Const((), constant_gain))
         return term.Defn(y, lambda xs_, w, ctx: _normalise(op, xs_[0], w, ctx),
-                         origins=() if _centred_single(op) else (0,), centres=centres)
+                         origins=() if _centred_single(op, statistic) else (0,), centres=centres)
 
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(radial.normalise, 1))
     # LayerNorm's centring (predict, first_step); the slice flips an uncentred norm passes (sign_equivariant)
@@ -357,7 +352,8 @@ class Norm(Primitive):
         # or positions (BatchNorm, GroupNorm) sees a different factor per position
         # centring over features alone removes a shift the same at every feature; over batch / position entries alone
         # (one statistic per feature: BatchNorm), a shift the same at every position (a bias before it)
-        if radial.bound_statistic(op) is None:
+        statistic = radial.bound_statistic(op)
+        if statistic is None:
             return [passes(out)] * (1 + (op.param is not None))
         position_wise = not couples_slots(op)
         if op.attrs["norm_kind"] != "layer":
@@ -376,7 +372,7 @@ class Norm(Primitive):
             if core.ray(op, d, 0, keep) or self.floored(op):
                 scale.add(SCALE)
         # centring one entry leaves 0 whatever it is
-        single = _centred_single(op)
+        single = _centred_single(op, statistic)
         return [passes(out) | centred | scale | ({ANY} if single else set())] + [passes(out)] * (op.param is not None)
 
     def rescaling(self, op):
@@ -943,14 +939,19 @@ def _normalise(op, x, w, ctx, eps=None):
     """The executor's normalisation of ``x`` (without its gain unless ``w``); ``eps``: instead of the op's."""
     from .. import torch_ops
     reduction = op.attrs["over"]
-    if reduction.rank is not None and x.dim() != reduction.rank:
+    rank = reduction.rank
+    if (channel := op.attrs.get("channel_axis")) is not None:
+        source, = op.inputs
+        _, _, entries = _labels(source, reduction, channel, op.output.name)
+        rank = len(entries)
+    if rank is not None and x.dim() != rank:
         # Metadata-only views can insert a position run without moving a trailing feature suffix.
         source, = op.inputs
         order = radial.storage_layout(source)
         width = len(reduction.extents)
-        if (reduction.axes is not None or op.attrs.get("channel_axis") is not None
+        if (reduction.axes is not None or channel is not None
                 or not order or order[-width:] != reduction.extents or x.dim() < width):
-            raise ValueError(f"{op.output.name}: reduction over {reduction.extents} requires rank {reduction.rank}, "
+            raise ValueError(f"{op.output.name}: reduction over {reduction.extents} requires rank {rank}, "
                              f"got {x.dim()}")
     out = torch_ops.norm(x, reduction.executed(x.dim()), w, eps=_eps(op, ctx) if eps is None else eps,
                          kind=op.attrs["norm_kind"], clamp=op.attrs.get("clamp", False),
