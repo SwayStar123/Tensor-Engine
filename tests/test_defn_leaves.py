@@ -468,6 +468,10 @@ def test_parameter_crop_is_an_injective_interval_not_padding():
     actual = p.defn(op).out
     a, crop = actual.args
     assert rules.instantiate(op, actual, p.rule_set) is p.rule_set
+    axis = crop.ix.axis
+    interval = replace(crop.ix, lo=("mul", -1, ("round", axis, 0)),
+                       hi=("add", ("round", axis, Fraction(1, 2)), ("mul", -1, axis)))
+    assert rules.instantiate(op, co("add", a, replace(crop, ix=interval)), p.rule_set) is p.rule_set
     for changes in (dict(lo=1, hi=-1), dict(lo=1), dict(mode="replicate"), dict(fill=1.), dict(stride=2)):
         moved = replace(crop, ix=replace(crop.ix, **changes))
         with pytest.raises(DerivationError):
@@ -484,3 +488,49 @@ def test_compound_product_needs_separate_graph_ports(native, monkeypatch):
         with pytest.raises(DerivationError, match="product.*port"):
             rules.read(expr, local=True)
         assert rules.read(expr).build is not None
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_local_arithmetic_rejects_unbound_leaves(monkeypatch, native):
+    g, (x,), (a,) = _graph(False)
+    bias = g.bias(x, "bias").producer
+    offset = g.offset(x, "offset", 1.).producer
+    if not native:
+        monkeypatch.setattr(core, "_LIB", None)
+    for op, leaf in [(bias, t.Param((t.feature(g.dim("unrelated", width=1)),))),
+                     (offset, t.Const((), 1., scale=Mono.of(width=1))),
+                     (offset, t.Buf((), lambda _: 1., moving=True))]:
+        primitive = of(op)
+        assert primitive._rules(op) is primitive.rule_set
+        with pytest.raises(DerivationError):
+            rules.instantiate(op, co("add", a, leaf), primitive.rule_set)
+
+
+@pytest.mark.parametrize("native,value", [(True, 0.), (True, float("nan")), (False, 2.)])
+def test_executed_divisor_requires_certification(monkeypatch, native, value):
+    g, (x,), _ = _graph(False)
+    op = g.scale(x, Mono(), "scale").producer
+    op.attrs.update(table_value=[value] * 8, table_divide=True)
+    if not native:
+        monkeypatch.setattr(core, "_LIB", None)
+    with pytest.raises(DerivationError, match="certified nonzero denominator"):
+        of(op)._rules(op)
+
+
+def test_nested_actions_get_separate_change_environments():
+    from tensor_engine import rules as scales, Assumptions
+    from types import SimpleNamespace
+    g, inputs, (x,) = _graph(False)
+    for _ in range(20):
+        x = co("mul", x, t.Param(x.labels[-1:], start=t.Start.ONES))
+    with pytest.raises(DerivationError, match="separate graph"):
+        rules.read(x, local=True)
+    before = len(g.ops)
+    g.define(t.Defn(x), inputs, "action")
+    emitted = []
+    ctx = SimpleNamespace(assumptions=Assumptions(), channel="prop",
+                          emit=lambda channel, term: emitted.append((channel, term)))
+    p = scales.ParamScales(Mono(), Mono(), Mono())
+    for op in g.ops[before:]:
+        assert of(op).delta(op, [Mono()], [Mono()], p, ctx) == [Mono(), Mono()]
+    assert emitted == [("prop_grown", Mono())] * 20

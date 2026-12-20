@@ -9,7 +9,7 @@ selecting any alternative moment law. Compound programs are checked one wire at 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, fields, is_dataclass, replace
+from dataclasses import dataclass, replace
 from enum import Enum, auto
 from fractions import Fraction
 from functools import cache
@@ -122,6 +122,8 @@ def _binary(fn, a, b):
                         assumptions, _times(a.parameter, r.K), _fixed_stated, _fixed_decided)
 
     if b.change is r.UPDATE:
+        if a.parameter is not None:
+            raise DerivationError("need a separate graph instruction per parameter action")
         # Distribute over paths before applying a claim: crossing two lists of terms duplicates both.
         sigma, mu, grown = Var("sigma"), Var("mu"), Var("grown")
         change = Cat(present("GAIN_DELTA", sigma=sigma, dx=a.change),
@@ -133,7 +135,7 @@ def _binary(fn, a, b):
             assumptions += (DRAW_ACTION,)
         return Transfer(claim("GAIN_FORWARD", sigma=SIGMA, x=a.value), action,
                         _Pull((a,), lambda g: (claim("GAIN_BACKWARD", g=g, sigma=SIGMA),)), assumptions,
-                        _join(_times(a.parameter, SIGMA), broadcast(_single(a.value))))
+                        broadcast(_single(a.value)))
 
     # A moment reply is about the two immediate graph ports, never an internal product.
     if not isinstance(a.value, r.Input) or not isinstance(b.value, r.Input):
@@ -256,15 +258,29 @@ def _port(i):
     return Transfer(r.Input(i), r.Change(i), lambda g: ((i, g),))
 
 
+def _crop_fraction(pad, axis):
+    """Fraction of the stored axis removed at one end; positive padding is not a crop."""
+    if pad == 0:
+        return 0
+    match pad:
+        case ("round", label, fraction) if label == axis and isinstance(fraction, (int, Fraction)):
+            return -fraction
+    return None
+
+
 def parameter_interval(ix, stored, target):
+    """Unit steps with two inward endpoints select each retained entry exactly once."""
+    from .reads import interval
     if (stored.sort != term.FEATURE or target.sort != term.FEATURE or stored.dim is None
-            or target.dim is None or stored.dim.size != target.dim.size):
+            or target.dim is None or stored.dim.size != target.dim.size or ix.axis != stored
+            or ix.window != target or ix.mode != "zeros" or ix.fill != 0 or ix.reverse
+            or ix.tap is not None or ix.stride != 1 or ix.kernel != 1 or ix.dilation != 1):
         return False
-    match ix.lo, ix.hi:
-        case ("round", _, left), ("round", _, right) if all(isinstance(v, (int, Fraction)) for v in (left, right)):
-            return (0 <= -left < 1 + right <= 1 and
-                    ix == term.Aff(stored, target, lo=("round", stored, left), hi=("round", stored, right)))
-    return False
+    if cut := interval(ix):
+        lo, hi = cut
+        return all(isinstance(v, (int, Fraction)) for v in cut) and 0 <= lo < hi <= 1
+    left, right = (_crop_fraction(pad, stored) for pad in (ix.lo, ix.hi))
+    return left is not None and right is not None and 0 <= left < 1 - right <= 1
 
 
 def broadcast_parameter(b):
@@ -413,6 +429,8 @@ def _coordinate(t, visit, local):
                 return program.arithmetic(t, args)
             require(not local or all(arg.build is None for arg in args), t,
                     "separate graph ports for instruction producers")
+            if local and args[1].transfer is not None and args[1].transfer.change is r.UPDATE:
+                require(set(b.labels) <= set(a.labels), t, "parameter axes occurring in the operand")
             x, y = (arg.transfer for arg in args)
             require(x is not None and y is not None, t, "local pointwise operands")
             if fn == "mul" and y is _constant(ONE_):
@@ -438,6 +456,9 @@ def _instruction(t, visit, local):
         case term.Const(value=0, like=term.Input() as x):
             return Reading(t, (visit(x),), lambda g, n, k, a: g.zero(a, n), zero())
         case term.Const() | term.Buf():
+            if local:
+                fixed = t.scale is None if isinstance(t, term.Const) else not t.moving
+                require(fixed, t, "a growth and change law for a nonfixed leaf")
             return Reading(t, transfer=_constant(ONE_))
         case term.Fac():
             return Reading(t, transfer=_constant(r.K))
@@ -568,23 +589,10 @@ def _export(name, result, forward_homogeneity):
 
 
 @cache
-def _program_id(declared, transfer):
-    """Intern both programs in one typed DAG. Expressions themselves compare by identity."""
-    nodes, ids = {}, {}
-
-    def intern(x):
-        if id(x) not in ids:
-            if is_dataclass(x):
-                value = tuple(intern(getattr(x, f.name)) for f in fields(x))
-            elif isinstance(x, tuple):
-                value = tuple(map(intern, x))
-            else:
-                value = x
-            ids[id(x)] = nodes.setdefault((type(x), value), len(nodes))
-        return ids[id(x)]
-
-    proposed = transfer.rule_set(declared.name, declared.forward_homogeneity)
-    return intern(declared), intern(proposed)
+def _replay_program(rules):
+    """The typed expression syntax already used for replay, in direction and slot order."""
+    from ..rulelang.lean import expr
+    return tuple((direction, tuple(map(expr, roots))) for direction, roots in rules.roots())
 
 
 class ProductRules(r.RuleSet):
@@ -624,8 +632,10 @@ def instantiate(op, out, declared, *, requested=None):
     """Select the local theorem on the actual node. A lowering must supply the same theorem."""
     if declared.source is None:
         if requested is not None and requested.transfer is not None:
-            actual, proposed = _program_id(declared, requested.transfer)
-            require(actual == proposed, out, "the same claim program as the declared hand rule")
+            from ..primitives import of
+            proposed = requested.transfer.rule_set(declared.name, declared.forward_homogeneity)
+            require(declared is of(op).rule_set and _replay_program(declared) == _replay_program(proposed),
+                    out, "the same claim program as the declared hand rule")
         return declared
     from . import pointwise
     from .correspondence import labelled
@@ -640,6 +650,9 @@ def instantiate(op, out, declared, *, requested=None):
         from ..primitives import of
         from .memo import term_for
         require(out is term_for(of(op), op).out, out, "the executed multiplier including its table and inverse")
+        if any(isinstance(v, term.Co) and v.fn == "div" for v in nodes):
+            from .bounds import known_scale
+            require(known_scale(op, out), out, "a certified nonzero denominator for the executed table")
     require(cell.transfer is not None and len(cell.operands) == len(op.inputs)
             and all(isinstance(a.node, term.Input) and a.node.index == i for i, a in enumerate(cell.operands)),
             out, "one local instruction with the op's actual input ports")
