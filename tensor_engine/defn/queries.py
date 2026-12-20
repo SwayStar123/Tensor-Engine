@@ -298,19 +298,23 @@ def instruction(definition, op, ctx):
     return Outside(f"{name}: not a NETSOR instruction at init")
 
 
-@fact
-def _rows(y):
-    """A softmax of the input scores over keys, unmasked or with a causal prefix."""
-    from .rules import softmax_parts
-    parts = softmax_parts(y)
-    if not parts or parts[1].sort != t.KEY:
+def _rows(op, y):
+    """The real ratio on the visible support; the scalar core binds a masked port to its causal prefix."""
+    from .bounds import ratio
+    from .rows import row
+    if not (result := ratio(y)):
         return False
-    x, key = parts
-    match x:
-        case t.Co(fn="where", args=(t.Pred(pred=("<=", k, q)), scores, t.Const(value=v))) if (
-                k == key and q.sort == t.POSITION and math.isinf(v) and v < 0):
-            x = scores
-    return isinstance(x, t.Input) and x.labels == y.labels
+    logits, axes = result.logits, result.axes
+    if result.sink is not None or len(axes) != 1 or axes[0].sort != t.KEY:
+        return False
+    if isinstance(logits, t.Input):
+        return logits.index == 0
+    support = row(op, t.Defn(y))
+    if support is None or support.direct != 0 or support.axis != axes[0]:
+        return False
+    return (any(isinstance(a, t.Input) and a.labels == y.labels for a in logits.operands)
+            and any(isinstance(p, t.Pred) and {l.sort for l in p.labels} == {t.POSITION, t.KEY}
+                    for p in logits.operands))
 
 
 @dependent
@@ -352,7 +356,7 @@ def carries(op, y):
         return (Carry(Role.MAP, tuple(range(prefix, len(x.dims))), tuple(range(prefix)) + (None,) * len(m.out)),)
     if stopped(y) or (act := activation(y)) and act.preserves_values:
         return (Carry(Role.SAME),)
-    if _rows(y) and plain_rows(x):
+    if _rows(op, y) and plain_rows(x):
         return (Carry(Role.ROWS),)
     if r := radial(y):
         if (r.square.groups != 1 or len(set(dims)) != len(dims) or not set(r.dims) <= set(dims)

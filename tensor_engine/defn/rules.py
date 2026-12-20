@@ -254,14 +254,26 @@ def identity():
     return _port(0)
 
 
+class _Ratio(Reading):
+    """Justify recentering on the original wire, then bind the stable representative as usual."""
+
+    def bind(self, graph, inputs, name, factor=ONE):
+        from .bounds import ratio
+        row = ratio(self.source)
+        require(row and not row.sink and len(row.axes) == 1, self.source, "a certified translation of the actual logits")
+        logits, (axis,) = row.logits, row.axes
+        operand, = self.operands
+        if operand.source is not logits:
+            operand = replace(operand, original=logits)
+        stable = term.softmax(logits, axis)
+        return Reading(stable, (operand,), self.build).bind(graph, inputs, name, factor)
+
+
 def softmax_parts(t):
-    """The numerator and denominator share the *same* exponentials of centred logits."""
-    match t:
-        case term.Co(fn="div", args=(e, term.Red(how="sum", over=(axis,), arg=total))) if e is total:
-            match e:
-                case term.Co(fn="exp", args=(term.Co(fn="sub", args=(x, term.Stop(arg=term.Red(how="max") as shift))),)) if (
-                        shift.arg is x and shift.over == (axis,) and shift.groups == t.args[1].groups == 1):
-                    return x, axis
+    """Single-axis logit port for the pooled-window lower bound."""
+    from .bounds import ratio
+    if (row := ratio(t)) and row.sink is None and len(row.axes) == 1:
+        return row.logits, row.axes[0]
     return None
 
 
@@ -335,12 +347,18 @@ def _coordinate(t, visit):
         s, v, *_ = parts
         return Reading(t, (visit(s), visit(v)), program.selected(t, parts), summary(selection.selected, 2),
                        domain=lambda op: selection.applies(op, parts))
-    if pair := softmax_parts(t):
-        x, axis = pair
+    from .bounds import ratio
+    if row := ratio(t):
+        x, axes = row.logits, row.axes
+        require(len(axes) == 1, t, "a joint feature softmax over these axes")
+        axis, = axes
         if axis.sort == term.KEY:
-            return Reading(t, (visit(x),), lambda g, n, k, a: g.softmax(a, n, mask="none"))
+            if row.sink is not None:
+                return Reading(t, (visit(x),), lambda g, n, k, a: g.sink_softmax(a, n, sink=n, mask="none"),
+                               resource=row.sink)
+            return _Ratio(t, (visit(x),), lambda g, n, k, a: g.softmax(a, n, mask="none"))
         require(axis.sort == term.FEATURE and x.labels[-1] == axis, t, "a softmax along a trailing feature")
-        return Reading(t, (visit(x),), lambda g, n, k, a: g.feature_softmax(a, axis.dim, n))
+        return _Ratio(t, (visit(x),), lambda g, n, k, a: g.feature_softmax(a, axis.dim, n))
     match t.fn, t.args:
         case fn, (x,) if structure.activation(replace(t, args=(term.Input(x.labels, 0),))):
             from ..primitives.act import executed

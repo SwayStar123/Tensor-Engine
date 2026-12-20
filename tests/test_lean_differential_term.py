@@ -479,6 +479,8 @@ HAND = {"repeated_operand": _square, "repeated_operand_and_shared_summed_label":
         "reversed_dilated_window": lambda: _window(2), "reversed_dilated_window_empty_batch": lambda: _window(0),
         "negative_slice_negative_roll_radix": _reindexed, "tied_max_where_abs_at_zero": _tied,
         "table_floor32_and_mask": _masked,
+        "log": lambda: _hand(torch.tensor([[0.5, 2.0]], dtype=torch.float64),
+                            lambda x, _: term.co("log", x), positions=0),
         "empty_batch_linear": lambda: _shipped(*_linear(0, 3, 4, 2)),
         "empty_batch_norm": lambda: _shipped(*_norm(0, 2, 5)),
         "unit_and_prime_extents_linear": lambda: _shipped(*_linear(1, 1, 7, 1, factor=0.25)),

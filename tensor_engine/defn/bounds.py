@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from functools import lru_cache
 from numbers import Real
@@ -181,33 +181,136 @@ def variant(op, out):
     return None
 
 
-def _logits(t):
-    """x (and a sink) of exp(x - s) / (sum exp(x - s) [+ exp(sink - s)]) with s constant along the sum, else None: s
-    cancels, so the ratio's derivative reads only them."""
-    match t:
-        case term.Co(fn="div", args=(term.Co(fn="exp", args=(term.Co(fn="sub", args=(x, s)),)) as e, den)):
-            total, sinks = den, ()
-            match den:
-                case term.Co(fn="add", args=(term.Red() as part, term.Co(fn="exp", args=(term.Co(
-                        fn="sub", args=(sink, shift)),)))) if shift is s:
-                    total, sinks = part, (sink,)
-            match total:
-                case term.Red(how="sum", arg=arg, over=over) if arg is e and not any(a in s.labels for a in over):
-                    return (x, *sinks)
+def own_sum(t):
+    """The mass, its reduction, and any extra term (not part of the simplex)."""
+    if not isinstance(t, term.Co) or t.fn != "div" or len(t.args) != 2 or t.attr is not None:
+        return None
+    mass, total = t.args
+    extra = None
+    if isinstance(total, term.Co) and total.fn == "add" and len(total.args) == 2:
+        total, extra = total.args
+        if isinstance(extra, term.Red):
+            total, extra = extra, total
+    if (isinstance(total, term.Red) and total.arg is mass and total.how == "sum"
+            and total.groups == 1 and total.first is None and total.over):
+        return mass, total, extra
+    return None
+
+
+def _exponent(mass):
+    if isinstance(mass, term.Co) and mass.fn == "exp" and len(mass.args) == 1 and mass.attr is None:
+        return mass.args[0]
+    return None
+
+
+def _translation(z, axes):
+    """Propose a translation at a scalar region's input. Only the core can cancel it."""
+    from .canonical import number
+    x = z
+    while isinstance(x, term.Co) and x.attr is None:
+        if len(x.args) == 2 and x.fn in ("sub", "add"):
+            source, offset = x.args
+            if source.labels == x.labels and set(offset.labels) <= set(x.labels).difference(axes):
+                row = offset.arg if isinstance(offset, term.Stop) else offset
+                if isinstance(row, term.Red) and row.arg is source and row.first is None:
+                    return x, source
+        children = [a for a in x.args if number(a) is None]
+        if len(children) != 1 or children[0].labels != x.labels:
+            break
+        x = children[0]
+    return z, z
+
+
+def _port(labels):
+    from ..graph import Tensor
+    return Tensor("logit", tuple(l.dim for l in labels if l.sort == term.FEATURE))
+
+
+def _certificate(out, axes):
+    """The input is a local logit port, not necessarily a graph input."""
+    from .correspondence import labelled
+    from ..graph import Op
+    from .reads import SORTS
+    if (out is None or any(l.sort not in SORTS or l.packed or l.sort == term.FEATURE and l.dim is None
+                           for l in out.labels)
+            or not all(map(labelled, term.walk(out)))):
+        return False
+    slot = _port(out.labels)
+    result = core.row_facts(Op("", (slot,), slot), term.Defn(out), 0, axes).get(out)
+    return (result is not None and result.simplex == axes
+            and result.value == result.held == core.Shift("invariant"))
+
+
+@dataclass(frozen=True)
+class Ratio:
+    logits: term.Term
+    axes: tuple
+    sink: term.Param | None = None
+
+
+@fact
+def ratio(t):
+    """Read the simplex on a local port. Check the original region and the map outside a proposed translation."""
+    from .correspondence import _local
+    if not core.available() or not (parts := own_sum(t)):
+        return None
+    mass, total, extra = parts
+    z = _exponent(mass)
+    if z is None or not z.labels == mass.labels == t.labels:
+        return None
+    if extra is not None:
+        return _extra_slot(t, z, total, extra)
+    axes = total.over
+    cut, source = _translation(z, axes)
+    port = term.Input(source.labels, 0)
+    if not _certificate(_local(t, {source: port}), axes):
+        return None
+    if cut is not source and not _certificate(_local(t, {cut: port}), axes):
+        return None
+    return Ratio(_local(z, {cut: source}), axes)
+
+
+def _extra_slot(t, z, total, extra):
+    """An extra slot is not a simplex on the keys. Scalar.row binds the common maximum and the sink."""
+    from .correspondence import _local
+    from .rows import row
+    from ..graph import Op, Param
+    if len(total.over) != 1 or total.over[0].sort != term.KEY:
+        return None
+    b = _exponent(extra)
+    if not all(isinstance(x, term.Co) and x.fn == "sub" and len(x.args) == 2 for x in (z, b)):
+        return None
+    logits, offset = z.args
+    sink, other = b.args
+    if (other is not offset or not isinstance(sink, term.Param) or sink.differential is not None
+            or not isinstance(offset, term.Stop) or not logits.labels == t.labels):
+        return None
+    slot = _port(logits.labels)
+    # Scalar.row encodes the total before its extra slot, independent of canonical operand order.
+    den = replace(t.args[1], args=(total, extra))
+    local = _local(replace(t, args=(total.arg, den)), {logits: term.Input(logits.labels, 0), sink: sink})
+    param = Param("sink", _port(sink.labels).dims, zero_init=True)
+    if local is not None and (r := row(Op("", (slot,), slot, param), term.Defn(local))) and r.direct == 0:
+        return Ratio(logits, total.over, sink)
     return None
 
 
 def _events(out):
     """Hazards on every derivative path: `term.walk`'s terms plus a max's first-winner term, a cancelling shift's
-    excepted (`_logits`)."""
+    excepted (`ratio`)."""
     seen, todo = set(), [out]
     while todo:
         t = todo.pop()
         if id(t) in seen:
             continue
         seen.add(id(t))
-        logits = _logits(t)
-        todo.extend(term.children(t) if logits is None else logits)
+        row = ratio(t)
+        if row:
+            todo.append(row.logits)
+            if row.sink is not None:
+                todo.append(row.sink)
+        else:
+            todo.extend(term.children(t))
         if isinstance(t, term.Red) and t.first is not None:
             todo.append(t.first)
         if isinstance(t, term.Sel):

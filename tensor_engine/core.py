@@ -394,6 +394,62 @@ def moment_facts(lines: str) -> dict[str, str]:
             (row.split(" ") for row in _moment_reply(lines).splitlines())}
 
 
+@dataclass(frozen=True)
+class Shift:
+    """An additive shift or exponential factor uses coefficient times the row translation."""
+    kind: str
+    coefficient: Fraction | None = None
+
+
+@dataclass(frozen=True)
+class RowFact:
+    """Finite endpoints are (bound, strict). Only held invariance certifies a centred VJP."""
+    lo: tuple[Fraction, bool] | None
+    hi: tuple[Fraction, bool] | None
+    value: Shift
+    held: Shift
+    simplex: tuple
+
+
+@verified(lambda op, defn, port=None, axes=(): {})
+def row_facts(op, defn, port=None, axes=()) -> dict:
+    """Exact-real facts per Defn node, optionally translating one port along axes.
+    Requires positive label extents matching the term, defined operations, and for
+    the VJP, smooth live nodes. Not a floating-point safety or uniform-floor test."""
+    from .defn import reads, term
+
+    wire, labels = reads.valued(op, defn, "row.facts")
+    ids = {lab: i for i, lab in enumerate(labels)}
+    over = [ids.get(lab) for axis in axes for lab in axis.packed or (axis,)]
+    if None in over:
+        return {}
+    args = ["_" if port is None else str(operator.index(port)), str(len(over)), *map(str, over)]
+    reply = ask(" ".join([wire, *args]))
+    if reply == "_":
+        return {}
+    tokens = iter(reply.split())
+
+    def fraction():
+        return Fraction(int(next(tokens)), int(next(tokens)))
+
+    def endpoint():
+        strict = next(tokens)
+        return None if strict == "_" else (fraction(), strict == "1")
+
+    def shift():
+        kind = next(tokens)
+        return Shift(kind, fraction() if kind in ("shifted", "scaled") else None)
+
+    facts = {}
+    for node in term.walk(defn.out):
+        lo, hi, value, held = endpoint(), endpoint(), shift(), shift()
+        simplex = tuple(labels[int(next(tokens))] for _ in range(int(next(tokens))))
+        facts[node] = RowFact(lo, hi, value, held, simplex)
+    if next(tokens, None) is not None:
+        raise CoreError("row.facts: trailing reply")
+    return facts
+
+
 @lru_cache(maxsize=256)
 def _product_reply(lines: str) -> str:
     return ask("product\n" + lines)
@@ -805,7 +861,8 @@ def replay(log: Path) -> int:
     differences = 0
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
-        if text.startswith(("reads.", "fold ", "fold.", "structure ", "rank ", "time.", "unit-shift ", "sign-log ")):
+        if text.startswith(("reads.", "row.facts ", "fold ", "fold.", "structure ", "rank ", "time.",
+                            "unit-shift ", "sign-log ")):
             if request(text) != logged:
                 differences += 1
                 print(f"{text}\n  logged: {logged}\n  core:   {request(text)}")
