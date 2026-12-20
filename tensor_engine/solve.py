@@ -4930,6 +4930,7 @@ def _state_invariance_premises(d: Derivation) -> None:
                 d.param_stated[name] = tuple(dict.fromkeys((*d.param_stated.get(name, ()), *premises)))
 
 
+@structural.data_pass()
 def _concat_consumers(d: Derivation, optimizer, geometry) -> frozenset:
     """Decide each feature concat's training backward reading against the slices its readers build (`_concat_built`):
     a part read above its built slice on some ray is a `NotMaximal` issue on the parameters upstream of it (their
@@ -8394,6 +8395,7 @@ def _swept_row_regimes(contexts: list) -> dict[tuple[str, str], tuple]:
     return out
 
 
+@structural.reading()
 def _sweep(*args, **kwargs):
     """`_swept`, its context handed to the open `_swept_contexts`."""
     out = _swept(*args, **kwargs)

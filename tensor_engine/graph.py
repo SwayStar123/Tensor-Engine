@@ -97,6 +97,12 @@ def count_value(expr: CountExpr, leaf, *, _memo=None) -> int:
             if missing:
                 pending.extend([item, *reversed(missing)])
                 continue
+            # A symbolic leaf prevents every dependent expression from folding.
+            # Cache that outcome as well; absent slice bounds are not leaves.
+            if _memo is not None and any(memo[id(v)][1] is None for i, v in enumerate(dependencies)
+                                         if not (kind == "slice" and i and v is None)):
+                memo[id(item)] = item, None
+                continue
             values = [None if kind == "slice" and i and v is None else memo[id(v)][1]
                       for i, v in enumerate(dependencies)]
             if kind == "slice":

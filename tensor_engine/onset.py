@@ -1201,7 +1201,8 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
     tensors, parameters = blocks.region(derivation.graph)
     masks = onset(derivation.graph, zero, strict=False) if tensors else None
     boundary = blocks.boundary(derivation.graph)
-    block_reading = derivation.block_boundary is not None or boundary is not None
+    block_reading = (derivation.block_boundary is not None or boundary is not None or
+                     derivation.phase_solution is not None or derivation.diagnostic_only is not None)
     unchanged = derivation.block_boundary == boundary
     if not zero and a == derivation.assumptions and unchanged:
         if masks is None or all(masks.nonzero[t] == 0 and masks.grad.get(t) == 1 for t in tensors):

@@ -153,39 +153,57 @@ inductive Arithmetic
   | literal (q : Rat)
   | add (i j : Nat) (sub : Bool)
   | mul (i j : Nat)
-  | external
+  | unitLeaf
+  | carry (args : List Nat)
+  | contraction (i j count : Nat)
+  | draw (bound : Nat)
+  | unknown
 
-def arithmetic (n : Node) : Arithmetic :=
+def arithmetic (count : Nat) (n : Node) : Arithmetic :=
   match n.op, n.args with
   | .input i _, [] => .source i
   | .const q, [] => .literal q
   | .co "add", [i,j] => .add i j false
   | .co "sub", [i,j] => .add i j true
   | .co "mul", [i,j] | .sharedMul, [i,j] => .mul i j
-  | _, _ => .external
+  | .ein, [i,j] => .contraction i j count
+  | .draw, [] => .draw count
+  | .leaf .., [] | .param .., [] | .epsilon, [] | .relation .., [] => .unitLeaf
+  | .cat, xs => .carry xs
+  | .alias, [i] | .stop, [i] | .copy, [i] | .radix, [i] | .patch, [i] => .carry [i]
+  | .co "neg", [i] | .co "identity", [i] | .co "abs", [i] | .co "relu", [i] => .carry [i]
+  | .co "div", [i,_] => .carry [i]  -- separately certified by divisor_sound
+  | _, _ => .unknown
 
 def encloses (q : Rat) (k : Nat) := decide (-((2 : Rat)^k) ≤ q ∧ q ≤ (2 : Rat)^k)
 
-def level (inputs st : Array Nat) (n : Node) : Nat :=
+def level (counts inputs st : Array Nat) (n : Node) : Nat :=
   let get := fun i => st[i]?.getD 0
-  match arithmetic n with
+  match arithmetic (counts[st.size]?.getD 0) n with
   | .source i => inputs[i]?.getD 0
   | .literal q => ((List.range 16).find? (encloses q)).getD 16
   | .add i j _ => max (get i) (get j) + 1
   | .mul i j => get i + get j
-  | .external => n.args.foldl (fun k i => max k (get i)) 0
+  | .unitLeaf => 0
+  | .carry js => js.foldl (fun k i => max k (get i)) 0
+  | .contraction i j c =>
+    let k := if c == 0 then 16 else ((List.range 16).find? fun k => decide (c ≤ 2^k)).getD 16
+    get i + get j + k
+  | .draw c => if c == 0 then 16 else ((List.range 16).find? fun k => decide (c ≤ 2^k)).getD 16
+  | .unknown => 16
 
-def rangePass (inputs : Array Nat) (st : Array Nat) : List Node → Option (Array Nat)
+def rangePass (counts inputs : Array Nat) (st : Array Nat) : List Node → Option (Array Nat)
   | [] => some st
   | n :: ns =>
-    let k := level inputs st n
-    if k ≤ 15 then rangePass inputs (st.push k) ns else none
+    let k := level counts inputs st n
+    if k ≤ 15 then rangePass counts inputs (st.push k) ns else none
 
 def checkRange : Parser String := do
   let inputs ← ids
+  let counts ← ids
   let p ← ScalarApi.program
   if !(← get).isEmpty then throw "trailing input"
-  return ((rangePass inputs.toArray #[] p.nodes).bind (·.back?)).elim "?" toString
+  return ((rangePass counts.toArray inputs.toArray #[] p.nodes).bind (·.back?)).elim "?" toString
 
 /-- A nonzero divisor alone does not exclude masked (-infinity) entries.
     Require all upstream programs to be real before using exact support. -/

@@ -257,7 +257,9 @@ def test_evaluate_reuses_the_plan_through_premise_export(monkeypatch):
         if values is g.loss_inputs:
             scans.append(values)
         return original(values)
-    with rule_memo.scope(fresh=True), monkeypatch.context() as patch:
+    from tensor_engine.defn.memo import data_pass
+    # Match the shipped immutable premise traversal; standalone queries rebind the factory.
+    with rule_memo.scope(fresh=True), data_pass(), monkeypatch.context() as patch:
         patch.setattr(type(g.loss_inputs), "__iter__", scan)
         for op in g.ops:
             if op in blocks.peers(g):
@@ -492,7 +494,9 @@ def test_a_shared_partition_is_bound_and_swept_once():
         value = t.co("mul", t.co("mul", original.out, t.Const((), 2.**i)), t.Const((), 2.**-i))
         variants[y.producer] = t.Defn(value, original.executes_as)
     blocks._reply.cache_clear()
-    with rule_memo.scope(), patch.object(prim, "defn", variants.__getitem__), patch.object(
+    # Both sweeps belong to the same immutable reading, not to independent API calls.
+    from tensor_engine.defn.memo import reading
+    with reading(), patch.object(prim, "defn", variants.__getitem__), patch.object(
             core, "ask", wraps=core.ask) as ask:
         plans = blocks.readers(g)
         motion = blocks.readers(g)
@@ -943,7 +947,8 @@ def test_an_unbound_run_is_rejected_only_once_per_partition():
     b = g.concat([y] * n, (j, r), "B")
     for i in range(n):
         g.loss(g.mix(a, b, j, f"out{i}"), MSE)
-    with patch.object(blocks, "_wire", wraps=blocks._wire) as read, rule_memo.scope():
+    from tensor_engine.defn.memo import reading
+    with patch.object(blocks, "_wire", wraps=blocks._wire) as read, reading():
         assert not blocks.readers(g)
         assert all(blocks.UNRESOLVED in blocks.stated(g, op, primitives.of(op).stated(op))
                    for op in (a.producer, b.producer))
@@ -1343,7 +1348,8 @@ def test_qualification_indexes_mismatched_join_consumers_once():
         b = g.concat([g.linear(x, (q, d), f"Z{i}"), g.linear(x, (p, d), f"T{i}")], (j, d), f"B{i}")
         g.loss(g.mix(a, b, j, f"out{i}"), MSE)
     g.ops = Tracked(g.ops)
-    with rule_memo.scope():
+    from tensor_engine.defn.memo import reading
+    with reading():
         joins = blocks.joins(g)
         assert not blocks.peers(g)
         g.ops.visits = 0
@@ -1980,6 +1986,8 @@ def test_a_stable_factory_can_change_the_index_program(monkeypatch):
         assert blocks.boundary(g) == d.source_block_boundary
         assert gradient_free(g) == {"W", "Z"} and onset(g, strict=False).update["W"] is None
         shift = 2
+        assert not blocks.peers(g) and "y" not in blocks.permanent(g)
+        assert blocks.UNRESOLVED in measurable.stated(g.tensors["A"].producer, measurable.analyse(g))
         assert not gradient_free(g) and onset(g, strict=False).update["W"] == 1
         assert not te.derive_for(g, te.ADAM).unstepped
         w = torch.tensor([[[0., 0., 1., 1.]]], requires_grad=True)
@@ -2151,3 +2159,110 @@ def test_diagnostic_readings_compose_but_cannot_be_exported():
             te.parameterize(view, te.ADAM)
     sgd = te.derive_for(g, te.SGD, init={"V1": "zero"})
     assert orders(init_reading(sgd), te.SGD).grad == orders(sgd, te.SGD).grad
+
+
+def test_rewiring_a_broadcast_invalidates_the_old_layout_through_the_join():
+    from tensor_engine.defn import blocks
+    from tensor_engine.onset import gradient_free
+    g = te.Graph()
+    p, j, r = [g.dim(n, base_size=k) for n, k in zip("pjr", (1, 3, 2))]
+    src = g.input("src", p, encoding="dense")
+    src.layout = ("batch", 1, p)
+    x = g.linear(src, (p, r), "W")
+    v = g.input("v", (p, r), encoding="dense")
+    v.layout = ("batch", 1, p, r)
+
+    def wide(tensor, name):
+        g.reshape(tensor, (p, r), name + "swap", order=(0, 1, 3, 2))
+        return g.add(tensor, tensor, name)
+
+    left, right = wide(x, "left"), wide(v, "right")
+    a = g.concat([left, g.zero(x)], (j, r), "A")
+    b = g.concat([g.zero(v), right], (j, r), "B")
+    g.loss(g.mix(a, b, j, "y"), MSE)
+    for name in ("left", "right"):
+        op = g.tensors[name].producer
+        op.inputs = (g.tensors[name + "swap"], op.inputs[1])
+    vals = {"W": torch.ones(1, 1, 1, 2, requires_grad=True), "v": torch.ones(1, 1, 1, 2)}
+    output, grad = _executed_reader(g, vals)
+    assert torch.all(output == 4) and grad.flatten().tolist() == [4., 12.]
+    assert "W" not in gradient_free(g) and not blocks.peers(g)
+    rule = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W"]
+    assert blocks.UNRESOLVED in rule.assumes and rule.lr == te.Mono()
+
+
+def test_a_fixed_nonlinear_program_without_a_range_proof_cannot_freeze():
+    from tensor_engine.defn import blocks
+    g = te.Graph()
+    p, j, r = [g.dim(n, base_size=k) for n, k in zip("pjr", (2, 4, 3))]
+    w = g.linear(g.input("src", p, encoding="dense"), p, "W")
+    v = g.input("v", (p, r), encoding="dense")
+    z = g.zero(v)
+    shifted = g.act(z, "tanh")
+    for i in range(4):
+        shifted = g.act(shifted, "exp", f"e{i}")
+    a = g.concat([g.zero(w), w], (j,), "A")
+    b = g.concat([shifted, z], (j, r), "B")
+    g.loss(g.mix(a, b, j, "y"), MSE)
+    vals = {"W": torch.ones(1, 1, 2, requires_grad=True, dtype=torch.float16),
+            "v": torch.ones(1, 1, 2, 3, dtype=torch.float16)}
+    output, grad = _executed_reader(g, vals, lambda y: y.square().sum())
+    assert output.isnan().all() and grad.isnan().all()
+    assert not blocks.guarded(g)
+    rule = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W"]
+    assert rule.lr == te.Mono() and blocks.DOMAIN in rule.assumes
+
+
+def test_removing_the_last_pair_does_not_make_another_phase_exportable():
+    from tensor_engine.readings import reading
+    g, y = _two_blocks()
+    v = g.input("v", y.dims, encoding="dense")
+    small = g.scale(v, te.Mono.of(width=-1), "small")
+    g.loss(g.linear(g.add(y, small, "u"), g.dims["s"], "head"), MSE)
+    for name in ("W", "Z"):
+        g.loss(g.tensors[name], MSE)
+    d = te.derive_for(g, te.ADAM)
+    a, b = d.graph.tensors["y"].producer.inputs
+    d.graph.tensors["y"].producer.inputs = (a, d.graph.input("plain", b.dims, encoding="dense"))
+    d.graph.loss(b, MSE)
+    e = init_reading(d)
+    for view in (e, reading(e, e.scales), init_reading(e, "training")):
+        with pytest.raises(DerivationError, match="concat evidence changed"):
+            te.parameterize(view, te.ADAM)
+
+
+def test_overlapping_symbolic_slice_chains_cache_unsolved_counts():
+    from tensor_engine.defn import blocks
+    from tensor_engine import physical_layout
+    from unittest.mock import patch
+
+    class Visits(dict):
+        reads = 0
+
+        def __contains__(self, key):
+            self.reads += 1
+            return super().__contains__(key)
+
+    def cost(n):
+        g = te.Graph()
+        p, j, r = [g.dim(name, base_size=k) for name, k in zip("pjr", (2, 4, 3))]
+        x = g.input("x", p, encoding="dense")
+        x.layout = ("batch", ("input", "x", 1), p)
+        for i in range(n):
+            x = g.slice(x, (p,), f"slice{i}", position_index=(1, slice(0, None, 1)))
+        a = g.concat([x, x], (j,), "A")
+        v = g.input("v", (p, r), encoding="dense")
+        b = g.concat([v, v], (j, r), "B")
+        g.loss(g.mix(a, b, j, "y"), MSE)
+        memo = Visits()
+        evaluate = physical_layout.count_value
+
+        def tracked(expr, leaf, *, _memo):
+            return evaluate(expr, leaf, _memo=_memo.setdefault("instrumented", memo))
+
+        with patch.object(physical_layout, "count_value", tracked):
+            assert blocks.peers(g)[a.producer] is b.producer
+        return memo.reads
+
+    a, b, c = map(cost, (16, 32, 48))
+    assert 0 < b - a == c - b  # equal increments in DAG size add equal work

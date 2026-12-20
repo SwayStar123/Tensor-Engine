@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from functools import lru_cache
+import math
 from numbers import Real
 
 from .. import core
@@ -12,7 +13,7 @@ from ..exponents import Mono, mono_max, representation
 from ..graph import Dim
 from . import diff, layout, normalise, reads, scalar, term
 from .evidence import sequence
-from .memo import (IdentityKey, TupleIndex, data_pass, dependent, fact, per_pass, revision, scope, snapshot,
+from .memo import (IdentityKey, TupleIndex, data_pass, dependent, fact, per_pass, reading, revision, scope, snapshot,
                    table_key, term_for, watch)
 from .run import spread_axes
 
@@ -104,7 +105,8 @@ def _shapes(join):
                             known[t] = None
                             continue
                     shape = inferred
-                elif isinstance(d.out, term.Move):
+                else:
+                    # An unproved image is not the previous build's recorded layout.
                     invalid.add(t)
                     known[t] = None
                     continue
@@ -324,6 +326,28 @@ def _tables(op, nodes, result):
         yield core.ask(f"blocks.tableShape {sequence(reversed(shape))} {widths}") == "true", bounded
 
 
+def _counts(nodes):
+    """Cardinality of each Einstein reduction for the range screen.
+    A non-singleton explicit table fixes the broadcast extent at that label."""
+    from .mask import Inverted
+    for node in nodes:
+        if isinstance(node, term.Draw) and type(node.law) is Inverted and node.law.factor is None:
+            # The fixed inverted draw's supremum, rounded outwards to an integer.
+            yield math.ceil(1 / (1 - node.law.rate))
+            continue
+        if not isinstance(node, term.Ein):
+            yield 0
+            continue
+        widths = {}
+        for arg in node.args:
+            if isinstance(arg, term.Const) and not callable(arg.value) and not isinstance(arg.value, Real):
+                shape, _ = _table(IdentityKey(arg.value))
+                widths.update((l, n) for l, n in zip(arg.labels, shape, strict=True) if n > 1)
+        summed = dict.fromkeys(l for arg in node.args for l in arg.labels if l not in node.labels)
+        yield math.prod(widths.get(l) or (l.dim.extent if l.dim else None)
+                        or (l.extent if isinstance(l.extent, int) else 0) for l in summed)
+
+
 def _guarded_region(graph, readers):
     """A downstream nonfinite cotangent also invalidates a zero-product cut.
     Restrict exact facts to components whose whole execution is guarded."""
@@ -360,13 +384,14 @@ def _guarded_region(graph, readers):
                 missing.add(op.output)
                 continue
             gains = sequence([scalar._number(op.attrs.get("base_factor", 1))])
+            counts = sequence(_counts(term.walk(d.out, auxiliary=True)))
             if not of(op).divisor_nonzero(op, [False] * len(op.inputs)):
                 missing.add(op.output)
                 continue
             for fmt in ("exact", "float16", "bfloat16", "float32"):
                 _, wire, _ = scalar.program(op, d, precision=fmt)
                 inputs = sequence(levels.get((t, fmt), "0") for t in op.inputs)
-                level = core.ask(f"blocks.range {inputs} {wire}")
+                level = core.ask(f"blocks.range {inputs} {counts} {wire}")
                 if level == "?" or core.ask(f"blocks.real {gains} {wire}") != "true":
                     missing.add(op.output)
                     break
@@ -472,7 +497,7 @@ def _plans(graph, native, length):
             {op: peer for op, peer in found.items() if op.output in seen}, region)
 
 
-@scope()
+@reading()
 def boundary(graph):
     """Reconstruct the structural key at each reading, including unobserved collection edits."""
     from ..primitives import of
@@ -516,6 +541,7 @@ def _current(graph):
     return _plans(graph, core.available(), len(graph.ops))
 
 
+@reading()
 def readers(graph):
     """Bindings in graph order, sharing a fresh support snapshot at each pass's first reader."""
     revision()
@@ -557,18 +583,21 @@ def still(binding, changed, before, after):
     return _masked(binding, "blocks.still", flags, 1)
 
 
+@reading()
 def peers(graph):
     """Symbolic scale readings on the stated real domain."""
     revision()
     return _current(graph)[0]
 
 
+@reading()
 def guarded(graph):
     """Only these restrictions may establish exact gradient cuts."""
     revision()
     return _current(graph)[3]
 
 
+@reading()
 def region(graph):
     revision()
     return _current(graph)[4]
@@ -583,11 +612,13 @@ def _permanent(graph, length):
     return frozenset(t for t in region(graph)[0] if zeros[t])
 
 
+@reading()
 def permanent(graph):
     revision()
     return _permanent(graph, len(graph.ops)) if _current(graph)[2] else frozenset()
 
 
+@reading()
 def cuts(graph, inactive):
     """Do not reuse proved cuts if the native core is no longer available."""
     revision()
@@ -608,6 +639,7 @@ def _cuts(graph, inactive):
     return result
 
 
+@reading()
 def stated(graph, op, premises):
     if REPRESENTATIVE_SELECTION not in premises:
         return premises

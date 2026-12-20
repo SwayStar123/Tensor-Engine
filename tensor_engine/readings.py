@@ -25,7 +25,7 @@ def reading(d: Derivation, scales: Mapping, **assumptions) -> Derivation:
                       held_selection=d.assumptions.held_selection or any(map(reselects, d.graph.ops)))
     with scoped(zero_set(d)), fixpoint.memoized():
         result = evaluate(d.graph, scales, changed, d.evaluated_factors)
-    if d.block_boundary is not None:
+    if d.block_boundary is not None or d.phase_solution is not None or d.diagnostic_only:
         blocks.preserve_solution(result, d)
         if scales != d.scales or assumptions:
             result.diagnostic_only = "diagnostic scale or assumption reading; derive before exporting"

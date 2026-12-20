@@ -21,20 +21,11 @@ def expanded(layout):
     return tuple(d for axis in layout for d in factors(axis))
 
 
-class _Runtime(Exception):
-    """A runtime leaf (a graph input's axis, the sequence length, a Dim) has no fixed value."""
-
-
 def fixed_extent(expr):
-    """Fold concrete extent arithmetic, retaining expressions with runtime leaves; malformed ones raise."""
-    def unknown(_):
-        raise _Runtime
-
+    """Fold concrete counts and share unresolved prefixes across the layout pass."""
     from .defn.memo import table
-    try:
-        return count_value(expr, unknown, _memo=table(fixed_extent))
-    except _Runtime:
-        return expr
+    value = count_value(expr, lambda _: None, _memo=table(fixed_extent))
+    return expr if value is None else value
 
 
 class PhysicalLayout:

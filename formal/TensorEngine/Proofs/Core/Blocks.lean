@@ -49,8 +49,8 @@ theorem nonexpanding_sound {xs : List ℚ} (ok : nonexpanding xs) :
   exact mul_le_of_le_one_left (abs_nonneg _) h
 
 /-- A rounded result stays inside any exactly representable enclosing
-    power of two. External operations use the normalized comparison input:
-    this screen is not a proof of range for arbitrary weights and data. -/
+    power of two. This tests static arithmetic on normalized inputs,
+    not the range of arbitrary data, parameters or upstream gradients. -/
 def Enclosed (x y : ℝ) : Prop :=
   ∀ k : Nat, k ≤ 15 → |x| ≤ 2^k → |y| ≤ 2^k
 
@@ -62,14 +62,27 @@ def Calculation (inputs v : Array ℝ) (y : ℝ) : Arithmetic → Prop
   | .literal q => y = (q : ℝ)
   | .add i j sub => Enclosed (if sub then v[i]?.getD 0 - v[j]?.getD 0 else v[i]?.getD 0 + v[j]?.getD 0) y
   | .mul i j => Enclosed (v[i]?.getD 0 * v[j]?.getD 0) y
-  | .external => |y| ≤ 1
+  | .unitLeaf => |y| ≤ 1
+  | .carry js => y = 0 ∨ ∃ i ∈ js, |y| ≤ |v[i]?.getD 0|
+  | .contraction i j c => ∃ terms : List ℝ, terms.length ≤ c ∧
+      (∀ a ∈ terms, |a| ≤ |v[i]?.getD 0| * |v[j]?.getD 0|) ∧ Enclosed terms.sum y
+  | .draw c => |y| ≤ (c : ℝ)
+  | .unknown => True
 
-private theorem level_sound {inputs st x v n y}
+private theorem sum_bound {m : ℝ} {terms : List ℝ} (h : ∀ a ∈ terms, |a| ≤ m) :
+    |terms.sum| ≤ m * terms.length := by
+  induction terms with
+  | nil => simp
+  | cons a xs ih =>
+    rw [List.sum_cons,List.length_cons,Nat.cast_add,Nat.cast_one,mul_add,mul_one,add_comm (m * (xs.length : ℝ)) m]
+    exact (abs_add_le a xs.sum).trans (add_le_add (h _ (by simp)) (ih fun b hb => h b (by simp [hb])))
+
+private theorem level_sound {counts : Array Nat} {inputs st x v n y}
     (src : Bounded inputs x) (prev : Bounded st v)
-    (step : Calculation x v y (arithmetic n)) (ok : level inputs st n ≤ 15) :
-    |y| ≤ (2 : ℝ) ^ level inputs st n := by
+    (step : Calculation x v y (arithmetic (counts[st.size]?.getD 0) n)) (ok : level counts inputs st n ≤ 15) :
+    |y| ≤ (2 : ℝ) ^ level counts inputs st n := by
   simp only [level] at ok ⊢
-  cases h : arithmetic n <;> rw [h] at step <;> simp only [h] at ok
+  cases h : arithmetic (counts[st.size]?.getD 0) n <;> rw [h] at step <;> simp only [h] at ok
   · rename_i i
     rw [show y = _ from step]
     exact src.2 i
@@ -99,17 +112,65 @@ private theorem level_sound {inputs st x v n y}
     apply step _ ok
     rw [abs_mul, pow_add]
     exact mul_le_mul (prev.2 i) (prev.2 j) (abs_nonneg _) (by positivity)
-  exact le_trans step (one_le_pow₀ (by norm_num))
+  · exact le_trans step (one_le_pow₀ (by norm_num))
+  · rename_i js
+    rcases step with rfl | ⟨i,hi,le⟩
+    · simp
+    apply le.trans
+    apply (prev.2 i).trans
+    apply pow_le_pow_right₀ (by norm_num)
+    have bound (ls : List Nat) (a : Nat) (h : a ≥ st[i]?.getD 0 ∨ i ∈ ls) :
+        st[i]?.getD 0 ≤ ls.foldl (fun k j => max k (st[j]?.getD 0)) a := by
+      induction ls generalizing a with
+      | nil => simpa using h
+      | cons j ls ih =>
+        rw [List.foldl_cons]
+        rcases h with ge | mem
+        · exact ih _ (Or.inl (le_trans ge (le_max_left _ _)))
+        rcases List.mem_cons.mp mem with rfl | here
+        · exact ih _ (Or.inl (le_max_right _ _))
+        exact ih _ (Or.inr here)
+    exact bound js 0 (Or.inr hi)
+  · rename_i i j c
+    obtain ⟨terms,len,bounded,rounding⟩ := step
+    apply rounding _ ok
+    change |terms.sum| ≤ (2 : ℝ) ^ (st[i]?.getD 0 + st[j]?.getD 0 +
+      (if c == 0 then 16 else ((List.range 16).find? fun k => decide (c ≤ 2^k)).getD 16))
+    rw [pow_add, pow_add]
+    refine (sum_bound bounded).trans (mul_le_mul
+      (mul_le_mul (prev.2 i) (prev.2 j) (abs_nonneg _) (by positivity)) ?_ (by positivity) (by positivity))
+    by_cases zero : c = 0
+    · simp [zero] at ok
+    cases e : (List.range 16).find? (fun k => decide (c ≤ 2^k)) with
+    | none => simp [zero,e] at ok
+    | some k =>
+      have mag := List.find?_some e
+      simp only [decide_eq_true_eq] at mag
+      simp only [zero, beq_iff_eq, ite_false, Option.getD_some]
+      exact_mod_cast len.trans mag
+  · rename_i c
+    apply le_trans (show |y| ≤ (c : ℝ) from step)
+    change (c : ℝ) ≤ (2 : ℝ) ^ (if c == 0 then 16 else ((List.range 16).find? fun k => decide (c ≤ 2^k)).getD 16)
+    by_cases zero : c = 0
+    · simp [zero] at ok
+    cases e : (List.range 16).find? (fun k => decide (c ≤ 2^k)) with
+    | none => simp [zero,e] at ok
+    | some k =>
+      have mag := List.find?_some e
+      simp only [decide_eq_true_eq] at mag
+      simp only [zero, beq_iff_eq, ite_false, Option.getD_some]
+      exact_mod_cast mag
+  · contradiction
 
-inductive Runs (inputs : Array ℝ) : Array ℝ → List Scalar.Node → Array ℝ → Prop
-  | done {v} : Runs inputs v [] v
-  | next {v n ns out y} : Calculation inputs v y (arithmetic n) →
-      Runs inputs (v.push y) ns out → Runs inputs v (n :: ns) out
+inductive Runs (counts : Array Nat) (inputs : Array ℝ) : Array ℝ → List Scalar.Node → Array ℝ → Prop
+  | done {v} : Runs counts inputs v [] v
+  | next {v n ns out y} : Calculation inputs v y (arithmetic (counts[v.size]?.getD 0) n) →
+      Runs counts inputs (v.push y) ns out → Runs counts inputs v (n :: ns) out
 
 /-- All intermediate comparison values, including the output level
     passed to the next program, are enclosed by the verified levels. -/
-theorem rangePass_sound {inputs st ns bounds x v out}
-    (ok : rangePass inputs st ns = some bounds) (run : Runs x v ns out)
+theorem rangePass_sound {counts inputs st ns bounds x v out}
+    (ok : rangePass counts inputs st ns = some bounds) (run : Runs counts x v ns out)
     (src : Bounded inputs x) (prev : Bounded st v) (limited : ∀ k ∈ st, k ≤ 15) :
     Bounded bounds out ∧ ∀ k ∈ bounds, k ≤ 15 := by
   induction run generalizing st with
@@ -125,7 +186,8 @@ theorem rangePass_sound {inputs st ns bounds x v out}
       · refine ⟨by simp [prev.1], fun i => ?_⟩
         rw [Array.getElem?_push, Array.getElem?_push, ← prev.1]
         split
-        · exact level_sound src prev step small
+        · rw [← prev.1] at step
+          exact level_sound src prev step small
         exact prev.2 _
       intro k hk
       rcases Array.mem_push.mp hk with h | rfl
