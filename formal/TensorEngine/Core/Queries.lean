@@ -18,6 +18,7 @@
 import TensorEngine.Core.Alternating
 import TensorEngine.Core.AxisImage
 import TensorEngine.Core.Box
+import TensorEngine.Core.Canonical
 import TensorEngine.Core.InitMoment
 import TensorEngine.Core.CopyApi
 import TensorEngine.Core.Fold
@@ -61,6 +62,7 @@ def proved : List (String × List String) :=
    ("reads.atleast", reads "atLeastAt_sound"), ("reads.mask", reads "maskLag_sound" ++ reads "mask_shows"),
    ("reads.member", ["TensorEngine.Core.Term.Member.covers_all"]),
    ("alternating", ["TensorEngine.Core.Alternating.check_sound"]),
+   ("equivalent", ["TensorEngine.Core.Term.Canonical.equivalent_sound"]),
    ("scalar", ["TensorEngine.Core.Scalar.analyze_sound", "TensorEngine.Core.Scalar.facts_sound",
      "TensorEngine.Core.Scalar.keeps_sound", "TensorEngine.Core.Scalar.softmax_safe"]),
    ("transport.project", ["TensorEngine.Core.Projection.paired_sound", "TensorEngine.Core.Projection.place_sound"]),
@@ -190,6 +192,7 @@ def query (request : String) : Except String String :=
     | some "fold" => Fold.reply.run' tokens.tail
     | some "fold.history" => Fold.direction.run' tokens.tail
     | some "alternating" => Alternating.query.run' tokens.tail
+    | some "equivalent" => Term.Canonical.query.run' tokens.tail
     | some "scalar" => ScalarApi.run.run' tokens.tail
     | some "scalar.keys" => ScalarKeysApi.keys.run' tokens.tail
     | some "scalar.pass" => ScalarKeysApi.restrictions.run' tokens.tail

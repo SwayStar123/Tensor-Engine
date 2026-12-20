@@ -58,9 +58,9 @@ def _encode(op: Op, defn: term.Defn, query="reads.term", *, tiles=None) -> str:
     return _wire(op, defn, query, tiles, False)[0]
 
 
-def valued(op: Op, defn: term.Defn, query="term") -> tuple[str, tuple[term.Label, ...]]:
+def valued(op: Op, defn: term.Defn, query="term", *, axes=()) -> tuple[str, tuple[term.Label, ...]]:
     """The term's wire with each node's value data (`Core/TermEvalApi.lean`), and its labels in wire order."""
-    return _wire(op, defn, query, None, True)
+    return _wire(op, defn, query, None, True, axes)
 
 
 def _value(t, label) -> str:
@@ -133,9 +133,12 @@ def boundary(axis, fraction):
     return Fraction(round(n * fraction), n) if n else Fraction(fraction)
 
 
-def _wire(op, defn, query, tiles, values):
-    labels: dict[term.Label, int] = {}
+def _wire(op, defn, query, tiles, values, axes=()):
+    labels = {lab: i for i, lab in enumerate(axes)}
     nodes = term.walk(defn.out)
+    if axes:
+        # TermEval indexes supplied leaves by node. Give them stable addresses across operand permutations.
+        nodes = sorted(nodes, key=lambda x: not isinstance(x, term.Param))
     ids = {id(t): k for k, t in enumerate(nodes)}
 
     def ls(labs) -> str:
