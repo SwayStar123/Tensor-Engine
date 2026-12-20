@@ -1672,15 +1672,54 @@ def test_parameter_free_execution_preserves_the_derivation_checks():
 
 def test_a_fully_pruned_pair_has_no_solved_execution_obligations():
     from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.torch_bridge import param_groups
     g, _ = _two_blocks()
     g.loss(g.tensors["W"], MSE)
     d = te.derive_for(g, te.ADAM)
     rules = te.parameterize(d, te.ADAM)
-    assert d.source_block_boundary is not None and d.block_boundary is None
+    # Even a solved graph with no joins needs its own identity when the source has candidates.
+    assert d.source_block_boundary is not None and not d.block_boundary.checks.joins
     for graph in (g, d.graph):
         model = GraphModel(graph, d, rules, Shape({k: d.base_size for k, d in graph.dims.items()}, {}, {}))
         assert not model._block_checks
         assert model(None, inputs={"x": torch.ones(1, 1, 2)})[0][0].shape == (1, 1, 2)
+
+    g.loss(g.tensors["Z"], MSE)
+    changed = g.reaching()
+    params = {name: torch.nn.Parameter(torch.ones(*(k.extent for k in p.shape)))
+              for name, p in changed.params.items()}
+
+    def groups(r):
+        return param_groups(params, r, {}, .01, 1e-8, base_betas=(.9, .999), stock=True, graph=changed)
+
+    with pytest.raises(DerivationError, match="concat evidence changed"):
+        groups(rules)
+    fresh = te.parameterize(te.derive_for(changed, te.ADAM), te.ADAM)
+    assert {id(r["params"][0]) for r in groups(fresh)} == set(map(id, params.values()))
+
+
+def test_unresolved_addition_of_joins_remains_portable():
+    import json
+    from tensor_engine.defn import blocks
+    from tensor_engine.rules_data import export_rules, load_rules
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = te.Graph()
+    p, j = g.dim("p", base_size=2), g.dim("j", base_size=4)
+    x = g.input("x", p, encoding="dense")
+    pieces = [g.linear(x, p, f"w{i}") for i in range(4)]
+    a, b = g.concat(pieces[:2], (j,), "a"), g.concat(pieces[2:], (j,), "b")
+    g.loss(g.add(a, b, "sum"), MSE)
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    data = export_rules(d, rules, optimizer=te.ADAM, base_sizes={})
+    assert not data["requires_block_evidence"] and blocks.UNRESOLVED in rules["w0"].assumes
+    loaded = load_rules(json.loads(json.dumps(data))).rules
+    shape = Shape({"p": 2, "j": 4}, {}, {})
+    original = GraphModel(g, d, rules, shape)
+    model = GraphModel(g, d, loaded, shape)
+    model.load_state_dict(original.state_dict())
+    values = {"x": torch.ones(1, 1, 2)}
+    torch.testing.assert_close(original(None, inputs=values)[0][0], model(None, inputs=values)[0][0])
 
 
 def test_a_pickled_binding_preserves_live_and_stale_graph_checks():
@@ -3277,6 +3316,76 @@ def test_arithmetic_extents_reach_the_gather_execution_check():
     for n in (1, 3):
         with pytest.raises(DerivationError, match="executed input shape"):
             apply(n)
+
+
+@pytest.mark.parametrize("axis", [2, 7])
+def test_labelled_constants_resolve_runtime_extents_before_expansion(monkeypatch, axis):
+    from tensor_engine.defn import blocks
+    from tensor_engine.onset import gradient_free
+    g = te.Graph()
+    p, j, r = [g.dim(k, base_size=n) for k, n in zip("pjr", (2, 4, 3))]
+    x = g.input("x", p, encoding="dense")
+    w = g.linear(x, p, "W")
+    u = g.reshape(w, (p,), "piece")
+    a = g.concat([g.zero(w), u], (j,), "A")
+    z = g.linear(x, (p, r), "Z")
+    b = g.concat([z, g.zero(z)], (j, r), "B")
+    g.loss(g.mix(a, b, j, "y"), MSE)
+    prim = primitives.of(u.producer)
+    labels = prim.defn(u.producer).out.labels
+    k = t.Label("fresh", t.POSITION, width=1, count=te.Mono(), extent=("input", "x", axis))
+    dot = t.ein((), t.Const((k,), .5), t.Const((k,), torch.ones(2)))
+    out = t.co("mul", t.Input(labels, 0), dot)
+
+    def view(op):
+        return t.Defn(out, lambda xs, w, ctx: interpret(t.Defn(out), op, xs, w, ctx))
+
+    monkeypatch.setattr(prim, "defn", view)
+    ctx = SimpleNamespace(dtype=torch.float32, runtime_size=lambda name, i: (1, 1, 2)[i])
+    data = torch.ones(1, 1, 2)
+    if axis == 2:
+        torch.testing.assert_close(interpret(view(u.producer), u.producer, [data], None, ctx), data)
+    else:
+        with pytest.raises(IndexError):
+            interpret(view(u.producer), u.producer, [data], None, ctx)
+    d = te.derive_for(g, te.ADAM)
+    rule = te.parameterize(d, te.ADAM)["W"]
+    assert bool(blocks.guarded(g)) == ("W" in gradient_free(g)) == (rule.lr is None) == (axis == 2)
+    if axis == 2:
+        assert ("x", 3) in d.block_boundary.checks.runtime
+
+
+@pytest.mark.parametrize("shared", [False, True, "fresh"])
+def test_movement_count_evidence_is_shared_across_consumers(monkeypatch, shared):
+    from tensor_engine.defn import blocks
+    from unittest.mock import patch
+
+    def cost(n):
+        g = te.Graph()
+        p, j, r = [g.dim(k, base_size=m) for k, m in zip("pjr", (2, 2*n, 3))]
+        x = g.input("x", p, encoding="dense")
+        xs = [g.reshape(x, (p,), f"view{i}") for i in range(n)]
+        a = g.concat(xs, (j,), "A")
+        v = g.input("v", (p, r), encoding="dense")
+        b = g.concat([v]*n, (j, r), "B")
+        g.loss(g.mix(a, b, j, "y"), MSE)
+        prim = primitives.of(xs[0].producer)
+        labels = prim.defn(xs[0].producer).out.labels
+        size = labels[-1] if shared else 2
+        for _ in range(n):
+            size = ("floordiv", ("add", size, size), 2)
+
+        def make():
+            return t.Defn(t.move(labels, t.Mod(labels[-1], labels[-1], shift=size), t.Input(labels, 0)))
+
+        d = make()
+        with monkeypatch.context() as edit, patch.object(core, "ask", wraps=core.ask) as calls:
+            edit.setattr(prim, "defn", lambda op: d if shared is True else make())
+            assert blocks.guarded(g)[a.producer] is b.producer
+        return sum(int(c.args[0].split()[1]) for c in calls.call_args_list if c.args[0].startswith("blocks.images "))
+
+    a, b, c = map(cost, (8, 16, 24))
+    assert 0 < b - a == c - b
 
 
 def test_fixed_count_evidence_is_shared_across_independent_consumers():

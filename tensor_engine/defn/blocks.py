@@ -151,12 +151,56 @@ def _leaf_axes(shape, labels):
     return result
 
 
+@fact
+def _image_key(out, index):
+    """Intern the movement DAG, including operand occurrences. Factories
+    can allocate fresh nodes around a shared bound count expression."""
+    from dataclasses import fields
+    nodes = term.walk(out, auxiliary=True)
+    order = {n: i for i, n in enumerate(nodes)}
+    code = []
+    for node in nodes:
+        if isinstance(node, term.Input):
+            code.append((term.Input, node.labels, node.index))
+        elif isinstance(node, term.Move):
+            ix = node.ix
+            slots = tuple(order[a] for a in node.args)
+            code.append((term.Move, node.labels, slots, type(ix),
+                         tuple(index.key(getattr(ix, f.name)) for f in fields(ix))))
+        else:
+            code.append(IdentityKey(node))
+    return tuple(code)
+
+
 def _images(op, definition, index, shapes=None, inferred=None, dimensions=None, runtime=None):
+    """Share a compiled image only at the same physical binding.
+    The index belongs to one placement pass and one dimension registry."""
+    from .memo import table
+    frames = tuple(index.key(x.physical_layout if shapes is None else shapes[x]) for x in op.inputs)
+    result = op.output.physical_layout if inferred is None else inferred
+    key = (index, _image_key(definition.out, index), frames, index.key(result), shapes is None,
+           op.param.shape if op.param is not None else None, runtime is not None)
+    cache = table(_compile_images)
+    if key not in cache:
+        dims, uses = [], set()
+        env = None if runtime is None else (runtime[0], uses)
+        ok = _compile_images(op, definition, index, shapes, inferred, dims, env)
+        cache[key] = ok, dims, uses
+    ok, dims, uses = cache[key]
+    if dimensions is not None:
+        dimensions.extend(dims)
+    if runtime is not None:
+        runtime[1].update(uses)
+    return ok
+
+
+def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime):
     """Project physical occurrence references and count expressions, not
     their lengths. A Mod without an extent references its actual operand,
     whereas a count reads the interpreter's last binding for the label."""
     nodes = term.walk(definition.out, auxiliary=True)
-    if not any(isinstance(n, term.Move) for n in nodes):
+    if not any(isinstance(n, term.Move) or isinstance(n, (term.Const, term.Draw)) and n.labels
+               for n in nodes):
         return True
     from .memo import table
     from ..physical_layout import fixed_extent
@@ -223,10 +267,10 @@ def _images(op, definition, index, shapes=None, inferred=None, dimensions=None, 
             x = pending.pop()
             if id(x) in slots:
                 continue
-            identity = (index, index.key(x)) if not bound and isinstance(x, tuple) else None
+            identity = (index, index.key(x)) if isinstance(x, tuple) else None
             if identity in certified:
                 slot = atom(certified[identity])
-            elif identity is not None and identity[1] in abstract:
+            elif not bound and identity is not None and identity[1] in abstract:
                 slot = abstract[identity[1]]
             elif isinstance(x, term.Label):
                 if bound and x in latest:
@@ -273,9 +317,14 @@ def _images(op, definition, index, shapes=None, inferred=None, dimensions=None, 
                     slot = 0
                 # Python proposes literals only. Require equality with
                 # each encoded subexpression before sharing across ops.
-                if operand and (value := fixed_extent(x)) is not x and isinstance(value, int):
-                    emit(f"= {slot} {atom(value)}")
-                    proposed[identity] = value
+                if (operand or bound) and slot:
+                    try:
+                        value = fixed_extent(x)
+                    except (ArithmeticError, ValueError):
+                        value = None  # the submitted count still requires its own domain proof
+                    if type(value) is int:
+                        emit(f"= {slot} {atom(value)}")
+                        proposed[identity] = value
             slots[id(x)] = x, slot
         return slots[id(root)][1]
 
@@ -331,6 +380,24 @@ def _images(op, definition, index, shapes=None, inferred=None, dimensions=None, 
             widths = _leaf_axes(op.param.shape, node.labels)
         else:
             widths = {}
+        if shapes is None and isinstance(node, (term.Draw, term.Const)) and node.labels:
+            # Like run._box, a scalar or a draw needs a length for every
+            # fresh label. A non-scalar table can supply its own frame.
+            shape = ()
+            if isinstance(node, term.Const) and not isinstance(node.value, Real):
+                if callable(node.value):
+                    return False
+                shape, _ = _table(IdentityKey(node.value))
+            if shape and not all(lab in latest for lab in node.labels):
+                widths = _leaf_axes(shape, node.labels)
+            else:
+                for lab in node.labels:
+                    if lab in latest:
+                        source[lab] = latest[lab]
+                    else:
+                        source[lab] = count(lab, bound=True)
+                        emit(f"= {source[lab]} {source[lab]}")
+                        required = True
         if isinstance(node, term.Move):
             # _move rebinds the first physical operand before every map,
             # even a Cat whose output drops the original part label.
@@ -865,14 +932,22 @@ class Bindings(NamedTuple):
     solved: Boundary | None
     source: Boundary | None
     requires_rebind: bool = False
+    portable: bool = False
+
+    def accepts(self, current):
+        if self.requires_rebind:
+            return False
+        if self.portable:
+            return current is None or not current.checks.joins
+        return current in (self.solved, self.source)
 
 
 @reading()
-def boundary(graph):
+def boundary(graph, *, retain_absence=False):
     """Reconstruct the structural key at each reading, including unobserved collection edits."""
     from ..primitives import of
     revision()
-    if not has_candidates(graph):
+    if not retain_absence and not has_candidates(graph):
         return None
     definitions = tuple(getattr(f, "__func__", f) for op in graph.ops for f in (of(op).defn,))
     records = ([(op, vars(op)) for op in graph.ops],
@@ -1127,8 +1202,9 @@ def check_binding(d, *, export=False, require_current=False):
     # Premise and scale traversals already own a fresh immutable reading.
     # An independent coefficient export always rebinds both graphs.
     with scope(fresh=True) if export else reading():
-        stale = (d.block_boundary != boundary(d.graph) or
-                 d.source is not None and d.source is not d.graph and d.source_block_boundary != boundary(d.source))
+        stale = (d.block_boundary != boundary(d.graph, retain_absence=d.block_boundary is not None) or
+                 d.source is not None and d.source is not d.graph and d.source_block_boundary !=
+                 boundary(d.source, retain_absence=d.source_block_boundary is not None))
     if stale:
         unavailable = "" if core.available() else f"{core.UNAVAILABLE.name}: "
         raise DerivationError(f"{unavailable}concat evidence changed since solving; derive again")
@@ -1169,7 +1245,8 @@ def check_rules(graph, rules, derivation=None, *, executing=False, ratios=None):
     else:
         import torch
         with reading(fresh=not executing), torch._C._DisableFuncTorch():
-            current = boundary(graph)
+            retained = any(b.solved is not None or b.source is not None for b in keys.values())
+            current = boundary(graph, retain_absence=retained)
             solved = [b.solved.checks for b in keys.values() if b.solved is not None]
             if not keys and current is not None:
                 # A plain empty dict can be a copy of parameter-free rules.
@@ -1180,7 +1257,7 @@ def check_rules(graph, rules, derivation=None, *, executing=False, ratios=None):
             parameters = frozenset().union(*(c.parameters for c in solved))
             runtime = frozenset().union(*(c.runtime for c in solved))
             available = {op.output.name for op in graph.ops if op.output.name in joins and _join(op) is not None}
-        invalid = (any(b.requires_rebind or current not in (b.solved, b.source) for b in keys.values()) or
+        invalid = (any(not b.accepts(current) for b in keys.values()) or
                    joins != available or not carrier.issubset(graph.tensors))
         checks = ExecutionChecks(joins, carrier, parameters, runtime) if joins else None
     mismatched = next((name for name, r in rules.items() if r.param != name), None)

@@ -1205,7 +1205,7 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
     # Neither whole operand has to vanish for a labelled contraction to vanish.
     tensors, parameters = blocks.region(derivation.graph)
     masks = onset(derivation.graph, zero, strict=False) if tensors else None
-    boundary = blocks.boundary(derivation.graph)
+    boundary = blocks.boundary(derivation.graph, retain_absence=derivation.block_boundary is not None)
     block_reading = (derivation.block_boundary is not None or boundary is not None or
                      derivation.phase_solution is not None or derivation.diagnostic_only is not None)
     unchanged = derivation.block_boundary == boundary

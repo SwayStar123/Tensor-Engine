@@ -685,7 +685,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     branches = factor_branches(derivation) if domains else {}
     # Portable data cannot reconstruct the live graph or its registered
     # factories. Never silently apply a graph-dependent cut after loading.
-    bound = derivation.block_boundary is not None or derivation.source_block_boundary is not None
+    solved = (derivation.phase_solution or derivation).block_boundary
+    bound = solved is not None and bool(solved.checks.joins)
     return {"schema_version": SCHEMA_VERSION, "base_sizes": sizes, "requires_block_evidence": bound, **domains,
             "provenance": {"computed": include_provenance, "method": "single-toggle ablation",
                            "stated_items": "global (not toggleable)",
@@ -870,7 +871,7 @@ def load_rules(data: Mapping) -> LoadedRules:
     if data.get("schema_version") != SCHEMA_VERSION:
         raise ValueError(f"unsupported rules schema version {data.get('schema_version')!r}")
     from .defn.blocks import Bindings, RuleMap
-    bindings = Bindings(None, None, requires_rebind=data.get("requires_block_evidence") is not False)
+    bindings = Bindings(None, None, requires_rebind=data.get("requires_block_evidence") is not False, portable=True)
     result = RuleMap(bindings)
     provenance = {}
     limits = tuple(_load_ray_limit(entry) for entry in data.get("ray_limits", ()))

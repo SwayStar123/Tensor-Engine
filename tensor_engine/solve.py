@@ -5372,7 +5372,12 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
     with _certifying(), scoped(init):     # every step reading the zero set: its own (`provenance.zero_set`)
         derivation = _derive(graph, assumptions, init_independent_of, init, limits=limits)
         derivation.source, derivation.unreached, derivation.unstepped = full, unreached, unstepped
-        derivation.source_block_boundary = adjoint_blocks.boundary(full)
+        derivation.source_block_boundary = adjoint_blocks.boundary(
+            full, retain_absence=derivation.block_boundary is not None)
+        if derivation.source_block_boundary is not None and derivation.block_boundary is None:
+            # Pruning the last candidate is a specific wiring, not a
+            # wildcard for arbitrary future graphs without a reader.
+            derivation.block_boundary = adjoint_blocks.boundary(graph, retain_absence=True)
         for name, why in invariant.items():
             if ZERO_PRODUCTS in why:
                 derivation.param_stated[name] = tuple(dict.fromkeys(derivation.param_stated.get(name, ()) + why))
@@ -9129,7 +9134,7 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward
     # An init-only report can expose exact zeros as None. Recompute the concrete
     # steady bound at these scales rather than feeding those markers to the sweep.
     if (forward is None and None not in d.forward.values()
-            and adjoint_blocks.boundary(d.graph) == d.block_boundary):
+            and adjoint_blocks.boundary(d.graph, retain_absence=d.block_boundary is not None) == d.block_boundary):
         forward = d.forward
     seed = _EvalContext(d.graph, a, d.evaluated_factors)
     seed.low = {t: low[t.name] for t in d.graph.tensors.values() if (low or {}).get(t.name) is not None}
