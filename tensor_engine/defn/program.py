@@ -277,6 +277,9 @@ def pair_count(t, scores):
                         "a joined visibility law retaining every constituent extent")
                 require(out.ix.out.sort == term.KEY, t, "a finite query count through this join")
                 sizes = (("add", *sizes),)
+            elif primitive.pair_restriction(op) is not None:
+                require(not any(visible_keys(a) for a in op.inputs), t,
+                        "a visibility intersection law for composed restrictions")
             require(sizes and all(n == sizes[0] for n in sizes), t, "a common finite key count")
             size = sizes[0]
             counts = visible_counts(x, MASKED)

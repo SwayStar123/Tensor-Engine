@@ -1102,3 +1102,22 @@ def test_joined_masks_need_constituent_extents(along, extra):
     out = t.Defn(t.softmax(z, axis, sink=t.Param((head,)) if extra else None))
     with pytest.raises(DerivationError, match="joined visibility"):
         g.define(out, [scores], "bad")
+
+
+@pytest.mark.parametrize("extra", [False, True])
+@pytest.mark.parametrize("outer", [2, 3])
+def test_nested_restrictions_need_an_intersection_law(extra, outer):
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    q, k = (g.input(name, d, encoding="dense") for name in ("q", "k"))
+    a = g.contract(q, k, d, "first")
+    inner = g.keymask(a, "inner", "window", count=5 - outer)
+    joined = g.keymask(inner, "outer", "window", count=outer)
+    key = t.Label("key", t.KEY)
+    x = t.Input((t.B, t.P, key), 0)
+    out = t.Defn(t.softmax(x, key, sink=t.Param(()) if extra else None))
+    with pytest.raises(DerivationError, match="visibility intersection"):
+        g.define(out, [joined], "bad")
+    # The same support expressed as a single window has an exact visibility law.
+    single = g.keymask(a, "single", "window", count=2)
+    assert g.define(out, [single], "clean").dims == single.dims
