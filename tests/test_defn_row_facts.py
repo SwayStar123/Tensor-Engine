@@ -722,3 +722,25 @@ def test_selection_premise_covers_score_gradient_underflow():
     assert torch.equal(dv, ev) and torch.equal(source, emitted)
     assert not ds.any() and es.any()
     assert any("score and value gradients" in s.statement for s in g.stated)
+
+
+def test_logit_port_binds_the_actual_activation_executor(monkeypatch):
+    from tensor_engine import torch_ops
+    from tensor_engine.primitives import of
+    g, h, x = _graph()
+    definition = t.Defn(_probabilities(t.co("abs", x)))
+    weights = g.define(definition, [h], "clean").producer
+    activation, = weights.inputs
+    z = torch.tensor([[[-1., 2.] * 4]], dtype=DT, requires_grad=True)
+
+    def expanded():
+        op = activation.producer
+        a = of(op).defn(op).executes_as([z], None, CTX)
+        return of(weights).defn(weights).executes_as([a], None, CTX)
+
+    source = interpret(definition, weights, [z], None, CTX)
+    torch.testing.assert_close(expanded(), source)
+    monkeypatch.setitem(torch_ops.ACTIVATIONS, "abs", lambda a: a)
+    assert not torch.allclose(expanded(), source)
+    with pytest.raises(DerivationError, match="executor"):
+        g.define(definition, [h], "bad")

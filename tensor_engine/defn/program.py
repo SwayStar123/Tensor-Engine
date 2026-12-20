@@ -60,6 +60,7 @@ class Reading:
     @memo.scope()
     def bind(self, graph, inputs, name, factor=ONE):
         for leaf in term.walk(self.source):
+            require(core.executor_matches(leaf), leaf, "the registered scalar executor")
             require(core.finite_literal(leaf), leaf, "finite scalar literals for a real-valued definition")
             require(labelled(leaf), leaf, "the same computation and labelled axes in the expanded definition")
         values = {}
