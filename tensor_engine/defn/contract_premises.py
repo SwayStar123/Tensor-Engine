@@ -4,9 +4,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from functools import cache
 
-from .. import measurable, provenance, rules, rulelang as r
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_FORWARD_PRODUCT_LAW, RANDOM_FORWARD_INDEPENDENCE,
-                           UNCORRELATED_SUMMED_COORDINATES, VANISHING_Z_DOT, Coherence)
+from .. import claims, core, measurable, provenance, rules, rulelang as r
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_FORWARD_PRODUCT_LAW, NONZERO_NORM_ROWS,
+                           RANDOM_FORWARD_INDEPENDENCE, UNCORRELATED_SUMMED_COORDINATES, VANISHING_Z_DOT, Coherence)
 from ..rulelang import Under
 from . import contractions, evidence, normalise, structure, term
 from .memo import fact
@@ -19,11 +19,7 @@ class Product:
     right: term.Input | term.Param
     stream: term.Input | None = None
     write: tuple[term.Input, term.Input] | None = None
-
-    @property
-    def scores(self):
-        return (any(l.sort == term.KEY and l not in self.left.labels for l in self.right.labels)
-                and any(l.sort == term.POSITION and l not in self.right.labels for l in self.left.labels))
+    scores: bool = False
 
     @property
     def feature_mix(self):
@@ -56,7 +52,13 @@ def product(out):
             if isinstance(a, term.Input):
                 return Product(contractions.summed(out), a, weight)
         case term.Ein(args=(term.Input() as a, term.Input() as b)):
-            return Product(contractions.summed(out), a, b)
+            ports = contractions.roles(out)
+            if ports is None:
+                return None
+            # A declared mixture binds the coefficient port even when its free side is empty.
+            if ports.query is not None:
+                a, b = ports.left, ports.right
+            return Product(ports.over, a, b, scores=ports.scores)
     return None
 
 
@@ -73,7 +75,11 @@ def certificates(out, primitive):
         return {s: independent_where_read for s in (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE)
                 if primitive._rests_on(s)}
     if p.scores and primitive._rests_on(CONTRACT_FORWARD_PRODUCT_LAW):
-        return {CONTRACT_FORWARD_PRODUCT_LAW: lambda facts, op: op.output.name in facts.product_laws}
+        def product_law(facts, op):
+            # Conditional source separation does not prove isotropic row moments.
+            return core.available() and op.output.name in facts.product_laws
+
+        return {CONTRACT_FORWARD_PRODUCT_LAW: product_law}
     if p.stream is not None or not isinstance(getattr(primitive, "rule_set", None), r.RuleSet):
         return {}
     uses = _uses(primitive.rule_set)
@@ -103,30 +109,42 @@ def certificates(out, primitive):
     return {UNCORRELATED_SUMMED_COORDINATES: uncorrelated_over}
 
 
+def _coefficient(node):
+    """A read that depends on the noise law of a coefficient gradient."""
+    if isinstance(node, (r.Claim, r.Scale)):
+        law = getattr(claims, node.name if isinstance(node, r.Claim) else node.claim, None)
+        if law and COEFFICIENT_GRADIENT_INDEPENDENCE in law.rests:
+            return law
+    return None
+
+
 def _adjoint(root):
-    """Expose the actual init and training guards of a direct coefficient reading."""
-    match root:
-        case Under(e=Under(e=body) as inner) if UNCORRELATED_SUMMED_COORDINATES in root.stated:
-            call = body.e if isinstance(body, r.MaxOf) else body
-            if (isinstance(call, r.Claim) and not call.present
-                    and call.name in ("COEFFICIENT_GRADIENT", "ATTEND_BACKWARD_PROBS")):
-                args = dict(call.args)
-                noise = args.get("noise")
-                match args.get("mean"):
-                    case r.Sum(parts=(r.Input(index=i), r.Scale(claim="EQUICORRELATED_SUM", name="effective",
-                            e=r.EffectiveCount(size=count, how=r.Str(name="gradient_coherence")), term=0))):
-                        pass
-                    case _:
-                        return None
-                if (isinstance(noise, r.Input) and noise.index == i and args.get("grad") is r.G
-                        and args.get("count") is count and inner.over is not None and root.over is not None):
-                    aligned = COEFFICIENT_GRADIENT_INDEPENDENCE in inner.stated and not inner.init_only
-                    return call, noise.index, aligned
+    """Bind the value, its effective-count mean and both guards at this use."""
+    if not (isinstance(root, Under) and UNCORRELATED_SUMMED_COORDINATES in root.stated
+            and isinstance(root.e, Under) and root.over is not None and root.e.over is not None):
+        return None
+    inner = root.e
+    call = inner.e.e if isinstance(inner.e, r.MaxOf) else inner.e
+    if not isinstance(call, r.Claim) or call.present or not (law := _coefficient(call)):
+        return None
+    args = dict(call.args)
+    noise = args.get("noise")
+    if not isinstance(noise, r.Input) or args.get("grad") is not r.G:
+        return None
+    match args.get("mean"):
+        case r.Sum(parts=(r.Input(index=i), r.Scale(e=r.EffectiveCount(
+                size=count, how=r.Str(name="gradient_coherence"))) as scale)) if i == noise.index:
+            common = r.common_part(count, scale.e.how)
+            reading = getattr(claims, scale.claim, None)
+            if (args.get("count") is count and scale.term == common.term and scale.name == common.name
+                    and reading is not None and reading.terms == getattr(claims, common.claim).terms):
+                aligned = COEFFICIENT_GRADIENT_INDEPENDENCE in inner.stated and not inner.init_only
+                return call, law, noise.index, aligned
     return None
 
 
 @cache
-def _uses(program, coefficient_only=False):
+def _uses(program, *, attainment=False):
     """All occurrences, including nested reads at any result. Zero denotes unbound scope.
     A shared subtree need only invalidate the certificate once."""
     uses, pending, seen = [], [], set()
@@ -136,8 +154,8 @@ def _uses(program, coefficient_only=False):
             if bound is None:
                 pending.append(root)
                 continue
-            call, noise, aligned = bound
-            if not coefficient_only or call.name == "COEFFICIENT_GRADIENT":
+            call, law, noise, aligned = bound
+            if not attainment or law.unattained:
                 # Preserve expression identity across the claim and both guards.
                 counts = {}
                 refs = [counts.setdefault(id(x), len(counts)) for x in
@@ -151,8 +169,7 @@ def _uses(program, coefficient_only=False):
             continue
         seen.add(id(node))
         if (isinstance(node, Under) and UNCORRELATED_SUMMED_COORDINATES in node.stated
-                or isinstance(node, r.Claim) and node.name == "COEFFICIENT_GRADIENT"
-                or isinstance(node, r.Scale) and node.claim == "COEFFICIENT_GRADIENT"):
+                or _coefficient(node)):
             uses.append("0")
         pending.extend(r.children(node))
     return tuple(uses)
@@ -218,10 +235,10 @@ def first_step_reads_along(out, xs, rule):
 
 
 def unattained_inputs(primitive, out, op, claim, graph):
-    from ..claims import COEFFICIENT_GRADIENT
-    if (claim.name == COEFFICIENT_GRADIENT.name and (p := product(out)) and p.feature_mix
+    if (claim.unattained and COEFFICIENT_GRADIENT_INDEPENDENCE in claim.rests
+            and (p := product(out)) and p.feature_mix
             and isinstance(getattr(primitive, "rule_set", None), r.RuleSet)):
-        uses = evidence.sequence(_uses(primitive.rule_set, coefficient_only=True))
+        uses = evidence.sequence(_uses(primitive.rule_set, attainment=True))
         w, v = p.coefficients()
         edges = [f"{w.index} {v.index} {int(p.stream is not None)}"]
         if p.write is not None:
@@ -230,6 +247,6 @@ def unattained_inputs(primitive, out, op, claim, graph):
         return frozenset(i for i in range(len(op.inputs))
                          if not evidence.proves("covered", evidence.sequence(edges), uses, i))
 
-    if (projection := normalise.parts(out)) and claim.name == f"{projection[1]}_norm_backward":
+    if claim.unattained and NONZERO_NORM_ROWS in claim.rests and (projection := normalise.parts(out)):
         return frozenset() if normalise.backward_entries(projection, graph) else frozenset({projection[0].index})
     return frozenset(range(max(1, len(op.inputs))))

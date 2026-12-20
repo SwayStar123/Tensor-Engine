@@ -90,6 +90,65 @@ def mixture_axis(out):
     return None
 
 
+class Roles(NamedTuple):
+    """Orient the two ports by incidence, independently of storage order."""
+    left: term.Term
+    right: term.Term
+    over: tuple[term.Label, ...]
+    query: term.Label | None = None
+    key: term.Label | None = None
+
+    @property
+    def attends(self):
+        return self.key in self.over
+
+    @property
+    def scores(self):
+        return self.query is not None and not self.attends
+
+
+@fact
+def roles(out):
+    a, b = out.args
+    over = summed(out)
+    if isinstance(a, term.Param):
+        a, b = b, a
+    if isinstance(b, term.Param):
+        return Roles(a, b, over)
+    left, right = set(a.labels), set(b.labels)
+    if (not set(over) <= left & right or not set(out.labels) <= left | right
+            or any(l.sort not in (term.BATCH, term.POSITION, term.KEY, term.FEATURE) for l in left | right)):
+        return None
+    exclusive = left ^ right
+    keys = [l for l in left | right if l.sort == term.KEY]
+    queries = [l for l in exclusive if l.sort == term.POSITION]
+    if len(keys) > 1 or len(queries) > 1:
+        return None
+    key = next(iter(keys), None)
+    if queries:
+        # A query varies only on the coefficient side. The key varies on
+        # both sides at a key sum, on the opposite side at a score.
+        query, = queries
+        if query in right:
+            a, b, left, right = b, a, right, left
+        if key not in right or left - right != {query}:
+            return None
+        if key in over:
+            if len(over) != 1 or any(l.sort != term.FEATURE for l in right - left):
+                return None
+        elif right - left != {key} or any(l.sort != term.FEATURE for l in over):
+            return None
+        return Roles(a, b, over, query, key)
+    # A mixture may carry a key on the values only. Otherwise the output
+    # orders coefficient targets before the values' free features.
+    if key in left & right or any(l.sort != term.FEATURE for l in (*over, *exclusive) if l != key):
+        return None
+    first = next((l for l in out.labels if l in exclusive), None)
+    if key in left or key is None and (right < left or left - right and first in right):
+        a, b = b, a
+    return Roles(a, b, over, key=key)
+
+
 class Pairs(NamedTuple):
     scores: bool = False
     weights: tuple = ()
@@ -108,24 +167,20 @@ def pairs(defn):
         out = out.args[0]
     if not isinstance(out, term.Ein) or len(out.args) != 2 or not all(isinstance(a, term.Input) for a in out.args):
         return Pairs()
-    a, b = out.args
+    ports = roles(out)
+    if ports is None or ports.query is None:
+        query = next((l for l in out.labels if l.sort == term.POSITION), None)
+        keys = [l for l in out.labels if l.sort == term.KEY]
+        if query is None or len(keys) != 1:
+            return Pairs()
+        return Pairs(carried=tuple(x.index for x in out.args if query in x.labels and keys[0] in x.labels))
+    a, b = ports.left, ports.right
     shared = tuple(l.dim for l in a.labels if l.sort == term.FEATURE and l in b.labels and l in out.labels)
-    keys = {k for k in (*a.labels, *b.labels) if k.sort == term.KEY}
-    if len(keys) != 1:
-        return Pairs()
-    k, = keys
-    if k not in out.labels:
-        from .key_sum import over_keys
-        if not scaled and over_keys(out, a, b, secondary=True):
-            return Pairs(weights=(a.index, b.index), heads=((b.index, shared),) if shared else ())
-        return Pairs()
-    query = next((q for q in out.labels if q.sort == term.POSITION), None)
-    if query is None:
-        return Pairs()
-    if (query in a.labels and k not in a.labels and k in b.labels and query not in b.labels
-            and tuple(l for l in a.labels if l != query) == tuple(l for l in b.labels if l != k)):
-        return Pairs(scores=True, heads=tuple((x.index, shared) for x in out.args) if shared else ())
-    return Pairs(carried=tuple(x.index for x in out.args if query in x.labels and k in x.labels))
+    if ports.attends:
+        if scaled:
+            return Pairs()
+        return Pairs(weights=(a.index, b.index), heads=((b.index, shared),) if shared else ())
+    return Pairs(scores=True, heads=tuple((x.index, shared) for x in out.args) if shared else ())
 
 
 def contracts_joined_axis(op, readers) -> bool:

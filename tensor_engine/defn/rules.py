@@ -16,7 +16,6 @@ from functools import cache
 from .. import rulelang as r
 from ..activations import ACTIVATIONS
 from ..errors import DerivationError
-from ..exponents import ONE
 from ..assumptions import Stated, MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
 from ..rulelang import G, ONE_, SIGMA, Acting, Cat, MaxOf, Var, claim, present
 from . import contractions, program, structure, term
@@ -267,13 +266,15 @@ def softmax_parts(t):
 
 def _contraction(t, product, visit):
     from . import key_sum, matrix
-    a, b = product.args
+    ports = contractions.roles(product)
+    require(ports, t, "a joint sum law for these free and contracted axes")
+    a, b = ports.left, ports.right
     scaled = product is not t
     if isinstance(b, term.Param):
         # A fresh declaration has no storage slots yet. Allocate the builder's output side first.
         weight = b
         if not b.slots:
-            read = contractions.summed(product)
+            read = ports.over
             written = tuple(l for l in product.labels if l not in a.labels)
             require(b.labels in (written + read, read + written), t, "a full input and output side for the matrix action")
             weight = replace(b, labels=written + read, slots=matrix.slots(written, read))
@@ -285,26 +286,14 @@ def _contraction(t, product, visit):
         build = program.matmul(replace(product, args=(a, weight)), scaled, frames)
         return Reading(t, (visit(source),), build, summary(matrix.contraction, 1), b,
                        domain=lambda op: matrix.applies(op, product, source))
-    if a.labels == b.labels:
-        multiplied = term.co("mul", a, b)
-        if product.labels == multiplied.labels:
-            return visit(multiplied)
-        bound = contractions.summed(product)
-        reduced = term.red("sum", bound, multiplied)
-        require(reduced.labels == product.labels, t, "a supported output permutation for this contraction")
-        return visit(reduced)
-    args = visit(a), visit(b)
-    if not scaled and key_sum.over_keys(product, a, b):
-        return Reading(t, args, lambda g, n, k, p, v: g.attend(p, v, n),
-                       summary(key_sum.key_sum, 2), domain=lambda op: (
-                           a.labels[1].count == op.attrs["queries"] and a.labels[2].count == op.attrs["keys"]))
-    over = contractions.summed(product)
-    if (over and a.labels[:2] == b.labels[:2] == (term.B, term.P)
-            and a.labels[2:2 + len(over)] == b.labels[2:2 + len(over)] == over
-            and product.labels == (*a.labels[:2], *a.labels[2 + len(over):], *b.labels[2 + len(over):])):
-        return Reading(t, args, lambda g, n, k, w, v: g.mix(w, v, tuple(l.dim for l in over), n,
-                                                           scale=k if scaled else ONE))
-    require(False, t, "a Gram law for this contraction and its two adjoint sums")
+    if not ports.over:
+        require(a.labels == b.labels == product.labels, t, "a broadcast product and its adjoint sums")
+        return visit(term.co("mul", a, b))
+    transfer = domain = None
+    if ports.attends:
+        transfer = summary(key_sum.key_sum, 2)
+        domain = lambda op: ports.query.count == op.attrs["queries"] and ports.key.count == op.attrs["keys"]
+    return Reading(t, (visit(a), visit(b)), program.contraction(product, ports, scaled), transfer, domain=domain)
 
 
 def _fold(t, visit):

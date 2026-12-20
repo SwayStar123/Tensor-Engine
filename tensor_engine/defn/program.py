@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from ..errors import DerivationError
@@ -55,6 +55,8 @@ class Reading:
     def bind(self, graph, inputs, name, factor=ONE):
         for leaf in term.walk(self.source):
             require(labelled(leaf), leaf, "the same computation and labelled axes in the expanded definition")
+        keys = {l for node in term.walk(self.node) if isinstance(node, term.Ein)
+                for a in node.args for l in a.labels if l.sort == term.KEY}
         values = {}
         resources = set()
         number = 0
@@ -71,7 +73,7 @@ class Reading:
                 require(0 <= t.index < len(inputs), t, f"input {t.index}")
                 x = inputs[t.index]
                 require(graph.tensors.get(x.name) is x and x.dims == dims(t), t, "matching graph input dimensions")
-                require(placed(x, t), t, "one label per recorded physical input axis")
+                require(placed(x, _storage(t, keys)), t, "one label per recorded physical input axis")
                 values[cell] = x
                 return x
             xs = tuple(apply(a) for a in cell.operands)
@@ -95,7 +97,8 @@ class Reading:
             op = y.producer
             from ..primitives.base import term_for
             definition = term_for(of(op), op)
-            require(op.inputs == xs and y.dims == dims(t) and agrees(cell, definition.out, op),
+            actual = _pair_axes(cell, definition.out, keys)
+            require(op.inputs == xs and y.dims == dims(t) and agrees(cell, actual, op),
                     t, "the same computation and labelled axes in the expanded definition")
             from .rules import instantiate
             instantiate(op, definition.out, of(op).rule_set, requested=cell)
@@ -147,6 +150,62 @@ def projection(t, parts):
                 "a fixed floor and a trailing feature statistic")
         return g.norm(x, name, gain=gain is not None, over=over, gain_dims=dims(gain) if gain else None,
                       kind=kind, eps=eps, clamp=clamp, constant_gain=constant)
+    return build
+
+
+def _storage(port, keys):
+    """KEY is a position on the stored input; the contraction binds its local role."""
+    if keys.isdisjoint(port.labels):
+        return port
+    return replace(port, labels=tuple(replace(l, sort=term.POSITION) if l in keys else l
+                                      for l in port.labels))
+
+
+def _pair_axes(cell, actual, keys):
+    """An entrywise instruction stores both members of a pair as positions.
+    Transport the key role without changing any axis occurrence or extent."""
+    from .canonical import rebuild
+    labels = cell.source.labels
+    if not keys or not isinstance(actual, term.Co) or len(actual.labels) != len(labels):
+        return actual
+    roles = {a: replace(a, sort=term.KEY) for a, b in zip(actual.labels, labels)
+             if a.sort == term.POSITION and b in keys}
+    if not roles:
+        return actual
+    nodes = {}
+    for x in term.walk(actual):
+        if not isinstance(x, (term.Input, term.Co, term.Fac, term.Const)) or x.labels and x.labels != actual.labels:
+            return actual
+        nodes[x] = replace(rebuild(x, nodes), labels=tuple(roles.get(l, l) for l in x.labels))
+    return nodes[actual]
+
+
+def contraction(product, ports, scaled):
+    """Bind the role counts to a shipped sum. Correspondence checks the actual axis incidences."""
+    from .run import is_run
+    require(all(sum(map(is_run, a.labels)) <= 1 for a in product.args), product,
+            "at most one variable-width position axis per operand")
+    over = tuple(l.dim for l in ports.over)
+
+    def build(g, name, factor, a, b):
+        from .. import core
+        require(core.available(), product, "verified contraction moments or a stated joint law")
+        scale = factor if scaled else ONE
+        try:
+            if ports.attends:
+                require(not scaled, product, "a scaled key sum law")
+                return g.attend(a, b, name)
+            require(all(over), product, "a feature count for the summed axes")
+            if ports.scores:
+                return g.contract(a, b, over, name, scale=scale)
+            keys = None
+            if ports.key is not None:
+                from ..primitives import softmax
+                from ..primitives.base import ZERO
+                keys = softmax.pairs_of(g, b, None, None, ZERO).keys
+            return g.mix(a, b, over, name, scale=scale, keys=keys)
+        except ValueError as exc:
+            require(False, product, f"a contraction kernel for these feature axes: {exc}")
     return build
 
 
