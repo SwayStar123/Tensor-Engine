@@ -213,12 +213,19 @@ def _extent(expr, axes, memo=None):
     """Substitute one axis binding into a count DAG without expanding shared children."""
     from .memo import map_tuples
 
+    def reference(item):
+        # An unbound label takes its own extent, just as in run._count.
+        if isinstance(item, term.Label) and item not in axes and item.extent != "infer":
+            return item.extent
+
     def bind(item):
         if not isinstance(item, term.Label):
             return item
+        if item not in axes:
+            return item.dim if item.extent == "infer" else item.extent
         values = axes[item]
         return values[0] if len(values) == 1 else ("mul", *values)
-    return map_tuples(expr, bind, memo=memo)
+    return map_tuples(expr, bind, memo=memo, reference=reference)
 
 
 def _windows(ix, source):

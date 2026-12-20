@@ -822,8 +822,18 @@ def _compatible(op, nodes, actual=None):
     Einstein product. Zero is reserved for unknown lengths. Run arities
     are exact and never singleton-broadcast, so use codes above two."""
     from ..physical_layout import fixed_extent
-    rows = defaultdict(list)
+    rows, operands = defaultdict(list), {}
     for node in nodes:
+        if isinstance(node, term.Move) and isinstance(node.ix, term.Cat):
+            # Cat itself never broadcasts. Copying leading rows, when
+            # present, is a separate movement before the Cat. Require
+            # exact sizes (codes above two) for every direct operand.
+            axes = node.ix.axes or (node.ix.out,) * len(node.args)
+            for arg, axis in zip(node.args, axes, strict=True):
+                for (lab, i), size in operands.get(arg, {}).items():
+                    if lab != axis:
+                        rows[node, lab, i].append(size + 2 if size else 0)
+            continue
         if isinstance(node, term.Input):
             x = op.inputs[node.index]
             shape = x.physical_layout or x.placement if actual is None else actual[0][node.index].shape
@@ -833,6 +843,7 @@ def _compatible(op, nodes, actual=None):
             continue
         if shape is None:
             continue
+        operands[node] = {}
         offset = 0
         for label, n in spread_axes(len(shape), node.labels):
             rows[label, None].append(n + 3)
@@ -841,7 +852,9 @@ def _compatible(op, nodes, actual=None):
                     size = size.extent
                 elif isinstance(size, tuple):
                     size = fixed_extent(size)
-                rows[label, i].append(int(size) + 1 if isinstance(size, int) else 0)
+                code = int(size) + 1 if isinstance(size, int) else 0
+                rows[label, i].append(code)
+                operands[node][label, i] = code
             offset += n
     shared = [sequence(row) for row in rows.values() if len(row) > 1]
     return not shared or core.ask(f"blocks.broadcast {sequence(shared)}") == "true"

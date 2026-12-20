@@ -4079,3 +4079,76 @@ def test_attribute_ownership_and_evidence_do_not_recurse_with_extent_depth():
     assert blocks.boundary(g) is not None
     d = te.derive_for(g, te.ADAM)
     assert te.parameterize(d, te.ADAM)["W"].lr is None
+
+
+def test_a_radix_can_read_its_size_from_a_locally_defined_label(monkeypatch):
+    from tensor_engine.defn import blocks
+    g = te.Graph()
+    p, j, r = [g.dim(k, base_size=n) for k, n in zip("pjr", (2, 4, 3))]
+    x = g.input("x", p, encoding="dense")
+    w = g.linear(x, p, "W")
+    u = g.reshape(w, (p,), "piece")
+    a = g.concat([g.zero(w), u], (j,), "A")
+    z = g.linear(x, (p, r), "Z")
+    b = g.concat([z, g.zero(z)], (j, r), "B")
+    g.loss(g.mix(a, b, j, "y"), MSE)
+    for tensor in g.tensors.values():
+        tensor.layout = ("batch", 2, *tensor.dims)
+    prim = primitives.of(u.producer)
+    labels = prim.defn(u.producer).out.labels
+    new = t.Label("new", t.POSITION, width=1, extent=2)
+    alias = t.Label("alias", t.POSITION, width=1, extent=2)
+    value = t.move((labels[0], new, labels[-1]), t.Radix((labels[1],), (new,), (alias,)), t.Input(labels, 0))
+
+    def view(op):
+        return t.Defn(value, lambda xs, w, ctx: interpret(t.Defn(value), op, xs, w, ctx))
+
+    monkeypatch.setattr(prim, "defn", view)
+    data = torch.arange(4.).reshape(1, 2, 2)
+    torch.testing.assert_close(interpret(view(u.producer), u.producer, [data], None, None), data)
+    assert blocks.guarded(g)[a.producer] is b.producer
+    assert te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W"].lr is None
+
+
+def test_a_position_join_cannot_broadcast_the_batch_after_a_frozen_contraction():
+    from tensor_engine.torch_model import GraphModel, Shape
+    g, y = _two_blocks()
+    x = g.input("extra", y.dims, encoding="dense")
+    z = g.concat([y, x], y.dims, "joined", along="positions", physical_axis=1)
+    g.loss(z, MSE)
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    assert rules["Z"].lr is None
+    model = GraphModel(g, d, rules, Shape({k: v.base_size for k, v in g.dims.items()}, {}, {}))
+
+    def run(batch):
+        return model(None, inputs={"x": torch.ones(1, 2, 2), "extra": torch.ones(batch, 2, 3)})[0][0]
+
+    assert run(1).shape == (1, 4, 3)
+    with pytest.raises(DerivationError, match="joined: executed input shape"):
+        run(2)
+
+
+def test_portable_rule_validation_does_not_render_a_shared_count_as_a_tree():
+    from tensor_engine.defn import blocks
+    from tensor_engine.rules_data import export_rules, load_rules
+
+    class Counted(int):
+        visits = 0
+
+        def __repr__(self):
+            Counted.visits += 1
+            return super().__repr__()
+
+    g = te.Graph()
+    p = g.dim("p", base_size=2)
+    w = g.linear(g.input("x", p, encoding="dense"), p, "W")
+    g.loss(w, MSE)
+    d = te.derive_for(g, te.ADAM)
+    rules = load_rules(export_rules(d, te.parameterize(d, te.ADAM), optimizer=te.ADAM, base_sizes={})).rules
+    size = Counted(1)
+    for _ in range(12):
+        size = ("floordiv", ("add", size, size), 2)
+    w.producer.attrs["physical_shape"] = ("batch", size, p)
+    assert blocks.check_rules(g, rules) is None
+    assert Counted.visits <= 1

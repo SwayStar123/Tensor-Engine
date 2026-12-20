@@ -207,7 +207,7 @@ class CountMemo(dict):
         return changed
 
 
-def map_tuples(root, leaf, *, terminal=None, memo=None):
+def map_tuples(root, leaf, *, terminal=None, memo=None, reference=None):
     """Substitute leaves once per occurrence identity without unrolling count DAGs."""
     done = {} if memo is None else memo
     pending = [root]
@@ -215,7 +215,12 @@ def map_tuples(root, leaf, *, terminal=None, memo=None):
         item = pending.pop()
         if id(item) in done:
             continue
-        if type(item) is not tuple or terminal is not None and terminal(item):
+        if reference is not None and (target := reference(item)) is not None:
+            if id(target) not in done:
+                pending.extend([item, target])
+                continue
+            value = done[id(target)]
+        elif type(item) is not tuple or terminal is not None and terminal(item):
             value = leaf(item)
         else:
             missing = [v for v in item if id(v) not in done]

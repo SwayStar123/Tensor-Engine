@@ -974,8 +974,13 @@ class Graph:
     def _content_key(self) -> tuple:
         """The graph's whole content (ops, their wiring, names, dims, attributes, pair counts and parameter
         declarations; the loss, returned and unit-scale tensors; the depth ties): ops are mutated in place."""
+        from .defn.memo import snapshot
+        # Checking the live graph of loaded rules must not render a shared
+        # layout expression as a tree. Keep the existing table display keys.
+        attrs, tables = snapshot([op.attrs for op in self.ops], structural=True)
         return (tuple((id(op), op.kind, op.output.name, op.output.dims, tuple((id(t), t.dims) for t in op.inputs),
-                       repr(op.param), repr(op.attrs), repr(op.own_pairs)) for op in self.ops),
+                       repr(op.param), repr(op.own_pairs)) for op in self.ops),
+                attrs, tuple(repr(t.value) for t in tables),
                 tuple(map(id, self.loss_inputs)), tuple(map(id, self.return_inputs)), tuple(map(id, self.unit_tensors)),
                 tuple(sorted(self.depth_tied)))
 
