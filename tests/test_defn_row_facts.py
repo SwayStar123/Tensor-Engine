@@ -180,7 +180,8 @@ def _coefficients(g, y, mass=True):
         assert any("smooth live exponential rows" == s.name for s in d.stated)
     rules = parameterize(d, ADAM)
     assert set(rules) == set(g.params) and all(not r.refused for r in rules.values())
-    return {k: (r.init_std, r.multiplier, r.lr) for k, r in rules.items()}, d.numeric_scales
+    return {k: (r.init_std, r.multiplier, r.lr, r.eps, r.weight_decay, r.one_minus_beta1, r.one_minus_beta2)
+            for k, r in rules.items()}, d.numeric_scales
 
 
 def _graph():
@@ -305,11 +306,12 @@ def _selected(define, normalized, compound):
             w = t.co("div", w, t.co("add", t.Const((), 0.), t.red("sum", (member,), w)))
         out = t.ein((t.B, t.P, feature), v, w)
         if normalized:
-            out = t.co("mul", t.Const((), 1.), out)
+            out = t.co("mul", t.Const((), 2.), out)
         y = g.define(t.Defn(out), [scores, values], "probe")
     else:
         from tensor_engine import Mono
-        y = g.route(scores, values, n, Mono(), "probe", top_base_size=2, normalize=normalized)
+        y = g.route(scores, values, n, Mono(), "probe", top_base_size=2, normalize=normalized,
+                    base_scale=2. if normalized else 1.)
     return _coefficients(g, y, define and compound is True)
 
 
@@ -394,7 +396,7 @@ def test_uncertified_selector_reordering_refuses(monkeypatch):
     with pytest.raises(DerivationError, match="same computation"):
         g.define(t.Defn(out), [s, v], "probe")
 
-def test_live_max_ties_have_the_same_pullback_but_smoothness_is_not_inferred():
+def test_live_max_ties_have_the_same_pullback():
     op, x, z = inputs()
     z = torch.ones_like(z, requires_grad=True)
     over = x.labels[-1:]
