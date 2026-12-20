@@ -13,7 +13,7 @@ from ..exponents import Mono, mono_max, representation
 from ..graph import Dim
 from . import diff, layout, normalise, reads, scalar, term
 from .evidence import sequence
-from .memo import (IdentityKey, TupleIndex, data_pass, dependent, fact, per_pass, reading, revision, scope, snapshot,
+from .memo import (CountMemo, IdentityKey, TupleIndex, data_pass, dependent, fact, per_pass, reading, revision, scope, snapshot,
                    table_key, term_for, watch)
 from .run import spread_axes
 
@@ -159,7 +159,7 @@ def _images(op, definition, index, shapes=None, inferred=None, dimensions=None):
     if not any(isinstance(n, term.Move) for n in nodes):
         return True
     program, frames, latest, static = ["?"], {}, {}, {}
-    abstract, dependencies = {}, {}
+    abstract, dynamic = {}, CountMemo(term.Label)
     required, result = False, None
 
     def emit(instruction):
@@ -185,32 +185,14 @@ def _images(op, definition, index, shapes=None, inferred=None, dimensions=None):
             return 0
         return emit(f"s {source} " + " ".join(map(optional, bounds)))
 
-    def bindings(root):
-        """Only labels that occur in the count expression can change its binding."""
-        pending = [root]
-        while pending:
-            x = pending.pop()
-            if id(x) in dependencies:
-                continue
-            if isinstance(x, tuple):
-                missing = [v for v in x if id(v) not in dependencies]
-                if missing:
-                    pending.extend([x, *missing])
-                    continue
-                labels = frozenset().union(*(dependencies[id(v)] for v in x))
-            else:
-                labels = (x,) if isinstance(x, term.Label) else ()
-            dependencies[id(x)] = labels
+    def remember(frame):
+        for label, slot in frame.items():
+            if latest.get(label) != slot:
+                dynamic.rebind(label)
+                latest[label] = slot
 
     def count(root, *, bound=False, operand=False):
-        if bound:
-            bindings(root)
-
-        def key(x):
-            if bound and (labs := dependencies[id(x)]):
-                return id(x), tuple(latest.get(l) for l in labs)
-            return id(x)
-
+        slots = dynamic if bound else static
         if operand and isinstance(root, tuple):
             # An input length can be arbitrary. Use the same variable for
             # that subexpression in every target, rather than re-encoding
@@ -223,7 +205,7 @@ def _images(op, definition, index, shapes=None, inferred=None, dimensions=None):
         pending = [root]
         while pending:
             x = pending.pop()
-            if key(x) in static:
+            if id(x) in slots:
                 continue
             if not bound and isinstance(x, tuple) and index.key(x) in abstract:
                 slot = abstract[index.key(x)]
@@ -237,11 +219,11 @@ def _images(op, definition, index, shapes=None, inferred=None, dimensions=None):
             else:
                 kind, *args = x
                 subs = args[:1] if kind == "slice" else args
-                missing = [v for v in subs if key(v) not in static]
+                missing = [v for v in subs if id(v) not in slots]
                 if missing:
                     pending.extend([x, *missing])
                     continue
-                operands = [static[key(v)][1] for v in subs]
+                operands = [slots[id(v)][1] for v in subs]
                 if kind == "slice":
                     slot = window(operands[0], args[1:])
                 elif kind == "add" and operands:
@@ -252,8 +234,8 @@ def _images(op, definition, index, shapes=None, inferred=None, dimensions=None):
                     slot = emit(f"/ {operands[0]} {operands[1]}")
                 else:
                     slot = 0
-            static[key(x)] = x, slot
-        return static[key(root)][1]
+            slots[id(x)] = x, slot
+        return slots[id(root)][1]
 
     def changes(ix, source):
         if isinstance(ix, term.Bc):
@@ -286,10 +268,13 @@ def _images(op, definition, index, shapes=None, inferred=None, dimensions=None):
             widths = _leaf_axes(op.param.shape, node.labels)
         else:
             widths = {}
-        if isinstance(node, term.Move) and not isinstance(node.ix, term.Cat):
-            source = frames[node.args[0]]
-            latest.update(source)  # _move rebinds its operand before evaluating counts
-            writes = dict(changes(node.ix, source))
+        if isinstance(node, term.Move):
+            # _move rebinds the first physical operand before every map,
+            # even a Cat whose output drops the original part label.
+            remember(frames[node.args[0]])
+            if not isinstance(node.ix, term.Cat):
+                source = frames[node.args[0]]
+                writes = dict(changes(node.ix, source))
         frame = {}
         for label in node.labels:
             if label in writes:
@@ -308,7 +293,7 @@ def _images(op, definition, index, shapes=None, inferred=None, dimensions=None):
                 frame[label] = target
             else:
                 frame[label] = source[label] if label in source else count(widths.get(label), operand=True)
-        latest.update(frame)
+        remember(frame)
         frames[node] = frame
     return not required or core.ask(f"blocks.images {sequence(program)}") == "true"
 
@@ -1054,7 +1039,12 @@ def check_rules(graph, rules):
     A mapping may contain rules from several readings; check each distinct key once."""
     from ..errors import DerivationError
     keys = {id(r.block_bindings): r.block_bindings for r in rules.values() if r.block_bindings}
-    if keys:
+    if not keys:
+        return None
+    if graph is None:
+        invalid = any(b.requires_rebind or b.solved is not None or b.source is not None for b in keys.values())
+        checks = None
+    else:
         import torch
         with scope(fresh=True), reading(), torch._C._DisableFuncTorch():
             current = boundary(graph)
@@ -1062,12 +1052,13 @@ def check_rules(graph, rules):
             joins = frozenset().union(*(c.joins for c in solved))
             carrier = frozenset().union(*(c.carrier for c in solved))
             available = {op.output.name for op in graph.ops if op.output.name in joins and _join(op) is not None}
-        if (any(b.requires_rebind or current not in (b.solved, b.source) for b in keys.values()) or
-                joins != available or not carrier.issubset(graph.tensors)):
-            raise DerivationError("concat evidence changed since rule export or is unavailable after loading; derive again")
-        if joins:
-            return ExecutionChecks(joins, carrier)
-    return None
+        invalid = (any(b.requires_rebind or current not in (b.solved, b.source) for b in keys.values()) or
+                   joins != available or not carrier.issubset(graph.tensors))
+        checks = ExecutionChecks(joins, carrier) if joins else None
+    if invalid:
+        raise DerivationError("concat evidence changed since rule export or is unavailable after loading; "
+                              "derive again and supply the matching graph")
+    return checks
 
 
 def check_execution(op, xs, weight, checks, size, factor):

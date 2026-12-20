@@ -540,7 +540,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     for name, found in statuses(d, rules, read).items():
         rules[name].verification = found
     from .defn.blocks import Bindings
-    bindings = Bindings(d.block_boundary, d.source_block_boundary if d.source is not None else d.block_boundary)
+    distinct = d.source is not None and d.source is not d.graph
+    bindings = Bindings(d.block_boundary, d.source_block_boundary if distinct else d.block_boundary)
     for name, rule in rules.items():        # a hint on executing the rule, not a claim it computes from
         rule.block_bindings = bindings
         rule.ray_limits = d.ray_limits

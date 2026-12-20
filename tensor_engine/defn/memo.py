@@ -150,6 +150,37 @@ def invalidate(owner=None, key=None):
         state.alive.clear()
 
 
+class CountMemo(dict):
+    """Cache count nodes by identity. A changed label invalidates only
+    the nodes above its occurrences, via direct edges, not transitive sets."""
+
+    def __init__(self, label):
+        super().__init__()
+        self.label = label
+        self.parents = {}
+        self.occurrences = {}
+        self.nodes = {}
+
+    def __setitem__(self, key, entry):
+        if key not in self.nodes:
+            x = self.nodes[key] = entry[0]
+            if isinstance(x, self.label):
+                self.occurrences.setdefault(x, []).append(key)
+                self.parents.setdefault(id(x.extent), []).append(key)
+            elif isinstance(x, tuple):
+                for v in x[1:]:
+                    self.parents.setdefault(id(v), []).append(key)
+        super().__setitem__(key, entry)
+
+    def rebind(self, label):
+        todo = list(self.occurrences.get(label, ()))
+        while todo:
+            key = todo.pop()
+            if key in self:
+                del self[key]
+                todo.extend(self.parents.get(key, ()))
+
+
 def map_tuples(root, leaf, *, terminal=None, memo=None):
     """Substitute leaves once per occurrence identity without unrolling count DAGs."""
     done = {} if memo is None else memo

@@ -1504,6 +1504,49 @@ def test_portable_rules_do_not_claim_to_carry_live_block_evidence():
     assert te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W"].lr == te.Mono()
 
 
+def test_stock_optimizers_cannot_skip_a_parameter_on_unchecked_block_rules():
+    from tensor_engine.rules_data import export_rules, load_rules
+    from tensor_engine.torch_bridge import param_groups
+    g, y = _two_blocks()
+    g.loss(y, MSE)
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    loaded = load_rules(export_rules(d, rules, optimizer=te.ADAM, base_sizes={})).rules
+    params = {"W": torch.nn.Parameter(torch.ones(2, 2))}
+
+    def groups(r, graph=None, stock=True):
+        return param_groups(params, r, {}, .01, base_betas=(.9, .999), stock=stock,
+                            optimizer=None if stock else te.ADAM, graph=graph)
+
+    for stock in (False, True):
+        assert groups(rules, g, stock) == []
+        with pytest.raises(DerivationError, match="unavailable after loading"):
+            groups(loaded, g, stock)
+    for r in (rules, loaded):
+        with pytest.raises(DerivationError, match="matching graph"):
+            groups(r)
+    a = g.tensors["A"].producer
+    a.inputs = a.inputs[::-1]
+    with pytest.raises(DerivationError, match="concat evidence changed"):
+        groups(rules, g)
+
+
+def test_an_evaluation_has_no_second_unbound_source():
+    from tensor_engine.defn import blocks
+    g, _ = _mix()
+    d = te.derive_for(g, te.ADAM)
+    evaluated = solve.evaluate(g, d.scales, d.assumptions)
+    rules = te.parameterize(evaluated, te.ADAM)
+    assert blocks.check_rules(g, rules) and rules["W1"].eps == te.Mono.of(width=-1)
+    op = g.loss_inputs[0].producer
+    a, b = op.inputs
+    op.inputs = (a, g.input("initial", b.dims, encoding="dense"))
+    g.loss(b, MSE)
+    with pytest.raises(DerivationError, match="concat evidence changed"):
+        blocks.check_rules(g, rules)
+    assert te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W1"].eps == te.Mono()
+
+
 def test_a_fully_pruned_pair_has_no_solved_execution_obligations():
     from tensor_engine.torch_model import GraphModel, Shape
     g, _ = _two_blocks()
@@ -2900,9 +2943,39 @@ def test_symbolic_position_dags_reach_derivation_without_unfolding(monkeypatch):
     assert max(widths) < 256 and len(widths) < 256
 
 
+@pytest.mark.parametrize("declared", [1, 2])
+def test_cat_rebinds_its_first_input_before_later_counts(declared):
+    from tensor_engine.defn import blocks
+    g = te.Graph()
+    p, j, k, singleton = [g.dim(name, base_size=n) for name, n in zip("pjks", (2, 4, declared, 1))]
+    a, b, c = map(t.feature, (p, j, k))
+    xs = [g.input(name, d, encoding="dense") for name, d in zip("xyz", (p, p, singleton))]
+    for x in xs:
+        x.layout = ("batch", 1, *x.dims)
+    u, v, w = [t.Input((t.B, t.P, a), i) for i in range(3)]
+    cat = t.move((t.B, t.P, b), t.Cat(b, (a, a)), u, v)
+    view = t.move((t.B, t.P, c), t.Mod(b, c, extent=a), cat)
+    d = t.Defn(t.co("mul", view, w))
+    op = SimpleNamespace(inputs=xs, output=g.input("out", (k, singleton), encoding="dense"), param=None)
+    actual = interpret(d, op, [torch.ones(1, 1, n) for n in (2, 2, 1)], None, None)
+    assert actual.shape == (1, 1, 2, 1)
+    assert blocks._partitions(op, d, {}, None)
+    assert blocks._images(op, d, blocks.TupleIndex()) == (declared == 2)
+
+
+def test_runtime_count_memo_tracks_shape_rebindings():
+    p = t.Label("pos", t.POSITION, width=1)
+    x = t.Input((t.B, p), 0)
+    count = ("add", p, 1)
+    for _ in range(3):
+        x = t.move(x.labels, t.Mod(p, p, extent=count), x)
+    result = interpret(t.Defn(x), None, [torch.tensor([[2., 3.]])], None, None)
+    assert result.tolist() == [[2., 3., 2., 2., 2.]]
+
+
 @pytest.mark.parametrize("reference", [False, True])
 def test_repeated_movements_share_their_bound_count_program(reference):
-    from tensor_engine.defn import blocks
+    from tensor_engine.defn import blocks, memo
     from unittest.mock import patch
     g = te.Graph()
     p = g.dim("p", base_size=2)
@@ -2918,10 +2991,21 @@ def test_repeated_movements_share_their_bound_count_program(reference):
             x = t.move(x.labels, t.Mod(a, a, extent=extent), x)
         with patch.object(core, "ask", wraps=core.ask) as ask:
             assert blocks._images(op, t.Defn(x), blocks.TupleIndex())
-            return int(ask.call_args[0][0].split()[1])
+            wire = int(ask.call_args[0][0].split()[1])
+        visits = []
+        store = memo.CountMemo.__setitem__
 
-    first, middle, last = map(cost, (8, 16, 24))
-    assert 0 < middle - first == last - middle
+        def track(self, key, entry):
+            visits.append(key)
+            store(self, key, entry)
+
+        with patch.object(memo.CountMemo, "__setitem__", track):
+            data = torch.ones(1, 1, 2)
+            torch.testing.assert_close(interpret(t.Defn(x), op, [data], None, None), data)
+        return wire, len(visits)
+
+    for first, middle, last in zip(*map(cost, (8, 16, 24))):
+        assert 0 < middle - first == last - middle
 
 
 def test_overlapping_symbolic_slice_chains_cache_unsolved_counts():

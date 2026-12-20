@@ -64,6 +64,8 @@ class _Interpreter:
         self.op, self.xs, self.w, self.ctx = op, xs, w, ctx
         self.env: dict[int, _Value] = dict(env or {})
         self.device = xs[0].device if xs else w.device if w is not None else None
+        from .memo import CountMemo
+        self._counts = CountMemo(Label)
         self.shapes = {}
         for v in self.env.values():
             self._remember(v)
@@ -200,7 +202,9 @@ class _Interpreter:
         start = 0
         for lab, n in value.axes:
             shape = tuple(value.tensor.shape[start:start + n])
-            self.shapes[lab] = shape
+            if self.shapes.get(lab) != shape:
+                self._counts.rebind(lab)
+                self.shapes[lab] = shape
             start += n
         return value
 
@@ -223,7 +227,7 @@ class _Interpreter:
                     and self.op.counts is not None):
                 self.op.counts.check_multiple(e[1].dim, n)
             return round(n * e[2])
-        return count_value(expr, leaf, _runtime=resolve)
+        return count_value(expr, leaf, _runtime=resolve, _memo=self._counts)
 
     def _shape(self, lab):
         if lab in self.shapes:
