@@ -10,7 +10,6 @@ from fractions import Fraction
 from types import SimpleNamespace
 from unittest import mock
 
-import numpy as np
 import torch
 from torch import nn
 
@@ -18,7 +17,6 @@ from tensor_engine import (ADAM, claims, derive, derive_for, export_rules, lp, m
                            rules_data)
 from tensor_engine import rulelang as lang
 from tensor_engine import uniqueness as uq
-from tensor_engine.along import Along
 from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE, NORMALISATION_FLOOR, Assumptions, Stated
 from tensor_engine.calculus import (MOMENTUM, Elementwise, Identity, Orthogonal, SecondMoment, deduplicated,
                                     executed_transforms)
@@ -38,7 +36,6 @@ from tensor_engine.physical_layout import PhysicalLayout
 from tensor_engine.primitives import expand
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.concat import Concat
-from tensor_engine.primitives.expand import Expand
 from tensor_engine.primitives.softmax import ScoreRows
 from tensor_engine import roles
 from tensor_engine.rulelang import RuleSet, semantics
@@ -775,33 +772,6 @@ def _expand_op():
     return next(op for op in _expand_graph().ops if op.kind == "expand")
 
 
-def _projected(radial=0.5):
-    """Fixed entries (mean 1/2) copied 4 times, under a gradient of radial share ``radial``."""
-    gradient = Stat(1.0, along=Along(0.0, np.eye(2)), radial=radial)
-    return expand._projected(_expand_op(), gradient, Along(0.5, 0.75 * np.eye(2)), np.array([[0], [1]]), False, 2, 8,
-                             4.0)
-
-
-EXPAND_BASE = {"vocab": 64, "d": 64, "n": 4, "c": 64}
-
-
-@functools.cache
-def _expand_backward():
-    """`_expand_graph`'s expand rule (its own call's arguments) and the gradient its backward was given."""
-    graph = _expand_graph()
-    (args, _), = calls(Expand, "first_step", lambda: predict(graph, ADAM, EXPAND_BASE, {}, 2, 3))
-    rule, given = Expand.first_step(*args), []
-    with mock.patch.object(Expand, "first_step", lambda *_: replace(
-            rule, backward=lambda g: (given.append(g), rule.backward(g))[1])):
-        predict(graph, ADAM, EXPAND_BASE, {}, 2, 3)
-    return rule, given[0]
-
-
-def _expand_back(**change):
-    rule, gradient = _expand_backward()
-    return rule.backward(replace(gradient, **change))
-
-
 def _copies(size):
     return expand.expand_copies(torch.ones(2, 1, 3), (None, 0), _expand_op().output.dims, lambda d: size)
 
@@ -835,10 +805,6 @@ REST = {
     "tensor_engine.max_norm:certified": Plant(
         lambda: mock.patch.object(max_norm, "ITERATIONS", max_norm.CHECK)(_certified)(1e-15), _certified,
         raises=UnsupportedMeasurementError),
-    "tensor_engine.primitives.expand:_projected": Plant(lambda: _projected(None), _projected,
-                                                        raises=UnsupportedFirstStepError),
-    "tensor_engine.primitives.expand:Expand.first_step.<locals>.backward": Plant(
-        lambda: _expand_back(along=None), _expand_back, raises=UnsupportedFirstStepError),
     "tensor_engine.primitives.expand:expand_copies": Plant(lambda: _copies(4), lambda: _copies(6), raises=ValueError),
     "tensor_engine.primitives.expand:placed_sources": guards(expand.placed_sources, (1, 2, (0,)), ((1, 3, (0,)),)),
     "tensor_engine.exponents:Envelope.kind": Plant(

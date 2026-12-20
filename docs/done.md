@@ -3167,3 +3167,13 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   function of a form; operands in any order and spelling, adjoints as the seed times a constant times the term's own
   partial (`diff.partial`), inputs by identity, refusals naming the law. `step_constants.scale_rule`;
   `tests/test_first_step_respellings.py` (the one-shape matchers derived 12 of its 44).
+- `first_step` through index maps and sums (2026-12-19): `linear_step` reads moves (`Move`) and sums over feature labels
+  (`Red`, nested, mean or sum) of a linear form of the input; `defn/entry_map.py` executes the moves on the input's entry
+  numbers, so a regroup, selection, copy, permutation and position pick are one table, and `step_transport.py` holds the
+  moved hand rules of reshape (profile scatter, position `Uses` restriction) and expand (covariance sum of copies,
+  projected radial) over it. reshape and expand lose their overrides, feature_reduce its refusal (allowlist 19 -> 16):
+  sums over fixed axes derive (output second moments `A^T S A`, a gradient broadcast along the sum). Derived equal to the
+  hand rules on every real call of the mHC, selection and slice cases. A permutation now carries a gradient's profile
+  (the hand rule refused); sums over a growing axis still refuse, naming the gradient identical along it.
+  Plants (`tests/plants/step_transport.py`) found a port error in the copy rule (the projected gradient read the `Stat` for
+  its along), fixed.
