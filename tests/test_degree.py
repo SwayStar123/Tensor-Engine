@@ -215,6 +215,7 @@ def test_long_shared_dag():
     y = x
     for _ in range(4096):
         y = t.co("max", y, y)
+        y = t.move(x.labels, t.Mod(x.labels[1], x.labels[1], shift=1), y)
     assert core.degrees(op, t.Defn(y)).inputs == (1,)
 
 
@@ -239,3 +240,27 @@ def test_masked_max_is_not_a_free_reduction():
     eligible = t.co("relu", x)
     masked = t.red("max", x.labels[1:], x, first=eligible)
     assert core.degrees(op, t.Defn(masked)).inputs == (None,)
+
+
+def test_declared_label_size_is_not_an_input_shape_contract():
+    g = Graph()
+    d = g.dim("growing", width=1, base_size=8)
+    op = g.act(g.input("x", d, encoding="dense"), "relu").producer
+    x = t.Input((t.B, t.feature(d, extent=2)), 0)
+    product = t.Defn(t.red("prod", x.labels[1:], x))
+    assert core.degrees(op, product).inputs == (None,)
+    row = torch.ones(1, d.base_size, dtype=CTX.dtype)
+    actual = interpret(product, op, [2 * row], None, CTX)
+    torch.testing.assert_close(actual, (2 * row).prod(dim=1))
+
+
+def test_multi_axis_suffix_can_displace_a_product_axis():
+    g = Graph()
+    d, e = g.dim("d", base_size=2), g.dim("e", base_size=3)
+    op = g.act(g.input("x", (d, e), encoding="dense"), "relu").producer
+    # The last label absorbs both features, so the preceding label binds positions.
+    x = t.Input((t.B, t.feature(d), t.Label("wide", t.FEATURE, e, width=2)), 0)
+    product = t.Defn(t.red("prod", x.labels[1:2], x))
+    data = torch.ones((1, 4, 2, 3), dtype=CTX.dtype)
+    torch.testing.assert_close(interpret(product, op, [data * 2], None, CTX), (data * 2).prod(dim=1))
+    assert core.degrees(op, product).inputs == (None,)

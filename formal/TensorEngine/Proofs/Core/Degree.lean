@@ -689,8 +689,10 @@ theorem ray_sound {t : Diagram} {e : Env ℝ} (ht : Domain t e) (ctx : Context)
         exact congrArg _ (List.map_congr_left fun a ha => ind a ha q hq)
       case stop _ a => simpa only [step, hnode, Valued.step] using ind a (by simp) q hq
       case red _ over a _ =>
+        simp only [Bool.and_eq_true] at ok
         have tag : (t.tag n == .prod) = false := by
-          simpa using (Bool.and_eq_true.mp ok).1
+          have hne : (!(t.tag n == .prod)) = true := ok.1
+          simpa using hne
         let route := if t.tag n == .group then groupCoord ctx n over q else id
         let ext := if t.tag n == .group then ctx.groupSize n else ctx.ext n
         have inside (z : Coord) (hz : ∀ l, l ∉ over → z l = q l) :
@@ -698,7 +700,7 @@ theorem ray_sound {t : Diagram} {e : Env ℝ} (ht : Domain t e) (ctx : Context)
           refine ind a (by simp) _ fun l hl => ?_
           have hn : l ∉ over := by
             intro hm
-            have := List.all_eq_true.mp (Bool.and_eq_true.mp ok).2 l hm
+            have := List.all_eq_true.mp ok.2 l hm
             simp [hl] at this
           have hr : route z l = z l := by
             unfold route
@@ -708,7 +710,6 @@ theorem ray_sound {t : Diagram} {e : Env ℝ} (ht : Domain t e) (ctx : Context)
           (g := fun z => values v a (route z)) q (fun z hz _ => inside z hz)
         have hm := max_congr ext over (fun z => values u a (route z)) (fun z => values v a (route z)) q inside
         cases hv : t.val n <;> simp only [step, tag, Bool.false_eq_true, ite_false, Valued.step, hnode, hv]
-        all_goals try rfl
         rename_i how
         cases how
         · exact hs

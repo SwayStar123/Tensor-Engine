@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 from ..errors import DerivationError
 from ..exponents import ONE
-from ..graph import Dim, Reduction, conv_extent, graph_inputs, parameter_axes
+from ..graph import Dim, conv_extent, graph_inputs, parameter_axes
 from . import contractions, term
 from .correspondence import agrees, labelled, placed, reduction_axes
 
@@ -142,11 +142,10 @@ def projection(t, parts):
 
     def build(g, name, factor, x):
         over = tuple(l.dim for l in square.over)
-        require(not callable(eps) and not callable(constant)
+        require(not callable(eps) and not callable(constant) and square.groups == 1
                 and all(over) and square.arg.labels[-len(over):] == square.over, t,
-                "a fixed floor and a trailing feature statistic")
-        reduction = Reduction.of(g, g._suffix(x, over), name, groups=square.groups)
-        return g.norm(x, name, gain=gain is not None, over=reduction, gain_dims=dims(gain) if gain else None,
+                "a fixed floor and an ungrouped trailing feature statistic")
+        return g.norm(x, name, gain=gain is not None, over=over, gain_dims=dims(gain) if gain else None,
                       kind=kind, eps=eps, clamp=clamp, constant_gain=constant)
     return build
 

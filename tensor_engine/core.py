@@ -162,7 +162,9 @@ class Degrees:
 @verified(lambda op, defn: None)
 def degrees(op, defn) -> Degrees | None:
     """Positive homogeneity of the term's value, one slot at a time; parameter occurrences scale together.
-    None per undecided slot, or for the whole query without the verified core."""
+    For finite real evaluations on the declared input grid at fixed draws, routing and context.
+    Requires nonzero divisors, real roots/powers on their domains and nonempty mean/max boxes
+    in the compared programs. No derivative claim. None per undecided slot, or without the core."""
     from .defn.reads import valued
 
     wire, _ = valued(op, defn, "degrees")
@@ -188,7 +190,7 @@ def degrees(op, defn) -> Degrees | None:
 @verified(lambda op, defn, slot, keep: False)
 def ray(op, defn, slot, keep) -> bool:
     """Value invariant under independent positive dilations per fibre of keep.
-    Does not certify nonzero radii, profile bounds or a backward convention."""
+    Same domain as degrees. Does not certify nonzero radii, bounds or a backward convention."""
     from .defn.reads import valued
 
     wire, labels = valued(op, defn, "degrees")

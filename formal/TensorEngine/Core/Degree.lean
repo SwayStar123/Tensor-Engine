@@ -222,14 +222,25 @@ def parseNode : Parser Node := do
     return .move ls ((← ids).map fun a => (a, [], .unknown))
   ReadsApi.node
 
+/-- Bound the reused parsers' lookahead (size and predicate fuel) to
+    this record, never the remaining DAG. -/
+def record (parser : Parser α) : Parser α := do
+  let k ← nat
+  let ts ← get
+  set (ts.drop k)
+  match parser.run (ts.take k) with
+  | .ok (a, []) => return a
+  | .ok _ => throw "trailing record input"
+  | .error msg => throw msg
+
 /-- The valued wire without read-specific masks or dimension links. Multiple
     Input nodes can name the same scaled slot. -/
 def run (rows : Bool) : Parser String := do
   let arity ← nat
-  let labels ← repeatP ReadsApi.label (← nat)
-  let nodes ← repeatP parseNode (← nat)
+  let labels ← repeatP (record ReadsApi.label) (← nat)
+  let nodes ← repeatP (record parseNode) (← nat)
   let t : Term := ⟨labels.toArray, nodes.toArray, nodes.length - 1, []⟩
-  let vs ← repeatP Val.parse nodes.length
+  let vs ← repeatP (record Val.parse) nodes.length
   let extra ← repeatP (do
     match ← token with
     | "prod" => pure Extra.prod
