@@ -376,3 +376,10 @@ def test_deep_region_refuses_before_recursive_extraction():
         x = co("sin", x)
     with pytest.raises(DerivationError, match="nesting"):
         g.define(t.Defn(x), [h], "deep")
+
+
+def test_fixed_count_mean_preserves_the_region_source():
+    g, h, x = _lift()
+    y = g.define(t.Defn(t.red("mean", (t.P,), co("sq", x))), [h], "power_mean")
+    _execution(g, h, y, lambda a: a.square().mean(1))
+    _coefficients(g, y)
