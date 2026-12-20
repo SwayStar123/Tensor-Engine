@@ -1,8 +1,7 @@
 """Bind a contraction's forward and adjoint premises to its actual operands."""
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
-from functools import cache
+from dataclasses import dataclass
 
 from .. import claims, core, measurable, provenance, rules, rulelang as r
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_FORWARD_PRODUCT_LAW, NONZERO_NORM_ROWS,
@@ -20,6 +19,7 @@ class Product:
     stream: term.Input | None = None
     write: tuple[term.Input, term.Input] | None = None
     scores: bool = False
+    factor: r.Expr | None = None
 
     @property
     def feature_mix(self):
@@ -35,14 +35,15 @@ class Product:
 def product(out):
     """The output contraction, or the transport of the incoming state in a fold. A layout can pack
     matrix groups after the contraction, and its input can be a gathered window."""
+    factor = None
     match out:
         case term.Fold(stream=term.Input() as state, step=term.Co(fn="add", args=(
                 term.Ein(args=(term.Input() as a, term.Input() as b)) as mix,
                 term.Co(fn="mul", args=(term.Fac(), term.Co(fn="mul", args=(
                     term.Input() as write, term.Input() as branch))))))) if state in (a, b):
-            return Product(contractions.summed(mix), a, b, state, (write, branch))
+            return Product(contractions.summed(mix), a, b, state, (write, branch), factor=r.ONE_)
         case term.Co(fn="mul", args=(value, term.Fac())):
-            out = value
+            out, factor = value, r.K
     while isinstance(out, term.Move) and isinstance(out.ix, term.Radix):
         out, = out.args
     match out:
@@ -58,7 +59,7 @@ def product(out):
             # A declared mixture binds the coefficient port even when its free side is empty.
             if ports.query is not None:
                 a, b = ports.left, ports.right
-            return Product(ports.over, a, b, scores=ports.scores)
+            return Product(ports.over, a, b, scores=ports.scores, factor=factor)
     return None
 
 
@@ -82,7 +83,7 @@ def certificates(out, primitive):
         return {CONTRACT_FORWARD_PRODUCT_LAW: product_law}
     if p.stream is not None or not isinstance(getattr(primitive, "rule_set", None), r.RuleSet):
         return {}
-    uses = _uses(primitive.rule_set)
+    uses = _uses(primitive.rule_set, p)
     if not uses:
         return {}
 
@@ -118,50 +119,36 @@ def _coefficient(node):
     return None
 
 
-def _adjoint(root):
-    """Bind the value, its effective-count mean and both guards at this use."""
-    if not (isinstance(root, Under) and UNCORRELATED_SUMMED_COORDINATES in root.stated
-            and isinstance(root.e, Under) and root.over is not None and root.e.over is not None):
-        return None
-    inner = root.e
-    call = inner.e.e if isinstance(inner.e, r.MaxOf) else inner.e
-    if not isinstance(call, r.Claim) or call.present or not (law := _coefficient(call)):
-        return None
-    from .rules import coefficient_call, unify
-    args = dict(call.args)
-    noise, count = args.get("noise"), args.get("count")
-    if not isinstance(noise, r.Input) or count is None:
-        return None
-    expected = coefficient_call(r.G, noise, count, args.get("factor"))
-    reference = getattr(claims, expected.name)
-    if (law.terms != reference.terms or law.counts != reference.counts or law.bounds != reference.bounds
-            or unify(call, replace(expected, name=call.name)) is None):
-        return None
-    aligned = COEFFICIENT_GRADIENT_INDEPENDENCE in inner.stated and not inner.init_only
-    return call, law, noise.index, aligned
-
-
-@cache
-def _uses(program, *, attainment=False):
-    """All occurrences, including nested reads at any result. Zero denotes unbound scope.
-    A shared subtree need only invalidate the certificate once."""
+def _uses(program, p):
+    """Unify whole adjoints generated from the actual contraction edges. Any
+    coefficient reading outside those results remains uncovered."""
+    from .rules import coefficient_sum, unify
+    w, v = p.coefficients()
+    edges = {w.index: (w, v, p.factor)}
+    if p.write is not None:
+        write, branch = p.write
+        edges[write.index] = write, branch, r.K
     uses, pending, seen = [], [], set()
     for direction, roots in program.roots():
         for i, root in enumerate(roots):
-            bound = _adjoint(root) if direction == "backward" else None
-            if bound is None:
+            if direction != "backward" or i not in edges:
                 pending.append(root)
                 continue
-            call, law, noise, aligned = bound
-            if not attainment or law.unattained:
-                # Preserve expression identity across the claim and both guards.
-                counts = {}
-                refs = [counts.setdefault(id(x), len(counts)) for x in
-                        (dict(call.args)["count"], root.over, root.e.over)]
-                wire = f"1 {i} {noise} {int(root.init_only)} {int(aligned)} " + " ".join(map(str, refs))
-                uses.append((wire, dict(call.args)["count"]))
-            pending.extend(r.children(call))
-            pending.extend((root.over, root.e.over))
+            weights, value, factor = edges[i]
+            expected = coefficient_sum(r.G, r.Input(value.index), factor, collapse=p.stream is not None)
+            bindings = unify(root, expected)
+            if not bindings:
+                pending.append(root)
+                continue
+            count = root.over
+            if any(expr is not count for expr, _ in bindings):
+                return (None,)
+            # The complete reading matched; still bind both actual guards on the core wire.
+            refs = {}
+            ids = [refs.setdefault(id(x), len(refs)) for x in (count, root.over, root.e.over)]
+            aligned = COEFFICIENT_GRADIENT_INDEPENDENCE in root.e.stated and not root.e.init_only
+            wire = f"1 {i} {value.index} {int(root.init_only)} {int(aligned)} " + " ".join(map(str, ids))
+            uses.append((wire, count, set(value.labels) - set(weights.labels)))
     while pending:
         node = pending.pop()
         if id(node) in seen:
@@ -169,17 +156,18 @@ def _uses(program, *, attainment=False):
         seen.add(id(node))
         if (isinstance(node, Under) and UNCORRELATED_SUMMED_COORDINATES in node.stated
                 or _coefficient(node)):
-            uses.append(("0", None))
+            return (None,)
         pending.extend(r.children(node))
     return tuple(uses)
 
 
-def _bound_uses(uses, op, product):
-    """The two guards sharing a reference is not enough: it must count the actual reduced axes."""
-    weights, values = product.coefficients()
-    labels = set(values.labels) - set(weights.labels)
-    for wire, count in uses:
-        yield wire if count is not None and contractions.count_matches(op, count, labels) else "0"
+def _bound_uses(uses, op, p):
+    for use in uses:
+        if use is None:
+            yield "0"
+        else:
+            wire, expr, labels = use
+            yield wire if contractions.count_matches(op, expr, labels, p) else "0"
 
 
 def change_coherence(out, op, trained, assumptions, zero):
@@ -245,7 +233,7 @@ def unattained_inputs(primitive, out, op, claim, graph):
     if (claim.unattained and COEFFICIENT_GRADIENT_INDEPENDENCE in claim.rests
             and (p := product(out)) and p.feature_mix
             and isinstance(getattr(primitive, "rule_set", None), r.RuleSet)):
-        uses = evidence.sequence(_bound_uses(_uses(primitive.rule_set, attainment=True), op, p))
+        uses = evidence.sequence(_bound_uses(_uses(primitive.rule_set, p), op, p))
         w, v = p.coefficients()
         edges = [f"{w.index} {v.index} {int(p.stream is not None)}"]
         if p.write is not None:

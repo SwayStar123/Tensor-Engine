@@ -126,20 +126,67 @@ class Roles(NamedTuple):
         the expanded product must reproduce the result and value axes respectively."""
         expanded = tuple(l for axis in out.labels for l in (
             (axis, self.key) if axis == self.query else (axis,)))
-        return (expanded[1:3] == (self.query, self.key)
+        return (expanded and expanded[0].sort == term.BATCH and expanded[1:3] == (self.query, self.key)
+                and all(l.sort in (term.FEATURE, term.POSITION) for l in expanded[3:])
                 and self.left.labels == expanded[:len(self.left.labels)]
                 and self.right.labels == tuple(l for l in expanded if l != self.query))
 
 
-def count_matches(op, expr, labels):
-    """Match the executed rule-language multiplicity to the product of the bound label counts."""
+def count_matches(op, expr, labels, ports):
+    """Read shape-only count expressions as sets of axis occurrences. Products join
+    disjoint blocks; quotients drop a sub-block. Equal growth never identifies two axes."""
+    from functools import cache
+    from .. import rulelang as r
     from ..errors import DerivationError
     from ..exponents import ONE
-    from ..rulelang import semantics
-    if any(l.count is None and l.dim is None for l in labels):
-        return False
+    from ..primitives import softmax
+    from ..rulelang import semantics, vocabulary
+
+    inputs = {x.index: {l for l in x.labels if l.sort == term.FEATURE} for x in (ports.left, ports.right)}
+    features = set().union(*inputs.values())
+    # Shape leaves in rulelang.vocabulary. Empty target blocks have no label carrying their attribute.
+    blocks = {"input_size": inputs.get(r.X.index), "output_size": features.difference(ports.over),
+              "targets_size": set()}
+    for l in features:
+        if l.attr:
+            for name, _ in ((l.attr,) if isinstance(l.attr[0], str) else l.attr):
+                blocks.setdefault(name + "_size", set()).add(l)
+    left, right = set(ports.left.labels), set(ports.right.labels)
+    positions = {softmax.VISIBLE.e.name: {l for l in left | right if l.sort == term.KEY},
+                 softmax.ATTENDING.e.name: {l for l in left ^ right if l.sort == term.POSITION}}
+
+    @cache
+    def axes(node):
+        match node:
+            case r.Var(name=name):
+                return blocks.get(name)
+            case r.Item(what="size", slot=slot) if slot is not None:
+                return inputs.get(vocabulary.slot_index(op, slot))
+            case r.Attr(name=name):
+                return positions.get(name)
+            case r.Need(e=body):
+                return axes(body)
+            case r.Sub(a=a, b=b):
+                whole, part = axes(a), axes(b)
+                if whole is not None and part is not None and part <= whole:
+                    return whole - part
+            case r.Sum(parts=parts):
+                result = set()
+                for part in parts:
+                    group = axes(part)
+                    if group is None or group & result:
+                        return None
+                    result.update(group)
+                return result
+            case r.If(cond=cond, then=yes, orelse=no):
+                # Presence of a count is a shape fact; execution-dependent flags are not.
+                if isinstance(cond, r.Absent) and isinstance(cond.e, r.Attr) and cond.e.name in positions:
+                    return axes(yes if semantics.condition(cond, op) else no)
+        return None
+
     try:
-        return semantics.quantity(expr, op) == sum((l.terms for l in labels), ONE)
+        return (axes(expr) == set(labels) and all(l.count is not None or l.dim is not None for l in labels)
+                and semantics.quantity(expr, op) == sum((l.terms for l in labels), ONE))
     except (AttributeError, DerivationError, IndexError, KeyError, TypeError, ValueError):
         return False
 

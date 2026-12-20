@@ -16,7 +16,8 @@ from functools import cache
 from .. import rulelang as r
 from ..activations import ACTIVATIONS
 from ..errors import DerivationError
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS,
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW,
+                           MULTIPLIER_SCALE_BOUNDS, ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS,
                            SPREAD_ATTENTION, Stated, UNCORRELATED_COPY_GRADIENTS, UNCORRELATED_SUMMED_COORDINATES,
                            VALUE_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE)
 from ..rulelang import G, ONE_, SIGMA, Acting, Cat, MaxOf, Var, claim, present
@@ -315,10 +316,12 @@ def coefficient_call(g, other, count, factor=None):
     return claim("COEFFICIENT_GRADIENT", grad=g, count=count, mean=mean, noise=other, factor=factor)
 
 
-def _coefficient_sum(g, other, scaled):
+def coefficient_sum(g, other, factor, *, collapse=False):
     """Sum over the other port's free coordinates, including a broadcast key if present."""
     count = Reduction.LEFT
-    product = coefficient_call(g, other, count, r.K if scaled else None)
+    product = coefficient_call(g, other, count, factor)
+    if collapse:
+        product = MaxOf(product)
     return r.init_under((UNCORRELATED_SUMMED_COORDINATES,),
                         r.Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), product, count), count)
 
@@ -338,7 +341,10 @@ def ein_transfer(bound, left_sum, right_sum):
     scaled = bound == term.FEATURE
     assumes = (PRODUCT_CHANGE_MOMENTS,)
     if scaled:
-        value, change = _feature_sum(a, b, left_sum == term.KEY)
+        paired = left_sum == term.KEY
+        value, change = _feature_sum(a, b, paired)
+        # Registration checks the independent regime, before coherence assumptions are supplied.
+        assumes += (CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS) if paired else (ORTHOGONAL_TERMS,)
     else:
         value, change = key_sum.average(a, b, Reduction.OUTPUT)
         assumes = (SPREAD_ATTENTION, *assumes, VALUE_INDEPENDENCE)
@@ -347,7 +353,7 @@ def ein_transfer(bound, left_sum, right_sum):
         if left_sum == term.KEY:
             da = _position_sum(g, b.value, Reduction.LEFT)
         else:
-            da = _coefficient_sum(g, b.value, scaled)
+            da = coefficient_sum(g, b.value, r.K if scaled else None)
         if right_sum == term.FEATURE:
             n = Reduction.RIGHT
             product = claim("WEIGHTED_SUM_VJP", grad=g, weight=a.value, factor=r.K)
@@ -559,6 +565,15 @@ def _export(name, result, forward_homogeneity):
     return rules, result.assumes, result.stated or Primitive.own_stated
 
 
+def _same_law(actual, expected):
+    """Match the mathematical declaration, not just a mutable export or its spelling."""
+    from .. import claims
+    reference = claims.CLAIMS.get(expected.lower())
+    reading = getattr(claims, actual, None)
+    return (reference is not None and isinstance(reading, claims.Claim)
+            and (reading is reference or replace(reading, name=reference.name) == reference))
+
+
 def unify(actual, pattern):
     """Unify whole programs, recording each count use for checking against the actual term."""
     bindings = []
@@ -570,6 +585,10 @@ def unify(actual, pattern):
             return True
         if type(a) is not type(b):
             return False
+        if isinstance(b, r.Claim):
+            return a.present == b.present and _same_law(a.name, b.name) and same(a.args, b.args)
+        if isinstance(b, r.Scale):
+            return a.term == b.term and a.name == b.name and _same_law(a.claim, b.claim) and same(a.e, b.e)
         if a is b:
             return True
         if isinstance(a, tuple):
@@ -583,7 +602,6 @@ def unify(actual, pattern):
     return None
 
 
-@cache
 def _bindings(declared, transfer):
     return unify(declared, transfer.rule_set(declared.name, declared.forward_homogeneity))
 
@@ -602,8 +620,10 @@ def instantiate(op, out, declared, *, requested=None):
                              or getattr(primitive.own_stated, "__func__", None) is transfer.stated),
                         out, "the premises of the contraction law")
                 product = out if isinstance(out, term.Ein) else out.args[0]
-                blocks = dict(zip(Reduction, contractions.roles(product).reductions(), strict=True))
-                require(all(contractions.count_matches(op, expr, blocks[role]) for expr, role in bindings),
+                ports = contractions.roles(product)
+                require(ports, out, "the same reduction axes in the emitted kernel")
+                blocks = dict(zip(Reduction, ports.reductions(), strict=True))
+                require(all(contractions.count_matches(op, expr, blocks[role], ports) for expr, role in bindings),
                         out, "the product of the counts of the reduced labels")
         return declared
     from . import pointwise

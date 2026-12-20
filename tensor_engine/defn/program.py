@@ -157,7 +157,7 @@ def _storage(port, keys):
     """KEY is a position on the stored input; the contraction binds its local role."""
     if keys.isdisjoint(port.labels):
         return port
-    return replace(port, labels=tuple(replace(l, sort=term.POSITION) if l in keys else l
+    return replace(port, labels=tuple(replace(l, sort=term.POSITION, count=None) if l in keys else l
                                       for l in port.labels))
 
 

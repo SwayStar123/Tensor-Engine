@@ -88,11 +88,11 @@ def test_coefficients(case):
 
 
 def test_key_counts_are_checked_and_product_evidence_needs_the_core(monkeypatch):
-    g = Graph()
+    g = Graph(seq=Mono.of(seq=1))
     d = g.dim("d", width=1)
     x = g.input("x", d, encoding="dense")
     xs = [g.linear(x, d, name) for name in "qk"]
-    q, key = t.P, t.Label("key", t.KEY)
+    q, key = t.P, t.Label("key", t.KEY, count=g.counts.seq)
     a, b = [t.Input((t.B, axis, t.feature(d)), i) for i, axis in enumerate((q, key))]
     score = t.ein((t.B, q, key), a, b)
     wrong = replace(key, count=Mono.of(width=1))
@@ -146,12 +146,14 @@ def test_coefficient_uses_the_declared_obligation_not_its_name(monkeypatch):
     facts = measurable.analyse(g)
     dw, dv = primitive.rule_set.backward
 
-    def discharged(law, count=None):
+    def discharged(law, count=None, factor=None):
         monkeypatch.setattr(claims, "OTHER", law, raising=False)
         call = replace(dw.e.e, name="OTHER")
         guard = replace(dw, e=replace(dw.e, e=call))
-        if count is not None:
+        if count is not None or factor is not None:
             args = dict(call.args)
+            count = count or args["count"]
+            args["factor"] = factor or args["factor"]
             args.update(count=count, mean=r.Sum(args["noise"], r.common_part(count, r.Str("gradient_coherence"))))
             call = replace(call, args=tuple(args.items()))
             guard = replace(dw, over=count, e=replace(dw.e, over=count, e=call))
@@ -165,6 +167,15 @@ def test_coefficient_uses_the_declared_obligation_not_its_name(monkeypatch):
     assert 0 in primitive.unattained_inputs(op, law, g)
     assert not discharged(law, r.ONE_)
     assert 0 in primitive.unattained_inputs(op, law, g)
+    assert not discharged(law, r.If(r.Flag("factor_unknown"), dw.over, r.ONE_))
+    assert 0 in primitive.unattained_inputs(op, law, g)
+    assert not discharged(law, factor=r.ONE_)
+    assert 0 in primitive.unattained_inputs(op, law, g)
+    with monkeypatch.context() as m:
+        primitive.rule_set = replace(primitive.rule_set, backward=(dw, dv))
+        m.setattr(claims, "COEFFICIENT_GRADIENT", replace(claims.COEFFICIENT_GRADIENT, terms=terms))
+        assert not primitive.certificates(op)[UNCORRELATED_SUMMED_COORDINATES](facts, op)
+        assert 0 in primitive.unattained_inputs(op, law, g)
     assert discharged(law)
     assert not primitive.unattained_inputs(op, law, g)
     monkeypatch.setattr(core, "_LIB", None)
@@ -209,6 +220,19 @@ def test_a_kernel_with_a_missing_adjoint_cannot_bind_the_derived_program(monkeyp
     y = g.define(scores, xs, "clean")
     primitive = of(y.producer)
     declared = primitive.rule_set
+    from tensor_engine.primitives.base import Primitive
+    with monkeypatch.context() as m:
+        m.setattr(type(primitive), "own_stated", Primitive.own_stated)
+        with pytest.raises(DerivationError, match="premises"):
+            g.define(scores, xs, "missing")
+    da, db = declared.backward
+    left, right = dict(da.args), dict(db.args)
+    left["count"] = right["count"]
+    left["mean"] = type(left["mean"])(left["noise"], right["mean"].parts[-1])
+    wrong = replace(da, args=tuple(left.items()))
+    monkeypatch.setattr(primitive, "rule_set", replace(declared, backward=(wrong, db)))
+    with pytest.raises(DerivationError, match="counts|adjoint sum laws"):
+        g.define(scores, xs, "broken")
     monkeypatch.setattr(primitive, "rule_set", replace(declared, backward=declared.backward[:1]))
     with pytest.raises(DerivationError, match="claim program|adjoint sum laws"):
         g.define(scores, xs, "broken")
@@ -242,6 +266,10 @@ def test_equal_counts_do_not_identify_query_and_key_axes():
     swapped = replace(w, labels=(batch, key, query))
     assert carries(op, replace(out, args=(swapped, values))) is None
     assert carries(op, replace(out, labels=out.labels[::-1])) is None
+    for invalid in (t.Label("row", t.POSITION), t.feature(d, "/batch")):
+        def change(x):
+            return replace(x, labels=(invalid, *x.labels[1:]))
+        assert carries(op, replace(change(out), args=(change(w), change(values)))) is None
 
 
 def test_weighted_sum_requires_its_premises_and_the_core(monkeypatch):
@@ -260,6 +288,11 @@ def test_weighted_sum_requires_its_premises_and_the_core(monkeypatch):
         b = t.Input((*lead, axis, t.feature(d)), 1)
         source = t.Defn(t.ein((t.B, t.P, t.feature(d)), a, b))
         y = g.define(source, xs, "clean_" + axis.name)
+        with monkeypatch.context() as m:
+            from tensor_engine.primitives.base import Primitive
+            m.setattr(type(of(y.producer)), "own_stated", Primitive.own_stated)
+            with pytest.raises(DerivationError, match="premises"):
+                g.define(source, xs, "missing")
         with monkeypatch.context() as m:
             m.setattr(of(y.producer), "assumes", ())
             with pytest.raises(DerivationError, match="premises"):
