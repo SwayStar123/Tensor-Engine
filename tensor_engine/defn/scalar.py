@@ -455,10 +455,12 @@ def uniform(op, defn, values):
     from ..uniform_value import Uniform
     # Carry uncertainty across boundaries even when the value reader returns None.
     # Overwrite on every visit: the live zero flags can change between onset steps.
-    paths = uniform_paths()
-    paths[op.output] = any(v is not None or paths.get(t, False) for t, v in zip(op.inputs, values))
     if not core.available():
         return None
+    from .copy import broadcasts
+    paths = uniform_paths()
+    paths[op.output] = bool(broadcasts(op, defn)) or any(
+        v is not None or paths.get(t, t.producer is not None) for t, v in zip(op.inputs, values))
     from .structure import added
     from .entrywise import program
     t = defn.out

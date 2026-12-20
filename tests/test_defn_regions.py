@@ -525,3 +525,33 @@ def test_unresolved_uniform_value_matters_even_for_an_affine_region():
     assert onset(g).update == {"lift": 1, "last": 1}
     with pytest.raises(DerivationError, match="uniform-input onset"):
         onset(g, zero={"lift", "last"})
+
+
+def test_unscoped_uniform_read_cannot_silently_drop_a_zero_override():
+    from tensor_engine.onset import eps_dominated, zero_at_init
+    g, h, x = _lift()
+    a = g.act(h, "sigmoid", "gate")
+    y = g.define(t.Defn(co("sub", x, c(.5))), [a], "center")
+    g.loss(g.linear(y, g.dim("out"), "last"))
+    for read in (zero_at_init, eps_dominated):
+        with pytest.raises(DerivationError, match="uniform-input onset"):
+            read(g, zero={"lift", "last"})
+
+
+def test_copy_symmetry_can_create_a_constant_without_constant_inputs():
+    from tensor_engine.onset import onset
+
+    def graph(copied):
+        g, h, _ = _lift()
+        pair = g.dim("pair", base_size=2)
+        logits = (g.expand(h, (*h.dims, pair), "copies", new=(len(h.dims),)) if copied
+                  else g.linear(h, pair, "pair_logits"))
+        p = g.feature_softmax(logits, pair, "prob")
+        x = t.Input((t.B, t.P, *t.features(p.dims)), 0)
+        y = g.define(t.Defn(co("sub", x, c(.5))), [p], "center")
+        g.loss(g.linear(y, g.dim("out"), "last"))
+        return g
+
+    assert onset(graph(False)).update["last"] == 1
+    with pytest.raises(DerivationError, match="uniform-input onset"):
+        onset(graph(True))

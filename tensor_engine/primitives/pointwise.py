@@ -45,7 +45,7 @@ class Pointwise(Primitive):
         if x is not None:
             ok = value is not None and (self.affine(op) or all(self.backward_zero(op, [x.zero], pz)[0]))
         else:
-            ok = not scalar.uniform_paths().get(source, False)
+            ok = not scalar.uniform_paths().get(source, source.producer is not None)
         require(ok, op.attrs["region"], "a uniform-input onset certificate for the value and derivative")
         return value
 
