@@ -40,11 +40,12 @@ inductive Function where
   | basic (f : Fn)
   | power | inv | leaky | other
 
-def function (fn : String) : Function :=
+def function (fn : String) (attr : Val) : Function :=
   match Fn.ofName fn with
   | some f => .basic f
   | none =>
-    if fn == "pow" then .power
+    if fn == "clamp" && attr == .lit 0 then .basic .relu
+    else if fn == "pow" then .power
     else if fn == "reciprocal" then .inv
     else if fn == "sqrt0" then .basic .sqrt
     else if fn == "leaky_relu" || fn.startsWith "leaky_relu@" then .leaky
@@ -135,7 +136,7 @@ def transfer (t : Diagram) (i : Slot) (dominant : Bool) (get : Nat → Fact) (n 
     | .pred _ => known 0
     | _ => {}
   | .stop _ a => {degree := (get a).degree}
-  | .co _ name args => coordinate dominant (function name) get args
+  | .co _ name args => coordinate dominant (function name (t.val n)) get args
   | .ein _ args => {degree := total get args}
   | .red _ over a _ => match (get a).degree with
     | some x => if t.tag n == .prod && !(get a).anchored then {} else reduction t n over x
@@ -180,6 +181,25 @@ def read (t : Diagram) (i : Slot) : Option Answer := do
   if a.shifts.all (· == (0,0)) then return .exact a.degree
   return .floor a (← profile t i true)
 
+/-- A fibre fixes the labels in keep. Reductions must stay inside it.
+    Grouping only reindexes reduced labels; arbitrary routes and selections are excluded. -/
+def withinRow (t : Diagram) (i : Nat) (keep : List Nat) (n : Nat) : Bool :=
+  match t.nd n with
+  | .input j ls => j != i || ls == (t.nd t.term.root).labels
+  | .leaf .. | .draw .. | .stop .. | .pred .. => true
+  | .co _ name _ => match function name (t.val n) with
+    | .other => false
+    | _ => true
+  | .red _ over .. => t.tag n != .prod && over.all fun l => !keep.contains l
+  | _ => false
+
+def ray (t : Diagram) (i : Nat) (keep : List Nat) : Bool :=
+  keep.all (t.nd t.term.root).labels.contains &&
+    (List.range t.term.nodes.size).all (withinRow t i keep) &&
+    match read t (some i) with
+    | some (.exact d) => d == 0
+    | _ => false
+
 open Protocol
 
 def showRat (q : Rat) := s!"{ScaleCodec.showInt q.num} {ScaleCodec.showInt q.den}"
@@ -204,7 +224,7 @@ def parseNode : Parser Node := do
 
 /-- The valued wire without read-specific masks or dimension links. Multiple
     Input nodes can name the same scaled slot. -/
-def run : Parser String := do
+def run (rows : Bool) : Parser String := do
   let arity ← nat
   let labels ← repeatP ReadsApi.label (← nat)
   let nodes ← repeatP parseNode (← nat)
@@ -218,6 +238,7 @@ def run : Parser String := do
     | "group" => pure Extra.group
     | "_" => pure Extra.none
     | tag => throw s!"bad degree tag {tag}") nodes.length
+  let scope ← if rows then do pure (some (← nat, ← ids)) else pure none
   if !(← get).isEmpty then throw "trailing input"
   let slots := (List.range arity).map some ++ [none]
   let valid := nodes.zipIdx.all fun (nd, n) => match nd with
@@ -225,8 +246,10 @@ def run : Parser String := do
     | .move .. => nd.refs.all (· < n)
     | .red _ over .. => nd.valid t [] n && over.Nodup
     | _ => nd.valid t [] n
-  if !valid then return " ".intercalate (slots.map fun _ => "_")
   let diagram : Diagram := ⟨⟨t, vs.toArray⟩, extra.toArray⟩
+  if let some (i, keep) := scope then
+    return if valid && i < arity && ray diagram i keep then "1" else "_"
+  if !valid then return " ".intercalate (slots.map fun _ => "_")
   return " ".intercalate (slots.flatMap fun i => tokensOf (read diagram i))
 
 end TensorEngine.Core.Degree

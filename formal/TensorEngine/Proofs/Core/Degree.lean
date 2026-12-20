@@ -58,11 +58,14 @@ def routed (ctx : Context) (n : Nat) (args : List (Tensor ℝ)) (p : Coord) : �
   | none => 0
   | some (j,q) => (args.getD j (fun _ => 0)) q
 
+def groupCoord (ctx : Context) (n : Nat) (over : List Nat) (p q : Coord) : Coord :=
+  fun l => if l ∈ over then ctx.groupAt n p q l else q l
+
 def step (t : Diagram) (ctx : Context) (e : Env ℝ) (c : ℝ) (s : Shift)
     (get : Nat → Tensor ℝ) (n : Nat) : Tensor ℝ :=
   let localEnv := {e with ext := ctx.ext n}
   match t.nd n with
-  | .co _ name args => fun p => apply ctx n c s (function name) (args.map (get · p))
+  | .co _ name args => fun p => apply ctx n c s (function name (t.val n)) (args.map (get · p))
   | .sel _ _ a => ctx.select n (get a)
   | .table ls .. | .shape ls _ => fun p => e.leaf n (ls.map p)
   | .move _ es =>
@@ -72,7 +75,7 @@ def step (t : Diagram) (ctx : Context) (e : Env ℝ) (c : ℝ) (s : Shift)
     if t.tag n == .prod then boxProd e.ext over (get a) else fun p =>
       let grouped := t.tag n == .group
       let ext := if grouped then ctx.groupSize n else ctx.ext n
-      let at_ := if grouped then ctx.groupAt n p else id
+      let at_ := if grouped then groupCoord ctx n over p else id
       t.step {e with ext} (fun j q => get j (at_ q)) n p
   | _ => t.step localEnv get n
 
@@ -629,5 +632,89 @@ theorem floor_sound {t : Diagram} {e : Env ℝ} (ht : Domain t e)
       rcases hp with rfl | rfl
       · exact profile_sound ht ctx hc i false _ ha
       · exact profile_sound ht ctx hc i true _ hb
+
+private lemma max_congr (ext : Nat → Nat) (ls : List Nat) (f g : Tensor ℝ) (p : Coord)
+    (h : ∀ q : Coord, (∀ l, l ∉ ls → q l = p l) → f q = g q) :
+    boxMax ext ls f p = boxMax ext ls g p := by
+  induction ls generalizing p with
+  | nil => exact h p fun _ _ => rfl
+  | cons l ls ih =>
+    have key (k : Nat) : boxMax ext ls f (p.set l k) = boxMax ext ls g (p.set l k) := by
+      refine ih _ fun q hq => h q fun m hm => ?_
+      simp only [List.mem_cons, not_or] at hm
+      rw [hq m hm.2, Coord.set_ne _ _ hm.1]
+    rw [boxMax_cons, boxMax_cons, key 0]
+    congr 1
+    exact List.map_congr_left fun k _ => key k
+
+/-- Arbitrary changes outside the fibre of p, and division by one positive
+    radius inside, preserve the value at p. Taking r to be the nonzero row
+    RMS gives the restriction to the unit sphere; no bounds on it follow. -/
+theorem ray_sound {t : Diagram} {e : Env ℝ} (ht : Domain t e) (ctx : Context)
+    {i : Nat} {keep : List Nat} (h : ray t i keep) (p : Coord) {r : ℝ} (hr : 0 < r)
+    (x : List Nat → ℝ)
+    (hx : ∀ q : Coord, (∀ l ∈ keep, q l = p l) →
+      x ((t.nd t.term.root).labels.map q) = e.input i ((t.nd t.term.root).labels.map q) / r) :
+    eval t ctx {e with input := fun j => if j = i then x else e.input j} p = eval t ctx e p := by
+  simp only [ray, Bool.and_eq_true, List.all_eq_true, List.mem_range] at h
+  obtain ⟨⟨_, localNodes⟩, hd⟩ := h
+  have hz : read t (some i) = some (.exact 0) := by
+    split at hd <;> simp_all only [beq_iff_eq, Bool.false_eq_true]
+  have he := exact_sound ht ctx hz (inv_pos.mpr hr)
+  simp only [Rat.cast_zero, Real.rpow_zero, one_smul] at he
+  rw [← he]
+  let u := {e with input := fun j => if j = i then x else e.input j}
+  let v := scale t (some i) r⁻¹ e
+  let values := fun z => build (fun _ => 0) (step t ctx z 1 (0,0)) t.term.nodes.size
+  have same (n : Nat) (hn : n < t.term.nodes.size) (q : Coord) (hq : ∀ l ∈ keep, q l = p l) :
+      values u n q = values v n q := by
+    induction n using Nat.strong_induction_on generalizing q with
+    | h n ih =>
+      have ind (a : Nat) (ha : a ∈ (t.nd n).operands) :=
+        ih a (ht.earlier n hn a ha) (lt_trans (ht.earlier n hn a ha) hn)
+      have eqn (z : Env ℝ) : values z n = step t ctx z 1 (0,0) (values z) n :=
+        build_eq (fun _ => 0) (step t ctx z 1 (0,0)) t.term.nodes.size
+          (fun m hm f g h => step_congr _ _ _ _ _ _ f g fun a ha => h a (ht.earlier m hm a ha)) hn
+      rw [eqn u, eqn v]
+      have ok := localNodes n hn
+      cases hnode : t.nd n <;> simp only [withinRow, hnode, Node.operands, Bool.false_eq_true] at ok ind
+      case input j ls =>
+        by_cases hij : j = i
+        · subst j
+          simp at ok
+          simp [step, hnode, Valued.step, u, v, scale, ok, hx q hq, div_eq_inv_mul]
+        · simp [step, hnode, Valued.step, u, v, scale, hij, Ne.symm hij]
+      case co =>
+        simp only [step, hnode]
+        exact congrArg _ (List.map_congr_left fun a ha => ind a ha q hq)
+      case stop _ a => simpa only [step, hnode, Valued.step] using ind a (by simp) q hq
+      case red _ over a _ =>
+        have tag : (t.tag n == .prod) = false := by
+          simpa using (Bool.and_eq_true.mp ok).1
+        let route := if t.tag n == .group then groupCoord ctx n over q else id
+        let ext := if t.tag n == .group then ctx.groupSize n else ctx.ext n
+        have inside (z : Coord) (hz : ∀ l, l ∉ over → z l = q l) :
+            values u a (route z) = values v a (route z) := by
+          refine ind a (by simp) _ fun l hl => ?_
+          have hn : l ∉ over := by
+            intro hm
+            have := List.all_eq_true.mp (Bool.and_eq_true.mp ok).2 l hm
+            simp [hl] at this
+          have hr : route z l = z l := by
+            unfold route
+            split <;> simp [groupCoord, hn]
+          exact hr.trans ((hz l hn).trans (hq l hl))
+        have hs := boxSum_congr ext over (f := fun z => values u a (route z))
+          (g := fun z => values v a (route z)) q (fun z hz _ => inside z hz)
+        have hm := max_congr ext over (fun z => values u a (route z)) (fun z => values v a (route z)) q inside
+        cases hv : t.val n <;> simp only [step, tag, Bool.false_eq_true, ite_false, Valued.step, hnode, hv]
+        all_goals try rfl
+        rename_i how
+        cases how
+        · exact hs
+        · exact congrArg (· / _) hs
+        · exact hm
+      all_goals first | contradiction | simp [step, hnode, Valued.step, u, v, scale]
+  exact same _ ht.root p fun _ _ => rfl
 
 end TensorEngine.Core.Degree

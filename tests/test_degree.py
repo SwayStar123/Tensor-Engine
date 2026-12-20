@@ -191,3 +191,51 @@ def test_no_core_does_not_claim_homogeneity(monkeypatch):
     op, x = unary()
     monkeypatch.setattr(core, "_LIB", None)
     assert core.degrees(op, t.Defn(x)) is None
+    assert not core.ray(op, t.Defn(x), 0, ())
+
+
+def test_ray_is_local_to_its_kept_labels():
+    op, x = unary()
+    b, f = x.labels
+    for how in ("mean", "max"):
+        def gauge(axis):
+            return t.Defn(t.co("div", x, t.red(how, (axis,), t.co("abs", x))))
+        local, across = gauge(f), gauge(b)
+        assert core.ray(op, local, 0, (b,))
+        assert not core.ray(op, across, 0, (b,))
+        assert core.ray(op, across, 0, ())
+        z = X / X.square().mean(dim=1, keepdim=True).sqrt()
+        for d in (local, across):
+            same = torch.allclose(*(interpret(d, op, [v], None, CTX) for v in (X, z)))
+            assert same == core.ray(op, d, 0, (b,))
+
+
+def test_long_shared_dag():
+    op, x = unary()
+    y = x
+    for _ in range(4096):
+        y = t.co("max", y, y)
+    assert core.degrees(op, t.Defn(y)).inputs == (1,)
+
+
+def test_group_index_and_clamp_are_part_of_the_row_contract():
+    op, x = unary()
+    axis = x.labels[1:]
+    s = t.red("sum", axis, t.co("sq", x), groups=2)
+    root = t.co("sqrt", s)
+
+    def ratio(floor):
+        return t.Defn(t.co("div", x, t.co("clamp", root, attr=floor)))
+
+    check(op, ratio(0.), [X], (0,))
+    assert core.ray(op, ratio(0.), 0, (t.B,))
+    assert not core.ray(op, ratio(0.), 0, axis)
+    assert not core.ray(op, ratio(10.), 0, (t.B,))
+    assert core.degrees(op, ratio(10.)).inputs == (None,)
+
+
+def test_masked_max_is_not_a_free_reduction():
+    op, x = unary()
+    eligible = t.co("relu", x)
+    masked = t.red("max", x.labels[1:], x, first=eligible)
+    assert core.degrees(op, t.Defn(masked)).inputs == (None,)

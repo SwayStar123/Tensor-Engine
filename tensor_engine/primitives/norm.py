@@ -7,7 +7,7 @@ from dataclasses import replace
 from fractions import Fraction
 from typing import Literal, get_args
 
-from .. import rules
+from .. import core, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS, FIXED_EPS_PARTICLES,
                            LAYER_NORM_UNCORRELATED, NORM_EPS_NEGLIGIBLE, NORMALISER_TAIL,
                            SHARED_BATCH_MEAN, Coherence, Stated)
@@ -355,18 +355,29 @@ class Norm(Primitive):
             centred = {POSITION}
         else:
             centred = set()
-        scale = {SCALE} if position_wise and not floor_bound(op) else set()
+        scale = set()
+        if position_wise and not floor_bound(op):
+            d = term_for(self, op)
+            keep = tuple(l for l in d.out.labels if l.sort != term.FEATURE)
+            # A global degree cannot license independent changes per example and position.
+            if core.ray(op, d, 0, keep) or self.floored(op):
+                scale.add(SCALE)
         # centring one entry leaves 0 whatever it is
         single = _centred_single(op)
         return [passes(out) | centred | scale | ({ANY} if single else set())] + [passes(out)] * (op.param is not None)
 
     def rescaling(self, op):
-        # its gain scales it; degree 0 in x (`exactly_scale_free`, else while its floor is negligible). On the
-        # floor-bound branch x is pinned: G x / sqrt(eps) is degree 1 only as m / eps -> 0, which no rule reads
+        # Exact characters only. The approximate input gauge comes from the
+        # quadratic law with its own premise, never from a floor factorization.
+        ds = core.degrees(op, term_for(self, op))
+        exact = {}
+        if ds is not None and isinstance(ds.parameter, Fraction):
+            exact[PARAM] = ds.parameter
         if floor_bound(op):
-            return rescaled(op, {PARAM: 1})
-        return rescaled(op, {0: 0, PARAM: 1},
-                        stated=None if self.exactly_scale_free(op) else {0: (NORM_EPS_NEGLIGIBLE,)})
+            return rescaled(op, exact)
+        if ds is not None and isinstance(ds.inputs[0], Fraction):
+            return rescaled(op, {**exact, 0: ds.inputs[0]})
+        return rescaled(op, {**exact, 0: 0}, stated={0: (NORM_EPS_NEGLIGIBLE,)})
 
     def carried(self, op):
         return op.inputs

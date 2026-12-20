@@ -374,7 +374,8 @@ def _coordinate(t, visit):
         case "add" | "mul" as fn, (a, b) if a.labels == b.labels:
             build = (lambda g, n, k, x, y: g.add(x, y, n)) if fn == "add" else program.product(t)
             return Reading(t, (visit(a), visit(b)), build, binary(fn))
-    require(False, t, "a coordinatewise value, finite-change and adjoint claim on this range")
+    require(False, t, "a coordinatewise value, finite-change and adjoint claim on this range"
+            " (for a normalisation: a certified sphere profile with value, chord and tangent bounds)")
 
 
 def _instruction(t, visit):

@@ -66,6 +66,9 @@ def valued(op: Op, defn: term.Defn, query="term", *, axes=()) -> tuple[str, tupl
 def _value(t, label, *, value_only=False) -> str:
     """A node's value data: a leaf's source (a scalar constant exactly), a reduction's kind, a zero-padded affine move's
     tap order, a predicate's expression (``label``: a label's wire index); `_` for none."""
+    if (value_only and isinstance(t, term.Co) and t.fn == "clamp"
+            and isinstance(t.attr, (int, float, Fraction)) and math.isfinite(t.attr)):
+        return f"c {core._fraction(Fraction(t.attr))}"
     if isinstance(t, term.Param):
         return "p" if value_only or t.differential is None else "_"
     if isinstance(t, term.Fac):
