@@ -16,7 +16,10 @@ def _copy_path(source):
     from . import of
     known = scoped_memo("region copy paths")
     for op in _upstream(source, known):
-        blocked = any(known.get(t.producer, False) for t in op.inputs)
+        # No variation transfer through an interior nonlinearity: a whole
+        # input range can collapse before the final map, even with fresh flips.
+        blocked = any(t.producer is not None and
+                      (known[t.producer] or not of(t.producer).affine(t.producer)) for t in op.inputs)
         if not blocked and len(op.inputs) > 1:
             flips = set()
             for t in op.inputs:

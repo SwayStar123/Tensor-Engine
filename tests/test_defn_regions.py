@@ -644,3 +644,40 @@ def test_constant_folding_and_literal_casts_preserve_nonzero_moments(dtype):
         actual = of(op).defn(op).executes_as([z], None, SimpleNamespace(dtype=dtype))
         torch.testing.assert_close(actual, multiplier * z)
         torch.testing.assert_close(torch.autograd.grad(actual.sum(), z)[0], multiplier * torch.ones_like(z))
+
+
+def test_unresolved_nonlinear_interior_cannot_ground_variation():
+    from tensor_engine.onset import onset
+    g, h, x = _lift()
+    one, pair = g.dim("one", base_size=1), g.dim("pair", base_size=2)
+    negative = g.define(t.Defn(co("sub", c(-1), co("sq", x))), [h], "negative")
+    dead = g.act(negative, "relu", "dead")
+    logits = g.concat([g.linear(dead, one, name) for name in ("left", "right")], (pair,), "parts")
+    p = g.feature_softmax(logits, pair, "prob")
+    x = t.Input((t.B, t.P, *t.features(p.dims)), 0)
+    y = g.define(t.Defn(co("sub", x, c(.5))), [p], "center")
+    g.loss(g.linear(y, g.dim("out"), "last"))
+    with pytest.raises(DerivationError, match="uniform-input onset"):
+        onset(g)
+
+
+def test_input_dependent_cancellation_needs_robust_unit_moments():
+    from types import SimpleNamespace
+    g, h, x = _lift()
+    a = g.act(h, "relu", "positive")
+
+    def restored(q, k):
+        tiny = co("mul", co("mul", x, c(q)), c(q))
+        gap = co("sub", co("add", x, tiny), x)
+        for _ in range(4):
+            gap = co("mul", gap, c(k))
+        return t.Defn(co("sq", gap))
+
+    with pytest.raises(DerivationError, match="precision"):
+        g.define(restored(2**-14, 128), [a], "unsafe")
+    op = g.define(restored(.25, 2), [a], "safe").producer
+    for dtype in (torch.float16, torch.bfloat16, torch.float32, torch.float64):
+        z = torch.ones(1, 1, 8, dtype=dtype, requires_grad=True)
+        actual = of(op).defn(op).executes_as([z], None, SimpleNamespace(dtype=dtype))
+        torch.testing.assert_close(actual, z.square())
+        torch.testing.assert_close(torch.autograd.grad(actual.sum(), z)[0], 2*z)

@@ -172,6 +172,10 @@ def _profile(out, tangent, positive, negative):
     require(result is not None, out,
             "a value and derivative in the verified scalar chart calculus with certified domain and within the term budget")
     _unit((out, tangent), side)
+    for n in term.walk(out):
+        if (q := number(n)) is not None:
+            require(not q or Fraction(1, 2**14) <= abs(q) <= 256, n,
+                    "a literal within the common precision budget")
     for dtype, rounded in _executed_constants(out):
         if rounded is out:
             continue
@@ -199,6 +203,8 @@ class _Quadrature(gauss_quad.Program):
             cost = max(-60, num - den + 1)
         elif op == "x":
             cost = 5  # widest unit grid is inside [-32,32]
+        elif op == "p":
+            cost = 1
         elif op == "pi":
             cost = 2
         else:
@@ -229,9 +235,14 @@ class _Quadrature(gauss_quad.Program):
         return super()._push(op, *args)
 
 
-def _unit(pair, side, dtype=None):
-    """Certify strictly positive moments, not a floating sample of a possibly cancelling expression."""
+def _moments(pair, side, perturb):
     b = _Quadrature(pair[0])
+    box = []
+
+    def noise(center, radius):
+        box.append((center - radius, center + radius))
+        return b.param(len(box) - 1)
+
     x = b.var() if side is None else b.rat(side)
     slots = {}
     for n in term.walk(term.Ein((), pair))[:-1]:
@@ -240,20 +251,27 @@ def _unit(pair, side, dtype=None):
         elif (q := number(n)) is not None:
             slots[n] = b.rat(q)
         else:
-            slots[n] = _instruction(b, n, *(slots[a] for a in n.args))
+            slot = _instruction(b, n, *(slots[a] for a in n.args))
+            if perturb:
+                slot = b.add(b.mul(slot, noise(1, Fraction(1, 256))), noise(0, Fraction(1, 2**25)))
+            slots[n] = slot
     squares = [b.sq(slots[a]) for a in pair]
-    if dtype is None:
-        for node in term.walk(pair[0]):
-            if (q := number(node)) is not None:
-                require(not q or Fraction(1, 2**14) <= abs(q) <= 256, node,
-                        "a literal within the common precision budget")
-    try:
-        bounds = gauss_quad.expectations(b, squares, sizes=lambda _: (1, 1), tolerance=1e-3)
-    except DerivationError as e:
-        raise DerivationError(f"missing unit scalar chart certificate: {e}") from e
-    for what, (lo, _) in zip(("value", "derivative"), bounds):
-        require(lo > 0, pair[0],
-                f"a positive {what} second-moment certificate at {dtype or 'reference'} precision (possible cancellation)")
+    if perturb:
+        return gauss_quad._request(tuple(b.instructions), tuple(squares), 5, 0, 12., tuple(box))
+    return gauss_quad.expectations(b, squares, sizes=lambda _: (1, 1), tolerance=1e-3)
+
+
+def _unit(pair, side, dtype=None):
+    """Require positive moments even under per-node constant perturbations (bf16 relative,
+    fp16 absolute). A veto, not a proof for input-dependent rounding or overflow."""
+    for perturb in (False, True):
+        try:
+            bounds = _moments(pair, side, perturb)
+        except (DerivationError, core.CoreError) as e:
+            raise DerivationError(f"missing unit scalar chart certificate at {dtype or 'reference'} precision: {e}") from e
+        for what, (lo, _) in zip(("value", "derivative"), bounds):
+            require(lo > 0, pair[0],
+                    f"a positive {what} second-moment certificate at {dtype or 'reference'} precision (possible cancellation)")
 
 
 def _instruction(b, n, x, y=None):

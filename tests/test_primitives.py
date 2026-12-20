@@ -67,7 +67,12 @@ def test_every_primitive_defines_the_required_rules(kind, sample_ops):
             assert primitive.defines(name)
         elif getattr(type(primitive), name) is getattr(Primitive, name):
             assert op is not None, f"{kind} does not define {name}"     # derived from its term, which needs a sample
-            if name == "predict":
+            if name == "predict" and kind == "pointwise":
+                # A chart certifies exponents, not a first-step joint moment of x and its gate.
+                from tensor_engine.errors import FirstStepRefused
+                with pytest.raises(FirstStepRefused, match="no moment law for dependent operands"):
+                    _prediction(op)
+            elif name == "predict":
                 rms, rho = _prediction(op)
                 assert math.isfinite(rms) and math.isfinite(rho)
             elif name == "forward_zero":
